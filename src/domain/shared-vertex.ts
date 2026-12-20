@@ -181,6 +181,14 @@ export interface ResultViolation {
  */
 export type ResultValidator = (state: SharedVertexState) => readonly ResultViolation[];
 
+/** 同じ id または経度の継ぎ目と量子化を考慮して同じ点なら、辺の長さは 0。 */
+export function isZeroLengthVertexEdge(store: VertexStore, a: VertexId, b: VertexId): boolean {
+  if (a === b) return true;
+  const va = getVertex(store, a);
+  const vb = getVertex(store, b);
+  return va !== undefined && vb !== undefined && samePointAcrossSeam(va.coordinate, vb.coordinate);
+}
+
 /**
  * Built-in zero-length-edge validator (the one result check this unit can do
  * from its own state without external geometry — adjacency over the container
@@ -212,10 +220,7 @@ export function zeroLengthEdgeValidator(state: SharedVertexState): readonly Resu
         });
         continue;
       }
-      const va = getVertex(state.vertices, a);
-      const vb = getVertex(state.vertices, b);
-      if (va === undefined || vb === undefined) continue;
-      if (samePointAcrossSeam(va.coordinate, vb.coordinate)) {
+      if (isZeroLengthVertexEdge(state.vertices, a, b)) {
         violations.push({
           kind: RESULT_VIOLATION.ZeroLengthEdge,
           elementId: a,

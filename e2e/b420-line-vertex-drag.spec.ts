@@ -47,24 +47,29 @@ test('B420: 線の隣り合う頂点が重なる移動は確定しない', async
   }
 });
 
-// 以前の版で保存された線を普通に開く。入力で新しく辺をつぶして用意するのではない。
-test('B420: 前から重なる線の端を同じ位置に吸着させ、別の線と共有できる', async () => {
-  const line = (id: string, points: readonly (readonly [number, number])[]) => {
-    const vertices = points.map(([lon, lat], i) => createVertex(asVertexId(`${id}-${i}`), { lon, lat }));
-    const template = leafTile('template', 0, 0, 10, 10).feature;
-    const feature = createLineFeature(fid(id), { ...template.attributes, name: id }, template.color, vertices.map((v) => v.id));
-    return history(id, [{ year: 1000, features: [feature], vertices }]);
-  };
+function legacyLine(id: string, points: readonly (readonly [number, number])[]) {
+  const vertices = points.map(([lon, lat], i) => createVertex(asVertexId(`${id}-${i}`), { lon, lat }));
+  const template = leafTile('template', 0, 0, 10, 10).feature;
+  const feature = createLineFeature(fid(id), { ...template.attributes, name: id }, template.color, vertices.map((v) => v.id));
+  return history(id, [{ year: 1000, features: [feature], vertices }]);
+}
+
+function writeLegacyLines(histories: ReturnType<typeof legacyLine>[]): string {
   const path = test.info().outputPath('legacy-collapsed-line.gimoza');
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, buildTmap({
-    manifest: serialize({
-      ...buildEmptyProject(),
-      histories: [line('west', [[0, 0], [0, 0], [20, 0]]), line('north', [[0, 0], [0, 20]])],
-    }),
+    manifest: serialize({ ...buildEmptyProject(), histories }),
     baseMapImage: new Uint8Array(),
   }));
+  return path;
+}
 
+// 以前の版で保存された線を普通に開く。入力で新しく辺をつぶして用意するのではない。
+test('B420: 前から重なる線の端を同じ位置に吸着させ、別の線と共有できる', async () => {
+  const path = writeLegacyLines([
+    legacyLine('west', [[0, 0], [0, 0], [20, 0]]),
+    legacyLine('north', [[0, 0], [0, 20]]),
+  ]);
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, path)).toBe('loaded');
@@ -89,6 +94,33 @@ test('B420: 前から重なる線の端を同じ位置に吸着させ、別の�
     await expect.poll(() => committedVertices(page, 'west')).toEqual(shared);
     await page.keyboard.press('Control+z');
     await expect.poll(() => committedVertices(page, 'west')).toEqual(before);
+  } finally {
+    await app.close();
+  }
+});
+
+test('B420: 前から同じ点に並ぶ線の途中の頂点は削除できる', async () => {
+  const path = writeLegacyLines([legacyLine('line', [[0, 0], [10, 0], [10, 0], [10, 0], [20, 0]])]);
+  const { app, page } = await launchApp();
+  try {
+    expect(await loadProject(page, path)).toBe('loaded');
+    await jumpToYear(page, 1150);
+    await leaveViewMode(page);
+    await page.getByTestId('feature-list-item-line').click();
+    await armVertexTool(page);
+    const before = await committedVertices(page, 'line');
+    expect(before.size).toBe(5);
+    const at = await worldToClient(page, { lon: 10, lat: 0 });
+    await page.mouse.click(at.x, at.y);
+    await page.getByTestId('vertex-candidate-line-2').click();
+    await expect(page.getByTestId('app-active-vertex')).toHaveText('line-2');
+    await page.keyboard.press('Delete');
+    await page.getByTestId('vertex-delete-impact-confirm').click();
+    const expected = new Map(before);
+    expect(expected.delete('line-2')).toBe(true);
+    await expect.poll(async () => [...(await committedVertices(page, 'line'))]).toEqual([...expected]);
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => [...(await committedVertices(page, 'line'))]).toEqual([...before]);
   } finally {
     await app.close();
   }

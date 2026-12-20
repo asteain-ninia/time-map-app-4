@@ -45,6 +45,7 @@ import { samePointAcrossSeam, unwrapRingClosed } from '../domain/geo/seam';
 import { quantizeRing, ringSelfCrossingCount, ringZeroLengthEdgeCount } from '../domain/geometry/index';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
+import { isZeroLengthVertexEdge } from '../domain/shared-vertex';
 import { RING_KIND, type Shape } from '../domain/ring';
 import { validateCandidate } from '../domain/ring-edit/index';
 import { RING_VIOLATION, type RingViolation } from '../domain/ring-hierarchy';
@@ -381,17 +382,48 @@ function isCarriedShape(
   }) ?? false;
 }
 
+function lineEdgeKey(a: VertexId, b: VertexId): string {
+  return JSON.stringify(a < b ? [a, b] : [b, a]);
+}
+
 /** 線を閉じずに読み、同じ辺の重複があれば本数も区別する。 */
 function* collapsedLineEdges(line: LineFeature, store: VertexStore): Iterable<string> {
   for (let i = 1; i < line.vertexIds.length; i += 1) {
     const a = line.vertexIds[i - 1]!;
     const b = line.vertexIds[i]!;
-    const va = getVertex(store, a);
-    const vb = getVertex(store, b);
-    if (a === b || (va !== undefined && vb !== undefined && samePointAcrossSeam(va.coordinate, vb.coordinate))) {
-      yield JSON.stringify(a < b ? [a, b] : [b, a]);
-    }
+    if (isZeroLengthVertexEdge(store, a, b)) yield lineEdgeKey(a, b);
   }
+}
+
+/** 頂点だけを消した線なら、残る点の間にあった辺がすべて長さ 0 のときだけ、同じ傷と読む。 */
+function collapsedEdgesAfterRemovingVertices(
+  old: LineFeature, oldStore: VertexStore, line: LineFeature, store: VertexStore,
+): string[] | undefined {
+  if (line.vertexIds.length >= old.vertexIds.length) return undefined;
+  let i = 0;
+  let previous: VertexId | undefined;
+  const edges: string[] = [];
+  for (const id of line.vertexIds) {
+    const before = getVertex(oldStore, id);
+    const after = getVertex(store, id);
+    if (before === undefined || after === undefined || !samePointAcrossSeam(before.coordinate, after.coordinate)) {
+      return undefined;
+    }
+    let tail = previous;
+    let collapsed = previous !== undefined;
+    while (i < old.vertexIds.length && old.vertexIds[i] !== id) {
+      const skipped = old.vertexIds[i++]!;
+      if (tail !== undefined && !isZeroLengthVertexEdge(oldStore, tail, skipped)) collapsed = false;
+      tail = skipped;
+    }
+    if (i === old.vertexIds.length) return undefined;
+    i += 1;
+    if (collapsed && previous !== undefined && tail !== undefined && isZeroLengthVertexEdge(oldStore, tail, id)) {
+      edges.push(lineEdgeKey(previous, id));
+    }
+    previous = id;
+  }
+  return edges;
 }
 
 /** 共有化で頂点の id が替わっても、同じ順に同じ点を引く線には新しい傷がない。 */
@@ -417,7 +449,9 @@ function lineEdgeIntroduced(
         const old = snapshot.features.find((f) => f.id === line.id);
         if (old?.kind === FEATURE_KIND.Line) {
           if (sameLineCoordinates(old, snapshot.vertices, line, store)) return false;
-          for (const key of collapsedLineEdges(old, snapshot.vertices)) {
+          const baseline = collapsedEdgesAfterRemovingVertices(old, snapshot.vertices, line, store) ??
+            collapsedLineEdges(old, snapshot.vertices);
+          for (const key of baseline) {
             oldCounts.set(key, (oldCounts.get(key) ?? 0) + 1);
           }
         }

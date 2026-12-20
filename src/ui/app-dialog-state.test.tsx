@@ -179,6 +179,39 @@ describe('B420: 線情報の頂点を引く', () => {
     await app.key('z', { ctrlKey: true });
     expect(app.store.getState().domain).toBe(before);
   });
+
+  it.each([
+    ['元から同じ点に並ぶ辺', [0, 10, 10, 10, 20], true],
+    ['別の点を経由する辺', [0, 10, 12, 10, 20], false],
+  ] as const)('B420: 線の途中の頂点を消す: %s', async (_label, lons, allowed) => {
+    const vertices = lons.map((lon, i) => createVertex(asVertexId(`line-${i}`), { lon, lat: 0 }));
+    const template = leafTile('template', 0, 0, 10, 10).feature;
+    const line = createLineFeature(fid('line'), { ...template.attributes, name: '水路' }, template.color,
+      vertices.map((v) => v.id));
+    const app = await mount({
+      ...buildEmptyProject(),
+      histories: [history('line', [{ year: 1000, features: [line], vertices }])],
+    });
+    await startEditing(app, 1150, 'line');
+    await app.click('tool-edit.vertex');
+    const { domain: before, currentTime } = app.store.getState();
+    expect(checkConsistency(before, CAL).ok).toBe(true);
+    await app.tap('map-input-layer', lons[2], 0);
+    if (app.has('vertex-candidates')) await app.click('vertex-candidate-line-2');
+    expect(app.text('app-active-vertex')).toBe('line-2');
+    await app.key('Delete', { code: 'Delete' });
+    if (app.has('vertex-delete-impact')) await app.click('vertex-delete-impact-confirm');
+    if (!allowed) {
+      expect(app.text('statusbar-result')).toContain('線に長さ 0 の辺ができる');
+      expect(app.store.getState().domain).toBe(before);
+      return;
+    }
+    expect(featureByIdAt(app.store.getState().domain, currentTime, line.id)).toMatchObject({
+      vertexIds: [vertices[0]!.id, vertices[1]!.id, vertices[3]!.id, vertices[4]!.id],
+    });
+    await app.key('z', { ctrlKey: true });
+    expect(app.store.getState().domain).toBe(before);
+  });
 });
 
 async function draftName(app: AppBench): Promise<void> {
