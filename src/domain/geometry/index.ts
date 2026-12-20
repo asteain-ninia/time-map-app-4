@@ -33,6 +33,7 @@ export {
   type SegmentIntersection,
   segmentsIntersect,
   ringSelfIntersects,
+  ringIsCollinear,
   ringSelfCrossingCount,
   ringHasZeroLengthEdge,
   ringZeroLengthEdgeCount,

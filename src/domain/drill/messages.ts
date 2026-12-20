@@ -18,6 +18,10 @@ export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
     '集約地物には穴あけできません。末端地物を選んでください。',
   [DRILL_REJECT.DegenerateRegion]:
     '指定領域の頂点が足りません。3 頂点以上で領域を指定してください。',
+  // 面の追加の「面積がありません（3 点が一直線です）。どれか 1 点をずらしてください。」
+  // と同じ趣旨。穴あけの指定領域は 4 点以上でも一直線になりうるので、点の数は言わない。
+  [DRILL_REJECT.NoArea]:
+    '指定領域の面積がありません（点が一直線です）。どれか 1 点をずらして指定し直してください。',
   [DRILL_REJECT.SelfIntersecting]:
     '指定領域が自己交差しています。交差しないように指定し直してください。',
   [DRILL_REJECT.NotContained]:
