@@ -1,5 +1,5 @@
 // Bug-hunt regression — focus: every successful edit/add/split silently DROPS
-// the project's uiSettings (editing/apply-proposal.ts — withHistories rebuild).
+// the project's uiSettings (editing/anchor-write.ts — withHistories rebuild).
 //
 // THE BUG (high severity, area=editing/persistence):
 //   `withHistories(root, histories)` rebuilt the project as an explicit literal

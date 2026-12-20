@@ -259,7 +259,7 @@ describe('増分 8B の再手直し — 片の頂点が無い切り口は黙っ�
       nextRingId: () => asRingId('kr'),
     });
     const outcome = binding.startProcess(toEditProposal(shifted, SPLIT_AT));
-    // **わざと壊すなら**: apply-proposal の `groupSharedEdgeCuts` を「見つからなければ continue」へ
+    // **わざと壊すなら**: apply-carve-proposal.ts の `groupSharedEdgeCuts` を「見つからなければ continue」へ
     // 戻すと、確定が通って島に T 字が残り、ここが赤くなる。
     expect(outcome.status).toBe(PROCESS_STATUS.Rejected);
     if (outcome.status === PROCESS_STATUS.Rejected) {

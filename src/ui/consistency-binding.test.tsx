@@ -1781,7 +1781,7 @@ describe('wired 編集→削除 / Delete key deletes the active feature (bughunt
 // ---------------------------------------------------------------------------
 // F1 regression (Codex HIGH): the UI-layer root reconstructions in
 // consistency-binding.ts MUST preserve DomainProject.uiSettings (FR-109/110) —
-// the same class apply-proposal.ts's withHistories already spreads for. Two
+// the same class anchor-write.ts's withHistories already spreads for. Two
 // sites rebuilt the root as a `{ histories, settings, baseMap }` literal,
 // silently DROPPING uiSettings:
 //   - the U06 difference write-back on conflict resolution

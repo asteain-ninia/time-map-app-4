@@ -202,7 +202,7 @@ export function recordStarts(histories: readonly FeatureHistory[], calendar: Cal
  * `from` から `until`（含まない。null なら果てまで）の間で、`featureId` が `ancestorId` の下（下位領域、
  * またはその下）に居る **最初の年**。居なければ null。上下の関係が変わりうる年（`from` と、その間の記録の
  * 始まり）だけを見る（記録の終わりは所属を外すだけで、輪を閉じない）。所属変更の引き継ぎを止める記録
- * （{@link planParentCarry}）と、結合の確定が輪になる置き場を断る守り（`editing/apply-proposal.ts` の
+ * （{@link planParentCarry}）と、結合の確定が輪になる置き場を断る守り（`editing/apply-merge-proposal.ts` の
  * `applyMergeProposal`。B217）と、存続期間の編集が輪になる編集を断る守り（`interval-parent-cycle.ts`。B346）が
  * 同じ 1 本を使う（教訓 §5.44）。`starts` は記録の始まりを前もって数えたもの（何度も呼ぶ側が渡す）。
  * 空の配列を渡すと、後の記録の始まりは見ず `from` の時点だけを判定する。

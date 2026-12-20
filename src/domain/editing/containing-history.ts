@@ -1,4 +1,4 @@
-// ある年に地物を載せている記録（系列）を探す 1 本。確定（`apply-proposal.ts` の各手順）と、確定と同じ区間を
+// ある年に地物を載せている記録（系列）を探す 1 本。確定（`apply-proposal.ts`・`apply-*-proposal.ts` とその部品の各手順）と、確定と同じ区間を
 // 先に数える計画（`affiliation/emptied-parents.ts` の結ぶの計画）が同じものを使う（教訓 5.44。別々に探すと、
 // 書き込む系列と数える系列が食い違う）。純粋。
 
@@ -40,7 +40,7 @@ export function snapshotAtTimeContains(
 }
 
 /**
- * `findHistoryContaining`（`apply-proposal.ts`）over an arbitrary history list, so callers that thread
+ * `findHistoryContaining`（`anchor-write.ts`）over an arbitrary history list, so callers that thread
  * an evolving list (the merge slice, which rewrites across three steps) reuse the SAME
  * tiered, time-correct containment lookup without re-wrapping a DomainProject
  * (single truth source, 教訓 5.30). Pure.

@@ -4,7 +4,7 @@
 //   いまの保存形式は「錨 1 本ごとに、その履歴が持つ地物と頂点を丸ごと 1 部持つ」。
 //   `src/domain/persistence/schema.ts` の `anchorSnapshotSchema` が
 //   `features: Feature[]` と `vertices: Vertex[]` の 2 本を持ち、
-//   `src/domain/editing/apply-proposal.ts` の `anchorFor(...)` が新しい錨のたびに
+//   `src/domain/editing/anchor-write.ts` の `anchorFor(...)` が新しい錨のたびに
 //   その複製を作る。つまり錨を増やすほど保存ファイルが比例して膨らむ。
 //   UI 再設計は「いま見ている年に記録（錨）を作る」を主役にするので、
 //   錨の本数が増えることを目的にしている。両者が量で衝突するかどうかを

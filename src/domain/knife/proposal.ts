@@ -10,7 +10,7 @@
 //     末端地物から初期継承 (FR-44 と整合),
 //   - every newly-minted vertex (両側のリングが参照する; 教訓5.20 依存データも保存),
 //   - 旧→新頂点対応写像 (VertexRemap) — the material the split confirm
-//     (`editing/apply-proposal.ts`) repoints every citation through to引き継ぐ共有頂点関係
+//     (`editing/apply-carve-proposal.ts`) repoints every citation through to引き継ぐ共有頂点関係
 //     (FR-95). This unit GENERATES the map; the confirm applies it.
 //
 // 集約地物は受け取らない (FR-44 / 教訓5.25): assembly takes the geometry SplitResult,
@@ -139,7 +139,7 @@ function everyRingHasMinVertices(shape: Shape): boolean {
 /**
  * A共有辺途中切断点 carried on the proposal (FR-95). It pins the cut coordinate to a
  * specific edge of the ORIGINAL target feature (by container key + edge start),
- * so the split confirm (`editing/apply-proposal.ts`) can find the共有相手 (partner)
+ * so the split confirm (`editing/apply-carve-proposal.ts`) can find the共有相手 (partner)
  * edge and insert the same cut vertex there. The two edge endpoint vertex ids let it
  * match the partner edge (an edge of another feature citing BOTH endpoints — i.e. a
  * shared edge). This is the material U26 generates; the confirm does the insertion.
