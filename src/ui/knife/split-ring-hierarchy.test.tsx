@@ -5,7 +5,7 @@ import { createAnchorEntry, withEntryEnd } from '../../domain/anchor-series';
 import { createHistory, execute, redo, undo, type History } from '../../domain/command';
 import { PROCESS_STATUS, REJECTION_KIND } from '../../domain/consistency';
 import { createCoordinate as c, type WorldCoordinate } from '../../domain/coordinate';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { asAnchorId, asRingId } from '../../domain/ids';
 import { COLOR, freshIdPorts, squareLeaf } from '../../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';

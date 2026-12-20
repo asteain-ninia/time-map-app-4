@@ -28,7 +28,8 @@ import {
   PROCESS_STATUS,
   REJECTION_KIND,
 } from '../domain/consistency/index';
-import { applyAddProposal, deriveAnchorId } from '../domain/editing/apply-proposal';
+import { applyAddProposal } from '../domain/editing/apply-add-proposal';
+import { deriveAnchorId } from '../domain/anchor-id';
 import { featuresAt, featureByIdAt, verticesAt } from './live-lookup';
 import { sharedVertexIdsOf } from './map/shared-vertex-derivation';
 import { checkConsistency } from '../domain/persistence/consistency';

@@ -42,9 +42,7 @@ import {
   type ParentCarryPlan,
 } from '../affiliation/parent-carry';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import {
-  collectRawIds,
-} from '../promotion/materialize-over-time';
+import { collectRawIds } from '../promotion/materialize-over-time';
 import { featureRecordAtIn } from './containing-history';
 import { releaseMovedDirectDomains } from '../promotion/direct-domain-follow';
 import { anchorFor, withHistories, rewriteFeatureSnapshotAtTime } from './anchor-write';

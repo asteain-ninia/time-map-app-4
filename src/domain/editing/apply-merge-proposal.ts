@@ -40,9 +40,7 @@ import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { applyParentCarry, firstTimeUnder } from '../affiliation/parent-carry';
 import { storeHoldsAny } from './shape-neutral-vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import {
-  collectRawIds,
-} from '../promotion/materialize-over-time';
+import { collectRawIds } from '../promotion/materialize-over-time';
 import { featureRecordAtIn } from './containing-history';
 import { seriesCarriesOwner } from './ownerless-history';
 import {

@@ -12,7 +12,7 @@ import { parentExisting } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo, withName, type ColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
-import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import {
   createAggregateFeature,
   createLeafFeature,

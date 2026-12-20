@@ -35,7 +35,8 @@ import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
 import { createVertexReuseCheck } from '../vertex-reuse';
-import { applyMergeProposal, applySplitProposal } from './apply-proposal';
+import { applySplitProposal } from './apply-carve-proposal';
+import { applyMergeProposal } from './apply-merge-proposal';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));

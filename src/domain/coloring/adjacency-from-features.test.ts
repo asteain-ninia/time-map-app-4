@@ -36,7 +36,7 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type VertexStore } from '../vertex';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries } from '../anchor-series';
-import { applySplitProposal } from '../editing/apply-proposal';
+import { applySplitProposal } from '../editing/apply-carve-proposal';
 import { freshIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';

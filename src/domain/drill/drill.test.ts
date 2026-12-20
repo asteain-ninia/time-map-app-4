@@ -18,7 +18,9 @@ import {
   type EditProposal,
 } from '../index';
 import type { FeatureSnapshot } from '../editing/edit-flow';
-import { applyAddProposal, applyDrillProposal, applyEditProposal } from '../editing/apply-proposal';
+import { applyEditProposal } from '../editing/apply-proposal';
+import { applyAddProposal } from '../editing/apply-add-proposal';
+import { applyDrillProposal } from '../editing/apply-carve-proposal';
 import { getCalendar } from '../time/calendar';
 import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
 import type { DomainProject } from '../persistence/serialize';

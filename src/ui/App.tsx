@@ -6822,7 +6822,7 @@ import type {
   StartAffiliationProcess,
   FeatureAtPoint as ReparentFeatureAtPoint,
 } from './reparent/index';
-import type { AffiliationSnapshot } from '../domain/editing/apply-proposal';
+import type { AffiliationSnapshot } from '../domain/editing/apply-affiliation-proposal';
 
 interface ReparentBootstrap<S> {
   readonly resolveFeatures: ReparentResolveFeatures;

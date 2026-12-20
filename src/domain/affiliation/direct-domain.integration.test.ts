@@ -29,11 +29,11 @@ import { timePointYear, type TimePoint } from '../time/time-point';
 import { resolveAt } from '../anchor-series';
 import type { DomainProject } from '../persistence/serialize';
 import { checkConsistency } from '../persistence/consistency';
-import { applyAddProposal } from '../editing/apply-proposal';
+import { applyAddProposal } from '../editing/apply-add-proposal';
 import {
   applyAffiliationProposal,
   toAffiliationEditProposal,
-} from '../editing/apply-proposal';
+} from '../editing/apply-affiliation-proposal';
 import { buildAffiliationProposal } from './proposal';
 import { parentExisting } from './decision';
 

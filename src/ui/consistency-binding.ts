@@ -48,20 +48,18 @@ import type { SplitSnapshot } from '../domain/knife/index';
 import type { DrillSnapshot } from '../domain/drill/index';
 import type { MergeSnapshot } from '../domain/merge/index';
 import type { FeatureSnapshot } from '../domain/editing/index';
+import { applyEditProposal } from '../domain/editing/apply-proposal';
+import { findHistoryContaining, reshapeInOwnHistory } from '../domain/editing/anchor-write';
+import { followCitedVerticesAt } from '../domain/editing/vertex-track-follow';
+import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
+import { insertVertexIntoAreaEdge } from '../domain/editing/shared-edge-insert';
+import { applyAddProposal } from '../domain/editing/apply-add-proposal';
+import { applyDrillProposal, applySplitProposal } from '../domain/editing/apply-carve-proposal';
+import { applyMergeProposal } from '../domain/editing/apply-merge-proposal';
 import {
-  applyAddProposal,
   applyAffiliationProposal,
-  applyDrillProposal,
-  applyEditProposal,
-  applyMergeProposal,
-  applySplitProposal,
-  applyWeldSnap,
-  findHistoryContaining,
-  followCitedVerticesAt,
-  insertVertexIntoAreaEdge,
-  reshapeInOwnHistory,
   type AffiliationSnapshot,
-} from '../domain/editing/apply-proposal';
+} from '../domain/editing/apply-affiliation-proposal';
 import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';

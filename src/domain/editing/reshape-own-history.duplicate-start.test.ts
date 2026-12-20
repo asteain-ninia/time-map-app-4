@@ -7,7 +7,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
-import { reshapeInOwnHistory } from './apply-proposal';
+import { reshapeInOwnHistory } from './anchor-write';
 
 const cal = getCalendar('gregorian');
 

@@ -48,7 +48,7 @@ import {
 import {
   toAffiliationEditProposal,
   type AffiliationSnapshot,
-} from '../../domain/editing/apply-proposal';
+} from '../../domain/editing/apply-affiliation-proposal';
 
 import { REPARENT_STRINGS } from './strings';
 

@@ -38,7 +38,8 @@ import { extractTerminalShapes } from '../spatial/terminals';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { storedCoordinate } from '../geo/seam';
-import { applyEditProposal, applySplitProposal } from './apply-proposal';
+import { applyEditProposal } from './apply-proposal';
+import { applySplitProposal } from './apply-carve-proposal';
 import { computeHandles } from './handles';
 import { createGeoParams } from '../geo/geo-params';
 

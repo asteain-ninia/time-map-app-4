@@ -22,7 +22,7 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createLeafFeature, FEATURE_KIND, type Feature, type LeafFeature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { intersection, isOk, type GeoMultiPolygon } from '../../domain/geometry/index';

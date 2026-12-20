@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import { PROCESS_STATUS, REJECTION_KIND } from '../../domain/consistency/index';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createLeafFeature, FEATURE_KIND, type LeafFeature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import type { GeoMultiPolygon } from '../../domain/geometry/index';

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes } from '../../domain/attributes';
 import { createEditProposal, PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { withAttributes, withKindLabel, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import { getCalendar } from '../../domain/time/calendar';

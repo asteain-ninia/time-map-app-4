@@ -27,7 +27,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, resolveAt } from '../anchor-series';
-import { applyAddProposal } from '../editing/apply-proposal';
+import { applyAddProposal } from '../editing/apply-add-proposal';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { projectsEqual } from './serialize';
 import { checkConsistency, INCONSISTENCY, type Inconsistency } from './consistency';

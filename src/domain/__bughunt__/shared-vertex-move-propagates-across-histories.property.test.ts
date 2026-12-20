@@ -29,7 +29,8 @@ import { describe, it } from 'vitest';
 
 import { expect } from '../../test-support/fast-expect';
 
-import { applyAddProposal, applyEditProposal } from '../editing/apply-proposal';
+import { applyEditProposal } from '../editing/apply-proposal';
+import { applyAddProposal } from '../editing/apply-add-proposal';
 import { createEditProposal } from '../consistency/types';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';

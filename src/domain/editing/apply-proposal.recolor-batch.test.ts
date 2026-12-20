@@ -28,7 +28,7 @@ import {
   rewriteFeatureColorAtTime,
   rewriteFeatureColorsAtTime,
   type FeatureColorWrite,
-} from './apply-proposal';
+} from './recolor-at-time';
 
 const calendar = getCalendar('gregorian');
 

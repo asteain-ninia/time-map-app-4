@@ -8,7 +8,10 @@ import { createAnchorEntry } from '../anchor-series';
 import { parentExisting } from '../affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
-import { applyAffiliationProposal, toAffiliationEditProposal } from '../editing/apply-proposal';
+import {
+  applyAffiliationProposal,
+  toAffiliationEditProposal,
+} from '../editing/apply-affiliation-proposal';
 import { createLeafFeature, FEATURE_KIND, type Feature } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';

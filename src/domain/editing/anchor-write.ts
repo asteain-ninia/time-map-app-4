@@ -6,12 +6,7 @@
 // `shared-edge-insert.ts`・`parent-settle.ts`・`recolor-at-time.ts`）が使う。このファイルはそのどれも読み込まない
 // （層の一番下）。どの関数も純粋で、渡された `root`・`histories` を書き換えずに新しい値を返す（技術方針 R9）。
 
-import {
-  createAnchor,
-  createAnchorSnapshot,
-  type Anchor,
-  type AnchorSnapshot,
-} from '../anchor';
+import { createAnchor, createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import {
   createAnchorEntry,
   applyPastEdit,

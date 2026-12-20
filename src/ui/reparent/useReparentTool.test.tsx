@@ -33,7 +33,7 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../../domain/consistency/index';
-import type { AffiliationSnapshot } from '../../domain/editing/apply-proposal';
+import type { AffiliationSnapshot } from '../../domain/editing/apply-affiliation-proposal';
 
 import { REPARENT_FLOW, useReparentTool, type StartAffiliationProcess } from './useReparentTool';
 

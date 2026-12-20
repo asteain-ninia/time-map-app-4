@@ -11,7 +11,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { applyAddProposal, applyEditProposal } from './apply-proposal';
+import { applyEditProposal } from './apply-proposal';
+import { applyAddProposal } from './apply-add-proposal';
 import { reportVertexCarryForward } from './apply-proposal';
 import {
   applyVertexCarryForward,

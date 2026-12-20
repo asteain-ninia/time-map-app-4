@@ -25,7 +25,7 @@ import {
   REJECTION_KIND,
   type ProcessResult,
 } from '../../domain/consistency/index';
-import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { FEATURE_KIND, createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
 import { shareCorners } from '../../domain/deletion/fixtures';
 import { createIdGeneratorState } from '../../domain/id-generator';

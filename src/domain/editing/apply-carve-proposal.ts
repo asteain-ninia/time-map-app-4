@@ -5,11 +5,7 @@
 // 確定のファイルのうち、読み込むのは土台（`anchor-write.ts`）・頂点の後追い（`vertex-track-follow.ts`）・頂点の付け替え
 // （`vertex-remap-snap.ts`）・上位領域の後始末（`parent-settle.ts`）。純粋。
 
-import {
-  createAnchorSnapshot,
-  type Anchor,
-  type AnchorSnapshot,
-} from '../anchor';
+import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import { applyPastEdit, resolveAt } from '../anchor-series';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
@@ -22,12 +18,7 @@ import {
   type Feature,
   type LeafFeature,
 } from '../feature';
-import {
-  createVertexStore,
-  getVertex,
-  type Vertex,
-  type VertexStore,
-} from '../vertex';
+import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { EditProposal } from '../consistency/types';
 import { MSG_SPLIT_OPERATION_NAME } from '../knife/messages';
 import type { SplitSharedEdgeCut, SplitSnapshot } from '../knife/proposal';
@@ -51,13 +42,8 @@ import {
   type VertexRename,
 } from './shape-neutral-vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import {
-  renameInSnapMarks,
-  type SnapMark,
-} from '../snap-mark';
-import {
-  collectRawIds,
-} from '../promotion/materialize-over-time';
+import { renameInSnapMarks, type SnapMark } from '../snap-mark';
+import { collectRawIds } from '../promotion/materialize-over-time';
 import { findHistoryContainingIn } from './containing-history';
 import {
   anchorFor,

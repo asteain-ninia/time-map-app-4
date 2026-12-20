@@ -9,12 +9,12 @@
 // / normalizeSeries) — what was missing is the pure "proposal → project history
 // insert/replace" operation over {@link DomainProject}. This module is that op.
 //
-// Two slices:
-//   - applyAddProposal: a NEW feature → a NEW {@link FeatureHistory} anchored at
-//     proposal.anchorTime, appended immutably to root.histories (U23 AddSnapshot).
-//   - applySplitProposal: the inheritor feature's history gets its shape updated
-//     at anchorTime (past-edit), AND a NEW history is created for the
-//     non-inherited feature (U26 SplitSnapshot, 2 地物 同時確定 — FR-94).
+// このファイルが持つのは、通常編集（`FeatureSnapshot`。頂点・地物の移動、属性の保存、辺への頂点の追加、頂点の削除、
+// 地物の削除、集約地物を動かす）の確定 `applyEditProposal` と、その予告 `reportVertexCarryForward`。ほかの確定は
+// 操作ごとのファイルにある: 追加 `apply-add-proposal.ts`、分割・穴あけ `apply-carve-proposal.ts`、合体（結合）
+// `apply-merge-proposal.ts`、所属変更 `apply-affiliation-proposal.ts`。確定が共有する部品は `anchor-write.ts`（土台）・
+// `vertex-track-follow.ts`・`vertex-remap-snap.ts`・`shared-edge-insert.ts`・`parent-settle.ts`、色だけの書き換えは
+// `recolor-at-time.ts`。
 //
 // Purity (技術方針 R9 / 教訓 5.22): every function returns a NEW project, never
 // mutates `root`. No I/O, no clock — the anchor start is the proposal's
@@ -22,13 +22,8 @@
 // deterministically from the feature id + anchor time so the op is repeatable
 // (same input → same output): no hidden id minting inside applyProposal.
 
-import type {
-  Anchor,
-} from '../anchor';
-import {
-  applyPastEdit,
-  resolveAt,
-} from '../anchor-series';
+import type { Anchor } from '../anchor';
+import { applyPastEdit, resolveAt } from '../anchor-series';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { applyCarryForward, carriedAttributesOf } from './carry-forward';
@@ -40,32 +35,16 @@ import {
   type MovedVertexCarry,
 } from './vertex-carry-forward';
 import type { FeatureId, VertexId } from '../ids';
-import {
-  FEATURE_KIND,
-  referencedVertexIds,
-  type Feature,
-} from '../feature';
+import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
 import { colorInfoEqual } from '../attributes';
-import {
-  createVertexStore,
-  getVertex,
-  type Vertex,
-  type VertexStore,
-} from '../vertex';
+import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { EditProposal } from '../consistency/types';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import type { WorldCoordinate } from '../coordinate';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-
-// --- deterministic anchor id (repeatable purity) ----------------------------
-
-import { deriveAnchorId } from '../anchor-id';
 import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history';
-import {
-  dropSharedCollinearVertices,
-  planCollinearDelete,
-} from './shared-vertex-delete';
+import { dropSharedCollinearVertices, planCollinearDelete } from './shared-vertex-delete';
 import {
   directDomainParentsIn,
   markDirectDomainEdits,
@@ -88,30 +67,7 @@ import {
   resolveShareLanding,
   applySharePair,
 } from './vertex-remap-snap';
-import {
-  settleParentsAfterVanish,
-} from './parent-settle';
-export { applyAddProposal } from './apply-add-proposal';
-export { applySplitProposal, applyDrillProposal } from './apply-carve-proposal';
-export { applyMergeProposal } from './apply-merge-proposal';
-export {
-  type AffiliationSnapshot,
-  toAffiliationSnapshot,
-  toAffiliationEditProposal,
-  applyAffiliationProposal,
-} from './apply-affiliation-proposal';
-export { followCitedVerticesAt } from './vertex-track-follow';
-export { applyWeldSnap } from './vertex-remap-snap';
-export { syncAggregateChildrenAfterAdd, settleParentsAfterVanish } from './parent-settle';
-export { findHistoryContaining, reshapeInOwnHistory } from './anchor-write';
-export { insertVertexIntoAreaEdge } from './shared-edge-insert';
-export {
-  rewriteFeatureColorAtTime,
-  type FeatureColorWrite,
-  rewriteFeatureColorsAtTime,
-} from './recolor-at-time';
-
-export { deriveAnchorId };
+import { settleParentsAfterVanish } from './parent-settle';
 
 // --- edit slice (U24 FeatureSnapshot → in-place anchor rewrite / deletion) ---
 

@@ -40,16 +40,12 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
-import {
-  applyAffiliationProposal,
-  applyDrillProposal,
-  applyEditProposal,
-  applyMergeProposal,
-  applySplitProposal,
-  deriveAnchorId,
-  rewriteFeatureColorAtTime,
-  toAffiliationEditProposal,
-} from './apply-proposal';
+import { applyEditProposal } from './apply-proposal';
+import { rewriteFeatureColorAtTime } from './recolor-at-time';
+import { applyDrillProposal, applySplitProposal } from './apply-carve-proposal';
+import { applyMergeProposal } from './apply-merge-proposal';
+import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
+import { deriveAnchorId } from '../anchor-id';
 import type { FeatureSnapshot } from './edit-flow';
 
 const calendar = getCalendar('gregorian');

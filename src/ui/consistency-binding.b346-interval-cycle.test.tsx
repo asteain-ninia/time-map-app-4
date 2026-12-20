@@ -17,7 +17,7 @@ import { parentExisting } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import { anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
-import { toAffiliationEditProposal } from '../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asRingId, asVertexId, type AnchorId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';

@@ -35,7 +35,7 @@ import { extractTerminalShapes } from '../spatial/terminals';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { createVertexReuseCheck } from '../vertex-reuse';
-import { applySplitProposal } from './apply-proposal';
+import { applySplitProposal } from './apply-carve-proposal';
 
 const GEO = createGeoParams(40075, 0);
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);

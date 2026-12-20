@@ -53,16 +53,15 @@ import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, getVertex, type Vertex, type VertexStore } from '../domain/vertex';
 
+import { applyEditProposal } from '../domain/editing/apply-proposal';
+import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
+import { applyAddProposal } from '../domain/editing/apply-add-proposal';
+import { applyDrillProposal, applySplitProposal } from '../domain/editing/apply-carve-proposal';
+import { applyMergeProposal } from '../domain/editing/apply-merge-proposal';
 import {
-  applyAddProposal,
   applyAffiliationProposal,
-  applyDrillProposal,
-  applyEditProposal,
-  applyMergeProposal,
-  applySplitProposal,
-  applyWeldSnap,
   toAffiliationEditProposal,
-} from '../domain/editing/apply-proposal';
+} from '../domain/editing/apply-affiliation-proposal';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
 
 import { createBulkKindLabelCommandForRoot, createLiveAddBinding } from './consistency-binding';

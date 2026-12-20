@@ -40,7 +40,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
-import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-proposal';
+import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 import { settleParentAfterAdd } from './settle-after-add';
 
 const calendar = getCalendar('gregorian');

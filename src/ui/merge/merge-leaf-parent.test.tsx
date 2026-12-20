@@ -18,7 +18,7 @@ import { buildAffiliationProposalForTargets } from '../../domain/affiliation/pro
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
-import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createLeafFeature, createPointFeature, isDirectDomainLeaf, type Feature } from '../../domain/feature';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
 import { createIdGeneratorState } from '../../domain/id-generator';

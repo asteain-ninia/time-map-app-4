@@ -25,7 +25,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
-import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-proposal';
+import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');

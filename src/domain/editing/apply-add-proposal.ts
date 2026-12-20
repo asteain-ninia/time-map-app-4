@@ -9,12 +9,7 @@ import { getCalendar, type Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import type { VertexId } from '../ids';
 import { FEATURE_KIND, referencedVertexIds, withLeafShape, type Feature } from '../feature';
-import {
-  createVertexStore,
-  getVertex,
-  type Vertex,
-  type VertexStore,
-} from '../vertex';
+import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { EditProposal } from '../consistency/types';
 import type { AddSnapshot } from '../add/proposal';
 import { liesMidEdge } from '../knife/split-geometry';

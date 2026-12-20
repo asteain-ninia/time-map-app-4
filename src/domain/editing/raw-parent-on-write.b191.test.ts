@@ -31,7 +31,8 @@ import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
-import { applyDrillProposal, applyEditProposal, applySplitProposal } from './apply-proposal';
+import { applyEditProposal } from './apply-proposal';
+import { applyDrillProposal, applySplitProposal } from './apply-carve-proposal';
 import { createGeoParams } from '../geo/geo-params';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */

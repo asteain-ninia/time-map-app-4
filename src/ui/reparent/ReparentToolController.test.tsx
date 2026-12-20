@@ -32,7 +32,7 @@ import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, type Vertex } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';

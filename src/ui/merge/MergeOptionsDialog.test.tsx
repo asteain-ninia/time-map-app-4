@@ -28,7 +28,7 @@ import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, type Vertex } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import {
   PROCESS_STATUS,
   type EditProposal,

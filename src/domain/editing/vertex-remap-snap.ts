@@ -5,11 +5,7 @@
 // 分割・穴あけ・合体（結合）・通常編集の確定が使う。確定の土台（`anchor-write.ts`）と頂点の後追い
 // （`vertex-track-follow.ts`）を使う。純粋。
 
-import {
-  createAnchorSnapshot,
-  type Anchor,
-  type AnchorSnapshot,
-} from '../anchor';
+import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import { applyPastEdit, resolveAt } from '../anchor-series';
 import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';

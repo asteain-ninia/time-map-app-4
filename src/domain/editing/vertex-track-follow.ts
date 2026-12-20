@@ -4,11 +4,7 @@
 // 追加・分割・穴あけの新しい地物、「頂点」の道具の吸着、重なりのダイアログの溶接が通る 1 本（教訓 §5.44）。
 // 確定のファイルのうち、読み込むのは土台（`anchor-write.ts`）だけ。純粋。
 
-import {
-  createAnchorSnapshot,
-  type Anchor,
-  type AnchorSnapshot,
-} from '../anchor';
+import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import {
   applyPastEdit,
   effectiveEnd,

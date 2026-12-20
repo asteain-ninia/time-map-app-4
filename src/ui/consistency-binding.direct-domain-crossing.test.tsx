@@ -23,7 +23,7 @@ import {
   type ConflictsPendingResult,
   type ProcessResult,
 } from '../domain/consistency/index';
-import { toAffiliationEditProposal } from '../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { createLeafFeature, isDirectDomainLeaf, type Feature, type LeafFeature } from '../domain/feature';
 import { alignMultiPolygon } from '../domain/geo/index';
