@@ -78,7 +78,7 @@ export function useShell<S>(store: StoreApi<SessionStore<S>>): ShellBinding {
       // 戻ってくる先は `null` のままなので、**`null` と `edit.select` はどちらも
       // 「選択」を意味する**。押されて見えるかどうかは {@link isSelectTool} が
       // 1 か所で判定するので、画面が 2 通りに割れることはない。
-      store.getState().setActiveTool(tool);
+      store.getState().setActiveTool(tool, undefined, tool === null ? 'toolbar' : undefined);
     },
     [store],
   );

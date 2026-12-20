@@ -3722,6 +3722,49 @@ it('B413: 同じ道具を構え直すために一度外すときは、持ち替�
   expect(app.store.getState().domain).toBe(before);
 });
 
+it('B418: 同じ道具を外すときも、確定できる下書きは承認後に一度だけ知らせる', async () => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  const button = 'tool-edit.ring';
+  await app.click(button);
+  await app.tap('ring-edit-input-layer', 45, 35);
+  for (const [x, y] of [[42, 32], [44, 32], [44, 34]] as const) {
+    await app.tap('ring-edit-input-layer', x, y);
+  }
+  expect(app.text('ring-edit-vertex-count')).toBe('3');
+  const before = app.store.getState().domain;
+  const notices = vi.spyOn(StatusMessageStore.prototype, 'notice');
+  const discarded = () => notices.mock.calls.filter(([text]) => text === DRAFT_DISCARD_STRINGS.discarded(3));
+  await app.click(button);
+  expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
+  expect(discarded()).toHaveLength(0);
+  await app.click('ring-edit-draft-discard-no');
+  expect(app.text('ring-edit-vertex-count')).toBe('3');
+  expect(app.store.getState().activeTool).toBe(TOOL_ID.EditRing);
+  expect(discarded()).toHaveLength(0);
+  await app.click(button);
+  await app.click('ring-edit-draft-discard-yes');
+  expect(app.store.getState().activeTool).toBeNull();
+  expect(app.store.getState().domain).toBe(before);
+  expect(discarded()).toHaveLength(1);
+});
+
+it('B418: 追加の道具を内部で構え直すときは、ツールバーで外したとは言わない', async () => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await app.click('tool-add.area');
+  await app.tap('add-input-layer', 76, -4);
+  expect(app.text('add-vertex-count')).toBe('1');
+  const before = app.store.getState().domain;
+  const result = app.text('statusbar-result');
+  act(() => app.store.getState().setActiveTool(null));
+  await app.flush();
+  act(() => app.store.getState().setActiveTool(TOOL_ID.AddArea));
+  await app.flush();
+  expect(app.text('statusbar-result')).toBe(result);
+  expect(app.store.getState().domain).toBe(before);
+});
+
 it.each(['widen', 'discard'] as const)('B417: 設定で打ちかけの時点が範囲から外れる: %s', async (resolution) => {
   const { PROJECT_FIELD_STRINGS } = await import('./settings/strings');
   const app = await mount(quietWorld());

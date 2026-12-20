@@ -222,6 +222,8 @@ export interface SessionStoreState<S> {
   // -- mode / tool (FR-75) ---------------------------------------------------
   readonly mode: EditMode;
   readonly activeTool: ToolId | null;
+  /** 現在の道具の切り替えが、ツールバーで同じ道具を外した操作ならその道具。保存しない。 */
+  readonly toolbarOffTool: ToolId | null;
 
   /**
    * グリッドを見せるかの **このセッションだけの上書き**（FR-13 / K-6）。
@@ -456,7 +458,7 @@ export interface SessionStoreActions<S> {
    * transient empty-selection frame between the toggle steps. It re-applies U22's
    * existing selection value; it re-implements no rule.
    */
-  setActiveTool(tool: ToolId | null, preserveSelection?: SelectionState): void;
+  setActiveTool(tool: ToolId | null, preserveSelection?: SelectionState, source?: 'toolbar'): void;
 
   // time (every path goes through setCurrentTime -> re-validation)
   /**
@@ -772,13 +774,14 @@ function keepVertexRule<T extends Partial<SelectionPatch> & { readonly activeToo
 function toolPatch(
   state: { readonly mode: EditMode },
   tool: ToolId | null,
-): { readonly activeTool: ToolId | null; readonly mode: EditMode } {
+  toolbarOffTool: ToolId | null = null,
+): Pick<SessionStoreState<unknown>, 'activeTool' | 'mode' | 'toolbarOffTool'> {
   // **鍵が閉じているあいだは道具を構えさせない。** 導出式が「読むだけ」を返すのは
   // 「mode が開かない」ことしか保証しないので、`activeTool` だけが入ると道具の
   // コントローラが立ち上がって編集の入口が開く（K-6 の抜け道）。
   const locked = state.mode === EDIT_MODE.View;
   const next = locked ? null : tool;
-  return { activeTool: next, mode: modeForTool(locked, next) };
+  return { activeTool: next, mode: modeForTool(locked, next), toolbarOffTool };
 }
 
 /**
@@ -1330,6 +1333,7 @@ export function createSessionStore<S>(
     vertexSelection: initialPatch.vertexSelection,
     mode: init.mode ?? EDIT_MODE.View,
     activeTool: init.activeTool ?? null,
+    toolbarOffTool: null,
     // 起動直後は上書きなし（＝プロジェクト設定に従う）。
     gridVisibleOverride: null,
     // 増分 8E（G-12）: 起動直後は FR-13 の既定どおり強調して描く。
@@ -1659,7 +1663,7 @@ export function createSessionStore<S>(
       });
     },
 
-    setActiveTool(tool, preserveSelection) {
+    setActiveTool(tool, preserveSelection, source) {
       // **増分 5c: 既定を反転した ―― 道具を持ち替えても選択は捨てない。**
       //
       // 旧版は「道具を替えたら選択を全消しする（教訓 5.2 全経路で破棄）」が既定で、
@@ -1694,7 +1698,9 @@ export function createSessionStore<S>(
       // **鍵が閉じているあいだは mode を動かさない。** 読むだけの関門（K-6）は
       // `canEdit(mode)` 1 本なので、ここで view から出してしまうと関門が開く。
       // 導出と鍵の関門は {@link toolPatch} が 1 か所で持つ（測量の入口も同じ関数を通す）。
-      const patch = toolPatch(get(), tool);
+      const before = get();
+      const toolbarOffTool = source === 'toolbar' && tool === null ? before.activeTool : null;
+      const patch = toolPatch(before, tool, toolbarOffTool);
       set({
         ...patch,
         ...selectionPatch(
@@ -2357,6 +2363,7 @@ export function createSessionStore<S>(
         domain: nextDomain,
         mode: EDIT_MODE.View,
         activeTool: null,
+        toolbarOffTool: null,
         // Identity-preserving focus clear (bughunt3): keep global depth N, preserve the
         // displayControl reference when focus is already none so an atomic load with no
         // active focus does not bust the display memos (see clearedFocusControl).

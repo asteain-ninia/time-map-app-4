@@ -46,7 +46,7 @@ import type { SessionStore } from '../state/store';
 import { DISCARD_REASON, type DiscardReason } from './DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from './strings';
 import { useProjectDrawing } from './project-drawing';
-import { selectionDisplacesDrawing } from './draft-selection';
+import { selectionDisplacesDrawing, shouldAnnounceUnconfirmedDrawingExit } from './draft-selection';
 import { useDraftGate } from './useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from './useDraftTimeGate';
 
@@ -241,13 +241,8 @@ export function useDraftSwitchGuard<S>(
     if (armed) {
       armRef.current();
     } else {
-      // 確認なしで別の道具・［読むだけ］・［測る］へ移って消えた点を知らせる。
-      // 道具を外すだけ、同じ道具の構え直し、確認済みで降りる場合にはここで知らせない。
-      const next = store.getState();
-      const leavesForOtherAction = next.mode === EDIT_MODE.View || next.survey.active ||
-        (next.activeTool !== null && next.activeTool !== toolId);
       const lost = draftRef.current.count;
-      if (prev && leavesForOtherAction && lost > 0) {
+      if (prev && shouldAnnounceUnconfirmedDrawingExit(toolId, store.getState(), lost)) {
         discardedRef.current?.(lost);
       }
       disarmRef.current();
