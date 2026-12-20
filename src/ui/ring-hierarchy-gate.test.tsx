@@ -476,6 +476,28 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
     expect(editRejectionMessage(rejected(found))).toContain(RING_BREAK_PHRASE_TEXT.zeroLengthEdge);
   });
 
+  // 読み込んだ記録は経度 180 をそのまま持ち、動かした頂点の体は -180 に畳む（開発ガイド §5.107）。
+  const ACROSS_SEAM: readonly Pt[] = [
+    [180, 0],
+    [-175, 5],
+    [170, 10],
+  ];
+
+  it('隣り合う頂点が継ぎ目をはさむ同じ点（経度 180 と -180、目盛りで 180 になる経度と -180）なら、長さ 0 の辺として止める', () => {
+    for (const lon of [180, 179.99999996]) {
+      const before: readonly Pt[] = [[lon, 0], ACROSS_SEAM[1]!, ACROSS_SEAM[2]!];
+      const onto: readonly Pt[] = [[lon, 0], [-180, 0], ACROSS_SEAM[2]!];
+      const found = ringShapeViolationsIntroduced(project(faceOf(before)), project(faceOf(onto), 'a-2'));
+      expect(found.map((v) => v.breaks)).toEqual([RING_BREAK.ZeroLengthEdge]);
+    }
+  });
+
+  it('継ぎ目の両側の別の点（緯度が違う・経度が 1 目盛り違う）は、長さ 0 の辺と言わない', () => {
+    const before: readonly Pt[] = [ACROSS_SEAM[0]!, [-175, 1], [-175, 5], ACROSS_SEAM[2]!];
+    const after: readonly Pt[] = [ACROSS_SEAM[0]!, [-180, 1], [-179.9999999, 1], ACROSS_SEAM[2]!];
+    expect(ringShapeViolationsIntroduced(project(faceOf(before)), project(faceOf(after), 'a-2'))).toEqual([]);
+  });
+
   it('形が変わらなければ、もとから交差していても止めない（名前の変更など）', () => {
     const renamed = faceOf(BOWTIE);
     const after = {
