@@ -89,7 +89,7 @@ describe('adjacency: signature is cached on the graph at build time (bughunt3)',
   });
 
   it('adjacencySignature reads the cached field and never re-sorts the edge set', () => {
-    // Regression: shouldRecolor used to call adjacencySignature twice, each
+    // Regression: the recolor trigger used to call adjacencySignature twice, each
     // allocating an array + .sort() (O(E·log E)). The signature is now computed
     // ONCE in buildAdjacencyGraph; adjacencySignature must read that cached
     // value, not recompute it. We assert this by reading from a graph whose

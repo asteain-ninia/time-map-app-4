@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { isOnQuantizeGrid } from '../geometry/quantize';
+
 import {
   ADD_TOOL_KIND,
   placeVertex,
@@ -108,6 +110,67 @@ describe('confirmShape (FR-76 minimum vertices)', () => {
 
   it('B409: 目盛りの外の実座標を目盛りに丸めて一直線とは判定しない', () => {
     const r = confirmShape(withVertices(ADD_TOOL_KIND.Face, [[0, 0], [1, 1], [2, 2.00000001]]));
+    expect(r.status).toBe(CONFIRM_STATUS.Ok);
+  });
+
+  // 目盛りの上の点は、倍精度の値では一直線からわずかに外れる。どの輪も目盛りの整数ではちょうど一直線。
+  it.each([
+    { label: '辺どうしが重なる 4 点', points: [[56.9, -37.1], [57.9, -38.9], [58.9, -40.7], [55.4, -34.4]] },
+    { label: '倍精度の値では細い四角形になる 4 点', points: [[44.2, -47.7], [43.7, -48.2], [44.3, -47.6], [44.6, -47.3]] },
+    { label: '経度 180 度をまたぐ 4 点', points: [[180.4, 31.7], [180, 30.5], [179.4, 28.7], [178.8, 26.9]] },
+    { label: '経度 180 度をまたぐ 5 点', points: [[178.3, 47.9], [186.4, 50.6], [181, 48.8], [180.1, 48.5], [177.4, 47.6]] },
+    { label: '倍精度の外積がたまたま 0 になる 4 点', points: [[-8.5, -3.1], [-10.6, 2.5], [-11.5, 4.9], [-10, 0.9]] },
+  ] as const)('B409: 目盛りの上で一直線に並ぶ$labelは「面積がありません」で断る', ({ points }) => {
+    const r = confirmShape(withVertices(ADD_TOOL_KIND.Face, points));
+    expect(r.status).toBe(CONFIRM_STATUS.Rejected);
+    if (r.status === CONFIRM_STATUS.Rejected) {
+      expect(r.rejection.kind).toBe(SHAPE_REJECT.NoArea);
+    }
+  });
+
+  it('B409: 地図を 1 周送って保存済みの頂点へ吸着した 4 点も、保存の座標が目盛りの上なら目盛りの整数で見る', () => {
+    const saved = [C(179.86, 16.28), C(179.5, 15.92), C(179.98, 16.4), C(179.32, 15.74)];
+    // 置いた座標は「保存の経度 + 360」で、倍精度の足し算の丸めで目盛りから外れるものがある。
+    const placed = saved.map((p) => C(p.lon + 360, p.lat));
+    expect(placed.every(isOnQuantizeGrid)).toBe(false);
+    let s = startSession(ADD_TOOL_KIND.Face);
+    placed.forEach((p, i) => {
+      s = placeVertex(s, p, null, null, null, saved[i]);
+    });
+    const r = confirmShape(s);
+    expect(r.status).toBe(CONFIRM_STATUS.Rejected);
+    if (r.status === CONFIRM_STATUS.Rejected) {
+      expect(r.rejection.kind).toBe(SHAPE_REJECT.NoArea);
+    }
+  });
+
+  it.each([
+    { label: '4 点', points: [[36.63, 24.52], [36.66, 24.79], [36.72, 25.33], [36.6400001, 24.61]] },
+    { label: '5 点', points: [[180.31, -57.1], [180.23, -57.4200001], [180.25, -57.34], [180.29, -57.18], [180.45, -56.54]] },
+  ] as const)('B409: 一直線から 1 目盛りだけ外れた$labelは通る（一直線の判定が広すぎない）', ({ points }) => {
+    expect(confirmShape(withVertices(ADD_TOOL_KIND.Face, points)).status).toBe(CONFIRM_STATUS.Ok);
+  });
+
+  it('目盛りの外の点が倍精度の値でちょうど一直線に並ぶ形は「面積がありません」で断る（自己交差ではない）', () => {
+    // 2 倍・4 倍は倍精度で丸めが入らないので、3 点はちょうど一直線。素朴な外積は 0 にならない。
+    const r = confirmShape(withVertices(ADD_TOOL_KIND.Face, [
+      [5.484861736115301, 3.9874383531946225],
+      [10.969723472230601, 7.974876706389245],
+      [21.939446944461203, 15.94975341277849],
+    ]));
+    expect(r.status).toBe(CONFIRM_STATUS.Rejected);
+    if (r.status === CONFIRM_STATUS.Rejected) {
+      expect(r.rejection.kind).toBe(SHAPE_REJECT.NoArea);
+    }
+  });
+
+  it('目盛りの外の点は倍精度の値のままで見る: ほぼ一直線でも、ちょうど一直線でなければ断らない', () => {
+    // 真ん中の点は両端の間を倍精度の計算で内分した点で、線からわずかに外れる（素朴な外積は 0 になる）。
+    const r = confirmShape(withVertices(ADD_TOOL_KIND.Face, [
+      [17.00444056662824, -11.757097734914627],
+      [19.584512376470315, -9.852967823351376],
+      [26.030907561174594, -5.095435941436794],
+    ]));
     expect(r.status).toBe(CONFIRM_STATUS.Ok);
   });
 

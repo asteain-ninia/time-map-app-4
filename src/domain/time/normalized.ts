@@ -224,3 +224,28 @@ export function isWithin(
     endExclusive === null ? null : normalize(endExclusive, calendar),
   );
 }
+
+/**
+ * 半開区間 [aStart, aEnd) と [bStart, bEnd) が重なるか（終わりの null は「ずっと先まで」）。端が接するだけ
+ * （`aEnd` と `bStart` が同じ時刻）は重ならない。
+ */
+export function intervalsOverlap(
+  aStart: TimePoint,
+  aEnd: TimePoint | null,
+  bStart: TimePoint,
+  bEnd: TimePoint | null,
+  calendar: Calendar,
+): boolean {
+  return (bEnd === null || compare(aStart, bEnd, calendar) < 0) && (aEnd === null || compare(bStart, aEnd, calendar) < 0);
+}
+
+/** 時刻を古い順に並べ、同じ時刻の 2 つ目以降を除く（同じ時刻どうしは、先に渡されたものを残す）。 */
+export function sortUniqueTimes(times: readonly TimePoint[], calendar: Calendar): TimePoint[] {
+  const sorted = [...times].sort((a, b) => compare(a, b, calendar));
+  const out: TimePoint[] = [];
+  for (const t of sorted) {
+    const last = out[out.length - 1];
+    if (last === undefined || compare(last, t, calendar) !== 0) out.push(t);
+  }
+  return out;
+}

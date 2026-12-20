@@ -45,6 +45,7 @@ import {
   type TimeInterval,
 } from '../affiliation/interval-edit';
 import { CARRY_DESTINATION, planParentCarry, type ParentCarryPlan } from '../affiliation/parent-carry';
+import { recordInSeriesAt } from '../editing/containing-history';
 import { isDirectDomainLeaf } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -136,8 +137,7 @@ function isLaterDirectDomainOf(
   calendar: Calendar,
 ): boolean {
   const entries = histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
-  const resolved = resolveAt({ entries }, at, calendar);
-  const atMerge = resolved.kind === 'present' ? resolved.entry.anchor.snapshot.features.find((f) => f.id === featureId) : undefined;
+  const atMerge = recordInSeriesAt({ entries }, featureId, at, calendar)?.feature;
   if (atMerge?.parentId === parentId) return false;
   let pointed = false;
   for (const entry of entries) {

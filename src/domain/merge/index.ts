@@ -56,17 +56,8 @@ export {
   buildMergeProposal,
   mergeGainingParentId,
   mergeEndingTargets,
-  type MergeSnapshot,
-  toMergeSnapshot,
   toMergeEditProposal,
 } from './proposal';
-
-export {
-  type MergeState,
-  MERGE_COMMAND_KIND,
-  MERGE_COMMAND_LABEL,
-  createMergeCommand,
-} from './command';
 
 export {
   MSG_MERGE_TOO_FEW,

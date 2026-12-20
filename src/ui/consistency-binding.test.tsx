@@ -13,13 +13,15 @@ import {
   createLiveEditBinding,
   createLiveShapeEditBinding,
   createLiveMergeBinding,
-  createDeleteFeatureCommandForRoot,
+  setConsistencyProcessGate,
+} from './consistency-binding';
+import {
   createAnchorIntervalCommandForRoot,
   anchorIntervalRecolorTime,
   anchorIntervalUndoLabelTime,
-  setConsistencyProcessGate,
-  type DomainRoot,
-} from './consistency-binding';
+} from './consistency-interval-binding';
+import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
+import type { DomainRoot } from './consistency-context';
 import { createUndoFrameLabels, soleTouchedFeatureName } from './state/undo-frame-label';
 import { createHistory, execute, redo, undo } from '../domain/command/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
@@ -28,7 +30,8 @@ import {
   PROCESS_STATUS,
   REJECTION_KIND,
 } from '../domain/consistency/index';
-import { applyAddProposal, deriveAnchorId } from '../domain/editing/apply-proposal';
+import { applyAddProposal } from '../domain/editing/apply-add-proposal';
+import { deriveAnchorId } from '../domain/anchor-id';
 import { featuresAt, featureByIdAt, verticesAt } from './live-lookup';
 import { sharedVertexIdsOf } from './map/shared-vertex-derivation';
 import { checkConsistency } from '../domain/persistence/consistency';
@@ -39,11 +42,11 @@ import {
   buildSetEndIntent,
   buildDeleteAnchorIntent,
 } from './property/index';
-import type { SplitSnapshot } from '../domain/knife/index';
-import type { DrillSnapshot } from '../domain/drill/index';
+import type { SplitEditProposal } from '../domain/knife/index';
+import type { DrillEditProposal } from '../domain/drill/index';
 import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
-import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../domain/feature';
+import { createLeafFeature, createLineFeature, referencedVertexIds, type LeafFeature, type LineFeature } from '../domain/feature';
 import { resolveAt } from '../domain/anchor-series';
 import { getCalendar } from '../domain/time/calendar';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -53,7 +56,7 @@ import type { AddSnapshot } from '../domain/add/index';
 import type { UiSettings } from '../domain/persistence/index';
 import { DEFAULT_PROJECT_SETTINGS } from './state/settings';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
-import { buildSnapshot } from '../domain/editing/edit-flow';
+import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/edit-flow';
 import { moveVertexSet, planAggregateMove } from '../domain/editing/move';
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry } from '../domain/anchor-series';
@@ -323,9 +326,10 @@ describe('createLiveAddBinding', () => {
     });
 
     const newSide = squareLeaf('f-new', 'vn', 20, 20);
-    const snapshot: SplitSnapshot = {
+    const snapshot: SplitEditProposal = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newSide.feature.shape,
+      newFeatures: [newSide.feature],
       newFeature: newSide.feature,
       vertices: [...inheritor.vertices, ...newSide.vertices],
       vertexRemap: new Map(),
@@ -358,7 +362,7 @@ describe('createLiveAddBinding', () => {
       nextRingId: () => asRingId('rx'),
     });
     const hole = squareLeaf('f-hole', 'vh', 20, 20);
-    const snapshot: DrillSnapshot = {
+    const snapshot: DrillEditProposal = {
       originalFeatureId: original.feature.id,
       holedShape: original.feature.shape,
       newFeature: hole.feature,
@@ -542,7 +546,7 @@ describe('applyResolutionsFor (U35 proposal-bound adapter)', () => {
     expect(insideAt(bArea, { lon: 11, lat: 1 })).toBe(true);
   });
 
-  // 第7波 LOW (vertex-store-prune): rewriteFeatureAtTime writes the trimmed adjust
+  // 第7波 LOW (vertex-store-prune): the conflict-resolution trim (reshapeInOwnHistory) writes the trimmed adjust
   // feature back carrying the difference's NEW vertices, merged over the effective
   // snapshot's store. The trim replaces the adjust ring with a smaller one, so its
   // FORMER ring vertices become unreferenced. Without pruning to what the new snapshot
@@ -551,7 +555,7 @@ describe('applyResolutionsFor (U35 proposal-bound adapter)', () => {
   // priorities in one apply → two rewrite passes). This asserts the resulting f-n
   // history snapshot carries NO orphan vertex — every stored id is cited by a feature
   // in that same snapshot.
-  it('rewriteFeatureAtTime leaves no orphan (unreferenced) vertices after multi-round trim', () => {
+  it('the conflict-resolution trim leaves no orphan (unreferenced) vertices after multi-round trim', () => {
     const calendar = getCalendar('gregorian');
     let root = emptyProject();
     let n = 0;
@@ -723,7 +727,6 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
     const {
       assembleSplitProposal,
       createInheritanceChoice,
-      toSplitSnapshot,
       toEditProposal,
       INHERITANCE_SIDE,
     } = await import('../domain/knife/proposal');
@@ -754,7 +757,6 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
       ids: freshIdPorts(),
     });
     const edit = toEditProposal(split, timePointYear(1000));
-    void toSplitSnapshot(split);
 
     const binding = createLiveKnifeBinding({
       getRoot: () => root,
@@ -794,9 +796,10 @@ describe('makeCommand finding5 — split created set includes the new feature', 
     // square so U10 finds no residual overlap and the split commits cleanly.
     const inheritorSub = squareLeaf('ignored-a', 'isa', 0, 0); // [0,2]×[0,2] (subset shape carrier)
     const newSide = squareLeaf('f-new', 'vn', 10, 10); // disjoint [10,12]×[10,12]
-    const snapshot: SplitSnapshot = {
+    const snapshot: SplitEditProposal = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: inheritorSub.feature.shape,
+      newFeatures: [newSide.feature],
       newFeature: newSide.feature,
       vertices: [...inheritor.vertices, ...newSide.vertices],
       vertexRemap: new Map(),
@@ -1623,7 +1626,7 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
     expect(result.reason.code).toBe('anchorNotFound');
   });
 
-  it('B392: 末端地物の最後の錨を延ばすとき、枠の名前だけは元の終了日から引く', () => {
+  it('B392: 末端地物の錨を延ばすとき、枠の名前だけは元の終了日から引く（後に別の錨があっても）', () => {
     const { root, featureId, anchorId } = seededAt1000();
     const own = root.histories.find((h) => h.featureId === featureId)!;
     const end = timePointYearMonthDay(1500, 6, 15);
@@ -1642,7 +1645,7 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
     expect(anchorIntervalUndoLabelTime(before, buildSetEndIntent(featureId, anchorId, earlier))).toBeUndefined();
     expect(anchorIntervalUndoLabelTime(before, buildSetEndIntent(featureId, anchorId, null))).toBeUndefined();
     const later = { ...target, anchor: { ...target.anchor, id: asAnchorId('b392-later') }, start: timePointYear(1600), end: null };
-    expect(anchorIntervalUndoLabelTime(withEntries([target, later]), extension)).toBeUndefined();
+    expect(anchorIntervalUndoLabelTime(withEntries([target, later]), extension)).toBe(end);
   });
 
   // fr100 — the auto-recolor ANCHOR TIME of an interval commit (コマンドの anchorTime;
@@ -1778,12 +1781,12 @@ describe('wired 編集→削除 / Delete key deletes the active feature (bughunt
 });
 
 // ---------------------------------------------------------------------------
-// F1 regression (Codex HIGH): the UI-layer root reconstructions in
-// consistency-binding.ts MUST preserve DomainProject.uiSettings (FR-109/110) —
-// the same class apply-proposal.ts's withHistories already spreads for. Two
+// F1 regression (Codex HIGH): the UI-layer root reconstructions (consistency-resolution.ts /
+// delete-feature-command.ts) MUST preserve DomainProject.uiSettings (FR-109/110) —
+// the same class anchor-write.ts's withHistories already spreads for. Two
 // sites rebuilt the root as a `{ histories, settings, baseMap }` literal,
 // silently DROPPING uiSettings:
-//   - rewriteFeatureAtTime (:570, U06 difference write-back on conflict resolution)
+//   - the U06 difference write-back on conflict resolution
 //   - createDeleteFeatureCommandForRoot (:966, 全錨削除)
 // On a loaded project carrying a persisted palette (ocean), that drop made
 // paletteFromRoot fall back to DEFAULT_PALETTE (recolor-binding.ts:55) and, since
@@ -1802,7 +1805,7 @@ function withUi(project: DomainRoot): DomainRoot {
 }
 
 describe('F1 — consistency-binding root reconstructions preserve uiSettings (FR-109/110)', () => {
-  it('conflict-resolution difference write-back keeps uiSettings (rewriteFeatureAtTime :570)', () => {
+  it('conflict-resolution difference write-back keeps uiSettings', () => {
     let n = 0;
     let root = withUi(emptyProject());
     const binding = createLiveAddBinding({
@@ -2752,7 +2755,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
       createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => asVertexId(v)))]),
       parentId === undefined ? {} : { parentId: asFeatureId(parentId) },
     );
-  const historyOf = (features: readonly (LeafFeature | ReturnType<typeof createAggregateFeature>)[], vertices: readonly Vertex[]) => ({
+  const historyOf = (features: readonly (LeafFeature | LineFeature | ReturnType<typeof createAggregateFeature>)[], vertices: readonly Vertex[]) => ({
     featureId: features[0]!.id,
     series: {
       entries: [
@@ -2910,6 +2913,64 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     if (result.status !== PROCESS_STATUS.Rejected) return;
     expect(editRejectionMessage(result)).toContain(RING_BREAK_PHRASE_TEXT.zeroLengthEdge);
+  });
+
+  it.each([
+    ['継ぎ目で同じ点', [179, 180, 170], 0, -180, PROCESS_STATUS.Rejected],
+    ['継ぎ目の別の点', [179, 180, 170], 0, -179.9999999, PROCESS_STATUS.Committed],
+    ['隣でない終点と同じ点', [0, 10, 20], 0, 20, PROCESS_STATUS.Committed],
+    ['既存の長さ 0 の辺はそのまま別の頂点を動かす', [0, 10, 10], 0, 2, PROCESS_STATUS.Committed],
+    ['別の辺が直っても新しい長さ 0 の辺は断る', [0, 10, 10], 1, 0, PROCESS_STATUS.Rejected],
+  ] as const)('B420: %s', (name, lons, movedIndex, to, status) => {
+    const vertices = lons.map((lon, i) => body(`line-${i}`, lon, 0));
+    const line = createLineFeature(asFeatureId('line'), createBasicAttributes(name, 0, 9999), color,
+      vertices.map((v) => v.id));
+    const root = { ...emptyProject(), histories: [historyOf([line], vertices)] };
+    const moving = vertices[movedIndex]!;
+    const dragged = withVertexCoordinate(moving, { lon: to, lat: 0 });
+    const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
+      createEditProposal(line.id, YEAR, buildSnapshot({ feature: line, vertices: [dragged] })),
+    );
+    expect(result.status).toBe(status);
+    if (result.status === PROCESS_STATUS.Rejected) {
+      expect(editRejectionMessage(result)).toContain(RING_BREAK_PHRASE_TEXT.lineZeroLengthEdge);
+    }
+  });
+
+  it.each([
+    ['もとから重なった辺を残す', 0, PROCESS_STATUS.Committed],
+    ['共有によって辺が新しく重なる', -3, PROCESS_STATUS.Rejected],
+  ] as const)('B420: 別の線の頂点との共有: %s', (_case, startLon, status) => {
+    const a = body('a', startLon, 0);
+    const b = body('b', 0, 0);
+    const c = body('c', 0, 0);
+    const d = body('d', 10, 0);
+    const e = body('e', 0, 10);
+    const line = (id: string, vertices: readonly Vertex[]) => createLineFeature(
+      asFeatureId(id), createBasicAttributes(id, 0, 9999), color, vertices.map((v) => v.id),
+    );
+    const west = line('west', [a, b, d]);
+    const north = line('north', [c, e]);
+    const root = { ...emptyProject(), histories: [historyOf([west], [a, b, d]), historyOf([north], [c, e])] };
+    expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
+    const snapshot: FeatureSnapshot = {
+      feature: west, vertices: [withVertexCoordinate(a, { lon: 0, lat: 0.01 })],
+      sharePair: { dragged: a.id, target: c.id },
+    };
+    const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
+      createEditProposal(west.id, YEAR, snapshot),
+    );
+    expect(result.status, result.status === PROCESS_STATUS.Rejected ? editRejectionMessage(result) : undefined)
+      .toBe(status);
+    if (result.status === PROCESS_STATUS.Rejected) {
+      expect(editRejectionMessage(result)).toContain(RING_BREAK_PHRASE_TEXT.lineZeroLengthEdge);
+    }
+    if (result.status !== PROCESS_STATUS.Committed) return;
+    const after = result.command.execute(root).state;
+    const stored = featureByIdAt(after, YEAR, west.id);
+    expect(stored).toMatchObject({ vertexIds: [c.id, b.id, d.id] });
+    expect(verticesAt(after, YEAR).byId.get(c.id)?.coordinate).toEqual(a.coordinate);
+    expect(verticesAt(after, YEAR).byId.get(b.id)?.coordinate).toEqual(b.coordinate);
   });
 
   it('もとから交差している面の名前を直すのは止めない', () => {

@@ -24,7 +24,8 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
 import { createVertexReuseCheck } from '../../domain/vertex-reuse';
-import { createLiveKnifeBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveKnifeBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);

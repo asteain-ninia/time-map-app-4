@@ -18,7 +18,7 @@ import { createBasicAttributes, createColorInfo } from '../../domain/attributes'
 import { PROCESS_STATUS } from '../../domain/consistency';
 import { createCoordinate } from '../../domain/coordinate';
 import { RELEASE_OUTCOME } from '../../domain/editing';
-import { applyMergeProposal } from '../../domain/editing/apply-proposal';
+import { applyMergeProposal } from '../../domain/editing/apply-merge-proposal';
 import { FEATURE_KIND, createLeafFeature, referencedVertexIds, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';

@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createEditProposal } from '../../domain/consistency/index';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import {
   createLeafFeature,
   createLineFeature,
@@ -36,7 +36,7 @@ import { createVertex, type Vertex } from '../../domain/vertex';
 import { ADD_TOOL_KIND, type AddSnapshot } from '../../domain/add/index';
 import type { Camera, Viewport } from '../../render';
 import { DEFAULT_FILTER_STATE } from '../discovery/index';
-import type { DomainRoot } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
 
 import { createAddSnapPorts, type AddSnapContext } from './snap-ports';

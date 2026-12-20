@@ -24,11 +24,11 @@ import { buildAffiliationProposalForTargets } from '../../domain/affiliation/pro
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../../domain/consistency/index';
 import type { WorldCoordinate } from '../../domain/coordinate';
-import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
 import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
-import { MSG_MERGE_COMMAND_LABEL } from '../../domain/merge/messages';
+import { MSG_MERGE_OPERATION_NAME } from '../../domain/merge/messages';
 import { quantizeCoordinate } from '../../domain/geometry/quantize';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
@@ -292,7 +292,7 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
       if (refusal !== null) tRefusals.push(refusal);
     }
     expect(tRefusals.length).toBeGreaterThan(0);
-    expect(new Set(tRefusals)).toEqual(new Set([msgAffiliationMidEdgeVertex('東州', '王国', undefined, MSG_MERGE_COMMAND_LABEL)]));
+    expect(new Set(tRefusals)).toEqual(new Set([msgAffiliationMidEdgeVertex('東州', '王国', undefined, MSG_MERGE_OPERATION_NAME)]));
   });
 
   it('T 字でない断り（置き場の形から直轄領を作れない）も、確定の年なら年を言わない。後の年なら今までどおり年を言う', () => {
@@ -306,7 +306,7 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
       history('C1', [{ year: 0, face: east }]),
       history('C2', [{ year: 0, face: east2 }]),
     ]);
-    expect(mergeUnderKingdom(root, 1000, ['C1', 'C2'])).toBe(msgAffiliationCommitYearDirectDomain('王国', MSG_MERGE_COMMAND_LABEL));
+    expect(mergeUnderKingdom(root, 1000, ['C1', 'C2'])).toBe(msgAffiliationCommitYearDirectDomain('王国', MSG_MERGE_OPERATION_NAME));
 
     // 同じ壊れた記録が 3600 年にだけあれば、1000 年の結合は 3600 年を言う。
     const sound = face('K', '王国', [['k0', q(0, 0)], ['k1', q(30, 0)], ['k2', q(30, 30)], ['k3', q(0, 30)]]);
@@ -318,7 +318,7 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
       history('C1', [{ year: 0, face: east }]),
       history('C2', [{ year: 0, face: east2 }]),
     ]);
-    expect(mergeUnderKingdom(later, 1000, ['C1', 'C2'])).toBe(msgAffiliationLaterDirectDomain('3600年', '王国', MSG_MERGE_COMMAND_LABEL));
+    expect(mergeUnderKingdom(later, 1000, ['C1', 'C2'])).toBe(msgAffiliationLaterDirectDomain('3600年', '王国', MSG_MERGE_OPERATION_NAME));
   });
 
   it('文は文言の表の 1 本から作る。後の年の文は、ほかの文と同じく「その年へ行って」と言う', () => {

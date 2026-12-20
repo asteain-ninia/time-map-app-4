@@ -190,7 +190,8 @@ export type DraftContinuation = (discardedDraft?: string) => void;
  * 操作の前に、道具の打ちかけを聞く関門。真を返すと `proceed` を預かる（［捨てる］で呼び、［続ける］
  * では呼ばない）。聞くまでもなければ偽。
  */
-export type DraftGate = (proceed: DraftContinuation, retainTool: boolean, reason?: 'select') => boolean;
+type DraftGateReason = 'select' | 'action' | 'lock';
+export type DraftGate = (proceed: DraftContinuation, retainTool: boolean, reason?: DraftGateReason) => boolean;
 
 export interface SessionStoreState<S> {
   // -- domain state reference (the bridge slot; NOT a copy of the truth) ------
@@ -473,7 +474,7 @@ export interface SessionStoreActions<S> {
    * 聞く価値のある下書きがあれば［捨てる］と答えられてから、無ければその場で走る。先に動かして戻す形では、
    * 選択まで戻しきれない。
    */
-  runAfterDraftSettled(proceed: DraftContinuation, retainTool?: boolean, reason?: 'select'): void;
+  runAfterDraftSettled(proceed: DraftContinuation, retainTool?: boolean, reason?: DraftGateReason): void;
   /** {@link runAfterDraftSettled} の関門を足す（`shell/useDraftGate`）。戻り値は取り外す関数。 */
   addDraftGate(gate: DraftGate): () => void;
   /** 読み込みの始まりと終わりを知らせる（持ち主は `FileOpsController`）。 */

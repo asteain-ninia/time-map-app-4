@@ -47,7 +47,9 @@ import { createVertex, createVertexStore, getVertex, type Vertex, type VertexSto
 import { vertexCoordKey } from '../vertex-weld';
 import { createVertexReuseCheck } from '../vertex-reuse';
 import { createEditProposal } from '../consistency/types';
-import { applyEditProposal, applyMergeProposal, applySplitProposal } from './apply-proposal';
+import { applyEditProposal } from './apply-proposal';
+import { applySplitProposal } from './apply-carve-proposal';
+import { applyMergeProposal } from './apply-merge-proposal';
 import { createGeoParams } from '../geo/geo-params';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */

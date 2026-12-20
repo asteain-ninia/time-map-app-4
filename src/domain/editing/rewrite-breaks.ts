@@ -15,10 +15,9 @@ import type { AnchorSnapshot } from '../anchor';
 import type { AnchorEntry } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, type Feature } from '../feature';
-import { toCell } from '../geo/grid-edge';
 import { anchorLonToRef, unwrapRing } from '../geo/seam';
 import { continuousGridSubdivision, isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
-import { QUANTIZE_SCALE } from '../geometry/quantize';
+import { QUANTIZE_SCALE, toCell } from '../geometry/quantize';
 import { existingSliceAt, sliceVertexStore, type Slice } from '../hierarchy/existence';
 import { buildForest } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
@@ -315,11 +314,11 @@ const sameBend = (bend: LocalBend, b: Bend): boolean => bend.key === bendKey(b, 
 /** 曲がりを、端 a を原点にした目盛りの座標で測る。測れない形（短すぎる・長すぎる辺）は undefined。 */
 function localBend(b: Bend): LocalBend | undefined {
   const origin = b.points[0]!;
-  const lon0 = Math.round(origin.lon * QUANTIZE_SCALE);
-  const lat0 = Math.round(origin.lat * QUANTIZE_SCALE);
+  const lon0 = toCell(origin.lon);
+  const lat0 = toCell(origin.lat);
   const local = (c: WorldCoordinate): readonly [number, number] => [
-    Math.round(anchorLonToRef(c.lon, origin.lon) * QUANTIZE_SCALE) - lon0,
-    Math.round(c.lat * QUANTIZE_SCALE) - lat0,
+    toCell(anchorLonToRef(c.lon, origin.lon)) - lon0,
+    toCell(c.lat) - lat0,
   ];
   const points = b.points.map(local);
   const end = points[points.length - 1]!;
@@ -352,8 +351,8 @@ function localBend(b: Bend): LocalBend | undefined {
   const classify: LocalBend['classify'] = (pc, qc) => {
     const p = local(pc);
     // 辺は短い側を通る。q は p の周に寄せる。
-    const turn = Math.round(anchorLonToRef(qc.lon, pc.lon) * QUANTIZE_SCALE) - Math.round(pc.lon * QUANTIZE_SCALE);
-    const q: readonly [number, number] = [p[0] + turn, Math.round(qc.lat * QUANTIZE_SCALE) - lat0];
+    const turn = toCell(anchorLonToRef(qc.lon, pc.lon)) - toCell(pc.lon);
+    const q: readonly [number, number] = [p[0] + turn, toCell(qc.lat) - lat0];
     if (own.has(key(p, q))) return 'bend';
     if (Math.max(p[0], q[0]) < minX || Math.min(p[0], q[0]) > maxX) {
       // 1 周ずれた所に居る辺は、p の周では遠く見えることがある。
@@ -418,7 +417,7 @@ function coversPoint(feature: Feature, store: VertexStore, bend: LocalBend): boo
     for (let i = 1; i <= vertexIds.length; i += 1) {
       const c = getVertex(store, vertexIds[i % vertexIds.length]!)?.coordinate;
       if (c === undefined) return true;
-      const step = Math.round(anchorLonToRef(c.lon, prevLon) * QUANTIZE_SCALE) - Math.round(prevLon * QUANTIZE_SCALE);
+      const step = toCell(anchorLonToRef(c.lon, prevLon)) - toCell(prevLon);
       prevLon = c.lon;
       const q: Point = [p[0] + step, bend.local(c)[1]];
       if (p[1] > my !== q[1] > my) {

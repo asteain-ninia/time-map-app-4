@@ -46,6 +46,11 @@ if (MAX_COORDINATE_MAGNITUDE !== EXPECTED_MAX_COORDINATE_MAGNITUDE) {
   );
 }
 
+/** 度を保存の格子の整数（目盛りの番号）へ直す。丸めは {@link quantizeScalar} と同じ。 */
+export function toCell(degrees: number): number {
+  return Math.round(degrees * QUANTIZE_SCALE);
+}
+
 /** Snap a single scalar to the integer grid, returning the grid-aligned value. */
 export function quantizeScalar(value: number): number {
   // Math.round ties-to-+∞ for .5; that bias is irrelevant at grid scale and is

@@ -56,8 +56,6 @@ export {
   inheritorFeature,
   type EdgeContainerLists,
   toSharedEdgeCutSpecs,
-  type SplitSnapshot,
-  toSplitSnapshot,
   toEditProposal,
 } from './proposal';
 

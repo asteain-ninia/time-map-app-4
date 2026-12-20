@@ -12,7 +12,6 @@ import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { areasEqualWithinTolerance } from '../hierarchy/validate';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { parentCreate, parentExisting } from '../affiliation/decision';
-import { createAffiliationCommand } from '../affiliation/command';
 import { createIdGeneratorState } from '../id-generator';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { changeStart, createAnchorEntry, deleteAnchor, normalizeSeries, setEnd, type AnchorSeries } from '../anchor-series';
@@ -144,41 +143,10 @@ describe(`affiliation — anchor列 昇順・非重複 across committed history 
 });
 
 // ===========================================================================
-// 3. METAMORPHIC: undo∘op, op∘逆op, save∘load.
+// 3. METAMORPHIC: op∘逆op, save∘load.
 // ===========================================================================
 
 describe(`affiliation — metamorphic identities (seed=${SEED})`, () => {
-  it('undo ∘ op == identity; redo re-applies without re-minting ids', () => {
-    fc.assert(
-      fc.property(validForestArb(), affCmdArb, (initial, cmd) => {
-        const st: AffState = {
-          features: [...initial.features],
-          store: store(initial),
-          idCounter: 300,
-        };
-        const applied = applyAffCmd(st, cmd);
-        if (applied === undefined) return; // rejected: nothing to undo.
-
-        const baseline = applied.baseline;
-        const command = createAffiliationCommand(baseline, applied.proposal);
-        const afterExec = command.execute(baseline);
-        expect(
-          featuresEqual(afterExec.state, applied.proposal.nextFeatures),
-          'execute != proposal.nextFeatures',
-        ).toBe(true);
-        const afterUndo = command.undo(afterExec.state);
-        expect(featuresEqual(afterUndo.state, baseline), 'undo != baseline').toBe(true);
-        expect(afterUndo.state.length).toBe(baseline.length);
-        const afterRedo = command.redo(afterUndo.state);
-        expect(
-          featuresEqual(afterRedo.state, applied.proposal.nextFeatures),
-          'redo != proposal.nextFeatures',
-        ).toBe(true);
-      }),
-      { seed: SEED, numRuns: 500 },
-    );
-  });
-
   it('op ∘ 逆op == identity: existing(parent) then none restores the leaf parentId', () => {
     fc.assert(
       fc.property(validForestArb(), fc.nat(), fc.nat(), (initial, leafWhich, parentWhich) => {
@@ -452,44 +420,7 @@ describe(`affiliation — interleaved commits + guarded anchor-series edits (see
 // ===========================================================================
 
 describe(`affiliation — heterogeneous metamorphic identities (seed=${SEED2})`, () => {
-  it('undo ∘ op == identity; op ∘ undo ∘ redo == op (createAffiliationCommand)', () => {
-    fc.assert(
-      fc.property(hetForestArb(), affCmd2Arb, (initial, cmd) => {
-        const st: AffState = {
-          features: [...initial.features],
-          store: store(initial),
-          idCounter: 3000,
-        };
-        const applied = applyAffCmd2(st, cmd);
-        if (applied === undefined) return;
-
-        const baseline = applied.baseline;
-        const command = createAffiliationCommand(baseline, applied.proposal);
-        const afterExec = command.execute(baseline);
-        expect(
-          featuresEqual(afterExec.state, applied.proposal.nextFeatures),
-          'execute != proposal.nextFeatures',
-        ).toBe(true);
-        const afterUndo = command.undo(afterExec.state);
-        expect(featuresEqual(afterUndo.state, baseline), 'undo != baseline').toBe(true);
-        // op ∘ undo ∘ redo == op: redoing after an undo reproduces the committed set
-        // WITHOUT re-minting ids (教訓 5.20) — created ids stay byte-identical.
-        const afterRedo = command.redo(afterUndo.state);
-        expect(
-          featuresEqual(afterRedo.state, applied.proposal.nextFeatures),
-          'op∘undo∘redo != op',
-        ).toBe(true);
-        const reCreated = afterRedo.state.filter((f) => !baseline.some((b) => b.id === f.id));
-        const origCreated = applied.proposal.nextFeatures.filter(
-          (f) => !baseline.some((b) => b.id === f.id),
-        );
-        expect(reCreated.map((f) => f.id).sort()).toEqual(origCreated.map((f) => f.id).sort());
-      }),
-      { seed: SEED2, numRuns: 500 },
-    );
-  });
-
-  it('op ∘ 逆op == identity THROUGH the command: existing then back restores parentId', () => {
+  it('op ∘ 逆op == identity: existing then back restores parentId', () => {
     fc.assert(
       fc.property(hetForestArb(), fc.nat(), (initial, leafWhich) => {
         const st: AffState = {
@@ -512,23 +443,21 @@ describe(`affiliation — heterogeneous metamorphic identities (seed=${SEED2})`,
         );
         if (otherAgg === undefined) return;
 
-        // op: move under otherAgg, driven THROUGH the command (execute).
+        // op: move under otherAgg (the committed state is the proposal's nextFeatures).
         const moved = applyAffCmd2(st, {
           t: 'existing',
           targetWhich: st.features.indexOf(leaf),
           parentWhich: st.features.indexOf(otherAgg),
         });
         if (moved === undefined) return;
-        const cmdFwd = createAffiliationCommand(moved.baseline, moved.proposal);
-        const execFwd = cmdFwd.execute(moved.baseline);
-        const movedLeaf = execFwd.state.find((f) => f.id === leaf.id);
+        const movedLeaf = moved.proposal.nextFeatures.find((f) => f.id === leaf.id);
         expect(movedLeaf?.parentId).toBe(otherAgg.id);
 
-        // 逆op: move back to the original parent, again THROUGH the command.
+        // 逆op: move back to the original parent.
         // Carry the forward move's result store (moved.next.store), which already includes
         // any FR-37 直轄領 vertices minted forward, so the reverse resolves them.
         const afterMove: AffState = {
-          features: execFwd.state,
+          features: moved.proposal.nextFeatures,
           store: moved.next.store,
           idCounter: moved.next.idCounter,
         };
@@ -538,11 +467,9 @@ describe(`affiliation — heterogeneous metamorphic identities (seed=${SEED2})`,
           parentWhich: afterMove.features.findIndex((f) => f.id === originalParent),
         });
         if (back === undefined) return;
-        const cmdBack = createAffiliationCommand(back.baseline, back.proposal);
-        const execBack = cmdBack.execute(back.baseline);
-        const restored = execBack.state.find((f) => f.id === leaf.id);
+        const restored = back.proposal.nextFeatures.find((f) => f.id === leaf.id);
         expect(restored?.parentId, 'op∘逆op did not restore parentId').toBe(originalParent);
-        assertFeatureSetInvariants(execBack.state, back.next.store);
+        assertFeatureSetInvariants(back.proposal.nextFeatures, back.next.store);
       }),
       { seed: SEED2, numRuns: 400 },
     );

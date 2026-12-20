@@ -9,6 +9,7 @@ import {
   isTopLevelRing,
   withHoleRingParent,
   withHoleRingVertexIds,
+  withRingVertexIds,
   withTerritoryRingParent,
   withTerritoryRingVertexIds,
 } from './ring';
@@ -85,5 +86,22 @@ describe('ring withXxx coverage', () => {
     const reparented = withHoleRingParent(h, asRingId('t9'));
     expect(reparented.parentRingId).toBe('t9');
     expect(h.parentRingId).toBe('t1');
+  });
+
+  it('withRingVertexIds は輪の種類・id・親の輪を保ち、頂点の並びだけを替える', () => {
+    const next = vids('x', 'y', 'z');
+    const top = createTerritoryRing(asRingId('t1'), vids('a', 'b'));
+    const hole = createHoleRing(asRingId('h1'), vids('a', 'b'), asRingId('t1'));
+    const enclave = createTerritoryRing(asRingId('t2'), vids('a', 'b'), asRingId('h1'));
+
+    expect(withRingVertexIds(top, next)).toEqual(createTerritoryRing(asRingId('t1'), next));
+    expect('parentRingId' in withRingVertexIds(top, next)).toBe(false);
+    expect(withRingVertexIds(hole, next)).toEqual(createHoleRing(asRingId('h1'), next, asRingId('t1')));
+    expect(withRingVertexIds(enclave, next)).toEqual(createTerritoryRing(asRingId('t2'), next, asRingId('h1')));
+    // 鍵の並びも作る関数と同じ（保存の前に比べる所が JSON の文字で比べても食い違わない）。
+    for (const ring of [top, hole, enclave]) {
+      expect(Object.keys(withRingVertexIds(ring, next))).toEqual(Object.keys(ring));
+      expect(ring.vertexIds).toHaveLength(2);
+    }
   });
 });

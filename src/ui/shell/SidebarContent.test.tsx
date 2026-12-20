@@ -35,7 +35,8 @@ vi.mock('../live-lookup', async (importActual) => {
 });
 
 import { createCommandResult } from '../../domain/command/result';
-import { applyAddProposal, applyEditProposal } from '../../domain/editing/apply-proposal';
+import { applyEditProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../../domain/consistency/index';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import {
@@ -58,7 +59,7 @@ import type { AddSnapshot } from '../../domain/add/index';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
-import type { DomainRoot } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 import { formatAreaKm2 } from '../property/messages';

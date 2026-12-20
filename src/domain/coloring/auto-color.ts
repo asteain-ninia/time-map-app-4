@@ -2,13 +2,19 @@
 // palette + the set of auto-color-enabled area features into a deterministic
 // "feature id -> {fill, selected}" color plan.
 //
-// PIPELINE (kept as separate stages — spec §配色「別段階として分け」):
-//   1. assign a color INDEX per auto-color target via greedy graph coloring
-//      (four-color.ts). Adjacent targets never share an index.
-//   2. RESOLVE each index to a concrete color through the palette's deterministic
-//      expansion (palette.colorAtIndex): base colors first, derived colors when
-//      they run out (FR-101 不足時の決定的派生色).
-//   3. DERIVE the selected color from the fill via the single selection rule
+// HOW A TARGET GETS ITS COLOR (greedy graph coloring, in the graph's stable id
+// order so the same graph + targets + palette always yield the same plan —
+// 教訓 5.19 決定性):
+//   1. A target that may KEEP its current fill keeps it when that fill is a
+//      palette color used by neither an already-kept adjacent target nor an
+//      adjacent manual feature (`keepFillById`).
+//   2. Every other target takes the LOWEST palette index whose RESOLVED color
+//      (palette.colorAtIndex: base colors first, deterministic derived colors
+//      when they run out — FR-101 不足時の決定的派生色) is used by no already-colored
+//      adjacent target and by no adjacent manual feature (`pinnedFillByNode`).
+//      The comparison is on the color, not the index: a palette may repeat a
+//      color, and a manual fill is not an index at all.
+//   3. The selected color is DERIVED from the fill via the single selection rule
 //      (color-math.deriveSelectedColor — 通常色より明るく鮮やか, FR-101 / 教訓 5.30).
 //
 // SCOPE of coloring (FR-101):

@@ -16,7 +16,7 @@ import { createVertex, type Vertex } from '../../domain/vertex';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { wrapLonDeg } from '../../domain/geo/longitude';
 import { WORLD_LON_SPAN_DEG } from '../../render';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../../domain/consistency/index';
 import type { AddSnapshot } from '../../domain/add/index';
 import type { DomainProject } from '../../domain/persistence/index';

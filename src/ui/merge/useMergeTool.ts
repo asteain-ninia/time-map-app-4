@@ -48,7 +48,6 @@ import {
   type PropertyDecision,
   type MergeProposal,
   type MergeRejected,
-  type MergeSnapshot,
 } from '../../domain/merge/index';
 
 import { MERGE_STRINGS } from './strings';
@@ -72,7 +71,7 @@ export type ResolveAnchorTime = () => TimePoint;
 
 /** The U13 process-start adapter the host injects (createLiveMergeBinding). */
 export type StartMergeProcess<S> = (
-  proposal: EditProposal<MergeSnapshot>,
+  proposal: EditProposal<MergeProposal>,
 ) => ProcessResult<S>;
 
 export interface UseMergeToolOptions<S> {
@@ -101,11 +100,11 @@ export interface UseMergeToolOptions<S> {
   /** 確定を局面ごと断るなら真を返す（読み込みの間。理由は呼ばれた側が状態行へ出す）。 */
   readonly refuseCommit?: () => boolean;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection to the result. */
-  readonly onCommitted?: (result: ProcessResult<S>, snapshot: MergeSnapshot) => void;
+  readonly onCommitted?: (result: ProcessResult<S>, snapshot: MergeProposal) => void;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?: (
     result: ProcessResult<S>,
-    proposal: EditProposal<MergeSnapshot>,
+    proposal: EditProposal<MergeProposal>,
   ) => void;
   /**
    * Run the host's EXPLICIT-CANCEL contract (Escape / キャンセルボタン) — the composition

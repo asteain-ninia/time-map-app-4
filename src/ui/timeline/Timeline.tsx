@@ -91,7 +91,7 @@ export interface TimelineProps<S> {
   readonly stopPlaybackRef?: MutableRefObject<(() => boolean) | null>;
   /**
    * レールの右クリックメニューの開閉を名乗る口（決定 (13)。開いているあいだ鍵盤の持ち主は
-   * `modal`）。合成ルートは `toolModalChange('rail-menu')` を渡す。
+   * `modal`）。合成ルートでは、ファイルのドロップを止めるダイアログとは分けて持つ。
    */
   readonly onMenuOpenChange?: (open: boolean) => void;
   /** 右クリック「この錨を消す」: 素性欄の錨表と同じ影響の板を合成ルートが出す。 */

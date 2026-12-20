@@ -16,7 +16,7 @@ import { PROCESS_STATUS } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
 import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
-import { toAffiliationEditProposal } from '../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { FEATURE_KIND, type Feature } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
@@ -32,12 +32,8 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import type { Vertex } from '../domain/vertex';
 
-import {
-  createAnchorIntervalCommandForRoot,
-  createLiveAffiliationBinding,
-  createLiveKnifeBinding,
-  createLiveMergeBinding,
-} from './consistency-binding';
+import { createLiveAffiliationBinding, createLiveKnifeBinding, createLiveMergeBinding } from './consistency-binding';
+import { createAnchorIntervalCommandForRoot } from './consistency-interval-binding';
 import { featuresAt, verticesAt } from './live-lookup';
 import { buildChangeStartIntent } from './property/index';
 

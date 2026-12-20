@@ -33,8 +33,8 @@ import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index'
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
 import { aggregate, anchorOf, leafTile } from '../domain/deletion/fixtures';
-import { assembleDrillProposal, toEditProposal as toDrillEditProposal } from '../domain/drill/proposal';
-import { executeDrill } from '../domain/drill/drill-geometry';
+import { DRILL_STATUS, drillRegion } from '../domain/drill/drill';
+import { toEditProposal as toDrillEditProposal } from '../domain/drill/proposal';
 import { unexplainedSliceDifferences } from '../domain/hierarchy/fixtures-existence';
 import { FEATURE_KIND, createLeafFeature, referencedVertexIds, withAttributes, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
 import { createGeoParams } from '../domain/geo/geo-params';
@@ -53,19 +53,19 @@ import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, getVertex, type Vertex, type VertexStore } from '../domain/vertex';
 
+import { applyEditProposal } from '../domain/editing/apply-proposal';
+import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
+import { applyAddProposal } from '../domain/editing/apply-add-proposal';
+import { applyDrillProposal, applySplitProposal } from '../domain/editing/apply-carve-proposal';
+import { applyMergeProposal } from '../domain/editing/apply-merge-proposal';
 import {
-  applyAddProposal,
   applyAffiliationProposal,
-  applyDrillProposal,
-  applyEditProposal,
-  applyMergeProposal,
-  applySplitProposal,
-  applyWeldSnap,
   toAffiliationEditProposal,
-} from '../domain/editing/apply-proposal';
+} from '../domain/editing/apply-affiliation-proposal';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
 
-import { createBulkKindLabelCommandForRoot, createLiveAddBinding } from './consistency-binding';
+import { createLiveAddBinding } from './consistency-binding';
+import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
 import { screenReaderMismatches } from './fixtures-screen-existence';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
@@ -394,20 +394,16 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
       const box = boxOf(target, store);
       if (box === undefined) return null;
       const r = Math.min(box.maxLon - box.minLon, box.maxLat - box.minLat) * 0.15;
-      const geometry = executeDrill(
+      const drilled = drillRegion({
         target,
         store,
-        square((box.minLon + box.maxLon) / 2, (box.minLat + box.maxLat) / 2, r),
-      );
-      if (geometry === undefined) return null;
-      const proposal = assembleDrillProposal({
-        target,
-        store,
-        geometry,
+        region: square((box.minLon + box.maxLon) / 2, (box.minLat + box.maxLat) / 2, r),
+        editBaseTime: at,
         newProperties: { attributes: createBasicAttributes('穴の地物', op.year, 3000), color: COLOR },
         ids,
       });
-      return applyDrillProposal(root, toDrillEditProposal(proposal, at), CAL);
+      if (drilled.status !== DRILL_STATUS.Drilled) return null;
+      return applyDrillProposal(root, toDrillEditProposal(drilled.proposal, at), CAL);
     }
     case 'add': {
       const mode = op.c % 3;

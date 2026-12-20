@@ -264,7 +264,7 @@ export function buildDirectDomainShape(
   const vertices: Vertex[] = [];
   const byCoord = new Map<string, VertexId>();
   // **同じ座標に居た頂点の id を使い回す**（B39 の手直しで入れた）。分け残しを作るとき
-  // （所属変更・細分・読み込みの修復。`promote.ts` の `buildDirectDomainForLeaf`）は元の面の
+  // （所属変更・読み込みの修復・追加の後始末。`promote.ts` の `buildDirectDomainForLeaf`）は元の面の
   // 頂点を渡すので、分け残しの外周は元の頂点 id のまま残り、元の面と境を共有していた隣との
   // 共有が切れない。新しく生まれる角だけを採番する。渡さなければ全部を新しく採番する。
   // 鍵は畳んだ座標で作る（B107。経度 +180 で保存された頂点は、照合の座標 -180 と同じ鍵になる）。

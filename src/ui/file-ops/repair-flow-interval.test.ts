@@ -28,7 +28,7 @@ import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixt
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
-import { createAnchorIntervalCommandForRoot } from '../consistency-binding';
+import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
 import { buildChangeStartIntent } from '../property/index';
 
 import { REPAIR_OUTCOME, applyChosenRepairs, buildRepairRows } from './repair-flow';

@@ -19,7 +19,7 @@ import { buildAffiliationProposalForTargets } from '../domain/affiliation/propos
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import { anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
-import { toAffiliationEditProposal } from '../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { PROPERTY_DECISION } from '../domain/merge/decision';
@@ -28,7 +28,8 @@ import type { DomainProject, FeatureHistory } from '../domain/persistence/index'
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { timePointYear } from '../domain/time/time-point';
 
-import { createAnchorIntervalCommandForRoot, createLiveAffiliationBinding, createLiveMergeBinding } from './consistency-binding';
+import { createLiveAffiliationBinding, createLiveMergeBinding } from './consistency-binding';
+import { createAnchorIntervalCommandForRoot } from './consistency-interval-binding';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { buildSetEndIntent, intervalRejectionMessage } from './property/index';
 

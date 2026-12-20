@@ -33,7 +33,7 @@ import type { EditProposal, ProcessResult } from '../../domain/consistency/index
 import type { Feature } from '../../domain/feature';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { FeatureId } from '../../domain/ids';
-import type { AffiliationSnapshot } from '../../domain/editing/apply-proposal';
+import type { AffiliationSnapshot } from '../../domain/editing/apply-affiliation-proposal';
 
 import { absentAggregates } from '../../domain/hierarchy/existence';
 import { buildForest } from '../../domain/hierarchy/forest';

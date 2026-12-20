@@ -579,7 +579,7 @@ describe('createSeriesResolver は resolveAt と同じ錨を返す（B177）', (
 // MUST pick the SAME entry at the tie time — otherwise the snapshot inspected
 // during detection differs from the one that survives repair, surfacing a
 // spurious "new" overlap/topology inconsistency that blocks the TimeConflict
-// repair in applyRepairChecked. normalizeSeries keeps the LAST entry for a
+// repair's re-check. normalizeSeries keeps the LAST entry for a
 // duplicate start; resolveAt must agree (LAST wins), not pick the FIRST.
 describe('resolveAt vs normalizeSeries on duplicate starts (bughunt2 parity)', () => {
   it('resolveAt picks the LAST entry for a tie, matching normalizeSeries collapse', () => {
@@ -614,6 +614,36 @@ describe('resolveAt vs normalizeSeries on duplicate starts (bughunt2 parity)', (
     const resolved = present(resolveAt(raw, timePointYear(50), cal));
     expect(resolved.anchor.id).toBe(survivor.anchor.id);
     expect(resolved.anchor.id).toBe(raw.entries[2]!.anchor.id);
+  });
+});
+
+describe('applyPastEdit on duplicate starts: 書き換えの土台は resolveAt と同じ後ろの錨', () => {
+  // 同じ年に始まる錨が 2 つある系列（INV-1 の破れ。開くときの検査が「時間の矛盾」にする壊れた記録）。その年に
+  // 見えている錨（resolveAt）・修復で残る錨（normalizeSeries）は後ろの錨なので、書き換えもそれを土台にする。
+  it('makeAnchor に後ろの錨を渡し、その錨を書き換えて残す', () => {
+    const a = entry(1, 100, null);
+    const b = entry(2, 100, null);
+    const raw: AnchorSeries = { entries: [a, b] };
+    expect(present(resolveAt(raw, timePointYear(100), cal)).anchor.id).toBe(b.anchor.id);
+
+    const seen: Resolution[] = [];
+    const editedSnapshot = makeSnapshot(99);
+    const edited = applyPastEdit(
+      raw,
+      timePointYear(100),
+      (effective) => {
+        seen.push(effective);
+        return createAnchor(asAnchorId('a-new'), editedSnapshot);
+      },
+      cal,
+    );
+
+    expect(seen).toHaveLength(1);
+    expect(present(seen[0]!).anchor.id).toBe(b.anchor.id);
+    expect(edited.entries).toHaveLength(1);
+    expect(edited.entries[0]!.anchor.id).toBe(b.anchor.id);
+    expect(edited.entries[0]!.anchor.snapshot).toEqual(editedSnapshot);
+    expect(validateSeries(edited, cal).ok).toBe(true);
   });
 });
 
@@ -705,7 +735,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
     expect(futureAfter.anchor.snapshot).toBe(futureBefore.anchor.snapshot);
   });
 
-  // 反証 F4: 錨 ID は「地物 × 開始時刻」から決定的に導かれる（apply-proposal の
+  // 反証 F4: 錨 ID は「地物 × 開始時刻」から決定的に導かれる（anchor-id.ts の
   // deriveAnchorId）。存続期間の編集で開始を動かした錨は **もともと居た年の id を
   // 持ったまま**残るので、その年に新しい錨を作ると id が衝突し、normalizeSeries の
   // keep-last が動かしたほうの錨を黙って消していた。

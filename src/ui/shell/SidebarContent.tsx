@@ -1,3 +1,4 @@
+import { deferredIntentStillCurrent } from './deferred-intent';
 import { endHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 // UI layer (U20 / shell): the LIVE sidebar content wiring (HB-3 root fix).
 //
@@ -81,7 +82,7 @@ import {
 import { resolveGoverningSeries } from '../time/governing-series';
 
 import type { OptionBarAction } from './option-bar';
-import { SIDEBAR_CONTENT_STRINGS } from './strings';
+import { DEFERRED_INTENT_CHANGED, SIDEBAR_CONTENT_STRINGS } from './strings';
 import type { SidebarProps } from './Sidebar';
 import type { SidebarFocusStore } from './sidebar-focus';
 
@@ -404,12 +405,12 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
               return;
             }
             const now = store.getState();
-            if (
-              now.domain !== before.domain || now.currentTime !== before.currentTime ||
-              now.projectLoadNonce !== before.projectLoadNonce || now.undoRedoNonce !== before.undoRedoNonce ||
-              now.selection !== before.selection || now.activeTool !== before.activeTool ||
-              now.mode !== before.mode || draftStatus.get() !== dirtyFeature
-            ) return;
+            const onChanged = () => onRefusal?.(DEFERRED_INTENT_CHANGED);
+            if (!deferredIntentStillCurrent(before, now, { kind: 'edit', calendar, onChanged })) return;
+            if (draftStatus.get() !== dirtyFeature) {
+              onChanged();
+              return;
+            }
             if (!draftStatus.askBeforeChange(dirtyFeature, proceed)) proceed();
           }, true, 'select');
           sameTurn = false;

@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { COLOR, freshIdPorts, unitSquare } from '../../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import {
@@ -33,7 +33,8 @@ import { parentNone, propertyInherit } from '../../domain/merge/decision';
 import { timePointYear } from '../../domain/time/time-point';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 
-import { createLiveKnifeBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveKnifeBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 
 function emptyProject(): DomainRoot {

@@ -1,7 +1,7 @@
 // U25 — ring-edit commands (FR-22〜FR-25 / FR-88 / FR-89, 受け入れ基準 1〜5).
 
 import { describe, expect, it } from 'vitest';
-import { RING_KIND } from '../ring';
+import { RING_KIND, createHoleRing, createShape } from '../ring';
 import { featureVertexIds } from '../editing/move';
 import { RING_ADD_MODE } from './auto-mode';
 import {
@@ -11,11 +11,8 @@ import {
   addEnclave,
   addHole,
   addRing,
-  addRingVertex,
   deleteHoleRing,
-  deleteRingVertex,
   deleteTerritoryRing,
-  moveRingVertex,
   validateCandidate,
 } from './commands';
 import {
@@ -159,47 +156,6 @@ describe('addEnclave (FR-22 飛び地作成 — mirror of addHole)', () => {
   });
 });
 
-describe('edit — move / add / delete vertex on hole/enclave rings (FR-25 / FR-88 / FR-89)', () => {
-  it('moveRingVertex accepts a legal move and rejects one breaking containment', () => {
-    const { feature, vertices } = squareWithHoleLeaf();
-    // Legal: nudge a hole vertex while staying inside T0.
-    const ok = moveRingVertex(feature, vid('h0'), coord(42, 42), vertices);
-    expect(ok.status).toBe(RING_COMMAND_STATUS.Ok);
-    // Illegal: push a hole vertex outside the parent territory.
-    const bad = moveRingVertex(feature, vid('h0'), coord(-50, 40), vertices);
-    expect(bad.status).toBe(RING_COMMAND_STATUS.Rejected);
-    if (bad.status === RING_COMMAND_STATUS.Rejected) {
-      expect(bad.reason).toBe(RING_REJECT.HierarchyInvalid);
-    }
-  });
-
-  it('addRingVertex inserts a generated vertex on a hole edge (FR-87)', () => {
-    const { feature, vertices } = squareWithHoleLeaf();
-    const ids = idPorts('add');
-    const res = addRingVertex(feature, rid('H0'), vid('h0'), vid('h1'), coord(50, 38), vertices, ids);
-    expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
-    if (res.status !== RING_COMMAND_STATUS.Ok) return;
-    const h0 = res.feature.shape.rings.find((r) => r.id === rid('H0'));
-    expect(h0?.vertexIds).toHaveLength(5); // 4 + 1 new
-    expect(res.vertices).toHaveLength(1);
-  });
-
-  it('deleteRingVertex below 3 removes the ring via U07 reorg (FR-88 リング単位)', () => {
-    const { feature, vertices } = squareWithHoleLeaf();
-    // H0 has 4 vertices; delete two → drops below 3 → ring removed.
-    const after1 = deleteRingVertex(feature, rid('H0'), vid('h0'), vertices);
-    expect(after1.kind).toBe(RING_DELETE_OUTCOME.FeatureSurvives);
-    if (after1.kind !== RING_DELETE_OUTCOME.FeatureSurvives) return;
-    const after2 = deleteRingVertex(after1.feature, rid('H0'), vid('h1'), vertices);
-    expect(after2.kind).toBe(RING_DELETE_OUTCOME.FeatureSurvives);
-    if (after2.kind !== RING_DELETE_OUTCOME.FeatureSurvives) return;
-    expect(after2.removedRingIds).toContain(rid('H0'));
-    expect(after2.feature.shape.rings.some((r) => r.id === rid('H0'))).toBe(false);
-    // The leaf still has its territory.
-    expect(after2.feature.shape.rings.some((r) => r.kind === RING_KIND.Territory)).toBe(true);
-  });
-});
-
 describe('FR-89 — hole/enclave vertices are NOT excluded from the edit基盤', () => {
   it('featureVertexIds includes every hole and enclave vertex (受け入れ基準 5 漏らさない)', () => {
     const { feature } = squareWithHoleLeaf();
@@ -223,13 +179,19 @@ describe('FR-89 — hole/enclave vertices are NOT excluded from the edit基盤',
 
 describe('validateCandidate — shared real-time / pre-commit gate (教訓 5.26)', () => {
   it('the SAME validation backs the live overlay and the command rejection', () => {
-    const { feature, vertices } = squareWithHoleLeaf();
-    // Build the same illegal candidate the live overlay would test: hole vertex outside parent.
-    const moved = addVertices(vertices, ['h0', -50, 40]);
-    const live = validateCandidate(feature.shape, moved);
+    const { feature, vertices } = squareLeaf();
+    // A hole whose body leaves the parent territory T0 (x=140): the candidate the
+    // live overlay would test, built with the ids the command mints (h-v0..2, h-r3).
+    const drafted = [coord(40, 40), coord(140, 40), coord(90, 60)];
+    const store = addVertices(vertices, ['h-v0', 40, 40], ['h-v1', 140, 40], ['h-v2', 90, 60]);
+    const shape = createShape([
+      ...feature.shape.rings,
+      createHoleRing(rid('h-r3'), [vid('h-v0'), vid('h-v1'), vid('h-v2')], rid('T0')),
+    ]);
+    const live = validateCandidate(shape, store);
     expect(live.valid).toBe(false);
     // The command path produces the identical rejection value.
-    const cmd = moveRingVertex(feature, vid('h0'), coord(-50, 40), vertices);
+    const cmd = addHole(feature, drafted, vertices, idPorts('h'));
     expect(cmd.status).toBe(RING_COMMAND_STATUS.Rejected);
     if (cmd.status === RING_COMMAND_STATUS.Rejected) {
       expect(cmd.validation).toEqual(live);

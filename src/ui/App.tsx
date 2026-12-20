@@ -19,11 +19,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useStore } from 'zustand';
 
 import { resolveFocusTarget } from './map/focus-target';
-import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
+import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
-import { TOOL_ID, isSelectTool } from './shell/tools';
+import { TOOL_ID, isAddTool, isSelectTool } from './shell/tools';
 import {
   APP_STRINGS,
+  DEFERRED_INTENT_CHANGED,
   DRAFT_DISCARD_STRINGS,
   MENU_ITEM_LABELS,
   SENTENCE_END,
@@ -32,6 +33,7 @@ import {
 import { resolveGoverningSeries } from './time/governing-series';
 import { featureSnapshotNear } from './property/existence-status';
 import { DRAFT_LOSS_CAUSE, type DraftLossCause } from './shell/useDraftTimeGate';
+import { setShellLocked } from './shell/useShell';
 import { DRAG_CANCEL_CAUSE, type DragYearHost } from './map/drag-year';
 import {
   AGGREGATE_MOVE_BLOCK,
@@ -58,6 +60,7 @@ import {
   type AnchorIntervalEditIntent,
   type FeatureLookup as PropertyFeatureLookup,
 } from './property';
+import { propertyValuesEqual, valuesFromFeature } from './property/edit-intent';
 import { Timeline } from './timeline/Timeline';
 // 作中時刻を画面・ログへ出す整形は U21 の `formatTimePoint` が単一の真実源
 // （紀元前の表記と、未指定の月日を捏造しない規約がここに集約されている）。
@@ -67,6 +70,8 @@ import { endAtAnchorRefusal, endAtAnchorTime } from './timeline/end-at-anchor';
 import { RAIL_STRINGS } from './timeline/rail-strings';
 import { formatTimePoint } from './timeline/time-display';
 import { CommandRegistry } from './shell/commands';
+import { deferredIntentStillCurrent } from './shell/deferred-intent';
+import { selectionDisplacesDrawing } from './shell/draft-selection';
 import { canEdit } from './shell/permissions';
 import './shell/shell.css';
 import './property/property.css';
@@ -395,6 +400,17 @@ import type { GeoMultiPolygon } from '../domain/geometry/types';
 // and the add / knife controllers stay generic over it and never reach inside
 // (spec 依存: ルート状態を不変に受け渡す).
 type DomainRoot = DomainProject;
+
+/** 表示条件に隠れても、選択から親までの道筋にあれば作図道具が掴める（B118）。 */
+function toolTargetDrawnAt(
+  state: Pick<SessionStore<DomainRoot>, 'domain' | 'currentTime' | 'displayControl' | 'filter' | 'activeFeature'>,
+  id: FeatureId,
+): boolean {
+  const resolution = resolveDisplayFor(state.domain, state.currentTime, state.displayControl);
+  return isFeatureVisibleUnderFilter(resolution, state.filter, id) ||
+    alwaysDrawnIds(resolution.forest, state.activeFeature).has(id);
+}
+
 
 export function App(): JSX.Element {
   // Bootstrap with an empty NEW project (地物 0 件 + 出界図 preset background,
@@ -744,6 +760,8 @@ export function App(): JSX.Element {
    * 下書きを壊さないよう、畳む前の値を別に写す。
    */
   const toolDraftRef = useRef(false);
+  const endHereDrawingTarget = useRef<{ readonly tool: ToolId; readonly id: FeatureId } | null>(null);
+
 
   // HB5-3 錨起点の視点合わせ — the「錨一覧」/ timeline-origin selection snaps the camera
   // onto the selected feature's world extent. Built in onMapMount (where `ports` — the
@@ -856,6 +874,16 @@ export function App(): JSX.Element {
   const statusMessageStoreRef = useRef<StatusMessageStore | null>(null);
   statusMessageStoreRef.current ??= new StatusMessageStore();
   const statusMessageStore = statusMessageStoreRef.current;
+  // 読むだけで止めた編集の打鍵の断り（B407 の残り）。元に戻す・この年に錨を作るは
+  // それぞれの文を持つので、文を持たない Delete・F2・Shift+F がこの共通の文を使う。
+  // 止めた打鍵は何も変えていないので、直前の結果のボタンは残す。
+  const reportViewOnlyRefusal = useCallback(
+    (reason: CommandRefusal): void => {
+      if (reason !== COMMAND_REFUSAL.ViewOnly) return;
+      statusMessageStore.refusalKeepingAction(STATUS_STRINGS.viewOnlyRefusal);
+    },
+    [statusMessageStore],
+  );
   // アプリ全体設定（吸着の距離・取り消しの上限など）は、プロジェクトではなくアプリ側の設定ファイルに
   // 置く（バグ狩り 2026-11-08-3 の 1-3）。起動したら読み、利用者が変えたら書く。書けなかったら
   // 状態行で言う。口が無い（jsdom の単体テスト）なら何もしない（既定のまま）。
@@ -1747,11 +1775,12 @@ export function App(): JSX.Element {
       preference: NextTargetPreference | undefined,
       anchorTime: TimePoint,
       undoLabelTime: TimePoint = anchorTime,
+      preparedCommand?: Command<DomainRoot>,
     ): boolean => {
       // 全部の確定がここを通る。履歴を進める前に断る（店で断ると履歴だけ進む。B120）。
       // **記録したかを返す**: 呼び手は真のときだけ成功の文を出し、板や印を片付ける。
       if (store.getState().refuseEditDuringLoad()) return false;
-      const wrapped = maybeComposeAutoRecolor(command, historyRef.current.state, anchorTime);
+      const wrapped = preparedCommand ?? maybeComposeAutoRecolor(command, historyRef.current.state, anchorTime);
       const before = historyRef.current.state;
       const step = historyExecute(historyRef.current, wrapped);
       historyRef.current = step.history;
@@ -2044,13 +2073,12 @@ export function App(): JSX.Element {
       if (reason !== COMMAND_REFUSAL.ViewOnly) return;
       // 鍵を開けると消した線の覚えがなくなる。まだ横のボタンで戻せるときだけ、そちらを案内する。
       const surveyAction = surveyRestoreActionRef.current;
-      const canRestoreSurveyLine =
-        undo &&
-        surveyAction !== null &&
-        store.getState().survey.removed !== null &&
-        statusMessageStore.get()?.action === surveyAction;
+      const hasRemovedSurveyLine = undo && store.getState().survey.removed !== null;
+      const canRestoreSurveyLine = surveyAction !== null && statusMessageStore.get()?.action === surveyAction;
       statusMessageStore.refusalKeepingAction(
-        canRestoreSurveyLine ? SURVEY_STRINGS.restoreLineViewOnly : STATUS_STRINGS.historyViewOnly,
+        hasRemovedSurveyLine
+          ? canRestoreSurveyLine ? SURVEY_STRINGS.restoreLineViewOnly : SURVEY_STRINGS.restoreLineHiddenViewOnly
+          : STATUS_STRINGS.historyViewOnly,
       );
     };
     registry.register(COMMAND_ID.EditUndo, {
@@ -2083,31 +2111,22 @@ export function App(): JSX.Element {
     return store.subscribe((s, prev) => {
       if (s.survey.removed === prev.survey.removed) return;
       if (s.survey.removed === null && surveyRestoreActionRef.current !== null) {
-        statusMessageStore.dropAction(surveyRestoreActionRef.current);
+        const message = statusMessageStore.get();
+        if (message?.action === surveyRestoreActionRef.current && message.text === SURVEY_STRINGS.restoreLineViewOnly) {
+          statusMessageStore.set(SURVEY_STRINGS.restoreLineUnavailable, message.tone);
+        } else {
+          statusMessageStore.dropAction(surveyRestoreActionRef.current);
+        }
       }
       refreshUndoRedoEnabled();
     });
   }, [store, statusMessageStore, refreshUndoRedoEnabled]);
 
-  // HB-4 ROOT FIX — register the 表示専用モード切替 (ViewToggleViewMode) command on the
-  // SAME registry the 表示 menu + shortcuts dispatch (教訓 5.13 単一の権限/真実源).
-  // The id was declared and placed in the 表示 menu (menu.ts) but NO unit ever
-  // registered a handler, so the menu導線 was permanently 未登録==無効 (the named
-  // 導線 in HB-4) — only the toolbar's 表示専用 button worked, via a direct
-  // setViewOnly. Registering it here makes the MENU command live too, and BOTH
-  // surfaces flip the SAME store mode value (one truth source — they can never
-  // drift). View → Edit (a sensible editable default); any editing mode → View.
-  // This is always runnable (a view-axis command, not an editing command), so it
-  // stays enabled even in display-only mode (permissions.ts: not in EDITING_COMMANDS).
+  // The View menu and toolbar lock use the same transition, including the
+  // draft confirmation before closing the lock (HB-4 / B414).
   useEffect(() => {
     registry.register(COMMAND_ID.ViewToggleViewMode, {
-      run: () => {
-        const s = store.getState();
-        // Leaving View lands in Edit; in any editing mode return to View. This is
-        // the SAME transition the toolbar's mode-view button drives (useShell
-        // setViewOnly), so the two导线 are one behaviour (教訓 5.30 同判定同実装).
-        s.setMode(s.mode === EDIT_MODE.View ? EDIT_MODE.Edit : EDIT_MODE.View);
-      },
+      run: () => setShellLocked(store, store.getState().mode !== EDIT_MODE.View),
     });
     return () => {
       registry.unregister(COMMAND_ID.ViewToggleViewMode);
@@ -2252,6 +2271,52 @@ export function App(): JSX.Element {
     [store],
   );
 
+  /** B400: この 2 つの入口だけ、実際の確定で素性の打ちかけを失うかを先に見る。 */
+  const commitWithPropertyDraftCheck = useCallback((
+    command: Command<DomainRoot>,
+    at: TimePoint,
+    onCommitted: () => void,
+    closeBeforeAsking?: () => void,
+  ): void => {
+    const before = store.getState();
+    if (before.refuseEditDuringLoad()) return;
+    const owner = propertyDraftStatus.get();
+    const draft = propertyDraftStatus.readReplacementDraft();
+    let prepared: Command<DomainRoot> | undefined;
+    let ran = false;
+    const commit = (): void => {
+      if (ran) return;
+      ran = true;
+      const live = store.getState();
+      const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+      if (!deferredIntentStillCurrent(before, live, { kind: 'property-command', calendar, onChanged })) return;
+      if ((closeBeforeAsking !== undefined && live.ledger.marked !== before.ledger.marked) ||
+          propertyDraftStatus.readReplacementDraft() !== draft) {
+        onChanged();
+        return;
+      }
+      if (recordCommand(command, undefined, at, at, prepared)) onCommitted();
+    };
+    if (owner !== null) {
+      const existing = featureByIdAt(before.domain, before.currentTime, owner);
+      if (existing !== undefined) {
+        prepared = maybeComposeAutoRecolor(command, before.domain, at);
+        const after = prepared.execute(before.domain).state;
+        const next = featureByIdAt(after, before.currentTime, owner);
+        const anchorAt = (root: DomainRoot) =>
+          resolveGoverningSeries(root, owner, before.currentTime, calendar)?.recordedAnchorId ?? null;
+        if (next === undefined || !propertyValuesEqual(valuesFromFeature(existing), valuesFromFeature(next)) ||
+            anchorAt(before.domain) !== anchorAt(after)) {
+          if (propertyDraftStatus.askBeforeChange(owner, commit)) {
+            closeBeforeAsking?.();
+            return;
+          }
+        }
+      }
+    }
+    commit();
+  }, [store, propertyDraftStatus, calendar, statusMessageStore, recordCommand]);
+
   /**
    * 確認が済んだ削除を実行する（3 経路の合流点）。U31 の全錨削除を **1 つの取り消し
    * 単位**として記録し、状態行に「〈名前〉を削除しました」を出す。対象が既に居ない
@@ -2264,12 +2329,12 @@ export function App(): JSX.Element {
       if (command === null) return;
       // fr100: the 全錨 delete has no single anchor time (it sweeps every anchor);
       // the recolor evaluates at the CURRENT view time.
-      if (!recordCommand(command, undefined, store.getState().currentTime)) return;
-      // recordCommand は「地物の削除しました」まで出すので、名前を知っているここが
-      // 「〈名前〉を削除しました」で上書きする（削除だけは何を消したかを名指しする）。
-      statusMessageStore.success(RESULT_STRINGS.deleted(name));
+      commitWithPropertyDraftCheck(command, store.getState().currentTime, () => {
+        // 「〈名前〉を削除しました」で上書きする（削除だけは何を消したかを名指しする）。
+        statusMessageStore.success(RESULT_STRINGS.deleted(name));
+      });
     },
-    [store, recordCommand, featureNameOf, statusMessageStore],
+    [store, commitWithPropertyDraftCheck, featureNameOf, statusMessageStore],
   );
 
   /**
@@ -2410,6 +2475,7 @@ export function App(): JSX.Element {
     };
     registry.register(COMMAND_ID.EditDelete, {
       run: deleteSelected,
+      onRefused: reportViewOnlyRefusal,
       // FR-85 と整合: a vertex selection OR an active feature makes 削除 valid.
       canRun: () => {
         const sel = store.getState().selection;
@@ -2419,7 +2485,7 @@ export function App(): JSX.Element {
     return () => {
       registry.unregister(COMMAND_ID.EditDelete);
     };
-  }, [registry, store, requestDelete]);
+  }, [registry, store, requestDelete, reportViewOnlyRefusal]);
 
   // --- fr96 右クリックメニューの本結線 (FR-96 / FR-33) -------------------------
   //
@@ -2816,18 +2882,15 @@ export function App(): JSX.Element {
         statusMessageStore.failure(PROPERTY_STRINGS.bulkKindNoChange);
         return;
       }
-      // 断られたら（読み込みの間）板と印を残す。読み込みに失敗したらそのまま確定し直せる。
-      if (!recordCommand(built.command, undefined, at)) return;
-      setBulkKindTargets(null);
-      // **確定したら印を捨てる**（設計書 §D.5「捨てる契機: 確定」/ 設計適合 指摘 4）。
-      // 残すと、続けて所属の道具を構えた瞬間に同じ地物がまた対象になる（所属変更・結合と
-      // 同じ寿命にそろえる）。
-      store.getState().clearFeatureMarks();
-      statusMessageStore.success(
-        PROPERTY_STRINGS.bulkKindDone(built.changedIds.length, kindLabel),
-      );
+      const close = () => setBulkKindTargets((current) => current === targets ? null : current);
+      commitWithPropertyDraftCheck(built.command, at, () => {
+        close();
+        // 確定したら、次の操作へ一括編集の印を持ち越さない。
+        store.getState().clearFeatureMarks();
+        statusMessageStore.success(PROPERTY_STRINGS.bulkKindDone(built.changedIds.length, kindLabel));
+      }, close);
     },
-    [bulkKindTargets, store, recordCommand, statusMessageStore],
+    [bulkKindTargets, store, commitWithPropertyDraftCheck, statusMessageStore],
   );
 
   /**
@@ -3017,25 +3080,62 @@ export function App(): JSX.Element {
    */
   const endFeatureHere = useCallback(
     (featureId: FeatureId, atOverride?: TimePoint): void => {
-      if (store.getState().refuseEditDuringLoad()) return;
-      // 押した時点を閉じ込める。板で聞いているあいだに年を動かしても、押した年で終わらせる。
-      const at = atOverride ?? store.getState().currentTime;
-      runEndHereGuarded(
-        {
-          // 一覧で別の行のメニューを開いても、入力を持つのは元の地物。終わらせる対象は変えない。
-          askBeforeChange: (id, proceed) =>
-            propertyDraftStatus.askBeforeChange(propertyDraftStatus.get() ?? id, proceed),
-          existsAt: (id, t) => featureByIdAt(store.getState().domain, t, id) !== undefined,
-          run: (id, t) => endFeatureHereCore(id, t),
-          refuse: (t) =>
-            statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t))),
-        },
-        featureId,
-        at,
-        () => endFeatureHereCore(featureId, atOverride),
-      );
+      const before = store.getState();
+      if (before.refuseEditDuringLoad()) return;
+      // 押した時点を閉じ込める。右の欄の板で聞いているあいだに年を動かしても、押した年で終わらせる。
+      const at = atOverride ?? before.currentTime;
+      const askProperty = (): void => {
+        runEndHereGuarded(
+          {
+            // 一覧で別の行のメニューを開いても、入力を持つのは元の地物。終わらせる対象は変えない。
+            askBeforeChange: (id, proceed) =>
+              propertyDraftStatus.askBeforeChange(propertyDraftStatus.get() ?? id, proceed),
+            existsAt: (id, t) => featureByIdAt(store.getState().domain, t, id) !== undefined,
+            run: (id, t) => endFeatureHereCore(id, t),
+            refuse: (t) =>
+              statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t))),
+          },
+          featureId,
+          at,
+          () => endFeatureHereCore(featureId, atOverride),
+        );
+      };
+      const owner = propertyDraftStatus.get();
+      const drawing = endHereDrawingTarget.current;
+      const willLoseDrawing = (): boolean => {
+        const displacedBySelection = selectionDisplacesDrawing(before.activeFeature, featureId);
+        const heldTarget = drawing?.tool === before.activeTool ? drawing : null;
+        if (heldTarget === null && !(displacedBySelection && isAddTool(before.activeTool))) return false;
+        const target = endHereTargetOf(before.domain, featureId, at, calendar);
+        if (target.kind === 'refused') return false;
+        const preview = previewAnchorIntervalForRoot(before.domain, buildEndHereIntent(featureId, target.entry.anchor.id, at));
+        if (!preview.ok) return false;
+        // 以後の選択を見張る道具は、元の地物が残っていても下書きを手放す。
+        if (displacedBySelection) return true;
+        if (heldTarget === null) return false;
+        const after = { ...before, domain: preview.finalState, activeFeature: featureId };
+        if (!toolTargetDrawnAt(after, heldTarget.id)) return true;
+        return heldTarget.tool === TOOL_ID.EditKnife
+          ? leafShapeAt(after.domain, after.currentTime, heldTarget.id) == null
+          : featureByIdAt(after.domain, after.currentTime, heldTarget.id) === undefined;
+      };
+      if (owner === null || !willLoseDrawing()) {
+        askProperty();
+        return;
+      }
+      // B385: 両方に打ちかけがあるなら道具から聞く。「続ける」なら右の欄には触れない。
+      before.runAfterDraftSettled(() => {
+        const live = store.getState();
+        const onChanged = () => statusMessageStore.failure(DEFERRED_INTENT_CHANGED);
+        if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return;
+        if (propertyDraftStatus.get() !== owner) {
+          onChanged();
+          return;
+        }
+        askProperty();
+      }, true, 'action');
     },
-    [store, propertyDraftStatus, endFeatureHereCore, statusMessageStore],
+    [store, propertyDraftStatus, endFeatureHereCore, statusMessageStore, calendar],
   );
 
   /**
@@ -3342,13 +3442,8 @@ export function App(): JSX.Element {
    * {@link isToolTargetVisible} を変えないのは、視点の側が「隠れている」ことを読んで言い分けるため。
    */
   const isToolTargetDrawn = useCallback(
-    (featureId: FeatureId): boolean => {
-      if (isToolTargetVisible(featureId)) return true;
-      const s = store.getState();
-      const { forest } = resolveDisplayFor(s.domain, s.currentTime, s.displayControl);
-      return alwaysDrawnIds(forest, s.activeFeature).has(featureId);
-    },
-    [store, isToolTargetVisible],
+    (featureId: FeatureId): boolean => toolTargetDrawnAt(store.getState(), featureId),
+    [store],
   );
 
   // U26 INTEGRATION (教訓 5.7 / 5.2): the knife-tool controller is mounted in the
@@ -3357,7 +3452,7 @@ export function App(): JSX.Element {
   // U23 form re-use drive継承先選択 / 非継承側プロパティ入力, and 確定 hands a split
   // EditProposal to the U13 seam. Like the add seam, U13 is a deterministic stub;
   // the live binding (`CreateLiveKnifeBinding` in ./consistency-binding.ts) is the
-  // SAME non-trivial `ConsistencyPorts<DomainRoot, SplitSnapshot>` adapter cost, and
+  // SAME non-trivial `ConsistencyPorts<DomainRoot, SplitEditProposal>` adapter cost, and
   // its `applyProposal` is the SAME unassigned new-domain blocker (NOT U42; 開発ガイド
   // §1.8, docs/現状.md). The domain-lookup ports (resolveFeature / resolveStore /
   // featureAtPoint) are honest stubs over the empty scaffold root until a load +
@@ -3432,7 +3527,7 @@ export function App(): JSX.Element {
   // binding (createLiveDrillBinding, applyProposal = applyDrillProposal). Selecting
   // 編集モード→穴あけ arms a session; the first map click picks the target末端, then clicks
   // place the region vertices; 穴あけを確定 → 新地物プロパティ入力 → save runs drillRegion
-  // and hands a drill EditProposal<DrillSnapshot> to U13 (原末端への穴形成 + 新地物 = ONE
+  // and hands a drill EditProposal<DrillEditProposal> to U13 (原末端への穴形成 + 新地物 = ONE
   // undo unit). Was unreachable — domain/drill existed but no UI consumed it (FR-45).
   const drillBootstrap = useMemo(
     () =>
@@ -3510,10 +3605,10 @@ export function App(): JSX.Element {
   );
 
   // KNIFE COMMIT (C3 — 教訓 5.11 / U12): record as one history unit and promote the
-  // inheritor (SplitSnapshot.touchedFeatureIds[0]) so selection re-resolves to it
+  // inheritor (SplitEditProposal.touchedFeatureIds[0]) so selection re-resolves to it
   // rather than blanket-clearing (FR-94 / split-after selection retention).
   const onKnifeCommitted = useCallback(
-    (result: ProcessResult<DomainRoot>, snapshot: SplitSnapshot) => {
+    (result: ProcessResult<DomainRoot>, snapshot: SplitEditProposal) => {
       if (result.status !== PROCESS_STATUS.Committed) return;
       const inheritorId = snapshot.touchedFeatureIds[0] ?? snapshot.inheritorFeatureId;
       recordCommit(result, { featureId: inheritorId }, store.getState().currentTime);
@@ -3530,10 +3625,10 @@ export function App(): JSX.Element {
   );
 
   // MERGE COMMIT (教訓 5.11 / U12): record as one history unit and promote the result
-  // feature (MergeSnapshot.resultFeatureId) so selection re-resolves to the merged
+  // feature (MergeProposal.resultFeatureId) so selection re-resolves to the merged
   // 地物 rather than blanket-clearing (FR-94 / merge-after selection retention).
   const onMergeCommitted = useCallback(
-    (result: ProcessResult<DomainRoot>, snapshot: MergeSnapshot) => {
+    (result: ProcessResult<DomainRoot>, snapshot: MergeProposal) => {
       if (result.status !== PROCESS_STATUS.Committed) return;
       recordCommit(result, { featureId: snapshot.resultFeatureId }, store.getState().currentTime);
       // 確定したら印を捨てる（設計書 §D.5「捨てる契機: 確定」。所属変更と揃える）。
@@ -3583,12 +3678,12 @@ export function App(): JSX.Element {
   );
 
   // DRILL COMMIT (教訓 5.11 / U12): record as one history unit and promote the NEW
-  // feature (DrillSnapshot.newFeature.id) so selection re-resolves to it — the主役 of
+  // feature (DrillEditProposal.newFeature.id) so selection re-resolves to it — the主役 of
   // 穴あけによる新地物生成 is the born feature (FR-45). The新地物 is not in
   // touchedFeatureIds, but makeCommand's baseline↔final history-id delta promotes it to
   // `created` (finding5), so undo/redo selection re-resolution stays correct.
   const onDrillCommitted = useCallback(
-    (result: ProcessResult<DomainRoot>, snapshot: DrillSnapshot) => {
+    (result: ProcessResult<DomainRoot>, snapshot: DrillEditProposal) => {
       if (result.status !== PROCESS_STATUS.Committed) return;
       recordCommit(result, { featureId: snapshot.newFeature.id }, store.getState().currentTime);
     },
@@ -3639,6 +3734,21 @@ export function App(): JSX.Element {
   // U27: a drill session past Idle owns the keyboard (its OWN Ctrl+Z undoes a region
   // vertex; a stray global Delete during a drill must not fire) — 教訓 c1e5534.
   const [drillDrawing, setDrillDrawing] = useState(false);
+  const onKnifeDrawingChange = useCallback((drawing: boolean, target?: FeatureId): void => {
+    setKnifeDrawing(drawing);
+    if (target !== undefined) endHereDrawingTarget.current = { tool: TOOL_ID.EditKnife, id: target };
+    else if (endHereDrawingTarget.current?.tool === TOOL_ID.EditKnife) endHereDrawingTarget.current = null;
+  }, []);
+  const onRingDrawingChange = useCallback((drawing: boolean, target?: FeatureId): void => {
+    setRingEditDrawing(drawing);
+    if (target !== undefined) endHereDrawingTarget.current = { tool: TOOL_ID.EditRing, id: target };
+    else if (endHereDrawingTarget.current?.tool === TOOL_ID.EditRing) endHereDrawingTarget.current = null;
+  }, []);
+  const onDrillDrawingChange = useCallback((drawing: boolean, target?: FeatureId): void => {
+    setDrillDrawing(drawing);
+    if (target !== undefined) endHereDrawingTarget.current = { tool: TOOL_ID.EditDrill, id: target };
+    else if (endHereDrawingTarget.current?.tool === TOOL_ID.EditDrill) endHereDrawingTarget.current = null;
+  }, []);
   // B64: 道具が Ctrl+Z で戻す点を持っているか。知らないあいだは「持っている」側に倒す（大域を
   // 止めるのが今までの形で、二重の取り消しを起こさない）。
   const [knifeHasUndoPoint, setKnifeHasUndoPoint] = useState(true);
@@ -3762,18 +3872,18 @@ export function App(): JSX.Element {
    * Escape は大域の側が先に動いて「選択解除とメニュー閉鎖」が同時に起きた。
    */
   const [menuBarOpen, setMenuBarOpen] = useState(false);
+  const [railMenuOpen, setRailMenuOpen] = useState(false);
   // 鍵盤を持っているのが「ダイアログ」なのか「道具」なのかを分けて数える（増分 3）。
   // 止める理由が違えば、止めている間に通してよいものも違う。
-  const modalOwnsKeyboard =
+  const blockingDialogOpen =
     conflictState !== null ||
     helpModalOpen ||
     fileModalOpen ||
-    contextMenuOpen ||
-    menuBarOpen ||
     // 道具が出した本物のモーダル（結合の選択板・継承先の板・新地物の素性入力・
     // 追加の「捨てますか」）。増分 5 の手直し A4。
     openToolModals.size > 0 ||
-    draftConfirmOpen ||
+    draftConfirmOpen;
+  const modalOwnsKeyboard = blockingDialogOpen || contextMenuOpen || menuBarOpen || railMenuOpen ||
     // 増分 4: 「どこへでも移動」（Ctrl+P）が開いている間は、打鍵はその入力欄のもの。
     // 開いたまま Ctrl+Z が背後へ抜けると、打っている最中に世界が巻き戻る（教訓 5.14）。
     jumpOpen;
@@ -3969,9 +4079,9 @@ export function App(): JSX.Element {
   );
 
   const onKnifeConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<SplitSnapshot>) => {
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<SplitEditProposal>) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
-      // Promote the inheritor (SplitSnapshot.touchedFeatureIds[0]) on commit, the
+      // Promote the inheritor (SplitEditProposal.touchedFeatureIds[0]) on commit, the
       // SAME preference a direct knife commit uses (教訓 5.11 / split selection).
       const snapshot = proposal.snapshot;
       const inheritorId = snapshot.touchedFeatureIds[0] ?? snapshot.inheritorFeatureId;
@@ -3987,7 +4097,7 @@ export function App(): JSX.Element {
   );
 
   const onMergeConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<MergeSnapshot>) => {
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<MergeProposal>) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the result feature on commit, the SAME preference a direct merge
       // commit uses (教訓 5.11 / merge selection retention).
@@ -4040,7 +4150,7 @@ export function App(): JSX.Element {
   );
 
   const onDrillConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<DrillSnapshot>) => {
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<DrillEditProposal>) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the NEW feature on commit, the SAME preference a direct drill commit
       // uses (教訓 5.11 / drill selection — the新地物 is the主役 of FR-45).
@@ -4322,7 +4432,8 @@ export function App(): JSX.Element {
         statusMessageStore.failure(refusal);
         return;
       }
-      const { currentTime, activeFeature, activeTool, projectLoadNonce } = store.getState();
+      const before = store.getState();
+      const { activeFeature, activeTool, projectLoadNonce } = before;
       const create = (closeDrawingTool: boolean, discardedDraft?: string): void => {
         const commit = (): void => {
           const live = store.getState();
@@ -4351,11 +4462,10 @@ export function App(): JSX.Element {
           statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereViewOnly);
           return false;
         }
-        if (live.projectLoadNonce !== projectLoadNonce || live.activeFeature !== activeFeature ||
-            compareTimePoints(live.currentTime, currentTime, calendar) !== 0) {
-          statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereChangedContext);
-          return false;
-        }
+        if (!deferredIntentStillCurrent(before, live, {
+          kind: 'anchor', calendar,
+          onChanged: () => statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereChangedContext),
+        })) return false;
         const reason = createAnchorRefusalFor(featureId, at);
         if (reason === null) return true;
         statusMessageStore.failure(reason);
@@ -4374,7 +4484,7 @@ export function App(): JSX.Element {
           if (stillValid()) create(closeDrawingTool, discardedDraft);
         })) return;
         create(closeDrawingTool, discardedDraft);
-      }, true);
+      }, true, 'action');
       waitedForTool = true;
     },
     [store, createAnchorHere, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar],
@@ -4532,6 +4642,7 @@ export function App(): JSX.Element {
       run: () => {
         ledgerCommandStore.send(LEDGER_COMMAND.Rename);
       },
+      onRefused: reportViewOnlyRefusal,
       canRun: () => store.getState().activeFeature !== null,
     });
     return () => {
@@ -4541,7 +4652,7 @@ export function App(): JSX.Element {
       registry.unregister(COMMAND_ID.ListBundleNext);
       registry.unregister(COMMAND_ID.ListRename);
     };
-  }, [registry, store, sidebarFocusStore, ledgerFilterFocusStore, ledgerCommandStore]);
+  }, [registry, store, sidebarFocusStore, ledgerFilterFocusStore, ledgerCommandStore, reportViewOnlyRefusal]);
 
   const propertyDeleteFeature = commitFeatureDelete;
 
@@ -4661,7 +4772,7 @@ export function App(): JSX.Element {
           });
           return false;
         }
-        // 最後の末端地物の錨を延ばしたとき、新しい終了時点にはもう地物が居ない（B392）。
+        // 末端地物の錨を延ばしたとき、新しい終了時点にはもう地物が居ないか、後の錨の名前になる（B392）。
         // 枠の名前だけは延ばした区間の始まりで引く。配色は今までどおり新しい終了時点で行い、
         // 名前を出すかは、他の地物に触れたかも含めて共通の判定に任せる。
         const undoLabelAt = anchorIntervalUndoLabelTime(root, intent);
@@ -4911,9 +5022,10 @@ export function App(): JSX.Element {
         // 先に `setMode(Add)` を立てる必要はない ―― 立てると道具が外れる。
         store.getState().setActiveTool(TOOL_ID.AddArea);
       },
+      onRefused: reportViewOnlyRefusal,
     });
     return () => registry.unregister(COMMAND_ID.ToolsAddFace);
-  }, [registry, store]);
+  }, [registry, store, reportViewOnlyRefusal]);
 
   // 増分 8C: `U` で「測る」を持つ／終える（設計書 §I.2 / §E.1 V15 の 1 手目）。左の
   // レールの「📏 測る」と同じ切り替え（`SurveyControls` の onClick と同じ 2 つの操作）を
@@ -4944,7 +5056,12 @@ export function App(): JSX.Element {
     <div
       id="app-shell"
       onDragOver={dropHandlers?.onDragOver}
-      onDrop={dropHandlers?.onDrop}
+      onDrop={(event) => {
+        // ダイアログの上で落とした操作は捨てる。メニューは打鍵を受け持つが、ドロップは止めない。
+        // ここでブラウザー自身がファイルを開く既定動作も止める。
+        event.preventDefault();
+        if (!blockingDialogOpen) dropHandlers?.onDrop(event);
+      }}
     >
       <AppShell
         store={store}
@@ -4986,7 +5103,7 @@ export function App(): JSX.Element {
             stopPlaybackRef={stopPlaybackRef}
             // 項目 6（設計書 §I.3）: レールの右クリック。開閉は鍵盤の持ち主へ名乗り、
             // 中身は既存の経路（錨表と同じ影響の板・存続期間の欄）へ渡すだけ。
-            onMenuOpenChange={toolModalChange('rail-menu')}
+            onMenuOpenChange={setRailMenuOpen}
             onRequestCreateAnchor={requestCreateAnchorHere}
             onRequestAnchorDelete={requestRailAnchorDelete}
             onRequestAnchorStartEdit={requestRailAnchorStartEdit}
@@ -5150,7 +5267,7 @@ export function App(): JSX.Element {
               defaultColor={KNIFE_DEFAULT_COLOR}
               onCommitted={onKnifeCommitted}
               onConflicts={onKnifeConflicts}
-              onDrawingChange={setKnifeDrawing}
+              onDrawingChange={onKnifeDrawingChange}
               onUndoPointChange={setKnifeHasUndoPoint}
               onModalChange={toolModalChange('knife')}
               onTargetGone={onToolTargetGone}
@@ -5256,7 +5373,7 @@ export function App(): JSX.Element {
               mapCameraInput={mapCameraInput}
               onCommitted={onRingEditCommitted}
               onConflicts={onRingEditConflicts}
-              onDrawingChange={setRingEditDrawing}
+              onDrawingChange={onRingDrawingChange}
               onUndoPointChange={setRingHasUndoPoint}
               onModalChange={toolModalChange('ring-edit')}
               onTargetGone={onToolTargetGone}
@@ -5270,7 +5387,7 @@ export function App(): JSX.Element {
                 controller, bound to the SAME store. Selecting 編集モード→穴あけ arms a
                 session; the first map click picks the target末端 face, then clicks place
                 the region vertices; 穴あけを確定 → 新地物プロパティ入力 → save runs
-                drillRegion and hands a drill EditProposal<DrillSnapshot> to the U13 seam
+                drillRegion and hands a drill EditProposal<DrillEditProposal> to the U13 seam
                 (createLiveDrillBinding). Was unreachable — domain/drill existed but no
                 UI consumed it (integration lens, FR-45). */}
             <DrillToolController<DomainRoot>
@@ -5291,7 +5408,7 @@ export function App(): JSX.Element {
               defaultColor={KNIFE_DEFAULT_COLOR}
               onCommitted={onDrillCommitted}
               onConflicts={onDrillConflicts}
-              onDrawingChange={setDrillDrawing}
+              onDrawingChange={onDrillDrawingChange}
               onUndoPointChange={setDrillHasUndoPoint}
               onModalChange={toolModalChange('drill')}
               onTargetGone={onToolTargetGone}
@@ -6234,14 +6351,16 @@ import {
   createLiveKnifeBinding,
   createLiveMergeBinding,
   createLiveAffiliationBinding,
-  createDeleteFeatureCommandForRoot,
+  setConsistencyProcessGate,
+} from './consistency-binding';
+import {
   previewAnchorIntervalForRoot,
   anchorIntervalRecolorTime,
   anchorIntervalUndoLabelTime,
-  createBulkKindLabelCommandForRoot,
   createLiveIntervalBinding,
-  setConsistencyProcessGate,
-} from './consistency-binding';
+} from './consistency-interval-binding';
+import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
+import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
 import type { AddIdPorts } from '../domain/add/index';
 import type { StartAddProcess } from './add/useAddTool';
 
@@ -6324,7 +6443,7 @@ import type {
   FeatureAtPoint,
   ResolveLeafShape as KnifeResolveLeafShape,
 } from './knife/index';
-import type { SplitSnapshot } from '../domain/knife/index';
+import type { SplitEditProposal } from '../domain/knife/index';
 import { createVertexReuseCheck, type VertexReuseCheck } from '../domain/vertex-reuse';
 
 export interface KnifeBootstrap<S> {
@@ -6339,7 +6458,7 @@ export interface KnifeBootstrap<S> {
   readonly startProcess: StartSplitProcess<S>;
   /** Build the U35 apply-resolutions adapter bound to ONE paused split proposal. */
   readonly applyResolutionsFor: (
-    proposal: EditProposal<SplitSnapshot>,
+    proposal: EditProposal<SplitEditProposal>,
   ) => ApplyResolutions<S>;
 }
 
@@ -6414,7 +6533,7 @@ export function createKnifeBootstrap(
       : undefined;
 
   // U44 — the LIVE U13 binding for split. The proposal is ALREADY a U13
-  // EditProposal<SplitSnapshot> (toEditProposal ran in the hook), so the swap is
+  // EditProposal<SplitEditProposal> (toEditProposal ran in the hook), so the swap is
   // contract-clean.
   const live = createLiveKnifeBinding({
     getRoot,
@@ -6423,7 +6542,7 @@ export function createKnifeBootstrap(
   });
   const startProcess = live.startProcess;
   const applyResolutionsFor = (
-    proposal: EditProposal<SplitSnapshot>,
+    proposal: EditProposal<SplitEditProposal>,
   ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
 
   return {
@@ -6573,7 +6692,7 @@ import type {
   FeatureAtPoint as DrillFeatureAtPoint,
 } from './drill/index';
 import { createLiveDrillBinding } from './consistency-binding';
-import type { DrillSnapshot } from '../domain/drill/index';
+import type { DrillEditProposal } from '../domain/drill/index';
 
 interface DrillBootstrap<S> {
   readonly ids: ShapeToolIdPorts;
@@ -6584,7 +6703,7 @@ interface DrillBootstrap<S> {
   readonly startProcess: StartDrillProcess<S>;
   /** Build the U35 apply-resolutions adapter bound to ONE paused drill proposal. */
   readonly applyResolutionsFor: (
-    proposal: EditProposal<DrillSnapshot>,
+    proposal: EditProposal<DrillEditProposal>,
   ) => ApplyResolutions<S>;
 }
 
@@ -6631,7 +6750,7 @@ function createDrillBootstrap(
   };
 
   // U44 — the LIVE U13 binding for drill. The proposal handed to startProcess is ALREADY
-  // a U13 EditProposal<DrillSnapshot> (toDrillEditProposal ran in the hook), so the swap
+  // a U13 EditProposal<DrillEditProposal> (toDrillEditProposal ran in the hook), so the swap
   // is contract-clean; applyProposal = applyDrillProposal (原末端への穴形成 + 新地物生成).
   const live = createLiveDrillBinding({
     getRoot,
@@ -6640,7 +6759,7 @@ function createDrillBootstrap(
   });
   const startProcess = live.startProcess;
   const applyResolutionsFor = (
-    proposal: EditProposal<DrillSnapshot>,
+    proposal: EditProposal<DrillEditProposal>,
   ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
 
   return {
@@ -6662,7 +6781,7 @@ import type {
   StartMergeProcess,
   FeatureAtPoint as MergeFeatureAtPoint,
 } from './merge/index';
-import type { MergeSnapshot } from '../domain/merge/index';
+import type { MergeProposal } from '../domain/merge/index';
 
 interface MergeBootstrap<S> {
   readonly ids: ShapeToolIdPorts;
@@ -6678,7 +6797,7 @@ interface MergeBootstrap<S> {
   readonly startProcess: StartMergeProcess<S>;
   /** Build the U35 apply-resolutions adapter bound to ONE paused merge proposal. */
   readonly applyResolutionsFor: (
-    proposal: EditProposal<MergeSnapshot>,
+    proposal: EditProposal<MergeProposal>,
   ) => ApplyResolutions<S>;
 }
 
@@ -6732,7 +6851,7 @@ function createMergeBootstrap(
     leafShapeAt(getRoot(), getTime(), featureId) ?? undefined;
 
   // U44 — the LIVE U13 binding for merge. The proposal is ALREADY a U13
-  // EditProposal<MergeSnapshot> (toMergeEditProposal ran in the hook), so the swap is
+  // EditProposal<MergeProposal> (toMergeEditProposal ran in the hook), so the swap is
   // contract-clean. The binding's applyProposal = U44's applyMergeProposal.
   const live = createLiveMergeBinding({
     getRoot,
@@ -6741,7 +6860,7 @@ function createMergeBootstrap(
   });
   const startProcess = live.startProcess;
   const applyResolutionsFor = (
-    proposal: EditProposal<MergeSnapshot>,
+    proposal: EditProposal<MergeProposal>,
   ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
 
   return {
@@ -6766,7 +6885,7 @@ import type {
   StartAffiliationProcess,
   FeatureAtPoint as ReparentFeatureAtPoint,
 } from './reparent/index';
-import type { AffiliationSnapshot } from '../domain/editing/apply-proposal';
+import type { AffiliationSnapshot } from '../domain/editing/apply-affiliation-proposal';
 
 interface ReparentBootstrap<S> {
   readonly resolveFeatures: ReparentResolveFeatures;

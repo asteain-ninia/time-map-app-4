@@ -6,8 +6,11 @@
 
 import { AFFILIATION_REJECT, type AffiliationRejectKind } from './candidates';
 
-/** 所属変更コマンドの名前（`Command.label`。「元に戻せます」などに出る）。 */
-export const MSG_AFFILIATION_COMMAND_LABEL = '所属変更';
+/**
+ * 断りの文に入れる、所属変更の操作の名前（「〜ので、所属変更を確定しませんでした。」）。画面のコマンドの
+ * 名前（`ui/shell/command-result-strings.ts` の `COMMAND_LABEL_TEXT.affiliation`）と同じ語。
+ */
+export const MSG_AFFILIATION_OPERATION_NAME = '所属変更';
 
 /** 候補が対象自身、または同一地物。 */
 export const MSG_AFFILIATION_SAME =
@@ -100,7 +103,7 @@ export const MSG_AFFILIATION_DIFF_FAILED =
 export function msgAffiliationLaterDirectDomain(
   year: string,
   name: string,
-  operation: string = MSG_AFFILIATION_COMMAND_LABEL,
+  operation: string = MSG_AFFILIATION_OPERATION_NAME,
 ): string {
   return directDomainRefusal(year, name, operation);
 }
@@ -112,14 +115,14 @@ export function msgAffiliationLaterDirectDomain(
  */
 export function msgAffiliationCommitYearDirectDomain(
   name: string,
-  operation: string = MSG_AFFILIATION_COMMAND_LABEL,
+  operation: string = MSG_AFFILIATION_OPERATION_NAME,
 ): string {
   return directDomainRefusal(undefined, name, operation);
 }
 
 /**
  * 分割・穴あけで新しくできた地物が、**後の年** にも上位領域の下位領域として残るのに、その年の上位領域の形から
- * 直轄領を作れない（`editing/apply-proposal.ts` の `applyCarve` の手順 8）。上位領域がその年に、下位領域を持たない
+ * 直轄領を作れない（`editing/apply-carve-proposal.ts` の `applyCarve` の手順 8）。上位領域がその年に、下位領域を持たない
  * 末端地物として続いている形で起きる。分割・穴あけに上位領域を選ぶ手は無いので、直し方は形を直すことだけを言う。
  * `year` はその形が始まる年、`name` は上位領域のその年の名前、`operation` は確定しなかった操作の名前。
  */
@@ -146,7 +149,7 @@ export function msgAffiliationMidEdgeVertex(
   vertexOwner: string,
   edgeOwner: string,
   year?: string,
-  operation: string = MSG_AFFILIATION_COMMAND_LABEL,
+  operation: string = MSG_AFFILIATION_OPERATION_NAME,
 ): string {
   const where = year === undefined ? '' : `${year}の`;
   const go = year === undefined ? '' : `${year}へ行って、`;

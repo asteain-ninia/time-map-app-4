@@ -19,7 +19,6 @@ import type { Command } from '../../domain/command/index';
 import { projectsEqual, type DomainProject, type UiSettings } from '../../domain/persistence/index';
 import { timePointYear } from '../../domain/time/time-point';
 
-import { createPaletteChangeCommand } from '../coloring/palette-command';
 import { maybeComposeAutoRecolor } from '../coloring/recolor-binding';
 import {
   fromPersistedUiSettings,
@@ -97,13 +96,7 @@ describe('プロジェクト設定の変更は取り消しの 1 手（1-4）', (
   it('プロジェクト名を変えた直後の取り消しは、名前を戻し、その前の編集は戻さない', () => {
     const f = makeFunnel();
     // その前の編集（パレットの変更。取り消せる別の編集）。
-    f.commit(
-      createPaletteChangeCommand(
-        f.store.getState().domain,
-        { defaultPaletteTheme: 'ocean', customPalette: ['#112244'] },
-        f.materialize,
-      ),
-    );
+    expect(f.commitSettings({ defaultPaletteTheme: 'ocean', customPalette: ['#112244'] })).toBe(true);
     expect(f.commitSettings({ projectName: '三回目の名前' })).toBe(true);
     expect(f.store.getState().projectSettings.projectName).toBe('三回目の名前');
     expect(f.store.getState().projectDirty).toBe(true);
@@ -144,6 +137,34 @@ describe('プロジェクト設定の変更は取り消しの 1 手（1-4）', (
   it('何も変わらなければ命令を作らない（取り消しに空の 1 手を積まない）', () => {
     const f = makeFunnel();
     expect(f.commitSettings({})).toBe(false);
+  });
+
+  it('パレットだけを変えると、ui の節のパレットの 2 項目だけが変わり、ほかは元のまま', () => {
+    const before = root();
+    const command = createProjectSettingsChangeCommand(
+      before,
+      { ...DEFAULT_PROJECT_SETTINGS, defaultPaletteTheme: 'ocean', customPalette: ['#112244', '#334466'] },
+      () => toPersistedUiSettings(DEFAULT_PROJECT_SETTINGS),
+    );
+    const next = command!.execute(before).state;
+    expect(next.uiSettings?.project.defaultPaletteTheme).toBe('ocean');
+    expect(next.uiSettings?.project.customPalette).toEqual(['#112244', '#334466']);
+    // 記録・プロジェクトの設定・背景地図は同じ参照のまま。
+    expect(next.histories).toBe(before.histories);
+    expect(next.settings).toBe(before.settings);
+    expect(next.baseMap).toBe(before.baseMap);
+    // ui の節のパレット以外の項目も変わらない。
+    const { defaultPaletteTheme: _t, customPalette: _p, ...rest } = next.uiSettings!.project;
+    const { defaultPaletteTheme: _bt, customPalette: _bp, ...beforeRest } = before.uiSettings!.project;
+    void [_t, _p, _bt, _bp];
+    expect(rest).toEqual(beforeRest);
+  });
+
+  it('パレットの配列は値で比べる: 同じ値なら命令を作らず、要素が 1 つ違えば作る', () => {
+    const f = makeFunnel();
+    expect(f.commitSettings({ customPalette: ['#111111', '#222222'] })).toBe(true);
+    expect(f.commitSettings({ customPalette: ['#111111', '#222222'] })).toBe(false);
+    expect(f.commitSettings({ customPalette: ['#111111', '#333333'] })).toBe(true);
   });
 
   it('状態行と取り消しで言う操作名は「設定の変更」、パレットだけなら「配色の変更」', () => {
@@ -232,5 +253,17 @@ describe('ui の節を持たないプロジェクト（1-4）', () => {
     expect(back.history.state.uiSettings).toBeUndefined();
     expect(store.getState().projectSettings.projectName).toBe('');
     expect(store.getState().projectDirty).toBe(false);
+  });
+
+  it('いまの設定と同じパレットを選んでも命令を作らない（ui の節が無い根は、いまの設定と比べる）', () => {
+    const { uiSettings: _omit, ...noUi } = root();
+    void _omit;
+    expect(
+      createProjectSettingsChangeCommand(
+        noUi,
+        { ...DEFAULT_PROJECT_SETTINGS },
+        () => toPersistedUiSettings(DEFAULT_PROJECT_SETTINGS),
+      ),
+    ).toBeNull();
   });
 });

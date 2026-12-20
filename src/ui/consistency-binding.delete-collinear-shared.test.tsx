@@ -14,7 +14,7 @@ import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { detectUnsharedSeamInconsistencies } from '../domain/persistence/consistency';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getVertex } from '../domain/vertex';
-import type { DomainRoot } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
 import { buildForest } from '../domain/hierarchy/forest';
 import { detectTerminalOverlaps } from '../domain/spatial/overlap';

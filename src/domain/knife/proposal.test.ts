@@ -16,7 +16,6 @@ import {
   createInheritanceChoiceAt,
   inheritorFeature,
   toSharedEdgeCutSpecs,
-  toSplitSnapshot,
   toEditProposal,
 } from './proposal';
 import { executeSplit, smallerSide, type SplitSide } from './split-geometry';
@@ -103,9 +102,8 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
   it('seam vertices get the SAME id on BOTH sides (Codex H2; ID-based sharing)', () => {
     const { proposal } = setup();
     // The cut seam endpoints belong to BOTH the inheritor and the new feature. If
-    // each side minted its own id for a seam coordinate, U11's ID-based sharing /
-    // transferSharing would break (moving the seam on one feature would not move it
-    // on the other). With a shared vertex pool the seam ids are identical, so the
+    // each side minted its own id for a seam coordinate, ID-based sharing would
+    // break (moving the seam on one feature would not move it on the other). With a shared vertex pool the seam ids are identical, so the
     // two sides' vertexId sets intersect on the seam nodes.
     const inhIds = new Set(proposal.inheritorShape.rings.flatMap((r) => r.vertexIds));
     const newIds = new Set(proposal.newFeature.shape.rings.flatMap((r) => r.vertexIds));
@@ -486,7 +484,7 @@ describe('FR-95 shared-edge mid cut → U11 SharedEdgeCutSpec (受け入れ基�
       ids: freshIdPorts(),
     });
     // No other feature shares the cut edges → no partner specs (but cut points
-    // are still recorded for transferSharing material).
+    // are still recorded on the proposal).
     const specs = toSharedEdgeCutSpecs(proposal, new Map());
     expect(specs.length).toBe(0);
   });
@@ -507,19 +505,16 @@ describe('FR-94 U13 adapter — one indivisible 2-feature proposal (受け入れ
       ids: freshIdPorts(),
     });
 
-    const snapshot = toSplitSnapshot(proposal);
-    expect(snapshot.inheritorFeatureId).toBe(feature.id);
-    expect(snapshot.newFeature.id).not.toBe(feature.id);
-    // Both touched features are carried in the single snapshot (1 不可分 = 2 地物).
-    expect(snapshot.touchedFeatureIds).toContain(feature.id);
-    expect(snapshot.touchedFeatureIds).toContain(proposal.newFeature.id);
-
     const anchorTime = timePointYear(2000);
     const edit = toEditProposal(proposal, anchorTime);
+    const snapshot = edit.snapshot;
+    expect(snapshot.inheritorFeatureId).toBe(feature.id);
+    expect(snapshot.newFeatures[0]!.id).not.toBe(feature.id);
+    // Both touched features are carried in the single snapshot (1 不可分 = 2 地物).
+    expect(snapshot.touchedFeatureIds).toContain(feature.id);
+    expect(snapshot.touchedFeatureIds).toContain(proposal.newFeatures[0]!.id);
     // The U13 proposal anchors on the inheritor feature id (its identity continues).
     expect(edit.featureId).toBe(feature.id);
     expect(edit.anchorTime).toEqual(anchorTime);
-    // The opaque snapshot still carries the new feature (atomic 2-feature commit).
-    expect(edit.snapshot.newFeature.id).toBe(proposal.newFeature.id);
   });
 });

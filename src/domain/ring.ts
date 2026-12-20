@@ -117,6 +117,13 @@ export function withHoleRingParent(ring: HoleRing, parentRingId: RingId): HoleRi
   return { kind: RING_KIND.Hole, id: ring.id, vertexIds: ring.vertexIds, parentRingId };
 }
 
+/** 輪の種類・id・親の輪を保ち、頂点の並びだけを差し替える（種類を問わない口）。 */
+export function withRingVertexIds(ring: Ring, vertexIds: readonly VertexId[]): Ring {
+  return ring.kind === RING_KIND.Territory
+    ? withTerritoryRingVertexIds(ring, vertexIds)
+    : withHoleRingVertexIds(ring, vertexIds);
+}
+
 // --- Runtime alternation invariant ------------------------------------------
 
 /** True iff this ring is top-level (a territory with no parent). */

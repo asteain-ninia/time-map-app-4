@@ -1,4 +1,4 @@
-// B105 — 打ち直しが効かなかったときの断り（守り）が、分け残しを作る 3 つの入口で実際に効くこと。
+// B105 — 打ち直しが効かなかったときの断り（守り）が、分け残しを作る 2 つの入口で実際に効くこと。
 //
 // 打ち直しは長い辺を必ず消すので、いまの実装で断りに届く形は作れない。だから打ち直しの関数を
 // 差し替えて「打ち直しが効かなかった」場面を作る（§5.41）。守りは 2 段ある。
@@ -34,9 +34,6 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import {
   buildDirectDomainForLeaf,
-  PROMOTION_REJECT,
-  PROMOTION_STATUS,
-  promoteLeafToAggregate,
 } from './promote';
 
 const fakes = vi.hoisted(() => ({ reportNoLongEdges: false }));
@@ -163,22 +160,6 @@ describe.each([
     expect(r.message).toBe(
       reportNoLongEdges ? MSG_AFFILIATION_REMAINDER_MISMATCH : MSG_AFFILIATION_LONG_EDGE,
     );
-  });
-
-  it('細分: 確定せず、形の解決の断りで返す', () => {
-    fakes.reportNoLongEdges = reportNoLongEdges;
-    const parent = leafOf('P', band());
-    const child = leafOf('C', childRing, P);
-    const r = promoteLeafToAggregate({
-      features: [parent.feature, child.feature],
-      vertices: createVertexStore([...parent.vertices, ...child.vertices]),
-      targetId: P,
-      acquiredChildIds: [C],
-      idState: createIdGeneratorState(),
-      now: () => 1000,
-    });
-    if (r.status !== PROMOTION_STATUS.Rejected) throw new Error(r.status);
-    expect(r.kind).toBe(PROMOTION_REJECT.GeometryUnresolved);
   });
 
   it('読み込みの修復: 記録を変えない（行は残る）', () => {

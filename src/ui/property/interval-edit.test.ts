@@ -36,7 +36,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
 
-import { createAnchorIntervalCommandForRoot } from '../consistency-binding';
+import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
 import { featureByIdAt } from '../live-lookup';
 import { formatTimePoint } from '../timeline/time-display';
 import { ymdErrorMessage } from '../timeline/ymd-draft';

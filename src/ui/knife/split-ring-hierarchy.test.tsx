@@ -5,7 +5,7 @@ import { createAnchorEntry, withEntryEnd } from '../../domain/anchor-series';
 import { createHistory, execute, redo, undo, type History } from '../../domain/command';
 import { PROCESS_STATUS, REJECTION_KIND } from '../../domain/consistency';
 import { createCoordinate as c, type WorldCoordinate } from '../../domain/coordinate';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { asAnchorId, asRingId } from '../../domain/ids';
 import { COLOR, freshIdPorts, squareLeaf } from '../../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
@@ -20,7 +20,8 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createVertexReuseCheck } from '../../domain/vertex-reuse';
 
-import { createLiveKnifeBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveKnifeBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { ringHierarchyViolationsIntroduced } from '../ring-hierarchy-gate';
 

@@ -29,6 +29,7 @@ import {
   type AnchorSeries,
 } from '../anchor-series';
 import { colorInfoEqual, withName, type ColorInfo } from '../attributes';
+import { recordInSeriesAt } from '../editing/containing-history';
 import {
   isDirectDomainLeaf,
   withAttributes,
@@ -53,9 +54,7 @@ export interface ParentLook {
 }
 
 function lookInSeries(parent: AnchorSeries, parentId: FeatureId, at: TimePoint, calendar: Calendar): ParentLook | undefined {
-  const r = resolveAt(parent, at, calendar);
-  if (r.kind !== 'present') return undefined;
-  const f = r.entry.anchor.snapshot.features.find((x) => x.id === parentId);
+  const f = recordInSeriesAt(parent, parentId, at, calendar)?.feature;
   return f === undefined ? undefined : { name: f.attributes.name, color: f.color };
 }
 
@@ -288,8 +287,7 @@ export function markDirectDomainEdits(
       if (compare(entry.start, from, calendar) < 0) return entry;
       const own = ownOf(entry);
       if (own === undefined || !isDirectDomainLeaf(own) || own.parentId === undefined) return entry;
-      const previous = resolveAt(before, entry.start, calendar);
-      const prevOwn = previous.kind === 'present' ? previous.entry.anchor.snapshot.features.find((f) => f.id === ddId) : undefined;
+      const prevOwn = recordInSeriesAt(before, ddId, entry.start, calendar)?.feature;
       let next: Feature = own;
       if (prevOwn === undefined || aspect.differs(prevOwn, own)) {
         if (decided === undefined) {
@@ -343,10 +341,8 @@ export function releaseMovedDirectDomains(
   calendar: Calendar,
 ): readonly FeatureHistory[] {
   const formerParent = new Map<FeatureId, FeatureId | undefined>();
-  const recordAt = (series: AnchorSeries, id: FeatureId, t: TimePoint): Feature | undefined => {
-    const r = resolveAt(series, t, calendar);
-    return r.kind === 'present' ? r.entry.anchor.snapshot.features.find((x) => x.id === id) : undefined;
-  };
+  const recordAt = (series: AnchorSeries, id: FeatureId, t: TimePoint): Feature | undefined =>
+    recordInSeriesAt(series, id, t, calendar)?.feature;
   for (const id of movedIds) {
     const own = before.find((h) => h.featureId === id);
     if (own === undefined) continue;

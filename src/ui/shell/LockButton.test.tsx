@@ -11,11 +11,12 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { createSessionStore, type SessionStore } from '../state/store';
+import { createSessionStore, type DraftContinuation, type SessionStore } from '../state/store';
 import { EDIT_MODE, type EditMode } from '../state/session';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { LockButton } from './LockButton';
+import { TOOL_ID } from './tools';
 import { LOCK_LABELS } from './strings';
 
 type S = Record<string, never>;
@@ -49,6 +50,24 @@ describe('LockButton（鍵 1 個）', () => {
     expect(store.getState().mode).toBe(EDIT_MODE.View);
     // 閉めると道具は外れる（設計書 §D.2）。
     expect(store.getState().activeTool).toBeNull();
+  });
+
+  it.each(['tool', 'project', 'allowed'] as const)('確認後に元の鍵の操作を再開できるか: %s', (change) => {
+    const store = makeStore(EDIT_MODE.Edit);
+    let resume: DraftContinuation | undefined;
+    store.getState().addDraftGate((proceed) => { resume = proceed; return true; });
+    render(<LockButton store={store} />);
+    fireEvent.click(screen.getByTestId('mode-view'));
+    expect(store.getState().mode).toBe(EDIT_MODE.Edit);
+    expect(resume).toBeDefined();
+
+    act(() => {
+      if (change === 'tool') store.getState().setActiveTool(TOOL_ID.EditKnife);
+      if (change === 'project') store.setState({ projectLoadNonce: store.getState().projectLoadNonce + 1 });
+      resume?.();
+    });
+    expect(store.getState().mode).toBe(change === 'allowed' ? EDIT_MODE.View : EDIT_MODE.Edit);
+    if (change === 'tool') expect(store.getState().activeTool).toBe(TOOL_ID.EditKnife);
   });
 
   it('ツールチップを一切持たない（設計書 §H.2 / U-9 / HB-16）', () => {

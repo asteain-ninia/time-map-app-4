@@ -2,8 +2,8 @@
 import { orient2d } from 'robust-predicates';
 
 import type { WorldCoordinate } from '../coordinate';
-import { isOnQuantizeGrid } from '../geometry/quantize';
-import { gridInteriorParameter, toCell } from './grid-edge';
+import { isOnQuantizeGrid, toCell } from '../geometry/quantize';
+import { gridInteriorParameter } from './grid-edge';
 import { unwrapRing } from './seam';
 
 const HALF_WORLD = toCell(180);

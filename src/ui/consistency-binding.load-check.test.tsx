@@ -42,7 +42,8 @@ import {
   propertyNew,
   toMergeEditProposal,
 } from '../domain/merge/index';
-import { applyEditProposal, toAffiliationEditProposal } from '../domain/editing/apply-proposal';
+import { applyEditProposal } from '../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { moveVertexSet, planAggregateMove } from '../domain/editing/move';
 import {
   createAggregateFeature,
@@ -68,8 +69,8 @@ import {
   createLiveMergeBinding,
   createLiveShapeEditBinding,
   createVertexDeleteBinding,
-  type DomainRoot,
 } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 

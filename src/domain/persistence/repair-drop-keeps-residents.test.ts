@@ -12,7 +12,8 @@ import { timePointYear } from '../time/time-point';
 
 import { checkConsistency, INCONSISTENCY } from './consistency';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
-import { applyRepairChecked, REPAIR_OPTION } from './repair';
+import { REPAIR_OPTION } from './repair';
+import { repairAndRecheck } from './fixtures-repair';
 import type { DomainProject } from './serialize';
 
 const CAL = getCalendar('gregorian');
@@ -82,7 +83,7 @@ describe('除外の修復は、行に出した地物だけを消す（下位領�
     expect(inc).toBeDefined();
     expect(inc!.featureIds.map(String)).toEqual(['agg', 'x']);
 
-    const applied = applyRepairChecked(project, inc!, REPAIR_OPTION.DropTopologyFeature, CAL);
+    const applied = repairAndRecheck(project, inc!, REPAIR_OPTION.DropTopologyFeature, CAL);
     // 消えたのは行の対象（agg と x）だけ。
     expect(featureIdsOf(applied.project)).toEqual(['a', 'a1', 'b']);
     expect(applied.resolved).toBe(true);

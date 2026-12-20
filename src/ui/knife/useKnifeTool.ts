@@ -53,10 +53,9 @@ import {
   largestPieceIndex,
   startKnife,
   toEditProposal,
-  toSplitSnapshot,
   undoLastCutPoint,
   type KnifeState,
-  type SplitSnapshot,
+  type SplitEditProposal,
 } from '../../domain/knife/index';
 
 import { KNIFE_TARGET_GONE_MESSAGE, KNIFE_TOOL_TEXT, withReportHint } from './strings';
@@ -84,7 +83,7 @@ export type ResolveAnchorTime = () => TimePoint;
  * single不可分 undo unit (FR-94).
  */
 export type StartSplitProcess<S> = (
-  proposal: EditProposal<SplitSnapshot>,
+  proposal: EditProposal<SplitEditProposal>,
 ) => ProcessResult<S>;
 
 export interface UseKnifeToolOptions<S> {
@@ -104,10 +103,10 @@ export interface UseKnifeToolOptions<S> {
   readonly reusableVertex?: () => VertexReuseCheck;
   readonly startProcess: StartSplitProcess<S>;
   /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
-  readonly onCommitted: (result: ProcessResult<S>, snapshot: SplitSnapshot) => void;
+  readonly onCommitted: (result: ProcessResult<S>, snapshot: SplitEditProposal) => void;
   /** Conflict handler (FR-62): host opens the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<SplitSnapshot>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<SplitEditProposal>) => void)
     | undefined;
   /**
    * Promote the chosen target into the host selection (HB3-6 / HB3-18): so the
@@ -399,7 +398,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
           ...(reusableVertex === undefined ? {} : { reusable: reusableVertex() }),
         });
         const edit = toEditProposal(proposal, anchorTime());
-        const snapshot = toSplitSnapshot(proposal);
+        const snapshot = edit.snapshot;
         const outcome = startProcess(edit);
         switch (outcome.status) {
           case PROCESS_STATUS.Committed:

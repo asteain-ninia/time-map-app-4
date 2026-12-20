@@ -34,7 +34,7 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../../domain/consistency/index';
-import type { SplitSnapshot } from '../../domain/knife/index';
+import type { SplitEditProposal } from '../../domain/knife/index';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { Command } from '../../domain/command/command';
 import { EMPTY_COMMAND_RESULT } from '../../domain/command/result';
@@ -388,7 +388,7 @@ describe('KnifeToolController — inheritor modal + save → U13 (受け入れ�
       fireEvent.change(screen.getByTestId('add-kind-label'), { target: { value: '国' } }),
     );
     fireEvent.submit(screen.getByTestId('add-property-form'));
-    const proposal = h.startProcess.mock.calls[0]![0] as EditProposal<SplitSnapshot>;
+    const proposal = h.startProcess.mock.calls[0]![0] as EditProposal<SplitEditProposal>;
     expect(proposal.snapshot.newFeature.kindLabel).toBe('国');
     h.unmount();
   });

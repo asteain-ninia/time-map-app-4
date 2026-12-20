@@ -178,7 +178,7 @@ describe('bug hunt #3 / degenerate-bounded-interval corruption (seed 36002)', ()
         if (inj === null) return;
         const fix = repairToFixpoint(inj.project);
         if (fix.honestyViolated) {
-          throw new Error('applyRepairChecked reported resolved:true while growing/leaving target');
+          throw new Error('repairAndRecheck reported resolved:true while growing/leaving target');
         }
         if (!fix.converged) {
           throw new Error(`degenerate-interval repair did not converge (stuck=${fix.stuck})`);

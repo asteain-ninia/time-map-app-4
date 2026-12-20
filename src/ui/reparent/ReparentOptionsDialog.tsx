@@ -47,7 +47,6 @@ import type { FeatureId } from '../../domain/ids';
 import {
   DirectDomainNameField,
   directDomainNameOverrideOf,
-  directDomainPreviewLine,
   useDirectDomainName,
 } from './DirectDomainNameField';
 import { ParentTreePicker } from './ParentTreePicker';
@@ -392,7 +391,11 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
       );
     }
     // 分け残し（直轄領）が生まれる枝（反証 2-5）。
-    if (directDomain !== null) lines.push(directDomainPreviewLine(directDomain, directDomainName));
+    if (directDomain !== null) {
+      lines.push(REPARENT_STRINGS.affiliationRemainderPreview(
+        directDomain.ownerName, directDomainName.trim() || directDomain.defaultName, directDomain.reused,
+      ));
+    }
     // 行き先（新しく作る枝なら、その置き場）がその年に存在しない集約地物なら、確定でその年から存在することを言う。
     if (gainingId !== undefined && absentIds.has(gainingId) && refusalLine === null) {
       lines.push(REPARENT_STRINGS.previewAbsentDestination(nameOf(gainingId) ?? ''));
@@ -604,6 +607,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
         {directDomain !== null && (
           <DirectDomainNameField
             preview={directDomain}
+            notice={REPARENT_STRINGS.affiliationRemainderNotice}
             value={directDomainName}
             onChange={setDirectDomainName}
             classNames={{

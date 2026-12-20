@@ -60,6 +60,7 @@ import {
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { useProjectDrawing } from '../shell/project-drawing';
+import { selectionDisplacesDrawing } from '../shell/draft-selection';
 import { useDraftGate } from '../shell/useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from '../shell/useDraftTimeGate';
 
@@ -498,6 +499,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   pendingRef.current = pendingDiscard;
 
   useDraftGate(store, (proceed, _retainTool, reason) => {
+    if (reason === DISCARD_REASON.Lock && pendingRef.current !== null) return activeKind !== null;
     if (activeKind === null || !asksOnToolSwitch) return false;
     setPendingDiscard({ reason: reason ?? DISCARD_REASON.Tool, proceed });
     return true;
@@ -542,7 +544,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // 年の見張りと**同じ理由**で、板が出ている間は基準を進めない（3 回目の手直し）。
     // 進めると「続ける」で選択を戻したときに板が開き直り、選択が往復する。
     if (pendingRef.current !== null) return;
-    if (activeFeature !== null && hasDraftNow && canCompleteNow) {
+    const displaced = selectionDisplacesDrawing(prev, activeFeature);
+    if (displaced && hasDraftNow && canCompleteNow) {
       // 「このままにする」＝選択を戻す（視点も動かさない）。
       setPendingDiscard({
         reason: DISCARD_REASON.Select,
@@ -553,7 +556,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       return; // ここでは `prevActiveRef` を進めない。
     }
     prevActiveRef.current = activeFeature;
-    if (activeFeature === null) return; // 選択を外しただけ。
+    if (!displaced) return; // 選択を外しただけ。
     if (!hasDraftNow) return;
     const lost = draftSizeRef.current;
     cancelAction();
@@ -1153,7 +1156,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         // 実行する。見張りは上で基準を今へ合わせてあるので、この遷移は素通りする。
         if (proceed !== undefined) {
           if (reason === DISCARD_REASON.Select && activeKind !== null) add.start(activeKind);
-          proceed(reason === DISCARD_REASON.Tool ? what : undefined);
+          proceed(reason === DISCARD_REASON.Tool || reason === DISCARD_REASON.Action ? what : undefined);
           // 年を動かしたときは動いたあとで言う（移動の知らせの後ろに続く。B112）。
           if (timeMoved && what !== '') {
             onDraftLost?.(what, DRAFT_LOSS_CAUSE.TimeMoved, store.getState().currentTime);

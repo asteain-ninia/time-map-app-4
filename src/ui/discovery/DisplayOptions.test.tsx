@@ -15,7 +15,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../../domain/consistency/index';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createLeafFeature } from '../../domain/feature';
@@ -24,7 +24,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
 import type { AddSnapshot } from '../../domain/add/index';
-import type { DomainRoot } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 
 import { createSessionStore } from '../state/store';
 

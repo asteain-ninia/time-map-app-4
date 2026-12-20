@@ -6,8 +6,8 @@
 // 5001/5002/5004. This file is a NEW exploration (seed = 25001, deliberately
 // disjoint from 1000..6000) that hammers the REAL public 所属変更 pipeline
 // (buildAffiliationProposal / buildAffiliationProposalForTargets /
-// realizeDecision / resyncChildLists / sweepAndPruneAnchor /
-// createAffiliationCommand) with:
+// realizeDecision / resyncChildLists / sweepAndPruneAnchor, committed through the
+// app's whole-state-swap command, createStateSwapCommand) with:
 //
 //   - RICHER initial forests that carry VARIED decorative existence periods
 //     (attributes.startYear / endYear). These were written to exercise the
@@ -36,7 +36,7 @@
 //   - anchor series stays INV-1 (ascending, no dup start) + INV-6 (unique ids).
 //
 // Metamorphic:
-//   - undo ∘ op == identity AND op ∘ undo ∘ redo == op (createAffiliationCommand);
+//   - undo ∘ op == identity AND op ∘ undo ∘ redo == op (affiliationSwapCommand);
 //   - op ∘ 逆op == identity for the none∘existing inverse pair (re-affiliate a
 //     leaf under a parent, then back to top-level, returns the leaf's parentId);
 //   - save ∘ load (JSON round-trip) == identity over the committed feature set.
@@ -65,7 +65,7 @@ import { areasEqualWithinTolerance, HIERARCHY_VIOLATION, validateHierarchy } fro
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import { buildAffiliationProposal, buildAffiliationProposalForTargets, type AffiliationProposal, type ProposalResult } from '../affiliation/proposal';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
-import { createAffiliationCommand } from '../affiliation/command';
+import { EMPTY_COMMAND_RESULT, createStateSwapCommand, defineCommandKind, type Command } from '../command/index';
 import { AFFILIATION_REJECT, allowedParentCandidates, isLegalNewParent } from '../affiliation/candidates';
 import { createIdGeneratorState } from '../id-generator';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
@@ -377,6 +377,20 @@ export function pick<T>(arr: readonly T[], n: number): T | undefined {
   return arr[n % arr.length];
 }
 
+const AFFILIATION_SWAP_KIND = defineCommandKind('affiliation-swap');
+
+/**
+ * 所属変更の確定を、アプリの確定（`ui/consistency-command.ts` の `makeCommand`）と同じ「状態を丸ごと入れ替える
+ * 1 手」の命令（`createStateSwapCommand`）に包む。確定・やり直しは編集案の結果へ、取り消しは確定の前の地物の
+ * 集合へ戻す。ここの検査は結果の通知を読まないので、結果は空にする。
+ */
+export function affiliationSwapCommand(
+  baseline: readonly Feature[],
+  proposal: AffiliationProposal,
+): Command<readonly Feature[]> {
+  return createStateSwapCommand(AFFILIATION_SWAP_KIND, 'affiliation', baseline, proposal.nextFeatures, EMPTY_COMMAND_RESULT);
+}
+
 /** Build + (if committed) apply ONE real affiliation command. undefined when the
  *  command did not commit (rejected / N/A) — a legitimate outcome, not a bug. */
 export function applyAffCmd(
@@ -515,7 +529,7 @@ export function assertAscendingUnique(series: AnchorSeries): void {
 //        guarded changeStart / setEnd / deleteAnchor ops between commits and
 //        asserts the series stays INV-1/INV-5/INV-6 and never empties.
 //    §7  FULL public-command metamorphic round-trips on the heterogeneous model
-//        (undo∘op==id, op∘undo∘redo==op via createAffiliationCommand) and the
+//        (undo∘op==id, op∘undo∘redo==op via affiliationSwapCommand) and the
 //        none∘existing inverse pair driven THROUGH the command pipeline.
 //    §8  save∘load JSON identity over the heterogeneous-period committed set.
 // ===========================================================================
@@ -946,7 +960,7 @@ export function descendantIds(features: readonly Feature[], id: FeatureId): Set<
 // ===========================================================================
 
 export interface StackFrame {
-  readonly command: ReturnType<typeof createAffiliationCommand>;
+  readonly command: Command<readonly Feature[]>;
   readonly preState: readonly Feature[];
   readonly postState: readonly Feature[];
 }
@@ -1167,7 +1181,7 @@ export class StatefulSut {
     }
 
     // (3) METAMORPHIC undo∘op==id and op∘undo∘redo==op THROUGH the real command.
-    const command = createAffiliationCommand(applied.baseline, applied.proposal);
+    const command = affiliationSwapCommand(applied.baseline, applied.proposal);
     const exec = command.execute(applied.baseline);
     expect(
       featuresEqual(exec.state, applied.proposal.nextFeatures),
@@ -1503,7 +1517,7 @@ export interface StatefulModel6 {
 }
 
 export interface JournalFrame {
-  readonly command: ReturnType<typeof createAffiliationCommand>;
+  readonly command: Command<readonly Feature[]>;
   readonly preState: readonly Feature[];
   readonly postState: readonly Feature[];
   readonly createdIds: readonly FeatureId[];
@@ -1560,7 +1574,7 @@ export class StatefulSut6 {
 
     // METAMORPHIC undo∘op==id and op∘undo∘redo==op THROUGH the real command +
     // journal the frame for the end-of-run full rewind (contract (D)).
-    const command = createAffiliationCommand(applied.baseline, applied.proposal);
+    const command = affiliationSwapCommand(applied.baseline, applied.proposal);
     const exec = command.execute(applied.baseline);
     expect(
       featuresEqual(exec.state, applied.proposal.nextFeatures),
@@ -1976,7 +1990,7 @@ export interface StatefulModel7 {
 }
 
 export interface UndoFrame7 {
-  readonly command: ReturnType<typeof createAffiliationCommand>;
+  readonly command: Command<readonly Feature[]>;
   readonly preState: readonly Feature[];
   readonly postState: readonly Feature[];
   readonly createdIds: readonly FeatureId[];
@@ -2045,7 +2059,7 @@ export class StatefulSut7 {
     }
 
     // (3) METAMORPHIC undo∘op==id and op∘undo∘redo==op THROUGH the real command.
-    const command = createAffiliationCommand(applied.baseline, applied.proposal);
+    const command = affiliationSwapCommand(applied.baseline, applied.proposal);
     const exec = command.execute(applied.baseline);
     expect(
       featuresEqual(exec.state, applied.proposal.nextFeatures),
@@ -2337,7 +2351,7 @@ export const statefulCommands7Arb: fc.Arbitrary<Iterable<SCmd7>> = fc.commands(
 //    - 錨列の昇順・非重複 (assertAscendingUnique) + INV-5 non-empty;
 //    - save->load=恒等 (JSON round-trip, throttled every 3rd commit).
 //  Metamorphic, folded into the commands:
-//    - undo∘op==id and op∘undo∘redo==op THROUGH createAffiliationCommand on EVERY
+//    - undo∘op==id and op∘undo∘redo==op THROUGH affiliationSwapCommand on EVERY
 //      committed affiliation command (id-stable redo, 教訓 5.20);
 //    - op∘逆op==id for CreateThenIsolate (create-top then isolate restores top);
 //    - applyPastEdit insert/replace count law + resolveAt coherence (save∘load of
@@ -2396,7 +2410,7 @@ export interface StatefulModel8 {
 }
 
 export interface Journal8 {
-  readonly command: ReturnType<typeof createAffiliationCommand>;
+  readonly command: Command<readonly Feature[]>;
   readonly preState: readonly Feature[];
   readonly postState: readonly Feature[];
   readonly createdIds: readonly FeatureId[];
@@ -2491,7 +2505,7 @@ export class StatefulSut8 {
     }
 
     // METAMORPHIC undo∘op==id and op∘undo∘redo==op THROUGH the real command.
-    const command = createAffiliationCommand(applied.baseline, applied.proposal);
+    const command = affiliationSwapCommand(applied.baseline, applied.proposal);
     const exec = command.execute(applied.baseline);
     expect(
       featuresEqual(exec.state, applied.proposal.nextFeatures),

@@ -8,7 +8,7 @@
 //   MINIMAL type boundary (a `FeatureColorPort<S>` adapter) here: a structural
 //   command produces the new state; this module reads the auto-color-enabled
 //   features + the before/after adjacency through the port, decides whether to
-//   recolor by RESULT STATE (`shouldRecolor`, never a call-path flag — 教訓 5.6),
+//   recolor by RESULT STATE (`recolorSignature`, never a call-path flag — 教訓 5.6),
 //   computes the deterministic plan (`computeColorPlan`), writes it back via
 //   `applyAutoColors`, and packages BOTH steps as one `createCompositeCommand`
 //   (U12). The boundary is fixed by both-side contract tests.

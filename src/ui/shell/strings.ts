@@ -321,6 +321,8 @@ export const STATUS_STRINGS = {
   undoUnavailable: '元に戻す: 不可',
   undoLocked: '元に戻す: 読むだけ',
   historyViewOnly: 'いまは「読むだけ」です。元に戻す・やり直すには鍵を開けてください。',
+  /** 読むだけのときに編集の打鍵（Delete・F2・Shift+F など）を断る文（B407 の残り）。 */
+  viewOnlyRefusal: 'いまは「読むだけ」です。直すには鍵を開けてください。',
   undoAvailable: '元に戻す: 可 Ctrl+Z',
   undoAvailablePrefix: '元に戻せます: ',
   undoShortcutSuffix: '（Ctrl+Z）',
@@ -403,7 +405,7 @@ export const DRAFT_DISCARD_STRINGS = {
    */
   message: (
     n: number,
-    reason: 'escape' | 'time' | 'select' | 'tool' | 'lock',
+    reason: 'escape' | 'time' | 'select' | 'tool' | 'action' | 'lock',
   ): string => {
     const head =
       n > 0 ? `描きかけの頂点が ${String(n)} 個あります。` : '打ちかけの入力があります。';
@@ -414,6 +416,8 @@ export const DRAFT_DISCARD_STRINGS = {
         return `${head}一覧で別の地物を選ぶと捨てることになります。捨てますか？`;
       case 'tool':
         return `${head}別の道具に持ち替えると捨てることになります。捨てますか？`;
+      case 'action':
+        return `${head}この操作を行うには、描きかけを捨てる必要があります。捨てますか？`;
       case 'lock':
         return `${head}鍵を「読むだけ」にすると捨てることになります。捨てますか？`;
       case 'escape':
@@ -696,3 +700,6 @@ export const SHELL_TEXT = {
   restoredFileLabel: (sourceName: string, savedAt: string): string =>
     `${sourceName}（${savedAt} の世代から復旧・保存先は未確定）`,
 } as const;
+
+/** 確認中に編集の状況が変わり、保留した操作を取り消した。 */
+export const DEFERRED_INTENT_CHANGED = '確認を待つ間に編集の状況が変わったため、操作しませんでした。';

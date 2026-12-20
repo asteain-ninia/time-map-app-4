@@ -7,9 +7,8 @@ import {
   INVARIANT_VIOLATION,
   checkMultiPolygonInvariants,
   isMultiPolygonValid,
-  ringIsCollinear,
 } from './invariants';
-import { POINT_LOCATION, pointInPolygon } from './predicates';
+import { POINT_LOCATION, pointInPolygon, ringIsCollinear } from './predicates';
 import type { GeoMultiPolygon } from './types';
 
 const c = createCoordinate;

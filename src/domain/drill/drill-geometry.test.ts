@@ -6,13 +6,13 @@ import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { difference, union, isOk, type GeoMultiPolygon } from '../geometry/index';
 import { RING_KIND } from '../ring';
+import { timePointYear } from '../time/time-point';
+import { DRILL_STATUS, drillRegion } from './drill';
 import {
   checkDrillable,
   DRILL_CHECK_STATUS,
   DRILL_REJECT,
-  executeDrill,
 } from './drill-geometry';
-import { assembleDrillProposal } from './proposal';
 import {
   aggregate,
   bowTieRegion,
@@ -170,20 +170,6 @@ describe('checkDrillable — 穴形成 + 新領域 (受け入れ1 / 5)', () => {
   });
 });
 
-describe('executeDrill — 再検証 (教訓5.26)', () => {
-  it('検証を通る入力は穴形成幾何を返す', () => {
-    const { feature, store } = unitSquare();
-    const geo = executeDrill(feature, store, centralRegion());
-    expect(geo).toBeDefined();
-    expect(geo!.holedOriginal[0]![0]!.length).toBeGreaterThanOrEqual(3);
-  });
-
-  it('集約地物では undefined を返す (確定しない)', () => {
-    const { store } = unitSquare();
-    expect(executeDrill(aggregate(), store, centralRegion())).toBeUndefined();
-  });
-});
-
 describe('複数片の保持 (受け入れ8 / 教訓5.1)', () => {
   it('原末端を実際に複数領土ピースへ分断する指定領域でも全片を保持する', () => {
     // 受け入れ8の固有シナリオ: a region that BRIDGES the target edge-to-edge so the
@@ -232,21 +218,20 @@ describe('複数片の保持 (受け入れ8 / 教訓5.1)', () => {
       createCoordinate(10, 5.5),
       createCoordinate(0, 5.5),
     ];
-    const geometry = executeDrill(feature, store, bar);
-    expect(geometry).toBeDefined();
-    if (geometry === undefined) return;
-    expect(geometry.holedOriginal.length).toBeGreaterThanOrEqual(2);
-
-    const proposal = assembleDrillProposal({
+    const drilled = drillRegion({
       target: feature,
       store,
-      geometry,
+      region: bar,
+      editBaseTime: timePointYear(1500),
       newProperties: {
         attributes: createBasicAttributes('新地物', 1500, 1600),
         color: createColorInfo(true, '#abc', '#0f0', '#000'),
       },
       ids: freshIdPorts(),
     });
+    expect(drilled.status).toBe(DRILL_STATUS.Drilled);
+    if (drilled.status !== DRILL_STATUS.Drilled) return;
+    const { proposal } = drilled;
 
     // Both飛び地 survive as territory rings on the holed original (no hole rings: the
     // bridge produced two disjoint territories, not a territory-with-hole).
@@ -298,18 +283,19 @@ function drillProposalVertexIds(
   store: ReturnType<typeof squareLeaf>['store'],
   region: readonly ReturnType<typeof createCoordinate>[],
 ): ReadonlySet<string> {
-  const geometry = executeDrill(feature, store, region);
-  if (geometry === undefined) throw new Error('穴をあけられない');
-  const proposal = assembleDrillProposal({
+  const drilled = drillRegion({
     target: feature,
     store,
-    geometry,
+    region,
+    editBaseTime: timePointYear(1500),
     newProperties: {
       attributes: createBasicAttributes('新地物', 1500, 1600),
       color: createColorInfo(true, '#abc', '#0f0', '#000'),
     },
     ids: freshIdPorts(),
   });
+  if (drilled.status !== DRILL_STATUS.Drilled) throw new Error('穴をあけられない');
+  const { proposal } = drilled;
   const shapes = [proposal.holedShape, proposal.newFeature.shape];
   return new Set(shapes.flatMap((s) => s.rings.flatMap((r) => r.vertexIds.map(String))));
 }

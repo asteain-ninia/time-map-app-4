@@ -1,0 +1,63 @@
+// 修復の単体で使う確かめの道具（本番からは読まない）。
+//
+// 修復は、アプリと同じ入口（`applyRepairWithReport`。修復の流れ `ui/file-ops/repair-flow.ts` が行ごとに呼ぶ）で
+// 当てる。そのうえで、当てる前と後の `checkConsistency` を比べ、「狙った行が消えた」と「新しい食い違いを
+// 作っていない」を確かめる（受け入れ基準 5: 適用後に新たな不整合を作らない）。アプリの修復の流れは最後に
+// 1 回だけ全体を検査し直して受け入れを決めるので、行ごとのこの比べ方は単体の確かめにだけ使う。
+
+import type { Calendar } from '../time/calendar';
+import { checkConsistency, type Inconsistency } from './consistency';
+import { applyRepairWithReport, type RepairOptionId } from './repair';
+import type { DomainProject } from './serialize';
+
+export interface RepairRecheck {
+  /** 修復の後の記録（新しい値。入力は書き換えない）。 */
+  readonly project: DomainProject;
+  /** 狙った行が消え、修復の前に無かった食い違いが 1 つも増えていないときだけ真。 */
+  readonly resolved: boolean;
+  /** 修復の後の全体の報告（空 ⇔ 整合）。 */
+  readonly remaining: ReturnType<typeof checkConsistency>;
+}
+
+/** 同じ食い違いの行か（種類・詳細・地物 id の並び）。 */
+function sameInconsistency(a: Inconsistency, b: Inconsistency): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.detail !== b.detail) return false;
+  if (a.featureIds.length !== b.featureIds.length) return false;
+  for (let i = 0; i < a.featureIds.length; i += 1) {
+    if (a.featureIds[i] !== b.featureIds[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * `after` に、`before` で説明のつかない行があるか（修復が新しい食い違いを作ったか）。1 対 1 で突き合わせるので、
+ * 前からあった行が 1 つ増えて 2 つになったら、増えた 1 つは新しい行と数える。
+ */
+function hasNewInconsistency(before: readonly Inconsistency[], after: readonly Inconsistency[]): boolean {
+  const available = [...before];
+  for (const a of after) {
+    const idx = available.findIndex((b) => sameInconsistency(a, b));
+    if (idx === -1) return true;
+    available.splice(idx, 1);
+  }
+  return false;
+}
+
+/**
+ * 修復を 1 行ぶん当てて、検査し直す。前からあった別の食い違いは「新しい」と数えないので、いくつもある
+ * 食い違いを 1 行ずつ直していく確かめにも使える。
+ */
+export function repairAndRecheck(
+  project: DomainProject,
+  inc: Inconsistency,
+  optionId: RepairOptionId,
+  calendar: Calendar,
+): RepairRecheck {
+  const before = checkConsistency(project, calendar);
+  const repaired = applyRepairWithReport(project, inc, optionId, calendar).project;
+  const remaining = checkConsistency(repaired, calendar);
+  const targetGone = !remaining.inconsistencies.some((other) => sameInconsistency(inc, other));
+  const resolved = targetGone && !hasNewInconsistency(before.inconsistencies, remaining.inconsistencies);
+  return { project: repaired, resolved, remaining };
+}

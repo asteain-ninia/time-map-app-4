@@ -28,8 +28,8 @@ import {
   createLiveAffiliationBinding,
   createLiveEditBinding,
   createLiveMergeBinding,
-  type DomainRoot,
 } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { VanishApp, F, Y, aggOf, calendar, hist, issues, preSave, project, reopen, childIdsAt, starts } from './fixtures-vanish-shape';
 import { featuresAt, liveExistenceIndex, recordedFeaturesAt, verticesAt } from './live-lookup';
 import { useMergeTool } from './merge/useMergeTool';

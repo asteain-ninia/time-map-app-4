@@ -12,7 +12,10 @@ import { parentNone } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { deleteFeatureFromHistories } from '../../domain/deletion/bundle';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
-import { applyAffiliationProposal, toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import {
+  applyAffiliationProposal,
+  toAffiliationEditProposal,
+} from '../../domain/editing/apply-affiliation-proposal';
 import type { Feature } from '../../domain/feature';
 import { recordsLeftWithoutExistence } from '../../domain/hierarchy/fixtures-existence';
 import { createIdGeneratorState } from '../../domain/id-generator';
@@ -28,7 +31,7 @@ import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixt
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
-import { createAnchorIntervalCommandForRoot } from '../consistency-binding';
+import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
 import {
   buildChangeStartIntent,
   buildDeleteAnchorIntent,

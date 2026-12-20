@@ -18,7 +18,7 @@ import type { DomainId, FeatureId, VertexId } from '../ids';
 
 import type { VertexOwnerLookup } from './contracts';
 import {
-  EMPTY_SELECTION,
+  discardTransient,
   withActiveFeature,
   withVertexSet,
   withoutVertexSet,
@@ -108,9 +108,7 @@ export function reresolveAfterStructureChange(
   }
 
   // Always discard transient — a structure change ends any in-flight gesture.
-  return next.transient.phase === EMPTY_SELECTION.transient.phase
-    ? next
-    : { ...next, transient: EMPTY_SELECTION.transient };
+  return discardTransient(next);
 }
 
 // --- Time-change re-validation (教訓 5.5) -----------------------------------
@@ -232,9 +230,7 @@ function pruneVerticesAndTransientForTime<T>(
     }
   }
 
-  return next.transient.phase === EMPTY_SELECTION.transient.phase
-    ? next
-    : { ...next, transient: EMPTY_SELECTION.transient };
+  return discardTransient(next);
 }
 
 // --- Display re-validation (選択 heal の対称性: time / root / control ↔ 選択) --

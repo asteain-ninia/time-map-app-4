@@ -14,11 +14,11 @@ import type { WorldCoordinate } from '../coordinate';
 import { anchorLonToRef, samePointAcrossSeam } from '../geo/seam';
 import type { VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
-import { createShape, type Ring, type Shape } from '../ring';
+import { createShape, withRingVertexIds, type Shape } from '../ring';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 
-import { midEdgeIndexOnRing } from './mid-edge-contact';
+import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from './mid-edge-contact';
 
 /** 末端地物の記録 1 つの形と、その頂点の表。 */
 export interface RecordedShape {
@@ -157,7 +157,7 @@ export function fitShapeToYear(
   }
   if (!changed) return { ...recorded, created };
   return {
-    shape: createShape(recorded.shape.rings.map((ring, i): Ring => ({ ...ring, vertexIds: rings[i]! }))),
+    shape: createShape(recorded.shape.rings.map((ring, i) => withRingVertexIds(ring, rings[i]!))),
     store: createVertexStore([...used.values()]),
     created,
   };
@@ -180,7 +180,7 @@ export function shareNeighbourVertices(
   if (onEdge.length === 0) return built;
   for (const ids of rings) insertMidEdge(ids, bodies, onEdge);
   return {
-    shape: createShape(built.shape.rings.map((ring, i): Ring => ({ ...ring, vertexIds: rings[i]! }))),
+    shape: createShape(built.shape.rings.map((ring, i) => withRingVertexIds(ring, rings[i]!))),
     store: createVertexStore([...bodies.values()]),
   };
 }
@@ -222,9 +222,6 @@ function insertMidEdge(ids: VertexId[], bodies: Map<VertexId, Vertex>, candidate
   ids.splice(0, ids.length, ...out);
   return true;
 }
-
-/** 緯度のふるいの余裕（`liesMidEdge` の幅より十分に広い）。 */
-const LAT_MARGIN_DEG = 1e-6;
 
 /** 辺 a→b に沿った位置（経度は a の周へ寄せる）。 */
 function alongEdge(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): number {

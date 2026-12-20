@@ -5,21 +5,22 @@
 //   - 掴んだ頂点を共有していた隣の面も、同じ吸着先の id を引く（共有が黙って切れない）
 //   - 吸着先の体は、どの履歴でも確定済みの座標のまま（離した場所で食い違わない）
 //   - T より後ろの錨でも同じ。ただし記録された歴史は壊さない
-//   - 同じ輪が両方を引いていれば確定を断る（FR-32）
+//   - 同じ輪・同じ線が両方を引いていれば確定を断る（FR-32）。同じ面情報でも別の輪どうしなら通す
 
 import { describe, expect, it } from 'vitest';
 
 import { resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createEditProposal } from '../consistency/types';
-import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../feature';
+import { createLeafFeature, createLineFeature, referencedVertexIds, type LeafFeature } from '../feature';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import type { DomainProject } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { createVertex, getVertex, type Vertex } from '../vertex';
-import { applyAddProposal, applyEditProposal } from './apply-proposal';
+import { applyEditProposal } from './apply-proposal';
+import { applyAddProposal } from './apply-add-proposal';
 import type { FeatureSnapshot } from './edit-flow';
 
 const calendar = getCalendar('gregorian');
@@ -226,5 +227,59 @@ describe('吸着で共有に変わる確定（B100）', () => {
     expect(() =>
       applyEditProposal(root, createEditProposal(A.feature.id, T, snapshot), calendar),
     ).toThrow(/collapses a ring/);
+  });
+
+  it('同じ線の別の頂点への吸着は、確定を断る（FR-32。同じ線の 2 頂点を共有にしない）', () => {
+    const ids = ['l0', 'l1', 'l2'].map(asVertexId);
+    const line = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 0), color, ids);
+    const root = applyAddProposal(emptyProject(), {
+      featureId: line.id,
+      anchorTime: T,
+      snapshot: {
+        feature: line,
+        vertices: [createVertex(ids[0]!, { lon: 0, lat: 0 }), createVertex(ids[1]!, { lon: 10, lat: 0 }), createVertex(ids[2]!, { lon: 20, lat: 5 })],
+        sharedCandidateIds: new Map(),
+      },
+    });
+    const snapshot: FeatureSnapshot = {
+      feature: line,
+      vertices: [createVertex(ids[0]!, { lon: 20, lat: 5 })],
+      sharePair: { dragged: ids[0]!, target: ids[2]! },
+    };
+
+    expect(() =>
+      applyEditProposal(root, createEditProposal(line.id, T, snapshot), calendar),
+    ).toThrow(/collapses a ring/);
+  });
+
+  it('同じ面情報でも、別の輪の頂点への吸着は通す（FR-32 が止めるのは同じ輪だけ）', () => {
+    const corners: readonly Corner[] = [['c1', 0, 0], ['c2', 10, 0], ['c3', 5, 10], ['e1', 12, 0], ['e2', 20, 0], ['e3', 16, 8]];
+    const twoRings = createLeafFeature(
+      asFeatureId('C'),
+      createBasicAttributes('C', 0, 0),
+      color,
+      createShape([
+        createTerritoryRing(asRingId('r-c'), ['c1', 'c2', 'c3'].map(asVertexId)),
+        createTerritoryRing(asRingId('r-e'), ['e1', 'e2', 'e3'].map(asVertexId)),
+      ]),
+    );
+    const root = add(emptyProject(), T, {
+      feature: twoRings,
+      vertices: corners.map(([id, lon, lat]) => createVertex(asVertexId(id), { lon, lat })),
+    });
+    const snapshot: FeatureSnapshot = {
+      feature: twoRings,
+      vertices: [createVertex(asVertexId('e1'), { lon: 10, lat: 0 })],
+      sharePair: { dragged: asVertexId('e1'), target: asVertexId('c2') },
+    };
+
+    const next = applyEditProposal(root, createEditProposal(twoRings.id, T, snapshot), calendar);
+    const after = snapshotOf(next, 'C', T).features.find((f) => f.id === asFeatureId('C'));
+    if (after?.kind !== 'leaf') throw new Error('C は末端');
+    expect(after.shape.rings.map((r) => r.vertexIds.map(String))).toEqual([
+      ['c1', 'c2', 'c3'],
+      ['c2', 'e2', 'e3'],
+    ]);
+    expect(getVertex(snapshotOf(next, 'C', T).vertices, asVertexId('e1'))).toBeUndefined();
   });
 });

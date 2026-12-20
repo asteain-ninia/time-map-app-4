@@ -15,6 +15,7 @@ import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import {
   createAggregateFeature,
   createLeafFeature,
+  createLineFeature,
   type Feature,
   type LeafFeature,
 } from '../feature';
@@ -37,7 +38,8 @@ import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
 import { createVertexReuseCheck } from '../vertex-reuse';
-import { applyMergeProposal, applySplitProposal } from './apply-proposal';
+import { applySplitProposal } from './apply-carve-proposal';
+import { applyMergeProposal } from './apply-merge-proposal';
 import { createGeoParams } from '../geo/geo-params';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
@@ -1105,5 +1107,140 @@ describe('分ける — 継承先の次の錨の後も、隣と継承先は角�
       [0, 15],
     ]);
     for (const year of [500, 850, 950]) expect(divergences(after, year)).toEqual([]);
+  });
+});
+
+// --- 押した年に錨を立てる書き方（切り口を全部の年へは入れられない辺）でも、後ろの錨の扱いは同じ ---------------
+
+describe('分ける — 前の年へ入れると T 字ができる辺の切り口は押した年の錨から入れ、後ろの錨へは辺に乗るものだけ入れる（B145・B150）', () => {
+  // 隣の面 L は 450 年から A の下の辺 a0(0,0)–s1(10,0) を引く。その前（0〜400 年）は W が同じ境を別の id の頂点
+  // w0・w1 で持つ。500 年に A を分けると、切り口を前の年の A の錨へ入れた形は W の辺の途中に乗る（前の版に無い T 字）
+  // ので、この辺の切り口は全部の年へは入れず、L の 500 年に錨を立てて入れ、後ろの錨へ持ち込む。
+  const lLeaf = leaf('L', ['l0', 'a0', 's1', 'l3']);
+  const lAt = (a0: [number, number], s1: [number, number]) => [
+    v('l0', -5, -5),
+    v('a0', ...a0),
+    v('s1', ...s1),
+    v('l3', 15, -5),
+  ];
+  const aAt = (a0: [number, number], s1: [number, number]) => [
+    v('a0', ...a0),
+    v('s1', ...s1),
+    v('s2', 10, 10),
+    v('a3', 0, 10),
+  ];
+  const W = historyOver(
+    'W',
+    [[0, [leaf('W', ['w3', 'w0', 'w1', 'w2'])], [v('w3', -5, -5), v('w0', 0, 0), v('w1', 10, 0), v('w2', 15, -5)]]],
+    400,
+  );
+  const starts = (root: DomainProject, id: string): number[] =>
+    historyOf(root, id).series.entries.map((e) => e.start.year);
+  const moved = (a0: [number, number], s1: [number, number], line: readonly WorldCoordinate[]) => {
+    const root = project([
+      historyOver('A', [
+        [0, [A], A_V],
+        [700, [A], aAt(a0, s1)],
+      ]),
+      historyOver('L', [
+        [450, [lLeaf], lAt([0, 0], [10, 0])],
+        [700, [lLeaf], lAt(a0, s1)],
+      ]),
+      W,
+    ]);
+    return splitAt(root, 'A', 500, line).after;
+  };
+  const STRAIGHT = [c(6, -1), c(6, 11)];
+
+  it('押した年より前の錨には切り口が入らず、L の押した年に錨が立つ（この書き方を通っている）', () => {
+    const after = moved([0, 0], [10, 0], STRAIGHT);
+    expect(starts(after, 'L')).toEqual([450, 500, 700]);
+    expect(coordsAt(after, 'L', 450)).toEqual([[-5, -5], [0, 0], [10, 0], [15, -5]]);
+    expect(coordsAt(after, 'A', 0)).toEqual([[0, 0], [10, 0], [10, 10], [0, 10]]);
+  });
+
+  it('後ろの錨で辺が同じ座標のままなら、その錨にも同じ id の切り口が入る', () => {
+    const after = moved([0, 0], [10, 0], STRAIGHT);
+    const withSeam = [[-5, -5], [0, 0], [6, 0], [10, 0], [15, -5]];
+    expect(coordsAt(after, 'L', 500)).toEqual(withSeam);
+    expect(coordsAt(after, 'L', 700)).toEqual(withSeam);
+    expect(ringIdsAt(after, 'L', 700)[2]).toBe(ringIdsAt(after, 'L', 500)[2]);
+    for (const year of [500, 700]) expect(divergences(after, year)).toEqual([]);
+  });
+
+  it('端が辺の延長上でない所へ動いた後ろの錨には入れない（その錨は同じ値のまま）', () => {
+    const before = project([
+      historyOver('A', [
+        [0, [A], A_V],
+        [700, [A], aAt([0, 0], [10, 3])],
+      ]),
+      historyOver('L', [
+        [450, [lLeaf], lAt([0, 0], [10, 0])],
+        [700, [lLeaf], lAt([0, 0], [10, 3])],
+      ]),
+      W,
+    ]);
+    const { after } = splitAt(before, 'A', 500, STRAIGHT);
+    expect(coordsAt(after, 'L', 500)).toEqual([[-5, -5], [0, 0], [6, 0], [10, 0], [15, -5]]);
+    expect(coordsAt(after, 'L', 700)).toEqual([[-5, -5], [0, 0], [10, 3], [15, -5]]);
+    expect(historyOf(after, 'L').series.entries[2]).toBe(historyOf(before, 'L').series.entries[1]);
+    for (const year of [500, 700]) expect(divergences(after, year)).toEqual([]);
+  });
+
+  it('同じ辺の切り口が 2 つあり、後ろの錨の縮んだ辺に片方だけ乗るなら、乗るほうだけ入れる', () => {
+    const after = moved([0, 0], [5, 0], [c(3, -1), c(3, 5), c(7, 5), c(7, -1)]);
+    expect(coordsAt(after, 'L', 500)).toEqual([[-5, -5], [0, 0], [3, 0], [7, 0], [10, 0], [15, -5]]);
+    expect(coordsAt(after, 'L', 700)).toEqual([[-5, -5], [0, 0], [3, 0], [5, 0], [15, -5]]);
+    expect(ringIdsAt(after, 'L', 700)[2]).toBe(ringIdsAt(after, 'L', 500)[2]);
+    for (const year of [500, 700]) expect(divergences(after, year)).toEqual([]);
+  });
+
+  it('L が中間の錨で切られた辺を引かず、その後の錨で再び引くと、再び引く錨にも切り口が入る', () => {
+    const lV = lAt([0, 0], [10, 0]);
+    const before = project([
+      historyOver('A', [[0, [A], A_V]]),
+      historyOfEntries('L', [
+        [450, 700, [lLeaf], lV],
+        [700, 800, [leaf('L', ['l0', 'l1', 'l3'])], [v('l0', -5, -5), v('l1', 5, -10), v('l3', 15, -5)]],
+        [900, null, [lLeaf], lV],
+      ]),
+      W,
+    ]);
+    const { after } = splitAt(before, 'A', 500, STRAIGHT);
+    const withSeam = [[-5, -5], [0, 0], [6, 0], [10, 0], [15, -5]];
+    expect(starts(after, 'L')).toEqual([450, 500, 700, 900]);
+    expect(coordsAt(after, 'L', 500)).toEqual(withSeam);
+    expect(coordsAt(after, 'L', 750)).toEqual([[-5, -5], [5, -10], [15, -5]]);
+    expect(coordsAt(after, 'L', 900)).toEqual(withSeam);
+    expect(ringIdsAt(after, 'L', 900)[2]).toBe(ringIdsAt(after, 'L', 500)[2]);
+    for (const year of [500, 750, 900]) expect(divergences(after, year)).toEqual([]);
+  });
+
+  it('切り口は面情報にだけ入れる: 同じ辺を同じ頂点で引く線情報には、押した年にも後ろの錨にも入れない（FR-30）', () => {
+    // 線情報と面情報は頂点を共有しない決まりなので、この形は壊れた記録でしか起きない。切り口の持ち込みは面情報だけを相手にする。
+    const line = (id: string) =>
+      createLineFeature(asFeatureId(id), createBasicAttributes(id, 0, 3000), COLOR, [asVertexId('a0'), asVertexId('s1')]);
+    const lineV = [v('a0', 0, 0), v('s1', 10, 0)];
+    const before = project([
+      historyOver('A', [[0, [A], A_V]]),
+      historyOver('L', [[450, [lLeaf], lAt([0, 0], [10, 0])]]),
+      W,
+      historyOver('R', [[450, [line('R')], lineV]]),
+      historyOver('Q', [
+        [450, [line('Q')], lineV],
+        [700, [line('Q')], lineV],
+      ]),
+    ]);
+    const { after } = splitAt(before, 'A', 500, STRAIGHT);
+    expect(coordsAt(after, 'L', 500)).toEqual([[-5, -5], [0, 0], [6, 0], [10, 0], [15, -5]]);
+    // 線には錨が増えず（角の id は付け替わる）、どの錨でも頂点は 2 つのまま。
+    expect(starts(after, 'R')).toEqual([450]);
+    expect(starts(after, 'Q')).toEqual([450, 700]);
+    for (const id of ['R', 'Q']) {
+      for (const { anchor } of historyOf(after, id).series.entries) {
+        const line = anchor.snapshot.features[0]!;
+        expect(line.kind === 'line' ? line.vertexIds.length : -1).toBe(2);
+      }
+    }
   });
 });

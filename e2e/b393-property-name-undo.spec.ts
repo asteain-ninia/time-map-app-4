@@ -76,3 +76,46 @@ for (const mode of ['untouched', 'feature', 'month'] as const) {
     }
   });
 }
+
+for (const label of [PROPERTY_STRINGS.kindLabelLabel, PROPERTY_STRINGS.referenceNameLabel]) {
+  test(`B393: ${label}を確定値に戻しても文字の履歴を使う`, async () => {
+    const { app, page } = await launchApp();
+    try {
+      const a = await commitOneFace(page);
+      const b = await commitSquareFace(page, besideSquareX(a.cx, DEFAULT_FACE_HALF, 60), a.cy, 60, { name: 'B' });
+      await page.getByTestId('tool-edit.select').click();
+      await page.getByTestId('sidebar-tab-properties').click();
+      const info = page.getByTestId('basic-info');
+      const field = info.getByRole('textbox', { name: label, exact: true });
+      const active = page.getByTestId('app-active-feature');
+      const redo = page.getByTestId('app-can-redo');
+      await expect(active).toHaveText(b);
+      const saved = await field.inputValue();
+      await field.press('End');
+      await field.pressSequentially('x');
+      await expect(field).toHaveValue(saved + 'x');
+      await field.press('Backspace');
+      await expect(field).toHaveValue(saved);
+      await expect(field).toHaveAttribute('data-pristine', 'true');
+      for (const sibling of [PROPERTY_STRINGS.nameLabel, PROPERTY_STRINGS.kindLabelLabel, PROPERTY_STRINGS.referenceNameLabel].filter(value => value !== label)) {
+        await expect(info.getByRole('textbox', { name: sibling, exact: true })).not.toHaveAttribute('data-text-history', 'native');
+      }
+      await field.press('Control+z');
+      expect.soft(await redo.textContent()).toBe('0');
+      await expect(active).toHaveText(b);
+      await expect(field).toHaveValue(saved + 'x');
+      await field.press('Control+y');
+      await expect(field).toHaveValue(saved);
+      await expect(redo).toHaveText('0');
+      // 別の地物へ移った後、同じ欄でも未入力なら従来どおり地図を戻す。
+      await page.mouse.click(a.cx, a.cy);
+      await expect(active).toHaveText(a.faceId);
+      await field.focus();
+      await expect(field).not.toHaveAttribute('data-text-history', 'native');
+      await field.press('Control+z');
+      await expect(redo).toHaveText('1');
+    } finally {
+      await app.close();
+    }
+  });
+}

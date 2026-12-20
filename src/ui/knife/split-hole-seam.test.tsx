@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import { PROCESS_STATUS, REJECTION_KIND } from '../../domain/consistency/index';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createLeafFeature, FEATURE_KIND, type LeafFeature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import type { GeoMultiPolygon } from '../../domain/geometry/index';
@@ -33,7 +33,8 @@ import { createHoleRing, createShape, createTerritoryRing } from '../../domain/r
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, getVertex, type Vertex } from '../../domain/vertex';
 
-import { createLiveKnifeBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveKnifeBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
@@ -259,7 +260,7 @@ describe('増分 8B の再手直し — 片の頂点が無い切り口は黙っ�
       nextRingId: () => asRingId('kr'),
     });
     const outcome = binding.startProcess(toEditProposal(shifted, SPLIT_AT));
-    // **わざと壊すなら**: apply-proposal の `groupSharedEdgeCuts` を「見つからなければ continue」へ
+    // **わざと壊すなら**: apply-carve-proposal.ts の `groupSharedEdgeCuts` を「見つからなければ continue」へ
     // 戻すと、確定が通って島に T 字が残り、ここが赤くなる。
     expect(outcome.status).toBe(PROCESS_STATUS.Rejected);
     if (outcome.status === PROCESS_STATUS.Rejected) {

@@ -28,6 +28,7 @@ import {
   POINT_CONTAINMENT_PREDICATES,
   RAW_PARENT_ID_READ_FILES,
   RAW_RESOLVE_AT_FILES,
+  RAW_RESOLVE_AT_WRAPPERS,
   RECORD_PRESENCE_READ_FILES,
   RECORD_PRESENCE_READS,
   SCAN_FIXTURE_FILE_PATTERN,
@@ -727,8 +728,8 @@ describe('§5.114 その年に存在する地物は、記録から読み取る�
     ).toEqual([]);
   });
 
-  it('src/ui と src/render の本体で resolveAt を呼ぶファイルが、一覧（理由つき）と一致する', () => {
-    const found = scan(isBodyIn('src/ui/', 'src/render/'), callsTo(['resolveAt']));
+  it('src/ui と src/render の本体で resolveAt（とその包み）を呼ぶファイルが、一覧（理由つき）と一致する', () => {
+    const found = scan(isBodyIn('src/ui/', 'src/render/'), callsTo(RAW_RESOLVE_AT_WRAPPERS));
     const calling = [...new Set(found.map((f) => f.file))].sort();
     const listed = Object.keys(RAW_RESOLVE_AT_FILES).sort();
     expect(

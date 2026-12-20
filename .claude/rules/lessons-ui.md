@@ -80,7 +80,7 @@ paths:
 ### 5.34 コンポーネント間データ受け渡しは契約を型で明示する
 - 正しい道: モジュール間の受け渡しはプロパティ名・型・構造を型定義で明示する。データ構造の全有効状態の組み合わせを描画・シリアライズ・操作の全箇所で網羅する。仕様から削除した属性は UI → 状態管理 → 永続化 → 描画の順にすべて除去する。
 - 誤った道の兆候: 条件分岐を排他で書いていて、組み合わせの状態が抜ける。削除した属性が永続化や描画に残っている。
-- 確かめ方: `src/domain/selection/contracts.test.ts`、`src/domain/affiliation/adapter.test.ts`、`src/domain/type-guarantees.test-d.ts`、`npm run typecheck`。属性の除去は全文検索で確かめる。
+- 確かめ方: `src/domain/selection/contracts.test.ts`、`src/domain/type-guarantees.test-d.ts`、`npm run typecheck`。属性の除去は全文検索で確かめる。
 
 ### 5.35 共有リソース更新は全依存先へ通知する
 - 正しい道: 共有リソースを更新したら依存する全コンポーネントに変更を通知する（購読の一覧を保つ）。リアクティブ状態やコンテキストは、内部データが常に最新とは限らない前提で設計する。
@@ -93,7 +93,7 @@ paths:
 - 確かめ方: `src/ui/shell/shell-layout.test.ts`「列は minmax(0, 1fr)」「主行の中央列は minmax(0, 1fr)」。E2E は `e2e/option-bar.spec.ts`（中身がいちばん長い状態を作って、動いてほしくない要素の矩形を比べる）。
 
 ### 5.51 「人が読める名前」と称するフィールドが、実際には内部識別子と混ざっていることがある
-- 正しい道: 画面に出す前に、そのフィールドを埋める全呼び出し元の実値を列挙する（型やコメントでなく値を見る。`MERGE_COMMAND_LABEL` のような定数経由も追う）。混在していたら出さないか、出口 1 か所で写像し、表に無い値は粗い日本語へ落とす（`src/ui/shell/command-result.ts` の `commandLabelJa`、既定は「編集」）。
+- 正しい道: 画面に出す前に、そのフィールドを埋める全呼び出し元の実値を列挙する（型やコメントでなく値を見る。`DELETE_FEATURE_COMMAND_LABEL` のような定数経由も追う）。混在していたら出さないか、出口 1 か所で写像し、表に無い値は粗い日本語へ落とす（`src/ui/shell/command-result.ts` の `commandLabelJa`、既定は「編集」）。
 - 誤った道の兆候: コメントの「Human-meaningful label」を根拠に画面へ出す（実機に「元に戻せます: edit」と出た）。「全呼び出し元を列挙した」と書きながら検索結果を貼っただけ。写像表を守るテストが手書きの一覧（経路が増えても緑のまま）。直書き検査が `label:` の属性だけを見ている（実際に出ていた値は `createCompositeCommand('edit', […])` の第 1 引数だった）。全件が日本語になることしか見ていない（全部同じ日本語でも緑）。1 種類の操作だけ試して「大丈夫」と判断する。
 - 確かめ方: `src/ui/shell/command-result.test.ts`。ソースの定数（`UI_COMMAND_LABEL` とドメインの各定数）を流し込む検査、属性と引数の両方を走査する直書き検査、「確定経路ごとに違う日本語になる」の 3 つ。実アプリで複数種類の操作の表示を見る。
 
@@ -235,7 +235,7 @@ paths:
 - 確かめ方: `eslint.config.js` の `no-restricted-syntax`（エラー）と `src/ui/shell/ui-text-tables.test.ts`（ソース走査）。文字の範囲・表・除外の一覧は `scripts/ui-text-rule.mjs` の 1 か所だけに書く。用語集の「出さない語」は `FORBIDDEN_TERMS` に枠がある（いまは空）。
 
 ### 5.101 束ねの `.ports` をそのまま渡すと、重なりの検出は空のまま通る
-- 正しい道: 確定は束ねの `startProcess`（`bindPortsToProposal` が提案の年へ検出を結び直す）と `applyResolutionsFor` を通す。前段の関門（`confirmRelease` の世界の外・半周の辺）を残すときは `runProcess` で渡す（`src/domain/editing/edit-flow.ts`、`src/ui/App.tsx` の `createRingEditBootstrap`、`src/ui/map/mount/hit-test.ts` の編集セッション）。検出の範囲を絞るなら、変わりうるものの単位で比べる（`src/ui/consistency-binding.ts` の `introducedOverlapsDetector`。形の変わった面は結果の状態から決める。§5.6 / §5.97）。
+- 正しい道: 確定は束ねの `startProcess`（`bindPortsToProposal` が提案の年へ検出を結び直す）と `applyResolutionsFor` を通す。前段の関門（`confirmRelease` の世界の外・半周の辺）を残すときは `runProcess` で渡す（`src/domain/editing/edit-flow.ts`、`src/ui/App.tsx` の `createRingEditBootstrap`、`src/ui/map/mount/hit-test.ts` の編集セッション）。検出の範囲を絞るなら、変わりうるものの単位で比べる（`src/ui/consistency-overlap-detector.ts` の `introducedOverlapsDetector`。形の変わった面は結果の状態から決める。§5.6 / §5.97）。
 - 誤った道の兆候: `ports: binding.ports` を確定の入口へ渡す。束ねの `.ports` の `detectSpatial` は空を返す。単体も E2E も緑のまま、重なる形が記録される（輪郭の道具で 8E まで見逃し、閉じた B84 の根拠にもなった。頂点のドラッグ・面の移動も同じ形で見逃していた＝B98）。「重なりで止まったことが無い」を「止まらなくてよい」と読む。
 - 確かめ方: その確定で重なる形を実際に作り、板が出ることを E2E で見る。`e2e/inc8e-ring-conflict.spec.ts`（輪郭の道具）、`e2e/inc8e-drag-conflict.spec.ts`（頂点のドラッグ・面の移動・共有頂点・穴と飛び地の頂点）。`src/ui` で `ports: .*\.ports` を Grep して、確定の入口へ渡している所が無いことを見る（2026-10-31 時点で 0 件。`render.ports` はカメラの口で別物）。
 - 検査: 未整備。手で確かめる。

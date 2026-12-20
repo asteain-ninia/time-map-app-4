@@ -26,7 +26,7 @@ import { msgNewFeatureStaysDirectDomain } from '../../domain/affiliation/message
 import { drillRegion, toEditProposal as toDrillEditProposal } from '../../domain/drill/index';
 import { MSG_DRILL_OPERATION_NAME } from '../../domain/drill/messages';
 import { MSG_SPLIT_OPERATION_NAME } from '../../domain/knife/messages';
-import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../../domain/ids';
@@ -49,12 +49,8 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
 
-import {
-  createAnchorIntervalCommandForRoot,
-  createLiveAffiliationBinding,
-  createLiveDrillBinding,
-  createLiveKnifeBinding,
-} from '../consistency-binding';
+import { createLiveAffiliationBinding, createLiveDrillBinding, createLiveKnifeBinding } from '../consistency-binding';
+import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
 

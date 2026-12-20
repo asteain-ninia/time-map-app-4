@@ -126,6 +126,10 @@ export const REPARENT_STRINGS = {
    */
   directDomainReuseNotice: (ownerName: string, directDomainName: string): string =>
     `${FEATURE_NAME_TEXT.quoted(ownerName)}は自分の形を持っているので、子に分けなかった残りの領域は、ほかの年にもある直轄領「${directDomainName}」になります。名前を変えると、この年からの改名として記録します。`,
+  /** 所属変更では分け残しが空になることもある（B236）。計算は確定に任せ、名前は先に聞く。 */
+  affiliationRemainderNotice: '分け残しができる場合に備え、直轄領の名前を指定できます。',
+  affiliationRemainderPreview: (ownerName: string, name: string, reused: boolean): string =>
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変わります。分け残しができる場合は、${reused ? 'ほかの年の直轄領を使い、' : '新しい直轄領を作り、'}名前は「${name}」になります。`,
   /** 分け残しの名前欄の読み上げ名。 */
   directDomainNameLabel: '分け残しの名前',
 

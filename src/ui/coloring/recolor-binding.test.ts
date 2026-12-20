@@ -327,7 +327,7 @@ describe('maybeComposeAutoRecolor — short-circuit + trigger (教訓 5.6 / perf
 
   it('adds NO recolor unit when adjacency is unchanged even with an auto target', () => {
     // Same geometry before/after (an edit that does not change shared boundaries):
-    // the before/after signatures match → shouldRecolor false → structural only.
+    // the before/after signatures match → no recolor → structural only.
     const before = rootWith([
       historyAt(leafFeature('A', ['a1', 's1', 's2', 'a4'], color(true, '#000000')), ['a1', 's1', 's2', 'a4']),
       historyAt(leafFeature('B', ['s1', 'b2', 'b3', 's2'], color(true, '#000000')), ['s1', 'b2', 'b3', 's2']),
@@ -398,7 +398,7 @@ describe('maybeComposeAutoRecolor — FR-100 type changes fire (Codex HIGH #2)',
 // ---------------------------------------------------------------------------
 
 describe('domainRootColorPort.withColors — 1 件ずつ withColor を重ねたのと同じ根', () => {
-  /** A（T に錨）・B（T-100 と T に錨）・C（T-100 だけ。T には居ない）・同じ錨に D・E が同居。 */
+  /** A（T に錨）・B（T-100 と T に錨）・C（T-100 だけ。T には居ない）・D と E（T-100 の錨がそれぞれ自分の歴史にある）。 */
   function mixedRoot(): DomainProject {
     const featB0 = leafFeature('B', ['b1', 'b2', 'b3'], color(true, '#0000ff'));
     const eB0 = createAnchorEntry(
@@ -418,12 +418,14 @@ describe('domainRootColorPort.withColors — 1 件ずつ withColor を重ねた�
       T,
     );
     const featD = leafFeature('D', ['d1', 'd2', 'd3'], color(true, '#111111'));
+    const eD = createAnchorEntry(
+      createAnchor(asAnchorId('D@a'), createAnchorSnapshot([featD], storeOf(['d1', 'd2', 'd3']))),
+      T_MINUS,
+      null,
+    );
     const featE = leafFeature('E', ['e1', 'e2', 'e3'], color(true, '#222222'));
-    const eDE = createAnchorEntry(
-      createAnchor(
-        asAnchorId('DE@a'),
-        createAnchorSnapshot([featD, featE], storeOf(['d1', 'd2', 'd3', 'e1', 'e2', 'e3'])),
-      ),
+    const eE = createAnchorEntry(
+      createAnchor(asAnchorId('E@a'), createAnchorSnapshot([featE], storeOf(['e1', 'e2', 'e3']))),
       T_MINUS,
       null,
     );
@@ -432,7 +434,8 @@ describe('domainRootColorPort.withColors — 1 件ずつ withColor を重ねた�
         historyAt(leafFeature('A', ['a1', 'a2', 'a3'], color(true, '#000000')), ['a1', 'a2', 'a3']),
         { featureId: asFeatureId('B'), series: { entries: [eB0, eB1] } },
         { featureId: asFeatureId('C'), series: { entries: [eC] } },
-        { featureId: asFeatureId('D'), series: { entries: [eDE] } },
+        { featureId: asFeatureId('D'), series: { entries: [eD] } },
+        { featureId: asFeatureId('E'), series: { entries: [eE] } },
       ],
       uiSettingsWith('ocean', ['#112244']),
     );

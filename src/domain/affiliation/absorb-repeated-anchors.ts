@@ -20,19 +20,28 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import { getVertex, type VertexStore } from '../vertex';
 
+/** 値の中のオブジェクトの欄を名前の順に並べ直した写し（`JSON.stringify` の結果が欄の並びに依らなくなる）。 */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((k) => [k, canonical((value as Record<string, unknown>)[k])]),
+    );
+  }
+  return value;
+}
+
+/** 地物を、欄の並びと集約地物の下位領域の一覧の並びに依らない形にする（中身の比べの鍵の材料）。 */
+export function canonicalFeature(feature: Feature): unknown {
+  return canonical(
+    feature.kind === FEATURE_KIND.Aggregate ? { ...feature, childIds: [...feature.childIds].map(String).sort() } : feature,
+  );
+}
+
 /** 記録の中身の鍵（輪の id と、輪の始まりの点に依らない。頂点は id と座標で見る）。 */
 function recordKey(feature: Feature, store: VertexStore): string {
-  const canonical = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(canonical);
-    if (value !== null && typeof value === 'object') {
-      return Object.fromEntries(
-        Object.keys(value)
-          .sort()
-          .map((k) => [k, canonical((value as Record<string, unknown>)[k])]),
-      );
-    }
-    return value;
-  };
   const pointOf = (id: VertexId): string => {
     const c = getVertex(store, id)?.coordinate;
     return `${idToString(id)}@${String(c?.lon)},${String(c?.lat)}`;
@@ -53,9 +62,8 @@ function recordKey(feature: Feature, store: VertexStore): string {
     });
     return JSON.stringify(canonical({ ...feature, shape: rings }));
   }
-  const sorted = feature.kind === FEATURE_KIND.Aggregate ? { ...feature, childIds: [...feature.childIds].map(String).sort() } : feature;
   // 点情報と線情報は頂点の id だけを持つので、動かした年を見分けられるように座標も入れる。
-  return JSON.stringify([canonical(sorted), referencedVertexIds(feature).map(pointOf)]);
+  return JSON.stringify([canonicalFeature(feature), referencedVertexIds(feature).map(pointOf)]);
 }
 
 /** 錨に載る `ownerId` の記録の鍵（載っていなければ undefined）。 */

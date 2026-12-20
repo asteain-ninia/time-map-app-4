@@ -13,7 +13,6 @@ export {
   type DrillGeometry,
   type DrillCheckResult,
   checkDrillable,
-  executeDrill,
 } from './drill-geometry';
 
 export { DRILL_REJECT_MESSAGE, drillRejectMessage } from './messages';
@@ -22,8 +21,6 @@ export {
   type DrillEditProposal,
   type AssembleDrillInput,
   assembleDrillProposal,
-  type DrillSnapshot,
-  toDrillSnapshot,
   toEditProposal,
 } from './proposal';
 

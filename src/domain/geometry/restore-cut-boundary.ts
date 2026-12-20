@@ -1,11 +1,11 @@
 // 集合演算の出力を格子に丸める前に、消された元の境界の頂点を戻す。
 import type { WorldCoordinate } from '../coordinate';
 import { insertBoundaryVertices } from './insert-boundary-vertices';
-import { QUANTIZE_SCALE } from './quantize';
+import { QUANTIZE_SCALE, toCell } from './quantize';
 import type { GeoMultiPolygon, GeoRing } from './types';
 
 type Point = readonly [bigint, bigint];
-const cell = (p: WorldCoordinate): Point => [BigInt(Math.round(p.lon * QUANTIZE_SCALE)), BigInt(Math.round(p.lat * QUANTIZE_SCALE))];
+const cell = (p: WorldCoordinate): Point => [BigInt(toCell(p.lon)), BigInt(toCell(p.lat))];
 const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
 const cross = (a: Point, b: Point): bigint => a[0] * b[1] - a[1] * b[0];
 const dot = (a: Point, b: Point): bigint => a[0] * b[0] + a[1] * b[1];

@@ -120,7 +120,7 @@ export interface PlacedVertex {
    *
    * **なぜ持ち主（`sharedCandidateId`）だけでは足りないのか**: このリポジトリで
    * 「頂点を共有している」とは **2 つの地物が同じ `VertexId` を参照している**ことである
-   * （`editing/apply-proposal.ts` の `applySharePair` / `applyMovedVerticesToHistories`）。
+   * （`editing/vertex-remap-snap.ts` の `applySharePair` / `editing/apply-proposal.ts` の `applyMovedVerticesToHistories`）。
    * 持ち主の地物 id は「誰と共有することになるか」を言うだけで、**どの頂点か**を言わない
    * ので、これだけでは新しい地物に同じ id を持たせられない。
    *

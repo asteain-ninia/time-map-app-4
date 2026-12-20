@@ -54,8 +54,8 @@
 //
 // 純粋（I/O・時計・乱数なし）。時刻の比べは `compare` 1 本（教訓 5.16）。
 
-import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, resolveAt, type AnchorEntry } from '../anchor-series';
+import { createAnchorSnapshot } from '../anchor';
+import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import { FEATURE_KIND, isTopLevelByUser, withChosenParentId } from '../feature';
 import {
   aggregateRecordIntervals,
@@ -202,7 +202,7 @@ export function recordStarts(histories: readonly FeatureHistory[], calendar: Cal
  * `from` から `until`（含まない。null なら果てまで）の間で、`featureId` が `ancestorId` の下（下位領域、
  * またはその下）に居る **最初の年**。居なければ null。上下の関係が変わりうる年（`from` と、その間の記録の
  * 始まり）だけを見る（記録の終わりは所属を外すだけで、輪を閉じない）。所属変更の引き継ぎを止める記録
- * （{@link planParentCarry}）と、結合の確定が輪になる置き場を断る守り（`editing/apply-proposal.ts` の
+ * （{@link planParentCarry}）と、結合の確定が輪になる置き場を断る守り（`editing/apply-merge-proposal.ts` の
  * `applyMergeProposal`。B217）と、存続期間の編集が輪になる編集を断る守り（`interval-parent-cycle.ts`。B346）が
  * 同じ 1 本を使う（教訓 §5.44）。`starts` は記録の始まりを前もって数えたもの（何度も呼ぶ側が渡す）。
  * 空の配列を渡すと、後の記録の始まりは見ず `from` の時点だけを判定する。
@@ -372,11 +372,7 @@ export function applyParentCarry(
       });
       if (features.every((f, k) => f === entry.anchor.snapshot.features[k])) return entry;
       changed = true;
-      return {
-        anchor: createAnchor(entry.anchor.id, createAnchorSnapshot(features, entry.anchor.snapshot.vertices)),
-        start: entry.start,
-        end: entry.end,
-      };
+      return withEntrySnapshot(entry, createAnchorSnapshot(features, entry.anchor.snapshot.vertices));
     });
     if (!changed) continue;
     const updated: FeatureHistory = { featureId: plan.targetId, series: { entries } };
