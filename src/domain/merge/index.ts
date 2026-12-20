@@ -56,7 +56,6 @@ export {
   buildMergeProposal,
   mergeGainingParentId,
   mergeEndingTargets,
-  type MergeSnapshot,
   toMergeEditProposal,
 } from './proposal';
 

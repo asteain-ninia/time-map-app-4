@@ -21,10 +21,10 @@ import {
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { EditProposal } from '../consistency/types';
 import { MSG_SPLIT_OPERATION_NAME } from '../knife/messages';
-import type { SplitSharedEdgeCut, SplitSnapshot } from '../knife/proposal';
+import type { SplitSharedEdgeCut, SplitEditProposal } from '../knife/proposal';
 import { liesMidEdge } from '../knife/split-geometry';
 import { MSG_DRILL_OPERATION_NAME } from '../drill/messages';
-import type { DrillSnapshot } from '../drill/proposal';
+import type { DrillEditProposal } from '../drill/proposal';
 import type { VertexRemap } from '../shared-vertex';
 import type { WorldCoordinate } from '../coordinate';
 import { samePointAcrossSeam } from '../geo/seam';
@@ -66,7 +66,7 @@ import {
   syncAggregateChildrenAfterAdd,
 } from './parent-settle';
 
-// --- split slice (U26 SplitSnapshot → inheritor update + new history) -------
+// --- split slice (U26 SplitEditProposal → inheritor update + new history) -------
 
 /**
  * Apply a split proposal: the inheritor feature keeps its identity and history,
@@ -75,7 +75,7 @@ import {
  * anchored at the same time (FR-94 — both地物 confirmed in ONE op). Every minted
  * vertex from BOTH sides rides into both anchors' snapshots (教訓 5.20).
  *
- * Touched features = SplitSnapshot.touchedFeatureIds (inheritor + new), so the
+ * Touched features = SplitEditProposal.touchedFeatureIds (inheritor + new), so the
  * host re-resolves selection over both, not just the proposal's featureId
  * (Codex true-positive — selection must see both). Pure.
  *
@@ -83,7 +83,7 @@ import {
  */
 export function applySplitProposal(
   root: DomainProject,
-  proposal: EditProposal<SplitSnapshot>,
+  proposal: EditProposal<SplitEditProposal>,
   calendar: Calendar,
 ): DomainProject {
   const { snapshot, anchorTime } = proposal;
@@ -751,14 +751,14 @@ function findVertexAtCoordinate(
 }
 
 /** Swap the inheritor's shape; throws if the inheritor is not a leaf (FR-44). */
-function applyInheritorShape(feature: Feature, snapshot: SplitSnapshot): LeafFeature {
+function applyInheritorShape(feature: Feature, snapshot: SplitEditProposal): LeafFeature {
   if (feature.kind !== 'leaf') {
     throw new Error('U44: split inheritor must be a leaf feature (FR-44)');
   }
   return withLeafShape(feature, snapshot.inheritorShape);
 }
 
-// --- drill slice (U27 DrillSnapshot → holed original + new feature) ----------
+// --- drill slice (U27 DrillEditProposal → holed original + new feature) ----------
 
 /**
  * Apply a drill (穴あけによる新地物生成) proposal: the ORIGINAL feature keeps its
@@ -782,7 +782,7 @@ function applyInheritorShape(feature: Feature, snapshot: SplitSnapshot): LeafFea
  */
 export function applyDrillProposal(
   root: DomainProject,
-  proposal: EditProposal<DrillSnapshot>,
+  proposal: EditProposal<DrillEditProposal>,
   calendar: Calendar,
 ): DomainProject {
   const { snapshot, anchorTime } = proposal;
@@ -803,7 +803,7 @@ export function applyDrillProposal(
 }
 
 /** Swap the original's shape to the holed shape; throws if it is not a leaf (FR-45). */
-function applyDrilledShape(feature: Feature, snapshot: DrillSnapshot): LeafFeature {
+function applyDrilledShape(feature: Feature, snapshot: DrillEditProposal): LeafFeature {
   if (feature.kind !== 'leaf') {
     throw new Error('U44: drill target must be a leaf feature (FR-45)');
   }

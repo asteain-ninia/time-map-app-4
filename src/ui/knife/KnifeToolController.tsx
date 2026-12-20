@@ -47,7 +47,7 @@ import {
   smallestPieceIndex,
   shouldCloseOnCircleClick,
   splitsIntoManyPieces,
-  type SplitSnapshot,
+  type SplitEditProposal,
 } from '../../domain/knife/index';
 import { formatAreaKm2 } from '../property/messages';
 
@@ -153,10 +153,10 @@ export interface KnifeToolControllerProps<S> {
    */
   readonly mapCameraInput?: MapCameraInput | undefined;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection. */
-  readonly onCommitted?: ((result: ProcessResult<S>, snapshot: SplitSnapshot) => void) | undefined;
+  readonly onCommitted?: ((result: ProcessResult<S>, snapshot: SplitEditProposal) => void) | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<SplitSnapshot>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<SplitEditProposal>) => void)
     | undefined;
   /**
    * Report whether a knife session is in progress (bughunt3). The host raises the

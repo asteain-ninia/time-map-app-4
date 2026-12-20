@@ -34,7 +34,7 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../../domain/consistency/index';
-import { MERGE_LATER_ANCHORS, type MergeSnapshot } from '../../domain/merge/index';
+import { MERGE_LATER_ANCHORS, type MergeProposal } from '../../domain/merge/index';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';
@@ -154,7 +154,7 @@ const screenToWorld: ScreenToWorld = (clientX, clientY) => ({ lon: clientX, lat:
 interface Harness {
   readonly store: StoreApi<SessionStore<DomainRoot>>;
   /** The last EditProposal handed to startProcess (the merge proposal under test). */
-  readonly lastProposal: () => EditProposal<MergeSnapshot> | null;
+  readonly lastProposal: () => EditProposal<MergeProposal> | null;
   readonly unmount: () => void;
 }
 
@@ -193,8 +193,8 @@ function mountMerge(laterAnchorsNotice?: (targetIds: readonly FeatureId[]) => re
 
   // SPY: capture the proposal handed to U13 and report Committed (no real apply needed —
   // the seam under test is what ParentDecision / PropertyDecision the proposal carries).
-  let captured: EditProposal<MergeSnapshot> | null = null;
-  const startProcess = (proposal: EditProposal<MergeSnapshot>): ProcessResult<DomainRoot> => {
+  let captured: EditProposal<MergeProposal> | null = null;
+  const startProcess = (proposal: EditProposal<MergeProposal>): ProcessResult<DomainRoot> => {
     captured = proposal;
     return { status: PROCESS_STATUS.Committed } as unknown as ProcessResult<DomainRoot>;
   };
@@ -245,7 +245,7 @@ function openDialog(store: StoreApi<SessionStore<DomainRoot>>): void {
 }
 
 /** The result feature inside a captured merge snapshot. */
-function resultFeature(proposal: EditProposal<MergeSnapshot>): Feature {
+function resultFeature(proposal: EditProposal<MergeProposal>): Feature {
   const snap = proposal.snapshot;
   const f = snap.nextFeatures.find((x) => x.id === snap.resultFeatureId);
   if (f === undefined) throw new Error('result feature missing from snapshot');

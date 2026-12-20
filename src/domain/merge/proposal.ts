@@ -726,14 +726,6 @@ function addVertices(store: VertexStore, vertices: readonly Vertex[]): VertexSto
 // --- U13 連携 — MergeProposal → EditProposal<Snapshot> (FR-94, §2.1.5) -------
 
 /**
- * U13 の {@link EditProposal} が結合のために運ぶ不透明スナップショットは、編集案そのもの（適用後の面情報
- * 集合・頂点ストア・変更 ID 集合・共有継続素材を 1 値に持つ）。U13 はこの中身を読まない (Snapshot に総称) —
- * host の applyProposal ポートが展開して結果地物生成 + 元地物消滅 + 下位付け替え + 共有継続 (U11) を
- * 不可分に適用する (1 不可分コマンド, FR-94)。
- */
-export type MergeSnapshot = MergeProposal;
-
-/**
  * 編集案を U13 {@link EditProposal} へ適合する (FR-94 / §2.1.5)。錨を打つ地物は結果
  * 地物 (新規生成された結合結果)。結合の全工程が不透明スナップショットに乗るため、U13 は
  * これを 1 つの不可分アンドゥ単位として確定する。`anchorTime` は確定する時刻 (呼び出し
@@ -742,7 +734,7 @@ export type MergeSnapshot = MergeProposal;
 export function toMergeEditProposal(
   proposal: MergeProposal,
   anchorTime: TimePoint,
-): EditProposal<MergeSnapshot> {
+): EditProposal<MergeProposal> {
   return createEditProposal(proposal.resultFeatureId, anchorTime, proposal);
 }
 

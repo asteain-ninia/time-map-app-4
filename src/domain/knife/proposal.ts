@@ -437,15 +437,6 @@ export function toSharedEdgeCutSpecs(
 // ---------------------------------------------------------------------------
 
 /**
- * The opaque snapshot a U13 {@link EditProposal} carries for a split is the proposal itself: BOTH the
- * 継承先側 (updated shape on the same feature id) and the非継承側 (new features) plus every minted vertex
- * and the共有頂点継続 material, as ONE value. U13 never reads inside it (it is generic over `Snapshot`);
- * the host's `applyProposal` port unpacks it to apply継承先更新 + 新規生成 atomically (1 不可分コマンド,
- * FR-94).
- */
-export type SplitSnapshot = SplitEditProposal;
-
-/**
  * Adapt a {@link SplitEditProposal} into a U13 {@link EditProposal} (FR-94 /
  * §実装方針8). The anchored feature is the継承先 (its identity continues); the
  * complete split (継承先更新 + 非継承側新規 + 頂点 + 共有継続) rides in the opaque
@@ -455,6 +446,6 @@ export type SplitSnapshot = SplitEditProposal;
 export function toEditProposal(
   proposal: SplitEditProposal,
   anchorTime: TimePoint,
-): EditProposal<SplitSnapshot> {
+): EditProposal<SplitEditProposal> {
   return createEditProposal(proposal.inheritorFeatureId, anchorTime, proposal);
 }

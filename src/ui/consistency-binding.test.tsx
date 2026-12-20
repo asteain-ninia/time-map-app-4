@@ -42,8 +42,8 @@ import {
   buildSetEndIntent,
   buildDeleteAnchorIntent,
 } from './property/index';
-import type { SplitSnapshot } from '../domain/knife/index';
-import type { DrillSnapshot } from '../domain/drill/index';
+import type { SplitEditProposal } from '../domain/knife/index';
+import type { DrillEditProposal } from '../domain/drill/index';
 import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../domain/feature';
@@ -326,7 +326,7 @@ describe('createLiveAddBinding', () => {
     });
 
     const newSide = squareLeaf('f-new', 'vn', 20, 20);
-    const snapshot: SplitSnapshot = {
+    const snapshot: SplitEditProposal = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newSide.feature.shape,
       newFeatures: [newSide.feature],
@@ -362,7 +362,7 @@ describe('createLiveAddBinding', () => {
       nextRingId: () => asRingId('rx'),
     });
     const hole = squareLeaf('f-hole', 'vh', 20, 20);
-    const snapshot: DrillSnapshot = {
+    const snapshot: DrillEditProposal = {
       originalFeatureId: original.feature.id,
       holedShape: original.feature.shape,
       newFeature: hole.feature,
@@ -796,7 +796,7 @@ describe('makeCommand finding5 — split created set includes the new feature', 
     // square so U10 finds no residual overlap and the split commits cleanly.
     const inheritorSub = squareLeaf('ignored-a', 'isa', 0, 0); // [0,2]×[0,2] (subset shape carrier)
     const newSide = squareLeaf('f-new', 'vn', 10, 10); // disjoint [10,12]×[10,12]
-    const snapshot: SplitSnapshot = {
+    const snapshot: SplitEditProposal = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: inheritorSub.feature.shape,
       newFeatures: [newSide.feature],

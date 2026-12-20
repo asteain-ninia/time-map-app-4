@@ -30,7 +30,7 @@ import {
   type DrillInput,
   type DrillResult,
 } from './drill';
-import { assembleDrillProposal, toEditProposal, type DrillSnapshot } from './proposal';
+import { assembleDrillProposal, toEditProposal, type DrillEditProposal } from './proposal';
 import { aggregate, centralRegion, fid, freshIdPorts, squareLeaf, unitSquare } from './fixtures';
 
 const NEW_PROPS = {
@@ -140,7 +140,7 @@ interface FakeState {
 }
 
 function makeSpyPorts(): {
-  ports: ConsistencyPorts<FakeState, DrillSnapshot>;
+  ports: ConsistencyPorts<FakeState, DrillEditProposal>;
   spies: {
     applyProposal: ReturnType<typeof vi.fn>;
     checkTime: ReturnType<typeof vi.fn>;
@@ -149,7 +149,7 @@ function makeSpyPorts(): {
   };
 } {
   const applyProposal = vi.fn(
-    (current: FakeState, proposal: EditProposal<DrillSnapshot>): FakeState => {
+    (current: FakeState, proposal: EditProposal<DrillEditProposal>): FakeState => {
       // Apply the indivisible snapshot: holed original (same id) + new feature.
       const next = new Map(current.features);
       const original = next.get(proposal.snapshot.originalFeatureId);

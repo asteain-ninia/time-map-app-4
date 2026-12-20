@@ -34,7 +34,7 @@ import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import type { Feature } from '../../domain/feature';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
-import type { MergeLaterAnchors, MergeSnapshot } from '../../domain/merge/index';
+import type { MergeLaterAnchors, MergeProposal } from '../../domain/merge/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { buildMergeHighlight } from '../../render/reaffiliation-batch';
@@ -171,10 +171,10 @@ export interface MergeToolControllerProps<S> {
    */
   readonly optionBar?: OptionBarStore | undefined;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection to the result. */
-  readonly onCommitted?: ((result: ProcessResult<S>, snapshot: MergeSnapshot) => void) | undefined;
+  readonly onCommitted?: ((result: ProcessResult<S>, snapshot: MergeProposal) => void) | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<MergeSnapshot>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<MergeProposal>) => void)
     | undefined;
   /**
    * Report whether a merge session is in progress (bughunt-review). The host raises

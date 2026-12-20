@@ -3452,7 +3452,7 @@ export function App(): JSX.Element {
   // U23 form re-use drive継承先選択 / 非継承側プロパティ入力, and 確定 hands a split
   // EditProposal to the U13 seam. Like the add seam, U13 is a deterministic stub;
   // the live binding (`CreateLiveKnifeBinding` in ./consistency-binding.ts) is the
-  // SAME non-trivial `ConsistencyPorts<DomainRoot, SplitSnapshot>` adapter cost, and
+  // SAME non-trivial `ConsistencyPorts<DomainRoot, SplitEditProposal>` adapter cost, and
   // its `applyProposal` is the SAME unassigned new-domain blocker (NOT U42; 開発ガイド
   // §1.8, docs/現状.md). The domain-lookup ports (resolveFeature / resolveStore /
   // featureAtPoint) are honest stubs over the empty scaffold root until a load +
@@ -3527,7 +3527,7 @@ export function App(): JSX.Element {
   // binding (createLiveDrillBinding, applyProposal = applyDrillProposal). Selecting
   // 編集モード→穴あけ arms a session; the first map click picks the target末端, then clicks
   // place the region vertices; 穴あけを確定 → 新地物プロパティ入力 → save runs drillRegion
-  // and hands a drill EditProposal<DrillSnapshot> to U13 (原末端への穴形成 + 新地物 = ONE
+  // and hands a drill EditProposal<DrillEditProposal> to U13 (原末端への穴形成 + 新地物 = ONE
   // undo unit). Was unreachable — domain/drill existed but no UI consumed it (FR-45).
   const drillBootstrap = useMemo(
     () =>
@@ -3605,10 +3605,10 @@ export function App(): JSX.Element {
   );
 
   // KNIFE COMMIT (C3 — 教訓 5.11 / U12): record as one history unit and promote the
-  // inheritor (SplitSnapshot.touchedFeatureIds[0]) so selection re-resolves to it
+  // inheritor (SplitEditProposal.touchedFeatureIds[0]) so selection re-resolves to it
   // rather than blanket-clearing (FR-94 / split-after selection retention).
   const onKnifeCommitted = useCallback(
-    (result: ProcessResult<DomainRoot>, snapshot: SplitSnapshot) => {
+    (result: ProcessResult<DomainRoot>, snapshot: SplitEditProposal) => {
       if (result.status !== PROCESS_STATUS.Committed) return;
       const inheritorId = snapshot.touchedFeatureIds[0] ?? snapshot.inheritorFeatureId;
       recordCommit(result, { featureId: inheritorId }, store.getState().currentTime);
@@ -3625,10 +3625,10 @@ export function App(): JSX.Element {
   );
 
   // MERGE COMMIT (教訓 5.11 / U12): record as one history unit and promote the result
-  // feature (MergeSnapshot.resultFeatureId) so selection re-resolves to the merged
+  // feature (MergeProposal.resultFeatureId) so selection re-resolves to the merged
   // 地物 rather than blanket-clearing (FR-94 / merge-after selection retention).
   const onMergeCommitted = useCallback(
-    (result: ProcessResult<DomainRoot>, snapshot: MergeSnapshot) => {
+    (result: ProcessResult<DomainRoot>, snapshot: MergeProposal) => {
       if (result.status !== PROCESS_STATUS.Committed) return;
       recordCommit(result, { featureId: snapshot.resultFeatureId }, store.getState().currentTime);
       // 確定したら印を捨てる（設計書 §D.5「捨てる契機: 確定」。所属変更と揃える）。
@@ -3678,12 +3678,12 @@ export function App(): JSX.Element {
   );
 
   // DRILL COMMIT (教訓 5.11 / U12): record as one history unit and promote the NEW
-  // feature (DrillSnapshot.newFeature.id) so selection re-resolves to it — the主役 of
+  // feature (DrillEditProposal.newFeature.id) so selection re-resolves to it — the主役 of
   // 穴あけによる新地物生成 is the born feature (FR-45). The新地物 is not in
   // touchedFeatureIds, but makeCommand's baseline↔final history-id delta promotes it to
   // `created` (finding5), so undo/redo selection re-resolution stays correct.
   const onDrillCommitted = useCallback(
-    (result: ProcessResult<DomainRoot>, snapshot: DrillSnapshot) => {
+    (result: ProcessResult<DomainRoot>, snapshot: DrillEditProposal) => {
       if (result.status !== PROCESS_STATUS.Committed) return;
       recordCommit(result, { featureId: snapshot.newFeature.id }, store.getState().currentTime);
     },
@@ -4079,9 +4079,9 @@ export function App(): JSX.Element {
   );
 
   const onKnifeConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<SplitSnapshot>) => {
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<SplitEditProposal>) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
-      // Promote the inheritor (SplitSnapshot.touchedFeatureIds[0]) on commit, the
+      // Promote the inheritor (SplitEditProposal.touchedFeatureIds[0]) on commit, the
       // SAME preference a direct knife commit uses (教訓 5.11 / split selection).
       const snapshot = proposal.snapshot;
       const inheritorId = snapshot.touchedFeatureIds[0] ?? snapshot.inheritorFeatureId;
@@ -4097,7 +4097,7 @@ export function App(): JSX.Element {
   );
 
   const onMergeConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<MergeSnapshot>) => {
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<MergeProposal>) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the result feature on commit, the SAME preference a direct merge
       // commit uses (教訓 5.11 / merge selection retention).
@@ -4150,7 +4150,7 @@ export function App(): JSX.Element {
   );
 
   const onDrillConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<DrillSnapshot>) => {
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<DrillEditProposal>) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the NEW feature on commit, the SAME preference a direct drill commit
       // uses (教訓 5.11 / drill selection — the新地物 is the主役 of FR-45).
@@ -5387,7 +5387,7 @@ export function App(): JSX.Element {
                 controller, bound to the SAME store. Selecting 編集モード→穴あけ arms a
                 session; the first map click picks the target末端 face, then clicks place
                 the region vertices; 穴あけを確定 → 新地物プロパティ入力 → save runs
-                drillRegion and hands a drill EditProposal<DrillSnapshot> to the U13 seam
+                drillRegion and hands a drill EditProposal<DrillEditProposal> to the U13 seam
                 (createLiveDrillBinding). Was unreachable — domain/drill existed but no
                 UI consumed it (integration lens, FR-45). */}
             <DrillToolController<DomainRoot>
@@ -6443,7 +6443,7 @@ import type {
   FeatureAtPoint,
   ResolveLeafShape as KnifeResolveLeafShape,
 } from './knife/index';
-import type { SplitSnapshot } from '../domain/knife/index';
+import type { SplitEditProposal } from '../domain/knife/index';
 import { createVertexReuseCheck, type VertexReuseCheck } from '../domain/vertex-reuse';
 
 export interface KnifeBootstrap<S> {
@@ -6458,7 +6458,7 @@ export interface KnifeBootstrap<S> {
   readonly startProcess: StartSplitProcess<S>;
   /** Build the U35 apply-resolutions adapter bound to ONE paused split proposal. */
   readonly applyResolutionsFor: (
-    proposal: EditProposal<SplitSnapshot>,
+    proposal: EditProposal<SplitEditProposal>,
   ) => ApplyResolutions<S>;
 }
 
@@ -6533,7 +6533,7 @@ export function createKnifeBootstrap(
       : undefined;
 
   // U44 — the LIVE U13 binding for split. The proposal is ALREADY a U13
-  // EditProposal<SplitSnapshot> (toEditProposal ran in the hook), so the swap is
+  // EditProposal<SplitEditProposal> (toEditProposal ran in the hook), so the swap is
   // contract-clean.
   const live = createLiveKnifeBinding({
     getRoot,
@@ -6542,7 +6542,7 @@ export function createKnifeBootstrap(
   });
   const startProcess = live.startProcess;
   const applyResolutionsFor = (
-    proposal: EditProposal<SplitSnapshot>,
+    proposal: EditProposal<SplitEditProposal>,
   ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
 
   return {
@@ -6692,7 +6692,7 @@ import type {
   FeatureAtPoint as DrillFeatureAtPoint,
 } from './drill/index';
 import { createLiveDrillBinding } from './consistency-binding';
-import type { DrillSnapshot } from '../domain/drill/index';
+import type { DrillEditProposal } from '../domain/drill/index';
 
 interface DrillBootstrap<S> {
   readonly ids: ShapeToolIdPorts;
@@ -6703,7 +6703,7 @@ interface DrillBootstrap<S> {
   readonly startProcess: StartDrillProcess<S>;
   /** Build the U35 apply-resolutions adapter bound to ONE paused drill proposal. */
   readonly applyResolutionsFor: (
-    proposal: EditProposal<DrillSnapshot>,
+    proposal: EditProposal<DrillEditProposal>,
   ) => ApplyResolutions<S>;
 }
 
@@ -6750,7 +6750,7 @@ function createDrillBootstrap(
   };
 
   // U44 — the LIVE U13 binding for drill. The proposal handed to startProcess is ALREADY
-  // a U13 EditProposal<DrillSnapshot> (toDrillEditProposal ran in the hook), so the swap
+  // a U13 EditProposal<DrillEditProposal> (toDrillEditProposal ran in the hook), so the swap
   // is contract-clean; applyProposal = applyDrillProposal (原末端への穴形成 + 新地物生成).
   const live = createLiveDrillBinding({
     getRoot,
@@ -6759,7 +6759,7 @@ function createDrillBootstrap(
   });
   const startProcess = live.startProcess;
   const applyResolutionsFor = (
-    proposal: EditProposal<DrillSnapshot>,
+    proposal: EditProposal<DrillEditProposal>,
   ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
 
   return {
@@ -6781,7 +6781,7 @@ import type {
   StartMergeProcess,
   FeatureAtPoint as MergeFeatureAtPoint,
 } from './merge/index';
-import type { MergeSnapshot } from '../domain/merge/index';
+import type { MergeProposal } from '../domain/merge/index';
 
 interface MergeBootstrap<S> {
   readonly ids: ShapeToolIdPorts;
@@ -6797,7 +6797,7 @@ interface MergeBootstrap<S> {
   readonly startProcess: StartMergeProcess<S>;
   /** Build the U35 apply-resolutions adapter bound to ONE paused merge proposal. */
   readonly applyResolutionsFor: (
-    proposal: EditProposal<MergeSnapshot>,
+    proposal: EditProposal<MergeProposal>,
   ) => ApplyResolutions<S>;
 }
 
@@ -6851,7 +6851,7 @@ function createMergeBootstrap(
     leafShapeAt(getRoot(), getTime(), featureId) ?? undefined;
 
   // U44 — the LIVE U13 binding for merge. The proposal is ALREADY a U13
-  // EditProposal<MergeSnapshot> (toMergeEditProposal ran in the hook), so the swap is
+  // EditProposal<MergeProposal> (toMergeEditProposal ran in the hook), so the swap is
   // contract-clean. The binding's applyProposal = U44's applyMergeProposal.
   const live = createLiveMergeBinding({
     getRoot,
@@ -6860,7 +6860,7 @@ function createMergeBootstrap(
   });
   const startProcess = live.startProcess;
   const applyResolutionsFor = (
-    proposal: EditProposal<MergeSnapshot>,
+    proposal: EditProposal<MergeProposal>,
   ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
 
   return {
