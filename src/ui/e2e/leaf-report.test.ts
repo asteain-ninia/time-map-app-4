@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createLeafFeature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { multiPolygonAreaKm2 } from '../../domain/geo/geodesy';

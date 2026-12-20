@@ -28,13 +28,13 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import type { DomainProject } from '../persistence/serialize';
 import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
+import { syncAggregateChildrenAfterAdd } from '../editing/parent-settle';
+import { applyAddProposal } from '../editing/apply-add-proposal';
 import {
-  applyAddProposal,
   applyAffiliationProposal,
-  deriveAnchorId,
-  syncAggregateChildrenAfterAdd,
   toAffiliationEditProposal,
-} from '../editing/apply-proposal';
+} from '../editing/apply-affiliation-proposal';
+import { deriveAnchorId } from '../anchor-id';
 import { editFeatureInterval, endRunAt } from '../affiliation/interval-edit';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { parentExisting } from '../affiliation/decision';

@@ -28,7 +28,8 @@ import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures'
 import type { DomainProject } from '../persistence/index';
 import { timePointYear } from '../time/time-point';
 import { createVertex, getVertex, type Vertex } from '../vertex';
-import { applyAddProposal, applyEditProposal } from './apply-proposal';
+import { applyEditProposal } from './apply-proposal';
+import { applyAddProposal } from './apply-add-proposal';
 import type { FeatureSnapshot } from './edit-flow';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');

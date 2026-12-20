@@ -20,7 +20,7 @@ import { deletionStateFromHistories } from '../deletion/bundle';
 import { shareCorners } from '../deletion/fixtures';
 import { judgeDeletion } from '../deletion/eligibility';
 
-import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-proposal';
+import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');

@@ -13,7 +13,7 @@
 //
 // 輪への並べ方（`edgeIndexFor`・`spliceSeamsAfter`・`vertexIdLists`・`squaredDistance`）と、それを地物 1 つ・錨の写し 1 つへ
 // 当てる差し込み（`hasUncutEdge`・`insertSeamsIntoFeature`・`insertSeamsIntoSnapshot`）もここに置き、確定の手順
-// （`apply-proposal.ts` の分割の切り口・辺に足した頂点）はここから読む。並べ方と差し込みの写しを作らない（教訓 §5.44）。
+// （`apply-carve-proposal.ts` の分割の切り口・`shared-edge-insert.ts` の辺に足した頂点）はここから読む。並べ方と差し込みの写しを作らない（教訓 §5.44）。
 //
 // 純粋。入力を書き換えず、変化が無ければ同じ値を返す。
 
@@ -686,7 +686,7 @@ function firstBody(store: VertexStore, ids: ReadonlySet<VertexId>): Vertex | und
 
 /**
  * 頂点表 `store` が `ids` のどれかを持つか。小さいほうを歩く（後ろの錨を全部見るので、関係の無い錨を
- * 地物を歩かずに飛ばすための前の篩。審査の指摘 4）。確定の手順（`apply-proposal.ts`）も同じ 1 本を使う。
+ * 地物を歩かずに飛ばすための前の篩。審査の指摘 4）。確定の手順（`apply-carve-proposal.ts`・`apply-merge-proposal.ts`）も同じ 1 本を使う。
  */
 export function storeHoldsAny(store: VertexStore, ids: ReadonlySet<VertexId>): boolean {
   if (ids.size <= store.byId.size) {
@@ -827,7 +827,7 @@ export interface RenameResult {
  *   同じ輪（線）が `from` と `to` を両方引く（付け替えると同じ頂点が 2 度並ぶ。FR-32）。付け替えられない錨と年が重なる
  *   `from` の錨も付け替えない（{@link closeOverTime} と同じ繰り返し。片方だけ替えると、その年に共有していた境が同じ座標の
  *   別の頂点に分かれる）。**T より後に `to` が動く分は見ない**。付け替えた記録を吸着先の後の年の動きに追わせるのは呼び手の
- *   仕事（`apply-proposal.ts` の `followVertexTracksAcross`）。
+ *   仕事（`vertex-track-follow.ts` の `followVertexTracksAcross`）。
  * - **T に効いている `from` の錨が 1 つでも付け替えられなければ、その組は何も書かない**。
  * - 体は `to` のものを使う（その錨に `to` の体が既にあれば、それを使う）。`from` の体が目盛りの外にあると座標が変わるが、
  *   違いは目盛り 1 つ未満で、重なりの検出は目盛りに揃えてから見る（`geometry/boolean-ops.ts`）。だから、どの年にも新しい

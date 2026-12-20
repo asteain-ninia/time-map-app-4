@@ -122,7 +122,7 @@ export function msgAffiliationCommitYearDirectDomain(
 
 /**
  * 分割・穴あけで新しくできた地物が、**後の年** にも上位領域の下位領域として残るのに、その年の上位領域の形から
- * 直轄領を作れない（`editing/apply-proposal.ts` の `applyCarve` の手順 8）。上位領域がその年に、下位領域を持たない
+ * 直轄領を作れない（`editing/apply-carve-proposal.ts` の `applyCarve` の手順 8）。上位領域がその年に、下位領域を持たない
  * 末端地物として続いている形で起きる。分割・穴あけに上位領域を選ぶ手は無いので、直し方は形を直すことだけを言う。
  * `year` はその形が始まる年、`name` は上位領域のその年の名前、`operation` は確定しなかった操作の名前。
  */

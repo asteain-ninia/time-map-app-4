@@ -926,7 +926,7 @@ export function cutDirectDomainWithin(
 /**
  * 上位領域 `parentId` の直轄領（自分の系列を持ち、どれかの年に `parentId` を指す印のある末端地物）を全部探し、それぞれを
  * `intervals` の中だけ切る（{@link cutDirectDomainWithin}）。上位領域が居なくなる区間の直轄領を一緒に無くす処理の 1 本で、
- * 存続期間の編集（`coreEdit`）と合体（結合）で消える地物（`apply-proposal.ts` の手順 2c。B345）が通る（教訓 5.44）。
+ * 存続期間の編集（`coreEdit`）と合体（結合）で消える地物（`editing/apply-merge-proposal.ts` の手順 2c。B345）が通る（教訓 5.44）。
  * `directDomains` は、切ったかどうかによらず、どれかの年に `parentId` の直轄領として居る地物（区間が空なら探さず空）。純粋。
  */
 export function cutDirectDomainsOf(

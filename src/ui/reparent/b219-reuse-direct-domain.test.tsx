@@ -17,7 +17,7 @@ import { parentExisting } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/types';
-import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createAggregateFeature, createLeafFeature, isDirectDomainLeaf, type Feature } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';

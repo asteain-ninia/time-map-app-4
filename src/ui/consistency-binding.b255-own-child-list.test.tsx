@@ -20,7 +20,7 @@ import { parentExisting } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
-import { toAffiliationEditProposal } from '../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { createBasicAttributes } from '../domain/attributes';
 import { FEATURE_KIND, createAggregateFeature, type Feature } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';

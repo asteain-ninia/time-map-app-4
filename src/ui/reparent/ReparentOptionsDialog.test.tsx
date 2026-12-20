@@ -1,6 +1,9 @@
 import { parentExisting } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
-import { applyAffiliationProposal, toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import {
+  applyAffiliationProposal,
+  toAffiliationEditProposal,
+} from '../../domain/editing/apply-affiliation-proposal';
 import { existingSliceAt } from '../../domain/hierarchy/existence';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { withChosenParentId } from '../../domain/feature';

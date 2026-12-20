@@ -42,7 +42,8 @@ import {
   propertyNew,
   toMergeEditProposal,
 } from '../domain/merge/index';
-import { applyEditProposal, toAffiliationEditProposal } from '../domain/editing/apply-proposal';
+import { applyEditProposal } from '../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { moveVertexSet, planAggregateMove } from '../domain/editing/move';
 import {
   createAggregateFeature,

@@ -1,5 +1,5 @@
 // Bug-hunt regression — focus: every successful edit/add/split silently DROPS
-// the project's uiSettings (editing/apply-proposal.ts — withHistories rebuild).
+// the project's uiSettings (editing/anchor-write.ts — withHistories rebuild).
 //
 // THE BUG (high severity, area=editing/persistence):
 //   `withHistories(root, histories)` rebuilt the project as an explicit literal
@@ -25,11 +25,9 @@ import { describe, it } from 'vitest';
 
 import { expect } from '../../test-support/fast-expect';
 
-import {
-  applyAddProposal,
-  applyEditProposal,
-  applySplitProposal,
-} from '../editing/apply-proposal';
+import { applyEditProposal } from '../editing/apply-proposal';
+import { applyAddProposal } from '../editing/apply-add-proposal';
+import { applySplitProposal } from '../editing/apply-carve-proposal';
 import { createEditProposal } from '../consistency/types';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';

@@ -17,7 +17,7 @@ import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import {
   applyAffiliationProposal,
   toAffiliationEditProposal,
-} from '../editing/apply-proposal';
+} from '../editing/apply-affiliation-proposal';
 import { createLeafFeature, FEATURE_KIND, type Feature } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
 import type { FeatureId } from '../ids';

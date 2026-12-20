@@ -14,7 +14,7 @@ import { affiliationRejectMessage } from '../../domain/affiliation/messages';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { createAnchorEntry } from '../../domain/anchor-series';
-import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createLeafFeature, isDirectDomainLeaf, type Feature } from '../../domain/feature';
 import { buildForest } from '../../domain/hierarchy/forest';
 import { createIdGeneratorState } from '../../domain/id-generator';

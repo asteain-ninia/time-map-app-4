@@ -18,7 +18,7 @@ import { EDIT_MODE } from '../state/session';
 import { buildEmptyProject } from '../file-ops/index';
 import type { DomainProject } from '../../domain/persistence/index';
 
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../../domain/consistency/index';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createLeafFeature, type LeafFeature } from '../../domain/feature';

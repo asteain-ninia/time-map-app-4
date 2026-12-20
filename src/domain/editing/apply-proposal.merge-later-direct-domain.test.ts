@@ -31,11 +31,8 @@ import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-t
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertexReuseCheck } from '../vertex-reuse';
-import {
-  applyAffiliationProposal,
-  applyMergeProposal,
-  toAffiliationEditProposal,
-} from './apply-proposal';
+import { applyMergeProposal } from './apply-merge-proposal';
+import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 
 const CAL = getCalendar('gregorian');
 const Y = timePointYear;

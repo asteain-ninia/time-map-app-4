@@ -46,7 +46,7 @@ import {
   toMergeEditProposal,
   type MergeProposal,
 } from '../../domain/merge/index';
-import { applyMergeProposal } from '../../domain/editing/apply-proposal';
+import { applyMergeProposal } from '../../domain/editing/apply-merge-proposal';
 import {
   createTerminalShapeCache,
   detectTerminalOverlaps,

@@ -23,7 +23,7 @@ import { buildAffiliationProposalForTargets } from '../domain/affiliation/propos
 import {
   applyAffiliationProposal,
   toAffiliationEditProposal,
-} from '../domain/editing/apply-proposal';
+} from '../domain/editing/apply-affiliation-proposal';
 import type { Feature } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { checkConsistency } from '../domain/persistence/consistency';

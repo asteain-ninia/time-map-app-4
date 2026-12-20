@@ -4,7 +4,7 @@
 // shapes split and merge hand over. (FR-30 / FR-32 / FR-33 / FR-95)
 //
 // 共有にする（吸着）・共有頂点の連動した移動・分割と合体での共有の引き継ぎ・共有辺の途中の切断は、
-// 編集の確定（`editing/apply-proposal.ts`）と頂点の付け替え（`editing/shape-neutral-vertex.ts`）が
+// 編集の確定（`editing/` の `apply-proposal.ts`・`apply-carve-proposal.ts`・`apply-merge-proposal.ts`・`vertex-remap-snap.ts`）と頂点の付け替え（`editing/shape-neutral-vertex.ts`）が
 // プロジェクトの歴史の上で行う。ここに残るのは、その年の断面の上の導出と共有解除だけである。
 //
 // LAYER: pure `domain` logic. No React / Electron / Canvas / RBush /
@@ -464,7 +464,8 @@ export function liftSuppressionIfMoved(
 // §4.7 Continuity (split / merge / shared-edge cut): the shapes they hand over.
 // ---------------------------------------------------------------------------
 //
-// The transfer itself runs on the project's histories (`editing/apply-proposal.ts`
+// The transfer itself runs on the project's histories (`editing/apply-carve-proposal.ts`,
+// `editing/apply-merge-proposal.ts`, `editing/vertex-remap-snap.ts`
 // and `editing/shape-neutral-vertex.ts` repoint every citation through the remap and
 // insert the cut vertex into the partner's edge, FR-95).
 

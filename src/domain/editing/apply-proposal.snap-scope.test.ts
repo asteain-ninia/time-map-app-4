@@ -25,7 +25,8 @@ import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, getVertex, type Vertex } from '../vertex';
-import { applyAddProposal, applyEditProposal } from './apply-proposal';
+import { applyEditProposal } from './apply-proposal';
+import { applyAddProposal } from './apply-add-proposal';
 import type { FeatureSnapshot } from './edit-flow';
 
 const calendar = getCalendar('gregorian');

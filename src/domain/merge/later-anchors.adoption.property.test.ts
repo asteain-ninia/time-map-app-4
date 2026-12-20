@@ -26,7 +26,12 @@ import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createBasicAttributes } from '../attributes';
 import { createEditProposal } from '../consistency/index';
 import { aggregate, anchorOf, leafTile } from '../deletion/fixtures';
-import { applyAffiliationProposal, applyEditProposal, applyMergeProposal, toAffiliationEditProposal } from '../editing/apply-proposal';
+import { applyEditProposal } from '../editing/apply-proposal';
+import { applyMergeProposal } from '../editing/apply-merge-proposal';
+import {
+  applyAffiliationProposal,
+  toAffiliationEditProposal,
+} from '../editing/apply-affiliation-proposal';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, withAttributes, type Feature, type LeafFeature } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';

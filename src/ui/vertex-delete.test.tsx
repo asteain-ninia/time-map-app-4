@@ -15,7 +15,8 @@ import {
   type EditDeletePorts,
   type EditDeleteSelection,
 } from './vertex-delete';
-import { applyAddProposal, applyEditProposal } from '../domain/editing/apply-proposal';
+import { applyEditProposal } from '../domain/editing/apply-proposal';
+import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { buildSnapshot } from '../domain/editing/index';
 import { getCalendar } from '../domain/time/calendar';
 import type { DomainProject } from '../domain/persistence/index';

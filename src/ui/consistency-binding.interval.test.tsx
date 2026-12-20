@@ -15,7 +15,10 @@ import { describe, expect, it } from 'vitest';
 
 import { parentExisting, parentNone } from '../domain/affiliation/decision';
 import { buildAffiliationProposal } from '../domain/affiliation/proposal';
-import { applyAffiliationProposal, toAffiliationEditProposal } from '../domain/editing/apply-proposal';
+import {
+  applyAffiliationProposal,
+  toAffiliationEditProposal,
+} from '../domain/editing/apply-affiliation-proposal';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { effectiveStateAt } from '../domain/promotion/materialize-over-time';
 import { existingSliceAt } from '../domain/hierarchy/existence';

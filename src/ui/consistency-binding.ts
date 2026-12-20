@@ -7,7 +7,7 @@
 // U10 (spatial) / U06 (difference) / U12 (single-undo) over the LIVE domain root,
 // plus an `applyProposal` that materialises an edit snapshot into that root. The
 // snapshot→history domain op is U44's pure {@link applyAddProposal} /
-// {@link applySplitProposal} (src/domain/editing/apply-proposal.ts); this module
+// {@link applySplitProposal} (src/domain/editing/apply-*-proposal.ts); this module
 // is the thin UI adapter that wires those + the four dependency ports so the
 // orchestrator's fixed-order pipeline runs over the live project.
 //
@@ -34,15 +34,14 @@ import type { SplitSnapshot } from '../domain/knife/index';
 import type { DrillSnapshot } from '../domain/drill/index';
 import type { MergeSnapshot } from '../domain/merge/index';
 import type { FeatureSnapshot } from '../domain/editing/index';
+import { applyEditProposal } from '../domain/editing/apply-proposal';
+import { applyAddProposal } from '../domain/editing/apply-add-proposal';
+import { applyDrillProposal, applySplitProposal } from '../domain/editing/apply-carve-proposal';
+import { applyMergeProposal } from '../domain/editing/apply-merge-proposal';
 import {
-  applyAddProposal,
   applyAffiliationProposal,
-  applyDrillProposal,
-  applyEditProposal,
-  applyMergeProposal,
-  applySplitProposal,
   type AffiliationSnapshot,
-} from '../domain/editing/apply-proposal';
+} from '../domain/editing/apply-affiliation-proposal';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
 import { AffiliationDirectDomainError } from '../domain/affiliation/direct-domain-refusal';
 import { AffiliationParentCycleError } from '../domain/affiliation/parent-cycle-refusal';
@@ -141,7 +140,7 @@ export type CreateLiveAffiliationBinding = (
  * WHY (error-path honesty, integration-lens): the U13 orchestrator is pure and
  * does NOT wrap its ports in try/catch — by contract a port returns a value, it
  * never throws (types.ts §Dependency ports). U44's `applyProposal` adapter
- * (apply-proposal.ts) is the one place that can still THROW on a degenerate
+ * (apply-proposal.ts / apply-*-proposal.ts) is the one place that can still THROW on a degenerate
  * domain root (a split inheritor that is absent / not a leaf / missing from its
  * effective snapshot — only reachable from stale or repaired data, never from a
  * clean knife assembly). If that throw escaped `startProcess` it would unwind

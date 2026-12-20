@@ -4,13 +4,10 @@
 import type { Conflict, Resolution } from '../domain/consistency/index';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
-import {
-  applyWeldSnap,
-  findHistoryContaining,
-  followCitedVerticesAt,
-  insertVertexIntoAreaEdge,
-  reshapeInOwnHistory,
-} from '../domain/editing/apply-proposal';
+import { findHistoryContaining, reshapeInOwnHistory } from '../domain/editing/anchor-write';
+import { followCitedVerticesAt } from '../domain/editing/vertex-track-follow';
+import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
+import { insertVertexIntoAreaEdge } from '../domain/editing/shared-edge-insert';
 import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
 import { splitSeriesAt } from '../domain/affiliation/interval-edit';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';

@@ -23,7 +23,7 @@ import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
-import { insertVertexIntoAreaEdge } from './apply-proposal';
+import { insertVertexIntoAreaEdge } from './shared-edge-insert';
 import { vertexMovesFrom } from './edge-insert-guards';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);

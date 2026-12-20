@@ -18,7 +18,7 @@ import { TOOL_ID } from './shell/tools';
 import { EDIT_MODE } from './state/session';
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import type { StoreApi } from 'zustand/vanilla';
-import { applyAddProposal } from '../domain/editing/apply-proposal';
+import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../domain/consistency/index';
 import { timePointYear } from '../domain/time/time-point';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';

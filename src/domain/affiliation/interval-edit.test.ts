@@ -13,7 +13,10 @@
 import { describe, expect, it } from 'vitest';
 import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { createIdGeneratorState } from '../id-generator';
-import { applyAffiliationProposal, toAffiliationEditProposal } from '../editing/apply-proposal';
+import {
+  applyAffiliationProposal,
+  toAffiliationEditProposal,
+} from '../editing/apply-affiliation-proposal';
 import { buildAffiliationProposal } from './proposal';
 import { parentExisting, parentNone } from './decision';
 

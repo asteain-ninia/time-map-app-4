@@ -3,7 +3,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { applyAddProposal, applyDrillProposal, applyEditProposal, applyMergeProposal, applySplitProposal, deriveAnchorId, findHistoryContaining } from './apply-proposal';
+import { applyEditProposal } from './apply-proposal';
+import { findHistoryContaining } from './anchor-write';
+import { applyAddProposal } from './apply-add-proposal';
+import { applyDrillProposal, applySplitProposal } from './apply-carve-proposal';
+import { applyMergeProposal } from './apply-merge-proposal';
+import { deriveAnchorId } from '../anchor-id';
 import { createEditProposal } from '../consistency/types';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { parentNone, propertyNew } from '../merge/decision';

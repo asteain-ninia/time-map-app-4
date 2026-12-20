@@ -38,7 +38,7 @@ import { buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-f
 import {
   rewriteFeatureColorAtTime,
   rewriteFeatureColorsAtTime,
-} from '../../domain/editing/apply-proposal';
+} from '../../domain/editing/recolor-at-time';
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';

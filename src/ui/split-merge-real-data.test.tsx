@@ -17,7 +17,8 @@ import { describe, expect, it } from 'vitest';
 
 import { resolveAt } from '../domain/anchor-series';
 import { createBasicAttributes } from '../domain/attributes';
-import { applyMergeProposal, applySplitProposal } from '../domain/editing/apply-proposal';
+import { applySplitProposal } from '../domain/editing/apply-carve-proposal';
+import { applyMergeProposal } from '../domain/editing/apply-merge-proposal';
 import { referencedVertexIds, type Feature } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';

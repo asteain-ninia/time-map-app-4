@@ -38,7 +38,8 @@ import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
 import { createVertexReuseCheck } from '../vertex-reuse';
-import { applyMergeProposal, applySplitProposal } from './apply-proposal';
+import { applySplitProposal } from './apply-carve-proposal';
+import { applyMergeProposal } from './apply-merge-proposal';
 import { createGeoParams } from '../geo/geo-params';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */

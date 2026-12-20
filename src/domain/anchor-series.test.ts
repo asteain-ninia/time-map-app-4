@@ -735,7 +735,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
     expect(futureAfter.anchor.snapshot).toBe(futureBefore.anchor.snapshot);
   });
 
-  // 反証 F4: 錨 ID は「地物 × 開始時刻」から決定的に導かれる（apply-proposal の
+  // 反証 F4: 錨 ID は「地物 × 開始時刻」から決定的に導かれる（anchor-id.ts の
   // deriveAnchorId）。存続期間の編集で開始を動かした錨は **もともと居た年の id を
   // 持ったまま**残るので、その年に新しい錨を作ると id が衝突し、normalizeSeries の
   // keep-last が動かしたほうの錨を黙って消していた。

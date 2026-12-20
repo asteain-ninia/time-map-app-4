@@ -15,7 +15,8 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 
-import { applyAddProposal, applyMergeProposal } from './apply-proposal';
+import { applyAddProposal } from './apply-add-proposal';
+import { applyMergeProposal } from './apply-merge-proposal';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { parentNone, propertyNew } from '../merge/decision';
 import { eachInOwnSeries } from '../deletion/fixtures';

@@ -30,7 +30,8 @@ import {
   PROCESS_STATUS,
   REJECTION_KIND,
 } from '../domain/consistency/index';
-import { applyAddProposal, deriveAnchorId } from '../domain/editing/apply-proposal';
+import { applyAddProposal } from '../domain/editing/apply-add-proposal';
+import { deriveAnchorId } from '../domain/anchor-id';
 import { featuresAt, featureByIdAt, verticesAt } from './live-lookup';
 import { sharedVertexIdsOf } from './map/shared-vertex-derivation';
 import { checkConsistency } from '../domain/persistence/consistency';
@@ -1782,7 +1783,7 @@ describe('wired 編集→削除 / Delete key deletes the active feature (bughunt
 // ---------------------------------------------------------------------------
 // F1 regression (Codex HIGH): the UI-layer root reconstructions (consistency-resolution.ts /
 // delete-feature-command.ts) MUST preserve DomainProject.uiSettings (FR-109/110) —
-// the same class apply-proposal.ts's withHistories already spreads for. Two
+// the same class anchor-write.ts's withHistories already spreads for. Two
 // sites rebuilt the root as a `{ histories, settings, baseMap }` literal,
 // silently DROPPING uiSettings:
 //   - the U06 difference write-back on conflict resolution

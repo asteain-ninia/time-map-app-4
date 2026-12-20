@@ -51,7 +51,7 @@ import type { DomainRoot } from './consistency-context';
 
 import { KnifeToolController, type KnifeDrawSink, type ScreenToWorld } from './knife/index';
 
-import { applyAddProposal } from '../domain/editing/apply-proposal';
+import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../domain/consistency/index';
 import { timePointYear } from '../domain/time/time-point';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';

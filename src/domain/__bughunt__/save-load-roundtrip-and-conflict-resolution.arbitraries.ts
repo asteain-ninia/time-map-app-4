@@ -70,7 +70,7 @@ import { EMPTY_COMMAND_RESULT } from '../command/result';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, setVertex, withVertexCoordinate, type Vertex } from '../vertex';
-import { insertVertexIntoAreaEdge } from '../editing/apply-proposal';
+import { insertVertexIntoAreaEdge } from '../editing/shared-edge-insert';
 import { serialize, projectsEqual, type DomainProject, type FeatureHistory, type ProjectSettings, type BaseMapReference } from '../persistence/serialize';
 // eslint-disable-next-line no-restricted-imports
 import { deserialize } from '../persistence/serialize';

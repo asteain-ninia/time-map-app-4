@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createLiveDrillBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { featuresAt } from '../live-lookup';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { drillRegion, toEditProposal } from '../../domain/drill/index';

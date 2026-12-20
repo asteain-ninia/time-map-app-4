@@ -595,7 +595,7 @@ export function applyPastEdit(
   const effective = resolveAt(series, baseTime, calendar);
   const anchor = makeAnchor(effective);
   // INV-6 を挿入の時点で守る。呼び出し側の id は「地物 × 開始時刻」から決定的に
-  // 導かれる（apply-proposal の deriveAnchorId）ので、**存続期間の編集で開始を
+  // 導かれる（anchor-id.ts の deriveAnchorId）ので、**存続期間の編集で開始を
   // 動かした錨**が、その錨がもともと居た年の id を持ったまま系列に残る。そこへ
   // 同じ年で新しい錨を作ると id が衝突し、normalizeSeries の keep-last が
   // **動かしたほうの錨を黙って消す**（反証 F4）。ここで決定的に採番し直せば、

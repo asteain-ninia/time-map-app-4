@@ -14,7 +14,7 @@ import { DEFAULT_PALETTE, computeColorPlanFor } from '../../domain/coloring';
 import { buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
 import { deriveSelectedColor } from '../../domain/coloring/color-math';
 import { createHistory, execute, undo } from '../../domain/command/history';
-import { rewriteFeatureColorsAtTime } from '../../domain/editing/apply-proposal';
+import { rewriteFeatureColorsAtTime } from '../../domain/editing/recolor-at-time';
 import { FEATURE_KIND, createLeafFeature } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/index';
