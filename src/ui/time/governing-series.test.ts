@@ -31,6 +31,7 @@ describe('resolveGoverningSeries', () => {
     const root = buildSyntheticNestedProject(base, 2, [1000, 1200]);
     const g = resolveGoverningSeries(root, child, timePointYear(1100), calendar);
     expect(g?.series).toBe(ownSeries(root, child));
+    expect(g?.recordedAnchorId).toBe(ownSeries(root, child)!.entries[0]!.anchor.id);
     expect(g?.effectiveSize).toEqual({ featureCount: 1, vertexCount: 4 });
   });
 
@@ -49,6 +50,7 @@ describe('resolveGoverningSeries', () => {
     expect(before?.series).toBe(ownSeries(root, child));
     expect(later?.series).toBe(during?.series);
     expect(before?.effectiveSize).toBeNull();
+    expect(before?.recordedAnchorId).toBeNull();
     // 右の欄はこの系列から「1000年から始まります」と言える。
     const status = existenceStatusAt(existenceIndexOf(root.histories, calendar), child, timePointYear(500));
     expect(status).toEqual({ kind: 'not-yet', startsAt: timePointYear(1000), cause: null });

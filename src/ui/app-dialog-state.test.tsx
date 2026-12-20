@@ -627,6 +627,119 @@ describe('競合解決のダイアログを閉じた後の道具', () => {
   });
 });
 
+describe('B400: ほかの入口で入力が失われる前に聞く', () => {
+  it.each(['keep', 'drop', 'midpoint', 'other', 'no-op', 'stale', 'precise-kind'] as const)('種別の一括変更: %s', async (answer) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, answer === 'midpoint' || answer === 'precise-kind' ? 1100 : 1000, 'a');
+    const precise = timePointYearMonthDay(1100, 6, 17);
+    if (answer === 'precise-kind') {
+      act(() => app.store.getState().setCurrentTime(precise, TIME_CHANGE_SOURCE.NumericJump));
+      await app.flush();
+      act(() => { fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.kindLabelLabel), { target: { value: '編集中' } }); });
+      await app.flush();
+    } else await draftName(app);
+    const field = () => screen.getByLabelText(answer === 'precise-kind' ? PROPERTY_STRINGS.kindLabelLabel : PROPERTY_STRINGS.nameLabel);
+    await app.click(answer === 'other' ? 'ledger-mark-c' : 'ledger-mark-a');
+    await app.click('ledger-mark-b');
+    act(() => { fireEvent.contextMenu(screen.getByTestId(answer === 'other' ? 'ledger-row-b' : 'ledger-row-a')); });
+    await app.flush();
+    const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent?.includes('まとめて種別を付ける'))!;
+    expect(item).toBeDefined();
+    act(() => { fireEvent.click(item); });
+    await app.flush();
+    const before = app.store.getState().domain;
+    const marks = app.store.getState().ledger.marked;
+    if (answer !== 'no-op') {
+      act(() => { fireEvent.change(screen.getByTestId('bulk-kind-input'), { target: { value: '州' } }); });
+    }
+    await app.click('bulk-kind-confirm');
+    await waitFor(() => expect(app.has('bulk-kind-dialog')).toBe(false));
+
+    if (answer === 'other' || answer === 'no-op') {
+      expect(app.has('draft-discard-confirm')).toBe(false);
+      expect(field()).toHaveValue('編集中');
+      if (answer === 'other') expect(app.store.getState().domain).not.toBe(before);
+      else expect(app.store.getState().domain).toBe(before);
+      return;
+    }
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().ledger.marked).toBe(marks);
+    expect(field()).toHaveValue('編集中');
+    if (answer === 'stale') {
+      act(() => { app.store.getState().setDocumentLoadActive(true); });
+      await app.flush();
+    }
+    await app.click(answer === 'keep' ? 'draft-discard-keep' : 'draft-discard-drop');
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    if (answer === 'keep' || answer === 'stale') {
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.store.getState().ledger.marked).toBe(marks);
+      if (answer === 'keep') expect(field()).toHaveValue('編集中');
+    } else {
+      expect(app.store.getState().domain).not.toBe(before);
+      expect(app.store.getState().ledger.marked.size).toBe(0);
+      const after = app.store.getState().domain;
+      expect(featureByIdAt(after, app.store.getState().currentTime, fid('a'))?.kindLabel).toBe('州');
+      if (answer === 'precise-kind') expect(app.store.getState().currentTime).toEqual(precise);
+      await app.click('menu-edit');
+      const undo = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]))!;
+      act(() => { fireEvent.click(undo); });
+      await app.flush();
+      expect(app.store.getState().domain).toEqual(before);
+    }
+  });
+
+  it.each(['palette', 'keep', 'drop', 'property'] as const)('全期間削除: %s', async (answer) => {
+    const { createColorInfo } = await import('../domain/attributes');
+    const { DEFAULT_PALETTE } = await import('../domain/coloring');
+    const { deriveSelectedColor } = await import('../domain/coloring/color-math');
+    const root = quietWorld();
+    const palette = DEFAULT_PALETTE.baseColors[0]!;
+    const oldColor = answer === 'palette' ? palette : '#90caf9';
+    const histories = root.histories.filter((h) => h.featureId === fid('a') || h.featureId === fid('c')).map((h) => ({
+      ...h, series: { ...h.series, entries: h.series.entries.map((e) => ({
+        ...e, anchor: { ...e.anchor, snapshot: { ...e.anchor.snapshot,
+          features: e.anchor.snapshot.features.map((f) => ({
+            ...f, color: createColorInfo(true, oldColor, deriveSelectedColor(oldColor), '#333333'),
+          })),
+        } },
+      })) },
+    }));
+    const app = await mount({ ...root, histories });
+    await startEditing(app, 1000, 'a');
+    await draftName(app);
+    const { domain: before, currentTime: at } = app.store.getState();
+    if (answer === 'property') {
+      act(() => { fireEvent.click(screen.getByTestId('delete-feature').querySelector('button')!); });
+    } else {
+      act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
+      await app.flush();
+      const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.delete)!;
+      act(() => { fireEvent.click(item); });
+    }
+    await app.flush();
+    await app.click('delete-impact-confirm');
+    await waitFor(() => expect(app.has('delete-impact-confirm')).toBe(false));
+    expect(app.has('draft-discard-confirm')).toBe(answer !== 'palette');
+    if (answer !== 'palette') {
+      expect(app.store.getState().domain).toBe(before);
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+      await app.click(answer === 'drop' ? 'draft-discard-drop' : 'draft-discard-keep');
+      expect(app.has('draft-discard-confirm')).toBe(false);
+    }
+    const after = app.store.getState().domain;
+    if (answer === 'keep' || answer === 'property') {
+      expect(after).toBe(before);
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+      return;
+    }
+    expect(featureByIdAt(after, at, fid('c'))).toBeUndefined();
+    expect(featureByIdAt(after, at, fid('a'))?.color.fillColor).toBe(palette);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue(answer === 'palette' ? '編集中' : 'エー');
+  });
+});
+
 describe('プロパティを入れている間の、編集メニューの「元に戻す」', () => {
   const wait = async (): Promise<void> => {
     await act(async () => {

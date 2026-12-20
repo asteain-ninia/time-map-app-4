@@ -458,6 +458,7 @@ export const PROPERTY_STRINGS = {
   bulkKindConfirm: '種別を付ける',
   bulkKindCancel: 'やめる',
   bulkKindCommitting: '種別を付けています…',
+  draftDiscardChangedContext: '確認を待つ間に編集の状況が変わったため、操作しませんでした。',
   bulkKindDone: (count: number, kindLabel: string): string =>
     kindLabel === ''
       ? `${String(count)} 件の種別を外しました。`
