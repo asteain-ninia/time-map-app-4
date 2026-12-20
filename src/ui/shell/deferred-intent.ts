@@ -28,10 +28,11 @@ export function deferredIntentStillCurrent<S>(
   const sameTarget = (): boolean =>
     a.activeFeature === b.activeFeature && a.vertexOwner === b.vertexOwner && a.transient === b.transient &&
     a.vertexIds.size === b.vertexIds.size && [...a.vertexIds].every((id) => b.vertexIds.has(id));
-  // 素性の入力を捨ててから走る用意済みの命令は、選択の同一性まで確かめる（B400）。
+  // 素性の入力を捨ててから走る用意済みの命令は、道具の持ち替えだけを許す（B400）。
+  // 選択は中身で比べる。同じ地物の押し直しで新しい値が作られても、変わっていないと読む（B425）。
   // 錨は道具の持ち替えや別の記録の編集を許し、対象の可否は確定の直前に調べ直す。
   if (sameDocument && sameTime && (
-    policy.kind === 'property-command' ? sameMode && sameHistory && a === b :
+    policy.kind === 'property-command' ? sameMode && sameHistory && sameTarget() :
       policy.kind === 'anchor' ? a.activeFeature === b.activeFeature :
         sameTool && sameHistory && sameTarget()
   )) return true;
