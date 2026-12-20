@@ -48,8 +48,8 @@ import {
   type Feature,
 } from '../domain/feature';
 import { getVertex, type Vertex } from '../domain/vertex';
-import { compare as compareTime } from '../domain/time/normalized';
-import { existingSliceAt } from '../domain/hierarchy/existence';
+import { compare as compareTime, isWithin } from '../domain/time/normalized';
+import { existenceDiff, existingSliceAt } from '../domain/hierarchy/existence';
 import { timePointYear, type TimePoint } from '../domain/time/time-point';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
 import { projectsEqual } from '../domain/persistence/serialize';
@@ -519,15 +519,16 @@ function divergesAt(
 }
 
 /**
- * 書き換えた系列（結果の側で確定済みと別のオブジェクト）と、その系列のどこかの錨と頂点 id を共有する系列。
- * 結果の側と確定済みの側をそれぞれ返す。頂点の表は錨ごとに 1 度だけ見る。
+ * 書き換えた系列（結果の側で確定済みと別のオブジェクト）と持ち主が `alsoSeed` にある系列と、それらのどこかの錨と
+ * 頂点 id を共有する系列。結果の側と確定済みの側をそれぞれ返す。頂点の表は錨ごとに 1 度だけ見る。
  */
 function historiesSharingVertices(
   committed: DomainRoot,
   result: DomainRoot,
+  alsoSeed: ReadonlyMap<FeatureId, unknown>,
 ): { readonly result: readonly FeatureHistory[]; readonly committed: readonly FeatureHistory[] } {
   const priorById = new Map(committed.histories.map((h) => [h.featureId, h]));
-  const rewritten = result.histories.filter((h) => priorById.get(h.featureId) !== h);
+  const rewritten = result.histories.filter((h) => priorById.get(h.featureId) !== h || alsoSeed.has(h.featureId));
   const rewrittenIds = new Set(rewritten.map((h) => h.featureId));
   const ids = new Set<VertexId>();
   const collect = (history: FeatureHistory | undefined): void => {
@@ -569,9 +570,27 @@ function historiesSharingVertices(
 }
 
 /**
+ * 確定済みの根では存在せず、結果の根では存在する区間を持つ、直轄領の記録の持ち主と、その区間（古い順）。直轄領の
+ * 存在は上位領域の記録で決まるので、直轄領の錨が書き換わらなくても、編集で頂点が年の断面に出入りする（B410）。
+ * 直轄領の印を外した記録も、前に直轄領だった持ち主として数える。直轄領の記録が無ければ、存在の索引を作らない。
+ */
+function domainExistenceGained(committed: DomainRoot, result: DomainRoot): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
+  const owners = new Set<FeatureId>();
+  for (const root of [committed, result]) {
+    for (const h of root.histories) {
+      if (h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => isDirectDomainLeaf(f)))) owners.add(h.featureId);
+    }
+  }
+  if (owners.size === 0) return new Map();
+  const changes = existenceDiff(liveExistenceIndex(committed, calendar), liveExistenceIndex(result, calendar), owners);
+  return new Map(changes.filter((c) => c.gained.length > 0).map((c) => [c.featureId, c.gained]));
+}
+
+/**
  * 結果の根で、`from` 以後の切れ目に **確定済みには無かった** 共有頂点の座標の食い違いを探す。読み込みの検査
- * （`detectVertexDivergence`）と同じく、その年に効いている錨どうしで同じ id の体を量子化して比べる。
- * 調べるのは、その年に効いている錨が確定済みと違う系列の頂点だけ（ほかの組は確定済みのまま）。
+ * （`detectVertexDivergence`）と同じく、その年に存在する地物の、その年に効いている錨どうしで同じ id の体を量子化して比べる。
+ * 調べるのは、その年に効いている錨が確定済みと違う系列と、その年に存在し始める直轄領の頂点だけ（ほかの組は確定済みの
+ * まま）。直轄領が `from` より前から存在し始めるなら、その年から調べる。
  *
  * 2 つの錨の組で座標の違う頂点の id は、年に依らないので 1 度だけ求めて覚える（切れ目の多くは遠くの地物の
  * 改名で、錨の組はほとんど変わらない）。確定済みにも同じ食い違いがあるかは年で変わるので、年ごとに見る
@@ -590,8 +609,16 @@ function vertexDivergencesIntroduced(
   subjectId: FeatureId,
 ): readonly IntervalVertexDivergence[] {
   const priorById = new Map(committed.histories.map((h) => [h.featureId, h]));
-  const relevant = historiesSharingVertices(committed, result);
+  // 編集で存在し始める直轄領は、錨が書き換わらなくても比べの相手にし、存在し始める年から調べる（B410）。
+  const gained = domainExistenceGained(committed, result);
+  const relevant = historiesSharingVertices(committed, result, gained);
   if (relevant.result.length === 0) return [];
+  let start = from;
+  for (const intervals of gained.values()) {
+    for (const iv of intervals) if (compareTime(iv.start, start, calendar) < 0) start = iv.start;
+  }
+  const gainsAt = (ownerId: FeatureId, at: TimePoint): boolean =>
+    gained.get(ownerId)?.some((iv) => isWithin(at, iv.start, iv.end, calendar)) ?? false;
   // 直轄領の錨が変わらなくても、上位領域が集約地物になる年から頂点が断面に出る（B410）。
   const domainParents = new Set<FeatureId>();
   const scopedHistories = [...relevant.result, ...relevant.committed];
@@ -606,9 +633,9 @@ function vertexDivergencesIntroduced(
     )),
   );
   const times = [
-    from,
+    start,
     ...distinctAnchorTimes([...scopedHistories, ...extraBoundaries], calendar).filter(
-      (t) => compareTime(t, from, calendar) > 0,
+      (t) => compareTime(t, start, calendar) > 0,
     ),
   ];
   const differing = new Map<AnchorSnapshotOf, Map<AnchorSnapshotOf, readonly VertexId[]>>();
@@ -641,7 +668,9 @@ function vertexDivergencesIntroduced(
       const before = prior === undefined ? undefined : resolveAt(prior.series, at, calendar);
       const current = { ownerId: history.featureId, snapshot: now.entry.anchor.snapshot };
       present.push(current);
-      if (before?.kind !== 'present' || before.entry.anchor !== now.entry.anchor) changed.push(current);
+      if (before?.kind !== 'present' || before.entry.anchor !== now.entry.anchor || gainsAt(history.featureId, at)) {
+        changed.push(current);
+      }
     }
     for (const current of changed) {
       for (const peer of present) {

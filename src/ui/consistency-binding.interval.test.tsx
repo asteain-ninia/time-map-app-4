@@ -975,6 +975,81 @@ describe('B398: さらに上の集約地物も実際に消える場合だけ知�
 
 describe('B410: 存在しない直轄領と共有頂点の存続期間の編集', () => {
   const q = 'shared';
+  /** 上位領域 `parent` の直轄領（印のある末端地物）。 */
+  const domainOf = (id: string, vertexIds: readonly string[], parent: string): LeafFeature =>
+    createLeafFeature(
+      asFeatureId(id), createBasicAttributes(`${id}の名`, 0, 9999), COLOR,
+      createShape([createTerritoryRing(asRingId(`r-${id}`), vertexIds.map(asVertexId))]),
+      { parentId: asFeatureId(parent), directDomain: true },
+    );
+
+  it('上位領域の終わりを延ばして、それまで存在しなかった直轄領が古い座標で現れるなら、現れる年を言って断る（B410 の残り）', () => {
+    // B は 500〜2500 年の末端地物。直轄領 T1 の 1750〜2750 年の記録は、頂点 g2_0 を動く前の座標で持つが、B が末端地物の
+    // 年は存在しない。隣の T2 は 2000〜2375 年に g2_0 を動かした座標で持つ。B の終わりを 3000 年へ延ばすと、直轄領を
+    // 指される B は 2250 年から集約地物になり、T1 がそこから存在し始めて T2 と食い違う。
+    const t0 = ['g0_0', 'g1_0', 'g1_1', 'g0_1'];
+    const t1 = ['g1_0', 'g2_0', 'g2_1', 'g1_1'];
+    const t2 = ['g2_0', 'g3_0', 'g3_1', 'g2_1'];
+    const bv = ['Bv0', 'Bv1', 'Bv2', 'Bv3'];
+    const moved: Corner = [20.3, 0.3];
+    const root = project([
+      history('T0', [{ year: 2750, end: 3000, features: [domainOf('T0', t0, 'B')], vertices: bodies('', box(0, 10, 0, 10), t0) }]),
+      history('T1', [
+        { year: 1750, end: 2750, features: [domainOf('T1', t1, 'B')], vertices: bodies('', box(10, 20, 0, 10), t1) },
+        { year: 2750, end: 3000, features: [domainOf('T1', t1, 'B')], vertices: bodies('', [[10, 0], moved, [20, 10], [10, 10]], t1) },
+      ]),
+      history('T2', [
+        { year: 0, end: 1000, features: [leaf('T2', t2)], vertices: bodies('', box(20, 30, 0, 10), t2) },
+        { year: 2000, end: 2375, features: [leaf('T2', t2)], vertices: bodies('', [moved, [30, 0], [30, 10], [20, 10]], t2) },
+        { year: 2750, features: [leaf('T2', t2)], vertices: bodies('', [moved, [30, 0], [30, 10], [20, 10]], t2) },
+      ]),
+      history('B', [
+        { year: 500, end: 2250, features: [leaf('B', bv)], vertices: bodies('', box(100, 110, 0, 10), bv) },
+        { year: 2250, end: 2500, features: [leaf('B', bv)], vertices: bodies('', box(100, 110, 0, 10), bv) },
+      ]),
+    ]);
+    // 材料は、末端地物の B が直轄領に指される形（開くときの検査が修復を聞く）。座標の食い違いは無い。
+    expect(loadIssues(root)).not.toContain(INCONSISTENCY.VertexCoordinateDivergence);
+    const intent = buildSetEndIntent(asFeatureId('B'), anchorOf('B', 2250), timePointYear(3000));
+    // 確定した形を開くと、2250 年の食い違いを言う。
+    expect(
+      checkConsistency(builtOnly(root, intent), calendar).inconsistencies
+        .filter((i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence)
+        .map((i) => i.atTime?.year),
+    ).toEqual([2250]);
+    const { result } = started(root, intent);
+    expect(result.status === PROCESS_STATUS.Rejected ? intervalRejectionText(result, intent.op) : result.status).toContain('2250年');
+  });
+
+  it('存在しない直轄領を終わったことにして、印の無い面として古い座標が現れるなら、現れる年を言って断る（B410 の残り）', () => {
+    // 直轄領 T5 の 0〜500 年の記録は頂点 g2_1 を動く前の座標で持つが、上位領域 B2 は 1750 年からしか集約地物でないので
+    // 存在しない。隣の T6 は 250 年から g2_1 を動かした座標で持つ。T5 を 375 年で終わったことにすると、B2 の記録が消えて
+    // T5 は印の無い面（0〜375 年）になり、250 年に T6 と食い違う。
+    const t5 = ['g1_1', 'g2_1', 'g2_2', 'g1_2'];
+    const t6 = ['g2_1', 'g3_1', 'g3_2', 'g2_2'];
+    const moved: Corner = [20.3, 10.3];
+    const root = project([
+      history('T5', [
+        { year: 0, end: 500, features: [domainOf('T5', t5, 'B2')], vertices: bodies('', box(10, 20, 10, 20), t5) },
+        { year: 500, features: [domainOf('T5', t5, 'B2')], vertices: bodies('', [[10, 10], moved, [20, 20], [10, 20]], t5) },
+      ]),
+      history('T6', [
+        { year: 250, end: 2750, features: [leaf('T6', t6)], vertices: bodies('', [moved, [30, 10], [30, 20], [20, 20]], t6) },
+        { year: 2750, features: [leaf('T6', t6)], vertices: bodies('', [moved, [30, 10], [30, 20], [20, 20]], t6) },
+      ]),
+      history('B2', [{ year: 1750, end: 3000, features: [aggregate('B2', ['T5'])], vertices: [] }]),
+    ]);
+    expect(loadIssues(root)).toEqual([]);
+    const intent = buildEndHereIntent(asFeatureId('T5'), anchorOf('T5', 0), timePointYear(375));
+    expect(
+      checkConsistency(builtOnly(root, intent), calendar).inconsistencies
+        .filter((i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence)
+        .map((i) => i.atTime?.year),
+    ).toEqual([250]);
+    const { result } = started(root, intent);
+    expect(result.status === PROCESS_STATUS.Rejected ? intervalRejectionText(result, intent.op) : result.status).toContain('250年');
+  });
+
   it('直轄領が無くても、その年に存在しない集約地物の錨に残った頂点とは比べない（開くときの検査と同じ範囲。壊れた材料）', () => {
     // B は 1500〜2500 年の集約地物の記録で、下位領域 F は 2000 年まで。2000〜2500 年の B は存在しない。B の錨に頂点 q が
     // 残っている（作る所はどれも pruneVertexStore を通すので、アプリでは作れない形）。C は 2600 年から q を別の座標で引く。
