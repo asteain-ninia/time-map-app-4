@@ -192,7 +192,7 @@ export type DraftContinuation = (discardedDraft?: string) => void;
  * では呼ばない）。聞くまでもなければ偽。
  */
 type DraftGateReason = 'select' | 'action' | 'lock';
-export type DraftGate = (proceed: DraftContinuation, retainTool: boolean, reason?: DraftGateReason) => boolean;
+export type DraftGate = (proceed: DraftContinuation, retainTool: boolean, reason?: DraftGateReason, approvalOnly?: boolean) => boolean;
 
 export interface SessionStoreState<S> {
   // -- domain state reference (the bridge slot; NOT a copy of the truth) ------
@@ -477,7 +477,7 @@ export interface SessionStoreActions<S> {
    * 聞く価値のある下書きがあれば［捨てる］と答えられてから、無ければその場で走る。先に動かして戻す形では、
    * 選択まで戻しきれない。
    */
-  runAfterDraftSettled(proceed: DraftContinuation, retainTool?: boolean, reason?: DraftGateReason): void;
+  runAfterDraftSettled(proceed: DraftContinuation, retainTool?: boolean, reason?: DraftGateReason, approvalOnly?: boolean): void;
   /** {@link runAfterDraftSettled} の関門を足す（`shell/useDraftGate`）。戻り値は取り外す関数。 */
   addDraftGate(gate: DraftGate): () => void;
   /** 読み込みの始まりと終わりを知らせる（持ち主は `FileOpsController`）。 */
@@ -1763,9 +1763,9 @@ export function createSessionStore<S>(
       };
     },
 
-    runAfterDraftSettled(proceed, retainTool = false, reason) {
+    runAfterDraftSettled(proceed, retainTool = false, reason, approvalOnly) {
       for (const gate of draftGates) {
-        if (gate(proceed, retainTool, reason)) return;
+        if (gate(proceed, retainTool, reason, approvalOnly)) return;
       }
       proceed();
     },

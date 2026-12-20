@@ -72,6 +72,7 @@ interface SelectionMoveIntent {
 interface SwitchOnFeatureIntent {
   readonly switchTool: (discardedDraft?: string) => void;
   readonly retainTool: boolean;
+  readonly approvalOnly?: boolean | undefined;
 }
 
 type GuardIntent = ToolSwitchIntent | TimeMoveIntent | SelectionMoveIntent | SwitchOnFeatureIntent;
@@ -312,10 +313,10 @@ export function useDraftSwitchGuard<S>(
     },
   });
 
-  useDraftGate(store, (proceed, retainTool, reason) => {
+  useDraftGate(store, (proceed, retainTool, reason, approvalOnly) => {
     if (reason === DISCARD_REASON.Lock && pendingRef.current !== null) return armed;
     if (!armed || !hasCommittableDraft) return false;
-    intentRef.current = { switchTool: proceed, retainTool };
+    intentRef.current = { switchTool: proceed, retainTool, approvalOnly };
     setPending(reason ?? DISCARD_REASON.Tool);
     return true;
   });
@@ -339,6 +340,11 @@ export function useDraftSwitchGuard<S>(
     const intent = intentRef.current;
     intentRef.current = null;
     setPending(null);
+    // B423: 次の確認を断れる間は、道具の下書きを捨てない。
+    if (intent !== null && 'switchTool' in intent && intent.approvalOnly) {
+      intent.switchTool();
+      return;
+    }
     const lost = draftRef.current.count;
     if (intent !== null && 'restoreSelection' in intent) {
       // 一覧で選んだほうを残す。下書きだけ捨てて対象は掴んだまま（年の移動と同じ）。視点はここで合わせる。

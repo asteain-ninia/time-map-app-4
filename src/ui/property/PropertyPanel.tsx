@@ -244,7 +244,8 @@ interface DraftOrigin {
   readonly time: TimePoint;
   readonly featureName: string;
   /** 記録を変える操作の途中で止めたとき、［入力中の内容を捨てる］のあとに続ける手（B156）。 */
-  readonly then?: (() => void) | undefined;
+  readonly then?: (() => boolean | void) | undefined;
+  readonly onApprovalBlocked?: (() => void) | undefined;
 }
 
 /** 下書きの種（作り直しの判定に使う）。 */
@@ -768,19 +769,21 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     }
     const then = pendingDiscard?.then;
     setPendingDiscard(null);
+    // B423: 古くなった削除を断ったら、素性の入力もそのままにする。
+    if (pendingDiscard?.onApprovalBlocked !== undefined && then?.() !== true) return;
     setSeed({ key: editTargetKey, baseline, origin });
     setDraft(baseline);
     setAutoColorWentManual(false); // 増分 8E の再手直し: 覚えも下書きと一緒に作り直す
     setSavedValues(null);
     // 判断用のメッセージは残す（教訓 5.12: 3 つの契機に「対象の変更」は入らない）。
     // 記録を変える操作の途中で止めていたなら、捨てたあとに続ける（B156）。
-    then?.();
+    if (pendingDiscard?.onApprovalBlocked === undefined) then?.();
   }, [editTargetKey, baseline, origin, pendingDiscard]);
 
   // 記録を変える操作（時刻レール・地図の右クリックの「終わったことにする」など）を、打ちかけがあれば
   // この板で止める（B156）。手は毎描画で最新を指すので、預けるのは 1 回でよい。
   const askBeforeChangeRef = useRef<DraftChangeGuard>(() => false);
-  askBeforeChangeRef.current = (featureId, proceed) => {
+  askBeforeChangeRef.current = (featureId, proceed, onApprovalBlocked) => {
     if (!dirty || featureId !== targetFeatureId || seed.origin === null) return false;
     if (pendingDiscard?.deselectApproval !== undefined) {
       pendingDiscard.deselectApproval.onBlocked();
@@ -788,8 +791,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     }
     // 別の板がすでに出ているときは、その板への答えに操作を続けて預ける（黙って消さない）。
     if (pendingDiscard === null) {
-      setPendingDiscard({ ...seed.origin, then: proceed });
+      setPendingDiscard({ ...seed.origin, then: proceed, onApprovalBlocked });
     } else {
+      const blocked = onApprovalBlocked ?? pendingDiscard.onApprovalBlocked;
+      if (blocked !== undefined) {
+        blocked();
+        return true;
+      }
       const earlier = pendingDiscard.then;
       if (earlier === proceed) return true; // 一覧の選択は最後の要求だけを再開する。
       setPendingDiscard({
@@ -804,7 +812,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   };
   useEffect(() => {
     if (draftStatus === undefined) return;
-    return draftStatus.setGuard((featureId, proceed) => askBeforeChangeRef.current(featureId, proceed));
+    return draftStatus.setGuard((featureId, proceed, onApprovalBlocked) => askBeforeChangeRef.current(featureId, proceed, onApprovalBlocked));
   }, [draftStatus]);
 
   const askBeforeDeselectRef = useRef<(featureId: FeatureId, approval: DeselectApproval) => boolean>(() => false);

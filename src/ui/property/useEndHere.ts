@@ -23,16 +23,16 @@ import {
   buildEndHereImpactView,
 } from './index';
 import { planEnding } from '../../domain/affiliation/interval-edit';
-import { featureByIdAt, leafShapeAt } from '../live-lookup';
+import { featureByIdAt } from '../live-lookup';
 import { cascadedImpactsOf, type HostAnchorIntervalDispatch } from './usePropertyEditing';
 import { formatTimePoint } from '../timeline/time-display';
 import { PROPERTY_TEXT } from './messages';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
-import { selectionDisplacesDrawing } from '../shell/draft-selection';
-import { isAddTool, TOOL_ID } from '../shell/tools';
+import { activeHeldDrawingTarget, selectionDisplacesDrawing } from '../shell/draft-selection';
+import { isAddTool } from '../shell/tools';
 import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
-import { toolTargetDrawnAt } from '../useToolHost';
+import { projectedHeldDrawingLoss } from '../useToolHost';
 import { DEFERRED_INTENT_CHANGED } from '../shell/strings';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import { endAtAnchorTime, endAtAnchorRefusal } from '../timeline/end-at-anchor';
@@ -303,7 +303,7 @@ export function useEndHere({
       const drawing = endHereDrawingTarget.current;
       const willLoseDrawing = (): boolean => {
         const displacedBySelection = selectionDisplacesDrawing(before.activeFeature, featureId);
-        const heldTarget = drawing?.tool === before.activeTool ? drawing : null;
+        const heldTarget = activeHeldDrawingTarget(drawing, before.activeTool);
         if (heldTarget === null && !(displacedBySelection && isAddTool(before.activeTool))) return false;
         const target = endHereTargetOf(before.domain, featureId, at, calendar);
         if (target.kind === 'refused') return false;
@@ -312,11 +312,10 @@ export function useEndHere({
         // 以後の選択を見張る道具は、元の地物が残っていても下書きを手放す。
         if (displacedBySelection) return true;
         if (heldTarget === null) return false;
-        const after = { ...before, domain: preview.finalState, activeFeature: featureId };
-        if (!toolTargetDrawnAt(after, heldTarget.id)) return true;
-        return heldTarget.tool === TOOL_ID.EditKnife
-          ? leafShapeAt(after.domain, after.currentTime, heldTarget.id) == null
-          : featureByIdAt(after.domain, after.currentTime, heldTarget.id) === undefined;
+        return projectedHeldDrawingLoss(
+          { ...before, domain: preview.finalState, activeFeature: featureId },
+          heldTarget,
+        );
       };
       if (owner === null || !willLoseDrawing()) {
         askProperty();

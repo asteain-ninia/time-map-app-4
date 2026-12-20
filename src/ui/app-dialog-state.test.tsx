@@ -3802,3 +3802,115 @@ it('B355(5): 下位領域のない錨ではなく、地物が地図に戻る年�
   expect(featureByIdAt(after, timePointYear(2000), fid('n'))).toBeDefined();
   expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
 });
+
+describe('B423: 全年削除の確認中は作図と素性の入力を残す', () => {
+  it.each(['bulk-first', 'delete-first'] as const)('素性の確認が競合したら理由を出して先の確認だけ残す (%s)', async (order) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await app.click('tool-edit.ring');
+    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+      await app.tap('ring-edit-input-layer', lon, lat);
+    }
+    await draftName(app);
+    await app.click('ledger-mark-g');
+    await app.click('ledger-mark-c');
+    const beginBulk = async () => {
+      act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
+      await app.flush();
+      const bulk = screen.getAllByTestId('context-menu-item').find((e) => e.textContent?.includes('まとめて種別を付ける'))!;
+      act(() => { fireEvent.click(bulk); });
+      await app.flush();
+      act(() => { fireEvent.change(screen.getByTestId('bulk-kind-input'), { target: { value: '州' } }); });
+      await app.click('bulk-kind-confirm');
+      await waitFor(() => expect(app.has('bulk-kind-dialog')).toBe(false));
+    };
+    const beginDelete = async () => {
+      await app.click('menu-edit');
+      const remove = screen.getAllByRole('menuitem').find((e) => e.getAttribute('data-command') === COMMAND_ID.EditDelete);
+      expect(remove).toBeDefined();
+      act(() => { fireEvent.click(remove!); });
+      await app.flush();
+      await app.click('delete-impact-confirm');
+      expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
+      await app.click('ring-edit-draft-discard-yes');
+    };
+    const before = app.store.getState();
+    const undoBefore = app.text('app-can-undo');
+    if (order === 'delete-first') {
+      await beginDelete();
+      expect(app.has('draft-discard-confirm')).toBe(true);
+      act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
+      await app.flush();
+      expect(app.has('context-menu')).toBe(false);
+      expect(app.has('draft-discard-confirm')).toBe(true);
+      expect(app.store.getState().domain).toBe(before.domain);
+      expect(app.text('ring-edit-vertex-count')).toBe('3');
+      await app.click('draft-discard-keep');
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+      return;
+    }
+    await beginBulk();
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    await beginDelete();
+
+    expect(app.has('ring-edit-draft-discard-confirm')).toBe(false);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.store.getState().domain).toBe(before.domain);
+    expect(app.store.getState().ledger.marked).toBe(before.ledger.marked);
+    expect(app.store.getState().undoRedoNonce).toBe(before.undoRedoNonce);
+    expect(app.text('app-can-undo')).toBe(undoBefore);
+    expect(app.text('ring-edit-vertex-count')).toBe('3');
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+    // 先の種別変更だけを続けても、断った削除をひそかに再開しない。
+    await app.click('draft-discard-drop');
+    const after = app.store.getState();
+    expect(after.domain).not.toBe(before.domain);
+    const feature = featureByIdAt(after.domain, after.currentTime, fid('g'));
+    expect(feature?.kindLabel).toBe('州');
+    expect(app.text('ring-edit-vertex-count')).toBe('3');
+  });
+
+  it.each(['changed-draft', 'tool-only', 'unrelated'] as const)('%s', async (mode) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await app.click('tool-edit.ring');
+    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+      await app.tap('ring-edit-input-layer', lon, lat);
+    }
+    expect(app.text('ring-edit-vertex-count')).toBe('3');
+    if (mode === 'changed-draft') await draftName(app);
+    const before = app.store.getState().domain;
+    const target = mode === 'unrelated' ? 'c' : 'g';
+    act(() => { fireEvent.contextMenu(screen.getByTestId(`ledger-row-${target}`)); });
+    await app.flush();
+    const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.delete)!;
+    act(() => { fireEvent.click(item); });
+    await app.flush();
+    await app.click('delete-impact-confirm');
+    if (mode === 'unrelated') {
+      expect(app.has('ring-edit-draft-discard-confirm')).toBe(false);
+      expect(app.text('ring-edit-vertex-count')).toBe('3');
+      expect(featureByIdAt(app.store.getState().domain, timePointYear(1150), fid('c'))).toBeUndefined();
+      return;
+    }
+    expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
+    await app.click('ring-edit-draft-discard-yes');
+    if (mode === 'changed-draft') {
+      expect(app.has('draft-discard-confirm')).toBe(true);
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.text('ring-edit-vertex-count')).toBe('3');
+      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
+      // 保留した確認に答える前に、同じ地物の素性を別の入力で差し替える。
+      act(() => { fireEvent.change(input, { target: { value: '新しい入力' } }); });
+      await app.flush();
+      await app.click('draft-discard-drop');
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.text('ring-edit-vertex-count')).toBe('3');
+      expect(input).toHaveValue('新しい入力');
+      return;
+    }
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(1150), fid('g'))).toBeUndefined();
+  });
+});

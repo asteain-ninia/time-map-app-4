@@ -21,7 +21,7 @@ export type DraftStatusListener = (featureId: FeatureId | null) => void;
  * 板を出して `true` を返す（`proceed` は［入力中の内容を捨てる］を選んだときだけ走る）。抱えていなければ
  * 何もせず `false` を返す（呼び出し側がそのまま続ける）。
  */
-export type DraftChangeGuard = (featureId: FeatureId, proceed: () => void) => boolean;
+export type DraftChangeGuard = (featureId: FeatureId, proceed: () => boolean | void, onApprovalBlocked?: () => void) => boolean;
 
 /** 「いま打ちかけを抱えている地物」を伝える極小の pub/sub。 */
 export type DeselectApproval = {
@@ -60,8 +60,8 @@ export class PropertyDraftStatusStore {
    * 時刻レール・地図の右クリック・素性欄のボタンから記録を変える前に通す、**入口 1 か所**
    * （教訓 5.75）。止めた（板を出した）なら `true`。
    */
-  askBeforeChange(featureId: FeatureId, proceed: () => void): boolean {
-    return this.guard === null ? false : this.guard(featureId, proceed);
+  askBeforeChange(featureId: FeatureId, proceed: () => boolean | void, onApprovalBlocked?: () => void): boolean {
+    return this.guard === null ? false : this.guard(featureId, proceed, onApprovalBlocked);
   }
 
   /** いま打ちかけを抱えている地物（無ければ null）。 */
