@@ -116,6 +116,7 @@ export interface UnsharePlan {
   readonly createdVertexIds: readonly VertexId[];
   /** The advanced id-generator state for the caller to thread forward. */
   readonly nextIdState: IdGeneratorState;
+  readonly detachedPairs: readonly { readonly from: VertexId; readonly detached: VertexId }[];
 }
 
 /** The live domain context a plan is built against (read fresh — never a stale capture). */
@@ -227,6 +228,7 @@ export function buildUnsharePlan(ctx: UnshareContext, intent: UnshareIntent): Un
   let state = state0;
   let idState = ctx.idState;
   const createdVertexIds: VertexId[] = [];
+  const detachedPairs: { from: VertexId; detached: VertexId }[] = [];
   const createdByFeature = new Map<FeatureId, VertexId[]>();
   const touchedFeatureOrder: FeatureId[] = [];
   for (const { vertexId, reference } of detach) {
@@ -239,6 +241,7 @@ export function buildUnsharePlan(ctx: UnshareContext, intent: UnshareIntent): Un
     state = res.result.state;
     idState = res.idState;
     createdVertexIds.push(res.newVertexId);
+    detachedPairs.push({ from: vertexId, detached: res.newVertexId });
     const fid = reference.container.featureId; // === owner (we detached the owner's ref)
     const list = createdByFeature.get(fid);
     if (list === undefined) {
@@ -273,6 +276,7 @@ export function buildUnsharePlan(ctx: UnshareContext, intent: UnshareIntent): Un
     snapshots,
     touchedFeatureIds: snapshots.map((s) => s.featureId),
     createdVertexIds,
+    detachedPairs,
     nextIdState: idState,
   };
 }
@@ -300,7 +304,8 @@ export interface UnsharePorts {
   readonly recordCommit: (
     command: Command<DomainProject>,
     preference: NextTargetPreference,
-  ) => void;
+  ) => boolean | void;
+  readonly onDetached?: (pairs: UnsharePlan['detachedPairs']) => void;
   /** Advance the app's id-generation state past the ids this unshare minted (教訓 5.37). */
   readonly onIdStateAdvanced?: (next: IdGeneratorState) => void;
 }
@@ -372,7 +377,7 @@ export function runUnshare(intent: UnshareIntent, ports: UnsharePorts): CommandR
 
   // owner is non-null here (buildUnsharePlan returned a non-null plan ⇒ owner confirmed).
   const preference = unshareRemapPreference(intent.ownerFeatureId!, plan.createdVertexIds);
-  ports.recordCommit(command, preference);
+  if (ports.recordCommit(command, preference) !== false) ports.onDetached?.(plan.detachedPairs);
   return result;
 }
 

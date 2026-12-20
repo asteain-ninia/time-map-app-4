@@ -7,6 +7,7 @@ import { type IdGeneratorState, createIdGeneratorState } from '../domain/id-gene
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import type { VertexId, FeatureId } from '../domain/ids';
 import { runUnshare } from './live-unshare';
+import { rememberUnsharedVertices } from './map/unshare-suppression';
 import type { ToolId } from './state/session';
 import { SIDEBAR_SECTION } from './shell';
 import { type TimePoint, toYearPoint } from '../domain/time/time-point';
@@ -117,6 +118,7 @@ export function useContextMenuActions({
           // in ONE synchronous run — that is the commit's anchor time.
           recordCommit: (command, preference) =>
             recordCommand(command, preference, store.getState().currentTime),
+          onDetached: (pairs) => rememberUnsharedVertices(store, store.getState(), pairs),
           onIdStateAdvanced: (next) => {
             unshareIdStateRef.current = next;
           },
