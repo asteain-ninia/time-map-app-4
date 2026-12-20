@@ -34,6 +34,7 @@ export {
   segmentsIntersect,
   ringSelfIntersects,
   ringIsCollinear,
+  ringHasNoArea,
   ringSelfCrossingCount,
   ringHasZeroLengthEdge,
   ringZeroLengthEdgeCount,

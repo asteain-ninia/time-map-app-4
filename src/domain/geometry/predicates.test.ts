@@ -9,6 +9,7 @@ import {
   locatePointInMultiPolygon,
   pointInPolygon,
   ringHasZeroLengthEdge,
+  ringHasNoArea,
   ringIsCollinear,
   ringSelfCrossingCount,
   ringSelfIntersects,
@@ -292,6 +293,32 @@ describe('ringIsCollinear（全部の点が 1 本の直線の上か）', () => {
       ),
       { numRuns: 2000 },
     );
+  });
+});
+
+describe('ringHasNoArea（保存の座標で目盛りの上かを決める。面の追加と確定の関門で共用）', () => {
+  it('保存の座標が全部目盛りの上なら、測る座標が ±360 の丸めで目盛りから外れていても寄せて読む', () => {
+    const saved = [c(-179.7, 0.1), c(-180, 0.4), c(179.7, 0.7)];
+    // 連続の経度へ戻した形。180.3 は目盛りの上だが、-179.7 + 360 の倍精度の値は目盛りから外れる。
+    const measured = [c(-179.7 + 360, 0.1), c(180, 0.4), c(179.7, 0.7)];
+    expect(ringHasNoArea(saved, measured)).toBe(true);
+    // 1 目盛り外れた形は面積がある。
+    expect(ringHasNoArea(saved, [c(-179.7 + 360, 0.1), c(180, 0.4), c(179.7, 0.7000001)])).toBe(false);
+  });
+
+  it('保存の座標に目盛りの外の点があれば、測る座標を目盛りへ丸めて一直線とは言わない', () => {
+    const saved = [c(0, 0), c(0.1, 0.30000004), c(0.3, 0.9)];
+    expect(ringHasNoArea(saved, saved)).toBe(false);
+    // 倍精度の値でちょうど一直線なら面積が無い。
+    const exact = [c(0, 0), c(0.30000004, 0.60000008), c(0.60000008, 1.20000016)];
+    expect(ringHasNoArea(exact, exact)).toBe(true);
+  });
+
+  it('面積のある輪は、保存の座標が目盛りの上でも外でも偽', () => {
+    const square = [c(0, 0), c(10, 0), c(10, 10), c(0, 10)];
+    expect(ringHasNoArea(square, square)).toBe(false);
+    const offGrid = [c(0, 0), c(10.00000004, 0), c(10, 10), c(0, 10)];
+    expect(ringHasNoArea(offGrid, offGrid)).toBe(false);
   });
 });
 

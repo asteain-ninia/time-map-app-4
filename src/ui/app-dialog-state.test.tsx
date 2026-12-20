@@ -2389,6 +2389,8 @@ it('B430の残り: 先に預けた操作へ相乗りした終了は、描き足�
   expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
 });
 
+// 影響の確認の板は全画面の覆いで地図への入力を止めるので、画面からはこの描き足しに届かない。
+// 単体は fireEvent で覆いを越えている。見直しは画面から届かない形への守りとして固定する。
 it('B430の残り: 影響の確認の間に描き足したら、確定で断って描きかけを残す', async () => {
   const e = leafTile('e', 0, 30, 10, 10, 'p');
   const world: DomainProject = {
@@ -2432,6 +2434,8 @@ it('B430の残り: 影響の確認の間に描き足したら、確定で断っ�
   expect(app.text('knife-point-count')).toBe('0');
 });
 
+// 別地物の行を終わらせる形は、master では確定の後に道具が聞き、［続ける］なら描きかけが
+// 残っていた（何も失っていない）。この直しで新しく断る形であり、失う形の直しではない。
 it('B430の残り: 別地物を掴んだ描きかけを捨てた後に描き直したら、右の欄の答えで断る', async () => {
   const app = await mount(quietWorld());
   await startEditing(app, 1150, 'g');

@@ -853,17 +853,18 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    * （バグ狩り 1-5）。押せなくして理由を言う。捨てる手は残す。
    */
   // 戻り先の時点を引ける口があれば、別の時点でも判定する（B156）。無ければ同じ時点だけ。
+  const deselectRequestedAt = pendingDiscard?.deselectApproval?.requestedAt;
+  const returnTime = deselectRequestedAt ?? pendingDiscard?.time;
   const keepUnavailable =
-    pendingDiscard === null
+    pendingDiscard === null || returnTime === undefined
       ? false
       : featureLookup.featureAtTime !== undefined
-        ? featureLookup.featureAtTime(pendingDiscard.featureId, pendingDiscard.time) === null
+        ? featureLookup.featureAtTime(pendingDiscard.featureId, returnTime) === null
         : feature === null &&
           pendingDiscard.featureId === targetFeatureId &&
-          compareNormalizedTime(pendingDiscard.time, currentTime, calendar) === 0;
-  const originOutsideTimeline = pendingDiscard !== null &&
-    clampToRange(pendingDiscard.time, timelineMin, timelineMax, calendar) !== pendingDiscard.time;
-  const deselectRequestedAt = pendingDiscard?.deselectApproval?.requestedAt;
+          compareNormalizedTime(returnTime, currentTime, calendar) === 0;
+  const originOutsideTimeline = returnTime !== undefined &&
+    clampToRange(returnTime, timelineMin, timelineMax, calendar) !== returnTime;
   // 戻るボタンのためだけに比較する。選択解除の承認は元のコールバックが確かめる。
   const keepInPlace = deselectRequestedAt !== undefined &&
     sameDeferredIntentTime(deselectRequestedAt, currentTime, calendar);
@@ -875,13 +876,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const returnToDraftOrigin = useCallback(() => {
     const origin = pendingDiscard;
     setPendingDiscard(null);
-    if (origin === null) return;
+    if (origin === null || returnTime === undefined) return;
     if (origin.deselectApproval !== undefined &&
         sameDeferredIntentTime(origin.deselectApproval.requestedAt, store.getState().currentTime, calendar)) return;
-    store.getState().setCurrentTime(origin.time, TIME_CHANGE_SOURCE.AnchorSync, () => {
+    store.getState().setCurrentTime(returnTime, TIME_CHANGE_SOURCE.AnchorSync, () => {
       if (origin.featureId !== targetFeatureId) store.getState().setActiveFeature(origin.featureId);
     });
-  }, [pendingDiscard, store, targetFeatureId, calendar]);
+  }, [pendingDiscard, store, targetFeatureId, calendar, returnTime]);
 
   // --- 保存 ------------------------------------------------------------------
   const handleSave = useCallback((): boolean => {

@@ -29,7 +29,7 @@ import { formatTimePoint } from '../timeline/time-display';
 import { PROPERTY_TEXT } from './messages';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
-import { activeHeldDrawingTarget, selectionDisplacesDrawing } from '../shell/draft-selection';
+import { activeHeldDrawingTarget, planDrawingApproval, selectionDisplacesDrawing } from '../shell/draft-selection';
 import { readProjectDrawing } from '../shell/project-drawing';
 import { isAddTool } from '../shell/tools';
 import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
@@ -299,24 +299,22 @@ export function useEndHere({
           heldTarget,
         );
       };
-      // B433: 道具に聞くかは右の欄の入力の有無と無関係に決める（削除と同じ）。
-      // 確定できる描きかけがあり、この終了で失うときだけ道具の確認を先に出す。
-      const askToolFirst = willLoseDrawing(before) && readProjectDrawing(store) !== null;
-      const heldAtStart =
-        activeHeldDrawingTarget(endHereDrawingTarget.current, before.activeTool)?.id === featureId;
+      // B433: 道具に聞くかは右の欄の入力の有無と無関係に決める。判定は削除と共通の
+      // planDrawingApproval 1 本で、確定できる描きかけがありこの終了で失うときだけ
+      // 道具の確認を先に出す。B430の残り: 確認を待つ間に描き足した・描き直した、
+      // 承認のない描きかけをこの終了で失うなら、答えの時点で断って全部残す
+      // （頼んだ時点の掴み方によらない）。
       const onChanged = () => statusMessageStore.failure(DEFERRED_INTENT_CHANGED);
-      // 道具に［捨てる］と答えて承認した描きかけの同一性。承認していない描きかけは null と比べる。
-      let approvedDrawing: object | null = null;
-      // B430の残り: 確認を待つ間に描き足した・描き直した、承認のない描きかけを
-      // この終了で失うなら、答えの時点で断って全部残す（頼んだ時点の掴み方によらない）。
-      const validateDrawing = (): boolean => {
-        const drawing = readProjectDrawing(store);
-        if (drawing === null || drawing === approvedDrawing || !willLoseDrawing(store.getState())) {
-          return true;
-        }
-        onChanged();
-        return false;
-      };
+      const plan = planDrawingApproval({
+        targetHeldAtStart:
+          activeHeldDrawingTarget(endHereDrawingTarget.current, before.activeTool)?.id === featureId,
+        drawingAtStart: readProjectDrawing(store),
+        wouldLoseAtStart: willLoseDrawing(before),
+        readDrawing: () => readProjectDrawing(store),
+        wouldLoseNow: () => willLoseDrawing(store.getState()),
+        onChanged,
+      });
+      const validateDrawing = plan.validate;
       const askProperty = (): void => {
         runEndHereGuarded(
           {
@@ -326,7 +324,7 @@ export function useEndHere({
               // 届け方は削除と同じ2本立て。対象を掴んでいた形は、右の欄の入力を捨てる前に
               // 手の中で見直し、先に開いている確認へは相乗りしない。対象そのものを掴んでいなかった形は
               // 答えの最初の照合で見直し、相乗りできる（落ちると先の操作も走らない）。
-              if (heldAtStart) {
+              if (plan.placement === 'in-hand') {
                 return propertyDraftStatus.askBeforeChange(draftOwner, () => {
                   if (!validateDrawing()) return false;
                   proceed();
@@ -345,7 +343,7 @@ export function useEndHere({
           () => endFeatureHereCore(featureId, atOverride, validateDrawing),
         );
       };
-      if (!askToolFirst) {
+      if (!plan.askToolFirst) {
         askProperty();
         return;
       }
@@ -354,7 +352,7 @@ export function useEndHere({
       // 描き足しを見分ける。対象そのものを掴んでいない形（別地物・面/線の追加）で残すと、確定で選択が移って同じ描きかけを
       // もう一度聞くので、そちらは答えた時点で捨てる（描き直しは同一性で見分ける）。
       before.runAfterDraftSettled(() => {
-        approvedDrawing = readProjectDrawing(store);
+        plan.noteApproved();
         const live = store.getState();
         if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return;
         if (propertyDraftStatus.get() !== owner) {
@@ -362,7 +360,7 @@ export function useEndHere({
           return;
         }
         askProperty();
-      }, true, 'action', heldAtStart);
+      }, true, 'action', plan.keepDrawingAfterApproval);
     },
     [store, propertyDraftStatus, endFeatureHereCore, statusMessageStore, calendar],
   );
