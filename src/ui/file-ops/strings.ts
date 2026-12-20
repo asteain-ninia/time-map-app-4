@@ -3,6 +3,11 @@
 // constant; no component / handler hardcodes a literal inline (教訓 5.19). A
 // future localisation unit forks this single module (no i18n abstraction layer).
 
+/** ダイアログが受け持っている間はドロップを予約しない（B416）。 */
+export const FILE_DROP_STRINGS = {
+  blockedByDialog: 'ダイアログが開いているため、落としたファイルを開きませんでした。',
+} as const;
+
 /** The unsaved-changes warning dialog (FR-107, 3 択). */
 export const UNSAVED_STRINGS = {
   title: '未保存の変更があります',
