@@ -32,12 +32,8 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import type { Vertex } from '../domain/vertex';
 
-import {
-  createAnchorIntervalCommandForRoot,
-  createLiveAffiliationBinding,
-  createLiveKnifeBinding,
-  createLiveMergeBinding,
-} from './consistency-binding';
+import { createLiveAffiliationBinding, createLiveKnifeBinding, createLiveMergeBinding } from './consistency-binding';
+import { createAnchorIntervalCommandForRoot } from './consistency-interval-binding';
 import { featuresAt, verticesAt } from './live-lookup';
 import { buildChangeStartIntent } from './property/index';
 

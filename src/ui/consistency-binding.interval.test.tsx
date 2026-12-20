@@ -45,7 +45,7 @@ import {
   createLiveIntervalBinding,
   intervalRejectionText,
   previewAnchorIntervalForRoot,
-} from './consistency-binding';
+} from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import {
   buildChangeStartIntent,

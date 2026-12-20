@@ -13,11 +13,13 @@ import {
   createLiveEditBinding,
   createLiveShapeEditBinding,
   createLiveMergeBinding,
+  setConsistencyProcessGate,
+} from './consistency-binding';
+import {
   createAnchorIntervalCommandForRoot,
   anchorIntervalRecolorTime,
   anchorIntervalUndoLabelTime,
-  setConsistencyProcessGate,
-} from './consistency-binding';
+} from './consistency-interval-binding';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
 import type { DomainRoot } from './consistency-context';
 import { createUndoFrameLabels, soleTouchedFeatureName } from './state/undo-frame-label';

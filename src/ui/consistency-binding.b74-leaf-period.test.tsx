@@ -24,7 +24,7 @@ import type { SnapMark } from '../domain/snap-mark';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
-import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-binding';
+import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, buildSetEndIntent, intervalRejectionMessage } from './property/index';
 import { PROPERTY_STRINGS } from './property/messages';

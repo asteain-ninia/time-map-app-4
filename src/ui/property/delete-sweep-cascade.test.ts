@@ -47,10 +47,10 @@ import { createVertexReuseCheck } from '../../domain/vertex-reuse';
 import {
   createLiveAffiliationBinding,
   createLiveEditBinding,
-  createLiveIntervalBinding,
   createLiveMergeBinding,
   createVertexDeleteBinding,
 } from '../consistency-binding';
+import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import { createDeleteFeatureCommandForRoot } from '../delete-feature-command';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { reparentCarryNotice } from '../reparent/carry-notice';

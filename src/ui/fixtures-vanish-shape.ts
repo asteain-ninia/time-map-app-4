@@ -26,11 +26,8 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, type TimePoint } from '../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 
-import {
-  createLiveIntervalBinding,
-  createLiveShapeEditBinding,
-  createVertexDeleteBinding,
-} from './consistency-binding';
+import { createLiveShapeEditBinding, createVertexDeleteBinding } from './consistency-binding';
+import { createLiveIntervalBinding } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { ANCHOR_INTERVAL_OP, type AnchorIntervalEditIntent } from './property/contracts';
 import { UI_COMMAND_LABEL } from './shell/command-result';
