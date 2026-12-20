@@ -495,15 +495,8 @@ function largestSafePrefix(
   const motion = sub(target, start);
   if (len(motion) < EPS) return undefined;
   if (isSafe(target)) return target;
-  let lo = 0; // known safe (start)
-  let hi = 1; // known unsafe (target)
-  for (let i = 0; i < 40; i += 1) {
-    const mid = (lo + hi) / 2;
-    const p = add(start, { lon: motion.lon * mid, lat: motion.lat * mid });
-    if (isSafe(p)) lo = mid;
-    else hi = mid;
-  }
-  return add(start, { lon: motion.lon * lo, lat: motion.lat * lo });
+  const pointAt = (t: number): WorldCoordinate => add(start, { lon: motion.lon * t, lat: motion.lat * t });
+  return pointAt(largestLegalBelow((t) => isSafe(pointAt(t)), 1));
 }
 
 /**
@@ -965,23 +958,23 @@ function movedPointLegal(
 }
 
 /**
- * The largest s <= `hi` for which `legalAtScale(s)` holds, by bounded bisection on the ray.
- * Used for the GRAZE / denormal case the analytic crossing cannot see (the endpoint reads
- * illegal without a PROPER crossing). 40 halvings of a <=360 deg span reach ~3e-10 — far
- * below the 1e-7 world grid, so the answer is exact at committed resolution.
+ * The largest s in [0, `hi`) for which `legal(s)` holds, by bounded bisection: `legal(0)` holds and
+ * `legal(hi)` does not (both by the caller's precondition). Used for the GRAZE / denormal case the
+ * analytic crossing cannot see (the endpoint reads illegal without a PROPER crossing). 40 halvings
+ * of a <=360 deg span reach ~3e-10 — far below the 1e-7 world grid, so the answer is exact at
+ * committed resolution.
  *
- * It bisects on the SCALE (not on a fixed point set), because the parent containment region
- * is itself a function of s (必須1-c): each `legalAtScale(mid)` evaluates the moved point
- * against the parent shape at THAT scale. `s = 0` is legal by precondition — the committed
+ * For the set slide it bisects on the SCALE (not on a fixed point set), because the parent
+ * containment region is itself a function of s (必須1-c): each `legal(mid)` evaluates the moved
+ * point against the parent shape at THAT scale. `s = 0` is legal by precondition — the committed
  * position, judged only on the premises that actually hold.
  */
-function largestLegalScaleBy(legalAtScale: (s: number) => boolean, hi: number): number {
-  if (legalAtScale(hi)) return hi;
+function largestLegalBelow(legal: (s: number) => boolean, hi: number): number {
   let lo = 0;
   let high = hi;
   for (let i = 0; i < 40; i += 1) {
     const mid = (lo + high) / 2;
-    if (legalAtScale(mid)) lo = mid;
+    if (legal(mid)) lo = mid;
     else high = mid;
   }
   return lo;
@@ -1072,7 +1065,7 @@ function admissibleScale(
     return true;
   };
   if (!legalAtScale(scale)) {
-    const safe = largestLegalScaleBy(legalAtScale, scale);
+    const safe = largestLegalBelow(legalAtScale, scale);
     if (safe < scale) {
       scale = safe;
       if (edge === undefined) {
