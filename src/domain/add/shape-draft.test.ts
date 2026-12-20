@@ -97,6 +97,17 @@ describe('confirmShape (FR-76 minimum vertices)', () => {
     expect(r.status).toBe(CONFIRM_STATUS.Ok);
   });
 
+  it('B409 の残り: 目盛りの上で一直線に並ぶ 4 点も「面積がありません」で断る', () => {
+    // 倍精度の外積では 0 にならない並び（目盛りの整数では一直線）。
+    const r = confirmShape(
+      withVertices(ADD_TOOL_KIND.Face, [[0, 0.1], [-0.3, -0.2], [-0.6, -0.5], [-0.9, -0.8]]),
+    );
+    expect(r.status).toBe(CONFIRM_STATUS.Rejected);
+    if (r.status === CONFIRM_STATUS.Rejected) {
+      expect(r.rejection.kind).toBe(SHAPE_REJECT.NoArea);
+    }
+  });
+
   it('B409: 目盛りの外の実座標を目盛りに丸めて一直線とは判定しない', () => {
     const r = confirmShape(withVertices(ADD_TOOL_KIND.Face, [[0, 0], [1, 1], [2, 2.00000001]]));
     expect(r.status).toBe(CONFIRM_STATUS.Ok);
