@@ -124,7 +124,7 @@ function rootWithTwoLeaves(uiSettings: UiSettings, aFill: string): DomainProject
   };
 }
 
-/** Reconstruct App.tsx's recordCommand / undo-redo funnel over a live store + history. */
+/** Reconstruct ui/state/useEditHistory.ts's recordCommand / undo-redo funnel over a live store + history. */
 function makeFunnel(initialDomain: DomainProject) {
   const store: StoreApi<SessionStore<DomainProject>> = createSessionStore<DomainProject>({
     initialDomain,

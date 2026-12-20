@@ -3,7 +3,7 @@
 //
 // **これが埋める穴**: 右クリックの「プロパティを編集」は
 // `document.getElementById('sidebar-tab-properties')?.click()` を呼んでいた
-// （`App.tsx` の `focusPropertyTab`）。タブの DOM が在ることと、押すと切り替わることの
+// （`useContextMenuActions.ts` の `focusPropertyTab`）。タブの DOM が在ることと、押すと切り替わることの
 // 両方に依存していて、**排他タブをやめて上下 2 区画にすると成り立たない**。同じ箇所の
 // コメント自身が「明示的なタブ状態 API は shell の改修になるので後回し」と認めていた。
 //

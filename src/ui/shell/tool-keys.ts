@@ -18,7 +18,7 @@ import { isToolUndoKey } from './tool-undo-key';
 /** 判定に使う打鍵の形（`KeyboardEvent` の一部）。 */
 export type ToolKeyStroke = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>;
 
-/** 下書きを持つ道具（`App.tsx` の「道具が鍵盤を持っている」の入力と 1 対 1）。 */
+/** 下書きを持つ道具（`useKeyboardOwnership.ts` の「道具が鍵盤を持っている」の入力と 1 対 1）。 */
 export const DRAFTING_TOOL = {
   Add: 'add',
   Knife: 'knife',

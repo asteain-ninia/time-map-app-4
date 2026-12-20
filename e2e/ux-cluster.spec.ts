@@ -18,7 +18,7 @@ import { commitOneFace, launchApp } from './helpers';
  * WHY: after a save the AddToolController re-arms the still-selected add tool with a
  * FRESH empty session (受け入れ基準 6「保存 → 再度追加開始」, AddToolController の
  * 再アーム effect). That session sits in the Drawing phase, so the controller reports
- * `onDrawingChange(true)` and the host raises `shortcutsSuspended` (App.tsx: addDrawing
+ * `onDrawingChange(true)` and the host raises `shortcutsSuspended` (shell/useKeyboardOwnership.ts: addDrawing
  * → shortcutsSuspended). While suspended the GLOBAL undo/redo dispatcher is off and the
  * add controller's OWN Ctrl+Z (vertex-undo) is the only handler — with zero vertices it
  * is a no-op, so Ctrl+Z never reaches EditUndo.

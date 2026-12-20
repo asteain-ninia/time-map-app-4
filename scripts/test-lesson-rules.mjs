@@ -183,8 +183,6 @@ export const FIRST_VERTEX_PROBE_NOTE = '1 点の判定:';
  * 名前で拾うので、地物でないもの（一覧の行・行き先・後の記録の所属）の `parentId` も当たる。
  */
 export const RAW_PARENT_ID_READ_FILES = {
-  'src/ui/App.tsx':
-    '「終わったことにする」の断りの親の名前はその年で引き直す（featureByIdAt。居なければ記録の持ち主へ落ちる）。後の記録の所属（laterAffiliations）は、その記録の年で名前を引く',
   'src/ui/add-settle-note.ts':
     '描いた地物の記録の上位領域が、どこかの年に下位領域を持つ末端地物のまま残ったかを見る（年をまたぐ問いで、記録の所属で引く）',
   'src/ui/add/snap-ports.ts':
@@ -202,6 +200,8 @@ export const RAW_PARENT_ID_READ_FILES = {
   'src/ui/property/PropertyPanel.tsx':
     '上位領域の欄。名前はその年の地物で引き直し（featureAt）、居なければ最上位と出す',
   'src/ui/property/anchor-diff.ts': '錨と錨の差分。記録どうしの比較なので生の値が正しい',
+  'src/ui/property/useEndHere.ts':
+    '「終わったことにする」の断りの親の名前はその年で引き直す（featureByIdAt。居なければ記録の持ち主へ落ちる）。後の記録の所属（laterAffiliations）は、その記録の年で名前を引く',
   'src/ui/reparent/ParentTreePicker.tsx': '親選びの木の材料へ記録の所属を写す。木は森（buildForest）で組む',
 };
 

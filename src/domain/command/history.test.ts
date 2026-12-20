@@ -109,7 +109,7 @@ describe('limit / oldest-eviction / redo clearing (受け入れ基準 2, FR-74)'
   // task scenario — re-bound to 2, push 3 commands, only 2 remain undoable — so the
   // setting→withLimit seam can never silently revert to the fixed 100 limit again.
   it('after re-bounding the limit to 2, only the newest 2 of 3 pushed commands are undoable', () => {
-    // Start at the default limit (the historyRef seed in App.tsx).
+    // Start at the default limit (the historyRef seed in ui/state/useEditHistory.ts).
     let h = createHistory(emptyState());
     // The undoStackSize setting changes to 2 → the root applies withLimit(h, 2).
     h = withLimit(h, 2);

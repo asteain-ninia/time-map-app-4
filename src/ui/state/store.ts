@@ -1402,7 +1402,7 @@ export function createSessionStore<S>(
       // CURRENT time, while its history survives via other anchors — so makeCommand
       // reports it as `survived`, reresolve keeps it, and a ghost activeFeature /
       // vertex selection lingers that draws nothing at this time and no-ops a second
-      // Delete (App ring-edit last-territory ghost, App.tsx onRingEditCommitted, same
+      // Delete (App ring-edit last-territory ghost, useToolHost.ts onRingEditCommitted, same
       // failure). We heal it by ALSO running the SAME anchor-level revalidateForTime
       // the time-change path uses (store setCurrentTime), against the injected
       // existence port at the CURRENT time — the single existence truth源, re-

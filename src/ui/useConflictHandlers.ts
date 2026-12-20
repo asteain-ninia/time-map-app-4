@@ -1,0 +1,393 @@
+// 確定が重なりで止まったときの受け口（道具ごとに重なりの解決の板を開く）と、板の確定・取りやめ・道具の構え直しを
+// 持つ hook と、板を開いている間に App が持つ状態の型。組み立て（App.tsx）が 1 か所で呼ぶ。
+
+import {
+  useCallback,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from 'react';
+import type { ApplyResolutions, ConflictShapes } from './conflict/index';
+import {
+  PROCESS_STATUS,
+  type Conflict,
+  type ConflictsPendingResult,
+  type EditProposal,
+  type ProcessResult,
+} from '../domain/consistency/index';
+import { leafShapeAt } from './live-lookup';
+import type { NextTargetPreference } from '../domain/selection';
+import type { GeoMultiPolygon } from '../domain/geometry/types';
+import type { TimePoint } from '../domain/time/time-point';
+import type { FeatureId } from '../domain/ids';
+import type { DomainRoot } from './consistency-context';
+import type { RecordAddCommit, RecordCommit } from './commit-ports';
+import { createSessionStore } from './state/store';
+import type { History } from '../domain/command/history';
+import type { UndoFrameLabels } from './state/undo-frame-label';
+import type { StatusMessageStore } from './shell/status-message';
+import type { AddSnapshot } from '../domain/add/index';
+import type { SplitEditProposal } from '../domain/knife/index';
+import type { MergeProposal } from '../domain/merge/index';
+import type { AffiliationSnapshot } from '../domain/editing/apply-affiliation-proposal';
+import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
+import type { DrillEditProposal } from '../domain/drill/index';
+import { RESOLVED_STRINGS } from './conflict/strings';
+import { conflictResolvedMessage } from './conflict/resolved-message';
+import { addCommitStatusText } from './add-settle-note';
+import type {
+  AddBootstrap,
+  DrillBootstrap,
+  KnifeBootstrap,
+  MergeBootstrap,
+  ReparentBootstrap,
+  RingEditBootstrap,
+} from './tool-bootstraps';
+
+/**
+ * The state the App holds while a confirmation is paused on conflicts (U35). The
+ * `applyResolutions` adapter is already bound to the paused proposal, so the modal
+ * is generic over the domain root only (it never sees the snapshot type).
+ */
+export interface ConflictPending {
+  readonly pending: ConflictsPendingResult<DomainRoot>;
+  readonly applyResolutions: ApplyResolutions<DomainRoot>;
+  /**
+   * 確定の途中で止まっているのが、いま構えている道具か。道具なら、ダイアログが閉じたら構え直して止まった局面を捨てる。
+   * 右の欄の存続期間の編集・頂点の削除・ドラッグなら構え直さない ―― そのとき道具が持っている描きかけは
+   * この確定と関係が無く、構え直すと黙って消えるか、持ち替えていないのに「捨てますか」と聞くことになる。
+   */
+  readonly pausedTool: boolean;
+  /** 一覧の印を対象にした確定（所属変更・合体）。確定したら、直接の確定と同じく印を捨てる。 */
+  readonly spendsMarks?: true;
+  /** 解決して確定したときに、解決の文の前に添える文（確定した根から作る）。 */
+  readonly resolvedNote?: (after: DomainRoot) => string;
+  /**
+   * fr100: the PAUSED proposal's anchor time, stashed so the eventual modal commit
+   * recolors at the SAME time the edit anchors at (コマンドの anchorTime — the view
+   * time cannot drift while the modal owns input, but the proposal time is the
+   * truth). Optional only for backward shape-compat; every setter supplies it.
+   */
+  readonly anchorTime?: TimePoint;
+  /**
+   * The selection preference for the eventual commit (教訓 5.11). A direct add /
+   * knife commit promotes the new feature / inheritor; a commit that went THROUGH
+   * the conflict modal must promote the SAME element, so we carry it from the
+   * paused edit and forward it on conflict commit (it was being lost before). Typed
+   * as the full {@link NextTargetPreference} so a vertex-delete conflict can also
+   * carry a surviving vertex set (the other tools only ever set `featureId`).
+   */
+  readonly preference?: NextTargetPreference;
+  /**
+   * The vertex-owner whose vertex selection MUST be cleared once THIS conflict
+   * commits — set ONLY by a SURVIVE vertex-delete (bughunt5 HOLE-1). All selected
+   * vertices were deleted, but reresolve cannot prune them (makeCommand reports
+   * deletion at feature-history level, not per vertex), so the modal-commit path must
+   * clear them explicitly, mirroring the DIRECT survive commit's
+   * recordCommit → clearVertexSelection order. Absent for every other tool
+   * (backward-compatible — a conflict commit with no owner clears nothing).
+   */
+  readonly clearVertexOwner?: FeatureId;
+  /**
+   * 止まっていたのが **面・線・点の追加** なら、その新しい地物の id。板を通った確定でも、
+   * 直接の確定と同じ入口（集約地物の下位領域の並びを揃える）を通すために使う。ほかの道具では無い。
+   */
+  readonly addedFeatureId?: FeatureId;
+}
+
+/**
+ * Resolve one conflict participant's leaf shape at the conflict time for the
+ * minimap preview. Falls back to the conflict overlap when the feature is absent
+ * / not a leaf so the preview always has geometry (FR-63 参考表示). The time is the
+ * conflict's pinned point (or range start) — the same instant the detection ran.
+ */
+function shapeForConflictParticipant(
+  root: DomainRoot,
+  conflict: Conflict,
+  featureId: FeatureId,
+): GeoMultiPolygon {
+  const time = conflict.time.kind === 'point' ? conflict.time.at : conflict.time.from;
+  const shape = leafShapeAt(root, time, featureId);
+  return shape ?? conflict.overlap;
+}
+
+/** {@link useConflictHandlers} が組み立て（App.tsx）から受け取るもの。 */
+export interface ConflictHandlersDeps {
+  readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
+  readonly setConflictState: Dispatch<SetStateAction<ConflictPending | null>>;
+  readonly conflictState: ConflictPending | null;
+  readonly hostBootstrap: AddBootstrap<DomainRoot>;
+  readonly knifeBootstrap: KnifeBootstrap<DomainRoot>;
+  readonly mergeBootstrap: MergeBootstrap<DomainRoot>;
+  readonly reparentBootstrap: ReparentBootstrap<DomainRoot>;
+  readonly ringEditBootstrap: RingEditBootstrap<DomainRoot>;
+  readonly drillBootstrap: DrillBootstrap<DomainRoot>;
+  readonly historyRef: MutableRefObject<History<DomainRoot>>;
+  readonly recordAddCommit: RecordAddCommit;
+  readonly recordCommit: RecordCommit;
+  readonly undoFrameLabelsRef: MutableRefObject<UndoFrameLabels<DomainRoot>>;
+  readonly statusMessageStoreRef: MutableRefObject<StatusMessageStore | null>;
+}
+
+export interface ConflictHandlers {
+  readonly onAddConflicts: (result: ProcessResult<DomainRoot>, proposal: EditProposal<AddSnapshot>) => void;
+  readonly onKnifeConflicts: (result: ProcessResult<DomainRoot>, proposal: EditProposal<SplitEditProposal>) => void;
+  readonly onMergeConflicts: (result: ProcessResult<DomainRoot>, proposal: EditProposal<MergeProposal>) => void;
+  readonly onReparentConflicts: (
+    result: ProcessResult<DomainRoot>,
+    proposal: EditProposal<AffiliationSnapshot>,
+  ) => void;
+  readonly onRingEditConflicts: (
+    result: ProcessResult<DomainRoot>,
+    proposal: EditProposal<RingFeatureSnapshot>,
+  ) => void;
+  readonly onDrillConflicts: (result: ProcessResult<DomainRoot>, proposal: EditProposal<DrillEditProposal>) => void;
+  readonly shapesFor: (conflict: Conflict, trialState: DomainRoot) => ConflictShapes;
+  readonly onConflictCommitted: (result: ProcessResult<DomainRoot>) => void;
+  readonly onConflictCancel: () => void;
+}
+
+export function useConflictHandlers({
+  store,
+  setConflictState,
+  conflictState,
+  hostBootstrap,
+  knifeBootstrap,
+  mergeBootstrap,
+  reparentBootstrap,
+  ringEditBootstrap,
+  drillBootstrap,
+  historyRef,
+  recordAddCommit,
+  recordCommit,
+  undoFrameLabelsRef,
+  statusMessageStoreRef,
+}: ConflictHandlersDeps): ConflictHandlers {
+  // Re-arm the active tool after a paused-conflict modal closes, discarding any
+  // transient tool draft (教訓 5.2 全経路で破棄) WHILE retaining the committed
+  // selection. Toggling the tool null→prev funnels both controllers through
+  // resetForSwitch (discard) then start (fresh session) ACROSS a microtask
+  // boundary so React's keyed effects observe both transitions. BUT the store's
+  // setActiveTool reset契約 clears selection by default, which would wipe the
+  // feature a conflict commit JUST promoted (教訓 5.11 — selection must survive a
+  // structure-change commit).
+  //
+  // ROOT FIX (bughunt round-2): pin the captured selection to BOTH toggle steps
+  // via setActiveTool's preserveSelection arg. Earlier code cleared at the null
+  // step and only restored AFTER the microtask re-arm, so the store transiently
+  // held activeFeature=null between the two transitions — a synchronous broadcast
+  // that re-rendered the property panel / sidebar empty and requested an extra
+  // empty-selection canvas redraw before self-correcting one microtask later. By
+  // preserving the selection in the SAME transition that changes activeTool, only
+  // the TOOL DRAFT is discarded; no subscriber ever observes an empty frame.
+  const reArmActiveTool = useCallback(() => {
+    const s = store.getState();
+    const tool = s.activeTool;
+    const retained = s.selection;
+    s.setActiveTool(null, retained);
+    queueMicrotask(() => {
+      store.getState().setActiveTool(tool, retained);
+    });
+  }, [store]);
+
+  // Build the per-conflict shapes lookup for the preview: the two participants'
+  // resolved leaf shapes at the conflict time, from the TRIAL state the detection
+  // ran against (the proposal applied + any difference adjustments), NOT the
+  // committed root. On a re-conflict round the orchestrator hands back the
+  // difference-adjusted trial root, so reading from it makes the minimap reflect
+  // the current (trimmed) trial geometry instead of the stale pre-resolution
+  // shapes (the re-conflict stale-minimap fix — same state the detector saw,
+  // single truth source 教訓 5.6 / 5.29). `trialState` is always the live
+  // DomainRoot the U13 binding threads through ProcessResult.
+  const shapesFor = useCallback(
+    (conflict: Conflict, trialState: DomainRoot): ConflictShapes => ({
+      aFeatureId: conflict.a.featureId,
+      aShape: shapeForConflictParticipant(trialState, conflict, conflict.a.featureId),
+      bFeatureId: conflict.b.featureId,
+      bShape: shapeForConflictParticipant(trialState, conflict, conflict.b.featureId),
+    }),
+    [],
+  );
+
+  const onAddConflicts = useCallback(
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<AddSnapshot>) => {
+      if (result.status !== PROCESS_STATUS.ConflictsPending) return;
+      setConflictState({
+        pending: result,
+        applyResolutions: hostBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
+        // fr100: the paused PROPOSAL's own anchor time — the modal commit recolors at
+        // the time the edit anchors at, not whatever the view shows later.
+        anchorTime: proposal.anchorTime,
+        // 教訓 5.11: promote the added feature once the conflict commit lands.
+        preference: { featureId: proposal.featureId },
+        // 板を通った確定も、追加の確定と同じ入口（子の並びを揃える）を通す。
+        addedFeatureId: proposal.featureId,
+      });
+    },
+    [hostBootstrap],
+  );
+
+  const onKnifeConflicts = useCallback(
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<SplitEditProposal>) => {
+      if (result.status !== PROCESS_STATUS.ConflictsPending) return;
+      // Promote the inheritor (SplitEditProposal.touchedFeatureIds[0]) on commit, the
+      // SAME preference a direct knife commit uses (教訓 5.11 / split selection).
+      const snapshot = proposal.snapshot;
+      const inheritorId = snapshot.touchedFeatureIds[0] ?? snapshot.inheritorFeatureId;
+      setConflictState({
+        pending: result,
+        applyResolutions: knifeBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
+        anchorTime: proposal.anchorTime,
+        preference: { featureId: inheritorId },
+      });
+    },
+    [knifeBootstrap],
+  );
+
+  const onMergeConflicts = useCallback(
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<MergeProposal>) => {
+      if (result.status !== PROCESS_STATUS.ConflictsPending) return;
+      // Promote the result feature on commit, the SAME preference a direct merge
+      // commit uses (教訓 5.11 / merge selection retention).
+      setConflictState({
+        pending: result,
+        applyResolutions: mergeBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
+        spendsMarks: true,
+        anchorTime: proposal.anchorTime,
+        preference: { featureId: proposal.snapshot.resultFeatureId },
+      });
+    },
+    [mergeBootstrap],
+  );
+
+  const onReparentConflicts = useCallback(
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<AffiliationSnapshot>) => {
+      if (result.status !== PROCESS_STATUS.ConflictsPending) return;
+      // Promote the reparented target on commit, the SAME preference a direct reparent
+      // commit uses (教訓 5.11 / reparent selection retention).
+      const targetId = proposal.snapshot.targetIds[0];
+      setConflictState({
+        pending: result,
+        applyResolutions: reparentBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
+        spendsMarks: true,
+        anchorTime: proposal.anchorTime,
+        ...(targetId !== undefined ? { preference: { featureId: targetId } } : {}),
+      });
+    },
+    [reparentBootstrap],
+  );
+
+  const onRingEditConflicts = useCallback(
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<RingFeatureSnapshot>) => {
+      if (result.status !== PROCESS_STATUS.ConflictsPending) return;
+      // Promote the edited leaf on commit, the SAME preference a direct ring-edit commit
+      // uses (教訓 5.11). A FeatureDeleted delete carries no surviving feature, so no
+      // preference is set (the deleted id drops from selection).
+      const fid = proposal.snapshot.feature?.id;
+      setConflictState({
+        pending: result,
+        applyResolutions: ringEditBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
+        anchorTime: proposal.anchorTime,
+        ...(fid !== undefined ? { preference: { featureId: fid } } : {}),
+      });
+    },
+    [ringEditBootstrap],
+  );
+
+  const onDrillConflicts = useCallback(
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<DrillEditProposal>) => {
+      if (result.status !== PROCESS_STATUS.ConflictsPending) return;
+      // Promote the NEW feature on commit, the SAME preference a direct drill commit
+      // uses (教訓 5.11 / drill selection — the新地物 is the主役 of FR-45).
+      setConflictState({
+        pending: result,
+        applyResolutions: drillBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
+        anchorTime: proposal.anchorTime,
+        preference: { featureId: proposal.snapshot.newFeature.id },
+      });
+    },
+    [drillBootstrap],
+  );
+
+  const onConflictCommitted = useCallback(
+    (result: ProcessResult<DomainRoot>) => {
+      // Forward the paused edit's selection preference so the modal commit promotes
+      // the same feature a direct commit would (教訓 5.11; was being dropped).
+      // fr100: recolor at the PAUSED proposal's anchor time (stashed on the conflict
+      // state) — the fallback current time covers only a legacy-shaped state.
+      const conflictAt = conflictState?.anchorTime ?? store.getState().currentTime;
+      // 止まっていたのが **追加** なら、直接の確定と同じ入口を通す（上位領域を整えられなかったら言う）。
+      const addedId = conflictState?.addedFeatureId;
+      const topBefore = historyRef.current.undoStack.at(-1);
+      let addNote: string | null = null;
+      if (addedId !== undefined) {
+        addNote = recordAddCommit(result, addedId, conflictState?.preference, conflictAt);
+      } else {
+        recordCommit(result, conflictState?.preference, conflictAt);
+      }
+      // 元に戻す枠は、利用者が最後に答えた「重なりの解消」を言う（設計書 §E.1 の V13）。
+      // 履歴の先頭が変わったときだけ。断られたときの先頭は別の操作である。
+      const topAfter = historyRef.current.undoStack.at(-1);
+      if (topAfter !== undefined && topAfter !== topBefore) {
+        undoFrameLabelsRef.current.rename(topAfter, RESOLVED_STRINGS.undoLabel);
+      }
+      // Survive vertex-delete (bughunt5 HOLE-1): the deleted vertex ids linger in the
+      // selection because reresolve cannot prune them (makeCommand reports deletion at
+      // feature-history level only). Clear them in the SAME order the DIRECT survive
+      // commit does (recordCommit → clearVertexSelection, vertex-delete.ts) so the
+      // feature stays active but no ghost vertex id survives to mis-target a later 削除.
+      // recordCommit ran applyCommandResult synchronously, so the store already reflects
+      // the promoted feature; this clear only drops the (now-deleted) vertex set.
+      const clearOwner = conflictState?.clearVertexOwner;
+      if (clearOwner !== undefined && result.status === PROCESS_STATUS.Committed) {
+        store.getState().replaceVertexSelection(clearOwner, []);
+      }
+      // 増分 8E（設計書 §E.1 の V13 ⑦）: **どの重なりを片付けたのか**を状態行に残す。
+      // `recordCommit` が出した「◯◯を行いました」（止まっていた操作の名前）を、こちらの
+      // 文で上書きする ―― 利用者が最後に答えたのは重なりの解決だからである。年は止まって
+      // いた編集の錨の年（重なりを見つけた年）を言う。状態行は時間では消えない（K-7）。
+      if (result.status === PROCESS_STATUS.Committed && conflictState !== null) {
+        const resolvedText = conflictResolvedMessage(conflictState.pending.conflicts);
+        const resolved =
+          resolvedText === null ? null : `${conflictState.resolvedNote?.(result.state) ?? ''}${resolvedText}`;
+        // 上位領域を整えられなかった追加（B39）は、解消の文の後ろに文を区切って足す。解消の文が無くても言う
+        // （組み立ては `add-settle-note.ts`。単体で固定）。
+        const text = addCommitStatusText(resolved, addNote);
+        if (text !== null) statusMessageStoreRef.current?.success(text);
+      }
+      // 直接の確定（`onMergeCommitted`・`onReparentCommitted`）と同じく、確定したら印を捨てる。構え直しより先に
+      // 捨てないと、構え直した道具が消えた地物の印をまた対象として引き継ぐ。
+      if (result.status === PROCESS_STATUS.Committed && conflictState?.spendsMarks === true) {
+        store.getState().clearFeatureMarks();
+      }
+      setConflictState(null);
+      if (conflictState?.pausedTool === true) reArmActiveTool();
+    },
+    [recordCommit, recordAddCommit, reArmActiveTool, conflictState, store],
+  );
+
+  const onConflictCancel = useCallback(() => {
+    // 増分 8E: やめたことを状態行に言う（止まっていた頂点を追加の道具が「捨てました」と
+    // 言わなくなったので、その代わり。`AddToolController` の draftSizeRef の注記）。
+    statusMessageStoreRef.current?.notice(RESOLVED_STRINGS.cancelled);
+    setConflictState(null);
+    if (conflictState?.pausedTool === true) reArmActiveTool();
+  }, [reArmActiveTool, conflictState]);
+  return {
+    onAddConflicts,
+    onKnifeConflicts,
+    onMergeConflicts,
+    onReparentConflicts,
+    onRingEditConflicts,
+    onDrillConflicts,
+    shapesFor,
+    onConflictCommitted,
+    onConflictCancel,
+  };
+}

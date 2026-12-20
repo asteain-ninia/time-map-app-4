@@ -647,7 +647,7 @@ export const ANCHOR_DIFF_STRINGS = {
 
 /**
  * 素性欄・削除の確認・詳細の板・存続期間の断りの、2026-10 に部品の中の直書きを集めたもの
- * （文言の表、開発ガイド §5.99）。`App.tsx` の状態行の名前の並べ方もここを引く。
+ * （文言の表、開発ガイド §5.99）。`property/useEndHere.ts` の状態行の名前の並べ方もここを引く。
  */
 export const PROPERTY_TEXT = {
   /** 名前を並べるときの区切り（「A・B」）。 */
@@ -669,7 +669,7 @@ export const PROPERTY_TEXT = {
   saveFailedNotThisYear: 'この年には保存できません。',
   /** 影響の一覧を出す口が無いとき（`PropertyPanel.tsx`。開発の取り違えでしか起きない）。 */
   deleteImpactPortMissing: '影響の一覧を組み立てる口が繋がっていません。',
-  /** 素性の保存を当てられなかったとき（`App.tsx` の `dispatchEdit`）。 */
+  /** 素性の保存を当てられなかったとき（`property/usePropertyEditing.ts` の `dispatchEdit`）。 */
   editTargetMissingAtTime: '編集対象が現在の時刻に存在しません。',
   attributeEditFailed: '属性の編集を適用できませんでした。',
   /** 存続期間を直せないとき（`interval-edit.ts` の `intervalRejectionMessage`）。 */

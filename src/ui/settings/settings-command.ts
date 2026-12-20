@@ -9,7 +9,7 @@
 // `root.uiSettings.project` を写し返す（`store.ts` の `readDomainProjectSettings`）ので、設定の板・
 // 保存・時間軸の範囲が記録と一緒に動く。
 //
-// 自動配色: パレットが変わっていれば、確定の漏斗（App.tsx の `recordCommand`）の
+// 自動配色: パレットが変わっていれば、確定の漏斗（`state/useEditHistory.ts` の `recordCommand`）の
 // `maybeComposeAutoRecolor` がパレットの移り変わりを見て、塗り直しを同じ 1 手に入れる（以前の
 // パレットの命令と同じ）。
 //

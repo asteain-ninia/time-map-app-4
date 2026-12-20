@@ -39,7 +39,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
-import { createKnifeBootstrap, createSharedIdMint } from './App';
+import { createKnifeBootstrap, createSharedIdMint } from './tool-bootstraps';
 import { leafShapeAt } from './live-lookup';
 import { drawnAreaAt } from './map/live-hit-test';
 import { resolveDisplayFor } from './map/display-resolution-cache';
