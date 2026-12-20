@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { withParentId, type Feature } from '../feature';
-import { asFeatureId, type FeatureId } from '../ids';
+import type { FeatureId } from '../ids';
 import { buildForest } from '../hierarchy/forest';
 import { checkDanglingParents, validateHierarchy } from '../hierarchy/validate';
 
@@ -11,10 +11,7 @@ import {
   shouldAutoDisappear,
   emptyAggregateIds,
 } from './auto-disappear';
-import {
-  sweepAndPruneAnchor,
-  sweepChildLinksOnly,
-} from './sweep';
+import { sweepAndPruneAnchor } from './sweep';
 import {
   DELETE_REJECT,
   DELETE_VERDICT,
@@ -27,7 +24,6 @@ import {
   createDeleteFeatureCommand,
   isNoOpDeletion,
 } from './command';
-import { DELETE_TARGET_KIND, resolveDeleteTarget } from './target';
 import { deleteRejectMessage } from './messages';
 import {
   aggregate,
@@ -38,7 +34,6 @@ import {
   leafTile,
   stateOf,
 } from './fixtures';
-import { CONTEXT_KIND, type VertexContext } from '../selection/context';
 
 function idsOf(features: readonly Feature[]): Set<FeatureId> {
   return new Set(features.map((f) => f.id));
@@ -158,13 +153,13 @@ describe('sweepAndPruneAnchor (双方向掃除 + 連鎖剪定, 教訓 5.21)', ()
 
 describe('片方向掃除は dangling 参照を残す (反証, 受け入れ基準 5)', () => {
   it('child-links-only sweep leaves a dangling parentId that U08 flags', () => {
-    // agg -> {a, b}. Delete agg with the WRONG one-directional sweep: childIds
+    // agg -> {a, b}. Delete agg with the WRONG one-directional sweep: agg is
     // dropped but a/b keep parentId=agg -> dangling.
-    const { features, vertices } = aggregateOfTwoLeaves();
-    const broken = sweepChildLinksOnly(features, new Set([fid('agg')]));
+    const { features } = aggregateOfTwoLeaves();
+    const broken = features.filter((f) => f.id !== fid('agg'));
+    expect(broken.filter((f) => f.parentId === fid('agg'))).toHaveLength(2);
     const danglers = checkDanglingParents(buildForest(broken));
     expect(danglers.length).toBeGreaterThan(0);
-    void vertices;
   });
 
   it('the正規 bidirectional sweep leaves NO dangling reference (対の確認)', () => {
@@ -332,34 +327,3 @@ describe('createDeleteFeatureCommand (FR-73 / FR-94, 教訓 5.20 / 5.23, 受け�
   });
 });
 
-// --- delete-target resolution (FR-85, 教訓 5.4, 受け入れ基準 4) --------------
-
-describe('resolveDeleteTarget (アクティブ→頂点文脈, 教訓 5.4)', () => {
-  const singleContext: VertexContext = {
-    kind: CONTEXT_KIND.Single,
-    ownerFeatureId: asFeatureId('ctx'),
-    vertexIds: new Set(),
-  };
-
-  it('active feature wins (第一候補)', () => {
-    const t = resolveDeleteTarget(asFeatureId('active'), singleContext);
-    expect(t.kind).toBe(DELETE_TARGET_KIND.ActiveFeature);
-    if (t.kind === DELETE_TARGET_KIND.ActiveFeature) expect(t.featureId).toBe(asFeatureId('active'));
-  });
-
-  it('falls back to single-owner vertex context when no active feature', () => {
-    const t = resolveDeleteTarget(null, singleContext);
-    expect(t.kind).toBe(DELETE_TARGET_KIND.ContextFeature);
-    if (t.kind === DELETE_TARGET_KIND.ContextFeature) expect(t.featureId).toBe(asFeatureId('ctx'));
-  });
-
-  it('None when no active feature and context is empty/multi/unknown', () => {
-    expect(resolveDeleteTarget(null, { kind: CONTEXT_KIND.Empty }).kind).toBe(DELETE_TARGET_KIND.None);
-    expect(
-      resolveDeleteTarget(null, { kind: CONTEXT_KIND.Multi, ownerFeatureIds: new Set() }).kind,
-    ).toBe(DELETE_TARGET_KIND.None);
-    expect(resolveDeleteTarget(null, { kind: CONTEXT_KIND.Unknown }).kind).toBe(
-      DELETE_TARGET_KIND.None,
-    );
-  });
-});

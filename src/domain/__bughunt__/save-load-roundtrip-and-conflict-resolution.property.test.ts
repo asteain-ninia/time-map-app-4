@@ -142,7 +142,7 @@ describe('conflict-resolution metamorphic laws (via U14 consistency + auto-repai
     );
   });
 
-  it('applyRepairChecked is HONEST: resolved ⇒ report did not grow and target is gone (受け入れ基準5)', () => {
+  it('repairAndRecheck is HONEST: resolved ⇒ report did not grow and target is gone (受け入れ基準5)', () => {
     fc.assert(
       fc.property(projectArb(), corruptionArb, fc.nat(), (project, tag, pick) => {
         const inj = corrupt(project, tag, pick);
@@ -153,7 +153,7 @@ describe('conflict-resolution metamorphic laws (via U14 consistency + auto-repai
         // repair would let the UI persist a still-/more-inconsistent project.
         if (fix.honestyViolated) {
           throw new Error(
-            `applyRepairChecked reported resolved:true while growing the report / leaving target for "${tag}"`,
+            `repairAndRecheck reported resolved:true while growing the report / leaving target for "${tag}"`,
           );
         }
       }),
@@ -399,7 +399,7 @@ describe('bug hunt #2 / NEW conflict class (seed 26002) — RingHierarchyInvalid
         if (inj === null) return;
         const fix = repairToFixpoint(inj.project);
         if (fix.honestyViolated) {
-          throw new Error('applyRepairChecked reported resolved:true while growing/leaving target');
+          throw new Error('repairAndRecheck reported resolved:true while growing/leaving target');
         }
         if (!fix.converged) {
           throw new Error(`RingHierarchyInvalid repair did not converge (stuck=${fix.stuck})`);
@@ -439,7 +439,7 @@ describe('bug hunt #2 / THIRD exploration (seed 26003) — new repair paths', ()
     );
   });
 
-  it('applyRepairChecked stays HONEST for the new repair paths (resolved ⇒ no growth, target gone)', () => {
+  it('repairAndRecheck stays HONEST for the new repair paths (resolved ⇒ no growth, target gone)', () => {
     fc.assert(
       fc.property(projectArb2(), corruption3Arb, fc.nat(), (project, tag, pick) => {
         const inj = corrupt3(project, tag, pick);
@@ -447,7 +447,7 @@ describe('bug hunt #2 / THIRD exploration (seed 26003) — new repair paths', ()
         const fix = repairToFixpoint(inj.project);
         if (fix.honestyViolated) {
           throw new Error(
-            `applyRepairChecked reported resolved:true while growing the report / leaving target for "${tag}"`,
+            `repairAndRecheck reported resolved:true while growing the report / leaving target for "${tag}"`,
           );
         }
       }),
@@ -695,7 +695,7 @@ describe('bug hunt #2 / FOURTH exploration (seed 26004) — corrupt-after-edit +
           const fix = repairToFixpoint(inj.project);
           if (fix.honestyViolated) {
             throw new Error(
-              `applyRepairChecked reported resolved:true while growing/leaving target (post-edit "${tag}")`,
+              `repairAndRecheck reported resolved:true while growing/leaving target (post-edit "${tag}")`,
             );
           }
           if (!fix.converged) {

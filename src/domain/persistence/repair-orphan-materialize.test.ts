@@ -28,7 +28,8 @@ import { resolveAt } from '../anchor-series';
 import { withAttributes, type Feature } from '../feature';
 import { createBasicAttributes } from '../attributes';
 
-import { applyRepairChecked, applyRepairWithReport, repairOptionsFor, REPAIR_OPTION } from './repair';
+import { applyRepairWithReport, repairOptionsFor, REPAIR_OPTION } from './repair';
+import { repairAndRecheck } from './fixtures-repair';
 import type { DomainProject, FeatureHistory } from './serialize';
 
 const CAL = getCalendar('gregorian');
@@ -82,7 +83,7 @@ describe('孤立した歴史の修復 — 既定は「起こして残す」', ()
     const project = orphanProject();
     const inc = orphanInc(project);
     const defaultOption = repairOptionsFor(inc)[0]!;
-    const applied = applyRepairChecked(project, inc, defaultOption.id, CAL);
+    const applied = repairAndRecheck(project, inc, defaultOption.id, CAL);
     expect(applied.resolved).toBe(true);
     expect(applied.remaining.inconsistencies).toEqual([]);
 
@@ -106,7 +107,7 @@ describe('孤立した歴史の修復 — 既定は「起こして残す」', ()
   it('起こした系列は写し元の歴史の位置に置かれる（後ろの歴史より前）', () => {
     const project = orphanProject();
     const inc = orphanInc(project);
-    const applied = applyRepairChecked(project, inc, REPAIR_OPTION.MaterializeOrphanHistory, CAL);
+    const applied = repairAndRecheck(project, inc, REPAIR_OPTION.MaterializeOrphanHistory, CAL);
     expect(applied.project.histories.map((h) => h.featureId)).toEqual([
       fid('a'),
       fid('b'),
@@ -152,7 +153,7 @@ describe('食い違う頂点を揃える修復 — 使われている版を正�
       (i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence,
     );
     expect(inc).toBeDefined();
-    const applied = applyRepairChecked(project, inc!, REPAIR_OPTION.ReconcileVertexCoordinate, CAL);
+    const applied = repairAndRecheck(project, inc!, REPAIR_OPTION.ReconcileVertexCoordinate, CAL);
     expect(applied.resolved).toBe(true);
     // a が使っている座標が正になり、紛れ込みの方がそれに揃う。
     for (const h of applied.project.histories) {
@@ -208,7 +209,7 @@ describe('孤立した歴史の修復 — 持ち主の居る同じ id の歴史�
   it('「捨てる」は孤立した方だけを落とし、持ち主の居る P は残る', () => {
     const project = duplicateWithOrphanProject();
     const inc = orphanInc(project);
-    const applied = applyRepairChecked(project, inc, REPAIR_OPTION.DropOrphanHistory, CAL);
+    const applied = repairAndRecheck(project, inc, REPAIR_OPTION.DropOrphanHistory, CAL);
     // P は地物として残る（以前は持ち主 id が一致する歴史を全部落としたので P ごと消えた）。
     expect(presentAnywhere(applied.project, 'P')).toBe(true);
     expect(applied.project.histories).toHaveLength(1);
@@ -224,7 +225,7 @@ describe('孤立した歴史の修復 — 持ち主の居る同じ id の歴史�
     const inc = orphanInc(project);
     const defaultOption = repairOptionsFor(inc)[0]!;
     expect(defaultOption.id).toBe(REPAIR_OPTION.MaterializeOrphanHistory);
-    const applied = applyRepairChecked(project, inc, defaultOption.id, CAL);
+    const applied = repairAndRecheck(project, inc, defaultOption.id, CAL);
     expect(presentAnywhere(applied.project, 'P')).toBe(true);
     // c は失われず、自分の系列を持つ（以前は最初の同 id 歴史＝持ち主の居る方の居候を
     // 数えていたので、c を起こさないまま孤立した歴史ごと落としていた）。

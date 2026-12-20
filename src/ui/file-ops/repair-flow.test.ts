@@ -4,18 +4,26 @@ import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
-import { createPointFeature } from '../../domain/feature';
+import { createAggregateFeature, createPointFeature, type Feature } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asVertexId } from '../../domain/ids';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import {
+  INCONSISTENCY,
+  NEVER_EXISTS_DETAIL,
   REPAIR_OPTION,
   checkConsistency,
   type ConsistencyReport,
   type DomainProject,
   type FeatureHistory,
 } from '../../domain/persistence/index';
+import {
+  DEFAULT_BASEMAP,
+  DEFAULT_SETTINGS,
+  singleAnchorHistory,
+  squareLeaf,
+} from '../../domain/persistence/fixtures';
 
 import {
   EMPTY_REPAIR_CHOICES,
@@ -132,5 +140,51 @@ describe('applyChosenRepairs (教訓 5.22 / 受け入れ基準 3)', () => {
       // The input project was never mutated (教訓 5.22).
       expect(checkConsistency(project, CAL).ok).toBe(false);
     }
+  });
+});
+
+// 修復が狙った行を消しても、新しい食い違いを作ったなら「直った」と言わない（受け入れ基準 5）。
+// 集約地物のただ 1 つの下位領域が頂点を欠いていて、その下位領域を除外すると、集約地物はどの年にも
+// 存在しなくなる（修復の前には無かった行）。
+describe('applyChosenRepairs — a repair that manufactures a NEW inconsistency is not Applied', () => {
+  function aggregateWithMissingVertexChild(): DomainProject {
+    const child = squareLeaf('bh-child', '子', 0, 0);
+    const childFeature = { ...child.feature, parentId: asFeatureId('bh-agg') } as Feature;
+    const agg = createAggregateFeature(
+      asFeatureId('bh-agg'),
+      createBasicAttributes('連邦', 0, 100),
+      COLOR,
+      [asFeatureId('bh-child')],
+    );
+    // 下位領域は自分の歴史の錨に置く（置き場は 1 通り）。4 つの頂点のうち 3 つだけを持つ → 「頂点が見つからない」行。
+    return {
+      histories: [
+        singleAnchorHistory('bh-agg', [agg], createVertexStore([])),
+        singleAnchorHistory('bh-child', [childFeature], createVertexStore(child.vertices.slice(0, 3))),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+  }
+
+  it('dropping the sole child leaves the aggregate never existing → Unresolved, with the new row', () => {
+    const project = aggregateWithMissingVertexChild();
+    const report = checkConsistency(project, CAL);
+    // 前提: 修復の前は頂点の欠けだけで、集約地物の行は無い。
+    expect(report.inconsistencies.map((i) => i.kind)).toEqual([INCONSISTENCY.MissingVertexReference]);
+    const rows = buildRepairRows(report);
+    const choices = setRepairChoice(EMPTY_REPAIR_CHOICES, rows[0]!.index, REPAIR_OPTION.DropFeatureWithMissingVertex);
+
+    const result = applyChosenRepairs(project, rows, choices, CAL);
+
+    expect(result.outcome).toBe(REPAIR_OUTCOME.Unresolved);
+    if (result.outcome !== REPAIR_OUTCOME.Unresolved) return;
+    const remaining = result.remaining.inconsistencies;
+    expect(remaining.some((i) => i.kind === INCONSISTENCY.MissingVertexReference)).toBe(false);
+    expect(
+      remaining.some(
+        (i) => i.kind === INCONSISTENCY.ShapePreservation && i.detail === NEVER_EXISTS_DETAIL.Aggregate,
+      ),
+    ).toBe(true);
   });
 });

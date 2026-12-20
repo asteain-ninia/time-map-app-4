@@ -116,11 +116,11 @@ export function createLiveSelectionPort(
       // PointerUp: a rubber-band resolves the vertices inside through the injected
       // resolver (FR-80 range select); a click never reaches the rectangle branch.
       const up = reduceSelection(
-        down.state,
+        down,
         { kind: SELECTION_EVENT.PointerUp, at: releaseAt },
         rectangle === undefined ? {} : { rectangle },
       );
-      seam.restoreSelection(up.state);
+      seam.restoreSelection(up);
     },
     cancel(): void {
       // Abandoned gesture: drop the captured press, change nothing (教訓 5.2).

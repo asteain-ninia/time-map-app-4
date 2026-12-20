@@ -579,7 +579,7 @@ describe('createSeriesResolver は resolveAt と同じ錨を返す（B177）', (
 // MUST pick the SAME entry at the tie time — otherwise the snapshot inspected
 // during detection differs from the one that survives repair, surfacing a
 // spurious "new" overlap/topology inconsistency that blocks the TimeConflict
-// repair in applyRepairChecked. normalizeSeries keeps the LAST entry for a
+// repair's re-check. normalizeSeries keeps the LAST entry for a
 // duplicate start; resolveAt must agree (LAST wins), not pick the FIRST.
 describe('resolveAt vs normalizeSeries on duplicate starts (bughunt2 parity)', () => {
   it('resolveAt picks the LAST entry for a tie, matching normalizeSeries collapse', () => {

@@ -77,7 +77,6 @@ export {
   moveFeatureVertices,
   moveVertexSet,
   moveDraggedVertexSet,
-  moveVertexTo,
   planAggregateMove,
   type AggregateMovePlan,
 } from './move';

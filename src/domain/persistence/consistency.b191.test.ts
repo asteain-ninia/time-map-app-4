@@ -28,7 +28,8 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { checkConsistency, NEVER_EXISTS_DETAIL, type Inconsistency } from './consistency';
-import { applyRepairChecked, REPAIR_OPTION, repairOptionsFor, repairOptionsInContext } from './repair';
+import { REPAIR_OPTION, repairOptionsFor, repairOptionsInContext } from './repair';
+import { repairAndRecheck } from './fixtures-repair';
 import { checkBeforeSave, PRE_SAVE_PROBLEM } from './pre-save';
 import type { DomainProject, FeatureHistory } from './serialize';
 
@@ -173,7 +174,7 @@ describe('読み込みの修復（B191-2）', () => {
     const root = project([history('C', [[1100, null, c.feature, c.vertices]])]);
     const row = rowOf(root, 'dangling-parent');
     expect(repairOptionsFor(row).map((o) => o.id)).toEqual([REPAIR_OPTION.DetachToTopLevel, REPAIR_OPTION.DropTopologyFeature]);
-    const done = applyRepairChecked(root, row, REPAIR_OPTION.DetachToTopLevel, calendar);
+    const done = repairAndRecheck(root, row, REPAIR_OPTION.DetachToTopLevel, calendar);
     expect(done.resolved).toBe(true);
     expect(done.remaining.inconsistencies).toEqual([]);
   });

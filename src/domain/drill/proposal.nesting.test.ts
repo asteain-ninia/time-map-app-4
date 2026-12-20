@@ -14,10 +14,10 @@ import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, RING_KIND } from '../ring';
 import { validateRingHierarchy } from '../ring-hierarchy';
+import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
-import { executeDrill } from './drill-geometry';
+import { DRILL_STATUS, drillRegion } from './drill';
 import { freshIdPorts } from './fixtures';
-import { assembleDrillProposal } from './proposal';
 
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const c = createCoordinate;
@@ -61,16 +61,16 @@ describe('assembleDrillProposal の輪の入れ子（B109）', () => {
     );
     const store = createVertexStore(vertices);
     // 別の所へ 2 × 2 の穴をあける（4）。
-    const geometry = executeDrill(target, store, [c(10, 10), c(12, 10), c(12, 12), c(10, 12)]);
-    if (geometry === undefined) throw new Error('穴あけが断られた');
-
-    const proposal = assembleDrillProposal({
+    const drilled = drillRegion({
       target,
       store,
-      geometry,
+      region: [c(10, 10), c(12, 10), c(12, 12), c(10, 12)],
+      editBaseTime: timePointYear(0),
       newProperties: { attributes: createBasicAttributes('N', 0, 0), color: COLOR },
       ids: freshIdPorts(),
     });
+    if (drilled.status !== DRILL_STATUS.Drilled) throw new Error('穴あけが断られた');
+    const { proposal } = drilled;
 
     const after = proposal.holedShape;
     expect(after.rings.filter((r) => r.kind === RING_KIND.Territory)).toHaveLength(1);

@@ -31,7 +31,8 @@ import { applyAddProposal } from '../editing/apply-proposal';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { projectsEqual } from './serialize';
 import { checkConsistency, INCONSISTENCY, type Inconsistency } from './consistency';
-import { applyRepair, applyRepairChecked, repairOptionsFor, REPAIR_OPTION } from './repair';
+import { applyRepair, repairOptionsFor, REPAIR_OPTION } from './repair';
+import { repairAndRecheck } from './fixtures-repair';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -198,7 +199,7 @@ describe('FR-37 直轄領 materialisation repair — single anchor', () => {
     ]);
 
     const inc = shapeInc(project, 'leaf-with-children');
-    const applied = applyRepairChecked(project, inc, REPAIR_OPTION.MaterializeDirectDomain, CAL);
+    const applied = repairAndRecheck(project, inc, REPAIR_OPTION.MaterializeDirectDomain, CAL);
     expect(applied.resolved).toBe(true);
     expect(applied.remaining.inconsistencies).toHaveLength(0);
     expect(checkConsistency(applied.project, CAL).inconsistencies).toHaveLength(0);
@@ -375,7 +376,7 @@ describe('FR-37 直轄領 materialisation repair — multi-anchor (FR-55)', () =
     expect(lwc.length).toBe(2);
 
     // ONE repair call (targeting the first slice) canonicalises ALL of L's anchors.
-    const applied = applyRepairChecked(project, lwc[0]!, REPAIR_OPTION.MaterializeDirectDomain, CAL);
+    const applied = repairAndRecheck(project, lwc[0]!, REPAIR_OPTION.MaterializeDirectDomain, CAL);
     expect(applied.resolved).toBe(true);
     expect(checkConsistency(applied.project, CAL).inconsistencies).toHaveLength(0);
 
