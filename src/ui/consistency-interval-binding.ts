@@ -3,6 +3,7 @@
 
 import {
   PROCESS_STATUS,
+  REJECTION_KIND,
   type ConsistencyPorts,
   type EditProposal,
   type ProcessResult,
@@ -21,11 +22,12 @@ import {
   deleteAnchor,
   effectiveEnd,
   type AnchorSeries,
+  type AnchorEntry,
   type SeriesResult,
   resolveAt,
 } from '../domain/anchor-series';
 import type { AnchorIntervalEditIntent, IntervalRejectReason } from './property/index';
-import { ANCHOR_INTERVAL_OP } from './property/index';
+import { ANCHOR_INTERVAL_OP, PROPERTY_STRINGS } from './property/index';
 import {
   editFeatureInterval,
   endRunAt,
@@ -155,6 +157,18 @@ export function previewAnchorIntervalForRoot(
   return editIntervalState(root, intent);
 }
 
+/** 移動元のほかに、移動先ちょうどにある自分の錨（B411）。 */
+export function anchorStartReplacement(
+  root: DomainRoot,
+  intent: Extract<AnchorIntervalEditIntent, { op: typeof ANCHOR_INTERVAL_OP.ChangeStart }>,
+): { readonly source: AnchorEntry; readonly destination: AnchorEntry } | null {
+  const series = root.histories.find((h) => h.featureId === intent.featureId)?.series;
+  const source = series?.entries.find((entry) => entry.anchor.id === intent.anchorId);
+  const destination = series?.entries.find((entry) =>
+    entry.anchor.id !== intent.anchorId && compareTime(entry.start, intent.newStart, calendar) === 0);
+  return source === undefined || destination === undefined ? null : { source, destination };
+}
+
 /** 存続期間の編集を当てた根（記録はしない）。組み立てと確定の手続きが同じ 1 本を通る。 */
 function editIntervalState(
   root: DomainRoot,
@@ -181,6 +195,20 @@ function editIntervalState(
       if (refusal === 'endHereNoSurvivingPeriod') return { ok: false, reason: { code: refusal } };
     }
   }
+  let approvedReplacementSource: AnchorId | undefined;
+  if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart && intent.approvedReplacement !== undefined) {
+    const replacement = anchorStartReplacement(root, intent);
+    if (replacement === null || replacement.destination.anchor.id !== intent.approvedReplacement) {
+      return { ok: false, reason: { code: 'anchorNotFound', id: intent.approvedReplacement } };
+    }
+    const { source, destination } = replacement;
+    const record = (entry: AnchorEntry): readonly FeatureHistory[] => [{
+      featureId: intent.featureId, series: { entries: [{ ...entry, start: destination.start }] },
+    }];
+    if (!sameRecords({ ...root, histories: record(destination) }, record(source))) {
+      approvedReplacementSource = source.anchor.id;
+    }
+  }
   const edited = editFeatureInterval(
     root.histories,
     intent.featureId,
@@ -188,7 +216,7 @@ function editIntervalState(
     calendar,
     // 延ばした期間を末端地物にするときの頂点・輪の採番で、吸着の書き置きが指す頂点 id も避ける（記録には無い id。
     // 同じ id を別の頂点に振ると、書き置きがその頂点を指してしまう。B213。B74 の審査）。
-    { avoidIds: collectRawIds(root) },
+    { avoidIds: collectRawIds(root), ...(approvedReplacementSource === undefined ? {} : { approvedReplacementSource }) },
   );
   if (!edited.ok) {
     return { ok: false, reason: edited.reason ?? { code: 'anchorNotFound', id: intent.anchorId } };
@@ -842,7 +870,19 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         detector,
         stopFor(proposal),
       );
-      return (resolutions) => withIntervalText(apply(resolutions), proposal.snapshot.intent.op);
+      const { intent, base } = proposal.snapshot;
+      return (resolutions): ProcessResult<DomainRoot> => {
+        // 置き換えの承認は、確認した記録にだけ効く。重なりの板からも、別の根に組み直して進めない。
+        if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart && intent.approvedReplacement !== undefined &&
+            access.getRoot() !== base) {
+          return {
+            status: PROCESS_STATUS.Rejected,
+            kind: REJECTION_KIND.ConstraintViolation,
+            message: PROPERTY_STRINGS.draftDiscardChangedContext,
+          };
+        }
+        return withIntervalText(apply(resolutions), intent.op);
+      };
     },
   };
 }

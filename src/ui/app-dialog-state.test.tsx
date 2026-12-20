@@ -3957,3 +3957,36 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
     expect(featureByIdAt(app.store.getState().domain, timePointYear(1150), fid('g'))).toBeUndefined();
   });
 });
+
+
+it.each(['stale', 'source'] as const)('B411: 確認中の文脈と素性の入力を守る (%s)', async (mode) => {
+  const { b411Project } = await import('./fixtures-anchor-replacement');
+  const app = await mount(b411Project());
+  await startEditing(app, 1600, 'B');
+  await draftName(app);
+  const before = app.store.getState().domain;
+  const source = before.histories.find(h => h.featureId === fid('B'))!.series.entries.find(e => e.start.year === 1500)!.anchor.id;
+  await app.click('anchor-section-summary');
+  await app.click(`anchor-interval-summary-${source}`);
+  act(() => {
+    fireEvent.change(screen.getByTestId(`anchor-interval-start-${source}-year`), { target: { value: '2500' } });
+  });
+  await app.click(`anchor-interval-start-${source}-confirm`);
+  expect(app.has('anchor-replace-impact')).toBe(true);
+  if (mode === 'stale') {
+    // 外から時刻が動いた場合をモデル化する。板は通常のポインタ・打鍵を止める。
+    act(() => app.store.setState({ currentTime: timePointYear(1601) }));
+    await app.flush();
+  }
+  await app.click('anchor-replace-impact-confirm');
+  if (mode === 'stale') {
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.text('app-can-undo')).toBe('0');
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+  } else {
+    expect(app.store.getState().domain).not.toBe(before);
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(2500), fid('B'))?.parentId).toBeUndefined();
+    expect(app.has('draft-discard-confirm')).toBe(true);
+  }
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+});

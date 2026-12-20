@@ -436,3 +436,22 @@ function renameAt(root: DomainRoot, id: string, year: number, name: string): Dom
     ),
   };
 }
+
+it('B411: 置き換え承認後も、所属の整合性を守る', () => {
+  let root = reparent(reparent(tiles(['A', 'B', 'C', 'D', 'E', 'F']), 'B', 'E', 2500), 'F', 'B', 1500);
+  const moving = anchorIdOf(root, 'B', 1500);
+  const occupied = anchorIdOf(root, 'B', 2500);
+  const intent = { ...buildChangeStartIntent(fid('B'), moving, Y(2500)), approvedReplacement: occupied };
+  const before = root;
+  root = commitInterval(root, intent);
+  expect(featuresAt(root, Y(2500)).find((f) => f.id === fid('B'))?.parentId).toBeUndefined();
+  expect(lookAt(root, 'B', 1700).kind).toBe(FEATURE_KIND.Aggregate);
+  expect(root.histories.find((h) => h.featureId === fid('B'))?.series.entries.some(e => e.anchor.id === occupied)).toBe(false);
+  expect(complaints(root)).toEqual([]);
+  const live = createLiveIntervalBinding(access(before)).start(intent);
+  if (!live.ok || live.result.status !== PROCESS_STATUS.Committed) throw new Error('not committed');
+  expect(projectsEqual(live.result.command.undo(live.result.state).state, before)).toBe(true);
+  root = reparent(root, 'F', 'D', 3000);
+  root = reparent(root, 'F', 'C', 1500);
+  expect(complaints(root)).toEqual([]);
+});

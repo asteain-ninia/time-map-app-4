@@ -51,6 +51,8 @@ import {
 } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import {
+  ANCHOR_INTERVAL_OP,
+  PROPERTY_STRINGS,
   buildChangeStartIntent,
   buildDeleteAnchorIntent,
   buildEndHereIntent,
@@ -302,6 +304,40 @@ describe('存続期間の編集は、後の年の重なりで板を出す（B131
       expect(yearsOf(result.conflicts[0]!.slices)).toEqual(form.years);
     });
   }
+
+  it('B411: 重なりを解く前に置き換え先が同じ ID のまま変わったら拒み、元の根なら審査を続ける', () => {
+    const makeRoot = (width: number): DomainRoot => project([
+      history('A', [
+        { year: 1100, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, width, 0, 10)) },
+        { year: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) },
+      ]),
+      history('B', [{ year: 1100, end: 1400, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
+    ]);
+    const root = makeRoot(4);
+    expect(loadIssues(root)).toEqual([]);
+    let live = root;
+    const binding = createLiveIntervalBinding({ getRoot: () => live });
+    const begun = binding.start({
+      op: ANCHOR_INTERVAL_OP.ChangeStart,
+      featureId: asFeatureId('A'),
+      anchorId: anchorOf('A', 1500),
+      newStart: timePointYear(1100),
+      approvedReplacement: anchorOf('A', 1100),
+    });
+    if (!begun.ok || begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error('板が出ない');
+    expect(binding.applyResolutionsFor(begun.proposal)([])).toMatchObject({
+      status: PROCESS_STATUS.ConflictsPending, conflicts: begun.result.conflicts,
+    });
+
+    const changed = makeRoot(3);
+    expect(loadIssues(changed)).toEqual([]);
+    const apply = binding.applyResolutionsFor(begun.proposal);
+    live = changed;
+    expect(apply([])).toMatchObject({
+      status: PROCESS_STATUS.Rejected, message: PROPERTY_STRINGS.draftDiscardChangedContext,
+    });
+    expect(live).toBe(changed);
+  });
 
   /** 板で優先を選んで確定し、保存して開き直しても検査が何も言わず、取り消し 1 回で戻ることを見る。 */
   const resolveAndCheck = (
