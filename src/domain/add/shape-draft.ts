@@ -12,8 +12,7 @@
 
 import type { WorldCoordinate } from '../coordinate';
 import { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
-import { ringIsCollinear, ringSelfIntersects } from '../geometry/predicates';
-import { isOnQuantizeGrid, quantizeCoordinate } from '../geometry/quantize';
+import { ringHasNoArea, ringSelfIntersects } from '../geometry/predicates';
 import type { GeoRing } from '../geometry/types';
 
 import {
@@ -145,16 +144,15 @@ function toGeoRing(vertices: readonly PlacedVertex[]): GeoRing {
 }
 
 /**
- * 面積を囲めない形（全部の点が一直線）か。判定は `ringIsCollinear` の 1 本で、ここは渡す座標を整えるだけ。
- *
- * 目盛りの上かどうかは **保存される座標**（吸着した点は吸着先の座標）で決める。地図を 1 周送って
- * 描くと、吸着した点の置いた座標は「保存の経度 + 360」になり、足し算の丸めで目盛りから外れることが
- * ある。だから保存の座標が全部目盛りの上なら、置いた座標を目盛りへ寄せてから渡す。吸着先が目盛りの外に
- * ある古い頂点なら、保存時もその座標を使うので実座標のまま渡す。経度は作図中の連続した周のまま扱う。
+ * 面積を囲めない形（全部の点が一直線）か。座標の整え方と判定は `ringHasNoArea` の 1 本に任せる。
+ * 保存される座標は、吸着した点では吸着先の座標である（地図を 1 周送って描くと、置いた座標は
+ * 「保存の経度 + 360」になる）。経度は作図中の連続した周のまま渡す。
  */
 function faceHasNoArea(vertices: readonly PlacedVertex[], ring: GeoRing): boolean {
-  const onGrid = vertices.every((v) => isOnQuantizeGrid(v.sharedVertexCoordinate ?? v.coordinate));
-  return ringIsCollinear(onGrid ? ring.map((p) => quantizeCoordinate(p)) : ring);
+  return ringHasNoArea(
+    vertices.map((v) => v.sharedVertexCoordinate ?? v.coordinate),
+    ring,
+  );
 }
 
 /**

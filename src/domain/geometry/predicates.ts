@@ -18,7 +18,7 @@
 import { orient2d } from 'robust-predicates';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { isOnQuantizeGrid, QUANTIZE_SCALE, quantizedEqual, toCell } from './quantize';
+import { isOnQuantizeGrid, QUANTIZE_SCALE, quantizeRing, quantizedEqual, toCell } from './quantize';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from './types';
 
 // --- point-in-polygon -------------------------------------------------------
@@ -469,6 +469,24 @@ export function ringIsCollinear(ring: GeoRing): boolean {
   const b = points.find((p) => p.lon !== a.lon || p.lat !== a.lat);
   if (b === undefined) return true;
   return points.every((p) => cross(a, b, p) === 0);
+}
+
+/**
+ * 輪が面積を囲めない形（全部の点が一直線）か。**座標の整え方の決まりはこの 1 本**で、
+ * 面の追加と確定の関門の両方がここを通る（開発ガイド §5.44。写しを作らない）。
+ *
+ * 目盛りの上かどうかは **保存の座標**（`savedCoordinates`。面の追加では吸着先の座標）で決める。
+ * 測る座標（`measuredRing`）は連続の経度で、±360 の足し算の丸めで目盛りから外れることがあるため、
+ * 保存の座標が全部目盛りの上なら測る座標を目盛りへ寄せてから {@link ringIsCollinear} に渡す。
+ * 目盛りの外の点（古い頂点）を含む輪は、保存される値そのものである測る座標をそのまま渡し、
+ * 目盛りへ丸めて一直線とは言わない。
+ */
+export function ringHasNoArea(
+  savedCoordinates: readonly WorldCoordinate[],
+  measuredRing: GeoRing,
+): boolean {
+  const onGrid = savedCoordinates.every(isOnQuantizeGrid);
+  return ringIsCollinear(onGrid ? quantizeRing(measuredRing) : measuredRing);
 }
 
 /** 交わる辺の組ごとに `found` を呼ぶ。`found` が真を返したらそこで止めて真を返す。 */
