@@ -154,6 +154,7 @@ import {
   editRejectionMessage,
   isRingHierarchyRejection,
   ringHierarchyViolationsIntroduced,
+  editedShapeViolationsIntroduced,
   ringShapeViolationsIntroduced,
   tagRejectionOperation,
 } from './ring-hierarchy-gate';
@@ -1819,11 +1820,11 @@ function editPorts(
         ...broken,
       ];
     },
-    // 1 本の輪の自己交差と長さ 0 の辺（FR-32。集約地物の移動で、不動の頂点を挟んで動く頂点が向こう側へ
+    // 1 本の輪の自己交差と、輪や線の長さ 0 の辺（FR-32。集約地物の移動で、不動の頂点を挟んで動く頂点が向こう側へ
     // 越えると自己交差する）。新しくできたものだけを止める。**確定する形にだけ掛ける**（B127。所有者の
     // 決定）: 重なりの板が出る引きでは解決のあとの形を見る。共有頂点を引かれた隣の輪郭が交わる形は
     // 解決で消えることが多いので、板の前で断ると利用者は解決を選べない。解決のあとに残れば断る。
-    checkBeforeCommit: (finalState) => ringShapeViolationsIntroduced(access.getRoot(), finalState),
+    checkBeforeCommit: (finalState) => editedShapeViolationsIntroduced(access.getRoot(), finalState),
     detectSpatial: () => [],
     applyResolution: () => undefined,
     // **確定経路ごとに違う label**（増分 2）。素性欄の保存は「その年の錨を上書き」と

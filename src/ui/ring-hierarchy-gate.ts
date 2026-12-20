@@ -40,8 +40,8 @@ import type { RejectedResult } from '../domain/consistency/index';
 import type { WorldCoordinate } from '../domain/coordinate';
 import { sameRecordedShape } from '../domain/shape-record';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
-import { FEATURE_KIND, type Feature, type LeafFeature } from '../domain/feature';
-import { unwrapRingClosed } from '../domain/geo/seam';
+import { FEATURE_KIND, type Feature, type LeafFeature, type LineFeature } from '../domain/feature';
+import { samePointAcrossSeam, unwrapRingClosed } from '../domain/geo/seam';
 import { quantizeRing, ringSelfCrossingCount, ringZeroLengthEdgeCount } from '../domain/geometry/index';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
@@ -79,6 +79,7 @@ export const RING_BREAK = {
   SelfCross: 'self-cross',
   /** 1 本の輪に長さ 0 の辺ができる（FR-32）。 */
   ZeroLengthEdge: 'zero-length-edge',
+  LineZeroLengthEdge: 'line-zero-length-edge',
 } as const;
 export type RingBreak = (typeof RING_BREAK)[keyof typeof RING_BREAK];
 
@@ -123,6 +124,7 @@ const BREAK_PHRASE: Readonly<Record<RingBreak, string>> = {
   [RING_BREAK.Other]: RING_BREAK_PHRASE_TEXT.other,
   [RING_BREAK.SelfCross]: RING_BREAK_PHRASE_TEXT.selfCross,
   [RING_BREAK.ZeroLengthEdge]: RING_BREAK_PHRASE_TEXT.zeroLengthEdge,
+  [RING_BREAK.LineZeroLengthEdge]: RING_BREAK_PHRASE_TEXT.lineZeroLengthEdge,
 };
 
 /** 画面に出す文（何が起きたか → なぜか → 次に何をするか。設計書 §H.5）。 */
@@ -379,6 +381,52 @@ function isCarriedShape(
   }) ?? false;
 }
 
+/** 線を閉じずに読み、同じ辺の重複があれば本数も区別する。 */
+function* collapsedLineEdges(line: LineFeature, store: VertexStore): Iterable<string> {
+  for (let i = 1; i < line.vertexIds.length; i += 1) {
+    const a = line.vertexIds[i - 1]!;
+    const b = line.vertexIds[i]!;
+    const va = getVertex(store, a);
+    const vb = getVertex(store, b);
+    if (a === b || (va !== undefined && vb !== undefined && samePointAcrossSeam(va.coordinate, vb.coordinate))) {
+      yield JSON.stringify(a < b ? [a, b] : [b, a]);
+    }
+  }
+}
+
+/** 古い傷は残せるが、別の辺が直っても新しくつぶれた辺は通さない。 */
+function lineEdgeIntroduced(
+  line: LineFeature, store: VertexStore, history: FeatureHistory | undefined, at: TimePoint, calendar: Calendar,
+): boolean {
+  let oldCounts: Map<string, number> | undefined;
+  for (const edge of collapsedLineEdges(line, store)) {
+    if (oldCounts === undefined) {
+      oldCounts = new Map();
+      const prior = history === undefined ? undefined : resolveAt(history.series, at, calendar);
+      if (prior?.kind === 'present') {
+        const snapshot = prior.entry.anchor.snapshot;
+        const old = snapshot.features.find((f) => f.id === line.id);
+        if (old?.kind === FEATURE_KIND.Line) {
+          for (const key of collapsedLineEdges(old, snapshot.vertices)) {
+            oldCounts.set(key, (oldCounts.get(key) ?? 0) + 1);
+          }
+        }
+      }
+    }
+    const count = oldCounts.get(edge) ?? 0;
+    if (count === 0) return true;
+    oldCounts.set(edge, count - 1);
+  }
+  return false;
+}
+
+/** 頂点編集では面の輪の傷に加え、線に新しくできた長さ 0 の辺を断る（FR-32）。 */
+export function editedShapeViolationsIntroduced(
+  before: DomainProject, after: DomainProject,
+): RingHierarchyGateViolation[] {
+  return shapeViolationsIntroduced(before, after, undefined, true);
+}
+
 /**
  * `before` から `after` で、**1 本の輪の自己交差か長さ 0 の辺が新しくできた面** を返す（FR-32）。
  *
@@ -394,6 +442,12 @@ export function ringShapeViolationsIntroduced(
   after: DomainProject,
   intervalTrial?: DomainProject,
 ): RingHierarchyGateViolation[] {
+  return shapeViolationsIntroduced(before, after, intervalTrial, false);
+}
+
+function shapeViolationsIntroduced(
+  before: DomainProject, after: DomainProject, intervalTrial: DomainProject | undefined, includeLines: boolean,
+): RingHierarchyGateViolation[] {
   if (before === after) return [];
   const calendar = getCalendar(after.settings.calendarId);
   const trialById = intervalTrial === undefined ? undefined : new Map(intervalTrial.histories.map((h) => [h.featureId, h]));
@@ -403,7 +457,12 @@ export function ringShapeViolationsIntroduced(
     const at = entry.start;
     const { features, vertices } = entry.anchor.snapshot;
     for (const feature of features) {
-      if (!isLeaf(feature)) continue;
+      if (!isLeaf(feature)) {
+        if (includeLines && feature.kind === FEATURE_KIND.Line && lineEdgeIntroduced(feature, vertices, priorHistory, at, calendar)) {
+          out.push(gateViolation(feature, at, [], RING_BREAK.LineZeroLengthEdge, after.histories, calendar));
+        }
+        continue;
+      }
       const prior = priorLeafAt(priorHistory, feature.id, at, calendar);
       let breaks = introducedRingFlaw(feature, vertices, prior);
       if (breaks !== undefined && trialById !== undefined) {
@@ -577,5 +636,7 @@ export function editRejectionMessage(rejected: RejectedResult): string {
   if (first.operation === EDIT_OPERATION.ResolveInterval) {
     return RING_HIERARCHY_GATE_STRINGS.refusedInterval(phrase, where);
   }
-  return RING_HIERARCHY_GATE_STRINGS.refusedMove(phrase, where);
+  return first.breaks === RING_BREAK.LineZeroLengthEdge
+    ? RING_HIERARCHY_GATE_STRINGS.refusedLineMove(phrase, where)
+    : RING_HIERARCHY_GATE_STRINGS.refusedMove(phrase, where);
 }

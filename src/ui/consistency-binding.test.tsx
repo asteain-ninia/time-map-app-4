@@ -43,7 +43,7 @@ import type { SplitSnapshot } from '../domain/knife/index';
 import type { DrillSnapshot } from '../domain/drill/index';
 import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
-import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../domain/feature';
+import { createLeafFeature, createLineFeature, referencedVertexIds, type LeafFeature, type LineFeature } from '../domain/feature';
 import { resolveAt } from '../domain/anchor-series';
 import { getCalendar } from '../domain/time/calendar';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -2752,7 +2752,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
       createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => asVertexId(v)))]),
       parentId === undefined ? {} : { parentId: asFeatureId(parentId) },
     );
-  const historyOf = (features: readonly (LeafFeature | ReturnType<typeof createAggregateFeature>)[], vertices: readonly Vertex[]) => ({
+  const historyOf = (features: readonly (LeafFeature | LineFeature | ReturnType<typeof createAggregateFeature>)[], vertices: readonly Vertex[]) => ({
     featureId: features[0]!.id,
     series: {
       entries: [
@@ -2910,6 +2910,28 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     if (result.status !== PROCESS_STATUS.Rejected) return;
     expect(editRejectionMessage(result)).toContain(RING_BREAK_PHRASE_TEXT.zeroLengthEdge);
+  });
+
+  it.each([
+    ['継ぎ目で同じ点', [179, 180, 170], 0, -180, PROCESS_STATUS.Rejected],
+    ['継ぎ目の別の点', [179, 180, 170], 0, -179.9999999, PROCESS_STATUS.Committed],
+    ['隣でない終点と同じ点', [0, 10, 20], 0, 20, PROCESS_STATUS.Committed],
+    ['既存の長さ 0 の辺はそのまま別の頂点を動かす', [0, 10, 10], 0, 2, PROCESS_STATUS.Committed],
+    ['別の辺が直っても新しい長さ 0 の辺は断る', [0, 10, 10], 1, 0, PROCESS_STATUS.Rejected],
+  ] as const)('B420: %s', (name, lons, movedIndex, to, status) => {
+    const vertices = lons.map((lon, i) => body(`line-${i}`, lon, 0));
+    const line = createLineFeature(asFeatureId('line'), createBasicAttributes(name, 0, 9999), color,
+      vertices.map((v) => v.id));
+    const root = { ...emptyProject(), histories: [historyOf([line], vertices)] };
+    const moving = vertices[movedIndex]!;
+    const dragged = withVertexCoordinate(moving, { lon: to, lat: 0 });
+    const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
+      createEditProposal(line.id, YEAR, buildSnapshot({ feature: line, vertices: [dragged] })),
+    );
+    expect(result.status).toBe(status);
+    if (result.status === PROCESS_STATUS.Rejected) {
+      expect(editRejectionMessage(result)).toContain(RING_BREAK_PHRASE_TEXT.lineZeroLengthEdge);
+    }
   });
 
   it('もとから交差している面の名前を直すのは止めない', () => {

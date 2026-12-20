@@ -9,9 +9,10 @@ import { withAutoColorEnabled } from '../domain/attributes';
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { planEnding } from '../domain/affiliation/interval-edit';
 import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/deletion/fixtures';
-import { FEATURE_KIND, createLeafFeature } from '../domain/feature';
+import { FEATURE_KIND, createLeafFeature, createLineFeature } from '../domain/feature';
 import { asVertexId } from '../domain/ids';
 import { checkConsistency, NEVER_EXISTS_DETAIL, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
+import { createVertex } from '../domain/vertex';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
 import { createAnchorIntervalCommandForRoot, previewAnchorIntervalForRoot } from './consistency-binding';
@@ -22,7 +23,7 @@ import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
 import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { KNIFE_TOOL_TEXT } from './knife/strings';
 import { RING_EDIT_STRINGS } from './ring-edit/strings';
-import { featureByIdAt, featuresAt, leafShapeAt } from './live-lookup';
+import { featureByIdAt, featuresAt, leafShapeAt, verticesAt } from './live-lookup';
 import { anchorStartsAt } from './property/save-result';
 import { buildEndHereIntent } from './property/interval-edit';
 import { PROPERTY_STRINGS } from './property/messages';
@@ -125,6 +126,33 @@ async function startEditing(app: AppBench, year: number, selected?: string): Pro
     await app.flush();
   }
 }
+
+describe('B420: 線情報の頂点を引く', () => {
+  it('隣の頂点に重なる移動を確定せず、別の点への移動は確定する', async () => {
+    const vertices = [0, 10, 20].map((lon, i) => createVertex(asVertexId(`line-${i}`), { lon, lat: 0 }));
+    const template = leafTile('template', 0, 0, 10, 10).feature;
+    const line = createLineFeature(fid('line'), { ...template.attributes, name: '水路' }, template.color,
+      vertices.map((v) => v.id));
+    const root = {
+      ...buildEmptyProject(),
+      histories: [history('line', [{ year: 1000, features: [line], vertices }])],
+    };
+    const app = await mount(root);
+    await startEditing(app, 1150, 'line');
+    await app.click('tool-edit.vertex');
+    const { domain: before, currentTime } = app.store.getState();
+    expect(checkConsistency(before, CAL).ok).toBe(true);
+    await app.drag([0, 0], [10, 0]);
+    expect(app.text('statusbar-result')).toContain('線に長さ 0 の辺ができる');
+    expect(app.store.getState().domain).toBe(before);
+
+    await app.drag([0, 0], [6, -4]);
+    const after = app.store.getState().domain;
+    expect(verticesAt(after, currentTime).byId.get(asVertexId('line-0'))?.coordinate).toEqual({ lon: 6, lat: -4 });
+    await app.key('z', { ctrlKey: true });
+    expect(app.store.getState().domain).toBe(before);
+  });
+});
 
 async function draftName(app: AppBench): Promise<void> {
   act(() => {
