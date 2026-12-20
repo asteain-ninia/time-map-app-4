@@ -238,7 +238,7 @@ function shownName(feature: Feature): string {
 
 /** 打ちかけの下書きが捨てられそうになったときに握っておく文脈（N-04）。 */
 interface DraftOrigin {
-  readonly deselectApproval?: DeselectApproval | undefined;
+  readonly deselectApproval?: (DeselectApproval & { readonly requestedAt: TimePoint }) | undefined;
   readonly featureId: FeatureId;
   readonly anchorId: AnchorId | null;
   readonly time: TimePoint;
@@ -624,6 +624,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     }
   }
 
+  // B431: 時刻が実際に動いたら、元の時刻で頼んだ選択解除だけを取り下げる。
+  // 確認と素性の下書きは残し、ふだんの時刻移動と同じように、元へ戻るか捨てるかを選べる。
+  if (!discardedForLock && pendingDiscard?.deselectApproval !== undefined &&
+      compareNormalizedTime(pendingDiscard.deselectApproval.requestedAt, currentTime, calendar) !== 0) {
+    setPendingDiscard({ ...pendingDiscard, deselectApproval: undefined });
+  }
+
   if (!discardedForLock && pendingDiscard === null && seed.key !== editTargetKey) {
     // 編集対象そのものが変わった（別の地物・別の錨・別の年・地物が解決できなくなった）。
     if (dirty && seed.origin !== null) {
@@ -822,7 +829,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       approval.onBlocked();
       return true;
     }
-    setPendingDiscard({ ...seed.origin, deselectApproval: approval });
+    setPendingDiscard({
+      ...seed.origin,
+      deselectApproval: { ...approval, requestedAt: store.getState().currentTime },
+    });
     return true;
   };
   useEffect(() => draftStatus?.setDeselectGuard((featureId, approval) =>
