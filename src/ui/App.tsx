@@ -18,7 +18,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 
-import { resolveFocusTarget } from './map/focus-target';
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
 import { TOOL_ID, isAddTool, isSelectTool } from './shell/tools';
@@ -107,20 +106,12 @@ import {
 } from './file-ops/index';
 import type { ZoomRange } from '../render/camera';
 
-import {
-  AddToolController,
-  type AddToolControllerProps,
-  type AddDrawSink,
-  type ScreenToWorld,
+import type {
+  AddDrawSink,
+  ScreenToWorld,
 } from './add/AddToolController';
-import {
-  isFaceFeature,
-  parentCandidates as buildParentCandidates,
-  type ParentCandidate,
-} from '../domain/add/index';
 import type { AddHostPorts } from './add/host-ports';
 import { AddDraftStore } from './add/add-draft-store';
-import { createAddSnapPorts } from './add/snap-ports';
 import { ADD_STRINGS } from './add/strings';
 import { ToolOptionBar } from './shell/ToolOptionBar';
 import type { Camera as RenderCameraInput, Viewport } from '../render';
@@ -270,8 +261,6 @@ import { ESCAPE_STEP, escapeHasWork, nextEscapeStep } from './shell/escape-ladde
 import { useTextFocused } from './shell/useTextFocused';
 import { SidebarFocusStore } from './shell/sidebar-focus';
 import {
-  LongitudeShiftControl,
-  GlobalDepthControl,
   GridToggleControl,
   type MapCameraInput,
 } from './map/index';
@@ -299,7 +288,6 @@ import { mergeLaterAnchorLines } from './merge/merge-later-anchors-notice';
 import { reparentCarryNotice, reparentCycleNotice } from './reparent/carry-notice';
 import { endHereSurvivalRefusal, planEnding, type CascadedEnd } from '../domain/affiliation/interval-edit';
 import { deletionStateFromHistories, describeDeletionImpact } from '../domain/deletion/index';
-import { maxDerivedDepth } from '../domain/hierarchy/depth';
 import { FEATURE_KIND, featureDisplayName } from '../domain/feature';
 import { reportVertexCarryForward } from '../domain/editing/apply-proposal';
 import { compare as compareTimePoints } from '../domain/time/normalized';
@@ -385,11 +373,6 @@ import { createMountInput } from './map/mount/input';
 import { createMountObservation } from './map/mount/observation';
 import { createMountRender } from './map/mount/render';
 import type { MountTransients } from './map/mount/shared';
-import {
-  applyLongitudeShift,
-  centerLonForPreset,
-  type CenterLonPreset,
-} from '../domain/basemap/index';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
   createSharedIdMint,
@@ -446,6 +429,9 @@ import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/i
 import type { DrillEditProposal } from '../domain/drill/index';
 import type { MergeProposal } from '../domain/merge/index';
 import type { AffiliationSnapshot } from '../domain/editing/apply-affiliation-proposal';
+import { AddToolControllerWithParents } from './add/AddToolControllerWithParents';
+import { LongitudeShiftPanel } from './map/LongitudeShiftPanel';
+import { GlobalDepthPanel } from './map/GlobalDepthPanel';
 
 // The domain truth root is U14's persistence {@link DomainProject} (histories +
 // settings + base-map). U39 wires file-ops to load / save / repair it; the shell
@@ -5913,84 +5899,6 @@ function EndHereResultCleanup({ store, resultRef }: {
 }
 
 /**
- * Mount {@link AddToolController} with the live FACE parent candidates (FR-77 親面).
- * The candidate list is the FACES present at the current timeline instant — derived
- * from the SAME `featuresAt` resolution the renderer / hit-test use (単一真実源, 教訓
- * 5.3 / 5.29), so the 親選択 offers exactly the faces the user currently sees. It is
- * recomputed reactively on every domain / time change (a time change can drop a
- * covering parent — the controller's `revalidateParentSelection` then clears a stale
- * choice, 教訓 5.5). Without this wiring the 親選択 dropdown only ever showed 親なし
- * and no hierarchy (=集約表示) could ever be built through the live UI.
- */
-function AddToolControllerWithParents(
-  props: Omit<
-    AddToolControllerProps<DomainRoot>,
-    | 'parentCandidates'
-    | 'resolveProximity'
-    | 'terminalAt'
-    | 'vertexBodyOf'
-    | 'featureNameOf'
-    | 'facesContaining'
-  > & {
-    readonly readCamera: () => {
-      readonly camera: RenderCameraInput;
-      readonly viewport: Viewport;
-    } | null;
-  },
-): JSX.Element {
-  const domain = useStore(props.store, (s) => s.domain);
-  const currentTime = useStore(props.store, (s) => s.currentTime);
-  // The faces present at the current time, as 親候補 (FR-77). `featuresAt` is the
-  // already-present-at-time set, so the existence predicate is simply membership —
-  // never re-resolved here (the domain `parentCandidates` filters to face kind).
-  const candidates: readonly ParentCandidate[] = useMemo(() => {
-    const present = featuresAt(domain, currentTime);
-    const presentIds = new Set(present.filter(isFaceFeature).map((f) => f.id));
-    return buildParentCandidates(present, (id) => presentIds.has(id));
-  }, [domain, currentTime]);
-
-  // C1 の配線（増分 3）: 吸着と FR-29 の関門の供給元。**ここが「実装コードに 1 つも
-  // 無い」と現状分析が書いた口である。** 中身は既にある当たり判定 2 本を呼ぶだけで、
-  // 新しい判定は書かない（`ui/add/snap-ports.ts`）。
-  //
-  // 世界はポートの中で **呼ばれるたびに読み直す**（`store.getState()`）。React の
-  // 依存で作り直す形にすると、下書き中に時刻や表示条件が変わったときに古い写しへ
-  // 吸着し続ける（教訓 5.3 / 5.5）。ポート自身は store 参照だけに依存するので同一性が
-  // 安定し、`useAddTool` の useCallback が毎レンダー作り直されることもない。
-  const { store } = props;
-  const readCamera = props.readCamera;
-  const snapPorts = useMemo(
-    () =>
-      createAddSnapPorts({
-        readContext: () => {
-          const s = store.getState();
-          return {
-            root: s.domain as DomainProject,
-            time: s.currentTime,
-            displayControl: s.displayControl,
-            filter: s.filter,
-            snap: s.snapSettings,
-          };
-        },
-        readCamera,
-      }),
-    [store, readCamera],
-  );
-
-  return (
-    <AddToolController<DomainRoot>
-      {...props}
-      parentCandidates={candidates}
-      resolveProximity={snapPorts.resolveProximity}
-      terminalAt={snapPorts.terminalAt}
-      vertexBodyOf={snapPorts.vertexBodyOf}
-      featureNameOf={snapPorts.featureNameOf}
-      facesContaining={snapPorts.facesContaining}
-    />
-  );
-}
-
-/**
  * A hidden marker reflecting the live selection's active feature id for回帰観点
  * E2E observability (教訓 5.11). It is a pure mirror of the store — no truth lives
  * here. Empty string when nothing is selected.
@@ -6050,175 +5958,6 @@ function SessionModeMarker(props: {
         {activeTool ?? ''}
       </span>
     </>
-  );
-}
-
-/**
- * FR-12 経度シフト panel: mounts the U18 {@link LongitudeShiftControl} bound to the
- * LIVE session store + the renderer camera (教訓 5.7 合成ルートの結線漏れ).
- *
- * The readout subscribes to the store's top-level `centerLon` truth (the SAME
- * value publishCameraHooks mirrors from every live render-camera change), so it
- * tracks pans / wheels / shifts / presets from one source (単一真実源, 技術方針 2.5).
- *
- * A shift / preset is applied by reading the LIVE renderer camera and writing a NEW
- * camera with the recomputed centerLon back through `writeCamera` — the SAME camera
- * the U40 pan/wheel path writes, so there is no second camera/longitude truth (教訓
- * 5.29). The zoom is applied EXACTLY once, inside `applyLongitudeShift` against the
- * live camera zoom; the widget reports a RAW shift操作量 and never sees zoom, so the
- * factor can never double-apply (教訓 5.16). Before the map mounts the renderer ref
- * is null and the handlers are honest no-ops (the widget still renders the readout).
- */
-function LongitudeShiftPanel(props: {
-  readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
-  readonly rendererRef: React.MutableRefObject<AddHostPorts | null>;
-}): JSX.Element {
-  const { store, rendererRef } = props;
-  const centerLon = useStore(store, (s) => s.centerLon);
-
-  const onShift = useCallback(
-    (shift: number): void => {
-      const ports = rendererRef.current;
-      if (ports === null) return;
-      const { camera } = ports.readCamera();
-      // Zoom applied ONCE in the domain (教訓 5.16); the continuous center stays a
-      // scalar (FR-07, folding only at display time).
-      const nextLon = applyLongitudeShift(camera.centerLon, shift, camera.zoom);
-      ports.writeCamera({ ...camera, centerLon: nextLon });
-    },
-    [rendererRef],
-  );
-
-  const onPreset = useCallback(
-    (preset: CenterLonPreset): void => {
-      const ports = rendererRef.current;
-      if (ports === null) return;
-      const { camera } = ports.readCamera();
-      ports.writeCamera({ ...camera, centerLon: centerLonForPreset(preset) });
-    },
-    [rendererRef],
-  );
-
-  // HB3-1 (裁定 2026-08-06): absolute longitude jump. The widget passes a value the
-  // domain already parsed/folded (`parseAbsoluteCenterLon`), so this writes it
-  // verbatim through the SAME camera path as a preset (単一真実源, 教訓 5.29).
-  const onSetCenter = useCallback(
-    (nextCenterLon: number): void => {
-      const ports = rendererRef.current;
-      if (ports === null) return;
-      const { camera } = ports.readCamera();
-      ports.writeCamera({ ...camera, centerLon: nextCenterLon });
-    },
-    [rendererRef],
-  );
-
-  return (
-    <LongitudeShiftControl
-      centerLon={centerLon}
-      onShift={onShift}
-      onPreset={onPreset}
-      onSetCenter={onSetCenter}
-    />
-  );
-}
-
-/**
- * FR-42 / FR-43 表示階層レベル (深度) panel: mounts the U34 {@link GlobalDepthControl}
- * bound to the LIVE session store's displayControl slice (教訓 5.7 合成ルートの結線漏れ
- * — the store's setGlobalDepth / setDisplayFocus / setFocusDepth / setFocusEmphasize /
- * clearDisplayFocus and resolveDisplayFor were all implemented; only this UI was
- * missing, exactly like FR-12 経度シフト once was).
- *
- * The truth is the store's `displayControl` (グローバル深度 N + 個別フォーカス M); the
- * widget renders it and reports intent through the SAME store actions the display
- * resolution reads (単一真実源, 教訓 5.29). A depth/focus write swaps `displayControl`
- * wholesale, which the render subscription already redraws on (App line「s.displayControl
- * === prevDisplay」guard) and buildCommittedFeatures re-derives from, so a slider move
- * rolls features up / expands them with no second pipeline. FR-42 非干渉: this axis
- * never touches mode/tool/selection.
- *
- * The slider's upper bound is the LIVE forest's max derivable depth (U08
- * maxDerivedDepth over the area features effective now), so it reflects the actual
- * hierarchy; 個別フォーカス targets the current selection (FR-43「選択中地物」).
- */
-function GlobalDepthPanel(props: {
-  readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
-}): JSX.Element {
-  const { store } = props;
-  const displayControl = useStore(store, (s) => s.displayControl);
-  const domain = useStore(store, (s) => s.domain);
-  const currentTime = useStore(store, (s) => s.currentTime);
-  const activeFeature = useStore(store, (s) => s.activeFeature);
-
-  // The slider's upper bound: the maximum derivable depth over the LIVE area forest at
-  // the current time (FR-42 / FR-38). Memoized on (domain, currentTime) — a structural
-  // or time change re-derives it; a pure depth/focus change does not (教訓 5.3).
-  const maxDepth = useMemo(() => {
-    const areas = featuresAt(domain, currentTime).filter(
-      (f) => f.kind === FEATURE_KIND.Leaf || f.kind === FEATURE_KIND.Aggregate,
-    );
-    return maxDerivedDepth(buildForest(areas));
-  }, [domain, currentTime]);
-
-  // The focus target's short label (name→id fallback), or null when nothing is selected.
-  const focusTarget = useMemo(
-    () =>
-      resolveFocusTarget(
-        activeFeature === null ? null : (activeFeature as unknown as string),
-        activeFeature === null ? [] : featuresAt(domain, currentTime),
-      ),
-    [activeFeature, domain, currentTime],
-  );
-
-  const onGlobalDepth = useCallback(
-    (depth: number): void => {
-      store.getState().setGlobalDepth(depth);
-    },
-    [store],
-  );
-  // Apply 個別フォーカス onto the selected feature: deep-dive its 縦方向領域 at the
-  // current per-focus depth M AND emphasize it (FR-43 / FR-82). The user can then
-  // toggle emphasis / adjust M / clear. Reads the live selection fresh (教訓 5.6).
-  const onApplyFocus = useCallback((): void => {
-    const s = store.getState();
-    if (s.activeFeature === null) return;
-    s.setDisplayFocus({
-      originId: s.activeFeature,
-      depth: s.displayControl.focus.depth,
-      emphasize: true,
-    });
-  }, [store]);
-  const onFocusDepth = useCallback(
-    (depth: number): void => {
-      store.getState().setFocusDepth(depth);
-    },
-    [store],
-  );
-  const onEmphasize = useCallback(
-    (on: boolean): void => {
-      store.getState().setFocusEmphasize(on);
-    },
-    [store],
-  );
-  const onClearFocus = useCallback((): void => {
-    store.getState().clearDisplayFocus();
-  }, [store]);
-
-  return (
-    <GlobalDepthControl
-      globalDepth={displayControl.globalDepth}
-      maxDepth={maxDepth}
-      onGlobalDepth={onGlobalDepth}
-      activeFeatureLabel={focusTarget.label}
-      activeFeatureAbsent={focusTarget.absent}
-      focusActive={displayControl.focus.originId !== null}
-      focusDepth={displayControl.focus.depth}
-      focusEmphasize={displayControl.focus.emphasize}
-      onApplyFocus={onApplyFocus}
-      onFocusDepth={onFocusDepth}
-      onEmphasize={onEmphasize}
-      onClearFocus={onClearFocus}
-    />
   );
 }
 
