@@ -812,7 +812,7 @@ export async function handleAppendLog(
     await deps.appendDiagnosticLog(record);
   } catch {
     // The adapter is already best-effort; this is a defensive belt so a rejection
-    // never crosses the IPC boundary back into the renderer (FR-117 / log.ts:99).
+    // never crosses the IPC boundary back into the renderer (FR-117 / the LogSink contract in log.ts).
   }
 }
 

@@ -26,7 +26,7 @@ export type DiagnosticLogAppendApi = Pick<TimeMapApi, 'appendLog'>;
 
 /**
  * Build a {@link LogSink} that forwards each entry to the shell via the typed IPC
- * `appendLog`. Best-effort by contract (FR-117 / log.ts:99): a synchronous throw is
+ * `appendLog`. Best-effort by contract (FR-117 / the LogSink contract in log.ts): a synchronous throw is
  * swallowed AND the returned promise's rejection is swallowed — the latter is
  * essential, because an unhandled rejection would be caught by the global error
  * handler, re-logged, and loop back into this sink. A `LogEntry` is passed as-is

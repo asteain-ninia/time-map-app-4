@@ -54,7 +54,7 @@ export const IPC_CHANNEL = {
    * {@link DiagnosticLogger} sink invokes this to persist ONE log entry to a local
    * JSONL file under the app's userData. Best-effort: main appends and resolves
    * even on write failure; the renderer sink swallows any rejection so an
-   * error-logging path can never itself crash (log.ts:99). NEVER an external send —
+   * error-logging path can never itself crash (the LogSink contract in log.ts). NEVER an external send —
    * main writes to the local disk only (FR-02 オフライン・ローカルのみ).
    */
   AppendLog: 'tmap:append-log',
