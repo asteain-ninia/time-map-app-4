@@ -11,18 +11,43 @@ export const FILE_DROP_STRINGS = {
 /** The unsaved-changes warning dialog (FR-107, 3 択). */
 export const UNSAVED_STRINGS = {
   title: '未保存の変更があります',
-  drawingTitle: '描きかけがあります',
-  bothTitle: '未保存の変更と描きかけがあります',
-  drawingBody: '新しい文書に切り替わると、描きかけは失われます。',
-  bothBody: '保存するのは確定済みの変更だけです。新しい文書に切り替わると、描きかけは失われます。',
   drawingDiscard: '切り替え時に描きかけを破棄して続行',
-  propertyTitle: '右の欄に確定していない入力があります',
-  propertyAndDrawingTitle: '描きかけと右の欄の入力があります',
-  propertyAndCommittedTitle: '未保存の変更と右の欄の入力があります',
-  propertyDrawingAndCommittedTitle: '未保存の変更・描きかけ・右の欄の入力があります',
-  propertyBody: '新しい文書に切り替わると、右の欄の確定していない入力は失われます。',
-  propertyAndDrawingBody: '新しい文書に切り替わると、道具の描きかけと右の欄の確定していない入力は失われます。',
   saveCommittedOnly: '保存するのは確定済みの変更だけです。',
+  /**
+   * 文書の入れ替え前の 1 枚の確認の題と本文。失うもの（未保存の変更・道具の
+   * 描きかけ・右の欄の入力・一覧の入力）の組み合わせで文を作る。組み合わせ
+   * ごとに文を書き分けると、一覧の入力が増えた時点で 16 通りになるため、
+   * 部品から組む（所有者の決まり 2026-12-20 で一覧の入力が加わった）。
+   */
+  replacementTitle: (lost: {
+    readonly dirty: boolean;
+    readonly drawing: boolean;
+    readonly property: boolean;
+    readonly ledger: boolean;
+  }): string => {
+    const items = [
+      ...(lost.dirty ? ['未保存の変更'] : []),
+      ...(lost.drawing ? ['描きかけ'] : []),
+      ...(lost.property ? ['右の欄の入力'] : []),
+      ...(lost.ledger ? ['一覧の入力'] : []),
+    ];
+    const joined = items.length <= 2 ? items.join('と') : items.join('・');
+    return `${joined}があります`;
+  },
+  replacementBody: (lost: {
+    readonly dirty: boolean;
+    readonly drawing: boolean;
+    readonly property: boolean;
+    readonly ledger: boolean;
+  }): string => {
+    const drafts = [
+      ...(lost.drawing ? [lost.property || lost.ledger ? '道具の描きかけ' : '描きかけ'] : []),
+      ...(lost.property ? ['右の欄の確定していない入力'] : []),
+      ...(lost.ledger ? ['一覧で入力中の内容'] : []),
+    ];
+    const prefix = lost.dirty ? '保存するのは確定済みの変更だけです。' : '';
+    return `${prefix}新しい文書に切り替わると、${drafts.join('と')}は失われます。`;
+  },
   discardDrafts: '切り替え時に下書きを破棄して続行',
   staleReplacement: '確認のあとに文書や描きかけが変わったので、切り替えを中止しました。',
   /** Body shown above the three choices. */

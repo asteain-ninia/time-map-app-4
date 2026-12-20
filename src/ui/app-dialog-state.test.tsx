@@ -1837,7 +1837,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
       expect(app.has('backup-row')).toBe(false);
     }
     if (route === 'drop') await app.drop(buildEmptyProject());
-    expect(screen.getByRole('dialog', {name: UNSAVED_STRINGS.drawingTitle})).toBeInTheDocument();
+    expect(screen.getByRole('dialog', {name: UNSAVED_STRINGS.replacementTitle({ dirty: false, drawing: true, property: false, ledger: false })})).toBeInTheDocument();
     expect(app.store.getState().domain).toBe(before);
     expect(app.text('knife-point-count')).toBe('2');
     await app.click('unsaved-discard');
@@ -1864,14 +1864,86 @@ describe('B35: 文書の入れ替えと分断線', () => {
     app.api.next = pick;
     await menu(app, COMMAND_ID.FileOpen);
     expect(pick).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog', { name: UNSAVED_STRINGS.propertyTitle })).toBeInTheDocument();
-    expect(app.text('unsaved-body')).toBe(UNSAVED_STRINGS.propertyBody);
+    expect(screen.getByRole('dialog', { name: UNSAVED_STRINGS.replacementTitle({ dirty: false, drawing: false, property: true, ledger: false }) })).toBeInTheDocument();
+    expect(app.text('unsaved-body')).toBe('新しい文書に切り替わると、右の欄の確定していない入力は失われます。');
     expect(app.has('unsaved-save')).toBe(false);
     await app.click('unsaved-discard');
     expect(pick).toHaveBeenCalledOnce();
     expect(app.store.getState().domain).not.toBe(before);
     expect(app.has('draft-discard-drop')).toBe(false);
     expect(app.has('unsaved-dialog')).toBe(false);
+  });
+
+  it.each(['new', 'open', 'backup', 'drop'] as const)(
+    '一覧の F2 の打ちかけも入れ替え前の確認に入り、キャンセルで残る: %s',
+    async (route) => {
+      let backup: ReturnType<typeof setupBackup> | undefined;
+      const app = await mountApp(
+        () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+        quietWorld(),
+        (api) => { backup = setupBackup(api); },
+      );
+      await startEditing(app, 1150, 'b');
+      const before = app.store.getState().domain;
+      act(() => { fireEvent.doubleClick(screen.getByTestId('feature-list-item-b')); });
+      await app.flush();
+      const ledgerDraftText = '一覧で編集中';
+      const input = () => screen.getByTestId('ledger-name-input-b') as HTMLInputElement;
+      act(() => { fireEvent.change(input(), { target: { value: ledgerDraftText } }); });
+      await app.flush();
+      // メニューバーへ焦点が移っただけでは捨てない（確認に数える前に消えない）。
+      act(() => {
+        fireEvent.blur(input(), { relatedTarget: screen.getByTestId('menu-file') });
+      });
+      await app.flush();
+      expect(input().value).toBe(ledgerDraftText);
+      if (route === 'open') app.api.next = async () => loadedResponse(buildEmptyProject());
+      const request = async () => {
+        if (route === 'new') await menu(app, COMMAND_ID.FileNew);
+        if (route === 'open') await menu(app, COMMAND_ID.FileOpen);
+        if (route === 'backup') await menu(app, COMMAND_ID.FileOpenBackup);
+        if (route === 'drop') await app.drop(buildEmptyProject());
+        expect(screen.getByRole('dialog', { name: UNSAVED_STRINGS.replacementTitle({ dirty: false, drawing: false, property: false, ledger: true }) })).toBeInTheDocument();
+        expect(app.text('unsaved-body')).toBe(
+          '新しい文書に切り替わると、一覧で入力中の内容は失われます。',
+        );
+        expect(app.has('unsaved-save')).toBe(false);
+        expect(app.store.getState().domain).toBe(before);
+        expect(input().value).toBe(ledgerDraftText);
+      };
+      await request();
+      await app.click('unsaved-cancel');
+      expect(app.has('unsaved-dialog')).toBe(false);
+      expect(app.store.getState().domain).toBe(before);
+      // ［キャンセル］なら入力中の名前が残り、焦点も欄へ戻る。
+      expect(input().value).toBe(ledgerDraftText);
+      expect(input()).toHaveFocus();
+
+      await request();
+      await app.click('unsaved-discard');
+      if (route === 'backup') {
+        expect(app.has('backup-row')).toBe(true);
+        expect(app.store.getState().domain).toBe(before);
+        await app.click('backup-row');
+        expect(backup!.open).toHaveBeenCalledWith('b-1');
+      }
+      expect(app.has('unsaved-dialog')).toBe(false);
+      expect(app.store.getState().domain).not.toBe(before);
+      expect(screen.queryByDisplayValue(ledgerDraftText)).not.toBeInTheDocument();
+      expect(JSON.stringify(serialize(app.store.getState().domain))).not.toContain(ledgerDraftText);
+    },
+  );
+
+  it('一覧の F2 を開いただけで値を変えていなければ、確認なしに切り替わる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'b');
+    const before = app.store.getState().domain;
+    act(() => { fireEvent.doubleClick(screen.getByTestId('feature-list-item-b')); });
+    await app.flush();
+    expect(screen.getByTestId('ledger-name-input-b')).toBeInTheDocument();
+    await menu(app, COMMAND_ID.FileNew);
+    expect(app.has('unsaved-dialog')).toBe(false);
+    expect(app.store.getState().domain).not.toBe(before);
   });
 
   it.each(['saved-switch', 'saved', 'cancelled', 'write-failed'] as const)('両方の下書きは保存せず、確定済みの内容の保存結果を待つ: %s', async (saveResult) => {
@@ -1893,8 +1965,8 @@ describe('B35: 文書の入れ替えと分断線', () => {
       : { ok: false, reason: 'cancelled' } as const);
     app.api.next = pick;
     await menu(app, COMMAND_ID.FileOpen);
-    expect(screen.getByRole('dialog', { name: UNSAVED_STRINGS.propertyDrawingAndCommittedTitle })).toBeInTheDocument();
-    expect(app.text('unsaved-body')).toBe(UNSAVED_STRINGS.saveCommittedOnly + UNSAVED_STRINGS.propertyAndDrawingBody);
+    expect(screen.getByRole('dialog', { name: UNSAVED_STRINGS.replacementTitle({ dirty: true, drawing: true, property: true, ledger: false }) })).toBeInTheDocument();
+    expect(app.text('unsaved-body')).toBe('保存するのは確定済みの変更だけです。新しい文書に切り替わると、道具の描きかけと右の欄の確定していない入力は失われます。');
     await app.click('unsaved-save');
     expect(pick).not.toHaveBeenCalled();
     await app.click('overwrite-confirm');
@@ -2022,7 +2094,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     app.api.next = pick;
     await menu(app, COMMAND_ID.FileOpen);
     expect(pick).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog', {name: UNSAVED_STRINGS.bothTitle})).toBeInTheDocument();
+    expect(screen.getByRole('dialog', {name: UNSAVED_STRINGS.replacementTitle({ dirty: true, drawing: true, property: false, ledger: false })})).toBeInTheDocument();
     expect(app.text('knife-point-count')).toBe('2');
     await app.click('unsaved-discard');
     expect(pick).toHaveBeenCalledOnce();
@@ -2098,7 +2170,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     await app.click('tool-add.area');
     for (const [lon,lat] of [[81,11],[88,11],[88,18]] as const) await app.tap('add-input-layer', lon, lat);
     await menu(app, COMMAND_ID.FileNew);
-    expect(screen.getByRole('dialog', {name: UNSAVED_STRINGS.drawingTitle})).toHaveFocus();
+    expect(screen.getByRole('dialog', {name: UNSAVED_STRINGS.replacementTitle({ dirty: false, drawing: true, property: false, ledger: false })})).toHaveFocus();
     await app.key('Escape', {code:'Escape'});
     expect(app.has('unsaved-dialog')).toBe(false);
     expect(app.store.getState().domain).toBe(before);

@@ -45,18 +45,10 @@ const INITIAL_POSITION = { x: 360, y: 220 } as const;
 export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Element {
   const { onChoose, zIndex, savePath = null, replacement } = props;
   const canSave = replacement?.dirty !== false;
-  let title: string = UNSAVED_STRINGS.title;
-  let body: string = UNSAVED_STRINGS.body;
-  if (replacement?.property) {
-    title = replacement.drawing
-      ? (canSave ? UNSAVED_STRINGS.propertyDrawingAndCommittedTitle : UNSAVED_STRINGS.propertyAndDrawingTitle)
-      : (canSave ? UNSAVED_STRINGS.propertyAndCommittedTitle : UNSAVED_STRINGS.propertyTitle);
-    const dropped = replacement.drawing ? UNSAVED_STRINGS.propertyAndDrawingBody : UNSAVED_STRINGS.propertyBody;
-    body = (canSave ? UNSAVED_STRINGS.saveCommittedOnly : '') + dropped;
-  } else if (replacement?.drawing) {
-    title = canSave ? UNSAVED_STRINGS.bothTitle : UNSAVED_STRINGS.drawingTitle;
-    body = canSave ? UNSAVED_STRINGS.bothBody : UNSAVED_STRINGS.drawingBody;
-  }
+  const hasDraft =
+    replacement !== undefined && (replacement.drawing || replacement.property || replacement.ledger);
+  const title = hasDraft ? UNSAVED_STRINGS.replacementTitle(replacement) : UNSAVED_STRINGS.title;
+  const body = hasDraft ? UNSAVED_STRINGS.replacementBody(replacement) : UNSAVED_STRINGS.body;
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   // Esc resolves キャンセル (the safe default: keep state, protect unsaved data) and
@@ -111,7 +103,7 @@ export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Elem
               data-testid="unsaved-discard"
               onClick={() => onChoose(UNSAVED_CHOICE.Discard)}
             >
-              {canSave ? UNSAVED_STRINGS.discard : replacement?.property ? UNSAVED_STRINGS.discardDrafts : UNSAVED_STRINGS.drawingDiscard}
+              {canSave ? UNSAVED_STRINGS.discard : replacement?.property || replacement?.ledger ? UNSAVED_STRINGS.discardDrafts : UNSAVED_STRINGS.drawingDiscard}
             </button>
             <button
               type="button"
