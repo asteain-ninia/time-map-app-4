@@ -1,0 +1,207 @@
+// 結ぶ（合体）と所属変更の板に出す予告の文（上位領域が後の年に居なくなる・空になる上位領域・後の年の記録・
+// 持ち運ぶ下位領域・所属の輪・使い回す直轄領の名前）を、いまの根と年から作る関数を返す hook。
+
+import { useCallback } from 'react';
+import { createSessionStore } from './state/store';
+import type { DomainRoot } from './consistency-context';
+import type { Calendar } from '../domain/time/calendar';
+import type { FeatureId } from '../domain/ids';
+import type { Feature } from '../domain/feature';
+import { featuresAt, liveExistenceIndex, recordedFeaturesAt } from './live-lookup';
+import {
+  featuresWithDestination,
+  reusedDirectDomainName,
+  type DirectDomainPreview,
+} from '../domain/affiliation/index';
+import type { CarryDestination } from '../domain/affiliation/parent-carry';
+import { mergeParentAbsenceNotice, parentAbsenceNotice } from './shell/parent-absence-notice';
+import type { MergeLaterAnchors } from '../domain/merge/decision';
+import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
+import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
+import { mergeLaterAnchorLines } from './merge/merge-later-anchors-notice';
+import { reparentCarryNotice, reparentCycleNotice } from './reparent/carry-notice';
+
+export interface ToolPreviewNotices {
+  readonly parentAbsenceNoticeOf: (parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null;
+  readonly mergeParentAbsenceNoticeOf: (parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null;
+  readonly mergeDirectDomainPreviewOf: (
+    targetIds: readonly FeatureId[],
+    gainingParentId: FeatureId,
+  ) => DirectDomainPreview | null;
+  readonly mergeEmptiedNoticeOf: (
+    targetIds: readonly FeatureId[],
+    gainingParentId: FeatureId | undefined,
+    laterAnchors: MergeLaterAnchors,
+  ) => readonly string[];
+  readonly mergeLaterAnchorsNoticeOf: (targetIds: readonly FeatureId[]) => readonly string[];
+  readonly reparentCarryNoticeOf: (
+    destination: CarryDestination,
+    targetIds: readonly FeatureId[],
+    features: readonly Feature[],
+  ) => readonly string[];
+  readonly reparentCycleNoticeOf: (
+    destination: CarryDestination,
+    targetIds: readonly FeatureId[],
+    features: readonly Feature[],
+  ) => string | null;
+  readonly reusedDirectDomainNameOf: (ownerId: FeatureId, targetIds: readonly FeatureId[]) => string | undefined;
+}
+
+export function useToolPreviewNotices(
+  store: ReturnType<typeof createSessionStore<DomainRoot>>,
+  featureNameOf: (featureId: FeatureId) => string | null,
+  calendar: Calendar,
+): ToolPreviewNotices {
+  /**
+   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。所属変更の板は、移す地物の新しい所属が効く区間
+   * （`parentAbsenceNotice`）、結ぶの板は、結果地物が居る区間（`mergeParentAbsenceNotice`）で数える。
+   */
+  const absenceNoticeWith = useCallback(
+    (notice: typeof parentAbsenceNotice, parentId: FeatureId, targetIds: readonly FeatureId[]): string | null => {
+      const s = store.getState();
+      // 行き先がその年に存在しない集約地物（行き先の候補には出る）なら、名前はその年の記録から引く。
+      const name =
+        featureNameOf(parentId) ??
+        recordedFeaturesAt(s.domain, s.currentTime).find((f) => f.id === parentId)?.attributes.name ??
+        '';
+      return notice(
+        s.domain.histories,
+        parentId,
+        name,
+        s.currentTime,
+        targetIds,
+        calendar,
+        liveExistenceIndex(s.domain, calendar),
+      );
+    },
+    [store, featureNameOf, calendar],
+  );
+  const parentAbsenceNoticeOf = useCallback(
+    (parentId: FeatureId, targetIds: readonly FeatureId[]): string | null =>
+      absenceNoticeWith(parentAbsenceNotice, parentId, targetIds),
+    [absenceNoticeWith],
+  );
+  const mergeParentAbsenceNoticeOf = useCallback(
+    (parentId: FeatureId, targetIds: readonly FeatureId[]): string | null =>
+      absenceNoticeWith(mergeParentAbsenceNotice, parentId, targetIds),
+    [absenceNoticeWith],
+  );
+
+  /**
+   * 結ぶ対象を失って自動で消える上位領域と、それが再び現れる年の予告の文（結ぶの板が使う）。数え方は確定と同じ
+   * `aggregatesEmptiedByMove` と `planMergeEmptiedParents` を、確定と同じく確定の前の記録に当てる。その年の地物は、
+   * 結ぶの提案に渡すのと同じもの（その年に存在する地物に、置き場がその年に存在しない集約地物ならそれと上の存在しない
+   * 集約地物を足す。`featuresWithDestination`）。
+   */
+  /**
+   * 結ぶの板の、結果地物の置き場が集約地物と直轄領に変わる見込み（B249。板は所属変更の板と同じ文と直轄領の名前の欄を
+   * 出す）。確定と同じく確定の前の記録に当てる。
+   */
+  const mergeDirectDomainPreviewOf = useCallback(
+    (targetIds: readonly FeatureId[], gainingParentId: FeatureId): DirectDomainPreview | null => {
+      const s = store.getState();
+      return mergeDirectDomainPreview(
+        s.domain.histories,
+        featuresAt(s.domain, s.currentTime),
+        targetIds,
+        gainingParentId,
+        s.currentTime,
+        calendar,
+      );
+    },
+    [store, calendar],
+  );
+
+  const mergeEmptiedNoticeOf = useCallback(
+    (
+      targetIds: readonly FeatureId[],
+      gainingParentId: FeatureId | undefined,
+      laterAnchors: MergeLaterAnchors,
+    ): readonly string[] => {
+      const s = store.getState();
+      return mergeEmptiedNotice(
+        s.domain.histories,
+        featuresWithDestination(
+          featuresAt(s.domain, s.currentTime),
+          recordedFeaturesAt(s.domain, s.currentTime),
+          gainingParentId,
+        ),
+        targetIds,
+        gainingParentId,
+        laterAnchors,
+        s.currentTime,
+        calendar,
+      );
+    },
+    [store, calendar],
+  );
+
+  /**
+   * 結合で消える地物の後の年の錨の一覧の行（B218。結合のダイアログが使う）。数え方は確定と同じ `planMergeTargetFates`
+   * を、確定と同じく確定の前の記録に当てる。
+   */
+  const mergeLaterAnchorsNoticeOf = useCallback(
+    (targetIds: readonly FeatureId[]): readonly string[] => {
+      const s = store.getState();
+      return mergeLaterAnchorLines(
+        s.domain.histories,
+        featuresAt(s.domain, s.currentTime),
+        targetIds,
+        s.currentTime,
+        calendar,
+      );
+    },
+    [store, calendar],
+  );
+
+  /**
+   * 移す地物の後の記録への引き継ぎの予告の文（B160。所属変更の板が使う）。年の計算は確定と同じ
+   * `planParentCarry` を、確定と同じく確定の前の記録に当てる。
+   */
+  const reparentCarryNoticeOf = useCallback(
+    (
+      destination: CarryDestination,
+      targetIds: readonly FeatureId[],
+      features: readonly Feature[],
+    ): readonly string[] => {
+      const s = store.getState();
+      return reparentCarryNotice(s.domain.histories, features, targetIds, destination, s.currentTime, calendar);
+    },
+    [store, calendar],
+  );
+
+  /** 後の年に行き先が移す地物の下へ入るので確定できないときの、断りの文（所属変更の板が使う。確定と同じ判定）。 */
+  const reparentCycleNoticeOf = useCallback(
+    (
+      destination: CarryDestination,
+      targetIds: readonly FeatureId[],
+      features: readonly Feature[],
+    ): string | null => {
+      const s = store.getState();
+      return reparentCycleNotice(s.domain.histories, features, targetIds, destination, s.currentTime, calendar);
+    },
+    [store, calendar],
+  );
+
+  /**
+   * 行き先がほかの年に持っていて、所属変更の確定が使い回す直轄領の名前（B219。所属変更の板が空欄のときの名前に
+   * 使う）。確定と同じ 1 本を、確定と同じく確定の前の記録に当てる。
+   */
+  const reusedDirectDomainNameOf = useCallback(
+    (ownerId: FeatureId, targetIds: readonly FeatureId[]): string | undefined => {
+      const s = store.getState();
+      return reusedDirectDomainName(s.domain.histories, ownerId, targetIds, s.currentTime, calendar);
+    },
+    [store, calendar],
+  );
+  return {
+    parentAbsenceNoticeOf,
+    mergeParentAbsenceNoticeOf,
+    mergeDirectDomainPreviewOf,
+    mergeEmptiedNoticeOf,
+    mergeLaterAnchorsNoticeOf,
+    reparentCarryNoticeOf,
+    reparentCycleNoticeOf,
+    reusedDirectDomainNameOf,
+  };
+}
