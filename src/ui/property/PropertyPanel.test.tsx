@@ -1605,6 +1605,52 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       expect(draftStatus.readChangeBlocker(fA)).toBeUndefined();
     });
 
+    it.each([
+      ['ordinary-first', false],
+      ['delete-first', false],
+      ['ordinary-first', true],
+      ['delete-first', true],
+    ] as const)('B430: 二つの操作を預けた確認は答えるときに先に照合する (%s, %s)', (order, canDiscard) => {
+      const { draftStatus } = mountWithStatus();
+      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
+      fireEvent.change(input, { target: { value: '打ちかけ' } });
+      const calls: string[] = [];
+      let allowDiscard = true;
+      const ordinary = vi.fn(() => { calls.push('ordinary'); return false; });
+      const deletion = vi.fn(() => { calls.push('delete'); return true; });
+      const validate = vi.fn(() => { calls.push('validate'); return allowDiscard; });
+      const askOrdinary = () => expect(draftStatus.askBeforeChange(fA, ordinary)).toBe(true);
+      const askDelete = () => expect(draftStatus.askBeforeChange(fA, deletion, undefined, validate)).toBe(true);
+      if (order === 'ordinary-first') {
+        act(askOrdinary);
+        act(askDelete);
+      } else {
+        act(askDelete);
+        act(askOrdinary);
+      }
+      expect(draftStatus.readChangeBlocker(fA)).toBeUndefined();
+      expect(validate).not.toHaveBeenCalled();
+      expect(screen.getAllByTestId('draft-discard-confirm')).toHaveLength(1);
+
+      allowDiscard = canDiscard;
+      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      expect(calls).toEqual(canDiscard
+        ? order === 'ordinary-first' ? ['validate', 'ordinary', 'delete'] : ['validate', 'delete', 'ordinary']
+        : ['validate']);
+      expect(validate).toHaveBeenCalledOnce();
+      expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
+      if (!canDiscard) {
+        expect(input).toHaveValue('打ちかけ');
+        expect(draftStatus.get()).toBe(fA);
+        act(() => { askOrdinary(); });
+        fireEvent.click(screen.getByTestId('draft-discard-drop'));
+        expect(calls).toEqual(['validate', 'ordinary']);
+        expect(deletion).not.toHaveBeenCalled();
+      } else {
+        expect(input).not.toHaveValue('打ちかけ');
+      }
+    });
+
     it('打ちかけが無ければ止めない', () => {
       const { draftStatus } = mountWithStatus();
       const proceed = vi.fn();

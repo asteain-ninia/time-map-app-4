@@ -247,6 +247,8 @@ interface DraftOrigin {
   /** 記録を変える操作の途中で止めたとき、［入力中の内容を捨てる］のあとに続ける手（B156）。 */
   readonly then?: (() => boolean | void) | undefined;
   readonly onApprovalBlocked?: (() => void) | undefined;
+  /** 返事の時点で確認する。別の確認が開いているかの判定には使わない。 */
+  readonly validateBeforeDiscard?: (() => boolean) | undefined;
 }
 
 /** 下書きの種（作り直しの判定に使う）。 */
@@ -763,6 +765,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   /** 打ちかけを捨てて、いまの編集対象へ作り直す。 */
   const discardDraft = useCallback(() => {
+    if (pendingDiscard?.validateBeforeDiscard?.() === false) {
+      setPendingDiscard(null);
+      return;
+    }
     const deselect = pendingDiscard?.deselectApproval;
     if (deselect !== undefined && !deselect.proceed()) {
       setPendingDiscard(null);
@@ -790,7 +796,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       pendingDiscard.deselectApproval?.onBlocked ?? incoming ?? pendingDiscard.onApprovalBlocked;
   readChangeBlockerRef.current = (featureId) =>
     dirty && featureId === targetFeatureId && seed.origin !== null ? changeBlocker() : undefined;
-  askBeforeChangeRef.current = (featureId, proceed, onApprovalBlocked) => {
+  askBeforeChangeRef.current = (featureId, proceed, onApprovalBlocked, validateBeforeDiscard) => {
     if (!dirty || featureId !== targetFeatureId || seed.origin === null) return false;
     const blocked = changeBlocker(onApprovalBlocked);
     if (blocked !== undefined) {
@@ -799,12 +805,16 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     }
     // 別の板がすでに出ているときは、その板への答えに操作を続けて預ける（黙って消さない）。
     if (pendingDiscard === null) {
-      setPendingDiscard({ ...seed.origin, then: proceed, onApprovalBlocked });
+      setPendingDiscard({ ...seed.origin, then: proceed, onApprovalBlocked, validateBeforeDiscard });
     } else {
       const earlier = pendingDiscard.then;
       if (earlier === proceed) return true; // 一覧の選択は最後の要求だけを再開する。
+      // 同じ返事を待つ手を重ねても、先にすべてを照合してから続ける。
+      const validateEarlier = pendingDiscard.validateBeforeDiscard;
       setPendingDiscard({
         ...pendingDiscard,
+        validateBeforeDiscard: validateEarlier === undefined ? validateBeforeDiscard :
+          validateBeforeDiscard === undefined ? validateEarlier : () => validateEarlier() && validateBeforeDiscard(),
         then: () => {
           earlier?.();
           proceed();
@@ -816,7 +826,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   useEffect(() => {
     if (draftStatus === undefined) return;
     return draftStatus.setGuard(
-      (featureId, proceed, onApprovalBlocked) => askBeforeChangeRef.current(featureId, proceed, onApprovalBlocked),
+      (...args) => askBeforeChangeRef.current(...args),
       (featureId) => readChangeBlockerRef.current(featureId),
     );
   }, [draftStatus]);
