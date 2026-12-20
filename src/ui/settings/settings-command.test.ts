@@ -48,7 +48,7 @@ function root(): DomainProject {
   };
 }
 
-/** App.tsx の漏斗を店と履歴だけで組み直す。 */
+/** state/useEditHistory.ts の漏斗を店と履歴だけで組み直す。 */
 function makeFunnel() {
   const store: StoreApi<SessionStore<DomainProject>> = createSessionStore<DomainProject>({
     initialDomain: root(),

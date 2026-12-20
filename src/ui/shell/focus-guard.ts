@@ -5,7 +5,7 @@
 // THROUGH native input editing: Delete/Backspace deletes the selected feature's
 // anchors instead of a character (#1), and Ctrl+Z/Ctrl+Y invoke domain undo/redo
 // instead of the browser's per-field text undo (#4), which preventDefault then
-// blocks entirely. The `suspended` signal (App.tsx) only covers modals/tool-
+// blocks entirely. The `suspended` signal (shell/useKeyboardOwnership.ts) only covers modals/tool-
 // drawing; sidebar (BasicInfoForm) and timeline (YearMonthDayInput) inputs are
 // live at all times, so the guard belongs at the SINGLE dispatch chokepoint
 // (教訓 5.13: one shared gate, no per-input onKeyDown duplication).
