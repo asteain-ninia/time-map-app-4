@@ -31,7 +31,7 @@
 // 呼び名と年の書き方は、関門が違反を見つけた時点の姿から作って記録に入れておく（文を組む
 // 側が地物を引き直さなくて済み、App の結線を変えずに済む）。
 //
-// **1 本の輪そのものの形**（自己交差と長さ 0 の辺。FR-32）も同じ断り方で止める
+// **1 本の輪そのものの形**（自己交差と長さ 0 の辺と、面積の無い一直線の輪。FR-32 / B409）も同じ断り方で止める
 // （{@link ringShapeViolationsIntroduced}）。穴と飛び地の判定は輪が 2 つ以上の面しか見ないので別の関数に
 // した。実データには元から自己交差している輪があるので、こちらも「この編集で増えたか」で比べる。
 
@@ -42,7 +42,13 @@ import { sameRecordedShape } from '../domain/shape-record';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
 import { FEATURE_KIND, type Feature, type LeafFeature, type LineFeature } from '../domain/feature';
 import { samePointAcrossSeam, unwrapRingClosed } from '../domain/geo/seam';
-import { quantizeRing, ringSelfCrossingCount, ringZeroLengthEdgeCount } from '../domain/geometry/index';
+import {
+  quantizeRing,
+  ringIsCollinear,
+  ringSelfCrossingCount,
+  ringZeroLengthEdgeCount,
+} from '../domain/geometry/index';
+import { isOnQuantizeGrid } from '../domain/geometry/quantize';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import { isZeroLengthVertexEdge } from '../domain/shared-vertex';
@@ -82,6 +88,8 @@ export const RING_BREAK = {
   SelfCross: 'self-cross',
   /** 1 本の輪に長さ 0 の辺ができる（FR-32）。 */
   ZeroLengthEdge: 'zero-length-edge',
+  /** 1 本の輪の頂点が全部一直線に並んで、面積が無くなる（B409）。 */
+  NoArea: 'no-area',
   LineZeroLengthEdge: 'line-zero-length-edge',
 } as const;
 export type RingBreak = (typeof RING_BREAK)[keyof typeof RING_BREAK];
@@ -127,6 +135,7 @@ const BREAK_PHRASE: Readonly<Record<RingBreak, string>> = {
   [RING_BREAK.Other]: RING_BREAK_PHRASE_TEXT.other,
   [RING_BREAK.SelfCross]: RING_BREAK_PHRASE_TEXT.selfCross,
   [RING_BREAK.ZeroLengthEdge]: RING_BREAK_PHRASE_TEXT.zeroLengthEdge,
+  [RING_BREAK.NoArea]: RING_BREAK_PHRASE_TEXT.noArea,
   [RING_BREAK.LineZeroLengthEdge]: RING_BREAK_PHRASE_TEXT.lineZeroLengthEdge,
 };
 
@@ -249,10 +258,12 @@ export function ringHierarchyViolationsIntroduced(
 /** 輪 1 本の形の傷の数。 */
 interface RingFlaws {
   readonly zeroLength: number;
+  /** 頂点が全部一直線に並んでいるか（0 か 1。面積が無い輪）。 */
+  readonly collinear: number;
   readonly crossings: number;
 }
 
-const NO_FLAWS: RingFlaws = { zeroLength: 0, crossings: 0 };
+const NO_FLAWS: RingFlaws = { zeroLength: 0, collinear: 0, crossings: 0 };
 
 /**
  * 輪の座標（`store` から引く）。引けない頂点があれば undefined（壊れた参照は読み込みの検査の仕事）。
@@ -274,11 +285,20 @@ function ringCoordinates(
  * 輪の傷を数える。保存の座標は経度 180 度で畳まれているので、**連続の座標へ戻してから** 測る（§5.107。
  * 畳んだまま測ると、継ぎ目にかかる輪は元から交差していることになり、新しい交差が隠れる）。長さ 0 の辺は
  * 量子化で消えるので先に数える。
+ *
+ * 一直線かどうか（B409）は、目盛りの上で一直線の点が倍精度の値ではわずかに外れるため、自己交差の
+ * 数え方では拾えない。判定は `ringIsCollinear` の 1 本に任せ、ここは渡す座標を整えるだけである:
+ * 保存の座標が全部目盛りの上なら、連続へ戻す足し算（経度 ±360）の丸めで目盛りから外れた分を
+ * 量子化で戻してから渡す（自己交差の数え方と同じ）。目盛りの外の点（古い頂点）を含む輪は、
+ * 保存される値そのものである連続の座標をそのまま渡し、目盛りへ丸めて一直線とは言わない
+ * （面の追加の `faceHasNoArea` と同じ決まり）。
  */
 function ringFlaws(coordinates: readonly WorldCoordinate[]): RingFlaws {
   const continuous = unwrapRingClosed(coordinates);
+  const onGrid = coordinates.every(isOnQuantizeGrid);
   return {
     zeroLength: ringZeroLengthEdgeCount(continuous),
+    collinear: ringIsCollinear(onGrid ? quantizeRing(continuous) : continuous) ? 1 : 0,
     crossings: ringSelfCrossingCount(quantizeRing(continuous)),
   };
 }
@@ -291,15 +311,20 @@ function sameCoordinates(a: readonly WorldCoordinate[], b: readonly WorldCoordin
   return true;
 }
 
-/** `flaws` に、`prior` より増えた傷があるか。増えた傷の種類を返す（長さ 0 の辺を先に言う）。 */
+/**
+ * `flaws` に、`prior` より増えた傷があるか。増えた傷の種類を返す。言う順番は長さ 0 の辺、
+ * 一直線（面積が無い）、自己交差である。全部同じ点の輪は一直線でもあるが長さ 0 の辺を先に言い、
+ * 倍精度でもちょうど一直線の輪は自己交差ではなく面積が無いと言う（何を直せばよいか分かる案内にする）。
+ */
 function grownFlaw(flaws: RingFlaws, prior: RingFlaws): RingBreak | undefined {
   if (flaws.zeroLength > prior.zeroLength) return RING_BREAK.ZeroLengthEdge;
+  if (flaws.collinear > prior.collinear) return RING_BREAK.NoArea;
   if (flaws.crossings > prior.crossings) return RING_BREAK.SelfCross;
   return undefined;
 }
 
 /**
- * 面の輪で、この編集で **自己交差か長さ 0 の辺が増えたもの** の種類（無ければ undefined）。
+ * 面の輪で、この編集で **自己交差・長さ 0 の辺・一直線（面積が無い）が増えたもの** の種類（無ければ undefined）。
  *
  * 比べる単位は輪の id ごとの傷の数である（§5.97。「前に何か 1 つでも傷があったか」にしない）。もとから
  * 交差している輪でも、交差がさらに増えれば止める。交差が移っただけ・減っただけなら止めない（直している
@@ -320,7 +345,7 @@ function introducedRingFlaw(
     const coordinates = ringCoordinates(vertexIds, prior.store);
     return coordinates === undefined ? NO_FLAWS : ringFlaws(coordinates);
   };
-  const reborn = { zeroLength: 0, crossings: 0 };
+  const reborn = { zeroLength: 0, collinear: 0, crossings: 0 };
   const stillHere = new Set<RingId>();
   for (const ring of leaf.shape.rings) {
     const coordinates = ringCoordinates(ring.vertexIds, store);
@@ -329,6 +354,7 @@ function introducedRingFlaw(
     if (priorIds === undefined) {
       const flaws = ringFlaws(coordinates);
       reborn.zeroLength += flaws.zeroLength;
+      reborn.collinear += flaws.collinear;
       reborn.crossings += flaws.crossings;
       continue;
     }
@@ -336,16 +362,17 @@ function introducedRingFlaw(
     const priorCoordinates = prior === undefined ? undefined : ringCoordinates(priorIds, prior.store);
     if (priorCoordinates !== undefined && sameCoordinates(coordinates, priorCoordinates)) continue;
     const flaws = ringFlaws(coordinates);
-    if (flaws.zeroLength === 0 && flaws.crossings === 0) continue;
+    if (flaws.zeroLength === 0 && flaws.collinear === 0 && flaws.crossings === 0) continue;
     const grown = grownFlaw(flaws, flawsOfPrior(priorIds));
     if (grown !== undefined) return grown;
   }
-  if (reborn.zeroLength === 0 && reborn.crossings === 0) return undefined;
-  const gone = { zeroLength: 0, crossings: 0 };
+  if (reborn.zeroLength === 0 && reborn.collinear === 0 && reborn.crossings === 0) return undefined;
+  const gone = { zeroLength: 0, collinear: 0, crossings: 0 };
   for (const [id, vertexIds] of priorRings) {
     if (stillHere.has(id)) continue;
     const flaws = flawsOfPrior(vertexIds);
     gone.zeroLength += flaws.zeroLength;
+    gone.collinear += flaws.collinear;
     gone.crossings += flaws.crossings;
   }
   return grownFlaw(reborn, gone);
@@ -482,7 +509,7 @@ export function editedShapeViolationsIntroduced(
 }
 
 /**
- * `before` から `after` で、**1 本の輪の自己交差か長さ 0 の辺が新しくできた面** を返す（FR-32）。
+ * `before` から `after` で、**1 本の輪の自己交差・長さ 0 の辺・一直線（面積が無い）が新しくできた面** を返す（FR-32 / B409）。
  *
  * 見る範囲は {@link ringHierarchyViolationsIntroduced} と同じ「参照が変わった系列の、参照が変わった錨」
  * （{@link changedAnchorEntries}）。

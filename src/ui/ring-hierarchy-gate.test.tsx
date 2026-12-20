@@ -577,6 +577,253 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
     expect(found.map((v) => v.breaks)).toEqual([RING_BREAK.SelfCross]);
   });
 
+  // B409 の残り: 目盛り（1e-7 度）の上で一直線に並ぶ輪は、倍精度の値ではわずかに外れるので
+  // 自己交差に数えられず、確定を通っていた。 (0,0)(0.1,0.3)(0.3,0.9) がその形。
+  const COLLINEAR_ON_GRID: readonly Pt[] = [
+    [0, 0],
+    [0.1, 0.3],
+    [0.3, 0.9],
+  ];
+
+  it('B409: 頂点を消して目盛りの上で一直線の 3 点が残る形を、面積が無いとして止める', () => {
+    const quad: readonly Pt[] = [...COLLINEAR_ON_GRID, [0.3, 0]];
+    const found = ringShapeViolationsIntroduced(project(faceOf(quad)), project(faceOf(COLLINEAR_ON_GRID), 'a-2'));
+    expect(found.map((v) => v.breaks)).toEqual([RING_BREAK.NoArea]);
+    const tagged = tagRejectionOperation(rejected(found), EDIT_OPERATION.DeleteVertex, 1);
+    expect(editRejectionMessage(tagged)).toContain(RING_BREAK_PHRASE_TEXT.noArea);
+    expect(editRejectionMessage(tagged)).toContain('この頂点を消すと');
+  });
+
+  it('B409: 三角形の頂点を目盛りの上で一直線の位置へ動かす形を、面積が無いとして止める', () => {
+    const triangle: readonly Pt[] = [
+      [0, 0],
+      [0.3, 0.9],
+      [0.3, 0],
+    ];
+    const moved: readonly Pt[] = [
+      [0, 0],
+      [0.3, 0.9],
+      [0.2, 0.6],
+    ];
+    const found = ringShapeViolationsIntroduced(project(faceOf(triangle)), project(faceOf(moved), 'a-2'));
+    expect(found.map((v) => v.breaks)).toEqual([RING_BREAK.NoArea]);
+    expect(editRejectionMessage(rejected(found))).toContain(RING_BREAK_PHRASE_TEXT.noArea);
+  });
+
+  it('B409: 目盛りの上で一直線の穴の輪を足す形を、面積が無いとして止める', () => {
+    const faceWithHole = (hole: readonly Pt[] | undefined) => {
+      const outer = ringVertices('o', SQUARE);
+      const territory = createTerritoryRing(asRingId('r-o'), outer.map((v) => v.id));
+      const holeVertices = hole === undefined ? [] : ringVertices('h', hole);
+      const shape = createShape([
+        territory,
+        ...(hole === undefined
+          ? []
+          : [createHoleRing(asRingId('r-h'), holeVertices.map((v) => v.id), territory.id)]),
+      ]);
+      return {
+        feature: createLeafFeature(asFeatureId('f-face'), createBasicAttributes('面', 0, 0), color, shape),
+        vertices: [...outer, ...holeVertices],
+      };
+    };
+    const hole: readonly Pt[] = [
+      [2, 2],
+      [2.1, 2.3],
+      [2.3, 2.9],
+    ];
+    const found = ringShapeViolationsIntroduced(
+      project(faceWithHole(undefined)),
+      project(faceWithHole(hole), 'a-2'),
+    );
+    expect(found.map((v) => v.breaks)).toEqual([RING_BREAK.NoArea]);
+  });
+
+  it('B409: 倍精度でもちょうど一直線の組も、自己交差ではなく面積が無いと言う', () => {
+    const exact: readonly Pt[] = [
+      [0, 0],
+      [1, 1],
+      [2, 2],
+    ];
+    const found = ringShapeViolationsIntroduced(project(faceOf(SQUARE)), project(faceOf(exact), 'a-2'));
+    expect(found.map((v) => v.breaks)).toEqual([RING_BREAK.NoArea]);
+  });
+
+  it('B409: もとから一直線の輪は、関係の無い編集や直線の上での移動では止めない', () => {
+    const renamed = faceOf(COLLINEAR_ON_GRID);
+    const after = {
+      ...renamed,
+      feature: { ...renamed.feature, attributes: createBasicAttributes('改名', 0, 0) },
+    };
+    expect(ringShapeViolationsIntroduced(project(faceOf(COLLINEAR_ON_GRID)), project(after, 'a-2'))).toEqual([]);
+    const slid: readonly Pt[] = [
+      [0, 0],
+      [0.2, 0.6],
+      [0.3, 0.9],
+    ];
+    expect(
+      ringShapeViolationsIntroduced(project(faceOf(COLLINEAR_ON_GRID)), project(faceOf(slid), 'a-2')),
+    ).toEqual([]);
+    // 輪の id が変わって組み直されても、もとから一直線なら止めない。きれいな輪からなら止める。
+    const rebuilt = faceOf(COLLINEAR_ON_GRID, 'r-new', 'n');
+    expect(ringShapeViolationsIntroduced(project(faceOf(COLLINEAR_ON_GRID)), project(rebuilt, 'a-2'))).toEqual([]);
+    const fromClean = ringShapeViolationsIntroduced(project(faceOf(SQUARE)), project(rebuilt, 'a-2'));
+    expect(fromClean.map((v) => v.breaks)).toEqual([RING_BREAK.NoArea]);
+  });
+
+  it('B409: 目盛り 1 つ外れた細い輪は止めない', () => {
+    const thin: readonly Pt[] = [
+      [0, 0],
+      [0.1, 0.3],
+      [0.3, 0.9000001],
+    ];
+    expect(ringShapeViolationsIntroduced(project(faceOf(SQUARE)), project(faceOf(thin), 'a-2'))).toEqual([]);
+  });
+
+  it('B409: 目盛りの外の点を含む輪は、目盛りへ丸めて一直線とは言わない。倍精度でちょうど一直線なら止める', () => {
+    // 丸めれば (0.1, 0.3) に乗って一直線になるが、保存される値そのものは外れている。
+    const offGrid: readonly Pt[] = [
+      [0, 0],
+      [0.1, 0.30000004],
+      [0.3, 0.9],
+    ];
+    expect(ringShapeViolationsIntroduced(project(faceOf(SQUARE)), project(faceOf(offGrid), 'a-2'))).toEqual([]);
+    const exactOffGrid: readonly Pt[] = [
+      [0, 0],
+      [0.30000004, 0.60000008],
+      [0.60000008, 1.20000016],
+    ];
+    const found = ringShapeViolationsIntroduced(project(faceOf(SQUARE)), project(faceOf(exactOffGrid), 'a-2'));
+    expect(found.map((v) => v.breaks)).toEqual([RING_BREAK.NoArea]);
+  });
+
+  it('B409: 日付変更線をまたいで目盛りの上で一直線になる輪も止める', () => {
+    const across: readonly Pt[] = [
+      [179.7, 0.1],
+      [-180, 0.4],
+      [-179.7, 0.7],
+    ];
+    const found = ringShapeViolationsIntroduced(project(faceOf(SQUARE)), project(faceOf(across), 'a-2'));
+    expect(found.map((v) => v.breaks)).toEqual([RING_BREAK.NoArea]);
+  });
+
+  it('B409: 共有頂点を動かして隣の面が一直線になったら、その面の名前で止める', () => {
+    const build = (shared: Pt, anchor: string): DomainProject => {
+      const sharedVertex = createVertex(asVertexId('shared'), { lon: shared[0], lat: shared[1] });
+      const aVertices = [
+        createVertex(asVertexId('a-0'), { lon: 0, lat: 0 }),
+        sharedVertex,
+        createVertex(asVertexId('a-2'), { lon: 10, lat: 10 }),
+        createVertex(asVertexId('a-3'), { lon: 0, lat: 10 }),
+      ];
+      const bVertices = [
+        sharedVertex,
+        createVertex(asVertexId('b-1'), { lon: 10.1, lat: 0.3 }),
+        createVertex(asVertexId('b-2'), { lon: 10.3, lat: 0.9 }),
+      ];
+      const faceA = createLeafFeature(
+        asFeatureId('f-a'),
+        createBasicAttributes('甲', 0, 0),
+        color,
+        createShape([createTerritoryRing(asRingId('r-a'), aVertices.map((v) => v.id))]),
+      );
+      const faceB = createLeafFeature(
+        asFeatureId('f-b'),
+        createBasicAttributes('乙', 0, 0),
+        color,
+        createShape([createTerritoryRing(asRingId('r-b'), bVertices.map((v) => v.id))]),
+      );
+      const history = (feature: LeafFeature, vertices: Vertex[]) => ({
+        featureId: feature.id,
+        series: normalizeSeries(
+          [
+            createAnchorEntry(
+              createAnchor(
+                asAnchorId(`${anchor}-${String(feature.id)}`),
+                createAnchorSnapshot([feature], createVertexStore(vertices)),
+              ),
+              timePointYear(1200),
+            ),
+          ],
+          calendar,
+        ),
+      });
+      return {
+        histories: [history(faceA, aVertices), history(faceB, bVertices)],
+        settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
+        baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+      };
+    };
+    // 乙は (10,0)(10.1,0.3)(10.3,0.9) で一直線になる。甲は四角形のまま。
+    const found = ringShapeViolationsIntroduced(build([10, 0.1], 'a-1'), build([10, 0], 'a-2'));
+    expect(found).toHaveLength(1);
+    expect(found[0]!.featureId).toBe(asFeatureId('f-b'));
+    expect(found[0]!.breaks).toBe(RING_BREAK.NoArea);
+    expect(editRejectionMessage(rejected(found))).toContain('乙');
+  });
+
+  it('B409: 言う順番は長さ 0 の辺、一直線、自己交差の順。もとからある長さ 0 の辺は一直線の判定を隠さない', () => {
+    const both: readonly Pt[] = [
+      [0, 0],
+      [1, 1],
+      [1, 1],
+      [2, 2],
+    ];
+    const foundBoth = ringShapeViolationsIntroduced(project(faceOf(SQUARE)), project(faceOf(both), 'a-2'));
+    expect(foundBoth.map((v) => v.breaks)).toEqual([RING_BREAK.ZeroLengthEdge]);
+    const priorZero: readonly Pt[] = [
+      [0, 0],
+      [0.1, 0.3],
+      [0.1, 0.3],
+      [0.3, 0],
+    ];
+    const becameCollinear: readonly Pt[] = [
+      [0, 0],
+      [0.1, 0.3],
+      [0.1, 0.3],
+      [0.3, 0.9],
+    ];
+    const found = ringShapeViolationsIntroduced(
+      project(faceOf(priorZero)),
+      project(faceOf(becameCollinear), 'a-2'),
+    );
+    expect(found.map((v) => v.breaks)).toEqual([RING_BREAK.NoArea]);
+    // 一直線の上で折り返す形も、自己交差ではなく面積が無いと言う。
+    const folded: readonly Pt[] = [
+      [0, 0],
+      [2, 2],
+      [1, 1],
+      [3, 3],
+    ];
+    const foundFolded = ringShapeViolationsIntroduced(project(faceOf(SQUARE)), project(faceOf(folded), 'a-2'));
+    expect(foundFolded.map((v) => v.breaks)).toEqual([RING_BREAK.NoArea]);
+  });
+
+  it('B409: もとから一直線の輪を面積のある形へ直す編集は止めない', () => {
+    const fixed: readonly Pt[] = [
+      [0, 0],
+      [0.1, 0.3],
+      [0.3, 0],
+    ];
+    expect(
+      ringShapeViolationsIntroduced(project(faceOf(COLLINEAR_ON_GRID)), project(faceOf(fixed), 'a-2')),
+    ).toEqual([]);
+  });
+
+  it('B409: 組み直しで消えた一直線の輪と新しく生まれた一直線の輪は、自己交差と同じく合計で比べる', () => {
+    // 既存の決まり（重なりの解決で輪が新しい id で組み直される形）: 消えた傷と生まれた傷は相殺する。
+    const before = faceOf(COLLINEAR_ON_GRID, 'r-old', 'o');
+    const after = faceOf(
+      [
+        [5, 5],
+        [5.1, 5.3],
+        [5.3, 5.9],
+      ],
+      'r-new',
+      'n',
+    );
+    expect(ringShapeViolationsIntroduced(project(before), project(after, 'a-2'))).toEqual([]);
+  });
+
   it('頂点の削除の文でも理由を言う', () => {
     const found = ringShapeViolationsIntroduced(project(faceOf(SQUARE)), project(faceOf(BOWTIE), 'a-2'));
     const tagged = tagRejectionOperation(rejected(found), EDIT_OPERATION.DeleteVertex, 1);
