@@ -22,7 +22,6 @@ import type { AggregateMovePlan } from '../../../domain/editing/move';
 import { aggregateMoveAt, aggregateMoveBlock, type AggregateMoveBlock } from '../aggregate-move';
 import type { HitResult } from '../../../domain/selection';
 import { createEditSessionPort } from '../edit-session-adapter';
-import { suppressedUnshareTarget } from '../unshare-suppression';
 import {
   buildEditSnapshot,
   buildMovingRings,
@@ -533,7 +532,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     neighboursAt: (preview, session) => neighboursQuery(preview, session),
     suppressedSnapTarget: (id, position, radius, project) => {
       const state = store.getState();
-      return suppressedUnshareTarget(store, state, id, position, radius, project,
+      return state.getUnshareSuppression().target(state, id, position, radius, project,
         (former) => verticesAt(state.domain, state.currentTime).byId.get(former)?.coordinate);
     },
     // On a processed release, record the committed edit as ONE U12 undo unit and

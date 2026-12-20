@@ -16,8 +16,6 @@ import {
   buildReverseIndex,
   containerKey,
   createSharedVertexState,
-  isResharingSuppressed,
-  liftSuppressionIfMoved,
   referencesOf,
   RESULT_VIOLATION,
   SHARED_VERTEX_OUTCOME,
@@ -27,7 +25,6 @@ import {
   type ContainerEntry,
   type SharedVertexState,
   type ShapeContainer,
-  type SuppressionEntry,
 } from './shared-vertex';
 import { createVertex, createVertexStore, getVertex } from './vertex';
 
@@ -228,22 +225,10 @@ describe('unshare (FR-33 §4.6)', () => {
   });
 });
 
-describe('auto-resharing suppression (FR-33 §4.6.3)', () => {
-  const entries: SuppressionEntry[] = [{ vertexId: V('vA2'), suppressed: true }];
-
-  it('reports a vertex as suppressed right after unshare', () => {
-    expect(isResharingSuppressed(entries, V('vA2'))).toBe(true);
-    expect(isResharingSuppressed(entries, V('vA1'))).toBe(false);
-  });
-
-  it('lifts suppression once moved beyond the snap distance', () => {
-    expect(shouldLiftSuppression(60, 50)).toBe(true);
-    expect(shouldLiftSuppression(40, 50)).toBe(false);
-    const lifted = liftSuppressionIfMoved(entries, V('vA2'), 60, 50);
-    expect(isResharingSuppressed(lifted, V('vA2'))).toBe(false);
-    const kept = liftSuppressionIfMoved(entries, V('vA2'), 40, 50);
-    expect(isResharingSuppressed(kept, V('vA2'))).toBe(true);
-  });
+it('FR-33: 共有解除の抑制は吸着半径を厳密に越えてから解く', () => {
+  expect(shouldLiftSuppression(40, 50)).toBe(false);
+  expect(shouldLiftSuppression(50, 50)).toBe(false);
+  expect(shouldLiftSuppression(60, 50)).toBe(true);
 });
 
 // ---------------------------------------------------------------------------

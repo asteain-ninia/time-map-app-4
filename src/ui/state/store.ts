@@ -96,6 +96,7 @@ import { clampToRange } from '../timeline/time-display';
 
 import type { ExistenceResolver } from './existence';
 import { ALWAYS_PRESENT_RESOLVER } from './existence';
+import { createUnshareSuppression } from '../../domain/editing/unshare-suppression';
 import type { DisplayGrabbabilityResolver } from './grabbability';
 import {
   type AppSettingKey,
@@ -372,6 +373,8 @@ export interface SessionStoreState<S> {
 
 /** The typed action surface (薄いセッター + 派生). */
 export interface SessionStoreActions<S> {
+  /** B421: 保存・購読の対象ではない、この編集セッションの共有解除メモ。 */
+  getUnshareSuppression(): ReturnType<typeof createUnshareSuppression>;
   // bridge
   /**
    * Replace the domain-state reference and re-resolve selection from the result
@@ -1075,6 +1078,7 @@ export function createSessionStore<S>(
   const timeChangeGates = new Set<TimeChangeGate>();
   // 道具の持ち替えの前に下書きを聞く関門（`addDraftGate`。B386）。
   const draftGates = new Set<DraftGate>();
+  const unshareSuppression = createUnshareSuppression();
   // 読み込みの間に書類を変える操作を断ったことを聞く口（`addLoadRefusalListener`。B120）。
   const loadRefusalListeners = new Set<() => void>();
   // `setCurrentTime` が関門を通したあとの書き込み中（出口でもう一度知らせない）。
@@ -1320,6 +1324,7 @@ export function createSessionStore<S>(
     return {
     // -- initial state -------------------------------------------------------
     domain: options.initialDomain,
+    getUnshareSuppression: () => unshareSuppression,
     selection: initialPatch.selection,
     activeFeature: initialPatch.activeFeature,
     vertexSelection: initialPatch.vertexSelection,

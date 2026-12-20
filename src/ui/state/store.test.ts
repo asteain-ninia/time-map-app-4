@@ -2572,6 +2572,16 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '設定は別の軸。',
     run: (s) => s.getState().setGridEmphasisVisible(false),
   },
+  getUnshareSuppression: {
+    group: 'invariant',
+    why: '共有解除の一時メモを読むだけ。状態を書かず、道具・鍵には触らない。',
+    run: (s) => {
+      const state = s.getState();
+      const tracker = state.getUnshareSuppression();
+      expect(s.getState().getUnshareSuppression()).toBe(tracker);
+      expect(s.getState()).toBe(state);
+    },
+  },
   setSnapSettings: {
     group: 'invariant',
     why: '同上（作図中の吸着）。',
