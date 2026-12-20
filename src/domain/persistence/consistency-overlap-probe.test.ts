@@ -1,9 +1,12 @@
-// B58: 重なりを 1 組だけ調べても、読み込みの全組の判定と同じになる。
+// B58: 重なりを 1 組だけ調べても、読み込みの全組の判定（`checkConsistency` の末端の排他の行）と同じになる。
+// 修復の流れ（`ui/file-ops/repair-flow.ts`）は、読み込みの検査が出した行の時点で、この 1 組の判定を使う。
 import { expect, it } from 'vitest';
 import { aggregate, fid, history, leafTile } from '../deletion/fixtures';
 import { getCalendar } from '../time/calendar';
-import { timePointYear, timePointYearMonthDay } from '../time/time-point';
-import { checkSpatialOverlapsAtTimes, createSpatialOverlapProbe } from './consistency';
+import { normalize } from '../time/normalized';
+import { timePointYear } from '../time/time-point';
+import { INCONSISTENCY, checkConsistency, createSpatialOverlapProbe, distinctAnchorTimes } from './consistency';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
 
 const CAL = getCalendar('gregorian');
 
@@ -27,8 +30,15 @@ it('B58: pair differential matches full slices, including seam, changing parent,
   ];
   const ids = [...overlapHistories.map((h) => h.featureId), fid('absent')];
   for (const histories of [overlapHistories, [...overlapHistories].reverse()]) {
-    for (const time of [timePointYear(99), timePointYear(100),timePointYearMonthDay(100,1,1),timePointYear(120),timePointYear(150)]) {
-      const overlaps = checkSpatialOverlapsAtTimes(histories,CAL,[time]);
+    const report = checkConsistency({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP }, CAL);
+    const times = distinctAnchorTimes(histories, CAL);
+    // 読み込みの検査が調べる時点: 錨の始まり 100・120 と、donor の終わり 140（d の頂点が欠ける）。
+    expect(times.map((t) => t.year)).toEqual([100, 120, 140]);
+    for (const time of times) {
+      const day = normalize(time, CAL);
+      const overlaps = report.inconsistencies.filter(
+        (r) => r.kind === INCONSISTENCY.TerminalExclusion && r.atTime !== undefined && normalize(r.atTime, CAL) === day,
+      );
       const probe = createSpatialOverlapProbe(histories,CAL,time);
       for (const aId of ids) {
         for (const bId of ids) {

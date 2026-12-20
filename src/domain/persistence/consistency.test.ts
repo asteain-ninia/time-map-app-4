@@ -8,7 +8,6 @@ import {
   INCONSISTENCY,
   REPAIR_OPTION,
   applyRepair,
-  applyRepairChecked,
   checkConsistency,
   repairOptionsFor,
   type DomainProject,
@@ -16,6 +15,7 @@ import {
   type Inconsistency,
   type UiSettings,
 } from './index';
+import { repairAndRecheck } from './fixtures-repair';
 import { NEVER_EXISTS_DETAIL } from './consistency';
 import {
   CAL,
@@ -128,7 +128,7 @@ describe('(a) missing vertex reference', () => {
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.MissingVertexReference)!;
     const options = repairOptionsFor(inc);
     expect(options.length).toBeGreaterThan(0);
-    const applied = applyRepairChecked(project, inc, options[0]!.id, CAL);
+    const applied = repairAndRecheck(project, inc, options[0]!.id, CAL);
     expect(applied.resolved).toBe(true);
     expect(applied.remaining.ok).toBe(true);
   });
@@ -201,7 +201,7 @@ describe('(b) tree topology + cycle safety (受け入れ基準10, 教訓5.28)', 
       baseMap: DEFAULT_BASEMAP,
     };
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.TreeTopology)!;
-    const applied = applyRepairChecked(project, inc, 'detach-to-top-level', CAL);
+    const applied = repairAndRecheck(project, inc, 'detach-to-top-level', CAL);
     expect(applied.resolved).toBe(true);
   });
 });
@@ -250,7 +250,7 @@ describe('(c) shape-preservation rule', () => {
   it('repair (drop) resolves the empty-leaf violation', () => {
     const project = projectWithEmptyLeaf();
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.ShapePreservation)!;
-    const applied = applyRepairChecked(project, inc, repairOptionsFor(inc)[0]!.id, CAL);
+    const applied = repairAndRecheck(project, inc, repairOptionsFor(inc)[0]!.id, CAL);
     expect(applied.resolved).toBe(true);
     expect(applied.remaining.ok).toBe(true);
   });
@@ -293,7 +293,7 @@ describe('(d) terminal exclusion / (g) anchor spatial overlap', () => {
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.TerminalExclusion)!;
     // 既定（先頭）は「そのまま残す」になった（2026-10-04、B91）。ここは除外の方法そのものを見る。
     expect(repairOptionsFor(inc).map((o) => o.id)).toContain(REPAIR_OPTION.DropOverlappingFeature);
-    const applied = applyRepairChecked(project, inc, REPAIR_OPTION.DropOverlappingFeature, CAL);
+    const applied = repairAndRecheck(project, inc, REPAIR_OPTION.DropOverlappingFeature, CAL);
     expect(applied.resolved).toBe(true);
   });
 });
@@ -543,7 +543,7 @@ describe('(f) time conflict', () => {
   it('repair (normalize) resolves the conflict and never empties the series', () => {
     const project = projectWithTimeConflict();
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.TimeConflict)!;
-    const applied = applyRepairChecked(project, inc, 'normalize-series', CAL);
+    const applied = repairAndRecheck(project, inc, 'normalize-series', CAL);
     expect(applied.resolved).toBe(true);
     // 受け入れ基準5: a normalize repair never yields a 0-entry series.
     for (const h of applied.project.histories) {
@@ -568,9 +568,9 @@ describe('(f) time conflict', () => {
     // Returned UNCHANGED: the would-be-dropped feature's history (and its owner) survive.
     expect(repaired).toBe(project);
     expect(repaired.histories.map((h) => h.featureId)).toEqual(project.histories.map((h) => h.featureId));
-    // applyRepairChecked over the mismatch leaves the original conflict in place
+    // repairAndRecheck over the mismatch leaves the original conflict in place
     // (nothing was silently "fixed" by deleting the feature).
-    const checked = applyRepairChecked(project, inc, REPAIR_OPTION.DropOverlappingFeature, CAL);
+    const checked = repairAndRecheck(project, inc, REPAIR_OPTION.DropOverlappingFeature, CAL);
     expect(checked.resolved).toBe(false);
     expect(find(checked.remaining, INCONSISTENCY.TimeConflict)).toBeDefined();
   });
@@ -625,7 +625,7 @@ describe('orphan history (zombie series, FR-106 拡張)', () => {
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.OrphanHistory)!;
     const options = repairOptionsFor(inc);
     expect(options.length).toBeGreaterThan(0);
-    const applied = applyRepairChecked(project, inc, options[0]!.id, CAL);
+    const applied = repairAndRecheck(project, inc, options[0]!.id, CAL);
     expect(applied.resolved).toBe(true);
     expect(applied.remaining.ok).toBe(true);
     // The real history survives; only the ghost is gone.
@@ -650,7 +650,7 @@ describe('orphan history (zombie series, FR-106 拡張)', () => {
       featureIds: [asFeatureId('dz-a')],
       featureNames: ['A国'],
     };
-    const applied = applyRepairChecked(project, inc, 'drop-feature-missing-vertex', CAL);
+    const applied = repairAndRecheck(project, inc, 'drop-feature-missing-vertex', CAL);
     // The owning history is removed too — no orphan/zombie history remains.
     expect(applied.project.histories.map((h) => h.featureId)).toEqual(['dz-b']);
     expect(find(applied.remaining, INCONSISTENCY.OrphanHistory)).toBeUndefined();
@@ -702,7 +702,7 @@ describe('duplicate-owner histories (one featureId, two timelines)', () => {
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.DuplicateOwnerHistory)!;
     const options = repairOptionsFor(inc);
     expect(options.length).toBeGreaterThan(0);
-    const applied = applyRepairChecked(project, inc, options[0]!.id, CAL);
+    const applied = repairAndRecheck(project, inc, options[0]!.id, CAL);
     expect(applied.resolved).toBe(true);
     expect(applied.remaining.ok).toBe(true);
     // Exactly one 'dup' history survives (the first, year-0 occurrence).
@@ -764,7 +764,7 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
       baseMap: DEFAULT_BASEMAP,
     });
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.MissingVertexReference)!;
-    const applied = applyRepairChecked(project, inc, repairOptionsFor(inc)[0]!.id, CAL);
+    const applied = repairAndRecheck(project, inc, repairOptionsFor(inc)[0]!.id, CAL);
     expect(applied.resolved).toBe(true);
     expectUiPreserved(applied);
   });
@@ -778,7 +778,7 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
       baseMap: DEFAULT_BASEMAP,
     });
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.TreeTopology)!;
-    const applied = applyRepairChecked(project, inc, 'detach-to-top-level', CAL);
+    const applied = repairAndRecheck(project, inc, 'detach-to-top-level', CAL);
     expect(applied.resolved).toBe(true);
     expectUiPreserved(applied);
   });
@@ -802,7 +802,7 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
       baseMap: DEFAULT_BASEMAP,
     });
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.TimeConflict)!;
-    const applied = applyRepairChecked(project, inc, 'normalize-series', CAL);
+    const applied = repairAndRecheck(project, inc, 'normalize-series', CAL);
     expect(applied.resolved).toBe(true);
     expectUiPreserved(applied);
   });
@@ -825,7 +825,7 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
       baseMap: DEFAULT_BASEMAP,
     });
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.OrphanHistory)!;
-    const applied = applyRepairChecked(project, inc, repairOptionsFor(inc)[0]!.id, CAL);
+    const applied = repairAndRecheck(project, inc, repairOptionsFor(inc)[0]!.id, CAL);
     expect(applied.resolved).toBe(true);
     expectUiPreserved(applied);
   });
@@ -839,7 +839,7 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
       baseMap: DEFAULT_BASEMAP,
     };
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.MissingVertexReference)!;
-    const applied = applyRepairChecked(project, inc, repairOptionsFor(inc)[0]!.id, CAL);
+    const applied = repairAndRecheck(project, inc, repairOptionsFor(inc)[0]!.id, CAL);
     expect(applied.project.uiSettings).toBeUndefined();
   });
 });
@@ -855,7 +855,7 @@ describe('repair purity (教訓5.22)', () => {
       featureIds: [asFeatureId('agg-1')],
       featureNames: ['連邦'],
     };
-    applyRepairChecked(project, inc, 'drop-feature-missing-vertex', CAL);
+    repairAndRecheck(project, inc, 'drop-feature-missing-vertex', CAL);
     const after = JSON.stringify(project.histories.map((h) => h.featureId));
     expect(after).toBe(before);
   });
@@ -929,7 +929,7 @@ describe('bug-hunt: childIds ⇔ parentId divergence (FR-106 / 教訓5.21)', () 
     };
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.TreeTopology)!;
     expect(repairOptionsFor(inc)[0]!.id).toBe(REPAIR_OPTION.ReconcileChildIds);
-    const applied = applyRepairChecked(project, inc, REPAIR_OPTION.ReconcileChildIds, CAL);
+    const applied = repairAndRecheck(project, inc, REPAIR_OPTION.ReconcileChildIds, CAL);
     expect(applied.resolved).toBe(true);
     expect(applied.remaining.ok).toBe(true);
     // The reconciled aggregate now declares exactly the parentId-derived child.
@@ -978,7 +978,7 @@ describe('bug-hunt: childIds ⇔ parentId divergence (FR-106 / 教訓5.21)', () 
   });
 });
 
-// --- bug-hunt regression: applyRepairChecked must not report resolved when the --
+// --- bug-hunt regression: repairAndRecheck must not report resolved when the --
 // repair INTRODUCES a new inconsistency (受け入れ基準5 適用後に新たな不整合を作らない) -
 //
 // repro (from the finding): the sole child of an aggregate has a
@@ -988,7 +988,7 @@ describe('bug-hunt: childIds ⇔ parentId divergence (FR-106 / 教訓5.21)', () 
 // The targeted MissingVertexReference is gone, but the report has GROWN, so
 // `resolved` must be false (it was true before the fix because resolved checked
 // ONLY that the single target disappeared, never that nothing new appeared).
-describe('bug-hunt: applyRepairChecked rejects a repair that introduces a NEW inconsistency', () => {
+describe('bug-hunt: repairAndRecheck rejects a repair that introduces a NEW inconsistency', () => {
   /** An aggregate over a single leaf child whose ring references one ABSENT vertex. */
   function projectAggWithMissingVertexChild(): DomainProject {
     const child = squareLeaf('bh-child', '子', 0, 0);
@@ -1019,7 +1019,7 @@ describe('bug-hunt: applyRepairChecked rejects a repair that introduces a NEW in
       before.inconsistencies.some((i) => i.kind === INCONSISTENCY.ShapePreservation),
     ).toBe(false);
 
-    const applied = applyRepairChecked(
+    const applied = repairAndRecheck(
       project,
       inc!,
       REPAIR_OPTION.DropFeatureWithMissingVertex,
@@ -1065,7 +1065,7 @@ describe('bug-hunt: applyRepairChecked rejects a repair that introduces a NEW in
       baseMap: DEFAULT_BASEMAP,
     };
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.MissingVertexReference)!;
-    const applied = applyRepairChecked(
+    const applied = repairAndRecheck(
       project,
       inc,
       REPAIR_OPTION.DropFeatureWithMissingVertex,

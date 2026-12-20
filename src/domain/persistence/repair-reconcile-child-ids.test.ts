@@ -14,7 +14,8 @@ import { timePointYear } from '../time/time-point';
 
 import { checkConsistency, INCONSISTENCY } from './consistency';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
-import { applyRepairChecked, REPAIR_OPTION } from './repair';
+import { REPAIR_OPTION } from './repair';
+import { repairAndRecheck } from './fixtures-repair';
 import type { DomainProject } from './serialize';
 
 const CAL = getCalendar('gregorian');
@@ -50,7 +51,7 @@ describe('ReconcileChildIds — 子が自分の系列を持つ集約地物も、
       (i) => i.kind === INCONSISTENCY.TreeTopology && i.detail === 'child-parent-mismatch',
     );
     expect(inc).toBeDefined();
-    const applied = applyRepairChecked(project, inc!, REPAIR_OPTION.ReconcileChildIds, CAL);
+    const applied = repairAndRecheck(project, inc!, REPAIR_OPTION.ReconcileChildIds, CAL);
     expect(applied.resolved).toBe(true);
     expect(applied.remaining.inconsistencies).toEqual([]);
     const agg = applied.project.histories.find((h) => h.featureId === fid('agg'))!;

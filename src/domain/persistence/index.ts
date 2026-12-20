@@ -125,8 +125,6 @@ export {
   KEEP_LEAF_WITH_CHILDREN_NOTE,
   leafWithChildrenCannotSettle,
   applyRepair,
-  type RepairApplication,
-  applyRepairChecked,
   applyRepairWithReport,
   AUTO_APPLY_REPAIR_OPTIONS,
   autoRepairOnLoad,

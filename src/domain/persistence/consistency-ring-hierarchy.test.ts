@@ -20,12 +20,12 @@ import fc from 'fast-check';
 
 import {
   INCONSISTENCY,
-  applyRepairChecked,
   checkConsistency,
   repairOptionsFor,
   type DomainProject,
   type Inconsistency,
 } from './index';
+import { repairAndRecheck } from './fixtures-repair';
 import { shapeSchema } from './schema';
 import {
   CAL,
@@ -98,7 +98,7 @@ describe('load-time consistency wires ring-hierarchy validation (bug-hunt regres
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.RingHierarchyInvalid)!;
     const options = repairOptionsFor(inc);
     expect(options.length).toBeGreaterThan(0);
-    const applied = applyRepairChecked(project, inc, options[0]!.id, CAL);
+    const applied = repairAndRecheck(project, inc, options[0]!.id, CAL);
     expect(applied.resolved).toBe(true);
     expect(applied.remaining.ok).toBe(true);
   });

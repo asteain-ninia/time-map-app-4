@@ -17,7 +17,8 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { checkConsistency, INCONSISTENCY } from './consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
-import { applyRepairChecked, REPAIR_OPTION } from './repair';
+import { REPAIR_OPTION } from './repair';
+import { repairAndRecheck } from './fixtures-repair';
 import type { DomainProject, FeatureHistory } from './serialize';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
@@ -101,7 +102,7 @@ function repaired(project: DomainProject): DomainProject {
     (i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence,
   );
   if (inc === undefined) throw new Error('食い違いが検出されない（試験の組み方の誤り）');
-  const applied = applyRepairChecked(project, inc, REPAIR_OPTION.ReconcileVertexCoordinate, CAL);
+  const applied = repairAndRecheck(project, inc, REPAIR_OPTION.ReconcileVertexCoordinate, CAL);
   expect(applied.resolved).toBe(true);
   expect(
     applied.remaining.inconsistencies.filter(

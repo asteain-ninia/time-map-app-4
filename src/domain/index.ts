@@ -752,7 +752,6 @@ export {
   emptyAggregateIds,
   type AnchorSweepResult,
   sweepAndPruneAnchor,
-  sweepChildLinksOnly,
   DELETE_REJECT,
   type DeleteRejectKind,
   DELETE_VERDICT,
@@ -775,7 +774,6 @@ export {
   deleteCautionMessage,
   DELETE_TARGET_KIND,
   type DeleteTarget,
-  resolveDeleteTarget,
 } from './deletion/index';
 
 // U26: ナイフツール (分割) — 分断線値、分割可能検証 + 2 分割実行 (面ブーリアンは U06 へ委譲)、
@@ -936,7 +934,6 @@ export {
   type DrillGeometry,
   type DrillCheckResult,
   checkDrillable,
-  executeDrill,
   DRILL_REJECT_MESSAGE,
   drillRejectMessage,
   type DrillEditProposal,

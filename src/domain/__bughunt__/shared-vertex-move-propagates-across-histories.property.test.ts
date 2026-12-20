@@ -48,10 +48,10 @@ import {
   INCONSISTENCY,
 } from '../persistence/consistency';
 import {
-  applyRepairChecked,
   repairOptionsFor,
   REPAIR_OPTION,
 } from '../persistence/repair';
+import { repairAndRecheck } from '../persistence/fixtures-repair';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -225,7 +225,7 @@ describe('consistency detects + repair reconciles same-id coordinate divergence 
     const options = repairOptionsFor(inc);
     expect(options.map((o) => o.id)).toContain(REPAIR_OPTION.ReconcileVertexCoordinate);
 
-    const applied = applyRepairChecked(project, inc, REPAIR_OPTION.ReconcileVertexCoordinate, calendar);
+    const applied = repairAndRecheck(project, inc, REPAIR_OPTION.ReconcileVertexCoordinate, calendar);
     expect(applied.resolved).toBe(true);
     // Both histories now agree on the FIRST-seen (history A is first → {42,7}) coordinate.
     const coordA = sharedCoordIn(applied.project, 'f-a', YEAR);
@@ -293,7 +293,7 @@ describe('ReconcileVertexCoordinate preserves legitimate moves over time (bughun
       (i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence,
     )!;
     expect(inc).toBeDefined();
-    const applied = applyRepairChecked(project, inc, REPAIR_OPTION.ReconcileVertexCoordinate, calendar);
+    const applied = repairAndRecheck(project, inc, REPAIR_OPTION.ReconcileVertexCoordinate, calendar);
     expect(applied.resolved).toBe(true);
     expect(applied.resolved).toBe(true);
     // The divergent shared vertex is re-joined at every time…
@@ -342,7 +342,7 @@ describe('ReconcileVertexCoordinate preserves legitimate moves over time (bughun
     const inc = checkConsistency(project, calendar).inconsistencies.find(
       (i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence,
     )!;
-    const applied = applyRepairChecked(project, inc, REPAIR_OPTION.ReconcileVertexCoordinate, calendar);
+    const applied = repairAndRecheck(project, inc, REPAIR_OPTION.ReconcileVertexCoordinate, calendar);
     expect(applied.resolved).toBe(true);
     expect(sharedCoordIn(applied.project, 'f-a', YEAR)).toEqual({ lon: 0, lat: 0 });
     expect(sharedCoordIn(applied.project, 'f-b', YEAR)).toEqual({ lon: 0, lat: 0 });

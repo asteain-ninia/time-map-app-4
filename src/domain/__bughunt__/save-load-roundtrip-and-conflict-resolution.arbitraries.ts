@@ -22,7 +22,7 @@
 //      REAL U14 consistency + auto-repair framework and assert the METAMORPHIC
 //      conflict-resolution laws:
 //        - checkConsistency FINDS at least the injected class (no silent pass)
-//        - applyRepairChecked NEVER grows the report (受け入れ基準5)
+//        - repairAndRecheck NEVER grows the report (受け入れ基準5)
 //        - a repair offered for the inconsistency, when `resolved`, makes the
 //          targeted inconsistency disappear
 //        - repairing EVERY reported inconsistency (fixpoint) yields a consistent
@@ -77,7 +77,8 @@ import { serialize, projectsEqual, type DomainProject, type FeatureHistory, type
 import { deserialize } from '../persistence/serialize';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
 import { checkConsistency, INCONSISTENCY, type Inconsistency } from '../persistence/consistency';
-import { applyRepairChecked, repairOptionsFor } from '../persistence/repair';
+import { repairOptionsFor } from '../persistence/repair';
+import { repairAndRecheck } from '../persistence/fixtures-repair';
 
 export const CAL = getCalendar('gregorian');
 // Determinism: seed pinned to 26001 for THIS file (disjoint from the identity suite).
@@ -845,7 +846,7 @@ export function corrupt(
  * Repair every reported inconsistency to a FIXPOINT by COMMITTING only the repairs
  * the framework itself certifies as safe (受け入れ基準5: a committed repair must not
  * GROW the report). Each round we scan every reported inconsistency × every option
- * `repairOptionsFor` offers it and apply the FIRST whose `applyRepairChecked`
+ * `repairOptionsFor` offers it and apply the FIRST whose `repairAndRecheck`
  * introduced no new inconsistency AND made progress (the report shrank). This is
  * the realistic conflict-resolution drive: the UI presents options and a user
  * commits a repair only when the framework says it resolved the issue without
@@ -853,7 +854,7 @@ export function corrupt(
  *
  * `honestyViolated` is set if the framework EVER reports `resolved:true` while
  * having grown the report (or while leaving the target present) — that would be a
- * genuine 受け入れ基準5 bug in `applyRepairChecked` (resolved must imply safe).
+ * genuine 受け入れ基準5 bug in `repairAndRecheck` (resolved must imply safe).
  * `stuck` is set if inconsistencies remain but NO offered option is certified safe
  * (the repair catalogue cannot resolve the project without growing the report).
  */
@@ -873,7 +874,7 @@ export function repairToFixpoint(project: DomainProject): {
     let committed: DomainProject | null = null;
     for (const inc of report.inconsistencies) {
       for (const option of repairOptionsFor(inc)) {
-        const applied = applyRepairChecked(current, inc, option.id, CAL);
+        const applied = repairAndRecheck(current, inc, option.id, CAL);
         const afterLen = applied.remaining.inconsistencies.length;
         const grew = afterLen > before;
         const targetGone = !applied.remaining.inconsistencies.some(
@@ -1978,7 +1979,7 @@ export function corruptThenRepairStep(
   }
   const fix = repairToFixpoint(inj.project);
   if (fix.honestyViolated) {
-    throw new Error(`[stateful] applyRepairChecked dishonest for live corruption "${tag}"`);
+    throw new Error(`[stateful] repairAndRecheck dishonest for live corruption "${tag}"`);
   }
   if (!fix.converged) {
     throw new Error(`[stateful] live corruption "${tag}" did not converge (stuck=${fix.stuck})`);
@@ -2368,7 +2369,7 @@ export class OverlapCorruptRepairStatefulCmd implements fc.Command<ProjectModel,
     }
     const fix = repairToFixpoint(inj.project);
     if (fix.honestyViolated) {
-      throw new Error('[stateful] applyRepairChecked dishonest for live INV-2 overlap');
+      throw new Error('[stateful] repairAndRecheck dishonest for live INV-2 overlap');
     }
     if (!fix.converged) {
       throw new Error(`[stateful] live INV-2 overlap did not converge (stuck=${fix.stuck})`);
