@@ -13,6 +13,8 @@ export const RING_HIERARCHY_GATE_STRINGS = {
   where: (featureName: string, atLabel: string): string => `（「${featureName}」の${atLabel}の形）`,
   refusedMove: (phrase: string, where: string): string =>
     `動かした形を確定しませんでした。${phrase}形になるためです${where}。交わらない位置まで動かしてください。`,
+  refusedLineMove: (phrase: string, where: string): string =>
+    `動かした形を確定しませんでした。${phrase}形になるためです${where}。隣の頂点と重ならない位置まで動かしてください。`,
   refusedDeleteOne: (phrase: string, where: string): string =>
     `この頂点を消すと${phrase}ので消せません${where}。頂点は消していません。`,
   refusedDeleteMany: (phrase: string, where: string): string =>
@@ -33,6 +35,7 @@ export const RING_BREAK_PHRASE_TEXT = {
   other: '穴・飛び地が外周や別の穴・飛び地と交わる',
   selfCross: '輪郭が自分自身と交わる',
   zeroLengthEdge: '輪郭に長さ 0 の辺ができる',
+  lineZeroLengthEdge: '線に長さ 0 の辺ができる',
 } as const;
 
 /** 名前のない地物を文の中で呼ぶ語（B142）。 */
