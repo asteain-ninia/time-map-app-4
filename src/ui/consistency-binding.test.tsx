@@ -1789,9 +1789,10 @@ describe('wired 編集→削除 / Delete key deletes the active feature (bughunt
 //   - the U06 difference write-back on conflict resolution
 //   - createDeleteFeatureCommandForRoot (:966, 全錨削除)
 // On a loaded project carrying a persisted palette (ocean), that drop made
-// paletteFromRoot fall back to DEFAULT_PALETTE (recolor-binding.ts:55) and, since
-// readDomainPalette returns undefined for a uiSettings-less root, the store mirror
-// SKIPPED — so a later auto-recolor painted with DEFAULT and a save wrote
+// paletteFromRoot fall back to DEFAULT_PALETTE (recolor-binding.ts の
+// paletteFromRoot) and, since readDomainPalette returns undefined for a
+// uiSettings-less root, the store mirror SKIPPED — so a later auto-recolor
+// painted with DEFAULT and a save wrote
 // "ocean 設定 + default 色" to disk. These FAIL on the pre-fix literals.
 const UI_OCEAN: UiSettings = {
   project: {
