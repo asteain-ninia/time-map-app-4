@@ -242,6 +242,8 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
   'src/domain/vertex.ts': '頂点の値どうしの等しさ（id と体のビット）',
   'src/ui/consistency-binding.ts':
     '存続期間の編集が作る同じ id の頂点の表記の食い違いを、データ整合性チェックと同じ比べで先に見つける',
+  'src/ui/consistency-command.ts':
+    '確定の前後の錨で、同じ id の頂点の体の記録が変わったかを問う（取り消しの通知に、記録の変わった地物を入れる。B387）',
 };
 
 // ---- §5.116 アプリが境へ出し入れする形を作らない頂点は、年を分けて持たない（B368） ----
