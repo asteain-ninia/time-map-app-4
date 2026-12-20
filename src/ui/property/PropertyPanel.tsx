@@ -107,7 +107,7 @@ import {
   type EditPlan,
 } from './edit-plan';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, detailDocumentTooLongMessage, featureKindJaLabel } from './messages';
-import type { DeselectApproval, DraftChangeGuard, PropertyDraftStatusStore } from './draft-status';
+import type { DeselectApproval, DraftChangeBlocker, DraftChangeGuard, PropertyDraftStatusStore } from './draft-status';
 import type { NameFieldFocusStore } from './name-focus';
 import {
   DISPLAY_KIND,
@@ -783,21 +783,23 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 記録を変える操作（時刻レール・地図の右クリックの「終わったことにする」など）を、打ちかけがあれば
   // この板で止める（B156）。手は毎描画で最新を指すので、預けるのは 1 回でよい。
   const askBeforeChangeRef = useRef<DraftChangeGuard>(() => false);
+  const readChangeBlockerRef = useRef<DraftChangeBlocker>(() => undefined);
+  const changeBlocker = (incoming?: () => void): (() => void) | undefined =>
+    pendingDiscard === null ? undefined :
+      pendingDiscard.deselectApproval?.onBlocked ?? incoming ?? pendingDiscard.onApprovalBlocked;
+  readChangeBlockerRef.current = (featureId) =>
+    dirty && featureId === targetFeatureId && seed.origin !== null ? changeBlocker() : undefined;
   askBeforeChangeRef.current = (featureId, proceed, onApprovalBlocked) => {
     if (!dirty || featureId !== targetFeatureId || seed.origin === null) return false;
-    if (pendingDiscard?.deselectApproval !== undefined) {
-      pendingDiscard.deselectApproval.onBlocked();
+    const blocked = changeBlocker(onApprovalBlocked);
+    if (blocked !== undefined) {
+      blocked();
       return true;
     }
     // 別の板がすでに出ているときは、その板への答えに操作を続けて預ける（黙って消さない）。
     if (pendingDiscard === null) {
       setPendingDiscard({ ...seed.origin, then: proceed, onApprovalBlocked });
     } else {
-      const blocked = onApprovalBlocked ?? pendingDiscard.onApprovalBlocked;
-      if (blocked !== undefined) {
-        blocked();
-        return true;
-      }
       const earlier = pendingDiscard.then;
       if (earlier === proceed) return true; // 一覧の選択は最後の要求だけを再開する。
       setPendingDiscard({
@@ -812,7 +814,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   };
   useEffect(() => {
     if (draftStatus === undefined) return;
-    return draftStatus.setGuard((featureId, proceed, onApprovalBlocked) => askBeforeChangeRef.current(featureId, proceed, onApprovalBlocked));
+    return draftStatus.setGuard(
+      (featureId, proceed, onApprovalBlocked) => askBeforeChangeRef.current(featureId, proceed, onApprovalBlocked),
+      (featureId) => readChangeBlockerRef.current(featureId),
+    );
   }, [draftStatus]);
 
   const askBeforeDeselectRef = useRef<(featureId: FeatureId, approval: DeselectApproval) => boolean>(() => false);
