@@ -3764,18 +3764,18 @@ export function App(): JSX.Element {
    * Escape は大域の側が先に動いて「選択解除とメニュー閉鎖」が同時に起きた。
    */
   const [menuBarOpen, setMenuBarOpen] = useState(false);
+  const [railMenuOpen, setRailMenuOpen] = useState(false);
   // 鍵盤を持っているのが「ダイアログ」なのか「道具」なのかを分けて数える（増分 3）。
   // 止める理由が違えば、止めている間に通してよいものも違う。
-  const modalOwnsKeyboard =
+  const blockingDialogOpen =
     conflictState !== null ||
     helpModalOpen ||
     fileModalOpen ||
-    contextMenuOpen ||
-    menuBarOpen ||
     // 道具が出した本物のモーダル（結合の選択板・継承先の板・新地物の素性入力・
     // 追加の「捨てますか」）。増分 5 の手直し A4。
     openToolModals.size > 0 ||
-    draftConfirmOpen ||
+    draftConfirmOpen;
+  const modalOwnsKeyboard = blockingDialogOpen || contextMenuOpen || menuBarOpen || railMenuOpen ||
     // 増分 4: 「どこへでも移動」（Ctrl+P）が開いている間は、打鍵はその入力欄のもの。
     // 開いたまま Ctrl+Z が背後へ抜けると、打っている最中に世界が巻き戻る（教訓 5.14）。
     jumpOpen;
@@ -4948,7 +4948,12 @@ export function App(): JSX.Element {
     <div
       id="app-shell"
       onDragOver={dropHandlers?.onDragOver}
-      onDrop={dropHandlers?.onDrop}
+      onDrop={(event) => {
+        // ダイアログの上で落とした操作は捨てる。メニューは打鍵を受け持つが、ドロップは止めない。
+        // ここでブラウザー自身がファイルを開く既定動作も止める。
+        event.preventDefault();
+        if (!blockingDialogOpen) dropHandlers?.onDrop(event);
+      }}
     >
       <AppShell
         store={store}
@@ -4990,7 +4995,7 @@ export function App(): JSX.Element {
             stopPlaybackRef={stopPlaybackRef}
             // 項目 6（設計書 §I.3）: レールの右クリック。開閉は鍵盤の持ち主へ名乗り、
             // 中身は既存の経路（錨表と同じ影響の板・存続期間の欄）へ渡すだけ。
-            onMenuOpenChange={toolModalChange('rail-menu')}
+            onMenuOpenChange={setRailMenuOpen}
             onRequestCreateAnchor={requestCreateAnchorHere}
             onRequestAnchorDelete={requestRailAnchorDelete}
             onRequestAnchorStartEdit={requestRailAnchorStartEdit}
