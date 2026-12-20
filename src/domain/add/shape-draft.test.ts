@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { asFeatureId, asVertexId } from '../ids';
 import { isOnQuantizeGrid } from '../geometry/quantize';
 
 import {
@@ -257,4 +258,19 @@ describe('confirmShape（N-51 の関門）', () => {
     const r = confirmShape(withVertices(ADD_TOOL_KIND.Point, [[179, 0]]));
     expect(r.status).toBe(CONFIRM_STATUS.Ok);
   });
+});
+
+it('B420: 同じ共有頂点で線を閉じても、続けて同じ共有頂点を引く辺は断る', () => {
+  const at = C(0, 0);
+  const snapped = (s: ReturnType<typeof startSession>) =>
+    placeVertex(s, at, asFeatureId('other'), asVertexId('shared'), null, at);
+  const first = snapped(startSession(ADD_TOOL_KIND.Line));
+  const closed = snapped(placeVertex(first, C(10, 0)));
+  expect(confirmShape(closed).status).toBe(CONFIRM_STATUS.Ok);
+  expect(confirmShape(snapped(closed))).toEqual({
+    status: CONFIRM_STATUS.Rejected,
+    rejection: { kind: SHAPE_REJECT.RepeatedSharedLineVertex },
+  });
+  const unsnapped = withVertices(ADD_TOOL_KIND.Line, [[0, 0], [0, 0], [10, 0]]);
+  expect(confirmShape(unsnapped).status).toBe(CONFIRM_STATUS.Ok);
 });

@@ -97,6 +97,7 @@ export const SHAPE_REJECT = {
    * 打てば（1 辺あたり 180 度未満になれば）同じ形が表現できる。
    */
   LongEdge: 'long-edge',
+  RepeatedSharedLineVertex: 'repeated-shared-line-vertex',
 } as const;
 
 export type ShapeRejectKind = (typeof SHAPE_REJECT)[keyof typeof SHAPE_REJECT];
@@ -177,6 +178,12 @@ export function confirmShape(session: AddSession): ConfirmResult {
       status: CONFIRM_STATUS.Rejected,
       rejection: { kind: SHAPE_REJECT.TooFewVertices, required, actual },
     };
+  }
+
+  if (session.tool === ADD_TOOL_KIND.Line && session.vertices.some((vertex, i) =>
+    vertex.sharedVertexId != null && i > 0 && session.vertices[i - 1]?.sharedVertexId === vertex.sharedVertexId
+  )) {
+    return { status: CONFIRM_STATUS.Rejected, rejection: { kind: SHAPE_REJECT.RepeatedSharedLineVertex } };
   }
 
   if (session.tool === ADD_TOOL_KIND.Face) {
