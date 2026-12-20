@@ -420,24 +420,8 @@ export function unshareReference(
 //
 // After an unshare, the involved vertex must not immediately re-snap into a
 // share until it has once moved beyond the snap distance. The flag itself lives
-// in session state (not domain truth); this unit provides the pure predicates:
-// "is suppressed" and "should the suppression lift given this distance".
-
-export interface SuppressionEntry {
-  readonly vertexId: VertexId;
-  readonly suppressed: boolean;
-}
-
-/** True iff `vertexId` is currently suppressed within `entries`. */
-export function isResharingSuppressed(
-  entries: readonly SuppressionEntry[],
-  vertexId: VertexId,
-): boolean {
-  for (const e of entries) {
-    if (e.vertexId === vertexId) return e.suppressed;
-  }
-  return false;
-}
+// in session state (not domain truth); this unit provides only the pure threshold rule:
+// whether suppression should lift given this distance.
 
 /**
  * Should suppression lift? It lifts once the vertex has moved strictly beyond
@@ -450,19 +434,6 @@ export function shouldLiftSuppression(
   snapDistance: number,
 ): boolean {
   return movedDistance > snapDistance;
-}
-
-/** Apply lift logic: return entries with the vertex un-suppressed if it lifts. */
-export function liftSuppressionIfMoved(
-  entries: readonly SuppressionEntry[],
-  vertexId: VertexId,
-  movedDistance: number,
-  snapDistance: number,
-): readonly SuppressionEntry[] {
-  if (!shouldLiftSuppression(movedDistance, snapDistance)) return entries;
-  return entries.map((e) =>
-    e.vertexId === vertexId ? { vertexId: e.vertexId, suppressed: false } : e,
-  );
 }
 
 // ---------------------------------------------------------------------------

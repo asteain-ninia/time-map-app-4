@@ -156,7 +156,10 @@ describe('runUnshare — ONE undo unit, real applyEditProposal, remap to v', () 
       now: () => (t += 1),
       getReservedVertexIds: () => new Set<string>(),
       applyProposal: (r, proposal) => applyEditProposal(r, proposal, CAL),
-      recordCommit: (command, preference) => recorded.push({ command, preference }),
+      recordCommit: (command, preference) => {
+        recorded.push({ command, preference });
+        return true;
+      },
     };
     return { ports: p, recorded };
   }

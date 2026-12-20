@@ -10,7 +10,7 @@ import type { AddHostPorts } from '../../add/host-ports';
 import { createLiveShapeEditBinding } from '../../consistency-binding';
 import { UI_COMMAND_LABEL } from '../../shell/command-result';
 import { EDIT_TOOL, type EditTool } from '../../../domain/editing';
-import { featureByIdAt, leafAtPoint } from '../../live-lookup';
+import { featureByIdAt, leafAtPoint, verticesAt } from '../../live-lookup';
 import {
   promotesOnContextMenu,
   suspendsContextMenu,
@@ -530,6 +530,11 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     // inputs). Only called for a single-vertex drag (the adapter gates on a known
     // draggedVertexId); feature-move has no single point to slide / snap.
     neighboursAt: (preview, session) => neighboursQuery(preview, session),
+    suppressedSnapTarget: (id, position, radius, project) => {
+      const state = store.getState();
+      return state.getUnshareSuppression().target(state, id, position, radius, project,
+        (former) => verticesAt(state.domain, state.currentTime).byId.get(former)?.coordinate);
+    },
     // On a processed release, record the committed edit as ONE U12 undo unit and
     // re-resolve selection to the edited feature (教訓5.11). A NoOp (zero-move / no
     // change) records nothing. 断られたら理由を出し、重なりで止まったら板を開く（B98）。

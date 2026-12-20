@@ -225,6 +225,7 @@ export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByToo
   readonly worldToScreen?: WorldToScreen;
   /** いまの倍率で効く吸着の半径（画面の px。`snapRadiusPx` を通した値）。0 以下なら吸着しない。 */
   readonly snapDistancePx?: () => number;
+  readonly suppressedSnapTarget?: (id: VertexId, position: WorldCoordinate, radius: number, project: WorldToScreen) => VertexId | undefined;
   /**
    * Query U10's spatial index for the near-candidate edge / terminal / vertex sets
    * around the current preview world position (the slide & snap inputs for one
@@ -410,12 +411,15 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
     // Deciding it on the pre-retraction position would let a companion's wall pull the
     // primary off the candidate while the share pair survived, welding two vertices
     // together at a point neither of them occupies. One position, one judgement.
+    const radius = deps.snapDistancePx!();
+    const suppressed = deps.suppressedSnapTarget?.(live.draggedVertexId!, slid.position, radius, deps.worldToScreen!);
+    const moving = movingVertexIds(live);
     let snap: SnapDecision | null = decideSnap({
       draggedPosition: slid.position,
       candidates: neighbours.snapCandidates,
-      snapDistancePx: deps.snapDistancePx!(),
+      snapDistancePx: radius,
       toScreen: deps.worldToScreen!,
-      exclude: movingVertexIds(live),
+      exclude: suppressed === undefined ? moving : new Set([...moving, suppressed]),
     });
 
     // N725-9 必須3 — SNAP MUST NOT BREAK RIGIDITY. A surviving share-snap welds the PRIMARY

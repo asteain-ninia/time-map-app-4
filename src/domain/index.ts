@@ -465,10 +465,7 @@ export {
   type UnshareOptions,
   type UnshareResult,
   unshareReference,
-  type SuppressionEntry,
-  isResharingSuppressed,
   shouldLiftSuppression,
-  liftSuppressionIfMoved,
   type VertexRemap,
   type SharedEdgeCutSpec,
 } from './shared-vertex';

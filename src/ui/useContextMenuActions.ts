@@ -117,6 +117,10 @@ export function useContextMenuActions({
           // in ONE synchronous run — that is the commit's anchor time.
           recordCommit: (command, preference) =>
             recordCommand(command, preference, store.getState().currentTime),
+          onDetached: (pairs) => {
+            const state = store.getState();
+            state.getUnshareSuppression().remember(state, pairs);
+          },
           onIdStateAdvanced: (next) => {
             unshareIdStateRef.current = next;
           },
