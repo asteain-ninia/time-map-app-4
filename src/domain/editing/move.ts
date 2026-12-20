@@ -146,7 +146,7 @@ export function planAggregateMove(
  * THE VECTOR IS THE PRIMARY'S OWN DISPLACEMENT (target − primary's committed position),
  * NOT the pointer displacement. A press lands up to the handle radius away from the
  * vertex it grabs, and the single-vertex rule has always been "the vertex jumps to the
- * cursor" (moveVertexTo above); reusing the pointer delta for the companions would
+ * cursor"; reusing the pointer delta for the companions would
  * therefore shear the selection by that grab offset on the very first frame. Deriving
  * it from the primary keeps 「選択セット全体を同一ベクトル」 literally true — and it makes
  * a slide (FR-28/89) or a snap (FR-31) that displaces the primary carry the whole set,
@@ -215,15 +215,4 @@ export function moveDraggedVertexSet(
     out.push(withVertexCoordinate(v, shift(v.coordinate, delta)));
   }
   return out;
-}
-
-/** Move a single vertex to an absolute target coordinate (vertex-move tool). */
-export function moveVertexTo(
-  vertexId: VertexId,
-  store: VertexStore,
-  target: WorldCoordinate,
-): Vertex | undefined {
-  const v = getVertex(store, vertexId);
-  if (v === undefined) return undefined;
-  return withVertexCoordinate(v, target);
 }

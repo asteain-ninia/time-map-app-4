@@ -14,7 +14,7 @@
 // the feature record's vertex ids / ring ids / shape structure, so the snapshot's
 // `feature` is the committed feature UNCHANGED and `vertices` carries the new
 // coordinates the U13 ports merge (FR-88 / FR-59 一体編集). The domain `move` helpers
-// (moveVertexTo / moveFeatureVertices) are the SINGLE source of the move math — this
+// (moveDraggedVertexSet / moveFeatureVertices) are the SINGLE source of the move math — this
 // module never re-derives a coordinate shift (教訓5.30).
 
 import { EDIT_TOOL, type DragSession } from '../../domain/editing/drag-session';

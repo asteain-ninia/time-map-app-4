@@ -3,9 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { featureVertexIds, moveFeatureVertices, moveVertexSet, moveVertexTo } from './move';
-import { coord, leaf, line, point, store, territory, vid } from './fixtures';
-import { getVertex } from '../vertex';
+import { featureVertexIds, moveFeatureVertices, moveVertexSet } from './move';
+import { leaf, line, point, store, territory, vid } from './fixtures';
 
 describe('featureVertexIds (dedupe shared)', () => {
   it('point → its single vertex', () => {
@@ -51,16 +50,3 @@ describe('moveVertexSet (FR-80 simultaneous move as one op)', () => {
   });
 });
 
-describe('moveVertexTo (single vertex absolute)', () => {
-  it('moves a vertex to an absolute coordinate', () => {
-    const s = store(['a', 0, 0]);
-    const v = moveVertexTo(vid('a'), s, coord(7, 8))!;
-    expect(v.coordinate).toEqual({ lon: 7, lat: 8 });
-    // input store unchanged (immutable)
-    expect(getVertex(s, vid('a'))!.coordinate).toEqual({ lon: 0, lat: 0 });
-  });
-
-  it('returns undefined for an unknown vertex', () => {
-    expect(moveVertexTo(vid('nope'), store(), coord(0, 0))).toBeUndefined();
-  });
-});

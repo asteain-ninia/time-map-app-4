@@ -730,7 +730,6 @@ export {
   moveFeatureVertices,
   moveVertexSet,
   moveDraggedVertexSet,
-  moveVertexTo,
   type FeatureSnapshot,
   RELEASE_OUTCOME,
   type ReleaseOutcome,
