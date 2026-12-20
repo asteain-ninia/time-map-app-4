@@ -40,7 +40,7 @@ export function shouldAutoDisappear(forest: Forest, feature: Feature): boolean {
 /**
  * Enumerate every feature in the set that should auto-disappear right now
  * (下位領域 0 個 の集約地物). This is the per-pass detector the chain-pruning
- * fixpoint loop ({@link pruneEmptyAggregates}) calls; isolating it keeps the
+ * fixpoint loop ({@link sweepAndPruneAnchor}) calls; isolating it keeps the
  * 0-child判定 in one place (単一の真実源) for削除・所属変更・結合 alike.
  */
 export function emptyAggregateIds(features: readonly Feature[]): FeatureId[] {
