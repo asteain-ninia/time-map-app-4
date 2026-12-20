@@ -29,7 +29,8 @@ import { formatTimePoint } from '../timeline/time-display';
 import { PROPERTY_TEXT } from './messages';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
-import { activeHeldDrawingTarget, selectionDisplacesDrawing } from '../shell/draft-selection';
+import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, selectionDisplacesDrawing } from '../shell/draft-selection';
+import { readProjectDrawing } from '../shell/project-drawing';
 import { isAddTool } from '../shell/tools';
 import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
 import { projectedHeldDrawingLoss } from '../useToolHost';
@@ -283,12 +284,48 @@ export function useEndHere({
       if (before.refuseEditDuringLoad()) return;
       // 押した時点を閉じ込める。右の欄の板で聞いているあいだに年を動かしても、押した年で終わらせる。
       const at = atOverride ?? before.currentTime;
+      const owner = propertyDraftStatus.get();
+      const willLoseDrawing = (live: typeof before): boolean => {
+        const displacedBySelection = selectionDisplacesDrawing(live.activeFeature, featureId);
+        const heldTarget = activeHeldDrawingTarget(endHereDrawingTarget.current, live.activeTool);
+        if (heldTarget === null && !(displacedBySelection && isAddTool(live.activeTool))) return false;
+        const target = endHereTargetOf(live.domain, featureId, at, calendar);
+        if (target.kind === 'refused') return false;
+        const preview = previewAnchorIntervalForRoot(live.domain, buildEndHereIntent(featureId, target.entry.anchor.id, at));
+        if (!preview.ok) return false;
+        // 以後の選択を見張る道具は、元の地物が残っていても下書きを手放す。
+        if (displacedBySelection) return true;
+        if (heldTarget === null) return false;
+        return projectedHeldDrawingLoss(
+          { ...live, domain: preview.finalState, activeFeature: featureId },
+          heldTarget,
+        );
+      };
+      const losesAtStart = owner !== null && willLoseDrawing(before);
+      const shortHeldDrawing = losesAtStart &&
+        activeHeldDrawingTarget(endHereDrawingTarget.current, before.activeTool)?.id === featureId &&
+        readProjectDrawing(store) === null;
+      const onChanged = () => statusMessageStore.failure(DEFERRED_INTENT_CHANGED);
       const askProperty = (): void => {
         runEndHereGuarded(
           {
             // 一覧で別の行のメニューを開いても、入力を持つのは元の地物。終わらせる対象は変えない。
-            askBeforeChange: (id, proceed) =>
-              propertyDraftStatus.askBeforeChange(propertyDraftStatus.get() ?? id, proceed),
+            askBeforeChange: (id, proceed) => {
+              const draftOwner = propertyDraftStatus.get() ?? id;
+              if (!shortHeldDrawing) return propertyDraftStatus.askBeforeChange(draftOwner, proceed);
+              // B430: 素性の返事を待つ間に描き足したなら、承認していない作図を失う確定を断る。
+              // 素性欄の入力も捨てる前に、最初に押した時点への編集と今の作図を照合する。
+              return propertyDraftStatus.askBeforeChange(draftOwner, () => {
+                const live = store.getState();
+                if (deleteTargetsHeldDrawing(featureId, endHereDrawingTarget.current, live.activeTool, readProjectDrawing(store)) &&
+                    willLoseDrawing(live)) {
+                  onChanged();
+                  return false;
+                }
+                proceed();
+                return true;
+              }, onChanged);
+            },
             existsAt: (id, t) => featureByIdAt(store.getState().domain, t, id) !== undefined,
             run: (id, t) => endFeatureHereCore(id, t),
             refuse: (t) =>
@@ -299,32 +336,13 @@ export function useEndHere({
           () => endFeatureHereCore(featureId, atOverride),
         );
       };
-      const owner = propertyDraftStatus.get();
-      const drawing = endHereDrawingTarget.current;
-      const willLoseDrawing = (): boolean => {
-        const displacedBySelection = selectionDisplacesDrawing(before.activeFeature, featureId);
-        const heldTarget = activeHeldDrawingTarget(drawing, before.activeTool);
-        if (heldTarget === null && !(displacedBySelection && isAddTool(before.activeTool))) return false;
-        const target = endHereTargetOf(before.domain, featureId, at, calendar);
-        if (target.kind === 'refused') return false;
-        const preview = previewAnchorIntervalForRoot(before.domain, buildEndHereIntent(featureId, target.entry.anchor.id, at));
-        if (!preview.ok) return false;
-        // 以後の選択を見張る道具は、元の地物が残っていても下書きを手放す。
-        if (displacedBySelection) return true;
-        if (heldTarget === null) return false;
-        return projectedHeldDrawingLoss(
-          { ...before, domain: preview.finalState, activeFeature: featureId },
-          heldTarget,
-        );
-      };
-      if (owner === null || !willLoseDrawing()) {
+      if (!losesAtStart) {
         askProperty();
         return;
       }
       // B385: 両方に打ちかけがあるなら道具から聞く。「続ける」なら右の欄には触れない。
       before.runAfterDraftSettled(() => {
         const live = store.getState();
-        const onChanged = () => statusMessageStore.failure(DEFERRED_INTENT_CHANGED);
         if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return;
         if (propertyDraftStatus.get() !== owner) {
           onChanged();

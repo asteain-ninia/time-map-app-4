@@ -2177,6 +2177,29 @@ describe('B35: 文書の入れ替えと分断線', () => {
   });
 });
 
+it.each([0, 1])('B430: 終了の素性確認中に分断線を %i 点から描き足すと、両方の入力を残す', async (initial) => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await app.click('tool-edit.knife');
+  await app.tap('knife-input-layer', 45, 35);
+  const points = [[44, 41], [44, 29]] as const;
+  if (initial === 1) await app.tap('knife-input-layer', ...points[0]);
+  await draftName(app);
+  const before = app.store.getState().domain;
+  await app.click('end-here');
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  expect(app.has('knife-draft-discard-confirm')).toBe(false);
+  for (const [lon, lat] of points.slice(initial)) await app.tap('knife-input-layer', lon, lat);
+  expect(app.text('knife-point-count')).toBe('2');
+  await app.click('draft-discard-drop');
+  expect(app.has('draft-discard-confirm')).toBe(false);
+  expect(app.store.getState().domain).toBe(before);
+  expect(app.text('app-can-undo')).toBe('0');
+  expect(app.text('knife-point-count')).toBe('2');
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+});
+
 describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () => {
   it.each([
     ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]], 'future'],
