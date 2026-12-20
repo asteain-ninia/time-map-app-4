@@ -143,6 +143,7 @@ import {
   vertexIdLists,
   type CollinearEdge,
   type EdgeBearingList,
+  type EdgeHolderOptions,
   type SeamInsertion,
   type VertexRename,
 } from './shape-neutral-vertex';
@@ -1419,7 +1420,7 @@ function cutEdgeOf(group: SharedEdgeCutGroup, remap: VertexRemap): CollinearEdge
  * 分割・穴あけの切り口を入れる相手。面情報だけ（分ける対象は面情報で、面情報は面情報とだけ頂点を共有する。FR-30。
  * 線情報がその辺を引くことは無い）。
  */
-const SPLIT_SEAM_HOLDERS = { areasOnly: true } as const;
+const SPLIT_SEAM_HOLDERS: EdgeHolderOptions = { areasOnly: true };
 
 /** The split's minted vertex whose coordinate matches the seam (quantize-aligned). */
 function findVertexAtCoordinate(
@@ -3222,7 +3223,7 @@ function applyEdgeInsertToHistories(
   // 同じ辺を 2 つの輪で引いている（隣り合う穴どうし）と、もう片方の輪にも入れる必要がある。
   // 押した輪は既に a・新・b と並んでいて a–b の辺を持たないので、二重には入らない。
   // 印の 2 つの id は足した頂点 1 つの別名なので、どちらかを既に引く輪・線には入れない（同じ頂点を 2 度引かせない）。
-  const holders = { skipListsCitingMarks: true } as const;
+  const holders: EdgeHolderOptions = { skipListsCitingMarks: true };
   const withAddedVertex = (snap: AnchorSnapshot): AnchorSnapshot =>
     insertSeamsIntoSnapshot(snap, edge, seamIds, seams, takes, holders);
 
