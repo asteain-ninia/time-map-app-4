@@ -628,9 +628,23 @@ describe('競合解決のダイアログを閉じた後の道具', () => {
 });
 
 describe('B400: ほかの入口で入力が失われる前に聞く', () => {
-  it.each(['keep', 'drop', 'midpoint', 'other', 'no-op', 'stale', 'precise-kind'] as const)('種別の一括変更: %s', async (answer) => {
+  it.each(['keep', 'drop', 'midpoint', 'other', 'no-op', 'stale', 'precise-kind', 'undo'] as const)('種別の一括変更: %s', async (answer) => {
     const app = await mount(quietWorld());
-    await startEditing(app, answer === 'midpoint' || answer === 'precise-kind' ? 1100 : 1000, 'a');
+    await startEditing(app, answer === 'midpoint' || answer === 'precise-kind' || answer === 'undo' ? 1100 : 1000, 'a');
+    if (answer === 'undo') {
+      act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
+      await app.flush();
+      const create = screen.getAllByTestId('context-menu-item').find(
+        (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere,
+      );
+      expect(create).toBeDefined();
+      act(() => { fireEvent.click(create!); });
+      await app.flush();
+      const state = app.store.getState();
+      expect(anchorStartsAt(state.domain, fid('c'), state.currentTime, CAL)).toBe(true);
+      act(() => app.store.getState().setActiveFeature(fid('a')));
+      await app.flush();
+    }
     const precise = timePointYearMonthDay(1100, 6, 17);
     if (answer === 'precise-kind') {
       act(() => app.store.getState().setCurrentTime(precise, TIME_CHANGE_SOURCE.NumericJump));
@@ -669,6 +683,30 @@ describe('B400: ほかの入口で入力が失われる前に聞く', () => {
     if (answer === 'stale') {
       act(() => { app.store.getState().setDocumentLoadActive(true); });
       await app.flush();
+    }
+    if (answer === 'undo') {
+      const nonce = app.store.getState().undoRedoNonce;
+      await app.click('menu-edit');
+      const undo = screen.getAllByRole('menuitem').find(
+        (e) => e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
+      );
+      expect(undo).toBeDefined();
+      act(() => { fireEvent.click(undo!); });
+      await app.flush();
+      const undone = app.store.getState();
+      expect(undone.domain).not.toBe(before);
+      expect(undone.undoRedoNonce).toBeGreaterThan(nonce);
+      expect(anchorStartsAt(undone.domain, fid('c'), undone.currentTime, CAL)).toBe(false);
+      expect(app.has('draft-discard-confirm')).toBe(true);
+      expect(field()).toHaveValue('編集中');
+
+      await app.click('draft-discard-drop');
+      const after = app.store.getState();
+      expect(after.domain).toBe(undone.domain);
+      expect(after.ledger.marked).toBe(marks);
+      expect(app.has('draft-discard-confirm')).toBe(false);
+      expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+      return;
     }
     await app.click(answer === 'keep' ? 'draft-discard-keep' : 'draft-discard-drop');
     expect(app.has('draft-discard-confirm')).toBe(false);

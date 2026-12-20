@@ -2288,13 +2288,11 @@ export function App(): JSX.Element {
       if (ran) return;
       ran = true;
       const live = store.getState();
-      if (live.refuseEditDuringLoad()) return;
-      if (live.domain !== before.domain || live.projectLoadNonce !== before.projectLoadNonce ||
-          live.undoRedoNonce !== before.undoRedoNonce || live.mode !== before.mode ||
-          live.selection !== before.selection || (closeBeforeAsking !== undefined && live.ledger.marked !== before.ledger.marked) ||
-          compareTimePoints(live.currentTime, before.currentTime, calendar) !== 0 ||
+      const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+      if (!deferredIntentStillCurrent(before, live, { kind: 'property-command', calendar, onChanged })) return;
+      if ((closeBeforeAsking !== undefined && live.ledger.marked !== before.ledger.marked) ||
           propertyDraftStatus.readReplacementDraft() !== draft) {
-        statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+        onChanged();
         return;
       }
       if (recordCommand(command, undefined, at, at, prepared)) onCommitted();

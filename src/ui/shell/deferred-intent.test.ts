@@ -85,4 +85,14 @@ describe('確認を開いた時点と確定直前の状況（B385）', () => {
     expect(deferredIntentStillCurrent(before, { ...before, ...change }, { kind: 'lock' })).toBe(false);
   });
 
+
+  it('素性の確認は道具の持ち替えだけを許し、選び直しや取り消しは通さない', () => {
+    const onChanged = vi.fn();
+    const policy = { kind: 'property-command', calendar, onChanged } as const;
+    expect(deferredIntentStillCurrent(before, { ...before, activeTool: TOOL_ID.EditKnife }, policy)).toBe(true);
+    expect(deferredIntentStillCurrent(before, { ...before, selection: { ...before.selection } }, policy)).toBe(false);
+    expect(deferredIntentStillCurrent(before, { ...before, undoRedoNonce: 2 }, policy)).toBe(false);
+    expect(onChanged).toHaveBeenCalledTimes(2);
+  });
+
 });
