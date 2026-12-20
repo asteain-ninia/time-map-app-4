@@ -1,4 +1,5 @@
-// FR-109 follow-up — end-to-end integration of the palette command through the SAME
+// FR-109 follow-up — end-to-end integration of a palette change (the settings dialog's
+// project-settings command, `settings/settings-command.ts`) through the SAME
 // commit funnel App.tsx uses (maybeComposeAutoRecolor → history execute →
 // applyCommandResult; undo/redo → applyUndoRedoResult), over a REAL DomainProject + a
 // REAL session store. Proves the ユーザー裁定: a default-palette change auto-recolors
@@ -41,7 +42,7 @@ import { DEFAULT_PROJECT_SETTINGS, type PaletteSelection } from '../state/settin
 import type { StoreApi } from 'zustand/vanilla';
 
 import { createDeleteFeatureCommandForRoot } from '../consistency-binding';
-import { createPaletteChangeCommand } from './palette-command';
+import { createProjectSettingsChangeCommand } from '../settings/settings-command';
 import { maybeComposeAutoRecolor } from './recolor-binding';
 
 const T = timePointYear(200);
@@ -151,8 +152,15 @@ function makeFunnel(initialDomain: DomainProject) {
     store.getState().applyCommandResult(step.history.state, step.result, undefined);
     return true;
   };
+  // App の設定の板の［保存］と同じ: 店のプロジェクト設定の下書きにパレットを書いて命令にする。
   const commitPalette = (palette: PaletteSelection): boolean =>
-    commitCommand(createPaletteChangeCommand(store.getState().domain, palette, materialize));
+    commitCommand(
+      createProjectSettingsChangeCommand(
+        store.getState().domain,
+        { ...store.getState().projectSettings, ...palette },
+        materialize,
+      ),
+    );
   const undo = (): void => {
     const step = historyUndo(history);
     if (step.history === history) return;

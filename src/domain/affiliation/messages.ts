@@ -6,8 +6,11 @@
 
 import { AFFILIATION_REJECT, type AffiliationRejectKind } from './candidates';
 
-/** 所属変更コマンドの名前（`Command.label`。「元に戻せます」などに出る）。 */
-export const MSG_AFFILIATION_COMMAND_LABEL = '所属変更';
+/**
+ * 断りの文に入れる、所属変更の操作の名前（「〜ので、所属変更を確定しませんでした。」）。画面のコマンドの
+ * 名前（`ui/shell/command-result-strings.ts` の `COMMAND_LABEL_TEXT.affiliation`）と同じ語。
+ */
+export const MSG_AFFILIATION_OPERATION_NAME = '所属変更';
 
 /** 候補が対象自身、または同一地物。 */
 export const MSG_AFFILIATION_SAME =
@@ -100,7 +103,7 @@ export const MSG_AFFILIATION_DIFF_FAILED =
 export function msgAffiliationLaterDirectDomain(
   year: string,
   name: string,
-  operation: string = MSG_AFFILIATION_COMMAND_LABEL,
+  operation: string = MSG_AFFILIATION_OPERATION_NAME,
 ): string {
   return directDomainRefusal(year, name, operation);
 }
@@ -112,7 +115,7 @@ export function msgAffiliationLaterDirectDomain(
  */
 export function msgAffiliationCommitYearDirectDomain(
   name: string,
-  operation: string = MSG_AFFILIATION_COMMAND_LABEL,
+  operation: string = MSG_AFFILIATION_OPERATION_NAME,
 ): string {
   return directDomainRefusal(undefined, name, operation);
 }
@@ -146,7 +149,7 @@ export function msgAffiliationMidEdgeVertex(
   vertexOwner: string,
   edgeOwner: string,
   year?: string,
-  operation: string = MSG_AFFILIATION_COMMAND_LABEL,
+  operation: string = MSG_AFFILIATION_OPERATION_NAME,
 ): string {
   const where = year === undefined ? '' : `${year}の`;
   const go = year === undefined ? '' : `${year}へ行って、`;

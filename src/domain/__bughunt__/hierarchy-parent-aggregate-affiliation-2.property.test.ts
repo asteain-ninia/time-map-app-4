@@ -13,7 +13,6 @@ import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { areasEqualWithinTolerance } from '../hierarchy/validate';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { parentExisting } from '../affiliation/decision';
-import { createAffiliationCommand } from '../affiliation/command';
 import { AFFILIATION_REJECT, allowedParentCandidates, isLegalNewParent } from '../affiliation/candidates';
 import { createIdGeneratorState } from '../id-generator';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
@@ -28,6 +27,7 @@ import {
   type StackFrame,
   affCmd2Arb,
   affCmdArb,
+  affiliationSwapCommand,
   applyAffCmd,
   applyAffCmd2,
   assertAscendingUnique,
@@ -439,7 +439,7 @@ describe(`affiliation — full undo-stack rewind == identity (seed=${SEED4})`, (
             const applied = applyAffCmd2(st, cmd);
             if (applied === undefined) continue;
             const preState = st.features;
-            const command = createAffiliationCommand(preState, applied.proposal);
+            const command = affiliationSwapCommand(preState, applied.proposal);
             const exec = command.execute(preState);
             // execute must reproduce the proposal's nextFeatures exactly.
             expect(

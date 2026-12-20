@@ -11,7 +11,7 @@
 // ほかの例外は今までどおり「内部エラー」の断りになる。
 
 import { featureDisplayName } from '../feature';
-import { MSG_AFFILIATION_COMMAND_LABEL } from './messages';
+import { MSG_AFFILIATION_OPERATION_NAME } from './messages';
 import type { FeatureId } from '../ids';
 import { idToString } from '../ids';
 import type { DirectDomainOverTimeFailure } from '../promotion/materialize-over-time';
@@ -52,7 +52,7 @@ export class AffiliationDirectDomainError extends Error {
     at: TimePoint,
     stage: DirectDomainOverTimeFailure['stage'],
     contact?: MidEdgeContact,
-    operation: string = MSG_AFFILIATION_COMMAND_LABEL,
+    operation: string = MSG_AFFILIATION_OPERATION_NAME,
     atCommitYear = false,
     newFeatureStays = false,
   ) {

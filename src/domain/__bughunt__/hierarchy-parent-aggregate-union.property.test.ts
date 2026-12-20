@@ -90,7 +90,6 @@ import {
   parentNone,
   type ParentDecision,
 } from '../affiliation/decision';
-import { createAffiliationCommand } from '../affiliation/command';
 import { createIdGeneratorState } from '../id-generator';
 
 const SEED = 5001;
@@ -1096,8 +1095,7 @@ describe(`U08 deep / multi-level forests (seed=${SEED2})`, () => {
 //       * depth coherent, derived area finite, 派生集約 = 子の和,
 //       * childIds == parentId-derived children (single-source agreement),
 //       * selection stays valid (every survivedTouched / created id resolves),
-//   - metamorphic: undo∘op == identity (createAffiliationCommand), and
-//     save∘load (JSON round-trip) == identity over nextFeatures.
+//   - metamorphic: save∘load (JSON round-trip) == identity over nextFeatures.
 // ===========================================================================
 
 const SEED4 = 5004;
@@ -1353,44 +1351,6 @@ describe(`U08 real affiliation command drive (seed=${SEED4})`, () => {
         },
       ),
       { seed: SEED4, numRuns: 500 },
-    );
-  });
-
-  it('undo ∘ affiliation-command == identity (single undo unit, 教訓 5.11)', () => {
-    fc.assert(
-      fc.property(
-        validForestArb(),
-        affCmdArb,
-        (initial, cmd) => {
-          const st: AffState = {
-            features: [...initial.features],
-            store: store(initial),
-            idCounter: 2000,
-          };
-          const applied = applyAffCmd(st, cmd);
-          if (applied === undefined) return; // rejected: nothing to undo.
-
-          const baseline = st.features;
-          const command = createAffiliationCommand(baseline, applied.proposal);
-          const afterExec = command.execute(baseline);
-          // execute applies the proposal's nextFeatures.
-          expect(
-            featuresEqual(afterExec.state, applied.proposal.nextFeatures),
-            'execute != proposal.nextFeatures',
-          ).toBe(true);
-          // undo restores the exact baseline (structural identity).
-          const afterUndo = command.undo(afterExec.state);
-          expect(featuresEqual(afterUndo.state, baseline), 'undo != baseline').toBe(true);
-          expect(afterUndo.state.length).toBe(baseline.length);
-          // redo re-applies WITHOUT re-minting ids (教訓 5.20): identical again.
-          const afterRedo = command.redo(afterUndo.state);
-          expect(
-            featuresEqual(afterRedo.state, applied.proposal.nextFeatures),
-            'redo != proposal.nextFeatures',
-          ).toBe(true);
-        },
-      ),
-      { seed: SEED4, numRuns: 400 },
     );
   });
 

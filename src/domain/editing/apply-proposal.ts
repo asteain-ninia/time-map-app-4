@@ -76,7 +76,7 @@ import {
 } from '../vertex';
 import { createEditProposal, type EditProposal } from '../consistency/types';
 import type { AddSnapshot } from '../add/proposal';
-import { MSG_MERGE_COMMAND_LABEL } from '../merge/messages';
+import { MSG_MERGE_OPERATION_NAME } from '../merge/messages';
 import { MergeParentCycleError } from '../merge/parent-cycle-refusal';
 import type { MergeSnapshot } from '../merge/proposal';
 import { planMergeLater, type MergeTargetFate } from '../merge/later-anchors';
@@ -109,7 +109,7 @@ import {
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import { AffiliationParentCycleError } from '../affiliation/parent-cycle-refusal';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
-import { MSG_AFFILIATION_COMMAND_LABEL } from '../affiliation/messages';
+import { MSG_AFFILIATION_OPERATION_NAME } from '../affiliation/messages';
 import {
   CARRY_DESTINATION,
   applyParentCarry,
@@ -1853,7 +1853,7 @@ export function applyMergeProposal(
       new Set<FeatureId>(snapshot.targetIds),
       anchorTime,
       calendar,
-      { promoted: false, avoidIds: collectRawIds(root), operation: MSG_MERGE_COMMAND_LABEL },
+      { promoted: false, avoidIds: collectRawIds(root), operation: MSG_MERGE_OPERATION_NAME },
     );
   }
 
@@ -1887,7 +1887,7 @@ export function applyMergeProposal(
         {
           promoted,
           avoidIds: collectRawIds(root),
-          operation: MSG_MERGE_COMMAND_LABEL,
+          operation: MSG_MERGE_OPERATION_NAME,
           ...(promoted && snapshot.directDomainNameOverride !== undefined
             ? { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }
             : {}),
@@ -2562,7 +2562,7 @@ export function applyAffiliationProposal(
     histories = materializeDestinationDirectDomain(root, histories, leafId, movedIds, anchorTime, calendar, {
       promoted: true,
       avoidIds: idsBeforeEdit(),
-      operation: MSG_AFFILIATION_COMMAND_LABEL,
+      operation: MSG_AFFILIATION_OPERATION_NAME,
       ...(template === undefined ? {} : { directDomainTemplate: template }),
       ...(snapshot.directDomainNameOverride === undefined
         ? {}
@@ -2617,7 +2617,7 @@ export function applyAffiliationProposal(
     histories = materializeDestinationDirectDomain(root, histories, parentId, movedIds, anchorTime, calendar, {
       promoted: false,
       avoidIds: idsBeforeEdit(),
-      operation: MSG_AFFILIATION_COMMAND_LABEL,
+      operation: MSG_AFFILIATION_OPERATION_NAME,
     });
   }
 
