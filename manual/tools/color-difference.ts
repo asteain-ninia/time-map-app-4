@@ -1,7 +1,7 @@
 // 色の差の計算（見本の線・点の色が下絵から浮くかを確かめるため）。純粋。
 //
 // - CIEDE2000（ΔE00）: sRGB（D65）→ CIE XYZ → CIELAB（基準白は D65）にして、Sharma・Wu・Dalal（2005）の
-//   式で差を取る。重みは kL = kC = kH = 1。検算は Sharma らの試験データ（color-difference.test.ts）。
+//   式で差を取る。重みは kL = kC = kH = 1。検算は Sharma らの試験データ（line-point-color.test.ts）。
 // - WCAG 2 のコントラスト比: 相対輝度の (明るい方 + 0.05) / (暗い方 + 0.05)。
 
 export type Lab = readonly [l: number, a: number, b: number];
