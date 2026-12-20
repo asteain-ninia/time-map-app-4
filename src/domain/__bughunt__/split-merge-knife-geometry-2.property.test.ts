@@ -1275,7 +1275,7 @@ describe('seed=41001 — seam-straddling split: valid + finite + area-preserving
           });
           // The cut is a vertical line through the box center, drawn on a chosen
           // ±360° replica (replicaTurns). The split must seam-anchor it back onto the
-          // target's branch (anchorLon) for the boolean op to see the overlap.
+          // target's branch (anchorLonToRef) for the boolean op to see the overlap.
           const cutLon = centerLon + replicaTurns * 360;
           const line = createOpenKnifeLine([
             createCoordinate(cutLon, -h),

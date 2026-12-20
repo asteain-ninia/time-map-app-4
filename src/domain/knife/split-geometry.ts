@@ -25,7 +25,7 @@
 import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coordinate';
 import {
   alignMultiPolygon,
-  LONGITUDE_PERIOD,
+  anchorLonToRef,
   referenceLonForMultiPolygon,
   unwrapRing,
 } from '../geo/index';
@@ -732,8 +732,8 @@ const RING_SPOT_TOLERANCE = 2 / QUANTIZE_SCALE;
  * （B145。端がその錨で動いて切り口が辺から外れたなら入れない）。純関数。
  */
 export function liesMidEdge(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): boolean {
-  const a2 = createCoordinate(anchorLon(a.lon, p.lon), a.lat);
-  const b2 = createCoordinate(anchorLon(b.lon, a2.lon), b.lat);
+  const a2 = createCoordinate(anchorLonToRef(a.lon, p.lon), a.lat);
+  const b2 = createCoordinate(anchorLonToRef(b.lon, a2.lon), b.lat);
   const { d2, t } = pointSegmentDistance2(p, a2, b2);
   return t > 0 && t < 1 && d2 <= RING_SPOT_TOLERANCE * RING_SPOT_TOLERANCE;
 }
@@ -895,16 +895,6 @@ export function collectOpenPieces(
 // ---------------------------------------------------------------------------
 
 /**
- * Shift `lon` by a whole number of ±360° turns so it lies within (ref-180, ref+180]
- * — i.e. on the SAME longitude branch as `ref`. Pure; the turn count is chosen so
- * the anchored value is the representative of `lon` closest to `ref`.
- */
-function anchorLon(lon: number, ref: number): number {
-  const turns = Math.round((ref - lon) / LONGITUDE_PERIOD);
-  return lon + turns * LONGITUDE_PERIOD;
-}
-
-/**
  * 刃物の線を連続の経度にして、先頭の頂点を `ref` の周へ置く（Codex M-antimeridian）。線は開いた
  * 列なので閉じた輪の展開（`unwrapRingAnchored`）を使わない。面の整列は `alignMultiPolygon` が
  * 片ごとに行う（輪を 1 本ずつ先頭の頂点で寄せると、幅の広い面の穴が別の周へ行って埋まる）。
@@ -914,7 +904,7 @@ function unwrapAnchoredRing(ring: readonly WorldCoordinate[], ref: number): Worl
   const continuous = unwrapRing([...ring]);
   const first = continuous[0];
   if (first === undefined) return continuous;
-  const shift = anchorLon(first.lon, ref) - first.lon;
+  const shift = anchorLonToRef(first.lon, ref) - first.lon;
   if (shift === 0) return continuous;
   return continuous.map((cc) => createCoordinate(cc.lon + shift, cc.lat));
 }
@@ -1419,8 +1409,8 @@ export function computeEdgeCuts(
       const startV = getVertex(store, startId);
       const endV = getVertex(store, endId);
       if (startV === undefined || endV === undefined) continue;
-      const startA = createCoordinate(anchorLon(startV.coordinate.lon, refLon), startV.coordinate.lat);
-      const endA = createCoordinate(anchorLon(endV.coordinate.lon, startA.lon), endV.coordinate.lat);
+      const startA = createCoordinate(anchorLonToRef(startV.coordinate.lon, refLon), startV.coordinate.lat);
+      const endA = createCoordinate(anchorLonToRef(endV.coordinate.lon, startA.lon), endV.coordinate.lat);
       const start = quantizeCoordinate(startA);
       const end = quantizeCoordinate(endA);
       original.add(continuousCoordKey(start));
