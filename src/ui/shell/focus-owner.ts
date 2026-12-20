@@ -185,7 +185,7 @@ export type ShortcutRefusal = (typeof SHORTCUT_REFUSAL)[keyof typeof SHORTCUT_RE
  * でも、道具が受けるのは Ctrl+Z／⌘Z だけで Shift・Alt つきは受けない（`isToolUndoKey`）ので、
  * 組み合わせで見ないと決まらない。
  *
- * 戻す点が無い局面では取り消し・やり直しは大域へ通す（`App.tsx` の `HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT`）
+ * 戻す点が無い局面では取り消し・やり直しは大域へ通す（`useKeyboardOwnership.ts` の `HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT`）
  * ので、ここに来ない。
  */
 export function shortcutRefusalOf(

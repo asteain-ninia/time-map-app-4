@@ -141,7 +141,7 @@ describe('anchorDeleteRefusalMessage（歴史の錨を消す前の板を開か�
 
 // --- 「この年に終わったことにする」が終わりを打つ錨（教訓 §5.44） -----------------------------
 //
-// 確定（App.tsx の commitEndHere）は、押す前の板と状態行が数える `planEnding` と同じ錨へ終わりを
+// 確定（useEndHere.ts の commitEndHere）は、押す前の板と状態行が数える `planEnding` と同じ錨へ終わりを
 // 打たなければならない。`planEnding` は `resolveAt` で引く。確定の側が自分で配列を後ろから探して
 // いたので、並んでいない系列では別の錨を、終わった後・途切れの中の年では終わった錨を渡していた。
 

@@ -72,7 +72,7 @@ export const UI_COMMAND_LABEL = {
   /**
    * 輪郭の道具で **穴・飛び地を足した**とき（増分 5 の手直し E3）。
    *
-   * 輪郭の道具の確定（`App.tsx` の `createRingEditBootstrap`）が、足したか消したかで束ねを
+   * 輪郭の道具の確定（`tool-bootstraps.ts` の `createRingEditBootstrap`）が、足したか消したかで束ねを
    * 2 本に分けてこれと {@link UI_COMMAND_LABEL.RingDelete} を渡す（以前は label 無しで呼んで
    * 「素性の変更」に落ちていた）。
    */

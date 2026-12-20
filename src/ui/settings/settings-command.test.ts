@@ -3,7 +3,7 @@
 // いなかった（載っていたのはパレットだけ）。FR-73「すべての編集操作」と、パレットを 1 手で戻せる
 // ようにした所有者の裁定に揃えて、設定の板の［保存］1 回を取り消しの 1 手にする。
 //
-// App.tsx の確定の漏斗（recordCommand → 履歴 → 店の applyCommandResult / applyUndoRedoResult）を、
+// state/useEditHistory.ts の確定の漏斗（recordCommand → 履歴 → 店の applyCommandResult / applyUndoRedoResult）を、
 // 店と履歴だけで組み直して確かめる（palette-recolor-integration.test.ts と同じ組み方）。
 
 import { describe, expect, it } from 'vitest';

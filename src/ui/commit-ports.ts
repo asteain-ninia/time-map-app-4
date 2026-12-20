@@ -1,5 +1,5 @@
-// 確定を取り消しの履歴へ記録する入口（組み立て App.tsx が持つ recordCommand・recordCommit・recordAddCommit）の
-// 関数の型。App から分けた hook がこれらを受け取るときに使う。
+// 確定を取り消しの履歴へ記録する入口（`state/useEditHistory.ts` の recordCommand・recordCommit と、`useToolHost.ts` の
+// recordAddCommit）の関数の型。組み立て（App.tsx）から分けた hook が、これらを受け取るときに使う。
 
 import type { Command } from '../domain/command/index';
 import type { ProcessResult } from '../domain/consistency/index';
