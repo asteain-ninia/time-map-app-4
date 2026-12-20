@@ -18,8 +18,8 @@ import { ADD_TOOL_KIND, PARENT_UNSET, placeVertex, startSession } from '../add/s
 import { CONFIRM_STATUS, confirmShape } from '../add/shape-draft';
 import { resolveSnap } from '../add/snap';
 import { RING_ADD_MODE } from '../ring-edit/auto-mode';
-import { RING_COMMAND_STATUS, addRing, addRingVertex, moveRingVertex } from '../ring-edit/commands';
-import { idPorts, rid, squareLeaf, squareWithHoleLeaf, vid } from '../ring-edit/fixtures';
+import { RING_COMMAND_STATUS, addRing } from '../ring-edit/commands';
+import { idPorts, squareLeaf } from '../ring-edit/fixtures';
 import { EDIT_TOOL, beginDrag, updateDrag } from './drag-session';
 
 function onGrid(c: WorldCoordinate): boolean {
@@ -118,18 +118,6 @@ describe('輪郭の道具（B148）', () => {
       createCoordinate(60, 40),
       createCoordinate(50, 60),
     ]);
-  });
-
-  it('辺に足した頂点・動かした頂点の体も目盛りの上', () => {
-    const { feature, vertices } = squareWithHoleLeaf();
-    const added = addRingVertex(feature, rid('H0'), vid('h0'), vid('h1'), createCoordinate(50.000000049, 38.123456789), vertices, idPorts('add'));
-    expect(added.status).toBe(RING_COMMAND_STATUS.Ok);
-    if (added.status !== RING_COMMAND_STATUS.Ok) return;
-    expect(added.vertices.map((v) => v.coordinate)).toEqual([createCoordinate(50, 38.1234568)]);
-    const moved = moveRingVertex(feature, vid('h0'), createCoordinate(42.123456789, 42), vertices);
-    expect(moved.status).toBe(RING_COMMAND_STATUS.Ok);
-    if (moved.status !== RING_COMMAND_STATUS.Ok) return;
-    expect(moved.vertices.map((v) => v.coordinate)).toEqual([createCoordinate(42.1234568, 42)]);
   });
 });
 

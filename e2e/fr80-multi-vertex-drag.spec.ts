@@ -1,10 +1,9 @@
 // FR-80 複数頂点同時移動 — behavioural E2E (実ポインタで矩形選択 → 選択頂点を掴んで同時移動).
 //
 // ROOT (教訓 5.7「ロジックがあっても UI から呼ばれず機能しない」): 頂点選択セットの構築
-// (矩形 / Shift) も、release 時に選択セット全体を同一ベクトルで動かす reducer の
-// `SimultaneousMoveSpec` も存在していたのに、**ライブ編集ドラッグは単一頂点しか動かせな
-// かった** — `live-selection-port` は非空プレスのドラッグを U24 側に譲るため spec は到達
-// 不能、そして U24 側 `targetFromHit` は常に単一頂点 VertexMove を作っていた。ユーザーから
+// (矩形 / Shift) は存在していたのに、**ライブ編集ドラッグは単一頂点しか動かせなかった** —
+// 選択の reducer は頂点を動かさず（`live-selection-port` は非空プレスのドラッグを U24 側に
+// 譲る）、U24 側 `targetFromHit` は常に単一頂点 VertexMove を作っていた。ユーザーから
 // 見ると「3 頂点を選んで動かしたのに 1 頂点しか動かない」。
 //
 // この spec は REAL な mousedown → mousemove×N → mouseup を実ビルドに対して打ち、__E2E__

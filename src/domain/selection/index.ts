@@ -17,7 +17,6 @@ export {
   type VertexOwnerLookup,
   ownerLookupFromMap,
   type VertexMoveDelta,
-  type SimultaneousMoveSpec,
   deltaBetween,
   isZeroDelta,
 } from './contracts';
@@ -49,20 +48,16 @@ export {
   type RectangleHit,
   type RectangleResolver,
   EMPTY_RECTANGLE_RESOLVER,
-  type ReduceResult,
   type ReduceOptions,
   reduceSelection,
 } from './reducer';
 
-// Vertex-selection context analysis (FR-81, 教訓 5.10) + panel target.
+// Vertex-selection context analysis (FR-81, 教訓 5.10).
 export {
   CONTEXT_KIND,
   type VertexContext,
   EMPTY_CONTEXT,
   analyzeVertexContext,
-  PANEL_TARGET_KIND,
-  type PanelTarget,
-  resolvePanelTarget,
 } from './context';
 
 // Visual-feedback classification (FR-82, 教訓 5.29).

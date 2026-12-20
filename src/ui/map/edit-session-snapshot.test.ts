@@ -24,6 +24,7 @@ import {
   type DragTarget,
 } from '../../domain/editing/drag-session';
 import { FEATURE_KIND } from '../../domain/feature';
+import { squareWithHoleLeaf } from '../../domain/ring-edit/fixtures';
 
 import { buildEditSnapshot, type EditSnapshotContext } from './edit-session-snapshot';
 
@@ -105,6 +106,45 @@ describe('buildEditSnapshot — EDIT_TOOL.EdgeAdd (FR-87)', () => {
     expect(snapshot.vertices).toHaveLength(1);
     const store = createVertexStore(snapshot.vertices);
     expect(getVertex(store, asVertexId('new-1'))!.coordinate).toEqual({ lon: 5, lat: 1 });
+  });
+
+  it('adds a new vertex on a HOLE ring edge the same way, its body on the quantize grid (FR-87 / FR-89 / B148)', () => {
+    // 穴の辺の追加も外周と同じ経路を通る（穴の輪だけ別の命令を持たない）。
+    const { feature, vertices } = squareWithHoleLeaf(); // T0 (0..100)², hole H0 [h0..h3] (40..60)²
+    const root: DomainProject = {
+      histories: [singleAnchorHistory('F', [feature], vertices, 0)],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const target: DragTarget = {
+      tool: EDIT_TOOL.EdgeAdd,
+      featureId: asFeatureId('F'),
+      ringId: asRingId('H0'),
+      startVertexId: asVertexId('h0'),
+      endVertexId: asVertexId('h1'),
+      newVertexId: asVertexId('new-h'),
+    };
+    let session = beginDrag(target, { lon: 50, lat: 40 });
+    session = updateDrag(session, { preview: { lon: 50.000000049, lat: 38.123456789 } });
+
+    const snapshot = buildEditSnapshot(ctxFor(root), session);
+    expect(snapshot.feature!.kind).toBe(FEATURE_KIND.Leaf);
+    if (snapshot.feature!.kind === FEATURE_KIND.Leaf) {
+      const hole = snapshot.feature!.shape.rings.find((r) => r.id === asRingId('H0'));
+      expect(hole!.vertexIds).toEqual([
+        asVertexId('h0'),
+        asVertexId('new-h'),
+        asVertexId('h1'),
+        asVertexId('h2'),
+        asVertexId('h3'),
+      ]);
+      // 外周は変わらない。
+      const outer = snapshot.feature!.shape.rings.find((r) => r.id === asRingId('T0'));
+      expect(outer!.vertexIds).toHaveLength(4);
+    }
+    expect(snapshot.vertices.map((v) => [v.id, v.coordinate])).toEqual([
+      [asVertexId('new-h'), { lon: 50, lat: 38.1234568 }],
+    ]);
   });
 
   it('returns an EMPTY snapshot for a stale edge (endpoints not adjacent) — no half insert', () => {
