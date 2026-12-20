@@ -43,6 +43,7 @@ import {
   type TerritoryRing,
 } from '../ring';
 import {
+  childrenOf,
   deleteRingAndReorganize,
   validateRingHierarchy,
   type RingValidationResult,
@@ -179,27 +180,34 @@ function commitIfValid(
 
 /**
  * Find the DEEPEST territory ring whose solid contains `point` — the territory the
- * new hole should be punched into. Walks all territory rings and picks the one
- * with the most parent-links (deepest), so a click in an enclave that sits inside
- * a hole punches the hole into the enclave, not the outer territory. Returns
- * undefined when no territory contains the point (a hole has no parent → reject).
+ * new hole should be punched into. Picks the one with the most parent-links
+ * (deepest), so a click in an enclave that sits inside a hole punches the hole into
+ * the enclave, not the outer territory. Returns undefined when no territory
+ * contains the point (a hole has no parent → reject).
+ *
+ * `isPointInSolidFill` proves solidity; here we just need containment-by-territory,
+ * so each territory is tested as the single-territory subshape of itself and its
+ * direct holes.
  */
 function enclosingTerritoryFor(
   shape: Shape,
   store: VertexStore,
   point: WorldCoordinate,
-): TerritoryRing | undefined {
-  let best: TerritoryRing | undefined;
+): Ring | undefined {
+  return deepestRingContaining(shape, RING_KIND.Territory, (ring) =>
+    isPointInSolidFill(createShape([toTopLevel(ring), ...directHolesOf(shape, ring.id)]), store, point),
+  );
+}
+
+/**
+ * Of the rings of `kind` that `contains` accepts, the one with the most parent-links
+ * (the deepest); the first such in ring order on a tie. Undefined when none.
+ */
+function deepestRingContaining(shape: Shape, kind: Ring['kind'], contains: (ring: Ring) => boolean): Ring | undefined {
+  let best: Ring | undefined;
   let bestDepth = -1;
   for (const ring of shape.rings) {
-    if (ring.kind !== RING_KIND.Territory) continue;
-    // Reuse the solid-fill predicate restricted to this single territory + its
-    // direct holes by probing the whole shape: a point solid in the shape lands in
-    // SOME territory; we attribute it to the territory that strictly contains it
-    // and is the deepest such. `isPointInSolidFill` proves solidity; here we just
-    // need containment-by-territory, so test the single-territory subshape.
-    const single = createShape([toTopLevel(ring), ...directHolesOf(shape, ring.id)]);
-    if (!isPointInSolidFill(single, store, point)) continue;
+    if (ring.kind !== kind || !contains(ring)) continue;
     const depth = parentDepthOf(shape, ring);
     if (depth > bestDepth) {
       best = ring;
@@ -217,8 +225,7 @@ function enclosingTerritoryFor(
  * introduced (単一の真実源 §4).
  */
 function ringContainsPoint(ring: Ring, store: VertexStore, point: WorldCoordinate): boolean {
-  const probe = createShape([createTerritoryRing(ring.id, ring.vertexIds)]);
-  return isPointInSolidFill(probe, store, point);
+  return isPointInSolidFill(createShape([toTopLevel(ring)]), store, point);
 }
 
 /**
@@ -234,34 +241,17 @@ function enclosingHoleFor(
   store: VertexStore,
   point: WorldCoordinate,
 ): Ring | undefined {
-  let best: Ring | undefined;
-  let bestDepth = -1;
-  for (const ring of shape.rings) {
-    if (ring.kind !== RING_KIND.Hole) continue;
-    if (!ringContainsPoint(ring, store, point)) continue;
-    const depth = parentDepthOf(shape, ring);
-    if (depth > bestDepth) {
-      best = ring;
-      bestDepth = depth;
-    }
-  }
-  return best;
+  return deepestRingContaining(shape, RING_KIND.Hole, (ring) => ringContainsPoint(ring, store, point));
 }
 
 /** A copy of `ring` re-rooted as top-level, for single-territory containment probes. */
-function toTopLevel(ring: TerritoryRing): TerritoryRing {
+function toTopLevel(ring: Ring): TerritoryRing {
   return createTerritoryRing(ring.id, ring.vertexIds);
 }
 
-/** The direct hole children of `ringId`, re-parented onto it for a subshape probe. */
-function directHolesOf(shape: Shape, ringId: RingId): Ring[] {
-  const out: Ring[] = [];
-  for (const r of shape.rings) {
-    if (r.kind === RING_KIND.Hole && r.parentRingId === ringId) {
-      out.push(createHoleRing(r.id, r.vertexIds, ringId));
-    }
-  }
-  return out;
+/** The direct hole children of `ringId` (each already parented onto it), for a subshape probe. */
+function directHolesOf(shape: Shape, ringId: RingId): readonly Ring[] {
+  return childrenOf(shape, ringId).filter((r) => r.kind === RING_KIND.Hole);
 }
 
 /** Parent-link depth of a ring (top-level = 0). Used to pick the deepest container. */
