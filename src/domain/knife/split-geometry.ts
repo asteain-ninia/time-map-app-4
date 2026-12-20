@@ -1117,8 +1117,10 @@ export function checkSplittable(
       // with the correct message. NOT a Proper-only parity check — a cut entering or
       // exiting through an existing polygon vertex (FR-77 grid-snap) must still pass
       // here; the authoritative 2-piece test is the post-op non-empty gate below.
-      // 切る枠の大きさは面の外接矩形から決める（頂点の無い面は貫けない）。
-      const targetBox = multiPolygonBBox(targetMp);
+      // 切る枠の大きさは面の外周の外接矩形から決める（頂点の無い面は貫けない）。穴は外周の中にあるので、正しい
+      // 形では穴を含めても同じ矩形になる。穴が外周の外へ出る壊れた記録では、矩形が変わると延長の線が辺と交わる
+      // 点の丸めが 1 目盛り動くので、外周だけを見る今の答えを保つ（どちらを正とするかは決めていない）。
+      const targetBox = multiPolygonBBox(targetMp.map((poly) => poly.slice(0, 1)));
       if (targetBox === undefined || !linePiercesFace(linePts, targetMp)) {
         return rejection(SPLIT_REJECT.DoesNotPierce);
       }
