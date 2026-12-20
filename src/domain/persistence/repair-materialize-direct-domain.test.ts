@@ -228,7 +228,7 @@ describe('FR-37 直轄領 materialisation repair — single anchor', () => {
     const dd = after.features.find((f) => f.id === ddId);
     expect(dd?.kind).toBe('leaf');
     expect(dd?.parentId).toBe(lId);
-    // 所属変更・細分と **同じ印**を読み込みの修復も立てる（所有者の裁定 2026-09-07）。
+    // 所属変更と **同じ印**を読み込みの修復も立てる（所有者の裁定 2026-09-07）。
     expect(dd?.directDomain).toBe(true);
     // 修復で集約へ変わった親には印が無い（分け残しは末端だけ）。
     expect(after.features.find((f) => f.id === lId)?.directDomain).toBeUndefined();

@@ -5,7 +5,7 @@
 // 入れ子の組み立てがその座標で包含を見ていたので、穴はどれも外周の外と判定され、最上位の領土
 // になっていた。ここでは次を見る。
 //
-//   - 分け残しを作る 3 つの入口（細分・所属変更・読み込みの修復）で、輪の階層と面積が正しい。
+//   - 分け残しを作る 2 つの入口（所属変更・読み込みの修復）で、輪の階層と面積が正しい。
 //   - 継ぎ目に接する・またぐ形を、経度をずらしても同じ結果になる（性質）。
 //
 // 面積は `alignMultiPolygon` のあとの連続の座標で測る。畳んだまま測ると、壊れた輪の面積を測る。
@@ -46,7 +46,7 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 import { buildDirectDomainShape } from './direct-domain';
-import { buildDirectDomainForLeaf, promoteLeafToAggregate, PROMOTION_STATUS } from './promote';
+import { buildDirectDomainForLeaf } from './promote';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -356,24 +356,6 @@ function expectGoodDirectDomain(dd: LeafFeature, store: VertexStore, k: Case): v
 
 describe('B90 分け残しの輪の階層（継ぎ目に接する・またぐ形）', () => {
   describe.each(CASES.map((k) => [k.name, k] as const))('%s', (_name, k) => {
-    it('細分（promoteLeafToAggregate）', () => {
-      const { parent, child } = childAndParent(k);
-      const r = promoteLeafToAggregate({
-        features: [parent.feature, child.feature],
-        vertices: createVertexStore([...parent.vertices, ...child.vertices]),
-        targetId: P,
-        acquiredChildIds: [C],
-        idState: createIdGeneratorState(),
-        now: NOW,
-      });
-      if (r.status !== PROMOTION_STATUS.Committed) throw new Error(`確定しない: ${r.status}`);
-      const dd = r.nextFeatures.find(
-        (f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf && isDirectDomainLeaf(f),
-      );
-      if (dd === undefined) throw new Error('分け残しが無い');
-      expectGoodDirectDomain(dd, r.nextVertices, k);
-    });
-
     it('所属変更（buildAffiliationProposal）', () => {
       const parent = leafOf({ id: 'P', ...k.parent });
       const child = leafOf({ id: 'C', outer: boxRing(k.child) });

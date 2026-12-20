@@ -3,9 +3,9 @@
 //
 // Pure domain logic: deterministic color math (hex<->hsl, selection-color &
 // derived-color rules), palette expansion (base then deterministic derived),
-// adjacency-graph normalization + signature, greedy four-color assignment, the
-// auto-coloring orchestration (id -> fill/selected plan), the result-state
-// recolor trigger (教訓 5.6), and the auto/manual style-permission rules
+// adjacency-graph normalization + signature, the auto-coloring plan (greedy
+// four-color assignment, id -> fill/selected), the recolor command with its
+// result-state trigger (教訓 5.6), and the auto/manual style-permission rules
 // (教訓 5.13). No render / ui / shell imports (依存方向 domain へ内向き).
 
 export {
@@ -46,20 +46,11 @@ export {
 export { buildAdjacencyFromLeaves } from './adjacency-from-features';
 
 export {
-  type ColorIndexAssignment,
-  assignColorIndices,
-  findColorConflicts,
-  maxColorIndex,
-} from './four-color';
-
-export {
   type FeatureColorPlan,
   type ColorPlan,
   computeColorPlan,
   computeColorPlanFor,
 } from './auto-color';
-
-export { adjacencyChanged, shouldRecolor } from './recolor-trigger';
 
 export {
   colorValuesEditable,

@@ -336,9 +336,7 @@ export interface BuildProposalOptions {
    *
    * 省略・空文字なら既定名称「<元名> 直轄領」を使う。合成規則そのものは
    * {@link directDomainName} が単一の真実源で、ここは **その override 引数を UI から
-   * ドメインの奥まで通すための口**である (U29 promote は `directDomainNameOverride` で
-   * 既に受け取っていたが、U28 所属変更の経路にだけ口が無く、画面から名前を変えられ
-   * なかった＝増分 7 の中身 4)。
+   * ドメインの奥まで通すための口**である。
    *
    * 1 回の所属変更で直轄領が生まれる形状持ち末端は高々 1 件 (全対象に同一の新親を
    * 与えるため) なので、名前は 1 つで足りる。
@@ -568,7 +566,7 @@ function generateDirectDomains(
 
   const forest = buildForest(features);
 
-  // 採番衝突回避 (教訓 5.37): 既存 feature id + vertex id を予約集合に (promote.ts と同型)。
+  // 採番衝突回避 (教訓 5.37): 既存 feature id + vertex id を予約集合に。
   // ほかの年の id（`reservedIds`）も避ける（B209）。
   const existing = new Set<string>(features.map((f) => f.id));
   for (const v of store.byId.keys()) existing.add(v);

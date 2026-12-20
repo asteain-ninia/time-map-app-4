@@ -38,7 +38,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
-import { buildDirectDomainForLeaf, promoteLeafToAggregate, PROMOTION_STATUS } from './promote';
+import { buildDirectDomainForLeaf } from './promote';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -206,25 +206,6 @@ describe('B105 幅いっぱいの面の分け残し', () => {
     for (const v of parent.vertices) expect(ddIds.has(v.id)).toBe(true);
     // 新しい頂点は子のぶんの 4 つだけ（辺を刻む新しい点は要らない）。
     expect(ddIds.size).toBe(parent.vertices.length + 4);
-  });
-
-  it('細分: 面積が保たれて確定する', () => {
-    const parent = leafOf('P', WIDE);
-    const child = leafOf('C', CHILD_BOX, { parentId: P });
-    const r = promoteLeafToAggregate({
-      features: [parent.feature, child.feature],
-      vertices: createVertexStore([...parent.vertices, ...child.vertices]),
-      targetId: P,
-      acquiredChildIds: [C],
-      idState: createIdGeneratorState(),
-      now: NOW,
-    });
-    if (r.status !== PROMOTION_STATUS.Committed) throw new Error(JSON.stringify(r));
-    const dd = r.nextFeatures.find(
-      (f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf && isDirectDomainLeaf(f),
-    );
-    if (dd === undefined) throw new Error('分け残しが無い');
-    expect(netArea(readBack(dd, r.nextVertices))).toBeCloseTo(WIDE_AREA - CHILD_AREA, 5);
   });
 
   it('読み込みの修復: 1 回で解け、面積が保たれる', () => {

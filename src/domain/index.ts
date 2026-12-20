@@ -889,12 +889,10 @@ export {
   AffiliationParentCycleError,
 } from './affiliation/index';
 
-// U29: 末端→集約遷移 と 直轄領自動生成・集約地物の自動消滅 (FR-35 / FR-36 / FR-37 /
-// FR-39 / FR-41 / FR-94)。U28 が「末端地物が下位領域を獲得する」結果を渡したとき起動する
-// 遷移変換: 同一性保持・属性引き継ぎ・形状破棄 (判別共用体で型保証), 元形状−下位領域の和の
-// 差分から直轄領を自動生成 (U06 委譲, 複数領土リング=飛び地), 既定名称「<元名> 直轄領」+
-// ダイアログ上書き合成, 全下位領域喪失による自動消滅 (結果状態判定 教訓 5.6, 参照掃除は
-// U31 委譲), 不可分変換 + 確定前 U08 検証 + 構造化結果 (選択再解決 教訓 5.11)。全て pure。
+// U29: 末端→集約遷移 と 直轄領自動生成 (FR-35 / FR-36 / FR-37 / FR-39)。末端地物が下位領域を
+// 得たときに U28 (所属変更) と年ごとの作り替えが使う部品: 同一性保持・属性引き継ぎ・形状破棄
+// (判別共用体で型保証), 元形状−下位領域の和の差分から直轄領を自動生成 (U06 委譲, 複数領土
+// リング=飛び地), 既定名称「<元名> 直轄領」+ ダイアログ上書き合成。全て pure。
 export {
   DIRECT_DOMAIN_NAME_SUFFIX,
   defaultDirectDomainName,
@@ -902,18 +900,7 @@ export {
   type DirectDomainIdPorts,
   type BuiltDirectDomainShape,
   buildDirectDomainShape,
-  PROMOTION_STATUS,
-  PROMOTION_REJECT,
-  type PromotionRejectKind,
-  type PromotionOutcome,
-  type PromotionCommitted,
-  type PromotionNoOp,
-  type PromotionRejected,
-  type PromotionResult,
-  type PromoteToAggregateInput,
-  promoteLeafToAggregate,
   promoteFeature,
-  emptiedAggregateIds as emptiedAggregateIdsForPromotion,
 } from './promotion/index';
 
 // U27: 穴あけによる新地物生成 (FR-45)。末端地物内部の指定領域を新しい独立した末端地物
@@ -1036,8 +1023,9 @@ export {
 
 // U33: area style attributes & automatic four-color assignment (FR-100/101/102).
 // Pure domain coloring: color math, palette expansion, adjacency normalization,
-// greedy four-color assignment, the auto-coloring plan, the result-state recolor
-// trigger (教訓 5.6) and the auto/manual style-permission rules (教訓 5.13).
+// the auto-coloring plan (greedy four-color assignment), the recolor command with
+// its result-state trigger (教訓 5.6) and the auto/manual style-permission rules
+// (教訓 5.13).
 export {
   type Hsl,
   parseHex,
@@ -1060,16 +1048,10 @@ export {
   buildAdjacencyGraph,
   neighborsOf,
   adjacencySignature,
-  type ColorIndexAssignment,
-  assignColorIndices,
-  findColorConflicts,
-  maxColorIndex,
   type FeatureColorPlan,
   type ColorPlan,
   computeColorPlan,
   computeColorPlanFor,
-  adjacencyChanged,
-  shouldRecolor,
   colorValuesEditable,
   paletteSelectable,
   autoColorToggleable,

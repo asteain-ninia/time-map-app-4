@@ -30,7 +30,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
-import { buildDirectDomainForLeaf, promoteLeafToAggregate, PROMOTION_STATUS } from './promote';
+import { buildDirectDomainForLeaf } from './promote';
 
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const CAL = getCalendar('gregorian');
@@ -157,8 +157,6 @@ interface Case {
   readonly child: GeoRing;
   /** 手で組んだ分け残しの面積。 */
   readonly expected: number;
-  /** 子が親の中に収まる（細分でも通る）。 */
-  readonly childInside: boolean;
 }
 
 const TWO_PIECES: readonly PieceSpec[] = [
@@ -192,21 +190,18 @@ const CASES: readonly Case[] = [
     parent: TWO_PIECES,
     child: box(181, -1, 183, 1),
     expected: 800 - 4,
-    childInside: true,
   },
   {
     name: '2 つ目の片の窓の境をまたぐ子（179〜181）',
     parent: TWO_PIECES,
     child: box(179, -1, 181, 1),
     expected: 800 - 4,
-    childInside: true,
   },
   {
     name: '2 つ目の片の窓の内側の子（178〜179）',
     parent: TWO_PIECES,
     child: box(178, -1, 179, 1),
     expected: 800 - 2,
-    childInside: true,
   },
   {
     name: '幅の広い片の、基準から 180 度より遠いところの子',
@@ -214,7 +209,6 @@ const CASES: readonly Case[] = [
     child: box(280, 5, 290, 10),
     // 狭い片 10×10 + 広い片 300×20 − 子 10×5。
     expected: 100 + 6000 - 50,
-    childInside: true,
   },
   {
     name: '幅いっぱいの帯の東の端の継ぎ目にかかる子（179〜181）',
@@ -222,14 +216,12 @@ const CASES: readonly Case[] = [
     child: box(179, -80, 181, -70),
     // 親と重なるのは東の端の 0.99 × 10 と西の端の 1 × 10。
     expected: 10799.7 - 9.9 - 10,
-    childInside: false,
   },
   {
     name: '幅いっぱいの帯の西の端の継ぎ目にかかる子（-181〜-179）',
     parent: WIDE_BAND,
     child: box(-181, -80, -179, -70),
     expected: 10799.7 - 9.9 - 10,
-    childInside: false,
   },
 ];
 
@@ -240,27 +232,6 @@ describe('B108 継ぎ目にかかる子は、親の全部の周で引かれる',
     expect(netArea(alignMultiPolygon(mp))).toBeCloseTo(expected, 5);
     expect(overlapArea(alignMultiPolygon(mp), alignMultiPolygon(childArea))).toBeCloseTo(0, 5);
     expect(validateRingHierarchy(dd.shape, store).violations).toEqual([]);
-  });
-
-  it.each(CASES.filter((k) => k.childInside))('細分: $name', ({ parent, child, expected }) => {
-    const p = leafOf('P', parent);
-    const k = leafOf('C', [{ outer: child }], P);
-    const r = promoteLeafToAggregate({
-      features: [p.feature, k.feature],
-      vertices: createVertexStore([...p.vertices, ...k.vertices]),
-      targetId: P,
-      acquiredChildIds: [C],
-      idState: createIdGeneratorState(),
-      now: () => 1000,
-    });
-    if (r.status !== PROMOTION_STATUS.Committed) throw new Error(`断られた: ${JSON.stringify(r)}`);
-    const dd = r.nextFeatures.find(
-      (f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf && isDirectDomainLeaf(f),
-    )!;
-    expect(netArea(alignMultiPolygon(resolveLeafShape(dd.shape, r.nextVertices)!))).toBeCloseTo(
-      expected,
-      5,
-    );
   });
 
   it('性質: 幅いっぱいの帯で、継ぎ目にかかる子のぶんが必ず引かれて重ならない', () => {
