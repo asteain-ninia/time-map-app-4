@@ -235,7 +235,9 @@ interface Contact {
   readonly edge: BoundaryEdge;
 }
 
-/** Find the earliest proper crossing of [start,target] among the candidate edges.
+/** Find the earliest crossing of [start,target] among the candidate edges — a Proper
+ * crossing or an Endpoint touch in the interior of the moved segment, as
+ * {@link crossingParameter} defines contact (B216).
  *
  * SPECULATIVE (N725-9 敵対レビュー, 挙動継承): a segment that ENTERS a candidate exactly through
  * a vertex (an Endpoint touch, excluded at the start or target) and EXITS through an edge interior (a Proper
@@ -637,7 +639,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
       break;
     }
 
-    // FRESH CROSSING: earliest proper crossing of the moved segment.
+    // FRESH CROSSING: earliest crossing (Proper or interior Endpoint) of the moved segment.
     const contact = firstContact(pos, target, edges);
     // 最初の交差まで（無ければ目的地まで）の脚。交差は始点でのふれあいを拾わないので、始点が候補の
     // 境界の上でそのまま内側へ向かう形は、この脚の中点で見る（B163。`legEntersCandidate`）。
