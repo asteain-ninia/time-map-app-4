@@ -57,7 +57,6 @@ export {
   type EdgeContainerLists,
   toSharedEdgeCutSpecs,
   type SplitSnapshot,
-  toSplitSnapshot,
   toEditProposal,
 } from './proposal';
 

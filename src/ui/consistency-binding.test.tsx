@@ -329,6 +329,7 @@ describe('createLiveAddBinding', () => {
     const snapshot: SplitSnapshot = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newSide.feature.shape,
+      newFeatures: [newSide.feature],
       newFeature: newSide.feature,
       vertices: [...inheritor.vertices, ...newSide.vertices],
       vertexRemap: new Map(),
@@ -726,7 +727,6 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
     const {
       assembleSplitProposal,
       createInheritanceChoice,
-      toSplitSnapshot,
       toEditProposal,
       INHERITANCE_SIDE,
     } = await import('../domain/knife/proposal');
@@ -757,7 +757,6 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
       ids: freshIdPorts(),
     });
     const edit = toEditProposal(split, timePointYear(1000));
-    void toSplitSnapshot(split);
 
     const binding = createLiveKnifeBinding({
       getRoot: () => root,
@@ -800,6 +799,7 @@ describe('makeCommand finding5 — split created set includes the new feature', 
     const snapshot: SplitSnapshot = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: inheritorSub.feature.shape,
+      newFeatures: [newSide.feature],
       newFeature: newSide.feature,
       vertices: [...inheritor.vertices, ...newSide.vertices],
       vertexRemap: new Map(),

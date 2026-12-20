@@ -164,6 +164,7 @@ describe('apply-proposal preserves uiSettings (FR-109/110 regression)', () => {
     const snapshot: SplitSnapshot = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
+      newFeatures: [newSide.feature],
       newFeature: newSide.feature,
       vertices: [...inheritor.vertices, ...newSide.vertices],
       vertexRemap: new Map(),

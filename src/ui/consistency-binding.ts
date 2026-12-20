@@ -577,7 +577,7 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
   const portsFor = (proposal: EditProposal<SplitSnapshot>): ConsistencyPorts<DomainRoot, SplitSnapshot> => {
     const pieces = new Set<FeatureId>([
       proposal.snapshot.inheritorFeatureId,
-      ...(proposal.snapshot.newFeatures ?? [proposal.snapshot.newFeature]).map((f) => f.id),
+      ...proposal.snapshot.newFeatures.map((f) => f.id),
     ]);
     return {
       ...ports,

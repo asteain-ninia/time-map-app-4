@@ -160,6 +160,7 @@ describe('applySplitProposal', () => {
     const snapshot: SplitSnapshot = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
+      newFeatures: [newSide.feature],
       newFeature: newSide.feature,
       vertices: splitVertices,
       vertexRemap: new Map(),
@@ -232,6 +233,7 @@ describe('applySplitProposal', () => {
       return {
         inheritorFeatureId: asFeatureId('child'),
         inheritorShape: createShape([createTerritoryRing(asRingId('r-child-2'), ['c0', 'c1'].map(asVertexId))]),
+        newFeatures: [newSide.feature],
         newFeature: newSide.feature,
         vertices: [...child.vertices, ...newSide.vertices],
         vertexRemap: new Map(),
@@ -321,6 +323,7 @@ describe('applySplitProposal', () => {
     const snapshot: SplitSnapshot = {
       inheritorFeatureId: target.feature.id,
       inheritorShape,
+      newFeatures: [newSide.feature],
       newFeature: newSide.feature,
       vertices: [svNew, ...newSide.vertices.filter((v) => v.id !== svNew.id)],
       vertexRemap: new Map([[asVertexId('sv'), asVertexId('sv-new')]]),
@@ -404,6 +407,7 @@ describe('applySplitProposal', () => {
     const snapshot: SplitSnapshot = {
       inheritorFeatureId: target.feature.id,
       inheritorShape,
+      newFeatures: [newSide.feature],
       newFeature: newSide.feature,
       vertices: [cut0, ...newSide.vertices],
       vertexRemap: new Map(),
@@ -494,6 +498,7 @@ describe('applySplitProposal', () => {
     const snapshot: SplitSnapshot = {
       inheritorFeatureId: target.feature.id,
       inheritorShape,
+      newFeatures: [newSide.feature],
       newFeature: newSide.feature,
       vertices: [cut3, cut7, ...newSide.vertices],
       vertexRemap: new Map(),
@@ -595,6 +600,7 @@ describe('applySplitProposal', () => {
     const snapshot: SplitSnapshot = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
+      newFeatures: [newSideFeature],
       newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),
@@ -646,6 +652,7 @@ describe('applySplitProposal', () => {
     const snapshot: SplitSnapshot = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
+      newFeatures: [newSideFeature],
       newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),
@@ -722,6 +729,7 @@ describe('applySplitProposal', () => {
     const snapshot: SplitSnapshot = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
+      newFeatures: [newSideFeature],
       newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),
@@ -778,6 +786,7 @@ describe('applySplitProposal', () => {
     const snapshot: SplitSnapshot = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
+      newFeatures: [newSideFeature],
       newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),

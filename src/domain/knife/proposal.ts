@@ -437,45 +437,13 @@ export function toSharedEdgeCutSpecs(
 // ---------------------------------------------------------------------------
 
 /**
- * The opaque snapshot a U13 {@link EditProposal} carries for a split: BOTH the
- * 継承先側 (updated shape on the same feature id) and the非継承側 (new feature) plus
- * every minted vertex and the共有頂点継続 material, packed as ONE value. U13 never
- * reads inside this (it is generic over `Snapshot`); the host's `applyProposal`
- * port unpacks it to apply継承先更新 + 新規生成 atomically (1 不可分コマンド = 2 地物,
- * FR-94). Packing both features in one snapshot is exactly how U26 expresses "2
- * 地物同時確定 in a single anchor proposal" within U13's 1-proposal model.
+ * The opaque snapshot a U13 {@link EditProposal} carries for a split is the proposal itself: BOTH the
+ * 継承先側 (updated shape on the same feature id) and the非継承側 (new features) plus every minted vertex
+ * and the共有頂点継続 material, as ONE value. U13 never reads inside it (it is generic over `Snapshot`);
+ * the host's `applyProposal` port unpacks it to apply継承先更新 + 新規生成 atomically (1 不可分コマンド,
+ * FR-94).
  */
-export interface SplitSnapshot {
-  readonly inheritorFeatureId: FeatureId;
-  readonly inheritorShape: Shape;
-  /**
-   * The new non-inheritor features (HB3-5/19 n-way: k for a k+1-piece split). Optional
-   * ONLY during the consumer migration so hand-built 2-way snapshot literals (which set
-   * only `newFeature`) still compile; `toSplitSnapshot` ALWAYS populates it, and the
-   * apply path falls back to `[newFeature]` when it is absent.
-   */
-  readonly newFeatures?: readonly LeafFeature[];
-  /** 2-way value = `newFeatures[0]` (kept while consumers migrate). */
-  readonly newFeature: LeafFeature;
-  readonly vertices: readonly Vertex[];
-  readonly vertexRemap: VertexRemap;
-  readonly sharedEdgeCuts: readonly SplitSharedEdgeCut[];
-  readonly touchedFeatureIds: readonly FeatureId[];
-}
-
-/** Pack a {@link SplitEditProposal} into a U13 snapshot value. Pure. */
-export function toSplitSnapshot(proposal: SplitEditProposal): SplitSnapshot {
-  return {
-    inheritorFeatureId: proposal.inheritorFeatureId,
-    inheritorShape: proposal.inheritorShape,
-    newFeatures: proposal.newFeatures,
-    newFeature: proposal.newFeature,
-    vertices: proposal.vertices,
-    vertexRemap: proposal.vertexRemap,
-    sharedEdgeCuts: proposal.sharedEdgeCuts,
-    touchedFeatureIds: proposal.touchedFeatureIds,
-  };
-}
+export type SplitSnapshot = SplitEditProposal;
 
 /**
  * Adapt a {@link SplitEditProposal} into a U13 {@link EditProposal} (FR-94 /
@@ -488,9 +456,5 @@ export function toEditProposal(
   proposal: SplitEditProposal,
   anchorTime: TimePoint,
 ): EditProposal<SplitSnapshot> {
-  return createEditProposal(
-    proposal.inheritorFeatureId,
-    anchorTime,
-    toSplitSnapshot(proposal),
-  );
+  return createEditProposal(proposal.inheritorFeatureId, anchorTime, proposal);
 }

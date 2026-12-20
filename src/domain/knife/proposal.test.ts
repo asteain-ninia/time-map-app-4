@@ -16,7 +16,6 @@ import {
   createInheritanceChoiceAt,
   inheritorFeature,
   toSharedEdgeCutSpecs,
-  toSplitSnapshot,
   toEditProposal,
 } from './proposal';
 import { executeSplit, smallerSide, type SplitSide } from './split-geometry';
@@ -506,19 +505,16 @@ describe('FR-94 U13 adapter — one indivisible 2-feature proposal (受け入れ
       ids: freshIdPorts(),
     });
 
-    const snapshot = toSplitSnapshot(proposal);
-    expect(snapshot.inheritorFeatureId).toBe(feature.id);
-    expect(snapshot.newFeature.id).not.toBe(feature.id);
-    // Both touched features are carried in the single snapshot (1 不可分 = 2 地物).
-    expect(snapshot.touchedFeatureIds).toContain(feature.id);
-    expect(snapshot.touchedFeatureIds).toContain(proposal.newFeature.id);
-
     const anchorTime = timePointYear(2000);
     const edit = toEditProposal(proposal, anchorTime);
+    const snapshot = edit.snapshot;
+    expect(snapshot.inheritorFeatureId).toBe(feature.id);
+    expect(snapshot.newFeatures[0]!.id).not.toBe(feature.id);
+    // Both touched features are carried in the single snapshot (1 不可分 = 2 地物).
+    expect(snapshot.touchedFeatureIds).toContain(feature.id);
+    expect(snapshot.touchedFeatureIds).toContain(proposal.newFeatures[0]!.id);
     // The U13 proposal anchors on the inheritor feature id (its identity continues).
     expect(edit.featureId).toBe(feature.id);
     expect(edit.anchorTime).toEqual(anchorTime);
-    // The opaque snapshot still carries the new feature (atomic 2-feature commit).
-    expect(edit.snapshot.newFeature.id).toBe(proposal.newFeature.id);
   });
 });

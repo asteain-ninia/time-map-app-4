@@ -53,7 +53,6 @@ import {
   largestPieceIndex,
   startKnife,
   toEditProposal,
-  toSplitSnapshot,
   undoLastCutPoint,
   type KnifeState,
   type SplitSnapshot,
@@ -399,7 +398,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
           ...(reusableVertex === undefined ? {} : { reusable: reusableVertex() }),
         });
         const edit = toEditProposal(proposal, anchorTime());
-        const snapshot = toSplitSnapshot(proposal);
+        const snapshot = edit.snapshot;
         const outcome = startProcess(edit);
         switch (outcome.status) {
           case PROCESS_STATUS.Committed:

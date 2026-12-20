@@ -92,7 +92,7 @@ export function applySplitProposal(
     {
       inheritorFeatureId: snapshot.inheritorFeatureId,
       reshape: (feature) => applyInheritorShape(feature, snapshot),
-      newFeatures: snapshot.newFeatures ?? [snapshot.newFeature],
+      newFeatures: snapshot.newFeatures,
       vertices: snapshot.vertices,
       vertexRemap: snapshot.vertexRemap,
       sharedEdgeCuts: snapshot.sharedEdgeCuts,

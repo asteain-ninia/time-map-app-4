@@ -279,38 +279,12 @@ function touchedIds(
 // ---------------------------------------------------------------------------
 
 /**
- * The opaque snapshot a U13 {@link EditProposal} carries for a drill: BOTH the
- * 原末端側 (holed shape on the same feature id) and the新地物側 (new feature) plus
- * every minted vertex, packed as ONE value. U13 never reads inside this (it is
- * generic over `Snapshot`); the host's `applyProposal` port unpacks it to apply
- * 穴形成 + 新規生成 atomically (1 不可分コマンド = 2 地物, FR-94). Packing both features
- * in one snapshot is exactly how U27 expresses "2 地物同時確定 in a single anchor
- * proposal" within U13's 1-proposal model.
+ * The opaque snapshot a U13 {@link EditProposal} carries for a drill is the proposal itself: BOTH the
+ * 原末端側 (holed shape on the same feature id) and the新地物側 (new feature) plus every minted vertex,
+ * as ONE value. U13 never reads inside it (it is generic over `Snapshot`); the host's `applyProposal`
+ * port unpacks it to apply 穴形成 + 新規生成 atomically (1 不可分コマンド = 2 地物, FR-94).
  */
-export interface DrillSnapshot {
-  readonly originalFeatureId: FeatureId;
-  readonly holedShape: Shape;
-  readonly newFeature: LeafFeature;
-  readonly inheritedParentId: FeatureId | undefined;
-  readonly vertices: readonly Vertex[];
-  readonly vertexRemap: VertexRemap;
-  readonly sharedEdgeCuts: readonly SplitSharedEdgeCut[];
-  readonly touchedFeatureIds: readonly FeatureId[];
-}
-
-/** Pack a {@link DrillEditProposal} into a U13 snapshot value. Pure. */
-export function toDrillSnapshot(proposal: DrillEditProposal): DrillSnapshot {
-  return {
-    originalFeatureId: proposal.originalFeatureId,
-    holedShape: proposal.holedShape,
-    newFeature: proposal.newFeature,
-    inheritedParentId: proposal.inheritedParentId,
-    vertices: proposal.vertices,
-    vertexRemap: proposal.vertexRemap,
-    sharedEdgeCuts: proposal.sharedEdgeCuts,
-    touchedFeatureIds: proposal.touchedFeatureIds,
-  };
-}
+export type DrillSnapshot = DrillEditProposal;
 
 /**
  * Adapt a {@link DrillEditProposal} into a U13 {@link EditProposal} (FR-94). The
@@ -325,9 +299,5 @@ export function toEditProposal(
   proposal: DrillEditProposal,
   anchorTime: TimePoint,
 ): EditProposal<DrillSnapshot> {
-  return createEditProposal(
-    proposal.originalFeatureId,
-    anchorTime,
-    toDrillSnapshot(proposal),
-  );
+  return createEditProposal(proposal.originalFeatureId, anchorTime, proposal);
 }
