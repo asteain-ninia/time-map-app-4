@@ -1,3 +1,4 @@
+import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 // 存続期間の編集が所属の記録を一緒に動かすことの検査（増分 7 の手直し 2 回目）。
 //
 // 固定するのは次のとおり。
@@ -1350,4 +1351,30 @@ it('B388 review: gained aggregate interval retains only the direct domain', () =
   if (!result.ok) throw new Error(JSON.stringify(result.reason));
   expect(childIdsAt(result.histories, 'B', 1800)).toEqual(['D']);
   expect(reportOf(result.histories).inconsistencies).toEqual([]);
+});
+
+it('B355(5): 再登場は子のいない錨でなく、存在が戻る年', () => {
+  const a = leafTile('a', 0, 0, 10, 10, 'n');
+  const d = leafTile('d', 20, 0, 10, 10, 'n');
+  const f = leafTile('f', 40, 0, 10, 10, 'n');
+  const h = (id: string, entries: readonly ReturnType<typeof entryOf>[]) => ({featureId: fid(id), series: {entries}});
+  const base = [
+    h('n', [
+      entryOf('n', 800, [aggregate('n', ['a'])], [], 1000),
+      entryOf('n', 1500, [aggregate('n', ['d'])], []),
+      entryOf('n', 2000, [aggregate('n', ['d', 'f'])], []),
+    ]),
+    h('a', [entryOf('a', 800, [a.feature], a.vertices, 1000)]),
+    h('d', [entryOf('d', 1000, [], []), entryOf('d', 1500, [d.feature], d.vertices)]),
+    h('f', [entryOf('f', 2000, [f.feature], f.vertices)]),
+  ];
+  expect(reportOf(base).inconsistencies).toEqual([]);
+  const moved = editFeatureInterval(base, fid('d'), (s) => changeStart(s, base[2]!.series.entries[1]!.anchor.id, y(2500), calendar), calendar);
+  if (!moved.ok) throw new Error(JSON.stringify(moved));
+  expect(reportOf(moved.histories).inconsistencies).toEqual([]);
+  const ended = endHereAt(moved.histories, 'n', 900);
+  if (!ended.ok) throw new Error(JSON.stringify(ended));
+  expect(reportOf(ended.histories).inconsistencies).toEqual([]);
+  expect(existenceIntervals(existenceIndexOf(ended.histories, calendar), fid('n')).map(iv => iv.start.year)).toEqual([800, 2000]);
+  expect(planEnding(moved.histories, fid('n'), y(900), calendar)?.reappearsAt?.year).toBe(2000);
 });
