@@ -1,6 +1,7 @@
 // 右サイドバーのプロパティの編集を確定へ結ぶ hook 2 つ。素性・色・資料の保存と「この年に歴史の錨を作る」
 // （usePropertyEditDispatch）、存続期間の編集（useAnchorIntervalDispatch）。組み立て（App.tsx）が呼ぶ。
 
+import { visibleRestoredChildren } from '../../domain/affiliation/interval-edit';
 import {
   type AnchorIntervalEditDispatch,
   type AnchorIntervalEditIntent,
@@ -532,11 +533,11 @@ export function useAnchorIntervalDispatch({
           // 「下位領域 n 件は、この年から最上位になります」の対で、戻した件数と年を言う。
           // 戻った年が違う子（途切れの後に現れた子）は年ごとに分けて言う（GPT の審査 4）。
           const byYear = new Map<string, { readonly from: TimePoint; names: string[]; count: number }>();
-          for (const r of restored) {
-            const key = formatTimePoint(r.from);
-            const group = byYear.get(key) ?? { from: r.from, names: [], count: 0 };
+          for (const { featureId, from } of visibleRestoredChildren(live.histories, intent.featureId, restored, calendar)) {
+            const key = formatTimePoint(from);
+            const group = byYear.get(key) ?? { from, names: [], count: 0 };
             group.count += 1;
-            const name = nameAt(r.featureId, r.from);
+            const name = nameAt(featureId, from);
             if (name !== '') group.names.push(name);
             byYear.set(key, group);
           }

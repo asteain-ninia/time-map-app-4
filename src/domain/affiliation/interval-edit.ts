@@ -274,18 +274,20 @@ function setParentWithin(
   parentId: FeatureId,
   intervals: readonly TimeInterval[],
   calendar: Calendar,
-): { readonly histories: readonly FeatureHistory[]; readonly from: TimePoint | null } {
+): { readonly histories: readonly FeatureHistory[]; readonly from: TimePoint | null; readonly intervals: readonly TimeInterval[] } {
   const index = histories.findIndex((h) => h.featureId === childId);
   const history = index >= 0 ? histories[index] : undefined;
-  if (history === undefined || intervals.length === 0 || childId === parentId) return { histories, from: null };
+  if (history === undefined || intervals.length === 0 || childId === parentId) return { histories, from: null, intervals: [] };
   const topLevelHere = (entry: AnchorEntry): boolean => {
     const self = entry.anchor.snapshot.features.find((f) => f.id === childId);
     return self !== undefined && self.parentId === undefined && !isTopLevelByUser(self);
   };
   const series = splitSeriesAtTimes(history.series, childId, boundariesOf(intervals), calendar, topLevelHere);
   let from: TimePoint | null = null;
-  const entries = series.entries.map((entry) => {
+  const changed: TimeInterval[] = [];
+  const entries = series.entries.map((entry, i) => {
     if (!insideAny(entry.start, intervals, calendar) || !topLevelHere(entry)) return entry;
+    changed.push({ start: entry.start, end: effectiveEnd(series.entries, i, calendar) });
     if (from === null || compare(entry.start, from, calendar) < 0) from = entry.start;
     return withEntrySnapshot(
       entry,
@@ -295,9 +297,9 @@ function setParentWithin(
       ),
     );
   });
-  if (from === null) return { histories, from: null };
+  if (from === null) return { histories, from: null, intervals: [] };
   const updated: FeatureHistory = { featureId: childId, series: normalizeSeries(entries, calendar) };
-  return { histories: histories.map((h, i) => (i === index ? updated : h)), from };
+  return { histories: histories.map((h, i) => (i === index ? updated : h)), from, intervals: changed };
 }
 
 /** 1 つの上位領域の下位領域と区間の列 `children` のうち、時刻 t に効いているものの id（重複は 1 つに）。 */
@@ -1024,6 +1026,31 @@ export interface RestoredChild {
   readonly featureId: FeatureId;
   /** 戻した最初の年（延ばした期間の始まり）。 */
   readonly from: TimePoint;
+  /** 所属を書き戻した区間。元から所属していた区間は含まない。 */
+  readonly intervals: readonly TimeInterval[];
+}
+
+/** B427: 確定後に、実際に元の所属へ戻った最初の時点を知らせる。 */
+export function visibleRestoredChildren(
+  histories: readonly FeatureHistory[],
+  parentId: FeatureId,
+  restored: readonly RestoredChild[],
+  calendar: Calendar,
+): readonly { readonly featureId: FeatureId; readonly from: TimePoint }[] {
+  if (restored.length === 0) return [];
+  const index = existenceIndexOf(histories, calendar);
+  const parentPeriods = existenceIntervals(index, parentId);
+  const byChild = new Map<FeatureId, TimeInterval[]>();
+  for (const { childId, interval } of existingChildIntervals(index, parentId)) {
+    const spans = byChild.get(childId);
+    if (spans === undefined) byChild.set(childId, [interval]);
+    else spans.push(interval);
+  }
+  return restored.flatMap(({ featureId, intervals }) => {
+    const linked = intersectIntervals(intervals, byChild.get(featureId) ?? [], calendar);
+    const from = intersectIntervals(linked, parentPeriods, calendar)[0]?.start;
+    return from === undefined ? [] : [{ featureId, from }];
+  });
 }
 
 /** {@link editFeatureInterval} の結果。 */
@@ -1220,7 +1247,7 @@ function coreEdit(
       const next = setParentWithin(base, childId, featureId, extended, calendar);
       if (next.from === null) continue;
       base = next.histories;
-      restored.push({ featureId: childId, from: next.from });
+      restored.push({ featureId: childId, from: next.from, intervals: next.intervals });
     }
     // **一緒に切った直轄領も延ばす**（B284。裁定 2026-11-08「終わらせる前の姿に戻る」）。終わらせるときに居なく
     // なる区間で切った直轄領（上の「印のある分け残し」）は、記録が無いので `setParentWithin` では戻らない。

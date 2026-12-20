@@ -46,6 +46,7 @@ import {
   presenceOf,
   subtractIntervals,
   syncAggregateChildIds,
+  visibleRestoredChildren,
 } from './interval-edit';
 
 const calendar = getCalendar('gregorian');
@@ -1377,4 +1378,38 @@ it('B355(5): 再登場は子のいない錨でなく、存在が戻る年', () =
   expect(reportOf(ended.histories).inconsistencies).toEqual([]);
   expect(existenceIntervals(existenceIndexOf(ended.histories, calendar), fid('n')).map(iv => iv.start.year)).toEqual([800, 2000]);
   expect(planEnding(moved.histories, fid('n'), y(900), calendar)?.reappearsAt?.year).toBe(2000);
+});
+
+it('B427: 戻る下位領域の年は空の錨ではなく実際に存在する年', () => {
+  const a = leafTile('a', 0, 0, 10, 10, 'n');
+  const d = leafTile('d', 20, 0, 10, 10, 'n');
+  const f = leafTile('f', 40, 0, 10, 10, 'n');
+  const x = leafTile('x', 60, 0, 10, 10, 'g');
+  const h = (id: string, entries: readonly ReturnType<typeof entryOf>[]) => ({ featureId: fid(id), series: { entries } });
+  const base = [
+    h('g', [entryOf('g', 800, [aggregate('g', ['n', 'x'])], []), entryOf('g', 1000, [aggregate('g', ['x'])], []), entryOf('g', 1500, [aggregate('g', ['n', 'x'])], [])]),
+    h('n', [entryOf('n', 800, [aggregate('n', ['a'], 'g')], [], 1000), entryOf('n', 1500, [aggregate('n', ['d'], 'g')], []), entryOf('n', 2000, [aggregate('n', ['d', 'f'], 'g')], [])]),
+    h('a', [entryOf('a', 800, [a.feature], a.vertices, 1000)]),
+    h('d', [entryOf('d', 1000, [], []), entryOf('d', 1500, [d.feature], d.vertices)]),
+    h('f', [entryOf('f', 2000, [f.feature], f.vertices)]),
+    h('x', [entryOf('x', 800, [x.feature], x.vertices)]),
+  ];
+  expect(allIssues(base)).toEqual([]);
+  const ended = endHereAt(base, 'g', 1000);
+  if (!ended.ok) throw new Error(JSON.stringify(ended));
+  const moved = editFeatureInterval(ended.histories, fid('d'), (s) => changeStart(s, base[3]!.series.entries[1]!.anchor.id, y(2500), calendar), calendar);
+  if (!moved.ok) throw new Error(JSON.stringify(moved));
+  expect(allIssues(moved.histories)).toEqual([]);
+  const result = setEndAt(moved.histories, 'g', 800, 2600);
+  if (!result.ok) throw new Error(JSON.stringify(result));
+  expect(allIssues(result.histories)).toEqual([]);
+  expect(result.restored.map(({ featureId, from }) => [featureId, from.year])).toContainEqual(['n', 1500]);
+  const visible = visibleRestoredChildren(result.histories, fid('g'), result.restored, calendar);
+  expect(visible.map(({ featureId, from }) => [featureId, from.year])).toEqual([['n', 2000], ['x', 1000]]);
+  // 先に終わる延長では、子が存在する前の書き戻しだけ。通知には数えない。
+  const short = setEndAt(moved.histories, 'g', 800, 1900);
+  if (!short.ok) throw new Error(JSON.stringify(short));
+  expect(short.restored.map(({ featureId }) => featureId)).toContain(fid('n'));
+  expect(visibleRestoredChildren(short.histories, fid('g'), short.restored, calendar)
+    .map(({ featureId, from }) => [featureId, from.year])).toEqual([['x', 1000]]);
 });
