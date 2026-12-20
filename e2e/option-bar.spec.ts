@@ -14,7 +14,17 @@
 
 import { test, expect, type Page } from '@playwright/test';
 
-import { launchApp, commitOneFace, enterEditMode } from './helpers';
+import { REPARENT_STRINGS } from '../src/ui/reparent/strings';
+import {
+  addInputLayerBox,
+  armAddAreaTool,
+  commitOneFace,
+  DEFAULT_FACE_HALF,
+  drawFace,
+  enterEditMode,
+  launchApp,
+  squareCorners,
+} from './helpers';
 
 /** 地図セルの実寸。K-3 の検査対象はここ（帯そのものではない）。 */
 async function mapAreaRect(page: Page): Promise<{
@@ -88,10 +98,24 @@ test.describe('K-3 の機械検査 — 地図セルの矩形は選択・道具�
     try {
       const atBoot = await mapAreaRect(page);
 
+      const bar = page.getByTestId('option-bar');
+      const target = page.getByTestId('option-bar-target');
+      const commit = page.getByTestId('option-bar-commit');
+      const fixedDimensions = async () => ({
+        height: Math.round((await bar.boundingBox())!.height),
+        target: Math.round((await target.boundingBox())!.width),
+        commit: Math.round((await commit.boundingBox())!.width),
+      });
+      const atBootDimensions = await fixedDimensions();
+      expect(atBootDimensions).toEqual({ height: 40, target: 240, commit: 176 });
+
       // --- (1) 道具を持ち替える前後 -----------------------------------------
-      // commitOneFace は 表示専用 → 追加モード → 面ツール → 確定 まで通る（＝道具の
-      // 持ち替えを含む）。確定後は新しい地物が選択された状態になる（教訓 5.11）。
-      const { faceId, cx, cy } = await commitOneFace(page);
+      const name = 'ヴィオニア大陸付近の領域 ラヴィエンド・ウィル同君王国と北方諸島の共同領';
+      await armAddAreaTool(page);
+      const area = await addInputLayerBox(page);
+      const cx = area.x + area.width / 2;
+      const cy = area.y + area.height / 2;
+      const faceId = await drawFace(page, squareCorners(cx, cy, DEFAULT_FACE_HALF), { name });
       const afterToolSwitch = await mapAreaRect(page);
       expect(afterToolSwitch).toEqual(atBoot);
 
@@ -113,41 +137,41 @@ test.describe('K-3 の機械検査 — 地図セルの矩形は選択・道具�
       expect(withSelection).toEqual(withoutSelection);
       expect(withSelection).toEqual(atBoot);
 
-      // --- (3) 対象欄が 0 件から 1 件になる前後 -------------------------------
-      // 増分 1 の時点では対象欄へ押し込む道具がまだ無いので、DOM へ直接いちばん長い
-      // 中身を差し込んで「枠が中身に押し広げられないこと」を実寸で確かめる。中身を
-      // 増やしても外寸が動かない、が K-3 の本体である。
-      const injected = await page.evaluate(() => {
-        const target = document.querySelector('[data-testid="option-bar-target"]');
-        const commit = document.querySelector('[data-testid="option-bar-commit"]');
-        const next = document.querySelector('[data-testid="option-bar-next-step"]');
-        if (target === null || commit === null || next === null) return false;
-        target.textContent =
-          '手順 2/3 ヴィオニア大陸付近の領域01 → 親: ラヴィエンド・ウィル同君王国（とても長い名前）';
-        next.textContent =
-          '新しい上位領域を台帳から選ぶか、［新しく作る］［最上位へ］を押してください。'.repeat(4);
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'option-bar__commit-button';
-        button.textContent = '所属を変える';
-        commit.appendChild(button);
-        return true;
-      });
-      expect(injected).toBe(true);
+      // --- (3) 本物の案内・対象名・確定ボタンが同時に出る ----------------------
+      const next = page.getByTestId('option-bar-next-step');
+      await page.getByTestId('tool-edit.reparent').click();
+      await expect(next).toHaveText(REPARENT_STRINGS.guidePickTarget);
+      await expect(target).not.toContainText(name);
+      const confirm = commit.getByTestId('reparent-confirm');
+      await expect(confirm).toBeDisabled();
+      expect(await mapAreaRect(page)).toEqual(atBoot);
+      expect(await fixedDimensions()).toEqual(atBootDimensions);
 
-      const afterTargetFilled = await mapAreaRect(page);
-      expect(afterTargetFilled).toEqual(atBoot);
+      await page.mouse.click(cx, cy);
+      await expect(target.getByTestId('option-bar-stage')).toHaveText('手順 2/3');
+      const nameText = target.locator('.option-bar__target-name');
+      await expect(nameText).toBeVisible();
+      await expect(nameText).toContainText(name);
+      await expect(nameText).toContainText('→ 親: ?');
+      const nameWidths = await nameText.evaluate((el) => ({
+        text: el.scrollWidth, box: el.clientWidth,
+      }));
+      // 長い名前を作っただけでなく、実際に表示枠からあふれる条件を通す。
+      expect(nameWidths.box).toBeGreaterThan(0);
+      expect(nameWidths.text).toBeGreaterThan(nameWidths.box);
+      const guide = next.getByText(REPARENT_STRINGS.guidePickParent, { exact: true });
+      await expect(guide).toBeVisible();
+      await expect(guide).toHaveAttribute(
+        'title', REPARENT_STRINGS.guidePickParent,
+      );
+      await expect(confirm).toBeEnabled();
+      expect(await mapAreaRect(page)).toEqual(atBoot);
+      expect(await fixedDimensions()).toEqual(atBootDimensions);
 
-      // 帯そのものも 40px のまま（折り返して 2 段にならない）。
-      const barBox = (await page.getByTestId('option-bar').boundingBox())!;
-      expect(Math.round(barBox.height)).toBe(40);
-      // 固定幅の枠が中身で広がっていない。
-      expect(Math.round((await page.getByTestId('option-bar-target').boundingBox())!.width)).toBe(
-        240,
-      );
-      expect(Math.round((await page.getByTestId('option-bar-commit').boundingBox())!.width)).toBe(
-        176,
-      );
+      await confirm.click();
+      await expect(page.getByTestId('reparent-options-dialog')).toBeVisible();
+      await page.getByTestId('reparent-options-cancel').click();
+      await expect(page.getByTestId('reparent-options-dialog')).toHaveCount(0);
     } finally {
       await app.close();
     }
