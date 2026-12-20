@@ -2189,7 +2189,7 @@ export function App(): JSX.Element {
   // `canRun` gates on an active feature so the menu item / Delete key disable together
   // when nothing is selected; permissions.ts already 표示専用モードでは一括無効化.
   // FR-88 頂点削除 — the body-scope U13 binding the vertex-delete branch confirms
-  // through. It mirrors {@link propertyEditBinding} (a geometry-changing delete CAN
+  // through. It mirrors {@link propertyEditBindings} (a geometry-changing delete CAN
   // conflict, so it must NOT reuse propertyEditDispatch which throws on
   // ConflictsPending). bindPortsToProposal (applied inside startProcess) OVERRIDES the
   // base detectSpatial with the proposal-bound detection, so the FR-88 完了時
