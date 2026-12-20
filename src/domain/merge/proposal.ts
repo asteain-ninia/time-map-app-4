@@ -726,48 +726,6 @@ function addVertices(store: VertexStore, vertices: readonly Vertex[]): VertexSto
 // --- U13 連携 — MergeProposal → EditProposal<Snapshot> (FR-94, §2.1.5) -------
 
 /**
- * U13 の {@link EditProposal} が結合のために運ぶ不透明スナップショット: 適用後の面情報
- * 集合・頂点ストア・変更 ID 集合・共有継続素材を 1 値に詰める。U13 はこの中身を読まない
- * (Snapshot に総称) — host の applyProposal ポートが展開して結果地物生成 + 元地物消滅 +
- * 下位付け替え + 共有継続 (U11) を不可分に適用する (1 不可分コマンド, FR-94)。
- */
-export interface MergeSnapshot {
-  readonly mergeKind: MergeKind;
-  readonly targetIds: readonly FeatureId[];
-  readonly resultFeatureId: FeatureId;
-  readonly nextFeatures: readonly Feature[];
-  readonly nextVertices: VertexStore;
-  readonly createdIds: readonly FeatureId[];
-  readonly deletedIds: readonly FeatureId[];
-  readonly emptiedIds: readonly FeatureId[];
-  readonly survivedTouchedIds: readonly FeatureId[];
-  readonly vertexRemap: VertexRemap;
-  readonly laterAnchors: MergeLaterAnchors;
-  /** 置き場の直轄領の名前（{@link MergeProposal.directDomainNameOverride}）。 */
-  readonly directDomainNameOverride?: string;
-}
-
-/** 編集案を U13 スナップショット値へ詰める。純粋。 */
-export function toMergeSnapshot(proposal: MergeProposal): MergeSnapshot {
-  return {
-    mergeKind: proposal.mergeKind,
-    targetIds: proposal.targetIds,
-    resultFeatureId: proposal.resultFeatureId,
-    nextFeatures: proposal.nextFeatures,
-    nextVertices: proposal.nextVertices,
-    createdIds: proposal.createdIds,
-    deletedIds: proposal.deletedIds,
-    emptiedIds: proposal.emptiedIds,
-    survivedTouchedIds: proposal.survivedTouchedIds,
-    vertexRemap: proposal.vertexRemap,
-    laterAnchors: proposal.laterAnchors,
-    ...(proposal.directDomainNameOverride === undefined
-      ? {}
-      : { directDomainNameOverride: proposal.directDomainNameOverride }),
-  };
-}
-
-/**
  * 編集案を U13 {@link EditProposal} へ適合する (FR-94 / §2.1.5)。錨を打つ地物は結果
  * 地物 (新規生成された結合結果)。結合の全工程が不透明スナップショットに乗るため、U13 は
  * これを 1 つの不可分アンドゥ単位として確定する。`anchorTime` は確定する時刻 (呼び出し
@@ -776,8 +734,8 @@ export function toMergeSnapshot(proposal: MergeProposal): MergeSnapshot {
 export function toMergeEditProposal(
   proposal: MergeProposal,
   anchorTime: TimePoint,
-): EditProposal<MergeSnapshot> {
-  return createEditProposal(proposal.resultFeatureId, anchorTime, toMergeSnapshot(proposal));
+): EditProposal<MergeProposal> {
+  return createEditProposal(proposal.resultFeatureId, anchorTime, proposal);
 }
 
 // 採番ユーティリティ (テスト・呼び出し側の利便)。

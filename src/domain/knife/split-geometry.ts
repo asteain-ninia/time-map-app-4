@@ -25,7 +25,7 @@
 import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coordinate';
 import {
   alignMultiPolygon,
-  LONGITUDE_PERIOD,
+  anchorLonToRef,
   referenceLonForMultiPolygon,
   unwrapRing,
 } from '../geo/index';
@@ -59,6 +59,7 @@ import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import type { RingId, VertexId } from '../ids';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { getVertex, type VertexStore } from '../vertex';
+import { multiPolygonBBox, type BBox } from '../spatial/bbox';
 import {
   KNIFE_LINE_KIND,
   isKnifeLineEmpty,
@@ -262,14 +263,6 @@ function snapCutLine(
   return out;
 }
 
-/** An axis-aligned bounding box in the seam-anchored planar (continuous-lon) system. */
-interface PlanarBBox {
-  readonly minLon: number;
-  readonly maxLon: number;
-  readonly minLat: number;
-  readonly maxLat: number;
-}
-
 /**
  * Build the CLOSED clip polygon for an open knife line by CONTINUING the polyline's
  * two END SEGMENTS outward to a far frame that strictly contains the target, then
@@ -310,7 +303,7 @@ interface PlanarBBox {
 // Simple and holed single-polygon faces no longer come here for an open line at all.
 function openLineToClip(
   line: readonly WorldCoordinate[],
-  targetBox: PlanarBBox,
+  targetBox: BBox,
 ): {
   readonly ring: GeoRing;
   readonly continuations: readonly (readonly [WorldCoordinate, WorldCoordinate])[];
@@ -323,10 +316,10 @@ function openLineToClip(
   // generous margin so the two end-segment continuations reach it well outside the face
   // and the frame walk never grazes the target. The margin scales with the combined
   // extent (min 720° so a tiny target near the seam still gets a far frame).
-  let minLon = targetBox.minLon;
-  let maxLon = targetBox.maxLon;
-  let minLat = targetBox.minLat;
-  let maxLat = targetBox.maxLat;
+  let minLon = targetBox.minX;
+  let maxLon = targetBox.maxX;
+  let minLat = targetBox.minY;
+  let maxLat = targetBox.maxY;
   for (const p of line) {
     if (p === undefined) continue;
     if (p.lon < minLon) minLon = p.lon;
@@ -335,11 +328,11 @@ function openLineToClip(
     if (p.lat > maxLat) maxLat = p.lat;
   }
   const margin = Math.max((maxLon - minLon + maxLat - minLat) * 10, 720);
-  const frame: PlanarBBox = {
-    minLon: minLon - margin,
-    maxLon: maxLon + margin,
-    minLat: minLat - margin,
-    maxLat: maxLat + margin,
+  const frame: BBox = {
+    minX: minLon - margin,
+    maxX: maxLon + margin,
+    minY: minLat - margin,
+    maxY: maxLat + margin,
   };
 
   // The outward continuation direction of each end. `last` continues along the last
@@ -437,13 +430,13 @@ function segmentDirection(
 function rayToFrame(
   origin: WorldCoordinate,
   dir: { dx: number; dy: number },
-  frame: PlanarBBox,
+  frame: BBox,
 ): WorldCoordinate | undefined {
   let t = Number.POSITIVE_INFINITY;
-  if (dir.dx > 0) t = Math.min(t, (frame.maxLon - origin.lon) / dir.dx);
-  else if (dir.dx < 0) t = Math.min(t, (frame.minLon - origin.lon) / dir.dx);
-  if (dir.dy > 0) t = Math.min(t, (frame.maxLat - origin.lat) / dir.dy);
-  else if (dir.dy < 0) t = Math.min(t, (frame.minLat - origin.lat) / dir.dy);
+  if (dir.dx > 0) t = Math.min(t, (frame.maxX - origin.lon) / dir.dx);
+  else if (dir.dx < 0) t = Math.min(t, (frame.minX - origin.lon) / dir.dx);
+  if (dir.dy > 0) t = Math.min(t, (frame.maxY - origin.lat) / dir.dy);
+  else if (dir.dy < 0) t = Math.min(t, (frame.minY - origin.lat) / dir.dy);
   if (!Number.isFinite(t) || t <= 0) return undefined;
   return { lon: origin.lon + dir.dx * t, lat: origin.lat + dir.dy * t };
 }
@@ -456,15 +449,15 @@ function rayToFrame(
 function walkFrameBorder(
   from: WorldCoordinate,
   to: WorldCoordinate,
-  frame: PlanarBBox,
+  frame: BBox,
 ): WorldCoordinate[] {
   // The four corners at their CCW perimeter params (see framePerimeterParam): the
   // bottom→right corner sits at param 1, right→top at 2, top→left at 3, left→bottom at 0.
   const corners: { param: number; point: WorldCoordinate }[] = [
-    { param: 1, point: { lon: frame.maxLon, lat: frame.minLat } },
-    { param: 2, point: { lon: frame.maxLon, lat: frame.maxLat } },
-    { param: 3, point: { lon: frame.minLon, lat: frame.maxLat } },
-    { param: 0, point: { lon: frame.minLon, lat: frame.minLat } },
+    { param: 1, point: { lon: frame.maxX, lat: frame.minY } },
+    { param: 2, point: { lon: frame.maxX, lat: frame.maxY } },
+    { param: 3, point: { lon: frame.minX, lat: frame.maxY } },
+    { param: 0, point: { lon: frame.minX, lat: frame.minY } },
   ];
   const start = framePerimeterParam(from, frame);
   const arcTo = forwardArc(start, framePerimeterParam(to, frame));
@@ -485,17 +478,17 @@ function walkFrameBorder(
  * (right→left), [3,4) left (top→bottom). A point exactly on a corner maps to that
  * corner's integer. Pure.
  */
-function framePerimeterParam(p: WorldCoordinate, frame: PlanarBBox): number {
-  const w = frame.maxLon - frame.minLon || 1;
-  const h = frame.maxLat - frame.minLat || 1;
-  const onBottom = p.lat <= frame.minLat + (frame.maxLat - frame.minLat) * PERIM_EPS;
-  const onTop = p.lat >= frame.maxLat - (frame.maxLat - frame.minLat) * PERIM_EPS;
-  const onRight = p.lon >= frame.maxLon - (frame.maxLon - frame.minLon) * PERIM_EPS;
-  const onLeft = p.lon <= frame.minLon + (frame.maxLon - frame.minLon) * PERIM_EPS;
-  if (onBottom && !onRight) return (p.lon - frame.minLon) / w; // [0,1)
-  if (onRight) return 1 + (p.lat - frame.minLat) / h; // [1,2)
-  if (onTop) return 2 + (frame.maxLon - p.lon) / w; // [2,3)
-  if (onLeft) return 3 + (frame.maxLat - p.lat) / h; // [3,4)
+function framePerimeterParam(p: WorldCoordinate, frame: BBox): number {
+  const w = frame.maxX - frame.minX || 1;
+  const h = frame.maxY - frame.minY || 1;
+  const onBottom = p.lat <= frame.minY + (frame.maxY - frame.minY) * PERIM_EPS;
+  const onTop = p.lat >= frame.maxY - (frame.maxY - frame.minY) * PERIM_EPS;
+  const onRight = p.lon >= frame.maxX - (frame.maxX - frame.minX) * PERIM_EPS;
+  const onLeft = p.lon <= frame.minX + (frame.maxX - frame.minX) * PERIM_EPS;
+  if (onBottom && !onRight) return (p.lon - frame.minX) / w; // [0,1)
+  if (onRight) return 1 + (p.lat - frame.minY) / h; // [1,2)
+  if (onTop) return 2 + (frame.maxX - p.lon) / w; // [2,3)
+  if (onLeft) return 3 + (frame.maxY - p.lat) / h; // [3,4)
   return 0;
 }
 
@@ -732,8 +725,8 @@ const RING_SPOT_TOLERANCE = 2 / QUANTIZE_SCALE;
  * （B145。端がその錨で動いて切り口が辺から外れたなら入れない）。純関数。
  */
 export function liesMidEdge(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): boolean {
-  const a2 = createCoordinate(anchorLon(a.lon, p.lon), a.lat);
-  const b2 = createCoordinate(anchorLon(b.lon, a2.lon), b.lat);
+  const a2 = createCoordinate(anchorLonToRef(a.lon, p.lon), a.lat);
+  const b2 = createCoordinate(anchorLonToRef(b.lon, a2.lon), b.lat);
   const { d2, t } = pointSegmentDistance2(p, a2, b2);
   return t > 0 && t < 1 && d2 <= RING_SPOT_TOLERANCE * RING_SPOT_TOLERANCE;
 }
@@ -895,16 +888,6 @@ export function collectOpenPieces(
 // ---------------------------------------------------------------------------
 
 /**
- * Shift `lon` by a whole number of ±360° turns so it lies within (ref-180, ref+180]
- * — i.e. on the SAME longitude branch as `ref`. Pure; the turn count is chosen so
- * the anchored value is the representative of `lon` closest to `ref`.
- */
-function anchorLon(lon: number, ref: number): number {
-  const turns = Math.round((ref - lon) / LONGITUDE_PERIOD);
-  return lon + turns * LONGITUDE_PERIOD;
-}
-
-/**
  * 刃物の線を連続の経度にして、先頭の頂点を `ref` の周へ置く（Codex M-antimeridian）。線は開いた
  * 列なので閉じた輪の展開（`unwrapRingAnchored`）を使わない。面の整列は `alignMultiPolygon` が
  * 片ごとに行う（輪を 1 本ずつ先頭の頂点で寄せると、幅の広い面の穴が別の周へ行って埋まる）。
@@ -914,29 +897,9 @@ function unwrapAnchoredRing(ring: readonly WorldCoordinate[], ref: number): Worl
   const continuous = unwrapRing([...ring]);
   const first = continuous[0];
   if (first === undefined) return continuous;
-  const shift = anchorLon(first.lon, ref) - first.lon;
+  const shift = anchorLonToRef(first.lon, ref) - first.lon;
   if (shift === 0) return continuous;
   return continuous.map((cc) => createCoordinate(cc.lon + shift, cc.lat));
-}
-
-/** Axis-aligned bounding box of a multi-polygon's outer rings (clip-frame sizing). */
-function multiPolygonBBox(mp: GeoMultiPolygon): PlanarBBox {
-  let minLon = Number.POSITIVE_INFINITY;
-  let maxLon = Number.NEGATIVE_INFINITY;
-  let minLat = Number.POSITIVE_INFINITY;
-  let maxLat = Number.NEGATIVE_INFINITY;
-  for (const poly of mp) {
-    const outer = poly[0];
-    if (outer === undefined) continue;
-    for (const c of outer) {
-      if (c.lon < minLon) minLon = c.lon;
-      if (c.lon > maxLon) maxLon = c.lon;
-      if (c.lat < minLat) minLat = c.lat;
-      if (c.lat > maxLat) maxLat = c.lat;
-    }
-  }
-  if (!Number.isFinite(minLon)) return { minLon: 0, maxLon: 0, minLat: 0, maxLat: 0 };
-  return { minLon, maxLon, minLat, maxLat };
 }
 
 // ---------------------------------------------------------------------------
@@ -1154,13 +1117,14 @@ export function checkSplittable(
       // with the correct message. NOT a Proper-only parity check — a cut entering or
       // exiting through an existing polygon vertex (FR-77 grid-snap) must still pass
       // here; the authoritative 2-piece test is the post-op non-empty gate below.
-      if (!linePiercesFace(linePts, targetMp)) {
+      // 切る枠の大きさは面の外周の外接矩形から決める（頂点の無い面は貫けない）。穴は外周の中にあるので、正しい
+      // 形では穴を含めても同じ矩形になる。穴が外周の外へ出る壊れた記録では、矩形が変わると延長の線が辺と交わる
+      // 点の丸めが 1 目盛り動くので、外周だけを見る今の答えを保つ（どちらを正とするかは決めていない）。
+      const targetBox = multiPolygonBBox(targetMp.map((poly) => poly.slice(0, 1)));
+      if (targetBox === undefined || !linePiercesFace(linePts, targetMp)) {
         return rejection(SPLIT_REJECT.DoesNotPierce);
       }
-      const { ring: clipRing, continuations } = openLineToClip(
-        linePts,
-        multiPolygonBBox(targetMp),
-      );
+      const { ring: clipRing, continuations } = openLineToClip(linePts, targetBox);
       // Reject a degenerate clip (bug-hunt2): even with the chord guard, a polyline
       // with no spatial extent at all (every snapped vertex on one grid node) yields a
       // zero-area ring. A zero-area clip makes intersection/difference vanish and would
@@ -1419,8 +1383,8 @@ export function computeEdgeCuts(
       const startV = getVertex(store, startId);
       const endV = getVertex(store, endId);
       if (startV === undefined || endV === undefined) continue;
-      const startA = createCoordinate(anchorLon(startV.coordinate.lon, refLon), startV.coordinate.lat);
-      const endA = createCoordinate(anchorLon(endV.coordinate.lon, startA.lon), endV.coordinate.lat);
+      const startA = createCoordinate(anchorLonToRef(startV.coordinate.lon, refLon), startV.coordinate.lat);
+      const endA = createCoordinate(anchorLonToRef(endV.coordinate.lon, startA.lon), endV.coordinate.lat);
       const start = quantizeCoordinate(startA);
       const end = quantizeCoordinate(endA);
       original.add(continuousCoordKey(start));

@@ -34,7 +34,7 @@ import type { ColorInfo } from '../../domain/attributes';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
-import type { DrillSnapshot } from '../../domain/drill/index';
+import type { DrillEditProposal } from '../../domain/drill/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { buildDrillPrimitives, type DrillStyle } from '../../render/drill-batch';
@@ -122,11 +122,11 @@ export interface DrillToolControllerProps<S> {
   readonly mapCameraInput?: MapCameraInput | undefined;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection. */
   readonly onCommitted?:
-    | ((result: ProcessResult<S>, snapshot: DrillSnapshot) => void)
+    | ((result: ProcessResult<S>, snapshot: DrillEditProposal) => void)
     | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<DrillSnapshot>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<DrillEditProposal>) => void)
     | undefined;
   /**
    * Report whether a drill session is in progress (教訓 c1e5534). The host raises the

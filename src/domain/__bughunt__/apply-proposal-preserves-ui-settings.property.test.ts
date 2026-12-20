@@ -37,7 +37,7 @@ import { createShape, createTerritoryRing } from '../ring';
 import { createVertex, type Vertex } from '../vertex';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import type { AddSnapshot } from '../add/proposal';
-import type { SplitSnapshot } from '../knife/proposal';
+import type { SplitEditProposal } from '../knife/proposal';
 import type { FeatureSnapshot } from '../editing/edit-flow';
 import type { DomainProject, UiSettings } from '../persistence/serialize';
 import { serialize } from '../persistence/serialize';
@@ -161,9 +161,10 @@ describe('apply-proposal preserves uiSettings (FR-109/110 regression)', () => {
     const newInheritorShape = createShape([
       createTerritoryRing(asRingId('r-inh-2'), ['vi-1', 'vi-2'].map(asVertexId)),
     ]);
-    const snapshot: SplitSnapshot = {
+    const snapshot: SplitEditProposal = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
+      newFeatures: [newSide.feature],
       newFeature: newSide.feature,
       vertices: [...inheritor.vertices, ...newSide.vertices],
       vertexRemap: new Map(),

@@ -6,7 +6,7 @@
 // decision to the pure U27 functions — start → select target末端 (LEAF gate) → place
 // ≥3 region vertices / undo → confirm region → 新地物プロパティ入力 (U23 form re-use) →
 // save runs `drillRegion` (妥当性検証 + U06 差/積 + 新地物生成 + 上位領域初期継承) and
-// adapts the DrillEditProposal to a U13 EditProposal<DrillSnapshot> (via the domain's
+// adapts the DrillEditProposal to a U13 EditProposal<DrillEditProposal> (via the domain's
 // `toEditProposal`) then runs U13 through the injected startProcess. It NEVER
 // re-implements geometry or mutates shared domain state before confirm (教訓 5.22
 // 確定までの非破壊). The domain command + assembler already existed and were unit-tested;
@@ -37,7 +37,7 @@ import {
   DRILL_STATUS,
   drillRegion,
   toEditProposal as toDrillEditProposal,
-  type DrillSnapshot,
+  type DrillEditProposal,
 } from '../../domain/drill/index';
 
 import { DRILL_STRINGS, withReportHint } from './strings';
@@ -65,7 +65,7 @@ export type ResolveAnchorTime = () => TimePoint;
  * U13 confirms it as a single不可分 undo unit (FR-94).
  */
 export type StartDrillProcess<S> = (
-  proposal: EditProposal<DrillSnapshot>,
+  proposal: EditProposal<DrillEditProposal>,
 ) => ProcessResult<S>;
 
 export interface UseDrillToolOptions<S> {
@@ -80,10 +80,10 @@ export interface UseDrillToolOptions<S> {
   readonly reusableVertex?: () => VertexReuseCheck;
   readonly startProcess: StartDrillProcess<S>;
   /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
-  readonly onCommitted: (result: ProcessResult<S>, snapshot: DrillSnapshot) => void;
+  readonly onCommitted: (result: ProcessResult<S>, snapshot: DrillEditProposal) => void;
   /** Conflict handler (FR-62): host opens the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<DrillSnapshot>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<DrillEditProposal>) => void)
     | undefined;
   /**
    * Promote the chosen target末端 into the host selection so it is highlighted while
@@ -336,7 +336,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
 
   // SAVE trigger (教訓 5.7): assemble the新地物プロパティ, run the pure U27 command
   // (妥当性検証 + U06 差/積 + 新地物生成 + 上位領域初期継承), adapt the DrillEditProposal to
-  // a U13 EditProposal<DrillSnapshot> (carrying the WHOLE drill in one snapshot, FR-94),
+  // a U13 EditProposal<DrillEditProposal> (carrying the WHOLE drill in one snapshot, FR-94),
   // and run U13. Branch on the discriminated result (受け入れ基準 6): a DrillRejected
   // surfaces the domain's own Japanese文言 (二重定義回避) and stays in the form.
   const save = useCallback(

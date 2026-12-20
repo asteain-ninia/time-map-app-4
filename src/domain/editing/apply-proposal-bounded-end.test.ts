@@ -17,8 +17,8 @@ import { applyPastEdit, createAnchorEntry, normalizeSeries, resolveAt } from '..
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { parentExisting, parentNone } from '../affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
-import type { SplitSnapshot } from '../knife/proposal';
-import type { DrillSnapshot } from '../drill/proposal';
+import type { SplitEditProposal } from '../knife/proposal';
+import type { DrillEditProposal } from '../drill/proposal';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
@@ -124,9 +124,10 @@ function splitAcrossBoundedNeighbour(): { readonly after: DomainProject; readonl
   const seam = { lon: 5, lat: 0 };
   const cut0 = createVertex(asVertexId('cut0'), seam);
   const piece = square('p', ['p0', 'p1', 'p2', 'p3'], 30, 0);
-  const snapshot: SplitSnapshot = {
+  const snapshot: SplitEditProposal = {
     inheritorFeatureId: a.feature.id,
     inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['e0', 'cut0', 'e1', 'a2'].map(asVertexId))]),
+    newFeatures: [piece.feature],
     newFeature: piece.feature,
     vertices: [cut0, ...piece.vertices],
     vertexRemap: new Map(),
@@ -201,9 +202,10 @@ const rows: readonly Row[] = [
       const a = square('a', ['a0', 'a1', 'a2', 'a3'], 0, 0);
       const root = projectOf([boundedHistory('a', [a.feature], a.vertices)]);
       const piece = square('p', ['p0', 'p1', 'p2', 'p3'], 20, 0);
-      const snapshot: SplitSnapshot = {
+      const snapshot: SplitEditProposal = {
         inheritorFeatureId: a.feature.id,
         inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['a0', 'a1', 'a2'].map(asVertexId))]),
+        newFeatures: [piece.feature],
         newFeature: piece.feature,
         vertices: [...a.vertices, ...piece.vertices],
         vertexRemap: new Map(),
@@ -232,9 +234,10 @@ const rows: readonly Row[] = [
         boundedHistory('n', [twice], [...n.vertices, svNew]),
       ]);
       const piece = square('p', ['sv-old', 'p1', 'p2', 'p3'], 0, -20);
-      const snapshot: SplitSnapshot = {
+      const snapshot: SplitEditProposal = {
         inheritorFeatureId: a.feature.id,
         inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['sv-old', 'a1', 'a2'].map(asVertexId))]),
+        newFeatures: [piece.feature],
         newFeature: piece.feature,
         vertices: [svNew, ...piece.vertices.filter((x) => x.id !== svNew.id)],
         vertexRemap: new Map([[asVertexId('sv'), asVertexId('sv-old')]]),
@@ -250,7 +253,7 @@ const rows: readonly Row[] = [
       const a = square('a', ['a0', 'a1', 'a2', 'a3'], 0, 0, 30);
       const root = projectOf([boundedHistory('a', [a.feature], a.vertices)]);
       const piece = square('h', ['h0', 'h1', 'h2', 'h3'], 10, 10);
-      const snapshot: DrillSnapshot = {
+      const snapshot: DrillEditProposal = {
         originalFeatureId: a.feature.id,
         holedShape: a.feature.shape,
         newFeature: piece.feature,

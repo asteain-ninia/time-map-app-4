@@ -30,9 +30,9 @@ import {
 } from '../domain/consistency/index';
 import type { FeatureId } from '../domain/ids';
 import type { AddSnapshot } from '../domain/add/index';
-import type { SplitSnapshot } from '../domain/knife/index';
-import type { DrillSnapshot } from '../domain/drill/index';
-import type { MergeSnapshot } from '../domain/merge/index';
+import type { SplitEditProposal } from '../domain/knife/index';
+import type { DrillEditProposal } from '../domain/drill/index';
+import type { MergeProposal } from '../domain/merge/index';
 import type { FeatureSnapshot } from '../domain/editing/index';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
@@ -97,11 +97,11 @@ export type CreateLiveAddBinding = (
 
 export type CreateLiveKnifeBinding = (
   access: DomainRootAccess,
-) => LiveConsistencyBinding<SplitSnapshot>;
+) => LiveConsistencyBinding<SplitEditProposal>;
 
 export type CreateLiveDrillBinding = (
   access: DomainRootAccess,
-) => LiveConsistencyBinding<DrillSnapshot>;
+) => LiveConsistencyBinding<DrillEditProposal>;
 
 export type CreateLiveEditBinding = (
   access: DomainRootAccess,
@@ -125,7 +125,7 @@ export type CreateLiveShapeEditBinding = (
 
 export type CreateLiveMergeBinding = (
   access: DomainRootAccess,
-) => LiveConsistencyBinding<MergeSnapshot>;
+) => LiveConsistencyBinding<MergeProposal>;
 
 export type CreateLiveAffiliationBinding = (
   access: DomainRootAccess,
@@ -562,7 +562,7 @@ export const createVertexDeleteBinding = (
  * calendar; the other ports mirror the add binding.
  */
 export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
-  const ports: ConsistencyPorts<DomainRoot, SplitSnapshot> = {
+  const ports: ConsistencyPorts<DomainRoot, SplitEditProposal> = {
     applyProposal: (current, proposal) => applySplitProposal(current, proposal, calendar),
     checkTime: checkTimeOverExisting,
     checkConstraints,
@@ -574,10 +574,10 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
   // 関門で、確定する形の新しい自己交差・長さ 0 の辺を断る。見るのは **分けた片（継承先と新しい片）だけ**。
   // もとから自分の辺に頂点が触れている隣の面では、
   // 切り口で辺が 2 つに割れて「触れている辺の組」が増え、関門が交差が増えたと読んで断った（GPT の審査）。
-  const portsFor = (proposal: EditProposal<SplitSnapshot>): ConsistencyPorts<DomainRoot, SplitSnapshot> => {
+  const portsFor = (proposal: EditProposal<SplitEditProposal>): ConsistencyPorts<DomainRoot, SplitEditProposal> => {
     const pieces = new Set<FeatureId>([
       proposal.snapshot.inheritorFeatureId,
-      ...(proposal.snapshot.newFeatures ?? [proposal.snapshot.newFeature]).map((f) => f.id),
+      ...proposal.snapshot.newFeatures.map((f) => f.id),
     ]);
     return {
       ...ports,
@@ -610,7 +610,7 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
  * selection re-resolution is correct even though it is not in touchedFeatureIds.
  */
 export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
-  const ports: ConsistencyPorts<DomainRoot, DrillSnapshot> = {
+  const ports: ConsistencyPorts<DomainRoot, DrillEditProposal> = {
     applyProposal: (current, proposal) => applyDrillProposal(current, proposal, calendar),
     checkTime: checkTimeOverExisting,
     checkConstraints,
@@ -621,7 +621,7 @@ export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
   // 新しくできた地物が、範囲に重なった元の外周の角を使い回すと、その角は後の年に隣と一緒に動く（分割の新しい片と
   // 同じ。B154）。分割と同じ関門で、確定する形の新しい自己交差・長さ 0 の辺を断る。見るのは、穴をあけた元の地物と
   // 新しくできた地物だけ（隣の面は、共有辺の途中に頂点が入るだけで形は変わらない）。
-  const portsFor = (proposal: EditProposal<DrillSnapshot>): ConsistencyPorts<DomainRoot, DrillSnapshot> => {
+  const portsFor = (proposal: EditProposal<DrillEditProposal>): ConsistencyPorts<DomainRoot, DrillEditProposal> => {
     const pieces = new Set<FeatureId>([proposal.snapshot.originalFeatureId, proposal.snapshot.newFeature.id]);
     return {
       ...ports,
@@ -645,7 +645,7 @@ export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
  * writes the store — the host's onCommitted owns the single store-write path.
  */
 export const createLiveMergeBinding: CreateLiveMergeBinding = (access) => {
-  const ports: ConsistencyPorts<DomainRoot, MergeSnapshot> = {
+  const ports: ConsistencyPorts<DomainRoot, MergeProposal> = {
     applyProposal: (current, proposal) => applyMergeProposal(current, proposal, calendar),
     // The proposal anchors on the NEW result feature (createdIds), which is not yet
     // effective at the anchor time — so the time gate is calendar-validity only (like

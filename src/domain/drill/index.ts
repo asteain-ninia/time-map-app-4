@@ -21,8 +21,6 @@ export {
   type DrillEditProposal,
   type AssembleDrillInput,
   assembleDrillProposal,
-  type DrillSnapshot,
-  toDrillSnapshot,
   toEditProposal,
 } from './proposal';
 

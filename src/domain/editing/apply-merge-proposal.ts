@@ -1,4 +1,4 @@
-// 合体（結合。`MergeSnapshot`）の確定。結合で終わる地物の区間を切り、結果地物の歴史を作り、頂点の付け替え・上位領域の
+// 合体（結合。`MergeProposal`）の確定。結合で終わる地物の区間を切り、結果地物の歴史を作り、頂点の付け替え・上位領域の
 // 後始末・結果地物と置き場の直轄領を扱う。
 //
 // 確定のファイルのうち、読み込むのは土台（`anchor-write.ts`）・頂点の付け替え（`vertex-remap-snap.ts`）・上位領域の
@@ -14,7 +14,7 @@ import { createVertexStore, type Vertex } from '../vertex';
 import type { EditProposal } from '../consistency/types';
 import { MSG_MERGE_OPERATION_NAME } from '../merge/messages';
 import { MergeParentCycleError } from '../merge/parent-cycle-refusal';
-import type { MergeSnapshot } from '../merge/proposal';
+import type { MergeProposal } from '../merge/proposal';
 import { planMergeLater, type MergeTargetFate } from '../merge/later-anchors';
 import { mergeResultEndAt } from '../merge/result-period';
 import {
@@ -61,7 +61,7 @@ import {
   syncChildIdsPartly,
 } from './parent-settle';
 
-// --- merge slice (U30 MergeSnapshot → fold targets into one result) ---------
+// --- merge slice (U30 MergeProposal → fold targets into one result) ---------
 
 /**
  * 結合の「共有頂点の付け替え」を、**T より後ろの錨**へ引き継ぐ（GPT の再審査 2）。T の時点の付け替え
@@ -74,7 +74,7 @@ import {
  */
 function carryMergeRemapIntoLaterAnchors(
   histories: readonly FeatureHistory[],
-  snapshot: MergeSnapshot,
+  snapshot: MergeProposal,
   mergeVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
@@ -97,7 +97,7 @@ function carryMergeRemapIntoLaterAnchors(
 
 /**
  * Apply a merge (合体 / 結合) proposal to the project at the anchor time (FR-50 /
- * FR-94, 教訓 5.11 / 5.20 / 5.23). U30's {@link MergeSnapshot} carries the COMPLETE
+ * FR-94, 教訓 5.11 / 5.20 / 5.23). U30's {@link MergeProposal} carries the COMPLETE
  * after-state effective set (`nextFeatures` / `nextVertices`) plus the lifecycle ID
  * partitions the domain already computed:
  *   - `createdIds`: the new result feature (+ any new上位領域) — born here, get a
@@ -120,7 +120,7 @@ function carryMergeRemapIntoLaterAnchors(
  */
 export function applyMergeProposal(
   root: DomainProject,
-  proposal: EditProposal<MergeSnapshot>,
+  proposal: EditProposal<MergeProposal>,
   calendar: Calendar,
 ): DomainProject {
   const { snapshot, anchorTime } = proposal;

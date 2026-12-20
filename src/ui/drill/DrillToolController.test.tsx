@@ -6,7 +6,7 @@
 // ONE session store and drives the whole flow through the actual UI —
 //   - FR-45: tool select → target末端 click (LEAF gate + selection promotion) → region
 //     vertex clicks → 穴あけを確定 → 新地物プロパティ入力 (U23 AddPropertyForm re-use) →
-//     save runs drillRegion, adapts the proposal to EditProposal<DrillSnapshot>, and
+//     save runs drillRegion, adapts the proposal to EditProposal<DrillEditProposal>, and
 //     drives the injected U13 process (the COMPLETE trigger is wired and fires — 教訓 5.7);
 //     the snapshot carries BOTH the holed original AND the new feature (2 地物 1 undo);
 //   - a DrillRejected surfaces the domain's Japanese message and does NOT confirm (教訓 5.22);
@@ -39,7 +39,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, createVertexStore, type VertexStore } from '../../domain/vertex';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import { timePointYear } from '../../domain/time/time-point';
-import type { DrillSnapshot } from '../../domain/drill/index';
+import type { DrillEditProposal } from '../../domain/drill/index';
 
 import { AddDraftForm } from '../add/AddPropertyForm';
 import { AddDraftStore } from '../add/add-draft-store';
@@ -329,7 +329,7 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
     h.unmount();
   });
 
-  it('confirm region opens the新地物プロパティ form; save drives U13 with a 2-feature DrillSnapshot', () => {
+  it('confirm region opens the新地物プロパティ form; save drives U13 with a 2-feature DrillEditProposal', () => {
     const h = mountDrill();
     activateDrill(h.store);
     selectAndDrawRegion();
@@ -341,7 +341,7 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
     // carrying BOTH the holed original AND the new feature (2 地物 1 undo unit, FR-94).
     fireEvent.submit(screen.getByTestId('add-property-form'));
     expect(h.startProcess).toHaveBeenCalledTimes(1);
-    const proposal = h.startProcess.mock.calls[0]![0] as EditProposal<DrillSnapshot>;
+    const proposal = h.startProcess.mock.calls[0]![0] as EditProposal<DrillEditProposal>;
     expect(proposal.snapshot.originalFeatureId).toBe(TARGET_ID);
     expect(proposal.snapshot.newFeature).toBeDefined();
     expect(proposal.snapshot.newFeature.id).not.toBe(TARGET_ID);
@@ -363,7 +363,7 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
 // 道具の途中で落ちると、単体では常に使い回す既定で通り、画面でだけ後の年の記録が崩れる。
 describe('DrillToolController — 元の頂点の使い回しの判定を中核へ渡す (B281)', () => {
   /** 対象を選び、角を元の地物の角 (0,0)〔頂点 ov-0〕に重ねた三角を描いて、確定まで進める。 */
-  function drillTouchingCorner(h: Harness): EditProposal<DrillSnapshot> {
+  function drillTouchingCorner(h: Harness): EditProposal<DrillEditProposal> {
     activateDrill(h.store);
     clickInput(5, 5);
     clickInput(0, 0);
@@ -372,9 +372,9 @@ describe('DrillToolController — 元の頂点の使い回しの判定を中核�
     fireEvent.click(screen.getByTestId('drill-confirm'));
     fireEvent.submit(screen.getByTestId('add-property-form'));
     expect(h.startProcess).toHaveBeenCalledTimes(1);
-    return h.startProcess.mock.calls[0]![0] as EditProposal<DrillSnapshot>;
+    return h.startProcess.mock.calls[0]![0] as EditProposal<DrillEditProposal>;
   }
-  const newFeatureIds = (proposal: EditProposal<DrillSnapshot>): string[] =>
+  const newFeatureIds = (proposal: EditProposal<DrillEditProposal>): string[] =>
     proposal.snapshot.newFeature.shape.rings.flatMap((r) => r.vertexIds.map(String));
 
   it('判定が「使い回さない」と言う角は、新しくできた地物が新しい頂点で引き、元の頂点からの対応が編集案に載る', () => {
@@ -621,7 +621,7 @@ describe('DrillToolController — フォームの入力を落とさない', () =
       fireEvent.change(screen.getByTestId('add-kind-label'), { target: { value: '国' } }),
     );
     fireEvent.submit(screen.getByTestId('add-property-form'));
-    const proposal = h.startProcess.mock.calls[0]![0] as EditProposal<DrillSnapshot>;
+    const proposal = h.startProcess.mock.calls[0]![0] as EditProposal<DrillEditProposal>;
     expect(proposal.snapshot.newFeature.kindLabel).toBe('国');
     h.unmount();
   });

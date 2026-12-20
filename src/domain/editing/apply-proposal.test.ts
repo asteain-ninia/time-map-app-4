@@ -34,8 +34,8 @@ import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { isValidSeries } from '../anchor-series';
 import type { AddSnapshot } from '../add/proposal';
-import type { SplitSnapshot } from '../knife/proposal';
-import type { DrillSnapshot } from '../drill/proposal';
+import type { SplitEditProposal } from '../knife/proposal';
+import type { DrillEditProposal } from '../drill/proposal';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 
 const calendar = getCalendar('gregorian');
@@ -157,9 +157,10 @@ describe('applySplitProposal', () => {
     );
     const newInheritorShape = createShape([newInheritorRing]);
     const splitVertices = [...inheritor.vertices, ...newSide.vertices];
-    const snapshot: SplitSnapshot = {
+    const snapshot: SplitEditProposal = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
+      newFeatures: [newSide.feature],
       newFeature: newSide.feature,
       vertices: splitVertices,
       vertexRemap: new Map(),
@@ -226,12 +227,13 @@ describe('applySplitProposal', () => {
       return { ...emptyProject(), histories: [aggHistory] };
     }
 
-    function splitChildSnapshot(): SplitSnapshot {
+    function splitChildSnapshot(): SplitEditProposal {
       const child = squareLeaf('child', ['c0', 'c1', 'c2'], [0, 1, 2]);
       const newSide = squareLeaf('child-new', ['n0', 'n1', 'n2'], [10, 11, 12]);
       return {
         inheritorFeatureId: asFeatureId('child'),
         inheritorShape: createShape([createTerritoryRing(asRingId('r-child-2'), ['c0', 'c1'].map(asVertexId))]),
+        newFeatures: [newSide.feature],
         newFeature: newSide.feature,
         vertices: [...child.vertices, ...newSide.vertices],
         vertexRemap: new Map(),
@@ -240,7 +242,7 @@ describe('applySplitProposal', () => {
       };
     }
 
-    function drillChildSnapshot(): DrillSnapshot {
+    function drillChildSnapshot(): DrillEditProposal {
       const child = squareLeaf('child', ['c0', 'c1', 'c2'], [0, 1, 2]);
       const hole = squareLeaf('hole', ['h0', 'h1', 'h2'], [0.5, 0.6, 0.7], [0.1, 0.2, 0.1]);
       return {
@@ -318,9 +320,10 @@ describe('applySplitProposal', () => {
     const inheritorShape = createShape([
       createTerritoryRing(asRingId('r-tgt-2'), ['sv-new', 't1'].map(asVertexId)),
     ]);
-    const snapshot: SplitSnapshot = {
+    const snapshot: SplitEditProposal = {
       inheritorFeatureId: target.feature.id,
       inheritorShape,
+      newFeatures: [newSide.feature],
       newFeature: newSide.feature,
       vertices: [svNew, ...newSide.vertices.filter((v) => v.id !== svNew.id)],
       vertexRemap: new Map([[asVertexId('sv'), asVertexId('sv-new')]]),
@@ -401,9 +404,10 @@ describe('applySplitProposal', () => {
     const inheritorShape = createShape([
       createTerritoryRing(asRingId('r-tgt-2'), ['e0', 'cut0', 'e1'].map(asVertexId)),
     ]);
-    const snapshot: SplitSnapshot = {
+    const snapshot: SplitEditProposal = {
       inheritorFeatureId: target.feature.id,
       inheritorShape,
+      newFeatures: [newSide.feature],
       newFeature: newSide.feature,
       vertices: [cut0, ...newSide.vertices],
       vertexRemap: new Map(),
@@ -491,9 +495,10 @@ describe('applySplitProposal', () => {
     const inheritorShape = createShape([
       createTerritoryRing(asRingId('r-tgt-2'), ['e0', 'cut3', 'cut7', 'e1'].map(asVertexId)),
     ]);
-    const snapshot: SplitSnapshot = {
+    const snapshot: SplitEditProposal = {
       inheritorFeatureId: target.feature.id,
       inheritorShape,
+      newFeatures: [newSide.feature],
       newFeature: newSide.feature,
       vertices: [cut3, cut7, ...newSide.vertices],
       vertexRemap: new Map(),
@@ -592,9 +597,10 @@ describe('applySplitProposal', () => {
     const newInheritorShape = createShape([
       createTerritoryRing(asRingId('r-inh-2'), ['vi-1', 'vi-2', 'vi-3'].map(asVertexId)),
     ]);
-    const snapshot: SplitSnapshot = {
+    const snapshot: SplitEditProposal = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
+      newFeatures: [newSideFeature],
       newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),
@@ -643,9 +649,10 @@ describe('applySplitProposal', () => {
     const newInheritorShape = createShape([
       createTerritoryRing(asRingId('r-inh-2'), ['vi-1', 'vi-2', 'vi-3'].map(asVertexId)),
     ]);
-    const snapshot: SplitSnapshot = {
+    const snapshot: SplitEditProposal = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
+      newFeatures: [newSideFeature],
       newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),
@@ -719,9 +726,10 @@ describe('applySplitProposal', () => {
     const newInheritorShape = createShape([
       createTerritoryRing(asRingId('r-inh-2'), ['vi-1', 'vi-2', 'vi-3'].map(asVertexId)),
     ]);
-    const snapshot: SplitSnapshot = {
+    const snapshot: SplitEditProposal = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
+      newFeatures: [newSideFeature],
       newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),
@@ -775,9 +783,10 @@ describe('applySplitProposal', () => {
     const newInheritorShape = createShape([
       createTerritoryRing(asRingId('r-inh-2'), ['vi-1', 'vi-2', 'vi-3'].map(asVertexId)),
     ]);
-    const snapshot: SplitSnapshot = {
+    const snapshot: SplitEditProposal = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
+      newFeatures: [newSideFeature],
       newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),
