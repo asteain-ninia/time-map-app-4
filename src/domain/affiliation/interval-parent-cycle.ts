@@ -22,7 +22,7 @@
 // 判定は所属変更の引き継ぎ・結合の確定と同じ `firstTimeUnder` の 1 本（教訓 §5.44）。純粋。
 
 import { effectiveEnd } from '../anchor-series';
-import { featureDisplayName, type Feature } from '../feature';
+import { featureDisplayName } from '../feature';
 import { existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -30,7 +30,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import { recordInSeriesAt } from '../editing/containing-history';
+import { featureRecordAtIn, recordInSeriesAt } from '../editing/containing-history';
 
 import { firstTimeUnder, recordStarts } from './parent-carry';
 
@@ -87,9 +87,7 @@ export function parentCycleByIntervalEdit(
       index ??= existenceIndexOf(after, calendar);
       const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, starts, index);
       if (at === null) continue;
-      const parent = after
-        .map((h) => recordInSeriesAt(h.series, parentId, at, calendar)?.feature)
-        .find((f): f is Feature => f !== undefined);
+      const parent = featureRecordAtIn(after, parentId, at, calendar);
       return { at, parentId, parentName: parent === undefined ? '' : featureDisplayName(parent) };
     }
   }
