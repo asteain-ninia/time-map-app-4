@@ -18,8 +18,8 @@
 //   5. 不可分の編集案 (FR-94, 教訓 5.11 / 5.20 / 5.21): 結果地物生成・元地物の同一性
 //      終了・下位付け替え・参照掃除を 1 編集案へ束ね、created/deleted/survived ID 集合を
 //      返す。新規 ID はコマンド結果に記録 (redo で再採番しない)。
-//   6. 共有頂点継続 (FR-95): 末端のみ結合で作り直した頂点について旧→新対応写像を作り、
-//      U11 の継続規則 (transferSharing) へ渡す素材を提供する。
+//   6. 共有頂点継続 (FR-95): 末端のみ結合で作り直した頂点について旧→新対応写像を作る。
+//      結合の確定 (`editing/apply-proposal.ts`) が、隣の地物の引用をこの写像で付け替える。
 //
 // 確定後の整合性維持 (時間整合性・空間競合・競合解決・単一アンドゥ確定) は U13 へ委譲
 // する (本 module は編集案を組むのみ)。共有状態は確定まで破壊更新しない (教訓 5.22):
@@ -148,7 +148,7 @@ export interface MergeProposal {
   readonly emptiedIds: readonly FeatureId[];
   /** 参照/親子が変更され存続する地物の ID 集合 (継続する下位領域等, 教訓 5.23)。 */
   readonly survivedTouchedIds: readonly FeatureId[];
-  /** 旧→新頂点対応写像 (FR-95) — U11 transferSharing が消費する。末端のみ結合で非空。 */
+  /** 旧→新頂点対応写像 (FR-95) — 結合の確定が隣の引用の付け替えに使う。末端のみ結合で非空。 */
   readonly vertexRemap: VertexRemap;
   /** 結合で消える地物（`deletedIds`）の後の年の錨の扱い（B218。`decision.ts` の {@link MERGE_LATER_ANCHORS}）。 */
   readonly laterAnchors: MergeLaterAnchors;
@@ -611,7 +611,7 @@ function assembleLeafOnly(
   // id へ剪定する。入力ストアには無関係地物の私有頂点が含まれるため、剪定しないと結果履歴の
   // スナップショットへそれらが漏れ、後続の無関係な頂点移動が偽の VertexCoordinateDivergence
   // を誘発する (第7波 データ整合)。真に共有される頂点 (union 境界・集約の子境界) は結果地物が
-  // 参照するため残り、無関係頂点だけが落ちる。U11 transferSharing が消費する新頂点 body も
+  // 参照するため残り、無関係頂点だけが落ちる。写像の先の新頂点 body も
   // 結果末端が参照するため保持される。
   const nextVertices = pruneVertexStore(addVertices(vertices, pool.vertices), synced.features);
 

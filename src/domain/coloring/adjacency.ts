@@ -35,7 +35,7 @@ export interface AdjacencyGraph {
    * The canonical, comparable signature of this graph's nodes + undirected edge
    * set, computed ONCE at build time (see {@link computeAdjacencySignature}).
    * The recolor trigger compares two of these already-computed strings instead
-   * of re-sorting/re-joining the edge set on every {@link shouldRecolor} call.
+   * of re-sorting/re-joining the edge set on every comparison.
    */
   readonly signature: string;
 }

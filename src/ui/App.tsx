@@ -21,7 +21,7 @@ import { useStore } from 'zustand';
 import { resolveFocusTarget } from './map/focus-target';
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
-import { TOOL_ID, isSelectTool } from './shell/tools';
+import { TOOL_ID, isAddTool, isSelectTool } from './shell/tools';
 import {
   APP_STRINGS,
   DEFERRED_INTENT_CHANGED,
@@ -33,6 +33,7 @@ import {
 import { resolveGoverningSeries } from './time/governing-series';
 import { featureSnapshotNear } from './property/existence-status';
 import { DRAFT_LOSS_CAUSE, type DraftLossCause } from './shell/useDraftTimeGate';
+import { setShellLocked } from './shell/useShell';
 import { DRAG_CANCEL_CAUSE, type DragYearHost } from './map/drag-year';
 import {
   AGGREGATE_MOVE_BLOCK,
@@ -69,6 +70,7 @@ import { RAIL_STRINGS } from './timeline/rail-strings';
 import { formatTimePoint } from './timeline/time-display';
 import { CommandRegistry } from './shell/commands';
 import { deferredIntentStillCurrent } from './shell/deferred-intent';
+import { selectionDisplacesDrawing } from './shell/draft-selection';
 import { canEdit } from './shell/permissions';
 import './shell/shell.css';
 import './property/property.css';
@@ -2118,25 +2120,11 @@ export function App(): JSX.Element {
     });
   }, [store, statusMessageStore, refreshUndoRedoEnabled]);
 
-  // HB-4 ROOT FIX — register the 表示専用モード切替 (ViewToggleViewMode) command on the
-  // SAME registry the 表示 menu + shortcuts dispatch (教訓 5.13 単一の権限/真実源).
-  // The id was declared and placed in the 表示 menu (menu.ts) but NO unit ever
-  // registered a handler, so the menu導線 was permanently 未登録==無効 (the named
-  // 導線 in HB-4) — only the toolbar's 表示専用 button worked, via a direct
-  // setViewOnly. Registering it here makes the MENU command live too, and BOTH
-  // surfaces flip the SAME store mode value (one truth source — they can never
-  // drift). View → Edit (a sensible editable default); any editing mode → View.
-  // This is always runnable (a view-axis command, not an editing command), so it
-  // stays enabled even in display-only mode (permissions.ts: not in EDITING_COMMANDS).
+  // The View menu and toolbar lock use the same transition, including the
+  // draft confirmation before closing the lock (HB-4 / B414).
   useEffect(() => {
     registry.register(COMMAND_ID.ViewToggleViewMode, {
-      run: () => {
-        const s = store.getState();
-        // Leaving View lands in Edit; in any editing mode return to View. This is
-        // the SAME transition the toolbar's mode-view button drives (useShell
-        // setViewOnly), so the two导线 are one behaviour (教訓 5.30 同判定同実装).
-        s.setMode(s.mode === EDIT_MODE.View ? EDIT_MODE.Edit : EDIT_MODE.View);
-      },
+      run: () => setShellLocked(store, store.getState().mode !== EDIT_MODE.View),
     });
     return () => {
       registry.unregister(COMMAND_ID.ViewToggleViewMode);
@@ -3070,16 +3058,21 @@ export function App(): JSX.Element {
       const owner = propertyDraftStatus.get();
       const drawing = endHereDrawingTarget.current;
       const willLoseDrawing = (): boolean => {
-        if (drawing === null || drawing.tool !== before.activeTool) return false;
+        const displacedBySelection = selectionDisplacesDrawing(before.activeFeature, featureId);
+        const heldTarget = drawing?.tool === before.activeTool ? drawing : null;
+        if (heldTarget === null && !(displacedBySelection && isAddTool(before.activeTool))) return false;
         const target = endHereTargetOf(before.domain, featureId, at, calendar);
         if (target.kind === 'refused') return false;
         const preview = previewAnchorIntervalForRoot(before.domain, buildEndHereIntent(featureId, target.entry.anchor.id, at));
         if (!preview.ok) return false;
+        // 以後の選択を見張る道具は、元の地物が残っていても下書きを手放す。
+        if (displacedBySelection) return true;
+        if (heldTarget === null) return false;
         const after = { ...before, domain: preview.finalState, activeFeature: featureId };
-        if (!toolTargetDrawnAt(after, drawing.id)) return true;
-        return drawing.tool === TOOL_ID.EditKnife
-          ? leafShapeAt(after.domain, after.currentTime, drawing.id) == null
-          : featureByIdAt(after.domain, after.currentTime, drawing.id) === undefined;
+        if (!toolTargetDrawnAt(after, heldTarget.id)) return true;
+        return heldTarget.tool === TOOL_ID.EditKnife
+          ? leafShapeAt(after.domain, after.currentTime, heldTarget.id) == null
+          : featureByIdAt(after.domain, after.currentTime, heldTarget.id) === undefined;
       };
       if (owner === null || !willLoseDrawing()) {
         askProperty();
@@ -3089,7 +3082,7 @@ export function App(): JSX.Element {
       before.runAfterDraftSettled(() => {
         const live = store.getState();
         const onChanged = () => statusMessageStore.failure(DEFERRED_INTENT_CHANGED);
-        if (!deferredIntentStillCurrent(before, live, calendar, onChanged)) return;
+        if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return;
         if (propertyDraftStatus.get() !== owner) {
           onChanged();
           return;
@@ -4424,8 +4417,10 @@ export function App(): JSX.Element {
           statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereViewOnly);
           return false;
         }
-        if (!deferredIntentStillCurrent(before, live, calendar,
-          () => statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereChangedContext), true)) return false;
+        if (!deferredIntentStillCurrent(before, live, {
+          kind: 'anchor', calendar,
+          onChanged: () => statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereChangedContext),
+        })) return false;
         const reason = createAnchorRefusalFor(featureId, at);
         if (reason === null) return true;
         statusMessageStore.failure(reason);

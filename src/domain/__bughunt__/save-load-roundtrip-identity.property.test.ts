@@ -61,8 +61,7 @@ import { defineCommandKind, type Command } from '../command/command';
 import { EMPTY_COMMAND_RESULT } from '../command/result';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, getVertex, setVertex, type Vertex } from '../vertex';
-import { moveVertexTo } from '../editing/move';
+import { createVertex, createVertexStore, getVertex, setVertex, withVertexCoordinate, type Vertex } from '../vertex';
 import {
   serialize,
   projectsEqual,
@@ -445,11 +444,10 @@ function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
       if (vids.length === 0) return project;
       const vid = vids[cmd.anchorIdx % vids.length]!;
       const cur = getVertex(store, vid)!;
-      const moved = moveVertexTo(vid, store, {
+      const moved = withVertexCoordinate(cur, {
         lon: cur.coordinate.lon + cmd.dLon,
         lat: cur.coordinate.lat + cmd.dLat,
       });
-      if (moved === undefined) return project;
       const newStore = setVertex(store, moved);
       const newEntries = entries.map((e, i) =>
         i === eIdx

@@ -191,7 +191,7 @@ describe('ReparentOptionsDialog — 分け残し（直轄領）の名前（G-4 /
     const input = screen.getByTestId('reparent-direct-domain-name');
     expect(input).toHaveAttribute('placeholder', 'leaf-lone 直轄領');
     expect(screen.getByTestId('reparent-direct-domain').textContent).toContain(
-      '子に分けなかった残りの領域が 1 件増えます',
+      REPARENT_STRINGS.affiliationRemainderNotice,
     );
   });
 
@@ -240,18 +240,18 @@ describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B2
     mount({ initialParentId: asFeatureId('lone'), ...reused });
     expect(screen.getByTestId('reparent-direct-domain-name')).toHaveAttribute('placeholder', '王領');
     expect(screen.getByTestId('reparent-direct-domain').textContent).toBe(
-      REPARENT_STRINGS.directDomainHeading + REPARENT_STRINGS.directDomainReuseNotice('leaf-lone', '王領'),
+      REPARENT_STRINGS.directDomainHeading + REPARENT_STRINGS.affiliationRemainderNotice,
     );
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
-    expect(preview).toContain(REPARENT_STRINGS.previewDirectDomainReuse('leaf-lone', '王領'));
+    expect(preview).toContain(REPARENT_STRINGS.affiliationRemainderPreview('leaf-lone', '王領', true));
     expect(preview).not.toContain('新しい末端');
   });
 
-  it('名前を打つと、この年からの改名と予告し、確定へ渡す', () => {
+  it('名前を打つと、分け残しができる場合の名前として予告し、確定へ渡す', () => {
     const h = mount({ initialParentId: asFeatureId('lone'), ...reused });
     fireEvent.change(screen.getByTestId('reparent-direct-domain-name'), { target: { value: '新王領' } });
     expect(screen.getByTestId('reparent-preview').textContent).toContain(
-      REPARENT_STRINGS.previewDirectDomainReuseRename('leaf-lone', '王領', '新王領'),
+      REPARENT_STRINGS.affiliationRemainderPreview('leaf-lone', '新王領', true),
     );
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(h.onConfirm.mock.calls[0]?.[1]).toEqual({ directDomainNameOverride: '新王領' });
@@ -262,7 +262,7 @@ describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B2
     mount({ initialParentId: asFeatureId('lone'), ...reused });
     fireEvent.change(screen.getByTestId('reparent-direct-domain-name'), { target: { value: '王領' } });
     expect(screen.getByTestId('reparent-preview').textContent).toContain(
-      REPARENT_STRINGS.previewDirectDomainReuse('leaf-lone', '王領'),
+      REPARENT_STRINGS.affiliationRemainderPreview('leaf-lone', '王領', true),
     );
   });
 
@@ -270,7 +270,7 @@ describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B2
     mount({ initialParentId: asFeatureId('lone'), reusedDirectDomainName: () => undefined });
     expect(screen.getByTestId('reparent-direct-domain-name')).toHaveAttribute('placeholder', 'leaf-lone 直轄領');
     expect(screen.getByTestId('reparent-preview').textContent).toContain(
-      REPARENT_STRINGS.previewDirectDomain('leaf-lone', 'leaf-lone 直轄領'),
+      REPARENT_STRINGS.affiliationRemainderPreview('leaf-lone', 'leaf-lone 直轄領', false),
     );
   });
 });

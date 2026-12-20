@@ -406,7 +406,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
             }
             const now = store.getState();
             const onChanged = () => onRefusal?.(DEFERRED_INTENT_CHANGED);
-            if (!deferredIntentStillCurrent(before, now, calendar, onChanged)) return;
+            if (!deferredIntentStillCurrent(before, now, { kind: 'edit', calendar, onChanged })) return;
             if (draftStatus.get() !== dirtyFeature) {
               onChanged();
               return;

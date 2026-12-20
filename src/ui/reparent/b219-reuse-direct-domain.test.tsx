@@ -5,11 +5,14 @@
 //
 //   npx vitest run src/ui/reparent/b219-reuse-direct-domain.test.tsx
 
-import { act, renderHook } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
+import { affiliationRejectMessage, destinationCandidateFeatures, isLegalNewParent, reusedDirectDomainName } from '../../domain/affiliation/index';
+import { absentAggregates } from '../../domain/hierarchy/existence';
+import { buildForest } from '../../domain/hierarchy/forest';
 import { parentExisting } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
@@ -31,8 +34,9 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createLiveAffiliationBinding, type DomainRoot } from '../consistency-binding';
-import { featuresAt, verticesAt } from '../live-lookup';
+import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
+import { ReparentOptionsDialog, REPARENT_CHOICE } from './ReparentOptionsDialog';
 import { useReparentTool } from './useReparentTool';
 
 const calendar = getCalendar('gregorian');
@@ -189,7 +193,7 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
   });
 
-  it('確定の年は X が P を覆い尽くして分け残しが無く、3500 年にできるときも、付けた名前が 3500 年の D に届く（審査 2）', () => {
+  it('確定の年は X が P を覆い尽くして分け残しが無く、3500 年にできるときも、付けた名前が 3500 年の D に届く（審査 2）', async () => {
     // X は 3000〜3500 年に P を覆い尽くし、3500 年から P の北半分の中へ縮む。
     const cover = rect('X', 'X', [-5, -5, 45, 45]);
     const small = rect('X', 'X', [20, 25, 30, 35]);
@@ -209,14 +213,30 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
         },
       ],
     };
+    expect(checkConsistency(before, calendar).inconsistencies.some((issue) =>
+      issue.kind === 'terminal-exclusion' && issue.featureIds.includes(X) && issue.featureIds.includes(P),
+    )).toBe(true);
+    const { applyChosenRepairs, buildRepairRows, defaultRepairChoices, REPAIR_OUTCOME } = await import('../file-ops/repair-flow');
+    const report = checkConsistency(before, calendar);
+    const rows = buildRepairRows(report, { project: before, calendar });
+    const repaired = applyChosenRepairs(before, rows, defaultRepairChoices(rows), calendar);
+    expect(repaired.outcome).toBe(REPAIR_OUTCOME.Applied);
+    if (repaired.outcome !== REPAIR_OUTCOME.Applied) return;
+    expect(repaired.project).toBe(before);
+    expect(repaired.kept?.some((issue) => issue.kind === 'terminal-exclusion')).toBe(true);
     const at = y(3000);
-    const live = createLiveAffiliationBinding({ getRoot: () => before });
+    const opened = repaired.project;
+    const features = featuresAt(opened, at);
+    const recorded = recordedFeaturesAt(opened, at);
+    const forest = buildForest(destinationCandidateFeatures(features, absentAggregates(recorded)));
+    const live = createLiveAffiliationBinding({ getRoot: () => opened });
     let committed: ProcessResult<DomainRoot> | undefined;
     const { result } = renderHook(() =>
       useReparentTool<DomainRoot>({
-        resolveFeatures: () => featuresAt(before, at),
-        resolveStore: () => verticesAt(before, at),
-        resolveReservedIds: () => collectRawIds(before),
+        resolveFeatures: () => featuresAt(opened, at),
+        resolveRecordedFeatures: () => recordedFeaturesAt(opened, at),
+        resolveStore: () => verticesAt(opened, at),
+        resolveReservedIds: () => collectRawIds(opened),
         anchorTime: () => at,
         startProcess: live.startProcess,
         onCommitted: (r) => {
@@ -226,9 +246,40 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     );
     act(() => result.current.start());
     act(() => result.current.pick(X));
-    act(() => {
-      result.current.confirmWith(parentExisting(P), { directDomainNameOverride: '新王領' });
-    });
+    const plan = result.current.plan;
+    expect(plan.movedIds).toEqual([X]);
+    expect(isLegalNewParent(forest, X, P).ok).toBe(true);
+    const nameOf = (ownerId: FeatureId, targetIds: readonly FeatureId[]) =>
+      reusedDirectDomainName(opened.histories, ownerId, targetIds, at, calendar);
+    expect(nameOf(P, plan.movedIds)).toBe('王領');
+    render(
+      <ReparentOptionsDialog
+        features={features}
+        recordedFeatures={recorded}
+        plan={plan}
+        initialChoice={REPARENT_CHOICE.Existing}
+        initialParentId={P}
+        eligibility={(candidateId) => {
+          for (const movedId of plan.movedIds) {
+            const verdict = isLegalNewParent(forest, movedId, candidateId);
+            if (!verdict.ok) return affiliationRejectMessage(verdict.reason);
+          }
+          return null;
+        }}
+        yearLabel="3000年"
+        message={null}
+        committing={false}
+        reusedDirectDomainName={nameOf}
+        onConfirm={(decision, options) => { result.current.confirmWith(decision, options); }}
+        onCancel={() => {}}
+      />,
+    );
+    const field = screen.getByTestId('reparent-direct-domain-name');
+    expect(field).toHaveAttribute('placeholder', '王領');
+    expect(screen.getByTestId('reparent-direct-domain')).toHaveTextContent('分け残しができる場合');
+    fireEvent.change(field, { target: { value: '新王領' } });
+    expect(screen.getByTestId('reparent-preview')).toHaveTextContent('分け残しができる場合');
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     if (committed?.status !== PROCESS_STATUS.Committed) throw new Error(String(committed?.status));
     const after = committed.state;
     expect(directDomainIds(after)).toEqual([D]);
@@ -236,5 +287,13 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     expect(nameAt(after, D, 3600)).toBe('新王領');
     expect(nameAt(after, D, 2000)).toBe('王領');
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+    const serialized = serialize(after);
+    const parsed = parseManifest(JSON.parse(JSON.stringify(serialized)) as unknown);
+    expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);
+    if (parsed.outcome !== PARSE_OUTCOME.Ok) return;
+    const reopened = manifestToProject(parsed.manifest);
+    expect(serialize(reopened)).toEqual(serialized);
+    expect(nameAt(reopened, D, 3200)).toBeUndefined();
+    expect(nameAt(reopened, D, 3600)).toBe('新王領');
   });
 });

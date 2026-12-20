@@ -46,6 +46,7 @@ import type { SessionStore } from '../state/store';
 import { DISCARD_REASON, type DiscardReason } from './DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from './strings';
 import { useProjectDrawing } from './project-drawing';
+import { selectionDisplacesDrawing } from './draft-selection';
 import { useDraftGate } from './useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from './useDraftTimeGate';
 
@@ -257,14 +258,15 @@ export function useDraftSwitchGuard<S>(
     const prev = selectionBaseRef.current;
     if (prev === activeFeature) return;
     if (pendingRef.current !== null) return;
-    if (armed && activeFeature !== null && asksRef.current) {
+    const displaced = selectionDisplacesDrawing(prev, activeFeature);
+    if (armed && displaced && asksRef.current) {
       intentRef.current = { restoreSelection: prev };
       pendingRef.current = DISCARD_REASON.Select;
       setPending(DISCARD_REASON.Select);
       return;
     }
     selectionBaseRef.current = activeFeature;
-    if (!armed || activeFeature === null) return;
+    if (!armed || !displaced) return;
     const lost = draftRef.current.count;
     if (lost === 0) return;
     discardForTimeMoveRef.current();
@@ -311,6 +313,7 @@ export function useDraftSwitchGuard<S>(
   });
 
   useDraftGate(store, (proceed, retainTool, reason) => {
+    if (reason === DISCARD_REASON.Lock && pendingRef.current !== null) return armed;
     if (!armed || !hasCommittableDraft) return false;
     intentRef.current = { switchTool: proceed, retainTool };
     setPending(reason ?? DISCARD_REASON.Tool);

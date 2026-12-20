@@ -287,22 +287,3 @@ export function checkDrillable(
 
   return { status: DRILL_CHECK_STATUS.Drillable, holedOriginal, newRegion, edgeCuts };
 }
-
-/**
- * Execute the drill, re-running the same validation (教訓5.26: コマンド確定前にも同じ
- * ドメインサービスで再検証) and returning the holed-original + carved-region geometry,
- * or `undefined` when (re)validation fails — the caller treats undefined as "do not
- * commit" and surfaces the message from a fresh {@link checkDrillable}.
- *
- * This is intentionally a thin re-validation wrapper so the geometry computation
- * has ONE code path the proposal assembler and any direct caller both run through.
- */
-export function executeDrill(
-  target: Feature,
-  store: VertexStore,
-  region: readonly WorldCoordinate[],
-): DrillGeometry | undefined {
-  const check = checkDrillable(target, store, region);
-  if (check.status !== DRILL_CHECK_STATUS.Drillable) return undefined;
-  return { holedOriginal: check.holedOriginal, newRegion: check.newRegion, edgeCuts: check.edgeCuts };
-}

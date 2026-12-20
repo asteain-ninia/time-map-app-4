@@ -12,9 +12,8 @@
 // 末端/集約判別・親子走査は U08 (forest) を再利用し再実装しない (単一の真実源)。
 
 import { scrubFeatureReferences } from '../affiliation/vanished-references';
-import { FEATURE_KIND, withAggregateChildIds, type Feature } from '../feature';
+import type { Feature } from '../feature';
 import type { FeatureId } from '../ids';
-import { buildForest } from '../hierarchy/forest';
 
 import { emptyAggregateIds } from './auto-disappear';
 
@@ -149,38 +148,4 @@ export function sweepAndPruneAnchor(
   const removedHere = new Set<FeatureId>();
   for (const id of removed) if (present.has(id)) removedHere.add(id);
   return { features: current, removedIds: removedHere, editedIds: finalEdited };
-}
-
-/**
- * Helper for反証テスト (受け入れ基準 5): a DELIBERATELY one-directional sweep that
- * removes the target features and drops them from aggregate childIds but does NOT
- * clear children's parentId. This leaves a dangling 上位領域参照 (a parentId that
- * resolves to nothing) which U08's `checkDanglingParents` must flag — proving the
- *正規 bidirectional {@link sweepAndPruneAnchor} is necessary. NOT used in
- * production; exported only so the regression test can build the broken state from
- * the same factories instead of a hand-rolled literal (教訓 5.39).
- */
-export function sweepChildLinksOnly(
-  features: readonly Feature[],
-  targetIds: ReadonlySet<FeatureId>,
-): Feature[] {
-  const present = new Set<FeatureId>(features.map((f) => f.id));
-  const removed = new Set<FeatureId>();
-  for (const t of targetIds) if (present.has(t)) removed.add(t);
-
-  // Touch the forest so the helper shares U08's traversal entry point even in the
-  // intentionally-wrong path (keeps both directions wired through the same module).
-  buildForest(features);
-
-  const out: Feature[] = [];
-  for (const f of features) {
-    if (removed.has(f.id)) continue;
-    if (f.kind === FEATURE_KIND.Aggregate) {
-      const kept = f.childIds.filter((cid) => !removed.has(cid));
-      out.push(kept.length === f.childIds.length ? f : withAggregateChildIds(f, kept));
-    } else {
-      out.push(f); // parentId intentionally left dangling.
-    }
-  }
-  return out;
 }

@@ -1,7 +1,7 @@
 // Bug-hunt regression: non-finite coordinate save→load asymmetry (NOW FIXED).
 //
 // FINDING (original defect): the domain value factories accepted non-finite
-// numbers WITHOUT a guard — createCoordinate / moveVertexTo+shift
+// numbers WITHOUT a guard — createCoordinate / withVertexCoordinate+shift
 // (src/domain/editing/move.ts) all did raw arithmetic. But the persistence
 // boundary cannot carry them:
 //   - JSON.stringify(Infinity | NaN)  ===  "null"   (JSON has no Inf/NaN)

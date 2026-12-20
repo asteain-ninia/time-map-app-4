@@ -3,8 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildForest, hasChildren } from '../hierarchy/forest';
-import { transferSharing, createSharedVertexState, sharedVertexIds, type ContainerEntry } from '../shared-vertex';
-import { asFeatureId, asRingId, type FeatureId, type VertexId } from '../ids';
+import { asFeatureId, asRingId, type VertexId } from '../ids';
 import { createVertex, createVertexStore, getVertex } from '../vertex';
 import { createCoordinate } from '../coordinate';
 import {
@@ -14,20 +13,7 @@ import {
   classifyMerge,
   toMergeEditProposal,
   type MergeProposal,
-  type MergeSnapshot,
 } from './proposal';
-import { createMergeCommand, type MergeState } from './command';
-import {
-  CONFLICT_KIND,
-  PROCESS_STATUS,
-  startProcess,
-  applyResolutions,
-  type Conflict,
-  type ConsistencyPorts,
-  type EditProposal,
-  type Resolution,
-} from '../consistency/index';
-import { COMPOSITE_COMMAND_KIND, createCompositeCommand, type Command } from '../command/index';
 import { timePointYear } from '../time/time-point';
 import { createLeafFeature, type Feature } from '../feature';
 import { createShape, createTerritoryRing } from '../ring';
@@ -409,43 +395,11 @@ describe('受け入れ基準 4: 非隣接末端は飛び地を持つ単一末端
 });
 
 describe('受け入れ基準 5: 不可分 1 アンドゥ・共有頂点継続', () => {
-  it('結合コマンドは composite に割れず 1 回の undo で完全復元、redo で ID 再採番しない', () => {
-    const a = rectLeaf('a', 0, 0, 10, 10);
-    const b = rectLeaf('b', 10, 0, 20, 10);
-    const features = featuresOf([a, b]);
-    const vertices = storeOf(a, b);
-    const p = proposalOf(
-      buildMergeProposal({
-        features,
-        vertices,
-        targetIds: [fid('a'), fid('b')],
-        parentDecision: parentNone,
-        propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
-        ids: makeIdPorts(),
-      }),
-    );
-    const baseline = { features, vertices };
-    const cmd = createMergeCommand(baseline, p);
-
-    const afterExec = cmd.execute(baseline);
-    expect(afterExec.state.features.find((f) => f.id === p.resultFeatureId)).toBeDefined();
-    expect(afterExec.result.created.has(p.resultFeatureId)).toBe(true);
-
-    const afterUndo = cmd.undo(afterExec.state);
-    expect(afterUndo.state).toBe(baseline); // 完全復元 (同一参照)。
-
-    const afterRedo = cmd.redo(afterUndo.state);
-    // redo は同じ結果地物 ID を復元 (再採番しない)。
-    expect(afterRedo.state.features.find((f) => f.id === p.resultFeatureId)).toBeDefined();
-    expect(afterRedo.state).toBe(afterExec.state);
-  });
-
-  it('角で接する共有頂点は、結合後も元の id のまま結果地物が引き、remap は空 (FR-95 / B136, U06→U11 両側契約)', () => {
+  it('角で接する共有頂点は、結合後も元の id のまま結果地物が引き、remap は空 (FR-95 / B136)', () => {
     // 末端 a (正方 [0,0]-[10,10]) と末端 b (正方 [10,10]-[20,20]) が角 (10,10) で接する。
     // 両末端の領土リングは共有頂点 sc (10,10) を「同一 VertexId」で引用する (真に共有)。
     // 角接合のため和の外周角として残る。座標の変わらない頂点は元の id と体のまま結果地物が
-    // 引く (B136。以前は新しい id へ作り直して remap で対応づけていた) ので、remap は空で、
-    // U11 の継続規則に通しても共有の状態は変わらない。
+    // 引く (B136。以前は新しい id へ作り直して remap で対応づけていた) ので、remap は空。
     const sc = 'shared-corner' as unknown as VertexId; // (10,10)
     const va0 = createVertex('a-v0' as unknown as VertexId, createCoordinate(0, 0));
     const va1 = createVertex('a-v1' as unknown as VertexId, createCoordinate(10, 0));
@@ -489,108 +443,13 @@ describe('受け入れ基準 5: 不可分 1 アンドゥ・共有頂点継続', 
     if (result?.kind !== 'leaf') throw new Error('結果は末端');
     expect(result.shape.rings.flatMap((r) => r.vertexIds)).toContain(sc);
     expect(getVertex(p.nextVertices, sc)).toBe(vsc);
-
-    // U11 コンテナ (a の領土リング, b の領土リング) が共有頂点 sc を引用 = 結合前は共有。
-    const containers: ContainerEntry[] = [
-      {
-        container: { kind: 'ring', featureId: asFeatureId('a'), ringId: 'a-r0' },
-        vertexIds: [va0.id, va1.id, sc, va3.id],
-      },
-      {
-        container: { kind: 'ring', featureId: asFeatureId('b'), ringId: 'b-r0' },
-        vertexIds: [sc, vb1.id, vb2.id, vb3.id],
-      },
-    ];
-    const sharedState = createSharedVertexState(store, containers);
-    expect(sharedVertexIds(sharedState)).toContain(sc);
-
-    // 実 remap を U11 継続規則へ適用 — 空なので共有の状態はそのまま (sc は共有のまま)。
-    const transferred = transferSharing(sharedState, p.vertexRemap);
-    expect(transferred).toBe(sharedState);
-    expect(sharedVertexIds(transferred)).toContain(sc);
-    // 頂点は座標源 (body) を持ち、ぶら下がり参照にならない (単一真実源)。
-    expect(getVertex(transferred.vertices, sc)?.coordinate).toEqual(createCoordinate(10, 10));
   });
 });
 
-// ---------------------------------------------------------------------------
-// 受け入れ基準 5 (第3要件): 結合の編集案を U13 の整合性維持プロセスへ渡し、確定後に
-// 末端排他・階層整合などの不変条件が維持されること (競合時は U13 競合解決を経て確定)
-// を、U13 の startProcess / applyResolutions をスタブ ConsistencyPorts で結合して検証
-// する統合テスト。toMergeEditProposal が生む EditProposal<MergeSnapshot> を U13 パイプ
-// ラインへ実際に通す (toMergeEditProposal / U13 を一度も通さない手書き検証ではない)。
-// ---------------------------------------------------------------------------
-
-/**
- * host の applyProposal ポート相当: 不透明 MergeSnapshot を展開して候補結果状態
- * (面情報集合 + 頂点ストア) を作る。U13 は中身を読まず、このポートだけが展開する。
- * 純粋 (current 非破壊)。
- */
-function applyMergeSnapshot(_current: MergeState, proposal: EditProposal<MergeSnapshot>): MergeState {
-  const s = proposal.snapshot;
-  return { features: s.nextFeatures, vertices: s.nextVertices };
-}
-
-/**
- * 確定後の末端排他・階層整合の不変条件を検証する。結合結果状態 (MergeState) を受け、
- * (1) 元末端/集約が同一性終了して残っていない (末端排他: 重なる元末端が同時に生きない)、
- * (2) 結果地物が存在し forest が矛盾なく組める (階層整合)、(3) 親参照が存在地物を指す。
- */
-function expectMergeInvariants(state: MergeState, p: MergeProposal): void {
-  const byId = new Map(state.features.map((f) => [f.id, f] as const));
-  // (1) 同一性終了した元地物は結果状態に存在しない。
-  for (const id of p.deletedIds) expect(byId.has(id)).toBe(false);
-  // 結果地物は存在する。
-  expect(byId.has(p.resultFeatureId)).toBe(true);
-  // (2) 階層整合: forest が組め、結果地物がノードとして現れる。
-  const forest = buildForest(state.features);
-  expect(forest.byId.has(p.resultFeatureId)).toBe(true);
-  // (3) 親参照の健全性: すべての parentId が存在する地物を指す (ぶら下がりなし)。
-  for (const f of state.features) {
-    if (f.parentId !== undefined) expect(byId.has(f.parentId)).toBe(true);
-  }
-  // 末端排他 (FR-26): 末端のみ結合では結果は単一末端で、元 2 末端は同時に生きない。
-  if (p.mergeKind === MERGE_KIND.LeafOnly) {
-    const result = byId.get(p.resultFeatureId);
-    expect(result?.kind).toBe('leaf');
-    expect(hasChildren(forest, p.resultFeatureId)).toBe(false);
-  }
-}
-
-/** 競合 1 件を組む (末端 a・b の重なり)。overlap は U13 にとって不透明。 */
-function terminalConflict(id: string, a: FeatureId, b: FeatureId): Conflict {
-  return {
-    id,
-    kind: CONFLICT_KIND.TerminalOverlap,
-    time: { kind: 'point', at: timePointYear(50) },
-    a: { featureId: a, displayName: `name-${a}` },
-    b: { featureId: b, displayName: `name-${b}` },
-    overlap: [[[]]],
-  };
-}
-
-/**
- * 結合用 ConsistencyPorts を組む。makeCommand は U30 の実 createMergeCommand を用い、
- * 単一の不可分コマンド (merge command) を 1 つだけ鋳造する。他ポートは挙動を上書き可能。
- */
-function makeMergePorts(
-  baseline: MergeState,
-  proposal: MergeProposal,
-  overrides: Partial<ConsistencyPorts<MergeState, MergeSnapshot>> = {},
-): ConsistencyPorts<MergeState, MergeSnapshot> {
-  return {
-    applyProposal: applyMergeSnapshot,
-    checkTime: () => ({ ok: true }), // 時間整合 OK (スタブ)。
-    checkConstraints: () => [], // 制約違反なし (スタブ)。
-    detectSpatial: () => [], // 空間競合なし (スタブ)。
-    applyResolution: (state) => state, // 既定: 差分なし (上書きで差分を表現)。
-    makeCommand: () => createMergeCommand(baseline, proposal), // 単一不可分コマンド (実装)。
-    ...overrides,
-  };
-}
-
-describe('受け入れ基準 5 (U13 結合): 編集案を整合性維持プロセスへ渡し確定後に不変条件維持', () => {
-  it('競合なし: toMergeEditProposal → startProcess(時間整合→制約→空間→確定) が末端結合を単一アンドゥ単位で確定し、確定後に末端排他・階層整合が維持される', () => {
+// 結合の編集案は、結果地物に錨を打つ形で整合性維持プロセスへ渡る（確定の経路は
+// `ui/consistency-binding.ts` の `createLiveMergeBinding`）。
+describe('受け入れ基準 5 (U13 結合): 編集案の写像', () => {
+  it('toMergeEditProposal は結果地物に錨を打ち、編集案の結果を中身に載せる。その結果は末端排他・階層整合を保つ', () => {
     const a = rectLeaf('a', 0, 0, 10, 10);
     const b = rectLeaf('b', 10, 0, 20, 10);
     const features = featuresOf([a, b]);
@@ -605,183 +464,28 @@ describe('受け入れ基準 5 (U13 結合): 編集案を整合性維持プロ�
         ids: makeIdPorts(),
       }),
     );
-
-    const baseline: MergeState = { features, vertices };
-    const ports = makeMergePorts(baseline, p);
-    const editProposal = toMergeEditProposal(p, timePointYear(50));
-    // 錨を打つ地物は結果地物。
+    const at = timePointYear(50);
+    const editProposal = toMergeEditProposal(p, at);
     expect(editProposal.featureId).toBe(p.resultFeatureId);
+    expect(editProposal.anchorTime).toBe(at);
+    expect(editProposal.snapshot.nextFeatures).toBe(p.nextFeatures);
+    expect(editProposal.snapshot.nextVertices).toBe(p.nextVertices);
 
-    const result = startProcess(baseline, editProposal, ports);
-    expect(result.status).toBe(PROCESS_STATUS.Committed);
-    if (result.status !== PROCESS_STATUS.Committed) return;
-
-    // 確定後状態に結果地物がある・元末端は同一性終了。
-    expect(result.state.features.find((f) => f.id === p.resultFeatureId)).toBeDefined();
-    expect(result.state.features.find((f) => f.id === fid('a'))).toBeUndefined();
-    expect(result.state.features.find((f) => f.id === fid('b'))).toBeUndefined();
-    // 不変条件 (末端排他・階層整合) が維持される。
-    expectMergeInvariants(result.state, p);
-
-    // 単一アンドゥ単位: 1 度の undo で結合前へ完全復元する不可分コマンド。
-    const undone = result.command.undo(result.state);
-    expect(undone.state.features.find((f) => f.id === fid('a'))).toBeDefined();
-    expect(undone.state.features.find((f) => f.id === fid('b'))).toBeDefined();
-    expect(undone.state.features.find((f) => f.id === p.resultFeatureId)).toBeUndefined();
-    // redo は再採番せず同一結果地物 ID を復元。
-    const redone = result.command.redo(undone.state);
-    expect(redone.state.features.find((f) => f.id === p.resultFeatureId)).toBeDefined();
-  });
-
-  it('競合あり: startProcess が conflicts-pending を返し、applyResolutions が U13 競合解決 (U06 差分) を経て確定する', () => {
-    // 結合結果地物 R と既存末端 X が重なる想定。差分で X を調整して収束させる。
-    const a = rectLeaf('a', 0, 0, 10, 10);
-    const b = rectLeaf('b', 10, 0, 20, 10);
-    const x = rectLeaf('x', 5, 0, 15, 10); // 結合結果に重なる別末端。
-    const features = featuresOf([a, b, x]);
-    const vertices = storeOf(a, b, x);
-    const p = proposalOf(
-      buildMergeProposal({
-        features,
-        vertices,
-        targetIds: [fid('a'), fid('b')],
-        parentDecision: parentNone,
-        propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
-        ids: makeIdPorts(),
-      }),
-    );
-    const baseline: MergeState = { features, vertices };
-    const conflict = terminalConflict('c-rx', p.resultFeatureId, fid('x'));
-
-    // 初回検出で競合 1 件、差分適用後の再検出では 0 件 (収束)。
-    let detected = false;
-    let adjusted = false;
-    const ports = makeMergePorts(baseline, p, {
-      detectSpatial: () => {
-        if (!detected) {
-          detected = true;
-          return [conflict];
-        }
-        return adjusted ? [] : [conflict];
-      },
-      applyResolution: (state, _conflict, resolution) => {
-        // U06 差分相当: 調整対象 (x) をトリムして状態へ反映 (ここでは x を縮める代理)。
-        adjusted = true;
-        const trimmed = state.features.map((f) =>
-          f.id === resolution.adjustFeatureId && f.kind === 'leaf'
-            ? createLeafFeature(
-                f.id,
-                f.attributes,
-                f.color,
-                createShape([
-                  createTerritoryRing(
-                    asRingId('x-trim'),
-                    f.shape.rings[0]!.vertexIds,
-                  ),
-                ]),
-              )
-            : f,
-        );
-        return { features: trimmed, vertices: state.vertices };
-      },
-    });
-
-    const editProposal = toMergeEditProposal(p, timePointYear(50));
-
-    // startProcess: 競合検出で一時停止 (確定しない)。
-    const started = startProcess(baseline, editProposal, ports);
-    expect(started.status).toBe(PROCESS_STATUS.ConflictsPending);
-    if (started.status !== PROCESS_STATUS.ConflictsPending) return;
-    expect(started.conflicts.map((c) => c.id)).toEqual([conflict.id]);
-    expect(started.unresolvedConflictIds).toEqual([conflict.id]);
-
-    // applyResolutions: 競合に優先/調整方針を与え、U13 競合解決を経て確定。
-    const resolution: Resolution = {
-      conflictId: conflict.id,
-      priorityFeatureId: p.resultFeatureId, // 結合結果を優先 (whole)。
-      adjustFeatureId: fid('x'), // x を差分でトリム。
-    };
-    const resolved = applyResolutions(baseline, editProposal, [resolution], ports);
-    expect(resolved.status).toBe(PROCESS_STATUS.Committed);
-    if (resolved.status !== PROCESS_STATUS.Committed) return;
-
-    // 確定後: 結合結果地物が確定し、元末端 a/b は同一性終了。差分で x は存続。
-    expect(resolved.state.features.find((f) => f.id === p.resultFeatureId)).toBeDefined();
-    expect(resolved.state.features.find((f) => f.id === fid('a'))).toBeUndefined();
-    expect(resolved.state.features.find((f) => f.id === fid('b'))).toBeUndefined();
-    expect(resolved.state.features.find((f) => f.id === fid('x'))).toBeDefined();
-    // 不変条件 (末端排他・階層整合) が維持される。
-    expectMergeInvariants(resolved.state, p);
-  });
-
-  it('時間整合違反: checkTime 拒否で確定せず空間検出に到達しない (固定順序・早期リターン)', () => {
-    const a = rectLeaf('a', 0, 0, 10, 10);
-    const b = rectLeaf('b', 10, 0, 20, 10);
-    const features = featuresOf([a, b]);
-    const vertices = storeOf(a, b);
-    const p = proposalOf(
-      buildMergeProposal({
-        features,
-        vertices,
-        targetIds: [fid('a'), fid('b')],
-        parentDecision: parentNone,
-        propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
-        ids: makeIdPorts(),
-      }),
-    );
-    const baseline: MergeState = { features, vertices };
-    let spatialCalled = false;
-    let commandMade = false;
-    const ports = makeMergePorts(baseline, p, {
-      checkTime: () => ({ ok: false, reason: { code: 'TIME-X' } }),
-      detectSpatial: () => {
-        spatialCalled = true;
-        return [];
-      },
-      makeCommand: () => {
-        commandMade = true;
-        return createMergeCommand(baseline, p);
-      },
-    });
-    const result = startProcess(baseline, toMergeEditProposal(p, timePointYear(50)), ports);
-    expect(result.status).toBe(PROCESS_STATUS.Rejected);
-    expect(spatialCalled).toBe(false); // 早期リターン: 空間検出へ進まない。
-    expect(commandMade).toBe(false); // 確定しない (状態不変)。
-  });
-
-  it('makeCommand は単一の不可分 (merge) コマンドを 1 つだけ鋳造する (composite に割れない)', () => {
-    const a = rectLeaf('a', 0, 0, 10, 10);
-    const b = rectLeaf('b', 10, 0, 20, 10);
-    const features = featuresOf([a, b]);
-    const vertices = storeOf(a, b);
-    const p = proposalOf(
-      buildMergeProposal({
-        features,
-        vertices,
-        targetIds: [fid('a'), fid('b')],
-        parentDecision: parentNone,
-        propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
-        ids: makeIdPorts(),
-      }),
-    );
-    const baseline: MergeState = { features, vertices };
-    let minted = 0;
-    let lastCommand: Command<MergeState> | undefined;
-    const ports = makeMergePorts(baseline, p, {
-      makeCommand: () => {
-        minted += 1;
-        lastCommand = createMergeCommand(baseline, p);
-        return lastCommand;
-      },
-    });
-    const result = startProcess(baseline, toMergeEditProposal(p, timePointYear(50)), ports);
-    expect(result.status).toBe(PROCESS_STATUS.Committed);
-    expect(minted).toBe(1); // 2 個以上に割れない。
-    // 参考: composite 化したい host は同コマンドを 1 要素として包める。
-    if (lastCommand !== undefined) {
-      const composite = createCompositeCommand('結合 (U13)', [lastCommand]);
-      expect(composite.kind).toBe(COMPOSITE_COMMAND_KIND);
+    // 載せた結果の不変条件: 元の地物は残らず、結果地物が 1 つ居て forest に組め、親はぶら下がらない。
+    // 末端どうしの結合なので、結果は下位領域を持たない末端地物（末端排他）。
+    const next = p.nextFeatures;
+    const byId = new Map(next.map((f) => [f.id, f] as const));
+    for (const id of p.deletedIds) expect(byId.has(id)).toBe(false);
+    expect(byId.has(fid('a'))).toBe(false);
+    expect(byId.has(fid('b'))).toBe(false);
+    const forest = buildForest(next);
+    expect(forest.byId.has(p.resultFeatureId)).toBe(true);
+    for (const f of next) {
+      if (f.parentId !== undefined) expect(byId.has(f.parentId)).toBe(true);
     }
+    expect(p.mergeKind).toBe(MERGE_KIND.LeafOnly);
+    expect(byId.get(p.resultFeatureId)?.kind).toBe('leaf');
+    expect(hasChildren(forest, p.resultFeatureId)).toBe(false);
   });
 });
 

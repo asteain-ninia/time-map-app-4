@@ -154,9 +154,8 @@ export interface SplitSide {
  * A point where the OPEN cut line crosses an EXISTING edge of the target leaf
  * partway along it (FR-95 共有辺途中切断点情報). The edge is identified by the ring
  * it belongs to and the edge's start vertex index within that ring, so the
- * proposal layer can turn it into a {@link SharedEdgeCutSpec} for U11's
- * `insertSharedEdgeCut` (which inserts a same-coordinate vertex on the共有相手
- * 地物's corresponding edge). The coordinate is quantize-aligned (技術方針 R2 /
+ * split confirm can insert the same vertex on the共有相手 地物's corresponding
+ * edge (FR-95). The coordinate is quantize-aligned (技術方針 R2 /
  * 教訓5.38: judged by線分交差) so the same node lands on both features.
  */
 export interface EdgeCutPoint {

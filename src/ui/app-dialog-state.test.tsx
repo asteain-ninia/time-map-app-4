@@ -144,6 +144,67 @@ async function resolveConflict(app: AppBench): Promise<void> {
   expect(app.has('conflict-dialog')).toBe(false);
 }
 
+it.each([
+  ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]]],
+  ['tool-edit.knife', 'knife', 'knife-point-count', [[44, 41], [44, 29]]],
+  ['tool-edit.drill', 'drill', 'drill-vertex-count', [[42, 32], [44, 32], [44, 34]]],
+  ['tool-add.area', 'add', 'add-vertex-count', [[76, -4], [70, 10], [90, 10]]],
+] as const)('B414: 鍵の取りやめでは両方を残す: %s', async (tool, layer, count, points) => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await app.click(tool);
+  if (layer !== 'add') await app.tap(layer + '-input-layer', 45, 35);
+  for (const [x, y] of points) await app.tap(layer + '-input-layer', x, y);
+  await draftName(app);
+  const before = app.store.getState();
+  expect(app.text(count)).toBe(String(points.length));
+  const requestLock = async (): Promise<void> => {
+    if (layer !== 'add') {
+      await app.click('mode-view');
+      return;
+    }
+    await app.click('menu-view');
+    const item = screen.getByTestId('menu-items-view')
+      .querySelector(`[data-command="${COMMAND_ID.ViewToggleViewMode}"]`);
+    expect(item).not.toBeNull();
+    act(() => { fireEvent.click(item!); });
+    await app.flush();
+  };
+  await requestLock();
+  expect(app.has(layer + '-draft-discard-confirm')).toBe(true);
+  expect(app.text(layer + '-draft-discard-confirm')).toContain(DRAFT_DISCARD_STRINGS.message(points.length, 'lock'));
+  await app.click(layer + '-draft-discard-no');
+  expect(app.store.getState().mode).toBe(before.mode);
+  expect(app.store.getState().activeTool).toBe(before.activeTool);
+  expect(app.text(count)).toBe(String(points.length));
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  expect(app.has('draft-discard-confirm')).toBe(false);
+
+  await requestLock();
+  await app.click(layer + '-draft-discard-yes');
+  expect(app.store.getState().mode).toBe(EDIT_MODE.View);
+  expect(app.store.getState().activeTool).toBeNull();
+  expect(app.store.getState().activeFeature).toBe(fid('g'));
+  expect(app.store.getState().domain).toBe(before.domain);
+  expect(app.has('draft-discard-confirm')).toBe(false);
+  await app.click('mode-view');
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).not.toHaveValue('編集中');
+});
+
+it('B414: 道具の打ちかけがなければ今までどおり鍵を閉じる', async () => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await draftName(app);
+  const before = app.store.getState().domain;
+  await app.click('mode-view');
+  expect(app.store.getState().mode).toBe(EDIT_MODE.View);
+  expect(app.has('draft-discard-confirm')).toBe(false);
+  await app.click('mode-view');
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).not.toHaveValue('編集中');
+  expect(app.store.getState().domain).toBe(before);
+});
+
+
 describe('B370: 下位領域の一覧だけの錨の開始を動かす', () => {
   const priorYear = timePointYear(1000);
   const changeYear = timePointYear(1500);
@@ -1783,8 +1844,9 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     ['tool-edit.drill', 'drill', 'drill-vertex-count', [[42, 32], [44, 32], [44, 34]], 'future'],
     ['tool-add.area', 'add', 'add-vertex-count', [[76, -4], [70, 10], [90, 10]], 'future'],
     ['tool-add.area', 'add', 'add-vertex-count', [[76, -4], [70, 10], [90, 10]], 'current'],
-    ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]], 'other'],
-  ] as const)('残る作図は終了の前に捨てない: %s %s %s %j %s', async (tool, layer, count, points, route) => {
+    ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]], 'other-map'],
+    ['tool-add.area', 'add', 'add-vertex-count', [[76, -4], [70, 10], [90, 10]], 'other-row'],
+  ] as const)('終了で作図を失うときだけ道具から聞く: %s %s %s %j %s', async (tool, layer, count, points, route) => {
     const root = quietWorld();
     const at = timePointYear(1150);
     const later = timePointYear(1200);
@@ -1801,25 +1863,51 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await draftName(app);
     const before = app.store.getState().domain;
     expect(app.text(count)).toBe('3');
-    if (route === 'future') {
-      const { readRailObservation } = await import('./e2e/rail-observation');
-      const lane = screen.getByTestId('anchor-lane');
-      const marks = readRailObservation()?.getAnchorMarkPositions();
-      expect(marks?.length).toBe(2);
-      act(() => { fireEvent.contextMenu(lane, { clientX: lane.getBoundingClientRect().left + marks![1]! }); });
-      await app.flush();
-      const item = document.querySelector<HTMLButtonElement>('[data-rail-item="endAtAnchor"]')!;
-      expect(item).not.toBeNull();
-      act(() => { fireEvent.click(item); });
-      await app.flush();
-    } else if (route === 'other') {
-      await app.rightClick(`${layer}-input-layer`, 65, 5);
-      const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere)!;
-      expect(item).toBeDefined();
-      act(() => { fireEvent.click(item); });
-      await app.flush();
-    } else {
-      await app.click('end-here');
+    const request = async (): Promise<void> => {
+      if (route === 'future') {
+        const { readRailObservation } = await import('./e2e/rail-observation');
+        const lane = screen.getByTestId('anchor-lane');
+        const marks = readRailObservation()?.getAnchorMarkPositions();
+        expect(marks?.length).toBe(2);
+        act(() => { fireEvent.contextMenu(lane, { clientX: lane.getBoundingClientRect().left + marks![1]! }); });
+        await app.flush();
+        const item = document.querySelector<HTMLButtonElement>('[data-rail-item="endAtAnchor"]')!;
+        expect(item).not.toBeNull();
+        act(() => { fireEvent.click(item); });
+        await app.flush();
+      } else if (route === 'other-map' || route === 'other-row') {
+        if (route === 'other-map') await app.rightClick(`${layer}-input-layer`, 65, 5);
+        else {
+          act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
+          await app.flush();
+        }
+        const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere)!;
+        expect(item).toBeDefined();
+        act(() => { fireEvent.click(item); });
+        await app.flush();
+      } else {
+        await app.click('end-here');
+      }
+    };
+    await request();
+    if (route === 'other-map' || route === 'other-row') {
+      expect(app.has(`${layer}-draft-discard-confirm`)).toBe(true);
+      expect(app.has('draft-discard-confirm')).toBe(false);
+      await app.click(`${layer}-draft-discard-no`);
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.store.getState().activeFeature).toBe(fid('g'));
+      expect(app.text(count)).toBe('3');
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+      await request();
+      await app.click(`${layer}-draft-discard-yes`);
+      expect(app.has('draft-discard-confirm')).toBe(true);
+      expect(app.store.getState().domain).toBe(before);
+      await app.click('draft-discard-drop');
+      expect(app.has(`${layer}-draft-discard-confirm`)).toBe(false);
+      expect(app.text(count)).toBe('0');
+      expect(app.store.getState().activeFeature).toBe(fid('c'));
+      expect(featureByIdAt(app.store.getState().domain, at, fid('c'))).toBeUndefined();
+      return;
     }
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(app.has(`${layer}-draft-discard-confirm`)).toBe(false);
@@ -1828,7 +1916,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const live = app.store.getState();
     expect(live.domain).not.toBe(before);
     expect(app.text(count)).toBe('3');
-    const target = fid(route === 'other' ? 'c' : 'g');
+    const target = fid('g');
     expect(featureByIdAt(live.domain, route === 'future' ? later : at, target)).toBeUndefined();
     if (route !== 'current') expect(featureByIdAt(live.domain, at, fid('g'))).toBeDefined();
   });
@@ -1888,6 +1976,19 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await app.flush();
     await chooseAnchor(app);
   };
+
+  it('右の欄の確認中に道具を持ち替えても同じ年に錨を作る', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await draftName(app);
+    await rowAnchor(app, 'g');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    await app.click('tool-add.area');
+    expect(app.store.getState().activeTool).toBe(TOOL_ID.AddArea);
+    await app.click('draft-discard-drop');
+    expect(anchorStartsAt(app.store.getState().domain, fid('g'), timePointYear(1150), CAL)).toBe(true);
+  });
+
 
   it.each(['menu', 'shortcut'] as const)('%s から錨を作る前にも素性の打ちかけを聞く', async (entry) => {
     const app = await mount(quietWorld());
@@ -3279,4 +3380,44 @@ it('B413: 同じ道具を構え直すために一度外すときは、持ち替�
   await app.flush();
   expect(app.text('statusbar-result')).toBe(result);
   expect(app.store.getState().domain).toBe(before);
+});
+
+it.each(['widen', 'discard'] as const)('B417: 設定で打ちかけの時点が範囲から外れる: %s', async (resolution) => {
+  const { PROJECT_FIELD_STRINGS } = await import('./settings/strings');
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await draftName(app);
+  const setMax = async (year: number): Promise<void> => {
+    await app.click('menu-tools');
+    const command = screen.getByTestId('menu-items-tools').querySelector('[data-command="tools.settings"]');
+    expect(command).not.toBeNull();
+    act(() => { fireEvent.click(command!); });
+    await app.flush();
+    await app.click('settings-tab-project');
+    act(() => { fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMaxYear),
+      { target: { value: String(year) } }); });
+    await app.click('settings-save');
+  };
+
+  const boundary = 1100;
+  await setMax(boundary);
+  const afterClamp = app.store.getState().domain;
+  expect(app.store.getState().currentTime).toEqual(timePointYear(boundary));
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  expect(screen.getByTestId('draft-discard-keep')).toBeDisabled();
+  expect(app.text('draft-discard-keep-reason')).toBe(PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline);
+  if (resolution === 'widen') {
+    await setMax(1150);
+    expect(screen.getByTestId('draft-discard-keep')).toBeEnabled();
+    expect(app.has('draft-discard-keep-reason')).toBe(false);
+    await app.click('draft-discard-keep');
+    expect(app.store.getState().currentTime).toEqual(timePointYear(1150));
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  } else {
+    await app.click('draft-discard-drop');
+    expect(app.store.getState().currentTime).toEqual(timePointYear(boundary));
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).not.toHaveValue('編集中');
+  }
+  expect(app.has('draft-discard-confirm')).toBe(false);
+  expect(app.store.getState().domain.histories).toBe(afterClamp.histories);
 });

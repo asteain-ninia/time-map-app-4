@@ -96,6 +96,8 @@ export interface BasicInfoFormProps {
   readonly pristine?: boolean;
   /** 名前欄を手直しした後は、元の値に戻っても文字の履歴に譲る（B393）。 */
   readonly nameTextHistory?: boolean;
+  readonly kindLabelTextHistory?: boolean;
+  readonly referenceNameTextHistory?: boolean;
   /**
    * 名前欄・種別欄で Escape を押したとき（2026-09-06）。焦点を一覧へ返す口。
    * 旧版は Escape で何も起きず、**焦点を外す手が鍵盤に無かった**。
@@ -254,6 +256,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
           value={draft.kindLabel}
           disabled={!editable}
           data-pristine={props.pristine === true ? 'true' : 'false'}
+          data-text-history={props.kindLabelTextHistory === true ? 'native' : undefined}
           onChange={(e) => onChange({ kindLabel: e.target.value })}
           {...imeHandlers}
           onKeyDown={onFieldKeyDown}
@@ -274,6 +277,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
           value={draft.referenceName}
           disabled={!editable}
           data-pristine={props.pristine === true ? 'true' : 'false'}
+          data-text-history={props.referenceNameTextHistory === true ? 'native' : undefined}
           onChange={(e) => onChange({ referenceName: e.target.value })}
           {...imeHandlers}
           onKeyDown={onFieldKeyDown}

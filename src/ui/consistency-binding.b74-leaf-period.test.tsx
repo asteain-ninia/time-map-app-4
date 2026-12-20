@@ -298,3 +298,51 @@ describe('末端地物にした区間へ集約地物の歴史の錨を広げる�
     expect(second.ok ? 'ok' : second.reason).toEqual(expected);
   });
 });
+
+it('V3: 終了を延ばすと、新しくできた末端地物の期間の中だけ競合を解く', () => {
+  const ids = ['x0', 'x1', 'x2', 'x3'];
+  const original = federation();
+  const x = history('x', [
+    { year: 500, end: 900, features: [leaf('x', ids)], vertices: bodies(ids, box(15, 25, 0, 10)) },
+  ]);
+  const root = {
+    ...original,
+    histories: [...original.histories.map((h) => ({
+      ...h,
+      series: { ...h.series, entries: h.series.entries.map((e) => ({ ...e, end: Y(500) })) },
+    })), x],
+  };
+  expect(loadIssues(root)).toEqual([]);
+  const binding = bindingOf(root);
+  const before = reopened(root);
+  const intent = buildSetEndIntent(asFeatureId('F'), asAnchorId('a-F-0'), Y(700));
+  const begun = binding.start(intent);
+  if (!begun.ok || begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error('板が出ない');
+  expect(begun.result.conflicts.map((c) => c.id)).toEqual(['F__x']);
+  expect(begun.leafPeriods.map((p) => [p.interval.start.year, p.interval.end?.year])).toEqual([[500, 700]]);
+  // Cancel (do not apply): the pending proposal alone cannot modify the loaded state.
+  expect(projectsEqual(root, before)).toBe(true);
+  const done = binding.applyResolutionsFor(begun.proposal)([{
+    conflictId: begun.result.conflicts[0]!.id,
+    priorityFeatureId: asFeatureId('F'),
+    adjustFeatureId: asFeatureId('x'),
+  }]);
+  if (done.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
+  const after = reopened(done.state);
+  expect(loadIssues(after)).toEqual([]);
+  expect(checkBeforeSave(done.state, calendar)).toEqual([]);
+  expect(featureAt(after, 'F', 499)?.kind).toBe(FEATURE_KIND.Aggregate);
+  expect(lonExtentAt(after, 'F', 500)).toBe('0,20');
+  expect(lonExtentAt(after, 'F', 699)).toBe('0,20');
+  expect(featureAt(after, 'F', 700)).toBeUndefined();
+  expect(lonExtentAt(after, 'x', 500)).toBe('20,25');
+  expect(lonExtentAt(after, 'x', 699)).toBe('20,25');
+  expect(lonExtentAt(after, 'x', 700)).toBe('15,25');
+  expect(lonExtentAt(after, 'x', 899)).toBe('15,25');
+  for (const id of ['a', 'b']) {
+    expect(done.state.histories.find((h) => h.featureId === asFeatureId(id))).toBe(
+      root.histories.find((h) => h.featureId === asFeatureId(id)),
+    );
+  }
+  expect(projectsEqual(done.command.undo(done.state).state, root)).toBe(true);
+});

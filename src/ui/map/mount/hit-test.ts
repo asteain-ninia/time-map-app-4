@@ -495,8 +495,8 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     // the whole set (the adapter asks U22's own companionVertexIdsFor — the rule is not
     // duplicated here). Without this dep the live path could only ever move the single
     // grabbed vertex, so 矩形/Shift で選んだ複数頂点はドラッグしても1点しか動かなかった
-    // (教訓 5.7 — the reducer's release-time SimultaneousMoveSpec was unreachable because
-    // a非空 press never enters live-selection-port's drag branch).
+    // (教訓 5.7 — the selection reducer never moves vertices, and a非空 press never enters
+    // live-selection-port's drag branch).
     vertexSelection: () => store.getState().selection,
     // 離した瞬間に読むが、これは押した年である: 掴んでいるあいだ店の年は動かず（`mount/input.ts` の
     // 関門）、止められずに動いたら離す前に取り消す。同じ読み方の `editSnapshotCtx`・近傍の問い合わせ・

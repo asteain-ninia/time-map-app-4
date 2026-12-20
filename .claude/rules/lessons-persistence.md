@@ -27,7 +27,7 @@ paths:
 ### 5.33 層をまたぐ API 契約は両側テストで固定する
 - 正しい道: 呼び出し側・公開側・受信側のチャネル名/関数名は、共有型（`src/shell/ipc/contract.ts`）・型付きラッパー・両側の単体テストで固定する。API 名変更時は全層とテストを同じ変更単位で更新し、旧名が残っていないか検索する。
 - 誤った道の兆候: チャネル名や関数名を各層に文字列で書いている（文字列の偶然一致）。除外リストをテストに直書きしている（契約 1 か所で宣言する）。
-- 確かめ方: `src/shell/preload/preload.test.ts`、`src/shell/ipc/e2e-harness.test.ts`、`src/render/map-renderer.contract.test.ts`、`src/domain/selection/contracts.test.ts`、`src/domain/affiliation/adapter.test.ts`。
+- 確かめ方: `src/shell/preload/preload.test.ts`、`src/shell/ipc/e2e-harness.test.ts`、`src/render/map-renderer.contract.test.ts`、`src/domain/selection/contracts.test.ts`。
 
 ### 5.36 プロジェクト設定とアプリ全体設定の境界を先に定義する
 - 正しい道: プロジェクト固有設定とアプリ全体設定の境界を先に定義し、保存先と反映先を一貫させる。新規プロジェクト開始時は表示中データに加えて、保存先パス・メタデータ・バックアップ対象も同じ保存文脈として同時に初期化する（`buildNewProjectContext`）。未保存の印は保存文脈に入れず店（`projectDirty`）が持ち、読み込み・新規の反映（`reflectLoadedProject`）が表示中データの差し替えと同じ書き込みで決める（下ろす。世代から開いて修復した中身はどのファイルにも無いので立てる）。第 3 の区分「セッション限りの見え方」も用意する: `gridVisibleOverride` のようにセッション用の上書きを別に持ち（`null` = 上書きなし）、読むのは「上書きがあればそれ、無ければ設定」。上書きを書く経路は保存も dirty もしないので権限の関門が要らない。

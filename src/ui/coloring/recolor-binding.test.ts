@@ -327,7 +327,7 @@ describe('maybeComposeAutoRecolor — short-circuit + trigger (教訓 5.6 / perf
 
   it('adds NO recolor unit when adjacency is unchanged even with an auto target', () => {
     // Same geometry before/after (an edit that does not change shared boundaries):
-    // the before/after signatures match → shouldRecolor false → structural only.
+    // the before/after signatures match → no recolor → structural only.
     const before = rootWith([
       historyAt(leafFeature('A', ['a1', 's1', 's2', 'a4'], color(true, '#000000')), ['a1', 's1', 's2', 'a4']),
       historyAt(leafFeature('B', ['s1', 'b2', 'b3', 's2'], color(true, '#000000')), ['s1', 'b2', 'b3', 's2']),

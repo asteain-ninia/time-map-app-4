@@ -52,13 +52,6 @@ export {
 } from './moved-targets';
 
 export {
-  type AffiliationState,
-  AFFILIATION_COMMAND_KIND,
-  AFFILIATION_COMMAND_LABEL,
-  createAffiliationCommand,
-} from './command';
-
-export {
   MSG_AFFILIATION_SAME,
   MSG_AFFILIATION_CYCLE,
   MSG_AFFILIATION_TARGET_MISSING,

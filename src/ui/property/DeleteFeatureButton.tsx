@@ -6,9 +6,9 @@
 //
 // Layer rules (技術方針 2.3 / 2.5): React drives the press → confirm → confirm path.
 // The component is PRESENTATIONAL + callback-driven — it never touches domain state.
-// The delete TARGET is resolved by U31's pure {@link resolveDeleteTarget} (active
-// feature first, else single-owner vertex context — 教訓 5.4) from selection state
-// the host passes in; the button is enabled ONLY when the target is a feature.
+// The delete TARGET is the feature the property panel shows (`selection-display`'s
+// `decideDisplay`: active feature first, else single-owner vertex context — 教訓 5.4),
+// passed in by the host; the button is enabled ONLY when the target is a feature.
 //
 // 確定までの非破壊 (教訓 5.22): nothing happens until the user confirms; cancel does
 // nothing (no command, no history). On confirm the component calls `onConfirm` with
@@ -36,7 +36,7 @@ export const DELETE_BUTTON_LABEL = PROPERTY_STRINGS.deleteAllYearsLabel;
 
 export interface DeleteFeatureButtonProps {
   /**
-   * The resolved delete target (U31 `resolveDeleteTarget`). The button is enabled
+   * The delete target (the feature the panel shows). The button is enabled
    * iff this is a feature target (ActiveFeature / ContextFeature); `None` disables
    * it (FR-85: 対象ある時のみ有効). The host computes this from U22 selection so
    * the source of truth stays in U22 / U31 (no re-derivation here).

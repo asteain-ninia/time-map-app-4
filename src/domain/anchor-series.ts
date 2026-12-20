@@ -501,7 +501,7 @@ function effectiveEntry(
   // there). Otherwise the snapshot the consistency check inspects on the RAW
   // series (resolveAt, this path) would differ from the snapshot that survives
   // a NormalizeSeries repair, flipping which feature is effective at a tie time
-  // and making applyRepairChecked see a spurious "new" overlap/topology
+  // and making the re-check after the repair see a spurious "new" overlap/topology
   // inconsistency that blocks the TimeConflict repair (bughunt2).
   let idx = -1;
   let best: Normalized | null = null;

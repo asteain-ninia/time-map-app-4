@@ -34,14 +34,14 @@ describe('確認を開いた時点と確定直前の状況（B385）', () => {
     { selection: { ...before.selection, vertexIds: new Set([asVertexId('w')]) } },
   ])('状況が変わったら知らせて止める: %o', (change) => {
     const onChanged = vi.fn();
-    expect(deferredIntentStillCurrent(before, { ...before, ...change }, calendar, onChanged)).toBe(false);
+    expect(deferredIntentStillCurrent(before, { ...before, ...change }, { kind: 'edit', calendar, onChanged })).toBe(false);
     expect(onChanged).toHaveBeenCalledOnce();
   });
 
   it('読み込み中は専用の断りを優先する', () => {
     const refuseEditDuringLoad = vi.fn(() => true);
     const onChanged = vi.fn();
-    expect(deferredIntentStillCurrent(before, { ...before, refuseEditDuringLoad }, calendar, onChanged)).toBe(false);
+    expect(deferredIntentStillCurrent(before, { ...before, refuseEditDuringLoad }, { kind: 'edit', calendar, onChanged })).toBe(false);
     expect(refuseEditDuringLoad).toHaveBeenCalledOnce();
     expect(onChanged).not.toHaveBeenCalled();
   });
@@ -52,14 +52,37 @@ describe('確認を開いた時点と確定直前の状況（B385）', () => {
       ...before,
       currentTime: timePointYear(1000),
       selection: { ...before.selection, vertexIds: new Set([vertex]) },
-    }, calendar, onChanged)).toBe(true);
+    }, { kind: 'edit', calendar, onChanged })).toBe(true);
     expect(onChanged).not.toHaveBeenCalled();
   });
 
   it('錨の作成は別の記録の編集を許すが、時点の移動は許さない', () => {
     const onChanged = vi.fn();
-    expect(deferredIntentStillCurrent(before, { ...before, domain: {} }, calendar, onChanged, true)).toBe(true);
-    expect(deferredIntentStillCurrent(before, { ...before, currentTime: timePointYear(999) }, calendar, onChanged, true)).toBe(false);
+    expect(deferredIntentStillCurrent(before, { ...before, domain: {}, mode: EDIT_MODE.Add,
+      activeTool: TOOL_ID.AddArea }, { kind: 'anchor', calendar, onChanged })).toBe(true);
+    expect(deferredIntentStillCurrent(before, { ...before, currentTime: timePointYear(999) }, { kind: 'anchor', calendar, onChanged })).toBe(false);
     expect(onChanged).toHaveBeenCalledOnce();
   });
+
+  it('鍵は書類・道具・鍵の状態が同じなら、年や選択が動いても閉められる', () => {
+    const refuseEditDuringLoad = vi.fn(() => true);
+    expect(deferredIntentStillCurrent(before, {
+      ...before,
+      currentTime: timePointYear(1100),
+      selection: EMPTY_SELECTION,
+      domain: {},
+      undoRedoNonce: 2,
+      refuseEditDuringLoad,
+    }, { kind: 'lock' })).toBe(true);
+    expect(refuseEditDuringLoad).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { mode: EDIT_MODE.View },
+    { activeTool: TOOL_ID.EditKnife },
+    { projectLoadNonce: 2 },
+  ])('鍵を閉める前の状況が変われば止める: %o', (change) => {
+    expect(deferredIntentStillCurrent(before, { ...before, ...change }, { kind: 'lock' })).toBe(false);
+  });
+
 });

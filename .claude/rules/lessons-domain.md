@@ -52,7 +52,7 @@ paths:
 ### 5.23 コマンドの execute/undo/redo は対称に通知する
 - 正しい道: execute / undo / redo は同じ規約で、触れた全要素を対称に通知する。ドメインはイベントを発火せず `CommandResult.touched` を値で返し、外側の層がそれを読んで通知する。同一の状態変化を二重通知しない。
 - 誤った道の兆候: 直後に手動リフレッシュを書きたくなった（通知漏れのサイン）。undo だけ `touched` が欠ける。
-- 確かめ方: `src/domain/command/command.test.ts`（`touched` の厳密一致。包含判定は重複・過剰を見逃すので使わない）、`src/domain/affiliation/adapter.test.ts`、`src/domain/coloring/recolor-command.test.ts`。
+- 確かめ方: `src/domain/command/command.test.ts`（`touched` の厳密一致。包含判定は重複・過剰を見逃すので使わない）、`src/domain/coloring/recolor-command.test.ts`。
 
 ### 5.25 仕様が限定した対象範囲を実装で広げない
 - 正しい道: ドメインの基本ルール（排他性・整合性・階層）が仕様で対象を明示的に限定しているなら、その範囲を守り、変更前に仕様の該当節を引用する。

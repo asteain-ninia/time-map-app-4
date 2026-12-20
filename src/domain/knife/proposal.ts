@@ -9,8 +9,9 @@
 //   - the非継承側 new terminal feature: a fresh id, U23 properties, and上位領域を元
 //     末端地物から初期継承 (FR-44 と整合),
 //   - every newly-minted vertex (両側のリングが参照する; 教訓5.20 依存データも保存),
-//   - 旧→新頂点対応写像 (VertexRemap) — the material U11's `transferSharing` consumes
-//     to引き継ぐ共有頂点関係 (FR-95). This unit GENERATES the map; U11 owns the rule.
+//   - 旧→新頂点対応写像 (VertexRemap) — the material the split confirm
+//     (`editing/apply-proposal.ts`) repoints every citation through to引き継ぐ共有頂点関係
+//     (FR-95). This unit GENERATES the map; the confirm applies it.
 //
 // 集約地物は受け取らない (FR-44 / 教訓5.25): assembly takes the geometry SplitResult,
 // which is only produced for a leaf target by split-geometry's gate.
@@ -138,10 +139,10 @@ function everyRingHasMinVertices(shape: Shape): boolean {
 /**
  * A共有辺途中切断点 carried on the proposal (FR-95). It pins the cut coordinate to a
  * specific edge of the ORIGINAL target feature (by container key + edge start),
- * so the host can resolve the共有相手 (partner) edge from the U11 reverse index and
- * drive `insertSharedEdgeCut`. The two edge endpoint vertex ids let the host match
- * the partner edge (an edge of another container citing BOTH endpoints — i.e. a
- * shared edge). This is the material U26 generates; U11 owns the actual insertion.
+ * so the split confirm (`editing/apply-proposal.ts`) can find the共有相手 (partner)
+ * edge and insert the same cut vertex there. The two edge endpoint vertex ids let it
+ * match the partner edge (an edge of another feature citing BOTH endpoints — i.e. a
+ * shared edge). This is the material U26 generates; the confirm does the insertion.
  */
 export interface SplitSharedEdgeCut {
   /** The original target feature whose edge the cut crosses. */
@@ -179,13 +180,13 @@ export interface SplitEditProposal {
   readonly newFeature: LeafFeature;
   /** Every newly-minted vertex BOTH features reference (教訓5.20 依存データ). */
   readonly vertices: readonly Vertex[];
-  /** 旧→新頂点対応写像 (FR-95) — U11 `transferSharing` consumes this. */
+  /** 旧→新頂点対応写像 (FR-95) — the split confirm repoints every citation through it. */
   readonly vertexRemap: VertexRemap;
   /**
    * 共有辺途中切断点情報 (FR-95) — the cut points where the分断線 crossed an existing
-   * target edge mid-way. The host resolves each to a {@link SharedEdgeCutSpec}
-   * (via {@link toSharedEdgeCutSpecs}) and drives U11 `insertSharedEdgeCut`. Empty
-   * when no edge was cut mid-way (closed cut, or all crossings hit existing nodes).
+   * target edge mid-way. The split confirm inserts each into the partner feature's
+   * edge too (FR-95). Empty when no edge was cut mid-way (closed cut, or all
+   * crossings hit existing nodes).
    */
   readonly sharedEdgeCuts: readonly SplitSharedEdgeCut[];
   /** Feature ids the command touches (継承先 + 新規); for symmetric notify (教訓5.23). */
@@ -401,8 +402,8 @@ function findPartnerEdge(
  * (`ring:<featureId>:<ringId>`, matching U11's {@link containerKey}); the partner
  * edge is resolved from `containers` (the host's U11 container vertexId lists) by
  * matching the cut edge's two endpoint vertex ids. Cuts whose edge is NOT shared
- * (no partner) yield no spec — they need no共有相手 insertion. The host feeds each
- * returned spec to `insertSharedEdgeCut`; both-side契約 is固定 by test (§5.34).
+ * (no partner) yield no spec — they need no共有相手 insertion. Both-side契約 is固定
+ * by test (§5.34).
  */
 export function toSharedEdgeCutSpecs(
   proposal: SplitEditProposal,
