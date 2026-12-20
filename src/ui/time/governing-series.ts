@@ -10,7 +10,7 @@
 
 import { resolveAt, type Resolution } from '../../domain/anchor-series';
 import { findHistoryIn } from '../../domain/editing/containing-history';
-import type { FeatureId } from '../../domain/ids';
+import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -28,16 +28,21 @@ export function snapshotSizeOf(resolved: Resolution): AnchorSnapshotSize | null 
 }
 
 /**
- * その地物の歴史の錨（自分の系列）と、`at` の年に効いている錨の規模を引く。自分の系列が無ければ null。
+ * その地物の歴史の錨（自分の系列）と、`at` に効いている記録上の錨の ID と規模を引く。自分の系列が無ければ null。
  */
 export function resolveGoverningSeries(
   root: DomainProject,
   featureId: FeatureId,
   at: TimePoint,
   calendar: Calendar,
-): GoverningAnchorSeries | null {
+): (GoverningAnchorSeries & { readonly recordedAnchorId: AnchorId | null }) | null {
   const own = findHistoryIn(root.histories, featureId);
   if (own === undefined) return null;
   const series = own.history.series;
-  return { series, effectiveSize: snapshotSizeOf(resolveAt(series, at, calendar)) };
+  const resolved = resolveAt(series, at, calendar);
+  return {
+    series,
+    effectiveSize: snapshotSizeOf(resolved),
+    recordedAnchorId: resolved.kind === 'present' ? resolved.entry.anchor.id : null,
+  };
 }
