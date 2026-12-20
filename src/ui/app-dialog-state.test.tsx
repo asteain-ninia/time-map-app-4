@@ -144,6 +144,67 @@ async function resolveConflict(app: AppBench): Promise<void> {
   expect(app.has('conflict-dialog')).toBe(false);
 }
 
+it.each([
+  ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]]],
+  ['tool-edit.knife', 'knife', 'knife-point-count', [[44, 41], [44, 29]]],
+  ['tool-edit.drill', 'drill', 'drill-vertex-count', [[42, 32], [44, 32], [44, 34]]],
+  ['tool-add.area', 'add', 'add-vertex-count', [[76, -4], [70, 10], [90, 10]]],
+] as const)('B414: 鍵の取りやめでは両方を残す: %s', async (tool, layer, count, points) => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await app.click(tool);
+  if (layer !== 'add') await app.tap(layer + '-input-layer', 45, 35);
+  for (const [x, y] of points) await app.tap(layer + '-input-layer', x, y);
+  await draftName(app);
+  const before = app.store.getState();
+  expect(app.text(count)).toBe(String(points.length));
+  const requestLock = async (): Promise<void> => {
+    if (layer !== 'add') {
+      await app.click('mode-view');
+      return;
+    }
+    await app.click('menu-view');
+    const item = screen.getByTestId('menu-items-view')
+      .querySelector(`[data-command="${COMMAND_ID.ViewToggleViewMode}"]`);
+    expect(item).not.toBeNull();
+    act(() => { fireEvent.click(item!); });
+    await app.flush();
+  };
+  await requestLock();
+  expect(app.has(layer + '-draft-discard-confirm')).toBe(true);
+  expect(app.text(layer + '-draft-discard-confirm')).toContain(DRAFT_DISCARD_STRINGS.message(points.length, 'lock'));
+  await app.click(layer + '-draft-discard-no');
+  expect(app.store.getState().mode).toBe(before.mode);
+  expect(app.store.getState().activeTool).toBe(before.activeTool);
+  expect(app.text(count)).toBe(String(points.length));
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  expect(app.has('draft-discard-confirm')).toBe(false);
+
+  await requestLock();
+  await app.click(layer + '-draft-discard-yes');
+  expect(app.store.getState().mode).toBe(EDIT_MODE.View);
+  expect(app.store.getState().activeTool).toBeNull();
+  expect(app.store.getState().activeFeature).toBe(fid('g'));
+  expect(app.store.getState().domain).toBe(before.domain);
+  expect(app.has('draft-discard-confirm')).toBe(false);
+  await app.click('mode-view');
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).not.toHaveValue('編集中');
+});
+
+it('B414: 道具の打ちかけがなければ今までどおり鍵を閉じる', async () => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await draftName(app);
+  const before = app.store.getState().domain;
+  await app.click('mode-view');
+  expect(app.store.getState().mode).toBe(EDIT_MODE.View);
+  expect(app.has('draft-discard-confirm')).toBe(false);
+  await app.click('mode-view');
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).not.toHaveValue('編集中');
+  expect(app.store.getState().domain).toBe(before);
+});
+
+
 describe('B370: 下位領域の一覧だけの錨の開始を動かす', () => {
   const priorYear = timePointYear(1000);
   const changeYear = timePointYear(1500);

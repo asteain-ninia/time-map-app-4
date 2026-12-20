@@ -311,6 +311,7 @@ export function useDraftSwitchGuard<S>(
   });
 
   useDraftGate(store, (proceed, retainTool, reason) => {
+    if (reason === DISCARD_REASON.Lock && pendingRef.current !== null) return armed;
     if (!armed || !hasCommittableDraft) return false;
     intentRef.current = { switchTool: proceed, retainTool };
     setPending(reason ?? DISCARD_REASON.Tool);

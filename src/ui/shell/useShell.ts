@@ -46,25 +46,27 @@ export interface ShellBinding {
   readonly isSelectToolActive: boolean;
 }
 
+/** Both the lock button and the view command must ask before changing mode. */
+export function setShellLocked<S>(store: StoreApi<SessionStore<S>>, locked: boolean): void {
+  const before = store.getState();
+  if (!locked) {
+    if (before.mode === EDIT_MODE.View) before.setMode(EDIT_MODE.Edit);
+    return;
+  }
+  if (before.mode === EDIT_MODE.View) return;
+  // 取りやめになる場合は、右の欄に「読むだけ」の状態を一度も渡さない。
+  before.runAfterDraftSettled(() => {
+    const live = store.getState();
+    if (live.mode !== before.mode || live.activeTool !== before.activeTool ||
+        live.projectLoadNonce !== before.projectLoadNonce) return;
+    live.setMode(EDIT_MODE.View);
+  }, false, 'lock');
+}
+
 export function useShell<S>(store: StoreApi<SessionStore<S>>): ShellBinding {
   const mode = useStore(store, (s) => s.mode);
   const activeTool = useStore(store, (s) => s.activeTool);
-
-  const setLocked = useCallback(
-    (locked: boolean) => {
-      const s = store.getState();
-      if (locked) {
-        // 閉める。`setMode` は道具を外し、下書きと一時状態を捨てる（K-5）。
-        // 選択は保つ（鍵をまたぐ経路では捨てない＝増分 4 の手直し B12）。
-        s.setMode(EDIT_MODE.View);
-        return;
-      }
-      if (s.mode !== EDIT_MODE.View) return;
-      // 開ける。道具は「選択」＝ 何も構えていない状態から始める（設計書 §D.2）。
-      s.setMode(EDIT_MODE.Edit);
-    },
-    [store],
-  );
+  const setLocked = useCallback((locked: boolean) => setShellLocked(store, locked), [store]);
 
   const selectTool = useCallback(
     (tool: ToolId | null) => {

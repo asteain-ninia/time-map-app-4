@@ -32,6 +32,7 @@ import {
 import { resolveGoverningSeries } from './time/governing-series';
 import { featureSnapshotNear } from './property/existence-status';
 import { DRAFT_LOSS_CAUSE, type DraftLossCause } from './shell/useDraftTimeGate';
+import { setShellLocked } from './shell/useShell';
 import { DRAG_CANCEL_CAUSE, type DragYearHost } from './map/drag-year';
 import {
   AGGREGATE_MOVE_BLOCK,
@@ -2103,25 +2104,11 @@ export function App(): JSX.Element {
     });
   }, [store, statusMessageStore, refreshUndoRedoEnabled]);
 
-  // HB-4 ROOT FIX — register the 表示専用モード切替 (ViewToggleViewMode) command on the
-  // SAME registry the 表示 menu + shortcuts dispatch (教訓 5.13 単一の権限/真実源).
-  // The id was declared and placed in the 表示 menu (menu.ts) but NO unit ever
-  // registered a handler, so the menu導線 was permanently 未登録==無効 (the named
-  // 導線 in HB-4) — only the toolbar's 表示専用 button worked, via a direct
-  // setViewOnly. Registering it here makes the MENU command live too, and BOTH
-  // surfaces flip the SAME store mode value (one truth source — they can never
-  // drift). View → Edit (a sensible editable default); any editing mode → View.
-  // This is always runnable (a view-axis command, not an editing command), so it
-  // stays enabled even in display-only mode (permissions.ts: not in EDITING_COMMANDS).
+  // The View menu and toolbar lock use the same transition, including the
+  // draft confirmation before closing the lock (HB-4 / B414).
   useEffect(() => {
     registry.register(COMMAND_ID.ViewToggleViewMode, {
-      run: () => {
-        const s = store.getState();
-        // Leaving View lands in Edit; in any editing mode return to View. This is
-        // the SAME transition the toolbar's mode-view button drives (useShell
-        // setViewOnly), so the two导线 are one behaviour (教訓 5.30 同判定同実装).
-        s.setMode(s.mode === EDIT_MODE.View ? EDIT_MODE.Edit : EDIT_MODE.View);
-      },
+      run: () => setShellLocked(store, store.getState().mode !== EDIT_MODE.View),
     });
     return () => {
       registry.unregister(COMMAND_ID.ViewToggleViewMode);

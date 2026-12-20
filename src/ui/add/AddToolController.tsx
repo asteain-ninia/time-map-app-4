@@ -498,6 +498,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   pendingRef.current = pendingDiscard;
 
   useDraftGate(store, (proceed, _retainTool, reason) => {
+    if (reason === DISCARD_REASON.Lock && pendingRef.current !== null) return activeKind !== null;
     if (activeKind === null || !asksOnToolSwitch) return false;
     setPendingDiscard({ reason: reason ?? DISCARD_REASON.Tool, proceed });
     return true;
