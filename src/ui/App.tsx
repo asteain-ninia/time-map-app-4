@@ -189,8 +189,6 @@ import {
   type StatusMessage,
 } from './shell/status-message';
 import { RESULT_STRINGS } from './shell/command-result';
-import { BulkKindLabelDialog } from './property/BulkKindLabelDialog';
-import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
 import { markedDrawInputs } from './discovery/marked-shapes';
 import { buildWindowTitle, fileNameOf } from './shell/status-format';
 import type { SaveStatus } from './file-ops/save-context';
@@ -228,8 +226,6 @@ import { toYearPoint } from '../domain/time/time-point';
 import {
   PROPERTY_STRINGS,
   buildDeleteImpactView,
-  anchorDeleteImpactView,
-  buildDeleteAnchorIntent,
   type DeleteImpactView,
 } from './property/index';
 import { PropertyDraftStatusStore } from './property/draft-status';
@@ -314,6 +310,11 @@ import {
 import { useEndHere } from './property/useEndHere';
 import { useContextMenuActions } from './useContextMenuActions';
 import { useEditHistory } from './state/useEditHistory';
+import {
+  AppConfirmDialogs,
+  type PendingFeatureDelete,
+  type PendingVertexDelete,
+} from './shell/AppConfirmDialogs';
 import { useKeyboardHolders, useKeyboardOwnership } from './shell/useKeyboardOwnership';
 
 // The domain truth root is U14's persistence {@link DomainProject} (histories +
@@ -1884,15 +1885,7 @@ export function App(): JSX.Element {
   // 出なかった（消えたことに気づかないまま作業が進む）。所有者の裁定は「消す前に何が
   // 起きるかを必ず見せる」なので、どの経路も同じ `DeleteConfirmDialog` を通す。
   // 影響の一覧（道連れになる集約地物・昇格する子）の本格版は増分 7 に入る。
-  const [pendingDelete, setPendingDelete] = useState<{
-    readonly featureId: FeatureId;
-    readonly name: string | null;
-    /**
-     * **押した瞬間に 1 度だけ**数えた影響（反証 2-7）。render のたびに数え直すと、
-     * 全錨の走査（実データで 400 地物 × 全錨）が板を開いている間ずっと回る。
-     */
-    readonly view: DeleteImpactView;
-  } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingFeatureDelete | null>(null);
   /**
    * 影響の数え上げは下（`resolveDeleteImpactFor`）で作るが、削除の漏斗はそれより上に
    * 居る。宣言の順を入れ替えると読み筋が壊れるので、参照だけを持ち回す。
@@ -1983,27 +1976,7 @@ export function App(): JSX.Element {
    * 地物ごと消える**。取り消せるとはいえ、何が起きるかを言わずに消すのは削除の作法から
    * 外れているので、地物の削除・錨の削除・輪郭の削除と **同じ器**を通す。
    */
-  const [pendingVertexDelete, setPendingVertexDelete] = useState<{
-    readonly selection: EditDeleteSelection;
-    /**
-     * この削除で **地物そのものが消えるか**（Fable #3 / バグ狩り #4）。以前は条件なしに
-     * 「この地物そのものが消えます」と出していたので、3 個ある頂点のうち 1 個を消す
-     * だけでも「消えます」と脅していた。押した瞬間にドメインの計画（`buildVertexDeletePlan`）
-     * を 1 度だけ引いて、実際に閾値を割るときだけ出す。
-     */
-    readonly wholeFeature: boolean;
-    readonly shapeKept: boolean;
-    /**
-     * 地物そのものが消えるとき、後の年の記録で再び現れる年（バグ狩り 2026-11-08 の 4 回目 1-8）。消すのは
-     * その年から次の錨の前までなので、後に錨があると「消えます」だけでは嘘になる。
-     */
-    readonly reappearsAt: TimePoint | null;
-    /**
-     * 地物そのものが消えるとき、下位領域を全て失って自動で消える上位領域の予告の文（バグ狩り 6 回目の H2。
-     * `sliceDeleteEmptiedNotice`。確定と同じ計画から数える）。無ければ空。
-     */
-    readonly emptiedNotice: readonly string[];
-  } | null>(null);
+  const [pendingVertexDelete, setPendingVertexDelete] = useState<PendingVertexDelete | null>(null);
 
   const runDeleteFunnel = useCallback(
     (selection: EditDeleteSelection): void => {
@@ -3482,145 +3455,25 @@ export function App(): JSX.Element {
                 FR-10 zoom clamp range to U17, and intercepts window-close with the
                 quit guard. All file I/O routes through U15's typed IPC
                 (window.timeMapApi); the renderer never touches fs (FR-02). */}
-            {/* A8: Delete キー / 編集メニュー / 右クリックの「削除」が出す確認。素性欄の
-                ボタンが出すものと **同じ部品・同じ文言** である（3 経路で 1 つ）。
-                「キャンセル」と Esc は何もしない（教訓 5.22 確定までドメインを壊さない）。 */}
-            {/* **増分 7 でこの 3 経路も影響の一覧を通る**（設計書 §A.3 / 中身 6）。
-                素性欄のボタンと同じ器（`ImpactConfirmDialog`）で、消える錨・頂点、
-                最上位へ移る下位領域、自動で消える集約まで **消す前に**出す。 */}
-            {pendingDelete !== null &&
-              (() => {
-                const view = pendingDelete.view;
-                return (
-                  <ImpactConfirmDialog
-                    testIdPrefix="delete-impact"
-                    title={view.title}
-                    groups={view.groups}
-                    blockedReason={view.blockedReason}
-                    confirmLabel={view.confirmLabel}
-                    cancelLabel={view.cancelLabel}
-                    note={view.note}
-                    onConfirm={() => {
-                      const target = pendingDelete.featureId;
-                      setPendingDelete(null);
-                      commitFeatureDelete(target);
-                    }}
-                    onCancel={() => setPendingDelete(null)}
-                    onModalChange={toolModalChange('delete-impact')}
-                  />
-                );
-              })()}
-
-            {/* **頂点を消す前の確認**（N-05 / 設計書 §A.3。増分 7 の中身 7）。地物・錨・
-                輪郭の削除と同じ器で、**残る頂点が足りなくなると地物ごと消える**ことを
-                事前に文で出す。 */}
-            {pendingVertexDelete !== null && (
-              <ImpactConfirmDialog
-                testIdPrefix="vertex-delete-impact"
-                title={PROPERTY_STRINGS.vertexDeleteTitle(
-                  pendingVertexDelete.selection.vertexIds.size,
-                )}
-                groups={[
-                  {
-                    testId: 'gone',
-                    heading: PROPERTY_STRINGS.impactHeadingGone,
-                    lines: [
-                      PROPERTY_STRINGS.vertexDeleteLineCount(
-                        pendingVertexDelete.selection.vertexIds.size,
-                      ),
-                      // 閾値を割るときだけ「地物ごと消える」と言う（Fable #3）。
-                      ...(pendingVertexDelete.wholeFeature
-                        ? [
-                            pendingVertexDelete.reappearsAt === null
-                              ? PROPERTY_STRINGS.vertexDeleteLineBelowThreshold
-                              : PROPERTY_STRINGS.vertexDeleteLineBelowThresholdReappears(
-                                  formatTimePoint(pendingVertexDelete.reappearsAt),
-                                ),
-                          ]
-                        : [
-                            pendingVertexDelete.shapeKept
-                              ? PROPERTY_STRINGS.vertexDeleteLineShapeKept
-                              : PROPERTY_STRINGS.vertexDeleteLineSurvives,
-                          ]),
-                    ],
-                  },
-                  // 下位領域を全て失って自動で消える上位領域（H2）。行が無ければ器は群を出さない。
-                  {
-                    testId: 'auto',
-                    heading: PROPERTY_STRINGS.impactHeadingAuto,
-                    lines: pendingVertexDelete.emptiedNotice,
-                  },
-                ]}
-                confirmLabel={PROPERTY_STRINGS.vertexDeleteConfirm}
-                cancelLabel={PROPERTY_STRINGS.impactCancel}
-                note={PROPERTY_STRINGS.impactUndoNote}
-                onConfirm={() => {
-                  const target = pendingVertexDelete.selection;
-                  setPendingVertexDelete(null);
-                  runDeleteFunnel(target);
-                }}
-                onCancel={() => setPendingVertexDelete(null)}
-                onModalChange={toolModalChange('vertex-delete-impact')}
-              />
-            )}
-
-            {/* 時刻レールの右クリック「この錨を消す」（項目 6）。素性欄の錨表と **同じ中身**
-                （`anchorDeleteImpactView`）・同じ intent（`buildDeleteAnchorIntent`）。 */}
-            {pendingRailAnchorDelete !== null && (
-              <ImpactConfirmDialog
-                testIdPrefix="anchor-delete-impact"
-                {...anchorDeleteImpactView(
-                  pendingRailAnchorDelete.entry.start,
-                  pendingRailAnchorDelete.description.cascaded,
-                  pendingRailAnchorDelete.description.outcome,
-                )}
-                onConfirm={() => {
-                  const target = pendingRailAnchorDelete;
-                  setPendingRailAnchorDelete(null);
-                  try {
-                    anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
-                      buildDeleteAnchorIntent(target.featureId, target.entry.anchor.id),
-                    );
-                  } catch (e) {
-                    statusMessageStore.failure(e instanceof Error ? e.message : String(e));
-                  }
-                }}
-                onCancel={() => setPendingRailAnchorDelete(null)}
-                onModalChange={toolModalChange('rail-anchor-delete-impact')}
-              />
-            )}
-
-            {/* **集約地物を終わらせる前の影響の板**（司令塔の決定 (2)）。素性欄のボタンと
-                右クリックの項目の両方がここを通る。削除と同じ器・同じ作法（鍵盤の持ち主へ
-                自分で名乗る＝決定 (13)）。 */}
-            {pendingEndHere !== null && (
-              <ImpactConfirmDialog
-                testIdPrefix="end-here-impact"
-                title={pendingEndHere.view.title}
-                groups={pendingEndHere.view.groups}
-                confirmLabel={pendingEndHere.view.confirmLabel}
-                cancelLabel={pendingEndHere.view.cancelLabel}
-                note={pendingEndHere.view.note}
-                onConfirm={() => {
-                  const target = pendingEndHere;
-                  setPendingEndHere(null);
-                  commitEndHere(target.featureId, target.at, target.name);
-                }}
-                onCancel={() => setPendingEndHere(null)}
-                onModalChange={toolModalChange('end-here-impact')}
-              />
-            )}
-
-            {/* まとめて種別を付ける板（増分 7 の中身 8）。確定は 1 つの複合コマンドに
-                畳まれるので、335 件でも Ctrl+Z 1 回で戻る。 */}
-            {bulkKindTargets !== null && (
-              <BulkKindLabelDialog
-                count={bulkKindTargets.length}
-                onConfirm={commitBulkKindLabel}
-                onCancel={() => setBulkKindTargets(null)}
-                onModalChange={toolModalChange('bulk-kind')}
-              />
-            )}
+            <AppConfirmDialogs
+              pendingDelete={pendingDelete}
+              setPendingDelete={setPendingDelete}
+              commitFeatureDelete={commitFeatureDelete}
+              toolModalChange={toolModalChange}
+              pendingVertexDelete={pendingVertexDelete}
+              setPendingVertexDelete={setPendingVertexDelete}
+              runDeleteFunnel={runDeleteFunnel}
+              pendingRailAnchorDelete={pendingRailAnchorDelete}
+              setPendingRailAnchorDelete={setPendingRailAnchorDelete}
+              anchorIntervalDispatchRef={anchorIntervalDispatchRef}
+              statusMessageStore={statusMessageStore}
+              pendingEndHere={pendingEndHere}
+              setPendingEndHere={setPendingEndHere}
+              commitEndHere={commitEndHere}
+              bulkKindTargets={bulkKindTargets}
+              commitBulkKindLabel={commitBulkKindLabel}
+              setBulkKindTargets={setBulkKindTargets}
+            />
             <FileOpsController
               store={store}
               propertyDraftStatus={propertyDraftStatus}
