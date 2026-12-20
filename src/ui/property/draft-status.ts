@@ -24,11 +24,29 @@ export type DraftStatusListener = (featureId: FeatureId | null) => void;
 export type DraftChangeGuard = (featureId: FeatureId, proceed: () => void) => boolean;
 
 /** 「いま打ちかけを抱えている地物」を伝える極小の pub/sub。 */
+export type DeselectApproval = {
+  readonly proceed: () => boolean;
+  readonly onBlocked: () => void;
+};
+
 export class PropertyDraftStatusStore {
   private dirtyFeatureId: FeatureId | null = null;
   private replacementDraft: object | null = null;
   private readonly listeners = new Set<DraftStatusListener>();
   private guard: DraftChangeGuard | null = null;
+  private deselectGuard: ((featureId: FeatureId, approval: DeselectApproval) => boolean) | null = null;
+
+  /** B422: 選択をまだ外していないので、続ける答えでは時点も選択も動かさない。 */
+  setDeselectGuard(guard: (featureId: FeatureId, approval: DeselectApproval) => boolean): () => void {
+    this.deselectGuard = guard;
+    return () => {
+      if (this.deselectGuard === guard) this.deselectGuard = null;
+    };
+  }
+
+  askBeforeDeselect(featureId: FeatureId, approval: DeselectApproval): boolean {
+    return this.deselectGuard?.(featureId, approval) ?? false;
+  }
 
   /** 素性欄が板を出す手を預ける。返した関数で外す。 */
   setGuard(guard: DraftChangeGuard): () => void {

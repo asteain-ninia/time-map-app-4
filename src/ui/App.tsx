@@ -20,7 +20,7 @@ import { useStore } from 'zustand';
 
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
 import type { ToolId } from './state/session';
-import { TOOL_ID, isSelectTool } from './shell/tools';
+import { TOOL_ID, isAddTool, isSelectTool } from './shell/tools';
 import {
   APP_STRINGS,
   DRAFT_DISCARD_STRINGS,
@@ -2263,9 +2263,30 @@ export function App(): JSX.Element {
           case ESCAPE_STEP.ClearVertices:
             s.restoreSelection(withoutVertexSet(s.selection));
             return;
-          case ESCAPE_STEP.ClearFeature:
+          case ESCAPE_STEP.ClearFeature: {
+            const active = s.selection.activeFeature;
+            // B422: 道具の打ちかけを持ったまま選択を外すときは、右の欄の既存の確認を先に通す。
+            // ［元の場所へ戻る］ではまだ何も動いていないので、選択・年月とも動かさない。
+            const drawingTool = isAddTool(s.activeTool) || s.activeTool === TOOL_ID.EditKnife ||
+              s.activeTool === TOOL_ID.EditRing || s.activeTool === TOOL_ID.EditDrill;
+            if (active !== null && drawingTool && toolDraftRef.current && propertyDraftStatus.get() === active) {
+              const draft = propertyDraftStatus.readReplacementDraft();
+              const onBlocked = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+              const proceed = (): boolean => {
+                const live = store.getState();
+                if (!deferredIntentStillCurrent(s, live, { kind: 'edit', calendar, onChanged: onBlocked })) return false;
+                if (propertyDraftStatus.readReplacementDraft() !== draft) {
+                  onBlocked();
+                  return false;
+                }
+                live.clearSelection();
+                return true;
+              };
+              if (propertyDraftStatus.askBeforeDeselect(active, { proceed, onBlocked })) return;
+            }
             s.clearSelection();
             return;
+          }
           case ESCAPE_STEP.ResetTool:
             // 「選択」＝ 道具を外した状態。選択はもう空なので、ここで消えるものは無い。
             s.setActiveTool(null);
@@ -2284,7 +2305,7 @@ export function App(): JSX.Element {
     return () => {
       registry.unregister(COMMAND_ID.EditDeselect);
     };
-  }, [registry, store, statusMessageStore]);
+  }, [registry, store, statusMessageStore, propertyDraftStatus, calendar]);
 
   // Re-root the history on a store domain swap we did NOT author via a command. A
   // subscribe bridge (技術方針 2.5: React 外のストアを subscribe で監視) compares the live
