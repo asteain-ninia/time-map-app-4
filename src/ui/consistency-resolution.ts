@@ -20,6 +20,7 @@ import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
 import { shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
+  referencedVertexBodies,
   referencedVertexIds,
   withLeafShape,
   type Feature,
@@ -35,20 +36,6 @@ import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 
 // --- U06 difference write-back (applyResolution) ----------------------------
-
-/**
- * The vertex BODIES a feature's shape cites, resolved against `store`. Ids the
- * store cannot resolve are skipped (they cannot be weld candidates — a body-less id
- * would dangle in the write-back snapshot); an aggregate cites none.
- */
-function vertexBodiesOf(feature: Feature, store: VertexStore): Vertex[] {
-  const out: Vertex[] = [];
-  for (const id of referencedVertexIds(feature)) {
-    const vertex = getVertex(store, id);
-    if (vertex !== undefined) out.push(vertex);
-  }
-  return out;
-}
 
 /**
  * Rebuild a leaf shape from a GeoMultiPolygon, minting ids via the access ports —
@@ -189,11 +176,11 @@ export function applyResolutionAt(
     // 途中の折り返しは残らない。溶接で置き換わった角の付け替え（`snapWeldedCorners`）と、削った面の角を優先した面に
     // 入れる処理（`shareTrimmedCorners`）が、同じときに共有をやめるのと同じ線（技術方針 §6.13）。存続期間の編集の
     // 確定は確定する形の輪の検査を通らないので、ここで見る。
-    const restorable = offRings(vertexBodiesOf(priority, vertices), adjust, vertices).filter(
+    const restorable = offRings(referencedVertexBodies(priority, vertices), adjust, vertices).filter(
       (v) => !withheld.has(v.id),
     );
     const adjustPoints = [
-      ...vertexBodiesOf(adjust, vertices).map((v) => v.coordinate),
+      ...referencedVertexBodies(adjust, vertices).map((v) => v.coordinate),
       ...restorable.map((v) => v.coordinate),
     ];
     const subtracted = subtractAcrossSeam(adjustArea, priorityArea, adjustPoints);
@@ -228,9 +215,9 @@ export function applyResolutionAt(
     // 以前は、後の年に動く相手の頂点は溶接せず別の id で同じ場所に置いていたので、後の年に隙間か重なりが
     // できた。一緒に動いた結果、後の年で別の面と重なる・自分の輪が交わるなら、板のやり直しと形の関門が見る。
     const weld = buildWeldIndex([
-      vertexBodiesOf(priority, vertices),
-      vertexBodiesOf(adjust, vertices),
-      ...enclosingDirectDomains(byId, adjustId).map((dd) => vertexBodiesOf(dd, vertices)),
+      referencedVertexBodies(priority, vertices),
+      referencedVertexBodies(adjust, vertices),
+      ...enclosingDirectDomains(byId, adjustId).map((dd) => referencedVertexBodies(dd, vertices)),
     ]);
     const built = shapeFromMultiPolygon(subtracted.shape, nextVertexId, nextRingId, weld);
     if (built === undefined) return undefined;

@@ -766,6 +766,22 @@ export function referencedVertexIds(feature: Feature): VertexId[] {
 }
 
 /**
+ * 地物が引く頂点の体を、{@link referencedVertexIds} の順に `store` から引く。同じ id は最初の 1 度だけ入れ
+ * （自分に 1 点で触れる輪・外周と穴が共有する頂点）、`store` に体の無い id は飛ばす。集約地物は何も引かない。
+ */
+export function referencedVertexBodies(feature: Feature, store: VertexStore): Vertex[] {
+  const out: Vertex[] = [];
+  const seen = new Set<VertexId>();
+  for (const id of referencedVertexIds(feature)) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const body = store.byId.get(id);
+    if (body !== undefined) out.push(body);
+  }
+  return out;
+}
+
+/**
  * Prune a vertex store to exactly the ids referenced by `features` (via
  * {@link referencedVertexIds}). Vertices no feature in the set cites are dropped
  * so a history snapshot never carries private vertices of unrelated features —
