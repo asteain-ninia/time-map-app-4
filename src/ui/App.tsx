@@ -18,9 +18,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { readProjectDrawing } from './shell/project-drawing';
-import { deleteTargetsHeldDrawing } from './shell/draft-selection';
+import { deleteTargetsHeldDrawing, type HeldDrawingTarget } from './shell/draft-selection';
 
-import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
+import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import type { ToolId } from './state/session';
 import { TOOL_ID, isSelectTool } from './shell/tools';
 import {
@@ -292,7 +292,7 @@ import { useToolDrawSinks } from './map/useToolDrawSinks';
 import { useDetailPanels } from './property/useDetailPanels';
 import { useToolPreviewNotices } from './useToolPreviewNotices';
 import { type ConflictPending, useConflictHandlers } from './useConflictHandlers';
-import { useToolHost } from './useToolHost';
+import { projectedHeldDrawingLoss, useToolHost } from './useToolHost';
 import {
   useAnchorIntervalDispatch,
   usePropertyEditDispatch,
@@ -316,6 +316,17 @@ import { ActiveFeatureMarker, SessionModeMarker } from './e2e/AppStateMarkers';
 // and the add / knife controllers stay generic over it and never reach inside
 // (spec 依存: ルート状態を不変に受け渡す).
 type DomainRoot = DomainProject;
+
+function deleteWouldLoseHeldDrawing(
+  before: SessionStore<DomainRoot>,
+  featureId: FeatureId,
+  command: Command<DomainRoot>,
+  held: HeldDrawingTarget | null,
+  drawing: ReturnType<typeof readProjectDrawing>,
+): boolean {
+  return held !== null && deleteTargetsHeldDrawing(featureId, held, before.activeTool, drawing) &&
+    projectedHeldDrawingLoss({ ...before, domain: command.execute(before.domain).state }, held);
+}
 
 export function App(): JSX.Element {
   // Bootstrap with an empty NEW project (地物 0 件 + 出界図 preset background,
@@ -1830,7 +1841,7 @@ export function App(): JSX.Element {
       if (command === null) return;
       const held = endHereDrawingTarget.current;
       const drawing = readProjectDrawing(store);
-      const heldDrawing = deleteTargetsHeldDrawing(featureId, held, before.activeTool, drawing);
+      const heldDrawing = deleteWouldLoseHeldDrawing(before, featureId, command, held, drawing);
       const draft = propertyDraftStatus.readReplacementDraft();
       const validate = (): boolean => {
         const live = store.getState();
@@ -1898,9 +1909,8 @@ export function App(): JSX.Element {
           // A8: Delete キー / 編集メニュー / 右クリックの「削除」は、ここで **確認を
           // 挟む**（これまでは即座に消えていた）。実際の削除は commitFeatureDelete。
           // 対象が既に居なければ確認も出さない（教訓 5.24 の no-op ガードを前倒し）。
-          if (createDeleteFeatureCommandForRoot(store.getState().domain, featureId) === null) {
-            return;
-          }
+          const command = createDeleteFeatureCommandForRoot(store.getState().domain, featureId);
+          if (command === null) return;
           const view = resolveDeleteImpactRef.current?.(featureId);
           if (view === undefined) return;
           const before = store.getState();
@@ -1908,7 +1918,7 @@ export function App(): JSX.Element {
           const draft = propertyDraftStatus.readReplacementDraft();
           const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
           const held = endHereDrawingTarget.current;
-          const heldDrawing = deleteTargetsHeldDrawing(featureId, held, before.activeTool, drawing);
+          const heldDrawing = deleteWouldLoseHeldDrawing(before, featureId, command, held, drawing);
           setPendingDelete({ featureId, name: featureNameOf(featureId), view, approve: () => {
             if (!heldDrawing) {
               commitFeatureDelete(featureId);

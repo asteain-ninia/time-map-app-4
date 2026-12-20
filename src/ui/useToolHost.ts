@@ -6,6 +6,9 @@ import { createSessionStore, type SessionStore } from './state/store';
 import { alwaysDrawnIds } from './map/always-drawn';
 import { resolveDisplayFor } from './map/display-resolution-cache';
 import { isFeatureVisibleUnderFilter } from './map/filtered-display';
+import { featureByIdAt, leafShapeAt } from './live-lookup';
+import type { HeldDrawingTarget } from './shell/draft-selection';
+import { TOOL_ID } from './shell/tools';
 import type { FeatureId } from '../domain/ids';
 import type { DomainRoot } from './consistency-context';
 import type { RecordAddCommit, RecordCommit } from './commit-ports';
@@ -42,6 +45,17 @@ export function toolTargetDrawnAt(
   const resolution = resolveDisplayFor(state.domain, state.currentTime, state.displayControl);
   return isFeatureVisibleUnderFilter(resolution, state.filter, id) ||
     alwaysDrawnIds(resolution.forest, state.activeFeature).has(id);
+}
+
+/** 確定後の時点に、道具が同じ対象を掴み続けられないか。 */
+export function projectedHeldDrawingLoss(
+  state: Parameters<typeof toolTargetDrawnAt>[0],
+  held: HeldDrawingTarget,
+): boolean {
+  const targetMissing = held.tool === TOOL_ID.EditKnife
+    ? leafShapeAt(state.domain, state.currentTime, held.id) == null
+    : featureByIdAt(state.domain, state.currentTime, held.id) === undefined;
+  return targetMissing || !toolTargetDrawnAt(state, held.id);
 }
 
 /** {@link useToolHost} が組み立て（App.tsx）から受け取るもの。 */
