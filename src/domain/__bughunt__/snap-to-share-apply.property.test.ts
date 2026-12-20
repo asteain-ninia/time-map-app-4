@@ -44,7 +44,6 @@ import type { DomainProject } from '../persistence/serialize';
 import {
   buildReverseIndex,
   createSharedVertexState,
-  isSharedVertex,
   type ContainerEntry,
 } from '../shared-vertex';
 
@@ -174,7 +173,6 @@ describe('snap-to-share apply (bughunt regression)', () => {
       { container: { kind: 'ring', featureId: bAfter.id, ringId: bAfter.shape.rings[0]!.id }, vertexIds: leafVertexIds(bAfter) },
     ];
     const sv = createSharedVertexState(createVertexStore([]), containers);
-    expect(isSharedVertex(sv, asVertexId('b0'))).toBe(true);
     const refs = buildReverseIndex(sv).get(asVertexId('b0')) ?? [];
     expect(refs.length).toBe(2);
   });
@@ -278,7 +276,7 @@ describe('snap-to-share apply (bughunt regression)', () => {
           { container: { kind: 'ring', featureId: aAfter.id, ringId: aAfter.shape.rings[0]!.id }, vertexIds: leafVertexIds(aAfter) },
           { container: { kind: 'ring', featureId: bAfter.id, ringId: bAfter.shape.rings[0]!.id }, vertexIds: leafVertexIds(bAfter) },
         ]);
-        expect(isSharedVertex(sv, target)).toBe(true);
+        expect(buildReverseIndex(sv).get(target)?.length ?? 0).toBeGreaterThanOrEqual(2);
         // A's own anchor store has no dangling reference: every cited id resolves.
         const aH = next.histories.find((h) => h.featureId === a.feature.id)!;
         const aR = resolveAt(aH.series, T, calendar);

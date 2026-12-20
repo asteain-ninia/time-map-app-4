@@ -64,6 +64,14 @@ function assertAllSnapshotsLean(project: DomainProject, label: string): void {
       const snap = entry.anchor.snapshot;
       const referenced = new Set<string>();
       for (const f of snap.features) for (const id of referencedVertexIds(f)) referenced.add(String(id));
+      // No self-citation: one ring / one line never cites the same vertex twice (FR-32 — the
+      // merge's remap must not fold two vertices of one neighbour ring into one).
+      for (const f of snap.features) {
+        const lists = f.kind === 'leaf' ? f.shape.rings.map((r) => r.vertexIds) : f.kind === 'line' ? [f.vertexIds] : [];
+        for (const ids of lists) {
+          expect(new Set(ids).size, `${label}: ${String(f.id)} cites a vertex twice in one ring/line (${ids.join(',')})`).toBe(ids.length);
+        }
+      }
       const stored = new Set<string>();
       for (const id of snap.vertices.byId.keys()) stored.add(String(id));
       // No orphan: every stored vertex is referenced by some feature in the snapshot.

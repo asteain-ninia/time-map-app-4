@@ -441,8 +441,8 @@ export {
 } from './display/index';
 
 // U11: shared-vertex system (value-object + ID-reference sharing, group
-// derivation, share / linked-move / unshare commands, participation restriction,
-// injected result validators, continuity rules, resharing suppression) — pure.
+// derivation, the unshare command, the zero-length-edge judgement, resharing
+// suppression, the split/merge remap shapes) — pure.
 export {
   type ShapeContainer,
   type ShapeReference,
@@ -452,12 +452,6 @@ export {
   createSharedVertexState,
   buildReverseIndex,
   referencesOf,
-  isSharedVertex,
-  sharedVertexIds,
-  PARTICIPATION_REJECT,
-  type ParticipationRejectKind,
-  type ParticipationViolation,
-  checkParticipation,
   RESULT_VIOLATION,
   type ResultViolationKind,
   type ResultViolation,
@@ -468,10 +462,7 @@ export {
   type RejectReasonKind,
   type SharedVertexChange,
   type SharedVertexResult,
-  type ShareOptions,
-  shareVertices,
-  type MoveSpec,
-  moveVertices,
+  type UnshareOptions,
   type UnshareResult,
   unshareReference,
   type SuppressionEntry,
@@ -479,10 +470,7 @@ export {
   shouldLiftSuppression,
   liftSuppressionIfMoved,
   type VertexRemap,
-  transferSharing,
   type SharedEdgeCutSpec,
-  type SharedEdgeCutResult,
-  insertSharedEdgeCut,
 } from './shared-vertex';
 
 // U10: spatial index (RBush wrapper) + terminal-pair exclusion detection

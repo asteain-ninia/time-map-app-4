@@ -103,9 +103,8 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
   it('seam vertices get the SAME id on BOTH sides (Codex H2; ID-based sharing)', () => {
     const { proposal } = setup();
     // The cut seam endpoints belong to BOTH the inheritor and the new feature. If
-    // each side minted its own id for a seam coordinate, U11's ID-based sharing /
-    // transferSharing would break (moving the seam on one feature would not move it
-    // on the other). With a shared vertex pool the seam ids are identical, so the
+    // each side minted its own id for a seam coordinate, ID-based sharing would
+    // break (moving the seam on one feature would not move it on the other). With a shared vertex pool the seam ids are identical, so the
     // two sides' vertexId sets intersect on the seam nodes.
     const inhIds = new Set(proposal.inheritorShape.rings.flatMap((r) => r.vertexIds));
     const newIds = new Set(proposal.newFeature.shape.rings.flatMap((r) => r.vertexIds));
@@ -486,7 +485,7 @@ describe('FR-95 shared-edge mid cut → U11 SharedEdgeCutSpec (受け入れ基�
       ids: freshIdPorts(),
     });
     // No other feature shares the cut edges → no partner specs (but cut points
-    // are still recorded for transferSharing material).
+    // are still recorded on the proposal).
     const specs = toSharedEdgeCutSpecs(proposal, new Map());
     expect(specs.length).toBe(0);
   });
