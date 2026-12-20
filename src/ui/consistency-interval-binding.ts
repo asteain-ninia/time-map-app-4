@@ -632,12 +632,11 @@ function vertexDivergencesIntroduced(
       (f) => f.kind === FEATURE_KIND.Aggregate && domainParents.has(f.id),
     )),
   );
-  const times = [
-    start,
-    ...distinctAnchorTimes([...scopedHistories, ...extraBoundaries], calendar).filter(
-      (t) => compareTime(t, start, calendar) > 0,
-    ),
-  ];
+  // 編集の効く年 `from` は、前へずらしても必ず見る（境目でなくても、その年から効く錨が変わる）。
+  const times = [start, from, ...distinctAnchorTimes([...scopedHistories, ...extraBoundaries], calendar)]
+    .filter((t) => compareTime(t, start, calendar) >= 0)
+    .sort((a, b) => compareTime(a, b, calendar))
+    .filter((t, i, all) => i === 0 || compareTime(all[i - 1]!, t, calendar) !== 0);
   const differing = new Map<AnchorSnapshotOf, Map<AnchorSnapshotOf, readonly VertexId[]>>();
   const differingIds = (mine: AnchorSnapshotOf, other: AnchorSnapshotOf): readonly VertexId[] => {
     let byOther = differing.get(mine);
