@@ -29,7 +29,7 @@ import { formatTimePoint } from '../timeline/time-display';
 import { PROPERTY_TEXT } from './messages';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
-import { activeHeldDrawingTarget, selectionDisplacesDrawing } from '../shell/draft-selection';
+import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, selectionDisplacesDrawing } from '../shell/draft-selection';
 import { readProjectDrawing } from '../shell/project-drawing';
 import { isAddTool } from '../shell/tools';
 import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
@@ -317,8 +317,8 @@ export function useEndHere({
               // 素性欄の入力も捨てる前に、最初に押した時点への編集と今の作図を照合する。
               return propertyDraftStatus.askBeforeChange(draftOwner, () => {
                 const live = store.getState();
-                if (activeHeldDrawingTarget(endHereDrawingTarget.current, live.activeTool)?.id === featureId &&
-                    readProjectDrawing(store) !== null && willLoseDrawing(live)) {
+                if (deleteTargetsHeldDrawing(featureId, endHereDrawingTarget.current, live.activeTool, readProjectDrawing(store)) &&
+                    willLoseDrawing(live)) {
                   onChanged();
                   return false;
                 }
