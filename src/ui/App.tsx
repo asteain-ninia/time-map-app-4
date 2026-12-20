@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { readProjectDrawing } from './shell/project-drawing';
-import { deleteTargetsHeldDrawing, type HeldDrawingTarget } from './shell/draft-selection';
+import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, type HeldDrawingTarget } from './shell/draft-selection';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import type { ToolId } from './state/session';
@@ -1855,11 +1855,24 @@ export function App(): JSX.Element {
         }
         return true;
       };
+      // B430: 点が少なくて道具に聞かなかったときも、素性欄の返事までに描き足せる。
+      // その削除で失う承認のない作図ができたら、素性欄の入力を捨てる前に断る。
+      const validateWithoutToolApproval = (): boolean => {
+        const live = store.getState();
+        // 根が変わった場合は共通の確定前検査で断る。古い命令を別の根へ適用しない。
+        if (live.domain !== before.domain ||
+            !deleteWouldLoseHeldDrawing(live, featureId, command, endHereDrawingTarget.current, readProjectDrawing(store))) {
+          return true;
+        }
+        statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+        return false;
+      };
+      const couldGrow = activeHeldDrawingTarget(held, before.activeTool)?.id === featureId;
       const proceed = (): void => {
         if (heldDrawing && !validate()) return;
         commitWithPropertyDraftCheck(command, before.currentTime, () => {
           statusMessageStore.success(RESULT_STRINGS.deleted(name));
-        }, undefined, heldDrawing ? validate : undefined);
+        }, undefined, heldDrawing ? validate : couldGrow ? validateWithoutToolApproval : undefined);
       };
       // B423: 削除する地物を掴んだ道具だけに聞く。承認後も下書きは確定まで残す。
       if (heldDrawing) {
