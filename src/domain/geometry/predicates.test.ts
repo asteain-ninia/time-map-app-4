@@ -9,10 +9,12 @@ import {
   locatePointInMultiPolygon,
   pointInPolygon,
   ringHasZeroLengthEdge,
+  ringHasNoArea,
   ringIsCollinear,
   ringSelfCrossingCount,
   ringSelfIntersects,
   ringZeroLengthEdgeCount,
+  ringLiesWithinRing,
   ringStrictlyContains,
   segmentsIntersect,
 } from './predicates';
@@ -294,6 +296,32 @@ describe('ringIsCollinear（全部の点が 1 本の直線の上か）', () => {
   });
 });
 
+describe('ringHasNoArea（保存の座標で目盛りの上かを決める。面の追加と確定の関門で共用）', () => {
+  it('保存の座標が全部目盛りの上なら、測る座標が ±360 の丸めで目盛りから外れていても寄せて読む', () => {
+    const saved = [c(-179.7, 0.1), c(-180, 0.4), c(179.7, 0.7)];
+    // 連続の経度へ戻した形。180.3 は目盛りの上だが、-179.7 + 360 の倍精度の値は目盛りから外れる。
+    const measured = [c(-179.7 + 360, 0.1), c(180, 0.4), c(179.7, 0.7)];
+    expect(ringHasNoArea(saved, measured)).toBe(true);
+    // 1 目盛り外れた形は面積がある。
+    expect(ringHasNoArea(saved, [c(-179.7 + 360, 0.1), c(180, 0.4), c(179.7, 0.7000001)])).toBe(false);
+  });
+
+  it('保存の座標に目盛りの外の点があれば、測る座標を目盛りへ丸めて一直線とは言わない', () => {
+    const saved = [c(0, 0), c(0.1, 0.30000004), c(0.3, 0.9)];
+    expect(ringHasNoArea(saved, saved)).toBe(false);
+    // 倍精度の値でちょうど一直線なら面積が無い。
+    const exact = [c(0, 0), c(0.30000004, 0.60000008), c(0.60000008, 1.20000016)];
+    expect(ringHasNoArea(exact, exact)).toBe(true);
+  });
+
+  it('面積のある輪は、保存の座標が目盛りの上でも外でも偽', () => {
+    const square = [c(0, 0), c(10, 0), c(10, 10), c(0, 10)];
+    expect(ringHasNoArea(square, square)).toBe(false);
+    const offGrid = [c(0, 0), c(10.00000004, 0), c(10, 10), c(0, 10)];
+    expect(ringHasNoArea(offGrid, offGrid)).toBe(false);
+  });
+});
+
 describe('ringHasZeroLengthEdge (acceptance criterion 3, shared quantization)', () => {
   it('false for a valid ring', () => {
     expect(ringHasZeroLengthEdge(rect(0, 0, 10, 10))).toBe(false);
@@ -364,6 +392,30 @@ describe('ringStrictlyContains (boundary-robust nesting — U06 holes / U26 re-p
     ];
     const straddling = rect(10, 9, 6, 2); // crosses the notch mouth into empty space
     expect(ringStrictlyContains(notched, straddling)).toBe(false);
+  });
+});
+
+describe('ringLiesWithinRing（面積の無い輪が外周の中に居るか、B409）', () => {
+  it('外周の境界上に乗る一直線の輪は、中に居ると読む', () => {
+    // ringStrictlyContains は実のある内側が無いので偽だが、面積の無い穴を
+    // 捨ててよいかの判定では「はみ出していない」ことが要る。
+    const onBoundary = [c(0, 4), c(0, 8), c(0, 12)];
+    expect(ringLiesWithinRing(rect(0, 0, 20, 20), onBoundary)).toBe(true);
+    expect(ringStrictlyContains(rect(0, 0, 20, 20), onBoundary)).toBe(false);
+  });
+
+  it('凹んだ外周の切り欠きをまたぐ一直線の輪は、中に居ないと読む', () => {
+    // 頂点も辺の中点も全部内側だが、辺の途中が切り欠き（2 < x < 3）の外を
+    // 通る。頂点と中点だけを見る判定では見落とす形。
+    const notched = [
+      c(0, 0), c(10, 0), c(10, 10), c(3, 10), c(3, 2), c(2, 2), c(2, 10), c(0, 10),
+    ];
+    const straddling = [c(1, 5), c(6, 5), c(9, 5)];
+    expect(ringLiesWithinRing(notched, straddling)).toBe(false);
+  });
+
+  it('外周の外に離れた輪は、中に居ないと読む', () => {
+    expect(ringLiesWithinRing(rect(0, 0, 10, 10), [c(20, 20), c(21, 23), c(23, 29)])).toBe(false);
   });
 });
 

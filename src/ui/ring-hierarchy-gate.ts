@@ -44,11 +44,10 @@ import { FEATURE_KIND, type Feature, type LeafFeature, type LineFeature } from '
 import { samePointAcrossSeam, unwrapRingClosed } from '../domain/geo/seam';
 import {
   quantizeRing,
-  ringIsCollinear,
+  ringHasNoArea,
   ringSelfCrossingCount,
   ringZeroLengthEdgeCount,
 } from '../domain/geometry/index';
-import { isOnQuantizeGrid } from '../domain/geometry/quantize';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import { isZeroLengthVertexEdge } from '../domain/shared-vertex';
@@ -287,18 +286,13 @@ function ringCoordinates(
  * 量子化で消えるので先に数える。
  *
  * 一直線かどうか（B409）は、目盛りの上で一直線の点が倍精度の値ではわずかに外れるため、自己交差の
- * 数え方では拾えない。判定は `ringIsCollinear` の 1 本に任せ、ここは渡す座標を整えるだけである:
- * 保存の座標が全部目盛りの上なら、連続へ戻す足し算（経度 ±360）の丸めで目盛りから外れた分を
- * 量子化で戻してから渡す（自己交差の数え方と同じ）。目盛りの外の点（古い頂点）を含む輪は、
- * 保存される値そのものである連続の座標をそのまま渡し、目盛りへ丸めて一直線とは言わない
- * （面の追加の `faceHasNoArea` と同じ決まり）。
+ * 数え方では拾えない。座標の整え方と判定は `ringHasNoArea` の 1 本に任せる（面の追加と同じ決まり）。
  */
 function ringFlaws(coordinates: readonly WorldCoordinate[]): RingFlaws {
   const continuous = unwrapRingClosed(coordinates);
-  const onGrid = coordinates.every(isOnQuantizeGrid);
   return {
     zeroLength: ringZeroLengthEdgeCount(continuous),
-    collinear: ringIsCollinear(onGrid ? quantizeRing(continuous) : continuous) ? 1 : 0,
+    collinear: ringHasNoArea(coordinates, continuous) ? 1 : 0,
     crossings: ringSelfCrossingCount(quantizeRing(continuous)),
   };
 }
@@ -722,7 +716,11 @@ export function editRejectionMessage(rejected: RejectedResult): string {
   if (first.operation === EDIT_OPERATION.ResolveInterval) {
     return RING_HIERARCHY_GATE_STRINGS.refusedInterval(phrase, where);
   }
-  return first.breaks === RING_BREAK.LineZeroLengthEdge
-    ? RING_HIERARCHY_GATE_STRINGS.refusedLineMove(phrase, where)
-    : RING_HIERARCHY_GATE_STRINGS.refusedMove(phrase, where);
+  if (first.breaks === RING_BREAK.LineZeroLengthEdge) {
+    return RING_HIERARCHY_GATE_STRINGS.refusedLineMove(phrase, where);
+  }
+  if (first.breaks === RING_BREAK.NoArea) {
+    return RING_HIERARCHY_GATE_STRINGS.refusedMoveNoArea(phrase, where);
+  }
+  return RING_HIERARCHY_GATE_STRINGS.refusedMove(phrase, where);
 }

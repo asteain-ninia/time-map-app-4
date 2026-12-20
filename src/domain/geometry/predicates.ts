@@ -18,7 +18,7 @@
 import { orient2d } from 'robust-predicates';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { isOnQuantizeGrid, QUANTIZE_SCALE, quantizedEqual, toCell } from './quantize';
+import { isOnQuantizeGrid, QUANTIZE_SCALE, quantizeRing, quantizedEqual, toCell } from './quantize';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from './types';
 
 // --- point-in-polygon -------------------------------------------------------
@@ -471,6 +471,24 @@ export function ringIsCollinear(ring: GeoRing): boolean {
   return points.every((p) => cross(a, b, p) === 0);
 }
 
+/**
+ * 輪が面積を囲めない形（全部の点が一直線）か。**座標の整え方の決まりはこの 1 本**で、
+ * 面の追加と確定の関門の両方がここを通る（開発ガイド §5.44。写しを作らない）。
+ *
+ * 目盛りの上かどうかは **保存の座標**（`savedCoordinates`。面の追加では吸着先の座標）で決める。
+ * 測る座標（`measuredRing`）は連続の経度で、±360 の足し算の丸めで目盛りから外れることがあるため、
+ * 保存の座標が全部目盛りの上なら測る座標を目盛りへ寄せてから {@link ringIsCollinear} に渡す。
+ * 目盛りの外の点（古い頂点）を含む輪は、保存される値そのものである測る座標をそのまま渡し、
+ * 目盛りへ丸めて一直線とは言わない。
+ */
+export function ringHasNoArea(
+  savedCoordinates: readonly WorldCoordinate[],
+  measuredRing: GeoRing,
+): boolean {
+  const onGrid = savedCoordinates.every(isOnQuantizeGrid);
+  return ringIsCollinear(onGrid ? quantizeRing(measuredRing) : measuredRing);
+}
+
 /** 交わる辺の組ごとに `found` を呼ぶ。`found` が真を返したらそこで止めて真を返す。 */
 function scanSelfCrossings(ring: GeoRing, found: () => boolean): boolean {
   const n = ring.length;
@@ -573,15 +591,30 @@ export function ringZeroLengthEdgeCount(ring: GeoRing): number {
  */
 export function ringStrictlyContains(outer: GeoRing, inner: GeoRing): boolean {
   if (inner.length < 3 || outer.length < 3) return false;
+  if (!ringLiesWithinRing(outer, inner)) return false;
+  // (3) The inner ring must have real interior inside the outer ring.
+  return innerHasInteriorInsideOuter(inner, [outer]);
+}
+
+/**
+ * True iff no part of `inner`'s boundary runs strictly outside `outer` —
+ * conditions (1) and (2) of {@link ringStrictlyContains} without (3), so a
+ * ring with no interior at all (collinear, or lying along the outer boundary)
+ * still counts as lying within. The boolean-op exit uses this to tell an
+ * area-less hole inside its outer ring (safe to drop, B409) from a stray hole
+ * outside it (a defect to report, not to drop).
+ */
+export function ringLiesWithinRing(outer: GeoRing, inner: GeoRing): boolean {
+  if (outer.length < 3) return false;
   const outerPoly: GeoPolygon = [outer];
   // (1) No inner vertex may be strictly outside the outer ring.
   for (const v of inner) {
     if (pointInPolygon(v, outerPoly) === POINT_LOCATION.Outside) return false;
   }
-  // (2) No stretch of any inner edge may run outside the outer ring.
-  if (innerEdgeExitsOuter(inner, outer, outerPoly)) return false;
-  // (3) The inner ring must have real interior inside the outer ring.
-  return innerHasInteriorInsideOuter(inner, outerPoly);
+  // (2) No stretch of any inner edge may run outside the outer ring. Vertex
+  // and midpoint probes alone miss an edge that crosses a concave notch
+  // between probes, so this splits edges where they meet the outer ring.
+  return !innerEdgeExitsOuter(inner, outer, outerPoly);
 }
 
 /**

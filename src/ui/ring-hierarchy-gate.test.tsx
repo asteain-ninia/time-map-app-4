@@ -607,7 +607,13 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
     ];
     const found = ringShapeViolationsIntroduced(project(faceOf(triangle)), project(faceOf(moved), 'a-2'));
     expect(found.map((v) => v.breaks)).toEqual([RING_BREAK.NoArea]);
-    expect(editRejectionMessage(rejected(found))).toContain(RING_BREAK_PHRASE_TEXT.noArea);
+    // 結びは交わりではなく面積の言い方にする（審査の低い指摘）。
+    expect(editRejectionMessage(rejected(found))).toBe(
+      RING_HIERARCHY_GATE_STRINGS.refusedMoveNoArea(
+        RING_BREAK_PHRASE_TEXT.noArea,
+        RING_HIERARCHY_GATE_STRINGS.where('面', '1200年'),
+      ),
+    );
   });
 
   it('B409: 目盛りの上で一直線の穴の輪を足す形を、面積が無いとして止める', () => {

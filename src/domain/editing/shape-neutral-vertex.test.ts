@@ -670,7 +670,11 @@ describe('B368 S1 — 斜めの辺（計画 §3.4。仮決定 42 の座標）', 
 
   it.each([
     { lon: 15.4875, lat: 14.8125, why: NOT_APPLIED.EarlierTJunction },
-    { lon: 14.745, lat: 15.555, why: NOT_APPLIED.EarlierOverlap },
+    // (14.745, 15.555) は前は earlierOverlap だった。重なりと読まれていたのは
+    // 目盛りの上で一直線の面積の無い細片で、B409 で集合演算の出口がそれを
+    // 捨てるようになったため、本来の T 字として読まれるようになった。
+    // どちらでも部品は何も書かない。
+    { lon: 14.745, lat: 15.555, why: NOT_APPLIED.EarlierTJunction },
   ])('対照: B にだけ入れる（元の地物の錨に入らない形）と、($lon, $lat) では前の年に $why ができるので、部品は何も書かない', ({ lon, lat, why }) => {
     const hs = material();
     const r = insertCollinearVertex(hs, edgeOf('p', 'q'), [onEdge(lon, lat)], Y(2000), CAL, (f) => f.id === asFeatureId('B'));

@@ -34,10 +34,12 @@ export {
   segmentsIntersect,
   ringSelfIntersects,
   ringIsCollinear,
+  ringHasNoArea,
   ringSelfCrossingCount,
   ringHasZeroLengthEdge,
   ringZeroLengthEdgeCount,
   ringStrictlyContains,
+  ringLiesWithinRing,
 } from './predicates';
 
 export {

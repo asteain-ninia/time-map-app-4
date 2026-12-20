@@ -2200,6 +2200,85 @@ it.each([0, 1])('B430: 終了の素性確認中に分断線を %i 点から描�
   expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
 });
 
+it.each([
+  'knife-ready', 'selection', 'bulk-first-grows', 'bulk-first-stable', 'free-add',
+] as const)('B430: 全年削除の素性確認が開いたあとに面を掴んで描く: %s', async (initial) => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await app.click(initial === 'selection' ? 'tool-edit.select' : 'tool-edit.knife');
+  expect(app.has('knife-confirm-cut')).toBe(false);
+  await draftName(app);
+  const { domain: before, currentTime: at } = app.store.getState();
+  if (initial === 'bulk-first-grows' || initial === 'bulk-first-stable') {
+    await app.click('ledger-mark-g');
+    await app.click('ledger-mark-c');
+    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
+    await app.flush();
+    const bulk = screen.getAllByTestId('context-menu-item').find((e) => e.textContent?.includes('まとめて種別を付ける'));
+    expect(bulk).toBeDefined();
+    act(() => { fireEvent.click(bulk!); });
+    await app.flush();
+    act(() => { fireEvent.change(screen.getByTestId('bulk-kind-input'), { target: { value: '州' } }); });
+    await app.click('bulk-kind-confirm');
+    await waitFor(() => expect(app.has('bulk-kind-dialog')).toBe(false));
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.store.getState().domain).toBe(before);
+  }
+
+  await app.click('menu-edit');
+  const remove = screen.getByTestId('menu-items-edit').querySelector('[data-command="edit.delete"]');
+  expect(remove).not.toBeNull();
+  act(() => { fireEvent.click(remove!); });
+  await app.flush();
+  await app.click('delete-impact-confirm');
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  expect(app.has('knife-draft-discard-confirm')).toBe(false);
+  expect(app.store.getState().domain).toBe(before);
+  if (initial === 'bulk-first-stable') {
+    await app.click('draft-discard-drop');
+    const updated = app.store.getState().domain;
+    expect(featureByIdAt(updated, at, fid('g'))?.kindLabel).toBe('州');
+    expect(featureByIdAt(updated, at, fid('c'))?.kindLabel).toBe('州');
+    expect(app.text('app-can-undo')).toBe('1');
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.store.getState().domain).toEqual(before);
+    expect(app.text('app-can-undo')).toBe('0');
+    return;
+  }
+
+  if (initial === 'free-add') {
+    await app.click('tool-add.area');
+    for (const [lon, lat] of [[76, -4], [70, 10], [90, 10]] as const) await app.tap('add-input-layer', lon, lat);
+    expect(app.text('add-vertex-count')).toBe('3');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    await app.click('draft-discard-drop');
+    // 追加の点はこの削除が失う作図ではない。従来の文脈照合の断り方を変えない。
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(app.text('add-vertex-count')).toBe('3');
+    expect(app.text('app-can-undo')).toBe('0');
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('ジー');
+    return;
+  }
+  if (initial === 'selection') await app.click('tool-edit.knife');
+  for (const [lon, lat] of [[45, 35], [44, 41], [44, 29]] as const) await app.tap('knife-input-layer', lon, lat);
+  expect(app.text('knife-point-count')).toBe('2');
+  expect(screen.getByTestId('knife-confirm-cut')).toBeEnabled();
+  expect(app.store.getState().activeFeature).toBe(fid('g'));
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+
+  await app.click('draft-discard-drop');
+  expect(app.has('draft-discard-confirm')).toBe(false);
+  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+  expect(app.store.getState().domain).toBe(before);
+  expect(featureByIdAt(app.store.getState().domain, at, fid('g'))).toBeDefined();
+  expect(app.store.getState().activeFeature).toBe(fid('g'));
+  expect(app.text('app-can-undo')).toBe('0');
+  expect(app.text('knife-point-count')).toBe('2');
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+});
+
 describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () => {
   it.each([
     ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]], 'future'],
