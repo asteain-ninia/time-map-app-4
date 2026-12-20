@@ -67,6 +67,29 @@ export function getVertex(store: VertexStore, id: VertexId): Vertex | undefined 
   return store.byId.get(id);
 }
 
+/**
+ * 頂点の表 `store` と、頂点 id を鍵にした表 `byId` の両方にある id ごとに、`visit(表の値, 頂点の体)` を呼ぶ。
+ * 小さいほうを歩く（同じ大きさなら頂点の表）ので、関係の無い頂点の照会が要らない。`visit` の中で `byId` から
+ * 要素を消してよい（消した要素は、まだ呼んでいなければ呼ばない）。
+ */
+export function forEachHeldVertex<T>(
+  store: VertexStore,
+  byId: ReadonlyMap<VertexId, T>,
+  visit: (value: T, held: Vertex) => void,
+): void {
+  if (store.byId.size <= byId.size) {
+    for (const held of store.byId.values()) {
+      const value = byId.get(held.id);
+      if (value !== undefined) visit(value, held);
+    }
+    return;
+  }
+  for (const [id, value] of byId) {
+    const held = store.byId.get(id);
+    if (held !== undefined) visit(value, held);
+  }
+}
+
 export function hasVertex(store: VertexStore, id: VertexId): boolean {
   return store.byId.has(id);
 }

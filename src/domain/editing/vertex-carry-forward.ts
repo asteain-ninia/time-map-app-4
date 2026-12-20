@@ -51,7 +51,7 @@ import type { VertexId } from '../ids';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
+import { createVertex, createVertexStore, forEachHeldVertex, type Vertex } from '../vertex';
 
 /**
  * 引き継ぎの材料 1 件: **移動前の座標**（旧値）と **移動後の頂点**（新値）。
@@ -106,27 +106,6 @@ function heldUnmoved(held: WorldCoordinate, before: WorldCoordinate): boolean {
 }
 
 /**
- * その錨が持っている頂点に当たる材料を、錨の頂点の座標と組で返す。頂点表と材料の小さいほうを回すので、
- * 関係の無い錨の照会が要らない（各系列 10 錨・材料 2,615 件で、回すだけで 1,800 万回になっていた）。
- */
-function* carriesHeldBy(
-  store: VertexStore,
-  carries: ReadonlyMap<VertexId, MovedVertexCarry>,
-): Generator<readonly [MovedVertexCarry, WorldCoordinate]> {
-  if (store.byId.size <= carries.size) {
-    for (const held of store.byId.values()) {
-      const carry = carries.get(held.id);
-      if (carry !== undefined) yield [carry, held.coordinate];
-    }
-    return;
-  }
-  for (const carry of carries.values()) {
-    const held = store.byId.get(carry.id);
-    if (held !== undefined) yield [carry, held.coordinate];
-  }
-}
-
-/**
  * 頂点ごとの止まる年を、**全部の履歴を見て** 決める。`T` より後ろの錨で旧座標と別の点（{@link heldUnmoved}）を
  * 持つ最初の年が、その頂点の止まる年になる。履歴ごとに止まる年が違うと、同じ年の同じ id の座標が食い違う
  * （読み込みの `VertexCoordinateDivergence`）。
@@ -145,13 +124,14 @@ export function limitCarriesAcrossHistories(
   for (const series of allSeries) {
     for (const entry of series.entries) {
       if (compare(entry.start, baseTime, calendar) <= 0) continue;
-      for (const [carry, held] of carriesHeldBy(entry.anchor.snapshot.vertices, byId)) {
-        if (heldUnmoved(held, carry.before)) continue;
+      // 錨の頂点表と材料の小さいほうを回す（各系列 10 錨・材料 2,615 件で、回すだけで 1,800 万回になっていた）。
+      forEachHeldVertex(entry.anchor.snapshot.vertices, byId, (carry, held) => {
+        if (heldUnmoved(held.coordinate, carry.before)) return;
         const known = until.get(carry.id);
         if (known === undefined || compare(entry.start, known, calendar) < 0) {
           until.set(carry.id, entry.start);
         }
-      }
+      });
     }
   }
   if (until.size === 0) return carries;
@@ -181,20 +161,20 @@ function walkVertexCarryForward(
     if (compare(entry.start, baseTime, calendar) <= 0) continue;
     const applicable: MovedVertexCarry[] = [];
     // この錨が持っていない頂点は見ない。動いたわけではないので、後の錨へ進む。
-    for (const [carry, held] of carriesHeldBy(entry.anchor.snapshot.vertices, carrying)) {
+    forEachHeldVertex(entry.anchor.snapshot.vertices, carrying, (carry, held) => {
       // ほかの履歴でこの頂点が本当に動く年まで来た（錨は古い順なので、この先はどの錨でも同じ）。
       if (carry.until !== undefined && compare(entry.start, carry.until, calendar) >= 0) {
         carrying.delete(carry.id);
-        continue;
+        return;
       }
-      if (heldUnmoved(held, carry.before)) {
+      if (heldUnmoved(held.coordinate, carry.before)) {
         applicable.push(carry);
-        continue;
+        return;
       }
       // **ここでその頂点が本当に動いている。** 意図しない巻き戻しではなく記録された歴史
       // なので、この頂点の引き継ぎはここで終わり。
       carrying.delete(carry.id);
-    }
+    });
     if (applicable.length > 0) visit(entry, applicable);
     if (carrying.size === 0) return;
   }

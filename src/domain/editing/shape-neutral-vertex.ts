@@ -44,7 +44,7 @@ import type { VertexRemap } from '../shared-vertex';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { createVertexStore, forEachHeldVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { breaksRingHierarchy } from './edge-insert-guards';
 import { BoxBuilder, REWRITE_BREAK, newBreakWithin, type Box, type RewriteBreak, type RewrittenSpan } from './rewrite-breaks';
 
@@ -889,8 +889,10 @@ function renameDistinctTargets(
     const entries = history.series.entries;
     entries.forEach((entry, e) => {
       const { features, vertices } = entry.anchor.snapshot;
-      const here = heldAmong(vertices, byFrom);
-      const targets = heldAmong(vertices, byTo);
+      const here: VertexRename[] = [];
+      const targets: VertexRename[] = [];
+      forEachHeldVertex(vertices, byFrom, (r) => here.push(r));
+      forEachHeldVertex(vertices, byTo, (r) => targets.push(r));
       if (here.length === 0 && targets.length === 0) return;
       const ref: AnchorRef = { h, e, start: entry.start, end: effectiveEnd(entries, e, calendar) };
       const beforeT = compare(entry.start, at, calendar) < 0;
@@ -974,20 +976,6 @@ function renameDistinctTargets(
     });
     return { featureId: history.featureId, series: { entries } };
   });
-}
-
-/** 組の表 `byId` のうち、頂点表が id を持つもの（小さいほうを歩く）。 */
-function heldAmong(store: VertexStore, byId: ReadonlyMap<VertexId, VertexRename>): VertexRename[] {
-  const out: VertexRename[] = [];
-  if (byId.size <= store.byId.size) {
-    for (const [id, r] of byId) if (store.byId.has(id)) out.push(r);
-  } else {
-    for (const id of store.byId.keys()) {
-      const r = byId.get(id);
-      if (r !== undefined) out.push(r);
-    }
-  }
-  return out;
 }
 
 // --- 落とす --------------------------------------------------------------------------------------
