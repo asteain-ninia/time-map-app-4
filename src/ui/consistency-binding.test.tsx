@@ -2938,18 +2938,20 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
   });
 
   it.each([
-    ['もとから重なった辺を残す', 0, PROCESS_STATUS.Committed],
-    ['共有によって辺が新しく重なる', -3, PROCESS_STATUS.Rejected],
-  ] as const)('B420: 別の線の頂点との共有: %s', (_case, startLon, status) => {
+    ['もとから重なった辺を残す', 0, 0, false, PROCESS_STATUS.Committed],
+    ['共有によって辺が新しく重なる', -3, 0, false, PROCESS_STATUS.Rejected],
+    ['古い自己辺だけが吸着で付け替わる', -3, 2, true, PROCESS_STATUS.Committed],
+    ['古い自己辺とは別の辺が新しく重なる', -3, 0, true, PROCESS_STATUS.Rejected],
+  ] as const)('B420: 別の線の頂点との共有: %s', (_case, startLon, nextLon, repeated, status) => {
     const a = body('a', startLon, 0);
-    const b = body('b', 0, 0);
+    const b = body('b', nextLon, 0);
     const c = body('c', 0, 0);
     const d = body('d', 10, 0);
     const e = body('e', 0, 10);
     const line = (id: string, vertices: readonly Vertex[]) => createLineFeature(
       asFeatureId(id), createBasicAttributes(id, 0, 9999), color, vertices.map((v) => v.id),
     );
-    const west = line('west', [a, b, d]);
+    const west = line('west', repeated ? [a, a, b, d] : [a, b, d]);
     const north = line('north', [c, e]);
     const root = { ...emptyProject(), histories: [historyOf([west], [a, b, d]), historyOf([north], [c, e])] };
     expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
@@ -2968,8 +2970,8 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
     if (result.status !== PROCESS_STATUS.Committed) return;
     const after = result.command.execute(root).state;
     const stored = featureByIdAt(after, YEAR, west.id);
-    expect(stored).toMatchObject({ vertexIds: [c.id, b.id, d.id] });
-    expect(verticesAt(after, YEAR).byId.get(c.id)?.coordinate).toEqual(a.coordinate);
+    expect(stored).toMatchObject({ vertexIds: repeated ? [c.id, c.id, b.id, d.id] : [c.id, b.id, d.id] });
+    expect(verticesAt(after, YEAR).byId.get(c.id)?.coordinate).toEqual(c.coordinate);
     expect(verticesAt(after, YEAR).byId.get(b.id)?.coordinate).toEqual(b.coordinate);
   });
 

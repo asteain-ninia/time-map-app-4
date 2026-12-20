@@ -50,6 +50,8 @@ import { RING_KIND, type Shape } from '../domain/ring';
 import { validateCandidate } from '../domain/ring-edit/index';
 import { RING_VIOLATION, type RingViolation } from '../domain/ring-hierarchy';
 import { getCalendar, type Calendar } from '../domain/time/calendar';
+import { sameSnapMark, type SnapMark } from '../domain/snap-mark';
+import { compare as compareTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { getVertex, type VertexStore } from '../domain/vertex';
 
@@ -438,6 +440,7 @@ function sameLineCoordinates(a: LineFeature, aStore: VertexStore, b: LineFeature
 /** 古い傷は残せるが、別の辺が直っても新しくつぶれた辺は通さない。 */
 function lineEdgeIntroduced(
   line: LineFeature, store: VertexStore, history: FeatureHistory | undefined, at: TimePoint, calendar: Calendar,
+  snaps: readonly SnapMark[],
 ): boolean {
   let oldCounts: Map<string, number> | undefined;
   for (const edge of collapsedLineEdges(line, store)) {
@@ -451,8 +454,15 @@ function lineEdgeIntroduced(
           if (sameLineCoordinates(old, snapshot.vertices, line, store)) return false;
           const baseline = collapsedEdgesAfterRemovingVertices(old, snapshot.vertices, line, store) ??
             collapsedLineEdges(old, snapshot.vertices);
+          // 吸着で線の並びがそのまま付け替わったときだけ、同じ頂点を続けて引く古い辺を引き継ぐ。
+          const snap = snaps.find(({ from, to, at: snappedAt }) =>
+            from !== to && old.vertexIds.includes(from) && compareTime(snappedAt, at, calendar) <= 0 &&
+            old.vertexIds.length === line.vertexIds.length &&
+            old.vertexIds.every((id, i) => line.vertexIds[i] === (id === from ? to : id)));
           for (const key of baseline) {
-            oldCounts.set(key, (oldCounts.get(key) ?? 0) + 1);
+            const carried = snap !== undefined && key === lineEdgeKey(snap.from, snap.from)
+              ? lineEdgeKey(snap.to, snap.to) : key;
+            oldCounts.set(carried, (oldCounts.get(carried) ?? 0) + 1);
           }
         }
       }
@@ -494,6 +504,11 @@ function shapeViolationsIntroduced(
 ): RingHierarchyGateViolation[] {
   if (before === after) return [];
   const calendar = getCalendar(after.settings.calendarId);
+  const previousSnaps = includeLines && before.snapMarks !== after.snapMarks
+    ? new Set(before.snapMarks) : undefined;
+  const snaps = previousSnaps === undefined ? [] :
+    (after.snapMarks ?? []).filter((mark) => mark.trackedBefore === undefined && !previousSnaps.has(mark) &&
+      !(before.snapMarks ?? []).some((old) => sameSnapMark(old, mark, calendar)));
   const trialById = intervalTrial === undefined ? undefined : new Map(intervalTrial.histories.map((h) => [h.featureId, h]));
 
   const out: RingHierarchyGateViolation[] = [];
@@ -502,7 +517,7 @@ function shapeViolationsIntroduced(
     const { features, vertices } = entry.anchor.snapshot;
     for (const feature of features) {
       if (!isLeaf(feature)) {
-        if (includeLines && feature.kind === FEATURE_KIND.Line && lineEdgeIntroduced(feature, vertices, priorHistory, at, calendar)) {
+        if (includeLines && feature.kind === FEATURE_KIND.Line && lineEdgeIntroduced(feature, vertices, priorHistory, at, calendar, snaps)) {
           out.push(gateViolation(feature, at, [], RING_BREAK.LineZeroLengthEdge, after.histories, calendar));
         }
         continue;
