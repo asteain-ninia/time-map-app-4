@@ -7,8 +7,8 @@
 // 「成功も失敗も映す唯一の常設の場所」になっていない）。
 //
 // **語彙の混在をここで解く**（開発ガイド §5.51 / 現状.md B7）。`Command.label` は
-// 「人が読める名前」と称しているが、実際にはドメイン側の 4 か所が日本語
-// （「所属変更」「地物の削除」「自動配色」「結合」）、UI 側の 5 か所が内部の英語
+// 「人が読める名前」と称しているが、実際にはドメイン側の 2 か所が日本語
+// （「地物の削除」「自動配色」）、UI 側の 5 か所が内部の英語
 // （`edit` / `delete` / `interval` / `palette` / `unshare`）である。**混ざったまま画面に
 // 出すと、たまたま日本語の経路だけ試して「大丈夫」と判断してしまう**（実機に
 // 「元に戻せます: edit」と出た）。呼び出し元をいま全部書き換えるのは全コミット経路に
@@ -139,11 +139,9 @@ const COMMAND_LABEL_JA: Readonly<Record<string, string>> = {
   [UI_COMMAND_LABEL.FeatureMove]: COMMAND_LABEL_TEXT.featureMove,
   [UI_COMMAND_LABEL.VertexAdd]: COMMAND_LABEL_TEXT.vertexAdd,
   [UI_COMMAND_LABEL.VertexDelete]: COMMAND_LABEL_TEXT.vertexDelete,
-  // --- ドメイン側が日本語を入れている 4 か所（そのまま通すが、表に載せて所在を示す） ---
-  所属変更: COMMAND_LABEL_TEXT.domainAffiliation,
+  // --- ドメイン側が日本語を入れている 2 か所（そのまま通すが、表に載せて所在を示す） ---
   地物の削除: COMMAND_LABEL_TEXT.domainDeleteFeature,
   自動配色: COMMAND_LABEL_TEXT.domainRecolor,
-  結合: COMMAND_LABEL_TEXT.domainMerge,
 };
 
 /** 表に無い label のときに出す、粗いが日本語の言い方。 */

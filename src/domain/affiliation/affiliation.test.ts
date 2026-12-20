@@ -42,7 +42,6 @@ import {
   type BuildProposalOptions,
 } from './proposal';
 import { MOVED_TARGET_DROP, planMovedTargets } from './moved-targets';
-import { createAffiliationCommand } from './command';
 
 import { asAggregate, directChildIds, leafDescendantIds } from '../hierarchy/forest';
 import { referencesInAnchor } from '../deletion/eligibility';
@@ -653,19 +652,6 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     expect(p.deletedIds).toContain(fid('A'));
     expect(p.deletedIds).toContain(fid('grand'));
     expect(p.nextFeatures.map((f) => f.id)).toEqual([fid('c')]);
-  });
-
-  it('単一アンドゥ単位コマンド: 1回の undo で全復元、redo で ID 再採番なし', () => {
-    const baseline = [agg('A'), agg('B'), leaf('child', 'child', 0, 100, 'A')];
-    const r = buildAffiliationProposal(baseline, fid('child'), parentExisting(fid('B')), opts());
-    const p = expectProposal(r);
-    const cmd = createAffiliationCommand(baseline, p);
-    const afterExec = cmd.execute(baseline);
-    expect(parentOf(afterExec.state, 'child')).toBe(fid('B'));
-    const afterUndo = cmd.undo(afterExec.state);
-    expect(parentOf(afterUndo.state, 'child')).toBe(fid('A')); // 全復元。
-    const afterRedo = cmd.redo(afterUndo.state);
-    expect(afterRedo.state).toBe(p.nextFeatures); // 同一参照 = 再採番なし。
   });
 
   it('確定後の状態が U08 の全不変条件を満たす', () => {

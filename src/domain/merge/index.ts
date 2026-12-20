@@ -62,13 +62,6 @@ export {
 } from './proposal';
 
 export {
-  type MergeState,
-  MERGE_COMMAND_KIND,
-  MERGE_COMMAND_LABEL,
-  createMergeCommand,
-} from './command';
-
-export {
   MSG_MERGE_TOO_FEW,
   MSG_MERGE_NOT_PRESENT,
   MSG_MERGE_VERTICAL,
