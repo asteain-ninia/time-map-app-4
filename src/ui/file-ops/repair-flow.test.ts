@@ -149,7 +149,7 @@ describe('applyChosenRepairs (教訓 5.22 / 受け入れ基準 3)', () => {
 describe('applyChosenRepairs — a repair that manufactures a NEW inconsistency is not Applied', () => {
   function aggregateWithMissingVertexChild(): DomainProject {
     const child = squareLeaf('bh-child', '子', 0, 0);
-    const childFeature = { ...child.feature, parentId: asFeatureId('bh-agg') } as Feature;
+    const childFeature: Feature = { ...child.feature, parentId: asFeatureId('bh-agg') };
     const agg = createAggregateFeature(
       asFeatureId('bh-agg'),
       createBasicAttributes('連邦', 0, 100),
