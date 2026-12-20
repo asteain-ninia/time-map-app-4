@@ -498,16 +498,16 @@ function citingFeature(snapshot: AnchorSnapshotOf, id: VertexId): Feature | unde
   return snapshot.features.find((f) => referencedVertexIds(f).includes(id)) ?? snapshot.features[0];
 }
 
-/** `at` に効いている `histories` の錨のどれか 2 つが、`id` の頂点を別の座標で持っているか。 */
+/** `at` に効いている `histories` の錨のうち、持ち主がその年に存在する（`existingOwners`）どれか 2 つが、`id` の頂点を別の座標で持っているか。 */
 function divergesAt(
   histories: readonly FeatureHistory[],
   at: TimePoint,
   id: VertexId,
-  existingOwners?: ReadonlySet<FeatureId>,
+  existingOwners: ReadonlySet<FeatureId>,
 ): boolean {
   let first: Vertex | undefined;
   for (const history of histories) {
-    if (existingOwners !== undefined && !existingOwners.has(history.featureId)) continue;
+    if (!existingOwners.has(history.featureId)) continue;
     const r = resolveAt(history.series, at, calendar);
     if (r.kind !== 'present') continue;
     const body = getVertex(r.entry.anchor.snapshot.vertices, id);
@@ -650,12 +650,11 @@ function vertexDivergencesIntroduced(
         if (other === mine) continue;
         const ids = differingIds(mine, other);
         if (ids.length === 0) continue;
-        // 普通の編集や記録上の食い違いが無い年には、全体の存在断面を作らない。
-        if (domainParents.size > 0) {
-          existingResultOwners ??= existingOwnersOf(result);
-          if (!existingResultOwners.has(current.ownerId) || !existingResultOwners.has(peer.ownerId)) continue;
-          existingCommittedOwners ??= existingOwnersOf(committed);
-        }
+        // その年に存在する持ち主どうしだけを比べる（開くときの検査と同じ範囲。`existence.ts` の決まり 5）。存在の断面は、
+        // 頂点の違う組が見つかった年にだけ作る（普通の編集や記録上の食い違いが無い年には作らない）。
+        existingResultOwners ??= existingOwnersOf(result);
+        if (!existingResultOwners.has(current.ownerId) || !existingResultOwners.has(peer.ownerId)) continue;
+        existingCommittedOwners ??= existingOwnersOf(committed);
         for (const id of ids) {
           if (divergesAt(relevant.committed, at, id, existingCommittedOwners)) continue;
           const part = citingFeature(mine, id);

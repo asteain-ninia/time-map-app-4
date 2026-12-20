@@ -975,6 +975,22 @@ describe('B398: さらに上の集約地物も実際に消える場合だけ知�
 
 describe('B410: 存在しない直轄領と共有頂点の存続期間の編集', () => {
   const q = 'shared';
+  it('直轄領が無くても、その年に存在しない集約地物の錨に残った頂点とは比べない（開くときの検査と同じ範囲。壊れた材料）', () => {
+    // B は 1500〜2500 年の集約地物の記録で、下位領域 F は 2000 年まで。2000〜2500 年の B は存在しない。B の錨に頂点 q が
+    // 残っている（作る所はどれも pruneVertexStore を通すので、アプリでは作れない形）。C は 2600 年から q を別の座標で引く。
+    const cIds = ['c0', 'c1', 'q', 'c3'];
+    const root = project([
+      history('B', [{ year: 1500, end: 2500, features: [aggregate('B', ['F'])], vertices: [createVertex(asVertexId('q'), { lon: 10, lat: 10 })] }]),
+      history('F', [{ year: 1500, end: 2000, features: [leaf('F', ids4('f'), 'B')], vertices: bodies('f', box(100, 110, 0, 10)) }]),
+      history('C', [{ year: 2600, features: [leaf('C', cIds)], vertices: bodies('c', [[0, 0], [10, 0], [11, 11], [0, 10]], cIds) }]),
+    ]);
+    const intent = buildChangeStartIntent(asFeatureId('C'), anchorOf('C', 2600), timePointYear(2300));
+    // 開くときの検査は、2300 年の B は存在しないので、その錨の頂点を出さず、食い違いを言わない。
+    expect(loadIssues(builtOnly(root, intent))).not.toContain(INCONSISTENCY.VertexCoordinateDivergence);
+    const { result } = started(root, intent);
+    expect(result.status === PROCESS_STATUS.Rejected ? intervalRejectionText(result, intent.op) : result.status).toBe(PROCESS_STATUS.Committed);
+  });
+
   function witness(ending: boolean, visibility: 'absent' | 'present' | 'returns' = 'absent'): DomainRoot {
     const d = createLeafFeature(
       asFeatureId('D'), createBasicAttributes('Dの名', 0, 9999), COLOR,
