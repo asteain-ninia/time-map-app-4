@@ -3185,3 +3185,43 @@ it('B413: 同じ道具を構え直すために一度外すときは、持ち替�
   expect(app.text('statusbar-result')).toBe(result);
   expect(app.store.getState().domain).toBe(before);
 });
+
+it.each(['widen', 'discard'] as const)('B417: 設定で打ちかけの時点が範囲から外れる: %s', async (resolution) => {
+  const { PROJECT_FIELD_STRINGS } = await import('./settings/strings');
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await draftName(app);
+  const setMax = async (year: number): Promise<void> => {
+    await app.click('menu-tools');
+    const command = screen.getByTestId('menu-items-tools').querySelector('[data-command="tools.settings"]');
+    expect(command).not.toBeNull();
+    act(() => { fireEvent.click(command!); });
+    await app.flush();
+    await app.click('settings-tab-project');
+    act(() => { fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMaxYear),
+      { target: { value: String(year) } }); });
+    await app.click('settings-save');
+  };
+
+  const boundary = 1100;
+  await setMax(boundary);
+  const afterClamp = app.store.getState().domain;
+  expect(app.store.getState().currentTime).toEqual(timePointYear(boundary));
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  expect(screen.getByTestId('draft-discard-keep')).toBeDisabled();
+  expect(app.text('draft-discard-keep-reason')).toBe(PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline);
+  if (resolution === 'widen') {
+    await setMax(1150);
+    expect(screen.getByTestId('draft-discard-keep')).toBeEnabled();
+    expect(app.has('draft-discard-keep-reason')).toBe(false);
+    await app.click('draft-discard-keep');
+    expect(app.store.getState().currentTime).toEqual(timePointYear(1150));
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  } else {
+    await app.click('draft-discard-drop');
+    expect(app.store.getState().currentTime).toEqual(timePointYear(boundary));
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).not.toHaveValue('編集中');
+  }
+  expect(app.has('draft-discard-confirm')).toBe(false);
+  expect(app.store.getState().domain.histories).toBe(afterClamp.histories);
+});

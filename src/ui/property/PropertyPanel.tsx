@@ -68,7 +68,7 @@ import { carriedAttributesOf, carryForwardTargets, nextDivergingEntry } from '..
 import { canEdit } from '../shell/permissions';
 import type { SessionStore } from '../state/store';
 import { TIME_CHANGE_SOURCE } from '../state/store';
-import { formatTimePoint, formatYear } from '../timeline/time-display';
+import { clampToRange, formatTimePoint, formatYear } from '../timeline/time-display';
 
 import { DELETE_TARGET_KIND } from '../../domain/deletion';
 
@@ -314,6 +314,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const vertexIds = useStore(store, (s) => s.selection.vertexIds);
   const mode = useStore(store, (s) => s.mode);
   const currentTime = useStore(store, (s) => s.currentTime);
+  const timelineMin = useStore(store, (s) => s.timelineMin);
+  const timelineMax = useStore(store, (s) => s.timelineMax);
   // The committed domain root (F1). Subscribed here so the panel re-renders on a
   // committed-domain swap AND so the memos below can key on it — an edit swaps the
   // root but leaves the selection + the current time unchanged, and the production
@@ -809,7 +811,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         : feature === null &&
           pendingDiscard.featureId === targetFeatureId &&
           compareNormalizedTime(pendingDiscard.time, currentTime, calendar) === 0;
-  const keepUnavailableReason = keepUnavailable ? PROPERTY_STRINGS.draftDiscardKeepUnavailable : null;
+  const originOutsideTimeline = pendingDiscard !== null &&
+    clampToRange(pendingDiscard.time, timelineMin, timelineMax, calendar) !== pendingDiscard.time;
+  const keepUnavailableReason = keepUnavailable
+    ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
+    : originOutsideTimeline ? PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline : null;
 
   /** 打ちかけを続けるために、打っていた場所へ戻る。 */
   const returnToDraftOrigin = useCallback(() => {
