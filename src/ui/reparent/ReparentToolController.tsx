@@ -236,6 +236,8 @@ export interface ReparentToolControllerProps<S> {
   readonly reusedDirectDomainName?:
     | ((ownerId: FeatureId, targetIds: readonly FeatureId[]) => string | undefined)
     | undefined;
+  /** その年の候補に居ない地物の名前を記録から引く（B432。ホストが根から作って渡す）。 */
+  readonly recordedNameOf?: ((featureId: FeatureId) => string | undefined) | undefined;
 }
 
 const NOOP_COMMITTED = (): void => {
@@ -828,6 +830,7 @@ export function ReparentToolController<S>(
           {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
           {...(props.cycleNotice ? { cycleNotice: props.cycleNotice } : {})}
           {...(props.reusedDirectDomainName ? { reusedDirectDomainName: props.reusedDirectDomainName } : {})}
+          {...(props.recordedNameOf ? { recordedNameOf: props.recordedNameOf } : {})}
           features={resolveFeatures()}
           recordedFeatures={resolveRecordedFeatures?.()}
           plan={reparent.plan}

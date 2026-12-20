@@ -209,3 +209,29 @@ describe('読み込みの検査: 点情報がほかの地物と頂点を共有�
     expect(summary(root)).toEqual([]);
   });
 });
+
+describe('読み込みの検査: 共有頂点の行の名前は記録から引く決まりの 1 本', () => {
+  it('改名があれば改名後の名前、名前のある記録が無ければ id', () => {
+    const road: readonly Corner[] = [['a2', 10, 10], ['r1', 20, 20]];
+    const areaHistory: FeatureHistory = {
+      featureId: asFeatureId('A'),
+      series: normalizeSeries(
+        [
+          createAnchorEntry(
+            createAnchor(asAnchorId('A-0'), createAnchorSnapshot([area('A', '旧名', SQUARE)], createVertexStore(bodies(SQUARE)))),
+            timePointYear(0),
+            timePointYear(100),
+          ),
+          createAnchorEntry(
+            createAnchor(asAnchorId('A-100'), createAnchorSnapshot([area('A', '新名', SQUARE)], createVertexStore(bodies(SQUARE)))),
+            timePointYear(100),
+            null,
+          ),
+        ],
+        CAL,
+      ),
+    };
+    const root = project([areaHistory, standing('R', line('R', '', road), road)]);
+    expect(summary(root)).toEqual([`${KIND}:${D.LineArea}:R,A:R,新名`]);
+  });
+});
