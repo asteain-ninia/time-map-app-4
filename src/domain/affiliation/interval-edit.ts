@@ -136,10 +136,10 @@ export function insideAny(t: TimePoint, intervals: readonly TimeInterval[], cale
 
 /**
  * 系列を時刻 `t` で 2 つに割る（`t` に効いている錨が `t` より前に始まっていて、`shouldSplit` が真のときだけ）。
- * 後ろの片は前の片の写しで、**前の片の終わりを引き継ぐ**（`applyPastEdit` の挿入は終わりを
- * 引き継がないので、終わりのある錨を割ると後ろの片が永遠に続いてしまう ―― ここでは使わない）。
- * 集約地物の空の区間を末端地物にする処理（`aggregate-leaf-period.ts`）も、区間の境をこれで割る。
- * 割らなければ同じ系列を返す。
+ * 後ろの片は前の片の写しで、**前の片の終わりを引き継ぐ**（終わりのある錨を割っても、後ろの片がその終わりより
+ * 先へ続かない）。錨を同じ中身のまま割る所はどこもこれを使う（集約地物の空の区間を末端地物にする処理
+ * `aggregate-leaf-period.ts`、競合の解決で削りを止める年 `ui/consistency-binding.ts` など。開発ガイド §5.44）。
+ * 時刻が暦に無いかは確かめない（呼び手は記録や検出から取った時刻を渡す）。割らなければ同じ系列を返す。
  */
 export function splitSeriesAt(
   series: AnchorSeries,
@@ -1357,11 +1357,27 @@ function coreEdit(
   return { ok: true, value: { histories: base, promoted, lost, touchedParents: parents, restored, extended, gained } };
 }
 
-/** `a` と `b` で系列が入れ替わった・増えた・消えた地物（触らなかった系列は同じ参照のまま返る）。 */
-function replacedHistoryIds(a: readonly FeatureHistory[], b: readonly FeatureHistory[]): readonly FeatureId[] {
-  const inA = new Set(a);
-  const inB = new Set(b);
-  return [...new Set([...b.filter((h) => !inA.has(h)), ...a.filter((h) => !inB.has(h))].map((h) => h.featureId))];
+/**
+ * 編集の前 `before` と後 `after` で入れ替わった・増えた・消えた系列（**参照で比べる**。編集が触らなかった系列は同じ参照の
+ * まま返る）。`after` にあって `before` に無い系列、続いて `before` にあって `after` に無い系列の順。編集の前後の系列を
+ * 比べる所はどこもこれを使う（開発ガイド §5.44）。持ち主の id で引いて比べると、同じ地物の系列が 2 本ある記録で、
+ * 触っていない系列まで入れ替わったと数える。
+ */
+export function changedHistories(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+): readonly FeatureHistory[] {
+  const inBefore = new Set(before);
+  const inAfter = new Set(after);
+  return [...after.filter((h) => !inBefore.has(h)), ...before.filter((h) => !inAfter.has(h))];
+}
+
+/** {@link changedHistories} の系列の持ち主（重なりなし。並びは同じ）。 */
+export function changedHistoryIds(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+): readonly FeatureId[] {
+  return [...new Set(changedHistories(before, after).map((h) => h.featureId))];
 }
 
 /** {@link editFeatureInterval} の任意の入力。 */
@@ -1513,7 +1529,7 @@ export function editFeatureInterval(
     // **すぐ前と中身が同じになった歴史の錨を消す**（仮決定 64。`absorb-repeated-anchors.ts`）。土地を返す・作り替える段が
     // 割った片も、編集の前からあった歴史の錨も、最後の記録と編集の前の記録を比べてここでまとめて見る。
     histories: finalHistories,
-    landRewritten: replacedHistoryIds(settled, leafParents.histories),
+    landRewritten: changedHistoryIds(settled, leafParents.histories),
     promoted: first.value.promoted,
     lost: first.value.lost,
     // 一緒に終わるのは、編集した地物のほかの集約地物だけ（編集した地物自身が下位領域を全部失って居なくなる区間は、

@@ -617,6 +617,36 @@ describe('resolveAt vs normalizeSeries on duplicate starts (bughunt2 parity)', (
   });
 });
 
+describe('applyPastEdit on duplicate starts: 書き換えの土台は resolveAt と同じ後ろの錨', () => {
+  // 同じ年に始まる錨が 2 つある系列（INV-1 の破れ。開くときの検査が「時間の矛盾」にする壊れた記録）。その年に
+  // 見えている錨（resolveAt）・修復で残る錨（normalizeSeries）は後ろの錨なので、書き換えもそれを土台にする。
+  it('makeAnchor に後ろの錨を渡し、その錨を書き換えて残す', () => {
+    const a = entry(1, 100, null);
+    const b = entry(2, 100, null);
+    const raw: AnchorSeries = { entries: [a, b] };
+    expect(present(resolveAt(raw, timePointYear(100), cal)).anchor.id).toBe(b.anchor.id);
+
+    const seen: Resolution[] = [];
+    const editedSnapshot = makeSnapshot(99);
+    const edited = applyPastEdit(
+      raw,
+      timePointYear(100),
+      (effective) => {
+        seen.push(effective);
+        return createAnchor(asAnchorId('a-new'), editedSnapshot);
+      },
+      cal,
+    );
+
+    expect(seen).toHaveLength(1);
+    expect(present(seen[0]!).anchor.id).toBe(b.anchor.id);
+    expect(edited.entries).toHaveLength(1);
+    expect(edited.entries[0]!.anchor.id).toBe(b.anchor.id);
+    expect(edited.entries[0]!.anchor.snapshot).toEqual(editedSnapshot);
+    expect(validateSeries(edited, cal).ok).toBe(true);
+  });
+});
+
 describe('deleteAnchor (AC-3, INV-5, §9.2 pair concept)', () => {
   it('deletes a middle anchor and opens a valid gap', () => {
     const s = series(entry(1, 100, 150), entry(2, 200, 250), entry(3, 300, null));

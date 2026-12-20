@@ -533,9 +533,10 @@ function featureAt(
 // --- split / drill: 形を変える地物の自分の歴史 ---------------------------------
 
 /**
- * 分割・穴あけで形を変える地物 `featureId` の **自分の歴史** の、`at` の錨だけを `reshape` で書き換えた歴史の並び
- * （B58-4b。記録の置き場は自分の歴史の錨の 1 通り。技術方針 §6.15）。`pool` は確定の頂点の体の全部で、書いた錨には
- * その錨の地物が引くものだけを残す。純粋。
+ * 分割・穴あけ・競合の解決の削りで形を変える地物 `featureId` の **自分の歴史** の、`at` の錨だけを `reshape` で書き換えた
+ * 歴史の並び（B58-4b。記録の置き場は自分の歴史の錨の 1 通り。技術方針 §6.15）。`at` に始まる錨があればその錨を、無ければ
+ * `at` に効いている錨の写しを挿して書く（`applyPastEdit`。前の年の形は変えない。FR-55）。`pool` は確定の頂点の体の全部で、
+ * 書いた錨にはその錨の地物が引くものだけを残す。純粋。
  *
  * - `at` に `featureId` が居なければ undefined（何も書かない）。確定の口（`applyProposal`）は時刻の関門
  *   （`ui/consistency-binding.ts` の `checkTimeOverExisting`）より前に試しの確定を作るので、その年に居ない地物を
@@ -544,7 +545,7 @@ function featureAt(
  * - 書く先は {@link findHistoryContainingIn} が引く `featureId` 自身の歴史だけ。ファイルを開くときに記録は自分の歴史の
  *   錨へ揃い、どの確定もほかの地物の歴史の錨へ書かない（`ui/own-series-after-commits.property.test.tsx`）。
  */
-function reshapeInOwnHistory(
+export function reshapeInOwnHistory(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
   at: TimePoint,
