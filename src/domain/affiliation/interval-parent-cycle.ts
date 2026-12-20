@@ -24,7 +24,7 @@
 import { effectiveEnd } from '../anchor-series';
 import { featureDisplayName } from '../feature';
 import { existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
-import type { FeatureId } from '../ids';
+import { idToString, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -88,7 +88,10 @@ export function parentCycleByIntervalEdit(
       const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, starts, index);
       if (at === null) continue;
       const parent = featureRecordAtIn(after, parentId, at, calendar);
-      return { at, parentId, parentName: parent === undefined ? '' : featureDisplayName(parent) };
+      // 輪の判定は記録の指す親をたどるので、上位領域がその年に自分の記録を持たないことがある
+      // （終わった上位領域を指したままの記録など）。そのとき名前を空にせず id を出す（B432 と同じ形。
+      // 名前の無い地物で `featureDisplayName` が id へ落とす決まり、教訓 5.30）。
+      return { at, parentId, parentName: parent === undefined ? idToString(parentId) : featureDisplayName(parent) };
     }
   }
   return null;
