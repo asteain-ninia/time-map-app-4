@@ -332,7 +332,8 @@ function resolveRing(
 /**
  * Longitude-unwrap an OPEN sequence of preview points into a continuous run,
  * delegating to U04's single ±360° turn-counting source (`unwrapLonSequence`) — the
- * SAME helper the committed line path uses (committed-features.ts:292). Latitude is
+ * SAME helper the committed line path uses (unwrapLonSequence in
+ * computeCommittedFeatures, committed-features.ts). Latitude is
  * copied verbatim (never wrapped). Pure: a fresh array.
  */
 function unwrapLonPoints(

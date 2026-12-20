@@ -453,9 +453,9 @@ describe('buildFeatureMovePreviewPrimitives（「動かす」の下書き。裁�
 describe('buildEditPreviewPrimitives (Fix C #4 — seam-crossing preview outline unwrap)', () => {
   it('unwraps a seam-crossing LINE preview to a continuous run [179,181] (parity with committed)', () => {
     // A line whose two vertices straddle the antimeridian (lon 179 / lon -179): the
-    // committed draw unwraps them to [179, 181] (committed-features.ts:292 via
-    // unwrapLonSequence) so the polyline is one 2° segment. The live-drag PREVIEW
-    // outline must match — not trace 358° the long way round.
+    // committed draw unwraps them to [179, 181] (unwrapLonSequence in
+    // computeCommittedFeatures, committed-features.ts) so the polyline is one
+    // 2° segment. The live-drag PREVIEW outline must match — not trace 358° the long way round.
     const va = createVertex(asVertexId('sl-a'), createCoordinate(179, 0));
     const vb = createVertex(asVertexId('sl-b'), createCoordinate(-179, 0));
     const line = createLineFeature(

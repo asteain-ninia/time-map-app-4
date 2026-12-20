@@ -338,8 +338,8 @@ export interface EditDeletePorts<S> {
    * `clearVertexOwner` (survive only) is the vertex-owner whose selection MUST be
    * cleared once the conflict commit lands: the deleted vertex ids cannot be pruned by
    * reresolve (makeCommand reports deletion at feature-history level, so `result.deleted`
-   * never lists a vertex id — reresolve.ts:83-88), so the host stashes this owner on the
-   * paused conflict and clears it in the SAME order the DIRECT commit does
+   * never lists a vertex id — reresolveAfterStructureChange の Step 1), so the
+   * host stashes this owner on the paused conflict and clears it in the SAME order the DIRECT commit does
    * (recordCommit → clearVertexSelection), keeping the feature active. Omitted for a
    * below-threshold delete (no surviving feature — the deleted feature id drops on its own).
    */

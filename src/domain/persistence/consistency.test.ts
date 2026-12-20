@@ -65,8 +65,8 @@ describe('integrity — clean project (受け入れ基準6, 過剰検出なし)'
   });
 
   it('詳細文書 (FR-98) is never consulted — changing it leaves the report unchanged', () => {
-    // Regression (kindLabel FR-40 と同型, hierarchy/validate.ts:34 の規律): the
-    // document is display-only data with NO bearing on any consistency check.
+    // Regression (kindLabel FR-40 と同型, hierarchy/validate.ts 冒頭注記の
+    // kindLabel を参照しない規律): the document is display-only data with NO bearing on any consistency check.
     // Attach a document to EVERY feature in every snapshot of a clean project and
     // require the report to stay identical (still clean, nothing detected).
     const before = checkConsistency(richValidProject(), CAL);

@@ -401,7 +401,7 @@ describe('HB4-2 fix-forward (敵対レビュー #1/#2/#3): 連動地物は内外
   });
 
   // #3 — constrainSlide は「start は候補の外側」を前提に最終フォールバック `pos = start` を
-  // 置いている(slide.ts:585-591 / 626-630)。呼び出し側が渡す candidates がその前提を破ると
+  // 置いている(slide.ts の constrainSlide 後段の最終フォールバック注記)。呼び出し側が渡す candidates がその前提を破ると
   // ドラッグ全体が押下点で凍結する。`session.start` は updateDrag で更新されない(押下点に固定)
   // ので、1フレームのグリッチではなくジェスチャ終了までの固着になる。
   // ⇒ 近傍クエリの不変条件として「どの候補ポリゴンも start を strictly inside に含まない」を固定する。
