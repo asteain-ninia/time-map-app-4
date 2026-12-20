@@ -9,7 +9,7 @@ import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { idToString, type FeatureId, type VertexId } from '../ids';
-import { FEATURE_KIND, pruneVertexStore, visibleFeatureName, type Feature } from '../feature';
+import { FEATURE_KIND, featureDisplayName, pruneVertexStore, type Feature } from '../feature';
 import { createVertexStore, type Vertex } from '../vertex';
 import type { EditProposal } from '../consistency/types';
 import { MSG_MERGE_OPERATION_NAME } from '../merge/messages';
@@ -458,9 +458,9 @@ export function applyMergeProposal(
   return withHistories(root, scrubReferencesToVanished(root.histories, histories));
 }
 
-/** どの段で所属の輪を見つけても、同じ置き場の名前と最初の時刻を案内する。輪になる年に居て
- * 名前が無ければ id、その年に居なければ記録から引いて所有者が付けた名前を出す
- * （B432・仮決定 74）。 */
+/** どの段で所属の輪を見つけても、同じ置き場の名前と最初の時刻を案内する。確定の年に居る
+ * 地物はその年の呼び方（名前が無ければ id）だけで呼び、輪になる年の名前へ進まない。
+ * 確定の年に居なければ記録から引いて所有者が付けた名前を出す（B432・仮決定 74）。 */
 function refuseMergeParentCycle(
   histories: readonly FeatureHistory[],
   destinationId: FeatureId,
@@ -470,9 +470,9 @@ function refuseMergeParentCycle(
 ): never {
   throw new MergeParentCycleError(
     destinationId,
-    (parent === undefined ? null : visibleFeatureName(parent)) ??
-      featureDisplayNameIn(histories, destinationId, cycleAt, calendar) ??
-      idToString(destinationId),
+    parent !== undefined
+      ? featureDisplayName(parent)
+      : (featureDisplayNameIn(histories, destinationId, cycleAt, calendar) ?? idToString(destinationId)),
     cycleAt,
   );
 }

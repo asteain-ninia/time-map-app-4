@@ -140,4 +140,56 @@ describe('名前の無い地物の予告（仮決定 74）', () => {
     );
     expect(lines).toEqual(['自動で消える「D」は、2000年から再び現れます。']);
   });
+
+  it('見ている年に名前が無く、輪になる年に名前がある行き先も id で言う（後の年の名前へ進まない）', () => {
+    const histories = [
+      aggHistory('T', aggregate('T', ['C'])),
+      history('C', [[1000, leafTile('C', 0, 0, 10, 10, 'T')]]),
+      {
+        featureId: fid('D'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('anc-D-0', [nameless(leafTile('D', 20, 0, 10, 10).feature)], []), Y(1000), null),
+            createAnchorEntry(anchorOf('anc-D-1', [leafTile('D', 20, 0, 10, 10, 'T').feature], []), Y(1500), null),
+          ],
+        },
+      },
+    ];
+    const features = [
+      aggregate('T', ['C']),
+      leafTile('C', 0, 0, 10, 10, 'T').feature,
+      nameless(leafTile('D', 20, 0, 10, 10).feature),
+    ];
+    const line = reparentCycleNotice(
+      histories,
+      features,
+      [fid('T')],
+      { kind: CARRY_DESTINATION.Existing, parentId: fid('D') },
+      Y(1000),
+      calendar,
+    );
+    expect(line).toContain('「D」');
+    expect(line).not.toContain('leaf-D');
+  });
+
+  it('見ている年に名前が無く、再び現れる年に名前がある集約地物も id で言う', () => {
+    const histories: FeatureHistory[] = [
+      {
+        featureId: fid('D'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('anc-D-0', [nameless(leafTile('D', 20, 0, 10, 10).feature)], []), Y(1000), null),
+            createAnchorEntry(anchorOf('anc-D-1', [leafTile('D', 20, 0, 10, 10).feature], []), Y(2000), null),
+          ],
+        },
+      },
+    ];
+    const lines = emptiedReturnLines(
+      histories,
+      [{ featureId: fid('D'), emptiedAtStart: true, lost: [], returnsAt: Y(2000) }],
+      [nameless(leafTile('D', 20, 0, 10, 10).feature)],
+      calendar,
+    );
+    expect(lines).toEqual(['自動で消える「D」は、2000年から再び現れます。']);
+  });
 });

@@ -12,7 +12,7 @@ import { idToString, type FeatureId } from '../ids';
 import {
   FEATURE_KIND,
   isDirectDomainLeaf,
-  visibleFeatureName,
+  featureDisplayName,
   type Feature,
   type LeafFeature,
 } from '../feature';
@@ -130,12 +130,13 @@ function refuseParentCycle(
   if (cycle === null) return;
   const named = (id: FeatureId): { readonly id: FeatureId; readonly name: string } => {
     const feature = featureRecordAtIn(histories, id, anchorTime, calendar);
-    // 輪になる年に居て名前が無ければ id、その年に居なければ記録から引く（B432・仮決定 74）。
-    // 予告（`carry-notice.ts`）と同じ引き方で、予告と確定の断りが同じ名前で呼ぶ。
+    // 確定の年に居る地物は、その年の呼び方（名前が無ければ id）だけで呼ぶ（B432・仮決定 74）。
+    // 輪になる年の名前へ進まない。予告（`carry-notice.ts`）と同じ引き方で、
+    // 予告と確定の断りが同じ名前で呼ぶ。記録から引くのは確定の年に居ない地物だけ。
     const name =
-      (feature === undefined ? null : visibleFeatureName(feature)) ??
-      featureDisplayNameIn(histories, id, cycle.at, calendar) ??
-      idToString(id);
+      feature !== undefined
+        ? featureDisplayName(feature)
+        : (featureDisplayNameIn(histories, id, cycle.at, calendar) ?? idToString(id));
     return { id, name };
   };
   throw new AffiliationParentCycleError(named(cycle.targetId), named(destinationId), cycle.at);

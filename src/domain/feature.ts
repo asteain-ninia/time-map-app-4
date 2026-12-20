@@ -34,7 +34,7 @@
 
 import { assertNever } from './assert-never';
 import type { BasicAttributes, ColorInfo } from './attributes';
-import { idToString, type FeatureId, type VertexId } from './ids';
+import type { FeatureId, VertexId } from './ids';
 import type { Shape } from './ring';
 import { stripInvisibleThenTrim } from './text';
 import type { Vertex, VertexStore } from './vertex';
@@ -512,19 +512,8 @@ export function createAggregateFeature(
  * labels; the invisible-char set is shared via `stripInvisibleThenTrim`.
  */
 export function featureDisplayName(feature: Feature): string {
-  return visibleFeatureName(feature) ?? idToString(feature.id);
-}
-
-/**
- * 地物の名前の欄から、画面で呼べる名前を取り出す。見えない文字を落として空になる・
- * 内部 ID と同じ（検出が名前の欄に ID を入れてくることがある）なら null（＝名前が無い）。
- * 「名前があるか」の判定はこの 1 本で、記録から名前を引く側（`editing/containing-history.ts` の
- * `featureDisplayNameIn` / `latestRecordedNames`）も修復ダイアログもここを通る（教訓 5.44）。
- */
-export function visibleFeatureName(feature: Pick<Feature, 'id' | 'attributes'>): string | null {
   const name = stripInvisibleThenTrim(feature.attributes.name);
-  if (name.length === 0 || name === idToString(feature.id)) return null;
-  return name;
+  return name.length > 0 ? name : (feature.id as unknown as string);
 }
 
 // --- Derived: top-level <=> no parent (FR-34 / FR-39) -----------------------

@@ -27,12 +27,10 @@ import type { FeatureId } from '../ids';
 
 /** 機械可読な拒否種別 (受け入れ基準 3: テスト可能なフィールド)。 */
 export const AFFILIATION_REJECT = {
-  /** 候補が対象自身。 */
+  /** 候補が対象自身、または存在しない / 同一地物。 */
   SameFeature: 'same-feature',
   /** 候補が対象の下位領域 (孫含む) — 循環参照になる。 */
   Cycle: 'cycle',
-  /** 候補（行き先）がその年の地物に居ない。 */
-  ParentMissing: 'parent-missing',
   /** 対象が対象時刻に存在しない / 解決できない。 */
   TargetMissing: 'target-missing',
   /** 直接所属変更の対象種別が不正 (集約を直接張り替えようとした等)。 */
@@ -74,7 +72,7 @@ function illegal(reason: AffiliationRejectKind): LegalityVerdict {
  * ので、存在期間の両立は別に判定しない (飾りの開始年／終了年は読まない)。
  *
  * 判定順 (FR-48):
- *   1. 同一地物 → SameFeature。候補不在 → ParentMissing。対象不在 → TargetMissing。
+ *   1. 同一地物 / 候補不在 → SameFeature。
  *   2. 候補が対象の下位領域 (循環安全に列挙) → Cycle。対象の上位領域は除外しない
  *      (直轄化のため候補に含む＝教訓 5.25)。
  *
@@ -94,7 +92,7 @@ export function isLegalNewParent(
   const target = forest.byId.get(targetId);
   const candidate = forest.byId.get(candidateId);
   if (target === undefined) return illegal(AFFILIATION_REJECT.TargetMissing);
-  if (candidate === undefined) return illegal(AFFILIATION_REJECT.ParentMissing);
+  if (candidate === undefined) return illegal(AFFILIATION_REJECT.SameFeature);
 
   // 種別制限: 新上位領域は面積を持てる種別 (末端面=leaf / 集約=aggregate) に限る。
   // 点情報・線情報は面積 (元形状) を持たないため、子を持つと「親領域=下位領域の和」

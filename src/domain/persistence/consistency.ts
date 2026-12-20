@@ -72,7 +72,6 @@ import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../
 import { quantizedEqual } from '../geometry/index';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { guestIdsOf, isOrphanHistory } from '../affiliation/own-series';
-import { featureDisplayNameIn, latestRecordedNames } from '../editing/containing-history';
 import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
 import { detectUnsharedSeams, UNSHARED_SEAM_DETAIL } from './consistency-seams';
 
@@ -424,16 +423,15 @@ export function neverExistingRecords(
   return out;
 }
 
-/**
- * 地物 `id` の名前。記録から引く順は {@link featureDisplayNameIn} の 1 本（名前のある記録のうち
- * 最も新しいもの。改名があれば改名後の名前で呼ぶ）。名前のある記録が無ければ id。
- */
-function recordedNameOf(
-  histories: readonly FeatureHistory[],
-  id: FeatureId,
-  calendar: Calendar,
-): string {
-  return featureDisplayNameIn(histories, id, undefined, calendar) ?? idToString(id);
+/** 地物 `id` の名前（最初に見つかった記録のもの）。 */
+function recordedNameOf(histories: readonly FeatureHistory[], id: FeatureId): string {
+  for (const h of histories) {
+    for (const e of h.series.entries) {
+      const f = e.anchor.snapshot.features.find((x) => x.id === id);
+      if (f !== undefined) return f.attributes.name;
+    }
+  }
+  return idToString(id);
 }
 
 /** {@link neverExistingRecords} を報告の行にする（年を持たない）。 */
@@ -445,7 +443,7 @@ function detectNeverExisting(
   return neverExistingRecords(histories, calendar, everPresent).map((r) => ({
     kind: r.detail === NEVER_EXISTS_DETAIL.Aggregate ? INCONSISTENCY.ShapePreservation : INCONSISTENCY.TreeTopology,
     featureIds: [r.featureId],
-    featureNames: [recordedNameOf(histories, r.featureId, calendar)],
+    featureNames: [recordedNameOf(histories, r.featureId)],
     detail: r.detail,
   }));
 }
@@ -1233,16 +1231,14 @@ function forbiddenSharingDetail(a: VertexOwnerKind, b: VertexOwnerKind): string 
 //
 // 共有頂点を作れるのは面情報どうしと線情報どうしだけ（FR-30）。それ以外の組が同じ頂点 id を
 // 引いていれば、その組を 1 件ずつ報せる（頂点ごと・年ごとには出さない。同じ組が何百の頂点・
-// 何十の錨で重なっても 1 件）。名前は、記録から引く決まりの 1 本（`latestRecordedNames`）で、
-// 名前のある記録のうち最も新しいもの。組の並びは点・線・面の順（同じ種類どうしは id の順）。
+// 何十の錨で重なっても 1 件）。名前は、その地物を最初に見た錨のもの。組の並びは点・線・面の順
+// （同じ種類どうしは id の順）。
 
-function detectForbiddenSharedVertices(
-  histories: readonly FeatureHistory[],
-  calendar: Calendar,
-): Inconsistency[] {
+function detectForbiddenSharedVertices(histories: readonly FeatureHistory[]): Inconsistency[] {
   const owners = new Map<VertexId, Map<FeatureId, VertexOwnerKind>>();
-  const names = latestRecordedNames(histories, calendar);
+  const names = new Map<FeatureId, string>();
   const note = (feature: Feature, kind: VertexOwnerKind, id: VertexId): void => {
+    if (!names.has(feature.id)) names.set(feature.id, feature.attributes.name);
     let byFeature = owners.get(id);
     if (byFeature === undefined) owners.set(id, (byFeature = new Map()));
     byFeature.set(feature.id, kind);
@@ -1322,7 +1318,7 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
   inconsistencies.push(...detectRecordsOutsideOwnSeries(project.histories));
 
   // 頂点を共有できない組（線情報と面情報、点情報とほかの地物。年をまたいで 1 組 1 件）。
-  inconsistencies.push(...detectForbiddenSharedVertices(project.histories, calendar));
+  inconsistencies.push(...detectForbiddenSharedVertices(project.histories));
 
   // どの年にも存在しない記録（年を持たない 1 行）。置き場の行の後に並べる（修復のダイアログは置き場の行を先に当てる）。
   const everPresent = featureIdsInAnyAnchor(project.histories);

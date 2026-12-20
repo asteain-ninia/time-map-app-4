@@ -19,7 +19,7 @@ import {
 } from './index';
 import { featureByIdAt, featuresAt, liveExistenceIndex } from '../live-lookup';
 import type { CascadedEnd } from '../../domain/affiliation/interval-edit';
-import { type FeatureId, asVertexId, asRingId } from '../../domain/ids';
+import { type FeatureId, asVertexId, asRingId, idToString } from '../../domain/ids';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import type { DomainRoot } from '../consistency-context';
 import {
@@ -89,7 +89,7 @@ export function cascadedImpactsOf(
     (featureId, at) => {
       const present = featureByIdAt(root, at, featureId);
       // その年に居て名前が無ければ id で呼ぶ（仮決定 74）。居なければほかの年から引く。
-      return present !== undefined ? featureDisplayName(present) : (anyYearName(featureId) ?? '');
+      return present !== undefined ? featureDisplayName(present) : (anyYearName(featureId) ?? idToString(featureId));
     },
   );
 }
@@ -596,7 +596,7 @@ export function useAnchorIntervalDispatch({
             return (
               featureDisplayNameIn(live.histories, id, at, calendar) ??
               featureDisplayNameIn(root.histories, id, at, calendar) ??
-              ''
+              idToString(id)
             );
           };
           // 終わらせた上位領域の終わりを外す・後ろへ延ばして、下位領域を元の所属へ戻した（5 回目の 1-1）。

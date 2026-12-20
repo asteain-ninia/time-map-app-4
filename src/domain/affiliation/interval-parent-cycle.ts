@@ -22,8 +22,7 @@
 // 判定は所属変更の引き継ぎ・結合の確定と同じ `firstTimeUnder` の 1 本（教訓 §5.44）。純粋。
 
 import { effectiveEnd } from '../anchor-series';
-import { visibleFeatureName } from '../feature';
-import { idToString } from '../ids';
+import { featureDisplayName } from '../feature';
 import { existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -31,7 +30,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import { featureDisplayNameIn, featureRecordAtIn, recordInSeriesAt } from '../editing/containing-history';
+import { featureRecordAtIn, recordInSeriesAt } from '../editing/containing-history';
 
 import { firstTimeUnder, recordStarts } from './parent-carry';
 
@@ -88,14 +87,8 @@ export function parentCycleByIntervalEdit(
       index ??= existenceIndexOf(after, calendar);
       const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, starts, index);
       if (at === null) continue;
-      // その年に居て名前が無ければ id、その年に自分の記録が無ければ（終わった上位領域を
-      // 指したままの記録など）所有者が付けた名前をほかの年の記録から引く（B432・仮決定 74）。
       const parent = featureRecordAtIn(after, parentId, at, calendar);
-      const parentName =
-        (parent === undefined ? null : visibleFeatureName(parent)) ??
-        featureDisplayNameIn(after, parentId, at, calendar) ??
-        idToString(parentId);
-      return { at, parentId, parentName };
+      return { at, parentId, parentName: parent === undefined ? '' : featureDisplayName(parent) };
     }
   }
   return null;

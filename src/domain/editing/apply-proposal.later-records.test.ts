@@ -1346,6 +1346,36 @@ describe('所属変更の確定は、後の年に行き先が移す地物の下�
     expect(thrown).toMatchObject({ targetName: nameOf(target), destinationName: nameOf('B'), at: y(3400) });
   });
 
+  it('確定の年に名前が無く、輪になる年に名前がある行き先は id で言う（後の年の名前へ進まない）', () => {
+    const base = union();
+    const nameless = (f: Feature): Feature => ({ ...f, attributes: { ...f.attributes, name: '' } });
+    const root = withHistories(
+      base.histories.map((h) =>
+        h.featureId !== fid('B')
+          ? h
+          : ownSeries('B', [
+              [0, nameless(aggregate('B', ['C'])), []],
+              [3400, aggregate('B', ['C'], 'X'), []],
+            ]),
+      ),
+    );
+    const r = buildAffiliationProposalForTargets(featuresAt(root, 3200), [fid('F')], parentExisting(fid('B')), {
+      idState: createIdGeneratorState(0, 0),
+      now: () => 1,
+      vertexStore: createVertexStore(verticesAt(root, 3200)),
+    });
+    expect(r.status).toBe('proposal');
+    if (r.status !== 'proposal') return;
+    let thrown: unknown;
+    try {
+      applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, y(3200)), calendar);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(AffiliationParentCycleError);
+    expect(thrown).toMatchObject({ destinationName: 'B', at: y(3400) });
+  });
+
   it('郡 X1 だけを移すなら、同じ形でも輪はできない', () => {
     const root = union();
     const { next } = reparent(root, ['X1'], parentExisting(fid('B')), 3200);

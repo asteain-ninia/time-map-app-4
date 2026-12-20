@@ -34,16 +34,15 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import {
   featureDisplayName,
-  visibleFeatureName,
   FEATURE_KIND,
   pruneVertexStore,
   type Feature,
   type LeafFeature,
 } from '../feature';
-import { idToString, type AnchorId, type FeatureId } from '../ids';
+import type { AnchorId, FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { directDomainToReuse, splitHistoryAt, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
-import { featureDisplayNameIn, featureRecordAtIn } from '../editing/containing-history';
+import { featureRecordAtIn } from '../editing/containing-history';
 import { promoteFeature } from '../promotion/promote';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -299,11 +298,7 @@ export function settleLeafParentsAfterIntervalEdit(
         code: 'parentLeafWithChildren',
         at,
         parentId,
-        // その年に居て名前が無ければ id、居なければ名前は記録から引く（B432・仮決定 74）。
-        parentName:
-          (record === undefined ? null : visibleFeatureName(record)) ??
-          featureDisplayNameIn(histories, parentId, at, calendar) ??
-          idToString(parentId),
+        parentName: record === undefined ? String(parentId) : featureDisplayName(record),
       },
     };
   }

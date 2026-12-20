@@ -289,7 +289,7 @@ interface PendingRepair {
  * その年に居て名前が無ければ id で呼び（仮決定 74）、その年に居なければ記録から引く。
  * 名前が引けないときは `undefined` を返し、文言側が id へ落とす。
  */
-function nameOfFeatureIn(
+export function nameOfFeatureIn(
   project: DomainProject,
   id: FeatureId,
   at: TimePoint | undefined,

@@ -21,12 +21,7 @@ import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
 import { mergeLaterAnchorLines } from './merge/merge-later-anchors-notice';
 import { reparentCarryNotice, reparentCycleNotice } from './reparent/carry-notice';
-import {
-  featureDisplayNameIn,
-  featureRecordAtIn,
-  latestRecordedNames,
-} from '../domain/editing/containing-history';
-import { featureDisplayName } from '../domain/feature';
+import { featureDisplayNameIn, latestRecordedNames } from '../domain/editing/containing-history';
 import { idToString } from '../domain/ids';
 
 export interface ToolPreviewNotices {
@@ -68,8 +63,7 @@ export function absenceParentName(
   calendar: Calendar,
   latest?: () => ReturnType<typeof latestRecordedNames>,
 ): string {
-  const present = featureRecordAtIn(histories, parentId, at, calendar);
-  if (present !== undefined) return featureDisplayName(present);
+  // その年に居て名前が無ければ featureDisplayNameIn が undefined を返し、id へ落ちる。
   return featureDisplayNameIn(histories, parentId, at, calendar, latest) ?? idToString(parentId);
 }
 

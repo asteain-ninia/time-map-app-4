@@ -631,53 +631,6 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     expect(kindOf(['c'])).toBe('already-there');
   });
 
-  it('B432: 行き先がその年に居なければ「すでに下位領域」とは言わない（実効の所属で判定する）', () => {
-    // A の記録は F を指すが、F はその年の断面に居ない。その年は最上位と読む（B191）ので、
-    // F の下へ移す頼みは「すでに F の下」ではない。行き先そのものが断面に居ないので、
-    // 提案は行き先が見つからないとして断り、空の名前を文に出さない。
-    const features = [leaf('A', 'A国', 0, 100, 'F')];
-    expect(planMovedTargets(features, [fid('A')], parentExisting(fid('F')))).toEqual({
-      movedIds: [fid('A')],
-      dropped: [],
-    });
-    const r = buildAffiliationProposal(features, fid('A'), parentExisting(fid('F')), opts());
-    expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
-    if (r.status !== AFFILIATION_STATUS.Rejected) return;
-    expect(r.kind).toBe('parent-missing');
-    expect(r.message).not.toContain('「」');
-    expect(r.message).not.toContain('すでに');
-    // 候補不在は「対象自身」とは別の理由で言う。
-    expect(isLegalNewParent(buildForest(features), fid('A'), fid('F'))).toEqual({
-      ok: false,
-      reason: AFFILIATION_REJECT.ParentMissing,
-    });
-  });
-
-  it('B432: 新しい上位領域の置き場がその年に居なければ、行き先が見つからないとして断る', () => {
-    const features = [leaf('A', 'A国')];
-    const decision = parentCreateWithTerminal(
-      { name: '連邦' },
-      { kind: CREATE_TERMINAL.ExistingTop, topId: fid('F') },
-    );
-    const r = buildAffiliationProposal(features, fid('A'), decision, opts());
-    expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
-    if (r.status !== AFFILIATION_STATUS.Rejected) return;
-    expect(r.kind).toBe(AFFILIATION_REJECT.ParentMissing);
-    expect(r.message).toContain('行き先の面情報が見つからない');
-    expect(r.message).not.toContain('「」');
-  });
-
-  it('B432: すでに行き先の直下に居る断りは、対象と行き先の名前をどちらも出す', () => {
-    const features = [agg('F', '連邦'), leaf('A', 'A国', 0, 100, 'F')];
-    const r = buildAffiliationProposal(features, fid('A'), parentExisting(fid('F')), opts());
-    expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
-    if (r.status !== AFFILIATION_STATUS.Rejected) return;
-    expect(r.kind).toBe('already-there');
-    expect(r.message).toContain('A国');
-    expect(r.message).toContain('連邦');
-    expect(r.message).not.toContain('「」');
-  });
-
   it('「その全下位領域を対象にする」は、孫まで畳んだ末端地物だけを返す', () => {
     const features = [
       agg('A'),

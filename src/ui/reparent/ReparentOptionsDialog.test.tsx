@@ -688,5 +688,8 @@ describe('ReparentOptionsDialog — その年に居て名前の無い地物（B4
     });
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
     expect(preview).toContain(REPARENT_STRINGS.previewInto(1, 'agg'));
+    // 一覧の行も、空の名前ではなく id で出る。
+    expect(screen.getByTestId('reparent-parent-existing-pick-item-agg').textContent).toContain('agg');
+    expect(screen.getByTestId('reparent-parent-existing-pick-item-lone').textContent).toContain('lone');
   });
 });

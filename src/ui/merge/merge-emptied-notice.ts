@@ -56,7 +56,6 @@ export function mergeEmptiedNotice(
     ...(losing.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(namesOf(losing))]),
     ...(hollow.length === 0 ? [] : [REPARENT_STRINGS.previewAlreadyEmptyRemoved(namesOf(hollow))]),
     ...emptiedReturnLines(
-      histories,
       planMergeEmptiedParents(
         histories,
         emptied,

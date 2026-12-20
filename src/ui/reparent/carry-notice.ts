@@ -20,7 +20,7 @@ import {
 } from '../../domain/affiliation/parent-carry';
 import { msgAffiliationParentCycle } from '../../domain/affiliation/messages';
 import { featureDisplayNameIn, latestRecordedNames } from '../../domain/editing/containing-history';
-import { visibleFeatureName, type Feature } from '../../domain/feature';
+import { featureDisplayName, type Feature } from '../../domain/feature';
 import { idToString, type FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
@@ -113,12 +113,11 @@ export function reparentCycleNotice(
   const latest = lazyLatestNames(histories, calendar);
   const nameOf = (id: FeatureId): string => {
     const feature = features.find((f) => f.id === id);
-    // 輪になる年に居て名前が無ければ id、その年に居なければ記録から引く（仮決定 74）。
-    return (
-      (feature === undefined ? null : visibleFeatureName(feature)) ??
-      featureDisplayNameIn(histories, id, cycle.at, calendar, latest) ??
-      idToString(id)
-    );
+    // 見ている年に居る地物は、その年の呼び方（名前が無ければ id）だけで呼ぶ（仮決定 74）。
+    // 輪になる年の名前へ進むと、同じ板のほかの行（id）と食い違う。記録から引くのは
+    // 見ている年に居ない地物だけ。
+    if (feature !== undefined) return featureDisplayName(feature);
+    return featureDisplayNameIn(histories, id, cycle.at, calendar, latest) ?? idToString(id);
   };
   return msgAffiliationParentCycle(formatTimePoint(cycle.at), nameOf(cycle.targetId), nameOf(destinationId));
 }
@@ -147,12 +146,10 @@ export function emptiedReturnLines(
       .filter((r) => compare(r.at, year, calendar) === 0)
       .map((r) => {
         const feature = features.find((f) => f.id === r.featureId);
-        // 再び現れる年に居て名前が無ければ id、その年に居なければ記録から引く（仮決定 74）。
-        return (
-          (feature === undefined ? null : visibleFeatureName(feature)) ??
-          featureDisplayNameIn(histories, r.featureId, year, calendar, latest) ??
-          idToString(r.featureId)
-        );
+        // 見ている年に居る地物は、その年の呼び方（名前が無ければ id）だけで呼ぶ（仮決定 74）。
+        // 再び現れる年の名前へ進まない。記録から引くのは見ている年に居ない地物だけ。
+        if (feature !== undefined) return featureDisplayName(feature);
+        return featureDisplayNameIn(histories, r.featureId, year, calendar, latest) ?? idToString(r.featureId);
       });
     lines.push(
       REPARENT_STRINGS.previewEmptiedReturns(names.join(REPARENT_TEXT.nameSeparator), formatTimePoint(year)),
