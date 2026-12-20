@@ -1,5 +1,5 @@
 // 見ている年からの色だけの書き換え（自動の配色。FR-100 / FR-101）。1 件を書く `rewriteFeatureColorAtTime` と、多数を
-// 全部の系列を 1 度だけ見て書く `rewriteFeatureColorsAtTime`。確定の土台（`anchor-write.ts`）だけを使う。純粋。
+// 全部の系列を 1 度だけ見て書く `rewriteFeatureColorsAtTime`。確定のファイルのうち、読み込むのは土台（`anchor-write.ts`）だけ。純粋。
 
 import type { Anchor } from '../anchor';
 import { applyPastEdit, resolveAt, type AnchorSeries } from '../anchor-series';

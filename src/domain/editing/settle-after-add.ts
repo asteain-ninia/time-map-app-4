@@ -70,7 +70,7 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, getVertex, type Vertex } from '../vertex';
 
-import { syncAggregateChildrenAfterAdd } from './apply-proposal';
+import { syncAggregateChildrenAfterAdd } from './parent-settle';
 
 /** `featureId` の、`at` に効いている自分の記録。 */
 function featureAt(

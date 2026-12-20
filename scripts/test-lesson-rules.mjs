@@ -217,8 +217,6 @@ export const RAW_PARENT_ID_READ_FILES = {
  */
 export const UNFOLDED_COORDINATE_COMPARES = ['quantizedEqual', 'coordinatesEqual'];
 export const UNFOLDED_COORDINATE_COMPARE_FILES = {
-  'src/domain/editing/apply-proposal.ts':
-    '後の錨へ体を写す所。同じ id の体の記録を年の中で表記まで揃えるので、表記の違いも違いと読む（B344）',
   'src/domain/editing/drag-session.ts':
     'ポインタを押した位置と今の位置（どちらも画面から取った連続の座標）。記録の体どうしの比べではない',
   'src/domain/editing/edge-insert-guards.ts':
@@ -227,6 +225,8 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
     '形を変えない頂点を前の年の錨へも入れるとき、同じ年に同じ id の体の記録が割れるかを問う。edge-insert-guards.ts と同じ比べにする（B368）',
   'src/domain/editing/settle-after-add.ts':
     '下位領域の形が変わる年を、直轄領の錨を割る年の候補にする。直轄領は下位領域の頂点を id で引くので、体の表記だけが変わる年も候補に入れる',
+  'src/domain/editing/vertex-track-follow.ts':
+    '後の錨へ体を写す所。同じ id の体の記録を年の中で表記まで揃えるので、表記の違いも違いと読む（B344）',
   'src/domain/editing/vertex-carry-forward.ts':
     '記録の体が変わるか（ビット）を問う。表記だけが変わる移動も後ろの錨へ配って揃える（B344）',
   'src/domain/geo/seam.ts': '連続の座標へ戻した輪どうしを ±360 度の写しで突き合わせる（畳んだ後では比べない）',
@@ -259,8 +259,8 @@ export const PAST_EDIT_WRITE_FILES = {
     why: '形・属性が変わる地物の自分の歴史への書き込み（分割・穴あけで形を変える地物と、競合の解決で削る面の形は reshapeInOwnHistory。所属変更・合体（結合）で書き換える地物の記録は rewriteFeatureSnapshotAtTime）',
   },
   'src/domain/editing/apply-proposal.ts': {
-    calls: 5,
-    why: '編集した地物の形・属性が変わる確定（利用者が自分でした頂点の削除・追加は、まっすぐな所でも見ている年から効く）。隣へ書くのは、形が本当に変わる所（動かした共有頂点・吸着先の後追い）と、前の年へ入れる・付け替えると重なりや T 字ができるので部品が断った所と、合体（結合）の頂点の付け替え（問 2 の段 Q2-9 で部品へ寄せる）',
+    calls: 3,
+    why: '編集した地物の形・属性が変わる確定（利用者が自分でした頂点の削除・追加は、まっすぐな所でも見ている年から効く）。隣へ書くのは、形が本当に変わる所（動かした共有頂点）と、分割・穴あけの切り口を前の年へ入れると重なりや T 字ができるので部品が断った所',
   },
   'src/domain/editing/recolor-at-time.ts': {
     calls: 1,
@@ -269,6 +269,14 @@ export const PAST_EDIT_WRITE_FILES = {
   'src/domain/editing/shared-edge-insert.ts': {
     calls: 1,
     why: '利用者が辺に足した頂点を、同じ辺を引く隣へ入れる（まっすぐな所でも見ている年から効く）。重なりのダイアログの削りと直轄領の交点は、前の年へ入れると重なりや T 字ができるので部品が断ったときだけ、ここで書く',
+  },
+  'src/domain/editing/vertex-remap-snap.ts': {
+    calls: 1,
+    why: '頂点の付け替えを、見ている年から隣へ書く所。吸着で共有に変わる頂点（形が本当に変わる）と、分割・穴あけの角を前の年へ付け替えると重なりや T 字ができるので部品が断った所と、合体（結合）の頂点の付け替え（問 2 の段 Q2-9 で部品へ寄せる）',
+  },
+  'src/domain/editing/vertex-track-follow.ts': {
+    calls: 1,
+    why: '吸着先・使い回した頂点の後追い（後の年に相手の頂点が動く年で、追う側の錨を割る。形が本当に変わる）',
   },
   'src/domain/editing/shared-vertex-delete.ts': {
     calls: 1,
