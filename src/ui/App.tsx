@@ -1735,7 +1735,8 @@ export function App(): JSX.Element {
   //         selection to the surviving vertices (makeCommand reports deletion only at
   //         feature-history level, so the deleted vertex id would otherwise linger —
   //         we pass the surviving vertex set as the preference AND explicitly reconcile
-  //         when none survive, reresolve.ts:99-110).
+  //         when none survive — see the vertexSelection reconciliation in
+  //         `reresolveAfterStructureChange`, reresolve.ts).
   //       - delete-feature (閾値割れ) → a TIME-SLICE deletion via the SAME
   //         deletedFeatureId snapshot path ring-edit's last-territory delete uses; the
   //         feature drops only at the anchor time, NOT all-anchor (belowThreshold: the
