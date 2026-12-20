@@ -1,7 +1,7 @@
 // 辺の途中に足した頂点を、同じ辺を引いているほかの地物の輪・線へ配る（確定の年の錨と、後の年の錨）。
 //
 // 通常編集の確定（`apply-proposal.ts` の `applyEditProposal`）が辺に頂点を追加したときと、重なりのダイアログの削り・
-// 直轄領の交点（`insertVertexIntoAreaEdge`。`ui/consistency-binding.ts`・`promotion/direct-domain-crossings.ts`）が通る。
+// 直轄領の交点（`insertVertexIntoAreaEdge`。`ui/consistency-resolution.ts`・`promotion/direct-domain-crossings.ts`）が通る。
 // 確定の土台（`anchor-write.ts`）と形を変えない頂点の部品（`shape-neutral-vertex.ts`）を使い、確定の本体は読み込まない。純粋。
 
 import type { Anchor, AnchorSnapshot } from '../anchor';
@@ -133,7 +133,7 @@ export function applyEdgeInsertToHistories(
 
 /**
  * 一直線に乗る頂点 `vertex` を、ほかの面情報の辺 a–b にも入れて共有頂点にする。通るのは 2 か所。
- * - 重なりのダイアログの削りで、削った面の角が優先した面の辺の途中に乗ったとき（B198。`ui/consistency-binding.ts` の
+ * - 重なりのダイアログの削りで、削った面の角が優先した面の辺の途中に乗ったとき（B198。`ui/consistency-resolution.ts` の
  *   `shareTrimmedCorners`）。
  * - 直轄領を組み立てて採番した交点が、下位領域などの辺の途中に乗ったとき（B324 の C-1。`promotion/direct-domain-crossings.ts`）。
  *
