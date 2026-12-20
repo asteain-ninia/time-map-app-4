@@ -13,7 +13,7 @@
 // CI SAFETY: .gimoza のパスは環境変数 `DERLE_TMAP_DIR` から読み、未設定/欠落なら test.skip
 // (CI で赤にならない・通常 `npm run test` に本ベンチが混入しない)。実行例:
 //   DERLE_TMAP_DIR=C:/!WORKSPACE/time-map-app/derle-import \
-//     npx vitest run src/ui/merge/merge-benchmark.test.ts
+//     npx vitest run src/ui/merge/merge-benchmark.test.tsx
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

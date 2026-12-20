@@ -9,7 +9,7 @@
 //
 // This is the unit-level lock for the bug 診断 HB3-20 names: the rules were live but the
 // UI never fed them inputs, so a dragged vertex tunnelled through a neighbour and never
-// snapped. The behavioural E2E (e2e/edit-slide-snap.spec.ts) drives the full live path.
+// snapped.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
