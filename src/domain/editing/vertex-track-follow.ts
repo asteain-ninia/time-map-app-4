@@ -28,6 +28,7 @@ import {
 import type { WorldCoordinate } from '../coordinate';
 import { quantizedEqual } from '../geometry/index';
 import { repointThroughRemap, vertexIdLists, type EdgeBearingList } from './shape-neutral-vertex';
+import { recordInSeriesAt } from './containing-history';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
   followsOverwrittenSnap,
@@ -101,15 +102,15 @@ export function followCitedVerticesAt(
   const found = findHistoryContaining(after, featureId, anchorTime, calendar);
   if (found === undefined) return after;
   const { index, history } = found;
-  const feature = featureAt(history, featureId, anchorTime, calendar);
-  if (feature === undefined) return after;
+  const record = recordInSeriesAt(history.series, featureId, anchorTime, calendar);
+  if (record === undefined) return after;
   const prior = findHistoryContaining(before, featureId, anchorTime, calendar);
-  const priorFeature = prior === undefined ? undefined : featureAt(prior.history, featureId, anchorTime, calendar);
+  const priorFeature = prior === undefined ? undefined : recordInSeriesAt(prior.history.series, featureId, anchorTime, calendar);
   const citedBefore = new Set(priorFeature === undefined ? [] : referencedVertexIds(priorFeature.feature));
   const candidates = new Map<VertexId, WorldCoordinate>();
-  for (const id of referencedVertexIds(feature.feature)) {
+  for (const id of referencedVertexIds(record.feature)) {
     if (citedBefore.has(id)) continue;
-    const held = getVertex(feature.vertices, id);
+    const held = getVertex(record.entry.anchor.snapshot.vertices, id);
     if (held !== undefined) candidates.set(id, held.coordinate);
   }
   const series = followReusedVertices(
@@ -128,19 +129,6 @@ export function followCitedVerticesAt(
   );
 }
 
-/** 履歴の `at` の錨にある地物 `featureId` と、その錨の頂点表。居なければ undefined。 */
-function featureAt(
-  history: FeatureHistory,
-  featureId: FeatureId,
-  at: TimePoint,
-  calendar: Calendar,
-): { readonly feature: Feature; readonly vertices: VertexStore } | undefined {
-  const effective = resolveAt(history.series, at, calendar);
-  if (effective.kind !== 'present') return undefined;
-  const snap = effective.entry.anchor.snapshot;
-  const feature = snap.features.find((f) => f.id === featureId);
-  return feature === undefined ? undefined : { feature, vertices: snap.vertices };
-}
 
 /**
  * 頂点 1 つの、T より後ろの変化点 1 つ（`start` の年から、この id をこの座標で持つ）。座標が動いただけなら `id`

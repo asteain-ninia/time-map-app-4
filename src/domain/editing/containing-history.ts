@@ -2,7 +2,7 @@
 // 先に数える計画（`affiliation/emptied-parents.ts` の結ぶの計画）が同じものを使う（教訓 5.44。別々に探すと、
 // 書き込む系列と数える系列が食い違う）。純粋。
 
-import { resolveAt } from '../anchor-series';
+import { resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import type { Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -34,9 +34,25 @@ export function snapshotAtTimeContains(
   anchorTime: TimePoint,
   calendar: Calendar,
 ): boolean {
-  const resolution = resolveAt(history.series, anchorTime, calendar);
-  if (resolution.kind !== 'present') return false;
-  return resolution.entry.anchor.snapshot.features.some((f) => f.id === featureId);
+  return recordInSeriesAt(history.series, featureId, anchorTime, calendar) !== undefined;
+}
+
+/**
+ * 系列 `series` の `at` に効いている錨と、その錨に載る `featureId` の記録（その年に効く錨が無い・錨に載っていなければ
+ * undefined）。効く錨は `resolveAt` が決める（始まりが `at` 以前で最も遅い錨を、その錨の終わりで切る）。系列を 1 本
+ * 決めてから引く所（自分の歴史・上位領域の歴史・編集の前後の系列）は、これで引く。どの歴史に書かれた記録かを
+ * 探すなら {@link featureRecordAtIn}。純粋。
+ */
+export function recordInSeriesAt(
+  series: AnchorSeries,
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): { readonly entry: AnchorEntry; readonly feature: Feature } | undefined {
+  const resolution = resolveAt(series, at, calendar);
+  if (resolution.kind !== 'present') return undefined;
+  const feature = resolution.entry.anchor.snapshot.features.find((f) => f.id === featureId);
+  return feature === undefined ? undefined : { entry: resolution.entry, feature };
 }
 
 /**
@@ -84,8 +100,5 @@ export function featureRecordAtIn(
   calendar: Calendar,
 ): Feature | undefined {
   const found = findHistoryContainingIn(histories, featureId, at, calendar);
-  if (found === undefined) return undefined;
-  const effective = resolveAt(found.history.series, at, calendar);
-  if (effective.kind !== 'present') return undefined;
-  return effective.entry.anchor.snapshot.features.find((f) => f.id === featureId);
+  return found === undefined ? undefined : recordInSeriesAt(found.history.series, featureId, at, calendar)?.feature;
 }
