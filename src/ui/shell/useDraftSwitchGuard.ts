@@ -241,11 +241,13 @@ export function useDraftSwitchGuard<S>(
     if (armed) {
       armRef.current();
     } else {
-      // 確認なしで別の道具へ渡ったときも、消えた点を知らせる。道具を外すだけの場合や
-      // 同じ道具を構え直す途中、確認済みで降りる場合にはここで知らせない。
-      const nextTool = store.getState().activeTool;
+      // 確認なしで別の道具・［読むだけ］・［測る］へ移って消えた点を知らせる。
+      // 道具を外すだけ、同じ道具の構え直し、確認済みで降りる場合にはここで知らせない。
+      const next = store.getState();
+      const leavesForOtherAction = next.mode === EDIT_MODE.View || next.survey.active ||
+        (next.activeTool !== null && next.activeTool !== toolId);
       const lost = draftRef.current.count;
-      if (prev && nextTool !== null && nextTool !== toolId && lost > 0) {
+      if (prev && leavesForOtherAction && lost > 0) {
         discardedRef.current?.(lost);
       }
       disarmRef.current();
