@@ -1,4 +1,5 @@
 import type { Calendar } from '../../domain/time/calendar';
+import type { TimePoint } from '../../domain/time/time-point';
 import { compare } from '../../domain/time/normalized';
 import type { SessionStore } from '../state/store';
 
@@ -8,6 +9,11 @@ type IntentState<S> = Pick<SessionStore<S>, 'currentTime' | 'selection' | 'mode'
 type IntentPolicy =
   | { readonly kind: 'lock' }
   | { readonly kind: 'edit' | 'anchor' | 'property-command'; readonly calendar: Calendar; readonly onChanged: () => void };
+
+/** 確認を開いた時点と同じ時点にいるか。 */
+export function sameDeferredIntentTime(requestedAt: TimePoint, live: TimePoint, calendar: Calendar): boolean {
+  return compare(requestedAt, live, calendar) === 0;
+}
 
 /** 待っている操作を、確認を開いたときとは別の状況で確定させない。 */
 export function deferredIntentStillCurrent<S>(
@@ -24,7 +30,7 @@ export function deferredIntentStillCurrent<S>(
   const a = before.selection;
   const b = live.selection;
   const sameHistory = before.domain === live.domain && before.undoRedoNonce === live.undoRedoNonce;
-  const sameTime = compare(before.currentTime, live.currentTime, policy.calendar) === 0;
+  const sameTime = sameDeferredIntentTime(before.currentTime, live.currentTime, policy.calendar);
   const sameTarget = (): boolean =>
     a.activeFeature === b.activeFeature && a.vertexOwner === b.vertexOwner && a.transient === b.transient &&
     a.vertexIds.size === b.vertexIds.size && [...a.vertexIds].every((id) => b.vertexIds.has(id));

@@ -65,6 +65,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import { compare as compareNormalizedTime } from '../../domain/time/normalized';
 import { carriedAttributesOf, carryForwardTargets, nextDivergingEntry } from '../../domain/editing/carry-forward';
 
+import { sameDeferredIntentTime } from '../shell/deferred-intent';
 import { canEdit } from '../shell/permissions';
 import type { SessionStore } from '../state/store';
 import { TIME_CHANGE_SOURCE } from '../state/store';
@@ -107,7 +108,7 @@ import {
   type EditPlan,
 } from './edit-plan';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, detailDocumentTooLongMessage, featureKindJaLabel } from './messages';
-import type { DeselectApproval, DraftChangeGuard, PropertyDraftStatusStore } from './draft-status';
+import type { DeselectApproval, DraftChangeBlocker, DraftChangeGuard, PropertyDraftStatusStore } from './draft-status';
 import type { NameFieldFocusStore } from './name-focus';
 import {
   DISPLAY_KIND,
@@ -238,7 +239,7 @@ function shownName(feature: Feature): string {
 
 /** 打ちかけの下書きが捨てられそうになったときに握っておく文脈（N-04）。 */
 interface DraftOrigin {
-  readonly deselectApproval?: DeselectApproval | undefined;
+  readonly deselectApproval?: (DeselectApproval & { readonly requestedAt: TimePoint }) | undefined;
   readonly featureId: FeatureId;
   readonly anchorId: AnchorId | null;
   readonly time: TimePoint;
@@ -783,21 +784,23 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 記録を変える操作（時刻レール・地図の右クリックの「終わったことにする」など）を、打ちかけがあれば
   // この板で止める（B156）。手は毎描画で最新を指すので、預けるのは 1 回でよい。
   const askBeforeChangeRef = useRef<DraftChangeGuard>(() => false);
+  const readChangeBlockerRef = useRef<DraftChangeBlocker>(() => undefined);
+  const changeBlocker = (incoming?: () => void): (() => void) | undefined =>
+    pendingDiscard === null ? undefined :
+      pendingDiscard.deselectApproval?.onBlocked ?? incoming ?? pendingDiscard.onApprovalBlocked;
+  readChangeBlockerRef.current = (featureId) =>
+    dirty && featureId === targetFeatureId && seed.origin !== null ? changeBlocker() : undefined;
   askBeforeChangeRef.current = (featureId, proceed, onApprovalBlocked) => {
     if (!dirty || featureId !== targetFeatureId || seed.origin === null) return false;
-    if (pendingDiscard?.deselectApproval !== undefined) {
-      pendingDiscard.deselectApproval.onBlocked();
+    const blocked = changeBlocker(onApprovalBlocked);
+    if (blocked !== undefined) {
+      blocked();
       return true;
     }
     // 別の板がすでに出ているときは、その板への答えに操作を続けて預ける（黙って消さない）。
     if (pendingDiscard === null) {
       setPendingDiscard({ ...seed.origin, then: proceed, onApprovalBlocked });
     } else {
-      const blocked = onApprovalBlocked ?? pendingDiscard.onApprovalBlocked;
-      if (blocked !== undefined) {
-        blocked();
-        return true;
-      }
       const earlier = pendingDiscard.then;
       if (earlier === proceed) return true; // 一覧の選択は最後の要求だけを再開する。
       setPendingDiscard({
@@ -812,7 +815,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   };
   useEffect(() => {
     if (draftStatus === undefined) return;
-    return draftStatus.setGuard((featureId, proceed, onApprovalBlocked) => askBeforeChangeRef.current(featureId, proceed, onApprovalBlocked));
+    return draftStatus.setGuard(
+      (featureId, proceed, onApprovalBlocked) => askBeforeChangeRef.current(featureId, proceed, onApprovalBlocked),
+      (featureId) => readChangeBlockerRef.current(featureId),
+    );
   }, [draftStatus]);
 
   const askBeforeDeselectRef = useRef<(featureId: FeatureId, approval: DeselectApproval) => boolean>(() => false);
@@ -822,7 +828,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       approval.onBlocked();
       return true;
     }
-    setPendingDiscard({ ...seed.origin, deselectApproval: approval });
+    setPendingDiscard({
+      ...seed.origin,
+      deselectApproval: { ...approval, requestedAt: store.getState().currentTime },
+    });
     return true;
   };
   useEffect(() => draftStatus?.setDeselectGuard((featureId, approval) =>
@@ -844,7 +853,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           compareNormalizedTime(pendingDiscard.time, currentTime, calendar) === 0;
   const originOutsideTimeline = pendingDiscard !== null &&
     clampToRange(pendingDiscard.time, timelineMin, timelineMax, calendar) !== pendingDiscard.time;
-  const keepUnavailableReason = pendingDiscard?.deselectApproval !== undefined ? null : keepUnavailable
+  const deselectRequestedAt = pendingDiscard?.deselectApproval?.requestedAt;
+  // 戻るボタンのためだけに比較する。選択解除の承認は元のコールバックが確かめる。
+  const keepInPlace = deselectRequestedAt !== undefined &&
+    sameDeferredIntentTime(deselectRequestedAt, currentTime, calendar);
+  const keepUnavailableReason = keepInPlace ? null : keepUnavailable
     ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
     : originOutsideTimeline ? PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline : null;
 
@@ -852,11 +865,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const returnToDraftOrigin = useCallback(() => {
     const origin = pendingDiscard;
     setPendingDiscard(null);
-    if (origin === null || origin.deselectApproval !== undefined) return;
+    if (origin === null) return;
+    if (origin.deselectApproval !== undefined &&
+        sameDeferredIntentTime(origin.deselectApproval.requestedAt, store.getState().currentTime, calendar)) return;
     store.getState().setCurrentTime(origin.time, TIME_CHANGE_SOURCE.AnchorSync, () => {
       if (origin.featureId !== targetFeatureId) store.getState().setActiveFeature(origin.featureId);
     });
-  }, [pendingDiscard, store, targetFeatureId]);
+  }, [pendingDiscard, store, targetFeatureId, calendar]);
 
   // --- 保存 ------------------------------------------------------------------
   const handleSave = useCallback((): boolean => {

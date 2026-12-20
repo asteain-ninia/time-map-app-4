@@ -9,7 +9,7 @@
 // Invariants enforced (acceptance criterion 2):
 //   - every ring has >= 3 vertices,
 //   - no ring has a zero-length edge (post-quantization),
-//   - no ring is collinear (all vertices on one line: it bounds no area),
+//   - no ring is collinear on the quantization grid (it bounds no area; B409),
 //   - no ring self-intersects,
 //   - the territory→hole ring hierarchy is coherent: each polygon piece's hole
 //     rings lie inside its outer ring (the result is a flat list of outer+holes
@@ -35,7 +35,16 @@ export const INVARIANT_VIOLATION = {
   TooFewVertices: 'too-few-vertices',
   /** A ring has a zero-length edge after quantization. */
   ZeroLengthEdge: 'zero-length-edge',
-  /** Every vertex of a ring lies on one line, so the ring bounds no area (B409). */
+  /**
+   * Every vertex of a ring lies on one straight line on the quantization grid,
+   * so the ring bounds no area (B409). Named apart from SelfIntersection: the
+   * float coordinates of grid-collinear points sit slightly off the line, so
+   * the float self-intersection scan passes them, and where it does catch a
+   * collinear ring "self-intersecting" misleads — the ring has no area.
+   * The boolean-op exit drops such rings before this check (./boolean-ops);
+   * this kind is what a direct caller of the check (e.g. split restoration)
+   * is told.
+   */
   CollinearRing: 'collinear-ring',
   /** A ring crosses itself (non-simple). */
   SelfIntersection: 'self-intersection',
@@ -72,11 +81,11 @@ export interface InvariantViolation {
 function checkRing(ring: GeoRing): InvariantViolationKind | undefined {
   if (ring.length < 3) return INVARIANT_VIOLATION.TooFewVertices;
   if (ringHasZeroLengthEdge(ring)) return INVARIANT_VIOLATION.ZeroLengthEdge;
-  // Collinear before self-intersection (same order as the add gate): a ring
-  // that is collinear on the quantization grid is only approximately
-  // collinear as float64 values, so the exact-float self-intersection scan
-  // can miss its fold-back entirely (B409). ringIsCollinear compares grid
-  // integers when every vertex is on the grid.
+  // Collinear before self-intersection (B409): a collinear ring folds back on
+  // itself, so the self-intersection scan would also claim it where the float
+  // coordinates happen to be exactly on the line — but "no area" is the truth
+  // to report, and grid-collinear points are slightly off the line in float,
+  // so without this the ring passed as a valid piece/hole.
   if (ringIsCollinear(ring)) return INVARIANT_VIOLATION.CollinearRing;
   if (ringSelfIntersects(ring)) return INVARIANT_VIOLATION.SelfIntersection;
   return undefined;

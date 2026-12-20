@@ -41,32 +41,6 @@ describe('invariants (R2 back-half, acceptance criterion 2)', () => {
     expect(v.some((x) => x.kind === INVARIANT_VIOLATION.ZeroLengthEdge)).toBe(true);
   });
 
-  it('flags a ring that is collinear on the quantization grid (B409)', () => {
-    // On the 1e-7 grid these three points are exactly collinear, but as
-    // float64 values they are slightly off the line, so the exact-float
-    // self-intersection scan does not see the fold-back. The ring bounds
-    // no area and must not pass as a valid piece.
-    const ring = [c(0, 0), c(0.1, 0.3), c(0.3, 0.9)];
-    const v = checkMultiPolygonInvariants([[ring]]);
-    expect(v).toEqual([
-      { kind: INVARIANT_VIOLATION.CollinearRing, polygonIndex: 0, ringIndex: 0 },
-    ]);
-  });
-
-  it('flags a collinear hole ring (B409)', () => {
-    const outer = rect(0, 0, 20, 20);
-    const hole = [c(2, 2), c(2.1, 2.3), c(2.3, 2.9)];
-    const v = checkMultiPolygonInvariants([[outer, hole]]);
-    expect(v).toEqual([
-      { kind: INVARIANT_VIOLATION.CollinearRing, polygonIndex: 0, ringIndex: 1 },
-    ]);
-  });
-
-  it('accepts a thin ring that is one grid cell off collinear (B409)', () => {
-    const ring = [c(0, 0), c(0.1, 0.3), c(0.3, 0.9000001)];
-    expect(isMultiPolygonValid([[ring]])).toBe(true);
-  });
-
   it('flags a missing outer ring', () => {
     const v = checkMultiPolygonInvariants([[]]);
     expect(v.some((x) => x.kind === INVARIANT_VIOLATION.MissingOuterRing)).toBe(true);
@@ -394,5 +368,45 @@ describe('ringIsCollinear（B409 の残り）', () => {
   it('蝶結びは面積が 0 でも一直線ではない', () => {
     const ring = [c(0, 0), c(2, 2), c(2, 0), c(0, 2)];
     expect(ringIsCollinear(ring)).toBe(false);
+  });
+});
+
+describe('一直線の輪の検査（B409）', () => {
+  // 目盛りの上で一直線の 3 点。倍精度の値では直線からわずかに外れるので、
+  // 自己交差の判定は通ってしまい、直す前は違反なしだった。
+  const collinear = [c(0, 0), c(0.1, 0.3), c(0.3, 0.9)];
+
+  it('一直線の外周を CollinearRing と言い、自己交差とは言わない', () => {
+    const v = checkMultiPolygonInvariants([[collinear]]);
+    expect(v).toEqual([
+      { kind: INVARIANT_VIOLATION.CollinearRing, polygonIndex: 0, ringIndex: 0 },
+    ]);
+  });
+
+  it('一直線の穴を CollinearRing と言う', () => {
+    const hole = [c(2, 2), c(2.1, 2.3), c(2.3, 2.9)];
+    const v = checkMultiPolygonInvariants([[rect(0, 0, 10, 10), hole]]);
+    expect(v).toEqual([
+      { kind: INVARIANT_VIOLATION.CollinearRing, polygonIndex: 0, ringIndex: 1 },
+    ]);
+  });
+
+  it('倍精度でもちょうど一直線の輪も、自己交差ではなく CollinearRing と言う', () => {
+    const v = checkMultiPolygonInvariants([[[c(0, 0), c(1, 0), c(2, 0)]]]);
+    expect(v).toEqual([
+      { kind: INVARIANT_VIOLATION.CollinearRing, polygonIndex: 0, ringIndex: 0 },
+    ]);
+  });
+
+  it('目盛り 1 つ分だけ外れた細い輪は通る', () => {
+    const thin = [c(0, 0), c(0.1, 0.3), c(0.3, 0.9000001)];
+    expect(isMultiPolygonValid([[thin]])).toBe(true);
+  });
+
+  it('長さ 0 の辺がある一直線の輪は、長さ 0 の辺と言う', () => {
+    const ring = [c(0, 0), c(0, 0), c(0.1, 0.3), c(0.3, 0.9)];
+    const v = checkMultiPolygonInvariants([[ring]]);
+    expect(v.some((x) => x.kind === INVARIANT_VIOLATION.ZeroLengthEdge)).toBe(true);
+    expect(v.some((x) => x.kind === INVARIANT_VIOLATION.CollinearRing)).toBe(false);
   });
 });

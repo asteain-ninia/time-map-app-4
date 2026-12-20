@@ -395,6 +395,12 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
         askBeforeRowSelect={(featureId, proceed) => {
           const dirtyFeature = draftStatus.get();
           if (dirtyFeature === null || dirtyFeature === featureId) return false;
+          // B429: 右の欄が断る選択のために、道具の下書きを捨てさせない。
+          const blocked = draftStatus.readChangeBlocker(dirtyFeature);
+          if (blocked !== undefined) {
+            blocked();
+            return true;
+          }
           const before = store.getState();
           let sameTurn = true;
           let stopped = true;

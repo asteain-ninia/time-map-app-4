@@ -1,9 +1,17 @@
 import type { FeatureId } from '../../domain/ids';
 import { EDIT_MODE, type EditMode, type ToolId } from '../state/session';
 
-/** 選択を外すだけなら、その道具の打ちかけは手放さない。 */
-export function selectionDisplacesDrawing(previous: FeatureId | null, next: FeatureId | null): boolean {
-  return next !== null && next !== previous;
+/**
+ * 選択を外すだけなら、その道具の打ちかけは手放さない。道具が掴んでいる地物（`held`）を
+ * 選び直すのも同じで、選択が動いたとは読まない（B424。選択を外すと基準が空へ進むので、
+ * 掴んでいる地物と比べないと選び直しが「別の地物を選んだ」に見える）。
+ */
+export function selectionDisplacesDrawing(
+  previous: FeatureId | null,
+  next: FeatureId | null,
+  held?: FeatureId | null,
+): boolean {
+  return next !== null && next !== previous && next !== held;
 }
 
 /** 確認なしで道具を降りて点が消えたとき、状態行に知らせるか。 */

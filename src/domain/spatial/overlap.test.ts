@@ -843,3 +843,23 @@ describe('組の鍵は、区切りの文字を含む id でも別の組と混ざ
     expect(pairKeys(detectTerminalOverlapsNaive(terminals))).toEqual(keys);
   });
 });
+
+describe('一直線の片がある形の重なり（B409）', () => {
+  it('面積の無い片が混ざっても、本物の重なりを見落とさない', () => {
+    // 目盛りの上で一直線の片と実のある面を持つ形が、両方を覆う面と重なる。
+    // 積の出口で一直線の輪を断ると、断りが「重なり無し」と読まれて本物の
+    // 重なりが消えていた。出口で捨てれば、重なりは実のある面だけになる。
+    const collinear: GeoRing = [
+      createCoordinate(0, 0),
+      createCoordinate(0.1, 0.3),
+      createCoordinate(0.3, 0.9),
+    ];
+    const land: GeoMultiPolygon = [[collinear], [square(10, 10, 5)[0]![0]!]];
+    const pairs = detectTerminalOverlaps(
+      [term('a', land), term('b', rect(-1, -1, 19, 19))],
+      NO_SEAM,
+    );
+    expect(pairKeys(pairs)).toEqual(new Set(['a|b']));
+    expect(pairs[0]!.overlap).toHaveLength(1);
+  });
+});

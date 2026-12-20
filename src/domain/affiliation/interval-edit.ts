@@ -1409,6 +1409,8 @@ export function changedHistoryIds(
 
 /** {@link editFeatureInterval} の任意の入力。 */
 export interface EditFeatureIntervalOptions {
+  /** B411: 内容の異なる行との置き換えを確認済みの、開始を動かす錨。 */
+  readonly approvedReplacementSource?: AnchorId;
   /**
    * 末端地物にする区間（B74）の形の採番で、記録には無いが避ける id（吸着の書き置きが指す頂点。B213）。記録の中の id は
    * いつも避ける。
@@ -1548,7 +1550,8 @@ export function editFeatureInterval(
   // **下位領域が前の側へ延びた年は、その所を上位領域の直轄領から引く**（進め役の仮決定 2026-12-11。面の中に描いたときと
   // 同じ扱い）。上位領域が 1 枚の面の年は、次の作り替え（Q2-12a）が直轄領を作る。
   const carved = carveLandFromParents(histories, returned, calendar, options.avoidIds);
-  const leafParents = settleLeafParentsAfterIntervalEdit(histories, carved, calendar, options.avoidIds);
+  const leafParents = settleLeafParentsAfterIntervalEdit(histories, carved, calendar, options.avoidIds,
+    options.approvedReplacementSource === undefined ? undefined : { featureId, anchorId: options.approvedReplacementSource });
   if (!leafParents.ok) return leafParents;
   const finalHistories = absorbRepeatedAnchorsAfterEdit(histories, leafParents.histories, calendar);
   return {

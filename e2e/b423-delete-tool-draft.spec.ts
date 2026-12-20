@@ -1,13 +1,20 @@
 import { expect, test } from '@playwright/test';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
-import { armAddAreaTool, addInputLayerBox, commitSquareFace, commitOneFace, committedVertices, enterEditMode, jumpToYear, launchApp, projectStats } from './helpers';
+import { RESULT_STRINGS } from '../src/ui/shell/command-result';
+import { APP_STRINGS } from '../src/ui/shell/strings';
+import { armAddAreaTool, addInputLayerBox, commitSquareFace, committedVertices, DEFAULT_FACE_HALF, drawFace, enterEditMode, jumpToYear, launchApp, projectStats, squareCorners } from './helpers';
 
 test('B423: 全年削除で確定できる穴の下書きが失われる前に聞く', async () => {
   const { app, page } = await launchApp();
   page.setDefaultTimeout(5000);
   try {
     await jumpToYear(page, 1500);
-    const { faceId, cx, cy } = await commitOneFace(page);
+    const committedName = '削除する面';
+    await armAddAreaTool(page);
+    const box = await addInputLayerBox(page);
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    const faceId = await drawFace(page, squareCorners(cx, cy, DEFAULT_FACE_HALF), { name: committedName });
     await enterEditMode(page);
     await page.getByTestId('tool-edit.drill').click();
     await page.mouse.click(cx, cy);
@@ -18,6 +25,7 @@ test('B423: 全年削除で確定できる穴の下書きが失われる前に�
 
     await page.getByTestId('sidebar-tab-properties').click();
     const name = page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel);
+    await expect(name).toHaveValue(committedName);
     await name.fill('未確定の名前');
     const before = await projectStats(page);
     const beforeVertices = await committedVertices(page, faceId);
@@ -68,9 +76,19 @@ test('B423: 全年削除で確定できる穴の下書きが失われる前に�
     await expect(property).toHaveCount(0);
     await expect.poll(() => committedVertices(page, faceId)).toEqual(new Map());
     await expect(count).not.toHaveText('3');
+    const result = page.getByTestId('statusbar-result');
+    await expect.soft(result).toHaveText(RESULT_STRINGS.deleted(committedName) + '×', { timeout: 2000 });
+    await expect.soft(result).toHaveAttribute('data-tone', 'success', { timeout: 2000 });
     await page.getByTestId('statusbar').click();
     await page.keyboard.press('Control+z');
     await expect.poll(() => committedVertices(page, faceId)).toEqual(beforeVertices);
+
+    // 同じ面をもう一度掴んで、今度は年を動かして手放す。普通の知らせは出る。
+    await page.mouse.click(cx, cy);
+    await expect(page.getByTestId('option-bar-target')).toContainText(committedName);
+    await jumpToYear(page, 1000);
+    await expect(result).toContainText(APP_STRINGS.toolTargetGoneByTime);
+    await expect(result).not.toContainText(RESULT_STRINGS.deleted(committedName));
   } finally {
     await app.close();
   }

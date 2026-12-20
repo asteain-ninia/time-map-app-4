@@ -58,6 +58,59 @@ describe('checkDrillable — 妥当性検証 (受け入れ6 / 7)', () => {
     expect(res).toMatchObject({ reason: DRILL_REJECT.DegenerateRegion });
   });
 
+  it('目盛りの上で一直線に並ぶ指定領域は面積がないとして拒否される (B409 の残り)', () => {
+    // 目盛り (1e-7 度) の上ではちょうど一直線だが、倍精度の値ではわずかに外れる組。
+    // 自己交差の判定は通ってしまうので、一直線の判定で先に断る。
+    const { feature, store } = unitSquare();
+    const res = checkDrillable(feature, store, [
+      createCoordinate(2, 2),
+      createCoordinate(2.1, 2.3),
+      createCoordinate(2.3, 2.9),
+    ]);
+    expect(res).toMatchObject({ reason: DRILL_REJECT.NoArea });
+  });
+
+  it('倍精度でもちょうど一直線の指定領域は、自己交差とは言わず面積がないとして拒否される (B409 の残り)', () => {
+    const { feature, store } = unitSquare();
+    const res = checkDrillable(feature, store, [
+      createCoordinate(2, 2),
+      createCoordinate(4, 4),
+      createCoordinate(6, 6),
+    ]);
+    expect(res).toMatchObject({ reason: DRILL_REJECT.NoArea });
+  });
+
+  it('目盛り 1 つ分だけ外れた細い指定領域は穴あけ可能と判定される (B409 の残り)', () => {
+    const { feature, store } = unitSquare();
+    const res = checkDrillable(feature, store, [
+      createCoordinate(2, 2),
+      createCoordinate(2.1, 2.3),
+      createCoordinate(2.3, 2.9000001),
+    ]);
+    expect(res.status).toBe(DRILL_CHECK_STATUS.Drillable);
+  });
+
+  it('4 点が一直線に並ぶ指定領域も面積がないとして拒否される (B409 の残り)', () => {
+    const { feature, store } = unitSquare();
+    const res = checkDrillable(feature, store, [
+      createCoordinate(2, 2),
+      createCoordinate(4, 3),
+      createCoordinate(6, 4),
+      createCoordinate(8, 5),
+    ]);
+    expect(res).toMatchObject({ reason: DRILL_REJECT.NoArea });
+  });
+
+  it('全部同じ点の指定領域も面積がないとして拒否される (B409 の残り)', () => {
+    const { feature, store } = unitSquare();
+    const res = checkDrillable(feature, store, [
+      createCoordinate(5, 5),
+      createCoordinate(5, 5),
+      createCoordinate(5, 5),
+    ]);
+    expect(res).toMatchObject({ reason: DRILL_REJECT.NoArea });
+  });
+
   it('自己交差する指定領域は拒否される (受け入れ6)', () => {
     const { feature, store } = unitSquare();
     const res = checkDrillable(feature, store, bowTieRegion());

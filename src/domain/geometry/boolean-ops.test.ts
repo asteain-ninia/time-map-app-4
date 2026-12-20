@@ -10,7 +10,6 @@ import {
   multiPolygonFromRing,
   union,
 } from './boolean-ops';
-import { INVARIANT_VIOLATION } from './invariants';
 import { POINT_LOCATION, pointInPolygon } from './predicates';
 import {
   countRings,
@@ -102,18 +101,6 @@ describe('boolean-ops: defense layer (R2, acceptance criterion 2 & 4)', () => {
       expect(r.result.every((poly) => poly.every((ring) => ring.length >= 3 || ring.length === 0)));
     } else {
       expect(r.status).toBe(BOOLEAN_OP_STATUS.Rejected);
-    }
-  });
-
-  it('rejects a result whose ring is collinear on the grid (B409)', () => {
-    // Exactly collinear on the 1e-7 grid, slightly off the line as float64:
-    // the kernel keeps the ring, so the exit gate must refuse it instead of
-    // returning an area-less piece as a valid answer.
-    const collinear = multiPolygonFromRing([c(0, 0), c(0.1, 0.3), c(0.3, 0.9)]);
-    const r = union(EMPTY_MULTI_POLYGON, collinear);
-    expect(r.status).toBe(BOOLEAN_OP_STATUS.Rejected);
-    if (r.status === BOOLEAN_OP_STATUS.Rejected) {
-      expect(r.violations.map((v) => v.kind)).toEqual([INVARIANT_VIOLATION.CollinearRing]);
     }
   });
 });
@@ -232,6 +219,47 @@ describe('boolean-ops: defense layer never throws — always a typed rejection (
       r = intersection(overflow, EMPTY_MULTI_POLYGON);
     }).not.toThrow();
     expect(r!.status).toBe(BOOLEAN_OP_STATUS.Rejected);
+  });
+});
+
+describe('boolean-ops: 一直線の輪は出口で捨てる（B409）', () => {
+  // 目盛りの上で一直線の 3 点（面積が無い片）。この出口は途中の計算・検算・
+  // 重なり検出・上位領域の組み立てにも使われるので、一直線の輪 1 本で全体を
+  // 断らず、面積の無い片だけを捨てて実のある答えを返す。直す前は一直線の片が
+  // 答えに残り、断る形（PR #152）では下のどれもが断りになっていた。
+  const collinear = [c(0, 0), c(0.1, 0.3), c(0.3, 0.9)];
+  const land: GeoMultiPolygon = [[collinear], [rect(10, 10, 5, 5)]];
+
+  it('空との和は断らず、空を返す', () => {
+    const r = union(EMPTY_MULTI_POLYGON, multiPolygonFromRing(collinear));
+    expect(isOk(r)).toBe(true);
+    expect(isMultiPolygonEmpty(ok(r))).toBe(true);
+  });
+
+  it('実のある面との和は、実のある面だけを返す', () => {
+    const result = ok(union(multiPolygonFromRing(collinear), multiPolygonFromRing(rect(10, 10, 5, 5))));
+    expect(result).toHaveLength(1);
+    expect(anyPieceContains(result, c(12, 12))).toBe(true);
+  });
+
+  it('全部を覆う面との積は、実のある重なりだけを返す', () => {
+    const result = ok(intersection(land, multiPolygonFromRing(rect(-1, -1, 20, 20))));
+    expect(result).toHaveLength(1);
+    expect(anyPieceContains(result, c(12, 12))).toBe(true);
+  });
+
+  it('実のある面を引いた差は、一直線の片を残さず空を返す', () => {
+    const r = difference(land, multiPolygonFromRing(rect(10, 10, 5, 5)));
+    expect(isOk(r)).toBe(true);
+    expect(isMultiPolygonEmpty(ok(r))).toBe(true);
+  });
+
+  it('一部を引いた差は、穴の開いた実のある面だけを返す', () => {
+    const result = ok(difference(land, multiPolygonFromRing(rect(11, 11, 1, 1))));
+    expect(result).toHaveLength(1);
+    expect(countRings(result)).toBe(2);
+    expect(anyPieceContains(result, c(11.5, 11.5))).toBe(false);
+    expect(anyPieceContains(result, c(14, 14))).toBe(true);
   });
 });
 

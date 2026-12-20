@@ -18,7 +18,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { readProjectDrawing } from './shell/project-drawing';
-import { deleteTargetsHeldDrawing, type HeldDrawingTarget } from './shell/draft-selection';
+import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
+import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, type HeldDrawingTarget } from './shell/draft-selection';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import type { ToolId } from './state/session';
@@ -280,7 +281,7 @@ import {
   createVertexDeleteBinding,
   setConsistencyProcessGate,
 } from './consistency-binding';
-import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
+import { createDeleteFeatureCommandForRoot, type DeleteFeatureCommand } from './delete-feature-command';
 import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
@@ -796,6 +797,8 @@ export function App(): JSX.Element {
   const selectionDiscardNoticeRef = useRef<string | null>(null);
   // 終了の確定で選択が動いたら、その描画で部品から届く破棄の知らせを確定結果に続ける（B385）。
   const endHereResultRef = useRef<StatusMessage | null>(null);
+  // 全年削除で道具が同じ面を手放す描画では、削除を知らせた文を残す（B423）。
+  const deleteResultRef = useRef<DeleteToolResult | null>(null);
   const onToolDraftDiscarded = useCallback(
     (count: number) => {
       const text = ADD_STRINGS.draftDiscarded(count);
@@ -881,8 +884,15 @@ export function App(): JSX.Element {
       // 面がこの年に居るなら、居なくなったのではなく隠れて描かれなくなった（B134。隠した面は選んでいる
       // あいだだけ描く）。理由が違うので文を分ける。
       const hidden = featureByIdAt(s.domain, time, targetId) !== undefined;
+      const result = statusMessageStore.get();
+      const deletion = deleteResultRef.current;
+      if (!hidden && deletion !== null && deletion.targetId === targetId &&
+          deletion.domain === s.domain && deletion.time === time && deletion.message === result) {
+        deleteResultRef.current = null;
+        return;
+      }
       const text = hidden ? APP_STRINGS.toolTargetReleasedHidden : APP_STRINGS.toolTargetGoneByTime;
-      const shown = statusMessageStore.get()?.text;
+      const shown = result?.text;
       if (hidden && shown !== undefined && shown === selectionDiscardNoticeRef.current) {
         // 一覧で選んで下書きを捨てた直後なら、捨てたことが読めるように同じ文の後ろへ続ける。
         statusMessageStore.notice(`${shown}${text}`);
@@ -1780,7 +1790,7 @@ export function App(): JSX.Element {
 
   /** B400: この 2 つの入口だけ、実際の確定で素性の打ちかけを失うかを先に見る。 */
   const commitWithPropertyDraftCheck = useCallback((
-    command: Command<DomainRoot>,
+    command: Command<DomainRoot> & Partial<Pick<DeleteFeatureCommand, 'allYearsDeleteTarget'>>,
     at: TimePoint,
     onCommitted: () => void,
     closeBeforeAsking?: () => void,
@@ -1806,6 +1816,15 @@ export function App(): JSX.Element {
       }
       if (!recordCommand(command, undefined, at, at, prepared)) return false;
       onCommitted();
+      if (command.allYearsDeleteTarget !== undefined) {
+        const completed = store.getState();
+        const message = statusMessageStore.get();
+        if (message !== null) {
+          deleteResultRef.current = {
+            targetId: command.allYearsDeleteTarget, domain: completed.domain, time: completed.currentTime, message,
+          };
+        }
+      }
       return true;
     };
     if (owner !== null) {
@@ -1855,11 +1874,24 @@ export function App(): JSX.Element {
         }
         return true;
       };
+      // B430: 点が少なくて道具に聞かなかったときも、素性欄の返事までに描き足せる。
+      // その削除で失う承認のない作図ができたら、素性欄の入力を捨てる前に断る。
+      const validateWithoutToolApproval = (): boolean => {
+        const live = store.getState();
+        // 根が変わった場合は共通の確定前検査で断る。古い命令を別の根へ適用しない。
+        if (live.domain !== before.domain ||
+            !deleteWouldLoseHeldDrawing(live, featureId, command, endHereDrawingTarget.current, readProjectDrawing(store))) {
+          return true;
+        }
+        statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+        return false;
+      };
+      const couldGrow = activeHeldDrawingTarget(held, before.activeTool)?.id === featureId;
       const proceed = (): void => {
         if (heldDrawing && !validate()) return;
         commitWithPropertyDraftCheck(command, before.currentTime, () => {
           statusMessageStore.success(RESULT_STRINGS.deleted(name));
-        }, undefined, heldDrawing ? validate : undefined);
+        }, undefined, heldDrawing ? validate : couldGrow ? validateWithoutToolApproval : undefined);
       };
       // B423: 削除する地物を掴んだ道具だけに聞く。承認後も下書きは確定まで残す。
       if (heldDrawing) {
@@ -2639,6 +2671,7 @@ export function App(): JSX.Element {
     sharedMint,
     calendar,
     statusMessageStore,
+    propertyDraftStatus,
     setConflictState,
     recordCommand,
     featureNameOf,
@@ -2799,7 +2832,7 @@ export function App(): JSX.Element {
         // ダイアログの上で落とした操作は捨てる。メニューは打鍵を受け持つが、ドロップは止めない。
         // ここでブラウザー自身がファイルを開く既定動作も止める。
         event.preventDefault();
-        if (!blockingDialogOpen) dropHandlers?.onDrop(event);
+        dropHandlers?.onDrop(event, blockingDialogOpen);
       }}
     >
       <AppShell
@@ -3298,6 +3331,12 @@ export function App(): JSX.Element {
                 FR-10 zoom clamp range to U17, and intercepts window-close with the
                 quit guard. All file I/O routes through U15's typed IPC
                 (window.timeMapApi); the renderer never touches fs (FR-02). */}
+            {anchorIntervalDispatch.replacementConfirmation != null &&
+              <ImpactConfirmDialog
+                {...anchorIntervalDispatch.replacementConfirmation}
+                testIdPrefix="anchor-replace-impact"
+                onModalChange={toolModalChange('anchor-replace-impact')}
+              />}
             <AppConfirmDialogs
               pendingDelete={pendingDelete}
               setPendingDelete={setPendingDelete}
@@ -3380,8 +3419,8 @@ export function App(): JSX.Element {
               drawSink={surveyDrawSink}
               onDrawingChange={setSurveyDrafting}
             />
-            {/* B385: 道具が破棄を知らせた後に控えを消すため、道具の後ろに置く。 */}
-            <EndHereResultCleanup store={store} resultRef={endHereResultRef} />
+            {/* B385・B423: 道具が破棄・対象解除を知らせた後に控えを消す。 */}
+            <ToolResultCleanup store={store} endHereRef={endHereResultRef} deleteRef={deleteResultRef} />
             {/* U35 — conflict-resolution modal (FR-62 / FR-63). Mounted only while a
                 confirmation is paused; it sits ABOVE the tool input layers and takes
                 input first (教訓 5.14). Its applyResolutions is proposal-bound to the
@@ -3417,15 +3456,27 @@ const KNIFE_DEFAULT_COLOR = withFillOpacity(
 );
 
 
-// 選択の購読はここに閉じ、選ぶたびに App 全体を描き直さない。
-function EndHereResultCleanup({ store, resultRef }: {
+interface DeleteToolResult {
+  readonly targetId: FeatureId;
+  readonly domain: DomainRoot;
+  readonly time: TimePoint;
+  readonly message: StatusMessage;
+}
+
+// 購読はここに閉じ、選択や記録が変わるたびに App 全体を描き直さない。
+function ToolResultCleanup({ store, endHereRef, deleteRef }: {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
-  readonly resultRef: React.MutableRefObject<StatusMessage | null>;
+  readonly endHereRef: React.MutableRefObject<StatusMessage | null>;
+  readonly deleteRef: React.MutableRefObject<DeleteToolResult | null>;
 }): null {
   const activeFeature = useStore(store, (s) => s.activeFeature);
+  const domain = useStore(store, (s) => s.domain);
   useEffect(() => {
-    resultRef.current = null;
-  }, [activeFeature, resultRef]);
+    endHereRef.current = null;
+  }, [activeFeature, endHereRef]);
+  useEffect(() => {
+    deleteRef.current = null;
+  }, [domain, deleteRef]);
   return null;
 }
 

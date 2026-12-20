@@ -2177,6 +2177,29 @@ describe('B35: 文書の入れ替えと分断線', () => {
   });
 });
 
+it.each([0, 1])('B430: 終了の素性確認中に分断線を %i 点から描き足すと、両方の入力を残す', async (initial) => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await app.click('tool-edit.knife');
+  await app.tap('knife-input-layer', 45, 35);
+  const points = [[44, 41], [44, 29]] as const;
+  if (initial === 1) await app.tap('knife-input-layer', ...points[0]);
+  await draftName(app);
+  const before = app.store.getState().domain;
+  await app.click('end-here');
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  expect(app.has('knife-draft-discard-confirm')).toBe(false);
+  for (const [lon, lat] of points.slice(initial)) await app.tap('knife-input-layer', lon, lat);
+  expect(app.text('knife-point-count')).toBe('2');
+  await app.click('draft-discard-drop');
+  expect(app.has('draft-discard-confirm')).toBe(false);
+  expect(app.store.getState().domain).toBe(before);
+  expect(app.text('app-can-undo')).toBe('0');
+  expect(app.text('knife-point-count')).toBe('2');
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+});
+
 describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () => {
   it.each([
     ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]], 'future'],
@@ -3956,4 +3979,37 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(featureByIdAt(app.store.getState().domain, timePointYear(1150), fid('g'))).toBeUndefined();
   });
+});
+
+
+it.each(['stale', 'source'] as const)('B411: 確認中の文脈と素性の入力を守る (%s)', async (mode) => {
+  const { b411Project } = await import('./fixtures-anchor-replacement');
+  const app = await mount(b411Project());
+  await startEditing(app, 1600, 'B');
+  await draftName(app);
+  const before = app.store.getState().domain;
+  const source = before.histories.find(h => h.featureId === fid('B'))!.series.entries.find(e => e.start.year === 1500)!.anchor.id;
+  await app.click('anchor-section-summary');
+  await app.click(`anchor-interval-summary-${source}`);
+  act(() => {
+    fireEvent.change(screen.getByTestId(`anchor-interval-start-${source}-year`), { target: { value: '2500' } });
+  });
+  await app.click(`anchor-interval-start-${source}-confirm`);
+  expect(app.has('anchor-replace-impact')).toBe(true);
+  if (mode === 'stale') {
+    // 外から時刻が動いた場合をモデル化する。板は通常のポインタ・打鍵を止める。
+    act(() => app.store.setState({ currentTime: timePointYear(1601) }));
+    await app.flush();
+  }
+  await app.click('anchor-replace-impact-confirm');
+  if (mode === 'stale') {
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.text('app-can-undo')).toBe('0');
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+  } else {
+    expect(app.store.getState().domain).not.toBe(before);
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(2500), fid('B'))?.parentId).toBeUndefined();
+    expect(app.has('draft-discard-confirm')).toBe(true);
+  }
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
 });
