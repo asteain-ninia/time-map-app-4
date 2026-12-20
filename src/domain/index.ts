@@ -1057,8 +1057,9 @@ export {
 
 // U33: area style attributes & automatic four-color assignment (FR-100/101/102).
 // Pure domain coloring: color math, palette expansion, adjacency normalization,
-// greedy four-color assignment, the auto-coloring plan, the result-state recolor
-// trigger (教訓 5.6) and the auto/manual style-permission rules (教訓 5.13).
+// the auto-coloring plan (greedy four-color assignment), the recolor command with
+// its result-state trigger (教訓 5.6) and the auto/manual style-permission rules
+// (教訓 5.13).
 export {
   type Hsl,
   parseHex,
@@ -1081,16 +1082,10 @@ export {
   buildAdjacencyGraph,
   neighborsOf,
   adjacencySignature,
-  type ColorIndexAssignment,
-  assignColorIndices,
-  findColorConflicts,
-  maxColorIndex,
   type FeatureColorPlan,
   type ColorPlan,
   computeColorPlan,
   computeColorPlanFor,
-  adjacencyChanged,
-  shouldRecolor,
   colorValuesEditable,
   paletteSelectable,
   autoColorToggleable,
