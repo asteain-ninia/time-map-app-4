@@ -631,6 +631,18 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     expect(kindOf(['c'])).toBe('already-there');
   });
 
+  it('すでに行き先の下に居る断りの文は、行き先がその年の地物に居なくても名前が空にならない (B432)', () => {
+    // A の記録は上位領域の下を指すが、その上位領域自身はその年の地物に居ない（終わった上位領域など）。
+    const features = [leaf('a', 'A', 0, 100, 'gone-parent')];
+    const r = buildAffiliationProposal(features, fid('a'), parentExisting(fid('gone-parent')), opts());
+    expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
+    if (r.status === AFFILIATION_STATUS.Rejected) {
+      expect(r.kind).toBe('already-there');
+      // 名前が引けないので、空ではなく id が出る。
+      expect(r.message).toBe('「A」はすでに「gone-parent」の下位領域です。');
+    }
+  });
+
   it('「その全下位領域を対象にする」は、孫まで畳んだ末端地物だけを返す', () => {
     const features = [
       agg('A'),

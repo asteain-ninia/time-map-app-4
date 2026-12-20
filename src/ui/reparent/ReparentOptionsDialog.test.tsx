@@ -348,6 +348,18 @@ describe('ReparentOptionsDialog — 予告文と洗い直し（中身 2b / V6・
     expect(screen.getByTestId('reparent-options-confirm')).toBeDisabled();
   });
 
+  it('行き先が候補の地物に居なくても、すでに居る予告の名前が空にならない (B432)', () => {
+    const a = leafTile('a', 0, 0, 10, 10, 'gone-parent');
+    mount({
+      features: [a.feature],
+      plan: { movedIds: [asFeatureId('a')], dropped: [] },
+      initialParentId: asFeatureId('gone-parent'),
+    });
+    expect(screen.getByTestId('reparent-preview').textContent).toContain(
+      'はすでに「gone-parent」の下位領域です。',
+    );
+  });
+
   it('すでに行き先に居る地物と居ない地物が混ざれば、移す件数だけを数えて確定できる', () => {
     mount({
       plan: { movedIds: [asFeatureId('a'), asFeatureId('lone')], dropped: [] },

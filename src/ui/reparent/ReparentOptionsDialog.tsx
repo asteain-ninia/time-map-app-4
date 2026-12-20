@@ -319,11 +319,16 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     const lines: string[] = [];
     // すでに行き先に居るので移さない地物（確定の断りと同じ文）。
     if (alreadyThereIds.length > 0) {
-      const names = alreadyThereIds.map((id) => nameOf(id) ?? '');
+      const names = alreadyThereIds.map((id) => nameOf(id) ?? (id as unknown as string));
       lines.push(
         choice === REPARENT_CHOICE.None
           ? msgAffiliationAlreadyTop(names)
-          : msgAffiliationAlreadyUnder(names, nameOf(existingParentId) ?? ''),
+          : msgAffiliationAlreadyUnder(
+              names,
+              // 行き先が候補の地物に居ないときは空にせず id を出す（確定の断りと同じ。B432）。
+              nameOf(existingParentId) ??
+                (existingParentId === null ? '' : (existingParentId as unknown as string)),
+            ),
       );
     }
     const count = movedIds.length;

@@ -143,7 +143,10 @@ function rejectNothingMoved(
 ): AffiliationRejected {
   const nameOf = (id: FeatureId): string => {
     const feature = features.find((f) => f.id === id);
-    return feature === undefined ? '' : featureDisplayName(feature);
+    // 行き先がその年の地物に居ないことがある（終わった上位領域を指したままの記録。B432）。
+    // 名前が引けないときは空にせず id を出す（名前の無い地物で `featureDisplayName` が id へ
+    // 落とすのと同じ扱い。教訓 5.30）。
+    return feature === undefined ? (id as unknown as string) : featureDisplayName(feature);
   };
   const there = dropped.filter((d) => d.reason === MOVED_TARGET_DROP.AlreadyThere);
   if (there.length > 0) {
