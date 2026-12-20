@@ -699,7 +699,7 @@ function contextFeatureOf(
 
 const EMPTY_VERTEX_IDS: ReadonlySet<VertexId> = new Set<VertexId>();
 
-/** Per-feature options for {@link featureHandlePrimitives}. */
+/** Per-feature options for {@link featureHandleParts}. */
 interface FeatureHandleOptions {
   readonly session: DragSession | null | undefined;
   readonly style: EditHandleStyle | undefined;

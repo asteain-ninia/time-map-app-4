@@ -1140,7 +1140,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
   });
 
   // 敵対レビュー MEDIUM（実バグ）— 描画順の主張がフレーム全体では成り立っていなかった。
-  // featureHandlePrimitives 内の「outline を先に push = ハンドルの下」は同一地物内でしか
+  // featureHandleParts 内の「outline を先に push = ハンドルの下」は同一地物内でしか
   // 効かず、コンテキスト地物 B の primitives は アクティブ地物 A の primitives の後ろに
   // 丸ごと積まれていた。「A がアクティブ・B の頂点を選択」はまさに FR-30 共有頂点で A と B
   // が境界を接している場面で起きるので、B の点線は A のハンドルが並ぶ共有境界の上を通り、

@@ -15,7 +15,7 @@ import { endHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 // store; no parallel truth lives here).
 //
 // HB6: the former 地物一覧 / 錨一覧 tabs are unified into ONE「一覧」slot whose
-// 現在時刻(旧地物一覧) / 通史(旧錨一覧) mode toggle lives in {@link UnifiedListSection}.
+// 現在時刻(旧地物一覧) / 通史(旧錨一覧) mode toggle lives in {@link FeatureLedger}.
 //
 // The lookups are LIVE over the committed DomainProject at the current time
 // (single truth source, 教訓 5.29): featureLookup / anchorLookup resolve against
