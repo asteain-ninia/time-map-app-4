@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createLiveExistenceResolver } from './live-existence';
-import type { DomainRoot } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { TOOL_ID } from './shell/tools';
 import { EDIT_MODE } from './state/session';
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';

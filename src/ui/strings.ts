@@ -1,4 +1,5 @@
-// 画面側の、ディレクトリに属さないファイル（`ring-hierarchy-gate.ts`・`consistency-binding.ts`）の
+// 画面側の、ディレクトリに属さないファイル（`ring-hierarchy-gate.ts`・`consistency-overlap-detector.ts`・
+// `consistency-interval-binding.ts`）の
 // 利用者向けの文（文言の表、開発ガイド §5.99）。`RING_HIERARCHY_GATE_STRINGS` は
 // `ring-hierarchy-gate.ts` に置いていた表を一字一句そのまま移したもので、元のファイルから
 // 同じ名前で再び公開している。この表は何も読み込まない。
@@ -52,7 +53,7 @@ export const FEATURE_NAME_TEXT = {
     name.trim() === '' ? unnamed : `「${name}」`,
 } as const;
 
-/** その時刻に見つからない地物を呼ぶ語（「名前のない地物」。`consistency-binding.ts`）。 */
+/** その時刻に見つからない地物を呼ぶ語（「名前のない地物」。`consistency-overlap-detector.ts`）。 */
 export const CONSISTENCY_BINDING_TEXT = {
   unknownFeatureWord: '地物',
   /**

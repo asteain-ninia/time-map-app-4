@@ -7,7 +7,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { timePointYear } from '../../domain/time/time-point';
-import type { DomainRoot } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { CommandRegistry } from '../shell/commands';
 import { createSessionStore } from '../state/store';
 

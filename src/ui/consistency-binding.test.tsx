@@ -13,13 +13,15 @@ import {
   createLiveEditBinding,
   createLiveShapeEditBinding,
   createLiveMergeBinding,
-  createDeleteFeatureCommandForRoot,
+  setConsistencyProcessGate,
+} from './consistency-binding';
+import {
   createAnchorIntervalCommandForRoot,
   anchorIntervalRecolorTime,
   anchorIntervalUndoLabelTime,
-  setConsistencyProcessGate,
-  type DomainRoot,
-} from './consistency-binding';
+} from './consistency-interval-binding';
+import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
+import type { DomainRoot } from './consistency-context';
 import { createUndoFrameLabels, soleTouchedFeatureName } from './state/undo-frame-label';
 import { createHistory, execute, redo, undo } from '../domain/command/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
@@ -1778,8 +1780,8 @@ describe('wired 編集→削除 / Delete key deletes the active feature (bughunt
 });
 
 // ---------------------------------------------------------------------------
-// F1 regression (Codex HIGH): the UI-layer root reconstructions in
-// consistency-binding.ts MUST preserve DomainProject.uiSettings (FR-109/110) —
+// F1 regression (Codex HIGH): the UI-layer root reconstructions (consistency-resolution.ts /
+// delete-feature-command.ts) MUST preserve DomainProject.uiSettings (FR-109/110) —
 // the same class apply-proposal.ts's withHistories already spreads for. Two
 // sites rebuilt the root as a `{ histories, settings, baseMap }` literal,
 // silently DROPPING uiSettings:

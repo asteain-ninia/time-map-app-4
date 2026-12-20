@@ -29,7 +29,7 @@ import type { GeoMultiPolygon } from '../../domain/geometry/index';
 import { pointInPolygon, POINT_LOCATION } from '../../domain/geometry/predicates';
 import { activeColor } from '../../render/feature-layer';
 import { HIT_KIND } from '../../domain/selection';
-import type { DomainRoot } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { applyAddProposal } from '../../domain/editing/apply-proposal';
 import { createEditProposal } from '../../domain/consistency/index';
 import { timePointYear } from '../../domain/time/time-point';

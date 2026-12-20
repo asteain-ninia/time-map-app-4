@@ -22,7 +22,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
-import { createDeleteFeatureCommandForRoot } from '../consistency-binding';
+import { createDeleteFeatureCommandForRoot } from '../delete-feature-command';
 import { buildSyntheticProject } from '../e2e/synthetic-project';
 import { buildEmptyProject } from '../file-ops/index';
 import { featuresAt, verticesAt } from '../live-lookup';

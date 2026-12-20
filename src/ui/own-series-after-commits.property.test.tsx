@@ -65,7 +65,8 @@ import {
 } from '../domain/editing/apply-proposal';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
 
-import { createBulkKindLabelCommandForRoot, createLiveAddBinding } from './consistency-binding';
+import { createLiveAddBinding } from './consistency-binding';
+import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
 import { screenReaderMismatches } from './fixtures-screen-existence';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */

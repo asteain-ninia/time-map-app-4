@@ -56,7 +56,8 @@ import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 
 import { editFeatureInterval, endRunAt } from '../domain/affiliation/interval-edit';
-import { createLiveAddBinding, createLiveEditBinding, type DomainRoot } from './consistency-binding';
+import { createLiveAddBinding, createLiveEditBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 

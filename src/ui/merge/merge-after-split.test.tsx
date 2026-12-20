@@ -33,7 +33,8 @@ import { parentNone, propertyInherit } from '../../domain/merge/decision';
 import { timePointYear } from '../../domain/time/time-point';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 
-import { createLiveKnifeBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveKnifeBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 
 function emptyProject(): DomainRoot {

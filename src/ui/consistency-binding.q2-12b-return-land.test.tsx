@@ -39,11 +39,10 @@ import {
   createLiveAddBinding,
   createLiveAffiliationBinding,
   createLiveEditBinding,
-  createLiveIntervalBinding,
   createLiveShapeEditBinding,
-  previewAnchorIntervalForRoot,
-  type DomainRoot,
 } from './consistency-binding';
+import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
+import type { DomainRoot } from './consistency-context';
 import { featuresAt, leafAtPoint, verticesAt } from './live-lookup';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from './property/index';
 import { ANCHOR_INTERVAL_OP } from './property/contracts';

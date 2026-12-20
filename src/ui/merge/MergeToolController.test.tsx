@@ -39,10 +39,8 @@ import { OptionBarStore } from '../shell/option-bar';
 import { TOOL_ID } from '../shell/tools';
 import { AppShell } from '../shell';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
-import {
-  createLiveMergeBinding,
-  type DomainRoot,
-} from '../consistency-binding';
+import { createLiveMergeBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt, leafShapeAt } from '../live-lookup';
 import { createSharedIdMint } from '../App';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
