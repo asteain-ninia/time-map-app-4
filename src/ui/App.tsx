@@ -2801,7 +2801,7 @@ export function App(): JSX.Element {
         // ダイアログの上で落とした操作は捨てる。メニューは打鍵を受け持つが、ドロップは止めない。
         // ここでブラウザー自身がファイルを開く既定動作も止める。
         event.preventDefault();
-        if (!blockingDialogOpen) dropHandlers?.onDrop(event);
+        dropHandlers?.onDrop(event, blockingDialogOpen);
       }}
     >
       <AppShell

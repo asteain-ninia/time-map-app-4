@@ -95,7 +95,7 @@ import { OverwriteConfirmDialog } from './OverwriteConfirmDialog';
 import { PreSaveConfirmDialog } from './PreSaveConfirmDialog';
 import { RepairDialog } from './RepairDialog';
 import { BackupListDialog } from './BackupListDialog';
-import { OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
+import { FILE_DROP_STRINGS, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import type { RepairChoices, TriedRepair } from './repair-flow';
 import { buildRepairNamer, type RepairNamer } from './repair-names';
 import { readProjectDrawing } from '../shell/project-drawing';
@@ -129,7 +129,7 @@ export interface FileDropHandlers {
   /** dragover: must preventDefault so the element is a valid drop target. */
   readonly onDragOver: (e: React.DragEvent) => void;
   /** drop: extracts the dropped path and runs the SAME load flow as the menu (教訓 5.6). */
-  readonly onDrop: (e: React.DragEvent) => void;
+  readonly onDrop: (e: React.DragEvent, blockingDialogOpen?: boolean) => void;
 }
 
 /**
@@ -1623,16 +1623,17 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     e.preventDefault();
   }, []);
   const onDrop = useCallback(
-    (e: React.DragEvent) => {
+    (e: React.DragEvent, blockingDialogOpen = false) => {
       e.preventDefault();
       if (ports === null) return;
-      // 保存の前の確認の板を出している間に落としたファイルは、黙って開かない（B210。2026-11-22 の所有者の
-      // 答え）。板を待つ保存は排他の鍵を取らないので、下の runExclusive では落ちず、答えを待ってから開いていた。
-      // 答えたあとにも開かない ―― 落とした操作はここで捨てる。状態行にも出さない。
-      if (preSaveWaitingRef.current) return;
       const file = e.dataTransfer.files[0];
       const droppedPath = (file as (File & { path?: string }) | undefined)?.path;
       if (droppedPath === undefined || droppedPath === '') return;
+      // 保存前の確認も、ほかのダイアログも、閉じた後に開く操作として予約しない（B210 / B416）。
+      if (blockingDialogOpen || preSaveWaitingRef.current) {
+        statusMessagesRef.current?.failure(FILE_DROP_STRINGS.blockedByDialog);
+        return;
+      }
       // Same mutex as the menu load (5th bughunt #1): a drop during an in-flight op is
       // dropped, never interleaved with a repair / unsaved dialog already in progress.
       void runExclusive(() => dropLoadCommand(ports, droppedPath));

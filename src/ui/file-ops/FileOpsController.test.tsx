@@ -68,7 +68,7 @@ import { BasemapStaging } from './basemap-staging';
 import { PRESET_BASEMAP_ID } from '../../domain/basemap/index';
 import { buildEmptyProject, type SaveStatus } from './save-context';
 import { REPAIR_OUTCOME } from './repair-flow';
-import { INCONSISTENCY_LABEL_TEXT, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
+import { FILE_DROP_STRINGS, INCONSISTENCY_LABEL_TEXT, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import { StatusMessageStore } from '../shell/status-message';
 import { createCommandResult } from '../../domain/command/result';
 import { BUNDLE_KIND } from '../discovery/index';
@@ -2841,7 +2841,7 @@ describe('B180 ① の GPT の審査: 書いている間の取り消しと、世
 // 開き、残った板で［このまま保存する］を押すと、新しく開いたファイルの中身が、確認していない
 // そのファイルへ書かれていた。板の覆いは地図の上に敷かれているが、落とした操作は覆いから
 // `#app-shell` の受け口まで上ってくる（ここではコントローラ自身の受け口が同じ役をする）。
-// B210（2026-11-22 の所有者の答え）: 板を出している間に落としたファイルは、黙って開かない。答えたあとも開かない。
+// B210（2026-11-22 の所有者の答え）: 板を出している間に落としたファイルは開かない。答えたあとも開かない。
 describe('B197 / B210: 保存の前の確認の板を出している間に落としたファイルは開かず、そのファイルへ書かない', () => {
   function loadOf(path: string, token: string): LoadResponse {
     return {
@@ -2893,14 +2893,14 @@ describe('B197 / B210: 保存の前の確認の板を出している間に落と
     await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
     expect(screen.queryByTestId('overwrite-confirm')).toBeNull();
 
-    // 3) 板を出したまま、覆いの上へ B を落とす。開かず、未保存の確認も出さず、状態行にも何も出さない。
+    // 3) 板を出したまま、覆いの上へ B を落とす。開かず、未保存の確認も出さず、状態行には開かなかったことを知らせる。
     statusMessages.clear();
     await act(async () => { dropOn(screen.getByTestId('file-ops-backdrop'), '/tmp/b.gimoza'); });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(screen.queryByTestId('unsaved-dialog')).toBeNull();
     expect(api.loadDropped).not.toHaveBeenCalled();
     expect(api.save).toHaveBeenCalledTimes(1);
-    expect(statusMessages.get()).toBeNull();
+    expect(statusMessages.get()?.text).toBe(FILE_DROP_STRINGS.blockedByDialog);
     return { store, api, saveReqs, statusMessages };
   }
 
