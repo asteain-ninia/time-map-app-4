@@ -3,10 +3,11 @@
 // 書き込む系列と数える系列が食い違う）。純粋。
 
 import { resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import type { Feature } from '../feature';
+import { featureDisplayName, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
+import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 /** `featureId` を名前に持つ最初の系列（その年に載せているかは見ない）。 */
@@ -101,4 +102,42 @@ export function featureRecordAtIn(
 ): Feature | undefined {
   const found = findHistoryContainingIn(histories, featureId, at, calendar);
   return found === undefined ? undefined : recordInSeriesAt(found.history.series, featureId, at, calendar)?.feature;
+}
+
+/**
+ * `featureId` の表示名を、記録のどこかから引く。その年に自分の記録が無い地物（終わった上位領域など）を
+ * 断りの文で言うとき用（B432）。引く順: `at` の年の自分の記録 → 自分の系列の記録（新しい順）→
+ * ほかの系列の錨に載った写し（`calendar` があれば錨の始まりが新しいもの）。所有者が付けた名前を
+ * 出すためのもので、記録がどこにも無ければ undefined（呼び手が id へ落とす）。純粋。
+ */
+export function featureDisplayNameIn(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  at?: TimePoint,
+  calendar?: Calendar,
+): string | undefined {
+  if (at !== undefined && calendar !== undefined) {
+    const record = featureRecordAtIn(histories, featureId, at, calendar);
+    if (record !== undefined) return featureDisplayName(record);
+  }
+  const own = histories.filter((h) => h.featureId === featureId);
+  for (const h of own) {
+    for (let i = h.series.entries.length - 1; i >= 0; i -= 1) {
+      const feature = h.series.entries[i]!.anchor.snapshot.features.find((f) => f.id === featureId);
+      if (feature !== undefined) return featureDisplayName(feature);
+    }
+  }
+  let best: { readonly start: TimePoint; readonly name: string } | undefined;
+  for (const h of histories) {
+    if (h.featureId === featureId) continue;
+    for (const entry of h.series.entries) {
+      const feature = entry.anchor.snapshot.features.find((f) => f.id === featureId);
+      if (feature === undefined) continue;
+      if (calendar === undefined) return featureDisplayName(feature);
+      if (best === undefined || compare(entry.start, best.start, calendar) > 0) {
+        best = { start: entry.start, name: featureDisplayName(feature) };
+      }
+    }
+  }
+  return best?.name;
 }

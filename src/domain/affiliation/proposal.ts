@@ -237,7 +237,10 @@ function realizeDecision(
         const existingParent = byId.get(aboveParentId);
         if (existingParent === undefined) {
           return rejectResult(
-            reject(AFFILIATION_REJECT.SameFeature, MSG_AFFILIATION_TARGET_MISSING, {
+            reject(
+              AFFILIATION_REJECT.ParentMissing,
+              affiliationRejectMessage(AFFILIATION_REJECT.ParentMissing),
+              {
               newParentId: aboveParentId,
             }),
           );

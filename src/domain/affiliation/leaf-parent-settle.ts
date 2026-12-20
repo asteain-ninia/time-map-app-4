@@ -42,7 +42,7 @@ import {
 import type { AnchorId, FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { directDomainToReuse, splitHistoryAt, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
-import { featureRecordAtIn } from '../editing/containing-history';
+import { featureDisplayNameIn, featureRecordAtIn } from '../editing/containing-history';
 import { promoteFeature } from '../promotion/promote';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -298,7 +298,11 @@ export function settleLeafParentsAfterIntervalEdit(
         code: 'parentLeafWithChildren',
         at,
         parentId,
-        parentName: record === undefined ? String(parentId) : featureDisplayName(record),
+        // その年に上位領域の自分の記録が無くても、名前は記録から引く（B432）。
+        parentName:
+          record === undefined
+            ? (featureDisplayNameIn(histories, parentId, at, calendar) ?? String(parentId))
+            : featureDisplayName(record),
       },
     };
   }

@@ -19,6 +19,7 @@ import {
   type CarryDestination,
 } from '../../domain/affiliation/parent-carry';
 import { msgAffiliationParentCycle } from '../../domain/affiliation/messages';
+import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureDisplayName, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
@@ -102,7 +103,10 @@ export function reparentCycleNotice(
   if (cycle === null) return null;
   const nameOf = (id: FeatureId): string => {
     const feature = features.find((f) => f.id === id);
-    return feature === undefined ? '' : featureDisplayName(feature);
+    // その年の地物に居なくても、名前は記録から引いて空にしない（B432）。
+    return feature === undefined
+      ? (featureDisplayNameIn(histories, id, cycle.at, calendar) ?? String(id))
+      : featureDisplayName(feature);
   };
   return msgAffiliationParentCycle(formatTimePoint(cycle.at), nameOf(cycle.targetId), nameOf(destinationId));
 }

@@ -30,7 +30,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import { featureRecordAtIn, recordInSeriesAt } from '../editing/containing-history';
+import { featureDisplayNameIn, featureRecordAtIn, recordInSeriesAt } from '../editing/containing-history';
 
 import { firstTimeUnder, recordStarts } from './parent-carry';
 
@@ -87,8 +87,14 @@ export function parentCycleByIntervalEdit(
       index ??= existenceIndexOf(after, calendar);
       const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, starts, index);
       if (at === null) continue;
+      // その年に上位領域の自分の記録が無くても（終わった上位領域を指したままの記録など）、
+      // 名前を空にしない。所有者が付けた名前をほかの年の記録から引く（B432）。
       const parent = featureRecordAtIn(after, parentId, at, calendar);
-      return { at, parentId, parentName: parent === undefined ? '' : featureDisplayName(parent) };
+      const parentName =
+        parent === undefined
+          ? (featureDisplayNameIn(after, parentId, at, calendar) ?? String(parentId))
+          : featureDisplayName(parent);
+      return { at, parentId, parentName };
     }
   }
   return null;
