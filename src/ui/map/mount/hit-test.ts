@@ -530,9 +530,9 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     // inputs). Only called for a single-vertex drag (the adapter gates on a known
     // draggedVertexId); feature-move has no single point to slide / snap.
     neighboursAt: (preview, session) => neighboursQuery(preview, session),
-    suppressedSnapTarget: (id, position, radius, project) => {
+    suppressedSnapTargets: (id, position, radius, project) => {
       const state = store.getState();
-      return state.getUnshareSuppression().target(state, id, position, radius, project,
+      return state.getUnshareSuppression().targets(state, id, position, radius, project,
         (former) => verticesAt(state.domain, state.currentTime).byId.get(former)?.coordinate);
     },
     // On a processed release, record the committed edit as ONE U12 undo unit and
