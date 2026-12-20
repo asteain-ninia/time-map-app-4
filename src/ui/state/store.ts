@@ -190,7 +190,7 @@ export type DraftContinuation = (discardedDraft?: string) => void;
  * 操作の前に、道具の打ちかけを聞く関門。真を返すと `proceed` を預かる（［捨てる］で呼び、［続ける］
  * では呼ばない）。聞くまでもなければ偽。
  */
-type DraftGateReason = 'select' | 'action';
+type DraftGateReason = 'select' | 'action' | 'lock';
 export type DraftGate = (proceed: DraftContinuation, retainTool: boolean, reason?: DraftGateReason) => boolean;
 
 export interface SessionStoreState<S> {
