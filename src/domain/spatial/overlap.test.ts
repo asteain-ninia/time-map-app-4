@@ -689,8 +689,8 @@ describe('criterion 7: multiple overlaps and multiple pieces (教訓5.1)', () =>
 // never revisited the pair, dropping the other turn's piece (片落とし). Its
 // OverlapPair.overlap was therefore MISSING area relative to the naïve reference,
 // which loops every seamTurn and ACCUMULATES all pieces (受け入れ基準3「取りこぼさ
-// ない」/ 教訓5.1, and the documented contract overlap.ts:50-58 that a reported
-// pair carries the FULL overlap area). The fix accumulates pieces across all
+// ない」/ 教訓5.1, and the documented contract on `OverlapPair.overlap`
+// (overlap.ts) that a reported pair carries the FULL overlap area). The fix accumulates pieces across all
 // placements of the pair, so indexed geometry now equals the naïve reference —
 // not just the same pair KEY, the same area.
 
