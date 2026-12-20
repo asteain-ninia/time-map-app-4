@@ -226,6 +226,8 @@ export const PROPERTY_STRINGS = {
   /** 打っていた地物が戻り先の時点に存在しないとき、［元の場所へ戻る］を押せなくする理由（バグ狩り 1-5）。 */
   draftDiscardKeepUnavailable:
     '入力していた地物は、入力していた時点には存在しないので、元の場所へ戻って続けることはできません。入力中の内容を捨てるか、別の年へ移ってください。',
+  draftDiscardKeepOutsideTimeline:
+    '入力していた時点は時間軸の範囲外です。設定で範囲を広げるか、入力中の内容を捨ててください。',
   draftDiscardDrop: '入力中の内容を捨てる',
   /** 打ちかけの発生場所の言い方（地物名＋年）。 */
   draftOrigin: (featureName: string, year: string): string => `${featureName}（${year}）`,
