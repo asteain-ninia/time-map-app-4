@@ -28,6 +28,7 @@ export interface PendingFeatureDelete {
    * 全錨の走査（実データで 400 地物 × 全錨）が板を開いている間ずっと回る。
    */
   readonly view: DeleteImpactView;
+  readonly approve: () => void;
 }
 
 /** 頂点を消す前の確認の板を開いている間に App が持つもの。 */
@@ -56,7 +57,6 @@ export interface PendingVertexDelete {
 export interface AppConfirmDialogsProps {
   readonly pendingDelete: PendingFeatureDelete | null;
   readonly setPendingDelete: Dispatch<SetStateAction<PendingFeatureDelete | null>>;
-  readonly commitFeatureDelete: (featureId: FeatureId) => void;
   readonly toolModalChange: KeyboardHolders['toolModalChange'];
   readonly pendingVertexDelete: PendingVertexDelete | null;
   readonly setPendingVertexDelete: Dispatch<SetStateAction<PendingVertexDelete | null>>;
@@ -76,7 +76,6 @@ export interface AppConfirmDialogsProps {
 export function AppConfirmDialogs({
   pendingDelete,
   setPendingDelete,
-  commitFeatureDelete,
   toolModalChange,
   pendingVertexDelete,
   setPendingVertexDelete,
@@ -113,9 +112,8 @@ export function AppConfirmDialogs({
               cancelLabel={view.cancelLabel}
               note={view.note}
               onConfirm={() => {
-                const target = pendingDelete.featureId;
                 setPendingDelete(null);
-                commitFeatureDelete(target);
+                pendingDelete.approve();
               }}
               onCancel={() => setPendingDelete(null)}
               onModalChange={toolModalChange('delete-impact')}

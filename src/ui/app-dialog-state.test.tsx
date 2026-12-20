@@ -3802,3 +3802,48 @@ it('B355(5): 下位領域のない錨ではなく、地物が地図に戻る年�
   expect(featureByIdAt(after, timePointYear(2000), fid('n'))).toBeDefined();
   expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
 });
+
+describe('B423: 全年削除の確認中は作図と素性の入力を残す', () => {
+  it.each(['changed-draft', 'tool-only', 'unrelated'] as const)('%s', async (mode) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await app.click('tool-edit.ring');
+    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+      await app.tap('ring-edit-input-layer', lon, lat);
+    }
+    expect(app.text('ring-edit-vertex-count')).toBe('3');
+    if (mode === 'changed-draft') await draftName(app);
+    const before = app.store.getState().domain;
+    const target = mode === 'unrelated' ? 'c' : 'g';
+    act(() => { fireEvent.contextMenu(screen.getByTestId(`ledger-row-${target}`)); });
+    await app.flush();
+    const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.delete)!;
+    act(() => { fireEvent.click(item); });
+    await app.flush();
+    await app.click('delete-impact-confirm');
+    if (mode === 'unrelated') {
+      expect(app.has('ring-edit-draft-discard-confirm')).toBe(false);
+      expect(app.text('ring-edit-vertex-count')).toBe('3');
+      expect(featureByIdAt(app.store.getState().domain, timePointYear(1150), fid('c'))).toBeUndefined();
+      return;
+    }
+    expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
+    await app.click('ring-edit-draft-discard-yes');
+    if (mode === 'changed-draft') {
+      expect(app.has('draft-discard-confirm')).toBe(true);
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.text('ring-edit-vertex-count')).toBe('3');
+      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
+      // 保留した確認に答える前に、同じ地物の素性を別の入力で差し替える。
+      act(() => { fireEvent.change(input, { target: { value: '新しい入力' } }); });
+      await app.flush();
+      await app.click('draft-discard-drop');
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.text('ring-edit-vertex-count')).toBe('3');
+      expect(input).toHaveValue('新しい入力');
+      return;
+    }
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(1150), fid('g'))).toBeUndefined();
+  });
+});

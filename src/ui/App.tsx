@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import { readProjectDrawing } from './shell/project-drawing';
 
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
 import type { ToolId } from './state/session';
@@ -1770,6 +1771,7 @@ export function App(): JSX.Element {
     at: TimePoint,
     onCommitted: () => void,
     closeBeforeAsking?: () => void,
+    validateDelete?: () => boolean,
   ): void => {
     const before = store.getState();
     if (before.refuseEditDuringLoad()) return;
@@ -1777,18 +1779,21 @@ export function App(): JSX.Element {
     const draft = propertyDraftStatus.readReplacementDraft();
     let prepared: Command<DomainRoot> | undefined;
     let ran = false;
-    const commit = (): void => {
-      if (ran) return;
+    const commit = (): boolean => {
+      if (ran) return false;
       ran = true;
+      if (validateDelete?.() === false) return false;
       const live = store.getState();
       const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
-      if (!deferredIntentStillCurrent(before, live, { kind: 'property-command', calendar, onChanged })) return;
+      if (!deferredIntentStillCurrent(before, live, { kind: 'property-command', calendar, onChanged })) return false;
       if ((closeBeforeAsking !== undefined && live.ledger.marked !== before.ledger.marked) ||
           propertyDraftStatus.readReplacementDraft() !== draft) {
         onChanged();
-        return;
+        return false;
       }
-      if (recordCommand(command, undefined, at, at, prepared)) onCommitted();
+      if (!recordCommand(command, undefined, at, at, prepared)) return false;
+      onCommitted();
+      return true;
     };
     if (owner !== null) {
       const existing = featureByIdAt(before.domain, before.currentTime, owner);
@@ -1800,7 +1805,7 @@ export function App(): JSX.Element {
           resolveGoverningSeries(root, owner, before.currentTime, calendar)?.recordedAnchorId ?? null;
         if (next === undefined || !propertyValuesEqual(valuesFromFeature(existing), valuesFromFeature(next)) ||
             anchorAt(before.domain) !== anchorAt(after)) {
-          if (propertyDraftStatus.askBeforeChange(owner, commit)) {
+          if (propertyDraftStatus.askBeforeChange(owner, commit, validateDelete !== undefined)) {
             closeBeforeAsking?.();
             return;
           }
@@ -1817,17 +1822,38 @@ export function App(): JSX.Element {
    */
   const commitFeatureDelete = useCallback(
     (featureId: FeatureId): void => {
+      const before = store.getState();
+      if (before.refuseEditDuringLoad()) return;
       const name = featureNameOf(featureId);
-      const command = createDeleteFeatureCommandForRoot(store.getState().domain, featureId);
+      const command = createDeleteFeatureCommandForRoot(before.domain, featureId);
       if (command === null) return;
-      // fr100: the 全錨 delete has no single anchor time (it sweeps every anchor);
-      // the recolor evaluates at the CURRENT view time.
-      commitWithPropertyDraftCheck(command, store.getState().currentTime, () => {
-        // 「〈名前〉を削除しました」で上書きする（削除だけは何を消したかを名指しする）。
-        statusMessageStore.success(RESULT_STRINGS.deleted(name));
-      });
+      const held = endHereDrawingTarget.current;
+      const drawing = readProjectDrawing(store);
+      const heldDrawing = held?.id === featureId && held.tool === before.activeTool && drawing !== null;
+      const draft = propertyDraftStatus.readReplacementDraft();
+      const validate = (): boolean => {
+        const live = store.getState();
+        const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+        if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return false;
+        if (readProjectDrawing(store) !== drawing || propertyDraftStatus.readReplacementDraft() !== draft ||
+            endHereDrawingTarget.current?.id !== held?.id || endHereDrawingTarget.current?.tool !== held?.tool) {
+          onChanged();
+          return false;
+        }
+        return true;
+      };
+      const proceed = (): void => {
+        if (heldDrawing && !validate()) return;
+        commitWithPropertyDraftCheck(command, before.currentTime, () => {
+          statusMessageStore.success(RESULT_STRINGS.deleted(name));
+        }, undefined, heldDrawing ? validate : undefined);
+      };
+      // B423: 削除する地物を掴んだ道具だけに聞く。承認後も下書きは確定まで残す。
+      if (heldDrawing) {
+        before.runAfterDraftSettled(proceed, true, 'action', true);
+      } else proceed();
     },
-    [store, commitWithPropertyDraftCheck, featureNameOf, statusMessageStore],
+    [store, calendar, propertyDraftStatus, commitWithPropertyDraftCheck, featureNameOf, statusMessageStore],
   );
 
   /**
@@ -1876,13 +1902,30 @@ export function App(): JSX.Element {
           }
           const view = resolveDeleteImpactRef.current?.(featureId);
           if (view === undefined) return;
-          setPendingDelete({ featureId, name: featureNameOf(featureId), view });
+          const before = store.getState();
+          const drawing = readProjectDrawing(store);
+          const draft = propertyDraftStatus.readReplacementDraft();
+          const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+          const held = endHereDrawingTarget.current;
+          const heldDrawing = held?.id === featureId && held.tool === before.activeTool && drawing !== null;
+          setPendingDelete({ featureId, name: featureNameOf(featureId), view, approve: () => {
+            if (!heldDrawing) {
+              commitFeatureDelete(featureId);
+              return;
+            }
+            if (!deferredIntentStillCurrent(before, store.getState(), { kind: 'edit', calendar, onChanged })) return;
+            if (readProjectDrawing(store) !== drawing || propertyDraftStatus.readReplacementDraft() !== draft) {
+              onChanged();
+              return;
+            }
+            commitFeatureDelete(featureId);
+          } });
         },
         // 増分 8E の手直し: 頂点の削除が穴・飛び地の関門で断られたら、理由を状態行へ出す。
         onRejected: (rejected) => announceEditRejectionRef.current?.(rejected),
       });
     },
-    [store, recordCommit, vertexDeleteBinding, featureNameOf],
+    [store, recordCommit, vertexDeleteBinding, featureNameOf, commitFeatureDelete, propertyDraftStatus, calendar, statusMessageStore],
   );
 
   /**
@@ -3225,7 +3268,6 @@ export function App(): JSX.Element {
             <AppConfirmDialogs
               pendingDelete={pendingDelete}
               setPendingDelete={setPendingDelete}
-              commitFeatureDelete={commitFeatureDelete}
               toolModalChange={toolModalChange}
               pendingVertexDelete={pendingVertexDelete}
               setPendingVertexDelete={setPendingVertexDelete}
