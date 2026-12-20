@@ -258,9 +258,13 @@ export const PAST_EDIT_WRITE_FILES = {
     calls: 2,
     why: '形・属性が変わる地物の自分の歴史への書き込み（分割・穴あけで形を変える地物と、競合の解決で削る面の形は reshapeInOwnHistory。所属変更・合体（結合）で書き換える地物の記録は rewriteFeatureSnapshotAtTime）',
   },
+  'src/domain/editing/apply-carve-proposal.ts': {
+    calls: 1,
+    why: '分割・穴あけの切り口を隣へ入れる所のうち、前の年へ入れると重なりや T 字ができるので部品が断った所（見ている年に錨を立てて入れる）',
+  },
   'src/domain/editing/apply-proposal.ts': {
-    calls: 3,
-    why: '編集した地物の形・属性が変わる確定（利用者が自分でした頂点の削除・追加は、まっすぐな所でも見ている年から効く）。隣へ書くのは、形が本当に変わる所（動かした共有頂点）と、分割・穴あけの切り口を前の年へ入れると重なりや T 字ができるので部品が断った所',
+    calls: 2,
+    why: '編集した地物の形・属性が変わる確定（利用者が自分でした頂点の削除・追加は、まっすぐな所でも見ている年から効く）。隣へ書くのは、形が本当に変わる所（動かした共有頂点）',
   },
   'src/domain/editing/recolor-at-time.ts': {
     calls: 1,
