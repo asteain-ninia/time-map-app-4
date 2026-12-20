@@ -41,6 +41,7 @@ import {
   createLeafFeature,
   isDirectDomainLeaf,
   pruneVertexStore,
+  referencedVertexBodies,
   withParentId,
 } from '../feature';
 import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
@@ -51,7 +52,6 @@ import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
   buildDirectDomainShape,
   builtDirectDomainShapeKey,
-  collectLeafShapeVertices,
   type DirectDomainIdPorts,
 } from '../promotion/direct-domain';
 import {
@@ -226,8 +226,8 @@ function carveEntry(
   // 角そのものなので、座標の照合で新しい面の id に当たる（B192。1 人目の `buildDirectDomainForLeaf` と
   // 同じ決まり。あとで新しい面の角を動かすと直轄領も一緒に動く）。
   const ddVertices: Vertex[] = [
-    ...collectLeafShapeVertices(new Map([[dd.id, dd]]), new Map(), ddStore, [dd.id]),
-    ...collectLeafShapeVertices(new Map([[child.id, child]]), new Map(), state.store, [child.id]),
+    ...referencedVertexBodies(dd, ddStore),
+    ...referencedVertexBodies(child, state.store),
   ];
   if (!overlapsAcrossSeam(ddShape, childShape)) return { kind: 'untouched' }; // 重ならない → この錨は触らない。
   const cut = subtractAcrossSeam(ddShape, childShape, ddVertices.map((v) => v.coordinate));

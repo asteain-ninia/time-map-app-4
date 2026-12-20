@@ -18,6 +18,7 @@ import {
   commonOptionalOf,
   createAggregateFeature,
   createLeafFeature,
+  referencedVertexBodies,
   type AggregateFeature,
   type LeafFeature,
 } from '../feature';
@@ -232,7 +233,7 @@ function directDomainReuseVertices(
   childIds: readonly FeatureId[],
 ): Vertex[] {
   return [
-    ...collectLeafShapeVertices(new Map([[leaf.id, leaf]]), new Map(), store, [leaf.id]),
+    ...referencedVertexBodies(leaf, store),
     ...collectLeafShapeVertices(forest.byId, forest.childrenOf, store, childIds),
   ];
 }

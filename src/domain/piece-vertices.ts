@@ -12,7 +12,7 @@ import { type WorldCoordinate } from './coordinate';
 import type { LeafFeature } from './feature';
 import type { GeoMultiPolygon } from './geometry/types';
 import type { RingId, VertexId } from './ids';
-import { nestRingsByContainment, type RawRing } from './promotion/direct-domain';
+import { nestPolygonRings } from './promotion/direct-domain';
 import { createShape, type Shape } from './ring';
 import type { VertexRemap } from './shared-vertex';
 import { createVertex, type Vertex } from './vertex';
@@ -160,21 +160,9 @@ export function buildPieceShape(
     return out;
   };
 
-  // 1. Mint ids + vertices for every ring, tagging outer (index 0) vs hole.
-  const raws: RawRing[] = [];
-  for (const poly of area) {
-    poly.forEach((ring, index) => {
-      raws.push({
-        id: ids.nextRingId(),
-        vertexIds: mintRingVertices(ring),
-        coords: ring,
-        isOuter: index === 0,
-      });
-    });
-  }
-
-  // 2. Re-parent by containment into the alternating hierarchy (FR-24 / FR-91).
-  const rings = nestRingsByContainment(raws);
+  // Mint ids + vertices for every ring, then re-parent by containment into the alternating hierarchy
+  // (FR-24 / FR-91).
+  const rings = nestPolygonRings(area, ids.nextRingId, mintRingVertices);
   return { shape: createShape(rings), byCoord };
 }
 

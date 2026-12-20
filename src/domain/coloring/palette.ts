@@ -61,6 +61,18 @@ export function createPalette(
   };
 }
 
+/**
+ * 2 つのパレットが同じか（テーマの名前と、基準色の並びが 1 つずつ同じ）。色をつないだ文字列で比べると、区切りの
+ * 字を含む色の並びを別のパレットと同じに読む。
+ */
+export function samePalette(a: Palette, b: Palette): boolean {
+  return (
+    a.theme === b.theme &&
+    a.baseColors.length === b.baseColors.length &&
+    a.baseColors.every((color, i) => color === b.baseColors[i])
+  );
+}
+
 /** Number of base colors a palette provides before derivation kicks in. */
 export function baseColorCount(palette: Palette): number {
   return palette.baseColors.length;

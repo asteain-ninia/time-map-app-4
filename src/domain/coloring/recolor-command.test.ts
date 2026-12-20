@@ -448,6 +448,16 @@ describe('composeWithRecolor — 色がぶつかっていない面は塗り直�
     expect(after.colors.get('A')!.fillColor).toBe('#111111');
     expect(after.colors.get('D')!.fillColor).toBe('#444444');
   });
+
+  it('基準色を区切りの字でつなぐと同じになるだけの、別のパレットへ変えても、全部を新しいパレットで塗り直す', () => {
+    const base = fourAuto();
+    const [c0, c1, c2, c3] = DEFAULT_BASE_COLORS as [string, string, string, string];
+    const previous = createPalette('ocean', [c0, `${c1},${c2}`, c3]);
+    const current = createPalette('ocean', [`${c0},${c1}`, c2, c3]);
+    const after = composeWithRecolor(structuralCommand(), base, full, { previous, current }, port).execute(base).state;
+    const repainted = composeWithRecolor(structuralCommand(), base, full, { previous: DEFAULT_PALETTE, current }, port).execute(base).state;
+    expect([...after.colors]).toEqual([...repainted.colors]);
+  });
 });
 
 describe('composeWithRecolor — まとめて書ける口はまとめて書く（4 回目のバグ狩りの 1-2）', () => {

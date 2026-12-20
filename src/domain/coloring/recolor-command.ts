@@ -36,7 +36,7 @@ import { asFeatureId, idToString, type DomainId, type FeatureId } from '../ids';
 
 import { type AdjacencyGraph, neighborsOf } from './adjacency';
 import { computeColorPlan } from './auto-color';
-import type { Palette } from './palette';
+import { samePalette, type Palette } from './palette';
 import { MSG_RECOLOR_COMMAND_LABEL } from './messages';
 
 export const RECOLOR_COMMAND_KIND = defineCommandKind('recolor');
@@ -288,11 +288,8 @@ export function composeWithRecolor<S>(
   // 保つ**（全部を最小の番号から詰め直すと、触っていない面の色が入れ替わった）。保ってよいのは、
   // 前から自動配色の面で、パレットが変わっていないとき。パレットが変わるとき（FR-109）・新しい面・
   // 自動配色を入れた面（FR-100）は従来どおり決め直す。
-  const samePalette =
-    palettes.previous.theme === palettes.current.theme &&
-    palettes.previous.baseColors.join(',') === palettes.current.baseColors.join(',');
   let keepable: Set<FeatureId> | undefined;
-  if (samePalette) {
+  if (samePalette(palettes.previous, palettes.current)) {
     keepable = new Set<FeatureId>();
     for (const [id, on] of port.autoColorEnabledById(baseline)) if (on) keepable.add(id);
   }

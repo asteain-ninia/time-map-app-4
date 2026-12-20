@@ -349,6 +349,24 @@ function clipSlideLeg(
   return legEntersCandidate(from, end, candidates, skip) === undefined ? end : from;
 }
 
+/**
+ * 始点 `pos` から、動き `motion` の辺 `edge` に沿う成分だけ滑らせた先。滑った先が候補の内側なら（凹み）、または
+ * ほとんど動かないなら undefined（留まる）。滑りの途中にある別の候補は横切らない（B163。`skip` の候補は見ない）。
+ */
+function slideAlongEdge(
+  pos: WorldCoordinate,
+  motion: WorldCoordinate,
+  edge: BoundaryEdge,
+  edges: readonly BoundaryEdge[],
+  candidates: readonly CandidateTerminal[],
+  skip?: CandidateTerminal,
+): WorldCoordinate | undefined {
+  const tangent = tangentialComponent(motion, edge.a, edge.b);
+  if (isInsideAnyCandidate(add(pos, tangent), candidates) !== undefined) return undefined;
+  const slid = clipSlideLeg(pos, add(pos, tangent), edges, candidates, skip);
+  return len(sub(slid, pos)) < EPS ? undefined : slid;
+}
+
 export interface SlideInput {
   /** Where the dragged vertex started this frame (the previous accepted position). */
   readonly start: WorldCoordinate;
@@ -495,15 +513,8 @@ function largestSafePrefix(
   const motion = sub(target, start);
   if (len(motion) < EPS) return undefined;
   if (isSafe(target)) return target;
-  let lo = 0; // known safe (start)
-  let hi = 1; // known unsafe (target)
-  for (let i = 0; i < 40; i += 1) {
-    const mid = (lo + hi) / 2;
-    const p = add(start, { lon: motion.lon * mid, lat: motion.lat * mid });
-    if (isSafe(p)) lo = mid;
-    else hi = mid;
-  }
-  return add(start, { lon: motion.lon * lo, lat: motion.lat * lo });
+  const pointAt = (t: number): WorldCoordinate => add(start, { lon: motion.lon * t, lat: motion.lat * t });
+  return pointAt(largestLegalBelow((t) => isSafe(pointAt(t)), 1));
 }
 
 /**
@@ -626,16 +637,12 @@ export function constrainSlide(input: SlideInput): SlideResult {
         break;
       }
       if (edge === undefined) break; // no edge to slide along → cannot move safely.
-      const tangent = tangentialComponent(motion, edge.a, edge.b);
-      // If the tangential slide still lands inside, give up the rest of the motion
-      // (a concave pocket): hold at the current position.
-      if (isInsideAnyCandidate(add(pos, tangent), candidates) !== undefined) break;
-      // 滑りの途中にある別の候補は横切らない（B163）。持ち主は始点がそのほんの内側なので見ない。
-      const slidTarget = clipSlideLeg(pos, add(pos, tangent), edges, candidates, startInside);
-      if (len(sub(slidTarget, pos)) < EPS) break;
+      // 持ち主は始点がそのほんの内側なので、滑りの途中で横切るかを見ない。当たったと言うのは実際に滑ったときだけ。
+      const slid = slideAlongEdge(pos, motion, edge, edges, candidates, startInside);
+      if (slid === undefined) break;
       collided = true;
       boundaries.push({ featureId: edge.featureId, edgeKey: edge.edgeKey });
-      pos = slidTarget;
+      pos = slid;
       break;
     }
 
@@ -658,14 +665,10 @@ export function constrainSlide(input: SlideInput): SlideResult {
         // Cannot resolve: stop short at current position.
         return { position: pos, boundaries, collided: collided || boundaries.length > 0 };
       }
-      const tangent = tangentialComponent(motion, edge.a, edge.b);
+      // 入り込む動きは、滑れずに留まっても当たったと言う。
       collided = true;
       boundaries.push({ featureId: edge.featureId, edgeKey: edge.edgeKey });
-      // 滑った先が内側なら留まる（凹み）。滑りの途中の別の候補も横切らない（B163）。
-      if (isInsideAnyCandidate(add(pos, tangent), candidates) !== undefined) break;
-      const slidTarget = clipSlideLeg(pos, add(pos, tangent), edges, candidates);
-      if (len(sub(slidTarget, pos)) < EPS) break;
-      pos = slidTarget;
+      pos = slideAlongEdge(pos, motion, edge, edges, candidates) ?? pos;
       break;
     }
     if (contact === undefined) {
@@ -965,23 +968,23 @@ function movedPointLegal(
 }
 
 /**
- * The largest s <= `hi` for which `legalAtScale(s)` holds, by bounded bisection on the ray.
- * Used for the GRAZE / denormal case the analytic crossing cannot see (the endpoint reads
- * illegal without a PROPER crossing). 40 halvings of a <=360 deg span reach ~3e-10 — far
- * below the 1e-7 world grid, so the answer is exact at committed resolution.
+ * The largest s in [0, `hi`) for which `legal(s)` holds, by bounded bisection: `legal(0)` holds and
+ * `legal(hi)` does not (both by the caller's precondition). Used for the GRAZE / denormal case the
+ * analytic crossing cannot see (the endpoint reads illegal without a PROPER crossing). 40 halvings
+ * of a <=360 deg span reach ~3e-10 — far below the 1e-7 world grid, so the answer is exact at
+ * committed resolution.
  *
- * It bisects on the SCALE (not on a fixed point set), because the parent containment region
- * is itself a function of s (必須1-c): each `legalAtScale(mid)` evaluates the moved point
- * against the parent shape at THAT scale. `s = 0` is legal by precondition — the committed
+ * For the set slide it bisects on the SCALE (not on a fixed point set), because the parent
+ * containment region is itself a function of s (必須1-c): each `legal(mid)` evaluates the moved
+ * point against the parent shape at THAT scale. `s = 0` is legal by precondition — the committed
  * position, judged only on the premises that actually hold.
  */
-function largestLegalScaleBy(legalAtScale: (s: number) => boolean, hi: number): number {
-  if (legalAtScale(hi)) return hi;
+function largestLegalBelow(legal: (s: number) => boolean, hi: number): number {
   let lo = 0;
   let high = hi;
   for (let i = 0; i < 40; i += 1) {
     const mid = (lo + high) / 2;
-    if (legalAtScale(mid)) lo = mid;
+    if (legal(mid)) lo = mid;
     else high = mid;
   }
   return lo;
@@ -1072,7 +1075,7 @@ function admissibleScale(
     return true;
   };
   if (!legalAtScale(scale)) {
-    const safe = largestLegalScaleBy(legalAtScale, scale);
+    const safe = largestLegalBelow(legalAtScale, scale);
     if (safe < scale) {
       scale = safe;
       if (edge === undefined) {

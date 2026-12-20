@@ -5,6 +5,7 @@ import {
   DEFAULT_PALETTE,
   DEFAULT_BASE_COLORS,
   createPalette,
+  samePalette,
   baseColorCount,
   colorAtIndex,
   isBaseColorIndex,
@@ -48,5 +49,16 @@ describe('palette: deterministic expansion beyond base colors (FR-101)', () => {
   it('the first derived index does not equal its source base color', () => {
     const n = baseColorCount(DEFAULT_PALETTE);
     expect(colorAtIndex(DEFAULT_PALETTE, n)).not.toBe(colorAtIndex(DEFAULT_PALETTE, 0));
+  });
+});
+
+describe('samePalette', () => {
+  it('テーマと基準色の並びが 1 つずつ同じときだけ同じと読む', () => {
+    expect(samePalette(createPalette('t', ['#111111', '#222222']), createPalette('t', ['#111111', '#222222']))).toBe(true);
+    expect(samePalette(createPalette('t', ['#111111']), createPalette('u', ['#111111']))).toBe(false);
+    expect(samePalette(createPalette('t', ['#111111', '#222222']), createPalette('t', ['#222222', '#111111']))).toBe(false);
+    expect(samePalette(createPalette('t', ['#111111']), createPalette('t', ['#111111', '#222222']))).toBe(false);
+    // 色をつないだ文字列が同じになるだけの並びは別のパレット。
+    expect(samePalette(createPalette('t', ['#111111,#222222']), createPalette('t', ['#111111', '#222222']))).toBe(false);
   });
 });
