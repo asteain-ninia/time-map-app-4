@@ -1357,11 +1357,27 @@ function coreEdit(
   return { ok: true, value: { histories: base, promoted, lost, touchedParents: parents, restored, extended, gained } };
 }
 
-/** `a` と `b` で系列が入れ替わった・増えた・消えた地物（触らなかった系列は同じ参照のまま返る）。 */
-function replacedHistoryIds(a: readonly FeatureHistory[], b: readonly FeatureHistory[]): readonly FeatureId[] {
-  const inA = new Set(a);
-  const inB = new Set(b);
-  return [...new Set([...b.filter((h) => !inA.has(h)), ...a.filter((h) => !inB.has(h))].map((h) => h.featureId))];
+/**
+ * 編集の前 `before` と後 `after` で入れ替わった・増えた・消えた系列（**参照で比べる**。編集が触らなかった系列は同じ参照の
+ * まま返る）。`after` にあって `before` に無い系列、続いて `before` にあって `after` に無い系列の順。編集の前後の系列を
+ * 比べる所はどこもこれを使う（開発ガイド §5.44）。持ち主の id で引いて比べると、同じ地物の系列が 2 本ある記録で、
+ * 触っていない系列まで入れ替わったと数える。
+ */
+export function changedHistories(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+): readonly FeatureHistory[] {
+  const inBefore = new Set(before);
+  const inAfter = new Set(after);
+  return [...after.filter((h) => !inBefore.has(h)), ...before.filter((h) => !inAfter.has(h))];
+}
+
+/** {@link changedHistories} の系列の持ち主（重なりなし。並びは同じ）。 */
+export function changedHistoryIds(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+): readonly FeatureId[] {
+  return [...new Set(changedHistories(before, after).map((h) => h.featureId))];
 }
 
 /** {@link editFeatureInterval} の任意の入力。 */
@@ -1513,7 +1529,7 @@ export function editFeatureInterval(
     // **すぐ前と中身が同じになった歴史の錨を消す**（仮決定 64。`absorb-repeated-anchors.ts`）。土地を返す・作り替える段が
     // 割った片も、編集の前からあった歴史の錨も、最後の記録と編集の前の記録を比べてここでまとめて見る。
     histories: finalHistories,
-    landRewritten: replacedHistoryIds(settled, leafParents.histories),
+    landRewritten: changedHistoryIds(settled, leafParents.histories),
     promoted: first.value.promoted,
     lost: first.value.lost,
     // 一緒に終わるのは、編集した地物のほかの集約地物だけ（編集した地物自身が下位領域を全部失って居なくなる区間は、

@@ -50,6 +50,7 @@ import type { TimePoint } from '../time/time-point';
 import { canonicalFeature } from './absorb-repeated-anchors';
 import {
   boundariesOf,
+  changedHistories,
   directDomainIntervalsOf,
   insideAny,
   intersectIntervals,
@@ -76,19 +77,6 @@ export type LeafParentSettleResult =
     };
 
 const NO_FEATURE_IDS: ReadonlySet<FeatureId> = new Set();
-
-/** 編集で入れ替わった・増えた・消えた系列（参照で比べる。編集が触らなかった系列は同じ参照のまま返る）。 */
-function changedHistories(
-  before: readonly FeatureHistory[],
-  after: readonly FeatureHistory[],
-): readonly FeatureHistory[] {
-  const beforeById = new Map(before.map((h) => [h.featureId, h]));
-  const afterById = new Map(after.map((h) => [h.featureId, h]));
-  const out: FeatureHistory[] = [];
-  for (const h of after) if (beforeById.get(h.featureId) !== h) out.push(h);
-  for (const h of before) if (afterById.get(h.featureId) !== h) out.push(h);
-  return out;
-}
 
 /**
  * 見る上位領域の候補: 入れ替わった系列の持ち主と、その系列の記録が所属に書く地物。この形ができるのは、上位領域の記録か、
