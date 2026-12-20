@@ -39,6 +39,7 @@ import {
   locatePointInMultiPolygon,
   quantizeCoordinate,
   POINT_LOCATION,
+  ringIsCollinear,
   ringSelfIntersects,
   type GeoMultiPolygon,
 } from '../geometry/index';
@@ -56,6 +57,14 @@ export const DRILL_REJECT = {
   NotTerminal: 'not-terminal',
   /** The designated region has fewer than 3 vertices (受け入れ6). */
   DegenerateRegion: 'degenerate-region',
+  /**
+   * 指定領域の点が全部一直線に並び、面積がない (B409 の残り)。目盛り (1e-7 度) の上で
+   * ちょうど一直線の組は倍精度の値ではわずかに外れるため、自己交差の判定を通り抜けて
+   * 「内部に収まっていない」と誤って案内していた。倍精度でもちょうど一直線の組は
+   * 「自己交差」と案内していた。面の追加の関門と同じく、一直線を先に見分けて
+   * 「面積がありません」と言う。
+   */
+  NoArea: 'no-area',
   /** The designated region self-intersects (受け入れ6). */
   SelfIntersecting: 'self-intersecting',
   /** The region is not fully contained inside the target (crosses外周/はみ出す, 受け入れ6). */
@@ -169,7 +178,7 @@ function regionContainedInTarget(
  * Validate that `target` (a terminal leaf) can be drilled by `region` and compute
  * the holed-original + carved-region geometry (FR-45 / spec §成果物 主関数).
  *
- * Fixed order with early return (spec §公開する主関数): 集約拒否 → 退化/自己交差拒否
+ * Fixed order with early return (spec §公開する主関数): 集約拒否 → 退化/面積がない/自己交差の拒否
  * → 形状解決 → 内部包含検証 → U06 差演算(穴形成) → U06 積演算(新領域) → 有効性検証.
  * Returns a discriminated result carrying the geometry on success or a
  * machine-readable reason on failure (教訓5.26; the Japanese message is mapped in
@@ -212,6 +221,12 @@ export function checkDrillable(
   // as the target before geometry (R3); we pass continuous scalars through and never
   // re-wrap ourselves (spec §無限横スクロール).
   const regionPts = unwrapRingAnchored([...region], refLon);
+  // **一直線を先に見分ける** (B409 の残り)。一直線に並んだ点は自己交差ではないし、
+  // 内部に収まっていないのでもない。判定は面の追加の関門と同じ `ringIsCollinear` の
+  // 1 本で、目盛りの上の点は目盛りの整数で、目盛りの外の点を含む組は倍精度の値で見る。
+  if (ringIsCollinear(regionPts)) {
+    return rejection(DRILL_REJECT.NoArea);
+  }
   if (ringSelfIntersects(regionPts)) {
     return rejection(DRILL_REJECT.SelfIntersecting);
   }
