@@ -478,6 +478,18 @@ export function referenceLonForMultiPolygon(
 }
 
 /**
+ * 2 つの面を同じ周へ揃えるときの基準経度: `a` の基準（{@link referenceLonForMultiPolygon}）、`a` が空なら
+ * `b` の基準。和の 1 回分（`hierarchy/resolve-shape.ts` の `unionPairAcrossSeam`）と、2 つの面が等しいかの比べ
+ * （`hierarchy/validate.ts` の `areasEqualWithinTolerance`）が使う。
+ */
+export function referenceLonForPair(
+  a: readonly (readonly (readonly WorldCoordinate[])[])[],
+  b: readonly (readonly (readonly WorldCoordinate[])[])[],
+): number {
+  return a.length > 0 ? referenceLonForMultiPolygon(a) : referenceLonForMultiPolygon(b);
+}
+
+/**
  * 片（外周と、その穴）を 1 つの枠へ揃える。**片の周を決めるのは外周だけ**で、穴は整列した
  * 外周の範囲の中へ置く。
  *

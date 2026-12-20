@@ -54,6 +54,7 @@ export {
   unwrapRingAnchored,
   ringLonExtentCenter,
   referenceLonForMultiPolygon,
+  referenceLonForPair,
   alignMultiPolygon,
   replicateAcrossSeam,
   type LonFrame,

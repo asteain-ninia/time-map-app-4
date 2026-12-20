@@ -122,30 +122,35 @@ function underIntervals(history: FeatureHistory | undefined, calendar: Calendar)
   return merged;
 }
 
-/** 前の側で上位領域の下から居なくなった下位領域と、その区間。 */
-interface FrontLoss {
+/** 前の側で、上位領域の下に居る年が変わった下位領域と、その区間（居なくなった区間か、延びた区間）。 */
+interface FrontChange {
   readonly childId: FeatureId;
   readonly intervals: readonly TimeInterval[];
 }
 
-/** 編集で入れ替わった系列の持ち主ごとに、前の側で上位領域の下から居なくなった区間を上位領域ごとに集める。 */
-function frontLossesByParent(
-  before: HistoryIndex,
-  after: HistoryIndex,
+/**
+ * 編集で入れ替わった系列の持ち主ごとに、`from` の記録では上位領域の下に居て `to` の記録では居ない区間のうち、`to` の
+ * 記録で初めてその上位領域の下に居る年より前の分（前の側）を、上位領域ごとに集める。`to` の記録で一度もその上位領域の
+ * 下に居ない地物は数えない。`from` を編集の前・`to` を後にすると前の側で居なくなった区間、逆にすると前の側へ延びた区間
+ * （編集の前に初めて上位領域の下に居た年より前へ延びた分）になる。
+ */
+function frontOnlyIn(
+  from: HistoryIndex,
+  to: HistoryIndex,
   changedOwners: readonly FeatureId[],
   calendar: Calendar,
-): ReadonlyMap<FeatureId, readonly FrontLoss[]> {
-  const out = new Map<FeatureId, FrontLoss[]>();
+): ReadonlyMap<FeatureId, readonly FrontChange[]> {
+  const out = new Map<FeatureId, FrontChange[]>();
   for (const childId of changedOwners) {
-    const was = underIntervals(before.get(childId), calendar);
-    if (was.size === 0) continue;
-    const now = underIntervals(after.get(childId), calendar);
-    for (const [parentId, intervals] of was) {
-      const kept = now.get(parentId) ?? [];
-      const firstAfter = kept[0]?.start;
-      if (firstAfter === undefined) continue;
-      const lost = subtractIntervals(intervals, kept, calendar);
-      const front = subtractIntervals(lost, [{ start: firstAfter, end: null }], calendar);
+    const there = underIntervals(from.get(childId), calendar);
+    if (there.size === 0) continue;
+    const here = underIntervals(to.get(childId), calendar);
+    for (const [parentId, intervals] of there) {
+      const kept = here.get(parentId) ?? [];
+      const firstKept = kept[0]?.start;
+      if (firstKept === undefined) continue;
+      const only = subtractIntervals(intervals, kept, calendar);
+      const front = subtractIntervals(only, [{ start: firstKept, end: null }], calendar);
       if (front.length === 0) continue;
       const list = out.get(parentId) ?? [];
       list.push({ childId, intervals: front });
@@ -155,44 +160,41 @@ function frontLossesByParent(
   return out;
 }
 
-/** 記録の形の土地（解けなければ undefined）。 */
-function landOf(feature: LeafFeature, store: VertexStore): GeoMultiPolygon | undefined {
-  return resolveLeafShape(feature.shape, store);
-}
-
 /** 土地の片（記録の形と、それを解いた土地）。 */
 interface LandPiece extends RecordedShape {
   readonly land: GeoMultiPolygon;
 }
 
 function landPieceOf(feature: LeafFeature, store: VertexStore): LandPiece | undefined {
-  const land = landOf(feature, store);
+  const land = resolveLeafShape(feature.shape, store);
   return land === undefined ? undefined : { shape: feature.shape, store, land };
 }
 
 /**
- * `t` の年に、`id`（編集の前の記録）とその下の末端地物のうち、編集の後にその年の記録が無くなったものの土地。
- * 記録が残る末端地物（所属だけが変わった・最上位として残る）の土地は空いていないので入れない。
+ * `t` の年に `id`（`index` の記録）とその下にある末端地物の土地。`unlessIn` を渡すと、その記録で `t` の年に記録がある
+ * 末端地物は入れない（編集の前の記録を辿って、編集の後に記録が無くなったものだけを集める。記録が残る末端地物は、所属
+ * だけが変わったか最上位として残るもので、土地は空いていない）。
  */
-function freedUnder(
+function landUnder(
   id: FeatureId,
   t: TimePoint,
-  before: HistoryIndex,
-  after: HistoryIndex,
+  index: HistoryIndex,
   calendar: Calendar,
   seen: Set<FeatureId>,
   out: LandPiece[],
+  unlessIn?: HistoryIndex,
 ): void {
   if (seen.has(id)) return;
   seen.add(id);
-  const was = recordAt(before, id, t, calendar);
-  if (was === undefined) return;
-  if (was.feature.kind === FEATURE_KIND.Aggregate) {
-    for (const c of was.feature.childIds) freedUnder(c, t, before, after, calendar, seen, out);
+  const r = recordAt(index, id, t, calendar);
+  if (r === undefined) return;
+  if (r.feature.kind === FEATURE_KIND.Aggregate) {
+    for (const c of r.feature.childIds) landUnder(c, t, index, calendar, seen, out, unlessIn);
     return;
   }
-  if (was.feature.kind !== FEATURE_KIND.Leaf || recordAt(after, id, t, calendar) !== undefined) return;
-  const piece = landPieceOf(was.feature, was.entry.anchor.snapshot.vertices);
+  if (r.feature.kind !== FEATURE_KIND.Leaf) return;
+  if (unlessIn !== undefined && recordAt(unlessIn, id, t, calendar) !== undefined) return;
+  const piece = landPieceOf(r.feature, r.entry.anchor.snapshot.vertices);
   if (piece !== undefined) out.push(piece);
 }
 
@@ -287,11 +289,52 @@ function piecesOf(span: TimeInterval, times: readonly TimePoint[], calendar: Cal
   return out;
 }
 
+/**
+ * `t` の年に上位領域 `parentId` が束ねる下位領域を、直轄領とそれ以外に分ける。その年に記録が無い・ほかの上位領域を指す
+ * 下位領域は入れない。上位領域がその年に集約地物でなければ undefined。
+ */
+function kidsAt(
+  index: HistoryIndex,
+  parentId: FeatureId,
+  t: TimePoint,
+  calendar: Calendar,
+): { readonly directDomains: readonly FeatureId[]; readonly others: readonly FeatureId[] } | undefined {
+  const parent = recordAt(index, parentId, t, calendar);
+  if (parent?.feature.kind !== FEATURE_KIND.Aggregate) return undefined;
+  const directDomains: FeatureId[] = [];
+  const others: FeatureId[] = [];
+  for (const c of parent.feature.childIds) {
+    const r = recordAt(index, c, t, calendar);
+    if (r === undefined || r.feature.parentId !== parentId) continue;
+    (isDirectDomainLeaf(r.feature) ? directDomains : others).push(c);
+  }
+  return { directDomains, others };
+}
+
+/** 上位領域のただ 1 つの直轄領の、`t` の年の記録と土地。 */
+interface DirectDomainRecord extends LandPiece {
+  readonly id: FeatureId;
+}
+
+/** `directDomains` がちょうど 1 つで、その `t` の年の形が解けるなら、その記録（無い・2 つある・解けないなら undefined）。 */
+function soleDirectDomainAt(
+  index: HistoryIndex,
+  directDomains: readonly FeatureId[],
+  t: TimePoint,
+  calendar: Calendar,
+): DirectDomainRecord | undefined {
+  const id = directDomains[0];
+  if (id === undefined || directDomains.length !== 1) return undefined;
+  const r = recordAt(index, id, t, calendar);
+  const piece = r?.feature.kind === FEATURE_KIND.Leaf ? landPieceOf(r.feature, r.entry.anchor.snapshot.vertices) : undefined;
+  return piece === undefined ? undefined : { id, ...piece };
+}
+
 /** 上位領域 `parentId` の 1 つの片で書く記録を決める（書かないなら undefined）。 */
 function planSpan(
   parentId: FeatureId,
   span: TimeInterval,
-  losses: readonly FrontLoss[],
+  losses: readonly FrontChange[],
   before: HistoryIndex,
   after: HistoryIndex,
   calendar: Calendar,
@@ -299,37 +342,22 @@ function planSpan(
   minted: MintedVertices,
 ): SpanPlan | undefined {
   const t = span.start;
-  const now = recordAt(after, parentId, t, calendar);
-  if (now?.feature.kind !== FEATURE_KIND.Aggregate) return undefined;
-  const isDirectDomainOf = (index: HistoryIndex, id: FeatureId): boolean | undefined => {
-    const r = recordAt(index, id, t, calendar);
-    if (r === undefined || r.feature.parentId !== parentId) return undefined;
-    return isDirectDomainLeaf(r.feature);
-  };
+  const now = kidsAt(after, parentId, t, calendar);
+  if (now === undefined) return undefined;
   // 編集の前から直轄領だけを持つ集約地物だった年には触らない。
-  const was = recordAt(before, parentId, t, calendar);
-  if (was?.feature.kind === FEATURE_KIND.Aggregate && !was.feature.childIds.some((c) => isDirectDomainOf(before, c) === false)) {
-    return undefined;
-  }
-  const kids = now.feature.childIds.map((c) => ({ id: c, directDomain: isDirectDomainOf(after, c) }));
-  const directDomains = kids.filter((k) => k.directDomain === true);
-  const others = kids.filter((k) => k.directDomain === false);
-  if (directDomains.length !== 1) return undefined;
-  const directDomainId = directDomains[0]!.id;
-  const dd = recordAt(after, directDomainId, t, calendar);
-  if (dd?.feature.kind !== FEATURE_KIND.Leaf) return undefined;
-  const ddStore = dd.entry.anchor.snapshot.vertices;
-  const ddLand = landOf(dd.feature, ddStore);
-  if (ddLand === undefined) return undefined;
+  if (kidsAt(before, parentId, t, calendar)?.others.length === 0) return undefined;
+  const { others } = now;
+  const directDomain = soleDirectDomainAt(after, now.directDomains, t, calendar);
+  if (directDomain === undefined) return undefined;
+  const { id: directDomainId, land: ddLand } = directDomain;
 
   // 空いた土地（この年に P の下から居なくなった下位領域の分）と、基準の 1 枚の面。
   const freed: LandPiece[] = [];
   const seen = new Set<FeatureId>();
   for (const loss of losses) {
     if (!loss.intervals.some((iv) => isWithin(t, iv.start, iv.end, calendar))) continue;
-    freedUnder(loss.childId, t, before, after, calendar, seen, freed);
+    landUnder(loss.childId, t, before, calendar, seen, freed, after);
   }
-  const directDomain: RecordedShape = { shape: dd.feature.shape, store: ddStore };
   const year: YearRecords = {
     directDomain: citedVertices([directDomain]),
     neighbours: citedVertices(recordedShapesAt(neighbourIds, directDomainId, t, after, calendar)),
@@ -355,7 +383,7 @@ function planSpan(
   if (!isMultiPolygonEmpty(freedLand) && others.length > 0) {
     const occupied: LandPiece[] = [];
     const seenOthers = new Set<FeatureId>();
-    for (const o of others) landUnder(o.id, t, after, calendar, seenOthers, occupied);
+    for (const o of others) landUnder(o, t, after, calendar, seenOthers, occupied);
     for (const piece of occupied) {
       const rest = subtractAcrossSeam(freedLand, piece.land, []);
       if (rest.kind === 'rejected') return undefined;
@@ -408,7 +436,7 @@ function planSpan(
 }
 
 /** `t` を含む、居なくなった続き（下位領域ごとの区間をつないだもの）の始まり。 */
-function lossStartOf(losses: readonly FrontLoss[], t: TimePoint, calendar: Calendar): TimePoint | undefined {
+function lossStartOf(losses: readonly FrontChange[], t: TimePoint, calendar: Calendar): TimePoint | undefined {
   return mergeIntervals(
     losses.flatMap((l) => l.intervals),
     calendar,
@@ -595,57 +623,94 @@ export function returnLandToParents(
   if (changed.length === 0) return after;
   const beforeIndex = indexOf(before);
   const afterIndex = indexOf(after);
-  const losses = frontLossesByParent(beforeIndex, afterIndex, changed, calendar);
-  if (losses.size === 0) return after;
+  const losses = frontOnlyIn(beforeIndex, afterIndex, changed, calendar);
+  return rewriteFrontSpans(after, afterIndex, losses, beforeIndex, calendar, avoidIds, (front) => {
+    const { parentId, span } = front;
+    const outlineIds = new Set<VertexId>();
+    for (const id of front.moved) addCitedIds(beforeIndex, id, span, calendar, outlineIds);
+    for (const c of front.kids) addCitedIds(afterIndex, c, span, calendar, outlineIds);
+    // 境の頂点を引く隣の記録の境でも割る（隣の角が動いた・境に頂点が足された年から別の記録にする）。
+    const recorded = latestLeafBefore(afterIndex, parentId, span.start, calendar);
+    for (const ring of recorded?.shape.rings ?? []) for (const v of ring.vertexIds) outlineIds.add(v);
+    const neighbourIds = leavesCitingWithin(outlineIds, span, parentId, afterIndex, calendar);
+    for (const id of neighbourIds) front.cutAt(afterIndex.get(id)?.series);
+    return (piece) => planSpan(parentId, piece, front.changes, beforeIndex, afterIndex, calendar, neighbourIds, front.minted);
+  });
+}
 
-  // 採番は要るときに 1 度だけ作る（記録の全部の id を集めるので、何も返さない編集では作らない）。
+/** 1 つの上位領域の、前の側の 1 つの区間（記録の境で割る前）。 */
+interface FrontSpan {
+  readonly parentId: FeatureId;
+  readonly span: TimeInterval;
+  /** この上位領域の下で、前の側の居る年が変わった下位領域。 */
+  readonly changes: readonly FrontChange[];
+  /** 区間の中の、その下位領域とその下の地物。 */
+  readonly moved: ReadonlySet<FeatureId>;
+  /** 区間の中で上位領域が束ねる下位領域（直轄領も）。 */
+  readonly kids: ReadonlySet<FeatureId>;
+  /** 区間を割る年を足す（系列の錨の始まりと効く終わり）。 */
+  readonly cutAt: (series: AnchorSeries | undefined) => void;
+  readonly minted: MintedVertices;
+}
+
+/**
+ * 上位領域ごと・前の側の区間ごとに、区間を記録の境で割り、片ごとに `planner` が決めた記録を書く（土地を返す側と引く側の
+ * 共通の骨格）。何も書かなければ `after` をそのまま返す。
+ *
+ * 割る境は、錨の始まりと効く終わり。上位領域（編集の後の記録）、動いた下位領域とその下の地物（`movedRecords` と編集の
+ * 後の記録。空いた土地・延びた土地は年ごとに変わる）、上位領域が束ねる下位領域（編集の後の記録。直轄領が途中で形を
+ * 変えた年から別の記録にする）の順に足す。同じ時刻は先に足したものが片の境になる（`sortUniqueTimes`）。`planner` は
+ * 区間ごとに 1 度呼ばれ、ほかに要る境を `cutAt` で足してから、片の記録を決める関数を返す。`movedRecords` は、動いた
+ * 下位領域の下を辿る記録（居なくなった側は編集の前、延びた側は編集の後）。
+ */
+function rewriteFrontSpans(
+  after: readonly FeatureHistory[],
+  afterIndex: HistoryIndex,
+  fronts: ReadonlyMap<FeatureId, readonly FrontChange[]>,
+  movedRecords: HistoryIndex,
+  calendar: Calendar,
+  avoidIds: ReadonlySet<string> | undefined,
+  planner: (front: FrontSpan) => (piece: TimeInterval) => SpanPlan | undefined,
+): readonly FeatureHistory[] {
+  // 採番は要るときに 1 度だけ作る（記録の全部の id を集めるので、何も書かない編集では作らない）。
   let minted: ((prefix: string) => string) | undefined;
   const mint = (prefix: string): string => {
     minted ??= deterministicMint({ histories: after }, avoidIds);
     return minted(prefix);
   };
   let histories = after;
-  for (const [parentId, list] of losses) {
+  for (const [parentId, changes] of fronts) {
     const parent = afterIndex.get(parentId);
     if (parent === undefined) continue;
     const plans: SpanPlan[] = [];
-    const minted = mintedVertices(mint);
+    const mintedHere = mintedVertices(mint);
     for (const span of mergeIntervals(
-      list.flatMap((l) => l.intervals),
+      changes.flatMap((c) => c.intervals),
       calendar,
     )) {
       const times: TimePoint[] = [];
-      const outlineIds = new Set<VertexId>();
-      boundariesWithin(parent.series, span, calendar, times);
-      // 居なくなった下位領域と、その下の地物（郡・州の直轄領）の、編集の前と後の記録の境でも割る（空いた土地は年ごとに変わる）。
-      for (const id of descendantsWithin(
-        list.map((l) => l.childId),
+      const cutAt = (series: AnchorSeries | undefined): void => boundariesWithin(series, span, calendar, times);
+      cutAt(parent.series);
+      const moved = descendantsWithin(
+        changes.map((c) => c.childId),
         span,
-        beforeIndex,
+        movedRecords,
         calendar,
-      )) {
-        addCitedIds(beforeIndex, id, span, calendar, outlineIds);
-        boundariesWithin(beforeIndex.get(id)?.series, span, calendar, times);
-        boundariesWithin(afterIndex.get(id)?.series, span, calendar, times);
+      );
+      for (const id of moved) {
+        if (movedRecords !== afterIndex) cutAt(movedRecords.get(id)?.series);
+        cutAt(afterIndex.get(id)?.series);
       }
-      // 区間の中で上位領域が束ねる下位領域（直轄領も）の記録の境でも割る（直轄領が途中で形を変えた年から別の記録にする）。
       const kids = new Set<FeatureId>();
       parent.series.entries.forEach((entry, i) => {
         if (!intervalsOverlap(entry.start, effectiveEnd(parent.series.entries, i, calendar), span.start, span.end, calendar)) return;
         const self = entry.anchor.snapshot.features.find((f) => f.id === parentId);
         if (self?.kind === FEATURE_KIND.Aggregate) for (const c of self.childIds) kids.add(c);
       });
-      for (const c of kids) {
-        addCitedIds(afterIndex, c, span, calendar, outlineIds);
-        boundariesWithin(afterIndex.get(c)?.series, span, calendar, times);
-      }
-      // 境の頂点を引く隣の記録の境でも割る（隣の角が動いた・境に頂点が足された年から別の記録にする）。
-      const recorded = latestLeafBefore(afterIndex, parentId, span.start, calendar);
-      for (const ring of recorded?.shape.rings ?? []) for (const v of ring.vertexIds) outlineIds.add(v);
-      const neighbourIds = leavesCitingWithin(outlineIds, span, parentId, afterIndex, calendar);
-      for (const id of neighbourIds) boundariesWithin(afterIndex.get(id)?.series, span, calendar, times);
+      for (const c of kids) cutAt(afterIndex.get(c)?.series);
+      const planPiece = planner({ parentId, span, changes, moved, kids, cutAt, minted: mintedHere });
       for (const piece of piecesOf(span, times, calendar)) {
-        const plan = planSpan(parentId, piece, list, beforeIndex, afterIndex, calendar, neighbourIds, minted);
+        const plan = planPiece(piece);
         if (plan !== undefined) plans.push(plan);
       }
     }
@@ -656,81 +721,19 @@ export function returnLandToParents(
   return histories;
 }
 
-/**
- * 編集で入れ替わった系列の持ち主ごとに、**前の側で新しく上位領域の下に居るようになった区間**（編集の前に初めて上位領域の
- * 下に居た年より前へ延びた分）を、上位領域ごとに集める。編集の前に一度も上位領域の下に居なかった地物は数えない。
- */
-function frontGainsByParent(
-  before: HistoryIndex,
-  after: HistoryIndex,
-  changedOwners: readonly FeatureId[],
-  calendar: Calendar,
-): ReadonlyMap<FeatureId, readonly FrontLoss[]> {
-  const out = new Map<FeatureId, FrontLoss[]>();
-  for (const childId of changedOwners) {
-    const now = underIntervals(after.get(childId), calendar);
-    if (now.size === 0) continue;
-    const was = underIntervals(before.get(childId), calendar);
-    for (const [parentId, intervals] of now) {
-      const kept = was.get(parentId) ?? [];
-      const firstBefore = kept[0]?.start;
-      if (firstBefore === undefined) continue;
-      const gained = subtractIntervals(intervals, kept, calendar);
-      const front = subtractIntervals(gained, [{ start: firstBefore, end: null }], calendar);
-      if (front.length === 0) continue;
-      const list = out.get(parentId) ?? [];
-      list.push({ childId, intervals: front });
-      out.set(parentId, list);
-    }
-  }
-  return out;
-}
-
-/** `t` の年に `id`（`index` の記録）とその下にある末端地物の土地。 */
-function landUnder(
-  id: FeatureId,
-  t: TimePoint,
-  index: HistoryIndex,
-  calendar: Calendar,
-  seen: Set<FeatureId>,
-  out: LandPiece[],
-): void {
-  if (seen.has(id)) return;
-  seen.add(id);
-  const r = recordAt(index, id, t, calendar);
-  if (r === undefined) return;
-  if (r.feature.kind === FEATURE_KIND.Aggregate) {
-    for (const c of r.feature.childIds) landUnder(c, t, index, calendar, seen, out);
-    return;
-  }
-  if (r.feature.kind !== FEATURE_KIND.Leaf) return;
-  const piece = landPieceOf(r.feature, r.entry.anchor.snapshot.vertices);
-  if (piece !== undefined) out.push(piece);
-}
-
 /** 上位領域 `parentId` の 1 つの片で、延びてきた下位領域の所を直轄領から引く記録を決める（書かないなら undefined）。 */
 function planCarve(
   parentId: FeatureId,
   span: TimeInterval,
-  gains: readonly FrontLoss[],
+  gains: readonly FrontChange[],
   after: HistoryIndex,
   calendar: Calendar,
   minted: MintedVertices,
 ): SpanPlan | undefined {
   const t = span.start;
-  const now = recordAt(after, parentId, t, calendar);
-  if (now?.feature.kind !== FEATURE_KIND.Aggregate) return undefined;
-  const directDomains = now.feature.childIds.filter((c) => {
-    const r = recordAt(after, c, t, calendar);
-    return r !== undefined && r.feature.parentId === parentId && isDirectDomainLeaf(r.feature);
-  });
-  if (directDomains.length !== 1) return undefined;
-  const directDomainId = directDomains[0]!;
-  const dd = recordAt(after, directDomainId, t, calendar);
-  if (dd?.feature.kind !== FEATURE_KIND.Leaf) return undefined;
-  const ddStore = dd.entry.anchor.snapshot.vertices;
-  const ddLand = landOf(dd.feature, ddStore);
-  if (ddLand === undefined) return undefined;
+  const directDomain = soleDirectDomainAt(after, kidsAt(after, parentId, t, calendar)?.directDomains ?? [], t, calendar);
+  if (directDomain === undefined) return undefined;
+  const { id: directDomainId, land: ddLand } = directDomain;
 
   const pieces: LandPiece[] = [];
   const seen = new Set<FeatureId>();
@@ -743,7 +746,6 @@ function planCarve(
     referenceLonForMultiPolygon(ddLand),
   );
   if (clip === undefined) return undefined;
-  const directDomain: RecordedShape = { shape: dd.feature.shape, store: ddStore };
   const present = citedVertices([directDomain, ...pieces]);
   const reuse = [...present.byId.values()];
   const carved = subtractAcrossSeam(
@@ -829,51 +831,15 @@ export function carveLandFromParents(
   // 消えた系列も数に入るが、編集の後に上位領域の下に居ないので、引く土地を作らない。
   const changed = changedHistoryIds(before, after);
   if (changed.length === 0) return after;
-  const beforeIndex = indexOf(before);
   const afterIndex = indexOf(after);
-  const gains = frontGainsByParent(beforeIndex, afterIndex, changed, calendar);
-  if (gains.size === 0) return after;
-
-  let minted: ((prefix: string) => string) | undefined;
-  const mint = (prefix: string): string => {
-    minted ??= deterministicMint({ histories: after }, avoidIds);
-    return minted(prefix);
-  };
-  let histories = after;
-  for (const [parentId, list] of gains) {
-    const parent = afterIndex.get(parentId);
-    if (parent === undefined) continue;
-    const plans: SpanPlan[] = [];
-    const minted = mintedVertices(mint);
-    for (const span of mergeIntervals(
-      list.flatMap((l) => l.intervals),
-      calendar,
-    )) {
-      const times: TimePoint[] = [];
-      boundariesWithin(parent.series, span, calendar, times);
-      for (const id of descendantsWithin(
-        list.map((l) => l.childId),
-        span,
-        afterIndex,
-        calendar,
-      )) {
-        boundariesWithin(afterIndex.get(id)?.series, span, calendar, times);
-      }
-      const kids = new Set<FeatureId>();
-      parent.series.entries.forEach((entry, i) => {
-        if (!intervalsOverlap(entry.start, effectiveEnd(parent.series.entries, i, calendar), span.start, span.end, calendar)) return;
-        const self = entry.anchor.snapshot.features.find((f) => f.id === parentId);
-        if (self?.kind === FEATURE_KIND.Aggregate) for (const c of self.childIds) kids.add(c);
-      });
-      for (const c of kids) boundariesWithin(afterIndex.get(c)?.series, span, calendar, times);
-      for (const piece of piecesOf(span, times, calendar)) {
-        const plan = planCarve(parentId, piece, list, afterIndex, calendar, minted);
-        if (plan !== undefined) plans.push(plan);
-      }
-    }
-    if (plans.length > 0) {
-      histories = applyPlans(histories, parentId, plans, calendar);
-    }
-  }
-  return histories;
+  const gains = frontOnlyIn(afterIndex, indexOf(before), changed, calendar);
+  return rewriteFrontSpans(
+    after,
+    afterIndex,
+    gains,
+    afterIndex,
+    calendar,
+    avoidIds,
+    (front) => (piece) => planCarve(front.parentId, piece, front.changes, afterIndex, calendar, front.minted),
+  );
 }
