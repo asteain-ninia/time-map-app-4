@@ -119,6 +119,7 @@ export function useRestoreFocusOnClose(
 export function useModalKeydown(
   rootRef: RefObject<HTMLElement>,
   onClose: () => void,
+  excludeHidden = false,
 ): (e: KeyboardEvent<HTMLElement>) => void {
   useRestoreFocus(
     () => rootRef.current !== null,
@@ -148,7 +149,7 @@ export function useModalKeydown(
       if (e.key !== 'Tab') return;
       const root = rootRef.current;
       if (root === null) return;
-      const focusables = focusablesOf(root);
+      const focusables = focusablesOf(root).filter((el) => !excludeHidden || el.closest('[hidden]') === null);
       if (focusables.length === 0) return;
       const first = focusables[0]!;
       const last = focusables[focusables.length - 1]!;
@@ -168,7 +169,7 @@ export function useModalKeydown(
         first.focus();
       }
     },
-    [rootRef, onClose],
+    [rootRef, onClose, excludeHidden],
   );
 }
 

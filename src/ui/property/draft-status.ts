@@ -13,6 +13,17 @@
 // 持つ（購読者が後から現れても読めるように、これだけは値を保持する）。
 
 import type { FeatureId } from '../../domain/ids';
+import type { AnchorSeries } from '../../domain/anchor-series';
+import type { Feature } from '../../domain/feature';
+import type { TimePoint } from '../../domain/time/time-point';
+
+export interface SettingsDraftProbe {
+  readonly featureId: FeatureId;
+  readonly revision: object;
+  readonly pendingReturn: TimePoint | null;
+  readonly wouldReset: (feature: Feature | null, series: AnchorSeries | null, time: TimePoint) => boolean;
+}
+
 
 export type DraftStatusListener = (featureId: FeatureId | null) => void;
 
@@ -39,6 +50,7 @@ export type DeselectApproval = {
 export class PropertyDraftStatusStore {
   private dirtyFeatureId: FeatureId | null = null;
   private replacementDraft: object | null = null;
+  private settingsDraftProbe: SettingsDraftProbe | null = null;
   private readonly listeners = new Set<DraftStatusListener>();
   private guard: { readonly ask: DraftChangeGuard; readonly readBlocker?: DraftChangeBlocker | undefined } | null = null;
   private deselectGuard: ((featureId: FeatureId, approval: DeselectApproval) => boolean) | null = null;
@@ -80,6 +92,14 @@ export class PropertyDraftStatusStore {
   /** いま打ちかけを抱えている地物（無ければ null）。 */
   get(): FeatureId | null {
     return this.dirtyFeatureId;
+  }
+
+  setSettingsDraftProbe(probe: SettingsDraftProbe | null): void {
+    this.settingsDraftProbe = probe;
+  }
+
+  readSettingsDraftProbe(): SettingsDraftProbe | null {
+    return this.settingsDraftProbe;
   }
 
   /** 文書を入れ替える前に比べる同一性。入力値自体は呼び出し側に渡さない。 */
