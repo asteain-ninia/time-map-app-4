@@ -166,7 +166,7 @@ export interface KnifeToolControllerProps<S> {
    * active feature while the InheritorModal / property form (H1 modal-pass-through) is
    * up. Fires `true` whenever the flow is past Idle, `false` on return to Idle.
    */
-  readonly onDrawingChange?: ((drawing: boolean) => void) | undefined;
+  readonly onDrawingChange?: ((drawing: boolean, target?: FeatureId) => void) | undefined;
   /**
    * **本物のモーダルが開いた／閉じた**ことを報せる口（増分 5 の手直し A4 / GPT #5）。
    *
@@ -751,7 +751,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     // 追加の道具は増分 3 の手直し D3 で既に「待機中は止めない」へ直っている。ここは
     // 手順のある道具に同じ形を入れる ―― **対象を掴んでいるあいだだけ**道具のもの。
     const active = knife.flow !== KNIFE_FLOW.Idle && knife.targetId !== null;
-    onDrawingChange(active);
+    onDrawingChange(active, active ? knife.targetId ?? undefined : undefined);
     // On unmount clear the flag so a torn-down controller never leaves the global
     // dispatcher suspended (教訓 5.2 全経路で破棄).
     return () => onDrawingChange(false);

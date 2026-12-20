@@ -23,6 +23,7 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import type { SessionStore } from '../state/store';
 import { EDIT_MODE, type EditMode, type ToolId } from '../state/session';
+import { deferredIntentStillCurrent } from './deferred-intent';
 import { canEdit } from './permissions';
 import { isSelectTool } from './tools';
 
@@ -57,8 +58,7 @@ export function setShellLocked<S>(store: StoreApi<SessionStore<S>>, locked: bool
   // 取りやめになる場合は、右の欄に「読むだけ」の状態を一度も渡さない。
   before.runAfterDraftSettled(() => {
     const live = store.getState();
-    if (live.mode !== before.mode || live.activeTool !== before.activeTool ||
-        live.projectLoadNonce !== before.projectLoadNonce) return;
+    if (!deferredIntentStillCurrent(before, live, { kind: 'lock' })) return;
     live.setMode(EDIT_MODE.View);
   }, false, 'lock');
 }

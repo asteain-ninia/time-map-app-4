@@ -700,3 +700,6 @@ export const SHELL_TEXT = {
   restoredFileLabel: (sourceName: string, savedAt: string): string =>
     `${sourceName}（${savedAt} の世代から復旧・保存先は未確定）`,
 } as const;
+
+/** 確認中に編集の状況が変わり、保留した操作を取り消した。 */
+export const DEFERRED_INTENT_CHANGED = '確認を待つ間に編集の状況が変わったため、操作しませんでした。';
