@@ -42,7 +42,7 @@ import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 import { createLiveMergeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt, leafShapeAt } from '../live-lookup';
-import { createSharedIdMint } from '../App';
+import { createSharedIdMint } from '../tool-bootstraps';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 
 import type { DrawPrimitive } from '../../render/map-renderer';

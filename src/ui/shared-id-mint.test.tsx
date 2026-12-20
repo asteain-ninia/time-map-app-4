@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 
-import { createSharedIdMint } from './App';
+import { createSharedIdMint } from './tool-bootstraps';
 import {
   DEFAULT_SETTINGS,
   DEFAULT_BASEMAP,

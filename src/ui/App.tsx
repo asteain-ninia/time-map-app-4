@@ -31,7 +31,6 @@ import {
   STATUS_STRINGS,
 } from './shell/strings';
 import { resolveGoverningSeries } from './time/governing-series';
-import { featureSnapshotNear } from './property/existence-status';
 import { DRAFT_LOSS_CAUSE, type DraftLossCause } from './shell/useDraftTimeGate';
 import { setShellLocked } from './shell/useShell';
 import { DRAG_CANCEL_CAUSE, type DragYearHost } from './map/drag-year';
@@ -80,7 +79,7 @@ import './file-ops/file-ops.css';
 import './file-ops/basemap-aspect.css';
 import './help-tools/help-tools.css';
 
-import { getCalendar, type Calendar } from '../domain/time/calendar';
+import { getCalendar } from '../domain/time/calendar';
 import { createGeoParams } from '../domain/geo/geo-params';
 import {
   DiagnosticLogger,
@@ -209,9 +208,7 @@ import {
   featureByIdAt,
   featuresAt,
   recordedFeaturesAt,
-  verticesAt,
   leafShapeAt,
-  leafAtPoint,
   liveExistenceIndex,
 } from './live-lookup';
 import { addCommitStatusText, addParentNotSettledNote } from './add-settle-note';
@@ -249,7 +246,7 @@ import { propertyEditLabel } from './property/edit-label';
 import { anchorStartsAt, propertySaveResultText } from './property/save-result';
 import { BulkKindLabelDialog } from './property/BulkKindLabelDialog';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
-import { featureShapesAt, markedDrawInputs } from './discovery/marked-shapes';
+import { markedDrawInputs } from './discovery/marked-shapes';
 import { buildWindowTitle, fileNameOf } from './shell/status-format';
 import type { SaveStatus } from './file-ops/save-context';
 import { leafReport } from './e2e/leaf-report';
@@ -394,6 +391,61 @@ import {
   type CenterLonPreset,
 } from '../domain/basemap/index';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
+import {
+  createSharedIdMint,
+  createAddBootstrap,
+  absentSelectionAt,
+  createKnifeBootstrap,
+  createRingEditBootstrap,
+  createDrillBootstrap,
+  createMergeBootstrap,
+  createReparentBootstrap,
+} from './tool-bootstraps';
+import {
+  createIdGeneratorState,
+  type IdGeneratorState,
+} from '../domain/id-generator';
+import { asRingId, asVertexId } from '../domain/ids';
+import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import {
+  PROCESS_STATUS,
+  createEditProposal,
+  type ProcessResult,
+  type EditProposal,
+} from '../domain/consistency/index';
+import type { AddSnapshot } from '../domain/add/index';
+import type { TimePoint } from '../domain/time/time-point';
+import type { AnchorEntry } from '../domain/anchor-series';
+// U44 — the LIVE U13 binding factories (no longer a 型骨格): these build the real
+// ConsistencyPorts<DomainRoot, Snapshot> adapter over the live domain root and
+// expose the `startProcess` closure the controllers consume (./consistency-binding.ts).
+import {
+  createLiveEditBinding,
+  createVertexDeleteBinding,
+  setConsistencyProcessGate,
+} from './consistency-binding';
+import {
+  previewAnchorIntervalForRoot,
+  anchorIntervalRecolorTime,
+  anchorIntervalUndoLabelTime,
+  createLiveIntervalBinding,
+} from './consistency-interval-binding';
+import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
+import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
+import {
+  withAttributes,
+  withColor,
+  withDetailDocument,
+  withKindLabel,
+  withReferenceName,
+  type Feature,
+} from '../domain/feature';
+import type { FeatureId, RingId, VertexId } from '../domain/ids';
+import type { SplitEditProposal } from '../domain/knife/index';
+import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
+import type { DrillEditProposal } from '../domain/drill/index';
+import type { MergeProposal } from '../domain/merge/index';
+import type { AffiliationSnapshot } from '../domain/editing/apply-affiliation-proposal';
 
 // The domain truth root is U14's persistence {@link DomainProject} (histories +
 // settings + base-map). U39 wires file-ops to load / save / repair it; the shell
@@ -6265,706 +6317,3 @@ function shapeForConflictParticipant(
 // against per-frame recomputes; the resolution now happens only when the tool's
 // session state changes).
 
-// --- The add bootstrap (id ports + the U13 seam) ----------------------------
-
-import {
-  createIdGeneratorState,
-  nextRawId,
-  type IdGeneratorState,
-  type IdReservation,
-} from '../domain/id-generator';
-import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../domain/ids';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
-
-// --- shared id minter (finding 3: single generator + reservation set) --------
-//
-// Add and Knife must NOT mint ids from independent generators seeded at the same
-// (time:0, counter:0): two empty generators produce identical first ids (v-0-0,
-// f-0-0, …) and collide, and neither generator knew about ids already in the
-// LOADED project. A collision silently last-wins in the VertexStore Map (座標/地物
-// が無通知で失われる). So the composition root owns ONE minter, shared by both
-// tools, that on every mint passes the CURRENT full set of project ids PLUS the
-// ids it has already issued this session as the `existing` set nextRawId skips.
-
-/** A shared `mint(prefix)` over one generator state + a live-project reservation. */
-export type SharedIdMint = (prefix: string) => string;
-
-/**
- * Build the single shared minter the composition root hands to BOTH tool
- * bootstraps. State (counter / time) is private and monotonic; on each mint the
- * `existing` set is the union of (a) every id currently in the live project and
- * (b) every id this minter has already issued this session — so a freshly minted
- * id can collide with neither stored data nor another tool's earlier output
- * (教訓 5.37 重複チェック). The time source is a monotonic tick so same-tick mints
- * still differ by counter.
- */
-export function createSharedIdMint(getRoot: () => DomainProject): SharedIdMint {
-  let state: IdGeneratorState = createIdGeneratorState();
-  let tick = 0;
-  const issued = new Set<string>();
-  // PERF (bughunt2): collectRawIds walks the WHOLE project
-  // (histories × entries × features × vertices/rings). The previous code re-ran
-  // it on EVERY mint, so assembling one add proposal with V vertices did V+ full
-  // traversals → O(V × project_size) per add/knife, quadratic on large projects.
-  // The domain root is IMMUTABLE — every commit yields a brand-new root object
-  // (store reducers never mutate in place) — so the scan result is stable until
-  // the root reference changes. Memoize the scan keyed by root IDENTITY and only
-  // union the session-issued ids per call (教訓 5.37 重複チェック still satisfied:
-  // `existing` always = current project ids ∪ this session's issued ids).
-  let scannedRoot: DomainProject | null = null;
-  let scannedIds = new Set<string>();
-  return (prefix: string): string => {
-    const root = getRoot();
-    if (root !== scannedRoot) {
-      scannedRoot = root;
-      scannedIds = collectRawIds(root);
-    }
-    // Issued ids are unioned into the cached project scan WITHOUT mutating it,
-    // because nextRawId only READS `existing` (IdReservation = membership test);
-    // we feed a composite view that defers to both sets (no per-mint copy).
-    const existing: IdReservation = {
-      has: (id: string): boolean => scannedIds.has(id) || issued.has(id),
-    };
-    const g = nextRawId(prefix, state, () => (tick += 1), existing);
-    state = g.state;
-    issued.add(g.value);
-    return g.value;
-  };
-}
-import {
-  PROCESS_STATUS,
-  createEditProposal,
-  type ProcessResult,
-  type EditProposal,
-} from '../domain/consistency/index';
-import type { AddSnapshot } from '../domain/add/index';
-import type { TimePoint } from '../domain/time/time-point';
-import type { AnchorEntry } from '../domain/anchor-series';
-// U44 — the LIVE U13 binding factories (no longer a 型骨格): these build the real
-// ConsistencyPorts<DomainRoot, Snapshot> adapter over the live domain root and
-// expose the `startProcess` closure the controllers consume (./consistency-binding.ts).
-import {
-  createLiveAddBinding,
-  createLiveEditBinding,
-  createLiveShapeEditBinding,
-  createVertexDeleteBinding,
-  createLiveKnifeBinding,
-  createLiveMergeBinding,
-  createLiveAffiliationBinding,
-  setConsistencyProcessGate,
-} from './consistency-binding';
-import {
-  previewAnchorIntervalForRoot,
-  anchorIntervalRecolorTime,
-  anchorIntervalUndoLabelTime,
-  createLiveIntervalBinding,
-} from './consistency-interval-binding';
-import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
-import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
-import type { AddIdPorts } from '../domain/add/index';
-import type { StartAddProcess } from './add/useAddTool';
-
-interface AddBootstrap<S> {
-  readonly ids: AddIdPorts;
-  readonly nextRingId: () => ReturnType<typeof asRingId>;
-  readonly startProcess: StartAddProcess<S>;
-  /** Build the U35 apply-resolutions adapter bound to ONE paused add proposal. */
-  readonly applyResolutionsFor: (
-    proposal: EditProposal<AddSnapshot>,
-  ) => ApplyResolutions<S>;
-}
-
-function createAddBootstrap<S>(getRoot: () => S, mint: SharedIdMint): AddBootstrap<S> {
-  // Ids are minted through the SHARED minter (finding 3): one generator + a live
-  // reservation set over the whole project, shared with the knife bootstrap, so
-  // Add/Knife/loaded ids can never collide (教訓 5.37 重複チェック).
-  const ids: AddIdPorts = {
-    nextFeatureId: () => asFeatureId(mint('f')),
-    nextVertexId: () => asVertexId(mint('v')),
-  };
-  const nextRingId = (): ReturnType<typeof asRingId> => asRingId(mint('r'));
-
-  // U44 — the LIVE U13 binding. `createLiveAddBinding` builds the full
-  // ConsistencyPorts<DomainRoot, AddSnapshot> adapter (applyProposal = U44's
-  // applyAddProposal; U09 time / U10 spatial / U06 difference / U12 single-undo)
-  // over the live root read at process-start (getRoot, never a stale capture —
-  // 教訓 5.6). The controller consumes StartAddProcess<S> as a contract (教訓 5.33);
-  // the swap is contract-clean. The bootstrap's id ports back the U06 resolution
-  // write-back ring/vertex minting. The binding is generic over the domain root S
-  // (here always DomainProject), matching the controller's StartAddProcess<S>.
-  const live = createLiveAddBinding({
-    getRoot: getRoot as unknown as () => DomainRoot,
-    nextVertexId: ids.nextVertexId,
-    nextRingId,
-  });
-  const startProcess = live.startProcess as unknown as StartAddProcess<S>;
-  const applyResolutionsFor = (proposal: EditProposal<AddSnapshot>): ApplyResolutions<S> =>
-    live.applyResolutionsFor(proposal) as unknown as ApplyResolutions<S>;
-
-  return { ids, nextRingId, startProcess, applyResolutionsFor };
-}
-
-// --- 選んだまま存在しない年（B26） --------------------------------------------
-
-/**
- * 選んでいる地物が `at` の年に存在しなければ、その名前（無ければ null）を返す。存在するなら null。
- * 名前は素性欄の見出しと同じ 1 本（`featureSnapshotNear`）で、その年より前の最後の姿から引く。
- */
-function absentSelectionAt(
-  root: DomainRoot,
-  featureId: FeatureId | null,
-  at: TimePoint,
-  calendar: Calendar,
-): { readonly name: string | null } | null {
-  if (featureId === null) return null;
-  if (featureByIdAt(root, at, featureId) !== undefined) return null;
-  const governing = resolveGoverningSeries(root, featureId, at, calendar);
-  const near = featureSnapshotNear(governing?.series ?? null, featureId, at, calendar);
-  const shown = near === undefined ? null : featureDisplayName(near);
-  return { name: shown === null || shown === String(featureId) ? null : shown };
-}
-
-// --- The knife bootstrap (id ports + domain-lookup stubs + the U13 seam) -----
-
-import type { VertexStore } from '../domain/vertex';
-import {
-  withAttributes,
-  withColor,
-  withDetailDocument,
-  withKindLabel,
-  withReferenceName,
-  type Feature,
-} from '../domain/feature';
-import type { FeatureId, RingId, VertexId } from '../domain/ids';
-import type {
-  ResolveFeature,
-  ResolveVertexStore,
-  StartSplitProcess,
-  FeatureAtPoint,
-  ResolveLeafShape as KnifeResolveLeafShape,
-} from './knife/index';
-import type { SplitEditProposal } from '../domain/knife/index';
-import { createVertexReuseCheck, type VertexReuseCheck } from '../domain/vertex-reuse';
-
-export interface KnifeBootstrap<S> {
-  readonly ids: ShapeToolIdPorts;
-  /** 元の頂点を新しい片が使い回してよいかの判定（確定の時点の履歴と年で作る。B136 / GPT の指摘）。 */
-  readonly reusableVertex: () => VertexReuseCheck;
-  readonly resolveFeature: ResolveFeature;
-  readonly resolveStore: ResolveVertexStore;
-  readonly featureAtPoint: FeatureAtPoint;
-  /** Resolve a target id → its leaf shape at the current time (W3-A 対象面強調). */
-  readonly resolveLeafShape: KnifeResolveLeafShape;
-  readonly startProcess: StartSplitProcess<S>;
-  /** Build the U35 apply-resolutions adapter bound to ONE paused split proposal. */
-  readonly applyResolutionsFor: (
-    proposal: EditProposal<SplitEditProposal>,
-  ) => ApplyResolutions<S>;
-}
-
-export function createKnifeBootstrap(
-  getRoot: () => DomainRoot,
-  getTime: () => TimePoint,
-  mint: SharedIdMint,
-  isVisibleTarget: (featureId: FeatureId) => boolean,
-): KnifeBootstrap<DomainRoot> {
-  // Ids are minted through the SAME shared minter the add bootstrap uses (finding
-  // 3): a single generator + a project-wide reservation set, so a knife-minted id
-  // can collide with neither an add-minted id nor a loaded id (教訓 5.37).
-  const ids: ShapeToolIdPorts = {
-    nextFeatureId: () => asFeatureId(mint('f')),
-    nextVertexId: () => asVertexId(mint('v')),
-    nextRingId: () => asRingId(mint('r')),
-  };
-
-  // LIVE domain-lookup ports (P0-B): resolve against the CURRENT committed root at
-  // the CURRENT time, read at call time so a load / time move / edit is reflected
-  // without a stale capture (教訓 5.6). They share the single live-lookup rule
-  // (live-lookup.ts) the consistency binding uses, so対象面選択 and U13 spatial
-  // detection can never disagree about which feature is where (二重真実源を作らない,
-  // 教訓 5.29). resolveStore returns the vertices effective at the same time so the
-  // hook's geometry (checkSplittable / executeSplit) resolves against real coords.
-  // FR-113 (W3-AB fix-forward): the visibility gate is NOT just an acquisition-time
-  // filter. `resolveFeature` backs the confirm / save geometry path, so leaving it
-  // ungated let a target acquired while visible stay splittable after the user hid it
-  // (個別非表示 / 種別オフ) — the very 不変条件「非表示地物はツール取得からも消える
-  // (描画==ヒット==分割対象)」W3-A declared. Gating it here makes the invariant hold for
-  // the WHOLE session, not just the click (多重防御: the controller also drops such a
-  // target, but the geometry path must never depend on that).
-  const resolveFeature: ResolveFeature = (featureId): Feature | undefined =>
-    isVisibleTarget(featureId)
-      ? featureByIdAt(getRoot(), getTime(), featureId)
-      : undefined;
-  const resolveStore: ResolveVertexStore = (): VertexStore => verticesAt(getRoot(), getTime());
-  // 後ろの錨に出てくる頂点は新しい片に使い回さない（B136 の直しへの GPT の指摘）。確定の時点の
-  // 履歴と年で作る（教訓 5.6）。
-  const reusableVertex = (): VertexReuseCheck => {
-    const root = getRoot();
-    return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
-  };
-  // W3-A: 対象面探索は INDIVIDUAL LEAF を拾う `leafAtPoint` — merge / reparent / ring-edit
-  // / drill と同じ規約 (HB3-16 と同型). ナイフだけが表示解決の `drawnAreaAt` に残っていて、
-  // 「取得した対象(描かれている集約体 id)」と「強調表示(生リーフ形状 leafShapeAt)」が別解決
-  // = 二重真実源だった。既定の集約表示 (N=0) で症状が出る:
-  //   - FR-35 の真の集約体(shapeless)を返すと leafShapeAt が undefined → 強調ゼロ、かつ
-  //     hook の LEAF ゲートに必ず弾かれて分割そのものが到達不能 (深度を上げるまで切れない);
-  //   - FR-37 の直轄領構成(子を持つ末端)では丸め先の親 id が返り、強調されるのは親の生形状
-  //     = クリックした場所と別の場所が光る (hb4-1-b2-child-click.png)。
-  // FR-44「集約地物は直接分割できない」は「集約体を対象にして拒否する」ではなく「クリック
-  // 位置の末端リーフへ解決する」で満たす (HB3-16 前例: 集約表示中でも集約体の下の個別リーフ
-  // を直接ターゲットにできなければならない)。描かれていないリーフを選ぶ違和感は、下の
-  // `resolveLeafShape` によるツール側の対象面強調で「選んだ形が地図上に見える」ことで解消
-  // する(両方セットで意味を持つ)。hook の LEAF ゲートは多重防御として残す。
-  // FR-113 (Codex F1): 個別非表示 / 種別オフ / 深度フィルタで隠れたリーフは対象から外す
-  // (描画==ヒット==分割対象)。Read at call time (教訓 5.6 / 5.29)。
-  const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
-    const leafId = leafAtPoint(getRoot(), getTime(), point);
-    return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
-  };
-  // 単一真実源: 対象取得 (`leafAtPoint`) と対象面強調 (`leafShapeAt`) は同じ live-lookup
-  // 由来なので、強調される形 == クリックで取得した対象 == 実際に切られる形。
-  // W3-AB fix-forward: the SAME FR-113 gate `featureAtPoint` applies, so「取得できない形は
-  // 強調もされない」— the emphasis and the acquisition share ONE visibility verdict, and a
-  // target hidden AFTER acquisition resolves to `undefined` (which the controller reads as
-  // 「対象が消えた」and returns to 対象選択).
-  const resolveLeafShape: KnifeResolveLeafShape = (featureId) =>
-    isVisibleTarget(featureId)
-      ? (leafShapeAt(getRoot(), getTime(), featureId) ?? undefined)
-      : undefined;
-
-  // U44 — the LIVE U13 binding for split. The proposal is ALREADY a U13
-  // EditProposal<SplitEditProposal> (toEditProposal ran in the hook), so the swap is
-  // contract-clean.
-  const live = createLiveKnifeBinding({
-    getRoot,
-    nextVertexId: ids.nextVertexId,
-    nextRingId: ids.nextRingId,
-  });
-  const startProcess = live.startProcess;
-  const applyResolutionsFor = (
-    proposal: EditProposal<SplitEditProposal>,
-  ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
-
-  return {
-    ids,
-    reusableVertex,
-    resolveFeature,
-    resolveStore,
-    featureAtPoint,
-    resolveLeafShape,
-    startProcess,
-    applyResolutionsFor,
-  };
-}
-
-// --- The ring-edit bootstrap (id ports + live-lookup + the U24/U13 seam) -------
-
-import type {
-  ResolveFeature as RingResolveFeature,
-  ResolveVertexStore as RingResolveStore,
-  ResolveCurrent as RingResolveCurrent,
-  StartRingEditProcess,
-  FeatureAtPoint as RingFeatureAtPoint,
-} from './ring-edit/index';
-import { confirmRingEdit, type RingIdPorts } from '../domain/ring-edit/index';
-import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
-
-interface RingEditBootstrap<S> {
-  readonly ids: RingIdPorts;
-  readonly resolveFeature: RingResolveFeature;
-  readonly resolveStore: RingResolveStore;
-  readonly current: RingResolveCurrent<S>;
-  readonly featureAtPoint: RingFeatureAtPoint;
-  readonly startProcess: StartRingEditProcess<S>;
-  /** Build the U35 apply-resolutions adapter bound to ONE paused ring-edit proposal. */
-  readonly applyResolutionsFor: (
-    proposal: EditProposal<RingFeatureSnapshot>,
-  ) => ApplyResolutions<S>;
-}
-
-function createRingEditBootstrap(
-  getRoot: () => DomainRoot,
-  getTime: () => TimePoint,
-  mint: SharedIdMint,
-  isVisibleTarget: (featureId: FeatureId) => boolean,
-): RingEditBootstrap<DomainRoot> {
-  // Ids minted through the SAME shared minter add / knife / merge use (finding 3): one
-  // generator + a project-wide reservation set, so a ring-edit-minted id (the new hole
-  // / enclave ring + its vertices) can collide with neither another tool's output nor
-  // loaded data (教訓 5.37).
-  const ids: RingIdPorts = {
-    nextRingId: () => asRingId(mint('r')),
-    nextVertexId: () => asVertexId(mint('v')),
-  };
-
-  // LIVE domain-lookup ports (P0-B): resolve against the CURRENT committed root at the
-  // CURRENT time, read at call time so a load / time move / edit is reflected without a
-  // stale capture (教訓 5.6). They share the SAME live-lookup rule the consistency
-  // binding uses (二重真実源を作らない, 教訓 5.29). featureAtPoint picks an INDIVIDUAL
-  // leaf (like merge) — ring-edit targets one末端 face's ring set, so a child inside an
-  // aggregate must be directly pickable (HB3-16 と同型).
-  // 取得のときだけでなく持っているあいだも同じ関門を通す（分けると同じ。描いていない面を掴んだまま
-  // 残さない。B134）。
-  const resolveFeature: RingResolveFeature = (featureId): Feature | undefined =>
-    isVisibleTarget(featureId)
-      ? featureByIdAt(getRoot(), getTime(), featureId)
-      : undefined;
-  const resolveStore: RingResolveStore = (): VertexStore => verticesAt(getRoot(), getTime());
-  // FR-113 (Codex F1): reject an FR-113-hidden leaf so a 個別非表示 / 種別オフ / 深度 leaf
-  // is never a ring-edit target (raw-leaf picking preserved; only visibility layered on).
-  const featureAtPoint: RingFeatureAtPoint = (point): FeatureId | null => {
-    const leafId = leafAtPoint(getRoot(), getTime(), point);
-    return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
-  };
-
-  // U44 — the LIVE U13 binding for ring-edit (FR-22/24 は U13 スタブを回避できる大きな
-  // 利点): confirmRingEdit → confirmRelease → ConsistencyPorts<DomainRoot,
-  // FeatureSnapshot> = the SAME live `createLiveEditBinding` the edit-session drag
-  // confirm uses (applyProposal = applyEditProposal). So an add-hole / delete-ring
-  // actually reaches Committed, exactly like an edit-mode vertex drag.
-  const access = {
-    getRoot: () => getRoot(),
-    // U4 study fix — the ring-edit confirm CAN surface a spatial conflict (a new
-    // enclave/hole ring against a neighbour); the U06 resolution write-back needs the
-    // SAME shared minters the bootstrap's RingIdPorts use (one series, 教訓 5.37).
-    nextVertexId: ids.nextVertexId,
-    nextRingId: ids.nextRingId,
-  };
-  // **確定の報せを「穴・飛び地の追加／削除」にする**（増分 5 の手直し E2 / バグ狩り #8）。
-  //
-  // 旧版は label を渡さずに 1 本だけ作っていたので、`createLiveEditBinding` の既定
-  // （`UI_COMMAND_LABEL.Edit`）へ落ち、**輪郭を確定しても状態行に「素性の変更を行いました」
-  // としか出なかった** ―― 何が起きたのか読み取れない（教訓 5.12）。
-  //
-  // 追加か削除かは **確定した形そのもの**から決める（環の数が増えたか減ったか）。
-  // 道具の局面（`subMode`）を確定の入口まで運ぶ道を新設するより、結果から見るほうが
-  // 経路が 1 本で済む（教訓 5.6: 経路ではなく結果状態で判定する）。
-  const liveAdd = createLiveShapeEditBinding(access, UI_COMMAND_LABEL.RingAdd);
-  const liveDelete = createLiveShapeEditBinding(access, UI_COMMAND_LABEL.RingDelete);
-  /** その地物がいま持っている環の数（引けなければ 0）。 */
-  const ringCountOf = (root: DomainRoot, featureId: FeatureId): number => {
-    const f = featureByIdAt(root, getTime(), featureId);
-    return f !== undefined && f.kind === FEATURE_KIND.Leaf ? f.shape.rings.length : 0;
-  };
-  const bindingFor = (
-    snapshot: RingFeatureSnapshot,
-  ): ReturnType<typeof createLiveShapeEditBinding> => {
-    // 最後の外周を消して面ごと消える写しには地物が無い。環の数では決まらないので、消した
-    // 印で削除へ送る（B99。以前は追加へ落ちて「穴・飛び地の追加を行いました」と言っていた）。
-    if (snapshot.deletedFeatureId !== undefined) return liveDelete;
-    const after = snapshot.feature;
-    if (after === undefined || after.kind !== FEATURE_KIND.Leaf) return liveAdd;
-    return after.shape.rings.length >= ringCountOf(getRoot(), after.id) ? liveAdd : liveDelete;
-  };
-  // The hook's StartRingEditProcess is the confirm entry: assemble the ONE complete-
-  // state proposal (snapshot) and drive U24→U13. add / delete are always a real change
-  // (changed: true), so the no-op guard never suppresses them (教訓 5.24).
-  // 束ねの `.ports` は検出が空なので渡さない。`startProcess` が提案に結び直す（B97 / 教訓 5.101）。
-  const startProcess: StartRingEditProcess<DomainRoot> = (snapshot, anchorTime, current) =>
-    confirmRingEdit<DomainRoot>({
-      snapshot,
-      anchorTime,
-      current,
-      runProcess: (proposal) => bindingFor(snapshot).startProcess(proposal),
-      changed: true,
-    });
-  const applyResolutionsFor = (
-    proposal: EditProposal<RingFeatureSnapshot>,
-  ): ApplyResolutions<DomainRoot> => bindingFor(proposal.snapshot).applyResolutionsFor(proposal);
-
-  return {
-    ids,
-    resolveFeature,
-    resolveStore,
-    current: () => getRoot(),
-    featureAtPoint,
-    startProcess,
-    applyResolutionsFor,
-  };
-}
-
-// --- The drill bootstrap (id ports + live-lookup + the U13 seam) ---------------
-
-import type {
-  ResolveFeature as DrillResolveFeature,
-  ResolveVertexStore as DrillResolveStore,
-  StartDrillProcess,
-  FeatureAtPoint as DrillFeatureAtPoint,
-} from './drill/index';
-import { createLiveDrillBinding } from './consistency-binding';
-import type { DrillEditProposal } from '../domain/drill/index';
-
-interface DrillBootstrap<S> {
-  readonly ids: ShapeToolIdPorts;
-  readonly resolveFeature: DrillResolveFeature;
-  readonly resolveStore: DrillResolveStore;
-  readonly reusableVertex: () => VertexReuseCheck;
-  readonly featureAtPoint: DrillFeatureAtPoint;
-  readonly startProcess: StartDrillProcess<S>;
-  /** Build the U35 apply-resolutions adapter bound to ONE paused drill proposal. */
-  readonly applyResolutionsFor: (
-    proposal: EditProposal<DrillEditProposal>,
-  ) => ApplyResolutions<S>;
-}
-
-function createDrillBootstrap(
-  getRoot: () => DomainRoot,
-  getTime: () => TimePoint,
-  mint: SharedIdMint,
-  isVisibleTarget: (featureId: FeatureId) => boolean,
-): DrillBootstrap<DomainRoot> {
-  // Ids minted through the SAME shared minter add / knife / merge / ring-edit use
-  // (finding 3): one generator + a project-wide reservation set, so a drill-minted id
-  // (the new feature + its ring + its vertices) can collide with neither another tool's
-  // output nor loaded data (教訓 5.37).
-  const ids: ShapeToolIdPorts = {
-    nextFeatureId: () => asFeatureId(mint('f')),
-    nextVertexId: () => asVertexId(mint('v')),
-    nextRingId: () => asRingId(mint('r')),
-  };
-
-  // LIVE domain-lookup ports (P0-B): resolve against the CURRENT committed root at the
-  // CURRENT time, read at call time so a load / time move / edit is reflected without a
-  // stale capture (教訓 5.6). They share the SAME live-lookup rule the consistency
-  // binding uses (二重真実源を作らない, 教訓 5.29). featureAtPoint picks an INDIVIDUAL
-  // leaf (like merge / ring-edit) — drill targets one末端 face, so a child inside an
-  // aggregate must be directly pickable (HB3-16 と同型); the hook's LEAF gate +
-  // checkDrillable's NotTerminal reject a body-click that resolves to an aggregate.
-  // 取得のときだけでなく持っているあいだも同じ関門を通す（分けると同じ。描いていない面を掴んだまま
-  // 残さない。B134）。
-  const resolveFeature: DrillResolveFeature = (featureId): Feature | undefined =>
-    isVisibleTarget(featureId)
-      ? featureByIdAt(getRoot(), getTime(), featureId)
-      : undefined;
-  const resolveStore: DrillResolveStore = (): VertexStore => verticesAt(getRoot(), getTime());
-  // 後ろの錨に出てくる頂点は、新しくできた地物に使い回さない（分割と同じ判定。範囲が元の外周の角に重なるとき）。
-  // 確定の時点の履歴と年で作る（教訓 5.6）。
-  const reusableVertex = (): VertexReuseCheck => {
-    const root = getRoot();
-    return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
-  };
-  // FR-113 (Codex F1): reject an FR-113-hidden leaf as a drill target (raw-leaf preserved).
-  const featureAtPoint: DrillFeatureAtPoint = (point): FeatureId | null => {
-    const leafId = leafAtPoint(getRoot(), getTime(), point);
-    return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
-  };
-
-  // U44 — the LIVE U13 binding for drill. The proposal handed to startProcess is ALREADY
-  // a U13 EditProposal<DrillEditProposal> (toDrillEditProposal ran in the hook), so the swap
-  // is contract-clean; applyProposal = applyDrillProposal (原末端への穴形成 + 新地物生成).
-  const live = createLiveDrillBinding({
-    getRoot,
-    nextVertexId: ids.nextVertexId,
-    nextRingId: ids.nextRingId,
-  });
-  const startProcess = live.startProcess;
-  const applyResolutionsFor = (
-    proposal: EditProposal<DrillEditProposal>,
-  ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
-
-  return {
-    ids,
-    resolveFeature,
-    resolveStore,
-    reusableVertex,
-    featureAtPoint,
-    startProcess,
-    applyResolutionsFor,
-  };
-}
-
-// --- The merge bootstrap (id ports + live-lookup + the U13 seam) --------------
-
-import type {
-  ResolveFeatures as MergeResolveFeatures,
-  ResolveVertexStore as MergeResolveStore,
-  StartMergeProcess,
-  FeatureAtPoint as MergeFeatureAtPoint,
-} from './merge/index';
-import type { MergeProposal } from '../domain/merge/index';
-
-interface MergeBootstrap<S> {
-  readonly ids: ShapeToolIdPorts;
-  /** 元の頂点を結んだ国が使い回してよいかの判定（確定の時点の履歴と年で作る。B136 / GPT の指摘）。 */
-  readonly reusableVertex: () => VertexReuseCheck;
-  readonly resolveFeatures: MergeResolveFeatures;
-  /** その年の記録の断面の地物（その年に存在しない集約地物を、結果地物の置き場の候補に添え書き付きで出すのに使う）。 */
-  readonly resolveRecordedFeatures: MergeResolveFeatures;
-  readonly resolveStore: MergeResolveStore;
-  readonly featureAtPoint: MergeFeatureAtPoint;
-  /** Resolve a target id → its leaf shape at the current time (HB3-15(c) highlight). */
-  readonly resolveLeafShape: (featureId: FeatureId) => GeoMultiPolygon | undefined;
-  readonly startProcess: StartMergeProcess<S>;
-  /** Build the U35 apply-resolutions adapter bound to ONE paused merge proposal. */
-  readonly applyResolutionsFor: (
-    proposal: EditProposal<MergeProposal>,
-  ) => ApplyResolutions<S>;
-}
-
-function createMergeBootstrap(
-  getRoot: () => DomainRoot,
-  getTime: () => TimePoint,
-  mint: SharedIdMint,
-  isVisibleTarget: (featureId: FeatureId) => boolean,
-): MergeBootstrap<DomainRoot> {
-  // Ids minted through the SAME shared minter the add / knife bootstraps use (finding
-  // 3): one generator + a project-wide reservation set, so a merge-minted id (the new
-  // result feature / 上位領域 / re-minted union vertices) can collide with neither an
-  // add / knife-minted id nor a loaded id (教訓 5.37).
-  const ids: ShapeToolIdPorts = {
-    nextFeatureId: () => asFeatureId(mint('f')),
-    nextVertexId: () => asVertexId(mint('v')),
-    nextRingId: () => asRingId(mint('r')),
-  };
-
-  // LIVE live-lookup ports (P0-B): the features / vertices effective at the CURRENT
-  // time, read at call time so a load / time move / edit is reflected without a stale
-  // capture (教訓 5.6). They share the SAME live-lookup rule (live-lookup.ts) the knife
-  // bootstrap and the consistency binding use, so merge target selection / precondition
-  // 検証 and U13 spatial detection can never disagree (二重真実源を作らない, 教訓 5.29).
-  const resolveFeatures: MergeResolveFeatures = () => featuresAt(getRoot(), getTime());
-  // 記録の断面。上の断面に出ない「記録はあるが下位領域が居なくて、その年に存在しない集約地物」を、置き場の候補に出す
-  // のに使う（問 2）。
-  const resolveRecordedFeatures: MergeResolveFeatures = () => recordedFeaturesAt(getRoot(), getTime());
-  const resolveStore: MergeResolveStore = () => verticesAt(getRoot(), getTime());
-  // 後ろの錨に出てくる頂点は結んだ国に使い回さない（B136 の直しへの GPT の指摘）。
-  const reusableVertex = (): VertexReuseCheck => {
-    const root = getRoot();
-    return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
-  };
-  // HB3-16: 結合の対象探索は INDIVIDUAL LEAF を拾う `leafAtPoint`. 結合は末端 leaf のみを
-  // たたみ込む操作なので、集約表示中(N=0)に集約体の下に隠れた子 leaf も直接ターゲットに
-  // できなければならない (DECISIONS HB3-16). `drawnAreaAt` は描画されている集約体 id を返す
-  // ため、(a) 個別 leaf が選べず、(b) 同じ集約に属する兄弟 A,B が両方とも同一の集約 id へ
-  // 解決して2回目クリックで1回目が toggle off される「後から選択が消える」HB3-15(b) を生む。
-  // `leafAtPoint` は各 leaf を別 id へ解決するので両症状が解消する。描画されていない leaf を
-  // 選ぶ違和感(旧 bughunt の懸念)は HB3-15(c) のツール専用ハイライト(resolveLeafShape →
-  // buildMergeHighlight)で「選んだ leaf が地図上に見える」ことで解消する(両方セットで実装)。
-  // 単一真実源: leafAtPoint と下の resolveLeafShape は同じ live-lookup を使う (教訓 5.6/5.29)。
-  // FR-113 (Codex F1): reject an FR-113-hidden leaf as a merge target (raw-leaf preserved —
-  // an aggregated-but-visible child is still targetable; only 個別非表示 / 種別 / 深度 hide it).
-  const featureAtPoint: MergeFeatureAtPoint = (point): FeatureId | null => {
-    const leafId = leafAtPoint(getRoot(), getTime(), point);
-    return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
-  };
-  const resolveLeafShape = (featureId: FeatureId): GeoMultiPolygon | undefined =>
-    leafShapeAt(getRoot(), getTime(), featureId) ?? undefined;
-
-  // U44 — the LIVE U13 binding for merge. The proposal is ALREADY a U13
-  // EditProposal<MergeProposal> (toMergeEditProposal ran in the hook), so the swap is
-  // contract-clean. The binding's applyProposal = U44's applyMergeProposal.
-  const live = createLiveMergeBinding({
-    getRoot,
-    nextVertexId: ids.nextVertexId,
-    nextRingId: ids.nextRingId,
-  });
-  const startProcess = live.startProcess;
-  const applyResolutionsFor = (
-    proposal: EditProposal<MergeProposal>,
-  ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
-
-  return {
-    ids,
-    reusableVertex,
-    resolveFeatures,
-    resolveRecordedFeatures,
-    resolveStore,
-    featureAtPoint,
-    resolveLeafShape,
-    startProcess,
-    applyResolutionsFor,
-  };
-}
-
-// --- The reparent bootstrap (live-lookup + the U13 seam) ----------------------
-
-import type {
-  ResolveFeatures as ReparentResolveFeatures,
-  ResolveVertexStore as ReparentResolveStore,
-  ResolveReservedIds as ReparentResolveReservedIds,
-  StartAffiliationProcess,
-  FeatureAtPoint as ReparentFeatureAtPoint,
-} from './reparent/index';
-import type { AffiliationSnapshot } from '../domain/editing/apply-affiliation-proposal';
-
-interface ReparentBootstrap<S> {
-  readonly resolveFeatures: ReparentResolveFeatures;
-  /** その年の記録の断面の地物（その年に存在しない集約地物を、行き先の候補に添え書き付きで出すのに使う）。 */
-  readonly resolveRecordedFeatures: ReparentResolveFeatures;
-  /** Live vertices at the anchor time → enables the post-reparent 形状=和 check (基準 5). */
-  readonly resolveStore: ReparentResolveStore;
-  /** プロジェクトの全部の年の id → 新しく作る上位領域・直轄領の採番で避ける（B209）。 */
-  readonly resolveReservedIds: ReparentResolveReservedIds;
-  readonly featureAtPoint: ReparentFeatureAtPoint;
-  /** 対象・行き先の、いまの年の面の形（集約地物なら、その下の末端地物それぞれの形。HB3-15(c)）。 */
-  readonly resolveShapes: (featureId: FeatureId) => readonly GeoMultiPolygon[];
-  readonly startProcess: StartAffiliationProcess<S>;
-  /** Build the U35 apply-resolutions adapter bound to ONE paused reparent proposal. */
-  readonly applyResolutionsFor: (
-    proposal: EditProposal<AffiliationSnapshot>,
-  ) => ApplyResolutions<S>;
-}
-
-function createReparentBootstrap(
-  getRoot: () => DomainRoot,
-  getTime: () => TimePoint,
-  isVisibleTarget: (featureId: FeatureId) => boolean,
-): ReparentBootstrap<DomainRoot> {
-  // LIVE live-lookup ports (P0-B): the features effective at the CURRENT time, read at
-  // call time so a load / time move / edit is reflected without a stale capture (教訓
-  // 5.6). They share the SAME live-lookup rule (live-lookup.ts) the knife / merge
-  // bootstraps and the consistency binding use, so reparent target / parent selection
-  // and U28 legality 検証 can never disagree with what is drawn (二重真実源を作らない,
-  // 教訓 5.29). No id ports: the existing-parent reparent mints nothing (aggregates are
-  // shapeless, FR-35; a `create` decision would mint inside buildAffiliationProposal).
-  const resolveFeatures: ReparentResolveFeatures = () => featuresAt(getRoot(), getTime());
-  // 記録の断面。上の断面に出ない「記録はあるが下位領域が居なくて、その年に存在しない集約地物」を、行き先の候補に出す
-  // のに使う（問 2）。
-  const resolveRecordedFeatures: ReparentResolveFeatures = () => recordedFeaturesAt(getRoot(), getTime());
-  // The vertices effective at the SAME anchor time (the SAME live-lookup the knife / merge
-  // bootstraps use, 単一真実源 教訓 5.29). Threaded into buildAffiliationProposal so the
-  // post-reparent 形状=和 check (checkAggregateShapes via validateHierarchy) runs
-  // (基準 5 / FR-35) — previously omitted, so the shape check was silently skipped on
-  // every reparent (bughunt). Read at call time so a load / time move / edit is reflected
-  // without a stale capture (教訓 5.6).
-  const resolveStore: ReparentResolveStore = () => verticesAt(getRoot(), getTime());
-  // 上の 2 つは確定の年の切り口。新しく作る上位領域・直轄領の id は、別の年にだけ居る地物とも
-  // ぶつかってはいけないので、プロジェクトの全部の年の id を別に渡す（B209）。
-  const resolveReservedIds: ReparentResolveReservedIds = () => collectRawIds(getRoot());
-  // HB3-16: 所属変更の対象/上位探索も INDIVIDUAL LEAF を拾う `leafAtPoint` (DECISIONS HB3-16).
-  // 集約表示中(N=0)に集約体の下に隠れた個別 leaf を直接ターゲット/新上位に選べる必要がある。
-  // `drawnAreaAt` だと描画されている集約体 id を返すため、同じ集約に属する兄弟 A,B を続けて
-  // 選ぶと両方が同一 id へ解決し、2回目クリックが pick の same-id ルールで1回目を toggle off
-  // してしまう = HB3-15(b)「後から選択が消える」の同一親解決バグ。`leafAtPoint` は各 leaf を
-  // 別 id へ解決するのでこれが解消する(別の上位領域へ移す操作が成立)。描画されていない leaf を
-  // 選ぶ違和感は HB3-15(c) のツール専用ハイライト(resolveShapes → buildReparentHighlight)
-  // で見えるようにすることで解消(両方セットで実装)。単一真実源 (教訓 5.6 / 5.29)。
-  // FR-113 (Codex F1): reject an FR-113-hidden leaf as a reparent target / new-parent
-  // (raw-leaf preserved; only 個別非表示 / 種別 / 深度 hide it).
-  const featureAtPoint: ReparentFeatureAtPoint = (point): FeatureId | null => {
-    const leafId = leafAtPoint(getRoot(), getTime(), point);
-    return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
-  };
-  const resolveShapes = (featureId: FeatureId): readonly GeoMultiPolygon[] =>
-    featureShapesAt(getRoot(), getTime(), featureId);
-
-  // U44 — the LIVE U13 binding for reparent. The proposal is ALREADY a U13
-  // EditProposal<AffiliationSnapshot> (toAffiliationEditProposal ran in the hook), so the
-  // swap is contract-clean. The binding's applyProposal = U44's applyAffiliationProposal.
-  const live = createLiveAffiliationBinding({ getRoot });
-  const startProcess = live.startProcess;
-  const applyResolutionsFor = (
-    proposal: EditProposal<AffiliationSnapshot>,
-  ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
-
-  return {
-    resolveFeatures,
-    resolveRecordedFeatures,
-    resolveStore,
-    resolveReservedIds,
-    featureAtPoint,
-    resolveShapes,
-    startProcess,
-    applyResolutionsFor,
-  };
-}
