@@ -89,7 +89,7 @@ export type RingConfirmInput<S> = ReleaseProcess<S> & {
    * Whether the after-state differs from the baseline. Derived by the caller from
    * the SAME leaf the command edited (教訓 5.24): false ⇒ no-op ⇒ no history. A
    * delete / add is always a real change (true). For an edit, compare via
-   * {@link isShapeChanged}.
+   * {@link isFeatureChanged}.
    */
   readonly changed: boolean;
 };
