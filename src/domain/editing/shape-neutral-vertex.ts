@@ -655,9 +655,7 @@ function effectiveAt(entries: readonly AnchorEntry[], e: number, at: TimePoint, 
  * (`remap.get(id) ?? id`), rebuilding the feature once, instead of iterating ALL remap
  * entries and re-scanning the feature per entry (the prior form was O(remap × V) per
  * feature — at the derle scale remap≈10k re-minted union vertices made each repointed
- * neighbour cost ~10k×V). This is the SAME single-pass repoint the shared-vertex.ts
- * transferSharing already uses (`entry.vertexIds.map((id) => remap.get(id) ?? id)`,
- * 教訓 5.30 単一の真実源). Behaviour-identical: merge / split remaps map old ids to
+ * neighbour cost ~10k×V). Behaviour-identical: merge / split remaps map old ids to
  * FRESHLY minted new ids (values are disjoint from keys — no chained A→B→C), so a
  * single lookup yields exactly what the sequential per-entry rewrite produced, and an
  * untouched feature keeps its object identity (unchanged ⇒ same object).

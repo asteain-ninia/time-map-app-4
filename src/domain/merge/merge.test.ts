@@ -3,7 +3,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildForest, hasChildren } from '../hierarchy/forest';
-import { transferSharing, createSharedVertexState, sharedVertexIds, type ContainerEntry } from '../shared-vertex';
 import { asFeatureId, asRingId, type FeatureId, type VertexId } from '../ids';
 import { createVertex, createVertexStore, getVertex } from '../vertex';
 import { createCoordinate } from '../coordinate';
@@ -440,12 +439,11 @@ describe('受け入れ基準 5: 不可分 1 アンドゥ・共有頂点継続', 
     expect(afterRedo.state).toBe(afterExec.state);
   });
 
-  it('角で接する共有頂点は、結合後も元の id のまま結果地物が引き、remap は空 (FR-95 / B136, U06→U11 両側契約)', () => {
+  it('角で接する共有頂点は、結合後も元の id のまま結果地物が引き、remap は空 (FR-95 / B136)', () => {
     // 末端 a (正方 [0,0]-[10,10]) と末端 b (正方 [10,10]-[20,20]) が角 (10,10) で接する。
     // 両末端の領土リングは共有頂点 sc (10,10) を「同一 VertexId」で引用する (真に共有)。
     // 角接合のため和の外周角として残る。座標の変わらない頂点は元の id と体のまま結果地物が
-    // 引く (B136。以前は新しい id へ作り直して remap で対応づけていた) ので、remap は空で、
-    // U11 の継続規則に通しても共有の状態は変わらない。
+    // 引く (B136。以前は新しい id へ作り直して remap で対応づけていた) ので、remap は空。
     const sc = 'shared-corner' as unknown as VertexId; // (10,10)
     const va0 = createVertex('a-v0' as unknown as VertexId, createCoordinate(0, 0));
     const va1 = createVertex('a-v1' as unknown as VertexId, createCoordinate(10, 0));
@@ -489,27 +487,6 @@ describe('受け入れ基準 5: 不可分 1 アンドゥ・共有頂点継続', 
     if (result?.kind !== 'leaf') throw new Error('結果は末端');
     expect(result.shape.rings.flatMap((r) => r.vertexIds)).toContain(sc);
     expect(getVertex(p.nextVertices, sc)).toBe(vsc);
-
-    // U11 コンテナ (a の領土リング, b の領土リング) が共有頂点 sc を引用 = 結合前は共有。
-    const containers: ContainerEntry[] = [
-      {
-        container: { kind: 'ring', featureId: asFeatureId('a'), ringId: 'a-r0' },
-        vertexIds: [va0.id, va1.id, sc, va3.id],
-      },
-      {
-        container: { kind: 'ring', featureId: asFeatureId('b'), ringId: 'b-r0' },
-        vertexIds: [sc, vb1.id, vb2.id, vb3.id],
-      },
-    ];
-    const sharedState = createSharedVertexState(store, containers);
-    expect(sharedVertexIds(sharedState)).toContain(sc);
-
-    // 実 remap を U11 継続規則へ適用 — 空なので共有の状態はそのまま (sc は共有のまま)。
-    const transferred = transferSharing(sharedState, p.vertexRemap);
-    expect(transferred).toBe(sharedState);
-    expect(sharedVertexIds(transferred)).toContain(sc);
-    // 頂点は座標源 (body) を持ち、ぶら下がり参照にならない (単一真実源)。
-    expect(getVertex(transferred.vertices, sc)?.coordinate).toEqual(createCoordinate(10, 10));
   });
 });
 

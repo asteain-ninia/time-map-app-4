@@ -741,7 +741,7 @@ function applyCarve(
         : [...histories, newHistory];
   }
 
-  // 3. 共有頂点継続 (FR-95 / U11 transferSharing): 手順 0b で付け替えなかった組を、T に効いている全部の記録で付け替える
+  // 3. 共有頂点継続 (FR-95): 手順 0b で付け替えなかった組を、T に効いている全部の記録で付け替える
   // （今までの書き方。T より前から続く記録には T の錨が立つ）。付け替えないと、新しい id を引く 2 つの地物と、元の id を
   // 引く隣の共有が切れ、後で動かしたときに境が裂ける。
   histories = applyVertexRemapToHistories(histories, remapAtAnchorOnly, vertices, anchorTime, calendar);
@@ -1107,8 +1107,8 @@ function carryMergeRemapIntoLaterAnchors(
  * 共有頂点継続 transfer (FR-95): repoint EVERY history's anchor snapshot effective at
  * `anchorTime` through `remap` (old vertex id -> new vertex id), so neighbour features
  * that shared the split target's old boundary vertices follow the re-minted ids and
- * stay shared (U11 transferSharing semantics, applied across the project's histories
- * rather than a single SharedVertexState). For each history that actually cites a
+ * stay shared (FR-95: sharing is derived from references, so repointing every
+ * citation is exactly carrying the sharing over). For each history that actually cites a
  * remapped old id at that time, a past-edit inserts/updates the anchor at `anchorTime`
  * with the repointed features and the split's vertex bodies merged in (so every new
  * id resolves to a body — no dangling references, 教訓5.31); orphaned old bodies that
@@ -1142,8 +1142,7 @@ function applyVertexRemapToHistories(
     // [...remap.keys()] into a fresh array PER FEATURE and scanned the feature's vertices
     // once per old id (O(V)) — O(features × remap × V), which at the derle scale
     // (remap≈10k re-minted union vertices × 722 histories) cost ~5.3 s per merge commit
-    // (実測: applyMergeProposal 5346ms→14.8ms without this step). Same equivalence the
-    // shared-vertex.ts transferSharing prune already uses (バグハント3). Behaviour-identical.
+    // (実測: applyMergeProposal 5346ms→14.8ms without this step). Behaviour-identical.
     const citesRemapped = base.features.some(
       (f) => repoints(f) && referencedVertexIds(f).some((vid) => remap.has(vid)),
     );
@@ -1707,7 +1706,7 @@ export function applyMergeProposal(
         : [...histories, newHistory];
   }
 
-  // 4. 共有頂点継続 (FR-95 / U11 transferSharing): 末端のみ結合は union 境界を NEW な
+  // 4. 共有頂点継続 (FR-95): 末端のみ結合は union 境界を NEW な
   // VertexId へ作り直す (piece-vertices.ts の buildPieceShape)。結合対象でも結果地物でもない NEIGHBOUR
   // が旧境界頂点 id を共有していた場合、その引用を新 id へ張り替えねば旧頂点が孤立し
   // NEIGHBOUR のリングがぶら下がり参照を抱える (次の移動/解決でシームが裂ける)。split 経路
@@ -4168,8 +4167,8 @@ function applyMovedVerticesToHistories(
  * repoint at apply makes the share part of the SAME indivisible edit (FR-59 /
  * 教訓5.20) so it undoes/redoes as one unit.
  *
- * The target's coordinate is canonical (the candidate's body is discarded — exactly
- * shared-vertex.ts shareVertices semantics). {@link resolveShareLanding} found that body;
+ * The target's coordinate is canonical (the candidate's body is discarded).
+ * {@link resolveShareLanding} found that body;
  * this function stores it under the TARGET id when it is absent from this anchor's store
  * (the target lives in a sibling history), so the snapshot never holds a dangling
  * reference (no-dangling-refs, 教訓5.31), and prunes the now-orphaned dragged body.
