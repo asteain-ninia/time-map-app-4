@@ -142,7 +142,7 @@ export function createSharedIdMint(getRoot: () => DomainProject): SharedIdMint {
 
 // --- The add bootstrap (id ports + the U13 seam) ----------------------------
 
-interface AddBootstrap<S> {
+export interface AddBootstrap<S> {
   readonly ids: AddIdPorts;
   readonly nextRingId: () => ReturnType<typeof asRingId>;
   readonly startProcess: StartAddProcess<S>;
@@ -317,7 +317,7 @@ export function createKnifeBootstrap(
 
 // --- The ring-edit bootstrap (id ports + live-lookup + the U24/U13 seam) -------
 
-interface RingEditBootstrap<S> {
+export interface RingEditBootstrap<S> {
   readonly ids: RingIdPorts;
   readonly resolveFeature: RingResolveFeature;
   readonly resolveStore: RingResolveStore;
@@ -433,7 +433,7 @@ export function createRingEditBootstrap(
 
 // --- The drill bootstrap (id ports + live-lookup + the U13 seam) ---------------
 
-interface DrillBootstrap<S> {
+export interface DrillBootstrap<S> {
   readonly ids: ShapeToolIdPorts;
   readonly resolveFeature: DrillResolveFeature;
   readonly resolveStore: DrillResolveStore;
@@ -514,7 +514,7 @@ export function createDrillBootstrap(
 
 // --- The merge bootstrap (id ports + live-lookup + the U13 seam) --------------
 
-interface MergeBootstrap<S> {
+export interface MergeBootstrap<S> {
   readonly ids: ShapeToolIdPorts;
   /** 元の頂点を結んだ国が使い回してよいかの判定（確定の時点の履歴と年で作る。B136 / GPT の指摘）。 */
   readonly reusableVertex: () => VertexReuseCheck;
@@ -609,7 +609,7 @@ export function createMergeBootstrap(
 
 // --- The reparent bootstrap (live-lookup + the U13 seam) ----------------------
 
-interface ReparentBootstrap<S> {
+export interface ReparentBootstrap<S> {
   readonly resolveFeatures: ReparentResolveFeatures;
   /** その年の記録の断面の地物（その年に存在しない集約地物を、行き先の候補に添え書き付きで出すのに使う）。 */
   readonly resolveRecordedFeatures: ReparentResolveFeatures;
