@@ -29,12 +29,8 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 import { buildSnapshot } from '../domain/editing/edit-flow';
-import {
-  createLiveAddBinding,
-  createLiveShapeEditBinding,
-  type DomainRoot,
-  type LiveConsistencyBinding,
-} from './consistency-binding';
+import { createLiveAddBinding, createLiveShapeEditBinding, type LiveConsistencyBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { featuresAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 

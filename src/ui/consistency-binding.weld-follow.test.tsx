@@ -47,12 +47,8 @@ import { extractTerminalShapes } from '../domain/spatial/terminals';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
-import {
-  createLiveAddBinding,
-  createLiveIntervalBinding,
-  createLiveShapeEditBinding,
-  type DomainRoot,
-} from './consistency-binding';
+import { createLiveAddBinding, createLiveIntervalBinding, createLiveShapeEditBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { buildChangeStartIntent, buildSetEndIntent } from './property/index';
 import { preSave } from './fixtures-vanish-shape';
 import { UI_COMMAND_LABEL } from './shell/command-result';

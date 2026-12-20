@@ -41,7 +41,7 @@ import { EDIT_MODE } from '../state/session';
 import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
 import { TOOL_ID } from '../shell/tools';
-import { type DomainRoot } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, recordedFeaturesAt, verticesAt, leafShapeAt } from '../live-lookup';
 import { createSharedIdMint } from '../App';
 

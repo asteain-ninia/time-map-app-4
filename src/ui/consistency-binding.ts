@@ -42,7 +42,7 @@ import {
 import { createCommandResult, type CommandResult } from '../domain/command/result';
 import { sameStringList, type AnchorId, type DomainId, type FeatureId, type RingId, type VertexId } from '../domain/ids';
 import { sameRecordedShape } from '../domain/shape-record';
-import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
+import type { FeatureHistory } from '../domain/persistence/index';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitSnapshot } from '../domain/knife/index';
 import type { DrillSnapshot } from '../domain/drill/index';
@@ -101,7 +101,6 @@ import {
 } from '../domain/affiliation/messages';
 import { msgMergeParentCycle } from '../domain/merge/messages';
 import { MergeParentCycleError } from '../domain/merge/parent-cycle-refusal';
-import { getCalendar, type Calendar } from '../domain/time/calendar';
 import { validate as validateTimePoint } from '../domain/time/validate';
 import { featureByIdAt, featureExistsAt, featuresAt, liveExistenceIndex, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
@@ -159,24 +158,7 @@ import {
 } from './ring-hierarchy-gate';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
 import { formatTimePoint } from './timeline/time-display';
-
-/** The live domain truth root the binding threads through every port (U14). */
-export type DomainRoot = DomainProject;
-
-/**
- * A reference to the live domain root the composition root owns plus the id ports
- * the conflict-resolution write-back needs. The binding reads the CURRENT root at
- * process-start time (not a stale capture) and never writes it back (教訓 5.6 /
- * 5.22); the host's onCommitted owns the single store-write path.
- */
-export interface DomainRootAccess {
-  /** Read the current committed domain root (single truth source, 技術方針 2.3). */
-  readonly getRoot: () => DomainRoot;
-  /** Mint a fresh vertex id (for U06 difference write-back rings). */
-  readonly nextVertexId?: () => VertexId;
-  /** Mint a fresh ring id (for U06 difference write-back rings). */
-  readonly nextRingId?: () => RingId;
-}
+import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 
 /** The per-tool live binding the composition root injects as `startProcess`. */
 export interface LiveConsistencyBinding<Snapshot> {
@@ -238,8 +220,6 @@ export type CreateLiveAffiliationBinding = (
 ) => LiveConsistencyBinding<AffiliationSnapshot>;
 
 // --- shared port implementations (U09 / U10 / U06 / U12) --------------------
-
-const calendar: Calendar = getCalendar('gregorian');
 
 /**
  * Run the orchestrator over the live ports, converting an UNEXPECTED port throw

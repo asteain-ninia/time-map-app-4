@@ -27,7 +27,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { createLiveAddBinding, type DomainRoot } from './consistency-binding';
+import { createLiveAddBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { sharedVertexIdsOf } from './map/shared-vertex-derivation';
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';

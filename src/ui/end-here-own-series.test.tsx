@@ -16,7 +16,8 @@ import { asAnchorId } from '../domain/ids';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 
-import { createAnchorIntervalCommandForRoot, type DomainRoot } from './consistency-binding';
+import { createAnchorIntervalCommandForRoot } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { featuresAt } from './live-lookup';
 import { buildSetEndIntent } from './property/index';
 

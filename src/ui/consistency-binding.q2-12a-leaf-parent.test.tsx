@@ -36,8 +36,8 @@ import {
   createLiveIntervalBinding,
   createLiveShapeEditBinding,
   previewAnchorIntervalForRoot,
-  type DomainRoot,
 } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { featuresAt, leafAtPoint, verticesAt } from './live-lookup';
 import {
   buildChangeStartIntent,

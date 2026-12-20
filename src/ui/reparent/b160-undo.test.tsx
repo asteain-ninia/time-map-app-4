@@ -16,7 +16,8 @@ import { asRingId, asVertexId } from '../../domain/ids';
 import { checkConsistency } from '../../domain/persistence/consistency';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
-import { createLiveAffiliationBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveAffiliationBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 
 const calendar = getCalendar('gregorian');

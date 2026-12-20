@@ -33,7 +33,8 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
-import { createLiveAffiliationBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveAffiliationBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
 import { ReparentOptionsDialog, REPARENT_CHOICE } from './ReparentOptionsDialog';

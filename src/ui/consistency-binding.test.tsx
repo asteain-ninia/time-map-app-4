@@ -18,8 +18,8 @@ import {
   anchorIntervalRecolorTime,
   anchorIntervalUndoLabelTime,
   setConsistencyProcessGate,
-  type DomainRoot,
 } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { createUndoFrameLabels, soleTouchedFeatureName } from './state/undo-frame-label';
 import { createHistory, execute, redo, undo } from '../domain/command/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';

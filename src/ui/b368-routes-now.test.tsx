@@ -57,8 +57,8 @@ import {
   createLiveKnifeBinding,
   createLiveShapeEditBinding,
   createVertexDeleteBinding,
-  type DomainRoot,
 } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { buildVertexDeletePlan } from './vertex-delete';

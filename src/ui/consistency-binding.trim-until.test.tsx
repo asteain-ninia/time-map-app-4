@@ -38,12 +38,8 @@ import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
-import {
-  createLiveAddBinding,
-  createLiveIntervalBinding,
-  createLiveShapeEditBinding,
-  type DomainRoot,
-} from './consistency-binding';
+import { createLiveAddBinding, createLiveIntervalBinding, createLiveShapeEditBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from './property/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';

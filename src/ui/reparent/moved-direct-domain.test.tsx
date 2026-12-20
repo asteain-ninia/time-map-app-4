@@ -24,7 +24,8 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
-import { createLiveAffiliationBinding, createLiveEditBinding, createLiveIntervalBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveAffiliationBinding, createLiveEditBinding, createLiveIntervalBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { ANCHOR_INTERVAL_OP, type AnchorIntervalEditIntent } from '../property/contracts';
 
