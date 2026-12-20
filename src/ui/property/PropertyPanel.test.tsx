@@ -1510,6 +1510,48 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       return { store, draftStatus };
     }
 
+    it('B422: 取りやめや古くなった選択解除では、素性と現在時点を変えない', () => {
+      const { store, draftStatus } = mountWithStatus();
+      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
+      fireEvent.change(input, { target: { value: '打ちかけ' } });
+      const before = store.getState();
+      const proceed = vi.fn(() => false);
+      const onBlocked = vi.fn();
+      const ask = () => act(() => {
+        expect(draftStatus.askBeforeDeselect(fA, { proceed, onBlocked })).toBe(true);
+      });
+      ask();
+      fireEvent.click(screen.getByTestId('draft-discard-keep'));
+      expect(proceed).not.toHaveBeenCalled();
+      expect(store.getState()).toBe(before);
+      expect(input).toHaveValue('打ちかけ');
+
+      ask();
+      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      expect(proceed).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
+      expect(store.getState()).toBe(before);
+      expect(input).toHaveValue('打ちかけ');
+    });
+
+    it('B422: 既に素性確認があれば知らせて、先の確認だけを残す', () => {
+      const { draftStatus } = mountWithStatus();
+      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '打ちかけ' } });
+      const original = vi.fn();
+      const proceed = vi.fn(() => true);
+      const onBlocked = vi.fn();
+      act(() => {
+        expect(draftStatus.askBeforeChange(fA, original)).toBe(true);
+      });
+      act(() => {
+        expect(draftStatus.askBeforeDeselect(fA, { proceed, onBlocked })).toBe(true);
+      });
+      expect(onBlocked).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      expect(original).toHaveBeenCalledTimes(1);
+      expect(proceed).not.toHaveBeenCalled();
+    });
+
     it('打ちかけが無ければ止めない', () => {
       const { draftStatus } = mountWithStatus();
       const proceed = vi.fn();

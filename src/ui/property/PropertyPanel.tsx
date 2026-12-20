@@ -107,7 +107,7 @@ import {
   type EditPlan,
 } from './edit-plan';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, detailDocumentTooLongMessage, featureKindJaLabel } from './messages';
-import type { DraftChangeGuard, PropertyDraftStatusStore } from './draft-status';
+import type { DeselectApproval, DraftChangeGuard, PropertyDraftStatusStore } from './draft-status';
 import type { NameFieldFocusStore } from './name-focus';
 import {
   DISPLAY_KIND,
@@ -238,6 +238,7 @@ function shownName(feature: Feature): string {
 
 /** 打ちかけの下書きが捨てられそうになったときに握っておく文脈（N-04）。 */
 interface DraftOrigin {
+  readonly deselectApproval?: DeselectApproval | undefined;
   readonly featureId: FeatureId;
   readonly anchorId: AnchorId | null;
   readonly time: TimePoint;
@@ -760,6 +761,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   /** 打ちかけを捨てて、いまの編集対象へ作り直す。 */
   const discardDraft = useCallback(() => {
+    const deselect = pendingDiscard?.deselectApproval;
+    if (deselect !== undefined && !deselect.proceed()) {
+      setPendingDiscard(null);
+      return;
+    }
     const then = pendingDiscard?.then;
     setPendingDiscard(null);
     setSeed({ key: editTargetKey, baseline, origin });
@@ -776,6 +782,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const askBeforeChangeRef = useRef<DraftChangeGuard>(() => false);
   askBeforeChangeRef.current = (featureId, proceed) => {
     if (!dirty || featureId !== targetFeatureId || seed.origin === null) return false;
+    if (pendingDiscard?.deselectApproval !== undefined) {
+      pendingDiscard.deselectApproval.onBlocked();
+      return true;
+    }
     // 別の板がすでに出ているときは、その板への答えに操作を続けて預ける（黙って消さない）。
     if (pendingDiscard === null) {
       setPendingDiscard({ ...seed.origin, then: proceed });
@@ -797,6 +807,19 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     return draftStatus.setGuard((featureId, proceed) => askBeforeChangeRef.current(featureId, proceed));
   }, [draftStatus]);
 
+  const askBeforeDeselectRef = useRef<(featureId: FeatureId, approval: DeselectApproval) => boolean>(() => false);
+  askBeforeDeselectRef.current = (featureId, approval) => {
+    if (!dirty || featureId !== targetFeatureId || seed.origin === null) return false;
+    if (pendingDiscard !== null) {
+      approval.onBlocked();
+      return true;
+    }
+    setPendingDiscard({ ...seed.origin, deselectApproval: approval });
+    return true;
+  };
+  useEffect(() => draftStatus?.setDeselectGuard((featureId, approval) =>
+    askBeforeDeselectRef.current(featureId, approval)), [draftStatus]);
+
   /**
    * ［元の場所へ戻る］が効かない理由（無ければ null）。打っていた地物がいまの年にもう居ない
    * （同じ地物・同じ時点のまま、素性欄が引けない）ときは、戻っても何も変わらず、板が残るだけ
@@ -813,7 +836,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           compareNormalizedTime(pendingDiscard.time, currentTime, calendar) === 0;
   const originOutsideTimeline = pendingDiscard !== null &&
     clampToRange(pendingDiscard.time, timelineMin, timelineMax, calendar) !== pendingDiscard.time;
-  const keepUnavailableReason = keepUnavailable
+  const keepUnavailableReason = pendingDiscard?.deselectApproval !== undefined ? null : keepUnavailable
     ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
     : originOutsideTimeline ? PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline : null;
 
@@ -821,7 +844,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const returnToDraftOrigin = useCallback(() => {
     const origin = pendingDiscard;
     setPendingDiscard(null);
-    if (origin === null) return;
+    if (origin === null || origin.deselectApproval !== undefined) return;
     store.getState().setCurrentTime(origin.time, TIME_CHANGE_SOURCE.AnchorSync, () => {
       if (origin.featureId !== targetFeatureId) store.getState().setActiveFeature(origin.featureId);
     });
