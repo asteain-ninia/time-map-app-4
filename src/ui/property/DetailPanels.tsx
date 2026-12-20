@@ -20,13 +20,6 @@ import {
   closePanel,
 } from './detail-panels';
 
-export interface DetailPanelsController {
-  /** Open a detail panel for a feature (idempotent per feature). */
-  open(featureId: FeatureId): void;
-  /** Whether a detail panel is open for the feature. */
-  isOpen(featureId: FeatureId): boolean;
-}
-
 export interface DetailPanelsProps {
   readonly state: DetailPanelsState;
   readonly featureLookup: FeatureLookup;

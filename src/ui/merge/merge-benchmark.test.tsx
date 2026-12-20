@@ -37,17 +37,16 @@ import {
   type Feature,
   type LeafFeature,
 } from '../../domain/feature';
-import { asFeatureId, asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../../domain/ids';
+import { asFeatureId, asRingId, asVertexId, type FeatureId, type RingId, type VertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
   MERGE_STATUS,
   buildMergeProposal,
   parentNone,
   propertyInherit,
   toMergeEditProposal,
-  type MergeIdPorts,
   type MergeProposal,
 } from '../../domain/merge/index';
-import { applyMergeProposal } from '../../domain/editing/apply-proposal';
+import { applyMergeProposal } from '../../domain/editing/apply-merge-proposal';
 import {
   createTerminalShapeCache,
   detectTerminalOverlaps,
@@ -118,7 +117,7 @@ function section(title: string): void {
 }
 
 /** Deterministic monotonic id minter (unique prefix so it never collides with loaded ids). */
-function makeIdPorts(prefix: string): MergeIdPorts {
+function makeIdPorts(prefix: string): ShapeToolIdPorts {
   let f = 0;
   let v = 0;
   let r = 0;
@@ -227,7 +226,7 @@ function auditSnapshotBloat(project: DomainProject): BloatAudit {
   return { maxStored, maxGap, totalStored, worst };
 }
 
-function mergeProposalResultFor(project: DomainProject, pair: Pair, ids: MergeIdPorts) {
+function mergeProposalResultFor(project: DomainProject, pair: Pair, ids: ShapeToolIdPorts) {
   return buildMergeProposal({
     features: featuresAt(project, TIME),
     vertices: verticesAt(project, TIME),
@@ -239,7 +238,7 @@ function mergeProposalResultFor(project: DomainProject, pair: Pair, ids: MergeId
 }
 
 /** The leaf-only merge proposal for `pair`, or `undefined` when it is rejected. */
-function tryProposalFor(project: DomainProject, pair: Pair, ids: MergeIdPorts): MergeProposal | undefined {
+function tryProposalFor(project: DomainProject, pair: Pair, ids: ShapeToolIdPorts): MergeProposal | undefined {
   const result = mergeProposalResultFor(project, pair, ids);
   return result.status === MERGE_STATUS.Proposal ? result.proposal : undefined;
 }
@@ -248,7 +247,7 @@ function tryProposalFor(project: DomainProject, pair: Pair, ids: MergeIdPorts): 
 function buildProposalFor(
   project: DomainProject,
   pair: Pair,
-  ids: MergeIdPorts,
+  ids: ShapeToolIdPorts,
 ): MergeProposal {
   const result = mergeProposalResultFor(project, pair, ids);
   if (result.status !== MERGE_STATUS.Proposal) {

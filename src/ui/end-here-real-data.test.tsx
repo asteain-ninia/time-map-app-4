@@ -23,7 +23,7 @@ import { buildAffiliationProposalForTargets } from '../domain/affiliation/propos
 import {
   applyAffiliationProposal,
   toAffiliationEditProposal,
-} from '../domain/editing/apply-proposal';
+} from '../domain/editing/apply-affiliation-proposal';
 import type { Feature } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { checkConsistency } from '../domain/persistence/consistency';
@@ -35,7 +35,7 @@ import { createVertexStore, type Vertex } from '../domain/vertex';
 import { autoRepairOnLoad } from '../domain/persistence/repair';
 import { loadTmapBytes } from '../shell/io/load';
 
-import { createAnchorIntervalCommandForRoot } from './consistency-binding';
+import { createAnchorIntervalCommandForRoot } from './consistency-interval-binding';
 import { buildEndHereIntent } from './property/index';
 
 const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';

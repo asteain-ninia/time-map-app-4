@@ -1,3 +1,16 @@
+import { parentExisting } from '../../domain/affiliation/decision';
+import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
+import {
+  applyAffiliationProposal,
+  toAffiliationEditProposal,
+} from '../../domain/editing/apply-affiliation-proposal';
+import { existingSliceAt } from '../../domain/hierarchy/existence';
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
+import { withChosenParentId } from '../../domain/feature';
+import { createIdGeneratorState } from '../../domain/id-generator';
+import { checkConsistency } from '../../domain/persistence/consistency';
+import { parentAbsenceNotice } from '../shell/parent-absence-notice';
+
 // U28 — 3 択の作業ダイアログの検査（増分 7 の中身 1・2・4・9・11）。
 //
 // ここで固定するのは 5 つ。
@@ -12,7 +25,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PARENT_DECISION, type ParentDecision } from '../../domain/affiliation/index';
-import { aggregate, leafTile } from '../../domain/deletion/fixtures';
+import { aggregate, history, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
 import {
   B191_ABSENT_YEAR,
@@ -23,7 +36,7 @@ import {
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 
 import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
 import { REPARENT_STRINGS } from './strings';
@@ -181,7 +194,7 @@ describe('ReparentOptionsDialog — 分け残し（直轄領）の名前（G-4 /
     const input = screen.getByTestId('reparent-direct-domain-name');
     expect(input).toHaveAttribute('placeholder', 'leaf-lone 直轄領');
     expect(screen.getByTestId('reparent-direct-domain').textContent).toContain(
-      '子に分けなかった残りの領域が 1 件増えます',
+      REPARENT_STRINGS.affiliationRemainderNotice,
     );
   });
 
@@ -230,18 +243,18 @@ describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B2
     mount({ initialParentId: asFeatureId('lone'), ...reused });
     expect(screen.getByTestId('reparent-direct-domain-name')).toHaveAttribute('placeholder', '王領');
     expect(screen.getByTestId('reparent-direct-domain').textContent).toBe(
-      REPARENT_STRINGS.directDomainHeading + REPARENT_STRINGS.directDomainReuseNotice('leaf-lone', '王領'),
+      REPARENT_STRINGS.directDomainHeading + REPARENT_STRINGS.affiliationRemainderNotice,
     );
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
-    expect(preview).toContain(REPARENT_STRINGS.previewDirectDomainReuse('leaf-lone', '王領'));
+    expect(preview).toContain(REPARENT_STRINGS.affiliationRemainderPreview('leaf-lone', '王領', true));
     expect(preview).not.toContain('新しい末端');
   });
 
-  it('名前を打つと、この年からの改名と予告し、確定へ渡す', () => {
+  it('名前を打つと、分け残しができる場合の名前として予告し、確定へ渡す', () => {
     const h = mount({ initialParentId: asFeatureId('lone'), ...reused });
     fireEvent.change(screen.getByTestId('reparent-direct-domain-name'), { target: { value: '新王領' } });
     expect(screen.getByTestId('reparent-preview').textContent).toContain(
-      REPARENT_STRINGS.previewDirectDomainReuseRename('leaf-lone', '王領', '新王領'),
+      REPARENT_STRINGS.affiliationRemainderPreview('leaf-lone', '新王領', true),
     );
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(h.onConfirm.mock.calls[0]?.[1]).toEqual({ directDomainNameOverride: '新王領' });
@@ -252,7 +265,7 @@ describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B2
     mount({ initialParentId: asFeatureId('lone'), ...reused });
     fireEvent.change(screen.getByTestId('reparent-direct-domain-name'), { target: { value: '王領' } });
     expect(screen.getByTestId('reparent-preview').textContent).toContain(
-      REPARENT_STRINGS.previewDirectDomainReuse('leaf-lone', '王領'),
+      REPARENT_STRINGS.affiliationRemainderPreview('leaf-lone', '王領', true),
     );
   });
 
@@ -260,7 +273,7 @@ describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B2
     mount({ initialParentId: asFeatureId('lone'), reusedDirectDomainName: () => undefined });
     expect(screen.getByTestId('reparent-direct-domain-name')).toHaveAttribute('placeholder', 'leaf-lone 直轄領');
     expect(screen.getByTestId('reparent-preview').textContent).toContain(
-      REPARENT_STRINGS.previewDirectDomain('leaf-lone', 'leaf-lone 直轄領'),
+      REPARENT_STRINGS.affiliationRemainderPreview('leaf-lone', 'leaf-lone 直轄領', false),
     );
   });
 });
@@ -384,6 +397,80 @@ describe('ReparentOptionsDialog — 親が後の年に居なくなる予告（B1
     mount({ initialParentId: asFeatureId('a'), parentAbsenceNotice: notice });
     expect(screen.getByTestId('reparent-preview').textContent).not.toContain('最上位になります');
   });
+
+  it.each(['other-parent', 'chosen-top-level', 'both-return'] as const)(
+    'B395: 親の再出現と、後の所属の選び直しは別に扱う (%s)', (mode) => {
+      const base = b191Root();
+      const child = leafTile('T', 40, 10, 10, 10);
+      const support = leafTile('S', 60, 10, 10, 10, 'Q');
+      const p = asFeatureId('P');
+      const q = asFeatureId('Q');
+      const at = timePointYear(1300);
+      const ended = timePointYearMonthDay(1500, 6, 17);
+      const back = timePointYearMonthDay(1600, 6, 18);
+      const move = withChosenParentId(child.feature, mode === 'other-parent' ? q : undefined);
+      const root = { ...base, histories: [
+        ...base.histories.map((h) => h.featureId !== p ? h : { ...h, series: { entries: h.series.entries.map(
+          (e, i) => i === 0 ? { ...e, end: ended } : { ...e, start: back },
+        ) } }),
+        history('T', [
+          { year: 1000, features: [child.feature], vertices: child.vertices },
+          ...(mode === 'both-return' ? [] : [{ year: 1450, features: [move], vertices: child.vertices }]),
+        ]),
+        history('S', [{ year: 1000, features: [support.feature], vertices: support.vertices }]),
+        history('Q', [
+          { year: 1000, features: [aggregate('Q', ['S'])], vertices: [] },
+          ...(mode === 'other-parent' ? [{ year: 1450, features: [aggregate('Q', ['S', 'T'])], vertices: [] }] : []),
+        ]),
+      ] };
+      expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
+      const cal = getCalendar('gregorian');
+      const slice = effectiveStateAt(root, at, cal);
+      const movedIds = [asFeatureId('D'), asFeatureId('T')];
+      const cancelled = vi.fn();
+      const h = mount({
+        onCancel: cancelled,
+        features: slice.features,
+        plan: { movedIds, dropped: [] },
+        initialParentId: p,
+        yearLabel: "1300年",
+        parentAbsenceNotice: (id, ids) => parentAbsenceNotice(root.histories, id, '上位の国', at, ids, cal),
+      });
+      const text = screen.getByTestId('reparent-preview').textContent;
+      expect(text).toContain('その年もこの上位領域を指す地物は、最上位になります');
+      expect(text).toContain('1500年6月17日');
+      expect(text).toContain('1600年6月18日に上位領域が再び現れます');
+      const cancel = screen.getByTestId('reparent-options-cancel');
+      fireEvent.click(cancel);
+      expect(cancelled).toHaveBeenCalledTimes(1);
+      expect(h.onConfirm).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+      expect(h.onConfirm).toHaveBeenCalledTimes(1);
+      const decision = h.onConfirm.mock.calls[0]?.[0] as ParentDecision;
+      expect(decision).toEqual(parentExisting(p));
+      const built = buildAffiliationProposalForTargets(slice.features, movedIds, decision, {
+        idState: createIdGeneratorState(), now: () => 1, vertexStore: slice.store,
+      });
+      if (built.status !== 'proposal') throw new Error(built.status);
+      const actual = applyAffiliationProposal(root, toAffiliationEditProposal(built.proposal, at), cal);
+      const parentsAt = (time: typeof back | typeof at) => {
+        const after = effectiveStateAt(actual, time, cal).features;
+        return movedIds.map((id) => after.find((f) => f.id === id)?.parentId);
+      };
+      expect(parentsAt(at)).toEqual([p, p]);
+      const present = existingSliceAt(actual.histories, ended, cal).features;
+      const ids = new Set(present.map((f) => f.id));
+      const endingParents = movedIds.map((id) => {
+        const feature = present.find((f) => f.id === id);
+        if (feature === undefined) throw new Error(String(id));
+        return effectiveParentId(feature, ids);
+      });
+      expect(endingParents).toEqual([undefined, mode === 'other-parent' ? q : undefined]);
+      expect(parentsAt(back)).toEqual([p, mode === 'other-parent' ? q : mode === 'chosen-top-level' ? undefined : p]);
+      expect(checkConsistency(actual, cal).inconsistencies).toEqual([]);
+      expect(text).toContain('その年もこの上位領域を指す地物は、その下位領域になります');
+    },
+  );
 
   it('「最上位へ」「新しく作る」の枝では予告を呼ばない', () => {
     const notice = vi.fn(() => '予告');

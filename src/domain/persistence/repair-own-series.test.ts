@@ -4,7 +4,7 @@
 //   - 決まり「錨には、その系列の持ち主の地物だけが載る」の違反を、系列ごとに 1 件ずつ拾う（実データの形
 //     で 3 件）。揃えた後は 0 件。
 //   - 直し方は「下位領域ごとの歴史の錨へ移す」1 つで既定。開く流れが確かめずに当てる選択肢に入っている。
-//   - 修復を当てても、`checkConsistency` に新しい食い違いが出ない（`applyRepairChecked`）。
+//   - 修復を当てても、`checkConsistency` に新しい食い違いが出ない（`repairAndRecheck`）。
 //   - 同じ年に食い違う記録を捨てた件数を、修復の報告に返す（`applyRepairWithReport`）。
 //   - 読み込みの検査（`checkConsistency`）が同じ検出を言う（B58 の段階 2 の後半で入れた）。
 
@@ -23,13 +23,13 @@ import { checkConsistency, detectRecordsOutsideOwnSeries, INCONSISTENCY, type In
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
 import { PERSISTENCE_MESSAGES } from './messages';
 import {
-  applyRepairChecked,
   applyRepairWithReport,
   AUTO_APPLY_REPAIR_OPTIONS,
   autoRepairOnLoad,
   repairOptionsFor,
   REPAIR_OPTION,
 } from './repair';
+import { repairAndRecheck } from './fixtures-repair';
 import type { DomainProject, FeatureHistory } from './serialize';
 
 const CAL = getCalendar('gregorian');
@@ -91,7 +91,7 @@ describe('記録の置き場の修復（B58）', () => {
     const project = nestedProject();
     const rows: readonly Inconsistency[] = detectRecordsOutsideOwnSeries(project.histories);
     expect(rows).toHaveLength(3);
-    const applied = applyRepairChecked(project, rows[1]!, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
+    const applied = repairAndRecheck(project, rows[1]!, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
     expect(applied.resolved).toBe(true);
     expect(applied.remaining.inconsistencies).toEqual([]);
     expect(detectRecordsOutsideOwnSeries(applied.project.histories)).toEqual([]);
@@ -101,7 +101,7 @@ describe('記録の置き場の修復（B58）', () => {
     ]);
     // 残りの行に当てても何も変わらない（板が行ごとに当てても、結果は全体を 1 度揃えたものと同じ）。
     for (const inc of [rows[0]!, rows[2]!]) {
-      const again = applyRepairChecked(applied.project, inc, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
+      const again = repairAndRecheck(applied.project, inc, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
       expect(again.project).toBe(applied.project);
       expect(again.resolved).toBe(true);
     }
@@ -136,7 +136,7 @@ describe('記録の置き場の修復（B58）', () => {
   it('ほかの種類の行に当てても何もしない（選択肢と種類が合わない組は拒む）', () => {
     const project = nestedProject();
     const wrong: Inconsistency = { kind: INCONSISTENCY.TimeConflict, featureIds: [fid('A')], featureNames: [] };
-    const applied = applyRepairChecked(project, wrong, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
+    const applied = repairAndRecheck(project, wrong, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
     expect(applied.project).toBe(project);
   });
 });

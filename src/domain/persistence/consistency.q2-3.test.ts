@@ -24,7 +24,8 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { checkConsistency, NEVER_EXISTS_DETAIL } from './consistency';
 import { manifestToProject, parseManifest, PARSE_OUTCOME, serialize } from './index';
-import { applyRepairChecked, autoRepairOnLoad, REPAIR_OPTION, repairOptionsInContext } from './repair';
+import { autoRepairOnLoad, REPAIR_OPTION, repairOptionsInContext } from './repair';
+import { repairAndRecheck } from './fixtures-repair';
 import { checkBeforeSave, isBlockingPreSaveProblem, preSaveConfirmLines, PRE_SAVE_PROBLEM } from './pre-save';
 import type { DomainProject, FeatureHistory } from './serialize';
 
@@ -212,7 +213,7 @@ describe('どの年にも存在しない記録は、年を持たない 1 行で�
       REPAIR_OPTION.KeepDirectDomainWithoutParent,
       REPAIR_OPTION.DropTopologyFeature,
     ]);
-    const dropped = applyRepairChecked(root, row, REPAIR_OPTION.DropTopologyFeature, calendar);
+    const dropped = repairAndRecheck(root, row, REPAIR_OPTION.DropTopologyFeature, calendar);
     expect(dropped.resolved).toBe(true);
     expect(dropped.remaining.inconsistencies).toEqual([]);
 
@@ -234,7 +235,7 @@ describe('どの年にも存在しない記録は、年を持たない 1 行で�
       REPAIR_OPTION.DetachToTopLevel,
       REPAIR_OPTION.DropTopologyFeature,
     ]);
-    const done = applyRepairChecked(root, row, REPAIR_OPTION.DetachToTopLevel, calendar);
+    const done = repairAndRecheck(root, row, REPAIR_OPTION.DetachToTopLevel, calendar);
     expect(done.resolved).toBe(true);
     expect(done.remaining.inconsistencies).toEqual([]);
     expect(checkBeforeSave(root, calendar).map((p) => p.kind)).toEqual([PRE_SAVE_PROBLEM.DanglingParent]);
@@ -253,7 +254,7 @@ describe('所属の誤りは、その年に存在しない地物の記録でも�
     ]);
     expect(issues(root)).toEqual(['tree-topology:dangling-parent@1500:U']);
     const row = checkConsistency(root, calendar).inconsistencies[0]!;
-    const done = applyRepairChecked(root, row, REPAIR_OPTION.DetachToTopLevel, calendar);
+    const done = repairAndRecheck(root, row, REPAIR_OPTION.DetachToTopLevel, calendar);
     expect(done.resolved).toBe(true);
     expect(done.remaining.inconsistencies).toEqual([]);
     expect(checkBeforeSave(root, calendar).map((p) => p.kind)).toEqual([PRE_SAVE_PROBLEM.DanglingParent]);
@@ -263,7 +264,7 @@ describe('所属の誤りは、その年に存在しない地物の記録でも�
     const root = project([history('Z', [[1000, null, aggregate('Z', [], { parentId: asFeatureId('X') }), []]])]);
     expect(issues(root)).toEqual([`shape-preservation:${NEVER_EXISTS_DETAIL.Aggregate}@:Z`, 'tree-topology:dangling-parent@1000:Z']);
     const row = checkConsistency(root, calendar).inconsistencies.find((i) => i.detail === 'dangling-parent')!;
-    const done = applyRepairChecked(root, row, REPAIR_OPTION.DetachToTopLevel, calendar);
+    const done = repairAndRecheck(root, row, REPAIR_OPTION.DetachToTopLevel, calendar);
     expect(done.resolved).toBe(true);
     expect(done.remaining.inconsistencies.map((i) => i.detail)).toEqual([NEVER_EXISTS_DETAIL.Aggregate]);
   });

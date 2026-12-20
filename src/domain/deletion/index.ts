@@ -15,14 +15,12 @@ export { shouldAutoDisappear, emptyAggregateIds } from './auto-disappear';
 export {
   type AnchorSweepResult,
   sweepAndPruneAnchor,
-  sweepChildLinksOnly,
 } from './sweep';
 
 export {
   DELETE_REJECT,
   type DeleteRejectKind,
   DELETE_VERDICT,
-  type DeleteVerdictKind,
   type DeleteVerdict,
   type AnchorReferences,
   referencesInAnchor,
@@ -61,7 +59,5 @@ export {
 
 export {
   DELETE_TARGET_KIND,
-  type DeleteTargetKind,
   type DeleteTarget,
-  resolveDeleteTarget,
 } from './target';

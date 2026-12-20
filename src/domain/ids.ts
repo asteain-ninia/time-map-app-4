@@ -42,6 +42,17 @@ export type DomainId =
   | AnchorId
   | SharedVertexGroupId;
 
+/**
+ * 形を持つ地物を新しく組む道具（穴あけ・分割・合体）の採番の口。地物・頂点・輪の id を 1 つずつ出す。
+ * 呼び出し側が注入するので、提案の組み立ては隠れた状態を持たず、試験で結果が決まる（教訓 5.20 / 5.37）。
+ * 追加の道具の口（`add/proposal.ts` の `AddIdPorts`）は、点と線に輪が要らないので輪の口を別に任意で受ける。
+ */
+export interface ShapeToolIdPorts {
+  readonly nextFeatureId: () => FeatureId;
+  readonly nextVertexId: () => VertexId;
+  readonly nextRingId: () => RingId;
+}
+
 // --- Constructors -----------------------------------------------------------
 //
 // Construction goes through explicit factories rather than `as` casts spread
@@ -65,11 +76,19 @@ export function asAnchorId(raw: string): AnchorId {
   return raw as AnchorId;
 }
 
-export function asSharedVertexGroupId(raw: string): SharedVertexGroupId {
-  return raw as SharedVertexGroupId;
-}
-
 /** Strip the brand back to a plain string (for serialization / logging). */
 export function idToString(id: DomainId): string {
   return id;
+}
+
+// --- Comparison -------------------------------------------------------------
+
+/** 2 つの文字列の列（id の列・色の列など）が、順序も込みで同じか（同じ配列なら近道で真）。 */
+export function sameStringList<T extends string>(a: readonly T[], b: readonly T[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }

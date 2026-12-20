@@ -21,13 +21,13 @@
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import {
   createAnchorEntry,
+  effectiveEnd,
   normalizeSeries,
-  resolveAt,
   withUniqueAnchorId,
   type AnchorEntry,
 } from '../anchor-series';
-import { deriveAnchorId } from '../anchor-id';
-import { cutSeries, type TimeInterval } from '../affiliation/interval-edit';
+import { timePointKey } from '../anchor-id';
+import { cutSeries, splitSeriesAtTimes, type TimeInterval } from '../affiliation/interval-edit';
 import { withName } from '../attributes';
 import { carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
 import {
@@ -55,7 +55,7 @@ import {
 } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
-import { compare } from '../time/normalized';
+import { compare, intervalsOverlap, isWithin, sortUniqueTimes } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
@@ -151,42 +151,18 @@ export function effectiveStateAt(
   return { features, store: sliceVertexStore(slice) };
 }
 
-/** 錨 i が実際に効く終わり（自分の書かれた終わりか、次の錨の始まりの早いほう）。 */
-export function entryEffectiveEnd(
-  entries: readonly AnchorEntry[],
-  i: number,
-  calendar: Calendar,
-): TimePoint | null {
-  const entry = entries[i];
-  if (entry === undefined) return null;
-  const next = entries[i + 1];
-  if (entry.end === null) return next?.start ?? null;
-  if (next === undefined) return entry.end;
-  return compare(entry.end, next.start, calendar) <= 0 ? entry.end : next.start;
-}
-
 /**
  * `history` の系列を、錨の効いている区間の途中に来る `times` で割る（割った後ろの片は前の片の写しで、
- * 前の片の終わりを引き継ぐ）。`shouldSplit` が偽を返す錨は割らない。帳簿の割り方で、どの年の姿も変えない。
+ * 前の片の終わりを引き継ぐ。{@link splitSeriesAtTimes}）。`shouldSplit` が偽を返す錨は割らない。帳簿の割り方で、
+ * どの年の姿も変えない。
  */
 export function splitHistoryAt(
   history: FeatureHistory,
   times: readonly TimePoint[],
   calendar: Calendar,
-  shouldSplit: (entry: AnchorEntry) => boolean = () => true,
+  shouldSplit?: (entry: AnchorEntry) => boolean,
 ): FeatureHistory {
-  let series = history.series;
-  for (const t of times) {
-    const r = resolveAt(series, t, calendar);
-    if (r.kind !== 'present') continue;
-    if (compare(r.entry.start, t, calendar) === 0) continue;
-    if (!shouldSplit(r.entry)) continue;
-    const copy = withUniqueAnchorId(
-      series.entries,
-      createAnchor(deriveAnchorId(history.featureId, t), r.entry.anchor.snapshot),
-    );
-    series = normalizeSeries([...series.entries, createAnchorEntry(copy, t, r.entry.end)], calendar);
-  }
+  const series = splitSeriesAtTimes(history.series, history.featureId, times, calendar, shouldSplit);
   return series === history.series ? history : { featureId: history.featureId, series };
 }
 
@@ -234,21 +210,11 @@ function childBoundaryCandidates(
       const hasChild = entry.anchor.snapshot.features.some((f) => descendants.has(f.id));
       if (!hasChild) return;
       found.push(entry.start);
-      const end = entryEffectiveEnd(entries, i, calendar);
+      const end = effectiveEnd(entries, i, calendar);
       if (end !== null) found.push(end);
     });
   }
   return sortUniqueTimes(found, calendar);
-}
-
-function sortUniqueTimes(times: readonly TimePoint[], calendar: Calendar): TimePoint[] {
-  const sorted = [...times].sort((a, b) => compare(a, b, calendar));
-  const out: TimePoint[] = [];
-  for (const t of sorted) {
-    const last = out[out.length - 1];
-    if (last === undefined || compare(last, t, calendar) !== 0) out.push(t);
-  }
-  return out;
 }
 
 function includesTime(times: readonly TimePoint[], t: TimePoint, calendar: Calendar): boolean {
@@ -352,17 +318,6 @@ function directDomainAnchorId(ddId: FeatureId, start: TimePoint): string {
   return `repair-dd:${idToString(ddId)}@${timePointKey(start)}`;
 }
 
-function timePointKey(tp: TimePoint): string {
-  switch (tp.granularity) {
-    case 'year':
-      return String(tp.year);
-    case 'yearMonth':
-      return `${tp.year}-${tp.month}`;
-    case 'yearMonthDay':
-      return `${tp.year}-${tp.month}-${tp.day}`;
-  }
-}
-
 /** 1 つの錨の書き換え: その錨の末端を集約地物にする。 */
 interface LeafPromotion {
   readonly historyIndex: number;
@@ -428,7 +383,7 @@ function directDomainRecordsOf(
     const own = e.anchor.snapshot.features.find(
       (f): f is LeafFeature => f.id === ddId && isDirectDomainLeaf(f) && f.parentId === targetId,
     );
-    if (own !== undefined) records.push({ start: e.start, end: entryEffectiveEnd(entries, i, calendar), record: own });
+    if (own !== undefined) records.push({ start: e.start, end: effectiveEnd(entries, i, calendar), record: own });
   });
   return records.sort((a, b) => compare(a.start, b.start, calendar));
 }
@@ -652,8 +607,7 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
         i > 0 &&
         reusedRecords[i - 1]!.record.attributes.name !== r.record.attributes.name &&
         compare(r.start, namedFrom.from, calendar) > 0 &&
-        compare(r.start, atTime, calendar) <= 0 &&
-        (r.end === null || compare(atTime, r.end, calendar) < 0),
+        isWithin(atTime, r.start, r.end, calendar),
     );
   };
 
@@ -664,9 +618,7 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
   const within = options.within;
   const overlapsWithin = (start: TimePoint, end: TimePoint | null): boolean =>
     within === undefined ||
-    within.some(
-      (iv) => (end === null || compare(iv.start, end, calendar) < 0) && (iv.end === null || compare(start, iv.end, calendar) < 0),
-    );
+    within.some((iv) => intervalsOverlap(start, end, iv.start, iv.end, calendar));
   const inScope = (entry: AnchorEntry): boolean =>
     (notBefore === undefined || compare(entry.start, notBefore, calendar) >= 0) && overlapsWithin(entry.start, entry.end);
   const project = splitLeafAtChildSetChanges(input, targetId, reusedId, candidates, forced, calendar, inScope);
@@ -712,7 +664,7 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
       if (here === undefined || here.kind !== FEATURE_KIND.Leaf) continue; // この錨では末端でない。
       if (!inScope(entry)) continue; // 触らない年の錨。
 
-      const entryEnd = entryEffectiveEnd(history.series.entries, ei, calendar);
+      const entryEnd = effectiveEnd(history.series.entries, ei, calendar);
       if (!overlapsWithin(entry.start, entryEnd)) continue; // 触らない年の錨（実際に効く区間で見る）。
       const first = directChildrenAt(project, targetId, reusedId, entry.start, calendar);
       if (first.childIds.length === 0) continue; // この錨では子を持たない。
@@ -772,7 +724,7 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
             mintedEarlier.push(v);
           }
           // どの錨でも同じ id で作り直す。分け残しの印は生成元（buildDirectDomainForLeaf）に従う
-          // （所属変更・細分と同じ印。裁定 2026-09-07）。使い回すときは名前・色などをその直轄領から取る。
+          // （所属変更と同じ印。裁定 2026-09-07）。使い回すときは名前・色などをその直轄領から取る。
           // ダイアログで付けた名前は、利用者が名前を付けた印と一緒に書く（印の無い記録の名前は、最後に上位領域のその年の
           // 名前に揃える。B303）。確定の年の既定の名前と同じ文字なら、どの区間にも印は立てない（右の欄で既定の名前に戻した
           // ときと同じ。区間ごとの既定の名前と比べると、上位領域が後の年に改名済みのとき改名の年から先だけ印が立った）。

@@ -132,8 +132,6 @@ export const UNDO_RESULT = {
   Cancelled: 'cancelled',
 } as const;
 
-export type UndoResultKind = (typeof UNDO_RESULT)[keyof typeof UNDO_RESULT];
-
 export type UndoResult =
   | { readonly kind: typeof UNDO_RESULT.Removed; readonly draft: RingAddDraft }
   | { readonly kind: typeof UNDO_RESULT.Cancelled };

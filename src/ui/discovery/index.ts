@@ -9,7 +9,6 @@
 // axes (FR-113 / FR-34 / FR-38)
 export {
   FILTER_AXIS,
-  type FilterAxis,
   FEATURE_KIND_AXIS,
   type FeatureKindAxis,
   ALL_FEATURE_KIND_AXES,
@@ -162,8 +161,6 @@ export {
 // adapters / boundary interfaces (教訓 5.33 / 5.34)
 export {
   type FeatureReadModel,
-  type ExistencePort,
-  type JumpPort,
   toDisplayMeta,
   toSearchableFeature,
 } from './adapters';
@@ -197,7 +194,6 @@ export {
   type LedgerState,
   DEFAULT_LEDGER_STATE,
   toggleExpanded,
-  withExpanded,
   withRevealed,
   toggleMarked,
   withMarked,
@@ -230,7 +226,6 @@ export {
 // どこへでも移動（Ctrl+P。設計書 §C.2 の 26）
 export {
   JUMP_CANDIDATE_KIND,
-  type JumpCandidateKind,
   type JumpCandidate,
   JUMP_MAX_CANDIDATES,
   type JumpInput,

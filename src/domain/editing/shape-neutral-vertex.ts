@@ -9,15 +9,16 @@
 // - `insertCollinearVertex`: 入れる。辺 a–b の途中に、一直線の頂点を足す。
 // - `renameVertexAtSamePoint`: 付け替える。頂点の id を、同じ座標にある別の頂点の id に替える。
 // - `closeOverTime`: 中核。関係する錨を全部の履歴から集め、局所の条件で候補にし、年の重なりで閉じる。区間は記録の
-//   断面（錨の開始〜次の錨の開始か書かれた終わり。`entryEffectiveEnd`）で数える（教訓 §5.114）。
+//   断面（錨の開始〜次の錨の開始か書かれた終わり。`effectiveEnd`）で数える（教訓 §5.114）。
 //
-// 輪への並べ方（`edgeIndexFor`・`spliceSeamsAfter`・`vertexIdLists`・`squaredDistance`）もここに置き、確定の手順
-// （`apply-proposal.ts`）はここから読む。並べ方の写しを作らない（教訓 §5.44）。
+// 輪への並べ方（`edgeIndexFor`・`spliceSeamsAfter`・`vertexIdLists`・`squaredDistance`）と、それを地物 1 つ・錨の写し 1 つへ
+// 当てる差し込み（`hasUncutEdge`・`insertSeamsIntoFeature`・`insertSeamsIntoSnapshot`）もここに置き、確定の手順
+// （`apply-carve-proposal.ts` の分割の切り口・`shared-edge-insert.ts` の辺に足した頂点）はここから読む。並べ方と差し込みの写しを作らない（教訓 §5.44）。
 //
 // 純粋。入力を書き換えず、変化が無ければ同じ値を返す。
 
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
-import { resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
+import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
 import {
   FEATURE_KIND,
@@ -38,14 +39,7 @@ import { quantizedEqual } from '../geometry/index';
 import type { FeatureId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
-import { entryEffectiveEnd } from '../promotion/materialize-over-time';
-import {
-  RING_KIND,
-  createShape,
-  withHoleRingVertexIds,
-  withTerritoryRingVertexIds,
-  type Ring,
-} from '../ring';
+import { createShape, withRingVertexIds, type Ring } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -152,6 +146,131 @@ export function squaredDistance(a: WorldCoordinate, b: WorldCoordinate): number 
   return dLon * dLon + dLat * dLat;
 }
 
+/** 辺 a–b を持つ輪・線の選び方（{@link hasUncutEdge} と {@link insertSeamsIntoFeature} で同じものを渡す）。 */
+export interface EdgeHolderOptions {
+  /**
+   * 真なら面情報だけを相手にする。分割・穴あけの切り口が使う（分ける対象は面情報で、面情報は面情報とだけ頂点を共有する。
+   * FR-30）。省けば線情報と面情報。
+   */
+  readonly areasOnly?: boolean;
+  /**
+   * 真なら、印 `marks` のどれかを既に引く輪・線は、辺 a–b を持っていても相手にしない。印が **入れる頂点 1 つの別名** の
+   * とき（辺に足した頂点: 足した頂点の id と、吸着で共有に変わった先の id）に使う。どちらの id で引いていても、その輪・線
+   * には既に入っている。
+   *
+   * 印が別々の頂点のとき（分割の切り口の組・部品へ渡した頂点の組）は使わない。入れるかは頂点ごとに決まり、輪・線が既に
+   * 引く頂点だけを飛ばす（同じ辺の切り口のうち、後の年の辺に乗るものだけが入る。B145）。
+   */
+  readonly skipListsCitingMarks?: boolean;
+}
+
+/** {@link insertSeamsIntoFeature} の選び方。 */
+export interface SeamInsertOptions extends EdgeHolderOptions {
+  /**
+   * 見つけた辺の両端（その輪・線が引く id）から、その辺へ入れる頂点を選び直す。省けば `seams` の全部。空を返した輪・線には
+   * 入れない。後ろの錨では端が動いていることがあるので、分割の切り口の持ち込みが、その錨の辺の上に乗るものだけを選ぶ（B145）。
+   */
+  readonly pick?: (edgeStart: VertexId, edgeEnd: VertexId) => readonly SeamInsertion[];
+}
+
+/** 輪・線 `list` の、頂点を入れる辺の番号（{@link edgeIndexFor}）。相手にしない輪・線と辺の無い輪・線は -1。 */
+function uncutEdgeIndexIn(
+  { ids, closed }: EdgeBearingList,
+  edge: CollinearEdge,
+  marks: ReadonlySet<VertexId>,
+  options: EdgeHolderOptions,
+): number {
+  if (options.skipListsCitingMarks === true && ids.some((id) => marks.has(id))) return -1;
+  return edgeIndexFor(ids, edge.a, edge.b, marks, closed);
+}
+
+/**
+ * 地物の輪・線に、頂点を入れる先になる辺 a–b（向きは問わない。まだ印 `marks` の頂点が入っていない辺）があるか。
+ * `options` で相手を絞る。純関数。
+ */
+export function hasUncutEdge(
+  feature: Feature,
+  edge: CollinearEdge,
+  marks: ReadonlySet<VertexId>,
+  options: EdgeHolderOptions = {},
+): boolean {
+  if (options.areasOnly === true && feature.kind !== FEATURE_KIND.Leaf) return false;
+  return vertexIdLists(feature).some((list) => uncutEdgeIndexIn(list, edge, marks, options) >= 0);
+}
+
+/**
+ * **辺の途中へ頂点を入れる 1 本**（分割・穴あけの切り口、辺に足した頂点、形を変えない頂点の部品が共有する）。地物の輪・線の
+ * うち辺 a–b を持つもの（{@link hasUncutEdge} と同じ選び方）へ、`seams` を辺の始まりからの距離の順に入れる
+ * （{@link spliceSeamsAfter}。輪・線が既に引く頂点は飛ばす）。
+ *
+ * - `marks` は「この辺は既に切ってある」と読む印で、入れる頂点とは別に渡す（入れる頂点より多いことがある）。
+ * - `store` は辺の始まりの座標を引くためだけに使う。入れた頂点の体を頂点表へ足すのは呼び手（頂点表の扱いは、押した年の
+ *   錨・後ろの錨・部品で違う）。
+ * - 頂点が 1 つも入らなければ、同じ値を返す。
+ *
+ * 純関数。
+ */
+export function insertSeamsIntoFeature(
+  feature: Feature,
+  edge: CollinearEdge,
+  marks: ReadonlySet<VertexId>,
+  seams: readonly SeamInsertion[],
+  store: VertexStore,
+  options: SeamInsertOptions = {},
+): Feature {
+  if (options.areasOnly === true && feature.kind !== FEATURE_KIND.Leaf) return feature;
+  const spliced = (list: EdgeBearingList): VertexId[] | null => {
+    const i = uncutEdgeIndexIn(list, edge, marks, options);
+    if (i < 0) return null;
+    const { ids } = list;
+    const chosen = options.pick === undefined ? seams : options.pick(ids[i]!, ids[(i + 1) % ids.length]!);
+    const next = spliceSeamsAfter(ids, i, chosen, store);
+    return next.length === ids.length ? null : next;
+  };
+  switch (feature.kind) {
+    case FEATURE_KIND.Line: {
+      const ids = spliced({ ids: feature.vertexIds, closed: false });
+      return ids === null ? feature : (withLineVertexIds(feature as LineFeature, ids) as Feature);
+    }
+    case FEATURE_KIND.Leaf: {
+      let changed = false;
+      const rings: Ring[] = (feature as LeafFeature).shape.rings.map((ring) => {
+        const ids = spliced({ ids: ring.vertexIds, closed: true });
+        if (ids === null) return ring;
+        changed = true;
+        return withRingVertexIds(ring, ids);
+      });
+      return changed ? (withLeafShape(feature as LeafFeature, createShape(rings)) as Feature) : feature;
+    }
+    default:
+      return feature;
+  }
+}
+
+/**
+ * 1 つの錨の写しの、`takes` の地物へ {@link insertSeamsIntoFeature} を当てる。入れる頂点の体は、写しの頂点表に同じ id の体が
+ * 無いときだけ足す（あれば、その錨の記録のまま）。頂点が 1 つも入らなければ同じ値を返す（体も足さない）。純関数。
+ */
+export function insertSeamsIntoSnapshot(
+  snap: AnchorSnapshot,
+  edge: CollinearEdge,
+  marks: ReadonlySet<VertexId>,
+  seams: readonly SeamInsertion[],
+  takes: (feature: Feature) => boolean,
+  options: EdgeHolderOptions = {},
+): AnchorSnapshot {
+  const missing = seams.filter((s) => getVertex(snap.vertices, s.vertex.id) === undefined).map((s) => s.vertex);
+  const store = missing.length === 0 ? snap.vertices : createVertexStore([...snap.vertices.byId.values(), ...missing]);
+  let changed = false;
+  const features = snap.features.map((f) => {
+    if (!takes(f)) return f;
+    const out = insertSeamsIntoFeature(f, edge, marks, seams, store, options);
+    if (out !== f) changed = true;
+    return out;
+  });
+  return changed ? createAnchorSnapshot(features, store) : snap;
+}
+
 // --- 年の重なりで閉じる（3 種類の書き換えに共通の中核） -----------------------------------------------
 
 /** 錨ごとの答え。`accepted[履歴の番号][錨の番号]` が真なら、その錨を書き換えてよい。 */
@@ -172,7 +291,7 @@ export type AcceptedAnchors = readonly (readonly boolean[])[];
  * そのため呼び手は、頂点が辺の途中に乗らない錨（その年は頂点の乗る辺を引いていない錨）を `related` に数えない
  * （{@link insertCollinearVertex}）。
  *
- * 錨の効く区間は記録の断面で数える（開始〜`entryEffectiveEnd`。存在の断面ではない。教訓 §5.114）。純関数。
+ * 錨の効く区間は記録の断面で数える（開始〜`effectiveEnd`。存在の断面ではない。教訓 §5.114）。純関数。
  */
 export function closeOverTime(
   histories: readonly FeatureHistory[],
@@ -188,7 +307,7 @@ export function closeOverTime(
     entries.forEach((entry, e) => {
       const snap = entry.anchor.snapshot;
       if (!related(snap)) return;
-      const ref = { h, e, start: entry.start, end: entryEffectiveEnd(entries, e, calendar) };
+      const ref = { h, e, start: entry.start, end: effectiveEnd(entries, e, calendar) };
       if (localOk(snap)) candidates.push(ref);
       else refused.push(ref);
     });
@@ -409,7 +528,8 @@ export function insertCollinearVertex(
         const missed = vertices.some((v, k) => perVertex[k]![h]![e] !== true && carries(snap, v));
         if (missed && effectiveAt(history.series.entries, e, at, calendar)) leftover = LEFTOVER.TJunction;
         if (accepted.length === 0 || !into(entry)) return entry;
-        const rewritten = insertInto(snap, edge, accepted, insertedIds, takes);
+        const seams = accepted.map((v) => ({ vertex: v, coordinate: v.coordinate }));
+        const rewritten = insertSeamsIntoSnapshot(snap, edge, insertedIds, seams, takes);
         if (rewritten === snap) return entry;
         touched = true;
         const out = withEntrySnapshot(entry, rewritten);
@@ -483,7 +603,7 @@ export function insertCollinearVertex(
  * - **判定と断面は開くときの検査と同じ**（原則 10）。重なりは存在する地物の断面（`existingSliceAt`・
  *   `sliceVertexStore`）の末端の形（`extractTerminalShapes` → `detectTerminalOverlaps`）。T 字は継ぎ目の検出
  *   （`tJunctionKeys`）。見る年は開くときの検査の切り方（`distinctAnchorTimes`）のうち、書き換えた錨のうち T より
- *   前から効くものの区間（開始〜`entryEffectiveEnd` と T の早いほう）の中の年。入れる前の記録の同じ年にもある重なりの
+ *   前から効くものの区間（開始〜`effectiveEnd` と T の早いほう）の中の年。入れる前の記録の同じ年にもある重なりの
  *   組と、同じ年の同じ位置にもある T 字は数えない（同じ組の T 字が別の年や辺の別の所に前からあっても、増えた T 字は数える）。
  * - 調べる地物・頂点・辺は、入れた辺の近くだけに絞る（`rewrite-breaks.ts` の頭の注記）。答えは全部で調べたときと同じ。
  * - T とその後の年は、確定の前の検査が見る。純関数。
@@ -524,7 +644,7 @@ function breaksWithin(
       const old = before[h]!.series.entries[e]!;
       const span = entry === old ? undefined : spanOf(entry, old);
       if (span === undefined) return;
-      const end = entryEffectiveEnd(entries, e, calendar);
+      const end = effectiveEnd(entries, e, calendar);
       const { start, until } = span;
       const cut = until !== undefined && (end === null || compare(until, end, calendar) < 0) ? until : end;
       spans.push({ start, end: cut, bent: bent.has(entry) });
@@ -535,54 +655,11 @@ function breaksWithin(
   return newBreakWithin(before, after, { spans, changed, region }, calendar);
 }
 
-/** 1 つの錨の写しへ、`accepted` の頂点を辺 a–b を引く `takes` の地物の入れ物へ入れる。何も入らなければ同じ値。 */
-function insertInto(
-  snap: AnchorSnapshot,
-  edge: CollinearEdge,
-  accepted: readonly Vertex[],
-  insertedIds: ReadonlySet<VertexId>,
-  takes: (feature: Feature) => boolean,
-): AnchorSnapshot {
-  const seams: readonly SeamInsertion[] = accepted.map((v) => ({ vertex: v, coordinate: v.coordinate }));
-  const missing = accepted.filter((v) => getVertex(snap.vertices, v.id) === undefined);
-  const store = missing.length === 0 ? snap.vertices : createVertexStore([...snap.vertices.byId.values(), ...missing]);
-  const spliced = (ids: readonly VertexId[], closed: boolean): VertexId[] | null => {
-    const i = edgeIndexFor(ids, edge.a, edge.b, insertedIds, closed);
-    return i < 0 ? null : spliceSeamsAfter(ids, i, seams, store);
-  };
-  let changed = false;
-  const features = snap.features.map((f) => {
-    if (!takes(f)) return f;
-    switch (f.kind) {
-      case FEATURE_KIND.Line: {
-        const ids = spliced(f.vertexIds, false);
-        if (ids === null) return f;
-        changed = true;
-        return withLineVertexIds(f as LineFeature, ids) as Feature;
-      }
-      case FEATURE_KIND.Leaf: {
-        let ringChanged = false;
-        const rings: Ring[] = (f as LeafFeature).shape.rings.map((ring) => {
-          const ids = spliced(ring.vertexIds, true);
-          if (ids === null) return ring;
-          ringChanged = true;
-          return ring.kind === RING_KIND.Territory
-            ? withTerritoryRingVertexIds(ring, ids)
-            : withHoleRingVertexIds(ring, ids);
-        });
-        if (!ringChanged) return f;
-        changed = true;
-        return withLeafShape(f as LeafFeature, createShape(rings)) as Feature;
-      }
-      default:
-        return f;
-    }
-  });
-  return changed ? createAnchorSnapshot(features, store) : snap;
-}
-
-/** T に効いている錨から、辺の両端（a の組・b の組のどれか）の座標を引く。どの写しでも同じ id の体は同じ座標。 */
-function edgeEndsAt(
+/**
+ * T に効いている錨から、辺の両端（a の組・b の組のどれか）の座標を引く。どの写しでも同じ id の体は同じ座標。
+ * どの錨にも両端がそろわなければ undefined（代わりの座標の引き方は呼び手が決める）。
+ */
+export function edgeEndsAt(
   histories: readonly FeatureHistory[],
   edge: CollinearEdge,
   at: TimePoint,
@@ -607,9 +684,16 @@ function firstBody(store: VertexStore, ids: ReadonlySet<VertexId>): Vertex | und
   return undefined;
 }
 
-/** 頂点表が `ids` のどれかを持つか（関係の無い錨を、地物を歩かずに飛ばす）。 */
-function storeHoldsAny(store: VertexStore, ids: ReadonlySet<VertexId>): boolean {
-  for (const id of ids) if (store.byId.has(id)) return true;
+/**
+ * 頂点表 `store` が `ids` のどれかを持つか。小さいほうを歩く（後ろの錨を全部見るので、関係の無い錨を
+ * 地物を歩かずに飛ばすための前の篩。審査の指摘 4）。確定の手順（`apply-carve-proposal.ts`・`apply-merge-proposal.ts`）も同じ 1 本を使う。
+ */
+export function storeHoldsAny(store: VertexStore, ids: ReadonlySet<VertexId>): boolean {
+  if (ids.size <= store.byId.size) {
+    for (const id of ids) if (store.byId.has(id)) return true;
+    return false;
+  }
+  for (const id of store.byId.keys()) if (ids.has(id)) return true;
   return false;
 }
 
@@ -641,7 +725,7 @@ function exactlyOnLine(snap: AnchorSnapshot, [p, q]: readonly [VertexId, VertexI
 function effectiveAt(entries: readonly AnchorEntry[], e: number, at: TimePoint, calendar: Calendar): boolean {
   const entry = entries[e];
   if (entry === undefined || compare(entry.start, at, calendar) > 0) return false;
-  const end = entryEffectiveEnd(entries, e, calendar);
+  const end = effectiveEnd(entries, e, calendar);
   return end === null || compare(at, end, calendar) < 0;
 }
 
@@ -654,9 +738,7 @@ function effectiveAt(entries: readonly AnchorEntry[], e: number, at: TimePoint, 
  * (`remap.get(id) ?? id`), rebuilding the feature once, instead of iterating ALL remap
  * entries and re-scanning the feature per entry (the prior form was O(remap × V) per
  * feature — at the derle scale remap≈10k re-minted union vertices made each repointed
- * neighbour cost ~10k×V). This is the SAME single-pass repoint the shared-vertex.ts
- * transferSharing already uses (`entry.vertexIds.map((id) => remap.get(id) ?? id)`,
- * 教訓 5.30 単一の真実源). Behaviour-identical: merge / split remaps map old ids to
+ * neighbour cost ~10k×V). Behaviour-identical: merge / split remaps map old ids to
  * FRESHLY minted new ids (values are disjoint from keys — no chained A→B→C), so a
  * single lookup yields exactly what the sequential per-entry rewrite produced, and an
  * untouched feature keeps its object identity (unchanged ⇒ same object).
@@ -694,9 +776,7 @@ export function repointThroughRemap(feature: Feature, remap: VertexRemap): Featu
         });
         if (!ringChanged) return ring;
         changed = true;
-        return ring.kind === RING_KIND.Territory
-          ? withTerritoryRingVertexIds(ring, ids)
-          : withHoleRingVertexIds(ring, ids);
+        return withRingVertexIds(ring, ids);
       });
       return changed
         ? (withLeafShape(feature as LeafFeature, createShape(nextRings)) as Feature)
@@ -709,7 +789,7 @@ export function repointThroughRemap(feature: Feature, remap: VertexRemap): Featu
   }
 }
 
-/** 付け替える前に頂点を引いていた歴史の錨 1 つの効く区間（記録の断面。開始〜`entryEffectiveEnd`）と、付け替えたか。 */
+/** 付け替える前に頂点を引いていた歴史の錨 1 つの効く区間（記録の断面。開始〜`effectiveEnd`）と、付け替えたか。 */
 export interface RenamedSpan {
   readonly start: TimePoint;
   readonly end: TimePoint | null;
@@ -747,7 +827,7 @@ export interface RenameResult {
  *   同じ輪（線）が `from` と `to` を両方引く（付け替えると同じ頂点が 2 度並ぶ。FR-32）。付け替えられない錨と年が重なる
  *   `from` の錨も付け替えない（{@link closeOverTime} と同じ繰り返し。片方だけ替えると、その年に共有していた境が同じ座標の
  *   別の頂点に分かれる）。**T より後に `to` が動く分は見ない**。付け替えた記録を吸着先の後の年の動きに追わせるのは呼び手の
- *   仕事（`apply-proposal.ts` の `followVertexTracksAcross`）。
+ *   仕事（`vertex-track-follow.ts` の `followVertexTracksAcross`）。
  * - **T に効いている `from` の錨が 1 つでも付け替えられなければ、その組は何も書かない**。
  * - 体は `to` のものを使う（その錨に `to` の体が既にあれば、それを使う）。`from` の体が目盛りの外にあると座標が変わるが、
  *   違いは目盛り 1 つ未満で、重なりの検出は目盛りに揃えてから見る（`geometry/boolean-ops.ts`）。だから、どの年にも新しい
@@ -812,7 +892,7 @@ function renameDistinctTargets(
       const here = heldAmong(vertices, byFrom);
       const targets = heldAmong(vertices, byTo);
       if (here.length === 0 && targets.length === 0) return;
-      const ref: AnchorRef = { h, e, start: entry.start, end: entryEffectiveEnd(entries, e, calendar) };
+      const ref: AnchorRef = { h, e, start: entry.start, end: effectiveEnd(entries, e, calendar) };
       const beforeT = compare(entry.start, at, calendar) < 0;
       const differs = targets.filter((r) => heldBodyDiffers(vertices, r.to));
       if (beforeT) for (const r of differs) blocked.get(r.from)!.push(ref);
@@ -936,7 +1016,7 @@ export function dropCollinearVertex(
       const snap = entry.anchor.snapshot;
       if (!snap.vertices.byId.has(id)) return;
       if (!holders.has(snap)) holders.set(snap, snap.features.filter((f) => referencedVertexIds(f).includes(id)));
-      const end = entryEffectiveEnd(entries, i, calendar);
+      const end = effectiveEnd(entries, i, calendar);
       if (end === null || compare(at, end, calendar) < 0) following.add(snap);
     });
   }
@@ -981,8 +1061,7 @@ function ringWithoutCollinearVertex(ring: Ring, vertex: Vertex, store: VertexSto
   const prev = getVertex(store, ids[(i - 1 + ids.length) % ids.length]!);
   const next = getVertex(store, ids[(i + 1) % ids.length]!);
   if (prev === undefined || next === undefined || !liesMidEdge(vertex.coordinate, prev.coordinate, next.coordinate)) return undefined;
-  const kept = ids.filter((id) => id !== vertex.id);
-  return ring.kind === RING_KIND.Territory ? withTerritoryRingVertexIds(ring, kept) : withHoleRingVertexIds(ring, kept);
+  return withRingVertexIds(ring, ids.filter((id) => id !== vertex.id));
 }
 
 /**
@@ -1015,7 +1094,7 @@ export function breaksCollinearRewrite(
         if (!addChangedEdges(region, old, was, f)) bent = true;
         if (!addChangedEdges(region, f, now, old)) bent = true;
       }
-      spans.push({ start: entry.start, end: entryEffectiveEnd(entries, e, calendar), bent });
+      spans.push({ start: entry.start, end: effectiveEnd(entries, e, calendar), bent });
     });
   });
   return newBreakWithin(before, after, { spans, changed, region: region.box() }, calendar) !== REWRITE_BREAK.None;

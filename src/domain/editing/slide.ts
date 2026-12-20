@@ -235,7 +235,9 @@ interface Contact {
   readonly edge: BoundaryEdge;
 }
 
-/** Find the earliest proper crossing of [start,target] among the candidate edges.
+/** Find the earliest crossing of [start,target] among the candidate edges — a Proper
+ * crossing or an Endpoint touch in the interior of the moved segment, as
+ * {@link crossingParameter} defines contact (B216).
  *
  * SPECULATIVE (N725-9 敵対レビュー, 挙動継承): a segment that ENTERS a candidate exactly through
  * a vertex (an Endpoint touch, excluded at the start or target) and EXITS through an edge interior (a Proper
@@ -269,25 +271,22 @@ function isInsideAnyCandidate(
 }
 
 /**
- * Find a boundary edge of `terminal` that `p` lies on, to use for the tangential
- * slide direction when the start point is ALREADY on (or inside) the candidate
- * (existing-contact / t=0 case, 教訓5.38). Returns the nearest edge by distance.
+ * The boundary edge nearest to `p` by distance, for the tangential slide direction.
+ * With `ownerFeatureId`, only that terminal's edges are considered: the edge of the
+ * candidate the start point is ALREADY on (or inside) (existing-contact / t=0 case,
+ * 教訓5.38). Without it, every edge is considered: the parent boundary edge when the
+ * exit has no proper crossing (e.g. start already on the boundary).
  */
-function nearestEdgeOf(
+function nearestEdge(
   p: WorldCoordinate,
-  terminal: CandidateTerminal,
   edges: readonly BoundaryEdge[],
+  ownerFeatureId?: string,
 ): BoundaryEdge | undefined {
   let best: BoundaryEdge | undefined;
   let bestDist = Number.POSITIVE_INFINITY;
   for (const edge of edges) {
-    if (edge.featureId !== terminal.featureId) continue;
-    const ab = sub(edge.b, edge.a);
-    const ab2 = dot(ab, ab);
-    const ap = sub(p, edge.a);
-    const k = ab2 < EPS2 ? 0 : Math.max(0, Math.min(1, dot(ap, ab) / ab2));
-    const closest = add(edge.a, { lon: ab.lon * k, lat: ab.lat * k });
-    const d = len(sub(p, closest));
+    if (ownerFeatureId !== undefined && edge.featureId !== ownerFeatureId) continue;
+    const d = distanceToSegment(p, edge.a, edge.b);
     if (d < bestDist) {
       bestDist = d;
       best = edge;
@@ -438,7 +437,7 @@ function constrainWithinParent(
       const safePrefix = largestSafePrefix(pos, target, isSafe);
       if (safePrefix !== undefined && len(sub(safePrefix, pos)) > EPS) {
         collided = true;
-        const edge = nearestParentEdge(safePrefix, containment.edges);
+        const edge = nearestEdge(safePrefix, containment.edges);
         if (edge !== undefined) {
           boundaries.push({ featureId: edge.featureId, edgeKey: edge.edgeKey });
         }
@@ -520,29 +519,6 @@ function projectOntoEdge(p: WorldCoordinate, edge: BoundaryEdge): WorldCoordinat
   if (ab2 < EPS2) return p;
   const k = dot(sub(p, edge.a), ab) / ab2;
   return add(edge.a, { lon: ab.lon * k, lat: ab.lat * k });
-}
-
-/** Nearest parent boundary edge to `p` (for the tangential slide direction when the
- * exit has no proper crossing — e.g. start already on the boundary). */
-function nearestParentEdge(
-  p: WorldCoordinate,
-  edges: readonly BoundaryEdge[],
-): BoundaryEdge | undefined {
-  let best: BoundaryEdge | undefined;
-  let bestDist = Number.POSITIVE_INFINITY;
-  for (const edge of edges) {
-    const ab = sub(edge.b, edge.a);
-    const ab2 = dot(ab, ab);
-    const ap = sub(p, edge.a);
-    const k = ab2 < EPS2 ? 0 : Math.max(0, Math.min(1, dot(ap, ab) / ab2));
-    const closest = add(edge.a, { lon: ab.lon * k, lat: ab.lat * k });
-    const d = len(sub(p, closest));
-    if (d < bestDist) {
-      bestDist = d;
-      best = edge;
-    }
-  }
-  return best;
 }
 
 /** 始点が候補の境界の上とみなせる距離（量子化の目盛り 1e-7 度の丸め 1 個ぶん強）。 */
@@ -642,7 +618,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
     // not re-stop; drop the penetrating component, keep tangential (教訓5.38).
     const startInside = isInsideAnyCandidate(pos, candidates);
     if (startInside !== undefined) {
-      const edge = nearestEdgeOf(pos, startInside, edges);
+      const edge = nearestEdge(pos, edges, startInside.featureId);
       // **丸めで境界のほんの内側に読まれた始点から、外へ離れる引きは止めない**（バグ狩り 2026-11-08 の
       // 2 回目 1-7）。条件は `leavesFromRoundedStart` に集めた（守りを弱めない形に絞ってある）。
       if (leavesFromRoundedStart(pos, target, startInside, candidates, edges)) {
@@ -663,7 +639,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
       break;
     }
 
-    // FRESH CROSSING: earliest proper crossing of the moved segment.
+    // FRESH CROSSING: earliest crossing (Proper or interior Endpoint) of the moved segment.
     const contact = firstContact(pos, target, edges);
     // 最初の交差まで（無ければ目的地まで）の脚。交差は始点でのふれあいを拾わないので、始点が候補の
     // 境界の上でそのまま内側へ向かう形は、この脚の中点で見る（B163。`legEntersCandidate`）。
@@ -677,7 +653,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
     // 隣の中へは入れず、始点に近い辺に沿う成分だけを残す。
     const penetrated = entered ?? (contact === undefined ? isInsideAnyCandidate(target, candidates) : undefined);
     if (penetrated !== undefined) {
-      const edge = nearestEdgeOf(pos, penetrated, edges);
+      const edge = nearestEdge(pos, edges, penetrated.featureId);
       if (edge === undefined) {
         // Cannot resolve: stop short at current position.
         return { position: pos, boundaries, collided: collided || boundaries.length > 0 };
@@ -1101,7 +1077,7 @@ function admissibleScale(
       scale = safe;
       if (edge === undefined) {
         const all = containment === undefined ? edges : [...edges, ...containment.edges];
-        edge = nearestParentEdge(at(scale), all);
+        edge = nearestEdge(at(scale), all);
       }
     }
   }

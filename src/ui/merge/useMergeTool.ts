@@ -25,7 +25,7 @@ import {
 } from '../../domain/consistency/index';
 import type { Feature } from '../../domain/feature';
 import { absentAggregates } from '../../domain/hierarchy/existence';
-import type { FeatureId } from '../../domain/ids';
+import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
@@ -43,13 +43,11 @@ import {
   validateMergePreconditions,
   type MergeCandidate,
   type MergeParentCandidate,
-  type MergeIdPorts,
   type MergeLaterAnchors,
   type ParentDecision,
   type PropertyDecision,
   type MergeProposal,
   type MergeRejected,
-  type MergeSnapshot,
 } from '../../domain/merge/index';
 
 import { MERGE_STRINGS } from './strings';
@@ -73,7 +71,7 @@ export type ResolveAnchorTime = () => TimePoint;
 
 /** The U13 process-start adapter the host injects (createLiveMergeBinding). */
 export type StartMergeProcess<S> = (
-  proposal: EditProposal<MergeSnapshot>,
+  proposal: EditProposal<MergeProposal>,
 ) => ProcessResult<S>;
 
 export interface UseMergeToolOptions<S> {
@@ -92,7 +90,7 @@ export interface UseMergeToolOptions<S> {
    * (B135)。省略すると対象の集合が変わったときだけ取り直す。
    */
   readonly liveRevision?: unknown;
-  readonly ids: MergeIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /**
    * 元の頂点を結んだ国が使い回してよいかの判定を、確定の時点で作って返す（後ろの錨に出てくる
    * id は使い回さない。`createVertexReuseCheck`）。省略時は常に使い回す。
@@ -102,11 +100,11 @@ export interface UseMergeToolOptions<S> {
   /** 確定を局面ごと断るなら真を返す（読み込みの間。理由は呼ばれた側が状態行へ出す）。 */
   readonly refuseCommit?: () => boolean;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection to the result. */
-  readonly onCommitted?: (result: ProcessResult<S>, snapshot: MergeSnapshot) => void;
+  readonly onCommitted?: (result: ProcessResult<S>, snapshot: MergeProposal) => void;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?: (
     result: ProcessResult<S>,
-    proposal: EditProposal<MergeSnapshot>,
+    proposal: EditProposal<MergeProposal>,
   ) => void;
   /**
    * Run the host's EXPLICIT-CANCEL contract (Escape / キャンセルボタン) — the composition

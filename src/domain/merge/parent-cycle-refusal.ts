@@ -8,7 +8,7 @@
 // （`affiliation/parent-carry.ts`）。判定はそこと同じ `firstTimeUnder` の 1 本を使う（教訓 §5.44）。
 //
 // 確定の年に輪になる置き場は、結合のダイアログの候補にもともと出ない（`candidates.ts` が結合対象とその下位領域を
-// 外す）。後の年の形は確定の口（`editing/apply-proposal.ts` の `applyMergeProposal`）で初めて見る。確定の口は
+// 外す）。後の年の形は確定の口（`editing/apply-merge-proposal.ts` の `applyMergeProposal`）で初めて見る。確定の口は
 // 値を返す約束で断りを返せないので、この型を投げ、画面の側の守り（`ui/consistency-binding.ts` の
 // `rejectionOfThrow`）が年と上位領域の名前を入れた文の断りに変える（所属変更の `direct-domain-refusal.ts` と同じ作法）。
 

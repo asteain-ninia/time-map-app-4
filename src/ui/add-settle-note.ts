@@ -13,7 +13,7 @@ import type { FeatureId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/serialize';
 import type { Calendar } from '../domain/time/calendar';
 import type { TimePoint } from '../domain/time/time-point';
-import { featuresAt } from './live-lookup';
+import { featureByIdAt } from './live-lookup';
 import { APP_STRINGS } from './shell/strings';
 
 /**
@@ -26,7 +26,7 @@ export function addParentNotSettledNote(
   at: TimePoint,
   calendar: Calendar,
 ): string | null {
-  const added = featuresAt(state, at).find((f) => f.id === newFeatureId);
+  const added = featureByIdAt(state, at, newFeatureId);
   if (added === undefined || added.kind !== FEATURE_KIND.Leaf || added.parentId === undefined) return null;
   return parentLeftLeafWithChildren(state, added.parentId, calendar) ? APP_STRINGS.addParentNotSettled : null;
 }

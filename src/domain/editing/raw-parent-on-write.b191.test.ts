@@ -11,9 +11,9 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createEditProposal } from '../consistency/index';
-import { assembleDrillProposal, toEditProposal as toDrillEditProposal } from '../drill/proposal';
+import { DRILL_STATUS, drillRegion } from '../drill/drill';
+import { toEditProposal as toDrillEditProposal } from '../drill/proposal';
 import { freshIdPorts as drillIdPorts } from '../drill/fixtures';
-import { executeDrill } from '../drill/drill-geometry';
 import { FEATURE_KIND, withAttributes, withKindLabel, type Feature, type LeafFeature } from '../feature';
 import {
   B191_ABSENT_YEAR,
@@ -31,7 +31,8 @@ import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
-import { applyDrillProposal, applyEditProposal, applySplitProposal } from './apply-proposal';
+import { applyEditProposal } from './apply-proposal';
+import { applyDrillProposal, applySplitProposal } from './apply-carve-proposal';
 import { createGeoParams } from '../geo/geo-params';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
@@ -143,20 +144,21 @@ describe('書く所は生の所属を写す（B191 の D8）', () => {
 
   it('上位領域が存在しない年に穴をあけると、新しい地物の提案は生の所属 P を写す', () => {
     const { c, store } = childInAbsentYear();
-    const geometry = executeDrill(c, store, [
-      createCoordinate(12, 12),
-      createCoordinate(18, 12),
-      createCoordinate(18, 18),
-      createCoordinate(12, 18),
-    ]);
-    if (geometry === undefined) throw new Error('穴をあけられない形');
-    const proposal = assembleDrillProposal({
+    const drilled = drillRegion({
       target: c,
       store,
-      geometry,
+      region: [
+        createCoordinate(12, 12),
+        createCoordinate(18, 12),
+        createCoordinate(18, 18),
+        createCoordinate(12, 18),
+      ],
+      editBaseTime: ABSENT,
       newProperties: { attributes: createBasicAttributes('新しい地物', B191_ABSENT_YEAR, 3000), color: COLOR },
       ids: drillIdPorts(),
     });
+    if (drilled.status !== DRILL_STATUS.Drilled) throw new Error('穴をあけられない形');
+    const { proposal } = drilled;
     expect(proposal.inheritedParentId).toBe(B191_PARENT);
     expect(proposal.newFeature.parentId).toBe(B191_PARENT);
 

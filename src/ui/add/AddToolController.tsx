@@ -31,7 +31,6 @@ import {
   PARENT_TOP_LEVEL,
   parentSelectableFor,
   parentSelection,
-  type AddProperties,
   type AddProposal,
   type AddIdPorts,
   type AddToolKind,
@@ -39,6 +38,7 @@ import {
 } from '../../domain/add/index';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { type ProcessResult } from '../../domain/consistency/index';
+import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId, RingId, VertexId } from '../../domain/ids';
 import type { SessionStore } from '../state/store';
 import { EDIT_MODE, type SnapSettings, type ToolId } from '../state/session';
@@ -59,6 +59,8 @@ import {
   type DiscardReason,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
+import { useProjectDrawing } from '../shell/project-drawing';
+import { selectionDisplacesDrawing } from '../shell/draft-selection';
 import { useDraftGate } from '../shell/useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from '../shell/useDraftTimeGate';
 
@@ -480,6 +482,10 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     ((add.session?.vertices.length ?? 0) > 0 || add.phase === ADD_PHASE.PropertyForm);
   /** 道具を持ち替える前に聞く描きかけか（点を打っている最中だけ。上の見張りの注記）。 */
   const asksOnToolSwitch = add.phase === ADD_PHASE.Drawing && hasDraftNow && canCompleteNow;
+  useProjectDrawing(store, () => {
+    if (add.phase !== ADD_PHASE.PropertyForm) return asksOnToolSwitch ? add.session?.vertices ?? null : null;
+    return add.draft ?? add.session?.vertices ?? null;
+  });
 
   // 捨てる前の確認（D1。増分 2 の N-04（素性欄の下書き）と同じ器の形）。
   //
@@ -493,6 +499,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   pendingRef.current = pendingDiscard;
 
   useDraftGate(store, (proceed, _retainTool, reason) => {
+    if (reason === DISCARD_REASON.Lock && pendingRef.current !== null) return activeKind !== null;
     if (activeKind === null || !asksOnToolSwitch) return false;
     setPendingDiscard({ reason: reason ?? DISCARD_REASON.Tool, proceed });
     return true;
@@ -537,7 +544,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // 年の見張りと**同じ理由**で、板が出ている間は基準を進めない（3 回目の手直し）。
     // 進めると「続ける」で選択を戻したときに板が開き直り、選択が往復する。
     if (pendingRef.current !== null) return;
-    if (activeFeature !== null && hasDraftNow && canCompleteNow) {
+    const displaced = selectionDisplacesDrawing(prev, activeFeature);
+    if (displaced && hasDraftNow && canCompleteNow) {
       // 「このままにする」＝選択を戻す（視点も動かさない）。
       setPendingDiscard({
         reason: DISCARD_REASON.Select,
@@ -548,7 +556,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       return; // ここでは `prevActiveRef` を進めない。
     }
     prevActiveRef.current = activeFeature;
-    if (activeFeature === null) return; // 選択を外しただけ。
+    if (!displaced) return; // 選択を外しただけ。
     if (!hasDraftNow) return;
     const lost = draftSizeRef.current;
     cancelAction();
@@ -634,9 +642,10 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
           setPendingDiscard(null);
           return;
         }
-        // **打ちかけのある欄から出るときは 1 度聞く**（A2）。名前を打っている途中で
-        // Escape を押したときに、打った文字ごと黙って消えないようにする。
-        if (inEditable && target?.pristine === false) {
+        // **素性に打ちかけがあれば欄の外でも 1 度聞く**（B401、設計書 §D.4.1）。空の種別欄や
+        // 地図に焦点を移しても、先に打った名前は残っている。ほかの入力欄からの Esc の扱いは変えない。
+        if ((add.phase === ADD_PHASE.PropertyForm && propertiesDirtyRef.current) ||
+            (inEditable && target?.pristine === false)) {
           setPendingDiscard({ reason: DISCARD_REASON.Escape });
           return;
         }
@@ -1018,7 +1027,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   );
   const runSaveDeferred = saveDeferred.run;
   const runSave = useCallback(
-    (properties: AddProperties) => {
+    (properties: NewFeatureProperties) => {
       // 読み込みの間は素性の欄に留まる（確定の手続きで断ると、やめるしかない断りの画面へ移る。B120）。
       if (store.getState().refuseEditDuringLoad()) return;
       runSaveDeferred(() => save(properties));
@@ -1147,7 +1156,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         // 実行する。見張りは上で基準を今へ合わせてあるので、この遷移は素通りする。
         if (proceed !== undefined) {
           if (reason === DISCARD_REASON.Select && activeKind !== null) add.start(activeKind);
-          proceed(reason === DISCARD_REASON.Tool ? what : undefined);
+          proceed(reason === DISCARD_REASON.Tool || reason === DISCARD_REASON.Action ? what : undefined);
           // 年を動かしたときは動いたあとで言う（移動の知らせの後ろに続く。B112）。
           if (timeMoved && what !== '') {
             onDraftLost?.(what, DRAFT_LOSS_CAUSE.TimeMoved, store.getState().currentTime);
@@ -1468,19 +1477,4 @@ function nextStepFor(
     case ADD_TOOL_KIND.Point:
       return ADD_STRINGS.nextStepPoint;
   }
-}
-
-// Re-export for callers that bind the input layer at the shell level.
-export { useAddTool };
-
-/** A no-op draw sink (for hosts that have not mounted a renderer yet). */
-export const NO_DRAW_SINK: AddDrawSink = {
-  drawAdd() {
-    /* nothing to draw into yet */
-  },
-};
-
-/** Build the default world-conversion port from a U17 renderer. Memo-friendly. */
-export function useScreenToWorld(screenToWorld: ScreenToWorld): ScreenToWorld {
-  return useMemo(() => screenToWorld, [screenToWorld]);
 }

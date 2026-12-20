@@ -226,6 +226,8 @@ export const PROPERTY_STRINGS = {
   /** 打っていた地物が戻り先の時点に存在しないとき、［元の場所へ戻る］を押せなくする理由（バグ狩り 1-5）。 */
   draftDiscardKeepUnavailable:
     '入力していた地物は、入力していた時点には存在しないので、元の場所へ戻って続けることはできません。入力中の内容を捨てるか、別の年へ移ってください。',
+  draftDiscardKeepOutsideTimeline:
+    '入力していた時点は時間軸の範囲外です。設定で範囲を広げるか、入力中の内容を捨ててください。',
   draftDiscardDrop: '入力中の内容を捨てる',
   /** 打ちかけの発生場所の言い方（地物名＋年）。 */
   draftOrigin: (featureName: string, year: string): string => `${featureName}（${year}）`,
@@ -299,12 +301,10 @@ export const PROPERTY_STRINGS = {
     names === ''
       ? `下位領域 ${String(count)} 件は、この年から最上位になります`
       : `下位領域 ${String(count)} 件（${names}）は、この年から最上位になります`,
-  /**
-   * 終わらせる地物が後の年の錨で再び現れるとき（増分 7 の手直し 2 回目）。子が最上位に
-   * なるのはその年までで、再び現れた年からは元の所属に戻る（子の居ない殻を作らない）。
-   */
-  endHereImpactReappears: (year: string): string =>
-    `この地物は${year}の記録で再び現れます。下位領域はその年から元の所属に戻ります`,
+  /** 地物自身が戻ることと、実際に元の所属に戻る子を別に言う（B395）。 */
+  endHereImpactReappears: (year: string): string => `この地物は${year}の記録で再び現れます`,
+  endHereImpactChildrenReturn: (count: number): string =>
+    `そのうち下位領域 ${String(count)} 件はその年から元の所属に戻ります`,
   /**
    * 一緒に終わる、その年より後の記録（途切れずに続いていたもの。手直し 3 回目）。数えるのは中身の
    * 変わる記録だけ（帳簿のために割られた錨は数えない。4 回目 #5）。
@@ -375,14 +375,14 @@ export const PROPERTY_STRINGS = {
    * 扱い）: 集約地物の歴史の錨の開始年を後ろへ動かすと、前の年も下位領域が居るので集約地物のままになり、動かした歴史の錨が
    * 直前の歴史の錨と同じ中身になる（問 2 の段 Q2-12a）。`year` は動かした先の年。
    */
+  intervalStartChangesNothing: (year: string): string =>
+    `開始を${year}へ動かしても、その前の年もこの地物は下位領域を持つので、同じ中身の歴史の錨がもう 1 本増えるだけです。開始は動かしませんでした。`,
   /**
    * 同じく、存続期間を直せない理由: 編集で、1 枚の面の年の上位領域が下位領域を持つことになり、その年の上位領域を「下位領域
    * ＋ 直轄領」を束ねる集約地物に作り替えられない（問 2 の段 Q2-12a。`domain/affiliation/leaf-parent-settle.ts`）。形が
    * 解けないときと、直轄領だけを上位領域が 1 枚の面の年へ延ばしたとき。`year` は作り替えられない最初の年、`name` はその年の
    * 上位領域の名前。
    */
-  intervalStartChangesNothing: (year: string): string =>
-    `開始を${year}へ動かしても、その前の年もこの地物は下位領域を持つので、同じ中身の歴史の錨がもう 1 本増えるだけです。開始は動かしませんでした。`,
   intervalParentLeafWithChildren: (year: string, name: string): string =>
     `${year}の「${name}」は 1 枚の面のまま下位領域を持つことになり、その年の「${name}」を、下位領域と直轄領を束ねる地物に作り替えられません。`,
   intervalRestored: (count: number, names: string, year: string): string =>
@@ -458,6 +458,7 @@ export const PROPERTY_STRINGS = {
   bulkKindConfirm: '種別を付ける',
   bulkKindCancel: 'やめる',
   bulkKindCommitting: '種別を付けています…',
+  draftDiscardChangedContext: '確認を待つ間に編集の状況が変わったため、操作しませんでした。',
   bulkKindDone: (count: number, kindLabel: string): string =>
     kindLabel === ''
       ? `${String(count)} 件の種別を外しました。`

@@ -33,7 +33,7 @@ import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 
 import { seriesCarriesOwner } from '../editing/ownerless-history';
-import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
+import { featureIdsInAnyAnchor, recordsWithVanishedParent } from '../affiliation/vanished-references';
 
 import {
   INCONSISTENCY,
@@ -111,23 +111,13 @@ export function checkBeforeSave(
     }
   }
 
+  // 同じ「地物→上位領域」の組は、いくつの錨に載っていても 1 件だけ出す。
   const reported = new Set<string>();
-  for (const history of project.histories) {
-    for (const entry of history.series.entries) {
-      for (const f of entry.anchor.snapshot.features) {
-        const parentId = f.parentId;
-        if (parentId === undefined) continue;
-        if (alive.has(parentId)) continue;
-        const key = `${String(f.id)}->${String(parentId)}`;
-        if (reported.has(key)) continue;
-        reported.add(key);
-        problems.push({
-          kind: PRE_SAVE_PROBLEM.DanglingParent,
-          featureId: f.id,
-          parentId,
-        });
-      }
-    }
+  for (const { featureId, parentId } of recordsWithVanishedParent(project.histories, alive)) {
+    const key = `${String(featureId)}->${String(parentId)}`;
+    if (reported.has(key)) continue;
+    reported.add(key);
+    problems.push({ kind: PRE_SAVE_PROBLEM.DanglingParent, featureId, parentId });
   }
 
   // どの年にも存在しない記録（読み込みの検査と同じ 1 本）。

@@ -10,31 +10,23 @@ export {
   type DrillRejectKind,
   MIN_REGION_VERTICES,
   DRILL_CHECK_STATUS,
-  type DrillCheckStatus,
   type DrillGeometry,
   type DrillCheckResult,
   checkDrillable,
-  executeDrill,
 } from './drill-geometry';
 
 export { DRILL_REJECT_MESSAGE, drillRejectMessage } from './messages';
 
 export {
-  type NewFeatureProperties,
-  type DrillIdPorts,
   type DrillEditProposal,
   type AssembleDrillInput,
   assembleDrillProposal,
-  holedOriginalFeature,
-  type DrillSnapshot,
-  toDrillSnapshot,
   toEditProposal,
 } from './proposal';
 
 export {
   type DrillInput,
   DRILL_STATUS,
-  type DrillStatus,
   type DrillSucceeded,
   type DrillRejected,
   type DrillResult,

@@ -106,6 +106,45 @@ export function geodesyRestrictedSyntax() {
   ];
 }
 
+/** 地図の座標（経度・緯度の平面）の上の輪の面積の唯一の置き場。ここだけが同じ名前を定義できる。 */
+export const PLANAR_AREA_OWNER_FILE = 'src/domain/geo/planar-area.ts';
+
+/**
+ * ESLint の no-restricted-syntax に渡す条件。平面の面積（靴紐公式）の写しを、使われてきた名前で止める
+ * （同じ式が 5 つのファイルに写されていて、そのうち 2 つは同じ名前だった）。惑星の上の面積は上の
+ * `geodesyRestrictedSyntax` が止める。テスト（`RAW_TEXT_READ_FILES`）は後の段が規則を丸ごと上書きする
+ * ので止まらず、本体と別に面積を出す自前の関数を持てる。名前の無い式で書いた写しは拾えない。
+ */
+export function planarAreaRestrictedSyntax() {
+  const message =
+    '地図の座標の上の輪の面積は src/domain/geo/planar-area.ts の planarRingSignedAreaX2 を使い、写しを作らない（開発ガイド §5.44）';
+  const names = '/^(planarRingSignedAreaX2|ringSignedAreaX2|planarRingArea2|ringAreaAbs|ringArea)$/';
+  return [
+    { selector: `FunctionDeclaration[id.name=${names}]`, message },
+    { selector: `VariableDeclarator[id.name=${names}]`, message },
+  ];
+}
+
+// ---- §5.44 錨が実際に効く終わりの写しを作らない ----
+
+/** 錨が実際に効く終わり（`effectiveEnd`）の唯一の置き場。ここだけが同じ名前を定義できる。 */
+export const EFFECTIVE_END_OWNER_FILE = 'src/domain/anchor-series.ts';
+
+/**
+ * ESLint の no-restricted-syntax に渡す条件。錨が実際に効く終わりの写しを、使われてきた名前で止める
+ * （同じ本体の関数が 3 つのファイルに別の名前で写されていて、その置き場が読み込みの輪も作っていた）。
+ * 名前の無い式で書いた写しは拾えない。
+ */
+export function effectiveEndRestrictedSyntax() {
+  const message =
+    '錨が実際に効く終わりは src/domain/anchor-series.ts の effectiveEnd を使い、写しを作らない（開発ガイド §5.44）';
+  const names = '/^(effectiveEnd|entryEffectiveEnd|effectiveEndIn)$/';
+  return [
+    { selector: `FunctionDeclaration[id.name=${names}]`, message },
+    { selector: `VariableDeclarator[id.name=${names}]`, message },
+  ];
+}
+
 /**
  * React の `onWheel` の禁止（§5.81）。React は root へ passive で張るので、中の
  * `preventDefault()` は効かず、コンソールにエラーが出る。
@@ -125,7 +164,7 @@ export function reactWheelRestrictedSyntax() {
  * 「中に無い」と読む（B109。bughunt2 でも結合と刃物で同じ形を直した）。輪どうしは
  * `ringStrictlyContains` を使う。走査は `src/test-support/test-lesson-rules.test.ts`。
  */
-export const POINT_CONTAINMENT_PREDICATES = ['pointInPolygon'];
+export const POINT_CONTAINMENT_PREDICATES = ['pointInPolygon', 'locatePointInMultiPolygon'];
 /** 走査の例外の注記。直前の行に `// 1 点の判定: 理由` と書く。 */
 export const FIRST_VERTEX_PROBE_NOTE = '1 点の判定:';
 
@@ -150,7 +189,9 @@ export const RAW_PARENT_ID_READ_FILES = {
     '描いた地物の記録の上位領域が、どこかの年に下位領域を持つ末端地物のまま残ったかを見る（年をまたぐ問いで、記録の所属で引く）',
   'src/ui/add/snap-ports.ts':
     '当たった面を指す地物がその年に居るかを見る（その面はその年に居るので実効と同じ）。断り文の親の名前はその年で引き直し、居なければ出さない。描いた形を含む面は effectiveParentId でたどる',
-  'src/ui/consistency-binding.ts':
+  'src/ui/consistency-interval-binding.ts':
+    '存続期間の編集で、直轄領の記録の所属から、境目を足す上位領域を拾う（記録をまたいで拾う。その年に存在するかは断面で引き直す）',
+  'src/ui/consistency-overlap-detector.ts':
     '確定の前後の記録どうしの比較。下位領域を持つかを引くのはその年に居る地物だけなので、居ない親の id が集合に混じっても効かない',
   'src/ui/discovery/FeatureLedger.tsx':
     '選んだ地物の家族に親の id を足すだけ。その年に居ない親は一覧の行に無いので効かない（親子は森で引く）',
@@ -178,8 +219,6 @@ export const RAW_PARENT_ID_READ_FILES = {
  */
 export const UNFOLDED_COORDINATE_COMPARES = ['quantizedEqual', 'coordinatesEqual'];
 export const UNFOLDED_COORDINATE_COMPARE_FILES = {
-  'src/domain/editing/apply-proposal.ts':
-    '後の錨へ体を写す所。同じ id の体の記録を年の中で表記まで揃えるので、表記の違いも違いと読む（B344）',
   'src/domain/editing/drag-session.ts':
     'ポインタを押した位置と今の位置（どちらも画面から取った連続の座標）。記録の体どうしの比べではない',
   'src/domain/editing/edge-insert-guards.ts':
@@ -188,20 +227,25 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
     '形を変えない頂点を前の年の錨へも入れるとき、同じ年に同じ id の体の記録が割れるかを問う。edge-insert-guards.ts と同じ比べにする（B368）',
   'src/domain/editing/settle-after-add.ts':
     '下位領域の形が変わる年を、直轄領の錨を割る年の候補にする。直轄領は下位領域の頂点を id で引くので、体の表記だけが変わる年も候補に入れる',
+  'src/domain/editing/vertex-track-follow.ts':
+    '後の錨へ体を写す所。同じ id の体の記録を年の中で表記まで揃えるので、表記の違いも違いと読む（B344）',
   'src/domain/editing/vertex-carry-forward.ts':
     '記録の体が変わるか（ビット）を問う。表記だけが変わる移動も後ろの錨へ配って揃える（B344）',
   'src/domain/geo/seam.ts': '連続の座標へ戻した輪どうしを ±360 度の写しで突き合わせる（畳んだ後では比べない）',
   'src/domain/geometry/predicates.ts':
     '長さ 0 の辺の数。連続の座標に戻した輪を渡す約束（`ui/ring-hierarchy-gate.ts` の `ringFlaws`・集合演算の出力）',
-  'src/domain/geometry/types.ts': '集合演算の輪どうしの構造の比べ（同じ連続の枠の座標）',
   'src/domain/knife/split-geometry.ts': '分ける線の切り口どうし・切り口と輪。面の基準の経度へ揃えた連続の座標で比べる',
   'src/domain/persistence/consistency.ts':
     '同じ年に効いている錨どうしで、同じ id の体の記録が揃っているか（表記の違いも食い違い。末尾の桁の違いは同じ座標）',
   'src/domain/persistence/repair.ts':
     '食い違いの検出と同じ判定で修復の対象を選び、正の体とビットで違う体を書き換える（記録を揃える）。「動かした記録か」は samePointAcrossSeam',
+  'src/domain/shape-record.ts':
+    '輪を作る頂点の記録が表記まで同じかを問う。新しく傷ができた輪を、保存済みの輪の持ち越しと混ぜない（B322）',
   'src/domain/vertex.ts': '頂点の値どうしの等しさ（id と体のビット）',
-  'src/ui/consistency-binding.ts':
-    '存続期間の編集が作る食い違いを、データ整合性チェックと同じ比べで先に見つける。形と所属が同じ錨の見張りを飛ばす近道はビット（違うと読めば調べ直すだけ）',
+  'src/ui/consistency-command.ts':
+    '確定の前後の錨で、同じ id の頂点の体の記録が変わったかを問う（取り消しの通知に、記録の変わった地物を入れる。B387）',
+  'src/ui/consistency-interval-binding.ts':
+    '存続期間の編集が作る同じ id の頂点の表記の食い違いを、データ整合性チェックと同じ比べで先に見つける',
 };
 
 // ---- §5.116 アプリが境へ出し入れする形を作らない頂点は、年を分けて持たない（B368） ----
@@ -214,15 +258,38 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
  */
 export const PAST_EDIT_WRITE = 'applyPastEdit';
 export const PAST_EDIT_WRITE_FILES = {
+  'src/domain/editing/anchor-write.ts': {
+    calls: 2,
+    why: '形・属性が変わる地物の自分の歴史への書き込み（分割・穴あけで形を変える地物と、競合の解決で削る面の形は reshapeInOwnHistory。所属変更・合体（結合）で書き換える地物の記録は rewriteFeatureSnapshotAtTime）',
+  },
+  'src/domain/editing/apply-carve-proposal.ts': {
+    calls: 1,
+    why: '分割・穴あけの切り口を隣へ入れる所のうち、前の年へ入れると重なりや T 字ができるので部品が断った所（見ている年に錨を立てて入れる）',
+  },
   'src/domain/editing/apply-proposal.ts': {
-    calls: 9,
-    why: '編集した地物の形・属性・色が変わる確定（利用者が自分でした頂点の削除・追加は、まっすぐな所でも見ている年から効く）。隣へ書くのは、形が本当に変わる所（動かした共有頂点・吸着先の後追い・自動配色）と、利用者が辺に足した頂点と、前の年へ入れる・付け替えると重なりや T 字ができるので部品が断った所と、合体（結合）の頂点の付け替え（問 2 の段 Q2-9 で部品へ寄せる）',
+    calls: 2,
+    why: '編集した地物の形・属性が変わる確定（利用者が自分でした頂点の削除・追加は、まっすぐな所でも見ている年から効く）。隣へ書くのは、形が本当に変わる所（動かした共有頂点）',
+  },
+  'src/domain/editing/recolor-at-time.ts': {
+    calls: 1,
+    why: '自動配色の色の書き込み（色が本当に変わる。見ている年から効く）',
+  },
+  'src/domain/editing/shared-edge-insert.ts': {
+    calls: 1,
+    why: '利用者が辺に足した頂点を、同じ辺を引く隣へ入れる（まっすぐな所でも見ている年から効く）。重なりのダイアログの削りと直轄領の交点は、前の年へ入れると重なりや T 字ができるので部品が断ったときだけ、ここで書く',
+  },
+  'src/domain/editing/vertex-remap-snap.ts': {
+    calls: 1,
+    why: '頂点の付け替えを、見ている年から隣へ書く所。吸着で共有に変わる頂点（形が本当に変わる）と、分割・穴あけの角を前の年へ付け替えると重なりや T 字ができるので部品が断った所と、合体（結合）の頂点の付け替え（問 2 の段 Q2-9 で部品へ寄せる）',
+  },
+  'src/domain/editing/vertex-track-follow.ts': {
+    calls: 1,
+    why: '吸着先・使い回した頂点の後追い（後の年に相手の頂点が動く年で、追う側の錨を割る。形が本当に変わる）',
   },
   'src/domain/editing/shared-vertex-delete.ts': {
     calls: 1,
     why: '利用者が自分でした、一直線上の共有頂点の削除（見ている年から効く。所有者の答え 2026-12-13）',
   },
-  'src/ui/consistency-binding.ts': { calls: 2, why: '競合解決で削る面の形（本当に変わる）と、削りを止める年で割る所' },
 };
 
 // ---- §5.114 その年に存在する地物は、記録から読み取る（問 2） ----
@@ -247,13 +314,20 @@ export const RECORD_PRESENCE_READ_FILES = {
 
 /**
  * 画面（`src/ui`）と描画（`src/render`）の本体で、歴史の錨を 1 本ずつ `resolveAt` で引いてよいファイルと、その理由。
+ * `resolveAt` を包んでその年の記録を返す `RAW_RESOLVE_AT_WRAPPERS` の呼び出しも同じく数える（包みを通って素通りしない）。
  * その年の地物と頂点は `ui/live-lookup.ts` の `featuresAt`・`verticesAt`（中核は `hierarchy/existence.ts` の
  * `existingSliceAt`）で引く。記録の錨そのものを引く所（書く先の錨・記録どうしの比べ・錨を見せる所）だけを並べる。
  * 走査は `src/test-support/test-lesson-rules.test.ts`。一覧に無いファイルで呼ぶと落ち、一覧にあるのに呼ばなくなった
  * ファイルも落ちる。
  */
+/** `resolveAt` と、それを包んでその年の記録を返す関数（`domain/editing/containing-history.ts`）。 */
+export const RAW_RESOLVE_AT_WRAPPERS = ['resolveAt', 'recordInSeriesAt', 'featureRecordAtIn'];
+
 export const RAW_RESOLVE_AT_FILES = {
-  'src/ui/consistency-binding.ts': '確定の前後の記録どうしを比べ、書く先の錨を引く（書く側）',
+  'src/ui/consistency-interval-binding.ts':
+    '存続期間の編集の前後の記録どうしを比べる（新しく効くようになった区間と、共有頂点の座標の食い違い）',
+  'src/ui/consistency-overlap-detector.ts':
+    '確定の前後の記録どうしを比べる（後の年の切れ目で、錨の変わる履歴の地物の形と所属が前の切れ目と同じか）',
   'src/ui/file-ops/FileOpsController.tsx': '保存の前の確認の文に出す名前を、その年の記録から引く（記録の食い違いを言う文）',
   'src/ui/property/PropertyPanel.tsx': '右の欄の歴史の錨の一覧で、その年に効いている錨に印を付ける（記録そのものを見せる）',
   'src/ui/property/interval-edit.ts':

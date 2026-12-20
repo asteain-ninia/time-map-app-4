@@ -7,7 +7,7 @@
 //   - cross-layer co-citation (aggregate child vs top-level leaf, FR-37 直轄領)
 //     does NOT create an edge, and
 //   - a split's uncut neighbour stays adjacent to the bordering piece, which
-//     hinges on transferSharing repointing EVERY citation of a re-minted id.
+//     hinges on the split leaving neighbour and piece citing the SAME border ids.
 
 import { describe, expect, it } from 'vitest';
 
@@ -33,14 +33,18 @@ import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { createShape, createTerritoryRing, type Ring } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
-import {
-  buildReverseIndex,
-  createSharedVertexState,
-  transferSharing,
-  type ContainerEntry,
-  type VertexRemap,
-} from '../shared-vertex';
 import { createVertex, createVertexStore, type VertexStore } from '../vertex';
+import { createAnchor, createAnchorSnapshot } from '../anchor';
+import { createAnchorEntry, normalizeSeries } from '../anchor-series';
+import { applySplitProposal } from '../editing/apply-carve-proposal';
+import { freshIdPorts } from '../knife/fixtures';
+import { createOpenKnifeLine } from '../knife/knife-line';
+import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
+import { executeSplit } from '../knife/split-geometry';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import type { DomainProject } from '../persistence/index';
+import { asAnchorId } from '../ids';
+import { createVertexReuseCheck } from '../vertex-reuse';
 
 import { neighborsOf } from './adjacency';
 import { buildAdjacencyFromLeaves } from './adjacency-from-features';
@@ -197,7 +201,7 @@ describe('buildAdjacencyFromLeaves — その年に存在しない上位領域�
   });
 });
 
-// --- split A|B|C: non-cut neighbour adjacency + transferSharing id repoint ----
+// --- split A|B|C: non-cut neighbour adjacency through the real split ----------
 //
 // A|B|C in a row: A shares its right border (p1,p2) with B's left; B shares its
 // right border (q1,q2) with C's left. Splitting B down the middle mints a cut
@@ -232,43 +236,61 @@ describe('buildAdjacencyFromLeaves — split A|B|C non-cut neighbour (critique M
     expect(adjacent(after, 'B1', 'C')).toBe(false);
   });
 
-  it('transferSharing repoints EVERY citation of a re-minted border id (neighbour + piece)', () => {
-    // If a structural op re-mints the A|B shared border (p1->p1n, p2->p2n),
-    // transferSharing must repoint BOTH A's and B's citations, or the two adjacent
-    // auto-color features would silently drift to distinct ids → same colour bug.
+  // reuse=true: B also has a record at 2000, so the split may NOT reuse B's border vertices for the
+  // pieces (`createVertexReuseCheck`, as the screen does) — they are re-minted and the neighbours'
+  // citations must follow through the remap. reuse=false: the pieces keep the original ids.
+  it.each([false, true])('the real split (applySplitProposal) leaves the uncut neighbours adjacent to the bordering pieces (reuse check: %s)', (reuse) => {
+    // A|B|C as real records at year 1000; B is split down x = 15 through the app's split path.
+    const calendar = getCalendar('gregorian');
+    const T = timePointYear(1000);
+    const LATER = timePointYear(2000);
+    const corners: Record<string, readonly [number, number]> = {
+      aL1: [0, 10], aL2: [0, 0], p1: [10, 10], p2: [10, 0], q1: [20, 10], q2: [20, 0], cR1: [30, 10], cR2: [30, 0],
+    };
     const A = borderLeaf('A', ['aL1', 'aL2'], ['p1', 'p2']);
     const B = borderLeaf('B', ['p1', 'p2'], ['q1', 'q2']);
-    const containers: ContainerEntry[] = [A, B].flatMap((f) =>
-      f.shape.rings.map((ring) => ({
-        container: { kind: 'ring' as const, featureId: f.id, ringId: ring.id as unknown as string },
-        vertexIds: ring.vertexIds,
-      })),
-    );
-    const state = createSharedVertexState(verticesForLeaves([A, B]), containers);
-    const remap: VertexRemap = new Map([
-      [asVertexId('p1'), asVertexId('p1n')],
-      [asVertexId('p2'), asVertexId('p2n')],
-    ]);
-    const next = transferSharing(state, remap);
-    const idx = buildReverseIndex(next);
-    const ownersOf = (v: string): Set<string> => {
-      const owners = new Set<string>();
-      for (const ref of idx.get(asVertexId(v)) ?? []) {
-        owners.add(ref.container.featureId as unknown as string);
-      }
-      return owners;
+    const C = borderLeaf('C', ['q1', 'q2'], ['cR1', 'cR2']);
+    const history = (f: LeafFeature) => {
+      const vertices = referencedVertexIds(f).map((id) => {
+        const [lon, lat] = corners[id as unknown as string]!;
+        return createVertex(id, { lon, lat });
+      });
+      const anchorAt = (at: typeof T, tag: string) =>
+        createAnchorEntry(createAnchor(asAnchorId(`a-${f.id}-${tag}`), createAnchorSnapshot([f], createVertexStore(vertices))), at);
+      const entries = reuse && f.id === fid('B') ? [anchorAt(T, 'early'), anchorAt(LATER, 'later')] : [anchorAt(T, 'early')];
+      return { featureId: f.id, series: normalizeSeries(entries, calendar) };
     };
-    // The new ids are co-cited by BOTH A and B; the old ids are gone entirely.
-    expect(ownersOf('p1n')).toEqual(new Set(['A', 'B']));
-    expect(ownersOf('p2n')).toEqual(new Set(['A', 'B']));
-    expect(ownersOf('p1').size).toBe(0);
-    expect(ownersOf('p2').size).toBe(0);
+    const root: DomainProject = { histories: [A, B, C].map(history), settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
 
-    // Rebuild the leaves from the repointed containers → adjacency survives.
-    const rebuilt: LeafFeature[] = [A, B].map((f) => {
-      const ring = next.containers.get(`ring:${f.id}:${f.shape.rings[0]!.id}`)!;
-      return leaf(f.id as unknown as string, ring.vertexIds.map((v) => v as unknown as string));
+    const before = effectiveStateAt(root, T, calendar);
+    const target = before.features.find((f) => f.id === fid('B'));
+    if (target?.kind !== 'leaf') throw new Error('B は末端');
+    const result = executeSplit(target, before.store, createOpenKnifeLine([{ lon: 15, lat: 20 }, { lon: 15, lat: -10 }]));
+    if (result === undefined) throw new Error('分けられない線');
+    const proposal = assembleSplitProposal({
+      target,
+      store: before.store.byId,
+      result,
+      choice: createInheritanceChoiceAt(0),
+      nonInherited: { attributes: createBasicAttributes('B2', 0, 0), color },
+      ids: freshIdPorts(),
+      ...(reuse ? { reusable: createVertexReuseCheck(root.histories, T, calendar) } : {}),
     });
-    expect(adjacent(rebuilt, 'A', 'B')).toBe(true);
+    // With the reuse check the shared border p1/p2 (and q1/q2) is re-minted, so the remap is not empty.
+    expect(proposal.vertexRemap.size > 0).toBe(reuse);
+    const after = effectiveStateAt(applySplitProposal(root, toEditProposal(proposal, T), calendar), T, calendar);
+
+    const leaves = after.features.filter((f) => f.kind === 'leaf');
+    expect(leaves).toHaveLength(4);
+    const graph = buildAdjacencyFromLeaves(after.features, after.store);
+    const pieces = leaves.filter((f) => f.id !== fid('A') && f.id !== fid('C')).map((f) => f.id);
+    const westPiece = pieces.filter((id) => neighborsOf(graph, fid('A')).includes(id));
+    const eastPiece = pieces.filter((id) => neighborsOf(graph, fid('C')).includes(id));
+    // Each uncut neighbour borders exactly one piece, and they are different pieces.
+    expect(westPiece).toHaveLength(1);
+    expect(eastPiece).toHaveLength(1);
+    expect(westPiece[0]).not.toBe(eastPiece[0]);
+    // The two pieces border each other along the cut.
+    expect(neighborsOf(graph, westPiece[0]!)).toContain(eastPiece[0]);
   });
 });

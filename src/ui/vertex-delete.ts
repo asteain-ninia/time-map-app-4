@@ -20,7 +20,7 @@ import { planVanishEmptiedParents } from '../domain/affiliation/emptied-parents'
 import { intersectIntervals } from '../domain/affiliation/interval-edit';
 import { deleteVertex, type FeatureEditResult } from '../domain/editing/index';
 import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/index';
-import { FEATURE_KIND, featureDisplayName, type Feature } from '../domain/feature';
+import { FEATURE_KIND, featureDisplayName, referencedVertexIds, type Feature } from '../domain/feature';
 import { existenceIntervals } from '../domain/hierarchy/existence';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
@@ -295,33 +295,19 @@ export function buildVertexDeletePlan(
   };
 }
 
-/** The selected vertex ids in the feature's own reference order (deterministic). */
+/**
+ * The selected vertex ids in the feature's own reference order (deterministic): the order
+ * {@link referencedVertexIds} cites them (point / line order / leaf rings in order; an aggregate has none).
+ */
 function orderedSelectedVertexIds(
   feature: Feature,
   selected: ReadonlySet<VertexId>,
 ): VertexId[] {
   const out: VertexId[] = [];
-  for (const vertexId of featureVertexOrder(feature)) {
+  for (const vertexId of referencedVertexIds(feature)) {
     if (selected.has(vertexId)) out.push(vertexId);
   }
   return out;
-}
-
-/** Every vertex id the feature references, in a stable order (point/line/leaf). */
-function featureVertexOrder(feature: Feature): VertexId[] {
-  switch (feature.kind) {
-    case FEATURE_KIND.Point:
-      return [feature.vertexId];
-    case FEATURE_KIND.Line:
-      return feature.vertexIds.slice();
-    case FEATURE_KIND.Leaf: {
-      const out: VertexId[] = [];
-      for (const ring of feature.shape.rings) for (const v of ring.vertexIds) out.push(v);
-      return out;
-    }
-    default:
-      return []; // aggregate has no own vertices (FR-35).
-  }
 }
 
 // --- the EditDelete run orchestration (single funnel, 教訓 5.13) --------------

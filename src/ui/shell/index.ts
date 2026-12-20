@@ -141,5 +141,4 @@ export { ZOrder } from './z-order';
 export {
   MIN_WINDOW_WIDTH,
   MIN_WINDOW_HEIGHT,
-  MIN_WINDOW_SIZE,
 } from './window-config';

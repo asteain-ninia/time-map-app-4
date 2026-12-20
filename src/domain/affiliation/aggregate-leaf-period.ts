@@ -22,7 +22,7 @@
 // なる）。純粋。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { normalizeSeries, type AnchorEntry } from '../anchor-series';
+import { effectiveEnd, normalizeSeries, type AnchorEntry } from '../anchor-series';
 import {
   FEATURE_KIND,
   commonOptionalOf,
@@ -46,7 +46,6 @@ import type { TimePoint } from '../time/time-point';
 import { createVertexStore } from '../vertex';
 
 import {
-  effectiveEnd,
   insideAny,
   intersectIntervals,
   splitSeriesAt,

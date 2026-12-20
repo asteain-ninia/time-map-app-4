@@ -45,6 +45,8 @@ import type { SessionStore } from '../state/store';
 
 import { DISCARD_REASON, type DiscardReason } from './DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from './strings';
+import { useProjectDrawing } from './project-drawing';
+import { selectionDisplacesDrawing } from './draft-selection';
 import { useDraftGate } from './useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from './useDraftTimeGate';
 
@@ -80,6 +82,7 @@ export interface DraftSwitchGuardOptions<S> {
   readonly toolId: ToolId;
   /** **確定できる点数**まで来ている下書きを持っているか（聞く価値のある下書き）。 */
   readonly hasCommittableDraft: boolean;
+  readonly drawingIdentity?: object | null | undefined;
   /**
    * 年を動かす前に聞く下書きか。省略すると {@link hasCommittableDraft} と同じ。道具の持ち替えと
    * 違い、**素性を入れている局面でも聞く**ので分けてある ―― 切った形・くり抜く形は打った年の
@@ -149,6 +152,8 @@ export function useDraftSwitchGuard<S>(
   const mode = useStore(store, (s) => s.mode);
   const activeTool = useStore(store, (s) => s.activeTool);
   const armed = mode === EDIT_MODE.Edit && activeTool === toolId;
+
+  useProjectDrawing(store, () => armed && asksOnTimeMove ? options.drawingIdentity ?? null : null);
 
   const [pending, setPending] = useState<DiscardReason | null>(null);
   // 見張りの中から「いま板が出ているか」を読む（effect の閉包は 1 コミット古いことがある）。
@@ -232,8 +237,18 @@ export function useDraftSwitchGuard<S>(
       return;
     }
     prevArmedRef.current = armed;
-    if (armed) armRef.current();
-    else disarmRef.current();
+    if (armed) {
+      armRef.current();
+    } else {
+      // 確認なしで別の道具へ渡ったときも、消えた点を知らせる。道具を外すだけの場合や
+      // 同じ道具を構え直す途中、確認済みで降りる場合にはここで知らせない。
+      const nextTool = store.getState().activeTool;
+      const lost = draftRef.current.count;
+      if (prev && nextTool !== null && nextTool !== toolId && lost > 0) {
+        discardedRef.current?.(lost);
+      }
+      disarmRef.current();
+    }
     // 鍵は `armed`（道具 × モード）だけを見る。中で読む残りは ref 越しなので、
     // 頂点を打つたびに構え直しが走ることはない。
   }, [armed, loadNonce, store, toolId]);
@@ -243,14 +258,15 @@ export function useDraftSwitchGuard<S>(
     const prev = selectionBaseRef.current;
     if (prev === activeFeature) return;
     if (pendingRef.current !== null) return;
-    if (armed && activeFeature !== null && asksRef.current) {
+    const displaced = selectionDisplacesDrawing(prev, activeFeature);
+    if (armed && displaced && asksRef.current) {
       intentRef.current = { restoreSelection: prev };
       pendingRef.current = DISCARD_REASON.Select;
       setPending(DISCARD_REASON.Select);
       return;
     }
     selectionBaseRef.current = activeFeature;
-    if (!armed || activeFeature === null) return;
+    if (!armed || !displaced) return;
     const lost = draftRef.current.count;
     if (lost === 0) return;
     discardForTimeMoveRef.current();
@@ -297,6 +313,7 @@ export function useDraftSwitchGuard<S>(
   });
 
   useDraftGate(store, (proceed, retainTool, reason) => {
+    if (reason === DISCARD_REASON.Lock && pendingRef.current !== null) return armed;
     if (!armed || !hasCommittableDraft) return false;
     intentRef.current = { switchTool: proceed, retainTool };
     setPending(reason ?? DISCARD_REASON.Tool);

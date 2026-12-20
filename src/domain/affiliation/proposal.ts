@@ -24,6 +24,7 @@ import { createBasicAttributes, createColorInfo, envelopeOfPeriods, type ColorIn
 import {
   FEATURE_KIND,
   createAggregateFeature,
+  newFeatureOptional,
   toShapelessAggregate,
   withChosenParentId,
   featureDisplayName,
@@ -79,9 +80,6 @@ export const AFFILIATION_STATUS = {
   /** 拒否: 機械可読な拒否種別 + 日本語メッセージ。 */
   Rejected: 'rejected',
 } as const;
-
-export type AffiliationStatus =
-  (typeof AFFILIATION_STATUS)[keyof typeof AFFILIATION_STATUS];
 
 /**
  * 所属変更編集案 (不変値)。確定前検証を通った変更の完全な記述。U13 の固定順序
@@ -298,15 +296,13 @@ function buildNewAggregate(
   // 集約地物の childIds は forest 走査では使われない (親子関係は parentId が単一真実源)
   // が、型上の集約地物として childIds を持つ。下位領域はこの後 parentId 張り替えで
   // 接続されるため、初期 childIds は空でよい (検証は forest 由来)。
-  const optional =
-    spec.kindLabel !== undefined && parentId !== undefined
-      ? { kindLabel: spec.kindLabel, parentId }
-      : spec.kindLabel !== undefined
-        ? { kindLabel: spec.kindLabel }
-        : parentId !== undefined
-          ? { parentId }
-          : {};
-  return createAggregateFeature(id, attrs, DEFAULT_AGGREGATE_COLOR, [], optional);
+  return createAggregateFeature(
+    id,
+    attrs,
+    DEFAULT_AGGREGATE_COLOR,
+    [],
+    newFeatureOptional(parentId, spec.kindLabel),
+  );
 }
 
 // --- 編集案の組み立て (公開する主関数 2) -------------------------------------
@@ -340,9 +336,7 @@ export interface BuildProposalOptions {
    *
    * 省略・空文字なら既定名称「<元名> 直轄領」を使う。合成規則そのものは
    * {@link directDomainName} が単一の真実源で、ここは **その override 引数を UI から
-   * ドメインの奥まで通すための口**である (U29 promote は `directDomainNameOverride` で
-   * 既に受け取っていたが、U28 所属変更の経路にだけ口が無く、画面から名前を変えられ
-   * なかった＝増分 7 の中身 4)。
+   * ドメインの奥まで通すための口**である。
    *
    * 1 回の所属変更で直轄領が生まれる形状持ち末端は高々 1 件 (全対象に同一の新親を
    * 与えるため) なので、名前は 1 つで足りる。
@@ -572,7 +566,7 @@ function generateDirectDomains(
 
   const forest = buildForest(features);
 
-  // 採番衝突回避 (教訓 5.37): 既存 feature id + vertex id を予約集合に (promote.ts と同型)。
+  // 採番衝突回避 (教訓 5.37): 既存 feature id + vertex id を予約集合に。
   // ほかの年の id（`reservedIds`）も避ける（B209）。
   const existing = new Set<string>(features.map((f) => f.id));
   for (const v of store.byId.keys()) existing.add(v);

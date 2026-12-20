@@ -1,4 +1,5 @@
-// 画面側の、ディレクトリに属さないファイル（`ring-hierarchy-gate.ts`・`consistency-binding.ts`）の
+// 画面側の、ディレクトリに属さないファイル（`ring-hierarchy-gate.ts`・`consistency-overlap-detector.ts`・
+// `consistency-interval-binding.ts`）の
 // 利用者向けの文（文言の表、開発ガイド §5.99）。`RING_HIERARCHY_GATE_STRINGS` は
 // `ring-hierarchy-gate.ts` に置いていた表を一字一句そのまま移したもので、元のファイルから
 // 同じ名前で再び公開している。この表は何も読み込まない。
@@ -12,6 +13,8 @@ export const RING_HIERARCHY_GATE_STRINGS = {
   where: (featureName: string, atLabel: string): string => `（「${featureName}」の${atLabel}の形）`,
   refusedMove: (phrase: string, where: string): string =>
     `動かした形を確定しませんでした。${phrase}形になるためです${where}。交わらない位置まで動かしてください。`,
+  refusedLineMove: (phrase: string, where: string): string =>
+    `動かした形を確定しませんでした。${phrase}形になるためです${where}。隣の頂点と重ならない位置まで動かしてください。`,
   refusedDeleteOne: (phrase: string, where: string): string =>
     `この頂点を消すと${phrase}ので消せません${where}。頂点は消していません。`,
   refusedDeleteMany: (phrase: string, where: string): string =>
@@ -19,6 +22,8 @@ export const RING_HIERARCHY_GATE_STRINGS = {
   /** 追加・分けるで作る形が壊れるとき（ふつうは、吸着した頂点が後の年に吸着先と一緒に動いた結果）。 */
   refusedCreate: (phrase: string, where: string): string =>
     `この形を確定しませんでした。${phrase}形になるためです${where}。その年に引いている頂点の位置を確かめて、形を変えてください。`,
+  refusedInterval: (phrase: string, where: string): string =>
+    `存続期間を変更しませんでした。${phrase}形になるためです${where}。競合する面の形を確かめてから、もう一度試してください。`,
 } as const;
 
 /** 輪郭の壊れ方ごとの言い方（「〜形になるためです」「〜ので」の〜の部分。`ring-hierarchy-gate.ts`）。 */
@@ -30,6 +35,7 @@ export const RING_BREAK_PHRASE_TEXT = {
   other: '穴・飛び地が外周や別の穴・飛び地と交わる',
   selfCross: '輪郭が自分自身と交わる',
   zeroLengthEdge: '輪郭に長さ 0 の辺ができる',
+  lineZeroLengthEdge: '線に長さ 0 の辺ができる',
 } as const;
 
 /** 名前のない地物を文の中で呼ぶ語（B142）。 */
@@ -50,7 +56,7 @@ export const FEATURE_NAME_TEXT = {
     name.trim() === '' ? unnamed : `「${name}」`,
 } as const;
 
-/** その時刻に見つからない地物を呼ぶ語（「名前のない地物」。`consistency-binding.ts`）。 */
+/** その時刻に見つからない地物を呼ぶ語（「名前のない地物」。`consistency-overlap-detector.ts`）。 */
 export const CONSISTENCY_BINDING_TEXT = {
   unknownFeatureWord: '地物',
   /**
@@ -79,14 +85,15 @@ export const CONSISTENCY_BINDING_TEXT = {
 
 /**
  * 所属変更・結ぶの確定の板が出す、**選んだ上位領域が後の年に居なくなる**予告（B146）。確定すると、
- * 親が居ない年だけ所属を外して最上位にし、再び現れた年から元の所属に戻る。「○年に終わったことに
- * する」の板が下位領域について言う文（`endHereImpactPromoted`・`endHereImpactReappears`）に揃える。
+ * 親の不在中は読む側で最上位にする。複数の地物では後の所属が異なりうるので、親の再出現と
+ * 所属の読み方を分けて言う（B395）。
  */
 export const PARENT_ABSENCE_STRINGS = {
   /** 名前が空の上位領域の呼び方。 */
   unnamedParent: '名前のない上位領域',
-  /** 「上位領域「○○」は○年に終わるので、その年から最上位になります（○年に再び現れ、…）」。 */
-  parentEnds: (parentName: string, endLabel: string, reappearsLabel: string | null): string =>
-    `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${endLabel}に終わるので、その年から最上位になります` +
-    (reappearsLabel === null ? '' : `（${reappearsLabel}に再び現れ、その年から元の所属に戻ります）`),
+  /** 所属変更では、後の記録で別の所属を選んだ地物もいるので、親を指し続ける地物に限って言う（B395）。 */
+  parentEnds: (parentName: string, endLabel: string, reappearsLabel: string | null, retainRecordedParent = false): string =>
+    `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${endLabel}に終わる` +
+    (retainRecordedParent ? 'ので、その年もこの上位領域を指す地物は、最上位になります' : 'ので、その年から最上位になります') +
+    (reappearsLabel === null ? '' : `。${reappearsLabel}に上位領域が再び現れます。その年もこの上位領域を指す地物は、その下位領域になります`),
 } as const;

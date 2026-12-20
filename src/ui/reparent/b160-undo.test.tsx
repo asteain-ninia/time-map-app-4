@@ -10,13 +10,14 @@ import { isTopLevelByUser } from '../../domain/feature';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { PROCESS_STATUS } from '../../domain/consistency/types';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
-import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asRingId, asVertexId } from '../../domain/ids';
 import { checkConsistency } from '../../domain/persistence/consistency';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
-import { createLiveAffiliationBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveAffiliationBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 
 const calendar = getCalendar('gregorian');
@@ -91,6 +92,35 @@ describe('B160: 引き継ぐ確定の取り消し', () => {
     expect(parentAt(undone, 'P', 3400)).toBeNull();
     const redone = result.command.redo(undone).state;
     expect(redone).toEqual(after);
+  });
+
+  it('確定・取り消し・やり直しの結果は、動かした州を書き換えた地物として言い、取り消しは生まれた・消えたを入れ替える', () => {
+    const before = root();
+    const at = y(3200);
+    const built = buildAffiliationProposalForTargets(featuresAt(before, at), [fid('P')], parentExisting(fid('D')), {
+      idState: createIdGeneratorState(0, 0),
+      now: () => 1,
+      vertexStore: verticesAt(before, at),
+    });
+    if (built.status !== 'proposal') throw new Error(built.status);
+    let n = 0;
+    const binding = createLiveAffiliationBinding({
+      getRoot: () => before,
+      nextVertexId: () => asVertexId(`nv-${String((n += 1))}`),
+      nextRingId: () => asRingId(`nr-${String((n += 1))}`),
+    });
+    const result = binding.startProcess(toAffiliationEditProposal(built.proposal, at));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const done = result.command.execute(before);
+    const undone = result.command.undo(done.state);
+    const redone = result.command.redo(undone.state);
+    expect(done.result.survived.has(fid('P'))).toBe(true);
+    expect(done.result.touched.has(fid('P'))).toBe(true);
+    expect(undone.result.created).toEqual(done.result.deleted);
+    expect(undone.result.deleted).toEqual(done.result.created);
+    expect(undone.result.survived).toEqual(done.result.survived);
+    expect(undone.result.touched).toEqual(done.result.touched);
+    expect(redone.result).toEqual(done.result);
   });
 
   it('B184: 「最上位へ」の確定が書く印（確定の年と引き継いだ記録）も、取り消し 1 回で消え、やり直しで戻る', () => {

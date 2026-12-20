@@ -15,6 +15,8 @@ import { describe, expect, it, vi } from 'vitest';
 // FR-20 perf (bughunt #6): spy on the LIVE `featuresAt` lookup so a test can COUNT
 // how many O(histories × anchors) scans the area resolver runs. The real
 // implementation is preserved (delegated to) — only the call count is observed.
+// `featureByIdAt` is ONE `featuresAt` scan inside live-lookup (an internal call the module
+// mock cannot see), so it is counted as one scan too.
 // A holder object survives `vi.mock` hoisting (the factory captures it by reference).
 const featuresAtCalls = { count: 0 };
 vi.mock('../live-lookup', async (importActual) => {
@@ -25,11 +27,16 @@ vi.mock('../live-lookup', async (importActual) => {
       featuresAtCalls.count += 1;
       return actual.featuresAt(...args);
     },
+    featureByIdAt: (...args: Parameters<typeof actual.featureByIdAt>) => {
+      featuresAtCalls.count += 1;
+      return actual.featureByIdAt(...args);
+    },
   };
 });
 
 import { createCommandResult } from '../../domain/command/result';
-import { applyAddProposal, applyEditProposal } from '../../domain/editing/apply-proposal';
+import { applyEditProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../../domain/consistency/index';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import {
@@ -52,7 +59,7 @@ import type { AddSnapshot } from '../../domain/add/index';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
-import type { DomainRoot } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 import { formatAreaKm2 } from '../property/messages';

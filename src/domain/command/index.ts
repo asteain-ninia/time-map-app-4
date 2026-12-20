@@ -18,6 +18,7 @@ export {
   defineCommandKind,
   COMPOSITE_COMMAND_KIND,
   createCompositeCommand,
+  createStateSwapCommand,
   isCompositeCommand,
 } from './command';
 

@@ -39,8 +39,6 @@ export const POINTER_PHASE = {
   VertexDrag: 'vertexDrag',
 } as const;
 
-export type PointerPhase = (typeof POINTER_PHASE)[keyof typeof POINTER_PHASE];
-
 /**
  * Transient interaction state. Every variant carries the press anchor so the
  * release path can decide "moved vs. not moved" from the SAME source the press

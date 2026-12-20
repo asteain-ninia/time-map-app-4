@@ -135,8 +135,6 @@ export const PROCESS_STATUS = {
   Rejected: 'rejected',
 } as const;
 
-export type ProcessStatus = (typeof PROCESS_STATUS)[keyof typeof PROCESS_STATUS];
-
 /** Machine-readable rejection categories (教訓5.26: テスト可能な拒否種別). */
 export const REJECTION_KIND = {
   /** U09 temporal-consistency validation failed. */
@@ -285,9 +283,10 @@ export interface ConsistencyPorts<S, Snapshot> {
    * 重なりの解決で消えるかもしれない制約（自己交差・長さ 0 の辺）。**確定する形**にだけ掛ける:
    * 重なりが検出されなければ確定の前に、重なりがあれば解決のあとの形に（所有者の決定、B127）。
    * 重なりの板の前では止めない。解決で交差が消える形まで板の前で断ると、利用者は解決を選べない。
+   * 第 2 引数は今回の試行で提案を適用した直後の根。解決で増えた傷だけを見る呼び手が使う。
    * 違反があれば断り、記録しない。空または未指定なら通す。
    */
-  readonly checkBeforeCommit?: (finalState: S) => readonly unknown[];
+  readonly checkBeforeCommit?: (finalState: S, trialState: S) => readonly unknown[];
 
   /** U10 — detect terminal-vs-terminal spatial overlaps over the result state (step 3). */
   readonly detectSpatial: (resultState: S) => SpatialCheckResult;

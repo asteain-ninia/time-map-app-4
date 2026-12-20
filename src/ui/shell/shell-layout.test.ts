@@ -228,11 +228,21 @@ describe('シェルの行割り（オプションバーは地図セルの外の�
   });
 
   it('行番号がずれていない（オプションバーは 2 行目、地図の主行は 3 行目）', () => {
-    expect(decl(ruleBody('.app-shell__menubar'), 'grid-row')).toBe('1');
-    expect(decl(ruleBody('.app-shell__optionbar'), 'grid-row')).toBe('2');
-    expect(decl(ruleBody('.app-shell__main'), 'grid-row')).toBe('3');
-    expect(decl(ruleBody('.app-shell__timeline'), 'grid-row')).toBe('4');
-    expect(decl(ruleBody('.app-shell__statusbar'), 'grid-row')).toBe('5');
+    // シェルの行は上からこの順に並ぶ。行を足したり減らしたりしたら、この一覧も
+    // 同じ変更で直すこと（行番号の取り違えは静かに壊れるので、ここは落として知らせる）。
+    const rows = [
+      ['.app-shell__menubar', 'メニューバー'],
+      ['.app-shell__optionbar', 'オプションバー'],
+      ['.app-shell__main', '地図の主行'],
+      ['.app-shell__timeline', '時間軸'],
+      ['.app-shell__statusbar', '状態行'],
+    ] as const;
+    rows.forEach(([selector, label], index) => {
+      expect(
+        decl(ruleBody(selector), 'grid-row'),
+        `${label}（${selector}）は ${index + 1} 行目のはず。シェルの行が増減したなら、この検査の一覧も合わせて直すこと`,
+      ).toBe(String(index + 1));
+    });
   });
 
   it('地図セルの中の入れ子は触っていない（T-3 の取り付け先が生きている）', () => {

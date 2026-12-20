@@ -33,8 +33,8 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { ColorInfo } from '../../domain/attributes';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
-import type { FeatureId } from '../../domain/ids';
-import type { DrillIdPorts, DrillSnapshot } from '../../domain/drill/index';
+import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
+import type { DrillEditProposal } from '../../domain/drill/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { buildDrillPrimitives, type DrillStyle } from '../../render/drill-batch';
@@ -103,7 +103,7 @@ export interface DrillToolControllerProps<S> {
   /** U27→U13 process-start adapter (host-bound; createLiveDrillBinding). */
   readonly startProcess: StartDrillProcess<S>;
   /** Injected id minting (NFR 5.8; shared minter so ids never collide). */
-  readonly ids: DrillIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /** 元の頂点を新しくできた地物が使い回してよいかの判定（確定の時点で作る。省略時は常に使い回す）。 */
   readonly reusableVertex?: () => VertexReuseCheck;
   /** Resolve a clicked feature id → domain Feature (LEAF gate is in the hook). */
@@ -122,11 +122,11 @@ export interface DrillToolControllerProps<S> {
   readonly mapCameraInput?: MapCameraInput | undefined;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection. */
   readonly onCommitted?:
-    | ((result: ProcessResult<S>, snapshot: DrillSnapshot) => void)
+    | ((result: ProcessResult<S>, snapshot: DrillEditProposal) => void)
     | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<DrillSnapshot>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<DrillEditProposal>) => void)
     | undefined;
   /**
    * Report whether a drill session is in progress (教訓 c1e5534). The host raises the
@@ -135,7 +135,7 @@ export interface DrillToolControllerProps<S> {
    * cannot hit the target末端 face while the region draft / property form (H1) is up.
    * Fires `true` whenever the flow is past Idle, `false` on return to Idle.
    */
-  readonly onDrawingChange?: ((drawing: boolean) => void) | undefined;
+  readonly onDrawingChange?: ((drawing: boolean, target?: FeatureId) => void) | undefined;
   /**
    * **本物のモーダルが開いた／閉じた**ことを報せる口（増分 5 の手直し A4 / GPT #5）。
    *
@@ -319,6 +319,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     toolId: TOOL_ID.EditDrill,
     // 面をくり抜く形は **3 点で確定できる**（`useDrillTool` の `canConfirm` と同じ一線）。
     hasCommittableDraft: drillDraftPoints >= 3,
+    drawingIdentity: drill.region,
     // 素性を入れている局面の形も打った年のもの。年を動かすときは聞く（`asksOnTimeMove` の注記）。
     asksOnTimeMove: drillDraftPoints >= 3 || drill.flow === DRILL_FLOW.EnteringProperties,
     vertexCount: drillDraftPoints,
@@ -531,7 +532,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     // 追加の道具は増分 3 の手直し D3 で既に「待機中は止めない」へ直っている。ここは
     // 手順のある道具に同じ形を入れる ―― **対象を掴んでいるあいだだけ**道具のもの。
     const active = drill.flow !== DRILL_FLOW.Idle && drill.targetId !== null;
-    onDrawingChange(active);
+    onDrawingChange(active, active ? drill.targetId ?? undefined : undefined);
     // On unmount clear the flag so a torn-down controller never leaves the dispatcher
     // suspended (教訓 5.2 全経路で破棄).
     return () => onDrawingChange(false);
@@ -600,7 +601,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       showParent: false,
       onChooseParent: NOOP_CHOOSE_PARENT,
       // **戻り値は丸ごと渡す**（種別ラベルを黙って落とさない ―― 過去に同じ取りこぼしが
-      // あった）。`AddProperties` は `drill.save` が受ける形と同じ 3 つ組である。
+      // あった）。`NewFeatureProperties` は `drill.save` が受ける形と同じ 3 つ組である。
       onSave: runDrillSave,
       onCancel: drillCancel,
       onDirtyChange: onPropertiesDirtyChange,

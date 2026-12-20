@@ -31,11 +31,10 @@
 // 純粋。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import type { AnchorEntry } from '../anchor-series';
+import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import {
   featureDisplayName,
   FEATURE_KIND,
-  isDirectDomainLeaf,
   pruneVertexStore,
   type Feature,
   type LeafFeature,
@@ -43,13 +42,17 @@ import {
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { directDomainToReuse, splitHistoryAt, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
+import { featureRecordAtIn } from '../editing/containing-history';
 import { promoteFeature } from '../promotion/promote';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
+import { canonicalFeature } from './absorb-repeated-anchors';
 import {
-  effectiveEnd,
+  boundariesOf,
+  changedHistories,
+  directDomainIntervalsOf,
   insideAny,
   intersectIntervals,
   mergeIntervals,
@@ -75,19 +78,6 @@ export type LeafParentSettleResult =
     };
 
 const NO_FEATURE_IDS: ReadonlySet<FeatureId> = new Set();
-
-/** 編集で入れ替わった・増えた・消えた系列（参照で比べる。編集が触らなかった系列は同じ参照のまま返る）。 */
-function changedHistories(
-  before: readonly FeatureHistory[],
-  after: readonly FeatureHistory[],
-): readonly FeatureHistory[] {
-  const beforeById = new Map(before.map((h) => [h.featureId, h]));
-  const afterById = new Map(after.map((h) => [h.featureId, h]));
-  const out: FeatureHistory[] = [];
-  for (const h of after) if (beforeById.get(h.featureId) !== h) out.push(h);
-  for (const h of before) if (afterById.get(h.featureId) !== h) out.push(h);
-  return out;
-}
 
 /**
  * 見る上位領域の候補: 入れ替わった系列の持ち主と、その系列の記録が所属に書く地物。この形ができるのは、上位領域の記録か、
@@ -157,25 +147,6 @@ function newlyLeafWithChildren(
   return out;
 }
 
-/** 直轄領 `ddId`（自分の系列を持つ）が、`parentId` の直轄領として記録を持つ区間。 */
-function directDomainIntervals(
-  histories: readonly FeatureHistory[],
-  ddId: FeatureId,
-  parentId: FeatureId,
-  calendar: Calendar,
-): readonly TimeInterval[] {
-  const own = histories.find((h) => h.featureId === ddId);
-  if (own === undefined) return [];
-  const out: TimeInterval[] = [];
-  own.series.entries.forEach((entry, i) => {
-    if (!entry.anchor.snapshot.features.some((f) => f.id === ddId && isDirectDomainLeaf(f) && f.parentId === parentId)) return;
-    const end = effectiveEnd(own.series.entries, i, calendar);
-    if (end !== null && compare(entry.start, end, calendar) >= 0) return;
-    out.push({ start: entry.start, end });
-  });
-  return mergeIntervals(out, calendar);
-}
-
 /**
  * 上位領域 `parentId` の、区間 `kept` の中の末端地物の記録を、集約地物の記録にする（区間の端で割る）。下位領域の一覧は、
  * 年ごとの実際の所属に揃える（`syncAggregateChildIds`。下位領域の出入りする年で割る）。直轄領の記録はそのまま使う。
@@ -197,8 +168,7 @@ function promoteParentWithin(
   if (own === undefined) return histories;
   const isLeafHere = (entry: AnchorEntry): boolean =>
     entry.anchor.snapshot.features.some((f) => f.id === parentId && f.kind === FEATURE_KIND.Leaf);
-  const times = kept.flatMap((iv) => (iv.end === null ? [iv.start] : [iv.start, iv.end]));
-  const split = splitHistoryAt(own, times, calendar, isLeafHere);
+  const split = splitHistoryAt(own, boundariesOf(kept), calendar, isLeafHere);
   let changed = false;
   const entries = split.series.entries.map((entry) => {
     const self = entry.anchor.snapshot.features.find((f): f is LeafFeature => f.id === parentId && f.kind === FEATURE_KIND.Leaf);
@@ -218,19 +188,7 @@ function promoteParentWithin(
 
 /** 地物の中身を比べる文字列（下位領域の一覧は並びに依らない。欄の並びにも依らない）。 */
 function contentKey(feature: Feature): string {
-  const canonical = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(canonical);
-    if (value !== null && typeof value === 'object') {
-      return Object.fromEntries(
-        Object.keys(value)
-          .sort()
-          .map((k) => [k, canonical((value as Record<string, unknown>)[k])]),
-      );
-    }
-    return value;
-  };
-  const sorted = feature.kind === FEATURE_KIND.Aggregate ? { ...feature, childIds: [...feature.childIds].map(String).sort() } : feature;
-  return JSON.stringify(canonical(sorted));
+  return JSON.stringify(canonicalFeature(feature));
 }
 
 /**
@@ -267,26 +225,6 @@ function movedAnchorDuplicatingSplit(
   return undefined;
 }
 
-/** `at` の年に効いている `featureId` の記録（自分の系列から引く）。 */
-function recordAt(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  at: TimePoint,
-  calendar: Calendar,
-): Feature | undefined {
-  const own = histories.find((h) => h.featureId === featureId);
-  if (own === undefined) return undefined;
-  const entries = own.series.entries;
-  for (let i = entries.length - 1; i >= 0; i -= 1) {
-    const e = entries[i]!;
-    if (compare(e.start, at, calendar) > 0) continue;
-    const end = effectiveEnd(entries, i, calendar);
-    if (end !== null && compare(at, end, calendar) >= 0) return undefined;
-    return e.anchor.snapshot.features.find((f) => f.id === featureId);
-  }
-  return undefined;
-}
-
 /**
  * 存続期間の編集の結果 `after`（編集の前は `before`）で、新しく「下位領域を持つ末端地物」になった上位領域を、集約地物 ＋
  * 直轄領に作り替える（先頭の注記）。何も無ければ `after` をそのまま返す。`avoidIds` は採番で避ける、記録には無い id
@@ -316,8 +254,8 @@ export function settleLeafParentsAfterIntervalEdit(
         : intersectIntervals(
             within,
             intersectIntervals(
-              directDomainIntervals(before, reused, parentId, calendar),
-              directDomainIntervals(histories, reused, parentId, calendar),
+              directDomainIntervalsOf(before, reused, parentId, calendar),
+              directDomainIntervalsOf(histories, reused, parentId, calendar),
               calendar,
             ),
             calendar,
@@ -349,7 +287,7 @@ export function settleLeafParentsAfterIntervalEdit(
   const left = newlyLeafWithChildren(was, histories, candidates, calendar);
   for (const [parentId, intervals] of left) {
     const at = intervals[0]!.start;
-    const record = recordAt(histories, parentId, at, calendar);
+    const record = featureRecordAtIn(histories, parentId, at, calendar);
     return {
       ok: false,
       reason: {

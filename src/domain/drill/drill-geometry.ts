@@ -36,17 +36,15 @@ import {
   intersection,
   isMultiPolygonEmpty,
   isOk,
-  pointInPolygon,
+  locatePointInMultiPolygon,
   quantizeCoordinate,
   POINT_LOCATION,
-  type PointLocation,
   ringSelfIntersects,
   type GeoMultiPolygon,
-  type GeoPolygon,
 } from '../geometry/index';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
-import { computeEdgeCuts, type EdgeCutPoint } from '../knife/split-geometry';
+import { computeEdgeCuts, everyOuterRingHasMinVertices, type EdgeCutPoint } from '../knife/split-geometry';
 import { type VertexStore } from '../vertex';
 
 // ---------------------------------------------------------------------------
@@ -93,9 +91,6 @@ export const DRILL_CHECK_STATUS = {
   Drillable: 'drillable',
   NotDrillable: 'not-drillable',
 } as const;
-
-export type DrillCheckStatus =
-  (typeof DRILL_CHECK_STATUS)[keyof typeof DRILL_CHECK_STATUS];
 
 /**
  * The geometric result of a successful穴あけ (spec §成果物). Carries:
@@ -164,20 +159,6 @@ function regionContainedInTarget(
     if (locatePointInMultiPolygon(mid, targetMp) === POINT_LOCATION.Inside) return true;
   }
   return false;
-}
-
-/** Classify a point against a whole multi-polygon: Inside on any piece wins, then Boundary. */
-function locatePointInMultiPolygon(
-  p: WorldCoordinate,
-  mp: GeoMultiPolygon,
-): PointLocation {
-  let sawBoundary = false;
-  for (const poly of mp as readonly GeoPolygon[]) {
-    const loc = pointInPolygon(p, poly);
-    if (loc === POINT_LOCATION.Inside) return POINT_LOCATION.Inside;
-    if (loc === POINT_LOCATION.Boundary) sawBoundary = true;
-  }
-  return sawBoundary ? POINT_LOCATION.Boundary : POINT_LOCATION.Outside;
 }
 
 // ---------------------------------------------------------------------------
@@ -305,32 +286,4 @@ export function checkDrillable(
   const edgeCuts = computeEdgeCuts(leaf, store, [holedOriginal, newRegion], refLon);
 
   return { status: DRILL_CHECK_STATUS.Drillable, holedOriginal, newRegion, edgeCuts };
-}
-
-/** Every polygon piece's outer ring (index 0) must have ≥3 vertices (FR-45). */
-function everyOuterRingHasMinVertices(mp: GeoMultiPolygon): boolean {
-  for (const poly of mp) {
-    const outer = poly[0];
-    if (outer === undefined || outer.length < MIN_REGION_VERTICES) return false;
-  }
-  return true;
-}
-
-/**
- * Execute the drill, re-running the same validation (教訓5.26: コマンド確定前にも同じ
- * ドメインサービスで再検証) and returning the holed-original + carved-region geometry,
- * or `undefined` when (re)validation fails — the caller treats undefined as "do not
- * commit" and surfaces the message from a fresh {@link checkDrillable}.
- *
- * This is intentionally a thin re-validation wrapper so the geometry computation
- * has ONE code path the proposal assembler and any direct caller both run through.
- */
-export function executeDrill(
-  target: Feature,
-  store: VertexStore,
-  region: readonly WorldCoordinate[],
-): DrillGeometry | undefined {
-  const check = checkDrillable(target, store, region);
-  if (check.status !== DRILL_CHECK_STATUS.Drillable) return undefined;
-  return { holedOriginal: check.holedOriginal, newRegion: check.newRegion, edgeCuts: check.edgeCuts };
 }

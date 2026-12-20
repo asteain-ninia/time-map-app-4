@@ -5,7 +5,7 @@
 // 辺の途中に乗る（T 字）。後でもう片方のその頂点を動かすと、削除した側は付いて来ず、隙間ができた。一直線上の途中の
 // 頂点は形を作っていないので、全部の面情報から消しても、どの面情報の形も変わらない。
 //
-// 消す範囲は辺に頂点を足す確定（`apply-proposal.ts` の `applyEdgeInsertToHistories`）と対になる形にする:
+// 消す範囲は辺に頂点を足す確定（`shared-edge-insert.ts` の `applyEdgeInsertToHistories`）と対になる形にする:
 //   - 削除の年 T に効いている記録（無ければ T に錨を立てる）と、T より後ろの錨を見る。前の年の記録には頂点が残る（利用者が
 //     自分でした削除は、まっすぐな所の頂点も角と同じに、見ている年から効く。所有者の答え 2026-12-13）。選んだ面情報の
 //     後ろの錨も含む（頂点の削除そのものは T の錨しか書き換えない。後ろの錨に頂点が残ると、隣から消した年に T 字になる）。
@@ -19,14 +19,14 @@
 // （ほかの面情報には角）や、選んだ面情報で角の頂点は、今のまま選んだ面情報からだけ消す。純粋。
 
 import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
-import { applyPastEdit, resolveAt, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import { FEATURE_KIND, withLeafShape, type Feature, type LeafFeature } from '../feature';
+import { applyPastEdit, effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { FEATURE_KIND, referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import { samePointAcrossSeam } from '../geo/seam';
 import type { FeatureId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
-import { effectiveStateAt, entryEffectiveEnd } from '../promotion/materialize-over-time';
-import { RING_KIND, createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
+import { effectiveStateAt } from '../promotion/materialize-over-time';
+import { createShape, withRingVertexIds } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -73,12 +73,6 @@ function roleInFeatures(features: readonly Feature[], v: VertexId, store: Vertex
     if (r === 'mid') role = 'mid';
   }
   return role;
-}
-
-function withRingVertexIds(ring: Ring, vertexIds: readonly VertexId[]): Ring {
-  return ring.kind === RING_KIND.Hole
-    ? createHoleRing(ring.id, vertexIds, ring.parentRingId)
-    : createTerritoryRing(ring.id, vertexIds, ring.parentRingId);
 }
 
 /** 面情報の輪から頂点 `v` を外す（引いていなければ同じ値）。 */
@@ -131,12 +125,7 @@ function dropFromSnapshot(snapshot: AnchorSnapshot, vertexIds: readonly VertexId
   }
   if (!changed) return null;
   // 誰も引かなくなった頂点の体は落とす（残すと、隣が動かした後に古い座標の体が残る。B204）。
-  const cited = new Set<VertexId>();
-  for (const f of features) {
-    if (f.kind === FEATURE_KIND.Leaf) for (const r of f.shape.rings) for (const id of r.vertexIds) cited.add(id);
-    else if (f.kind === FEATURE_KIND.Line) for (const id of f.vertexIds) cited.add(id);
-    else if (f.kind === FEATURE_KIND.Point) cited.add(f.vertexId);
-  }
+  const cited = new Set<VertexId>(features.flatMap((f) => referencedVertexIds(f)));
   const removed = new Set(vertexIds.filter((v) => !cited.has(v)));
   const store =
     removed.size === 0
@@ -190,7 +179,7 @@ function laterDropKeys(
       if (body === undefined) return;
       const role = roleInFeatures(features, v, vertices);
       if (role === 'absent') return;
-      const end = entryEffectiveEnd(series.entries, e, calendar);
+      const end = effectiveEnd(series.entries, e, calendar);
       const span: Span = { key: entryKey(featureId, entry.start), start: entry.start, end };
       if (compare(entry.start, at, calendar) > 0) {
         if (!samePointAcrossSeam(body.coordinate, vertex.coordinate)) {

@@ -6,9 +6,7 @@
 
 export {
   PARENT_DECISION,
-  type ParentDecisionKind,
   CREATE_TERMINAL,
-  type CreateTerminalKind,
   type NewAggregateSpec,
   type ParentDecision,
   parentExisting,
@@ -30,7 +28,6 @@ export {
 
 export {
   AFFILIATION_STATUS,
-  type AffiliationStatus,
   type AffiliationProposal,
   type AffiliationRejected,
   type ProposalResult,
@@ -53,13 +50,6 @@ export {
   type MovedTargetPlan,
   planMovedTargets,
 } from './moved-targets';
-
-export {
-  type AffiliationState,
-  AFFILIATION_COMMAND_KIND,
-  AFFILIATION_COMMAND_LABEL,
-  createAffiliationCommand,
-} from './command';
 
 export {
   MSG_AFFILIATION_SAME,

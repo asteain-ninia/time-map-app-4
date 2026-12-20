@@ -33,8 +33,6 @@ export const MERGE_STRINGS = {
 /** 結ぶ道具の段数（設計書 §C.4 の「手順 n/m」の m）。1 = 地物を選ぶ / 2 = まとめ方を選ぶ。 */
 export const MERGE_STEP_COUNT = 2;
 
-export type MergeStringKey = keyof typeof MERGE_STRINGS;
-
 // --- FR-52 結合オプションダイアログ (上位領域・プロパティ選択) の文言 -----------
 //
 // All dialog copy lives here so the options modal never embeds bare literals
@@ -99,8 +97,6 @@ export const MERGE_OPTIONS_STRINGS = {
    */
   cancel: '選び直す',
 } as const;
-
-export type MergeOptionsStringKey = keyof typeof MERGE_OPTIONS_STRINGS;
 
 /** 結合のダイアログの文を組むときのつなぎ。 */
 export const MERGE_OPTIONS_TEXT = {

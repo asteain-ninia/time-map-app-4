@@ -26,7 +26,8 @@ import { describe, it } from 'vitest';
 
 import { expect } from '../../test-support/fast-expect';
 
-import { applyEditProposal, applyAddProposal } from '../editing/apply-proposal';
+import { applyEditProposal } from '../editing/apply-proposal';
+import { applyAddProposal } from '../editing/apply-add-proposal';
 import { createEditProposal } from '../consistency/types';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
@@ -44,7 +45,6 @@ import type { DomainProject } from '../persistence/serialize';
 import {
   buildReverseIndex,
   createSharedVertexState,
-  isSharedVertex,
   type ContainerEntry,
 } from '../shared-vertex';
 
@@ -174,7 +174,6 @@ describe('snap-to-share apply (bughunt regression)', () => {
       { container: { kind: 'ring', featureId: bAfter.id, ringId: bAfter.shape.rings[0]!.id }, vertexIds: leafVertexIds(bAfter) },
     ];
     const sv = createSharedVertexState(createVertexStore([]), containers);
-    expect(isSharedVertex(sv, asVertexId('b0'))).toBe(true);
     const refs = buildReverseIndex(sv).get(asVertexId('b0')) ?? [];
     expect(refs.length).toBe(2);
   });
@@ -278,7 +277,7 @@ describe('snap-to-share apply (bughunt regression)', () => {
           { container: { kind: 'ring', featureId: aAfter.id, ringId: aAfter.shape.rings[0]!.id }, vertexIds: leafVertexIds(aAfter) },
           { container: { kind: 'ring', featureId: bAfter.id, ringId: bAfter.shape.rings[0]!.id }, vertexIds: leafVertexIds(bAfter) },
         ]);
-        expect(isSharedVertex(sv, target)).toBe(true);
+        expect(buildReverseIndex(sv).get(target)?.length ?? 0).toBeGreaterThanOrEqual(2);
         // A's own anchor store has no dangling reference: every cited id resolves.
         const aH = next.histories.find((h) => h.featureId === a.feature.id)!;
         const aR = resolveAt(aH.series, T, calendar);

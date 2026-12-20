@@ -57,8 +57,8 @@ import {
   createLiveKnifeBinding,
   createLiveShapeEditBinding,
   createVertexDeleteBinding,
-  type DomainRoot,
 } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { buildVertexDeletePlan } from './vertex-delete';
@@ -1030,6 +1030,46 @@ describe('B368 S3 — 経路 4 の前の年の錨（S3 の審査の低い指摘 
     expect(s.idAt(700, 'K', 10, 2)).toBe(corner);
     expect(s.idAt(200, 'K', 10, 2)).toBe(corner);
     expect(s.seams()).toEqual([]);
+  });
+});
+
+describe('B368 S6 — B320: 年をさかのぼって分割したときの共有境', () => {
+  it.each(['backdated', 'chronological', 'e-only'] as const)('%s', (order) => {
+    const s = new Session([
+      history([[1000, box('A', 0, 10, 0, 10)], [2500, box('A', 0, 10, 0, 10, undefined, 'A 改')]]),
+      history([[1000, box('B', 10, 20, 0, 10)]]),
+      history([[1000, box('C', 20, 30, 0, 10)]]),
+      history([[1000, box('D', 0, 10, 10, 20)]]),
+      history([[1000, box('E', 10, 20, 10, 20)]]),
+      history([[1000, box('F', 20, 30, 10, 20)]]),
+    ]);
+    s.moveVertex(3500, 'E', 'g10_20', c(10, 20.5));
+    expect(s.reloadIssues()).toEqual([]);
+    const splitA = () => s.split(3000, 'A', [c(5.37, -5), c(5.37, 15)], 1);
+    if (order === 'backdated') splitA();
+    const prior = new Set(s.root.histories.map(h => h.featureId));
+    s.split(2500, 'E', [c(15.37, 5), c(15.37, 25)]);
+    const [ePiece] = s.root.histories.filter(h => !prior.has(h.featureId));
+    expect(ePiece).toBeDefined();
+    if (order === 'chronological') splitA();
+
+    const at = Y(3000);
+    const vertices = verticesAt(s.root, at);
+    const atPoint = (featureId: FeatureId, lon: number, lat: number) => {
+      const leaf = featuresAt(s.root, at).find(f => f.id === featureId);
+      if (leaf?.kind !== 'leaf') throw new Error(String(featureId));
+      return leaf.shape.rings.flatMap(ring => ring.vertexIds.filter(id => {
+        const point = getVertex(vertices, id)?.coordinate;
+        return point?.lon === lon && point.lat === lat;
+      }));
+    };
+    const corner = atPoint(asFeatureId('D'), 10, 10);
+    const cut = atPoint(ePiece!.featureId, 15.37, 10);
+    expect(corner).toHaveLength(1);
+    expect(cut).toHaveLength(1);
+    expect.soft(atPoint(ePiece!.featureId, 10, 10), 'D と E の片は同じ角を引く').toEqual(corner);
+    expect.soft(atPoint(asFeatureId('B'), 15.37, 10), 'B の辺にも E の切り口が入る').toEqual(cut);
+    expect(s.reloadIssues()).toEqual([]);
   });
 });
 

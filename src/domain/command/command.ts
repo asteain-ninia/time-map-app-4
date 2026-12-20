@@ -11,7 +11,7 @@
 // リスク R4) — never a deep copy of the whole state.
 
 import type { CommandResult } from './result';
-import { mergeCommandResults } from './result';
+import { createCommandResult, mergeCommandResults } from './result';
 
 /**
  * The outcome of applying / reverting a command: the new domain state plus the
@@ -117,6 +117,38 @@ export function createCompositeCommand<S>(
       return { state: current, result: mergeCommandResults(results) };
     },
   };
+}
+
+/**
+ * 状態を丸ごと入れ替える 1 手の命令（確定の前の状態 `baseline` と確定後の状態 `finalState` を覚えておく）。
+ * execute と redo は確定後の状態と正方向の結果を、undo は確定の前の状態と逆方向の結果を返し、渡された状態は
+ * 読まない（状態は不変なので、覚えた値を返すだけで決まった再生になる。教訓 5.20）。合成命令で包んで、取り消しの
+ * 分けられない 1 手にする（FR-73 / FR-94）。
+ *
+ * 逆方向の結果は正方向から作る: 生まれた地物は消え、消えた地物は戻る（`created` と `deleted` を入れ替える）。
+ * 生き残りと通知の集合（`touched`）は正方向と同じで、確定・取り消し・やり直しが同じ要素を通知する（教訓 5.23）。
+ */
+export function createStateSwapCommand<S>(
+  kind: CommandKind,
+  label: string,
+  baseline: S,
+  finalState: S,
+  forward: CommandResult,
+): Command<S> {
+  const backward = createCommandResult({
+    created: forward.deleted,
+    survived: forward.survived,
+    deleted: forward.created,
+    touched: forward.touched,
+  });
+  const swap: Command<S> = {
+    kind,
+    label,
+    execute: () => ({ state: finalState, result: forward }),
+    undo: () => ({ state: baseline, result: backward }),
+    redo: () => ({ state: finalState, result: forward }),
+  };
+  return createCompositeCommand(label, [swap]);
 }
 
 /** True when the command is a composite (single indivisible undo unit). */

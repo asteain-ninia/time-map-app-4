@@ -18,11 +18,11 @@ import { buildAffiliationProposalForTargets } from '../../domain/affiliation/pro
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
-import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createLeafFeature, createPointFeature, isDirectDomainLeaf, type Feature } from '../../domain/feature';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
 import { createIdGeneratorState } from '../../domain/id-generator';
-import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
+import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
   allowedMergeParentCandidates,
   buildMergeProposal,
@@ -30,11 +30,10 @@ import {
   propertyInherit,
   MERGE_STATUS,
   toMergeEditProposal,
-  type MergeIdPorts,
   type MergeLaterAnchors,
 } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
-import { MSG_MERGE_COMMAND_LABEL } from '../../domain/merge/messages';
+import { MSG_MERGE_OPERATION_NAME } from '../../domain/merge/messages';
 import { AffiliationDirectDomainError } from '../../domain/affiliation/direct-domain-refusal';
 import {
   MSG_AFFILIATION_DIRECT_DOMAIN,
@@ -57,7 +56,8 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
 import { createCoordinate } from '../../domain/coordinate';
-import { createLiveAffiliationBinding, createLiveMergeBinding, rejectionOfThrow, type DomainRoot } from '../consistency-binding';
+import { createLiveAffiliationBinding, createLiveMergeBinding, rejectionOfThrow } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { REPARENT_STRINGS } from '../reparent/strings';
 
@@ -139,7 +139,7 @@ function inconsistenciesOf(root: DomainProject): unknown[] {
     .inconsistencies.map((i) => [i.detail, i.featureIds.map(String), i.atTime?.year]);
 }
 
-function idPorts(): MergeIdPorts {
+function idPorts(): ShapeToolIdPorts {
   let n = 0;
   return {
     nextFeatureId: () => asFeatureId(`RES${String((n += 1))}`),
@@ -305,8 +305,8 @@ describe('B249: 合体の結果地物の上位領域に末端地物を選ぶと�
   });
 
   it('置き場から直轄領を作れずに断るときは、「結合を確定しませんでした」と言う（所属変更の文の操作の名前だけを変える）', () => {
-    const refusal = rejectionOfThrow(new AffiliationDirectDomainError(fid('P'), 'P', Y(3000), 'add-up', undefined, MSG_MERGE_COMMAND_LABEL));
-    expect(refusal.message).toBe(msgAffiliationLaterDirectDomain('3000年', 'P', MSG_MERGE_COMMAND_LABEL));
+    const refusal = rejectionOfThrow(new AffiliationDirectDomainError(fid('P'), 'P', Y(3000), 'add-up', undefined, MSG_MERGE_OPERATION_NAME));
+    expect(refusal.message).toBe(msgAffiliationLaterDirectDomain('3000年', 'P', MSG_MERGE_OPERATION_NAME));
     expect(refusal.message).toContain('結合を確定しませんでした');
   });
 });

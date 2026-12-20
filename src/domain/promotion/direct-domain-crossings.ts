@@ -33,7 +33,7 @@
 // 動かしたとき下位領域の境まで付いてくる）。採番した頂点は 1 つの座標しか持たない（前の区間の交点を同じ座標でだけ
 // 使い回す。`promote.ts` の `earlierMinted`）。
 
-import { insertVertexIntoAreaEdge } from '../editing/apply-proposal';
+import { insertVertexIntoAreaEdge } from '../editing/shared-edge-insert';
 import { breaksRingHierarchy } from '../editing/edge-insert-guards';
 import { FEATURE_KIND, type Feature } from '../feature';
 import { buildForest, descendantIds } from '../hierarchy/forest';
@@ -41,12 +41,12 @@ import { idToString, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import type { Ring } from '../ring';
 import type { Calendar } from '../time/calendar';
-import { compare } from '../time/normalized';
+import { sortUniqueTimes } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
 
 import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
-import { midEdgeIndexOnRing } from './mid-edge-contact';
+import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**
  * 2 人目の削りで直轄領が引かなくなった頂点（体は削る前の直轄領の錨から）と、それを入れる先の新しい面。
@@ -56,9 +56,6 @@ export interface ReleasedVertices {
   readonly vertices: readonly Vertex[];
   readonly into: FeatureId;
 }
-
-/** 緯度の幅で輪を飛ばすときの余裕（辺の途中の判定の許容より十分に大きい）。 */
-const LAT_MARGIN_DEG = 1e-6;
 
 /**
  * 直轄領 `directDomainId` の組み立てで新しく採番した頂点 `minted` のうち、ほかの面情報の辺の途中に乗るものを、
@@ -122,8 +119,7 @@ function insertionTimes(
       if (crosses) times.push(entry.start);
     }
   }
-  times.sort((a, b) => compare(a, b, calendar));
-  return times.filter((t, i) => i === 0 || compare(times[i - 1]!, t, calendar) !== 0);
+  return sortUniqueTimes(times, calendar);
 }
 
 /** 輪の辺のどれかの途中に、`crossings` のどれかが乗るか。緯度の幅の外の交点は辺を調べない。 */
@@ -154,7 +150,7 @@ interface Crossing {
 
 /**
  * 年 `t` に効いている直轄領が引く交点のうち、その年のほかの面情報の辺の途中に乗るものを、1 つずつ入れる。
- * 同じ辺に交点が 2 つ乗ることがあるので、1 つ入れるたびに探し直す（`ui/consistency-binding.ts` の
+ * 同じ辺に交点が 2 つ乗ることがあるので、1 つ入れるたびに探し直す（`ui/consistency-resolution.ts` の
  * `shareTrimmedCorners` と同じ回し方）。入れても何も変わらない・領土リングを壊す組は、もう試さない。
  */
 function shareAt(

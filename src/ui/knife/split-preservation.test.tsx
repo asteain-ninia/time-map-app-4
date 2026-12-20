@@ -22,7 +22,7 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createLeafFeature, FEATURE_KIND, type Feature, type LeafFeature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { intersection, isOk, type GeoMultiPolygon } from '../../domain/geometry/index';
@@ -41,7 +41,8 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, getVertex, type Vertex } from '../../domain/vertex';
 
-import { createLiveKnifeBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveKnifeBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */

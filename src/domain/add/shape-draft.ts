@@ -12,8 +12,8 @@
 
 import type { WorldCoordinate } from '../coordinate';
 import { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
-import { ringIsCollinear } from '../geometry/invariants';
-import { ringSelfIntersects } from '../geometry/predicates';
+import { ringIsCollinear, ringSelfIntersects } from '../geometry/predicates';
+import { isOnQuantizeGrid, quantizeCoordinate } from '../geometry/quantize';
 import type { GeoRing } from '../geometry/types';
 
 import {
@@ -144,6 +144,19 @@ function toGeoRing(vertices: readonly PlacedVertex[]): GeoRing {
 }
 
 /**
+ * 面積を囲めない形（全部の点が一直線）か。判定は `ringIsCollinear` の 1 本で、ここは渡す座標を整えるだけ。
+ *
+ * 目盛りの上かどうかは **保存される座標**（吸着した点は吸着先の座標）で決める。地図を 1 周送って
+ * 描くと、吸着した点の置いた座標は「保存の経度 + 360」になり、足し算の丸めで目盛りから外れることが
+ * ある。だから保存の座標が全部目盛りの上なら、置いた座標を目盛りへ寄せてから渡す。吸着先が目盛りの外に
+ * ある古い頂点なら、保存時もその座標を使うので実座標のまま渡す。経度は作図中の連続した周のまま扱う。
+ */
+function faceHasNoArea(vertices: readonly PlacedVertex[], ring: GeoRing): boolean {
+  const onGrid = vertices.every((v) => isOnQuantizeGrid(v.sharedVertexCoordinate ?? v.coordinate));
+  return ringIsCollinear(onGrid ? ring.map((p) => quantizeCoordinate(p)) : ring);
+}
+
+/**
  * Validate & construct a {@link ShapeDraft} from a session's placed vertices
  * (spec §形状確定). Rules (FR-76 / FR-25):
  *   - point: exactly the (single) placed vertex; a point can never be "too few"
@@ -168,10 +181,10 @@ export function confirmShape(session: AddSession): ConfirmResult {
 
   if (session.tool === ADD_TOOL_KIND.Face) {
     const ring = toGeoRing(session.vertices);
-    // **一直線を先に見分ける**（D7）。一直線に並んだ 3 点は自己交差ではないので、
+    // **一直線を先に見分ける**（D7）。一直線に並んだ点は自己交差ではないので、
     // 順番を逆にすると「交差しない形にしてください」という的外れな案内になる
     // （自己交差の判定は一直線も「交差」と答えるため）。
-    if (ringIsCollinear(ring)) {
+    if (faceHasNoArea(session.vertices, ring)) {
       return {
         status: CONFIRM_STATUS.Rejected,
         rejection: { kind: SHAPE_REJECT.NoArea },

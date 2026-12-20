@@ -149,10 +149,11 @@ function validatePipeline<S, Snapshot>(
 function commitOrReject<S, Snapshot>(
   current: S,
   finalState: S,
+  trialState: S,
   touched: readonly FeatureId[],
   ports: ConsistencyPorts<S, Snapshot>,
 ): ProcessResult<S> {
-  const violations = ports.checkBeforeCommit?.(finalState) ?? [];
+  const violations = ports.checkBeforeCommit?.(finalState, trialState) ?? [];
   if (violations.length > 0) {
     return reject(REJECTION_KIND.ConstraintViolation, MSG_CONSTRAINT_VIOLATION, violations);
   }
@@ -198,7 +199,7 @@ export function startProcess<S, Snapshot>(
   const { conflicts } = validated;
   if (conflicts.length === 0) {
     // No conflict: commit the proposal as one undo unit (FR-73 / FR-94).
-    return commitOrReject(current, trialState, touchedFeatureIds(proposal, []), ports);
+    return commitOrReject(current, trialState, trialState, touchedFeatureIds(proposal, []), ports);
   }
 
   // Conflicts found: pause confirmation, surface the full structured list +
@@ -241,7 +242,7 @@ export function applyResolutions<S, Snapshot>(
   let conflicts = validated.conflicts;
   if (conflicts.length === 0) {
     // Nothing to resolve — commit the proposal alone (consistent with start).
-    return commitOrReject(current, trialState, touchedFeatureIds(proposal, []), ports);
+    return commitOrReject(current, trialState, trialState, touchedFeatureIds(proposal, []), ports);
   }
 
   // Index resolutions by their target conflict id. A resolution only counts
@@ -303,7 +304,7 @@ export function applyResolutions<S, Snapshot>(
     const residual = ports.detectSpatial(workState);
     if (residual.length === 0) {
       // Step 5 — commit edit + all adjustments as ONE indivisible undo unit.
-      return commitOrReject(current, workState, touchedFeatureIds(proposal, appliedResolutions), ports);
+      return commitOrReject(current, workState, trialState, touchedFeatureIds(proposal, appliedResolutions), ports);
     }
 
     // New / residual conflicts. If they are all still covered by existing

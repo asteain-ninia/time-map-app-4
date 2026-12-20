@@ -23,7 +23,7 @@ import {
   type ConflictsPendingResult,
   type ProcessResult,
 } from '../domain/consistency/index';
-import { toAffiliationEditProposal } from '../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { createLeafFeature, isDirectDomainLeaf, type Feature, type LeafFeature } from '../domain/feature';
 import { alignMultiPolygon } from '../domain/geo/index';
@@ -41,12 +41,8 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 
-import {
-  createLiveAddBinding,
-  createLiveAffiliationBinding,
-  createLiveEditBinding,
-  type DomainRoot,
-} from './consistency-binding';
+import { createLiveAddBinding, createLiveAffiliationBinding, createLiveEditBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 

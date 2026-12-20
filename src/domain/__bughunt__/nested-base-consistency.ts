@@ -16,7 +16,7 @@
 //     (await import('./nested-base-consistency')).withoutRecordPlacement(
 //       await importActual<typeof import('../persistence/consistency')>(),
 //     ));
-// 修復（`persistence/repair.ts`）も同じ口から `checkConsistency` を読むので、`applyRepairChecked` の
+// 修復の確かめ（`persistence/fixtures-repair.ts` の `repairAndRecheck`）も同じ口から `checkConsistency` を読むので、
 // 「解消した・新しい食い違いを作らない」の判定も同じ数え方になる。
 
 type ConsistencyModule = typeof import('../persistence/consistency');

@@ -29,8 +29,6 @@ export const PARENT_DECISION = {
   Create: 'create',
 } as const;
 
-export type ParentDecisionKind = (typeof PARENT_DECISION)[keyof typeof PARENT_DECISION];
-
 /**
  * 新規上位領域作成サブフローの末端 (判別共用体)。再帰の終端を型で固定する。
  *   - `existing-top` : 既存の最上位面情報を、作成した新規上位領域の上位に置く (帰属)。
@@ -40,8 +38,6 @@ export const CREATE_TERMINAL = {
   ExistingTop: 'existing-top',
   NewTop: 'new-top',
 } as const;
-
-export type CreateTerminalKind = (typeof CREATE_TERMINAL)[keyof typeof CREATE_TERMINAL];
 
 /**
  * 新規上位領域の生成仕様 (名称・種別ラベル)。集約地物は形状属性を保持せず、形状は

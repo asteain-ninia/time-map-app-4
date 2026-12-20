@@ -20,7 +20,8 @@ import type { FeatureHistory } from '../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
-import { createLiveKnifeBinding, type DomainRoot } from './consistency-binding';
+import { createLiveKnifeBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { createGeoParams } from '../domain/geo/geo-params';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */

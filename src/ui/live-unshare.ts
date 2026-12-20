@@ -54,13 +54,7 @@ import {
   type LeafFeature,
   type LineFeature,
 } from '../domain/feature';
-import {
-  createShape,
-  withHoleRingVertexIds,
-  withTerritoryRingVertexIds,
-  RING_KIND,
-  type Ring,
-} from '../domain/ring';
+import { createShape, withRingVertexIds, type Ring } from '../domain/ring';
 import {
   buildReverseIndex,
   containerKey,
@@ -75,10 +69,9 @@ import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/index';
 import { createEditProposal, type EditProposal } from '../domain/consistency/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
 import {
-  createCompositeCommand,
+  createStateSwapCommand,
   defineCommandKind,
   type Command,
-  type CommandOutcome,
 } from '../domain/command/index';
 import type { NextTargetPreference } from '../domain/selection/index';
 import {
@@ -185,9 +178,7 @@ function rebuildLeaf(feature: LeafFeature, state: SharedVertexState): LeafFeatur
       containerKey({ kind: 'ring', featureId: feature.id, ringId: ring.id as RingId }),
     );
     if (entry === undefined) return ring; // untouched ring keeps its exact ids
-    return ring.kind === RING_KIND.Territory
-      ? withTerritoryRingVertexIds(ring, entry.vertexIds)
-      : withHoleRingVertexIds(ring, entry.vertexIds);
+    return withRingVertexIds(ring, entry.vertexIds);
   });
   return withLeafShape(feature, createShape(rings));
 }
@@ -330,30 +321,10 @@ function buildUnshareCommand(
   const created = new Set<VertexId>(plan.createdVertexIds);
 
   const forward: CommandResult = createCommandResult({ survived, created });
-  const backward: CommandResult = createCommandResult({
-    survived,
-    deleted: created,
-    touched: forward.touched,
-  });
-
-  const swap: Command<DomainProject> = {
-    kind: UNSHARE_COMMIT_KIND,
-    label: UI_COMMAND_LABEL.Unshare,
-    execute(state: DomainProject): CommandOutcome<DomainProject> {
-      void state;
-      return { state: finalState, result: forward };
-    },
-    undo(state: DomainProject): CommandOutcome<DomainProject> {
-      void state;
-      return { state: baseline, result: backward };
-    },
-    redo(state: DomainProject): CommandOutcome<DomainProject> {
-      void state;
-      return { state: finalState, result: forward };
-    },
+  return {
+    command: createStateSwapCommand(UNSHARE_COMMIT_KIND, UI_COMMAND_LABEL.Unshare, baseline, finalState, forward),
+    result: forward,
   };
-  // Wrap in a composite so it records as ONE indivisible undo unit (FR-73 / FR-94).
-  return { command: createCompositeCommand(UI_COMMAND_LABEL.Unshare, [swap]), result: forward };
 }
 
 /**

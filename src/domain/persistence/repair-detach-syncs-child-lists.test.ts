@@ -13,7 +13,8 @@ import { timePointYear } from '../time/time-point';
 
 import { checkConsistency, INCONSISTENCY } from './consistency';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
-import { applyRepairChecked, REPAIR_OPTION } from './repair';
+import { REPAIR_OPTION } from './repair';
+import { repairAndRecheck } from './fixtures-repair';
 import type { DomainProject } from './serialize';
 
 const CAL = getCalendar('gregorian');
@@ -107,7 +108,7 @@ describe('親参照を解除して最上位に（全部の年で）は、親の�
     expect(inc).toBeDefined();
     expect(inc!.featureIds.map(String)).toEqual(['agg', 'b']);
 
-    const applied = applyRepairChecked(project, inc!, REPAIR_OPTION.DetachToTopLevel, CAL);
+    const applied = repairAndRecheck(project, inc!, REPAIR_OPTION.DetachToTopLevel, CAL);
     expect(applied.remaining.inconsistencies).toEqual([]);
     expect(applied.resolved).toBe(true);
     // 地物は 1 件も消えない。

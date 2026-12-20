@@ -89,9 +89,6 @@ export const PARENT_SELECTION_KIND = {
   Parent: 'parent',
 } as const;
 
-export type ParentSelectionKind =
-  (typeof PARENT_SELECTION_KIND)[keyof typeof PARENT_SELECTION_KIND];
-
 export type ParentSelection =
   | { readonly kind: typeof PARENT_SELECTION_KIND.Unset }
   | { readonly kind: typeof PARENT_SELECTION_KIND.TopLevel }
@@ -123,7 +120,7 @@ export interface PlacedVertex {
    *
    * **なぜ持ち主（`sharedCandidateId`）だけでは足りないのか**: このリポジトリで
    * 「頂点を共有している」とは **2 つの地物が同じ `VertexId` を参照している**ことである
-   * （`editing/apply-proposal.ts` の `applySharePair` / `applyMovedVerticesToHistories`）。
+   * （`editing/vertex-remap-snap.ts` の `applySharePair` / `editing/apply-proposal.ts` の `applyMovedVerticesToHistories`）。
    * 持ち主の地物 id は「誰と共有することになるか」を言うだけで、**どの頂点か**を言わない
    * ので、これだけでは新しい地物に同じ id を持たせられない。
    *
@@ -360,8 +357,6 @@ export const UNDO_RESULT = {
   /** No vertex remained; the add flow is cancelled (run resetSession). */
   Cancelled: 'cancelled',
 } as const;
-
-export type UndoResultKind = (typeof UNDO_RESULT)[keyof typeof UNDO_RESULT];
 
 export type UndoResult =
   | { readonly kind: typeof UNDO_RESULT.Removed; readonly session: AddSession }

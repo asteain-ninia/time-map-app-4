@@ -9,7 +9,7 @@
 // こうすれば、後ろの錨に関わる頂点は直す前（全部を新しい id にしていた形）と同じ扱いになり、
 // 使い回すのは後ろの錨に一度も出てこない頂点だけになる（さらに、体が量子化の目盛りの上にあるものだけ。
 // `isOnQuantizeGrid`）。分割・穴あけの確定は、作り直した id のうち、続く側の地物だけが引く（新しい持ち主が引かない）ものを
-// 元の id に戻す（`editing/apply-proposal.ts` の `keepOriginalVertexIds`。B368）。
+// 元の id に戻す（`editing/apply-carve-proposal.ts` の `keepOriginalVertexIds`。B368）。
 
 import type { AnchorSeries } from './anchor-series';
 import type { WorldCoordinate } from './coordinate';
@@ -36,7 +36,7 @@ export interface VertexSeed {
   readonly originals: ReadonlyMap<string, readonly Vertex[]>;
 }
 
-/** 元の頂点の無い種（結合の組み立てを単体で試す場面）。 */
+/** 元の頂点の無い種（片の輪の組み立て `buildPieceShape` を単体で試す場面）。 */
 export const EMPTY_VERTEX_SEED: VertexSeed = { reuse: new Map(), originals: new Map() };
 
 /**

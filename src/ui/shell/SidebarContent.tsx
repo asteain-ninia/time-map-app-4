@@ -1,3 +1,5 @@
+import { deferredIntentStillCurrent } from './deferred-intent';
+import { endHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 // UI layer (U20 / shell): the LIVE sidebar content wiring (HB-3 root fix).
 //
 // HB-3 ROOT CAUSE (合成ルートの結線漏れ, 教訓 5.7「ロジックがあっても UI から呼ば
@@ -49,7 +51,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { getVertex } from '../../domain/vertex';
 
-import { featuresAt, liveExistenceIndex, verticesAt } from '../live-lookup';
+import { featureByIdAt, featuresAt, liveExistenceIndex, verticesAt } from '../live-lookup';
 import { AddDraftForm } from '../add/AddPropertyForm';
 import type { AddDraftStore } from '../add/add-draft-store';
 import { FeatureLedger, type LedgerQuickEdit } from '../discovery/FeatureLedger';
@@ -80,7 +82,7 @@ import {
 import { resolveGoverningSeries } from '../time/governing-series';
 
 import type { OptionBarAction } from './option-bar';
-import { SIDEBAR_CONTENT_STRINGS } from './strings';
+import { DEFERRED_INTENT_CHANGED, SIDEBAR_CONTENT_STRINGS } from './strings';
 import type { SidebarProps } from './Sidebar';
 import type { SidebarFocusStore } from './sidebar-focus';
 
@@ -95,10 +97,10 @@ function featureLookupOf(
 ): FeatureLookup {
   return {
     featureAt(featureId: FeatureId): Feature | null {
-      return featuresAt(getRoot(), getTime()).find((f) => f.id === featureId) ?? null;
+      return featureByIdAt(getRoot(), getTime(), featureId) ?? null;
     },
     featureAtTime(featureId: FeatureId, time: TimePoint): Feature | null {
-      return featuresAt(getRoot(), time).find((f) => f.id === featureId) ?? null;
+      return featureByIdAt(getRoot(), time, featureId) ?? null;
     },
   };
 }
@@ -124,6 +126,13 @@ function anchorLookupOf(getRoot: () => DomainProject, calendar: Calendar): Ancho
     },
     // 見出しと「続く」の行が引く、存在する区間の索引（記録 1 式ごとに 1 回作る）。
     existenceIndex: () => liveExistenceIndex(getRoot(), calendar),
+    endHereRefusal(featureId, at) {
+      const root = getRoot();
+      const series = root.histories.find((h) => h.featureId === featureId)?.series;
+      return series === undefined ? null : endHereSurvivalRefusal(
+        series, featureId, at, calendar, () => liveExistenceIndex(root, calendar), root.histories,
+      );
+    },
   };
 }
 
@@ -312,7 +321,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     }
     const root = getRoot();
     const time = getTime();
-    const feature = featuresAt(root, time).find((f) => f.id === featureId);
+    const feature = featureByIdAt(root, time, featureId);
     if (feature === undefined) return SIDEBAR_CONTENT_STRINGS.quickEditNoTarget;
     const governing = anchorLookup.governingSeriesOf?.(featureId, time) ?? null;
     const plan = decideEditPlan({
@@ -396,12 +405,12 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
               return;
             }
             const now = store.getState();
-            if (
-              now.domain !== before.domain || now.currentTime !== before.currentTime ||
-              now.projectLoadNonce !== before.projectLoadNonce || now.undoRedoNonce !== before.undoRedoNonce ||
-              now.selection !== before.selection || now.activeTool !== before.activeTool ||
-              now.mode !== before.mode || draftStatus.get() !== dirtyFeature
-            ) return;
+            const onChanged = () => onRefusal?.(DEFERRED_INTENT_CHANGED);
+            if (!deferredIntentStillCurrent(before, now, { kind: 'edit', calendar, onChanged })) return;
+            if (draftStatus.get() !== dirtyFeature) {
+              onChanged();
+              return;
+            }
             if (!draftStatus.askBeforeChange(dirtyFeature, proceed)) proceed();
           }, true, 'select');
           sameTurn = false;
@@ -653,7 +662,7 @@ function PropertyPanelHost<S>(props: {
       const geoParams: GeoParams = createGeoParams(equatorLengthKm, flattening);
       const time = getTime();
       const root = getRoot();
-      const feature = featuresAt(root, time).find((f) => f.id === featureId);
+      const feature = featureByIdAt(root, time, featureId);
       if (feature === undefined || feature.kind !== FEATURE_KIND.Line) return undefined;
       const store = verticesAt(root, time);
       const points: WorldCoordinate[] = [];

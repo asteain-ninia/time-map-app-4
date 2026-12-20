@@ -8,8 +8,6 @@
 //
 // Import direction is render → domain only (lint-enforced).
 
-export const RENDER_LAYER = 'render' as const;
-
 // Camera / viewport value types + zoom clamp.
 export {
   type Camera,

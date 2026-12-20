@@ -19,8 +19,8 @@ import { createHistory, execute, redo, undo, type Command } from '../domain/comm
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
 import { leafTile } from '../domain/deletion/fixtures';
 import { existenceIntervals } from '../domain/hierarchy/existence';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
-import { propertyInherit, type MergeIdPorts } from '../domain/merge/index';
+import { asFeatureId, asRingId, asVertexId, type FeatureId, type ShapeToolIdPorts } from '../domain/ids';
+import { propertyInherit } from '../domain/merge/index';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 
 import {
@@ -28,8 +28,8 @@ import {
   createLiveAffiliationBinding,
   createLiveEditBinding,
   createLiveMergeBinding,
-  type DomainRoot,
 } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { VanishApp, F, Y, aggOf, calendar, hist, issues, preSave, project, reopen, childIdsAt, starts } from './fixtures-vanish-shape';
 import { featuresAt, liveExistenceIndex, recordedFeaturesAt, verticesAt } from './live-lookup';
 import { useMergeTool } from './merge/useMergeTool';
@@ -128,7 +128,7 @@ function move(root: DomainRoot, decision: ParentDecision, useRecorded = true, at
 
 function merge(root: DomainRoot, useRecorded = true, destination = F('R'), at = viewedYear) {
   let n = 0;
-  const ids: MergeIdPorts = {
+  const ids: ShapeToolIdPorts = {
     nextFeatureId: () => asFeatureId('merge-result-' + String(++n)),
     nextVertexId: () => asVertexId('merge-vertex-' + String(++n)),
     nextRingId: () => asRingId('merge-ring-' + String(++n)),

@@ -319,6 +319,10 @@ export const STATUS_STRINGS = {
   dismissResult: 'この結果を閉じる',
   /** 元に戻す枠。操作名が取れるときは「元に戻せます: ◯◯（Ctrl+Z）」まで出す。 */
   undoUnavailable: '元に戻す: 不可',
+  undoLocked: '元に戻す: 読むだけ',
+  historyViewOnly: 'いまは「読むだけ」です。元に戻す・やり直すには鍵を開けてください。',
+  /** 読むだけのときに編集の打鍵（Delete・F2・Shift+F など）を断る文（B407 の残り）。 */
+  viewOnlyRefusal: 'いまは「読むだけ」です。直すには鍵を開けてください。',
   undoAvailable: '元に戻す: 可 Ctrl+Z',
   undoAvailablePrefix: '元に戻せます: ',
   undoShortcutSuffix: '（Ctrl+Z）',
@@ -401,7 +405,7 @@ export const DRAFT_DISCARD_STRINGS = {
    */
   message: (
     n: number,
-    reason: 'escape' | 'time' | 'select' | 'tool' | 'lock',
+    reason: 'escape' | 'time' | 'select' | 'tool' | 'action' | 'lock',
   ): string => {
     const head =
       n > 0 ? `描きかけの頂点が ${String(n)} 個あります。` : '打ちかけの入力があります。';
@@ -412,6 +416,8 @@ export const DRAFT_DISCARD_STRINGS = {
         return `${head}一覧で別の地物を選ぶと捨てることになります。捨てますか？`;
       case 'tool':
         return `${head}別の道具に持ち替えると捨てることになります。捨てますか？`;
+      case 'action':
+        return `${head}この操作を行うには、描きかけを捨てる必要があります。捨てますか？`;
       case 'lock':
         return `${head}鍵を「読むだけ」にすると捨てることになります。捨てますか？`;
       case 'escape':
@@ -655,13 +661,6 @@ export const SHORTCUTS_STRINGS = {
   close: '閉じる',
 } as const;
 
-/** User-facing error message helpers (FR-115 / FR-117, 日本語). */
-export const ERROR_STRINGS = {
-  /** Generic UI error wrapper; appends the report hint (FR-117). */
-  unexpected: (detail: string): string =>
-    `予期しないエラーが発生しました: ${detail}\n問題が続く場合は開発者へ報告してください。`,
-} as const;
-
 /**
  * 初回起動のガイド 4 枚（FR-118 / 設計書 §H.3 の 1〜4。増分 6）。
  *
@@ -701,3 +700,6 @@ export const SHELL_TEXT = {
   restoredFileLabel: (sourceName: string, savedAt: string): string =>
     `${sourceName}（${savedAt} の世代から復旧・保存先は未確定）`,
 } as const;
+
+/** 確認中に編集の状況が変わり、保留した操作を取り消した。 */
+export const DEFERRED_INTENT_CHANGED = '確認を待つ間に編集の状況が変わったため、操作しませんでした。';

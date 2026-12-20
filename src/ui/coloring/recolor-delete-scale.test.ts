@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { createHistory, execute, redo, undo } from '../../domain/command/history';
 import { asFeatureId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
-import { createDeleteFeatureCommandForRoot } from '../consistency-binding';
+import { createDeleteFeatureCommandForRoot } from '../delete-feature-command';
 import { buildSyntheticProject } from '../e2e/synthetic-project';
 import { buildEmptyProject } from '../file-ops/index';
 import { featureByIdAt } from '../live-lookup';

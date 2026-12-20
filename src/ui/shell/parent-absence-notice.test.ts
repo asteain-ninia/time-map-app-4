@@ -48,15 +48,16 @@ const at = timePointYear(3500);
 describe('parentAbsenceNotice', () => {
   it('後の年に終わる親: 終わる年と、その年から最上位になることを言う', () => {
     const text = parentAbsenceNotice(histories([[3400, 3600]]), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar);
-    expect(text).toBe(PARENT_ABSENCE_STRINGS.parentEnds('北州', '3600年', null));
+    expect(text).toBe(PARENT_ABSENCE_STRINGS.parentEnds('北州', '3600年', null, true));
     expect(text).toContain('「北州」');
-    expect(text).toContain('その年から最上位になります');
+    expect(text).toContain('その年もこの上位領域を指す地物は、最上位になります');
     expect(text).not.toContain('再び現れ');
   });
 
-  it('途切れて再び現れる親: 再び現れる年から元の所属に戻ることも言う', () => {
+  it('途切れて再び現れる親: 再び現れる年と、その年も所属が続く場合の読み方を言う', () => {
     const text = parentAbsenceNotice(histories([[3400, 3600], [3700, null]]), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar);
-    expect(text).toContain('再び現れ、その年から元の所属に戻ります');
+    expect(text).toContain('3700年に上位領域が再び現れます');
+    expect(text).toContain('その年もこの上位領域を指す地物は、その下位領域になります');
   });
 
   it('ずっと居る親は null。名前が空なら「名前のない上位領域」', () => {

@@ -16,7 +16,8 @@
 // **持つのは「入力を待っているか」だけ**である。名前や種別ラベルの下書きはフォームの中
 // （React の state）に閉じている。ここへ入れると 1 文字打つたびに購読者が再レンダーする。
 
-import type { AddProperties, AddToolKind, ParentCandidate } from '../../domain/add/index';
+import type { AddToolKind, ParentCandidate } from '../../domain/add/index';
+import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 
 /** 道具が「形を確定したので素性を入れてほしい」と言っている状態。 */
@@ -55,7 +56,7 @@ export interface AddDraftPrompt {
   /** 親領域を選ぶ（null ＝ 親なし／最上位、FR-39）。 */
   readonly onChooseParent: (featureId: FeatureId | null) => void;
   /** 保存（＝素性欄の保存ボタン。`data-testid="add-save"` の付け替え先）。 */
-  readonly onSave: (properties: AddProperties) => void;
+  readonly onSave: (properties: NewFeatureProperties) => void;
   /** やめる（下書きを丸ごと捨てる。教訓 5.2）。 */
   readonly onCancel: () => void;
   /**
@@ -82,6 +83,13 @@ export type AddDraftListener = (prompt: AddDraftPrompt | null) => void;
 export class AddDraftStore {
   private prompt: AddDraftPrompt | null = null;
   private readonly listeners = new Set<AddDraftListener>();
+
+  private fieldsIdentity = {};
+  readonly fieldsChanged = (): void => { this.fieldsIdentity = {}; };
+
+  readReplacementFields(): object | null {
+    return this.prompt === null ? null : this.fieldsIdentity;
+  }
 
   get(): AddDraftPrompt | null {
     return this.prompt;

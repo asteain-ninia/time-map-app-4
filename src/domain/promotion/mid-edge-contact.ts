@@ -3,7 +3,7 @@
 // T 字の頂点は目盛りへ丸めた座標なので、相手の辺から目盛りの半分ほど外れる。そのため、上位領域から下位領域の
 // ぶんを引く直轄領の作り方は、目盛りより細い重なりや隙間を抱えて面積の検算が合わず、所属変更を断る（B198）。
 // 断るときに原因を言うため（`affiliation/proposal.ts` と `materialize-over-time.ts`）と、重なりのダイアログの
-// 削りが優先した面の辺に同じ頂点を入れて共有頂点にするため（`ui/consistency-binding.ts`）に使う。辺の途中の
+// 削りが優先した面の辺に同じ頂点を入れて共有頂点にするため（`ui/consistency-resolution.ts`）に使う。辺の途中の
 // 判定は分けるの切り口と同じ 1 本（`knife/split-geometry.ts` の `liesMidEdge`。開発ガイド §5.44）。
 
 import type { WorldCoordinate } from '../coordinate';
@@ -14,6 +14,12 @@ import type { FeatureId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { Ring } from '../ring';
 import { getVertex, type VertexStore } from '../vertex';
+
+/**
+ * 緯度の幅で輪や辺を先にふるうときの余裕（度）。辺の途中の判定（`liesMidEdge`）の許容（`knife/split-geometry.ts` の
+ * `RING_SPOT_TOLERANCE`）より十分に広くしてある。許容を広げたら、これも追い越されないように見直す。
+ */
+export const LAT_MARGIN_DEG = 1e-6;
 
 /**
  * 輪 `ring`（閉じた頂点の並び）の辺のうち、`p` が途中に乗っている辺の始まりの添字。辺の i 番は `i → i+1`

@@ -12,12 +12,22 @@ export function insertBoundaryVertices(
   ring: GeoRing,
   candidates: (a: WorldCoordinate, b: WorldCoordinate, index: number) => readonly EdgeInsertion[],
 ): GeoRing {
-  let changed = false;
-  const restored = ring.flatMap((a, i) => {
+  // 写しは、最初に挿す辺に当たったときに初めて作る（挿す点の無い輪では何も確保しない）。
+  let restored: WorldCoordinate[] | undefined;
+  for (let i = 0; i < ring.length; i += 1) {
+    const a = ring[i]!;
     const hits = candidates(a, ring[(i + 1) % ring.length]!, i);
-    if (hits.length === 0) return [a];
-    changed = true;
-    return [a, ...[...hits].sort((p, q) => p.parameter - q.parameter).map((hit) => hit.coordinate)];
-  });
-  return changed ? restored : ring;
+    if (hits.length === 0) {
+      restored?.push(a);
+      continue;
+    }
+    restored ??= ring.slice(0, i);
+    restored.push(a);
+    if (hits.length === 1) {
+      restored.push(hits[0]!.coordinate);
+      continue;
+    }
+    for (const hit of [...hits].sort((p, q) => p.parameter - q.parameter)) restored.push(hit.coordinate);
+  }
+  return restored ?? ring;
 }

@@ -357,8 +357,6 @@ export const REPAIR_OUTCOME = {
   Unresolved: 'unresolved',
 } as const;
 
-export type RepairOutcomeKind = (typeof REPAIR_OUTCOME)[keyof typeof REPAIR_OUTCOME];
-
 /** Result of applying the chosen repairs (discriminated; 教訓 5.26 戻り値で扱う). */
 export type RepairApplyResult =
   | {
@@ -444,10 +442,8 @@ function duplicateKeys(inconsistencies: readonly Inconsistency[], calendar: Cale
  * 階層の検査を用意する。置き場の検査も、同じ歴史に対して行ったものなら使い回す。他の種類の行の扱いは変えない。
  *
  * **全体の整合検査は最後に 1 回だけ回す**（置き場の行で揃えたときだけ、上の 1 回が加わる）（増分 7 の手直し 2 回目 /
- * バグ狩り 2-2）。以前は 1 行ごとに
- * `applyRepairChecked` を通し、行ごとに全体の整合検査を前後 2 回ずつ回していた（実データの
- * 76 行で 99.5 秒、画面が止まる）。行ごとの `resolved` はここでは使っておらず、受け入れの
- * 判断は最後の検査だけで決まるので、結果は変わらない。Returns:
+ * バグ狩り 2-2）。1 行ごとに全体の整合検査を前後 2 回ずつ回すと、実データの 76 行で 99.5 秒かかり、画面が
+ * 止まる。受け入れの判断は最後の検査だけで決まる。Returns:
  *   - Applied   when all chosen AND the final re-check is clean,
  *   - Incomplete when a row has no chosen option (the caller collects more),
  *   - Unresolved when repairs ran but the project is still inconsistent (the

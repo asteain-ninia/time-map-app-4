@@ -23,11 +23,11 @@ import { createAnchorEntry } from '../../domain/anchor-series';
 import { createBasicAttributes } from '../../domain/attributes';
 import { createEditProposal, PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
-import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { FEATURE_KIND, withAttributes, type Feature } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
-import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal, type MergeIdPorts } from '../../domain/merge/index';
+import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
+import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { MERGE_LATER_ANCHORS, PROPERTY_DECISION } from '../../domain/merge/decision';
 import {
   checkConsistency,
@@ -45,13 +45,13 @@ import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
 import { createVertexReuseCheck } from '../../domain/vertex-reuse';
 import {
-  createDeleteFeatureCommandForRoot,
   createLiveAffiliationBinding,
   createLiveEditBinding,
-  createLiveIntervalBinding,
   createLiveMergeBinding,
   createVertexDeleteBinding,
 } from '../consistency-binding';
+import { createLiveIntervalBinding } from '../consistency-interval-binding';
+import { createDeleteFeatureCommandForRoot } from '../delete-feature-command';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { reparentCarryNotice } from '../reparent/carry-notice';
 import { REPARENT_STRINGS } from '../reparent/strings';
@@ -175,7 +175,7 @@ function merge(root: DomainProject, year: number, targets: readonly string[], la
   const features = featuresAt(root, t);
   const p = `m${String((seq += 1))}`;
   let n = 0;
-  const ids: MergeIdPorts = {
+  const ids: ShapeToolIdPorts = {
     nextFeatureId: () => asFeatureId(`${p}R${String((n += 1))}`),
     nextVertexId: () => asVertexId(`${p}v${String((n += 1))}`),
     nextRingId: () => asRingId(`${p}r${String((n += 1))}`),

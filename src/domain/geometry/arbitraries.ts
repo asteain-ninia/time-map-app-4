@@ -7,18 +7,8 @@
 
 import fc from 'fast-check';
 
-import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { createCoordinate } from '../coordinate';
 import type { GeoMultiPolygon, GeoRing } from './types';
-
-/** A coordinate on a modest integer-ish grid so quantization is exercised. */
-export function coordArb(): fc.Arbitrary<WorldCoordinate> {
-  return fc
-    .tuple(
-      fc.double({ min: -170, max: 170, noNaN: true, noDefaultInfinity: true }),
-      fc.double({ min: -85, max: 85, noNaN: true, noDefaultInfinity: true }),
-    )
-    .map(([lon, lat]) => createCoordinate(lon, lat));
-}
 
 /**
  * An axis-aligned rectangle ring (always simple, CCW), parameterized by its two

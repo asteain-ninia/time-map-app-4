@@ -6,7 +6,9 @@
 // restored as-is (the domain id factories `asXxxId` merely re-attach the brand
 // to an already-valid string, with no runtime footprint). serialize and
 // deserialize are mirror images and are kept in ONE change unit with the schema
-// and the consistency checks (教訓5.31).
+// and the consistency checks (教訓5.31). Where the domain and persisted shapes are
+// the same (UI settings, base map, bundles), both directions share one copy
+// function; split it again if the shapes ever diverge.
 //
 // Branding note: the persisted layer holds plain strings; the domain layer holds
 // branded ids. deserialize re-attaches brands via the U03 `asXxxId` factories
@@ -47,6 +49,7 @@ import {
   asRingId,
   asVertexId,
   idToString,
+  sameStringList,
   type FeatureId,
 } from '../ids';
 import {
@@ -56,21 +59,16 @@ import {
   type Ring,
   type Shape,
 } from '../ring';
-import {
-  timePointYear,
-  timePointYearMonth,
-  timePointYearMonthDay,
-  type TimePoint,
-} from '../time/time-point';
+import type { TimePoint } from '../time/time-point';
 import type { SnapMark } from '../snap-mark';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import {
   SCHEMA_VERSION,
+  toTimePoint,
   type Manifest,
   type PersistedAnchor,
   type PersistedAnchorEntry,
   type PersistedAnchorSnapshot,
-  type PersistedBaseMapReference,
   type PersistedBasicAttributes,
   type PersistedBundle,
   type PersistedColorInfo,
@@ -342,24 +340,23 @@ function serializeSettings(settings: ProjectSettings): PersistedSettings {
 }
 
 /**
- * Serialize the full UI settings surface to plain persisted data. It is already
- * plain data structurally; we rebuild fresh objects (and a fresh palette array)
- * so the manifest never aliases the live store value (教訓 5.20 新規インスタンス).
+ * Copy the UI settings surface into fresh objects (and a fresh palette array), so
+ * neither the manifest nor the restored project aliases the other side's value
+ * (教訓 5.20 新規インスタンス). The domain and persisted shapes are the same type
+ * ({@link UiSettings}), so save and load share this one copy.
  */
-function serializeUiSettings(ui: UiSettings): PersistedUiSettings {
+function cloneUiSettings(ui: UiSettings): UiSettings {
   return {
     project: { ...ui.project, customPalette: [...ui.project.customPalette] },
   };
 }
 
-/** Deserialize the persisted UI settings into a fresh value (教訓 5.20). */
-function deserializeUiSettings(ui: PersistedUiSettings): UiSettings {
-  return {
-    project: { ...ui.project, customPalette: [...ui.project.customPalette] },
-  };
-}
-
-function serializeBaseMap(baseMap: BaseMapReference): PersistedBaseMapReference {
+/**
+ * Copy the base-map reference field by field (save and load share it: the domain
+ * and persisted shapes are structurally the same). Named fields, not a spread, so
+ * no stray key can leak into the manifest.
+ */
+function cloneBaseMap(baseMap: BaseMapReference): BaseMapReference {
   return {
     source: baseMap.source,
     meta: {
@@ -382,7 +379,7 @@ export function serialize(project: DomainProject): Manifest {
     version: SCHEMA_VERSION,
     histories: project.histories.map(serializeHistory),
     settings: serializeSettings(project.settings),
-    baseMap: serializeBaseMap(project.baseMap),
+    baseMap: cloneBaseMap(project.baseMap),
   };
   // exactOptionalPropertyTypes: only attach `ui` when the project carries the
   // full UI settings, so a project without them serializes to a pre-`ui` manifest
@@ -390,7 +387,7 @@ export function serialize(project: DomainProject): Manifest {
   const withUi =
     project.uiSettings === undefined
       ? base
-      : { ...base, ui: serializeUiSettings(project.uiSettings) };
+      : { ...base, ui: cloneUiSettings(project.uiSettings) };
   // 束の節も同じ規律（無ければ書かない ＝ 既存のファイルと同じ形になる）。値は
   // 平坦なデータなので、写しを作って manifest がストアの値を指さないようにする。
   const withBundles =
@@ -544,17 +541,6 @@ function deserializeFeature(feature: PersistedFeature): Feature {
   }
 }
 
-function deserializeTimePoint(tp: PersistedTimePoint): TimePoint {
-  switch (tp.granularity) {
-    case 'year':
-      return timePointYear(tp.year);
-    case 'yearMonth':
-      return timePointYearMonth(tp.year, tp.month);
-    case 'yearMonthDay':
-      return timePointYearMonthDay(tp.year, tp.month, tp.day);
-  }
-}
-
 function deserializeSnapshot(snapshot: PersistedAnchorSnapshot): {
   features: Feature[];
   vertices: VertexStore;
@@ -573,8 +559,8 @@ function deserializeAnchor(anchor: PersistedAnchor): Anchor {
 function deserializeEntry(entry: PersistedAnchorEntry): AnchorEntry {
   return createAnchorEntry(
     deserializeAnchor(entry.anchor),
-    deserializeTimePoint(entry.start),
-    entry.end === null ? null : deserializeTimePoint(entry.end),
+    toTimePoint(entry.start),
+    entry.end === null ? null : toTimePoint(entry.end),
   );
 }
 
@@ -597,18 +583,6 @@ function deserializeSettings(settings: PersistedSettings): ProjectSettings {
   };
 }
 
-function deserializeBaseMap(baseMap: PersistedBaseMapReference): BaseMapReference {
-  return {
-    source: baseMap.source,
-    meta: {
-      lonWest: baseMap.meta.lonWest,
-      lonEast: baseMap.meta.lonEast,
-      latNorth: baseMap.meta.latNorth,
-      latSouth: baseMap.meta.latSouth,
-    },
-  };
-}
-
 /**
  * Deserialize a validated manifest into a fresh domain project (教訓5.20: new
  * instances rebuilt recursively, stored ids restored, never re-minted). The
@@ -619,7 +593,7 @@ export function deserialize(manifest: Manifest): DomainProject {
   const base = {
     histories: manifest.histories.map(deserializeHistory),
     settings: deserializeSettings(manifest.settings),
-    baseMap: deserializeBaseMap(manifest.baseMap),
+    baseMap: cloneBaseMap(manifest.baseMap),
   };
   // exactOptionalPropertyTypes: only attach uiSettings when the manifest carried
   // a `ui` block, so a pre-`ui` manifest restores to a project WITHOUT uiSettings
@@ -627,7 +601,7 @@ export function deserialize(manifest: Manifest): DomainProject {
   const withUi =
     manifest.ui === undefined
       ? base
-      : { ...base, uiSettings: deserializeUiSettings(manifest.ui) };
+      : { ...base, uiSettings: cloneUiSettings(manifest.ui) };
   const withBundles =
     manifest.bundles === undefined
       ? withUi
@@ -639,10 +613,10 @@ export function deserialize(manifest: Manifest): DomainProject {
 
 function deserializeSnapMark(m: PersistedSnapMark): SnapMark {
   return {
-    at: deserializeTimePoint(m.at),
+    at: toTimePoint(m.at),
     from: asVertexId(m.from),
     to: asVertexId(m.to),
-    ...(m.trackedBefore === undefined ? {} : { trackedBefore: m.trackedBefore && deserializeTimePoint(m.trackedBefore) }),
+    ...(m.trackedBefore === undefined ? {} : { trackedBefore: m.trackedBefore && toTimePoint(m.trackedBefore) }),
   };
 }
 
@@ -683,10 +657,7 @@ function endsEqual(a: TimePoint | null, b: TimePoint | null): boolean {
 function ringsEqualById(a: Ring, b: Ring): boolean {
   if (a.kind !== b.kind) return false;
   if (a.id !== b.id) return false;
-  if (a.vertexIds.length !== b.vertexIds.length) return false;
-  for (let i = 0; i < a.vertexIds.length; i += 1) {
-    if (a.vertexIds[i] !== b.vertexIds[i]) return false;
-  }
+  if (!sameStringList(a.vertexIds, b.vertexIds)) return false;
   return a.parentRingId === b.parentRingId;
 }
 
@@ -698,12 +669,6 @@ function shapesEqual(a: Shape, b: Shape): boolean {
     if (ra === undefined || rb === undefined) return false;
     if (!ringsEqualById(ra, rb)) return false;
   }
-  return true;
-}
-
-function idArraysEqual(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
   return true;
 }
 
@@ -730,11 +695,11 @@ export function featuresEqual(a: Feature, b: Feature): boolean {
     case 'point':
       return a.vertexId === (b as typeof a).vertexId;
     case 'line':
-      return idArraysEqual(a.vertexIds, (b as typeof a).vertexIds);
+      return sameStringList(a.vertexIds, (b as typeof a).vertexIds);
     case 'leaf':
       return shapesEqual(a.shape, (b as typeof a).shape);
     case 'aggregate':
-      return idArraysEqual(a.childIds, (b as typeof a).childIds);
+      return sameStringList(a.childIds, (b as typeof a).childIds);
   }
 }
 
@@ -819,10 +784,7 @@ function uiSettingsEqual(a: UiSettings | undefined, b: UiSettings | undefined): 
   ) {
     return false;
   }
-  if (pa.customPalette.length !== pb.customPalette.length) return false;
-  for (let i = 0; i < pa.customPalette.length; i += 1) {
-    if (pa.customPalette[i] !== pb.customPalette[i]) return false;
-  }
+  if (!sameStringList(pa.customPalette, pb.customPalette)) return false;
   // アプリ全体設定（旧 `ui.app`）はプロジェクトの中身ではない（1-3。アプリ側の設定ファイルにある）。
   return true;
 }

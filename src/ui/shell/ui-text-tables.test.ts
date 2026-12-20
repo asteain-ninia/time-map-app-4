@@ -178,7 +178,9 @@ describe('文言の表の外に、利用者に見える文字列を直書きし�
   it('ESLint の設定が同じ規則（文字の範囲・表・除外）を読んでいる', () => {
     const config = readSourceText(join(repoRoot, 'eslint.config.js'));
     expect(config).toContain("from './scripts/ui-text-rule.mjs'");
-    expect(config).toContain("'no-restricted-syntax': ['error', ...uiTextRestrictedSyntax()]");
+    // 同じ規則に、写しの禁止など別の条件を後ろへ足してよい（足すたびにこの検査を落とさない）。見るのは、
+    // 規則の条件の先頭が文言の表の条件であること。
+    expect(config).toMatch(/'no-restricted-syntax': \[\s*'error',\s*\.\.\.uiTextRestrictedSyntax\(\)/);
     expect(config).toContain('ignores: [...UI_TEXT_TABLE_FILES, ...UI_TEXT_EXEMPT_FILES]');
     expect(UI_TEXT_TABLE_FILES.length).toBeGreaterThan(0);
   });

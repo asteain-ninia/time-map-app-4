@@ -41,8 +41,6 @@ export const HIT_KIND = {
   Empty: 'empty',
 } as const;
 
-export type HitKind = (typeof HIT_KIND)[keyof typeof HIT_KIND];
-
 /**
  * The result of a pointer hit-test (FR-79 / FR-80). A discriminated union so a
  * feature-body hit and a vertex hit cannot be confused, and "hit nothing" is an
@@ -119,30 +117,17 @@ export function ownerLookupFromMap(
   };
 }
 
-// --- Vertex move spec (handed back to U24's vertex-move command) ------------
+// --- Move vector ---------------------------------------------------------------
 
 /**
- * The simultaneous-move intent the selection unit assembles (FR-80 / FR-94):
- * "move EVERY selected vertex by the SAME vector, as ONE edit operation". The
- * selection unit decides WHICH vertices and HOW FAR; U24's vertex-move command
- * performs the actual coordinate update, collision (edge-slide) and shared-
- * vertex linkage (spec スコープ「やらないこと」, 教訓 5.30). The vector is a
- * world-coordinate delta (Δlon, Δlat).
+ * A world-coordinate move vector (Δlon, Δlat). The selection reducer uses it to
+ * tell a click from a drag; U24's move ops (`domain/editing/move.ts`) shift every
+ * moved vertex by the SAME vector (FR-80 / FR-94).
  */
 export interface VertexMoveDelta {
   readonly dLon: number;
   readonly dLat: number;
 }
-
-export interface SimultaneousMoveSpec {
-  /** Every vertex in the selection set (the move applies to all of them). */
-  readonly vertexIds: ReadonlySet<VertexId>;
-  /** The single shared move vector (the same Δ for every vertex). */
-  readonly delta: VertexMoveDelta;
-}
-
-/** Zero vector: a no-op move (used by the confirm-time no-op guard, 教訓 5.24). */
-export const ZERO_DELTA: VertexMoveDelta = { dLon: 0, dLat: 0 };
 
 /** Δ from a drag's start coordinate to its current coordinate. */
 export function deltaBetween(

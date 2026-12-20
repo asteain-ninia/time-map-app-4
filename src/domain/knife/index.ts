@@ -25,7 +25,6 @@ export {
   type SplitSide,
   type EdgeCutPoint,
   SPLIT_CHECK_STATUS,
-  type SplitCheckStatus,
   type SplitCheckResult,
   type SplitResult,
   checkSplittable,
@@ -50,8 +49,6 @@ export {
   type InheritanceChoice,
   createInheritanceChoice,
   createInheritanceChoiceAt,
-  type NonInheritedProperties,
-  type SplitIdPorts,
   type SplitEditProposal,
   type SplitSharedEdgeCut,
   type AssembleSplitInput,
@@ -59,14 +56,11 @@ export {
   inheritorFeature,
   type EdgeContainerLists,
   toSharedEdgeCutSpecs,
-  type SplitSnapshot,
-  toSplitSnapshot,
   toEditProposal,
 } from './proposal';
 
 export {
   KNIFE_PHASE,
-  type KnifePhase,
   type InactiveState,
   type SelectingTargetState,
   type DrawingCutState,

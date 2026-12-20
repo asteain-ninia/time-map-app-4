@@ -1,6 +1,5 @@
 // 集約地物の下位領域の一覧（`childIds`。所属 `parentId` の写し）を、所属を変えた後の断面に合わせる 1 本。
-// 所属変更の提案（`affiliation/proposal.ts`）・合体（結合）の提案（`merge/proposal.ts`）・末端地物から集約地物への
-// 遷移（`promotion/promote.ts`）が使う（教訓 §5.44）。
+// 所属変更の提案（`affiliation/proposal.ts`）と合体（結合）の提案（`merge/proposal.ts`）が使う（教訓 §5.44）。
 //
 // 提案は **その年に存在する地物** だけを受け取る。下位領域が無くてその年に存在しない集約地物は、記録には在って上位領域を
 // 指しているのに、受け取った地物の中には居ない（問 2。`existence.ts`）。一覧を受け取った地物だけから作り直すと、そういう
@@ -10,7 +9,7 @@
 // 記録の年をまたぐ形（歴史の錨を割って揃える）は `affiliation/interval-edit.ts` の `syncAggregateChildIds`。純粋。
 
 import { FEATURE_KIND, withAggregateChildIds, type Feature } from '../feature';
-import type { FeatureId } from '../ids';
+import { sameStringList, type FeatureId } from '../ids';
 
 import { buildForest, directChildIds } from './forest';
 
@@ -45,10 +44,10 @@ export function resyncChildLists(slice: readonly Feature[], next: readonly Featu
     }
     const derived = directChildIds(forest, f.id);
     const wanted = withUnseenChildren(f.childIds, derived, known);
-    const written = sameIdList(f.childIds, wanted) ? f : withAggregateChildIds(f, wanted);
+    const written = sameStringList(f.childIds, wanted) ? f : withAggregateChildIds(f, wanted);
     if (written !== f) changedIds.add(f.id);
     features.push(written);
-    inSlice.push(sameIdList(written.childIds, derived) ? written : withAggregateChildIds(written, derived));
+    inSlice.push(sameStringList(written.childIds, derived) ? written : withAggregateChildIds(written, derived));
   }
   return { features, inSlice, changedIds };
 }
@@ -68,9 +67,4 @@ function withUnseenChildren(
   const kept = declared.filter((id) => children.has(id) || !known.has(id));
   const listed = new Set<FeatureId>(kept);
   return [...kept, ...derived.filter((id) => !listed.has(id))];
-}
-
-/** 2 つの id の列が、順序も込みで同じか。 */
-function sameIdList(a: readonly FeatureId[], b: readonly FeatureId[]): boolean {
-  return a.length === b.length && a.every((id, i) => id === b[i]);
 }

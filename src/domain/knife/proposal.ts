@@ -9,8 +9,9 @@
 //   - the非継承側 new terminal feature: a fresh id, U23 properties, and上位領域を元
 //     末端地物から初期継承 (FR-44 と整合),
 //   - every newly-minted vertex (両側のリングが参照する; 教訓5.20 依存データも保存),
-//   - 旧→新頂点対応写像 (VertexRemap) — the material U11's `transferSharing` consumes
-//     to引き継ぐ共有頂点関係 (FR-95). This unit GENERATES the map; U11 owns the rule.
+//   - 旧→新頂点対応写像 (VertexRemap) — the material the split confirm
+//     (`editing/apply-carve-proposal.ts`) repoints every citation through to引き継ぐ共有頂点関係
+//     (FR-95). This unit GENERATES the map; the confirm applies it.
 //
 // 集約地物は受け取らない (FR-44 / 教訓5.25): assembly takes the geometry SplitResult,
 // which is only produced for a leaf target by split-geometry's gate.
@@ -19,18 +20,19 @@
 // deterministic (NFR 5.8 / 教訓5.37); redo replays the recorded ids rather than
 // re-minting (教訓5.20) — the ids live in the returned snapshot as plain data.
 
-import type { BasicAttributes, ColorInfo } from '../attributes';
 import { type WorldCoordinate } from '../coordinate';
 import { storedCoordinate } from '../geo/index';
 import {
   createLeafFeature,
+  newFeatureOptional,
   withLeafShape,
   type LeafFeature,
+  type NewFeatureProperties,
 } from '../feature';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import { buildPieceShape, buildRemap, createVertexPool, groupVerticesByKey } from '../piece-vertices';
 import type { TimePoint } from '../time/time-point';
-import type { FeatureId, RingId, VertexId } from '../ids';
+import type { FeatureId, RingId, VertexId, ShapeToolIdPorts } from '../ids';
 import { isAlternationValid, type Shape } from '../ring';
 import { containerKey, type SharedEdgeCutSpec, type VertexRemap } from '../shared-vertex';
 import { type Vertex } from '../vertex';
@@ -76,32 +78,6 @@ export function createInheritanceChoice(inherit: InheritanceSide): InheritanceCh
 /** n-way factory (HB3-5/19): pick the piece at `inheritIndex` to keep the original identity. */
 export function createInheritanceChoiceAt(inheritIndex: number): InheritanceChoice {
   return { inherit: inheritIndex === 0 ? INHERITANCE_SIDE.A : INHERITANCE_SIDE.B, inheritIndex };
-}
-
-// ---------------------------------------------------------------------------
-// 非継承側 properties (re-used from U23's add入力フロー; FR-93 / FR-97)
-// ---------------------------------------------------------------------------
-
-/**
- * The基本属性 the非継承側 new feature gets, captured by U23's面情報追加入力フォーム
- * (FR-76 / FR-97). This unit does NOT build a form (教訓5.30 過少共有); it consumes
- * the U23 result. `parentId` is supplied by the assembler (上位領域を元末端から初期
- * 継承), not by this struct.
- */
-export interface NonInheritedProperties {
-  readonly attributes: BasicAttributes;
-  readonly color: ColorInfo;
-  readonly kindLabel?: string;
-}
-
-// ---------------------------------------------------------------------------
-// ID ports (injected; pure & deterministic)
-// ---------------------------------------------------------------------------
-
-export interface SplitIdPorts {
-  readonly nextFeatureId: () => FeatureId;
-  readonly nextVertexId: () => VertexId;
-  readonly nextRingId: () => RingId;
 }
 
 // ---------------------------------------------------------------------------
@@ -163,10 +139,10 @@ function everyRingHasMinVertices(shape: Shape): boolean {
 /**
  * A共有辺途中切断点 carried on the proposal (FR-95). It pins the cut coordinate to a
  * specific edge of the ORIGINAL target feature (by container key + edge start),
- * so the host can resolve the共有相手 (partner) edge from the U11 reverse index and
- * drive `insertSharedEdgeCut`. The two edge endpoint vertex ids let the host match
- * the partner edge (an edge of another container citing BOTH endpoints — i.e. a
- * shared edge). This is the material U26 generates; U11 owns the actual insertion.
+ * so the split confirm (`editing/apply-carve-proposal.ts`) can find the共有相手 (partner)
+ * edge and insert the same cut vertex there. The two edge endpoint vertex ids let it
+ * match the partner edge (an edge of another feature citing BOTH endpoints — i.e. a
+ * shared edge). This is the material U26 generates; the confirm does the insertion.
  */
 export interface SplitSharedEdgeCut {
   /** The original target feature whose edge the cut crosses. */
@@ -204,13 +180,13 @@ export interface SplitEditProposal {
   readonly newFeature: LeafFeature;
   /** Every newly-minted vertex BOTH features reference (教訓5.20 依存データ). */
   readonly vertices: readonly Vertex[];
-  /** 旧→新頂点対応写像 (FR-95) — U11 `transferSharing` consumes this. */
+  /** 旧→新頂点対応写像 (FR-95) — the split confirm repoints every citation through it. */
   readonly vertexRemap: VertexRemap;
   /**
    * 共有辺途中切断点情報 (FR-95) — the cut points where the分断線 crossed an existing
-   * target edge mid-way. The host resolves each to a {@link SharedEdgeCutSpec}
-   * (via {@link toSharedEdgeCutSpecs}) and drives U11 `insertSharedEdgeCut`. Empty
-   * when no edge was cut mid-way (closed cut, or all crossings hit existing nodes).
+   * target edge mid-way. The split confirm inserts each into the partner feature's
+   * edge too (FR-95). Empty when no edge was cut mid-way (closed cut, or all
+   * crossings hit existing nodes).
    */
   readonly sharedEdgeCuts: readonly SplitSharedEdgeCut[];
   /** Feature ids the command touches (継承先 + 新規); for symmetric notify (教訓5.23). */
@@ -224,30 +200,13 @@ export interface AssembleSplitInput {
   readonly store: ReadonlyMap<VertexId, Vertex>;
   readonly result: SplitResult;
   readonly choice: InheritanceChoice;
-  readonly nonInherited: NonInheritedProperties;
-  readonly ids: SplitIdPorts;
+  readonly nonInherited: NewFeatureProperties;
+  readonly ids: ShapeToolIdPorts;
   /**
    * 元の頂点を使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる id は使い
    * 回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
    */
   readonly reusable?: VertexReuseCheck;
-}
-
-/**
- * The non-inherited side inherits the original's parent (上位領域初期継承; FR-44).
- * 写すのは記録の生の所属で、その年の実効の上位領域（`hierarchy/effective-parent.ts`）ではない。上位領域が
- * その年に存在しなくても P を写し、P が戻る年に片も P の下へ入る（B191 の計画の D8。
- * `editing/raw-parent-on-write.b191.test.ts`）。
- */
-function newFeatureOptional(
-  target: LeafFeature,
-  kindLabel: string | undefined,
-): { kindLabel?: string; parentId?: FeatureId } {
-  const parentId = target.parentId;
-  if (kindLabel === undefined) {
-    return parentId === undefined ? {} : { parentId };
-  }
-  return parentId === undefined ? { kindLabel } : { kindLabel, parentId };
 }
 
 /**
@@ -289,7 +248,10 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
 
   // 非継承側: each remaining piece is a NEW terminal feature carrying the SAME shared
   // U23 default properties (one shared default, not per-piece forms) + inherited parent.
-  const optional = newFeatureOptional(target, nonInherited.kindLabel);
+  // 非継承側は元の地物の上位領域を継ぐ（上位領域初期継承; FR-44）。写すのは記録の生の所属で、その年の実効の
+  // 上位領域（`hierarchy/effective-parent.ts`）ではない。上位領域がその年に存在しなくても P を写し、P が戻る年に
+  // 片も P の下へ入る（B191 の計画の D8。`editing/raw-parent-on-write.b191.test.ts`）。
+  const optional = newFeatureOptional(target.parentId, nonInherited.kindLabel);
   const newFeatures = builtNews.map((built) =>
     createLeafFeature(
       ids.nextFeatureId(),
@@ -440,8 +402,8 @@ function findPartnerEdge(
  * (`ring:<featureId>:<ringId>`, matching U11's {@link containerKey}); the partner
  * edge is resolved from `containers` (the host's U11 container vertexId lists) by
  * matching the cut edge's two endpoint vertex ids. Cuts whose edge is NOT shared
- * (no partner) yield no spec — they need no共有相手 insertion. The host feeds each
- * returned spec to `insertSharedEdgeCut`; both-side契約 is固定 by test (§5.34).
+ * (no partner) yield no spec — they need no共有相手 insertion. Both-side契約 is固定
+ * by test (§5.34).
  */
 export function toSharedEdgeCutSpecs(
   proposal: SplitEditProposal,
@@ -475,47 +437,6 @@ export function toSharedEdgeCutSpecs(
 // ---------------------------------------------------------------------------
 
 /**
- * The opaque snapshot a U13 {@link EditProposal} carries for a split: BOTH the
- * 継承先側 (updated shape on the same feature id) and the非継承側 (new feature) plus
- * every minted vertex and the共有頂点継続 material, packed as ONE value. U13 never
- * reads inside this (it is generic over `Snapshot`); the host's `applyProposal`
- * port unpacks it to apply継承先更新 + 新規生成 atomically (1 不可分コマンド = 2 地物,
- * FR-94). Packing both features in one snapshot is exactly how U26 expresses "2
- * 地物同時確定 in a single anchor proposal" within U13's 1-proposal model.
- */
-export interface SplitSnapshot {
-  readonly inheritorFeatureId: FeatureId;
-  readonly inheritorShape: Shape;
-  /**
-   * The new non-inheritor features (HB3-5/19 n-way: k for a k+1-piece split). Optional
-   * ONLY during the consumer migration so hand-built 2-way snapshot literals (which set
-   * only `newFeature`) still compile; `toSplitSnapshot` ALWAYS populates it, and the
-   * apply path falls back to `[newFeature]` when it is absent.
-   */
-  readonly newFeatures?: readonly LeafFeature[];
-  /** 2-way value = `newFeatures[0]` (kept while consumers migrate). */
-  readonly newFeature: LeafFeature;
-  readonly vertices: readonly Vertex[];
-  readonly vertexRemap: VertexRemap;
-  readonly sharedEdgeCuts: readonly SplitSharedEdgeCut[];
-  readonly touchedFeatureIds: readonly FeatureId[];
-}
-
-/** Pack a {@link SplitEditProposal} into a U13 snapshot value. Pure. */
-export function toSplitSnapshot(proposal: SplitEditProposal): SplitSnapshot {
-  return {
-    inheritorFeatureId: proposal.inheritorFeatureId,
-    inheritorShape: proposal.inheritorShape,
-    newFeatures: proposal.newFeatures,
-    newFeature: proposal.newFeature,
-    vertices: proposal.vertices,
-    vertexRemap: proposal.vertexRemap,
-    sharedEdgeCuts: proposal.sharedEdgeCuts,
-    touchedFeatureIds: proposal.touchedFeatureIds,
-  };
-}
-
-/**
  * Adapt a {@link SplitEditProposal} into a U13 {@link EditProposal} (FR-94 /
  * §実装方針8). The anchored feature is the継承先 (its identity continues); the
  * complete split (継承先更新 + 非継承側新規 + 頂点 + 共有継続) rides in the opaque
@@ -525,10 +446,6 @@ export function toSplitSnapshot(proposal: SplitEditProposal): SplitSnapshot {
 export function toEditProposal(
   proposal: SplitEditProposal,
   anchorTime: TimePoint,
-): EditProposal<SplitSnapshot> {
-  return createEditProposal(
-    proposal.inheritorFeatureId,
-    anchorTime,
-    toSplitSnapshot(proposal),
-  );
+): EditProposal<SplitEditProposal> {
+  return createEditProposal(proposal.inheritorFeatureId, anchorTime, proposal);
 }

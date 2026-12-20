@@ -50,7 +50,7 @@
 
 import { endHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../../domain/context-menu/item-messages';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -68,7 +68,7 @@ import { carriedAttributesOf, carryForwardTargets, nextDivergingEntry } from '..
 import { canEdit } from '../shell/permissions';
 import type { SessionStore } from '../state/store';
 import { TIME_CHANGE_SOURCE } from '../state/store';
-import { formatTimePoint, formatYear } from '../timeline/time-display';
+import { clampToRange, formatTimePoint, formatYear } from '../timeline/time-display';
 
 import { DELETE_TARGET_KIND } from '../../domain/deletion';
 
@@ -314,6 +314,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const vertexIds = useStore(store, (s) => s.selection.vertexIds);
   const mode = useStore(store, (s) => s.mode);
   const currentTime = useStore(store, (s) => s.currentTime);
+  const timelineMin = useStore(store, (s) => s.timelineMin);
+  const timelineMax = useStore(store, (s) => s.timelineMax);
   // The committed domain root (F1). Subscribed here so the panel re-renders on a
   // committed-domain swap AND so the memos below can key on it — an edit swaps the
   // root but leaves the selection + the current time unchanged, and the production
@@ -552,6 +554,12 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 一度も対象が変わっていない状態で打ちかけを捨てていた（N-04 が効かない）。
   const [seed, setSeed] = useState<DraftSeed>({ key: editTargetKey, baseline, origin });
   const [draft, setDraft] = useState<PropertyEditValues>(baseline);
+  // 値を元に戻しても文字の履歴は残る（B393）。値の汚れや確認の条件とは別に持つ。
+  const [fieldHistory, setFieldHistory] = useState<{
+    seed: DraftSeed;
+    time: TimePoint;
+    fields: ReadonlySet<'name' | 'kindLabel' | 'referenceName'>;
+  } | null>(null);
   // 増分 8E の再手直し（G-15 / 再検証 3-1）: 「この下書きで 1 度、自動配色を OFF にしたか」。
   // **下書きと同じ場所** に持ち、下書きを作り直すところ（`setDraft(baseline)` の 4 か所）で一緒に
   // 消す。「見た目」の欄の部品に持たせると、選択を外す・居ない年へ動いたときに部品だけが外れて
@@ -586,16 +594,14 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // **黙って上書きされる**（対象が変わっていないので N-04 の確認も出ない）。
   // 打ちかけを持っているのはこの欄なので、持っている事実だけを渡し、書き込みを
   // 断るかどうかは呼び出し側に決めてもらう（K-5 の趣旨: 一時状態を黙って失わせない）。
-  useEffect(() => {
-    if (draftStatus === undefined) return;
-    draftStatus.set(dirty ? targetFeatureId : null);
-  }, [draftStatus, dirty, targetFeatureId]);
-  useEffect(() => {
-    if (draftStatus === undefined) return;
-    return () => {
-      draftStatus.set(null);
-    };
-  }, [draftStatus]);
+  const replacementDraft = useMemo(
+    () => ({ draft, seed, autoColorWentManual }),
+    [draft, seed, autoColorWentManual],
+  );
+  useLayoutEffect(() => {
+    draftStatus?.set(dirty ? targetFeatureId : null, replacementDraft);
+  }, [draftStatus, dirty, targetFeatureId, replacementDraft]);
+  useLayoutEffect(() => () => { draftStatus?.set(null); }, [draftStatus]);
 
   // 鍵を「読むだけ」にしたら下書きは **黙って捨てる**（K-5 / GPT#2）。編集経路そのものが
   // 閉じるので、開け直したときに古い打ちかけが復活してはいけない。確認を出さないのは、
@@ -723,9 +729,27 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     [onDraftConfirmChange],
   );
 
+  // 下書きが採用している地物・錨・確定値と、実際に打った時点にだけ従う。
+  // 聞いている途中なら手元の覚えは残し、移動が確定したら同じ年内でも捨てる。
+  const fieldHistoryHere = fieldHistory !== null && fieldHistory.seed === seed &&
+    fieldHistory.time.granularity === currentTime.granularity &&
+    compareNormalizedTime(fieldHistory.time, currentTime, calendar) === 0;
+  if (fieldHistory !== null && !fieldHistoryHere && pendingDiscard === null) setFieldHistory(null);
+
   const patchDraft = useCallback((next: Partial<PropertyEditValues>) => {
+    const edited = (['name', 'kindLabel', 'referenceName'] as const)
+      .filter((field) => next[field] !== undefined);
+    if (edited.length > 0) {
+      setFieldHistory((previous) => {
+        const sameTarget = previous !== null && previous.seed === seed &&
+          previous.time.granularity === currentTime.granularity &&
+          compareNormalizedTime(previous.time, currentTime, calendar) === 0;
+        if (sameTarget && edited.every((field) => previous.fields.has(field))) return previous;
+        return { seed, time: currentTime, fields: new Set([...(sameTarget ? previous.fields : []), ...edited]) };
+      });
+    }
     setDraft((prev) => ({ ...prev, ...next }));
-  }, []);
+  }, [seed, currentTime, calendar]);
 
   const patchDetailDocument = useCallback(
     (next: string) => {
@@ -787,7 +811,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         : feature === null &&
           pendingDiscard.featureId === targetFeatureId &&
           compareNormalizedTime(pendingDiscard.time, currentTime, calendar) === 0;
-  const keepUnavailableReason = keepUnavailable ? PROPERTY_STRINGS.draftDiscardKeepUnavailable : null;
+  const originOutsideTimeline = pendingDiscard !== null &&
+    clampToRange(pendingDiscard.time, timelineMin, timelineMax, calendar) !== pendingDiscard.time;
+  const keepUnavailableReason = keepUnavailable
+    ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
+    : originOutsideTimeline ? PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline : null;
 
   /** 打ちかけを続けるために、打っていた場所へ戻る。 */
   const returnToDraftOrigin = useCallback(() => {
@@ -836,6 +864,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       // 教訓 5.53: 保存が成功すると編集対象（地物×錨×年）が変わる。**いま保存した値**
       // だけを例外として覚えておき、次に対象が変わったときに黙って追従させる。
       setSavedValues(draft);
+      setFieldHistory(null);
       return true;
     } catch (err) {
       setMessage(`${PROPERTY_STRINGS.saveFailedPrefix}${String(err)}`);
@@ -951,9 +980,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     // 年の解決結果（`existence`）から決める。終わった後の年の表示は下の `ended` の欄。
     // 終了年が無いまま、下位領域が存在しなくなって先の年に存在しなくなるときは、その理由を言う（`upcomingEndText`）。
     const endStateText = upcomingEndText(existence);
-    const refusal = ownSeries === null ? null : endHereSurvivalRefusal(
-      ownSeries, id, currentTime, calendar, () => anchorLookup.existenceIndex(),
-    );
+    const refusal = anchorLookup.endHereRefusal !== undefined
+      ? anchorLookup.endHereRefusal(id, currentTime)
+      : ownSeries === null ? null : endHereSurvivalRefusal(
+        ownSeries, id, currentTime, calendar, () => anchorLookup.existenceIndex(), [],
+      );
     return {
       onEndHere: () => onEndHere(id),
       endHereDisabledReason: refusal === 'endHereNoSurvivingPeriod'
@@ -962,7 +993,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       endHereLabel: PROPERTY_STRINGS.endHereLabel(formatTimePoint(currentTime)),
       ...(endStateText === null ? {} : { endStateText }),
     };
-  }, [targetFeatureId, onEndHere, currentTime, existence, ownSeries, calendar, anchorLookup]);
+  }, [targetFeatureId, onEndHere, currentTime, existence, ownSeries, calendar, anchorLookup, domain]);
 
   /** 影響の一覧を押した瞬間に解く（全錨の走査なので、開いている間は再計算しない）。 */
   const resolveDeleteImpactPort = props.resolveDeleteImpact;
@@ -1159,6 +1190,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
               nameInputRef={nameInputRef}
               onSubmit={handleSubmitField}
               pristine={!dirty}
+              nameTextHistory={fieldHistoryHere && fieldHistory.fields.has('name')}
+              kindLabelTextHistory={fieldHistoryHere && fieldHistory.fields.has('kindLabel')}
+              referenceNameTextHistory={fieldHistoryHere && fieldHistory.fields.has('referenceName')}
               onEscape={focusLedger}
               autoColorWentManual={autoColorWentManual}
               onAutoColorWentManual={markAutoColorWentManual}

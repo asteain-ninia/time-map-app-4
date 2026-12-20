@@ -1,7 +1,7 @@
 // 所属変更の確定と、合体（結合）の確定が、**行き先の形から直轄領を作れない**ときに投げる断り。
 //
 // 行き先が形を持つ末端なら、確定は行き先を「子を持つ全部の年」で集約地物 ＋ 直轄領に作り替える
-// （`editing/apply-proposal.ts` の `materializeDestinationDirectDomain`。`promotion/materialize-over-time.ts`）。
+// （`editing/parent-settle.ts` の `materializeDestinationDirectDomain`。`promotion/materialize-over-time.ts`）。
 // 所属変更では、確定の年の形は提案の段（`affiliation/proposal.ts`）が先に確かめて専用の文で断るが、後の年の形は
 // ここで初めて見る。合体（結合）の結果地物の置き場（B249・B250）は、確定の年の形もここで初めて見る。
 // 作れない年が 1 つでもあれば確定させない（形を持ったまま子を持つ末端を黙って残さない）。
@@ -11,7 +11,7 @@
 // ほかの例外は今までどおり「内部エラー」の断りになる。
 
 import { featureDisplayName } from '../feature';
-import { MSG_AFFILIATION_COMMAND_LABEL } from './messages';
+import { MSG_AFFILIATION_OPERATION_NAME } from './messages';
 import type { FeatureId } from '../ids';
 import { idToString } from '../ids';
 import type { DirectDomainOverTimeFailure } from '../promotion/materialize-over-time';
@@ -52,7 +52,7 @@ export class AffiliationDirectDomainError extends Error {
     at: TimePoint,
     stage: DirectDomainOverTimeFailure['stage'],
     contact?: MidEdgeContact,
-    operation: string = MSG_AFFILIATION_COMMAND_LABEL,
+    operation: string = MSG_AFFILIATION_OPERATION_NAME,
     atCommitYear = false,
     newFeatureStays = false,
   ) {

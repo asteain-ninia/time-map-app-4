@@ -14,7 +14,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, type Vertex } from '../../domain/vertex';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import {
   INCONSISTENCY,
   REPAIR_OPTION,

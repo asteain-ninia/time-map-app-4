@@ -53,7 +53,7 @@ describe('bug hunt #4 / INV-2 overlap corruption (seed 46001)', () => {
         if (inj === null) return;
         const fix = repairToFixpoint(inj.project);
         if (fix.honestyViolated) {
-          throw new Error('applyRepairChecked reported resolved:true while growing/leaving target');
+          throw new Error('repairAndRecheck reported resolved:true while growing/leaving target');
         }
         if (!fix.converged) {
           throw new Error(`INV-2 overlap repair did not converge (stuck=${fix.stuck})`);

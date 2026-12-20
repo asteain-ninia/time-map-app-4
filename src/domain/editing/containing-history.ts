@@ -1,8 +1,9 @@
-// ある年に地物を載せている記録（系列）を探す 1 本。確定（`apply-proposal.ts` の各手順）と、確定と同じ区間を
+// ある年に地物を載せている記録（系列）を探す 1 本。確定（`apply-proposal.ts`・`apply-*-proposal.ts` とその部品の各手順）と、確定と同じ区間を
 // 先に数える計画（`affiliation/emptied-parents.ts` の結ぶの計画）が同じものを使う（教訓 5.44。別々に探すと、
 // 書き込む系列と数える系列が食い違う）。純粋。
 
-import { resolveAt } from '../anchor-series';
+import { resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import type { Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -33,13 +34,29 @@ export function snapshotAtTimeContains(
   anchorTime: TimePoint,
   calendar: Calendar,
 ): boolean {
-  const resolution = resolveAt(history.series, anchorTime, calendar);
-  if (resolution.kind !== 'present') return false;
-  return resolution.entry.anchor.snapshot.features.some((f) => f.id === featureId);
+  return recordInSeriesAt(history.series, featureId, anchorTime, calendar) !== undefined;
 }
 
 /**
- * `findHistoryContaining`（`apply-proposal.ts`）over an arbitrary history list, so callers that thread
+ * 系列 `series` の `at` に効いている錨と、その錨に載る `featureId` の記録（その年に効く錨が無い・錨に載っていなければ
+ * undefined）。効く錨は `resolveAt` が決める（始まりが `at` 以前で最も遅い錨を、その錨の終わりで切る）。系列を 1 本
+ * 決めてから引く所（自分の歴史・上位領域の歴史・編集の前後の系列）は、これで引く。どの歴史に書かれた記録かを
+ * 探すなら {@link featureRecordAtIn}。純粋。
+ */
+export function recordInSeriesAt(
+  series: AnchorSeries,
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): { readonly entry: AnchorEntry; readonly feature: Feature } | undefined {
+  const resolution = resolveAt(series, at, calendar);
+  if (resolution.kind !== 'present') return undefined;
+  const feature = resolution.entry.anchor.snapshot.features.find((f) => f.id === featureId);
+  return feature === undefined ? undefined : { entry: resolution.entry, feature };
+}
+
+/**
+ * `findHistoryContaining`（`anchor-write.ts`）over an arbitrary history list, so callers that thread
  * an evolving list (the merge slice, which rewrites across three steps) reuse the SAME
  * tiered, time-correct containment lookup without re-wrapping a DomainProject
  * (single truth source, 教訓 5.30). Pure.
@@ -70,4 +87,18 @@ export function findHistoryContainingIn(
   // Tier 3: defensive fallback to the first own-keyed history (feature absent at the
   // time everywhere — gated upstream; keeps a defined insertion target without throwing).
   return own;
+}
+
+/**
+ * `featureId` の、`at` に効いている記録（{@link findHistoryContainingIn} と同じ探し方で引く。居なければ undefined）。確定の
+ * 手順と、確定と同じ区間を先に数える計画（`affiliation/emptied-parents.ts`）が同じものを使う。
+ */
+export function featureRecordAtIn(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): Feature | undefined {
+  const found = findHistoryContainingIn(histories, featureId, at, calendar);
+  return found === undefined ? undefined : recordInSeriesAt(found.history.series, featureId, at, calendar)?.feature;
 }

@@ -1,11 +1,10 @@
 // FR-80 複数頂点同時移動 — the LIVE drag path (矩形/Shift で選んだ頂点集合を掴んで動かす).
 //
 // WHAT WAS MISSING (教訓 5.7「ロジックがあっても UI から呼ばれず機能しない」): the SELECTION
-// side of FR-80 (矩形 / Shift での頂点集合構築) and the reducer's release-time
-// `SimultaneousMoveSpec` both existed, but the spec was UNREACHABLE — a non-empty press
-// never enters `live-selection-port`'s drag branch (that gesture belongs to the U24 edit
-// session), and the edit session's `targetFromHit` only ever built a SINGLE-vertex
-// `VertexMove` target. So selecting 3 頂点 and dragging one of them moved exactly one.
+// side of FR-80 (矩形 / Shift での頂点集合構築) existed, but the selection reducer never
+// moves vertices — a non-empty press never enters `live-selection-port`'s drag branch
+// (that gesture belongs to the U24 edit session), and the edit session's `targetFromHit`
+// only ever built a SINGLE-vertex `VertexMove` target. So selecting 3 頂点 and dragging one of them moved exactly one.
 //
 // The live path now carries the whole set: the grabbed vertex is the PRIMARY and the rest
 // are `companionVertexIds` on the very same session, so ONE gesture = ONE snapshot = ONE

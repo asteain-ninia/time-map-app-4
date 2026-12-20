@@ -43,7 +43,6 @@ import {
   undoVertex,
   updatePreview,
   type AddIdPorts,
-  type AddProperties,
   type AddProposal,
   type AddSession,
   type AddToolKind,
@@ -58,6 +57,7 @@ import type { WorldCoordinate } from '../../domain/coordinate';
 import { isWorldLatitude } from '../../domain/geo/latitude';
 import type { GridSpacingDeg } from '../../domain/basemap/grid';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
+import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId, VertexId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
@@ -276,7 +276,7 @@ export interface UseAddToolActions {
   /** COMPLETE the shape (line/face complete trigger; 教訓 5.7) → property form. */
   completeShape(): void;
   /** SAVE the anchor (property-form save trigger; 教訓 5.7) → U13. */
-  save(properties: AddProperties): void;
+  save(properties: NewFeatureProperties): void;
   /** Run the reset契約 on an external tool/mode switch (教訓 5.2 (d)/(e)). */
   resetForSwitch(): void;
 }
@@ -563,7 +563,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   // SAVE trigger (教訓 5.7): assemble the indivisible proposal and run U13. Branch
   // on the discriminated result (受け入れ基準 2).
   const save = useCallback(
-    (properties: AddProperties) => {
+    (properties: NewFeatureProperties) => {
       const current = session;
       const confirmedDraft = draft;
       if (current === null || confirmedDraft === null) return;

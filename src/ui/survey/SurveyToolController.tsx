@@ -372,10 +372,3 @@ function SurveyInputLayer<S>(props: {
     />
   );
 }
-
-/** A no-op survey draw sink (for hosts that have not mounted a renderer yet). */
-export const NO_SURVEY_DRAW_SINK: SurveyDrawSink = {
-  drawSurvey() {
-    /* nothing to draw into yet */
-  },
-};

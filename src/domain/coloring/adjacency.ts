@@ -35,7 +35,7 @@ export interface AdjacencyGraph {
    * The canonical, comparable signature of this graph's nodes + undirected edge
    * set, computed ONCE at build time (see {@link computeAdjacencySignature}).
    * The recolor trigger compares two of these already-computed strings instead
-   * of re-sorting/re-joining the edge set on every {@link shouldRecolor} call.
+   * of re-sorting/re-joining the edge set on every comparison.
    */
   readonly signature: string;
 }
@@ -109,19 +109,21 @@ function computeAdjacencySignature(
   neighbors: ReadonlyMap<FeatureId, readonly FeatureId[]>,
   strOf: (id: FeatureId) => string = idToString,
 ): string {
-  const edges: string[] = [];
+  const edges: Array<readonly [string, string]> = [];
   for (const id of nodes) {
     const sid = strOf(id);
     for (const n of neighbors.get(id) ?? []) {
       const sn = strOf(n);
       // Each undirected edge once, in (min,max) order.
-      if (sid < sn) edges.push(`${sid}|${sn}`);
+      if (sid < sn) edges.push([sid, sn]);
     }
   }
-  edges.sort();
+  edges.sort((x, y) => compareStr(x[0], y[0]) || compareStr(x[1], y[1]));
   // Include isolated nodes so adding a node with no edges still differs.
-  const nodeSig = nodes.map(strOf).join(',');
-  return `N:${nodeSig};E:${edges.join(';')}`;
+  // JSON encoding keeps ids containing separators (',', ';', '|') from colliding:
+  // a single node "a,b" must not sign the same as two nodes "a" and "b", or the
+  // recolor trigger would miss a real adjacency change.
+  return JSON.stringify([nodes.map(strOf), edges]);
 }
 
 /**

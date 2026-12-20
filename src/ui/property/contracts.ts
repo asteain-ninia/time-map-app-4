@@ -1,3 +1,4 @@
+import type { EndHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 // UI layer (U32 / property panel): the layer-crossing contracts this unit
 // CONSUMES from its dependencies (教訓 5.33 / 5.34: fix cross-layer contracts
 // in the type system, both sides test against them).
@@ -63,6 +64,8 @@ export interface AnchorSeriesLookup {
    * あっても存在しない。問 2 の段 Q2-2）。省略できない（省略時に歴史の錨の並びへ落とすと、古い読み方が残る）。
    */
   existenceIndex(): ExistenceIndex;
+  /** 全体の記録を持つ本物のホストが、上位領域も含めた終了の関門を引く。 */
+  endHereRefusal?(featureId: FeatureId, at: TimePoint): EndHereSurvivalRefusal | null;
 }
 
 /** {@link AnchorSeriesLookup.governingSeriesOf} の結果。 */
@@ -134,9 +137,6 @@ export const ANCHOR_INTERVAL_OP = {
    */
   EndHere: 'endHere',
 } as const;
-
-export type AnchorIntervalOp =
-  (typeof ANCHOR_INTERVAL_OP)[keyof typeof ANCHOR_INTERVAL_OP];
 
 /**
  * The存続期間編集 intent (HB3-12). Names the target feature, the specific anchor

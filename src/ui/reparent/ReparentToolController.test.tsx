@@ -32,7 +32,7 @@ import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, type Vertex } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
-import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';
@@ -42,7 +42,8 @@ import { OptionBarStore } from '../shell/option-bar';
 import { TOOL_ID } from '../shell/tools';
 import { AppShell } from '../shell';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
-import { createLiveAffiliationBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveAffiliationBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featureShapesAt } from '../discovery/marked-shapes';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../../domain/consistency/index';

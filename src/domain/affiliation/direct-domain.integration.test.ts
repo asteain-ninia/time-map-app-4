@@ -10,7 +10,6 @@
 //   2. U13 apply (toAffiliationEditProposal → applyAffiliationProposal) が直轄領 leaf の
 //      履歴に新頂点を載せ、適用後の DomainProject が checkConsistency (FR-106) で clean。
 //   3. 適用後の実効状態で親 (旧 holed leaf) の面積が元 holed 形状のまま保存される (損失なし)。
-//   4. 単一アンドゥ単位 (createAffiliationCommand) の undo で baseline へ完全復帰・redo 再現。
 
 import { describe, expect, it } from 'vitest';
 
@@ -30,14 +29,13 @@ import { timePointYear, type TimePoint } from '../time/time-point';
 import { resolveAt } from '../anchor-series';
 import type { DomainProject } from '../persistence/serialize';
 import { checkConsistency } from '../persistence/consistency';
-import { applyAddProposal } from '../editing/apply-proposal';
+import { applyAddProposal } from '../editing/apply-add-proposal';
 import {
   applyAffiliationProposal,
   toAffiliationEditProposal,
-} from '../editing/apply-proposal';
+} from '../editing/apply-affiliation-proposal';
 import { buildAffiliationProposal } from './proposal';
 import { parentExisting } from './decision';
-import { createAffiliationCommand } from './command';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -235,15 +233,6 @@ describe('FR-37 直轄領自動生成 — 穴あり大 leaf の下へ 小 leaf �
     if (lAreaApplied.status === 'ok' && lAreaBefore.status === 'ok') {
       expect(areasEqualWithinTolerance(lAreaApplied.area, lAreaBefore.area)).toBe(true);
     }
-
-    // --- 4. 単一アンドゥ単位: undo で baseline へ完全復帰・redo 再現 (FR-94) ----
-    const command = createAffiliationCommand(baseFeatures, proposal);
-    const afterExec = command.execute(baseFeatures);
-    expect(afterExec.state).toBe(proposal.nextFeatures);
-    const afterUndo = command.undo(afterExec.state);
-    expect(afterUndo.state).toBe(baseFeatures); // 直轄領も含めて完全に元へ戻る.
-    const afterRedo = command.redo(afterUndo.state);
-    expect(afterRedo.state).toBe(proposal.nextFeatures); // 再採番なし (教訓 5.20).
   });
 
   // --- f11 実ケース (Codex fix 3): 穴の中の島を直轄化 — 削りゼロの直轄領 ---------

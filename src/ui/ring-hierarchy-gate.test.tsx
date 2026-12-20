@@ -66,7 +66,7 @@ function faceWithTwoHoles(holeAPoint: Pt): { feature: LeafFeature; vertices: Ver
   return { feature, vertices: [...outer, ...holeA, ...holeB] };
 }
 
-function project(face: { feature: LeafFeature; vertices: Vertex[] }, anchor = 'a-1'): DomainProject {
+function project(face: { feature: LeafFeature; vertices: Vertex[] }, anchor = 'a-1', year = 1200): DomainProject {
   return {
     histories: [
       {
@@ -78,7 +78,7 @@ function project(face: { feature: LeafFeature; vertices: Vertex[] }, anchor = 'a
                 asAnchorId(anchor),
                 createAnchorSnapshot([face.feature], createVertexStore(face.vertices)),
               ),
-              timePointYear(1200),
+              timePointYear(year),
             ),
           ],
           calendar,
@@ -453,6 +453,16 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
     );
   });
 
+  it('期間の試行で作った交差は、元の輪と頂点 id が同じでも持ち越しとはみなさない', () => {
+    const moved = project(faceOf(BOWTIE), 'moved', 1000);
+    const final = project(faceOf(BOWTIE), 'after', 1000);
+
+    expect(ringShapeViolationsIntroduced(project(faceOf(BOWTIE)), final, moved)).toEqual([]);
+    const violations = ringShapeViolationsIntroduced(project(faceOf(SQUARE)), final, moved);
+    expect(violations.map((v) => v.breaks)).toEqual([RING_BREAK.SelfCross]);
+    expect(ringShapeViolationsIntroduced(project(faceOf(SQUARE)), final, project(faceOf(SQUARE), 'moved', 1000))).toEqual(violations);
+  });
+
   it('新しくできた長さ 0 の辺を止める（自己交差より先に言う）', () => {
     const collapsed: readonly Pt[] = [
       [0, 0],
@@ -464,6 +474,28 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
     expect(found).toHaveLength(1);
     expect(found[0]!.breaks).toBe(RING_BREAK.ZeroLengthEdge);
     expect(editRejectionMessage(rejected(found))).toContain(RING_BREAK_PHRASE_TEXT.zeroLengthEdge);
+  });
+
+  // 読み込んだ記録は経度 180 をそのまま持ち、動かした頂点の体は -180 に畳む（開発ガイド §5.107）。
+  const ACROSS_SEAM: readonly Pt[] = [
+    [180, 0],
+    [-175, 5],
+    [170, 10],
+  ];
+
+  it('隣り合う頂点が継ぎ目をはさむ同じ点（経度 180 と -180、目盛りで 180 になる経度と -180）なら、長さ 0 の辺として止める', () => {
+    for (const lon of [180, 179.99999996]) {
+      const before: readonly Pt[] = [[lon, 0], ACROSS_SEAM[1]!, ACROSS_SEAM[2]!];
+      const onto: readonly Pt[] = [[lon, 0], [-180, 0], ACROSS_SEAM[2]!];
+      const found = ringShapeViolationsIntroduced(project(faceOf(before)), project(faceOf(onto), 'a-2'));
+      expect(found.map((v) => v.breaks)).toEqual([RING_BREAK.ZeroLengthEdge]);
+    }
+  });
+
+  it('継ぎ目の両側の別の点（緯度が違う・経度が 1 目盛り違う）は、長さ 0 の辺と言わない', () => {
+    const before: readonly Pt[] = [ACROSS_SEAM[0]!, [-175, 1], [-175, 5], ACROSS_SEAM[2]!];
+    const after: readonly Pt[] = [ACROSS_SEAM[0]!, [-180, 1], [-179.9999999, 1], ACROSS_SEAM[2]!];
+    expect(ringShapeViolationsIntroduced(project(faceOf(before)), project(faceOf(after), 'a-2'))).toEqual([]);
   });
 
   it('形が変わらなければ、もとから交差していても止めない（名前の変更など）', () => {

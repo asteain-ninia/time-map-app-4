@@ -20,7 +20,8 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 
-import { createLiveAddBinding, type DomainRoot } from './consistency-binding';
+import { createLiveAddBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');

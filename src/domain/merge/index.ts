@@ -14,7 +14,6 @@ export {
 
 export {
   PARENT_DECISION,
-  type ParentDecisionKind,
   type ParentDecision,
   type NewAggregateSpec,
   parentExisting,
@@ -22,14 +21,10 @@ export {
   parentCreate,
   parentCreateWithTerminal,
   CREATE_TERMINAL,
-  type CreateTerminalKind,
   PROPERTY_DECISION,
-  type PropertyDecisionKind,
-  type MergedProperties,
   type PropertyDecision,
   propertyInherit,
   propertyNew,
-  isTopLevelDecision,
   MERGE_LATER_ANCHORS,
   type MergeLaterAnchors,
 } from './decision';
@@ -50,12 +45,10 @@ export {
 } from './candidates';
 
 export {
-  type MergeIdPorts,
   MERGE_KIND,
   type MergeKind,
   classifyMerge,
   MERGE_STATUS,
-  type MergeStatus,
   type MergeProposal,
   type MergeRejected,
   type MergeProposalResult,
@@ -63,17 +56,8 @@ export {
   buildMergeProposal,
   mergeGainingParentId,
   mergeEndingTargets,
-  type MergeSnapshot,
-  toMergeSnapshot,
   toMergeEditProposal,
 } from './proposal';
-
-export {
-  type MergeState,
-  MERGE_COMMAND_KIND,
-  MERGE_COMMAND_LABEL,
-  createMergeCommand,
-} from './command';
 
 export {
   MSG_MERGE_TOO_FEW,
@@ -82,7 +66,6 @@ export {
   MSG_MERGE_UNION_REJECTED,
   MSG_MERGE_LONG_EDGE,
   MSG_MERGE_INHERIT_SOURCE,
-  MSG_MERGE_HIERARCHY,
   MSG_MERGE_INTERNAL,
   msgMergeParentCycle,
   mergeRejectMessage,

@@ -36,7 +36,7 @@ import type { ColorInfo } from '../../domain/attributes';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
-import type { FeatureId } from '../../domain/ids';
+import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import { featureDisplayName } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import {
@@ -47,7 +47,7 @@ import {
   smallestPieceIndex,
   shouldCloseOnCircleClick,
   splitsIntoManyPieces,
-  type SplitSnapshot,
+  type SplitEditProposal,
 } from '../../domain/knife/index';
 import { formatAreaKm2 } from '../property/messages';
 
@@ -88,7 +88,6 @@ import {
   type ResolveVertexStore,
   type StartSplitProcess,
 } from './useKnifeTool';
-import { type SplitIdPorts } from '../../domain/knife/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
 // --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
@@ -112,9 +111,6 @@ export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
  */
 export type ResolveLeafShape = (featureId: FeatureId) => GeoMultiPolygon | undefined;
 
-/** The fixed-circle screen radius in world degrees at the current zoom (FR-17). */
-export type CircleWorldRadius = () => number;
-
 export interface KnifeToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
   /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
@@ -128,7 +124,7 @@ export interface KnifeToolControllerProps<S> {
   /** U13 process-start adapter (host-bound; spec §依存 U13). */
   readonly startProcess: StartSplitProcess<S>;
   /** Injected id minting (NFR 5.8). */
-  readonly ids: SplitIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /** 元の頂点を新しい片が使い回してよいかの判定（確定の時点で作る。省略時は常に使い回す）。 */
   readonly reusableVertex?: () => VertexReuseCheck;
   /** Resolve a clicked feature id → domain Feature (LEAF gate is in the hook). */
@@ -157,10 +153,10 @@ export interface KnifeToolControllerProps<S> {
    */
   readonly mapCameraInput?: MapCameraInput | undefined;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection. */
-  readonly onCommitted?: ((result: ProcessResult<S>, snapshot: SplitSnapshot) => void) | undefined;
+  readonly onCommitted?: ((result: ProcessResult<S>, snapshot: SplitEditProposal) => void) | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<SplitSnapshot>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<SplitEditProposal>) => void)
     | undefined;
   /**
    * Report whether a knife session is in progress (bughunt3). The host raises the
@@ -170,7 +166,7 @@ export interface KnifeToolControllerProps<S> {
    * active feature while the InheritorModal / property form (H1 modal-pass-through) is
    * up. Fires `true` whenever the flow is past Idle, `false` on return to Idle.
    */
-  readonly onDrawingChange?: ((drawing: boolean) => void) | undefined;
+  readonly onDrawingChange?: ((drawing: boolean, target?: FeatureId) => void) | undefined;
   /**
    * **本物のモーダルが開いた／閉じた**ことを報せる口（増分 5 の手直し A4 / GPT #5）。
    *
@@ -495,6 +491,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     toolId: TOOL_ID.EditKnife,
     // 分断線は **2 点で確定できる**（1 本の線分になる）。それ未満は聞かずに捨てる。
     hasCommittableDraft: cutPoints >= 2,
+    drawingIdentity: knife.state.phase === KNIFE_PHASE.DrawingCut ? knife.state.line.points : knife.state,
     // 継承先を選ぶ・素性を入れる局面の切った形も打った年のもの。年を動かすときは聞く
     // （`asksOnTimeMove` の注記）。
     asksOnTimeMove:
@@ -754,7 +751,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     // 追加の道具は増分 3 の手直し D3 で既に「待機中は止めない」へ直っている。ここは
     // 手順のある道具に同じ形を入れる ―― **対象を掴んでいるあいだだけ**道具のもの。
     const active = knife.flow !== KNIFE_FLOW.Idle && knife.targetId !== null;
-    onDrawingChange(active);
+    onDrawingChange(active, active ? knife.targetId ?? undefined : undefined);
     // On unmount clear the flag so a torn-down controller never leaves the global
     // dispatcher suspended (教訓 5.2 全経路で破棄).
     return () => onDrawingChange(false);
@@ -862,7 +859,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       showParent: false,
       onChooseParent: NOOP_CHOOSE_PARENT,
       // **戻り値は丸ごと渡す**（種別ラベルを黙って落とさない ―― 過去に同じ取りこぼしが
-      // あった）。`AddProperties` は `knife.save` が受ける形と同じ 3 つ組である。
+      // あった）。`NewFeatureProperties` は `knife.save` が受ける形と同じ 3 つ組である。
       onSave: runKnifeSave,
       onCancel: knifeCancel,
       busyLabel: saveBusy ? KNIFE_STRINGS.committing : null,
@@ -1468,10 +1465,3 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
     </div>
   );
 }
-
-/** A no-op draw sink (for hosts that have not mounted a renderer yet). */
-export const NO_KNIFE_DRAW_SINK: KnifeDrawSink = {
-  drawKnife() {
-    /* nothing to draw into yet */
-  },
-};

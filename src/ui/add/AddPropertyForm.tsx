@@ -15,7 +15,7 @@
 // 保存ボタンは `data-testid="add-save"` のまま **素性欄の保存ボタン**になる（T-1 の
 // 付け替え 2 件のうちの 1 件。役割「追加した地物の値を確定する」は変わらない）。
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import {
   createBasicAttributes,
@@ -28,9 +28,9 @@ import {
 } from '../../domain/attributes';
 import {
   parentSelectableFor,
-  type AddProperties,
   type ParentCandidate,
 } from '../../domain/add/index';
+import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 
 import type { AddDraftPrompt, AddDraftStore } from './add-draft-store';
@@ -69,7 +69,7 @@ export interface AddPropertyFormProps {
   /** Choose a parent (null = 親なし / 最上位, FR-39). */
   readonly onChooseParent: (featureId: FeatureId | null) => void;
   /** SAVE — the property-form完了 trigger (教訓 5.7). */
-  readonly onSave: (properties: AddProperties) => void;
+  readonly onSave: (properties: NewFeatureProperties) => void;
   /** Cancel the whole add (教訓 5.2). */
   readonly onCancel: () => void;
   /**
@@ -79,6 +79,7 @@ export interface AddPropertyFormProps {
   readonly busyLabel?: string | null;
   /** 打ちかけの有無が変わったら呼ぶ（`AddDraftPrompt.onDirtyChange`）。 */
   readonly onDirtyChange?: (dirty: boolean) => void;
+  readonly onFieldsChange?: () => void;
   /**
    * 設定の「新規面の自動配色を既定で有効にする」を、保存の瞬間に読む口（4 回目の 1-5）。省略時は
    * 「有効」（従来）。値を持たず口にするのは、板が開いている間に設定が変わっても保存の時点の値を
@@ -100,6 +101,9 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
   const busyLabel = props.busyLabel ?? null;
   const [name, setName] = useState('');
   const [kindLabel, setKindLabel] = useState('');
+  // 空に戻した欄の文字履歴も残る。他の欄の入力も地物の取り消しから守る（B393）。
+  const [nameEdited, setNameEdited] = useState(false);
+  const [kindEdited, setKindEdited] = useState(false);
   // 打ちかけ（名前か種別に何か打たれている）の有無を、変わったときだけ押し込む側へ知らせる
   // （増分 8B の手直し / 反証 2-2）。1 文字ごとには知らせない。
   const dirty = name.length > 0 || kindLabel.length > 0;
@@ -119,6 +123,11 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     setParentValue(defaultParentId ?? '');
   }
 
+  const onFieldsChange = props.onFieldsChange;
+  useLayoutEffect(() => {
+    onFieldsChange?.();
+  }, [name, kindLabel, parentValue, onFieldsChange]);
+
   const submit = (): void => {
     // 走っている間の Enter でもう 1 度送らない（器の側にも関門はある＝二重の守り）。
     if (busyLabel !== null) return;
@@ -128,7 +137,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     const attributes: BasicAttributes = createBasicAttributes(name, currentYear, DECORATIVE_OPEN_END_YEAR);
     const trimmedKind = kindLabel.trim();
     const color = defaultColorFor(props.autoColorDefault?.() ?? true);
-    const properties: AddProperties =
+    const properties: NewFeatureProperties =
       trimmedKind === ''
         ? { attributes, color }
         : { attributes, color, kindLabel: trimmedKind };
@@ -159,7 +168,11 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
           data-testid="add-name"
           value={name}
           data-pristine={name.length === 0 ? 'true' : 'false'}
-          onChange={(e) => setName(e.target.value)}
+          data-text-history={nameEdited ? 'native' : dirty ? 'blocked' : undefined}
+          onChange={(e) => {
+            setNameEdited(true);
+            setName(e.target.value);
+          }}
           autoFocus
         />
       </label>
@@ -172,7 +185,11 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
           data-testid="add-kind-label"
           value={kindLabel}
           data-pristine={kindLabel.length === 0 ? 'true' : 'false'}
-          onChange={(e) => setKindLabel(e.target.value)}
+          data-text-history={kindEdited ? 'native' : dirty ? 'blocked' : undefined}
+          onChange={(e) => {
+            setKindEdited(true);
+            setKindLabel(e.target.value);
+          }}
           placeholder={ADD_STRINGS.fieldKindLabelHint}
         />
       </label>
@@ -258,6 +275,7 @@ export function AddDraftForm(props: {
   return (
     <AddPropertyForm
       {...addPromptToFormProps(prompt)}
+      onFieldsChange={props.store.fieldsChanged}
       {...(props.autoColorDefault !== undefined ? { autoColorDefault: props.autoColorDefault } : {})}
     />
   );

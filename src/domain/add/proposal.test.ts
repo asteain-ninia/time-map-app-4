@@ -153,7 +153,7 @@ describe('assembleAddProposal (FR-76 / FR-59 / 教訓 5.15)', () => {
 // --- 増分 3: 吸着した頂点は「共有」になる（FR-30〜33 / V2 の合格条件 ②）----------
 //
 // このリポジトリで「頂点を共有している」＝ 2 つの地物が同じ VertexId を参照している
-// （`editing/apply-proposal.ts` の `applySharePair` / `applyMovedVerticesToHistories`）。
+// （`editing/vertex-remap-snap.ts` の `applySharePair` / `editing/apply-proposal.ts` の `applyMovedVerticesToHistories`）。
 // したがって、吸着した頂点は **採番せずに既存の id を使い回さなければならない**。
 // 使い回さないと、あとで隣の角を動かしてももう一方は動かず、境界が裂ける。
 

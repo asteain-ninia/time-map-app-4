@@ -116,8 +116,3 @@ export function validate(point: TimePoint, calendar: Calendar): TimeValidation {
 
   return { ok: true };
 }
-
-/** Convenience predicate over {@link validate}. */
-export function isValid(point: TimePoint, calendar: Calendar): boolean {
-  return validate(point, calendar).ok;
-}

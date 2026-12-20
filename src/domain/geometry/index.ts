@@ -10,7 +10,6 @@ export {
   EMPTY_MULTI_POLYGON,
   isMultiPolygonEmpty,
   countRings,
-  ringsEqual,
 } from './types';
 
 export {
@@ -27,6 +26,7 @@ export {
   POINT_LOCATION,
   type PointLocation,
   pointInPolygon,
+  locatePointInMultiPolygon,
   isPointStrictlyInside,
   SEGMENT_RELATION,
   type SegmentRelation,

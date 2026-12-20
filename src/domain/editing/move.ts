@@ -12,8 +12,6 @@ import {
   referencedVertexIds,
   type Feature,
   type LeafFeature,
-  type LineFeature,
-  type PointFeature,
 } from '../feature';
 import { buildForest, descendantIds } from '../hierarchy/forest';
 import type { VertexId } from '../ids';
@@ -30,34 +28,13 @@ function shift(coord: WorldCoordinate, delta: VertexMoveDelta): WorldCoordinate 
   return createCoordinate(coord.lon + delta.dLon, coord.lat + delta.dLat);
 }
 
-/** The distinct vertex ids a feature owns (point / line / every ring of a leaf). */
+/**
+ * The distinct vertex ids a feature owns (point / line / every ring of a leaf), in first-cited order. Which ids a
+ * feature cites is {@link referencedVertexIds} (教訓 5.30); this only drops repeats, so a vertex two rings share is
+ * moved once.
+ */
 export function featureVertexIds(feature: Feature): readonly VertexId[] {
-  switch (feature.kind) {
-    case FEATURE_KIND.Point:
-      return [(feature as PointFeature).vertexId];
-    case FEATURE_KIND.Line:
-      return dedupe((feature as LineFeature).vertexIds);
-    case FEATURE_KIND.Leaf: {
-      const ids: VertexId[] = [];
-      for (const ring of (feature as LeafFeature).shape.rings) ids.push(...ring.vertexIds);
-      return dedupe(ids);
-    }
-    case FEATURE_KIND.Aggregate:
-      return []; // no own shape (FR-35).
-    default:
-      return [];
-  }
-}
-
-function dedupe(ids: readonly VertexId[]): VertexId[] {
-  const seen = new Set<VertexId>();
-  const out: VertexId[] = [];
-  for (const id of ids) {
-    if (seen.has(id)) continue;
-    seen.add(id);
-    out.push(id);
-  }
-  return out;
+  return [...new Set(referencedVertexIds(feature))];
 }
 
 /**
@@ -169,7 +146,7 @@ export function planAggregateMove(
  * THE VECTOR IS THE PRIMARY'S OWN DISPLACEMENT (target − primary's committed position),
  * NOT the pointer displacement. A press lands up to the handle radius away from the
  * vertex it grabs, and the single-vertex rule has always been "the vertex jumps to the
- * cursor" (moveVertexTo above); reusing the pointer delta for the companions would
+ * cursor"; reusing the pointer delta for the companions would
  * therefore shear the selection by that grab offset on the very first frame. Deriving
  * it from the primary keeps 「選択セット全体を同一ベクトル」 literally true — and it makes
  * a slide (FR-28/89) or a snap (FR-31) that displaces the primary carry the whole set,
@@ -238,15 +215,4 @@ export function moveDraggedVertexSet(
     out.push(withVertexCoordinate(v, shift(v.coordinate, delta)));
   }
   return out;
-}
-
-/** Move a single vertex to an absolute target coordinate (vertex-move tool). */
-export function moveVertexTo(
-  vertexId: VertexId,
-  store: VertexStore,
-  target: WorldCoordinate,
-): Vertex | undefined {
-  const v = getVertex(store, vertexId);
-  if (v === undefined) return undefined;
-  return withVertexCoordinate(v, target);
 }

@@ -30,7 +30,6 @@ import {
 import { samePointAcrossSeam } from '../../domain/geo/seam';
 import type { FeatureId } from '../../domain/ids';
 
-import { formatTimePoint } from '../timeline/time-display';
 import { ANCHOR_DIFF_STRINGS } from './messages';
 
 /** 変わったものの種類。分岐識別子は定数を経由する（教訓 5.19）。 */
@@ -308,9 +307,4 @@ export function anchorRowsOf(entries: readonly AnchorEntry[]): readonly AnchorRo
     out.push({ entry, previous });
   }
   return out;
-}
-
-/** 行の左に出す年（「1200年」「継続中」は行の別の場所が持つ）。 */
-export function anchorYearLabel(entry: AnchorEntry): string {
-  return formatTimePoint(entry.start);
 }

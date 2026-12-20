@@ -8,7 +8,6 @@
 
 export {
   HANDLE_KIND,
-  type HandleKind,
   type VertexHandle,
   type EdgeHandle,
   type EditHandles,
@@ -78,7 +77,6 @@ export {
   moveFeatureVertices,
   moveVertexSet,
   moveDraggedVertexSet,
-  moveVertexTo,
   planAggregateMove,
   type AggregateMovePlan,
 } from './move';
@@ -86,7 +84,6 @@ export {
 export {
   type FeatureSnapshot,
   RELEASE_OUTCOME,
-  type ReleaseOutcomeKind,
   type ReleaseOutcome,
   EDIT_REFUSAL,
   type EditRefusalKind,

@@ -19,17 +19,16 @@
 // 何もしない。追加の前の状態から削り直すには、後始末を競合解決の後へ回す必要があり、重なりの検出が整えた後の状態を
 // 見る作り（B39）とぶつかる。逆の向きの 1 人目の元の角は、2 人目を足す前から直轄領が引いているので、削り直しでも残る。
 
-import { resolveAt } from '../anchor-series';
+import { effectiveEnd, resolveAt } from '../anchor-series';
 import { breaksCollinearRewrite, dropCollinearVertex, insertCollinearVertex } from '../editing/shape-neutral-vertex';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } from '../feature';
 import type { FeatureId, VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
-import { compare } from '../time/normalized';
+import { intervalsOverlap } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { getVertex, type VertexStore } from '../vertex';
 
-import { entryEffectiveEnd } from './materialize-over-time';
 import { midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**
@@ -138,15 +137,13 @@ function hangsOnPriority(
         if (!isPriority && !(store.byId.has(id) && holds(feature) && referencedVertexIds(feature).includes(id))) continue;
         (isPriority ? priorities : holders).push({
           start: entry.start,
-          end: entryEffectiveEnd(entries, i, calendar),
+          end: effectiveEnd(entries, i, calendar),
           store,
           feature,
         });
       }
     });
   }
-  const overlaps = (p: Span, q: Span): boolean =>
-    (q.end === null || compare(p.start, q.end, calendar) < 0) && (p.end === null || compare(q.start, p.end, calendar) < 0);
   return holders.some((held) => {
     const body = getVertex(held.store, id);
     return (
@@ -154,7 +151,7 @@ function hangsOnPriority(
       priorities.some(
         (p) =>
           p.feature.kind === FEATURE_KIND.Leaf &&
-          overlaps(held, p) &&
+          intervalsOverlap(held.start, held.end, p.start, p.end, calendar) &&
           !referencedVertexIds(p.feature).includes(id) &&
           p.feature.shape.rings.some((ring) => midEdgeIndexOnRing(body.coordinate, ring, p.store) >= 0),
       )

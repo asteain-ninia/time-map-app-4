@@ -189,6 +189,61 @@ describe('composeWithRecolor — result-state trigger (教訓 5.6 / 5.25)', () =
     // Adjacency changed but nothing is colorable → single structural unit.
     expect(isCompositeCommand(cmd)).toBe(false);
   });
+
+  // 塗り直すかは、確定の前後の隣り合いだけで決まる（どの操作から来たかは見ない。教訓 5.6）。境の成立は上の
+  // 「wraps structure + recolor into one composite when adjacency changed」が見ている。
+  describe('隣り合いが変われば、どの変わり方でも塗り直しを足す', () => {
+    const C = asFeatureId('C');
+    // 元の色はパレットに無い色にする（パレットの色だと「ぶつからない色は保つ」が働いて、塗り直す色が無くなる）。
+    const threeFaces = (): TestState => ({
+      colors: new Map<string, ColorInfo>([
+        ['A', manualColor()],
+        ['B', manualColor()],
+        ['C', manualColor()],
+      ]),
+      autoEnabled: new Map<string, boolean>([
+        ['A', true],
+        ['B', true],
+        ['C', true],
+      ]),
+      structureTag: 'before',
+    });
+
+    it.each<[string, AdjacencyTransition]>([
+      [
+        '共有境界の解消',
+        { previous: buildAdjacencyGraph([A, B], [{ a: A, b: B }]), current: buildAdjacencyGraph([A, B], []) },
+      ],
+      [
+        '分割（新しい面と、その面との境ができる）',
+        { previous: buildAdjacencyGraph([A], []), current: buildAdjacencyGraph([A, B], [{ a: A, b: B }]) },
+      ],
+      [
+        '結合（面が 1 つ減る）',
+        {
+          previous: buildAdjacencyGraph([A, B, C], [{ a: A, b: B }, { a: B, b: C }]),
+          current: buildAdjacencyGraph([A, B], [{ a: A, b: B }]),
+        },
+      ],
+    ])('%s', (_name, transition) => {
+      const base = threeFaces();
+      const cmd = composeWithRecolor(structuralCommand(), base, transition, samePalette, port);
+      expect(isCompositeCommand(cmd)).toBe(true);
+      // 取り消すと、色も構造も元に戻る（塗り直しだけが別の単位にならない）。
+      const exec = cmd.execute(base);
+      expect(exec.state.colors.get('A')!.fillColor).not.toBe('#000000');
+      expect(cmd.undo(exec.state).state).toEqual(base);
+    });
+
+    it('隣り合いが同じなら、辺を渡す順が違っても塗り直しを足さない（頂点の移動・年の移動）', () => {
+      const transition: AdjacencyTransition = {
+        previous: buildAdjacencyGraph([A, B, C], [{ a: A, b: B }, { a: B, b: C }]),
+        current: buildAdjacencyGraph([A, B, C], [{ a: B, b: C }, { a: A, b: B }]),
+      };
+      const structural = structuralCommand();
+      expect(composeWithRecolor(structural, threeFaces(), transition, samePalette, port)).toBe(structural);
+    });
+  });
 });
 
 describe('composeWithRecolor — manual neighbour is a fixed-colour constraint (Codex HIGH #1)', () => {

@@ -18,7 +18,7 @@ import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
-import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
+import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
   buildMergeProposal,
   MERGE_LATER_ANCHORS,
@@ -26,7 +26,6 @@ import {
   mergeEndingTargets,
   planMergeTargetFates,
   toMergeEditProposal,
-  type MergeIdPorts,
   type MergeLaterAnchors,
 } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
@@ -118,7 +117,7 @@ function inconsistenciesOf(root: DomainProject): unknown[] {
     .inconsistencies.map((i) => [i.detail, i.featureIds.map(String), i.atTime?.year]);
 }
 
-function idPorts(): MergeIdPorts {
+function idPorts(): ShapeToolIdPorts {
   let n = 0;
   return {
     nextFeatureId: () => asFeatureId(`RES${String((n += 1))}`),

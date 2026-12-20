@@ -14,7 +14,7 @@ import { parentCreate, parentExisting, parentNone, type ParentDecision } from '.
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo, withName } from '../../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
-import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createLeafFeature, isDirectDomainLeaf, withAttributes, type Feature } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
@@ -24,7 +24,9 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
-import { createLiveAffiliationBinding, createLiveEditBinding, createLiveIntervalBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveAffiliationBinding, createLiveEditBinding } from '../consistency-binding';
+import { createLiveIntervalBinding } from '../consistency-interval-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { ANCHOR_INTERVAL_OP, type AnchorIntervalEditIntent } from '../property/contracts';
 

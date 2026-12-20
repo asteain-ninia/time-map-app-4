@@ -21,8 +21,7 @@ import {
   type TimePoint,
 } from '../../domain/time/time-point';
 import { MAX_YEAR, validate, type TimeValidationError } from '../../domain/time/validate';
-import { toYearLabel } from './time-display';
-import { TIME_DISPLAY_TEXT, YMD_ERROR_TEXT } from './strings';
+import { YMD_ERROR_TEXT } from './strings';
 
 /**
  * The editable draft held by the input while the user types. Year is always
@@ -179,16 +178,4 @@ export function ymdErrorMessage(error: YmdDraftError): string {
     case 'day-out-of-range':
       return YMD_ERROR_TEXT.dayOutOfRange;
   }
-}
-
-/**
- * Renders the year text for display, honoring the BC convention via the single
- * shared transform (注意点: 紀元前表示の規約を一箇所に集約). The input itself
- * keeps the raw signed integer; this is for read-only labels.
- */
-export function draftYearDisplay(draft: YmdDraft): string {
-  const year = parseIntStrict(draft.yearText);
-  if (year === null || Number.isNaN(year)) return draft.yearText;
-  const label = toYearLabel(year);
-  return label.isBce ? TIME_DISPLAY_TEXT.bceYear(label.magnitude) : TIME_DISPLAY_TEXT.ceYear(label.magnitude);
 }

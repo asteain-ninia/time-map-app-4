@@ -7,8 +7,11 @@
 
 import { MERGE_REJECT, type MergeRejectKind } from './precondition';
 
-/** 結合コマンドの名前（`Command.label`。「元に戻せます」などに出る）。 */
-export const MSG_MERGE_COMMAND_LABEL = '結合';
+/**
+ * 断りの文に入れる、結合の操作の名前（「〜ので、結合を確定しませんでした。」）。画面のコマンドの名前
+ * （`ui/shell/command-result-strings.ts` の `COMMAND_LABEL_TEXT.merge`）と同じ語。
+ */
+export const MSG_MERGE_OPERATION_NAME = '結合';
 
 /** 結合対象が 2 件未満。 */
 export const MSG_MERGE_TOO_FEW =
@@ -43,10 +46,6 @@ export const MSG_MERGE_LONG_EDGE =
 /** プロパティ引き継ぎ元の指定が不正。 */
 export const MSG_MERGE_INHERIT_SOURCE =
   '指定したプロパティ引き継ぎ元が結合対象に含まれていません。';
-
-/** 確定後の階層整合性検証に違反。 */
-export const MSG_MERGE_HIERARCHY =
-  '階層の整合性に違反するため、結合を確定できません。';
 
 /** 想定外の内部不整合 (開発者向け)。 */
 export const MSG_MERGE_INTERNAL =

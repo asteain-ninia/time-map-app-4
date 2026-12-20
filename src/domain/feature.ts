@@ -80,7 +80,7 @@ export interface FeatureCommon {
    * **分け残し（直轄領）の印**（FR-37 / 所有者の裁定 2026-09-07「名前で判定してはいけない。
    * データの印で見分ける」）。形を持つ末端が子を得たとき、その「元の形 − 子の和」として
    * 生まれた末端にだけ立つ。立てる所は `promotion/promote.ts` の `buildDirectDomainForLeaf`
-   * の 1 か所で、所属変更（U28）・細分（U29）・読み込みの修復（U14）は全部そこを通る。
+   * の 1 か所で、所属変更（U28）・読み込みの修復（U14）・追加の後始末は全部そこを通る。
    *
    * **名前とは無関係**: 利用者が名前を変えても印は残り、利用者が「○○ 直轄領」と名付けた
    * 普通の地物には立たない。kindLabel（自由文・まとめて付け替えられる）とは別の欄にして
@@ -152,17 +152,6 @@ export interface LineFeature extends FeatureCommon {
  * drift apart for a degenerate (1-vertex) line.
  */
 export const MIN_LINE_VERTICES = 2;
-
-/**
- * Is this line drawable, i.e. does it carry at least {@link MIN_LINE_VERTICES}
- * vertices? A 1-vertex line is structurally valid (it can transiently exist from
- * a corrupt load or a mid-edit state) but renders to nothing, so it must also be
- * non-grabbable. Callers that resolve vertices at a time first should pass the
- * COUNT OF RESOLVED vertices (see `isDrawableLineVertexCount`).
- */
-export function isDrawableLine(feature: LineFeature): boolean {
-  return feature.vertexIds.length >= MIN_LINE_VERTICES;
-}
 
 /**
  * The drawable-line predicate over a RESOLVED-vertex count (or point count): the
@@ -358,6 +347,31 @@ export function commonOptionalOf(feature: Feature): OptionalCommonFields {
   if (feature.directDomainColorByUser === true) out.directDomainColorByUser = true;
   if (feature.topLevelByUser === true) out.topLevelByUser = true;
   return out;
+}
+
+/**
+ * 新しく作る地物の名前・年代・色と種別ラベル（FR-97）。追加の道具の入力の画面が組み、追加・穴あけ・分割（片）・
+ * 合体（新しく入力した結果。引き継ぐときは元の地物の値）がそのまま受ける。上位領域は道具の側が決めるので、
+ * ここには入れない（追加は選んだ上位領域、穴あけと分割は元の地物の上位領域、合体はダイアログの決定）。
+ */
+export interface NewFeatureProperties {
+  readonly attributes: BasicAttributes;
+  readonly color: ColorInfo;
+  /** 表示だけの種別ラベル（FR-40）。 */
+  readonly kindLabel?: string;
+}
+
+/**
+ * 新しく作る地物（追加・穴あけ・分割・合体・所属変更で作る上位領域）の任意の欄を、値のある欄だけで詰める。
+ * 新しい地物が持つ任意の欄は種別ラベルと上位領域だけで、ほかの欄は空から始まる（{@link commonOptionalOf}
+ * は既にある地物の欄を写す側で、新しい地物には使わない）。
+ */
+export function newFeatureOptional(
+  parentId: FeatureId | undefined,
+  kindLabel: string | undefined,
+): OptionalCommonFields {
+  if (kindLabel === undefined) return parentId === undefined ? {} : { parentId };
+  return parentId === undefined ? { kindLabel } : { kindLabel, parentId };
 }
 
 /**

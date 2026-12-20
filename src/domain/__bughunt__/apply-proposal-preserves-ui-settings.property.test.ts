@@ -1,5 +1,5 @@
 // Bug-hunt regression — focus: every successful edit/add/split silently DROPS
-// the project's uiSettings (editing/apply-proposal.ts — withHistories rebuild).
+// the project's uiSettings (editing/anchor-write.ts — withHistories rebuild).
 //
 // THE BUG (high severity, area=editing/persistence):
 //   `withHistories(root, histories)` rebuilt the project as an explicit literal
@@ -25,11 +25,9 @@ import { describe, it } from 'vitest';
 
 import { expect } from '../../test-support/fast-expect';
 
-import {
-  applyAddProposal,
-  applyEditProposal,
-  applySplitProposal,
-} from '../editing/apply-proposal';
+import { applyEditProposal } from '../editing/apply-proposal';
+import { applyAddProposal } from '../editing/apply-add-proposal';
+import { applySplitProposal } from '../editing/apply-carve-proposal';
 import { createEditProposal } from '../consistency/types';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
@@ -39,7 +37,7 @@ import { createShape, createTerritoryRing } from '../ring';
 import { createVertex, type Vertex } from '../vertex';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import type { AddSnapshot } from '../add/proposal';
-import type { SplitSnapshot } from '../knife/proposal';
+import type { SplitEditProposal } from '../knife/proposal';
 import type { FeatureSnapshot } from '../editing/edit-flow';
 import type { DomainProject, UiSettings } from '../persistence/serialize';
 import { serialize } from '../persistence/serialize';
@@ -163,9 +161,10 @@ describe('apply-proposal preserves uiSettings (FR-109/110 regression)', () => {
     const newInheritorShape = createShape([
       createTerritoryRing(asRingId('r-inh-2'), ['vi-1', 'vi-2'].map(asVertexId)),
     ]);
-    const snapshot: SplitSnapshot = {
+    const snapshot: SplitEditProposal = {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
+      newFeatures: [newSide.feature],
       newFeature: newSide.feature,
       vertices: [...inheritor.vertices, ...newSide.vertices],
       vertexRemap: new Map(),

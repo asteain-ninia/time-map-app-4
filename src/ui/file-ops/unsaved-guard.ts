@@ -93,11 +93,24 @@ export function decideAfterSave(saveSucceeded: boolean): GuardAction {
 // --- the thin async runner (mockable ports, 教訓 5.41) ----------------------
 
 /** Ports the runner calls; injected so the runner is testable without Electron. */
+export interface ReplacementPrompt {
+  readonly dirty: boolean;
+  readonly drawing: boolean;
+  readonly property: boolean;
+}
+
+interface ReplacementGuard {
+  readonly drawing: boolean;
+  readonly property: boolean;
+  /** 読んだ同じ文書・下書きか。変わったら呼び出し側が理由を出し、中止する。 */
+  readonly isCurrent: () => boolean;
+}
+
 export interface UnsavedGuardPorts {
   /** Is the project currently dirty (unsaved)? Single basis (spec §B / 教訓 5.24). */
   readonly isDirty: () => boolean;
   /** Show the 3-choice warning dialog (U20 modal); resolves with the choice. */
-  readonly promptUnsaved: () => Promise<UnsavedChoice>;
+  readonly promptUnsaved: (replacement?: ReplacementPrompt) => Promise<UnsavedChoice>;
   /** Perform a save (保存/必要なら名前を付けて保存). Resolves true iff it succeeded. */
   readonly save: () => Promise<boolean>;
   /**
@@ -126,18 +139,28 @@ export interface UnsavedGuardPorts {
  *                          （B202 (a)。見直さずに進むと、その編集は聞かれずに消える）。
  *                          未保存でなければ true (continue).
  */
-export async function runUnsavedGuard(ports: UnsavedGuardPorts): Promise<boolean> {
+export async function runUnsavedGuard(ports: UnsavedGuardPorts, replacement?: ReplacementGuard): Promise<boolean> {
+  const hasDraft = replacement !== undefined && (replacement.drawing || replacement.property);
   for (;;) {
     await ports.settleSaves();
-    if (decideUnsavedGuard(ports.isDirty()) === GUARD_ACTION.Proceed) {
-      return true;
-    }
-    const choice = await ports.promptUnsaved();
+    if (replacement !== undefined && !replacement.isCurrent()) return false;
+    const dirty = ports.isDirty();
+    if (!dirty && !hasDraft) return true;
+    const choice = hasDraft
+      ? await ports.promptUnsaved({ dirty, drawing: replacement.drawing, property: replacement.property })
+      : await ports.promptUnsaved();
     const action = decideUnsavedGuard(true, choice);
-    if (action === GUARD_ACTION.Proceed) return true;
     if (action === GUARD_ACTION.Abort) return false;
-    // SaveThenDecide: save, then continue ONLY on success — and only once nothing is left unsaved.
+    if (replacement !== undefined && !replacement.isCurrent()) return false;
+    if (action === GUARD_ACTION.Proceed) return true;
+    if (!dirty) return false;
     const saved = await ports.save();
     if (decideAfterSave(saved) !== GUARD_ACTION.Proceed) return false;
+    // B35: まとめて聞いた下書きは手を付けず、切替が成功したときだけ無くなる。
+    // 保存中に別の変更が入ったら、もう一枚出さずに元の文書を保つ。
+    if (hasDraft) {
+      await ports.settleSaves();
+      return replacement.isCurrent() && !ports.isDirty();
+    }
   }
 }

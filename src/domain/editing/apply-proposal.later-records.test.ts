@@ -47,7 +47,8 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertexStore, type Vertex } from '../vertex';
 
-import { applyAffiliationProposal, applyMergeProposal, toAffiliationEditProposal } from './apply-proposal';
+import { applyMergeProposal } from './apply-merge-proposal';
+import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;

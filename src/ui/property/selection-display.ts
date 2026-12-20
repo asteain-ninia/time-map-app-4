@@ -36,8 +36,6 @@ export const DISPLAY_KIND = {
   Empty: 'empty',
 } as const;
 
-export type DisplayKind = (typeof DISPLAY_KIND)[keyof typeof DISPLAY_KIND];
-
 /**
  * The display decision. `editable` is true ONLY for the two cases that resolve a
  * single edit-target feature; the three guidance cases carry a message and no

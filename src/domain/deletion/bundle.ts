@@ -21,10 +21,10 @@
 // 純粋: 入力を変更せず新しい histories を返す。
 
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
-import { createSeriesResolver, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import { cutSeries, effectiveEnd, syncAggregateChildIds, type TimeInterval } from '../affiliation/interval-edit';
+import { createSeriesResolver, effectiveEnd, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { cutSeries, syncAggregateChildIds, type TimeInterval } from '../affiliation/interval-edit';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
-import { settleParentsAfterVanish } from '../editing/apply-proposal';
+import { settleParentsAfterVanish } from '../editing/parent-settle';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
 import type { DomainId, FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -160,14 +160,7 @@ export function deletionStateFromHistories(
       anchors.push(entry.anchor);
       slots.push(onBundle ? { bundle: bundle.index, from: range.from, to: range.to } : undefined);
       origins.push({ historyIndex, entryIndex });
-      const next = entries[entryIndex + 1];
-      const end =
-        entry.end === null
-          ? (next?.start ?? null)
-          : next !== undefined && compare(next.start, entry.end, calendar) < 0
-            ? next.start
-            : entry.end;
-      spans.push({ start: entry.start, end });
+      spans.push({ start: entry.start, end: effectiveEnd(entries, entryIndex, calendar) });
     });
   });
 
@@ -278,7 +271,7 @@ function entryWithPrunedVertices(entry: AnchorEntry): AnchorEntry {
  * 掃除で中身が無くなった錨（掃除の前は地物が載っていた錨）を、その錨の区間だけ持ち主を居なくする形に直す
  * （バグ狩り hunt7a の F8。B270）。下位領域を全て失った集約地物が一部の年からだけ消えると、掃除はその年の錨から
  * 集約地物を外すだけなので、中身の無い錨が残っていた。所属変更・合体（結合）・形を無くすで下位領域を全て失う
- * 上位領域は、区間を切って前の錨に終わりを打つ（`apply-proposal.ts` の `cutEmptiedParents`）ので、同じ
+ * 上位領域は、区間を切って前の錨に終わりを打つ（`editing/parent-settle.ts` の `cutEmptiedParents`）ので、同じ
  * {@link cutSeries} を通して同じ形にする。中身の無い錨は、右の欄の歴史の錨の一覧に中身の無い年として出て、
  * 存続期間の編集が居る年として数えていた。掃除の前から中身の無かった錨（形を無くした年の錨）は触らない。純粋。
  */

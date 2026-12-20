@@ -25,6 +25,7 @@ import {
   leaveViewMode,
   liveCamera,
   loadProject,
+  confirmDraftProjectSwitch,
   openPropertySection,
   placeVertices,
   projectStats,
@@ -422,7 +423,7 @@ for (const c of CASES) {
       }
     });
 
-    test('ファイルを開く: 板を出さず、下書きを捨てて状態行で言う。新しい書類は変わらない', async () => {
+    test('ファイルを開く: 確認してから下書きを捨てて状態行で言う。新しい書類は変わらない', async () => {
       const target = join(scratch.make(), 'a.gimoza');
       const { app, page } = await launchApp({ extraEnv: { E2E_SAVE_AS_PATH: target } });
       try {
@@ -438,7 +439,7 @@ for (const c of CASES) {
         for (const [dx, dy] of c.full) await page.mouse.click(cx + dx, cy + dy);
         await expect(page.getByTestId(c.count)).toHaveText(String(c.full.length));
 
-        expect(await loadProject(page, target)).toBe('loaded');
+        expect(await confirmDraftProjectSwitch(page, () => loadProject(page, target), c.count, c.full.length)).toBe('loaded');
         await expectNoBoard(page);
         await expect(page.getByTestId('app-active-tool')).toHaveText('');
         await expect(page.getByTestId('app-mode')).toHaveText('view');
@@ -540,7 +541,7 @@ test.describe('B112 の指摘 — 追加の道具', () => {
     }
   });
 
-  test('ファイルを開く: 板を出さず、下書きを捨てて言う', async () => {
+  test('ファイルを開く: 確認してから下書きを捨てて言う', async () => {
     const target = join(scratch.make(), 'a.gimoza');
     const { app, page } = await launchApp({ extraEnv: { E2E_SAVE_AS_PATH: target } });
     try {
@@ -554,7 +555,7 @@ test.describe('B112 の指摘 — 追加の道具', () => {
       await placeVertices(page, squareCorners(cx - 260, cy, 40));
       await expect(page.getByTestId('add-vertex-count')).toHaveText('4');
 
-      expect(await loadProject(page, target)).toBe('loaded');
+      expect(await confirmDraftProjectSwitch(page, () => loadProject(page, target), 'add-vertex-count', 4)).toBe('loaded');
       await expectNoBoard(page);
       await expect(page.getByTestId('app-active-tool')).toHaveText('');
       await expect(page.getByTestId('statusbar-result')).toContainText(
@@ -730,7 +731,7 @@ test.describe('B112 の指摘 — そのほかの入口', () => {
 });
 
 test.describe('B112 の指摘 — 新規作成', () => {
-  test('下書きを持ったまま新規にしても板を出さず、捨てて言う', async () => {
+  test('下書きを持ったまま新規にすると、確認してから捨てて言う', async () => {
     const target = join(scratch.make(), 'a.gimoza');
     const { app, page } = await launchApp({ extraEnv: { E2E_SAVE_AS_PATH: target } });
     try {
@@ -744,8 +745,10 @@ test.describe('B112 の指摘 — 新規作成', () => {
       for (const [dx, dy] of RING_CASE.full) await page.mouse.click(cx + dx, cy + dy);
       await expect(page.getByTestId(RING_CASE.count)).toHaveText('3');
 
-      await page.getByTestId('menu-file').click();
-      await page.getByTestId('menu-items-file').locator('[data-command="file.new"]').click();
+      await confirmDraftProjectSwitch(page, async () => {
+        await page.getByTestId('menu-file').click();
+        await page.getByTestId('menu-items-file').locator('[data-command="file.new"]').click();
+      }, RING_CASE.count, 3);
       await expect(page.getByTestId('app-mode')).toHaveText('view');
       await expectNoBoard(page);
       await expect(page.getByTestId('app-active-tool')).toHaveText('');

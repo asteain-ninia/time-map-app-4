@@ -42,7 +42,11 @@ import {
   liftRecordsToOwnSeries,
   moveRecordsOutOf,
 } from '../affiliation/own-series';
-import { scrubReferences } from '../affiliation/vanished-references';
+import {
+  featureIdsInAnyAnchor,
+  recordsWithVanishedParent,
+  scrubReferences,
+} from '../affiliation/vanished-references';
 import { syncAggregateChildIds } from '../affiliation/interval-edit';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { HIERARCHY_VIOLATION } from '../hierarchy/validate';
@@ -50,13 +54,12 @@ import { materializeDirectDomainOverTime } from '../promotion';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import type { FeatureId, VertexId } from '../ids';
+import { sameStringList, type FeatureId, type VertexId } from '../ids';
 import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import { createVertex, getVertex, type Vertex } from '../vertex';
 import { coordinatesEqual, type WorldCoordinate } from '../coordinate';
 import {
-  checkConsistency,
   detectRecordsOutsideOwnSeries,
   distinctAnchorTimes,
   INCONSISTENCY,
@@ -380,7 +383,7 @@ function reconcileChildIds(project: DomainProject, calendar: Calendar): DomainPr
     return features.map((f) => {
       if (f.kind !== FEATURE_KIND.Aggregate || owners.has(f.id)) return f;
       const derived = directChildIds(forest, f.id);
-      if (idArraysEqual(f.childIds, derived)) return f;
+      if (sameStringList(f.childIds, derived)) return f;
       return withAggregateChildIds(f, [...derived]);
     });
   });
@@ -395,15 +398,6 @@ function reconcileChildIds(project: DomainProject, calendar: Calendar): DomainPr
     ...perSnapshot,
     histories: syncAggregateChildIds(perSnapshot.histories, aggregateOwners, calendar),
   };
-}
-
-/** Order-sensitive id-array equality (avoids rebuilding an unchanged aggregate). */
-function idArraysEqual(a: readonly FeatureId[], b: readonly FeatureId[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
 }
 
 /**
@@ -719,8 +713,8 @@ function dropOneOfPair(project: DomainProject, ids: readonly FeatureId[]): Domai
 // load-time re-validation while SILENTLY losing area — the exact bug class this repair exists to
 // fix. We therefore assert resolveFeatureArea(leaf) is unchanged (within U08 tolerance) BEFORE
 // committing each anchor; any mismatch / unresolved geometry BAILS the whole repair (returns the
-// project UNCHANGED). applyRepairChecked then reports it Unresolved and the Drop fallback remains,
-// so an imperfect materialisation can never corrupt or lose data (教訓 5.22 / 5.26).
+// project UNCHANGED). The re-check after the repair then still reports the row and the Drop fallback
+// remains, so an imperfect materialisation can never corrupt or lose data (教訓 5.22 / 5.26).
 
 /**
  * 子を持つ末端の修復: 末端が子を持つ全部の錨で、集約地物 ＋ 直轄領に作り替える。本体は面の中に
@@ -774,20 +768,9 @@ function materializeOrphanHistoriesWithReport(
   // 起こした地物の親は、その孤立した歴史の持ち主だったことが多く、その持ち主は
   // いま落としたところである。指したままにすると読み込みの階層検査が別の不整合を
   // 出し、修復が不動点へ収束しない（性質検査 seed=36004 が実際にそれを捕まえた）。
-  const alive = new Set<FeatureId>();
-  for (const history of moved.histories) {
-    for (const entry of history.series.entries) {
-      for (const f of entry.anchor.snapshot.features) alive.add(f.id);
-    }
-  }
-  const dangling: FeatureId[] = [];
-  for (const history of moved.histories) {
-    for (const entry of history.series.entries) {
-      for (const f of entry.anchor.snapshot.features) {
-        if (f.parentId !== undefined && !alive.has(f.parentId)) dangling.push(f.id);
-      }
-    }
-  }
+  const dangling = recordsWithVanishedParent(moved.histories, featureIdsInAnyAnchor(moved.histories)).map(
+    (r) => r.featureId,
+  );
   return {
     project: dangling.length === 0 ? moved : detachToTopLevel(moved, dangling),
     discarded: lifted.discarded,
@@ -1049,85 +1032,4 @@ export function applyRepair(
     case REPAIR_OPTION.MoveRecordsToOwnSeries:
       return moveRecordsToOwnSeries(project, calendar).project;
   }
-}
-
-// --- re-validation guard (受け入れ基準5: 適用後に全不変条件を再検証) ----------
-
-export interface RepairApplication {
-  /** The project after the repair (a new instance). */
-  readonly project: DomainProject;
-  /** True iff the SPECIFIC inconsistency is gone AND no new one was introduced. */
-  readonly resolved: boolean;
-  /** The full report after applying (empty ⇔ fully consistent). */
-  readonly remaining: ReturnType<typeof checkConsistency>;
-}
-
-/** Structural identity used to decide whether `inc` still appears after repair. */
-function sameInconsistency(a: Inconsistency, b: Inconsistency): boolean {
-  if (a.kind !== b.kind) return false;
-  if (a.detail !== b.detail) return false;
-  if (a.featureIds.length !== b.featureIds.length) return false;
-  for (let i = 0; i < a.featureIds.length; i += 1) {
-    if (a.featureIds[i] !== b.featureIds[i]) return false;
-  }
-  return true;
-}
-
-/**
- * Apply a repair AND re-validate (受け入れ基準5). Returns the repaired project, a
- * full re-check report, and a `resolved` flag that is true iff the targeted
- * inconsistency no longer appears AND the repair introduced NO new inconsistency
- * (受け入れ基準5: 適用後に新たな不整合を作らない). Pure: builds and validates a new
- * instance, never touching the input (教訓5.22 / R2).
- *
- * 教訓5.18 / R2: checking ONLY that the target disappeared is insufficient — a
- * repair that removes the target but manufactures a fresh violation (e.g. dropping
- * the sole missing-vertex child of an aggregate, leaving the aggregate childless →
- * a NEW ShapePreservation / OrphanHistory) would otherwise
- * report resolved:true and let the UI commit a still-inconsistent project. So we
- * compare the BEFORE / AFTER reports and require that `remaining` contain no
- * inconsistency that was absent from the pre-repair report. Inconsistencies that
- * already existed (the project may carry several, repaired one at a time) are NOT
- * counted as "new", so resolving one issue at a time still progresses.
- */
-export function applyRepairChecked(
-  project: DomainProject,
-  inc: Inconsistency,
-  optionId: RepairOptionId,
-  calendar: Calendar,
-): RepairApplication {
-  const before = checkConsistency(project, calendar);
-  const repaired = applyRepair(project, inc, optionId, calendar);
-  const remaining = checkConsistency(repaired, calendar);
-
-  // (1) the SPECIFIC targeted inconsistency must be gone.
-  const targetGone = !remaining.inconsistencies.some((other) => sameInconsistency(inc, other));
-  // (2) NO inconsistency may appear in `remaining` that was absent BEFORE the
-  // repair (a repair must never GROW the report — 受け入れ基準5). Pre-existing
-  // inconsistencies are matched and consumed one-for-one so a duplicate that was
-  // already present twice does not look "new" while a genuinely added duplicate
-  // does. Anything left unmatched in `remaining` is freshly introduced.
-  const introducedNothingNew = !hasNewInconsistency(before.inconsistencies, remaining.inconsistencies);
-
-  const resolved = targetGone && introducedNothingNew;
-  return { project: repaired, resolved, remaining };
-}
-
-/**
- * True iff `after` contains an inconsistency that is not accounted for by `before`
- * (i.e. the repair manufactured a NEW violation). Matching is one-for-one on
- * structural identity (sameInconsistency): each `before` entry can excuse at most
- * one `after` entry, so an entry whose multiplicity GREW counts as new.
- */
-function hasNewInconsistency(
-  before: readonly Inconsistency[],
-  after: readonly Inconsistency[],
-): boolean {
-  const available = [...before];
-  for (const a of after) {
-    const idx = available.findIndex((b) => sameInconsistency(a, b));
-    if (idx === -1) return true; // not present before → newly introduced.
-    available.splice(idx, 1); // consume one matching pre-existing entry.
-  }
-  return false;
 }

@@ -1,6 +1,5 @@
-// U25 — pure ring-edit commands: add hole / add enclave, edit (move / add / delete
-// vertex), and delete (hole / territory) on ONE leaf face's shape (FR-22 / FR-23 /
-// FR-24 / FR-25 / FR-88). Each produces the RESULTING complete-state leaf the
+// U25 — pure ring-edit commands: add hole / add enclave and delete (hole /
+// territory) on ONE leaf face's shape (FR-22 / FR-23 / FR-24 / FR-25). Each produces the RESULTING complete-state leaf the
 // confirm path assembles into an edit proposal; none drives U13 (that is
 // ./confirm) and none mutates shared state (教訓 5.17 / 5.22).
 //
@@ -11,8 +10,6 @@
 //     pre-commit — 教訓 5.26);
 //   - deletion-time交互構造再編 (子リング付け替え) → U07
 //     {@link deleteRingAndReorganize};
-//   - vertex move / edge-handle add / vertex delete (3点未満→リング削除) → U24
-//     {@link addVertexToLeafRing} / {@link deleteLeafVertex} / {@link moveVertexTo};
 //   - first-click hole/enclave自動判定 → ./auto-mode (which delegates to U06
 //     {@link pointInPolygon}).
 //
@@ -24,6 +21,9 @@
 // 対概念へ判断を反映 (教訓 2.10 / 省略の禁止 §1.2): hole↔enclave add and hole↔
 // territory delete are mirror pairs; both members of each pair are implemented and
 // tested explicitly — neither is left "同様" and skipped.
+//
+// 穴・飛び地の頂点の移動・辺への追加・削除はここに無い。外周の頂点と同じ編集のドラッグと削除の経路を通り、
+// 確定の前に `ui/ring-hierarchy-gate.ts` が同じ {@link validateCandidate} で止める（FR-25 / FR-87 / FR-88）。
 
 import type { WorldCoordinate } from '../coordinate';
 import { hasLongEdge } from '../geo/long-edge';
@@ -32,7 +32,7 @@ import {
   withLeafShape,
   type LeafFeature,
 } from '../feature';
-import type { FeatureId, RingId, VertexId } from '../ids';
+import type { RingId, VertexId } from '../ids';
 import {
   createHoleRing,
   createShape,
@@ -47,12 +47,6 @@ import {
   validateRingHierarchy,
   type RingValidationResult,
 } from '../ring-hierarchy';
-import {
-  addVertexToLeafRing,
-  deleteLeafVertex,
-  type FeatureEditResult,
-} from '../editing/edit-ops';
-import { moveVertexTo } from '../editing/move';
 import { createVertex, setVertex, type Vertex, type VertexStore } from '../vertex';
 import {
   classifyFirstClick,
@@ -86,9 +80,6 @@ export const RING_COMMAND_STATUS = {
   /** The command was rejected (validation failed / not enough vertices / no target). */
   Rejected: 'rejected',
 } as const;
-
-export type RingCommandStatus =
-  (typeof RING_COMMAND_STATUS)[keyof typeof RING_COMMAND_STATUS];
 
 export const RING_REJECT = {
   /** Fewer than 3 vertices were supplied for a new ring (FR-22). */
@@ -384,100 +375,6 @@ export function addRing(
 }
 
 // ---------------------------------------------------------------------------
-// Edit — vertex move / edge-handle add / vertex delete (FR-25 / FR-88 / FR-89)
-// ---------------------------------------------------------------------------
-
-/**
- * Move ONE vertex of a hole/enclave ring to a new coordinate, gated by U07's
- * validation so a move that would break包含/非交差/非重複 is rejected with the same
- * structured result the live overlay shows (FR-25 / 教訓 5.26). The vertex move
- * itself reuses U24's {@link moveVertexTo}; the collision / snap / share of the
- * moved vertex is U24/U11's job at release (FR-89) — this command only computes the
- * post-move complete state + runs the constraint gate. The moved vertex belongs to
- * a hole/enclave ring exactly like an outer-ring vertex, so it is NOT excluded
- * from any of those behaviours (受け入れ基準 5 漏らさない).
- */
-export function moveRingVertex(
-  feature: LeafFeature,
-  vertexId: VertexId,
-  to: WorldCoordinate,
-  store: VertexStore,
-): RingCommandResult {
-  // 保存の形に畳んで目盛りに揃える（B148。辺への追加・輪の追加と同じ 1 本）。
-  const moved = moveVertexTo(vertexId, store, storedCoordinate(to));
-  if (moved === undefined) return reject(RING_REJECT.TargetNotFound);
-  const nextStore = setVertex(store, moved);
-  // The shape's ring structure is unchanged by a vertex move (only coordinates
-  // change), so validate the SAME shape against the moved-vertex store.
-  return commitIfValid(feature, feature.shape, nextStore, [moved]);
-}
-
-/**
- * Add a vertex on an edge of a hole/enclave ring (FR-87 エッジハンドル). Delegates
- * the ring-list splice to U24's {@link addVertexToLeafRing}, mints the new vertex
- * body at `coordinate`, then gates the result by U07 validation (教訓 5.26). The
- * generated vertex is a full member of its hole/enclave ring, so it participates
- * in衝突判定/スナップ/共有化 the same as any vertex (FR-89 受け入れ基準 5).
- */
-export function addRingVertex(
-  feature: LeafFeature,
-  ringId: RingId,
-  startVertexId: VertexId,
-  endVertexId: VertexId,
-  coordinate: WorldCoordinate,
-  store: VertexStore,
-  ids: RingIdPorts,
-): RingCommandResult {
-  const newVertexId = ids.nextVertexId();
-  const edit = addVertexToLeafRing(feature, ringId, startVertexId, endVertexId, newVertexId);
-  if (edit === undefined || edit.kind !== 'feature' || edit.feature.kind !== feature.kind) {
-    return reject(RING_REJECT.TargetNotFound);
-  }
-  const newVertex = createVertex(newVertexId, storedCoordinate(coordinate));
-  const nextStore = setVertex(store, newVertex);
-  return commitIfValid(edit.feature as LeafFeature, edit.feature.shape, nextStore, [newVertex]);
-}
-
-/**
- * Delete one vertex from a hole/enclave ring (FR-88). Delegates to U24's
- * {@link deleteLeafVertex}, which drops the ring via U07 reorganization when it
- * falls below 3 vertices (3点未満でリング削除をリング単位に適用). Returns the
- * surviving leaf, or — when the deletion removes the leaf's last territory — a
- * rejection is NOT issued; instead the result mirrors U24's delete-feature signal
- * via {@link RingVertexDeleteOutcome}. Validation gates a surviving feature so a
- * post-delete shape that somehow violates invariants is not confirmed (教訓 5.26).
- */
-export function deleteRingVertex(
-  feature: LeafFeature,
-  ringId: RingId,
-  vertexId: VertexId,
-  store: VertexStore,
-): RingVertexDeleteOutcome {
-  const edit: FeatureEditResult | undefined = deleteLeafVertex(feature, ringId, vertexId);
-  if (edit === undefined) {
-    // Stale target: the ring no longer holds that vertex on this leaf (the selection
-    // referenced a vertex that was removed) — reject rather than produce a ghost edit.
-    return { kind: RING_DELETE_OUTCOME.Rejected, reason: RING_REJECT.TargetNotFound };
-  }
-  if (edit.kind === 'delete-feature') {
-    return { kind: RING_DELETE_OUTCOME.FeatureDeleted, featureId: edit.featureId };
-  }
-  if (edit.feature.kind !== feature.kind) {
-    return { kind: RING_DELETE_OUTCOME.Rejected, reason: RING_REJECT.TargetNotFound };
-  }
-  const leaf = edit.feature as LeafFeature;
-  const validation = validateCandidate(leaf.shape, store);
-  if (!validation.valid) {
-    return { kind: RING_DELETE_OUTCOME.Rejected, reason: RING_REJECT.HierarchyInvalid, validation };
-  }
-  return {
-    kind: RING_DELETE_OUTCOME.FeatureSurvives,
-    feature: leaf,
-    removedRingIds: edit.selection.removedRingIds,
-  };
-}
-
-// ---------------------------------------------------------------------------
 // Delete — hole ring / territory ring (FR-24) — explicit mirror commands
 // ---------------------------------------------------------------------------
 
@@ -489,26 +386,6 @@ export const RING_DELETE_OUTCOME = {
   /** The command was rejected. */
   Rejected: 'rejected',
 } as const;
-
-export type RingDeleteOutcomeKind =
-  (typeof RING_DELETE_OUTCOME)[keyof typeof RING_DELETE_OUTCOME];
-
-export type RingVertexDeleteOutcome =
-  | {
-      readonly kind: typeof RING_DELETE_OUTCOME.FeatureSurvives;
-      readonly feature: LeafFeature;
-      /** All ring ids removed by the deletion (full before/after difference). */
-      readonly removedRingIds: readonly RingId[];
-    }
-  | {
-      readonly kind: typeof RING_DELETE_OUTCOME.FeatureDeleted;
-      readonly featureId: FeatureId;
-    }
-  | {
-      readonly kind: typeof RING_DELETE_OUTCOME.Rejected;
-      readonly reason: RingRejectKind;
-      readonly validation?: RingValidationResult;
-    };
 
 /**
  * Delete an entire HOLE ring from the target leaf, delegating the子リング付け替え +

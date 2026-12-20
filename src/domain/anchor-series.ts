@@ -179,16 +179,16 @@ export type RejectReason =
       readonly parentName: string;
     }
   /**
-   * 存続期間の編集で、上位領域（`parentId`）が、その年に末端地物（1 枚の面）なのに下位領域に指されることになり、その年の
-   * 上位領域を集約地物 ＋ 直轄領に作り替えられない（問 2 の段 Q2-12a。`affiliation/leaf-parent-settle.ts`）。形が解けない
-   * ときと、上位領域を指すのが直轄領だけのとき。`at` は作り替えられない最初の年、`parentName` はその年の上位領域の表示名。
-   */
-  /**
    * 存続期間の編集で、上位領域の歴史の錨の開始年を後ろへ動かすと、前の年も下位領域が居るので上位領域を集約地物に戻す
    * ことになり、動かした歴史の錨が、そのためにアプリが割った歴史の錨と同じ中身になる（問 2 の段 Q2-12a。記録は変わらず、
    * 同じ中身の歴史の錨が 1 本増えるだけ。原則 1「アプリは歴史の錨を増やさない」）。`at` は動かした先の年。
    */
   | { readonly code: 'startChangesNothing'; readonly at: TimePoint }
+  /**
+   * 存続期間の編集で、上位領域（`parentId`）が、その年に末端地物（1 枚の面）なのに下位領域に指されることになり、その年の
+   * 上位領域を集約地物 ＋ 直轄領に作り替えられない（問 2 の段 Q2-12a。`affiliation/leaf-parent-settle.ts`）。形が解けない
+   * ときと、上位領域を指すのが直轄領だけのとき。`at` は作り替えられない最初の年、`parentName` はその年の上位領域の表示名。
+   */
   | {
       readonly code: 'parentLeafWithChildren';
       readonly at: TimePoint;
@@ -415,6 +415,26 @@ function indexOfAnchor(series: AnchorSeries, id: AnchorId): number {
   return series.entries.findIndex((e) => e.anchor.id === id);
 }
 
+/**
+ * 錨 `i` が実際に効く終わり（自分の書かれた終わりか、次の錨の始まりの早いほう。同じ時刻なら自分の終わり）。
+ * どちらも無ければ null（ずっと先まで）。`i` が範囲の外でも null。
+ *
+ * 記録の断面を区間で数える所は、どこもこの 1 本を使う（写しを作らない。開発ガイド §5.44）。次の錨の始まりより
+ * 後ろに終わりが書かれた系列（INV-2 の破れ。開いたあと正規化を通していない系列）でも、次の錨の始まりで切る。
+ */
+export function effectiveEnd(
+  entries: readonly AnchorEntry[],
+  i: number,
+  calendar: Calendar,
+): TimePoint | null {
+  const entry = entries[i];
+  if (entry === undefined) return null;
+  const next = entries[i + 1];
+  if (entry.end === null) return next?.start ?? null;
+  if (next === undefined) return entry.end;
+  return compare(entry.end, next.start, calendar) <= 0 ? entry.end : next.start;
+}
+
 // --- §5.8 resolution: effective anchor at a time ----------------------------
 
 /**
@@ -481,7 +501,7 @@ function effectiveEntry(
   // there). Otherwise the snapshot the consistency check inspects on the RAW
   // series (resolveAt, this path) would differ from the snapshot that survives
   // a NormalizeSeries repair, flipping which feature is effective at a tie time
-  // and making applyRepairChecked see a spurious "new" overlap/topology
+  // and making the re-check after the repair see a spurious "new" overlap/topology
   // inconsistency that blocks the TimeConflict repair (bughunt2).
   let idx = -1;
   let best: Normalized | null = null;
@@ -548,9 +568,13 @@ export function applyPastEdit(
     throw new RangeError(`applyPastEdit: invalid baseTime (${timeCheck.error})`);
   }
 
-  const existingIndex = series.entries.findIndex(
-    (e) => compare(e.start, baseTime, calendar) === 0,
-  );
+  // 同じ年に始まる錨が 2 つある壊れた系列（INV-1 の破れ。開くときの検査が「時間の矛盾」にする）では、**後ろの**錨を
+  // 書き換える。その年に見えている錨（resolveAt の `effectiveEntry`）と、修復で残る錨（normalizeSeries の keep-last）が
+  // 後ろの錨なので、前の錨を土台にすると、見えていない形を書き換え、その年の地物が前の錨に無ければ呼び手が投げる。
+  let existingIndex = -1;
+  series.entries.forEach((e, i) => {
+    if (compare(e.start, baseTime, calendar) === 0) existingIndex = i;
+  });
 
   if (existingIndex >= 0) {
     // Update in place: replace the snapshot, keep start/end and ordering.
@@ -571,7 +595,7 @@ export function applyPastEdit(
   const effective = resolveAt(series, baseTime, calendar);
   const anchor = makeAnchor(effective);
   // INV-6 を挿入の時点で守る。呼び出し側の id は「地物 × 開始時刻」から決定的に
-  // 導かれる（apply-proposal の deriveAnchorId）ので、**存続期間の編集で開始を
+  // 導かれる（anchor-id.ts の deriveAnchorId）ので、**存続期間の編集で開始を
   // 動かした錨**が、その錨がもともと居た年の id を持ったまま系列に残る。そこへ
   // 同じ年で新しい錨を作ると id が衝突し、normalizeSeries の keep-last が
   // **動かしたほうの錨を黙って消す**（反証 F4）。ここで決定的に採番し直せば、

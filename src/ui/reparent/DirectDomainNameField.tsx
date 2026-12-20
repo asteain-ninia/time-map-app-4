@@ -58,6 +58,7 @@ export function directDomainNameOverrideOf(typed: string): { readonly directDoma
 export interface DirectDomainNameFieldProps {
   readonly preview: DirectDomainPreview;
   readonly value: string;
+  readonly notice?: string;
   readonly onChange: (value: string) => void;
   /** 板ごとの組の名前（枠・説明・入力欄）。 */
   readonly classNames: { readonly section: string; readonly note: string; readonly text: string };
@@ -72,9 +73,9 @@ export function DirectDomainNameField(props: DirectDomainNameFieldProps): JSX.El
     <fieldset className={classNames.section} data-testid={testIds.section}>
       <legend>{REPARENT_STRINGS.directDomainHeading}</legend>
       <p className={classNames.note}>
-        {preview.reused
+        {props.notice ?? (preview.reused
           ? REPARENT_STRINGS.directDomainReuseNotice(preview.ownerName, preview.defaultName)
-          : REPARENT_STRINGS.directDomainNotice(preview.ownerName)}
+          : REPARENT_STRINGS.directDomainNotice(preview.ownerName))}
       </p>
       <input
         type="text"

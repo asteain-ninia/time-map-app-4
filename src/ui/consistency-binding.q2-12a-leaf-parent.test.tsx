@@ -16,7 +16,7 @@ import { buildAffiliationProposalForTargets } from '../domain/affiliation/propos
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
-import { toAffiliationEditProposal } from '../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, withAttributes, type Feature } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';
@@ -30,14 +30,9 @@ import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, getVertex, type Vertex } from '../domain/vertex';
-import {
-  createLiveAddBinding,
-  createLiveAffiliationBinding,
-  createLiveIntervalBinding,
-  createLiveShapeEditBinding,
-  previewAnchorIntervalForRoot,
-  type DomainRoot,
-} from './consistency-binding';
+import { createLiveAddBinding, createLiveAffiliationBinding, createLiveShapeEditBinding } from './consistency-binding';
+import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
+import type { DomainRoot } from './consistency-context';
 import { featuresAt, leafAtPoint, verticesAt } from './live-lookup';
 import {
   buildChangeStartIntent,

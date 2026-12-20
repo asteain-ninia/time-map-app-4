@@ -15,8 +15,8 @@ import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/ind
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
 import { absentAggregates } from '../../domain/hierarchy/existence';
-import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { propertyInherit, type MergeIdPorts } from '../../domain/merge/index';
+import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
+import { propertyInherit } from '../../domain/merge/index';
 import { checkHierarchyOverTime } from '../../domain/persistence/consistency';
 import {
   PARSE_OUTCOME,
@@ -32,7 +32,8 @@ import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
-import { createLiveMergeBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveMergeBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { mergeParentAbsenceNotice } from '../shell/parent-absence-notice';
 
@@ -148,7 +149,7 @@ function mountTool(initial: DomainProject, year: number) {
   let root: DomainRoot = initial;
   let last: ProcessResult<DomainRoot> | null = null;
   let n = 0;
-  const ids: MergeIdPorts = {
+  const ids: ShapeToolIdPorts = {
     nextFeatureId: () => asFeatureId(`RES${String((n += 1))}`),
     nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
     nextRingId: () => asRingId(`mr-${String((n += 1))}`),

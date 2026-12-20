@@ -19,7 +19,6 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 
-import type { BasicAttributes, ColorInfo } from '../../domain/attributes';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import {
   PROCESS_STATUS,
@@ -27,10 +26,10 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../../domain/consistency/index';
-import type { Feature, LeafFeature } from '../../domain/feature';
+import type { Feature, LeafFeature, NewFeatureProperties } from '../../domain/feature';
 import { FEATURE_KIND } from '../../domain/feature';
 import type { GeoParams } from '../../domain/geo/geo-params';
-import type { FeatureId } from '../../domain/ids';
+import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import { getVertex, type Vertex, type VertexStore } from '../../domain/vertex';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
@@ -54,12 +53,9 @@ import {
   largestPieceIndex,
   startKnife,
   toEditProposal,
-  toSplitSnapshot,
   undoLastCutPoint,
   type KnifeState,
-  type NonInheritedProperties,
-  type SplitIdPorts,
-  type SplitSnapshot,
+  type SplitEditProposal,
 } from '../../domain/knife/index';
 
 import { KNIFE_TARGET_GONE_MESSAGE, KNIFE_TOOL_TEXT, withReportHint } from './strings';
@@ -87,7 +83,7 @@ export type ResolveAnchorTime = () => TimePoint;
  * single不可分 undo unit (FR-94).
  */
 export type StartSplitProcess<S> = (
-  proposal: EditProposal<SplitSnapshot>,
+  proposal: EditProposal<SplitEditProposal>,
 ) => ProcessResult<S>;
 
 export interface UseKnifeToolOptions<S> {
@@ -99,7 +95,7 @@ export interface UseKnifeToolOptions<S> {
    */
   readonly resolveGeoParams: () => GeoParams;
   readonly anchorTime: ResolveAnchorTime;
-  readonly ids: SplitIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /**
    * 元の頂点を新しい片が使い回してよいかの判定を、確定の時点で作って返す（後ろの錨に出てくる
    * id は使い回さない。`createVertexReuseCheck`）。省略時は常に使い回す。
@@ -107,10 +103,10 @@ export interface UseKnifeToolOptions<S> {
   readonly reusableVertex?: () => VertexReuseCheck;
   readonly startProcess: StartSplitProcess<S>;
   /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
-  readonly onCommitted: (result: ProcessResult<S>, snapshot: SplitSnapshot) => void;
+  readonly onCommitted: (result: ProcessResult<S>, snapshot: SplitEditProposal) => void;
   /** Conflict handler (FR-62): host opens the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<SplitSnapshot>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<SplitEditProposal>) => void)
     | undefined;
   /**
    * Promote the chosen target into the host selection (HB3-6 / HB3-18): so the
@@ -176,7 +172,7 @@ export interface UseKnifeToolActions {
   /** CONFIRM the继承先 → 非継承側プロパティ入力 (教訓 5.7 完了トリガー). */
   confirmInheritor(): void;
   /** SAVE非継承側 props → assemble proposal → U13 (教訓 5.7 完了トリガー). */
-  save(props: { attributes: BasicAttributes; color: ColorInfo; kindLabel?: string }): void;
+  save(props: NewFeatureProperties): void;
   /**
    * The acquired target stopped being a valid split target (it went FR-113-hidden, or
    * the time moved to an instant where it is not effective). Return to 対象選択 with a
@@ -382,7 +378,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   // the WHOLE split in one snapshot (FR-94), and run U13. Branch on the discriminated
   // result (受け入れ基準 6).
   const save = useCallback(
-    (props: NonInheritedProperties) => {
+    (props: NewFeatureProperties) => {
       setState((s) => {
         if (s.phase !== KNIFE_PHASE.EnteringProperties) return s;
         const feature = resolveFeature(s.targetId);
@@ -402,7 +398,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
           ...(reusableVertex === undefined ? {} : { reusable: reusableVertex() }),
         });
         const edit = toEditProposal(proposal, anchorTime());
-        const snapshot = toSplitSnapshot(proposal);
+        const snapshot = edit.snapshot;
         const outcome = startProcess(edit);
         switch (outcome.status) {
           case PROCESS_STATUS.Committed:

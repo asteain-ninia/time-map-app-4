@@ -54,6 +54,7 @@ import {
   existenceIntervals,
   existingSlice,
   recordedSliceAt,
+  sliceVertexStore,
   type Slice,
   type SliceEntry,
 } from '../hierarchy/existence';
@@ -1172,22 +1173,6 @@ export function checkHierarchyOverTime(
   return out;
 }
 
-/** 重なりの除外を当てる前に、元の報告の時点を現在の記録で調べる。 */
-export function checkSpatialOverlapsAtTimes(
-  histories: readonly FeatureHistory[],
-  calendar: Calendar,
-  times: readonly TimePoint[],
-): Inconsistency[] {
-  const cache = times.length > 1 ? createTerminalShapeCache() : undefined;
-  return times.flatMap((atTime) => {
-    const { entries, features } = slicesAt(histories, atTime, calendar).existing;
-    const vertices = createVertexStore(entries.flatMap((entry) => [...entry.vertices.byId.values()]));
-    const overlaps = detectTerminalOverlapPairs(features, vertices, cache);
-    // 空間的重なりも末端排他も同じ地物の組。照合には片方の報告だけで足りる。
-    return terminalExclusionsFrom(overlaps, features, atTime);
-  });
-}
-
 /**
  * 同じ断面（有効な地物・履歴順に重ねた頂点表）から、指定した末端 2 件だけを空間検査へ渡す。
  * U10 は小さい id の面と相手の経度写しを組ごとに比べるため、他の面の有無で判定は変わらない。
@@ -1197,9 +1182,9 @@ export function createSpatialOverlapProbe(
   calendar: Calendar,
   atTime: TimePoint,
 ): (a: FeatureId, b: FeatureId) => boolean {
-  const { entries, features } = slicesAt(histories, atTime, calendar).existing;
-  const forest = buildForest(features);
-  const vertices = createVertexStore(entries.flatMap((entry) => [...entry.vertices.byId.values()]));
+  const slice = slicesAt(histories, atTime, calendar).existing;
+  const forest = buildForest(slice.features);
+  const vertices = sliceVertexStore(slice);
   const terminals = new Map<FeatureId, TerminalShape | undefined>();
   const resolve = (id: FeatureId): TerminalShape | undefined => {
     if (!terminals.has(id)) terminals.set(id, extractTerminalShape(forest, vertices, id));

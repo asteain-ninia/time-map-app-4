@@ -2,13 +2,19 @@
 // palette + the set of auto-color-enabled area features into a deterministic
 // "feature id -> {fill, selected}" color plan.
 //
-// PIPELINE (kept as separate stages — spec §配色「別段階として分け」):
-//   1. assign a color INDEX per auto-color target via greedy graph coloring
-//      (four-color.ts). Adjacent targets never share an index.
-//   2. RESOLVE each index to a concrete color through the palette's deterministic
-//      expansion (palette.colorAtIndex): base colors first, derived colors when
-//      they run out (FR-101 不足時の決定的派生色).
-//   3. DERIVE the selected color from the fill via the single selection rule
+// HOW A TARGET GETS ITS COLOR (greedy graph coloring, in the graph's stable id
+// order so the same graph + targets + palette always yield the same plan —
+// 教訓 5.19 決定性):
+//   1. A target that may KEEP its current fill keeps it when that fill is a
+//      palette color used by neither an already-kept adjacent target nor an
+//      adjacent manual feature (`keepFillById`).
+//   2. Every other target takes the LOWEST palette index whose RESOLVED color
+//      (palette.colorAtIndex: base colors first, deterministic derived colors
+//      when they run out — FR-101 不足時の決定的派生色) is used by no already-colored
+//      adjacent target and by no adjacent manual feature (`pinnedFillByNode`).
+//      The comparison is on the color, not the index: a palette may repeat a
+//      color, and a manual fill is not an index at all.
+//   3. The selected color is DERIVED from the fill via the single selection rule
 //      (color-math.deriveSelectedColor — 通常色より明るく鮮やか, FR-101 / 教訓 5.30).
 //
 // SCOPE of coloring (FR-101):
@@ -24,8 +30,14 @@
 
 import type { FeatureId } from '../ids';
 import { type AdjacencyGraph, neighborsOf } from './adjacency';
-import { deriveSelectedColor } from './color-math';
+import { deriveSelectedColor, parseHex, rgbToHex } from './color-math';
 import { baseColorCount, colorAtIndex, type Palette } from './palette';
+
+/** 色の表記ゆれ（大文字・3桁）を吸収した比較用の形。読めない文字列はそのまま。 */
+function canonicalColor(color: string): string {
+  const rgb = parseHex(color);
+  return rgb === null ? color : rgbToHex(rgb.r, rgb.g, rgb.b);
+}
 
 /** 保つ色を探すとき、基準色 1 色あたり何段の派生色まで調べるか（番号の上限 = 基準色数 × これ）。 */
 const KEEP_SEARCH_STEPS = 32;
@@ -85,7 +97,12 @@ export function computeColorPlan(
       if (keep === undefined) continue;
       let blocked = false;
       for (const neighbor of neighborsOf(graph, id)) {
-        if (chosenFill.get(neighbor) === keep || pinnedFillByNode.get(neighbor) === keep) {
+        const chosen = chosenFill.get(neighbor);
+        const pinned = pinnedFillByNode.get(neighbor);
+        if (
+          (chosen !== undefined && canonicalColor(chosen) === canonicalColor(keep)) ||
+          (pinned !== undefined && canonicalColor(pinned) === canonicalColor(keep))
+        ) {
           blocked = true;
           break;
         }
@@ -97,11 +114,11 @@ export function computeColorPlan(
         keepIndexByFill = new Map();
         const limit = Math.max(baseColorCount(palette) * KEEP_SEARCH_STEPS, graph.nodes.length + 1);
         for (let i = 0; i < limit; i += 1) {
-          const c = colorAtIndex(palette, i);
+          const c = canonicalColor(colorAtIndex(palette, i));
           if (!keepIndexByFill.has(c)) keepIndexByFill.set(c, i);
         }
       }
-      const index = keepIndexByFill.get(keep);
+      const index = keepIndexByFill.get(canonicalColor(keep));
       if (index === undefined) continue; // パレットの色でない（手で塗った色など）→ 詰め直す側へ。
       plan.set(id, { colorIndex: index, fillColor: keep, selectedColor: deriveSelectedColor(keep) });
       chosenFill.set(id, keep);
@@ -117,18 +134,21 @@ export function computeColorPlan(
     for (const neighbor of neighborsOf(graph, id)) {
       const assigned = chosenFill.get(neighbor);
       if (assigned !== undefined) {
-        forbidden.add(assigned);
+        forbidden.add(canonicalColor(assigned));
         continue;
       }
       const pinned = pinnedFillByNode.get(neighbor);
-      if (pinned !== undefined) forbidden.add(pinned);
+      if (pinned !== undefined) forbidden.add(canonicalColor(pinned));
     }
-    // The smallest index whose resolved colour is free. With distinct base colours
-    // the free index is always within |forbidden|; the cap additionally guarantees
-    // termination on a pathological duplicate-colour palette (best-effort there).
-    const cap = forbidden.size + baseColorCount(palette) + 1;
+    // The smallest index whose resolved colour is free. Derived colours advance
+    // one step per block of baseCount indices, and a palette may repeat the same
+    // base colour (the settings UI appends '#000000' per added slot), so the cap
+    // must cover |forbidden| + 1 derivation steps, not |forbidden| + baseCount
+    // indices — otherwise a duplicate-colour palette runs out of search range
+    // while a free derived colour exists and adjacent features share a fill.
+    const cap = (forbidden.size + 1) * Math.max(1, baseColorCount(palette));
     let index = 0;
-    while (index < cap && forbidden.has(colorAtIndex(palette, index))) index += 1;
+    while (index < cap && forbidden.has(canonicalColor(colorAtIndex(palette, index)))) index += 1;
     const fillColor = colorAtIndex(palette, index);
     const selectedColor = deriveSelectedColor(fillColor);
     plan.set(id, { colorIndex: index, fillColor, selectedColor });

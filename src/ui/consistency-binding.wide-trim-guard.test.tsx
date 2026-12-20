@@ -13,7 +13,8 @@ import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex } from '../domain/vertex';
 
-import { createLiveAddBinding, type DomainRoot } from './consistency-binding';
+import { createLiveAddBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 
 vi.mock('../domain/geo/long-edge', async (importOriginal) => {
   const real = await importOriginal<typeof import('../domain/geo/long-edge')>();

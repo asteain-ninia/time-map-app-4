@@ -9,7 +9,6 @@
 // Layer-crossing contracts (U24 / U20 / U19).
 export {
   HIT_KIND,
-  type HitKind,
   type HitResult,
   featureBodyHit,
   vertexHit,
@@ -18,8 +17,6 @@ export {
   type VertexOwnerLookup,
   ownerLookupFromMap,
   type VertexMoveDelta,
-  type SimultaneousMoveSpec,
-  ZERO_DELTA,
   deltaBetween,
   isZeroDelta,
 } from './contracts';
@@ -28,7 +25,6 @@ export {
 export {
   type ActiveFeature,
   POINTER_PHASE,
-  type PointerPhase,
   type Transient,
   IDLE_TRANSIENT,
   type SelectionState,
@@ -48,27 +44,20 @@ export {
 // The pure reducer + events.
 export {
   SELECTION_EVENT,
-  type SelectionEventKind,
   type SelectionEvent,
   type RectangleHit,
   type RectangleResolver,
   EMPTY_RECTANGLE_RESOLVER,
-  type ReduceResult,
   type ReduceOptions,
   reduceSelection,
 } from './reducer';
 
-// Vertex-selection context analysis (FR-81, 教訓 5.10) + panel target.
+// Vertex-selection context analysis (FR-81, 教訓 5.10).
 export {
   CONTEXT_KIND,
-  type ContextKind,
   type VertexContext,
   EMPTY_CONTEXT,
   analyzeVertexContext,
-  PANEL_TARGET_KIND,
-  type PanelTargetKind,
-  type PanelTarget,
-  resolvePanelTarget,
 } from './context';
 
 // Visual-feedback classification (FR-82, 教訓 5.29).

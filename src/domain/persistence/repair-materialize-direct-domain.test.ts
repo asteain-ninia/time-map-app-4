@@ -27,11 +27,12 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, resolveAt } from '../anchor-series';
-import { applyAddProposal } from '../editing/apply-proposal';
+import { applyAddProposal } from '../editing/apply-add-proposal';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { projectsEqual } from './serialize';
 import { checkConsistency, INCONSISTENCY, type Inconsistency } from './consistency';
-import { applyRepair, applyRepairChecked, repairOptionsFor, REPAIR_OPTION } from './repair';
+import { applyRepair, repairOptionsFor, REPAIR_OPTION } from './repair';
+import { repairAndRecheck } from './fixtures-repair';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -198,7 +199,7 @@ describe('FR-37 直轄領 materialisation repair — single anchor', () => {
     ]);
 
     const inc = shapeInc(project, 'leaf-with-children');
-    const applied = applyRepairChecked(project, inc, REPAIR_OPTION.MaterializeDirectDomain, CAL);
+    const applied = repairAndRecheck(project, inc, REPAIR_OPTION.MaterializeDirectDomain, CAL);
     expect(applied.resolved).toBe(true);
     expect(applied.remaining.inconsistencies).toHaveLength(0);
     expect(checkConsistency(applied.project, CAL).inconsistencies).toHaveLength(0);
@@ -227,7 +228,7 @@ describe('FR-37 直轄領 materialisation repair — single anchor', () => {
     const dd = after.features.find((f) => f.id === ddId);
     expect(dd?.kind).toBe('leaf');
     expect(dd?.parentId).toBe(lId);
-    // 所属変更・細分と **同じ印**を読み込みの修復も立てる（所有者の裁定 2026-09-07）。
+    // 所属変更と **同じ印**を読み込みの修復も立てる（所有者の裁定 2026-09-07）。
     expect(dd?.directDomain).toBe(true);
     // 修復で集約へ変わった親には印が無い（分け残しは末端だけ）。
     expect(after.features.find((f) => f.id === lId)?.directDomain).toBeUndefined();
@@ -375,7 +376,7 @@ describe('FR-37 直轄領 materialisation repair — multi-anchor (FR-55)', () =
     expect(lwc.length).toBe(2);
 
     // ONE repair call (targeting the first slice) canonicalises ALL of L's anchors.
-    const applied = applyRepairChecked(project, lwc[0]!, REPAIR_OPTION.MaterializeDirectDomain, CAL);
+    const applied = repairAndRecheck(project, lwc[0]!, REPAIR_OPTION.MaterializeDirectDomain, CAL);
     expect(applied.resolved).toBe(true);
     expect(checkConsistency(applied.project, CAL).inconsistencies).toHaveLength(0);
 

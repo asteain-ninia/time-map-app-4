@@ -17,7 +17,7 @@ import { buildAffiliationProposalForTargets } from '../domain/affiliation/propos
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
-import { toAffiliationEditProposal } from '../domain/editing/apply-proposal';
+import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, withAggregateChildIds, withLeafShape, type Feature } from '../domain/feature';
 import { alignMultiPolygon, storedCoordinate } from '../domain/geo/index';
@@ -39,11 +39,10 @@ import {
   createLiveAddBinding,
   createLiveAffiliationBinding,
   createLiveEditBinding,
-  createLiveIntervalBinding,
   createLiveShapeEditBinding,
-  previewAnchorIntervalForRoot,
-  type DomainRoot,
 } from './consistency-binding';
+import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
+import type { DomainRoot } from './consistency-context';
 import { featuresAt, leafAtPoint, verticesAt } from './live-lookup';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from './property/index';
 import { ANCHOR_INTERVAL_OP } from './property/contracts';

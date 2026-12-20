@@ -1,35 +1,24 @@
-// U29 — 末端→集約遷移 と 直轄領自動生成・集約地物の自動消滅 (FR-35 / FR-36 / FR-37 /
-// FR-39 / FR-41 / FR-94). 全て pure domain (技術方針 2.13): Electron/React/Canvas
-// 非依存, Vitest 単体実行可。入力状態を破壊更新しない (Immer 不要の純粋再構築)。
+// U29 — 末端→集約遷移 と 直轄領自動生成の部品 (FR-35 / FR-36 / FR-37)。全て pure domain
+// (技術方針 2.13): Electron/React/Canvas 非依存, Vitest 単体実行可。入力状態を破壊更新しない。
 //
-// 本 module は所属変更フロー (U28) が「ある末端地物が下位領域を獲得する」結果を渡して
-// きたとき起動される遷移変換を提供する。不可分な 1 変換として以下を組み立てる:
-//   1. 末端→集約遷移 (FR-36): 元末端地物の同一性 (同一 ID) を保ったまま、その時刻から
-//      集約地物として継続させる。名称・種別ラベル・属性・色を引き継ぎ、形状属性を破棄する
-//      (判別共用体: 集約地物に shape フィールドが存在しないため、型レベルで形状破棄が保証)。
-//   2. 直轄領の差分算出と自動生成 (FR-37): 「元形状 − 下位領域の和」を U06 のラッパ経由で
-//      算出し、差分が空 (トレランス内面積ゼロ) でなければ 1 つの直轄領 末端地物を生成して
-//      新集約地物の下位領域に追加する。差分が複数片なら 1 直轄領の複数領土リング (飛び地)。
-//   3. 集約地物の自動消滅 (FR-41): 遷移後の結果状態で直接下位領域が 0 個になった集約地物を
-//      その時刻以降 非存在 (削除) とし、参照掃除・連鎖剪定まで U31 の sweep へ委譲する。
-//   4. 構造化結果 (FR-94 / 教訓 5.11): 遷移地物 ID・生成直轄領 ID・消滅集約 ID を返し、
-//      U28・選択再解決・整合性維持 (U13) が後続処理を組み立てられるようにする。
-//
-// 結果状態で判定する (教訓 5.6): 遷移トリガーは操作種別フラグでなく「下位領域を 1 個以上
-// 持つか」、自動消滅トリガーは「直接下位領域 0 個か」で判定する。空集合の獲得は遷移しない
-// (FR-35 集約地物を空で新設する入口を設けない / 基準 7)。
-//
-// 確定前検証 (教訓 5.26): 組み立てた結果状態を U08 の階層不変条件検証 (形状=和・
-// 最上位同値・循環) へ通し、違反すれば確定せず拒否を返す (テスト可能な戻り値)。
+// 末端地物が下位領域を得たときの変換そのものは、呼び出し側が組み立てる: 所属変更の編集案
+// (`affiliation/proposal.ts`) と、年ごとの作り替え (`materialize-over-time.ts`。読み込みの修復・追加の
+// 後始末・確定の作り替えが通る)。集約地物の自動消滅 (FR-41) と確定前の階層検証 (U08) も呼び出し側が行う。
+// 本 module は、その呼び出し側が使う部品を置く:
+//   - 直轄領の生成 (FR-37, `buildDirectDomainForLeaf`): 「元形状 − 下位領域の和」を U06 のラッパ経由で
+//     算出し、差分が空 (トレランス内面積ゼロ) でなければ 1 つの直轄領 末端地物を作る。差分が複数片なら
+//     1 直轄領の複数領土リング (飛び地)。直轄領を作る所はここ 1 か所 (教訓 5.29)。
+//   - 直轄領の形の鍵 (`directDomainShapeKey`): 作る直轄領が年をまたいで同じかを比べる。
+//   - 末端→集約遷移 (FR-36, `promoteFeature`): 元末端地物の同一性 (同一 ID) を保ったまま集約地物にする。
+//     名称・種別ラベル・属性・色を引き継ぎ、形状属性を破棄する (判別共用体: 集約地物に shape フィールドが
+//     存在しないため、型レベルで形状破棄が保証)。
 
 import { withName, type BasicAttributes } from '../attributes';
 import {
-  FEATURE_KIND,
   commonOptionalOf,
   createAggregateFeature,
   createLeafFeature,
   type AggregateFeature,
-  type Feature,
   type LeafFeature,
 } from '../feature';
 import {
@@ -42,11 +31,8 @@ import {
   type GeoMultiPolygon,
 } from '../geometry/index';
 import { subdivideLongEdges } from '../geo/long-edge';
-import { sweepAndPruneAnchor } from '../deletion/sweep';
-import { resyncChildLists } from '../hierarchy/child-lists';
-import { buildForest, hasChildren, type Forest } from '../hierarchy/forest';
+import type { Forest } from '../hierarchy/forest';
 import { resolveFeatureArea, resolveLeafShape } from '../hierarchy/resolve-shape';
-import { areasEqualWithinTolerance, validateHierarchy } from '../hierarchy/validate';
 import {
   asFeatureId,
   asRingId,
@@ -55,9 +41,7 @@ import {
   type RingId,
   type VertexId,
 } from '../ids';
-import { nextRawId, type IdGeneratorState, type TimeSource } from '../id-generator';
 import type { Vertex, VertexStore } from '../vertex';
-import { setVertex } from '../vertex';
 import {
   buildDirectDomainShape,
   builtDirectDomainShapeKey,
@@ -67,114 +51,7 @@ import {
 import { shapeKeepsArea, subtractAcrossSeam } from './subtract-across-seam';
 
 // ---------------------------------------------------------------------------
-// 公開する判別共用体 — 遷移結果 (spec §成果物)
-// ---------------------------------------------------------------------------
-
-export const PROMOTION_STATUS = {
-  /** 確定済み: 次状態 + 構造化結果。 */
-  Committed: 'committed',
-  /** 実行せず (空集合の獲得 = 遷移しない, FR-35 / 基準 7)。 */
-  NoOp: 'no-op',
-  /** 拒否: 機械可読な拒否種別 + 関与 ID (確定前検証違反など)。 */
-  Rejected: 'rejected',
-} as const;
-
-export type PromotionStatus = (typeof PROMOTION_STATUS)[keyof typeof PROMOTION_STATUS];
-
-export const PROMOTION_REJECT = {
-  /** 遷移対象が存在しない / 末端地物でない (元形状を持たない)。 */
-  TargetInvalid: 'target-invalid',
-  /** 獲得される下位領域に存在しない ID が含まれる。 */
-  ChildMissing: 'child-missing',
-  /** 元形状 / 下位領域の和 / 差分が U06 で解決できなかった (退化・不正形状)。 */
-  GeometryUnresolved: 'geometry-unresolved',
-  /** 確定前の U08 階層不変条件検証で違反が出た (形状=和が作れない等)。 */
-  HierarchyInvalid: 'hierarchy-invalid',
-  /**
-   * 遷移集約の派生面積 (下位領域 + 直轄領の和) が元末端地物形状からはみ出す／隙間を
-   * 残す (基準 9b)。U08 の checkAggregateShapes は集約に stored shape が無いため和が作れる
-   * かしか見ず元形状との一致は検査しない (tautological として省略) ので、本経路
-   * で originalShapeMp と双方向比較して直轄領 reparent 誤り・rewrap 誤差・退化を捕える。
-   */
-  ShapeMismatch: 'shape-mismatch',
-} as const;
-
-export type PromotionRejectKind =
-  (typeof PROMOTION_REJECT)[keyof typeof PROMOTION_REJECT];
-
-/**
- * 構造化結果 (基準 8 / FR-94 / 教訓 5.11): 後続の選択再解決・整合性検証が組み立てられる
- * 最小情報。テストで厳密比較できる。
- */
-export interface PromotionOutcome {
-  /** 集約地物へ遷移した地物の識別子 (同一性保持: 元末端地物と同一 ID)。 */
-  readonly promotedFeatureId: FeatureId;
-  /** 自動生成した直轄領 末端地物の識別子 (生成した場合のみ; 差分空なら undefined)。 */
-  readonly directDomainFeatureId?: FeatureId;
-  /** 自動消滅させた集約地物の識別子集合 (連鎖剪定含む; 無ければ空)。 */
-  readonly disappearedFeatureIds: readonly FeatureId[];
-}
-
-/** 確定済み遷移: 適用後の状態 + 構造化結果。状態は錨スナップショット相当 (FR-54)。 */
-export interface PromotionCommitted {
-  readonly status: typeof PROMOTION_STATUS.Committed;
-  /** 遷移時刻以降の地物集合 (新集約・直轄領を含み、消滅集約を除く)。 */
-  readonly nextFeatures: readonly Feature[];
-  /** 直轄領が参照する新規頂点を追加した頂点ストア (元ストアは不変)。 */
-  readonly nextVertices: VertexStore;
-  /** 次の id-generator 状態 (直轄領・頂点・リング採番後)。呼び出し側が引き継ぐ。 */
-  readonly idState: IdGeneratorState;
-  readonly outcome: PromotionOutcome;
-}
-
-export interface PromotionNoOp {
-  readonly status: typeof PROMOTION_STATUS.NoOp;
-}
-
-export interface PromotionRejected {
-  readonly status: typeof PROMOTION_STATUS.Rejected;
-  readonly kind: PromotionRejectKind;
-  /** 関与した地物 ID (拒否理由の機械可読詳細)。 */
-  readonly featureIds: readonly FeatureId[];
-}
-
-export type PromotionResult = PromotionCommitted | PromotionNoOp | PromotionRejected;
-
-function rejected(kind: PromotionRejectKind, featureIds: readonly FeatureId[]): PromotionRejected {
-  return { status: PROMOTION_STATUS.Rejected, kind, featureIds };
-}
-
-// ---------------------------------------------------------------------------
-// 入力契約 (U28 → 本ユニット; spec §依存 U28)
-// ---------------------------------------------------------------------------
-
-export interface PromoteToAggregateInput {
-  /** 現在状態 (遷移時刻のスナップショットの地物集合)。 */
-  readonly features: readonly Feature[];
-  /** 形状解決用の頂点ストア (元末端地物・下位領域の形状を参照)。 */
-  readonly vertices: VertexStore;
-  /** 下位領域を獲得する末端地物の識別子。 */
-  readonly targetId: FeatureId;
-  /**
-   * 獲得される下位領域の識別子集合。これらは既に `features` 上で `targetId` を親と
-   * する (U28 が parentId 張り替え済みの状態を渡す) こと。空集合は遷移しない
-   * (FR-35 / 基準 7: 集約地物を空で新設しない)。
-   */
-  readonly acquiredChildIds: readonly FeatureId[];
-  /** 直轄領 名称の上書き値 (任意; U28 のダイアログが収集)。 */
-  readonly directDomainNameOverride?: string;
-  /** 新規地物・頂点・リング採番用の id-generator 状態。 */
-  readonly idState: IdGeneratorState;
-  /** 採番用の時刻ソース (注入, 教訓 5.15)。 */
-  readonly now: TimeSource;
-}
-
-// ---------------------------------------------------------------------------
-// 形状解決ヘルパ (R3 seam-unwrap を通してから U06 へ)
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// 直轄領生成コア (FR-37) — U29 promote と U28 affiliation の単一真実源 (教訓 5.29)
+// 直轄領生成コア (FR-37) — 所属変更の編集案と年ごとの作り替えの単一真実源 (教訓 5.29)
 // ---------------------------------------------------------------------------
 
 /** 直轄領 末端地物の id 採番ポート (頂点・リング・地物; 注入・決定的, NFR 5.8)。 */
@@ -215,12 +92,14 @@ export type DirectDomainForLeafResult =
  * 生成して返す。差分が空 (子が親を完全被覆) なら 'empty' (直轄領不要, 退化ガード)。形状・
  * 差分が U06 で解決できなければ 'unresolved' (段階付き; 呼び出し側が拒否/フォールバック判断)。
  *
- * U29 promote (subdivision) と U28 buildAffiliationProposalForTargets (直轄化/自治化) が共有する。純粋。
+ * 所属変更の編集案 (`buildAffiliationProposalForTargets`, 直轄化/自治化) と年ごとの作り替え
+ * (`materializeDirectDomainOverTime`) が共有する。純粋。
  *
  * 直轄化の意味論: 獲得下位領域は `leaf` の元形状の内側である必要はない。派生集約面積 =
- * 元形状 ∪ 子の和 (直轄領が元形状を保存し、子が自らの面積を足す)。本関数は
- * 「派生面積 == 元形状」を強制しない (それは promote の純 subdivision 契約 基準 9b)。
- * subdivision を要求する呼び出し側は本関数の後に自前で areasEqual を検査する。
+ * 元形状 ∪ 子の和 (直轄領が元形状を保存し、子が自らの面積を足す)。本関数も呼び出し側も
+ * 「派生面積 == 元形状」を強制しない: 下位領域が元形状の外にはみ出せば、集約地物の土地は広がる
+ * (所有者の裁定で受け入れた動き。B193)。年ごとの作り替えが作り替えの前後で比べるのは
+ * 「元形状 ∪ 子の和」が変わらないこと (組み直しの誤りの守り) で、はみ出しは断らない。
  *
  * `forest` は各 `childIds` が既に `leaf` を親とする状態上で構築されていること (各子の派生
  * 形状が解決できるように; 子の解決は `leaf` 自身の依然存在する形状に依存しない)。
@@ -283,7 +162,7 @@ export function buildDirectDomainForLeaf(
   const look = directDomainLookOf(leaf, nameOverride);
   // 直轄領は新集約地物 (= leaf.id) の下位領域。
   // **分け残しの印をここで立てる**（所有者の裁定 2026-09-07: 名前でなくデータの印で
-  // 見分ける）。直轄領を生む経路（所属変更・細分・読み込みの修復）はすべてこの関数を
+  // 見分ける）。直轄領を生む経路（所属変更・読み込みの修復・追加の後始末）はすべてこの関数を
   // 通るので、印を立てる所はここ 1 か所である。名前は上書きされても印は残る。
   const directDomain = createLeafFeature(ports.nextFeatureId(), look.attributes, look.color, built.shape, {
     parentId: leaf.id,
@@ -359,150 +238,6 @@ function directDomainReuseVertices(
 }
 
 // ---------------------------------------------------------------------------
-// 公開: 末端→集約遷移 (spec §成果物 主関数)
-// ---------------------------------------------------------------------------
-
-/**
- * `(現在状態, 遷移対象, 獲得下位領域, 名称上書き, 採番状態) → 遷移結果`。
- *
- * 遷移・直轄領生成・自動消滅を 1 つの不可分変換として組み立て、確定前に U08 検証へ通す。
- * 純粋: 入力は破壊しない。空集合の獲得は NoOp (FR-35 / 基準 7)。
- */
-export function promoteLeafToAggregate(input: PromoteToAggregateInput): PromotionResult {
-  const { features, vertices, targetId, acquiredChildIds, idState, now } = input;
-
-  // 空集合の獲得は遷移しない (FR-35 集約地物を空で新設する入口なし / 基準 7)。
-  if (acquiredChildIds.length === 0) {
-    return { status: PROMOTION_STATUS.NoOp };
-  }
-
-  const byId = new Map<FeatureId, Feature>(features.map((f) => [f.id, f] as const));
-  const target = byId.get(targetId);
-  if (target === undefined || target.kind !== FEATURE_KIND.Leaf) {
-    return rejected(PROMOTION_REJECT.TargetInvalid, [targetId]);
-  }
-
-  // 獲得下位領域の存在検査。
-  for (const cid of acquiredChildIds) {
-    if (!byId.has(cid)) return rejected(PROMOTION_REJECT.ChildMissing, [cid]);
-  }
-
-  // --- id 採番ポート (新規生成 ID は復元可能な形で結果へ; 教訓 5.20 / 5.37) -----
-  const existing = new Set<string>(features.map((f) => f.id));
-  for (const v of vertices.byId.keys()) existing.add(v);
-  let gen: IdGeneratorState = idState;
-  const mint = (prefix: string): string => {
-    const r = nextRawId(prefix, gen, now, existing);
-    gen = r.state;
-    existing.add(r.value);
-    return r.value;
-  };
-
-  // --- 元形状 − 下位領域の和 → 直轄領 末端地物 (FR-37; 単一真実源 buildDirectDomainForLeaf,
-  //     教訓 5.29) --------------------------------------------------------------
-  // 形状解決 (resolveLeafShape) + 下位領域の和 (forest 経由 resolveFeatureArea, 片落とし
-  // 禁止 教訓 5.1) + seam 整列差分 + buildDirectDomainShape を共有コアへ委譲する。差分が
-  // 空 (子が親を完全被覆) なら直轄領を生成しない (基準 3)。
-  const forestBefore = buildForest(features);
-  const domain = buildDirectDomainForLeaf(
-    target as LeafFeature,
-    forestBefore,
-    acquiredChildIds,
-    vertices,
-    {
-      nextVertexId: () => asVertexId(mint('v')),
-      nextRingId: () => asRingId(mint('r')),
-      nextFeatureId: () => asFeatureId(mint('f')),
-    },
-    input.directDomainNameOverride,
-  );
-  if (domain.kind === 'unresolved') {
-    // 元形状 / 下位領域の和 / 差分 / 直轄領形状 が U06 で解決できなかった (退化・不正形状)。
-    // 子の和 段は獲得下位領域、それ以外は遷移対象を関与 ID として報告する (基準 9 / 教訓 5.26)。
-    const ids = domain.stage === 'children' ? [...acquiredChildIds] : [targetId];
-    return rejected(PROMOTION_REJECT.GeometryUnresolved, ids);
-  }
-  const originalShapeMp = domain.originalShape;
-  let directDomain: LeafFeature | undefined;
-  let nextVertices = vertices;
-  if (domain.kind === 'domain') {
-    directDomain = domain.directDomain;
-    for (const v of domain.newVertices) nextVertices = setVertex(nextVertices, v);
-  }
-
-  // --- 末端→集約遷移 (FR-36): 同一 ID・属性引き継ぎ・形状破棄 -----------------
-  // 直接下位領域 = 獲得分 + (生成された) 直轄領。
-  const childIds: FeatureId[] = [...acquiredChildIds];
-  if (directDomain !== undefined) childIds.push(directDomain.id);
-  const promoted = promoteFeature(target as LeafFeature, childIds);
-
-  // --- 適用後の地物集合を組み立てる (純粋再構築) -----------------------------
-  // 元末端地物を集約へ差し替え、直轄領を末尾に追加する。
-  const applied: Feature[] = features.map((f) => (f.id === targetId ? promoted : f));
-  if (directDomain !== undefined) applied.push(directDomain);
-
-  // --- 集約地物の自動消滅 + 参照掃除 + 連鎖剪定 (FR-41 / 教訓 5.6 / 5.21) -----
-  // 遷移後の結果状態で直接下位領域 0 個になった集約地物を消滅させる。獲得により元親を
-  // 失った集約が空になるケース等を、明示削除起点なしで結果状態から検出する (教訓 5.6)。
-  // 遷移したばかりの集約 (promoted) と新規直轄領は除外する (空ではないため通常該当
-  // しないが、保険として除外集合に入れる)。
-  const protectedIds = new Set<FeatureId>([targetId]);
-  if (directDomain !== undefined) protectedIds.add(directDomain.id);
-  const emptied = emptiedAggregateIds(applied, protectedIds);
-  const swept = sweepAndPruneAnchor(applied, emptied);
-
-  // --- 集約地物 childIds の再同期 (parentId が単一真実源; persistence/eligibility
-  //     は childIds を権威データとして扱うため確定前に同期, U28 と同じ規律) -------
-  const synced = resyncChildLists(features, swept.features);
-
-  // --- 確定前検証 (教訓 5.26 / U08): 形状=和・最上位同値・循環 --------------------
-  const validation = validateHierarchy(synced.inSlice, { vertexStore: nextVertices });
-  if (!validation.ok) {
-    const ids = new Set<FeatureId>();
-    for (const v of validation.violations) for (const id of v.featureIds) ids.add(id);
-    return rejected(PROMOTION_REJECT.HierarchyInvalid, [...ids]);
-  }
-
-  // --- 形状保存検証 (基準 9b / 教訓 5.26): 集約派生面積 = 元末端地物形状 -----------
-  // U08 の checkAggregateShapes は集約に stored shape が無いため和が作れるかしか
-  // 検査せず、結果集約面積が元形状からはみ出す／隙間を残す不正構成 (直轄領 reparent 誤り・
-  // rewrap 誤差・退化) を検出できない。ここで遷移集約の派生面積を forest から解決し、
-  // originalShapeMp と seam を考慮した双方向差分比較 (areasEqualWithinTolerance) で拒否する。
-  //
-  // R3 注意 (世界端): seam (経度 ±180) をまたぐと比較が窓ズレを起こす。promotedArea は
-  // 子 (生 representative 座標) + 直轄領 (rewrapRing 済み representative 座標) を U06 で
-  // representative 空間 union した結果なので、seam をまたぐ領域は ±180 で分断され別片
-  // (例: [170,180] と [-180,-170]) になる。一方 originalShapeMp は resolveLeafShape の
-  // 非展開出力で、seam をまたぐ単一リング ([170,-170,...]) は polygon-clipping には世界の
-  // 大半を覆うボックスに見える。両者を素朴に (あるいは片ごとに独立 unwrap して) 比較すると、
-  // 分断片が別々の 360° 窓 ([170,180] と [-180,-170]) に置かれて連結せず、正当な seam 遷移を
-  // false 拒否する (基準10 回帰)。そこで areasEqualWithinTolerance で双方を連続座標へ展開し、
-  // 一方を ±360° 世界ラップ replica で整列してから U06 双方向差分が空になるかを判定する。
-  const syncedForest = buildForest(synced.features);
-  const promotedArea = resolveFeatureArea(syncedForest, nextVertices, targetId);
-  if (promotedArea.status !== 'ok') {
-    return rejected(PROMOTION_REJECT.GeometryUnresolved, [targetId]);
-  }
-  if (!areasEqualWithinTolerance(promotedArea.area, originalShapeMp)) {
-    return rejected(PROMOTION_REJECT.ShapeMismatch, [targetId]);
-  }
-
-  const outcome: PromotionOutcome = {
-    promotedFeatureId: targetId,
-    ...(directDomain !== undefined ? { directDomainFeatureId: directDomain.id } : {}),
-    disappearedFeatureIds: [...swept.removedIds],
-  };
-
-  return {
-    status: PROMOTION_STATUS.Committed,
-    nextFeatures: synced.features,
-    nextVertices,
-    idState: gen,
-    outcome,
-  };
-}
-
-// ---------------------------------------------------------------------------
 // 末端→集約遷移の実体 (FR-36): 同一性保持・属性引き継ぎ・形状破棄
 // ---------------------------------------------------------------------------
 
@@ -565,27 +300,4 @@ function unionChildAreas(
     acc = subdivideLongEdges(merged.result);
   }
   return acc;
-}
-
-// ---------------------------------------------------------------------------
-// 自動消滅判定 (結果状態 教訓 5.6) + childIds 再同期 (U28 と同じ規律)
-// ---------------------------------------------------------------------------
-
-/**
- * 遷移後の地物集合で、直接下位領域 0 個になった集約地物の ID を返す (結果状態判定,
- * 教訓 5.6)。`protectedIds` (遷移した集約・新規直轄領) は除外する。判別は kind が
- * aggregate かつ forest 上の直接子が 0 個か (経路ではなく結果状態で判定)。
- */
-export function emptiedAggregateIds(
-  features: readonly Feature[],
-  protectedIds: ReadonlySet<FeatureId>,
-): ReadonlySet<FeatureId> {
-  const forest = buildForest(features);
-  const out = new Set<FeatureId>();
-  for (const f of features) {
-    if (protectedIds.has(f.id)) continue;
-    if (f.kind !== FEATURE_KIND.Aggregate) continue;
-    if (!hasChildren(forest, f.id)) out.add(f.id); // 結果状態: 下位 0 件 (教訓 5.6)。
-  }
-  return out;
 }

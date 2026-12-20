@@ -12,6 +12,7 @@ import {
   type CommandOutcome,
   COMPOSITE_COMMAND_KIND,
   createCompositeCommand,
+  createStateSwapCommand,
   defineCommandKind,
   isCompositeCommand,
 } from './command';
@@ -308,5 +309,37 @@ describe('execute/undo/redo symmetric notification (受け入れ基準 5, 教訓
     expect(new Set(e.result.touched)).toEqual(expected);
     expect(new Set(u.result.touched)).toEqual(expected);
     expect(new Set(r.result.touched)).toEqual(expected);
+  });
+});
+
+describe('createStateSwapCommand（状態を丸ごと入れ替える 1 手）', () => {
+  const SWAP = defineCommandKind('test/swap');
+  const a = asFeatureId('a');
+  const b = asFeatureId('b');
+  const c = asFeatureId('c');
+
+  it('確定・やり直しは確定後の状態、取り消しは確定の前の状態を返し、渡された状態は読まない', () => {
+    const before = emptyState();
+    const after: TestState = { features: { a: { name: 'A' } } };
+    const cmd = createStateSwapCommand<TestState>(SWAP, 'swap', before, after, createCommandResult({ created: [a] }));
+    expect(isCompositeCommand(cmd)).toBe(true);
+    expect(cmd.label).toBe('swap');
+    const other: TestState = { features: { z: { name: 'Z' } } };
+    expect(cmd.execute(other).state).toBe(after);
+    expect(cmd.undo(other).state).toBe(before);
+    expect(cmd.redo(other).state).toBe(after);
+  });
+
+  it('取り消しの結果は生まれた・消えたを入れ替え、生き残りと通知の集合（順も）は確定と同じ', () => {
+    const forward = createCommandResult({ created: [c], survived: [b], deleted: [a], touched: [c, b, a] });
+    const cmd = createStateSwapCommand<TestState>(SWAP, 'swap', emptyState(), emptyState(), forward);
+    const undone = cmd.undo(emptyState()).result;
+    expect([...undone.created]).toEqual([a]);
+    expect([...undone.deleted]).toEqual([c]);
+    expect([...undone.survived]).toEqual([b]);
+    expect([...undone.touched]).toEqual([c, b, a]);
+    const done = cmd.execute(emptyState()).result;
+    expect([...done.created]).toEqual([c]);
+    expect([...done.touched]).toEqual([c, b, a]);
   });
 });

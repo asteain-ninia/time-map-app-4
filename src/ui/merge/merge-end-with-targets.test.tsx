@@ -30,13 +30,12 @@ import { createCoordinate } from '../../domain/coordinate';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../../domain/deletion/fixtures';
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
-import { asFeatureId, asRingId, asVertexId, type AnchorId } from '../../domain/ids';
+import { asFeatureId, asRingId, asVertexId, type AnchorId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
   buildMergeProposal,
   MERGE_LATER_ANCHORS,
   MERGE_STATUS,
   toMergeEditProposal,
-  type MergeIdPorts,
   type MergeLaterAnchors,
 } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
@@ -54,7 +53,8 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 
-import { createAnchorIntervalCommandForRoot, createLiveMergeBinding } from '../consistency-binding';
+import { createLiveMergeBinding } from '../consistency-binding';
+import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
 
@@ -205,7 +205,7 @@ interface Done {
   readonly resultId: string;
 }
 
-function idPorts(): MergeIdPorts {
+function idPorts(): ShapeToolIdPorts {
   let n = 0;
   return {
     nextFeatureId: () => asFeatureId(`RES${String((n += 1))}`),

@@ -40,8 +40,6 @@ export const KNIFE_PHASE = {
   EnteringProperties: 'entering-properties',
 } as const;
 
-export type KnifePhase = (typeof KNIFE_PHASE)[keyof typeof KNIFE_PHASE];
-
 export interface InactiveState {
   readonly phase: typeof KNIFE_PHASE.Inactive;
 }

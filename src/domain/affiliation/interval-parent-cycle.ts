@@ -21,8 +21,8 @@
 //
 // 判定は所属変更の引き継ぎ・結合の確定と同じ `firstTimeUnder` の 1 本（教訓 §5.44）。純粋。
 
-import { resolveAt, type AnchorSeries } from '../anchor-series';
-import { featureDisplayName, type Feature } from '../feature';
+import { effectiveEnd } from '../anchor-series';
+import { featureDisplayName } from '../feature';
 import { existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -30,7 +30,8 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import { effectiveEnd } from './interval-edit';
+import { featureRecordAtIn, recordInSeriesAt } from '../editing/containing-history';
+
 import { firstTimeUnder, recordStarts } from './parent-carry';
 
 /** {@link parentCycleByIntervalEdit} の答え。 */
@@ -41,13 +42,6 @@ export interface IntervalParentCycle {
   readonly parentId: FeatureId;
   /** その年の `parentId` の表示名。 */
   readonly parentName: string;
-}
-
-/** 系列 `series` の `at` の年に効く記録の中の `featureId`（居なければ undefined）。 */
-function selfAt(series: AnchorSeries | undefined, featureId: FeatureId, at: TimePoint, calendar: Calendar): Feature | undefined {
-  if (series === undefined) return undefined;
-  const r = resolveAt(series, at, calendar);
-  return r.kind === 'present' ? r.entry.anchor.snapshot.features.find((f) => f.id === featureId) : undefined;
 }
 
 /**
@@ -88,14 +82,12 @@ export function parentCycleByIntervalEdit(
     for (let k = 0; k < times.length; k += 1) {
       const from = times[k]!;
       // 編集の前もこの上位領域の下に居た区間は、編集が作った所属ではない。
-      if (selfAt(was, featureId, from, calendar)?.parentId === parentId) continue;
+      if (was !== undefined && recordInSeriesAt(was, featureId, from, calendar)?.feature.parentId === parentId) continue;
       starts ??= recordStarts(after, calendar);
       index ??= existenceIndexOf(after, calendar);
       const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, starts, index);
       if (at === null) continue;
-      const parent = after
-        .map((h) => selfAt(h.series, parentId, at, calendar))
-        .find((f): f is Feature => f !== undefined);
+      const parent = featureRecordAtIn(after, parentId, at, calendar);
       return { at, parentId, parentName: parent === undefined ? '' : featureDisplayName(parent) };
     }
   }

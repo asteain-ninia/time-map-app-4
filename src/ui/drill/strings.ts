@@ -61,8 +61,6 @@ export const DRILL_STRINGS = {
  */
 export const DRILL_STEP_COUNT = 3;
 
-export type DrillStringKey = keyof typeof DRILL_STRINGS;
-
 /** The developer-report hint appended to internal-error messages (FR-117). */
 export const DRILL_REPORT_HINT = 'お手数ですが開発者へ報告してください。';
 

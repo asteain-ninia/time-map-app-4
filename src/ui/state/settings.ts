@@ -155,12 +155,6 @@ export type SettingKey = ProjectSettingKey | AppSettingKey;
  */
 export type PaletteSelection = Pick<ProjectSettings, 'defaultPaletteTheme' | 'customPalette'>;
 
-/** The palette 2-key set, single-sourced for the confirm branch (教訓 5.19). */
-export const PALETTE_SETTING_KEYS = [
-  'defaultPaletteTheme',
-  'customPalette',
-] as const satisfies readonly ProjectSettingKey[];
-
 /** Whether a project key is one of the two palette fields (undoable-command routed). */
 export function isPaletteSettingKey(key: ProjectSettingKey): boolean {
   return key === 'defaultPaletteTheme' || key === 'customPalette';
@@ -208,14 +202,6 @@ export function classifySettingKey(key: SettingKey): SettingsScope {
   if (APP_KEY_SET.has(key)) return SETTINGS_SCOPE.App;
   // Unreachable for a well-typed key; kept as an explicit guard.
   throw new Error(`unknown setting key: ${String(key)}`);
-}
-
-export function isProjectSettingKey(key: SettingKey): key is ProjectSettingKey {
-  return PROJECT_KEY_SET.has(key);
-}
-
-export function isAppSettingKey(key: SettingKey): key is AppSettingKey {
-  return APP_KEY_SET.has(key);
 }
 
 // --- Defaults ---------------------------------------------------------------

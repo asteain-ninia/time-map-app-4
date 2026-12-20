@@ -25,11 +25,11 @@
 // which is only produced for a leaf target by `drill-geometry`'s gate, AND the
 // `target` field is typed as {@link LeafFeature}.
 
-import type { BasicAttributes, ColorInfo } from '../attributes';
 import {
   createLeafFeature,
-  withLeafShape,
+  newFeatureOptional,
   type LeafFeature,
+  type NewFeatureProperties,
 } from '../feature';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import { wrapLonDeg } from '../geo/longitude';
@@ -44,38 +44,12 @@ import {
   type BuiltPieceShape,
 } from '../piece-vertices';
 import type { TimePoint } from '../time/time-point';
-import type { FeatureId, RingId, VertexId } from '../ids';
+import type { FeatureId, VertexId, ShapeToolIdPorts } from '../ids';
 import { isAlternationValid, type Shape } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 import { type Vertex, type VertexStore } from '../vertex';
 import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
 import { type DrillGeometry } from './drill-geometry';
-
-// ---------------------------------------------------------------------------
-// 新地物の初期プロパティ (re-used from U23's add入力フロー; FR-97)
-// ---------------------------------------------------------------------------
-
-/**
- * The基本属性 the new drilled-out feature gets, captured by U23's面情報追加入力フォーム
- * (FR-76 / FR-97). This unit does NOT build a form (教訓5.30 過少共有); it consumes the
- * U23 result. `parentId` is supplied by the assembler (上位領域を元末端から初期継承,
- * FR-45), not by this struct.
- */
-export interface NewFeatureProperties {
-  readonly attributes: BasicAttributes;
-  readonly color: ColorInfo;
-  readonly kindLabel?: string;
-}
-
-// ---------------------------------------------------------------------------
-// ID ports (injected; pure & deterministic)
-// ---------------------------------------------------------------------------
-
-export interface DrillIdPorts {
-  readonly nextFeatureId: () => FeatureId;
-  readonly nextVertexId: () => VertexId;
-  readonly nextRingId: () => RingId;
-}
 
 // ---------------------------------------------------------------------------
 // 形を組むときの種（元の頂点のどれを、id と体のまま使うか）
@@ -213,23 +187,12 @@ export interface AssembleDrillInput {
   readonly geometry: DrillGeometry;
   /** The new feature's initial properties (from U23's add入力フロー). */
   readonly newProperties: NewFeatureProperties;
-  readonly ids: DrillIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /**
    * 元の頂点を新しくできた地物が使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる id は使い
    * 回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
    */
   readonly reusable?: VertexReuseCheck;
-}
-
-/** The new feature inherits the original's parent (上位領域初期継承; FR-45). */
-function newFeatureOptional(
-  parentId: FeatureId | undefined,
-  kindLabel: string | undefined,
-): { kindLabel?: string; parentId?: FeatureId } {
-  if (kindLabel === undefined) {
-    return parentId === undefined ? {} : { parentId };
-  }
-  return parentId === undefined ? { kindLabel } : { kindLabel, parentId };
 }
 
 /**
@@ -311,60 +274,16 @@ function touchedIds(
   return [...set];
 }
 
-/**
- * Convenience: produce the holed原末端地物 value (the original with its new shape).
- * The host applies this alongside `newFeature` in the same undo unit (FR-94).
- */
-export function holedOriginalFeature(
-  target: LeafFeature,
-  proposal: DrillEditProposal,
-): LeafFeature {
-  return withLeafShape(target, proposal.holedShape);
-}
-
 // ---------------------------------------------------------------------------
 // U13 wiring — adapt DrillEditProposal → EditProposal<Snapshot> (FR-94)
 // ---------------------------------------------------------------------------
 
 /**
- * The opaque snapshot a U13 {@link EditProposal} carries for a drill: BOTH the
- * 原末端側 (holed shape on the same feature id) and the新地物側 (new feature) plus
- * every minted vertex, packed as ONE value. U13 never reads inside this (it is
- * generic over `Snapshot`); the host's `applyProposal` port unpacks it to apply
- * 穴形成 + 新規生成 atomically (1 不可分コマンド = 2 地物, FR-94). Packing both features
- * in one snapshot is exactly how U27 expresses "2 地物同時確定 in a single anchor
- * proposal" within U13's 1-proposal model.
- */
-export interface DrillSnapshot {
-  readonly originalFeatureId: FeatureId;
-  readonly holedShape: Shape;
-  readonly newFeature: LeafFeature;
-  readonly inheritedParentId: FeatureId | undefined;
-  readonly vertices: readonly Vertex[];
-  readonly vertexRemap: VertexRemap;
-  readonly sharedEdgeCuts: readonly SplitSharedEdgeCut[];
-  readonly touchedFeatureIds: readonly FeatureId[];
-}
-
-/** Pack a {@link DrillEditProposal} into a U13 snapshot value. Pure. */
-export function toDrillSnapshot(proposal: DrillEditProposal): DrillSnapshot {
-  return {
-    originalFeatureId: proposal.originalFeatureId,
-    holedShape: proposal.holedShape,
-    newFeature: proposal.newFeature,
-    inheritedParentId: proposal.inheritedParentId,
-    vertices: proposal.vertices,
-    vertexRemap: proposal.vertexRemap,
-    sharedEdgeCuts: proposal.sharedEdgeCuts,
-    touchedFeatureIds: proposal.touchedFeatureIds,
-  };
-}
-
-/**
  * Adapt a {@link DrillEditProposal} into a U13 {@link EditProposal} (FR-94). The
  * anchored feature is the原末端地物 (its identity continues; FR-45 同一性保持); the
- * complete drill (穴形成 + 新地物生成 + 頂点) rides in the opaque snapshot so U13
- * confirms ALL of it as ONE indivisible undo unit. `anchorTime` is the編集基準時刻
+ * complete drill (穴形成 + 新地物生成 + 頂点) rides as the opaque snapshot (the proposal itself;
+ * U13 never reads inside it, the host's `applyProposal` port unpacks it) so U13 confirms ALL of it
+ * as ONE indivisible undo unit. `anchorTime` is the編集基準時刻
  * (現在選択時刻) the edit confirms at (supplied by the caller — UI 文脈優先 / FR-57;
  * U13/U09 record it as the feature's history anchor downstream, 同時刻があれば更新・
  * なければ新規追加 — spec §編集基準時刻).
@@ -372,10 +291,6 @@ export function toDrillSnapshot(proposal: DrillEditProposal): DrillSnapshot {
 export function toEditProposal(
   proposal: DrillEditProposal,
   anchorTime: TimePoint,
-): EditProposal<DrillSnapshot> {
-  return createEditProposal(
-    proposal.originalFeatureId,
-    anchorTime,
-    toDrillSnapshot(proposal),
-  );
+): EditProposal<DrillEditProposal> {
+  return createEditProposal(proposal.originalFeatureId, anchorTime, proposal);
 }

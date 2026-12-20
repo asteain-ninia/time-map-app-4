@@ -2,7 +2,7 @@
 // EXISTING VertexId, and which mint a fresh one.
 //
 // These tests pin the two halves of the coordinate-identity key that the live
-// conflict-resolution write-back depends on (src/ui/consistency-binding.ts), plus
+// conflict-resolution write-back depends on (src/ui/consistency-resolution.ts), plus
 // the FR-32 same-ring participation guard. They are deliberately at THIS level
 // because the ±360° seam half of the key is NOT exercised end-to-end through the
 // resolution binding today — but NOT because a seam-crossing pair goes undetected:

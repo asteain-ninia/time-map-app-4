@@ -4,13 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ownerLookupFromMap } from './contracts';
-import {
-  CONTEXT_KIND,
-  PANEL_TARGET_KIND,
-  analyzeVertexContext,
-  resolvePanelTarget,
-} from './context';
-import { EMPTY_CONTEXT } from './context';
+import { CONTEXT_KIND, EMPTY_CONTEXT, analyzeVertexContext } from './context';
 import { fid, owners, vidSet } from './fixtures';
 
 // --- 受け入れ基準 5: the four classifications, each its own test --------------
@@ -64,40 +58,5 @@ describe('vertex-context classification (FR-81, 教訓 5.10)', () => {
       ownerLookupFromMap(owners(['A-v0', 'A'], ['A-v1', 'A'])),
     );
     expect(ctx.kind).toBe(CONTEXT_KIND.Unknown);
-  });
-});
-
-// --- 受け入れ基準 4: property-panel reference, one rule per classification ----
-
-describe('property-panel target (FR-79 / FR-81)', () => {
-  const single = analyzeVertexContext(
-    vidSet('A-v0'),
-    ownerLookupFromMap(owners(['A-v0', 'A'])),
-  );
-  const multi = analyzeVertexContext(
-    vidSet('A-v0', 'B-v0'),
-    ownerLookupFromMap(owners(['A-v0', 'A'], ['B-v0', 'B'])),
-  );
-  const unknown = analyzeVertexContext(
-    vidSet('ghost'),
-    ownerLookupFromMap(owners()),
-  );
-
-  it('active feature wins over any context (FR-79 priority)', () => {
-    const t = resolvePanelTarget(fid('Z'), single);
-    expect(t.kind).toBe(PANEL_TARGET_KIND.ActiveFeature);
-    if (t.kind === PANEL_TARGET_KIND.ActiveFeature) expect(t.featureId).toBe(fid('Z'));
-  });
-
-  it('no active + single context → the context feature (FR-81)', () => {
-    const t = resolvePanelTarget(null, single);
-    expect(t.kind).toBe(PANEL_TARGET_KIND.ContextFeature);
-    if (t.kind === PANEL_TARGET_KIND.ContextFeature) expect(t.featureId).toBe(fid('A'));
-  });
-
-  it('no active + empty/multi/unknown context → None (each maps to None)', () => {
-    expect(resolvePanelTarget(null, EMPTY_CONTEXT).kind).toBe(PANEL_TARGET_KIND.None);
-    expect(resolvePanelTarget(null, multi).kind).toBe(PANEL_TARGET_KIND.None);
-    expect(resolvePanelTarget(null, unknown).kind).toBe(PANEL_TARGET_KIND.None);
   });
 });
