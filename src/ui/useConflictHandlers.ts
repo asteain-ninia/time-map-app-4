@@ -21,6 +21,7 @@ import type { GeoMultiPolygon } from '../domain/geometry/types';
 import type { TimePoint } from '../domain/time/time-point';
 import type { FeatureId } from '../domain/ids';
 import type { DomainRoot } from './consistency-context';
+import type { RecordAddCommit, RecordCommit } from './commit-ports';
 import { createSessionStore } from './state/store';
 import type { History } from '../domain/command/history';
 import type { UndoFrameLabels } from './state/undo-frame-label';
@@ -122,17 +123,8 @@ export interface ConflictHandlersDeps {
   readonly ringEditBootstrap: RingEditBootstrap<DomainRoot>;
   readonly drillBootstrap: DrillBootstrap<DomainRoot>;
   readonly historyRef: MutableRefObject<History<DomainRoot>>;
-  readonly recordAddCommit: (
-    result: ProcessResult<DomainRoot>,
-    newFeatureId: FeatureId,
-    preference: NextTargetPreference | undefined,
-    at: TimePoint,
-  ) => string | null;
-  readonly recordCommit: (
-    result: ProcessResult<DomainRoot>,
-    preference: NextTargetPreference | undefined,
-    anchorTime: TimePoint,
-  ) => void;
+  readonly recordAddCommit: RecordAddCommit;
+  readonly recordCommit: RecordCommit;
   readonly undoFrameLabelsRef: MutableRefObject<UndoFrameLabels<DomainRoot>>;
   readonly statusMessageStoreRef: MutableRefObject<StatusMessageStore | null>;
 }

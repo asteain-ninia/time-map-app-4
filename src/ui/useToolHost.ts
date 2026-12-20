@@ -8,6 +8,7 @@ import { resolveDisplayFor } from './map/display-resolution-cache';
 import { isFeatureVisibleUnderFilter } from './map/filtered-display';
 import type { FeatureId } from '../domain/ids';
 import type { DomainRoot } from './consistency-context';
+import type { RecordAddCommit, RecordCommit } from './commit-ports';
 import type { Calendar } from '../domain/time/calendar';
 import type { TimePoint } from '../domain/time/time-point';
 import type { NextTargetPreference } from '../domain/selection';
@@ -47,11 +48,7 @@ export function toolTargetDrawnAt(
 export interface ToolHostDeps {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
   readonly sharedMint: SharedIdMint;
-  readonly recordCommit: (
-    result: ProcessResult<DomainRoot>,
-    preference: NextTargetPreference | undefined,
-    anchorTime: TimePoint,
-  ) => void;
+  readonly recordCommit: RecordCommit;
   readonly calendar: Calendar;
   readonly announceResult: (text: string) => void;
 }
@@ -63,12 +60,7 @@ export interface ToolHost {
   readonly reparentBootstrap: ReparentBootstrap<DomainRoot>;
   readonly ringEditBootstrap: RingEditBootstrap<DomainRoot>;
   readonly drillBootstrap: DrillBootstrap<DomainRoot>;
-  readonly recordAddCommit: (
-    result: ProcessResult<DomainRoot>,
-    newFeatureId: FeatureId,
-    preference: NextTargetPreference | undefined,
-    at: TimePoint,
-  ) => string | null;
+  readonly recordAddCommit: RecordAddCommit;
   readonly onAddCommitted: (
     result: ProcessResult<DomainRoot>,
     newFeatureId: FeatureId,
