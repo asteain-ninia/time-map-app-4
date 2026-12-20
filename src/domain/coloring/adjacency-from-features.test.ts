@@ -44,6 +44,7 @@ import { executeSplit } from '../knife/split-geometry';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject } from '../persistence/index';
 import { asAnchorId } from '../ids';
+import { createVertexReuseCheck } from '../vertex-reuse';
 
 import { neighborsOf } from './adjacency';
 import { buildAdjacencyFromLeaves } from './adjacency-from-features';
@@ -235,10 +236,14 @@ describe('buildAdjacencyFromLeaves — split A|B|C non-cut neighbour (critique M
     expect(adjacent(after, 'B1', 'C')).toBe(false);
   });
 
-  it('the real split (applySplitProposal) leaves the uncut neighbours adjacent to the bordering pieces', () => {
+  // reuse=true: B also has a record at 2000, so the split may NOT reuse B's border vertices for the
+  // pieces (`createVertexReuseCheck`, as the screen does) — they are re-minted and the neighbours'
+  // citations must follow through the remap. reuse=false: the pieces keep the original ids.
+  it.each([false, true])('the real split (applySplitProposal) leaves the uncut neighbours adjacent to the bordering pieces (reuse check: %s)', (reuse) => {
     // A|B|C as real records at year 1000; B is split down x = 15 through the app's split path.
     const calendar = getCalendar('gregorian');
     const T = timePointYear(1000);
+    const LATER = timePointYear(2000);
     const corners: Record<string, readonly [number, number]> = {
       aL1: [0, 10], aL2: [0, 0], p1: [10, 10], p2: [10, 0], q1: [20, 10], q2: [20, 0], cR1: [30, 10], cR2: [30, 0],
     };
@@ -250,13 +255,10 @@ describe('buildAdjacencyFromLeaves — split A|B|C non-cut neighbour (critique M
         const [lon, lat] = corners[id as unknown as string]!;
         return createVertex(id, { lon, lat });
       });
-      return {
-        featureId: f.id,
-        series: normalizeSeries(
-          [createAnchorEntry(createAnchor(asAnchorId(`a-${f.id}`), createAnchorSnapshot([f], createVertexStore(vertices))), T)],
-          calendar,
-        ),
-      };
+      const anchorAt = (at: typeof T, tag: string) =>
+        createAnchorEntry(createAnchor(asAnchorId(`a-${f.id}-${tag}`), createAnchorSnapshot([f], createVertexStore(vertices))), at);
+      const entries = reuse && f.id === fid('B') ? [anchorAt(T, 'early'), anchorAt(LATER, 'later')] : [anchorAt(T, 'early')];
+      return { featureId: f.id, series: normalizeSeries(entries, calendar) };
     };
     const root: DomainProject = { histories: [A, B, C].map(history), settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
 
@@ -272,7 +274,10 @@ describe('buildAdjacencyFromLeaves — split A|B|C non-cut neighbour (critique M
       choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: createBasicAttributes('B2', 0, 0), color },
       ids: freshIdPorts(),
+      ...(reuse ? { reusable: createVertexReuseCheck(root.histories, T, calendar) } : {}),
     });
+    // With the reuse check the shared border p1/p2 (and q1/q2) is re-minted, so the remap is not empty.
+    expect(proposal.vertexRemap.size > 0).toBe(reuse);
     const after = effectiveStateAt(applySplitProposal(root, toEditProposal(proposal, T), calendar), T, calendar);
 
     const leaves = after.features.filter((f) => f.kind === 'leaf');
