@@ -43,8 +43,8 @@ import {
   isTopLevelByUser,
   withAggregateChildIds,
   withParentId,
-  type Feature,
 } from '../feature';
+import { featureRecordAtIn } from '../editing/containing-history';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
 import { samePointKey } from '../geo/seam';
 import { aggregateRecordIntervals, existingChildIntervals, existenceIndexOf, existenceIntervals, type ExistenceIndex } from '../hierarchy/existence';
@@ -1541,22 +1541,6 @@ export function editFeatureInterval(
   };
 }
 
-/** 時刻 `t` に居る `featureId` の種類（居なければ undefined）。 */
-function kindAt(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  t: TimePoint,
-  calendar: Calendar,
-): Feature['kind'] | undefined {
-  for (const h of histories) {
-    const r = resolveAt(h.series, t, calendar);
-    if (r.kind !== 'present') continue;
-    const f = r.entry.anchor.snapshot.features.find((x) => x.id === featureId);
-    if (f !== undefined) return f.kind;
-  }
-  return undefined;
-}
-
 /**
  * 触れた上位領域のうち、編集前に集約地物として存在し、連鎖の結果で実際に存在しなくなった区間を言う。
  * 元から空の年や、以前は直轄領として存在した年は数えない。歴史を切らずに子を失った期間も数える（B397・B398）。
@@ -1614,7 +1598,7 @@ function cascadedFromFinal(
         // 子が居ないまま歴史の錨が残る形は、画面に出なくても「記録ごと無くなる」ではない。
         whole: visible.length === 0 && featurePresence(final, id, calendar).length === 0,
         returnsAt,
-        returnsAsLeaf: returnsAt !== null && kindAt(final, id, returnsAt, calendar) === FEATURE_KIND.Leaf,
+        returnsAsLeaf: returnsAt !== null && featureRecordAtIn(final, id, returnsAt, calendar)?.kind === FEATURE_KIND.Leaf,
       });
     }
     return result;

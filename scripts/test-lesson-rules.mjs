@@ -314,11 +314,15 @@ export const RECORD_PRESENCE_READ_FILES = {
 
 /**
  * 画面（`src/ui`）と描画（`src/render`）の本体で、歴史の錨を 1 本ずつ `resolveAt` で引いてよいファイルと、その理由。
+ * `resolveAt` を包んでその年の記録を返す `RAW_RESOLVE_AT_WRAPPERS` の呼び出しも同じく数える（包みを通って素通りしない）。
  * その年の地物と頂点は `ui/live-lookup.ts` の `featuresAt`・`verticesAt`（中核は `hierarchy/existence.ts` の
  * `existingSliceAt`）で引く。記録の錨そのものを引く所（書く先の錨・記録どうしの比べ・錨を見せる所）だけを並べる。
  * 走査は `src/test-support/test-lesson-rules.test.ts`。一覧に無いファイルで呼ぶと落ち、一覧にあるのに呼ばなくなった
  * ファイルも落ちる。
  */
+/** `resolveAt` と、それを包んでその年の記録を返す関数（`domain/editing/containing-history.ts`）。 */
+export const RAW_RESOLVE_AT_WRAPPERS = ['resolveAt', 'recordInSeriesAt', 'featureRecordAtIn'];
+
 export const RAW_RESOLVE_AT_FILES = {
   'src/ui/consistency-interval-binding.ts':
     '存続期間の編集の前後の記録どうしを比べる（新しく効くようになった区間と、共有頂点の座標の食い違い）',

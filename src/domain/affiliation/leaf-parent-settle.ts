@@ -42,6 +42,7 @@ import {
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { directDomainToReuse, splitHistoryAt, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
+import { featureRecordAtIn } from '../editing/containing-history';
 import { promoteFeature } from '../promotion/promote';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -224,26 +225,6 @@ function movedAnchorDuplicatingSplit(
   return undefined;
 }
 
-/** `at` の年に効いている `featureId` の記録（自分の系列から引く）。 */
-function recordAt(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  at: TimePoint,
-  calendar: Calendar,
-): Feature | undefined {
-  const own = histories.find((h) => h.featureId === featureId);
-  if (own === undefined) return undefined;
-  const entries = own.series.entries;
-  for (let i = entries.length - 1; i >= 0; i -= 1) {
-    const e = entries[i]!;
-    if (compare(e.start, at, calendar) > 0) continue;
-    const end = effectiveEnd(entries, i, calendar);
-    if (end !== null && compare(at, end, calendar) >= 0) return undefined;
-    return e.anchor.snapshot.features.find((f) => f.id === featureId);
-  }
-  return undefined;
-}
-
 /**
  * 存続期間の編集の結果 `after`（編集の前は `before`）で、新しく「下位領域を持つ末端地物」になった上位領域を、集約地物 ＋
  * 直轄領に作り替える（先頭の注記）。何も無ければ `after` をそのまま返す。`avoidIds` は採番で避ける、記録には無い id
@@ -306,7 +287,7 @@ export function settleLeafParentsAfterIntervalEdit(
   const left = newlyLeafWithChildren(was, histories, candidates, calendar);
   for (const [parentId, intervals] of left) {
     const at = intervals[0]!.start;
-    const record = recordAt(histories, parentId, at, calendar);
+    const record = featureRecordAtIn(histories, parentId, at, calendar);
     return {
       ok: false,
       reason: {

@@ -3,8 +3,9 @@
 //
 // まとめ書きは「どの系列に書くか」を元の系列の並びで 1 度だけ探し、同じ系列への書き込みを並びの
 // 順に重ねる。これが 1 件ずつ（書くたびに探し直す）と同じになるのは、色だけの書き込みがその年に
-// 効いている錨の地物の顔ぶれを変えないから。探し方の 3 段（自分の系列・載せている系列・どこにも
-// 居ないときの受け皿）と、同じ系列に 2 件書く形・錨の差し込みと書き替えの両方を揃えて比べる。
+// 効いている錨の地物の顔ぶれを変えないから。探し方（持ち主の最初の系列・持ち主が同じ 2 本目の系列・
+// その年に居ないので書かない）と、同じ地物に 2 度書く形・錨の差し込みと書き替えの両方を揃えて比べる。
+// 書く先を自分の歴史だけから引くことは `recolor-at-time.own-history.test.ts`（B412）が見る。
 
 import { describe, expect, it } from 'vitest';
 
@@ -73,12 +74,12 @@ function history(owner: string, entries: AnchorEntry[]): FeatureHistory {
 }
 
 /**
- * 段 1〜3 と、同じ系列に 2 件書く形を全部含む系列の並び。
+ * 探し方の全部の場合を含む系列の並び。
  * - A・B: 自分の系列を持つ面（0 年に錨 1 本。A は 2000 年にも錨）。
- * - P: 集約地物。下位領域 C1・C2 は P の錨に居候する（段 2。同じ系列に 2 件書く）。
- * - D: 同じ持ち主の系列が 2 本ある壊れた形（0〜999 年と 1000 年〜）。後の年は 2 本目へ書く（段 2）。
- * - G: 1000 年からしか居ない面（0 年に書くと段 3 の受け皿になる）。
- * - E: 0〜1500 年で終わる面（終わりの後の年に書くと段 3）。
+ * - P: 集約地物。下位領域 C1・C2 もそれぞれ自分の系列を持つ。
+ * - D: 同じ持ち主の系列が 2 本ある壊れた形（0〜999 年と 1000 年〜）。後の年は 2 本目へ書く。
+ * - G: 1000 年からしか居ない面（0 年に書いても何も書かない）。
+ * - E: 0〜1500 年で終わる面（終わりの後の年に書いても何も書かない）。
  */
 function fixture(): readonly FeatureHistory[] {
   const p = createAggregateFeature(
@@ -90,7 +91,9 @@ function fixture(): readonly FeatureHistory[] {
   return [
     history('A', [entry('A@0', [leaf('A')], 0), entry('A@2000', [leaf('A')], 2000)]),
     history('B', [entry('B@0', [leaf('B')], 0)]),
-    history('P', [entry('P@0', [leaf('C1', 'P'), leaf('C2', 'P'), p], 0)]),
+    history('P', [entry('P@0', [p], 0)]),
+    history('C1', [entry('C1@0', [leaf('C1', 'P')], 0)]),
+    history('C2', [entry('C2@0', [leaf('C2', 'P')], 0)]),
     history('D', [entry('D@0', [leaf('D')], 0, 1000)]),
     history('D', [entry('D@1000', [leaf('D')], 1000)]),
     history('G', [entry('G@1000', [leaf('G')], 1000)]),
@@ -124,7 +127,7 @@ describe('rewriteFeatureColorsAtTime — 1 件ずつ重ねたのと同じ系列�
     });
   }
 
-  it('同じ系列の下位領域 2 件を逆の順でも、同じ地物へ 2 度書いても同じ', () => {
+  it('下位領域 2 件を逆の順でも、同じ地物へ 2 度書いても同じ', () => {
     const at = timePointYear(500);
     const base = fixture();
     const writes: FeatureColorWrite[] = [

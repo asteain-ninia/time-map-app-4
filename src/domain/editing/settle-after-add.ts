@@ -29,7 +29,7 @@
 //   2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, resolveAt, type AnchorEntry } from '../anchor-series';
+import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import {
   cutOwnedSeries,
   featurePresence,
@@ -42,7 +42,6 @@ import {
   isDirectDomainLeaf,
   pruneVertexStore,
   withParentId,
-  type Feature,
 } from '../feature';
 import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
 import { isMultiPolygonEmpty, quantizedEqual, type GeoMultiPolygon } from '../geometry/index';
@@ -70,23 +69,8 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, getVertex, type Vertex } from '../vertex';
 
+import { featureRecordAtIn } from './containing-history';
 import { syncAggregateChildrenAfterAdd } from './parent-settle';
-
-/** `featureId` の、`at` に効いている自分の記録。 */
-function featureAt(
-  root: DomainProject,
-  featureId: FeatureId,
-  at: TimePoint,
-  calendar: Calendar,
-): Feature | undefined {
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, at, calendar);
-    if (r.kind !== 'present') continue;
-    const f = r.entry.anchor.snapshot.features.find((x) => x.id === featureId);
-    if (f !== undefined) return f;
-  }
-  return undefined;
-}
 
 /** `t` が区間の列のどれかに入るか（始まりは含み、終わりは含まない）。 */
 function inside(t: TimePoint, intervals: readonly TimeInterval[], calendar: Calendar): boolean {
@@ -481,11 +465,11 @@ export function settleParentAfterAdd(
   at: TimePoint,
   calendar: Calendar,
 ): DomainProject {
-  const child = featureAt(root, childId, at, calendar);
+  const child = featureRecordAtIn(root.histories, childId, at, calendar);
   if (child === undefined || child.kind !== FEATURE_KIND.Leaf) return root;
   let parentId = child.parentId;
   if (parentId === undefined) return root;
-  let parent = featureAt(root, parentId, at, calendar);
+  let parent = featureRecordAtIn(root.histories, parentId, at, calendar);
   if (parent === undefined) return root;
 
   let current = root;
@@ -494,7 +478,7 @@ export function settleParentAfterAdd(
     const to = parent.parentId;
     current = reparentOwnRecords(current, childId, parentId, to);
     parentId = to;
-    parent = featureAt(current, parentId, at, calendar);
+    parent = featureRecordAtIn(current.histories, parentId, at, calendar);
     if (parent === undefined) return current;
   }
   if (parent.kind !== FEATURE_KIND.Leaf && parent.kind !== FEATURE_KIND.Aggregate) return current;

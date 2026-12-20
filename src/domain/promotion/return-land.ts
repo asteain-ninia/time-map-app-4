@@ -34,8 +34,9 @@
 // （計画 §7.5）が、同じ 1 本を呼ぶ見込み。純粋。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, normalizeSeries, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { effectiveEnd, normalizeSeries, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
+import { recordInSeriesAt } from '../editing/containing-history';
 import {
   commonOptionalOf,
   createLeafFeature,
@@ -84,8 +85,11 @@ import {
 
 type HistoryIndex = ReadonlyMap<FeatureId, FeatureHistory>;
 
+/** 持ち主ごとの自分の系列（持ち主が同じ系列が 2 本ある壊れた記録では、`findHistoryIn` と同じく最初の 1 本）。 */
 function indexOf(histories: readonly FeatureHistory[]): HistoryIndex {
-  return new Map(histories.map((h) => [h.featureId, h]));
+  const index = new Map<FeatureId, FeatureHistory>();
+  for (const h of histories) if (!index.has(h.featureId)) index.set(h.featureId, h);
+  return index;
 }
 
 /** `t` に効いている `id` の自分の系列の錨と、その錨の `id` の記録（無ければ undefined）。 */
@@ -96,11 +100,7 @@ function recordAt(
   calendar: Calendar,
 ): { readonly entry: AnchorEntry; readonly feature: Feature } | undefined {
   const own = index.get(id);
-  if (own === undefined) return undefined;
-  const r = resolveAt(own.series, t, calendar);
-  if (r.kind !== 'present') return undefined;
-  const feature = r.entry.anchor.snapshot.features.find((f) => f.id === id);
-  return feature === undefined ? undefined : { entry: r.entry, feature };
+  return own === undefined ? undefined : recordInSeriesAt(own.series, id, t, calendar);
 }
 
 /** 地物 `id` の自分の系列で、直轄領でない記録が上位領域ごとに指している区間。 */
