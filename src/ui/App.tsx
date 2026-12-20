@@ -44,19 +44,14 @@ import {
 } from './map/aggregate-move';
 import { AppShell, SIDEBAR_SECTION, isEditingCommand } from './shell';
 import { buildSidebarContent } from './shell/SidebarContent';
-import { keepPanelsPresent } from './property/detail-panels';
 import {
   DetailPanels,
-  EMPTY_DETAIL_PANELS,
   closeDetailPanel,
-  openPanel,
   anchorDeleteRefusalMessage,
   intervalRejectionMessage,
-  type DetailPanelsState,
   type EditDispatch,
   type AnchorIntervalEditDispatch,
   type AnchorIntervalEditIntent,
-  type FeatureLookup as PropertyFeatureLookup,
 } from './property';
 import { propertyValuesEqual, valuesFromFeature } from './property/edit-intent';
 import { Timeline } from './timeline/Timeline';
@@ -107,7 +102,6 @@ import {
 import type { ZoomRange } from '../render/camera';
 
 import type {
-  AddDrawSink,
   ScreenToWorld,
 } from './add/AddToolController';
 import type { AddHostPorts } from './add/host-ports';
@@ -117,19 +111,17 @@ import { ToolOptionBar } from './shell/ToolOptionBar';
 import type { Camera as RenderCameraInput, Viewport } from '../render';
 import {
   KnifeToolController,
-  type KnifeDrawSink,
 } from './knife/index';
-import { MergeToolController, type MergeDrawSink } from './merge/index';
+import { MergeToolController } from './merge/index';
 import './merge/merge.css';
-import { RingEditToolController, type RingEditDrawSink } from './ring-edit/index';
+import { RingEditToolController } from './ring-edit/index';
 import './ring-edit/ring-edit.css';
-import { DrillToolController, type DrillDrawSink } from './drill/index';
+import { DrillToolController } from './drill/index';
 import './drill/drill.css';
 import {
   REPARENT_CHOICE,
   ReparentToolController,
   type ReparentChoice,
-  type ReparentDrawSink,
 } from './reparent/index';
 import './reparent/reparent.css';
 import {
@@ -139,11 +131,9 @@ import {
   SurveyOptionBar,
   SURVEY_STRINGS,
   surveyLineMenuItems,
-  type SurveyDrawSink,
 } from './survey/index';
 import './survey/survey.css';
 import { HelpToolsController } from './help-tools/index';
-import type { DrawPrimitive } from '../render/map-renderer';
 import { buildMarkedHighlight } from '../render/reaffiliation-batch';
 import {
   createBasicAttributes,
@@ -215,13 +205,6 @@ import { createLiveExistenceResolver } from './live-existence';
 import { createLiveGrabbabilityResolver } from './live-grabbability';
 import type { ZoomDirection } from './map/keyboard-zoom';
 import { CursorPositionStore } from './shell/cursor-position';
-import { registerE2eHarnessAction } from './e2e/harness';
-import {
-  buildSyntheticAnchorProject,
-  buildSyntheticAggregateMoveProject,
-  buildSyntheticNestedProject,
-  buildSyntheticProject,
-} from './e2e/synthetic-project';
 import { AppIdentity } from './shell/AppIdentity';
 import { StatusBarContent } from './shell/StatusBarContent';
 import {
@@ -240,8 +223,6 @@ import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
 import { markedDrawInputs } from './discovery/marked-shapes';
 import { buildWindowTitle, fileNameOf } from './shell/status-format';
 import type { SaveStatus } from './file-ops/save-context';
-import { leafReport } from './e2e/leaf-report';
-import { projectStats } from './e2e/project-stats';
 import { OptionBar } from './shell/OptionBar';
 import { OptionBarStore, type OptionBarAction } from './shell/option-bar';
 import { PersistentOptionSlot } from './shell/PersistentOptionSlot';
@@ -432,6 +413,9 @@ import type { AffiliationSnapshot } from '../domain/editing/apply-affiliation-pr
 import { AddToolControllerWithParents } from './add/AddToolControllerWithParents';
 import { LongitudeShiftPanel } from './map/LongitudeShiftPanel';
 import { GlobalDepthPanel } from './map/GlobalDepthPanel';
+import { useAppE2eHarness } from './e2e/useAppE2eHarness';
+import { useToolDrawSinks } from './map/useToolDrawSinks';
+import { useDetailPanels } from './property/useDetailPanels';
 
 // The domain truth root is U14's persistence {@link DomainProject} (histories +
 // settings + base-map). U39 wires file-ops to load / save / repair it; the shell
@@ -594,78 +578,7 @@ export function App(): JSX.Element {
     return uninstall;
   }, [logger, store]);
 
-  // E2E 専用の規模観測（T-2）。受け入れ条件が実データの規模で書かれている（775 地物・
-  // 表示名の重複 12 件・2,230 頂点の地物・錨 689 件）のに、そのどれも画面からは数えられない
-  // ——一覧の行は名前しか運ばず、頂点数はどこにも出ない。ドメインの値をそのまま数える口を
-  // 1 つだけ開ける。E2E ブリッジが無い本番ビルドでは何も生えない（登録が no-op になる）。
-  useEffect(
-    () =>
-      registerE2eHarnessAction(globalThis, 'getProjectStats', () =>
-        projectStats(store.getState().domain),
-      ),
-    [store],
-  );
-
-  // 増分 4: **5,000 行の合成データ**の投入口（T-2）。受け入れ条件が「5,000 行で台帳の
-  // DOM ノードが 20 個以下」なので、その規模を実アプリで作れないと測れない。読み込みと
-  // 同じ 1 本（`reflectLoadedProject`）を通すので、載ったあとの画面は「開いたとき」と
-  // まったく同じ状態になる（一覧の絞り込み・束・選択も捨てられる）。
-  useEffect(
-    () =>
-      registerE2eHarnessAction(globalThis, 'loadSyntheticProject', (count) => {
-        const s = store.getState();
-        s.reflectLoadedProject(buildSyntheticProject(s.domain, count), {});
-      }),
-    [store],
-  );
-
-  // 増分 6: **1 地物が 5 万錨**の投入口（T-2）。設計書 §F.2 の受け入れ条件がその規模で
-  // 書かれている。集約地物の下位領域の形も作れる ―― 系列を引く経路が違うので別に測る。
-  useEffect(
-    () =>
-      registerE2eHarnessAction(globalThis, 'loadSyntheticAnchors', (count, options) => {
-        const s = store.getState();
-        s.reflectLoadedProject(
-          buildSyntheticAnchorProject(s.domain, count, options),
-          {},
-        );
-      }),
-    [store],
-  );
-
-  // 増分 8B の手直し: 末端地物の中身を表示と独立に読む口（T-2）。分割の E2E が片の数・
-  // 元の地物の id と素性・年表・片の重なり・点の持ち主をドメインの値で確かめる。
-  useEffect(
-    () =>
-      registerE2eHarnessAction(globalThis, 'getLeafReport', (query) => {
-        const s = store.getState();
-        return leafReport(s.domain, s.currentTime, query);
-      }),
-    [store],
-  );
-
-  // 記録の置き場の検査のための入れ子（増分 7 の手直し A）。
-  useEffect(
-    () =>
-      registerE2eHarnessAction(globalThis, 'loadSyntheticNested', (childCount, years, options) => {
-        const s = store.getState();
-        s.reflectLoadedProject(
-          buildSyntheticNestedProject(s.domain, childCount, years ?? [1000, 1200], options),
-          {},
-        );
-      }),
-    [store],
-  );
-
-  // 集約地物を［動かす］で引く検査の合成データ（隣どうしが頂点を共有する）。
-  useEffect(
-    () =>
-      registerE2eHarnessAction(globalThis, 'loadSyntheticAggregateMove', () => {
-        const s = store.getState();
-        s.reflectLoadedProject(buildSyntheticAggregateMoveProject(s.domain), {});
-      }),
-    [store],
-  );
+  useAppE2eHarness(store);
 
   // Window-close interception (FR-107 終了確認ガード): the controller registers the
   // quit guard; the host stores it so the shell-side close event can await it.
@@ -1519,81 +1432,15 @@ export function App(): JSX.Element {
       rendererRef.current?.readCamera() ?? null,
     [],
   );
-  const drawSink: AddDrawSink = useMemo(
-    () => ({
-      drawAdd(primitives: readonly DrawPrimitive[]): void {
-        rendererRef.current?.drawAdd(primitives);
-      },
-    }),
-    [],
-  );
-  const knifeDrawSink: KnifeDrawSink = useMemo(
-    () => ({
-      drawKnife(primitives: readonly DrawPrimitive[]): void {
-        rendererRef.current?.drawKnife(primitives);
-      },
-    }),
-    [],
-  );
-  // HB3-15(c): the merge / reparent target-highlight sinks. They share the renderer's
-  // SINGLE tool-overlay slot (drawKnife) — knife / merge / reparent are mutually exclusive
-  // tools, so only one ever feeds it at a time, and an idle/empty selection pushes `[]` so
-  // the highlight clears on every reset path (教訓 5.2 / 5.18). Each reads the live renderer
-  // through the ref, degrading to a no-op before the map mounts (the same late-binding
-  // pattern drawSink / knifeDrawSink use).
-  const mergeDrawSink: MergeDrawSink = useMemo(
-    () => ({
-      drawHighlight(primitives: readonly DrawPrimitive[]): void {
-        rendererRef.current?.drawKnife(primitives);
-      },
-    }),
-    [],
-  );
-  const reparentDrawSink: ReparentDrawSink = useMemo(
-    () => ({
-      drawHighlight(primitives: readonly DrawPrimitive[]): void {
-        rendererRef.current?.drawKnife(primitives);
-      },
-    }),
-    [],
-  );
-  // U25: the ring-edit provisional overlay sink. Shares the SAME single tool-overlay
-  // slot (drawKnife) — ring-edit / knife / merge / reparent are mutually exclusive
-  // tools, so only one ever feeds it at a time; an idle draft pushes `[]` so the
-  // overlay clears on every reset path (教訓 5.2 / 5.18).
-  const ringEditDrawSink: RingEditDrawSink = useMemo(
-    () => ({
-      drawRingEdit(primitives: readonly DrawPrimitive[]): void {
-        rendererRef.current?.drawKnife(primitives);
-      },
-    }),
-    [],
-  );
-  // U27: the drill (穴あけ) provisional region overlay sink. Shares the SAME single
-  // tool-overlay slot (drawKnife) — drill / ring-edit / knife / merge / reparent are
-  // mutually exclusive tools, so only one ever feeds it at a time; an empty region
-  // pushes `[]` so the overlay clears on every reset path (教訓 5.2 / 5.18).
-  const drillDrawSink: DrillDrawSink = useMemo(
-    () => ({
-      drawDrill(primitives: readonly DrawPrimitive[]): void {
-        rendererRef.current?.drawKnife(primitives);
-      },
-    }),
-    [],
-  );
-  // U37: the PERSISTENT survey layer sink (FR-14 / FR-15). Deliberately NOT the
-  // shared single tool-overlay slot (drawKnife): the confirmed survey lines must
-  // survive other tools' overlay pushes / `[]` resets and stay visible after
-  // survey mode is exited (FR-15) — the renderer keeps them in a dedicated slot
-  // (host-ports drawSurvey) composited under the edit handles / tool overlay.
-  const surveyDrawSink: SurveyDrawSink = useMemo(
-    () => ({
-      drawSurvey(primitives: readonly DrawPrimitive[]): void {
-        rendererRef.current?.drawSurvey(primitives);
-      },
-    }),
-    [],
-  );
+  const {
+    drawSink,
+    knifeDrawSink,
+    mergeDrawSink,
+    reparentDrawSink,
+    ringEditDrawSink,
+    drillDrawSink,
+    surveyDrawSink,
+  } = useToolDrawSinks(rendererRef);
 
   /**
    * **対象色**（`markedFeatures` を地図へ描く。増分 7 / 設計書 §D.5・結合点 #4）。
@@ -4268,69 +4115,7 @@ export function App(): JSX.Element {
     if (conflictState?.pausedTool === true) reArmActiveTool();
   }, [reArmActiveTool, conflictState]);
 
-  // HB3-11 — feature detail panels (FR-99後段). The U32 DetailPanels + open-panel
-  // model existed and were unit-tested, but the property panel's「詳細」button's
-  // onOpenDetail was never wired into the composition root, so detail display did
-  // nothing (教訓 5.7「ロジックがあっても UI から呼ばれず機能しない」). Hold the open-panels
-  // state, open one on the button, mount the panels in the overlay; the document body
-  // is an honest empty stub for now (HB3-11 decision; 文書本体保存は別タスク).
-  const [detailPanels, setDetailPanels] = useState<DetailPanelsState>(EMPTY_DETAIL_PANELS);
-  const onOpenDetail = useCallback(
-    (featureId: FeatureId) =>
-      setDetailPanels((s) => openPanel(s, featureId, DETAIL_PANEL_BASE_POS)),
-    [],
-  );
-  // HB3-11 review fix: prune detail panels whose feature no longer exists in the LIVE
-  // domain — deleted, or swapped away by a file LOAD / NEW project — so a stale panel
-  // never lingers as an invisible, un-closable ghost (a missing feature renders null in
-  // DetailPanels, so without this the entry could not be closed). Keyed on DOMAIN identity
-  // (camera / time set()s are skipped) and returns the SAME state ref when nothing is
-  // pruned, so it adds no re-render churn.
-  // 増分 8E の手直し（設計適合 S2-3・反証 2-3）: 「在るか」は **いまの年に居るか**（地図と
-  // 同じ `featuresAt`）で見て、時刻の変化でも掃除する。系列の有無で見ていたころは、集約地物の
-  // 子（自分の系列を持たない）のパネルが関係のない編集のたびに閉じ、年を動かして居なくなった
-  // 地物のパネルは閉じずに隠れていた（規則は `keepPanelsPresent` の 1 か所）。
-  useEffect(() => {
-    let prevDomain = store.getState().domain;
-    let prevTime = store.getState().currentTime;
-    return store.subscribe(() => {
-      const { domain, currentTime } = store.getState();
-      if (domain === prevDomain && currentTime === prevTime) return;
-      prevDomain = domain;
-      prevTime = currentTime;
-      setDetailPanels((s) =>
-        s.panels.length === 0
-          ? s
-          : keepPanelsPresent(s, new Set(featuresAt(domain, currentTime).map((f) => f.id))),
-      );
-    });
-  }, [store]);
-  // 増分 8E（設計書 §J.4 の結合点 #12）: **プロジェクトを開き直したら詳細パネルを全部閉じる。**
-  // 上の掃除は「その id の地物がドメインから消えたか」で見るので、**同じファイルを開き直す**と
-  // id が同じまま残り、前のプロジェクトのパネルが新しいプロジェクトの上に浮いたままになって
-  // いた（実機の探針で確認）。読み込み・新規で必ず動く印（`projectLoadNonce`。一覧が先頭へ
-  // 戻るのと同じ印）で閉じる。パネルは「前のプロジェクトの一時状態」であり、開き直しで
-  // 捨てる側に属する（教訓 5.2 全経路で破棄）。
-  useEffect(() => {
-    let prevNonce = store.getState().projectLoadNonce;
-    return store.subscribe(() => {
-      const nonce = store.getState().projectLoadNonce;
-      if (nonce === prevNonce) return;
-      prevNonce = nonce;
-      setDetailPanels((s) => (s.panels.length === 0 ? s : EMPTY_DETAIL_PANELS));
-    });
-  }, [store]);
-  // LIVE feature lookup for the detail panels (resolves at the current time, fresh
-  // per call — never a stale capture, 教訓 5.6 / 単一真実源 5.29).
-  const detailFeatureLookup = useMemo<PropertyFeatureLookup>(
-    () => ({
-      featureAt: (featureId) =>
-        featuresAt(store.getState().domain, store.getState().currentTime).find(
-          (f) => f.id === featureId,
-        ) ?? null,
-    }),
-    [store],
-  );
+  const { detailPanels, setDetailPanels, onOpenDetail, detailFeatureLookup } = useDetailPanels(store);
 
   // HB3-14 — attribute editing. The U32 property form's SAVE assembled a
   // PropertyEditIntent and handed it to editDispatch, but the composition root passed
@@ -5882,9 +5667,6 @@ const KNIFE_DEFAULT_COLOR = withFillOpacity(
   DEFAULT_NEW_FEATURE_FILL_OPACITY,
 );
 
-
-/** HB3-11: base screen position for the first detail panel (later panels cascade). */
-const DETAIL_PANEL_BASE_POS = { x: 160, y: 120 };
 
 // 選択の購読はここに閉じ、選ぶたびに App 全体を描き直さない。
 function EndHereResultCleanup({ store, resultRef }: {
