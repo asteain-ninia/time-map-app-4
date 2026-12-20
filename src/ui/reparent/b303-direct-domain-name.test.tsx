@@ -37,12 +37,9 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
-import {
-  createLiveAffiliationBinding,
-  createLiveEditBinding,
-  createLiveIntervalBinding,
-  type DomainRoot,
-} from '../consistency-binding';
+import { createLiveAffiliationBinding, createLiveEditBinding } from '../consistency-binding';
+import { createLiveIntervalBinding } from '../consistency-interval-binding';
+import type { DomainRoot } from '../consistency-context';
 import { ANCHOR_INTERVAL_OP } from '../property/contracts';
 
 const calendar = getCalendar('gregorian');

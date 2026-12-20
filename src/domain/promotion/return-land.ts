@@ -58,6 +58,7 @@ import { createVertex, createVertexStore, type Vertex, type VertexStore } from '
 import { vertexCoordKey } from '../vertex-weld';
 
 import {
+  changedHistoryIds,
   cutOwnedSeries,
   syncAggregateChildIds,
   mergeIntervals,
@@ -590,12 +591,10 @@ export function returnLandToParents(
   calendar: Calendar,
   avoidIds?: ReadonlySet<string>,
 ): readonly FeatureHistory[] {
+  const changed = changedHistoryIds(before, after);
+  if (changed.length === 0) return after;
   const beforeIndex = indexOf(before);
   const afterIndex = indexOf(after);
-  const changed: FeatureId[] = [];
-  for (const h of after) if (beforeIndex.get(h.featureId) !== h) changed.push(h.featureId);
-  for (const h of before) if (!afterIndex.has(h.featureId)) changed.push(h.featureId);
-  if (changed.length === 0) return after;
   const losses = frontLossesByParent(beforeIndex, afterIndex, changed, calendar);
   if (losses.size === 0) return after;
 
@@ -827,11 +826,11 @@ export function carveLandFromParents(
   calendar: Calendar,
   avoidIds?: ReadonlySet<string>,
 ): readonly FeatureHistory[] {
+  // 消えた系列も数に入るが、編集の後に上位領域の下に居ないので、引く土地を作らない。
+  const changed = changedHistoryIds(before, after);
+  if (changed.length === 0) return after;
   const beforeIndex = indexOf(before);
   const afterIndex = indexOf(after);
-  const changed: FeatureId[] = [];
-  for (const h of after) if (beforeIndex.get(h.featureId) !== h) changed.push(h.featureId);
-  if (changed.length === 0) return after;
   const gains = frontGainsByParent(beforeIndex, afterIndex, changed, calendar);
   if (gains.size === 0) return after;
 

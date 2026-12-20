@@ -36,7 +36,7 @@ import { createVertex, type Vertex } from '../../domain/vertex';
 import { ADD_TOOL_KIND, type AddSnapshot } from '../../domain/add/index';
 import type { Camera, Viewport } from '../../render';
 import { DEFAULT_FILTER_STATE } from '../discovery/index';
-import type { DomainRoot } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
 
 import { createAddSnapPorts, type AddSnapContext } from './snap-ports';

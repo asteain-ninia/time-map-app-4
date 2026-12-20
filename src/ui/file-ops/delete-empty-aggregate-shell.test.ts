@@ -28,7 +28,7 @@ import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixt
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
-import { createAnchorIntervalCommandForRoot } from '../consistency-binding';
+import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
 import {
   buildChangeStartIntent,
   buildDeleteAnchorIntent,

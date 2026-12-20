@@ -150,7 +150,7 @@ interface Crossing {
 
 /**
  * 年 `t` に効いている直轄領が引く交点のうち、その年のほかの面情報の辺の途中に乗るものを、1 つずつ入れる。
- * 同じ辺に交点が 2 つ乗ることがあるので、1 つ入れるたびに探し直す（`ui/consistency-binding.ts` の
+ * 同じ辺に交点が 2 つ乗ることがあるので、1 つ入れるたびに探し直す（`ui/consistency-resolution.ts` の
  * `shareTrimmedCorners` と同じ回し方）。入れても何も変わらない・領土リングを壊す組は、もう試さない。
  */
 function shareAt(

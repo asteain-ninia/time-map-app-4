@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { resolveAt } from '../domain/anchor-series';
 import { describeDeletionImpact, deletionStateFromHistories } from '../domain/deletion/index';
 import { FEATURE_KIND, type Feature } from '../domain/feature';
-import { createDeleteFeatureCommandForRoot, type DomainRoot } from './consistency-binding';
+import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
+import type { DomainRoot } from './consistency-context';
 import { F, Y, aggOf, calendar, hist, issues, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
 
 // C は 0 年は形を持つ末端、2000 年から集約地物（下位領域 D と直轄領 E）。E は 3000 年から別の上位領域 Q の下へ

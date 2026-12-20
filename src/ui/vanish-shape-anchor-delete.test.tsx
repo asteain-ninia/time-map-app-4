@@ -3,7 +3,7 @@
 // 「どの年にも存在しなくなる」と言うので、確定もそのとおり、持ち主の載る錨が 1 本も無い歴史を丸ごと落とす。
 import { describe, expect, it } from 'vitest';
 
-import { previewAnchorIntervalForRoot } from './consistency-binding';
+import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import {
   F,
   VanishApp,

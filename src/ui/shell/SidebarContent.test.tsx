@@ -58,7 +58,7 @@ import type { AddSnapshot } from '../../domain/add/index';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
-import type { DomainRoot } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 import { formatAreaKm2 } from '../property/messages';

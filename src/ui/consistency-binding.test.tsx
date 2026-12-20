@@ -13,13 +13,15 @@ import {
   createLiveEditBinding,
   createLiveShapeEditBinding,
   createLiveMergeBinding,
-  createDeleteFeatureCommandForRoot,
+  setConsistencyProcessGate,
+} from './consistency-binding';
+import {
   createAnchorIntervalCommandForRoot,
   anchorIntervalRecolorTime,
   anchorIntervalUndoLabelTime,
-  setConsistencyProcessGate,
-  type DomainRoot,
-} from './consistency-binding';
+} from './consistency-interval-binding';
+import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
+import type { DomainRoot } from './consistency-context';
 import { createUndoFrameLabels, soleTouchedFeatureName } from './state/undo-frame-label';
 import { createHistory, execute, redo, undo } from '../domain/command/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
@@ -542,7 +544,7 @@ describe('applyResolutionsFor (U35 proposal-bound adapter)', () => {
     expect(insideAt(bArea, { lon: 11, lat: 1 })).toBe(true);
   });
 
-  // 第7波 LOW (vertex-store-prune): rewriteFeatureAtTime writes the trimmed adjust
+  // 第7波 LOW (vertex-store-prune): the conflict-resolution trim (reshapeInOwnHistory) writes the trimmed adjust
   // feature back carrying the difference's NEW vertices, merged over the effective
   // snapshot's store. The trim replaces the adjust ring with a smaller one, so its
   // FORMER ring vertices become unreferenced. Without pruning to what the new snapshot
@@ -551,7 +553,7 @@ describe('applyResolutionsFor (U35 proposal-bound adapter)', () => {
   // priorities in one apply → two rewrite passes). This asserts the resulting f-n
   // history snapshot carries NO orphan vertex — every stored id is cited by a feature
   // in that same snapshot.
-  it('rewriteFeatureAtTime leaves no orphan (unreferenced) vertices after multi-round trim', () => {
+  it('the conflict-resolution trim leaves no orphan (unreferenced) vertices after multi-round trim', () => {
     const calendar = getCalendar('gregorian');
     let root = emptyProject();
     let n = 0;
@@ -1778,12 +1780,12 @@ describe('wired 編集→削除 / Delete key deletes the active feature (bughunt
 });
 
 // ---------------------------------------------------------------------------
-// F1 regression (Codex HIGH): the UI-layer root reconstructions in
-// consistency-binding.ts MUST preserve DomainProject.uiSettings (FR-109/110) —
+// F1 regression (Codex HIGH): the UI-layer root reconstructions (consistency-resolution.ts /
+// delete-feature-command.ts) MUST preserve DomainProject.uiSettings (FR-109/110) —
 // the same class apply-proposal.ts's withHistories already spreads for. Two
 // sites rebuilt the root as a `{ histories, settings, baseMap }` literal,
 // silently DROPPING uiSettings:
-//   - rewriteFeatureAtTime (:570, U06 difference write-back on conflict resolution)
+//   - the U06 difference write-back on conflict resolution
 //   - createDeleteFeatureCommandForRoot (:966, 全錨削除)
 // On a loaded project carrying a persisted palette (ocean), that drop made
 // paletteFromRoot fall back to DEFAULT_PALETTE (recolor-binding.ts:55) and, since
@@ -1802,7 +1804,7 @@ function withUi(project: DomainRoot): DomainRoot {
 }
 
 describe('F1 — consistency-binding root reconstructions preserve uiSettings (FR-109/110)', () => {
-  it('conflict-resolution difference write-back keeps uiSettings (rewriteFeatureAtTime :570)', () => {
+  it('conflict-resolution difference write-back keeps uiSettings', () => {
     let n = 0;
     let root = withUi(emptyProject());
     const binding = createLiveAddBinding({

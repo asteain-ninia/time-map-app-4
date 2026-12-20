@@ -14,7 +14,7 @@ import { asAnchorId, asVertexId } from '../domain/ids';
 import { checkConsistency, NEVER_EXISTS_DETAIL, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
-import { createAnchorIntervalCommandForRoot, previewAnchorIntervalForRoot } from './consistency-binding';
+import { createAnchorIntervalCommandForRoot, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { buildEmptyProject } from './file-ops/save-context';
 import { REPAIR_STRINGS, UNSAVED_STRINGS } from './file-ops/strings';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
@@ -295,23 +295,39 @@ describe('頂点の削除の確認', () => {
 });
 
 describe('確認のダイアログと、別のファイルを開くこと', () => {
-  it('「終わったことにする」のダイアログの上に別のファイルを落としたら、ダイアログも閉じる', async () => {
+  it('「終わったことにする」のダイアログを閉じるまでは別のファイルを落としても開かない', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1250, 'p');
     await app.click('end-here');
     expect(app.has('end-here-impact')).toBe(true);
-    await app.drop(quietWorld());
+    const before = app.store.getState();
+    await app.drop(buildEmptyProject());
+    expect(app.store.getState().domain).toBe(before.domain);
+    expect(app.store.getState().projectLoadNonce).toBe(before.projectLoadNonce);
+    expect(app.has('end-here-impact')).toBe(true);
+    await app.click('end-here-impact-cancel');
+    expect(app.store.getState().projectLoadNonce).toBe(before.projectLoadNonce);
+    await app.drop(buildEmptyProject());
+    expect(app.store.getState().projectLoadNonce).toBe(before.projectLoadNonce + 1);
     expect(app.store.getState().mode).toBe(EDIT_MODE.View);
     expect(app.has('end-here-impact')).toBe(false);
     expect(app.text('app-focus-owner')).toBe('map');
   });
 
-  it('全部の年から消すダイアログの上に別のファイルを落としたら、ダイアログも閉じる', async () => {
+  it('全部の年から消すのダイアログを閉じるまでは別のファイルを落としても開かない', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1250, 'a');
     await app.key('Delete', { code: 'Delete' });
     expect(app.has('delete-impact')).toBe(true);
-    await app.drop(quietWorld());
+    const before = app.store.getState();
+    await app.drop(buildEmptyProject());
+    expect(app.store.getState().domain).toBe(before.domain);
+    expect(app.store.getState().projectLoadNonce).toBe(before.projectLoadNonce);
+    expect(app.has('delete-impact')).toBe(true);
+    await app.click('delete-impact-cancel');
+    expect(app.store.getState().projectLoadNonce).toBe(before.projectLoadNonce);
+    await app.drop(buildEmptyProject());
+    expect(app.store.getState().projectLoadNonce).toBe(before.projectLoadNonce + 1);
     expect(app.has('delete-impact')).toBe(false);
   });
 
@@ -344,6 +360,91 @@ describe('確認のダイアログと、別のファイルを開くこと', () =
     finish();
     await app.flush();
     expect(app.store.getState().documentLoadActive).toBe(false);
+  });
+  it.each(['delete', 'merge', 'settings', 'closed', 'bar', 'rail', 'ledger', 'map'] as const)('B416: ダイアログとメニューの上にファイルを落とす: %s', async (route) => {
+    const { loadedResponse } = await import('./fixtures-app-bench');
+    const app = await mount(route === 'merge' ? laterOverlapWorld() : quietWorld());
+    const blocked = route === 'delete' || route === 'merge' || route === 'settings';
+    if (blocked) await startEditing(app, 1150);
+    if (route === 'rail' || route === 'ledger' || route === 'map') await startEditing(app, 1150, 'g');
+    let target: HTMLElement;
+    if (route === 'delete') {
+      act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
+      await app.flush();
+      const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.delete);
+      expect(item).toBeDefined();
+      act(() => { fireEvent.click(item!); });
+      await app.flush();
+      target = screen.getByTestId('delete-impact');
+    } else if (route === 'merge') {
+      act(() => app.store.getState().setFeatureMarks([fid('a'), fid('b')]));
+      await app.click('tool-edit.merge');
+      await app.click('merge-confirm');
+      expect(app.has('merge-options-dialog')).toBe(true);
+      target = screen.getByTestId('merge-options-backdrop');
+    } else if (route === 'rail') {
+      act(() => { fireEvent.contextMenu(screen.getByTestId('anchor-lane'), { clientX: 100 }); });
+      await app.flush();
+      target = screen.getByTestId('context-menu');
+      expect(target).toHaveAttribute('data-rail-target');
+    } else if (route === 'ledger' || route === 'map') {
+      if (route === 'ledger') {
+        act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
+        await app.flush();
+      } else {
+        await app.rightClick('map-input-layer', 4, 4);
+      }
+      target = screen.getAllByTestId('context-menu-item')[0]!;
+    } else {
+      await app.click('menu-tools');
+      if (route === 'bar') {
+        target = screen.getByTestId('menu-items-tools');
+      } else {
+        const command = screen.getByTestId('menu-items-tools').querySelector('[data-command="tools.settings"]');
+        act(() => { fireEvent.click(command!); });
+        await app.flush();
+        expect(app.has('settings-dialog')).toBe(true);
+        if (route === 'closed') await app.click('settings-cancel');
+        target = screen.getByTestId(route === 'settings' ? 'settings-backdrop' : 'app-shell');
+      }
+    }
+    let opens = 0;
+    app.api.next = async () => {
+      opens++;
+      return loadedResponse(buildEmptyProject());
+    };
+    const oldNonce = app.store.getState().projectLoadNonce;
+    const oldDomain = app.store.getState().domain;
+    if (blocked || route === 'rail') {
+      await app.key('o', {ctrlKey: true, code: 'KeyO'});
+      await app.key('n', {ctrlKey: true, code: 'KeyN'});
+      expect(opens).toBe(0);
+      expect(app.store.getState().projectLoadNonce).toBe(oldNonce);
+    }
+    expect(screen.getByTestId('app-shell')).toContainElement(target);
+    const file = new File(['x'], 'diagnostic.gimoza');
+    Object.defineProperty(file, 'path', {value: '/tmp/synthetic-diagnostic.gimoza'});
+    const drop = async (element: HTMLElement): Promise<void> => {
+      act(() => {
+        expect(fireEvent.drop(element, { dataTransfer: { files: [file], types: ['Files'] } })).toBe(false);
+      });
+      await app.flush();
+    };
+    await drop(target);
+    if (blocked) {
+      expect(opens).toBe(0);
+      expect(app.store.getState().projectLoadNonce).toBe(oldNonce);
+      expect(app.store.getState().domain).toBe(oldDomain);
+      expect(target).toBeInTheDocument();
+      await app.click(route === 'delete' ? 'delete-impact-cancel' :
+        route === 'merge' ? 'merge-options-cancel' : 'settings-cancel');
+      expect(target).not.toBeInTheDocument();
+      expect(opens).toBe(0); // 閉じても、先に落とした操作は再実行しない。
+      await drop(screen.getByTestId('app-shell'));
+    }
+    expect(opens).toBe(1);
+    expect(app.store.getState().projectLoadNonce).toBe(oldNonce + 1);
+    expect(app.store.getState().domain.histories).toHaveLength(0);
   });
 });
 
@@ -523,6 +624,157 @@ describe('競合解決のダイアログを閉じた後の道具', () => {
     expect([...app.store.getState().ledger.marked]).toEqual([]);
     expect(app.text('merge-target-count')).toBe('0');
     expect(app.has('merge-message')).toBe(false);
+  });
+});
+
+describe('B400: ほかの入口で入力が失われる前に聞く', () => {
+  it.each(['keep', 'drop', 'midpoint', 'other', 'no-op', 'stale', 'precise-kind', 'undo'] as const)('種別の一括変更: %s', async (answer) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, answer === 'midpoint' || answer === 'precise-kind' || answer === 'undo' ? 1100 : 1000, 'a');
+    if (answer === 'undo') {
+      act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
+      await app.flush();
+      const create = screen.getAllByTestId('context-menu-item').find(
+        (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere,
+      );
+      expect(create).toBeDefined();
+      act(() => { fireEvent.click(create!); });
+      await app.flush();
+      const state = app.store.getState();
+      expect(anchorStartsAt(state.domain, fid('c'), state.currentTime, CAL)).toBe(true);
+      act(() => app.store.getState().setActiveFeature(fid('a')));
+      await app.flush();
+    }
+    const precise = timePointYearMonthDay(1100, 6, 17);
+    if (answer === 'precise-kind') {
+      act(() => app.store.getState().setCurrentTime(precise, TIME_CHANGE_SOURCE.NumericJump));
+      await app.flush();
+      act(() => { fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.kindLabelLabel), { target: { value: '編集中' } }); });
+      await app.flush();
+    } else await draftName(app);
+    const field = () => screen.getByLabelText(answer === 'precise-kind' ? PROPERTY_STRINGS.kindLabelLabel : PROPERTY_STRINGS.nameLabel);
+    await app.click(answer === 'other' ? 'ledger-mark-c' : 'ledger-mark-a');
+    await app.click('ledger-mark-b');
+    act(() => { fireEvent.contextMenu(screen.getByTestId(answer === 'other' ? 'ledger-row-b' : 'ledger-row-a')); });
+    await app.flush();
+    const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent?.includes('まとめて種別を付ける'))!;
+    expect(item).toBeDefined();
+    act(() => { fireEvent.click(item); });
+    await app.flush();
+    const before = app.store.getState().domain;
+    const marks = app.store.getState().ledger.marked;
+    if (answer !== 'no-op') {
+      act(() => { fireEvent.change(screen.getByTestId('bulk-kind-input'), { target: { value: '州' } }); });
+    }
+    await app.click('bulk-kind-confirm');
+    await waitFor(() => expect(app.has('bulk-kind-dialog')).toBe(false));
+
+    if (answer === 'other' || answer === 'no-op') {
+      expect(app.has('draft-discard-confirm')).toBe(false);
+      expect(field()).toHaveValue('編集中');
+      if (answer === 'other') expect(app.store.getState().domain).not.toBe(before);
+      else expect(app.store.getState().domain).toBe(before);
+      return;
+    }
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().ledger.marked).toBe(marks);
+    expect(field()).toHaveValue('編集中');
+    if (answer === 'stale') {
+      act(() => { app.store.getState().setDocumentLoadActive(true); });
+      await app.flush();
+    }
+    if (answer === 'undo') {
+      const nonce = app.store.getState().undoRedoNonce;
+      await app.click('menu-edit');
+      const undo = screen.getAllByRole('menuitem').find(
+        (e) => e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
+      );
+      expect(undo).toBeDefined();
+      act(() => { fireEvent.click(undo!); });
+      await app.flush();
+      const undone = app.store.getState();
+      expect(undone.domain).not.toBe(before);
+      expect(undone.undoRedoNonce).toBeGreaterThan(nonce);
+      expect(anchorStartsAt(undone.domain, fid('c'), undone.currentTime, CAL)).toBe(false);
+      expect(app.has('draft-discard-confirm')).toBe(true);
+      expect(field()).toHaveValue('編集中');
+
+      await app.click('draft-discard-drop');
+      const after = app.store.getState();
+      expect(after.domain).toBe(undone.domain);
+      expect(after.ledger.marked).toBe(marks);
+      expect(app.has('draft-discard-confirm')).toBe(false);
+      expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+      return;
+    }
+    await app.click(answer === 'keep' ? 'draft-discard-keep' : 'draft-discard-drop');
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    if (answer === 'keep' || answer === 'stale') {
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.store.getState().ledger.marked).toBe(marks);
+      if (answer === 'keep') expect(field()).toHaveValue('編集中');
+    } else {
+      expect(app.store.getState().domain).not.toBe(before);
+      expect(app.store.getState().ledger.marked.size).toBe(0);
+      const after = app.store.getState().domain;
+      expect(featureByIdAt(after, app.store.getState().currentTime, fid('a'))?.kindLabel).toBe('州');
+      if (answer === 'precise-kind') expect(app.store.getState().currentTime).toEqual(precise);
+      await app.click('menu-edit');
+      const undo = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]))!;
+      act(() => { fireEvent.click(undo); });
+      await app.flush();
+      expect(app.store.getState().domain).toEqual(before);
+    }
+  });
+
+  it.each(['palette', 'keep', 'drop', 'property'] as const)('全期間削除: %s', async (answer) => {
+    const { createColorInfo } = await import('../domain/attributes');
+    const { DEFAULT_PALETTE } = await import('../domain/coloring');
+    const { deriveSelectedColor } = await import('../domain/coloring/color-math');
+    const root = quietWorld();
+    const palette = DEFAULT_PALETTE.baseColors[0]!;
+    const oldColor = answer === 'palette' ? palette : '#90caf9';
+    const histories = root.histories.filter((h) => h.featureId === fid('a') || h.featureId === fid('c')).map((h) => ({
+      ...h, series: { ...h.series, entries: h.series.entries.map((e) => ({
+        ...e, anchor: { ...e.anchor, snapshot: { ...e.anchor.snapshot,
+          features: e.anchor.snapshot.features.map((f) => ({
+            ...f, color: createColorInfo(true, oldColor, deriveSelectedColor(oldColor), '#333333'),
+          })),
+        } },
+      })) },
+    }));
+    const app = await mount({ ...root, histories });
+    await startEditing(app, 1000, 'a');
+    await draftName(app);
+    const { domain: before, currentTime: at } = app.store.getState();
+    if (answer === 'property') {
+      act(() => { fireEvent.click(screen.getByTestId('delete-feature').querySelector('button')!); });
+    } else {
+      act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
+      await app.flush();
+      const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.delete)!;
+      act(() => { fireEvent.click(item); });
+    }
+    await app.flush();
+    await app.click('delete-impact-confirm');
+    await waitFor(() => expect(app.has('delete-impact-confirm')).toBe(false));
+    expect(app.has('draft-discard-confirm')).toBe(answer !== 'palette');
+    if (answer !== 'palette') {
+      expect(app.store.getState().domain).toBe(before);
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+      await app.click(answer === 'drop' ? 'draft-discard-drop' : 'draft-discard-keep');
+      expect(app.has('draft-discard-confirm')).toBe(false);
+    }
+    const after = app.store.getState().domain;
+    if (answer === 'keep' || answer === 'property') {
+      expect(after).toBe(before);
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+      return;
+    }
+    expect(featureByIdAt(after, at, fid('c'))).toBeUndefined();
+    expect(featureByIdAt(after, at, fid('a'))?.color.fillColor).toBe(palette);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue(answer === 'palette' ? '編集中' : 'エー');
   });
 });
 

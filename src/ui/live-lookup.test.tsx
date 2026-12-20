@@ -14,7 +14,7 @@ import {
   liveExistenceIndex,
   clearLiveLookupCache,
 } from './live-lookup';
-import type { DomainRoot } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { applyAddProposal } from '../domain/editing/apply-proposal';
 import { createEditProposal } from '../domain/consistency/index';
 import { history } from '../domain/deletion/fixtures';

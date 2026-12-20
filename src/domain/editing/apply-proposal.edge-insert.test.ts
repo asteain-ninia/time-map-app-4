@@ -392,6 +392,29 @@ describe('applyEditProposal — 辺に足した頂点を、その辺を共有す
     expect(idsOf(featureAt(after, 'B'))).toEqual([['s1', 'b1', 't', 'b2', 's2']]);
   });
 
+  it('共有先の id を隣が既にどこかで引いているなら、隣の記録は同じ値のまま（押した年に錨を立てず、後ろの錨も書き換えない）', () => {
+    // B は 0 年と 1000 年の錨のどちらでも t を別の所で引き、辺 s1–s2 も持つ。500 年に A の辺へ足して t に吸着させる。
+    // 並べる手順は並びに既にある id を飛ばすので、輪の中身だけ見ると守りが無くても同じになる。守りが無いと、
+    // 何も入らないのに B の 500 年に錨が増え、1000 年の錨が同じ中身の新しい値に替わる。
+    const t = v('t', 20, 5);
+    const bWithT = leaf('B', ['s1', 'b1', 't', 'b2', 's2']);
+    const root = project([
+      singleAnchorHistory('A', [A], createVertexStore(A_V), 0),
+      twoAnchorHistory('B', [bWithT], [...B_V, t], 1000),
+    ]);
+    const after = applyEditProposal(
+      root,
+      createEditProposal(
+        asFeatureId('A'),
+        timePointYear(500),
+        edgeAddSnapshot({ sharePair: { dragged: vid('new-1'), target: vid('t') } }),
+      ),
+      CAL,
+    );
+    expect(idsOf(featureAt(after, 'A', 500))).toEqual([['a0', 's1', 't', 's2', 'a3']]);
+    expect(after.histories[1]).toBe(root.histories[1]);
+  });
+
   it('共有先が後の年に動くなら、その年をまたぐ錨を割り、先は共有先の id を動いた座標で持つ（所有者の裁定 2026-11-08: 一緒に動く）', () => {
     // t は 2500 年に動く。A・B の錨は 1 本で 2500 年をまたぐ。
     const root = project([

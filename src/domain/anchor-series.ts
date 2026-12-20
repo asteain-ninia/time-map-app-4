@@ -568,9 +568,13 @@ export function applyPastEdit(
     throw new RangeError(`applyPastEdit: invalid baseTime (${timeCheck.error})`);
   }
 
-  const existingIndex = series.entries.findIndex(
-    (e) => compare(e.start, baseTime, calendar) === 0,
-  );
+  // 同じ年に始まる錨が 2 つある壊れた系列（INV-1 の破れ。開くときの検査が「時間の矛盾」にする）では、**後ろの**錨を
+  // 書き換える。その年に見えている錨（resolveAt の `effectiveEntry`）と、修復で残る錨（normalizeSeries の keep-last）が
+  // 後ろの錨なので、前の錨を土台にすると、見えていない形を書き換え、その年の地物が前の錨に無ければ呼び手が投げる。
+  let existingIndex = -1;
+  series.entries.forEach((e, i) => {
+    if (compare(e.start, baseTime, calendar) === 0) existingIndex = i;
+  });
 
   if (existingIndex >= 0) {
     // Update in place: replace the snapshot, keep start/end and ordering.

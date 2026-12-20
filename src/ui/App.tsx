@@ -60,6 +60,7 @@ import {
   type AnchorIntervalEditIntent,
   type FeatureLookup as PropertyFeatureLookup,
 } from './property';
+import { propertyValuesEqual, valuesFromFeature } from './property/edit-intent';
 import { Timeline } from './timeline/Timeline';
 // 作中時刻を画面・ログへ出す整形は U21 の `formatTimePoint` が単一の真実源
 // （紀元前の表記と、未指定の月日を捏造しない規約がここに集約されている）。
@@ -1774,11 +1775,12 @@ export function App(): JSX.Element {
       preference: NextTargetPreference | undefined,
       anchorTime: TimePoint,
       undoLabelTime: TimePoint = anchorTime,
+      preparedCommand?: Command<DomainRoot>,
     ): boolean => {
       // 全部の確定がここを通る。履歴を進める前に断る（店で断ると履歴だけ進む。B120）。
       // **記録したかを返す**: 呼び手は真のときだけ成功の文を出し、板や印を片付ける。
       if (store.getState().refuseEditDuringLoad()) return false;
-      const wrapped = maybeComposeAutoRecolor(command, historyRef.current.state, anchorTime);
+      const wrapped = preparedCommand ?? maybeComposeAutoRecolor(command, historyRef.current.state, anchorTime);
       const before = historyRef.current.state;
       const step = historyExecute(historyRef.current, wrapped);
       historyRef.current = step.history;
@@ -2269,6 +2271,52 @@ export function App(): JSX.Element {
     [store],
   );
 
+  /** B400: この 2 つの入口だけ、実際の確定で素性の打ちかけを失うかを先に見る。 */
+  const commitWithPropertyDraftCheck = useCallback((
+    command: Command<DomainRoot>,
+    at: TimePoint,
+    onCommitted: () => void,
+    closeBeforeAsking?: () => void,
+  ): void => {
+    const before = store.getState();
+    if (before.refuseEditDuringLoad()) return;
+    const owner = propertyDraftStatus.get();
+    const draft = propertyDraftStatus.readReplacementDraft();
+    let prepared: Command<DomainRoot> | undefined;
+    let ran = false;
+    const commit = (): void => {
+      if (ran) return;
+      ran = true;
+      const live = store.getState();
+      const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+      if (!deferredIntentStillCurrent(before, live, { kind: 'property-command', calendar, onChanged })) return;
+      if ((closeBeforeAsking !== undefined && live.ledger.marked !== before.ledger.marked) ||
+          propertyDraftStatus.readReplacementDraft() !== draft) {
+        onChanged();
+        return;
+      }
+      if (recordCommand(command, undefined, at, at, prepared)) onCommitted();
+    };
+    if (owner !== null) {
+      const existing = featureByIdAt(before.domain, before.currentTime, owner);
+      if (existing !== undefined) {
+        prepared = maybeComposeAutoRecolor(command, before.domain, at);
+        const after = prepared.execute(before.domain).state;
+        const next = featureByIdAt(after, before.currentTime, owner);
+        const anchorAt = (root: DomainRoot) =>
+          resolveGoverningSeries(root, owner, before.currentTime, calendar)?.recordedAnchorId ?? null;
+        if (next === undefined || !propertyValuesEqual(valuesFromFeature(existing), valuesFromFeature(next)) ||
+            anchorAt(before.domain) !== anchorAt(after)) {
+          if (propertyDraftStatus.askBeforeChange(owner, commit)) {
+            closeBeforeAsking?.();
+            return;
+          }
+        }
+      }
+    }
+    commit();
+  }, [store, propertyDraftStatus, calendar, statusMessageStore, recordCommand]);
+
   /**
    * 確認が済んだ削除を実行する（3 経路の合流点）。U31 の全錨削除を **1 つの取り消し
    * 単位**として記録し、状態行に「〈名前〉を削除しました」を出す。対象が既に居ない
@@ -2281,12 +2329,12 @@ export function App(): JSX.Element {
       if (command === null) return;
       // fr100: the 全錨 delete has no single anchor time (it sweeps every anchor);
       // the recolor evaluates at the CURRENT view time.
-      if (!recordCommand(command, undefined, store.getState().currentTime)) return;
-      // recordCommand は「地物の削除しました」まで出すので、名前を知っているここが
-      // 「〈名前〉を削除しました」で上書きする（削除だけは何を消したかを名指しする）。
-      statusMessageStore.success(RESULT_STRINGS.deleted(name));
+      commitWithPropertyDraftCheck(command, store.getState().currentTime, () => {
+        // 「〈名前〉を削除しました」で上書きする（削除だけは何を消したかを名指しする）。
+        statusMessageStore.success(RESULT_STRINGS.deleted(name));
+      });
     },
-    [store, recordCommand, featureNameOf, statusMessageStore],
+    [store, commitWithPropertyDraftCheck, featureNameOf, statusMessageStore],
   );
 
   /**
@@ -2834,18 +2882,15 @@ export function App(): JSX.Element {
         statusMessageStore.failure(PROPERTY_STRINGS.bulkKindNoChange);
         return;
       }
-      // 断られたら（読み込みの間）板と印を残す。読み込みに失敗したらそのまま確定し直せる。
-      if (!recordCommand(built.command, undefined, at)) return;
-      setBulkKindTargets(null);
-      // **確定したら印を捨てる**（設計書 §D.5「捨てる契機: 確定」/ 設計適合 指摘 4）。
-      // 残すと、続けて所属の道具を構えた瞬間に同じ地物がまた対象になる（所属変更・結合と
-      // 同じ寿命にそろえる）。
-      store.getState().clearFeatureMarks();
-      statusMessageStore.success(
-        PROPERTY_STRINGS.bulkKindDone(built.changedIds.length, kindLabel),
-      );
+      const close = () => setBulkKindTargets((current) => current === targets ? null : current);
+      commitWithPropertyDraftCheck(built.command, at, () => {
+        close();
+        // 確定したら、次の操作へ一括編集の印を持ち越さない。
+        store.getState().clearFeatureMarks();
+        statusMessageStore.success(PROPERTY_STRINGS.bulkKindDone(built.changedIds.length, kindLabel));
+      }, close);
     },
-    [bulkKindTargets, store, recordCommand, statusMessageStore],
+    [bulkKindTargets, store, commitWithPropertyDraftCheck, statusMessageStore],
   );
 
   /**
@@ -3827,18 +3872,18 @@ export function App(): JSX.Element {
    * Escape は大域の側が先に動いて「選択解除とメニュー閉鎖」が同時に起きた。
    */
   const [menuBarOpen, setMenuBarOpen] = useState(false);
+  const [railMenuOpen, setRailMenuOpen] = useState(false);
   // 鍵盤を持っているのが「ダイアログ」なのか「道具」なのかを分けて数える（増分 3）。
   // 止める理由が違えば、止めている間に通してよいものも違う。
-  const modalOwnsKeyboard =
+  const blockingDialogOpen =
     conflictState !== null ||
     helpModalOpen ||
     fileModalOpen ||
-    contextMenuOpen ||
-    menuBarOpen ||
     // 道具が出した本物のモーダル（結合の選択板・継承先の板・新地物の素性入力・
     // 追加の「捨てますか」）。増分 5 の手直し A4。
     openToolModals.size > 0 ||
-    draftConfirmOpen ||
+    draftConfirmOpen;
+  const modalOwnsKeyboard = blockingDialogOpen || contextMenuOpen || menuBarOpen || railMenuOpen ||
     // 増分 4: 「どこへでも移動」（Ctrl+P）が開いている間は、打鍵はその入力欄のもの。
     // 開いたまま Ctrl+Z が背後へ抜けると、打っている最中に世界が巻き戻る（教訓 5.14）。
     jumpOpen;
@@ -5011,7 +5056,12 @@ export function App(): JSX.Element {
     <div
       id="app-shell"
       onDragOver={dropHandlers?.onDragOver}
-      onDrop={dropHandlers?.onDrop}
+      onDrop={(event) => {
+        // ダイアログの上で落とした操作は捨てる。メニューは打鍵を受け持つが、ドロップは止めない。
+        // ここでブラウザー自身がファイルを開く既定動作も止める。
+        event.preventDefault();
+        if (!blockingDialogOpen) dropHandlers?.onDrop(event);
+      }}
     >
       <AppShell
         store={store}
@@ -5053,7 +5103,7 @@ export function App(): JSX.Element {
             stopPlaybackRef={stopPlaybackRef}
             // 項目 6（設計書 §I.3）: レールの右クリック。開閉は鍵盤の持ち主へ名乗り、
             // 中身は既存の経路（錨表と同じ影響の板・存続期間の欄）へ渡すだけ。
-            onMenuOpenChange={toolModalChange('rail-menu')}
+            onMenuOpenChange={setRailMenuOpen}
             onRequestCreateAnchor={requestCreateAnchorHere}
             onRequestAnchorDelete={requestRailAnchorDelete}
             onRequestAnchorStartEdit={requestRailAnchorStartEdit}
@@ -6301,14 +6351,16 @@ import {
   createLiveKnifeBinding,
   createLiveMergeBinding,
   createLiveAffiliationBinding,
-  createDeleteFeatureCommandForRoot,
+  setConsistencyProcessGate,
+} from './consistency-binding';
+import {
   previewAnchorIntervalForRoot,
   anchorIntervalRecolorTime,
   anchorIntervalUndoLabelTime,
-  createBulkKindLabelCommandForRoot,
   createLiveIntervalBinding,
-  setConsistencyProcessGate,
-} from './consistency-binding';
+} from './consistency-interval-binding';
+import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
+import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
 import type { AddIdPorts } from '../domain/add/index';
 import type { StartAddProcess } from './add/useAddTool';
 

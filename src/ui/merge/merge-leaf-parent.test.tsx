@@ -56,7 +56,8 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
 import { createCoordinate } from '../../domain/coordinate';
-import { createLiveAffiliationBinding, createLiveMergeBinding, rejectionOfThrow, type DomainRoot } from '../consistency-binding';
+import { createLiveAffiliationBinding, createLiveMergeBinding, rejectionOfThrow } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { REPARENT_STRINGS } from '../reparent/strings';
 
