@@ -8,7 +8,7 @@ import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { committedVertices, enterEditMode, jumpToYear, launchApp, loadProject, projectStats, worldToClient } from './helpers';
 
-for (const response of ['return', 'discard', 'same-year'] as const) {
+for (const response of ['return', 'discard', 'round-trip', 'same-year', 'two-points'] as const) {
   test(`B431: 選択解除の確認中に時刻を動かす (${response})`, async () => {
     const face = leafTile('b', -20, -20, 40, 40);
     const path = test.info().outputPath('time-during-deselect.gimoza');
@@ -33,8 +33,9 @@ for (const response of ['return', 'discard', 'same-year'] as const) {
       await clickMap(0, 0);
       await clickMap(-14, -10);
       const count = page.getByTestId('knife-point-count');
-      await expect(count).toHaveText('1');
-      await expect(page.getByTestId('knife-confirm-cut')).toBeDisabled();
+      const points = response === 'two-points' ? 2 : 1;
+      if (points === 2) await clickMap(14, 10);
+      await expect(count).toHaveText(String(points));
       const selected = page.getByTestId('app-active-feature');
       await expect(selected).toHaveText('b');
       await page.getByTestId('sidebar-tab-properties').click();
@@ -49,15 +50,23 @@ for (const response of ['return', 'discard', 'same-year'] as const) {
       await expect(prompt).toBeVisible();
       // 選択が外れた後の確認ではなく、選択解除の前に止めている。
       await expect(selected).toHaveText('b');
-      await expect(count).toHaveText('1');
-      await jumpToYear(page, response === 'same-year' ? 1150 : 1200);
+      await expect(count).toHaveText(String(points));
+      if (response !== 'two-points') await jumpToYear(page, response === 'same-year' ? 1150 : 1200);
+      if (response === 'round-trip') await jumpToYear(page, 1150);
       await expect(prompt).toBeVisible();
       await page.getByTestId(response === 'return' ? 'draft-discard-keep' : 'draft-discard-drop').click();
-      await expect(prompt).toHaveCount(0, { timeout: 3000 });
-      await expect(page.getByTestId('timeline-current')).toHaveText(response === 'discard' ? '1200年' : '1150年');
-      await expect(selected).toHaveText(response === 'same-year' ? '' : 'b');
+      const goesAway = response === 'discard';
+      const deselects = response === 'same-year' || response === 'round-trip' || response === 'two-points';
+      if (goesAway) {
+        await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.draftDiscardChangedContext);
+        await expect(name).toHaveValue('編集中の名');
+        await expect(prompt).toBeVisible();
+      } else {
+        await expect(prompt).toHaveCount(0, { timeout: 3000 });
+      }
+      await expect(page.getByTestId('timeline-current')).toHaveText(goesAway ? '1200年' : '1150年');
+      await expect(selected).toHaveText(deselects ? '' : 'b');
       if (response === 'return') await expect(name).toHaveValue('編集中の名');
-      if (response === 'discard') await expect(name).not.toHaveValue('編集中の名');
       await expect(page.getByTestId('app-can-undo')).toHaveText('0');
       expect(await projectStats(page)).toEqual(before);
       expect(await committedVertices(page, 'b')).toEqual(vertices);

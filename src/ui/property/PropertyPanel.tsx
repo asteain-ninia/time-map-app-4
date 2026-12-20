@@ -65,6 +65,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import { compare as compareNormalizedTime } from '../../domain/time/normalized';
 import { carriedAttributesOf, carryForwardTargets, nextDivergingEntry } from '../../domain/editing/carry-forward';
 
+import { sameDeferredIntentTime } from '../shell/deferred-intent';
 import { canEdit } from '../shell/permissions';
 import type { SessionStore } from '../state/store';
 import { TIME_CHANGE_SOURCE } from '../state/store';
@@ -624,13 +625,6 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     }
   }
 
-  // B431: 時刻が実際に動いたら、元の時刻で頼んだ選択解除だけを取り下げる。
-  // 確認と素性の下書きは残し、ふだんの時刻移動と同じように、元へ戻るか捨てるかを選べる。
-  if (!discardedForLock && pendingDiscard?.deselectApproval !== undefined &&
-      compareNormalizedTime(pendingDiscard.deselectApproval.requestedAt, currentTime, calendar) !== 0) {
-    setPendingDiscard({ ...pendingDiscard, deselectApproval: undefined });
-  }
-
   if (!discardedForLock && pendingDiscard === null && seed.key !== editTargetKey) {
     // 編集対象そのものが変わった（別の地物・別の錨・別の年・地物が解決できなくなった）。
     if (dirty && seed.origin !== null) {
@@ -854,7 +848,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           compareNormalizedTime(pendingDiscard.time, currentTime, calendar) === 0;
   const originOutsideTimeline = pendingDiscard !== null &&
     clampToRange(pendingDiscard.time, timelineMin, timelineMax, calendar) !== pendingDiscard.time;
-  const keepUnavailableReason = pendingDiscard?.deselectApproval !== undefined ? null : keepUnavailable
+  const deselectRequestedAt = pendingDiscard?.deselectApproval?.requestedAt;
+  // 戻るボタンのためだけに比較する。選択解除の承認は元のコールバックが確かめる。
+  const keepInPlace = deselectRequestedAt !== undefined &&
+    sameDeferredIntentTime(deselectRequestedAt, currentTime, calendar);
+  const keepUnavailableReason = keepInPlace ? null : keepUnavailable
     ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
     : originOutsideTimeline ? PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline : null;
 
@@ -862,11 +860,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const returnToDraftOrigin = useCallback(() => {
     const origin = pendingDiscard;
     setPendingDiscard(null);
-    if (origin === null || origin.deselectApproval !== undefined) return;
+    if (origin === null) return;
+    if (origin.deselectApproval !== undefined &&
+        sameDeferredIntentTime(origin.deselectApproval.requestedAt, store.getState().currentTime, calendar)) return;
     store.getState().setCurrentTime(origin.time, TIME_CHANGE_SOURCE.AnchorSync, () => {
       if (origin.featureId !== targetFeatureId) store.getState().setActiveFeature(origin.featureId);
     });
-  }, [pendingDiscard, store, targetFeatureId]);
+  }, [pendingDiscard, store, targetFeatureId, calendar]);
 
   // --- 保存 ------------------------------------------------------------------
   const handleSave = useCallback((): boolean => {
