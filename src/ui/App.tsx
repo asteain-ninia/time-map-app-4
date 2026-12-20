@@ -19,11 +19,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useStore } from 'zustand';
 
 import { resolveFocusTarget } from './map/focus-target';
-import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
+import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
 import { TOOL_ID, isSelectTool } from './shell/tools';
 import {
   APP_STRINGS,
+  DEFERRED_INTENT_CHANGED,
   DRAFT_DISCARD_STRINGS,
   MENU_ITEM_LABELS,
   SENTENCE_END,
@@ -67,6 +68,7 @@ import { endAtAnchorRefusal, endAtAnchorTime } from './timeline/end-at-anchor';
 import { RAIL_STRINGS } from './timeline/rail-strings';
 import { formatTimePoint } from './timeline/time-display';
 import { CommandRegistry } from './shell/commands';
+import { deferredIntentStillCurrent } from './shell/deferred-intent';
 import { canEdit } from './shell/permissions';
 import './shell/shell.css';
 import './property/property.css';
@@ -395,6 +397,17 @@ import type { GeoMultiPolygon } from '../domain/geometry/types';
 // and the add / knife controllers stay generic over it and never reach inside
 // (spec 依存: ルート状態を不変に受け渡す).
 type DomainRoot = DomainProject;
+
+/** 表示条件に隠れても、選択から親までの道筋にあれば作図道具が掴める（B118）。 */
+function toolTargetDrawnAt(
+  state: Pick<SessionStore<DomainRoot>, 'domain' | 'currentTime' | 'displayControl' | 'filter' | 'activeFeature'>,
+  id: FeatureId,
+): boolean {
+  const resolution = resolveDisplayFor(state.domain, state.currentTime, state.displayControl);
+  return isFeatureVisibleUnderFilter(resolution, state.filter, id) ||
+    alwaysDrawnIds(resolution.forest, state.activeFeature).has(id);
+}
+
 
 export function App(): JSX.Element {
   // Bootstrap with an empty NEW project (地物 0 件 + 出界図 preset background,
@@ -744,6 +757,8 @@ export function App(): JSX.Element {
    * 下書きを壊さないよう、畳む前の値を別に写す。
    */
   const toolDraftRef = useRef(false);
+  const endHereDrawingTarget = useRef<{ readonly tool: ToolId; readonly id: FeatureId } | null>(null);
+
 
   // HB5-3 錨起点の視点合わせ — the「錨一覧」/ timeline-origin selection snaps the camera
   // onto the selected feature's world extent. Built in onMapMount (where `ports` — the
@@ -3053,22 +3068,36 @@ export function App(): JSX.Element {
         );
       };
       const owner = propertyDraftStatus.get();
-      if (owner === null) {
+      const drawing = endHereDrawingTarget.current;
+      const willLoseDrawing = (): boolean => {
+        if (drawing === null || drawing.tool !== before.activeTool) return false;
+        const target = endHereTargetOf(before.domain, featureId, at, calendar);
+        if (target.kind === 'refused') return false;
+        const preview = previewAnchorIntervalForRoot(before.domain, buildEndHereIntent(featureId, target.entry.anchor.id, at));
+        if (!preview.ok) return false;
+        const after = { ...before, domain: preview.finalState, activeFeature: featureId };
+        if (!toolTargetDrawnAt(after, drawing.id)) return true;
+        return drawing.tool === TOOL_ID.EditKnife
+          ? leafShapeAt(after.domain, after.currentTime, drawing.id) == null
+          : featureByIdAt(after.domain, after.currentTime, drawing.id) === undefined;
+      };
+      if (owner === null || !willLoseDrawing()) {
         askProperty();
         return;
       }
       // B385: 両方に打ちかけがあるなら道具から聞く。「続ける」なら右の欄には触れない。
       before.runAfterDraftSettled(() => {
         const live = store.getState();
-        if (live.refuseEditDuringLoad() || live.domain !== before.domain ||
-            live.projectLoadNonce !== before.projectLoadNonce || live.currentTime !== before.currentTime ||
-            live.selection !== before.selection || live.mode !== before.mode ||
-            live.undoRedoNonce !== before.undoRedoNonce || live.activeTool !== before.activeTool ||
-            propertyDraftStatus.get() !== owner) return;
+        const onChanged = () => statusMessageStore.failure(DEFERRED_INTENT_CHANGED);
+        if (!deferredIntentStillCurrent(before, live, calendar, onChanged)) return;
+        if (propertyDraftStatus.get() !== owner) {
+          onChanged();
+          return;
+        }
         askProperty();
       }, true, 'action');
     },
-    [store, propertyDraftStatus, endFeatureHereCore, statusMessageStore],
+    [store, propertyDraftStatus, endFeatureHereCore, statusMessageStore, calendar],
   );
 
   /**
@@ -3375,13 +3404,8 @@ export function App(): JSX.Element {
    * {@link isToolTargetVisible} を変えないのは、視点の側が「隠れている」ことを読んで言い分けるため。
    */
   const isToolTargetDrawn = useCallback(
-    (featureId: FeatureId): boolean => {
-      if (isToolTargetVisible(featureId)) return true;
-      const s = store.getState();
-      const { forest } = resolveDisplayFor(s.domain, s.currentTime, s.displayControl);
-      return alwaysDrawnIds(forest, s.activeFeature).has(featureId);
-    },
-    [store, isToolTargetVisible],
+    (featureId: FeatureId): boolean => toolTargetDrawnAt(store.getState(), featureId),
+    [store],
   );
 
   // U26 INTEGRATION (教訓 5.7 / 5.2): the knife-tool controller is mounted in the
@@ -3672,6 +3696,21 @@ export function App(): JSX.Element {
   // U27: a drill session past Idle owns the keyboard (its OWN Ctrl+Z undoes a region
   // vertex; a stray global Delete during a drill must not fire) — 教訓 c1e5534.
   const [drillDrawing, setDrillDrawing] = useState(false);
+  const onKnifeDrawingChange = useCallback((drawing: boolean, target?: FeatureId): void => {
+    setKnifeDrawing(drawing);
+    if (target !== undefined) endHereDrawingTarget.current = { tool: TOOL_ID.EditKnife, id: target };
+    else if (endHereDrawingTarget.current?.tool === TOOL_ID.EditKnife) endHereDrawingTarget.current = null;
+  }, []);
+  const onRingDrawingChange = useCallback((drawing: boolean, target?: FeatureId): void => {
+    setRingEditDrawing(drawing);
+    if (target !== undefined) endHereDrawingTarget.current = { tool: TOOL_ID.EditRing, id: target };
+    else if (endHereDrawingTarget.current?.tool === TOOL_ID.EditRing) endHereDrawingTarget.current = null;
+  }, []);
+  const onDrillDrawingChange = useCallback((drawing: boolean, target?: FeatureId): void => {
+    setDrillDrawing(drawing);
+    if (target !== undefined) endHereDrawingTarget.current = { tool: TOOL_ID.EditDrill, id: target };
+    else if (endHereDrawingTarget.current?.tool === TOOL_ID.EditDrill) endHereDrawingTarget.current = null;
+  }, []);
   // B64: 道具が Ctrl+Z で戻す点を持っているか。知らないあいだは「持っている」側に倒す（大域を
   // 止めるのが今までの形で、二重の取り消しを起こさない）。
   const [knifeHasUndoPoint, setKnifeHasUndoPoint] = useState(true);
@@ -4355,7 +4394,8 @@ export function App(): JSX.Element {
         statusMessageStore.failure(refusal);
         return;
       }
-      const { currentTime, activeFeature, activeTool, projectLoadNonce } = store.getState();
+      const before = store.getState();
+      const { activeFeature, activeTool, projectLoadNonce } = before;
       const create = (closeDrawingTool: boolean, discardedDraft?: string): void => {
         const commit = (): void => {
           const live = store.getState();
@@ -4384,11 +4424,8 @@ export function App(): JSX.Element {
           statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereViewOnly);
           return false;
         }
-        if (live.projectLoadNonce !== projectLoadNonce || live.activeFeature !== activeFeature ||
-            compareTimePoints(live.currentTime, currentTime, calendar) !== 0) {
-          statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereChangedContext);
-          return false;
-        }
+        if (!deferredIntentStillCurrent(before, live, calendar,
+          () => statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereChangedContext), true)) return false;
         const reason = createAnchorRefusalFor(featureId, at);
         if (reason === null) return true;
         statusMessageStore.failure(reason);
@@ -5185,7 +5222,7 @@ export function App(): JSX.Element {
               defaultColor={KNIFE_DEFAULT_COLOR}
               onCommitted={onKnifeCommitted}
               onConflicts={onKnifeConflicts}
-              onDrawingChange={setKnifeDrawing}
+              onDrawingChange={onKnifeDrawingChange}
               onUndoPointChange={setKnifeHasUndoPoint}
               onModalChange={toolModalChange('knife')}
               onTargetGone={onToolTargetGone}
@@ -5291,7 +5328,7 @@ export function App(): JSX.Element {
               mapCameraInput={mapCameraInput}
               onCommitted={onRingEditCommitted}
               onConflicts={onRingEditConflicts}
-              onDrawingChange={setRingEditDrawing}
+              onDrawingChange={onRingDrawingChange}
               onUndoPointChange={setRingHasUndoPoint}
               onModalChange={toolModalChange('ring-edit')}
               onTargetGone={onToolTargetGone}
@@ -5326,7 +5363,7 @@ export function App(): JSX.Element {
               defaultColor={KNIFE_DEFAULT_COLOR}
               onCommitted={onDrillCommitted}
               onConflicts={onDrillConflicts}
-              onDrawingChange={setDrillDrawing}
+              onDrawingChange={onDrillDrawingChange}
               onUndoPointChange={setDrillHasUndoPoint}
               onModalChange={toolModalChange('drill')}
               onTargetGone={onToolTargetGone}
