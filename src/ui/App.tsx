@@ -19,7 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
-import { EDIT_MODE, type ToolId } from './state/session';
+import type { ToolId } from './state/session';
 import { TOOL_ID, isSelectTool } from './shell/tools';
 import {
   APP_STRINGS,
@@ -29,7 +29,6 @@ import {
 } from './shell/strings';
 import { resolveGoverningSeries } from './time/governing-series';
 import { DRAFT_LOSS_CAUSE, type DraftLossCause } from './shell/useDraftTimeGate';
-import { setShellLocked } from './shell/useShell';
 import { DRAG_CANCEL_CAUSE, type DragYearHost } from './map/drag-year';
 import {
   AGGREGATE_MOVE_BLOCK,
@@ -150,12 +149,9 @@ import type {
 } from '../domain/consistency/index';
 import {
   createHistory,
-  undo as historyUndo,
-  redo as historyRedo,
   canUndo as historyCanUndo,
   canRedo as historyCanRedo,
   withLimit as historyWithLimit,
-  type HistoryStep,
 } from '../domain/command/history';
 import type { Command } from '../domain/command/index';
 import {
@@ -309,13 +305,15 @@ import {
 } from './property/usePropertyEditing';
 import { useEndHere } from './property/useEndHere';
 import { useContextMenuActions } from './useContextMenuActions';
-import { useEditHistory } from './state/useEditHistory';
+import { useEditHistory, useUndoRedoCommands } from './state/useEditHistory';
+import { useViewCommands } from './shell/useViewCommands';
 import {
   AppConfirmDialogs,
   type PendingFeatureDelete,
   type PendingVertexDelete,
 } from './shell/AppConfirmDialogs';
 import { useKeyboardHolders, useKeyboardOwnership } from './shell/useKeyboardOwnership';
+import { ActiveFeatureMarker, SessionModeMarker } from './e2e/AppStateMarkers';
 
 // The domain truth root is U14's persistence {@link DomainProject} (histories +
 // settings + base-map). U39 wires file-ops to load / save / repair it; the shell
@@ -1653,157 +1651,26 @@ export function App(): JSX.Element {
     });
   };
 
-  // Register the U12 undo / redo commands on the SAME registry the menu + shortcuts
-  // dispatch (single truth source, 教訓 5.13). Each applies the history step back
-  // through the store and bumps the gate. `canRun` gates on stack availability so
-  // an empty stack disables the menu item AND the shortcut together (FR-74).
-  useEffect(() => {
-    // 取り消し・やり直しの 1 歩を店へ当てる。背景地図の差し替えは、設定の変更と同じ命令として履歴に
-    // 載る（バグ狩り 2026-11-08-4 の 1-4）ので、以前のように「いまの背景地図を接ぎ木して取り消せなく
-    // する」ことはしない。戻った根の背景地図の参照に合わせて、保存用・表示用の画像のバイトは
-    // FileOpsController の購読が合わせる。
-    const applyHistoryStep = (
-      step: HistoryStep<DomainRoot>,
-      preference: NextTargetPreference | undefined,
-    ): void => {
-      historyRef.current = step.history;
-      lastCommittedDomainRef.current = step.history.state;
-      store.getState().applyUndoRedoResult(step.history.state, step.result, preference);
-      refreshUndoRedoEnabled();
-    };
-    const runUndo = (): void => {
-      // **測量の線を消した直後の Ctrl+Z は、その線を戻す**（増分 8C の手直し / 反証 #2）。
-      // 地物の取り消しへは流さない ―― 反射で押した Ctrl+Z が、関係のない直前の編集
-      // （別の年・画面の外のことがある）を黙って取り消していた。覚えは次の編集・測量の操作・
-      // 道具の持ち替えで捨てられる（`survey-state.ts` の `removed`）ので、そのあとは従来どおり。
-      if (restoreRemovedSurveyLine()) return;
-      // D1: これから取り消される操作の名前は、**取り消す前の** undo スタックの先頭にある。
-      const undoneLabel = undoFrameLabelsRef.current.labelOf(historyRef.current.undoStack.at(-1));
-      const step = historyUndo(historyRef.current);
-      if (step.history === historyRef.current) return; // empty stack: no-op
-      // bughunt (全 undo 後の dirty 解消): an undo recomputes projectDirty against the
-      // last SAVED baseline (applyUndoRedoResult) instead of forcing it true, so undoing
-      // back to the saved state clears the unsaved-changes warning. An ordinary edit
-      // still dirties through applyCommandResult (recordCommand) — that path is unchanged.
-      // 設定の取り消しで表示年が丸まったら、下書きを捨てた文を言い直す（保存と同じ 1 本）。
-      keepRangeClampNotice(() => {
-        applyHistoryStep(step, undefined);
-        statusMessageStore.success(RESULT_STRINGS.undone(undoneLabel));
-      });
-    };
-    const runRedo = (): void => {
-      // Recover the preference the commit promoted for the command redo re-applies
-      // (the top of the CURRENT redo stack) BEFORE the transition pops it, so the
-      // promoted selection is restored on redo (第6波 redo-drops-selection-preference).
-      const preference = redoPreferenceRef.current.preferenceForNextRedo(
-        historyRef.current,
-      );
-      // D1: やり直される操作の名前は、**やり直す前の** redo スタックの先頭にある。
-      const redoneLabel = undoFrameLabelsRef.current.labelOf(historyRef.current.redoStack.at(-1));
-      const step = historyRedo(historyRef.current);
-      if (step.history === historyRef.current) return;
-      // Symmetric to runUndo: a redo recomputes dirty against the saved baseline (redoing
-      // away from the saved state re-dirties; redoing back onto it stays clean).
-      keepRangeClampNotice(() => {
-        applyHistoryStep(step, preference);
-        statusMessageStore.success(RESULT_STRINGS.redone(redoneLabel));
-      });
-    };
-    const reportHistoryRefusal = (reason: CommandRefusal, undo = false): void => {
-      if (reason !== COMMAND_REFUSAL.ViewOnly) return;
-      // 鍵を開けると消した線の覚えがなくなる。まだ横のボタンで戻せるときだけ、そちらを案内する。
-      const surveyAction = surveyRestoreActionRef.current;
-      const hasRemovedSurveyLine = undo && store.getState().survey.removed !== null;
-      const canRestoreSurveyLine = surveyAction !== null && statusMessageStore.get()?.action === surveyAction;
-      statusMessageStore.refusalKeepingAction(
-        hasRemovedSurveyLine
-          ? canRestoreSurveyLine ? SURVEY_STRINGS.restoreLineViewOnly : SURVEY_STRINGS.restoreLineHiddenViewOnly
-          : STATUS_STRINGS.historyViewOnly,
-      );
-    };
-    registry.register(COMMAND_ID.EditUndo, {
-      run: runUndo,
-      onRefused: (reason) => reportHistoryRefusal(reason, true),
-      canRun: () =>
-        historyCanUndo(historyRef.current) || store.getState().survey.removed !== null,
-    });
-    registry.register(COMMAND_ID.EditRedo, {
-      run: runRedo,
-      onRefused: reportHistoryRefusal,
-      canRun: () => historyCanRedo(historyRef.current),
-    });
-    return () => {
-      registry.unregister(COMMAND_ID.EditUndo);
-      registry.unregister(COMMAND_ID.EditRedo);
-    };
-  }, [
-    registry,
+  useUndoRedoCommands({
+    historyRef,
+    lastCommittedDomainRef,
     store,
     refreshUndoRedoEnabled,
-    statusMessageStore,
     restoreRemovedSurveyLine,
+    undoFrameLabelsRef,
     keepRangeClampNotice,
-  ]);
+    statusMessageStore,
+    redoPreferenceRef,
+    surveyRestoreActionRef,
+    registry,
+  });
 
-  // 増分 8C の手直し（反証 #2）: 消した測量の線の覚えが変わったら、元に戻すの可否（メニュー・
-  // 状態行の取り消し枠）を描き直し、覚えが捨てられたら状態行の［戻す］ボタンだけを外す。
-  useEffect(() => {
-    return store.subscribe((s, prev) => {
-      if (s.survey.removed === prev.survey.removed) return;
-      if (s.survey.removed === null && surveyRestoreActionRef.current !== null) {
-        const message = statusMessageStore.get();
-        if (message?.action === surveyRestoreActionRef.current && message.text === SURVEY_STRINGS.restoreLineViewOnly) {
-          statusMessageStore.set(SURVEY_STRINGS.restoreLineUnavailable, message.tone);
-        } else {
-          statusMessageStore.dropAction(surveyRestoreActionRef.current);
-        }
-      }
-      refreshUndoRedoEnabled();
-    });
-  }, [store, statusMessageStore, refreshUndoRedoEnabled]);
-
-  // The View menu and toolbar lock use the same transition, including the
-  // draft confirmation before closing the lock (HB-4 / B414).
-  useEffect(() => {
-    registry.register(COMMAND_ID.ViewToggleViewMode, {
-      run: () => setShellLocked(store, store.getState().mode !== EDIT_MODE.View),
-    });
-    return () => {
-      registry.unregister(COMMAND_ID.ViewToggleViewMode);
-    };
-  }, [registry, store]);
-
-  // 全体表示 (COMMAND_ID.ViewFitAll) — register the 表示メニュー / Ctrl+Home handler (the
-  // chord lives in menu.ts; D58 records why it is NOT Ctrl+0) on the
-  // SAME registry the menu + the global shortcut dispatcher read (教訓 5.13 単一の権限/
-  // 真実源), so the menu row and the accelerator are one behaviour and enable/disable
-  // together. The work itself is the late-bound `fitCameraToAllRef` (assigned in
-  // onMapMount, where the single camera write path is in scope). `canRun` gates on the
-  // map actually being mounted, so before mount the menu row is greyed rather than a
-  // silent no-op (未登録==無効 と同じ体験, commands.ts の規約).
-  useEffect(() => {
-    registry.register(COMMAND_ID.ViewFitAll, {
-      run: () => fitCameraToAllRef.current?.(),
-      canRun: () => fitCameraToAllRef.current !== null,
-    });
-    return () => {
-      registry.unregister(COMMAND_ID.ViewFitAll);
-    };
-  }, [registry]);
-
-  // 拡大 / 縮小 (COMMAND_ID.ViewZoomIn / ViewZoomOut) — register the 表示メニュー rows +
-  // the Ctrl+= / Ctrl+- accelerators on the SAME registry, so the menu row and the chord
-  // are ONE behaviour (教訓 5.13). These chords were declared in menu.ts but never
-  // registered, so both導線 were silent no-ops (and the OS menu stole them as page zoom).
-  useEffect(() => {
-    const canRun = (): boolean => zoomMapRef.current !== null;
-    registry.register(COMMAND_ID.ViewZoomIn, { run: () => zoomMapRef.current?.('in'), canRun });
-    registry.register(COMMAND_ID.ViewZoomOut, { run: () => zoomMapRef.current?.('out'), canRun });
-    return () => {
-      registry.unregister(COMMAND_ID.ViewZoomIn);
-      registry.unregister(COMMAND_ID.ViewZoomOut);
-    };
-  }, [registry]);
+  useViewCommands({
+    registry,
+    store,
+    fitCameraToAllRef,
+    zoomMapRef,
+  });
 
   // BUGHUNT2 ROOT FIX — register the 編集→削除 (EditDelete) command on the SAME
   // registry the 編集 menu + the Delete accelerator dispatch (教訓 5.13 単一の権限/
@@ -3585,69 +3452,6 @@ function EndHereResultCleanup({ store, resultRef }: {
     resultRef.current = null;
   }, [activeFeature, resultRef]);
   return null;
-}
-
-/**
- * A hidden marker reflecting the live selection's active feature id for回帰観点
- * E2E observability (教訓 5.11). It is a pure mirror of the store — no truth lives
- * here. Empty string when nothing is selected.
- */
-function ActiveFeatureMarker(props: {
-  readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
-}): JSX.Element {
-  const active = useStore(props.store, (s) => s.selection.activeFeature);
-  // HB-15 観測フック: mirror the live vertex-selection truth (the first selected
-  // vertex id + its owner feature) into hidden data-testid markers so a behavioural
-  // E2E can assert an edit-mode click on a known vertex actually selected THAT vertex
-  // (既存 app-active-feature 方式). Pure mirrors of the U22 selection state — no truth
-  // lives here (技術方針 2.5). Empty string when no vertex is selected.
-  const vertexId = useStore(props.store, (s) => {
-    const it = s.selection.vertexIds.values().next();
-    return it.done === true ? '' : (it.value as unknown as string);
-  });
-  const vertexOwner = useStore(
-    props.store,
-    (s) => (s.selection.vertexOwner ?? '') as unknown as string,
-  );
-  return (
-    <>
-      <span data-testid="app-active-feature" hidden>
-        {active ?? ''}
-      </span>
-      <span data-testid="app-active-vertex" hidden>
-        {vertexId}
-      </span>
-      <span data-testid="app-active-vertex-owner" hidden>
-        {vertexOwner}
-      </span>
-    </>
-  );
-}
-
-/**
- * HB-4 observability marker: mirrors the live session mode + active tool ids for
- * the回帰観点 E2E (the 表示専用→編集 transition + edit-tool activation). Pure
- * mirrors of the store truth — no state lives here (技術方針 2.5). Empty string
- * for "no active tool". The toolbar buttons already expose their `disabled`
- * state for the test; this surfaces the underlying mode/tool the gate derives
- * from, so a regression can pin the cause (mode flipped) as well as the effect
- * (buttons enabled).
- */
-function SessionModeMarker(props: {
-  readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
-}): JSX.Element {
-  const mode = useStore(props.store, (s) => s.mode);
-  const activeTool = useStore(props.store, (s) => s.activeTool);
-  return (
-    <>
-      <span data-testid="app-mode" hidden>
-        {mode}
-      </span>
-      <span data-testid="app-active-tool" hidden>
-        {activeTool ?? ''}
-      </span>
-    </>
-  );
 }
 
 /**

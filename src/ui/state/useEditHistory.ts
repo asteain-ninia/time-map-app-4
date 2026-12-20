@@ -1,11 +1,16 @@
 // 取り消し・やり直しの履歴と、確定を履歴へ 1 手として記録する入口（recordCommand・recordCommit）、
 // 設定の変更の記録を持つ hook。組み立て（App.tsx）が 1 か所で呼ぶ。
 
-import { useRef, useState, useCallback, type MutableRefObject } from 'react';
+import { useRef, useState, useCallback, type MutableRefObject, useEffect } from 'react';
 import {
   type History,
   createHistory,
   execute as historyExecute,
+  type HistoryStep,
+  undo as historyUndo,
+  redo as historyRedo,
+  canUndo as historyCanUndo,
+  canRedo as historyCanRedo,
 } from '../../domain/command/history';
 import { createRedoPreferenceRegistry, type RedoPreferenceRegistry } from './redo-preference';
 import {
@@ -26,6 +31,15 @@ import { createSessionStore } from './store';
 import type { DomainRoot } from '../consistency-context';
 import type { BasemapStaging } from '../file-ops/basemap-staging';
 import type { RecordCommand, RecordCommit } from '../commit-ports';
+import {
+  type CommandRefusal,
+  COMMAND_REFUSAL,
+  COMMAND_ID,
+  type CommandRegistry,
+} from '../shell/commands';
+import { SURVEY_STRINGS } from '../survey/index';
+import { STATUS_STRINGS } from '../shell/strings';
+import type { StatusAction, StatusMessageStore } from '../shell/status-message';
 
 /** {@link useEditHistory} が組み立て（App.tsx）から受け取るもの。 */
 export interface EditHistoryDeps {
@@ -211,4 +225,142 @@ export function useEditHistory({
     recordCommit,
     commitProjectSettingsChange,
   };
+}
+
+/** {@link useUndoRedoCommands} が組み立て（App.tsx）から受け取るもの。 */
+export interface UndoRedoCommandsDeps
+  extends Pick<
+    EditHistory,
+    'historyRef' | 'lastCommittedDomainRef' | 'refreshUndoRedoEnabled' | 'undoFrameLabelsRef' | 'redoPreferenceRef'
+  > {
+  readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
+  readonly restoreRemovedSurveyLine: () => boolean;
+  readonly keepRangeClampNotice: (commit: () => void) => void;
+  readonly statusMessageStore: StatusMessageStore;
+  readonly surveyRestoreActionRef: MutableRefObject<StatusAction | null>;
+  readonly registry: CommandRegistry;
+}
+
+/** 取り消し・やり直しの命令の登録と、消した測量の線の覚えの見張り。 */
+export function useUndoRedoCommands({
+  historyRef,
+  lastCommittedDomainRef,
+  store,
+  refreshUndoRedoEnabled,
+  restoreRemovedSurveyLine,
+  undoFrameLabelsRef,
+  keepRangeClampNotice,
+  statusMessageStore,
+  redoPreferenceRef,
+  surveyRestoreActionRef,
+  registry,
+}: UndoRedoCommandsDeps): void {
+  // Register the U12 undo / redo commands on the SAME registry the menu + shortcuts
+  // dispatch (single truth source, 教訓 5.13). Each applies the history step back
+  // through the store and bumps the gate. `canRun` gates on stack availability so
+  // an empty stack disables the menu item AND the shortcut together (FR-74).
+  useEffect(() => {
+    // 取り消し・やり直しの 1 歩を店へ当てる。背景地図の差し替えは、設定の変更と同じ命令として履歴に
+    // 載る（バグ狩り 2026-11-08-4 の 1-4）ので、以前のように「いまの背景地図を接ぎ木して取り消せなく
+    // する」ことはしない。戻った根の背景地図の参照に合わせて、保存用・表示用の画像のバイトは
+    // FileOpsController の購読が合わせる。
+    const applyHistoryStep = (
+      step: HistoryStep<DomainRoot>,
+      preference: NextTargetPreference | undefined,
+    ): void => {
+      historyRef.current = step.history;
+      lastCommittedDomainRef.current = step.history.state;
+      store.getState().applyUndoRedoResult(step.history.state, step.result, preference);
+      refreshUndoRedoEnabled();
+    };
+    const runUndo = (): void => {
+      // **測量の線を消した直後の Ctrl+Z は、その線を戻す**（増分 8C の手直し / 反証 #2）。
+      // 地物の取り消しへは流さない ―― 反射で押した Ctrl+Z が、関係のない直前の編集
+      // （別の年・画面の外のことがある）を黙って取り消していた。覚えは次の編集・測量の操作・
+      // 道具の持ち替えで捨てられる（`survey-state.ts` の `removed`）ので、そのあとは従来どおり。
+      if (restoreRemovedSurveyLine()) return;
+      // D1: これから取り消される操作の名前は、**取り消す前の** undo スタックの先頭にある。
+      const undoneLabel = undoFrameLabelsRef.current.labelOf(historyRef.current.undoStack.at(-1));
+      const step = historyUndo(historyRef.current);
+      if (step.history === historyRef.current) return; // empty stack: no-op
+      // bughunt (全 undo 後の dirty 解消): an undo recomputes projectDirty against the
+      // last SAVED baseline (applyUndoRedoResult) instead of forcing it true, so undoing
+      // back to the saved state clears the unsaved-changes warning. An ordinary edit
+      // still dirties through applyCommandResult (recordCommand) — that path is unchanged.
+      // 設定の取り消しで表示年が丸まったら、下書きを捨てた文を言い直す（保存と同じ 1 本）。
+      keepRangeClampNotice(() => {
+        applyHistoryStep(step, undefined);
+        statusMessageStore.success(RESULT_STRINGS.undone(undoneLabel));
+      });
+    };
+    const runRedo = (): void => {
+      // Recover the preference the commit promoted for the command redo re-applies
+      // (the top of the CURRENT redo stack) BEFORE the transition pops it, so the
+      // promoted selection is restored on redo (第6波 redo-drops-selection-preference).
+      const preference = redoPreferenceRef.current.preferenceForNextRedo(
+        historyRef.current,
+      );
+      // D1: やり直される操作の名前は、**やり直す前の** redo スタックの先頭にある。
+      const redoneLabel = undoFrameLabelsRef.current.labelOf(historyRef.current.redoStack.at(-1));
+      const step = historyRedo(historyRef.current);
+      if (step.history === historyRef.current) return;
+      // Symmetric to runUndo: a redo recomputes dirty against the saved baseline (redoing
+      // away from the saved state re-dirties; redoing back onto it stays clean).
+      keepRangeClampNotice(() => {
+        applyHistoryStep(step, preference);
+        statusMessageStore.success(RESULT_STRINGS.redone(redoneLabel));
+      });
+    };
+    const reportHistoryRefusal = (reason: CommandRefusal, undo = false): void => {
+      if (reason !== COMMAND_REFUSAL.ViewOnly) return;
+      // 鍵を開けると消した線の覚えがなくなる。まだ横のボタンで戻せるときだけ、そちらを案内する。
+      const surveyAction = surveyRestoreActionRef.current;
+      const hasRemovedSurveyLine = undo && store.getState().survey.removed !== null;
+      const canRestoreSurveyLine = surveyAction !== null && statusMessageStore.get()?.action === surveyAction;
+      statusMessageStore.refusalKeepingAction(
+        hasRemovedSurveyLine
+          ? canRestoreSurveyLine ? SURVEY_STRINGS.restoreLineViewOnly : SURVEY_STRINGS.restoreLineHiddenViewOnly
+          : STATUS_STRINGS.historyViewOnly,
+      );
+    };
+    registry.register(COMMAND_ID.EditUndo, {
+      run: runUndo,
+      onRefused: (reason) => reportHistoryRefusal(reason, true),
+      canRun: () =>
+        historyCanUndo(historyRef.current) || store.getState().survey.removed !== null,
+    });
+    registry.register(COMMAND_ID.EditRedo, {
+      run: runRedo,
+      onRefused: reportHistoryRefusal,
+      canRun: () => historyCanRedo(historyRef.current),
+    });
+    return () => {
+      registry.unregister(COMMAND_ID.EditUndo);
+      registry.unregister(COMMAND_ID.EditRedo);
+    };
+  }, [
+    registry,
+    store,
+    refreshUndoRedoEnabled,
+    statusMessageStore,
+    restoreRemovedSurveyLine,
+    keepRangeClampNotice,
+  ]);
+
+  // 増分 8C の手直し（反証 #2）: 消した測量の線の覚えが変わったら、元に戻すの可否（メニュー・
+  // 状態行の取り消し枠）を描き直し、覚えが捨てられたら状態行の［戻す］ボタンだけを外す。
+  useEffect(() => {
+    return store.subscribe((s, prev) => {
+      if (s.survey.removed === prev.survey.removed) return;
+      if (s.survey.removed === null && surveyRestoreActionRef.current !== null) {
+        const message = statusMessageStore.get();
+        if (message?.action === surveyRestoreActionRef.current && message.text === SURVEY_STRINGS.restoreLineViewOnly) {
+          statusMessageStore.set(SURVEY_STRINGS.restoreLineUnavailable, message.tone);
+        } else {
+          statusMessageStore.dropAction(surveyRestoreActionRef.current);
+        }
+      }
+      refreshUndoRedoEnabled();
+    });
+  }, [store, statusMessageStore, refreshUndoRedoEnabled]);
 }
