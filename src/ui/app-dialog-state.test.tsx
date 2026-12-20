@@ -300,11 +300,12 @@ describe('確認のダイアログと、別のファイルを開くこと', () =
     await app.flush();
     expect(app.store.getState().documentLoadActive).toBe(false);
   });
-  it.each(['delete', 'merge', 'settings', 'closed', 'menu'] as const)('B416: 板を閉じるまで落としても開かない: %s', async (route) => {
+  it.each(['delete', 'merge', 'settings', 'closed', 'bar', 'rail', 'ledger', 'map'] as const)('B416: ダイアログとメニューの上にファイルを落とす: %s', async (route) => {
     const { loadedResponse } = await import('./fixtures-app-bench');
     const app = await mount(route === 'merge' ? laterOverlapWorld() : quietWorld());
-    const blocked = route !== 'closed' && route !== 'menu';
+    const blocked = route === 'delete' || route === 'merge' || route === 'settings';
     if (blocked) await startEditing(app, 1150);
+    if (route === 'rail' || route === 'ledger' || route === 'map') await startEditing(app, 1150, 'g');
     let target: HTMLElement;
     if (route === 'delete') {
       act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
@@ -320,9 +321,22 @@ describe('確認のダイアログと、別のファイルを開くこと', () =
       await app.click('merge-confirm');
       expect(app.has('merge-options-dialog')).toBe(true);
       target = screen.getByTestId('merge-options-backdrop');
+    } else if (route === 'rail') {
+      act(() => { fireEvent.contextMenu(screen.getByTestId('anchor-lane'), { clientX: 100 }); });
+      await app.flush();
+      target = screen.getByTestId('context-menu');
+      expect(target).toHaveAttribute('data-rail-target');
+    } else if (route === 'ledger' || route === 'map') {
+      if (route === 'ledger') {
+        act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
+        await app.flush();
+      } else {
+        await app.rightClick('map-input-layer', 4, 4);
+      }
+      target = screen.getAllByTestId('context-menu-item')[0]!;
     } else {
       await app.click('menu-tools');
-      if (route === 'menu') {
+      if (route === 'bar') {
         target = screen.getByTestId('menu-items-tools');
       } else {
         const command = screen.getByTestId('menu-items-tools').querySelector('[data-command="tools.settings"]');
@@ -340,7 +354,7 @@ describe('確認のダイアログと、別のファイルを開くこと', () =
     };
     const oldNonce = app.store.getState().projectLoadNonce;
     const oldDomain = app.store.getState().domain;
-    if (blocked) {
+    if (blocked || route === 'rail') {
       await app.key('o', {ctrlKey: true, code: 'KeyO'});
       await app.key('n', {ctrlKey: true, code: 'KeyN'});
       expect(opens).toBe(0);
