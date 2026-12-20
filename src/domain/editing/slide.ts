@@ -349,6 +349,24 @@ function clipSlideLeg(
   return legEntersCandidate(from, end, candidates, skip) === undefined ? end : from;
 }
 
+/**
+ * 始点 `pos` から、動き `motion` の辺 `edge` に沿う成分だけ滑らせた先。滑った先が候補の内側なら（凹み）、または
+ * ほとんど動かないなら undefined（留まる）。滑りの途中にある別の候補は横切らない（B163。`skip` の候補は見ない）。
+ */
+function slideAlongEdge(
+  pos: WorldCoordinate,
+  motion: WorldCoordinate,
+  edge: BoundaryEdge,
+  edges: readonly BoundaryEdge[],
+  candidates: readonly CandidateTerminal[],
+  skip?: CandidateTerminal,
+): WorldCoordinate | undefined {
+  const tangent = tangentialComponent(motion, edge.a, edge.b);
+  if (isInsideAnyCandidate(add(pos, tangent), candidates) !== undefined) return undefined;
+  const slid = clipSlideLeg(pos, add(pos, tangent), edges, candidates, skip);
+  return len(sub(slid, pos)) < EPS ? undefined : slid;
+}
+
 export interface SlideInput {
   /** Where the dragged vertex started this frame (the previous accepted position). */
   readonly start: WorldCoordinate;
@@ -619,16 +637,12 @@ export function constrainSlide(input: SlideInput): SlideResult {
         break;
       }
       if (edge === undefined) break; // no edge to slide along → cannot move safely.
-      const tangent = tangentialComponent(motion, edge.a, edge.b);
-      // If the tangential slide still lands inside, give up the rest of the motion
-      // (a concave pocket): hold at the current position.
-      if (isInsideAnyCandidate(add(pos, tangent), candidates) !== undefined) break;
-      // 滑りの途中にある別の候補は横切らない（B163）。持ち主は始点がそのほんの内側なので見ない。
-      const slidTarget = clipSlideLeg(pos, add(pos, tangent), edges, candidates, startInside);
-      if (len(sub(slidTarget, pos)) < EPS) break;
+      // 持ち主は始点がそのほんの内側なので、滑りの途中で横切るかを見ない。当たったと言うのは実際に滑ったときだけ。
+      const slid = slideAlongEdge(pos, motion, edge, edges, candidates, startInside);
+      if (slid === undefined) break;
       collided = true;
       boundaries.push({ featureId: edge.featureId, edgeKey: edge.edgeKey });
-      pos = slidTarget;
+      pos = slid;
       break;
     }
 
@@ -651,14 +665,10 @@ export function constrainSlide(input: SlideInput): SlideResult {
         // Cannot resolve: stop short at current position.
         return { position: pos, boundaries, collided: collided || boundaries.length > 0 };
       }
-      const tangent = tangentialComponent(motion, edge.a, edge.b);
+      // 入り込む動きは、滑れずに留まっても当たったと言う。
       collided = true;
       boundaries.push({ featureId: edge.featureId, edgeKey: edge.edgeKey });
-      // 滑った先が内側なら留まる（凹み）。滑りの途中の別の候補も横切らない（B163）。
-      if (isInsideAnyCandidate(add(pos, tangent), candidates) !== undefined) break;
-      const slidTarget = clipSlideLeg(pos, add(pos, tangent), edges, candidates);
-      if (len(sub(slidTarget, pos)) < EPS) break;
-      pos = slidTarget;
+      pos = slideAlongEdge(pos, motion, edge, edges, candidates) ?? pos;
       break;
     }
     if (contact === undefined) {
