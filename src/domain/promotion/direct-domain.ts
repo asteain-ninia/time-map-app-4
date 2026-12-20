@@ -245,6 +245,25 @@ export function nestRingsByContainment(raws: readonly RawRing[]): Ring[] {
 }
 
 /**
+ * 多角形の集まり `area` の輪を、片の順・片の中の輪の順に積み（片の 0 番の輪が外周）、
+ * {@link nestRingsByContainment} で入れ子に組む。輪ごとに、輪の id を `nextRingId` で振ってから、
+ * 頂点の id を `vertexIdsOf` で決める（採番の順を呼び手の間で揃える）。輪が 1 つも無ければ空。
+ */
+export function nestPolygonRings(
+  area: GeoMultiPolygon,
+  nextRingId: () => RingId,
+  vertexIdsOf: (ring: GeoRing) => readonly VertexId[],
+): Ring[] {
+  const raws: RawRing[] = [];
+  for (const poly of area) {
+    poly.forEach((ring, index) => {
+      raws.push({ id: nextRingId(), vertexIds: vertexIdsOf(ring), coords: ring, isOuter: index === 0 });
+    });
+  }
+  return nestRingsByContainment(raws);
+}
+
+/**
  * Build ONE 直轄領 末端地物 形状 from the difference multi-polygon. Mints a vertex per
  * distinct quantized node (shared between rings that meet at the same node) and a
  * ring per piece-ring. EVERY piece / ring is materialised (片落とし禁止, 教訓 5.1).
@@ -297,21 +316,8 @@ export function buildDirectDomainShape(
     return out;
   };
 
-  const raws: RawRing[] = [];
-  for (const poly of difference) {
-    poly.forEach((ring, index) => {
-      raws.push({
-        id: ids.nextRingId(),
-        vertexIds: mintRingVertices(ring),
-        coords: ring,
-        isOuter: index === 0,
-      });
-    });
-  }
-
-  if (raws.length === 0) return undefined;
-
-  const rings = nestRingsByContainment(raws);
+  const rings = nestPolygonRings(difference, ids.nextRingId, mintRingVertices);
+  if (rings.length === 0) return undefined;
   return { shape: createShape(rings), vertices };
 }
 
