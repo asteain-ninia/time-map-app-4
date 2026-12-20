@@ -29,7 +29,7 @@ import { formatTimePoint } from '../timeline/time-display';
 import { PROPERTY_TEXT } from './messages';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
-import { selectionDisplacesDrawing } from '../shell/draft-selection';
+import { activeHeldDrawingTarget, selectionDisplacesDrawing } from '../shell/draft-selection';
 import { isAddTool, TOOL_ID } from '../shell/tools';
 import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
 import { toolTargetDrawnAt } from '../useToolHost';
@@ -303,7 +303,7 @@ export function useEndHere({
       const drawing = endHereDrawingTarget.current;
       const willLoseDrawing = (): boolean => {
         const displacedBySelection = selectionDisplacesDrawing(before.activeFeature, featureId);
-        const heldTarget = drawing?.tool === before.activeTool ? drawing : null;
+        const heldTarget = activeHeldDrawingTarget(drawing, before.activeTool);
         if (heldTarget === null && !(displacedBySelection && isAddTool(before.activeTool))) return false;
         const target = endHereTargetOf(before.domain, featureId, at, calendar);
         if (target.kind === 'refused') return false;

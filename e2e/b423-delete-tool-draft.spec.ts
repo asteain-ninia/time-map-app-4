@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
-import { commitOneFace, committedVertices, enterEditMode, jumpToYear, launchApp, projectStats } from './helpers';
+import { armAddAreaTool, addInputLayerBox, commitSquareFace, commitOneFace, committedVertices, enterEditMode, jumpToYear, launchApp, projectStats } from './helpers';
 
 test('B423: 全年削除で確定できる穴の下書きが失われる前に聞く', async () => {
   const { app, page } = await launchApp();
@@ -71,6 +71,60 @@ test('B423: 全年削除で確定できる穴の下書きが失われる前に�
     await page.getByTestId('statusbar').click();
     await page.keyboard.press('Control+z');
     await expect.poll(() => committedVertices(page, faceId)).toEqual(beforeVertices);
+  } finally {
+    await app.close();
+  }
+});
+
+test('B423: 先の素性確認が開いているときは全年削除を理由付きで断る', async () => {
+  const { app, page } = await launchApp();
+  try {
+    await jumpToYear(page, 1500);
+    await armAddAreaTool(page);
+    const box = await addInputLayerBox(page);
+    const cx = Math.round(box.x + box.width / 2);
+    const cy = Math.round(box.y + box.height / 2);
+    const a = await commitSquareFace(page, cx - 145, cy, 65, { name: '甲' });
+    const b = await commitSquareFace(page, cx + 145, cy, 65, { name: '乙' });
+    await enterEditMode(page);
+    await page.getByTestId('sidebar-tab-list').click();
+    for (const id of [a, b]) await page.getByTestId(`ledger-mark-${id}`).check();
+
+    await page.getByTestId('tool-edit.drill').click();
+    await page.mouse.click(cx - 145, cy);
+    for (const [dx, dy] of [[-20, -20], [20, -20], [0, 20]] as const) {
+      await page.mouse.click(cx - 145 + dx, cy + dy);
+    }
+    const count = page.getByTestId('drill-vertex-count');
+    await expect(count).toHaveText('3');
+    await expect(page.getByTestId('drill-confirm')).toBeEnabled();
+    await expect(page.getByTestId('app-active-feature')).toHaveText(a);
+    await page.getByTestId('sidebar-tab-properties').click();
+    const name = page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel);
+    await name.fill('未確定の名前');
+    await page.getByTestId('sidebar-tab-list').click();
+    await page.getByTestId(`feature-list-item-${a}`).click({ button: 'right' });
+    await page.locator('[data-item-kind="bulkKindLabel"]').click();
+    await page.getByTestId('bulk-kind-input').fill('州');
+    await page.getByTestId('bulk-kind-confirm').click();
+    const property = page.getByTestId('draft-discard-confirm');
+    await expect(property).toBeVisible();
+    const before = await projectStats(page);
+    const vertices = await committedVertices(page, a);
+
+    await page.getByTestId('menu-edit').click();
+    await page.getByTestId('menu-items-edit').locator('[data-command="edit.delete"]').click();
+    await page.getByTestId('delete-impact-confirm').click();
+    await expect(page.getByTestId('drill-draft-discard-confirm')).toBeVisible();
+    await page.getByTestId('drill-draft-discard-yes').click();
+    await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.draftDiscardChangedContext);
+    await expect(property).toBeVisible();
+    await expect(count).toHaveText('3');
+    expect(await projectStats(page)).toEqual(before);
+    expect(await committedVertices(page, a)).toEqual(vertices);
+    await page.getByTestId('draft-discard-keep').click();
+    await page.getByTestId('sidebar-tab-properties').click();
+    await expect(name).toHaveValue('未確定の名前');
   } finally {
     await app.close();
   }

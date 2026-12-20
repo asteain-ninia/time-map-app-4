@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { readProjectDrawing } from './shell/project-drawing';
+import { deleteTargetsHeldDrawing } from './shell/draft-selection';
 
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
 import type { ToolId } from './state/session';
@@ -1779,12 +1780,12 @@ export function App(): JSX.Element {
     const draft = propertyDraftStatus.readReplacementDraft();
     let prepared: Command<DomainRoot> | undefined;
     let ran = false;
+    const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
     const commit = (): boolean => {
       if (ran) return false;
       ran = true;
       if (validateDelete?.() === false) return false;
       const live = store.getState();
-      const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
       if (!deferredIntentStillCurrent(before, live, { kind: 'property-command', calendar, onChanged })) return false;
       if ((closeBeforeAsking !== undefined && live.ledger.marked !== before.ledger.marked) ||
           propertyDraftStatus.readReplacementDraft() !== draft) {
@@ -1805,7 +1806,7 @@ export function App(): JSX.Element {
           resolveGoverningSeries(root, owner, before.currentTime, calendar)?.recordedAnchorId ?? null;
         if (next === undefined || !propertyValuesEqual(valuesFromFeature(existing), valuesFromFeature(next)) ||
             anchorAt(before.domain) !== anchorAt(after)) {
-          if (propertyDraftStatus.askBeforeChange(owner, commit, validateDelete !== undefined)) {
+          if (propertyDraftStatus.askBeforeChange(owner, commit, validateDelete === undefined ? undefined : onChanged)) {
             closeBeforeAsking?.();
             return;
           }
@@ -1829,7 +1830,7 @@ export function App(): JSX.Element {
       if (command === null) return;
       const held = endHereDrawingTarget.current;
       const drawing = readProjectDrawing(store);
-      const heldDrawing = held?.id === featureId && held.tool === before.activeTool && drawing !== null;
+      const heldDrawing = deleteTargetsHeldDrawing(featureId, held, before.activeTool, drawing);
       const draft = propertyDraftStatus.readReplacementDraft();
       const validate = (): boolean => {
         const live = store.getState();
@@ -1907,7 +1908,7 @@ export function App(): JSX.Element {
           const draft = propertyDraftStatus.readReplacementDraft();
           const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
           const held = endHereDrawingTarget.current;
-          const heldDrawing = held?.id === featureId && held.tool === before.activeTool && drawing !== null;
+          const heldDrawing = deleteTargetsHeldDrawing(featureId, held, before.activeTool, drawing);
           setPendingDelete({ featureId, name: featureNameOf(featureId), view, approve: () => {
             if (!heldDrawing) {
               commitFeatureDelete(featureId);
