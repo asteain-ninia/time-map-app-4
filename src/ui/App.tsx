@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { readProjectDrawing } from './shell/project-drawing';
+import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
 import { deleteTargetsHeldDrawing, type HeldDrawingTarget } from './shell/draft-selection';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
@@ -2639,6 +2640,7 @@ export function App(): JSX.Element {
     sharedMint,
     calendar,
     statusMessageStore,
+    propertyDraftStatus,
     setConflictState,
     recordCommand,
     featureNameOf,
@@ -3298,6 +3300,12 @@ export function App(): JSX.Element {
                 FR-10 zoom clamp range to U17, and intercepts window-close with the
                 quit guard. All file I/O routes through U15's typed IPC
                 (window.timeMapApi); the renderer never touches fs (FR-02). */}
+            {anchorIntervalDispatch.replacementConfirmation != null &&
+              <ImpactConfirmDialog
+                {...anchorIntervalDispatch.replacementConfirmation}
+                testIdPrefix="anchor-replace-impact"
+                onModalChange={toolModalChange('anchor-replace-impact')}
+              />}
             <AppConfirmDialogs
               pendingDelete={pendingDelete}
               setPendingDelete={setPendingDelete}

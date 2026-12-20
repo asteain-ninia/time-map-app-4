@@ -39,7 +39,7 @@ import {
   type Feature,
   type LeafFeature,
 } from '../feature';
-import type { FeatureId } from '../ids';
+import type { AnchorId, FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { directDomainToReuse, splitHistoryAt, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
 import { featureRecordAtIn } from '../editing/containing-history';
@@ -202,6 +202,7 @@ function movedAnchorDuplicatingSplit(
   settled: readonly FeatureHistory[],
   parentId: FeatureId,
   calendar: Calendar,
+  approvedReplacementSource?: AnchorId,
 ): TimePoint | undefined {
   const own = settled.find((h) => h.featureId === parentId);
   if (own === undefined) return undefined;
@@ -213,6 +214,7 @@ function movedAnchorDuplicatingSplit(
   for (let i = 1; i < entries.length; i += 1) {
     const entry = entries[i]!;
     const prev = entries[i - 1]!;
+    if (entry.anchor.id === approvedReplacementSource) continue;
     const was = startBefore.get(entry.anchor.id);
     if (was === undefined || compare(was, entry.start, calendar) === 0) continue;
     if (idsBeforeSettle.has(prev.anchor.id)) continue;
@@ -235,6 +237,7 @@ export function settleLeafParentsAfterIntervalEdit(
   after: readonly FeatureHistory[],
   calendar: Calendar,
   avoidIds?: ReadonlySet<string>,
+  approvedReplacement?: { readonly featureId: FeatureId; readonly anchorId: AnchorId },
 ): LeafParentSettleResult {
   const changed = changedHistories(before, after);
   if (changed.length === 0) return { ok: true, histories: after };
@@ -279,7 +282,8 @@ export function settleLeafParentsAfterIntervalEdit(
   // 動かした歴史の錨が、作り替えのためにアプリが割った直前の歴史の錨と同じ中身になるなら断る（記録は変わらず、歴史の錨が
   // 1 本増えるだけ。原則 1。進め役の答え 2026-12-11）。
   for (const parentId of fresh.keys()) {
-    const at = movedAnchorDuplicatingSplit(before, after, histories, parentId, calendar);
+    const at = movedAnchorDuplicatingSplit(before, after, histories, parentId, calendar,
+      approvedReplacement?.featureId === parentId ? approvedReplacement.anchorId : undefined);
     if (at !== undefined) return { ok: false, reason: { code: 'startChangesNothing', at } };
   }
 

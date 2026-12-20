@@ -159,6 +159,15 @@ export const PROPERTY_STRINGS = {
   intervalDeleteSoleReason:
     '最後の錨は消せません。これを消すと、この地物はどの年にも存在しなくなります。全部の年から消すときは、右の欄の「取り返しのつかないこと」を開いた中の「この地物を全部の年から消す」を使ってください。',
   /** Title for the per-anchor存続期間 editor disclosure. */
+  anchorReplaceTitle: '移動先の歴史の錨を置き換えますか',
+  anchorReplaceMoving: '移動する記録',
+  anchorReplaceReplaced: '置き換わる記録',
+  anchorReplaceOthers: '一緒に終わる地物',
+  anchorReplaceLine: (name: string, start: string, end: string, parent: string): string =>
+    `「${name}」: ${start} → ${end}（上位領域: ${parent}）`,
+  anchorReplaceTopLevel: 'なし',
+  anchorReplaceConfirm: '置き換える',
+  anchorReplaceCancel: 'やめる',
   intervalEditTitle: '存続期間を編集',
   intervalEditFailedPrefix: '存続期間を変更できません: ',
 
