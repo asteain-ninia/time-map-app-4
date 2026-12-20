@@ -556,7 +556,7 @@ describe('handlers take shared args and return shared return types (受け入れ
     expect(append).toHaveBeenCalledWith(record);
   });
 
-  it('AppendLog is best-effort: a failing adapter never rejects (log.ts:99)', async () => {
+  it('AppendLog is best-effort: a failing adapter never rejects (the LogSink contract in log.ts)', async () => {
     const { deps } = makeDeps({
       appendDiagnosticLog: vi.fn(async () => {
         throw new Error('disk full');

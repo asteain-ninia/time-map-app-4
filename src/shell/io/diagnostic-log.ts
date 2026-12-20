@@ -7,7 +7,7 @@
 //   userData/logs/diagnostic-YYYY-MM-DD.jsonl
 // に 1 行 1 エントリ (JSONL) で追記し、起動時に古い世代 (既定 7 世代より前) を削除する。
 // すべてローカル完結で外部送信しない (FR-02). 書き込み・削除はベストエフォートで、失敗しても
-// 例外を投げない (アプリを止めない — log.ts:99 の sink 契約と同じ規律).
+// 例外を投げない (アプリを止めない — log.ts の LogSink 契約と同じ規律).
 //
 // MAIN は RENDERER を信頼しない (Codex MED-1/MED-2): 侵害/バグで appendLog を巨大
 // メッセージで連打されてもディスクを埋められないよう、main 側で強制する三段の上限を持つ —
@@ -265,7 +265,7 @@ export function selectDiagnosticLogsToDelete(names: readonly string[], keep: num
  * daily file has reached its byte cap, in which case the append is silently
  * dropped; the append that CROSSES the cap also writes ONE cap-marker line so the
  * file records its own truncation. Best-effort: a failed write is swallowed so the
- * logging path can NEVER crash the app (log.ts:99 と同じ契約).
+ * logging path can NEVER crash the app (log.ts の LogSink 契約と同じ).
  */
 export async function appendDiagnosticLog(env: DiagnosticLogEnv, record: unknown): Promise<void> {
   try {
@@ -295,7 +295,7 @@ export async function appendDiagnosticLog(env: DiagnosticLogEnv, record: unknown
     await env.fs.appendFile(path, line);
   } catch {
     // A failed LOCAL persist must not surface (FR-117): an error-logging path can
-    // never itself crash the app. Swallowed by design (教訓 5.41 / log.ts:99).
+    // never itself crash the app. Swallowed by design (教訓 5.41 / log.ts の LogSink 契約).
   }
 }
 

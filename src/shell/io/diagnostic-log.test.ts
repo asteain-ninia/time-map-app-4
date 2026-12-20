@@ -281,7 +281,7 @@ describe('appendDiagnosticLog (追記・ベストエフォート)', () => {
     expect('junk' in parsed).toBe(false);
   });
 
-  it('swallows a write failure and never throws (log.ts:99 契約)', async () => {
+  it('swallows a write failure and never throws (log.ts の LogSink 契約)', async () => {
     const fs: DiagnosticLogFs = {
       appendFile: vi.fn(async () => {
         throw new Error('EACCES');
