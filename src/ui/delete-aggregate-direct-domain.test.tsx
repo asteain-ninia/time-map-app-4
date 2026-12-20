@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveAt } from '../domain/anchor-series';
 import { describeDeletionImpact, deletionStateFromHistories } from '../domain/deletion/index';
 import { FEATURE_KIND, type Feature } from '../domain/feature';
-import { createDeleteFeatureCommandForRoot } from './consistency-binding';
+import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
 import type { DomainRoot } from './consistency-context';
 import { F, Y, aggOf, calendar, hist, issues, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
 

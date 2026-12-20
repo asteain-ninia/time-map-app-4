@@ -64,7 +64,6 @@ import {
 } from '../domain/anchor-series';
 import type { AnchorIntervalEditIntent, IntervalRejectReason } from './property/index';
 import { ANCHOR_INTERVAL_OP } from './property/index';
-import { deleteFeatureFromHistories } from '../domain/deletion/index';
 import {
   editFeatureInterval,
   endRunAt,
@@ -96,8 +95,6 @@ import {
   isDirectDomainLeaf,
   referencedVertexIds,
   withAggregateChildIds,
-  withKindLabel,
-  normalizeKindLabel,
   type Feature,
 } from '../domain/feature';
 import { getVertex, type Vertex } from '../domain/vertex';
@@ -117,7 +114,7 @@ import {
 import { CONSISTENCY_BINDING_TEXT } from './strings';
 import { formatTimePoint } from './timeline/time-display';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
-import { labelledMakeCommand, changedHistoryFeatureIds } from './consistency-command';
+import { labelledMakeCommand } from './consistency-command';
 import { type SpatialDetectorFor, detectAllOverlaps, introducedOverlapsDetector } from './consistency-overlap-detector';
 import { applyResolutionAt, type StopOf } from './consistency-resolution';
 
@@ -269,10 +266,7 @@ export function rejectionOfThrow(error: unknown): RejectedResult {
   };
 }
 
-const DELETE_COMMIT_KIND = defineCommandKind('u44-delete-commit');
 const INTERVAL_COMMIT_KIND = defineCommandKind('u44-interval-commit');
-/** 一括編集（まとめての種別付け）の識別子（増分 7 の中身 8）。 */
-const BULK_EDIT_COMMIT_KIND = defineCommandKind('u44-bulk-edit-commit');
 
 /**
  * 全部の束ねが確定の手続きへ入る前に通す関門。断るなら理由の文を返す。読み込みの間の編集を断るのに使う
@@ -745,74 +739,6 @@ export const createLiveAffiliationBinding: CreateLiveAffiliationBinding = (acces
   };
   return assembleLiveBinding(access, ports);
 };
-
-// --- U31 全錨削除 → DomainRoot whole-state-swap (FR-41 / FR-73 / FR-85) -------
-//
-// WHY THIS FILE (integration honesty, 教訓 5.7「ロジックがあっても UI から呼ばれず
-// 機能しない状態を作らない」): U31 (src/domain/deletion) implements the indivisible
-// 全錨 delete (sweep 全時間軸 + 双方向参照掃除 + 空集約の連鎖剪定, FR-41 / FR-35) as a
-// pure {@link createDeleteFeatureCommand} over a flat {@link DeletionState} (an ordered
-// anchor list). The LIVE truth root is U14's {@link DomainProject} (per-feature
-// histories, each its own anchor series). This adapter is the ONE place that maps
-// between the two so the 編集→削除 menu / Delete キー / (future) プロパティ削除ボタン all
-// drive the SAME pure U31 logic — a single truth source for deletion (§4 / 教訓 5.30),
-// never a second hand-rolled removal path.
-//
-// The map is positional: every anchor across every history is flattened in a stable
-// (history, entry) order into the DeletionState; U31 rewrites each anchor in place
-// (same id, same order) and may PRUNE features out of a snapshot; the swept anchors
-// are folded back into their originating entries (start/end preserved), and a history
-// whose every anchor snapshot is left empty is dropped wholesale (its feature ceased
-// to exist across the whole timeline — 教訓 5.6 集約の連鎖消滅 / no幽霊 history).
-// 2026-10-03: この写像と「束」（その時刻に全系列で効いている地物）への載せ方は
-// ドメインの `deletion/bundle.ts`（deleteFeatureFromHistories）へ移した。ここは命令に
-// 包むだけである。
-
-/**
- * Build the indivisible 全錨 delete command for `targetId` over the live root, or
- * `null` when the feature is absent everywhere (a no-op the caller must NOT push —
- * 教訓 5.24 no幽霊 undo entry). The returned command is the SAME whole-state-swap
- * shape that {@link makeCommand} uses for add / knife / edit commits, so it records as
- * ONE undo unit and its CommandResult drives selection re-resolution identically
- * (教訓 5.11 / 5.23): the deleted ids drop out of selection, undo brings them back.
- */
-export function createDeleteFeatureCommandForRoot(
-  root: DomainRoot,
-  targetId: FeatureId,
-): Command<DomainRoot> | null {
-  // 「その時刻の全系列の束」での掃除（所有者の裁定 2026-09-07）は、ドメインの {@link deleteFeatureFromHistories} が
-  // 1 か所で持つ（子・孫の記録はそれぞれ自分の歴史の錨にあるので、対象の歴史を落としても一緒には消えない。B58）:
-  //   1. 消える親を指す子の parentId は同じ操作の掃除が外す（裁定「子は最上位へ」）。
-  //   2. 錨ごとに、その錨を「その時刻に全系列で効いている地物の束」に載せて U31 の
-  //      掃除＋連鎖剪定を走らせる。錨 1 枚だけを見ると、子が自分の系列を持つ集約地物
-  //      （外へ移した子の行き先・連邦化で作った集約地物）が「下位領域を全部失った」と
-  //      読まれて消えていた。
-  //   3. 掃除した錨を元の系列・元の位置へ書き戻し、全部の錨が空になった系列は落とす。
-  // 取り消しは構築時の root をそのまま戻す。
-  const planned = deleteFeatureFromHistories(root.histories, targetId, calendar);
-  if (planned === null) return null;
-  const histories = planned.histories;
-
-  // SPREAD to preserve ALL of root's fields — including the optional
-  // DomainProject.uiSettings (FR-109/110). A `{ histories, settings, baseMap }` literal
-  // silently DROPS uiSettings, so a 全錨削除 on a loaded project carrying a persisted
-  // palette would lose it — paletteFromRoot then falls back to DEFAULT and the delete's
-  // own auto-recolor (and every later one) paints with the wrong palette (Codex F1).
-  const finalState: DomainRoot = { ...root, histories };
-
-  // 全部の年の削除は、対象と連鎖で消えた集約地物を選択から外すため、掃除が返す deleted を使う。
-  // 掃除の survived は残った系列の持ち主すべて。命令の通知には makeCommand と同じく、記録が
-  // 変わった地物だけを含める（B387）。削除の対象自身は deleted に入る。
-  const { deleted } = planned;
-  const changed = changedHistoryFeatureIds(root, finalState);
-  const survived = new Set<DomainId>();
-  for (const id of changed) {
-    if (planned.survived.has(id)) survived.add(id);
-  }
-  // 取り消しは消えた地物を生まれた地物として言うので、選択の洗い直しが選び直せる。
-  const forward: CommandResult = createCommandResult({ deleted, survived });
-  return createStateSwapCommand(DELETE_COMMIT_KIND, UI_COMMAND_LABEL.Delete, root, finalState, forward);
-}
 
 // --- HB3-12 存続期間編集 → DomainRoot whole-state-swap (FR-54〜FR-59 / FR-73) -----
 //
@@ -1568,59 +1494,5 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       );
       return (resolutions) => withIntervalText(apply(resolutions), proposal.snapshot.intent.op);
     },
-  };
-}
-
-// --- 増分 7 の中身 8: 一括編集を 1 回の取り消し単位にする（FR-73 / FR-94）-----------
-//
-// **これが直すもの**: 「335 件へまとめて種別を付ける」を 1 件ずつの保存で回すと、
-// 取り消しが 335 手になる（実データで実際にそうなる）。所有者の要件は **1 回の
-// Ctrl+Z で戻る**ことなので、まとめて 1 つのコマンドにする。
-//
-// **写した先**は `src/domain/coloring/recolor-command.ts` の `composeWithRecolor` と、
-// `createDeleteFeatureCommandForRoot` の whole-state-swap である。前者は「構造の変更＋
-// 自動配色」を 1 単位にする形、後者は「baseline → finalState を 1 回で入れ替える」形で、
-// ここは **N 件の素性編集を順に畳んでから 1 回で入れ替える**。
-//
-// **順に畳む理由**: `applyEditProposal` は「その時刻の錨を書き換える」純関数で、対象が
-// 集約地物の下位領域なら **親の系列**へ書く。335 件のうち何件が同じ親の系列に載るかは中身
-// 次第なので、1 件ずつ根へ畳み込んでいかないと **後の 1 件が前の 1 件を踏み消す**
-// （同じ錨の写しを別々の baseline から作ることになる）。
-
-/**
- * 印を付けた地物へ、いま見ている年に **同じ種別ラベル**を付ける 1 つのコマンドを作る
- * （増分 7 の中身 8）。1 件も変わらなければ `null`（幽霊の取り消しを作らない＝教訓 5.24）。
- *
- * - 対象がその年に居なければ黙って飛ばす（消えた印は結果に響かない）。
- * - 既に同じ種別ラベルなら飛ばす（値が同じ編集を積まない）。
- * - 空文字（空白だけも）は「種別を外す」を意味する（ドメインの `normalizeKindLabel` が absent へ落とす）。
- */
-export function createBulkKindLabelCommandForRoot(
-  root: DomainRoot,
-  featureIds: readonly FeatureId[],
-  kindLabel: string,
-  at: TimePoint,
-): { readonly command: Command<DomainRoot>; readonly changedIds: readonly FeatureId[] } | null {
-  const next = normalizeKindLabel(kindLabel);
-  let current = root;
-  const changed: FeatureId[] = [];
-  for (const featureId of featureIds) {
-    const feature = featureByIdAt(current, at, featureId);
-    if (feature === undefined) continue; // その年に居ない（印の掃除が追いつく前）。
-    if ((feature.kindLabel ?? undefined) === next) continue; // 値が同じ（教訓 5.24）。
-    const snapshot: FeatureSnapshot = { feature: withKindLabel(feature, next), vertices: [] };
-    const proposal = createEditProposal(featureId, at, snapshot);
-    const applied = applyEditProposal(current, proposal, calendar);
-    if (applied === current) continue; // 書ける系列が無かった（壊れたデータへの防御）。
-    current = applied;
-    changed.push(featureId);
-  }
-  if (changed.length === 0) return null;
-
-  const touched: ReadonlySet<DomainId> = new Set<DomainId>(changed);
-  const forward: CommandResult = createCommandResult({ survived: touched, touched });
-  return {
-    command: createStateSwapCommand(BULK_EDIT_COMMIT_KIND, UI_COMMAND_LABEL.BulkKindLabel, root, current, forward),
-    changedIds: changed,
   };
 }

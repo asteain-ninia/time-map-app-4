@@ -225,7 +225,7 @@ const OVERLAP_FORMS = [
 
 describe('B309: 後の年に戻る国を連合の一覧へ戻す', () => {
   it('全期間削除で空いた間だけ国を一覧から外し、後の所属変更を保つ', async () => {
-    const { createDeleteFeatureCommandForRoot } = await import('./consistency-binding');
+    const { createDeleteFeatureCommandForRoot } = await import('./delete-feature-command');
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 20, 0, 10, 10, 'P');
     const e = leafTile('E', 40, 0, 10, 10, 'Q');
