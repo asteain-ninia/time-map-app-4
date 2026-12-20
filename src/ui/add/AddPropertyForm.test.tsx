@@ -12,13 +12,15 @@
 
 /// <reference types="@testing-library/jest-dom" />
 
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DECORATIVE_OPEN_END_YEAR } from '../../domain/attributes';
 
-import { AddPropertyForm } from './AddPropertyForm';
+import { AddDraftForm, AddPropertyForm } from './AddPropertyForm';
+import { AddDraftStore } from './add-draft-store';
 
 describe('AddPropertyForm（出たらすぐ名前を打ち始められる）', () => {
   it('素性欄が出た直後、名前の欄に焦点が当たっていて、そのまま打てる', async () => {
@@ -103,5 +105,58 @@ describe('AddPropertyForm（飾りの終了年は「継続中」。5 回目の 1
     expect(props.attributes.startYear).toBe(500);
     expect(props.attributes.endYear).toBe(DECORATIVE_OPEN_END_YEAR);
     expect(props.attributes.endYear).not.toBe(500);
+  });
+});
+
+// B415: 右の欄に打ちかけたまま形を確定して名前の入力へ進むと、右の欄の部品が
+// 外れて打ちかけが聞かれずに消えていた。名前の入力の間は右の欄を外さず隠すだけにし、
+// やめて戻れば打ちかけがそのまま残ることを固定する。
+describe('AddDraftForm（名前の入力の間も右の欄を外さない。B415）', () => {
+  it('入力待ちの間は右の欄が見えなくなるだけで、戻れば打ちかけが残っている', async () => {
+    const user = userEvent.setup();
+    const store = new AddDraftStore();
+    function RightPanel(): JSX.Element {
+      const [value, setValue] = useState('元の名前');
+      return (
+        <input
+          data-testid="right-panel-name"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
+      );
+    }
+    render(
+      <AddDraftForm store={store}>
+        <RightPanel />
+      </AddDraftForm>,
+    );
+    const field = screen.getByTestId('right-panel-name');
+    await user.clear(field);
+    await user.type(field, '打ちかけの名前');
+    expect(field).toHaveValue('打ちかけの名前');
+
+    act(() => {
+      store.set({
+        tool: 'face',
+        showParent: false,
+        parentCandidates: [],
+        defaultParentId: null,
+        currentYear: 1200,
+        onChooseParent: vi.fn(),
+        onSave: vi.fn(),
+        onCancel: vi.fn(),
+      });
+    });
+    // 新しい地物の名前の入力が出て、右の欄は見えない。ただし外れてはいない。
+    expect(screen.getByTestId('add-name')).toBeVisible();
+    expect(field).not.toBeVisible();
+    expect(screen.getByTestId('right-panel-name')).toBe(field);
+    expect(field).toHaveValue('打ちかけの名前');
+
+    act(() => store.set(null));
+    expect(screen.queryByTestId('add-name')).toBeNull();
+    expect(field).toBeVisible();
+    expect(screen.getByTestId('right-panel-name')).toBe(field);
+    expect(field).toHaveValue('打ちかけの名前');
   });
 });

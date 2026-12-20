@@ -3502,6 +3502,19 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
    ので、普段の素性欄と同じ縦並び・同じ余白にする。地図の上には出ない。
    （ナイフ・穴あけの新地物フォームは同じ部品を地図の上で使っているので、下の
    `.add-tool > .add-property-form` の規則はそちらのために残してある。） */
+/* 名前の入力（新規の姿）の間、普段の素性欄を外さずに隠しておく器（B415）。
+   素性欄は器の高さいっぱいに広がるので、高さを受け継がないと保存列が下端から浮く。
+   隠すのは hidden 属性で、display を書くと hidden が負けるので書かない。 */
+.add-draft-keep {
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.add-draft-keep[hidden] {
+  display: none;
+}
+
 .add-property-form {
   display: flex;
   flex-direction: column;
