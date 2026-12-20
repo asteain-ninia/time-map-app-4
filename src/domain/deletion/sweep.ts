@@ -8,7 +8,7 @@
 //   と下位領域参照 (aggregate childIds) を双方向に取り除き、下位領域が 0 個になった
 //   集約地物を不動点まで連鎖剪定する。片方向掃除を禁止する (両方向を必ず処理)。
 //
-// 全錨横断 (全時間軸) は sweep-anchors.ts が、この単一錨ロジックを各錨へ適用する。
+// 全錨横断（全時間軸）は sweep-state.ts の sweepDeletionState が、この単一錨ロジックを各錨へ適用する。
 // 末端/集約判別・親子走査は U08 (forest) を再利用し再実装しない (単一の真実源)。
 
 import { scrubFeatureReferences } from '../affiliation/vanished-references';
