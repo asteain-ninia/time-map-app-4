@@ -726,6 +726,21 @@ describe('KnifeToolController — 一時状態全経路破棄 (受け入れ基�
     h.unmount();
   });
 
+  it('B424: 選択を外して掴んでいる地物を選び直しても、描きかけを捨てるか聞かない', () => {
+    const h = mountKnife();
+    activateKnife(h.store);
+    clickInput(5, 5); // 対象を掴む
+    clickInput(5, -5); // 分断線 1 点目
+    clickInput(5, 15); // 分断線 2 点目（確定できる点数）
+    expect(h.store.getState().activeFeature).toBe(TARGET_ID);
+    act(() => h.store.getState().setActiveFeature(null));
+    expect(screen.queryByTestId('knife-draft-discard-confirm')).toBeNull();
+    act(() => h.store.getState().setActiveFeature(TARGET_ID));
+    expect(screen.queryByTestId('knife-draft-discard-confirm')).toBeNull();
+    expect(screen.getByTestId('knife-cut-count').textContent).toBe('2');
+    h.unmount();
+  });
+
   it('確定できる点数の分断線は、道具の持ち替えでも確認なしには捨てない（§D.4.1 の 3）', () => {
     // **増分 5 の手直し 2 回目**。旧版は `activeTool` が外れた瞬間に `resetForSwitch()` を
     // 呼んでいたので、分断線 2 点が黙って消えた。いまは **切替先を構えないまま**聞く。

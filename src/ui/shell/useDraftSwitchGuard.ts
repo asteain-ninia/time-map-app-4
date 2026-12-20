@@ -84,6 +84,8 @@ export interface DraftSwitchGuardOptions<S> {
   /** **確定できる点数**まで来ている下書きを持っているか（聞く価値のある下書き）。 */
   readonly hasCommittableDraft: boolean;
   readonly drawingIdentity?: object | null | undefined;
+  /** 道具が掴んでいる地物。選択を外してこれを選び直しても、描きかけを捨てるか聞かない（B424）。 */
+  readonly heldTargetId?: FeatureId | null | undefined;
   /**
    * 年を動かす前に聞く下書きか。省略すると {@link hasCommittableDraft} と同じ。道具の持ち替えと
    * 違い、**素性を入れている局面でも聞く**ので分けてある ―― 切った形・くり抜く形は打った年の
@@ -185,6 +187,8 @@ export function useDraftSwitchGuard<S>(
   focusSelectionRef.current = options.onFocusSelection;
   const asksRef = useRef(asksOnTimeMove);
   asksRef.current = asksOnTimeMove;
+  const heldTargetRef = useRef<FeatureId | null>(options.heldTargetId ?? null);
+  heldTargetRef.current = options.heldTargetId ?? null;
   const activeFeature = useStore(store, (s) => s.activeFeature);
   // 見張りの基準（板が開いているあいだは進めない。追加の道具の `prevActiveRef` と同じ）。
   const selectionBaseRef = useRef<FeatureId | null>(activeFeature);
@@ -256,7 +260,7 @@ export function useDraftSwitchGuard<S>(
     const prev = selectionBaseRef.current;
     if (prev === activeFeature) return;
     if (pendingRef.current !== null) return;
-    const displaced = selectionDisplacesDrawing(prev, activeFeature);
+    const displaced = selectionDisplacesDrawing(prev, activeFeature, heldTargetRef.current);
     if (armed && displaced && asksRef.current) {
       intentRef.current = { restoreSelection: prev };
       pendingRef.current = DISCARD_REASON.Select;

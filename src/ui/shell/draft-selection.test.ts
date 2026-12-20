@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { asFeatureId } from '../../domain/ids';
 import { EDIT_MODE } from '../state/session';
 import { TOOL_ID } from './tools';
-import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, shouldAnnounceUnconfirmedDrawingExit } from './draft-selection';
+import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, selectionDisplacesDrawing, shouldAnnounceUnconfirmedDrawingExit } from './draft-selection';
 
 describe('掴んでいる道具の対象', () => {
   const id = asFeatureId('g');
@@ -44,5 +44,21 @@ describe('B418: 確認なしで道具を降りた点の知らせ', () => {
       expect(shouldAnnounceUnconfirmedDrawingExit(previous, next, 0)).toBe(false);
       expect(shouldAnnounceUnconfirmedDrawingExit(null, next, 1)).toBe(false);
     }
+  });
+});
+
+describe('B424: 選択が描きかけを押しのけるか', () => {
+  const held = asFeatureId('held');
+  const other = asFeatureId('other');
+
+  it('掴んでいる地物を選び直しても押しのけない。別の地物は押しのける', () => {
+    expect(selectionDisplacesDrawing(null, held, held)).toBe(false);
+    expect(selectionDisplacesDrawing(other, held, held)).toBe(false);
+    expect(selectionDisplacesDrawing(null, other, held)).toBe(true);
+    expect(selectionDisplacesDrawing(held, other, held)).toBe(true);
+    expect(selectionDisplacesDrawing(held, null, held)).toBe(false);
+    // 掴んでいる地物が無い道具（面の追加など）は従来どおり。
+    expect(selectionDisplacesDrawing(null, held)).toBe(true);
+    expect(selectionDisplacesDrawing(null, held, null)).toBe(true);
   });
 });
