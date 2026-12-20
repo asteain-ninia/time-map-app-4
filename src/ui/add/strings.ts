@@ -156,6 +156,8 @@ export function shapeRejectionMessage(rejection: ShapeRejection): string {
       return '面の輪郭が自己交差しています。交差しない形状にしてください。';
     case SHAPE_REJECT.NoArea:
       return ADD_STRINGS.noAreaRefused;
+    case SHAPE_REJECT.RepeatedSharedLineVertex:
+      return '線情報の隣り合う頂点が同じ頂点に吸着しています。最後に置いた点を取り消すなどして直してください。';
     case SHAPE_REJECT.LongEdge:
       return ADD_STRINGS.longEdgeRefused;
   }
