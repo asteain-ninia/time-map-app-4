@@ -86,13 +86,25 @@ describe('確認を開いた時点と確定直前の状況（B385）', () => {
   });
 
 
-  it('素性の確認は道具の持ち替えだけを許し、選び直しや取り消しは通さない', () => {
+  it('素性の確認は道具の持ち替えと中身の同じ選び直しだけを許し、中身の違う選び直しや取り消しは通さない', () => {
     const onChanged = vi.fn();
     const policy = { kind: 'property-command', calendar, onChanged } as const;
     expect(deferredIntentStillCurrent(before, { ...before, activeTool: TOOL_ID.EditKnife }, policy)).toBe(true);
-    expect(deferredIntentStillCurrent(before, { ...before, selection: { ...before.selection } }, policy)).toBe(false);
+    // 同じ地物の押し直し（B425）: 中身は同じで、選択の値だけが新しい。
+    expect(deferredIntentStillCurrent(before, {
+      ...before,
+      selection: { ...before.selection, vertexIds: new Set([vertex]) },
+    }, policy)).toBe(true);
+    expect(deferredIntentStillCurrent(before, {
+      ...before,
+      selection: { ...before.selection, activeFeature: asFeatureId('b') },
+    }, policy)).toBe(false);
+    expect(deferredIntentStillCurrent(before, {
+      ...before,
+      selection: { ...before.selection, vertexIds: new Set([asVertexId('w')]) },
+    }, policy)).toBe(false);
     expect(deferredIntentStillCurrent(before, { ...before, undoRedoNonce: 2 }, policy)).toBe(false);
-    expect(onChanged).toHaveBeenCalledTimes(2);
+    expect(onChanged).toHaveBeenCalledTimes(3);
   });
 
 });
