@@ -109,7 +109,7 @@ export function aggregateMoveTrial(
  * 削った形を「同じ場所で頂点を付け替えただけ」と読み、削った数から落とす。
  *
  * 優先した面の `shape` も新しくなることがある: 削った面の角が優先した面の辺の途中に乗ると、解決はその辺にも
- * 同じ頂点を入れて共有頂点にする（B198。`consistency-binding.ts` の `shareTrimmedCorners`）。輪の数と元の
+ * 同じ頂点を入れて共有頂点にする（B198。`consistency-resolution.ts` の `shareTrimmedCorners`）。輪の数と元の
  * 頂点の並びが同じで、増えた頂点がどれも元の辺の途中に乗っているだけなら、形は削られていないので数えない
  * （{@link onlyMidEdgeInsertions}）。重なりの解決で削った面の角が相手の角に揃うと、その角を使っていたほかの面情報の
  * 頂点も、同じ座標にある相手の頂点へ付け替わる（所有者の答え 2026-12-10。`applyWeldSnap`）。元の頂点が同じ座標の

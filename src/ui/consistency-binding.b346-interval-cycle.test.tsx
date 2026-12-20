@@ -25,12 +25,9 @@ import type { FeatureHistory } from '../domain/persistence/serialize';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
-import {
-  createLiveAffiliationBinding,
-  createLiveIntervalBinding,
-  previewAnchorIntervalForRoot,
-  type DomainRoot,
-} from './consistency-binding';
+import { createLiveAffiliationBinding } from './consistency-binding';
+import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
+import type { DomainRoot } from './consistency-context';
 import { featuresAt, verticesAt } from './live-lookup';
 import {
   anchorDeleteRefusalMessage,

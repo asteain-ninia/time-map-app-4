@@ -48,12 +48,8 @@ import { createVertex, createVertexStore, getVertex, type Vertex } from '../doma
 import { createVertexReuseCheck } from '../domain/vertex-reuse';
 import { participantDisplayName } from './conflict/participant-name';
 import { UI_COMMAND_LABEL } from './shell/command-result';
-import {
-  createLiveAddBinding,
-  createLiveKnifeBinding,
-  createLiveShapeEditBinding,
-  type DomainRoot,
-} from './consistency-binding';
+import { createLiveAddBinding, createLiveKnifeBinding, createLiveShapeEditBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { verticesAt } from './live-lookup';
 import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { formatTimePoint } from './timeline/time-display';

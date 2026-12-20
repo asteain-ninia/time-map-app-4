@@ -36,7 +36,8 @@ import { createShape, createTerritoryRing, RING_KIND } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 import { createVertexReuseCheck } from '../../domain/vertex-reuse';
-import { createLiveDrillBinding, createLiveShapeEditBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveDrillBinding, createLiveShapeEditBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 

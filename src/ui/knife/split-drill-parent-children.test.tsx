@@ -49,12 +49,8 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
 
-import {
-  createAnchorIntervalCommandForRoot,
-  createLiveAffiliationBinding,
-  createLiveDrillBinding,
-  createLiveKnifeBinding,
-} from '../consistency-binding';
+import { createLiveAffiliationBinding, createLiveDrillBinding, createLiveKnifeBinding } from '../consistency-binding';
+import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
 

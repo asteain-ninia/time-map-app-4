@@ -41,7 +41,7 @@ import { createSessionStore, type SessionStore } from '../state/store';
 import { DEFAULT_PROJECT_SETTINGS, type PaletteSelection } from '../state/settings';
 import type { StoreApi } from 'zustand/vanilla';
 
-import { createDeleteFeatureCommandForRoot } from '../consistency-binding';
+import { createDeleteFeatureCommandForRoot } from '../delete-feature-command';
 import { createProjectSettingsChangeCommand } from '../settings/settings-command';
 import { maybeComposeAutoRecolor } from './recolor-binding';
 

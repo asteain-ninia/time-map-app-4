@@ -22,7 +22,8 @@ import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './command-result-strings';
 
 /**
  * UI 側が `Command.label` に入れる内部の識別子の **全件**。ここが唯一の定義箇所で、
- * 確定経路（`consistency-binding.ts` の 6 つの束ね・パレット・共有解除・削除・存続期間）が
+ * 確定経路（`consistency-binding.ts` の 6 つの束ね・パレット・共有解除・削除（`delete-feature-command.ts`）・
+ * 存続期間（`consistency-interval-binding.ts`））が
  * ここから取る。**直書きしない** — 直書きすると下の写像表に載らない値が生まれ、画面に
  * 「編集」としか出なくなる（教訓 5.51 / 5.19）。
  *

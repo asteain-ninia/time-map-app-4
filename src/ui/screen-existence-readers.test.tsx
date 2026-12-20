@@ -17,7 +17,7 @@ import { getCalendar } from '../domain/time/calendar';
 import { normalize } from '../domain/time/normalized';
 import { timePointYear } from '../domain/time/time-point';
 
-import { previewAnchorIntervalForRoot } from './consistency-binding';
+import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { createLiveExistenceResolver } from './live-existence';
 import { featuresAt } from './live-lookup';
 import { anchorDeleteImpactView } from './property/AnchorList';

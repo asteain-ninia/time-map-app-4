@@ -39,7 +39,8 @@ import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
-import { createLiveAffiliationBinding, createLiveIntervalBinding, createLiveMergeBinding } from '../consistency-binding';
+import { createLiveAffiliationBinding, createLiveMergeBinding } from '../consistency-binding';
+import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 
 import { cascadedDoneStatus, cascadedImpactLines, cascadedImpactsFrom } from './end-here-impact';

@@ -24,7 +24,7 @@ import {
   clearLiveLookupCache,
   setLeafIndexEnabledForTest,
 } from './live-lookup';
-import type { DomainRoot } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../domain/consistency/index';
 import { timePointYear } from '../domain/time/time-point';

@@ -28,7 +28,8 @@ import type { DomainProject, FeatureHistory } from '../domain/persistence/index'
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { timePointYear } from '../domain/time/time-point';
 
-import { createAnchorIntervalCommandForRoot, createLiveAffiliationBinding, createLiveMergeBinding } from './consistency-binding';
+import { createLiveAffiliationBinding, createLiveMergeBinding } from './consistency-binding';
+import { createAnchorIntervalCommandForRoot } from './consistency-interval-binding';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { buildSetEndIntent, intervalRejectionMessage } from './property/index';
 

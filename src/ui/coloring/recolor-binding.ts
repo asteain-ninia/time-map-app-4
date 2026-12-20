@@ -47,7 +47,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 
 import { featuresAt, verticesAt } from '../live-lookup';
 
-/** The concrete live root the recolor is wired against (== consistency-binding's DomainRoot). */
+/** The concrete live root the recolor is wired against (== consistency-context's DomainRoot). */
 export type DomainRoot = DomainProject;
 
 /**

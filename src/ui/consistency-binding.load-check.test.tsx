@@ -69,8 +69,8 @@ import {
   createLiveMergeBinding,
   createLiveShapeEditBinding,
   createVertexDeleteBinding,
-  type DomainRoot,
 } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 

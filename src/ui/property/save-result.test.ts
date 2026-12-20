@@ -12,7 +12,8 @@ import { withAttributes, withKindLabel, type Feature } from '../../domain/featur
 import type { FeatureId } from '../../domain/ids';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';
-import { createLiveEditBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveEditBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featureByIdAt } from '../live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from '../shell/command-result';
 import { RESULT_STRINGS } from '../shell/command-result-strings';

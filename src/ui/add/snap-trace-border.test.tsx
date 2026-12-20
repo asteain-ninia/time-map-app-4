@@ -31,7 +31,8 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 import type { Camera, Viewport } from '../../render';
-import { createLiveAddBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveAddBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { DEFAULT_FILTER_STATE } from '../discovery/index';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
 

@@ -6,7 +6,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createLiveDrillBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveDrillBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { featuresAt } from '../live-lookup';
 import { PROCESS_STATUS } from '../../domain/consistency/index';

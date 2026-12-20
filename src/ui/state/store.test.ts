@@ -224,7 +224,7 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
 
   // bughunt5 HOLE-1: a SURVIVE vertex-delete reports the FEATURE as survived (the
   // deleted vertex ids are NOT in `result.deleted` — makeCommand reports deletion at
-  // feature-history level only, consistency-binding.ts). So reresolve CANNOT prune the
+  // feature-history level only, consistency-command.ts). So reresolve CANNOT prune the
   // deleted vertex id — it lingers as a ghost. This proves BOTH halves of the App's
   // reconciliation: (1) the ghost genuinely survives applyCommandResult even with the
   // feature preference, and (2) the explicit replaceVertexSelection(owner, []) the

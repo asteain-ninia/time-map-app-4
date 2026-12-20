@@ -20,7 +20,8 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createVertexReuseCheck } from '../../domain/vertex-reuse';
 
-import { createLiveKnifeBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveKnifeBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { ringHierarchyViolationsIntroduced } from '../ring-hierarchy-gate';
 

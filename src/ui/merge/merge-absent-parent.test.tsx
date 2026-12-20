@@ -32,7 +32,8 @@ import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
-import { createLiveMergeBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveMergeBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { mergeParentAbsenceNotice } from '../shell/parent-absence-notice';
 

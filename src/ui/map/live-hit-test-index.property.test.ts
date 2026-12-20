@@ -20,7 +20,7 @@ import fc from 'fast-check';
 import { liveHitTestAt, drawnAreaAt, setHitIndexEnabledForTest } from './live-hit-test';
 import type { LiveHitTestInput } from './live-hit-test';
 import { HIT_KIND, type HitResult } from '../../domain/selection';
-import type { DomainRoot } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../../domain/consistency/index';
 import { timePointYear } from '../../domain/time/time-point';

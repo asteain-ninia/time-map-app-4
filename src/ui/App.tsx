@@ -6290,14 +6290,16 @@ import {
   createLiveKnifeBinding,
   createLiveMergeBinding,
   createLiveAffiliationBinding,
-  createDeleteFeatureCommandForRoot,
+  setConsistencyProcessGate,
+} from './consistency-binding';
+import {
   previewAnchorIntervalForRoot,
   anchorIntervalRecolorTime,
   anchorIntervalUndoLabelTime,
-  createBulkKindLabelCommandForRoot,
   createLiveIntervalBinding,
-  setConsistencyProcessGate,
-} from './consistency-binding';
+} from './consistency-interval-binding';
+import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
+import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
 import type { AddIdPorts } from '../domain/add/index';
 import type { StartAddProcess } from './add/useAddTool';
 

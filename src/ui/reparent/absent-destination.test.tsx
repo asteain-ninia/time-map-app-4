@@ -48,7 +48,8 @@ import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
-import { createLiveAffiliationBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveAffiliationBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
 import { reparentCarryNotice } from './carry-notice';

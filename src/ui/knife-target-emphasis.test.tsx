@@ -47,7 +47,7 @@ import { isFeatureVisibleUnderFilter } from './map/filtered-display';
 import { createSessionStore, type SessionStore } from './state/store';
 import { EDIT_MODE } from './state/session';
 import { TOOL_ID } from './shell/tools';
-import type { DomainRoot } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 
 import { KnifeToolController, type KnifeDrawSink, type ScreenToWorld } from './knife/index';
 

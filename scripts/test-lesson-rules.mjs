@@ -189,7 +189,9 @@ export const RAW_PARENT_ID_READ_FILES = {
     '描いた地物の記録の上位領域が、どこかの年に下位領域を持つ末端地物のまま残ったかを見る（年をまたぐ問いで、記録の所属で引く）',
   'src/ui/add/snap-ports.ts':
     '当たった面を指す地物がその年に居るかを見る（その面はその年に居るので実効と同じ）。断り文の親の名前はその年で引き直し、居なければ出さない。描いた形を含む面は effectiveParentId でたどる',
-  'src/ui/consistency-binding.ts':
+  'src/ui/consistency-interval-binding.ts':
+    '存続期間の編集で、直轄領の記録の所属から、境目を足す上位領域を拾う（記録をまたいで拾う。その年に存在するかは断面で引き直す）',
+  'src/ui/consistency-overlap-detector.ts':
     '確定の前後の記録どうしの比較。下位領域を持つかを引くのはその年に居る地物だけなので、居ない親の id が集合に混じっても効かない',
   'src/ui/discovery/FeatureLedger.tsx':
     '選んだ地物の家族に親の id を足すだけ。その年に居ない親は一覧の行に無いので効かない（親子は森で引く）',
@@ -240,7 +242,9 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
   'src/domain/shape-record.ts':
     '輪を作る頂点の記録が表記まで同じかを問う。新しく傷ができた輪を、保存済みの輪の持ち越しと混ぜない（B322）',
   'src/domain/vertex.ts': '頂点の値どうしの等しさ（id と体のビット）',
-  'src/ui/consistency-binding.ts':
+  'src/ui/consistency-command.ts':
+    '確定の前後の錨で、同じ id の頂点の体の記録が変わったかを問う（取り消しの通知に、記録の変わった地物を入れる。B387）',
+  'src/ui/consistency-interval-binding.ts':
     '存続期間の編集が作る同じ id の頂点の表記の食い違いを、データ整合性チェックと同じ比べで先に見つける',
 };
 
@@ -316,7 +320,10 @@ export const RECORD_PRESENCE_READ_FILES = {
  * ファイルも落ちる。
  */
 export const RAW_RESOLVE_AT_FILES = {
-  'src/ui/consistency-binding.ts': '確定の前後の記録どうしを比べ、書く先の錨を引く（書く側）',
+  'src/ui/consistency-interval-binding.ts':
+    '存続期間の編集の前後の記録どうしを比べる（新しく効くようになった区間と、共有頂点の座標の食い違い）',
+  'src/ui/consistency-overlap-detector.ts':
+    '確定の前後の記録どうしを比べる（後の年の切れ目で、錨の変わる履歴の地物の形と所属が前の切れ目と同じか）',
   'src/ui/file-ops/FileOpsController.tsx': '保存の前の確認の文に出す名前を、その年の記録から引く（記録の食い違いを言う文）',
   'src/ui/property/PropertyPanel.tsx': '右の欄の歴史の錨の一覧で、その年に効いている錨に印を付ける（記録そのものを見せる）',
   'src/ui/property/interval-edit.ts':

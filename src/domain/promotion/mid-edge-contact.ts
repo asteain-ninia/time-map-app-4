@@ -3,7 +3,7 @@
 // T 字の頂点は目盛りへ丸めた座標なので、相手の辺から目盛りの半分ほど外れる。そのため、上位領域から下位領域の
 // ぶんを引く直轄領の作り方は、目盛りより細い重なりや隙間を抱えて面積の検算が合わず、所属変更を断る（B198）。
 // 断るときに原因を言うため（`affiliation/proposal.ts` と `materialize-over-time.ts`）と、重なりのダイアログの
-// 削りが優先した面の辺に同じ頂点を入れて共有頂点にするため（`ui/consistency-binding.ts`）に使う。辺の途中の
+// 削りが優先した面の辺に同じ頂点を入れて共有頂点にするため（`ui/consistency-resolution.ts`）に使う。辺の途中の
 // 判定は分けるの切り口と同じ 1 本（`knife/split-geometry.ts` の `liesMidEdge`。開発ガイド §5.44）。
 
 import type { WorldCoordinate } from '../coordinate';

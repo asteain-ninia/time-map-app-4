@@ -41,12 +41,8 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 
-import {
-  createLiveAddBinding,
-  createLiveAffiliationBinding,
-  createLiveEditBinding,
-  type DomainRoot,
-} from './consistency-binding';
+import { createLiveAddBinding, createLiveAffiliationBinding, createLiveEditBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 

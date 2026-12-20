@@ -24,7 +24,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
 import type { AddSnapshot } from '../../domain/add/index';
-import type { DomainRoot } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
 
 import { createSessionStore } from '../state/store';
 
