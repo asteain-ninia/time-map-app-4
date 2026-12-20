@@ -9,6 +9,7 @@
 // Invariants enforced (acceptance criterion 2):
 //   - every ring has >= 3 vertices,
 //   - no ring has a zero-length edge (post-quantization),
+//   - no ring is collinear (all vertices on one line: it bounds no area),
 //   - no ring self-intersects,
 //   - the territory→hole ring hierarchy is coherent: each polygon piece's hole
 //     rings lie inside its outer ring (the result is a flat list of outer+holes
@@ -20,6 +21,7 @@ import {
   pointInPolygon,
   POINT_LOCATION,
   ringHasZeroLengthEdge,
+  ringIsCollinear,
   ringSelfIntersects,
   ringStrictlyContains,
   segmentsIntersect,
@@ -33,6 +35,8 @@ export const INVARIANT_VIOLATION = {
   TooFewVertices: 'too-few-vertices',
   /** A ring has a zero-length edge after quantization. */
   ZeroLengthEdge: 'zero-length-edge',
+  /** Every vertex of a ring lies on one line, so the ring bounds no area (B409). */
+  CollinearRing: 'collinear-ring',
   /** A ring crosses itself (non-simple). */
   SelfIntersection: 'self-intersection',
   /** A hole ring is not contained within its polygon's outer ring. */
@@ -68,6 +72,12 @@ export interface InvariantViolation {
 function checkRing(ring: GeoRing): InvariantViolationKind | undefined {
   if (ring.length < 3) return INVARIANT_VIOLATION.TooFewVertices;
   if (ringHasZeroLengthEdge(ring)) return INVARIANT_VIOLATION.ZeroLengthEdge;
+  // Collinear before self-intersection (same order as the add gate): a ring
+  // that is collinear on the quantization grid is only approximately
+  // collinear as float64 values, so the exact-float self-intersection scan
+  // can miss its fold-back entirely (B409). ringIsCollinear compares grid
+  // integers when every vertex is on the grid.
+  if (ringIsCollinear(ring)) return INVARIANT_VIOLATION.CollinearRing;
   if (ringSelfIntersects(ring)) return INVARIANT_VIOLATION.SelfIntersection;
   return undefined;
 }

@@ -10,6 +10,7 @@ import {
   multiPolygonFromRing,
   union,
 } from './boolean-ops';
+import { INVARIANT_VIOLATION } from './invariants';
 import { POINT_LOCATION, pointInPolygon } from './predicates';
 import {
   countRings,
@@ -101,6 +102,18 @@ describe('boolean-ops: defense layer (R2, acceptance criterion 2 & 4)', () => {
       expect(r.result.every((poly) => poly.every((ring) => ring.length >= 3 || ring.length === 0)));
     } else {
       expect(r.status).toBe(BOOLEAN_OP_STATUS.Rejected);
+    }
+  });
+
+  it('rejects a result whose ring is collinear on the grid (B409)', () => {
+    // Exactly collinear on the 1e-7 grid, slightly off the line as float64:
+    // the kernel keeps the ring, so the exit gate must refuse it instead of
+    // returning an area-less piece as a valid answer.
+    const collinear = multiPolygonFromRing([c(0, 0), c(0.1, 0.3), c(0.3, 0.9)]);
+    const r = union(EMPTY_MULTI_POLYGON, collinear);
+    expect(r.status).toBe(BOOLEAN_OP_STATUS.Rejected);
+    if (r.status === BOOLEAN_OP_STATUS.Rejected) {
+      expect(r.violations.map((v) => v.kind)).toEqual([INVARIANT_VIOLATION.CollinearRing]);
     }
   });
 });
