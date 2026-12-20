@@ -20,8 +20,8 @@ import {
 } from '../../domain/affiliation/parent-carry';
 import { msgAffiliationParentCycle } from '../../domain/affiliation/messages';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
-import { featureDisplayName, type Feature } from '../../domain/feature';
-import type { FeatureId } from '../../domain/ids';
+import { visibleFeatureName, type Feature } from '../../domain/feature';
+import { idToString, type FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
@@ -80,7 +80,7 @@ export function reparentCarryNotice(
   const gaining = existingDestinationOf(destination);
   const emptied = aggregatesEmptiedByMove(features, targetIds, gaining);
   lines.push(
-    ...emptiedReturnLines(planEmptiedParents(histories, emptied, plans, destination, at, calendar), features, calendar),
+    ...emptiedReturnLines(histories, planEmptiedParents(histories, emptied, plans, destination, at, calendar), features, calendar),
   );
   return lines;
 }
@@ -104,9 +104,11 @@ export function reparentCycleNotice(
   const nameOf = (id: FeatureId): string => {
     const feature = features.find((f) => f.id === id);
     // その年の地物に居なくても、名前は記録から引いて空にしない（B432）。
-    return feature === undefined
-      ? (featureDisplayNameIn(histories, id, cycle.at, calendar) ?? String(id))
-      : featureDisplayName(feature);
+    return (
+      (feature === undefined ? null : visibleFeatureName(feature)) ??
+      featureDisplayNameIn(histories, id, cycle.at, calendar) ??
+      idToString(id)
+    );
   };
   return msgAffiliationParentCycle(formatTimePoint(cycle.at), nameOf(cycle.targetId), nameOf(destinationId));
 }
@@ -117,6 +119,7 @@ export function reparentCycleNotice(
  * 所属変更と結ぶの板が使う。
  */
 export function emptiedReturnLines(
+  histories: readonly FeatureHistory[],
   plans: readonly EmptiedParentPlan[],
   features: readonly Feature[],
   calendar: Calendar,
@@ -133,7 +136,12 @@ export function emptiedReturnLines(
       .filter((r) => compare(r.at, year, calendar) === 0)
       .map((r) => {
         const feature = features.find((f) => f.id === r.featureId);
-        return feature === undefined ? '' : featureDisplayName(feature);
+        // 確定の年の地物に居なくても、名前は記録から引いて空にしない（B432）。
+        return (
+          (feature === undefined ? null : visibleFeatureName(feature)) ??
+          featureDisplayNameIn(histories, r.featureId, year, calendar) ??
+          idToString(r.featureId)
+        );
       });
     lines.push(
       REPARENT_STRINGS.previewEmptiedReturns(names.join(REPARENT_TEXT.nameSeparator), formatTimePoint(year)),

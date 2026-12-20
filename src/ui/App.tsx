@@ -2113,6 +2113,7 @@ export function App(): JSX.Element {
     reparentCarryNoticeOf,
     reparentCycleNoticeOf,
     reusedDirectDomainNameOf,
+    recordedNameOf,
   } = useToolPreviewNotices(store, featureNameOf, calendar);
 
   /**
@@ -3119,6 +3120,7 @@ export function App(): JSX.Element {
               carryNotice={reparentCarryNoticeOf}
               cycleNotice={reparentCycleNoticeOf}
               reusedDirectDomainName={reusedDirectDomainNameOf}
+              recordedNameOf={recordedNameOf}
             />
             {/* U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) controller,
                 bound to the SAME store. Selecting 編集モード→穴・飛び地 arms a session; the

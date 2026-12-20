@@ -9,7 +9,7 @@ import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { idToString, type FeatureId, type VertexId } from '../ids';
-import { FEATURE_KIND, featureDisplayName, pruneVertexStore, type Feature } from '../feature';
+import { FEATURE_KIND, pruneVertexStore, visibleFeatureName, type Feature } from '../feature';
 import { createVertexStore, type Vertex } from '../vertex';
 import type { EditProposal } from '../consistency/types';
 import { MSG_MERGE_OPERATION_NAME } from '../merge/messages';
@@ -470,9 +470,9 @@ function refuseMergeParentCycle(
 ): never {
   throw new MergeParentCycleError(
     destinationId,
-    parent === undefined
-      ? (featureDisplayNameIn(histories, destinationId, cycleAt, calendar) ?? idToString(destinationId))
-      : featureDisplayName(parent),
+    (parent === undefined ? null : visibleFeatureName(parent)) ??
+      featureDisplayNameIn(histories, destinationId, cycleAt, calendar) ??
+      idToString(destinationId),
     cycleAt,
   );
 }

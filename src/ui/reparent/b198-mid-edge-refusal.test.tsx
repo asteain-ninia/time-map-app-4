@@ -203,15 +203,24 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
       const { kingdom, province } = tShape(t, false, '');
       const result = reparent(project([history('K', [{ year: 1000, face: kingdom }]), history('C1', [{ year: 1000, face: province }])]), 1000);
       const refusal = refusalOf(result);
-      if (refusal === null) continue;
+      if (refusal === null) {
+        // B409 で集合演算の出口が面積の無い細片を捨てるようになり、確定の
+        // 作り替えで面積が合わずに止まっていた形は、直轄領が正しく作れて
+        // 確定するようになった。確定した状態に不整合が無いことを固定する。
+        if (!('proposalRefused' in result) && result.status === PROCESS_STATUS.Committed) {
+          expect(checkConsistency(result.state, calendar).inconsistencies).toEqual([]);
+        }
+        continue;
+      }
       refusals.push(refusal);
       stages.add(refusalStageOf(result));
     }
-    // 直す前の文（面積が合わない、だけを言う）にはならない。提案の検算は通っても、確定の作り替えがその年で止まる
-    // 形がある（この見本は両方の段で断る）。どちらの段で断っても、確定の年は画面に出ている年なので、年を言わず
-    // 「○年へ行って」とも言わない（B198 の (2)）。
+    // 直す前の文（面積が合わない、だけを言う）にはならない。断るのは提案の
+    // 段だけになった（確定の段は B409 の出口の直しで通るようになった）。
+    // 確定の年は画面に出ている年なので、年を言わず「○年へ行って」とも
+    // 言わない（B198 の (2)）。
     expect(refusals.length).toBeGreaterThan(0);
-    expect(stages).toEqual(new Set(['proposal', 'commit']));
+    expect(stages).toEqual(new Set(['proposal']));
     expect(new Set(refusals)).toEqual(new Set([msgAffiliationMidEdgeVertex('東州', '王国')]));
     expect(refusals).not.toContain(MSG_AFFILIATION_REMAINDER_MISMATCH);
 
@@ -267,7 +276,8 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
       refusals.push(refusal);
       stages.add(refusalStageOf(result));
     }
-    expect(stages).toEqual(new Set(['proposal', 'commit']));
+    // B409 の出口の直しで、断るのは提案の段だけになった（上の見本と同じ）。
+    expect(stages).toEqual(new Set(['proposal']));
     expect(new Set(refusals)).toEqual(new Set([msgAffiliationMidEdgeVertex('東州', '王国')]));
   });
 

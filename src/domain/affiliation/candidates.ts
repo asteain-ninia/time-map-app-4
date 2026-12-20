@@ -74,7 +74,7 @@ function illegal(reason: AffiliationRejectKind): LegalityVerdict {
  * ので、存在期間の両立は別に判定しない (飾りの開始年／終了年は読まない)。
  *
  * 判定順 (FR-48):
- *   1. 同一地物 / 候補不在 → SameFeature。
+ *   1. 同一地物 → SameFeature。候補不在 → ParentMissing。対象不在 → TargetMissing。
  *   2. 候補が対象の下位領域 (循環安全に列挙) → Cycle。対象の上位領域は除外しない
  *      (直轄化のため候補に含む＝教訓 5.25)。
  *

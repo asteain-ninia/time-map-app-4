@@ -11,8 +11,8 @@ import type { TimePoint } from '../time/time-point';
 import { idToString, type FeatureId } from '../ids';
 import {
   FEATURE_KIND,
-  featureDisplayName,
   isDirectDomainLeaf,
+  visibleFeatureName,
   type Feature,
   type LeafFeature,
 } from '../feature';
@@ -43,7 +43,7 @@ import {
 } from '../affiliation/parent-carry';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { collectRawIds } from '../promotion/materialize-over-time';
-import { featureRecordAtIn } from './containing-history';
+import { featureDisplayNameIn, featureRecordAtIn } from './containing-history';
 import { releaseMovedDirectDomains } from '../promotion/direct-domain-follow';
 import { anchorFor, withHistories, rewriteFeatureSnapshotAtTime } from './anchor-write';
 import { cutEmptiedParents, materializeDestinationDirectDomain } from './parent-settle';
@@ -126,12 +126,19 @@ function refuseParentCycle(
 ): void {
   const destinationId = existingDestinationOf(destination);
   if (destinationId === undefined) return;
+  const cycle = firstParentCycle(plans);
+  if (cycle === null) return;
   const named = (id: FeatureId): { readonly id: FeatureId; readonly name: string } => {
     const feature = featureRecordAtIn(histories, id, anchorTime, calendar);
-    return { id, name: feature === undefined ? idToString(id) : featureDisplayName(feature) };
+    // 確定の年の記録に名前が無くても、名前は記録から引いて id に落とさない（B432）。
+    // 予告（`carry-notice.ts`）と同じく、輪になる年の名前を引く。
+    const name =
+      (feature === undefined ? null : visibleFeatureName(feature)) ??
+      featureDisplayNameIn(histories, id, cycle.at, calendar) ??
+      idToString(id);
+    return { id, name };
   };
-  const cycle = firstParentCycle(plans);
-  if (cycle !== null) throw new AffiliationParentCycleError(named(cycle.targetId), named(destinationId), cycle.at);
+  throw new AffiliationParentCycleError(named(cycle.targetId), named(destinationId), cycle.at);
 }
 
 /**

@@ -13,6 +13,7 @@ import {
   ringSelfCrossingCount,
   ringSelfIntersects,
   ringZeroLengthEdgeCount,
+  ringLiesWithinRing,
   ringStrictlyContains,
   segmentsIntersect,
 } from './predicates';
@@ -364,6 +365,30 @@ describe('ringStrictlyContains (boundary-robust nesting — U06 holes / U26 re-p
     ];
     const straddling = rect(10, 9, 6, 2); // crosses the notch mouth into empty space
     expect(ringStrictlyContains(notched, straddling)).toBe(false);
+  });
+});
+
+describe('ringLiesWithinRing（面積の無い輪が外周の中に居るか、B409）', () => {
+  it('外周の境界上に乗る一直線の輪は、中に居ると読む', () => {
+    // ringStrictlyContains は実のある内側が無いので偽だが、面積の無い穴を
+    // 捨ててよいかの判定では「はみ出していない」ことが要る。
+    const onBoundary = [c(0, 4), c(0, 8), c(0, 12)];
+    expect(ringLiesWithinRing(rect(0, 0, 20, 20), onBoundary)).toBe(true);
+    expect(ringStrictlyContains(rect(0, 0, 20, 20), onBoundary)).toBe(false);
+  });
+
+  it('凹んだ外周の切り欠きをまたぐ一直線の輪は、中に居ないと読む', () => {
+    // 頂点も辺の中点も全部内側だが、辺の途中が切り欠き（2 < x < 3）の外を
+    // 通る。頂点と中点だけを見る判定では見落とす形。
+    const notched = [
+      c(0, 0), c(10, 0), c(10, 10), c(3, 10), c(3, 2), c(2, 2), c(2, 10), c(0, 10),
+    ];
+    const straddling = [c(1, 5), c(6, 5), c(9, 5)];
+    expect(ringLiesWithinRing(notched, straddling)).toBe(false);
+  });
+
+  it('外周の外に離れた輪は、中に居ないと読む', () => {
+    expect(ringLiesWithinRing(rect(0, 0, 10, 10), [c(20, 20), c(21, 23), c(23, 29)])).toBe(false);
   });
 });
 

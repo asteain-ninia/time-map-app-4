@@ -34,12 +34,13 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import {
   featureDisplayName,
+  visibleFeatureName,
   FEATURE_KIND,
   pruneVertexStore,
   type Feature,
   type LeafFeature,
 } from '../feature';
-import type { AnchorId, FeatureId } from '../ids';
+import { idToString, type AnchorId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { directDomainToReuse, splitHistoryAt, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
 import { featureDisplayNameIn, featureRecordAtIn } from '../editing/containing-history';
@@ -300,9 +301,9 @@ export function settleLeafParentsAfterIntervalEdit(
         parentId,
         // その年に上位領域の自分の記録が無くても、名前は記録から引く（B432）。
         parentName:
-          record === undefined
-            ? (featureDisplayNameIn(histories, parentId, at, calendar) ?? String(parentId))
-            : featureDisplayName(record),
+          (record === undefined ? null : visibleFeatureName(record)) ??
+          featureDisplayNameIn(histories, parentId, at, calendar) ??
+          idToString(parentId),
       },
     };
   }

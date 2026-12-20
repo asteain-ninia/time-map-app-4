@@ -38,7 +38,7 @@ import {
 } from '../../domain/affiliation/index';
 import { aggregatesAlreadyEmpty, aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
 import { carryDestinationOfDecision, type CarryDestination } from '../../domain/affiliation/parent-carry';
-import { featureDisplayName, isDirectDomainLeaf, type Feature } from '../../domain/feature';
+import { featureDisplayName, isDirectDomainLeaf, visibleFeatureName, type Feature } from '../../domain/feature';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { absentAggregates } from '../../domain/hierarchy/existence';
 import { buildForest, directChildIds, walkToRoot } from '../../domain/hierarchy/forest';
@@ -130,6 +130,11 @@ export interface ReparentOptionsDialogProps {
     ownerId: FeatureId,
     targetIds: readonly FeatureId[],
   ) => string | undefined;
+  /**
+   * その年の候補に居ない地物の名前を記録から引く（B432。予告が空の名前へ落ちないため。
+   * ホストが根から作って渡す。板は根を持たない）。
+   */
+  readonly recordedNameOf?: (featureId: FeatureId) => string | undefined;
 }
 
 /** 存在しない集約地物が無いときの、共有の空配列（同一性を保つ）。 */
@@ -183,13 +188,15 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const candidateFeatures = useMemo(() => destinationCandidateFeatures(features, absent), [features, absent]);
   const absentIds = useMemo<ReadonlySet<FeatureId>>(() => new Set(absent.map((f) => f.id)), [absent]);
 
+  const recordedNameOf = props.recordedNameOf;
   const nameOf = useCallback(
     (featureId: FeatureId | null): string | null => {
       if (featureId === null) return null;
       const f = candidateFeatures.find((x) => x.id === featureId);
-      return f === undefined ? null : featureDisplayName(f);
+      // 候補に居なくても、名前は記録から引いて空にしない（B432）。
+      return (f === undefined ? null : visibleFeatureName(f)) ?? recordedNameOf?.(featureId) ?? null;
     },
-    [candidateFeatures],
+    [candidateFeatures, recordedNameOf],
   );
 
   /** いま選んでいる決定（3 択 → `ParentDecision`）。不足があれば null。 */

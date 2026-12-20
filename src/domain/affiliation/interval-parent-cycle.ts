@@ -22,7 +22,8 @@
 // 判定は所属変更の引き継ぎ・結合の確定と同じ `firstTimeUnder` の 1 本（教訓 §5.44）。純粋。
 
 import { effectiveEnd } from '../anchor-series';
-import { featureDisplayName } from '../feature';
+import { visibleFeatureName } from '../feature';
+import { idToString } from '../ids';
 import { existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -91,9 +92,9 @@ export function parentCycleByIntervalEdit(
       // 名前を空にしない。所有者が付けた名前をほかの年の記録から引く（B432）。
       const parent = featureRecordAtIn(after, parentId, at, calendar);
       const parentName =
-        parent === undefined
-          ? (featureDisplayNameIn(after, parentId, at, calendar) ?? String(parentId))
-          : featureDisplayName(parent);
+        (parent === undefined ? null : visibleFeatureName(parent)) ??
+        featureDisplayNameIn(after, parentId, at, calendar) ??
+        idToString(parentId);
       return { at, parentId, parentName };
     }
   }

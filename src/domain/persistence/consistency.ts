@@ -72,6 +72,7 @@ import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../
 import { quantizedEqual } from '../geometry/index';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { guestIdsOf, isOrphanHistory } from '../affiliation/own-series';
+import { featureDisplayNameIn } from '../editing/containing-history';
 import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
 import { detectUnsharedSeams, UNSHARED_SEAM_DETAIL } from './consistency-seams';
 
@@ -423,15 +424,16 @@ export function neverExistingRecords(
   return out;
 }
 
-/** 地物 `id` の名前（最初に見つかった記録のもの）。 */
-function recordedNameOf(histories: readonly FeatureHistory[], id: FeatureId): string {
-  for (const h of histories) {
-    for (const e of h.series.entries) {
-      const f = e.anchor.snapshot.features.find((x) => x.id === id);
-      if (f !== undefined) return f.attributes.name;
-    }
-  }
-  return idToString(id);
+/**
+ * 地物 `id` の名前。記録から引く順は {@link featureDisplayNameIn} の 1 本（名前のある記録のうち
+ * 最も新しいもの。改名があれば改名後の名前で呼ぶ）。名前のある記録が無ければ id。
+ */
+function recordedNameOf(
+  histories: readonly FeatureHistory[],
+  id: FeatureId,
+  calendar: Calendar,
+): string {
+  return featureDisplayNameIn(histories, id, undefined, calendar) ?? idToString(id);
 }
 
 /** {@link neverExistingRecords} を報告の行にする（年を持たない）。 */
@@ -443,7 +445,7 @@ function detectNeverExisting(
   return neverExistingRecords(histories, calendar, everPresent).map((r) => ({
     kind: r.detail === NEVER_EXISTS_DETAIL.Aggregate ? INCONSISTENCY.ShapePreservation : INCONSISTENCY.TreeTopology,
     featureIds: [r.featureId],
-    featureNames: [recordedNameOf(histories, r.featureId)],
+    featureNames: [recordedNameOf(histories, r.featureId, calendar)],
     detail: r.detail,
   }));
 }

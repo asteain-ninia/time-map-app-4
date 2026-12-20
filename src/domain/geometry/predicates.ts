@@ -573,15 +573,30 @@ export function ringZeroLengthEdgeCount(ring: GeoRing): number {
  */
 export function ringStrictlyContains(outer: GeoRing, inner: GeoRing): boolean {
   if (inner.length < 3 || outer.length < 3) return false;
+  if (!ringLiesWithinRing(outer, inner)) return false;
+  // (3) The inner ring must have real interior inside the outer ring.
+  return innerHasInteriorInsideOuter(inner, [outer]);
+}
+
+/**
+ * True iff no part of `inner`'s boundary runs strictly outside `outer` —
+ * conditions (1) and (2) of {@link ringStrictlyContains} without (3), so a
+ * ring with no interior at all (collinear, or lying along the outer boundary)
+ * still counts as lying within. The boolean-op exit uses this to tell an
+ * area-less hole inside its outer ring (safe to drop, B409) from a stray hole
+ * outside it (a defect to report, not to drop).
+ */
+export function ringLiesWithinRing(outer: GeoRing, inner: GeoRing): boolean {
+  if (outer.length < 3) return false;
   const outerPoly: GeoPolygon = [outer];
   // (1) No inner vertex may be strictly outside the outer ring.
   for (const v of inner) {
     if (pointInPolygon(v, outerPoly) === POINT_LOCATION.Outside) return false;
   }
-  // (2) No stretch of any inner edge may run outside the outer ring.
-  if (innerEdgeExitsOuter(inner, outer, outerPoly)) return false;
-  // (3) The inner ring must have real interior inside the outer ring.
-  return innerHasInteriorInsideOuter(inner, outerPoly);
+  // (2) No stretch of any inner edge may run outside the outer ring. Vertex
+  // and midpoint probes alone miss an edge that crosses a concave notch
+  // between probes, so this splits edges where they meet the outer ring.
+  return !innerEdgeExitsOuter(inner, outer, outerPoly);
 }
 
 /**

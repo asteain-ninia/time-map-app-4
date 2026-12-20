@@ -647,3 +647,17 @@ describe('ReparentOptionsDialog — その年に存在しない上位領域（B1
     );
   });
 });
+
+// B432: その年の候補に居ない行き先でも、予告の名前を空にしない（記録から引く）。
+describe('ReparentOptionsDialog — 候補に居ない行き先の名前（B432）', () => {
+  it('選べない理由の文に、記録から引いた名前が出る', () => {
+    mount({
+      initialParentId: asFeatureId('gone'),
+      eligibility: () => 'その年には居ません',
+      recordedNameOf: (id) => (id === asFeatureId('gone') ? '記録の名' : undefined),
+    });
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('記録の名');
+    expect(text).not.toContain('「」');
+  });
+});

@@ -20,6 +20,7 @@ import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
 import { mergeLaterAnchorLines } from './merge/merge-later-anchors-notice';
 import { reparentCarryNotice, reparentCycleNotice } from './reparent/carry-notice';
+import { featureDisplayNameIn } from '../domain/editing/containing-history';
 
 export interface ToolPreviewNotices {
   readonly parentAbsenceNoticeOf: (parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null;
@@ -45,6 +46,8 @@ export interface ToolPreviewNotices {
     features: readonly Feature[],
   ) => string | null;
   readonly reusedDirectDomainNameOf: (ownerId: FeatureId, targetIds: readonly FeatureId[]) => string | undefined;
+  /** その年に居ない地物の名前を記録から引く（B432。所属変更の板の予告が空の名前へ落ちないため）。 */
+  readonly recordedNameOf: (featureId: FeatureId) => string | undefined;
 }
 
 export function useToolPreviewNotices(
@@ -62,7 +65,7 @@ export function useToolPreviewNotices(
       // 行き先がその年に存在しない集約地物（行き先の候補には出る）なら、名前はその年の記録から引く。
       const name =
         featureNameOf(parentId) ??
-        recordedFeaturesAt(s.domain, s.currentTime).find((f) => f.id === parentId)?.attributes.name ??
+        featureDisplayNameIn(s.domain.histories, parentId, s.currentTime, calendar) ??
         '';
       return notice(
         s.domain.histories,
@@ -194,6 +197,14 @@ export function useToolPreviewNotices(
     },
     [store, calendar],
   );
+  /** その年に居ない地物の名前を、記録から引く決まりの 1 本で引く（B432）。 */
+  const recordedNameOf = useCallback(
+    (featureId: FeatureId): string | undefined => {
+      const s = store.getState();
+      return featureDisplayNameIn(s.domain.histories, featureId, s.currentTime, calendar);
+    },
+    [store, calendar],
+  );
   return {
     parentAbsenceNoticeOf,
     mergeParentAbsenceNoticeOf,
@@ -203,5 +214,6 @@ export function useToolPreviewNotices(
     reparentCarryNoticeOf,
     reparentCycleNoticeOf,
     reusedDirectDomainNameOf,
+    recordedNameOf,
   };
 }
