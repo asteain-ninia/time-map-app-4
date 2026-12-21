@@ -506,8 +506,9 @@ interface IntervalVertexDivergence {
   /** 利用者が存続期間を変えた地物の名前。 */
   readonly featureName: string;
   /**
-   * 食い違う頂点を引いている、存続期間を変えた側の地物が別の地物なら、その名前（集約地物を延ばして、その
-   * 下位領域の頂点が食い違う形。B131 の審査 5）。同じ地物なら `null`。
+   * 食い違う頂点を引いている地物が、存続期間を変えた地物の子孫なら、その名前（集約地物を延ばして、その
+   * 下位領域の頂点が食い違う形。B131 の審査 5）。子孫でなければ `null`（同じ上位領域の直轄領などは
+   * 「下位領域」と呼ばず、相手として言う。B419）。
    */
   readonly partName: string | null;
   /** 同じ頂点を別の座標で持っている側の地物の名前。 */
@@ -524,6 +525,23 @@ type AnchorSnapshotOf = Anchor['snapshot'];
 /** `id` の頂点を引いている地物（引いている地物が無ければ先頭の地物）。 */
 function citingFeature(snapshot: AnchorSnapshotOf, id: VertexId): Feature | undefined {
   return snapshot.features.find((f) => referencedVertexIds(f).includes(id)) ?? snapshot.features[0];
+}
+
+/** `at` の断面で `feature` が `ancestorId` の子孫か（親をたどる。輪があっても止まる）。 */
+function isDescendantAt(
+  result: DomainRoot,
+  at: TimePoint,
+  feature: Feature,
+  ancestorId: FeatureId,
+): boolean {
+  const seen = new Set<FeatureId>([feature.id]);
+  let parentId = feature.parentId;
+  while (parentId !== undefined && !seen.has(parentId)) {
+    if (parentId === ancestorId) return true;
+    seen.add(parentId);
+    parentId = featureByIdAt(result, at, parentId)?.parentId;
+  }
+  return false;
 }
 
 /** `at` に効いている `histories` の錨のうち、持ち主がその年に存在する（`existingOwners`）どれか 2 つが、`id` の頂点を別の座標で持っているか。 */
@@ -714,15 +732,23 @@ function vertexDivergencesIntroduced(
         for (const id of ids) {
           if (divergesAt(relevant.committed, at, id, existingCommittedOwners)) continue;
           const part = citingFeature(mine, id);
+          const peerFeature = citingFeature(other, id);
           const subject = featureByIdAt(result, at, subjectId);
           const subjectName = subject?.attributes.name ?? part?.attributes.name ?? '';
+          // 「下位領域」と呼ぶのは、頂点を引いている地物が編集した地物の子孫で、相手が編集した
+          // 地物自身でないときだけ（B419）。相手が編集した地物自身の組（例: 同じ上位領域の直轄領と
+          // 食い違う形）では、頂点を引いている地物を相手として言い、編集した地物自身を相手にしない。
+          const partIsDescendant =
+            part !== undefined && part.id !== subjectId && isDescendantAt(result, at, part, subjectId);
+          const swapPair =
+            peerFeature?.id === subjectId && part !== undefined && part.id !== subjectId;
           return [
             {
               kind: INTERVAL_VERTEX_DIVERGENCE,
               vertexId: id,
               featureName: subjectName,
-              partName: part === undefined || part.id === subjectId ? null : part.attributes.name,
-              otherName: citingFeature(other, id)?.attributes.name ?? '',
+              partName: partIsDescendant && !swapPair ? part.attributes.name : null,
+              otherName: (swapPair ? part : peerFeature)?.attributes.name ?? '',
               at,
             },
           ];
