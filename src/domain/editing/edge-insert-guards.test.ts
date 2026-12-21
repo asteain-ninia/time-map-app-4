@@ -157,8 +157,32 @@ describe('過去に動かした頂点（B357 の前者）: 動いた後の年の
     history('Q', [{ year: 0, vertices: [v('q0', 10, 2), ...Q_REST] }, { year: 2000, vertices: [Q_MOVED, ...Q_REST] }], Q),
   ];
 
-  it('前の守り（後の年に別の体を持つか）は、前の錨の体も読んで「動く」と答える', () => {
-    expect(vertexMovesFrom(histories, Q_MOVED, timePointYear(2500), CAL)).toBe(true);
+  it('前の守り（後の年に別の体を持つか）は、取って代わられた前の錨の体を読まず「動かない」と答える', () => {
+    expect(vertexMovesFrom(histories, Q_MOVED, timePointYear(2500), CAL)).toBe(false);
+  });
+
+  it('動く前の年から問えば、後の錨の別の体を見て「動く」と答える', () => {
+    expect(vertexMovesFrom(histories, v('q0', 10, 2), timePointYear(1000), CAL)).toBe(true);
+  });
+
+  it('ほかの系列で取って代わられた錨にだけ別の体があっても「動かない」と答える', () => {
+    const R = leaf('R', ['r0', 'r1', 'r2', 'r3']);
+    const R_REST = [v('r0', 30, 2), v('r1', 40, 2), v('r2', 40, 8), v('r3', 30, 8)];
+    const withR = [
+      ...histories,
+      history('R', [{ year: 0, vertices: [v('q0', 10, 2), ...R_REST] }, { year: 2000, vertices: [Q_MOVED, ...R_REST] }], R),
+    ];
+    expect(vertexMovesFrom(withR, Q_MOVED, timePointYear(2500), CAL)).toBe(false);
+  });
+
+  it('ほかの系列の、その年に効いている錨に別の体があれば「動く」と答える', () => {
+    const R = leaf('R', ['r0', 'r1', 'r2', 'r3']);
+    const R_REST = [v('r0', 30, 2), v('r1', 40, 2), v('r2', 40, 8), v('r3', 30, 8)];
+    const withR = [
+      ...histories,
+      history('R', [{ year: 0, vertices: [Q_MOVED, ...R_REST] }, { year: 2000, vertices: [v('q0', 10, 2), ...R_REST] }], R),
+    ];
+    expect(vertexMovesFrom(withR, Q_MOVED, timePointYear(2500), CAL)).toBe(true);
   });
 
   it('入れる処理は、q0 を (10,2) で持つ Q の 0 年の錨と年が重なる P の 0 年の錨には入れず、2000 年の錨に入れる。食い違いは出ない', () => {
