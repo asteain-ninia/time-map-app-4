@@ -100,7 +100,6 @@ const conflictsPending: ProcessResult<S> = {
 
 const ATTRS = createBasicAttributes('target', 0, 100);
 const COLOR = createColorInfo(true, '#fff', '#0f0', '#000');
-const DEFAULT_COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYearMonthDay(1000, 1, 1);
 
 const TARGET_ID = asFeatureId('leaf');
@@ -236,7 +235,6 @@ function mountKnife(
         screenToWorld={screenToWorld}
         featureAtPoint={featureAtPoint}
         drawSink={drawSink}
-        defaultColor={DEFAULT_COLOR}
         // 確定を 1 コマ遅らせる口は **同期の実装**を差し込む（増分 7 の中身 9 の作法）。
         // 実機は rAF → setTimeout で遅らせるが、検査で押すのは「確定が通るか」なので同期で走らせる。
         commitScheduler={
@@ -1178,7 +1176,6 @@ describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store ca
           screenToWorld={screenToWorld}
           featureAtPoint={featureAtPoint}
           drawSink={drawSink}
-          defaultColor={DEFAULT_COLOR}
         />
       </>,
     );
@@ -1304,7 +1301,6 @@ describe('KnifeToolController — a wheel-notch zoom change does NOT re-render o
           screenToWorld={screenToWorld}
           featureAtPoint={featureAtPoint}
               drawSink={drawSink}
-          defaultColor={DEFAULT_COLOR}
         />
       </>,
     );

@@ -127,11 +127,6 @@ import './survey/survey.css';
 import { HelpToolsController } from './help-tools/index';
 import { buildMarkedHighlight } from '../render/reaffiliation-batch';
 import {
-  createColorInfo,
-  withFillOpacity,
-  DEFAULT_NEW_FEATURE_FILL_OPACITY,
-} from '../domain/attributes';
-import {
   ConflictResolutionModal,
   type ApplyResolutions,
 } from './conflict/index';
@@ -476,8 +471,6 @@ export function App(): JSX.Element {
     return uninstall;
   }, [logger, store]);
 
-  useAppE2eHarness(store);
-
   // Window-close interception (FR-107 終了確認ガード): the controller registers the
   // quit guard; the host stores it so the shell-side close event can await it.
   const quitGuardRef = useRef<(() => Promise<boolean>) | null>(null);
@@ -723,6 +716,8 @@ export function App(): JSX.Element {
   const statusMessageStoreRef = useRef<StatusMessageStore | null>(null);
   statusMessageStoreRef.current ??= new StatusMessageStore();
   const statusMessageStore = statusMessageStoreRef.current;
+  // E2E 専用の合成データ投入口。状態行を消してから反映するため、状態行の置き場と一緒に渡す（B223）。
+  useAppE2eHarness(store, statusMessageStore);
   // 読むだけで止めた編集の打鍵の断り（B407 の残り）。元に戻す・この年に錨を作るは
   // それぞれの文を持つので、文を持たない Delete・F2・Shift+F がこの共通の文を使う。
   // 止めた打鍵は何も変えていないので、直前の結果のボタンは残す。
@@ -3127,7 +3122,6 @@ export function App(): JSX.Element {
               drawSink={knifeDrawSink}
               mapCameraInput={mapCameraInput}
               addDraft={addDraftStore}
-              defaultColor={KNIFE_DEFAULT_COLOR}
               onCommitted={onKnifeCommitted}
               onConflicts={onKnifeConflicts}
               onDrawingChange={onKnifeDrawingChange}
@@ -3269,7 +3263,6 @@ export function App(): JSX.Element {
               drawSink={drillDrawSink}
               mapCameraInput={mapCameraInput}
               addDraft={addDraftStore}
-              defaultColor={KNIFE_DEFAULT_COLOR}
               onCommitted={onDrillCommitted}
               onConflicts={onDrillConflicts}
               onDrawingChange={onDrillDrawingChange}
@@ -3539,15 +3532,6 @@ export function App(): JSX.Element {
     </ErrorBoundary>
   );
 }
-
-/** A sensible default color for a non-inherited split feature (FR-97 auto-color on). */
-// HB3-13: a knife-split's non-inherited piece is a NEW feature, so it gets the same
-// translucent default fill (0.7) as a freshly-added feature (単一真実源の既定値).
-const KNIFE_DEFAULT_COLOR = withFillOpacity(
-  createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1'),
-  DEFAULT_NEW_FEATURE_FILL_OPACITY,
-);
-
 
 interface DeleteToolResult {
   readonly targetId: FeatureId;

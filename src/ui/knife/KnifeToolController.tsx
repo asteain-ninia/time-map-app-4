@@ -32,7 +32,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import type { ColorInfo } from '../../domain/attributes';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
@@ -212,16 +211,6 @@ export interface KnifeToolControllerProps<S> {
    * `AddDraftForm` を一緒に載せる形にしてある）。
    */
   readonly addDraft?: AddDraftStore | undefined;
-  /**
-   * A sensible color for the非継承側 new feature when the form omits it (FR-97).
-   *
-   * **いまは誰も読んでいない**（司令塔の決定 (5)）。地図の板だったころから
-   * `NonInheritedForm` はこの値を受け取るだけで使っておらず、色は右パネルの
-   * `AddPropertyForm` が自分の既定（`DEFAULT_NEW_FEATURE_FILL_OPACITY` を掛けた
-   * 1 本）を入れている。合成ルートと単体テストが渡している口なので**型としては残す**が、
-   * 外すなら合成ルート側の 2 行と一緒に消す仕事である（司令塔へ申し送り）。
-   */
-  readonly defaultColor: ColorInfo;
   /** Provisional draw style override. */
   readonly style?: KnifeStyle | undefined;
 }

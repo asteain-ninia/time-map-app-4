@@ -94,7 +94,6 @@ const conflictsPending: ProcessResult<S> = {
 
 const ATTRS = createBasicAttributes('target', 0, 100);
 const COLOR = createColorInfo(true, '#fff', '#0f0', '#000');
-const DEFAULT_COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
 const TARGET_ID = asFeatureId('leaf');
 const GONE_ID = asFeatureId('gone');
@@ -218,7 +217,6 @@ function mountDrill(
         screenToWorld={screenToWorld}
         featureAtPoint={featureAtPoint}
         drawSink={drawSink}
-        defaultColor={DEFAULT_COLOR}
       />
     </>,
   );

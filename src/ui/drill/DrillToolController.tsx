@@ -30,7 +30,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 
-import type { ColorInfo } from '../../domain/attributes';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
@@ -175,15 +174,6 @@ export interface DrillToolControllerProps<S> {
    * `AddDraftForm` を一緒に載せる形にしてある）。
    */
   readonly addDraft?: AddDraftStore | undefined;
-  /**
-   * A sensible color for the new feature when the form omits it (FR-97).
-   *
-   * **いまは誰も読んでいない**（司令塔の決定 (5)）。地図の板だったころから
-   * `NewFeatureForm` はこの値を受け取るだけで使っておらず、色は右パネルの
-   * `AddPropertyForm` が自分の既定を入れている。合成ルートと単体テストが渡している口
-   * なので**型としては残す**が、外すなら合成ルート側と一緒に消す仕事である（申し送り）。
-   */
-  readonly defaultColor: ColorInfo;
   /** Provisional draw style override. */
   readonly style?: DrillStyle | undefined;
 }

@@ -374,7 +374,6 @@ function mountKnifeOver(root: DomainRoot): Harness {
       featureAtPoint={ports.featureAtPoint}
       resolveLeafShape={resolveLeafShape}
       drawSink={drawSink}
-      defaultColor={COLOR}
     />,
   );
 
