@@ -592,9 +592,9 @@ export function createdAggregateEndsAt(
 
 /** 親が居なくなる年と、再び現れる年（{@link upcomingParentAbsence}）。 */
 export interface ParentAbsence {
-  /** 親が居なくなる最初の年（その年から、移した地物は最上位になる）。 */
+  /** 親が居なくなる最初の年（その年もこの親を指す地物は、最上位と読む）。 */
   readonly from: TimePoint;
-  /** 親が再び現れる年（その年から元の所属に戻る）。再び現れないなら null。 */
+  /** 親が再び現れる年（その年もこの親を指す地物は、その下位領域と読む）。再び現れないなら null。 */
   readonly reappearsAt: TimePoint | null;
 }
 

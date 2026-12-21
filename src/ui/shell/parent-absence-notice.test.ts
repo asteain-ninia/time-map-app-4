@@ -14,7 +14,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { PARENT_ABSENCE_STRINGS } from '../strings';
 
-import { parentAbsenceNotice } from './parent-absence-notice';
+import { mergeParentAbsenceNotice, parentAbsenceNotice } from './parent-absence-notice';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -46,9 +46,9 @@ function histories(spans: readonly (readonly [number, number | null])[]): readon
 const at = timePointYear(3500);
 
 describe('parentAbsenceNotice', () => {
-  it('後の年に終わる親: 終わる年と、その年から最上位になることを言う', () => {
+  it('後の年に終わる親: 終わる年と、その年も親を指す地物が最上位になることを言う', () => {
     const text = parentAbsenceNotice(histories([[3400, 3600]]), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar);
-    expect(text).toBe(PARENT_ABSENCE_STRINGS.parentEnds('北州', '3600年', null, true));
+    expect(text).toBe(PARENT_ABSENCE_STRINGS.parentEnds('北州', '3600年', null));
     expect(text).toContain('「北州」');
     expect(text).toContain('その年もこの上位領域を指す地物は、最上位になります');
     expect(text).not.toContain('再び現れ');
@@ -63,5 +63,13 @@ describe('parentAbsenceNotice', () => {
   it('ずっと居る親は null。名前が空なら「名前のない上位領域」', () => {
     expect(parentAbsenceNotice(histories([[3400, null]]), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar)).toBeNull();
     expect(parentAbsenceNotice(histories([[3400, 3600]]), asFeatureId('P'), '', at, [asFeatureId('A')], calendar)).toContain('名前のない上位領域は');
+  });
+});
+
+describe('mergeParentAbsenceNotice', () => {
+  it('所属変更と同じく、親を指す地物に限って最上位になると言う（B395）', () => {
+    const text = mergeParentAbsenceNotice(histories([[3400, 3600]]), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar);
+    expect(text).toContain('その年もこの上位領域を指す地物は、最上位になります');
+    expect(text).not.toContain('その年から最上位になります');
   });
 });
