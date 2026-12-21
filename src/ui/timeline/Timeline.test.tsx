@@ -496,7 +496,7 @@ describe('U-8 / HB-13 — ±1 の送りと再生の文字と読み上げ名は�
 
 describe('B404 — 時間軸スライダーの打鍵', () => {
   function slider(): HTMLInputElement {
-    return screen.getByLabelText('時間軸スライダー') as HTMLInputElement;
+    return screen.getByLabelText(RAIL_STRINGS.sliderLabel) as HTMLInputElement;
   }
 
   it('大域の打鍵を通す名乗りを持つ（押した直後も Ctrl+Z・年送りが効く）', () => {

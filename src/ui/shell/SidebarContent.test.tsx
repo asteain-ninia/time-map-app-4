@@ -856,7 +856,8 @@ describe('SidebarContent — 面積 resolve is not recomputed per frame (FR-20 p
 describe('SidebarContent — 名前の入力中に立った捨てる確認（B415）', () => {
   it('確認が見えるようになり、答えれば名前の入力へ打ちかけごと戻る', async () => {
     const user = userEvent.setup();
-    const a = squareLeaf('f-a', '織田領');
+    const featureName = '織田領';
+    const a = squareLeaf('f-a', featureName);
     const root = withLeaf(emptyProject(), a, 1000);
     const store = createSessionStore<DomainRoot>({
       initialDomain: root,
@@ -877,7 +878,7 @@ describe('SidebarContent — 名前の入力中に立った捨てる確認（B41
     render(<Sidebar {...sidebar} />);
     fireEvent.click(screen.getByTestId('feature-list-item-f-a'));
     const panel = screen.getByTestId('sidebar-panel-properties');
-    const propertyName = within(panel).getByDisplayValue('織田領');
+    const propertyName = within(panel).getByDisplayValue(featureName);
     fireEvent.change(propertyName, { target: { value: '右の欄の打ちかけ' } });
 
     act(() => {
