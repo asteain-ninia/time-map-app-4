@@ -1074,7 +1074,8 @@ export type FeatureIntervalEditResult =
       /**
        * 編集した集約地物の、延ばした期間のうち下位領域の居ない区間を末端地物にしたもの（B74。古い順）。開始年を前へ
        * 動かした期間は区間の終わりの年の形（`source` が `following`）、終わりを外す・後ろへ延ばした期間は下位領域を
-       * 戻した後に残る区間を直前の年の形（`preceding`）で写す。
+       * 戻した後に残る区間を直前の年の形（`preceding`）で写す。空の記録が指していて作り替えで集約地物＋直轄領に
+       * 戻った分は含まない（処理後の記録で末端地物のままの区間だけ。B428）。
        */
       readonly leafPeriods: readonly LeafPeriod[];
     }
@@ -1558,6 +1559,25 @@ export function editFeatureInterval(
     options.approvedReplacementSource === undefined ? undefined : { featureId, anchorId: options.approvedReplacementSource });
   if (!leafParents.ok) return leafParents;
   const finalHistories = absorbRepeatedAnchorsAfterEdit(histories, leafParents.histories, calendar);
+  // **末端地物にした区間は、処理後の記録で末端地物のままの分だけを言う**（B428）。広げた期間に下位領域が
+  // 1 つも存在しなくても、空の記録（下位領域の居ない集約地物の記録）が上位領域を指していると、作り替え
+  // （Q2-12a）がその期間を集約地物＋直轄領に戻す。計画の区間をそのまま言うと「末端地物にしました」の
+  // 知らせが記録と食い違うので、処理後の記録で末端地物である区間へ絞る（輪郭は集約地物＋直轄領でも同じ）。
+  const leafPeriodsInFinal = leafPeriods.flatMap((period) => {
+    const own = finalHistories.find((h) => h.featureId === period.featureId);
+    if (own === undefined) return [];
+    const leafIntervals: TimeInterval[] = [];
+    own.series.entries.forEach((entry, i) => {
+      const self = entry.anchor.snapshot.features.find((f) => f.id === period.featureId);
+      if (self?.kind !== FEATURE_KIND.Leaf) return;
+      const end = effectiveEnd(own.series.entries, i, calendar);
+      if (end !== null && compare(entry.start, end, calendar) >= 0) return;
+      leafIntervals.push({ start: entry.start, end });
+    });
+    return intersectIntervals([period.interval], mergeIntervals(leafIntervals, calendar), calendar).map(
+      (interval) => ({ ...period, interval }),
+    );
+  });
   return {
     ok: true,
     // **すぐ前と中身が同じになった歴史の錨を消す**（仮決定 64。`absorb-repeated-anchors.ts`）。土地を返す・作り替える段が
@@ -1571,7 +1591,7 @@ export function editFeatureInterval(
     // 下位領域の記録が編集した歴史の錨と一緒に消えることも無い。B58-5）。
     cascaded: cascadedFromFinal(histories, ended.histories, finalHistories, cascadeCuts, queue, featureId, calendar),
     restored: first.value.restored,
-    leafPeriods,
+    leafPeriods: leafPeriodsInFinal,
   };
 }
 

@@ -372,6 +372,70 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     expect(result.restored).toEqual([]);
     expect(issues(result.histories)).toEqual([]);
   });
+
+  /**
+   * B428: P（0〜500 年）の下位領域 a と、P を指す集約地物 c（下位領域 d）。
+   * a・d は 500 年に終わるので、500 年から c は下位領域の居ない空の記録になる。
+   * `cEnd` は c の記録の終わり（undefined は終わり無し）。
+   */
+  function emptyChildPointing(cEnd?: number): readonly FeatureHistory[] {
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'P');
+    const d = leaf('d', [{ outer: square(10, 0, 20, 10) }], vtx, 'c');
+    return [
+      own('P', [[0, [aggregateOf('P', ['a', 'c'])], [], 500]]),
+      own('a', [[0, [a.feature], a.vertices, 500]]),
+      own('c', [
+        [0, [aggregateOf('c', ['d'], 'P')], [], 500],
+        cEnd === undefined
+          ? [500, [aggregateOf('c', [], 'P')], []]
+          : [500, [aggregateOf('c', [], 'P')], [], cEnd],
+      ]),
+      own('d', [[0, [d.feature], d.vertices, 500]]),
+    ];
+  }
+
+  it('B428: 空の記録の下位領域が指す期間は集約地物＋直轄領になるので、末端地物にしたとは言わない', () => {
+    const base = emptyChildPointing();
+    const result = moveEnd(base, 'P', 0, 700);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    // 記録は従来どおり集約地物＋直轄領（形は同じ）。知らせの材料だけが記録に合う。
+    expect(featureAt(result.histories, 'P', 600)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(outlineAt(result.histories, 'P', 600)).toEqual(outlineAt(base, 'P', 400));
+    expect(result.leafPeriods).toEqual([]);
+    expect(issues(result.histories)).toEqual([]);
+  });
+
+  it('B428: 空の記録が途中で終わる期間は、末端地物のままの区間だけを言う', () => {
+    const base = emptyChildPointing(600);
+    const result = moveEnd(base, 'P', 0, 700);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(featureAt(result.histories, 'P', 550)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(featureAt(result.histories, 'P', 650)?.kind).toBe(FEATURE_KIND.Leaf);
+    expect(periods(result.leafPeriods)).toEqual(['P:600-700/preceding@0']);
+    expect(issues(result.histories)).toEqual([]);
+  });
+
+  it('B428: 開始年を前へ動かした期間でも、空の記録が指す分は末端地物にしたとは言わない', () => {
+    // P は 1000 年から下位領域 a を持つ。c は 500 年から空の記録で P を指している。
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'P');
+    const d = leaf('d', [{ outer: square(10, 0, 20, 10) }], vtx, 'c');
+    const base = [
+      own('P', [[1000, [aggregateOf('P', ['a', 'c'])], []]]),
+      own('a', [[1000, [a.feature], a.vertices]]),
+      own('c', [
+        [0, [aggregateOf('c', ['d'], 'P')], [], 500],
+        [500, [aggregateOf('c', [], 'P')], []],
+      ]),
+      own('d', [[0, [d.feature], d.vertices, 500]]),
+    ];
+    const result = moveStart(base, 'P', 1000, 700);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(featureAt(result.histories, 'P', 800)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(result.leafPeriods).toEqual([]);
+    expect(issues(result.histories)).toEqual([]);
+  });
 });
 
 describe('B74-1 の 6: 飛び地・穴・経度 180 度・入れ子の集約地物', () => {
