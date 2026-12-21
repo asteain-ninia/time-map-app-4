@@ -124,6 +124,11 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
         const ordered = i % 6 === 0 ? [...starts].reverse() : starts;
         expect(firstTimeUnder(histories, feature, ancestor, from, until, calendar, ordered, index))
           .toBe(referenceFirst(index, feature, ancestor, from, until, ordered));
+        // 候補を渡さない形（全部の系列の始まりを見る）も、以前の判定と同じ時点を返す。
+        expect(firstTimeUnder(histories, feature, ancestor, from, until, calendar, undefined, index))
+          .toBe(referenceFirst(index, feature, ancestor, from, until, starts));
+        expect(firstTimeUnder(histories, feature, ancestor, from, until, calendar))
+          .toBe(referenceFirst(index, feature, ancestor, from, until, starts));
       }
     }
   });
@@ -156,6 +161,12 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
     const starts = recordStarts(histories, calendar);
     expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar, starts, index))
       .toBe(unrelatedStart);
+    // 候補を渡さない形でも同じ。10 年から下に居るが、その区間に記録の始まりが無い間
+    // （15 年まで）で区切れば当たらない。
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar, undefined, index))
+      .toBe(unrelatedStart);
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), timePointYear(15), calendar, undefined, index))
+      .toBeNull();
     // 始まりの並びが逆でも、渡された順で最初に当たるものを返す（以前と同じ）。
     const reversed = [...starts].reverse();
     expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar, reversed, index))
@@ -186,5 +197,13 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
       .toBe(reached);
     expect(firstTimeUnder(histories, fid('D'), fid('ZZ'), timePointYear(3200), null, calendar, starts, index))
       .toBeNull();
+    // 候補を渡さない形でも答えは同じで、始まりの一覧は記録 1 式ごとに覚える。
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(3200), null, calendar, undefined, index))
+      .toBe(reached);
+    expect(firstTimeUnder(histories, fid('D'), fid('ZZ'), timePointYear(3200), null, calendar, undefined, index))
+      .toBeNull();
+    expect(recordStarts(histories, calendar)).toBe(starts);
+    expect(recordStarts([...histories], calendar)).not.toBe(starts);
+    expect(recordStarts([...histories], calendar)).toEqual(starts);
   });
 });

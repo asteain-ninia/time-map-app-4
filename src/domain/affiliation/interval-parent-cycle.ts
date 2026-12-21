@@ -33,7 +33,7 @@ import type { TimePoint } from '../time/time-point';
 
 import { featureDisplayNameIn, featureRecordAtIn, recordInSeriesAt } from '../editing/containing-history';
 
-import { firstTimeUnder, recordStarts } from './parent-carry';
+import { firstTimeUnder } from './parent-carry';
 
 /** {@link parentCycleByIntervalEdit} の答え。 */
 export interface IntervalParentCycle {
@@ -66,7 +66,6 @@ export function parentCycleByIntervalEdit(
   const was = before.find((h) => h.featureId === featureId)?.series;
   // 編集の前の系列で、効く記録が入れ替わる年（記録の始まりと終わり）。この間では、前の所属は変わらない。
   const cuts = (was?.entries ?? []).flatMap((e) => (e.end === null ? [e.start] : [e.start, e.end]));
-  let starts: readonly TimePoint[] | undefined;
   let index: ExistenceIndex | undefined;
   for (let i = 0; i < now.entries.length; i += 1) {
     const entry = now.entries[i]!;
@@ -84,9 +83,8 @@ export function parentCycleByIntervalEdit(
       const from = times[k]!;
       // 編集の前もこの上位領域の下に居た区間は、編集が作った所属ではない。
       if (was !== undefined && recordInSeriesAt(was, featureId, from, calendar)?.feature.parentId === parentId) continue;
-      starts ??= recordStarts(after, calendar);
       index ??= existenceIndexOf(after, calendar);
-      const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, starts, index);
+      const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, undefined, index);
       if (at === null) continue;
       // その年に居て名前が無ければ id、その年に自分の記録が無ければ（終わった上位領域を
       // 指したままの記録など）所有者が付けた名前をほかの年の記録から引く（B432・仮決定 74）。

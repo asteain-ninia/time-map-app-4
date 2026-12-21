@@ -276,14 +276,46 @@ function isUnderAt(
   return false;
 }
 
-/** 全部の系列の記録の始まり（古い順で、同じ年は 1 つにまとめる。上下の関係が変わりうる年）。{@link firstTimeUnder} を
- * 何度も呼ぶ側が前もって数えて渡す。 */
-export function recordStarts(histories: readonly FeatureHistory[], calendar: Calendar): readonly TimePoint[] {
+/** 全部の系列の記録の始まり（古い順で、同じ日は最初の 1 つにまとめる）と、その暦の日。 */
+interface SortedStarts {
+  readonly points: readonly TimePoint[];
+  readonly days: readonly Normalized[];
+}
+
+/**
+ * 記録 1 式ごとの始まり一覧の覚え（B247 の残り）。同じ記録で判定を繰り返す側（所属変更の
+ * 予告・引き継ぎの計画・存続期間の編集）が、全部の系列の始まりを毎回並べ直さない。
+ * 記録は書き換えずに新しい配列で置き換える決まりなので、配列の同一性を鍵にできる
+ * （親の移り変わりの覚えと同じ作法）。
+ */
+const startsByHistories = new WeakMap<readonly FeatureHistory[], Map<Calendar, SortedStarts>>();
+
+function sortedStartsOf(histories: readonly FeatureHistory[], calendar: Calendar): SortedStarts {
+  let byCalendar = startsByHistories.get(histories);
+  if (byCalendar === undefined) {
+    byCalendar = new Map();
+    startsByHistories.set(histories, byCalendar);
+  }
+  const known = byCalendar.get(calendar);
+  if (known !== undefined) return known;
   const sorted = histories
     .flatMap((h) => h.series.entries.map(({ start }) => ({ start, day: normalize(start, calendar) })))
     .sort((a, b) => compareNormalized(a.day, b.day));
-  return sorted.filter((t, i) => i === 0 || compareNormalized(sorted[i - 1]!.day, t.day) !== 0)
-    .map(({ start }) => start);
+  const points: TimePoint[] = [];
+  const days: Normalized[] = [];
+  for (const t of sorted) {
+    if (days.length > 0 && compareNormalized(days[days.length - 1]!, t.day) === 0) continue;
+    points.push(t.start);
+    days.push(t.day);
+  }
+  const starts: SortedStarts = { points: Object.freeze(points), days: Object.freeze(days) };
+  byCalendar.set(calendar, starts);
+  return starts;
+}
+
+/** 全部の系列の記録の始まり（古い順で、同じ日は 1 つにまとめる。上下の関係が変わりうる年）。 */
+export function recordStarts(histories: readonly FeatureHistory[], calendar: Calendar): readonly TimePoint[] {
+  return sortedStartsOf(histories, calendar).points;
 }
 
 /**
@@ -292,8 +324,10 @@ export function recordStarts(histories: readonly FeatureHistory[], calendar: Cal
  * 始まり）だけを見る（記録の終わりは所属を外すだけで、輪を閉じない）。所属変更の引き継ぎを止める記録
  * （{@link planParentCarry}）と、結合の確定が輪になる置き場を断る守り（`editing/apply-merge-proposal.ts` の
  * `applyMergeProposal`。B217）と、存続期間の編集が輪になる編集を断る守り（`interval-parent-cycle.ts`。B346）が
- * 同じ 1 本を使う（教訓 §5.44）。`starts` は記録の始まりを前もって数えたもの（何度も呼ぶ側が渡す）。
- * 空の配列を渡すと、後の記録の始まりは見ず `from` の時点だけを判定する。
+ * 同じ 1 本を使う（教訓 §5.44）。`starts` を省くと全部の系列の記録の始まりを見るが、一覧は
+ * 下に居る区間が見つかったときにだけ作り（記録 1 式ごとに覚える）、関係の無い記録が何件
+ * あっても走査しない（B247 の残り）。候補の並びを渡すと、その並びの順で最初に当たるものを
+ * 返す。空の配列を渡すと、後の記録の始まりは見ず `from` の時点だけを判定する。
  */
 export function firstTimeUnder(
   histories: readonly FeatureHistory[],
@@ -302,7 +336,7 @@ export function firstTimeUnder(
   from: TimePoint,
   until: TimePoint | null,
   calendar: Calendar,
-  starts: readonly TimePoint[] = recordStarts(histories, calendar),
+  starts?: readonly TimePoint[],
   index: ExistenceIndex = existenceIndexOf(histories, calendar),
 ): TimePoint | null {
   const fromDay = normalize(from, calendar);
@@ -343,10 +377,42 @@ export function firstTimeUnder(
 
   const fromIndexDay = onIndexCalendar(from, fromDay);
   if (isUnderAt(timelines, featureId, ancestorId, fromIndexDay)) return from;
-  // 記録の始まりは渡された順に見て、答えが同じになる区間は最初の 1 つだけ判定する。
-  // 関係の無い記録の始まりが何件並んでも、判定そのものは区間の数だけしか走らない。
+
+  if (starts === undefined && calendar === index.calendar) {
+    // B247 の残り: 全部の系列の始まりが候補のときは、始まりを 1 つずつ走査せず、
+    // `from` の後の区間（たどる地物の親が変わらない間。区間 `s` は `boundaries[s - 1]`
+    // から `boundaries[s]`、無ければ果てまで）を古い順に判定する。下に居る区間が
+    // 見つかったときにだけ始まりの一覧（記録 1 式ごとに覚えたもの）を二分探索し、
+    // その区間に入る最初の始まりを返す。区間の中に始まりが無ければ、その区間では
+    // 答えにならず次へ進む（記録の終わりで親が入れ替わる形では、答えはその後に
+    // 最初に来る記録の始まりになる）。下に居る区間が無ければ、一覧は作らずに終わる。
+    let sorted: SortedStarts | undefined;
+    for (let segment = segmentOf(fromIndexDay) + 1; segment <= boundaries.length; segment += 1) {
+      const start = boundaries[segment - 1]!;
+      if (untilDay !== null && compareNormalized(start, untilDay) >= 0) break;
+      if (!isUnderAt(timelines, featureId, ancestorId, start)) continue;
+      sorted ??= sortedStartsOf(histories, calendar);
+      let lo = 0;
+      let hi = sorted.days.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (compareNormalized(sorted.days[mid]!, start) < 0) lo = mid + 1;
+        else hi = mid;
+      }
+      const day = sorted.days[lo];
+      if (day === undefined) continue;
+      const end = boundaries[segment] ?? null;
+      if (end !== null && compareNormalized(day, end) >= 0) continue;
+      if (untilDay !== null && compareNormalized(day, untilDay) >= 0) continue;
+      return sorted.points[lo]!;
+    }
+    return null;
+  }
+
+  // 候補の並びが渡されたとき（暦が索引と違うときの全部の始まりも含む）は、渡された順に
+  // 見て、答えが同じになる区間は最初の 1 つだけ判定する。
   const judged = new Set<number>([segmentOf(fromIndexDay)]);
-  for (const time of starts) {
+  for (const time of starts ?? recordStarts(histories, calendar)) {
     if (time === undefined) continue;
     const day = normalize(time, calendar);
     if (compareNormalized(day, fromDay) <= 0 || (untilDay !== null && compareNormalized(day, untilDay) >= 0)) continue;
@@ -374,7 +440,6 @@ export function planParentCarry(
 ): readonly ParentCarryPlan[] {
   // 後の年に移す地物の下に居てはいけない、既にある上位領域（行き先そのもの、または新しく作る上位領域の置き場）。
   const destinationId = existingDestinationOf(destination);
-  let starts: readonly TimePoint[] | undefined;
   /**
    * `entries[i]` が効いている間（`from` から後）に、行き先が `targetId` の下に居る最初の年。居なければ null。下位領域を
    * 持てるのは集約地物だけなので、その記録で移す地物が集約地物のときだけ調べる（普通の州の記録では何も走らない）。
@@ -390,8 +455,7 @@ export function planParentCarry(
     const selfHere = entry.anchor.snapshot.features.find((f) => f.id === targetId);
     if (selfHere?.kind !== FEATURE_KIND.Aggregate) return null;
     const end = effectiveEnd(entries, i, calendar);
-    starts ??= recordStarts(histories, calendar);
-    return firstTimeUnder(histories, destinationId, targetId, from, end, calendar, starts, existence);
+    return firstTimeUnder(histories, destinationId, targetId, from, end, calendar, undefined, existence);
   };
 
   const plans: ParentCarryPlan[] = [];
