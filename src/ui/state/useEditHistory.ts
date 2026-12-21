@@ -317,10 +317,19 @@ export function useUndoRedoCommands({
       const surveyAction = surveyRestoreActionRef.current;
       const hasRemovedSurveyLine = undo && store.getState().survey.removed !== null;
       const canRestoreSurveyLine = surveyAction !== null && statusMessageStore.get()?.action === surveyAction;
+      // 戻す物・やり直す物が無ければ、鍵を開けても戻せる物は無いので鍵の案内はしない。
+      // やり直しで測量の線の［戻す］が見えているときは、［戻す］と取り違えないよう分けて言う。
+      const nothingToStep = undo
+        ? !historyCanUndo(historyRef.current)
+        : !historyCanRedo(historyRef.current);
       statusMessageStore.refusalKeepingAction(
         hasRemovedSurveyLine
           ? canRestoreSurveyLine ? SURVEY_STRINGS.restoreLineViewOnly : SURVEY_STRINGS.restoreLineHiddenViewOnly
-          : STATUS_STRINGS.historyViewOnly,
+          : nothingToStep
+            ? undo ? STATUS_STRINGS.undoNothing : STATUS_STRINGS.redoNothing
+            : !undo && canRestoreSurveyLine
+              ? STATUS_STRINGS.redoViewOnlyWithSurveyRestore
+              : STATUS_STRINGS.historyViewOnly,
       );
     };
     registry.register(COMMAND_ID.EditUndo, {

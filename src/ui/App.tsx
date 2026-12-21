@@ -22,7 +22,7 @@ import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
 import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, planDrawingApproval, type HeldDrawingTarget } from './shell/draft-selection';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
-import type { ToolId } from './state/session';
+import { EDIT_MODE, type ToolId } from './state/session';
 import { TOOL_ID, isAddTool, isSelectTool } from './shell/tools';
 import {
   APP_STRINGS,
@@ -301,6 +301,7 @@ import {
   usePropertyEditDispatch,
   type HostAnchorIntervalDispatch,
 } from './property/usePropertyEditing';
+import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
 import { useEndHere } from './property/useEndHere';
 import { useContextMenuActions } from './useContextMenuActions';
 import { useEditHistory, useUndoRedoCommands } from './state/useEditHistory';
@@ -725,6 +726,26 @@ export function App(): JSX.Element {
   // 読むだけで止めた編集の打鍵の断り（B407 の残り）。元に戻す・この年に錨を作るは
   // それぞれの文を持つので、文を持たない Delete・F2・Shift+F がこの共通の文を使う。
   // 止めた打鍵は何も変えていないので、直前の結果のボタンは残す。
+  // 鍵を開けたら、読むだけの断りの文は役目を終えるので残さない（B407 の残り。
+  // 結果の行は時間で消さない決まりだが、もう当てはまらない断りは別である）。
+  // ボタン付きでも同じ（付くボタンは測量の線の［戻す］だけで、鍵を開けるとその覚えも捨てられる）。
+  // 測量の線そのものの文（「横の［戻す］で戻せます」等）は見張りが差し替えるので触らない。
+  useEffect(
+    () =>
+      store.subscribe((state, prev) => {
+        if (prev.mode !== EDIT_MODE.View || state.mode === EDIT_MODE.View) return;
+        const message = statusMessageStore.get();
+        if (message === null) return;
+        if (
+          message.text === STATUS_STRINGS.viewOnlyRefusal ||
+          message.text === STATUS_STRINGS.historyViewOnly ||
+          message.text === EDIT_PLAN_STRINGS.createAnchorHereViewOnly
+        ) {
+          statusMessageStore.clear();
+        }
+      }),
+    [store, statusMessageStore],
+  );
   const reportViewOnlyRefusal = useCallback(
     (reason: CommandRefusal): void => {
       if (reason !== COMMAND_REFUSAL.ViewOnly) return;

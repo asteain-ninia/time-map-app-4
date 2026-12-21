@@ -4029,7 +4029,9 @@ describe('B407: 読むだけで消した測量の線', () => {
     expect(app.store.getState().domain).toBe(after);
     for (const [key, shiftKey] of [['y', false], ['z', true]] as const) {
       await app.key(key, { ctrlKey: true, shiftKey });
-      expect(result()).toContain(STATUS_STRINGS.historyViewOnly);
+      // やり直せる物は無い（取り消し前）ので鍵の案内はせず、［戻す］は残す。
+      expect(result()).toContain(STATUS_STRINGS.redoNothing);
+      expect(result()).not.toContain(STATUS_STRINGS.historyViewOnly);
       expect(app.has('statusbar-result-action')).toBe(true);
     }
     await undo();
@@ -4040,6 +4042,20 @@ describe('B407: 読むだけで消した測量の線', () => {
     expect(app.has('statusbar-result-action')).toBe(false);
     await undo();
     expect(result()).toContain(STATUS_STRINGS.historyViewOnly);
+
+    // やり直せる物があり、測量の線の［戻す］も見えている間の Ctrl+Y は、
+    // やり直しと線の復旧を分けて言う（［戻す］と取り違えない）。
+    await lock();
+    await undo();
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
+    await lock();
+    await remove();
+    await app.key('y', { ctrlKey: true });
+    expect(result()).toBe(STATUS_STRINGS.redoViewOnlyWithSurveyRestore);
+    expect(app.has('statusbar-result-action')).toBe(true);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
+    await app.click('statusbar-result-action');
+    expect(app.text('survey-line-count')).toBe('1');
 
     await remove();
     await app.key('k', { ctrlKey: true });
@@ -4072,6 +4088,19 @@ describe('B407: 読むだけで消した測量の線', () => {
     expect(app.has('statusbar-result-action')).toBe(false);
     expect(result()).toBe(SURVEY_STRINGS.restoreLineUnavailable);
     expect(app.text('survey-line-count')).toBe('0');
+
+    // ［戻す］が見えている間に別の打鍵が読むだけで止まっても、鍵を開ければ断りの文は残らない。
+    await lock();
+    await app.tap('survey-input-layer', 43, 38);
+    await app.tap('survey-input-layer', 47, 38);
+    await remove();
+    await app.key('Delete');
+    expect(result()).toBe(STATUS_STRINGS.viewOnlyRefusal);
+    expect(app.has('statusbar-result-action')).toBe(true);
+    await lock();
+    expect(result()).not.toBe(STATUS_STRINGS.viewOnlyRefusal);
+    expect(app.has('statusbar-result-action')).toBe(false);
+    expect(app.store.getState().survey.removed).toBeNull();
   });
 });
 
