@@ -5,6 +5,7 @@ import fc from 'fast-check';
 
 import { createAnchor, createAnchorSnapshot, type Anchor } from './anchor';
 import {
+  anchorStartReplacement,
   applyPastEdit,
   changeStart,
   createAnchorEntry,
@@ -336,6 +337,19 @@ describe('changeStart (AC-3, FR-58)', () => {
     const r = changeStart(s, s.entries[0]!.anchor.id, timePointYear(150), cal);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason.code).toBe('startNotBeforeEnd');
+  });
+
+  it('anchorStartReplacement: 同じ開始年の別の錨が畳まれて消える組だけを返す (B411)', () => {
+    const s = series(entry(1, 100, null), entry(2, 200, null), entry(3, 300, null));
+    const replacement = anchorStartReplacement(s, s.entries[0]!.anchor.id, timePointYear(200), cal);
+    expect(replacement?.source.anchor.id).toBe(s.entries[0]!.anchor.id);
+    expect(replacement?.destination.anchor.id).toBe(s.entries[1]!.anchor.id);
+    // 空いている年・自分の開始年・知らない id・動かせない移動（自分の終わり以降）は置き換えではない。
+    expect(anchorStartReplacement(s, s.entries[0]!.anchor.id, timePointYear(250), cal)).toBeNull();
+    expect(anchorStartReplacement(s, s.entries[0]!.anchor.id, timePointYear(100), cal)).toBeNull();
+    expect(anchorStartReplacement(s, asAnchorId('nope'), timePointYear(200), cal)).toBeNull();
+    const bounded = series(entry(1, 100, 150), entry(2, 200, null));
+    expect(anchorStartReplacement(bounded, bounded.entries[0]!.anchor.id, timePointYear(200), cal)).toBeNull();
   });
 
   it('still allows moving a bounded entry to a start strictly before its end', () => {

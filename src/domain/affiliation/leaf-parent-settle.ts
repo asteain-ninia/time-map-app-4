@@ -37,10 +37,9 @@ import {
   visibleFeatureName,
   FEATURE_KIND,
   pruneVertexStore,
-  type Feature,
   type LeafFeature,
 } from '../feature';
-import { idToString, type AnchorId, type FeatureId } from '../ids';
+import { idToString, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { directDomainToReuse, splitHistoryAt, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
 import { featureDisplayNameIn, featureRecordAtIn } from '../editing/containing-history';
@@ -49,7 +48,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import { canonicalFeature } from './absorb-repeated-anchors';
+import { anchorRecordKey } from './absorb-repeated-anchors';
 import {
   boundariesOf,
   changedHistories,
@@ -187,15 +186,12 @@ function promoteParentWithin(
   return syncAggregateChildIds(next, [parentId], calendar);
 }
 
-/** 地物の中身を比べる文字列（下位領域の一覧は並びに依らない。欄の並びにも依らない）。 */
-function contentKey(feature: Feature): string {
-  return JSON.stringify(canonicalFeature(feature));
-}
-
 /**
  * 上位領域 `parentId` の歴史の錨のうち、この編集で開始年が動いたもの（`before` と同じ id で始まりが違う）が、作り替えで
  * アプリが割った直前の歴史の錨（作り替えの前の記録 `after` に無い id）と途切れずに続き、中身が同じなら、その開始年。
- * 無ければ undefined。
+ * 無ければ undefined。ただし、動かした先の年に前からあった別の歴史の錨と中身の違う置き換えなら、記録は変わるので
+ * 数えない（B411。置き換えかどうかは `before` から自分で見る。確認を出すかどうかは画面の側の決まりで、ここへは
+ * 渡さない。中身が同じ置き換えは記録が変わらないので、従来どおり数える）。
  */
 function movedAnchorDuplicatingSplit(
   before: readonly FeatureHistory[],
@@ -203,27 +199,29 @@ function movedAnchorDuplicatingSplit(
   settled: readonly FeatureHistory[],
   parentId: FeatureId,
   calendar: Calendar,
-  approvedReplacementSource?: AnchorId,
 ): TimePoint | undefined {
   const own = settled.find((h) => h.featureId === parentId);
   if (own === undefined) return undefined;
-  const startBefore = new Map(
-    (before.find((h) => h.featureId === parentId)?.series.entries ?? []).map((e) => [e.anchor.id, e.start]),
-  );
+  const entriesBefore = before.find((h) => h.featureId === parentId)?.series.entries ?? [];
+  const byIdBefore = new Map(entriesBefore.map((e) => [e.anchor.id, e]));
   const idsBeforeSettle = new Set((after.find((h) => h.featureId === parentId)?.series.entries ?? []).map((e) => e.anchor.id));
   const entries = own.series.entries;
   for (let i = 1; i < entries.length; i += 1) {
     const entry = entries[i]!;
     const prev = entries[i - 1]!;
-    if (entry.anchor.id === approvedReplacementSource) continue;
-    const was = startBefore.get(entry.anchor.id);
-    if (was === undefined || compare(was, entry.start, calendar) === 0) continue;
+    const was = byIdBefore.get(entry.anchor.id);
+    if (was === undefined || compare(was.start, entry.start, calendar) === 0) continue;
+    // 動かした先の年に前からあった別の錨がこの編集で消え、中身が動かした錨と違うなら、置き換えで記録が変わる。
+    const replaced = entriesBefore.find((e) =>
+      e.anchor.id !== entry.anchor.id && compare(e.start, entry.start, calendar) === 0 &&
+      !idsBeforeSettle.has(e.anchor.id));
+    if (replaced !== undefined && anchorRecordKey(replaced) !== anchorRecordKey(was)) continue;
     if (idsBeforeSettle.has(prev.anchor.id)) continue;
     const prevEnd = effectiveEnd(entries, i - 1, calendar);
     if (prevEnd === null || compare(prevEnd, entry.start, calendar) !== 0) continue;
     const a = prev.anchor.snapshot.features.find((f) => f.id === parentId);
     const b = entry.anchor.snapshot.features.find((f) => f.id === parentId);
-    if (a !== undefined && b !== undefined && contentKey(a) === contentKey(b)) return entry.start;
+    if (a !== undefined && b !== undefined && anchorRecordKey(prev) === anchorRecordKey(entry)) return entry.start;
   }
   return undefined;
 }
@@ -238,7 +236,6 @@ export function settleLeafParentsAfterIntervalEdit(
   after: readonly FeatureHistory[],
   calendar: Calendar,
   avoidIds?: ReadonlySet<string>,
-  approvedReplacement?: { readonly featureId: FeatureId; readonly anchorId: AnchorId },
 ): LeafParentSettleResult {
   const changed = changedHistories(before, after);
   if (changed.length === 0) return { ok: true, histories: after };
@@ -283,8 +280,7 @@ export function settleLeafParentsAfterIntervalEdit(
   // 動かした歴史の錨が、作り替えのためにアプリが割った直前の歴史の錨と同じ中身になるなら断る（記録は変わらず、歴史の錨が
   // 1 本増えるだけ。原則 1。進め役の答え 2026-12-11）。
   for (const parentId of fresh.keys()) {
-    const at = movedAnchorDuplicatingSplit(before, after, histories, parentId, calendar,
-      approvedReplacement?.featureId === parentId ? approvedReplacement.anchorId : undefined);
+    const at = movedAnchorDuplicatingSplit(before, after, histories, parentId, calendar);
     if (at !== undefined) return { ok: false, reason: { code: 'startChangesNothing', at } };
   }
 

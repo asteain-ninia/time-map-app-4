@@ -4520,7 +4520,7 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
 });
 
 
-it.each(['stale', 'source'] as const)('B411: 確認中の文脈と素性の入力を守る (%s)', async (mode) => {
+it.each(['stale', 'source', 'draft'] as const)('B411: 確認中の文脈と素性の入力を守る (%s)', async (mode) => {
   const { b411Project } = await import('./fixtures-anchor-replacement');
   const app = await mount(b411Project());
   await startEditing(app, 1600, 'B');
@@ -4539,7 +4539,21 @@ it.each(['stale', 'source'] as const)('B411: 確認中の文脈と素性の入�
     act(() => app.store.setState({ currentTime: timePointYear(1601) }));
     await app.flush();
   }
+  if (mode === 'draft') {
+    // 確認が開いている間に右の欄の入力が変わったら、確認したときの入力ではないので進めない。
+    act(() => {
+      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '確認中に変更' } });
+    });
+    await app.flush();
+  }
   await app.click('anchor-replace-impact-confirm');
+  if (mode === 'draft') {
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.text('app-can-undo')).toBe('0');
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('確認中に変更');
+    return;
+  }
   if (mode === 'stale') {
     expect(app.store.getState().domain).toBe(before);
     expect(app.text('app-can-undo')).toBe('0');

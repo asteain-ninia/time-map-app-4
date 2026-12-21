@@ -671,6 +671,28 @@ export function changeStart(
   return ok(next);
 }
 
+/**
+ * 開始年を `newStart` へ動かすと、同じ開始年の別の歴史の錨と入れ替わる（畳まれて消える）なら、その組（B411）。
+ * 畳む規則は {@link changeStart} の 1 本だけが持ち、ここではその結果から消える錨を引く（規則を別の所で
+ * 言い当て直さない）。動かせない・入れ替わる錨が無い・自分の開始年へ動かすだけなら null。純粋。
+ */
+export function anchorStartReplacement(
+  series: AnchorSeries,
+  id: AnchorId,
+  newStart: TimePoint,
+  calendar: Calendar,
+): { readonly source: AnchorEntry; readonly destination: AnchorEntry } | null {
+  const source = series.entries.find((entry) => entry.anchor.id === id);
+  if (source === undefined || compare(source.start, newStart, calendar) === 0) return null;
+  const moved = changeStart(series, id, newStart, calendar);
+  if (!moved.ok) return null;
+  const surviving = new Set(moved.series.entries.map((entry) => entry.anchor.id));
+  const destination = series.entries.find((entry) =>
+    entry.anchor.id !== id && !surviving.has(entry.anchor.id) &&
+    compare(entry.start, newStart, calendar) === 0);
+  return destination === undefined ? null : { source, destination };
+}
+
 // --- §4.5 / §5.6 end-time set / change / clear ------------------------------
 
 /**

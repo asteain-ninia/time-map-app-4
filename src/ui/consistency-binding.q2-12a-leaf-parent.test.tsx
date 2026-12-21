@@ -318,10 +318,12 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
     let root = tiles(['A', 'B', 'C', 'D', 'E', 'F']);
     root = reparent(root, 'B', 'E', 2500);
     root = reparent(root, 'F', 'B', 1500);
-    // B の 1500 年の歴史の錨の開始年を 2500 年へ動かすと、1500〜2500 年の B は F を持つので集約地物のままになり、
-    // 歴史の錨が増えるだけなので断る（直す前は、ここで 1 枚の面の B が F を下位領域に持つ形ができた）。
-    const refused = startInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 1500), Y(2500)));
-    expect(refused.ok ? 'committed' : refused.reason.code).toBe('startChangesNothing');
+    // B の 1500 年の歴史の錨の開始年を 2500 年へ動かす。1500〜2500 年の B は F を持つので集約地物のままになり、
+    // 2500 年の元の記録（E の下の 1 枚の面）とは中身が違う置き換えなので、確認の答えを渡さない記録の側の判定でも
+    // 確定する（B411 の残り。確認を出すかどうかは画面の側の決まりで、記録の側は置き換えを自分で見る）。
+    root = commitInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 1500), Y(2500)));
+    expect(featuresAt(root, Y(2500)).find((f) => f.id === fid('B'))?.parentId).toBeUndefined();
+    expect(lookAt(root, 'B', 1700).kind).toBe(FEATURE_KIND.Aggregate);
     expect(complaints(root)).toEqual([]);
     root = reparent(root, 'F', 'D', 3000);
     root = reparent(root, 'F', 'C', 1500);
@@ -454,4 +456,27 @@ it('B411: 置き換え承認後も、所属の整合性を守る', () => {
   root = reparent(root, 'F', 'D', 3000);
   root = reparent(root, 'F', 'C', 1500);
   expect(complaints(root)).toEqual([]);
+});
+
+it('B411: 移す元と移す先の中身が同じ置き換えは、確認の答えがあっても記録が変わらないので断る', () => {
+  const base = reparent(reparent(tiles(['A', 'B', 'C', 'D', 'E', 'F']), 'B', 'E', 2500), 'F', 'B', 1500);
+  const entries = base.histories.find((h) => h.featureId === fid('B'))!.series.entries;
+  const source = entries.find((e) => e.start.year === 1500)!;
+  const destination = entries.find((e) => e.start.year === 2500)!;
+  // 2500 年の記録の中身を、1500 年の記録とまったく同じにする（置き換えても記録が変わらない形）。
+  const root: DomainRoot = {
+    ...base,
+    histories: base.histories.map((h) => h.featureId !== fid('B') ? h : {
+      featureId: h.featureId,
+      series: { entries: h.series.entries.map((e) => e.anchor.id !== destination.anchor.id ? e : {
+        ...e,
+        anchor: createAnchor(e.anchor.id, createAnchorSnapshot(
+          source.anchor.snapshot.features, source.anchor.snapshot.vertices)),
+      }) },
+    }),
+  };
+  const intent = { ...buildChangeStartIntent(fid('B'), source.anchor.id, Y(2500)),
+    approvedReplacement: destination.anchor.id };
+  const refused = startInterval(root, intent);
+  expect(refused.ok ? 'committed' : refused.reason.code).toBe('startChangesNothing');
 });

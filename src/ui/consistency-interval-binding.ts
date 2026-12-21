@@ -17,6 +17,7 @@ import type { AnchorId, DomainId, FeatureId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import {
+  anchorStartReplacement as anchorStartReplacementInSeries,
   changeStart,
   setEnd,
   deleteAnchor,
@@ -150,16 +151,15 @@ export function previewAnchorIntervalForRoot(
   return editIntervalState(root, intent);
 }
 
-/** 移動元のほかに、移動先ちょうどにある自分の錨（B411）。 */
+/** 移動元のほかに、移動先ちょうどにある自分の錨（B411。畳む規則は記録の側の `changeStart` から導く）。 */
 export function anchorStartReplacement(
   root: DomainRoot,
   intent: Extract<AnchorIntervalEditIntent, { op: typeof ANCHOR_INTERVAL_OP.ChangeStart }>,
 ): { readonly source: AnchorEntry; readonly destination: AnchorEntry } | null {
   const series = root.histories.find((h) => h.featureId === intent.featureId)?.series;
-  const source = series?.entries.find((entry) => entry.anchor.id === intent.anchorId);
-  const destination = series?.entries.find((entry) =>
-    entry.anchor.id !== intent.anchorId && compareTime(entry.start, intent.newStart, calendar) === 0);
-  return source === undefined || destination === undefined ? null : { source, destination };
+  return series === undefined
+    ? null
+    : anchorStartReplacementInSeries(series, intent.anchorId, intent.newStart, calendar);
 }
 
 /** 存続期間の編集を当てた根（記録はしない）。組み立てと確定の手続きが同じ 1 本を通る。 */
@@ -188,18 +188,12 @@ function editIntervalState(
       if (refusal === 'endHereNoSurvivingPeriod') return { ok: false, reason: { code: refusal } };
     }
   }
-  let approvedReplacementSource: AnchorId | undefined;
+  // 置き換えの確認の答えは、確認した置き換え先にだけ効く（別の記録・別の錨へ付け替えない）。
+  // 中身の違う置き換えで記録が変わることは記録の側が自分で見る（B411 の残り）ので、ここでは渡さない。
   if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart && intent.approvedReplacement !== undefined) {
     const replacement = anchorStartReplacement(root, intent);
     if (replacement === null || replacement.destination.anchor.id !== intent.approvedReplacement) {
       return { ok: false, reason: { code: 'anchorNotFound', id: intent.approvedReplacement } };
-    }
-    const { source, destination } = replacement;
-    const record = (entry: AnchorEntry): readonly FeatureHistory[] => [{
-      featureId: intent.featureId, series: { entries: [{ ...entry, start: destination.start }] },
-    }];
-    if (!sameRecords({ ...root, histories: record(destination) }, record(source))) {
-      approvedReplacementSource = source.anchor.id;
     }
   }
   const edited = editFeatureInterval(
@@ -209,7 +203,7 @@ function editIntervalState(
     calendar,
     // 延ばした期間を末端地物にするときの頂点・輪の採番で、吸着の書き置きが指す頂点 id も避ける（記録には無い id。
     // 同じ id を別の頂点に振ると、書き置きがその頂点を指してしまう。B213。B74 の審査）。
-    { avoidIds: collectRawIds(root), ...(approvedReplacementSource === undefined ? {} : { approvedReplacementSource }) },
+    { avoidIds: collectRawIds(root) },
   );
   if (!edited.ok) {
     return { ok: false, reason: edited.reason ?? { code: 'anchorNotFound', id: intent.anchorId } };

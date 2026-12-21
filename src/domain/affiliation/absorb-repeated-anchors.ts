@@ -66,6 +66,15 @@ function recordKey(feature: Feature, store: VertexStore): string {
   return JSON.stringify([canonicalFeature(feature), referencedVertexIds(feature).map(pointOf)]);
 }
 
+/** 錨 1 本の中身の鍵（載る地物全部。頂点の座標まで見る。欄・一覧の並びには依らない）。 */
+export function anchorRecordKey(entry: AnchorEntry): string {
+  return JSON.stringify(
+    [...entry.anchor.snapshot.features]
+      .sort((a, b) => (idToString(a.id) < idToString(b.id) ? -1 : idToString(a.id) > idToString(b.id) ? 1 : 0))
+      .map((f) => recordKey(f, entry.anchor.snapshot.vertices)),
+  );
+}
+
 /** 錨に載る `ownerId` の記録の鍵（載っていなければ undefined）。 */
 function ownerKeyOf(entry: AnchorEntry, ownerId: FeatureId): string | undefined {
   const self = entry.anchor.snapshot.features.find((f) => f.id === ownerId);
