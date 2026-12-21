@@ -72,6 +72,7 @@ import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-
 import { labelledMakeCommand } from './consistency-command';
 import { type SpatialDetectorFor, detectAllOverlaps, introducedOverlapsDetector } from './consistency-overlap-detector';
 import { applyResolutionAt, type StopOf } from './consistency-resolution';
+import { isVertexDivergence, vertexDivergencesIntroduced } from './vertex-divergence-gate';
 
 /** The per-tool live binding the composition root injects as `startProcess`. */
 export interface LiveConsistencyBinding<Snapshot> {
@@ -409,23 +410,44 @@ function assembleLiveBinding<Snapshot>(
   ports: ConsistencyPorts<DomainRoot, Snapshot>,
   options: LiveBindingOptions<Snapshot> = {},
 ): LiveConsistencyBinding<Snapshot> {
-  const portsFor = options.portsFor ?? (() => ports);
+  const basePortsFor = options.portsFor ?? (() => ports);
+  // どの確定でも、この確定で新しく生まれる共有頂点の座標の食い違いは通さない（B426。
+  // 吸着を年の逆の順で確定すると、後の年に同じ頂点を別の座標で持つ記録ができ、開き直した
+  // ときの検査が言う）。存続期間の編集の関門（B131）と同じ判定を、確定する形にだけ掛ける
+  // （重なりの解決のあとの形を見る。形の関門が先に断る形では、そちらの理由を出す）。
+  const portsFor = (proposal: EditProposal<Snapshot>): ConsistencyPorts<DomainRoot, Snapshot> => {
+    const bound = basePortsFor(proposal);
+    return {
+      ...bound,
+      checkBeforeCommit: (finalState, trialState) => {
+        const shape = bound.checkBeforeCommit?.(finalState, trialState) ?? [];
+        if (shape.length > 0) return shape;
+        return vertexDivergencesIntroduced(access.getRoot(), finalState, proposal.anchorTime, proposal.featureId);
+      },
+    };
+  };
   const spatialCache = createTerminalShapeCache();
   const detector = options.detection === 'all' ? undefined : introducedOverlapsDetector(createTerminalShapeCache());
-  const finish = options.createRefusal === true ? withCreateRefusalMessage : undefined;
+  // 食い違いの関門で断った文は、どの束ねでも `message` に入れて返す。道具は `message` を
+  // そのまま出すので、ここで入れないと、追加・分割・穴あけ・結合・所属変更の最初の確定では
+  // 一般の制約違反の文だけになり、どの地物のどの年で食い違うかが伝わらない（B426 の審査）。
+  const finish =
+    options.createRefusal === true
+      ? (result: ProcessResult<DomainRoot>) => withCreateRefusalMessage(withDivergenceRefusalMessage(result))
+      : withDivergenceRefusalMessage;
   return {
     ports,
-    startProcess: (proposal) => {
-      const result = runGuarded(
-        access.getRoot(),
-        proposal,
-        bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
-      );
-      return finish === undefined ? result : finish(result);
-    },
+    startProcess: (proposal) =>
+      finish(
+        runGuarded(
+          access.getRoot(),
+          proposal,
+          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+        ),
+      ),
     applyResolutionsFor: (proposal) => {
       const apply = createAccumulatingApply(access, portsFor(proposal), proposal, spatialCache, detector);
-      return finish === undefined ? apply : (resolutions) => finish(apply(resolutions));
+      return (resolutions) => finish(apply(resolutions));
     },
   };
 }
@@ -468,6 +490,16 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
   // 足した面の重なりを、その面が効く後の年まで見る（B129）。形を変える編集と同じ検出。
   return assembleLiveBinding(access, ports, { createRefusal: true });
 };
+
+/**
+ * 共有頂点の座標の食い違いの関門（B426）で断られたとき、`message` を、どの地物のどの年で
+ * 食い違うかを言う文にする。食い違いでなければそのまま返す（ほかの断りの文は変えない）。
+ */
+function withDivergenceRefusalMessage(result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> {
+  if (result.status !== PROCESS_STATUS.Rejected) return result;
+  if (!Array.isArray(result.detail) || !result.detail.some(isVertexDivergence)) return result;
+  return { ...result, message: editRejectionMessage(result) };
+}
 
 /**
  * 追加・分けるの確定が形の関門（`checkBeforeCommit`）で断られたとき、文を「この形を確定しませんでした…」にする。

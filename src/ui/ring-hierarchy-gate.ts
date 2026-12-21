@@ -63,7 +63,8 @@ import { getVertex, type VertexStore } from '../domain/vertex';
 import { createdAtOf, participantDisplayName } from './conflict/participant-name';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { formatTimePoint } from './timeline/time-display';
-import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
+import { CONSISTENCY_BINDING_TEXT, RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
+import { isVertexDivergence } from './vertex-divergence-gate';
 
 /** 違反の印（確定の手続きの `detail` に入る。画面の文を選ぶのに使う）。 */
 export const RING_HIERARCHY_GATE_KIND = 'ring-hierarchy' as const;
@@ -698,7 +699,20 @@ export function editRejectionMessage(rejected: RejectedResult): string {
   const detail = rejected.detail;
   if (!Array.isArray(detail)) return rejected.message;
   const first = detail.find(isGateViolation);
-  if (first === undefined) return rejected.message;
+  if (first === undefined) {
+    // 共有頂点の座標の食い違いで断った形（B426）。どの地物のどの年かを言う。
+    const divergence = detail.find(isVertexDivergence);
+    if (divergence === undefined) return rejected.message;
+    const year = formatTimePoint(divergence.at);
+    return divergence.partName === null
+      ? CONSISTENCY_BINDING_TEXT.editVertexDivergence(divergence.featureName, divergence.otherName, year)
+      : CONSISTENCY_BINDING_TEXT.editVertexDivergenceOfPart(
+          divergence.featureName,
+          divergence.partName,
+          divergence.otherName,
+          year,
+        );
+  }
   // 記録の中身が欠けている（古い形の記録）なら、言い方を選ばない一般の文にする。
   if (typeof first.featureName !== 'string' || typeof first.atLabel !== 'string') {
     return RING_HIERARCHY_GATE_STRINGS.refused;
