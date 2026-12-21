@@ -248,6 +248,14 @@ export function useDraftSwitchGuard<S>(
       const lost = draftRef.current.count;
       if (prev && shouldAnnounceUnconfirmedDrawingExit(toolId, store.getState(), lost)) {
         discardedRef.current?.(lost);
+      } else if (prev && lost === 0) {
+        // 素性を入れている局面（分割は継承先を選ぶ局面も）は点数が 0 なので、頂点の数では
+        // 言えない。聞かずに捨てる向きはそのままに、失うものの文で言う（B406）。
+        // アプリ自身が道具を外して構え直す形は shouldAnnounce… が外すので言わない。
+        const what = describeRef.current();
+        if (what !== '' && shouldAnnounceUnconfirmedDrawingExit(toolId, store.getState(), 1)) {
+          lostRef.current?.(what, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
+        }
       }
       disarmRef.current();
     }
