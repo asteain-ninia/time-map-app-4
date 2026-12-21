@@ -89,3 +89,60 @@ test('B421 unshare then short drag', async () => {
     await expect.poll(() => committedVertices(page,'a')).toEqual(after);
   } finally { await app.close(); }
 });
+
+test('B421 unshare then drag the original partner side', async () => {
+  const a = leafTile('a', -20, -12, 20, 24);
+  const b = leafTile('b', 0, -12, 20, 24, undefined, [a]);
+  const path = test.info().outputPath('adjacent-partner.gimoza');
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, buildTmap({
+    manifest: serialize({
+      ...buildEmptyProject(),
+      histories: [a, b].map((t) => history(String(t.feature.id), [{ year: 1000, features: [t.feature], vertices: t.vertices }])),
+    }),
+    baseMapImage: new Uint8Array(),
+  }));
+  const { app, page } = await launchApp();
+  try {
+    expect(await loadProject(page, path)).toBe('loaded');
+    await jumpToYear(page, 1150);
+    await enterEditMode(page);
+    await page.getByTestId('tool-edit.select').click();
+    const bodyA = await worldToClient(page, { lon: -10, lat: 0 });
+    await page.mouse.click(bodyA.x, bodyA.y);
+    await expect(page.getByTestId('app-active-feature')).toHaveText('a');
+    await armVertexTool(page);
+    const point = { lon: 0, lat: 12 };
+    const pos = await worldToClient(page, point);
+    const beforeA = await committedVertices(page, 'a');
+    const beforeB = await committedVertices(page, 'b');
+    const old = [...beforeB].find(([, p]) => p.lon === 0 && p.lat === 12)?.[0];
+    expect(old).toBeDefined();
+    expect(beforeA.has(old!)).toBe(true);
+    await page.mouse.click(pos.x, pos.y, { button: 'right' });
+    const menu = page.getByTestId('context-menu');
+    await menu.locator('[data-item-kind="unshare"]').click();
+    await expect(menu).toHaveCount(0);
+    const detachedA = await committedVertices(page, 'a');
+    const own = [...detachedA].find(([id]) => !beforeA.has(id))?.[0];
+    expect(own).toBeDefined();
+    expect(detachedA.get(own!)).toEqual(point);
+    expect(await committedVertices(page, 'b')).toEqual(beforeB);
+
+    // 元の相手側（b が引く旧頂点）を選んで短く引く。解除した側の頂点へ吸着し直さない。
+    await page.getByTestId('tool-edit.select').click();
+    const bodyB = await worldToClient(page, { lon: 10, lat: 0 });
+    await page.mouse.click(bodyB.x, bodyB.y);
+    await expect(page.getByTestId('app-active-feature')).toHaveText('b');
+    await armVertexTool(page);
+    await page.mouse.move(pos.x, pos.y);
+    await page.mouse.down();
+    await page.mouse.move(pos.x + 8, pos.y - 2, { steps: 4 });
+    await page.mouse.up();
+    const afterB = await committedVertices(page, 'b');
+    expect(afterB.has(old!)).toBe(true);
+    expect(afterB.has(own!)).toBe(false);
+    expect(afterB.get(old!)).not.toEqual(point);
+    expect(await committedVertices(page, 'a')).toEqual(detachedA);
+  } finally { await app.close(); }
+});
