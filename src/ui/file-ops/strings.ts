@@ -12,6 +12,7 @@ export const FILE_DROP_STRINGS = {
 export const UNSAVED_STRINGS = {
   title: '未保存の変更があります',
   drawingDiscard: '切り替え時に描きかけを破棄して続行',
+  drawingDiscardQuit: '描きかけを破棄して終了',
   saveCommittedOnly: '保存するのは確定済みの変更だけです。',
   /**
    * 文書の入れ替え前の 1 枚の確認の題と本文。失うもの（未保存の変更・道具の
@@ -39,23 +40,29 @@ export const UNSAVED_STRINGS = {
     readonly drawing: boolean;
     readonly property: boolean;
     readonly ledger: boolean;
-  }): string => {
+  }, quit = false): string => {
     const drafts = [
       ...(lost.drawing ? [lost.property || lost.ledger ? '道具の描きかけ' : '描きかけ'] : []),
       ...(lost.property ? ['右の欄の確定していない入力'] : []),
       ...(lost.ledger ? ['一覧で入力中の内容'] : []),
     ];
     const prefix = lost.dirty ? '保存するのは確定済みの変更だけです。' : '';
-    return `${prefix}新しい文書に切り替わると、${drafts.join('と')}は失われます。`;
+    return quit
+      ? `${prefix}終了すると、${drafts.join('と')}は失われます。`
+      : `${prefix}新しい文書に切り替わると、${drafts.join('と')}は失われます。`;
   },
   discardDrafts: '切り替え時に下書きを破棄して続行',
+  discardDraftsQuit: '下書きを破棄して終了',
   staleReplacement: '確認のあとに文書や描きかけが変わったので、切り替えを中止しました。',
+  staleQuit: '確認のあとに文書や描きかけが変わったので、終了を中止しました。',
   /** Body shown above the three choices. */
   body: '変更が保存されていません。どうしますか？',
   /** 保存: save (necessarily 名前を付けて保存 when no path), then continue on success. */
   save: '保存して続行',
+  saveQuit: '保存して終了',
   /** 保存せず続行: discard and continue. */
   discard: '保存せずに続行',
+  discardQuit: '保存せずに終了',
   /** キャンセル: abort, keep current state. */
   cancel: 'キャンセル',
   /**

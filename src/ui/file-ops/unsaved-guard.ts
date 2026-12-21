@@ -32,6 +32,17 @@ export const UNSAVED_CHOICE = {
 
 export type UnsavedChoice = (typeof UNSAVED_CHOICE)[keyof typeof UNSAVED_CHOICE];
 
+/**
+ * 確認の目的。文書の入れ替え（開く・新規・ドロップ）と終了（B35 の残り）で、
+ * 数える下書きと判定は同じ 1 本を通し、文言だけを分ける。
+ */
+export const GUARD_PURPOSE = {
+  Replacement: 'replacement',
+  Quit: 'quit',
+} as const;
+
+export type GuardPurpose = (typeof GUARD_PURPOSE)[keyof typeof GUARD_PURPOSE];
+
 // --- the guard's decision (what the caller must do next) ---------------------
 
 /**
@@ -99,12 +110,14 @@ export interface ReplacementPrompt {
   readonly property: boolean;
   /** 一覧のその場編集（F2）の打ちかけ（所有者の決まり 2026-12-20）。 */
   readonly ledger: boolean;
+  readonly purpose: GuardPurpose;
 }
 
 interface ReplacementGuard {
   readonly drawing: boolean;
   readonly property: boolean;
   readonly ledger: boolean;
+  readonly purpose: GuardPurpose;
   /** 読んだ同じ文書・下書きか。変わったら呼び出し側が理由を出し、中止する。 */
   readonly isCurrent: () => boolean;
 }
@@ -149,8 +162,8 @@ export async function runUnsavedGuard(ports: UnsavedGuardPorts, replacement?: Re
     if (replacement !== undefined && !replacement.isCurrent()) return false;
     const dirty = ports.isDirty();
     if (!dirty && !hasDraft) return true;
-    const choice = hasDraft
-      ? await ports.promptUnsaved({ dirty, drawing: replacement.drawing, property: replacement.property, ledger: replacement.ledger })
+    const choice = hasDraft || replacement?.purpose === GUARD_PURPOSE.Quit
+      ? await ports.promptUnsaved({ dirty, drawing: replacement.drawing, property: replacement.property, ledger: replacement.ledger, purpose: replacement.purpose })
       : await ports.promptUnsaved();
     const action = decideUnsavedGuard(true, choice);
     if (action === GUARD_ACTION.Abort) return false;

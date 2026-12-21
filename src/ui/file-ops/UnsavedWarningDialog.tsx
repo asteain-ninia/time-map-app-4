@@ -16,7 +16,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { DraggablePanel } from '../shell/DraggablePanel';
 import { useModalKeydown } from '../a11y/index';
-import { UNSAVED_CHOICE, type ReplacementPrompt, type UnsavedChoice } from './unsaved-guard';
+import { GUARD_PURPOSE, UNSAVED_CHOICE, type ReplacementPrompt, type UnsavedChoice } from './unsaved-guard';
 import { UNSAVED_STRINGS } from './strings';
 
 export interface UnsavedWarningDialogProps {
@@ -47,8 +47,9 @@ export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Elem
   const canSave = replacement?.dirty !== false;
   const hasDraft =
     replacement !== undefined && (replacement.drawing || replacement.property || replacement.ledger);
+  const quit = replacement?.purpose === GUARD_PURPOSE.Quit;
   const title = hasDraft ? UNSAVED_STRINGS.replacementTitle(replacement) : UNSAVED_STRINGS.title;
-  const body = hasDraft ? UNSAVED_STRINGS.replacementBody(replacement) : UNSAVED_STRINGS.body;
+  const body = hasDraft ? UNSAVED_STRINGS.replacementBody(replacement, quit) : UNSAVED_STRINGS.body;
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   // Esc resolves キャンセル (the safe default: keep state, protect unsaved data) and
@@ -95,7 +96,7 @@ export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Elem
               data-testid="unsaved-save"
               onClick={() => onChoose(UNSAVED_CHOICE.Save)}
             >
-              {UNSAVED_STRINGS.save}
+              {quit ? UNSAVED_STRINGS.saveQuit : UNSAVED_STRINGS.save}
             </button>}
             <button
               type="button"
@@ -103,7 +104,11 @@ export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Elem
               data-testid="unsaved-discard"
               onClick={() => onChoose(UNSAVED_CHOICE.Discard)}
             >
-              {canSave ? UNSAVED_STRINGS.discard : replacement?.property || replacement?.ledger ? UNSAVED_STRINGS.discardDrafts : UNSAVED_STRINGS.drawingDiscard}
+              {canSave
+                ? quit ? UNSAVED_STRINGS.discardQuit : UNSAVED_STRINGS.discard
+                : replacement?.property || replacement?.ledger
+                  ? quit ? UNSAVED_STRINGS.discardDraftsQuit : UNSAVED_STRINGS.discardDrafts
+                  : quit ? UNSAVED_STRINGS.drawingDiscardQuit : UNSAVED_STRINGS.drawingDiscard}
             </button>
             <button
               type="button"

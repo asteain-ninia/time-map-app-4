@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 import { UnsavedWarningDialog } from './UnsavedWarningDialog';
-import { UNSAVED_CHOICE } from './unsaved-guard';
+import { GUARD_PURPOSE, UNSAVED_CHOICE } from './unsaved-guard';
 import { UNSAVED_STRINGS } from './strings';
 
 afterEach(() => cleanup());
@@ -87,5 +87,45 @@ describe('UnsavedWarningDialog (FR-107 3択, 受け入れ基準 2)', () => {
     first.focus();
     fireEvent.keyDown(root, { key: 'Tab', shiftKey: true });
     expect(document.activeElement).toBe(last);
+  });
+});
+
+describe('UnsavedWarningDialog 終了の確認（B35 の残り）', () => {
+  it('未保存なし＋描きかけあり: 終了の本文と破棄ボタン、保存ボタンは出ない', () => {
+    render(
+      <UnsavedWarningDialog
+        onChoose={() => {}}
+        replacement={{ dirty: false, drawing: true, property: false, ledger: false, purpose: GUARD_PURPOSE.Quit }}
+      />,
+    );
+    expect(screen.getByTestId('unsaved-body')).toHaveTextContent('終了すると、描きかけは失われます。');
+    expect(screen.queryByTestId('unsaved-save')).not.toBeInTheDocument();
+    expect(screen.getByTestId('unsaved-discard')).toHaveTextContent('描きかけを破棄して終了');
+  });
+
+  it('未保存あり＋右の欄あり: 保存・破棄とも終了の文', () => {
+    render(
+      <UnsavedWarningDialog
+        onChoose={() => {}}
+        replacement={{ dirty: true, drawing: false, property: true, ledger: false, purpose: GUARD_PURPOSE.Quit }}
+      />,
+    );
+    expect(screen.getByTestId('unsaved-body')).toHaveTextContent(
+      '保存するのは確定済みの変更だけです。終了すると、右の欄の確定していない入力は失われます。',
+    );
+    expect(screen.getByTestId('unsaved-save')).toHaveTextContent('保存して終了');
+    expect(screen.getByTestId('unsaved-discard')).toHaveTextContent('保存せずに終了');
+  });
+
+  it('未保存だけの終了: ボタンは終了の文、本文は従来どおり', () => {
+    render(
+      <UnsavedWarningDialog
+        onChoose={() => {}}
+        replacement={{ dirty: true, drawing: false, property: false, ledger: false, purpose: GUARD_PURPOSE.Quit }}
+      />,
+    );
+    expect(screen.getByTestId('unsaved-body')).toHaveTextContent(UNSAVED_STRINGS.body);
+    expect(screen.getByTestId('unsaved-save')).toHaveTextContent('保存して終了');
+    expect(screen.getByTestId('unsaved-discard')).toHaveTextContent('保存せずに終了');
   });
 });
