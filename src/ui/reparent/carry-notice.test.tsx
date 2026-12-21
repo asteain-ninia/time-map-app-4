@@ -196,6 +196,67 @@ describe('reparentCarryNotice', () => {
     ]);
   });
 
+  it('上位領域が居ない年にただ 1 つの下位領域を外すと、上位領域が戻る年から消えると言う（B271）', () => {
+    // 集約地物 P は 1100〜1500 年と 1600 年から存在し、下位領域は州 C だけ。C は所属を外さずに
+    // P を指し続ける（1500〜1600 年は読む側で最上位と読む。B191）。1550 年に C を最上位へ移すと、
+    // P は 1600 年に下位領域を持たずに戻るので、その年から自動で消える。確定の年に P は居ない。
+    const c = leafTile('C', 0, 0, 10, 10, 'P');
+    const histories: readonly FeatureHistory[] = [
+      {
+        featureId: fid('P'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('P-1100', [aggregate('P', ['C'])], c.vertices), y(1100), y(1500)),
+            createAnchorEntry(anchorOf('P-1600', [aggregate('P', ['C'])], c.vertices), y(1600), null),
+          ],
+        },
+      },
+      {
+        featureId: fid('C'),
+        series: { entries: [createAnchorEntry(anchorOf('C-1100', [c.feature], c.vertices), y(1100), null)] },
+      },
+    ];
+    expect(
+      reparentCarryNotice(histories, existingAt(histories, 1550), [fid('C')], { kind: CARRY_DESTINATION.Top }, y(1550), calendar),
+    ).toEqual([REPARENT_STRINGS.previewEmptiedLater('agg-P', '1600年')]);
+  });
+
+  it('移した後、兄弟が終わって途中の年だけ空になる上位領域も、消える年と戻る年を言う（B271）', () => {
+    // 国 P の州 A・B。B は 2000 年で終わり、州 S が 2500 年に P へ入る。1500 年に A を最上位へ移すと
+    // P は B が残るので確定の年には消えないが、2000〜2500 年は下位領域が居ない。
+    const a = leafTile('A', 0, 0, 10, 10, 'P');
+    const b = leafTile('B', 20, 0, 10, 10, 'P');
+    const sTop = leafTile('S', 40, 0, 10, 10);
+    const sInP = leafTile('S', 40, 0, 10, 10, 'P');
+    const vertices = [...a.vertices, ...b.vertices, ...sTop.vertices];
+    const own = (
+      id: string,
+      records: ReadonlyArray<readonly [number, Feature, number | null]>,
+    ): FeatureHistory => ({
+      featureId: fid(id),
+      series: {
+        entries: records.map(([start, feature, end]) =>
+          createAnchorEntry(anchorOf(`${id}-${String(start)}`, [feature], vertices), y(start), end === null ? null : y(end)),
+        ),
+      },
+    });
+    const histories: readonly FeatureHistory[] = [
+      own('P', [[1000, aggregate('P', ['A', 'B']), null]]),
+      own('A', [[1000, a.feature, null]]),
+      own('B', [[1000, b.feature, 2000]]),
+      own('S', [
+        [1000, sTop.feature, null],
+        [2500, sInP.feature, null],
+      ]),
+    ];
+    expect(
+      reparentCarryNotice(histories, existingAt(histories, 1500), [fid('A')], { kind: CARRY_DESTINATION.Top }, y(1500), calendar),
+    ).toEqual([
+      REPARENT_STRINGS.previewEmptiedLater('agg-P', '2000年'),
+      REPARENT_STRINGS.previewEmptiedReturns('agg-P', '2500年'),
+    ]);
+  });
+
   it('後の記録が無ければ何も言わない', () => {
     expect(
       reparentCarryNotice(

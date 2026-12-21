@@ -194,15 +194,28 @@ export function planEmptiedParents(
   calendar: Calendar,
 ): readonly EmptiedParentPlan[] {
   const leaving = new Map<FeatureId, readonly TimeInterval[]>();
-  for (const plan of carryPlans) leaving.set(plan.targetId, plan.window);
+  const roots: FeatureId[] = [];
+  for (const plan of carryPlans) {
+    leaving.set(plan.targetId, plan.window);
+    // 移す地物の元の上位領域も規則 2 で見る（B271）。確定の年にその上位領域が居ない形（下位領域だけが
+    // 指し続け、上位領域は後の年に戻る）や、兄弟が残っていて確定の年には消えないが、兄弟が終わって
+    // 途中の年だけ空になる形では、確定の年の断面から数えた `emptiedIds` に入らない。結ぶ・形を無くす・
+    // 存続期間の編集が元の上位領域を起点にするのと同じ取り方。
+    roots.push(...parentsWithin(histories, plan.targetId, plan.window, calendar));
+  }
   // この確定で下位領域を得る既にある地物（行き先。新しく作る上位領域なら、その置き場）と、得ている区間。
   const gainingId = existingDestinationOf(destination);
   return planEmptiedParentsOf(
     histories,
     emptiedIds,
     gainingId === undefined
-      ? { leaving }
-      : { leaving, gaining: { featureId: gainingId, during: carriedWindows(carryPlans, calendar) } },
+      ? { leaving, roots, onlyAggregateRecords: true }
+      : {
+          leaving,
+          roots,
+          onlyAggregateRecords: true,
+          gaining: { featureId: gainingId, during: carriedWindows(carryPlans, calendar) },
+        },
     at,
     calendar,
   );

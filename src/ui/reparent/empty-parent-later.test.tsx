@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
-import { parentExisting } from '../../domain/affiliation/decision';
+import { parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
@@ -31,15 +31,54 @@ import { createLiveAffiliationBinding } from '../consistency-binding';
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 
-function own(id: string, records: ReadonlyArray<readonly [number, Feature, readonly Vertex[]]>): FeatureHistory {
+function own(
+  id: string,
+  records: ReadonlyArray<readonly [number, Feature, readonly Vertex[], (number | null)?]>,
+): FeatureHistory {
   return {
     featureId: fid(id),
     series: {
-      entries: records.map(([start, feature, vertices]) =>
-        createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, [feature], vertices), Y(start), null),
+      entries: records.map(([start, feature, vertices, end]) =>
+        createAnchorEntry(
+          anchorOf(`anc-${id}-${String(start)}`, [feature], vertices),
+          Y(start),
+          end === undefined || end === null ? null : Y(end),
+        ),
       ),
     },
   };
+}
+
+function project(histories: FeatureHistory[]): DomainProject {
+  return {
+    histories,
+    settings: {
+      calendarId: 'gregorian',
+      gridSpacingDeg: 10,
+      snapDistancePx: 50,
+      autoColorDefault: true,
+    },
+    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  };
+}
+
+/** 画面と同じ道（提案 → 本物の束ね）で所属変更を確定し、確定後の記録を返す。 */
+function commitMove(root: DomainProject, year: number, targetId: string, decision: ParentDecision): DomainProject {
+  const r = buildAffiliationProposalForTargets(featuresAt(root, year), [fid(targetId)], decision, {
+    idState: createIdGeneratorState(0, 0),
+    now: () => 1,
+    vertexStore: createVertexStore(verticesAt(root, year)),
+  });
+  if (r.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${JSON.stringify(r)}`);
+  let n = 0;
+  const result = createLiveAffiliationBinding({
+    getRoot: () => root,
+    nextVertexId: () => asVertexId(`nv-${String((n += 1))}`),
+    nextRingId: () => asRingId(`nr-${String((n += 1))}`),
+  }).startProcess(toAffiliationEditProposal(r.proposal, Y(year)));
+  expect(result.status).toBe(PROCESS_STATUS.Committed);
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error('確定しなかった');
+  return result.state;
 }
 
 function union(): DomainProject {
@@ -120,5 +159,56 @@ describe('所属変更: 空になって消えた上位領域は、下位領域�
     expect(at3400.get('X')?.parentId).toBe(fid('A'));
     expect(at3400.get('B')?.parentId).toBe(fid('X'));
     expect(at3400.get('X1')?.parentId).toBe(fid('B'));
+  });
+
+  it('上位領域が居ない年にただ 1 つの下位領域を最上位へ移すと、上位領域は戻る年から居ない（B271）', () => {
+    // 集約地物 P は 1100〜1500 年と 1600 年から存在し、下位領域は州 C だけ。1550 年（P の居ない年）に
+    // C を最上位へ移す。P は 1600 年に下位領域を持たずに戻るので、その年から居なくなる。
+    // 押す前の板も同じ計画で「1600年から自動で消えます」と言う（carry-notice.test.tsx）。
+    const c = leafTile('C', 0, 0, 10, 10, 'P');
+    const root = project([
+      own('P', [
+        [1100, aggregate('P', ['C']), [], 1500],
+        [1600, aggregate('P', ['C']), []],
+      ]),
+      own('C', [[1100, c.feature, c.vertices]]),
+    ]);
+    const next = commitMove(root, 1550, 'C', parentNone);
+    expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
+    const at1600 = new Map(featuresAt(next, 1600).map((f) => [String(f.id), f]));
+    expect(at1600.has('P')).toBe(false);
+    expect(at1600.get('C')?.parentId).toBeUndefined();
+    // P が居た年の記録はそのまま残る。
+    expect(featuresAt(next, 1400).some((f) => String(f.id) === 'P')).toBe(true);
+  });
+
+  it('兄弟が終わって途中の年だけ空になる上位領域は、その間だけ居なくなり、下位領域が入る年に戻る（B271）', () => {
+    // 国 P の州 A・B。B は 2000 年で終わり、州 S が 2500 年に P へ入る。1500 年に A を最上位へ移すと、
+    // P は 2000〜2500 年だけ下位領域が居ない（直す前は下位領域の無い集約地物がその間残っていた）。
+    const a = leafTile('A', 0, 0, 10, 10, 'P');
+    const b = leafTile('B', 20, 0, 10, 10, 'P');
+    const sTop = leafTile('S', 40, 0, 10, 10);
+    const sInP = leafTile('S', 40, 0, 10, 10, 'P');
+    const root = project([
+      own('P', [
+        [1000, aggregate('P', ['A', 'B']), []],
+        [2000, aggregate('P', ['A']), []],
+        [2500, aggregate('P', ['A', 'S']), []],
+      ]),
+      own('A', [[1000, a.feature, a.vertices]]),
+      own('B', [[1000, b.feature, b.vertices, 2000]]),
+      own('S', [
+        [1000, sTop.feature, sTop.vertices],
+        [2500, sInP.feature, sInP.vertices],
+      ]),
+    ]);
+    const next = commitMove(root, 1500, 'A', parentNone);
+    expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
+    expect(featuresAt(next, 1900).some((f) => String(f.id) === 'P')).toBe(true);
+    expect(featuresAt(next, 2200).some((f) => String(f.id) === 'P')).toBe(false);
+    const at2600 = new Map(featuresAt(next, 2600).map((f) => [String(f.id), f]));
+    expect(at2600.has('P')).toBe(true);
+    expect(at2600.get('S')?.parentId).toBe(fid('P'));
+    expect(at2600.get('A')?.parentId).toBeUndefined();
   });
 });
