@@ -341,6 +341,36 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     );
   });
 
+  it('線の隣り合う 2 点が後の年に同じ点になる: 確定を断る（B420 の残り）', () => {
+    // 甲の角 k1 (10,10) が 3000 年に k2 (10,0) の点へ動く。2000 年に k1→k2 の線を描くと、
+    // 描いた年は正しいが 3000 年から長さ 0 の辺になる。面の自己交差と同じ関門で断る。
+    const Kcorner = face('K', [['k0', 0, 10], ['k1', 10, 0], ['k2', 10, 0], ['k3', 0, 0]]);
+    const root = project([
+      history('K', [
+        { year: 0, features: [K.feature], vertices: K.vertices },
+        { year: 3000, features: [Kcorner.feature], vertices: Kcorner.vertices },
+      ]),
+    ]);
+    const L = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 9999), COLOR, [
+      asVertexId('k1'),
+      asVertexId('k2'),
+    ]);
+    const vertices = [
+      createVertex(asVertexId('k1'), { lon: 10, lat: 10 }),
+      createVertex(asVertexId('k2'), { lon: 10, lat: 0 }),
+    ];
+    const result = bindingFor(root).startProcess(
+      addProposal(L, vertices, [
+        ['k1', 'K'],
+        ['k2', 'K'],
+      ]),
+    );
+    expect(result.status).toBe(PROCESS_STATUS.Rejected);
+    if (result.status !== PROCESS_STATUS.Rejected) throw new Error(result.status);
+    expect(result.kind).toBe(REJECTION_KIND.ConstraintViolation);
+    expect(result.message).toContain(RING_BREAK_PHRASE_TEXT.lineZeroLengthEdge);
+  });
+
   it('吸着先が後の年に動かないなら、今までどおり 1 本の錨で共有する', () => {
     const root = project([history('K', [{ year: 0, features: [K.feature], vertices: K.vertices }])]);
     const O = face('O', [['k1', 10, 10], ['o1', 20, 10], ['o2', 20, 20], ['o3', 10, 20]]);

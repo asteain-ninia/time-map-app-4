@@ -12,6 +12,7 @@
 
 import type { WorldCoordinate } from '../coordinate';
 import { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
+import { samePointAcrossSeam } from '../geo/seam';
 import { ringHasNoArea, ringSelfIntersects } from '../geometry/predicates';
 import type { GeoRing } from '../geometry/types';
 
@@ -178,9 +179,21 @@ export function confirmShape(session: AddSession): ConfirmResult {
     };
   }
 
-  if (session.tool === ADD_TOOL_KIND.Line && session.vertices.some((vertex, i) =>
-    vertex.sharedVertexId != null && i > 0 && session.vertices[i - 1]?.sharedVertexId === vertex.sharedVertexId
-  )) {
+  // 線の隣り合う点が同じ点なら長さ 0 の辺になる（FR-32。B420）。同じ共有頂点へ吸着した形だけでなく、
+  // 吸着せずに直前の点と同じ点へもう一度打った形・別の頂点へ吸着して同じ点になった形も断る。
+  // 比べる座標は保存される座標（吸着した点は吸着先の座標）で、経度の継ぎ目と目盛りは関門と同じ物差し。
+  // 始点へ戻って閉じる線は隣り合わないので通る。
+  if (session.tool === ADD_TOOL_KIND.Line && session.vertices.some((vertex, i) => {
+    if (i === 0) return false;
+    const previous = session.vertices[i - 1]!;
+    return (
+      (vertex.sharedVertexId != null && previous.sharedVertexId === vertex.sharedVertexId) ||
+      samePointAcrossSeam(
+        previous.sharedVertexCoordinate ?? previous.coordinate,
+        vertex.sharedVertexCoordinate ?? vertex.coordinate,
+      )
+    );
+  })) {
     return { status: CONFIRM_STATUS.Rejected, rejection: { kind: SHAPE_REJECT.RepeatedSharedLineVertex } };
   }
 

@@ -482,8 +482,10 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
     },
     // 吸着した頂点が後の年に吸着先と一緒に動く（所有者の裁定 2026-11-08）ので、描いた年には正しい輪が
     // 後の年で自分と交わることがある。形を変える編集と同じ関門で、確定する形の新しい自己交差・長さ 0 の
-    // 辺を断る（先に吸着してから吸着先を動かす順では編集の関門が断るので、順番によらず同じ）。
-    checkBeforeCommit: (finalState) => ringShapeViolationsIntroduced(access.getRoot(), finalState),
+    // 辺を断る（先に吸着してから吸着先を動かす順では編集の関門が断るので、順番によらず同じ）。線も同じで、
+    // 吸着した 2 つの頂点が後の年に同じ点になる線はここで断る（B420 の残り。描いた年の隣の同じ点は
+    // `confirmShape` が先に断る）。既存の線の古い長さ 0 の辺は、編集の関門と同じく引き継いで通す。
+    checkBeforeCommit: (finalState) => editedShapeViolationsIntroduced(access.getRoot(), finalState),
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Add),
   };
