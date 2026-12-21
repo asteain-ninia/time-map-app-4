@@ -24,6 +24,7 @@ import {
   consumesSpaceNatively,
   editableTargetFromEvent,
   isEditableTarget,
+  isShortcutBlockingSlider,
 } from './focus-guard';
 import type { ToolKeyStroke } from './tool-keys';
 import { MAP_FOCUS_ONLY_COMMANDS, focusIsOnMap, refusesKeyRepeat } from './map-focus-scope';
@@ -67,6 +68,18 @@ export interface UseShortcutsOptions {
    * （`focus-owner.ts` の `shortcutRefusalOf`）。
    */
   readonly onSuspendedRefusal?: (id: CommandId, stroke: ToolKeyStroke) => void;
+  /**
+   * **つまみに焦点があって止めた打鍵の理由を伝える口**（B404 の残り）。
+   *
+   * 時間軸以外のつまみ（不透明度・深さ・表示・設定・経度シフト）に焦点がある間、
+   * 割り当てのある打鍵は背後の地物を守るために止めるのが決まりだが、理由が
+   * 出なかった。文字の欄と違い、つまみはその打鍵を自分では受けないので、
+   * 黙ると「押しても何も起きない」になる。板・ダイアログ・道具が止めている
+   * 間はそちらの理由（{@link UseShortcutsOptions.onSuspendedRefusal}）を優先する
+   * ―― 表示・深さのつまみは板の中、設定のつまみはダイアログの中にあり、
+   * 次の一手は外側の理由が決めるためである。
+   */
+  readonly onSliderRefusal?: (id: CommandId, stroke: ToolKeyStroke) => void;
 }
 
 /**
@@ -112,6 +125,7 @@ export function useShortcuts(options: UseShortcutsOptions): void {
   const { keymap, registry, mode, suspended = false } = options;
   const alwaysAllowed = options.alwaysAllowed;
   const onSuspendedRefusal = options.onSuspendedRefusal;
+  const onSliderRefusal = options.onSliderRefusal;
 
   useEffect(() => {
     // 止めている間に何もすることが無いなら、従来どおりリスナーごと降りる（余計な
@@ -126,6 +140,21 @@ export function useShortcuts(options: UseShortcutsOptions): void {
 
     const onKeyDown = (e: KeyboardEvent): void => {
       const chord = keyChordFromEvent(e);
+      // **止めた打鍵の理由を言うか**（B141 / B404 の残り）。止めていなくても効かない
+      // 打鍵（地図に焦点が無いときの `U`）には断りを出さない。押しっぱなしの
+      // 繰り返しでは同じ断りを書き直さない。ほかの部品が既に受けた打鍵
+      // （一覧の行の F2 など、preventDefault だけして流れてくるもの）は断らない
+      // ―― 受けた印は preventDefault で読む（部品ごとの一覧を作らない）。
+      // 道具の打鍵の受け口は window に後から付くことがあるので、そちらは
+      // 呼び出し側が組み合わせで見る（`focus-owner.ts` の `shortcutRefusalOf`）。
+      const explainRefusal = (id: CommandId): void => {
+        if (MAP_FOCUS_ONLY_COMMANDS.has(id) && !focusIsOnMap(e.target)) return;
+        if (e.repeat) return;
+        if (e.defaultPrevented) return;
+        // 実行はしない。**理由だけ**を呼び出し側へ渡す（preventDefault もしない）。
+        if (suspended) onSuspendedRefusal?.(id, e);
+        else onSliderRefusal?.(id, e);
+      };
       // Focus guard: a text-editing element owns the keyboard — let the native
       // edit keys through, dispatching NOTHING and preventing NOTHING (#1/#4).
       //
@@ -173,8 +202,18 @@ export function useShortcuts(options: UseShortcutsOptions): void {
           id !== undefined &&
           (EDITABLE_PASSTHROUGH.has(id) ||
             (editableTarget?.pristine === true && PRISTINE_EDITABLE_PASSTHROUGH.has(id)));
-        if (!allowed) return;
-        if (suspended && alwaysAllowed?.has(id) !== true) return;
+        if (!allowed) {
+          // つまみは打鍵を自分では受けないので、止めた理由を言う（B404 の残り）。
+          // 文字の欄は文字編集が受けているので黙る。
+          if (id !== undefined && isShortcutBlockingSlider(editableTarget)) explainRefusal(id);
+          return;
+        }
+        if (suspended && alwaysAllowed?.has(id) !== true) {
+          // 保存のように欄でも通す打鍵が、外側（板・ダイアログ・道具）で止まる形。
+          // つまみでは黙らず、外側の理由を言う。文字の欄は従来どおり黙る。
+          if (id !== undefined && isShortcutBlockingSlider(editableTarget)) explainRefusal(id);
+          return;
+        }
         const passResult = dispatchChord(chord, keymap, registry, mode);
         if (passResult !== DISPATCH_RESULT.Unbound) e.preventDefault();
         return;
@@ -197,19 +236,7 @@ export function useShortcuts(options: UseShortcutsOptions): void {
           if (allowedResult !== DISPATCH_RESULT.Unbound) e.preventDefault();
           return;
         }
-        // 止めていなくても効かない打鍵には断りを出さない（B141）。地図に焦点が無いときの `U` は
-        // 止めていなくても何もしないので、「道具の作業中だから使えない」と言うと理由が違う。
-        // 押しっぱなしの繰り返しでは、同じ断りを書き直さない。
-        if (MAP_FOCUS_ONLY_COMMANDS.has(id) && !focusIsOnMap(e.target)) return;
-        if (e.repeat) return;
-        // **ほかの部品が既に受けた打鍵は断らない**（B141 の手直し）。一覧の行は F2 を自分で受けて
-        // 改名欄を開き、preventDefault だけして window まで流す（`FeatureLedger.tsx`）。ここで断ると、
-        // 改名欄が開いたのに「使えません」と出る。受けた印は preventDefault で読む（部品ごとの
-        // 一覧を作らない）。道具の打鍵の受け口は window に後から付くことがあるので、そちらは
-        // 呼び出し側が組み合わせで見る（`focus-owner.ts` の `shortcutRefusalOf`）。
-        if (e.defaultPrevented) return;
-        // 実行はしない。**理由だけ**を呼び出し側へ渡す（preventDefault もしない）。
-        onSuspendedRefusal?.(id, e);
+        explainRefusal(id);
         return;
       }
 
@@ -237,5 +264,5 @@ export function useShortcuts(options: UseShortcutsOptions): void {
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [keymap, registry, mode, suspended, alwaysAllowed, onSuspendedRefusal]);
+  }, [keymap, registry, mode, suspended, alwaysAllowed, onSuspendedRefusal, onSliderRefusal]);
 }

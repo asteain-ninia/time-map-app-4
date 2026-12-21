@@ -12,6 +12,7 @@ import {
   blocksGlobalShortcuts,
   consumesSpaceNatively,
   isEditableTarget,
+  isShortcutBlockingSlider,
   type EditableTargetDescriptor,
 } from './focus-guard';
 
@@ -148,6 +149,22 @@ describe('blocksGlobalShortcuts vs isEditableTarget（A4: 2 つの別々の問�
         target({ tagName: 'INPUT', inputType: 'range', globalShortcuts: false }),
       ),
     ).toBe(true);
+  });
+
+  // B404 の残り: 止めた理由を言うのは、打鍵を自分では受けないつまみだけ。
+  // 文字の欄は文字編集が受けているので黙る。名乗りのある時間軸のつまみは
+  // そもそも遮らないので、断りの対象にもならない。
+  it('理由を言う対象は名乗りの無い range だけで、文字の欄と時間軸は対象外（B404 の残り）', () => {
+    expect(isShortcutBlockingSlider(target({ tagName: 'INPUT', inputType: 'range' }))).toBe(true);
+    expect(
+      isShortcutBlockingSlider(
+        target({ tagName: 'INPUT', inputType: 'range', globalShortcuts: true }),
+      ),
+    ).toBe(false);
+    expect(isShortcutBlockingSlider(target({ tagName: 'INPUT', inputType: 'text' }))).toBe(false);
+    expect(isShortcutBlockingSlider(target({ tagName: 'TEXTAREA' }))).toBe(false);
+    expect(isShortcutBlockingSlider(target({ tagName: 'BUTTON' }))).toBe(false);
+    expect(isShortcutBlockingSlider(null)).toBe(false);
   });
 
   it('文字の欄は名乗りがあっても遮る（B404 の名乗りは range のためだけ）', () => {

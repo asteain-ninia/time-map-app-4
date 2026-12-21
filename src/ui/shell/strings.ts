@@ -82,6 +82,12 @@ export const APP_STRINGS = {
    */
   shortcutBusyTool: (label: string): string =>
     `「${label}」はいま使えません。道具の作業中です。確定するか Esc でやめてから、もう一度押してください。`,
+  /**
+   * つまみに焦点があるあいだの断り（B404 の残り）。止めるのは決まりどおりで、
+   * 出口は Escape で焦点を外すこと（つまみからは Escape で抜けられる）。
+   */
+  shortcutBusySlider: (label: string): string =>
+    `「${label}」はいま使えません。つまみに焦点があります。Esc で焦点を外してから、もう一度押してください。`,
   mapAriaLabel: 'メインマップ領域',
   /**
    * 「必ず描く」が働いたときの知らせ（増分 4 / 設計書 §D.6 の規則 2・§H.5）。

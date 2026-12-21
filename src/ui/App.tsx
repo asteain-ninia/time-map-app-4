@@ -2577,6 +2577,7 @@ export function App(): JSX.Element {
     toolHoldsUndoPoint,
     alwaysAllowedShortcuts,
     onSuspendedShortcut,
+    onSliderShortcut,
     setMenuBarOpen,
     setRailMenuOpen,
     boardHoldsInput,
@@ -2877,6 +2878,7 @@ export function App(): JSX.Element {
         suspended={shortcutsSuspended}
         alwaysAllowedShortcuts={alwaysAllowedShortcuts}
         onSuspendedShortcut={explainsRefusal(focusOwner) ? onSuspendedShortcut : undefined}
+        onSliderShortcut={onSliderShortcut}
         // 標準メニューを開いているあいだは鍵盤がメニューのもの（増分 5 の手直し A4 /
         // GPT #3）。開いたまま Ctrl+Z / Delete が背後の地図へ抜けないようにする。
         onMenuOpenChange={setMenuBarOpen}

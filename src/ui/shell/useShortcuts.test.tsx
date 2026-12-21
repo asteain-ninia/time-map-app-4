@@ -415,3 +415,116 @@ describe('止めている間の断り（B141）', () => {
     expect(refusal).toHaveBeenCalledWith(COMMAND_ID.EditDelete, expect.objectContaining({ key: expect.any(String) }));
   });
 });
+
+// B404 の残り: 時間軸以外のつまみに焦点がある間、割り当てのある打鍵は
+// 止まるのが決まりだが、理由が出なかった。文字の欄と違い、つまみは
+// Delete や Ctrl+Z を自分で受けないので、黙ると「押しても何も起きない」になる。
+describe('つまみに焦点がある間の断り（B404 の残り）', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  function mountSlider(options?: { suspended?: boolean }): {
+    slider: HTMLInputElement;
+    del: ReturnType<typeof vi.fn>;
+    save: ReturnType<typeof vi.fn>;
+    onSliderRefusal: ReturnType<typeof vi.fn>;
+    onSuspendedRefusal: ReturnType<typeof vi.fn>;
+  } {
+    const registry = new CommandRegistry();
+    const del = vi.fn();
+    const save = vi.fn();
+    registry.register(COMMAND_ID.EditDelete, { run: del });
+    registry.register(COMMAND_ID.FileSave, { run: save });
+    const onSliderRefusal = vi.fn();
+    const onSuspendedRefusal = vi.fn();
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    document.body.appendChild(slider);
+    slider.focus();
+    renderHook(() =>
+      useShortcuts({
+        keymap: buildDefaultKeymap(),
+        registry,
+        mode: EDIT_MODE.Edit,
+        ...(options?.suspended === true ? { suspended: true } : {}),
+        onSliderRefusal,
+        onSuspendedRefusal,
+      }),
+    );
+    return { slider, del, save, onSliderRefusal, onSuspendedRefusal };
+  }
+
+  it('つまみで Delete を押すと、実行せずに理由を呼び出し側へ渡す', () => {
+    const { slider, del, onSliderRefusal } = mountSlider();
+    fireEvent.keyDown(slider, { key: 'Delete' });
+    expect(del).not.toHaveBeenCalled();
+    expect(onSliderRefusal).toHaveBeenCalledWith(
+      COMMAND_ID.EditDelete,
+      expect.objectContaining({ key: 'Delete' }),
+    );
+  });
+
+  it('文字の欄では断らない（打鍵は欄の文字編集が受けている）', () => {
+    const registry = new CommandRegistry();
+    const onSliderRefusal = vi.fn();
+    const input = document.createElement('input');
+    input.type = 'text';
+    document.body.appendChild(input);
+    input.focus();
+    renderHook(() =>
+      useShortcuts({
+        keymap: buildDefaultKeymap(),
+        registry,
+        mode: EDIT_MODE.Edit,
+        onSliderRefusal,
+      }),
+    );
+    fireEvent.keyDown(input, { key: 'Delete' });
+    expect(onSliderRefusal).not.toHaveBeenCalled();
+  });
+
+  it('割り当ての無い打鍵・押しっぱなしの繰り返しでは断らない', () => {
+    const { slider, onSliderRefusal } = mountSlider();
+    fireEvent.keyDown(slider, { key: 'q' });
+    fireEvent.keyDown(slider, { key: 'Delete', repeat: true });
+    expect(onSliderRefusal).not.toHaveBeenCalled();
+  });
+
+  it('地図に焦点があるときだけ効く打鍵（U）は、つまみでも断らない', () => {
+    // 焦点を外しても地図に焦点が無ければ効かないので、「つまみのせい」と言うと理由が違う。
+    const { slider, onSliderRefusal } = mountSlider();
+    fireEvent.keyDown(slider, { key: 'u' });
+    expect(onSliderRefusal).not.toHaveBeenCalled();
+  });
+
+  it('つまみでも保存（Ctrl+S）は通し、断らない', () => {
+    const { slider, save, onSliderRefusal } = mountSlider();
+    fireEvent.keyDown(slider, { key: 's', ctrlKey: true });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(onSliderRefusal).not.toHaveBeenCalled();
+  });
+
+  it('板・ダイアログ・道具が止めている間は、そちらの理由を渡す（つまみの理由にしない）', () => {
+    // 表示・深さのつまみは板の中、設定のつまみはダイアログの中にある。
+    // 止めている外側の理由が次の一手（板を閉じる・確認に答える）を決める。
+    const { slider, del, onSliderRefusal, onSuspendedRefusal } = mountSlider({ suspended: true });
+    fireEvent.keyDown(slider, { key: 'Delete' });
+    expect(del).not.toHaveBeenCalled();
+    expect(onSliderRefusal).not.toHaveBeenCalled();
+    expect(onSuspendedRefusal).toHaveBeenCalledWith(
+      COMMAND_ID.EditDelete,
+      expect.objectContaining({ key: 'Delete' }),
+    );
+  });
+
+  it('止めている間のつまみで Ctrl+S を押しても、黙らずに外側の理由を渡す', () => {
+    const { slider, save, onSuspendedRefusal } = mountSlider({ suspended: true });
+    fireEvent.keyDown(slider, { key: 's', ctrlKey: true });
+    expect(save).not.toHaveBeenCalled();
+    expect(onSuspendedRefusal).toHaveBeenCalledWith(
+      COMMAND_ID.FileSave,
+      expect.objectContaining({ key: 's' }),
+    );
+  });
+});

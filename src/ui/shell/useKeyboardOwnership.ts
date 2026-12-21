@@ -321,6 +321,8 @@ export interface KeyboardOwnership {
   readonly toolHoldsUndoPoint: boolean;
   readonly alwaysAllowedShortcuts: ReadonlySet<CommandId> | undefined;
   readonly onSuspendedShortcut: (id: CommandId, stroke: ToolKeyStroke) => void;
+  /** つまみに焦点があって止めた打鍵の理由を出す（B404 の残り）。 */
+  readonly onSliderShortcut: (id: CommandId) => void;
   readonly setMenuBarOpen: Dispatch<SetStateAction<boolean>>;
   readonly setRailMenuOpen: Dispatch<SetStateAction<boolean>>;
   readonly boardHoldsInput: boolean;
@@ -471,6 +473,21 @@ export function useKeyboardOwnership({
     },
     [statusMessageStore],
   );
+  /**
+   * **つまみに焦点があって止めた打鍵の理由を出す**（B404 の残り）。
+   *
+   * 止めるのは決まりどおり（触っているつもりで背後の地物が消える事故を防ぐ）で、
+   * 理由が出ないことだけが残っていた。出口は Escape で焦点を外すこと。
+   * 板・ダイアログ・道具が止めている間は呼ばれない（そちらの理由が優先される）。
+   */
+  const onSliderShortcut = useCallback(
+    (id: CommandId): void => {
+      statusMessageStore.refusalKeepingAction(
+        APP_STRINGS.shortcutBusySlider(MENU_ITEM_LABELS[id]),
+      );
+    },
+    [statusMessageStore],
+  );
   // fr96: 右クリックの口が読む ref へ、鍵盤の持ち主を毎レンダー写す（命令的に作られた
   // 口が常に現在値を見るようにするため。教訓 5.6: 古い写しを掴まない）。
   //
@@ -507,6 +524,7 @@ export function useKeyboardOwnership({
     toolHoldsUndoPoint,
     alwaysAllowedShortcuts,
     onSuspendedShortcut,
+    onSliderShortcut,
     setMenuBarOpen,
     setRailMenuOpen,
     boardHoldsInput,

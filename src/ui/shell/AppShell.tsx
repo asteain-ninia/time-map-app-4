@@ -93,6 +93,11 @@ export interface AppShellProps<S> {
    */
   readonly onSuspendedShortcut?: ((id: CommandId, stroke: ToolKeyStroke) => void) | undefined;
   /**
+   * つまみに焦点があって止めた打鍵の理由を伝える口（B404 の残り）。
+   * 板・ダイアログ・道具が止めている間は呼ばれない。
+   */
+  readonly onSliderShortcut?: ((id: CommandId) => void) | undefined;
+  /**
    * メニューが開いた／閉じたことの報せ（増分 5 の手直し D4 / 設計書 §D.1 の「鍵盤の
    * 持ち主」）。メニューを開いているあいだは鍵盤の持ち主がメニューになるので、呼び出し
    * 側が `focusOwner` を 1 か所で導出できるように口だけ開けておく。
@@ -115,6 +120,7 @@ export function AppShell<S>(props: AppShellProps<S>): JSX.Element {
     suspended = false,
     alwaysAllowedShortcuts,
     onSuspendedShortcut,
+    onSliderShortcut,
     onMenuOpenChange,
   } = props;
 
@@ -135,6 +141,7 @@ export function AppShell<S>(props: AppShellProps<S>): JSX.Element {
     suspended,
     ...(alwaysAllowedShortcuts ? { alwaysAllowed: alwaysAllowedShortcuts } : {}),
     ...(onSuspendedShortcut ? { onSuspendedRefusal: onSuspendedShortcut } : {}),
+    ...(onSliderShortcut ? { onSliderRefusal: onSliderShortcut } : {}),
   });
 
   return (

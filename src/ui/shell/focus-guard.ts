@@ -134,6 +134,18 @@ export function blocksGlobalShortcuts(target: EditableTargetDescriptor | null): 
 }
 
 /**
+ * **文字は打たないのに大域の打鍵を遮っている control**（つまみ。B404 の残り）。
+ *
+ * 文字の欄は打鍵を自分の文字編集で受けているので、止めても黙ってよい。
+ * つまみは Delete・Ctrl+Z・年送りを自分では受けないので、止めたら理由を
+ * 言わないと「押しても何も起きない」になる。理由を言うかどうかはこの
+ * 述語で分け、文は呼び出し側が持つ。
+ */
+export function isShortcutBlockingSlider(target: EditableTargetDescriptor | null): boolean {
+  return blocksGlobalShortcuts(target) && !isEditableTarget(target);
+}
+
+/**
  * **空白キーを native に食う control**（増分 6。設計書 §I.2 の `Space` ＝ 再生／一時停止）。
  *
  * ボタンやリンク・チェックボックスは、焦点があるあいだ空白キーで **自分が押される**。
