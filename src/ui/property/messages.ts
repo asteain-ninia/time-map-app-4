@@ -163,6 +163,8 @@ export const PROPERTY_STRINGS = {
   anchorReplaceMoving: '移動する記録',
   anchorReplaceReplaced: '置き換わる記録',
   anchorReplaceOthers: '一緒に終わる地物',
+  anchorReplaceOutcome: '置き換えた後',
+  anchorReplaceGone: 'この地物はどの年にも存在しなくなります',
   anchorReplaceLine: (name: string, start: string, end: string, parent: string): string =>
     `「${name}」: ${start} → ${end}（上位領域: ${parent}）`,
   anchorReplaceTopLevel: 'なし',

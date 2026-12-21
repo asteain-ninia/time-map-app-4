@@ -2351,6 +2351,42 @@ it.each([
   expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
 });
 
+it('B268: 中身の無い錨の開始年を唯一の中身のある錨へ動かす確認は、どの年にも存在しなくなることを言う', async () => {
+  const a = leafTile('a', 0, 0, 10, 10);
+  const root: DomainProject = {
+    ...buildEmptyProject(),
+    histories: [
+      history('a', [
+        { year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices },
+        { year: 1200, features: [], vertices: [] },
+      ]),
+    ],
+  };
+  const app = await mount(root);
+  await startEditing(app, 1100, 'a');
+  const before = app.store.getState().domain;
+  const emptyAnchor = root.histories[0]!.series.entries[1]!.anchor.id;
+  await app.click(`anchor-row-${emptyAnchor}`);
+  // 空の錨の年へ移っても、錨表と存続期間の欄は残る（不在の理由と一緒に読める）。
+  expect(app.has('property-absent')).toBe(true);
+  await app.click(`anchor-interval-summary-${emptyAnchor}`);
+  act(() => {
+    fireEvent.change(screen.getByTestId(`anchor-interval-start-${emptyAnchor}-year`), {
+      target: { value: '1000' },
+    });
+  });
+  await app.click(`anchor-interval-start-${emptyAnchor}-confirm`);
+  expect(app.has('anchor-replace-impact')).toBe(true);
+  expect(app.text('anchor-replace-impact')).toContain('どの年にも存在しなくなります');
+  // やめれば記録は変わらない。
+  await app.click('anchor-replace-impact-cancel');
+  expect(app.store.getState().domain).toBe(before);
+  // 置き換えると、どの年にも存在しなくなる（予告どおり）。
+  await app.click(`anchor-interval-start-${emptyAnchor}-confirm`);
+  await app.click('anchor-replace-impact-confirm');
+  expect(featureByIdAt(app.store.getState().domain, timePointYear(1100), fid('a'))).toBeUndefined();
+});
+
 it.each([
   ['tool-edit.knife', 'knife', 'knife-point-count', [[44, 41], [44, 29]]],
   ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]]],

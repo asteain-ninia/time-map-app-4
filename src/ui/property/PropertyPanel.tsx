@@ -1124,6 +1124,43 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     el.select();
   }, [nameFocusRequest, targetFeatureId]);
 
+  // 錨表は、存在する年の素性欄と、存在しない年の案内の両方に出す（B268）。空の錨・下位領域の
+  // 無い集約地物の錨を選ぶとその年へ移るので、不在の案内だけでは、その錨の開始年を動かす・
+  // 消す欄へ届かなかった。出す部品と配線は 1 つに寄せ、枝ごとに写しを作らない（教訓 §5.44）。
+  const anchorSection =
+    displaySeries !== null && targetFeatureId !== null ? (
+      <AnchorSection
+        // Feature-scoped key so React REMOUNTS the section on a target change,
+        // resetting its transient state (教訓 5.2).
+        key={targetFeatureId}
+        rows={anchorRows}
+        featureIdForDiff={targetFeatureId}
+        currentTime={currentTime}
+        calendar={calendar}
+        selectedAnchorId={effectiveAnchorId}
+        onSelectAnchor={handleSelectAnchor}
+        {...(intervalEditable
+          ? { featureId: targetFeatureId, onEditInterval: handleEditInterval }
+          : {})}
+        {...(anchorIntervalDispatch?.describeAnchorDelete
+          ? {
+              describeAnchorDelete: (intent: AnchorIntervalEditIntent, deletedStart: TimePoint) =>
+                anchorIntervalDispatch.describeAnchorDelete?.(intent, deletedStart) ?? {
+                  cascaded: [],
+                  outcome: null,
+                },
+            }
+          : {})}
+        onModalChange={propertyModals.channel('anchor-delete-impact')}
+        resolveParentName={resolveParentName}
+        openStartEditor={
+          startEditorSignal !== null && startEditorSignal.featureId === targetFeatureId
+            ? startEditorSignal
+            : null
+        }
+      />
+    ) : null;
+
   return (
     <div className="property-panel" data-testid="property-panel" ref={rootRef}>
       {/* N-04 の確認は **素性欄の枝の外**に描く。選択が外れた／その年に地物が居なく
@@ -1167,26 +1204,34 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         // **選択は保ったまま、居ない理由を名前で言う**（司令塔の決定 (12)）。終わらせた年
         // （以後）に「選択された地物が見つかりません。」と出すと、押した操作が失敗した
         // ように読める（設計適合 指摘 5 / バグ狩り 2-3）。
-        <div className="property-panel__absent" data-testid="property-absent">
-          <div className="property-panel__head" data-testid="property-panel-head">
-            <div className="property-panel__title">
-              <span className="property-panel__name" data-testid="property-title-name">
-                {absentName}
-              </span>
+        <>
+          <div className="property-panel__absent" data-testid="property-absent">
+            <div className="property-panel__head" data-testid="property-panel-head">
+              <div className="property-panel__title">
+                <span className="property-panel__name" data-testid="property-title-name">
+                  {absentName}
+                </span>
+              </div>
             </div>
           </div>
-          {/* **その年には存在しないことを先に言う**（B26。2026-11-03 の所有者の裁定）。年を動かしても
-              選択は保つので、編集の欄が無い理由と、戻れば続けられることをここで読ませる。どの年にも存在しない
-              地物には「存在する年へ移ると」と言わない（下の行が、どの年にも存在しないと言う）。 */}
-          {existence.kind !== 'never' && (
-            <p className="property-panel__guidance" data-testid="property-absent-year">
-              {PROPERTY_STRINGS.absentAtYear(formatTimePoint(currentTime))}
+          {/* 本文の器は存在する年の枝と同じ位置に置く。空の錨を選んで不在の年へ移っても
+              錨表が作り直されず、焦点と開いた欄が残る（B268）。 */}
+          <div className="property-panel__body" data-testid="property-panel-body">
+            {/* **その年には存在しないことを先に言う**（B26。2026-11-03 の所有者の裁定）。年を動かしても
+                選択は保つので、素性の欄が無い理由と、戻れば続けられることをここで読ませる。錨表は
+                下に出す（B268）。どの年にも存在しない地物には「存在する年へ移ると」と言わない
+                （下の行が、どの年にも存在しないと言う）。 */}
+            {existence.kind !== 'never' && (
+              <p className="property-panel__guidance" data-testid="property-absent-year">
+                {PROPERTY_STRINGS.absentAtYear(formatTimePoint(currentTime))}
+              </p>
+            )}
+            <p className="property-panel__guidance" data-testid="end-here-state">
+              {absentState}
             </p>
-          )}
-          <p className="property-panel__guidance" data-testid="end-here-state">
-            {absentState}
-          </p>
-        </div>
+            {anchorSection}
+          </div>
+        </>
       ) : feature === null ? (
         <GuidanceMessage decision={decision} />
       ) : (
@@ -1263,38 +1308,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
               {...(endHereAction === null ? {} : endHereAction)}
             />
 
-            {displaySeries !== null && (
-              <AnchorSection
-                // Feature-scoped key so React REMOUNTS the section on a target change,
-                // resetting its transient state (教訓 5.2).
-                key={targetFeatureId ?? 'none'}
-                rows={anchorRows}
-                featureIdForDiff={feature.id}
-                currentTime={currentTime}
-                calendar={calendar}
-                selectedAnchorId={effectiveAnchorId}
-                onSelectAnchor={handleSelectAnchor}
-                {...(intervalEditable
-                  ? { featureId: feature.id, onEditInterval: handleEditInterval }
-                  : {})}
-                {...(anchorIntervalDispatch?.describeAnchorDelete
-                  ? {
-                      describeAnchorDelete: (intent: AnchorIntervalEditIntent, deletedStart: TimePoint) =>
-                        anchorIntervalDispatch.describeAnchorDelete?.(intent, deletedStart) ?? {
-                          cascaded: [],
-                          outcome: null,
-                        },
-                    }
-                  : {})}
-                onModalChange={propertyModals.channel('anchor-delete-impact')}
-                resolveParentName={resolveParentName}
-                openStartEditor={
-                  startEditorSignal !== null && startEditorSignal.featureId === targetFeatureId
-                    ? startEditorSignal
-                    : null
-                }
-              />
-            )}
+            {anchorSection}
 
             <DetailDocumentSection
               // 下書きの作り直しは編集対象（地物×錨×年）が変わったときだけ。パネルが

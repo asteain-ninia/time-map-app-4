@@ -1648,6 +1648,71 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
     expect(anchorIntervalUndoLabelTime(withEntries([target, later]), extension)).toBe(end);
   });
 
+  it('B392: 集約地物の錨を延ばすときも、枠の名前を引ける時点を返す', () => {
+    // 集約地物 P（1000〜1500 年）の下位領域 a も 1500 年で終わる。新しい終了年（1600 年）でも
+    // 元の終了年（1500 年）でも P は存在しないので、名前は P が存在していた区間から引く。
+    const a = leafTile('a', 0, 0, 10, 10, 'P');
+    const root: DomainRoot = {
+      ...emptyProject(),
+      histories: [
+        {
+          featureId: fid('P'),
+          series: {
+            entries: [
+              createAnchorEntry(
+                anchorOf('anchor-P', [aggregate('P', ['a'])], []),
+                timePointYear(1000),
+                timePointYear(1500),
+              ),
+            ],
+          },
+        },
+        {
+          featureId: fid('a'),
+          series: {
+            entries: [
+              createAnchorEntry(
+                anchorOf('anchor-a', [a.feature], a.vertices),
+                timePointYear(1000),
+                timePointYear(1500),
+              ),
+            ],
+          },
+        },
+      ],
+    };
+    const at = anchorIntervalUndoLabelTime(
+      root,
+      buildSetEndIntent(fid('P'), asAnchorId('anchor-P'), timePointYear(1600)),
+    );
+    expect(at).toEqual(timePointYear(1000));
+    // その時点で名前が実際に引けること（枠の文が操作名だけにならない）。
+    expect(at === undefined ? undefined : featureByIdAt(root, at, fid('P'))?.attributes.name).toBe('agg-P');
+
+    // この錨の区間では存在せず、延ばした先で下位領域と重なって存在する形は、元の終了時点で引く。
+    const b = leafTile('b', 20, 0, 10, 10, 'P');
+    const laterChild: DomainRoot = {
+      ...root,
+      histories: [
+        root.histories[0]!,
+        {
+          featureId: fid('b'),
+          series: {
+            entries: [
+              createAnchorEntry(anchorOf('anchor-b', [b.feature], b.vertices), timePointYear(1500)),
+            ],
+          },
+        },
+      ],
+    };
+    expect(
+      anchorIntervalUndoLabelTime(
+        laterChild,
+        buildSetEndIntent(fid('P'), asAnchorId('anchor-P'), timePointYear(1600)),
+      ),
+    ).toEqual(timePointYear(1500));
+  });
+
   // fr100 — the auto-recolor ANCHOR TIME of an interval commit (コマンドの anchorTime;
   // NOT store.currentTime). Owned beside the command builder so the two share one
   // source; the App threads this into the ONE recordCommand recolor funnel.

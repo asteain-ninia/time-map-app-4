@@ -37,6 +37,7 @@ import {
   type TimeInterval,
 } from '../domain/affiliation/interval-edit';
 import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
+import { existenceIntervals } from '../domain/hierarchy/existence';
 import { liveExistenceIndex } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { createTerminalShapeCache } from '../domain/spatial/index';
@@ -374,17 +375,40 @@ export function anchorIntervalRecolorTime(
   return entry?.start ?? fallback;
 }
 
-/** 末端地物の錨の終了を延ばすときだけ、名前を引く時点を延ばした区間の始まりにする（B392）。 */
+/**
+ * 錨の終了を延ばすとき、元に戻す枠の名前を引く時点（B392）。新しい終了時点では地物が居ないか、
+ * 後の錨の名前になるので、そこでは引かない。
+ * - 末端地物: 延ばした区間の始まり（元の終了時点）。延ばした先でもこの錨の姿で存在する。
+ * - 集約地物: この錨が効く区間の中で、実際に存在していた区間の始まり。下位領域も元の終了時点で
+ *   終わっていると、元の終了時点でも存在しないため、そのままでは名前が引けない。
+ * どちらでも引けなければ undefined（枠は操作名だけを言う）。
+ */
 export function anchorIntervalUndoLabelTime(
   root: DomainRoot,
   intent: AnchorIntervalEditIntent,
 ): TimePoint | undefined {
   if (intent.op !== ANCHOR_INTERVAL_OP.SetEnd || intent.newEnd === null) return undefined;
-  const entry = root.histories.find((h) => h.featureId === intent.featureId)
-    ?.series.entries.find((e) => e.anchor.id === intent.anchorId);
-  if (entry === undefined || entry.end === null ||
+  const entries = root.histories.find((h) => h.featureId === intent.featureId)?.series.entries;
+  const index = entries?.findIndex((e) => e.anchor.id === intent.anchorId) ?? -1;
+  const entry = index >= 0 ? entries?.[index] : undefined;
+  if (entries === undefined || entry === undefined || entry.end === null ||
       compareTime(entry.end, intent.newEnd, calendar) >= 0) return undefined;
-  return entry.anchor.snapshot.features.some((f) => f.id === intent.featureId && f.kind === FEATURE_KIND.Leaf)
+  const record = entry.anchor.snapshot.features.find((f) => f.id === intent.featureId);
+  if (record === undefined) return undefined;
+  if (record.kind === FEATURE_KIND.Leaf) return entry.end;
+  const windowEnd = effectiveEnd(entries, index, calendar) ?? entry.end;
+  if (compareTime(entry.start, windowEnd, calendar) >= 0) return undefined;
+  for (const iv of existenceIntervals(liveExistenceIndex(root, calendar), intent.featureId)) {
+    const overlaps =
+      compareTime(iv.start, windowEnd, calendar) < 0 &&
+      (iv.end === null || compareTime(iv.end, entry.start, calendar) > 0);
+    if (overlaps) return compareTime(iv.start, entry.start, calendar) > 0 ? iv.start : entry.start;
+  }
+  // この錨の区間では存在しなくても、延ばした先で下位領域と重なって存在する形がある。
+  // 次の錨が元の終了時点より後に始まるなら、元の終了時点の記録は延ばしたこの錨なので、
+  // そこで引く（存在しなければ名前は引けず、枠は操作名だけを言う）。
+  const next = entries[index + 1];
+  return next === undefined || compareTime(next.start, entry.end, calendar) > 0
     ? entry.end
     : undefined;
 }

@@ -545,6 +545,17 @@ export function useAnchorIntervalDispatch({
             };
             const propertyDraft = propertyDraftStatus.readReplacementDraft();
             const cascades = cascadedImpactLines(cascadedImpactsOf(root, preview.cascaded, featureNameOf));
+            // 中身の無い錨を唯一の中身のある錨へ動かす形では、置き換えた後にこの地物が
+            // どの年にも存在しなくなる（B268）。錨を消す板と同じ空打ちの比べで言う。
+            const gone =
+              anchorDeleteOutcomeAcross(
+                root.histories,
+                preview.finalState.histories,
+                intent.featureId,
+                replacement.destination.start,
+                calendar,
+                liveExistenceIndex(root, calendar),
+              ).kind === 'gone';
             let answered = false;
             const close = (): void => {
               answered = true;
@@ -555,6 +566,13 @@ export function useAnchorIntervalDispatch({
               groups: [
                 { testId: 'anchor-replace-moving', heading: PROPERTY_STRINGS.anchorReplaceMoving, lines: [line(replacement.source)] },
                 { testId: 'anchor-replace-replaced', heading: PROPERTY_STRINGS.anchorReplaceReplaced, lines: [line(replacement.destination)] },
+                ...(gone
+                  ? [{
+                      testId: 'anchor-replace-gone',
+                      heading: PROPERTY_STRINGS.anchorReplaceOutcome,
+                      lines: [PROPERTY_STRINGS.anchorReplaceGone],
+                    }]
+                  : []),
                 { testId: 'anchor-replace-others', heading: PROPERTY_STRINGS.anchorReplaceOthers, lines: cascades },
               ],
               confirmLabel: PROPERTY_STRINGS.anchorReplaceConfirm,
@@ -661,8 +679,8 @@ export function useAnchorIntervalDispatch({
           });
           return false;
         }
-        // 末端地物の錨を延ばしたとき、新しい終了時点にはもう地物が居ないか、後の錨の名前になる（B392）。
-        // 枠の名前だけは延ばした区間の始まりで引く。配色は今までどおり新しい終了時点で行い、
+        // 錨を延ばしたとき、新しい終了時点にはもう地物が居ないか、後の錨の名前になる（B392）。
+        // 枠の名前だけは引ける時点（anchorIntervalUndoLabelTime）で引く。配色は今までどおり新しい終了時点で行い、
         // 名前を出すかは、他の地物に触れたかも含めて共通の判定に任せる。
         const undoLabelAt = anchorIntervalUndoLabelTime(root, intent);
         const recorded = recordCommand(result.command, { featureId: intent.featureId }, recolorAt, undoLabelAt);
