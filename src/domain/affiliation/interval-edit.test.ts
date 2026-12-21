@@ -1105,6 +1105,30 @@ describe('editFeatureInterval — 集約地物が再び載る年に、切った�
     expect(back.restored).toEqual([]);
   });
 
+  it('B355(6): 集約地物の開始年を形を無くした記録の後ろへ動かして戻しても、下位領域の一覧は食い違わない', () => {
+    // 2500 年から集約地物（下位領域は A と直轄領 D）で 3000 年に形を無くす B の、
+    // 2500 年の錨の開始年を 3600 年へ動かすと、2500〜3000 年は下位領域を持つ末端地物の
+    // 状態（B252）になるはずだったが、作り替えで集約地物に戻る（§6.23）。
+    // 2500 年へ戻す手で一覧から直轄領が外れる形（B355(6)）は、そのため起きない。
+    const base = bornThenVanished();
+    const moved = editFeatureInterval(base, fid('B'), (s) => changeStart(s, anchorStartingAt(base, 'B', 2500), y(3600), calendar), calendar);
+    if (!moved.ok) throw new Error('rejected');
+    expect(childIdsAt(moved.histories, 'B', 2500)).toEqual(['A', 'D']);
+    expect(childIdsAt(moved.histories, 'B', 3600)).toEqual(['A']);
+    expect(parentAt(moved.histories, 'D', 2600)).toBe('B');
+    expect(allIssues(moved.histories)).toEqual([]);
+    const back = editFeatureInterval(
+      moved.histories,
+      fid('B'),
+      (s) => changeStart(s, anchorStartingAt(moved.histories, 'B', 3600), y(2500), calendar),
+      calendar,
+    );
+    if (!back.ok) throw new Error('rejected');
+    expect(childIdsAt(back.histories, 'B', 2500)).toEqual(['A', 'D']);
+    expect(allIssues(back.histories)).toEqual([]);
+    expect(back.histories).toEqual(base);
+  });
+
   it('症状の出る入力（例 2）: 形を無くした記録の開始年を後ろへ動かしてからその歴史の錨を削除すると、直轄領の終わりが外れる', () => {
     const base = vanishedThenBorn(1500, 2500);
     const moved = editFeatureInterval(base, fid('B'), (s) => changeStart(s, anchorStartingAt(base, 'B', 1500), y(3000), calendar), calendar);
