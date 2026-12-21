@@ -268,7 +268,8 @@ import {
   createAddBootstrap,
   absentSelectionAt,
 } from './tool-bootstraps';
-import { asRingId, asVertexId } from '../domain/ids';
+import { asRingId, asVertexId, idToString } from '../domain/ids';
+import { featureDisplayName } from '../domain/feature';
 import {
   PROCESS_STATUS,
   type ProcessResult,
@@ -1216,9 +1217,10 @@ export function App(): JSX.Element {
       vertexCandidates: {
         store: vertexCandidateStore,
         probe: hitTest.probeVertexCandidates,
-        nameOf: (id) =>
-          featureByIdAt(store.getState().domain, store.getState().currentTime, id)?.attributes
-            .name ?? '',
+        nameOf: (id) => {
+          const feature = featureByIdAt(store.getState().domain, store.getState().currentTime, id);
+          return feature !== undefined ? featureDisplayName(feature) : idToString(id);
+        },
       },
     });
     selectVertexRef.current = hitTest.selectVertex;
@@ -1786,11 +1788,15 @@ export function App(): JSX.Element {
     null,
   );
 
-  /** いま有効な地物の表示名（分からなければ null）。確認と結果の文言に使う。 */
+  /**
+   * いま有効な地物の表示名（その年に居なければ null）。確認と結果の文言に使う。
+   * その年に居て名前が無ければ id で呼ぶ（仮決定 74。一覧・地図と同じ呼び方）。
+   */
   const featureNameOf = useCallback(
     (featureId: FeatureId): string | null => {
       const s = store.getState();
-      return featureByIdAt(s.domain, s.currentTime, featureId)?.attributes.name ?? null;
+      const feature = featureByIdAt(s.domain, s.currentTime, featureId);
+      return feature !== undefined ? featureDisplayName(feature) : null;
     },
     [store],
   );
@@ -2241,8 +2247,11 @@ export function App(): JSX.Element {
       const impact = describeDeletionImpact(deletionState, featureId, ownYears);
       return buildDeleteImpactView({
         impact,
-        targetName: featureNameOf(featureId) ?? '',
-        nameOf: (id) => featureByIdAt(s.domain, s.currentTime, id)?.attributes.name ?? null,
+        targetName: featureNameOf(featureId) ?? idToString(featureId),
+        nameOf: (id) => {
+          const feature = featureByIdAt(s.domain, s.currentTime, id);
+          return feature !== undefined ? featureDisplayName(feature) : null;
+        },
       });
     },
     [store, featureNameOf, calendar],

@@ -9,9 +9,15 @@
 
 import { resolveAt } from '../domain/anchor-series';
 import type { Anchor } from '../domain/anchor';
-import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } from '../domain/feature';
+import {
+  FEATURE_KIND,
+  featureDisplayName,
+  isDirectDomainLeaf,
+  referencedVertexIds,
+  type Feature,
+} from '../domain/feature';
 import { quantizedEqual } from '../domain/geometry/index';
-import type { FeatureId, VertexId } from '../domain/ids';
+import { idToString, type FeatureId, type VertexId } from '../domain/ids';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { existenceDiff, existingSliceAt } from '../domain/hierarchy/existence';
@@ -261,7 +267,13 @@ export function vertexDivergencesIntroduced(
           const part = citingFeature(mine, id);
           const peerFeature = citingFeature(other, id);
           const subject = featureByIdAt(result, at, subjectId);
-          const subjectName = subject?.attributes.name ?? part?.attributes.name ?? '';
+          // 名前の無い地物は空でなく id で呼ぶ（仮決定 74。その年に居る地物の呼び方）。
+          const subjectName =
+            subject !== undefined
+              ? featureDisplayName(subject)
+              : part !== undefined
+                ? featureDisplayName(part)
+                : idToString(subjectId);
           // 「下位領域」と呼ぶのは、頂点を引いている地物が編集した地物の子孫で、相手が編集した
           // 地物自身でないときだけ（B419）。相手が編集した地物自身の組（例: 同じ上位領域の直轄領と
           // 食い違う形）では、頂点を引いている地物を相手として言い、編集した地物自身を相手にしない。
@@ -274,8 +286,13 @@ export function vertexDivergencesIntroduced(
               kind: VERTEX_DIVERGENCE_KIND,
               vertexId: id,
               featureName: subjectName,
-              partName: partIsDescendant && !swapPair ? part.attributes.name : null,
-              otherName: (swapPair ? part : peerFeature)?.attributes.name ?? '',
+              partName: partIsDescendant && !swapPair ? featureDisplayName(part) : null,
+              otherName: (() => {
+                const other = swapPair ? part : peerFeature;
+                return other !== undefined
+                  ? featureDisplayName(other)
+                  : idToString(swapPair ? current.ownerId : peer.ownerId);
+              })(),
               at,
             },
           ];

@@ -15,6 +15,7 @@
 // (単一の真実源, spec §やらないこと).
 
 import type { Calendar } from '../../domain/time/calendar';
+import { stringTupleKey } from '../../domain/ids';
 import {
   autoRepairOnLoad,
   type ConsistencyReport,
@@ -428,12 +429,12 @@ export function quitGuard(ports: FileCommandPorts): Promise<boolean> {
 }
 
 /** 「そのまま残す」を選んだ不整合の数（同じ地物・同じ組が年ごとに何行あっても 1 つ）。 */
-function keptFeatureCount(kept: readonly Inconsistency[]): number {
+export function keptFeatureCount(kept: readonly Inconsistency[]): number {
   return new Set(
     kept.map((k) =>
       k.kind === 'shape-preservation'
-        ? `${k.kind}:${String(k.featureIds[0])}`
-        : `overlap:${[...k.featureIds].map(String).sort().join('|')}`,
+        ? stringTupleKey([k.kind, String(k.featureIds[0])])
+        : stringTupleKey(['overlap', ...[...k.featureIds].map(String).sort()]),
     ),
   ).size;
 }

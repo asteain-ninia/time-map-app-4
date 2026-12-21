@@ -30,10 +30,10 @@ const box = (west: number, east: number, south: number, north: number): readonly
 ];
 const bodies = (p: string, corners: readonly Corner[], ids?: readonly string[]): readonly Vertex[] =>
   corners.map(([lon, lat], i) => createVertex(asVertexId(ids?.[i] ?? `${p}${String(i)}`), { lon, lat }));
-const leaf = (id: string, vertexIds: readonly string[], parent?: string, directDomain = false): LeafFeature =>
+const leaf = (id: string, vertexIds: readonly string[], parent?: string, directDomain = false, name = `${id}の名`): LeafFeature =>
   createLeafFeature(
     asFeatureId(id),
-    createBasicAttributes(`${id}の名`, 0, 9999),
+    createBasicAttributes(name, 0, 9999),
     COLOR,
     createShape([createTerritoryRing(asRingId(`r-${id}`), vertexIds.map(asVertexId))]),
     {
@@ -111,6 +111,48 @@ describe('食い違いの断りの文の呼び名（B419）', () => {
     if (started.result.status !== PROCESS_STATUS.Rejected) return;
     expect(intervalRejectionText(started.result)).toBe(
       CONSISTENCY_BINDING_TEXT.intervalVertexDivergence('Sの名', 'Dの名', '1500年'),
+    );
+  });
+
+  it('名前の無い地物は空の名前でなく id で言う（B432 の残り）', () => {
+    const D_IDS = ['d0', 'p', 'q', 'd3'];
+    const S_IDS = ['p', 's1', 's2', 'q'];
+    const root = project([
+      history('C', [
+        {
+          year: 1000,
+          features: [
+            createAggregateFeature(asFeatureId('C'), createBasicAttributes('', 0, 9999), COLOR, [
+              asFeatureId('D'),
+              asFeatureId('S'),
+            ]),
+            leaf('D', D_IDS, 'C', true, ''),
+          ],
+          vertices: bodies('d', box(0, 10, 0, 10), D_IDS),
+        },
+      ]),
+      history('S', [
+        {
+          year: 2000,
+          features: [leaf('S', S_IDS, 'C', false, '')],
+          vertices: bodies('s', [[12, 0], [20, 0], [20, 10], [10, 10]], S_IDS),
+        },
+      ]),
+    ]);
+    let n = 0;
+    const binding = createLiveIntervalBinding({
+      getRoot: () => root,
+      nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
+      nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
+    });
+    const started = binding.start(
+      buildChangeStartIntent(asFeatureId('S'), asAnchorId('a-S-2000'), timePointYear(1500)),
+    );
+    if (!started.ok) throw new Error(`組み立てが断った: ${started.reason.code}`);
+    expect(started.result.status).toBe(PROCESS_STATUS.Rejected);
+    if (started.result.status !== PROCESS_STATUS.Rejected) return;
+    expect(intervalRejectionText(started.result)).toBe(
+      CONSISTENCY_BINDING_TEXT.intervalVertexDivergence('S', 'D', '1500年'),
     );
   });
 });

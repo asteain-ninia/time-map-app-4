@@ -9,7 +9,8 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
-import type { FeatureId } from '../../domain/ids';
+import { idToString, type FeatureId } from '../../domain/ids';
+import { featureDisplayName } from '../../domain/feature';
 import type { TimePoint } from '../../domain/time/time-point';
 import {
   endHereTargetOf,
@@ -122,8 +123,13 @@ export function useEndHere({
       // **黙らない**（手直し 3 回目 / 締め D）: 後ろの続いていた記録が一緒に終わる・下位領域を
       // 全て失った集約地物が一緒に終わるときは、状態行でもそう言う。確定と同じ 1 本で数える。
       const plan = planEnding(s.domain.histories, featureId, at, calendar);
-      const nameAnyYear = (id: FeatureId, when: TimePoint): string =>
-        featureByIdAt(s.domain, when, id)?.attributes.name ?? featureNameOf(id) ?? '';
+      // 名前の無い地物は空でなく id で呼ぶ（仮決定 74）。
+      const nameAnyYear = (id: FeatureId, when: TimePoint): string => {
+        const feature = featureByIdAt(s.domain, when, id);
+        return feature !== undefined
+          ? featureDisplayName(feature)
+          : (featureNameOf(id) ?? idToString(id));
+      };
       const laterNames = (plan?.laterAffiliations ?? [])
         .map((a) => nameAnyYear(a.parentId, a.from))
         .filter((n) => n !== '');
@@ -214,11 +220,11 @@ export function useEndHere({
       // **名前は打つ前に取る**（Fable #6 / バグ狩り #6）。終了を打つとその年には
       // 居なくなるので、あとから引くと必ず空になり、状態行が「を 1500 年に終わった
       // ことにしました」と読めない文になっていた。錨の年で終わらせるときは、その年の名前。
+      const atFeature =
+        atOverride === undefined ? undefined : featureByIdAt(s.domain, at, featureId);
       const name =
-        (atOverride === undefined
-          ? featureNameOf(featureId)
-          : (featureByIdAt(s.domain, at, featureId)?.attributes.name ??
-            featureNameOf(featureId))) ?? '';
+        (atFeature !== undefined ? featureDisplayName(atFeature) : featureNameOf(featureId)) ??
+        idToString(featureId);
       // **子が居るときだけ板を出す**（決定 (2) / 実装係 2 の判断。進捗 増分7.md §12.6）。
       // 数え上げは確定（`createAnchorIntervalCommandForRoot`）と同じ `editFeatureInterval`
       // を空打ちする `planEnding`（直接の子だけ）を通し
@@ -235,19 +241,24 @@ export function useEndHere({
       const cascaded = cascadedImpactsOf(s.domain, plan?.cascaded ?? [], featureNameOf);
       // 切り詰める後ろの記録の中の、別の上位領域への所属（4 回目 #2）。その上位領域の下位領域が
       // 変わるので、押す前の板を出す（締め D）。
-      const laterAffiliations = (plan?.laterAffiliations ?? []).map((a) => ({
-        name: featureByIdAt(s.domain, a.from, a.parentId)?.attributes.name ??
-          featureNameOf(a.parentId) ??
-          '',
-        yearLabel: formatTimePoint(a.from),
-      }));
+      const laterAffiliations = (plan?.laterAffiliations ?? []).map((a) => {
+        const parent = featureByIdAt(s.domain, a.from, a.parentId);
+        return {
+          name:
+            parent !== undefined
+              ? featureDisplayName(parent)
+              : (featureNameOf(a.parentId) ?? idToString(a.parentId)),
+          yearLabel: formatTimePoint(a.from),
+        };
+      });
       if (promoted.length === 0 && cascaded.length === 0 && laterAffiliations.length === 0) {
         commitEndHere(featureId, at, name);
         return;
       }
-      const promotedNames = promoted
-        .map((id) => featureByIdAt(s.domain, at, id)?.attributes.name ?? '')
-        .filter((n) => n !== '');
+      const promotedNames = promoted.map((id) => {
+        const feature = featureByIdAt(s.domain, at, id);
+        return feature !== undefined ? featureDisplayName(feature) : idToString(id);
+      });
       setPendingEndHere({
         featureId,
         at,

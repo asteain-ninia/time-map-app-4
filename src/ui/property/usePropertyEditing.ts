@@ -529,12 +529,18 @@ export function useAnchorIntervalDispatch({
               const parentAt = (id: FeatureId) => featureByIdAt(root, entry.start, id);
               const parentId = feature === undefined ? undefined :
                 effectiveParentId(feature, { has: (id) => parentAt(id) !== undefined });
+              const parent = parentId === undefined ? undefined : parentAt(parentId);
               return PROPERTY_STRINGS.anchorReplaceLine(
-                feature?.attributes.name || featureNameOf(intent.featureId) || '',
+                // 名前の無い地物は空でなく id で呼ぶ（仮決定 74）。
+                feature !== undefined
+                  ? featureDisplayName(feature)
+                  : (featureNameOf(intent.featureId) ?? idToString(intent.featureId)),
                 formatTimePoint(entry.start),
                 end === null ? PROPERTY_STRINGS.openEndLabel : formatTimePoint(end),
                 parentId === undefined ? PROPERTY_STRINGS.anchorReplaceTopLevel :
-                  parentAt(parentId)?.attributes.name || featureNameOf(parentId) || String(parentId),
+                  parent !== undefined
+                    ? featureDisplayName(parent)
+                    : (featureNameOf(parentId) ?? idToString(parentId)),
               );
             };
             const propertyDraft = propertyDraftStatus.readReplacementDraft();

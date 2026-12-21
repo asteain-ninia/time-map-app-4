@@ -35,6 +35,7 @@ vi.mock('./repair-flow', async (importActual) => {
 import { REPAIR_OUTCOME, type RepairChoices } from './repair-flow';
 import {
   dropLoadCommand,
+  keptFeatureCount,
   newProjectCommand,
   openBackupCommand,
   openCommand,
@@ -660,5 +661,16 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     );
     expect(reflectProject).not.toHaveBeenCalled();
     expect(reportOwnSeriesMoved).not.toHaveBeenCalled();
+  });
+});
+
+describe('keptFeatureCount（B308 の残り）', () => {
+  it('id に区切り文字を含む組どうしを取り違えない', () => {
+    const kept = [
+      { kind: 'anchor-spatial-overlap', featureIds: ['a', 'b|c'], featureNames: [] },
+      { kind: 'anchor-spatial-overlap', featureIds: ['a|b', 'c'], featureNames: [] },
+      { kind: 'anchor-spatial-overlap', featureIds: ['c', 'a|b'], featureNames: [] },
+    ] as unknown as Parameters<typeof keptFeatureCount>[0];
+    expect(keptFeatureCount(kept)).toBe(2);
   });
 });
