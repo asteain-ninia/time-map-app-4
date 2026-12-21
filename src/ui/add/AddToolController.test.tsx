@@ -1421,6 +1421,75 @@ describe('U23 手直し 2 回目 D1: 一覧で別の地物を選んだときの�
     expect(discarded).toEqual([1]);
     expect(focused).toHaveLength(1);
   });
+
+  it('B424: 選択を外して同じ地物を選び直しても、描きかけを捨てるか聞かない', () => {
+    const h = mountApp();
+    selectTool('tool-add.area');
+    act(() => {
+      h.store.getState().setActiveFeature(asFeatureId('f-first'));
+    });
+    clickMap(0, 0);
+    clickMap(5, 0);
+    clickMap(5, 5);
+    act(() => {
+      h.store.getState().setActiveFeature(null);
+    });
+    expect(screen.queryByTestId('add-draft-discard-confirm')).toBeNull();
+    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
+    act(() => {
+      h.store.getState().setActiveFeature(asFeatureId('f-first'));
+    });
+    expect(screen.queryByTestId('add-draft-discard-confirm')).toBeNull();
+    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
+    // 選択を外したあと別の地物を選べば、従来どおり聞く。
+    act(() => {
+      h.store.getState().setActiveFeature(null);
+    });
+    act(() => {
+      h.store.getState().setActiveFeature(asFeatureId('f-other'));
+    });
+    expect(screen.getByTestId('add-draft-discard-confirm')).toBeInTheDocument();
+    act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
+    expect(h.store.getState().activeFeature).toBe(asFeatureId('f-first'));
+    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
+  });
+
+  it('B424: 確定できる点数に届いていなくても、選択を外して同じ地物を選び直せば捨てない', () => {
+    const discarded: number[] = [];
+    const h = mountApp(undefined, { onDraftDiscarded: (n) => discarded.push(n) });
+    selectTool('tool-add.area');
+    act(() => {
+      h.store.getState().setActiveFeature(asFeatureId('f-first'));
+    });
+    clickMap(0, 0);
+    act(() => {
+      h.store.getState().setActiveFeature(null);
+    });
+    act(() => {
+      h.store.getState().setActiveFeature(asFeatureId('f-first'));
+    });
+    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('1');
+    expect(discarded).toEqual([]);
+  });
+
+  it('B424: 描きかけが無い間に選択を外したら、前に選んでいた地物も特別扱いしない', () => {
+    const h = mountApp();
+    selectTool('tool-add.area');
+    act(() => {
+      h.store.getState().setActiveFeature(asFeatureId('f-first'));
+    });
+    act(() => {
+      h.store.getState().setActiveFeature(null);
+    });
+    clickMap(0, 0);
+    clickMap(5, 0);
+    clickMap(5, 5);
+    act(() => {
+      h.store.getState().setActiveFeature(asFeatureId('f-first'));
+    });
+    // 未選択で描き始めた形なので、どの地物を選んでも従来どおり聞く。
+    expect(screen.getByTestId('add-draft-discard-confirm')).toBeInTheDocument();
+  });
 });
 
 // ============================================================================

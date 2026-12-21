@@ -558,6 +558,15 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // 年の見張りと**同じ理由**で、板が出ている間は基準を進めない（3 回目の手直し）。
     // 進めると「続ける」で選択を戻したときに板が開き直り、選択が往復する。
     if (pendingRef.current !== null) return;
+    // 描きかけがある間に選択を外しただけでは基準を進めない（B424）。進めると、同じ地物を
+    // 選び直したときに「別の地物を選んだ」と読んで聞く・捨てる。追加の道具は掴んでいる
+    // 地物が無いので、分割などの `held` の代わりに、最後に選んでいた地物を基準として残す。
+    // 描きかけが無いときは空へ進める（未選択で描き始めたのに、前に選んでいた地物だけ
+    // 特別扱いにならないため）。
+    if (activeFeature === null) {
+      if (!hasDraftNow) prevActiveRef.current = null;
+      return;
+    }
     const displaced = selectionDisplacesDrawing(prev, activeFeature);
     if (displaced && hasDraftNow && canCompleteNow) {
       // 「このままにする」＝選択を戻す（視点も動かさない）。
