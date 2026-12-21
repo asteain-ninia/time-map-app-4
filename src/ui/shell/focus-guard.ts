@@ -42,6 +42,21 @@ export interface EditableTargetDescriptor {
   readonly pristine: boolean;
   /** 文字の履歴を欄に譲るか、別欄の入力を戻さないよう止めるか（B393）。 */
   readonly textHistory?: 'native' | 'blocked' | undefined;
+  /**
+   * 「大域の打鍵を通してよい」と control が自分で名乗っているか
+   * （`data-global-shortcuts="true"`。B404）。
+   *
+   * 時間軸の目盛りの行は `input[type=range]` だが、設計書は「単一キーは、地図・
+   * 一覧・時間軸に焦点があるときに効く」と言う。目盛りを押すと焦点がそこに残る
+   * ので、つまみ一般の遮り（{@link blocksGlobalShortcuts}）に掛けると、押した直後
+   * から Ctrl+Z・年送りなどが黙って効かなくなる。そこで **時間軸のつまみだけ**が
+   * 名乗り、深さ・不透明度・経度シフトなどのつまみは従来どおり遮る。
+   *
+   * 名乗りが効くのは文字を打たない control（range）だけである。文字の欄に付いて
+   * いても遮り続ける ―― 打った文字の取り消しが地物の取り消しに化けるのを防ぐ
+   * のがこの guard の本分だからである。
+   */
+  readonly globalShortcuts?: boolean | undefined;
 }
 
 /**
@@ -107,8 +122,11 @@ const SHORTCUT_BLOCKING_INPUT_TYPES: ReadonlySet<string> = new Set(['range']);
  */
 export function blocksGlobalShortcuts(target: EditableTargetDescriptor | null): boolean {
   if (target === null) return false;
+  // 文字の欄は名乗り（globalShortcuts）があっても遮る（B404 の名乗りは
+  // 文字を打たない control のためだけのもの）。
   if (isEditableTarget(target)) return true;
   if (target.tagName !== 'INPUT') return false;
+  if (target.globalShortcuts === true) return false;
   return (
     target.inputType !== null &&
     SHORTCUT_BLOCKING_INPUT_TYPES.has(target.inputType.toLowerCase())
@@ -177,6 +195,7 @@ export function editableTargetFromEvent(e: KeyboardEvent): EditableTargetDescrip
     isContentEditable: readContentEditable(raw),
     pristine: raw.getAttribute('data-pristine') === 'true',
     textHistory: textHistory === 'native' || textHistory === 'blocked' ? textHistory : undefined,
+    globalShortcuts: raw.getAttribute('data-global-shortcuts') === 'true',
   };
 }
 

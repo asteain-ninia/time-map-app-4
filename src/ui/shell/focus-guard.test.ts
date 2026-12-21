@@ -130,6 +130,36 @@ describe('blocksGlobalShortcuts vs isEditableTarget（A4: 2 つの別々の問�
     // `inputType` は INPUT のときしか意味を持たない。DIV に range を持たせても遮らない。
     expect(blocksGlobalShortcuts(target({ tagName: 'DIV', inputType: 'range' }))).toBe(false);
   });
+
+  // B404: 時間軸の目盛りの行は range だが、時間軸に焦点があるときも単一キー
+  // などが効く決まりなので、その 1 本だけが名乗って遮りから外れる。
+  it('大域の打鍵を通す名乗りがあるつまみは遮らない（B404、時間軸）', () => {
+    expect(
+      blocksGlobalShortcuts(
+        target({ tagName: 'INPUT', inputType: 'range', globalShortcuts: true }),
+      ),
+    ).toBe(false);
+  });
+
+  it('名乗りが無い・偽のつまみは従来どおり遮る（B404、深さ・不透明度など）', () => {
+    expect(blocksGlobalShortcuts(target({ tagName: 'INPUT', inputType: 'range' }))).toBe(true);
+    expect(
+      blocksGlobalShortcuts(
+        target({ tagName: 'INPUT', inputType: 'range', globalShortcuts: false }),
+      ),
+    ).toBe(true);
+  });
+
+  it('文字の欄は名乗りがあっても遮る（B404 の名乗りは range のためだけ）', () => {
+    for (const t of [
+      target({ tagName: 'INPUT', inputType: 'text', globalShortcuts: true }),
+      target({ tagName: 'INPUT', inputType: null, globalShortcuts: true }),
+      target({ tagName: 'TEXTAREA', globalShortcuts: true }),
+      target({ tagName: 'DIV', isContentEditable: true, globalShortcuts: true }),
+    ]) {
+      expect(blocksGlobalShortcuts(t)).toBe(true);
+    }
+  });
 });
 
 describe('consumesSpaceNatively（増分 6: Space ＝ 再生／一時停止）', () => {
