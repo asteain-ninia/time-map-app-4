@@ -55,6 +55,7 @@ import { featureByIdAt, featuresAt, liveExistenceIndex, verticesAt } from '../li
 import { AddDraftForm } from '../add/AddPropertyForm';
 import type { AddDraftStore } from '../add/add-draft-store';
 import { FeatureLedger, type LedgerQuickEdit } from '../discovery/FeatureLedger';
+import type { LedgerDraftStatusStore } from '../discovery/ledger-draft-status';
 import { doneIdsOf, stepIndex } from '../discovery/bundle';
 import type { LedgerCommandStore } from '../discovery/ledger-commands';
 import type { LedgerFilterFocusStore } from '../discovery/ledger-focus';
@@ -243,6 +244,8 @@ export interface SidebarContentDeps<S> {
     clientX: number,
     clientY: number,
   ) => void;
+  /** 一覧のその場編集の打ちかけを入れ替え前の確認へ入れる口（所有者の決まり 2026-12-20）。 */
+  readonly ledgerDraftStatus?: LedgerDraftStatusStore;
 }
 
 /**
@@ -278,6 +281,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     filterFocus,
     ledgerCommands,
     onRowContextMenu,
+    ledgerDraftStatus,
   } = deps;
 
   // 素性欄の名前欄へ焦点を入れる口（束の第 1 手。設計書 §C.5）。器が 1 本だけ持ち、
@@ -428,6 +432,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
         {...(onResult ? { onResult } : {})}
         {...(filterFocus ? { filterFocus } : {})}
         {...(ledgerCommands ? { commands: ledgerCommands } : {})}
+        {...(ledgerDraftStatus ? { draftStatus: ledgerDraftStatus } : {})}
         {...(onRowContextMenu ? { onRowContextMenu } : {})}
         onFocusNameField={() => {
           nameFieldFocus.focus();

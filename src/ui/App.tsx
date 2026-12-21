@@ -227,6 +227,7 @@ import {
   type DeleteImpactView,
 } from './property/index';
 import { PropertyDraftStatusStore } from './property/draft-status';
+import { LedgerDraftStatusStore } from './discovery/ledger-draft-status';
 import {
   MapContextMenu,
   type ContextMenuOpener,
@@ -1266,6 +1267,11 @@ export function App(): JSX.Element {
   const propertyDraftStatusRef = useRef<PropertyDraftStatusStore | null>(null);
   propertyDraftStatusRef.current ??= new PropertyDraftStatusStore();
   const propertyDraftStatus = propertyDraftStatusRef.current;
+  // 一覧のその場編集の打ちかけも、文書の入れ替え前の確認に入れる
+  // （所有者の決まり 2026-12-20）。一覧とファイル操作で同じ 1 つを共有する。
+  const ledgerDraftStatusRef = useRef<LedgerDraftStatusStore | null>(null);
+  ledgerDraftStatusRef.current ??= new LedgerDraftStatusStore();
+  const ledgerDraftStatus = ledgerDraftStatusRef.current;
 
   /**
    * **一覧の行の右クリック**（設計書 §I.3 の「台帳の行」。増分 5 からの送り）。
@@ -2739,6 +2745,7 @@ export function App(): JSX.Element {
         // 項目 6: 時刻レールの右クリック「この錨の開始年を変える」の受け口。
         anchorStartEdit: anchorStartEditStore,
         draftStatus: propertyDraftStatus,
+        ledgerDraftStatus,
         onFocusFeatureCamera: focusCameraOnFeature,
         // 増分 3 / N-15: 追加を確定したあとの素性入力を **素性欄の位置**に出す。
         addDraft: addDraftStore,
@@ -2786,6 +2793,7 @@ export function App(): JSX.Element {
       resolveDeleteImpactFor,
       anchorStartEditStore,
       propertyDraftStatus,
+      ledgerDraftStatus,
     ],
   );
 
@@ -3376,6 +3384,7 @@ export function App(): JSX.Element {
             <FileOpsController
               store={store}
               propertyDraftStatus={propertyDraftStatus}
+              ledgerDraftStatus={ledgerDraftStatus}
               addDraftStore={addDraftStore}
               onLoadActivity={onLoadActivity}
               registry={registry}

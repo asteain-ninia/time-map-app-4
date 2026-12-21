@@ -102,6 +102,7 @@ import { buildRepairNamer, type RepairNamer } from './repair-names';
 import { readProjectDrawing } from '../shell/project-drawing';
 import type { AddDraftStore } from '../add/add-draft-store';
 import type { PropertyDraftStatusStore } from '../property/draft-status';
+import type { LedgerDraftStatusStore } from '../discovery/ledger-draft-status';
 import type { ReplacementPrompt, UnsavedChoice } from './unsaved-guard';
 
 /** Supply the camera clamp range to U17 (the renderer host). */
@@ -157,6 +158,8 @@ export interface FileOpsControllerProps {
   /** Read-only identity of an active property draft for document replacement (not quit). */
   readonly addDraftStore?: Pick<AddDraftStore, 'readReplacementFields'>;
   readonly propertyDraftStatus?: Pick<PropertyDraftStatusStore, 'readReplacementDraft'>;
+  /** 一覧のその場編集の打ちかけ（所有者の決まり 2026-12-20）。確認の間は焦点外れの破棄も止める。 */
+  readonly ledgerDraftStatus?: Pick<LedgerDraftStatusStore, 'readReplacementDraft' | 'hold'>;
   /** The U20 command registry the ファイル menu / shortcuts dispatch through. */
   readonly registry: CommandRegistry;
   /** U15 typed IPC. Defaults to `window.timeMapApi` (the only file-I/O path). */
@@ -350,7 +353,7 @@ function sameWrittenSnapshot(a: WrittenSnapshot, b: WrittenSnapshot): boolean {
 
 export function FileOpsController(props: FileOpsControllerProps): JSX.Element | null {
   const { store, registry, calendar, supplyZoomRange, registerWindowClose, registerDropTarget,
-    addDraftStore, propertyDraftStatus } = props;
+    addDraftStore, propertyDraftStatus, ledgerDraftStatus } = props;
   const api = useMemo(() => liveApi(props.api), [props.api]);
 
   // The file-operation SAVE CONTEXT (spec §D): one value swapped wholesale on new
@@ -955,10 +958,16 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       isDirty: () => store.getState().projectDirty,
       promptUnsaved: (replacement) =>
         new Promise<UnsavedChoice>((resolve) => {
+          // 板が焦点を取る前に止める。止めないと、一覧の入力欄の焦点外れが
+          // 打ちかけを捨て、［キャンセル］でも戻らない（所有者の決まり 2026-12-20）。
+          const releaseLedgerDraft = replacement?.ledger
+            ? ledgerDraftStatus?.hold()
+            : undefined;
           setPendingUnsaved({
             ...(replacement === undefined ? {} : { replacement }),
             resolve: (choice) => {
               setPendingUnsaved(null);
+              releaseLedgerDraft?.();
               resolve(choice);
             },
           });
@@ -1165,13 +1174,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           drawing: readProjectDrawing(store),
           drawingFields: addDraftStore?.readReplacementFields() ?? null,
           propertyDraft: propertyDraftStatus?.readReplacementDraft() ?? null,
+          ledgerDraft: ledgerDraftStatus?.readReplacementDraft() ?? null,
           nonce: state.projectLoadNonce,
           matchesCurrentContents: () =>
             sameWrittenSnapshot(snapshot, currentSnapshot(store.getState(), loadedAssetsRef.current)),
         };
       },
     }),
-    [host, addDraftStore, propertyDraftStatus, store],
+    [host, addDraftStore, propertyDraftStatus, ledgerDraftStatus, store],
   );
 
   // --- 上書き保存の前に行き先を見せる（設計書 §H.6 / 実装計画 増分 1 の中身 3）------

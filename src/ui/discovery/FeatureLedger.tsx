@@ -83,6 +83,7 @@ import {
   duplicateNamedIds,
   representativePoints,
 } from './ledger-source';
+import type { LedgerDraftStatusStore } from './ledger-draft-status';
 import type { LedgerFilterFocusStore } from './ledger-focus';
 import { LEDGER_MODE } from './ledger-state';
 import { BUNDLE_STRINGS, LEDGER_STRINGS } from './strings';
@@ -142,6 +143,11 @@ export interface FeatureLedgerProps<S> {
    * 未配線ならブラウザの既定のメニューが出る（従来どおり）。
    */
   readonly onRowContextMenu?: (featureId: FeatureId, clientX: number, clientY: number) => void;
+  /**
+   * その場編集の打ちかけを文書の入れ替え前の確認へ入れる口（所有者の決まり
+   * 2026-12-20）。合成ルートが持ち、ファイル操作の側と共有する。
+   */
+  readonly draftStatus?: LedgerDraftStatusStore;
 }
 
 /** 行の 👁 が押されたときに何をするか（手直し B1）。 */
@@ -228,7 +234,9 @@ function LedgerRowView(props: {
   /** Escape でやめた（利用者が自分でやめたので黙ってよい）。 */
   readonly onCancelEdit: () => void;
   /** 焦点が外れて消えた（利用者から見て理由が無いので、理由を出す）。 */
-  readonly onBlurAwayEdit: () => void;
+  readonly onBlurAwayEdit: (next: EventTarget | null) => void;
+  /** 打ちかけの値が変わった（入れ替え前の確認に数えるため、親が写しを持つ）。 */
+  readonly onEditValueChange: (value: string) => void;
 }): JSX.Element {
   const {
     row,
@@ -244,6 +252,7 @@ function LedgerRowView(props: {
     onCommitEdit,
     onCancelEdit,
     onBlurAwayEdit,
+    onEditValueChange,
   } = props;
   const id = row.featureId as unknown as string;
   const hiddenTitle =
@@ -328,6 +337,7 @@ function LedgerRowView(props: {
           onCommit={(v) => onCommitEdit('name', v)}
           onCancel={onCancelEdit}
           onBlurAway={onBlurAwayEdit}
+          onValueChange={onEditValueChange}
         />
       ) : (
         <button
@@ -378,6 +388,7 @@ function LedgerRowView(props: {
           onCommit={(v) => onCommitEdit('kindLabel', v)}
           onCancel={onCancelEdit}
           onBlurAway={onBlurAwayEdit}
+          onValueChange={onEditValueChange}
         />
       ) : (
         <button
@@ -432,9 +443,11 @@ export function InlineInput(props: {
   readonly initial: string;
   readonly onCommit: (value: string) => void;
   readonly onCancel: () => void;
-  readonly onBlurAway: () => void;
+  /** 焦点の行き先を渡す。メニューや確認の板へ移っただけなら親は捨てない。 */
+  readonly onBlurAway: (next: EventTarget | null) => void;
+  readonly onValueChange?: (value: string) => void;
 }): JSX.Element {
-  const { testid, ariaLabel, initial, onCommit, onCancel, onBlurAway } = props;
+  const { testid, ariaLabel, initial, onCommit, onCancel, onBlurAway, onValueChange } = props;
   const [value, setValue] = useState(initial);
   const ref = useRef<HTMLInputElement | null>(null);
   /** 日本語変換を確定する Enter・取り消す Escape を、保存・やめると取り違えない（素性欄の 3 欄と同じ）。 */
@@ -452,7 +465,10 @@ export function InlineInput(props: {
       aria-label={ariaLabel}
       title={LEDGER_STRINGS.renameHint}
       value={value}
-      onChange={(e) => setValue(e.target.value)}
+      onChange={(e) => {
+        setValue(e.target.value);
+        onValueChange?.(e.target.value);
+      }}
       {...ime.handlers}
       onKeyDown={(e) => {
         if (ime.isComposing(e)) return;
@@ -466,9 +482,9 @@ export function InlineInput(props: {
           onCancel();
         }
       }}
-      onBlur={() => {
+      onBlur={(e) => {
         ime.reset();
-        onBlurAway();
+        onBlurAway(e.relatedTarget);
       }}
     />
   );
@@ -488,6 +504,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     filterFocus,
     commands,
     onRowContextMenu,
+    draftStatus,
   } = props;
 
   // 購読するのは、行の中身が変わりうる入力だけ（教訓 5.6: 根と年は fresh に読む）。
@@ -520,6 +537,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     readonly startedAt: TimePoint;
     readonly startedMode: string;
     readonly startedTool: string | null;
+    /** 始めたときの値と、いまの打ちかけ。値が違えば「失うものがある」。 */
+    readonly initialValue: string;
+    readonly value: string;
   } | null>(null);
   /** 束を作る前の式の下書き（画面に出して編集できる＝設計書 §C.5）。 */
   const [expressionDraft, setExpressionDraft] = useState<string>(
@@ -1171,16 +1191,55 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         return;
       }
       const s = store.getState();
+      const current = currentById.get(featureId);
+      const initialValue = (field === 'name' ? current?.name : current?.kindLabel) ?? '';
       setEditing({
         featureId,
         field,
         startedAt: s.currentTime,
         startedMode: s.mode,
         startedTool: s.activeTool === null ? null : (s.activeTool as unknown as string),
+        initialValue,
+        value: initialValue,
       });
     },
-    [editable, onRefusal, unlockAction, store],
+    [editable, onRefusal, unlockAction, store, currentById],
   );
+
+  // **打ちかけを文書の入れ替え前の確認へ入れる**（所有者の決まり 2026-12-20）。
+  // 始めたときの値と違うときだけ「失うものがある」と数え、同一性は値が変わる
+  // たびに作り直す（確認のあとに打ち直したら、確認を使い回せない）。
+  const ledgerDraft = useMemo(
+    () =>
+      editing !== null && editing.value !== editing.initialValue
+        ? { featureId: editing.featureId, field: editing.field, value: editing.value }
+        : null,
+    [editing],
+  );
+  useLayoutEffect(() => {
+    draftStatus?.set(ledgerDraft);
+  }, [draftStatus, ledgerDraft]);
+  useLayoutEffect(() => () => { draftStatus?.set(null); }, [draftStatus]);
+
+  // 確認の板が閉じたら、残した打ちかけの欄へ焦点を戻す（［キャンセル］で
+  // 入力中の名前を残す、の続き。板が焦点を取ったまま終わらせない）。
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  useEffect(() => {
+    if (draftStatus === undefined) return;
+    return draftStatus.subscribeRelease(() => {
+      queueMicrotask(() => {
+        const current = editingRef.current;
+        if (current === null) return;
+        const testid = current.field === 'name'
+          ? `ledger-name-input-${current.featureId as unknown as string}`
+          : `ledger-kind-input-${current.featureId as unknown as string}`;
+        scrollerRef.current
+          ?.querySelector<HTMLInputElement>(`input[data-testid="${testid}"]`)
+          ?.focus({ preventScroll: true });
+      });
+    });
+  }, [draftStatus]);
 
   /**
    * **文脈が変わったら下書きを捨てて、捨てたことを言う**（手直し G1 / K-5）。
@@ -1683,7 +1742,24 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                       setEditing(null);
                       refocusListAfterEdit();
                     }}
-                    onBlurAwayEdit={() => {
+                    onEditValueChange={(value) => {
+                      setEditing((prev) =>
+                        prev !== null && prev.featureId === row.featureId
+                          ? { ...prev, value }
+                          : prev,
+                      );
+                    }}
+                    onBlurAwayEdit={(next) => {
+                      // メニューバーや確認の板へ焦点が移っただけでは捨てない
+                      // （所有者の決まり 2026-12-20）。ファイルを開く確認は
+                      // この打ちかけを数えて出すので、確認が焦点を取る前に
+                      // 捨ててしまうと、数えるもの自体が無くなる。板が出て
+                      // いる間（hold）も同じ。
+                      if (draftStatus?.isHeld()) return;
+                      if (
+                        next instanceof Element &&
+                        next.closest('[role="menubar"], [aria-modal="true"]') !== null
+                      ) return;
                       // **理由を出してから捨てる**（2026-09-06、2 回目の手直し）。
                       // 状態行やモードのボタンを押しただけで焦点が外れる ―― 打ちかけが
                       // 理由もなく消えるのは、年が動いたときと同じ「黙って捨てた」である。

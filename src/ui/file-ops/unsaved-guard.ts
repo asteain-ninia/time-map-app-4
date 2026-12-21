@@ -97,11 +97,14 @@ export interface ReplacementPrompt {
   readonly dirty: boolean;
   readonly drawing: boolean;
   readonly property: boolean;
+  /** 一覧のその場編集（F2）の打ちかけ（所有者の決まり 2026-12-20）。 */
+  readonly ledger: boolean;
 }
 
 interface ReplacementGuard {
   readonly drawing: boolean;
   readonly property: boolean;
+  readonly ledger: boolean;
   /** 読んだ同じ文書・下書きか。変わったら呼び出し側が理由を出し、中止する。 */
   readonly isCurrent: () => boolean;
 }
@@ -140,14 +143,14 @@ export interface UnsavedGuardPorts {
  *                          未保存でなければ true (continue).
  */
 export async function runUnsavedGuard(ports: UnsavedGuardPorts, replacement?: ReplacementGuard): Promise<boolean> {
-  const hasDraft = replacement !== undefined && (replacement.drawing || replacement.property);
+  const hasDraft = replacement !== undefined && (replacement.drawing || replacement.property || replacement.ledger);
   for (;;) {
     await ports.settleSaves();
     if (replacement !== undefined && !replacement.isCurrent()) return false;
     const dirty = ports.isDirty();
     if (!dirty && !hasDraft) return true;
     const choice = hasDraft
-      ? await ports.promptUnsaved({ dirty, drawing: replacement.drawing, property: replacement.property })
+      ? await ports.promptUnsaved({ dirty, drawing: replacement.drawing, property: replacement.property, ledger: replacement.ledger })
       : await ports.promptUnsaved();
     const action = decideUnsavedGuard(true, choice);
     if (action === GUARD_ACTION.Abort) return false;

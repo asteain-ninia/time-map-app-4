@@ -89,6 +89,7 @@ interface ReplacementSnapshot {
   readonly drawing: object | null;
   readonly drawingFields: object | null;
   readonly propertyDraft: object | null;
+  readonly ledgerDraft: object | null;
   readonly nonce: number;
   readonly matchesCurrentContents: () => boolean;
 }
@@ -321,6 +322,7 @@ async function authorizeReplacement(ports: FileCommandPorts): Promise<(() => boo
   const before = ports.readReplacement?.();
   const drawing = before?.drawing != null;
   const property = before?.propertyDraft != null;
+  const ledger = before?.ledgerDraft != null;
   const isCurrent = (): boolean => {
     const current = ports.readReplacement?.();
     if (
@@ -328,12 +330,13 @@ async function authorizeReplacement(ports: FileCommandPorts): Promise<(() => boo
       current?.drawing === before?.drawing &&
       current?.drawingFields === before?.drawingFields &&
       current?.propertyDraft === before?.propertyDraft &&
-      (before === undefined || (!drawing && !property) || before.matchesCurrentContents())
+      current?.ledgerDraft === before?.ledgerDraft &&
+      (before === undefined || (!drawing && !property && !ledger) || before.matchesCurrentContents())
     ) return true;
     ports.notify(UNSAVED_STRINGS.staleReplacement);
     return false;
   };
-  if (!(await runUnsavedGuard(ports.guard, { drawing, property, isCurrent }))) return null;
+  if (!(await runUnsavedGuard(ports.guard, { drawing, property, ledger, isCurrent }))) return null;
   return isCurrent() ? isCurrent : null;
 }
 
@@ -377,7 +380,10 @@ export async function openBackupCommand(
   choose: (listing: BackupListing) => Promise<string | null>,
 ): Promise<void> {
   try {
-    const early = ports.readReplacement?.().drawing != null;
+    // 一覧の打ちかけも先に聞く。世代の一覧の板が焦点を取ると、入力欄の
+    // 焦点外れで打ちかけが消えるため（所有者の決まり 2026-12-20）。
+    const snapshot = ports.readReplacement?.();
+    const early = snapshot?.drawing != null || snapshot?.ledgerDraft != null;
     const beforeList = early ? await authorizeReplacement(ports) : undefined;
     if (beforeList === null) return;
     let listing: BackupListing;
