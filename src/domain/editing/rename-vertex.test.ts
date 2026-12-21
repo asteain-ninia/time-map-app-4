@@ -222,6 +222,17 @@ describe('B368 S6 — 目盛りの外の体と、経度 180・-180（教訓 §5.
     expect(r.applied).toBe(true);
     expect(rings(r.histories, 'A')).toEqual(['0: a0 a1 e a3']);
   });
+
+  it('付け替え先が前の年に同じ点の別の表記（180）で記録にある: 表記を付け替え先（-180）へ揃えて替える（B357）', () => {
+    const e180 = v('e', -180, 10);
+    const a = [v('a0', 170, 0), v('a1', 180, 0), v('d', 180, 10), v('a3', 170, 10)];
+    const k = [v('e', 180, 10), v('k1', -170, 20), v('k2', -175, 30)];
+    const r = rename([hist('A', [[0, null, a]]), hist('K', [[0, null, k]])], 2000, e180);
+    expect(r.applied).toBe(true);
+    expect(rings(r.histories, 'A')).toEqual(['0: a0 a1 e a3']);
+    expect(getVertex(historyOf(r.histories, 'K').series.entries[0]!.anchor.snapshot.vertices, e180.id)).toEqual(e180);
+    expect(issues(r.histories)).toEqual([]);
+  });
 });
 
 describe('B368 S6 — T だけの付け替えで歴史の錨が増えない組は、前の年の記録に触らない（何も書かない）', () => {

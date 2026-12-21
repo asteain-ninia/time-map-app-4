@@ -13,7 +13,7 @@
 //       後の錨へ直接写し、端の動いた後の錨は部品に任せる形に分ける（`shared-edge-insert.ts`）。
 
 import { resolveAt } from '../anchor-series';
-import { quantizedEqual } from '../geometry/index';
+import { samePointAcrossSeam } from '../geo/seam';
 import { FEATURE_KIND } from '../feature';
 import type { FeatureHistory } from '../persistence/serialize';
 import { validateRingHierarchy } from '../ring-hierarchy';
@@ -66,11 +66,10 @@ export function breaksRingHierarchy(
  * 読まない。過去に動かして今の座標で止まっている頂点を「後の年に動く」と読むと、入れる処理の今までの書き方への
  * 戻りが止まり、削りが戻した頂点の輪の検査も要らない年まで回る。
  *
- * 問うのは「同じ点か」ではなく「入れると、同じ年に同じ id の体の記録が割れるか」なので、比べはデータ整合性チェックの
- * 食い違いの検出と同じ `quantizedEqual` にする（開発ガイド §5.107）。入れる処理は体を持たない錨に `vertex` の体を
- * そのまま足し、体を既に持つ錨は書き換えない。後の錨が同じ点を別の表記（経度 180 と -180）で持つ頂点を
- * `samePointAcrossSeam` で「動かない」と読んで入れると、相手の面の系列には今の表記が入り、後の錨には別の表記が
- * 残って、検出が食い違いを言う（`edge-insert-guards.test.ts`）。末尾の桁だけの違いは検出も同じ座標と読むので入れる。
+ * 比べは「同じ点か」（`samePointAcrossSeam`。開発ガイド §5.107）。後の錨が同じ点を別の表記（経度 180 と -180）で
+ * 持つだけなら「動かない」と答える。入れる処理は、体を持たない錨に今の表記の体を足す前に、同じ点の体の表記を
+ * 全部揃える（`shape-neutral-vertex.ts` の `alignVertexNotation`）ので、同じ年に同じ id の体の表記は割れない
+ * （B357。`edge-insert-guards.test.ts`）。末尾の桁だけの違いも同じ点と読む。
  */
 export function vertexMovesFrom(
   histories: readonly FeatureHistory[],
@@ -84,7 +83,7 @@ export function vertexMovesFrom(
       const isEffective = effective.kind === 'present' && effective.entry === entry;
       if (!isEffective && compare(entry.start, time, calendar) <= 0) continue;
       const body = getVertex(entry.anchor.snapshot.vertices, vertex.id);
-      if (body !== undefined && !quantizedEqual(body.coordinate, vertex.coordinate)) return true;
+      if (body !== undefined && !samePointAcrossSeam(body.coordinate, vertex.coordinate)) return true;
     }
   }
   return false;

@@ -17,6 +17,7 @@ import { samePointAcrossSeam } from '../geo/seam';
 import { vertexMovesFrom } from './edge-insert-guards';
 import {
   NOT_APPLIED,
+  alignVertexNotation,
   edgeEndsAt,
   hasUncutEdge,
   insertCollinearVertex,
@@ -40,7 +41,9 @@ import { anchorFor, snapshotOrEmpty, carryIntoLaterAnchors } from './anchor-writ
  * - T の時点で効いている錨に入れ、さらに **T より後ろの錨へも引き継ぐ**。決めるのは錨ごとで、a と b が
  *   続けて並ぶ輪がある錨へ引き継ぐ。利用者が辺の途中に足した頂点は、後の年の辺の途中にも乗り、
  *   入れても新しい重なりや T 字ができない場合に限って引き継ぐ。
- * - 頂点の体は、その写しに同じ id の体が無いときだけ足す（共有先の体は正しい座標を持つ）。
+ * - 頂点の体は、その写しに同じ id の体が無いときだけ足す（共有先の体は正しい座標を持つ）。同じ点の別の表記
+ *   （経度 180 と -180）で記録にある体は、配る前に表記を全部揃える（`alignVertexNotation`。B357）。どこにも
+ *   入らなければ、表記も揃えない。
  * - `takes` が偽を返す地物には入れない（省けば全部の地物。重なりのダイアログの削りと直轄領の交点が部品に断られた
  *   ときは面情報だけに入れる。{@link insertVertexIntoAreaEdge}）。
  *
@@ -66,6 +69,7 @@ export function applyEdgeInsertToHistories(
   // 吸着で共有に変わった頂点は、後ろの錨でも **共有先の id** で入れる。共有先が後の年に動くときは、
   // 確定の最後の `followVertexTracksAcross` がその年から先の体を動いた座標に揃える（所有者の裁定
   // 2026-11-08: その年から先も一緒に動く。以前はその年から先を自分の id で持ち、またぐ錨を割っていた）。
+  const aligned = alignVertexNotation(histories, [body]);
   const seams: readonly SeamInsertion[] = [{ vertex: body, coordinate: body.coordinate }];
   const edge: CollinearEdge = { a: new Set([insert.startVertexId]), b: new Set([insert.endVertexId]) };
   // 既に入っている印はどちらの id でも「切ってある」と読む（二重に入れない・辺はまだ続いている）。
@@ -73,12 +77,12 @@ export function applyEdgeInsertToHistories(
   // 辺の両端の、T の時点の座標（確定後の T の写しから引く。どの写しでも同じ id の体は同じ座標）。どの写しにも
   // 両端がそろわなければ提案の頂点から引く（どちらにも無ければ undefined）。
   const endsAtT =
-    edgeEndsAt(histories, edge, anchorTime, calendar) ??
+    edgeEndsAt(aligned, edge, anchorTime, calendar) ??
     edgeEndsIn(movedVertices, insert.startVertexId, insert.endVertexId);
   const carriesCollinear = extendAlongMovedEdges && endsAtT !== undefined &&
     liesMidEdge(body.coordinate, endsAtT.a, endsAtT.b);
   // 辺の外へ引いた頂点は同じ辺を引く隣へ写す。後で動く吸着先も、端が同じ錨へ入れてから吸着先の動きを反映する。
-  const copyIntoUnmovedEdges = !carriesCollinear || (shared && vertexMovesFrom(histories, body, anchorTime, calendar));
+  const copyIntoUnmovedEdges = !carriesCollinear || (shared && vertexMovesFrom(aligned, body, anchorTime, calendar));
   // 頂点表に a・b の両方が無い錨には a–b の辺が無い（写しの頂点表は引く id を全部持つ。§5.31）。
   const mayHoldEdge = (store: VertexStore): boolean =>
     store.byId.has(insert.startVertexId) && store.byId.has(insert.endVertexId);
@@ -90,7 +94,7 @@ export function applyEdgeInsertToHistories(
   const withAddedVertex = (snap: AnchorSnapshot): AnchorSnapshot =>
     insertSeamsIntoSnapshot(snap, edge, seamIds, seams, takes, holders);
 
-  const inserted = histories.map((history) => {
+  const inserted = aligned.map((history) => {
     let series = history.series;
     // (1) T の時点で効いている錨（無ければ T に錨を立てる）。入れる先の輪・線が無い履歴には錨を立てない。
     const resolution = resolveAt(series, anchorTime, calendar);
@@ -119,8 +123,11 @@ export function applyEdgeInsertToHistories(
     }
     return series === history.series ? history : { featureId: history.featureId, series };
   });
-  if (!carriesCollinear) return inserted;
-  return [...insertCollinearVertex(
+  if (!carriesCollinear) {
+    // どこにも入らなければ、表記の揃えだけを残さない。
+    return inserted.some((history, i) => history !== aligned[i]) ? inserted : [...histories];
+  }
+  const carried = insertCollinearVertex(
     inserted,
     edge,
     [body],
@@ -128,7 +135,9 @@ export function applyEdgeInsertToHistories(
     calendar,
     takes,
     copyIntoUnmovedEdges ? 'laterMovedEdges' : 'later',
-  ).histories];
+  ).histories;
+  // どこにも入らなければ、表記の揃えだけを残さない。
+  return carried.some((history, i) => history !== aligned[i]) ? [...carried] : [...histories];
 }
 
 /**
@@ -150,7 +159,8 @@ export function applyEdgeInsertToHistories(
  * `EarlierTJunction`。斜めの辺で目盛りに丸めた角が辺の線からわずかに外へ出て、前の年に境を同じ頂点で共有しない隣と重なる
  * 形。S3 の審査の止める指摘）は、押した年（T）に錨を立てる今までの書き方にする（{@link applyEdgeInsertToHistories}。
  * 進め役の仮決定 2026-12-11。分割・穴あけの切り口と同じ）。今までの書き方は、入れた錨の座標を後ろの錨へそのまま引き継ぐ
- * ので、その年より後に別の座標を持つ頂点（`vertexMovesFrom`）は今までどおり入れない（T 字のまま残す）。
+ * ので、その年より後に別の点を持つ頂点（`vertexMovesFrom`）は今までどおり入れない（T 字のまま残す）。同じ点の
+ * 別の表記だけなら、配る処理が表記を揃えるので入れる（B357）。
  *
  * 純関数。変化の無い履歴は同じ値を返す。
  */

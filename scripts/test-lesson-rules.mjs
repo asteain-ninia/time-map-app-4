@@ -221,10 +221,8 @@ export const UNFOLDED_COORDINATE_COMPARES = ['quantizedEqual', 'coordinatesEqual
 export const UNFOLDED_COORDINATE_COMPARE_FILES = {
   'src/domain/editing/drag-session.ts':
     'ポインタを押した位置と今の位置（どちらも画面から取った連続の座標）。記録の体どうしの比べではない',
-  'src/domain/editing/edge-insert-guards.ts':
-    '辺へ入れると同じ年に同じ id の体の記録が割れるかを問う。データ整合性チェックの食い違いの検出と同じ比べにする（B352）',
   'src/domain/editing/shape-neutral-vertex.ts':
-    '形を変えない頂点を前の年の錨へも入れるとき、同じ年に同じ id の体の記録が割れるかを問う。edge-insert-guards.ts と同じ比べにする（B368）',
+    '形を変えない頂点の部品。入れる前に同じ点の体の表記を揃えたか・揃えた後も記録が割れるかを問う所と、付け替え・落とす所で、同じ年に同じ id の体の記録が割れるかを問う（B357・B368）',
   'src/domain/editing/settle-after-add.ts':
     '下位領域の形が変わる年を、直轄領の錨を割る年の候補にする。直轄領は下位領域の頂点を id で引くので、体の表記だけが変わる年も候補に入れる',
   'src/domain/editing/vertex-track-follow.ts':

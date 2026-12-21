@@ -180,6 +180,22 @@ describe('B368 S4 — 一直線の頂点を錨を割らずに落とす', () => {
     expect(starts(after, 'A')).toEqual([0]);
   });
 
+  it('後の錨で同じ点の別の表記（-180）: 表記を今の体（180）へ揃えて全部の錨から落とす（B357）', () => {
+    const m = v('m', 180, 5);
+    const a = v('a', 180, 0);
+    const b = v('b', 180, 10);
+    const west = [v('w0', 170, 0), a, m, b, v('w3', 170, 10)];
+    const east = [a, v('x1', -170, 0), v('x2', -170, 10), b, m];
+    const later = (vv: readonly Vertex[]) => vv.map((p) => (p.id === m.id ? v('m', -180, 5) : p));
+    const hs = [
+      hist('W', [{ start: 0, feature: leaf('W', west), vertices: west }, { start: 3000, feature: leaf('W', later(west), '改名'), vertices: later(west) }]),
+      hist('X', [{ start: 0, feature: leaf('X', east), vertices: east }, { start: 3000, feature: leaf('X', later(east), '改名'), vertices: later(east) }]),
+    ];
+    const after = dropCollinearVertex(hs, m.id, Y(2000), CAL);
+    for (const id of ['W', 'X']) for (const i of [0, 1]) expect(ringOf(after, id, i)).not.toContain('m');
+    expect(seamRows(after)).toEqual([]);
+  });
+
   it('目盛りに丸めた斜めの共有辺では、両方から落として境を揃える', () => {
     const a = v('a', 10, 0);
     const b = v('b', 13, 7);
@@ -572,7 +588,7 @@ describe('B368 S1 — 経度 ±180 と目盛りの外の体（教訓 §5.107）'
     for (const id of ['W', 'X']) for (const i of [0, 1]) expect(ringOf(r.histories, id, i)).toContain('m');
   });
 
-  it('頂点の id が重なる年に、同じ点の別の表記（-180）で記録にある: 記録が割れるので入れない（edge-insert-guards と同じ見方）', () => {
+  it('頂点の id が重なる年に、同じ点の別の表記（-180）で記録にある: 表記を入れる体（180）へ揃えて入れる（B357）', () => {
     const W_V = [v('w0', 170, 0), v('a', 180, 0), v('b', 180, 10), v('w3', 170, 10)];
     const X_V = [v('a', 180, 0), v('x1', -170, 0), v('x2', -170, 10), v('b', 180, 10)];
     const K_V = [v('m', -180, 5), v('k1', -170, 20), v('k2', -175, 30)];
@@ -582,8 +598,10 @@ describe('B368 S1 — 経度 ±180 と目盛りの外の体（教訓 §5.107）'
       hist('K', [{ start: 0, feature: leaf('K', K_V), vertices: K_V }]),
     ];
     const r = insertCollinearVertex(hs, edgeOf('a', 'b'), [v('m', 180, 5)], Y(500), CAL);
-    expect(r.leftover).toBe(LEFTOVER.TJunction);
-    expect(r.histories).toBe(hs);
+    expect(r.leftover).toBe(LEFTOVER.None);
+    for (const id of ['W', 'X']) expect(ringOf(r.histories, id, 0)).toContain('m');
+    expect(getVertex(historyOf(r.histories, 'K').series.entries[0]!.anchor.snapshot.vertices, asVertexId('m'))).toEqual(v('m', 180, 5));
+    expect(seamRows(r.histories)).toEqual([]);
   });
 
   it('端の体が前の錨で目盛りの外（10 + 1.13）、T の錨で目盛りの上（11.13）: 同じ点と読んで前の錨にも入れる', () => {
