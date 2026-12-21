@@ -206,6 +206,15 @@ export const REPARENT_STRINGS = {
    */
   previewEmptiedReturns: (names: string, year: string): string =>
     `自動で消える「${names}」は、${year}から再び現れます。`,
+  /**
+   * 確定の年には消えず、後の年に下位領域を全て失って自動で消える集約地物（B242）。確定の年の「自動で消えます」と
+   * 同じ言い方で、消える年を言う。年ごとに 1 文。
+   */
+  previewEmptiedLater: (names: string, year: string): string =>
+    `「${names}」は下位領域を全て失うので、${year}から自動で消えます。`,
+  /** 一度戻った集約地物が、後の年にまた下位領域を全て失って自動で消える（B339）。年ごとに 1 文。 */
+  previewEmptiedAgain: (names: string, year: string): string =>
+    `「${names}」は再び下位領域を全て失うので、${year}から自動で消えます。`,
   /** 直轄領が元の上位領域の下を離れるときの予告（B254）。 */
   previewDirectDomainLandLoss: '直轄領を移すため、元の上位領域の土地が減ります。',
   /** 分け残しが生まれる枝の予告（反証 2-5）。 */

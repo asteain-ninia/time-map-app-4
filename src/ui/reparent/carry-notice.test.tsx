@@ -132,6 +132,70 @@ describe('reparentCarryNotice', () => {
     ).toEqual([]);
   });
 
+  it('後の年にだけ消える上位領域と、切られて始まりがずれる引き継ぎの記録を言う（B242・B241）', () => {
+    // 最上位の P と、国 A のただ 1 つの州 R を 3200 年に D へ移す。P は 3400 年から A を下位領域に持つ
+    // 集約地物になり、3500 年に州 S が A に入る。A は 3200〜3500 年、P は 3400〜3500 年に居なくなる。
+    // P の 3400 年の記録は居ない区間で切られて 3500 年から始まるので、引き継ぐ年も 3500 年と言う。
+    const r = leafTile('R', 0, 0, 10, 10, 'A');
+    const sLeaf = leafTile('S', 20, 0, 10, 10, 'D');
+    const sInA = leafTile('S', 20, 0, 10, 10, 'A');
+    const pLeaf = leafTile('P', 0, 40, 10, 10);
+    const d1 = leafTile('D1', 0, 80, 10, 10, 'D');
+    const own = (id: string, records: ReadonlyArray<readonly [number, Feature]>) => ({
+      featureId: fid(id),
+      series: {
+        entries: records.map(([start, feature]) =>
+          createAnchorEntry(anchorOf(`${id}-${String(start)}`, [feature], [...r.vertices, ...sLeaf.vertices, ...pLeaf.vertices, ...d1.vertices]), y(start), null),
+        ),
+      },
+    });
+    const histories: readonly FeatureHistory[] = [
+      own('P', [[0, pLeaf.feature], [3400, aggregate('P', ['A'])]]),
+      own('A', [[0, aggregate('A', ['R'])], [3400, aggregate('A', ['R'], 'P')], [3500, aggregate('A', ['S'], 'P')]]),
+      own('R', [[0, r.feature]]),
+      own('S', [[0, sLeaf.feature], [3500, sInA.feature]]),
+      own('D', [[0, aggregate('D', ['D1', 'S'])], [3500, aggregate('D', ['D1'])]]),
+      own('D1', [[0, d1.feature]]),
+    ];
+    expect(
+      reparentCarryNotice(histories, existingAt(histories, 3200), [fid('P'), fid('R')], { kind: CARRY_DESTINATION.Existing, parentId: fid('D') }, y(3200), calendar),
+    ).toEqual([
+      REPARENT_STRINGS.previewCarryLater(['3500年']),
+      '「leaf-P」は下位領域を全て失うので、3400年から自動で消えます。',
+      REPARENT_STRINGS.previewEmptiedReturns('agg-A・leaf-P', '3500年'),
+    ]);
+  });
+
+  it('一度戻ってまた消える上位領域は、戻る年と再び消える年の両方を言う（B339）', () => {
+    // 集約地物 P の下位領域 A・B。A は 2501 年から P の下、3500 年に最上位へ移る記録を持つ。
+    // 2500 年に B を D へ移すと、P は 2500 年に消え、2501 年に戻り、3500 年からまた消える。
+    const a = leafTile('A', 0, 0, 10, 10, 'P');
+    const aTop = leafTile('A', 0, 0, 10, 10);
+    const b = leafTile('B', 20, 0, 10, 10, 'P');
+    const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
+    const own = (id: string, records: ReadonlyArray<readonly [number, Feature]>) => ({
+      featureId: fid(id),
+      series: {
+        entries: records.map(([start, feature]) =>
+          createAnchorEntry(anchorOf(`${id}-${String(start)}`, [feature], [...a.vertices, ...b.vertices, ...d1.vertices]), y(start), null),
+        ),
+      },
+    });
+    const histories: readonly FeatureHistory[] = [
+      own('P', [[1000, aggregate('P', ['A', 'B'])]]),
+      own('A', [[2501, a.feature], [3500, aTop.feature]]),
+      own('B', [[1000, b.feature]]),
+      own('D', [[1000, aggregate('D', ['D1'])]]),
+      own('D1', [[1000, d1.feature]]),
+    ];
+    expect(
+      reparentCarryNotice(histories, existingAt(histories, 2500), [fid('B')], { kind: CARRY_DESTINATION.Existing, parentId: fid('D') }, y(2500), calendar),
+    ).toEqual([
+      REPARENT_STRINGS.previewEmptiedReturns('agg-P', '2501年'),
+      '「agg-P」は再び下位領域を全て失うので、3500年から自動で消えます。',
+    ]);
+  });
+
   it('後の記録が無ければ何も言わない', () => {
     expect(
       reparentCarryNotice(

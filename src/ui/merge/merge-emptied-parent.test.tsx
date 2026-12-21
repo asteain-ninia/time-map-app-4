@@ -635,6 +635,32 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
     expect(presentAt(next, 3500, ['X', 'A', 'F'])).toEqual(['X', 'A', 'F']);
   });
 
+  it('後の年にだけ消える上位領域も言う（B242）', () => {
+    // 国 P（州 X・郡 E）、X のただ 1 つの郡が X1。E は 3300 年に終わり、3500 年に郡 D が X に入る。
+    // 3200 年に X1 と最上位の郡 C を結んで最上位に置くと、X は 3200〜3500 年、P は 3300〜3500 年に居なくなる。
+    const e = leafTile('E', 0, 20, 10, 10, 'P');
+    const d = leafTile('D', 0, 40, 10, 10, 'X');
+    const cTop = leafTile('C', 10, 0, 10, 10, undefined, [x1]);
+    const root = project([
+      own('P', [[0, aggregate('P', ['X', 'E']), []]]),
+      own('X', [[0, aggregate('X', ['X1'], 'P'), []], [3500, aggregate('X', ['D'], 'P'), []]]),
+      own('X1', [[0, x1.feature, x1.vertices]]),
+      {
+        featureId: fid('E'),
+        series: { entries: [createAnchorEntry(anchorOf('anc-E-0', [e.feature], e.vertices), Y(0), Y(3300))] },
+      },
+      own('D', [[3500, d.feature, d.vertices]]),
+      own('C', [[0, cTop.feature, cTop.vertices]]),
+    ]);
+    expect(
+      mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, undefined, MERGE_LATER_ANCHORS.EndAtMerge, Y(3200), calendar),
+    ).toEqual([
+      REPARENT_STRINGS.previewAutoRemoved('agg-X'),
+      '「agg-P」は下位領域を全て失うので、3300年から自動で消えます。',
+      REPARENT_STRINGS.previewEmptiedReturns('agg-X・agg-P', '3500年'),
+    ]);
+  });
+
   it('もともと下位領域を持たない集約地物は、所属変更の板と同じく別の文で言い、確定でも一緒に消える', () => {
     // 集約地物 H は下位領域を 1 件も持たない（読み込みの検査が「下位領域の無い集約地物」と言う、壊れた記録）。
     // 結ぶの提案は所属変更と同じ数え方なので、H もその年から消す。

@@ -151,8 +151,12 @@ export interface EmptiedParentPlan {
   readonly emptiedAtStart: boolean;
   /** 居なくなる区間（確定の年から先。古い順で重ならない）。 */
   readonly lost: readonly TimeInterval[];
-  /** 居なくなった後、下位領域が戻るので再び現れる最初の年。戻らなければ null。 */
-  readonly returnsAt: TimePoint | null;
+  /**
+   * 居なくなった後、下位領域が戻るので再び現れる年（古い順）。居なくなる区間が複数あれば、そのたびに戻る年を
+   * 並べる（B339）。戻らない区間については何も並べない。区間の終わりとは限らない（編集の前から居ない年を挟んで
+   * 戻る形では、戻る年は区間の終わりより後）。
+   */
+  readonly returns: readonly TimePoint[];
 }
 
 /**
@@ -457,11 +461,20 @@ function planEmptiedParentsOf(
   return watched.flatMap((id) => {
     const lost = lostOf.get(id)!;
     const emptiedAtStart = emptiedSet.has(id);
-    const firstLost = lost[0];
-    if (firstLost === undefined) return emptiedAtStart ? [{ featureId: id, emptiedAtStart, lost, returnsAt: null }] : [];
+    if (lost.length === 0) return emptiedAtStart ? [{ featureId: id, emptiedAtStart, lost, returns: [] }] : [];
     const after = subtractIntervals(existenceIntervals(index, id), lost, calendar);
-    const back = after.find((iv) => compare(iv.start, firstLost.start, calendar) > 0);
-    return [{ featureId: id, emptiedAtStart, lost, returnsAt: back === undefined ? null : back.start }];
+    // 区間ごとに、その区間の後・次の区間の前に存在し始める年が「戻る年」。編集の前から居ない年を挟む形では
+    // 区間の終わりより後になり、存在しないまま次の区間に入る形では戻ったことにならない。
+    const returns = lost.flatMap((iv, i) => {
+      const nextLost = lost[i + 1];
+      const back = after.find(
+        (a) =>
+          compare(a.start, iv.start, calendar) > 0 &&
+          (nextLost === undefined || compare(a.start, nextLost.start, calendar) < 0),
+      );
+      return back === undefined ? [] : [back.start];
+    });
+    return [{ featureId: id, emptiedAtStart, lost, returns }];
   });
 }
 

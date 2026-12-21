@@ -1521,10 +1521,10 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
       y(3200),
       calendar,
     );
-    expect(plans.map((p) => [String(p.featureId), p.returnsAt])).toEqual([
-      ['X', y(3400)],
-      ['A', y(3400)],
-      ['F', y(3400)],
+    expect(plans.map((p) => [String(p.featureId), p.returns])).toEqual([
+      ['X', [y(3400)]],
+      ['A', [y(3400)]],
+      ['F', [y(3400)]],
     ]);
   });
 
@@ -1710,7 +1710,7 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
       calendar,
     );
     expect(plans).toEqual([
-      { featureId: fid('N'), emptiedAtStart: true, lost: [{ start: y(3200), end: null }], returnsAt: null },
+      { featureId: fid('N'), emptiedAtStart: true, lost: [{ start: y(3200), end: null }], returns: [] },
     ]);
     expect(issues(next)).toEqual([]);
   });
@@ -1848,7 +1848,7 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     expect(emptied.map(String)).toEqual(['Z']);
     expect(proposal.deletedIds.map(String)).toEqual(['Z']);
     expect(plansFor(root, ['P'], 'D', 3200)).toEqual([
-      { featureId: fid('Z'), emptiedAtStart: true, lost: [{ start: y(3200), end: y(3500) }], returnsAt: null },
+      { featureId: fid('Z'), emptiedAtStart: true, lost: [{ start: y(3200), end: y(3500) }], returns: [] },
     ]);
     expect(parentAt(next, 'Z', 3199)).toBeNull();
     expect(parentAt(next, 'Z', 3200)).toBe('absent');
@@ -1888,8 +1888,8 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     expect(issues(root)).toEqual([]);
     const carry = planParentCarry(root.histories, [fid('P')], toExisting('D'), y(3200), calendar);
     expect(carry.map((c) => [c.carried, c.stopsAt])).toEqual([[[], y(3300)]]);
-    expect(plansFor(root, ['P'], 'D', 3200).map((pl) => [String(pl.featureId), pl.lost, pl.returnsAt])).toEqual([
-      ['A', [{ start: y(3200), end: y(3300) }], y(3500)],
+    expect(plansFor(root, ['P'], 'D', 3200).map((pl) => [String(pl.featureId), pl.lost, pl.returns])).toEqual([
+      ['A', [{ start: y(3200), end: y(3300) }], [y(3500)]],
     ]);
     const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
     expect(parentAt(next, 'P', 3200)).toBe('D');

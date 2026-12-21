@@ -13,7 +13,7 @@ import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
-import { emptiedReturnLines, reparentCycleNotice } from './carry-notice';
+import { emptiedParentLines, reparentCycleNotice } from './carry-notice';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -70,13 +70,46 @@ describe('reparentCycleNotice（所属の輪の予告）', () => {
   });
 });
 
-describe('emptiedReturnLines（再び現れる年の予告）', () => {
+describe('emptiedParentLines（再び現れる年の予告）', () => {
+  it('同じ年に初めて消えるものと再び消えるものが混ざっても、どちらも 1 度だけ言う', () => {
+    const histories = [
+      history('A', [[1000, leafTile('A', 0, 0, 10, 10)]]),
+      history('B', [[1000, leafTile('B', 20, 0, 10, 10)]]),
+      history('C', [[1000, leafTile('C', 40, 0, 10, 10)]]),
+    ];
+    const lines = emptiedParentLines(
+      histories,
+      [
+        { featureId: fid('A'), emptiedAtStart: false, lost: [{ start: Y(1400), end: null }], returns: [] },
+        {
+          featureId: fid('B'),
+          emptiedAtStart: true,
+          lost: [
+            { start: Y(1000), end: Y(1200) },
+            { start: Y(1400), end: null },
+          ],
+          returns: [Y(1200)],
+        },
+        { featureId: fid('C'), emptiedAtStart: false, lost: [{ start: Y(1400), end: null }], returns: [] },
+      ],
+      [],
+      Y(1000),
+      calendar,
+    );
+    expect(lines).toEqual([
+      '自動で消える「leaf-B」は、1200年から再び現れます。',
+      '「leaf-A・leaf-C」は下位領域を全て失うので、1400年から自動で消えます。',
+      '「leaf-B」は再び下位領域を全て失うので、1400年から自動で消えます。',
+    ]);
+  });
+
   it('確定の年の地物に居ない集約地物でも、記録の名前で言う', () => {
     const histories = [history('D', [[1000, leafTile('D', 20, 0, 10, 10)]])];
-    const lines = emptiedReturnLines(
+    const lines = emptiedParentLines(
       histories,
-      [{ featureId: fid('D'), emptiedAtStart: true, lost: [], returnsAt: Y(2000) }],
+      [{ featureId: fid('D'), emptiedAtStart: true, lost: [], returns: [Y(2000)] }],
       [],
+      Y(1000),
       calendar,
     );
     expect(lines).toEqual(['自動で消える「leaf-D」は、2000年から再び現れます。']);
@@ -132,10 +165,11 @@ describe('名前の無い地物の予告（仮決定 74）', () => {
         },
       },
     ];
-    const lines = emptiedReturnLines(
+    const lines = emptiedParentLines(
       histories,
-      [{ featureId: fid('D'), emptiedAtStart: true, lost: [], returnsAt: Y(2000) }],
+      [{ featureId: fid('D'), emptiedAtStart: true, lost: [], returns: [Y(2000)] }],
       [],
+      Y(1000),
       calendar,
     );
     expect(lines).toEqual(['自動で消える「D」は、2000年から再び現れます。']);
@@ -184,10 +218,11 @@ describe('名前の無い地物の予告（仮決定 74）', () => {
         },
       },
     ];
-    const lines = emptiedReturnLines(
+    const lines = emptiedParentLines(
       histories,
-      [{ featureId: fid('D'), emptiedAtStart: true, lost: [], returnsAt: Y(2000) }],
+      [{ featureId: fid('D'), emptiedAtStart: true, lost: [], returns: [Y(2000)] }],
       [nameless(leafTile('D', 20, 0, 10, 10).feature)],
+      Y(1000),
       calendar,
     );
     expect(lines).toEqual(['自動で消える「D」は、2000年から再び現れます。']);

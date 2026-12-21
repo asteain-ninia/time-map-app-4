@@ -32,7 +32,7 @@ import { getCalendar } from '../domain/time/calendar';
 import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
 import { APP_STRINGS } from './shell/strings';
 import { cascadedImpactLines, type CascadedImpact } from './property/end-here-impact';
-import { emptiedReturnLines } from './reparent/carry-notice';
+import { emptiedParentLines } from './reparent/carry-notice';
 import { REPARENT_STRINGS, REPARENT_TEXT } from './reparent/strings';
 import { formatTimePoint } from './timeline/time-display';
 import {
@@ -166,7 +166,8 @@ export function reappearsAfterSliceDelete(
  * 所属変更・結ぶの板と同じ 2 つ（「…は下位領域を全て失うので、この年から自動で消えます。」と、後の年に下位領域が
  * 戻るなら「自動で消える…は、○年から再び現れます。」）。確定の年には消えず、後の年に下位領域を全て失う上位領域
  * （兄弟が先に居なくなっている形。審査の指摘）は、「この年に終わったことにする」の板と同じ文で、その年と、戻る年を
- * 言う（`cascadedImpactLines`）。数え方は確定と同じ `planVanishEmptiedParents` を、確定の前の記録に当てる
+ * 言う（`cascadedImpactLines`）。確定の年に消えるものが一度戻ってまた消える年と、戻る年は全部言う（B339）。
+ * 数え方は確定と同じ `planVanishEmptiedParents` を、確定の前の記録に当てる
  * （教訓 5.26）。消える上位領域が無ければ空。純粋。
  */
 export function sliceDeleteEmptiedNotice(
@@ -182,32 +183,39 @@ export function sliceDeleteEmptiedNotice(
     const feature = features.find((f) => f.id === p.featureId);
     return feature === undefined ? [] : [featureDisplayName(feature)];
   });
-  // 後の年にだけ居なくなる上位領域。名前はその区間の始まりの年の姿、戻る年は区間の終わりに編集の前の記録で居る年。
+  // 後の年にだけ居なくなる上位領域。名前はその区間の始まりの年の姿、戻る年は計画の戻る年（区間の終わりとは
+  // 限らない。編集の前から居ない年を挟んで戻る形・別の地物が下に入って戻る形）。
   const later: CascadedImpact[] = plans.flatMap((p) =>
     p.emptiedAtStart
       ? []
-      : p.lost.flatMap((iv) => {
+      : p.lost.flatMap((iv, i) => {
           const feature = featureByIdAt(root, iv.start, p.featureId);
           if (feature === undefined) return [];
-          const back = iv.end === null ? undefined : featureByIdAt(root, iv.end, p.featureId);
+          const nextLost = p.lost[i + 1];
+          const backAt = p.returns.find(
+            (t) => compare(t, iv.start, calendar) > 0 && (nextLost === undefined || compare(t, nextLost.start, calendar) < 0),
+          );
+          const back = backAt === undefined ? undefined : featureByIdAt(root, backAt, p.featureId);
           return [
             {
               name: featureDisplayName(feature),
               yearLabel: formatTimePoint(iv.start),
-              ...(iv.end === null || back === undefined
+              ...(backAt === undefined
                 ? {}
-                : { returnsAt: iv.end, returnsAsLeaf: back.kind !== FEATURE_KIND.Aggregate }),
+                : { returnsAt: backAt, returnsAsLeaf: back !== undefined && back.kind !== FEATURE_KIND.Aggregate }),
             },
           ];
         }),
   );
   return [
-    ...(names.length === 0
-      ? []
-      : [
-          REPARENT_STRINGS.previewAutoRemoved(names.join(REPARENT_TEXT.nameSeparator)),
-          ...emptiedReturnLines(root.histories, plans, features, calendar),
-        ]),
+    ...(names.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(names.join(REPARENT_TEXT.nameSeparator))]),
+    ...emptiedParentLines(
+      root.histories,
+      plans.filter((p) => p.emptiedAtStart),
+      features,
+      at,
+      calendar,
+    ),
     ...cascadedImpactLines(later),
   ];
 }
