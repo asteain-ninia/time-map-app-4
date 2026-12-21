@@ -69,8 +69,14 @@ import {
  * 持つとき、そこから隣は旧 id に戻って結んだ国との共有が切れる（結んだ国の頂点を動かしても隣が
  * 付いてこない）。分割の手順 5 の (a) と同じく、錨ごとに座標が同じ id だけを付け替える。その頂点を
  * 引かない錨・座標が違う錨は触らずに先へ進む（B144 とその審査の指摘 3。以前は何も付け替えなかった錨で
- * 履歴ごと打ち切っていた）。結んだ元の国（`deletedIds`。T より後ろに錨があればそこから記録どおり
- * 再び現れる）と結んだ国そのものは触らない。結んだ国は終わりの無い錨なので区切りは無い。
+ * 履歴ごと打ち切っていた）。結んだ国そのもの（`createdIds`）は新しい頂点 id で書いてあるので触らない。
+ * 結んだ元の国（`deletedIds`）も隣と同じ付け替えを受ける（B290・B291）。居なくなる区間の錨は手順 1 で
+ * 切ってあるので、ここで触るのは区間の外に残る錨（「再び現れる」の錨・時間的飛び地を挟んで戻る錨）と、
+ * ほかの系列の写しに残る記録だけである。飛ばすと、戻った元の国は旧 id、隣は新しい id を引いて、
+ * 同じ座標の別の頂点になり共有が切れる。付け替えは結果地物の終わりでも打ち切らない（分割の B278 と
+ * 同じく、1 つの頂点は結合した年から先、どの年も同じ id で引く。終わりで打ち切っても、その前に始まる
+ * 隣の錨は新しい id のまま終わりの先まで延びる一方、終わりの後に始まる隣の錨は旧 id のまま残るので、
+ * 戻る元の国をどちらに揃えても共有が保てない）。
  */
 function carryMergeRemapIntoLaterAnchors(
   histories: readonly FeatureHistory[],
@@ -82,7 +88,7 @@ function carryMergeRemapIntoLaterAnchors(
   const remap = snapshot.vertexRemap;
   if (remap.size === 0) return histories;
   const newBodies = new Map<VertexId, Vertex>(mergeVertices.map((v) => [v.id, v]));
-  const skip = new Set<FeatureId>([...snapshot.deletedIds, ...snapshot.createdIds]);
+  const skip = new Set<FeatureId>(snapshot.createdIds);
   const relevant = new Set<VertexId>(remappedOldIds(remap));
   const rewrite = (snap: AnchorSnapshot): AnchorSnapshot | null => {
     if (!storeHoldsAny(snap.vertices, relevant)) return null;
