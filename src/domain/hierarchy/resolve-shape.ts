@@ -17,7 +17,12 @@
 
 import type { Feature, LeafFeature } from '../feature';
 import { FEATURE_KIND } from '../feature';
-import { alignMultiPolygon, referenceLonForPair } from '../geo/index';
+import {
+  alignMultiPolygon,
+  commonLonFrame,
+  placeInLonFrame,
+  referenceLonForPair,
+} from '../geo/index';
 import { subdivideLongEdges } from '../geo/long-edge';
 import { union, BOOLEAN_OP_STATUS, type BooleanOpResult } from '../geometry/boolean-ops';
 import type { InvariantViolation as GeoInvariantViolation } from '../geometry/invariants';
@@ -201,15 +206,26 @@ export function leafShapePieces(shape: Shape): readonly (readonly Ring[])[] | un
  * on the first frame after load. Unioning pairwise makes each edge participate in
  * ~log₂(k) ops instead of ~k, so the same result costs ≈ |result| × log₂(k).
  *
- * Union is associative and commutative, so the RESULT is unchanged — only the order
- * of operations differs (property-tested by the existing hierarchy/union suites).
+ * SEAM (R3, 根本原因 A / B260): each operand is resolved from RAW stored
+ * representatives, so two seam-adjacent areas can sit ~360° apart. Anchoring each
+ * PAIR onto the left operand's branch (the old shape) is not enough once the whole
+ * set spans well over half a turn: distant pieces pair up first, the partner lands
+ * on the far side of the ±180° window, and later levels cannot repair the relative
+ * placement inside the pair — connected land split into pieces one turn apart,
+ * depending on the children's order. So, like the aggregate-shape check
+ * (`validate.ts`, B231), ALL operands are placed into ONE longitude frame first
+ * (`commonLonFrame` / `placeInLonFrame`, the single alignment source of truth),
+ * and the pairwise tree then unions inside that frame without re-anchoring.
+ * Inside one frame union is associative and commutative, so the result does not
+ * depend on the children's order (交点の丸めの差を除く).
  *
- * SEAM (R3, 根本原因 A): each operand is resolved from RAW stored representatives, so
- * two seam-adjacent areas can sit ~360° apart. Every pair is anchored onto ONE common
- * branch through the single alignment source of truth BEFORE the op — exactly as the
- * fold did, just applied per pair (and again at each higher level of the tree).
+ * A set that wraps the whole turn (`frame.wraps`) has no single window: placing it
+ * would need ±360° replicas, and unioning those would emit a result several turns
+ * wide for render / hit-test to consume. That case keeps the old per-pair
+ * anchoring for now (B260 の残り。検査側は結果を捨てるので写しで和を作れる).
  *
- * EMPTY operands are dropped first: `x ∪ ∅ = x`, so they only cost ops.
+ * EMPTY operands are dropped first: `x ∪ ∅ = x`, so they only cost ops. A single
+ * operand is returned as resolved, without moving it into a frame.
  */
 function unionAreasPairwise(
   areas: readonly GeoMultiPolygon[],
@@ -217,9 +233,12 @@ function unionAreasPairwise(
 ): ShapeResolution {
   const operands: GeoMultiPolygon[] = areas.filter((a) => a.length > 0);
   if (operands.length === 0) return ok(EMPTY_MULTI_POLYGON);
+  if (operands.length === 1) return ok(operands[0]!);
+  const frame = commonLonFrame(operands);
+  const placed = frame.wraps ? operands : placeInLonFrame(operands, frame);
   let rejected: ShapeResolutionFailure | undefined;
-  const merged = mergePairwise(operands, (a, b) => {
-    const result = unionPairAcrossSeam(a, b);
+  const merged = mergePairwise(placed, (a, b) => {
+    const result = frame.wraps ? unionPairAcrossSeam(a, b) : unionInFrame(a, b);
     if (result.status === BOOLEAN_OP_STATUS.Rejected) {
       rejected = {
         kind: SHAPE_RESOLUTION_FAILURE.UnionRejected,
@@ -235,11 +254,24 @@ function unionAreasPairwise(
 }
 
 /**
+ * 同じ経度の枠に載った 2 つの面を足す（和の 1 回分）。整列し直さないので、枠の中の
+ * 位置関係がそのまま保たれる。長い辺を刻むのは {@link unionPairAcrossSeam} と同じ
+ * 理由（B105。集合演算は一直線上の点を消すので、幅の広い面の和は経度 180 度以上の
+ * 1 本の辺を持ちうる）。
+ */
+function unionInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
+  const result = union(a, b);
+  if (result.status === BOOLEAN_OP_STATUS.Rejected) return result;
+  return { status: BOOLEAN_OP_STATUS.Ok, result: subdivideLongEdges(result.result) };
+}
+
+/**
  * 2 つの面を足す（和の 1 回分）。継ぎ目をまたいで隣り合う面は、解いたままの座標では 360 度近く離れているので、
  * 先に同じ周へ揃える（基準は `a`、`a` が空なら `b`。{@link referenceLonForPair}）。断られたら集合演算の断りをそのまま返す。
  *
- * 集約地物の派生の形（上。2 つずつ組にする）と、直轄領を作るための下位領域の和（`promotion/promote.ts`。1 つずつ足す）が
- * この 1 本を通る。組み方は呼び手ごとに違う（`docs/現状.md` の B260）。
+ * 直轄領を作るための下位領域の和（`promotion/promote.ts`。1 つずつ足す）と、集約地物の派生の形のうち
+ * 下位領域の全体が経度を一周する形（上）がこの 1 本を通る。集約地物の派生の形の通常の形は、先に全部の面を
+ * 1 つの枠へ載せてから足す（B260）。組み方を替えるかどうかが残っているのは直轄領と結合の和（`docs/現状.md` の B260）。
  */
 export function unionPairAcrossSeam(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   const ref = referenceLonForPair(a, b);
