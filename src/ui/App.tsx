@@ -23,7 +23,7 @@ import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, planDrawingApproval,
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
-import { TOOL_ID, isAddTool, isSelectTool } from './shell/tools';
+import { TOOL_ID, TOOL_KEY_COMMANDS, isAddTool, isSelectTool } from './shell/tools';
 import {
   APP_STRINGS,
   DRAFT_DISCARD_STRINGS,
@@ -2842,19 +2842,30 @@ export function App(): JSX.Element {
     });
   }, [addDraftStore, focusPropertyTab]);
 
-  // 増分 3 の中身 9: `Shift+F` で面を描く道具を構える（設計書 §I.2）。**メニューにも
-  // 載せてある**（`menu.ts`）ので、結合点 #10「メニューに載っているのに実体が登録
-  // されていない」を作らない。読むだけのときは `EDITING_COMMANDS` の関門が止める。
+  // 道具を鍵盤から構える（設計書 §I.2）。面の `Shift+F`（増分 3）と単一キー
+  // V・N・L・P・R・K・D・H・J（B65）。対応表は `tools.ts` の
+  // `TOOL_KEY_COMMANDS` が 1 か所で持ち、**メニューにも載せてある**（`menu.ts`）
+  // ので、結合点 #10「メニューに載っているのに実体が登録されていない」を作らない。
+  // 読むだけのときは `EDITING_COMMANDS` の関門が止め、理由を出す。
+  // 同じ道具をもう一度構える打鍵では何もしない ―― 道具のボタンと違って外れない
+  // （外すのは `V` で選択へ戻るか、ボタンをもう一度押す）。描きかけの最中に
+  // 同じキーを押して下書きを捨てる形も作らない。
   useEffect(() => {
-    registry.register(COMMAND_ID.ToolsAddFace, {
-      run: () => {
-        // 増分 5b: 面の道具を構えれば `mode` は `add` になる（設計書 §D.1）。
-        // 先に `setMode(Add)` を立てる必要はない ―― 立てると道具が外れる。
-        store.getState().setActiveTool(TOOL_ID.AddArea);
-      },
-      onRefused: reportViewOnlyRefusal,
-    });
-    return () => registry.unregister(COMMAND_ID.ToolsAddFace);
+    for (const c of TOOL_KEY_COMMANDS) {
+      registry.register(c.commandId, {
+        run: () => {
+          const s = store.getState();
+          if (s.activeTool === c.tool) return;
+          // 道具を構えれば `mode` は道具から導出される（設計書 §D.1）。
+          // 先に `setMode` を立てる必要はない ―― 立てると道具が外れる。
+          s.setActiveTool(c.tool);
+        },
+        onRefused: reportViewOnlyRefusal,
+      });
+    }
+    return () => {
+      for (const c of TOOL_KEY_COMMANDS) registry.unregister(c.commandId);
+    };
   }, [registry, store, reportViewOnlyRefusal]);
 
   // 増分 8C: `U` で「測る」を持つ／終える（設計書 §I.2 / §E.1 V15 の 1 手目）。左の

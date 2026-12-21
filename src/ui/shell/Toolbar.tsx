@@ -38,7 +38,8 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { SessionStore } from '../state/store';
 import { SurveyControls } from '../survey/SurveyControls';
 import { Tooltip } from './Tooltip';
-import { TOOL_GROUPS, TOOL_ID } from './tools';
+import { detectPlatform, formatShortcut } from './shortcuts';
+import { TOOL_GROUPS, TOOL_ID, TOOL_KEY_COMMANDS } from './tools';
 import { useShell } from './useShell';
 import { APP_STRINGS, SHELL_TEXT, TOOL_LABELS, TOOLTIPS } from './strings';
 
@@ -62,7 +63,15 @@ export function Toolbar<S>(props: ToolbarProps<S>): JSX.Element {
           >
             {group.tools.map((tool) => {
               const label = TOOL_LABELS[tool as keyof typeof TOOL_LABELS] ?? tool;
-              const tip = TOOLTIPS[tool] ?? label;
+              // 吹き出しに打鍵を併記する（設計書 §I.2。対応表は `tools.ts`）。
+              const keyCommand = TOOL_KEY_COMMANDS.find((c) => c.tool === tool);
+              const tip =
+                keyCommand === undefined
+                  ? (TOOLTIPS[tool] ?? label)
+                  : SHELL_TEXT.toolKeyHint(
+                      TOOLTIPS[tool] ?? label,
+                      formatShortcut(keyCommand.shortcut, detectPlatform()),
+                    );
               // 「選択」は道具を外した状態（`activeTool === null`）でも押されて見える
               // ―― 利用者から見れば同じ状態だからである（設計書 §D.4 の階段の最後）。
               const pressed =

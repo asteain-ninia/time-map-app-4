@@ -82,6 +82,21 @@ export const COMMAND_ID = {
    */
   ToolsAddFace: 'tools.addFace',
   /**
+   * 道具の単一キー（B65 / 設計書 §I.2）。`V` 選択・`N` 頂点・`L` 線・`P` 点・
+   * `R` 穴・飛び地・`K` 分ける・`D` 穴あけ・`H` 所属・`J` 結ぶ。面は上の
+   * `Shift+F`、測るは下の `U`。「動かす」には単一キーを与えない（設計書 §I.2）。
+   * 道具と打鍵の対応表は `tools.ts` の `TOOL_KEY_COMMANDS` が 1 か所で持つ。
+   */
+  ToolsSelect: 'tools.select',
+  ToolsVertex: 'tools.vertex',
+  ToolsAddLine: 'tools.addLine',
+  ToolsAddPoint: 'tools.addPoint',
+  ToolsRing: 'tools.ring',
+  ToolsKnife: 'tools.knife',
+  ToolsDrill: 'tools.drill',
+  ToolsReparent: 'tools.reparent',
+  ToolsMerge: 'tools.merge',
+  /**
    * 「測る」を持つ／終える（増分 8C / 設計書 §I.2 の `U` ・§E.1 V15 の 1 手目）。
    *
    * 左のレールの「📏 測る」（`survey-toggle`）と **同じ 1 本**を通す（押していなければ

@@ -26,12 +26,14 @@ function setup() {
   const registry = new CommandRegistry();
   const survey = vi.fn();
   const undo = vi.fn();
+  const vertex = vi.fn();
   registry.register(COMMAND_ID.ToolsSurvey, { run: survey });
+  registry.register(COMMAND_ID.ToolsVertex, { run: vertex });
   registry.register(COMMAND_ID.EditUndo, { run: undo });
   renderHook(() =>
     useShortcuts({ keymap: buildDefaultKeymap(), registry, mode: EDIT_MODE.Edit }),
   );
-  return { survey, undo };
+  return { survey, undo, vertex };
 }
 
 /** 区画の中に焦点を持てるボタンを 1 つ置いて返す。 */
@@ -86,6 +88,28 @@ describe('useShortcuts — U は地図に焦点があるときだけ効く', () 
     const { undo } = setup();
     fireEvent.keyDown(focusableIn('unified-list'), { key: 'z', ctrlKey: true });
     expect(undo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useShortcuts — 道具の単一キー（B65）は地図に焦点があるときだけ効く', () => {
+  it('焦点が無ければ効き、一覧などほかの区画に焦点があれば効かない', () => {
+    const { vertex } = setup();
+    fireEvent.keyDown(document.body, { key: 'n' });
+    expect(vertex).toHaveBeenCalledTimes(1);
+    const row = focusableIn('unified-list');
+    const ev = new KeyboardEvent('keydown', { key: 'n', bubbles: true, cancelable: true });
+    row.dispatchEvent(ev);
+    expect(vertex).toHaveBeenCalledTimes(1);
+    expect(ev.defaultPrevented).toBe(false);
+  });
+
+  it('押しっぱなし（repeat）の 2 打目以降は走らない', () => {
+    const { vertex } = setup();
+    fireEvent.keyDown(document.body, { key: 'n' });
+    fireEvent.keyDown(document.body, { key: 'n', repeat: true });
+    expect(vertex).toHaveBeenCalledTimes(1);
+    expect(refusesKeyRepeat(COMMAND_ID.ToolsVertex, false)).toBe(true);
+    expect(refusesKeyRepeat(COMMAND_ID.ToolsAddFace, false)).toBe(false);
   });
 });
 

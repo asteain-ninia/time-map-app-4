@@ -14,6 +14,7 @@
 
 import { EDIT_MODE, type EditMode } from '../state/session';
 import { COMMAND_ID, type CommandId } from './commands';
+import { TOOL_KEY_COMMANDS } from './tools';
 
 /**
  * The one editing-permission predicate. True iff the current mode permits any
@@ -60,10 +61,11 @@ const EDITING_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
   // 「この年に錨を作る」は保存形式を書き換えるので、読むだけでは押せない
   // （増分 1 の関門を、増分 2 で増えた編集経路にも必ず通す）。
   COMMAND_ID.EditCreateAnchorHere,
-  // 「面を描く」道具を構えるのは編集経路そのもの（構えた先で地物が増える）。
-  // 読むだけでは押せない（K-6。増分 1 で塞いだ 10 経路と同じ関門を、増分 3 で
-  // 増えた鍵盤の経路にも必ず通す）。
-  COMMAND_ID.ToolsAddFace,
+  // 道具を構えるのは編集経路そのもの（構えた先で地物が増えたり形が変わったりする）。
+  // 読むだけでは押せない（K-6。増分 1 で塞いだ 10 経路と同じ関門を、鍵盤の経路にも
+  // 必ず通す）。「選択」も道具のレールのボタンと同じく読むだけでは構えられない。
+  // 対応表（`tools.ts`）から全部入れるので、道具の打鍵を足したときに漏れない。
+  ...TOOL_KEY_COMMANDS.map((c) => c.commandId),
   // 「一覧で名前を直す」（F2）は名前を書き換える編集経路（2026-09-06、2 回目の手直し）。
   // ここに無かったので **読むだけでもメニューにも Ctrl+P の候補にも出て**、押して
   // 初めて一覧の側（`FeatureLedger` の `editable` 判定）が断っていた ―― 「出るなら

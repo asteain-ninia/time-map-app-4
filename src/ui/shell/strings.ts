@@ -235,7 +235,16 @@ export const MENU_ITEM_LABELS = {
   'time.focusYear': '年を入力して移動',
   'time.togglePlay': '再生／一時停止',
   'time.back': '直前にいた年へ戻る',
+  'tools.select': '選択',
+  'tools.vertex': '頂点',
   'tools.addFace': '面を描く',
+  'tools.addLine': '線を描く',
+  'tools.addPoint': '点を置く',
+  'tools.ring': '穴・飛び地',
+  'tools.knife': '分ける',
+  'tools.drill': '穴あけ',
+  'tools.reparent': '所属を変える',
+  'tools.merge': '結ぶ',
   'tools.survey': '測る',
   'tools.settings': '設定',
   // 増分 4 の手直し F3: 行き先が「一覧の絞り込み欄」になったので、名前も実態に合わせる。
@@ -619,7 +628,16 @@ export const TOOLTIPS: Readonly<Record<string, string>> = {
   'list.bundleNext':
     '作業のまとまりの中で、次の地物を選びます（済んだものは飛ばします）',
   'list.rename': '選んでいる地物の名前を、地物一覧の行の中で直します',
+  'tools.select': '地物を選ぶ道具を構えます（地図を押して選びます）',
+  'tools.vertex': '頂点と辺を選んで動かす道具を構えます（足す・消すもできます）',
   'tools.addFace': '面を描く道具を構えます（地図を押して輪郭を打ちます）',
+  'tools.addLine': '線を描く道具を構えます（地図を押して線を打ちます）',
+  'tools.addPoint': '点を置く道具を構えます（地図を押して点を置きます）',
+  'tools.ring': '面に穴・飛び地を追加したり、削除したりする道具を構えます',
+  'tools.knife': '地物を分ける道具を構えます（分断線を引きます）',
+  'tools.drill': '末端地物に穴をあけて、そこを新しい地物にする道具を構えます',
+  'tools.reparent': '地物の所属（上位領域）を変える道具を構えます',
+  'tools.merge': '複数の地物を 1 つに結ぶ道具を構えます',
   'tools.survey':
     '距離を測ります（地図で 2 点を押します）。もう一度押すと測るのを終えます。読むだけでも使えます',
   'edit.createAnchorHere':
@@ -706,6 +724,8 @@ export const SHELL_TEXT = {
   toolGroupDraw: '描く',
   toolGroupShape: '形を変える',
   toolGroupRelate: '関係を変える',
+  /** 道具ボタンの吹き出しに打鍵を併記する形（設計書 §I.2）。 */
+  toolKeyHint: (tip: string, keyLabel: string): string => `${tip}（${keyLabel}）`,
   /** ファイル名の代わりに出す文字（`status-format.ts`）。 */
   unsavedNewProject: '（未保存の新規）',
   destinationUndetermined: '保存先: 未確定',

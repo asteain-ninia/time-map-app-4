@@ -7,6 +7,7 @@ import {
   ALL_TOOLS,
   TOOL_GROUPS,
   TOOL_ID,
+  TOOL_KEY_COMMANDS,
   isAddTool,
   isSelectTool,
   modeForTool,
@@ -149,6 +150,25 @@ describe('頂点ハンドルを出す道具（増分 5b。旧「編集モード�
       TOOL_ID.AddPoint,
     ]) {
       expect(toolShowsVertexHandles(tool)).toBe(false);
+    }
+  });
+});
+
+describe('TOOL_KEY_COMMANDS（B65 / 設計書 §I.2）', () => {
+  it('「動かす」以外の全部の道具に打鍵があり、打鍵とコマンドは重ならない', () => {
+    const keyed = TOOL_KEY_COMMANDS.map((c) => c.tool);
+    expect(ALL_TOOLS.filter((t) => !keyed.includes(t))).toEqual([TOOL_ID.EditMove]);
+    const chords = TOOL_KEY_COMMANDS.map(
+      (c) => `${c.shortcut.shift === true ? 'shift+' : ''}${c.shortcut.key}`,
+    );
+    expect(new Set(chords).size).toBe(chords.length);
+    const ids = TOOL_KEY_COMMANDS.map((c) => c.commandId);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('単一キーは地図に焦点があるときだけ、面の Shift+F は大域', () => {
+    for (const c of TOOL_KEY_COMMANDS) {
+      expect(c.mapFocusOnly, c.commandId).toBe(c.tool !== TOOL_ID.AddArea);
     }
   });
 });

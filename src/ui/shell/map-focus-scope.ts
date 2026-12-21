@@ -16,10 +16,13 @@
 // 焦点の場所に依らず効く（メニューは押した場所が意図そのものだから）。
 
 import { COMMAND_ID, type CommandId } from './commands';
+import { TOOL_KEY_COMMANDS } from './tools';
 
 /** 地図に焦点があるとき（上の「効く」）だけ打鍵で効くコマンド。 */
 export const MAP_FOCUS_ONLY_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.ToolsSurvey,
+  // 道具の単一キー（B65 / 設計書 §I.2）。`Shift+F`（面）は大域のままなので入らない。
+  ...TOOL_KEY_COMMANDS.filter((c) => c.mapFocusOnly).map((c) => c.commandId),
 ]);
 
 /**
@@ -28,6 +31,9 @@ export const MAP_FOCUS_ONLY_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId
  */
 export const NO_REPEAT_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.ToolsSurvey,
+  // 道具の単一キーも押しっぱなしで繰り返さない（B65）。構えるだけなので繰り返しても
+  // 状態は変わらないが、描きかけを捨てる確認の板が出たあとに繰り返しが届く形を作らない。
+  ...TOOL_KEY_COMMANDS.filter((c) => c.mapFocusOnly).map((c) => c.commandId),
 ]);
 
 /**
