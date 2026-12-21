@@ -44,6 +44,8 @@ export const DRAFT_LOSS_CAUSE = {
   ProjectSwitched: 'project-switched',
   /** 一覧で別の地物を選んだ（素性を入れている局面の形を捨てた。頂点の数では言えない）。 */
   SelectionMoved: 'selection-moved',
+  /** 道具の持ち替え・鍵で、聞かずに捨てた（素性を入れている局面の形と打った内容。B406）。 */
+  ToolSwitched: 'tool-switched',
 } as const;
 
 export type DraftLossCause = (typeof DRAFT_LOSS_CAUSE)[keyof typeof DRAFT_LOSS_CAUSE];

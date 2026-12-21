@@ -869,6 +869,7 @@ export function App(): JSX.Element {
           statusMessageStore.noticeAfter(DRAFT_DISCARD_STRINGS.projectSwitchedDiscarded(what));
           return;
         case DRAFT_LOSS_CAUSE.SelectionMoved:
+        case DRAFT_LOSS_CAUSE.ToolSwitched:
           selectionDiscardNoticeRef.current = what;
           statusMessageStore.notice(what);
           return;

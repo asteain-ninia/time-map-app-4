@@ -354,6 +354,11 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     }
     return draftSizeRef.current > 0 ? DRAFT_DISCARD_STRINGS.discarded(draftSizeRef.current) : '';
   };
+  // 道具の持ち替えの effect は局面の変化では張り替わらないので、捨てる瞬間の文は写しで読む。
+  const describeDraftRef = useRef(describeDraft);
+  describeDraftRef.current = describeDraft;
+  const phaseRef = useRef(add.phase);
+  phaseRef.current = add.phase;
   const projectLoadNonce = useStore(store, (s) => s.projectLoadNonce);
   const loadNonceRef = useRef(projectLoadNonce);
   useEffect(() => {
@@ -433,7 +438,14 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // 「描きかけのまま一覧で別の地物を選んだ」と読ませない（読むと、押していないのに視点がその地物へ飛ぶ）。
     if (activeKind === null) prevActiveRef.current = activeFeature;
     const lost = draftSizeRef.current;
-    if (shouldAnnounceUnconfirmedDrawingExit(previousTool, store.getState(), lost)) {
+    if (phaseRef.current === ADD_PHASE.PropertyForm) {
+      // 素性を入れている局面は聞かずに捨てる向きのまま、頂点の数ではなく
+      // 描いた形と打った内容で言う（B406）。アプリ自身の構え直しでは言わない。
+      const what = describeDraftRef.current();
+      if (what !== '' && shouldAnnounceUnconfirmedDrawingExit(previousTool, store.getState(), 1)) {
+        onDraftLost?.(what, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
+      }
+    } else if (shouldAnnounceUnconfirmedDrawingExit(previousTool, store.getState(), lost)) {
       onDraftDiscarded?.(lost);
     }
     if (activeKind === null) {

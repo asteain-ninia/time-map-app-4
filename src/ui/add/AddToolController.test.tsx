@@ -1760,6 +1760,39 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
     expect(screen.queryByTestId('add-input-layer')).not.toBeNull();
   });
 
+  it('B406: 名前を打った局面で別の道具へ持ち替えたら、頂点の数ではなく打った内容まで言う', () => {
+    const discarded: number[] = [];
+    const lost: string[] = [];
+    mountApp(undefined, {
+      onDraftDiscarded: (n) => discarded.push(n),
+      onDraftLost: (what) => lost.push(what),
+    });
+    drawCompletableFace();
+    completeIntoPropertyForm();
+    const name = screen.getByTestId('add-name');
+    fireEvent.change(name, { target: { value: '捨てられる名前' } });
+    act(() => fireEvent.click(screen.getByTestId('tool-edit.knife')));
+    expect(confirmShown()).toBe(false);
+    expect(screen.queryByTestId('add-property-form')).toBeNull();
+    expect(discarded).toEqual([]);
+    expect(lost).toEqual(['描いた形と打った内容を捨てました']);
+  });
+
+  it('B406: 名前を打っていない局面で鍵を閉じたら、描いた形を捨てたと言う', () => {
+    const discarded: number[] = [];
+    const lost: string[] = [];
+    const h = mountApp(undefined, {
+      onDraftDiscarded: (n) => discarded.push(n),
+      onDraftLost: (what) => lost.push(what),
+    });
+    drawCompletableFace();
+    completeIntoPropertyForm();
+    act(() => h.store.getState().setMode(EDIT_MODE.View));
+    expect(confirmShown()).toBe(false);
+    expect(discarded).toEqual([]);
+    expect(lost).toEqual(['描いた形を捨てました']);
+  });
+
   it('確定に届かない量なら、道具の持ち替えでも鍵でも聞かずに捨てる（押し直せば済む）', () => {
     const h = mountApp();
     selectTool('tool-add.area');
