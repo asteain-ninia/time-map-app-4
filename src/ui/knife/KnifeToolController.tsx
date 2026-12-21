@@ -42,7 +42,6 @@ import { createGeoParams } from '../../domain/geo/geo-params';
 import {
   KNIFE_LINE_KIND,
   KNIFE_PHASE,
-  largestPieceIndex,
   pieceAreasKm2,
   smallestPieceIndex,
   shouldCloseOnCircleClick,
@@ -462,6 +461,14 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     if (knifeState.phase !== KNIFE_PHASE.ChoosingInheritor) return undefined;
     return smallestPieceIndex(knifeState.result, geoParams);
   }, [knifeState, geoParams]);
+  // 板を開いたまま扁平率を変えたら、選び直していない既定の継承先を新しい大小へ追随させる
+  // （B330）。面積と小さい方の枠は上の memo が今の設定で測り直すので、既定だけ古い大小の
+  // ままだと、板の面積でいちばん大きい片と既定の継承先が食い違う。
+  const followGeoParams = knife.followGeoParams;
+  // 描く前に追随させる（面積だけ新しい設定で、選択が古い大小のままの 1 コマを作らない）。
+  useLayoutEffect(() => {
+    followGeoParams(geoParams);
+  }, [followGeoParams, geoParams]);
 
   // W3-AB fix-forward: when the target stops resolving (FR-113 hidden / no longer effective
   // at the current time), the session must not keep a ghost target — drop back to 対象選択
@@ -666,9 +673,10 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         // どちらかがあれば、焦点がどこにあっても 1 度聞く。
         if (knife.flow === KNIFE_FLOW.EnteringProperties) {
           e.preventDefault();
-          const inheritChosen =
-            knife.state.phase === KNIFE_PHASE.EnteringProperties &&
-            knife.state.inheritIndex !== largestPieceIndex(knife.state.result, geoParams);
+          // 今の設定の大小と比べ直さない（B330）―― 素性入力の間に扁平率を変えただけで
+          // 「選び直した」ことにも、選び直したことが消えることにもならないよう、選んだ
+          // 時点の印を見る。
+          const inheritChosen = knife.inheritChosenByUser;
           if (escapeAsksBeforeDiscard(
             propertiesDirtyRef.current || inheritChosen,
             inEditable,
@@ -727,7 +735,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     knife.undoCutPoint,
     unpromoteOwnTarget,
     knifeGuard,
-    geoParams,
+    knife.inheritChosenByUser,
   ]);
 
   // --- bughunt3 (H2 / H1): report the in-progress knife to the host so it suspends

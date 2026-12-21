@@ -153,6 +153,13 @@ export interface UseKnifeToolState {
   readonly guide: string;
   /** The Japanese rejection message (分割可能検証失敗 / U13 reject), else null. */
   readonly message: string | null;
+  /**
+   * 継承先を既定（いちばん大きい片）から選び直したか。選び直した継承先は、板を開いたまま
+   * 扁平率が変わって片の大小が入れ替わっても動かさない（B330）。既定のままなら追随する。
+   * 素性入力の局面で Escape が聞くかどうかの判定もこれを見る（今の設定の大小と比べ直すと、
+   * 扁平率を変えただけで「選び直した」ことにも、選び直したことが消えることにもなる）。
+   */
+  readonly inheritChosenByUser: boolean;
 }
 
 export interface UseKnifeToolActions {
@@ -170,6 +177,12 @@ export interface UseKnifeToolActions {
   confirmCut(): void;
   /** Highlight a継承先 piece by INDEX (FR-93 / HB3-5/19 n-way). */
   selectInheritor(index: number): void;
+  /**
+   * 測地の設定（赤道長・扁平率）が変わったら呼ぶ。継承先を選び直していない間は、既定の
+   * 継承先を新しい設定のいちばん大きい片へ追随させる（B330。板の面積は描くたびに今の
+   * 設定で測り直すので、既定だけ古い大小のままだと面積と食い違う）。
+   */
+  followGeoParams(geoParams: GeoParams): void;
   /** CONFIRM the继承先 → 非継承側プロパティ入力 (教訓 5.7 完了トリガー). */
   confirmInheritor(): void;
   /** SAVE非継承側 props → assemble proposal → U13 (教訓 5.7 完了トリガー). */
@@ -253,6 +266,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   const [message, setMessage] = useState<string | null>(null);
   const [conflictPaused, setConflictPaused] = useState(false);
   const [rejected, setRejected] = useState(false);
+  const [inheritChosenByUser, setInheritChosenByUser] = useState(false);
   /** 切った時の対象の形（{@link shapeKeyOf}）。{@link UseKnifeToolActions.recheckCut} が今の形と比べる。 */
   const cutShapeKeyRef = useRef<string | null>(null);
 
@@ -263,6 +277,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     setMessage(null);
     setConflictPaused(false);
     setRejected(false);
+    setInheritChosenByUser(false);
   }, []);
 
   // **確定したあとは道具を持ったまま次の対象を待つ**（設計書 §D.2 の「道具の確定」の行 /
@@ -278,6 +293,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     setMessage(null);
     setConflictPaused(false);
     setRejected(false);
+    setInheritChosenByUser(false);
   }, []);
 
   const start = useCallback(() => {
@@ -285,6 +301,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     setMessage(null);
     setConflictPaused(false);
     setRejected(false);
+    setInheritChosenByUser(false);
     setState(startKnife());
   }, []);
 
@@ -345,6 +362,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
         return s;
       }
       setMessage(null);
+      setInheritChosenByUser(false);
       cutShapeKeyRef.current = shapeKeyOf(feature, store);
       return confirmCut(s, result, largestPieceIndex(result, resolveGeoParams()));
     });
@@ -365,9 +383,29 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     setMessage(KNIFE_TOOL_TEXT.targetShapeChanged);
   }, [state, resolveFeature, resolveStore]);
 
-  const selectInheritor = useCallback((index: number) => {
-    setState((s) => selectInheritorTx(s, index));
-  }, []);
+  const selectInheritor = useCallback(
+    (index: number) => {
+      // 既定の片を押し直したら「選び直していない」に戻る（その後の扁平率の変更に追随する）。
+      if (state.phase === KNIFE_PHASE.ChoosingInheritor) {
+        setInheritChosenByUser(
+          index !== largestPieceIndex(state.result, resolveGeoParams()),
+        );
+      }
+      setState((s) => selectInheritorTx(s, index));
+    },
+    [state, resolveGeoParams],
+  );
+
+  const followGeoParams = useCallback(
+    (geoParams: GeoParams) => {
+      if (state.phase !== KNIFE_PHASE.ChoosingInheritor || inheritChosenByUser) return;
+      const largest = largestPieceIndex(state.result, geoParams);
+      if (largest !== state.selectedIndex) {
+        setState((s) => selectInheritorTx(s, largest));
+      }
+    },
+    [state, inheritChosenByUser],
+  );
 
   // CONFIRM INHERITOR trigger (教訓 5.7): advance to非継承側プロパティ入力.
   const confirmInheritor = useCallback(() => {
@@ -558,6 +596,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     targetId,
     guide,
     message,
+    inheritChosenByUser,
     start,
     selectTarget,
     placeCutPoint: placeCutPointAction,
@@ -565,6 +604,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     undoCutPoint,
     confirmCut: confirmCutAction,
     selectInheritor,
+    followGeoParams,
     confirmInheritor,
     save,
     dropTarget,

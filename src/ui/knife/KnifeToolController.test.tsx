@@ -392,6 +392,106 @@ describe('KnifeToolController — inheritor modal + save → U13 (受け入れ�
     expect(proposal.snapshot.newFeature.kindLabel).toBe('国');
     h.unmount();
   });
+
+  // B330: 継承先の板を開いたまま扁平率を変えると、板の面積は新しい設定で測り直されるのに
+  // 既定の継承先は分断線を確定した時点の大小のままだった。緯度 0〜80 度の面を 35 度で
+  // 横に切ると、球（扁平率 0）では下の片が大きく、扁平率 0.5 では上の片が大きい。
+  function splitTallToModal(h: Harness): void {
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(-5, 35);
+    clickInput(15, 35);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
+  }
+  function tallLeaf(): { feature: Feature; store: VertexStore } {
+    return leafFrom([
+      createCoordinate(0, 0),
+      createCoordinate(10, 0),
+      createCoordinate(10, 80),
+      createCoordinate(0, 80),
+    ]);
+  }
+  function pressedPiece(): number {
+    return screen.getByTestId('knife-choose-0').getAttribute('aria-pressed') === 'true'
+      ? 0
+      : 1;
+  }
+
+  it('板を開いたまま扁平率を変えると、選び直していない既定の継承先が新しい大小へ追随する（B330）', () => {
+    const h = mountKnife(committed, tallLeaf());
+    splitTallToModal(h);
+    const before = pressedPiece();
+    act(() => {
+      h.store.getState().updateProjectSetting('flattening', 0.5);
+    });
+    expect(pressedPiece()).toBe(1 - before);
+    h.unmount();
+  });
+
+  it('自分で選び直した継承先は、板を開いたまま扁平率を変えても動かない（B330）', () => {
+    const h = mountKnife(committed, tallLeaf());
+    splitTallToModal(h);
+    const chosen = 1 - pressedPiece();
+    fireEvent.click(screen.getByTestId(`knife-choose-${String(chosen)}`));
+    act(() => {
+      h.store.getState().updateProjectSetting('flattening', 0.5);
+    });
+    expect(pressedPiece()).toBe(chosen);
+    h.unmount();
+  });
+
+  it('既定の片へ押し戻せば、扁平率の変更にまた追随する（B330）', () => {
+    const h = mountKnife(committed, tallLeaf());
+    splitTallToModal(h);
+    const before = pressedPiece();
+    fireEvent.click(screen.getByTestId(`knife-choose-${String(1 - before)}`));
+    fireEvent.click(screen.getByTestId(`knife-choose-${String(before)}`));
+    act(() => {
+      h.store.getState().updateProjectSetting('flattening', 0.5);
+    });
+    expect(pressedPiece()).toBe(1 - before);
+    h.unmount();
+  });
+
+  it('既定のまま確定したあと扁平率を変えても、Escape で捨てる前に聞かない（B330）', () => {
+    const h = mountKnife(committed, tallLeaf());
+    splitTallToModal(h);
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    act(() => {
+      h.store.getState().updateProjectSetting('flattening', 0.5);
+    });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByTestId('knife-draft-discard-confirm')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('add-property-form')).not.toBeInTheDocument();
+    h.unmount();
+  });
+
+  it('既定の片を明示的に押し直して確定したあと扁平率を変えても、Escape で聞かない（B330）', () => {
+    const h = mountKnife(committed, tallLeaf());
+    splitTallToModal(h);
+    fireEvent.click(screen.getByTestId(`knife-choose-${String(pressedPiece())}`));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    act(() => {
+      h.store.getState().updateProjectSetting('flattening', 0.5);
+    });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByTestId('knife-draft-discard-confirm')).not.toBeInTheDocument();
+    h.unmount();
+  });
+
+  it('選び直した片が扁平率の変更でいちばん大きくなっても、Escape で聞く（B330）', () => {
+    const h = mountKnife(committed, tallLeaf());
+    splitTallToModal(h);
+    fireEvent.click(screen.getByTestId(`knife-choose-${String(1 - pressedPiece())}`));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    act(() => {
+      h.store.getState().updateProjectSetting('flattening', 0.5);
+    });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.getByTestId('knife-draft-discard-confirm')).toBeInTheDocument();
+    h.unmount();
+  });
 });
 
 // --- 司令塔の決定 (5): 非継承側の素性は **右パネルの「新規の姿」**で受ける -----------
