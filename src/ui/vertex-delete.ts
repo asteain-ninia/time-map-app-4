@@ -206,7 +206,7 @@ export function sliceDeleteEmptiedNotice(
       ? []
       : [
           REPARENT_STRINGS.previewAutoRemoved(names.join(REPARENT_TEXT.nameSeparator)),
-          ...emptiedReturnLines(plans, features, calendar),
+          ...emptiedReturnLines(root.histories, plans, features, calendar),
         ]),
     ...cascadedImpactLines(later),
   ];

@@ -19,7 +19,7 @@ import {
 } from './index';
 import { featureByIdAt, featuresAt, liveExistenceIndex } from '../live-lookup';
 import type { CascadedEnd } from '../../domain/affiliation/interval-edit';
-import { type FeatureId, asVertexId, asRingId } from '../../domain/ids';
+import { type FeatureId, asVertexId, asRingId, idToString } from '../../domain/ids';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import type { DomainRoot } from '../consistency-context';
 import {
@@ -44,7 +44,9 @@ import { compare as compareTimePoints } from '../../domain/time/normalized';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import { TOOL_ID } from '../shell/tools';
 import { PROPERTY_TEXT } from './messages';
+import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import {
+  featureDisplayName,
   withReferenceName,
   withDetailDocument,
   withKindLabel,
@@ -84,7 +86,11 @@ export function cascadedImpactsOf(
 ): readonly CascadedImpact[] {
   return cascadedImpactsFrom(
     cascaded,
-    (featureId, at) => featureByIdAt(root, at, featureId)?.attributes.name ?? anyYearName(featureId) ?? '',
+    (featureId, at) => {
+      const present = featureByIdAt(root, at, featureId);
+      // その年に居て名前が無ければ id で呼ぶ（仮決定 74）。居なければほかの年から引く。
+      return present !== undefined ? featureDisplayName(present) : (anyYearName(featureId) ?? idToString(featureId));
+    },
   );
 }
 
@@ -583,21 +589,16 @@ export function useAnchorIntervalDispatch({
           if (intent.op === ANCHOR_INTERVAL_OP.EndHere) return null;
           // 名前は、終わった年には居ないこともある（延ばした期間の途中で下位領域が全部終わり、編集した
           // 上位領域自身がその年で終わる形。5 回目の 1-1）ので、その年で引けなければ記録のどこかから引く。
-          const nameAnywhere = (r: DomainRoot, id: FeatureId): string | null => {
-            for (const h of r.histories) {
-              for (const e of h.series.entries) {
-                const name = e.anchor.snapshot.features.find((f) => f.id === id)?.attributes.name;
-                if (name !== undefined) return name;
-              }
-            }
-            return null;
+          const nameAt = (id: FeatureId, at: TimePoint): string => {
+            const present = featureByIdAt(root, at, id) ?? featureByIdAt(live, at, id);
+            // その年に居て名前が無ければ id で呼ぶ（仮決定 74）。居なければ記録から引く決まりの 1 本で。
+            if (present !== undefined) return featureDisplayName(present);
+            return (
+              featureDisplayNameIn(live.histories, id, at, calendar) ??
+              featureDisplayNameIn(root.histories, id, at, calendar) ??
+              idToString(id)
+            );
           };
-          const nameAt = (id: FeatureId, at: TimePoint): string =>
-            featureByIdAt(root, at, id)?.attributes.name ??
-            featureByIdAt(live, at, id)?.attributes.name ??
-            nameAnywhere(live, id) ??
-            nameAnywhere(root, id) ??
-            '';
           // 終わらせた上位領域の終わりを外す・後ろへ延ばして、下位領域を元の所属へ戻した（5 回目の 1-1）。
           // 「下位領域 n 件は、この年から最上位になります」の対で、戻した件数と年を言う。
           // 戻った年が違う子（途切れの後に現れた子）は年ごとに分けて言う（GPT の審査 4）。

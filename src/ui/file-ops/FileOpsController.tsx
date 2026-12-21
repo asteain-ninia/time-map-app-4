@@ -30,7 +30,8 @@ import {
   preSaveBlockMessage,
   preSaveConfirmLines,
 } from '../../domain/persistence/pre-save';
-import { resolveAt } from '../../domain/anchor-series';
+import { featureDisplayNameIn, featureRecordAtIn } from '../../domain/editing/containing-history';
+import { featureDisplayName } from '../../domain/feature';
 import type { TimePoint } from '../../domain/time/time-point';
 import { formatTimePoint } from '../timeline/time-display';
 import type {
@@ -284,32 +285,21 @@ interface PendingRepair {
 
 /** Read the live U15 API, defaulting to the contextBridge-exposed global. */
 /**
- * 保存前の検査の文言に使う名前を、企画の錨から引く（最初に見つかった名前）。
+ * 保存前の検査の文言に使う名前。記録から引く決まりの 1 本（`featureDisplayNameIn`）を通す。
+ * その年に居て名前が無ければ id で呼び（仮決定 74）、その年に居なければ記録から引く。
  * 名前が引けないときは `undefined` を返し、文言側が id へ落とす。
  */
-function nameOfFeatureIn(
+export function nameOfFeatureIn(
   project: DomainProject,
   id: FeatureId,
-  at?: TimePoint,
-  calendar?: Calendar,
+  at: TimePoint | undefined,
+  calendar: Calendar,
 ): string | undefined {
-  // その年の名前を先に引く（年で名前が変わる地物は、食い違っている年の名前で言う）。
-  if (at !== undefined && calendar !== undefined) {
-    for (const history of project.histories) {
-      const r = resolveAt(history.series, at, calendar);
-      if (r.kind !== 'present') continue;
-      const f = r.entry.anchor.snapshot.features.find((x) => x.id === id);
-      if (f !== undefined) return f.attributes.name;
-    }
+  if (at !== undefined) {
+    const present = featureRecordAtIn(project.histories, id, at, calendar);
+    if (present !== undefined) return featureDisplayName(present);
   }
-  for (const history of project.histories) {
-    for (const entry of history.series.entries) {
-      for (const f of entry.anchor.snapshot.features) {
-        if (f.id === id) return f.attributes.name;
-      }
-    }
-  }
-  return undefined;
+  return featureDisplayNameIn(project.histories, id, at, calendar);
 }
 
 function liveApi(injected?: TimeMapApi): TimeMapApi | null {
@@ -872,7 +862,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         const domain = store.getState().domain;
         const problems = checkBeforeSave(domain, calendar);
         if (problems.length === 0) return { kind: 'proceed' };
-        const blocked = preSaveBlockMessage(problems, (id) => nameOfFeatureIn(domain, id));
+        const blocked = preSaveBlockMessage(problems, (id) => nameOfFeatureIn(domain, id, undefined, calendar));
         if (blocked !== null) return { kind: 'block', message: blocked };
         if (origin === 'auto' || !problems.some((p) => !isBlockingPreSaveProblem(p))) {
           return { kind: 'proceed' };

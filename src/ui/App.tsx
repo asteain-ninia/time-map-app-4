@@ -2120,7 +2120,8 @@ export function App(): JSX.Element {
     reparentCarryNoticeOf,
     reparentCycleNoticeOf,
     reusedDirectDomainNameOf,
-  } = useToolPreviewNotices(store, featureNameOf, calendar);
+    recordedNameOf,
+  } = useToolPreviewNotices(store, calendar);
 
   /**
    * 印を付けた地物の所属をまとめて変える（増分 7 の中身 2b / V8）。印はそのままにして
@@ -3126,6 +3127,7 @@ export function App(): JSX.Element {
               carryNotice={reparentCarryNoticeOf}
               cycleNotice={reparentCycleNoticeOf}
               reusedDirectDomainName={reusedDirectDomainNameOf}
+              recordedNameOf={recordedNameOf}
             />
             {/* U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) controller,
                 bound to the SAME store. Selecting 編集モード→穴・飛び地 arms a session; the

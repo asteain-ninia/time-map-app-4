@@ -1,10 +1,11 @@
 // 結ぶ（合体）と所属変更の板に出す予告の文（上位領域が後の年に居なくなる・空になる上位領域・後の年の記録・
 // 持ち運ぶ下位領域・所属の輪・使い回す直轄領の名前）を、いまの根と年から作る関数を返す hook。
 
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { createSessionStore } from './state/store';
 import type { DomainRoot } from './consistency-context';
 import type { Calendar } from '../domain/time/calendar';
+import type { TimePoint } from '../domain/time/time-point';
 import type { FeatureId } from '../domain/ids';
 import type { Feature } from '../domain/feature';
 import { featuresAt, liveExistenceIndex, recordedFeaturesAt } from './live-lookup';
@@ -20,6 +21,8 @@ import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
 import { mergeLaterAnchorLines } from './merge/merge-later-anchors-notice';
 import { reparentCarryNotice, reparentCycleNotice } from './reparent/carry-notice';
+import { featureDisplayNameIn, latestRecordedNames } from '../domain/editing/containing-history';
+import { idToString } from '../domain/ids';
 
 export interface ToolPreviewNotices {
   readonly parentAbsenceNoticeOf: (parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null;
@@ -45,13 +48,43 @@ export interface ToolPreviewNotices {
     features: readonly Feature[],
   ) => string | null;
   readonly reusedDirectDomainNameOf: (ownerId: FeatureId, targetIds: readonly FeatureId[]) => string | undefined;
+  /** その年に居ない地物の名前を記録から引く（B432。所属変更の板の予告が空の名前へ落ちないため）。 */
+  readonly recordedNameOf: (featureId: FeatureId) => string | undefined;
+}
+
+/**
+ * 後の年に居なくなる予告で行き先を呼ぶ名前。その年に居る地物は、名前が無ければ id で呼ぶ
+ * （仮決定 74）。その年に存在しない集約地物（行き先の候補には出る）だけ、名前を記録から引く。
+ */
+export function absenceParentName(
+  histories: DomainRoot['histories'],
+  parentId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+  latest?: () => ReturnType<typeof latestRecordedNames>,
+): string {
+  // その年に居て名前が無ければ featureDisplayNameIn が undefined を返し、id へ落ちる。
+  return featureDisplayNameIn(histories, parentId, at, calendar, latest) ?? idToString(parentId);
 }
 
 export function useToolPreviewNotices(
   store: ReturnType<typeof createSessionStore<DomainRoot>>,
-  featureNameOf: (featureId: FeatureId) => string | null,
   calendar: Calendar,
 ): ToolPreviewNotices {
+  // 記録の最新の名前の表は、記録が替わるまで使い回す（板を描くたびに全記録をなめない）。
+  const latestCache = useRef<{
+    readonly histories: DomainRoot['histories'];
+    readonly table: ReturnType<typeof latestRecordedNames>;
+  } | null>(null);
+  const latestOf = useCallback(
+    (histories: DomainRoot['histories']) => () => {
+      if (latestCache.current?.histories !== histories) {
+        latestCache.current = { histories, table: latestRecordedNames(histories, calendar) };
+      }
+      return latestCache.current.table;
+    },
+    [calendar],
+  );
   /**
    * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。所属変更の板は、移す地物の新しい所属が効く区間
    * （`parentAbsenceNotice`）、結ぶの板は、結果地物が居る区間（`mergeParentAbsenceNotice`）で数える。
@@ -59,11 +92,13 @@ export function useToolPreviewNotices(
   const absenceNoticeWith = useCallback(
     (notice: typeof parentAbsenceNotice, parentId: FeatureId, targetIds: readonly FeatureId[]): string | null => {
       const s = store.getState();
-      // 行き先がその年に存在しない集約地物（行き先の候補には出る）なら、名前はその年の記録から引く。
-      const name =
-        featureNameOf(parentId) ??
-        recordedFeaturesAt(s.domain, s.currentTime).find((f) => f.id === parentId)?.attributes.name ??
-        '';
+      const name = absenceParentName(
+        s.domain.histories,
+        parentId,
+        s.currentTime,
+        calendar,
+        latestOf(s.domain.histories),
+      );
       return notice(
         s.domain.histories,
         parentId,
@@ -74,7 +109,7 @@ export function useToolPreviewNotices(
         liveExistenceIndex(s.domain, calendar),
       );
     },
-    [store, featureNameOf, calendar],
+    [store, calendar, latestOf],
   );
   const parentAbsenceNoticeOf = useCallback(
     (parentId: FeatureId, targetIds: readonly FeatureId[]): string | null =>
@@ -194,6 +229,14 @@ export function useToolPreviewNotices(
     },
     [store, calendar],
   );
+  /** その年に居ない地物の名前を、記録から引く決まりの 1 本で引く（B432・仮決定 74）。 */
+  const recordedNameOf = useCallback(
+    (featureId: FeatureId): string | undefined => {
+      const s = store.getState();
+      return featureDisplayNameIn(s.domain.histories, featureId, s.currentTime, calendar, latestOf(s.domain.histories));
+    },
+    [store, calendar, latestOf],
+  );
   return {
     parentAbsenceNoticeOf,
     mergeParentAbsenceNoticeOf,
@@ -203,5 +246,6 @@ export function useToolPreviewNotices(
     reparentCarryNoticeOf,
     reparentCycleNoticeOf,
     reusedDirectDomainNameOf,
+    recordedNameOf,
   };
 }

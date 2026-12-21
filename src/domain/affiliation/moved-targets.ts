@@ -14,7 +14,8 @@
 // 文言は持たない。純粋。
 
 import { FEATURE_KIND, isTopLevelByUser, type Feature } from '../feature';
-import { buildForest, hasChildren } from '../hierarchy/forest';
+import { effectiveParentId } from '../hierarchy/effective-parent';
+import { buildForest, hasChildren, type Forest } from '../hierarchy/forest';
 import type { FeatureId } from '../ids';
 
 import { PARENT_DECISION, type ParentDecision } from './decision';
@@ -49,12 +50,14 @@ export interface MovedTargetPlan {
 }
 
 /** `feature` は、`decision` の行き先の直下に（最上位なら利用者の選択として）すでに居るか。 */
-function alreadyThere(feature: Feature, decision: ParentDecision | null): boolean {
+function alreadyThere(feature: Feature, decision: ParentDecision | null, forest: Forest): boolean {
   if (decision === null) return false;
   switch (decision.kind) {
     case PARENT_DECISION.Existing:
-      return feature.parentId === decision.parentId;
+      return effectiveParentId(feature, forest.byId) === decision.parentId;
     case PARENT_DECISION.None:
+      // 居ない上位領域を指したまま最上位と読む地物は、ここでは外さない: 「最上位へ」の確定で
+      // 記録の参照を外して印を付ける（引き継ぎがその印で止まる。先頭の注記）。
       return feature.parentId === undefined && isTopLevelByUser(feature);
     case PARENT_DECISION.Create:
       return false;
@@ -64,6 +67,8 @@ function alreadyThere(feature: Feature, decision: ParentDecision | null): boolea
 /**
  * 選んだ地物 `targetIds` から、`decision` の行き先へ移す地物を決める。`features` はその年の地物（先頭の注記）。
  * 行き先がまだ決まっていなければ `decision` に null を渡す（すでに行き先に居るかは見ない）。
+ * 「すでに行き先の直下」はその年の実効の所属で見る（B432）: 記録が行き先を指していても、行き先が
+ * その年に居なければその年は最上位と読む（B191）ので、すでに下位領域とは言わない。
  *
  * 提案（`proposal.ts`）・画面の道具・3 択のダイアログの予告が、この 1 本で数える（教訓 5.26）。
  */
@@ -102,7 +107,7 @@ export function planMovedTargets(
       dropped.push({ featureId, reason: MOVED_TARGET_DROP.UnderSelected, underId });
       continue;
     }
-    if (alreadyThere(feature, decision)) {
+    if (alreadyThere(feature, decision, forest)) {
       dropped.push({ featureId, reason: MOVED_TARGET_DROP.AlreadyThere });
       continue;
     }

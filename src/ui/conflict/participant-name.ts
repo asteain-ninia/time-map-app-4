@@ -18,10 +18,9 @@
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
-import { FEATURE_KIND, type Feature, type FeatureKind } from '../../domain/feature';
-import { idToString, type FeatureId } from '../../domain/ids';
+import { FEATURE_KIND, visibleFeatureName, type Feature, type FeatureKind } from '../../domain/feature';
+import type { FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/index';
-import { stripInvisibleThenTrim } from '../../domain/text';
 import { formatTimePoint } from '../timeline/time-display';
 import { PARTICIPANT_KIND_TEXT, PARTICIPANT_NAME_STRINGS } from './strings';
 
@@ -42,15 +41,8 @@ export const UNKNOWN_KIND_WORD = PARTICIPANT_KIND_TEXT.unknownKind;
 /** 画面に出す言葉（教訓 5.19: 文言は定数を経由する）。 */
 export { PARTICIPANT_NAME_STRINGS };
 
-/**
- * 地物の名前の欄から、画面で呼べる名前を取り出す。見えない文字を落として空になる・
- * 内部 ID と同じ（検出が名前の欄に ID を入れてくることがある）なら null（＝名前が無い）。
- */
-export function visibleFeatureName(feature: Pick<Feature, 'id' | 'attributes'>): string | null {
-  const name = stripInvisibleThenTrim(feature.attributes.name);
-  if (name.length === 0 || name === idToString(feature.id)) return null;
-  return name;
-}
+/** 名前の取り出しは domain の 1 本（`visibleFeatureName`）をそのまま公開する。 */
+export { visibleFeatureName };
 
 /**
  * 呼び名を組み立てる 1 本。名前があれば名前（`withYear` なら作成の年を添える）、無ければ

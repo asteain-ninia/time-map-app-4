@@ -188,6 +188,22 @@ describe('結合: 結果地物を置くと後の年に所属が輪になる上�
     );
   });
 
+  it('確定の年に名前が無く、輪になる年に名前がある置き場は id で言う（後の年の名前へ進まない。B432）', () => {
+    const base = world(3400, 'Y');
+    const nameless = (f: Feature): Feature => ({ ...f, attributes: { ...f.attributes, name: '' } });
+    const root = project(
+      base.histories.map((h) =>
+        h.featureId !== fid('D')
+          ? h
+          : own('D', [
+              [0, nameless(aggregate('D', ['D1'])), []],
+              [3400, aggregate('D', ['D1'], 'Y'), []],
+            ]),
+      ),
+    );
+    expectCycleRefusal(mergeAG(root, 3200, parentExisting(fid('D'))), 3400, 'D');
+  });
+
   it('新しい上位領域を作って国 D の下に置いても、3400 年に輪になるので断る', () => {
     const root = world(3400, 'Y');
     const decision = parentCreateWithTerminal({ name: '新連合' }, { kind: CREATE_TERMINAL.ExistingTop, topId: fid('D') });

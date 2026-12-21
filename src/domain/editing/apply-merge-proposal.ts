@@ -41,7 +41,7 @@ import { applyParentCarry, firstTimeUnder } from '../affiliation/parent-carry';
 import { storeHoldsAny } from './shape-neutral-vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { collectRawIds } from '../promotion/materialize-over-time';
-import { featureRecordAtIn } from './containing-history';
+import { featureDisplayNameIn, featureRecordAtIn } from './containing-history';
 import { seriesCarriesOwner } from './ownerless-history';
 import {
   anchorFor,
@@ -434,7 +434,7 @@ export function applyMergeProposal(
         firstTimeUnder(histories, gainingId, topCreatedId, error.at, null, calendar, []) !== null
       ) {
         const cycleAt = firstTimeUnder(histories, gainingId, topCreatedId, anchorTime, null, calendar);
-        refuseMergeParentCycle(gainingId, afterById.get(gainingId), cycleAt ?? error.at);
+        refuseMergeParentCycle(histories, gainingId, afterById.get(gainingId), cycleAt ?? error.at, calendar);
       }
       throw error;
     }
@@ -450,7 +450,7 @@ export function applyMergeProposal(
   if (gainingId !== undefined) {
     const cycleAt = firstTimeUnder(histories, gainingId, topCreatedId, anchorTime, null, calendar);
     if (cycleAt !== null) {
-      refuseMergeParentCycle(gainingId, afterById.get(gainingId), cycleAt);
+      refuseMergeParentCycle(histories, gainingId, afterById.get(gainingId), cycleAt, calendar);
     }
   }
 
@@ -458,11 +458,21 @@ export function applyMergeProposal(
   return withHistories(root, scrubReferencesToVanished(root.histories, histories));
 }
 
-/** どの段で所属の輪を見つけても、同じ置き場の名前と最初の時刻を案内する。 */
-function refuseMergeParentCycle(destinationId: FeatureId, parent: Feature | undefined, cycleAt: TimePoint): never {
+/** どの段で所属の輪を見つけても、同じ置き場の名前と最初の時刻を案内する。確定の年に居る
+ * 地物はその年の呼び方（名前が無ければ id）だけで呼び、輪になる年の名前へ進まない。
+ * 確定の年に居なければ記録から引いて所有者が付けた名前を出す（B432・仮決定 74）。 */
+function refuseMergeParentCycle(
+  histories: readonly FeatureHistory[],
+  destinationId: FeatureId,
+  parent: Feature | undefined,
+  cycleAt: TimePoint,
+  calendar: Calendar,
+): never {
   throw new MergeParentCycleError(
     destinationId,
-    parent === undefined ? idToString(destinationId) : featureDisplayName(parent),
+    parent !== undefined
+      ? featureDisplayName(parent)
+      : (featureDisplayNameIn(histories, destinationId, cycleAt, calendar) ?? idToString(destinationId)),
     cycleAt,
   );
 }

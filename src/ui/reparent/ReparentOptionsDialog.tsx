@@ -130,6 +130,11 @@ export interface ReparentOptionsDialogProps {
     ownerId: FeatureId,
     targetIds: readonly FeatureId[],
   ) => string | undefined;
+  /**
+   * その年の候補に居ない地物の名前を記録から引く（B432。予告が空の名前へ落ちないため。
+   * ホストが根から作って渡す。板は根を持たない）。
+   */
+  readonly recordedNameOf?: (featureId: FeatureId) => string | undefined;
 }
 
 /** 存在しない集約地物が無いときの、共有の空配列（同一性を保つ）。 */
@@ -183,13 +188,17 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const candidateFeatures = useMemo(() => destinationCandidateFeatures(features, absent), [features, absent]);
   const absentIds = useMemo<ReadonlySet<FeatureId>>(() => new Set(absent.map((f) => f.id)), [absent]);
 
+  const recordedNameOf = props.recordedNameOf;
   const nameOf = useCallback(
     (featureId: FeatureId | null): string | null => {
       if (featureId === null) return null;
       const f = candidateFeatures.find((x) => x.id === featureId);
-      return f === undefined ? null : featureDisplayName(f);
+      // その年に居る地物は、名前が無ければ id で呼ぶ（仮決定 74。一覧・地図と同じ）。
+      // 記録から引くのは、その年に居ない地物（存在しない集約地物の候補・候補に居ない行き先）だけ。
+      if (f !== undefined && !absentIds.has(featureId)) return featureDisplayName(f);
+      return recordedNameOf?.(featureId) ?? (f === undefined ? null : featureDisplayName(f));
     },
-    [candidateFeatures],
+    [candidateFeatures, absentIds, recordedNameOf],
   );
 
   /** いま選んでいる決定（3 択 → `ParentDecision`）。不足があれば null。 */

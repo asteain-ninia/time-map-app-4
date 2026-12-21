@@ -141,6 +141,9 @@ function rejectNothingMoved(
   dropped: readonly MovedTargetDrop[],
   decision: ParentDecision,
 ): AffiliationRejected {
+  // 名前を引く地物はどちらも `features` に居る: 対象は `planMovedTargets` がその年の地物から
+  // 外したもの、行き先は実効の所属（`effectiveParentId`）がその年の断面に居ることを含むため。
+  // 記録から名前を引く必要は無く、空の名前へ落ちる形は届かない（B432 の審査で確認）。
   const nameOf = (id: FeatureId): string => {
     const feature = features.find((f) => f.id === id);
     return feature === undefined ? '' : featureDisplayName(feature);
@@ -237,7 +240,10 @@ function realizeDecision(
         const existingParent = byId.get(aboveParentId);
         if (existingParent === undefined) {
           return rejectResult(
-            reject(AFFILIATION_REJECT.SameFeature, MSG_AFFILIATION_TARGET_MISSING, {
+            reject(
+              AFFILIATION_REJECT.ParentMissing,
+              affiliationRejectMessage(AFFILIATION_REJECT.ParentMissing),
+              {
               newParentId: aboveParentId,
             }),
           );

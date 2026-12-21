@@ -19,8 +19,9 @@ import {
   type CarryDestination,
 } from '../../domain/affiliation/parent-carry';
 import { msgAffiliationParentCycle } from '../../domain/affiliation/messages';
+import { featureDisplayNameIn, latestRecordedNames } from '../../domain/editing/containing-history';
 import { featureDisplayName, type Feature } from '../../domain/feature';
-import type { FeatureId } from '../../domain/ids';
+import { idToString, type FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
@@ -28,6 +29,15 @@ import type { TimePoint } from '../../domain/time/time-point';
 import { formatTimePoint } from '../timeline/time-display';
 
 import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
+
+/** 記録の最新の名前の表を、要るときに 1 回だけ作って使い回す（描くたびに全記録をなめない）。 */
+function lazyLatestNames(
+  histories: readonly FeatureHistory[],
+  calendar: Calendar,
+): () => ReturnType<typeof latestRecordedNames> {
+  let table: ReturnType<typeof latestRecordedNames> | undefined;
+  return () => (table ??= latestRecordedNames(histories, calendar));
+}
 
 /** 年の並びを古い順・重なりなしにして文字にする。 */
 function yearLabels(times: readonly TimePoint[], calendar: Calendar): string[] {
@@ -79,7 +89,7 @@ export function reparentCarryNotice(
   const gaining = existingDestinationOf(destination);
   const emptied = aggregatesEmptiedByMove(features, targetIds, gaining);
   lines.push(
-    ...emptiedReturnLines(planEmptiedParents(histories, emptied, plans, destination, at, calendar), features, calendar),
+    ...emptiedReturnLines(histories, planEmptiedParents(histories, emptied, plans, destination, at, calendar), features, calendar),
   );
   return lines;
 }
@@ -100,9 +110,14 @@ export function reparentCycleNotice(
   if (destinationId === undefined) return null;
   const cycle = firstParentCycle(planParentCarry(histories, targetIds, destination, at, calendar));
   if (cycle === null) return null;
+  const latest = lazyLatestNames(histories, calendar);
   const nameOf = (id: FeatureId): string => {
     const feature = features.find((f) => f.id === id);
-    return feature === undefined ? '' : featureDisplayName(feature);
+    // 見ている年に居る地物は、その年の呼び方（名前が無ければ id）だけで呼ぶ（仮決定 74）。
+    // 輪になる年の名前へ進むと、同じ板のほかの行（id）と食い違う。記録から引くのは
+    // 見ている年に居ない地物だけ。
+    if (feature !== undefined) return featureDisplayName(feature);
+    return featureDisplayNameIn(histories, id, cycle.at, calendar, latest) ?? idToString(id);
   };
   return msgAffiliationParentCycle(formatTimePoint(cycle.at), nameOf(cycle.targetId), nameOf(destinationId));
 }
@@ -113,6 +128,7 @@ export function reparentCycleNotice(
  * 所属変更と結ぶの板が使う。
  */
 export function emptiedReturnLines(
+  histories: readonly FeatureHistory[],
   plans: readonly EmptiedParentPlan[],
   features: readonly Feature[],
   calendar: Calendar,
@@ -120,6 +136,7 @@ export function emptiedReturnLines(
   const returning = plans.flatMap((p) =>
     p.emptiedAtStart && p.returnsAt !== null ? [{ featureId: p.featureId, at: p.returnsAt }] : [],
   );
+  const latest = lazyLatestNames(histories, calendar);
   const years = [...returning.map((r) => r.at)].sort((a, b) => compare(a, b, calendar));
   const lines: string[] = [];
   years.forEach((year, i) => {
@@ -129,7 +146,10 @@ export function emptiedReturnLines(
       .filter((r) => compare(r.at, year, calendar) === 0)
       .map((r) => {
         const feature = features.find((f) => f.id === r.featureId);
-        return feature === undefined ? '' : featureDisplayName(feature);
+        // 見ている年に居る地物は、その年の呼び方（名前が無ければ id）だけで呼ぶ（仮決定 74）。
+        // 再び現れる年の名前へ進まない。記録から引くのは見ている年に居ない地物だけ。
+        if (feature !== undefined) return featureDisplayName(feature);
+        return featureDisplayNameIn(histories, r.featureId, year, calendar, latest) ?? idToString(r.featureId);
       });
     lines.push(
       REPARENT_STRINGS.previewEmptiedReturns(names.join(REPARENT_TEXT.nameSeparator), formatTimePoint(year)),
