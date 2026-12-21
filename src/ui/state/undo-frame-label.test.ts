@@ -185,6 +185,9 @@ describe('対象の名前を引く', () => {
     reads = 0;
     expect(soleTouchedFeatureName(new Set([A, asVertexId('a-0')]), before, after, Y0)).toBe('北ケナ州');
     expect(reads).toBe(1);
+    // 次の確定でも、変わっていない系列の錨は見直さない（地物 id の覚えを使う）。
+    expect(soleTouchedFeatureName(new Set([A, asVertexId('a-0')]), before, after, Y0)).toBe('北ケナ州');
+    expect(reads).toBe(1);
   });
 
   it('系列 id が同じでも、中身が替われば他の年に同居する地物を数える', () => {
