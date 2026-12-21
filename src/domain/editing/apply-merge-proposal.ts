@@ -381,17 +381,37 @@ export function applyMergeProposal(
   // 後に始まる錨のうち下位領域を持つ末端の錨を作り替える。消える地物の直轄領は手順 2c で無くしてあるので、直轄領は結果地物の
   // 形から新しく作る（名前・色は結果地物から）。作り替えられなければ、置き場と同じく、その年と名前を入れた文で断る。
   // 置き場の作り替え（手順 7c）は置き場の下位領域の形を読むので、それより前に行う。
+  // B301: 作り替え（手順 7b'・7c）が面積の検算で止まった時点で、置き場が結果地物の下にも入っていれば、
+  // 形の検算だけでなく所属の輪が確実にある。輪の案内へ言い換える。別の時点の輪や、辺の途中に頂点が
+  // あるなど原因の分かる形の断りは、もとの案内を保つ。
+  const refuseCycleInsteadOfShape = (error: unknown, failedId: FeatureId): never => {
+    if (
+      gainingId !== undefined &&
+      error instanceof AffiliationDirectDomainError &&
+      error.featureId === failedId && error.stage === 'area-mismatch' && error.midEdge === undefined &&
+      compareTime(error.at, anchorTime, calendar) >= 0 &&
+      firstTimeUnder(histories, gainingId, topCreatedId, error.at, null, calendar, []) !== null
+    ) {
+      const cycleAt = firstTimeUnder(histories, gainingId, topCreatedId, anchorTime, null, calendar);
+      refuseMergeParentCycle(histories, gainingId, afterById.get(gainingId), cycleAt ?? error.at, calendar);
+    }
+    throw error;
+  };
   const resultAfter = afterById.get(snapshot.resultFeatureId);
   if (resultAfter?.kind === FEATURE_KIND.Leaf && later.adoptions.some((a) => a.childIds.length > 0)) {
-    histories = materializeDestinationDirectDomain(
-      root,
-      histories,
-      snapshot.resultFeatureId,
-      new Set<FeatureId>(snapshot.targetIds),
-      anchorTime,
-      calendar,
-      { promoted: false, avoidIds: collectRawIds(root), operation: MSG_MERGE_OPERATION_NAME },
-    );
+    try {
+      histories = materializeDestinationDirectDomain(
+        root,
+        histories,
+        snapshot.resultFeatureId,
+        new Set<FeatureId>(snapshot.targetIds),
+        anchorTime,
+        calendar,
+        { promoted: false, avoidIds: collectRawIds(root), operation: MSG_MERGE_OPERATION_NAME },
+      );
+    } catch (error) {
+      refuseCycleInsteadOfShape(error, snapshot.resultFeatureId);
+    }
   }
 
   // 7c. **結果地物の置き場が形を持つ末端なら、所属変更と同じく集約地物 ＋ 直轄領に作り替える**（所属変更の確定と同じ 1 本
@@ -431,18 +451,7 @@ export function applyMergeProposal(
         },
       );
     } catch (error) {
-      // B301: 失敗した時点で同じ置き場が結果地物の下にも入っていれば、形の検算だけでなく所属の輪が確実にある。
-      // 別の時点の輪や、辺の途中に頂点があるなど原因の分かる形の断りは、もとの案内を保つ。
-      if (
-        error instanceof AffiliationDirectDomainError &&
-        error.featureId === gainingId && error.stage === 'area-mismatch' && error.midEdge === undefined &&
-        compareTime(error.at, anchorTime, calendar) >= 0 &&
-        firstTimeUnder(histories, gainingId, topCreatedId, error.at, null, calendar, []) !== null
-      ) {
-        const cycleAt = firstTimeUnder(histories, gainingId, topCreatedId, anchorTime, null, calendar);
-        refuseMergeParentCycle(histories, gainingId, afterById.get(gainingId), cycleAt ?? error.at, calendar);
-      }
-      throw error;
+      refuseCycleInsteadOfShape(error, gainingId);
     }
   }
 
