@@ -428,3 +428,43 @@ describe('B308: 持ち主と錨の id に区切りの文字が入っても別の
     expect(out).toEqual(histories);
   });
 });
+
+describe('B294: 年によって別の上位領域の唯一の下位領域である地物を消しても、空の上位領域は残らない', () => {
+  it('P・Q のどちらも途中の年だけ下位領域を全て失う形で、連合 U はその間だけ居なくなり戻る', () => {
+    const tP = leafTile('T', 0, 0, 10, 10, 'P');
+    const tQ = leafTile('T', 0, 0, 10, 10, 'Q');
+    const a = leafTile('A', 20, 0, 10, 10, 'P');
+    const b = leafTile('B', 40, 0, 10, 10, 'Q');
+    const histories = [
+      history('U', [
+        { year: 1000, features: [aggregate('U', ['P'])], vertices: [] },
+        { year: 2000, features: [aggregate('U', ['P', 'Q'])], vertices: [] },
+      ]),
+      history('P', [
+        { year: 1000, features: [aggregate('P', ['T'], 'U')], vertices: [] },
+        { year: 2000, features: [aggregate('P', [], 'U')], vertices: [] },
+        { year: 3000, features: [aggregate('P', ['A'], 'U')], vertices: [] },
+      ]),
+      history('Q', [
+        { year: 2000, features: [aggregate('Q', ['T'], 'U')], vertices: [] },
+        { year: 3000, features: [aggregate('Q', ['B'], 'U')], vertices: [] },
+      ]),
+      history('T', [
+        { year: 1000, end: 2000, features: [tP.feature], vertices: tP.vertices },
+        { year: 2000, end: 3000, features: [tQ.feature], vertices: tQ.vertices },
+      ]),
+      history('A', [{ year: 3000, features: [a.feature], vertices: a.vertices }]),
+      history('B', [{ year: 3000, features: [b.feature], vertices: b.vertices }]),
+    ];
+    const root: DomainProject = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+
+    const after = deleteOrThrow(root, fid('T'));
+
+    // どの年にも下位領域の無い集約地物が残っていない（読み込みの整合検査が何も言わない）。
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+    // P・Q が戻る年には、U の一覧にも両方が戻っている。
+    const u = effectiveAt(after.histories, timePointYear(3500)).features.find((f) => f.id === fid('U'));
+    expect(u?.kind === FEATURE_KIND.Aggregate ? u.childIds : undefined).toEqual([fid('P'), fid('Q')]);
+  });
+});
