@@ -1055,7 +1055,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-110 cap は選択リングを�
 // FR-82 本体 —「頂点選択コンテキスト地物は点線アウトライン」。86948d7 は暫定で
 // 「非active オーナーは頂点ハンドルのみ」に留めており、点線アウトラインは未実装だった
 // (domain/selection/visual.ts の分類は存在するのに描画消費者ゼロ = 教訓 5.7 の型)。
-// どの地物を点線にするかの判定は classifyVisual に一本化してある (二重実装禁止)。
+// どの地物を点線にするかの判定は classifyFeatureHighlights に一本化してある (二重実装禁止)。
 describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', () => {
   /** Dashed line primitives only (the FR-82 context outline). */
   function dashed(prims: readonly { kind: string }[]): LinePrimitive[] {

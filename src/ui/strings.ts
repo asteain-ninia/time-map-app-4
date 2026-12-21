@@ -110,3 +110,15 @@ export const PARENT_ABSENCE_STRINGS = {
     (retainRecordedParent ? 'ので、その年もこの上位領域を指す地物は、最上位になります' : 'ので、その年から最上位になります') +
     (reappearsLabel === null ? '' : `。${reappearsLabel}に上位領域が再び現れます。その年もこの上位領域を指す地物は、その下位領域になります`),
 } as const;
+
+/** 内部の想定外の断りに付ける、開発者へ報告の案内（FR-117）。道具ごとに写しを持たない。 */
+export const REPORT_HINT = 'お手数ですが開発者へ報告してください。';
+
+/**
+ * 内部の想定外の断りの文に、開発者へ報告の案内をちょうど 1 度だけ付ける（FR-115 / FR-117）。
+ * 中核の文は案内を既に含むことがあるので、含んでいれば重ねない。追加の道具の写しだけが
+ * この確かめを欠き、案内を二重に付けていたため、1 本に寄せた（開発ガイド §5.44）。
+ */
+export function withReportHint(message: string): string {
+  return message.includes('開発者へ報告') ? message : `${message}\n${REPORT_HINT}`;
+}

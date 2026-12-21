@@ -33,7 +33,8 @@ import {
   unresolvedConflictIds,
   type ConflictListVM,
 } from './model';
-import { REJECTION_TEXT, withReportHint } from './strings';
+import { REJECTION_TEXT } from './strings';
+import { withReportHint } from '../strings';
 
 // --- the U13 apply adapter (the layer-crossing contract, 教訓 5.33) ----------
 

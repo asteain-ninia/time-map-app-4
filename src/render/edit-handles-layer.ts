@@ -89,9 +89,8 @@ export interface VertexRingStyle {
  * The FR-80 / FR-82 highlight input: which of the drawn vertices are SELECTED and which
  * are currently BEING DRAGGED. Both are optional; omitting them draws the plain handles
  * exactly as before (既定は無変化). A vertex present in both sets classifies as
- * DRAGGING — the more specific category wins, matching the single classification order
- * in `domain/selection/visual.classifyVisual` (Dragging > Selected), so the two can
- * never drift (教訓 5.29).
+ * DRAGGING — the more specific category wins. This precedence is decided here, in the
+ * one live path (the domain classifier decides only the feature half, B2; 教訓 5.29).
  */
 export interface HandleHighlightInput {
   /** Vertices in the selection set (FR-80). */
@@ -156,8 +155,7 @@ export const DEFAULT_EDIT_HANDLE_STYLE: EditHandleStyle = {
  * SEPARATE from `fill` on purpose. Encoding selection in the fill would have to overwrite
  * the FR-30 shared-vertex amber, and a vertex can be shared AND selected at the same
  * time; a ring composes over any fill so both facts stay readable (共有∧選択). Dragging
- * outranks selected (the same precedence as `classifyVisual`), and edge handles are never
- * ringed (they carry no selection state). No highlight input ⇒ no rings ⇒ byte-identical
+ * outranks selected, and edge handles are never ringed (they carry no selection state). No highlight input ⇒ no rings ⇒ byte-identical
  * output to before (既定は無変化).
  */
 export function buildEditHandlePrimitives(
@@ -220,8 +218,9 @@ export function isRingedVertex(
 
 /**
  * Resolve the FR-82 ring for one vertex, applying the SINGLE precedence
- * Dragging > Selected > none (mirroring `classifyVisual` so draw and classification can
- * never disagree, 教訓 5.29). Returns `undefined` for an unhighlighted vertex, so the
+ * Dragging > Selected > none — the one place this precedence is decided (the domain
+ * classifier `domain/selection/visual.ts` decides only the feature half, B2; 教訓 5.29).
+ * Returns `undefined` for an unhighlighted vertex, so the
  * primitive simply omits the field (非存在は描画指示に現れない, 教訓 5.18). The absolute
  * ring radius is derived HERE from `vertexRadiusPx + gapPx` — one place, so a ring can
  * never be authored inside the disc.

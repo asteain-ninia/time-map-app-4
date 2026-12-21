@@ -146,21 +146,6 @@ export const REJECTION_TEXT = {
     `${kept}を残すと${trimmed}の形が残らないため、確定できません。${trimmed}を残す側に選ぶか、キャンセルして形を直してください。`,
 } as const;
 
-/**
- * Map a U13 rejection message to the user-facing banner. The orchestrator
- * already supplies a Japanese `message`; the UI shows it verbatim and, for an
- * internal-inconsistency rejection, ensures the「開発者へ報告してください」hint is
- * present (FR-115 / FR-117). The hint is appended only when the message does not
- * already carry it, so we never duplicate it (the U13 internal message includes
- * it already).
- */
-export const REPORT_HINT = 'お手数ですが開発者へ報告してください。';
-
-/** Ensure a developer-report hint is present exactly once on an internal-error message. */
-export function withReportHint(message: string): string {
-  return message.includes('開発者へ報告') ? message : `${message}\n${REPORT_HINT}`;
-}
-
 /** 画面に出す言葉（教訓 5.19: 文言は定数を経由する）。 */
 export const PARTICIPANT_NAME_STRINGS = {
   /** 「名前のない面（1500年に作成）」。 */

@@ -40,7 +40,8 @@ import {
   type DrillEditProposal,
 } from '../../domain/drill/index';
 
-import { DRILL_STRINGS, withReportHint } from './strings';
+import { DRILL_STRINGS } from './strings';
+import { withReportHint } from '../strings';
 // 世界の外の断りは追加の道具と同じ文（画面の言い方を道具ごとに割らない。B143）。
 import { ADD_STRINGS } from '../add/strings';
 import { isWorldLatitude } from '../../domain/geo/latitude';

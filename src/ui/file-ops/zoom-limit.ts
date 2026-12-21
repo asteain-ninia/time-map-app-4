@@ -16,6 +16,7 @@
 // zoomAtCursor). This module produces the {@link ZoomRange} VALUE; it never
 // re-implements the clamp judgement (単一の真実源).
 
+import { isWithinZoomBoundary } from '../../domain/persistence/settings-constraints';
 import {
   ZOOM_LIMIT_CEIL,
   ZOOM_LIMIT_FLOOR,
@@ -23,6 +24,9 @@ import {
 } from '../state/settings';
 
 import { ZOOM_LIMIT_TEXT } from './strings';
+
+// 境界の判定は中核の 1 本（保存ファイルの読み込みと同じ述語。写しを持たない）。
+export { isWithinZoomBoundary };
 
 /**
  * The render-layer clamp shape (`render/camera#ZoomRange`) reproduced here as a
@@ -61,11 +65,6 @@ export const ZOOM_LIMIT_REJECTION = {
 
 function isFiniteNumber(n: number): boolean {
   return typeof n === 'number' && Number.isFinite(n);
-}
-
-/** True iff `v` is within the FR-10 user-settable boundary [0.1×, 10000×]. */
-export function isWithinZoomBoundary(v: number): boolean {
-  return isFiniteNumber(v) && v >= ZOOM_LIMIT_FLOOR && v <= ZOOM_LIMIT_CEIL;
 }
 
 /**

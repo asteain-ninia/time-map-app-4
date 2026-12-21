@@ -11,9 +11,6 @@ import {
 } from '../../domain/add/index';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 
-/** The「開発者へ報告」suffix for internal inconsistencies (FR-117). */
-export const REPORT_HINT = '（問題が続く場合は開発者へ報告してください）';
-
 export const ADD_STRINGS = {
   // 確定欄（176px）のラベル。**設計書 §C.4 の語**に揃える（増分 3 の手直し C1）。
   // 実測で［面を閉じて確定］＋［追加をキャンセル］は 176px からはみ出していた。
@@ -136,11 +133,6 @@ export const ADD_STRINGS = {
   /** G-8: 年代は「いま見ている年」を継ぐ。何年に記録されるかを押す前に見せる。 */
   eraFromCurrent: (year: number): string => `年代: ${String(year)}年（いま見ている年を継ぎます）`,
 } as const;
-
-/** Append the「開発者へ報告」hint to an internal-error message (FR-117). */
-export function withReportHint(message: string): string {
-  return `${message}${REPORT_HINT}`;
-}
 
 /**
  * Map a {@link ShapeRejection} to a Japanese message (FR-115). The too-few-

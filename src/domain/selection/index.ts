@@ -64,11 +64,6 @@ export {
 export {
   FEATURE_HIGHLIGHT,
   type FeatureHighlight,
-  VERTEX_HIGHLIGHT,
-  type VertexHighlight,
-  type VisualClassification,
-  type MarkerInput,
-  classifyVisual,
   type FeatureHighlightInput,
   classifyFeatureHighlights,
 } from './visual';

@@ -58,7 +58,8 @@ import {
   type SplitEditProposal,
 } from '../../domain/knife/index';
 
-import { KNIFE_TARGET_GONE_MESSAGE, KNIFE_TOOL_TEXT, withReportHint } from './strings';
+import { KNIFE_TARGET_GONE_MESSAGE, KNIFE_TOOL_TEXT } from './strings';
+import { withReportHint } from '../strings';
 
 // --- Layer-crossing ports (the contracts; 教訓 5.33 / 5.34) ------------------
 

@@ -61,7 +61,8 @@ import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId, VertexId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
-import { ADD_STRINGS, ADD_TEXT, shapeRejectionMessage, withReportHint } from './strings';
+import { ADD_STRINGS, ADD_TEXT, shapeRejectionMessage } from './strings';
+import { withReportHint } from '../strings';
 
 // --- The U13 adapter (the layer-crossing contract; 教訓 5.33) ----------------
 

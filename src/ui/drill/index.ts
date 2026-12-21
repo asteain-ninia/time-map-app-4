@@ -21,7 +21,7 @@ export {
   type StartDrillProcess,
 } from './useDrillTool';
 
-export { DRILL_STRINGS, withReportHint } from './strings';
+export { DRILL_STRINGS } from './strings';
 
 export {
   DrillToolController,

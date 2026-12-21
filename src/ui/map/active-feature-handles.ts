@@ -483,8 +483,8 @@ function highlightFor(
  * the live-drag preview outline — is suppressed WHOLESALE (a threshold, not a leading-N
  * slice), EXCEPT the SELECTED / DRAGGING vertices, which the cap contract explicitly
  * exempts (別経路 — see `domain/selection/visual.ts`) and which are bounded by the
- * selection size. This is the LIVE consumer of the setting (the `visual.classifyVisual`
- * cap is a separate, currently-未結線 FR-79 marker path — see that file's note).
+ * selection size. This is the LIVE consumer of the setting (the domain classifier
+ * `domain/selection/visual.ts` decides only the feature half — B2).
  * `cap === undefined` leaves handles unlimited; the caller supplies
  * `appSettings.vertexMarkerCap` (single source = U16). The default cap (2000) leaves
  * normal features unchanged and only guards pathologically large geometry. Feature-level
@@ -543,8 +543,8 @@ export function buildActiveFeatureHandlePrimitives(
   // a handle on screen that cannot be grabbed (描画==ヒット を壊す). Vertex handles have no
   // such asymmetry — every drawn feature's vertices are grabbable — so they stay honest.
   //
-  // WHICH feature that is, is NOT decided here: we ask `classifyFeatureHighlights` —
-  // i.e. `domain/selection/visual.classifyVisual`, the ONE FR-82 classifier — and read the
+  // WHICH feature that is, is NOT decided here: we ask `classifyFeatureHighlights`
+  // (`domain/selection/visual.ts`, the ONE FR-82 feature classifier) and read the
   // feature it marks `Context`. Before this the builder re-derived「オーナーが active で
   // ないなら文脈地物」locally while the classifier held the same rule in the domain with no
   // consumer at all (教訓 5.7 / 二重実装禁止). Now the dashed outline, the context owner's
@@ -676,8 +676,8 @@ function aggregateMovePreviewPrimitives(
 /**
  * The feature that must be drawn as the FR-82 頂点選択コンテキスト地物, or null.
  *
- * Delegates the decision to the domain classifier (`classifyFeatureHighlights` →
- * `classifyVisual`) and picks the id it marks {@link FEATURE_HIGHLIGHT.Context}: an owner
+ * Delegates the decision to the domain classifier (`classifyFeatureHighlights`)
+ * and picks the id it marks {@link FEATURE_HIGHLIGHT.Context}: an owner
  * with a NON-EMPTY selection that is NOT the active feature (an active feature reads as
  * Active only — 合成規則: 選択スタイル優先, never a dashed overlay on top of it). Keeping
  * the rule in the domain means the drawn outline and the classification cannot disagree
@@ -862,7 +862,7 @@ function featureHandleParts(
   // all; `cap === undefined` leaves it unlimited.
   //
   // EXEMPTION (敵対レビュー MEDIUM, 実バグ): the SELECTED / DRAGGING vertices survive. The
-  // cap's contract — declared once in `domain/selection/visual.ts` — is that it gates ONLY
+  // cap's contract is that it gates ONLY
   // the FR-79 全頂点マーカー and that「選択済み頂点とドラッグ中頂点は別経路なので cap に
   // 関係なく常にスタイルされる」. Dropping them here contradicted that and made a huge
   // feature's edit invisible: you could still grab and drag a vertex (the hit-test is not

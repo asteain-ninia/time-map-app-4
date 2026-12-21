@@ -15,6 +15,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { compare } from '../time/normalized';
+import { seriesCarriesAnyFeature } from '../editing/ownerless-history';
 
 /** 結果: 起こした後の histories と、実際に系列を起こした地物の並び。 */
 export interface MaterializeOwnSeriesResult {
@@ -187,10 +188,11 @@ export function materializeOwnSeries(
     });
     if (!changed) {
       rebuilt.push(history);
-    } else if (entries.some((e) => e.anchor.snapshot.features.length > 0)) {
+    } else if (seriesCarriesAnyFeature({ entries })) {
       rebuilt.push({ featureId: history.featureId, series: { entries } });
     }
-    // （全部の錨が空になった歴史は落とす ―― 持ち主の居ない空の系列を残さない。
+    // （全部の錨が空になった歴史は落とす ―― 地物の載らない空の系列を残さない。
+    // 持ち主が居ないだけでは落とさない: まだ移していない地物が載っていることがある。
     // 落としても、そこから起こした系列はその位置に入る。）
     pushCreatedAfter(historyIndex);
   });

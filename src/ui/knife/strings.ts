@@ -164,18 +164,6 @@ export const KNIFE_STEP_COUNT = 4;
 export const KNIFE_TARGET_GONE_MESSAGE =
   '対象の末端地物が表示されなくなったため、対象選択に戻りました。';
 
-/** The developer-report hint appended to internal-error messages (FR-117). */
-export const KNIFE_REPORT_HINT = 'お手数ですが開発者へ報告してください。';
-
-/**
- * Ensure the「開発者へ報告」hint is present exactly once on an internal-error
- * message (FR-115 / FR-117). Mirrors add/conflict so a guarded internal error on
- * the knife save path is surfaced with the SAME guidance, not a raw message.
- */
-export function withReportHint(message: string): string {
-  return message.includes('開発者へ報告') ? message : `${message}\n${KNIFE_REPORT_HINT}`;
-}
-
 /** ナイフの道具の断り（`useKnifeTool.ts`）。中核の `SPLIT_REJECT_TEXT` と同じ文だが、画面側の表として別に持つ。 */
 export const KNIFE_TOOL_TEXT = {
   notTerminal: '集約地物は分割できません。末端地物を選んでください。',
