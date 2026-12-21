@@ -371,8 +371,8 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
    * `--shell-timeline-h` が真実源である（内訳は 上下余白 2+2 ＋ 読み取り 24 ＋
    * 錨レーン 28 ＋ 目盛り 22 ＋ 操作列 32 ＋ 枠線 1×2）。
    *
-   * **道具のレールの縦の余裕が 89.2px 増えた。** ボタンを 36px（設計書 §C.3 の既定）へ
-   * 戻せるかは `docs/現状.md` の B56 で追う。
+   * **道具のレールの縦の余裕が 89.2px 増えた**ので、ボタンは 36px（設計書 §C.3 の
+   * 既定）へ戻した（B56）。中身は 490px で、1366×768 のレール 556px に収まる。
    */
   const TIMELINE_H = 112;
 
@@ -400,9 +400,9 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
   });
 
   it('窓が低くて縦スクロール条（約 15px）が出る間は、レールを広げて名前が入る幅を残す', () => {
-    // 条を出す裁定（2026-11-08）。条が出るのは道具 12 個が要る 442px が入らない窓
-    // （時刻レール 112px で 654px 未満、レーンが縮む 700px 未満では 104px で 646px 未満＝棒が出るのは 646px 未満）。条が出ない窓は上の検査が守る。
-    const block = mediaBlock('max-height: 650px');
+    // 条を出す裁定（2026-11-08）。条が出るのは道具 12 個が要る 490px が入らない窓
+    // （時刻レール 112px で 702px 未満、レーンが縮む 700px 未満では 104px で 694px 未満＝棒が出るのは 701px 以下と 693px 以下）。条が出ない窓は上の検査が守る。
+    const block = mediaBlock('max-height: 701px');
     // 幅の変数は **.app-shell に** 置く（grid 列とオーバーレイの橋が読む）。別の規則へ移すと効かない。
     const railW = px(decl(ruleBody('.app-shell', block), '--shell-toolbar-w'), '低い窓の --shell-toolbar-w');
     const railSide = px(decl(ruleBody('.toolbar'), 'padding')?.split(' ')[1], '.toolbar の padding（横）');
@@ -414,13 +414,17 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
     const m = /@media\s*\(\s*max-height:\s*(\d+)px\s*\)\s*\{\s*\.app-shell\s*\{[^}]*--shell-toolbar-w/.exec(shellCss);
     if (m === null) throw new Error('幅を広げる @media が見つからない');
     const threshold = Number(m[1]);
+    const buttonH = px(
+      decl(ruleBody('.toolbar button'), 'min-height'),
+      '.toolbar button の min-height',
+    );
     const content =
       12 +
       8 * (groupSizes.length - 1) +
       2 * groupSizes.reduce((a, n) => a + (n - 1), 0) +
-      32 * groupSizes.reduce((a, b) => a + b, 0);
-    const barStarts = 32 + 40 + 28 + 104 + content; // 646: レーンが縮んだ窓の下限側
-    const barStartsTall = 32 + 40 + 28 + TIMELINE_H + content; // 654
+      buttonH * groupSizes.reduce((a, b) => a + b, 0);
+    const barStarts = 32 + 40 + 28 + 104 + content; // 694: レーンが縮んだ窓の下限側
+    const barStartsTall = 32 + 40 + 28 + TIMELINE_H + content; // 702
     expect(threshold).toBeGreaterThanOrEqual(barStarts - 1);
     expect(threshold).toBeLessThanOrEqual(barStartsTall);
     const SCROLLBAR = 15;
@@ -432,14 +436,12 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
 
   it('道具のボタンは padding と枠線を高さの内側に入れる（border-box）', () => {
     // **これが手直し D2 の本体である。** `box-sizing` が既定（content-box）だと
-    // `min-height: 32px` は「中身だけで 32px」の意味になり、実物は 32 ＋ padding 8 ＋
-    // 枠線 2 ＝ 42px になる。12 個で 120px の差になり、既定の窓でもレールがあふれた。
+    // `min-height: 36px` は「中身だけで 36px」の意味になり、実物は 36 ＋ padding 8 ＋
+    // 枠線 2 ＝ 46px になる。12 個で 120px の差になり、既定の窓でもレールがあふれた。
     const button = ruleBody('.toolbar button');
     expect(decl(button, 'box-sizing')).toBe('border-box');
-    // U-8 の下限（高さ 30px 以上）は守る。
-    expect(px(decl(button, 'min-height'), '.toolbar button の min-height')).toBeGreaterThanOrEqual(
-      30,
-    );
+    // 設計書 §C.3 の既定（36px。B56 で暫定の 32px から戻した）。
+    expect(decl(button, 'min-height')).toBe('36px');
   });
 
   it('12 個ぶんの高さが 1366×768 のレールに収まる（縦スクロールバーが出ない）', () => {
@@ -482,7 +484,7 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
   });
 
   it('最小の窓（800×600）は収まらないので「送れる」ようにしてある', () => {
-    // 12 個を 298.8px に入れるとボタン 1 個 23px で、U-8 の下限（30px 以上）を割る。
+    // 12 個の中身 490px は、レーンが縮んだ 800×600 のレール 396px に入らない。
     // **隠すのではなく送れるようにする**のがここでの決めごと（`overflow-y: auto`）。
     expect(decl(ruleBody('.app-shell__toolbar'), 'overflow-y')).toBe('auto');
     expect(decl(ruleBody('.app-shell__toolbar'), 'overflow-x')).toBe('hidden');
