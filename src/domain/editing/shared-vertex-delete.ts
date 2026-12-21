@@ -22,7 +22,7 @@ import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../ancho
 import { applyPastEdit, effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { FEATURE_KIND, referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import { samePointAcrossSeam } from '../geo/seam';
-import type { FeatureId, VertexId } from '../ids';
+import { stringTupleKey, type FeatureId, type VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { createShape, withRingVertexIds } from '../ring';
@@ -130,7 +130,8 @@ function sharedMidAt(before: readonly FeatureHistory[], v: VertexId, at: TimePoi
 }
 
 /** 錨の名前（持ち主と始まり）。確定の途中で作り直された錨とも突き合わせる。 */
-const entryKey = (ownerId: FeatureId, start: TimePoint): string => `${String(ownerId)}|${JSON.stringify(start)}`;
+const entryKey = (ownerId: FeatureId, start: TimePoint): string =>
+  stringTupleKey([String(ownerId), JSON.stringify(start)]);
 
 /**
  * 年 `at` に共有している一直線上の途中の頂点 `v` を全部の面情報から消すとき、`at` より後ろの錨のうち `v` を外すもの

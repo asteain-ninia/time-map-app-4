@@ -231,3 +231,18 @@ describe('preSaveConfirmLines — 名前のない地物（B142）', () => {
     expect(line).toContain('名前のない集約地物には、どの年にも下位領域がありません');
   });
 });
+
+describe('checkBeforeSave — id に区切りの文字が入る形（B308 と同型）', () => {
+  it('「a->b」の親「c」と「a」の親「b->c」は別の組として 2 件言う', () => {
+    const first = leafTile('a->b', 0, 0, 10, 10, 'c');
+    const second = leafTile('a', 20, 0, 10, 10, 'b->c');
+    const project = projectOf([
+      historyOf('a->b', [first.feature], first.vertices),
+      historyOf('a', [second.feature], second.vertices),
+    ]);
+    const dangling = checkBeforeSave(project, calendar).filter(
+      (p) => p.kind === PRE_SAVE_PROBLEM.DanglingParent,
+    );
+    expect(dangling).toHaveLength(2);
+  });
+});

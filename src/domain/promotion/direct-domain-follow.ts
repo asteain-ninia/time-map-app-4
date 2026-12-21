@@ -39,7 +39,7 @@ import {
   withoutDirectDomainMark,
   type Feature,
 } from '../feature';
-import type { FeatureId } from '../ids';
+import { stringTupleKey, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -143,7 +143,10 @@ function syncSeries(
     const keyOf = (look: ParentLook | undefined): string =>
       look === undefined
         ? ''
-        : `${aspects.name ? look.name : ''}\u0000${aspects.color ? JSON.stringify(look.color) : ''}`;
+        : stringTupleKey([
+            aspects.name ? look.name : null,
+            aspects.color ? JSON.stringify(look.color) : null,
+          ]);
     const end = effectiveEnd(entries, i, calendar);
     const pieces: Piece[] = [{ start: entry.start, look: lookInSeries(parent, parentId, entry.start, calendar) }];
     for (const p of parent.entries) {

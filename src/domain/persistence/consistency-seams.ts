@@ -27,7 +27,7 @@ import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, type Feature } from '../feature';
 import { anchorLonToRef, normalizeCoordinate } from '../geo/seam';
 import type { FeatureId, VertexId } from '../ids';
-import { idToString } from '../ids';
+import { idToString, stringTupleKey } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
@@ -166,7 +166,7 @@ class FindingSink {
 
   add(detail: UnsharedSeamDetail, x: Item, y: Item, slice: number): void {
     const [a, b] = idToString(x.feature.id) <= idToString(y.feature.id) ? [x, y] : [y, x];
-    const key = `${detail}\u0000${idToString(a.feature.id)}\u0000${idToString(b.feature.id)}`;
+    const key = stringTupleKey([detail, idToString(a.feature.id), idToString(b.feature.id)]);
     const known = this.byKey.get(key);
     if (known !== undefined && known.slice <= slice) return;
     this.byKey.set(key, {

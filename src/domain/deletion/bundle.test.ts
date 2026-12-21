@@ -29,7 +29,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
-import { deleteFeatureFromHistories, deletionStateFromHistories } from './bundle';
+import { deleteFeatureFromHistories, deletionStateFromHistories, settlePartlyVanished } from './bundle';
 import { describeDeletionImpact } from './impact';
 import { judgeDeletion, DELETE_VERDICT } from './eligibility';
 import { aggregate, anchorOf, eachInOwnSeries, fid, history, leafTile } from './fixtures';
@@ -392,4 +392,39 @@ it('B177: 一部の年から消えた集約地物だけを上位領域の一覧�
   expect(idsAt(1300)).toEqual([fid('F'), fid('c')]);
   expect(idsAt(1500)).toEqual([fid('c')]);
   expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+});
+
+describe('B308: 持ち主と錨の id に区切りの文字が入っても別の錨と取り違えない', () => {
+  it('集約地物 P（錨「y\\u0000z」）と地物「P\\u0000y」（錨「z」）があっても、消えていない P の上位領域を切らない', () => {
+    const a = leafTile('A', 0, 0, 10, 10, 'P');
+    const other = leafTile('P\u0000y', 20, 0, 10, 10);
+    const target = leafTile('T', 40, 0, 10, 10);
+    const entry = (anchorId: string, features: Parameters<typeof anchorOf>[1], vertices: Parameters<typeof anchorOf>[2]) => ({
+      anchor: anchorOf(anchorId, features, vertices),
+      start: timePointYear(1000),
+      end: null,
+    });
+    const histories: FeatureHistory[] = [
+      { featureId: fid('U'), series: { entries: [entry('anchor-U', [aggregate('U', ['P'])], [])] } },
+      {
+        featureId: fid('P'),
+        series: { entries: [entry('y\u0000z', [aggregate('P', ['A'], 'U')], [])] },
+      },
+      { featureId: fid('A'), series: { entries: [entry('anchor-A', [a.feature], a.vertices)] } },
+      {
+        featureId: fid('P\u0000y'),
+        series: { entries: [entry('z', [other.feature], other.vertices)] },
+      },
+      { featureId: fid('T'), series: { entries: [entry('anchor-T', [target.feature], target.vertices)] } },
+    ];
+    // 掃除で何も消えていない（前後が同じ）なら、後始末も何も変えない。
+    const out = settlePartlyVanished(histories, histories, fid('T'), calendar);
+    const u = out
+      .flatMap((h) => h.series.entries)
+      .flatMap((e) => e.anchor.snapshot.features)
+      .find((f) => f.id === fid('U'));
+    expect(u?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(u?.kind === FEATURE_KIND.Aggregate ? u.childIds : []).toEqual([fid('P')]);
+    expect(out).toEqual(histories);
+  });
 });

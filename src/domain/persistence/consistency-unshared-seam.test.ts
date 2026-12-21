@@ -208,3 +208,17 @@ describe('読み込みの修復: 継ぎ目の行は知らせるだけ', () => {
     expect(applyRepair(root, inc, REPAIR_OPTION.KeepUnsharedSeam, CAL)).toBe(root);
   });
 });
+
+describe('読み込みの検査: id に区切りの文字が入る組（B308 と同型）', () => {
+  it('「x」と「y\\u0000z」の組と、「x\\u0000y」と「z」の組を両方拾う', () => {
+    const eastA: readonly Corner[] = [['c0', 50, 0], ['c1', 60, 0], ['c2', 60, 10], ['c3', 50, 10]];
+    const eastB: readonly Corner[] = [['d0', 60, 0], ['d1', 70, 0], ['d2', 70, 10], ['d3', 60, 10]];
+    const root = project([
+      standing('x', area('x', '甲国', A), A),
+      standing('y\u0000z', area('y\u0000z', '乙国', B_OWN_IDS), B_OWN_IDS),
+      standing('x\u0000y', area('x\u0000y', '丙国', eastA), eastA),
+      standing('z', area('z', '丁国', eastB), eastB),
+    ]);
+    expect(seams(root)).toHaveLength(2);
+  });
+});

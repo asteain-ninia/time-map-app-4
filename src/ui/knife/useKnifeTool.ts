@@ -219,16 +219,16 @@ export type UseKnifeTool = UseKnifeToolState & UseKnifeToolActions;
 /** 面の形（輪ごとの頂点の並びと座標）を 1 つの文字にしたもの。同じ形かを比べるためだけに使う。 */
 function shapeKeyOf(feature: Feature, store: VertexStore): string {
   if (feature.kind !== FEATURE_KIND.Leaf) return '';
-  return feature.shape.rings
-    .map((ring) =>
-      ring.vertexIds
-        .map((id) => {
-          const at = getVertex(store, id)?.coordinate;
-          return `${id}@${String(at?.lon)},${String(at?.lat)}`;
-        })
-        .join(' '),
-    )
-    .join('|');
+  // 頂点 id は任意の文字列を許すので、区切りでつなぐと別の形が同じ鍵になりうる（B308）。
+  // 輪・頂点・座標の境目が保たれる JSON の入れ子にする。
+  return JSON.stringify(
+    feature.shape.rings.map((ring) =>
+      ring.vertexIds.map((id) => {
+        const at = getVertex(store, id)?.coordinate;
+        return [String(id), at?.lon ?? null, at?.lat ?? null];
+      }),
+    ),
+  );
 }
 
 // --- The hook ---------------------------------------------------------------

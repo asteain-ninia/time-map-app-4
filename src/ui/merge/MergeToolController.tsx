@@ -33,7 +33,7 @@ import type { EditProposal, ProcessResult } from '../../domain/consistency/index
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import type { Feature } from '../../domain/feature';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
-import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
+import { stringTupleKey, type FeatureId, type ShapeToolIdPorts } from '../../domain/ids';
 import type { MergeLaterAnchors, MergeProposal } from '../../domain/merge/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
@@ -283,7 +283,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // もう 1 度地図で 2 件を拾い直す必要があった。印は道具のものではないので、道具は
   // 読むだけで触らない（消すのは一覧の側と、確定したとき）。
   const markedIds = props.markedFeatureIds;
-  const markedKey = markedIds === undefined ? '' : markedIds.join(',');
+  const markedKey = markedIds === undefined ? '' : stringTupleKey(markedIds);
   const prevActiveRef = useRef<boolean>(false);
   useEffect(() => {
     const prev = prevActiveRef.current;
