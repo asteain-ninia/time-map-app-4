@@ -20,9 +20,10 @@
 // 最上位になっている記録は、利用者が独立させた記録なので止める。
 //
 // 利用者が選んだ独立かどうかは、まず **「利用者が所属変更で最上位にした」印**（`topLevelByUser`。
-// B184 / 所有者の答え 2026-11-08）で見る: 印のある記録は、元の上位領域が居ない年でも利用者の独立
-// なので止める。元の記録が印の無い最上位なら、後の記録で初めて印が付く年でも止める。元から付いていた
-// 印を改名などで写した記録には引き継ぐ。印の無い最上位の記録は、上の「元の上位領域が居るか」で見分ける（印を入れる前の
+// B184 / 所有者の答え 2026-11-08）で見る: 印のある記録のうち、対象が載っている直前の記録に印が無く
+// その記録に印が付いたものは、元の上位領域が居ない年でも利用者の独立なので止める（元の記録に印が
+// あっても、印の無い最上位を挟んで印が再び付いた記録は、利用者が最上位を選び直した記録である。B389）。印が続く記録は、
+// 改名などで写した記録として引き継ぐ。印の無い最上位の記録は、上の「元の上位領域が居るか」で見分ける（印を入れる前の
 // ファイルや、実データの生成器が書いた独立の記録には印が無いので、この見分けは残す）。印を書くのは
 // 所属変更の「最上位へ」の確定（`affiliation/proposal.ts`）と、ここの引き継ぎ（{@link applyParentCarry}
 // の行き先が最上位のとき）の 2 か所で、どちらも `withChosenParentId` を通る。
@@ -474,7 +475,7 @@ export function planParentCarry(
       continue;
     }
     const oldParentId = self.parentId;
-    const wasTopLevelByUser = isTopLevelByUser(self);
+    let previousTopLevelByUser = isTopLevelByUser(self);
     const carried: TimePoint[] = [];
     let stopsAt: TimePoint | null = null;
     for (let i = index + 1; i < entries.length; i += 1) {
@@ -485,7 +486,9 @@ export function planParentCarry(
       }
       const selfHere = entry.anchor.snapshot.features.find((f) => f.id === targetId);
       const parentId = selfHere?.parentId;
-      const choseTopLevel = selfHere !== undefined && isTopLevelByUser(selfHere) && !wasTopLevelByUser;
+      const topLevelByUserHere = selfHere !== undefined && isTopLevelByUser(selfHere);
+      const choseTopLevel = topLevelByUserHere && !previousTopLevelByUser;
+      if (selfHere !== undefined) previousTopLevelByUser = topLevelByUserHere;
       const unchanged =
         !choseTopLevel &&
         (parentId === oldParentId ||

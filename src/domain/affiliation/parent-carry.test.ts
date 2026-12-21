@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry } from '../anchor-series';
-import { aggregate, anchorOf, fid } from '../deletion/fixtures';
+import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
+import { withChosenParentId } from '../feature';
 import { existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -9,7 +10,7 @@ import { getCalendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { insideAny } from './interval-edit';
-import { firstTimeUnder, recordStarts } from './parent-carry';
+import { CARRY_DESTINATION, firstTimeUnder, planParentCarry, recordStarts } from './parent-carry';
 
 const calendar = getCalendar('gregorian');
 
@@ -205,5 +206,40 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
     expect(recordStarts(histories, calendar)).toBe(starts);
     expect(recordStarts([...histories], calendar)).not.toBe(starts);
     expect(recordStarts([...histories], calendar)).toEqual(starts);
+  });
+});
+
+describe('B389: 選び直した最上位で引き継ぎを止める', () => {
+  const historiesWithMarks = (marks: readonly boolean[]): readonly FeatureHistory[] => {
+    const { feature, vertices } = leafTile('A', 0, 0, 10, 10);
+    const years = [1200, 1900, 1950, 2000];
+    return [{
+      featureId: fid('A'),
+      series: { entries: years.map((year, i) => createAnchorEntry(
+        anchorOf(`a-${String(year)}`, [marks[i] === true ? withChosenParentId(feature, undefined) : feature], vertices),
+        timePointYear(year),
+        null,
+      )) },
+    }];
+  };
+  const planAt1500 = (marks: readonly boolean[]) =>
+    planParentCarry(
+      historiesWithMarks(marks),
+      [fid('A')],
+      { kind: CARRY_DESTINATION.Existing, parentId: fid('U') },
+      timePointYear(1500),
+      calendar,
+    )[0]!;
+
+  it('印の無い最上位を挟んで印が再び付いた記録は、選び直しとして止める', () => {
+    const plan = planAt1500([true, false, true, true]);
+    expect(plan.carried).toEqual([timePointYear(1900)]);
+    expect(plan.stopsAt).toEqual(timePointYear(1950));
+  });
+
+  it('印が続く記録は、元の印の写しとして引き継ぐ', () => {
+    const plan = planAt1500([true, true, true, true]);
+    expect(plan.carried).toEqual([timePointYear(1900), timePointYear(1950), timePointYear(2000)]);
+    expect(plan.stopsAt).toBeNull();
   });
 });
