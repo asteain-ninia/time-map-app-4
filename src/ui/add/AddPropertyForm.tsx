@@ -259,25 +259,61 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
  *
  * **購読するのはこの 1 ノードだけ**である。追加の下書きは 60Hz で動く入力から来るので、
  * シェル全体を再レンダーさせない（技術方針 2.3。`OptionBar` と同じ考え方）。
+ *
+ * **入力待ちの間も `children` は外さず、隠すだけにする**（B415）。以前は新規の姿に
+ * 置き換えていたので、右の欄に打ちかけたまま面の追加・分割・穴あけで形を確定すると、
+ * 右の欄の部品が外れて打ちかけが確認も知らせもなく消えていた。隠すだけなら打ちかけは
+ * 部品の中に残り、名前の入力をやめて戻ればそのまま出る。保存して選択が新しい地物へ
+ * 移ったときは、右の欄の「編集対象が変わる → 捨てる前に聞く」がそのまま効く。
+ * ファイルを切り替える前の確認も、打ちかけの印が下りないので右の欄の分を数える。
+ *
+ * 器（`div`）は入力待ちの有無によらず常に出す。器ごと出し入れすると、戻る瞬間に
+ * `children` が作り直されて打ちかけが消えるためである。高さは器が受け継ぐ
+ * （素性欄は器の高さいっぱいに広がる作り。`shell.css` の `.add-draft-keep`）。
+ *
+ * **右の欄の中で「捨てる前に聞く」確認が立ったら、見え方を入れ替える**
+ * （`revealChildren`）。隠したままにすると確認も隠れた器の中で開き、ボタンに
+ * 届かない。確認が開いている間だけ右の欄を見せ、新規の姿のほうを器に入れて
+ * 隠す。こちらも外さないので、打ちかけた名前・種別は残り、確認に答えて
+ * 閉じればそのまま戻る。両方を同時に見せないのは、高さ 100% の素性欄と
+ * 名前の入力が縦に積み上がって確認が画面の外へ押し出されうるためである。
+ * 焦点は戻らない（確認が開く契機では名前欄から焦点が離れていることが多く、
+ * 閉じて名前の入力が戻っても焦点は戻らない）。
  */
 export function AddDraftForm(props: {
   readonly store: AddDraftStore;
   readonly children?: ReactNode;
   /** 設定の「新規面の自動配色を既定で有効にする」を読む口（4 回目の 1-5）。 */
   readonly autoColorDefault?: () => boolean;
-}): JSX.Element | null {
+  /**
+   * 入力待ちの間でも `children`（右の欄）を見せ、新規の姿を隠す。右の欄の
+   * 「捨てる前に聞く」確認が開いている間だけ真にする（上の注記）。
+   */
+  readonly revealChildren?: boolean;
+}): JSX.Element {
   const prompt = useSyncExternalStore(
     (onChange) => props.store.subscribe(onChange),
     () => props.store.get(),
     () => props.store.get(),
   );
-  if (prompt === null) return <>{props.children ?? null}</>;
+  const revealChildren = prompt !== null && props.revealChildren === true;
   return (
-    <AddPropertyForm
-      {...addPromptToFormProps(prompt)}
-      onFieldsChange={props.store.fieldsChanged}
-      {...(props.autoColorDefault !== undefined ? { autoColorDefault: props.autoColorDefault } : {})}
-    />
+    <>
+      {prompt !== null && (
+        <div className="add-draft-form-keep" hidden={revealChildren}>
+          <AddPropertyForm
+            {...addPromptToFormProps(prompt)}
+            onFieldsChange={props.store.fieldsChanged}
+            {...(props.autoColorDefault !== undefined
+              ? { autoColorDefault: props.autoColorDefault }
+              : {})}
+          />
+        </div>
+      )}
+      <div className="add-draft-keep" hidden={prompt !== null && !revealChildren}>
+        {props.children ?? null}
+      </div>
+    </>
   );
 }
 
