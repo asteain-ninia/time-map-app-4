@@ -68,6 +68,7 @@ import { useLiveRevision } from '../shell/useLiveRevision';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
+  escapeAsksBeforeDiscard,
   toolKeyIgnored,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
@@ -668,11 +669,11 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
           const inheritChosen =
             knife.state.phase === KNIFE_PHASE.EnteringProperties &&
             knife.state.inheritIndex !== largestPieceIndex(knife.state.result, geoParams);
-          if (
-            propertiesDirtyRef.current ||
-            inheritChosen ||
-            (inEditable && target?.pristine === false)
-          ) {
+          if (escapeAsksBeforeDiscard(
+            propertiesDirtyRef.current || inheritChosen,
+            inEditable,
+            target?.pristine === true,
+          )) {
             knifeGuard.askOnEscape();
             return;
           }

@@ -55,6 +55,7 @@ import { useOptionBarEpoch } from '../shell/useToolBarChrome';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
+  escapeAsksBeforeDiscard,
   toolKeyIgnored,
   type DiscardReason,
 } from '../shell/DraftDiscardConfirm';
@@ -633,7 +634,6 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       const inEditable = isEditableTarget(target);
       if (inEditable && e.key !== 'Escape') return;
       if (e.key === 'Escape') {
-        e.preventDefault();
         // **確認の板が開いていたら、まずそれに答える**（設計書 §D.4「Esc の階段」）。
         //
         // 答え方は **なぜ聞いているか**で変わる。年や選択が動いたから聞いている板は、
@@ -644,6 +644,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         // 閉じるだけで **いつまでも素の状態に戻れない**（§D.4 の保証が破れる）。
         const pending = pendingRef.current;
         if (pending !== null) {
+          e.preventDefault();
           if (pending.reason === DISCARD_REASON.Escape) {
             setPendingDiscard(null);
             const lost = draftSizeRef.current;
@@ -655,10 +656,19 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
           setPendingDiscard(null);
           return;
         }
+        // **点を打っている局面では、文字の欄の中の Escape を受けない**（B401）。右の欄や
+        // 一覧の絞り込みの欄で押した Escape は、その欄から抜ける打鍵であって描きかけを
+        // 捨てる打鍵ではない（分ける・穴あけは前からそうで、追加だけが受けていた）。
+        // 名前を打つ局面だけは道具の欄が右の欄にあるので、欄の中でも受ける（A2）。
+        if (inEditable && add.phase !== ADD_PHASE.PropertyForm) return;
+        e.preventDefault();
         // **素性に打ちかけがあれば欄の外でも 1 度聞く**（B401、設計書 §D.4.1）。空の種別欄や
-        // 地図に焦点を移しても、先に打った名前は残っている。ほかの入力欄からの Esc の扱いは変えない。
-        if ((add.phase === ADD_PHASE.PropertyForm && propertiesDirtyRef.current) ||
-            (inEditable && target?.pristine === false)) {
+        // 地図に焦点を移しても、先に打った名前は残っている。
+        if (escapeAsksBeforeDiscard(
+          add.phase === ADD_PHASE.PropertyForm && propertiesDirtyRef.current,
+          inEditable,
+          target?.pristine === true,
+        )) {
           setPendingDiscard({ reason: DISCARD_REASON.Escape });
           return;
         }

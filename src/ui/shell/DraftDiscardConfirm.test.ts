@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { toolKeyIgnored } from './DraftDiscardConfirm';
+import { escapeAsksBeforeDiscard, toolKeyIgnored } from './DraftDiscardConfirm';
 
 const key = (init: KeyboardEventInit & { keyCode?: number }): KeyboardEvent =>
   new KeyboardEvent('keydown', init);
@@ -52,5 +52,21 @@ describe('toolKeyIgnored: ほかの板・メニューが開いている間（B40
   it('モーダルでない板（aria-modal が真でない）は止めない', () => {
     document.body.innerHTML = '<div role="dialog" aria-modal="false"></div>';
     expect(toolKeyIgnored(false, key({ key: 'z', ctrlKey: true }))).toBe(false);
+  });
+});
+
+describe('escapeAsksBeforeDiscard（B401）', () => {
+  it('道具の入力に打ちかけがあれば、焦点がどこでも聞く', () => {
+    expect(escapeAsksBeforeDiscard(true, false, true)).toBe(true);
+    expect(escapeAsksBeforeDiscard(true, true, true)).toBe(true);
+  });
+
+  it('打ちかけが無くても、焦点のある欄が手付かずを名乗らなければ聞く', () => {
+    expect(escapeAsksBeforeDiscard(false, true, false)).toBe(true);
+  });
+
+  it('打ちかけが無く、欄が手付かずか欄の外なら聞かない', () => {
+    expect(escapeAsksBeforeDiscard(false, true, true)).toBe(false);
+    expect(escapeAsksBeforeDiscard(false, false, false)).toBe(false);
   });
 });

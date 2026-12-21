@@ -592,42 +592,24 @@ describe('U23 バグハント第11波 (#3/#6): focus guard on the drawing keydow
     input.remove();
   });
 
-  it('Escape は文字の欄の中でも道具が受ける（A2 で #6 の契約が変わった）', () => {
-    // **旧い契約はここを「道具は受けない」に固定していた**。だが形を確定して名前を
-    // 打つ局面では、大域の側も `focus-guard` で降りるので **Escape を誰も受けない**
-    // （押しても何も起きない）状態ができていた ―― §D.4 の「連打すれば必ず素の状態に
-    // 戻る」が、いちばん抜けにくい局面で破れていた。
-    //
-    // いまは道具が受ける。ただし **打ちかけのある欄では 1 度聞いてから**捨てる
-    // （打った文字を黙って失わない）。欄が `data-pristine` を名乗らないときは
-    // 「打ちかけがある」側に倒す。
+  it('点を打っている局面では、関係の無い欄の中の Escape を道具が受けない（B401）', () => {
+    // 名前を打つ局面の Escape は道具が受ける（A2。下の素性入力の節）が、点を打っている
+    // 局面で右の欄や一覧の絞り込みの欄に入って Escape を押したときは、その欄から抜ける
+    // 打鍵であって、描きかけを捨てる打鍵ではない。分ける・穴あけは前からそうなっていて、
+    // 追加だけが受けていた（打ちかけのある欄では余計な確認、無い欄では知らせなしに消えた）。
     mountApp();
     drawTwoVertices();
-    const input = focusedInputWith({ type: 'text' });
-    const ev = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true });
-    act(() => {
-      input.dispatchEvent(ev);
-    });
-    // 打った点はまだ残っている（黙って消さない）。
-    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('2');
-    expect(confirmShown()).toBe(true);
-    // 道具が受けたので、欄の native な Escape は走らせない。
-    expect(ev.defaultPrevented).toBe(true);
-    input.remove();
-  });
-
-  it('打ちかけの無い欄（data-pristine="true"）からの Escape は、聞かずにやめる（A2）', () => {
-    // 素性欄の Enter は「保存して次へ」なので、送ったあとは次の名前欄に焦点が入った
-    // ままになる。そこで押した Escape に確認が出ると、**打っていないのに聞かれる**。
-    mountApp();
-    drawTwoVertices();
-    const input = focusedInputWith({ type: 'text', pristine: true });
-    act(() => {
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true }));
-    });
-    expect(confirmShown()).toBe(false);
-    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
-    input.remove();
+    for (const input of [focusedInputWith({ type: 'text' }), focusedInputWith({ type: 'text', pristine: true })]) {
+      const ev = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true });
+      act(() => {
+        input.dispatchEvent(ev);
+      });
+      expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('2');
+      expect(confirmShown()).toBe(false);
+      // 欄の native な Escape（欄から抜ける・打ちかけを戻す）を止めない。
+      expect(ev.defaultPrevented).toBe(false);
+      input.remove();
+    }
   });
 
   it('日本語変換の最中の Escape（isComposing / keyCode 229）は、道具が「やめる」と読まない（バグ狩り 1-2）', () => {

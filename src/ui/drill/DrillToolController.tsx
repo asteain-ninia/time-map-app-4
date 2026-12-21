@@ -48,6 +48,7 @@ import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
+  escapeAsksBeforeDiscard,
   toolKeyIgnored,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
@@ -465,7 +466,11 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
         // 焦点のある欄だけを見ていると、次の Escape で打ちかけが確認なしに捨てられる。
         if (drill.flow === DRILL_FLOW.EnteringProperties) {
           e.preventDefault();
-          if (propertiesDirtyRef.current || (inEditable && target?.pristine === false)) {
+          if (escapeAsksBeforeDiscard(
+            propertiesDirtyRef.current,
+            inEditable,
+            target?.pristine === true,
+          )) {
             drillGuard.askOnEscape();
             return;
           }

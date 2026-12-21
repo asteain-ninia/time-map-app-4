@@ -16,7 +16,7 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useShortcuts } from './useShortcuts';
-import { CommandRegistry, COMMAND_ID } from './commands';
+import { CommandRegistry, COMMAND_ID, type CommandId } from './commands';
 import { buildDefaultKeymap } from './default-keymap';
 import { EDIT_MODE } from '../state/session';
 
@@ -193,6 +193,64 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
     fireEvent.keyDown(input, { key: 'y', ctrlKey: true });
     expect(undo).toHaveBeenCalledTimes(1);
     expect(redo).toHaveBeenCalledTimes(1);
+  });
+
+  it('道具が戻す点を持っている間は、打ちかけの無い欄でも Ctrl+Z・Ctrl+Y を大域へ通さない（B405）', () => {
+    // 点を打っている間、Ctrl+Z は道具の点を 1 つ戻す決まり。関係の無い欄に焦点があると
+    // 道具は受けないので、大域へ通すと直前に確定した別の操作が取り消されてしまう。
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.setAttribute('data-pristine', 'true');
+    const parts = makeEditRegistry();
+    document.body.appendChild(input);
+    input.focus();
+    renderHook(() =>
+      useShortcuts({
+        keymap: buildDefaultKeymap(),
+        registry: parts.registry,
+        mode: EDIT_MODE.Edit,
+        editablePassthroughBlocked: new Set([COMMAND_ID.EditUndo, COMMAND_ID.EditRedo]),
+      }),
+    );
+    fireEvent.keyDown(input, { key: 'z', ctrlKey: true });
+    fireEvent.keyDown(input, { key: 'y', ctrlKey: true });
+    expect(parts.undo).not.toHaveBeenCalled();
+    expect(parts.redo).not.toHaveBeenCalled();
+  });
+
+  it('止める集合が後から付いても追従し、保存は止めない（B405）', () => {
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.setAttribute('data-pristine', 'true');
+    const registry = new CommandRegistry();
+    const undo = vi.fn();
+    const anchor = vi.fn();
+    const save = vi.fn();
+    registry.register(COMMAND_ID.EditUndo, { run: undo });
+    registry.register(COMMAND_ID.EditCreateAnchorHere, { run: anchor });
+    registry.register(COMMAND_ID.FileSave, { run: save });
+    document.body.appendChild(input);
+    input.focus();
+    const { rerender } = renderHook(
+      ({ blocked }: { blocked?: ReadonlySet<CommandId> }) =>
+        useShortcuts({
+          keymap: buildDefaultKeymap(),
+          registry,
+          mode: EDIT_MODE.Edit,
+          ...(blocked ? { editablePassthroughBlocked: blocked } : {}),
+        }),
+      { initialProps: {} as { blocked?: ReadonlySet<CommandId> } },
+    );
+    fireEvent.keyDown(input, { key: 'z', ctrlKey: true });
+    expect(undo).toHaveBeenCalledTimes(1);
+    rerender({ blocked: new Set([COMMAND_ID.EditUndo, COMMAND_ID.EditCreateAnchorHere]) });
+    fireEvent.keyDown(input, { key: 'z', ctrlKey: true });
+    fireEvent.keyDown(input, { key: 'k', ctrlKey: true });
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(anchor).not.toHaveBeenCalled();
+    // 保存は欄の中でも通す決まりのまま（止める集合に入れても効かせない）。
+    fireEvent.keyDown(input, { key: 's', ctrlKey: true });
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it('打ちかけがある欄（data-pristine="false"）では、いまも止める', () => {

@@ -56,6 +56,14 @@ export interface UseShortcutsOptions {
    */
   readonly alwaysAllowed?: ReadonlySet<CommandId>;
   /**
+   * **打ちかけの無い欄でも通さないコマンド**（B405）。道具が戻す点を持っている間は、
+   * Ctrl+Z は道具の点を戻す決まりなのに、関係の無い欄に焦点があると道具は受けず、
+   * 「打ちかけの無い欄では通す」緩和で大域へ抜けて、直前に確定した別の操作が
+   * 取り消されていた。止める集合は、道具の状態を知っている呼び出し側が決める
+   * （`alwaysAllowed` と同じ分け方）。保存（`EDITABLE_PASSTHROUGH`）には効かせない。
+   */
+  readonly editablePassthroughBlocked?: ReadonlySet<CommandId>;
+  /**
    * **止めている間に「効かなかった」ことを伝える口**（増分 3。現状.md B28 の第 2 の理由）。
    *
    * 止めているあいだ、割り当てのある打鍵は押しても何も起きず **理由も出ない**。増分 2 の
@@ -124,6 +132,7 @@ const PRISTINE_EDITABLE_PASSTHROUGH: ReadonlySet<CommandId> = new Set<CommandId>
 export function useShortcuts(options: UseShortcutsOptions): void {
   const { keymap, registry, mode, suspended = false } = options;
   const alwaysAllowed = options.alwaysAllowed;
+  const editablePassthroughBlocked = options.editablePassthroughBlocked;
   const onSuspendedRefusal = options.onSuspendedRefusal;
   const onSliderRefusal = options.onSliderRefusal;
 
@@ -201,7 +210,9 @@ export function useShortcuts(options: UseShortcutsOptions): void {
         const allowed =
           id !== undefined &&
           (EDITABLE_PASSTHROUGH.has(id) ||
-            (editableTarget?.pristine === true && PRISTINE_EDITABLE_PASSTHROUGH.has(id)));
+            (editableTarget?.pristine === true &&
+              PRISTINE_EDITABLE_PASSTHROUGH.has(id) &&
+              editablePassthroughBlocked?.has(id) !== true));
         if (!allowed) {
           // つまみは打鍵を自分では受けないので、止めた理由を言う（B404 の残り）。
           // 文字の欄は文字編集が受けているので黙る。
@@ -264,5 +275,5 @@ export function useShortcuts(options: UseShortcutsOptions): void {
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [keymap, registry, mode, suspended, alwaysAllowed, onSuspendedRefusal, onSliderRefusal]);
+  }, [keymap, registry, mode, suspended, alwaysAllowed, editablePassthroughBlocked, onSuspendedRefusal, onSliderRefusal]);
 }

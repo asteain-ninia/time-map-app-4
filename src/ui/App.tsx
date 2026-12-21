@@ -2576,6 +2576,7 @@ export function App(): JSX.Element {
     shortcutsSuspended,
     toolHoldsUndoPoint,
     alwaysAllowedShortcuts,
+    editablePassthroughBlocked,
     onSuspendedShortcut,
     onSliderShortcut,
     setMenuBarOpen,
@@ -2877,6 +2878,7 @@ export function App(): JSX.Element {
         sidebar={sidebar}
         suspended={shortcutsSuspended}
         alwaysAllowedShortcuts={alwaysAllowedShortcuts}
+        editablePassthroughBlocked={editablePassthroughBlocked}
         onSuspendedShortcut={explainsRefusal(focusOwner) ? onSuspendedShortcut : undefined}
         onSliderShortcut={onSliderShortcut}
         // 標準メニューを開いているあいだは鍵盤がメニューのもの（増分 5 の手直し A4 /

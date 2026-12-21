@@ -97,6 +97,24 @@ export function toolKeyIgnored(open: boolean, e: globalThis.KeyboardEvent): bool
   );
 }
 
+/**
+ * 名前を入力している局面の Escape で、捨てる前に聞くか（B401）。追加・分ける・穴あけの
+ * 3 道具が同じ式を並べていたので 1 本に寄せる（開発ガイド §5.44 の形）。
+ *
+ * 聞くのは、道具自身の入力に打ちかけがあるとき（名前・種別を打った、継承先を選び直した
+ * など。呼び手がまとめて `draftDirty` で渡す。焦点が欄の外へ移っても残っている打ちかけを
+ * 見失わないのはこちら）と、焦点のある欄が「打ちかけ無し」を名乗っていないとき
+ * （その欄の打ちかけを黙って捨てないための安全側）。欄の外（`inEditable` が偽）では
+ * 欄の名乗りを見ない。
+ */
+export function escapeAsksBeforeDiscard(
+  draftDirty: boolean,
+  inEditable: boolean,
+  focusedPristine: boolean,
+): boolean {
+  return draftDirty || (inEditable && !focusedPristine);
+}
+
 export interface DraftDiscardConfirmProps {
   /** `data-testid` の頭（`<prefix>-confirm` / `-yes` / `-no`）。 */
   readonly idPrefix: string;

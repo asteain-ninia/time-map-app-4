@@ -61,6 +61,18 @@ const HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT: ReadonlySet<CommandId> = new Set<Com
   COMMAND_ID.EditRedo,
 ]);
 
+/** 道具が対象を掴んでいる間、打ちかけの無い欄でも通さないコマンド（B405）。 */
+const BLOCKED_WHILE_TOOL_OWNS_KEYBOARD: ReadonlySet<CommandId> = new Set<CommandId>([
+  COMMAND_ID.EditCreateAnchorHere,
+]);
+
+/** 道具が戻す点を持っている間、打ちかけの無い欄でも通さないコマンド（B405）。 */
+const BLOCKED_WHILE_TOOL_HOLDS_UNDO_POINT: ReadonlySet<CommandId> = new Set<CommandId>([
+  ...BLOCKED_WHILE_TOOL_OWNS_KEYBOARD,
+  COMMAND_ID.EditUndo,
+  COMMAND_ID.EditRedo,
+]);
+
 /** 鍵盤を持ちうる板・浮いた部品・描きかけの道具の状態と、それぞれを報せる口。 */
 export interface KeyboardHolders {
   readonly popoverOpenChange: (id: string) => (open: boolean) => void;
@@ -320,6 +332,8 @@ export interface KeyboardOwnership {
   readonly shortcutsSuspended: boolean;
   readonly toolHoldsUndoPoint: boolean;
   readonly alwaysAllowedShortcuts: ReadonlySet<CommandId> | undefined;
+  /** 打ちかけの無い欄でも大域へ通さないコマンド（B405。`useShortcuts` の同名の口へ渡す）。 */
+  readonly editablePassthroughBlocked: ReadonlySet<CommandId> | undefined;
   readonly onSuspendedShortcut: (id: CommandId, stroke: ToolKeyStroke) => void;
   /** つまみに焦点があって止めた打鍵の理由を出す（B404 の残り）。 */
   readonly onSliderShortcut: (id: CommandId) => void;
@@ -443,6 +457,18 @@ export function useKeyboardOwnership({
         ? SAVE_WHILE_TOOL_OWNS_KEYBOARD
         : HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT
       : undefined;
+  // **文字の欄に焦点があると、持ち主は `text` になって道具が隠れる**（B405）。
+  // その間も道具の点は残っているので、「打ちかけの無い欄では Ctrl+Z・Ctrl+K を
+  // 大域へ通す」緩和だけは、道具の状態で止める。戻す点がある間は取り消し・
+  // やり直しを止める（道具の点が行き先のはずで、大域の操作が戻るのは行き先の
+  // 食い違い）。錨を作る（Ctrl+K）は、道具が対象を掴んでいる間は地図に焦点が
+  // あっても止まるので、欄の中でも同じにする。戻す点が無い間の取り消しは、
+  // 地図に焦点があるときと同じく大域へ譲る（B64）。
+  const editablePassthroughBlocked = toolHoldsUndoPoint
+    ? BLOCKED_WHILE_TOOL_HOLDS_UNDO_POINT
+    : toolOwnsKeyboard
+      ? BLOCKED_WHILE_TOOL_OWNS_KEYBOARD
+      : undefined;
   /**
    * **止めている間に押された打鍵の理由を出す**（増分 3。現状.md B28 の第 2 の理由 /
    * 「打ちかけの確認中に Ctrl+K を押したとき、止まるだけでなく理由を出す」）。
@@ -523,6 +549,7 @@ export function useKeyboardOwnership({
     shortcutsSuspended,
     toolHoldsUndoPoint,
     alwaysAllowedShortcuts,
+    editablePassthroughBlocked,
     onSuspendedShortcut,
     onSliderShortcut,
     setMenuBarOpen,

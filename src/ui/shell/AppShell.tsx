@@ -87,6 +87,8 @@ export interface AppShellProps<S> {
    * いるときは渡さない。
    */
   readonly alwaysAllowedShortcuts?: ReadonlySet<CommandId> | undefined;
+  /** 打ちかけの無い欄でも通さないコマンド（B405。道具が点を持っている間）。 */
+  readonly editablePassthroughBlocked?: ReadonlySet<CommandId> | undefined;
   /**
    * 止めている間に「効かなかった」ことを伝える口（増分 3）。ダイアログ・板・道具の下書きが
    * 鍵盤を持っているときに呼び出し側が渡す（`focus-owner.ts` の `explainsRefusal`。B141）。
@@ -119,6 +121,7 @@ export function AppShell<S>(props: AppShellProps<S>): JSX.Element {
     mapOverlay,
     suspended = false,
     alwaysAllowedShortcuts,
+    editablePassthroughBlocked,
     onSuspendedShortcut,
     onSliderShortcut,
     onMenuOpenChange,
@@ -140,6 +143,7 @@ export function AppShell<S>(props: AppShellProps<S>): JSX.Element {
     mode,
     suspended,
     ...(alwaysAllowedShortcuts ? { alwaysAllowed: alwaysAllowedShortcuts } : {}),
+    ...(editablePassthroughBlocked ? { editablePassthroughBlocked } : {}),
     ...(onSuspendedShortcut ? { onSuspendedRefusal: onSuspendedShortcut } : {}),
     ...(onSliderShortcut ? { onSliderRefusal: onSliderShortcut } : {}),
   });
