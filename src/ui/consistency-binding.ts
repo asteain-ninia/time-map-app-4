@@ -589,6 +589,39 @@ export const createVertexDeleteBinding = (
   // 確定と取り消しの文は「頂点の削除」（B138。以前は既定の「素性の変更」に落ちていた）。
   createLiveShapeEditBinding(access, UI_COMMAND_LABEL.VertexDelete);
 
+
+/**
+ * 分割・穴あけの提案ごとの口（B364）。違うのは片の id の集め方だけなので、そこだけを
+ * 呼び手から受けて 1 本にする。関門は 2 つ:
+ * (1) 分けた片（分割の継承先と新しい片／穴をあけた元の地物と新しくできた地物）だけを
+ *     見る形の関門。新しい片が使い回した頂点は後の年に隣と一緒に動く（B154）ので、
+ *     確定する形の新しい自己交差・長さ 0 の辺を断る。もとから自分の辺に頂点が触れて
+ *     いる隣の面では、切り口で辺が 2 つに割れて「触れている辺の組」が増え、関門が
+ *     交差が増えたと読んで断るため、隣は見ない。
+ * (2) 穴・飛び地の関門（B85）。共有辺の切り口を丸めると、隣の面や過去の錨でも外周が
+ *     ずれて穴がはみ出すことがあるので、片に限らず、変わった錨だけを比べ、新しく
+ *     できた違反だけを断る。穴あけは範囲の頂点が格子の上にある分だけ丸めのずれは
+ *     小さいが、共有辺へ頂点を入れる・後の錨へ配る経路は分割と同じなので、同じ関門を掛ける。
+ */
+function carvePortsFor<Snapshot>(
+  access: DomainRootAccess,
+  ports: ConsistencyPorts<DomainRoot, Snapshot>,
+  pieceIdsOf: (proposal: EditProposal<Snapshot>) => Iterable<FeatureId>,
+): (proposal: EditProposal<Snapshot>) => ConsistencyPorts<DomainRoot, Snapshot> {
+  return (proposal) => {
+    const pieces = new Set<FeatureId>(pieceIdsOf(proposal));
+    return {
+      ...ports,
+      checkBeforeCommit: (finalState) => {
+        const before = access.getRoot();
+        const brokenShapes = ringShapeViolationsIntroduced(before, finalState).filter((v) => pieces.has(v.featureId));
+        if (brokenShapes.length > 0) return brokenShapes;
+        return ringHierarchyViolationsIntroduced(before, finalState, pieces);
+      },
+    };
+  };
+}
+
 /**
  * Build the live knife/split binding (U26 → U13). `applyProposal` is U44's
  * {@link applySplitProposal} (inheritor update + new feature) bound to the active
@@ -603,27 +636,10 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Split),
   };
-  // 新しい片が使い回した頂点は後の年に隣と一緒に動く（B154。所有者の裁定 2026-11-08）ので、追加と同じ
-  // 関門で、確定する形の新しい自己交差・長さ 0 の辺を断る。見るのは **分けた片（継承先と新しい片）だけ**。
-  // もとから自分の辺に頂点が触れている隣の面では、
-  // 切り口で辺が 2 つに割れて「触れている辺の組」が増え、関門が交差が増えたと読んで断った（GPT の審査）。
-  const portsFor = (proposal: EditProposal<SplitEditProposal>): ConsistencyPorts<DomainRoot, SplitEditProposal> => {
-    const pieces = new Set<FeatureId>([
-      proposal.snapshot.inheritorFeatureId,
-      ...proposal.snapshot.newFeatures.map((f) => f.id),
-    ]);
-    return {
-      ...ports,
-      checkBeforeCommit: (finalState) => {
-        const before = access.getRoot();
-        const brokenShapes = ringShapeViolationsIntroduced(before, finalState).filter((v) => pieces.has(v.featureId));
-        if (brokenShapes.length > 0) return brokenShapes;
-        // B85: 共有辺の切り口を丸めると、隣の面や過去の錨でも外周がずれて穴がはみ出すことがある。
-        // 分けた片に限らず、変わった錨だけを既存の関門で比べ、新しくできた違反だけを断る。
-        return ringHierarchyViolationsIntroduced(before, finalState, pieces);
-      },
-    };
-  };
+  const portsFor = carvePortsFor(access, ports, (proposal) => [
+    proposal.snapshot.inheritorFeatureId,
+    ...proposal.snapshot.newFeatures.map((f) => f.id),
+  ]);
   return assembleLiveBinding(access, ports, { portsFor, createRefusal: true });
 };
 
@@ -651,17 +667,10 @@ export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Drill),
   };
-  // 新しくできた地物が、範囲に重なった元の外周の角を使い回すと、その角は後の年に隣と一緒に動く（分割の新しい片と
-  // 同じ。B154）。分割と同じ関門で、確定する形の新しい自己交差・長さ 0 の辺を断る。見るのは、穴をあけた元の地物と
-  // 新しくできた地物だけ（隣の面は、共有辺の途中に頂点が入るだけで形は変わらない）。
-  const portsFor = (proposal: EditProposal<DrillEditProposal>): ConsistencyPorts<DomainRoot, DrillEditProposal> => {
-    const pieces = new Set<FeatureId>([proposal.snapshot.originalFeatureId, proposal.snapshot.newFeature.id]);
-    return {
-      ...ports,
-      checkBeforeCommit: (finalState) =>
-        ringShapeViolationsIntroduced(access.getRoot(), finalState).filter((v) => pieces.has(v.featureId)),
-    };
-  };
+  const portsFor = carvePortsFor(access, ports, (proposal) => [
+    proposal.snapshot.originalFeatureId,
+    proposal.snapshot.newFeature.id,
+  ]);
   return assembleLiveBinding(access, ports, { portsFor, createRefusal: true });
 };
 

@@ -37,7 +37,7 @@ export interface CommandOutcome<S> {
  */
 export interface Command<S> {
   readonly kind: CommandKind;
-  /** Human-meaningful label for menus/history UI. Never used for branching. */
+  /** 内部の識別子（英語）。画面の日本語は UI 側の写像表で付ける。分岐には使わない。 */
   readonly label: string;
   execute(state: S): CommandOutcome<S>;
   undo(state: S): CommandOutcome<S>;

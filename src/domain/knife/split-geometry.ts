@@ -36,7 +36,6 @@ import {
   intersection,
   difference,
   EMPTY_MULTI_POLYGON,
-  insertBoundaryVertices,
   isOk,
   multiPolygonFromRing,
   quantizeMultiPolygon,
@@ -1175,13 +1174,24 @@ export function checkSplittable(
   pieces = restoreDroppedPointsAcross(pieces, [...targetMp.flat(2), ...linePts]);
 
   // 弦を歩く片と、上で従来の 2 片に戻した場合は、開いた刃の従来の補正も共通の検査の前に行う。
+  // 切り口の点が格子の外の交点を丸めた点で終わるため、元の頂点が片の辺にちょうどは乗らない
+  // ことがある。辺から 2 目盛り以内で、両端からはその幅より離れた、どの片にも無い元の頂点を
+  // 戻す（B277。判定の本体は `restoreDroppedPoints` の許容値の形で、合体・穴あけと同じ 1 本）。
   if (useLegacyRestoration) {
-    const original = pieces.map(sideOf);
-    const restored = restoreDroppedBoundaryVertices(targetMp, original);
-    if (restored.some((side, i) => side !== original[i] && checkMultiPolygonInvariants(side.area).length > 0)) {
+    const restored = restoreDroppedPointsAcross(pieces, targetMp.flat(2), {
+      toleranceCells: 2,
+      onlyCandidatesMissingFromAllResults: true,
+    });
+    const areaChanged = (area: GeoMultiPolygon, i: number): boolean =>
+      area.some((poly, j) => poly.some((ring, k) => ring !== pieces[i]![j]![k]));
+    if (
+      restored.some(
+        (area, i) => areaChanged(area, i) && checkMultiPolygonInvariants(area).length > 0,
+      )
+    ) {
       return rejection(SPLIT_REJECT.InvalidShape);
     }
-    pieces = restored.map((side) => side.area);
+    pieces = restored;
   }
 
   // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に
@@ -1474,105 +1484,6 @@ export function executeSplit(
     ...(check.cutsBeyondLine === true ? { cutsBeyondLine: true } : {}),
     edgeCuts,
   };
-}
-
-/**
- * **集合演算が落とした元の頂点を、片の辺の上へ戻す**（統合 8A〜8D の継ぎ目の検証 2-2 /
- * 所有者の原則「削除以外でデータが勝手に消える・変わるのは良くない」）。
- *
- * 片の辺にちょうど乗る点は、先に `checkSplittable` が `restoreDroppedPointsAcross` で戻している。
- * ここに残るのは、片の辺が切り口の点（格子の外の交点を格子へ丸めた点）で終わるため、元の頂点が辺の
- * ごく近くにあるのにちょうどは乗らない形である（斜めの辺をでたらめな線で切ると、消えた元の頂点の
- * 約 1% がこの形になる）。厳密な判定の 1 本へ寄せないのはこのため。
- *
- * 片の形は U06 の正規化（`union` など）を通るので、**一直線上に並ぶ途中の頂点が落ちる**。
- * その頂点を隣も引いていると、隣にだけ残って片の辺の途中に乗る T 字になり、あとで隣の頂点を
- * 動かすとそこで境界が裂ける。水平・垂直の共有辺の中点に頂点を足す（増分 8A）と普通の手順で
- * 作れる。戻す点は元の頂点の座標そのものなので、提案の層の旧→新の対応（`buildRemap` は座標で
- * 突き合わせる）が新しい id を配り、隣の参照もその id へ付け替わる ―― 片と隣が同じ id を引く。
- *
- * - 対象は **どの片にも無い元の頂点**だけ（先に集合で引くので、片ごとに全頂点を総当たりしない）。
- *   ある片にある頂点が別の片の辺の途中に乗るには、切り口の途中に元の境界の点があることになるが、
- *   切り口の端は境界との交点なのでそうはならない。
- * - 片の辺から {@link RING_SPOT_TOLERANCE} 以内で、**両端からはその幅より離れている**ときだけ
- *   戻す（正規化が 1 目盛りの近さで重ねた点を、短い辺として生き返らせない。辺にちょうど乗る点は、
- *   端の近くでも `checkSplittable` が戻すので、隣との共有は切れない）。同じ辺に複数あれば
- *   辺に沿った順に並べる。戻す点は辺の上にあるので、片の面積は変わらない。
- * - 座標は片と同じ系（R3 で 1 本の経度の枝へ寄せた `targetAnchored` を格子へ丸めた値）で比べる。
- *
- * 純関数。戻す点が無ければ同じ片を返す。
- */
-function restoreDroppedBoundaryVertices(
-  targetAnchored: GeoMultiPolygon,
-  pieces: readonly SplitSide[],
-): SplitSide[] {
-  const present = new Set<string>();
-  for (const side of pieces) {
-    for (const poly of side.area) {
-      for (const ring of poly) {
-        for (const c of ring) present.add(continuousCoordKey(quantizeCoordinate(c)));
-      }
-    }
-  }
-  const missing: WorldCoordinate[] = [];
-  for (const poly of targetAnchored) {
-    for (const ring of poly) {
-      for (const c of ring) {
-        const q = quantizeCoordinate(c);
-        const key = continuousCoordKey(q);
-        if (present.has(key)) continue;
-        present.add(key); // 同じ座標を 2 度数えない。
-        missing.push(q);
-      }
-    }
-  }
-  if (missing.length === 0) return [...pieces];
-  missing.sort((p, q) => p.lon - q.lon);
-
-  const tol = RING_SPOT_TOLERANCE;
-  const tol2 = tol * tol;
-  /** 経度が `lon` 以上の最初の位置（`missing` は経度の昇順）。 */
-  const firstAtOrAbove = (lon: number): number => {
-    let lo = 0;
-    let hi = missing.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (missing[mid]!.lon < lon) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo;
-  };
-  const dist2 = (p: WorldCoordinate, q: WorldCoordinate): number =>
-    (p.lon - q.lon) * (p.lon - q.lon) + (p.lat - q.lat) * (p.lat - q.lat);
-
-  const restoreOnRing = (ring: GeoRing): GeoRing => insertBoundaryVertices(ring, (a, b) => {
-    const maxLon = Math.max(a.lon, b.lon) + tol;
-    const minLat = Math.min(a.lat, b.lat) - tol;
-    const maxLat = Math.max(a.lat, b.lat) + tol;
-    const hits: { readonly parameter: number; readonly coordinate: WorldCoordinate }[] = [];
-    for (let j = firstAtOrAbove(Math.min(a.lon, b.lon) - tol); j < missing.length; j += 1) {
-      const p = missing[j]!;
-      if (p.lon > maxLon) break;
-      if (p.lat < minLat || p.lat > maxLat) continue;
-      const { d2, t } = pointSegmentDistance2(p, a, b);
-      if (t <= 0 || t >= 1 || d2 > tol2) continue;
-      if (dist2(p, a) <= tol2 || dist2(p, b) <= tol2) continue;
-      hits.push({ parameter: t, coordinate: p });
-    }
-    return hits;
-  });
-
-  return pieces.map((side) => {
-    let changed = false;
-    const area: GeoMultiPolygon = side.area.map((poly) =>
-      poly.map((ring) => {
-        const next = restoreOnRing(ring);
-        if (next !== ring) changed = true;
-        return next;
-      }),
-    );
-    return changed ? { area } : side;
-  });
 }
 
 /**

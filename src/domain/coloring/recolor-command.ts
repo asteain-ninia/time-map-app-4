@@ -37,10 +37,10 @@ import { asFeatureId, idToString, type DomainId, type FeatureId } from '../ids';
 import { type AdjacencyGraph, neighborsOf } from './adjacency';
 import { computeColorPlan } from './auto-color';
 import { samePalette, type Palette } from './palette';
-import { MSG_RECOLOR_COMMAND_LABEL } from './messages';
 
 export const RECOLOR_COMMAND_KIND = defineCommandKind('recolor');
-export const RECOLOR_COMMAND_LABEL = MSG_RECOLOR_COMMAND_LABEL;
+/** `Command.label` の内部の値（B7。画面の日本語は `ui/shell/command-result.ts` の写像表）。 */
+export const RECOLOR_COMMAND_LABEL = 'recolor';
 
 /**
  * The minimal state boundary the recolor adapter needs (教訓 5.33). The host

@@ -80,6 +80,24 @@ describe('restoreDroppedPoints', () => {
     expect(restoreDroppedPoints([[ring]], [nearly])[0]![0]).toBe(ring);
   });
 
+  it('許容値を渡すと、辺からその幅以内の点も戻す。端の近くは戻さない（B277）', () => {
+    // 切り口の丸めで辺がずれた形: 元の頂点 (5, 0.0000002) は南の辺から 2 目盛り離れている。
+    const ring = [c(0, 0), c(10, 0), c(10, 10), c(0, 10)];
+    const out = restoreDroppedPoints([[ring]], [c(5, 0.0000002)], { toleranceCells: 2 });
+    expect(out[0]![0]!.map((q) => [q.lon, q.lat])).toEqual([
+      [0, 0],
+      [5, 0.0000002],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ]);
+    // 3 目盛り離れれば戻さない。端から 2 目盛り以内の点も、短い辺を生き返らせないため戻さない。
+    expect(restoreDroppedPoints([[ring]], [c(5, 0.0000003)], { toleranceCells: 2 })[0]![0]).toBe(ring);
+    expect(restoreDroppedPoints([[ring]], [c(0.0000001, 0.0000001)], { toleranceCells: 2 })[0]![0]).toBe(ring);
+    // 許容値を渡さなければ従来どおり、ちょうど乗る点だけ。
+    expect(restoreDroppedPoints([[ring]], [c(5, 0.0000002)])[0]![0]).toBe(ring);
+  });
+
   it('挿す点が無ければ入力をそのまま返す', () => {
     const mp: GeoMultiPolygon = [[SQ]];
     expect(restoreDroppedPoints(mp, [c(50, 50)])).toBe(mp);
@@ -103,6 +121,19 @@ describe('restoreDroppedPointsAcross', () => {
     const [l, r] = restoreDroppedPointsAcross([left, right], [c(5, 10), c(15, 0)]);
     expect(l![0]![0]!.map((q) => [q.lon, q.lat])).toEqual([[0, 0], [10, 0], [10, 10], [5, 10], [0, 10]]);
     expect(r![0]![0]!.map((q) => [q.lon, q.lat])).toEqual([[10, 0], [15, 0], [20, 0], [20, 10], [10, 10]]);
+  });
+
+  it('どの結果にも無い候補だけに絞れる（B277: 片のどれかに残る元の頂点は戻さない）', () => {
+    const left: GeoMultiPolygon = [[[c(0, 0), c(10, 0), c(10, 10), c(0, 10)]]];
+    // (10, 5) は左の東の辺・右の西の辺の上にあるが、右の頂点として残っている形を材料にする。
+    const rightWith = [[[c(10, 0), c(20, 0), c(20, 10), c(10, 10), c(10, 5)]]] as GeoMultiPolygon;
+    const [l] = restoreDroppedPointsAcross([left, rightWith], [c(10, 5), c(5, 0.0000002)], {
+      toleranceCells: 2,
+      onlyCandidatesMissingFromAllResults: true,
+    });
+    // (10, 5) は右に残っているので左へも戻さない。(5, 2目盛り) はどこにも無いので戻す。
+    expect(l![0]![0]!.some((q) => q.lon === 10 && q.lat === 5)).toBe(false);
+    expect(l![0]![0]!.some((q) => q.lon === 5)).toBe(true);
   });
 });
 
