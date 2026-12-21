@@ -740,3 +740,35 @@ describe('runProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', () 
     expect(clicked.released).toEqual([EDIT_TOOL.EdgeAdd]);
   });
 });
+
+describe('B421: 共有解除の抑えの引きの始まりと終わり', () => {
+  function setupSuppression() {
+    const events: string[] = [];
+    const { dispatcher } = setup(vertexHit(asFeatureId('L'), asVertexId('v0')), {
+      snapSuppressionDrag: {
+        begin: () => events.push('begin'),
+        settle: (committed) => events.push(`settle:${committed}`),
+      },
+    });
+    return { dispatcher, events };
+  }
+
+  it('確定した引きでは解けた抑えをそのままにし、取り消しとクリックでは戻す', () => {
+    const committed = setupSuppression();
+    committed.dispatcher.pointerDown(ptr(1, 10, 10));
+    committed.dispatcher.pointerMove(ptr(1, 40, 40));
+    committed.dispatcher.pointerUp(ptr(1, 40, 40));
+    expect(committed.events).toEqual(['begin', 'settle:true']);
+
+    const cancelled = setupSuppression();
+    cancelled.dispatcher.pointerDown(ptr(1, 10, 10));
+    cancelled.dispatcher.pointerMove(ptr(1, 40, 40));
+    expect(cancelled.dispatcher.cancelSelectEdit()).toBe(true);
+    expect(cancelled.events).toEqual(['begin', 'settle:false']);
+
+    const clicked = setupSuppression();
+    clicked.dispatcher.pointerDown(ptr(1, 10, 10));
+    clicked.dispatcher.pointerUp(ptr(1, 10, 10));
+    expect(clicked.events).toEqual(['begin', 'settle:false']);
+  });
+});

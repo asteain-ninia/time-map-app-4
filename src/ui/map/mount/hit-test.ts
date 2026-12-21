@@ -535,6 +535,16 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       return state.getUnshareSuppression().targets(state, id, position, radius, project,
         (former) => verticesAt(state.domain, state.currentTime).byId.get(former)?.coordinate);
     },
+    snapSuppressionDrag: {
+      begin: () => {
+        const state = store.getState();
+        state.getUnshareSuppression().beginDrag(state);
+      },
+      settle: (committed) => {
+        const state = store.getState();
+        state.getUnshareSuppression().settleDrag(state, committed);
+      },
+    },
     // On a processed release, record the committed edit as ONE U12 undo unit and
     // re-resolve selection to the edited feature (教訓5.11). A NoOp (zero-move / no
     // change) records nothing. 断られたら理由を出し、重なりで止まったら板を開く（B98）。
