@@ -28,7 +28,7 @@
 // 純粋: 入力を変更せず、問題の一覧を返すだけ。文言の組み立てもここ 1 か所。
 
 import { HIERARCHY_VIOLATION } from '../hierarchy/validate';
-import type { FeatureId } from '../ids';
+import { stringTupleKey, type FeatureId } from '../ids';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 
@@ -114,7 +114,7 @@ export function checkBeforeSave(
   // 同じ「地物→上位領域」の組は、いくつの錨に載っていても 1 件だけ出す。
   const reported = new Set<string>();
   for (const { featureId, parentId } of recordsWithVanishedParent(project.histories, alive)) {
-    const key = `${String(featureId)}->${String(parentId)}`;
+    const key = stringTupleKey([String(featureId), String(parentId)]);
     if (reported.has(key)) continue;
     reported.add(key);
     problems.push({ kind: PRE_SAVE_PROBLEM.DanglingParent, featureId, parentId });
@@ -145,7 +145,7 @@ export function checkBeforeSave(
         : inc.detail === SHAPE_DETAIL_LEAF_WITH_CHILDREN
           ? PRE_SAVE_PROBLEM.LeafWithChildren
           : PRE_SAVE_PROBLEM.OtherHierarchy;
-    const key = `${kind}:${String(head)}`;
+    const key = stringTupleKey([kind, String(head)]);
     if (seenYearly.has(key)) continue;
     seenYearly.add(key);
     problems.push({

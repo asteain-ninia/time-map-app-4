@@ -32,7 +32,7 @@ import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { Feature } from '../../domain/feature';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
-import type { FeatureId } from '../../domain/ids';
+import { stringTupleKey, type FeatureId } from '../../domain/ids';
 import type { AffiliationSnapshot } from '../../domain/editing/apply-affiliation-proposal';
 
 import { absentAggregates } from '../../domain/hierarchy/existence';
@@ -387,7 +387,7 @@ export function ReparentToolController<S>(
   // 印そのものは触らない（消すのは一覧の側）。印が 0 件になったら地図で掴む従来の
   // 手順へ戻る。
   const markedIds = props.markedFeatureIds;
-  const markedKey = markedIds === undefined ? '' : markedIds.join(',');
+  const markedKey = markedIds === undefined ? '' : stringTupleKey(markedIds);
   const setTargets = reparent.setTargets;
   const targetSourceNow = reparent.targetSource;
   useEffect(() => {

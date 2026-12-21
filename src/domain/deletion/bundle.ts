@@ -26,7 +26,7 @@ import { cutSeries, syncAggregateChildIds, type TimeInterval } from '../affiliat
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { settleParentsAfterVanish } from '../editing/parent-settle';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
-import type { DomainId, FeatureId } from '../ids';
+import { stringTupleKey, type DomainId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { existingFeatures, existingSlice, sliceVertexStore, type SliceEntry } from '../hierarchy/existence';
 import type { Calendar } from '../time/calendar';
@@ -375,7 +375,7 @@ function partlyVanished(
   after: readonly FeatureHistory[],
   targetId: FeatureId,
 ): readonly PartlyVanished[] {
-  const keyOf = (owner: FeatureId, anchorId: string): string => `${String(owner)}\u0000${anchorId}`;
+  const keyOf = (owner: FeatureId, anchorId: string): string => stringTupleKey([String(owner), anchorId]);
   // 上位領域を指す集約地物の錨だけ比べる。候補の無い世界では、掃除後の全錨の索引は要らない（B177）。
   const candidates: (PartlyVanished & { readonly key: string })[] = [];
   const keys = new Set<string>();

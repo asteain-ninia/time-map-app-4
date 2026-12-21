@@ -235,3 +235,24 @@ describe('読み込みの検査: 共有頂点の行の名前は記録から引�
     expect(summary(root)).toEqual([`${KIND}:${D.LineArea}:R,A:R,新名`]);
   });
 });
+
+describe('読み込みの検査: id に区切りの文字が入る組（B308 と同型）', () => {
+  it('線「x」と面「y\\u0000z」の組と、線「x\\u0000y」と面「z」の組を両方拾う', () => {
+    const east: readonly Corner[] = [
+      ['b0', 50, 0],
+      ['b1', 60, 0],
+      ['b2', 60, 10],
+      ['b3', 50, 10],
+    ];
+    const roadA: readonly Corner[] = [['a2', 10, 10], ['r1', 20, 20]];
+    const roadB: readonly Corner[] = [['b2', 60, 10], ['r2', 70, 20]];
+    const root = project([
+      standing('y\u0000z', area('y\u0000z', '乙国', SQUARE), SQUARE),
+      standing('x', line('x', '街道', roadA), roadA),
+      standing('z', area('z', '丙国', east), east),
+      standing('x\u0000y', line('x\u0000y', '街道二', roadB), roadB),
+    ]);
+    const found = summary(root).filter((s) => s.startsWith(`${KIND}:`));
+    expect(found).toHaveLength(2);
+  });
+});

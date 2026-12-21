@@ -9,7 +9,7 @@ import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../ancho
 import { applyPastEdit, resolveAt } from '../anchor-series';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
-import { idToString, type FeatureId, type VertexId } from '../ids';
+import { idToString, stringTupleKey, type FeatureId, type VertexId } from '../ids';
 import {
   FEATURE_KIND,
   pruneVertexStore,
@@ -696,7 +696,7 @@ function groupSharedEdgeCuts(
       ? cut.edgeStartVertexId
       : cut.edgeEndVertexId;
     const hi = lo === cut.edgeStartVertexId ? cut.edgeEndVertexId : cut.edgeStartVertexId;
-    const key = `${idToString(cut.featureId)}|${idToString(lo)}|${idToString(hi)}`;
+    const key = stringTupleKey([idToString(cut.featureId), idToString(lo), idToString(hi)]);
     let group = byKey.get(key);
     if (group === undefined) {
       group = {

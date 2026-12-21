@@ -67,7 +67,7 @@ import type { GeoMultiPolygon } from '../geometry/types';
 import { validateSeries } from '../anchor-series';
 import { validateRingHierarchy } from '../ring-hierarchy';
 import type { FeatureId, VertexId } from '../ids';
-import { idToString } from '../ids';
+import { idToString, stringTupleKey } from '../ids';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { quantizedEqual } from '../geometry/index';
 import type { DomainProject, FeatureHistory } from './serialize';
@@ -1279,7 +1279,7 @@ function detectForbiddenSharedVertices(
         const [second, secondKind] = list[j]!;
         const detail = forbiddenSharingDetail(firstKind, secondKind);
         if (detail === null) continue;
-        const key = `${idToString(first)}\u0000${idToString(second)}`;
+        const key = stringTupleKey([idToString(first), idToString(second)]);
         if (seen.has(key)) continue;
         seen.add(key);
         out.push({
