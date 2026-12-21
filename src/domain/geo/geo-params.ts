@@ -35,6 +35,12 @@ export interface GeoBody {
   readonly polarRadiusKm: number;
   /** First eccentricity squared e² = f · (2 − f). 0 for a sphere. */
   readonly eccentricitySquared: number;
+  /**
+   * Polar-to-equatorial ratio δ = b / a = 1 − f. Kept separately because
+   * e² = 1 − δ² rounds to exactly 1 once δ ≲ 1e-8, which would erase the
+   * polar radius from every formula that reads it back out of e² (B337).
+   */
+  readonly polarRatio: number;
 }
 
 export function deriveBody(geoParams: GeoParams): GeoBody {
@@ -44,5 +50,6 @@ export function deriveBody(geoParams: GeoParams): GeoBody {
     equatorialRadiusKm: a,
     polarRadiusKm: a * (1 - f),
     eccentricitySquared: f * (2 - f),
+    polarRatio: 1 - f,
   };
 }

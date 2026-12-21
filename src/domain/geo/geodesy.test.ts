@@ -520,4 +520,40 @@ describe('flattening (FR-109): the ellipsoid of revolution', () => {
       1e-12,
     );
   });
+  // B337: 扁平率が 1 に近いと、子午線曲率半径の山が極のごく近く（幅は極半径と
+  // 赤道半径の比の程度）に寄り、数値積分が拾いきれず極から極までの距離が
+  // 小さく出ていた。離心率の二乗も 1 に丸まり、面積が NaN / Infinity になった。
+  // 期待値は、媒介変数表示の子午線の弧長と帯の面積の式を高精度で積分した値。
+  it.each([
+    // [扁平率, 半子午線, 赤道から極への斜めの線, 緯度 80 度で極を越える大円,
+    //  緯度 89.999999 度で極を越える大円, 全面積, 緯度 80 度より極側の面積]
+    [0.99, 12735.8915394417, 15982.6243687043, 12713.5995648798, 0.0222222222221884,
+      254782835.600723, 126945915.867577],
+    [0.99999, 12732.3954552452, 16362.3751247653, 12732.3954329025, 22.2221883759196,
+      254647909.257858, 127323954.182074],
+    [0.999999999, 12732.3954473516, 16366.1894886492, 12732.3954473516, 12711.5477681901,
+      254647908.947033, 127323954.473516],
+  ])('flattening %s (near 1) still measures through the pole (B337)',
+    (flattening, halfMeridian, diagonal, overPole, nearPole, wholeArea, capArea) => {
+      const flat = createGeoParams(40000, flattening);
+      expectRelClose(equirectangularDistanceKm(c(0, -90), c(0, 90), flat), halfMeridian, 1e-9);
+      expectRelClose(greatCircleDistanceKm(c(0, -90), c(0, 90), flat), halfMeridian, 1e-9);
+      expectRelClose(equirectangularDistanceKm(c(0, 0), c(90, 90), flat), diagonal, 1e-9);
+      expectRelClose(greatCircleDistanceKm(c(0, 80), c(180, 80), flat), overPole, 1e-9);
+      // 緯度 89.999999 度そのものの倍精度表現が余緯度（1e-6 度）に相対 1e-8
+      // 程度の誤差を持つので、この 1 件だけ許す誤差を緩める。
+      expectRelClose(
+        greatCircleDistanceKm(c(0, 89.999999), c(180, 89.999999), flat),
+        nearPole,
+        1e-8,
+      );
+      const whole: WorldCoordinate[] = [];
+      for (let lon = -180; lon <= 180; lon += 30) whole.push(c(lon, -90));
+      for (let lon = 180; lon >= -180; lon -= 30) whole.push(c(lon, 90));
+      expectRelClose(ringAreaKm2(whole, flat), wholeArea, 1e-9);
+      const cap: WorldCoordinate[] = [];
+      for (let lon = -180; lon <= 180; lon += 30) cap.push(c(lon, 80));
+      for (let lon = 180; lon >= -180; lon -= 30) cap.push(c(lon, 90));
+      expectRelClose(ringAreaKm2(cap, flat), capArea, 1e-9);
+    });
 });
