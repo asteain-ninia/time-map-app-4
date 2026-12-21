@@ -1134,6 +1134,12 @@ interface CoreEdit {
   readonly histories: readonly FeatureHistory[];
   readonly promoted: readonly FeatureId[];
   readonly lost: readonly TimeInterval[];
+  /**
+   * 地物が載らなくなった区間（載っていた年と載らなくなった年の差）。形を無くした年の記録が延びて覆う年は
+   * `lost`（錨が覆わなくなった区間）に入らないが、地物はその年から居なくなるので、下位領域を全て失う
+   * 上位領域の計画には `lost` と合わせて渡す（B355(1)）。
+   */
+  readonly unloaded: readonly TimeInterval[];
   /** 子の並びを揃えた集約地物（後ろ側が空になったかを見る相手）。 */
   readonly touchedParents: ReadonlySet<FeatureId>;
   /** 終わりを外す・後ろへ延ばした期間で元の所属へ戻した直接の子（5 回目の 1-1）。 */
@@ -1386,7 +1392,7 @@ function coreEdit(
       base = syncAggregateChildIds(base, [featureId], calendar, new Map([[featureId, within]]));
     }
   }
-  return { ok: true, value: { histories: base, promoted, lost, touchedParents: parents, restored, extended, gained } };
+  return { ok: true, value: { histories: base, promoted, lost, unloaded, touchedParents: parents, restored, extended, gained } };
 }
 
 /**
@@ -1465,11 +1471,13 @@ export function editFeatureInterval(
   const cascadeCuts = new Set<FeatureId>();
   // **編集した地物が居なくなる区間で下位領域を全て失う上位領域は、下位領域が居ない間だけ居なくし、戻る年に
   // 戻す**（バグ狩り hunt6 の F4。所属変更・結ぶの B229 と同じ規則と同じ計画 `planIntervalEmptiedParents`）。
+  // 居なくなる区間は `lost` に、形を無くした記録が延びて地物が載らなくなった区間（`unloaded`）を合わせる
+  // （B355(1)。合わせないと、その年に下位領域の無い集約地物が残る）。
   // 後ろ側だけを見る `endEmptiedTails` は、後の年に別の下位領域が入る上位領域の途中の空を切らないので、下位領域の
   // 無い集約地物が残っていた。上位領域の上位領域も、同じ計画が下から順に返す。切るのは区間を切る
   // `coreEdit`（子の並びを揃える）で、`endEmptiedTails` と同じ 1 本。後ろ側の空は今までどおり
   // `endEmptiedTails` が切る。どちらが切っても、一緒に終わるものの一覧は最後に {@link cascadedFromFinal} で組む。
-  for (const plan of planIntervalEmptiedParents(histories, featureId, first.value.lost, calendar)) {
+  for (const plan of planIntervalEmptiedParents(histories, featureId, mergeIntervals([...first.value.lost, ...first.value.unloaded], calendar), calendar)) {
     if (plan.lost.length === 0) continue;
     const aggId = plan.featureId;
     const step = coreEdit(

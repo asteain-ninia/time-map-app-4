@@ -1403,13 +1403,14 @@ it('B427: 戻る下位領域の年は空の錨ではなく実際に存在する�
   const result = setEndAt(moved.histories, 'g', 800, 2600);
   if (!result.ok) throw new Error(JSON.stringify(result));
   expect(allIssues(result.histories)).toEqual([]);
-  expect(result.restored.map(({ featureId, from }) => [featureId, from.year])).toContainEqual(['n', 1500]);
+  // n は 1500〜2000 年、下位領域が居ないので居ない（B355(1)）。戻るのは f の入る 2000 年から。
+  expect(result.restored.map(({ featureId, from }) => [featureId, from.year])).toContainEqual(['n', 2000]);
   const visible = visibleRestoredChildren(result.histories, fid('g'), result.restored, calendar);
   expect(visible.map(({ featureId, from }) => [featureId, from.year])).toEqual([['n', 2000], ['x', 1000]]);
-  // 先に終わる延長では、子が存在する前の書き戻しだけ。通知には数えない。
+  // 先に終わる延長では、n が存在する 2000 年に届かないので、n の書き戻し自体が無い。
   const short = setEndAt(moved.histories, 'g', 800, 1900);
   if (!short.ok) throw new Error(JSON.stringify(short));
-  expect(short.restored.map(({ featureId }) => featureId)).toContain(fid('n'));
+  expect(short.restored.map(({ featureId }) => featureId)).not.toContain(fid('n'));
   expect(visibleRestoredChildren(short.histories, fid('g'), short.restored, calendar)
     .map(({ featureId, from }) => [featureId, from.year])).toEqual([['x', 1000]]);
 });
@@ -1500,5 +1501,54 @@ it('B396: 空の錨を短くしても、直轄領と上位領域の記録は書�
   expect(parentAt(result.histories, 'd', 2200)).toBe('p');
   expect(childIdsAt(result.histories, 'u', 2200)).toEqual(['x']);
   expect(result.histories.find((v) => v.featureId === fid('u'))!.series.entries.map((e) => e.start.year)).toEqual([1000, 1500, 2500]);
+  expect(allIssues(result.histories)).toEqual([]);
+});
+
+it('B355(1): 形を無くした記録が延びて上位領域が途中の年だけ下位領域を全て失うと、その間だけ上位領域も居なくなる', () => {
+  const f = leafTile('F', 0, 0, 10, 10, 'P');
+  const g = leafTile('G', 10, 0, 10, 10, 'P', [f]);
+  const h = (id: string, entries: readonly ReturnType<typeof entryOf>[]) => ({ featureId: fid(id), series: { entries } });
+  const base = [
+    h('U', [
+      entryOf('U', 0, [aggregate('U', ['P'])], []),
+      entryOf('U', 1500, [], []),
+      entryOf('U', 2000, [aggregate('U', ['P'])], []),
+    ]),
+    h('P', [
+      entryOf('P', 0, [aggregate('P', ['F'], 'U')], []),
+      entryOf('P', 1500, [], []),
+      entryOf('P', 2000, [aggregate('P', ['F'], 'U')], []),
+      entryOf('P', 2500, [aggregate('P', ['F', 'G'], 'U')], []),
+    ]),
+    h('F', [
+      entryOf('F', 0, [f.feature], f.vertices),
+      entryOf('F', 1500, [], []),
+      entryOf('F', 2000, [f.feature], f.vertices),
+      entryOf('F', 3000, [f.feature], f.vertices),
+    ]),
+    h('G', [entryOf('G', 2500, [g.feature], g.vertices)]),
+  ];
+  expect(allIssues(base)).toEqual([]);
+  const result = editFeatureInterval(
+    base,
+    fid('F'),
+    (s) => deleteAnchor(s, anchorStartingAt(base, 'F', 2000), calendar),
+    calendar,
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result));
+  // F の空の記録が 1500〜3000 年へ延びる。P は 2000〜2500 年、下位領域が居ない間だけ居なくなり、
+  // G の入る 2500 年から戻る。P だけを下位領域に持つ U も同じ間だけ居なくなる。
+  expect(childIdsAt(result.histories, 'P', 2200)).toBeUndefined();
+  expect(childIdsAt(result.histories, 'P', 2600)).toEqual(['G']);
+  expect(childIdsAt(result.histories, 'P', 3100)).toEqual(['F', 'G']);
+  expect(childIdsAt(result.histories, 'U', 2200)).toBeUndefined();
+  expect(childIdsAt(result.histories, 'U', 2600)).toEqual(['P']);
+  expect(parentAt(result.histories, 'F', 3100)).toBe('P');
+  expect(
+    result.cascaded.map((c) => [String(c.featureId), c.at.year, c.returnsAt?.year ?? null]).sort(),
+  ).toEqual([
+    ['P', 2000, 2500],
+    ['U', 2000, 2500],
+  ]);
   expect(allIssues(result.histories)).toEqual([]);
 });
