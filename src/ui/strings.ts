@@ -85,6 +85,15 @@ export const CONSISTENCY_BINDING_TEXT = {
   /** 上の文の、食い違う頂点を引いているのが `subject` の下位領域 `part` のとき。 */
   anchorDeleteVertexDivergenceOfPart: (subject: string, part: string, other: string, year: string): string =>
     `${FEATURE_NAME_TEXT.quoted(subject)}の記録を消すと、${year}に下位領域${FEATURE_NAME_TEXT.quoted(part)}が${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、消しませんでした。共有している頂点を、先に${year}で前の記録の位置へ動かしてそろえてから、もう一度消してください（共有の頂点は一緒に動きます）。`,
+  /**
+   * 存続期間以外の確定（吸着など）で、後の年に共有頂点の座標が食い違うので断ったとき（B426）。
+   * `subject` は編集した地物、`other` は同じ頂点を別の位置で持っている地物、`year` はその年の表記。
+   */
+  editVertexDivergence: (subject: string, other: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(subject)}のこの編集を確定すると、${year}に${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、確定しませんでした。`,
+  /** 上の文の、食い違う頂点を引いているのが `subject` の下位領域 `part` のとき。 */
+  editVertexDivergenceOfPart: (subject: string, part: string, other: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(subject)}のこの編集を確定すると、${year}に下位領域${FEATURE_NAME_TEXT.quoted(part)}が${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、確定しませんでした。`,
 } as const;
 
 /**

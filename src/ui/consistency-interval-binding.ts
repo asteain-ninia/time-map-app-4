@@ -13,9 +13,9 @@ import {
 } from '../domain/consistency/index';
 import { createStateSwapCommand, defineCommandKind, type Command } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
-import type { AnchorId, DomainId, FeatureId, VertexId } from '../domain/ids';
+import type { AnchorId, DomainId, FeatureId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
-import { createAnchor, createAnchorSnapshot, type Anchor } from '../domain/anchor';
+import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import {
   changeStart,
   setEnd,
@@ -37,21 +37,12 @@ import {
   type TimeInterval,
 } from '../domain/affiliation/interval-edit';
 import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
-import { featureByIdAt, liveExistenceIndex } from './live-lookup';
+import { liveExistenceIndex } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { createTerminalShapeCache } from '../domain/spatial/index';
-import { quantizedEqual } from '../domain/geometry/index';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
-import {
-  FEATURE_KIND,
-  isDirectDomainLeaf,
-  referencedVertexIds,
-  withAggregateChildIds,
-  type Feature,
-} from '../domain/feature';
-import { getVertex, type Vertex } from '../domain/vertex';
-import { compare as compareTime, isWithin } from '../domain/time/normalized';
-import { existenceDiff, existingSliceAt } from '../domain/hierarchy/existence';
+import { FEATURE_KIND, withAggregateChildIds } from '../domain/feature';
+import { compare as compareTime } from '../domain/time/normalized';
 import { timePointYear, type TimePoint } from '../domain/time/time-point';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
 import { projectsEqual } from '../domain/persistence/serialize';
@@ -62,6 +53,7 @@ import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-
 import { introducedOverlapsDetector } from './consistency-overlap-detector';
 import type { StopOf } from './consistency-resolution';
 import { runGuarded, checkTimeOver, bindPortsToProposal, createAccumulatingApply } from './consistency-binding';
+import { isVertexDivergence, vertexDivergencesIntroduced } from './vertex-divergence-gate';
 
 const INTERVAL_COMMIT_KIND = defineCommandKind('u44-interval-commit');
 
@@ -498,241 +490,6 @@ function newlyEffectiveSpans(before: FeatureHistory | undefined, after: FeatureH
   return spans;
 }
 
-/** 存続期間の編集が作った、共有頂点の座標の食い違い（確定で断る理由）。 */
-const INTERVAL_VERTEX_DIVERGENCE = 'interval-vertex-divergence';
-interface IntervalVertexDivergence {
-  readonly kind: typeof INTERVAL_VERTEX_DIVERGENCE;
-  readonly vertexId: VertexId;
-  /** 利用者が存続期間を変えた地物の名前。 */
-  readonly featureName: string;
-  /**
-   * 食い違う頂点を引いている、存続期間を変えた側の地物が別の地物なら、その名前（集約地物を延ばして、その
-   * 下位領域の頂点が食い違う形。B131 の審査 5）。同じ地物なら `null`。
-   */
-  readonly partName: string | null;
-  /** 同じ頂点を別の座標で持っている側の地物の名前。 */
-  readonly otherName: string;
-  readonly at: TimePoint;
-}
-
-function isIntervalVertexDivergence(v: unknown): v is IntervalVertexDivergence {
-  return typeof v === 'object' && v !== null && (v as { kind?: unknown }).kind === INTERVAL_VERTEX_DIVERGENCE;
-}
-
-type AnchorSnapshotOf = Anchor['snapshot'];
-
-/** `id` の頂点を引いている地物（引いている地物が無ければ先頭の地物）。 */
-function citingFeature(snapshot: AnchorSnapshotOf, id: VertexId): Feature | undefined {
-  return snapshot.features.find((f) => referencedVertexIds(f).includes(id)) ?? snapshot.features[0];
-}
-
-/** `at` に効いている `histories` の錨のうち、持ち主がその年に存在する（`existingOwners`）どれか 2 つが、`id` の頂点を別の座標で持っているか。 */
-function divergesAt(
-  histories: readonly FeatureHistory[],
-  at: TimePoint,
-  id: VertexId,
-  existingOwners: ReadonlySet<FeatureId>,
-): boolean {
-  let first: Vertex | undefined;
-  for (const history of histories) {
-    if (!existingOwners.has(history.featureId)) continue;
-    const r = resolveAt(history.series, at, calendar);
-    if (r.kind !== 'present') continue;
-    const body = getVertex(r.entry.anchor.snapshot.vertices, id);
-    if (body === undefined) continue;
-    if (first === undefined) first = body;
-    else if (!quantizedEqual(first.coordinate, body.coordinate)) return true;
-  }
-  return false;
-}
-
-/**
- * 書き換えた系列（結果の側で確定済みと別のオブジェクト）と持ち主が `alsoSeed` にある系列と、それらのどこかの錨と
- * 頂点 id を共有する系列。結果の側と確定済みの側をそれぞれ返す。頂点の表は錨ごとに 1 度だけ見る。
- */
-function historiesSharingVertices(
-  committed: DomainRoot,
-  result: DomainRoot,
-  alsoSeed: ReadonlyMap<FeatureId, unknown>,
-): { readonly result: readonly FeatureHistory[]; readonly committed: readonly FeatureHistory[] } {
-  const priorById = new Map(committed.histories.map((h) => [h.featureId, h]));
-  const rewritten = result.histories.filter((h) => priorById.get(h.featureId) !== h || alsoSeed.has(h.featureId));
-  const rewrittenIds = new Set(rewritten.map((h) => h.featureId));
-  const ids = new Set<VertexId>();
-  const collect = (history: FeatureHistory | undefined): void => {
-    for (const entry of history?.series.entries ?? []) {
-      for (const id of entry.anchor.snapshot.vertices.byId.keys()) ids.add(id);
-    }
-  };
-  for (const history of rewritten) {
-    collect(history);
-    collect(priorById.get(history.featureId));
-  }
-  const seen = new Map<AnchorSnapshotOf, boolean>();
-  const snapshotShares = (snapshot: AnchorSnapshotOf): boolean => {
-    const known = seen.get(snapshot);
-    if (known !== undefined) return known;
-    const store = snapshot.vertices.byId;
-    let hit = false;
-    if (store.size <= ids.size) {
-      for (const id of store.keys()) {
-        if (ids.has(id)) {
-          hit = true;
-          break;
-        }
-      }
-    } else {
-      for (const id of ids) {
-        if (store.has(id)) {
-          hit = true;
-          break;
-        }
-      }
-    }
-    seen.set(snapshot, hit);
-    return hit;
-  };
-  const keep = (history: FeatureHistory): boolean =>
-    rewrittenIds.has(history.featureId) || history.series.entries.some((e) => snapshotShares(e.anchor.snapshot));
-  return { result: result.histories.filter(keep), committed: committed.histories.filter(keep) };
-}
-
-/**
- * 確定済みの根では存在せず、結果の根では存在する区間を持つ、直轄領の記録の持ち主と、その区間（古い順）。直轄領の
- * 存在は上位領域の記録で決まるので、直轄領の錨が書き換わらなくても、編集で頂点が年の断面に出入りする（B410）。
- * 直轄領の印を外した記録も、前に直轄領だった持ち主として数える。直轄領の記録が無ければ、存在の索引を作らない。
- */
-function domainExistenceGained(committed: DomainRoot, result: DomainRoot): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
-  const owners = new Set<FeatureId>();
-  for (const root of [committed, result]) {
-    for (const h of root.histories) {
-      if (h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => isDirectDomainLeaf(f)))) owners.add(h.featureId);
-    }
-  }
-  if (owners.size === 0) return new Map();
-  const changes = existenceDiff(liveExistenceIndex(committed, calendar), liveExistenceIndex(result, calendar), owners);
-  return new Map(changes.filter((c) => c.gained.length > 0).map((c) => [c.featureId, c.gained]));
-}
-
-/**
- * 結果の根で、`from` 以後の切れ目に **確定済みには無かった** 共有頂点の座標の食い違いを探す。読み込みの検査
- * （`detectVertexDivergence`）と同じく、その年に存在する地物の、その年に効いている錨どうしで同じ id の体を量子化して比べる。
- * 調べるのは、その年に効いている錨が確定済みと違う系列と、その年に存在し始める直轄領の頂点だけ（ほかの組は確定済みの
- * まま）。直轄領が `from` より前から存在し始めるなら、その年から調べる。
- *
- * 2 つの錨の組で座標の違う頂点の id は、年に依らないので 1 度だけ求めて覚える（切れ目の多くは遠くの地物の
- * 改名で、錨の組はほとんど変わらない）。確定済みにも同じ食い違いがあるかは年で変わるので、年ごとに見る
- * （B131 の審査 3。組ごと覚えて飛ばすと、前からの食い違いが終わった後の年の新しい食い違いを見落とす）。
- * 最初の 1 件で止める。`subjectId` は利用者が存続期間を変えた地物（文はこの地物の名前で言う）。
- *
- * 見るのは、書き換えた系列と、その系列の錨と頂点 id を 1 つでも共有する系列だけ（B131 の GPT の審査 2）。
- * 食い違いは同じ id の体どうしでしか起きないので、ほかの系列は結果に響かない。年もこの系列たちの境目だけを
- * 見る（ほかの系列の境目では、この系列たちの効いている錨は変わらない）。全部の系列を全部の境目で引くと、
- * 関係の無い錨の数に対して二乗で増える。
- */
-function vertexDivergencesIntroduced(
-  committed: DomainRoot,
-  result: DomainRoot,
-  from: TimePoint,
-  subjectId: FeatureId,
-): readonly IntervalVertexDivergence[] {
-  const priorById = new Map(committed.histories.map((h) => [h.featureId, h]));
-  // 編集で存在し始める直轄領は、錨が書き換わらなくても比べの相手にし、存在し始める年から調べる（B410）。
-  const gained = domainExistenceGained(committed, result);
-  const relevant = historiesSharingVertices(committed, result, gained);
-  if (relevant.result.length === 0) return [];
-  let start = from;
-  for (const intervals of gained.values()) {
-    for (const iv of intervals) if (compareTime(iv.start, start, calendar) < 0) start = iv.start;
-  }
-  const gainsAt = (ownerId: FeatureId, at: TimePoint): boolean =>
-    gained.get(ownerId)?.some((iv) => isWithin(at, iv.start, iv.end, calendar)) ?? false;
-  // 直轄領の錨が変わらなくても、上位領域が集約地物になる年から頂点が断面に出る（B410）。
-  const domainParents = new Set<FeatureId>();
-  const scopedHistories = [...relevant.result, ...relevant.committed];
-  for (const h of scopedHistories) for (const e of h.series.entries) {
-    for (const feature of e.anchor.snapshot.features) {
-      if (isDirectDomainLeaf(feature) && feature.parentId !== undefined) domainParents.add(feature.parentId);
-    }
-  }
-  const extraBoundaries = domainParents.size === 0 ? [] : [...result.histories, ...committed.histories].filter(
-    (h) => h.series.entries.some((e) => e.anchor.snapshot.features.some(
-      (f) => f.kind === FEATURE_KIND.Aggregate && domainParents.has(f.id),
-    )),
-  );
-  // 編集の効く年 `from` は、前へずらしても必ず見る（境目でなくても、その年から効く錨が変わる）。
-  const times = [start, from, ...distinctAnchorTimes([...scopedHistories, ...extraBoundaries], calendar)]
-    .filter((t) => compareTime(t, start, calendar) >= 0)
-    .sort((a, b) => compareTime(a, b, calendar))
-    .filter((t, i, all) => i === 0 || compareTime(all[i - 1]!, t, calendar) !== 0);
-  const differing = new Map<AnchorSnapshotOf, Map<AnchorSnapshotOf, readonly VertexId[]>>();
-  const differingIds = (mine: AnchorSnapshotOf, other: AnchorSnapshotOf): readonly VertexId[] => {
-    let byOther = differing.get(mine);
-    if (byOther === undefined) differing.set(mine, (byOther = new Map()));
-    const known = byOther.get(other);
-    if (known !== undefined) return known;
-    const [small, large] = mine.vertices.byId.size <= other.vertices.byId.size ? [mine, other] : [other, mine];
-    const ids: VertexId[] = [];
-    for (const v of small.vertices.byId.values()) {
-      const w = getVertex(large.vertices, v.id);
-      if (w !== undefined && !quantizedEqual(v.coordinate, w.coordinate)) ids.push(v.id);
-    }
-    byOther.set(other, ids);
-    return ids;
-  };
-  for (const at of times) {
-    type OwnedSnapshot = { readonly ownerId: FeatureId; readonly snapshot: AnchorSnapshotOf };
-    const present: OwnedSnapshot[] = [];
-    const changed: OwnedSnapshot[] = [];
-    const existingOwnersOf = (root: DomainRoot): ReadonlySet<FeatureId> =>
-      new Set(existingSliceAt(root.histories, at, calendar).entries.map((entry) => entry.ownerId));
-    let existingResultOwners: ReadonlySet<FeatureId> | undefined;
-    let existingCommittedOwners: ReadonlySet<FeatureId> | undefined;
-    for (const history of relevant.result) {
-      const now = resolveAt(history.series, at, calendar);
-      if (now.kind !== 'present') continue;
-      const prior = priorById.get(history.featureId);
-      const before = prior === undefined ? undefined : resolveAt(prior.series, at, calendar);
-      const current = { ownerId: history.featureId, snapshot: now.entry.anchor.snapshot };
-      present.push(current);
-      if (before?.kind !== 'present' || before.entry.anchor !== now.entry.anchor || gainsAt(history.featureId, at)) {
-        changed.push(current);
-      }
-    }
-    for (const current of changed) {
-      for (const peer of present) {
-        const mine = current.snapshot;
-        const other = peer.snapshot;
-        if (other === mine) continue;
-        const ids = differingIds(mine, other);
-        if (ids.length === 0) continue;
-        // その年に存在する持ち主どうしだけを比べる（開くときの検査と同じ範囲。`existence.ts` の決まり 5）。存在の断面は、
-        // 頂点の違う組が見つかった年にだけ作る（普通の編集や記録上の食い違いが無い年には作らない）。
-        existingResultOwners ??= existingOwnersOf(result);
-        if (!existingResultOwners.has(current.ownerId) || !existingResultOwners.has(peer.ownerId)) continue;
-        existingCommittedOwners ??= existingOwnersOf(committed);
-        for (const id of ids) {
-          if (divergesAt(relevant.committed, at, id, existingCommittedOwners)) continue;
-          const part = citingFeature(mine, id);
-          const subject = featureByIdAt(result, at, subjectId);
-          const subjectName = subject?.attributes.name ?? part?.attributes.name ?? '';
-          return [
-            {
-              kind: INTERVAL_VERTEX_DIVERGENCE,
-              vertexId: id,
-              featureName: subjectName,
-              partName: part === undefined || part.id === subjectId ? null : part.attributes.name,
-              otherName: citingFeature(other, id)?.attributes.name ?? '',
-              at,
-            },
-          ];
-        }
-      }
-    }
-  }
-  return [];
-}
-
 /**
  * 存続期間の編集の断りを、状態行に出す文にする。座標の食い違いならどの地物のどの年かを言い、それ以外は
  * ほかの確定と同じ文（`editRejectionMessage`）。
@@ -742,7 +499,7 @@ export function intervalRejectionText(
   op?: AnchorIntervalEditIntent['op'],
 ): string {
   const detail = rejected.detail;
-  const divergence = Array.isArray(detail) ? detail.find(isIntervalVertexDivergence) : undefined;
+  const divergence = Array.isArray(detail) ? detail.find(isVertexDivergence) : undefined;
   if (divergence === undefined) return editRejectionMessage(rejected);
   const year = formatTimePoint(divergence.at);
   // 錨を消すのを断るときは、存在する年を変えたときの文（「○年にも存在するようにすると」）と言い分ける

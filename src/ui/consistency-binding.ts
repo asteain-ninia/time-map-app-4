@@ -72,6 +72,7 @@ import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-
 import { labelledMakeCommand } from './consistency-command';
 import { type SpatialDetectorFor, detectAllOverlaps, introducedOverlapsDetector } from './consistency-overlap-detector';
 import { applyResolutionAt, type StopOf } from './consistency-resolution';
+import { vertexDivergencesIntroduced } from './vertex-divergence-gate';
 
 /** The per-tool live binding the composition root injects as `startProcess`. */
 export interface LiveConsistencyBinding<Snapshot> {
@@ -409,7 +410,22 @@ function assembleLiveBinding<Snapshot>(
   ports: ConsistencyPorts<DomainRoot, Snapshot>,
   options: LiveBindingOptions<Snapshot> = {},
 ): LiveConsistencyBinding<Snapshot> {
-  const portsFor = options.portsFor ?? (() => ports);
+  const basePortsFor = options.portsFor ?? (() => ports);
+  // どの確定でも、この確定で新しく生まれる共有頂点の座標の食い違いは通さない（B426。
+  // 吸着を年の逆の順で確定すると、後の年に同じ頂点を別の座標で持つ記録ができ、開き直した
+  // ときの検査が言う）。存続期間の編集の関門（B131）と同じ判定を、確定する形にだけ掛ける
+  // （重なりの解決のあとの形を見る。形の関門が先に断る形では、そちらの理由を出す）。
+  const portsFor = (proposal: EditProposal<Snapshot>): ConsistencyPorts<DomainRoot, Snapshot> => {
+    const bound = basePortsFor(proposal);
+    return {
+      ...bound,
+      checkBeforeCommit: (finalState, trialState) => {
+        const shape = bound.checkBeforeCommit?.(finalState, trialState) ?? [];
+        if (shape.length > 0) return shape;
+        return vertexDivergencesIntroduced(access.getRoot(), finalState, proposal.anchorTime, proposal.featureId);
+      },
+    };
+  };
   const spatialCache = createTerminalShapeCache();
   const detector = options.detection === 'all' ? undefined : introducedOverlapsDetector(createTerminalShapeCache());
   const finish = options.createRefusal === true ? withCreateRefusalMessage : undefined;
