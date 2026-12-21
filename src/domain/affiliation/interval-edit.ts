@@ -1169,9 +1169,14 @@ function coreEdit(
   };
   const trial = carrying(own.series);
   if (!trial.ok) return { ok: false, reason: trial.reason };
-  const lost = subtractIntervals(
-    presenceOf(own.series, calendar),
-    presenceOf(trial.series, calendar),
+  // 居なくなる区間は、錨が覆わなくなった区間のうち **編集の前に地物が載っていた** 部分だけ（B396）。
+  // 中身の無い錨（形を無くした年）の覆う年は、もともと地物が居ない年なので、その錨を短くしても
+  // 「居なくなる」年は増えない。錨の覆う区間だけで数えると、その年に上位領域を指す下位領域の
+  // 所属を外して錨を増やしてしまう（読む側では元から最上位と読む年。B191）。
+  const loadedBefore = featurePresence(histories, featureId, calendar);
+  const lost = intersectIntervals(
+    subtractIntervals(presenceOf(own.series, calendar), presenceOf(trial.series, calendar), calendar),
+    loadedBefore,
     calendar,
   );
 
@@ -1196,11 +1201,10 @@ function coreEdit(
   // 分け残しが F の分け残しとして居る年だけ** 記録を切る（区間の外と、別の上位領域の下・最上位に居た年は
   // 触らない。バグ狩り hunt6 の F8: 後の年に別の上位領域から移ってきた分け残しを、居なくなる区間全体で
   // 切っていたので、移ってくる前に元の上位領域の下に居た年の分まで消えていた）。
-  // 直轄領を切る区間には、`lost`（錨が覆わなくなった区間）に加えて、**F が載らなくなった区間**も入れる（B353）。形を無くした
+  // 直轄領を切る区間には、`lost`（載っていた年で錨が覆わなくなった区間）に加えて、**F が載らなくなった区間**も入れる（B353）。形を無くした
   // 年の記録（F の載っていない中身の無い錨）は錨としては年を覆うので、集約地物の歴史の錨を消す・開始年を動かして、その
   // 記録が延びて覆う年は `lost` に入らない。そこに直轄領を残すと、上位領域の居ない直轄領になる。下位領域の所属（下の
   // `clearParentWithin`）はこの区間では外さない（上位領域が存在しない年は読む側で最上位と読む。B191 の答え）。
-  const loadedBefore = featurePresence(histories, featureId, calendar);
   const loadedAfter = featurePresence(base, featureId, calendar);
   const unloaded = subtractIntervals(loadedBefore, loadedAfter, calendar);
   const cut = cutDirectDomainsOf(base, featureId, mergeIntervals([...lost, ...unloaded], calendar), calendar);

@@ -1413,3 +1413,92 @@ it('B427: 戻る下位領域の年は空の錨ではなく実際に存在する�
   expect(visibleRestoredChildren(short.histories, fid('g'), short.restored, calendar)
     .map(({ featureId, from }) => [featureId, from.year])).toEqual([['x', 1000]]);
 });
+
+it('B396: 空の錨の存続期間を短くしても、下位領域の所属の記録は書き換わらない', () => {
+  const t = leafTile('t', 0, 0, 10, 10, 'p');
+  const h = (id: string, entries: readonly ReturnType<typeof entryOf>[]) => ({ featureId: fid(id), series: { entries } });
+  const base = [
+    h('p', [
+      entryOf('p', 1000, [aggregate('p', ['t'])], []),
+      entryOf('p', 1500, [], []),
+      entryOf('p', 2500, [aggregate('p', ['t'])], []),
+    ]),
+    h('t', [entryOf('t', 1000, [t.feature], t.vertices)]),
+  ];
+  expect(allIssues(base)).toEqual([]);
+  const result = setEndAt(base, 'p', 1500, 2000);
+  if (!result.ok) throw new Error(JSON.stringify(result));
+  // p は 1500〜2500 年もともと居ないので、居なくなる区間も、最上位になる子も無い。
+  expect(result.lost).toEqual([]);
+  expect(result.promoted).toEqual([]);
+  // t の記録は 1 本のまま（2000 年の所属解除・2500 年の復帰の錨が増えない）。
+  const tAfter = result.histories.find((x) => x.featureId === fid('t'))!;
+  expect(tAfter.series.entries.map((e) => e.start.year)).toEqual([1000]);
+  expect(parentAt(result.histories, 't', 2200)).toBe('p');
+  expect(allIssues(result.histories)).toEqual([]);
+  // 終わりを外せば元の形に戻り、空の錨は削除できる（所属の錨が増えて断られない）。
+  const unended = setEndAt(result.histories, 'p', 1500, null);
+  if (!unended.ok) throw new Error(JSON.stringify(unended));
+  expect(unended.restored).toEqual([]);
+  expect(unended.histories.find((x) => x.featureId === fid('t'))!.series.entries.map((e) => e.start.year)).toEqual([1000]);
+  const emptyAnchorId = anchorStartingAt(unended.histories, 'p', 1500);
+  const deleted = editFeatureInterval(unended.histories, fid('p'), (s) => deleteAnchor(s, emptyAnchorId, calendar), calendar);
+  if (!deleted.ok) throw new Error(JSON.stringify(deleted));
+  // 同じ中身の 2500 年の錨は吸収され、1000 年の錨が続く。
+expect(deleted.histories.find((x) => x.featureId === fid('p'))!.series.entries.map((e) => e.start.year)).toEqual([1000]);
+  expect(parentAt(deleted.histories, 't', 1600)).toBe('p');
+  expect(allIssues(deleted.histories)).toEqual([]);
+  // 空の期間をまたいで終わらせる形: 載っていた年だけ所属を外し、空の期間の所属の記録は
+  // 残す（上位領域が居ない年は読む側で最上位と読む。B191。終わりを外せば元の所属に戻る）。
+  const ended = endHereAt(base, 'p', 1200);
+  if (!ended.ok) throw new Error(JSON.stringify(ended));
+  expect(ended.lost.map((iv) => [iv.start.year, iv.end?.year ?? null])).toEqual([[1200, 1500], [2500, null]]);
+  expect(parentAt(ended.histories, 't', 1300)).toBeNull();
+  expect(parentAt(ended.histories, 't', 1600)).toBe('p');
+  expect(parentAt(ended.histories, 't', 2600)).toBeNull();
+  expect(allIssues(ended.histories)).toEqual([]);
+});
+
+it('B396: 空の錨を短くしても、直轄領と上位領域の記録は書き換わらない', () => {
+  const t = leafTile('t', 0, 0, 10, 10, 'p');
+  const x = leafTile('x', 20, 0, 10, 10, 'u', [t]);
+  const d = leafTile('d', 0, 0, 10, 10, 'p');
+  if (d.feature.kind !== 'leaf') throw new Error('leaf');
+  const dd = createLeafFeature(
+    d.feature.id,
+    withName(d.feature.attributes, defaultDirectDomainName(aggregate('p', ['t', 'd']).attributes.name)),
+    d.feature.color,
+    d.feature.shape,
+    { parentId: fid('p'), directDomain: true },
+  );
+  const h = (id: string, entries: readonly ReturnType<typeof entryOf>[]) => ({ featureId: fid(id), series: { entries } });
+  const base = [
+    h('u', [
+      entryOf('u', 1000, [aggregate('u', ['p', 'x'])], []),
+      entryOf('u', 1500, [aggregate('u', ['x'])], []),
+      entryOf('u', 2500, [aggregate('u', ['p', 'x'])], []),
+    ]),
+    h('p', [
+      entryOf('p', 1000, [aggregate('p', ['t', 'd'], 'u')], []),
+      entryOf('p', 1500, [], []),
+      entryOf('p', 2500, [aggregate('p', ['t', 'd'], 'u')], []),
+    ]),
+    h('t', [entryOf('t', 1000, [t.feature], t.vertices)]),
+    h('d', [entryOf('d', 1000, [dd], d.vertices)]),
+    h('x', [entryOf('x', 1000, [x.feature], x.vertices)]),
+  ];
+  expect(allIssues(base)).toEqual([]);
+  const result = setEndAt(base, 'p', 1500, 2000);
+  if (!result.ok) throw new Error(JSON.stringify(result));
+  expect(result.lost).toEqual([]);
+  expect(result.promoted).toEqual([]);
+  expect(result.cascaded).toEqual([]);
+  for (const id of ['t', 'd', 'x']) {
+    const after = result.histories.find((v) => v.featureId === fid(id))!;
+    expect(after.series.entries.map((e) => e.start.year)).toEqual([1000]);
+  }
+  expect(parentAt(result.histories, 'd', 2200)).toBe('p');
+  expect(childIdsAt(result.histories, 'u', 2200)).toEqual(['x']);
+  expect(result.histories.find((v) => v.featureId === fid('u'))!.series.entries.map((e) => e.start.year)).toEqual([1000, 1500, 2500]);
+  expect(allIssues(result.histories)).toEqual([]);
+});
