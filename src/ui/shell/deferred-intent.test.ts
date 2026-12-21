@@ -86,6 +86,22 @@ describe('確認を開いた時点と確定直前の状況（B385）', () => {
   });
 
 
+  it('B431: 選択解除は確認の間に年を動かしても進めるが、道具・記録・選択の変化は通さない', () => {
+    const onChanged = vi.fn();
+    const policy = { kind: 'deselect', onChanged } as const;
+    expect(deferredIntentStillCurrent(before, { ...before, currentTime: timePointYear(1200) }, policy)).toBe(true);
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(deferredIntentStillCurrent(before, { ...before, currentTime: timePointYear(1200), activeTool: TOOL_ID.EditKnife }, policy)).toBe(false);
+    expect(deferredIntentStillCurrent(before, { ...before, currentTime: timePointYear(1200), domain: {} }, policy)).toBe(false);
+    expect(deferredIntentStillCurrent(before, {
+      ...before,
+      currentTime: timePointYear(1200),
+      selection: { ...before.selection, activeFeature: asFeatureId('b') },
+    }, policy)).toBe(false);
+    expect(deferredIntentStillCurrent(before, { ...before, currentTime: timePointYear(1200), mode: EDIT_MODE.View }, policy)).toBe(false);
+    expect(onChanged).toHaveBeenCalledTimes(4);
+  });
+
   it('素性の確認は道具の持ち替えと中身の同じ選び直しだけを許し、中身の違う選び直しや取り消しは通さない', () => {
     const onChanged = vi.fn();
     const policy = { kind: 'property-command', calendar, onChanged } as const;

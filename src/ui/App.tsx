@@ -2415,7 +2415,7 @@ export function App(): JSX.Element {
               const onBlocked = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
               const proceed = (): boolean => {
                 const live = store.getState();
-                if (!deferredIntentStillCurrent(s, live, { kind: 'edit', calendar, onChanged: onBlocked })) return false;
+                if (!deferredIntentStillCurrent(s, live, { kind: 'deselect', onChanged: onBlocked })) return false;
                 if (propertyDraftStatus.readReplacementDraft() !== draft) {
                   onBlocked();
                   return false;
