@@ -127,4 +127,64 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
       }
     }
   });
+
+  it('重なる記録の先のものが終わって親が入れ替わる形でも、次に来る記録の始まりを返す', () => {
+    // G の記録が 2 つ重なる: X の錨に載った G（0〜10 年、親は X）が先に効き、G 自身の
+    // 記録（0 年から、親は A）は 10 年に先のものが終わってから表に出る。10 年に始まる
+    // 記録は無いので、答えはその後に最初に来る記録の始まり（20 年の関係の無い地物）になる。
+    const unrelatedStart = timePointYear(20);
+    const histories: FeatureHistory[] = [
+      {
+        featureId: fid('X'),
+        series: {
+          entries: [
+            createAnchorEntry(
+              anchorOf('x-0', [aggregate('X', []), aggregate('G', [], 'X')], []),
+              timePointYear(0),
+              timePointYear(10),
+            ),
+            createAnchorEntry(anchorOf('x-1', [aggregate('X', [])], []), timePointYear(30), null),
+          ],
+        },
+      },
+      history('G', [{ start: timePointYear(0), end: null, parent: 'A' }]),
+      history('D', [{ start: timePointYear(0), end: null, parent: 'G' }]),
+      history('A', [{ start: timePointYear(0), end: null }]),
+      history('unrelated', [{ start: unrelatedStart, end: null }]),
+    ];
+    const index = existenceIndexOf(histories, calendar);
+    const starts = recordStarts(histories, calendar);
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar, starts, index))
+      .toBe(unrelatedStart);
+    // 始まりの並びが逆でも、渡された順で最初に当たるものを返す（以前と同じ）。
+    const reversed = [...starts].reverse();
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar, reversed, index))
+      .toBe(referenceFirst(index, fid('D'), fid('A'), timePointYear(0), null, reversed));
+    // 10 年の前で区切れば、まだ X の下に居るので当たらない。
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), timePointYear(10), calendar, starts, index))
+      .toBeNull();
+  });
+
+  it('関係の無い記録の始まりが何千件あっても、答えは変わらない', () => {
+    const reached = timePointYear(3400);
+    const histories: FeatureHistory[] = [
+      history('A', [{ start: timePointYear(3000), end: null }]),
+      history('G', [
+        { start: timePointYear(3000), end: null },
+        { start: reached, end: null, parent: 'A' },
+      ]),
+      history('D', [{ start: timePointYear(3000), end: null, parent: 'G' }]),
+    ];
+    for (let i = 0; i < 3000; i += 1) {
+      histories.push(history(`p${String(i)}`, [{ start: timePointYear(3300 + i), end: null }]));
+    }
+    const index = existenceIndexOf(histories, calendar);
+    const starts = recordStarts(histories, calendar);
+    // 3400 年に G が A の下へ入る。3300 年から始まる関係の無い記録の始まりが並んでいても、
+    // 最初に当たるのは 3400 年そのもの。
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(3200), null, calendar, starts, index))
+      .toBe(reached);
+    expect(firstTimeUnder(histories, fid('D'), fid('ZZ'), timePointYear(3200), null, calendar, starts, index))
+      .toBeNull();
+  });
 });

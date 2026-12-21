@@ -157,33 +157,121 @@ function ownEntriesOf(
   return histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
 }
 
-type NormalizeAt = (at: TimePoint) => Normalized;
+/**
+ * 地物 1 件の、記録が指す親の移り変わり（B247）。`from[i]` の日から次の `from` の前日まで親は
+ * `parent[i]` で、最初の `from` より前は親が無い。記録の区間が重なるときは、区間の並びで先に
+ * 効く記録を使う順序を変えない（先の記録が効いている間は、後の記録の親は表に出ない）。
+ */
+interface ParentTimeline {
+  readonly from: readonly Normalized[];
+  readonly parent: readonly (FeatureId | undefined)[];
+}
 
-/** `at` の年の記録が指す親。先に効く記録を使う順序は変えない。 */
-function recordedParentAt(
-  index: ExistenceIndex, featureId: FeatureId, at: Normalized, normalizeBoundary: NormalizeAt,
-): FeatureId | undefined {
-  for (const { interval, parentId } of index.spansOf.get(featureId) ?? []) {
-    if (compareNormalized(normalizeBoundary(interval.start), at) <= 0 &&
-        (interval.end === null || compareNormalized(at, normalizeBoundary(interval.end)) < 0)) return parentId;
+/** 区間の索引 1 式ごとの親の移り変わりの覚え（同じ記録で判定を繰り返す側が作り直さない）。 */
+const timelinesByIndex = new WeakMap<ExistenceIndex, Map<FeatureId, ParentTimeline>>();
+
+function parentTimelineOf(index: ExistenceIndex, featureId: FeatureId): ParentTimeline {
+  let byFeature = timelinesByIndex.get(index);
+  if (byFeature === undefined) {
+    byFeature = new Map();
+    timelinesByIndex.set(index, byFeature);
   }
-  return undefined;
+  const known = byFeature.get(featureId);
+  if (known !== undefined) return known;
+
+  const spans = index.spansOf.get(featureId) ?? [];
+  // 区間の始まり・終わりごとに、効き始める記録と効かなくなる記録を集める。
+  const events = new Map<Normalized, { add: number[]; remove: number[] }>();
+  const eventAt = (day: Normalized): { add: number[]; remove: number[] } => {
+    let event = events.get(day);
+    if (event === undefined) {
+      event = { add: [], remove: [] };
+      events.set(day, event);
+    }
+    return event;
+  };
+  spans.forEach(({ interval }, i) => {
+    const start = normalize(interval.start, index.calendar);
+    const end = interval.end === null ? null : normalize(interval.end, index.calendar);
+    if (end !== null && compareNormalized(end, start) <= 0) return; // 効く日が無い記録
+    eventAt(start).add.push(i);
+    if (end !== null) eventAt(end).remove.push(i);
+  });
+
+  // 日を古い順にたどり、効いている記録のうち並びでいちばん先のものの親を、その日から続く親とする。
+  // いちばん先の記録は、記録の番号の山（小さい順に出る）で持ち、終わった記録は印だけ付けて
+  // 山の頭に来たときに捨てる。
+  const removed = new Array<boolean>(spans.length).fill(false);
+  const heap: number[] = [];
+  const heapPush = (value: number): void => {
+    heap.push(value);
+    for (let i = heap.length - 1; i > 0;) {
+      const up = (i - 1) >> 1;
+      if (heap[up]! <= heap[i]!) break;
+      [heap[up], heap[i]] = [heap[i]!, heap[up]!];
+      i = up;
+    }
+  };
+  const heapDropTop = (): void => {
+    const last = heap.pop()!;
+    if (heap.length === 0) return;
+    heap[0] = last;
+    for (let i = 0;;) {
+      const left = i * 2 + 1;
+      const right = left + 1;
+      let smallest = i;
+      if (left < heap.length && heap[left]! < heap[smallest]!) smallest = left;
+      if (right < heap.length && heap[right]! < heap[smallest]!) smallest = right;
+      if (smallest === i) break;
+      [heap[smallest], heap[i]] = [heap[i]!, heap[smallest]!];
+      i = smallest;
+    }
+  };
+
+  const from: Normalized[] = [];
+  const parent: (FeatureId | undefined)[] = [];
+  const days = [...events.keys()].sort(compareNormalized);
+  for (const day of days) {
+    const event = events.get(day)!;
+    for (const i of event.remove) removed[i] = true;
+    for (const i of event.add) heapPush(i);
+    while (heap.length > 0 && removed[heap[0]!]) heapDropTop();
+    const current = heap.length === 0 ? undefined : spans[heap[0]!]!.parentId;
+    // 親が変わらない日と、最初の「親が無い」は表に残さない（表に無い間は親が無い）。
+    if (parent.length === 0 ? current === undefined : current === parent[parent.length - 1]) continue;
+    from.push(day);
+    parent.push(current);
+  }
+  const timeline: ParentTimeline = { from, parent };
+  byFeature.set(featureId, timeline);
+  return timeline;
+}
+
+/** `at` の年の記録が指す親。 */
+function recordedParentAt(timeline: ParentTimeline, at: Normalized): FeatureId | undefined {
+  let lo = 0;
+  let hi = timeline.from.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (compareNormalized(timeline.from[mid]!, at) <= 0) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo === 0 ? undefined : timeline.parent[lo - 1];
 }
 
 /** 所属の輪の検査は記録をたどる。輪を作った結果、集約地物が存在しなくなる場合も断る。 */
 function isUnderAt(
-  index: ExistenceIndex,
+  timelines: ReadonlyMap<FeatureId, ParentTimeline>,
   featureId: FeatureId,
   ancestorId: FeatureId,
   at: Normalized,
-  normalizeBoundary: NormalizeAt,
 ): boolean {
   const seen = new Set<FeatureId>([featureId]);
-  let parent = recordedParentAt(index, featureId, at, normalizeBoundary);
+  let parent = recordedParentAt(timelines.get(featureId)!, at);
   while (parent !== undefined && !seen.has(parent)) {
     if (parent === ancestorId) return true;
     seen.add(parent);
-    parent = recordedParentAt(index, parent, at, normalizeBoundary);
+    parent = recordedParentAt(timelines.get(parent)!, at);
   }
   return false;
 }
@@ -217,26 +305,56 @@ export function firstTimeUnder(
   starts: readonly TimePoint[] = recordStarts(histories, calendar),
   index: ExistenceIndex = existenceIndexOf(histories, calendar),
 ): TimePoint | null {
-  // B247: 関係をたどるたびに、同じ記録の境界を暦に直し直さない。覚えはこの判定の間だけ持つ。
-  const memo = new Map<TimePoint, Normalized>();
-  const normalizeBoundary = (point: TimePoint): Normalized => {
-    const known = memo.get(point);
-    if (known !== undefined) return known;
-    const day = normalize(point, index.calendar);
-    memo.set(point, day);
-    return day;
-  };
   const fromDay = normalize(from, calendar);
   const untilDay = until === null ? null : normalize(until, calendar);
   const onIndexCalendar = (time: TimePoint, day: Normalized): Normalized =>
     calendar === index.calendar ? day : normalize(time, index.calendar);
 
-  if (isUnderAt(index, featureId, ancestorId, onIndexCalendar(from, fromDay), normalizeBoundary)) return from;
+  // B247: たどるのは、`featureId` から親をたどって届く地物だけである（`ancestorId` の親は
+  // たどらない。届いた時点で下に居ると決まるため）。関係の無い地物の記録が何件あっても、
+  // その親の移り変わりは作らず、判定にも入らない。
+  const timelines = new Map<FeatureId, ParentTimeline>();
+  const queue: FeatureId[] = [featureId];
+  while (queue.length > 0) {
+    const id = queue.pop()!;
+    if (timelines.has(id)) continue;
+    timelines.set(id, parentTimelineOf(index, id));
+    for (const { parentId } of index.spansOf.get(id) ?? []) {
+      if (parentId !== undefined && parentId !== ancestorId && !timelines.has(parentId)) {
+        queue.push(parentId);
+      }
+    }
+  }
+  // たどる地物の親が変わる日。隣り合う 2 つの日の間では、どの地物の親も変わらないので、
+  // 下に居るかどうかも変わらない。
+  const boundaries = [...new Set([...timelines.values()].flatMap((t) => t.from))]
+    .sort(compareNormalized);
+  /** `day` が、親の変わる日の並びのどこにあるか（`day` 以前の変わる日の数）。同じ数なら答えも同じ。 */
+  const segmentOf = (day: Normalized): number => {
+    let lo = 0;
+    let hi = boundaries.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (compareNormalized(boundaries[mid]!, day) <= 0) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+
+  const fromIndexDay = onIndexCalendar(from, fromDay);
+  if (isUnderAt(timelines, featureId, ancestorId, fromIndexDay)) return from;
+  // 記録の始まりは渡された順に見て、答えが同じになる区間は最初の 1 つだけ判定する。
+  // 関係の無い記録の始まりが何件並んでも、判定そのものは区間の数だけしか走らない。
+  const judged = new Set<number>([segmentOf(fromIndexDay)]);
   for (const time of starts) {
     if (time === undefined) continue;
     const day = normalize(time, calendar);
     if (compareNormalized(day, fromDay) <= 0 || (untilDay !== null && compareNormalized(day, untilDay) >= 0)) continue;
-    if (isUnderAt(index, featureId, ancestorId, onIndexCalendar(time, day), normalizeBoundary)) return time;
+    const indexDay = onIndexCalendar(time, day);
+    const segment = segmentOf(indexDay);
+    if (judged.has(segment)) continue;
+    judged.add(segment);
+    if (isUnderAt(timelines, featureId, ancestorId, indexDay)) return time;
   }
   return null;
 }
