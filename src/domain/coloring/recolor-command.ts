@@ -236,9 +236,16 @@ function recolorSignature<S>(
   }
   pinned.sort();
 
-  // JSON encoding throughout: ids / theme / colours containing separators must
-  // not collide into the same signature and suppress a needed recolor.
-  return JSON.stringify([graph.signature, targets, palette.theme, palette.baseColors, pinned]);
+  // 区切りは改行で、部品はどれも改行を含まない（JSON は改行を逃がす。隣り合いの
+  // 署名も JSON）。id / theme / 色に区切りの字があっても別の署名に化けない。
+  // 全体を JSON で包むと、大きな隣り合いの署名をもう一度逃がし直す費用が乗る（B177）。
+  return [
+    graph.signature,
+    JSON.stringify(targets),
+    JSON.stringify(palette.theme),
+    JSON.stringify(palette.baseColors),
+    JSON.stringify(pinned),
+  ].join('\n');
 }
 
 /**

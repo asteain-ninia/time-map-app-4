@@ -444,6 +444,7 @@ describe('速さ（5,000 件 × 錨 10 本）', () => {
     const slices = years.map((yr) => recordedSliceAt(project.histories, y(yr), calendar).features);
     expect(slices.some((s) => s.some((f) => f.kind === FEATURE_KIND.Aggregate))).toBe(true);
     const best = (run: () => void, rounds: number): number => {
+      run(); // 暖機。最初の 1 回の組み立て・JIT の費用を測らない（B373）。
       let min = Infinity;
       for (let i = 0; i < rounds; i += 1) {
         const t0 = performance.now();
@@ -460,7 +461,7 @@ describe('速さ（5,000 件 × 錨 10 本）', () => {
       // 索引の覚えに当たらないよう、毎回新しい配列で作り直しの費用を測る。
       const index = existenceIndexOf([...project.histories], calendar);
       for (const h of project.histories) existenceIntervals(index, h.featureId);
-    }, 3);
+    }, 7); // 全件並列の負荷でも、最小値が静かな 1 回を拾える回数（B373）。
     expect(perYear).toBeLessThan(2);
     expect(intervals).toBeLessThan(60);
     // 合成データは下位領域の無い集約地物を持たないので、読み取りは記録と同じ配列を返す。
