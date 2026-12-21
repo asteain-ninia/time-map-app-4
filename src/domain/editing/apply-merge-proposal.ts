@@ -41,6 +41,7 @@ import { applyParentCarry, firstTimeUnder } from '../affiliation/parent-carry';
 import { storeHoldsAny } from './shape-neutral-vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { collectRawIds } from '../promotion/materialize-over-time';
+import { syncDirectDomainLooks } from '../promotion/direct-domain-follow';
 import { featureDisplayNameIn, featureRecordAtIn } from './containing-history';
 import { seriesCarriesOwner } from './ownerless-history';
 import {
@@ -468,6 +469,14 @@ export function applyMergeProposal(
       refuseMergeParentCycle(histories, gainingId, afterById.get(gainingId), cycleAt, calendar);
     }
   }
+
+  // 9. **結果地物の下へ移った直轄領の名前・色を、結果地物に揃える**（B303 の残り）。合体した年に消える地物の
+  // 直轄領だったものは印を持ったまま結果地物の下へ移る（手順 0c・2）が、名前・色は元の上位領域のまま残り、
+  // 後の編集で揃える 1 本が通ったときに編集の効く年より前まで黙って揃っていた。直轄領を作る確定・右の欄の
+  // 保存・存続期間の編集と同じ 1 本を、全部の付け替えと作り替えの後に当てる。編集の前の記録を渡すので、
+  // 自動の塗り分けの色も元の上位領域の色のまま残らず結果地物の色に揃う。合体した年より前と、消える地物が
+  // 戻る年の記録は元の上位領域を指したままなので触らない。利用者が付けた名前・直した色の印のある側は守る。
+  histories = syncDirectDomainLooks(histories, [snapshot.resultFeatureId], root.histories, calendar);
 
   // 空になってどの年からも消えた上位領域・結んで消えた地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
   return withHistories(root, scrubReferencesToVanished(root.histories, histories));

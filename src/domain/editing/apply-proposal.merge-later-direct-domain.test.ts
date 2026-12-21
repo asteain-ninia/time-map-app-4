@@ -12,12 +12,19 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchorEntry, resolveAt } from '../anchor-series';
-import { createBasicAttributes } from '../attributes';
+import { createAnchorEntry, resolveAt, withEntrySnapshot } from '../anchor-series';
+import { createBasicAttributes, createColorInfo, withName, type ColorInfo } from '../attributes';
+import { createAnchorSnapshot } from '../anchor';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { parentExisting } from '../affiliation/decision';
 import { anchorOf, fid, leafTile } from '../deletion/fixtures';
-import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
+import {
+  FEATURE_KIND,
+  isDirectDomainLeaf,
+  withAttributes,
+  withDirectDomainNamedByUser,
+  type Feature,
+} from '../feature';
 import { createIdGeneratorState } from '../id-generator';
 import { MERGE_LATER_ANCHORS, parentNone, propertyNew, type MergeLaterAnchors } from '../merge/decision';
 import { COLOR, makeIdPorts } from '../merge/fixtures';
@@ -75,6 +82,7 @@ function merge(
   year: number,
   targets: readonly string[],
   laterAnchors: MergeLaterAnchors,
+  color: ColorInfo = COLOR,
 ): { readonly after: DomainProject; readonly resultId: string } {
   const { features, store } = effectiveStateAt(root, Y(year), CAL);
   const built = buildMergeProposal({
@@ -82,7 +90,7 @@ function merge(
     vertices: store,
     targetIds: targets.map(fid),
     parentDecision: parentNone,
-    propertyDecision: propertyNew({ attributes: createBasicAttributes('結んだ国', 0, 3000), color: COLOR }),
+    propertyDecision: propertyNew({ attributes: createBasicAttributes('結んだ国', 0, 3000), color }),
     ids: makeIdPorts(),
     reusable: createVertexReuseCheck(root.histories, Y(year), CAL),
     laterAnchors,
@@ -187,12 +195,64 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
     const dd = directDomainAt(moved, 1200, 'C');
     expect(dd).toBeDefined();
 
-    const { after, resultId } = merge(moved, 1200, ['C', 'D'], MERGE_LATER_ANCHORS.EndAtMerge);
+    const resultColor = createColorInfo(true, '#00f', '#0f0', '#000');
+    const { after, resultId } = merge(moved, 1200, ['C', 'D'], MERGE_LATER_ANCHORS.EndAtMerge, resultColor);
 
     for (const year of [1200, 2000]) {
       const kept = effectiveStateAt(after, Y(year), CAL).features.find((f) => f.id === dd!.id);
       expect(kept?.parentId === undefined ? undefined : String(kept.parentId)).toBe(resultId);
+      // B303: 移った直轄領の名前・色は、合体した年から結果地物に揃う（元の上位領域のまま残らない）。
+      expect(kept?.attributes.name).toBe('結んだ国 直轄領');
+      expect(kept?.color).toEqual(resultColor);
     }
+    // 合体した年より前は元の上位領域の直轄領のまま（遡って揃えない）。
+    const before = effectiveStateAt(after, Y(1100), CAL).features.find((f) => f.id === dd!.id);
+    expect(before?.parentId).toBe(fid('C'));
+    expect(before?.attributes.name).toBe('leaf-C 直轄領');
+    expect(problems(after)).toEqual([]);
+  });
+
+  it('利用者が名前を付けた直轄領は、合体で結果地物の下へ移っても名前を守る（色は揃う）', () => {
+    const moved = reparent(base(), 1000, ['E'], 'C');
+    const dd = directDomainAt(moved, 1200, 'C');
+    expect(dd).toBeDefined();
+    // 右の欄で名前を付けた形（印つき）を記録へ直接置く。
+    const named: DomainProject = {
+      ...moved,
+      histories: moved.histories.map((h) =>
+        h.featureId !== dd!.id
+          ? h
+          : {
+              featureId: h.featureId,
+              series: {
+                entries: h.series.entries.map((entry) =>
+                  withEntrySnapshot(
+                    entry,
+                    createAnchorSnapshot(
+                      entry.anchor.snapshot.features.map((f) =>
+                        f.id === dd!.id
+                          ? withDirectDomainNamedByUser(
+                              withAttributes(f, withName(f.attributes, '私の直轄領')),
+                              true,
+                            )
+                          : f,
+                      ),
+                      entry.anchor.snapshot.vertices,
+                    ),
+                  ),
+                ),
+              },
+            },
+      ),
+    };
+
+    const resultColor = createColorInfo(true, '#00f', '#0f0', '#000');
+    const { after, resultId } = merge(named, 1200, ['C', 'D'], MERGE_LATER_ANCHORS.EndAtMerge, resultColor);
+
+    const kept = effectiveStateAt(after, Y(1200), CAL).features.find((f) => f.id === dd!.id);
+    expect(kept?.parentId === undefined ? undefined : String(kept.parentId)).toBe(resultId);
+    expect(kept?.attributes.name).toBe('私の直轄領');
+    expect(kept?.color).toEqual(resultColor);
     expect(problems(after)).toEqual([]);
   });
 });
