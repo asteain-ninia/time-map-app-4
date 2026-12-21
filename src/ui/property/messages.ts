@@ -470,6 +470,8 @@ export const PROPERTY_STRINGS = {
   bulkKindCancel: 'やめる',
   bulkKindCommitting: '種別を付けています…',
   draftDiscardChangedContext: '確認を待つ間に編集の状況が変わったため、操作しませんでした。',
+  draftDiscardConfirmAlreadyOpen:
+    '入力中の内容を捨てるかどうかの確認が開いているため、操作しませんでした。先にその確認に答えてください。',
   bulkKindDone: (count: number, kindLabel: string): string =>
     kindLabel === ''
       ? `${String(count)} 件の種別を外しました。`

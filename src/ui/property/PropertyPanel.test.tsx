@@ -1625,6 +1625,47 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       expect(draftStatus.readChangeBlocker(fA)).toBeUndefined();
     });
 
+    it('B423: 削除の確認が先に開いている間は、開いている確認が断る理由になる', () => {
+      const { draftStatus } = mountWithStatus();
+      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
+      fireEvent.change(input, { target: { value: '打ちかけ' } });
+      const deletion = vi.fn(() => true);
+      const onApprovalBlocked = vi.fn();
+      const onBlockedByOpenConfirm = vi.fn();
+      act(() => {
+        expect(draftStatus.askBeforeChange(
+          fA, deletion, onApprovalBlocked, undefined, onBlockedByOpenConfirm,
+        )).toBe(true);
+      });
+      // 行の選択など、理由の手を持たない操作は先の確認の知らせで断られる。
+      const blocker = draftStatus.readChangeBlocker(fA);
+      expect(blocker).toBe(onBlockedByOpenConfirm);
+      blocker?.();
+      expect(onBlockedByOpenConfirm).toHaveBeenCalledTimes(1);
+      expect(onApprovalBlocked).not.toHaveBeenCalled();
+      // 錨を作る等の通常の操作も同じ理由で断られ、先の削除は残る。
+      const ordinary = vi.fn();
+      act(() => {
+        expect(draftStatus.askBeforeChange(fA, ordinary)).toBe(true);
+      });
+      expect(onBlockedByOpenConfirm).toHaveBeenCalledTimes(2);
+      expect(ordinary).not.toHaveBeenCalled();
+      expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+      // もう一度の削除は、自分の知らせで断られる。
+      const againBlocked = vi.fn();
+      const againOpen = vi.fn();
+      act(() => {
+        expect(draftStatus.askBeforeChange(
+          fA, vi.fn(), againBlocked, undefined, againOpen,
+        )).toBe(true);
+      });
+      expect(againOpen).toHaveBeenCalledTimes(1);
+      expect(againBlocked).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      expect(deletion).toHaveBeenCalledTimes(1);
+      expect(ordinary).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['ordinary-first', false],
       ['delete-first', false],

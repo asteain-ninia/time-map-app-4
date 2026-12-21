@@ -248,6 +248,8 @@ interface DraftOrigin {
   /** 記録を変える操作の途中で止めたとき、［入力中の内容を捨てる］のあとに続ける手（B156）。 */
   readonly then?: (() => boolean | void) | undefined;
   readonly onApprovalBlocked?: (() => void) | undefined;
+  /** この確認が開いている間に来た操作を断るときの知らせ（B423）。 */
+  readonly onBlockedByOpenConfirm?: (() => void) | undefined;
   /** 返事の時点で確認する。別の確認が開いているかの判定には使わない。 */
   readonly validateBeforeDiscard?: (() => boolean) | undefined;
 }
@@ -792,21 +794,33 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // この板で止める（B156）。手は毎描画で最新を指すので、預けるのは 1 回でよい。
   const askBeforeChangeRef = useRef<DraftChangeGuard>(() => false);
   const readChangeBlockerRef = useRef<DraftChangeBlocker>(() => undefined);
-  const changeBlocker = (incoming?: () => void): (() => void) | undefined =>
-    pendingDiscard === null ? undefined :
-      pendingDiscard.deselectApproval?.onBlocked ?? incoming ?? pendingDiscard.onApprovalBlocked;
+  // B423: 先に開いている確認に断られる操作へ、「状況が変わった」ではなく
+  // 確認が開いていることを理由として告げる。知らせの手は、来た操作・先の確認の順で引く。
+  const changeBlocker = (
+    incoming?: () => void,
+    incomingOpenConfirm?: () => void,
+  ): (() => void) | undefined => {
+    if (pendingDiscard === null) return undefined;
+    const cannotCohabit = pendingDiscard.deselectApproval !== undefined ||
+      pendingDiscard.onApprovalBlocked !== undefined || incoming !== undefined;
+    if (!cannotCohabit) return undefined;
+    return incomingOpenConfirm ?? pendingDiscard.onBlockedByOpenConfirm ??
+      pendingDiscard.deselectApproval?.onBlockedByOpenConfirm ??
+      pendingDiscard.deselectApproval?.onBlocked ?? incoming ??
+      pendingDiscard.onApprovalBlocked;
+  };
   readChangeBlockerRef.current = (featureId) =>
     dirty && featureId === targetFeatureId && seed.origin !== null ? changeBlocker() : undefined;
-  askBeforeChangeRef.current = (featureId, proceed, onApprovalBlocked, validateBeforeDiscard) => {
+  askBeforeChangeRef.current = (featureId, proceed, onApprovalBlocked, validateBeforeDiscard, onBlockedByOpenConfirm) => {
     if (!dirty || featureId !== targetFeatureId || seed.origin === null) return false;
-    const blocked = changeBlocker(onApprovalBlocked);
+    const blocked = changeBlocker(onApprovalBlocked, onBlockedByOpenConfirm);
     if (blocked !== undefined) {
       blocked();
       return true;
     }
     // 別の板がすでに出ているときは、その板への答えに操作を続けて預ける（黙って消さない）。
     if (pendingDiscard === null) {
-      setPendingDiscard({ ...seed.origin, then: proceed, onApprovalBlocked, validateBeforeDiscard });
+      setPendingDiscard({ ...seed.origin, then: proceed, onApprovalBlocked, validateBeforeDiscard, onBlockedByOpenConfirm });
     } else {
       const earlier = pendingDiscard.then;
       if (earlier === proceed) return true; // 一覧の選択は最後の要求だけを再開する。
@@ -836,7 +850,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   askBeforeDeselectRef.current = (featureId, approval) => {
     if (!dirty || featureId !== targetFeatureId || seed.origin === null) return false;
     if (pendingDiscard !== null) {
-      approval.onBlocked();
+      (approval.onBlockedByOpenConfirm ?? approval.onBlocked)();
       return true;
     }
     setPendingDiscard({

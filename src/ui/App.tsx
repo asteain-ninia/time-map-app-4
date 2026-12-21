@@ -19,7 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { readProjectDrawing } from './shell/project-drawing';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
-import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, planDrawingApproval, type HeldDrawingTarget } from './shell/draft-selection';
+import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingDiscardedWhileWaiting, drawingReplacedWhileWaiting, planDrawingApproval, type HeldDrawingTarget } from './shell/draft-selection';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
@@ -1878,6 +1878,8 @@ export function App(): JSX.Element {
             owner, commit,
             deleteApproval?.validateCommit === undefined ? undefined : onChanged,
             deleteApproval?.validateBeforeDiscard,
+            deleteApproval?.validateCommit === undefined ? undefined :
+              () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen),
           )) {
             closeBeforeAsking?.();
             return;
@@ -1924,9 +1926,18 @@ export function App(): JSX.Element {
         onChanged,
         strictValidate: () => {
           const live = store.getState();
-          if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return false;
-          if (readProjectDrawing(store) !== drawing || propertyDraftStatus.readReplacementDraft() !== draft ||
-              endHereDrawingTarget.current?.id !== held?.id || endHereDrawingTarget.current?.tool !== held?.tool) {
+          const nowDrawing = readProjectDrawing(store);
+          // B423: 確認の間に描きかけを自分で捨てただけなら削除を進める。道具を
+          // 持ち替えて捨てた形も同じで、その場合は道具の同一性だけを外して比べる
+          // （書類・時点・記録・選択・素性の入力は今までどおり比べる）。
+          const discarded = drawingDiscardedWhileWaiting(drawing, nowDrawing);
+          if (!deferredIntentStillCurrent(before, live, {
+            kind: discarded ? 'property-command' : 'edit', calendar, onChanged,
+          })) return false;
+          if (drawingReplacedWhileWaiting(drawing, nowDrawing) ||
+              propertyDraftStatus.readReplacementDraft() !== draft ||
+              (!discarded && (endHereDrawingTarget.current?.id !== held?.id ||
+                endHereDrawingTarget.current?.tool !== held?.tool))) {
             onChanged();
             return false;
           }
@@ -2007,8 +2018,13 @@ export function App(): JSX.Element {
               commitFeatureDelete(featureId);
               return;
             }
-            if (!deferredIntentStillCurrent(before, store.getState(), { kind: 'edit', calendar, onChanged })) return;
-            if (readProjectDrawing(store) !== drawing || propertyDraftStatus.readReplacementDraft() !== draft) {
+            const nowDrawing = readProjectDrawing(store);
+            const discarded = drawingDiscardedWhileWaiting(drawing, nowDrawing);
+            if (!deferredIntentStillCurrent(before, store.getState(), {
+              kind: discarded ? 'property-command' : 'edit', calendar, onChanged,
+            })) return;
+            if (drawingReplacedWhileWaiting(drawing, nowDrawing) ||
+                propertyDraftStatus.readReplacementDraft() !== draft) {
               onChanged();
               return;
             }
@@ -2423,7 +2439,11 @@ export function App(): JSX.Element {
                 live.clearSelection();
                 return true;
               };
-              if (propertyDraftStatus.askBeforeDeselect(active, { proceed, onBlocked })) return;
+              if (propertyDraftStatus.askBeforeDeselect(active, {
+                proceed, onBlocked,
+                onBlockedByOpenConfirm: () =>
+                  statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen),
+              })) return;
             }
             s.clearSelection();
             return;

@@ -27,6 +27,7 @@ export type DraftChangeGuard = (
   proceed: () => boolean | void,
   onApprovalBlocked?: () => void,
   validateBeforeDiscard?: () => boolean,
+  onBlockedByOpenConfirm?: () => void,
 ) => boolean;
 export type DraftChangeBlocker = (featureId: FeatureId) => (() => void) | undefined;
 
@@ -34,6 +35,8 @@ export type DraftChangeBlocker = (featureId: FeatureId) => (() => void) | undefi
 export type DeselectApproval = {
   readonly proceed: () => boolean;
   readonly onBlocked: () => void;
+  /** 先に開いている確認に断られたときの知らせ（B423。状況が変わった理由とは分ける）。 */
+  readonly onBlockedByOpenConfirm?: (() => void) | undefined;
 };
 
 export class PropertyDraftStatusStore {

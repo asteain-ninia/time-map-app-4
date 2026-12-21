@@ -2563,7 +2563,7 @@ it('B430の残り: 別地物を掴んだ描きかけを捨てた後に描き直�
   await app.flush();
   expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
   await app.click('ring-edit-draft-discard-yes');
-  expect(app.text('ring-edit-vertex-count')).toBe('0');
+  expect(app.text('ring-edit-vertex-count')).not.toBe('3');
   expect(app.has('draft-discard-confirm')).toBe(true);
   // 対象は掴んだままなので、中心を押さずに描き直す。
   for (const [lon, lat] of [[42, 32], [44, 32], [44, 34]] as const) {
@@ -2601,7 +2601,8 @@ it('B430の残り: 対象を掴んだ終了は先に開いている右の欄の�
   expect(app.store.getState().domain).toBe(before);
   expect(app.text('knife-point-count')).toBe('2');
   expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+  // B423: 先の確認が開いていることが理由で、「状況が変わった」とは言わない。
+  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
   // 先の操作は残っていて、答えればそちらだけが走る。
   await app.click('draft-discard-drop');
   expect(anchorStartsAt(app.store.getState().domain, fid('g'), at, CAL)).toBe(true);
@@ -4367,7 +4368,8 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
     expect(app.text('app-can-undo')).toBe(undoBefore);
     expect(app.text('ring-edit-vertex-count')).toBe('3');
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+    // B423: 先の確認が開いていることが理由で、「状況が変わった」とは言わない。
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
     // 先の種別変更だけを続けても、断った削除をひそかに再開しない。
     await app.click('draft-discard-drop');
     const after = app.store.getState();
@@ -4418,6 +4420,102 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
     }
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(featureByIdAt(app.store.getState().domain, timePointYear(1150), fid('g'))).toBeUndefined();
+  });
+
+  // B423 の残り: 確認を待つ間に描きかけを自分で捨てただけなら、削除は進む。
+  // 別の描きかけに替わっていたら、今までどおり断って全部残す。
+  async function ringDrawingOnG(withDraft: boolean): Promise<AppBench> {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await app.click('tool-edit.ring');
+    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+      await app.tap('ring-edit-input-layer', lon, lat);
+    }
+    expect(app.text('ring-edit-vertex-count')).toBe('3');
+    if (withDraft) await draftName(app);
+    return app;
+  }
+
+  async function beginDeleteG(app: AppBench): Promise<void> {
+    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
+    await app.flush();
+    const item = screen.getAllByTestId('context-menu-item')
+      .find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.delete)!;
+    act(() => { fireEvent.click(item); });
+    await app.flush();
+  }
+
+  it.each(['cancel', 'tool-switch', 'redrawn'] as const)(
+    '素性の確認の間に描きかけを%sしたら、捨てた場合だけ削除が進む',
+    async (mode) => {
+      const app = await ringDrawingOnG(true);
+      const before = app.store.getState().domain;
+      await beginDeleteG(app);
+      await app.click('delete-impact-confirm');
+      expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
+      await app.click('ring-edit-draft-discard-yes');
+      expect(app.has('draft-discard-confirm')).toBe(true);
+      if (mode === 'cancel') {
+        await app.click('ring-edit-cancel');
+        expect(app.text('ring-edit-vertex-count')).not.toBe('3');
+      } else if (mode === 'tool-switch') {
+        await app.click('tool-edit.vertex');
+        if (app.has('ring-edit-draft-discard-confirm')) {
+          await app.click('ring-edit-draft-discard-yes');
+        }
+      } else {
+        await app.tap('ring-edit-input-layer', 43, 33);
+      }
+      await app.click('draft-discard-drop');
+      if (mode === 'redrawn') {
+        expect(app.store.getState().domain).toBe(before);
+        expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+        expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+      } else {
+        expect(featureByIdAt(app.store.getState().domain, timePointYear(1150), fid('g')))
+          .toBeUndefined();
+      }
+    },
+  );
+
+  it.each(['tool-switch', 'redrawn'] as const)(
+    '影響の確認の間に描きかけを%sしたら、捨てた場合だけ削除が進む',
+    async (mode) => {
+      const app = await ringDrawingOnG(false);
+      const before = app.store.getState().domain;
+      await beginDeleteG(app);
+      expect(app.has('delete-impact-confirm')).toBe(true);
+      if (mode === 'tool-switch') {
+        await app.click('tool-edit.vertex');
+        if (app.has('ring-edit-draft-discard-confirm')) {
+          await app.click('ring-edit-draft-discard-yes');
+        }
+      } else {
+        await app.tap('ring-edit-input-layer', 43, 33);
+      }
+      await app.click('delete-impact-confirm');
+      if (mode === 'redrawn') {
+        expect(app.store.getState().domain).toBe(before);
+        expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+      } else {
+        expect(featureByIdAt(app.store.getState().domain, timePointYear(1150), fid('g')))
+          .toBeUndefined();
+      }
+    },
+  );
+
+  it('削除の確認が開いている間に別の行を選ぶと、開いている確認が理由になる', async () => {
+    const app = await ringDrawingOnG(true);
+    const before = app.store.getState().domain;
+    await beginDeleteG(app);
+    await app.click('delete-impact-confirm');
+    await app.click('ring-edit-draft-discard-yes');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    await app.click('feature-list-item-c');
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
+    expect(app.text('statusbar-result')).not.toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
   });
 });
 

@@ -340,7 +340,8 @@ export function useEndHere({
                   if (!validateDrawing()) return false;
                   proceed();
                   return true;
-                }, onChanged);
+                }, onChanged, undefined,
+                () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen));
               }
               return propertyDraftStatus.askBeforeChange(draftOwner, proceed, undefined, validateDrawing);
             },
