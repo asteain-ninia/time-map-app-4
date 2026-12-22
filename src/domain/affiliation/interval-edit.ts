@@ -1021,6 +1021,28 @@ function extendDirectDomainWithin(
   return histories.map((h, k) => (k === index ? updated : h));
 }
 
+/**
+ * 一覧に載っている直轄領を、戻す区間 `target` のうち一覧に載っている年へ戻す（B355(9)）。
+ * 終わりを延ばした期間（B284）と、集約地物が再び載る区間（B355）の 2 か所が同じこの 1 本を通る。
+ * 呼び手の違いは `listed` の集め方だけ: B284 は延ばした期間に重なる錨の一覧の和集合を
+ * 延ばした期間全体に載せ、B355 はその年に効く一覧を年ごとに載せる。
+ */
+function restoreDirectDomains(
+  histories: readonly FeatureHistory[],
+  parentId: FeatureId,
+  listed: ReadonlyMap<FeatureId, readonly TimeInterval[]>,
+  target: readonly TimeInterval[],
+  calendar: Calendar,
+  backward = false,
+): readonly FeatureHistory[] {
+  let base = histories;
+  for (const [childId, intervals] of listed) {
+    const within = intersectIntervals(target, mergeIntervals(intervals, calendar), calendar);
+    base = extendDirectDomainWithin(base, childId, parentId, within, calendar, backward);
+  }
+  return base;
+}
+
 /** 終わりを外す・後ろへ延ばした期間で、元の上位領域の下へ戻した下位領域（5 回目の 1-1）。 */
 export interface RestoredChild {
   readonly featureId: FeatureId;
@@ -1266,9 +1288,13 @@ function coreEdit(
     // 区間は、F が末端地物として続く区間（{@link editFeatureInterval} の B74 の段）で、直轄領はそこには居ない。
     // `restored` には入れない（終わらせるときの `promoted` と同じく、直轄領は「最上位になる・戻る下位領域」に数えない）。
     const withChildren = intersectIntervals(extended, ownChildIntervals(base, featureId, calendar), calendar);
-    for (const childId of trace) {
-      base = extendDirectDomainWithin(base, childId, featureId, withChildren, calendar);
-    }
+    base = restoreDirectDomains(
+      base,
+      featureId,
+      new Map([...trace].map((childId) => [childId, extended] as const)),
+      withChildren,
+      calendar,
+    );
     // 延ばした錨の子の並びは終わらせる前のままなので、戻さなかった子（別の所へ移した子・居なくなった子）を
     // 外すために、自分の子の並びも揃える。
     if (trace.size > 0) parents.add(featureId);
@@ -1284,14 +1310,25 @@ function coreEdit(
   //   - 一覧は、再び載る区間の中だけ、下で実際の所属に揃える。接する記録が無くて戻せない直轄領と、その間に別の所へ移った・
   //     居なくなった下位領域が、ここで外れる。
   // 下位領域が 1 件も居ない区間へ集約地物の歴史の錨が広がる形は {@link editFeatureInterval} が断る。`gained` に入る区間
-  // （上の「延ばした期間」と、{@link editFeatureInterval} の B74 の段が扱う）はここでは扱わない。
+  // （上の「延ばした期間」と、{@link editFeatureInterval} の B74 の段が扱う）は原則ここでは扱わない。ただし
+  // **終わりのある形を無くした記録が縮む・消えて、その終わりの先まで集約地物の錨が効く形**（B355(8)）では、
+  // 再び載る区間の終わりに接して `gained` が続く。その先も同じ集約地物の続きなので、直轄領は接する
+  // `gained` の分まで戻す（戻さないと一覧は揃っても直轄領の土地が誰のものでもなくなる）。接していない
+  // `gained`（途切れの後の新しい期間）は、意図して終わらせた直轄領を復活させないため対象にしない。
   const reloaded = subtractIntervals(subtractIntervals(loadedAfter, loadedBefore, calendar), gained, calendar);
   const reloadedAsAggregate =
     reloaded.length === 0
       ? []
       : intersectIntervals(reloaded, aggregateIntervalsOf(run.series, featureId, calendar), calendar);
-  const reloadedWithChildren = intersectIntervals(reloadedAsAggregate, ownChildIntervals(base, featureId, calendar), calendar);
-  if (reloadedWithChildren.length > 0) {
+  const gainedAfterReloaded = gained.filter((g) =>
+    reloadedAsAggregate.some((r) => r.end !== null && compare(r.end, g.start, calendar) === 0),
+  );
+  const restoreTarget = intersectIntervals(
+    mergeIntervals([...reloadedAsAggregate, ...gainedAfterReloaded], calendar),
+    ownChildIntervals(base, featureId, calendar),
+    calendar,
+  );
+  if (intersectIntervals(restoreTarget, reloadedAsAggregate, calendar).length > 0) {
     const listed = new Map<FeatureId, TimeInterval[]>();
     run.series.entries.forEach((entry, i) => {
       const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
@@ -1304,10 +1341,7 @@ function coreEdit(
         else list.push({ start: entry.start, end });
       }
     });
-    for (const [childId, intervals] of listed) {
-      const within = intersectIntervals(reloadedWithChildren, mergeIntervals(intervals, calendar), calendar);
-      base = extendDirectDomainWithin(base, childId, featureId, within, calendar, true);
-    }
+    base = restoreDirectDomains(base, featureId, listed, restoreTarget, calendar, true);
   }
 
   // 開始年を親より前へ動かすなど、この編集で新たに親が居ない年を指す区間だけ所属を外す。
