@@ -21,12 +21,13 @@ import { idToString, type FeatureId, type VertexId } from '../domain/ids';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { existenceDiff, existingSliceAt } from '../domain/hierarchy/existence';
+import { buildForest, descendantIds, walkToRoot } from '../domain/hierarchy/forest';
 import { compare as compareTime, isWithin } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { getVertex, type Vertex } from '../domain/vertex';
 import type { TimeInterval } from '../domain/affiliation/interval-edit';
 import { type DomainRoot, calendar } from './consistency-context';
-import { featureByIdAt, liveExistenceIndex } from './live-lookup';
+import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
 
 /**
  * 確定が作った、共有頂点の座標の食い違い（確定で断る理由）。存続期間の編集（B131）と、
@@ -60,21 +61,20 @@ function citingFeature(snapshot: AnchorSnapshotOf, id: VertexId): Feature | unde
   return snapshot.features.find((f) => referencedVertexIds(f).includes(id)) ?? snapshot.features[0];
 }
 
-/** `at` の断面で `feature` が `ancestorId` の子孫か（親をたどる。輪があっても止まる）。 */
+/** `at` の断面で `feature` が `ancestorId` の子孫か（森の親のたどりを使う。輪があっても止まる）。 */
 function isDescendantAt(
   result: DomainRoot,
   at: TimePoint,
   feature: Feature,
   ancestorId: FeatureId,
 ): boolean {
-  const seen = new Set<FeatureId>([feature.id]);
-  let parentId = feature.parentId;
-  while (parentId !== undefined && !seen.has(parentId)) {
-    if (parentId === ancestorId) return true;
-    seen.add(parentId);
-    parentId = featureByIdAt(result, at, parentId)?.parentId;
-  }
-  return false;
+  if (feature.id === ancestorId) return false;
+  const forest = buildForest(featuresAt(result, at));
+  const walk = walkToRoot(forest, feature.id);
+  if (!walk.cyclic) return walk.chain.includes(ancestorId);
+  // 輪があるとき `walkToRoot` の答えは輪の中身だけで、輪へ入るまでの道に居た
+  // 上位領域が入らない。その形だけ、子孫の一覧で確かめる。
+  return walk.cycle.includes(ancestorId) || descendantIds(forest, ancestorId).includes(feature.id);
 }
 
 /** `at` に効いている `histories` の錨のうち、持ち主がその年に存在する（`existingOwners`）どれか 2 つが、`id` の頂点を別の座標で持っているか。 */
