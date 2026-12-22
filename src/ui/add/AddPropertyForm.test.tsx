@@ -19,7 +19,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { DECORATIVE_OPEN_END_YEAR } from '../../domain/attributes';
 
-import { AddDraftForm, AddPropertyForm } from './AddPropertyForm';
+import { ADD_TOOL_KIND } from '../../domain/add/index';
+
+import { AddDraftForm, AddPropertyForm, addPromptToFormProps } from './AddPropertyForm';
 import { AddDraftStore } from './add-draft-store';
 
 describe('AddPropertyForm（出たらすぐ名前を打ち始められる）', () => {
@@ -50,7 +52,10 @@ describe('AddPropertyForm（出たらすぐ名前を打ち始められる）', (
 // バグ狩り 2026-11-08-4 の 1-5: 設定の「新規面の自動配色を既定で有効にする」を外しても、新しい面は
 // 自動の配色のまま（色の既定が固定だった）。FR-109「新規面の自動配色既定値」。
 describe('AddPropertyForm（新規面の自動配色の既定を設定から読む。4 回目の 1-5）', () => {
-  function saveWith(autoColorDefault: (() => boolean) | undefined): boolean {
+  function saveWith(
+    autoColorDefault: (() => boolean) | undefined,
+    applyAutoColorDefault?: boolean,
+  ): boolean {
     const onSave = vi.fn();
     render(
       <AddPropertyForm
@@ -62,6 +67,7 @@ describe('AddPropertyForm（新規面の自動配色の既定を設定から読�
         onSave={onSave}
         onCancel={vi.fn()}
         {...(autoColorDefault !== undefined ? { autoColorDefault } : {})}
+        {...(applyAutoColorDefault !== undefined ? { applyAutoColorDefault } : {})}
       />,
     );
     screen.getByTestId('add-save').click();
@@ -80,6 +86,32 @@ describe('AddPropertyForm（新規面の自動配色の既定を設定から読�
 
   it('設定を渡されない器（従来）は自動配色を許可して生まれる', () => {
     expect(saveWith(undefined)).toBe(true);
+  });
+
+  // B182: 設定は新規「面」の既定。線・点は自動配色の対象ではないので、設定を
+  // 外しても「自動配色を許可」で生まれる（applyAutoColorDefault が偽の形）。
+  it('既定を効かせない新規地物（線・点）は、設定を外しても許可で生まれる', () => {
+    expect(saveWith(() => false, false)).toBe(true);
+  });
+
+  // 道具の種類から決まること。分割・穴あけの新しい片は面で、上位領域を聞かない
+  // 形（showParent が偽）でも設定が効く。
+  it('addPromptToFormProps は面だけに既定を効かせる', () => {
+    const prompt = (tool: (typeof ADD_TOOL_KIND)[keyof typeof ADD_TOOL_KIND], showParent?: boolean) =>
+      addPromptToFormProps({
+        tool,
+        parentCandidates: [],
+        defaultParentId: null,
+        currentYear: 1200,
+        ...(showParent !== undefined ? { showParent } : {}),
+        onChooseParent: vi.fn(),
+        onSave: vi.fn(),
+        onCancel: vi.fn(),
+      });
+    expect(prompt(ADD_TOOL_KIND.Face).applyAutoColorDefault).toBe(true);
+    expect(prompt(ADD_TOOL_KIND.Face, false).applyAutoColorDefault).toBe(true);
+    expect(prompt(ADD_TOOL_KIND.Line).applyAutoColorDefault).toBe(false);
+    expect(prompt(ADD_TOOL_KIND.Point).applyAutoColorDefault).toBe(false);
   });
 });
 

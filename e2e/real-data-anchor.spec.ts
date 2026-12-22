@@ -192,26 +192,40 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
         await expect(page.getByTestId('statusbar-result')).toContainText('名前の変更');
       }
 
-      // ② そのあと 1000 年で アアウェン州 を改名する。アアウェン州の歴史には後ろの錨が無いので、押す前の
-      //    文に後ろの年（2000 年・3000 年）は出ない。
+      // ② アアウェン州自身に、2000 年・3000 年へ「同じ姿のまま」の錨を作る（B300）。
+      //    後ろの錨が無いままだと、1000 年の改名がそのまま効くのは当然で、後ろの錨へ
+      //    引き継ぐ処理が壊れても通ってしまう。改名で作ると旧値と違う値を持つ錨になり
+      //    引き継ぎはそこで止まるのが正しいので、同じ姿のままの錨でなければならない。
       await selectFeatureByName(page, CHILD_NAME);
+      for (const year of [2000, 3000]) {
+        await jumpToYear(page, year);
+        await page.getByTestId('sidebar-tab-properties').click();
+        await page.getByTestId('create-anchor-here').click();
+        await expect(page.getByTestId('statusbar-result')).toContainText('この年に錨を作る記録');
+      }
+      await expect.poll(async () => anchorRowCount(page), { timeout: 10_000 }).toBe(3);
+
+      // ③ そのあと 1000 年で アアウェン州 を改名する。押す前の文に、後ろの錨
+      //    （2000 年・3000 年）へも同じ値を入れることが出る。
       await jumpToYear(page, 1000);
       await page.getByTestId('sidebar-tab-properties').click();
       await expect(nameInput).toHaveValue(CHILD_NAME);
       await nameInput.fill('北アアウェン州');
       const save = page.getByTestId('save-button');
-      await expect(save).toHaveText('1000年に錨を作って保存');
+      await expect(save).toContainText('1000年に錨を作って保存');
+      await expect(save).toContainText('2000年');
+      await expect(save).toContainText('3000年');
       await save.click();
       await expect(page.getByTestId('statusbar-result')).toContainText('名前の変更');
 
-      // ③ **2000 年でも 3000 年でも新しい名前**（旧版はここで旧名に戻っていた）。
+      // ④ **2000 年でも 3000 年でも新しい名前**（後ろの錨へ引き継がれた証拠。旧版はここで旧名に戻っていた）。
       for (const year of [2000, 3000]) {
         await jumpToYear(page, year);
         await page.getByTestId('sidebar-tab-properties').click();
         await expect(nameInput).toHaveValue('北アアウェン州');
       }
 
-      // ④ 1000 年より前は元のまま。兄弟の歴史も壊れていない。
+      // ⑤ 1000 年より前は元のまま。兄弟の歴史も壊れていない。
       await jumpToYear(page, 0);
       await page.getByTestId('sidebar-tab-properties').click();
       await expect(nameInput).toHaveValue(CHILD_NAME);

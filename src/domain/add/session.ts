@@ -73,6 +73,15 @@ export function parentSelectableFor(kind: AddToolKind): boolean {
 }
 
 /**
+ * **設定の「新規面の自動配色の既定」がその道具に効くか**（B182）。自動配色の対象は
+ * 面だけなので、線・点は設定を外しても「自動配色を許可」で生まれる。分割・穴あけの
+ * 新しい片は面なので効く（上位領域を聞かない形でも、道具の種類で決める）。
+ */
+export function autoColorDefaultAppliesFor(kind: AddToolKind): boolean {
+  return kind === ADD_TOOL_KIND.Face;
+}
+
+/**
  * The parent-selection draft for a face add (FR-77). Modeled as a discriminated
  * value so "no parent yet decided", "explicitly top-level (親なし)" and "a
  * chosen parent face" are three DISTINCT states (教訓 5.18): an unset selection

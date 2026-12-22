@@ -27,6 +27,7 @@ import {
   type ColorInfo,
 } from '../../domain/attributes';
 import {
+  autoColorDefaultAppliesFor,
   parentSelectableFor,
   type ParentCandidate,
 } from '../../domain/add/index';
@@ -86,6 +87,11 @@ export interface AddPropertyFormProps {
    * 使うため。
    */
   readonly autoColorDefault?: () => boolean;
+  /**
+   * 設定の既定をこの新規地物に効かせるか（B182）。線・点は自動配色の対象ではないので
+   * 偽にし、設定を外しても「自動配色を許可」で生まれる。省略時は効かせる（面）。
+   */
+  readonly applyAutoColorDefault?: boolean;
 }
 
 export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
@@ -136,7 +142,9 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     // 「500年 → 500年」と言って「続く」と食い違った（バグ狩り 2026-11-08-5 の 1-3）。
     const attributes: BasicAttributes = createBasicAttributes(name, currentYear, DECORATIVE_OPEN_END_YEAR);
     const trimmedKind = kindLabel.trim();
-    const color = defaultColorFor(props.autoColorDefault?.() ?? true);
+    const color = defaultColorFor(
+      props.applyAutoColorDefault === false ? true : (props.autoColorDefault?.() ?? true),
+    );
     const properties: NewFeatureProperties =
       trimmedKind === ''
         ? { attributes, color }
@@ -329,6 +337,9 @@ export function addPromptToFormProps(prompt: AddDraftPrompt): AddPropertyFormPro
     // **押し込む側が明示したときはそれに従う**（司令塔の決定 (5)）。ナイフの非継承側と
     // 穴あけの新地物は面だが、上位領域はドメインが元の地物から引き継ぐので聞かない。
     showParent: prompt.showParent ?? parentSelectableFor(prompt.tool),
+    // 自動配色の既定が効くかは道具の種類で決める（B182）。分割・穴あけの新しい片は
+    // 面なので、上位領域を聞かない形でも設定が効く。
+    applyAutoColorDefault: autoColorDefaultAppliesFor(prompt.tool),
     parentCandidates: prompt.parentCandidates,
     defaultParentId: prompt.defaultParentId,
     currentYear: prompt.currentYear,
