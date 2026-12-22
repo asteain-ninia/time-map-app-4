@@ -2029,7 +2029,8 @@ describe('B35: 文書の入れ替えと分断線', () => {
     act(() => { fireEvent.doubleClick(screen.getByTestId('feature-list-item-b')); });
     await app.flush();
     const input = () => screen.getByTestId('ledger-name-input-b') as HTMLInputElement;
-    act(() => { fireEvent.change(input(), { target: { value: '一覧で編集中' } }); });
+    const ledgerDraftText = '一覧で編集中';
+    act(() => { fireEvent.change(input(), { target: { value: ledgerDraftText } }); });
     await app.flush();
 
     await menu(app, COMMAND_ID.FileNew);
@@ -2037,13 +2038,13 @@ describe('B35: 文書の入れ替えと分断線', () => {
     await app.click('unsaved-cancel');
     // ［キャンセル］なら打ちかけは残り、焦点も欄へ戻る。
     expect(app.store.getState().domain).toBe(before);
-    expect(input().value).toBe('一覧で編集中');
+    expect(input().value).toBe(ledgerDraftText);
     expect(input()).toHaveFocus();
 
     await menu(app, COMMAND_ID.FileNew);
     await app.click('unsaved-discard');
     expect(app.store.getState().domain).not.toBe(before);
-    expect(screen.queryByDisplayValue('一覧で編集中')).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue(ledgerDraftText)).not.toBeInTheDocument();
     // 自分で捨てると答えた直後なので、文脈変化の理由文は出さない。
     expect(app.text('statusbar-result')).not.toContain(LEDGER_STRINGS.editDiscardedContextChanged);
   });
