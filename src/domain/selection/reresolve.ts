@@ -136,6 +136,19 @@ export interface ExistenceAtTime<T> {
    * 実装（省略）は「存在する」とみなす ―― 消えたかどうか分からないものを外さない。
    */
   featureExistsInAnyYear?(featureId: FeatureId): boolean;
+  /**
+   * 年の移動で、選んでいる頂点を同じ地物のリングの同じ位置の頂点へ選び直すための対応。
+   * 頂点を動かすと新しい番号になるので、動かした年をまたいで年を替えると、同じ角でも
+   * 番号が違い、そのままでは選択が外れる。`fromTime` の持ち主のリングで `vertexId` が
+   * 居る位置に、`toTime` の同じリングで居る頂点の番号を返す。対応が無ければ
+   * `undefined`（選択は外れる）。年の移動（{@link revalidateForTimeMove}）だけが読む。
+   */
+  vertexAtSameRingPosition?(
+    ownerFeatureId: FeatureId,
+    vertexId: VertexId,
+    fromTime: T,
+    toTime: T,
+  ): VertexId | undefined;
 }
 
 /**
@@ -156,8 +169,9 @@ export function revalidateForTimeMove<T>(
   state: SelectionState,
   time: T,
   existence: ExistenceAtTime<T>,
+  fromTime?: T,
 ): SelectionState {
-  return pruneVerticesAndTransientForTime(state, time, existence);
+  return pruneVerticesAndTransientForTime(state, time, existence, fromTime);
 }
 
 /**
@@ -215,6 +229,7 @@ function pruneVerticesAndTransientForTime<T>(
   state: SelectionState,
   time: T,
   existence: ExistenceAtTime<T>,
+  fromTime?: T,
 ): SelectionState {
   let next = state;
 
@@ -225,15 +240,28 @@ function pruneVerticesAndTransientForTime<T>(
     } else {
       const kept = new Set<VertexId>();
       for (const vid of next.vertexIds) {
-        if (existence.vertexExistsAt(owner, vid, time)) kept.add(vid);
+        // 年の移動では、同じリングの同じ位置の頂点で選び直す（動かした年を
+        // またぐと番号が変わるため）。対応先がその年に存在するときだけ替える。
+        const samePosition =
+          fromTime === undefined
+            ? undefined
+            : existence.vertexAtSameRingPosition?.(owner, vid, fromTime, time);
+        if (samePosition !== undefined && existence.vertexExistsAt(owner, samePosition, time)) {
+          kept.add(samePosition);
+        } else if (existence.vertexExistsAt(owner, vid, time)) {
+          kept.add(vid);
+        }
       }
-      // Rebuild ONLY when a vertex was actually dropped. `kept ⊆ vertexIds`, so an
-      // equal size means nothing was pruned — return `next` UNCHANGED (same reference)
-      // rather than allocating an identical set. This makes revalidateForTime IDEMPOTENT
-      // on a fully-present selection, so a reference-equality check by a caller (第10波
-      // #5: applyCommandResult only re-sets the selection when revalidation changed it)
-      // is exact and the common no-op path fires no redundant store notification / redraw.
-      if (kept.size !== next.vertexIds.size) {
+      // Rebuild ONLY when a vertex was actually dropped or renamed. An equal-size
+      // set of the same ids means nothing changed — return `next` UNCHANGED (same
+      // reference) rather than allocating an identical set. This makes
+      // revalidateForTime IDEMPOTENT on a fully-present selection, so a
+      // reference-equality check by a caller (第10波 #5: applyCommandResult only
+      // re-sets the selection when revalidation changed it) is exact and the common
+      // no-op path fires no redundant store notification / redraw.
+      const unchanged =
+        kept.size === next.vertexIds.size && [...kept].every((vid) => next.vertexIds.has(vid));
+      if (!unchanged) {
         next = withVertexSet(next, owner, kept);
       }
     }

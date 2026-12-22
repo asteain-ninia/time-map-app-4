@@ -492,15 +492,16 @@ function repointMovedInSnapshot(
   const repointed = features.map((f) => repointThroughRemap(f, renames));
   const cited = new Set<VertexId>();
   for (const f of repointed) for (const id of referencedVertexIds(f)) cited.add(id);
-  let store = vertices;
+  // 落とす旧番号が何千件あっても、頂点表の写しは 1 回だけ作る（1 件ごとに
+  // 写すと、大きな面を丸ごと動かす確定が頂点数の二乗で遅くなる）。
+  let byId: Map<VertexId, Vertex> | undefined;
   for (const from of renames.keys()) {
-    if (!cited.has(from) && getVertex(store, from) !== undefined) {
-      const byId = new Map(store.byId);
+    if (!cited.has(from) && vertices.byId.has(from)) {
+      byId ??= new Map(vertices.byId);
       byId.delete(from);
-      store = { byId };
     }
   }
-  return { features: repointed, vertices: store };
+  return { features: repointed, vertices: byId === undefined ? vertices : { byId } };
 }
 
 /** {@link applyMovedVerticesToHistories} の、飛ばす系列が無いときの添字。 */

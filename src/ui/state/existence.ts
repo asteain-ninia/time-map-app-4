@@ -46,6 +46,17 @@ export interface ExistenceResolver {
    * 読み取りで答える）。省略した実装は「存在する」とみなされ、編集のあとでも選択を外さない。
    */
   readonly featureExistsInAnyYear?: (featureId: FeatureId) => boolean;
+  /**
+   * 年の移動で選んでいる頂点を同じ地物のリングの同じ位置の頂点へ選び直す対応
+   * （`domain/selection/reresolve.ts` の `ExistenceAtTime.vertexAtSameRingPosition`）。
+   * 省略した実装は選び直さない（その年に存在しない頂点の選択は外れる）。
+   */
+  readonly vertexAtSameRingPosition?: (
+    ownerFeatureId: FeatureId,
+    vertexId: VertexId,
+    fromTime: TimePoint,
+    toTime: TimePoint,
+  ) => VertexId | undefined;
 }
 
 /**

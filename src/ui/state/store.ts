@@ -884,6 +884,9 @@ function existenceAtTime(
     ...(existence.featureExistsInAnyYear === undefined
       ? {}
       : { featureExistsInAnyYear: existence.featureExistsInAnyYear }),
+    ...(existence.vertexAtSameRingPosition === undefined
+      ? {}
+      : { vertexAtSameRingPosition: existence.vertexAtSameRingPosition }),
   };
 }
 
@@ -958,6 +961,7 @@ function deriveTimelineState(
     selection,
     clampedTime,
     existenceAtTime(existence),
+    currentTime,
   );
   // Display re-validation at the CLAMPED time (選択 heal の対称性, S4c): existence
   // pruning first (the anchor-level truth), then the display owner re-resolution —
@@ -1728,7 +1732,7 @@ export function createSessionStore<S>(
       // All shipped UI callers already clamp (useTimeline / bounded playback), so
       // this is a no-op on every live path; it only closes the asymmetry for a
       // future non-UI caller or a playback edge that overshoots a bound.
-      const { selection, timelineMin, timelineMax } = get();
+      const { selection, timelineMin, timelineMax, currentTime } = get();
       const clamped = clampToRange(time, timelineMin, timelineMax, calendar);
       // **打ちかけの下書きを守る関門**（B112）。洗い直しより前に見る ―― 差し止めた変更で
       // 選択が外れると、あとから取り返せない。同じ年への要求も通す: 板のあいだの行き先の差し替えは、
@@ -1743,6 +1747,7 @@ export function createSessionStore<S>(
         selection,
         clamped,
         existenceAtTime(existence),
+        currentTime,
       );
       // 選択 heal の対称性 (S4c, Codex [HIGH]): a TIME change also changes the display
       // resolution — e.g. at the new time the selection owner becomes an aggregate's

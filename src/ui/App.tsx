@@ -1705,6 +1705,10 @@ export function App(): JSX.Element {
       applyResolutions,
       pausedTool: false,
       anchorTime: proposal.anchorTime,
+      // 確定したら共有解除の吸着の抑えも付け替える（直接の確定と同じ）。
+      ...(proposal.snapshot.movedVertexRenames !== undefined
+        ? { movedVertexRenames: proposal.snapshot.movedVertexRenames }
+        : {}),
       ...(fid !== undefined
         ? {
             preference: {

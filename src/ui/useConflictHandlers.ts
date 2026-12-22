@@ -20,7 +20,7 @@ import { leafShapeAt } from './live-lookup';
 import type { NextTargetPreference } from '../domain/selection';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import type { TimePoint } from '../domain/time/time-point';
-import type { FeatureId } from '../domain/ids';
+import type { FeatureId, VertexId } from '../domain/ids';
 import type { DomainRoot } from './consistency-context';
 import type { RecordAddCommit, RecordCommit } from './commit-ports';
 import { createSessionStore } from './state/store';
@@ -83,6 +83,12 @@ export interface ConflictPending {
    * carry a surviving vertex set (the other tools only ever set `featureId`).
    */
   readonly preference?: NextTargetPreference;
+  /**
+   * 止まっていたのが頂点・地物の移動なら、動いた頂点の旧番号→新番号。確定したら
+   * 共有を外した直後の吸着の抑えも新しい番号へ付け替える（直接の確定と同じ。
+   * 付け替えないと、次の引きで元の相手へすぐ吸着し直す）。吸着で共有になった分は含めない。
+   */
+  readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId>;
   /**
    * The vertex-owner whose vertex selection MUST be cleared once THIS conflict
    * commits — set ONLY by a SURVIVE vertex-delete (bughunt5 HOLE-1). All selected
@@ -348,6 +354,12 @@ export function useConflictHandlers({
       const conflictAt = conflictState?.anchorTime ?? store.getState().currentTime;
       // 止まっていたのが **追加** なら、直接の確定と同じ入口を通す（上位領域を整えられなかったら言う）。
       const addedId = conflictState?.addedFeatureId;
+      // 共有解除の吸着の抑えも新しい番号へ付け替える（直接の確定と同じ順で、記録の前に）。
+      const movedRenames = conflictState?.movedVertexRenames;
+      if (result.status === PROCESS_STATUS.Committed && movedRenames !== undefined && movedRenames.size > 0) {
+        const s = store.getState();
+        s.getUnshareSuppression().rename(s, movedRenames);
+      }
       const topBefore = historyRef.current.undoStack.at(-1);
       let addNote: string | null = null;
       if (addedId !== undefined) {

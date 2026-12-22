@@ -340,6 +340,10 @@ export function useUndoRedoCommands({
       if (restoreRemovedSurveyLine()) return;
       // D1: これから取り消される操作の名前は、**取り消す前の** undo スタックの先頭にある。
       const undoneLabel = undoFrameLabelsRef.current.labelOf(historyRef.current.undoStack.at(-1));
+      // 取り消す操作が頂点を新しい番号へ付け替えていたら、逆向きの付け替えを
+      // 渡して選択を旧番号で保つ（渡さないと選択が外れ、やり直しても
+      // 選んでいた頂点の一部しか動かない）。
+      const preference = redoPreferenceRef.current.preferenceForNextUndo(historyRef.current);
       const step = historyUndo(historyRef.current);
       if (step.history === historyRef.current) return; // empty stack: no-op
       // bughunt (全 undo 後の dirty 解消): an undo recomputes projectDirty against the
@@ -348,7 +352,7 @@ export function useUndoRedoCommands({
       // still dirties through applyCommandResult (recordCommand) — that path is unchanged.
       // 設定の取り消しで表示年が丸まったら、下書きを捨てた文を言い直す（保存と同じ 1 本）。
       keepRangeClampNotice(() => {
-        applyHistoryStep(step, undefined);
+        applyHistoryStep(step, preference);
         statusMessageStore.success(RESULT_STRINGS.undone(undoneLabel));
       });
     };

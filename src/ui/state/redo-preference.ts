@@ -14,6 +14,7 @@
 // new edit, or trimmed past the undo limit) is garbage-collected with its entry.
 
 import type { Command, History } from '../../domain/command/index';
+import type { VertexId } from '../../domain/ids';
 import type { NextTargetPreference } from '../../domain/selection/index';
 
 /**
@@ -38,6 +39,15 @@ export interface RedoPreferenceRegistry<S> {
    * redo stack is empty (nothing to redo) or the command carried no preference.
    */
   preferenceForNextRedo(history: History<S>): CommitPreference | undefined;
+  /**
+   * 取り消しで渡す選択の付け替え。確定が頂点を新しい番号へ付け替えた
+   * （頂点の移動・吸着）操作を取り消すと、選んでいる頂点は新しい番号のままでは
+   * 存在しないので選択が外れ、同じ操作をやり直しても選んでいた頂点のうち
+   * 付け替わった分だけ動かなくなる。付け替えを逆向き（新しい番号→旧番号）に
+   * して渡し、選択を旧番号で保つ。付け替えの無い確定・取り消す操作が無いときは
+   * `undefined`。
+   */
+  preferenceForNextUndo(history: History<S>): CommitPreference | undefined;
 }
 
 /** Create a {@link RedoPreferenceRegistry} backed by a WeakMap. */
@@ -52,6 +62,17 @@ export function createRedoPreferenceRegistry<S>(): RedoPreferenceRegistry<S> {
       // that selection so we look up the preference for the exact same command.
       const command = history.redoStack[history.redoStack.length - 1];
       return command === undefined ? undefined : byCommand.get(command);
+    },
+    preferenceForNextUndo(history): CommitPreference | undefined {
+      // history.undo undoes the LAST element of undoStack (its top).
+      const command = history.undoStack[history.undoStack.length - 1];
+      const renames = command === undefined ? undefined : byCommand.get(command)?.vertexRenames;
+      if (renames === undefined || renames.size === 0) return undefined;
+      const inverse = new Map<VertexId, VertexId>();
+      for (const [from, to] of renames) {
+        if (!inverse.has(to)) inverse.set(to, from);
+      }
+      return { vertexRenames: inverse };
     },
   };
 }

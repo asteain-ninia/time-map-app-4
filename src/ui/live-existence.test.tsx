@@ -19,6 +19,8 @@ import { EDIT_MODE } from './state/session';
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import type { StoreApi } from 'zustand/vanilla';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
+import { applyEditProposal } from '../domain/editing/apply-proposal';
+import { getCalendar } from '../domain/time/calendar';
 import { createEditProposal } from '../domain/consistency/index';
 import { timePointYear } from '../domain/time/time-point';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
@@ -176,5 +178,46 @@ describe('session store wired with the live existence resolver (App.tsx wiring)'
     store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.Slider);
     expect(store.getState().selection.vertexIds.size).toBe(0);
     expect(store.getState().selection.vertexOwner).toBeNull();
+  });
+
+  it('動かした年をまたいで年を替えても、同じリングの同じ位置の頂点で選択を保つ', () => {
+    const a = squareLeaf('f-a', 'va', 0, 0);
+    let root = withLeaf(emptyProject(), a, 0);
+    // 1000 年に角 va-0 を新しい番号 va-0-moved で動かす（頂点不変化）。
+    const movedId = asVertexId('va-0-moved');
+    root = applyEditProposal(
+      root,
+      createEditProposal(a.feature.id, timePointYear(1000), {
+        feature: a.feature,
+        vertices: [createVertex(movedId, { lon: 0, lat: 10 })],
+        movedVertexRenames: new Map([[a.vertices[0]!.id, movedId]]),
+      }),
+      getCalendar('gregorian'),
+    );
+
+    const ref: { store: StoreApi<SessionStore<DomainRoot>> | null } = { store: null };
+    const store = createSessionStore<DomainRoot>({
+      initialDomain: root,
+      existence: createLiveExistenceResolver(() => ref.store!.getState().domain),
+      initial: {
+        currentTime: timePointYear(1000),
+        mode: EDIT_MODE.Edit,
+        activeTool: TOOL_ID.EditVertex,
+      },
+    });
+    ref.store = store;
+    store.getState().replaceVertexSelection(a.feature.id, [movedId, a.vertices[1]!.id]);
+    expect(store.getState().selection.vertexIds).toEqual(new Set([movedId, a.vertices[1]!.id]));
+
+    // 動かした年より古い年では、同じリングの同じ位置の旧番号で選んだままになる。
+    store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.Slider);
+    expect(store.getState().selection.vertexOwner).toBe(a.feature.id);
+    expect(store.getState().selection.vertexIds).toEqual(
+      new Set([a.vertices[0]!.id, a.vertices[1]!.id]),
+    );
+
+    // 戻れば新しい番号で選んだままになる。
+    store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.Slider);
+    expect(store.getState().selection.vertexIds).toEqual(new Set([movedId, a.vertices[1]!.id]));
   });
 });

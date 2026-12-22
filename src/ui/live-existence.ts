@@ -22,12 +22,30 @@
 
 import { existenceIntervals } from '../domain/hierarchy/existence';
 import type { DomainProject } from '../domain/persistence/index';
+import { FEATURE_KIND, type Feature } from '../domain/feature';
 import type { FeatureId, VertexId } from '../domain/ids';
 import type { TimePoint } from '../domain/time/time-point';
 import { hasVertex } from '../domain/vertex';
 
 import type { ExistenceResolver } from './state/existence';
-import { featureExistsAt, liveExistenceIndex, verticesAt } from './live-lookup';
+import { featureByIdAt, featureExistsAt, liveExistenceIndex, verticesAt } from './live-lookup';
+
+/**
+ * 地物の頂点の並び（リングごと。線は 1 本、点は 1 つ）。年の移動で同じ位置の
+ * 頂点を選び直すための読み取りで、リングは id で対応付ける。
+ */
+function vertexSequences(feature: Feature): readonly { key: string; ids: readonly VertexId[] }[] {
+  switch (feature.kind) {
+    case FEATURE_KIND.Leaf:
+      return feature.shape.rings.map((ring) => ({ key: ring.id, ids: ring.vertexIds }));
+    case FEATURE_KIND.Line:
+      return [{ key: 'line', ids: feature.vertexIds }];
+    case FEATURE_KIND.Point:
+      return [{ key: 'point', ids: [feature.vertexId] }];
+    case FEATURE_KIND.Aggregate:
+      return [];
+  }
+}
 
 /**
  * Build an {@link ExistenceResolver} bound to the live domain root. The `getRoot`
@@ -59,5 +77,28 @@ export function createLiveExistenceResolver(
     // （問 2 の段 Q2-2）。編集・取り消しのあとに 1 回だけ読む（年の移動では読まない）。
     featureExistsInAnyYear: (featureId: FeatureId): boolean =>
       existenceIntervals(liveExistenceIndex(getRoot()), featureId).length > 0,
+    // 年の移動で、選んでいる頂点を同じ地物のリングの同じ位置の頂点へ選び直す。
+    // 頂点を動かした年をまたぐと番号が変わるため、そのままでは選択が外れる。
+    // リングの頂点数が違う年では同じ位置とは言えないので選び直さない。
+    vertexAtSameRingPosition: (
+      ownerFeatureId: FeatureId,
+      vertexId: VertexId,
+      fromTime: TimePoint,
+      toTime: TimePoint,
+    ): VertexId | undefined => {
+      const root = getRoot();
+      const before = featureByIdAt(root, fromTime, ownerFeatureId);
+      const after = featureByIdAt(root, toTime, ownerFeatureId);
+      if (before === undefined || after === undefined) return undefined;
+      const afterByKey = new Map(vertexSequences(after).map((seq) => [seq.key, seq.ids]));
+      for (const seq of vertexSequences(before)) {
+        const index = seq.ids.indexOf(vertexId);
+        if (index < 0) continue;
+        const ids = afterByKey.get(seq.key);
+        if (ids === undefined || ids.length !== seq.ids.length) return undefined;
+        return ids[index];
+      }
+      return undefined;
+    },
   };
 }

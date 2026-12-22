@@ -15,7 +15,7 @@ import {
   defineCommandKind,
   createCommandResult,
 } from '../../domain/command/index';
-import { asFeatureId } from '../../domain/ids';
+import { asFeatureId, asVertexId } from '../../domain/ids';
 
 import { createRedoPreferenceRegistry } from './redo-preference';
 
@@ -71,5 +71,33 @@ describe('createRedoPreferenceRegistry', () => {
     history = historyUndo(history).history;
 
     expect(registry.preferenceForNextRedo(history)).toBeUndefined();
+  });
+
+  it('取り消しでは頂点の付け替えを逆向きにして渡す（選択が外れない）', () => {
+    const registry = createRedoPreferenceRegistry<D>();
+    const command = makeCommand('A');
+    const oldId = asVertexId('v-old');
+    const newId = asVertexId('v-new');
+    registry.remember(command, {
+      featureId: f('A'),
+      vertexRenames: new Map([[oldId, newId]]),
+    });
+
+    const history = historyExecute(createHistory<D>({ tag: 'd0' }), command).history;
+
+    // 取り消す操作が付け替えた頂点は、逆向き（新しい番号→旧番号）で選んだままにする。
+    expect(registry.preferenceForNextUndo(history)).toEqual({
+      vertexRenames: new Map([[newId, oldId]]),
+    });
+  });
+
+  it('付け替えの無い確定の取り消しでは何も渡さない', () => {
+    const registry = createRedoPreferenceRegistry<D>();
+    const command = makeCommand('A');
+    registry.remember(command, { featureId: f('A') });
+
+    const history = historyExecute(createHistory<D>({ tag: 'd0' }), command).history;
+
+    expect(registry.preferenceForNextUndo(history)).toBeUndefined();
   });
 });
