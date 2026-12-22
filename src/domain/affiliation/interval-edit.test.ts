@@ -49,6 +49,7 @@ import {
   subtractIntervals,
   syncAggregateChildIds,
   visibleRestoredChildren,
+  type TimeInterval,
 } from './interval-edit';
 
 const calendar = getCalendar('gregorian');
@@ -367,6 +368,73 @@ describe('syncAggregateChildIds — 子の並びを時刻ごとの所属に揃�
     expect(agg.series.entries.map((e) => e.start.year)).toEqual([1000, 1300]);
     expect(childIdsAt(synced, 'agg', 1200)).toEqual(['a', 'b']);
     expect(childIdsAt(synced, 'agg', 1300)).toEqual(['a']);
+  });
+
+  // B359: 確定の年（notBefore）より前の一覧は書かれたまま残す。確定の年をまたぐ錨は一覧揃え自身が
+  // 確定の年で割る（合体の手順 2 で割られていない上位領域の代わり）。
+  describe('notBefore — 確定の年より前の一覧は書かれたまま残す（B359）', () => {
+    /** U の錨ごとの [開始年, 書かれた一覧（並び・重複そのまま）]。 */
+    function writtenLists(histories: readonly FeatureHistory[]): [number, string[]][] {
+      const u = histories.find((h) => h.featureId === fid('U'))!;
+      return u.series.entries.map((e) => {
+        const f = e.anchor.snapshot.features.find((x) => x.id === fid('U'))!;
+        return [e.start.year, f.kind === 'aggregate' ? f.childIds.map(String) : []];
+      });
+    }
+
+    function unionWith(listed: readonly string[], end: number | null = null): readonly FeatureHistory[] {
+      const c = leafTile('C', 0, 0, 10, 10, 'U');
+      return [
+        { featureId: fid('U'), series: { entries: [entryOf('U', 1000, [aggregate('U', [...listed])], [], end)] } },
+        { featureId: fid('C'), series: { entries: [entryOf('C', 1000, [c.feature], c.vertices, end)] } },
+      ];
+    }
+
+    it('全部の子を揃える形・確定の年をまたぐ錨: 前の片は書かれたまま、後の片だけ揃える', () => {
+      const synced = syncAggregateChildIds(unionWith([]), [fid('U')], calendar, undefined, { notBefore: y(3200) });
+      expect(writtenLists(synced)).toEqual([
+        [1000, []],
+        [3200, ['C']],
+      ]);
+    });
+
+    it('一部の子だけ揃える形・確定の年をまたぐ錨: 前の片は書かれたまま、後の片に足りない子が付く', () => {
+      const v = leafTile('V', 0, 0, 10, 10, 'U');
+      const n = leafTile('N', 10, 0, 10, 10, 'U', [v]);
+      const histories: readonly FeatureHistory[] = [
+        { featureId: fid('U'), series: { entries: [entryOf('U', 1000, [aggregate('U', ['V'])], [])] } },
+        { featureId: fid('V'), series: { entries: [entryOf('V', 1000, [v.feature], v.vertices)] } },
+        { featureId: fid('N'), series: { entries: [entryOf('N', 1000, [n.feature], n.vertices)] } },
+      ];
+      const only = new Map([[fid('U'), new Map<FeatureId, readonly TimeInterval[] | null>([[fid('N'), null]])]]);
+      const synced = syncAggregateChildIds(histories, [fid('U')], calendar, only, { notBefore: y(3200) });
+      expect(writtenLists(synced)).toEqual([
+        [1000, ['V']],
+        [3200, ['V', 'N']],
+      ]);
+    });
+
+    it('整合した記録では錨が増えず、入力と同じ参照を返す', () => {
+      const base = unionWith(['C']);
+      expect(syncAggregateChildIds(base, [fid('U')], calendar, undefined, { notBefore: y(3200) })).toBe(base);
+    });
+
+    it('確定の年より前で終わる錨は触らない', () => {
+      const base = unionWith([], 3000);
+      const synced = syncAggregateChildIds(base, [fid('U')], calendar, undefined, { notBefore: y(3200) });
+      expect(synced).toBe(base);
+      expect(writtenLists(synced)).toEqual([[1000, []]]);
+    });
+
+    it('書かれた一覧の重複は、前の片では畳まない', () => {
+      const synced = syncAggregateChildIds(unionWith(['C', 'C']), [fid('U')], calendar, undefined, {
+        notBefore: y(3200),
+      });
+      expect(writtenLists(synced)).toEqual([
+        [1000, ['C', 'C']],
+        [3200, ['C']],
+      ]);
+    });
   });
 });
 

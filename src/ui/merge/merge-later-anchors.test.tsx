@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
-import { parentNone, type ParentDecision } from '../../domain/affiliation/decision';
+import { parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
@@ -795,5 +795,51 @@ describe('結合: 再審査の指摘（時間的飛び地を挟んで戻る結�
     expect(inconsistenciesOf(next)).toEqual([]);
     expect(presentAt(next, 3600, ['R', 'Q', 'X'])).toEqual(['R']);
     expect(childIdsAt(next, 'R', 3600)).toEqual(['S']);
+  });
+});
+
+describe('結合: 前から食い違いのある記録の一覧は、合体した年より前の年では揃え直さない（B359）', () => {
+  it('B359: 置き場の一覧の食い違いは、合体した年より前の年では直さない', () => {
+    const c = leafTile('C', 0, 40, 10, 10, 'U');
+    const root = project([
+      hist('U', [[1000, null, [aggregate('U', [])], []]]),
+      hist('C', [[1000, null, [c.feature], c.vertices]]),
+      hist('N', [[1000, null, [aggregate('N', ['P'])], []]]),
+      hist('P', [[1000, null, [p.feature], p.vertices]]),
+      hist('R', [[1000, null, [aggregate('R', ['S'])], []]]),
+      hist('S', [[1000, null, [s.feature], s.vertices]]),
+    ]);
+    expect(inconsistenciesOf(root)).not.toEqual([]);
+    expect(childIdsAt(root, 'U', 3100)).toEqual([]);
+    const next = commitMerge(root, 3200, ['N', 'R'], undefined, parentExisting(fid('U'))).state;
+    // 合体した年より前は書かれたまま。確定の年以後は全部の子を揃える。
+    expect(childIdsAt(next, 'U', 3100)).toEqual([]);
+    expect(childIdsAt(next, 'U', 3199)).toEqual([]);
+    expect(childIdsAt(next, 'U', 3200)).toEqual(['C', 'RES1']);
+    expect(parentAt(next, 3200, 'RES1')).toBe('U');
+    // 前の年の食い違いは残る（直していない）。
+    expect(inconsistenciesOf(next)).not.toEqual([]);
+  });
+
+  it('B359: 切った上位領域の上位領域の一覧の食い違いは、合体した年より前の年では直さない', () => {
+    // 連合 W の一覧に国 U が載っていない食い違い。3200 年に U のただ 1 つの下位領域 N を R と合体すると
+    // U は下位領域を全部失って切られ、W の一覧は U の出入りだけを全部の年で揃える相手になる。
+    const v = leafTile('V', 0, 40, 10, 10, 'W');
+    const root = project([
+      hist('W', [[1000, null, [aggregate('W', ['V'])], []]]),
+      hist('V', [[1000, null, [v.feature], v.vertices]]),
+      hist('U', [[1000, null, [aggregate('U', ['N'], 'W')], []]]),
+      hist('N', [[1000, null, [aggregate('N', ['P'], 'U')], []]]),
+      hist('P', [[1000, null, [p.feature], p.vertices]]),
+      hist('R', [[1000, null, [aggregate('R', ['S'])], []]]),
+      hist('S', [[1000, null, [s.feature], s.vertices]]),
+    ]);
+    expect(inconsistenciesOf(root)).not.toEqual([]);
+    expect(childIdsAt(root, 'W', 3100)).toEqual(['V']);
+    const next = mergeAt(root, 3200, ['N', 'R']);
+    expect(childIdsAt(next, 'W', 3100)).toEqual(['V']);
+    expect(childIdsAt(next, 'W', 3200)).toEqual(['V']);
+    expect(childIdsAt(next, 'RES1', 3200)).toEqual(['P', 'S']);
+    expect(inconsistenciesOf(next)).not.toEqual([]);
   });
 });

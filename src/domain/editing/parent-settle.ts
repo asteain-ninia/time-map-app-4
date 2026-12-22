@@ -222,8 +222,9 @@ export function settleParentsAfterVanish(
 
 /**
  * 上位領域の下位領域の一覧を揃える（結ぶの確定の手順 7 と、形を無くした地物の後始末 {@link settleParentsAfterVanish} が
- * 通す 1 本）。`whole` は全部の子・全部の年で揃える上位領域、`partial` は載せた子の出入りだけを（区間を添えれば、その
- * 区間の中でだけ）揃える上位領域（`syncAggregateChildIds` の `onlyChildren`）。揃えて一覧が変わらない上位領域は
+ * 通す 1 本）。`whole` は全部の子で揃える上位領域、`partial` は載せた子の出入りだけを（区間を添えれば、その
+ * 区間の中でだけ）揃える上位領域（`syncAggregateChildIds` の `onlyChildren`）。`options.notBefore` を渡すと、
+ * その年より前の一覧は書かれたまま残す（B359）。揃えて一覧が変わらない上位領域は
  * 書き換えない（同じ参照のまま）。上位領域の錨には上位領域だけが載る（記録の置き場は 1 通り。B58）ので、揃えて
  * 錨を割っても、ほかの地物の記録は写らない。純粋。
  */
@@ -232,8 +233,9 @@ export function syncChildIdsPartly(
   whole: Iterable<FeatureId>,
   partial: ReadonlyMap<FeatureId, ReadonlyMap<FeatureId, readonly TimeInterval[] | null>>,
   calendar: Calendar,
+  options?: { readonly notBefore?: TimePoint },
 ): readonly FeatureHistory[] {
   const touched = [...whole, ...partial.keys()];
   if (touched.length === 0) return histories;
-  return syncAggregateChildIdsInHistories(histories, touched, calendar, partial);
+  return syncAggregateChildIdsInHistories(histories, touched, calendar, partial, options);
 }

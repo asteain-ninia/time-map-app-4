@@ -281,7 +281,8 @@ export function applyMergeProposal(
   // 確定の年の前後を問わず外す。
 
   // 7. **子の並びを、年ごとの実際の所属に揃える**（B160・B244 と同じ形）。
-  // - 結果地物と新しく作る上位領域、結果地物の上位領域は、全部の年で揃える。結果地物は主体のうち最も遅い終わりまで
+  // - 結果地物と新しく作る上位領域、結果地物の上位領域は、確定の年以後、全部の子を揃える。確定の年より前の
+  //   一覧は書かれたまま残す（B359）。結果地物は主体のうち最も遅い終わりまで
   //   続く新しい系列なので、下位領域がそれより前に終わる・所属が変わる年からその下位領域を外す（B244）。
   // - 手順 0 で居ない区間を切った上位領域の、切った区間にその上位領域だったものは、**切った下位領域の出入りだけ**
   //   を揃える（居ない年の分を外し、戻る年の分を載せる）。切った上位領域自身の子の並びも、切った下位領域の分だけ。
@@ -343,7 +344,7 @@ export function applyMergeProposal(
       if (!partial.get(laterParentId)?.has(targetId)) syncChild(laterParentId, targetId, planned);
     }
   }
-  histories = syncChildIdsPartly(histories, resynced, partial, calendar);
+  histories = syncChildIdsPartly(histories, resynced, partial, calendar, { notBefore: anchorTime });
   // 7b. **下位領域が 1 つも居なくなった年から、結果地物（と新しく作った上位領域）は自動で消える**（B244。所属変更で
   // 新しく作った上位領域と同じ `endEmptiedTails`。結果地物の上位領域も、それで空になればその年から消える）。
   // 後の年に消える地物の下へ加わる下位領域も結果地物の下へ移る（手順 0c）ので、途中の年だけ下位領域が 1 つも居ない

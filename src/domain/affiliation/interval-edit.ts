@@ -339,13 +339,18 @@ function orderedLike(derived: readonly FeatureId[], declared: readonly FeatureId
  * 並びのまま残す。子ごとに区間を添えれば、その区間の中でだけ揃える（null は全部の年）。結ぶの確定が、居ない
  * 区間を切った上位領域の上位領域と、結ぶ対象の元の上位領域を揃えるときに使う（結ぶは結んだ地物の元の上位領域の
  * 後の記録を見ないので、全部の子・全部の年を揃えると、その記録から結んだ地物まで外してしまう）。
+ *
+ * `options.notBefore` を渡すと、その年より前の一覧は書かれたまま残す（確定と関係の無い前からの食い違いを
+ * 書き換えない。B359）。確定の年以後の揃えは今までどおりで、確定の年をまたぐ錨は確定の年で割れる。
  */
 export function syncAggregateChildIds(
   histories: readonly FeatureHistory[],
   aggregateIds: Iterable<FeatureId>,
   calendar: Calendar,
   onlyChildren?: ReadonlyMap<FeatureId, ReadonlyMap<FeatureId, readonly TimeInterval[] | null>>,
+  options?: { readonly notBefore?: TimePoint },
 ): readonly FeatureHistory[] {
+  const notBefore = options?.notBefore;
   let current = histories;
   let records: ExistenceIndex | undefined;
   for (const aggId of new Set<FeatureId>(aggregateIds)) {
@@ -355,6 +360,7 @@ export function syncAggregateChildIds(
     const only = onlyChildren?.get(aggId);
     /** 子 `c` を時刻 `t` に揃えるか（`onlyChildren` が無ければ全部の子を揃える）。 */
     const syncs = (c: FeatureId, t: TimePoint): boolean => {
+      if (notBefore !== undefined && compare(t, notBefore, calendar) < 0) return false;
       if (only === undefined) return true;
       if (!only.has(c)) return false;
       const within = only.get(c) ?? null;
@@ -377,6 +383,8 @@ export function syncAggregateChildIds(
         if (iv.end !== null) boundaries.push(iv.end);
       }
     }
+    // 確定の年でも割る（前の区間は書かれた一覧のまま、後の区間だけ揃える）。
+    if (notBefore !== undefined) boundaries.push(notBefore);
 
     const entries = history.series.entries;
     let changed = false;
@@ -388,8 +396,19 @@ export function syncAggregateChildIds(
         return;
       }
       const end = effectiveEnd(entries, i, calendar);
+      // 確定の年以前に終わる錨は触らない（前の年は錨の単位でも変わらない）。
+      if (notBefore !== undefined && end !== null && compare(end, notBefore, calendar) <= 0) {
+        rebuilt.push(entry);
+        return;
+      }
       const inside = boundaries
-        .filter((t) => compare(entry.start, t, calendar) < 0 && before(t, end, calendar))
+        .filter(
+          (t) =>
+            compare(entry.start, t, calendar) < 0 &&
+            before(t, end, calendar) &&
+            // 確定の年より前の境目で割っても前の区間は書かれた一覧のままなので、割らない。
+            (notBefore === undefined || compare(t, notBefore, calendar) >= 0),
+        )
         .sort((a, b) => compare(a, b, calendar));
       const times: TimePoint[] = [entry.start];
       for (const t of inside) {
@@ -398,16 +417,18 @@ export function syncAggregateChildIds(
         times.push(t);
       }
       // 区間ごとの実際の子（同じ並びが続く区間はつなぐ）。
-      const segments: { start: TimePoint; kids: readonly FeatureId[] }[] = [];
+      const segments: { start: TimePoint; kids: readonly FeatureId[]; written?: boolean }[] = [];
       for (const t of times) {
         const actual = childrenAt(children, t, calendar);
-        const kids =
-          only === undefined
+        const beforeNotBefore = notBefore !== undefined && compare(t, notBefore, calendar) < 0;
+        const kids = beforeNotBefore
+          ? self.childIds
+          : only === undefined
             ? actual
             : [...self.childIds.filter((c) => !syncs(c, t)), ...actual.filter((c) => syncs(c, t))];
         const last = segments[segments.length - 1];
         if (last !== undefined && sameIdSet(last.kids, kids)) continue;
-        segments.push({ start: t, kids });
+        segments.push({ start: t, kids, ...(beforeNotBefore ? { written: true } : {}) });
       }
       if (segments.length === 1 && sameIdSet(segments[0]!.kids, self.childIds)) {
         rebuilt.push(entry);
@@ -415,7 +436,8 @@ export function syncAggregateChildIds(
       }
       changed = true;
       segments.forEach((segment, k) => {
-        const childIds = orderedLike(segment.kids, self.childIds);
+        // 書かれたままの区間は並び替えを通さない（重複した id を畳んで黙って直さない）。
+        const childIds = segment.written === true ? [...segment.kids] : orderedLike(segment.kids, self.childIds);
         const snapshot: AnchorSnapshot = createAnchorSnapshot(
           entry.anchor.snapshot.features.map((f) =>
             f.id === aggId && f.kind === FEATURE_KIND.Aggregate ? withAggregateChildIds(f, childIds) : f,
