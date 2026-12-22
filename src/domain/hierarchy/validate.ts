@@ -311,6 +311,7 @@ export function checkAggregateShapes(
   // 地物ごとの面を 1 回の検査の間だけ覚える。集約地物の面は下位領域の面の和なので、覚えないと入れ子の祖先ごとに
   // 下の木を解決し直す。森と頂点表はこの間変わらないので、覚えた面は正しい。
   const areaCache = new Map<FeatureId, ShapeResolution>();
+  const signatures = memo === undefined ? undefined : createSignatureReader(forest, store, memo);
   for (const id of forest.orderedIds) {
     const childIds = directChildIds(forest, id);
     if (childIds.length === 0) continue; // not an aggregate (by result state).
@@ -320,9 +321,9 @@ export function checkAggregateShapes(
     if (memo === undefined) {
       verdict = aggregateShapeVerdict(forest, store, childIds, areaCache);
     } else {
-      const signature = childAreaSignature(forest, store, childIds);
+      const signature = signatures!.read(childIds);
       const remembered = memo.entries.get(id);
-      if (remembered !== undefined && sameSignature(remembered.signature, signature)) {
+      if (remembered !== undefined && signatures!.same(remembered.signature, signature)) {
         verdict = remembered.verdict;
         memo.hits += 1;
       } else {
@@ -335,6 +336,7 @@ export function checkAggregateShapes(
       out.push({ kind: HIERARCHY_VIOLATION.ShapeUnresolved, featureIds: [id] });
     }
   }
+  signatures?.finish();
   return out;
 }
 
@@ -366,19 +368,22 @@ function aggregateShapeVerdict(
 // 時刻が違っても、ほとんどの集約地物は下位領域の形が前の時刻と同じで、和を作り直しても答えは
 // 変わらない（名前を変えただけの錨でも時刻は 1 つ増える）。
 //
-// 集約地物 1 つの判定が読むのは、下位領域の並びと、各下位領域の面である。下位領域の面は、その下の
-// 木を並びの順にたどり、地物ごとの「自分の面」（`resolveOwnLeafArea`）を和にしたものなので、
-// たどった順の「自分の面」の座標と下位領域の数を 1 列に並べれば、判定の入力をすべて写せる。
-// この列が前と同じなら、前の判定を返す。座標の値で比べるので、形が同じで別のオブジェクトの錨
-// （名前だけ変えた錨、読み込み直した錨）でも当たる。
+// 集約地物 1 つの判定が読むのは、下位領域の並びと、各下位領域の面である。
+// B226: 前は下の木の座標を祖先ごとに平らな列に写した。同じ入力を自分の面と子の控えに分け、
+// 各地物の控えをその時刻に 1 回だけ作る。同じ値の子の控えを共有するので、深い入れ子でも座標を重ねて持たない。
 
-/** 判定の入力を写した列（数と目印だけ）。 */
-type AreaSignature = readonly (number | string)[];
+type OwnAreaSignature = readonly (number | string)[];
 
-/**
- * {@link checkAggregateShapes} の判定を、呼び出しをまたいで覚える入れ物。集約地物の id ごとに、
- * 最後に調べたときの入力の写しと判定を持つ。
- */
+interface AreaNode {
+  readonly own: OwnAreaSignature;
+  readonly children: readonly AreaNode[];
+}
+
+type AreaSignature =
+  | { readonly kind: 'tree'; readonly children: readonly AreaNode[] }
+  | { readonly kind: 'flat'; readonly values: OwnAreaSignature };
+
+/** 呼び出しをまたいで集約地物の判定と、直近の各地物の面の控えを持つ。 */
 export interface AggregateShapeMemo {
   /** 覚えから答えた回数（検査用）。 */
   hits: number;
@@ -386,11 +391,12 @@ export interface AggregateShapeMemo {
     FeatureId,
     { readonly signature: AreaSignature; readonly verdict: AggregateShapeVerdict }
   >;
+  readonly nodes: Map<FeatureId, AreaNode>;
 }
 
 /** 空の覚えを作る。使い回したい呼び出しの組（1 回の削除の判定など）ごとに 1 つ作る。 */
 export function createAggregateShapeMemo(): AggregateShapeMemo {
-  return { hits: 0, entries: new Map() };
+  return { hits: 0, entries: new Map(), nodes: new Map() };
 }
 
 const SIGNATURE_MARK = {
@@ -399,19 +405,139 @@ const SIGNATURE_MARK = {
   Revisit: 'revisit',
 } as const;
 
-/**
- * 下位領域の面の解決（`resolveFeatureArea`）が読むものを、下位領域の並びの順に 1 列に並べる。
- * 地物ごとに「自分の面」（片の数、輪ごとの点の数、座標）と直接の下位領域の数を書き、続けて
- * その下位領域を同じ形で書く。列が同じなら、木の形も、和に渡る面も同じである。
- */
-function childAreaSignature(
+/** 自分の面を値で写す（従来と同じ片・輪の境目、座標、失敗の印）。 */
+function appendOwnArea(out: (number | string)[], feature: Feature, store: VertexStore): void {
+  const own = resolveOwnLeafArea(feature, store);
+  if (own.status === 'failed') {
+    out.push(SIGNATURE_MARK.Failed);
+    return;
+  }
+  out.push(own.area.length);
+  for (const piece of own.area) {
+    out.push(piece.length);
+    for (const ring of piece) {
+      out.push(ring.length);
+      for (const point of ring) out.push(point.lon, point.lat);
+    }
+  }
+}
+
+function sameValues(a: OwnAreaSignature, b: OwnAreaSignature): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/** 森の親子が一対多に揃っているときだけ控えを木で共有する。壊れた手組みの森は従来の経路を保つ。 */
+function hasTreeChildren(forest: Forest): boolean {
+  const seen = new Set<FeatureId>();
+  for (const [parent, children] of forest.childrenOf) {
+    if (!forest.byId.has(parent)) return false;
+    for (const child of children) {
+      if (seen.has(child) || forest.byId.get(child)?.parentId !== parent) return false;
+      seen.add(child);
+    }
+  }
+  return true;
+}
+
+/** 値の同じ部分木を比べる。id やオブジェクトの同一性だけでは決めず、比べた組はこの時刻だけ使い回す。 */
+function createTreeComparison(): (a: readonly AreaNode[], b: readonly AreaNode[]) => boolean {
+  const pairs = new Map<AreaNode, Map<AreaNode, boolean>>();
+  const remember = (a: AreaNode, b: AreaNode, same: boolean): void => {
+    let row = pairs.get(a);
+    if (row === undefined) { row = new Map(); pairs.set(a, row); }
+    row.set(b, same);
+  };
+  const sameNode = (a: AreaNode, b: AreaNode): boolean => {
+    if (a === b) return true;
+    const stack = [{ a, b, child: 0, entered: false }];
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1]!;
+      if (!frame.entered) {
+        const prior = pairs.get(frame.a)?.get(frame.b);
+        if (frame.a === frame.b || prior === true) { stack.pop(); continue; }
+        if (prior === false || !sameValues(frame.a.own, frame.b.own) || frame.a.children.length !== frame.b.children.length) {
+          // この組が違えば、この探索で待っている祖先の組もすべて違う。
+          for (const ancestor of stack) remember(ancestor.a, ancestor.b, false);
+          return false;
+        }
+        frame.entered = true;
+      }
+      if (frame.child === frame.a.children.length) {
+        remember(frame.a, frame.b, true);
+        stack.pop();
+      } else {
+        const i = frame.child++;
+        stack.push({ a: frame.a.children[i]!, b: frame.b.children[i]!, child: 0, entered: false });
+      }
+    }
+    return true;
+  };
+  return (a, b) => a.length === b.length && a.every((node, i) => sameNode(node, b[i]!));
+}
+
+function createSignatureReader(forest: Forest, store: VertexStore, memo: AggregateShapeMemo) {
+  // 深い枝が無い森では、従来の平らな控えも各末端を1回ずつしか読まない。
+  // 5,000 件が1つの集約地物の下にある通常の負荷を、新たな木の控えで増やさない。
+  const nested = [...forest.childrenOf.values()].some((children) =>
+    children.some((child) => directChildIds(forest, child).length > 0));
+  const tree = nested && hasTreeChildren(forest);
+  const current = new Map<FeatureId, AreaNode>();
+  const sameChildren = createTreeComparison();
+  // checkAggregateShapes は輪に達する地物を飛ばす。正しい親子表なら、その子孫も輪にならない。
+  // 深い木にも再帰せず、下から 1 度ずつ作る。
+  const getNode = (id: FeatureId): AreaNode => {
+    const stack: { id: FeatureId; expanded: boolean }[] = [{ id, expanded: false }];
+    while (stack.length > 0) {
+      const frame = stack.pop()!;
+      if (current.has(frame.id)) continue;
+      const children = directChildIds(forest, frame.id);
+      if (!frame.expanded) {
+        stack.push({ id: frame.id, expanded: true });
+        for (let i = children.length - 1; i >= 0; i--) {
+          if (!current.has(children[i]!)) stack.push({ id: children[i]!, expanded: false });
+        }
+        continue;
+      }
+      const own: (number | string)[] = [];
+      const feature = forest.byId.get(frame.id);
+      if (feature === undefined) own.push(SIGNATURE_MARK.Missing);
+      else appendOwnArea(own, feature, store);
+      const below = children.map((child) => current.get(child)!);
+      const prior = memo.nodes.get(frame.id);
+      const node = prior !== undefined && sameValues(own, prior.own) && sameChildren(below, prior.children)
+        ? prior : { own, children: below };
+      current.set(frame.id, node);
+    }
+    return current.get(id)!;
+  };
+  return {
+    read(childIds: readonly FeatureId[]): AreaSignature {
+      if (!tree) return { kind: 'flat', values: flatChildAreaSignature(forest, store, childIds) };
+      return { kind: 'tree', children: childIds.map(getNode) };
+    },
+    same(a: AreaSignature, b: AreaSignature): boolean {
+      if (a.kind === 'tree' && b.kind === 'tree') return sameChildren(a.children, b.children);
+      return a.kind === 'flat' && b.kind === 'flat' && sameValues(a.values, b.values);
+    },
+    finish(): void {
+      memo.nodes.clear();
+      for (const [id, node] of current) memo.nodes.set(id, node);
+    },
+  };
+}
+
+/** 壊れた親子表では訪問済みの印を含める従来の平らな控えを使う。 */
+function flatChildAreaSignature(
   forest: Forest,
   store: VertexStore,
   childIds: readonly FeatureId[],
-): AreaSignature {
+): OwnAreaSignature {
   const out: (number | string)[] = [childIds.length];
   for (const childId of childIds) {
-    // 面の解決と同じく、下位領域 1 つごとに「もう通った地物」を覚える（輪になった親子で止まる）。
     const visited = new Set<FeatureId>([childId]);
     const stack: FeatureId[] = [childId];
     while (stack.length > 0) {
@@ -421,19 +547,7 @@ function childAreaSignature(
         out.push(SIGNATURE_MARK.Missing);
         continue;
       }
-      const own = resolveOwnLeafArea(feature, store);
-      if (own.status === 'failed') {
-        out.push(SIGNATURE_MARK.Failed);
-      } else {
-        out.push(own.area.length);
-        for (const piece of own.area) {
-          out.push(piece.length);
-          for (const ring of piece) {
-            out.push(ring.length);
-            for (const point of ring) out.push(point.lon, point.lat);
-          }
-        }
-      }
+      appendOwnArea(out, feature, store);
       const below = directChildIds(forest, id);
       out.push(below.length);
       for (let i = below.length - 1; i >= 0; i -= 1) {
@@ -448,14 +562,6 @@ function childAreaSignature(
     }
   }
   return out;
-}
-
-function sameSignature(a: AreaSignature, b: AreaSignature): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
 }
 
 /** Resolve every direct child's own derived area; undefined if any fails. */

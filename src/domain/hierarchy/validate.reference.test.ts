@@ -7,7 +7,7 @@
 // 文字列になることを見る。
 
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
@@ -333,4 +333,80 @@ describe('前の検査の結果を使い回しても、全部を調べ直した�
     // 1 回目の呼び出しでは left だけが覚えから、2 回目は両方が覚えから答える。
     expect(memo.hits).toBe(3);
   });
+});
+
+describe('B226: 深い入れ子で面の控えを重複して作らない', () => {
+  it('温めた覚えで、下の頂点の座標を祖先ごとに読み直さない', () => {
+    const depth = 100;
+    const points = Array.from({ length: 512 }, (_, i) => {
+      const angle = 2 * Math.PI * i / 512;
+      return c(10 + 5 * Math.cos(angle), 10 + 5 * Math.sin(angle));
+    });
+    const aggs = Array.from({ length: depth }, (_, i): AggSpec => i === 0
+      ? { id: 'p0' } : { id: `p${i}`, parent: `p${i-1}` });
+    const s = scene([{ id: 'leaf', parent: `p${depth-1}`, outer: points }], aggs, 'aggs-first');
+    const forest = buildForest(s.features);
+    const memo = createAggregateShapeMemo();
+    expect(checkAggregateShapes(forest, s.store, memo)).toEqual([]);
+    const read = vi.spyOn(s.store.byId, 'get');
+    try {
+      const hits = memo.hits;
+      expect(checkAggregateShapes(forest, s.store, memo)).toEqual([]);
+      expect(memo.hits - hits).toBe(depth);
+      // 祖先100段でも頂点512個は1度分しか読まない（時刻や機械速度に依存しない）。
+      expect(read.mock.calls.length).toBe(points.length);
+      // 覚えに残る座標の列も、祖先ごとの平らな写しではない。参照が同じ物は1度だけ数える。
+      const seen = new Set<object>();
+      const stack: unknown[] = [...memo.entries.values()].map((entry) => entry.signature);
+      let scalars = 0;
+      while (stack.length > 0) {
+        const value = stack.pop();
+        if (typeof value === 'number' || typeof value === 'string') { scalars++; continue; }
+        if (typeof value !== 'object' || value === null || seen.has(value)) continue;
+        seen.add(value);
+        stack.push(...Object.values(value));
+      }
+      expect(scalars).toBeLessThanOrEqual(points.length * 2 + depth * 4);
+    } finally {
+      read.mockRestore();
+    }
+  });
+  it('同じ面を別の id で組んでも木の値が同じなら当たり、違う座標・欠けた頂点は調べ直す', () => {
+    const aggs = [{ id: 'root' }, { id: 'nested', parent: 'root' }, { id: 'other' }];
+    const material = (id: string, lon: number, dropVertex = false) => scene([
+      { id, parent: 'nested', outer: box(lon, 0, lon + 10, 10), dropVertex },
+      { id: 'stable', parent: 'other', outer: box(30, 0, 40, 10) },
+    ], aggs);
+    const memo = createAggregateShapeMemo();
+    const check = (s: Scene) => {
+      const forest = buildForest(s.features);
+      expect(dump(checkAggregateShapes(forest, s.store, memo))).toBe(dump(naiveCheck(forest, s.store)));
+    };
+    check(material('a', 0));
+    expect(memo.hits).toBe(0);
+    check(material('b', 0));
+    expect(memo.hits).toBe(3);
+    check(material('b', 1));
+    expect(memo.hits).toBe(4);
+    check(material('b', 1, true));
+    expect(memo.hits).toBe(5);
+    check(material('b', 1));
+    expect(memo.hits).toBe(6);
+    check(material('b', 1));
+    expect(memo.hits).toBe(9);
+  });
+
+  it('手組みで子を重ねた森でも、従来どおりの検査結果・順序を保つ', () => {
+    const s = scene([{ id: 'a', parent: 'nested', outer: box(0, 0, 10, 10) }],
+      [{ id: 'root' }, { id: 'nested', parent: 'root' }]);
+    const source = buildForest(s.features);
+    const forest = { ...source, childrenOf: new Map(source.childrenOf) };
+    forest.childrenOf.set(asFeatureId('nested'), [asFeatureId('a'), asFeatureId('a')]);
+    const memo = createAggregateShapeMemo();
+    const expected = dump(checkAggregateShapes(forest, s.store));
+    expect(dump(checkAggregateShapes(forest, s.store, memo))).toBe(expected);
+    expect(dump(checkAggregateShapes(forest, s.store, memo))).toBe(expected);
+    expect(memo.hits).toBe(2);
+  });
+
 });
