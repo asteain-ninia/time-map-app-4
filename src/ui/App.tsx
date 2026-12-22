@@ -2362,20 +2362,27 @@ export function App(): JSX.Element {
           featureByIdAt(live.domain, live.currentTime, featureId) === undefined) { onChanged(); return false; }
       return true;
     };
+    // 道具の関門が介入せず同期で続いた場合は、捨てる確認が要らない形だったということ。
+    // そのときは承認が無いことを理由に断らない。
+    let synchronous = false;
     const askProperty = (_description?: string, discardApproved?: () => void): void => {
       if (!validate()) return;
+      const held = !synchronous;
       const commit = (): boolean => {
         if (!validate()) return false;
-        if (losesDrawing && discardApproved === undefined) { onChanged(); return false; }
+        if (losesDrawing && held && discardApproved === undefined) { onChanged(); return false; }
         discardApproved?.();
-        select(true);
+        select(losesDrawing);
         return true;
       };
       if (!propertyDraftStatus.askBeforeChange(dirtyFeature, commit, onChanged, undefined,
         () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen))) commit();
     };
-    if (losesDrawing) before.runAfterDraftSettled(askProperty, true, 'select', true);
-    else askProperty();
+    if (losesDrawing) {
+      synchronous = true;
+      before.runAfterDraftSettled(askProperty, true, 'select', true);
+      synchronous = false;
+    } else askProperty();
   }, [store, propertyDraftStatus, calendar, statusMessageStore, focusPropertyTab, armEditToolOn]);
 
   const onSelectMenuItem = useCallback(
