@@ -60,7 +60,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 import type { PaletteThemeId } from '../../domain/coloring';
 import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/feature';
 import { existenceIntervals } from '../../domain/hierarchy/existence';
-import type { AnchorId, FeatureId } from '../../domain/ids';
+import { stringTupleKey, type AnchorId, type FeatureId } from '../../domain/ids';
 import { ownerLookupFromMap, type VertexOwnerLookup } from '../../domain/selection';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare as compareNormalizedTime } from '../../domain/time/normalized';
@@ -264,7 +264,13 @@ function propertyEditorAnchorId(
 }
 
 function propertyEditorKey(featureId: FeatureId | null, anchorId: AnchorId | null, year: number): string {
-  return `${String(featureId ?? '')}|${String(anchorId ?? '')}|${String(year)}`;
+  // id は任意の文字列を許すので、区切りでつなぐと別の編集対象が同じ鍵になりうる（B308）。
+  // id が無い場合（null）と空文字の id も区別する。
+  return stringTupleKey([
+    featureId === null ? null : String(featureId),
+    anchorId === null ? null : String(anchorId),
+    year,
+  ]);
 }
 
 /** 下書きの種（作り直しの判定に使う）。 */

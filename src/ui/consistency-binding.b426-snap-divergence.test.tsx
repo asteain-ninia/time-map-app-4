@@ -192,6 +192,48 @@ describe('B426: 年の逆の順の吸着で生まれる共有頂点の食い違�
     expect(divergences(after)).toContain('vertex:p@2500');
   });
 
+  it('もとから食い違っている頂点が元の座標に戻る記録があるとき、それより前の年に動かしても戻った年の食い違いで断らない', () => {
+    // 2500 年に P と R で p の座標が食い違い、2600 年に P が元の座標に戻る記録（先読み審査 範囲2・
+    // 軽い指摘1）。2000 年に p を動かすと、直す前は引き継ぎが 2500 年で止まったまま再開せず、
+    // 2600 年の P だけ旧座標に残って新しい食い違いになり、その年を理由に断っていた。
+    const history = (
+      piece: ReturnType<typeof line>,
+      entries: ReadonlyArray<{ readonly year: number; readonly vertices: readonly Vertex[] }>,
+    ): FeatureHistory => ({
+      featureId: piece.feature.id,
+      series: {
+        entries: entries.map((e) =>
+          createAnchorEntry(
+            createAnchor(asAnchorId(`a-${String(piece.feature.id)}-${String(e.year)}`), {
+              features: [piece.feature],
+              vertices: createVertexStore(e.vertices),
+            }),
+            timePointYear(e.year),
+          ),
+        ),
+      },
+    });
+    const sharing = line('R', [['p', 10, 10], ['r', 40, 10], ['r1', 40, 0]]);
+    const root: DomainRoot = {
+      ...emptyRoot(),
+      histories: [
+        history(P, [
+          { year: 0, vertices: P.vertices },
+          {
+            year: 2500,
+            vertices: [createVertex(asVertexId('p0'), { lon: 0, lat: 0 }), createVertex(asVertexId('p'), { lon: 12, lat: 12 })],
+          },
+          { year: 2600, vertices: P.vertices },
+        ]),
+        history(sharing, [{ year: 0, vertices: sharing.vertices }]),
+      ],
+    };
+    expect(divergences(root)).toEqual(['vertex:p@2500']);
+    const after = moveAt(root, 'P', 2000, [createVertex(asVertexId('p'), { lon: 11, lat: 11 })]);
+    // もとからの食い違い（2500 年）は残るが、戻った 2600 年に新しい食い違いはできない。
+    expect(divergences(after)).toEqual(['vertex:p@2500']);
+  });
+
   it('後の年に動かしていない形では、同じ吸着の列がそのまま確定する', () => {
     let root = world();
     root = committed(snap(root, 'P', 2000, 'p', 'r')).state;

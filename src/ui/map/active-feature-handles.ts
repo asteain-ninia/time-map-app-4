@@ -51,7 +51,7 @@ import {
 import { createCoordinate } from '../../domain/coordinate';
 import { unwrapLonSequence } from '../../domain/geo/longitude';
 import { unwrapRingClosed } from '../../domain/geo/seam';
-import type { FeatureId, VertexId } from '../../domain/ids';
+import { stringTupleKey, type FeatureId, type VertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import {
   FEATURE_HIGHLIGHT,
@@ -222,7 +222,8 @@ function edgeAddNeighbourFeatures(
 ): readonly Feature[] {
   if (session.target.tool !== EDIT_TOOL.EdgeAdd) return [];
   const { featureId, startVertexId, endVertexId, newVertexId } = session.target;
-  const key = `${featureId}\0${startVertexId}\0${endVertexId}\0${newVertexId}`;
+  // id は任意の文字列を許すので、区切りでつなぐと別の組が同じ鍵になりうる（B308）。
+  const key = stringTupleKey([String(featureId), String(startVertexId), String(endVertexId), String(newVertexId)]);
   let byKey = edgeAddNeighbourCache.get(resolution);
   if (byKey === undefined) {
     byKey = new Map();

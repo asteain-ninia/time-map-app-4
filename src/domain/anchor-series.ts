@@ -442,6 +442,10 @@ export function effectiveEnd(
 // in nondecreasing order under this exact immutable calendar. Weak keys do not
 // retain old arrays reachable only through discarded undo frames. Never infer
 // order from the AnchorSeries type: the persistence checker reads raw series.
+// The proof is keyed by array identity, so a long array is frozen when first
+// read here: `entries` is already `readonly` in the type, and freezing makes
+// an in-place rewrite (which would silently stale the proof) throw instead
+// of returning an old answer.
 const ORDER_PROOF_MIN_ENTRIES = 128;
 const startOrders = new WeakMap<readonly AnchorEntry[], WeakMap<Calendar, boolean>>();
 interface StartOrderProof { ordered: boolean }
@@ -468,6 +472,7 @@ export function resolveAt(
   const entries = series.entries;
   const t = normalize(time, calendar);
   if (entries.length < ORDER_PROOF_MIN_ENTRIES) return effectiveEntry(entries, undefined, t, calendar);
+  if (!Object.isFrozen(entries)) Object.freeze(entries);
 
   let perCalendar = startOrders.get(entries);
   if (perCalendar === undefined) {
@@ -498,6 +503,8 @@ export function createSeriesResolver(
   const entries = series.entries;
   const starts = entries.map((e) => normalize(e.start, calendar));
   const ordered = entries.length >= ORDER_PROOF_MIN_ENTRIES && orderedStarts(starts);
+  // Same guard as resolveAt: the captured starts would stale if the array were rewritten in place.
+  if (entries.length >= ORDER_PROOF_MIN_ENTRIES && !Object.isFrozen(entries)) Object.freeze(entries);
   return (time) => effectiveEntry(entries, starts, time, calendar, ordered);
 }
 

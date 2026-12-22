@@ -348,6 +348,17 @@ describe('violationKey', () => {
     const b = { kind: RING_VIOLATION.HoleCrossesParent, ringId: asRingId('y'), relatedRingId: asRingId('x') };
     expect(violationKey(a)).not.toBe(violationKey(b));
   });
+
+  it('環の id に区切りの文字が入っても、別の組を同じ鍵にしない（B308 と同型）', () => {
+    const a = { kind: RING_VIOLATION.HoleCrossesParent, ringId: asRingId('x|y'), relatedRingId: asRingId('z') };
+    const b = { kind: RING_VIOLATION.HoleCrossesParent, ringId: asRingId('x'), relatedRingId: asRingId('y|z') };
+    expect(violationKey(a)).not.toBe(violationKey(b));
+    expect(looseViolationKey(a)).not.toBe(looseViolationKey(b));
+    // 相手の環が無い場合と、空文字の id の環も区別する。
+    const none = { kind: RING_VIOLATION.HoleCrossesParent, ringId: asRingId('x') };
+    const empty = { kind: RING_VIOLATION.HoleCrossesParent, ringId: asRingId('x'), relatedRingId: asRingId('') };
+    expect(violationKey(none)).not.toBe(violationKey(empty));
+  });
 });
 
 describe('editRejectionMessage', () => {

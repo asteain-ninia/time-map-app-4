@@ -32,6 +32,11 @@
 // 参照を外して同じ id を元の座標で引き直した面の後の年に旧座標が残り、引き続けている隣は新座標に
 // なって食い違った（GPT の審査が指摘し、普通の面の移動でも再現した）。
 //
+// 動いた区間が終わって旧座標に戻る記録があれば、**戻った年から引き継ぎを再開する**（先読み審査 範囲2・
+// 軽い指摘1）。再開しないと、戻った年の錨だけ旧座標に残り、隣は新座標のままなので、もとから食い違って
+// いた区間が終わった後の年に新しい食い違いができ、確定の関門がその年を理由に移動を断っていた。
+// 動いたまま戻らない頂点は今までどおり止まったままにする。
+//
 // つまり「意図しない巻き戻し」だけを消し、「本当に動かした記録」は 1 つも壊さない。
 // 書き換えた錨が何本あっても **1 回の操作＝1 つの取り消し単位**である（この module は
 // 系列を丸ごと作り替えて返すので、呼び出し側の 1 コマンドに収まる）。
@@ -44,7 +49,7 @@
 // 純粋（I/O・時計・乱数なし）。時刻比較は U02 の `compare` 1 本を通す（教訓 5.16）。
 
 import { createAnchorSnapshot } from '../anchor';
-import { withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { effectiveEnd, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { coordinatesEqual, type WorldCoordinate } from '../coordinate';
 import { samePointAcrossSeam } from '../geo/seam';
 import type { VertexId } from '../ids';
@@ -66,6 +71,11 @@ export interface MovedVertexCarry {
    * （{@link limitCarriesAcrossHistories} が決める）。無ければ履歴の中で動くまで進む。
    */
   readonly until?: TimePoint;
+  /**
+   * 動いた区間が終わり、どの履歴でも旧座標（か頂点の無い記録）に戻る年。あればこの年から
+   * 引き継ぎを再開する（{@link limitCarriesAcrossHistories} が決める）。
+   */
+  readonly resumeAt?: TimePoint;
 }
 
 /**
@@ -120,24 +130,34 @@ export function limitCarriesAcrossHistories(
 ): readonly MovedVertexCarry[] {
   if (carries.length === 0) return carries;
   const byId = new Map<VertexId, MovedVertexCarry>(carries.map((c) => [c.id, c]));
-  const until = new Map<VertexId, TimePoint>();
+  // 頂点ごとに、旧座標と別の点を持つ錨が効く区間（動いた区間）を集める。
+  const movedSpans = new Map<VertexId, { start: TimePoint; end: TimePoint | null }[]>();
   for (const series of allSeries) {
-    for (const entry of series.entries) {
-      if (compare(entry.start, baseTime, calendar) <= 0) continue;
+    series.entries.forEach((entry, i) => {
+      if (compare(entry.start, baseTime, calendar) <= 0) return;
       // 錨の頂点表と材料の小さいほうを回す（各系列 10 錨・材料 2,615 件で、回すだけで 1,800 万回になっていた）。
       forEachHeldVertex(entry.anchor.snapshot.vertices, byId, (carry, held) => {
         if (heldUnmoved(held.coordinate, carry.before)) return;
-        const known = until.get(carry.id);
-        if (known === undefined || compare(entry.start, known, calendar) < 0) {
-          until.set(carry.id, entry.start);
-        }
+        const spans = movedSpans.get(carry.id) ?? [];
+        spans.push({ start: entry.start, end: effectiveEnd(series.entries, i, calendar) });
+        movedSpans.set(carry.id, spans);
       });
-    }
+    });
   }
-  if (until.size === 0) return carries;
+  if (movedSpans.size === 0) return carries;
   return carries.map((carry) => {
-    const limit = until.get(carry.id);
-    return limit === undefined ? carry : { ...carry, until: limit };
+    const spans = movedSpans.get(carry.id);
+    if (spans === undefined) return carry;
+    spans.sort((a, b) => compare(a.start, b.start, calendar));
+    const until = spans[0]!.start;
+    // 最初の動いた区間が、重なる・続く区間と合わせて終わる年が再開の年。終わりが無ければ再開しない。
+    let resumeAt: TimePoint | null = spans[0]!.end;
+    for (const span of spans.slice(1)) {
+      if (resumeAt === null) break;
+      if (compare(span.start, resumeAt, calendar) > 0) break;
+      if (span.end === null || compare(span.end, resumeAt, calendar) > 0) resumeAt = span.end;
+    }
+    return resumeAt === null ? { ...carry, until } : { ...carry, until, resumeAt };
   });
 }
 
@@ -156,28 +176,35 @@ function walkVertexCarryForward(
   if (carries.length === 0) return;
   const carrying = new Map<VertexId, MovedVertexCarry>(carries.map((c) => [c.id, c]));
 
-  for (const entry of entries) {
+  entries.forEach((entry, i) => {
     // 「T より後ろ」だけ。T ちょうどの錨は移動そのものが書いている。
-    if (compare(entry.start, baseTime, calendar) <= 0) continue;
+    if (compare(entry.start, baseTime, calendar) <= 0) return;
     const applicable: MovedVertexCarry[] = [];
     // この錨が持っていない頂点は見ない。動いたわけではないので、後の錨へ進む。
     forEachHeldVertex(entry.anchor.snapshot.vertices, carrying, (carry, held) => {
-      // ほかの履歴でこの頂点が本当に動く年まで来た（錨は古い順なので、この先はどの錨でも同じ）。
+      if (!heldUnmoved(held.coordinate, carry.before)) {
+        // **ここでその頂点が本当に動いている。** 意図しない巻き戻しではなく記録された歴史
+        // なので、この錨は書き換えない。旧座標に戻る年があれば、その先で再開するので材料は残す。
+        if (carry.resumeAt === undefined) carrying.delete(carry.id);
+        return;
+      }
+      // ほかの履歴でこの頂点が本当に動く区間の中の錨は書き換えない。ただし、その区間が終わって
+      // 旧座標に戻る年まで効く錨は書き換える（戻った年から隣と座標が合う。区間の中では、もとから
+      // 食い違っていた座標が旧座標から新座標に変わるだけ）。
       if (carry.until !== undefined && compare(entry.start, carry.until, calendar) >= 0) {
-        carrying.delete(carry.id);
-        return;
+        if (carry.resumeAt === undefined) {
+          carrying.delete(carry.id);
+          return;
+        }
+        const end = effectiveEnd(entries, i, calendar);
+        if (compare(entry.start, carry.resumeAt, calendar) < 0 && end !== null && compare(end, carry.resumeAt, calendar) <= 0) {
+          return;
+        }
       }
-      if (heldUnmoved(held.coordinate, carry.before)) {
-        applicable.push(carry);
-        return;
-      }
-      // **ここでその頂点が本当に動いている。** 意図しない巻き戻しではなく記録された歴史
-      // なので、この頂点の引き継ぎはここで終わり。
-      carrying.delete(carry.id);
+      applicable.push(carry);
     });
     if (applicable.length > 0) visit(entry, applicable);
-    if (carrying.size === 0) return;
-  }
+  });
 }
 
 /**

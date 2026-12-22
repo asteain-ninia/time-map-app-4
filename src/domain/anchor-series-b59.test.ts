@@ -154,3 +154,18 @@ it('B59: 50000 starts are proven once, then one lookup reads logarithmically man
   expect(calls.normalizations).toBeLessThanOrEqual(1);
   expect(calls.comparisons).toBeLessThanOrEqual(20);
 });
+
+it('B59: 覚えた並びの列は凍り、その場で書き換えると古い答えでなくその場で止まる', () => {
+  const entries = Array.from({ length: 130 }, (_, i) => entry(i, y(i)));
+  const s = { entries };
+  same(resolveAt(s, y(100), cal), entries[100]);
+  expect(Object.isFrozen(entries)).toBe(true);
+  // 型では readonly だが、型を外して同じ配列を書き換える書き方があっても、覚えた並びが
+  // 古くなって誤った錨を返す前に止まる。
+  const mutable = entries as AnchorEntry[];
+  expect(() => mutable.push(entry(999, y(999)))).toThrow(TypeError);
+  expect(() => {
+    mutable[0] = entry(998, y(998));
+  }).toThrow(TypeError);
+  same(resolveAt(s, y(100), cal), entries[100]);
+});
