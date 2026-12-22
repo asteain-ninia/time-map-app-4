@@ -871,6 +871,15 @@ describe('すぐ前と中身が同じになった歴史の錨を消す（所有�
     expect(anchorsOf(after, 'P').map((a) => (a as unknown[]).slice(1))).toEqual([[1000, undefined], [1300, 1400]]);
   });
 
+  it('終わりのある国で州の開始年を後ろへ動かして戻すと、同じ中身の歴史の錨は残らず、国の終わりの年は変わらない（B370 の残り）', () => {
+    const whole = country();
+    const ended = commitInterval(whole, { featureId: fid('P'), anchorId: anchorIdOf(whole, 'P', 1000), op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: Y(1400) });
+    const moved = startAt(addPoly(ended, 'C', square(10, 10, 10), 1200, 'P'), 'C', 1200, 1300);
+    const back = startAt(moved, 'C', 1300, 1200);
+    expect(anchorsOf(back, 'P').map((a) => (a as unknown[]).slice(1))).toEqual([[1000, undefined], [1200, 1400]]);
+    expect(complaints(back)).toEqual([]);
+  });
+
   it('州の終わりを付けてから外すと、国に付いた終わりの年の歴史の錨も消える', () => {
     const root = withTwoProvinces();
     const setEnd = (r: DomainRoot, newEnd: ReturnType<typeof Y> | null): DomainRoot =>

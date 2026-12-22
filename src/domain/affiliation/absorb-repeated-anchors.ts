@@ -7,7 +7,8 @@
 // 消さないもの:
 //   - その編集で中身が変わっておらず、編集の前からすぐ前と同じ中身だった歴史の錨（［この年に錨を作る］を押した直後の錨など。
 //     編集の影響を受けていない年の記録）。
-//   - 存続期間の端: 始まりの錨、途切れの後の錨、編集の前からあって、その終わりの年から地物が居なくなる錨。
+//   - 存続期間の端: 始まりの錨、途切れの後の錨。その終わりの年から地物が居なくなる錨は、消すときに前の錨が終わりを
+//     引き継ぐので端とは数えない（終わりのある国で州の開始年を動かして戻す往復で、同じ中身の錨が残っていた。B370 の残り）。
 //
 // すぐ前の錨に「次の錨の始まりと同じ年」の明示の終わりがあっても、端とは数えない。終わりのある国の中に州を描くと、
 // アプリがその終わりを打つ（錨の挿入が、割った前の錨を縮める）ので、利用者が打ったものと記録から見分けられない。
@@ -118,14 +119,12 @@ export function absorbRepeatedAnchors(
   const was = anchorsBefore(before, ownerId, calendar);
   const out: AnchorEntry[] = [];
   let prevKey: string | undefined;
-  series.entries.forEach((entry, i) => {
+  series.entries.forEach((entry) => {
     const key = ownerKeyOf(entry, ownerId);
     const prev = out[out.length - 1];
-    const next = series.entries[i + 1];
     const own = was.get(entry.anchor.id);
     const untouchedRepeat = own !== undefined && own.repeated && own.key === key;
-    const endsExistence = own !== undefined && entry.end !== null && (next === undefined || !follows(entry, next, calendar));
-    if (prev !== undefined && key !== undefined && key === prevKey && follows(prev, entry, calendar) && !untouchedRepeat && !endsExistence) {
+    if (prev !== undefined && key !== undefined && key === prevKey && follows(prev, entry, calendar) && !untouchedRepeat) {
       out[out.length - 1] = { anchor: prev.anchor, start: prev.start, end: entry.end };
       return;
     }
