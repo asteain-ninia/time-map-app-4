@@ -19,7 +19,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { useModalKeydown, useModalRegistration } from '../a11y/index';
+import { useKeepFocusInModal, useModalKeydown, useModalRegistration } from '../a11y/index';
 import {
   CREATE_TERMINAL,
   destinationCandidateFeatures,
@@ -197,6 +197,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
 
   // Esc で閉じ、Tab は板の中を回る（背面へ抜けない）。ほかの 6 つの板と同じ共有の罠。
   const onKeyDown = useModalKeydown(dialogRef, onCancel);
+  // 焦点が画面の外（body）へ落ちたままにしない（範囲8・止める指摘）。
+  useKeepFocusInModal(dialogRef);
   useEffect(() => {
     dialogRef.current?.focus();
   }, []);
@@ -525,7 +527,13 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
         className="reparent-options-backdrop"
         data-testid="reparent-options-backdrop"
         aria-hidden="true"
-        onPointerDownCapture={(e) => e.stopPropagation()}
+        onPointerDownCapture={(e) => {
+          e.stopPropagation();
+          // 覆いを押すと焦点が body へ移り Escape が届かなくなるので、
+          // 焦点の移動を止めて画面へ戻す（範囲8・止める指摘）。
+          e.preventDefault();
+          dialogRef.current?.focus();
+        }}
         onClickCapture={(e) => e.stopPropagation()}
       />
       <div

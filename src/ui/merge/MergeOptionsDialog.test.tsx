@@ -450,6 +450,20 @@ describe('MergeOptionsDialog — 共有モーダル a11y (useModalKeydown, revie
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  // 範囲8・止める指摘（分ける道具と同じ形）: 覆いを押して焦点が body へ
+  // 移ると Escape が届かなかった。覆いを押したら焦点を画面へ戻す。
+  it('覆いを押すと焦点が画面へ戻り、Escape が効く', () => {
+    const onCancel = vi.fn();
+    renderDialog({ onCancel });
+    const dialog = screen.getByTestId('merge-options-dialog');
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.pointerDown(screen.getByTestId('merge-options-backdrop'));
+    expect(document.activeElement).toBe(dialog);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it('末尾フォーカスから Tab で先頭へ循環する (Tab-wrap, 背面へ抜けない)', () => {
     renderDialog();
     const dialog = screen.getByTestId('merge-options-dialog');

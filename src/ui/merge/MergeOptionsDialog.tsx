@@ -25,7 +25,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { useModalKeydown } from '../a11y/index';
+import { useKeepFocusInModal, useModalKeydown } from '../a11y/index';
 import {
   CREATE_TERMINAL,
   MERGE_LATER_ANCHORS,
@@ -145,6 +145,8 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   // Esc cancels and Tab / Shift+Tab cycle inside the dialog (背面へ抜けない) — the
   // shared trap (教訓 5.13 / 5.14), same as the other 5 modals.
   const onKeyDown = useModalKeydown(dialogRef, onCancel);
+  // 焦点が画面の外（body）へ落ちたままにしない（範囲8・止める指摘）。
+  useKeepFocusInModal(dialogRef);
 
   // Focus the dialog on mount so Esc / Tab are captured (教訓 5.14).
   useEffect(() => {
@@ -223,7 +225,13 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
         className="merge-options-backdrop"
         data-testid="merge-options-backdrop"
         aria-hidden="true"
-        onPointerDownCapture={(e) => e.stopPropagation()}
+        onPointerDownCapture={(e) => {
+          e.stopPropagation();
+          // 覆いを押すと焦点が body へ移り Escape が届かなくなるので、
+          // 焦点の移動を止めて画面へ戻す（範囲8・止める指摘）。
+          e.preventDefault();
+          dialogRef.current?.focus();
+        }}
         onClickCapture={(e) => e.stopPropagation()}
       />
       <div
