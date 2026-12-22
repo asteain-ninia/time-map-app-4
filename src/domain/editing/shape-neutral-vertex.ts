@@ -643,14 +643,22 @@ export function insertCollinearVertex(
   let trial = broken === REWRITE_BREAK.None ? everywhere : rewriteAccepted(baseInto);
   // B383: 領土リングを新しく壊す錨には入れず、残りの年は縫う（壊れる年は T 字が残る。
   // 外周に接する穴の辺にだけ切り口が入る形）。頂点が辺の線にちょうど乗る錨だけなら
-  // 形は変わらないので調べない。
+  // 形は変わらないので調べない。ただし操作年に効いている錨は外さない。外すと境が
+  // 揃わず重なりそのものが生まれ、穴のはみ出しを断る関門（B85）より先に競合解決の
+  // 板が出てしまう。操作年の分は両側へ入れて境を揃え、関門に断らせる。
+  const effectiveEntries = new Set<AnchorEntry>();
+  for (const history of aligned) {
+    history.series.entries.forEach((entry, e) => {
+      if (effectiveAt(history.series.entries, e, at, calendar)) effectiveEntries.add(entry);
+    });
+  }
   const ringRejected = new Set<AnchorEntry>();
   while (trial.changed && trial.bent.size > 0) {
     const ringBreaking = ringHierarchyBreakingEntries(aligned, trial.next, calendar);
     if (ringBreaking.size === 0) break;
     let grew = false;
     for (const entry of ringBreaking) {
-      if (!ringRejected.has(entry)) {
+      if (!effectiveEntries.has(entry) && !ringRejected.has(entry)) {
         ringRejected.add(entry);
         grew = true;
       }

@@ -42,7 +42,7 @@ import {
   type VertexRename,
 } from './shape-neutral-vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { breaksRingHierarchy, snapshotBreaksRingHierarchy } from './edge-insert-guards';
+import { snapshotBreaksRingHierarchy } from './edge-insert-guards';
 import { renameInSnapMarks, type SnapMark } from '../snap-mark';
 import { collectRawIds } from '../promotion/materialize-over-time';
 import { findHistoryContainingIn } from './containing-history';
@@ -621,10 +621,10 @@ function insertSeamsAtAnchor(
         anchorTime,
         calendar,
       );
-      // B383: 入れると領土リングを新しく壊す履歴には入れない（その年は T 字が残る）。
-      return candidate === history || !breaksRingHierarchy([history], [candidate], calendar)
-        ? candidate
-        : history;
+      // ここは操作年に効く錨への挿入なので、B383 の守りは掛けない。入れれば境が
+      // 揃って重なりは消え、穴のはみ出しは確定の関門（B85）が断る。守りを掛けると
+      // 重なりが残って競合解決の板が先に出てしまう。
+      return candidate;
     });
   }
   return [...result];

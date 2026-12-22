@@ -91,10 +91,12 @@ export function applyEdgeInsertToHistories(
   // 押した輪は既に a・新・b と並んでいて a–b の辺を持たないので、二重には入らない。
   // 印の 2 つの id は足した頂点 1 つの別名なので、どちらかを既に引く輪・線には入れない（同じ頂点を 2 度引かせない）。
   const holders: EdgeHolderOptions = { skipListsCitingMarks: true };
-  const withAddedVertex = (snap: AnchorSnapshot): AnchorSnapshot => {
+  const withAddedVertex = (snap: AnchorSnapshot, guardRingHierarchy: boolean): AnchorSnapshot => {
     const next = insertSeamsIntoSnapshot(snap, edge, seamIds, seams, takes, holders);
     // B383: 入れると領土リングを新しく壊す写しには入れない（その年は T 字が残る）。
-    return snapshotBreaksRingHierarchy(snap, next) ? snap : next;
+    // ただし操作年に効く写しは外さない。外すと境が揃わず重なりが生まれ、穴の
+    // はみ出しを断る関門より先に競合解決の板が出てしまう。
+    return guardRingHierarchy && snapshotBreaksRingHierarchy(snap, next) ? snap : next;
   };
 
   const inserted = aligned.map((history) => {
@@ -109,7 +111,7 @@ export function applyEdgeInsertToHistories(
         series,
         anchorTime,
         (effective): Anchor => {
-          const next = withAddedVertex(snapshotOrEmpty(effective));
+          const next = withAddedVertex(snapshotOrEmpty(effective), false);
           return anchorFor(next.features, next.vertices, history.featureId, anchorTime);
         },
         calendar,
@@ -120,7 +122,7 @@ export function applyEdgeInsertToHistories(
       series = carryIntoLaterAnchors(series, anchorTime, null, calendar, (snap) => {
         if (!mayHoldEdge(snap.vertices)) return null;
         if (!edgeEndsUnmoved(snap.vertices, insert.startVertexId, insert.endVertexId, endsAtT)) return null;
-        const next = withAddedVertex(snap);
+        const next = withAddedVertex(snap, true);
         return next === snap ? null : next;
       });
     }
