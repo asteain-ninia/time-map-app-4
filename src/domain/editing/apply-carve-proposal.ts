@@ -50,6 +50,7 @@ import { snapshotBreaksRingHierarchy } from './edge-insert-guards';
 import { renameInSnapMarks, type SnapMark } from '../snap-mark';
 import { collectRawIds } from '../promotion/materialize-over-time';
 import { findHistoryContainingIn } from './containing-history';
+import { featurePresence, insideAny } from '../affiliation/interval-edit';
 import {
   anchorFor,
   snapshotOrEmpty,
@@ -201,7 +202,7 @@ function applyCarve(
   // 競合の質問で決め、優先されなかった側がその年で削られる。
   // ただし、形同一の錨より前に元の地物が一度終わって居なくなる年があるなら（同日追記裁定:
   // 1000 年全域・1500 年終了・2000 年同じ形で再出現を 1200 年に分けた形）、新しくできた地物の
-  // 終わりは再出現の年ではなく、その終了年（1500 年）に合わせる。1500 年の錨があることが根拠で、
+  // 終わりは再出現の年ではなく、居なくなる年（1500 年）に合わせる。1500 年の錨があることが根拠で、空の錨で居なくなる形も同じで、
   // 新しくできた地物が元の地物の居ない年をまたいで続く形にはしない。形同一の錨が無ければ、
   // 終了年があっても新しくできた地物は終わらない（上の B77 の決まりのまま）。
   const identicalLaterEnd = ((): TimePoint | null => {
@@ -226,17 +227,17 @@ function applyCarve(
       }
     }
     if (identicalStart === null) return null;
-    // 形同一の錨より前に、元の地物が最初に終わって居なくなる年（次の錨の始まりより前の終わり）が
-    // あれば、新しくできた地物はその終了年で終わる（追記裁定）。分ける年より前の終わりと、
-    // 形同一の錨より後の終わりは数えない。
-    for (let i = 0; i + 1 < entries.length; i += 1) {
-      const end = entries[i]!.end;
-      if (end === null) continue;
-      if (compareTime(anchorTime, end, calendar) >= 0) continue;
-      if (compareTime(end, identicalStart, calendar) >= 0) continue;
-      if (compareTime(end, entries[i + 1]!.start, calendar) < 0) return end;
-    }
-    return identicalStart;
+    // 形同一の錨より前に元の地物が居なくなる年があれば、新しくできた地物はその年で終わる
+    // （追記裁定）。居なくなる形は、終わりを付ける形でも空の錨でも同じに数える（結合側の
+    // result-period と同じ featurePresence）。数えるのは自分の歴史だけ（ほかの歴史に残る
+    // 古い写しで不在が埋まらないように）。
+    const presentUntil =
+      featurePresence([found.history], snapshot.inheritorFeatureId, calendar).find((iv) =>
+        insideAny(anchorTime, [iv], calendar),
+      )?.end ?? null;
+    return presentUntil !== null && compareTime(presentUntil, identicalStart, calendar) < 0
+      ? presentUntil
+      : identicalStart;
   })();
   for (const nf of snapshot.newFeatures) {
     // Each new feature gets a FRESH single-feature history, so its snapshot store must

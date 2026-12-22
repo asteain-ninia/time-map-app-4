@@ -40,7 +40,7 @@ const leaf = (id: string, name: string, ids: readonly string[]): LeafFeature =>
 
 function history(
   id: string,
-  anchors: readonly (readonly [number, LeafFeature, readonly Vertex[], (number | null | undefined)?])[],
+  anchors: readonly (readonly [number, LeafFeature | null, readonly Vertex[], (number | null | undefined)?])[],
 ): FeatureHistory {
   return {
     featureId: asFeatureId(id),
@@ -49,7 +49,7 @@ function history(
         createAnchorEntry(
           createAnchor(
             asAnchorId(`${id}-${String(year)}`),
-            createAnchorSnapshot([feature], createVertexStore(vertices)),
+            createAnchorSnapshot(feature === null ? [] : [feature], createVertexStore(vertices)),
           ),
           timePointYear(year),
           end === undefined
@@ -82,12 +82,13 @@ const LATER: Record<string, readonly [LeafFeature, readonly Vertex[]]> = {
   ],
 };
 
-function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, splitYear = 1500) {
+function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, splitYear = 1500, emptyAt?: number) {
   const [later, laterVertices] = LATER[kind]!;
   const root: DomainRoot = {
     histories: [
       history('P', [
         [1000, leaf('P', 'P', RING), P_VERTICES, firstEnd],
+        ...(emptyAt === undefined ? [] : [[emptyAt, null, []] as const]),
         [2000, later, laterVertices],
       ]),
     ],
@@ -166,6 +167,19 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
   it('一度終わって同じ形でまた現れる面では、新しい片は再出現の年ではなく終了年で終わる（追記裁定）', () => {
     // 1000 年全域・1500 年終了・2000 年同じ形で再出現を 1200 年に分ける（所有者の例）。
     const { first, final, pieceId, present } = splitAt1500('identical', 'P', 1500, 1200);
+    expect(first.status).toBe(PROCESS_STATUS.Committed);
+    expect(final.status).toBe(PROCESS_STATUS.Committed);
+    expect(present(1200)).toEqual(['P', pieceId].sort());
+    expect(present(1499)).toEqual(['P', pieceId].sort());
+    expect(present(1500)).toEqual([]);
+    expect(present(1900)).toEqual([]);
+    expect(present(2000)).toEqual(['P']);
+  });
+
+  it('空の錨で居なくなって同じ形でまた現れる面でも、新しい片は空の錨の年で終わる（追記裁定）', () => {
+    // 1000 年全域・1500 年の空の錨で居なくなり・2000 年同じ形で再出現を 1200 年に分ける。
+    // 終わりを付けて居なくなる形と同じ記録の意味なので、新しい片も 1500 年で終わる。
+    const { first, final, pieceId, present } = splitAt1500('identical', 'P', undefined, 1200, 1500);
     expect(first.status).toBe(PROCESS_STATUS.Committed);
     expect(final.status).toBe(PROCESS_STATUS.Committed);
     expect(present(1200)).toEqual(['P', pieceId].sort());
