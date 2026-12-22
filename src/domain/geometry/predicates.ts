@@ -31,17 +31,42 @@ export const POINT_LOCATION = {
 
 export type PointLocation = (typeof POINT_LOCATION)[keyof typeof POINT_LOCATION];
 
+// B224: orient2d の展開の積は、座標が極小だと非正規化数まで小さくなって
+// 符号が 0 へ潰れることがある。尺度が大きく混ざる入力では、差の丸めと
+// 非正規化数の丸めが重なって符号が反転することもある（監査の反例:
+// a=(2^-1021-2^-1074, 3*2^-54)、b=(2^-1021, 3*2^-54+2^-105)、c=(0, 2^-106)
+// で本当の符号は負なのに orient2d は +2^-1074 を返す）。反転も潰れも、
+// 返る値が非正規化数の桁まで小さいときに限る（座標は createCoordinate で
+// 9e8 以下に限られ、相対誤差の分は orient2d の誤差境界が受け持つため、
+// 残る絶対誤差は非正規化数の桁だけ）。そこで |返り値| が 2^-1000 以上なら
+// そのまま使い、それ未満で極小の座標が混ざっていれば exactCrossingPoint と
+// 同じ整数の分解で符号を求め直す。通常の座標の経路には判定の費用を足さない。
+// 非ゼロの座標が全部 2^-350 以上なら、その格子は 2^-402 より細かくならず、
+// 差の積は 2^-804 の倍数で、非正規化数の境界 2^-1022 に余裕がある。
+// この境目は計算経路の選択で、「ほぼ一直線」の許容差ではない。
+const MIN_FAST_ORIENTATION_COORDINATE = 2 ** -350;
+function orientationNeedsExact(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate): boolean {
+  const t = MIN_FAST_ORIENTATION_COORDINATE;
+  return (a.lon !== 0 && Math.abs(a.lon) < t) || (a.lat !== 0 && Math.abs(a.lat) < t) ||
+    (b.lon !== 0 && Math.abs(b.lon) < t) || (b.lat !== 0 && Math.abs(b.lat) < t) ||
+    (c.lon !== 0 && Math.abs(c.lon) < t) || (c.lat !== 0 && Math.abs(c.lat) < t);
+}
+
 /**
- * 2D orientation of a→b→c: the SIGN of the cross product (b - a) × (c - a),
+ * 2D orientation of a→b→c: the SIGN of the determinant, using the
+ * `orient2d` convention (opposite to (b - a) × (c - a)),
  * computed with `robust-predicates`' adaptive `orient2d`. The naive float
  * expression `(bx-ax)(cy-ay) - (by-ay)(cx-ax)` is NOT sign-exact: for a point
  * that lies on the line through a,b the residual can be a tiny non-zero float
  * (e.g. ~1e-18) AND its sign flips when a,b are swapped, which makes every
- * predicate built on it (`pointOnSegment`, `segmentsIntersect`, self-intersection,
+ * predicate built on it (boundary tests, `segmentsIntersect`, self-intersection,
  * hole containment) orientation-dependent and wrong on collinear grid points
- * (Codex反例: 点 (.2,.4) on (.1,.1)-(.3,.7)). orient2d returns a value whose
- * SIGN is exact and orientation-symmetric, so collinearity is detected as exactly
- * 0 regardless of vertex order. A fixed epsilon would be coordinate-scale
+ * (Codex反例: 点 (.2,.4) on (.1,.1)-(.3,.7)). Within the normal coordinate
+ * range orient2d returns an exact, orientation-symmetric sign. B224: for very
+ * small binary64 inputs the sign can collapse to 0 or flip, so a very small
+ * result with a very small coordinate is recomputed with exact dyadic arithmetic (see
+ * MIN_FAST_ORIENTATION_COORDINATE). Collinearity is then exactly zero regardless of vertex
+ * order. A fixed epsilon would be coordinate-scale
  * dependent and is therefore deliberately NOT used (单一真实源: one robust sign
  * shared by every predicate below).
  *
@@ -50,14 +75,19 @@ export type PointLocation = (typeof POINT_LOCATION)[keyof typeof POINT_LOCATION]
  * 使ってはいけない。交点は {@link exactCrossingPoint} が厳密に求める。）
  */
 function cross(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate): number {
-  return orient2d(a.lon, a.lat, b.lon, b.lat, c.lon, c.lat);
+  const fast = orient2d(a.lon, a.lat, b.lon, b.lat, c.lon, c.lat);
+  return Math.abs(fast) >= 2 ** -1000 ? fast : crossSmall(a, b, c, fast);
 }
 
-/** True iff point p lies on the closed segment [a, b] (collinear and within). */
-function pointOnSegment(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): boolean {
-  if (cross(a, b, p) !== 0) return false;
-  // Collinear: p is on the segment iff it is within the bounding box of [a, b].
-  return onSegmentBox(p, a, b);
+/** orient2d の返り値が極小のときの分。極小の座標が無ければ返り値のまま。 */
+function crossSmall(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate, fast: number): number {
+  if (!orientationNeedsExact(a, b, c)) return fast;
+  const { scaled } = scaleDyadic([a.lon, a.lat, b.lon, b.lat, c.lon, c.lat]);
+  const [ax, ay, bx, by, cx, cy] = scaled as [bigint, bigint, bigint, bigint, bigint, bigint];
+  // orient2d の符号の向きに合わせる。行列式を number へ戻すと、非正規化数に
+  // なって符号がまた消えるため、整数のまま符号だけを返す。
+  const det = (ay - cy) * (bx - cx) - (ax - cx) * (by - cy);
+  return det < 0n ? -1 : det > 0n ? 1 : 0;
 }
 
 /**
@@ -77,14 +107,22 @@ function locateInRing(point: WorldCoordinate, ring: GeoRing): PointLocation {
     const a = ring[i];
     const b = ring[j];
     if (a === undefined || b === undefined) continue;
-    if (pointOnSegment(point, a, b)) {
+    const side = cross(a, b, point);
+    if (side === 0 && onSegmentBox(point, a, b)) {
       return POINT_LOCATION.Boundary;
     }
     // Standard crossing test on the latitude axis; strict-below avoids double-
     // counting a vertex that the ray passes exactly through.
+    // B224: 極小の座標では割り算の前の積も潰れるので、辺が点の緯度をまたぐ
+    // ときだけ、上の符号そのもので決める（交点の経度 - 点の経度は
+    // -D / (b.lat - a.lat) で、D は orient2d の行列式）。通常の座標の式と
+    // その丸め（B163 の短い 2 周目の引きずり）は今までどおりにする。
+    const straddles = a.lat > point.lat !== b.lat > point.lat;
     const intersects =
-      a.lat > point.lat !== b.lat > point.lat &&
-      point.lon < ((b.lon - a.lon) * (point.lat - a.lat)) / (b.lat - a.lat) + a.lon;
+      straddles &&
+      (orientationNeedsExact(a, b, point)
+        ? (b.lat > a.lat ? side < 0 : side > 0)
+        : point.lon < ((b.lon - a.lon) * (point.lat - a.lat)) / (b.lat - a.lat) + a.lon);
     if (intersects) inside = !inside;
   }
   return inside ? POINT_LOCATION.Inside : POINT_LOCATION.Outside;
@@ -188,6 +226,20 @@ function decompose(value: number): { readonly mantissa: bigint; readonly exponen
   return { mantissa, exponent: biased === 0 ? 1 : biased };
 }
 
+/** Align the finite binary64 values to a common integer place value, exactly. */
+function scaleDyadic(values: readonly number[]): { readonly scaled: bigint[]; readonly minExponent: number } {
+  const parts = values.map(decompose);
+  // Zero does not constrain the place value.
+  let minExponent = Infinity;
+  for (const part of parts) {
+    if (part.mantissa !== 0n && part.exponent < minExponent) minExponent = part.exponent;
+  }
+  const scaled = parts.map((part) =>
+    part.mantissa === 0n ? 0n : part.mantissa << BigInt(part.exponent - minExponent),
+  );
+  return { scaled, minExponent };
+}
+
 /** 倍精度の指数欄 1 の位取り（2^-1074）。{@link decompose} の整数 × 2^(指数 - 1075) が値になる。 */
 const EXPONENT_BIAS_BITS = 1075;
 const GRID_PER_DEGREE = BigInt(QUANTIZE_SCALE);
@@ -222,9 +274,8 @@ function roundRatio(numerator: bigint, denominator: bigint): bigint {
  * 交わっており、関係だけを読む呼び出し元（自分の輪の交わり・重なり・輪の入れ子）が交差を
  * 見落とす。
  *
- * `undefined` を返すのは、整数で求めた D1・D2 の符号が互い違いでないときだけ。orient2d の符号は
- * 積が非正規化数まで小さくなると保証されない（座標の差が 1e-150 ほどの線分。格子 1e-7 より
- * はるかに小さく、編集で作る座標では起きない）ので、そのときは交差としない。
+ * `undefined` を返すのは、整数で求めた D1・D2 の符号が互い違いでないときだけ。B224 では
+ * cross の極小入力も整数の符号で比べるようにした。この確認は交点の計算にも残す。
  */
 function exactCrossingPoint(
   p1: WorldCoordinate,
@@ -232,15 +283,7 @@ function exactCrossingPoint(
   p3: WorldCoordinate,
   p4: WorldCoordinate,
 ): WorldCoordinate | undefined {
-  const parts = [p1.lon, p1.lat, p2.lon, p2.lat, p3.lon, p3.lat, p4.lon, p4.lat].map(decompose);
-  // 8 つの値を同じ位取りの整数へ揃える（いちばん小さい指数を基準にする。0 は位取りに関わらない）。
-  let minExponent = Infinity;
-  for (const part of parts) {
-    if (part.mantissa !== 0n && part.exponent < minExponent) minExponent = part.exponent;
-  }
-  const scaled = parts.map((part) =>
-    part.mantissa === 0n ? 0n : part.mantissa << BigInt(part.exponent - minExponent),
-  );
+  const { scaled, minExponent } = scaleDyadic([p1.lon, p1.lat, p2.lon, p2.lat, p3.lon, p3.lat, p4.lon, p4.lat]);
   const [x1, y1, x2, y2, x3, y3, x4, y4] = scaled as [
     bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint,
   ];
@@ -291,7 +334,7 @@ export function segmentsIntersect(
   // Proper crossing: each segment straddles the other's supporting line.
   if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
     const point = exactCrossingPoint(p1, p2, p3, p4);
-    // `undefined` は、向きの計算が桁落ちで符号を誤ったとき（{@link exactCrossingPoint}）。交差としない。
+    // 交点の厳密な符号の検算にも合わない場合は、交差としない。
     if (point === undefined) return { relation: SEGMENT_RELATION.Disjoint };
     return { relation: SEGMENT_RELATION.Proper, point };
   }
