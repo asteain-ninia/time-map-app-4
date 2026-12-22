@@ -7,12 +7,14 @@ import type { FeatureHistory } from '../domain/persistence/index';
 import { findHistoryContaining, reshapeInOwnHistory } from '../domain/editing/anchor-write';
 import { followCitedVerticesAt } from '../domain/editing/vertex-track-follow';
 import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
-import { insertVertexIntoAreaEdge } from '../domain/editing/shared-edge-insert';
+import { insertVertexIntoAreaEdge, tryInsertAreaVerticesTogether } from '../domain/editing/shared-edge-insert';
 import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
 import { splitSeriesAt } from '../domain/affiliation/interval-edit';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { detectTerminalOverlaps } from '../domain/spatial/index';
-import { samePointAcrossSeam } from '../domain/geo/seam';
+import { alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, samePointAcrossSeam } from '../domain/geo/seam';
+import { createCoordinate } from '../domain/coordinate';
+import { locatePointInMultiPolygon, POINT_LOCATION, quantizeCoordinate } from '../domain/geometry/index';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
 import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
@@ -429,30 +431,18 @@ function snapWeldedCorners(
 }
 
 /**
- * 重なりのダイアログで `adjustId` を削った年 `time` に、**その削りで新しくできた**頂点（削る前の `before` のその年の
- * 削る面が引いていなかった頂点）のうち、優先した面（`priorityId`）の輪の辺の途中に乗っているものを、その辺にも
- * 入れて共有頂点にする（B198。所有者の答え 2026-11-23「根本の直しに進める」）。削りと関係の無い頂点（離れた飛び地の、
- * 前から優先した面に 1 点で触れているだけの角など）は入れない。入れると、その頂点を動かしたとき優先した面の境まで
- * 付いてくる（GPT の審査の指摘 2）。
+ * 削りで生まれた共通の境の途中の角を共有する（B198 のウ・エ）。削る前からあったかでなく、
+ * 削った面の隣の頂点まで優先した面の辺に沿い、その区間が削る前の面の内側だったかを見る。
+ * 前から触れていただけの角や境は対象外。同じ辺に揃う角は全て試し当て、その形で領土リングを
+ * 検査する（1 つずつでは両方落ちる形があるため）。まとめて入れられなければ従来通り一つずつ試す。
  *
- * 削りは優先した面の境まで引くので、削った面の新しい角は優先した面の辺の上に生まれる。優先した面の頂点に当たる
- * 角は溶接（上の `buildWeldIndex`）で同じ id になるが、辺の途中の角は優先した面に頂点が無く T 字のまま残っていた。
- * そのままだと、その角を動かしても優先した面の辺は動かず、どの地物の土地でもない隙間ができる。目盛りへ丸めた角は
- * 相手の辺からわずかに外れるので、あとで削った面を優先した面の下位領域にする所属変更が、直轄領の面積の検算で断る。
- *
- * 入れ方は直轄領の交点と同じ 1 本（`insertVertexIntoAreaEdge`。形を変えない頂点の部品。開発ガイド §5.44）で、
- * 同じ辺を同じ座標で持つ全部の面情報（上位領域の直轄領など）の全部の歴史の錨に入れ、歴史の錨は増やさない（B368）。
- * 前の年へ入れるとその年に新しい重なりか T 字ができる角（斜めの辺で目盛りに丸めた角）は、押した年に錨を立てる今までの
- * 書き方で入れる。線情報には入れない。同じ辺に角が 2 つ乗ることがあるので、1 つ入れるたびに辺を探し直す。
- *
- * 別の年に別の座標を持つ頂点（削る前から削った面が持っていて、後の年の錨で動く角など）は、その座標と年の重なる
- * 歴史の錨には入らない（部品が錨ごとに決める）。入れると同じ年に同じ id が 2 つの座標を持ち、読み込みの検査が
- * 食い違いを言う。入らない年は T 字のまま残る（優先した面を後の年に動く角へ付いて行かせるかは、所有者の裁定が無い）。
- *
- * 入れた結果、入れた面情報の領土リングどうしが重なる・穴が外へはみ出すなど、領土リングの検査
- * （`validateRingHierarchy`。読み込みの検査と同じ 1 本）が新しく違反を言うなら、その頂点は入れない（T 字のまま
- * 残す）。削りの切り口は目盛りへ丸めるので優先した面の辺からわずかに外へ出ることがあり、入れると辺が膨らんで、
- * 同じ面の飛び地と重なる（GPT の審査の指摘 1）。後ろの錨へ引き継いだ分も見る。
+ * 歴史の錨の扱いは辺に入れる部品に任せる: 優先した面の歴史の錨を増やさず、その辺を引き頂点が
+ * その年の辺の途中に乗る歴史の錨の全部（前の年の歴史の錨も）に入れる。ほかの年の歴史の錨で
+ * 別の座標を持つ頂点は、その座標と年の重なる歴史の錨には入れない（入れると、その年に同じ
+ * 頂点が 2 つの座標を持つ。B198 のイ）。入れると領土リングどうしが重なる・穴が外へはみ出す・
+ * 輪が自分と交わる・長さ 0 の辺ができる形は入れず、T 字のまま残す（削りの切り口は目盛りへ
+ * 丸めるので、優先した面の辺からわずかに外へ出ることがある。検査は溶接の付け替えと同じ
+ * `breaksTrimmedRings` で、領土リングの検査だけでなく輪そのものの傷も見る）。
  */
 function shareTrimmedCorners(
   before: DomainRoot,
@@ -461,44 +451,105 @@ function shareTrimmedCorners(
   priorityId: FeatureId,
   time: TimePoint,
 ): DomainRoot {
-  const adjustBefore = featureByIdAt(before, time, adjustId);
-  const old = new Set<VertexId>(adjustBefore === undefined ? [] : referencedVertexIds(adjustBefore));
-  let work = trimmed;
-  // 入れても優先した面に入らなかった頂点・入れない頂点は、もう試さない（同じ所を回らない）。
-  const tried = new Set<VertexId>(old);
-  for (;;) {
-    const features = featuresAt(work, time);
-    const adjust = features.find((f) => f.id === adjustId);
-    const priority = features.find((f) => f.id === priorityId);
-    if (adjust?.kind !== 'leaf' || priority?.kind !== 'leaf') return work;
-    const store = verticesAt(work, time);
-    const cited = new Set<VertexId>(priority.shape.rings.flatMap((ring) => ring.vertexIds));
-    let found: { readonly start: VertexId; readonly end: VertexId; readonly vertex: Vertex } | undefined;
-    search: for (const ring of adjust.shape.rings) {
-      for (const id of ring.vertexIds) {
-        if (cited.has(id) || tried.has(id)) continue;
-        const vertex = getVertex(store, id);
-        if (vertex === undefined) continue;
-        for (const edgeRing of priority.shape.rings) {
-          const i = midEdgeIndexOnRing(vertex.coordinate, edgeRing, store);
-          if (i < 0) continue;
-          const ids = edgeRing.vertexIds;
-          found = { start: ids[i]!, end: ids[(i + 1) % ids.length]!, vertex };
-          break search;
+  const old = featureByIdAt(before, time, adjustId);
+  const initial = featureByIdAt(trimmed, time, adjustId);
+  const other = featureByIdAt(trimmed, time, priorityId);
+  if (old?.kind !== 'leaf' || initial?.kind !== 'leaf' || other?.kind !== 'leaf') return trimmed;
+  const oldStore = verticesAt(before, time), initialStore = verticesAt(trimmed, time);
+  const oldShape = resolveLeafShape(old.shape, oldStore);
+  if (oldShape === undefined) return trimmed;
+  const ref = referenceLonForMultiPolygon(oldShape);
+  const alignedOld = alignMultiPolygon(oldShape, ref);
+  const probes: { midpoint: Vertex; ends: readonly [Vertex,Vertex] }[] = [];
+  const contains = (p: Vertex['coordinate'], a: Vertex['coordinate'], b: Vertex['coordinate']) =>
+    samePointAcrossSeam(p,a) || samePointAcrossSeam(p,b) || liesMidEdge(p,a,b);
+  const priorityCited = new Set(referencedVertexIds(other));
+  const edgeKey = (a: VertexId,b: VertexId) => JSON.stringify(a < b ? [a,b] : [b,a]);
+  const oldEdges = new Set(old.shape.rings.flatMap(ring=>ring.vertexIds.map((id,i)=>edgeKey(id,ring.vertexIds[(i+1)%ring.vertexIds.length]!))));
+  // 面の大部分は削りで変わらない。前と同じ頂点・座標の辺は中点の検査そのものを省く。
+  for (const ring of initial.shape.rings) {
+    const ids=ring.vertexIds;
+    for(let i=0;i<ids.length;i++){
+      const a=getVertex(initialStore,ids[i]!), b=getVertex(initialStore,ids[(i+1)%ids.length]!);
+      if(a===undefined||b===undefined||samePointAcrossSeam(a.coordinate,b.coordinate))continue;
+      if(priorityCited.has(a.id)&&priorityCited.has(b.id))continue;
+      if(oldEdges.has(edgeKey(a.id,b.id))){
+        const oldA=getVertex(oldStore,a.id),oldB=getVertex(oldStore,b.id);
+        if(oldA!==undefined&&oldB!==undefined&&samePointAcrossSeam(a.coordinate,oldA.coordinate)&&samePointAcrossSeam(b.coordinate,oldB.coordinate))continue;
+      }
+      const centerLon=(a.coordinate.lon+anchorLonToRef(b.coordinate.lon,a.coordinate.lon))/2;
+      const midpoint=quantizeCoordinate(createCoordinate(anchorLonToRef(centerLon,ref),(a.coordinate.lat+b.coordinate.lat)/2));
+      probes.push({midpoint:{...a,coordinate:midpoint},ends:[a,b]});
+    }
+  }
+  // 先に元の輪（変更の無い辺）の上の中点を帯の索引で落とす。優先した面の輪を全ての元の角で走査しない。
+  // 丸めで元の輪からわずかに外れた点も新しい境の根拠にしない。穴も飛び地も含む元の面の内側だけを見る。
+  const off = new Set(offRings(probes.map(p=>p.midpoint),old,oldStore));
+  const eligible = new Set<VertexId>();
+  for(const {midpoint,ends} of probes){
+    if(!off.has(midpoint)||![-360,0,360].some(turn=>locatePointInMultiPolygon(
+      createCoordinate(midpoint.coordinate.lon+turn,midpoint.coordinate.lat),alignedOld)===POINT_LOCATION.Inside))continue;
+    for(const [vertex,neighbor] of [ends,[ends[1],ends[0]]] as const){
+      if(priorityCited.has(vertex.id))continue;
+      for(const ring of other.shape.rings){
+        const i=midEdgeIndexOnRing(vertex.coordinate,ring,initialStore);
+        if(i<0)continue;
+        const a=getVertex(initialStore,ring.vertexIds[i]!),b=getVertex(initialStore,ring.vertexIds[(i+1)%ring.vertexIds.length]!);
+        if(a!==undefined&&b!==undefined&&contains(neighbor.coordinate,a.coordinate,b.coordinate))eligible.add(vertex.id);
+      }
+    }
+  }
+  let work=trimmed;
+  const tried=new Set<VertexId>();
+  for(;;) {
+    const features=featuresAt(work,time);
+    const priority=features.find(f=>f.id===priorityId);
+    if(priority?.kind!=='leaf')return work;
+    const store=verticesAt(work,time);
+    const cited=new Set(referencedVertexIds(priority));
+    let found: {start:VertexId;end:VertexId;vertices:Vertex[]} | undefined;
+    search: for(const id of eligible){
+      if(cited.has(id)||tried.has(id))continue;
+      const vertex=getVertex(store,id);
+      if(vertex===undefined)continue;
+      for(const ring of priority.shape.rings){
+        const i=midEdgeIndexOnRing(vertex.coordinate,ring,store);
+        if(i<0)continue;
+        const start=ring.vertexIds[i]!,end=ring.vertexIds[(i+1)%ring.vertexIds.length]!;
+        const a=getVertex(store,start),b=getVertex(store,end);
+        if(a===undefined||b===undefined)continue;
+        const together=[vertex];
+        for(const candidate of eligible){
+          if(candidate===id||cited.has(candidate)||tried.has(candidate))continue;
+          const body=getVertex(store,candidate);
+          if(body!==undefined&&liesMidEdge(body.coordinate,a.coordinate,b.coordinate))together.push(body);
+        }
+        found={start,end,vertices:together};
+        break search;
+      }
+      tried.add(id);
+    }
+    if(found===undefined)return work;
+    const edge={startVertexId:found.start,endVertexId:found.end};
+    if(found.vertices.length>1){
+      const together=tryInsertAreaVerticesTogether(work.histories,edge,found.vertices,time,calendar);
+      if(together!==undefined){
+        const proposed={...work,histories:together};
+        const inserted=featureByIdAt(proposed,time,priorityId);
+        const ids=new Set(inserted===undefined?[]:referencedVertexIds(inserted));
+        if(found.vertices.every(vertex=>ids.has(vertex.id))&&!breaksTrimmedRings(work,proposed)){
+          work=proposed;
+          for(const v of found.vertices)tried.add(v.id);
+          continue;
         }
       }
     }
-    if (found === undefined) return work;
-    tried.add(found.vertex.id);
-    const histories = insertVertexIntoAreaEdge(
-      work.histories,
-      { startVertexId: found.start, endVertexId: found.end },
-      found.vertex,
-      time,
-      calendar,
-    );
-    if (breaksRingHierarchy(work.histories, histories, calendar)) continue;
-    work = { ...work, histories };
+    const vertex=found.vertices[0]!;
+    tried.add(vertex.id);
+    const histories=insertVertexIntoAreaEdge(work.histories,edge,vertex,time,calendar);
+    const proposed={...work,histories};
+    if(breaksTrimmedRings(work,proposed))continue;
+    work=proposed;
   }
 }
 

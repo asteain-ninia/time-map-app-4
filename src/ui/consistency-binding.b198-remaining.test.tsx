@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
+import { createAnchorEntry } from '../domain/anchor-series';
+import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createEditProposal, PROCESS_STATUS, type ProcessResult, type Conflict } from '../domain/consistency/index';
+import { buildSnapshot } from '../domain/editing/edit-flow';
+import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../domain/feature';
+import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
+import { checkConsistency, detectUnsharedSeamInconsistencies, type FeatureHistory } from '../domain/persistence/index';
+import { createShape, createHoleRing, createTerritoryRing, type Ring } from '../domain/ring';
+import { getCalendar } from '../domain/time/calendar';
+import { timePointYear } from '../domain/time/time-point';
+import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
+import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
+import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
+import { alignMultiPolygon } from '../domain/geo/index';
+import { createLiveAddBinding, createLiveShapeEditBinding } from './consistency-binding';
+import { type DomainRoot } from './consistency-context';
+import { featuresAt, verticesAt } from './live-lookup';
+import { UI_COMMAND_LABEL } from './shell/command-result';
+import { insertCollinearVertex } from '../domain/editing/shape-neutral-vertex';
+import { breaksRingHierarchy } from '../domain/editing/edge-insert-guards';
+
+const CAL=getCalendar('gregorian'), T=timePointYear(1000);
+const color=createColorInfo(true,'#111111','#222222','#333333');
+const K=asFeatureId('K'),X=asFeatureId('X');
+const v=(id:string,lon:number,lat:number)=>createVertex(asVertexId(id),{lon,lat});
+type Point=readonly [string,number,number];
+function face(id:string, points:readonly Point[], hole?:readonly Point[], island?:readonly Point[]){
+ const vertex=(p:Point)=>v(...p);const outer=asRingId(`${id}-outer`);
+ const rings:Ring[]=[createTerritoryRing(outer,points.map(p=>asVertexId(p[0])))];
+ const bodies=points.map(vertex);
+ if(hole){rings.push(createHoleRing(asRingId(`${id}-hole`),hole.map(p=>asVertexId(p[0])),outer));bodies.push(...hole.map(vertex));}
+ if(island){rings.push(createTerritoryRing(asRingId(`${id}-island`),island.map(p=>asVertexId(p[0]))));bodies.push(...island.map(vertex));}
+ return {feature:createLeafFeature(asFeatureId(id),createBasicAttributes(id,0,0),color,createShape(rings)),vertices:bodies};
+}
+type Face=ReturnType<typeof face>;
+function rootOf(faces:readonly Face[]):DomainRoot{
+ const histories:FeatureHistory[]=faces.map(({feature,vertices})=>({featureId:feature.id,series:{entries:[createAnchorEntry(createAnchor(asAnchorId(`a-${String(feature.id)}`),createAnchorSnapshot([feature],createVertexStore(vertices))),T,null)]}}));
+ return {histories,settings:{calendarId:'gregorian',gridSpacingDeg:10,snapDistancePx:50,autoColorDefault:true},baseMap:{source:'s',meta:{lonWest:-180,lonEast:180,latNorth:90,latSouth:-90}}};
+}
+let n=0;
+function access(root:DomainRoot){return {getRoot:()=>root,nextVertexId:()=>asVertexId(`mint-${String(n++)}`),nextRingId:()=>asRingId(`ring-${String(n++)}`)};}
+function featureAt(root:DomainRoot,id:FeatureId):LeafFeature{
+ const f=featuresAt(root,T).find(f=>f.id===id);if(f?.kind!=='leaf')throw Error('面が無い');return f;
+}
+function cited(root:DomainRoot,id:FeatureId){return referencedVertexIds(featureAt(root,id));}
+function findCorner(root:DomainRoot,id:FeatureId,lon:number,lat:number):VertexId|undefined{
+ const store=verticesAt(root,T);return cited(root,id).find(id=>{const p=getVertex(store,id)?.coordinate;return p!==undefined&&Math.abs(p.lon-lon)<1e-8&&Math.abs(p.lat-lat)<1e-8;});
+}
+function policies(conflicts:readonly Conflict[]){return conflicts.map(c=>({conflictId:c.id,priorityFeatureId:K,adjustFeatureId:X}));}
+function finish(first:ProcessResult<DomainRoot>,resolve:(p:ReturnType<typeof policies>)=>ProcessResult<DomainRoot>):DomainRoot{
+ expect(first.status).toBe(PROCESS_STATUS.ConflictsPending);
+ if(first.status!==PROCESS_STATUS.ConflictsPending)throw Error(JSON.stringify(first));
+ const next=resolve(policies(first.conflicts));if(next.status!==PROCESS_STATUS.Committed)throw Error(JSON.stringify(next));return next.state;
+}
+function move(root:DomainRoot,id:FeatureId,vertex:Vertex):DomainRoot{
+ const binding=createLiveShapeEditBinding(access(root),UI_COMMAND_LABEL.FeatureMove);
+ const proposal=createEditProposal(id,T,buildSnapshot({feature:featureAt(root,id),vertices:[vertex]}));
+ const first=binding.startProcess(proposal);
+ if(first.status===PROCESS_STATUS.Committed)return first.state;
+ return finish(first,binding.applyResolutionsFor(proposal));
+}
+function add(root:DomainRoot,x:Face):DomainRoot{
+ const binding=createLiveAddBinding(access(root));const proposal=createEditProposal(x.feature.id,T,{...x,sharedCandidateIds:new Map()});
+ const first=binding.startProcess(proposal);
+ if(first.status===PROCESS_STATUS.Committed)return first.state;
+ return finish(first,binding.applyResolutionsFor(proposal));
+}
+const square=()=>face('K',[['k0',0,0],['k1',20,0],['k2',20,20],['k3',0,20]]);
+
+describe('B198 残り（ウ）・（エ）',()=>{
+ it('（ウ）削る前からある角でも、削りで生じた共通の境の端になれば共有する',()=>{
+  const x=face('X',[['x0',20,5],['x1',25,15],['x2',30,15]]);
+  const before=add(rootOf([square()]),x);
+  expect(checkConsistency(before,CAL).ok).toBe(true);
+  const after=move(before,X,v('x1',15,15));
+  expect(checkConsistency(after,CAL).ok).toBe(true);
+  const upper=findCorner(after,X,20,15);
+  expect(upper).toBeDefined();
+  expect(cited(after,K)).toContain(upper);
+  expect(cited(after,K)).toContain(asVertexId('x0'));
+  const moved=move(after,X,v('x0',25,5));
+  expect(findCorner(moved,K,25,5)).toBe(asVertexId('x0'));
+  expect(checkConsistency(moved,CAL).ok).toBe(true);
+ });
+ it('（エ）斜めの境に揃う2つの角をともに入れれば、穴・飛び地の関係を壊さない',()=>{
+  const k=face('K',[['k0',0,0],['k1',60,20],['k2',60,-30]],[['h0',10,0],['h1',15,5],['h2',15,0]],[['i0',45,20],['i1',45,15],['i2',50,20]]);
+  const root=rootOf([k]);
+  expect(checkConsistency(root,CAL).ok).toBe(true);
+  const x=face('X',[['x0',20,0],['x1',40,0],['x2',40,20],['x3',20,20]]);
+  const after=add(root,x);
+  const a=findCorner(after,X,20,6.6666667),b=findCorner(after,X,40,13.3333333);
+  expect(a).toBeDefined();expect(b).toBeDefined();
+  expect(checkConsistency(after,CAL).ok).toBe(true);
+  expect(cited(after,K)).toContain(a);
+  expect(cited(after,K)).toContain(b);
+ });
+});
+
+it('（ウ）同じ面の離れた飛び地が前から触れている角や辺は新しく共有しない',()=>{
+ const x=face('X',[['x0',20,5],['x1',25,15],['x2',30,15]],undefined,[['i0',20,17],['i1',24,17],['i2',24,19],['i3',20,19]]);
+ const before=add(rootOf([square()]),x);
+ const after=move(before,X,v('x1',15,15));
+ expect(cited(after,K)).toContain(asVertexId('x0'));
+ expect(cited(after,K)).not.toContain(asVertexId('i0'));
+ expect(cited(after,K)).not.toContain(asVertexId('i3'));
+ expect(checkConsistency(after,CAL).ok).toBe(true);
+ const moved=move(after,X,v('i0',22,17));
+ expect(cited(moved,K)).not.toContain(asVertexId('i0'));
+ const land=resolveLeafShape(featureAt(moved,K).shape,verticesAt(moved,T))!;
+ expect(netLonLatArea(alignMultiPolygon(land))).toBe(400);
+});
+
+it('（エ）同期した2角だけが成り立つことを既存の検査で確かめる',()=>{
+ const k=face('K',[['k0',0,0],['k1',60,20],['k2',60,-30]],[['h0',10,0],['h1',15,5],['h2',15,0]],[['i0',45,20],['i1',45,15],['i2',50,20]]);
+ const x=face('X',[['cut-a',20,6.6666667],['cut-b',40,13.3333333],['x2',40,20],['x3',20,20]]);
+ const root=rootOf([k,x]);
+ const edge={a:new Set([asVertexId('k0')]),b:new Set([asVertexId('k1')])};
+ const a=x.vertices[0]!,b=x.vertices[1]!;
+ const trial=(vertices:Vertex[])=>insertCollinearVertex(root.histories,edge,vertices,T,CAL,(f)=>f.kind==='leaf').histories;
+ expect(breaksRingHierarchy(root.histories,trial([a]),CAL)).toBe(true);
+ expect(breaksRingHierarchy(root.histories,trial([b]),CAL)).toBe(true);
+ const both=trial([a,b]);
+ expect(breaksRingHierarchy(root.histories,both,CAL)).toBe(false);
+ expect(checkConsistency({...root,histories:both},CAL).ok).toBe(true);
+});
+
+it('（ウ）経度180度の両側でも、削りで出来た境の元の角を共有する',()=>{
+ const k=face('K',[['k0',170,0],['k1',-170,0],['k2',-170,20],['k3',170,20]]);
+ const x=face('X',[['x0',-170,5],['x1',-165,15],['x2',-160,15]]);
+ const root=add(rootOf([k]),x);
+ const after=move(root,X,v('x1',-175,15));
+ expect(cited(after,K)).toContain(asVertexId('x0'));
+ expect(cited(after,K)).toContain(findCorner(after,X,-170,15));
+ expect(checkConsistency(after,CAL).ok).toBe(true);
+ expect(detectUnsharedSeamInconsistencies(after.histories,CAL)).toEqual([]);
+});

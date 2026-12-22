@@ -200,6 +200,20 @@ export function insertVertexIntoAreaEdge(
   );
 }
 
+/** 同じ辺に揃う複数の削りの角を一度に試し当てる（B198）。前の年に新しい重なり・T 字が
+ * できる等、形を変えない部品が断る場合は従来の1角ずつの書き方へ任せる。 */
+export function tryInsertAreaVerticesTogether(
+  histories: readonly FeatureHistory[],
+  edge: { readonly startVertexId: VertexId; readonly endVertexId: VertexId },
+  vertices: readonly Vertex[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): readonly FeatureHistory[] | undefined {
+  const inserted = insertCollinearVertex(histories, { a: new Set([edge.startVertexId]), b: new Set([edge.endVertexId]) },
+    vertices, anchorTime, calendar, f => f.kind === FEATURE_KIND.Leaf);
+  return inserted.applied && inserted.notApplied === NOT_APPLIED.None ? inserted.histories : undefined;
+}
+
 /** 提案の頂点 `vertices` の中の、辺の両端 a・b の座標（どちらかが無ければ undefined）。 */
 function edgeEndsIn(
   vertices: readonly Vertex[],
