@@ -379,6 +379,10 @@ export const BACKUP_LIST_TEXT = {
 
 /** 修復の板の時間の欄（`RepairDialog.tsx`）。 */
 export const REPAIR_DIALOG_TEXT = {
+  subtract: '重なり分を片方から差し引きます。',
+  subtractRejected: '差し引くと地物の形が残らないか、優先の指定や期限の外の記録に食い違いが生じます。残す地物を選び直してください。',
+  overlapRangeScope: (field: string, start: string, end: string | null): string =>
+    end === null ? `${field}: ${start}から先（終わりなし）` : `${field}: ${start}から${end}になるまで（終点を含まない）`,
   rangeScope: (field: string, start: string, end: string | null): string =>
     end === null ? `${field}: ${start}から先（終わりなし）` : `${field}: ${start}から${end}まで（終点を含む）`,
 } as const;

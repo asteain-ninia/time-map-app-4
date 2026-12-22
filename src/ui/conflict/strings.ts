@@ -16,6 +16,7 @@ export const CONFLICT_STRINGS = {
    */
   pausedBanner:
     '末端地物どうしの重なりが見つかったため、編集の確定を一時停止しています。各重なりで残す地物を選んでから適用してください。',
+  repairBanner: '読み込む記録の重なり分を差し引きます。表示された期間ごとに残す地物を選んでから適用してください。',
   /** List section heading. */
   listHeading: '重なりの一覧',
   /** Column header: in-story time. */

@@ -40,7 +40,7 @@ import { PREVIEW_COLORS, type ConflictShapes } from './preview';
 import { PARTICIPANT_TAGS, swatchesIndistinguishable } from './participant-color';
 import { GuidePanel } from '../shell/GuidePanel';
 import { MinimapPreview } from './MinimapPreview';
-import { ROW_STATE } from './model';
+import { ROW_STATE, type ResolutionDrafts } from './model';
 import {
   ACTION_STRINGS,
   CONFLICT_ROW_TEXT,
@@ -63,6 +63,8 @@ export type ConflictShapesLookup<S> = (conflict: Conflict, trialState: S) => Con
 export interface ConflictResolutionModalProps<S> {
   /** The U13 process result that opened the modal (唯一の入力, 教訓 5.3). */
   readonly pending: ConflictsPendingResult<S>;
+  readonly initialDrafts?: ResolutionDrafts | undefined;
+  readonly repair?: boolean | undefined;
   /** The U13 apply-and-reevaluate adapter (一括適用, 受け入れ基準 5). */
   readonly applyResolutions: ApplyResolutions<S>;
   /** Host lookup for the two terminal shapes of a conflict (for the preview). */
@@ -109,6 +111,7 @@ export function ConflictResolutionModal<S>(
 
   const resolution = useConflictResolution<S>({
     pending,
+    initialDrafts: props.initialDrafts,
     applyResolutions,
     onCancel,
     onCommitted,
@@ -173,7 +176,7 @@ export function ConflictResolutionModal<S>(
 
         {/* Paused-confirmation banner (FR-62). */}
         <p className="conflict-dialog__paused" data-testid="conflict-paused-banner">
-          {CONFLICT_STRINGS.pausedBanner}
+          {props.repair === true ? CONFLICT_STRINGS.repairBanner : CONFLICT_STRINGS.pausedBanner}
         </p>
         {/* 冒頭の文の言い換え（増分 8E / §H.1）。冒頭の文そのものは変えずに添える。 */}
         <p className="conflict-dialog__paraphrase" data-testid="conflict-paraphrase">

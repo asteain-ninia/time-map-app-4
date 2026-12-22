@@ -24,10 +24,12 @@
 import { HIERARCHY_VIOLATION } from '../../domain/hierarchy/validate';
 import { checkHierarchyOverTime, createSpatialOverlapProbe, distinctAnchorTimes } from '../../domain/persistence/consistency';
 import type { Calendar } from '../../domain/time/calendar';
-import { normalize, type Normalized } from '../../domain/time/normalized';
+import { compare, normalize, type Normalized } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import { idToString, type FeatureId } from '../../domain/ids';
 import { repairTargetLabel, type RepairNamer } from './repair-names';
+import { groupOverlapPeriods, isSpatialOverlap, overlapAtWithin } from './repair-overlap-periods';
+import { subtractRepairPeriods, type SubtractChoice, type SubtractRequest } from './repair-overlap-subtract';
 import {
   HIERARCHY_DETAIL_POINT_LINE_PARENT,
   INCONSISTENCY,
@@ -72,6 +74,7 @@ export interface RepairRow {
   readonly options: readonly RepairOption[];
   /** 選択肢の並びを変えた理由（1 行。無ければ省略）。板の行に出す。 */
   readonly note?: string;
+  readonly slices?: readonly TimePoint[];
 }
 
 /**
@@ -97,20 +100,21 @@ export function triedRepairsFrom(rows: readonly RepairRow[], choices: RepairChoi
   const out: TriedRepair[] = [];
   for (const row of rows) {
     const optionId = choices.get(row.index);
-    if (optionId !== undefined) out.push({ inconsistency: row.inconsistency, optionId });
+    if (typeof optionId === 'string' && optionId !== CHOOSE_SUBTRACTION) out.push({ inconsistency: row.inconsistency, optionId });
   }
   return out;
 }
 
 /** Build the per-inconsistency rows from a U14 report (option lists from U14). */
 export function buildRepairRows(report: ConsistencyReport, context?: RepairRowContext): RepairRow[] {
-  return report.inconsistencies.map((inconsistency, index) => {
+  const grouped = context === undefined ? report.inconsistencies.map((inconsistency) => ({ inconsistency, slices: undefined })) : groupOverlapPeriods(report.inconsistencies, context.project, context.calendar);
+  return grouped.map(({ inconsistency, slices }, index) => {
     if (context === undefined) {
       // 種別ごとに U14 から動的に取得 (過剰共有しない, 受け入れ基準 3).
       return { index, inconsistency, options: repairOptionsFor(inconsistency) };
     }
     const tried = (context.tried ?? [])
-      .filter((t) => sameIssueAnyYear(t.inconsistency, inconsistency))
+      .filter((t) => isSpatialOverlap(inconsistency) ? overlapAtWithin(t.inconsistency, inconsistency, context.calendar) : sameIssueAnyYear(t.inconsistency, inconsistency))
       .map((t) => t.optionId);
     const { options, note } = repairOptionsInContext(
       inconsistency,
@@ -118,7 +122,7 @@ export function buildRepairRows(report: ConsistencyReport, context?: RepairRowCo
       context.calendar,
       tried,
     );
-    return { index, inconsistency, options, ...(note === undefined ? {} : { note }) };
+    return { index, inconsistency, options, ...(note === undefined ? {} : { note }), ...(slices === undefined ? {} : { slices }) };
   });
 }
 
@@ -329,7 +333,9 @@ export const INCONSISTENCY_LABELS = {
  * option id. An index ABSENT from the map is undecided (教訓 5.18: absence is
  * membership, not a falsy value). Transient; discarded on apply-success / abort.
  */
-export type RepairChoices = ReadonlyMap<number, RepairOptionId>;
+export const CHOOSE_SUBTRACTION = 'choose-subtraction' as const;
+export type RepairChoice = RepairOptionId | SubtractChoice | typeof CHOOSE_SUBTRACTION;
+export type RepairChoices = ReadonlyMap<number, RepairChoice>;
 
 /** The empty choice set (the reset value, 教訓 5.2). */
 export const EMPTY_REPAIR_CHOICES: RepairChoices = new Map();
@@ -338,7 +344,7 @@ export const EMPTY_REPAIR_CHOICES: RepairChoices = new Map();
 export function setRepairChoice(
   choices: RepairChoices,
   index: number,
-  optionId: RepairOptionId,
+  optionId: RepairChoice,
 ): RepairChoices {
   const next = new Map(choices);
   next.set(index, optionId);
@@ -389,6 +395,7 @@ export type RepairApplyResult =
       readonly project: DomainProject;
       /** The remaining report so the modal can re-present the still-broken rows. */
       readonly remaining: ConsistencyReport;
+      readonly subtractionRejected?: true;
       /** ここまでに捨てた記録の件数（やり直しが通ったときに合わせて知らせる）。 */
       readonly discardedRecords: number;
       /** ここまでに「そのまま残す」を選んだ不整合（やり直しへ持ち越す）。無ければ省略可。 */
@@ -423,10 +430,6 @@ function stillDetected(inc: Inconsistency, detected: readonly Inconsistency[]): 
 
 function isDuplicateFeature(inc: Inconsistency): boolean {
   return inc.kind === INCONSISTENCY.TreeTopology && inc.detail === HIERARCHY_VIOLATION.DuplicateId;
-}
-
-function isSpatialOverlap(inc: Inconsistency): boolean {
-  return inc.kind === INCONSISTENCY.TerminalExclusion || inc.kind === INCONSISTENCY.AnchorSpatialOverlap;
 }
 
 /** 地物の組と、暦を補完した同じ時点で照合する。 */
@@ -484,6 +487,7 @@ export function applyChosenRepairs(
   let current = project;
   let discardedRecords = 0;
   const kept: Inconsistency[] = [...previouslyKept];
+  const requests: SubtractRequest[] = [];
   /** 置き場の行で揃えた後の検査（揃えていなければ null。仮決定 21）。 */
   let afterPlacement: ConsistencyReport | null = null;
   let placementHistories: DomainProject['histories'] | undefined;
@@ -545,7 +549,11 @@ export function applyChosenRepairs(
   for (const row of rows) {
     const optionId = choices.get(row.index);
     // allChoicesMade guarantees presence; the guard keeps the type total.
-    if (optionId === undefined) return { outcome: REPAIR_OUTCOME.Incomplete };
+    if (optionId === undefined || optionId === CHOOSE_SUBTRACTION) return { outcome: REPAIR_OUTCOME.Incomplete };
+    if (typeof optionId !== 'string') {
+      requests.push({ inconsistency: row.inconsistency, choice: optionId });
+      continue;
+    }
     if (isDuplicateFeature(row.inconsistency)) {
       if (current.histories !== project.histories) {
         if (duplicateCheck.histories !== current.histories) {
@@ -560,9 +568,8 @@ export function applyChosenRepairs(
       }
     } else if (optionId === REPAIR_OPTION.DropOverlappingFeature && isSpatialOverlap(row.inconsistency)) {
       // 先の修復が重なりを解いたなら、残った側を除外しない。消えた錨の境目でも元の時点を調べる。
-      const time = row.inconsistency.atTime;
-      if (current.histories !== project.histories &&
-          (time === undefined || !stillOverlaps(row.inconsistency, time))) continue;
+      const times = row.slices ?? (row.inconsistency.atTime === undefined ? [] : [row.inconsistency.atTime]);
+      if (current.histories !== project.histories && !times.some((time) => stillOverlaps({ ...row.inconsistency, atTime: time }, time))) continue;
     } else if (afterPlacement !== null && !stillDetected(row.inconsistency, afterPlacement.inconsistencies)) {
       continue;
     }
@@ -587,8 +594,27 @@ export function applyChosenRepairs(
       };
     }
   }
+  if (requests.length > 0) {
+    const before = groupOverlapPeriods(checkConsistency(current, calendar).inconsistencies, current, calendar).map(row => row.inconsistency);
+    const beforeTimes = distinctAnchorTimes(current.histories, calendar);
+    const existedBefore = (prior: Inconsistency, inc: Inconsistency): boolean => {
+      if (isSpatialOverlap(inc)) return overlapAtWithin(prior, inc, calendar);
+      if (!sameIssueAnyYear(prior, inc)) return false;
+      const at = inc.atTime;
+      if (at === undefined) return prior.atTime === undefined && JSON.stringify(prior.timeRange) === JSON.stringify(inc.timeRange);
+      const previous = [...beforeTimes].reverse().find(t => compare(t, at, calendar) <= 0);
+      return previous !== undefined && prior.atTime !== undefined && compare(previous, prior.atTime, calendar) === 0;
+    };
+    const repaired = subtractRepairPeriods(current, requests, calendar);
+    // 差し引きが新しい不整合を生まないこと。失敗時はこの回の変更を一切渡さない。
+    const after = repaired === undefined ? undefined : checkConsistency(repaired, calendar);
+    if (after === undefined || after.inconsistencies.some(inc => !before.some(prior => existedBefore(prior, inc)))) {
+      return { outcome: REPAIR_OUTCOME.Unresolved, project, remaining: checkConsistency(project, calendar), discardedRecords: 0, kept: previouslyKept, subtractionRejected: true };
+    }
+    if (repaired !== undefined) current = repaired;
+  }
   const checked: ConsistencyReport = checkConsistency(current, calendar);
-  const stillOpen = checked.inconsistencies.filter((inc) => !kept.some((k) => sameIssueAnyYear(k, inc)));
+  const stillOpen = checked.inconsistencies.filter((inc) => !kept.some((k) => isSpatialOverlap(inc) ? overlapAtWithin(k, inc, calendar) : sameIssueAnyYear(k, inc)));
   const lastRemaining: ConsistencyReport =
     stillOpen.length === checked.inconsistencies.length
       ? checked

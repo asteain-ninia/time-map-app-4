@@ -109,6 +109,7 @@ export type UseConflictResolution<S> = ConflictResolutionState<S> &
 export interface UseConflictResolutionOptions<S> {
   /** The U13 process result that opened the modal (唯一の入力, 教訓 5.3). */
   readonly pending: ConflictsPendingResult<S>;
+  readonly initialDrafts?: ResolutionDrafts | undefined;
   /** The U13 apply-and-reevaluate adapter. */
   readonly applyResolutions: ApplyResolutions<S>;
   /** Called when the user cancels (host abandons the paused edit). */
@@ -146,7 +147,7 @@ export function useConflictResolution<S>(
   // opening pending result and re-set on every再競合 round so the preview reads
   // the live trial geometry (the re-conflict stale-minimap fix, 教訓 5.6 / 5.29).
   const [trialState, setTrialState] = useState<S>(pending.trialState);
-  const [drafts, setDrafts] = useState<ResolutionDrafts>(EMPTY_DRAFTS);
+  const [drafts, setDrafts] = useState<ResolutionDrafts>(() => options.initialDrafts ?? EMPTY_DRAFTS);
   const [rejectionMessage, setRejectionMessage] = useState<string | null>(null);
   const [committed, setCommitted] = useState<ProcessResult<S> | null>(null);
 
