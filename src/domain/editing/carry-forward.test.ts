@@ -65,6 +65,15 @@ function at(year: number, features: readonly Feature[]): AnchorEntry {
   );
 }
 
+/** 明示の終わりを持つ錨（終わりの後、次の錨までが途切れになる）。 */
+function atUntil(year: number, endYear: number, features: readonly Feature[]): AnchorEntry {
+  return createAnchorEntry(
+    createAnchor(asAnchorId(`a-${String(year)}`), createAnchorSnapshot(features, vertices)),
+    timePointYear(year),
+    timePointYear(endYear),
+  );
+}
+
 function seriesOf(...entries: AnchorEntry[]): AnchorSeries {
   return { entries };
 }
@@ -207,6 +216,38 @@ describe('本当の変更では止まる', () => {
     const base = seriesOf(at(0, [before]), at(2000, [before]));
     const { before: b } = carry(before, before);
     expect(applyCarryForward(base, timePointYear(1000), fid, b, b, cal)).toBe(base);
+  });
+});
+
+describe('途切れの扱い（所有者裁定 2026-12-22 復活裁定 2=(ア)）', () => {
+  // 名前・色など地物そのものの性質は、明示の終わりで途切れた後の記録へも引き継ぐ
+  // （所属の引き継ぎが途切れで止まるのとは違う）。ただし空の錨を挟むと止まる。
+  const before = leaf(fid, '旧名');
+  const after = withColor(
+    leaf(fid, '新名'),
+    createColorInfo(false, '#ff0000', '#222222', '#333333', 'default', 1, 1),
+  );
+  const featureAt = (series: AnchorSeries, year: number): Feature | undefined =>
+    series.entries
+      .find((e) => e.start.year === year)
+      ?.anchor.snapshot.features.find((f) => f.id === fid);
+
+  it('明示の終わりを挟んで再び現れる記録へも、名前と色が引き継がれる', () => {
+    // 2000 年の錨は 2500 年で明示的に終わり、3000 年に同じ地物が再び現れる（途切れ）。
+    const base = seriesOf(at(0, [before]), atUntil(2000, 2500, [before]), at(3000, [before]));
+    const { before: b, after: a } = carry(before, after);
+    const next = applyCarryForward(base, timePointYear(1000), fid, b, a, cal);
+    expect(nameAt(next, 2000)).toBe('新名');
+    expect(nameAt(next, 3000)).toBe('新名');
+    expect(featureAt(next, 3000)?.color.fillColor).toBe('#ff0000');
+  });
+
+  it('空の錨（地物が載っていない錨）を挟むと止まり、その後の記録は書き換えない', () => {
+    const base = seriesOf(at(0, [before]), at(2000, []), at(3000, [before]));
+    const { before: b, after: a } = carry(before, after);
+    const next = applyCarryForward(base, timePointYear(1000), fid, b, a, cal);
+    expect(nameAt(next, 3000)).toBe('旧名');
+    expect(featureAt(next, 3000)?.color.fillColor).toBe('#111111');
   });
 });
 

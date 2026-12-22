@@ -60,7 +60,6 @@ import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '..
 import { FEATURE_KIND, isTopLevelByUser, withChosenParentId } from '../feature';
 import {
   aggregateRecordIntervals,
-  countedAsChildIntervals,
   existenceIndexOf,
   existenceIntervals,
   type ExistenceIndex,
@@ -71,6 +70,7 @@ import type { Calendar } from '../time/calendar';
 import { compare, compareNormalized, normalize, type Normalized } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
+import { affiliationTimeline, gainingDuringOf } from './affiliation-timeline';
 import {
   hasGapAfter,
   insideAny,
@@ -604,9 +604,14 @@ export interface ParentAbsence {
 /**
  * **押す前の板が言う予告**: `at` に `targetIds` を `parentId` の下へ移すと、その親が後の年に居なくなるか
  * （その区間は、移した地物を読む側で最上位と読む、その最初の区間。B191。記録の所属は外さない）。
- * 今回の所属が効く区間（{@link planParentCarry} の区間の和）に {@link parentAbsenceWithin} を当てる。居なくならなければ
- * null。移す地物が数えられない年（下位領域の無い集約地物を移すときの、その地物が存在しない年）は、最上位になる相手が
- * 居ないので予告しない。`index` は確定の前の記録の索引（画面は記録 1 式ごとに覚えたものを渡す）。純粋。
+ * 確定後の所属の年表（{@link affiliationTimeline}。B395、所有者の裁定 2026-12-22 で
+ * 確認の文は確定前後の差分から作る方式にした）から導く: 記録は親を指すのに親が
+ * 居なくて最上位と読む最初の区間が「終わる年」、その後で記録が親を指して
+ * その下位領域と読めるようになる最初の年が「再び現れる年」。引き継ぎが止まる年に
+ * 親が再び現れて記録どおり親の下に戻る形でも、年表の閉じの区間として出る。
+ * 居なくならなければ null。移す地物が数えられない年（下位領域の無い集約地物を
+ * 移すときの、その地物が存在しない年）は、最上位になる相手が居ないので予告しない。
+ * `index` は確定の前の記録の索引（画面は記録 1 式ごとに覚えたものを渡す）。純粋。
  */
 export function upcomingParentAbsence(
   histories: readonly FeatureHistory[],
@@ -616,13 +621,64 @@ export function upcomingParentAbsence(
   calendar: Calendar,
   index: ExistenceIndex = existenceIndexOf(histories, calendar),
 ): ParentAbsence | null {
-  const window = mergeIntervals(
-    planParentCarry(histories, targetIds, { kind: CARRY_DESTINATION.Existing, parentId }, at, calendar, index).flatMap((plan) =>
-      intersectIntervals(plan.window, countedAsChildIntervals(index, plan.targetId), calendar),
-    ),
+  const plans = planParentCarry(
+    histories,
+    targetIds,
+    { kind: CARRY_DESTINATION.Existing, parentId },
+    at,
     calendar,
+    index,
   );
-  return parentAbsenceWithin(index, parentId, window);
+  const gainingDuring = gainingDuringOf(index, plans);
+  let from: TimePoint | null = null;
+  const reappearCandidates: TimePoint[] = [];
+  for (const plan of plans) {
+    const timeline = affiliationTimeline({
+      histories,
+      index,
+      targetId: plan.targetId,
+      destinationParentId: parentId,
+      at,
+      stopsAt: plan.stopsAt,
+      gainingDuring,
+    });
+    let previous: (typeof timeline)[number] | undefined;
+    for (const segment of timeline) {
+      const pointing = segment.countedAsChild && segment.recordedAfterParentId === parentId;
+      if (pointing && segment.afterParentId === undefined) {
+        if (from === null || compare(segment.interval.start, from, calendar) < 0) {
+          from = segment.interval.start;
+        }
+      }
+      // 再び現れる年は、同じ地物で「指すのに最上位と読む区間」から
+      // 「その下位領域と読む区間」へ移る境目だけを数える。親が戻った後に
+      // 記録が指し始めた年や、数えられるようになった年を、親が再び
+      // 現れた年とは言わない。
+      if (
+        pointing &&
+        segment.afterParentId === parentId &&
+        previous !== undefined &&
+        previous.countedAsChild &&
+        previous.recordedAfterParentId === parentId &&
+        previous.afterParentId === undefined &&
+        previous.interval.end !== null &&
+        compare(previous.interval.end, segment.interval.start, calendar) === 0
+      ) {
+        reappearCandidates.push(segment.interval.start);
+      }
+      previous = segment;
+    }
+  }
+  if (from === null) return null;
+  // 再び現れる年は、終わる年より後でいちばん早いもの（地物ごとに年表を見るため、
+  // 別の地物の早い区間を拾わないよう最後に選ぶ）。ただし終わる年の直前まで
+  // 親の下に居た区間の始まりは、再び現れた年ではないので、終わる年より前の
+  // 候補は捨てる。候補が親の居る区間の途中から始まる形（数えられるようになった
+  // 年など）では、その年が「その下位領域と読めるようになる年」になる。
+  const after = reappearCandidates
+    .filter((t) => compare(t, from!, calendar) > 0)
+    .sort((a, b) => compare(a, b, calendar));
+  return { from, reappearsAt: after[0] ?? null };
 }
 
 /**
