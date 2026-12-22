@@ -1987,3 +1987,39 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     expect(issuesAfterReopen(next)).toEqual([]);
   });
 });
+
+describe('所属変更: 前から食い違いのある記録の一覧は、確定の年より前の年では揃え直さない（B359）', () => {
+  it('B359: 行き先の一覧の食い違いは、移した年より前の年では直さない', () => {
+    // 連合 U（一覧は空）の下に州 C が居る食い違い。別の地物 X を 3200 年に U の下へ移す。
+    const c = leafTile('C', 0, 0, 10, 10, 'U');
+    const x = leafTile('X', 20, 0, 10, 10, undefined, [c]);
+    const root: DomainProject = {
+      histories: [
+        {
+          featureId: fid('U'),
+          series: { entries: [createAnchorEntry(anchorOf('anc-U-1000', [aggregate('U', [])], []), y(1000), null)] },
+        },
+        {
+          featureId: fid('C'),
+          series: { entries: [createAnchorEntry(anchorOf('anc-C-1000', [c.feature], c.vertices), y(1000), null)] },
+        },
+        {
+          featureId: fid('X'),
+          series: { entries: [createAnchorEntry(anchorOf('anc-X-1000', [x.feature], x.vertices), y(1000), null)] },
+        },
+      ],
+      settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
+      baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    };
+    expect(issues(root)).not.toEqual([]);
+    expect(childIdsAt(root, 'U', 3100)).toEqual([]);
+    const { next } = reparent(root, ['X'], parentExisting(fid('U')), 3200);
+    // 移した年より前は書かれたまま。確定の年以後は全部の子を揃える。
+    expect(childIdsAt(next, 'U', 3100)).toEqual([]);
+    expect(childIdsAt(next, 'U', 3199)).toEqual([]);
+    expect(childIdsAt(next, 'U', 3200)).toEqual(['C', 'X']);
+    expect(parentAt(next, 'X', 3200)).toBe('U');
+    // 前の年の食い違いは残る（直していない）。
+    expect(issues(next)).not.toEqual([]);
+  });
+});

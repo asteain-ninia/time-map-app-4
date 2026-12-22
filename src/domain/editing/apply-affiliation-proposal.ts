@@ -356,7 +356,7 @@ export function applyAffiliationProposal(
   // 手順 2 の書き込みは移す地物の次の記録の手前までしか効かないので、引き継がないと次の記録の年から
   // 黙って元の所属へ戻り、しかも行き先の子の並びには残って食い違っていた。所属が本当に変わる記録で
   // 止める。そのうえで、触った上位領域（元・行き先・新しく作ったもの・自動で消えるもの）の子の並びを
-  // 全部の年で実際の所属に揃え、下位領域を
+  // 確定の年以後、実際の所属に揃え（確定の年より前の一覧は書かれたまま残す。B359）、下位領域を
   // 全部失った後ろ側はその年から終わらせる（存続期間の編集と同じ `endEmptiedTails`。新しく作った
   // 上位領域は、編集の前には居ないので前の状態を見ない）。引き継ぎの書き込みそのものは手順 0b で済ませてある。
 
@@ -409,7 +409,9 @@ export function applyAffiliationProposal(
     if (created?.parentId !== undefined && !createdSet.has(created.parentId)) touchedParents.add(created.parentId);
   }
   if (touchedParents.size > 0) {
-    histories = syncAggregateChildIdsInHistories(histories, touchedParents, calendar);
+    histories = syncAggregateChildIdsInHistories(histories, touchedParents, calendar, undefined, {
+      notBefore: anchorTime,
+    });
     histories = endEmptiedTails(histories, touchedParents, calendar, root.histories, freshAggregates).histories;
   }
 
