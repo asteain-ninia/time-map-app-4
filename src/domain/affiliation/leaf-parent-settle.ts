@@ -34,6 +34,7 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import {
   featureDisplayName,
+  isDirectDomainLeaf,
   visibleFeatureName,
   FEATURE_KIND,
   pruneVertexStore,
@@ -128,6 +129,44 @@ function leafWithChildrenIntervals(
     if (pointed === undefined) continue;
     const both = intersectIntervals(mergeIntervals(leaf, calendar), mergeIntervals(pointed, calendar), calendar);
     if (both.length > 0) out.set(id, both);
+  }
+  return out;
+}
+
+/**
+ * 候補の上位領域ごとに、**それを指す記録が直轄領だけで、ほかの下位領域が居ない区間**（B379）。
+ * 作り替えの使い回し候補が編集後の記録で外れると、既存の直轄領を普通の子として数え、新しい直轄領を
+ * 採番して「直轄領だけを束ねる集約地物」を作ってしまう。作り替えの後にこの区間が新しくできた
+ * 区間（`fresh`）と重なれば、仮決定 31 どおり編集を断る。
+ */
+function directDomainOnlyIntervals(
+  histories: readonly FeatureHistory[],
+  candidates: ReadonlySet<FeatureId>,
+  calendar: Calendar,
+): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
+  const directOf = new Map<FeatureId, TimeInterval[]>();
+  const otherOf = new Map<FeatureId, TimeInterval[]>();
+  const push = (map: Map<FeatureId, TimeInterval[]>, id: FeatureId, iv: TimeInterval): void => {
+    const list = map.get(id);
+    if (list === undefined) map.set(id, [iv]);
+    else list.push(iv);
+  };
+  for (const h of histories) {
+    const entries = h.series.entries;
+    entries.forEach((entry, i) => {
+      const end = effectiveEnd(entries, i, calendar);
+      if (end !== null && compare(entry.start, end, calendar) >= 0) return;
+      const iv: TimeInterval = { start: entry.start, end };
+      for (const f of entry.anchor.snapshot.features) {
+        if (f.parentId === undefined || f.parentId === f.id || !candidates.has(f.parentId)) continue;
+        push(isDirectDomainLeaf(f) ? directOf : otherOf, f.parentId, iv);
+      }
+    });
+  }
+  const out = new Map<FeatureId, readonly TimeInterval[]>();
+  for (const [id, direct] of directOf) {
+    const only = subtractIntervals(mergeIntervals(direct, calendar), mergeIntervals(otherOf.get(id) ?? [], calendar), calendar);
+    if (only.length > 0) out.set(id, only);
   }
   return out;
 }
@@ -284,7 +323,27 @@ export function settleLeafParentsAfterIntervalEdit(
     if (at !== undefined) return { ok: false, reason: { code: 'startChangesNothing', at } };
   }
 
-  // 作り替えても残る（上位領域を指すのが直轄領だけ）なら断る。
+  // 作り替えても残る（上位領域を指すのが直轄領だけ）なら断る。作り替えで集約地物になっても、
+  // 指すのが直轄領だけの年が新しくできていれば同じく断る（B379）。
+  const directOnly = directDomainOnlyIntervals(histories, candidates, calendar);
+  for (const [parentId, within] of fresh) {
+    const bad = intersectIntervals(within, directOnly.get(parentId) ?? [], calendar);
+    if (bad.length === 0) continue;
+    const at = bad[0]!.start;
+    const record = featureRecordAtIn(histories, parentId, at, calendar);
+    return {
+      ok: false,
+      reason: {
+        code: 'parentLeafWithChildren',
+        at,
+        parentId,
+        parentName:
+          (record === undefined ? null : visibleFeatureName(record)) ??
+          featureDisplayNameIn(histories, parentId, at, calendar) ??
+          idToString(parentId),
+      },
+    };
+  }
   const left = newlyLeafWithChildren(was, histories, candidates, calendar);
   for (const [parentId, intervals] of left) {
     const at = intervals[0]!.start;
