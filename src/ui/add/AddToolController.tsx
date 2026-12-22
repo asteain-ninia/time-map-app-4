@@ -60,7 +60,7 @@ import {
   type DiscardReason,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
-import { useProjectDrawing } from '../shell/project-drawing';
+import { useAddDrawingSelectionBaseline, useProjectDrawing } from '../shell/project-drawing';
 import { selectionDisplacesDrawing, shouldAnnounceUnconfirmedDrawingExit } from '../shell/draft-selection';
 import { useDraftGate } from '../shell/useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from '../shell/useDraftTimeGate';
@@ -503,6 +503,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     if (add.phase !== ADD_PHASE.PropertyForm) return asksOnToolSwitch ? add.session?.vertices ?? null : null;
     return add.draft ?? add.session?.vertices ?? null;
   });
+  // B424 の残り: 終了側が「選択が基準へ戻るだけか」を判定できるよう、基準を生で公開する。
+  useAddDrawingSelectionBaseline(store, () => prevActiveRef.current);
 
   // 捨てる前の確認（D1。増分 2 の N-04（素性欄の下書き）と同じ器の形）。
   //

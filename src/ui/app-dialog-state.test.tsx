@@ -2833,6 +2833,59 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     if (route !== 'current') expect(featureByIdAt(live.domain, at, fid('g'))).toBeDefined();
   });
 
+  it('B424の残り: 選択を外している間に最後に選んでいた地物を終わらせても、追加の描きかけを聞かない', async () => {
+    const app = await mount(quietWorld());
+    const at = timePointYear(1150);
+    await startEditing(app, at.year, 'g');
+    await app.click('tool-add.area');
+    for (const [lon, lat] of [[76, -4], [70, 10], [90, 10]] as const) {
+      await app.tap('add-input-layer', lon, lat);
+    }
+    expect(app.text('add-vertex-count')).toBe('3');
+    act(() => { app.store.getState().setActiveFeature(null); });
+    await app.flush();
+    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
+    await app.flush();
+    const item = screen.getAllByTestId('context-menu-item').find(
+      (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
+    )!;
+    expect(item).toBeDefined();
+    act(() => { fireEvent.click(item); });
+    await app.flush();
+    // 影響の板が出る形なら承認する。捨てる確認は出ない。
+    if (app.has('end-here-impact')) await app.click('end-here-impact-confirm');
+    expect(app.has('add-draft-discard-confirm')).toBe(false);
+    expect(featureByIdAt(app.store.getState().domain, at, fid('g'))).toBeUndefined();
+    expect(app.text('add-vertex-count')).toBe('3');
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+  });
+
+  it('B424の残りの対照: 未選択で描き始めてから終わらせると、追加の描きかけを聞く', async () => {
+    const app = await mount(quietWorld());
+    const at = timePointYear(1150);
+    await startEditing(app, at.year, 'g');
+    act(() => { app.store.getState().setActiveFeature(null); });
+    await app.flush();
+    await app.click('tool-add.area');
+    for (const [lon, lat] of [[76, -4], [70, 10], [90, 10]] as const) {
+      await app.tap('add-input-layer', lon, lat);
+    }
+    expect(app.text('add-vertex-count')).toBe('3');
+    const before = app.store.getState().domain;
+    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
+    await app.flush();
+    const item = screen.getAllByTestId('context-menu-item').find(
+      (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
+    )!;
+    act(() => { fireEvent.click(item); });
+    await app.flush();
+    if (app.has('end-here-impact')) await app.click('end-here-impact-confirm');
+    expect(app.has('add-draft-discard-confirm')).toBe(true);
+    await app.click('add-draft-discard-no');
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.text('add-vertex-count')).toBe('3');
+  });
+
   it.each(['keep-drawing', 'keep-name', 'end'] as const)('終了ボタンでは道具の確認が先: %s', async (answer) => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');

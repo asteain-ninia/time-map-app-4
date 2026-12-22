@@ -31,7 +31,7 @@ import { PROPERTY_TEXT } from './messages';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
 import { activeHeldDrawingTarget, planDrawingApproval, selectionDisplacesDrawing } from '../shell/draft-selection';
-import { readProjectDrawing } from '../shell/project-drawing';
+import { readAddDrawingSelectionBaseline, readProjectDrawing } from '../shell/project-drawing';
 import { isAddTool } from '../shell/tools';
 import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
 import { projectedHeldDrawingLoss } from '../useToolHost';
@@ -293,7 +293,13 @@ export function useEndHere({
       const before = store.getState();
       const owner = propertyDraftStatus.get();
       const willLoseDrawing = (live: typeof before): boolean => {
-        const displacedBySelection = selectionDisplacesDrawing(live.activeFeature, featureId);
+        // B424 の残り: 追加の描きかけでは、見張りの基準（最後に選んでいた地物）へ選択が
+        // 戻るだけなら押しのけと読まない。基準が空なら従来どおり押しのけになる。
+        const displacedBySelection = selectionDisplacesDrawing(
+          live.activeFeature,
+          featureId,
+          isAddTool(live.activeTool) ? readAddDrawingSelectionBaseline(store) : undefined,
+        );
         const heldTarget = activeHeldDrawingTarget(endHereDrawingTarget.current, live.activeTool);
         if (heldTarget === null && !(displacedBySelection && isAddTool(live.activeTool))) return false;
         const target = endHereTargetOf(live.domain, featureId, at, calendar);
