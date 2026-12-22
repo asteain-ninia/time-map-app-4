@@ -1170,7 +1170,10 @@ export function checkHierarchyOverTime(
   atTimes?: readonly TimePoint[],
 ): Inconsistency[] {
   const out: Inconsistency[] = [];
-  const everPresent = featureIdsInAnyAnchor(histories);
+  // 「どの年にも居ないか」も断面と同じく先の系列だけで読む（B361）。2本目にだけ
+  // 居る上位領域を指す記録は、2本目を落とす修復の後で初めて行になる形にせず、
+  // 最初から行にする（修復で新しい行が増えると、修復の流れが止まる）。
+  const everPresent = featureIdsInAnyAnchor(firstOwnerHistories(histories));
   for (const atTime of atTimes ?? distinctAnchorTimes(histories, calendar)) {
     const slices = slicesAt(histories, atTime, calendar);
     out.push(...detectTreeTopology(slices, atTime, everPresent));
@@ -1329,7 +1332,8 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
   inconsistencies.push(...detectForbiddenSharedVertices(project.histories, calendar));
 
   // どの年にも存在しない記録（年を持たない 1 行）。置き場の行の後に並べる（修復のダイアログは置き場の行を先に当てる）。
-  const everPresent = featureIdsInAnyAnchor(project.histories);
+  // 「どの年にも居ないか」は断面と同じく先の系列だけで読む（B361。上の checkHierarchyOverTime と同じ理由）。
+  const everPresent = featureIdsInAnyAnchor(firstOwnerHistories(project.histories));
   inconsistencies.push(...detectNeverExisting(project.histories, calendar, everPresent));
 
   // (a)(b)(c)(d)(e)(g): per distinct anchor time-slice over the combined state.

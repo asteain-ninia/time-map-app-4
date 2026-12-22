@@ -375,12 +375,14 @@ it.each([false, true])('B58 review: 頂点の欠けた歴史の除外で解け�
   const rows = buildRepairRows({ ok: false, inconsistencies: chosen }, { project: raw, calendar: CAL });
   expect(rows.some((r) => r.inconsistency.kind === INCONSISTENCY.RecordOutsideOwnSeries)).toBe(placement);
   expect(rows.some((r) => r.inconsistency.kind === INCONSISTENCY.MissingVertexReference)).toBe(true);
-  expect(rows.some((r) => r.inconsistency.detail === 'duplicate-id')).toBe(true);
+  // 写しが2本目の歴史にある形（placement）では、年ごとの検査は先の系列だけを見るので
+  // 重複の行は出ない（B361）。重複そのものの行で2本目が落ちる。
+  expect(rows.some((r) => r.inconsistency.detail === 'duplicate-id')).toBe(!placement);
   if (placement) {
     const first = rows[0]!;
     const mid = applyRepairWithReport(raw, first.inconsistency, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL).project;
     expect(mid).not.toBe(raw);
-    expect(checkConsistency(mid, CAL).inconsistencies.some((i) => i.detail === 'duplicate-id' && i.featureIds.includes(fid('a')))).toBe(true);
+    expect(checkConsistency(mid, CAL).inconsistencies.some((i) => i.detail === 'duplicate-id' && i.featureIds.includes(fid('a')))).toBe(false);
   }
   const result = applyChosenRepairs(raw, rows, defaultRepairChoices(rows), CAL);
   if (result.outcome === REPAIR_OUTCOME.Incomplete) throw new Error('修復の選択なし');
@@ -539,7 +541,7 @@ describe('置き場より前の修復で解けた年ごとの行には、続け�
     expect(checkConsistency(result.project, CAL).inconsistencies).toEqual([]);
   });
 
-  it('2本目の歴史の下位領域の写しが頂点を欠く形: 写しごと消えた後の頂点欠けの行で本物を除外しない', () => {
+  it('2本目の歴史の下位領域の写しが頂点を欠く形: 頂点欠けの行は出ず、本物は上位領域の下のまま', () => {
     const c = leafTile('c', 0, 0, 10, 10, 'P');
     const raw = projectOf([
       { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P-100', [aggregate('P', ['c'])], []), start: timePointYear(100), end: null }] } },
@@ -547,7 +549,8 @@ describe('置き場より前の修復で解けた年ごとの行には、続け�
       { featureId: fid('c'), series: { entries: [{ anchor: anchorOf('c-100', [c.feature], c.vertices), start: timePointYear(100), end: null }] } },
     ]);
     const { rows, result } = applyDefaults(raw, checkConsistency(raw, CAL));
-    expect(rows.some((r) => r.inconsistency.kind === INCONSISTENCY.MissingVertexReference)).toBe(true);
+    // 頂点欠けは2本目の中だけの誤りなので、年ごとの検査は行にしない（B361）。
+    expect(rows.some((r) => r.inconsistency.kind === INCONSISTENCY.MissingVertexReference)).toBe(false);
     if (result.outcome !== REPAIR_OUTCOME.Applied) throw new Error(JSON.stringify(result.outcome));
     expect(parentAt(result.project, 'c', 150)).toBe('P');
     expect(checkConsistency(result.project, CAL).inconsistencies).toEqual([]);

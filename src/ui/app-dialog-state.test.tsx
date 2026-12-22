@@ -3631,8 +3631,14 @@ describe('B58: 読み込みの構造修復だけで解けた重複の行を当�
         const orphanDefault = screen.getByTestId(`repair-option-0-${REPAIR_OPTION.MaterializeOrphanHistory}`);
         expect(orphanDefault).toBeChecked();
       }
-      const duplicate = screen.getAllByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DetachToTopLevel}$`));
-      expect(duplicate.some((option) => (option as HTMLInputElement).checked)).toBe(true);
+      // 写しが2本目の歴史にある形（duplicate-owner）では、年ごとの検査は先の系列だけを
+      // 見るので重複の行は出ない（B361）。重複そのものの行で2本目が落ちる。
+      const duplicate = screen.queryAllByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DetachToTopLevel}$`));
+      if (source === 'duplicate-owner') {
+        expect(duplicate).toHaveLength(0);
+      } else {
+        expect(duplicate.some((option) => (option as HTMLInputElement).checked)).toBe(true);
+      }
 
       if (source === 'drop-orphan') {
         await app.click(`repair-option-0-${REPAIR_OPTION.DropOrphanHistory}`);
