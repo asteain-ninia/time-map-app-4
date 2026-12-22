@@ -719,7 +719,7 @@ function shareTrimmedCorners(
     return {minLon,maxLon,minLat,maxLat};
   };
   let others: {id:FeatureId;shape:GeoMultiPolygon;box:ReturnType<typeof bboxOf>}[]|undefined;
-  let trialCache=new Map<string,boolean>();
+  const trialCache=new Map<string,boolean>();
   let pendingCache=new Map<string,boolean>();
   const breaksDifference=(before:DomainRoot,after:DomainRoot):boolean=>{
     const shapeOf=(root:DomainRoot,id:FeatureId)=>{
