@@ -36,7 +36,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { DrawPrimitive } from '../../render/map-renderer';
 import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
-import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
+import { useToolKeydown } from '../shell/useToolKeydown';
 import { useReportDrawing } from '../shell/useToolReports';
 import type { ScreenToWorld } from '../knife/KnifeToolController';
 
@@ -121,18 +121,16 @@ export function SurveyToolController<S>(
   // exists, with the shared focus-guard standing down over text-editing targets
   // (教訓 5.13: one guard predicate, no per-controller re-implementation).
   const drafting = survey.active && survey.draft !== null;
-  useEffect(() => {
-    if (!drafting) return;
-    const onKey = (e: KeyboardEvent): void => {
-      if (isEditableTarget(editableTargetFromEvent(e))) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        store.getState().surveyCancelDraft();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [drafting, store]);
+  useToolKeydown({
+    active: drafting,
+    confirmOpen: null,
+    escapeInEditable: false,
+    onEscape: (e) => {
+      e.preventDefault();
+      store.getState().surveyCancelDraft();
+    },
+    deps: [drafting, store],
+  });
 
   // --- Shortcut suspension boundary: mirror the drafting state up. On unmount
   // (or boundary change) the cleanup clears the flag so a torn-down controller

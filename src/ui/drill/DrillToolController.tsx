@@ -50,13 +50,12 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 
 import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
-import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
+import { useToolKeydown } from '../shell/useToolKeydown';
 import { DRAFTING_TOOL, undoesToolPoint, type ToolPointUndoChange } from '../shell/tool-keys';
 import {
   DISCARD_REASON,
   DraftGuardConfirm,
   escapeAsksBeforeDiscard,
-  toolKeyIgnored,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { useDraftSwitchGuard, type DraftSwitchGuard } from '../shell/useDraftSwitchGuard';
@@ -363,95 +362,79 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // host's later `reArmActiveTool` had nothing to restore (W3-AB レビュー LOW; mirrors knife
   // and merge's FR-52 dialog exclusion).
   const onDrawingChange = props.onDrawingChange;
-  useEffect(() => {
-    if (drill.flow === DRILL_FLOW.Idle || drill.flow === DRILL_FLOW.ConflictPaused) return;
-    const onKey = (e: KeyboardEvent): void => {
-      // Focus guard (バグハント第11波 #3/#6): a text-editing element owns the
-      // keyboard (timeline year field / sidebar input) — let native Escape /
-      // Ctrl+Z through, dispatching NOTHING and preventing NOTHING, so the tool
-      // never cancels or undoes a vertex over native character editing (教訓 5.13:
-      // reuse the SINGLE focus-guard predicate, no per-controller re-implementation).
+  useToolKeydown({
+    active: drill.flow !== DRILL_FLOW.Idle && drill.flow !== DRILL_FLOW.ConflictPaused,
+    confirmOpen: () => drillGuard.pending !== null,
+    escapeInEditable: true,
+    onEscape: (e, { inEditable, target }) => {
+      // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
       //
-      // **Escape だけは別**（増分 5 の手直し 2 回目）。素性入力を右パネルへ移した
-      // （決定 (5)）結果、名前欄に焦点があるあいだ **Escape を誰も受けなくなった**。
-      // 追加の道具と同じく、**文字の欄の中でも「やめる」は道具のもの**にする
-      // （打ちかけがあれば 1 度聞く）。
-      // **板が開いているあいだ、道具の打鍵は Escape だけが通る**（手直し 3 回目。
-      // 述語は `shell/DraftDiscardConfirm` の {@link confirmBlocksToolKey} に 1 本ある）。
-      // 旧版は Escape のときだけ板を見ていたので、板の中の Ctrl+Z が頂点を 1 つ減らし、
-      // Enter が形を確定して素性入力へ進んだ ―― しかも状態行は「いま使えません」と言う。
-      if (toolKeyIgnored(drillGuard.pending !== null, e)) return;
-      const target = editableTargetFromEvent(e);
-      const inEditable = isEditableTarget(target);
-      if (inEditable && e.key !== 'Escape') return;
-      if (e.key === 'Escape') {
-        // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
-        //
-        // **1 回の Escape で 1 段だけ**戻る。旧版は 1 回で「手順の対象」「元からの選択」
-        // 「道具」の三段をまとめて捨てていた（GPT #8）。
-        //
-        //   0. 「捨てますか」の板が出ている → まずそれに答える（下の注記）
-        //   1. 素性を入力している → **対象を離す**段まで戻す（道具は持ったまま。欄に
-        //      打ちかけがあれば 1 度聞く＝増分 5 の手直し 2 回目）
-        //   2. くり抜く形の頂点列がある → **頂点列だけをまとめて捨てる**（対象も道具も
-        //      保つ。確定できる点数なら 1 度聞く）
-        //   3. 対象を掴んでいる → 対象だけ離す（道具は持ったまま。**元からの選択は保つ**）
-        //   4. どれも無い → **何もせず大域の階段へ譲る**（preventDefault もしない）
-        //
-        // 4 で止めないのが肝である ―― 大域の `shell/escape-ladder.ts` が「頂点を外す →
-        // 地物の選択を外す → 道具を『選ぶ』へ戻す」を順にやる。4 の局面では
-        // `onDrawingChange` も false を報せている（対象が null なら名乗らない）ので、
-        // 名乗りと段が食い違わない。
-        //
-        // **0 の手前にもう 1 段ある**（増分 5 の手直し 2 回目）: 「捨てますか」の板が
-        // 出ていたら、まずそれに答える。答え方は **なぜ聞いているか**で変わる
-        // （設計書 §D.4.1 の 4 / 教訓 5.70）。
-        if (drillGuard.pending !== null) {
-          e.preventDefault();
-          if (drillGuard.pending === DISCARD_REASON.Escape) drillGuard.discard();
-          else drillGuard.keep();
-          return;
-        }
-        // **素性を入力している局面**（決定 (5) で右パネルへ移った）。欄が「打ちかけ無し」を
-        // 名乗っていれば 1 回でやめ、打ちかけがあれば 1 度聞く。**やめた先は「対象を離す」段**
-        // （§D.4.1 の階段）で、道具は持ったままである（旧版は道具ごと降りていた）。
-        //
-        // **打ちかけは中身でも見る**（増分 8B の手直し。分ける道具の反証 2-2 と同じ形）。
-        // 穴あけにも幕を掛けたので、名前を打ってから地図を押すと焦点が欄から外れる ――
-        // 焦点のある欄だけを見ていると、次の Escape で打ちかけが確認なしに捨てられる。
-        if (drill.flow === DRILL_FLOW.EnteringProperties) {
-          e.preventDefault();
-          if (escapeAsksBeforeDiscard(
-            propertiesDirtyRef.current,
-            inEditable,
-            target?.pristine === true,
-          )) {
-            drillGuard.askOnEscape();
-            return;
-          }
-          drill.releaseTarget();
-          unpromoteOwnTarget();
-          return;
-        }
-        if (inEditable) return; // ここから下は文字の欄の中では動かさない。
-        if (drill.region.length > 0) {
-          e.preventDefault();
-          // **確定できる点数（3 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
-          if (drill.region.length >= 3) {
-            drillGuard.askOnEscape();
-            return;
-          }
-          drill.discardRegion();
-          return;
-        }
-        if (drill.targetId !== null) {
-          e.preventDefault();
-          drill.releaseTarget();
-          unpromoteOwnTarget();
-          return;
-        }
+      // **1 回の Escape で 1 段だけ**戻る。旧版は 1 回で「手順の対象」「元からの選択」
+      // 「道具」の三段をまとめて捨てていた（GPT #8）。
+      //
+      //   0. 「捨てますか」の板が出ている → まずそれに答える（下の注記）
+      //   1. 素性を入力している → **対象を離す**段まで戻す（道具は持ったまま。欄に
+      //      打ちかけがあれば 1 度聞く＝増分 5 の手直し 2 回目）
+      //   2. くり抜く形の頂点列がある → **頂点列だけをまとめて捨てる**（対象も道具も
+      //      保つ。確定できる点数なら 1 度聞く）
+      //   3. 対象を掴んでいる → 対象だけ離す（道具は持ったまま。**元からの選択は保つ**）
+      //   4. どれも無い → **何もせず大域の階段へ譲る**（preventDefault もしない）
+      //
+      // 4 で止めないのが肝である ―― 大域の `shell/escape-ladder.ts` が「頂点を外す →
+      // 地物の選択を外す → 道具を『選ぶ』へ戻す」を順にやる。4 の局面では
+      // `onDrawingChange` も false を報せている（対象が null なら名乗らない）ので、
+      // 名乗りと段が食い違わない。
+      //
+      // **0 の手前にもう 1 段ある**（増分 5 の手直し 2 回目）: 「捨てますか」の板が
+      // 出ていたら、まずそれに答える。答え方は **なぜ聞いているか**で変わる
+      // （設計書 §D.4.1 の 4 / 教訓 5.70）。
+      if (drillGuard.pending !== null) {
+        e.preventDefault();
+        if (drillGuard.pending === DISCARD_REASON.Escape) drillGuard.discard();
+        else drillGuard.keep();
         return;
       }
+      // **素性を入力している局面**（決定 (5) で右パネルへ移った）。欄が「打ちかけ無し」を
+      // 名乗っていれば 1 回でやめ、打ちかけがあれば 1 度聞く。**やめた先は「対象を離す」段**
+      // （§D.4.1 の階段）で、道具は持ったままである（旧版は道具ごと降りていた）。
+      //
+      // **打ちかけは中身でも見る**（増分 8B の手直し。分ける道具の反証 2-2 と同じ形）。
+      // 穴あけにも幕を掛けたので、名前を打ってから地図を押すと焦点が欄から外れる ――
+      // 焦点のある欄だけを見ていると、次の Escape で打ちかけが確認なしに捨てられる。
+      if (drill.flow === DRILL_FLOW.EnteringProperties) {
+        e.preventDefault();
+        if (escapeAsksBeforeDiscard(
+          propertiesDirtyRef.current,
+          inEditable,
+          target?.pristine === true,
+        )) {
+          drillGuard.askOnEscape();
+          return;
+        }
+        drill.releaseTarget();
+        unpromoteOwnTarget();
+        return;
+      }
+      if (inEditable) return; // ここから下は文字の欄の中では動かさない。
+      if (drill.region.length > 0) {
+        e.preventDefault();
+        // **確定できる点数（3 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
+        if (drill.region.length >= 3) {
+          drillGuard.askOnEscape();
+          return;
+        }
+        drill.discardRegion();
+        return;
+      }
+      if (drill.targetId !== null) {
+        e.preventDefault();
+        drill.releaseTarget();
+        unpromoteOwnTarget();
+        return;
+      }
+      return;
+    },
+    onOtherKey: (e) => {
       // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
       if (
         drill.flow === DRILL_FLOW.DrawingRegion &&
@@ -460,20 +443,19 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
         e.preventDefault();
         drill.undoLastVertex();
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [
-    drill.flow,
-    drill.region,
-    drill.targetId,
-    drill.cancel,
-    drill.discardRegion,
-    drill.releaseTarget,
-    drill.undoLastVertex,
-    unpromoteOwnTarget,
-    drillGuard,
-  ]);
+    },
+    deps: [
+      drill.flow,
+      drill.region,
+      drill.targetId,
+      drill.cancel,
+      drill.discardRegion,
+      drill.releaseTarget,
+      drill.undoLastVertex,
+      unpromoteOwnTarget,
+      drillGuard,
+    ],
+  });
 
   // --- Report the in-progress drill to the host so it suspends the GLOBAL shortcut
   // dispatcher (教訓 c1e5534): the controller's OWN Ctrl+Z (undo vertex) is the only

@@ -60,7 +60,7 @@ import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { useLiveRevision } from '../shell/useLiveRevision';
 import { TOOL_ID } from '../shell/tools';
-import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
+import { useToolKeydown } from '../shell/useToolKeydown';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
 import { formatTimePoint } from '../timeline/time-display';
 
@@ -490,74 +490,63 @@ export function ReparentToolController<S>(
   // **ConflictPaused では降りる**（増分 5 の手直し B1 で分ける・結ぶ・穴あけへ揃えた）。
   // そこでは競合解決の板が Escape の持ち主で、道具側が対象を離すと、板が閉じたあとの
   // ホストの再武装が拾うものを失う。
-  useEffect(() => {
-    if (
-      reparent.flow === REPARENT_FLOW.Idle ||
-      reparent.flow === REPARENT_FLOW.ConflictPaused
-    ) {
-      return;
-    }
-    const onKey = (e: KeyboardEvent): void => {
-      // Focus guard (バグハント第11波 #6): a text-editing element owns the keyboard
-      // (timeline year field / sidebar input) — let native Escape through,
-      // dispatching NOTHING and preventing NOTHING, so the tool never cancels over
-      // native character editing (教訓 5.13: reuse the SINGLE focus-guard predicate,
-      // no per-controller re-implementation).
-      if (isEditableTarget(editableTargetFromEvent(e))) return;
-      if (e.key === 'Escape') {
-        // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
-        //
-        // **1 回の Escape で 1 段だけ**戻る。旧版は 1 回で「手順の対象」「元からの選択」
-        // 「道具」の三段をまとめて捨てていた（GPT #8）―― この道具は選択を昇格させて
-        // いないので、消えていたのは **利用者が道具の外で選んだもの**である。
-        //
-        //   0. 最上位化の確認が出ている → 板を閉じる（選んだものはそのまま残す）
-        //   1. 新しい上位領域を選びかけ → **その選びかけだけ外す**（対象も道具も保つ）
-        //   2. 対象を掴んでいる → 対象だけ離す（道具は持ったまま）
-        //   3. どちらも無い → **何もせず大域の階段へ譲る**（preventDefault もしない）
-        //
-        // 3 で止めないのが肝である ―― 大域の `shell/escape-ladder.ts` が「頂点を外す →
-        // 地物の選択を外す → 道具を『選ぶ』へ戻す」を順にやる。3 の局面では
-        // `onDrawingChange` も false を報せている（対象が null なら名乗らない）ので、
-        // 名乗りと段が食い違わない。
-        if (optionsOpen) {
-          e.preventDefault();
-          // **確定が始まっていれば閉じない**（司令塔の決定 (9) / 反証 2-11）。閉じても
-          // 確定は走り切るので、板だけ消えると「押していないのに変わった」に見える。
-          if (!deferred.busy) setOptionsChoice(null);
-          return;
-        }
-        if (reparent.newParentId !== null) {
-          e.preventDefault();
-          reparent.clearNewParent();
-          return;
-        }
-        if (reparent.targetId !== null) {
-          // **印から来た対象は道具側で離さない**（バグ狩り #9 / 司令塔の決定 (6)）。
-          // 離すと帯は「選んでいません」になるのに一覧は「対象 3 件」のままで、
-          // どちらが本当かが読めなくなる。印がある限り対象は印から引く 1 つの源に
-          // する ―― 外すのは一覧の［対象を全部外す］である。この局面では道具は鍵盤を
-          // 名乗っていないので（上の `onDrawingChange`）、Escape は大域の階段が受ける。
-          if (reparent.targetSource === REPARENT_TARGET_SOURCE.Marked) return;
-          e.preventDefault();
-          reparent.clearSelection();
-          return;
-        }
+  useToolKeydown({
+    active: reparent.flow !== REPARENT_FLOW.Idle &&
+      reparent.flow !== REPARENT_FLOW.ConflictPaused,
+    confirmOpen: null,
+    escapeInEditable: false,
+    onEscape: (e) => {
+      // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
+      //
+      // **1 回の Escape で 1 段だけ**戻る。旧版は 1 回で「手順の対象」「元からの選択」
+      // 「道具」の三段をまとめて捨てていた（GPT #8）―― この道具は選択を昇格させて
+      // いないので、消えていたのは **利用者が道具の外で選んだもの**である。
+      //
+      //   0. 最上位化の確認が出ている → 板を閉じる（選んだものはそのまま残す）
+      //   1. 新しい上位領域を選びかけ → **その選びかけだけ外す**（対象も道具も保つ）
+      //   2. 対象を掴んでいる → 対象だけ離す（道具は持ったまま）
+      //   3. どちらも無い → **何もせず大域の階段へ譲る**（preventDefault もしない）
+      //
+      // 3 で止めないのが肝である ―― 大域の `shell/escape-ladder.ts` が「頂点を外す →
+      // 地物の選択を外す → 道具を『選ぶ』へ戻す」を順にやる。3 の局面では
+      // `onDrawingChange` も false を報せている（対象が null なら名乗らない）ので、
+      // 名乗りと段が食い違わない。
+      if (optionsOpen) {
+        e.preventDefault();
+        // **確定が始まっていれば閉じない**（司令塔の決定 (9) / 反証 2-11）。閉じても
+        // 確定は走り切るので、板だけ消えると「押していないのに変わった」に見える。
+        if (!deferred.busy) setOptionsChoice(null);
         return;
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [
-    reparent.flow,
-    reparent.targetId,
-    reparent.newParentId,
-    reparent.clearNewParent,
-    reparent.clearSelection,
-    reparent.targetSource,
-    optionsOpen,
-    deferred.busy,
-  ]);
+      if (reparent.newParentId !== null) {
+        e.preventDefault();
+        reparent.clearNewParent();
+        return;
+      }
+      if (reparent.targetId !== null) {
+        // **印から来た対象は道具側で離さない**（バグ狩り #9 / 司令塔の決定 (6)）。
+        // 離すと帯は「選んでいません」になるのに一覧は「対象 3 件」のままで、
+        // どちらが本当かが読めなくなる。印がある限り対象は印から引く 1 つの源に
+        // する ―― 外すのは一覧の［対象を全部外す］である。この局面では道具は鍵盤を
+        // 名乗っていないので（上の `onDrawingChange`）、Escape は大域の階段が受ける。
+        if (reparent.targetSource === REPARENT_TARGET_SOURCE.Marked) return;
+        e.preventDefault();
+        reparent.clearSelection();
+        return;
+      }
+      return;
+    },
+    deps: [
+      reparent.flow,
+      reparent.targetId,
+      reparent.newParentId,
+      reparent.clearNewParent,
+      reparent.clearSelection,
+      reparent.targetSource,
+      optionsOpen,
+      deferred.busy,
+    ],
+  });
 
   // --- HB3-15(c): feed the target + new-parent highlight to the render sink on every
   // selection change. Each id's shapes are resolved through the SAME live-lookup the

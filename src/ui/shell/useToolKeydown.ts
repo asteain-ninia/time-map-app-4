@@ -1,0 +1,82 @@
+// 道具の打鍵の受け付けの入口（7道具共通）。
+//
+// 登録と入口の判定だけをここへ寄せた。Escape の段の中身と、Escape 以外の
+// 打鍵の局面条件は道具ごとに違う仕様なので、呼び手に残す。
+//
+// 入口の判定の順序は、寄せる前の各道具の順序そのままである:
+//   1. 確認の板の関門（`toolKeyIgnored`）を通す道具では、自分の板が
+//      開いている間は Escape だけが通り、ほかの板・メニューが開いている間と
+//      日本語変換の最中は Escape も含めて全部落ちる（B403）。
+//   2. 文字の欄の中では、欄の中でも Escape を受ける道具（追加・分ける・
+//      穴あけ。素性入力が右パネルにあるため、欄の中で Escape を誰も
+//      受けない状態を作らない）だけが Escape を段へ渡し、ほかは全部降りる。
+//      輪郭は受けないので、確認の板への Escape の答えも欄の中では届かない。
+// この違いは均さず、引数に写してある。均すなら仕様の裁定が先である。
+//
+// 入口では `preventDefault` しない。止めるのは段が実際に動いたときだけで、
+// 何も無い Escape は大域の階段へ譲る。
+
+import { useEffect, type DependencyList } from 'react';
+
+import { toolKeyIgnored } from './DraftDiscardConfirm';
+import {
+  editableTargetFromEvent,
+  isEditableTarget,
+  type EditableTargetDescriptor,
+} from './focus-guard';
+
+export interface ToolKeyContext {
+  /** 焦点が文字の欄にあるか。 */
+  readonly inEditable: boolean;
+  /** 欄の情報（打ちかけ無しの名乗り等）。欄でなければ null。 */
+  readonly target: EditableTargetDescriptor | null;
+}
+
+export interface UseToolKeydownOptions {
+  /** リスナーを付けるか。付けない局面では打鍵は大域へそのまま流れる。 */
+  readonly active: boolean;
+  /**
+   * 自分の確認の板が開いているかを、打鍵のたびに読む。
+   * null は「板の関門そのものを付けない」（結ぶ・所属変更・測る）。
+   * false と null は別物である: false でも、ほかの板・メニューと
+   * 日本語変換の最中は落ちる。
+   */
+  readonly confirmOpen: (() => boolean) | null;
+  /** 文字の欄の中でも Escape を段へ渡すか。 */
+  readonly escapeInEditable: boolean;
+  /** Escape の段。止めるかどうかは段が決める。 */
+  readonly onEscape: (e: KeyboardEvent, ctx: ToolKeyContext) => void;
+  /**
+   * Escape 以外の打鍵（追加の Enter、頂点を1つ戻す等）。
+   * 文字の欄の中の打鍵はここへ来ない。局面の条件は呼び手で見る。
+   */
+  readonly onOtherKey?: ((e: KeyboardEvent) => void) | undefined;
+  /**
+   * 張り替えの依存配列。寄せる前に各道具が effect へ渡していたものを
+   * そのまま渡す。受け手を控えに逃がして張り替えを無くすと、登録の
+   * 順序が変わりうるので、張り替えの時点は変えない。
+   */
+  readonly deps: DependencyList;
+}
+
+export function useToolKeydown(options: UseToolKeydownOptions): void {
+  const { active, confirmOpen, escapeInEditable, onEscape, onOtherKey, deps } =
+    options;
+  useEffect(() => {
+    if (!active) return undefined;
+    const onKey = (e: KeyboardEvent): void => {
+      if (confirmOpen !== null && toolKeyIgnored(confirmOpen(), e)) return;
+      const target = editableTargetFromEvent(e);
+      const inEditable = isEditableTarget(target);
+      if (inEditable && !(escapeInEditable && e.key === 'Escape')) return;
+      if (e.key === 'Escape') {
+        onEscape(e, { inEditable, target });
+        return;
+      }
+      onOtherKey?.(e);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // deps は呼び手が渡した並びそのもの（上の注記）。
+  }, deps);
+}

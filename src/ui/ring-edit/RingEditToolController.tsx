@@ -47,12 +47,11 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 
 import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
-import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
+import { useToolKeydown } from '../shell/useToolKeydown';
 import { DRAFTING_TOOL, undoesToolPoint, type ToolPointUndoChange } from '../shell/tool-keys';
 import {
   DISCARD_REASON,
   DraftGuardConfirm,
-  toolKeyIgnored,
 } from '../shell/DraftDiscardConfirm';
 import { useDraftSwitchGuard, type DraftSwitchGuard } from '../shell/useDraftSwitchGuard';
 import type { DraftLostHandler } from '../shell/useDraftTimeGate';
@@ -369,62 +368,53 @@ export function RingEditToolController<S>(
   const onDrawingChange = props.onDrawingChange;
   // **重なりで止まっている間は打鍵を受けない**（鍵盤は板のもの。教訓 5.95。穴あけ・分けると
   // 同じ形）。受けると Escape が板の下で下書きを捨て、Ctrl+Z が止まっている頂点を減らす。
-  useEffect(() => {
-    if (ring.flow === RING_EDIT_FLOW.Idle || ring.flow === RING_EDIT_FLOW.ConflictPaused) return;
-    const onKey = (e: KeyboardEvent): void => {
-      // Focus guard (バグハント第11波 #3/#6): a text-editing element owns the
-      // keyboard (timeline year field / sidebar input) — let native Escape /
-      // Ctrl+Z through, dispatching NOTHING and preventing NOTHING, so the tool
-      // never cancels or undoes a vertex over native character editing (教訓 5.13:
-      // reuse the SINGLE focus-guard predicate, no per-controller re-implementation).
-      // **板が開いているあいだ、道具の打鍵は Escape だけが通る**（手直し 3 回目。
-      // 述語は `shell/DraftDiscardConfirm` の {@link confirmBlocksToolKey} に 1 本ある）。
-      // 旧版は Escape のときだけ板を見ていたので、板の中の Ctrl+Z が頂点を 1 つ減らし、
-      // Enter が形を確定して素性入力へ進んだ ―― しかも状態行は「いま使えません」と言う。
-      if (toolKeyIgnored(ringGuard.pending !== null, e)) return;
-      if (isEditableTarget(editableTargetFromEvent(e))) return;
-      if (e.key === 'Escape') {
-        // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
-        //
-        // **1 回の Escape で 1 段だけ**戻る。旧版は 1 回で「手順の対象」「元からの選択」
-        // 「道具」の三段をまとめて捨てていた（GPT #8）。
-        //
-        //   1. 打った頂点列がある → **頂点列だけをまとめて捨てる**（面も道具も保つ）
-        //   2. 対象の面を掴んでいる → 面だけ離す（道具は持ったまま）
-        //   3. どちらも無い → **何もせず大域の階段へ譲る**（preventDefault もしない）
-        //
-        // 3 で止めないのが肝である ―― 大域の `shell/escape-ladder.ts` が「頂点を外す →
-        // 地物の選択を外す → 道具を『選ぶ』へ戻す」を順にやる。ここで止めると、道具を
-        // 構えているあいだ素の状態へ戻る道が無くなる。3 の局面では `onDrawingChange` も
-        // false を報せている（対象が null なら名乗らない）ので、名乗りと段が食い違わない。
-        //
-        // **0 段目がもう 1 つある**（増分 5 の手直し 2 回目）: 「捨てますか」の板が
-        // 出ていたら、まずそれに答える。答え方は **なぜ聞いているか**で変わる
-        // （設計書 §D.4.1 の 4 / 教訓 5.70）。
-        if (ringGuard.pending !== null) {
-          e.preventDefault();
-          if (ringGuard.pending === DISCARD_REASON.Escape) ringGuard.discard();
-          else ringGuard.keep();
-          return;
-        }
-        if (ring.draft !== null && ring.draft.vertices.length > 0) {
-          e.preventDefault();
-          // **確定できる点数（3 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
-          if (ring.canConfirm) {
-            ringGuard.askOnEscape();
-            return;
-          }
-          ring.discardDraftVertices();
-          return;
-        }
-        if (ring.targetId !== null) {
-          e.preventDefault();
-          ring.releaseTarget();
-          unpromoteOwnTarget();
-          return;
-        }
+  useToolKeydown({
+    active: ring.flow !== RING_EDIT_FLOW.Idle && ring.flow !== RING_EDIT_FLOW.ConflictPaused,
+    confirmOpen: () => ringGuard.pending !== null,
+    escapeInEditable: false,
+    onEscape: (e) => {
+      // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
+      //
+      // **1 回の Escape で 1 段だけ**戻る。旧版は 1 回で「手順の対象」「元からの選択」
+      // 「道具」の三段をまとめて捨てていた（GPT #8）。
+      //
+      //   1. 打った頂点列がある → **頂点列だけをまとめて捨てる**（面も道具も保つ）
+      //   2. 対象の面を掴んでいる → 面だけ離す（道具は持ったまま）
+      //   3. どちらも無い → **何もせず大域の階段へ譲る**（preventDefault もしない）
+      //
+      // 3 で止めないのが肝である ―― 大域の `shell/escape-ladder.ts` が「頂点を外す →
+      // 地物の選択を外す → 道具を『選ぶ』へ戻す」を順にやる。ここで止めると、道具を
+      // 構えているあいだ素の状態へ戻る道が無くなる。3 の局面では `onDrawingChange` も
+      // false を報せている（対象が null なら名乗らない）ので、名乗りと段が食い違わない。
+      //
+      // **0 段目がもう 1 つある**（増分 5 の手直し 2 回目）: 「捨てますか」の板が
+      // 出ていたら、まずそれに答える。答え方は **なぜ聞いているか**で変わる
+      // （設計書 §D.4.1 の 4 / 教訓 5.70）。
+      if (ringGuard.pending !== null) {
+        e.preventDefault();
+        if (ringGuard.pending === DISCARD_REASON.Escape) ringGuard.discard();
+        else ringGuard.keep();
         return;
       }
+      if (ring.draft !== null && ring.draft.vertices.length > 0) {
+        e.preventDefault();
+        // **確定できる点数（3 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
+        if (ring.canConfirm) {
+          ringGuard.askOnEscape();
+          return;
+        }
+        ring.discardDraftVertices();
+        return;
+      }
+      if (ring.targetId !== null) {
+        e.preventDefault();
+        ring.releaseTarget();
+        unpromoteOwnTarget();
+        return;
+      }
+      return;
+    },
+    onOtherKey: (e) => {
       // **頂点が無いときの Ctrl+Z は、掴んだ面を離して面の選び直しへ戻る**（2026-11-03 の
       // 所有者の裁定。2026-11-01 の B64 の取り込みで「受けずに大域の取り消しへ通す」に変えた
       // のを戻した）。離し方は上の Escape の 2 段目と同じで、道具は持ったまま、道具が昇格させた
@@ -439,21 +429,20 @@ export function RingEditToolController<S>(
         ring.releaseTarget();
         unpromoteOwnTarget();
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [
-    ring.flow,
-    ring.draft,
-    ring.targetId,
-    ring.discardDraftVertices,
-    ring.releaseTarget,
-    ring.undoLastVertex,
-    ring.canConfirm,
-    ringHasUndoPoint,
-    unpromoteOwnTarget,
-    ringGuard,
-  ]);
+    },
+    deps: [
+      ring.flow,
+      ring.draft,
+      ring.targetId,
+      ring.discardDraftVertices,
+      ring.releaseTarget,
+      ring.undoLastVertex,
+      ring.canConfirm,
+      ringHasUndoPoint,
+      unpromoteOwnTarget,
+      ringGuard,
+    ],
+  });
 
   // --- Report the in-progress ring-edit to the host so it suspends the GLOBAL shortcut
   // dispatcher (教訓 c1e5534): the controller's OWN Ctrl+Z (undo vertex) is the only

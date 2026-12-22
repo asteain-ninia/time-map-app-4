@@ -51,7 +51,7 @@ import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { useLiveRevision } from '../shell/useLiveRevision';
 import { TOOL_ID } from '../shell/tools';
-import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
+import { useToolKeydown } from '../shell/useToolKeydown';
 
 import { MergeOptionsDialog } from './MergeOptionsDialog';
 import { MERGE_STRINGS } from './strings';
@@ -331,39 +331,32 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // --- Keyboard: Escape→cancel (FR-78). Active while a session runs, EXCEPT while the
   // FR-52 options dialog is open (Choosing): there the modal owns Esc (Esc→cancelChoose
   // keeps the targets and returns to selecting, not abandoning the whole session).
-  useEffect(() => {
-    if (merge.flow === MERGE_FLOW.Idle || merge.flow === MERGE_FLOW.Choosing) return;
-    const onKey = (e: KeyboardEvent): void => {
-      // Focus guard (バグハント第11波 #6): a text-editing element owns the keyboard
-      // (timeline year field / sidebar input) — let native Escape through,
-      // dispatching NOTHING and preventing NOTHING, so the tool never cancels over
-      // native character editing (教訓 5.13: reuse the SINGLE focus-guard predicate,
-      // no per-controller re-implementation).
-      if (isEditableTarget(editableTargetFromEvent(e))) return;
-      if (e.key === 'Escape') {
-        // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
-        //
-        // **結ぶ道具の段は 1 つだけである。** ほかの 4 つは「下書き」と「対象」が別物
-        // （分断線と切る面、輪郭と面…）だが、結ぶ道具は **対象の集合そのものが下書き**
-        // でもある ―― 押していった地物の並びが、そのまま確定する中身になる。だから
-        // 「点列を捨てる」と「対象を離す」を分けようがなく、1 段で全部外す。
-        //
-        //   1. 対象を 1 件以上掴んでいる → **全部外す**（道具は持ったまま選び直しへ）
-        //   2. 1 件も無い → **何もせず大域の階段へ譲る**（preventDefault もしない）
-        //
-        // 2 で止めないのが肝である ―― 大域の `shell/escape-ladder.ts` が「頂点を外す →
-        // 地物の選択を外す → 道具を『選ぶ』へ戻す」を順にやる。2 の局面では
-        // `onDrawingChange` も false を報せているので、名乗りと段が食い違わない。
-        if (merge.targetIds.length > 0) {
-          e.preventDefault();
-          merge.clearTargets();
-        }
-        return;
+  useToolKeydown({
+    active: merge.flow !== MERGE_FLOW.Idle && merge.flow !== MERGE_FLOW.Choosing,
+    confirmOpen: null,
+    escapeInEditable: false,
+    onEscape: (e) => {
+      // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
+      //
+      // **結ぶ道具の段は 1 つだけである。** ほかの 4 つは「下書き」と「対象」が別物
+      // （分断線と切る面、輪郭と面…）だが、結ぶ道具は **対象の集合そのものが下書き**
+      // でもある ―― 押していった地物の並びが、そのまま確定する中身になる。だから
+      // 「点列を捨てる」と「対象を離す」を分けようがなく、1 段で全部外す。
+      //
+      //   1. 対象を 1 件以上掴んでいる → **全部外す**（道具は持ったまま選び直しへ）
+      //   2. 1 件も無い → **何もせず大域の階段へ譲る**（preventDefault もしない）
+      //
+      // 2 で止めないのが肝である ―― 大域の `shell/escape-ladder.ts` が「頂点を外す →
+      // 地物の選択を外す → 道具を『選ぶ』へ戻す」を順にやる。2 の局面では
+      // `onDrawingChange` も false を報せているので、名乗りと段が食い違わない。
+      if (merge.targetIds.length > 0) {
+        e.preventDefault();
+        merge.clearTargets();
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [merge.flow, merge.targetIds, merge.clearTargets]);
+      return;
+    },
+    deps: [merge.flow, merge.targetIds, merge.clearTargets],
+  });
 
   // --- HB3-15(c): feed the target highlight to the render sink on every selection change.
   // Each toggled target's leaf shape is resolved through the SAME live-lookup the commit

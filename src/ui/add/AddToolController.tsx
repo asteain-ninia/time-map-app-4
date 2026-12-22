@@ -54,7 +54,7 @@ import { buildAddPrimitives, type AddStyle } from '../../render/add-batch';
 import type { DrawPrimitive } from '../../render/map-renderer';
 import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 
-import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
+import { useToolKeydown } from '../shell/useToolKeydown';
 import { DRAFTING_TOOL, undoesToolPoint, type ToolPointUndoChange } from '../shell/tool-keys';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch } from '../shell/useToolBarChrome';
@@ -62,7 +62,6 @@ import {
   DISCARD_REASON,
   DraftDiscardConfirm,
   escapeAsksBeforeDiscard,
-  toolKeyIgnored,
   type DiscardReason,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
@@ -649,89 +648,74 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 居なかった**。大域の側も焦点が入力欄にあると `focus-guard` が落とすので、**Escape を
   // 誰も受けない**（押しても何も起きない）状態ができていた ―― §D.4 の「連打すれば必ず
   // 素の状態に戻る」が、いちばん抜けにくい局面で破れていた（バグ狩り #3）。
-  useEffect(() => {
-    if (add.phase !== ADD_PHASE.Drawing && add.phase !== ADD_PHASE.PropertyForm) return;
-    const onKey = (e: KeyboardEvent) => {
-      // Focus guard (バグハント第11波 #3/#6): a text-editing element owns the
-      // keyboard (timeline year field / sidebar input) — let native Escape /
-      // Ctrl+Z through, dispatching NOTHING and preventing NOTHING, so the tool
-      // never cancels or undoes a vertex over native character editing (教訓 5.13:
-      // reuse the SINGLE focus-guard predicate, no per-controller re-implementation).
+  useToolKeydown({
+    active: add.phase === ADD_PHASE.Drawing || add.phase === ADD_PHASE.PropertyForm,
+    confirmOpen: () => pendingRef.current !== null,
+    escapeInEditable: true,
+    onEscape: (e, { inEditable, target }) => {
+      // **確認の板が開いていたら、まずそれに答える**（設計書 §D.4「Esc の階段」）。
       //
-      // **Escape だけは別**（A2）。文字の欄の中でも「やめる」は道具のものである ――
-      // ただし **打ちかけがある欄では確認してから**捨てる（打った文字を黙って失わない）。
-      // 欄が自分で名乗る `data-pristine` を読む（教訓 5.13 の 1 本の述語）。
-      // **板が開いているあいだ、道具の打鍵は Escape だけが通る**（手直し 3 回目。
-      // 述語は `shell/DraftDiscardConfirm` の {@link confirmBlocksToolKey} に 1 本ある）。
-      // 旧版は Escape のときだけ板を見ていたので、板の中の Ctrl+Z が頂点を 1 つ減らし、
-      // Enter が形を確定して素性入力へ進んだ ―― しかも状態行は「いま使えません」と言う。
-      if (toolKeyIgnored(pendingRef.current !== null, e)) return;
-      const target = editableTargetFromEvent(e);
-      const inEditable = isEditableTarget(target);
-      if (inEditable && e.key !== 'Escape') return;
-      if (e.key === 'Escape') {
-        // **確認の板が開いていたら、まずそれに答える**（設計書 §D.4「Esc の階段」）。
-        //
-        // 答え方は **なぜ聞いているか**で変わる。年や選択が動いたから聞いている板は、
-        // Escape ＝「このままにする」（元へ戻す動きも走る）―― 外で起きたことを取り消す
-        // のが Escape の意味だからである。逆に **利用者自身が Escape で「やめる」と
-        // 言ったために出ている板**（`reason === 'escape'`）は、Escape ＝「はい、捨てる」
-        // にする。ここを「このままにする」にすると、Escape を押すたびに板が開いては
-        // 閉じるだけで **いつまでも素の状態に戻れない**（§D.4 の保証が破れる）。
-        const pending = pendingRef.current;
-        if (pending !== null) {
-          e.preventDefault();
-          if (pending.reason === DISCARD_REASON.Escape) {
-            setPendingDiscard(null);
-            const lost = draftSizeRef.current;
-            const what = describeDraftRef.current();
-            const inPropertyForm = add.phase === ADD_PHASE.PropertyForm;
-            add.cancel();
-            if (inPropertyForm && what !== '') {
-              onDraftLost?.(what, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
-            } else if (lost > 0) onDraftDiscarded?.(lost);
-            return;
-          }
-          pending.keep?.();
-          setPendingDiscard(null);
-          return;
-        }
-        // **点を打っている局面では、文字の欄の中の Escape を受けない**（B401）。右の欄や
-        // 一覧の絞り込みの欄で押した Escape は、その欄から抜ける打鍵であって描きかけを
-        // 捨てる打鍵ではない（分ける・穴あけは前からそうで、追加だけが受けていた）。
-        // 名前を打つ局面だけは道具の欄が右の欄にあるので、欄の中でも受ける（A2）。
-        if (inEditable && add.phase !== ADD_PHASE.PropertyForm) return;
+      // 答え方は **なぜ聞いているか**で変わる。年や選択が動いたから聞いている板は、
+      // Escape ＝「このままにする」（元へ戻す動きも走る）―― 外で起きたことを取り消す
+      // のが Escape の意味だからである。逆に **利用者自身が Escape で「やめる」と
+      // 言ったために出ている板**（`reason === 'escape'`）は、Escape ＝「はい、捨てる」
+      // にする。ここを「このままにする」にすると、Escape を押すたびに板が開いては
+      // 閉じるだけで **いつまでも素の状態に戻れない**（§D.4 の保証が破れる）。
+      const pending = pendingRef.current;
+      if (pending !== null) {
         e.preventDefault();
-        // **素性に打ちかけがあれば欄の外でも 1 度聞く**（B401、設計書 §D.4.1）。空の種別欄や
-        // 地図に焦点を移しても、先に打った名前は残っている。
-        if (escapeAsksBeforeDiscard(
-          add.phase === ADD_PHASE.PropertyForm && propertiesDirtyRef.current,
-          inEditable,
-          target?.pristine === true,
-        )) {
-          setPendingDiscard({ reason: DISCARD_REASON.Escape });
-          return;
-        }
-        // **素性を入力している局面**（形は確定済み・欄は空）は、Escape ＝「やめる」。
-        // ここで形の確認をもう一度出すと、欄を空にしただけの利用者が抜けられなくなる。
-        if (add.phase === ADD_PHASE.PropertyForm) {
+        if (pending.reason === DISCARD_REASON.Escape) {
+          setPendingDiscard(null);
+          const lost = draftSizeRef.current;
           const what = describeDraftRef.current();
+          const inPropertyForm = add.phase === ADD_PHASE.PropertyForm;
           add.cancel();
-          if (what !== '') {
+          if (inPropertyForm && what !== '') {
             onDraftLost?.(what, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
-          }
+          } else if (lost > 0) onDraftDiscarded?.(lost);
           return;
         }
-        // **確定できる点数以上の打ちかけは確認してから捨てる**（設計書 §D.2 / D1）。
-        // Escape はいちばん押しやすい打鍵なので、確定できる形（＝作り直すのに手間がかかる
-        // 形）まで来ていたら 1 度聞く。それ未満は聞かない（押し直せば済む）。
-        if (add.canComplete) {
-          setPendingDiscard({ reason: DISCARD_REASON.Escape });
-          return;
-        }
-        add.cancel();
+        pending.keep?.();
+        setPendingDiscard(null);
         return;
       }
+      // **点を打っている局面では、文字の欄の中の Escape を受けない**（B401）。右の欄や
+      // 一覧の絞り込みの欄で押した Escape は、その欄から抜ける打鍵であって描きかけを
+      // 捨てる打鍵ではない（分ける・穴あけは前からそうで、追加だけが受けていた）。
+      // 名前を打つ局面だけは道具の欄が右の欄にあるので、欄の中でも受ける（A2）。
+      if (inEditable && add.phase !== ADD_PHASE.PropertyForm) return;
+      e.preventDefault();
+      // **素性に打ちかけがあれば欄の外でも 1 度聞く**（B401、設計書 §D.4.1）。空の種別欄や
+      // 地図に焦点を移しても、先に打った名前は残っている。
+      if (escapeAsksBeforeDiscard(
+        add.phase === ADD_PHASE.PropertyForm && propertiesDirtyRef.current,
+        inEditable,
+        target?.pristine === true,
+      )) {
+        setPendingDiscard({ reason: DISCARD_REASON.Escape });
+        return;
+      }
+      // **素性を入力している局面**（形は確定済み・欄は空）は、Escape ＝「やめる」。
+      // ここで形の確認をもう一度出すと、欄を空にしただけの利用者が抜けられなくなる。
+      if (add.phase === ADD_PHASE.PropertyForm) {
+        const what = describeDraftRef.current();
+        add.cancel();
+        if (what !== '') {
+          onDraftLost?.(what, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
+        }
+        return;
+      }
+      // **確定できる点数以上の打ちかけは確認してから捨てる**（設計書 §D.2 / D1）。
+      // Escape はいちばん押しやすい打鍵なので、確定できる形（＝作り直すのに手間がかかる
+      // 形）まで来ていたら 1 度聞く。それ未満は聞かない（押し直せば済む）。
+      if (add.canComplete) {
+        setPendingDiscard({ reason: DISCARD_REASON.Escape });
+        return;
+      }
+      add.cancel();
+      return;
+    },
+    onOtherKey: (e) => {
       // ここから下は **作図中だけ**の打鍵である（素性入力の局面では Enter は素性欄の
       // 「保存して次へ」、Ctrl+Z は大域の取り消しであって、道具のものではない）。
       if (add.phase !== ADD_PHASE.Drawing) return;
@@ -748,10 +732,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         e.preventDefault();
         add.undo();
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [add.phase, add.cancel, add.undo, add.completeShape, add.canComplete, onDraftDiscarded, onDraftLost, store]);
+    },
+    deps: [add.phase, add.cancel, add.undo, add.completeShape, add.canComplete, onDraftDiscarded, onDraftLost, store],
+  });
 
   // --- bughunt3 (H2): report the in-progress add to the host so it suspends the
   // GLOBAL shortcut dispatcher while this controller owns Ctrl+Z. The global

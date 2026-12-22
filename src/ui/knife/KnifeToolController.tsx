@@ -64,7 +64,7 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
 import { EDIT_MODE } from '../state/session';
-import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
+import { useToolKeydown } from '../shell/useToolKeydown';
 import { DRAFTING_TOOL, undoesToolPoint, type ToolPointUndoChange } from '../shell/tool-keys';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useToolBarChrome, useToolBarTarget } from '../shell/useToolBarChrome';
@@ -75,7 +75,6 @@ import {
   DISCARD_REASON,
   DraftGuardConfirm,
   escapeAsksBeforeDiscard,
-  toolKeyIgnored,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { useDraftSwitchGuard, type DraftSwitchGuard } from '../shell/useDraftSwitchGuard';
@@ -548,118 +547,101 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // `reArmActiveTool` then read `activeTool === null` and toggled null→null, so the tool did
   // NOT come back after the conflict was resolved (W3-AB レビュー LOW). Same規約 as merge,
   // which already skips Esc while its FR-52 dialog is open.
-  useEffect(() => {
-    if (knife.flow === KNIFE_FLOW.Idle || knife.flow === KNIFE_FLOW.ConflictPaused) return;
-    const onKey = (e: KeyboardEvent): void => {
-      // Focus guard (バグハント第11波 #3/#6): a text-editing element owns the
-      // keyboard (timeline year field / sidebar input) — let native Escape /
-      // Ctrl+Z through, dispatching NOTHING and preventing NOTHING, so the tool
-      // never cancels or undoes a cut point over native character editing (教訓 5.13:
-      // reuse the SINGLE focus-guard predicate, no per-controller re-implementation).
+  useToolKeydown({
+    active: knife.flow !== KNIFE_FLOW.Idle && knife.flow !== KNIFE_FLOW.ConflictPaused,
+    confirmOpen: () => knifeGuard.pending !== null,
+    escapeInEditable: true,
+    onEscape: (e, { inEditable, target }) => {
+      // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
       //
-      // **Escape だけは別**（増分 5 の手直し 2 回目 / A2 と同じ規則）。素性入力を右パネルへ
-      // 移した（決定 (5)）結果、名前欄に焦点があるあいだ **Escape を誰も受けなくなった**
-      // ―― 道具はここで降り、大域は焦点の関門で落ちるので、10 回押しても
-      // `tool=edit.knife owner=text` のまま抜けられなかった。追加の道具と同じく、
-      // **文字の欄の中でも「やめる」は道具のもの**にする（打ちかけがあれば 1 度聞く）。
-      // **板が開いているあいだ、道具の打鍵は Escape だけが通る**（手直し 3 回目。
-      // 述語は `shell/DraftDiscardConfirm` の {@link confirmBlocksToolKey} に 1 本ある）。
-      // 旧版は Escape のときだけ板を見ていたので、板の中の Ctrl+Z が頂点を 1 つ減らし、
-      // Enter が形を確定して素性入力へ進んだ ―― しかも状態行は「いま使えません」と言う。
-      if (toolKeyIgnored(knifeGuard.pending !== null, e)) return;
-      const target = editableTargetFromEvent(e);
-      const inEditable = isEditableTarget(target);
-      if (inEditable && e.key !== 'Escape') return;
-      if (e.key === 'Escape') {
-        // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
-        //
-        // **1 回の Escape で 1 段だけ**戻る。旧版は 1 回で「手順の対象」「元からの選択」
-        // 「道具」の三段をまとめて捨てていた（GPT #8）。
-        //
-        //   0. 「捨てますか」の板が出ている → まずそれに答える（下の注記）
-        //   1. 継承先を選ぶ板が出ている → 板を閉じる ＝ この作業をやめる
-        //      （階段の最上段は `modal`。`cancel` の意味と一致する）
-        //   2. 素性を入力している → **対象を離す**段まで戻す（道具は持ったまま。
-        //      欄に打ちかけがあれば 1 度聞く＝増分 5 の手直し 2 回目）
-        //   3. 分断線の点列がある → **点列だけをまとめて捨てる**（対象も道具も保つ。
-        //      確定できる点数なら 1 度聞く）
-        //   4. 対象を掴んでいる   → 対象だけ離す（道具は持ったまま。**元からの選択は保つ**）
-        //   5. どれも無い         → **何もせず大域の階段へ譲る**
-        //
-        // 5 で `preventDefault` も `stopPropagation` もしないのが肝である ―― 大域の
-        // `shell/escape-ladder.ts` が「頂点を外す → 地物の選択を外す → 道具を『選ぶ』へ
-        // 戻す」を順にやる。ここで止めると、道具を構えているあいだ **素の状態へ戻る道が
-        // 無くなる**（§D.4 の「連打すれば必ず戻る」が破れる）。
-        //
-        // 5 の局面では `onDrawingChange` も false を報せている（対象が null なら名乗らない）
-        // ので、大域の割り振りは生きている ―― 名乗りと階段の段が食い違わない。
-        //
-        // **0 は増分 5 の手直し 2 回目で足した段である。** 答え方は **なぜ聞いているか**で変わる
-        // （設計書 §D.4.1 の 4）―― 道具・鍵で出ている板は「続ける」、利用者自身の
-        // Escape で出ている板は「捨てる」。後者を「続ける」にすると、押すたびに板が
-        // 開いては閉じるだけで素の状態へ戻れない（教訓 5.70）。
-        if (knifeGuard.pending !== null) {
-          e.preventDefault();
-          if (knifeGuard.pending === DISCARD_REASON.Escape) knifeGuard.discard();
-          else knifeGuard.keep();
-          return;
-        }
-        if (knife.flow === KNIFE_FLOW.ChoosingInheritor) {
-          e.preventDefault();
-          knife.cancel();
-          return;
-        }
-        // **素性を入力している局面**（決定 (5) で右パネルへ移った）。追加の道具と同じ
-        // 規則にする ―― 欄が「打ちかけ無し」を名乗っていれば 1 回でやめ、打ちかけが
-        // あれば 1 度聞く。**やめた先は「対象を離す」段**（§D.4.1 の階段）で、道具は
-        // 持ったままである（旧版の `knife.cancel()` は道具ごと降りていた）。
-        //
-        // **打ちかけは中身で見る**（増分 8B の手直し / 反証 2-2）。旧版は焦点のある欄の
-        // `pristine` だけを見ていたので、名前を打ってから地図（幕）を押して焦点が欄から外れると、
-        // 次の Escape で **打ちかけの名前・引いた分断線・選んだ継承先が確認なしに** まとめて
-        // 消えた。幕は「右のパネルで…」と案内する作りなので、案内を消すつもりで Escape を押す
-        // のは自然である。いまは「名前か種別に何か打った」「継承先を既定から選び直した」の
-        // どちらかがあれば、焦点がどこにあっても 1 度聞く。
-        if (knife.flow === KNIFE_FLOW.EnteringProperties) {
-          e.preventDefault();
-          // 今の設定の大小と比べ直さない（B330）―― 素性入力の間に扁平率を変えただけで
-          // 「選び直した」ことにも、選び直したことが消えることにもならないよう、選んだ
-          // 時点の印を見る。
-          const inheritChosen = knife.inheritChosenByUser;
-          if (escapeAsksBeforeDiscard(
-            propertiesDirtyRef.current || inheritChosen,
-            inEditable,
-            target?.pristine === true,
-          )) {
-            knifeGuard.askOnEscape();
-            return;
-          }
-          knife.releaseTarget();
-          unpromoteOwnTarget();
-          return;
-        }
-        if (inEditable) return; // ここから下は文字の欄の中では動かさない。
-        if (
-          knife.state.phase === KNIFE_PHASE.DrawingCut &&
-          knife.state.line.points.length > 0
-        ) {
-          e.preventDefault();
-          // **確定できる点数（2 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
-          if (knife.state.line.points.length >= 2) {
-            knifeGuard.askOnEscape();
-            return;
-          }
-          knife.discardCutLine();
-          return;
-        }
-        if (knife.targetId !== null) {
-          e.preventDefault();
-          knife.releaseTarget();
-          unpromoteOwnTarget();
-          return;
-        }
+      // **1 回の Escape で 1 段だけ**戻る。旧版は 1 回で「手順の対象」「元からの選択」
+      // 「道具」の三段をまとめて捨てていた（GPT #8）。
+      //
+      //   0. 「捨てますか」の板が出ている → まずそれに答える（下の注記）
+      //   1. 継承先を選ぶ板が出ている → 板を閉じる ＝ この作業をやめる
+      //      （階段の最上段は `modal`。`cancel` の意味と一致する）
+      //   2. 素性を入力している → **対象を離す**段まで戻す（道具は持ったまま。
+      //      欄に打ちかけがあれば 1 度聞く＝増分 5 の手直し 2 回目）
+      //   3. 分断線の点列がある → **点列だけをまとめて捨てる**（対象も道具も保つ。
+      //      確定できる点数なら 1 度聞く）
+      //   4. 対象を掴んでいる   → 対象だけ離す（道具は持ったまま。**元からの選択は保つ**）
+      //   5. どれも無い         → **何もせず大域の階段へ譲る**
+      //
+      // 5 で `preventDefault` も `stopPropagation` もしないのが肝である ―― 大域の
+      // `shell/escape-ladder.ts` が「頂点を外す → 地物の選択を外す → 道具を『選ぶ』へ
+      // 戻す」を順にやる。ここで止めると、道具を構えているあいだ **素の状態へ戻る道が
+      // 無くなる**（§D.4 の「連打すれば必ず戻る」が破れる）。
+      //
+      // 5 の局面では `onDrawingChange` も false を報せている（対象が null なら名乗らない）
+      // ので、大域の割り振りは生きている ―― 名乗りと階段の段が食い違わない。
+      //
+      // **0 は増分 5 の手直し 2 回目で足した段である。** 答え方は **なぜ聞いているか**で変わる
+      // （設計書 §D.4.1 の 4）―― 道具・鍵で出ている板は「続ける」、利用者自身の
+      // Escape で出ている板は「捨てる」。後者を「続ける」にすると、押すたびに板が
+      // 開いては閉じるだけで素の状態へ戻れない（教訓 5.70）。
+      if (knifeGuard.pending !== null) {
+        e.preventDefault();
+        if (knifeGuard.pending === DISCARD_REASON.Escape) knifeGuard.discard();
+        else knifeGuard.keep();
         return;
       }
+      if (knife.flow === KNIFE_FLOW.ChoosingInheritor) {
+        e.preventDefault();
+        knife.cancel();
+        return;
+      }
+      // **素性を入力している局面**（決定 (5) で右パネルへ移った）。追加の道具と同じ
+      // 規則にする ―― 欄が「打ちかけ無し」を名乗っていれば 1 回でやめ、打ちかけが
+      // あれば 1 度聞く。**やめた先は「対象を離す」段**（§D.4.1 の階段）で、道具は
+      // 持ったままである（旧版の `knife.cancel()` は道具ごと降りていた）。
+      //
+      // **打ちかけは中身で見る**（増分 8B の手直し / 反証 2-2）。旧版は焦点のある欄の
+      // `pristine` だけを見ていたので、名前を打ってから地図（幕）を押して焦点が欄から外れると、
+      // 次の Escape で **打ちかけの名前・引いた分断線・選んだ継承先が確認なしに** まとめて
+      // 消えた。幕は「右のパネルで…」と案内する作りなので、案内を消すつもりで Escape を押す
+      // のは自然である。いまは「名前か種別に何か打った」「継承先を既定から選び直した」の
+      // どちらかがあれば、焦点がどこにあっても 1 度聞く。
+      if (knife.flow === KNIFE_FLOW.EnteringProperties) {
+        e.preventDefault();
+        // 今の設定の大小と比べ直さない（B330）―― 素性入力の間に扁平率を変えただけで
+        // 「選び直した」ことにも、選び直したことが消えることにもならないよう、選んだ
+        // 時点の印を見る。
+        const inheritChosen = knife.inheritChosenByUser;
+        if (escapeAsksBeforeDiscard(
+          propertiesDirtyRef.current || inheritChosen,
+          inEditable,
+          target?.pristine === true,
+        )) {
+          knifeGuard.askOnEscape();
+          return;
+        }
+        knife.releaseTarget();
+        unpromoteOwnTarget();
+        return;
+      }
+      if (inEditable) return; // ここから下は文字の欄の中では動かさない。
+      if (
+        knife.state.phase === KNIFE_PHASE.DrawingCut &&
+        knife.state.line.points.length > 0
+      ) {
+        e.preventDefault();
+        // **確定できる点数（2 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
+        if (knife.state.line.points.length >= 2) {
+          knifeGuard.askOnEscape();
+          return;
+        }
+        knife.discardCutLine();
+        return;
+      }
+      if (knife.targetId !== null) {
+        e.preventDefault();
+        knife.releaseTarget();
+        unpromoteOwnTarget();
+        return;
+      }
+      return;
+    },
+    onOtherKey: (e) => {
       // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
       if (
         knife.state.phase === KNIFE_PHASE.DrawingCut &&
@@ -668,24 +650,23 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         e.preventDefault();
         knife.undoCutPoint();
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    },
     // `knife.state` を丸ごと依存に入れる（旧版は `state.phase` だけ）―― 階段の 1 段目は
     // **点列が何点あるか**を見るので、点を打つたびに閉包を張り替えないと「1 点打ったのに
     // まだ 0 点だと思っているリスナー」が残る。
-  }, [
-    knife.flow,
-    knife.state,
-    knife.targetId,
-    knife.cancel,
-    knife.discardCutLine,
-    knife.releaseTarget,
-    knife.undoCutPoint,
-    unpromoteOwnTarget,
-    knifeGuard,
-    knife.inheritChosenByUser,
-  ]);
+    deps: [
+      knife.flow,
+      knife.state,
+      knife.targetId,
+      knife.cancel,
+      knife.discardCutLine,
+      knife.releaseTarget,
+      knife.undoCutPoint,
+      unpromoteOwnTarget,
+      knifeGuard,
+      knife.inheritChosenByUser,
+    ],
+  });
 
   // --- bughunt3 (H2 / H1): report the in-progress knife to the host so it suspends
   // the GLOBAL shortcut dispatcher. The global useShortcuts listener registers BEFORE
