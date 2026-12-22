@@ -77,8 +77,8 @@ export interface EndHereHost {
     readonly name: string;
     /** 押した瞬間に 1 度だけ数えた影響（板を開いているあいだ数え直さない）。 */
     readonly view: EndHereImpactView;
-    /** 影響の板を待つ間に描き足した、この終了で失う承認のない描きかけがあれば知らせて偽を返す（B430の残り）。 */
-    readonly validateDrawing?: (() => boolean) | undefined;
+    /** 影響を承認した後の続き（道具・右の欄の捨てる確認→確定。B385）。 */
+    readonly approve: () => void;
   } | null;
   readonly setPendingEndHere: Dispatch<SetStateAction<EndHereHost['pendingEndHere']>>;
   readonly endFeatureHere: (featureId: FeatureId, atOverride?: TimePoint) => void;
@@ -209,14 +209,11 @@ export function useEndHere({
 
   const [pendingEndHere, setPendingEndHere] = useState<EndHereHost['pendingEndHere']>(null);
 
-  const endFeatureHereCore = useCallback(
-    /**
-     * `atOverride` は時刻レールの錨の右クリック（B66）が渡す **その錨の時点**（月日まで）。省略すると
-     * いま見ている時点（素性欄のボタン・地図の右クリック）。どちらも以下の同じ 1 本を通る。
-     */
-    (featureId: FeatureId, atOverride?: TimePoint, validateDrawing?: () => boolean): void => {
+  // 押した時点で影響を数え、板が要るならその材料を返す（B385: 板を先に出し、
+  // 捨てる確認は承認の後）。板が要らなければ view は null。
+  const prepareEndHere = useCallback(
+    (featureId: FeatureId, at: TimePoint, atOverride?: TimePoint): { readonly name: string; readonly view: EndHereImpactView | null } => {
       const s = store.getState();
-      const at = atOverride ?? s.currentTime;
       // **名前は打つ前に取る**（Fable #6 / バグ狩り #6）。終了を打つとその年には
       // 居なくなるので、あとから引くと必ず空になり、状態行が「を 1500 年に終わった
       // ことにしました」と読めない文になっていた。錨の年で終わらせるときは、その年の名前。
@@ -252,18 +249,14 @@ export function useEndHere({
         };
       });
       if (promoted.length === 0 && cascaded.length === 0 && laterAffiliations.length === 0) {
-        commitEndHere(featureId, at, name);
-        return;
+        return { name, view: null };
       }
       const promotedNames = promoted.map((id) => {
         const feature = featureByIdAt(s.domain, at, id);
         return feature !== undefined ? featureDisplayName(feature) : idToString(id);
       });
-      setPendingEndHere({
-        featureId,
-        at,
+      return {
         name,
-        validateDrawing,
         view: buildEndHereImpactView({
           targetName: name,
           // 錨の時点で終わらせるときは月日まで言う（年だけの時点なら「1200年」のまま）。
@@ -278,9 +271,9 @@ export function useEndHere({
           cascaded,
           laterAffiliations,
         }),
-      });
+      };
     },
-    [store, calendar, featureNameOf, commitEndHere],
+    [store, calendar, featureNameOf],
   );
 
   /**
@@ -289,10 +282,15 @@ export function useEndHere({
    */
   const endFeatureHere = useCallback(
     (featureId: FeatureId, atOverride?: TimePoint): void => {
+      if (store.getState().refuseEditDuringLoad()) return;
+      // 押した時点を閉じ込める。板で聞いているあいだに年を動かしても、押した年で終わらせる。
+      const at = atOverride ?? store.getState().currentTime;
+      // B385 所有者の決まり: 影響の確認を先に出し、決めてから捨てる確認を聞く。
+      // 影響でやめれば、描きかけも打ちかけも何も消えない。
+      const { name, view } = prepareEndHere(featureId, at, atOverride);
+      const proceed = (): void => {
+      // 控えは影響を承認した時点で取り直す（板の間に描き足した分も捨てる確認で聞く）。
       const before = store.getState();
-      if (before.refuseEditDuringLoad()) return;
-      // 押した時点を閉じ込める。右の欄の板で聞いているあいだに年を動かしても、押した年で終わらせる。
-      const at = atOverride ?? before.currentTime;
       const owner = propertyDraftStatus.get();
       const willLoseDrawing = (live: typeof before): boolean => {
         const displacedBySelection = selectionDisplacesDrawing(live.activeFeature, featureId);
@@ -346,13 +344,13 @@ export function useEndHere({
               return propertyDraftStatus.askBeforeChange(draftOwner, proceed, undefined, validateDrawing);
             },
             existsAt: (id, t) => featureByIdAt(store.getState().domain, t, id) !== undefined,
-            run: (id, t) => endFeatureHereCore(id, t, validateDrawing),
+            run: (id, t) => commitEndHere(id, t, name),
             refuse: (t) =>
               statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t))),
           },
           featureId,
           at,
-          () => endFeatureHereCore(featureId, atOverride, validateDrawing),
+          () => commitEndHere(featureId, at, name),
         );
       };
       if (!plan.askToolFirst) {
@@ -373,8 +371,16 @@ export function useEndHere({
         }
         askProperty();
       }, true, 'action', plan.keepDrawingAfterApproval);
+      };
+      if (view !== null) {
+        // 影響の板が既に出ている間は、続きを上書きしない。
+        if (pendingEndHere !== null) return;
+        setPendingEndHere({ featureId, at, name, view, approve: proceed });
+        return;
+      }
+      proceed();
     },
-    [store, propertyDraftStatus, endFeatureHereCore, statusMessageStore, calendar],
+    [store, propertyDraftStatus, prepareEndHere, commitEndHere, pendingEndHere, statusMessageStore, calendar],
   );
 
   /**

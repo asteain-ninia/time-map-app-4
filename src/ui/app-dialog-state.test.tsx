@@ -2581,7 +2581,7 @@ it('B430の残り: 先に預けた操作へ相乗りした終了は、描き足�
 
 // 影響の確認の板は全画面の覆いで地図への入力を止めるので、画面からはこの描き足しに届かない。
 // 単体は fireEvent で覆いを越えている。見直しは画面から届かない形への守りとして固定する。
-it('B430の残り: 影響の確認の間に描き足したら、確定で断って描きかけを残す', async () => {
+it('B430の残り: 影響の確認の間に描き足した分も、承認後の道具の確認で聞く', async () => {
   const e = leafTile('e', 0, 30, 10, 10, 'p');
   const world: DomainProject = {
     ...buildEmptyProject(),
@@ -2601,27 +2601,80 @@ it('B430の残り: 影響の確認の間に描き足したら、確定で断っ�
   }
   await draftName(app);
   const { domain: before, currentTime: at } = app.store.getState();
+  // B385 で影響が先になったので、板の間に描き足した分は承認後の道具の確認で
+  // 聞かれる（聞かずに消えない、という性質は保つ）。
   await app.click('end-here');
-  await app.click('knife-draft-discard-yes');
-  expect(app.text('knife-point-count')).toBe('2');
-  await app.click('draft-discard-drop');
   expect(app.has('end-here-impact')).toBe(true);
   await app.tap('knife-input-layer', 7, 32);
   expect(app.text('knife-point-count')).toBe('3');
   await app.click('end-here-impact-confirm');
   expect(app.has('end-here-impact')).toBe(false);
+  expect(app.has('knife-draft-discard-confirm')).toBe(true);
+  await app.click('knife-draft-discard-no');
   expect(app.store.getState().domain).toBe(before);
   expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeDefined();
   expect(app.text('knife-point-count')).toBe('3');
-  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
 
-  // 対照: 承認した描きかけに触れなければ、影響の確認でそのまま終わる。
+  // 対照: 全部に捨てると答えれば終わる。
   await app.click('end-here');
-  await app.click('knife-draft-discard-yes');
-  expect(app.has('end-here-impact')).toBe(true);
   await app.click('end-here-impact-confirm');
+  await app.click('knife-draft-discard-yes');
+  await app.click('draft-discard-drop');
   expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeUndefined();
   expect(app.text('knife-point-count')).toBe('0');
+});
+
+// B385 所有者の決まり（2026-12-20）: 終わらせる影響の確認を先に出し、決めてから
+// 道具・右の欄の捨てる確認を聞く。影響でやめれば何も消えない。
+it('B385: 影響の確認が道具・右の欄より先で、取り消せば全部残る', async () => {
+  const e = leafTile('e', 0, 30, 10, 10, 'p');
+  const world: DomainProject = {
+    ...buildEmptyProject(),
+    histories: eachInOwnSeries([
+      history('p', [{
+        year: 1000,
+        features: [withName(aggregate('p', ['e']), 'ピー'), withName(e.feature, 'イー')],
+        vertices: e.vertices,
+      }]),
+    ], CAL),
+  };
+  const app = await mount(world);
+  await startEditing(app, 1150, 'e');
+  await app.click('tool-edit.knife');
+  for (const [lon, lat] of [[5, 35], [4, 41], [4, 29]] as const) {
+    await app.tap('knife-input-layer', lon, lat);
+  }
+  await draftName(app);
+  const { domain: before, currentTime: at } = app.store.getState();
+  const intact = (): void => {
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.text('knife-point-count')).toBe('2');
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  };
+  await app.click('end-here');
+  expect(app.has('end-here-impact')).toBe(true);
+  expect(app.has('knife-draft-discard-confirm')).toBe(false);
+  expect(app.has('draft-discard-confirm')).toBe(false);
+  intact();
+  await app.click('end-here-impact-cancel');
+  intact();
+  await app.click('end-here');
+  await app.click('end-here-impact-confirm');
+  expect(app.has('knife-draft-discard-confirm')).toBe(true);
+  await app.click('knife-draft-discard-no');
+  intact();
+  await app.click('end-here');
+  await app.click('end-here-impact-confirm');
+  await app.click('knife-draft-discard-yes');
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  await app.click('draft-discard-keep');
+  intact();
+  await app.click('end-here');
+  await app.click('end-here-impact-confirm');
+  await app.click('knife-draft-discard-yes');
+  await app.click('draft-discard-drop');
+  expect(app.has('end-here-impact')).toBe(false);
+  expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeUndefined();
 });
 
 // 別地物の行を終わらせる形は、master では確定の後に道具が聞き、［続ける］なら描きかけが

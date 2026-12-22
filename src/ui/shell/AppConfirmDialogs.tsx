@@ -67,7 +67,6 @@ export interface AppConfirmDialogsProps {
   readonly statusMessageStore: StatusMessageStore;
   readonly pendingEndHere: EndHereHost['pendingEndHere'];
   readonly setPendingEndHere: EndHereHost['setPendingEndHere'];
-  readonly commitEndHere: EndHereHost['commitEndHere'];
   readonly bulkKindTargets: readonly FeatureId[] | null;
   readonly commitBulkKindLabel: (kindLabel: string) => void;
   readonly setBulkKindTargets: Dispatch<SetStateAction<readonly FeatureId[] | null>>;
@@ -86,7 +85,6 @@ export function AppConfirmDialogs({
   statusMessageStore,
   pendingEndHere,
   setPendingEndHere,
-  commitEndHere,
   bulkKindTargets,
   commitBulkKindLabel,
   setBulkKindTargets,
@@ -214,9 +212,8 @@ export function AppConfirmDialogs({
           onConfirm={() => {
             const target = pendingEndHere;
             setPendingEndHere(null);
-            // B430の残り: 影響の板を待つ間に描き足した描きかけは、聞かずに消さない。
-            if (target.validateDrawing?.() === false) return;
-            commitEndHere(target.featureId, target.at, target.name);
+            // B385: 影響を決めてから、道具・右の欄の捨てる確認へ進む。
+            target.approve();
           }}
           onCancel={() => setPendingEndHere(null)}
           onModalChange={toolModalChange('end-here-impact')}

@@ -2239,7 +2239,6 @@ export function App(): JSX.Element {
   );
 
   const {
-    commitEndHere,
     anchorStartEditStore,
     requestRailAnchorStartEdit,
     pendingRailAnchorDelete,
@@ -3465,7 +3464,6 @@ export function App(): JSX.Element {
               statusMessageStore={statusMessageStore}
               pendingEndHere={pendingEndHere}
               setPendingEndHere={setPendingEndHere}
-              commitEndHere={commitEndHere}
               bulkKindTargets={bulkKindTargets}
               commitBulkKindLabel={commitBulkKindLabel}
               setBulkKindTargets={setBulkKindTargets}
