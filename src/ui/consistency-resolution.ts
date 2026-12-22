@@ -702,6 +702,73 @@ function shareTrimmedCorners(
   }
   let work=trimmed;
   const tried=new Set<VertexId>();
+  // 角を入れた後の優先した面を引く差分が、入れる前は計算できたのに計算できなくなる形では
+  // その角の共有を見送る（先読み審査の範囲4・止める指摘3）。輪そのものに傷は無く
+  // `breaksTrimmedRings` では拾えないが、続く別の面の削りが断られて確定全体が落ちる。
+  // 相手はその年に優先した面と外接矩形が重なる面だけに絞る。相手の形は共有の間
+  // 変わらないので一度だけ引き、入れる前の試行は候補の間で使い回す。受け入れた
+  // 候補の「入れた後」の試行結果が、次の候補の「入れる前」になる。
+  const bboxOf=(shape:GeoMultiPolygon)=>{
+    // 経度の継ぎ目をまたぐ面で外接矩形が地球規模にならないよう、連続の枠へ揃えて測る。
+    const aligned=alignMultiPolygon(shape,referenceLonForMultiPolygon(shape));
+    let minLon=Infinity,maxLon=-Infinity,minLat=Infinity,maxLat=-Infinity;
+    for(const poly of aligned)for(const ring of poly)for(const p of ring){
+      minLon=Math.min(minLon,p.lon);maxLon=Math.max(maxLon,p.lon);
+      minLat=Math.min(minLat,p.lat);maxLat=Math.max(maxLat,p.lat);
+    }
+    return {minLon,maxLon,minLat,maxLat};
+  };
+  let others: {id:FeatureId;shape:GeoMultiPolygon;box:ReturnType<typeof bboxOf>}[]|undefined;
+  let trialCache=new Map<string,boolean>();
+  let pendingCache=new Map<string,boolean>();
+  const breaksDifference=(before:DomainRoot,after:DomainRoot):boolean=>{
+    const shapeOf=(root:DomainRoot,id:FeatureId)=>{
+      const feature=featureByIdAt(root,time,id);
+      return feature?.kind==='leaf'?resolveLeafShape(feature.shape,verticesAt(root,time)):undefined;
+    };
+    const priorityBefore=shapeOf(before,priorityId);
+    const priorityAfter=shapeOf(after,priorityId);
+    if(priorityBefore===undefined||priorityAfter===undefined)return false;
+    if(others===undefined){
+      const store=verticesAt(after,time);
+      others=[];
+      for(const other of featuresAt(after,time)){
+        if(other.kind!=='leaf'||other.id===priorityId)continue;
+        const shape=resolveLeafShape(other.shape,store);
+        if(shape!==undefined)others.push({id:other.id,shape,box:bboxOf(shape)});
+      }
+    }
+    pendingCache=new Map();
+    const box=bboxOf(priorityAfter);
+    for(const other of others){
+      const near=[-360,0,360].some(shift=>
+        other.box.minLon+shift<=box.maxLon&&box.minLon<=other.box.maxLon+shift
+        &&other.box.minLat<=box.maxLat&&box.minLat<=other.box.maxLat);
+      if(!near)continue;
+      for(const direction of ['other-minus-priority','priority-minus-other'] as const){
+        const key=`${String(other.id)}:${direction}`;
+        let beforeOk=trialCache.get(key);
+        if(beforeOk===undefined){
+          beforeOk=direction==='other-minus-priority'
+            ?subtractAcrossSeam(other.shape,priorityBefore,[]).kind!=='rejected'
+            :subtractAcrossSeam(priorityBefore,other.shape,[]).kind!=='rejected';
+          trialCache.set(key,beforeOk);
+        }
+        if(!beforeOk)continue;
+        const afterOk=direction==='other-minus-priority'
+          ?subtractAcrossSeam(other.shape,priorityAfter,[]).kind!=='rejected'
+          :subtractAcrossSeam(priorityAfter,other.shape,[]).kind!=='rejected';
+        pendingCache.set(key,afterOk);
+        if(!afterOk)return true;
+      }
+    }
+    return false;
+  };
+  // 共有を受け入れたら、「入れた後」の試行結果を次の候補の「入れる前」にする。
+  const acceptTrialCache=():void=>{
+    for(const [key,ok] of pendingCache)trialCache.set(key,ok);
+    pendingCache=new Map();
+  };
   for(;;) {
     const features=featuresAt(work,time);
     const priority=features.find(f=>f.id===priorityId);
@@ -738,8 +805,9 @@ function shareTrimmedCorners(
         const proposed={...work,histories:together};
         const inserted=featureByIdAt(proposed,time,priorityId);
         const ids=new Set(inserted===undefined?[]:referencedVertexIds(inserted));
-        if(found.vertices.every(vertex=>ids.has(vertex.id))&&!breaksTrimmedRings(work,proposed)){
+        if(found.vertices.every(vertex=>ids.has(vertex.id))&&!breaksTrimmedRings(work,proposed)&&!breaksDifference(work,proposed)){
           work=proposed;
+          acceptTrialCache();
           for(const v of found.vertices)tried.add(v.id);
           continue;
         }
@@ -749,8 +817,9 @@ function shareTrimmedCorners(
     tried.add(vertex.id);
     const histories=insertVertexIntoAreaEdge(work.histories,edge,vertex,time,calendar);
     const proposed={...work,histories};
-    if(breaksTrimmedRings(work,proposed))continue;
+    if(breaksTrimmedRings(work,proposed)||breaksDifference(work,proposed))continue;
     work=proposed;
+    acceptTrialCache();
   }
 }
 
