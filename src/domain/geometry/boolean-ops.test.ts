@@ -305,6 +305,17 @@ describe('boolean-ops: 目盛り以下の折り返し（とげ）は出口で先
     expect(ok(inside)[0]![0]).toContainEqual(c(5, 0));
   });
 
+  it('土地が増える向きの先端は、和では落とし、差では落とさない（範囲4・止める指摘2の（ア））', () => {
+    // 上辺から目盛り 1 つ幅で深く切り込む形。先端 (5,5) を落とすと切り込みが
+    // 埋まって土地が増える。和ではその向きで落とし、差では落とさない。
+    const notch = multiPolygonFromRing([
+      c(0, 0), c(10, 0), c(10, 10), c(5.0000001, 10), c(5, 5), c(5, 10),
+    ]);
+    const far = multiPolygonFromRing([c(100, 100), c(101, 100), c(101, 101)]);
+    expect(ok(union(notch, far))[0]![0]).not.toContainEqual(c(5, 5));
+    expect(ok(difference(notch, far))[0]![0]).toContainEqual(c(5, 5));
+  });
+
   it('目盛り 1 つの段差のある本物の角は落とさない', () => {
     // 共有頂点 (5,5) の目盛り 1 つ西に打った点を通る分割の片の形。短い辺の
     // 先は長い辺の線から目盛り以内にあるが、角の向きは大きく変わるので
