@@ -37,6 +37,7 @@ import {
   type SnapMark,
   type TrackedName,
 } from '../snap-mark';
+import type { VertexRemap } from '../shared-vertex';
 import {
   anchorFor,
   snapshotOrEmpty,
@@ -70,6 +71,83 @@ export function followReusedVertices(
   if (candidates.size === 0) return series;
   const tracks = vertexTracksAfter(others, marks, candidates, anchorTime, calendar);
   return followVertexTracksIn(series, featureId, tracks, anchorTime, calendar);
+}
+
+/**
+ * 結合の結果の地物が引く頂点を、**結合の前の頂点の後の年の動き**に追わせる（先読み審査 範囲2・止める指摘）。
+ * 結果の地物は結合の主体の後継なので、主体や隣と共有していた角が後の年に動く記録があれば、結果の地物も
+ * その年から動いた先の座標で持つ。先に結合して後で角を動かす順なら、角の移動が結果の地物にも配られて
+ * そうなる。追わないと、結果の地物が元の id を使い回した形では後の年に同じ id の体が食い違い（確定の
+ * 関門が断る）、新しい id に作り直した形では隣との共有が後の年で切れる。
+ *
+ * `cited` は結果の地物が T に引く頂点（id → T の座標）。付け替え（`remap`）の先の id は、付け替え元の
+ * id の動きを追う。同じ座標の元の頂点が複数 1 つの id へ畳まれたときは、**畳まれた元全部の動きが
+ * 一致するときだけ**追う（動かない元は「その場に居続ける」動きと読む）。片方だけが動く・別々に動く
+ * 記録で一方に付いて行くと、もう片方を引く隣の錨（動く年をまたいで効く錨は付け替え先の id を元の
+ * 座標で持つ）と後の年に同じ id の体が食い違い、確定の関門が断る。追わなければ、動いた元の隣は
+ * 旧 id のまま残り、食い違いはできない（共有は動く年で切れるが、畳む前の 2 つの角が別々に動く以上、
+ * 1 つの id ではどちらとも共有し続けられない）。
+ * 使い回した id（付け替えに無い id）は {@link followReusedVertices} と同じくその id 自身の動きを追う。
+ * 動きの列は **確定の前の** `others` から採る。返り値の `tracks` は結果の地物が引く id を鍵にした列で、
+ * 隣の後の年の錨を付け替えるときに、その年の結果の地物の座標を引くのに使う。純粋。
+ */
+export function followMergedVertices(
+  series: AnchorSeries,
+  featureId: FeatureId,
+  cited: ReadonlyMap<VertexId, WorldCoordinate>,
+  remap: VertexRemap,
+  others: readonly FeatureHistory[],
+  marks: readonly SnapMark[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): { readonly series: AnchorSeries; readonly tracks: ReadonlyMap<VertexId, VertexTrack> } {
+  if (cited.size === 0) return { series, tracks: new Map() };
+  const originsOf = new Map<VertexId, VertexId[]>();
+  for (const [from, to] of remap) {
+    if (from === to) continue;
+    const list = originsOf.get(to);
+    if (list === undefined) originsOf.set(to, [from]);
+    else list.push(from);
+  }
+  const candidates = new Map<VertexId, WorldCoordinate>();
+  for (const [id, coordinate] of cited) {
+    for (const origin of originsOf.get(id) ?? [id]) candidates.set(origin, coordinate);
+  }
+  const originTracks = vertexTracksAfter(others, marks, candidates, anchorTime, calendar);
+  const tracks = new Map<VertexId, VertexTrack>();
+  for (const id of cited.keys()) {
+    const origins = originsOf.get(id) ?? [id];
+    const origin = origins[0]!;
+    const track = originTracks.get(origin);
+    // 畳まれた元全部の動きが一致するときだけ追う（上の説明）。動きの無い元は居続けるものと読むので、
+    // 1 つでも動きが無ければ、ほかに動きがあっても追わない。
+    const agrees = origins.every((other) => {
+      const otherTrack = originTracks.get(other);
+      if (track === undefined || otherTrack === undefined) return track === otherTrack;
+      return (
+        otherTrack.moves.length === track.moves.length &&
+        otherTrack.moves.every((move, i) => {
+          const mine = track.moves[i]!;
+          // 元の id のまま動く変化点は、どちらの元でも結果の地物が引く id の動きとして比べる。
+          const otherId = move.id === other ? id : move.id;
+          const myId = mine.id === origin ? id : mine.id;
+          return (
+            compareTime(move.start, mine.start, calendar) === 0 &&
+            otherId === myId &&
+            quantizedEqual(move.coordinate, mine.coordinate)
+          );
+        })
+      );
+    });
+    if (!agrees || track === undefined) continue;
+    tracks.set(id, {
+      base: track.base,
+      // 元の id のまま動く変化点は、結果の地物が引く id の動きとして書き直す。別の頂点へ
+      // 吸着し直される変化点は、その行き先の id のまま（隣の記録もその id を引いている）。
+      moves: track.moves.map((move) => (move.id === origin ? { ...move, id } : move)),
+    });
+  }
+  return { series: followVertexTracksIn(series, featureId, tracks, anchorTime, calendar), tracks };
 }
 
 /** 新しい地物の錨の頂点表から、{@link followReusedVertices} の `candidates`（id → 座標）を作る。 */
@@ -352,7 +430,7 @@ function citationLists(feature: Feature): readonly EdgeBearingList[] {
 }
 
 /** その頂点が `at` の年に持つべき id と座標（`at` 以前の最後の変化点。無ければ T の id と座標）。 */
-function trackStateAt(origin: VertexId, track: VertexTrack, at: TimePoint, calendar: Calendar): VertexState {
+export function trackStateAt(origin: VertexId, track: VertexTrack, at: TimePoint, calendar: Calendar): VertexState {
   let out: VertexState = { id: origin, coordinate: track.base };
   for (const move of track.moves) {
     if (compareTime(move.start, at, calendar) > 0) break;

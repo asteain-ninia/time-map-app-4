@@ -11,7 +11,7 @@ import type { TimePoint } from '../time/time-point';
 import { idToString, type FeatureId, type VertexId } from '../ids';
 import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, pruneVertexStore, type Feature } from '../feature';
 import { existenceDiff, existenceIndexOf } from '../hierarchy/existence';
-import { createVertexStore, type Vertex } from '../vertex';
+import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import type { EditProposal } from '../consistency/types';
 import { MSG_MERGE_OPERATION_NAME } from '../merge/messages';
 import { MergeParentCycleError } from '../merge/parent-cycle-refusal';
@@ -63,6 +63,7 @@ import {
   materializeDestinationDirectDomain,
   syncChildIdsPartly,
 } from './parent-settle';
+import { citedBodiesOf, followMergedVertices, trackStateAt, type VertexTrack } from './vertex-track-follow';
 
 // --- merge slice (U30 MergeProposal → fold targets into one result) ---------
 
@@ -87,15 +88,30 @@ function carryMergeRemapIntoLaterAnchors(
   mergeVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
+  resultTracks: ReadonlyMap<VertexId, VertexTrack>,
 ): readonly FeatureHistory[] {
   const remap = snapshot.vertexRemap;
   if (remap.size === 0) return histories;
   const newBodies = new Map<VertexId, Vertex>(mergeVertices.map((v) => [v.id, v]));
   const skip = new Set<FeatureId>(snapshot.createdIds);
   const relevant = new Set<VertexId>(remappedOldIds(remap));
-  const rewrite = (snap: AnchorSnapshot): AnchorSnapshot | null => {
+  const rewrite = (snap: AnchorSnapshot, entry: { readonly start: TimePoint }): AnchorSnapshot | null => {
     if (!storeHoldsAny(snap.vertices, relevant)) return null;
-    const repointed = repointSnapshotWhereUnmoved(snap, remap, newBodies, mergeVertices, skip);
+    // 結果の地物が後の年の角の動きに付いて行く（手順 3）ので、付け替えるかは結合した年の座標でなく
+    // **その年の結果の地物の座標**と比べて決める。動かした先で隣と座標が合えば付け替え、共有が続く。
+    let bodies = newBodies;
+    let vertices: readonly Vertex[] = mergeVertices;
+    if (resultTracks.size > 0) {
+      bodies = new Map(newBodies);
+      for (const to of remap.values()) {
+        const track = resultTracks.get(to);
+        if (track === undefined) continue;
+        const state = trackStateAt(to, track, entry.start, calendar);
+        if (state.id === to) bodies.set(to, createVertex(to, state.coordinate));
+      }
+      vertices = [...bodies.values()];
+    }
+    const repointed = repointSnapshotWhereUnmoved(snap, remap, bodies, vertices, skip);
     return repointed.touched ? createAnchorSnapshot(repointed.features, repointed.store) : null;
   };
   return histories.map((history) => {
@@ -223,6 +239,8 @@ export function applyMergeProposal(
   // 年から途切れずに居続ける期間の終わりを数える）。新しく作る上位領域には終わりを書かない（結果地物が終わって下位領域を
   // 全て失えば、手順 7b でその年から自動で消える）。
   const resultEnd = mergeResultEndAt(root.histories, snapshot.targetIds, anchorTime, calendar);
+  // 結果の地物が引く頂点の、結合の前の頂点の後の年の動き（手順 5 の付け替えでも使う）。
+  let resultTracks: ReadonlyMap<VertexId, VertexTrack> = new Map();
   for (const createdId of snapshot.createdIds) {
     const created = afterById.get(createdId);
     if (created === undefined) continue;
@@ -236,10 +254,28 @@ export function applyMergeProposal(
     // union-boundary / aggregate-child vertices it genuinely cites (単一真実源 剪定).
     const vertexStore = pruneVertexStore(createVertexStore(mergeVertices), [created]);
     const anchor = anchorFor([created], vertexStore, createdId, anchorTime);
-    const newHistory: FeatureHistory = {
-      featureId: createdId,
-      series: singleAnchorSeries(anchor, anchorTime, createdId === snapshot.resultFeatureId ? resultEnd : null),
-    };
+    const single = singleAnchorSeries(anchor, anchorTime, createdId === snapshot.resultFeatureId ? resultEnd : null);
+    // **結果の地物は、結合の主体や隣と共有していた角の後の年の動きに付いて行く**（先読み審査 範囲2・
+    // 止める指摘。追加・分割の新しい地物の後追い `vertex-track-follow.ts` と同じ 1 本）。後の年に境の角を
+    // 動かしてあると、それより前の年の結合の結果がその動きを引き継がず、使い回した id では後の年に
+    // 同じ id の体が食い違って確定を断り、新しい id では隣との共有が後の年で切れていた。動きの列は
+    // 確定の前の記録から採る（主体の後の年の錨は手順 1 で切ってあるが、動きそのものは結果が継ぐ）。
+    let series = single;
+    if (createdId === snapshot.resultFeatureId && created.kind === FEATURE_KIND.Leaf) {
+      const followed = followMergedVertices(
+        single,
+        createdId,
+        citedBodiesOf(anchor),
+        snapshot.vertexRemap,
+        root.histories,
+        root.snapMarks ?? [],
+        anchorTime,
+        calendar,
+      );
+      series = followed.series;
+      resultTracks = followed.tracks;
+    }
+    const newHistory: FeatureHistory = { featureId: createdId, series };
     const existing = histories.findIndex((h) => h.featureId === createdId);
     histories =
       existing >= 0
@@ -271,6 +307,7 @@ export function applyMergeProposal(
     mergeVertices,
     anchorTime,
     calendar,
+    resultTracks,
   );
 
   // 6. 結果の地物・新しい上位領域・後の年の錨の年から再び現れる結合の主体・消える地物を指して残る記録は、指す上位領域が
