@@ -171,12 +171,6 @@ interface EmptiedParentMoves {
   readonly gaining?: { readonly featureId: FeatureId; readonly during: readonly TimeInterval[] };
   readonly untouched?: ReadonlySet<FeatureId>;
   readonly roots?: readonly FeatureId[];
-  /**
-   * 居なくする区間を、見る相手が **集約地物として居る記録** に限る。形を持つ末端の記録は、下位領域が居なくても
-   * 当たり前なので切らない（下位領域を持つ末端は読み込みの検査が言う壊れた記録で、切ると形ごと消える）。
-   * 存続期間の編集の後ろ側の決まり（`interval-edit.ts` の `tailEmptyCuts`）と同じ絞り。
-   */
-  readonly onlyAggregateRecords?: boolean;
 }
 
 /**
@@ -209,11 +203,10 @@ export function planEmptiedParents(
     histories,
     emptiedIds,
     gainingId === undefined
-      ? { leaving, roots, onlyAggregateRecords: true }
+      ? { leaving, roots }
       : {
           leaving,
           roots,
-          onlyAggregateRecords: true,
           gaining: { featureId: gainingId, during: carriedWindows(carryPlans, calendar) },
         },
     at,
@@ -292,7 +285,7 @@ export function planVanishEmptiedParents(
   return planEmptiedParentsOf(
     histories,
     emptied,
-    { leaving: new Map([[featureId, [window]]]), roots, onlyAggregateRecords: true },
+    { leaving: new Map([[featureId, [window]]]), roots },
     at,
     calendar,
   );
@@ -319,7 +312,7 @@ export function planIntervalEmptiedParents(
   return planEmptiedParentsOf(
     histories,
     [],
-    { leaving: new Map([[featureId, lost]]), roots, onlyAggregateRecords: true },
+    { leaving: new Map([[featureId, lost]]), roots },
     first.start,
     calendar,
   );
@@ -440,12 +433,10 @@ function planEmptiedParentsOf(
       atRecord === undefined ? hadChildren : [{ start: at, end: atRecord.end }, ...hadChildren],
       calendar,
     );
-    candidateOf.set(
-      id,
-      moves.onlyAggregateRecords === true
-        ? intersectIntervals(candidate, aggregateRecordIntervals(index, id), calendar)
-        : candidate,
-    );
+    // B191: 子が指し続けていても、親の記録が途切れている年は既に不在（板にも消滅年を出さない）。
+    // 形を持つ末端の記録も切らない。下位領域を持つ末端は壊れた記録で、切ると形ごと消える。
+    // 所属変更・結ぶ・形の消滅・存続期間の編集は同じ絞りを通す。
+    candidateOf.set(id, intersectIntervals(candidate, aggregateRecordIntervals(index, id), calendar));
   }
 
   // 一緒に居なくなる上位領域は、それ自身が居ない区間では下位領域に数えないので、変わらなくなるまで繰り返す
