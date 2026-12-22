@@ -35,6 +35,7 @@ import type { AddSnapshot } from '../add/proposal';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject } from '../persistence/serialize';
 import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
+import { checkVertexCoordinateInvariant } from '../vertex-coordinate-invariant';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -352,5 +353,28 @@ describe('B354: 後ろの錨の体が旧座標と同じ点なら、末尾の桁�
     );
     expect(carries).toHaveLength(1);
     expect(heldAt(applyVertexCarryForward(b, T, carries, calendar), 1500)).toEqual(after);
+  });
+});
+
+describe('頂点の座標の不変条件検査を現行方式の引き継ぎ結果に当てる（塊1a前半）', () => {
+  it('本当に動く記録のある後の錨で止まる移動は、現行方式では一覧に出る（塊1bで付け替え方式に切り替わった経路の後条件にする）', () => {
+    // 共有の角を 1500 年に別の場所へ動かした記録がある材料で、0 年の移動は
+    // 1500 年の錨の手前で止まる（上の「そこで止まる」の材料と同じ）。
+    let project = seedAdd(emptyProject(), sharedTriangle('f-a', 'va-1', 'va-2', 0), 0);
+    const genuine = { lon: -20, lat: -20 };
+    project = moveShared(project, 'f-a', 1500, genuine);
+    const moved = moveShared(project, 'f-a', 0, NEW);
+    expect(sharedCoordIn(moved, 'f-a', 0)).toEqual(NEW);
+    expect(sharedCoordIn(moved, 'f-a', 1500)).toEqual(genuine);
+
+    // 現行方式では同じ番号が年によって別の点を持つので、検査の食い違いに出る。
+    // 常設の後条件にはしない。付け替え方式に切り替わった経路では、ここが空になる。
+    const report = checkVertexCoordinateInvariant(moved.histories);
+    expect(report.divergences.map((d) => d.vertexId)).toEqual([SHARED]);
+    expect(report.divergences[0]!.occurrences.map((o) => [o.start.year, o.coordinate])).toEqual([
+      [0, NEW],
+      [1500, genuine],
+    ]);
+    expect(report.notationSplits).toEqual([]);
   });
 });
