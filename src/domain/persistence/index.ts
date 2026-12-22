@@ -119,6 +119,7 @@ export {
   type RepairOptionId,
   type RepairOption,
   repairOptionsFor,
+  overlapDropTarget,
   repairOptionsInContext,
   type RepairOptionsInContext,
   KEEP_REPAIR_OPTIONS,

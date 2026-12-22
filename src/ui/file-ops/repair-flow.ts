@@ -39,6 +39,7 @@ import {
   applyRepairWithReport,
   checkConsistency,
   repairOptionsFor,
+  overlapDropTarget,
   repairOptionsInContext,
   type ConsistencyReport,
   type DomainProject,
@@ -268,6 +269,17 @@ export function repairOptionText(
       0,
     );
     return REPAIR_OPTION_TEXT.dropOrphanHistoryWithCount(members);
+  }
+  // B91: 除外するのは重なりの行で先に示した地物。選択する前に、実際の対象と全期間を明示する。
+  if (option.id === REPAIR_OPTION.DropOverlappingFeature && inc !== undefined && namer !== undefined) {
+    const target = overlapDropTarget(inc.featureIds);
+    if (target !== undefined) {
+      const info = namer.featureInfo(target);
+      const sameName = info.name !== null && inc.featureIds.some(
+        (id) => id !== target && namer.featureInfo(id).name === info.name,
+      );
+      return REPAIR_OPTION_TEXT.dropOverlapTarget(repairTargetLabel(info, sameName));
+    }
   }
   return REPAIR_OPTION_TEXT_OVERRIDES[option.id] ?? option.label;
 }

@@ -246,6 +246,8 @@ export const BACKUP_LIST_STRINGS = {
 
 /** 件数つきの方法の文（{@link repairOptionText}）。 */
 export const REPAIR_OPTION_TEXT = {
+  dropOverlapTarget: (name: string): string =>
+    `対象の1番目（${name}）を、全部の年の記録ごと読み込みから除外します。`,
   dropOrphanHistoryWithCount: (members: number): string =>
     members === 0
       ? '持ち主のない、中身の無い歴史を読み込みから除外します。'
