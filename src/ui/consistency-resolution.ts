@@ -10,7 +10,9 @@ import { followCitedVerticesAt } from '../domain/editing/vertex-track-follow';
 import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
 import { insertVertexIntoAreaEdge, tryInsertAreaVerticesTogether } from '../domain/editing/shared-edge-insert';
 import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
-import { cutSeries, splitSeriesAt, syncAggregateChildIds } from '../domain/affiliation/interval-edit';
+import { cutSeries, splitSeriesAt, type TimeInterval } from '../domain/affiliation/interval-edit';
+import { childrenToResyncAfterCut, planIntervalEmptiedParents } from '../domain/affiliation/emptied-parents';
+import { cutEmptiedParents, syncChildIdsPartly } from '../domain/editing/parent-settle';
 import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { detectTerminalOverlaps } from '../domain/spatial/index';
@@ -216,7 +218,10 @@ export function applyResolutionAt(
     for (const f of features) byId.set(f.id, f);
     const adjust = byId.get(adjustId);
     const priority = byId.get(resolution.priorityFeatureId);
-    if (adjust === undefined || priority === undefined) return optional ? state : undefined;
+    // 削る側がその年に居なければ削るものが無い（前の切れ目で全域を失って切られた形。
+    // 先読み審査の範囲3・軽い指摘1）。優先した側が居ない形は検出と食い違うので従来どおり断る。
+    if (adjust === undefined) return state;
+    if (priority === undefined) return optional ? state : undefined;
     if (adjust.kind !== 'leaf' || priority.kind !== 'leaf') return optional ? state : undefined;
 
     const adjustArea = resolveLeafShape(adjust.shape, vertices);
@@ -263,7 +268,8 @@ export function applyResolutionAt(
       // 全域を失う年だけを切る。止める年（重なりの期間の終わり等）か、次の錨の始まりか、その錨の
       // 効く終わりのうち最も早い年まで居なくし、それより新しい記録はそのまま残す（戻る形も保つ）。
       // 切った結果どの年にも居なくなれば、持ち主の居ない歴史を残さない形で歴史ごと落とす。
-      // 上位領域の下位領域の一覧は、削る面の出入りだけを実際の所属に揃える。
+      // 上位領域の下位領域の一覧は、削る面の出入りだけを実際の所属に揃える。空になった
+      // 上位領域は、存続期間の編集・削除と同じ後始末で切る（下）。
       if (stop !== null && compareTime(time, stop, calendar) >= 0) return state;
       const found = findHistoryContaining(state, adjustId, time, calendar);
       if (found === undefined || found.history.featureId !== adjustId) return undefined;
@@ -276,19 +282,30 @@ export function applyResolutionAt(
       const bounds = [stop, entries[index + 1]?.start ?? null, effectiveEnd(entries, index, calendar)]
         .filter((bound): bound is TimePoint => bound !== null && compareTime(time, bound, calendar) < 0)
         .sort((a, b) => compareTime(a, b, calendar));
-      const series = cutSeries(found.history.series, adjustId, [{ start: time, end: bounds[0] ?? null }], calendar);
+      const lost = [{ start: time, end: bounds[0] ?? null }];
+      const series = cutSeries(found.history.series, adjustId, lost, calendar);
       const parents = new Set<FeatureId>();
       for (const entry of entries) {
         const self = entry.anchor.snapshot.features.find((f) => f.id === adjustId);
         if (self?.parentId !== undefined && self.parentId !== null) parents.add(self.parentId);
       }
+      // 空になった上位領域の後始末も通す（先読み審査の範囲3・止める指摘1）。唯一の下位領域が
+      // 全域を失うと、下位領域の無い錨が残ってどの年にも存在しない国になる。計画は切る前の
+      // 記録に当て、居なくなる区間は止める年までで数える（存続期間の編集と同じ計画）。
+      const plans = planIntervalEmptiedParents(state.histories, adjustId, lost, calendar);
       let histories: readonly FeatureHistory[] = state.histories.map((h, i) =>
         i === found.index ? { featureId: adjustId, series } : h);
       histories = withoutOwnerlessHistory(histories, adjustId);
-      if (parents.size > 0) {
-        histories = syncAggregateChildIds(histories, parents, calendar,
-          new Map([...parents].map((parentId) => [parentId, new Map([[adjustId, null]])])));
+      histories = cutEmptiedParents(histories, plans, time, calendar);
+      const only = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>(
+        [...parents].map((parentId) => [parentId, new Map([[adjustId, null]])]),
+      );
+      for (const [aggregateId, children] of childrenToResyncAfterCut(state.histories, plans, calendar)) {
+        const childMap = only.get(aggregateId) ?? new Map<FeatureId, readonly TimeInterval[] | null>();
+        only.set(aggregateId, childMap);
+        for (const childId of children) childMap.set(childId, null);
       }
+      histories = syncChildIdsPartly(histories, [], only, calendar);
       return { ...state, histories };
     }
     if (subtracted.kind !== 'ok') return undefined;

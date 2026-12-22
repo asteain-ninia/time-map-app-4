@@ -11,7 +11,9 @@ import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
-import { createLeafFeature, FEATURE_KIND, type LeafFeature } from '../../domain/feature';
+import { createAggregateFeature, createLeafFeature, FEATURE_KIND, type Feature, type LeafFeature } from '../../domain/feature';
+import { checkConsistency } from '../../domain/persistence/consistency';
+import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
@@ -30,17 +32,25 @@ import { featuresAt, verticesAt } from '../live-lookup';
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const vertex = (id: string, lon: number, lat: number): Vertex =>
   createVertex(asVertexId(id), createCoordinate(lon, lat));
-const leaf = (id: string, name: string, ids: readonly string[]): LeafFeature =>
+const leaf = (id: string, name: string, ids: readonly string[], parentId?: string): LeafFeature =>
   createLeafFeature(
     asFeatureId(id),
     createBasicAttributes(name, 0, 9999),
     COLOR,
     createShape([createTerritoryRing(asRingId(`${id}-r`), ids.map((x) => asVertexId(x)))]),
+    parentId === undefined ? {} : { parentId: asFeatureId(parentId) },
+  );
+const aggregate = (id: string, childIds: readonly string[]): Feature =>
+  createAggregateFeature(
+    asFeatureId(id),
+    createBasicAttributes(id, 0, 9999),
+    COLOR,
+    childIds.map((x) => asFeatureId(x)),
   );
 
 function history(
   id: string,
-  anchors: readonly (readonly [number, LeafFeature | null, readonly Vertex[], (number | null | undefined)?])[],
+  anchors: readonly (readonly [number, Feature | null, readonly Vertex[], (number | null | undefined)?])[],
 ): FeatureHistory {
   return {
     featureId: asFeatureId(id),
@@ -209,6 +219,77 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
     expect(present(2000)).toEqual(['P', pieceId].sort());
     expect(present(2100)).toEqual(['P', pieceId].sort());
   });
+
+  it('形の違う後の錨が2本ある分割で元を優先しても断らない（範囲3・軽い指摘1）', () => {
+    // A は 1000 年 [0..20]x[0..20]、2000 年と 2500 年に左右へ広がる。
+    // 1500 年に x=10 で分割し右片を継承、元 A を優先する。2000 年の切れ目で
+    // 新しい片が全域を失い、2500 年の切れ目では片が居ない。居ない側は削るものが
+    // 無いので、全体を断らずに確定する。
+    const later = (west: number, east: number) =>
+      [vertex('p0', west, 0), vertex('p1', east, 0), vertex('p2', east, 20), vertex('p3', west, 20)];
+    const root: DomainRoot = {
+      histories: [
+        history('P', [
+          [1000, leaf('P', 'P', RING), P_VERTICES],
+          [2000, leaf('P', 'P', RING), later(-10, 20)],
+          [2500, leaf('P', 'P', RING), later(-10, 30)],
+        ]),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const at = timePointYear(1500);
+    const target = featuresAt(root, at).find((f) => f.id === asFeatureId('P'));
+    if (target?.kind !== FEATURE_KIND.Leaf) throw new Error('P が居ない');
+    const store = verticesAt(root, at);
+    const result = executeSplit(
+      target,
+      store,
+      createOpenKnifeLine([createCoordinate(10, -5), createCoordinate(10, 21)]),
+    );
+    if (result === undefined) throw new Error('分割できない');
+    let n = 0;
+    const ids = {
+      nextFeatureId: () => asFeatureId(`piece-${String((n += 1))}`),
+      nextVertexId: () => asVertexId(`cut-v-${String((n += 1))}`),
+      nextRingId: () => asRingId(`cut-r-${String((n += 1))}`),
+    };
+    const proposal = assembleSplitProposal({
+      target,
+      store: store.byId,
+      result,
+      choice: createInheritanceChoiceAt(
+        (result.pieces ?? []).findIndex((piece) => piece.area.flat(2).every((q) => q.lon >= 10)),
+      ),
+      nonInherited: { attributes: createBasicAttributes('Q', 0, 9999), color: COLOR },
+      ids,
+      reusable: createVertexReuseCheck(root.histories, at, CAL),
+    });
+    const edit = toEditProposal(proposal, at);
+    const binding = createLiveKnifeBinding({
+      getRoot: () => root,
+      nextVertexId: ids.nextVertexId,
+      nextRingId: ids.nextRingId,
+    });
+    const first = binding.startProcess(edit);
+    expect(first.status).toBe(PROCESS_STATUS.ConflictsPending);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) return;
+    const final = binding.applyResolutionsFor(edit)(
+      first.conflicts.map((conflict) => ({
+        conflictId: conflict.id,
+        priorityFeatureId: asFeatureId('P'),
+        adjustFeatureId: proposal.newFeature.id,
+      })),
+    );
+    expect(final.status).toBe(PROCESS_STATUS.Committed);
+    if (final.status !== PROCESS_STATUS.Committed) return;
+    const present = (year: number): string[] =>
+      featuresAt(final.state, timePointYear(year)).map((f) => String(f.id)).sort();
+    expect(present(1500)).toEqual(['P', String(proposal.newFeature.id)].sort());
+    expect(present(2000)).toEqual(['P']);
+    expect(present(2500)).toEqual(['P']);
+    expect(checkConsistency(final.state, CAL).inconsistencies).toEqual([]);
+  });
 });
 
 describe('B77: 優先されなかった側が全域を失う年（分割・穴あけ以外でも同じ）', () => {
@@ -281,5 +362,75 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
     if (result === undefined) return;
     expect(idsAt(result, 1500)).toEqual(['A']);
     expect(result.histories.map((h) => String(h.featureId))).toEqual(['A']);
+  });
+
+  function resolveAt(root: DomainRoot, year: number, priority: string, adjust: string) {
+    let n = 0;
+    const access = {
+      getRoot: () => root,
+      nextVertexId: () => asVertexId(`y-${String((n += 1))}`),
+      nextRingId: () => asRingId(`s-${String((n += 1))}`),
+    };
+    const conflict = {
+      id: 'c2',
+      kind: 'terminal-overlap' as const,
+      time: {
+        kind: 'range' as const,
+        from: timePointYear(year),
+        spans: [{ from: timePointYear(year), until: null }],
+      },
+      slices: [timePointYear(year)],
+      a: { featureId: asFeatureId(priority), displayName: priority },
+      b: { featureId: asFeatureId(adjust), displayName: adjust },
+      overlap: [],
+    };
+    return applyResolutionAt(access, timePointYear(year))(root, conflict, {
+      conflictId: 'c2',
+      priorityFeatureId: asFeatureId(priority),
+      adjustFeatureId: asFeatureId(adjust),
+    });
+  }
+
+  it('唯一の州が全域を失うと、どの年にも存在しない国を残さない（範囲3・止める指摘1）', () => {
+    const aVertices = [vertex('a0', 0, 0), vertex('a1', 10, 0), vertex('a2', 10, 20), vertex('a3', 0, 20)];
+    const nVertices = [vertex('n0', -1, -1), vertex('n1', 11, -1), vertex('n2', 11, 21), vertex('n3', -1, 21)];
+    const root: DomainRoot = {
+      histories: [
+        history('P', [[1000, aggregate('P', ['A']), []]]),
+        history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3'], 'P'), aVertices]]),
+        history('N', [[1000, leaf('N', 'N', ['n0', 'n1', 'n2', 'n3']), nVertices]]),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const result = resolveAt(root, 1000, 'N', 'A');
+    expect(result).toBeDefined();
+    if (result === undefined) return;
+    expect(idsAt(result, 1000)).toEqual(['N']);
+    expect(result.histories.map((h) => String(h.featureId))).toEqual(['N']);
+    expect(checkConsistency(result, CAL).inconsistencies).toEqual([]);
+    expect(checkBeforeSave(result, CAL)).toEqual([]);
+  });
+
+  it('国が前の年から居る形でも、下位領域の無い錨を残さない（範囲3・止める指摘1）', () => {
+    const aVertices = [vertex('a0', 0, 0), vertex('a1', 10, 0), vertex('a2', 10, 20), vertex('a3', 0, 20)];
+    const nVertices = [vertex('n0', -1, -1), vertex('n1', 11, -1), vertex('n2', 11, 21), vertex('n3', -1, 21)];
+    const root: DomainRoot = {
+      histories: [
+        history('P', [[1000, aggregate('P', ['A']), []]]),
+        history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3'], 'P'), aVertices]]),
+        history('N', [[1500, leaf('N', 'N', ['n0', 'n1', 'n2', 'n3']), nVertices]]),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const result = resolveAt(root, 1500, 'N', 'A');
+    expect(result).toBeDefined();
+    if (result === undefined) return;
+    expect(idsAt(result, 1400)).toEqual(['A', 'P']);
+    expect(idsAt(result, 1500)).toEqual(['N']);
+    expect(idsAt(result, 2000)).toEqual(['N']);
+    expect(checkConsistency(result, CAL).inconsistencies).toEqual([]);
+    expect(checkBeforeSave(result, CAL)).toEqual([]);
   });
 });
