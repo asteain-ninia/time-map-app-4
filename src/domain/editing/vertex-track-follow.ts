@@ -281,8 +281,11 @@ export function vertexTracksAfter(
         : nextMark === undefined || compareTime(nextEntry, nextMark, calendar) <= 0
           ? nextEntry
           : nextMark;
-    // 1. 同じ id の座標の変化。
+    // 1. 同じ id の座標の変化。変化点の書き方は、その変化が載る錨の開始の書き方にする。等しい歴上点に
+    //    月日つきの錨と年だけの書き置きが並ぶとき、合流した側の書き方を採ると、後から足した地物の錨の
+    //    書き方（と錨の id）が、先に足した場合と操作順で食い違う。
     while (i < later.length && compareTime(later[i]!.start, year, calendar) === 0) {
+      const entryStart = later[i]!.start;
       const store = later[i]!.anchor.snapshot.vertices;
       i += 1;
       for (const [origin, id] of heldIn(store)) {
@@ -291,13 +294,17 @@ export function vertexTracksAfter(
         // 表記の違い（180 と -180）も変化として書き留める。後を追う地物へ同じ表記の体を写し、同じ id の体の記録を
         // 年の中で揃える（`samePointAcrossSeam` で同じ点と読むと、追う側だけ古い表記に残る。B344）。
         if (now.id === id && !quantizedEqual(body.coordinate, now.coordinate)) {
-          note(origin, { start: year, id, coordinate: body.coordinate });
+          note(origin, { start: entryStart, id, coordinate: body.coordinate });
         }
       }
     }
     // 2. 吸着し直し: この年の書き置きを確定の順にたどり（d→e のあとの e→f は f まで）、行き着いた id を、その年に
     //    その id を引く記録の座標で持つ。途中の id（e）はその年にはもう誰も引いていない。
-    const reached = new Map<VertexId, { readonly id: VertexId; readonly name: TrackedName }>();
+    // `at` は、その頂点の id を最初に変えた書き置きの書き方（変化点の書き方は書き置きの側に合わせる）。
+    const reached = new Map<
+      VertexId,
+      { readonly id: VertexId; readonly name: TrackedName; readonly at?: TimePoint }
+    >();
     while (k < laterMarks.length && compareTime(laterMarks[k]!.at, year, calendar) === 0) {
       const mark = laterMarks[k]!;
       k += 1;
@@ -307,14 +314,18 @@ export function vertexTracksAfter(
       // この年に当てる書き置きの無い頂点も、前の年に離れた角の、先に確定してあった吸着なら当てる。
       for (const [origin, name] of names) {
         if (reached.has(origin) || !followsOverwrittenSnap(mark, name, () => citedJustBefore(year, mark.from))) continue;
-        reached.set(origin, { id: mark.to, name: nameAfterMark(mark, name) });
+        reached.set(origin, { id: mark.to, name: nameAfterMark(mark, name), at: mark.at });
       }
-      for (const [origin, { id, name }] of reached) {
-        if (id !== mark.from || !snapMarkApplies(mark, name, calendar)) continue;
-        reached.set(origin, { id: mark.to, name: nameAfterMark(mark, name) });
+      for (const [origin, reachedState] of reached) {
+        if (reachedState.id !== mark.from || !snapMarkApplies(mark, reachedState.name, calendar)) continue;
+        reached.set(origin, {
+          id: mark.to,
+          name: nameAfterMark(mark, reachedState.name),
+          at: reachedState.at ?? mark.at,
+        });
       }
     }
-    for (const [origin, { id, name }] of reached) {
+    for (const [origin, { id, name, at }] of reached) {
       // 行き着いた先が今と同じ id なら、同じ角を持ち続けているので年は変えず、途中の呼び名だけを足す（どちらの側の角かを読む）。
       if (id === current.get(origin)!.id) {
         const held = names.get(origin)!;
@@ -323,7 +334,7 @@ export function vertexTracksAfter(
       }
       const coordinate = citedBodyAt(year, id);
       if (coordinate === undefined) continue;
-      note(origin, { start: year, id, coordinate });
+      note(origin, { start: at ?? year, id, coordinate });
       names.set(origin, name);
     }
   }
