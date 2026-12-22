@@ -312,7 +312,20 @@ function ellipsoidGreatCircleKm(
   body: GeoBody,
 ): number {
   if (omega === 0) return 0;
-  const sinOmega = Math.sin(omega);
+  const p1 = unitVector(a);
+  const p2 = unitVector(b);
+  // 弧の向きは外積 n = p1 × p2 から作る。中心角 ω の sin で割る形
+  // （u = (p2 − cos ω·p1) / sin ω）は使わない: 反対側の近くでは haversine の
+  // h が 1 の近くで丸まり、ω が π から約 2e-8 ずれて縮退の判定をすり抜ける一方、
+  // 分子 p2 + p1 は丸めの大きさしかなく、u の長さが 1 から大きく外れて弧が
+  // 潰れ、短いほうを取る所でその短い値が選ばれていた（範囲4審査）。
+  // |n| = sin(中心角) なので、縮退の判定もこちらで行う。
+  const n: [number, number, number] = [
+    p1[1] * p2[2] - p1[2] * p2[1],
+    p1[2] * p2[0] - p1[0] * p2[2],
+    p1[0] * p2[1] - p1[1] * p2[0],
+  ];
+  const sinOmega = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
   if (sinOmega < DEGENERATE_ARC_SIN_TOLERANCE) {
     // 反対側の 2 点を結ぶ大円は無数にある。楕円体では極を通る子午線の半分が最短。
     if (omega > Math.PI / 2) return halfMeridianKm(body);
@@ -320,15 +333,15 @@ function ellipsoidGreatCircleKm(
     // この長さでは測れない大きさなので、赤道半径で測る。
     return body.equatorialRadiusKm * omega;
   }
-  const p1 = unitVector(a);
-  const p2 = unitVector(b);
   // 弧の上の点 p(t) = cos(tω)·p1 + sin(tω)·u（u は p1 に直交する単位ベクトル）。
-  const cosOmega = Math.cos(omega);
-  const u: [number, number, number] = [
-    (p2[0] - cosOmega * p1[0]) / sinOmega,
-    (p2[1] - cosOmega * p1[1]) / sinOmega,
-    (p2[2] - cosOmega * p1[2]) / sinOmega,
+  // n × p1 は p2 の p1 に直交する成分で、長さは |n|。長さ 1 にそろえて u にする。
+  const w: [number, number, number] = [
+    n[1] * p1[2] - n[2] * p1[1],
+    n[2] * p1[0] - n[0] * p1[2],
+    n[0] * p1[1] - n[1] * p1[0],
   ];
+  const wNorm = Math.sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+  const u: [number, number, number] = [w[0] / wNorm, w[1] / wNorm, w[2] / wNorm];
   const speed = (t: number): number => {
     const cos = Math.cos(t * omega);
     const sin = Math.sin(t * omega);

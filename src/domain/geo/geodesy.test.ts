@@ -549,6 +549,47 @@ describe('flattening (FR-109): the ellipsoid of revolution', () => {
       }
     }
   });
+  it('exact antipodes with latitude are half a meridian, whichever way round', () => {
+    // 範囲4審査の止める指摘: 緯度のあるちょうど反対側の2点で、弧の向きを出す
+    // 引き算の桁落ちにより、大円距離が数十〜数百 km と大きく短く出ていた
+    // （逆向きでは正しい値になる組もあった）。正しい値は半子午線（約 20,004 km）。
+    const gp = createGeoParams(40075, 1 / 298.257);
+    const halfMeridian = lineLengthKm([c(0, -90), c(0, 90)], gp);
+    for (const [lonA, latA, lonB, latB] of [
+      [-80, -70, 100, 70],
+      [-180, -45, 0, 45],
+      [-146, -61, 34, 61],
+    ] as const) {
+      expect(Math.abs(greatCircleDistanceKm(c(lonA, latA), c(lonB, latB), gp) - halfMeridian))
+        .toBeLessThan(0.5);
+      expect(Math.abs(greatCircleDistanceKm(c(lonB, latB), c(lonA, latA), gp) - halfMeridian))
+        .toBeLessThan(0.5);
+    }
+    // 緯度・経度を刻んで反対側の組を多数回す（1度刻みの総当たりで
+    // 32,580組中3,254組が 0.5 km を超えて外れていた）。
+    let violations = 0;
+    let worst = 0;
+    for (let lat = -89; lat <= 89; lat += 1) {
+      for (let lon = -180; lon < 180; lon += 2) {
+        const d = greatCircleDistanceKm(c(lon, lat), c(lon + 180, -lat), gp);
+        const err = Math.abs(d - halfMeridian);
+        if (err > worst) worst = err;
+        if (err > 0.5) violations += 1;
+      }
+    }
+    expect(violations, `worst error ${worst} km`).toBe(0);
+    // ほぼ反対側（微小なずれ）でも短くならない。
+    for (const offset of [1e-7, 1e-5, 1e-3]) {
+      for (let lat = -80; lat <= 80; lat += 10) {
+        for (let lon = -180; lon < 180; lon += 30) {
+          for (const [dlon, dlat] of [[offset, 0], [0, offset]] as const) {
+            const d = greatCircleDistanceKm(c(lon, lat), c(lon + 180 + dlon, -lat + dlat), gp);
+            expect(Math.abs(d - halfMeridian)).toBeLessThan(0.5);
+          }
+        }
+      }
+    }
+  });
   // B337: 扁平率が 1 に近いと、子午線曲率半径の山が極のごく近く（幅は極半径と
   // 赤道半径の比の程度）に寄り、数値積分が拾いきれず極から極までの距離が
   // 小さく出ていた。離心率の二乗も 1 に丸まり、面積が NaN / Infinity になった。
