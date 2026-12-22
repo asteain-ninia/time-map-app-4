@@ -11,8 +11,10 @@ import { mountApp } from './fixtures-app-bench';
 import type { SessionStore } from './state/store';
 import type { ProcessSteps } from '../domain/consistency';
 import type { StepRunnerOptions } from './shell/process-progress';
+import { readProjectDrawing } from './shell/project-drawing';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[], queued: [] as (() => void)[], time: 0 }));
+const harness = vi.hoisted(() => ({ stores: [] as unknown[], queued: [] as (() => void)[], time: 0,
+  close: null as null | (() => Promise<boolean>) }));
 vi.mock('./state/store', async (importActual) => {
   const actual = await importActual<typeof import('./state/store')>();
   return { ...actual, createSessionStore: (options: never) => {
@@ -43,7 +45,9 @@ describe('B4 App real add+conflict path', () => {
       history('A', [{ year: 1000, features: [withAttributes(tile.feature, createBasicAttributes('A国',1000,3000))],
         vertices: tile.vertices }]),
     ] };
-    const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, original);
+    const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, original,
+      (bench) => { Object.assign(bench.api, { onCloseRequest: (run: () => Promise<boolean>) => {
+        harness.close = run; return () => {}; } }); });
     await app.moveTo(1200);
     await app.click('mode-view');
     const before = app.store.getState().domain;
@@ -66,10 +70,36 @@ describe('B4 App real add+conflict path', () => {
     expect(stages.size).toBeGreaterThan(1);
     expect(app.has('conflict-dialog')).toBe(true);
     expect(app.has('add-save-busy')).toBe(false);
+    // 範囲6・止める3: 保存済みの文書でも、重なり画面で止まっている確定は
+    // 終了確認で数える。キャンセルでは閉じず、画面もそのまま。
+    const askClose = async (): Promise<() => boolean | undefined> => {
+      let result: boolean | undefined;
+      act(() => { void harness.close!().then((v) => { result = v; }); });
+      await app.flush();
+      return () => result;
+    };
+    expect(readProjectDrawing(app.store)).not.toBeNull();
+    const quitWhilePaused = await askClose();
+    expect(app.has('unsaved-dialog')).toBe(true);
+    expect(app.text('unsaved-body')).toContain('描きかけ');
+    expect(app.text('unsaved-discard')).toContain('描きかけを破棄して終了');
+    await app.click('unsaved-cancel');
+    expect(quitWhilePaused()).toBe(false);
+    expect(app.has('conflict-dialog')).toBe(true);
+    // 破棄を選べば閉じてよい（確認を経た明示の選択）。
+    const quitDiscarding = await askClose();
+    await app.click('unsaved-discard');
+    expect(quitDiscarding()).toBe(true);
     act(() => fireEvent.click(document.querySelector('[data-testid="conflict-dialog"] [data-testid^="policy-"]')!));
     await app.flush();
     await app.click('conflict-apply');
     expect(app.has('conflict-progress')).toBe(true);
+    // 適用中（busy）も登録は消えず、終了要求で確認が出る。
+    expect(readProjectDrawing(app.store)).not.toBeNull();
+    const quitWhileBusy = await askClose();
+    expect(app.has('unsaved-dialog')).toBe(true);
+    await app.click('unsaved-cancel');
+    expect(quitWhileBusy()).toBe(false);
     expect(app.store.getState().domain).toBe(before);
     const resolutionStages = new Set<string>();
     for (let pass = 0; harness.queued.length > 0 && pass < 100; pass += 1) {
@@ -82,6 +112,12 @@ describe('B4 App real add+conflict path', () => {
     expect(resolutionStages.size).toBeGreaterThan(1);
     expect([...resolutionStages].some(s => s.includes('解消しています'))).toBe(true);
     expect(app.has('conflict-dialog')).toBe(false);
+    // 完了後は登録が消え、選択が新しい地物へ移っても捨てる確認は出ず、
+    // 状態行は解消の文のまま（道具側の述語は変えていない）。
+    expect(readProjectDrawing(app.store)).toBeNull();
+    expect(app.store.getState().activeFeature).not.toBeNull();
+    expect(app.has('add-draft-discard-confirm')).toBe(false);
+    expect(app.text('statusbar')).toContain('解消しました');
     expect(app.store.getState().domain).not.toBe(before);
     expect(checkConsistency(app.store.getState().domain, CAL).ok).toBe(true);
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });

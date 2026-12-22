@@ -17,7 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import { readAddDrawingSelectionBaseline, readProjectDrawing } from './shell/project-drawing';
+import { readAddDrawingSelectionBaseline, readProjectDrawing, useProjectDrawing } from './shell/project-drawing';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
 import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingDiscardedWhileWaiting, drawingReplacedWhileWaiting, planDrawingApproval, selectionDisplacesDrawing, type HeldDrawingTarget } from './shell/draft-selection';
 
@@ -2643,6 +2643,11 @@ export function App(): JSX.Element {
   // state and mount {@link ConflictResolutionModal}. On commit we record ONE undo
   // unit and re-arm the paused tool; on cancel we discard the tool draft (教訓 5.2).
   const [conflictState, setConflictState] = useState<ConflictPending | null>(null);
+  // 範囲6・止める3: 重なり画面で止まっている確定（適用中を含む）は、文書が保存済みでも
+  // 終了・入れ替えの確認で数える。道具側の asksOnToolSwitch 等へ足すと、適用直後の
+  // 選択移動・構え直しで捨てる確認や「捨てました」が再発するので、終了・入れ替えだけが
+  // 読む描きかけの口へ中央で登録する。同一性は pending そのもので、再競合でも変わらない。
+  useProjectDrawing(store, () => conflictState?.pending ?? null);
 
   const {
     popoverOpenChange,
