@@ -37,7 +37,7 @@ import {
   ringIsCollinear,
   ringLiesWithinRing,
 } from './predicates';
-import { quantizeMultiPolygon } from './quantize';
+import { quantizeMultiPolygon, quantizeRing, toCell } from './quantize';
 import { restoreCutBoundary } from './restore-cut-boundary';
 import {
   EMPTY_MULTI_POLYGON,
@@ -290,6 +290,89 @@ function isDroppableCollinearRing(ring: GeoRing): boolean {
 }
 
 /**
+ * Drop the tip of a fold-back no wider than one grid cell from every ring
+ * (B408). When the carved face's edge lies almost on the prioritized face's
+ * edge, the kernel result goes out along that edge and comes back within
+ * ~half a cell of it: a spike bounding no area worth the name, which neither
+ * the invariant check (adjacent edges count only when exactly collinear and
+ * overlapping) nor the commit gate can see, and which a later cut through
+ * the spike turns into a genuine self-crossing. Dropping the fold tip at
+ * this exit — like the collinear rings above — changes the area by at most
+ * (overlap length × 1 cell / 2), inside the rounding tolerance the callers'
+ * area bookkeeping already allows, and covers every route that carves
+ * through a boolean op (conflict resolution, merge, start-year edits).
+ * Fold-backs made without a boolean op (vertex drags) are not covered.
+ *
+ * A vertex v with neighbours p and q is a droppable fold tip when both
+ * neighbours lie on the same side of v (dot(p−v, q−v) > 0 — a vertex the
+ * ring merely passes through on a straight line has dot < 0 and stays, so
+ * boundary vertices restored by cutWithBoundary survive) and the shorter
+ * of the two edges lies within one cell of the longer edge's line, with
+ * its far end projecting onto the longer edge. A 3-vertex ring is left
+ * alone: dropping its tip would leave 2 vertices and reject the whole op
+ * over a sub-grid sliver, against the drop-don't-reject rule above.
+ * Dropping one tip can expose another, so rescan until none is left;
+ * each drop shrinks the ring, so this terminates.
+ */
+function dropSubGridFoldBacks(mp: GeoMultiPolygon): GeoMultiPolygon {
+  return mp.map((poly) => poly.map(dropFoldBacksFromRing));
+}
+
+function dropFoldBacksFromRing(ring: GeoRing): GeoRing {
+  let current: readonly WorldCoordinate[] = ring;
+  while (current.length > 3) {
+    const tip = current.findIndex((v, i) =>
+      isSubGridFoldTip(
+        current[(i + current.length - 1) % current.length]!,
+        v,
+        current[(i + 1) % current.length]!,
+      ),
+    );
+    if (tip < 0) break;
+    // quantizeRing also removes the duplicate a go-and-return spike
+    // (p === q) leaves behind once its tip is gone.
+    current = quantizeRing(current.filter((_, i) => i !== tip));
+  }
+  return current;
+}
+
+function isSubGridFoldTip(
+  p: WorldCoordinate,
+  v: WorldCoordinate,
+  q: WorldCoordinate,
+): boolean {
+  // Grid-cell integers; differences reach ~7.2e9 cells, so cross products
+  // overflow double precision — decide the borderline with BigInt, and let
+  // a float pre-check skip the clear cases.
+  const px = toCell(p.lon) - toCell(v.lon);
+  const py = toCell(p.lat) - toCell(v.lat);
+  const qx = toCell(q.lon) - toCell(v.lon);
+  const qy = toCell(q.lat) - toCell(v.lat);
+  if (px * qx + py * qy <= 0) return false; // neighbours on opposite sides: a pass-through
+  // The shorter edge's far end within 1 cell of the longer edge's line,
+  // projecting onto that edge. Try both orientations; exactly one of the
+  // projections can fall inside unless the edges are near-equal.
+  return (
+    endWithinOneCellOfEdge(px, py, qx, qy) || endWithinOneCellOfEdge(qx, qy, px, py)
+  );
+}
+
+/** Is the end of edge (ex,ey) within 1 cell of edge (ax,ay)'s line, over its span? */
+function endWithinOneCellOfEdge(ax: number, ay: number, ex: number, ey: number): boolean {
+  const along = ax * ex + ay * ey; // projection of the end onto the edge, × |edge|
+  const edgeLenSq = ax * ax + ay * ay;
+  if (along <= 0 || along > edgeLenSq) return false;
+  const cross = ax * ey - ay * ex; // perpendicular distance × |edge|, in cells
+  // |cross| <= |edge|  ⇔  distance <= 1 cell. Floats are exact enough away
+  // from the boundary; near it, redo in BigInt.
+  const ratio = Math.abs(cross) / Math.sqrt(edgeLenSq);
+  if (ratio < 0.5) return true;
+  if (ratio > 2) return false;
+  const bCross = BigInt(ax) * BigInt(ey) - BigInt(ay) * BigInt(ex);
+  return bCross * bCross <= BigInt(ax) * BigInt(ax) + BigInt(ay) * BigInt(ay);
+}
+
+/**
  * 3 + 4: re-quantize the kernel output back onto the shared grid, drop
  * area-less collinear rings, then re-check invariants; ok or rejected.
  *
@@ -303,7 +386,9 @@ function isDroppableCollinearRing(ring: GeoRing): boolean {
  * rejection (TooFewVertices), not silently dropped.
  */
 function finalizeOk(op: BooleanOp, raw: GeoMultiPolygon): BooleanOpResult {
-  const result: GeoMultiPolygon = dropCollinearRings(quantizeMultiPolygon(raw));
+  const result: GeoMultiPolygon = dropCollinearRings(
+    dropSubGridFoldBacks(quantizeMultiPolygon(raw)),
+  );
   const violations = checkMultiPolygonInvariants(result);
   if (violations.length > 0) {
     return { status: BOOLEAN_OP_STATUS.Rejected, op, violations };

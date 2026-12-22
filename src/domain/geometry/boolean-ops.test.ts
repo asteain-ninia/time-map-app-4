@@ -4,6 +4,7 @@ import { createCoordinate } from '../coordinate';
 import { rect } from './arbitraries';
 import {
   BOOLEAN_OP_STATUS,
+  cutWithBoundary,
   difference,
   intersection,
   isOk,
@@ -260,6 +261,46 @@ describe('boolean-ops: 一直線の輪は出口で捨てる（B409）', () => {
     expect(countRings(result)).toBe(2);
     expect(anyPieceContains(result, c(11.5, 11.5))).toBe(false);
     expect(anyPieceContains(result, c(14, 14))).toBe(true);
+  });
+});
+
+describe('boolean-ops: 目盛り以下の折り返し（とげ）は出口で先端を落とす（B408）', () => {
+  it('競合解決の削りで残るとげ: 折り返しの先端だけが落ち、残りの輪が残る', () => {
+    // 現状.md B408 の例を集合演算 1 回に縮めた形。優先側の辺 A–B が削られる側の
+    // 辺 A–E とほぼ重なり、差分の輪は A から辺に沿って出て目盛り以下（約 0.5
+    // 目盛り）の幅で戻る。直す前は先端 A が輪に残っていた。
+    const a = c(12, 19);
+    const b = c(19.2486188, 19.9060773);
+    const subject = multiPolygonFromRing([a, c(20, 10), c(20, 20)]);
+    const clip = multiPolygonFromRing([a, b, c(15.2963, 11.2828), c(5, 10), c(5, 25)]);
+    const result = ok(difference(subject, clip));
+    expect(result).toHaveLength(1);
+    const ring = result[0]![0]!;
+    expect(ring).not.toContainEqual(a);
+    expect(ring).toContainEqual(b);
+    expect(ring).toContainEqual(c(20, 10));
+    expect(ring).toContainEqual(c(20, 20));
+    // とげの分しか土地は変わらない: とげの外の点は残り、削られた側は残らない。
+    expect(anyPieceContains(result, c(19, 15))).toBe(true);
+    expect(anyPieceContains(result, c(13, 15))).toBe(false);
+  });
+
+  it('幅が目盛りを超える鋭い角は落とさない', () => {
+    // 先端 (0,0) の両隣 (10,0) と (10, 0.001): 折り返しだが幅は 0.001 度
+    // （1 万目盛り）ある実在の細部なので残す。
+    const spike = [c(0, 0), c(10, 0), c(10, 0.001), c(10, 10), c(0, 10)];
+    const far = multiPolygonFromRing([c(100, 100), c(101, 100), c(101, 101)]);
+    const result = ok(difference(multiPolygonFromRing(spike), far));
+    expect(result[0]![0]).toContainEqual(c(0, 0));
+  });
+
+  it('一直線上の通過点は落とさない', () => {
+    // 閉じた刃（cutWithBoundary）が元の境の頂点 (5,0) を辺の途中へ戻す形。
+    // 両隣は反対側にある通過点なので、折り返しとして落とさない。
+    const subject = multiPolygonFromRing([c(0, 0), c(5, 0), c(10, 0), c(10, 10), c(0, 10)]);
+    const blade = multiPolygonFromRing([c(2, -1), c(8, -1), c(8, 11), c(2, 11)]);
+    const [inside] = cutWithBoundary(subject, blade);
+    expect(ok(inside)[0]![0]).toContainEqual(c(5, 0));
   });
 });
 
