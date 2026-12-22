@@ -246,6 +246,8 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
   'src/domain/shape-record.ts':
     '輪を作る頂点の記録が表記まで同じかを問う。新しく傷ができた輪を、保存済みの輪の持ち越しと混ぜない（B322）',
   'src/domain/vertex.ts': '頂点の値どうしの等しさ（id と体のビット）',
+  'src/domain/vertex-coordinate-invariant.ts':
+    '同じ番号の体の表記の割れ（同じ点だが表記が違う）を数える検査。同じ点かは samePointKey で先に分け、表記まで揃っているかだけを coordinatesEqual で問う',
   'src/ui/consistency-command.ts':
     '確定の前後の錨で、同じ id の頂点の体の記録が変わったかを問う（取り消しの通知に、記録の変わった地物を入れる。B387）',
   'src/ui/vertex-divergence-gate.ts':
@@ -311,6 +313,8 @@ export const RECORD_PRESENCE_READ_FILES = {
   'src/domain/affiliation/interval-edit.ts':
     '存続期間の編集が、記録を切る・延ばす区間と、一緒に終わるものの予告を記録の区間で数える（書く側。段 Q2-5〜Q2-7 で見直す）',
   'src/domain/affiliation/own-series.ts': '記録の置き場を揃える（どの系列にどの年の記録があるか）',
+  'src/domain/editing/apply-carve-proposal.ts':
+    '分割・穴あけで新しくできた地物の終わりを、元の地物が自分の歴史で居なくなる年に合わせる（B77追記裁定。ほかの歴史の古い写しで不在が埋まらないよう自分の歴史だけを数える）',
   'src/domain/editing/settle-after-add.ts': '直轄領を削る年の境目（新しい面の記録が効く区間。書く側）',
   'src/domain/merge/later-anchors.ts': '合体（結合）のダイアログの、結合で消える地物の後の年の錨（記録の区間。段 Q2-9 で見直す）',
   'src/domain/merge/result-period.ts': '合体（結合）の結果地物に写す終わり（記録の終わりを写す。段 Q2-9 で見直す）',
