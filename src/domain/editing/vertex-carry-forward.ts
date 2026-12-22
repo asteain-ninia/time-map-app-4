@@ -32,9 +32,11 @@
 // 参照を外して同じ id を元の座標で引き直した面の後の年に旧座標が残り、引き続けている隣は新座標に
 // なって食い違った（GPT の審査が指摘し、普通の面の移動でも再現した）。
 //
-// 動いた区間が終わって旧座標に戻る記録があれば、**戻った年から引き継ぎを再開する**（先読み審査 範囲2・
-// 軽い指摘1）。再開しないと、戻った年の錨だけ旧座標に残り、隣は新座標のままなので、もとから食い違って
-// いた区間が終わった後の年に新しい食い違いができ、確定の関門がその年を理由に移動を断っていた。
+// 動いた区間が終わって旧座標に戻る記録があり、**新座標を持ち続ける履歴が戻った年にも効いている**
+// ときは、戻った年から引き継ぎを再開する（先読み審査 範囲2・軽い指摘1）。再開しないと、戻った年の
+// 錨だけ旧座標に残り、隣は新座標のままなので、もとから食い違っていた区間が終わった後の年に新しい
+// 食い違いができ、確定の関門がその年を理由に移動を断っていた。逆に、新座標を持ち続ける履歴が
+// 居なければ再開しない。戻る記録は記録された移動であり、再開で書き換えるとそれを上書きする。
 // 動いたまま戻らない頂点は今までどおり止まったままにする。
 //
 // つまり「意図しない巻き戻し」だけを消し、「本当に動かした記録」は 1 つも壊さない。
@@ -130,16 +132,25 @@ export function limitCarriesAcrossHistories(
 ): readonly MovedVertexCarry[] {
   if (carries.length === 0) return carries;
   const byId = new Map<VertexId, MovedVertexCarry>(carries.map((c) => [c.id, c]));
-  // 頂点ごとに、旧座標と別の点を持つ錨が効く区間（動いた区間）を集める。
+  // 頂点ごとに、旧座標と別の点を持つ錨が効く区間（動いた区間）と、旧座標を持つ錨が
+  // 効く区間を集める。後者は再開の条件（新座標を持ち続ける履歴が居るか）に使うので、
+  // 確定の年に効いている錨も入れる。
   const movedSpans = new Map<VertexId, { start: TimePoint; end: TimePoint | null }[]>();
+  const unmovedSpans = new Map<VertexId, { start: TimePoint; end: TimePoint | null }[]>();
   for (const series of allSeries) {
     series.entries.forEach((entry, i) => {
-      if (compare(entry.start, baseTime, calendar) <= 0) return;
       // 錨の頂点表と材料の小さいほうを回す（各系列 10 錨・材料 2,615 件で、回すだけで 1,800 万回になっていた）。
       forEachHeldVertex(entry.anchor.snapshot.vertices, byId, (carry, held) => {
-        if (heldUnmoved(held.coordinate, carry.before)) return;
+        const end = effectiveEnd(series.entries, i, calendar);
+        if (heldUnmoved(held.coordinate, carry.before)) {
+          const spans = unmovedSpans.get(carry.id) ?? [];
+          spans.push({ start: entry.start, end });
+          unmovedSpans.set(carry.id, spans);
+          return;
+        }
+        if (compare(entry.start, baseTime, calendar) <= 0) return;
         const spans = movedSpans.get(carry.id) ?? [];
-        spans.push({ start: entry.start, end: effectiveEnd(series.entries, i, calendar) });
+        spans.push({ start: entry.start, end });
         movedSpans.set(carry.id, spans);
       });
     });
@@ -157,7 +168,18 @@ export function limitCarriesAcrossHistories(
       if (compare(span.start, resumeAt, calendar) > 0) break;
       if (span.end === null || compare(span.end, resumeAt, calendar) > 0) resumeAt = span.end;
     }
-    return resumeAt === null ? { ...carry, until } : { ...carry, until, resumeAt };
+    if (resumeAt === null) return { ...carry, until };
+    // 再開するのは、止める規則のままでも新座標を持ち続けて再開の年に効いている錨が
+    // あるときだけ。旧座標を持つ錨で、開始が止まる年より前（確定の年に効く錨を含む）
+    // かつ効く終わりが再開の年より後か終わり無しのものが、その証拠になる。そういう
+    // 錨は書き換えられて新座標を持ち、再開の年にも効いている。証拠が無ければ、
+    // 戻る記録は記録された移動としてそのまま残す。
+    const keepsNewCoordinate = (unmovedSpans.get(carry.id) ?? []).some(
+      (span) =>
+        compare(span.start, until, calendar) < 0 &&
+        (span.end === null || compare(span.end, resumeAt, calendar) > 0),
+    );
+    return keepsNewCoordinate ? { ...carry, until, resumeAt } : { ...carry, until };
   });
 }
 

@@ -90,6 +90,12 @@ export function followReusedVertices(
  * 使い回した id（付け替えに無い id）は {@link followReusedVertices} と同じくその id 自身の動きを追う。
  * 動きの列は **確定の前の** `others` から採る。返り値の `tracks` は結果の地物が引く id を鍵にした列で、
  * 隣の後の年の錨を付け替えるときに、その年の結果の地物の座標を引くのに使う。純粋。
+ *
+ * 追うのは、変化点の年に元の頂点を引いている持ち主全員の座標が変化点の座標と一致するときだけ
+ * （B290）。主体だけが後の年に再び現れて角を動かし、隣は動かしていない記録では、入力の時点で
+ * その年は食い違っている。結果の地物が主体の動きに付いて行き、主体も付け替えると、隣の錨が
+ * 付け替え先の id を元の座標で持ち続け、食い違いが新しい id へ移るだけになる。一致しない
+ * 変化点からは追跡列を打ち切り、動いた側は旧 id のまま、結果の地物と隣は元の座標で共有し続ける。
  */
 export function followMergedVertices(
   series: AnchorSeries,
@@ -114,6 +120,40 @@ export function followMergedVertices(
     for (const origin of originsOf.get(id) ?? [id]) candidates.set(origin, coordinate);
   }
   const originTracks = vertexTracksAfter(others, marks, candidates, anchorTime, calendar);
+  // 元の頂点ごとに、その頂点を引く錨が効く区間と体の座標を集める（持ち主の一致の判定）。
+  const holderSpans = new Map<
+    VertexId,
+    { start: TimePoint; end: TimePoint | null; coordinate: WorldCoordinate }[]
+  >();
+  for (const history of others) {
+    history.series.entries.forEach((entry, i) => {
+      const citedHere = new Set<VertexId>();
+      for (const feature of entry.anchor.snapshot.features) {
+        for (const id of referencedVertexIds(feature)) {
+          if (candidates.has(id)) citedHere.add(id);
+        }
+      }
+      for (const id of citedHere) {
+        const held = getVertex(entry.anchor.snapshot.vertices, id);
+        if (held === undefined) continue;
+        const spans = holderSpans.get(id) ?? [];
+        spans.push({
+          start: entry.start,
+          end: effectiveEnd(history.series.entries, i, calendar),
+          coordinate: held.coordinate,
+        });
+        holderSpans.set(id, spans);
+      }
+    });
+  }
+  // 変化点の年に元の頂点を引いている持ち主全員が、変化点の座標で持っているか。
+  const holdersAgree = (origin: VertexId, move: VertexMove): boolean =>
+    (holderSpans.get(origin) ?? []).every(
+      (span) =>
+        compareTime(span.start, move.start, calendar) > 0 ||
+        (span.end !== null && compareTime(move.start, span.end, calendar) >= 0) ||
+        quantizedEqual(span.coordinate, move.coordinate),
+    );
   const tracks = new Map<VertexId, VertexTrack>();
   for (const id of cited.keys()) {
     const origins = originsOf.get(id) ?? [id];
@@ -140,12 +180,23 @@ export function followMergedVertices(
       );
     });
     if (!agrees || track === undefined) continue;
-    tracks.set(id, {
-      base: track.base,
-      // 元の id のまま動く変化点は、結果の地物が引く id の動きとして書き直す。別の頂点へ
-      // 吸着し直される変化点は、その行き先の id のまま（隣の記録もその id を引いている）。
-      moves: track.moves.map((move) => (move.id === origin ? { ...move, id } : move)),
-    });
+    // 持ち主全員が一致しない変化点からは打ち切る（上の説明）。別の頂点へ吸着し直される
+    // 変化点とその先は、持ち主の見方が変わるのでこの条件の対象外にする。
+    const moves: VertexMove[] = [];
+    for (const move of track.moves) {
+      if (move.id === origin && !holdersAgree(origin, move)) break;
+      moves.push(move.id === origin ? { ...move, id } : move);
+      if (move.id !== origin) {
+        moves.push(
+          ...track.moves
+            .slice(moves.length)
+            .map((later) => (later.id === origin ? { ...later, id } : later)),
+        );
+        break;
+      }
+    }
+    if (moves.length === 0) continue;
+    tracks.set(id, { base: track.base, moves });
   }
   return { series: followVertexTracksIn(series, featureId, tracks, anchorTime, calendar), tracks };
 }
