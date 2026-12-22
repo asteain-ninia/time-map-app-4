@@ -44,7 +44,8 @@ import type { WorldCoordinate } from '../coordinate';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history';
-import { dropSharedCollinearVertices, planCollinearDelete } from './shared-vertex-delete';
+import { dropSharedCollinearVertices, findJunctionVertexDelete, planCollinearDelete } from './shared-vertex-delete';
+import { JunctionVertexDeleteError } from './junction-delete-refusal';
 import {
   directDomainParentsIn,
   markDirectDomainEdits,
@@ -120,6 +121,14 @@ export function applyEditProposal(
     return root;
   }
   const { index, history } = found;
+
+  // B368 / 仮決定28: 画面の削除計画が案内するのと同じ判定を、確定時点の記録にも掛ける。
+  // 計画を通らない命令や準備後に記録が替わった形でも、後の年の共有境を壊さない。
+  // 面情報ごと消える削除は境を残さないので対象外。
+  if (snapshot.vertexDelete !== undefined && snapshot.deletedFeatureId === undefined) {
+    const junction = findJunctionVertexDelete(root.histories, featureId, snapshot.vertexDelete.vertexIds, anchorTime, calendar);
+    if (junction !== undefined) throw new JunctionVertexDeleteError(junction.vertexId, junction.at);
+  }
 
   // 吸着で共有に変わるなら、掴んだ頂点の行き先は **吸着先の確定済みの座標** である（B100）。
   // 単一の頂点のドラッグでは提案の座標は離した場所のままなので、そのまま配ると

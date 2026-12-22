@@ -20,8 +20,8 @@ import { createLeafFeature, createLineFeature, FEATURE_KIND, type Feature } from
 import { quantizeCoordinate } from '../geometry/quantize';
 import { buildForest } from '../hierarchy/forest';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
-import { detectUnsharedSeamInconsistencies } from '../persistence/consistency';
-import { CAL } from '../persistence/fixtures';
+import { checkConsistency, detectUnsharedSeamInconsistencies, INCONSISTENCY } from '../persistence/consistency';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { detectTerminalOverlaps } from '../spatial/overlap';
@@ -771,4 +771,33 @@ describe('B368 — 斜めの辺で、前の年へ入れると新しい重なり�
     expect(r.applied).toBe(true);
     expect(ringOf(r.histories, 'K', 0)).toContain('p2');
   });
+});
+
+
+it('B368 — 操作年に終わっていても、別の体の効く年に重なる錨は入れない。区切った後の錨には入る', () => {
+  // Gのmは0〜500年だけ遠方(30,30)。その後、Nの角mが1000年からEの境(10,5)に載る。
+  const nv = [M, v('n1',15,4),v('n2',15,6)];
+  const N = leaf('N',nv);
+  const eh = hist('E',[{start:0,feature:E,vertices:E_V}]);
+  const nh = hist('N',[{start:1000,feature:N,vertices:nv}]);
+  const gh = hist('G',[{start:0,end:500,feature:G,vertices:G_V}]);
+  const hs = [eh,nh,gh];
+  const current = insertCollinearVertex(hs,SHARED,[M],Y(2000),CAL);
+  expect(current.leftover).toBe(LEFTOVER.TJunction);
+  expect(current.histories).toBe(hs);
+  expect(seamRows(hs)).toEqual(['t-junction:E,N@1000']);
+  // 終了した記録を無視した選択を模擬: その結果にGを戻すと、過去の同じidの体が食い違う。
+  const unblocked = insertCollinearVertex([eh,nh],SHARED,[M],Y(2000),CAL);
+  expect(unblocked.leftover).toBe(LEFTOVER.None);
+  expect(seamRows(unblocked.histories)).toEqual([]);
+  const invalid = checkConsistency({settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[...unblocked.histories,gh]},CAL).inconsistencies;
+  expect(invalid).toContainEqual(expect.objectContaining({kind:INCONSISTENCY.VertexCoordinateDivergence,featureIds:[asFeatureId('E'),asFeatureId('G')],atTime:Y(0),detail:'vertex:m'}));
+  // 500年で系列が区切られていれば、終了年と開始年が一致しても重なりではない。
+  const bounded = hist('E',[{start:0,end:500,feature:E,vertices:E_V},{start:500,feature:E,vertices:E_V}]);
+  const separated = insertCollinearVertex([bounded,nh,gh],SHARED,[M],Y(2000),CAL);
+  expect(separated.leftover).toBe(LEFTOVER.None);
+  expect(ringOf(separated.histories,'E',0)).not.toContain('m');
+  expect(ringOf(separated.histories,'E',1)).toContain('m');
+  expect(seamRows(separated.histories)).toEqual([]);
+  expect(checkConsistency({settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:separated.histories},CAL).inconsistencies).toEqual([]);
 });

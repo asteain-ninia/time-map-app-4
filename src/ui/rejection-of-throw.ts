@@ -20,6 +20,8 @@ import {
 import { msgMergeParentCycle } from '../domain/merge/messages';
 import { MergeParentCycleError } from '../domain/merge/parent-cycle-refusal';
 import { formatTimePoint } from './timeline/time-display';
+import { JunctionVertexDeleteError } from '../domain/editing/junction-delete-refusal';
+import { APP_STRINGS } from './shell/strings';
 
 /**
  * 確定の口が投げた例外を断りに変える（{@link runGuarded} と {@link runResolutionsGuarded} の 2 か所が
@@ -35,6 +37,14 @@ import { formatTimePoint } from './timeline/time-display';
  * 投げる側が持たせる `atCommitYear`）。ほかは想定外なので、今までどおり「内部エラー」の断り（開発者へ報告の案内）にする。
  */
 export function rejectionOfThrow(error: unknown): RejectedResult {
+  if (error instanceof JunctionVertexDeleteError) {
+    return {
+      status: PROCESS_STATUS.Rejected,
+      kind: REJECTION_KIND.ConstraintViolation,
+      message: APP_STRINGS.vertexDeleteRefusedJunction(formatTimePoint(error.at)),
+      detail: error.message,
+    };
+  }
   if (error instanceof AffiliationDirectDomainError) {
     const year = error.atCommitYear ? undefined : formatTimePoint(error.at);
     return {
