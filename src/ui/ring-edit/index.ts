@@ -16,9 +16,6 @@ export {
   type UseRingEditToolState,
   type UseRingEditToolActions,
   type UseRingEditToolOptions,
-  type ResolveFeature,
-  type ResolveVertexStore,
-  type ResolveAnchorTime,
   type ResolveCurrent,
   type StartRingEditProcess,
 } from './useRingEditTool';

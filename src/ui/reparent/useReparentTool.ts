@@ -25,13 +25,10 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../../domain/consistency/index';
-import type { Feature } from '../../domain/feature';
 import { buildForest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import { createIdGeneratorState, type IdReservation } from '../../domain/id-generator';
 import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
-import type { TimePoint } from '../../domain/time/time-point';
-import type { VertexStore } from '../../domain/vertex';
 import {
   AFFILIATION_STATUS,
   buildAffiliationProposalForTargets,
@@ -53,30 +50,14 @@ import {
 
 import { REPARENT_STRINGS } from './strings';
 
+import type {
+  ResolveFeatures,
+  ResolveRecordedFeatures,
+  ResolveAnchorTime,
+  ResolveVertexStore,
+} from '../shell/tool-ports';
+
 // --- Layer-crossing ports (the contracts; 教訓 5.33 / 5.34) ------------------
-
-/** Resolve the features effective at the reparent anchor time (host live-lookup). */
-export type ResolveFeatures = () => readonly Feature[];
-
-/**
- * その年の記録の断面の地物（host live-lookup `recordedFeaturesAt`）。`ResolveFeatures` には出ない「その年に存在しない
- * 集約地物」（記録はあるが下位領域が居ない）を含む。行き先の候補に出すのに使う（問 2 の段 Q2-11a）。
- */
-export type ResolveRecordedFeatures = () => readonly Feature[];
-
-/** Resolve the reparent anchor time (the UI current time, 文脈優先). */
-export type ResolveAnchorTime = () => TimePoint;
-
-/**
- * Resolve the {@link VertexStore} effective at the reparent anchor time (host live-lookup
- * `verticesAt`). Threaded into buildAffiliationProposal so the post-reparent
- * 形状=和 check (checkAggregateShapes via validateHierarchy) actually runs
- * (基準 5 / FR-35). Without it the shape validation is silently skipped — the
- * bughunt finding "reparent skips the aggregate-shape check" (mirrors the knife / merge
- * bootstrap resolveStore). Optional: a host that has not bound it falls back to the
- * topological-only check (the prior behaviour).
- */
-export type ResolveVertexStore = () => VertexStore;
 
 /**
  * プロジェクトの **全部の年** にある id（地物・頂点・輪）を引く口。`resolveFeatures` は確定の年の切り口

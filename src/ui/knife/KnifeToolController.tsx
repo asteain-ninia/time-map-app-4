@@ -35,6 +35,9 @@ import {
   type ScreenToWorld,
   type FeatureAtPoint,
   type ResolveLeafShape,
+  type ResolveAnchorTime,
+  type ResolveFeature,
+  type ResolveVertexStore,
 } from '../shell/tool-ports';
 import { useTargetPromotion } from '../shell/useTargetPromotion';
 import {
@@ -94,9 +97,6 @@ import { KNIFE_STRINGS } from './strings';
 import {
   KNIFE_FLOW,
   useKnifeTool,
-  type ResolveAnchorTime,
-  type ResolveFeature,
-  type ResolveVertexStore,
   type StartSplitProcess,
 } from './useKnifeTool';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';

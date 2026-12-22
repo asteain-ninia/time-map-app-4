@@ -29,7 +29,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
-import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint } from '../shell/tool-ports';
+import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint, type ResolveAnchorTime, type ResolveFeature, type ResolveVertexStore } from '../shell/tool-ports';
 import {
   useReportDrawing,
   useReportModal,
@@ -74,9 +74,6 @@ import { DRILL_STRINGS } from './strings';
 import {
   DRILL_FLOW,
   useDrillTool,
-  type ResolveAnchorTime,
-  type ResolveFeature,
-  type ResolveVertexStore,
   type StartDrillProcess,
 } from './useDrillTool';
 

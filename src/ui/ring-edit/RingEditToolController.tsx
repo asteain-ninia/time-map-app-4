@@ -24,7 +24,7 @@
 
 import { useCallback, useEffect, useMemo } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
-import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint } from '../shell/tool-ports';
+import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint, type ResolveAnchorTime, type ResolveFeature, type ResolveVertexStore } from '../shell/tool-ports';
 import {
   useReportDrawing,
   useReportModal,
@@ -70,10 +70,7 @@ import {
   RING_EDIT_FLOW,
   RING_EDIT_SUBMODE,
   useRingEditTool,
-  type ResolveAnchorTime,
   type ResolveCurrent,
-  type ResolveFeature,
-  type ResolveVertexStore,
   type StartRingEditProcess,
 } from './useRingEditTool';
 

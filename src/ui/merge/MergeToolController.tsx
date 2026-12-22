@@ -31,6 +31,10 @@ import {
   type ScreenToWorld,
   type FeatureAtPoint,
   type ResolveLeafShape,
+  type ResolveAnchorTime,
+  type ResolveRecordedFeatures,
+  type ResolveFeatures,
+  type ResolveVertexStore,
 } from '../shell/tool-ports';
 import { useReportDrawing, useReportModal } from '../shell/useToolReports';
 import { useStore } from 'zustand';
@@ -62,10 +66,6 @@ import { MERGE_STRINGS } from './strings';
 import {
   MERGE_FLOW,
   useMergeTool,
-  type ResolveAnchorTime,
-  type ResolveRecordedFeatures,
-  type ResolveFeatures,
-  type ResolveVertexStore,
   type StartMergeProcess,
 } from './useMergeTool';
 

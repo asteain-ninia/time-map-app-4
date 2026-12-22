@@ -15,9 +15,6 @@ export {
   type UseDrillToolState,
   type UseDrillToolActions,
   type UseDrillToolOptions,
-  type ResolveFeature,
-  type ResolveVertexStore,
-  type ResolveAnchorTime,
   type StartDrillProcess,
 } from './useDrillTool';
 

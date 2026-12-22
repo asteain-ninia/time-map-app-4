@@ -26,7 +26,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
-import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint } from '../shell/tool-ports';
+import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint, type ResolveRecordedFeatures, type ResolveAnchorTime, type ResolveFeatures, type ResolveVertexStore } from '../shell/tool-ports';
 import {
   useReportDrawing,
 } from '../shell/useToolReports';
@@ -71,11 +71,7 @@ import {
   REPARENT_FLOW,
   REPARENT_TARGET_SOURCE,
   useReparentTool,
-  type ResolveRecordedFeatures,
-  type ResolveAnchorTime,
-  type ResolveFeatures,
   type ResolveReservedIds,
-  type ResolveVertexStore,
   type ReparentTargetSource,
   type StartAffiliationProcess,
 } from './useReparentTool';

@@ -1,10 +1,13 @@
-// UI layer (shell): 作図の道具の画面部品が組み立て（ホスト）から受け取る口のうち、
+// UI layer (shell): 作図の道具の画面部品と手順（use〜Tool）が組み立て（ホスト）から受け取る口のうち、
 // 道具をまたいで形が同じもの。以前は道具ごとに同じ定義が置かれていたので、ここに 1 つに寄せた。
 // 道具ごとの事情は各型の注記に残してある。指す側はこのファイルを直接指す（shell/index.ts には出さない）。
 
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
+import type { Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
+import type { TimePoint } from '../../domain/time/time-point';
+import type { VertexStore } from '../../domain/vertex';
 
 /**
  * Convert a pointer event's client position to a world coordinate (U17 transform;
@@ -42,3 +45,33 @@ export type ResolveLeafShape = (featureId: FeatureId) => GeoMultiPolygon | undef
 export const NOOP_COMMITTED = (): void => {
   /* host did not bind a commit handler; nothing to swap */
 };
+
+/**
+ * Resolve a feature id to its domain {@link Feature} (host live-lookup from the
+ * domain truth). The hook gates on LEAF-only itself (集約地物は対象外; FR-44 /
+ * 教訓 5.25), so the host may return any feature. `undefined` ⇒ nothing there.
+ */
+export type ResolveFeature = (featureId: FeatureId) => Feature | undefined;
+
+/** Resolve the features effective at the tool's anchor time (host live-lookup). */
+export type ResolveFeatures = () => readonly Feature[];
+
+/**
+ * その年の記録の断面の地物（host live-lookup `recordedFeaturesAt`）。`ResolveFeatures` には出ない「その年に存在しない
+ * 集約地物」（記録はあるが下位領域が居ない）を含む。結ぶでは結果地物の、所属変更では行き先の候補に出すのに使う
+ * （問 2 の段 Q2-11a）。
+ */
+export type ResolveRecordedFeatures = () => readonly Feature[];
+
+/**
+ * Resolve the live vertex store effective at the tool's anchor time
+ * (host-supplied; U03). 所属変更では任意で、渡されないと形状=和の検査
+ * （checkAggregateShapes via validateHierarchy、基準 5 / FR-35）が黙って
+ * 飛び、位相だけの検査に戻る。
+ */
+export type ResolveVertexStore = () => VertexStore;
+
+/**
+ * The tool's anchor time (= 現在選択時刻、UI 文脈優先; 教訓 5.3 / 5.15、穴あけは FR-57).
+ */
+export type ResolveAnchorTime = () => TimePoint;

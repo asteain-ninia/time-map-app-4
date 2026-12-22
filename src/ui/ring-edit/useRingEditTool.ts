@@ -29,7 +29,7 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../../domain/consistency/index';
-import type { Feature, LeafFeature } from '../../domain/feature';
+import type { LeafFeature } from '../../domain/feature';
 import { FEATURE_KIND } from '../../domain/feature';
 import type { FeatureId, RingId } from '../../domain/ids';
 import { RING_KIND, type Ring, type RingKind, type Shape } from '../../domain/ring';
@@ -71,17 +71,9 @@ import {
 
 import { RING_EDIT_STRINGS, RING_REJECT_MESSAGES } from './strings';
 
+import type { ResolveFeature, ResolveVertexStore, ResolveAnchorTime } from '../shell/tool-ports';
+
 // --- Layer-crossing ports (the contracts; 教訓 5.33 / 5.34) ------------------
-
-/** Resolve a feature id to its domain {@link Feature} (host live-lookup). The hook
- * gates LEAF-only itself, so the host may return any feature. undefined ⇒ miss. */
-export type ResolveFeature = (featureId: FeatureId) => Feature | undefined;
-
-/** Resolve the live vertex store effective at the ring-edit anchor time (host). */
-export type ResolveVertexStore = () => VertexStore;
-
-/** Resolve the ring-edit anchor time (the UI current time, 文脈優先; 教訓 5.15). */
-export type ResolveAnchorTime = () => TimePoint;
 
 /** The current domain state the U13 pipeline validates against (host live-lookup). */
 export type ResolveCurrent<S> = () => S;

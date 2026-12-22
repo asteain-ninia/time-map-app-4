@@ -13,9 +13,6 @@ export {
   type UseKnifeToolState,
   type UseKnifeToolActions,
   type UseKnifeToolOptions,
-  type ResolveFeature,
-  type ResolveVertexStore,
-  type ResolveAnchorTime,
   type StartSplitProcess,
   useKnifeTool,
 } from './useKnifeTool';

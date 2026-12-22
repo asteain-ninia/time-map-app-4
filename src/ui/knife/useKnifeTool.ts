@@ -30,7 +30,6 @@ import type { Feature, LeafFeature, NewFeatureProperties } from '../../domain/fe
 import { FEATURE_KIND } from '../../domain/feature';
 import type { GeoParams } from '../../domain/geo/geo-params';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
-import type { TimePoint } from '../../domain/time/time-point';
 import { getVertex, type Vertex, type VertexStore } from '../../domain/vertex';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import {
@@ -61,20 +60,9 @@ import {
 import { KNIFE_TARGET_GONE_MESSAGE, KNIFE_TOOL_TEXT } from './strings';
 import { withReportHint } from '../strings';
 
+import type { ResolveFeature, ResolveVertexStore, ResolveAnchorTime } from '../shell/tool-ports';
+
 // --- Layer-crossing ports (the contracts; 教訓 5.33 / 5.34) ------------------
-
-/**
- * Resolve a clicked feature id to its domain {@link Feature} (host looks it up from
- * the domain truth). The hook gates on LEAF-only (集約地物は対象外; FR-44 / 教訓 5.25)
- * itself, so the host may return any feature. `undefined` ⇒ nothing at the click.
- */
-export type ResolveFeature = (featureId: FeatureId) => Feature | undefined;
-
-/** Resolve the live vertex store for the target leaf (host-supplied; U03). */
-export type ResolveVertexStore = () => VertexStore;
-
-/** The current anchor time the split confirms at (UI 文脈優先; 教訓 5.3 / 5.15). */
-export type ResolveAnchorTime = () => TimePoint;
 
 /**
  * Start the U13 consistency process for the split proposal (FR-94 / §依存 U13).

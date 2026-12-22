@@ -27,11 +27,9 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../../domain/consistency/index';
-import type { Feature, LeafFeature, NewFeatureProperties } from '../../domain/feature';
+import type { LeafFeature, NewFeatureProperties } from '../../domain/feature';
 import { FEATURE_KIND } from '../../domain/feature';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
-import type { TimePoint } from '../../domain/time/time-point';
-import type { VertexStore } from '../../domain/vertex';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import {
   DRILL_STATUS,
@@ -46,17 +44,9 @@ import { withReportHint } from '../strings';
 import { ADD_STRINGS } from '../add/strings';
 import { isWorldLatitude } from '../../domain/geo/latitude';
 
+import type { ResolveFeature, ResolveVertexStore, ResolveAnchorTime } from '../shell/tool-ports';
+
 // --- Layer-crossing ports (the contracts; 教訓 5.33 / 5.34) ------------------
-
-/** Resolve a feature id to its domain {@link Feature} (host live-lookup). The hook
- * gates LEAF-only itself, so the host may return any feature. undefined ⇒ miss. */
-export type ResolveFeature = (featureId: FeatureId) => Feature | undefined;
-
-/** Resolve the live vertex store the target's shape resolves against (host). */
-export type ResolveVertexStore = () => VertexStore;
-
-/** Resolve the drill anchor time (= 現在選択時刻, 文脈優先 / FR-57; 教訓 5.15). */
-export type ResolveAnchorTime = () => TimePoint;
 
 /**
  * Start the U13 consistency process for the drill proposal (FR-94 / §依存 U13).
