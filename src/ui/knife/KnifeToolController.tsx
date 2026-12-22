@@ -30,6 +30,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import { useTargetPromotion } from '../shell/useTargetPromotion';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -270,53 +271,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
 
   const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
 
-  // HB3-6 / HB3-18: when the knife picks a (leaf) target, promote it into the store
-  // selection through the SAME setActiveFeature path every selection uses (no second
-  // selection source, 教訓 5.29), so the target is also drawn in the selection color and
-  // is the Delete / property-panel subject. The対象面強調 geometry does NOT come from this
-  // selection — it is resolved from the tool's own target below (W3-A 単一真実源).
-  //
-  // **昇格させた対象を覚えておく**（増分 5 の手直し B1）。戻すときに「自分が昇格させた
-  // ものかどうか」を見分けるために要る ―― 覚えていないと、道具が触っていない選択まで
-  // 巻き添えに消してしまう（下の {@link unpromoteOwnTarget} の注記）。
-  const promotedTargetRef = useRef<FeatureId | null>(null);
-  /**
-   * **道具を構える前から選ばれていたもの**（増分 5 の手直し 2 回目）。設計書 §D.4.1 の
-   * 表は「対象を離す／元からの選択: **保つ**」と定めているのに、分ける・輪郭・穴あけの
-   * 3 つは対象を離すと選択が `null` になっていた（結ぶ・所属は自前の対象を持つので
-   * 元から保っていた）。昇格の直前の値を控え、離すときにそこへ戻す。
-   */
-  const previousSelectionRef = useRef<FeatureId | null>(null);
-  const promoteTargetSelection = useCallback(
-    (fid: FeatureId) => {
-      const s = store.getState();
-      // 1 度の手順のあいだに対象を選び直しても、控えるのは **最初の 1 回だけ**
-      // （2 回目に控えると「前の対象」に戻ってしまう）。
-      if (promotedTargetRef.current === null) previousSelectionRef.current = s.activeFeature;
-      promotedTargetRef.current = fid;
-      s.setActiveFeature(fid);
-    },
-    [store],
-  );
-
-  // **自分が昇格させた対象だけを選択から戻す**（増分 5 の手直し B1 / GPT #8）。
-  //
-  // 旧版はここで `clearSelection()` を呼んでいた ―― 頂点の選択も、道具が触っていない
-  // 地物の選択も、まとめて空にする。設計書 §D.4 の階段は「対象を離す」であって
-  // 「選択を全部捨てる」ではないので、**自分が `setActiveFeature` で押し込んだ id が
-  // まだ選ばれているときに限って** null へ戻す。別のものが選ばれていれば、それは
-  // 利用者が道具の外で選び直したということなので触らない。
-  const unpromoteOwnTarget = useCallback(() => {
-    const promoted = promotedTargetRef.current;
-    const previous = previousSelectionRef.current;
-    promotedTargetRef.current = null;
-    previousSelectionRef.current = null;
-    if (promoted === null) return;
-    const s = store.getState();
-    if (s.activeFeature !== promoted) return;
-    // **元からの選択へ戻す**（null へ落とさない＝設計書 §D.4.1 の表）。
-    s.setActiveFeature(previous);
-  }, [store]);
+  const { promoteTargetSelection, unpromoteOwnTarget } = useTargetPromotion(store);
 
   // W3-B — CANCEL = leave the tool. **これは「やめる」と言われたときの経路だけである**
   // （［やめる］ボタン・拒否の dismiss・継承先の板や素性入力の板の取消）。ボタンとして

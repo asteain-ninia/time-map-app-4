@@ -29,6 +29,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import { useTargetPromotion } from '../shell/useTargetPromotion';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { WorldCoordinate } from '../../domain/coordinate';
@@ -218,48 +219,8 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
   const drawSink = props.drawSink ?? NO_DRILL_DRAW_SINK;
 
-  // Promote / un-promote the chosen target末端 through the SAME setActiveFeature path
-  // every selection uses (no second selection source, 教訓 5.29), mirroring knife/ring.
-  // **昇格させた対象を覚えておく**（増分 5 の手直し B1）。戻すときに「自分が昇格させた
-  // ものかどうか」を見分けるために要る（下の {@link unpromoteOwnTarget} の注記）。
-  const promotedTargetRef = useRef<FeatureId | null>(null);
-  /**
-   * **道具を構える前から選ばれていたもの**（増分 5 の手直し 2 回目）。設計書 §D.4.1 の
-   * 表は「対象を離す／元からの選択: **保つ**」と定めているのに、対象を離すと選択が
-   * `null` になっていた。昇格の直前の値を控え、離すときにそこへ戻す。
-   */
-  const previousSelectionRef = useRef<FeatureId | null>(null);
-  const promoteTargetSelection = useCallback(
-    (fid: FeatureId) => {
-      const s = store.getState();
-      // 控えるのは **最初の 1 回だけ**（選び直すたびに控えると「前の対象」に戻る）。
-      if (promotedTargetRef.current === null) previousSelectionRef.current = s.activeFeature;
-      promotedTargetRef.current = fid;
-      s.setActiveFeature(fid);
-    },
-    [store],
-  );
-
-  // **自分が昇格させた対象だけを選択から戻す**（増分 5 の手直し B1 / GPT #8）。
-  // 旧版は `clearSelection()` ―― 頂点の選択も、道具が触っていない地物の選択も、まとめて
-  // 空にしていた。設計書 §D.4 の階段は「対象を離す」であって「選択を全部捨てる」ではない。
-  const unpromoteOwnTarget = useCallback(() => {
-    const promoted = promotedTargetRef.current;
-    const previous = previousSelectionRef.current;
-    promotedTargetRef.current = null;
-    previousSelectionRef.current = null;
-    if (promoted === null) return;
-    const s = store.getState();
-    if (s.activeFeature !== promoted) return;
-    // **元からの選択へ戻す**（null へ落とさない＝設計書 §D.4.1 の表）。
-    s.setActiveFeature(previous);
-  }, [store]);
-
-  /** 昇格の控えだけを捨てる（選択は触らない。B26 の年の移動で面を手放すとき）。 */
-  const forgetOwnPromotion = useCallback(() => {
-    promotedTargetRef.current = null;
-    previousSelectionRef.current = null;
-  }, []);
+  const { promoteTargetSelection, unpromoteOwnTarget, forgetOwnPromotion } =
+    useTargetPromotion(store);
   // W3-B — CANCEL = leave the tool (Escape / キャンセル / 拒否の dismiss). Un-promoting the
   // target alone left the toolbar button `aria-pressed=true` while the session was
   // disarmed, so pressing the SAME button again ran the store's press-toggle (tool → null)
