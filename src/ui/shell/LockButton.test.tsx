@@ -16,6 +16,7 @@ import { EDIT_MODE, type EditMode } from '../state/session';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { LockButton } from './LockButton';
+import { setShellLocked } from './useShell';
 import { TOOL_ID } from './tools';
 import { LOCK_LABELS } from './strings';
 
@@ -69,6 +70,37 @@ describe('LockButton（鍵 1 個）', () => {
     expect(store.getState().mode).toBe(change === 'allowed' ? EDIT_MODE.View : EDIT_MODE.Edit);
     if (change === 'tool') expect(store.getState().activeTool).toBe(TOOL_ID.EditKnife);
   });
+
+  it.each(['open-confirm', 'changed-tool', 'allowed'] as const)(
+    '道具の返事の時点で鍵を閉じられない場合は下書きも捨てない: %s',
+    (change) => {
+      const store = makeStore(EDIT_MODE.Edit);
+      let resume: DraftContinuation | undefined;
+      let open = false;
+      let refused = 0;
+      let stale = 0;
+      let discarded = 0;
+      store.getState().addDraftGate((proceed, _retainTool, reason, approvalOnly) => {
+        expect(reason).toBe('lock');
+        expect(approvalOnly).toBe(true);
+        resume = proceed;
+        return true;
+      });
+      setShellLocked(store, true, {
+        refusesClose: () => { if (open) refused++; return open; },
+        onChanged: () => { stale++; },
+      });
+      expect(store.getState().mode).toBe(EDIT_MODE.Edit);
+      expect(resume).toBeDefined();
+      if (change === 'open-confirm') open = true;
+      if (change === 'changed-tool') store.getState().setActiveTool(TOOL_ID.EditKnife);
+      resume?.(undefined, () => { discarded++; });
+      expect(store.getState().mode).toBe(change === 'allowed' ? EDIT_MODE.View : EDIT_MODE.Edit);
+      expect(discarded).toBe(change === 'allowed' ? 1 : 0);
+      expect(refused).toBe(change === 'open-confirm' ? 1 : 0);
+      expect(stale).toBe(change === 'changed-tool' ? 1 : 0);
+    },
+  );
 
   it('ツールチップを一切持たない（設計書 §H.2 / U-9 / HB-16）', () => {
     render(<LockButton store={makeStore()} />);

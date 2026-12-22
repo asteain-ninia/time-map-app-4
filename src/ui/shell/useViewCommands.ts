@@ -16,6 +16,7 @@ export interface ViewCommandsDeps {
   readonly registry: CommandRegistry;
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
   readonly fitCameraToAllRef: MutableRefObject<(() => void) | null>;
+  readonly onSetLocked?: ((locked: boolean) => void) | undefined;
   readonly zoomMapRef: MutableRefObject<((direction: ZoomDirection) => void) | null>;
 }
 
@@ -24,17 +25,22 @@ export function useViewCommands({
   store,
   fitCameraToAllRef,
   zoomMapRef,
+  onSetLocked,
 }: ViewCommandsDeps): void {
   // The View menu and toolbar lock use the same transition, including the
   // draft confirmation before closing the lock (HB-4 / B414).
   useEffect(() => {
     registry.register(COMMAND_ID.ViewToggleViewMode, {
-      run: () => setShellLocked(store, store.getState().mode !== EDIT_MODE.View),
+      run: () => {
+        const locked = store.getState().mode !== EDIT_MODE.View;
+        if (onSetLocked !== undefined) onSetLocked(locked);
+        else setShellLocked(store, locked);
+      },
     });
     return () => {
       registry.unregister(COMMAND_ID.ViewToggleViewMode);
     };
-  }, [registry, store]);
+  }, [registry, store, onSetLocked]);
 
   // 全体表示 (COMMAND_ID.ViewFitAll) — register the 表示メニュー / Ctrl+Home handler (the
   // chord lives in menu.ts; D58 records why it is NOT Ctrl+0) on the

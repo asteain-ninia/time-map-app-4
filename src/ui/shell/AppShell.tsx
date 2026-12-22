@@ -105,6 +105,7 @@ export interface AppShellProps<S> {
    * 側が `focusOwner` を 1 か所で導出できるように口だけ開けておく。
    */
   readonly onMenuOpenChange?: (open: boolean) => void;
+  readonly onSetLocked?: ((locked: boolean) => void) | undefined;
 }
 
 export function AppShell<S>(props: AppShellProps<S>): JSX.Element {
@@ -186,7 +187,7 @@ export function AppShell<S>(props: AppShellProps<S>): JSX.Element {
             レールが縦にあふれる根だった（道具 12 個ぶんの高さを鍵が削っていた）。
             `topBar` が `margin-left: auto` で右へ寄るので、鍵はそのさらに右になる。 */}
         <div className="app-shell__lock" data-testid="app-shell-lock">
-          <LockButton store={store} />
+          <LockButton store={store} onSetLocked={props.onSetLocked} />
         </div>
       </header>
 

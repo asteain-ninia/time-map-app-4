@@ -726,6 +726,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   const { onDraftConfirmChange } = props;
   const draftConfirmOpen = pendingDiscard !== null;
+  const draftConfirmOpenRef = useRef(draftConfirmOpen);
+  draftConfirmOpenRef.current = draftConfirmOpen;
   useEffect(() => {
     onDraftConfirmChange?.(draftConfirmOpen);
   }, [onDraftConfirmChange, draftConfirmOpen]);
@@ -843,6 +845,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     return draftStatus.setGuard(
       (...args) => askBeforeChangeRef.current(...args),
       (featureId) => readChangeBlockerRef.current(featureId),
+      () => draftConfirmOpenRef.current,
     );
   }, [draftStatus]);
 

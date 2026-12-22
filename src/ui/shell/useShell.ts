@@ -47,20 +47,32 @@ export interface ShellBinding {
   readonly isSelectToolActive: boolean;
 }
 
+interface LockGuard {
+  /** 開いている右欄の確認などで断るとき、その理由を知らせる。 */
+  readonly refusesClose: () => boolean;
+  readonly onChanged: () => void;
+}
+
 /** Both the lock button and the view command must ask before changing mode. */
-export function setShellLocked<S>(store: StoreApi<SessionStore<S>>, locked: boolean): void {
+export function setShellLocked<S>(store: StoreApi<SessionStore<S>>, locked: boolean, guard?: LockGuard): void {
   const before = store.getState();
   if (!locked) {
     if (before.mode === EDIT_MODE.View) before.setMode(EDIT_MODE.Edit);
     return;
   }
-  if (before.mode === EDIT_MODE.View) return;
+  if (before.mode === EDIT_MODE.View || guard?.refusesClose()) return;
   // 取りやめになる場合は、右の欄に「読むだけ」の状態を一度も渡さない。
-  before.runAfterDraftSettled(() => {
+  before.runAfterDraftSettled((_description, discardApproved) => {
     const live = store.getState();
-    if (!deferredIntentStillCurrent(before, live, { kind: 'lock' })) return;
+    // 道具の返事を待つ間に別の板が開いた場合も、確認を上書きせず、道具もまだ捨てない。
+    if (guard?.refusesClose()) return;
+    if (!deferredIntentStillCurrent(before, live, { kind: 'lock' })) {
+      guard?.onChanged();
+      return;
+    }
+    discardApproved?.();
     live.setMode(EDIT_MODE.View);
-  }, false, 'lock');
+  }, false, 'lock', guard !== undefined);
 }
 
 export function useShell<S>(store: StoreApi<SessionStore<S>>): ShellBinding {

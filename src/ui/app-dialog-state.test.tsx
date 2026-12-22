@@ -4982,3 +4982,72 @@ it('B245: 旧いFの錨に書かれた子を読み込みの揃えで移し、終
   await app.key('z',{ctrlKey:true});
   expect(app.store.getState().domain).toEqual(normalized);
 });
+
+describe('B385: 右欄の確認中に鍵を閉じる', () => {
+  async function tryLock(app: AppBench, entry: 'button' | 'menu'): Promise<void> {
+    if (entry === 'button') {
+      await app.click('mode-view');
+      return;
+    }
+    await app.click('menu-view');
+    const item = screen.getByTestId('menu-items-view')
+      .querySelector(`[data-command="${COMMAND_ID.ViewToggleViewMode}"]`)!;
+    act(() => { fireEvent.click(item); });
+    await app.flush();
+  }
+  it.each(['button', 'menu'] as const)('右欄だけが聞いているときは鍵を閉じず理由を言い、元の返事を待つ: %s', async entry => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await draftName(app);
+    const before = app.store.getState();
+    await app.click('feature-list-item-c');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    await tryLock(app, entry);
+    expect(app.store.getState().mode).toBe(before.mode);
+    expect(app.store.getState().domain).toBe(before.domain);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
+    await app.click('draft-discard-keep');
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    await tryLock(app, entry);
+    expect(app.store.getState().mode).toBe(EDIT_MODE.View);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+  });
+  it.each([['knife', 'keep'], ['knife', 'drop'], ['add', 'keep'], ['add', 'drop']] as const)(
+    '道具→右欄の返事を待つ間に鍵を閉じても、2枚目の道具の確認は出ない: %s / %s', async (tool, answer) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    const isAdd = tool === 'add';
+    const count = isAdd ? 'add-vertex-count' : 'knife-point-count';
+    const points = isAdd ? [[76, -4], [70, 10], [90, 10]] as const : [[45,35],[44,41],[44,29]] as const;
+    await app.click(isAdd ? 'tool-add.area' : 'tool-edit.knife');
+    for (const [lon,lat] of points) await app.tap(`${tool}-input-layer`, lon, lat);
+    await draftName(app);
+    act(()=>fireEvent.contextMenu(screen.getByTestId('ledger-row-c')));
+    await app.flush();
+    const item = screen.getAllByTestId('context-menu-item').find(e=>e.textContent===CONTEXT_MENU_ITEM_MESSAGES.editProperties)!;
+    act(()=>fireEvent.click(item));
+    await app.flush();
+    expect(app.has(`${tool}-draft-discard-confirm`)).toBe(true);
+    await app.click(`${tool}-draft-discard-yes`);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    const before = app.store.getState();
+    await tryLock(app, isAdd ? 'menu' : 'button');
+    expect(app.store.getState().mode).toBe(before.mode);
+    expect(app.has(`${tool}-draft-discard-confirm`)).toBe(false);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.text(count)).toBe(isAdd ? '3' : '2');
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    expect(app.store.getState().domain).toBe(before.domain);
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
+    await app.click(`draft-discard-${answer}`);
+    expect(app.store.getState().mode).toBe(before.mode);
+    expect(app.store.getState().activeFeature).toBe(fid(answer === 'keep' ? 'g' : 'c'));
+    if (answer === 'keep') {
+      expect(app.text(count)).toBe(isAdd ? '3' : '2');
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    }
+  });
+});

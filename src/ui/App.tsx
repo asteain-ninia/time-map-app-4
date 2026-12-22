@@ -301,6 +301,7 @@ import { useEndHere } from './property/useEndHere';
 import { useContextMenuActions } from './useContextMenuActions';
 import { useEditHistory, useUndoRedoCommands } from './state/useEditHistory';
 import { useViewCommands } from './shell/useViewCommands';
+import { setShellLocked } from './shell/useShell';
 import { useFocusCamera } from './map/useFocusCamera';
 import {
   AppConfirmDialogs,
@@ -1734,9 +1735,20 @@ export function App(): JSX.Element {
     registry,
   });
 
+  const requestShellLock = useCallback((locked: boolean): void => {
+    setShellLocked(store, locked, {
+      refusesClose: () => {
+        if (!propertyDraftStatus.isDiscardConfirmOpen()) return false;
+        statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
+        return true;
+      },
+      onChanged: () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext),
+    });
+  }, [store, propertyDraftStatus, statusMessageStore]);
   useViewCommands({
     registry,
     store,
+    onSetLocked: requestShellLock,
     fitCameraToAllRef,
     zoomMapRef,
   });
@@ -3022,6 +3034,7 @@ export function App(): JSX.Element {
         // 標準メニューを開いているあいだは鍵盤がメニューのもの（増分 5 の手直し A4 /
         // GPT #3）。開いたまま Ctrl+Z / Delete が背後の地図へ抜けないようにする。
         onMenuOpenChange={setMenuBarOpen}
+        onSetLocked={requestShellLock}
         onMapMount={onMapMount}
         /* 設計書 §C.4 のオプションバー。この増分では器と API だけで、中身は各道具が
            後の増分で押し込む（既定は「選ぶ／（選んでいません）／地図か地物一覧から
