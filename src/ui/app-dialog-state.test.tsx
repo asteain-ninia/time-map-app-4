@@ -14,6 +14,7 @@ import { effectiveParentId } from '../domain/hierarchy/effective-parent';
 import { asAnchorId, asVertexId } from '../domain/ids';
 import { checkConsistency, NEVER_EXISTS_DETAIL, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
 import { createVertex } from '../domain/vertex';
+import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
 import { createAnchorIntervalCommandForRoot, previewAnchorIntervalForRoot } from './consistency-interval-binding';
@@ -5049,5 +5050,78 @@ describe('B385: 右欄の確認中に鍵を閉じる', () => {
       expect(app.text(count)).toBe(isAdd ? '3' : '2');
       expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
     }
+  });
+});
+
+describe('B198 (ア): 先に優先面の中点を後の年に動かしてから削る', () => {
+  it('頂点の追加・移動・面の追加と競合解決を画面で行い、後の年の境を合わせる', async () => {
+    const q = leafTile('Q', 20, 0, 20, 20);
+    const app = await mount({ ...buildEmptyProject(), histories: [history('Q', [{ year: 1000, features: [q.feature], vertices: q.vertices }])] });
+    await startEditing(app, 1000, 'Q');
+    await app.click('tool-edit.vertex');
+    const corners = (at: number): readonly (readonly [number, number])[] =>
+      leafShapeAt(app.store.getState().domain, timePointYear(at), fid('Q'))![0]![0]!.map(p => [p.lon, p.lat]);
+    await app.drag([20, 10], [20, 13]);
+    expect(corners(1000)).toHaveLength(5);
+    expect(corners(1000)).toContainEqual([20, 13]);
+    await app.drag([20, 13], [20, 10]);
+    expect(corners(1000)).toContainEqual([20, 10]);
+    await app.moveTo(1500);
+    await app.drag([20, 10], [23, 10]);
+    expect(corners(1500)).toContainEqual([23, 10]);
+    expect(corners(1200)).toContainEqual([20, 10]);
+
+    await app.moveTo(1200);
+    await app.click('tool-add.area');
+    await app.click('option-snap-button');
+    if ((screen.getByTestId('snap-enabled') as HTMLInputElement).checked) await app.click('snap-enabled');
+    if (app.has('add-grid-snap') && (screen.getByTestId('add-grid-snap') as HTMLInputElement).checked) await app.click('add-grid-snap');
+    if (screen.getByTestId('option-snap-button').getAttribute('aria-expanded') === 'true') await app.click('option-snap-button');
+    expect(screen.getByTestId('option-snap-button')).toHaveAttribute('aria-expanded', 'false');
+    await app.tap('add-input-layer', 0, 2);
+    // 記載の A のもう2点は Q の内側。FR-29 の入口では置けない。
+    await app.tap('add-input-layer', 25, 2);
+    await app.tap('add-input-layer', 25, 18);
+    expect(app.text('add-vertex-count')).toBe('1');
+    expect(app.text('add-message')).toContain('内側');
+    // Q の東まで跨ぐ描き方だと、4点とも面の外に置ける。同じ隙間が生じる。
+    for (const [lon, lat] of [[45,2],[45,18],[0,18]] as const) {
+      await app.tap('add-input-layer', lon, lat);
+    }
+    expect(app.text('add-vertex-count')).toBe('4');
+    await app.click('add-complete');
+    await waitFor(() => expect(app.has('add-name')).toBe(true));
+    act(() => fireEvent.change(screen.getByTestId('add-name'), { target: { value: 'A' } }));
+    await app.click('add-save');
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+    const keepQ = document.querySelector('[data-testid="conflict-dialog"] [data-testid^="policy-"][data-testid$="-Q"]');
+    expect(keepQ).not.toBeNull();
+    act(() => { fireEvent.click(keepQ!); });
+    await app.flush();
+    await app.click('conflict-apply');
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(false));
+    const root = app.store.getState().domain;
+    const a = featuresAt(root, timePointYear(1200)).find(f => f.attributes.name === 'A');
+    expect(a).toBeDefined();
+    const areas = (at: number) => [fid('Q'), a!.id].map(id => netLonLatArea(leafShapeAt(root, timePointYear(at), id)!));
+    expect(areas(1200)).toEqual([400, 400]);
+    expect(areas(1500)[0]).toBeCloseTo(370, 6);
+    expect(areas(1500)[1]).toBeCloseTo(428.8, 6);
+    const time = timePointYear(1500);
+    const atQ = featureByIdAt(root, time, fid('Q'));
+    const atA = featureByIdAt(root, time, a!.id);
+    if (atQ?.kind !== 'leaf' || atA?.kind !== 'leaf') throw Error('両方の面がない');
+    const store = verticesAt(root, time);
+    const qIds = new Set(atQ.shape.rings.flatMap(r => r.vertexIds));
+    const aIds = atA.shape.rings.flatMap(r => r.vertexIds);
+    for (const lat of [2, 18]) {
+      const shared = aIds.find(id => {
+        const v = store.byId.get(id);
+        return v?.coordinate.lon === 20.6 && v.coordinate.lat === lat;
+      });
+      expect(shared).toBeDefined();
+      expect(qIds.has(shared!)).toBe(true);
+    }
+    expect(checkConsistency(root, CAL).ok).toBe(true);
   });
 });

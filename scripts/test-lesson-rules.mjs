@@ -326,6 +326,7 @@ export const RECORD_PRESENCE_READ_FILES = {
 export const RAW_RESOLVE_AT_WRAPPERS = ['resolveAt', 'recordInSeriesAt', 'featureRecordAtIn'];
 
 export const RAW_RESOLVE_AT_FILES = {
+  'src/ui/consistency-resolution.ts': 'B198: 切り口を後の年で引き直す前に、解決前の記録で同じ錨が効くことを確かめる（別の錨の形を戻さない）。地物の存在と座標は断面で読む',
   'src/ui/consistency-interval-binding.ts': '存続期間の編集の前後の記録どうしを比べる（新しく効くようになった区間）',
   'src/ui/vertex-divergence-gate.ts': '確定の前後の記録どうしを比べる（共有頂点の座標の食い違い）',
   'src/ui/consistency-overlap-detector.ts':

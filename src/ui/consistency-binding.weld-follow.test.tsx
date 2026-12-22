@@ -31,6 +31,7 @@ import {
 import { createGeoParams } from '../domain/geo/geo-params';
 import { multiPolygonAreaKm2 } from '../domain/geo/geodesy';
 import { buildForest } from '../domain/hierarchy/forest';
+import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
@@ -1022,6 +1023,51 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
     expect(citedAt(after, 'A', ADD_YEAR)).toContain('qm@20,10');
     expect(citedAt(after, 'A', 3000)).toContain('qm@23,10');
     for (const year of [ADD_YEAR, 3000]) expect(overlapsAt(after, year)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+    const planar = (id: string, at: number) => {
+      const t = timePointYear(at);
+      const f = featuresAt(after, t).find(x => x.id === asFeatureId(id));
+      if (f?.kind !== 'leaf') throw Error('面が無い');
+      return netLonLatArea(resolveLeafShape(f.shape, verticesAt(after, t))!);
+    };
+    expect(planar('Q', 3000)).toBeCloseTo(370, 6);
+    expect(planar('A', 3000)).toBeCloseTo(348.8, 6);
+  });
+
+  it('先に中点を2度後の年へ動かしてから面を足す: 優先面の形を変えずに各年の切り口を共有する', () => {
+    const before = project([history('Q', 0, Q)]);
+    const moved = move(move(before, Q, 3000, [v('qm', 23, 10)]), Q, 4000, [v('qm', 24, 10)]);
+    const after = committed(addAndTrim(moved, A).result).state;
+    const planar = (id: string, at: number) => {
+      const t = timePointYear(at);
+      const f = featuresAt(after, t).find(x => x.id === asFeatureId(id));
+      if (f?.kind !== 'leaf') throw Error('面が無い');
+      return netLonLatArea(resolveLeafShape(f.shape, verticesAt(after, t))!);
+    };
+    for (const [year, qArea, aArea, boundary] of [[2000, 400, 320, 20], [3000, 370, 348.8, 20.6], [4000, 360, 358.4, 20.8]] as const) {
+      expect(planar('Q', year)).toBeCloseTo(qArea, 6);
+      expect(planar('A', year)).toBeCloseTo(aArea, 6);
+      const shared = new Set(citedAt(after, 'Q', year));
+      for (const lat of [2, 18]) {
+        const match = citedAt(after, 'A', year).find(c => c.endsWith(`@${boundary},${lat}`));
+        expect(match).toBeDefined();
+        expect(shared.has(match!)).toBe(true);
+      }
+      expect(overlapsAt(after, year)).toEqual([]);
+    }
+    expect(startsOf(after, 'Q')).toEqual([0, 3000, 4000]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('対照: 先に中点を削る面の側へ動かす場合は従来どおり後の年で削り直す', () => {
+    const moved = move(project([history('Q', 0, Q)]), Q, 3000, [v('qm', 17, 10)]);
+    const after = committed(addAndTrim(moved, A).result).state;
+    const t = timePointYear(3000);
+    const f = featuresAt(after, t).find(x => x.id === asFeatureId('A'));
+    if (f?.kind !== 'leaf') throw Error('面が無い');
+    expect(netLonLatArea(resolveLeafShape(f.shape, verticesAt(after, t))!)).toBeCloseTo(291.2, 6);
+    expect(citedAt(after, 'A', 3000)).toContain('qm@17,10');
+    expect(overlapsAt(after, 3000)).toEqual([]);
     expect(issuesAfterReload(after)).toEqual([]);
   });
 
