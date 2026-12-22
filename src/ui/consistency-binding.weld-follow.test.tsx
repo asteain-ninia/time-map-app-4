@@ -1290,3 +1290,76 @@ describe('B311 競合解決の共有中点', () => {
     expect(issuesAfterReload(result)).toEqual([]);
   });
 });
+
+describe('B322 の残り: 削りで溶接した角の後追いで面積 0 になったリング', () => {
+  // D（0〜10・10〜20）の北東の角 v は 500 年に (11,23) へ動く。100 年に足す N は
+  // (0,10)→(10,10)→(11,23)→(0,20) で、D を優先して削ると (0,20)→(11,23)→(10,10)→v(10,20)
+  // が残る。後追いで v が 500 年に (11,23) へ動くと、同じリングの別の頂点と重なって
+  // 行って戻る面積 0 のリングになる。全域を失う年は居なくなるのが決まり（B77）なので、
+  // 確定を断らず、500 年からは N が居ない形にする。
+  const D = face('D', [['d0', 0, 10], ['d1', 10, 10], ['v', 10, 20], ['d3', 0, 20]]);
+  const rootWithMovedCorner = (): DomainRoot =>
+    move(project([history('D', 0, D)]), D, 500, [v('v', 11, 23)]);
+
+  function addAt100(root: DomainRoot, piece: Piece) {
+    const proposal = addProposal(piece, 100);
+    const binding = bindingFor(root);
+    const first = binding.startProcess(proposal);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
+    return binding.applyResolutionsFor(proposal)(
+      first.conflicts.map((c) => {
+        const other = [c.a, c.b].find((p) => p.featureId !== piece.feature.id);
+        if (other === undefined) throw new Error('相手が居ない');
+        return { conflictId: c.id, priorityFeatureId: other.featureId, adjustFeatureId: piece.feature.id };
+      }),
+    );
+  }
+
+  it('面積 0 のリングだけなら、その年から居なくなり、確定は通る', () => {
+    const root = rootWithMovedCorner();
+    const N = face('N', [['n0', 0, 10], ['n1', 10, 10], ['n2', 11, 23], ['n3', 0, 20]]);
+    const result = addAt100(root, N);
+    const after = committed(result).state;
+    expect(citedAt(after, 'N', 100)).toContain('v@10,20');
+    expect(citedAt(after, 'N', 100)).toContain('n2@11,23');
+    expect(citedAt(after, 'N', 499)).not.toEqual([]);
+    expect(citedAt(after, 'N', 500)).toEqual([]);
+    expect(citedAt(after, 'N', 600)).toEqual([]);
+    expect(startsOf(after, 'D')).toEqual([0, 500]);
+    expect(citedAt(after, 'D', 600)).toContain('v@11,23');
+    expect(overlapsAt(after, 100)).toEqual([]);
+    expect(overlapsAt(after, 600)).toEqual([]);
+    expect(ringShapeViolationsIntroduced(root, after)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+    expect(preSave(after)).toEqual([]);
+    expect(committed(result).command.undo(after).state).toBe(root);
+  });
+
+  it('面積のある別のリングが残るなら、そのリングだけを残して居続ける', () => {
+    const root = rootWithMovedCorner();
+    const quad: readonly Corner[] = [['n0', 0, 10], ['n1', 10, 10], ['n2', 11, 23], ['n3', 0, 20]];
+    const far: readonly Corner[] = [['f0', 30, 0], ['f1', 40, 0], ['f2', 40, 10], ['f3', 30, 10]];
+    const N: Piece = {
+      feature: createLeafFeature(
+        asFeatureId('N'),
+        createBasicAttributes('N', 0, 9999),
+        COLOR,
+        createShape([
+          createTerritoryRing(asRingId('r-N'), quad.map(([id]) => asVertexId(id))),
+          createTerritoryRing(asRingId('r-N-far'), far.map(([id]) => asVertexId(id))),
+        ]),
+      ),
+      vertices: [...quad, ...far].map(([id, lon, lat]) => v(id, lon, lat)),
+    };
+    const after = committed(addAt100(root, N)).state;
+    expect(citedAt(after, 'N', 100)).toContain('v@10,20');
+    const at600 = citedAt(after, 'N', 600);
+    expect(at600).toContain('f0@30,0');
+    expect(at600).not.toContain('n2@11,23');
+    expect(at600.some((c) => c.startsWith('v@'))).toBe(false);
+    expect(overlapsAt(after, 600)).toEqual([]);
+    expect(ringShapeViolationsIntroduced(root, after)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+    expect(preSave(after)).toEqual([]);
+  });
+});

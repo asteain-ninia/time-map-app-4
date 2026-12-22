@@ -1,7 +1,7 @@
 // 重なりの解決の書き戻し（U06）: 優先した面の形を削る面から引き、溶接・角の共有・錨の割り方を揃えて
 // 削る面の自分の歴史の錨へ書く。確定の束ね（`consistency-binding.ts`）が提案ごとに結び付ける。
 
-import { effectiveEnd, resolveAt } from '../domain/anchor-series';
+import { effectiveEnd, resolveAt, withEntrySnapshot } from '../domain/anchor-series';
 import type { Conflict, Resolution } from '../domain/consistency/index';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
@@ -28,6 +28,7 @@ import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
 import { sameLandAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
+  pruneVertexStore,
   referencedVertexBodies,
   referencedVertexIds,
   withLeafShape,
@@ -282,31 +283,7 @@ export function applyResolutionAt(
       const bounds = [stop, entries[index + 1]?.start ?? null, effectiveEnd(entries, index, calendar)]
         .filter((bound): bound is TimePoint => bound !== null && compareTime(time, bound, calendar) < 0)
         .sort((a, b) => compareTime(a, b, calendar));
-      const lost = [{ start: time, end: bounds[0] ?? null }];
-      const series = cutSeries(found.history.series, adjustId, lost, calendar);
-      const parents = new Set<FeatureId>();
-      for (const entry of entries) {
-        const self = entry.anchor.snapshot.features.find((f) => f.id === adjustId);
-        if (self?.parentId !== undefined && self.parentId !== null) parents.add(self.parentId);
-      }
-      // 空になった上位領域の後始末も通す（先読み審査の範囲3・止める指摘1）。唯一の下位領域が
-      // 全域を失うと、下位領域の無い錨が残ってどの年にも存在しない国になる。計画は切る前の
-      // 記録に当て、居なくなる区間は止める年までで数える（存続期間の編集と同じ計画）。
-      const plans = planIntervalEmptiedParents(state.histories, adjustId, lost, calendar);
-      let histories: readonly FeatureHistory[] = state.histories.map((h, i) =>
-        i === found.index ? { featureId: adjustId, series } : h);
-      histories = withoutOwnerlessHistory(histories, adjustId);
-      histories = cutEmptiedParents(histories, plans, time, calendar);
-      const only = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>(
-        [...parents].map((parentId) => [parentId, new Map([[adjustId, null]])]),
-      );
-      for (const [aggregateId, children] of childrenToResyncAfterCut(state.histories, plans, calendar)) {
-        const childMap = only.get(aggregateId) ?? new Map<FeatureId, readonly TimeInterval[] | null>();
-        only.set(aggregateId, childMap);
-        for (const childId of children) childMap.set(childId, null);
-      }
-      histories = syncChildIdsPartly(histories, [], only, calendar);
-      return { ...state, histories };
+      return cutAdjustExistence(state, found.index, adjustId, [{ start: time, end: bounds[0] ?? null }], time);
     }
     if (subtracted.kind !== 'ok') return undefined;
     // HB3-10 — WELD the trimmed boundary onto the vertices that are already there,
@@ -337,7 +314,8 @@ export function applyResolutionAt(
     // 裁定 2026-11-08 午後。利用者が自分で吸着したのと同じ扱い）。溶接は相手の id をそのまま共有し、書いた
     // あとで `followCitedVerticesAt` が後の年の錨を相手の動いた先の座標で挿す（吸着の後追いと同じ 1 本）。
     // 以前は、後の年に動く相手の頂点は溶接せず別の id で同じ場所に置いていたので、後の年に隙間か重なりが
-    // できた。一緒に動いた結果、後の年で別の面と重なる・自分の輪が交わるなら、板のやり直しと形の関門が見る。
+    // できた。一緒に動いた結果、後の年で別の面と重なる・自分のリングが交わるなら、板のやり直しと形の関門が見る
+    // （面積 0 になったリングだけは、下で落として空の道へ流す。B322 の残り）。
     const weld = buildWeldIndex([
       referencedVertexBodies(priority, vertices),
       referencedVertexBodies(adjust, vertices),
@@ -362,7 +340,16 @@ export function applyResolutionAt(
     if (sliding !== undefined && followed !== written) {
       for (const id of restoredMidEdgeMovingLater(state, time, trimmed, built.vertices, restorable)) sliding.add(id);
     }
-    return snapWeldedCorners(state, followed, pairs, time);
+    const snapped = snapWeldedCorners(state, followed, pairs, time);
+    // 後追い（と付け替え）まで終わった時点で、この削りで新しく面積 0 になったリングを落とす
+    // （B322 の残り）。差分の時点では面積のある四角形でも、溶接した角が後の年に同じリングの
+    // 別の頂点の座標へ動くと、行って戻る面積 0 のリングになる。面積の無いリングは土地では
+    // ないので落とし、リングが無くなれば上の「全域を失う年」の空の道へ流す（B77）。
+    // 後追いが何も書かず、削った形そのものにも面積 0 のリングが無ければ、見るものは無い
+    // （付け替えは `breaksTrimmedRings` の守りで、壊れる組は付け替えない）。
+    const builtBodies = new Map(built.vertices.map((v) => [v.id, v.coordinate]));
+    if (followed === written && zeroAreaRingKeys(trimmed, (id) => builtBodies.get(id)).size === 0) return snapped;
+    return dropNewlyZeroAreaRings(state, snapped, adjustId, time);
   };
   // 重なりが見つかった年に掛ける。後の年にだけ重なる相手は押した年に居ないので、押した年では削れない。
   // 削る前に、削る面の系列をその重なりの終わる年で割る（B153）。削りは次の錨まで効くので、割らなければ
@@ -574,6 +561,165 @@ function weldedCorners(
     });
   }
   return [...out].map(([dragged, target]) => ({ dragged, target }));
+}
+
+/**
+ * 削る面が区間 `lost` の間、全域を失って居なくなる形にする（B77 の空の道）。その区間だけ存在を
+ * 切り、どの年にも居なくなれば持ち主の居ない歴史ごと落とし、空になった上位領域の後始末と、
+ * 上位領域の下位領域一覧の同期まで行う。差分が空の年（`trimAt`）と、後追いで面積 0 になった
+ * リングを落としてリングが無くなった年（{@link dropNewlyZeroAreaRings}）の両方が通る 1 本。
+ */
+function cutAdjustExistence(
+  state: DomainRoot,
+  index: number,
+  adjustId: FeatureId,
+  lost: readonly TimeInterval[],
+  at: TimePoint,
+): DomainRoot | undefined {
+  const found = state.histories[index];
+  if (found === undefined || found.featureId !== adjustId) return undefined;
+  const entries = found.series.entries;
+  const series = cutSeries(found.series, adjustId, lost, calendar);
+  const parents = new Set<FeatureId>();
+  for (const entry of entries) {
+    const self = entry.anchor.snapshot.features.find((f) => f.id === adjustId);
+    if (self?.parentId !== undefined && self.parentId !== null) parents.add(self.parentId);
+  }
+  // 空になった上位領域の後始末も通す（先読み審査の範囲3・止める指摘1）。唯一の下位領域が
+  // 全域を失うと、下位領域の無い錨が残ってどの年にも存在しない国になる。計画は切る前の
+  // 記録に当て、居なくなる区間は `lost` の範囲で数える（存続期間の編集と同じ計画）。
+  const plans = planIntervalEmptiedParents(state.histories, adjustId, lost, calendar);
+  let histories: readonly FeatureHistory[] = state.histories.map((h, i) =>
+    i === index ? { featureId: adjustId, series } : h);
+  histories = withoutOwnerlessHistory(histories, adjustId);
+  histories = cutEmptiedParents(histories, plans, at, calendar);
+  const only = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>(
+    [...parents].map((parentId) => [parentId, new Map([[adjustId, null]])]),
+  );
+  for (const [aggregateId, children] of childrenToResyncAfterCut(state.histories, plans, calendar)) {
+    const childMap = only.get(aggregateId) ?? new Map<FeatureId, readonly TimeInterval[] | null>();
+    only.set(aggregateId, childMap);
+    for (const childId of children) childMap.set(childId, null);
+  }
+  histories = syncChildIdsPartly(histories, [], only, calendar);
+  return { ...state, histories };
+}
+
+/**
+ * 面積 0 の行って戻るリング（符号付き面積がちょうど 0 で、同じ座標を繰り返す）の、リング id →
+ * 座標の並びの鍵。鍵は開始点と向きによらない形に揃える（削る前からあった同じリングと比べるため）。
+ * 面積は量子化の格子の整数で数える（浮動小数点の丸めで、ちょうど 0 と格子 1 目盛り幅の細い
+ * 三角形を取り違えない）。同じ座標を繰り返さないリングは数えない（蝶ネクタイのように符号付き
+ * 面積が打ち消し合っても、両翼に土地のある形を落とさない）。
+ */
+function zeroAreaRingKeys(
+  feature: LeafFeature,
+  coordOf: (id: VertexId) => Vertex['coordinate'] | undefined,
+): ReadonlyMap<RingId, string> {
+  const out = new Map<RingId, string>();
+  const periodCells = 360 * 10_000_000;
+  for (const ring of feature.shape.rings) {
+    const coords = ring.vertexIds.map(coordOf);
+    if (coords.some((c) => c === undefined)) continue;
+    const keys = coords.map((c) => vertexCoordKey(c!));
+    if (new Set(keys).size === keys.length) continue;
+    // 経度の継ぎ目をまたぐリングでも面積が読めるよう、前の頂点からの差を 1 周の内側へ畳んで積む。
+    const points: { readonly x: number; readonly y: number }[] = [];
+    let x = 0;
+    let prevLonCell: number | undefined;
+    for (const c of coords) {
+      const lonCell = toCell(c!.lon);
+      if (prevLonCell !== undefined) {
+        let delta = lonCell - prevLonCell;
+        delta -= periodCells * Math.round(delta / periodCells);
+        x += delta;
+      }
+      prevLonCell = lonCell;
+      points.push({ x, y: toCell(c!.lat) });
+    }
+    let areaX2 = 0n;
+    points.forEach((point, i) => {
+      const next = points[(i + 1) % points.length]!;
+      areaX2 += BigInt(point.x) * BigInt(next.y) - BigInt(next.x) * BigInt(point.y);
+    });
+    if (areaX2 !== 0n) continue;
+    const rotations = (list: readonly string[]): string[] =>
+      list.map((_, i) => [...list.slice(i), ...list.slice(0, i)].join('|'));
+    out.set(ring.id, [...rotations(keys), ...rotations([...keys].reverse())].sort()[0]!);
+  }
+  return out;
+}
+
+/**
+ * 削りの書き込みの後（後追い・付け替えまで終わった時点）で、この削りで新しく面積 0 になった
+ * リングだけを落とす（B322 の残り）。見るのは削る面の、`time` から先に始まる錨だけ（後追いが
+ * 書くのはその範囲）。削る前からその年にあった同じ面積 0 のリングは落とさない（既に記録に
+ * 入った壊れた形は B323 の側）。落とすリングの下にある穴・飛び地も一緒に落とす。リングが
+ * 残ればその錨の形だけを書き換え、無くなればその錨の区間を {@link cutAdjustExistence} の
+ * 空の道へ流す。
+ */
+function dropNewlyZeroAreaRings(
+  before: DomainRoot,
+  after: DomainRoot,
+  adjustId: FeatureId,
+  time: TimePoint,
+): DomainRoot | undefined {
+  const index = after.histories.findIndex((h) => h.featureId === adjustId);
+  const history = after.histories[index];
+  if (history === undefined) return after;
+  const entries = history.series.entries;
+  const lost: TimeInterval[] = [];
+  const rewritten = [...entries];
+  let changed = false;
+  entries.forEach((entry, i) => {
+    if (compareTime(entry.start, time, calendar) < 0) return;
+    const self = entry.anchor.snapshot.features.find((f) => f.id === adjustId);
+    if (self?.kind !== 'leaf') return;
+    const store = entry.anchor.snapshot.vertices;
+    const zero = zeroAreaRingKeys(self, (id) => getVertex(store, id)?.coordinate);
+    if (zero.size === 0) return;
+    const beforeFeature = featureByIdAt(before, entry.start, adjustId);
+    const beforeKeys = new Set(
+      beforeFeature?.kind === 'leaf'
+        ? zeroAreaRingKeys(beforeFeature, (id) => getVertex(verticesAt(before, entry.start), id)?.coordinate).values()
+        : [],
+    );
+    const removed = new Set<RingId>(
+      [...zero].filter(([, key]) => !beforeKeys.has(key)).map(([ringId]) => ringId),
+    );
+    if (removed.size === 0) return;
+    // 落とすリングの下の穴・飛び地も一緒に落とす（親の無い穴を残さない）。
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const ring of self.shape.rings) {
+        if (!removed.has(ring.id) && ring.parentRingId !== undefined && removed.has(ring.parentRingId)) {
+          removed.add(ring.id);
+          grew = true;
+        }
+      }
+    }
+    const remaining = self.shape.rings.filter((ring) => !removed.has(ring.id));
+    if (remaining.length === 0) {
+      lost.push({ start: entry.start, end: effectiveEnd(entries, i, calendar) });
+      return;
+    }
+    const features = entry.anchor.snapshot.features.map((f) =>
+      f.id === adjustId ? withLeafShape(self, createShape(remaining)) : f);
+    changed = true;
+    rewritten[i] = withEntrySnapshot(entry, {
+      features,
+      vertices: pruneVertexStore(store, features),
+    });
+  });
+  if (!changed && lost.length === 0) return after;
+  const state: DomainRoot = !changed
+    ? after
+    : {
+        ...after,
+        histories: after.histories.map((h, i) =>
+          i === index ? { featureId: adjustId, series: { entries: rewritten } } : h),
+      };
+  return lost.length === 0 ? state : cutAdjustExistence(state, index, adjustId, lost, time);
 }
 
 /**
