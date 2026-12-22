@@ -693,7 +693,14 @@ function applyPlans(
     if (series.entries.length > 0) out.push(series === h.series ? h : { featureId: h.featureId, series });
   }
   // 直轄領の記録を落とした片では、上位領域の下位領域の一覧からも外す。
-  return plans.some((p) => p.kind === 'drop') ? syncAggregateChildIds(out, [parentId], calendar) : out;
+  // 1 枚の面の記録を差し込んだ片では、差し込んだ地物の上位領域の一覧へも入れる
+  // （差し込む前はその地物の記録が無く、一覧にも入っていなかった）。
+  const syncTargets = new Set<FeatureId>();
+  if (plans.some((p) => p.kind === 'drop')) syncTargets.add(parentId);
+  for (const p of plans) {
+    if (p.kind === 'leaf' && p.insertFeature?.parentId !== undefined) syncTargets.add(p.insertFeature.parentId);
+  }
+  return syncTargets.size > 0 ? syncAggregateChildIds(out, syncTargets, calendar) : out;
 }
 
 /**
