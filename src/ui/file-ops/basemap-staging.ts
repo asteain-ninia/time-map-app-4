@@ -31,6 +31,8 @@ export class BasemapStaging {
   private staged: StagedBaseMap | null = null;
   /** 選んだ回の世代。捨てる・選び直すたびに進め、古い回の遅れて終わった処理を登録させない。 */
   private generation = 0;
+  /** ［保存］の確認では、まだ画像が届いていない選び直しも違う依頼として読む。 */
+  private saveRevision = 0;
   private readonly bytesByRef = new WeakMap<object, Uint8Array>();
   private currentBytes: () => Uint8Array | undefined = () => undefined;
   private readonly listeners = new Set<() => void>();
@@ -46,6 +48,7 @@ export class BasemapStaging {
   private setStaged(next: StagedBaseMap | null): void {
     if (this.staged === next) return;
     this.staged = next;
+    this.saveRevision += 1;
     for (const listener of [...this.listeners]) listener();
   }
 
@@ -54,9 +57,15 @@ export class BasemapStaging {
     return this.staged;
   }
 
+  /** 置いた物を読んだ時点から、選び直し・到着・取り出しが無いことを確かめる印。 */
+  readSaveRevision(): number {
+    return this.saveRevision;
+  }
+
   /** 画像を選び始める。返す印を `stage` に渡す（GPT の審査: 捨てたあとに終わった処理を登録しない）。 */
   begin(): number {
     this.generation += 1;
+    this.saveRevision += 1;
     return this.generation;
   }
 
@@ -81,6 +90,7 @@ export class BasemapStaging {
   /** 置いたものを捨てる（設定の［キャンセル］・板を閉じたとき）。 */
   discard(): void {
     this.generation += 1;
+    this.saveRevision += 1;
     this.setStaged(null);
   }
 

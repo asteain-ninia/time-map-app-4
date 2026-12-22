@@ -1553,12 +1553,13 @@ export function App(): JSX.Element {
     refreshUndoRedoEnabled,
     recordCommand,
     recordCommit,
-    commitProjectSettingsChange,
+    prepareProjectSettingsChange,
   } = useEditHistory({
     store,
     announceResult,
     basemapStaging,
     keepRangeClampNotice,
+    propertyDraftStatus,
   });
 
   // Keep the edit-session's commit-handler ref pointed at the current recordCommit.
@@ -3589,7 +3590,7 @@ export function App(): JSX.Element {
                  唯一のロガーを渡すだけで生きる。 */
               logger={logger}
               onRequestBasemapReplace={handleRequestBasemapReplace}
-              onCommitProjectSettingsChange={commitProjectSettingsChange}
+              onPrepareProjectSettingsChange={prepareProjectSettingsChange}
               basemapStaging={basemapStaging}
               onDraftLost={onToolDraftLost}
               onModalOpenChange={setHelpModalOpen}

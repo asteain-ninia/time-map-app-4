@@ -40,6 +40,7 @@ import {
 import { APP_STRINGS } from '../shell/strings';
 
 import { changedAppKeys, changedProjectKeys } from './diff';
+import type { PreparedProjectSettingsChange } from './settings-command';
 import {
   type SettingsValidationError,
   validateAppSettings,
@@ -94,6 +95,7 @@ export interface SettingsStorePort {
    * （時間軸の 2 つの端は {@link setProjectTimelineRangeYears} で一度に）。その経路は取り消しに載らない。
    */
   commitProjectSettingsChange?(next: ProjectSettings): void;
+  prepareProjectSettingsChange?(next: ProjectSettings): PreparedProjectSettingsChange | null;
   /**
    * 選んで置いてある背景地図の画像があるか（バグ狩り 2026-11-08-4 の 1-4）。あれば［保存］は設定が
    * 変わっていなくても {@link commitProjectSettingsChange} を呼び、画像の差し替えを同じ 1 手に入れる。
@@ -117,6 +119,8 @@ export const CONFIRM_STATUS = {
   NoOp: 'noop',
   /** Validation rejected the draft; the committed value is untouched (教訓 5.22). */
   Rejected: 'rejected',
+  PropertyConsent: 'property-consent',
+  PropertyConsentBlocked: 'property-consent-blocked',
 } as const;
 
 export type ConfirmStatus = (typeof CONFIRM_STATUS)[keyof typeof CONFIRM_STATUS];
@@ -129,6 +133,7 @@ export interface ConfirmResult {
   readonly changedApp: readonly AppSettingKey[];
   /** The Japanese rejection reasons when status === Rejected (FR-115). */
   readonly errors: readonly SettingsValidationError[];
+  readonly prepared?: PreparedProjectSettingsChange;
 }
 
 // --- Hook state + actions ----------------------------------------------------
@@ -154,7 +159,7 @@ export interface SettingsDialogActions {
    * per-scope U16 actions (no-op guard, 教訓 5.24). Returns the outcome so a
    * non-UI caller / test can observe it (教訓 5.26).
    */
-  confirm(): ConfirmResult;
+  confirm(approval?: PreparedProjectSettingsChange): ConfirmResult;
   /** Discard the draft: reset to baseline + clear errors (教訓 5.2 全経路で破棄). */
   cancel(): void;
 }
@@ -227,7 +232,9 @@ export function useSettingsDialog(
     (changedProject.length > 0 || store.hasStagedBaseMap?.() === true) &&
     store.refuseEditDuringLoad?.() === true;
 
-  const confirm = useCallback((): ConfirmResult => {
+  const confirm = useCallback((approval?: PreparedProjectSettingsChange): ConfirmResult => {
+    const refused: ConfirmResult = { status: CONFIRM_STATUS.Rejected, changedProject: [], changedApp: [], errors: [] };
+    if (approval !== undefined && !canEdit) return refused;
     // K-6「読むだけ」の関門（教訓 5.13）。ここが**実際に書き込む唯一の場所**なので、
     // 見た目（disabled）とは別にもう一度権限を確かめる。プロジェクト設定は 1 件も
     // 書かず、検証もしない — 「読むだけ」では直しようがない値を理由に確定全体を
@@ -292,7 +299,19 @@ export function useSettingsDialog(
     // Ctrl+Z がその前の別の編集を黙って戻した。
     const commitProjectSettingsChange = store.commitProjectSettingsChange;
     const stagedBaseMap = store.hasStagedBaseMap?.() === true;
-    if ((changedProject.length > 0 || stagedBaseMap) && commitProjectSettingsChange !== undefined) {
+    if (approval !== undefined) {
+      // 記録が断られたら、アプリ設定やバックアップの保存も始めない。
+      if (!approval.commit()) return refused;
+    } else if ((changedProject.length > 0 || stagedBaseMap) && store.prepareProjectSettingsChange !== undefined) {
+      const prepared = store.prepareProjectSettingsChange(projectV.value);
+      if (prepared?.blockedByPropertyConsent === true) {
+        return { status: CONFIRM_STATUS.PropertyConsentBlocked, changedProject: [], changedApp: [], errors: [] };
+      }
+      if (prepared?.needsPropertyConsent === true) {
+        return { status: CONFIRM_STATUS.PropertyConsent, changedProject: [], changedApp: [], errors: [], prepared };
+      }
+      if (prepared !== null && !prepared.commit()) return refused;
+    } else if ((changedProject.length > 0 || stagedBaseMap) && commitProjectSettingsChange !== undefined) {
       commitProjectSettingsChange(projectV.value);
     } else {
       // 取り消しの口が無い器（単体テストなど）: 従来どおり鍵ごとに店へ書く。

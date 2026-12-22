@@ -4459,6 +4459,94 @@ it('B418: 追加の道具を内部で構え直すときは、ツールバーで�
   expect(app.store.getState().domain).toBe(before);
 });
 
+it.each(['exact', 'pinned', 'unpinned', 'non-color', 'clean', 'stale'] as const)(
+  'B400: 設定の配色で素性の入力が消えるときだけ、記録より前に聞く (%s)', async (mode) => {
+    const { PROJECT_FIELD_STRINGS } = await import('./settings/strings');
+    const app = await mount(quietWorld());
+    const at = mode === 'pinned' || mode === 'unpinned' ? 1150 : 1100;
+    await startEditing(app, at, 'g');
+    if (mode === 'pinned') {
+      await app.click('anchor-section-summary');
+      await app.click('anchor-row-anchor-g-0');
+      act(() => app.store.getState().setCurrentTime(timePointYear(at), TIME_CHANGE_SOURCE.Slider));
+      await app.flush();
+      expect(screen.getByTestId('anchor-row-anchor-g-0')).toHaveAttribute('aria-selected', 'true');
+    }
+    if (mode !== 'clean') await draftName(app);
+    const before = app.store.getState().domain;
+    await app.click('menu-tools');
+    const settings = screen.getByTestId('menu-items-tools').querySelector('[data-command="tools.settings"]');
+    expect(settings).not.toBeNull();
+    act(() => { fireEvent.click(settings!); });
+    await app.flush();
+    await app.click('settings-tab-project');
+    if (mode === 'non-color') {
+      act(() => { fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.projectName),
+        { target: { value: '設定の名' } }); });
+    } else await app.click('settings-palette-add');
+    const nameInput = () => screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
+    if (mode !== 'clean') expect(nameInput()).toHaveValue('編集中');
+
+    await app.click('settings-save');
+    const protectedSave = mode === 'exact' || mode === 'pinned' || mode === 'stale';
+    expect(app.has('settings-property-consent')).toBe(protectedSave);
+    if (protectedSave) {
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.text('app-can-undo')).toBe('0');
+      expect(nameInput()).toHaveValue('編集中');
+      expect(app.has('settings-dialog')).toBe(true);
+      if (mode === 'exact') {
+        const keep = screen.getByTestId('settings-property-keep');
+        expect(keep).toHaveFocus();
+        fireEvent.keyDown(keep, { key: 'Tab', shiftKey: true });
+        const cancel = screen.getByTestId('settings-cancel');
+        expect(cancel).toHaveFocus();
+        fireEvent.keyDown(cancel, { key: 'Tab' });
+        expect(keep).toHaveFocus();
+        fireEvent.keyDown(keep, { key: 'Escape' });
+        await app.flush();
+        expect(screen.getByTestId('settings-save')).toHaveFocus();
+      } else await app.click('settings-property-keep');
+      expect(app.has('settings-dialog')).toBe(true);
+      expect(app.has('settings-palette-remove-0')).toBe(true);
+      expect(app.store.getState().domain).toBe(before);
+      expect(nameInput()).toHaveValue('編集中');
+      await app.click('settings-save');
+      if (mode === 'stale') {
+        act(() => { fireEvent.change(nameInput(), { target: { value: '返事の前に変えた名' } }); });
+        await app.flush();
+      }
+      await app.click('settings-property-discard');
+      if (mode === 'stale') {
+        expect(app.has('settings-dialog')).toBe(true);
+        expect(app.store.getState().domain).toBe(before);
+        expect(app.text('app-can-undo')).toBe('0');
+        expect(nameInput()).toHaveValue('返事の前に変えた名');
+        expect(app.text('settings-property-consent-notice')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+        return;
+      }
+    }
+
+    const after = app.store.getState().domain;
+    expect(app.has('settings-dialog')).toBe(false);
+    expect(app.text('app-can-undo')).toBe('1');
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(featureByIdAt(after, timePointYear(at), fid('g'))?.color.fillColor).toBe(mode === 'non-color' ? '#102030' : '#000000');
+    expect(nameInput()).toHaveValue(mode === 'non-color' || mode === 'unpinned' ? '編集中' : 'ジー');
+    expect(app.has('draft-discard-confirm')).toBe(mode === 'unpinned');
+    if (mode === 'pinned') {
+      const anchors = after.histories.find((h) => h.featureId === fid('g'))?.series.entries;
+      expect(anchors?.map((entry) => entry.anchor.id)).toEqual(['anchor-g-0', 'anchor:g@1150']);
+      expect(screen.getByTestId('anchor-row-anchor-g-0')).toHaveAttribute('aria-selected', 'true');
+    }
+    if (protectedSave) {
+      await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+      expect(app.store.getState().domain).toEqual(before);
+      expect(app.text('app-can-undo')).toBe('0');
+    }
+  },
+);
+
 it.each(['widen', 'discard'] as const)('B417: 設定で打ちかけの時点が範囲から外れる: %s', async (resolution) => {
   const { PROJECT_FIELD_STRINGS } = await import('./settings/strings');
   const app = await mount(quietWorld());

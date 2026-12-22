@@ -16,6 +16,29 @@ describe('BasemapStaging', () => {
     expect(s.has()).toBe(false);
   });
 
+  it('保存を待つ間の選び直しと、遅れて届く画像を見分ける', () => {
+    const staging = new BasemapStaging();
+    const first = staging.begin();
+    staging.stage(item, first);
+    const ready = staging.readSaveRevision();
+    expect(staging.peek()).toBe(item);
+    expect(staging.readSaveRevision()).toBe(ready);
+    const second = staging.begin();
+    const reading = staging.readSaveRevision();
+    expect(reading).not.toBe(ready);
+    expect(staging.peek()).toBe(item);
+    staging.stage({ ...item }, first);
+    expect(staging.readSaveRevision()).toBe(reading);
+    staging.stage({ ...item }, second);
+    const replaced = staging.readSaveRevision();
+    expect(replaced).not.toBe(reading);
+    staging.take();
+    const consumed = staging.readSaveRevision();
+    expect(consumed).not.toBe(replaced);
+    staging.discard();
+    expect(staging.readSaveRevision()).not.toBe(consumed);
+  });
+
   it('捨てられていなければ登録する', () => {
     const s = new BasemapStaging();
     s.stage(item, s.begin());

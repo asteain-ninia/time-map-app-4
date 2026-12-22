@@ -795,6 +795,58 @@ describe('保存とバックアップ（増分 8D）', () => {
     );
   }
 
+  it.each(['accept', 'refuse', 'backup-first'] as const)('B400: 先に答えずに設定やバックアップを書かない (%s)', async (mode) => {
+    const store = makeStore();
+    const port = fakePort({}, { basis: 'file', sourceName: 'w.gimoza', count: 10 });
+    const close = vi.fn();
+    const calls: string[] = [];
+    const commit = vi.fn(() => { calls.push('project'); return mode === 'accept'; });
+    const writeApp = vi.fn(() => { calls.push('app'); });
+    render(<SettingsDialog store={{
+      ...portFrom(store), prepareProjectSettingsChange: () => ({ needsPropertyConsent: true, commit }),
+      updateAppSetting: writeApp,
+    }} canEdit onClose={close} backupPort={port} />);
+    fireEvent.click(screen.getByTestId('settings-palette-add'));
+    fireEvent.click(screen.getByTestId('settings-tab-app'));
+    fireEvent.change(screen.getByLabelText(APP_FIELD_STRINGS.snapDistancePx), { target: { value: '12' } });
+    fireEvent.click(screen.getByTestId('settings-tab-backup'));
+    await waitFor(() => expect(screen.getByTestId('settings-backup-interval')).toHaveValue(5));
+    fireEvent.change(screen.getByTestId('settings-backup-interval'), { target: { value: '15' } });
+    if (mode === 'backup-first') {
+      fireEvent.change(screen.getByTestId('settings-backup-generations'), { target: { value: '5' } });
+      fireEvent.click(screen.getByTestId('settings-backup-apply'));
+      await screen.findByTestId('settings-backup-shrink-confirm');
+    }
+    fireEvent.click(screen.getByTestId('settings-save'));
+    expect(calls).toEqual([]);
+    expect(port.writes).toEqual([]);
+    expect(close).not.toHaveBeenCalled();
+    if (mode === 'backup-first') {
+      expect(screen.getByTestId('settings-property-consent-notice')).toBeInTheDocument();
+      expect(screen.queryByTestId('settings-property-consent')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('settings-backup-shrink-yes'));
+      await waitFor(() => expect(port.writes).toHaveLength(1));
+      expect(close).not.toHaveBeenCalled();
+      expect(calls).toEqual([]);
+      return;
+    }
+    fireEvent.click(screen.getByTestId('settings-property-keep'));
+    expect(screen.getByTestId('settings-backup-interval')).toHaveValue(15);
+    expect(calls).toEqual([]);
+    expect(port.writes).toEqual([]);
+    fireEvent.click(screen.getByTestId('settings-save'));
+    fireEvent.click(screen.getByTestId('settings-property-discard'));
+    expect(calls).toEqual(mode === 'accept' ? ['project', 'app'] : ['project']);
+    if (mode === 'accept') {
+      await waitFor(() => expect(close).toHaveBeenCalledOnce());
+      expect(port.writes).toEqual([expect.objectContaining({ autoSaveIntervalMinutes: 15 })]);
+    } else {
+      expect(close).not.toHaveBeenCalled();
+      expect(port.writes).toEqual([]);
+      expect(screen.getByTestId('settings-property-consent-notice')).toBeInTheDocument();
+    }
+  });
+
   it('保存してある間隔・世代数を出し、いま溜まっている世代の数も出す', async () => {
     const port = fakePort();
     await openBackupTab(port);

@@ -109,7 +109,7 @@ import {
   type EditPlan,
 } from './edit-plan';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, detailDocumentTooLongMessage, featureKindJaLabel } from './messages';
-import type { DeselectApproval, DraftChangeBlocker, DraftChangeGuard, PropertyDraftStatusStore } from './draft-status';
+import type { DeselectApproval, DraftChangeBlocker, DraftChangeGuard, PropertyDraftStatusStore, SettingsDraftProbe } from './draft-status';
 import type { NameFieldFocusStore } from './name-focus';
 import {
   DISPLAY_KIND,
@@ -252,6 +252,19 @@ interface DraftOrigin {
   readonly onBlockedByOpenConfirm?: (() => void) | undefined;
   /** 返事の時点で確認する。別の確認が開いているかの判定には使わない。 */
   readonly validateBeforeDiscard?: (() => boolean) | undefined;
+}
+
+function propertyEditorAnchorId(
+  series: AnchorSeries | null, selected: AnchorId | null, time: TimePoint, calendar: Calendar,
+): AnchorId | null {
+  if (series === null) return null;
+  if (selected !== null && series.entries.some((entry) => entry.anchor.id === selected)) return selected;
+  const resolved = resolveAt(series, time, calendar);
+  return resolved.kind === 'present' ? resolved.entry.anchor.id : null;
+}
+
+function propertyEditorKey(featureId: FeatureId | null, anchorId: AnchorId | null, year: number): string {
+  return `${String(featureId ?? '')}|${String(anchorId ?? '')}|${String(year)}`;
 }
 
 /** 下書きの種（作り直しの判定に使う）。 */
@@ -470,18 +483,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 錨表で目立たせる錨: 利用者が明示的に選んだもの、無ければ現在時刻で実効なもの。
   // **編集時刻はこれではなく現在時刻である**（増分 2）。ここは「どの行に印を付けるか」
   // と「下書きをいつ作り直すか」の目印にだけ使う。
-  const effectiveAnchorId = useMemo<AnchorId | null>(() => {
-    if (displaySeries === null) return null;
-    // 選んだ錨は、いまの錨表に出ている行のときだけ使う（別の地物を選ぶ前に選んだ錨は捨てる）。
-    if (
-      selectedAnchorId !== null &&
-      anchorRows.some((r) => r.entry.anchor.id === selectedAnchorId)
-    ) {
-      return selectedAnchorId;
-    }
-    const r = resolveAt(displaySeries, currentTime, calendar);
-    return r.kind === 'present' ? r.entry.anchor.id : null;
-  }, [selectedAnchorId, displaySeries, anchorRows, currentTime, calendar]);
+  const effectiveAnchorId = useMemo(
+    () => propertyEditorAnchorId(displaySeries, selectedAnchorId, currentTime, calendar),
+    [displaySeries, selectedAnchorId, currentTime, calendar],
+  );
 
   // 教訓 5.6 / 5.15: anchor selection syncs the session current time to the
   // anchor START via the SAME setCurrentTime action every time path uses.
@@ -554,9 +559,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   }, [targetFeatureId, feature, effectiveAnchorId, currentTime]);
   // 編集対象の同一性: 地物 × 錨 × **年**。年を鍵に入れるのは、錨が 1 本しか無い地物でも
   // 「1200 年で打って 1500 年へ移った」ら保存の行き先が変わるからである（N-04）。
-  const editTargetKey = `${String(targetFeatureId ?? '')}|${String(effectiveAnchorId ?? '')}|${String(
-    currentTime.year,
-  )}`;
+  const editTargetKey = propertyEditorKey(targetFeatureId, effectiveAnchorId, currentTime.year);
 
   // 初回の種も **打っている場所を覚える**。null のままにしていたときは、選んでから
   // 一度も対象が変わっていない状態で打ちかけを捨てていた（N-04 が効かない）。
@@ -610,6 +613,26 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     draftStatus?.set(dirty ? targetFeatureId : null, replacementDraft);
   }, [draftStatus, dirty, targetFeatureId, replacementDraft]);
   useLayoutEffect(() => () => { draftStatus?.set(null); }, [draftStatus]);
+
+  // 同じ編集先の確定値だけが動くとき、下の黙って追従する枝が打ちかけを作り直す。
+  // 設定の確定前にも、実際の種と錨の選び方で同じ問いを読めるようにする。
+  const settingsDraftProbe = useMemo<SettingsDraftProbe | null>(() => {
+    const owner = pendingDiscard?.featureId ?? targetFeatureId;
+    if (!dirty || !canEdit(mode) || owner === null) return null;
+    const pinned = owner === targetFeatureId ? selectedAnchorId : null;
+    return {
+      featureId: owner,
+      revision: replacementDraft,
+      pendingReturn: pendingDiscard?.deselectApproval?.requestedAt ?? pendingDiscard?.time ?? null,
+      wouldReset: (feature, series, time) => seed.key === propertyEditorKey(
+        owner, propertyEditorAnchorId(series, pinned, time, calendar), time.year,
+      ) && !propertyValuesEqual(seed.baseline, feature === null ? EMPTY_VALUES : valuesFromFeature(feature)),
+    };
+  }, [dirty, mode, targetFeatureId, pendingDiscard, seed, selectedAnchorId, calendar, replacementDraft]);
+  useLayoutEffect(() => {
+    draftStatus?.setSettingsDraftProbe(settingsDraftProbe);
+    return () => { draftStatus?.setSettingsDraftProbe(null); };
+  }, [draftStatus, settingsDraftProbe]);
 
   // 鍵を「読むだけ」にしたら下書きは **黙って捨てる**（K-5 / GPT#2）。編集経路そのものが
   // 閉じるので、開け直したときに古い打ちかけが復活してはいけない。確認を出さないのは、

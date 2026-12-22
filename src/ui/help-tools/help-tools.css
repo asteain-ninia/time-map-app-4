@@ -218,6 +218,11 @@
   margin-bottom: 12px;
 }
 
+.settings-tabs[hidden],
+.settings-dialog__body[hidden] {
+  display: none;
+}
+
 .settings-tabs [role='tab'] {
   padding: 2px 12px;
   cursor: pointer;
