@@ -587,9 +587,13 @@ function snapWeldedCorners(
 }
 
 /**
- * 削りで生まれた共通の境の途中の角を共有する（B198 のウ・エ）。削る前からあったかでなく、
- * 削った面の隣の頂点まで優先した面の辺に沿い、その区間が削る前の面の内側だったかを見る。
- * 前から触れていただけの角や境は対象外。同じ辺に揃う角は全て試し当て、その形で領土リングを
+ * 削りで生まれた共通の境の途中の角を共有する（B198 のウ・エ）。候補は2経路ある。
+ * 削る前からあった角は、削った面の隣の頂点まで優先した面の辺に沿い、その区間が削る前の
+ * 面の内側だったかを見る。前から触れていただけの角や境は対象外。その削りで新しくできた
+ * 角は、優先した面の辺の途中に乗り、隣の頂点が同じ辺の上にある（共通の境の区間がある）
+ * なら候補にする。後の年の錨を削ると削る前の形が前の年の削りを引き継いでいるため、
+ * 新しい共通の境が前の境の延長になると区間の中点が元の輪の上に乗って前者の経路では
+ * 外れてしまう（先読み審査の範囲3・止める指摘3）。同じ辺に揃う角は全て試し当て、その形で領土リングを
  * 検査する（1 つずつでは両方落ちる形があるため）。まとめて入れられなければ従来通り一つずつ試す。
  *
  * 歴史の錨の扱いは辺に入れる部品に任せる: 優先した面の歴史の錨を増やさず、その辺を引き頂点が
@@ -654,6 +658,30 @@ function shareTrimmedCorners(
         if(a!==undefined&&b!==undefined&&contains(neighbor.coordinate,a.coordinate,b.coordinate))eligible.add(vertex.id);
       }
     }
+  }
+  // その削りで新しくできた角の経路（上の注記）。削る前からある角は区間中点の経路だけに任せる。
+  const oldIds=new Set(referencedVertexIds(old));
+  for(const ring of initial.shape.rings){
+    const ids=ring.vertexIds;
+    ids.forEach((id,i)=>{
+      if(oldIds.has(id)||priorityCited.has(id)||eligible.has(id))return;
+      const vertex=getVertex(initialStore,id);
+      if(vertex===undefined)return;
+      const neighbors=[ids[(i-1+ids.length)%ids.length]!,ids[(i+1)%ids.length]!]
+        .map(n=>getVertex(initialStore,n))
+        .filter((n):n is Vertex=>n!==undefined);
+      for(const edgeRing of other.shape.rings){
+        const j=midEdgeIndexOnRing(vertex.coordinate,edgeRing,initialStore);
+        if(j<0)continue;
+        const a=getVertex(initialStore,edgeRing.vertexIds[j]!);
+        const b=getVertex(initialStore,edgeRing.vertexIds[(j+1)%edgeRing.vertexIds.length]!);
+        if(a!==undefined&&b!==undefined
+          &&neighbors.some(n=>contains(n.coordinate,a.coordinate,b.coordinate))){
+          eligible.add(id);
+          return;
+        }
+      }
+    });
   }
   let work=trimmed;
   const tried=new Set<VertexId>();

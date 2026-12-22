@@ -41,12 +41,12 @@ function rootOf(faces:readonly Face[]):DomainRoot{
 }
 let n=0;
 function access(root:DomainRoot){return {getRoot:()=>root,nextVertexId:()=>asVertexId(`mint-${String(n++)}`),nextRingId:()=>asRingId(`ring-${String(n++)}`)};}
-function featureAt(root:DomainRoot,id:FeatureId):LeafFeature{
- const f=featuresAt(root,T).find(f=>f.id===id);if(f?.kind!=='leaf')throw Error('面が無い');return f;
+function featureAt(root:DomainRoot,id:FeatureId,year=1000):LeafFeature{
+ const f=featuresAt(root,timePointYear(year)).find(f=>f.id===id);if(f?.kind!=='leaf')throw Error('面が無い');return f;
 }
-function cited(root:DomainRoot,id:FeatureId){return referencedVertexIds(featureAt(root,id));}
-function findCorner(root:DomainRoot,id:FeatureId,lon:number,lat:number):VertexId|undefined{
- const store=verticesAt(root,T);return cited(root,id).find(id=>{const p=getVertex(store,id)?.coordinate;return p!==undefined&&Math.abs(p.lon-lon)<1e-8&&Math.abs(p.lat-lat)<1e-8;});
+function cited(root:DomainRoot,id:FeatureId,year=1000){return referencedVertexIds(featureAt(root,id,year));}
+function findCorner(root:DomainRoot,id:FeatureId,lon:number,lat:number,year=1000):VertexId|undefined{
+ const store=verticesAt(root,timePointYear(year));return cited(root,id,year).find(id=>{const p=getVertex(store,id)?.coordinate;return p!==undefined&&Math.abs(p.lon-lon)<1e-8&&Math.abs(p.lat-lat)<1e-8;});
 }
 function policies(conflicts:readonly Conflict[]){return conflicts.map(c=>({conflictId:c.id,priorityFeatureId:K,adjustFeatureId:X}));}
 function finish(first:ProcessResult<DomainRoot>,resolve:(p:ReturnType<typeof policies>)=>ProcessResult<DomainRoot>):DomainRoot{
@@ -61,8 +61,8 @@ function move(root:DomainRoot,id:FeatureId,vertex:Vertex):DomainRoot{
  if(first.status===PROCESS_STATUS.Committed)return first.state;
  return finish(first,binding.applyResolutionsFor(proposal));
 }
-function add(root:DomainRoot,x:Face):DomainRoot{
- const binding=createLiveAddBinding(access(root));const proposal=createEditProposal(x.feature.id,T,{...x,sharedCandidateIds:new Map()});
+function add(root:DomainRoot,x:Face,year=1000):DomainRoot{
+ const binding=createLiveAddBinding(access(root));const proposal=createEditProposal(x.feature.id,timePointYear(year),{...x,sharedCandidateIds:new Map()});
  const first=binding.startProcess(proposal);
  if(first.status===PROCESS_STATUS.Committed)return first.state;
  return finish(first,binding.applyResolutionsFor(proposal));
@@ -133,6 +133,26 @@ it('（ウ）経度180度の両側でも、削りで出来た境の元の角を�
  const after=move(root,X,v('x1',-175,15));
  expect(cited(after,K)).toContain(asVertexId('x0'));
  expect(cited(after,K)).toContain(findCorner(after,X,-170,15));
+ expect(checkConsistency(after,CAL).ok).toBe(true);
+ expect(detectUnsharedSeamInconsistencies(after.histories,CAL)).toEqual([]);
+});
+
+it('後の年の錨を削ってできた角も、優先した面の辺の途中に乗るなら共有する（範囲3・止める指摘3）',()=>{
+ // S(K) は 1000 年から [50..78]x[8..20]、2000 年の錨で右下の角だけ (78,8)->(82,8)。
+ // 1500 年に N(X) [64..80]x[7..18] を追加し K を優先すると、2000 年の N にできた角
+ // (80,8) が K の下辺の途中に乗る。新しい共通の境が前の年の境の延長になる形でも共有する。
+ const s1000=face('K',[['k0',50,8],['k1',78,8],['k2',78,20],['k3',50,20]]);
+ const s2000=face('K',[['k0',50,8],['k1',82,8],['k2',78,20],['k3',50,20]]);
+ const entry=(f:Face,year:number,end:number|null)=>createAnchorEntry(
+  createAnchor(asAnchorId(`a-K-${String(year)}`),createAnchorSnapshot([f.feature],createVertexStore(f.vertices))),
+  timePointYear(year),end===null?null:timePointYear(end));
+ const root:DomainRoot={...rootOf([]),histories:[{featureId:K,series:{entries:[entry(s1000,1000,2000),entry(s2000,2000,null)]}}]};
+ const x=face('X',[['x0',64,7],['x1',80,7],['x2',80,18],['x3',64,18]]);
+ const after=add(root,x,1500);
+ const corner=findCorner(after,X,80,8,2000);
+ expect(corner).toBeDefined();
+ expect(cited(after,K,2000)).toContain(corner);
+ expect(cited(after,K,1500)).not.toContain(corner);
  expect(checkConsistency(after,CAL).ok).toBe(true);
  expect(detectUnsharedSeamInconsistencies(after.histories,CAL)).toEqual([]);
 });
