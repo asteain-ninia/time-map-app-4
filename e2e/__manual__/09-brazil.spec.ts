@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, test } from '@playwright/test';
 
+import { historicalShapeProblems } from '../../manual/tools/historical-shape';
 import { readSourceText } from '../../src/test-support/read-source-text';
 import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
 import { asFeatureId, type VertexId } from '../../src/domain/ids';
@@ -60,7 +61,6 @@ import {
   readSavedSample,
   sampleStartIn,
   setListHeight,
-  yearDigest,
 } from './sample';
 import { jumpYear, moveMapTo, saveAsFromMenu, unlockEditing, yearText } from './steps';
 
@@ -354,7 +354,7 @@ recordScenario(SAMPLE_ID, {
       meanLat(ringsAt(saved, TO_SPLIT, to, RING_KIND.Territory)),
     );
     // 1950 年は始まりのファイルと同じ。
-    expect(yearDigest(saved, START), `${yearText(START)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, START));
+    expect(historicalShapeProblems(pristine, saved, START), `${yearText(START)}の姿が始まりのファイルと同じ（共有境の細分のみ許す）`).toEqual([]);
     console.log(
       `[09-brazil] 打った点: 連邦直轄区 ${String(DF_RING.points.length)}（84 から）、分断線 ${String(CUTS[0]!.clicks.length)}（289 から）と ${String(CUTS[1]!.clicks.length)}（257 から）。` +
         `Natural Earth の境とのずれの最大: 連邦直轄区 ${(dfDeviation / 1000).toFixed(2)} km、` +
