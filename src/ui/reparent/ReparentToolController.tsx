@@ -26,6 +26,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import {
+  useReportDrawing,
+} from '../shell/useToolReports';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -342,36 +345,22 @@ export function ReparentToolController<S>(
   // derives shortcutsSuspended = modalOpen || toolDrawing (単一真実源 教訓 5.29); the
   // reparent flow is that single truth and we only mirror it up. Suspending across the
   // WHOLE non-Idle flow matches Add / Knife / Merge.
-  const onDrawingChange = props.onDrawingChange;
-  useEffect(() => {
-    if (onDrawingChange === undefined) return;
-    // **増分 5c: 「構えている」ではなく「下書きを持っている」を報せる**（設計書 §D.4 /
-    // 実装計画 §5 の 5c「確定後のふるまいを全道具で揃える」）。
-    //
-    // 旧版は `flow !== Idle` ―― **道具を構えた瞬間から**真になっていた。ホストはこれを
-    // 「鍵盤は道具のもの」と読んで大域の割り振りを降ろすので、**道具を選んだだけで
-    // Ctrl+Z・Delete が効かなくなり**、確定した直後（対象を離したあと）も道具を外すまで
-    // 戻らなかった（報告 04 §3.5 の「所属変更の確定直後の Ctrl+Z が無反応」）。
-    //
-    // 追加の道具は増分 3 の手直し D3 で既に「待機中は止めない」へ直っている。ここは
-    // 手順のある道具に同じ形を入れる ―― **対象を掴んでいるあいだだけ**道具のもの。
-    //
-    // **印から来た対象だけを持っているあいだは名乗らない**（増分 7 の手直し 2 回目 / 設計適合
-    // 指摘 1）。印は一覧のもので道具の下書きではない（司令塔の決定 (6): 道具の Escape で印を
-    // 消さない）。それなのに名乗っていたので、大域の Escape の階段は止められ、道具も Escape を
-    // 受けず（印から来た対象は離さない）、**2 回目からの Escape が誰にも受けられず黙って
-    // いた**（§D.4「連打すれば必ず素の状態へ戻る」に反する）。名乗らなければ大域の階段が
-    // 「選択を外す → 道具を降りる」を進める。新しい上位領域を地図で選びかけたら、それは
-    // 道具の下書きなので名乗る（Escape はその選びかけを外す）。
-    const holdsOwnDraft =
-      reparent.targetSource !== REPARENT_TARGET_SOURCE.Marked || reparent.newParentId !== null;
-    const active =
-      reparent.flow !== REPARENT_FLOW.Idle && reparent.targetId !== null && holdsOwnDraft;
-    onDrawingChange(active);
-    // On unmount clear the flag so a torn-down controller never leaves the global
-    // dispatcher suspended (教訓 5.2 全経路で破棄).
-    return () => onDrawingChange(false);
-  }, [reparent.flow, reparent.targetId, reparent.targetSource, reparent.newParentId, onDrawingChange]);
+  // 下書きを持っているときだけ名乗る（増分 5c。理由は useToolReports）。
+  //
+  // **印から来た対象だけを持っているあいだは名乗らない**（増分 7 の手直し 2 回目 / 設計適合
+  // 指摘 1）。印は一覧のもので道具の下書きではない（司令塔の決定 (6): 道具の Escape で印を
+  // 消さない）。それなのに名乗っていたので、大域の Escape の階段は止められ、道具も Escape を
+  // 受けず（印から来た対象は離さない）、**2 回目からの Escape が誰にも受けられず黙って
+  // いた**（§D.4「連打すれば必ず素の状態へ戻る」に反する）。名乗らなければ大域の階段が
+  // 「選択を外す → 道具を降りる」を進める。新しい上位領域を地図で選びかけたら、それは
+  // 道具の下書きなので名乗る（Escape はその選びかけを外す）。
+  const holdsOwnDraft =
+    reparent.targetSource !== REPARENT_TARGET_SOURCE.Marked || reparent.newParentId !== null;
+  useReportDrawing(
+    'effect',
+    props.onDrawingChange,
+    reparent.flow !== REPARENT_FLOW.Idle && reparent.targetId !== null && holdsOwnDraft,
+  );
 
   // --- 最上位化の確認（増分 5 の手直し B4 / バグ狩り B-1 / E4）------------------
   //

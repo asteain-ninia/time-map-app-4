@@ -26,6 +26,7 @@
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import { useReportDrawing, useReportModal } from '../shell/useToolReports';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -317,34 +318,15 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // derives shortcutsSuspended = modalOpen || toolDrawing (単一真実源 教訓 5.29); the
   // merge flow is that single truth and we only mirror it up. Suspending across the
   // WHOLE non-Idle flow matches Add / Knife and also covers SELECTING.
-  const onDrawingChange = props.onDrawingChange;
-  useEffect(() => {
-    if (onDrawingChange === undefined) return;
-    // **増分 5c: 「構えている」ではなく「下書きを持っている」を報せる**（設計書 §D.4 /
-    // 実装計画 §5 の 5c「確定後のふるまいを全道具で揃える」）。
-    //
-    // 旧版は `flow !== Idle` ―― **道具を構えた瞬間から**真になっていた。ホストはこれを
-    // 「鍵盤は道具のもの」と読んで大域の割り振りを降ろすので、**道具を選んだだけで
-    // Ctrl+Z・Delete が効かなくなり**、確定した直後（対象を離したあと）も道具を外すまで
-    // 戻らなかった（報告 04 §3.5 の「所属変更の確定直後の Ctrl+Z が無反応」）。
-    //
-    // 追加の道具は増分 3 の手直し D3 で既に「待機中は止めない」へ直っている。ここは
-    // 手順のある道具に同じ形を入れる ―― **対象を掴んでいるあいだだけ**道具のもの。
-    const active = merge.flow !== MERGE_FLOW.Idle && merge.targetIds.length > 0;
-    onDrawingChange(active);
-    // On unmount clear the flag so a torn-down controller never leaves the global
-    // dispatcher suspended (教訓 5.2 全経路で破棄).
-    return () => onDrawingChange(false);
-  }, [merge.flow, merge.targetIds, onDrawingChange]);
+  useReportDrawing(
+    'effect',
+    props.onDrawingChange,
+    merge.flow !== MERGE_FLOW.Idle && merge.targetIds.length > 0,
+  );
 
   // **モーダルは別に報せる**（増分 5 の手直し A4）。FR-52 の選択板（`MergeOptionsDialog`）は
   // Escape / Tab しか自分では受けない本物のモーダルである。
-  const onModalChange = props.onModalChange;
-  useEffect(() => {
-    if (onModalChange === undefined) return;
-    onModalChange(merge.flow === MERGE_FLOW.Choosing);
-    return () => onModalChange(false);
-  }, [merge.flow, onModalChange]);
+  useReportModal('effect', props.onModalChange, merge.flow === MERGE_FLOW.Choosing);
 
   // --- Keyboard: Escape→cancel (FR-78). Active while a session runs, EXCEPT while the
   // FR-52 options dialog is open (Choosing): there the modal owns Esc (Esc→cancelChoose

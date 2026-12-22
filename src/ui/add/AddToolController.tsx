@@ -20,8 +20,13 @@
 // The component holds NO domain truth and writes the store ONLY through the
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import {
+  useReportDrawing,
+  useReportModal,
+  useReportToolPointUndo,
+} from '../shell/useToolReports';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -768,13 +773,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     add.phase !== ADD_PHASE.Idle &&
     (add.phase !== ADD_PHASE.Drawing || (add.session?.vertices.length ?? 0) > 0);
   // 1 点目の描画が見えた直後の Ctrl+Z も、大域に届く前に道具へ渡す。
-  useLayoutEffect(() => {
-    if (onDrawingChange === undefined) return;
-    onDrawingChange(ownsDrawingKeys);
-    // On unmount, clear the flag so a torn-down controller never leaves the global
-    // dispatcher suspended (教訓 5.2 全経路で破棄).
-    return () => onDrawingChange(false);
-  }, [ownsDrawingKeys, onDrawingChange]);
+  useReportDrawing('layout', onDrawingChange, ownsDrawingKeys);
 
   // B405: 編集メニューの「元に戻す」の行き先。点を打っている最中で確認板が出て
   // いない間だけ、Ctrl+Z と同じ点戻しを登録する（素性の局面では登録しない）。
@@ -785,11 +784,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     pendingDiscard === null
       ? add.undo
       : null;
-  useLayoutEffect(() => {
-    if (onToolPointUndoChange === undefined) return;
-    onToolPointUndoChange(DRAFTING_TOOL.Add, addPointUndo);
-    return () => onToolPointUndoChange(DRAFTING_TOOL.Add, null);
-  }, [addPointUndo, onToolPointUndoChange]);
+  useReportToolPointUndo(onToolPointUndoChange, DRAFTING_TOOL.Add, addPointUndo);
 
   // --- Map-input handlers the host wires onto the input layer (教訓 5.14). A click
   // places a vertex (placeAt); pointer move updates the cursor-follow preview.
@@ -891,12 +886,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   }, [add.phase]);
 
   // **確認板は本物のモーダルとして報せる**（増分 5 の手直し A4 / バグ狩り #18）。
-  const onModalChange = props.onModalChange;
-  useEffect(() => {
-    if (onModalChange === undefined) return;
-    onModalChange(pendingDiscard !== null);
-    return () => onModalChange(false);
-  }, [pendingDiscard, onModalChange]);
+  useReportModal('effect', props.onModalChange, pendingDiscard !== null);
 
   // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
   // 下の 4 つの押し込みの依存に入っている ―― `claim()` / `reset()` は中身を空へ戻すので、

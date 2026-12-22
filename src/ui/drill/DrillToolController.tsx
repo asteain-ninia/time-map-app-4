@@ -27,8 +27,14 @@
 // The component holds NO domain truth and writes the store ONLY through the
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import {
+  useReportDrawing,
+  useReportModal,
+  useReportToolPointUndo,
+  useReportUndoPoint,
+} from '../shell/useToolReports';
 import { useTargetPromotion } from '../shell/useTargetPromotion';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -478,35 +484,19 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // handler (no double undo, H2) AND a stray global Delete cannot fire during a drill
   // (H1). The flow is the single truth; we only mirror it up.
   // 捨てて道具を離れた直後は、地図が取り消しを受ける（B394）。
-  useLayoutEffect(() => {
-    if (onDrawingChange === undefined) return;
-    // **増分 5c: 「構えている」ではなく「下書きを持っている」を報せる**（設計書 §D.4 /
-    // 実装計画 §5 の 5c「確定後のふるまいを全道具で揃える」）。
-    //
-    // 旧版は `flow !== Idle` ―― **道具を構えた瞬間から**真になっていた。ホストはこれを
-    // 「鍵盤は道具のもの」と読んで大域の割り振りを降ろすので、**道具を選んだだけで
-    // Ctrl+Z・Delete が効かなくなり**、確定した直後（対象を離したあと）も道具を外すまで
-    // 戻らなかった（報告 04 §3.5 の「所属変更の確定直後の Ctrl+Z が無反応」）。
-    //
-    // 追加の道具は増分 3 の手直し D3 で既に「待機中は止めない」へ直っている。ここは
-    // 手順のある道具に同じ形を入れる ―― **対象を掴んでいるあいだだけ**道具のもの。
-    const active = drill.flow !== DRILL_FLOW.Idle && drill.targetId !== null;
-    onDrawingChange(active, active ? drill.targetId ?? undefined : undefined);
-    // On unmount clear the flag so a torn-down controller never leaves the dispatcher
-    // suspended (教訓 5.2 全経路で破棄).
-    return () => onDrawingChange(false);
-  }, [drill.flow, drill.targetId, onDrawingChange]);
+  useReportDrawing(
+    'layout',
+    onDrawingChange,
+    drill.flow !== DRILL_FLOW.Idle && drill.targetId !== null,
+    drill.targetId,
+  );
 
   // B64: 穴の形に点が無いあいだだけ、戻す相手が無い。素性の入力へ進んだあとは形が下書きなので
   // 「ある」側に数える。
   const onUndoPointChange = props.onUndoPointChange;
   const drillHasUndoPoint = !(drill.flow === DRILL_FLOW.DrawingRegion && drill.region.length === 0);
   // 点の描画と大域の Ctrl+Z の許可を別の描画フレームにしない。点が見えた直後の打鍵も、同じ状態の道具が受ける（B391）。
-  useLayoutEffect(() => {
-    if (onUndoPointChange === undefined) return;
-    onUndoPointChange(drillHasUndoPoint);
-    return () => onUndoPointChange(true);
-  }, [drillHasUndoPoint, onUndoPointChange]);
+  useReportUndoPoint(onUndoPointChange, drillHasUndoPoint);
 
   // B405: 編集メニューの「元に戻す」の行き先。くり抜く形の点を打っている最中で
   // 確認板が出ていない間だけ、Ctrl+Z と同じ点戻しを登録する。
@@ -517,11 +507,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     drillGuard.pending === null
       ? drill.undoLastVertex
       : null;
-  useLayoutEffect(() => {
-    if (onToolPointUndoChange === undefined) return;
-    onToolPointUndoChange(DRAFTING_TOOL.Drill, drillPointUndo);
-    return () => onToolPointUndoChange(DRAFTING_TOOL.Drill, null);
-  }, [drillPointUndo, onToolPointUndoChange]);
+  useReportToolPointUndo(onToolPointUndoChange, DRAFTING_TOOL.Drill, drillPointUndo);
 
   // --- 新しい地物の素性入力は **右パネルの「新規の姿」**で受ける（司令塔の決定 (5) /
   // 設計書 §B.5 の台帳 #9 / §C.2 の 27）------------------------------------------------
@@ -589,17 +575,12 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
 
   // **モーダルは別に報せる**（増分 5 の手直し A4）。新地物の素性入力は、Escape / Tab しか
   // 自分では受けない本物のモーダルである。
-  const onModalChange = props.onModalChange;
   // 板が閉じた直後の打鍵を、閉じる前の持ち主で処理しない（B394）。
-  useLayoutEffect(() => {
-    if (onModalChange === undefined) return;
-    // **素性入力はもうモーダルではない**（決定 (5)）。右パネルの「新規の姿」で受けるので、
-    // 鍵盤の持ち主は入力欄（`text`）である。**本物のモーダルは「捨てますか」の板だけ**で、
-    // これは背面を覆う板を置いた本物のモーダルなので、答えるまで背後で Ctrl+S などが
-    // 走ってはいけない（増分 5 の手直し 2 回目）。
-    onModalChange(drillGuard.pending !== null);
-    return () => onModalChange(false);
-  }, [drill.flow, drillGuard.pending, onModalChange]);
+  // **素性入力はもうモーダルではない**（決定 (5)）。右パネルの「新規の姿」で受けるので、
+  // 鍵盤の持ち主は入力欄（`text`）である。**本物のモーダルは「捨てますか」の板だけ**で、
+  // これは背面を覆う板を置いた本物のモーダルなので、答えるまで背後で Ctrl+S などが
+  // 走ってはいけない（増分 5 の手直し 2 回目）。
+  useReportModal('layout', props.onModalChange, drillGuard.pending !== null);
 
   // --- Map-input handler: a LEFT click resolves the feature under it and routes to the
   // hook (target末端 select / region vertex place). The controller owns the hit-test

@@ -22,8 +22,14 @@
 // The component holds NO domain truth and writes the store ONLY through the
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
-import { useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import {
+  useReportDrawing,
+  useReportModal,
+  useReportToolPointUndo,
+  useReportUndoPoint,
+} from '../shell/useToolReports';
 import { useTargetPromotion } from '../shell/useTargetPromotion';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
@@ -346,11 +352,7 @@ export function RingEditToolController<S>(
   const ringHasUndoPoint = ring.draft !== null;
   const onUndoPointChange = props.onUndoPointChange;
   // 面を掴んだ直後の Ctrl+Z も大域へ漏らさない（B391）。
-  useLayoutEffect(() => {
-    if (onUndoPointChange === undefined) return;
-    onUndoPointChange(ringHasUndoPoint);
-    return () => onUndoPointChange(true);
-  }, [ringHasUndoPoint, onUndoPointChange]);
+  useReportUndoPoint(onUndoPointChange, ringHasUndoPoint);
 
   // B405: 編集メニューの「元に戻す」の行き先。頂点がある間だけ、Ctrl+Z と同じ
   // 点戻しを登録する。頂点が無いときの Ctrl+Z（掴んだ面を離す。2026-11-03 の
@@ -365,11 +367,7 @@ export function RingEditToolController<S>(
     ringGuard.pending === null
       ? ring.undoLastVertex
       : null;
-  useLayoutEffect(() => {
-    if (onToolPointUndoChange === undefined) return;
-    onToolPointUndoChange(DRAFTING_TOOL.RingEdit, ringPointUndoOrNull);
-    return () => onToolPointUndoChange(DRAFTING_TOOL.RingEdit, null);
-  }, [ringPointUndoOrNull, onToolPointUndoChange]);
+  useReportToolPointUndo(onToolPointUndoChange, DRAFTING_TOOL.RingEdit, ringPointUndoOrNull);
 
   // --- Keyboard: Escape→cancel, Ctrl+Z→undo vertex (FR-78). Active while a session runs.
   const onDrawingChange = props.onDrawingChange;
@@ -465,34 +463,17 @@ export function RingEditToolController<S>(
   // dispatcher (教訓 c1e5534): the controller's OWN Ctrl+Z (undo vertex) is the only
   // handler (no double undo, H2) AND a stray global Delete cannot fire during a
   // ring-delete (H1). The flow is the single truth; we only mirror it up.
-  useLayoutEffect(() => {
-    if (onDrawingChange === undefined) return;
-    // **増分 5c: 「構えている」ではなく「下書きを持っている」を報せる**（設計書 §D.4 /
-    // 実装計画 §5 の 5c「確定後のふるまいを全道具で揃える」）。
-    //
-    // 旧版は `flow !== Idle` ―― **道具を構えた瞬間から**真になっていた。ホストはこれを
-    // 「鍵盤は道具のもの」と読んで大域の割り振りを降ろすので、**道具を選んだだけで
-    // Ctrl+Z・Delete が効かなくなり**、確定した直後（対象を離したあと）も道具を外すまで
-    // 戻らなかった（報告 04 §3.5 の「所属変更の確定直後の Ctrl+Z が無反応」）。
-    //
-    // 追加の道具は増分 3 の手直し D3 で既に「待機中は止めない」へ直っている。ここは
-    // 手順のある道具に同じ形を入れる ―― **対象を掴んでいるあいだだけ**道具のもの。
-    const active = ring.flow !== RING_EDIT_FLOW.Idle && ring.targetId !== null;
-    onDrawingChange(active, active ? ring.targetId ?? undefined : undefined);
-    // On unmount clear the flag so a torn-down controller never leaves the dispatcher
-    // suspended (教訓 5.2 全経路で破棄).
-    return () => onDrawingChange(false);
-  }, [ring.flow, ring.targetId, onDrawingChange]);
+  useReportDrawing(
+    'layout',
+    onDrawingChange,
+    ring.flow !== RING_EDIT_FLOW.Idle && ring.targetId !== null,
+    ring.targetId,
+  );
 
   // **モーダルは別に報せる**（増分 5 の手直し A4 と同じ規律）。この道具の本物のモーダルは
   // 「描きかけを捨てますか」の板だけである ―― 下書きを持っているだけなら Ctrl+S は
   // 通してよいが、確認の背後で保存が走ると何に答えたのか分からなくなる。
-  const onModalChange = props.onModalChange;
-  useEffect(() => {
-    if (onModalChange === undefined) return;
-    onModalChange(ringGuard.pending !== null);
-    return () => onModalChange(false);
-  }, [ringGuard.pending, onModalChange]);
+  useReportModal('effect', props.onModalChange, ringGuard.pending !== null);
 
   // --- Map-input handler: a LEFT click resolves the feature under it and routes to the
   // hook (target select / vertex place / ring delete). The controller owns the hit-test

@@ -31,6 +31,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
 import { useTargetPromotion } from '../shell/useTargetPromotion';
+import {
+  useReportDrawing,
+  useReportModal,
+  useReportToolPointUndo,
+  useReportUndoPoint,
+} from '../shell/useToolReports';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -697,26 +703,13 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // shortcutsSuspended = modalOpen || toolDrawing, 単一真実源 教訓 5.29). The knife flow
   // is that single truth; we only mirror it up. Suspending across the WHOLE non-Idle
   // flow also covers the InheritorModal / 非継承側 property form (H1).
-  const onDrawingChange = props.onDrawingChange;
   // 捨てて道具を離れた直後は、地図が取り消しを受ける（B394）。
-  useLayoutEffect(() => {
-    if (onDrawingChange === undefined) return;
-    // **増分 5c: 「構えている」ではなく「下書きを持っている」を報せる**（設計書 §D.4 /
-    // 実装計画 §5 の 5c「確定後のふるまいを全道具で揃える」）。
-    //
-    // 旧版は `flow !== Idle` ―― **道具を構えた瞬間から**真になっていた。ホストはこれを
-    // 「鍵盤は道具のもの」と読んで大域の割り振りを降ろすので、**道具を選んだだけで
-    // Ctrl+Z・Delete が効かなくなり**、確定した直後（対象を離したあと）も道具を外すまで
-    // 戻らなかった（報告 04 §3.5 の「所属変更の確定直後の Ctrl+Z が無反応」）。
-    //
-    // 追加の道具は増分 3 の手直し D3 で既に「待機中は止めない」へ直っている。ここは
-    // 手順のある道具に同じ形を入れる ―― **対象を掴んでいるあいだだけ**道具のもの。
-    const active = knife.flow !== KNIFE_FLOW.Idle && knife.targetId !== null;
-    onDrawingChange(active, active ? knife.targetId ?? undefined : undefined);
-    // On unmount clear the flag so a torn-down controller never leaves the global
-    // dispatcher suspended (教訓 5.2 全経路で破棄).
-    return () => onDrawingChange(false);
-  }, [knife.flow, knife.targetId, onDrawingChange]);
+  useReportDrawing(
+    'layout',
+    props.onDrawingChange,
+    knife.flow !== KNIFE_FLOW.Idle && knife.targetId !== null,
+    knife.targetId,
+  );
 
   // B64: 分断線に点が無いあいだだけ、戻す相手が無い。素性の入力や継承先の選択へ進んだあとは、
   // 引いた分断線が下書きなので「ある」側に数える（大域へ通すと切った結果と履歴が食い違う）。
@@ -725,11 +718,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     knife.state.phase === KNIFE_PHASE.DrawingCut && knife.state.line.points.length === 0
   );
   // 点を描いた直後の Ctrl+Z が、大域にも届く前に持ち主を確定する。
-  useLayoutEffect(() => {
-    if (onUndoPointChange === undefined) return;
-    onUndoPointChange(knifeHasUndoPoint);
-    return () => onUndoPointChange(true);
-  }, [knifeHasUndoPoint, onUndoPointChange]);
+  useReportUndoPoint(onUndoPointChange, knifeHasUndoPoint);
 
   // B405: 編集メニューの「元に戻す」の行き先。分断線の点を打っている最中で
   // 確認板が出ていない間だけ、Ctrl+Z と同じ点戻しを登録する。
@@ -740,11 +729,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     knifeGuard.pending === null
       ? knife.undoCutPoint
       : null;
-  useLayoutEffect(() => {
-    if (onToolPointUndoChange === undefined) return;
-    onToolPointUndoChange(DRAFTING_TOOL.Knife, knifePointUndo);
-    return () => onToolPointUndoChange(DRAFTING_TOOL.Knife, null);
-  }, [knifePointUndo, onToolPointUndoChange]);
+  useReportToolPointUndo(onToolPointUndoChange, DRAFTING_TOOL.Knife, knifePointUndo);
 
   // --- 非継承側の素性入力は **右パネルの「新規の姿」**で受ける（司令塔の決定 (5) /
   // 設計書 §B.5 の台帳 #9 / §C.2 の 27）------------------------------------------------
@@ -858,21 +843,18 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
 
   // **モーダルは別に報せる**（増分 5 の手直し A4）。継承先の選択板（`InheritorModal`）と
   // 非継承側の素性入力は、Escape / Tab しか自分では受けない本物のモーダルである。
-  const onModalChange = props.onModalChange;
   // 板が閉じた直後の打鍵を、閉じる前の持ち主で処理しない（B394）。
-  useLayoutEffect(() => {
-    if (onModalChange === undefined) return;
-    // **素性入力はもうモーダルではない**（決定 (5)）。右パネルの「新規の姿」で受けるので、
-    // 鍵盤の持ち主は入力欄（`text`）である ―― ここで `modal` と名乗ると、名前を打って
-    // いる最中に Ctrl+S が止まる（追加の道具では止まらないのに、分けるでだけ止まる）。
-    // 残るモーダルは **継承先を選ぶ板**（画面全体に重なる作業ダイアログ）だけ。
-    // **「捨てますか」の板もモーダルである**（増分 5 の手直し 2 回目）。背面を覆う板を
-    // 置いた本物のモーダルなので、答えるまで背後で Ctrl+S などが走ってはいけない。
-    onModalChange(
-      knife.flow === KNIFE_FLOW.ChoosingInheritor || knifeGuard.pending !== null,
-    );
-    return () => onModalChange(false);
-  }, [knife.flow, knifeGuard.pending, onModalChange]);
+  // **素性入力はもうモーダルではない**（決定 (5)）。右パネルの「新規の姿」で受けるので、
+  // 鍵盤の持ち主は入力欄（`text`）である ―― ここで `modal` と名乗ると、名前を打って
+  // いる最中に Ctrl+S が止まる（追加の道具では止まらないのに、分けるでだけ止まる）。
+  // 残るモーダルは **継承先を選ぶ板**（画面全体に重なる作業ダイアログ）だけ。
+  // **「捨てますか」の板もモーダルである**（増分 5 の手直し 2 回目）。背面を覆う板を
+  // 置いた本物のモーダルなので、答えるまで背後で Ctrl+S などが走ってはいけない。
+  useReportModal(
+    'layout',
+    props.onModalChange,
+    knife.flow === KNIFE_FLOW.ChoosingInheritor || knifeGuard.pending !== null,
+  );
 
   // --- Map-input handler with the固定円ヒット優先 (教訓 5.14). A click while:
   //   - SelectingTarget → resolve the feature under it and select (LEAF gate in hook);
