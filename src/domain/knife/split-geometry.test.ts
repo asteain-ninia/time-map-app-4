@@ -814,3 +814,40 @@ describe.each([0, 0.1, 0.3])(
     });
   },
 );
+
+// B312: 幾何の上で同じ面積の片は、一直線上の頂点がどちらの片に戻るかで面積の
+// 計算値が最後の桁だけ入れ替わり、既定の継承先が頂点の位置で決まっていた。
+// 面積計算が保証する精度（相対 1e-12）の内側は同面積として、若い番号を選ぶ。
+describe('B312: 同じ面積の片の既定は一直線上の頂点の位置で変わらない', () => {
+  const splitAt = (collinearLon: number, cutLon: number) => {
+    const { feature, store } = squareLeaf('k', [
+      c(0, 0),
+      c(10, 0),
+      c(10, 15),
+      c(collinearLon, 15),
+      c(0, 15),
+    ]);
+    const res = executeSplit(feature, store, createOpenKnifeLine([c(cutLon, -5), c(cutLon, 20)]));
+    expect(res).toBeDefined();
+    return res!;
+  };
+
+  it.each([0, 0.0033528])('扁平率 %s で、経度5の縦切りは両片とも同じ面積として先の片が既定', (flattening) => {
+    const geo = createGeoParams(40075, flattening);
+    for (const collinearLon of [3, 7]) {
+      const res = splitAt(collinearLon, 5);
+      expect(largestPieceIndex(res, geo)).toBe(0);
+      expect(smallestPieceIndex(res, geo)).toBe(0);
+    }
+  });
+
+  it('切り口を1目盛りずらした本物の僅差では、大きい方が既定のまま', () => {
+    const res = splitAt(3, 5.0000001);
+    const areas = pieceAreasKm2(res, KNIFE_TEST_GEO);
+    const west = (res.pieces ?? [res.sideA, res.sideB]).findIndex((p) =>
+      p.area.flat(2).every((v) => v.lon <= 5.0000001),
+    );
+    expect(areas[west]!).toBeGreaterThan(areas[1 - west]!);
+    expect(largestPieceIndex(res, KNIFE_TEST_GEO)).toBe(west);
+  });
+});

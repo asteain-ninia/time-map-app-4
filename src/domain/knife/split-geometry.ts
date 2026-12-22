@@ -1499,17 +1499,26 @@ export function pieceAreasKm2(result: SplitResult, geoParams: GeoParams): number
 }
 
 /**
+ * 面積の差がこの相対幅以内なら同面積として扱う（B312）。面積計算が保証する精度
+ * （数値積分の許容誤差と同値）で、一直線上の頂点の戻り方で足し算の順が変わって
+ * 生じる最後の桁の入れ替わりを飲み、座標の目盛り1つ分の本物の差は飲まない。
+ * 幅の基準は片の面積の合計（穴の引き算の誤差は外周の大きさで決まるため）。
+ */
+const EQUAL_AREA_RELATIVE_TOLERANCE = 1e-12;
+
+function equalAreaTolerance(areas: readonly number[]): number {
+  return EQUAL_AREA_RELATIVE_TOLERANCE * areas.reduce((sum, area) => sum + Math.abs(area), 0);
+}
+
+/**
  * The index of the SMALLEST piece by area (FR-93 小さい方プレビュー, generalized to n-way).
- * Ties resolve to the LOWEST index deterministically; the value is only a preview/seed
- * hint. Pure.
+ * Ties (within the area computation's own precision, B312) resolve to the LOWEST index
+ * deterministically; the value is only a preview/seed hint. Pure.
  */
 export function smallestPieceIndex(result: SplitResult, geoParams: GeoParams): number {
   const areas = pieceAreasKm2(result, geoParams);
-  let best = 0;
-  for (let i = 1; i < areas.length; i += 1) {
-    if (areas[i]! < areas[best]!) best = i;
-  }
-  return best;
+  const limit = Math.min(...areas) + equalAreaTolerance(areas);
+  return areas.findIndex((area) => area <= limit);
 }
 
 /**
@@ -1518,16 +1527,13 @@ export function smallestPieceIndex(result: SplitResult, geoParams: GeoParams): n
  * defaults to the biggest remainder: cutting a strip off a country should make the STRIP
  * new, not rename the bulk. With 3〜7 pieces the old default (the smallest) handed the
  * original identity to a sliver. FR-93 still boxes the SMALLEST piece in the preview
- * ({@link smallestPieceIndex}); only the seeded selection moved. Ties resolve to the LOWEST
- * index deterministically. Pure.
+ * ({@link smallestPieceIndex}); only the seeded selection moved. Ties (within the area
+ * computation's own precision, B312) resolve to the LOWEST index deterministically. Pure.
  */
 export function largestPieceIndex(result: SplitResult, geoParams: GeoParams): number {
   const areas = pieceAreasKm2(result, geoParams);
-  let best = 0;
-  for (let i = 1; i < areas.length; i += 1) {
-    if (areas[i]! > areas[best]!) best = i;
-  }
-  return best;
+  const limit = Math.max(...areas) - equalAreaTolerance(areas);
+  return areas.findIndex((area) => area >= limit);
 }
 
 /**
@@ -1537,6 +1543,8 @@ export function largestPieceIndex(result: SplitResult, geoParams: GeoParams): nu
  * `sideB` are the aliases of `pieces[0]` / `pieces[1]`.
  */
 export function smallerSide(result: SplitResult, geoParams: GeoParams): 'a' | 'b' {
-  const [a, b] = pieceAreasKm2(result, geoParams);
-  return (a ?? 0) < (b ?? 0) ? 'a' : 'b';
+  const areas = pieceAreasKm2(result, geoParams);
+  const [a, b] = areas;
+  // 同面積（B312 の幅以内）は先の片に寄せる（smallestPieceIndex と揃える）。
+  return (a ?? 0) <= (b ?? 0) + equalAreaTolerance(areas) ? 'a' : 'b';
 }
