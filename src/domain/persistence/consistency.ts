@@ -51,6 +51,7 @@ import { compare, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import {
   existenceIndexOf,
+  firstOwnerHistories,
   existenceIntervals,
   existingSlice,
   recordedSliceAt,
@@ -248,7 +249,10 @@ interface YearSlices {
 
 /** その年の 2 つの断面を組む（読み込みの検査と保存の前の確認が通る 1 本）。 */
 function slicesAt(histories: readonly FeatureHistory[], atTime: TimePoint, calendar: Calendar): YearSlices {
-  const recorded = recordedSliceAt(histories, atTime, calendar);
+  // 同じ持ち主の系列が 2 本ある記録は、修復で先の 1 本だけが残る。年ごとの検査も
+  // 画面・確定と同じく先の系列だけを見る（B361。2 本目の中だけの誤りは、修復で
+  // 消える記録の誤りとして行にしない。重複そのものの行は別の検出が言う）。
+  const recorded = recordedSliceAt(firstOwnerHistories(histories), atTime, calendar);
   return { existing: existingSlice(recorded), recorded };
 }
 

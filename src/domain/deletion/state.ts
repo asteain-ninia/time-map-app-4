@@ -34,7 +34,7 @@ export interface DeletionBundleSlot {
  * 読まれない）。
  */
 export interface DeletionBundle {
-  /** その時刻に存在する地物（系列順に連結）。 */
+  /** その時刻に存在する地物（系列順に連結。同じ持ち主の系列が重複するときは先の系列だけ。B361）。 */
   readonly features: readonly Feature[];
   /** 存在しない地物も含む記録。`features` と同じときは省く。錨への書き戻しに使う。 */
   readonly recorded?: readonly Feature[];

@@ -468,3 +468,40 @@ describe('B294: 年によって別の上位領域の唯一の下位領域であ�
     expect(u?.kind === FEATURE_KIND.Aggregate ? u.childIds : undefined).toEqual([fid('P'), fid('Q')]);
   });
 });
+
+describe('B361: 同じ持ち主の系列が 2 本あるとき、削除の束は先の系列だけを判定の世界にする', () => {
+  it('2 本目にだけ居る下位領域は、集約地物を存在させる材料にならない', () => {
+    const cFirst = leafTile('c', 0, 0, 10, 10);
+    const cSecond = leafTile('c', 20, 0, 10, 10, 'P');
+    const z = leafTile('Z', 40, 0, 10, 10);
+    const histories = [
+      history('P', [{ year: 1000, features: [aggregate('P', ['c'])], vertices: [] }]),
+      history('c', [{ year: 1000, features: [cFirst.feature], vertices: cFirst.vertices }]),
+      history('c', [{ year: 1000, features: [cSecond.feature], vertices: cSecond.vertices }]),
+      history('Z', [{ year: 1000, features: [z.feature], vertices: z.vertices }]),
+    ];
+    const { state } = deletionStateFromHistories(histories, calendar);
+    const bundle = state.bundling!.bundles[0]!;
+    // 判定の世界は先の系列だけ（P は数えられる下位領域が居ないので存在しない）。
+    expect(bundle.features.map((f) => f.id)).toEqual([fid('c'), fid('Z')]);
+    // 書き戻しの記録は全系列のまま（2 本目の掃除が届く）。
+    expect(bundle.recorded?.map((f) => f.id)).toEqual([fid('P'), fid('c'), fid('c'), fid('Z')]);
+  });
+
+  it('重複した id そのものを消すと 2 本とも消え、2 本目の参照も掃除される', () => {
+    const dupFirst = leafTile('dup', 0, 0, 10, 10);
+    const dupSecond = leafTile('dup', 20, 0, 10, 10, 'Z');
+    const z = leafTile('Z', 40, 0, 10, 10);
+    const histories = [
+      history('dup', [{ year: 1000, features: [dupFirst.feature], vertices: dupFirst.vertices }]),
+      history('dup', [{ year: 1000, features: [dupSecond.feature], vertices: dupSecond.vertices }]),
+      history('Z', [{ year: 1000, features: [z.feature], vertices: z.vertices }]),
+    ];
+    const root: DomainProject = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    const afterDup = deleteOrThrow(root, fid('dup'));
+    expect(afterDup.histories.map((h) => h.featureId)).toEqual([fid('Z')]);
+    const afterZ = deleteOrThrow(root, fid('Z'));
+    const second = afterZ.histories.filter((h) => h.featureId === fid('dup'))[1]!;
+    expect(second.series.entries[0]!.anchor.snapshot.features[0]!.parentId).toBeUndefined();
+  });
+});

@@ -28,7 +28,7 @@ import { settleParentsAfterVanish } from '../editing/parent-settle';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
 import { stringTupleKey, type DomainId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
-import { existingFeatures, existingSlice, sliceVertexStore, type SliceEntry } from '../hierarchy/existence';
+import { existingFeatures, existingSlice, firstOwnerHistories, sliceVertexStore, type SliceEntry } from '../hierarchy/existence';
 import type { Calendar } from '../time/calendar';
 import { compare, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -88,6 +88,16 @@ export function deletionStateFromHistories(
   }
   // 系列ごとに、錨の始まりを 1 度だけ正規化した引き方（`resolveAt` と同じ規則。B177）。
   // 束は相異なる始まりの時刻ごとに全部の系列を引くので、引くたびに正規化し直すと重い。
+  // 同じ持ち主の系列が 2 本ある記録は、修復で先の 1 本だけが残る。判定の世界
+  // （束の地物・頂点・区間の途中）は先の系列だけにし、書き戻しの記録・錨・範囲は
+  // 全系列のまま残す（B361。2 本目の掃除も届かせるため）。
+  const firstSeries = new Set(firstOwnerHistories(histories));
+  const seenFirst = new Set<FeatureHistory>();
+  const isFirst = histories.map((h) => {
+    if (!firstSeries.has(h) || seenFirst.has(h)) return false;
+    seenFirst.add(h);
+    return true;
+  });
   const resolvers = histories.map((h) => createSeriesResolver(h.series, calendar));
   const rowAt = (t: TimePoint): (AnchorEntry | undefined)[] => {
     const at = normalize(t, calendar);
@@ -101,7 +111,7 @@ export function deletionStateFromHistories(
   const sliceOf = (row: readonly (AnchorEntry | undefined)[], features: readonly Feature[]) => {
     const entries: SliceEntry[] = [];
     row.forEach((entry, i) => {
-      if (entry === undefined) return;
+      if (entry === undefined || !isFirst[i]) return;
       const snap = entry.anchor.snapshot;
       entries.push({ ownerId: histories[i]!.featureId, features: snap.features, vertices: snap.vertices });
     });
@@ -117,9 +127,9 @@ export function deletionStateFromHistories(
     if (cached !== undefined) return cached;
     const features: Feature[] = [];
     const row = rowAt(t);
-    for (const entry of row) {
-      if (entry !== undefined) features.push(...entry.anchor.snapshot.features);
-    }
+    row.forEach((entry, i) => {
+      if (entry !== undefined && isFirst[i]) features.push(...entry.anchor.snapshot.features);
+    });
     const existing = existingFeatures(features);
     interiorByTime.set(key, existing);
     return existing;
@@ -130,13 +140,15 @@ export function deletionStateFromHistories(
     if (cached !== undefined) return cached;
     const row = rowAt(t);
     const features: Feature[] = [];
-    const ranges = row.map((entry) => {
+    const firstFeatures: Feature[] = [];
+    const ranges = row.map((entry, i) => {
       if (entry === undefined) return undefined;
       const from = features.length;
       features.push(...entry.anchor.snapshot.features);
+      if (isFirst[i]) firstFeatures.push(...entry.anchor.snapshot.features);
       return { from, to: features.length };
     });
-    const slice = sliceOf(row, features);
+    const slice = sliceOf(row, firstFeatures);
     // 頂点の表は判定の形の検査だけが読むので、存在する地物の錨から読むときに組む。
     let store: VertexStore | null = null;
     const vertices = (): VertexStore => store ??= sliceVertexStore(slice);
@@ -214,8 +226,8 @@ export interface HistoryDeletionOutcome {
  *   - 対象
  *   - 集約地物（子を削除すると連鎖で消えうる）
  *   - `parentId` を持つ地物
- * id で集めるので、同じ id の写しが複数の系列にあれば全部が関わる側に入る（束の中の同じ id は
- * 後の系列が勝つ。写しの片方だけを束から外すと勝ち負けが変わる）。
+ * id で集めるので、同じ id の写しが複数の系列にあれば全部が関わる側に入る（判定の世界は
+ * 同じ持ち主の先の系列だけだが、2 本目の掃除も届かせるため保守的に全部入れる。B361）。
  *
  * 関わらない系列の地物は、どの錨でも親を持たない点・線・面である。消えも書き換わりもせず、
  * 束に居ても居なくても関わる側の掃除の結果を変えない（面が親として指されていても、掃除が
