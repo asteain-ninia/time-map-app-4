@@ -26,11 +26,17 @@ export type CommitScheduler = (run: () => void) => void;
  * （古い jsdom・Node）では `setTimeout` だけに落ちる。
  */
 export const defaultCommitScheduler: CommitScheduler = (run) => {
+  let started = false;
   const start = (): void => {
+    if (started) return;
+    started = true;
     setTimeout(run, 0);
   };
   if (typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(start);
+    // 隠れたウィンドウでは requestAnimationFrame が来ないことがある。
+    // そのままでは保存・確定が永久に終わらないので、時間切れで進める。
+    setTimeout(start, 100);
     return;
   }
   start();

@@ -13,12 +13,12 @@
 // 分けるの新しい片も同じ穴を持っていた（片は元の地物の座標の変わらない頂点の id を使い回す。B136）。
 // 隣と共有する角が後の年に動くと、片の 1 本の錨が古い座標のまま残る。末尾の describe。
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
-import { PROCESS_STATUS, REJECTION_KIND, createEditProposal, type ProcessResult } from '../domain/consistency/index';
+import { PROCESS_STATUS, REJECTION_KIND, createEditProposal, type ProcessResult, type ProcessProgress } from '../domain/consistency/index';
 import type { AddSnapshot } from '../domain/add/proposal';
 import type { FeatureSnapshot } from '../domain/editing/edit-flow';
 import {
@@ -40,7 +40,7 @@ import {
 import { executeSplit } from '../domain/knife/split-geometry';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
-import { manifestToProject, parseManifest, PARSE_OUTCOME, serialize, type FeatureHistory } from '../domain/persistence/index';
+import { manifestToProject, parseManifest, PARSE_OUTCOME, serialize, projectsEqual, type FeatureHistory } from '../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
@@ -746,5 +746,70 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
     expect(issuesAfterReload(last)).toEqual([]);
     expect(cornerAt(last, 'P', 1500, -1, 1)).toBe('e@-1,1');
     expect(citedAt(last, 'O', 1500)).toContain('e@-1,1');
+  });
+});
+
+describe('B4 progress live binding: same domain decisions with cooperative steps', () => {
+  const overlap = face('new-X', [['x0',5,2],['x1',15,2],['x2',15,6],['x3',5,6]]);
+  const proposal = addProposal(overlap.feature, overlap.vertices, []);
+
+  it('actual add and resolution over multiple year slices equal the synchronous trial and final domain', async () => {
+    const root = kMovesAt3000();
+    const sync = bindingFor(root);
+    const first = sync.startProcess(proposal);
+    expect(first.status).toBe(PROCESS_STATUS.ConflictsPending);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error('no conflict');
+    const policies = first.conflicts.map(c => ({
+      conflictId:c.id, priorityFeatureId:K.feature.id,
+      adjustFeatureId:overlap.feature.id,
+    }));
+    const expected = sync.applyResolutionsFor(proposal)(policies);
+    expect(expected.status).toBe(PROCESS_STATUS.Committed);
+    if (expected.status !== PROCESS_STATUS.Committed) throw new Error('not resolved');
+    const serial = serialize(root);
+    const stepped = bindingFor(root);
+    let elapsed = 0;
+    const stages: ProcessProgress[] = [];
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => { elapsed += 130; return elapsed; });
+    try {
+      const pending = await new Promise<ProcessResult<DomainRoot> | undefined>((onFinished) => stepped.startProcessWithProgress(proposal, {
+        isCurrent: () => true, onProgress: (p) => { stages.push(p); }, onFinished,
+      }));
+      expect(pending?.status).toBe(PROCESS_STATUS.ConflictsPending);
+      if (pending?.status !== PROCESS_STATUS.ConflictsPending) throw new Error('no pending');
+      expect(pending.conflicts).toEqual(first.conflicts);
+      expect(projectsEqual(pending.trialState, first.trialState)).toBe(true);
+      const result = await new Promise<ProcessResult<DomainRoot> | undefined>((onFinished) =>
+        stepped.applyResolutionsWithProgressFor(proposal)(policies, { isCurrent: () => true,
+          onProgress: (p) => { stages.push(p); }, onFinished }));
+      expect(result?.status).toBe(PROCESS_STATUS.Committed);
+      if (result?.status !== PROCESS_STATUS.Committed) throw new Error('no result');
+      expect(projectsEqual(result.state, expected.state)).toBe(true);
+      expect(issuesAfterReload(result.state)).toEqual([]);
+      expect(stages.some(p => p.stage === 'detect' && p.slice?.total === 2)).toBe(true);
+      expect(stages.some(p => p.stage === 'trim')).toBe(true);
+      expect(stages.some(p => p.stage === 'final-check')).toBe(true);
+      expect(serialize(root)).toEqual(serial); // binding never changes the committed root
+    } finally { spy.mockRestore(); }
+  });
+
+  it('real live binding rejects a replaced root between stages, without producing a trial or command', async () => {
+    const original = kMovesAt3000();
+    let root = original;
+    let elapsed = 0;
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => { elapsed += 130; return elapsed; });
+    try {
+      const live = createLiveAddBinding({ getRoot: () => root });
+      const stages: ProcessProgress[] = [];
+      const result = await new Promise<ProcessResult<DomainRoot> | undefined>((onFinished) =>
+        live.startProcessWithProgress(proposal, {
+          isCurrent: () => true,
+          onProgress: (p) => { stages.push(p); root = { ...original }; },
+          onFinished,
+        }));
+      expect(stages).toHaveLength(1);
+      expect(result).toBeUndefined();
+      expect(projectsEqual(root, original)).toBe(true);
+    } finally { spy.mockRestore(); }
   });
 });

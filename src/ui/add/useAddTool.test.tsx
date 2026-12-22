@@ -591,3 +591,59 @@ describe('世界の外には置かない（B143）', () => {
     expect(result.current.session?.vertices.map((v) => v.coordinate.lat)).toEqual([90]);
   });
 });
+
+describe('B4 progressive save lifetime', () => {
+  function point(result: { current: ReturnType<typeof useAddTool<S>> }, lon: number) {
+    act(() => result.current.start(ADD_TOOL_KIND.Point));
+    act(() => result.current.placeAt(C(lon, 10)));
+    act(() => result.current.completeShape());
+    expect(result.current.phase).toBe(ADD_PHASE.PropertyForm);
+  }
+
+  it('does not apply a late result after the year changes, retaining the draft', () => {
+    const commit = vi.fn();
+    let finish: (() => void) | undefined;
+    const options: UseAddToolOptions<S> = {
+      ...makeOptions(() => committed, commit),
+      startProcessWithProgress: (_proposal, request) => {
+        request.onProgress({ stage: 'detect' });
+        finish = () => request.onFinished(committed);
+      },
+    };
+    const { result, rerender } = renderHook(({ year }) => useAddTool({ ...options, currentTime: year }),
+      { initialProps: { year: currentTime } });
+    point(result, 10);
+    act(() => result.current.save(props));
+    expect(result.current.saving).toBe(true);
+    const draft = result.current.draft;
+    rerender({ year: timePointYearMonthDay(1600, 6, 20) });
+    act(() => finish!());
+    expect(commit).not.toHaveBeenCalled();
+    expect(result.current.draft).toBe(draft);
+    expect(result.current.saving).toBe(false);
+    expect(result.current.progress).toBeNull();
+  });
+
+  it('discarding an old session and drawing a new one invalidates the old callback', () => {
+    const commit = vi.fn();
+    let finish: (() => void) | undefined;
+    const options: UseAddToolOptions<S> = {
+      ...makeOptions(() => committed, commit),
+      startProcessWithProgress: (_proposal, request) => {
+        request.onProgress({ stage: 'detect' });
+        finish = () => request.onFinished(committed);
+      },
+    };
+    const { result } = renderHook(() => useAddTool(options));
+    point(result, 10);
+    act(() => result.current.save(props));
+    act(() => result.current.cancel());
+    point(result, 40);
+    const newDraft = result.current.draft;
+    act(() => finish!());
+    expect(commit).not.toHaveBeenCalled();
+    expect(result.current.draft).toBe(newDraft);
+    expect(result.current.phase).toBe(ADD_PHASE.PropertyForm);
+    expect(result.current.progress).toBeNull();
+  });
+});

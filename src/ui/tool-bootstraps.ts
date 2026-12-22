@@ -37,7 +37,8 @@ import {
   createLiveAffiliationBinding,
 } from './consistency-binding';
 import type { AddIdPorts } from '../domain/add/index';
-import type { StartAddProcess } from './add/useAddTool';
+import type { StartAddProcess, StartAddProcessWithProgress } from './add/useAddTool';
+import type { ApplyResolutionsWithProgress } from './conflict/useConflictResolution';
 import type { VertexStore } from '../domain/vertex';
 import type { Feature } from '../domain/feature';
 import type { FeatureId } from '../domain/ids';
@@ -146,6 +147,8 @@ export interface AddBootstrap<S> {
   readonly ids: AddIdPorts;
   readonly nextRingId: () => ReturnType<typeof asRingId>;
   readonly startProcess: StartAddProcess<S>;
+  readonly startProcessWithProgress: StartAddProcessWithProgress<S>;
+  readonly applyResolutionsWithProgressFor: (proposal: EditProposal<AddSnapshot>) => ApplyResolutionsWithProgress<S>;
   /** Build the U35 apply-resolutions adapter bound to ONE paused add proposal. */
   readonly applyResolutionsFor: (
     proposal: EditProposal<AddSnapshot>,
@@ -179,7 +182,12 @@ export function createAddBootstrap<S>(getRoot: () => S, mint: SharedIdMint): Add
   const applyResolutionsFor = (proposal: EditProposal<AddSnapshot>): ApplyResolutions<S> =>
     live.applyResolutionsFor(proposal) as unknown as ApplyResolutions<S>;
 
-  return { ids, nextRingId, startProcess, applyResolutionsFor };
+  return {
+    ids, nextRingId, startProcess, applyResolutionsFor,
+    startProcessWithProgress: live.startProcessWithProgress as unknown as StartAddProcessWithProgress<S>,
+    applyResolutionsWithProgressFor: (proposal) =>
+      live.applyResolutionsWithProgressFor(proposal) as unknown as ApplyResolutionsWithProgress<S>,
+  };
 }
 
 // --- 選んだまま存在しない年（B26） --------------------------------------------

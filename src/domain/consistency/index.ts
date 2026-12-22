@@ -31,6 +31,8 @@ export {
   // ports
   type TimeCheckResult,
   type SpatialCheckResult,
+  type ProcessProgress,
+  type ProcessSteps,
   type ConsistencyPorts,
 } from './types';
 
@@ -39,6 +41,9 @@ export {
   type ProcessOptions,
   startProcess,
   applyResolutions,
+  startProcessSteps,
+  applyResolutionSteps,
+  finishProcessSteps,
 } from './orchestrator';
 
 export {

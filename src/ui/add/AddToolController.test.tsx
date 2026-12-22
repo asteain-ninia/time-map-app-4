@@ -61,6 +61,8 @@ import {
 } from './AddToolController';
 
 import { ADD_PHASE } from './useAddTool';
+import { runProcessSteps } from '../shell/process-progress';
+import type { ProcessSteps } from '../../domain/consistency';
 
 /** 保存を同期で走らせる（`useDeferredCommit` の既定は 1 コマ遅らせる。B39 の進行表示）。 */
 const SYNC_COMMIT = (run: () => void): void => {
@@ -125,6 +127,7 @@ function mountApp(
     readonly onModalChange?: (open: boolean) => void;
     /** 保存を遅らせる口（既定は同期）。 */
     readonly commitScheduler?: (run: () => void) => void;
+    readonly startProcessWithProgress?: AddToolControllerProps<S>['startProcessWithProgress'];
     /** 既存の頂点への吸着の当たり判定（既定は無し）。 */
     readonly resolveProximity?: AddToolControllerProps<S>['resolveProximity'];
   } = {},
@@ -170,6 +173,7 @@ function mountApp(
           store={store}
           commitScheduler={extra.commitScheduler ?? SYNC_COMMIT}
           startProcess={startProcess}
+          {...(extra.startProcessWithProgress === undefined ? {} : { startProcessWithProgress: extra.startProcessWithProgress })}
           ids={{
             nextFeatureId: () => asFeatureId(`f${++f}`),
             nextVertexId: () => asVertexId(`v${++v}`),
@@ -1904,5 +1908,82 @@ describe('U23 手直し A4: 確認の板が出ているあいだは「ダイア�
     expect(modal.at(-1)).toBe(true);
     pressEscape(); // reason=escape なので 2 回目は「捨てる」
     expect(modal.at(-1)).toBe(false);
+  });
+});
+
+describe('B4 progress: mounted add property form', () => {
+  function form() {
+    selectTool('tool-add.point');
+    clickMap(10, 20);
+    act(() => fireEvent.click(screen.getByTestId('add-complete')));
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '入力を保つ' } });
+  }
+  it('slow save shows real stages, locks inputs, and commits only once after final step', () => {
+    let time = 0;
+    const queued: (() => void)[] = [];
+    let calls = 0;
+    const h = mountApp(undefined, {
+      startProcessWithProgress: (_proposal, request) => {
+        calls += 1;
+        function* steps(): ProcessSteps<ProcessResult<S>> {
+          yield { stage: 'prepare' };
+          time += 130;
+          yield { stage: 'detect', slice: { current: 1, total: 2 }, part: 'shapes' };
+          time += 20;
+          yield { stage: 'final-check' };
+          return committed;
+        }
+        runProcessSteps(steps(), { ...request, now: () => time, schedule: (run) => queued.push(run),
+          onError: (error) => { throw error; } });
+      },
+    });
+    const before = h.store.getState().domain;
+    form();
+    fireEvent.click(screen.getByTestId('add-save'));
+    expect(screen.getByTestId('add-save-busy')).toHaveTextContent('断面 1/2');
+    expect(screen.getByTestId('add-name')).toHaveValue('入力を保つ');
+    expect(screen.getByTestId('add-name')).toHaveAttribute('readonly');
+    expect(screen.getByTestId('add-save')).toBeDisabled();
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    expect(calls).toBe(1);
+    expect(h.store.getState().domain).toBe(before);
+    expect(h.committedInfo).toHaveLength(0);
+    act(() => queued.shift()!());
+    expect(screen.getByTestId('add-save-busy')).toHaveTextContent('確定する形');
+    expect(h.committedInfo).toHaveLength(0);
+    act(() => queued.shift()!());
+    expect(h.committedInfo).toHaveLength(1);
+    expect(screen.queryByTestId('add-save-busy')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('add-property-form')).not.toBeInTheDocument();
+  });
+
+  it('rejects an interleaved root change and keeps the actual typed fields available', () => {
+    let resume: (() => void) | undefined;
+    const h = mountApp(undefined, {
+      startProcessWithProgress: (_proposal, request) => {
+        request.onProgress({ stage: 'detect' });
+        resume = () => request.onFinished(request.isCurrent() ? committed : undefined);
+      },
+    });
+    form();
+    fireEvent.click(screen.getByTestId('add-save'));
+    const changed: S = { tag: 'initial' };
+    act(() => h.store.setState({ domain: changed }));
+    act(() => resume!());
+    expect(h.store.getState().domain).toBe(changed);
+    expect(h.committedInfo).toHaveLength(0);
+    expect(screen.queryByTestId('add-save-busy')).not.toBeInTheDocument();
+    expect(screen.getByTestId('add-name')).toHaveValue('入力を保つ');
+    expect(screen.getByTestId('add-save')).toBeEnabled();
+  });
+
+  it('short save finishes without a progress display', () => {
+    const h = mountApp(undefined, {
+      startProcessWithProgress: (_proposal, request) => request.onFinished(committed),
+    });
+    form();
+    fireEvent.click(screen.getByTestId('add-save'));
+    expect(h.committedInfo).toHaveLength(1);
+    expect(screen.queryByTestId('add-save-busy')).not.toBeInTheDocument();
   });
 });

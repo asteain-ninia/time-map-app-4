@@ -8,6 +8,7 @@ import {
   type SetStateAction,
 } from 'react';
 import type { ApplyResolutions, ConflictShapes } from './conflict/index';
+import type { ApplyResolutionsWithProgress } from './conflict/useConflictResolution';
 import {
   PROCESS_STATUS,
   type Conflict,
@@ -53,6 +54,9 @@ import type {
 export interface ConflictPending {
   readonly pending: ConflictsPendingResult<DomainRoot>;
   readonly applyResolutions: ApplyResolutions<DomainRoot>;
+  readonly applyResolutionsWithProgress?: ApplyResolutionsWithProgress<DomainRoot>;
+  /** 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。 */
+  readonly captureCurrent?: () => () => boolean;
   /**
    * 確定の途中で止まっているのが、いま構えている道具か。道具なら、ダイアログが閉じたら構え直して止まった局面を捨てる。
    * 右の欄の存続期間の編集・頂点の削除・ドラッグなら構え直さない ―― そのとき道具が持っている描きかけは
@@ -214,9 +218,22 @@ export function useConflictHandlers({
   const onAddConflicts = useCallback(
     (result: ProcessResult<DomainRoot>, proposal: EditProposal<AddSnapshot>) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
+      // 基準は画面を開いた時点ではなく、適用を押した時点で捕捉する。
+      // 開いている間の無害な変化で古い扱いになると、再試行が永久に失敗する。
+      const captureCurrent = (): (() => boolean) => {
+        const captured = store.getState();
+        return (): boolean => {
+          const live = store.getState();
+          return live.domain === captured.domain && live.currentTime === captured.currentTime &&
+            live.projectLoadNonce === captured.projectLoadNonce && live.mode === captured.mode &&
+            live.activeTool === captured.activeTool && live.activeFeature === captured.activeFeature;
+        };
+      };
       setConflictState({
         pending: result,
         applyResolutions: hostBootstrap.applyResolutionsFor(proposal),
+        applyResolutionsWithProgress: hostBootstrap.applyResolutionsWithProgressFor(proposal),
+        captureCurrent,
         pausedTool: true,
         // fr100: the paused PROPOSAL's own anchor time — the modal commit recolors at
         // the time the edit anchors at, not whatever the view shows later.
@@ -227,7 +244,7 @@ export function useConflictHandlers({
         addedFeatureId: proposal.featureId,
       });
     },
-    [hostBootstrap],
+    [hostBootstrap, store],
   );
 
   const onKnifeConflicts = useCallback(

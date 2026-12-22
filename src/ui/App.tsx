@@ -3127,6 +3127,7 @@ export function App(): JSX.Element {
             <AddToolControllerWithParents
               store={store}
               startProcess={hostBootstrap.startProcess}
+              startProcessWithProgress={hostBootstrap.startProcessWithProgress}
               ids={hostBootstrap.ids}
               nextRingId={hostBootstrap.nextRingId}
               screenToWorld={screenToWorld}
@@ -3556,6 +3557,8 @@ export function App(): JSX.Element {
               <ConflictResolutionModal<DomainRoot>
                 pending={conflictState.pending}
                 applyResolutions={conflictState.applyResolutions}
+                applyResolutionsWithProgress={conflictState.applyResolutionsWithProgress}
+                captureCurrent={conflictState.captureCurrent}
                 shapesFor={shapesFor}
                 colorFor={participantFillColor}
                 showGuide={store.getState().appSettings.showConflictGuide}

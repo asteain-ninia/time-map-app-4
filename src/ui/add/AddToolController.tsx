@@ -69,8 +69,9 @@ import { AddDraftStore } from './add-draft-store';
 import { SnapOptions } from './SnapOptions';
 import { ADD_STRINGS } from './strings';
 import { addToolKindFor } from './tool-kind';
-import { ADD_PHASE, useAddTool, type StartAddProcess } from './useAddTool';
+import { ADD_PHASE, useAddTool, type StartAddProcess, type StartAddProcessWithProgress } from './useAddTool';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
+import { processProgressText } from '../shell/process-progress';
 
 /**
  * 打ちかけを捨ててよいかを聞いている最中の状態（増分 3 の手直し / D1）。
@@ -109,6 +110,7 @@ export interface AddToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
   /** The U13 process-start adapter (host-bound; spec §依存 U13). */
   readonly startProcess: StartAddProcess<S>;
+  readonly startProcessWithProgress?: StartAddProcessWithProgress<S>;
   /** Injected id minting (NFR 5.8). */
   readonly ids: AddIdPorts;
   /** Mint a fresh ring id (face only). */
@@ -299,12 +301,25 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
 
   const snapSettings = useStore(store, (s) => s.snapSettings);
 
+  const captureSaveGuard = useCallback(() => {
+    const captured = store.getState();
+    const fields = addDraft?.readReplacementFields();
+    return (): boolean => {
+      const live = store.getState();
+      return live.domain === captured.domain && live.currentTime === captured.currentTime &&
+        live.projectLoadNonce === captured.projectLoadNonce && live.mode === captured.mode &&
+        live.activeTool === captured.activeTool && live.activeFeature === captured.activeFeature &&
+        addDraft?.readReplacementFields() === fields;
+    };
+  }, [store, addDraft]);
+
   const add = useAddTool<S>({
     currentTime,
     gridSpacing,
     ids,
     nextRingId,
     startProcess,
+    ...(props.startProcessWithProgress === undefined ? {} : { startProcessWithProgress: props.startProcessWithProgress, captureSaveGuard }),
     onCommitted,
     onConflicts,
     ...(resolveProximity ? { resolveProximity } : {}),
@@ -1088,11 +1103,14 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     (properties: NewFeatureProperties) => {
       // 読み込みの間は素性の欄に留まる（確定の手続きで断ると、やめるしかない断りの画面へ移る。B120）。
       if (store.getState().refuseEditDuringLoad()) return;
-      runSaveDeferred(() => save(properties));
+      if (props.startProcessWithProgress === undefined) runSaveDeferred(() => save(properties));
+      else save(properties);
     },
-    [runSaveDeferred, save, store],
+    [runSaveDeferred, save, store, props.startProcessWithProgress],
   );
-  const saveBusy = saveDeferred.busy;
+  const saveBusy = saveDeferred.busy || add.saving;
+  const saveBusyLabel = add.progress !== null ? processProgressText(add.progress)
+    : saveDeferred.busy ? ADD_STRINGS.saving : null;
   const phase = add.phase;
   const sessionTool = add.session?.tool;
   const draft = add.draft;
@@ -1155,7 +1173,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       onSave: runSave,
       onCancel: cancel,
       onDirtyChange: onPropertiesDirtyChange,
-      busyLabel: saveBusy ? ADD_STRINGS.saving : null,
+      busy: saveBusy,
+      busyLabel: saveBusyLabel,
     });
     // 道具が外れる・下書きが消える全経路で必ず閉じる（教訓 5.2）。
     return () => addDraft.set(null);
@@ -1169,6 +1188,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     chooseParent,
     runSave,
     saveBusy,
+    saveBusyLabel,
     cancel,
     onPropertiesDirtyChange,
   ]);

@@ -249,6 +249,14 @@ export type TimeCheckResult =
  */
 export type SpatialCheckResult = readonly Conflict[];
 
+/** 現在の計算の段。件数はその段で実際に数えられる単位だけを持つ（全体の進捗率ではない）。 */
+export type ProcessProgress =
+  | { readonly stage: 'prepare' | 'time' | 'constraints' | 'final-check' | 'command' }
+  | { readonly stage: 'detect'; readonly slice?: { readonly current: number; readonly total: number }; readonly part?: 'scope' | 'shapes' | 'overlaps' | 'compare' }
+  | { readonly stage: 'trim'; readonly round: number; readonly current: number; readonly total: number };
+
+export type ProcessSteps<T> = Generator<ProcessProgress, T, void>;
+
 /**
  * The ports the orchestrator depends on. Generic over the domain state `S` and
  * the opaque anchor `Snapshot`. Each method is pure (教訓5.22: no shared-state
@@ -290,6 +298,8 @@ export interface ConsistencyPorts<S, Snapshot> {
 
   /** U10 — detect terminal-vs-terminal spatial overlaps over the result state (step 3). */
   readonly detectSpatial: (resultState: S) => SpatialCheckResult;
+  /** 同じ検出を区切りながら走らせる口。純粋、無指定なら同期の検出を使う。 */
+  readonly detectSpatialSteps?: (resultState: S) => ProcessSteps<SpatialCheckResult>;
 
   /**
    * U06 — apply one resolution: subtract the priority feature's overlap from the

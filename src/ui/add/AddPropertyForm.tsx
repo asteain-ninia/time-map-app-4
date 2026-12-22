@@ -78,6 +78,7 @@ export interface AddPropertyFormProps {
    * 普段どおり。出ている間は［保存］がこの文になって押せなくなり、読み上げにも流す。
    */
   readonly busyLabel?: string | null;
+  readonly busy?: boolean;
   /** 打ちかけの有無が変わったら呼ぶ（`AddDraftPrompt.onDirtyChange`）。 */
   readonly onDirtyChange?: (dirty: boolean) => void;
   readonly onFieldsChange?: () => void;
@@ -105,6 +106,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     onCancel,
   } = props;
   const busyLabel = props.busyLabel ?? null;
+  const busy = props.busy === true || busyLabel !== null;
   const [name, setName] = useState('');
   const [kindLabel, setKindLabel] = useState('');
   // 空に戻した欄の文字履歴も残る。他の欄の入力も地物の取り消しから守る（B393）。
@@ -136,7 +138,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
 
   const submit = (): void => {
     // 走っている間の Enter でもう 1 度送らない（器の側にも関門はある＝二重の守り）。
-    if (busyLabel !== null) return;
+    if (busy) return;
     // 年代は「いま見ている年」を継ぐ（G-8）。終了年は「継続中」（飾りの 2 欄で、実際の存続は錨が
     // 決める）。以前は開始と終了に同じ年を入れていたので、右の欄の「詳しい属性」だけが
     // 「500年 → 500年」と言って「続く」と食い違った（バグ狩り 2026-11-08-5 の 1-3）。
@@ -174,6 +176,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
         <input
           type="text"
           data-testid="add-name"
+          readOnly={busy}
           value={name}
           data-pristine={name.length === 0 ? 'true' : 'false'}
           data-text-history={nameEdited ? 'native' : dirty ? 'blocked' : undefined}
@@ -191,6 +194,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
         <input
           type="text"
           data-testid="add-kind-label"
+          readOnly={busy}
           value={kindLabel}
           data-pristine={kindLabel.length === 0 ? 'true' : 'false'}
           data-text-history={kindEdited ? 'native' : dirty ? 'blocked' : undefined}
@@ -207,6 +211,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
           {ADD_STRINGS.fieldParent}
           <select
             data-testid="add-parent"
+            disabled={busy}
             value={parentValue}
             onChange={(e) => {
               setParentValue(e.target.value);
@@ -234,8 +239,8 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
         <button
           type="submit"
           data-testid="add-save"
-          disabled={busyLabel !== null}
-          aria-busy={busyLabel !== null}
+          disabled={busy}
+          aria-busy={busy}
         >
           {busyLabel ?? ADD_STRINGS.save}
         </button>
@@ -243,7 +248,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
           type="button"
           data-testid="add-form-cancel"
           onClick={onCancel}
-          disabled={busyLabel !== null}
+          disabled={busy}
         >
           {ADD_STRINGS.cancel}
         </button>
@@ -347,6 +352,7 @@ export function addPromptToFormProps(prompt: AddDraftPrompt): AddPropertyFormPro
     onSave: prompt.onSave,
     onCancel: prompt.onCancel,
     busyLabel: prompt.busyLabel ?? null,
+    busy: prompt.busy ?? false,
     ...(prompt.onDirtyChange !== undefined ? { onDirtyChange: prompt.onDirtyChange } : {}),
   };
 }

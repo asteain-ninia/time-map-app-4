@@ -65,6 +65,7 @@ export interface AddDraftPrompt {
    * ［保存］をこの文に変えて押せなくする（所属変更の板と同じ進行表示）。
    */
   readonly busyLabel?: string | null;
+  readonly busy?: boolean;
   /**
    * **打ちかけがあるかの知らせ**（増分 8B の手直し / 反証 2-2）。名前か種別に何か打たれて
    * いれば真。変わったときだけ呼ばれる。道具は Escape で「聞かずにやめてよいか」を
@@ -124,6 +125,7 @@ function samePrompt(a: AddDraftPrompt | null, b: AddDraftPrompt | null): boolean
     a.onSave === b.onSave &&
     a.onCancel === b.onCancel &&
     (a.busyLabel ?? null) === (b.busyLabel ?? null) &&
+    (a.busy ?? false) === (b.busy ?? false) &&
     a.onDirtyChange === b.onDirtyChange
   );
 }

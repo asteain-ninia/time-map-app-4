@@ -736,3 +736,21 @@ export const SHELL_TEXT = {
 
 /** 確認中に編集の状況が変わり、保留した操作を取り消した。 */
 export const DEFERRED_INTENT_CHANGED = '確認を待つ間に編集の状況が変わったため、操作しませんでした。';
+
+/** 確定処理の段の表示。分母があるのは実際に列挙できる区間又は解消する重なりだけ。 */
+export const PROCESS_PROGRESS_STRINGS = {
+  prepare: '編集案を組み立てています…',
+  time: '記録の年代を確認しています…',
+  constraints: '編集の制約を確認しています…',
+  scope: '調べる地物を絞っています',
+  shapes: '地物の形を組み立てています',
+  compare: '確定済みの重なりと比べています',
+  overlaps: '重なりを調べています',
+  detect: (action: string): string => `${action}…`,
+  slice: (action: string, current: number, total: number): string => `${action}（断面 ${current}/${total}）…`,
+  trim: (round: number, current: number, total: number): string => `重なりを解消しています（${round}巡目 ${current}/${total}件）…`,
+  finalCheck: '確定する形の整合性を確認しています…',
+  command: '記録の準備をしています…',
+  staleSave: '保存中に状態が変わったため、保存しませんでした。もう一度保存してください。',
+  staleResolve: '適用中に状態が変わったため、記録しませんでした。操作をやり直してください。',
+} as const;

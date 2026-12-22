@@ -28,6 +28,8 @@ import {
 } from '../../domain/consistency/index';
 
 import { ConflictResolutionModal } from './ConflictResolutionModal';
+import type { ApplyResolutionsWithProgress } from './useConflictResolution';
+import type { ProgressRequest } from '../shell/process-progress';
 import type { ConflictShapes } from './preview';
 import { REJECTION_TEXT } from './strings';
 
@@ -72,6 +74,8 @@ function renderModal(
   conflicts: Conflict[],
   opts: {
     applyResolutions?: (r: readonly Resolution[]) => ProcessResult<unknown>;
+    applyResolutionsWithProgress?: ApplyResolutionsWithProgress<unknown>;
+    captureCurrent?: () => () => boolean;
     showGuide?: boolean;
     onCancel?: () => void;
     onCommitted?: (r: ProcessResult<unknown>) => void;
@@ -92,6 +96,8 @@ function renderModal(
     <ConflictResolutionModal<unknown>
       pending={pendingOf(conflicts)}
       applyResolutions={applyResolutions}
+      applyResolutionsWithProgress={opts.applyResolutionsWithProgress}
+      captureCurrent={opts.captureCurrent}
       shapesFor={shapesFor}
       showGuide={opts.showGuide ?? false}
       onCancel={opts.onCancel}
@@ -616,5 +622,64 @@ describe('色見本と冒頭の言い換え（増分 8E / N-17・V13）', () => 
     expect(screen.getByTestId('conflict-legend-swatch-overlap')).toHaveAttribute('data-color', '#c62828');
     fireEvent.click(screen.getByTestId(`policy-c1-${String(FA)}`));
     expect(screen.queryByTestId('conflict-legend-neutral')).toBeNull();
+  });
+});
+
+describe('B4 progress: conflict modal', () => {
+  it('only the final result reaches the host; while busy the choices, cancel and apply are locked', () => {
+    let request: ProgressRequest<unknown> | undefined;
+    const commit = vi.fn();
+    const cancel = vi.fn();
+    const apply = vi.fn<ApplyResolutionsWithProgress<unknown>>((_r, req) => {
+      request = req;
+      req.onProgress({ stage: 'trim', round: 1, current: 1, total: 2 });
+    });
+    renderModal([conflict('c1', FA, FB)], { applyResolutionsWithProgress: apply, onCommitted: commit, onCancel: cancel });
+    fireEvent.click(screen.getByTestId('policy-c1-a'));
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    expect(screen.getByTestId('conflict-progress')).toHaveTextContent('1巡目 1/2');
+    expect(screen.getByTestId('conflict-cancel')).toBeDisabled();
+    expect(screen.getByTestId('policy-c1-b')).toBeDisabled();
+    fireEvent.keyDown(screen.getByTestId('conflict-dialog'), { key: 'Escape' });
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(cancel).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+    act(() => request!.onProgress({ stage: 'detect', slice: { current: 2, total: 4 } }));
+    expect(screen.getByTestId('conflict-progress')).toHaveTextContent('断面 2/4');
+    act(() => request!.onFinished({ status: PROCESS_STATUS.Committed, state: {}, command: {} as never }));
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('conflict-progress')).not.toBeInTheDocument();
+  });
+  it('stale or unmounted modal does not apply the late result', () => {
+    let request: ProgressRequest<unknown> | undefined;
+    let current = true;
+    const commit = vi.fn();
+    renderModal([conflict('c1', FA, FB)], { captureCurrent: () => () => current, onCommitted: commit,
+      applyResolutionsWithProgress: (_r, req) => { request = req; req.onProgress({ stage: 'detect' }); } });
+    fireEvent.click(screen.getByTestId('policy-c1-a'));
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    current = false;
+    act(() => request!.onFinished({ status: PROCESS_STATUS.Committed, state: {}, command: {} as never }));
+    expect(commit).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('conflict-progress')).not.toBeInTheDocument();
+    expect(screen.getByTestId('policy-c1-a')).toBeChecked();
+    expect(screen.getByRole('alert')).toHaveTextContent('記録しませんでした');
+  });
+  it('照合の基準は適用を押した時点で捕捉する（開いている間の変化では古くならない）', () => {
+    let request: ProgressRequest<unknown> | undefined;
+    let state = '開いた時点';
+    const commit = vi.fn();
+    renderModal([conflict('c1', FA, FB)], {
+      captureCurrent: () => { const atApply = state; return () => state === atApply; },
+      onCommitted: commit,
+      applyResolutionsWithProgress: (_r, req) => { request = req; },
+    });
+    // 画面を開いてから適用を押すまでの無害な変化。
+    state = '適用を押した時点';
+    fireEvent.click(screen.getByTestId('policy-c1-a'));
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    act(() => request!.onFinished({ status: PROCESS_STATUS.Committed, state: {}, command: {} as never }));
+    expect(commit).toHaveBeenCalledTimes(1);
   });
 });

@@ -83,6 +83,7 @@ it('読み込み修復から既存の競合解決を開き、残す地物を選�
   const onResolve = vi.fn<(choices: RepairChoices | null) => void>();
   render(<RepairDialog report={report} context={context} namer={buildRepairNamer(root)} onResolve={onResolve} />);
   expect(screen.getByTestId('repair-option-0-keep-overlap')).toBeChecked();
+  // 文言の固定: 期間の終点を含まないことが画面に出ること自体を固定する
   expect(screen.getAllByText(/終点を含まない/)).toHaveLength(2);
   fireEvent.click(screen.getByTestId('repair-option-0-choose-subtraction'));
   fireEvent.click(screen.getByTestId('repair-apply'));

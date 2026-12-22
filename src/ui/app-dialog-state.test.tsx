@@ -3772,7 +3772,9 @@ describe('B58: 前の修復で解けた重なりから地物を消さない', ()
     }
     const overlap = screen.getAllByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DropOverlappingFeature}$`)).find((option) => {
       const text = option.closest('li')?.textContent;
-      return text?.includes('アルファ') && text.includes('ベータ') && text.includes('150年');
+      // B91: 重なりの行は期間で言う。live では 100 年から終わりなし。
+      return text?.includes('アルファ') && text.includes('ベータ') &&
+        text.includes(live ? '100年から先' : '150年');
     });
     expect(overlap).toBeDefined();
     act(() => { fireEvent.click(overlap!); });

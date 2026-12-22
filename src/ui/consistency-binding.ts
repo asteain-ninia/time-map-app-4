@@ -18,6 +18,9 @@
 import {
   startProcess as orchestratorStart,
   applyResolutions as orchestratorApplyResolutions,
+  startProcessSteps,
+  applyResolutionSteps,
+  type ProcessSteps,
   PROCESS_STATUS,
   REJECTION_KIND,
   type ConsistencyPorts,
@@ -60,6 +63,7 @@ import { type SpatialDetectorFor, detectAllOverlaps, introducedOverlapsDetector 
 import { applyResolutionAt, type StopOf } from './consistency-resolution';
 import { isVertexDivergence, vertexDivergencesIntroduced } from './vertex-divergence-gate';
 import { rejectionOfThrow } from './rejection-of-throw';
+import { runProcessSteps, type ProgressRequest } from './shell/process-progress';
 
 export { rejectionOfThrow } from './rejection-of-throw';
 
@@ -67,6 +71,10 @@ export { rejectionOfThrow } from './rejection-of-throw';
 export interface LiveConsistencyBinding<Snapshot> {
   readonly ports: ConsistencyPorts<DomainRoot, Snapshot>;
   readonly startProcess: (proposal: EditProposal<Snapshot>) => ProcessResult<DomainRoot>;
+  readonly startProcessWithProgress: (proposal: EditProposal<Snapshot>, request: ProgressRequest<DomainRoot>) => void;
+  readonly applyResolutionsWithProgressFor: (
+    proposal: EditProposal<Snapshot>,
+  ) => (resolutions: readonly Resolution[], request: ProgressRequest<DomainRoot>) => void;
   /**
    * Build the U35 `applyResolutions` adapter for ONE paused proposal (FR-62 /
    * 受け入れ基準 5). The conflict-resolution modal collects policies and calls the
@@ -244,9 +252,11 @@ export function bindPortsToProposal<Snapshot>(
   detector: SpatialDetectorFor = detectAllOverlaps,
   stopOf?: StopOf,
 ): ConsistencyPorts<DomainRoot, Snapshot> {
+  const detectSpatial = detector(access, proposal, spatialCache);
   return {
     ...base,
-    detectSpatial: detector(access, proposal, spatialCache),
+    detectSpatial,
+    ...(detectSpatial.steps === undefined ? {} : { detectSpatialSteps: detectSpatial.steps }),
     applyResolution: applyResolutionAt(access, proposal.anchorTime, stopOf),
   };
 }
@@ -370,8 +380,65 @@ function assembleLiveBinding<Snapshot>(
     options.createRefusal === true
       ? (result: ProcessResult<DomainRoot>) => withCreateRefusalMessage(withDivergenceRefusalMessage(result))
       : withDivergenceRefusalMessage;
+  const runProgress = (
+    root: DomainRoot,
+    steps: () => ProcessSteps<ProcessResult<DomainRoot>>,
+    request: ProgressRequest<DomainRoot>,
+    format: (result: ProcessResult<DomainRoot>) => ProcessResult<DomainRoot>,
+  ): void => {
+    const refusal = processGate?.() ?? null;
+    if (refusal !== null) {
+      request.onFinished({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: refusal });
+      return;
+    }
+    const isCurrent = (): boolean =>
+      request.isCurrent() && access.getRoot() === root && (processGate?.() ?? null) === null;
+    let sequence: ProcessSteps<ProcessResult<DomainRoot>>;
+    try {
+      sequence = steps();
+    } catch (error) {
+      request.onFinished(isCurrent() ? format(rejectionOfThrow(error)) : undefined);
+      return;
+    }
+    runProcessSteps(sequence, {
+      isCurrent,
+      onProgress: request.onProgress,
+      onFinished: (result) => request.onFinished(result === undefined ? undefined : format(result)),
+      onError: (error) => request.onFinished(format(rejectionOfThrow(error))),
+    });
+  };
   return {
     ports,
+    startProcessWithProgress: (proposal, request) => {
+      const root = access.getRoot();
+      runProgress(root, () => startProcessSteps(
+        root, proposal, bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+      ), request, finish);
+    },
+    applyResolutionsWithProgressFor: (proposal) => {
+      // Remember only completed rounds, not a speculative round discarded on stale input.
+      const accumulated = new Map<string, Resolution>();
+      return (resolutions, request) => {
+        const root = access.getRoot();
+        const proposed = new Map(accumulated);
+        for (const r of resolutions) proposed.set(r.conflictId, r);
+        runProgress(root, () => applyResolutionSteps(
+          root, proposal, [...proposed.values()],
+          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+        ), {
+          ...request,
+          onFinished: (result) => {
+            if (result !== undefined) {
+              accumulated.clear();
+              for (const r of proposed.values()) accumulated.set(r.conflictId, r);
+            }
+            request.onFinished(result);
+          },
+        }, (result) => finish(result.status === PROCESS_STATUS.Rejected
+          ? { ...result, message: editRejectionMessage(result) }
+          : result));
+      };
+    },
     startProcess: (proposal) =>
       finish(
         runGuarded(
