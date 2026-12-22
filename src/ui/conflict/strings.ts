@@ -74,7 +74,7 @@ export const POLICY_STRINGS = {
   /** Radio/label prefix for the priority (kept-whole) feature. */
   priorityPrefix: '優先',
   /** Description of what happens to the non-priority feature. */
-  adjustNote: 'もう一方は重なり分が差し引かれます。全て重なっている年は、その年から居なくなります。',
+  adjustNote: 'もう一方は重なり分が差し引かれます。全て重なっている年は、その年から存在しなくなります。',
 } as const;
 
 /** Minimap preview labels and region descriptions (FR-63 描き分け). */

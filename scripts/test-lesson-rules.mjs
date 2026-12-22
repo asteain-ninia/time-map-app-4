@@ -205,6 +205,8 @@ export const RAW_PARENT_ID_READ_FILES = {
   'src/ui/reparent/ParentTreePicker.tsx': '親選びの木の材料へ記録の所属を写す。木は森（buildForest）で組む',
   'src/ui/property/unend-confirm.ts':
     '終わりを外す・延ばす前の確認の材料。記録どうしの所属の比較（後の記録・下位領域がこの地物を指すか・直轄領が指すか）と、指す上位領域が延ばした期間に存在するかの区間計算（existenceIntervals）で、年の断面の上位領域そのものは読まない。所属の言い方は記録の所属で引く（存在しない期間は「戻らない上位領域」の行で別に言う）',
+  'src/ui/consistency-resolution.ts':
+    '全域を失う年を切った後、上位領域の下位領域の一覧を揃えるため、削る面の記録が指す上位領域を年をまたいで拾う（一覧に写すのは記録の所属で、揃える側も記録同士で比べる）',
   'src/ui/consistency-interval-binding.ts':
     '終わりを延ばすときの所属の選び方を書き込む側。後の記録の所属（laterDifferentParentOf が記録から引いた値）を延ばした期間の錨へ書くので、生の値が正しい',
 };

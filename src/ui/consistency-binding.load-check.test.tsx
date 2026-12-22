@@ -513,7 +513,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
       ]),
     ]);
 
-  it('分ける: 後の錨の分けていない形に、分けた片が重なる', () => {
+  it('分ける: 後の錨が分けていない形と同一なら、訊かれずに確定し、新しい片はその年で終わる（B77 裁定）', () => {
     const root = twoAnchors();
     expect(loadIssues(root)).toEqual([]);
     const a = leaf('A');
@@ -529,20 +529,16 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
     });
     const proposal = splitToEdit(split, T);
     const binding = createLiveKnifeBinding(access(root));
-    const first = paused(binding.startProcess(proposal));
-    expect(first.conflicts[0]!.slices).toEqual([timePointYear(1500)]);
-    const result = binding.applyResolutionsFor(proposal)(
-      first.conflicts.map((c) => ({
-        conflictId: c.id,
-        priorityFeatureId: split.newFeature.id,
-        adjustFeatureId: a.id,
-      })),
-    );
+    const result = binding.startProcess(proposal);
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const presentAt = (year: number) =>
+      featuresAt(result.state, timePointYear(year)).some((f) => f.id === split.newFeature.id);
+    expect(presentAt(1000)).toBe(true);
+    expect(presentAt(1500)).toBe(false);
     expect(loadIssues(result.state)).toEqual([]);
   });
 
-  it('穴あけ: 後の錨の穴の無い形に、新しい面が重なる', () => {
+  it('穴あけ: 後の錨が穴の無い形と同一なら、訊かれずに確定し、新しい面はその年で終わる（B77 裁定）', () => {
     const root = twoAnchors();
     const a = leaf('A');
     const res = drillRegion({
@@ -556,16 +552,12 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
     if (res.status !== DRILL_STATUS.Drilled) throw new Error(res.status);
     const proposal = drillToEdit(res.proposal, T);
     const binding = createLiveDrillBinding(access(root));
-    const first = paused(binding.startProcess(proposal));
-    expect(first.conflicts[0]!.slices).toEqual([timePointYear(1500)]);
-    const result = binding.applyResolutionsFor(proposal)(
-      first.conflicts.map((c) => ({
-        conflictId: c.id,
-        priorityFeatureId: res.proposal.newFeature.id,
-        adjustFeatureId: a.id,
-      })),
-    );
+    const result = binding.startProcess(proposal);
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const presentAt = (year: number) =>
+      featuresAt(result.state, timePointYear(year)).some((f) => f.id === res.proposal.newFeature.id);
+    expect(presentAt(1000)).toBe(true);
+    expect(presentAt(1500)).toBe(false);
     expect(loadIssues(result.state)).toEqual([]);
   });
 
