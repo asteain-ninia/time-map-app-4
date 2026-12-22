@@ -307,7 +307,7 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     expect(issues(result.histories)).toEqual([]);
   });
 
-  /** 子 a・b を持つ agg（1000 年〜）を 1500 年で終わらせた形（a・b は 1500 年から最上位）。 */
+  /** 子 a・b を持つ agg（1000 年〜）を 1500 年で終わらせた形（a・b は 1500 年から最上位と読まれる。記録は指したまま）。 */
   function endedNested(): readonly FeatureHistory[] {
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'agg');
@@ -338,7 +338,9 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     expect(result.restored.map((r) => String(r.featureId)).sort()).toEqual(['a', 'b']);
     expect(featureAt(result.histories, 'a', 1600)?.parentId).toBe(asFeatureId('agg'));
     expect(featureAt(result.histories, 'agg', 1600)?.kind).toBe(FEATURE_KIND.Aggregate);
-    expect(periods(result.leafPeriods)).toEqual(['agg:1700-/preceding@1500']);
+    // 写す形の年は 1700 年より前のいちばん遅い境目。B191 段階 4 以後は 1500 年で終わらせても
+    // 子の錨が割れないので境目は 1000 年になる（写す形そのものは下の輪郭の一致で固定する）。
+    expect(periods(result.leafPeriods)).toEqual(['agg:1700-/preceding@1000']);
     expect(featureAt(result.histories, 'agg', 3000)?.kind).toBe(FEATURE_KIND.Leaf);
     expect(outlineAt(result.histories, 'agg', 3000)).toEqual(outlineAt(result.histories, 'agg', 1600));
     expect(result.cascaded).toEqual([]);

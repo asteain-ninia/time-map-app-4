@@ -35,6 +35,7 @@ import {
   type DomainProject,
   type FeatureHistory,
 } from '../../domain/persistence/index';
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -97,10 +98,17 @@ function reopen(root: DomainProject): DomainProject {
 const byId = (root: DomainProject, year: number): Map<string, Feature> =>
   new Map(featuresAt(root, Y(year)).map((f) => [String(f.id), f]));
 
-/** その年に `id` が居れば親（最上位なら null）。居なければ undefined。 */
+/**
+ * その年に `id` が居れば **実効の**親（最上位と読まれるなら null）。居なければ undefined。
+ * B191 段階 4 以後は上位領域が居ない年も記録は指したままなので、その年の断面に指す先が
+ * 居るかで見る（居なければ最上位）。
+ */
 function parentAt(root: DomainProject, id: string, year: number): string | null | undefined {
-  const f = byId(root, year).get(id);
-  return f === undefined ? undefined : f.parentId === undefined ? null : String(f.parentId);
+  const present = byId(root, year);
+  const f = present.get(id);
+  if (f === undefined) return undefined;
+  const parent = effectiveParentId(f, new Set([...present.values()].map((x) => x.id)));
+  return parent === undefined ? null : String(parent);
 }
 
 /** その年の集約地物 `id` の下位領域の一覧（並べ替え済み）。居なければ undefined。 */
