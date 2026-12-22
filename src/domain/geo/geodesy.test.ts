@@ -520,6 +520,35 @@ describe('flattening (FR-109): the ellipsoid of revolution', () => {
       1e-12,
     );
   });
+  it('does not jump at the antipode (B331)', () => {
+    // 反対側ちょうどでは極を通る子午線の半分を返すので、そのすぐ外でも
+    // 赤道沿いの弧の長さ（半赤道）へ跳ばない。地球の扁平率では差が約 34 km。
+    for (const flattening of [0.0034, 0.05, 0.5]) {
+      const gp = createGeoParams(40075, flattening);
+      const halfMeridian = lineLengthKm([c(0, -90), c(0, 90)], gp);
+      for (const deltaDeg of [1e-5, 1e-3, 0.01, 0.1]) {
+        const d = greatCircleDistanceKm(c(0, 0), c(180 - deltaDeg, 0), gp);
+        expect(d).toBeLessThanOrEqual(halfMeridian + 1e-9);
+        expect(d).toBeGreaterThan(halfMeridian - deltaDeg * 200);
+      }
+      // 緯度のある反対側でも、近づく向きによらず半子午線へ寄る。
+      for (const [dlon, dlat] of [[0.01, 0], [0, 0.01], [0.01, 0.01], [-0.01, 0.01]] as const) {
+        const d = greatCircleDistanceKm(c(0, 30), c(180 + dlon, -30 + dlat), gp);
+        expect(Math.abs(d - halfMeridian)).toBeLessThan(2);
+      }
+      // 反対側から離れれば、描く弧の長さに戻る（赤道沿いでは経度差そのまま）。
+      // 扁平率 0.5 では経度差 170 度でも極経由のほうが短いので、そちらを返す。
+      if (flattening <= 0.05) {
+        expectRelClose(
+          greatCircleDistanceKm(c(0, 0), c(170, 0), gp),
+          (40075 / 360) * 170,
+          1e-9,
+        );
+      } else {
+        expectRelClose(greatCircleDistanceKm(c(0, 0), c(170, 0), gp), halfMeridian, 1e-9);
+      }
+    }
+  });
   // B337: 扁平率が 1 に近いと、子午線曲率半径の山が極のごく近く（幅は極半径と
   // 赤道半径の比の程度）に寄り、数値積分が拾いきれず極から極までの距離が
   // 小さく出ていた。離心率の二乗も 1 に丸まり、面積が NaN / Infinity になった。

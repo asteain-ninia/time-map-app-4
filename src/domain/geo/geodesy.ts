@@ -10,7 +10,9 @@
 //      変わる線）を、惑星の上でたどった長さ。線情報の辺も、測る道具の実線もこの線。
 //   2. 大円距離 = 2 点を結ぶ大円の弧の長さ。扁平率 0 では球の上の最短距離そのもの
 //      （haversine）。扁平率が 0 でないときは、測る道具が描く大円の線（測地緯度・経度を
-//      球の座標として結んだ弧）を楕円体の上でたどった長さ。楕円体の上の最短距離（測地線）
+//      球の座標として結んだ弧）を楕円体の上でたどった長さと、近い方の極を通る子午線の
+//      道の長さの小さいほう。反対側の 2 点では弧が 1 本に決まらず極経由が最短で、
+//      弧だけでは反対側のすぐ外で値が跳ぶため（B331）。楕円体の上の最短距離（測地線）
 //      との差は扁平率の 2 乗の程度。
 //   3. 面積 = 地図の上でまっすぐな辺に囲まれた領域の、惑星の上の面積（領土 +、穴 −）。
 //      グリーンの定理で、辺ごとに「赤道からその緯度までの帯の面積」を経度の差で積む。
@@ -265,6 +267,40 @@ function halfMeridianKm(body: GeoBody): number {
 }
 
 /**
+ * 赤道から緯度までの子午線の弧長（km、北が正）。同じ設定での繰り返し
+ * （線の長さの区間ごと）に備えて、設定ごとに覚える。
+ */
+const meridianArcCache = new WeakMap<GeoParams, Map<number, number>>();
+function meridianArcKm(latDeg: number, geoParams: GeoParams, body: GeoBody): number {
+  let cache = meridianArcCache.get(geoParams);
+  if (cache === undefined) {
+    cache = new Map();
+    meridianArcCache.set(geoParams, cache);
+  }
+  const cached = cache.get(latDeg);
+  if (cached !== undefined) return cached;
+  const arc = Math.sign(latDeg) * straightLineKm(0, Math.abs(latDeg), 0, body);
+  if (cache.size >= 8192) cache.clear();
+  cache.set(latDeg, arc);
+  return arc;
+}
+
+/**
+ * 近い方の極を通る子午線の道の長さ（km）。北極経由は
+ * (半子午線/2 − 赤道から a までの弧) + (半子午線/2 − 赤道から b までの弧)、
+ * 南極経由は符号が逆で、小さいほうは半子午線 − |2 点の弧長の和|。
+ */
+function viaPoleKm(
+  a: WorldCoordinate,
+  b: WorldCoordinate,
+  geoParams: GeoParams,
+  body: GeoBody,
+): number {
+  const sum = meridianArcKm(a.lat, geoParams, body) + meridianArcKm(b.lat, geoParams, body);
+  return 2 * meridianArcKm(90, geoParams, body) - Math.abs(sum);
+}
+
+/**
  * 大円の弧（測る道具が描く線。`survey/great-circle-path` と同じ球の座標の弧）を、
  * 楕円体の上でたどった長さ（km）。扁平率が 0 でないときだけ呼ぶ。
  */
@@ -272,6 +308,7 @@ function ellipsoidGreatCircleKm(
   a: WorldCoordinate,
   b: WorldCoordinate,
   omega: number,
+  geoParams: GeoParams,
   body: GeoBody,
 ): number {
   if (omega === 0) return 0;
@@ -322,7 +359,15 @@ function ellipsoidGreatCircleKm(
   const breakpoints = polePeakIsNarrow(body)
     ? poleBreakpoints(centers, body.polarRatio / omega, 0, 1)
     : [];
-  return integrate(speed, 0, 1, body.equatorialRadiusKm * omega, undefined, breakpoints);
+  const arc = integrate(speed, 0, 1, body.equatorialRadiusKm * omega, undefined, breakpoints);
+  // 反対側に近いと、描く弧は極経由の子午線より長くなり、反対側ちょうどで
+  // 返す半子午線へ跳ぶ（B331）。小さいほうを取れば連続で、最短距離にも近い。
+  // 弧が極経由より長くなりうるのは、反対側までの中心角が扁平率の程度の
+  // 範囲だけなので（半赤道と半子午線の差は π·a·扁平率以下で、弧は反対側から
+  // 離れるにつれてその分だけ短くなる）、離れた所では計算せず弧を返す。
+  const f = geoParams.flattening;
+  const nearAntipode = Math.PI - omega < (2 * Math.PI * f) / ((1 - f) * (1 - f));
+  return nearAntipode ? Math.min(arc, viaPoleKm(a, b, geoParams, body)) : arc;
 }
 
 /**
@@ -337,7 +382,7 @@ export function greatCircleDistanceKm(
   const body = deriveBody(geoParams);
   const omega = centralAngleRad(a, b);
   if (body.eccentricitySquared === 0) return body.equatorialRadiusKm * omega;
-  return ellipsoidGreatCircleKm(a, b, omega, body);
+  return ellipsoidGreatCircleKm(a, b, omega, geoParams, body);
 }
 
 // --- 3. Line length ---------------------------------------------------------
