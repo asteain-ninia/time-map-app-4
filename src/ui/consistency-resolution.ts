@@ -747,28 +747,26 @@ function shareTrimmedCorners(
       if(!near)continue;
       // 削る面自身との差分は、共有後に重なりが無ければ試さない。共有こそがその組の
       // 重なりを消す操作で、試行が断るからと見送ると重なりが残り、収束のやり直しの
-      // 削りで本当に断られる（材料E: 3枚目だけ先にある方を優先する形）。重なりが
-      // 残る形では従来どおり両方向を試す。第三の面との試行（材料Fの保護）は変えない。
+      // 削りで本当に断られる（材料E: 3枚目だけ先にある方を優先する形）。
       if(other.id===adjustId&&detectTerminalOverlaps([
         {id:adjustId,shape:other.shape},
         {id:priorityId,shape:priorityAfter},
       ]).length===0)continue;
-      for(const direction of ['other-minus-priority','priority-minus-other'] as const){
-        const key=`${String(other.id)}:${direction}`;
-        let beforeOk=trialCache.get(key);
-        if(beforeOk===undefined){
-          beforeOk=direction==='other-minus-priority'
-            ?subtractAcrossSeam(other.shape,priorityBefore,[]).kind!=='rejected'
-            :subtractAcrossSeam(priorityBefore,other.shape,[]).kind!=='rejected';
-          trialCache.set(key,beforeOk);
-        }
-        if(!beforeOk)continue;
-        const afterOk=direction==='other-minus-priority'
-          ?subtractAcrossSeam(other.shape,priorityAfter,[]).kind!=='rejected'
-          :subtractAcrossSeam(priorityAfter,other.shape,[]).kind!=='rejected';
-        pendingCache.set(key,afterOk);
-        if(!afterOk)return true;
+      // 試すのは「ほかの面から優先した面を引く」向きだけにする（先読み審査の
+      // 範囲8c・止める指摘1）。逆向き（優先した面からほかの面を引く）は、この
+      // 解決では使わない引き算なのに、それが計算できないだけで角の共有を
+      // 見送ると、辺を共有する2面と新しい三角の間で競合解決が繰り返し出て
+      // 確定しなくなる。第三の面との試行（材料Fの保護）はこの向きで保たれる。
+      const key=String(other.id);
+      let beforeOk=trialCache.get(key);
+      if(beforeOk===undefined){
+        beforeOk=subtractAcrossSeam(other.shape,priorityBefore,[]).kind!=='rejected';
+        trialCache.set(key,beforeOk);
       }
+      if(!beforeOk)continue;
+      const afterOk=subtractAcrossSeam(other.shape,priorityAfter,[]).kind!=='rejected';
+      pendingCache.set(key,afterOk);
+      if(!afterOk)return true;
     }
     return false;
   };

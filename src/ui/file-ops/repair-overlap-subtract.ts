@@ -176,7 +176,11 @@ function preservesLandAt(before: DomainProject, after: DomainProject, time: Time
     if (priorShape === undefined || nextShape === undefined) return SUBTRACT_REJECTION.FeatureGone;
     if (adjusted.has(f.id)) {
       if (!landWithinRoundingOf(nextShape, priorShape)) return SUBTRACT_REJECTION.LandChanged;
-    } else if (!sameLandAcrossSeam(priorShape, nextShape)) return SUBTRACT_REJECTION.LandChanged;
+    } else if (!sameLandAcrossSeam(priorShape, nextShape) &&
+        // 差分が退化して計算できない形では、面積と頂点の距離で見る判定を両方向に当てて代わりにする。
+        !(landWithinRoundingOf(priorShape, nextShape) && landWithinRoundingOf(nextShape, priorShape))) {
+      return SUBTRACT_REJECTION.LandChanged;
+    }
     // 形以外の欄は変更しない。
     if (JSON.stringify({ ...f, shape: null }) !== JSON.stringify({ ...next, shape: null })) return SUBTRACT_REJECTION.LandChanged;
   }
@@ -262,6 +266,16 @@ export function subtractRepairPeriods(root: DomainProject, requests: readonly Su
       const scoped = { ...conflict, time: { kind: 'point' as const, at: time } };
       const { aShape, bShape } = conflictShapesFor(scoped, work);
       if (detectTerminalOverlaps([{ id: conflict.a.featureId, shape: aShape }, { id: conflict.b.featureId, shape: bShape }]).length !== 0) return rejected(SUBTRACT_REJECTION.OverlapRemains);
+      // 共通部分を計算できない形では、重なりが残っていても上の確かめは「重なり無し」と答える。
+      // 元の記録で重なっていた年に削る側の形が元のままなら、削れていないので断る。
+      const before = conflictShapesFor(scoped, root);
+      const adjustId = requests[i]!.choice.adjust;
+      const beforeAdjust = adjustId === conflict.a.featureId ? before.aShape : before.bShape;
+      const afterAdjust = adjustId === conflict.a.featureId ? aShape : bShape;
+      if (JSON.stringify(beforeAdjust) === JSON.stringify(afterAdjust) &&
+          detectTerminalOverlaps([{ id: conflict.a.featureId, shape: before.aShape }, { id: conflict.b.featureId, shape: before.bShape }]).length !== 0) {
+        return rejected(SUBTRACT_REJECTION.OverlapRemains);
+      }
     }
   }
   return { kind: 'ok', project: work };

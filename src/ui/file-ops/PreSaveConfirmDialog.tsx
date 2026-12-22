@@ -63,7 +63,9 @@ export function PreSaveConfirmDialog(props: PreSaveConfirmDialogProps): JSX.Elem
         id="pre-save-confirm"
         title={PRE_SAVE_STRINGS.title}
         initialPosition={INITIAL_POSITION}
-        zIndex={zIndex ?? 1000}
+        // 終了・入れ替えの確認に続いて出るので、同じ高さ（1200）で重なりの
+        // 画面（1000）より上に出す。
+        zIndex={zIndex ?? 1200}
         onClose={cancel}
       >
         <div className="unsaved-dialog" data-testid="pre-save-dialog">

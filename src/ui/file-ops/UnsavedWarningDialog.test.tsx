@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 import { UnsavedWarningDialog } from './UnsavedWarningDialog';
+import { OverwriteConfirmDialog } from './OverwriteConfirmDialog';
+import { PreSaveConfirmDialog } from './PreSaveConfirmDialog';
 import { GUARD_PURPOSE, UNSAVED_CHOICE } from './unsaved-guard';
 import { UNSAVED_STRINGS } from './strings';
 
@@ -115,6 +117,24 @@ describe('UnsavedWarningDialog 終了の確認（B35 の残り）', () => {
     );
     expect(screen.getByTestId('unsaved-save')).toHaveTextContent('保存して終了');
     expect(screen.getByTestId('unsaved-discard')).toHaveTextContent('保存せずに終了');
+  });
+
+  // 重なりの画面（conflict.css、z-index 1000）が開いている間に終了・入れ替えの
+  // 確認が出ても、同じ高さでは後に描かれる重なりの画面が当たり判定を受けて
+  // ［描きかけを破棄して終了］も［キャンセル］も押せなかった。続く上書き・
+  // 保存前の確認も含め、重なりの画面（1000）と背景地図の縦横比の確認（1100）
+  // より上に出す。
+  it('終了・入れ替えの確認と上書き・保存前の確認は重なりの画面より上に出る', () => {
+    const { unmount } = render(<UnsavedWarningDialog onChoose={() => {}} />);
+    expect(Number(screen.getByTestId('panel-unsaved-warning').style.zIndex)).toBeGreaterThan(1100);
+    unmount();
+    const overwrite = render(
+      <OverwriteConfirmDialog savePath="/tmp/a.gimoza" fileName="a.gimoza" onDecide={() => {}} />,
+    );
+    expect(Number(screen.getByTestId('panel-overwrite-confirm').style.zIndex)).toBeGreaterThan(1100);
+    overwrite.unmount();
+    render(<PreSaveConfirmDialog lines={['理由']} onDecide={() => {}} />);
+    expect(Number(screen.getByTestId('panel-pre-save-confirm').style.zIndex)).toBeGreaterThan(1100);
   });
 
   it('未保存だけの終了: ボタンは終了の文、本文は従来どおり', () => {

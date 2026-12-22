@@ -76,7 +76,10 @@ export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Elem
         id="unsaved-warning"
         title={title}
         initialPosition={INITIAL_POSITION}
-        zIndex={zIndex ?? 1000}
+        // 重なりの画面（conflict.css の 1000）より上に出す。同じ 1000 では後に
+        // 描かれる重なりの画面が当たり判定を受け、終了の確認が押せなかった。
+        // 背景地図の縦横比の確認（1100）よりも上（終了・入れ替えが最優先）。
+        zIndex={zIndex ?? 1200}
         onClose={() => onChoose(UNSAVED_CHOICE.Cancel)}
       >
         <div className="unsaved-dialog" data-testid="unsaved-dialog">

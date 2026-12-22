@@ -506,6 +506,9 @@ describe('上書き確認は排他（A1 / A2）— 確認したファイルと�
       registry.dispatch(COMMAND_ID.FileSave);
     });
     expect(screen.getByTestId('file-ops-backdrop')).toBeInTheDocument();
+    // 上書きの確認が出ている間は、背後を覆う層も重なりの画面（z-index 1000）より
+    // 上に敷く。そうしないと確認の板の外で重なりの画面を操作できてしまう。
+    expect(Number(screen.getByTestId('file-ops-backdrop').style.zIndex)).toBeGreaterThan(1000);
     await act(async () => {
       fireEvent.click(screen.getByTestId('overwrite-cancel'));
     });

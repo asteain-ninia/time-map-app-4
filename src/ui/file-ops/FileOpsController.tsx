@@ -1723,7 +1723,18 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           外を押しても何も起きない = 聞かれていることに答えるまで先へ進めない。
           道具の帯やメニューを押してドメインを動かせてしまう抜け道もここで塞がる。 */}
       {modalOpen && (
-        <div className="file-ops-backdrop" data-testid="file-ops-backdrop" aria-hidden="true" />
+        <div
+          className="file-ops-backdrop"
+          data-testid="file-ops-backdrop"
+          aria-hidden="true"
+          // 終了・入れ替えの確認と、続く上書き・保存前の確認（板は 1200）が出て
+          // いる間は、背後を覆う層も重なりの画面（1000）より上に敷く（1150）。
+          // そうしないと確認の板の外で重なりの画面を操作できてしまう。修復・
+          // 以前の保存の一覧だけのときは従来どおり CSS の 900（板は 1000）。
+          {...(pendingUnsaved !== null || pendingOverwrite !== null || pendingPreSave !== null
+            ? { style: { zIndex: 1150 } }
+            : {})}
+        />
       )}
       {pendingUnsaved !== null && (
         <UnsavedWarningDialog

@@ -178,6 +178,26 @@ describe('B408 とげ落としで競合解決が終わらなくならない（�
     expect(overlaps).toEqual([]);
   });
 
+  it('範囲8c: 辺を共有する2面へ三角を足し、新しい面を優先しても確定する', () => {
+    // 先読み審査の範囲8c・止める指摘1。角の共有を見送ると、三角と2面・
+    // 2面どうしの競合解決が繰り返し出て確定しない（上限8回で失敗する形）。
+    const root = runMaterial(
+      [
+        ['S0', [[31, 5.6], [33.1, 5.6], [33.5, 11.2], [30.4, 11.2], [30.8, 7.4]]],
+        ['S1', [[33.1, 5.6], [35.2, 5.6], [35.1, 6.2], [34.6, 10.8], [34.6, 11.2], [33.5, 11.2]]],
+      ],
+      [['N', [[35.4, 10.8], [35.9, 9.1], [30.4, 5.3]]]],
+    );
+    const overlapKinds: ReadonlySet<string> = new Set([
+      INCONSISTENCY.TerminalExclusion,
+      INCONSISTENCY.AnchorSpatialOverlap,
+    ]);
+    const overlaps = checkConsistency(root, calendar).inconsistencies.filter((issue) =>
+      overlapKinds.has(issue.kind),
+    );
+    expect(overlaps).toEqual([]);
+  });
+
   it('材料E: 3枚目だけ先にある方を優先しても確定する', () => {
     const root = runMaterial(
       [

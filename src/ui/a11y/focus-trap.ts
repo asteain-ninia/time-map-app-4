@@ -184,11 +184,21 @@ export function useModalKeydown(
  *
  * 根（`tabIndex={-1}`）へ戻すだけで、中の別の部品へは移さない（`useModalKeydown` が、
  * 根に焦点があるときの最初の Tab を輪の先頭へ引き込む）。
+ *
+ * ただし、**上に出ている別の確認に焦点がある間は引き戻さない**。重なりの画面が
+ * 開いている間に終了・入れ替えの確認が出ると、確認は自分の根へ焦点を入れるのに、
+ * 重なりの画面の描き直しが焦点を引き戻して、確認のボタンへ鍵盤で届かなくなっていた。
+ * 焦点が別のモーダル（`aria-modal="true"`）の中にあるのは「落ちた」のではなく
+ * 「上の確認が持っている」ので、そのままにする。上の確認が閉じれば、焦点の戻し
+ * （`useRestoreFocus`）か、この引き戻しで自分の板へ返る。
  */
 export function useKeepFocusInModal(rootRef: RefObject<HTMLElement>): void {
   useEffect(() => {
     const root = rootRef.current;
     if (root === null) return;
-    if (!root.contains(document.activeElement)) root.focus();
+    const active = document.activeElement;
+    if (root.contains(active)) return;
+    if (active instanceof HTMLElement && active.closest('[aria-modal="true"]') !== null) return;
+    root.focus();
   });
 }
