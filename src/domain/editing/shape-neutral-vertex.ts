@@ -26,11 +26,9 @@ import {
   referencedVertexIds,
   withLeafShape,
   withLineVertexIds,
-  withPointVertexId,
   type Feature,
   type LeafFeature,
   type LineFeature,
-  type PointFeature,
 } from '../feature';
 import { wrapLonDeg } from '../geo/longitude';
 import { isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
@@ -40,12 +38,12 @@ import type { FeatureId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, withRingVertexIds, type Ring } from '../ring';
-import type { VertexRemap } from '../shared-vertex';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore, forEachHeldVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { breaksRingHierarchy, ringHierarchyBreakingEntries } from './edge-insert-guards';
+import { repointThroughRemap } from './vertex-repoint';
 import { BoxBuilder, REWRITE_BREAK, newBreakWithin, type Box, type RewriteBreak, type RewrittenSpan } from './rewrite-breaks';
 
 // --- 輪への並べ方（分割の切り口・辺に足した頂点・この部品が共有する） ---------------------------------
@@ -811,66 +809,6 @@ function effectiveAt(entries: readonly AnchorEntry[], e: number, at: TimePoint, 
   if (entry === undefined || compare(entry.start, at, calendar) > 0) return false;
   const end = effectiveEnd(entries, e, calendar);
   return end === null || compare(at, end, calendar) < 0;
-}
-
-// --- 付け替える ------------------------------------------------------------------------------------
-
-/**
- * Repoint every vertex citation in a feature through `remap` (old -> new). Pure.
- *
- * A5 perf: map each of the feature's OWN vertex ids through the remap in ONE pass
- * (`remap.get(id) ?? id`), rebuilding the feature once, instead of iterating ALL remap
- * entries and re-scanning the feature per entry (the prior form was O(remap × V) per
- * feature — at the derle scale remap≈10k re-minted union vertices made each repointed
- * neighbour cost ~10k×V). Behaviour-identical: merge / split remaps map old ids to
- * FRESHLY minted new ids (values are disjoint from keys — no chained A→B→C), so a
- * single lookup yields exactly what the sequential per-entry rewrite produced, and an
- * untouched feature keeps its object identity (unchanged ⇒ same object).
- */
-export function repointThroughRemap(feature: Feature, remap: VertexRemap): Feature {
-  const mapId = (id: VertexId): VertexId => {
-    const to = remap.get(id);
-    return to !== undefined && to !== id ? to : id;
-  };
-  switch (feature.kind) {
-    case FEATURE_KIND.Point: {
-      const to = mapId(feature.vertexId);
-      return to === feature.vertexId
-        ? feature
-        : (withPointVertexId(feature as PointFeature, to) as Feature);
-    }
-    case FEATURE_KIND.Line: {
-      let changed = false;
-      const ids = feature.vertexIds.map((id) => {
-        const to = mapId(id);
-        if (to !== id) changed = true;
-        return to;
-      });
-      return changed ? (withLineVertexIds(feature as LineFeature, ids) as Feature) : feature;
-    }
-    case FEATURE_KIND.Leaf: {
-      const rings = (feature as LeafFeature).shape.rings;
-      let changed = false;
-      const nextRings: Ring[] = rings.map((ring) => {
-        let ringChanged = false;
-        const ids = ring.vertexIds.map((id) => {
-          const to = mapId(id);
-          if (to !== id) ringChanged = true;
-          return to;
-        });
-        if (!ringChanged) return ring;
-        changed = true;
-        return withRingVertexIds(ring, ids);
-      });
-      return changed
-        ? (withLeafShape(feature as LeafFeature, createShape(nextRings)) as Feature)
-        : feature;
-    }
-    case FEATURE_KIND.Aggregate:
-      return feature; // aggregates cite no vertices (FR-35).
-    default:
-      return feature;
-  }
 }
 
 /** 付け替える前に頂点を引いていた歴史の錨 1 つの効く区間（記録の断面。開始〜`effectiveEnd`）と、付け替えたか。 */

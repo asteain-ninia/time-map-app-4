@@ -37,7 +37,6 @@ import {
   insertCollinearVertex,
   insertSeamsIntoFeature,
   renameVertexAtSamePoint,
-  repointThroughRemap,
   storeHoldsAny,
   vertexIdLists,
   type CollinearEdge,
@@ -45,6 +44,7 @@ import {
   type SeamInsertion,
   type VertexRename,
 } from './shape-neutral-vertex';
+import { repointThroughRemap } from './vertex-repoint';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { snapshotBreaksRingHierarchy } from './edge-insert-guards';
 import { renameInSnapMarks, type SnapMark } from '../snap-mark';

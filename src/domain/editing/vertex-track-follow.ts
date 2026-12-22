@@ -27,7 +27,8 @@ import {
 } from '../vertex';
 import type { WorldCoordinate } from '../coordinate';
 import { quantizedEqual } from '../geometry/index';
-import { repointThroughRemap, vertexIdLists, type EdgeBearingList } from './shape-neutral-vertex';
+import { vertexIdLists, type EdgeBearingList } from './shape-neutral-vertex';
+import { repointThroughRemap } from './vertex-repoint';
 import { recordInSeriesAt } from './containing-history';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
