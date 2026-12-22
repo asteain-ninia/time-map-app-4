@@ -1,6 +1,8 @@
 // B77（所有者の裁定 2026-12-22）: 元の地物が後の年に分ける前の形の錨を持つ分割と、
 // 競合解決で優先されなかった側が全域を失う年。
 // - 形同一の後の錨: 質問を出さず、新しくできた地物はその年で終わり、後の錨は書き換えない。
+//   ただし、その前に元の地物が一度終わる年があれば、新しくできた地物は再出現の年ではなく
+//   その終了年で終わる（同日追記裁定）。
 // - 形の違う後の錨: 質問で決め、優先されなかった側は全域を失う年から居なくなる（断らない）。
 // - 部分的に残る年は今までどおり削られて続く。
 import { describe, expect, it } from 'vitest';
@@ -38,19 +40,25 @@ const leaf = (id: string, name: string, ids: readonly string[]): LeafFeature =>
 
 function history(
   id: string,
-  anchors: readonly (readonly [number, LeafFeature, readonly Vertex[]])[],
+  anchors: readonly (readonly [number, LeafFeature, readonly Vertex[], (number | null | undefined)?])[],
 ): FeatureHistory {
   return {
     featureId: asFeatureId(id),
     series: normalizeSeries(
-      anchors.map(([year, feature, vertices], i) =>
+      anchors.map(([year, feature, vertices, end], i) =>
         createAnchorEntry(
           createAnchor(
             asAnchorId(`${id}-${String(year)}`),
             createAnchorSnapshot([feature], createVertexStore(vertices)),
           ),
           timePointYear(year),
-          i + 1 < anchors.length ? timePointYear(anchors[i + 1]![0]) : null,
+          end === undefined
+            ? i + 1 < anchors.length
+              ? timePointYear(anchors[i + 1]![0])
+              : null
+            : end === null
+              ? null
+              : timePointYear(end),
         ),
       ),
       CAL,
@@ -74,14 +82,19 @@ const LATER: Record<string, readonly [LeafFeature, readonly Vertex[]]> = {
   ],
 };
 
-function splitAt1500(kind: string, priority: 'P' | 'Q') {
+function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, splitYear = 1500) {
   const [later, laterVertices] = LATER[kind]!;
   const root: DomainRoot = {
-    histories: [history('P', [[1000, leaf('P', 'P', RING), P_VERTICES], [2000, later, laterVertices]])],
+    histories: [
+      history('P', [
+        [1000, leaf('P', 'P', RING), P_VERTICES, firstEnd],
+        [2000, later, laterVertices],
+      ]),
+    ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
   };
-  const at = timePointYear(1500);
+  const at = timePointYear(splitYear);
   const target = featuresAt(root, at).find((f) => f.id === asFeatureId('P'));
   if (target?.kind !== FEATURE_KIND.Leaf) throw new Error('P が居ない');
   const store = verticesAt(root, at);
@@ -148,6 +161,18 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
       (f) => f.id === asFeatureId('P'),
     )?.attributes.name;
     expect(laterName).toBe('新P');
+  });
+
+  it('一度終わって同じ形でまた現れる面では、新しい片は再出現の年ではなく終了年で終わる（追記裁定）', () => {
+    // 1000 年全域・1500 年終了・2000 年同じ形で再出現を 1200 年に分ける（所有者の例）。
+    const { first, final, pieceId, present } = splitAt1500('identical', 'P', 1500, 1200);
+    expect(first.status).toBe(PROCESS_STATUS.Committed);
+    expect(final.status).toBe(PROCESS_STATUS.Committed);
+    expect(present(1200)).toEqual(['P', pieceId].sort());
+    expect(present(1499)).toEqual(['P', pieceId].sort());
+    expect(present(1500)).toEqual([]);
+    expect(present(1900)).toEqual([]);
+    expect(present(2000)).toEqual(['P']);
   });
 
   it('形の違う後の錨で元を優先すると、新しい片はその年で終わって確定する（断らない）', () => {

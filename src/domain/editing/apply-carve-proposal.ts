@@ -199,6 +199,11 @@ function applyCarve(
   // その年には統一が確定している記録なので、新しくできた地物はその年で終わる。後の年の錨は書き換えず、
   // 競合の質問も出さない（名前・色・所属だけが違う錨も形同一とみなす）。形の違う後の錨は今までどおり
   // 競合の質問で決め、優先されなかった側がその年で削られる。
+  // ただし、形同一の錨より前に元の地物が一度終わって居なくなる年があるなら（同日追記裁定:
+  // 1000 年全域・1500 年終了・2000 年同じ形で再出現を 1200 年に分けた形）、新しくできた地物の
+  // 終わりは再出現の年ではなく、その終了年（1500 年）に合わせる。1500 年の錨があることが根拠で、
+  // 新しくできた地物が元の地物の居ない年をまたいで続く形にはしない。形同一の錨が無ければ、
+  // 終了年があっても新しくできた地物は終わらない（上の B77 の決まりのまま）。
   const identicalLaterEnd = ((): TimePoint | null => {
     const found = findHistoryContainingIn(root.histories, snapshot.inheritorFeatureId, anchorTime, calendar);
     if (found === undefined) return null;
@@ -208,14 +213,30 @@ function applyCarve(
     if (base?.kind !== FEATURE_KIND.Leaf) return null;
     const baseShape = resolveLeafShape(base.shape, at.entry.anchor.snapshot.vertices);
     if (baseShape === undefined) return null;
-    for (const entry of found.history.series.entries) {
+    const entries = found.history.series.entries;
+    let identicalStart: TimePoint | null = null;
+    for (const entry of entries) {
       if (compareTime(entry.start, anchorTime, calendar) <= 0) continue;
       const later = entry.anchor.snapshot.features.find((f) => f.id === snapshot.inheritorFeatureId);
       if (later?.kind !== FEATURE_KIND.Leaf) continue;
       const shape = resolveLeafShape(later.shape, entry.anchor.snapshot.vertices);
-      if (shape !== undefined && sameLandAcrossSeam(baseShape, shape)) return entry.start;
+      if (shape !== undefined && sameLandAcrossSeam(baseShape, shape)) {
+        identicalStart = entry.start;
+        break;
+      }
     }
-    return null;
+    if (identicalStart === null) return null;
+    // 形同一の錨より前に、元の地物が最初に終わって居なくなる年（次の錨の始まりより前の終わり）が
+    // あれば、新しくできた地物はその終了年で終わる（追記裁定）。分ける年より前の終わりと、
+    // 形同一の錨より後の終わりは数えない。
+    for (let i = 0; i + 1 < entries.length; i += 1) {
+      const end = entries[i]!.end;
+      if (end === null) continue;
+      if (compareTime(anchorTime, end, calendar) >= 0) continue;
+      if (compareTime(end, identicalStart, calendar) >= 0) continue;
+      if (compareTime(end, entries[i + 1]!.start, calendar) < 0) return end;
+    }
+    return identicalStart;
   })();
   for (const nf of snapshot.newFeatures) {
     // Each new feature gets a FRESH single-feature history, so its snapshot store must

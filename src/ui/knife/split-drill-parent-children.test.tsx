@@ -572,7 +572,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       expectSettled(done, [1300, 9000]);
     });
 
-    it(`${label}: 一度終わって後の年にまた現れる面を、終わる前の年に${label}すると、新しくできた地物は元の終了年では終わらず、また現れる年で終わる`, () => {
+    it(`${label}: 一度終わって後の年に同じ形でまた現れる面を、終わる前の年に${label}すると、新しくできた地物はまた現れる年ではなく元の終了年で終わる`, () => {
       const a = leafTile('A', 0, 0, 10, 10);
       const root = project([
         hist('A', [
@@ -582,13 +582,15 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       ]);
       expect(incons(root)).toEqual([]);
       // また現れる 1700 年の形は分ける・あける前の形と幾何同一なので、B77 の裁定（2026-12-22）で
-      // 質問は出ず、新しくできた地物は 1700 年で終わる。元の終了年 1500 年は継がない。
+      // 質問は出ない。新しくできた地物の終わりは、また現れる 1700 年ではなく、元の終了年
+      // 1500 年に合わせる（同日追記裁定。1500 年の錨があることが根拠）。
       const done = operate(root, 'A', 1300);
-      expect(spans(done.state, created(done))).toEqual(['1300-1700']);
+      expect(spans(done.state, created(done))).toEqual(['1300-1500']);
       expect(spans(done.state, 'A')).toEqual(['0-1500', '1700-']);
-      // 元の地物が居ない 1500〜1699 年も、新しくできた地物は居る。1700 年からは元の地物だけが居る。
+      // 元の地物が居ない 1500〜1699 年は、新しくできた地物も居ない。1700 年からは元の地物だけが居る。
       expect(featureAt(done.state, 'A', 1600)).toBeUndefined();
-      expect(featureAt(done.state, created(done), 1600)).toBeDefined();
+      expect(featureAt(done.state, created(done), 1499)).toBeDefined();
+      expect(featureAt(done.state, created(done), 1600)).toBeUndefined();
       expect(featureAt(done.state, 'A', 1700)).toBeDefined();
       expect(featureAt(done.state, created(done), 1700)).toBeUndefined();
       expectSettled(done, [1300, 1600, 1700, 1800]);
