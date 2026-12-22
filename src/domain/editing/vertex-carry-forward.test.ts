@@ -378,3 +378,153 @@ describe('頂点の座標の不変条件検査を現行方式の引き継ぎ結�
     expect(report.notationSplits).toEqual([]);
   });
 });
+
+describe('付け替え方式の引き継ぎ（頂点不変化の後半）', () => {
+  const NEW_ID: VertexId = asVertexId('sv-shared-moved');
+  const carry = {
+    id: SHARED,
+    before: OLD,
+    after: NEW,
+    repointTo: createVertex(NEW_ID, NEW),
+  };
+
+  function entryAt(
+    year: number,
+    leaf: ReturnType<typeof sharedTriangle>,
+    extra: Vertex[] = [],
+  ) {
+    return createAnchorEntry(
+      createAnchor(
+        asAnchorId(`anc-repoint-${String(year)}`),
+        createAnchorSnapshot([leaf.feature], createVertexStore([...leaf.vertices, ...extra])),
+      ),
+      timePointYear(year),
+    );
+  }
+
+  it('後の錨で旧番号を引く地物を新しい番号へ付け替え、旧番号の体を落とす', () => {
+    const series: AnchorSeries = {
+      entries: [
+        entryAt(0, sharedTriangle('f-a', 'va-1', 'va-2', 0)),
+        entryAt(1500, sharedTriangle('f-a', 'va-1', 'va-2', 0)),
+      ],
+    };
+    const out = applyVertexCarryForward(series, timePointYear(0), [carry], calendar);
+    // 確定の年の錨は触らない。
+    expect(out.entries[0]).toBe(series.entries[0]);
+    const snap = out.entries[1]!.anchor.snapshot;
+    const ring = (snap.features[0] as LeafFeature).shape.rings[0]!;
+    expect(ring.vertexIds).toContain(NEW_ID);
+    expect(ring.vertexIds).not.toContain(SHARED);
+    expect(getVertex(snap.vertices, SHARED)).toBeUndefined();
+    expect(getVertex(snap.vertices, NEW_ID)?.coordinate).toEqual(NEW);
+  });
+
+  it('旧番号の体だけがあり引く地物が無い錨では、旧番号の体を落とし新しい体は入れない', () => {
+    const leaf = sharedTriangle('f-a', 'va-1', 'va-2', 0);
+    const withoutShared = {
+      feature: leaf.feature,
+      vertices: leaf.vertices.filter((v) => v.id !== SHARED),
+    };
+    // 地物は SHARED を引く形のままでは困るので、引かない地物に替える。
+    const priv = createVertex(asVertexId('va-0'), { lon: 2, lat: 2 });
+    const ring = createTerritoryRing(asRingId('r-priv'), [
+      priv.id,
+      asVertexId('va-1'),
+      asVertexId('va-2'),
+    ]);
+    const feature = createLeafFeature(
+      asFeatureId('f-a'),
+      createBasicAttributes('F', 0, 0),
+      color,
+      createShape([ring]),
+    );
+    const series: AnchorSeries = {
+      entries: [
+        createAnchorEntry(
+          createAnchor(
+            asAnchorId('anc-repoint-uncited'),
+            createAnchorSnapshot(
+              [feature],
+              createVertexStore([createVertex(SHARED, OLD), priv, ...withoutShared.vertices]),
+            ),
+          ),
+          timePointYear(1500),
+        ),
+      ],
+    };
+    const out = applyVertexCarryForward(series, timePointYear(0), [carry], calendar);
+    const snap = out.entries[0]!.anchor.snapshot;
+    expect(getVertex(snap.vertices, SHARED)).toBeUndefined();
+    expect(getVertex(snap.vertices, NEW_ID)).toBeUndefined();
+    expect(snap.features[0]).toBe(feature);
+  });
+
+  it('付け替え先の番号の体が別の点で既にある錨では付け替えず、系列をそのまま返す', () => {
+    const series: AnchorSeries = {
+      entries: [
+        entryAt(1500, sharedTriangle('f-a', 'va-1', 'va-2', 0), [
+          createVertex(NEW_ID, { lon: -30, lat: -30 }),
+        ]),
+      ],
+    };
+    const out = applyVertexCarryForward(series, timePointYear(0), [carry], calendar);
+    expect(out).toBe(series);
+  });
+
+  it('従来方式の材料と混ざっても、同じ錨で両方効く', () => {
+    const other: VertexId = asVertexId('va-1');
+    const series: AnchorSeries = {
+      entries: [entryAt(1500, sharedTriangle('f-a', 'va-1', 'va-2', 0))],
+    };
+    const out = applyVertexCarryForward(
+      series,
+      timePointYear(0),
+      [carry, { id: other, before: { lon: 1, lat: 0 }, after: { lon: 9, lat: 9 } }],
+      calendar,
+    );
+    const snap = out.entries[0]!.anchor.snapshot;
+    expect(getVertex(snap.vertices, NEW_ID)?.coordinate).toEqual(NEW);
+    expect(getVertex(snap.vertices, other)?.coordinate).toEqual({ lon: 9, lat: 9 });
+    expect(getVertex(snap.vertices, SHARED)).toBeUndefined();
+  });
+
+  it('付け替え方式で引き継いだ系列は、同じ番号が年によって別の点を持たない', () => {
+    const movedLeaf = sharedTriangle('f-a', 'va-1', 'va-2', 0);
+    const movedRing = createTerritoryRing(asRingId('r-f-a'), [
+      NEW_ID,
+      asVertexId('va-1'),
+      asVertexId('va-2'),
+    ]);
+    const movedFeature = createLeafFeature(
+      asFeatureId('f-a'),
+      createBasicAttributes('F', 0, 0),
+      color,
+      createShape([movedRing]),
+    );
+    const series: AnchorSeries = {
+      entries: [
+        createAnchorEntry(
+          createAnchor(
+            asAnchorId('anc-repoint-0'),
+            createAnchorSnapshot(
+              [movedFeature],
+              createVertexStore([
+                createVertex(NEW_ID, NEW),
+                ...movedLeaf.vertices.filter((v) => v.id !== SHARED),
+              ]),
+            ),
+          ),
+          timePointYear(0),
+        ),
+        entryAt(1500, sharedTriangle('f-a', 'va-1', 'va-2', 0)),
+      ],
+    };
+    const out = applyVertexCarryForward(series, timePointYear(0), [carry], calendar);
+    const report = checkVertexCoordinateInvariant([
+      { featureId: asFeatureId('f-a'), series: out },
+    ]);
+    expect(report.divergences).toEqual([]);
+    expect(report.notationSplits).toEqual([]);
+  });
+});
