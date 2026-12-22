@@ -905,10 +905,18 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   // 確認中に年・道具・記録が変わっても、答えに対し理由を伝えられるまで控えを保つ。
   useEffect(() => () => { pendingRow.current = null; }, [store]);
 
-  const selectRow = useCallback(
-    (featureId: FeatureId): void => {
+  // 行・束の送り・束を作った直後の選択は、どれも同じ確認を通す（B385）。
+  // 束だけ素通りすると、右の欄や道具の打ちかけが聞かれずに消える。
+  // 確認の間は選択も束のカーソルも動かさず、答えの後にまとめて動かす。
+  const selectWithGate = useCallback(
+    (
+      featureId: FeatureId,
+      proceedSelection?: () => void,
+      stillCurrent?: () => boolean,
+    ): void => {
       const before = store.getState();
       const onChanged = () => onRefusal?.(DEFERRED_INTENT_CHANGED);
+      const proceed = proceedSelection ?? (() => selectFeatureRef.current(featureId));
       pendingRow.current = {
         validate: () => {
           if (!deferredIntentStillCurrent(before, store.getState(), {
@@ -918,31 +926,47 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
             onChanged();
             return false;
           }
+          if (stillCurrent !== undefined && !stillCurrent()) {
+            onChanged();
+            return false;
+          }
           return true;
         },
-        proceed: () => selectFeatureRef.current(featureId),
+        proceed,
       };
       if (!askBeforeRowSelect?.(featureId, resumeRow, validateRow)) {
         pendingRow.current = null;
-        selectFeature(featureId);
+        proceed();
       }
     },
-    [askBeforeRowSelect, selectFeature, store, getRoot, getTime, resumeRow, validateRow, onRefusal],
+    [askBeforeRowSelect, store, getRoot, getTime, resumeRow, validateRow, onRefusal],
+  );
+
+  const selectRow = useCallback(
+    (featureId: FeatureId): void => selectWithGate(featureId),
+    [selectWithGate],
   );
 
   /** 束のカーソルを `at` に置き、その地物を選び、視点を合わせ、名前欄へ焦点を入れる。 */
   const goToBundleIndex = useCallback(
-    (at: number): void => {
+    (at: number, notice?: string | null): void => {
       const s = store.getState();
       const b = s.ledger.bundle;
       if (b === null) return;
       const member = b.members[at];
       if (member === undefined) return;
-      s.setBundleCursor(at);
-      selectFeature(member.featureId);
-      onFocusNameField?.();
+      selectWithGate(
+        member.featureId,
+        () => {
+          store.getState().setBundleCursor(at);
+          selectFeatureRef.current(member.featureId);
+          if (notice !== undefined) setNotice(notice);
+          onFocusNameField?.();
+        },
+        () => store.getState().ledger.bundle?.members === b.members,
+      );
     },
-    [store, selectFeature, onFocusNameField],
+    [store, selectWithGate, onFocusNameField],
   );
 
   // **閉じた親の下に居る地物を選んだら、親を開いて行を出す**（手直し B2）。
@@ -1080,11 +1104,17 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       setNotice(LEDGER_STRINGS.bundleAllDone);
       return;
     }
-    s.setBundleCursor(first);
     const member = built2.bundle.members[first];
     if (member === undefined) return;
-    selectFeature(member.featureId);
-    onFocusNameField?.();
+    selectWithGate(
+      member.featureId,
+      () => {
+        store.getState().setBundleCursor(first);
+        selectFeatureRef.current(member.featureId);
+        onFocusNameField?.();
+      },
+      () => store.getState().ledger.bundle?.members === built2.bundle.members,
+    );
   }, [
     presetId,
     expressionDraft,
@@ -1092,7 +1122,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     store,
     currentOf,
     memberAvailable,
-    selectFeature,
+    selectWithGate,
     onFocusNameField,
     onRefusal,
     onResult,
@@ -1154,17 +1184,19 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     (delta: number): void => {
       const b = store.getState().ledger.bundle;
       if (b === null) return;
+      let notice: string | null = null;
       if (delta > 0) {
         const unfinished = nextUnfinishedIndex(b, doneIds, b.cursor, memberAvailable);
-        if (unfinished === null) setNotice(LEDGER_STRINGS.bundleAllDone);
-        else if (unfinished <= b.cursor) setNotice(LEDGER_STRINGS.bundleWrapped);
-        else setNotice(null);
-      } else {
-        setNotice(null);
+        if (unfinished === null) notice = LEDGER_STRINGS.bundleAllDone;
+        else if (unfinished <= b.cursor) notice = LEDGER_STRINGS.bundleWrapped;
       }
       const at = stepIndex(b, doneIds, delta, memberAvailable);
-      if (at === null) return;
-      goToBundleIndex(at);
+      if (at === null) {
+        setNotice(notice);
+        return;
+      }
+      // 知らせも選択と一緒に、確認の答えの後へ寄せる（やめたら出さない）。
+      goToBundleIndex(at, notice);
     },
     [store, doneIds, memberAvailable, goToBundleIndex],
   );

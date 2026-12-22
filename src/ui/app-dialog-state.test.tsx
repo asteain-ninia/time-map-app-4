@@ -3480,6 +3480,35 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     stop();
     expect(seen).toEqual([fid('b')]);
   });
+
+  it('B385: 束を作る・束を送る選択も右の欄の確認を通る', async () => {
+    // 名前欄への焦点移動が呼ぶ（jsdom には無い）。
+    Element.prototype.scrollIntoView = () => {};
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await draftName(app);
+    act(() => {
+      fireEvent.change(screen.getByTestId('bundle-expression'), {
+        target: { value: '^(エー|ビー)$' },
+      });
+    });
+    await app.flush();
+    await app.click('bundle-make');
+    // 束はできても、確認の答えまで選択は移らず打ちかけも残る。
+    expect(app.store.getState().ledger.bundle?.members).toHaveLength(2);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    await app.click('draft-discard-keep');
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    // 束の送りも同じ確認を通り、捨てると答えて初めて次の地物へ移る。
+    await app.click('bundle-next');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    await app.click('draft-discard-drop');
+    expect(app.store.getState().activeFeature).toBe(fid('b'));
+  });
 });
 
 
