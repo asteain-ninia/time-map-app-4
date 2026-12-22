@@ -105,6 +105,8 @@ export interface SlideSnapNeighbours {
    * (受け入れ基準6 第4項 / FR-89); absent for a plain outer-ring / line / point vertex.
    */
   readonly containment?: ParentContainment;
+  /** B173: the grabbed ring alone did not supply all these parent constraints. */
+  readonly checkSharedParentSnap?: true;
   /**
    * FR-80 × FR-28/FR-89 (N725-9 集合デルタ拘束): the REST of the rigidly moving set —
    * the primary's committed origin plus one obstacle bundle per COMPANION vertex,
@@ -467,7 +469,23 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
           movingSet === undefined ||
           movingSet.companions.length === 0 ||
           setDeltaAdmitsSnap(movingSet.primaryFrom, snapTarget.position, movingSet.companions);
-        if (admitted) {
+        // B173: an attraction must not pull a shared vertex through the newly considered
+        // parents. Build the moving parent outlines at the SNAP position, not the earlier
+        // raw cursor position, and pass through the same slide rule (also when only one
+        // formerly-missed parent was found on a shared outer/hole edge).
+        let parentAdmits = true;
+        if (admitted && neighbours.checkSharedParentSnap === true) {
+          const atSnap = deps.neighboursAt!(snapTarget.position, live);
+          const checked = constrainSlide({
+            start: live.start,
+            target: snapTarget.position,
+            edges: atSnap.edges,
+            candidates: atSnap.candidates,
+            ...(atSnap.containment === undefined ? {} : { containment: atSnap.containment }),
+          });
+          parentAdmits = checked.position.lon === snapTarget.position.lon && checked.position.lat === snapTarget.position.lat;
+        }
+        if (admitted && parentAdmits) {
           previewOut = snapTarget.position; // rigid: companions ride d_snap, primary welds to it.
         } else {
           snap = null; // constraint wins: the snap cannot carry the set legally, so drop it.

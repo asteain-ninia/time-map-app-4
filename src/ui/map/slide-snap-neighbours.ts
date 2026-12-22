@@ -70,8 +70,8 @@ import type { TimePoint } from '../../domain/time/time-point';
 import type { Feature, LeafFeature } from '../../domain/feature';
 import { FEATURE_KIND } from '../../domain/feature';
 import type { GeoPolygon, GeoRing } from '../../domain/geometry/types';
-import { shortestLonDeltaDeg, LONGITUDE_PERIOD } from '../../domain/geo/index';
-import { RING_KIND, type Ring } from '../../domain/ring';
+import { anchorLonToRef, ringLonExtentCenter, shortestLonDeltaDeg, unwrapRingAnchored, unwrapRingClosed, LONGITUDE_PERIOD } from '../../domain/geo/index';
+import type { Ring } from '../../domain/ring';
 import type { RingId, VertexId } from '../../domain/ids';
 import { getVertex, type VertexStore } from '../../domain/vertex';
 import { quantizeCoordinate } from '../../domain/geometry/quantize';
@@ -393,9 +393,8 @@ function featureSnapCandidates(feature: Feature, store: VertexStore): SnapCandid
 }
 
 /**
- * Build the {@link ParentContainment} for a HOLE / ENCLAVE vertex of the dragged
- * LEAF feature (受け入れ基準6 第4項 / FR-89), or undefined when the dragged vertex
- * is a plain outer-territory / point / line vertex (nothing extra to keep it inside).
+ * Build the {@link ParentContainment} for an already-resolved parent of a HOLE /
+ * ENCLAVE ring (受け入れ基準6 第4項 / FR-89).
  *
  * The rule (mirrors the slide containment semantics): a vertex on a HOLE ring must
  * stay inside the territory the hole is punched into; a vertex on an ENCLAVE
@@ -407,26 +406,13 @@ function featureSnapCandidates(feature: Feature, store: VertexStore): SnapCandid
  */
 function containmentFor(
   feature: LeafFeature,
-  ringId: RingId | undefined,
-  store: VertexStore,
+  parent: Ring,
+  parentRing: GeoRing,
   moving: MovingVertexIds,
   movingPositions: MovingPositions,
   edgeAddPair?: EdgeAddPair,
-): ParentContainment | undefined {
-  if (ringId === undefined) return undefined;
-  const rings = feature.shape.rings;
-  const dragged = rings.find((r) => r.id === ringId);
-  if (dragged === undefined) return undefined;
-  // A dragged OUTER territory ring (no parent) has no containment constraint.
-  if (dragged.kind === RING_KIND.Territory && dragged.parentRingId === undefined) {
-    return undefined;
-  }
-  const parentRingId = dragged.parentRingId;
-  if (parentRingId === undefined) return undefined;
-  const parent = rings.find((r: Ring) => r.id === parentRingId);
-  if (parent === undefined) return undefined;
-  const parentRing = ringCoordinates(parent, store);
-  if (parentRing === undefined || parentRing.length < 3) return undefined;
+): ParentContainment {
+  const parentRingId = parent.id;
   // HB4-2 (診断 H3, the literal 自辺 case): when the PARENT ring itself references a
   // vertex that moves — a hole ring that touches the territory it is punched into, or
   // (FR-80) a companion of the grabbed vertex sitting on the parent ring — the parent
@@ -436,6 +422,10 @@ function containmentFor(
   // committed one and not collapsed onto the primary.
   const parentIds: readonly (readonly VertexId[])[] = [parent.vertexIds];
   let polygon = previewPolygon([parentRing], parentIds, movingPositions);
+  // Use the original parallel ID/coordinate loop for the stationary walls. The
+  // edge-add below inserts one preview point; that shared edge is already removed
+  // by ringEdges, and the indices of all the other edges must stay unchanged.
+  const edges = ringEdges(feature.id, `parent:${parentRingId}`, polygon[0]!, parent.vertexIds, moving, edgeAddPair);
   // B71: 親輪が足す辺の両端を続けて引いているなら、確定では親輪にも同じ頂点が入る。
   // 親の輪郭へ下書きの点を差し込み、その辺は壁から外す（下の ringEdges）。
   if (edgeAddPair !== undefined) {
@@ -454,8 +444,8 @@ function containmentFor(
   // parent already baked to its full-delta shape — so a companion whose committed position is
   // legally inside the committed parent is never FALSELY judged Outside and made to abstain
   // (N725-9 敵対レビュー HIGH「棄権の巻き添え」). `polygon` (full-delta) is kept for the primary's
-  // phase-1 constrainSlide, which does not scan the ray. SEAM (R3): the committed ring is in
-  // its stored ±360° frame; a companion queried on a far branch is a residual (pre-existing).
+  // phase-1 constrainSlide, which does not scan the ray. The calling frame is anchored to
+  // the individual vertex; primary press/committed replicas remain distinct in set-slide.
   const committedRing = parentRing;
   const movingMask = parent.vertexIds.map((vid) => moving.has(vid));
   const regionAtScaledDelta = (offset: { lon: number; lat: number }): GeoPolygon => [
@@ -466,7 +456,7 @@ function containmentFor(
   return {
     featureId: feature.id,
     polygon,
-    edges: ringEdges(feature.id, `parent:${parentRingId}`, polygon[0]!, parent.vertexIds, moving, edgeAddPair),
+    edges,
     regionAtScaledDelta,
   };
 }
@@ -502,12 +492,29 @@ interface NearTerminal {
   readonly ownedVertexIds: ReadonlySet<string>;
 }
 
+interface ContainedRingOwner {
+  readonly feature: LeafFeature;
+  readonly ring: Ring;
+  readonly parent: Ring;
+}
+
+interface ParentGeometry {
+  readonly raw: GeoRing;
+  readonly continuous: GeoRing;
+  readonly center: number;
+  readonly otherTurns: Map<number, GeoRing>;
+}
+
 /** The (root, time)-derived part of the query that is stable across a drag's frames. */
 interface NeighboursBuild {
   readonly store: VertexStore;
   readonly features: readonly Feature[];
   readonly index: SpatialIndex<NearTerminal>;
   readonly entries: readonly IndexEntry<NearTerminal>[];
+  /** B173: parent-ring constraints by vertex identity, not the grabbed feature or local search radius. */
+  readonly containedRings: ReadonlyMap<VertexId, readonly ContainedRingOwner[]>;
+  /** Lazily derived committed parent loops; exactly the same (root,time) lifetime. */
+  readonly parentGeometry: Map<LeafFeature, Map<RingId, ParentGeometry | undefined>>;
 }
 
 /**
@@ -521,8 +528,22 @@ function buildNeighbours(root: DomainProject, time: TimePoint): NeighboursBuild 
   const features = featuresAt(root, time);
   const index = new SpatialIndex<NearTerminal>();
   const entries: IndexEntry<NearTerminal>[] = [];
+  const containedRings = new Map<VertexId, ContainedRingOwner[]>();
   for (const f of features) {
     if (f.kind !== FEATURE_KIND.Leaf) continue;
+    let ringById: Map<RingId, Ring> | undefined;
+    for (const ring of f.shape.rings) {
+      if (ring.parentRingId === undefined) continue;
+      ringById ??= new Map(f.shape.rings.map((r) => [r.id, r]));
+      const parent = ringById.get(ring.parentRingId);
+      if (parent === undefined) continue;
+      const owner = { feature: f, ring, parent };
+      for (const vid of new Set(ring.vertexIds)) {
+        const list = containedRings.get(vid);
+        if (list === undefined) containedRings.set(vid, [owner]);
+        else list.push(owner);
+      }
+    }
     const geometry = resolveTerminalGeometry(f, store);
     if (geometry === undefined) continue;
     const { polygons, vertexIds, ownedVertexIds } = geometry;
@@ -533,7 +554,7 @@ function buildNeighbours(root: DomainProject, time: TimePoint): NeighboursBuild 
     entries.push({ ref: near, minX: box.minX, minY: box.minY, maxX: box.maxX, maxY: box.maxY });
   }
   if (entries.length > 0) index.bulkLoad(entries);
-  return { store, features, index, entries };
+  return { store, features, index, entries, containedRings, parentGeometry: new Map() };
 }
 
 /**
@@ -716,28 +737,6 @@ function translatePolygon(polygon: GeoPolygon, dx: number): GeoPolygon {
 }
 
 /**
- * `vertexId → owning ring id` for the dragged leaf, so a COMPANION's FR-89 parent region
- * can be resolved in O(1) per frame. Memoized on the (immutable) feature object: the
- * committed feature record is a value object that only changes when the domain root does,
- * which is also when {@link createNeighboursBuildMemo} rebuilds. `ringIdForLeafVertex`
- * (edit-session-snapshot) walks every ring per call and must NOT be used per frame.
- */
-const ringIdByVertexMemo = new WeakMap<LeafFeature, ReadonlyMap<string, RingId>>();
-
-function ringIdByVertex(feature: LeafFeature): ReadonlyMap<string, RingId> {
-  const cached = ringIdByVertexMemo.get(feature);
-  if (cached !== undefined) return cached;
-  const built = new Map<string, RingId>();
-  for (const ring of feature.shape.rings) {
-    for (const vid of ring.vertexIds) {
-      if (!built.has(vid as unknown as string)) built.set(vid as unknown as string, ring.id);
-    }
-  }
-  ringIdByVertexMemo.set(feature, built);
-  return built;
-}
-
-/**
  * Create the per-frame {@link SlideSnapNeighbours} query for the live edit session.
  * Returns a `neighboursAt(preview, session)` the adapter calls each move when a
  * single vertex is being dragged.
@@ -772,7 +771,7 @@ export function createNeighboursQuery(
     const root = ctx.getRoot();
     const time = ctx.getTime();
     const build = memo(root, time);
-    const { store, features, index, entries } = build;
+    const { store, features, index, entries, containedRings, parentGeometry } = build;
     const draggedFeatureId = session.target.featureId;
 
     // The dragged feature itself (for the hole/enclave containment constraint).
@@ -997,19 +996,76 @@ export function createNeighboursQuery(
       return movingPositionsCache;
     };
 
+    // B173: all rings that will actually move with this vertex (shared by ID). Their own
+    // parents need not be near the *target* of the drag; the local obstacle index cannot
+    // answer this ownership question. Keep the grabbed ring first, then each distinct
+    // parent, including a hole on the same feature when the grabbed ring is an outer ring.
+    let byParent: Map<ParentGeometry, Map<number, ParentContainment>> | undefined;
+    const containmentForOwner = ({ feature, parent }: ContainedRingOwner, ref: number): ParentContainment | undefined => {
+      let cached = parentGeometry.get(feature);
+      if (cached === undefined) { cached = new Map(); parentGeometry.set(feature, cached); }
+      if (!cached.has(parent.id)) {
+        const raw = ringCoordinates(parent, store);
+        if (raw === undefined || raw.length < 3) cached.set(parent.id, undefined);
+        else {
+          // U05 supplies the closed continuous ring once per committed root/time.
+          const continuous = unwrapRingClosed(raw);
+          cached.set(parent.id, { raw, continuous, center: ringLonExtentCenter(continuous), otherTurns: new Map() });
+        }
+      }
+      const geometry = cached.get(parent.id);
+      if (geometry === undefined) return undefined;
+      const turn = Math.round((anchorLonToRef(geometry.center, ref) - geometry.center) / LONGITUDE_PERIOD);
+      byParent ??= new Map();
+      let frame = byParent.get(geometry);
+      if (frame === undefined) { frame = new Map(); byParent.set(geometry, frame); }
+      let region = frame.get(turn);
+      if (region === undefined) {
+        // Preserve the raw coordinate representatives on the selected branch via U05.
+        // At most two non-base turns survive between frames; never accumulate a history
+        // of a cursor moving across many world replicas.
+        let loop = turn === 0 ? geometry.continuous : geometry.otherTurns.get(turn);
+        if (loop === undefined) {
+          loop = unwrapRingAnchored(geometry.raw, ref);
+          if (geometry.otherTurns.size >= 2) {
+            const oldest = geometry.otherTurns.keys().next();
+            if (!oldest.done) geometry.otherTurns.delete(oldest.value);
+          }
+          geometry.otherTurns.set(turn, loop);
+        }
+        region = containmentFor(feature, parent, loop, movingVertexIds, movingPositions(), edgeAddPair);
+        frame.set(turn, region);
+      }
+      return region;
+    };
+    const combinedContainment = (owners: readonly ContainedRingOwner[], ref: number): ParentContainment | undefined => {
+      if (owners.length === 0) return undefined;
+      if (owners.length === 1) return containmentForOwner(owners[0]!, ref);
+      const regions = new Set<ParentContainment>();
+      for (const owner of owners) {
+        const region = containmentForOwner(owner, ref);
+        if (region !== undefined) regions.add(region);
+      }
+      const [first, ...additional] = regions;
+      return first === undefined || additional.length === 0 ? first : { ...first, additional };
+    };
+    const noOwners: readonly ContainedRingOwner[] = [];
+    const parentOwnersOf = (id: VertexId): readonly ContainedRingOwner[] => containedRings.get(id) ?? noOwners;
     let containment: ParentContainment | undefined;
-    // `ringId === undefined` (point / line / feature-move) can never produce a
-    // containment — checking it here as well keeps the per-frame `movingPositionsFor`
-    // allocation off the common non-leaf path (containmentFor's own guard is unchanged).
-    if (ringId !== undefined && draggedLeaf !== undefined) {
-      containment = containmentFor(
-        draggedLeaf,
-        ringId,
-        store,
-        movingVertexIds,
-        movingPositions(),
-        edgeAddPair,
-      );
+    let checkSharedParentSnap = false;
+    if (draggedLeaf !== undefined && session.draggedVertexId !== undefined) {
+      // A reserved vertex does not belong to any committed ring yet. Only rings pulling
+      // the EXACT shared edge will receive it at release (B71), not coincident geometry.
+      let owners = edgeAddPair === undefined ? parentOwnersOf(session.draggedVertexId) :
+        parentOwnersOf(edgeAddPair.startVertexId).filter(({ ring }) =>
+          ring.vertexIds.some((id, i) => isEdgeAddSharedEdge(id, ring.vertexIds[(i + 1) % ring.vertexIds.length], edgeAddPair)),
+        );
+      const grabbed = owners.findIndex((owner) => owner.feature === draggedLeaf && owner.ring.id === ringId);
+      const grabbedOwner = owners[grabbed];
+      if (grabbed > 0) owners = [owners[grabbed]!, ...owners.slice(0, grabbed), ...owners.slice(grabbed + 1)];
+      containment = combinedContainment(owners, session.start.lon);
+      checkSharedParentSnap = containment !== undefined && (containment.additional !== undefined || grabbedOwner === undefined ||
+        containment !== containmentForOwner(grabbedOwner, session.start.lon));
     }
 
     // N725-9: the COMPANION obstacle bundles (FR-80 × FR-28/FR-89). Built only for a
@@ -1112,23 +1168,8 @@ export function createNeighboursQuery(
           if (h > maxPieceHeight) maxPieceHeight = h;
         }
 
-        const containmentByRing = new Map<string, ParentContainment | undefined>();
-        const containmentOf = (vertexId: string): ParentContainment | undefined => {
-          if (draggedLeaf === undefined) return undefined;
-          const rid = ringIdByVertex(draggedLeaf).get(vertexId);
-          if (rid === undefined) return undefined;
-          const key = rid as unknown as string;
-          if (containmentByRing.has(key)) return containmentByRing.get(key);
-          const built = containmentFor(
-            draggedLeaf,
-            rid,
-            store,
-            movingVertexIds,
-            movingPositions(),
-          );
-          containmentByRing.set(key, built);
-          return built;
-        };
+        const containmentOf = (vertexId: string, ref: number): ParentContainment | undefined =>
+          combinedContainment(parentOwnersOf(vertexId as VertexId), ref);
 
         const companions: MovingVertexConstraint[] = movers.map((mover, i) => {
           const box = perVertexBoxes[i]!;
@@ -1189,7 +1230,7 @@ export function createNeighboursQuery(
               }
             }
           }
-          const own = containmentOf(mover.id);
+          const own = containmentOf(mover.id, mover.from.lon);
           return own === undefined
             ? { vertexId: mover.id, from: mover.from, edges: cEdges, candidates: cCandidates }
             : {
@@ -1210,6 +1251,7 @@ export function createNeighboursQuery(
       candidates,
       snapCandidates,
       ...(containment !== undefined ? { containment } : {}),
+      ...(checkSharedParentSnap ? { checkSharedParentSnap: true as const } : {}),
       ...(movingSet !== undefined ? { movingSet } : {}),
     };
   };
