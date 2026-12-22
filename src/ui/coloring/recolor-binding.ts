@@ -174,6 +174,20 @@ function hasAutoColorTargetAt(root: DomainRoot, time: TimePoint): boolean {
  * palette-change commit makes `postRoot` carry a target, so it is not skipped; only
  * an all-manual project (every DERLE feature autoColorEnabled=false) is skipped.
  */
+/** 末端 id の集合が前後で違うか（違えば隣り合いの節点列が必ず違う）。 */
+function leafIdSetsDiffer(
+  a: readonly Feature[],
+  b: readonly Feature[],
+): boolean {
+  const idsA = new Set<FeatureId>();
+  for (const f of a) if (f.kind === FEATURE_KIND.Leaf) idsA.add(f.id);
+  const idsB = new Set<FeatureId>();
+  for (const f of b) if (f.kind === FEATURE_KIND.Leaf) idsB.add(f.id);
+  if (idsA.size !== idsB.size) return true;
+  for (const id of idsA) if (!idsB.has(id)) return true;
+  return false;
+}
+
 export function maybeComposeAutoRecolor(
   command: Command<DomainRoot>,
   baseline: DomainRoot,
@@ -187,10 +201,15 @@ export function maybeComposeAutoRecolor(
   const currentFeatures = featuresAt(postRoot, time);
   const current = buildAdjacencyFromLeaves(currentFeatures);
   const transition: AdjacencyTransition = {
-    // B177: 隣り合いの入力が等しい確定（名前・座標・パレット等）は前を組み直さない。
+    // B177: 前グラフは要るときだけ組む。入力が等しい確定（名前・座標・パレット等）は
+    // 後グラフを使い回し、末端の集合が変わる確定（削除・追加・分割・結合）は
+    // グラフが違うことが分かっているので組まず、それ以外は遅延して
+    // パレット・対象集合の変化で発火が先に確定すれば組まずに済む。
     previous: adjacencyInputsEqual(previousFeatures, currentFeatures)
       ? current
-      : buildAdjacencyFromLeaves(previousFeatures),
+      : leafIdSetsDiffer(previousFeatures, currentFeatures)
+        ? null
+        : () => buildAdjacencyFromLeaves(previousFeatures),
     current,
   };
   const palettes: PaletteTransition = {

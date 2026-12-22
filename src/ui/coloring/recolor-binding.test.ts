@@ -350,6 +350,39 @@ describe('maybeComposeAutoRecolor — short-circuit + trigger (教訓 5.6 / perf
   });
 });
 
+describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
+  it('末端の集合が変わる確定（削除）では前グラフを組まない', () => {
+    const baseline = rootWith([
+      historyAt(leafFeature('A', ['a1', 'a2', 'a3'], color(true, '#000000')), ['a1', 'a2', 'a3']),
+      historyAt(leafFeature('B', ['b1', 'b2', 'b3'], color(true, '#000000')), ['b1', 'b2', 'b3']),
+    ]);
+    const postRoot = rootWith([
+      historyAt(leafFeature('A', ['a1', 'a2', 'a3'], color(true, '#000000')), ['a1', 'a2', 'a3']),
+    ]);
+    const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
+    try {
+      const cmd = maybeComposeAutoRecolor(swapCommand(baseline, postRoot), baseline, T);
+      expect(spy).toHaveBeenCalledTimes(1); // 後グラフだけ
+      expect(isCompositeCommand(cmd)).toBe(true); // 節点が減れば発火は従来どおり
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('パレット変更で発火が確定する確定では、辺が変わっても前グラフを組まない', () => {
+    const { baseline, finalState } = adjacencyChangeRoots(true, true);
+    const withPalette = { ...finalState, uiSettings: uiSettingsWith('ocean', ['#111111', '#222222']) };
+    const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
+    try {
+      const cmd = maybeComposeAutoRecolor(swapCommand(baseline, withPalette), baseline, T);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(isCompositeCommand(cmd)).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe('maybeComposeAutoRecolor — FR-100 type changes fire (Codex HIGH #2)', () => {
   const VIDS = ['a1', 'a2', 'a3'];
 

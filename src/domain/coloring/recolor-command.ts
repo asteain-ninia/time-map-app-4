@@ -32,7 +32,7 @@ import {
 import { createCommandResult, type CommandResult } from '../command/result';
 import type { ColorInfo } from '../attributes';
 import { applyAutoColors } from './style-permission';
-import { asFeatureId, idToString, type DomainId, type FeatureId } from '../ids';
+import { asFeatureId, type DomainId, type FeatureId } from '../ids';
 
 import { type AdjacencyGraph, neighborsOf } from './adjacency';
 import { computeColorPlan } from './auto-color';
@@ -69,9 +69,17 @@ export interface FeatureColorWrite {
   readonly color: ColorInfo;
 }
 
-/** The before/after adjacency snapshots the recolor decision turns on (教訓 5.6). */
+/**
+ * The before/after adjacency snapshots the recolor decision turns on (教訓 5.6).
+ *
+ * `previous` は遅延できる（B177）: 前グラフが要るのは「ほかの入力（対象集合・
+ * パレット）が等しく、グラフ自体が等しいか・手動の隣の色が変わったか」を見る
+ * ときだけなので、関数で渡せば発火が先に確定する確定では組まずに済む。
+ * `null` は「グラフが違うことが既に分かっている」（節点の集合が変わった等）
+ * という意味で、発火側に倒す。
+ */
 export interface AdjacencyTransition {
-  readonly previous: AdjacencyGraph;
+  readonly previous: AdjacencyGraph | (() => AdjacencyGraph) | null;
   readonly current: AdjacencyGraph;
 }
 
@@ -188,64 +196,84 @@ function planColorChanges<S>(
 }
 
 /**
- * The comparable signature of everything the recolor RESULT depends on at a state
- * (教訓 5.6, extended beyond adjacency): the adjacency graph, the auto-color TARGET
- * SET, the PALETTE, and the FIXED fills of the manual features that neighbour a
- * target. Two states with equal signatures would recolor identically, so no
- * recolor is needed between them; any difference means the recolor OUTCOME could
- * change and must be re-run.
+ * 塗り直しの発火判定の部品（教訓 5.6）。結果が依存するのは、隣り合いのグラフ、
+ * 自動配色の対象集合、パレット、対象に隣接する手動面の固定色の 4 つで、どれか
+ * 1 つでも違えば結果が変わりうるので塗り直す。逆に全部等しければ塗り直さない
+ * （時刻移動・頂点の座標移動で塗り直さない。教訓 5.25）。
  *
- * This is the fix for the adjacency-only short-circuit missing FR-100 type changes:
- *   - a feature toggled auto-color OFF→ON changes the TARGET SET (geometry — hence
- *     adjacency — is unchanged), so "即再配色" (FR-100) now fires;
- *   - a palette change while ON changes the PALETTE, so all auto colours re-resolve;
- *   - a manual neighbour's colour edit changes the pinned FILLS, re-checking the
- *     auto/manual avoidance.
- * It deliberately does NOT include the auto features' OWN current colours, so a
- * time-move / plain vertex move (adjacency, targets, palette, pins all equal) still
- * produces the SAME signature and does NOT recolor (教訓 5.25 範囲を広げない).
+ * B177: 署名文字列を前後で作って比べる代わりに部品ごとに安い順に比べ、発火が
+ * 確定した時点で前グラフ（遅延されていれば構築そのもの）を省く。
  */
-function recolorSignature<S>(
+function targetSetOf<S>(port: FeatureColorPort<S>, state: S): ReadonlySet<FeatureId> {
+  const targets = new Set<FeatureId>();
+  for (const [id, on] of port.autoColorEnabledById(state)) if (on) targets.add(id);
+  return targets;
+}
+
+function sameIdSet(a: ReadonlySet<FeatureId>, b: ReadonlySet<FeatureId>): boolean {
+  if (a.size !== b.size) return false;
+  for (const id of a) if (!b.has(id)) return false;
+  return true;
+}
+
+/** 対象に隣接する手動面の固定色（対象から遠い手動面の色替えでは発火させない）。 */
+function pinnedFillsOf<S>(
   graph: AdjacencyGraph,
-  palette: Palette,
+  targets: ReadonlySet<FeatureId>,
   port: FeatureColorPort<S>,
   state: S,
-): string {
-  const enabled = port.autoColorEnabledById(state);
-  const targetSet = new Set<FeatureId>();
-  for (const [id, on] of enabled) if (on) targetSet.add(id);
-  const targets: string[] = [];
-  for (const id of targetSet) targets.push(idToString(id));
-  targets.sort();
-
-  // Only a manual node that BORDERS a target constrains the coloring, so only such
-  // a node's fill belongs in the trigger (a far-away manual recolor must not fire).
-  const pinned: string[] = [];
+): ReadonlyMap<FeatureId, string> {
+  const pinned = new Map<FeatureId, string>();
   for (const id of graph.nodes) {
-    if (targetSet.has(id)) continue;
+    if (targets.has(id)) continue;
     let bordersTarget = false;
     for (const neighbor of neighborsOf(graph, id)) {
-      if (targetSet.has(neighbor)) {
+      if (targets.has(neighbor)) {
         bordersTarget = true;
         break;
       }
     }
     if (!bordersTarget) continue;
     const info = port.colorOf(state, id);
-    if (info !== null) pinned.push(JSON.stringify([idToString(id), info.fillColor]));
+    if (info !== null) pinned.set(id, info.fillColor);
   }
-  pinned.sort();
+  return pinned;
+}
 
-  // 区切りは改行で、部品はどれも改行を含まない（JSON は改行を逃がす。隣り合いの
-  // 署名も JSON）。id / theme / 色に区切りの字があっても別の署名に化けない。
-  // 全体を JSON で包むと、大きな隣り合いの署名をもう一度逃がし直す費用が乗る（B177）。
-  return [
-    graph.signature,
-    JSON.stringify(targets),
-    JSON.stringify(palette.theme),
-    JSON.stringify(palette.baseColors),
-    JSON.stringify(pinned),
-  ].join('\n');
+function samePinned(
+  a: ReadonlyMap<FeatureId, string>,
+  b: ReadonlyMap<FeatureId, string>,
+): boolean {
+  if (a.size !== b.size) return false;
+  for (const [id, fill] of a) if (b.get(id) !== fill) return false;
+  return true;
+}
+
+/** 塗り直しの入力のどれかが前後で変わったか（変われば発火）。 */
+function recolorInputChanged<S>(
+  transition: AdjacencyTransition,
+  palettes: PaletteTransition,
+  port: FeatureColorPort<S>,
+  baseline: S,
+  afterStructure: S,
+): boolean {
+  // パレット・対象集合は前グラフなしで比べられる。違えば発火確定（B177）。
+  if (!samePalette(palettes.previous, palettes.current)) return true;
+  const beforeTargets = targetSetOf(port, baseline);
+  const afterTargets = targetSetOf(port, afterStructure);
+  if (!sameIdSet(beforeTargets, afterTargets)) return true;
+  // 節点の集合が変わった等、グラフが違うと既に分かっている形。
+  if (transition.previous === null) return true;
+  const previous =
+    typeof transition.previous === 'function' ? transition.previous() : transition.previous;
+  if (previous !== transition.current && previous.signature !== transition.current.signature) {
+    return true;
+  }
+  // グラフが等しいので、残りは手動の隣の固定色だけ（前後とも同じグラフで列挙できる）。
+  return !samePinned(
+    pinnedFillsOf(previous, beforeTargets, port, baseline),
+    pinnedFillsOf(transition.current, afterTargets, port, afterStructure),
+  );
 }
 
 /**
@@ -284,9 +312,7 @@ export function composeWithRecolor<S>(
   // structural command is pure so executing it once to inspect is safe.
   const afterStructure = structural.execute(baseline).state;
 
-  const before = recolorSignature(transition.previous, palettes.previous, port, baseline);
-  const after = recolorSignature(transition.current, palettes.current, port, afterStructure);
-  if (before === after) {
+  if (!recolorInputChanged(transition, palettes, port, baseline, afterStructure)) {
     // No recolor input changed → no recolor → no extra undo unit (教訓 5.6 / 5.25).
     return structural;
   }
