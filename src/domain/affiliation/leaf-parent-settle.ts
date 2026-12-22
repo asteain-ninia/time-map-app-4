@@ -134,23 +134,20 @@ function leafWithChildrenIntervals(
 }
 
 /**
- * 候補の上位領域ごとに、**それを指す記録が直轄領だけで、ほかの下位領域が居ない区間**（B379）。
+ * 候補の上位領域ごとに、**それを指す記録が直轄領だけで、直轄領が 2 つ以上居る区間**（B379）。
  * 作り替えの使い回し候補が編集後の記録で外れると、既存の直轄領を普通の子として数え、新しい直轄領を
- * 採番して「直轄領だけを束ねる集約地物」を作ってしまう。作り替えの後にこの区間が新しくできた
- * 区間（`fresh`）と重なれば、仮決定 31 どおり編集を断る。
+ * 採番して「直轄領だけを束ねる集約地物」を作ってしまう。直轄領は上位領域ごとに 1 つに保つ裁定
+ * （2026-11-03）があるので、2 つ以上居る年をこの編集で新しく作る形は断る。直轄領 1 つだけを
+ * 束ねる集約地物を上位領域側の入口で作る形を許すかどうかは所有者の判断待ち（現状.md B252 の
+ * 残り）なので、ここでは数えない。
  */
-function directDomainOnlyIntervals(
+function twoDirectDomainsOnlyIntervals(
   histories: readonly FeatureHistory[],
   candidates: ReadonlySet<FeatureId>,
   calendar: Calendar,
 ): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
-  const directOf = new Map<FeatureId, TimeInterval[]>();
+  const directOf = new Map<FeatureId, { readonly id: FeatureId; readonly iv: TimeInterval }[]>();
   const otherOf = new Map<FeatureId, TimeInterval[]>();
-  const push = (map: Map<FeatureId, TimeInterval[]>, id: FeatureId, iv: TimeInterval): void => {
-    const list = map.get(id);
-    if (list === undefined) map.set(id, [iv]);
-    else list.push(iv);
-  };
   for (const h of histories) {
     const entries = h.series.entries;
     entries.forEach((entry, i) => {
@@ -159,13 +156,47 @@ function directDomainOnlyIntervals(
       const iv: TimeInterval = { start: entry.start, end };
       for (const f of entry.anchor.snapshot.features) {
         if (f.parentId === undefined || f.parentId === f.id || !candidates.has(f.parentId)) continue;
-        push(isDirectDomainLeaf(f) ? directOf : otherOf, f.parentId, iv);
+        if (isDirectDomainLeaf(f)) {
+          const list = directOf.get(f.parentId);
+          if (list === undefined) directOf.set(f.parentId, [{ id: f.id, iv }]);
+          else list.push({ id: f.id, iv });
+        } else {
+          const list = otherOf.get(f.parentId);
+          if (list === undefined) otherOf.set(f.parentId, [iv]);
+          else list.push(iv);
+        }
       }
     });
   }
   const out = new Map<FeatureId, readonly TimeInterval[]>();
   for (const [id, direct] of directOf) {
-    const only = subtractIntervals(mergeIntervals(direct, calendar), mergeIntervals(otherOf.get(id) ?? [], calendar), calendar);
+    // 区間の端で区切った小さい区間ごとに、居る直轄領の id の数を数える。
+    const boundaries: TimePoint[] = [];
+    for (const { iv } of direct) {
+      boundaries.push(iv.start);
+      if (iv.end !== null) boundaries.push(iv.end);
+    }
+    boundaries.sort((a, b) => compare(a, b, calendar));
+    const twoOrMore: TimeInterval[] = [];
+    for (let i = 0; i < boundaries.length; i += 1) {
+      const start = boundaries[i]!;
+      if (i > 0 && compare(boundaries[i - 1]!, start, calendar) === 0) continue;
+      const present = new Set<FeatureId>();
+      for (const { id: ddId, iv } of direct) {
+        if (compare(iv.start, start, calendar) <= 0 && (iv.end === null || compare(start, iv.end, calendar) < 0)) {
+          present.add(ddId);
+        }
+      }
+      if (present.size >= 2) {
+        const next = boundaries.find((b, j) => j > i && compare(start, b, calendar) < 0);
+        twoOrMore.push({ start, end: next ?? null });
+      }
+    }
+    const only = subtractIntervals(
+      mergeIntervals(twoOrMore, calendar),
+      mergeIntervals(otherOf.get(id) ?? [], calendar),
+      calendar,
+    );
     if (only.length > 0) out.set(id, only);
   }
   return out;
@@ -323,11 +354,13 @@ export function settleLeafParentsAfterIntervalEdit(
     if (at !== undefined) return { ok: false, reason: { code: 'startChangesNothing', at } };
   }
 
-  // 作り替えても残る（上位領域を指すのが直轄領だけ）なら断る。作り替えで集約地物になっても、
-  // 指すのが直轄領だけの年が新しくできていれば同じく断る（B379）。
-  const directOnly = directDomainOnlyIntervals(histories, candidates, calendar);
+  // この編集で新しくできた「下位領域を持つ末端地物」の区間（`fresh`）で、作り替えの後に
+  // 直轄領だけが 2 つ以上居る年ができていれば断る（B379。直轄領を 1 つに保つ裁定）。
+  // 直轄領 1 つだけを束ねる集約地物になる形は、入口によって断ったり作ったりする現行の扱いの
+  // まま（所有者の判断待ち。現状.md B252 の残り）。
+  const twoDirectOnly = twoDirectDomainsOnlyIntervals(histories, candidates, calendar);
   for (const [parentId, within] of fresh) {
-    const bad = intersectIntervals(within, directOnly.get(parentId) ?? [], calendar);
+    const bad = intersectIntervals(within, twoDirectOnly.get(parentId) ?? [], calendar);
     if (bad.length === 0) continue;
     const at = bad[0]!.start;
     const record = featureRecordAtIn(histories, parentId, at, calendar);

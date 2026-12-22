@@ -494,37 +494,48 @@ describe('分ける — 後ろの錨へ付け替えを引き継ぐとき、そ�
       [10, 0],
       [15, -5],
     ]);
+    // 1000 年は s1 が (11,0) へ動くので旧 id のままだが、新しい片の (10,0) が辺 (6,0)–(11,0) の途中に
+    // 乗るので、その頂点も L の輪に入る（B278 の残り）。
     expect(coordsAt(after, 'L', 1000)).toEqual([
       [-5, -5],
       [-1, 0],
       [6, 0],
+      [10, 0],
       [11, 0],
       [15, -5],
     ]);
-    // 500・700 年の L は新しい片と同じ id で (10,0) を引く（共有が続く）。1000 年は動いたので旧 id のまま。
+    // 500・700 年の L は新しい片と同じ id で (10,0) を引く。1000 年には旧 id が (11,0) へ動くが、
+    // 新しい片の角 (10,0) も L の辺の途中に乗るので、同じ新しい id を引く（B278 の残り）。
     const piece = after.histories.find((h) => !['A', 'L'].includes(String(h.featureId)))!;
     const pieceIds = ringIdsAt(after, String(piece.featureId), 500);
-    const newS1 = pieceIds.find((id) => !['a0', 's1', 's2', 'a3'].includes(id) && ringIdsAt(after, 'L', 500).includes(id));
+    const cornerIndex = coordsAt(after, String(piece.featureId), 500).findIndex(([lon, lat]) => lon === 10 && lat === 0);
+    const newS1 = pieceIds[cornerIndex];
     expect(newS1).toBeDefined();
-    expect(ringIdsAt(after, 'L', 700)).toContain(newS1!);
-    expect(ringIdsAt(after, 'L', 1000)).toContain('s1');
+    expect(newS1).not.toBe('s1');
+    expect(ringIdsAt(after, 'L', 500)).toContain(newS1);
+    expect(ringIdsAt(after, 'L', 700)[3]).toBe(newS1);
+    expect(ringIdsAt(after, 'L', 1000).slice(3, 5)).toEqual([newS1, 's1']);
     // 継承先の後ろの錨も同じ id を引く（B278。L との共有も切れない）。
     // 700 年の L の (10,0) は新しい片と同じ id。
     const s1At700 = ringIdsAt(after, 'L', 700)[3]!;
     expect(pieceIds).toContain(s1At700);
     expect(ringIdsAt(after, 'A', 700)).toContain(s1At700);
     expect(ringIdsAt(after, 'A', 1000)).toContain('s1');
+    expect(ringIdsAt(after, 'A', 1000)).toContain(newS1);
+    expect(historyOf(after, 'L').series.entries.map((e) => e.start.year)).toEqual([0, 700, 1000]);
     // a0 は継承先だけが引く頂点なので、どの年も元の id のまま（1 つの角が年で呼び名を変えない。B278 の審査の指摘 1）。
     expect(ringIdsAt(after, 'L', 700)[1]).toBe(ringIdsAt(after, 'L', 500)[1]);
     expect(ringIdsAt(after, 'L', 1000)[1]).toBe(ringIdsAt(after, 'L', 500)[1]);
     expect(ringIdsAt(after, 'A', 1000)).toContain(ringIdsAt(after, 'L', 500)[1]);
-    // 新しくできた地物の終わり（1200 年）から先も、L は記録どおりの古い id に戻さない（戻すと、その前に L の角へ
-    // 吸着した面と終わりの年から別れる。B278 の審査の指摘 2）。座標は記録どおり。
+    // 元の地物 A の終わり（1200 年）から先も、新しくできた地物は続く（B77）。L はその角の共有を保ち、
+    // 動いた旧頂点の座標も記録どおり（B278 の審査の指摘 2）。
+    expect(ringIdsAt(after, String(piece.featureId), 1300)).toContain(newS1);
     expect(ringIdsAt(after, 'L', 1300)).toEqual(ringIdsAt(after, 'L', 1000));
     expect(coordsAt(after, 'L', 1300)).toEqual([
       [-5, -5],
       [-1, 0],
       [6, 0],
+      [10, 0],
       [11, 0],
       [15, -5],
     ]);

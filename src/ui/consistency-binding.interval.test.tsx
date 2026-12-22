@@ -1049,14 +1049,14 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
     // 材料は、末端地物の B が直轄領に指される形（開くときの検査が修復を聞く）。座標の食い違いは無い。
     expect(loadIssues(root)).not.toContain(INCONSISTENCY.VertexCoordinateDivergence);
     const intent = buildSetEndIntent(asFeatureId('B'), anchorOf('B', 2250), timePointYear(3000));
-    // 確定した形を開くと、2250 年の食い違いを言う。
-    expect(
-      checkConsistency(builtOnly(root, intent), calendar).inconsistencies
-        .filter((i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence)
-        .map((i) => i.atTime?.year),
-    ).toEqual([2250]);
-    const { result } = started(root, intent);
-    expect(result.status === PROCESS_STATUS.Rejected ? intervalRejectionText(result, intent.op) : result.status).toContain('2250年');
+    // 終わりを延ばすと、存在しなかった直轄領 T0・T1 が 2500 年から 2 つとも存在するようになる。
+    // 直轄領を 1 つに保つ裁定に反するので、組み立ての段階で年と上位領域の名前を言って断る（B379）。
+    // 食い違いの有無に頼らないので、座標が合っている形でも同じく断る。
+    const begun = bindingOf(root).start(intent);
+    expect(begun.ok).toBe(false);
+    if (begun.ok) return;
+    expect(begun.reason.code).toBe('parentLeafWithChildren');
+    expect(intervalRejectionMessage(begun.reason)).toContain('2500年');
   });
 
   it('存在しない直轄領を終わったことにして、印の無い面として古い座標が現れるなら、現れる年を言って断る（B410 の残り）', () => {
