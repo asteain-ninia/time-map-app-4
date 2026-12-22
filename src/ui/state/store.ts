@@ -185,7 +185,9 @@ export type TimeChangeGate = (
 ) => boolean;
 
 /** 破棄を承認したときだけ、捨てた内容を続きへ渡せる。 */
-export type DraftContinuation = (discardedDraft?: string) => void;
+/** 承認だけを先に取る入口は、後の確認まで描きかけを保持する。
+ * approvedDiscard はその描きかけの同一性を確認した呼び手が、最終確定時だけ一度呼ぶ。 */
+export type DraftContinuation = (discardedDraft?: string, approvedDiscard?: () => void) => void;
 
 /**
  * 操作の前に、道具の打ちかけを聞く関門。真を返すと `proceed` を預かる（［捨てる］で呼び、［続ける］

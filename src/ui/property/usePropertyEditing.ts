@@ -295,7 +295,11 @@ export function usePropertyEditDispatch({
           // 別の地物への移動が確定して初めて、元の作図道具を外す。
           if (closeDrawingTool && live.activeTool === activeTool) live.setActiveTool(null);
           live.setActiveFeature(featureId);
+          const root = store.getState().domain;
           createAnchorHere(featureId, toYearPoint(at));
+          // 時間軸の入口は年移動の添え書きが保持する。ほかの入口は確定の文に続ける。
+          if (move === undefined && discardedDraft !== undefined && discardedDraft !== '' &&
+              store.getState().domain !== root) statusMessageStore.noticeAfter(discardedDraft);
         };
         if (move === undefined) commit();
         else setPendingAnchorMove(() => () => {

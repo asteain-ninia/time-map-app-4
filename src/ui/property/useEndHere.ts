@@ -61,7 +61,7 @@ export interface EndHereDeps {
 }
 
 export interface EndHereHost {
-  readonly commitEndHere: (featureId: FeatureId, at: TimePoint, name: string) => void;
+  readonly commitEndHere: (featureId: FeatureId, at: TimePoint, name: string, discardedDraft?: string) => void;
   readonly anchorStartEditStore: AnchorStartEditStore;
   readonly requestRailAnchorStartEdit: (entry: AnchorEntry) => void;
   readonly pendingRailAnchorDelete: {
@@ -108,7 +108,7 @@ export function useEndHere({
    * `at` は **押した瞬間の年**（板が出ているあいだに年が動くことは無いが、控えた値で打つ）。
    */
   const commitEndHere = useCallback(
-    (featureId: FeatureId, at: TimePoint, name: string): void => {
+    (featureId: FeatureId, at: TimePoint, name: string, discardedDraft?: string): void => {
       const s = store.getState();
       // いまの年に効いている、この地物自身の錨。押す前の板（`planEnding`）と同じ `resolveAt` で引く
       // （教訓 §5.44）。下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、終わりはこの地物の
@@ -155,9 +155,9 @@ export function useEndHere({
             (laterNames.length > 0 ? PROPERTY_STRINGS.endHereDoneLaterAffiliation(laterNames.join(PROPERTY_TEXT.nameSeparator)) : '') +
             cascadedText,
         );
-        if (s.activeFeature !== store.getState().activeFeature) {
-          endHereResultRef.current = statusMessageStore.get();
-        }
+        if (discardedDraft !== undefined && discardedDraft !== '') statusMessageStore.noticeAfter(discardedDraft);
+        // 同じ対象の終了でも、確定後の描画で道具が面を手放すことがある。
+        endHereResultRef.current = statusMessageStore.get();
       } catch (e) {
         statusMessageStore.failure(e instanceof Error ? e.message : String(e));
       }
@@ -330,7 +330,7 @@ export function useEndHere({
         onChanged,
       });
       const validateDrawing = plan.validate;
-      const askProperty = (): void => {
+      const askProperty = (discardedDraft?: string): void => {
         runEndHereGuarded(
           {
             // 一覧で別の行のメニューを開いても、入力を持つのは元の地物。終わらせる対象は変えない。
@@ -350,13 +350,13 @@ export function useEndHere({
               return propertyDraftStatus.askBeforeChange(draftOwner, proceed, undefined, validateDrawing);
             },
             existsAt: (id, t) => featureByIdAt(store.getState().domain, t, id) !== undefined,
-            run: (id, t) => commitEndHere(id, t, name),
+            run: (id, t) => commitEndHere(id, t, name, discardedDraft),
             refuse: (t) =>
               statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t))),
           },
           featureId,
           at,
-          () => commitEndHere(featureId, at, name),
+          () => commitEndHere(featureId, at, name, discardedDraft),
         );
       };
       if (!plan.askToolFirst) {
@@ -367,7 +367,7 @@ export function useEndHere({
       // B423 と同じく、対象を掴んでいる形では承認後も描きかけを確定まで残し、同一性を控えて
       // 描き足しを見分ける。対象そのものを掴んでいない形（別地物・面/線の追加）で残すと、確定で選択が移って同じ描きかけを
       // もう一度聞くので、そちらは答えた時点で捨てる（描き直しは同一性で見分ける）。
-      before.runAfterDraftSettled(() => {
+      before.runAfterDraftSettled((discardedDraft) => {
         plan.noteApproved();
         const live = store.getState();
         if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return;
@@ -375,7 +375,7 @@ export function useEndHere({
           onChanged();
           return;
         }
-        askProperty();
+        askProperty(discardedDraft);
       }, true, 'action', plan.keepDrawingAfterApproval);
       };
       if (view !== null) {

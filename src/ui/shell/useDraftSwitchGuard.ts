@@ -70,7 +70,7 @@ interface SelectionMoveIntent {
 
 /** 「捨てる」と答えられて初めて、別の地物を選んで道具を替える（右クリックから。B386）。 */
 interface SwitchOnFeatureIntent {
-  readonly switchTool: (discardedDraft?: string) => void;
+  readonly switchTool: (discardedDraft?: string, approvedDiscard?: () => void) => void;
   readonly retainTool: boolean;
   readonly approvalOnly?: boolean | undefined;
 }
@@ -352,7 +352,17 @@ export function useDraftSwitchGuard<S>(
     setPending(null);
     // B423: 次の確認を断れる間は、道具の下書きを捨てない。
     if (intent !== null && 'switchTool' in intent && intent.approvalOnly) {
-      intent.switchTool();
+      let consumed = false;
+      intent.switchTool(undefined, () => {
+        if (consumed) return;
+        consumed = true;
+        const lost = draftRef.current.count;
+        const what = describeRef.current();
+        discardForTimeMoveRef.current();
+        heldChangeRef.current?.(false);
+        if (lost > 0) discardedRef.current?.(lost);
+        else if (what !== '') lostRef.current?.(what, DRAFT_LOSS_CAUSE.SelectionMoved, store.getState().currentTime);
+      });
       return;
     }
     const lost = draftRef.current.count;

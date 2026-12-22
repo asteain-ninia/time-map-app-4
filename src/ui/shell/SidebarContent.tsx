@@ -400,7 +400,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
         store={store}
         getRoot={getRoot}
         getTime={getTime}
-        askBeforeRowSelect={(featureId, proceed) => {
+        askBeforeRowSelect={(featureId, proceed, validate) => {
           const dirtyFeature = draftStatus.get();
           if (dirtyFeature === null || dirtyFeature === featureId) return false;
           // B429: 右の欄が断る選択のために、道具の下書きを捨てさせない。
@@ -415,7 +415,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
           // B385: 道具で続けるなら、素性欄の打ちかけには触らない。
           before.runAfterDraftSettled(() => {
             if (sameTurn) {
-              stopped = draftStatus.askBeforeChange(dirtyFeature, proceed);
+              stopped = draftStatus.askBeforeChange(dirtyFeature, proceed, undefined, validate);
               return;
             }
             const now = store.getState();
@@ -425,7 +425,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
               onChanged();
               return;
             }
-            if (!draftStatus.askBeforeChange(dirtyFeature, proceed)) proceed();
+            if (!draftStatus.askBeforeChange(dirtyFeature, proceed, undefined, validate)) proceed();
           }, true, 'select');
           sameTurn = false;
           return stopped;

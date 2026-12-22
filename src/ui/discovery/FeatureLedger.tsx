@@ -36,6 +36,9 @@ import { buildForest, descendantIds, walkToRoot } from '../../domain/hierarchy/f
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
+import { getCalendar } from '../../domain/time/calendar';
+import { deferredIntentStillCurrent } from '../shell/deferred-intent';
+import { DEFERRED_INTENT_CHANGED } from '../shell/strings';
 
 import { useImeComposition } from '../ime-composition';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
@@ -102,7 +105,7 @@ export interface FeatureLedgerProps<S> {
   /** 行を選んだら視点を合わせる（U-4）。 */
   readonly onFocusFeatureCamera?: (featureId: FeatureId) => void;
   /** 別の行を選ぶ前に、右の欄の打ちかけへの返事を待つ（B385）。 */
-  readonly askBeforeRowSelect?: (featureId: FeatureId, proceed: () => void) => boolean;
+  readonly askBeforeRowSelect?: (featureId: FeatureId, proceed: () => void, validate: () => boolean) => boolean;
   /** その場編集（名前・種別）。合成ルートが `recordCommand` の 1 本へ繋ぐ。 */
   readonly onQuickEdit?: LedgerQuickEdit;
   /**
@@ -892,37 +895,39 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   }, [selectFeature]);
 
   // 確認には同じ関数を預け、行を押し直したら中身だけを差し替える。
-  const pendingRow = useRef<(() => void) | null>(null);
+  const pendingRow = useRef<{ readonly proceed: () => void; readonly validate: () => boolean } | null>(null);
+  const validateRow = useCallback((): boolean => pendingRow.current?.validate() ?? false, []);
   const resumeRow = useCallback((): void => {
     const pending = pendingRow.current;
     pendingRow.current = null;
-    pending?.();
+    if (pending?.validate()) pending.proceed();
   }, []);
-  useEffect(() => () => {
-    pendingRow.current = null;
-  }, [store, domain, currentTime, projectLoadNonce, undoRedoNonce, activeFeature, mode, activeTool]);
+  // 確認中に年・道具・記録が変わっても、答えに対し理由を伝えられるまで控えを保つ。
+  useEffect(() => () => { pendingRow.current = null; }, [store]);
 
   const selectRow = useCallback(
     (featureId: FeatureId): void => {
       const before = store.getState();
-      pendingRow.current = null;
-      if (!askBeforeRowSelect?.(featureId, resumeRow)) {
-        selectFeature(featureId);
-        return;
-      }
-      pendingRow.current = () => {
-        const now = store.getState();
-        if (
-          now.projectLoadNonce !== before.projectLoadNonce ||
-          now.domain !== before.domain ||
-          now.currentTime !== before.currentTime ||
-          now.selection !== before.selection ||
-          featureByIdAt(getRoot(), getTime(), featureId) === undefined
-        ) return;
-        selectFeatureRef.current(featureId);
+      const onChanged = () => onRefusal?.(DEFERRED_INTENT_CHANGED);
+      pendingRow.current = {
+        validate: () => {
+          if (!deferredIntentStillCurrent(before, store.getState(), {
+            kind: 'edit', calendar: getCalendar(getRoot().settings.calendarId), onChanged,
+          })) return false;
+          if (featureByIdAt(getRoot(), getTime(), featureId) === undefined) {
+            onChanged();
+            return false;
+          }
+          return true;
+        },
+        proceed: () => selectFeatureRef.current(featureId),
       };
+      if (!askBeforeRowSelect?.(featureId, resumeRow, validateRow)) {
+        pendingRow.current = null;
+        selectFeature(featureId);
+      }
     },
-    [askBeforeRowSelect, selectFeature, store, getRoot, getTime, resumeRow],
+    [askBeforeRowSelect, selectFeature, store, getRoot, getTime, resumeRow, validateRow, onRefusal],
   );
 
   /** 束のカーソルを `at` に置き、その地物を選び、視点を合わせ、名前欄へ焦点を入れる。 */

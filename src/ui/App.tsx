@@ -17,9 +17,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import { readProjectDrawing } from './shell/project-drawing';
+import { readAddDrawingSelectionBaseline, readProjectDrawing } from './shell/project-drawing';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
-import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingDiscardedWhileWaiting, drawingReplacedWhileWaiting, planDrawingApproval, type HeldDrawingTarget } from './shell/draft-selection';
+import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingDiscardedWhileWaiting, drawingReplacedWhileWaiting, planDrawingApproval, selectionDisplacesDrawing, type HeldDrawingTarget } from './shell/draft-selection';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
@@ -823,6 +823,7 @@ export function App(): JSX.Element {
       const endHereResult = endHereResultRef.current;
       if (endHereResult !== null && statusMessageStore.get() === endHereResult) {
         statusMessageStore.noticeAfter(text);
+        endHereResultRef.current = statusMessageStore.get();
       } else {
         statusMessageStore.notice(text);
       }
@@ -912,7 +913,10 @@ export function App(): JSX.Element {
       }
       const text = hidden ? APP_STRINGS.toolTargetReleasedHidden : APP_STRINGS.toolTargetGoneByTime;
       const shown = result?.text;
-      if (hidden && shown !== undefined && shown === selectionDiscardNoticeRef.current) {
+      if (endHereResultRef.current !== null && result === endHereResultRef.current) {
+        statusMessageStore.noticeAfter(text);
+        endHereResultRef.current = statusMessageStore.get();
+      } else if (hidden && shown !== undefined && shown === selectionDiscardNoticeRef.current) {
         // 一覧で選んで下書きを捨てた直後なら、捨てたことが読めるように同じ文の後ろへ続ける。
         statusMessageStore.notice(`${shown}${text}`);
       } else {
@@ -2326,6 +2330,54 @@ export function App(): JSX.Element {
   // 上の漏斗から呼べるようにする（宣言の順を入れ替えずに済ませる）。
   resolveDeleteImpactRef.current = resolveDeleteImpactFor;
 
+  /** B385: メニューから選択・道具を動かす前に両方の確認を済ませる。 */
+  const selectMenuFeature = useCallback((featureId: FeatureId, tool?: ToolId): void => {
+    const before = store.getState();
+    if (before.refuseEditDuringLoad()) return;
+    const dirtyFeature = propertyDraftStatus.get();
+    const select = (discardApproved = false): void => {
+      if (tool !== undefined) armEditToolOn(tool, featureId, discardApproved);
+      else {
+        store.getState().setActiveFeature(featureId);
+        focusPropertyTab();
+      }
+    };
+    if (dirtyFeature === null || dirtyFeature === featureId) {
+      select();
+      return;
+    }
+    const blocker = propertyDraftStatus.readChangeBlocker(dirtyFeature);
+    if (blocker !== undefined) { blocker(); return; }
+    const draft = propertyDraftStatus.readReplacementDraft();
+    const drawing = readProjectDrawing(store);
+    const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+    const held = activeHeldDrawingTarget(endHereDrawingTarget.current, before.activeTool)?.id;
+    const baseline = isAddTool(before.activeTool) ? readAddDrawingSelectionBaseline(store) : undefined;
+    const losesDrawing = drawing !== null && (tool !== undefined ||
+      selectionDisplacesDrawing(baseline ?? before.activeFeature, featureId, held));
+    const validate = (): boolean => {
+      const live = store.getState();
+      if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return false;
+      if (propertyDraftStatus.readReplacementDraft() !== draft || readProjectDrawing(store) !== drawing ||
+          featureByIdAt(live.domain, live.currentTime, featureId) === undefined) { onChanged(); return false; }
+      return true;
+    };
+    const askProperty = (_description?: string, discardApproved?: () => void): void => {
+      if (!validate()) return;
+      const commit = (): boolean => {
+        if (!validate()) return false;
+        if (losesDrawing && discardApproved === undefined) { onChanged(); return false; }
+        discardApproved?.();
+        select(true);
+        return true;
+      };
+      if (!propertyDraftStatus.askBeforeChange(dirtyFeature, commit, onChanged, undefined,
+        () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen))) commit();
+    };
+    if (losesDrawing) before.runAfterDraftSettled(askProperty, true, 'select', true);
+    else askProperty();
+  }, [store, propertyDraftStatus, calendar, statusMessageStore, focusPropertyTab, armEditToolOn]);
+
   const onSelectMenuItem = useCallback(
     (itemKind: MenuItemKind, model: ContextMenuModel): void => {
       launchMenuItem(itemKind, model, {
@@ -2335,10 +2387,7 @@ export function App(): JSX.Element {
           requestDelete({ activeFeature: featureId, vertexOwner: null, vertexIds: new Set<VertexId>() }),
         deleteVertices: (ownerFeatureId, vertexIds) =>
           requestDelete({ activeFeature: null, vertexOwner: ownerFeatureId, vertexIds }),
-        openProperties: (featureId) => {
-          store.getState().setActiveFeature(featureId);
-          focusPropertyTab();
-        },
+        openProperties: (featureId) => selectMenuFeature(featureId),
         // 増分 2 の中身 3「この年に錨を作る」(FR-57 / 設計書 §D.3): 右クリックからも
         // **既存のコマンド 1 本**を投げるだけにする。まず対象を選び (zustand の set は同期なので、
         // 次の行の dispatch は必ずこの選択を見る)、そのうえで COMMAND_ID.EditCreateAnchorHere を
@@ -2348,7 +2397,7 @@ export function App(): JSX.Element {
         // (幽霊の取り消しを作らない、教訓 5.24)。読むだけのときは編集項目そのものが
         // 組み立てられない (compose の canEdit 一括無効化) ので、この経路には来ない。
         createAnchorHere: requestCreateAnchorHere,
-        armEditTool: armEditToolOn,
+        armEditTool: (tool, featureId) => selectMenuFeature(featureId, tool),
         unshare: (vertexIds, ownerFeatureId) => runUnshareIntent(vertexIds, ownerFeatureId),
         // FR-113 個別非表示: force-hide the right-clicked feature through the session
         // display filter (no domain mutation / history / dirty). Works in View mode too.
@@ -2369,8 +2418,7 @@ export function App(): JSX.Element {
       store,
       registry,
       requestDelete,
-      focusPropertyTab,
-      armEditToolOn,
+      selectMenuFeature,
       runUnshareIntent,
       markSubtreeOf,
       reparentMarked,
@@ -3594,7 +3642,7 @@ function ToolResultCleanup({ store, endHereRef, deleteRef }: {
   const domain = useStore(store, (s) => s.domain);
   useEffect(() => {
     endHereRef.current = null;
-  }, [activeFeature, endHereRef]);
+  }, [activeFeature, domain, endHereRef]);
   useEffect(() => {
     deleteRef.current = null;
   }, [domain, deleteRef]);

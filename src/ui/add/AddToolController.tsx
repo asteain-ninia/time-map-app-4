@@ -87,7 +87,8 @@ import { processProgressText } from '../shell/process-progress';
 interface PendingDiscard {
   readonly reason: DiscardReason;
   readonly keep?: () => void;
-  readonly proceed?: (discardedDraft?: string) => void;
+  readonly proceed?: (discardedDraft?: string, approvedDiscard?: () => void) => void;
+  readonly approvalOnly?: boolean | undefined;
 }
 
 // --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
@@ -532,10 +533,10 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const pendingRef = useRef<PendingDiscard | null>(null);
   pendingRef.current = pendingDiscard;
 
-  useDraftGate(store, (proceed, _retainTool, reason) => {
+  useDraftGate(store, (proceed, _retainTool, reason, approvalOnly) => {
     if (reason === DISCARD_REASON.Lock && pendingRef.current !== null) return activeKind !== null;
     if (activeKind === null || !asksOnToolSwitch) return false;
-    setPendingDiscard({ reason: reason ?? DISCARD_REASON.Tool, proceed });
+    setPendingDiscard({ reason: reason ?? DISCARD_REASON.Tool, proceed, approvalOnly });
     return true;
   });
 
@@ -1216,6 +1217,22 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         const reason = pendingDiscard?.reason;
         const proceed = pendingDiscard?.proceed;
         setPendingDiscard(null);
+        if (pendingDiscard?.approvalOnly && proceed !== undefined) {
+          let consumed = false;
+          proceed(undefined, () => {
+            if (consumed) return;
+            consumed = true;
+            add.cancel();
+            if (activeKind !== null) add.start(activeKind);
+            if (add.phase === ADD_PHASE.PropertyForm && what !== '') {
+              onDraftLost?.(what, DRAFT_LOSS_CAUSE.SelectionMoved, store.getState().currentTime);
+            } else if (lost > 0) onDraftDiscarded?.(lost);
+            prevKindRef.current = activeKind;
+            prevToolRef.current = activeTool;
+            prevActiveRef.current = activeFeature;
+          });
+          return;
+        }
         add.cancel();
         const timeMoved = reason === DISCARD_REASON.Time;
         if (add.phase === ADD_PHASE.PropertyForm && !timeMoved && what !== '') {

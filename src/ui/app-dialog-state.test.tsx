@@ -4759,3 +4759,171 @@ it.each(['stale', 'source', 'draft'] as const)('B411: 確認中の文脈と素�
   }
   expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
 });
+
+// 第6便 B385: 地図のメニューは確認を重ねず、プロパティ編集の選択は道具から聞く。
+describe('B385 第6便・右クリックのプロパティ編集', () => {
+  const openRowProperties = async (app: AppBench, id: string): Promise<void> => {
+    act(() => { fireEvent.contextMenu(screen.getByTestId(`ledger-row-${id}`)); });
+    await app.flush();
+    const item = screen.getAllByTestId('context-menu-item').find(e => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.editProperties);
+    expect(item).toBeDefined();
+    act(() => { fireEvent.click(item!); });
+    await app.flush();
+  };
+  it('右の欄だけ打ちかけのある地図右クリックでは選択・確認を動かさない', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await draftName(app);
+    await app.rightClick('map-input-layer',65,5);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(screen.getAllByTestId('context-menu-item').length).toBeGreaterThan(0);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  });
+  it('別地物のプロパティ編集では道具の確認だけを先に開き、続けるなら両方残す', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app,1150,'g');
+    await app.click('tool-edit.knife');
+    for (const [lon,lat] of [[45,35],[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
+    await draftName(app);
+    const before=app.store.getState().domain;
+    await openRowProperties(app,'c');
+    expect(app.has('knife-draft-discard-confirm')).toBe(true);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    await app.click('knife-draft-discard-no');
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(app.text('knife-point-count')).toBe('2');
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  });
+  it.each(['keep','drop'] as const)('道具を捨てる答えの後も右欄の返事までは両方保つ: %s', async answer => {
+    const app = await mount(quietWorld());
+    await startEditing(app,1150,'g');
+    await app.click('tool-edit.knife');
+    for (const [lon,lat] of [[45,35],[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
+    await draftName(app);
+    const before=app.store.getState().domain;
+    await openRowProperties(app,'c');
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    await app.click('knife-draft-discard-yes');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.has('knife-draft-discard-confirm')).toBe(false);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(app.text('knife-point-count')).toBe('2');
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    await app.click(`draft-discard-${answer}`);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.has('knife-draft-discard-confirm')).toBe(false);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(app.store.getState().activeFeature).toBe(fid(answer==='keep'?'g':'c'));
+    expect(app.text('knife-point-count')).toBe(answer==='keep'?'2':'0');
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue(answer==='keep'?'編集中':'シー');
+  });
+  it.each(['keep','drop'] as const)('追加も両方を残して右欄の返事まで待つ: %s', async answer => {
+    const app = await mount(quietWorld());
+    await startEditing(app,1150,'g');
+    await app.click('tool-add.area');
+    for (const [lon,lat] of [[76,-4],[70,10],[90,10]] as const) await app.tap('add-input-layer',lon,lat);
+    await draftName(app);
+    const before=app.store.getState().domain;
+    await openRowProperties(app,'c');
+    expect(app.has('add-draft-discard-confirm')).toBe(true);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    await app.click('add-draft-discard-yes');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.text('add-vertex-count')).toBe('3');
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    await app.click(`draft-discard-${answer}`);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.has('add-draft-discard-confirm')).toBe(false);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(app.store.getState().activeFeature).toBe(fid(answer==='keep'?'g':'c'));
+    expect(app.text('add-vertex-count')).toBe(answer==='keep'?'3':'0');
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue(answer==='keep'?'編集中':'シー');
+  });
+  it.each(['keep','drop'] as const)('別地物の分割を選んでも、右欄の返事までは道具・選択を替えない: %s', async answer => {
+    const app = await mount(quietWorld());
+    await startEditing(app,1150,'g');
+    await app.click('tool-add.area');
+    for (const [lon,lat] of [[76,-4],[70,10],[90,10]] as const) await app.tap('add-input-layer',lon,lat);
+    await draftName(app);
+    act(()=>fireEvent.contextMenu(screen.getByTestId('ledger-row-c')));
+    await app.flush();
+    const item=screen.getAllByTestId('context-menu-item').find(e=>e.textContent===CONTEXT_MENU_ITEM_MESSAGES.split)!;
+    act(()=>fireEvent.click(item));
+    await app.flush();
+    expect(app.has('add-draft-discard-confirm')).toBe(true);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    await app.click('add-draft-discard-yes');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.text('app-active-tool')).toBe('add.area');
+    expect(app.text('add-vertex-count')).toBe('3');
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    await app.click(`draft-discard-${answer}`);
+    expect(app.text('app-active-tool')).toBe(answer==='keep'?'add.area':'edit.knife');
+    expect(app.store.getState().activeFeature).toBe(fid(answer==='keep'?'g':'c'));
+    expect(app.has('add-draft-discard-confirm')).toBe(false);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    if(answer==='keep') expect(app.text('add-vertex-count')).toBe('3');
+  });
+  it('承認した作図を右欄の返事の前に描き替えたときは、両方残して理由を告げる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app,1150,'g');
+    await app.click('tool-edit.knife');
+    for (const [lon,lat] of [[45,35],[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
+    await draftName(app);
+    await openRowProperties(app,'c');
+    await app.click('knife-draft-discard-yes');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    await app.tap('knife-input-layer',47,32);
+    expect(app.text('knife-point-count')).toBe('3');
+    await app.click('draft-discard-drop');
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(app.text('knife-point-count')).toBe('3');
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+  });
+  it('右欄の確認中に年月を動かして古くなった行選択を受け付けないなら理由を知らせる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app,1150,'g');
+    await draftName(app);
+    await app.click('feature-list-item-c');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    await app.moveTo(1151);
+    if (!app.has('draft-discard-confirm')) throw new Error('pending row confirmation disappeared');
+    await app.click('draft-discard-drop');
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  });
+});
+
+describe('B385 第6便・結果の通知', () => {
+  it('掴んだ面自身を終わらせた結果と手放しの文を両方残す', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app,1150,'g');
+    await app.click('tool-edit.knife');
+    await app.tap('knife-input-layer',45,35);
+    expect(app.text('option-bar-target')).toContain('ジー');
+    await app.click('end-here');
+    expect(featureByIdAt(app.store.getState().domain,timePointYear(1150),fid('g'))).toBeUndefined();
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDone('ジー','1150年'));
+    expect(app.text('statusbar-result')).toContain(APP_STRINGS.toolTargetGoneByTime);
+  });
+  it('一覧の別地物に錨を作るとき、捨てた描きかけと作成の両方を知らせる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app,1150,'g');
+    await app.click('tool-edit.knife');
+    for (const [lon,lat] of [[45,35],[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
+    act(()=>fireEvent.contextMenu(screen.getByTestId('ledger-row-c')));
+    await app.flush();
+    const item=screen.getAllByTestId('context-menu-item').find(e=>e.textContent===CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere)!;
+    act(()=>fireEvent.click(item));
+    await app.flush();
+    await app.click('knife-draft-discard-yes');
+    expect(anchorStartsAt(app.store.getState().domain,fid('c'),timePointYear(1150),CAL)).toBe(true);
+    expect(app.text('statusbar-result')).toContain(RESULT_STRINGS.done(COMMAND_LABEL_TEXT.createAnchor));
+    expect(app.text('statusbar-result')).toContain(DRAFT_DISCARD_STRINGS.discarded(2));
+  });
+});
