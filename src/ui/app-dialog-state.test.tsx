@@ -18,6 +18,7 @@ import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
 import { createAnchorIntervalCommandForRoot, previewAnchorIntervalForRoot } from './consistency-interval-binding';
+import { LEDGER_STRINGS } from './discovery/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { REPAIR_STRINGS, UNSAVED_STRINGS } from './file-ops/strings';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
@@ -2021,6 +2022,32 @@ describe('B35: 文書の入れ替えと分断線', () => {
     },
   );
 
+  it('一覧の F2 の打ちかけを新規で自分から捨てたら、年・鍵・道具の理由文は出ない', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'b');
+    const before = app.store.getState().domain;
+    act(() => { fireEvent.doubleClick(screen.getByTestId('feature-list-item-b')); });
+    await app.flush();
+    const input = () => screen.getByTestId('ledger-name-input-b') as HTMLInputElement;
+    act(() => { fireEvent.change(input(), { target: { value: '一覧で編集中' } }); });
+    await app.flush();
+
+    await menu(app, COMMAND_ID.FileNew);
+    expect(app.has('unsaved-dialog')).toBe(true);
+    await app.click('unsaved-cancel');
+    // ［キャンセル］なら打ちかけは残り、焦点も欄へ戻る。
+    expect(app.store.getState().domain).toBe(before);
+    expect(input().value).toBe('一覧で編集中');
+    expect(input()).toHaveFocus();
+
+    await menu(app, COMMAND_ID.FileNew);
+    await app.click('unsaved-discard');
+    expect(app.store.getState().domain).not.toBe(before);
+    expect(screen.queryByDisplayValue('一覧で編集中')).not.toBeInTheDocument();
+    // 自分で捨てると答えた直後なので、文脈変化の理由文は出さない。
+    expect(app.text('statusbar-result')).not.toContain(LEDGER_STRINGS.editDiscardedContextChanged);
+  });
+
   it('一覧の F2 を開いただけで値を変えていなければ、確認なしに切り替わる', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'b');
@@ -2680,6 +2707,85 @@ it('B385: 影響の確認が道具・右の欄より先で、取り消せば全�
   await app.click('draft-discard-drop');
   expect(app.has('end-here-impact')).toBe(false);
   expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeUndefined();
+});
+
+// 範囲5止める1: 影響を数えたあと確認を待つ間に記録が変わったら、数えた影響と
+// 食い違う確定をせず、B400文で断る。記録の差し替え（ファイルを開く等）は確認自体を
+// 閉じる配線（App.tsx の外部差し替え監視）があるので、ここでは確認の間に届く
+// 取り消しで記録を変える（先に錨を1つ作っておき、確認中に編集メニューの「元に戻す」で戻す）。
+function pBundlesOnlyEWorld(): DomainProject {
+  const e = leafTile('e', 0, 30, 10, 10, 'p');
+  return {
+    ...buildEmptyProject(),
+    histories: eachInOwnSeries([
+      history('p', [{
+        year: 1000,
+        features: [withName(aggregate('p', ['e']), 'ピー'), withName(e.feature, 'イー')],
+        vertices: e.vertices,
+      }]),
+    ], CAL),
+  };
+}
+
+async function anchorHereOnE(app: AppBench): Promise<void> {
+  act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-e')); });
+  await app.flush();
+  const item = screen.getAllByTestId('context-menu-item').find(
+    (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere,
+  );
+  expect(item).toBeDefined();
+  act(() => { fireEvent.click(item!); });
+  await app.flush();
+  act(() => app.store.getState().setActiveFeature(fid('e')));
+  await app.flush();
+}
+
+async function undoViaMenu(app: AppBench): Promise<void> {
+  await app.click('menu-edit');
+  const item = [...document.querySelectorAll('[role="menuitem"]')].find((e) =>
+    e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
+  );
+  expect(item).toBeDefined();
+  act(() => { fireEvent.click(item!); });
+  await app.flush();
+}
+
+it('範囲5止める1: 影響の確認の間に記録が変わったら、承認しても終わらせない', async () => {
+  const app = await mount(pBundlesOnlyEWorld());
+  await startEditing(app, 1150, 'e');
+  const { domain: original, currentTime: at } = app.store.getState();
+  await anchorHereOnE(app);
+  expect(app.store.getState().domain).not.toBe(original);
+  await app.click('end-here');
+  expect(app.has('end-here-impact')).toBe(true);
+  await undoViaMenu(app);
+  expect(app.store.getState().domain).toBe(original);
+  expect(app.has('end-here-impact')).toBe(true);
+  await app.click('end-here-impact-confirm');
+  expect(app.store.getState().domain).toBe(original);
+  expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeDefined();
+  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+  expect(app.text('app-can-undo')).toBe('0');
+});
+
+it('範囲5止める1: 捨てる確認の間に記録が変わったら、入力を残して断る', async () => {
+  const app = await mount(pBundlesOnlyEWorld());
+  await startEditing(app, 1150, 'e');
+  const { domain: original, currentTime: at } = app.store.getState();
+  await anchorHereOnE(app);
+  await draftName(app);
+  await app.click('end-here');
+  expect(app.has('end-here-impact')).toBe(true);
+  await app.click('end-here-impact-confirm');
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  await undoViaMenu(app);
+  expect(app.store.getState().domain).toBe(original);
+  await app.click('draft-discard-drop');
+  expect(app.store.getState().domain).toBe(original);
+  expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeDefined();
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+  expect(app.text('app-can-undo')).toBe('0');
 });
 
 // 別地物の行を終わらせる形は、master では確定の後に道具が聞き、［続ける］なら描きかけが
@@ -4546,6 +4652,40 @@ it.each(['exact', 'pinned', 'unpinned', 'non-color', 'clean', 'stale'] as const)
     }
   },
 );
+
+it('B400: 錨の無い年でも右の欄の確認を開いたままの配色保存は断り、捨てるは1回で通る', async () => {
+  const { SETTINGS_STRINGS } = await import('./settings/strings');
+  const app = await mount(quietWorld());
+  // ジーの錨は1100年だけ。1150年は錨の無い年。
+  await startEditing(app, 1150, 'g');
+  await draftName(app);
+  const before = app.store.getState().domain;
+  await app.click('feature-list-item-c');
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  expect(app.store.getState().activeFeature).toBe(fid('g'));
+
+  await app.click('menu-tools');
+  const settings = screen.getByTestId('menu-items-tools').querySelector('[data-command="tools.settings"]');
+  expect(settings).not.toBeNull();
+  act(() => { fireEvent.click(settings!); });
+  await app.flush();
+  await app.click('settings-tab-project');
+  await app.click('settings-palette-add');
+  await app.click('settings-save');
+  // 確認が開いている間は配色を保存しない（錨のある年と同じ）。保存が通ると
+  // 1150年に新しい錨ができ、確認の照合が古くなって［捨てる］が1回断られる。
+  expect(app.has('settings-dialog')).toBe(true);
+  expect(app.text('settings-property-consent-notice'))
+    .toContain(SETTINGS_STRINGS.finishPropertyConfirmationBeforePaletteSave);
+  expect(app.store.getState().domain).toBe(before);
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+
+  await app.click('settings-cancel');
+  await app.click('draft-discard-drop');
+  expect(app.has('draft-discard-confirm')).toBe(false);
+  expect(app.store.getState().activeFeature).toBe(fid('c'));
+});
 
 it.each(['widen', 'discard'] as const)('B417: 設定で打ちかけの時点が範囲から外れる: %s', async (resolution) => {
   const { PROJECT_FIELD_STRINGS } = await import('./settings/strings');

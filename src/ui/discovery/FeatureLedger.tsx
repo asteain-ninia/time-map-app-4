@@ -1278,6 +1278,16 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     });
   }, [draftStatus]);
 
+  // 文書が差し替わったら、打ちかけは理由文なしで消す（確認で自分から捨てると
+  // 答えた直後に、下の文脈変化の理由文を出さない。同じ id の地物が新しい文書にも
+  // 居て文脈変化の判定が発火しない形でも、旧文書の打ちかけを残さない）。
+  useEffect(() => {
+    if (draftStatus === undefined) return;
+    return draftStatus.subscribeDiscard(() => {
+      setEditing(null);
+    });
+  }, [draftStatus]);
+
   /**
    * **文脈が変わったら下書きを捨てて、捨てたことを言う**（手直し G1 / K-5）。
    *

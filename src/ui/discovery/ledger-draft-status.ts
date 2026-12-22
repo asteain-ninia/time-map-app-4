@@ -13,11 +13,19 @@
 //
 // 確認の板が出ている間は `hold` で焦点外れの破棄を止める。板が焦点を取ること自体は
 // 「利用者が別の場所を押した」ではないので、［キャンセル］なら打ちかけを残す。
+//
+// 文書が実際に差し替わったときは `discardForReplacement` で一覧へ知らせ、打ちかけを
+// 理由文なしで消す。確認に答えた時点では消さない（ファイル選びの中止・読み込み失敗・
+// 世代の一覧でやめる、のどれでも文書は差し替わらず、打ちかけは残るべき）。知らせが
+// 無いと、差し替え後の文脈変化の判定が「年・鍵・道具が変わったので捨てました」と
+// 言い、自分で捨てると答えた直後なのに理由が合わなかった。同じ id の地物が新しい
+// 文書にも居る形では文脈変化の判定が発火せず、旧文書の打ちかけが残る形も防ぐ。
 
 export class LedgerDraftStatusStore {
   private replacementDraft: object | null = null;
   private holds = 0;
   private readonly releaseListeners = new Set<() => void>();
+  private readonly discardListeners = new Set<() => void>();
 
   /** 文書を入れ替える前に比べる同一性。入力値自体は呼び出し側に渡さない。 */
   readReplacementDraft(): object | null {
@@ -56,6 +64,23 @@ export class LedgerDraftStatusStore {
     this.releaseListeners.add(listener);
     return () => {
       this.releaseListeners.delete(listener);
+    };
+  }
+
+  /**
+   * 文書が実際に差し替わったので、打ちかけを理由文なしで捨てるよう一覧へ知らせる。
+   * 呼ぶのは差し替えの確定点だけ（確認に答えた時点では呼ばない）。
+   */
+  discardForReplacement(): void {
+    this.replacementDraft = null;
+    for (const listener of this.discardListeners) listener();
+  }
+
+  /** 文書の差し替えで打ちかけを捨てるときに呼ぶ。返した関数で外す。 */
+  subscribeDiscard(listener: () => void): () => void {
+    this.discardListeners.add(listener);
+    return () => {
+      this.discardListeners.delete(listener);
     };
   }
 }

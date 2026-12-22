@@ -159,7 +159,9 @@ export interface FileOpsControllerProps {
   readonly addDraftStore?: Pick<AddDraftStore, 'readReplacementFields'>;
   readonly propertyDraftStatus?: Pick<PropertyDraftStatusStore, 'readReplacementDraft'>;
   /** 一覧のその場編集の打ちかけ（所有者の決まり 2026-12-20）。確認の間は焦点外れの破棄も止める。 */
-  readonly ledgerDraftStatus?: Pick<LedgerDraftStatusStore, 'readReplacementDraft' | 'hold'>;
+  readonly ledgerDraftStatus?: Pick<
+    LedgerDraftStatusStore, 'readReplacementDraft' | 'hold' | 'discardForReplacement'
+  >;
   /** The U20 command registry the ファイル menu / shortcuts dispatch through. */
   readonly registry: CommandRegistry;
   /** U15 typed IPC. Defaults to `window.timeMapApi` (the only file-I/O path). */
@@ -1035,6 +1037,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         });
         // 文書が差し替わった（B197）。前の文書のために頼まれていた保存は、もう書かない。
         documentGenRef.current += 1;
+        // 一覧の打ちかけは、差し替えが確定したここで理由文なしに消す。
+        ledgerDraftStatus?.discardForReplacement();
         // 開き直したら「このセッションではまだ保存していない」へ戻す（状態行は「未保存」）。
         savedAtMsRef.current = null;
         autoSaveFailureRef.current = null;
@@ -1387,6 +1391,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       );
       // 文書が差し替わった（B197。reflectProject と同じ）。
       documentGenRef.current += 1;
+      // 一覧の打ちかけは、差し替えが確定したここで理由文なしに消す。
+      ledgerDraftStatus?.discardForReplacement();
       savedAtMsRef.current = null;
       autoSaveFailureRef.current = null;
       lastWrittenRef.current = null;

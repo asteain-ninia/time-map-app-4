@@ -630,8 +630,16 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       featureId: owner,
       revision: replacementDraft,
       pendingReturn: pendingDiscard?.deselectApproval?.requestedAt ?? pendingDiscard?.time ?? null,
-      wouldReset: (feature, series, time) => seed.key === propertyEditorKey(
-        owner, propertyEditorAnchorId(series, pinned, time, calendar), time.year,
+      wouldReset: (feature, series, time) => (
+        seed.key === propertyEditorKey(
+          owner, propertyEditorAnchorId(series, pinned, time, calendar), time.year,
+        ) ||
+        // 確認が開いている間は、錨の無い年に新しい錨ができて編集対象の錨だけが
+        // 差し替わる形も数える。数えないと配色の保存が通り、記録が変わったことで
+        // 確認の照合が古くなり、［入力中の内容を捨てる］が1回断られて2回押す形になる。
+        // 確認が開いていない形は今までどおり（保存後に確認が出て打ちかけを守る）。
+        (pendingDiscard !== null && seed.origin?.featureId === owner &&
+          seed.origin.time.year === time.year)
       ) && !propertyValuesEqual(seed.baseline, feature === null ? EMPTY_VALUES : valuesFromFeature(feature)),
     };
   }, [dirty, mode, targetFeatureId, pendingDiscard, seed, selectedAnchorId, calendar, replacementDraft]);
