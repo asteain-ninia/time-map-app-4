@@ -2273,16 +2273,17 @@ export function App(): JSX.Element {
   const [reparentOpenRequest, setReparentOpenRequest] = useState<{
     readonly nonce: number;
     readonly choice: ReparentChoice;
+    readonly featureId: FeatureId;
   } | null>(null);
   const reparentOpenNonceRef = useRef(0);
   const enterReparentFor = useCallback(
     (featureId: FeatureId, choice: ReparentChoice): void => {
-      store.getState().setFeatureMarks([featureId]);
+      // 一覧の印は外さない（B385）: 対象は要求に載せて道具へ渡し、その 1 件だけを移す。
       armEditTool(TOOL_ID.EditReparent);
       reparentOpenNonceRef.current += 1;
-      setReparentOpenRequest({ nonce: reparentOpenNonceRef.current, choice });
+      setReparentOpenRequest({ nonce: reparentOpenNonceRef.current, choice, featureId });
     },
-    [store, armEditTool],
+    [armEditTool],
   );
 
   /**

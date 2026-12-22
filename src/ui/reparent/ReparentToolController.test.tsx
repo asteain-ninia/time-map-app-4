@@ -62,6 +62,8 @@ import {
   type ResolveShapes,
 } from './ReparentToolController';
 import { REPARENT_STRINGS } from './strings';
+import { REPARENT_CHOICE, type ReparentChoice } from './ReparentOptionsDialog';
+import { REPARENT_TARGET_SOURCE, type ReparentTargetSource } from './useReparentTool';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
@@ -141,6 +143,8 @@ interface Harness {
   readonly lastHighlight: () => readonly DrawPrimitive[];
   /** オプションバー（設計書 §C.4）。対象欄への押し込みを見るために持たせる。 */
   readonly optionBar: OptionBarStore;
+  /** 確定のたびに受け取った対象の出所（B385）。 */
+  readonly committedSources: readonly ReparentTargetSource[];
   readonly unmount: () => void;
 }
 
@@ -157,12 +161,17 @@ function mountReparent(
     startProcess?: (proposal: never) => ProcessResult<DomainRoot>;
     /** 下位領域の無い集約地物 `hollow`（その年に存在しない）を足す（問 2 の段 Q2-11a）。 */
     withHollowAggregate?: boolean;
+    /** 右の欄の親欄からの要求（B385）。渡すと道具を構えた状態で載せる。 */
+    openOptionsRequest?: { readonly choice: ReparentChoice; readonly featureId: FeatureId };
   } = {},
 ): Harness {
   const onModalChange = options.onModalChange;
   const store = createSessionStore<DomainRoot>({
     initialDomain: options.withHollowAggregate === true ? withHollowAggregate(twoTopLevelLeaves()) : twoTopLevelLeaves(),
-    initial: { mode: EDIT_MODE.Edit, activeTool: null },
+    initial: {
+      mode: EDIT_MODE.Edit,
+      activeTool: options.openOptionsRequest ? TOOL_ID.EditReparent : null,
+    },
   });
   // Park the timeline at the leaves' anchor year so they are effective (the reparent
   // anchor time the controller reads = store.currentTime).
@@ -206,8 +215,14 @@ function mountReparent(
 
   // On commit, record the committed project back into the store (the SAME single
   // store-write App's recordCommit performs — applyCommandResult swaps the domain).
-  const onCommitted = (result: ProcessResult<DomainRoot>): void => {
+  const committedSources: ReparentTargetSource[] = [];
+  const onCommitted = (
+    result: ProcessResult<DomainRoot>,
+    _snapshot: unknown,
+    source: ReparentTargetSource,
+  ): void => {
     if (result.status !== PROCESS_STATUS.Committed) return;
+    committedSources.push(source);
     const outcome = result.command.execute(store.getState().domain);
     act(() => {
       store.getState().applyCommandResult(outcome.state, outcome.result);
@@ -244,12 +259,15 @@ function mountReparent(
         // `schedule` を差し替える口はそのためにある）。
         commitScheduler={(run) => run()}
         {...(options.markedFeatureIds ? { markedFeatureIds: options.markedFeatureIds } : {})}
+        {...(options.openOptionsRequest
+          ? { openOptionsRequest: { nonce: 1, ...options.openOptionsRequest } }
+          : {})}
         {...(onModalChange ? { onModalChange } : {})}
       />
     </>,
   );
 
-  return { store, lastHighlight: () => highlight, optionBar, unmount: utils.unmount };
+  return { store, lastHighlight: () => highlight, optionBar, committedSources, unmount: utils.unmount };
 }
 
 function activateReparent(store: StoreApi<SessionStore<DomainRoot>>): void {
@@ -312,6 +330,25 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeUndefined(); // 確定までは非破壊
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBe(asFeatureId('leaf-b'));
+    h.unmount();
+  });
+
+  it('右の欄から入ると、その地物 1 件だけが対象で、一覧の印は対象を奪わない（B385）', () => {
+    const h = mountReparent({
+      markedFeatureIds: [asFeatureId('leaf-b')],
+      openOptionsRequest: { choice: REPARENT_CHOICE.Create, featureId: asFeatureId('leaf-a') },
+    });
+    // 板が開き、対象は右欄の leaf-a だけ（印の leaf-b ではない）。
+    expect(screen.getByTestId('reparent-options-dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), {
+      target: { value: '連邦' },
+    });
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    // 確定の出所は property（印を消費しない側）。leaf-b は移っていない。
+    expect(h.committedSources).toEqual([REPARENT_TARGET_SOURCE.Property]);
+    expect(parentIdOf(effectiveById(h.store, 'leaf-b'))).toBeUndefined();
+    expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeDefined();
     h.unmount();
   });
 

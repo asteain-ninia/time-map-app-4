@@ -72,6 +72,7 @@ import {
   type ResolveFeatures,
   type ResolveReservedIds,
   type ResolveVertexStore,
+  type ReparentTargetSource,
   type StartAffiliationProcess,
 } from './useReparentTool';
 
@@ -156,11 +157,19 @@ export interface ReparentToolControllerProps<S> {
   readonly optionBar?: OptionBarStore | undefined;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection to the target. */
   readonly onCommitted?:
-    | ((result: ProcessResult<S>, snapshot: AffiliationSnapshot) => void)
+    | ((
+        result: ProcessResult<S>,
+        snapshot: AffiliationSnapshot,
+        source: ReparentTargetSource,
+      ) => void)
     | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<AffiliationSnapshot>) => void)
+    | ((
+        result: ProcessResult<S>,
+        proposal: EditProposal<AffiliationSnapshot>,
+        source: ReparentTargetSource,
+      ) => void)
     | undefined;
   /**
    * Report whether a reparent session is in progress (bughunt-review). The host raises
@@ -200,7 +209,7 @@ export interface ReparentToolControllerProps<S> {
    * ように、値ではなく回数で駆動する。null なら何もしない。
    */
   readonly openOptionsRequest?:
-    | { readonly nonce: number; readonly choice: ReparentChoice }
+    | { readonly nonce: number; readonly choice: ReparentChoice; readonly featureId: FeatureId }
     | null
     | undefined;
   /**
@@ -401,6 +410,9 @@ export function ReparentToolController<S>(
   const targetSourceNow = reparent.targetSource;
   useEffect(() => {
     if (!isReparentActive) return;
+    // 右の欄から 1 件だけを対象にしている間は、印を対象へ引き継がない（B385）。
+    // 印は印として残り、一覧で付け替えても対象は右欄の 1 件のまま。
+    if (targetSourceNow === REPARENT_TARGET_SOURCE.Property) return;
     if (markedIds === undefined) return;
     if (markedIds.length === 0) {
       // **印を全部外したら道具も対象を離す**（司令塔の決定 (6)）。逆ではない ――
@@ -412,8 +424,8 @@ export function ReparentToolController<S>(
     // markedKey は配列の同一性ではなく中身で見る（一覧は毎回新しい配列を作る）。
   }, [isReparentActive, markedKey, targetSourceNow]);
 
-  // 素性欄の親欄からの「この枝で板を開いて」（増分 7 の中身 3b）。**対象が入った
-  // あとで開く** ―― 印を立てるのと道具を構えるのは合成ルートが先に済ませている。
+  // 素性欄の親欄からの「この枝で板を開いて」（増分 7 の中身 3b）。対象はその地物
+  // 1 件だけを出所 `property` で入れる（B385: 一覧の印は触らない）。
   const openOptionsRequest = props.openOptionsRequest ?? null;
   const lastOpenNonceRef = useRef<number>(-1);
   useEffect(() => {
@@ -421,8 +433,9 @@ export function ReparentToolController<S>(
     if (openOptionsRequest.nonce === lastOpenNonceRef.current) return;
     lastOpenNonceRef.current = openOptionsRequest.nonce;
     if (!isReparentActive) return;
+    setTargets([openOptionsRequest.featureId], REPARENT_TARGET_SOURCE.Property);
     setOptionsChoice(openOptionsRequest.choice);
-  }, [openOptionsRequest, isReparentActive]);
+  }, [openOptionsRequest, isReparentActive, setTargets]);
 
   // --- 確定の進行表示と二重クリックの関門（増分 7 の中身 9）--------------------
   const deferred = useDeferredCommit(

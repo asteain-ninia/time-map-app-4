@@ -30,6 +30,7 @@ import type { AddSnapshot } from '../domain/add/index';
 import type { SplitEditProposal } from '../domain/knife/index';
 import type { MergeProposal } from '../domain/merge/index';
 import type { AffiliationSnapshot } from '../domain/editing/apply-affiliation-proposal';
+import { REPARENT_TARGET_SOURCE, type ReparentTargetSource } from './reparent/useReparentTool';
 import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
 import type { DrillEditProposal } from '../domain/drill/index';
 import { RESOLVED_STRINGS } from './conflict/strings';
@@ -136,6 +137,7 @@ export interface ConflictHandlers {
   readonly onReparentConflicts: (
     result: ProcessResult<DomainRoot>,
     proposal: EditProposal<AffiliationSnapshot>,
+    source: ReparentTargetSource,
   ) => void;
   readonly onRingEditConflicts: (
     result: ProcessResult<DomainRoot>,
@@ -264,7 +266,11 @@ export function useConflictHandlers({
   );
 
   const onReparentConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<AffiliationSnapshot>) => {
+    (
+      result: ProcessResult<DomainRoot>,
+      proposal: EditProposal<AffiliationSnapshot>,
+      source: ReparentTargetSource,
+    ) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the reparented target on commit, the SAME preference a direct reparent
       // commit uses (教訓 5.11 / reparent selection retention).
@@ -273,7 +279,8 @@ export function useConflictHandlers({
         pending: result,
         applyResolutions: reparentBootstrap.applyResolutionsFor(proposal),
         pausedTool: true,
-        spendsMarks: true,
+        // 印を対象にした確定だけが印を消費する（B385。右の欄の 1 件では残す）。
+        ...(source === REPARENT_TARGET_SOURCE.Marked ? { spendsMarks: true as const } : {}),
         anchorTime: proposal.anchorTime,
         ...(targetId !== undefined ? { preference: { featureId: targetId } } : {}),
       });

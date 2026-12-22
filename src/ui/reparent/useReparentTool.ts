@@ -112,11 +112,16 @@ export interface UseReparentToolOptions<S> {
   /** 確定を局面ごと断るなら真を返す（読み込みの間。理由は呼ばれた側が状態行へ出す）。 */
   readonly refuseCommit?: () => boolean;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection to the target. */
-  readonly onCommitted?: (result: ProcessResult<S>, snapshot: AffiliationSnapshot) => void;
+  readonly onCommitted?: (
+    result: ProcessResult<S>,
+    snapshot: AffiliationSnapshot,
+    source: ReparentTargetSource,
+  ) => void;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?: (
     result: ProcessResult<S>,
     proposal: EditProposal<AffiliationSnapshot>,
+    source: ReparentTargetSource,
   ) => void;
   /**
    * Run the host's EXPLICIT-CANCEL contract (Escape / キャンセルボタン) — the composition
@@ -150,6 +155,8 @@ export const REPARENT_FLOW = {
  *
  * - `map`   … 地図をクリックして 1 件ずつ掴んだ（従来の手順）。
  * - `marked` … 一覧で印を付けた集合をそのまま引き継いだ（V8 の「3 件をまとめて」）。
+ * - `property` … 右の欄の上位領域の欄から、その地物 1 件だけを対象にした（B385）。
+ *   一覧の印とは無関係で、印は外さず、確定しても印は残る。
  *
  * **どちらでも確定の経路は 1 本**（{@link buildAffiliationProposalForTargets}）だが、
  * 対象を離す Escape の意味が違う ―― 印から来た対象は道具が掴んだものではないので、
@@ -158,6 +165,7 @@ export const REPARENT_FLOW = {
 export const REPARENT_TARGET_SOURCE = {
   Map: 'map',
   Marked: 'marked',
+  Property: 'property',
 } as const;
 
 export type ReparentTargetSource =
@@ -446,6 +454,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   const driveProposal = useCallback(
     (
       targets: readonly FeatureId[],
+      source: ReparentTargetSource,
       decision: ParentDecision,
       commitOptions?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
     ): boolean => {
@@ -489,12 +498,12 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       const processResult = startProcess(editProposal);
       switch (processResult.status) {
         case PROCESS_STATUS.Committed:
-          onCommitted?.(processResult, editProposal.snapshot);
+          onCommitted?.(processResult, editProposal.snapshot, source);
           reset(REPARENT_FLOW.PickTarget); // re-arm fresh for another reparent (教訓 5.2).
           return true;
         case PROCESS_STATUS.ConflictsPending:
           setFlow(REPARENT_FLOW.ConflictPaused);
-          onConflicts?.(processResult, editProposal);
+          onConflicts?.(processResult, editProposal, source);
           // 競合の板が次の一手を持つので、3 択の板は畳んでよい。
           return true;
         case PROCESS_STATUS.Rejected:
@@ -527,9 +536,9 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       commitOptions?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
     ): boolean => {
       if (targetIds.length === 0) return false;
-      return driveProposal(targetIds, decision, commitOptions);
+      return driveProposal(targetIds, targetSource, decision, commitOptions);
     },
-    [targetIds, driveProposal],
+    [targetIds, targetSource, driveProposal],
   );
 
   // Confirm 既存上位領域 (the picked parent, FR-46/48). buildAffiliationProposal re-runs

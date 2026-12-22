@@ -869,9 +869,15 @@ function directDomainAbsentParentIntervals(
     if (self === undefined || !isDirectDomainLeaf(self) || self.parentId === undefined) return;
     const end = effectiveEnd(own.series.entries, i, calendar);
     if (end !== null && compare(entry.start, end, calendar) >= 0) return;
+    // 上位領域が1枚の面として居る年は除く: その年へ直轄領だけが入る形は
+    // 作り替え（leaf-parent-settle）が断る決まりで、所属を外して通してはいけない。
     const missing = subtractIntervals(
-      [{ start: entry.start, end }],
-      aggregateRecordIntervals(index, self.parentId),
+      subtractIntervals(
+        [{ start: entry.start, end }],
+        aggregateRecordIntervals(index, self.parentId),
+        calendar,
+      ),
+      existenceIntervals(index, self.parentId),
       calendar,
     );
     if (missing.length === 0) return;

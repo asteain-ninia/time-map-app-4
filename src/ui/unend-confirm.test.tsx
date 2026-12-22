@@ -217,7 +217,7 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
     const material = materialOf(root, 'p');
     const lines = material?.groups.flatMap((g) => g.lines) ?? [];
     expect(lines.some((line) => line.includes('下位領域「エー」は1600年から先'))).toBe(true);
-    expect(lines.some((line) => line.includes('上位領域「キュー」の下に居る'))).toBe(true);
+    expect(lines.some((line) => line.includes('上位領域「キュー」の下にある'))).toBe(true);
     expect(material?.choices).toBeUndefined();
   });
 
