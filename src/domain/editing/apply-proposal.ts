@@ -112,14 +112,17 @@ export function applyEditProposal(
   const { snapshot, featureId, anchorTime } = proposal;
 
   if (isAggregateMove(snapshot)) {
-    // 集約地物の移動はまだ付け替えへ広げていない。対応が付いて来ても、体を旧番号に
-    // 戻して従来どおり確定する（新しい番号の体だけが残って地物が引けない形にしない）。
-    return applyAggregateMove(
+    // 集約地物の移動も付け替えを通す。使える対応だけに絞り、使えない対応の体は
+    // 旧番号に戻して従来どおり確定する（{@link effectiveMovedRenames}。単一地物の
+    // 移動と同じ守り）。
+    const { renames, movedVertices } = effectiveMovedRenames(
       root,
-      bodiesUnderOldIds(snapshot.vertices, snapshot.movedVertexRenames),
+      snapshot,
+      snapshot.vertices,
       anchorTime,
       calendar,
     );
+    return applyAggregateMove(root, movedVertices, renames, anchorTime, calendar);
   }
 
   const found = findHistoryContaining(root, featureId, anchorTime, calendar);
@@ -510,10 +513,18 @@ const NO_HISTORY_INDEX = -1;
  *
  * 後の年の座標の引き継ぎも面の移動と同じ {@link carryVertexForwardIn}。旧値は下位領域ごとに別の系列に
  * あるので、`T` に居る全部の系列から引く（{@link beforeBodiesAcrossHistories}）。
+ *
+ * **動いた頂点の付け替え**（頂点不変化）も面の移動と同じ部品を通す: 編集年の錨で
+ * 旧番号を引く地物は全部（下位領域どうしの共有相手も、別の系列に居る相手も）
+ * {@link applyMovedVerticesToHistories} が新しい番号へ付け替え、後の錨へは
+ * 付け替え方式の引き継ぎ（`vertexCarries` の `repointTo`）が当たる。外の面と
+ * 共有して動かない頂点は計画の動く頂点に入らないので、対応にも入らず番号を保つ。
+ * `renames` は {@link effectiveMovedRenames} で使えるものだけに絞って渡す。
  */
 function applyAggregateMove(
   root: DomainProject,
   movedVertices: readonly Vertex[],
+  renames: ReadonlyMap<VertexId, VertexId>,
   anchorTime: TimePoint,
   calendar: Calendar,
 ): DomainProject {
@@ -522,7 +533,8 @@ function applyAggregateMove(
     anchorTime,
     movedVertexCarries(
       movedVertices,
-      beforeBodiesAcrossHistories(root.histories, movedVertices, anchorTime, calendar),
+      beforeBodiesAcrossHistories(root.histories, movedVertices, anchorTime, calendar, renames),
+      renames,
     ),
     calendar,
   );
@@ -532,16 +544,22 @@ function applyAggregateMove(
     NO_HISTORY_INDEX,
     anchorTime,
     calendar,
+    renames,
   ).map((h) => carryVertexForwardIn(h, anchorTime, carries, calendar));
   return withHistories(root, histories);
 }
 
-/** `T` に効いている全部の系列から、動かす前の体を引く（同じ id の体はどの系列でも同じ）。 */
+/**
+ * `T` に効いている全部の系列から、動かす前の体を引く（同じ id の体はどの系列でも同じ）。
+ * 付け替え方式では新しい番号の体を旧番号で引き、旧番号を鍵にする
+ * （{@link beforeBodiesOf}）。
+ */
 function beforeBodiesAcrossHistories(
   histories: readonly FeatureHistory[],
   movedVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
+  renames?: ReadonlyMap<VertexId, VertexId>,
 ): ReadonlyMap<VertexId, WorldCoordinate> {
   const out = new Map<VertexId, WorldCoordinate>();
   for (const history of histories) {
@@ -550,6 +568,7 @@ function beforeBodiesAcrossHistories(
     for (const [id, coordinate] of beforeBodiesOf(
       resolution.entry.anchor.snapshot.vertices,
       movedVertices,
+      renames,
     )) {
       out.set(id, coordinate);
     }
@@ -606,19 +625,23 @@ export function reportVertexCarryForward(
   const found = findHistoryContaining(root, featureId, anchorTime, calendar);
   if (found === undefined) return NO_VERTEX_CARRY_FORWARD;
   const effectiveBefore = resolveAt(found.history.series, anchorTime, calendar);
-  // 判定は確定と同じ 1 本: 使える付け替え対応だけを材料にする。集約地物の
-  // 移動は付け替えを使わないので、体を旧番号に戻して数える。
+  // 判定は確定と同じ 1 本: 使える付け替え対応だけを材料にする（集約地物の
+  // 移動も同じ。旧値は下位領域ごとに別の系列にあるので全部の系列から引く）。
   const aggregate = isAggregateMove(snapshot);
-  const { renames, movedVertices } = aggregate
-    ? { renames: new Map<VertexId, VertexId>(), movedVertices: bodiesUnderOldIds(snapshot.vertices, snapshot.movedVertexRenames) }
-    : effectiveMovedRenames(root, snapshot, snapshot.vertices, anchorTime, calendar);
+  const { renames, movedVertices } = effectiveMovedRenames(
+    root,
+    snapshot,
+    snapshot.vertices,
+    anchorTime,
+    calendar,
+  );
   const carries = limitCarriesAcrossHistories(
     root.histories.map((h) => h.series),
     anchorTime,
     movedVertexCarries(
       movedVertices,
       aggregate
-        ? beforeBodiesAcrossHistories(root.histories, movedVertices, anchorTime, calendar)
+        ? beforeBodiesAcrossHistories(root.histories, movedVertices, anchorTime, calendar, renames)
         : beforeBodiesOf(
             effectiveBefore.kind === 'present' ? effectiveBefore.entry.anchor.snapshot.vertices : null,
             movedVertices,

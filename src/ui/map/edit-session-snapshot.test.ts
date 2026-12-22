@@ -23,7 +23,10 @@ import {
   updateDrag,
   type DragTarget,
 } from '../../domain/editing/drag-session';
-import { FEATURE_KIND } from '../../domain/feature';
+import { createAggregateFeature, createLeafFeature, FEATURE_KIND } from '../../domain/feature';
+import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createShape, createTerritoryRing } from '../../domain/ring';
+import { createVertex } from '../../domain/vertex';
 import { squareWithHoleLeaf } from '../../domain/ring-edit/fixtures';
 
 import { buildEditSnapshot, type EditSnapshotContext } from './edit-session-snapshot';
@@ -314,5 +317,99 @@ describe('buildEditSnapshot — 移動で新しい番号へ付け替える（頂
     const snapshot = buildEditSnapshot(ctxFor(leafRoot()), session);
     expect(snapshot.vertices.map((v) => v.id)).toEqual([asVertexId('leaf-1-0')]);
     expect(snapshot.movedVertexRenames).toBeUndefined();
+  });
+});
+
+describe('buildEditSnapshot — 集約地物の移動で新しい番号へ付け替える（頂点不変化の拡大）', () => {
+  const ATTRS = createBasicAttributes('t', 0, 9999);
+  const COLOR = createColorInfo(true, '#111', '#222', '#333');
+  const body = (id: string, lon: number, lat: number) => createVertex(asVertexId(id), { lon, lat });
+  const leaf = (id: string, parent: string | undefined, vertexIds: readonly string[]) =>
+    createLeafFeature(
+      asFeatureId(id),
+      ATTRS,
+      COLOR,
+      createShape([
+        createTerritoryRing(asRingId(`r-${id}`), vertexIds.map((v) => asVertexId(v))),
+      ]),
+      parent === undefined ? {} : { parentId: asFeatureId(parent) },
+    );
+
+  // 国（集約）の錨に州 A が居候し、州 B は自分の系列、隣は州 B と頂点 s を共有する。
+  function aggregateRoot(): DomainProject {
+    const country = createAggregateFeature(asFeatureId('国'), ATTRS, COLOR, [
+      asFeatureId('州A'),
+      asFeatureId('州B'),
+    ]);
+    return {
+      histories: [
+        singleAnchorHistory(
+          '国',
+          [country, leaf('州A', '国', ['a0', 'a1', 'ab'])],
+          createVertexStore([body('a0', 0, 0), body('a1', 1, 0), body('ab', 1, 1)]),
+          0,
+        ),
+        singleAnchorHistory(
+          '州B',
+          [leaf('州B', '国', ['ab', 'b1', 's'])],
+          createVertexStore([body('ab', 1, 1), body('b1', 2, 0), body('s', 2, 1)]),
+          0,
+        ),
+        singleAnchorHistory(
+          '隣',
+          [leaf('隣', undefined, ['s', 'n1', 'n2'])],
+          createVertexStore([body('s', 2, 1), body('n1', 3, 0), body('n2', 3, 1)]),
+          0,
+        ),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+  }
+
+  it('計画で動く頂点だけが新しい番号の体になり、対応が載る。外と共有する頂点は運ばれない', () => {
+    const renames = new Map([
+      [asVertexId('a0'), asVertexId('a0-moved')],
+      [asVertexId('a1'), asVertexId('a1-moved')],
+      [asVertexId('ab'), asVertexId('ab-moved')],
+      [asVertexId('b1'), asVertexId('b1-moved')],
+      // 動かない頂点の予約が混ざっていても使わない。
+      [asVertexId('s'), asVertexId('s-moved')],
+    ]);
+    const target: DragTarget = {
+      tool: EDIT_TOOL.FeatureMove,
+      featureId: asFeatureId('国'),
+      movedVertexRenames: renames,
+    };
+    let session = beginDrag(target, { lon: 1, lat: 1 });
+    session = updateDrag(session, { preview: { lon: 11, lat: 6 } });
+
+    const snapshot = buildEditSnapshot(ctxFor(aggregateRoot()), session);
+    expect(snapshot.vertices.map((v) => [v.id, v.coordinate])).toEqual([
+      [asVertexId('a0-moved'), { lon: 10, lat: 5 }],
+      [asVertexId('a1-moved'), { lon: 11, lat: 5 }],
+      [asVertexId('ab-moved'), { lon: 11, lat: 6 }],
+      [asVertexId('b1-moved'), { lon: 12, lat: 5 }],
+    ]);
+    const expected = new Map(renames);
+    expected.delete(asVertexId('s'));
+    expect(snapshot.movedVertexRenames).toEqual(expected);
+    // 集約地物の記録はそのまま（付け替えは確定側が全履歴に対して行う）。
+    expect(snapshot.feature!.kind).toBe(FEATURE_KIND.Aggregate);
+  });
+
+  it('差分ゼロなら全部旧番号のままで、対応は載らない', () => {
+    const target: DragTarget = {
+      tool: EDIT_TOOL.FeatureMove,
+      featureId: asFeatureId('国'),
+      movedVertexRenames: new Map([[asVertexId('a0'), asVertexId('a0-moved')]]),
+    };
+    let session = beginDrag(target, { lon: 1, lat: 1 });
+    session = updateDrag(session, { preview: { lon: 1, lat: 1 } });
+
+    const snapshot = buildEditSnapshot(ctxFor(aggregateRoot()), session);
+    expect(snapshot.movedVertexRenames).toBeUndefined();
+    expect(snapshot.vertices.map((v) => v.id)).toContain(asVertexId('a0'));
+    expect(snapshot.vertices.map((v) => v.id)).not.toContain(asVertexId('a0-moved'));
   });
 });

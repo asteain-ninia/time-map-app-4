@@ -481,10 +481,13 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     // (undefined dep — e.g. a unit test) as "edge hit stays plain selection" via its
     // own undefined-guard (教訓 5.7). In the live app the dep is always supplied.
     nextVertexId: () => nextVertexIdRef.current!(),
-    // 地物の移動で動く頂点ごとに新しい番号を予約するため、押した年の地物の
-    // 頂点の一覧を渡す（頂点不変化）。集約地物は空（従来どおり同じ番号で動く）。
+    // 地物の移動で動く頂点ごとに新しい番号を予約するため、押した年に動く
+    // 頂点の一覧を渡す（頂点不変化）。集約地物は自分の頂点を持たないので、
+    // 計画の動く頂点（外と共有して動かない頂点は入らない）を渡す。
     featureVertexIds: (featureId) => {
       const s = store.getState();
+      const aggregate = aggregateMoveAt(s.domain, s.currentTime, featureId);
+      if (aggregate !== undefined) return aggregate.plan.movingVertexIds;
       const feature = featureByIdAt(s.domain, s.currentTime, featureId);
       return feature === undefined ? [] : featureVertexIds(feature);
     },

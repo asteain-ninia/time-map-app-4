@@ -199,13 +199,20 @@ export function buildEditSnapshot(
     const delta = dragDelta(session);
     // 集約地物は自分の頂点を持たないので、下位の末端地物の頂点のうち、外と共有していないものを動かす。
     // 動くものが無ければ空の写しを返す（確定へ進まない。教訓 5.24）。
-    // 集約地物の移動はまだ付け替えへ広げていないので、予約は使わず同じ番号で動く。
+    // 付け替えの予約は計画の動く頂点ぶん（押した時点で予約する。外と共有して
+    // 動かない頂点は計画に入らないので、予約があっても使われず番号を保つ）。
     const aggregate = aggregateMoveAt(root, time, featureId);
     if (aggregate !== undefined) {
       const moved = moveVertexSet(aggregate.plan.movingVertexIds, store, delta);
       return moved.length === 0
         ? buildSnapshot({ vertices: [] })
-        : storedSnapshot({ feature, vertices: moved }, alignsRigidly(bodiesBefore(store, moved), session.preview));
+        : movedSnapshot(
+            feature,
+            moved,
+            store,
+            alignsRigidly(bodiesBefore(store, moved), session.preview),
+            session.target.movedVertexRenames,
+          );
     }
     const moved = moveFeatureVertices(feature, store, { dLon: delta.dLon, dLat: delta.dLat });
     return movedSnapshot(

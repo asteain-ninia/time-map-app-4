@@ -351,26 +351,130 @@ describe('隣への頂点の体の配り方', () => {
   });
 });
 
-describe('集約地物の移動と付け替え対応（頂点不変化 塊1b では広げない）', () => {
-  it('対応が付いて来ても従来どおり同じ番号で動き、不変条件が壊れない', () => {
-    const before = nestedProject();
-    const proposal = proposalOf(before, '国', 10, 5);
-    // 画面は集約地物の移動に予約を使わないが、対応が付いた提案が来ても
-    // 新しい番号の体だけが残って地物が引けない形にはしない。
-    const renamed = createEditProposal(
+describe('集約地物の移動と付け替え対応（頂点不変化を集約移動へ拡大）', () => {
+  /** 提案の動く頂点に、旧番号→新番号の対応を載せ直す（地物の記録は旧番号のまま）。 */
+  function withRenames(
+    proposal: ReturnType<typeof proposalOf>,
+    renames: ReadonlyMap<string, string>,
+  ) {
+    return createEditProposal(
       proposal.featureId,
       proposal.anchorTime,
       buildSnapshot({
         feature: proposal.snapshot.feature,
-        vertices: proposal.snapshot.vertices.map((v) =>
-          v.id === vid('a0') ? body('a0-moved', v.coordinate.lon, v.coordinate.lat) : v,
-        ),
-        movedVertexRenames: new Map([[vid('a0'), vid('a0-moved')]]),
+        vertices: proposal.snapshot.vertices.map((v) => {
+          const to = renames.get(String(v.id));
+          return to === undefined ? v : body(to, v.coordinate.lon, v.coordinate.lat);
+        }),
+        movedVertexRenames: new Map([...renames].map(([from, to]) => [vid(from), vid(to)])),
       }),
     );
+  }
+
+  function refsIn(root: DomainProject, owner: string, year: number, feature: string) {
+    const h = root.histories.find((x) => x.featureId === fid(owner))!;
+    const r = resolveAt(h.series, timePointYear(year), calendar);
+    if (r.kind !== 'present') throw new Error('居ない');
+    return referencedVertexIds(r.entry.anchor.snapshot.features.find((f) => f.id === fid(feature))!);
+  }
+
+  it('動く頂点は新しい番号になり、下位領域どうしの共有相手も全部付け替わる。外と共有する頂点は番号を保つ', () => {
+    const before = nestedProject();
+    const proposal = proposalOf(before, '国', 10, 5);
+    const renamed = withRenames(
+      proposal,
+      new Map([
+        ['a0', 'a0-moved'],
+        ['a1', 'a1-moved'],
+        ['ab', 'ab-moved'],
+        ['b1', 'b1-moved'],
+      ]),
+    );
+    const after = applyEditProposal(before, renamed, calendar);
+    // 編集年: 親の錨に居る州 A も、自分の系列の州 B も、新しい番号を引く。
+    expect(refsIn(after, '国', 1000, '州A')).toEqual([vid('a0-moved'), vid('a1-moved'), vid('ab-moved')]);
+    expect(refsIn(after, '州B', 1000, '州B')).toEqual([vid('ab-moved'), vid('b1-moved'), vid('s')]);
+    expect(coordinateIn(after, '国', 1000, 'a0-moved')).toEqual(coord(10, 5));
+    expect(coordinateIn(after, '国', 1000, 'ab-moved')).toEqual(coord(11, 6));
+    expect(coordinateIn(after, '州B', 1000, 'ab-moved')).toEqual(coord(11, 6));
+    expect(coordinateIn(after, '州B', 1000, 'b1-moved')).toEqual(coord(12, 5));
+    // 旧番号の体は編集年の写しに残らない。
+    expect(coordinateIn(after, '国', 1000, 'a0')).toBeUndefined();
+    expect(coordinateIn(after, '州B', 1000, 'ab')).toBeUndefined();
+    // 外の面と共有して動かない頂点は旧番号・旧座標のまま、隣の系列は同じ値のまま。
+    expect(coordinateIn(after, '州B', 1000, 's')).toEqual(coord(2, 1));
+    expect(after.histories.find((h) => h.featureId === fid('隣'))).toBe(
+      before.histories.find((h) => h.featureId === fid('隣')),
+    );
+    expect(checkVertexCoordinateInvariant(after.histories).divergences).toEqual([]);
+  });
+
+  it('後の錨へは付け替えが引き継がれ、予告の本数は付け替えなしと同じ', () => {
+    const before = nestedProject();
+    const proposal = proposalOf(before, '国', 10, 5);
+    const renamed = withRenames(
+      proposal,
+      new Map([
+        ['a0', 'a0-moved'],
+        ['a1', 'a1-moved'],
+        ['ab', 'ab-moved'],
+        ['b1', 'b1-moved'],
+      ]),
+    );
+    const after = applyEditProposal(before, renamed, calendar);
+    expect(refsIn(after, '国', 1500, '州A')).toEqual([vid('a0-moved'), vid('a1-moved'), vid('ab-moved')]);
+    expect(refsIn(after, '州B', 1500, '州B')).toEqual([vid('ab-moved'), vid('b1-moved'), vid('s')]);
+    expect(coordinateIn(after, '国', 1500, 'a0-moved')).toEqual(coord(10, 5));
+    expect(coordinateIn(after, '州B', 1500, 'b1-moved')).toEqual(coord(12, 5));
+    expect(coordinateIn(after, '州B', 1500, 's')).toEqual(coord(2, 1));
+    expect(checkVertexCoordinateInvariant(after.histories).divergences).toEqual([]);
+    expect(reportVertexCarryForward(before, renamed, calendar)).toEqual(
+      reportVertexCarryForward(before, proposal, calendar),
+    );
+  });
+
+  it('後の年に本当に動いた頂点は、その年の記録を旧番号のまま壊さない', () => {
+    const country = createAggregateFeature(fid('国'), ATTRS, COLOR, [fid('州A')]);
+    const a = leaf('州A', '国', ['a', 'b', 'c']);
+    const before = project([
+      history('国', [
+        {
+          year: 1000,
+          features: [country, a],
+          vertices: [body('a', 0, 0), body('b', 1, 0), body('c', 1, 1)],
+        },
+        {
+          year: 1500,
+          features: [country, a],
+          vertices: [body('a', 0, -3), body('b', 1, 0), body('c', 1, 1)],
+        },
+      ]),
+    ]);
+    const renamed = withRenames(
+      proposalOf(before, '国', 10, 5),
+      new Map([
+        ['a', 'a-moved'],
+        ['b', 'b-moved'],
+        ['c', 'c-moved'],
+      ]),
+    );
+    const after = applyEditProposal(before, renamed, calendar);
+    expect(refsIn(after, '国', 1000, '州A')).toEqual([vid('a-moved'), vid('b-moved'), vid('c-moved')]);
+    // 1500 年に本当に動く a は旧番号・記録の座標のまま、b・c は付け替えが引き継がれる。
+    expect(refsIn(after, '国', 1500, '州A')).toEqual([vid('a'), vid('b-moved'), vid('c-moved')]);
+    expect(coordinateIn(after, '国', 1500, 'a')).toEqual(coord(0, -3));
+    expect(coordinateIn(after, '国', 1500, 'b-moved')).toEqual(coord(11, 5));
+    expect(checkVertexCoordinateInvariant(after.histories).divergences).toEqual([]);
+  });
+
+  it('使えない対応（新しい番号が編集年に既に別の点）は落として従来どおり同じ番号で動く', () => {
+    const before = nestedProject();
+    const proposal = proposalOf(before, '国', 10, 5);
+    // n1 は隣の頂点で、編集年に別の点の体がある。
+    const renamed = withRenames(proposal, new Map([['a0', 'n1']]));
     const after = applyEditProposal(before, renamed, calendar);
     expect(coordinateIn(after, '国', 1000, 'a0')).toEqual(coord(10, 5));
-    expect(coordinateIn(after, '国', 1000, 'a0-moved')).toBeUndefined();
+    expect(coordinateIn(after, '隣', 1000, 'n1')).toEqual(coord(3, 0));
     expect(checkVertexCoordinateInvariant(after.histories).divergences).toEqual([]);
     expect(reportVertexCarryForward(before, renamed, calendar)).toEqual(
       reportVertexCarryForward(before, proposal, calendar),

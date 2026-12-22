@@ -76,7 +76,8 @@ export interface FeatureSnapshot {
    * 付け替えは確定（`applyEditProposal`）が全履歴に対して行う ―― 共有相手が
    * 別の履歴に居るため、提案の側では付け替え切れない。動いていない頂点と、
    * 吸着が成立して吸着先の番号へ付け替わる主頂点は、ここに入らない。
-   * 無ければ従来どおり同じ番号で動く（集約地物の移動など）。
+   * 無ければ従来どおり同じ番号で動く（予約の無い引きなど）。集約地物の移動でも、
+   * 計画で動く頂点ぶんの対応がここに載る。
    */
   readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId>;
 }
