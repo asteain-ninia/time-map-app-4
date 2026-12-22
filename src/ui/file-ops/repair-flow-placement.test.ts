@@ -506,3 +506,64 @@ it('B58: 配置の全体検査にある時点の重なりは再計算しない',
     check.mockClear();
   }
 });
+
+describe('置き場より前の修復で解けた年ごとの行には、続けてその行の直し方を当てない（B58）', () => {
+  it('持ち主の居ない歴史に下位領域の同じ記録の写しがある形: 既定のまま当てると下位領域は上位領域の下のまま', () => {
+    const a = leafTile('a', 0, 0, 10, 10, 'P');
+    const raw = projectOf([
+      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P-100', [aggregate('P', ['a'])], []), start: timePointYear(100), end: null }] } },
+      { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('a-100', [a.feature], a.vertices), start: timePointYear(100), end: null }] } },
+      { featureId: fid('O'), series: { entries: [{ anchor: anchorOf('O-100', [a.feature], a.vertices), start: timePointYear(100), end: null }] } },
+    ]);
+    const { rows, result } = applyDefaults(raw, checkConsistency(raw, CAL));
+    expect(rows.map((r) => `${r.inconsistency.kind}:${r.inconsistency.detail ?? ''}`)).toEqual([
+      `${INCONSISTENCY.OrphanHistory}:owner-feature-absent`,
+      DUPLICATE,
+    ]);
+    if (result.outcome !== REPAIR_OUTCOME.Applied) throw new Error(JSON.stringify(result.outcome));
+    expect(parentAt(result.project, 'a', 150)).toBe('P');
+    expect(checkConsistency(result.project, CAL).inconsistencies).toEqual([]);
+  });
+
+  it('上位領域の歴史が2本あり2本目に名前の違う下位領域が載る形: 既定のまま当てると下位領域は上位領域の下のまま', () => {
+    const c = leafTile('c', 0, 0, 10, 10, 'P');
+    const other: Feature = withAttributes(c.feature, createBasicAttributes('別の名前', 0, 1));
+    const raw = projectOf([
+      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P-100', [aggregate('P', ['c'])], []), start: timePointYear(100), end: null }] } },
+      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P2-100', [aggregate('P', ['c']), other], c.vertices), start: timePointYear(100), end: null }] } },
+      { featureId: fid('c'), series: { entries: [{ anchor: anchorOf('c-100', [c.feature], c.vertices), start: timePointYear(100), end: null }] } },
+    ]);
+    const { result } = applyDefaults(raw, checkConsistency(raw, CAL));
+    if (result.outcome !== REPAIR_OUTCOME.Applied) throw new Error(JSON.stringify(result.outcome));
+    expect(parentAt(result.project, 'c', 150)).toBe('P');
+    expect(checkConsistency(result.project, CAL).inconsistencies).toEqual([]);
+  });
+
+  it('2本目の歴史の下位領域の写しが頂点を欠く形: 写しごと消えた後の頂点欠けの行で本物を除外しない', () => {
+    const c = leafTile('c', 0, 0, 10, 10, 'P');
+    const raw = projectOf([
+      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P-100', [aggregate('P', ['c'])], []), start: timePointYear(100), end: null }] } },
+      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P2-100', [aggregate('P', ['c']), c.feature], []), start: timePointYear(100), end: null }] } },
+      { featureId: fid('c'), series: { entries: [{ anchor: anchorOf('c-100', [c.feature], c.vertices), start: timePointYear(100), end: null }] } },
+    ]);
+    const { rows, result } = applyDefaults(raw, checkConsistency(raw, CAL));
+    expect(rows.some((r) => r.inconsistency.kind === INCONSISTENCY.MissingVertexReference)).toBe(true);
+    if (result.outcome !== REPAIR_OUTCOME.Applied) throw new Error(JSON.stringify(result.outcome));
+    expect(parentAt(result.project, 'c', 150)).toBe('P');
+    expect(checkConsistency(result.project, CAL).inconsistencies).toEqual([]);
+  });
+
+  it('持ち主の居ない歴史の下位領域の写しが頂点を欠く形: 写しごと消えた後の頂点欠けの行で本物を除外しない', () => {
+    const a = leafTile('a', 0, 0, 10, 10, 'P');
+    const raw = projectOf([
+      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P-100', [aggregate('P', ['a'])], []), start: timePointYear(100), end: null }] } },
+      { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('a-100', [a.feature], a.vertices), start: timePointYear(100), end: null }] } },
+      { featureId: fid('O'), series: { entries: [{ anchor: anchorOf('O-100', [a.feature], []), start: timePointYear(100), end: null }] } },
+    ]);
+    const { rows, result } = applyDefaults(raw, checkConsistency(raw, CAL));
+    expect(rows.some((r) => r.inconsistency.kind === INCONSISTENCY.MissingVertexReference)).toBe(true);
+    if (result.outcome !== REPAIR_OUTCOME.Applied) throw new Error(JSON.stringify(result.outcome));
+    expect(parentAt(result.project, 'a', 150)).toBe('P');
+    expect(checkConsistency(result.project, CAL).inconsistencies).toEqual([]);
+  });
+});

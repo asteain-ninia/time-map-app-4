@@ -454,9 +454,11 @@ function duplicateKeys(inconsistencies: readonly Inconsistency[], calendar: Cale
  * 当てない。当てると州が全部の年で国から外れる）。検査は報告の順で、置き場の行は年ごとの行（階層の重複など）より
  * 前、孤立した歴史の行より後に並ぶ（`checkConsistency`）。孤立した歴史の行で選んだ直し方は、揃える前に当たる。
  * 歴史を変える修復で地物 id の重複が解けることもある。重複の行を当てる前にだけ、最新の歴史に対する
- * 階層の検査を用意する。置き場の検査も、同じ歴史に対して行ったものなら使い回す。他の種類の行の扱いは変えない。
+ * 階層の検査を用意する。置き場の検査も、同じ歴史に対して行ったものなら使い回す。
+ * 置き場より前の修復（孤立した歴史の取り込み・重複した歴史の除外など）で解けた年ごとの行も同じで、
+ * 年ごとの行に入る直前に最大1回だけ全体を検査し直して、解けた行（頂点欠けなど重複・重なり以外も含む）には当てない。
  *
- * **全体の整合検査は最後に 1 回だけ回す**（置き場の行で揃えたときだけ、上の 1 回が加わる）（増分 7 の手直し 2 回目 /
+ * **全体の整合検査は最後に 1 回だけ回す**（置き場の行で揃えたときと、年ごとの行に入る直前に歴史が変わっていたときに、上の検査し直しが最大で各1回加わる）（増分 7 の手直し 2 回目 /
  * バグ狩り 2-2）。1 行ごとに全体の整合検査を前後 2 回ずつ回すと、実データの 76 行で 99.5 秒かかり、画面が
  * 止まる。受け入れの判断は最後の検査だけで決まる。Returns:
  *   - Applied   when all chosen AND the final re-check is clean,
@@ -488,9 +490,11 @@ export function applyChosenRepairs(
   let discardedRecords = 0;
   const kept: Inconsistency[] = [...previouslyKept];
   const requests: SubtractRequest[] = [];
-  /** 置き場の行で揃えた後の検査（揃えていなければ null。仮決定 21）。 */
-  let afterPlacement: ConsistencyReport | null = null;
-  let placementHistories: DomainProject['histories'] | undefined;
+  /** 先の修復で解けた行を見分けるための検査し直し（まだなら null。仮決定 21）。 */
+  let recheck: ConsistencyReport | null = null;
+  let recheckHistories: DomainProject['histories'] | undefined;
+  /** 年ごとの行に入る直前の検査し直しは最大1回（年ごとの行どうしで解けた行は従来どおり）。 */
+  let timeRowRecheckDone = false;
   let overlapCheck: {
     histories: DomainProject['histories'];
     keysByDay: Map<Normalized, Set<string>>;
@@ -500,7 +504,7 @@ export function applyChosenRepairs(
   } | undefined;
   const stillOverlaps = (inc: Inconsistency, time: TimePoint): boolean => {
     if (overlapCheck?.histories !== current.histories) {
-      const reusable = placementHistories === current.histories ? afterPlacement : null;
+      const reusable = recheckHistories === current.histories ? recheck : null;
       const keysByDay = new Map<Normalized, Set<string>>();
       for (const inc of reusable?.inconsistencies ?? []) {
         if (!isSpatialOverlap(inc) || inc.atTime === undefined) continue;
@@ -554,6 +558,17 @@ export function applyChosenRepairs(
       requests.push({ inconsistency: row.inconsistency, choice: optionId });
       continue;
     }
+    const overlapDrop = optionId === REPAIR_OPTION.DropOverlappingFeature && isSpatialOverlap(row.inconsistency);
+    // 年ごとの行に入る直前に1回だけ: 置き場より前の修復（孤立した歴史の取り込み・重複した歴史の除外など）で
+    // 歴史が変わっていたら全体を検査し直し、解けた年ごとの行（重複・重なり以外も含む）には直し方を当てない。
+    // 置き場の行で検査済みの歴史なら追加しない（B58。仮決定21の一般化）。
+    if (row.inconsistency.atTime !== undefined && !isDuplicateFeature(row.inconsistency) && !overlapDrop && !timeRowRecheckDone) {
+      timeRowRecheckDone = true;
+      if (current.histories !== project.histories && recheckHistories !== current.histories) {
+        recheck = checkConsistency(current, calendar);
+        recheckHistories = current.histories;
+      }
+    }
     if (isDuplicateFeature(row.inconsistency)) {
       if (current.histories !== project.histories) {
         if (duplicateCheck.histories !== current.histories) {
@@ -566,11 +581,11 @@ export function applyChosenRepairs(
           continue;
         }
       }
-    } else if (optionId === REPAIR_OPTION.DropOverlappingFeature && isSpatialOverlap(row.inconsistency)) {
+    } else if (overlapDrop) {
       // 先の修復が重なりを解いたなら、残った側を除外しない。消えた錨の境目でも元の時点を調べる。
       const times = row.slices ?? (row.inconsistency.atTime === undefined ? [] : [row.inconsistency.atTime]);
       if (current.histories !== project.histories && !times.some((time) => stillOverlaps({ ...row.inconsistency, atTime: time }, time))) continue;
-    } else if (afterPlacement !== null && !stillDetected(row.inconsistency, afterPlacement.inconsistencies)) {
+    } else if (recheck !== null && !stillDetected(row.inconsistency, recheck.inconsistencies)) {
       continue;
     }
     if (KEEP_REPAIR_OPTIONS.has(optionId)) kept.push(row.inconsistency);
@@ -579,8 +594,8 @@ export function applyChosenRepairs(
     current = applied.project;
     discardedRecords += applied.discardedRecords;
     if (changed && optionId === REPAIR_OPTION.MoveRecordsToOwnSeries) {
-      afterPlacement = checkConsistency(current, calendar);
-      placementHistories = current.histories;
+      recheck = checkConsistency(current, calendar);
+      recheckHistories = current.histories;
       const selectedTimes = sampleTimes();
       const missing = selectedTimes.size === 0 ? [] : (() => {
         const boundaries = new Set(distinctAnchorTimes(current.histories, calendar).map((t) => normalize(t, calendar)));
@@ -590,7 +605,7 @@ export function applyChosenRepairs(
       const supplemental = missing.length === 0 ? [] : checkHierarchyOverTime(current.histories, calendar, missing);
       duplicateCheck = {
         histories: current.histories,
-        keys: duplicateKeys([...afterPlacement.inconsistencies, ...supplemental], calendar),
+        keys: duplicateKeys([...recheck.inconsistencies, ...supplemental], calendar),
       };
     }
   }
