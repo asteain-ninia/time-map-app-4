@@ -306,9 +306,18 @@ function isDroppableCollinearRing(ring: GeoRing): boolean {
  * A vertex v with neighbours p and q is a droppable fold tip when both
  * neighbours lie on the same side of v (dot(p−v, q−v) > 0 — a vertex the
  * ring merely passes through on a straight line has dot < 0 and stays, so
- * boundary vertices restored by cutWithBoundary survive) and the shorter
- * of the two edges lies within one cell of the longer edge's line, with
- * its far end projecting onto the longer edge. A 3-vertex ring is left
+ * boundary vertices restored by cutWithBoundary survive), the two edges
+ * run in nearly the same direction (sin of the angle at v at most 0.01 —
+ * a fold-back returns along its own line, while a genuine corner one cell
+ * from a neighbour, such as a shared vertex next to a point drawn one
+ * cell inside the shared edge, turns far more sharply and must stay: the
+ * width test below alone cannot tell them apart, because any point one
+ * cell from v lies within one cell of every line through v), and the
+ * shorter of the two edges lies within one cell of the longer edge's
+ * line, with its far end projecting onto the longer edge. A spike whose
+ * overlap is under ~100 cells can turn more than this bound and stays;
+ * it is short enough that the area and the later-cut risk stay negligible
+ * next to dropping a real corner. A 3-vertex ring is left
  * alone: dropping its tip would leave 2 vertices and reject the whole op
  * over a sub-grid sliver, against the drop-don't-reject rule above.
  * Dropping one tip can expose another, so rescan until none is left;
@@ -349,6 +358,12 @@ function isSubGridFoldTip(
   const qx = toCell(q.lon) - toCell(v.lon);
   const qy = toCell(q.lat) - toCell(v.lat);
   if (px * qx + py * qy <= 0) return false; // neighbours on opposite sides: a pass-through
+  // Nearly the same direction, not a corner (see above). Floats are fine:
+  // only the ratio matters, and a borderline call either way drops or
+  // keeps a sub-grid sliver.
+  const sinAngle =
+    Math.abs(px * qy - py * qx) / (Math.hypot(px, py) * Math.hypot(qx, qy));
+  if (!(sinAngle <= 0.01)) return false;
   // The shorter edge's far end within 1 cell of the longer edge's line,
   // projecting onto that edge. Try both orientations; exactly one of the
   // projections can fall inside unless the edges are near-equal.

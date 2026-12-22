@@ -302,6 +302,19 @@ describe('boolean-ops: 目盛り以下の折り返し（とげ）は出口で先
     const [inside] = cutWithBoundary(subject, blade);
     expect(ok(inside)[0]![0]).toContainEqual(c(5, 0));
   });
+
+  it('目盛り 1 つの段差のある本物の角は落とさない', () => {
+    // 共有頂点 (5,5) の目盛り 1 つ西に打った点を通る分割の片の形。短い辺の
+    // 先は長い辺の線から目盛り以内にあるが、角の向きは大きく変わるので
+    // 折り返しではない。落とすと共有頂点が消えて切り口の判定が狂う
+    // （apply-proposal.split-near-shared-edge と、B36 の補正点を落として
+    // 確定が競合で止まった split-drill-parent-children が経路で固定する）。
+    const corner = [c(0, 0), c(4.9999999, 5), c(5, 5), c(4, 9), c(0, 9)];
+    const far = multiPolygonFromRing([c(100, 100), c(101, 100), c(101, 101)]);
+    const result = ok(difference(multiPolygonFromRing(corner), far));
+    expect(result[0]![0]).toContainEqual(c(5, 5));
+    expect(result[0]![0]).toContainEqual(c(4.9999999, 5));
+  });
 });
 
 function anyPieceContains(mp: GeoMultiPolygon, point: ReturnType<typeof c>): boolean {
