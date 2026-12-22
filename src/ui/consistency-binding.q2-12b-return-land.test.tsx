@@ -1013,6 +1013,22 @@ describe('書き換えた地物の一覧', () => {
     expect(reportedBy(root, intent)).toEqual([said, { touched, created: [], deleted: [dd] }, said]);
   });
 
+  it('B380: 州が直轄領の全域を覆う年へ開始を延ばすと、直轄領そのものが消えたことを言う', () => {
+    const drawn = addPoly(addPoly(country(), 'D', [[20,0],[40,0],[40,40],[20,40]], 1100, 'P'),
+      'C', [[0,0],[20,0],[20,40],[0,40]], 1200, 'P');
+    const dd = String(directDomainOf(drawn, 'P', 1150));
+    expect(lookAt(drawn, 'P', 1250).directDomains).toEqual([]);
+    expect(complaints(drawn)).toEqual([]);
+    const intent = buildChangeStartIntent(fid('C'), anchorIdOf(drawn, 'C', 1200), Y(1100));
+    const after = commitInterval(drawn, intent);
+    expect(lookAt(after, 'P', 1150).directDomains).toEqual([]);
+    expect(after.histories.some(h => h.featureId === fid(dd))).toBe(false);
+    expect(complaints(after)).toEqual([]);
+    const touched = ['C', 'P', dd].sort();
+    const said = { touched, created: [], deleted: [dd] };
+    expect(reportedBy(drawn, intent)).toEqual([said, { touched, created: [dd], deleted: [] }, said]);
+  });
+
   it('土地の変わらない編集では、編集した地物だけを言う', () => {
     const drawn = addPoly(country(), 'C', square(10, 10, 10), 1200, 'P');
     const intent: AnchorIntervalEditIntent = { featureId: fid('C'), anchorId: anchorIdOf(drawn, 'C', 1200), op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: Y(1300) };
