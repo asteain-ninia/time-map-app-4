@@ -221,7 +221,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
             <option value="">{ADD_STRINGS.parentNone}</option>
             {parentCandidates.map((c) => (
               <option key={c.featureId} value={c.featureId}>
-                {c.displayName}
+                {c.absent === true ? ADD_STRINGS.parentAbsentNote(c.displayName) : c.displayName}
               </option>
             ))}
           </select>

@@ -29,6 +29,8 @@ import type { FeatureId } from '../ids';
 export interface ParentCandidate {
   readonly featureId: FeatureId;
   readonly displayName: string;
+  /** 記録はあるが下位領域が居なくてその年に存在しない集約地物（B362）。選ぶと子を得て存在する。 */
+  readonly absent?: boolean;
 }
 
 /** True iff a feature is a面情報 (leaf or aggregate) — the only parentable kind. */
@@ -61,6 +63,7 @@ export type ExistsAtTime = (featureId: FeatureId) => boolean;
 export function parentCandidates(
   displayedFeatures: readonly Feature[],
   existsAt: ExistsAtTime,
+  absentFeatures: readonly Feature[] = [],
 ): ParentCandidate[] {
   const out: ParentCandidate[] = [];
   for (const feature of displayedFeatures) {
@@ -73,6 +76,13 @@ export function parentCandidates(
     if (isDirectDomainLeaf(feature)) continue;
     if (!existsAt(feature.id)) continue;
     out.push({ featureId: feature.id, displayName: featureDisplayName(feature) });
+  }
+  // その年に存在しない集約地物も、所属変更・合体と同じく行き先に出す（B362。
+  // 所有者の答え 2026-12-11）。存在する候補の後ろに並べ、印を付けて画面が添え書きする。
+  const present = new Set(out.map((c) => c.featureId));
+  for (const feature of absentFeatures) {
+    if (feature.kind !== FEATURE_KIND.Aggregate || present.has(feature.id)) continue;
+    out.push({ featureId: feature.id, displayName: featureDisplayName(feature), absent: true });
   }
   return out;
 }

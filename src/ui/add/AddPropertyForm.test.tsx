@@ -258,3 +258,31 @@ describe('AddDraftForm（名前の入力の間も右の欄を外さない。B415
     expect(field).toHaveValue('右の欄の打ちかけ');
   });
 });
+
+describe('AddPropertyForm（B362: その年に存在しない集約地物の候補）', () => {
+  it('候補に「この年は存在しません」の添え書きを付けて選べる', async () => {
+    const onChooseParent = vi.fn();
+    render(
+      <AddPropertyForm
+        showParent
+        parentCandidates={[
+          { featureId: 'a' as never, displayName: 'エー' },
+          { featureId: 'gone' as never, displayName: '消えた国', absent: true },
+        ]}
+        defaultParentId={null}
+        currentYear={1200}
+        onChooseParent={onChooseParent}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    const select = screen.getByTestId('add-parent') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual([
+      '最上位（上位領域を持たない）',
+      'エー',
+      '消えた国（この年は存在しません）',
+    ]);
+    await userEvent.setup().selectOptions(select, 'gone');
+    expect(onChooseParent).toHaveBeenCalledWith('gone');
+  });
+});

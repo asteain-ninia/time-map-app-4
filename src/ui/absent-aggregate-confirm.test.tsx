@@ -333,3 +333,21 @@ it('面の追加から画面と同じ確定処理で作った材料では、国�
   expect(pStartsBefore).toEqual(['1000']);
   expect(starts(root, String(p)), '連合 P の歴史の錨').toEqual(['1000', '1500', '2500']);
 });
+
+it('B362: その年に存在しない集約地物の下へ面を追加すると、その年から存在する', () => {
+  const root = vacancy(false);
+  const add = createLiveAddBinding({ getRoot: () => root });
+  const tile = leafTile('N', 60, 0, 5, 5, 'R');
+  const result = add.startProcess(createEditProposal(F('N'), viewedYear, {
+    ...tile,
+    sharedCandidateIds: new Map(),
+  }));
+  expect(result.status).toBe(PROCESS_STATUS.Committed);
+  if (result.status !== PROCESS_STATUS.Committed) return;
+  const after = result.state;
+  expect(featuresAt(after, viewedYear).map((f) => f.id)).toContain(F('R'));
+  expect(featuresAt(after, viewedYear).find((f) => f.id === F('N'))?.parentId).toBe(F('R'));
+  expect(childIdsAt(after, 'R', 2100)).toContain('N');
+  expect(issues(reopen(after)), '開き直しの検査').toEqual([]);
+  expect(preSave(after), '保存前の検査').toEqual([]);
+});
