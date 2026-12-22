@@ -216,7 +216,7 @@ export function useEndHere({
         atFeature !== undefined
           ? featureDisplayName(atFeature)
           : (featureDisplayNameIn(s.domain.histories, featureId, at, calendar) ?? idToString(featureId));
-      // **子が居るときだけ板を出す**（決定 (2) / 実装係 2 の判断。進捗 増分7.md §12.6）。
+      // **子が居るときだけ板を出す**（決定 (2) / 実装係 2 の判断）。
       // 数え上げは確定（`createAnchorIntervalCommandForRoot`）と同じ `editFeatureInterval`
       // を空打ちする `planEnding`（直接の子だけ）を通し
       // （教訓 5.26 / 5.29: 予告と確定で別の数え方を作らない）、そのうち **この年にこの地物の

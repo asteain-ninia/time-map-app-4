@@ -186,7 +186,7 @@ export const SNAP_TOLERANCE_MAX_PX = 50;
 
 /**
  * 許容値の既定 **12px**（設計書 §N-6 の 3 案を実データで比べて決めた。
- * 根拠は `scripts/measure-snap-tolerance.ts` の出力と `docs/ui-redesign/進捗/増分3.md` §4）。
+ * 根拠は `scripts/measure-snap-tolerance.ts` の出力）。
  *
  * 要点だけ:
  *  - 許容値は「**どの頂点に付くか**」を決めない。選ばれるのは常に最近傍 1 個なので、

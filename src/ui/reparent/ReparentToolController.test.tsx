@@ -379,7 +379,7 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
 
   it('確定が断られたら 3 択の板は閉じず、理由を出し、入力（分け残しの名前）は残る（反証 2-12）', () => {
     // ふつうの操作では断られる局面に届かない（使えない相手は灰色・初期値でも確定を止める）
-    // ので、E2E ではなくここで確定の口を差し替えて固定する（進捗 増分7.md §12.6 の項目 4）。
+    // ので、E2E ではなくここで確定の口を差し替えて固定する。
     const h = mountReparent({
       startProcess: () => ({
         status: PROCESS_STATUS.Rejected,

@@ -148,7 +148,7 @@ export default tseslint.config(
   },
   persistenceBoundary,
   {
-    // 利用者に見える文字列は文言の表から引く（開発ガイド §5.99 / 案/文言総点検-やり方の提案.md §5.2 (a)）。
+    // 利用者に見える文字列は文言の表から引く（開発ガイド §5.99）。
     // 文字の範囲・表のファイル・除外の一覧は scripts/ui-text-rule.mjs の 1 か所にだけ書き、
     // 単体の走査（src/ui/shell/ui-text-tables.test.ts）も同じものを読む。
     files: ['src/**/*.{ts,tsx}'],

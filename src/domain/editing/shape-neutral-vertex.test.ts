@@ -1,5 +1,5 @@
 // B368 の S1: 形を変えない頂点を入れる部品（`shape-neutral-vertex.ts` の `insertCollinearVertex` と `closeOverTime`）。
-// 計画は `docs/ui-redesign/案/実装計画-2026-12-11-B368.md` の §2.1・§2.2・§3.1・§3.4。まだどの確定の経路からも
+// まだどの確定の経路からも
 // 呼ばない（S2 以降）ので、部品だけを材料に当てる。
 //
 // 見るもの:

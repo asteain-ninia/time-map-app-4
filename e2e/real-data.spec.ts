@@ -1,12 +1,12 @@
 // 実データ (デーレ界) を読み込んで動くことを守る、最初の 1 本 (UI 再設計の下準備 P-4)。
 //
 // これまで E2E は全データを「UI で描いて」用意していて、実ファイルを読み込む spec が 1 本も
-// 無かった (docs/ui-redesign 報告 11 §7-8)。E2E_TEST=1 のときだけ開く投入口
+// 無かった。E2E_TEST=1 のときだけ開く投入口
 // (`window.__E2E__.loadProject`, helpers.launchAppWithProject) を通し、メニューの
 // 「開く」と同じ流れ (未保存ガード → 読込 → 修復判定 → reflect) で実ファイルを載せる。
 //
 // 確かめること (最小限): 地物一覧の件数が実データどおりで、一覧から選ぶとプロパティが出る。
-// 性能や描画の正しさはここでは見ない (報告 11 §2 の実測はドメイン層経由)。
+// 性能や描画の正しさはここでは見ない。
 //
 // 実データの置き場: 環境変数 DERLE_TMAP_DIR (既存の実データベンチと同じ作法)。未設定なら
 // リポジトリ直下の derle-import/ を見る。ファイルが無い環境では skip する。
@@ -29,7 +29,7 @@ const dataDir =
   resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
 const canonicalPath = join(dataDir, REAL_DATA_FILE);
 
-// 2026-08-16 版の実データの規模 (docs/ui-redesign/01-現状分析.md §7.1)。作り直したら更新する。
+// 2026-08-16 版の実データの規模。作り直したら更新する。
 // **以降の増分の受け入れ条件はこの数で書かれている** ので、ここが動いたら計画側も見直すこと。
 /** 地物の数 (id で畳んだ数)。 */
 const EXPECTED_FEATURE_COUNT = 775;

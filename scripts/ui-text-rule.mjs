@@ -1,5 +1,5 @@
 // 「利用者に見える文字列は文言の表から引く」の規則の、ただ 1 つの定義
-// （開発ガイド §5.99 / 案/文言総点検-やり方の提案.md §5）。
+// （開発ガイド §5.99）。
 //
 // ESLint（`eslint.config.js` の no-restricted-syntax）と単体の走査
 // （`src/ui/shell/ui-text-tables.test.ts`）の両方がここを読む。片方だけ直して

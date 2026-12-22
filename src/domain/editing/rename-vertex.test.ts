@@ -1,6 +1,6 @@
 // B368 の S6: 頂点の id を同じ座標の別の頂点の id へ付け替える部品（`shape-neutral-vertex.ts` の
 // `renameVertexAtSamePoint`）と、吸着したことの記録を年ごとの呼び名に揃える `snap-mark.ts` の `renameInSnapMarks`。
-// 計画は `docs/ui-redesign/案/実装計画-2026-12-11-B368.md` の §2.2 の「決まり（付け替える）」。
+// 決まりは「付け替える」。
 //
 // 見るもの:
 //   - 錨を挿さず、同じ座標で頂点を引く全部の履歴の全部の錨で付け替える。共有はどの年も切れない。

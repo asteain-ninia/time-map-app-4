@@ -1,7 +1,7 @@
 // E2E 専用の投入口（テストハーネス）が層をまたいで共有する約束事（開発ガイド §5.33）。
 //
 // 目的: Playwright for Electron から実データ（.gimoza）をネイティブダイアログ無しで読み込む
-// 口を、**E2E_TEST=1 のときだけ**開く（docs/ui-redesign 報告 10 推奨 D / 報告 11 §7-8）。
+// 口を、**E2E_TEST=1 のときだけ**開く。
 // 経路は 3 層を渡る:
 //   main     (shell/main/index.ts)     E2E_TEST=1 のときだけ webPreferences.additionalArguments に旗を積む
 //   preload  (shell/preload/index.ts)  process.argv に旗があるときだけ contextBridge で E2E ブリッジを公開

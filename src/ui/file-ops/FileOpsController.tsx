@@ -1661,7 +1661,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
 
   // --- E2E 専用の投入口 window.__E2E__.loadProject(path) -------------
   // Playwright がネイティブダイアログ無しで実データ（.gimoza）を読み込むための口
-  // （docs/ui-redesign 報告 10 推奨 D / 報告 11 §7-8）。preload が E2E ブリッジを公開している
+  // preload が E2E ブリッジを公開している
   // （= main が E2E_TEST=1 で旗を積んだ）ときだけ登録され、本番ビルドでは何も生えない
   // （src/shell/ipc/e2e-harness.ts / src/ui/e2e/harness.ts）。
   // 経路は D&D と同一: `dropLoadCommand` を同じ相互排他ラッチの中で走らせるので、未保存
