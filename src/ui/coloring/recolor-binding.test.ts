@@ -337,9 +337,16 @@ describe('maybeComposeAutoRecolor — short-circuit + trigger (教訓 5.6 / perf
       historyAt(leafFeature('B', ['s1', 'b2', 'b3', 's2'], color(true, '#000000')), ['s1', 'b2', 'b3', 's2']),
     ]);
     const structural = swapCommand(before, after);
-    const cmd = maybeComposeAutoRecolor(structural, before, T);
-    expect(cmd).toBe(structural);
-    expect(isCompositeCommand(cmd)).toBe(false);
+    const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
+    try {
+      const cmd = maybeComposeAutoRecolor(structural, before, T);
+      expect(cmd).toBe(structural);
+      expect(isCompositeCommand(cmd)).toBe(false);
+      // B177: 隣り合いの入力が等しい確定では前グラフを組み直さない（2回→1回）。
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

@@ -33,7 +33,7 @@ import {
   createSharedVertexState,
   type ContainerEntry,
 } from '../shared-vertex';
-import type { VertexStore } from '../vertex';
+import { createVertexStore } from '../vertex';
 import {
   buildAdjacencyGraph,
   type AdjacencyEdge,
@@ -47,14 +47,13 @@ function isLeaf(feature: Feature): feature is LeafFeature {
 /**
  * Build the same-layer shared-vertex adjacency graph for the leaf features
  * effective at a time. Nodes = every leaf id; edges = pairs of SAME-layer leaves
- * that co-cite a VertexId (a shared boundary). `vertices` pairs the leaf rings'
- * vertexId lists with their coordinate store to form the {@link createSharedVertexState}
- * value `buildReverseIndex` consumes (the reverse index reads the containers, not
- * the coordinates, so the co-citation is purely id-based).
+ * that co-cite a VertexId (a shared boundary). The reverse index reads only the
+ * containers (ring vertexId lists), never coordinates (B177: 頂点表は読まれて
+ * いなかったので引数から外した。存在しない頂点 id の引用でも辺が立つ現行仕様は
+ * そのまま)。
  */
 export function buildAdjacencyFromLeaves(
   features: readonly Feature[],
-  vertices: VertexStore,
 ): AdjacencyGraph {
   const leaves = features.filter(isLeaf);
   const nodes: FeatureId[] = leaves.map((leaf) => leaf.id);
@@ -74,7 +73,7 @@ export function buildAdjacencyFromLeaves(
     }
   }
 
-  const reverseIndex = buildReverseIndex(createSharedVertexState(vertices, containers));
+  const reverseIndex = buildReverseIndex(createSharedVertexState(createVertexStore(), containers));
   const sameLayer = (a: FeatureId, b: FeatureId): boolean => layerOf.get(a) === layerOf.get(b);
 
   const edges: AdjacencyEdge[] = [];
@@ -103,4 +102,39 @@ export function buildAdjacencyFromLeaves(
   }
 
   return buildAdjacencyGraph(nodes, edges);
+}
+
+/**
+ * B177: 2 つの断面が同じ隣り合いグラフを生むか（十分条件）。グラフが読むのは
+ * 末端ごとの (id、実効上位領域、引用頂点 id の集合) と、その年に居る地物 id の
+ * 集合だけなので、それらが等しければ前グラフを組み直さず後グラフを使い回せる
+ * （名前変更・頂点の座標移動・パレット変更等）。塗り直しの要否そのものは
+ * 呼び手が対象集合・パレット・手動色で別に決めるので、ここで短絡はしない。
+ */
+export function adjacencyInputsEqual(
+  a: readonly Feature[],
+  b: readonly Feature[],
+): boolean {
+  if (a === b) return true;
+  const presentA = new Set<FeatureId>(a.map((f) => f.id));
+  const presentB = new Set<FeatureId>(b.map((f) => f.id));
+  if (presentA.size !== presentB.size) return false;
+  for (const id of presentA) if (!presentB.has(id)) return false;
+  const leavesA = a.filter(isLeaf);
+  const leavesB = b.filter(isLeaf);
+  if (leavesA.length !== leavesB.length) return false;
+  for (let i = 0; i < leavesA.length; i += 1) {
+    const x = leavesA[i]!;
+    const y = leavesB[i]!;
+    if (x === y) continue;
+    if (x.id !== y.id) return false;
+    if (effectiveParentId(x, presentA) !== effectiveParentId(y, presentB)) return false;
+    const citedX = new Set<string>();
+    for (const ring of x.shape.rings) for (const vid of ring.vertexIds) citedX.add(vid);
+    const citedY = new Set<string>();
+    for (const ring of y.shape.rings) for (const vid of ring.vertexIds) citedY.add(vid);
+    if (citedX.size !== citedY.size) return false;
+    for (const vid of citedX) if (!citedY.has(vid)) return false;
+  }
+  return true;
 }

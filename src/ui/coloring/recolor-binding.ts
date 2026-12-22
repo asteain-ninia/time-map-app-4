@@ -34,7 +34,7 @@ import {
   composeWithRecolor,
   createPalette,
 } from '../../domain/coloring';
-import { buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
+import { adjacencyInputsEqual, buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
 import {
   rewriteFeatureColorAtTime,
   rewriteFeatureColorsAtTime,
@@ -45,7 +45,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import { getCalendar, type Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 
-import { featuresAt, verticesAt } from '../live-lookup';
+import { featuresAt } from '../live-lookup';
 
 /** The concrete live root the recolor is wired against (== consistency-context's DomainRoot). */
 export type DomainRoot = DomainProject;
@@ -183,9 +183,15 @@ export function maybeComposeAutoRecolor(
   if (!hasAutoColorTargetAt(postRoot, time)) return command;
 
   const calendar = getCalendar(baseline.settings.calendarId);
+  const previousFeatures = featuresAt(baseline, time);
+  const currentFeatures = featuresAt(postRoot, time);
+  const current = buildAdjacencyFromLeaves(currentFeatures);
   const transition: AdjacencyTransition = {
-    previous: buildAdjacencyFromLeaves(featuresAt(baseline, time), verticesAt(baseline, time)),
-    current: buildAdjacencyFromLeaves(featuresAt(postRoot, time), verticesAt(postRoot, time)),
+    // B177: 隣り合いの入力が等しい確定（名前・座標・パレット等）は前を組み直さない。
+    previous: adjacencyInputsEqual(previousFeatures, currentFeatures)
+      ? current
+      : buildAdjacencyFromLeaves(previousFeatures),
+    current,
   };
   const palettes: PaletteTransition = {
     previous: paletteFromRoot(baseline),

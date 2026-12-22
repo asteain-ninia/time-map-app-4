@@ -421,7 +421,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
   // 面の色: 自動配色の計画でパレットの色にする（隣り合う同じ階層の面は違う色）。
   const allFeatures = [...built.values()].map((b) => b.feature);
   const leafIds = new Set<FeatureId>(allFeatures.filter((x) => x.kind === FEATURE_KIND.Leaf).map((x) => x.id));
-  const plan = computeColorPlan(buildAdjacencyFromLeaves(allFeatures, createVertexStore(areaVertices)), DEFAULT_PALETTE, leafIds);
+  const plan = computeColorPlan(buildAdjacencyFromLeaves(allFeatures), DEFAULT_PALETTE, leafIds);
 
   const histories: FeatureHistory[] = def.features.map((f) => {
     const b = built.get(f.id)!;
