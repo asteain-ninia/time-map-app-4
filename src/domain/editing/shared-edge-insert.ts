@@ -14,7 +14,7 @@ import { createVertex, getVertex, type Vertex, type VertexStore } from '../verte
 import { liesMidEdge } from '../knife/split-geometry';
 import type { WorldCoordinate } from '../coordinate';
 import { samePointAcrossSeam } from '../geo/seam';
-import { vertexMovesFrom } from './edge-insert-guards';
+import { snapshotBreaksRingHierarchy, vertexMovesFrom } from './edge-insert-guards';
 import {
   NOT_APPLIED,
   alignVertexNotation,
@@ -91,8 +91,11 @@ export function applyEdgeInsertToHistories(
   // 押した輪は既に a・新・b と並んでいて a–b の辺を持たないので、二重には入らない。
   // 印の 2 つの id は足した頂点 1 つの別名なので、どちらかを既に引く輪・線には入れない（同じ頂点を 2 度引かせない）。
   const holders: EdgeHolderOptions = { skipListsCitingMarks: true };
-  const withAddedVertex = (snap: AnchorSnapshot): AnchorSnapshot =>
-    insertSeamsIntoSnapshot(snap, edge, seamIds, seams, takes, holders);
+  const withAddedVertex = (snap: AnchorSnapshot): AnchorSnapshot => {
+    const next = insertSeamsIntoSnapshot(snap, edge, seamIds, seams, takes, holders);
+    // B383: 入れると領土リングを新しく壊す写しには入れない（その年は T 字が残る）。
+    return snapshotBreaksRingHierarchy(snap, next) ? snap : next;
+  };
 
   const inserted = aligned.map((history) => {
     let series = history.series;

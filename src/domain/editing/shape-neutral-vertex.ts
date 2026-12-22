@@ -45,7 +45,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore, forEachHeldVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
-import { breaksRingHierarchy } from './edge-insert-guards';
+import { breaksRingHierarchy, ringHierarchyBreakingEntries } from './edge-insert-guards';
 import { BoxBuilder, REWRITE_BREAK, newBreakWithin, type Box, type RewriteBreak, type RewrittenSpan } from './rewrite-breaks';
 
 // --- 輪への並べ方（分割の切り口・辺に足した頂点・この部品が共有する） ---------------------------------
@@ -571,7 +571,11 @@ export function insertCollinearVertex(
       const entries = history.series.entries.map((entry, e) => {
         const snap = entry.anchor.snapshot;
         const accepted = vertices.filter((_, k) => perVertex[k]![h]![e] === true);
-        const missed = vertices.some((v, k) => perVertex[k]![h]![e] !== true && carries(snap, v));
+        // 入れる先から外した錨（端が動いた後の錨・領土リングを壊す錨。B383）も、
+        // 操作した年に効いていれば T 字が残るものとして数える。
+        const missed = vertices.some(
+          (v, k) => carries(snap, v) && (perVertex[k]![h]![e] !== true || !into(entry)),
+        );
         if (missed && effectiveAt(history.series.entries, e, at, calendar)) leftover = LEFTOVER.TJunction;
         if (accepted.length === 0 || !into(entry)) return entry;
         const seams = accepted.map((v) => ({ vertex: v, coordinate: v.coordinate }));
@@ -600,9 +604,17 @@ export function insertCollinearVertex(
     let trial = rewriteAccepted(canRewrite);
     while (trial.changed) {
       const { next, bent, region, leftover } = trial;
-      if (breaksWithin(aligned, next, bent, region, calendar, (entry) => ({ start: entry.start })) === REWRITE_BREAK.None) {
+      // B383: 領土リングを新しく壊す錨には入れない（その年は T 字が残る）。
+      // 頂点が辺の線にちょうど乗る錨だけなら形は変わらないので調べない。
+      const ringBreaking =
+        bent.size === 0 ? new Set<AnchorEntry>() : ringHierarchyBreakingEntries(aligned, next, calendar);
+      if (
+        ringBreaking.size === 0 &&
+        breaksWithin(aligned, next, bent, region, calendar, (entry) => ({ start: entry.start })) === REWRITE_BREAK.None
+      ) {
         return { histories: next, applied: true, notApplied: NOT_APPLIED.None, leftover };
       }
+      for (const entry of ringBreaking) rejected.add(entry);
       // 新しい食い違いが生じる期間の錨を外し、残りの組み合わせでも境が揃うかを確かめる。
       const previousSize = rejected.size;
       next.forEach((history, h) => {
@@ -627,8 +639,26 @@ export function insertCollinearVertex(
   const broken = breaksWithin(aligned, everywhere.next, everywhere.bent, everywhere.region, calendar, (entry, old) =>
     endsMovedLater(old) ? { start: entry.start } : undefined,
   );
-  const { next, bent, region, leftover, changed } =
-    broken === REWRITE_BREAK.None ? everywhere : rewriteAccepted((entry) => !endsMovedLater(entry));
+  const baseInto = broken === REWRITE_BREAK.None ? () => true : (entry: AnchorEntry) => !endsMovedLater(entry);
+  let trial = broken === REWRITE_BREAK.None ? everywhere : rewriteAccepted(baseInto);
+  // B383: 領土リングを新しく壊す錨には入れず、残りの年は縫う（壊れる年は T 字が残る。
+  // 外周に接する穴の辺にだけ切り口が入る形）。頂点が辺の線にちょうど乗る錨だけなら
+  // 形は変わらないので調べない。
+  const ringRejected = new Set<AnchorEntry>();
+  while (trial.changed && trial.bent.size > 0) {
+    const ringBreaking = ringHierarchyBreakingEntries(aligned, trial.next, calendar);
+    if (ringBreaking.size === 0) break;
+    let grew = false;
+    for (const entry of ringBreaking) {
+      if (!ringRejected.has(entry)) {
+        ringRejected.add(entry);
+        grew = true;
+      }
+    }
+    if (!grew) break;
+    trial = rewriteAccepted((entry) => baseInto(entry) && !ringRejected.has(entry));
+  }
+  const { next, bent, region, leftover, changed } = trial;
   if (!changed) return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover };
   const earlier = earlierYearsBreak(aligned, next, bent, region, at, calendar);
   if (earlier !== NOT_APPLIED.None) return notApplied(earlier);

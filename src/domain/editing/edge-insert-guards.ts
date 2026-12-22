@@ -12,7 +12,8 @@
 //     - 辺に足した頂点を配る処理 `applyEdgeInsertToHistories` で、吸着先の頂点が後の年に動くときだけ、端の動いていない
 //       後の錨へ直接写し、端の動いた後の錨は部品に任せる形に分ける（`shared-edge-insert.ts`）。
 
-import { resolveAt } from '../anchor-series';
+import { resolveAt, type AnchorEntry } from '../anchor-series';
+import type { AnchorSnapshot } from '../anchor';
 import { samePointAcrossSeam } from '../geo/seam';
 import { FEATURE_KIND } from '../feature';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -37,25 +38,77 @@ export function breaksRingHierarchy(
     const prev = before[i];
     if (prev === now || prev === undefined) continue;
     for (const entry of now.series.entries) {
-      const snap = entry.anchor.snapshot;
-      const was = resolveAt(prev.series, entry.start, calendar);
-      const prevSnap = was.kind === 'present' ? was.entry.anchor.snapshot : undefined;
-      if (prevSnap === snap) continue;
-      for (const f of snap.features) {
-        if (f.kind !== FEATURE_KIND.Leaf) continue;
-        const oldF = prevSnap?.features.find((x) => x.id === f.id);
-        if (oldF === f) continue;
-        if (validateRingHierarchy(f.shape, snap.vertices).valid) continue;
-        const wasValid =
-          oldF === undefined ||
-          oldF.kind !== FEATURE_KIND.Leaf ||
-          prevSnap === undefined ||
-          validateRingHierarchy(oldF.shape, prevSnap.vertices).valid;
-        if (wasValid) return true;
-      }
+      if (entryBreaksRingHierarchy(prev, entry, calendar)) return true;
     }
   }
   return false;
+}
+
+/**
+ * 書き換えで新しく領土リングに違反した錨の、書き換える前の錨の集合（B383）。
+ * 系列の並びと錨の並びが書き換え前後で同じであること（形を変えない頂点の部品は
+ * 錨を挿さず系列ごとに写す）。壊れる錨だけを外して書き直すために使う。純粋。
+ */
+export function ringHierarchyBreakingEntries(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  calendar: Calendar,
+): ReadonlySet<AnchorEntry> {
+  const out = new Set<AnchorEntry>();
+  for (let i = 0; i < after.length; i += 1) {
+    const now = after[i]!;
+    const prev = before[i];
+    if (prev === now || prev === undefined) continue;
+    now.series.entries.forEach((entry, e) => {
+      const old = prev.series.entries[e];
+      if (old !== undefined && entry !== old && entryBreaksRingHierarchy(prev, entry, calendar)) {
+        out.add(old);
+      }
+    });
+  }
+  return out;
+}
+
+/**
+ * 写し1枚の書き換えで、面情報の領土リングが新しく違反するようになったか（B383）。
+ * もともと違反していた面情報は数えない。純粋。
+ */
+export function snapshotBreaksRingHierarchy(
+  before: AnchorSnapshot,
+  after: AnchorSnapshot,
+): boolean {
+  if (before === after) return false;
+  for (const f of after.features) {
+    if (f.kind !== FEATURE_KIND.Leaf) continue;
+    const oldF = before.features.find((x) => x.id === f.id);
+    if (oldF === f) continue;
+    if (validateRingHierarchy(f.shape, after.vertices).valid) continue;
+    const wasValid =
+      oldF === undefined ||
+      oldF.kind !== FEATURE_KIND.Leaf ||
+      validateRingHierarchy(oldF.shape, before.vertices).valid;
+    if (wasValid) return true;
+  }
+  return false;
+}
+
+function entryBreaksRingHierarchy(
+  prev: FeatureHistory,
+  entry: AnchorEntry,
+  calendar: Calendar,
+): boolean {
+  const snap = entry.anchor.snapshot;
+  const was = resolveAt(prev.series, entry.start, calendar);
+  const prevSnap = was.kind === 'present' ? was.entry.anchor.snapshot : undefined;
+  if (prevSnap === snap) return false;
+  if (prevSnap === undefined) {
+    // 前の形が無い錨は、書き換えた面情報が違反していれば新しく違反したものとして数える
+    // （従来の breaksRingHierarchy の読み方）。
+    return snap.features.some(
+      (f) => f.kind === FEATURE_KIND.Leaf && !validateRingHierarchy(f.shape, snap.vertices).valid,
+    );
+  }
+  return snapshotBreaksRingHierarchy(prevSnap, snap);
 }
 
 /**

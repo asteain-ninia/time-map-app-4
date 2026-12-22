@@ -42,6 +42,7 @@ import {
   type VertexRename,
 } from './shape-neutral-vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
+import { breaksRingHierarchy, snapshotBreaksRingHierarchy } from './edge-insert-guards';
 import { renameInSnapMarks, type SnapMark } from '../snap-mark';
 import { collectRawIds } from '../promotion/materialize-over-time';
 import { findHistoryContainingIn } from './containing-history';
@@ -458,6 +459,9 @@ function carrySplitIntoLaterAnchors(
     let features: readonly Feature[] = repointed.features;
     let store: VertexStore = repointed.store;
     let touched = repointed.touched;
+    // B383: 切り口を入れる前の写し。入れた結果が領土リングを新しく壊すなら、
+    // 付け替え (a) は残して切り口 (b) だけをこの錨へ入れない。
+    const beforeSeams = createAnchorSnapshot(features, store);
     // (b) 手順 0 で入れなかった辺の切り口（今までの書き方）: 両端が続けて並び、切り口がその錨の辺の上に乗る隣の輪へ。
     // 継承先には入れない（今までと同じ。B278）。
     for (const { group, edge, seamIds } of seamEdges) {
@@ -488,7 +492,12 @@ function carrySplitIntoLaterAnchors(
       ]);
       touched = true;
     }
-    return touched ? createAnchorSnapshot(features, store) : null;
+    if (!touched) return null;
+    const candidate = createAnchorSnapshot(features, store);
+    if (snapshotBreaksRingHierarchy(beforeSeams, candidate)) {
+      return repointed.touched ? beforeSeams : null;
+    }
+    return candidate;
   };
 
   return histories.map((history) => {
@@ -603,9 +612,20 @@ function insertSeamsAtAnchor(
   let result: readonly FeatureHistory[] = histories;
   for (const group of groups) {
     const edge = cutEdgeOf(group, snapshot.vertexRemap);
-    result = result.map((history) =>
-      insertSeamsIntoNeighbour(history, group.featureId, edge, group.seams, anchorTime, calendar),
-    );
+    result = result.map((history) => {
+      const candidate = insertSeamsIntoNeighbour(
+        history,
+        group.featureId,
+        edge,
+        group.seams,
+        anchorTime,
+        calendar,
+      );
+      // B383: 入れると領土リングを新しく壊す履歴には入れない（その年は T 字が残る）。
+      return candidate === history || !breaksRingHierarchy([history], [candidate], calendar)
+        ? candidate
+        : history;
+    });
   }
   return [...result];
 }
