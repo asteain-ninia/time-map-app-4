@@ -44,7 +44,7 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';
 import type { OptionBarStore } from '../shell/option-bar';
-import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
+import { useToolBarChrome, useToolBarTarget } from '../shell/useToolBarChrome';
 import { EDIT_TOOL_STRINGS } from '../shell/strings';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
@@ -445,24 +445,12 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     () => describeMergeTargets(resolveFeatures(), merge.targetIds, mergeAbsentText),
     [resolveFeatures, merge.targetIds, mergeAbsentText, liveRevision],
   );
-  // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
-  const optionBarEpoch = useOptionBarEpoch(optionBar);
-  // **書いた人の印**（手直し 3 回目）。空へ戻すのは自分が最後に書いたときだけ。
-  const targetWriterRef = useRef<object>({});
-  useEffect(() => {
-    if (optionBar === undefined || !mergeArmedHoldsBar) return;
-    // **後片付けは「自分が最後に書いた」ときだけ効かせる**（増分 5 の手直し 2〜3 回目。
-    // 理由は `shell/useToolBarChrome` の注記と同じ ―― この道具の後片付けは 1 コミット
-    // 遅れて走るので、同じ持ち替えで次の持ち主が入れた対象名を踏み消していた）。
-    //
-    // **`optionBarEpoch` を依存に入れて押し直す**（手直し 3 回目）。器が持ち直されると
-    // 中身は空へ戻るので、押し込んだ側が黙っていると対象欄が空のまま固まる。
-    const targetWriter = targetWriterRef.current;
-    optionBar.setTarget(mergeStage, mergeTargetName, targetWriter);
-    return () => {
-      optionBar.clearTargetIfMine(targetWriter);
-    };
-  }, [optionBar, mergeArmedHoldsBar, mergeStage, mergeTargetName, optionBarEpoch]);
+  useToolBarTarget({
+    optionBar,
+    active: mergeArmedHoldsBar,
+    stage: mergeStage,
+    targetName: mergeTargetName,
+  });
 
   // --- Map-input handler: a LEFT click resolves the feature under it and toggles it
   // into / out of the target set. The overlay never steals other input — the input

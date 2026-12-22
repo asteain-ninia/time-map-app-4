@@ -51,7 +51,7 @@ import { useDraftSwitchGuard, type DraftSwitchGuard } from '../shell/useDraftSwi
 import type { DraftLostHandler } from '../shell/useDraftTimeGate';
 import { useTargetStillThere } from '../shell/useTargetStillThere';
 import type { OptionBarStore } from '../shell/option-bar';
-import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
+import { useToolBarChrome, useToolBarTarget } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { useLiveRevision } from '../shell/useLiveRevision';
@@ -659,24 +659,12 @@ export function RingEditToolController<S>(
     const feature = resolveFeature(ring.targetId);
     return feature === undefined ? ringAbsentText : describeOptionBarTarget(feature);
   }, [ring.targetId, resolveFeature, ringAbsentText, liveRevision]);
-  // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
-  const optionBarEpoch = useOptionBarEpoch(optionBar);
-  // **書いた人の印**（手直し 3 回目）。空へ戻すのは自分が最後に書いたときだけ。
-  const targetWriterRef = useRef<object>({});
-  useEffect(() => {
-    if (optionBar === undefined || !ringArmedHoldsBar) return;
-    // **後片付けは「自分が最後に書いた」ときだけ効かせる**（増分 5 の手直し 2〜3 回目。
-    // 理由は `shell/useToolBarChrome` の注記と同じ ―― この道具の後片付けは 1 コミット
-    // 遅れて走るので、同じ持ち替えで次の持ち主が入れた対象名を踏み消していた）。
-    //
-    // **`optionBarEpoch` を依存に入れて押し直す**（手直し 3 回目）。器が持ち直されると
-    // 中身は空へ戻るので、押し込んだ側が黙っていると対象欄が空のまま固まる。
-    const targetWriter = targetWriterRef.current;
-    optionBar.setTarget(ringStage, ringTargetName, targetWriter);
-    return () => {
-      optionBar.clearTargetIfMine(targetWriter);
-    };
-  }, [optionBar, ringArmedHoldsBar, ringStage, ringTargetName, optionBarEpoch]);
+  useToolBarTarget({
+    optionBar,
+    active: ringArmedHoldsBar,
+    stage: ringStage,
+    targetName: ringTargetName,
+  });
 
   const onMapPointerDown = useCallback(
     (e: { clientX: number; clientY: number; button?: number }) => {

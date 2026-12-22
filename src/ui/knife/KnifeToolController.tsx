@@ -60,7 +60,7 @@ import { EDIT_MODE } from '../state/session';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
 import { DRAFTING_TOOL, undoesToolPoint, type ToolPointUndoChange } from '../shell/tool-keys';
 import type { OptionBarStore } from '../shell/option-bar';
-import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
+import { useToolBarChrome, useToolBarTarget } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { useLiveRevision } from '../shell/useLiveRevision';
@@ -1183,29 +1183,12 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     const feature = resolveFeature(knife.targetId);
     return feature === undefined ? undefined : featureDisplayName(feature);
   }, [knife.targetId, resolveFeature, liveRevision]);
-  // **空へ戻すのは後片付けでやる**（`useToolBarChrome` と同じ理由＝教訓 5.68）。5 つの
-  // コントローラは全部が同時にマウントされているので、effect の本体で「降りているなら
-  // 空へ」と書くと、構えていない道具が構えている道具の押し込みを踏み消す。React は
-  // 「全部の後片付け → 全部の再実行」の順に走らせるので、後片付けへ置けば木の位置に
-  // 関わらず「前の道具が空へ戻す → 次の道具が押し込む」になる。
-  // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
-  const optionBarEpoch = useOptionBarEpoch(optionBar);
-  // **書いた人の印**（手直し 3 回目）。空へ戻すのは自分が最後に書いたときだけ。
-  const targetWriterRef = useRef<object>({});
-  useEffect(() => {
-    if (optionBar === undefined || !knifeArmedHoldsBar) return;
-    // **後片付けは「自分が最後に書いた」ときだけ効かせる**（増分 5 の手直し 2〜3 回目。
-    // 理由は `shell/useToolBarChrome` の注記と同じ ―― この道具の後片付けは 1 コミット
-    // 遅れて走るので、同じ持ち替えで次の持ち主が入れた対象名を踏み消していた）。
-    //
-    // **`optionBarEpoch` を依存に入れて押し直す**（手直し 3 回目）。器が持ち直されると
-    // 中身は空へ戻るので、押し込んだ側が黙っていると対象欄が空のまま固まる。
-    const targetWriter = targetWriterRef.current;
-    optionBar.setTarget(knifeStage, knifeTargetName, targetWriter);
-    return () => {
-      optionBar.clearTargetIfMine(targetWriter);
-    };
-  }, [optionBar, knifeArmedHoldsBar, knifeStage, knifeTargetName, optionBarEpoch]);
+  useToolBarTarget({
+    optionBar,
+    active: knifeArmedHoldsBar,
+    stage: knifeStage,
+    targetName: knifeTargetName,
+  });
 
   return (
     <KnifeToolChrome
