@@ -1511,12 +1511,28 @@ function equalAreaTolerance(areas: readonly number[]): number {
 }
 
 /**
+ * 片の大小を決めるための面積。ふつうは {@link pieceAreasKm2} そのもの
+ * （教訓 5.44）。赤道長が極端だと面積が無限大に溢れる・0 に潰れて大小が
+ * 決まらなくなる（先読み審査の範囲4・軽い指摘1）ので、そのときだけ赤道長を
+ * 地球の大きさに置き換えて測り直す。面積は赤道長の 2 乗に比例し、扁平率は
+ * そのままなので、片どうしの比と大小は変わらない。
+ */
+function pieceAreasForOrdering(result: SplitResult, geoParams: GeoParams): number[] {
+  const areas = pieceAreasKm2(result, geoParams);
+  const usable = areas.some((area) => area !== 0) && areas.every(Number.isFinite);
+  if (usable || !(geoParams.equatorKm > 0) || !Number.isFinite(geoParams.equatorKm)) {
+    return areas;
+  }
+  return pieceAreasKm2(result, { equatorKm: 40075, flattening: geoParams.flattening });
+}
+
+/**
  * The index of the SMALLEST piece by area (FR-93 小さい方プレビュー, generalized to n-way).
  * Ties (within the area computation's own precision, B312) resolve to the LOWEST index
  * deterministically; the value is only a preview/seed hint. Pure.
  */
 export function smallestPieceIndex(result: SplitResult, geoParams: GeoParams): number {
-  const areas = pieceAreasKm2(result, geoParams);
+  const areas = pieceAreasForOrdering(result, geoParams);
   const limit = Math.min(...areas) + equalAreaTolerance(areas);
   return areas.findIndex((area) => area <= limit);
 }
@@ -1531,7 +1547,7 @@ export function smallestPieceIndex(result: SplitResult, geoParams: GeoParams): n
  * computation's own precision, B312) resolve to the LOWEST index deterministically. Pure.
  */
 export function largestPieceIndex(result: SplitResult, geoParams: GeoParams): number {
-  const areas = pieceAreasKm2(result, geoParams);
+  const areas = pieceAreasForOrdering(result, geoParams);
   const limit = Math.max(...areas) - equalAreaTolerance(areas);
   return areas.findIndex((area) => area >= limit);
 }
@@ -1543,7 +1559,7 @@ export function largestPieceIndex(result: SplitResult, geoParams: GeoParams): nu
  * `sideB` are the aliases of `pieces[0]` / `pieces[1]`.
  */
 export function smallerSide(result: SplitResult, geoParams: GeoParams): 'a' | 'b' {
-  const areas = pieceAreasKm2(result, geoParams);
+  const areas = pieceAreasForOrdering(result, geoParams);
   const [a, b] = areas;
   // 同面積（B312 の幅以内）は先の片に寄せる（smallestPieceIndex と揃える）。
   return (a ?? 0) <= (b ?? 0) + equalAreaTolerance(areas) ? 'a' : 'b';

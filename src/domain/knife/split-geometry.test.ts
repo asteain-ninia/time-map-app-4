@@ -841,6 +841,22 @@ describe('B312: 同じ面積の片の既定は一直線上の頂点の位置で�
     }
   });
 
+  it.each([1e170, 1e-170])(
+    '赤道長 %s km でも片の大小は決まる（面積の溢れ・潰れで -1 にならない）',
+    (equatorKm) => {
+      // 経度3の縦切り: 西の片（幅3）より東の片（幅7）が大きい。
+      const res = splitAt(3, 3);
+      const geo = createGeoParams(equatorKm, 0);
+      const east = (res.pieces ?? [res.sideA, res.sideB]).findIndex((p) =>
+        p.area.flat(2).every((v) => v.lon >= 3),
+      );
+      expect(east).toBeGreaterThanOrEqual(0);
+      expect(largestPieceIndex(res, geo)).toBe(east);
+      expect(smallestPieceIndex(res, geo)).toBe(1 - east);
+      expect(smallerSide(res, geo)).toBe(east === 0 ? 'b' : 'a');
+    },
+  );
+
   it('切り口を1目盛りずらした本物の僅差では、大きい方が既定のまま', () => {
     const res = splitAt(3, 5.0000001);
     const areas = pieceAreasKm2(res, KNIFE_TEST_GEO);
