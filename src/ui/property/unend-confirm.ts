@@ -4,7 +4,9 @@
 // 戻る。逆に、上位領域がその期間に居なければ最上位のまま、下位領域が別の所属へ移って
 // いれば戻らない。後の記録の所属が違えば、延ばした期間の所属を選ばせる。
 // 材料は確定と同じ空打ち（`previewAnchorIntervalForRoot`）の結果から数えるので、板の文と
-// 確定の結果が食い違わない。材料が 1 つも無ければ null（通常の操作で毎回止めない）。
+// 確定の結果が食い違わない。後の記録の所属を選ばせる形では、選択ごとに空打ちして材料を
+// 作り、選んでいるほうの材料を板に出す（「戻らない上位領域」も選んだ所属で数える）。
+// 材料が 1 つも無ければ null（通常の操作で毎回止めない）。
 
 import { effectiveEnd, type AnchorEntry } from '../../domain/anchor-series';
 import {
@@ -55,8 +57,6 @@ function selfOf(entry: AnchorEntry, featureId: FeatureId): Feature | undefined {
 export interface LaterDifferentParent {
   readonly entry: AnchorEntry;
   readonly parentId: FeatureId | undefined;
-  /** 後の記録が「利用者が最上位にした」印を持つか（所属が無いときだけ意味を持つ）。 */
-  readonly topLevelByUser: boolean;
 }
 
 export function laterDifferentParentOf(
@@ -76,7 +76,7 @@ export function laterDifferentParentOf(
     const later = selfOf(entry, featureId);
     if (later === undefined) continue;
     if (later.parentId === self.parentId) continue;
-    return { entry, parentId: later.parentId, topLevelByUser: isTopLevelByUser(later) };
+    return { entry, parentId: later.parentId };
   }
   return null;
 }
@@ -118,17 +118,26 @@ export function buildUnendConfirmation(args: {
   const where = (parentId: FeatureId | undefined, at: TimePoint): string =>
     PROPERTY_STRINGS.unendWhere(parentId === undefined ? null : nameAt(parentId, at));
 
-  // a. 戻らない上位領域: 所属の指す上位領域が延ばした期間の一部で存在しない。
+  // d. の材料（後の記録の所属）も先に引く。a. は選んだ所属で数えるため。
+  const later = laterDifferentParentOf(entries, index, intent.featureId, extended, calendar);
+  // 延ばした期間の所属。後の記録の所属へ早める選択ならそちら、無ければ元の所属。
+  // 最上位を選んだ（undefined）形では、選択肢の文が「最上位」と言っているので警告行は要らない。
+  const chosenParentId =
+    intent.restoreParentChoice === RESTORE_PARENT_CHOICE.Later && later !== null
+      ? later.parentId
+      : self?.parentId;
+
+  // a. 戻らない上位領域: 選んだ所属の指す上位領域が延ばした期間の一部で存在しない。
   const parentLines: string[] = [];
-  if (self?.parentId !== undefined) {
+  if (chosenParentId !== undefined) {
     const absent = intersectIntervals(
-      subtractIntervals([extended], existenceIntervals(previewIndex, self.parentId), calendar),
+      subtractIntervals([extended], existenceIntervals(previewIndex, chosenParentId), calendar),
       existenceIntervals(previewIndex, intent.featureId),
       calendar,
     );
     for (const interval of absent) {
       parentLines.push(
-        PROPERTY_STRINGS.unendParentAbsent(nameAt(self.parentId, interval.start), rangeText(interval)),
+        PROPERTY_STRINGS.unendParentAbsent(nameAt(chosenParentId, interval.start), rangeText(interval)),
       );
     }
   }
@@ -221,7 +230,6 @@ export function buildUnendConfirmation(args: {
   }
 
   // d. 後ろに所属の違う記録がある: 延ばした期間の所属を選ばせる。
-  const later = laterDifferentParentOf(entries, index, intent.featureId, extended, calendar);
   const laterLines =
     later === null
       ? []

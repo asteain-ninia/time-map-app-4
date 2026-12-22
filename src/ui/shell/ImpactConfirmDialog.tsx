@@ -28,7 +28,20 @@ export interface ImpactGroup {
 /** 板の中で 1 つ選ばせる選択肢（ラジオ群）。選んだ値は確定のときに渡る。 */
 export interface ImpactChoice {
   readonly heading: string;
-  readonly options: readonly { readonly value: string; readonly label: string }[];
+  readonly options: readonly {
+    readonly value: string;
+    readonly label: string;
+    /**
+     * この選択肢を選んだときの影響の一覧。あれば板の `groups` の代わりに出す
+     * （選択で影響が変わる形。終わりを外す確認の所属の選択など）。
+     */
+    readonly groups?: readonly ImpactGroup[];
+    /**
+     * この選択肢を選んだときだけ実行できない理由。板の `blockedReason` より優先する
+     * （`null` は「この選択肢では実行できる」）。
+     */
+    readonly blockedReason?: string | null;
+  }[];
   /** 最初に選ばれている値。無ければ先頭の選択肢。 */
   readonly defaultValue?: string;
 }
@@ -92,7 +105,14 @@ export function ImpactConfirmDialog(props: ImpactConfirmDialogProps): JSX.Elemen
     dialogRef.current?.focus();
   }, []);
 
-  const shown = groups.filter((g) => g.lines.length > 0);
+  // 選んでいる選択肢が自分の一覧・実行できない理由を持てば、そちらを出す。
+  const selectedOption = choices?.options.find((option) => option.value === choice);
+  const shownGroups = selectedOption?.groups ?? groups;
+  const shownBlockedReason =
+    selectedOption !== undefined && 'blockedReason' in selectedOption
+      ? (selectedOption.blockedReason ?? null)
+      : blockedReason;
+  const shown = shownGroups.filter((g) => g.lines.length > 0);
 
   return (
     <div className="impact-confirm-root" data-testid={`${testIdPrefix}-root`}>
@@ -155,13 +175,13 @@ export function ImpactConfirmDialog(props: ImpactConfirmDialogProps): JSX.Elemen
           </section>
         )}
 
-        {blockedReason !== null && (
+        {shownBlockedReason !== null && (
           <p
             className="impact-confirm-dialog__blocked"
             role="alert"
             data-testid={`${testIdPrefix}-blocked`}
           >
-            {blockedReason}
+            {shownBlockedReason}
           </p>
         )}
 
@@ -178,7 +198,7 @@ export function ImpactConfirmDialog(props: ImpactConfirmDialogProps): JSX.Elemen
             type="button"
             className="impact-confirm-dialog__confirm"
             data-testid={`${testIdPrefix}-confirm`}
-            disabled={blockedReason !== null}
+            disabled={shownBlockedReason !== null}
             onClick={() => onConfirm(choice)}
           >
             {confirmLabel}

@@ -51,7 +51,7 @@ import {
   FEATURE_KIND,
   isDirectDomainLeaf,
   withAggregateChildIds,
-  withParentId,
+  withChosenParentId,
   withoutDirectDomainMark,
 } from '../domain/feature';
 import { compare as compareTime } from '../domain/time/normalized';
@@ -182,10 +182,10 @@ function runSetEndWithRestoreChoice(
           if (f.id !== intent.featureId) return f;
           // 直轄領の印は元の上位領域の分け残しの印なので、所属を変えるなら外す。
           const base = isDirectDomainLeaf(f) ? withoutDirectDomainMark(f) : f;
-          const moved = withParentId(base, later.parentId);
-          return later.parentId === undefined && later.topLevelByUser
-            ? { ...moved, topLevelByUser: true as const }
-            : moved;
+          // 「後の記録の所属へ早める（最上位）」は板で明示的に選んだ最上位なので、
+          // 後の記録の印の有無によらず印を立てる（後の記録が印なし最上位でも、
+          // 元の上位領域の終わりを外したときに確認なしで書き戻らないように）。
+          return withChosenParentId(base, later.parentId);
         }),
         entry.anchor.snapshot.vertices,
       ),

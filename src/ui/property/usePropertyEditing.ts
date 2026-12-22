@@ -79,20 +79,17 @@ import type { RecordCommand, RecordCommit } from '../commit-ports';
 
 /**
  * 一緒に終わる集約地物に名前と年を付ける（B78）。「この年に終わったことにする」の板と錨を消す
- * 板の両方がここを通る（教訓 5.44）。その年に名前が引けなければ、どの年でもよいから引く。
+ * 板の両方がここを通る（教訓 5.44）。名前は仮決定 74 の 1 本
+ * （{@link featureDisplayNameIn}。その年に居て名前が無ければ id、居なければ記録から引く）。
  */
 export function cascadedImpactsOf(
   root: DomainRoot,
   cascaded: readonly CascadedEnd[],
-  anyYearName: (featureId: FeatureId) => string | null,
+  calendar: Calendar,
 ): readonly CascadedImpact[] {
   return cascadedImpactsFrom(
     cascaded,
-    (featureId, at) => {
-      const present = featureByIdAt(root, at, featureId);
-      // その年に居て名前が無ければ id で呼ぶ（仮決定 74）。居なければほかの年から引く。
-      return present !== undefined ? featureDisplayName(present) : (anyYearName(featureId) ?? idToString(featureId));
-    },
+    (featureId, at) => featureDisplayNameIn(root.histories, featureId, at, calendar) ?? idToString(featureId),
   );
 }
 
@@ -475,7 +472,6 @@ export interface AnchorIntervalDispatchDeps {
   readonly propertyDraftStatus: PropertyDraftStatusStore;
   readonly setConflictState: Dispatch<SetStateAction<ConflictPending | null>>;
   readonly recordCommand: RecordCommand;
-  readonly featureNameOf: (featureId: FeatureId) => string | null;
   readonly anchorIntervalDispatchRef: MutableRefObject<HostAnchorIntervalDispatch | null>;
 }
 
@@ -487,7 +483,6 @@ export function useAnchorIntervalDispatch({
   propertyDraftStatus,
   setConflictState,
   recordCommand,
-  featureNameOf,
   anchorIntervalDispatchRef,
 }: AnchorIntervalDispatchDeps): HostAnchorIntervalDispatch {
   const [intervalConfirmation, setIntervalConfirmation] = useState<Exclude<HostAnchorIntervalDispatch['intervalConfirmation'], undefined>>(null);
@@ -538,20 +533,23 @@ export function useAnchorIntervalDispatch({
                 effectiveParentId(feature, { has: (id) => parentAt(id) !== undefined });
               const parent = parentId === undefined ? undefined : parentAt(parentId);
               return PROPERTY_STRINGS.anchorReplaceLine(
-                // 名前の無い地物は空でなく id で呼ぶ（仮決定 74）。
+                // 名前の無い地物は空でなく id で呼ぶ（仮決定 74）。その錨の写しに居なければ
+                // 記録から引く（今の年の名前ではない）。
                 feature !== undefined
                   ? featureDisplayName(feature)
-                  : (featureNameOf(intent.featureId) ?? idToString(intent.featureId)),
+                  : (featureDisplayNameIn(root.histories, intent.featureId, entry.start, calendar) ??
+                    idToString(intent.featureId)),
                 formatTimePoint(entry.start),
                 end === null ? PROPERTY_STRINGS.openEndLabel : formatTimePoint(end),
                 parentId === undefined ? PROPERTY_STRINGS.anchorReplaceTopLevel :
                   parent !== undefined
                     ? featureDisplayName(parent)
-                    : (featureNameOf(parentId) ?? idToString(parentId)),
+                    : (featureDisplayNameIn(root.histories, parentId, entry.start, calendar) ??
+                      idToString(parentId)),
               );
             };
             const propertyDraft = propertyDraftStatus.readReplacementDraft();
-            const cascades = cascadedImpactLines(cascadedImpactsOf(root, preview.cascaded, featureNameOf));
+            const cascades = cascadedImpactLines(cascadedImpactsOf(root, preview.cascaded, calendar));
             // 中身の無い錨を唯一の中身のある錨へ動かす形では、置き換えた後にこの地物が
             // どの年にも存在しなくなる（B268）。錨を消す板と同じ空打ちの比べで言う。
             const gone =
@@ -614,26 +612,65 @@ export function useAnchorIntervalDispatch({
           const extending =
             ownEntries !== undefined &&
             extendedIntervalOf(ownEntries, ownIndex, intent.newEnd, calendar) !== null;
-          const preview = extending ? previewAnchorIntervalForRoot(root, intent) : null;
+          const preview = extending
+            ? previewAnchorIntervalForRoot(root, {
+                ...intent,
+                restoreParentChoice: RESTORE_PARENT_CHOICE.Original,
+              })
+            : null;
           if (preview !== null && preview.ok) {
-            const nameAt = (id: FeatureId, at: TimePoint): string => {
-              const present = featureByIdAt(root, at, id) ?? featureByIdAt(preview.finalState, at, id);
-              // その年に居て名前が無ければ id で呼ぶ（仮決定 74）。居なければ記録から引く。
-              if (present !== undefined) return featureDisplayName(present);
-              return (
-                featureDisplayNameIn(preview.finalState.histories, id, at, calendar) ??
-                featureDisplayNameIn(root.histories, id, at, calendar) ??
-                featureNameOf(id) ??
-                idToString(id)
-              );
-            };
+            // 名前引きは空打ち結果ごとに作る（選択ごとの材料で空打ち結果が違うため）。
+            const nameAtFor =
+              (previewState: DomainRoot) =>
+              (id: FeatureId, at: TimePoint): string => {
+                const present = featureByIdAt(root, at, id) ?? featureByIdAt(previewState, at, id);
+                // その年に居て名前が無ければ id で呼ぶ（仮決定 74）。居なければ記録から引く。
+                if (present !== undefined) return featureDisplayName(present);
+                return (
+                  featureDisplayNameIn(previewState.histories, id, at, calendar) ??
+                  featureDisplayNameIn(root.histories, id, at, calendar) ??
+                  idToString(id)
+                );
+              };
             const material = buildUnendConfirmation({
               histories: root.histories,
               previewHistories: preview.finalState.histories,
-              intent,
+              intent: { ...intent, restoreParentChoice: RESTORE_PARENT_CHOICE.Original },
               calendar,
-              nameAt,
+              nameAt: nameAtFor(preview.finalState),
             });
+            // 後の記録の所属を選ばせる形では、後の所属でも空打ちして材料を作り、
+            // 選択肢ごとに持たせる。板は選んでいるほうの材料を出すので、文と確定が合う。
+            // 後の所属の空打ちが断られる形（早め先が自分の下位領域で循環になる等）は、
+            // その選択肢を選んだときに実行できない理由を出す。
+            let choices = material?.choices;
+            if (material !== null && choices !== undefined) {
+              const laterIntent = { ...intent, restoreParentChoice: RESTORE_PARENT_CHOICE.Later };
+              const laterPreview = previewAnchorIntervalForRoot(root, laterIntent);
+              const laterMaterial = laterPreview.ok
+                ? buildUnendConfirmation({
+                    histories: root.histories,
+                    previewHistories: laterPreview.finalState.histories,
+                    intent: laterIntent,
+                    calendar,
+                    nameAt: nameAtFor(laterPreview.finalState),
+                  })
+                : null;
+              choices = {
+                ...choices,
+                options: choices.options.map((option) =>
+                  option.value === RESTORE_PARENT_CHOICE.Later
+                    ? {
+                        ...option,
+                        groups: laterMaterial?.groups ?? material.groups,
+                        blockedReason: laterPreview.ok
+                          ? null
+                          : intervalRejectionMessage(laterPreview.reason),
+                      }
+                    : { ...option, groups: material.groups, blockedReason: null },
+                ),
+              };
+            }
             if (material !== null) {
               if (before.refuseEditDuringLoad() || !canEdit(before.mode) || intervalConfirmation != null) return false;
               const propertyDraft = propertyDraftStatus.readReplacementDraft();
@@ -649,7 +686,7 @@ export function useAnchorIntervalDispatch({
                     ? PROPERTY_STRINGS.unendTitleClear
                     : PROPERTY_STRINGS.unendTitleExtend,
                 groups: material.groups,
-                ...(material.choices === undefined ? {} : { choices: material.choices }),
+                ...(choices === undefined ? {} : { choices }),
                 confirmLabel:
                   intent.newEnd === null
                     ? PROPERTY_STRINGS.intervalClearEndLabel
@@ -788,7 +825,7 @@ export function useAnchorIntervalDispatch({
           return refusal === undefined ? { cascaded: [], outcome: null } : { cascaded: [], outcome: null, refusal };
         }
         return {
-          cascaded: cascadedImpactsOf(root, result.cascaded, featureNameOf),
+          cascaded: cascadedImpactsOf(root, result.cascaded, calendar),
           // 持ち主の載る錨が残らなければ確定は歴史ごと落とすので、その形は「どの年にも存在しなくなる」（H4）。
           outcome: anchorDeleteOutcomeAcross(
             root.histories,
@@ -801,7 +838,7 @@ export function useAnchorIntervalDispatch({
         };
       },
     }),
-    [store, recordCommand, statusMessageStore, featureNameOf, intervalBinding, calendar, intervalConfirmation, anchorIntervalDispatchRef, propertyDraftStatus],
+    [store, recordCommand, statusMessageStore, intervalBinding, calendar, intervalConfirmation, anchorIntervalDispatchRef, propertyDraftStatus],
   );
   // 「この年に終わったことにする」が使う口を late-bind する（写しを作らない＝教訓 5.44）。
   anchorIntervalDispatchRef.current = anchorIntervalDispatch;
