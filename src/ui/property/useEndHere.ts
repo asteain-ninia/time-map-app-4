@@ -24,6 +24,7 @@ import {
   buildEndHereImpactView,
 } from './index';
 import { planEnding } from '../../domain/affiliation/interval-edit';
+import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureByIdAt } from '../live-lookup';
 import { cascadedImpactsOf, type HostAnchorIntervalDispatch } from './usePropertyEditing';
 import { formatTimePoint } from '../timeline/time-display';
@@ -52,7 +53,6 @@ export interface EndHereDeps {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
   readonly calendar: Calendar;
   readonly statusMessageStore: StatusMessageStore;
-  readonly featureNameOf: (featureId: FeatureId) => string | null;
   readonly anchorIntervalDispatchRef: MutableRefObject<HostAnchorIntervalDispatch | null>;
   readonly endHereResultRef: MutableRefObject<StatusMessage | null>;
   readonly focusPropertyTab: () => void;
@@ -90,7 +90,6 @@ export function useEndHere({
   store,
   calendar,
   statusMessageStore,
-  featureNameOf,
   anchorIntervalDispatchRef,
   endHereResultRef,
   focusPropertyTab,
@@ -123,19 +122,14 @@ export function useEndHere({
       // **黙らない**（手直し 3 回目 / 締め D）: 後ろの続いていた記録が一緒に終わる・下位領域を
       // 全て失った集約地物が一緒に終わるときは、状態行でもそう言う。確定と同じ 1 本で数える。
       const plan = planEnding(s.domain.histories, featureId, at, calendar);
-      // 名前の無い地物は空でなく id で呼ぶ（仮決定 74）。
-      const nameAnyYear = (id: FeatureId, when: TimePoint): string => {
-        const feature = featureByIdAt(s.domain, when, id);
-        return feature !== undefined
-          ? featureDisplayName(feature)
-          : (featureNameOf(id) ?? idToString(id));
-      };
-      const laterNames = (plan?.laterAffiliations ?? [])
-        .map((a) => nameAnyYear(a.parentId, a.from))
-        .filter((n) => n !== '');
+      // 名前の無い地物は空でなく id で呼ぶ（仮決定 74）。その年に居ない地物は
+      // いま見ている年でなく記録から名前を引く（featureDisplayNameIn の決まり）。
+      const nameAnyYear = (id: FeatureId, when: TimePoint): string =>
+        featureDisplayNameIn(s.domain.histories, id, when, calendar) ?? idToString(id);
+      const laterNames = (plan?.laterAffiliations ?? []).map((a) => nameAnyYear(a.parentId, a.from));
       // 一緒に終わった集約地物（終わる年・記録ごと無くなるか・再び現れる年）は、押す前のダイアログと同じ材料から
       // 言う（バグ狩り hunt6 の F4 の審査）。
-      const cascadedText = cascadedDoneStatus(cascadedImpactsOf(s.domain, plan?.cascaded ?? [], featureNameOf), calendar);
+      const cascadedText = cascadedDoneStatus(cascadedImpactsOf(s.domain, plan?.cascaded ?? [], calendar), calendar);
       try {
         // その年から先の、途切れずに続いている記録をまとめて終わらせる（手直し 3 回目 2）。
         const committed = anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
@@ -162,7 +156,7 @@ export function useEndHere({
         statusMessageStore.failure(e instanceof Error ? e.message : String(e));
       }
     },
-    [store, calendar, statusMessageStore, featureNameOf],
+    [store, calendar, statusMessageStore],
   );
 
   /**
@@ -212,16 +206,16 @@ export function useEndHere({
   // 押した時点で影響を数え、板が要るならその材料を返す（B385: 板を先に出し、
   // 捨てる確認は承認の後）。板が要らなければ view は null。
   const prepareEndHere = useCallback(
-    (featureId: FeatureId, at: TimePoint, atOverride?: TimePoint): { readonly name: string; readonly view: EndHereImpactView | null } => {
+    (featureId: FeatureId, at: TimePoint): { readonly name: string; readonly view: EndHereImpactView | null } => {
       const s = store.getState();
       // **名前は打つ前に取る**（Fable #6 / バグ狩り #6）。終了を打つとその年には
       // 居なくなるので、あとから引くと必ず空になり、状態行が「を 1500 年に終わった
       // ことにしました」と読めない文になっていた。錨の年で終わらせるときは、その年の名前。
-      const atFeature =
-        atOverride === undefined ? undefined : featureByIdAt(s.domain, at, featureId);
+      const atFeature = featureByIdAt(s.domain, at, featureId);
       const name =
-        (atFeature !== undefined ? featureDisplayName(atFeature) : featureNameOf(featureId)) ??
-        idToString(featureId);
+        atFeature !== undefined
+          ? featureDisplayName(atFeature)
+          : (featureDisplayNameIn(s.domain.histories, featureId, at, calendar) ?? idToString(featureId));
       // **子が居るときだけ板を出す**（決定 (2) / 実装係 2 の判断。進捗 増分7.md §12.6）。
       // 数え上げは確定（`createAnchorIntervalCommandForRoot`）と同じ `editFeatureInterval`
       // を空打ちする `planEnding`（直接の子だけ）を通し
@@ -235,7 +229,7 @@ export function useEndHere({
       // 末端を終わらせるだけでも、別の地物（親）が変わるなら押す前に見せる。
       const plan = planEnding(s.domain.histories, featureId, at, calendar);
       const promoted = plan?.promoted ?? [];
-      const cascaded = cascadedImpactsOf(s.domain, plan?.cascaded ?? [], featureNameOf);
+      const cascaded = cascadedImpactsOf(s.domain, plan?.cascaded ?? [], calendar);
       // 切り詰める後ろの記録の中の、別の上位領域への所属（4 回目 #2）。その上位領域の下位領域が
       // 変わるので、押す前の板を出す（締め D）。
       const laterAffiliations = (plan?.laterAffiliations ?? []).map((a) => {
@@ -244,7 +238,7 @@ export function useEndHere({
           name:
             parent !== undefined
               ? featureDisplayName(parent)
-              : (featureNameOf(a.parentId) ?? idToString(a.parentId)),
+              : (featureDisplayNameIn(s.domain.histories, a.parentId, a.from, calendar) ?? idToString(a.parentId)),
           yearLabel: formatTimePoint(a.from),
         };
       });
@@ -273,7 +267,7 @@ export function useEndHere({
         }),
       };
     },
-    [store, calendar, featureNameOf],
+    [store, calendar],
   );
 
   /**
@@ -285,10 +279,21 @@ export function useEndHere({
       if (store.getState().refuseEditDuringLoad()) return;
       // 押した時点を閉じ込める。板で聞いているあいだに年を動かしても、押した年で終わらせる。
       const at = atOverride ?? store.getState().currentTime;
+      // 影響を数えた時点の記録。確認を待つ間に記録が変わったら、数えた影響と
+      // 食い違う確定をしない（範囲5止める1。B400文で断る）。比べるのは記録の
+      // 同一性だけ: 年の移動・描き足し・道具の持ち替えは既存の流れが受け止める。
+      const pressedDomain = store.getState().domain;
+      const recordsStillCurrent = (): boolean => store.getState().domain === pressedDomain;
+      const onChanged = (): void => statusMessageStore.failure(DEFERRED_INTENT_CHANGED);
       // B385 所有者の決まり: 影響の確認を先に出し、決めてから捨てる確認を聞く。
       // 影響でやめれば、描きかけも打ちかけも何も消えない。
-      const { name, view } = prepareEndHere(featureId, at, atOverride);
+      const { name, view } = prepareEndHere(featureId, at);
       const proceed = (): void => {
+      // 捨てる確認を聞く前に断る（断る操作のために入力・描きかけを捨てさせない）。
+      if (!recordsStillCurrent()) {
+        onChanged();
+        return;
+      }
       // 控えは影響を承認した時点で取り直す（板の間に描き足した分も捨てる確認で聞く）。
       const before = store.getState();
       const owner = propertyDraftStatus.get();
@@ -319,7 +324,6 @@ export function useEndHere({
       // 道具の確認を先に出す。B430の残り: 確認を待つ間に描き足した・描き直した、
       // 承認のない描きかけをこの終了で失うなら、答えの時点で断って全部残す
       // （頼んだ時点の掴み方によらない）。
-      const onChanged = () => statusMessageStore.failure(DEFERRED_INTENT_CHANGED);
       const plan = planDrawingApproval({
         targetHeldAtStart:
           activeHeldDrawingTarget(endHereDrawingTarget.current, before.activeTool)?.id === featureId,
@@ -329,8 +333,24 @@ export function useEndHere({
         wouldLoseNow: () => willLoseDrawing(store.getState()),
         onChanged,
       });
-      const validateDrawing = plan.validate;
+      // 右の欄の捨てる確認の答えの時点でも記録を見直す。変わっていれば入力を
+      // 捨てる前に断り、入力を残す（validateBeforeDiscard の既存の守りに乗る）。
+      const validateDrawing = (): boolean => {
+        if (!recordsStillCurrent()) {
+          onChanged();
+          return false;
+        }
+        return plan.validate();
+      };
       const askProperty = (discardedDraft?: string): void => {
+        // 確定直前の最後の関門（捨てる確認が無い形・相乗りした形もここを通る）。
+        const commitIfCurrent = (): void => {
+          if (!recordsStillCurrent()) {
+            onChanged();
+            return;
+          }
+          commitEndHere(featureId, at, name, discardedDraft);
+        };
         runEndHereGuarded(
           {
             // 一覧で別の行のメニューを開いても、入力を持つのは元の地物。終わらせる対象は変えない。
@@ -350,13 +370,19 @@ export function useEndHere({
               return propertyDraftStatus.askBeforeChange(draftOwner, proceed, undefined, validateDrawing);
             },
             existsAt: (id, t) => featureByIdAt(store.getState().domain, t, id) !== undefined,
-            run: (id, t) => commitEndHere(id, t, name, discardedDraft),
-            refuse: (t) =>
-              statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t))),
+            run: commitIfCurrent,
+            // 記録が変わって対象が消えた形は、消えた理由でなく B400文で言う。
+            refuse: (t) => {
+              if (!recordsStillCurrent()) {
+                onChanged();
+                return;
+              }
+              statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t)));
+            },
           },
           featureId,
           at,
-          () => commitEndHere(featureId, at, name, discardedDraft),
+          commitIfCurrent,
         );
       };
       if (!plan.askToolFirst) {

@@ -2280,7 +2280,6 @@ export function App(): JSX.Element {
     store,
     calendar,
     statusMessageStore,
-    featureNameOf,
     anchorIntervalDispatchRef,
     endHereResultRef,
     focusPropertyTab,
@@ -2846,7 +2845,6 @@ export function App(): JSX.Element {
     propertyDraftStatus,
     setConflictState,
     recordCommand,
-    featureNameOf,
     anchorIntervalDispatchRef,
   });
 
