@@ -10,6 +10,7 @@ import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages
 import { planEnding } from '../domain/affiliation/interval-edit';
 import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, createLeafFeature, createLineFeature } from '../domain/feature';
+import { effectiveParentId } from '../domain/hierarchy/effective-parent';
 import { asAnchorId, asVertexId } from '../domain/ids';
 import { checkConsistency, NEVER_EXISTS_DETAIL, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
 import { createVertex } from '../domain/vertex';
@@ -1398,7 +1399,10 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
       expect(changed.histories.some((h) => h.featureId === fid('p'))).toBe(false);
     }
     expect(featureByIdAt(changed,timePointYear(1100),fid('p'))).toBeUndefined();
-    expect(featureByIdAt(changed,timePointYear(1100),fid('t'))?.parentId).toBeUndefined();
+    // B191 段階4: 終了は所属を外す錨を書かないので、t の記録は p を指したまま残る。
+    // 1100 年は p が居ないので、実効の所属は最上位（undefined）と読む。
+    const tAt1100=featureByIdAt(changed,timePointYear(1100),fid('t'))!;
+    expect(effectiveParentId(tAt1100,new Set(featuresAt(changed,timePointYear(1100)).map((f)=>f.id)))).toBeUndefined();
     expect(Boolean(featureByIdAt(changed,timePointYear(1050),fid('p')))).toBe(mode==='earlier');
     expect(Boolean(featureByIdAt(changed,timePointYear(1350),fid('p')))).toBe(mode==='later');
     expect(changed.histories.find(h=>h.featureId===fid('w'))).toBe(before.histories.find(h=>h.featureId===fid('w')));

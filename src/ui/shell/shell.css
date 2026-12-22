@@ -3837,6 +3837,12 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: var(--c-text);
   font-size: 12px;
 }
+.impact-confirm-dialog__choice {
+  display: block;
+  margin: 2px 0;
+  color: var(--c-text);
+  font-size: 12px;
+}
 .impact-confirm-dialog__blocked {
   margin: 8px 0 0;
   color: #a33;

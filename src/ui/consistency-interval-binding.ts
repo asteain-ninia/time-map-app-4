@@ -25,14 +25,18 @@ import {
   type AnchorSeries,
   type AnchorEntry,
   type SeriesResult,
+  normalizeSeries,
   resolveAt,
+  withEntrySnapshot,
 } from '../domain/anchor-series';
 import type { AnchorIntervalEditIntent, IntervalRejectReason } from './property/index';
-import { ANCHOR_INTERVAL_OP, PROPERTY_STRINGS } from './property/index';
+import { ANCHOR_INTERVAL_OP, PROPERTY_STRINGS, RESTORE_PARENT_CHOICE } from './property/index';
+import { extendedIntervalOf, laterDifferentParentOf } from './property/unend-confirm';
 import {
   editFeatureInterval,
   endRunAt,
   endHereSurvivalRefusal,
+  splitSeriesAt,
   type CascadedEnd,
   type RestoredChild,
   type TimeInterval,
@@ -43,7 +47,13 @@ import { liveExistenceIndex } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { createTerminalShapeCache } from '../domain/spatial/index';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
-import { FEATURE_KIND, withAggregateChildIds } from '../domain/feature';
+import {
+  FEATURE_KIND,
+  isDirectDomainLeaf,
+  withAggregateChildIds,
+  withParentId,
+  withoutDirectDomainMark,
+} from '../domain/feature';
 import { compare as compareTime } from '../domain/time/normalized';
 import { timePointYear, type TimePoint } from '../domain/time/time-point';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
@@ -141,6 +151,50 @@ function runIntervalOp(
 }
 
 /**
+ * 終わりを延ばすときの所属の選び方（復活裁定 4）を、`setEnd` の結果へ当てる。
+ * `later`（後の記録の所属へ早める）のときだけ、結果の系列を元の終わりの年で割り、
+ * 後ろ側（延ばした期間）の錨の自分の所属を後の記録の所属へ書き換える。
+ * 元の終わりと後の所属は、編集の前の根から引く（板が出した材料と同じ引き方）。
+ * 空打ちも確定も {@link editIntervalState} のこの 1 本を通る。
+ */
+function runSetEndWithRestoreChoice(
+  root: DomainRoot,
+  series: AnchorSeries,
+  intent: Extract<AnchorIntervalEditIntent, { op: typeof ANCHOR_INTERVAL_OP.SetEnd }>,
+): SeriesResult {
+  const result = setEnd(series, intent.anchorId, intent.newEnd, calendar);
+  if (!result.ok || intent.restoreParentChoice !== RESTORE_PARENT_CHOICE.Later) return result;
+  const entries = root.histories.find((h) => h.featureId === intent.featureId)?.series.entries;
+  if (entries === undefined) return result;
+  const index = entries.findIndex((e) => e.anchor.id === intent.anchorId);
+  const extended = extendedIntervalOf(entries, index, intent.newEnd, calendar);
+  if (extended === null) return result;
+  const later = laterDifferentParentOf(entries, index, intent.featureId, extended, calendar);
+  if (later === null) return result;
+  const split = splitSeriesAt(result.series, intent.featureId, extended.start, calendar);
+  const rewritten = split.entries.map((entry) => {
+    if (compareTime(entry.start, extended.start, calendar) !== 0) return entry;
+    if (!entry.anchor.snapshot.features.some((f) => f.id === intent.featureId)) return entry;
+    return withEntrySnapshot(
+      entry,
+      createAnchorSnapshot(
+        entry.anchor.snapshot.features.map((f) => {
+          if (f.id !== intent.featureId) return f;
+          // 直轄領の印は元の上位領域の分け残しの印なので、所属を変えるなら外す。
+          const base = isDirectDomainLeaf(f) ? withoutDirectDomainMark(f) : f;
+          const moved = withParentId(base, later.parentId);
+          return later.parentId === undefined && later.topLevelByUser
+            ? { ...moved, topLevelByUser: true as const }
+            : moved;
+        }),
+        entry.anchor.snapshot.vertices,
+      ),
+    );
+  });
+  return { ok: true, series: normalizeSeries(rewritten, calendar) };
+}
+
+/**
  * 存続期間の編集を当てた根の空打ち（記録はしない。押す前の板が使う）。確定と同じ 1 本
  * （{@link editIntervalState}）を通すので、板の文と確定の結果が食い違わない（1-3・B78）。
  */
@@ -199,7 +253,10 @@ function editIntervalState(
   const edited = editFeatureInterval(
     root.histories,
     intent.featureId,
-    (series) => runIntervalOp(series, intent, intent.anchorId),
+    (series) =>
+      intent.op === ANCHOR_INTERVAL_OP.SetEnd
+        ? runSetEndWithRestoreChoice(root, series, intent)
+        : runIntervalOp(series, intent, intent.anchorId),
     calendar,
     // 延ばした期間を末端地物にするときの頂点・輪の採番で、吸着の書き置きが指す頂点 id も避ける（記録には無い id。
     // 同じ id を別の頂点に振ると、書き置きがその頂点を指してしまう。B213。B74 の審査）。

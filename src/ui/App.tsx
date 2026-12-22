@@ -3447,11 +3447,10 @@ export function App(): JSX.Element {
                 FR-10 zoom clamp range to U17, and intercepts window-close with the
                 quit guard. All file I/O routes through U15's typed IPC
                 (window.timeMapApi); the renderer never touches fs (FR-02). */}
-            {anchorIntervalDispatch.replacementConfirmation != null &&
+            {anchorIntervalDispatch.intervalConfirmation != null &&
               <ImpactConfirmDialog
-                {...anchorIntervalDispatch.replacementConfirmation}
-                testIdPrefix="anchor-replace-impact"
-                onModalChange={toolModalChange('anchor-replace-impact')}
+                {...anchorIntervalDispatch.intervalConfirmation}
+                onModalChange={toolModalChange(anchorIntervalDispatch.intervalConfirmation.testIdPrefix)}
               />}
             <AppConfirmDialogs
               pendingDelete={pendingDelete}

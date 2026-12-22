@@ -139,6 +139,17 @@ export const ANCHOR_INTERVAL_OP = {
 } as const;
 
 /**
+ * 終わりを外す・延ばすときに、後の記録の所属と違う延ばした期間の所属をどうするか
+ * （復活裁定 4）。`original` は元の所属のまま、`later` は後の記録の所属へ早める。
+ */
+export const RESTORE_PARENT_CHOICE = {
+  Original: 'original',
+  Later: 'later',
+} as const;
+export type RestoreParentChoice =
+  (typeof RESTORE_PARENT_CHOICE)[keyof typeof RESTORE_PARENT_CHOICE];
+
+/**
  * The存続期間編集 intent (HB3-12). Names the target feature, the specific anchor
  * (by id — the routing key for every U09 by-id edit), and the operation. The command
  * base resolves the feature's {@link AnchorSeries}, runs the matching U09 op, and
@@ -159,6 +170,13 @@ export type AnchorIntervalEditIntent =
       readonly op: typeof ANCHOR_INTERVAL_OP.SetEnd;
       /** The new end time, or `null` to clear it (open-ended). */
       readonly newEnd: TimePoint | null;
+      /**
+       * 終わりを外す・延ばす前の確認（戻らない上位領域・下位領域、戻る直轄領、後の記録の
+       * 所属との違い）に答えた印。無いときは、材料があれば確認の板を出して止まる。
+       */
+      readonly approvedUnend?: boolean;
+      /** 延ばした期間の所属の選び方（復活裁定 4）。未指定は元の所属のまま。 */
+      readonly restoreParentChoice?: RestoreParentChoice;
     }
   | {
       readonly featureId: FeatureId;

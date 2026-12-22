@@ -13,6 +13,7 @@ import {
   intervalRejectionMessage,
   ANCHOR_INTERVAL_OP,
   PROPERTY_STRINGS,
+  RESTORE_PARENT_CHOICE,
   summarizeNames,
   intervalDoneStatus,
   anchorDeleteRefusalMessage,
@@ -65,6 +66,7 @@ import {
 } from '../consistency-interval-binding';
 import { APP_STRINGS } from '../shell/strings';
 import { cascadedImpactLines } from './end-here-impact';
+import { buildUnendConfirmation, extendedIntervalOf } from './unend-confirm';
 import { anchorDeleteOutcomeAcross } from './existence-status';
 import { createSessionStore } from '../state/store';
 import type { Calendar } from '../../domain/time/calendar';
@@ -95,13 +97,14 @@ export function cascadedImpactsOf(
 }
 
 /**
- * 合成ルートが持つ存続期間の編集の口（B131）。断ったら理由の文で投げ、確定したら真、後の年の重なりで板を
- * 出して止まったら偽を返す。板の確定は板の側が文を出すので、「この年に終わったことにする」は偽なら成功の文を
- * 出さない。素性欄へは戻り値を見ない {@link AnchorIntervalEditDispatch} として渡す。
+ * 合成ルートが持つ存続期間の編集の口（B131）。断ったら理由の文で投げ、確定したら真、後の年の重なりや
+ * 開始年の置き換え・終わりを延ばす前の確認で板を出して止まったら偽を返す。板の確定は板の側が文を出すので、
+ * 「この年に終わったことにする」は偽なら成功の文を出さない。素性欄へは戻り値を見ない
+ * {@link AnchorIntervalEditDispatch} として渡す。
  */
 export interface HostAnchorIntervalDispatch extends AnchorIntervalEditDispatch {
   dispatchAnchorInterval(intent: AnchorIntervalEditIntent): boolean;
-  readonly replacementConfirmation?: Omit<ImpactConfirmDialogProps, 'testIdPrefix' | 'onModalChange'> | null;
+  readonly intervalConfirmation?: Omit<ImpactConfirmDialogProps, 'onModalChange'> | null;
 }
 
 /** {@link usePropertyEditDispatch} が組み立て（App.tsx）から受け取るもの。 */
@@ -483,7 +486,7 @@ export function useAnchorIntervalDispatch({
   featureNameOf,
   anchorIntervalDispatchRef,
 }: AnchorIntervalDispatchDeps): HostAnchorIntervalDispatch {
-  const [replacementConfirmation, setReplacementConfirmation] = useState<Exclude<HostAnchorIntervalDispatch['replacementConfirmation'], undefined>>(null);
+  const [intervalConfirmation, setIntervalConfirmation] = useState<Exclude<HostAnchorIntervalDispatch['intervalConfirmation'], undefined>>(null);
   // HB3-12 — 地物の存続期間編集. The U09 ops (changeStart / setEnd / deleteAnchor) that
   // move WHEN a feature appears / disappears on the time axis existed + were unit-tested,
   // but NOTHING called them (教訓 5.7 配線漏れ): the property panel showed存続期間 bars
@@ -511,14 +514,14 @@ export function useAnchorIntervalDispatch({
   );
   const anchorIntervalDispatch = useMemo<HostAnchorIntervalDispatch>(
     () => ({
-      replacementConfirmation,
+      intervalConfirmation,
       dispatchAnchorInterval: (intent) => {
         const before = store.getState();
         const root = before.domain;
         if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart && intent.approvedReplacement === undefined) {
           const replacement = anchorStartReplacement(root, intent);
           if (replacement !== null) {
-            if (before.refuseEditDuringLoad() || !canEdit(before.mode) || replacementConfirmation != null) return false;
+            if (before.refuseEditDuringLoad() || !canEdit(before.mode) || intervalConfirmation != null) return false;
             const approved = { ...intent, approvedReplacement: replacement.destination.anchor.id };
             const preview = previewAnchorIntervalForRoot(root, approved);
             if (!preview.ok) throw new Error(intervalRejectionMessage(preview.reason));
@@ -559,9 +562,10 @@ export function useAnchorIntervalDispatch({
             let answered = false;
             const close = (): void => {
               answered = true;
-              setReplacementConfirmation(null);
+              setIntervalConfirmation(null);
             };
-            setReplacementConfirmation({
+            setIntervalConfirmation({
+              testIdPrefix: 'anchor-replace-impact',
               title: PROPERTY_STRINGS.anchorReplaceTitle,
               groups: [
                 { testId: 'anchor-replace-moving', heading: PROPERTY_STRINGS.anchorReplaceMoving, lines: [line(replacement.source)] },
@@ -595,6 +599,85 @@ export function useAnchorIntervalDispatch({
               },
             });
             return false;
+          }
+        }
+        // 終わりを外す・延ばす前の確認（復活裁定 3・4）。材料（戻らない上位領域・下位領域、
+        // 戻る直轄領、後の記録の所属との違い）が無ければ止めずにそのまま確定する。
+        // 空打ちが断る形は、板を出さずに下の確定が理由を言う。
+        if (intent.op === ANCHOR_INTERVAL_OP.SetEnd && intent.approvedUnend !== true) {
+          const ownEntries = root.histories.find((h) => h.featureId === intent.featureId)?.series.entries;
+          const ownIndex = ownEntries?.findIndex((e) => e.anchor.id === intent.anchorId) ?? -1;
+          const extending =
+            ownEntries !== undefined &&
+            extendedIntervalOf(ownEntries, ownIndex, intent.newEnd, calendar) !== null;
+          const preview = extending ? previewAnchorIntervalForRoot(root, intent) : null;
+          if (preview !== null && preview.ok) {
+            const nameAt = (id: FeatureId, at: TimePoint): string => {
+              const present = featureByIdAt(root, at, id) ?? featureByIdAt(preview.finalState, at, id);
+              // その年に居て名前が無ければ id で呼ぶ（仮決定 74）。居なければ記録から引く。
+              if (present !== undefined) return featureDisplayName(present);
+              return (
+                featureDisplayNameIn(preview.finalState.histories, id, at, calendar) ??
+                featureDisplayNameIn(root.histories, id, at, calendar) ??
+                featureNameOf(id) ??
+                idToString(id)
+              );
+            };
+            const material = buildUnendConfirmation({
+              histories: root.histories,
+              previewHistories: preview.finalState.histories,
+              intent,
+              calendar,
+              nameAt,
+            });
+            if (material !== null) {
+              if (before.refuseEditDuringLoad() || !canEdit(before.mode) || intervalConfirmation != null) return false;
+              const propertyDraft = propertyDraftStatus.readReplacementDraft();
+              let answered = false;
+              const close = (): void => {
+                answered = true;
+                setIntervalConfirmation(null);
+              };
+              setIntervalConfirmation({
+                testIdPrefix: 'anchor-unend-impact',
+                title:
+                  intent.newEnd === null
+                    ? PROPERTY_STRINGS.unendTitleClear
+                    : PROPERTY_STRINGS.unendTitleExtend,
+                groups: material.groups,
+                ...(material.choices === undefined ? {} : { choices: material.choices }),
+                confirmLabel:
+                  intent.newEnd === null
+                    ? PROPERTY_STRINGS.intervalClearEndLabel
+                    : PROPERTY_STRINGS.unendConfirmExtend,
+                cancelLabel: PROPERTY_STRINGS.anchorReplaceCancel,
+                note: PROPERTY_STRINGS.impactUndoNote,
+                onCancel: close,
+                onConfirm: (choice) => {
+                  if (answered) return;
+                  close();
+                  const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+                  if (!deferredIntentStillCurrent(before, store.getState(), { kind: 'edit', calendar, onChanged })) return;
+                  if (propertyDraftStatus.readReplacementDraft() !== propertyDraft) {
+                    onChanged();
+                    return;
+                  }
+                  try {
+                    anchorIntervalDispatchRef.current?.dispatchAnchorInterval({
+                      ...intent,
+                      approvedUnend: true,
+                      ...(choice === RESTORE_PARENT_CHOICE.Later ||
+                      choice === RESTORE_PARENT_CHOICE.Original
+                        ? { restoreParentChoice: choice }
+                        : {}),
+                    });
+                  } catch (err) {
+                    statusMessageStore.failure(err instanceof Error ? err.message : String(err));
+                  }
+                },
+              });
+              return false;
+            }
           }
         }
         const begun = intervalBinding.start(intent);
@@ -714,7 +797,7 @@ export function useAnchorIntervalDispatch({
         };
       },
     }),
-    [store, recordCommand, statusMessageStore, featureNameOf, intervalBinding, calendar, replacementConfirmation, anchorIntervalDispatchRef, propertyDraftStatus],
+    [store, recordCommand, statusMessageStore, featureNameOf, intervalBinding, calendar, intervalConfirmation, anchorIntervalDispatchRef, propertyDraftStatus],
   );
   // 「この年に終わったことにする」が使う口を late-bind する（写しを作らない＝教訓 5.44）。
   anchorIntervalDispatchRef.current = anchorIntervalDispatch;

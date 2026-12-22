@@ -1,6 +1,8 @@
 // 「この年に終わったことにする」の入口から画面の一番下の行までを、App を丸ごと描いて通す（B234）。
 // 部品を組み直した単体（`property/interval-edit.test.ts` の pressEndHere）では、App の配線
-// （素性欄のボタン → 打ちかけの確認 → 入口の有無確認 → 影響の板 → 確定 → 状態行）が外れても通る。
+// （素性欄のボタン → 入口の有無確認 → 影響の板 → 打ちかけの確認 → 確定 → 状態行）が外れても通る。
+// 影響の確認が打ちかけ（素性欄）の確認より先なのは B385 の決まり。打ちかけは影響の板の間も
+// 残り、板を承認した後に捨てるかどうかを聞かれる（聞かれずに消えることはない）。
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -99,22 +101,25 @@ async function draftName(app: AppBench): Promise<void> {
 const statusText = (): string => screen.getByTestId('statusbar-result').textContent ?? '';
 
 describe('B234: 「終わったことにする」の入口から状態行まで（App の配線）', () => {
-  it('打ちかけを捨てる確認に答えると、影響の板を経て終わり、状態行が言う', async () => {
+  it('影響の板の後に打ちかけを捨てる確認に答えると終わり、状態行が言う', async () => {
     const app = await openAt170();
     await draftName(app);
     const before = app.store.getState().domain;
 
     await app.click('end-here');
-    // 打ちかけの確認が先に出て、答えるまでは何も終わらない。
+    // B385: 影響の確認が打ちかけの確認より先。入口の有無確認を通り、下位領域を失う
+    // 国 P の影響の板が出る。打ちかけは板の間も残り、答えるまでは何も終わらない。
+    expect(app.has('end-here-impact')).toBe(true);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    expect(app.store.getState().domain).toBe(before);
+
+    await app.click('end-here-impact-confirm');
+    // 板を承認してから、打ちかけを捨てるかどうかを聞かれる。答えるまでは終わらない。
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(app.store.getState().domain).toBe(before);
 
     await app.click('draft-discard-drop');
-    // 入口の有無確認を通り、下位領域を失う国 P の影響の板が出る。
-    expect(app.has('end-here-impact')).toBe(true);
-    expect(app.store.getState().domain).toBe(before);
-
-    await app.click('end-here-impact-confirm');
     const after = app.store.getState().domain;
     expect(featureByIdAt(after, timePointYear(169), fid('a'))?.parentId).toBe(fid('P'));
     expect(featureByIdAt(after, timePointYear(170), fid('a'))).toBeUndefined();
@@ -134,6 +139,10 @@ describe('B234: 「終わったことにする」の入口から状態行まで�
     const before = app.store.getState().domain;
 
     await app.click('end-here');
+    // B385: 影響の板が先で、承認後に打ちかけの確認が出る。
+    expect(app.has('end-here-impact')).toBe(true);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    await app.click('end-here-impact-confirm');
     expect(app.has('draft-discard-confirm')).toBe(true);
     await app.click('draft-discard-keep');
 

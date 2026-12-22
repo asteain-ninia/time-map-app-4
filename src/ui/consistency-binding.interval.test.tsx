@@ -22,6 +22,7 @@ import {
 import { createIdGeneratorState } from '../domain/id-generator';
 import { effectiveStateAt } from '../domain/promotion/materialize-over-time';
 import { existingSliceAt } from '../domain/hierarchy/existence';
+import { effectiveParentId } from '../domain/hierarchy/effective-parent';
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
@@ -810,14 +811,15 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
         },
       ]),
     ], calendar));
+  // 実効の所属で読む（B191 段階4）。存続期間の編集は所属を外す錨を書かなくなったので、
+  // 終わらせた上位領域を指す記録はそのまま残り、その区間は最上位と読まれる。生の
+  // `parentId` を見ると、終わらせた後も P を指して見える。居ない年は undefined、最上位は null。
   const parentAt = (r: DomainRoot, id: string, year: number): string | null | undefined => {
-    for (const h of r.histories) {
-      const res = resolveAt(h.series, timePointYear(year), calendar);
-      if (res.kind !== 'present') continue;
-      const f = res.entry.anchor.snapshot.features.find((x) => x.id === asFeatureId(id));
-      if (f !== undefined) return f.parentId === undefined ? null : String(f.parentId);
-    }
-    return undefined;
+    const slice = existingSliceAt(r.histories, timePointYear(year), calendar);
+    const f = slice.features.find((x) => x.id === asFeatureId(id));
+    if (f === undefined) return undefined;
+    const parentId = effectiveParentId(f, new Set(slice.features.map((x) => x.id)));
+    return parentId === undefined ? null : String(parentId);
   };
 
   it('1500 年で終わらせてから終わりを外すと、A・B は 1500 年から P の下へ戻り、保存の前の確認も開き直しの検査も何も言わない。取り消しは終わらせた直後へ戻る', () => {

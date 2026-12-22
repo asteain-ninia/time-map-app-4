@@ -1136,6 +1136,37 @@ type CoreResult =
   | { readonly ok: true; readonly value: CoreEdit }
   | { readonly ok: false; readonly reason: RejectReason | null };
 
+/**
+ * `tail` が `was` を割った後ろ側か（復活裁定 4: 終わりを延ばした期間の所属だけを後の記録へ
+ * 早めるため、延ばした錨を元の終わりで割って後ろ側の所属を書き換える）。中身は、編集した
+ * 地物自身の所属と直轄領・最上位の印を除いて同じでなければならない。後の記録の開始を前へ
+ * 動かした形（中身が後の記録）とは、ここで見分ける。
+ */
+function isSplitContinuation(was: AnchorEntry, tail: AnchorEntry, featureId: FeatureId): boolean {
+  const before = was.anchor.snapshot;
+  const after = tail.anchor.snapshot;
+  if (before.features.length !== after.features.length) return false;
+  if (before.vertices !== after.vertices) {
+    if (before.vertices.byId.size !== after.vertices.byId.size) return false;
+    for (const [id, vertex] of before.vertices.byId) {
+      if (after.vertices.byId.get(id) !== vertex) return false;
+    }
+  }
+  const ignored = new Set(['parentId', 'topLevelByUser', 'directDomain', 'directDomainNamedByUser', 'directDomainColorByUser']);
+  return after.features.every((f) => {
+    const counterpart = before.features.find((g) => g.id === f.id);
+    if (counterpart === undefined) return false;
+    if (f.id !== featureId) return f === counterpart;
+    const keys = new Set([...Object.keys(f), ...Object.keys(counterpart)]);
+    return [...keys].every(
+      (key) =>
+        ignored.has(key) ||
+        (f as unknown as Record<string, unknown>)[key] ===
+          (counterpart as unknown as Record<string, unknown>)[key],
+    );
+  });
+}
+
 function coreEdit(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
@@ -1222,6 +1253,24 @@ function coreEdit(
     run.series.entries.forEach((entry, i) => {
       const was = own.series.entries.find((e) => e.anchor.id === entry.anchor.id);
       if (was === undefined || was.end === null || compare(was.start, entry.start, calendar) !== 0) return;
+      const now = effectiveEnd(run.series.entries, i, calendar);
+      if (before(was.end, now, calendar)) grown.push({ start: was.end, end: now });
+    });
+  }
+  // 延ばした錨を元の終わりで割って後ろ側の所属だけを書き換えた形（復活裁定 4）も、延ばした
+  // 期間として数える。割らなければ下位領域の戻し・直轄領の戻しが効かなくなる。見分けは
+  // {@link isSplitContinuation}（後の記録の開始を前へ動かした形とは中身で分ける）。
+  if (gained.length > 0 && run.series.entries.length === own.series.entries.length + 1) {
+    const knownIds = new Set(own.series.entries.map((e) => e.anchor.id));
+    run.series.entries.forEach((entry, i) => {
+      if (knownIds.has(entry.anchor.id)) return;
+      const was = own.series.entries.find(
+        (e) => e.end !== null && compare(e.end, entry.start, calendar) === 0,
+      );
+      if (was === undefined || was.end === null) return;
+      const head = run.series.entries.find((e) => e.anchor.id === was.anchor.id);
+      if (head === undefined || compare(head.start, was.start, calendar) !== 0) return;
+      if (!isSplitContinuation(was, entry, featureId)) return;
       const now = effectiveEnd(run.series.entries, i, calendar);
       if (before(was.end, now, calendar)) grown.push({ start: was.end, end: now });
     });
