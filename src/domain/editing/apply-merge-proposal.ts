@@ -9,7 +9,8 @@ import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { idToString, type FeatureId, type VertexId } from '../ids';
-import { FEATURE_KIND, featureDisplayName, pruneVertexStore, type Feature } from '../feature';
+import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, pruneVertexStore, type Feature } from '../feature';
+import { existenceDiff, existenceIndexOf } from '../hierarchy/existence';
 import { createVertexStore, type Vertex } from '../vertex';
 import type { EditProposal } from '../consistency/types';
 import { MSG_MERGE_OPERATION_NAME } from '../merge/messages';
@@ -22,6 +23,7 @@ import {
   parentsWithin,
   planMergeEmptiedParents,
   recordWindowAt,
+  type EmptiedParentPlan,
 } from '../affiliation/emptied-parents';
 import {
   cutDirectDomainsOf,
@@ -478,8 +480,62 @@ export function applyMergeProposal(
   // 戻る年の記録は元の上位領域を指したままなので触らない。利用者が付けた名前・直した色の印のある側は守る。
   histories = syncDirectDomainLooks(histories, [snapshot.resultFeatureId], root.histories, calendar);
 
+  // 結合で後の年の下位領域も失い、以前から下位領域の居なかった錨だけが残る上位領域を片付ける（B381）。
+  histories = dropMergeVacatedShells(root.histories, histories, emptiedParents, calendar);
   // 空になってどの年からも消えた上位領域・結んで消えた地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
   return withHistories(root, scrubReferencesToVanished(root.histories, histories));
+}
+
+/**
+ * 結合で居る期間を失った上位領域に、もとから子の居ない中間・前後の錨だけが残る形（B381）。
+ * 計画に載り、以前は存在し、今はどの年にも存在せず、空の自分の記録だけが残った系列に限る。
+ * 重複した持ち主・別の系列に載る記録は修復の仕事なので触らない。直轄領の記録がなお指す国も
+ * 残す。国の記録を消して参照と印を外すと、存在しなかった直轄領がふつうの面として現れるため。
+ */
+function dropMergeVacatedShells(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  plans: readonly EmptiedParentPlan[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const emptied = new Set(plans.filter((plan) => plan.lost.length > 0).map((plan) => plan.featureId));
+  if (emptied.size === 0) return after;
+  const candidates = new Set(
+    after.filter((history) =>
+      emptied.has(history.featureId) &&
+      history.series.entries.length > 0 &&
+      history.series.entries.every(({ anchor }) => {
+        const [self] = anchor.snapshot.features;
+        return anchor.snapshot.features.length === 1 && anchor.snapshot.vertices.byId.size === 0 &&
+          self?.id === history.featureId && self.kind === FEATURE_KIND.Aggregate && self.childIds.length === 0;
+      }),
+    ).map((history) => history.featureId),
+  );
+  if (candidates.size === 0) return after;
+  for (const histories of [before, after]) {
+    const seen = new Set<FeatureId>();
+    for (const history of histories) {
+      if (candidates.has(history.featureId)) {
+        if (seen.has(history.featureId)) candidates.delete(history.featureId);
+        seen.add(history.featureId);
+      }
+      for (const entry of history.series.entries) {
+        for (const feature of entry.anchor.snapshot.features) {
+          if (feature.id !== history.featureId) candidates.delete(feature.id);
+          if (histories === after && isDirectDomainLeaf(feature) && feature.parentId !== undefined) {
+            candidates.delete(feature.parentId);
+          }
+        }
+      }
+      if (candidates.size === 0) return after;
+    }
+  }
+  const removed = new Set(existenceDiff(
+    existenceIndexOf(before, calendar),
+    existenceIndexOf(after, calendar),
+    candidates,
+  ).filter((change) => change.whole).map((change) => change.featureId));
+  return removed.size === 0 ? after : after.filter((history) => !removed.has(history.featureId));
 }
 
 /** どの段で所属の輪を見つけても、同じ置き場の名前と最初の時刻を案内する。確定の年に居る
