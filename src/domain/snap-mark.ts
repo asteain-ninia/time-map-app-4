@@ -8,6 +8,11 @@
 // 後追い（`editing/vertex-track-follow.ts` の `vertexTracksAfter`）はこれだけを読む。重なりの競合解決で削った面情報の
 // 角を同じ座標の相手の角に揃えたときも、吸着と同じ扱いなので残す（`applyWeldSnap`）。
 //
+// 頂点を動かして新しい番号へ付け替える確定も残す（`trackedBefore: null`。同じ角の呼び名の変更）。残さないと、
+// 後の年に動かした角へ前の年で吸着・追加・結合した面が、動きを「同じ番号で座標が違う錨」として読めず取り残される
+// （要件定義書「吸着してから動かしても、逆の順でも、同じ記録になる」）。付け替えの引き継ぎが本当に動く記録で
+// 止まる年には新しい番号から旧番号へ、再開する年には旧番号から新しい番号へも残し、その年から先の呼び名を揃える。
+//
 // 置き場はプロジェクトの欄（`DomainProject.snapMarks`）である。吸着の付け替えはその年の全部の記録に及ぶので、
 // どの錨にも属さない。錨や履歴は多くの確定が中身から組み直すので、そこに置くと黙って落ちる。プロジェクトは
 // 確定が `{ ...root, histories }` で引き継ぎ、取り消しはプロジェクトを丸ごと戻すので、一緒に戻る。
@@ -18,7 +23,7 @@
 // `collectRawIds`）ので、別の頂点に同じ id が付いて書き置きが取り違えることはない。
 
 import type { Calendar } from './time/calendar';
-import { compare as compareTime } from './time/normalized';
+import { compare as compareTime, normalize } from './time/normalized';
 import type { TimePoint } from './time/time-point';
 import type { VertexId } from './ids';
 import type { RenamedSpan } from './editing/shape-neutral-vertex';
@@ -96,11 +101,51 @@ export function appendSnapMark(
   mark: SnapMark,
   calendar: Calendar,
 ): readonly SnapMark[] {
+  return appendSnapMarks(marks, [mark], calendar);
+}
+
+/**
+ * 書き置きの列にまとめて足す（年の昇順。同じ年は、既にあるものが先で、足すものは渡した順＝確定の順）。
+ * 同じ書き置き（{@link sameSnapMark}）が既にある・足すものの中で重なる分は足さない。1 つずつ
+ * {@link appendSnapMark} を回すと、集約地物の移動のように付け替えが何千件もある確定で列の写しと
+ * 重なり探しが件数の二乗になるので、まとめて足す口をこちらにする。既にある列は年の昇順である前提
+ * （この口と {@link renameInSnapMarks} が保つ）。足すものが無ければ渡された列をそのまま返す。純粋。
+ */
+export function appendSnapMarks(
+  marks: readonly SnapMark[] | undefined,
+  additions: readonly SnapMark[],
+  calendar: Calendar,
+): readonly SnapMark[] {
+  if (additions.length === 0) return marks ?? [];
   const list = marks ?? [];
-  if (list.some((m) => sameSnapMark(m, mark, calendar))) return list;
-  let i = list.length;
-  while (i > 0 && compareTime(list[i - 1]!.at, mark.at, calendar) > 0) i -= 1;
-  return [...list.slice(0, i), mark, ...list.slice(i)];
+  const keyOf = (m: SnapMark): string =>
+    [
+      normalize(m.at, calendar),
+      m.from,
+      m.to,
+      m.trackedBefore === undefined ? 'u' : m.trackedBefore === null ? 'n' : normalize(m.trackedBefore, calendar),
+    ].join('|');
+  const seen = new Set(list.map(keyOf));
+  const fresh: SnapMark[] = [];
+  for (const mark of additions) {
+    const key = keyOf(mark);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    fresh.push(mark);
+  }
+  if (fresh.length === 0) return list;
+  fresh.sort((a, b) => compareTime(a.at, b.at, calendar));
+  const out: SnapMark[] = [];
+  let i = 0;
+  for (const mark of fresh) {
+    while (i < list.length && compareTime(list[i]!.at, mark.at, calendar) <= 0) {
+      out.push(list[i]!);
+      i += 1;
+    }
+    out.push(mark);
+  }
+  out.push(...list.slice(i));
+  return out;
 }
 
 /**

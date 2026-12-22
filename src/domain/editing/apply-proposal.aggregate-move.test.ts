@@ -406,6 +406,15 @@ describe('集約地物の移動と付け替え対応（頂点不変化を集約�
     expect(after.histories.find((h) => h.featureId === fid('隣'))).toBe(
       before.histories.find((h) => h.featureId === fid('隣')),
     );
+    // 付け替えごとに書き置きが残る（前の年でこの角へつないだ面が後追いできる）。
+    expect(after.snapMarks).toEqual(
+      ['a0', 'a1', 'ab', 'b1'].map((from) => ({
+        at: T,
+        from: vid(from),
+        to: vid(`${from}-moved`),
+        trackedBefore: null,
+      })),
+    );
     expect(checkVertexCoordinateInvariant(after.histories).divergences).toEqual([]);
   });
 

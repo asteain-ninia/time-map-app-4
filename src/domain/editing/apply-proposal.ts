@@ -71,6 +71,7 @@ import {
   applySharePair,
 } from './vertex-remap-snap';
 import { settleParentsAfterVanish } from './parent-settle';
+import { appendSnapMarks, type SnapMark } from '../snap-mark';
 
 // --- edit slice (U24 FeatureSnapshot → in-place anchor rewrite / deletion) ---
 
@@ -373,9 +374,10 @@ export function applyEditProposal(
       calendar,
     );
   }
-  if (landing === undefined) return withHistories(root, histories);
+  const rootWithMarks = withMovedRenameMarks(root, vertexCarries, anchorTime, calendar);
+  if (landing === undefined) return withHistories(rootWithMarks, histories);
   // 辺に足したばかりの頂点は、ほかの記録が引いていないので書き置きを残さない。
-  return finishSnap(root, histories, landing, tracks, anchorTime, calendar, landing.draggedExisted);
+  return finishSnap(rootWithMarks, histories, landing, tracks, anchorTime, calendar, landing.draggedExisted);
 }
 
 /**
@@ -546,7 +548,38 @@ function applyAggregateMove(
     calendar,
     renames,
   ).map((h) => carryVertexForwardIn(h, anchorTime, carries, calendar));
-  return withHistories(root, histories);
+  return withHistories(withMovedRenameMarks(root, carries, anchorTime, calendar), histories);
+}
+
+/**
+ * 動かした頂点を新しい番号へ付け替えた確定の書き置きを残した根を返す（`domain/snap-mark.ts`）。
+ * 付け替えごとに、確定の年に旧番号から新しい番号へ（同じ角の呼び名の変更なので `trackedBefore: null`）。
+ * 引き継ぎが本当に動く記録で止まる年（`until`）には新しい番号から旧番号へ、再開する年（`resumeAt`）には
+ * 旧番号から新しい番号へも残す。その年から先は記録の呼び名がそう戻る・進むので、前の年でこの角へ
+ * 吸着・追加・結合した面の後追い（`vertexTracksAfter`）が同じ呼び名と座標を読む。
+ * 残さないと、後の年に動かした角へ前の年でつないだ面が取り残され、操作の順で記録が変わる。
+ * 付け替えが何千件もある集約地物の移動でも遅くならないよう、まとめて足す口（`appendSnapMarks`）を使う。
+ * 付け替えの無い確定では根をそのまま返す。純粋。
+ */
+function withMovedRenameMarks(
+  root: DomainProject,
+  carries: readonly MovedVertexCarry[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): DomainProject {
+  const marks: SnapMark[] = [];
+  for (const carry of carries) {
+    if (carry.repointTo === undefined) continue;
+    marks.push({ at: anchorTime, from: carry.id, to: carry.repointTo.id, trackedBefore: null });
+    if (carry.until !== undefined) {
+      marks.push({ at: carry.until, from: carry.repointTo.id, to: carry.id, trackedBefore: null });
+    }
+    if (carry.resumeAt !== undefined) {
+      marks.push({ at: carry.resumeAt, from: carry.id, to: carry.repointTo.id, trackedBefore: null });
+    }
+  }
+  if (marks.length === 0) return root;
+  return { ...root, snapMarks: appendSnapMarks(root.snapMarks, marks, calendar) };
 }
 
 /**
