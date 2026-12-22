@@ -1,7 +1,8 @@
 // B408 のとげ落としが、競合解決を終わらなくする形（先読み審査の範囲4・止める指摘2）。
 // 細長い輪の先端を落とすと境が目盛り以下ずれて、解決の相手でない面との重なりが
 // 新しく生まれ、その解決で元の重なりが戻って振動していた。材料C・E は審査の材料そのまま。
-// 同じ座標の角は共有頂点にし、競合は全部、新しい面を優先して、8 回以内に確定することを見る。
+// 同じ座標の角は共有頂点にし、競合は新しい面を優先（材料Eの3件目は3枚目だけ
+// 先にある方を優先）して、8 回以内に確定することを見る。
 
 import { describe, expect, it } from 'vitest';
 
@@ -85,11 +86,13 @@ function project(histories: readonly FeatureHistory[]): DomainRoot {
 function runMaterial(
   initial: readonly (readonly [string, readonly Pt[]])[],
   adds: readonly (readonly [string, readonly Pt[]])[],
+  // 3枚目の追加だけ先にある方を優先する形（範囲4の確認で出た退行の材料）。
+  lastAddKeepsExisting = false,
 ): DomainRoot {
   const face = makeFaces();
   let root = project(initial.map(([id, pts]) => history(id, face(id, pts))));
   const order = initial.map(([id]) => id);
-  for (const [id, pts] of adds) {
+  for (const [addIndex, [id, pts]] of adds.entries()) {
     order.push(id);
     const added = face(id, pts);
     const proposal = createEditProposal(asFeatureId(id), timePointYear(1500), {
@@ -108,7 +111,13 @@ function runMaterial(
       const resolutions = result.conflicts.map((c) => {
         const a = String(c.a.featureId);
         const b = String(c.b.featureId);
-        const priority = order.indexOf(a) >= order.indexOf(b) ? a : b;
+        const newer = order.indexOf(a) >= order.indexOf(b) ? a : b;
+        const priority =
+          lastAddKeepsExisting && addIndex === adds.length - 1
+            ? newer === a
+              ? b
+              : a
+            : newer;
         return {
           conflictId: c.id,
           priorityFeatureId: asFeatureId(priority),
@@ -158,6 +167,29 @@ describe('B408 とげ落としで競合解決が終わらなくならない（�
         ['N1', [[18.6, 7.7], [24.1, 8.9], [23.5, 9.2]]],
         ['N2', [[24.1, 8.9], [21.5, 8.7], [22, 11.9]]],
       ],
+    );
+    const overlapKinds: ReadonlySet<string> = new Set([
+      INCONSISTENCY.TerminalExclusion,
+      INCONSISTENCY.AnchorSpatialOverlap,
+    ]);
+    const overlaps = checkConsistency(root, calendar).inconsistencies.filter((issue) =>
+      overlapKinds.has(issue.kind),
+    );
+    expect(overlaps).toEqual([]);
+  });
+
+  it('材料E: 3枚目だけ先にある方を優先しても確定する', () => {
+    const root = runMaterial(
+      [
+        ['S0', [[18.6, 8.1], [20.7, 8.1], [20.6, 8.9], [20.6, 11.3], [18.5, 11.3]]],
+        ['S1', [[20.7, 8.1], [25.1, 8.1], [25.8, 11.3], [20.6, 11.3], [20.6, 8.9]]],
+      ],
+      [
+        ['N0', [[18.6, 7.7], [24.1, 8.9], [21.5, 8.7]]],
+        ['N1', [[18.6, 7.7], [24.1, 8.9], [23.5, 9.2]]],
+        ['N2', [[24.1, 8.9], [21.5, 8.7], [22, 11.9]]],
+      ],
+      true,
     );
     const overlapKinds: ReadonlySet<string> = new Set([
       INCONSISTENCY.TerminalExclusion,

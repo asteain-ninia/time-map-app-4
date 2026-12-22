@@ -745,6 +745,14 @@ function shareTrimmedCorners(
         other.box.minLon+shift<=box.maxLon&&box.minLon<=other.box.maxLon+shift
         &&other.box.minLat<=box.maxLat&&box.minLat<=other.box.maxLat);
       if(!near)continue;
+      // 削る面自身との差分は、共有後に重なりが無ければ試さない。共有こそがその組の
+      // 重なりを消す操作で、試行が断るからと見送ると重なりが残り、収束のやり直しの
+      // 削りで本当に断られる（材料E: 3枚目だけ先にある方を優先する形）。重なりが
+      // 残る形では従来どおり両方向を試す。第三の面との試行（材料Fの保護）は変えない。
+      if(other.id===adjustId&&detectTerminalOverlaps([
+        {id:adjustId,shape:other.shape},
+        {id:priorityId,shape:priorityAfter},
+      ]).length===0)continue;
       for(const direction of ['other-minus-priority','priority-minus-other'] as const){
         const key=`${String(other.id)}:${direction}`;
         let beforeOk=trialCache.get(key);
