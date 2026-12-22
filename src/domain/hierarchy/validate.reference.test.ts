@@ -25,6 +25,7 @@ import {
   createAggregateShapeMemo,
   HIERARCHY_VIOLATION,
   type HierarchyViolation,
+  validateHierarchy,
 } from './validate';
 
 // --- 入力 --------------------------------------------------------------------
@@ -409,4 +410,114 @@ describe('B226: 深い入れ子で面の控えを重複して作らない', () =
     expect(memo.hits).toBe(2);
   });
 
+});
+
+describe('B226: 直前と違っても同じ面へ戻った時の判定', () => {
+  it('A/B/A/Bの面・失敗を値で比べ、直前でない控えも使う', () => {
+    const material = (suffix: string, reverse: boolean, dropVertex: boolean) => {
+      const leaves = [
+        { id: `a-${suffix}`, parent: 'p', outer: box(172, 0, 182, 10), hole: box(174, 2, 176, 4) },
+        { id: `b-${suffix}`, parent: 'p', outer: box(182, 0, 190, 10), dropVertex },
+      ];
+      return scene(reverse ? [...leaves].reverse() : leaves, [{ id: 'p' }]);
+    };
+    const memo = createAggregateShapeMemo();
+    const check = (s: Scene) => {
+      const forest = buildForest(s.features);
+      const actual = checkAggregateShapes(forest, s.store, memo);
+      expect(actual).toEqual(checkAggregateShapes(forest, s.store));
+      expect(dump(actual)).toBe(dump(naiveCheck(forest, s.store)));
+      return actual;
+    };
+    expect(check(material('first', false, false))).toEqual([]);
+    expect(check(material('second', false, true))).toEqual([{ kind: HIERARCHY_VIOLATION.ShapeUnresolved, featureIds: [asFeatureId('p')] }]);
+    expect(memo.hits).toBe(0);
+    expect(check(material('third', false, false))).toEqual([]);
+    expect(check(material('fourth', false, true))).toHaveLength(1);
+    expect(memo.hits).toBe(2);
+    // 下位領域の並びを変えれば別の和の入力。元の2つと同じと扱わない。
+    check(material('fifth', true, true));
+    expect(memo.hits).toBe(2);
+    check(material('sixth', true, true));
+    expect(memo.hits).toBe(3);
+    // 2つより前の控えを無限に保持しない。
+    check(material('seventh', false, false));
+    expect(memo.hits).toBe(3);
+  });
+
+  it('A/B/Aと、別の形・入れ子・壊れた形を混ぜた500回の列', () => {
+    const memo = createAggregateShapeMemo();
+    for (let i = 0; i < 500; i += 1) {
+      const seed = Math.floor(i / 5) * 2 + (i % 5 === 1 || i % 5 === 3 ? 1 : 0);
+      const s = randomScene(seed);
+      const forest = buildForest(s.features);
+      const actual = checkAggregateShapes(forest, s.store, memo);
+      expect(actual).toEqual(checkAggregateShapes(forest, s.store));
+      expect(dump(actual)).toBe(dump(naiveCheck(forest, s.store)));
+    }
+  });
+});
+
+describe('B226: 追加の控えの上限と形以外の検査', () => {
+  it('形が帰ってきても、その年のほかの階層検査は省かない', () => {
+    const make = (shift: number) => scene([
+      { id: 'a', parent: 'p', outer: box(0 + shift, 0, 10 + shift, 10) },
+      { id: 'b', parent: 'p', outer: box(10 + shift, 0, 20 + shift, 10) },
+    ], [{ id: 'p' }]);
+    const memo = createAggregateShapeMemo();
+    for (const shift of [0, 1]) {
+      const s = make(shift);
+      expect(validateHierarchy(s.features, { vertexStore: s.store, aggregateShapeMemo: memo }).ok).toBe(true);
+    }
+    const s = make(0);
+    const features = s.features.map((f) => f.kind === 'aggregate' ? { ...f, childIds: [asFeatureId('a')] } : f);
+    const result = validateHierarchy(features, { vertexStore: s.store, aggregateShapeMemo: memo });
+    expect(memo.hits).toBe(1);
+    expect(result).toEqual(validateHierarchy(features, { vertexStore: s.store }));
+    expect(result.violations).toContainEqual({ kind: HIERARCHY_VIOLATION.ChildParentMismatch, featureIds: [asFeatureId('p'), asFeatureId('b')] });
+  });
+
+  it('多くの集約地物が面を替えても、古い控えを際限なく残さない', () => {
+    const count = 4100;
+    const make = (shift: number) => scene(Array.from({ length: count }, (_, i) => ({
+      id: `leaf${i}`, parent: `p${i}`, outer: box(shift, 0, shift+1, 1),
+    })), Array.from({ length: count }, (_, i) => ({ id: `p${i}` })));
+    const memo = createAggregateShapeMemo();
+    const check = (shift: number) => {
+      const s = make(shift);
+      expect(checkAggregateShapes(buildForest(s.features), s.store, memo)).toEqual([]);
+      expect(memo.previousFlat.size).toBeLessThanOrEqual(4096);
+      expect(memo.previousFlatValues).toBe([...memo.previousFlat.values()].reduce((sum, e) => sum + e.signature.values.length, 0));
+    };
+    check(0);
+    expect(memo.previousFlat.size).toBe(0);
+    check(1);
+    expect(memo.previousFlat.size).toBe(4096);
+    expect(memo.previousFlat.has(asFeatureId('p0'))).toBe(false);
+    expect(memo.previousFlat.has(asFeatureId('p4099'))).toBe(true);
+    check(0);
+  }, 30_000);
+
+  it('座標の列が長い控えも、全体の値の数で制限する', () => {
+    const count = 230;
+    const points = 450;
+    const make = (shift: number) => {
+      const outer = Array.from({ length: points }, (_, i) => {
+        const angle = 2 * Math.PI * i / points;
+        return c(shift + 2 * Math.cos(angle), 2 * Math.sin(angle));
+      });
+      return scene(Array.from({ length: count }, (_, i) => ({ id: `a${i}`, parent: `p${i}`, outer })),
+        Array.from({ length: count }, (_, i) => ({ id: `p${i}` })));
+    };
+    const memo = createAggregateShapeMemo();
+    for (const shift of [0, 1, 2]) {
+      const s = make(shift);
+      expect(checkAggregateShapes(buildForest(s.features), s.store, memo)).toEqual([]);
+      expect(memo.previousFlatValues).toBe([...memo.previousFlat.values()].reduce((sum, e) => sum + e.signature.values.length, 0));
+      expect(memo.previousFlatValues).toBeLessThanOrEqual(200_000);
+    }
+    expect(memo.previousFlat.size).toBeLessThan(count);
+    expect(memo.previousFlat.size).toBeGreaterThan(200);
+    expect(memo.previousFlat.has(asFeatureId('p0'))).toBe(false);
+  }, 30_000);
 });

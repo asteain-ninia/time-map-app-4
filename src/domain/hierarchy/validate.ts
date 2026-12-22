@@ -327,8 +327,18 @@ export function checkAggregateShapes(
         verdict = remembered.verdict;
         memo.hits += 1;
       } else {
-        verdict = aggregateShapeVerdict(forest, store, childIds, areaCache);
-        memo.entries.set(id, { signature, verdict });
+        // 平らな森で A→B→A と戻る形では、直前の控えだけでなく一つ前の控えも比べる。
+        // 木の控えは祖先から子を共有しているため、別の時刻の木をさらに保持することはしない。
+        const older = signature.kind === 'flat' ? memo.previousFlat.get(id) : undefined;
+        if (older !== undefined && signature.kind === 'flat' && sameValues(older.signature.values, signature.values)) {
+          verdict = older.verdict;
+          memo.hits += 1;
+          memo.entries.set(id, older);
+        } else {
+          verdict = aggregateShapeVerdict(forest, store, childIds, areaCache);
+          memo.entries.set(id, { signature, verdict });
+        }
+        rememberPreviousFlat(memo, id, signature.kind === 'flat' ? remembered : undefined);
       }
     }
 
@@ -379,24 +389,54 @@ interface AreaNode {
   readonly children: readonly AreaNode[];
 }
 
+type FlatAreaSignature = { readonly kind: 'flat'; readonly values: OwnAreaSignature };
 type AreaSignature =
   | { readonly kind: 'tree'; readonly children: readonly AreaNode[] }
-  | { readonly kind: 'flat'; readonly values: OwnAreaSignature };
+  | FlatAreaSignature;
+
+type ShapeMemoEntry = { readonly signature: AreaSignature; readonly verdict: AggregateShapeVerdict };
+type FlatShapeMemoEntry = { readonly signature: FlatAreaSignature; readonly verdict: AggregateShapeVerdict };
+
+// 追加の控えは全体で上限を設ける（直近の控えと木の共有は従来どおり）。上限を超えれば古い追加の控えを捨て、
+// 次に同じ面が来てもふつうに和を検査する。座標の値の比べを省略して当たりとすることはない。
+const MAX_PREVIOUS_FLAT_VALUES = 200_000;
+const MAX_PREVIOUS_FLAT_ENTRIES = 4_096;
 
 /** 呼び出しをまたいで集約地物の判定と、直近の各地物の面の控えを持つ。 */
 export interface AggregateShapeMemo {
   /** 覚えから答えた回数（検査用）。 */
   hits: number;
-  readonly entries: Map<
-    FeatureId,
-    { readonly signature: AreaSignature; readonly verdict: AggregateShapeVerdict }
-  >;
+  readonly entries: Map<FeatureId, ShapeMemoEntry>;
   readonly nodes: Map<FeatureId, AreaNode>;
+  /** 各集約地物の、直近以外の平らな控えを高々1つ。古いものから入れ替える。 */
+  readonly previousFlat: Map<FeatureId, FlatShapeMemoEntry>;
+  previousFlatValues: number;
 }
 
 /** 空の覚えを作る。使い回したい呼び出しの組（1 回の削除の判定など）ごとに 1 つ作る。 */
 export function createAggregateShapeMemo(): AggregateShapeMemo {
-  return { hits: 0, entries: new Map(), nodes: new Map() };
+  return { hits: 0, entries: new Map(), nodes: new Map(), previousFlat: new Map(), previousFlatValues: 0 };
+}
+
+function forgetPreviousFlat(memo: AggregateShapeMemo, id: FeatureId): void {
+  const prior = memo.previousFlat.get(id);
+  if (prior === undefined) return;
+  memo.previousFlatValues -= prior.signature.values.length;
+  memo.previousFlat.delete(id);
+}
+
+function rememberPreviousFlat(memo: AggregateShapeMemo, id: FeatureId, entry: ShapeMemoEntry | undefined): void {
+  forgetPreviousFlat(memo, id);
+  if (entry?.signature.kind !== 'flat') return;
+  const values = entry.signature.values.length;
+  if (values > MAX_PREVIOUS_FLAT_VALUES) return;
+  while (memo.previousFlatValues + values > MAX_PREVIOUS_FLAT_VALUES || memo.previousFlat.size >= MAX_PREVIOUS_FLAT_ENTRIES) {
+    const oldest = memo.previousFlat.keys().next();
+    if (oldest.done) break;
+    forgetPreviousFlat(memo, oldest.value);
+  }
+  memo.previousFlat.set(id, { signature: entry.signature, verdict: entry.verdict });
+  memo.previousFlatValues += values;
 }
 
 const SIGNATURE_MARK = {
