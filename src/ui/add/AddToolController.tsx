@@ -49,7 +49,7 @@ import type { DrawPrimitive } from '../../render/map-renderer';
 import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
-import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
+import { DRAFTING_TOOL, undoesToolPoint, type ToolPointUndoChange } from '../shell/tool-keys';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch } from '../shell/useToolBarChrome';
 import {
@@ -176,6 +176,8 @@ export interface AddToolControllerProps<S> {
   readonly onDraftDiscarded?: ((count: number) => void) | undefined;
   /** 年の移動・設定の補正・読み込みで捨てたものを報せる口（B112）。 */
   readonly onDraftLost?: DraftLostHandler | undefined;
+  /** いま Ctrl+Z で戻す相手の実行関数を宿主へ報せる口（B405。編集メニューの行き先）。 */
+  readonly onToolPointUndoChange?: ToolPointUndoChange | undefined;
   /**
    * 一覧から地物を選んだあと、**下書きを片付けてから**視点をその地物へ合わせる口
    * （増分 3 の手直し 2 回目 / D1。設計書 §D.2）。作図中は視点を飛ばさない（バグ狩り #7）
@@ -388,13 +390,12 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // その道具・その鍵のもとで打たれている。「このままにする」を選べば道具（鍵）を元へ
     // 戻す。ここでは `prevKindRef` を進めないので、戻した瞬間に素通りする。
     //
-    // **聞くのは「点を打っている最中」だけ**（`Drawing`）。素性を入力している局面や
-    // 重なり競合で止まっている局面でも下書きは残っているが、そこで道具が入れ替わるのは
-    // **利用者の操作ではなくアプリ自身の再武装**である（競合の板を閉じたあと、ホストは
-    // `setActiveTool(null)` → 元の道具、と往復して一時状態を捨て直す）。そこで確認を
-    // 出すと、**再武装が確認待ちで止まり、競合の板が地図の真ん中に居座ったまま二度と
-    // 消えない**（実データの探索で踏んだ）。聞く相手は「いま自分で点を打っている人」だけに
-    // 絞る。
+    // **素性を入力している局面でも聞く**（B406 所有者裁定 2026-12-22）。形を確定して
+    // 名前を打っている途中の持ち替え・鍵で、形と打った内容が聞かずに消えていた。
+    // 重なり競合で止まっている局面（`ConflictPaused`）では聞かない ―― そこで道具が
+    // 入れ替わるのは利用者の操作ではなくアプリ自身の再武装で、確認を出すと再武装が
+    // 確認待ちで止まる（実データの探索で踏んだ）。局面が競合側へ移っているので、
+    // 下の述語はその間だけ偽になる。
     if (prev !== null && asksOnToolSwitch) {
       // **板が出ている間は基準（`prevKindRef` / `prevToolRef`）を進めない**（年・選択の
       // 見張りと同じ理由。3 回目の手直し）。進めてしまうと、戻した動き自体が新しい変化に
@@ -494,8 +495,10 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const hasDraftNow =
     add.phase !== ADD_PHASE.ConflictPaused &&
     ((add.session?.vertices.length ?? 0) > 0 || add.phase === ADD_PHASE.PropertyForm);
-  /** 道具を持ち替える前に聞く描きかけか（点を打っている最中だけ。上の見張りの注記）。 */
-  const asksOnToolSwitch = add.phase === ADD_PHASE.Drawing && hasDraftNow && canCompleteNow;
+  /** 道具を持ち替える前に聞く描きかけか（確定できる点数、または素性を入れている局面。B406）。 */
+  const asksOnToolSwitch =
+    (add.phase === ADD_PHASE.Drawing && hasDraftNow && canCompleteNow) ||
+    add.phase === ADD_PHASE.PropertyForm;
   useProjectDrawing(store, () => {
     if (add.phase !== ADD_PHASE.PropertyForm) return asksOnToolSwitch ? add.session?.vertices ?? null : null;
     return add.draft ?? add.session?.vertices ?? null;
@@ -657,8 +660,12 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
           if (pending.reason === DISCARD_REASON.Escape) {
             setPendingDiscard(null);
             const lost = draftSizeRef.current;
+            const what = describeDraftRef.current();
+            const inPropertyForm = add.phase === ADD_PHASE.PropertyForm;
             add.cancel();
-            if (lost > 0) onDraftDiscarded?.(lost);
+            if (inPropertyForm && what !== '') {
+              onDraftLost?.(what, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
+            } else if (lost > 0) onDraftDiscarded?.(lost);
             return;
           }
           pending.keep?.();
@@ -684,9 +691,11 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         // **素性を入力している局面**（形は確定済み・欄は空）は、Escape ＝「やめる」。
         // ここで形の確認をもう一度出すと、欄を空にしただけの利用者が抜けられなくなる。
         if (add.phase === ADD_PHASE.PropertyForm) {
-          const lost = draftSizeRef.current;
+          const what = describeDraftRef.current();
           add.cancel();
-          if (lost > 0) onDraftDiscarded?.(lost);
+          if (what !== '') {
+            onDraftLost?.(what, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
+          }
           return;
         }
         // **確定できる点数以上の打ちかけは確認してから捨てる**（設計書 §D.2 / D1）。
@@ -718,7 +727,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [add.phase, add.cancel, add.undo, add.completeShape, add.canComplete, onDraftDiscarded]);
+  }, [add.phase, add.cancel, add.undo, add.completeShape, add.canComplete, onDraftDiscarded, onDraftLost, store]);
 
   // --- bughunt3 (H2): report the in-progress add to the host so it suspends the
   // GLOBAL shortcut dispatcher while this controller owns Ctrl+Z. The global
@@ -747,6 +756,21 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // dispatcher suspended (教訓 5.2 全経路で破棄).
     return () => onDrawingChange(false);
   }, [ownsDrawingKeys, onDrawingChange]);
+
+  // B405: 編集メニューの「元に戻す」の行き先。点を打っている最中で確認板が出て
+  // いない間だけ、Ctrl+Z と同じ点戻しを登録する（素性の局面では登録しない）。
+  const onToolPointUndoChange = props.onToolPointUndoChange;
+  const addPointUndo =
+    add.phase === ADD_PHASE.Drawing &&
+    (add.session?.vertices.length ?? 0) > 0 &&
+    pendingDiscard === null
+      ? add.undo
+      : null;
+  useLayoutEffect(() => {
+    if (onToolPointUndoChange === undefined) return;
+    onToolPointUndoChange(DRAFTING_TOOL.Add, addPointUndo);
+    return () => onToolPointUndoChange(DRAFTING_TOOL.Add, null);
+  }, [addPointUndo, onToolPointUndoChange]);
 
   // --- Map-input handlers the host wires onto the input layer (教訓 5.14). A click
   // places a vertex (placeAt); pointer move updates the cursor-follow preview.
@@ -1172,7 +1196,16 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         setPendingDiscard(null);
         add.cancel();
         const timeMoved = reason === DISCARD_REASON.Time;
-        if (lost > 0 && !timeMoved) onDraftDiscarded?.(lost);
+        if (add.phase === ADD_PHASE.PropertyForm && !timeMoved && what !== '') {
+          // 素性を入れている局面は頂点の数で言えない。失うものの文で言う（B406）。
+          onDraftLost?.(
+            what,
+            reason === DISCARD_REASON.Select
+              ? DRAFT_LOSS_CAUSE.SelectionMoved
+              : DRAFT_LOSS_CAUSE.ToolSwitched,
+            store.getState().currentTime,
+          );
+        } else if (lost > 0 && !timeMoved) onDraftDiscarded?.(lost);
         // **見張りの基準を、捨てたあとの今へ合わせ直す**（増分 5 の手直し A3）。
         //
         // 板を開いているあいだ、見張りは基準（`prevKindRef` ほか）を **わざと進めて
@@ -1417,7 +1450,7 @@ function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
         <DraftDiscardConfirm
           idPrefix="add-draft-discard"
           reason={pendingDiscard.reason}
-          vertexCount={add.session?.vertices.length ?? 0}
+          vertexCount={add.phase === ADD_PHASE.PropertyForm ? 0 : (add.session?.vertices.length ?? 0)}
           onKeep={props.onKeepDraft}
           onDiscard={props.onDiscardDraft}
         />

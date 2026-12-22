@@ -1575,7 +1575,8 @@ describe('U23 手直し A2: 素性を入力している局面でも Escape が�
     { tool: 'tool-add.line', count: 2, focus: '欄の外' },
   ])('B401: 名前を打った $tool は $focus から Esc しても確認する', ({ tool, count, focus }) => {
     const discarded = vi.fn();
-    const app = mountApp(() => committed, { onDraftDiscarded: discarded });
+    const lost = vi.fn();
+    const app = mountApp(() => committed, { onDraftDiscarded: discarded, onDraftLost: lost });
     selectTool(tool);
     clickMap(0, 0);
     clickMap(5, 0);
@@ -1613,8 +1614,10 @@ describe('U23 手直し A2: 素性を入力している局面でも Escape が�
     expect(screen.queryByTestId('add-property-form')).toBeNull();
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
     expect(confirmShown()).toBe(false);
-    expect(discarded).toHaveBeenCalledTimes(1);
-    expect(discarded).toHaveBeenCalledWith(count);
+    // 素性の局面で捨てたものは頂点の数ではなく、形と打った内容で言う（B406）。
+    expect(discarded).not.toHaveBeenCalled();
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(lost.mock.calls[0]?.[0]).toBe('描いた形と打った内容を捨てました');
     expect(app.proposals).toHaveLength(0);
   });
 
@@ -1811,7 +1814,7 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
     expect(screen.queryByTestId('add-input-layer')).not.toBeNull();
   });
 
-  it('B406: 名前を打った局面で別の道具へ持ち替えたら、頂点の数ではなく打った内容まで言う', () => {
+  it('B406: 名前を打った局面で別の道具へ持ち替えようとしたら聞く。続けるで名前が残り、捨てるで打った内容まで言う', () => {
     const discarded: number[] = [];
     const lost: string[] = [];
     mountApp(undefined, {
@@ -1823,13 +1826,21 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
     const name = screen.getByTestId('add-name');
     fireEvent.change(name, { target: { value: '捨てられる名前' } });
     act(() => fireEvent.click(screen.getByTestId('tool-edit.knife')));
+    expect(confirmShown()).toBe(true);
+    expect(screen.queryByTestId('add-property-form')).not.toBeNull();
+    act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
     expect(confirmShown()).toBe(false);
+    expect(screen.getByTestId('add-name')).toHaveValue('捨てられる名前');
+    expect(lost).toEqual([]);
+    act(() => fireEvent.click(screen.getByTestId('tool-edit.knife')));
+    expect(confirmShown()).toBe(true);
+    act(() => fireEvent.click(screen.getByTestId('add-draft-discard-yes')));
     expect(screen.queryByTestId('add-property-form')).toBeNull();
     expect(discarded).toEqual([]);
     expect(lost).toEqual(['描いた形と打った内容を捨てました']);
   });
 
-  it('B406: 名前を打っていない局面で鍵を閉じたら、描いた形を捨てたと言う', () => {
+  it('B406: 名前を打っていない局面でも鍵を閉じようとしたら聞く。捨てるで描いた形を捨てたと言う', () => {
     const discarded: number[] = [];
     const lost: string[] = [];
     const h = mountApp(undefined, {
@@ -1839,7 +1850,10 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
     drawCompletableFace();
     completeIntoPropertyForm();
     act(() => h.store.getState().setMode(EDIT_MODE.View));
-    expect(confirmShown()).toBe(false);
+    expect(confirmShown()).toBe(true);
+    expect(h.store.getState().mode).not.toBe(EDIT_MODE.View);
+    act(() => fireEvent.click(screen.getByTestId('add-draft-discard-yes')));
+    expect(h.store.getState().mode).toBe(EDIT_MODE.View);
     expect(discarded).toEqual([]);
     expect(lost).toEqual(['描いた形を捨てました']);
   });

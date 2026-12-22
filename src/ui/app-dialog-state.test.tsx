@@ -975,6 +975,80 @@ describe('プロパティを入れている間の、編集メニューの「元�
   });
 });
 
+describe('B405: 点を打っている間の、編集メニューの「元に戻す」', () => {
+  const undoFromMenu = async (app: AppBench): Promise<void> => {
+    await app.click('menu-edit');
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find((e) =>
+      e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
+    );
+    expect(item).toBeDefined();
+    expect(item).not.toHaveAttribute('aria-disabled', 'true');
+    act(() => {
+      fireEvent.click(item!);
+    });
+    await app.flush();
+  };
+
+  it('追加: 履歴が空でも項目が有効で、点が 1 つ戻る（確定操作は取り消されない）', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'a');
+    await app.click('tool-add.area');
+    await app.tap('add-input-layer', 30, 15);
+    await app.tap('add-input-layer', 35, 15);
+    expect(app.text('add-vertex-count')).toBe('2');
+    expect(app.text('app-can-undo')).toBe('0');
+    await undoFromMenu(app);
+    expect(app.text('add-vertex-count')).toBe('1');
+    expect(app.text('app-can-redo')).toBe('0');
+    await undoFromMenu(app);
+    expect(app.text('add-vertex-count')).toBe('0');
+    expect(app.text('app-can-redo')).toBe('0');
+  });
+
+  it('分ける: 分断線の点が 1 つ戻る', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.knife');
+    await app.tap('knife-input-layer', 15, 5);
+    await app.tap('knife-input-layer', 16, 11);
+    await app.tap('knife-input-layer', 16, -1);
+    expect(app.text('knife-point-count')).toBe('2');
+    await undoFromMenu(app);
+    expect(app.text('knife-point-count')).toBe('1');
+    expect(app.text('app-can-redo')).toBe('0');
+  });
+
+  it('穴あけ: くり抜く形の点が 1 つ戻る', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'b');
+    await app.click('tool-edit.drill');
+    await app.tap('drill-input-layer', 15, 5);
+    for (const [lon, lat] of [[12, 3], [16, 3], [14, 7]] as const) {
+      await app.tap('drill-input-layer', lon, lat);
+    }
+    expect(app.text('drill-vertex-count')).toBe('3');
+    await undoFromMenu(app);
+    expect(app.text('drill-vertex-count')).toBe('2');
+    expect(app.text('app-can-redo')).toBe('0');
+  });
+
+  it('輪郭: 頂点が 1 つ戻る。頂点が無くなれば登録も外れる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.ring');
+    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+      await app.tap('ring-edit-input-layer', lon, lat);
+    }
+    expect(app.text('ring-edit-vertex-count')).toBe('3');
+    await undoFromMenu(app);
+    expect(app.text('ring-edit-vertex-count')).toBe('2');
+    await undoFromMenu(app);
+    await undoFromMenu(app);
+    expect(app.text('ring-edit-vertex-count')).toBe('0');
+    expect(app.text('app-can-redo')).toBe('0');
+  });
+});
+
 describe('道具が描きかけを持っているときの右クリック', () => {
   const choose = async (app: AppBench, label: string): Promise<void> => {
     const item = [...document.querySelectorAll('[data-testid="context-menu-item"]')].find(
@@ -1611,15 +1685,23 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     expect(app.store.getState().camera).toEqual(camera);
   });
 
-  it('名前を入れている面の追加の途中でも、聞く相手の居ない確認を残さずに道具を替える', async () => {
+  it('名前を入れている面の追加の途中で右クリック［分割］したら聞く。答えるまで選択も道具も動かない（B406）', async () => {
     const app = await drawArea(3);
     await app.key('Enter');
     await openRowMenu(app, 'c');
     await choose(app, CONTEXT_MENU_ITEM_MESSAGES.split);
+    expect(app.has('add-draft-discard-confirm')).toBe(true);
+    expect(app.text('app-active-tool')).not.toBe('edit.knife');
+    expect(app.store.getState().activeFeature).not.toBe(fid('c'));
+    await app.click('add-draft-discard-no');
     expect(app.has('add-draft-discard-confirm')).toBe(false);
+    expect(app.text('app-active-tool')).not.toBe('edit.knife');
+    await openRowMenu(app, 'c');
+    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.split);
+    expect(app.has('add-draft-discard-confirm')).toBe(true);
+    await app.click('add-draft-discard-yes');
     expect(app.text('app-active-tool')).toBe('edit.knife');
     expect(app.store.getState().activeFeature).toBe(fid('c'));
-    expect(app.text('app-focus-owner')).toBe('map');
   });
 
   it('分断線の途中で、地図のシーから所属変更: 一覧と同じく、［捨てる］の後にシーを選ぶ', async () => {

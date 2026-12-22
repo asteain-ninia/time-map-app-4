@@ -49,9 +49,41 @@ describe('toolKeyIgnored: ほかの板・メニューが開いている間（B40
     expect(toolKeyIgnored(true, key({ key: 'z', ctrlKey: true }))).toBe(true);
   });
 
-  it('モーダルでない板（aria-modal が真でない）は止めない', () => {
+  it('モーダルでない板（「◯◯ ▾」）も止める（所有者裁定 2026-12-22）', () => {
+    // OptionPopover の実形: role="dialog" で aria-modal は無い。
+    document.body.innerHTML = '<div role="dialog"></div>';
+    expect(toolKeyIgnored(false, key({ key: 'z', ctrlKey: true }))).toBe(true);
+    expect(toolKeyIgnored(false, key({ key: 'Enter' }))).toBe(true);
+    // Escape は開いている板だけを閉じる。道具の階段まで下りない。
+    expect(toolKeyIgnored(false, key({ key: 'Escape' }))).toBe(true);
     document.body.innerHTML = '<div role="dialog" aria-modal="false"></div>';
+    expect(toolKeyIgnored(false, key({ key: 'z', ctrlKey: true }))).toBe(true);
+  });
+
+  it('閉じた板（hidden で DOM に残る）は止めない', () => {
+    document.body.innerHTML = '<div role="dialog" hidden></div>';
     expect(toolKeyIgnored(false, key({ key: 'z', ctrlKey: true }))).toBe(false);
+    // 「≫」の溢れ板の中の「◯◯ ▾」: 溢れ側だけ閉じていれば内側も見えない。
+    document.body.innerHTML = '<div role="dialog" hidden><div role="dialog"></div></div>';
+    expect(toolKeyIgnored(false, key({ key: 'z', ctrlKey: true }))).toBe(false);
+  });
+
+  it('時刻レールの束の吹き出し（role="group"）も止める', () => {
+    document.body.innerHTML = '<div class="rail__bundle" role="group"></div>';
+    expect(toolKeyIgnored(false, key({ key: 'z', ctrlKey: true }))).toBe(true);
+    expect(toolKeyIgnored(false, key({ key: 'Escape' }))).toBe(true);
+  });
+
+  it('常設の一覧・まとまりだけでは止めない（広げ過ぎの防壁）', () => {
+    document.body.innerHTML = '<div role="listbox"></div><div role="group"></div>';
+    expect(toolKeyIgnored(false, key({ key: 'z', ctrlKey: true }))).toBe(false);
+  });
+
+  it('自分の板とほかの板が同時なら、Escape はまずほかの板の分で止める', () => {
+    document.body.innerHTML =
+      '<div class="draft-discard-dialog" role="alertdialog" aria-modal="true"></div>' +
+      '<div role="dialog"></div>';
+    expect(toolKeyIgnored(true, key({ key: 'Escape' }))).toBe(true);
   });
 });
 

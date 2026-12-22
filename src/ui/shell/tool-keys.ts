@@ -51,6 +51,16 @@ export function undoesToolPoint(tool: DraftingTool, e: ToolKeyStroke): boolean {
 }
 
 /**
+ * 道具が「いま Ctrl+Z で戻す相手」を宿主へ報せる口（B405）。
+ * 編集メニューの「元に戻す」は、その局面で Ctrl+Z がすることと同じ行き先にする
+ * （所有者裁定 2026-12-22 の (イ)）。道具は Ctrl+Z の受け口が実際に点へ届く局面
+ * （点を打っている最中で、確認板が出ていない間）だけ実行関数を登録し、それ以外は
+ * `null` を報せる。素性を入れている局面では登録しない ―― その間のメニューは
+ * 地図全体を取り消す（既存の決まり）。
+ */
+export type ToolPointUndoChange = (tool: DraftingTool, undo: (() => void) | null) => void;
+
+/**
  * その道具が作業中に **自分で受ける打鍵**か。Escape はどの道具も受ける（下書きを捨てる・対象を
  * 離す段）。Enter も受けるが、大域の割り当てが無いのでここでは数えない。
  */

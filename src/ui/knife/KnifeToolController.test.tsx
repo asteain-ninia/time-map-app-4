@@ -1822,6 +1822,23 @@ describe('増分 8B の手直し — 素性入力の段の Escape は、打ち�
     h.unmount();
   });
 
+  it('B406: 素性入力の段で別の道具へ持ち替えようとしたら聞く。続けるで名前が残る', () => {
+    const h = mountKnife();
+    activateKnife(h.store);
+    enterProperties();
+    const name = screen.getByTestId('add-name') as HTMLInputElement;
+    fireEvent.change(name, { target: { value: '北アルラーク' } });
+    act(() => h.store.getState().setActiveTool(TOOL_ID.EditSelect));
+    expect(screen.getByTestId('knife-draft-discard-confirm')).toBeInTheDocument();
+    expect(h.store.getState().activeTool).toBe(TOOL_ID.EditKnife);
+    fireEvent.click(screen.getByTestId('knife-draft-discard-no'));
+    expect(screen.getByTestId('add-name')).toHaveValue('北アルラーク');
+    act(() => h.store.getState().setActiveTool(TOOL_ID.EditSelect));
+    fireEvent.click(screen.getByTestId('knife-draft-discard-yes'));
+    expect(h.store.getState().activeTool).toBe(TOOL_ID.EditSelect);
+    h.unmount();
+  });
+
   it('名前も継承先も既定のままなら、聞かずに対象を離す段へ戻る（今までどおり）', () => {
     const h = mountKnife();
     activateKnife(h.store);

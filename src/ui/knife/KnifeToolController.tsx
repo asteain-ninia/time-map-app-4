@@ -57,7 +57,7 @@ import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
 import { EDIT_MODE } from '../state/session';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
-import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
+import { DRAFTING_TOOL, undoesToolPoint, type ToolPointUndoChange } from '../shell/tool-keys';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
@@ -199,6 +199,8 @@ export interface KnifeToolControllerProps<S> {
    * あいだは偽を報せ、ホストが取り消し・やり直しを大域へ通す。
    */
   readonly onUndoPointChange?: ((hasPoint: boolean) => void) | undefined;
+  /** いま Ctrl+Z で戻す相手の実行関数を宿主へ報せる口（B405。編集メニューの行き先）。 */
+  readonly onToolPointUndoChange?: ToolPointUndoChange | undefined;
   /** 掴んでいた面がいまの年に居なくなり、手放したことを伝える口（B112）。 */
   readonly onTargetGone?: ((targetId: FeatureId) => void) | undefined;
   /**
@@ -487,7 +489,11 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     store,
     toolId: TOOL_ID.EditKnife,
     // 分断線は **2 点で確定できる**（1 本の線分になる）。それ未満は聞かずに捨てる。
-    hasCommittableDraft: cutPoints >= 2,
+    // 継承先を選ぶ・素性を入れる局面も、切った形と打った内容を失うので聞く（B406）。
+    asksOnToolSwitch:
+      cutPoints >= 2 ||
+      knife.flow === KNIFE_FLOW.ChoosingInheritor ||
+      knife.flow === KNIFE_FLOW.EnteringProperties,
     drawingIdentity: knife.state.phase === KNIFE_PHASE.DrawingCut ? knife.state.line.points : knife.state,
     heldTargetId: knife.targetId,
     // 継承先を選ぶ・素性を入れる局面の切った形も打った年のもの。年を動かすときは聞く
@@ -768,6 +774,21 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     onUndoPointChange(knifeHasUndoPoint);
     return () => onUndoPointChange(true);
   }, [knifeHasUndoPoint, onUndoPointChange]);
+
+  // B405: 編集メニューの「元に戻す」の行き先。分断線の点を打っている最中で
+  // 確認板が出ていない間だけ、Ctrl+Z と同じ点戻しを登録する。
+  const onToolPointUndoChange = props.onToolPointUndoChange;
+  const knifePointUndo =
+    cutPoints > 0 &&
+    knife.flow !== KNIFE_FLOW.ConflictPaused &&
+    knifeGuard.pending === null
+      ? knife.undoCutPoint
+      : null;
+  useLayoutEffect(() => {
+    if (onToolPointUndoChange === undefined) return;
+    onToolPointUndoChange(DRAFTING_TOOL.Knife, knifePointUndo);
+    return () => onToolPointUndoChange(DRAFTING_TOOL.Knife, null);
+  }, [knifePointUndo, onToolPointUndoChange]);
 
   // --- 非継承側の素性入力は **右パネルの「新規の姿」**で受ける（司令塔の決定 (5) /
   // 設計書 §B.5 の台帳 #9 / §C.2 の 27）------------------------------------------------

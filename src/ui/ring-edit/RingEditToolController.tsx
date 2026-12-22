@@ -40,7 +40,7 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
-import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
+import { DRAFTING_TOOL, undoesToolPoint, type ToolPointUndoChange } from '../shell/tool-keys';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
@@ -173,6 +173,8 @@ export interface RingEditToolControllerProps<S> {
    * あいだは偽を報せ、ホストが取り消し・やり直しを大域へ通す。
    */
   readonly onUndoPointChange?: ((hasPoint: boolean) => void) | undefined;
+  /** いま Ctrl+Z で戻す相手の実行関数を宿主へ報せる口（B405。編集メニューの行き先）。 */
+  readonly onToolPointUndoChange?: ToolPointUndoChange | undefined;
   /** 掴んでいた面がいまの年に居なくなり、手放したことを伝える口（B112）。 */
   readonly onTargetGone?: ((targetId: FeatureId) => void) | undefined;
   /** Provisional draw style override. */
@@ -307,7 +309,7 @@ export function RingEditToolController<S>(
     store,
     toolId: TOOL_ID.EditRing,
     // 輪郭は **3 点で確定できる**（`useRingEditTool` の `canConfirm` と同じ一線）。
-    hasCommittableDraft: ring.canConfirm,
+    asksOnToolSwitch: ring.canConfirm,
     drawingIdentity: ring.draft?.vertices,
     heldTargetId: ring.targetId,
     vertexCount: ringVertexCount,
@@ -385,6 +387,25 @@ export function RingEditToolController<S>(
     onUndoPointChange(ringHasUndoPoint);
     return () => onUndoPointChange(true);
   }, [ringHasUndoPoint, onUndoPointChange]);
+
+  // B405: 編集メニューの「元に戻す」の行き先。頂点がある間だけ、Ctrl+Z と同じ
+  // 点戻しを登録する。頂点が無いときの Ctrl+Z（掴んだ面を離す。2026-11-03 の
+  // 裁定）は「戻す点」が無いのでメニューには載せない ―― その間のメニューは
+  // 地図全体を取り消す。確認板が出ている間と、競合で止まっている間も登録しない。
+  const onToolPointUndoChange = props.onToolPointUndoChange;
+  const ringPointUndoOrNull =
+    ring.draft !== null &&
+    ring.draft.vertices.length > 0 &&
+    ring.flow !== RING_EDIT_FLOW.Idle &&
+    ring.flow !== RING_EDIT_FLOW.ConflictPaused &&
+    ringGuard.pending === null
+      ? ring.undoLastVertex
+      : null;
+  useLayoutEffect(() => {
+    if (onToolPointUndoChange === undefined) return;
+    onToolPointUndoChange(DRAFTING_TOOL.RingEdit, ringPointUndoOrNull);
+    return () => onToolPointUndoChange(DRAFTING_TOOL.RingEdit, null);
+  }, [ringPointUndoOrNull, onToolPointUndoChange]);
 
   // --- Keyboard: Escape→cancel, Ctrl+Z→undo vertex (FR-78). Active while a session runs.
   const onDrawingChange = props.onDrawingChange;

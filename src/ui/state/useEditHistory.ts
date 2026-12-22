@@ -235,6 +235,10 @@ export interface UndoRedoCommandsDeps
   > {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
   readonly restoreRemovedSurveyLine: () => boolean;
+  /** 道具が戻す点を持っていれば、その点を戻して真（B405）。無ければ偽。 */
+  readonly undoToolPoint: () => boolean;
+  /** 道具が戻す点を持っているか（メニューの有効無効と断り文。B405）。 */
+  readonly hasToolPointUndo: () => boolean;
   readonly keepRangeClampNotice: (commit: () => void) => void;
   readonly statusMessageStore: StatusMessageStore;
   readonly surveyRestoreActionRef: MutableRefObject<StatusAction | null>;
@@ -248,6 +252,8 @@ export function useUndoRedoCommands({
   store,
   refreshUndoRedoEnabled,
   restoreRemovedSurveyLine,
+  undoToolPoint,
+  hasToolPointUndo,
   undoFrameLabelsRef,
   keepRangeClampNotice,
   statusMessageStore,
@@ -274,6 +280,11 @@ export function useUndoRedoCommands({
       refreshUndoRedoEnabled();
     };
     const runUndo = (): void => {
+      // **道具が戻す点を持っている間は、編集メニューの「元に戻す」もその点を戻す**
+      // （B405 所有者裁定 2026-12-22 の (イ)）。メニューは Ctrl+Z の行き先の写しで、
+      // 点を打っている最中に直前の確定操作を取り消すと、描きかけと履歴が食い違う。
+      // 知らせ文は出さない（Ctrl+Z・［1 つ戻す］と同じく無言）。
+      if (undoToolPoint()) return;
       // **測量の線を消した直後の Ctrl+Z は、その線を戻す**（増分 8C の手直し / 反証 #2）。
       // 地物の取り消しへは流さない ―― 反射で押した Ctrl+Z が、関係のない直前の編集
       // （別の年・画面の外のことがある）を黙って取り消していた。覚えは次の編集・測量の操作・
@@ -320,7 +331,7 @@ export function useUndoRedoCommands({
       // 戻す物・やり直す物が無ければ、鍵を開けても戻せる物は無いので鍵の案内はしない。
       // やり直しで測量の線の［戻す］が見えているときは、［戻す］と取り違えないよう分けて言う。
       const nothingToStep = undo
-        ? !historyCanUndo(historyRef.current)
+        ? !historyCanUndo(historyRef.current) && !hasToolPointUndo()
         : !historyCanRedo(historyRef.current);
       statusMessageStore.refusalKeepingAction(
         hasRemovedSurveyLine
@@ -336,7 +347,9 @@ export function useUndoRedoCommands({
       run: runUndo,
       onRefused: (reason) => reportHistoryRefusal(reason, true),
       canRun: () =>
-        historyCanUndo(historyRef.current) || store.getState().survey.removed !== null,
+        historyCanUndo(historyRef.current) ||
+        store.getState().survey.removed !== null ||
+        hasToolPointUndo(),
     });
     registry.register(COMMAND_ID.EditRedo, {
       run: runRedo,
@@ -353,6 +366,8 @@ export function useUndoRedoCommands({
     refreshUndoRedoEnabled,
     statusMessageStore,
     restoreRemovedSurveyLine,
+    undoToolPoint,
+    hasToolPointUndo,
     keepRangeClampNotice,
   ]);
 

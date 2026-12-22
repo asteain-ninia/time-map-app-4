@@ -1,7 +1,8 @@
 // B401・B405: 点を打っている局面で、関係の無い欄（一覧の絞り込み）に焦点が
 // あるときの打鍵の行き先を実経路で固定する。
 // - B401: 欄の中の Escape は道具が受けない（描きかけが残り、確認も出ない）。
-// - B405: 道具が戻す点を持っている間、打ちかけの無い欄でも Ctrl+Z・Ctrl+Y は
+// - B405: 道具が戻す点を持っている間、編集メニューの「元に戻す」もその点を戻す。
+//   打ちかけの無い欄でも Ctrl+Z・Ctrl+Y は
 //   大域の取り消し・やり直しへ通らない（点も欄の取り消しも動かない）。
 //   戻す点が無い間は Ctrl+Z が大域へ譲る（B64）。
 // 判定そのものは単体（AddToolController.test / useShortcuts.test）で閉じており、
@@ -104,4 +105,45 @@ test.describe('B401・B405 — 欄に焦点がある間の道具の打鍵', () =
       await app.close();
     }
   });
+  test('B405: 点を打っている間の編集メニューの「元に戻す」は、点だけを戻す', async () => {
+    const { app, page } = await launchApp();
+    try {
+      await drawingTwoVertices(page);
+      await page.getByTestId('menu-edit').click();
+      await page.getByTestId('menu-items-edit').locator('[data-command="edit.undo"]').click();
+      await expect(page.getByTestId('add-vertex-count')).toHaveText('1');
+      // 確定済みの面は取り消されていない。
+      await expect(page.getByTestId('app-can-undo')).toHaveText('1');
+      await expect(page.getByTestId('app-can-redo')).toHaveText('0');
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('B403: 「表示 ▾」の板を開いている間の Ctrl+Z・Enter は道具に届かない', async () => {
+    const { app, page } = await launchApp();
+    try {
+      await drawingTwoVertices(page);
+      await page.getByTestId('option-display-button').click();
+      await expect(page.getByTestId('option-display-button')).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+      await page.keyboard.press('Control+z');
+      await expect(page.getByTestId('add-vertex-count')).toHaveText('2');
+      await expect(page.getByTestId('app-can-redo')).toHaveText('0');
+      // Escape は板だけを閉じ、描きかけは残る。次の Ctrl+Z で点が戻る。
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('option-display-button')).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+      await expect(page.getByTestId('add-vertex-count')).toHaveText('2');
+      await page.keyboard.press('Control+z');
+      await expect(page.getByTestId('add-vertex-count')).toHaveText('1');
+    } finally {
+      await app.close();
+    }
+  });
+
 });

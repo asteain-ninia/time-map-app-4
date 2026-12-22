@@ -69,15 +69,19 @@ export function confirmBlocksToolKey(open: boolean, key: string): boolean {
  *
  * 自分の板（`draft-discard-dialog`）は除く。その Escape は道具が受けて
  * 「続ける／捨てる」の階段を下りる決まり（{@link confirmBlocksToolKey}）だからである。
- * モーダルでない板（`aria-modal` が真でない「◯◯ ▾」など）は止めない。
+ * モーダルでない板（「深さ ▾」「表示 ▾」「吸着 ▾」など）も止める（所有者裁定
+ * 2026-12-22）。大域の打鍵は `focusOwner = popover` で既に止まっており、道具の
+ * 受け口だけが素通りしていた食い違いを揃える。板は `role="dialog"` の実在で見る
+ * （モーダルな `alertdialog` のために `aria-modal="true"` の句も残す）。時刻レールの
+ * 束の吹き出しだけ `role="group"` なので、クラスで拾う。閉じた板は `hidden` で
+ * DOM に残り、「≫」の溢れ板の中に入る板もあるので、祖先の `hidden` も見る。
  */
-function foreignModalOrMenuOpen(): boolean {
+function foreignBoardOpen(): boolean {
   if (typeof document === 'undefined') return false;
-  return (
-    document.querySelector(
-      '[aria-modal="true"]:not(.draft-discard-dialog):not([hidden]), [role="menu"]:not([hidden])',
-    ) !== null
+  const boards = document.querySelectorAll(
+    '[aria-modal="true"]:not(.draft-discard-dialog), [role="dialog"], [role="menu"], .rail__bundle',
   );
+  return [...boards].some((el) => el.closest('[hidden]') === null);
 }
 
 /**
@@ -92,7 +96,7 @@ function foreignModalOrMenuOpen(): boolean {
 export function toolKeyIgnored(open: boolean, e: globalThis.KeyboardEvent): boolean {
   return (
     confirmBlocksToolKey(open, e.key) ||
-    foreignModalOrMenuOpen() ||
+    foreignBoardOpen() ||
     isImeComposingKey(e, false)
   );
 }

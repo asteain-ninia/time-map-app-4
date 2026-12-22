@@ -196,7 +196,7 @@ import {
   suspendsContextMenu,
   type FocusOwner,
 } from './shell/focus-owner';
-import { type DraftingTool } from './shell/tool-keys';
+import { type DraftingTool, type ToolPointUndoChange } from './shell/tool-keys';
 import { ESCAPE_STEP, escapeHasWork, nextEscapeStep } from './shell/escape-ladder';
 import { SidebarFocusStore } from './shell/sidebar-focus';
 import {
@@ -947,6 +947,27 @@ export function App(): JSX.Element {
   };
   const restoreRemovedSurveyLineRef = useRef(restoreRemovedSurveyLine);
   restoreRemovedSurveyLineRef.current = restoreRemovedSurveyLine;
+
+  // B405: 道具が戻す点を持っている間、編集メニューの「元に戻す」はその点を戻す。
+  // 道具は Ctrl+Z が点へ届く局面だけ実行関数を登録する（`shell/tool-keys`）。
+  const toolPointUndoRef = useRef<{ tool: DraftingTool; undo: () => void } | null>(null);
+  const [toolPointUndoAvailable, setToolPointUndoAvailable] = useState(false);
+  const onToolPointUndoChange = useCallback<ToolPointUndoChange>((tool, undo) => {
+    if (undo !== null) {
+      toolPointUndoRef.current = { tool, undo };
+      setToolPointUndoAvailable(true);
+    } else if (toolPointUndoRef.current?.tool === tool) {
+      toolPointUndoRef.current = null;
+      setToolPointUndoAvailable(false);
+    }
+  }, []);
+  const undoToolPoint = useCallback((): boolean => {
+    const current = toolPointUndoRef.current;
+    if (current === null) return false;
+    current.undo();
+    return true;
+  }, []);
+  const hasToolPointUndo = useCallback(() => toolPointUndoRef.current !== null, []);
 
   // 編集の結果を状態行へ渡す **唯一の口**（設計書 §H.5 / D1）。これまで「直前の結果」に
   // 届いていたのは保存の成否だけで、追加・編集・削除・所属変更・結合・分割・穴あけ・
@@ -1699,6 +1720,8 @@ export function App(): JSX.Element {
     store,
     refreshUndoRedoEnabled,
     restoreRemovedSurveyLine,
+    undoToolPoint,
+    hasToolPointUndo,
     undoFrameLabelsRef,
     keepRangeClampNotice,
     statusMessageStore,
@@ -2893,7 +2916,8 @@ export function App(): JSX.Element {
       run: () => {
         const s = store.getState();
         if (s.survey.active) s.surveyDisable();
-        else s.surveyEnable();
+        // 測量を始めると道具が外れる。描きかけ・素性の入力があれば先に聞く（B406）。
+        else s.runAfterDraftSettled(() => store.getState().surveyEnable(), false, 'action');
       },
     });
     return () => registry.unregister(COMMAND_ID.ToolsSurvey);
@@ -2992,7 +3016,9 @@ export function App(): JSX.Element {
             undo={{
               // 測量の線を消した直後は Ctrl+Z がその線を戻すので「可」（増分 8C の手直し）。
               canUndo:
-                historyCanUndo(historyRef.current) || store.getState().survey.removed !== null,
+                historyCanUndo(historyRef.current) ||
+                store.getState().survey.removed !== null ||
+                toolPointUndoAvailable,
               // 何が戻るのかまで言う（設計書 §C.8）。`runUndo` の文と同じ覚えから引く。道具が戻す点を
               // 持っているあいだは、Ctrl+Z は履歴ではなくその点を戻すので、履歴の名前を言わない（B10 と B64）。
               lastLabel: undoFrameLabelsRef.current.frameLabel(
@@ -3100,6 +3126,7 @@ export function App(): JSX.Element {
               onCommitted={onAddCommitted}
               onConflicts={onAddConflicts}
               onDrawingChange={setAddDrawing}
+              onToolPointUndoChange={onToolPointUndoChange}
               onModalChange={toolModalChange('add-discard-confirm')}
               onSnapPopoverOpenChange={popoverOpenChange('snap')}
               onDraftDiscarded={onToolDraftDiscarded}
@@ -3126,6 +3153,7 @@ export function App(): JSX.Element {
               onConflicts={onKnifeConflicts}
               onDrawingChange={onKnifeDrawingChange}
               onUndoPointChange={setKnifeHasUndoPoint}
+              onToolPointUndoChange={onToolPointUndoChange}
               onModalChange={toolModalChange('knife')}
               onTargetGone={onToolTargetGone}
               onDraftDiscarded={onToolDraftDiscarded}
@@ -3233,6 +3261,7 @@ export function App(): JSX.Element {
               onConflicts={onRingEditConflicts}
               onDrawingChange={onRingDrawingChange}
               onUndoPointChange={setRingHasUndoPoint}
+              onToolPointUndoChange={onToolPointUndoChange}
               onModalChange={toolModalChange('ring-edit')}
               onTargetGone={onToolTargetGone}
               onImpactModalChange={toolModalChange('ring-delete-impact')}
@@ -3267,6 +3296,7 @@ export function App(): JSX.Element {
               onConflicts={onDrillConflicts}
               onDrawingChange={onDrillDrawingChange}
               onUndoPointChange={setDrillHasUndoPoint}
+              onToolPointUndoChange={onToolPointUndoChange}
               onModalChange={toolModalChange('drill')}
               onTargetGone={onToolTargetGone}
               onDraftDiscarded={onToolDraftDiscarded}

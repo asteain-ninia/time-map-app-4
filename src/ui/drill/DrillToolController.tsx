@@ -43,7 +43,7 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
-import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
+import { DRAFTING_TOOL, undoesToolPoint, type ToolPointUndoChange } from '../shell/tool-keys';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
@@ -163,6 +163,8 @@ export interface DrillToolControllerProps<S> {
    * あいだは偽を報せ、ホストが取り消し・やり直しを大域へ通す。
    */
   readonly onUndoPointChange?: ((hasPoint: boolean) => void) | undefined;
+  /** いま Ctrl+Z で戻す相手の実行関数を宿主へ報せる口（B405。編集メニューの行き先）。 */
+  readonly onToolPointUndoChange?: ToolPointUndoChange | undefined;
   /** 掴んでいた面がいまの年に居なくなり、手放したことを伝える口（B112）。 */
   readonly onTargetGone?: ((targetId: FeatureId) => void) | undefined;
   /**
@@ -293,12 +295,10 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // 1 本で受ける ―― **確定できる形（3 点以上）を持っているあいだは、切替先を構えずに
   // 聞く**。旧版はここで無条件に `resetForSwitch()` を呼んでいたので、**穴あけ 4 点が
   // 確認なしに消えていた**（増分 5 の手直し 2 回目）。
-  // **「点を打っている最中」だけを下書きとして数える**（手直し 3 回目）。`region` は
-  // 素性を入力している局面でも確定済みの形として生きているので、点の数だけで見ると
-  // **穴あけだけ素性入力中の持ち替え・鍵で板が出る**（ナイフは出ない）。設計書 §D.4.1 の
-  // 「聞くのは点を打っている最中だけ」と配下 README の B-3 に合わせて局面で切る。
-  // 板に出す頂点の数も同じ値を使う ―― 素性入力の局面で「描きかけの頂点が 3 個あります」と
-  // 言うと、失われるのが頂点だと読めてしまう（ナイフは「打ちかけの入力があります」）。
+  // **板に出す頂点の数は「点を打っている最中」だけ数える**。`region` は素性を
+  // 入力している局面でも確定済みの形として生きているので、点の数で言うと
+  // 「描きかけの頂点が 3 個あります」と、失われるのが頂点だと読めてしまう
+  // （「打ちかけの入力があります」と言う）。聞くかどうかは局面でも見る（B406）。
   const drillDrawingRegion = drill.flow === DRILL_FLOW.DrawingRegion;
   const drillDraftPoints = drillDrawingRegion ? drill.region.length : 0;
   // **素性欄の打ちかけ**（増分 8B の手直し）。右パネルの欄が「名前か種別に何か打った」を
@@ -309,7 +309,8 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     store,
     toolId: TOOL_ID.EditDrill,
     // 面をくり抜く形は **3 点で確定できる**（`useDrillTool` の `canConfirm` と同じ一線）。
-    hasCommittableDraft: drillDraftPoints >= 3,
+    // 素性を入れている局面も、くり抜く形と打った内容を失うので聞く（B406）。
+    asksOnToolSwitch: drillDraftPoints >= 3 || drill.flow === DRILL_FLOW.EnteringProperties,
     drawingIdentity: drill.region,
     heldTargetId: drill.targetId,
     // 素性を入れている局面の形も打った年のもの。年を動かすときは聞く（`asksOnTimeMove` の注記）。
@@ -544,6 +545,21 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     onUndoPointChange(drillHasUndoPoint);
     return () => onUndoPointChange(true);
   }, [drillHasUndoPoint, onUndoPointChange]);
+
+  // B405: 編集メニューの「元に戻す」の行き先。くり抜く形の点を打っている最中で
+  // 確認板が出ていない間だけ、Ctrl+Z と同じ点戻しを登録する。
+  const onToolPointUndoChange = props.onToolPointUndoChange;
+  const drillPointUndo =
+    drill.flow === DRILL_FLOW.DrawingRegion &&
+    drill.region.length > 0 &&
+    drillGuard.pending === null
+      ? drill.undoLastVertex
+      : null;
+  useLayoutEffect(() => {
+    if (onToolPointUndoChange === undefined) return;
+    onToolPointUndoChange(DRAFTING_TOOL.Drill, drillPointUndo);
+    return () => onToolPointUndoChange(DRAFTING_TOOL.Drill, null);
+  }, [drillPointUndo, onToolPointUndoChange]);
 
   // --- 新しい地物の素性入力は **右パネルの「新規の姿」**で受ける（司令塔の決定 (5) /
   // 設計書 §B.5 の台帳 #9 / §C.2 の 27）------------------------------------------------

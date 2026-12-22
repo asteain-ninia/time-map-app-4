@@ -81,14 +81,15 @@ export interface DraftSwitchGuardOptions<S> {
   readonly store: StoreApi<SessionStore<S>>;
   /** この道具の id。構えているかの判定と、板を出したときに戻す先。 */
   readonly toolId: ToolId;
-  /** **確定できる点数**まで来ている下書きを持っているか（聞く価値のある下書き）。 */
-  readonly hasCommittableDraft: boolean;
+  /** 道具を持ち替える・鍵を閉じる前に聞く下書きか（確定できる点数、または形を確定して
+   *  素性を入れている局面。B406 所有者裁定 2026-12-22）。 */
+  readonly asksOnToolSwitch: boolean;
   readonly drawingIdentity?: object | null | undefined;
   /** 道具が掴んでいる地物。選択を外してこれを選び直しても、描きかけを捨てるか聞かない（B424）。 */
   readonly heldTargetId?: FeatureId | null | undefined;
   /**
-   * 年を動かす前に聞く下書きか。省略すると {@link hasCommittableDraft} と同じ。道具の持ち替えと
-   * 違い、**素性を入れている局面でも聞く**ので分けてある ―― 切った形・くり抜く形は打った年の
+   * 年を動かす前に聞く下書きか。省略すると {@link asksOnToolSwitch} と同じ。
+   *  年の移動でも素性を入れている局面で聞くため、道具ごとに分けて渡せる形にしてある ―― 切った形・くり抜く形は打った年の
    * 形から作ったもので、年だけ進めると別の年の形を記録することになる。
    */
   readonly asksOnTimeMove?: boolean | undefined;
@@ -149,8 +150,8 @@ export interface DraftSwitchGuard {
 export function useDraftSwitchGuard<S>(
   options: DraftSwitchGuardOptions<S>,
 ): DraftSwitchGuard {
-  const { store, toolId, hasCommittableDraft, vertexCount } = options;
-  const asksOnTimeMove = options.asksOnTimeMove ?? hasCommittableDraft;
+  const { store, toolId, asksOnToolSwitch, vertexCount } = options;
+  const asksOnTimeMove = options.asksOnTimeMove ?? asksOnToolSwitch;
 
   const mode = useStore(store, (s) => s.mode);
   const activeTool = useStore(store, (s) => s.activeTool);
@@ -165,8 +166,8 @@ export function useDraftSwitchGuard<S>(
   const intentRef = useRef<GuardIntent | null>(null);
   // 下書きの量は毎レンダー変わる。見張りの effect は `armed` だけを鍵にするので、
   // 中で読む値は ref 越しにする（依存に入れると打つたびに張り替わる）。
-  const draftRef = useRef({ has: hasCommittableDraft, count: vertexCount });
-  draftRef.current = { has: hasCommittableDraft, count: vertexCount };
+  const draftRef = useRef({ has: asksOnToolSwitch, count: vertexCount });
+  draftRef.current = { has: asksOnToolSwitch, count: vertexCount };
   const armRef = useRef(options.onArm);
   armRef.current = options.onArm;
   const disarmRef = useRef(options.onDisarm);
@@ -324,7 +325,7 @@ export function useDraftSwitchGuard<S>(
 
   useDraftGate(store, (proceed, retainTool, reason, approvalOnly) => {
     if (reason === DISCARD_REASON.Lock && pendingRef.current !== null) return armed;
-    if (!armed || !hasCommittableDraft) return false;
+    if (!armed || !asksOnToolSwitch) return false;
     intentRef.current = { switchTool: proceed, retainTool, approvalOnly };
     setPending(reason ?? DISCARD_REASON.Tool);
     return true;
@@ -379,6 +380,8 @@ export function useDraftSwitchGuard<S>(
       return;
     }
     const discardedDraft = intent !== null && 'switchTool' in intent ? describeRef.current() : undefined;
+    // 素性を入れている局面は頂点の数で言えない。降りる前に失うものの文を取る（B406）。
+    const lostWhat = lost === 0 ? describeRef.current() : '';
     if (intent !== null && 'switchTool' in intent && intent.retainTool) {
       // 同じ地物に錨を作るときは、年を動かすときと同じく道具と対象を保つ。
       discardForTimeMoveRef.current();
@@ -392,6 +395,15 @@ export function useDraftSwitchGuard<S>(
       prevArmedRef.current = false;
     }
     if (lost > 0) discardedRef.current?.(lost);
+    else if (
+      intent !== null &&
+      !('switchTool' in intent && intent.retainTool) &&
+      lostWhat !== ''
+    ) {
+      // 確認を挟んだあとも、失うものの文で言う（B406）。
+      // 錨を作る続き（retainTool）は続きの文が言うので、ここでは言わない。
+      lostRef.current?.(lostWhat, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
+    }
     if (intent === null) return;
     if ('switchTool' in intent) {
       intent.switchTool(discardedDraft);
