@@ -851,8 +851,11 @@ function shareTrimmedCorners(
   // 角を入れた後の優先した面を引く差分が、入れる前は計算できたのに計算できなくなる形では
   // その角の共有を見送る（先読み審査の範囲4・止める指摘3）。輪そのものに傷は無く
   // `breaksTrimmedRings` では拾えないが、続く別の面の削りが断られて確定全体が落ちる。
-  // 相手はその年に優先した面と外接矩形が重なる面だけに絞る。相手の形は共有の間
-  // 変わらないので一度だけ引き、入れる前の試行は候補の間で使い回す。受け入れた
+  // 相手はその年に優先した面と実際に重なっている面だけに絞る（B454。外接矩形が重なるだけの
+  // 面まで試すと、競合の多い実データで試し引き算が支配的になる。触れているだけの面や、
+  // 収束のやり直しで後から競合する面では共有の結果が変わりうるが、厳密な挙動一致より
+  // 速さを採る判断）。相手の形と優先した面の土地は共有の間変わらない（入れるのは辺の途中の
+  // 角だけ）ので、重なっているかどうかと入れる前の試行は候補の間で使い回す。受け入れた
   // 候補の「入れた後」の試行結果が、次の候補の「入れる前」になる。
   const bboxOf=(shape:GeoMultiPolygon)=>{
     // 経度の継ぎ目をまたぐ面で外接矩形が地球規模にならないよう、連続の枠へ揃えて測る。
@@ -865,6 +868,7 @@ function shareTrimmedCorners(
     return {minLon,maxLon,minLat,maxLat};
   };
   let others: {id:FeatureId;shape:GeoMultiPolygon;box:ReturnType<typeof bboxOf>}[]|undefined;
+  const overlapCache=new Map<string,boolean>();
   const trialCache=new Map<string,boolean>();
   let pendingCache=new Map<string,boolean>();
   const breaksDifference=(before:DomainRoot,after:DomainRoot):boolean=>{
@@ -891,13 +895,21 @@ function shareTrimmedCorners(
         other.box.minLon+shift<=box.maxLon&&box.minLon<=other.box.maxLon+shift
         &&other.box.minLat<=box.maxLat&&box.minLat<=other.box.maxLat);
       if(!near)continue;
-      // 削る面自身との差分は、共有後に重なりが無ければ試さない。共有こそがその組の
-      // 重なりを消す操作で、試行が断るからと見送ると重なりが残り、収束のやり直しの
-      // 削りで本当に断られる（材料E: 3枚目だけ先にある方を優先する形）。
-      if(other.id===adjustId&&detectTerminalOverlaps([
-        {id:adjustId,shape:other.shape},
-        {id:priorityId,shape:priorityAfter},
-      ]).length===0)continue;
+      // 優先した面と実際に重なっていない面は試さない（B454）。削る面自身も、削った後は
+      // 重なっていないのでここで外れる。共有こそがその組の重なりを消す操作で、試行が
+      // 断るからと見送ると重なりが残り、収束のやり直しの削りで本当に断られる
+      // （材料E: 3枚目だけ先にある方を優先する形）。重なっている第三の面との試行
+      // （材料Fの保護）は残る。
+      const overlapKey=String(other.id);
+      let overlapping=overlapCache.get(overlapKey);
+      if(overlapping===undefined){
+        overlapping=detectTerminalOverlaps([
+          {id:other.id,shape:other.shape},
+          {id:priorityId,shape:priorityAfter},
+        ]).length>0;
+        overlapCache.set(overlapKey,overlapping);
+      }
+      if(!overlapping)continue;
       // 試すのは「ほかの面から優先した面を引く」向きだけにする（先読み審査の
       // 範囲8c・止める指摘1）。逆向き（優先した面からほかの面を引く）は、この
       // 解決では使わない引き算なのに、それが計算できないだけで角の共有を

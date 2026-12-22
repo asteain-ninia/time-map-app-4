@@ -18,7 +18,7 @@ import { EMPTY_SELECTION, replaceVertices, vertexHit } from '../../domain/select
 import { getVertex } from '../../domain/vertex';
 import type { ScreenPoint } from '../../render';
 import { createLiveEditBinding } from '../consistency-binding';
-import { verticesAt } from '../live-lookup';
+import { featuresAt, verticesAt } from '../live-lookup';
 import { createEditSessionPort } from './edit-session-adapter';
 import { buildEditSnapshot, ringIdForLeafVertex } from './edit-session-snapshot';
 import { NO_MODIFIERS } from './ports';
@@ -226,6 +226,15 @@ it('B173: 複数の親の凹部を通り抜けて反対側の内側へ飛ばさ�
 });
 
 
+// 動かした頂点は番号が変わることがあるので、B の外周の輪の位置（5 番目）で引く。
+function movedSharedCoord(root: DomainProject, time: ReturnType<typeof timePointYear>) {
+  const b = featuresAt(root, time).find(f => f.id === asFeatureId('B'));
+  if (b?.kind !== 'leaf') return undefined;
+  const ring = b.shape.rings.find(r => r.id === asRingId('B-outer'));
+  const id = ring?.vertexIds[4];
+  return id === undefined ? undefined : getVertex(verticesAt(root, time), id)?.coordinate;
+}
+
 it('B173: Appを描いて共有頂点をドラッグ、合法な移動とUndo/Redoを確認する', async () => {
   const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project());
   expect(app.has('repair-dialog')).toBe(false);
@@ -259,7 +268,7 @@ it('B173: Appを描いて共有頂点をドラッグ、合法な移動とUndo/Re
   await app.drag([2,10], [1,12.5]);
   const after = app.store.getState().domain;
   expect(after).not.toBe(before);
-  expect(getVertex(verticesAt(after,time),shared.id)?.coordinate).toEqual(createCoordinate(1,12.5));
+  expect(movedSharedCoord(after,time)).toEqual(createCoordinate(1,12.5));
   expect(checkConsistency(after,CAL).inconsistencies).toEqual([]);
   await app.key('z', { ctrlKey: true });
   expect(app.store.getState().domain).toBe(before);
@@ -269,7 +278,7 @@ it('B173: Appを描いて共有頂点をドラッグ、合法な移動とUndo/Re
   await app.drag([2,10], [-4,10]);
   const result = app.store.getState().domain;
   expect(result).not.toBe(before);
-  expect(getVertex(verticesAt(result, time), shared.id)?.coordinate).toEqual(createCoordinate(0, 10));
+  expect(movedSharedCoord(result, time)).toEqual(createCoordinate(0, 10));
   expect(checkConsistency(result, CAL).inconsistencies).toEqual([]);
   await app.key('z', { ctrlKey: true });
   expect(app.store.getState().domain).toBe(before);
