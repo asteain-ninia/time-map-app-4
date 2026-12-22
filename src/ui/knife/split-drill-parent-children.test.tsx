@@ -381,10 +381,13 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
   });
 
   it('国と州が後の年にも錨を持ち、分割で競合解決のダイアログが出ても、新しい地物を優先して解けば国の下位領域の一覧に載る', () => {
-    // 国 P と州 A・B は、どれも 0 年と 3000 年に錨を持つ。2000 年に A を分割すると、A は 3000 年から分割前の形に
-    // 戻るので新しい地物と重なり、ダイアログが出る。新しい地物を優先して解く。
+    // 国 P と州 A・B は、どれも 0 年と 3000 年に錨を持つ。A の 3000 年の形は西へ少し広げておく。
+    // 分割前の形と幾何同一だと B77 の裁定（2026-12-22）で質問は出ず、新しい地物は 3000 年で終わるので、
+    // ダイアログを解いた後の年の一覧を見られないため。2000 年に A を分割すると、3000 年の A は
+    // 西へ広がった形のまま新しい地物と重なり、ダイアログが出る。新しい地物を優先して解く。
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
+    const aLater = leafTile('A', -2, 0, 12, 10, 'P', [b]);
     const root = project([
       hist('P', [
         [0, null, [aggregate('P', ['A', 'B'])], []],
@@ -392,7 +395,7 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
       ]),
       hist('A', [
         [0, null, [a.feature], a.vertices],
-        [3000, null, [a.feature], a.vertices],
+        [3000, null, [aLater.feature], aLater.vertices],
       ]),
       hist('B', [
         [0, null, [b.feature], b.vertices],
@@ -569,7 +572,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       expectSettled(done, [1300, 9000]);
     });
 
-    it(`${label}: 一度終わって後の年にまた現れる面を、終わる前の年に${label}すると、新しくできた地物は続き、また現れる年の元の地物と重なるので競合解決のダイアログが出る`, () => {
+    it(`${label}: 一度終わって後の年にまた現れる面を、終わる前の年に${label}すると、新しくできた地物は元の終了年では終わらず、また現れる年で終わる`, () => {
       const a = leafTile('A', 0, 0, 10, 10);
       const root = project([
         hist('A', [
@@ -578,14 +581,17 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
         ]),
       ]);
       expect(incons(root)).toEqual([]);
-      // 新しくできた地物を優先して解く（1700 年からの元の地物を調整する）。
-      const done = operate(root, 'A', 1300, true);
-      expect(spans(done.state, created(done))).toEqual(['1300-']);
+      // また現れる 1700 年の形は分ける・あける前の形と幾何同一なので、B77 の裁定（2026-12-22）で
+      // 質問は出ず、新しくできた地物は 1700 年で終わる。元の終了年 1500 年は継がない。
+      const done = operate(root, 'A', 1300);
+      expect(spans(done.state, created(done))).toEqual(['1300-1700']);
       expect(spans(done.state, 'A')).toEqual(['0-1500', '1700-']);
-      // 元の地物が居ない 1500〜1699 年も、新しくできた地物は居る。
+      // 元の地物が居ない 1500〜1699 年も、新しくできた地物は居る。1700 年からは元の地物だけが居る。
       expect(featureAt(done.state, 'A', 1600)).toBeUndefined();
       expect(featureAt(done.state, created(done), 1600)).toBeDefined();
-      expectSettled(done, [1300, 1600, 1800]);
+      expect(featureAt(done.state, 'A', 1700)).toBeDefined();
+      expect(featureAt(done.state, created(done), 1700)).toBeUndefined();
+      expectSettled(done, [1300, 1600, 1700, 1800]);
     });
 
     it(`${label}: 州が国と一緒に 2500 年に終わっても、新しくできた地物は続き、2500 年から最上位と読む（所属は P のまま。B191）`, () => {
@@ -771,9 +777,10 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     });
   }
 
-  it('分割: 1400 年に名前を変えた後で 1500 年に終わらせた面（錨が 2 本）を 1300 年に分割しても、新しくできた地物は終わらない', () => {
-    // 1400 年の錨は名前だけ違う（形は同じ）。分割の後、元の地物は 1400 年から分割前の形に戻るので新しくできた
-    // 地物と重なり、競合解決のダイアログが出る。新しくできた地物を優先して解く。
+  it('分割: 1400 年に名前を変えた後で 1500 年に終わらせた面（錨が 2 本）を 1300 年に分割すると、新しくできた地物は 1400 年で終わる', () => {
+    // 1400 年の錨は名前だけ違う（形は分割前と幾何同一）。B77 の裁定（2026-12-22）で質問は出ず、
+    // 新しくできた地物は 1400 年で終わり、1400 年の錨は書き換えない。元の終了年 1500 年を継ぐのではなく、
+    // 形同一の錨の年で終わる形。
     const a = leafTile('A', 0, 0, 10, 10);
     const renamed = { ...a.feature, attributes: createBasicAttributes('改名', 0, 1) };
     let s = project([
@@ -783,10 +790,13 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       ]),
     ]);
     s = endHere(s, 'A', 1500);
-    const done = split(s, 'A', 1300, 5, true);
+    const done = split(s, 'A', 1300, 5);
     expect(spans(done.state, 'A')).toEqual(['0-1500']);
-    expect(spans(done.state, created(done))).toEqual(['1300-']);
-    expectSettled(done, [1300, 1400, 1500]);
+    expect(spans(done.state, created(done))).toEqual(['1300-1400']);
+    expect(featureAt(done.state, created(done), 1399)).toBeDefined();
+    expect(featureAt(done.state, created(done), 1400)).toBeUndefined();
+    expect(featureAt(done.state, 'A', 1400)?.attributes.name).toBe('改名');
+    expectSettled(done, [1300, 1399, 1400, 1500]);
   });
 
   it('分割: 新しくできた地物が使い回した頂点が、元の地物の終わりより後の年に動くと、新しくできた地物もその年から一緒に動く', () => {

@@ -18,6 +18,10 @@
 //   (W6) NO T-JUNCTION (B198) — a trimmed corner that lies mid-edge on the priority is inserted into
 //        that edge with the SAME id, so the priority keeps its own four vertices and gains only
 //        vertices the trimmed feature also cites, and no trimmed vertex is left mid-edge.
+//   (W7) FULLY COVERED ADJUST (B77 ruling 2026-12-22) — when the priority covers the adjust
+//        rectangle entirely, the adjust feature is absent at that year (it was born that year, so
+//        no history remains); W4/W5 still hold. In every other generated case the trimmed feature
+//        is present and W1–W6 all hold.
 //
 // It lives under src/ui (not src/domain/__bughunt__) because it drives the LIVE
 // binding, and the domain layer may not import ui (eslint import/no-restricted-paths).
@@ -104,7 +108,8 @@ const addSnapshot = (feature: LeafFeature, vertices: Vertex[]): AddSnapshot => (
  * One generated scenario: seed the PRIORITY rectangle, propose the ADJUST rectangle,
  * resolve the conflict with the priority winning, and return the committed root.
  * `undefined` means the geometry did not produce a resolvable conflict (the caller
- * skips — a non-overlap or a fully-covered adjust is not a weld scenario).
+ * skips — a non-overlap is not a weld scenario). A fully-covered adjust still commits,
+ * with the adjust feature absent at T (W7).
  */
 interface Scenario {
   readonly root: DomainRoot;
@@ -172,6 +177,10 @@ function ownSnapshotVertexIds(root: DomainRoot, featureId: string): Set<VertexId
   return new Set(at.entry.anchor.snapshot.vertices.byId.keys());
 }
 
+/** Whether the priority rectangle [0,4]×[0,4] covers the whole adjust rectangle. */
+const fullyCovered = (adjust: { x0: number; y0: number; x1: number; y1: number }): boolean =>
+  adjust.x0 >= 0 && adjust.y0 >= 0 && adjust.x1 <= 4 && adjust.y1 <= 4;
+
 describe('HB3-10 property — conflict-resolution weld invariants over overlapping rectangles', () => {
   // Integer-ish coordinates on a coarse lattice keep every generated rectangle a
   // valid positive-area leaf while still covering corner-exact / edge-exact /
@@ -192,6 +201,7 @@ describe('HB3-10 property — conflict-resolution weld invariants over overlappi
 
   it('welds every coincident boundary vertex onto the priority, with no dangling refs', () => {
     let exercised = 0;
+    let welded = 0;
     fc.assert(
       fc.property(adjustRect, (adjust) => {
         const outcome = runScenario(adjust);
@@ -202,8 +212,20 @@ describe('HB3-10 property — conflict-resolution weld invariants over overlappi
         const priority = featureByIdAt(root, T, asFeatureId('f-p'));
         const trimmed = featureByIdAt(root, T, asFeatureId('f-a'));
         expect(priority?.kind).toBe('leaf');
-        expect(trimmed?.kind).toBe('leaf');
-        if (priority?.kind !== 'leaf' || trimmed?.kind !== 'leaf') return;
+        if (trimmed === undefined) {
+          // (W7) Absent only when the priority covered the adjust rectangle entirely.
+          // It was born at T, so no history remains; load-clean and undo still hold.
+          expect(fullyCovered(adjust)).toBe(true);
+          expect(root.histories.map((h) => String(h.featureId))).toEqual(['f-p']);
+          expect(checkConsistency(root, gregorian).inconsistencies).toEqual([]);
+          expect(isCompositeCommand(command)).toBe(true);
+          expect(command.undo(root).state).toEqual(baseline);
+          return;
+        }
+        expect(fullyCovered(adjust)).toBe(false);
+        expect(trimmed.kind).toBe('leaf');
+        if (priority?.kind !== 'leaf' || trimmed.kind !== 'leaf') return;
+        welded += 1;
 
         const store = verticesAt(root, T);
         // coordinate key → the PRIORITY vertex id living there.
@@ -251,8 +273,10 @@ describe('HB3-10 property — conflict-resolution weld invariants over overlappi
       }),
       { numRuns: NUM_RUNS },
     );
-    // Guard against a vacuous green: the filter must not have skipped everything.
+    // Guard against a vacuous green: the filter must not have skipped everything,
+    // and at least one generated case must actually have welded a present feature.
     expect(exercised).toBeGreaterThan(0);
+    expect(welded).toBeGreaterThan(0);
   });
 
   it('derived sharing (FR-30/31) links only the two conflict participants — never a third feature', () => {
@@ -263,7 +287,13 @@ describe('HB3-10 property — conflict-resolution weld invariants over overlappi
         if (outcome === undefined) return;
         const { root } = outcome;
         const trimmed = featureByIdAt(root, T, asFeatureId('f-a'));
-        if (trimmed?.kind !== 'leaf') return;
+        if (trimmed === undefined) {
+          // (W7) Absent only when fully covered; there is no sharing to check then.
+          expect(fullyCovered(adjust)).toBe(true);
+          return;
+        }
+        expect(fullyCovered(adjust)).toBe(false);
+        if (trimmed.kind !== 'leaf') return;
 
         const priority = featureByIdAt(root, T, asFeatureId('f-p'));
         if (priority?.kind !== 'leaf') return;

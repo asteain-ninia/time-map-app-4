@@ -3,8 +3,11 @@
 // ドメインの検査は `src/domain/editing/apply-proposal.split-carry.test.ts` の「B278」。
 //
 // 形: 面 P（(0,0)-(20,20)）と、P の東の辺の 2 角を共有する隣の面 N。P は 1400 年に歴史の錨を持つ（名前だけ変えた錨、
-// または西の角を動かした錨）。1200 年に P を y=10 で横に分ける（切り口が共有の辺を渡る）。P の 1400 年の錨は記録どおり
-// 分ける前の形に戻るので、新しくできた地物と重なり、競合解決のダイアログが出る。新しくできた地物を優先して解く。
+// または西の角を動かした錨）。1200 年に P を y=10 で横に分ける（切り口が共有の辺を渡る）。
+// 名前だけ変えた錨は分ける前の形と幾何同一なので、B77 の裁定（2026-12-22）で質問は出ず、新しくできた地物は
+// 1400 年で終わり、1400 年の錨は書き換えない。終わる前は N との共有が切れないことを見る。
+// 西の角を動かした錨は形が違うので、1400 年の P と新しい地物が重なって競合解決のダイアログが出る。
+// 新しくできた地物を優先して解き、1450 年も共有が切れないことを見る。
 
 import { describe, expect, it } from 'vitest';
 
@@ -57,10 +60,10 @@ const P_V = [v('p0', 0, 0), v('p1', 20, 0), v('p2', 20, 20), v('p3', 0, 20)];
 const N_V = [v('p1', 20, 0), v('n1', 40, 0), v('n2', 40, 20), v('p2', 20, 20)];
 const P_RING = ['p0', 'p1', 'p2', 'p3'];
 
-/** P の 1400 年の錨: 名前だけ変えた錨と、西の角 p0 を (-2,0) へ動かした錨。 */
+/** P の 1400 年の錨: 名前だけ変えた錨（形は分ける前と同一）と、西の角 p0 を (-2,0) へ動かした錨（形が違う）。 */
 const LATER = [
-  ['名前だけ変えた錨', leaf('P', '新P', P_RING), P_V],
-  ['西の角を動かした錨', leaf('P', 'P', P_RING), [v('p0', -2, 0), ...P_V.slice(1)]],
+  ['名前だけ変えた錨', leaf('P', '新P', P_RING), P_V, true],
+  ['西の角を動かした錨', leaf('P', 'P', P_RING), [v('p0', -2, 0), ...P_V.slice(1)], false],
 ] as const;
 
 function rootWith(later: LeafFeature, laterVertices: readonly Vertex[]): DomainRoot {
@@ -78,7 +81,7 @@ function rootWith(later: LeafFeature, laterVertices: readonly Vertex[]): DomainR
 }
 
 /** 1200 年に P を y=10 で分け、競合解決のダイアログが出たら新しくできた地物を優先して解く（画面と同じ束ね）。 */
-function splitP(root: DomainRoot): { state: DomainRoot; piece: string } {
+function splitP(root: DomainRoot): { state: DomainRoot; piece: string; conflicted: boolean } {
   const t = timePointYear(1200);
   const target = featuresAt(root, t).find((f) => f.id === asFeatureId('P'));
   if (target === undefined || target.kind !== FEATURE_KIND.Leaf) throw new Error('P が居ない');
@@ -108,6 +111,7 @@ function splitP(root: DomainRoot): { state: DomainRoot; piece: string } {
   const edit = toEditProposal(proposal, t);
   const binding = createLiveKnifeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
   let res = binding.startProcess(edit);
+  const conflicted = res.status === PROCESS_STATUS.ConflictsPending;
   if (res.status === PROCESS_STATUS.ConflictsPending) {
     res = binding.applyResolutionsFor(edit)(
       res.conflicts.map((c) => ({
@@ -118,7 +122,7 @@ function splitP(root: DomainRoot): { state: DomainRoot; piece: string } {
     );
   }
   if (res.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${res.status}`);
-  return { state: res.state, piece };
+  return { state: res.state, piece, conflicted };
 }
 
 /** その年の末端の地物の頂点を座標ごとに集め、同じ座標を別の id で引いている所を挙げる（id での共有が切れている所）。 */
@@ -158,17 +162,56 @@ function idAt(root: DomainRoot, id: string, year: number, lon: number, lat: numb
   return hit === undefined ? undefined : String(hit);
 }
 
-describe('元の地物が後の年に歴史の錨を持っても、分割で新しくできた地物と隣の面の共有はその年から切れない（B278。分けるの束ね）', () => {
-  for (const [label, later, laterVertices] of LATER) {
-    it(`${label}: 1450 年も、新しくできた地物と N は北東の角と切り口を同じ頂点で引く`, () => {
-      const { state, piece } = splitP(rootWith(later, laterVertices));
-      for (const year of [1200, 1450]) {
-        expect(sameSpotDifferentIds(state, year), `${String(year)} 年`).toEqual([]);
-        // 北東の角 (20,20) と切り口 (20,10) を、新しくできた地物と N が同じ id で引く。
-        expect(idAt(state, 'N', year, 20, 20), `${String(year)} 年`).toBe(idAt(state, piece, year, 20, 20));
-        expect(idAt(state, 'N', year, 20, 10), `${String(year)} 年`).toBeDefined();
-        expect(idAt(state, 'N', year, 20, 10), `${String(year)} 年`).toBe(idAt(state, piece, year, 20, 10));
-      }
-    });
+describe('元の地物が後の年に歴史の錨を持っても、分割で新しくできた地物と隣の面の共有は切れない（B278。分けるの束ね）', () => {
+  for (const [label, later, laterVertices, identical] of LATER) {
+    if (identical) {
+      it(`${label}: 質問は出ず、新しくできた地物は 1400 年で終わる。終わる前は N と北東の角と切り口を同じ頂点で引き、1400 年の錨はそのまま`, () => {
+        const { state, piece, conflicted } = splitP(rootWith(later, laterVertices));
+        expect(conflicted).toBe(false);
+        for (const year of [1200, 1350]) {
+          expect(sameSpotDifferentIds(state, year), `${String(year)} 年`).toEqual([]);
+          // 北東の角 (20,20) と切り口 (20,10) を、新しくできた地物と N が同じ id で引く。
+          expect(idAt(state, 'N', year, 20, 20), `${String(year)} 年`).toBe(idAt(state, piece, year, 20, 20));
+          expect(idAt(state, 'N', year, 20, 10), `${String(year)} 年`).toBeDefined();
+          expect(idAt(state, 'N', year, 20, 10), `${String(year)} 年`).toBe(idAt(state, piece, year, 20, 10));
+        }
+        // 1400 年から新しい地物は居ない。P は記録どおりの名前と形で戻る（切り口が東の辺に一直線に入るだけ）。
+        for (const year of [1400, 1450]) {
+          const ids = featuresAt(state, timePointYear(year)).map((f) => String(f.id));
+          expect(ids, `${String(year)} 年`).not.toContain(piece);
+          expect(sameSpotDifferentIds(state, year), `${String(year)} 年`).toEqual([]);
+        }
+        const p1450 = featuresAt(state, timePointYear(1450)).find((f) => f.id === asFeatureId('P'));
+        expect(p1450?.attributes.name).toBe('新P');
+        const store1450 = verticesAt(state, timePointYear(1450));
+        expect(
+          p1450?.kind === FEATURE_KIND.Leaf
+            ? referencedVertexIds(p1450).map((id) => {
+                const at = getVertex(store1450, id)?.coordinate;
+                return [at?.lon, at?.lat];
+              })
+            : [],
+        ).toEqual([
+          [0, 0],
+          [20, 0],
+          [20, 10],
+          [20, 20],
+          [0, 20],
+        ]);
+        expect(idAt(state, 'P', 1450, 20, 20)).toBe(idAt(state, 'N', 1450, 20, 20));
+      });
+    } else {
+      it(`${label}: 1450 年も、新しくできた地物と N は北東の角と切り口を同じ頂点で引く`, () => {
+        const { state, piece, conflicted } = splitP(rootWith(later, laterVertices));
+        expect(conflicted).toBe(true);
+        for (const year of [1200, 1450]) {
+          expect(sameSpotDifferentIds(state, year), `${String(year)} 年`).toEqual([]);
+          // 北東の角 (20,20) と切り口 (20,10) を、新しくできた地物と N が同じ id で引く。
+          expect(idAt(state, 'N', year, 20, 20), `${String(year)} 年`).toBe(idAt(state, piece, year, 20, 20));
+          expect(idAt(state, 'N', year, 20, 10), `${String(year)} 年`).toBeDefined();
+          expect(idAt(state, 'N', year, 20, 10), `${String(year)} 年`).toBe(idAt(state, piece, year, 20, 10));
+        }
+      });
+    }
   }
 });

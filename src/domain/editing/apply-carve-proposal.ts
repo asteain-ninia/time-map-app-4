@@ -7,6 +7,9 @@
 
 import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import { applyPastEdit, resolveAt } from '../anchor-series';
+import { compare as compareTime } from '../time/normalized';
+import { resolveLeafShape } from '../hierarchy/resolve-shape';
+import { sameLandAcrossSeam } from '../promotion/subtract-across-seam';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { idToString, stringTupleKey, type FeatureId, type VertexId } from '../ids';
@@ -192,6 +195,28 @@ function applyCarve(
   // path). Each is appended, or defensively replaced if its id already exists.
   // **新しくできた地物は、分けた年の 1 本の錨だけを持ち、終わりを持たない**（B77。所有者の答え 2026-12-11）。元の
   // 地物に終わりがあっても写さない。終わりを持つのは、元の形を受け継ぐ側（元と同じ地物）だけ。
+  // 例外（所有者の裁定 2026-12-22 B77）: 元の地物が、分ける前の形と幾何同一の錨を後の年に持つなら、
+  // その年には統一が確定している記録なので、新しくできた地物はその年で終わる。後の年の錨は書き換えず、
+  // 競合の質問も出さない（名前・色・所属だけが違う錨も形同一とみなす）。形の違う後の錨は今までどおり
+  // 競合の質問で決め、優先されなかった側がその年で削られる。
+  const identicalLaterEnd = ((): TimePoint | null => {
+    const found = findHistoryContainingIn(root.histories, snapshot.inheritorFeatureId, anchorTime, calendar);
+    if (found === undefined) return null;
+    const at = resolveAt(found.history.series, anchorTime, calendar);
+    if (at.kind !== 'present') return null;
+    const base = at.entry.anchor.snapshot.features.find((f) => f.id === snapshot.inheritorFeatureId);
+    if (base?.kind !== FEATURE_KIND.Leaf) return null;
+    const baseShape = resolveLeafShape(base.shape, at.entry.anchor.snapshot.vertices);
+    if (baseShape === undefined) return null;
+    for (const entry of found.history.series.entries) {
+      if (compareTime(entry.start, anchorTime, calendar) <= 0) continue;
+      const later = entry.anchor.snapshot.features.find((f) => f.id === snapshot.inheritorFeatureId);
+      if (later?.kind !== FEATURE_KIND.Leaf) continue;
+      const shape = resolveLeafShape(later.shape, entry.anchor.snapshot.vertices);
+      if (shape !== undefined && sameLandAcrossSeam(baseShape, shape)) return entry.start;
+    }
+    return null;
+  })();
   for (const nf of snapshot.newFeatures) {
     // Each new feature gets a FRESH single-feature history, so its snapshot store must
     // carry ONLY the vertices this one feature cites — never the whole split pool
@@ -214,7 +239,7 @@ function applyCarve(
     const newHistory: FeatureHistory = {
       featureId: nf.id,
       series: followReusedVertices(
-        singleAnchorSeries(newAnchor, anchorTime),
+        singleAnchorSeries(newAnchor, anchorTime, identicalLaterEnd),
         nf.id,
         citedBodiesOf(newAnchor),
         root.histories.filter((h) => h.featureId !== nf.id),

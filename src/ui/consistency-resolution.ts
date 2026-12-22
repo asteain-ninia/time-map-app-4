@@ -1,7 +1,7 @@
 // 重なりの解決の書き戻し（U06）: 優先した面の形を削る面から引き、溶接・角の共有・錨の割り方を揃えて
 // 削る面の自分の歴史の錨へ書く。確定の束ね（`consistency-binding.ts`）が提案ごとに結び付ける。
 
-import { resolveAt } from '../domain/anchor-series';
+import { effectiveEnd, resolveAt } from '../domain/anchor-series';
 import type { Conflict, Resolution } from '../domain/consistency/index';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
@@ -10,7 +10,8 @@ import { followCitedVerticesAt } from '../domain/editing/vertex-track-follow';
 import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
 import { insertVertexIntoAreaEdge, tryInsertAreaVerticesTogether } from '../domain/editing/shared-edge-insert';
 import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
-import { splitSeriesAt } from '../domain/affiliation/interval-edit';
+import { cutSeries, splitSeriesAt, syncAggregateChildIds } from '../domain/affiliation/interval-edit';
+import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { detectTerminalOverlaps } from '../domain/spatial/index';
 import { alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, samePointAcrossSeam } from '../domain/geo/seam';
@@ -199,6 +200,8 @@ export function applyResolutionAt(
     withheld: ReadonlySet<VertexId> = NOTHING_WITHHELD,
     /** 戻して辺の途中に入り、後の年に別の座標を持つ頂点を、ここへ集める（下の B310 の注記）。 */
     sliding?: Set<VertexId>,
+    /** 削りを止める年（重なりの期間の終わりと存続期間の編集の区間の終わりの早いほう）。無ければ null。 */
+    stop: TimePoint | null = null,
   ): DomainRoot | undefined => {
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
     const adjustId = resolution.adjustFeatureId;
@@ -232,7 +235,8 @@ export function applyResolutionAt(
 
     // 面の全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105）。処理は
     // 分け残しと同じ 1 本（開発ガイド §5.44）。引いた結果を整列し直さない（1 つの連続の枠にある）。
-    // 全部覆われたら何も残らないので断り、利用者に別の優先を選んでもらう（地物を黙って消さない）。
+    // 全部覆われた年は、優先されなかった側がその年で削られて居なくなる（所有者の裁定 2026-12-22 B77。
+    // 分割・穴あけ以外でも同じ。部分的に残る年は下の削り、変動の無い年は重なり自体が検出されない）。
     // 打ち直す点には、優先した面の頂点のうち削る前の削る面の輪の上に無いものも足す（B282）。削った面の新しい辺は
     // 優先した面の辺そのものなので、その上の一直線上の頂点（辺に足しただけで曲げていない頂点）も削った面の頂点に
     // なるはずだが、集合演算は一直線上の点を消す。戻した点は下の溶接の (A) で優先した面の id に当たり、共有頂点に
@@ -255,6 +259,38 @@ export function applyResolutionAt(
       ...off.exactRestore.filter((v) => !withheld.has(v.id)).map((v) => v.coordinate),
     ];
     const subtracted = subtractAcrossSeam(adjustArea, priorityArea, adjustPoints, restorable.map((v) => v.coordinate));
+    if (subtracted.kind === 'empty') {
+      // 全域を失う年だけを切る。止める年（重なりの期間の終わり等）か、次の錨の始まりか、その錨の
+      // 効く終わりのうち最も早い年まで居なくし、それより新しい記録はそのまま残す（戻る形も保つ）。
+      // 切った結果どの年にも居なくなれば、持ち主の居ない歴史を残さない形で歴史ごと落とす。
+      // 上位領域の下位領域の一覧は、削る面の出入りだけを実際の所属に揃える。
+      if (stop !== null && compareTime(time, stop, calendar) >= 0) return state;
+      const found = findHistoryContaining(state, adjustId, time, calendar);
+      if (found === undefined || found.history.featureId !== adjustId) return undefined;
+      const entries = found.history.series.entries;
+      const index = entries.findIndex((entry, i) => {
+        const end = effectiveEnd(entries, i, calendar);
+        return compareTime(entry.start, time, calendar) <= 0 && (end === null || compareTime(time, end, calendar) < 0);
+      });
+      if (index < 0) return undefined;
+      const bounds = [stop, entries[index + 1]?.start ?? null, effectiveEnd(entries, index, calendar)]
+        .filter((bound): bound is TimePoint => bound !== null && compareTime(time, bound, calendar) < 0)
+        .sort((a, b) => compareTime(a, b, calendar));
+      const series = cutSeries(found.history.series, adjustId, [{ start: time, end: bounds[0] ?? null }], calendar);
+      const parents = new Set<FeatureId>();
+      for (const entry of entries) {
+        const self = entry.anchor.snapshot.features.find((f) => f.id === adjustId);
+        if (self?.parentId !== undefined && self.parentId !== null) parents.add(self.parentId);
+      }
+      let histories: readonly FeatureHistory[] = state.histories.map((h, i) =>
+        i === found.index ? { featureId: adjustId, series } : h);
+      histories = withoutOwnerlessHistory(histories, adjustId);
+      if (parents.size > 0) {
+        histories = syncAggregateChildIds(histories, parents, calendar,
+          new Map([...parents].map((parentId) => [parentId, new Map([[adjustId, null]])])));
+      }
+      return { ...state, histories };
+    }
     if (subtracted.kind !== 'ok') return undefined;
     // HB3-10 — WELD the trimmed boundary onto the vertices that are already there,
     // instead of re-minting the whole ring. The candidate order IS the precedence:
@@ -338,10 +374,10 @@ export function applyResolutionAt(
     for (const { time, inside } of withAnchorsInside(work, adjustId, times, stopAt)) {
       // 重なりの検出が切れ目として挙げた後の年だけ、失った共通の角による隙間を調べる。
       let source = inside ? work : sourceForGapRetrim(state, work, resolution, time, cutCorners) ?? work;
-      let next = trimAt(source, time, resolution, inside || times.length > 1, inside, withheld, sliding);
+      let next = trimAt(source, time, resolution, inside || times.length > 1, inside, withheld, sliding, stopAt(adjustId, time));
       if (source !== work && (next === undefined || next === source)) {
         source = work;
-        next = trimAt(work, time, resolution, inside || times.length > 1, inside, withheld, sliding);
+        next = trimAt(work, time, resolution, inside || times.length > 1, inside, withheld, sliding, stopAt(adjustId, time));
       }
       if (next === undefined) return undefined;
       // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。

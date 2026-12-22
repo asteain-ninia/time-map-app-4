@@ -1,0 +1,246 @@
+// B77（所有者の裁定 2026-12-22）: 元の地物が後の年に分ける前の形の錨を持つ分割と、
+// 競合解決で優先されなかった側が全域を失う年。
+// - 形同一の後の錨: 質問を出さず、新しくできた地物はその年で終わり、後の錨は書き換えない。
+// - 形の違う後の錨: 質問で決め、優先されなかった側は全域を失う年から居なくなる（断らない）。
+// - 部分的に残る年は今までどおり削られて続く。
+import { describe, expect, it } from 'vitest';
+import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
+import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
+import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { PROCESS_STATUS } from '../../domain/consistency/index';
+import { createCoordinate } from '../../domain/coordinate';
+import { createLeafFeature, FEATURE_KIND, type LeafFeature } from '../../domain/feature';
+import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
+import { createOpenKnifeLine } from '../../domain/knife/knife-line';
+import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
+import { executeSplit } from '../../domain/knife/split-geometry';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import type { FeatureHistory } from '../../domain/persistence/index';
+import { createShape, createTerritoryRing } from '../../domain/ring';
+import { timePointYear } from '../../domain/time/time-point';
+import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
+import { createVertexReuseCheck } from '../../domain/vertex-reuse';
+import { createLiveKnifeBinding } from '../consistency-binding';
+import { applyResolutionAt } from '../consistency-resolution';
+import type { DomainRoot } from '../consistency-context';
+import { featuresAt, verticesAt } from '../live-lookup';
+
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const vertex = (id: string, lon: number, lat: number): Vertex =>
+  createVertex(asVertexId(id), createCoordinate(lon, lat));
+const leaf = (id: string, name: string, ids: readonly string[]): LeafFeature =>
+  createLeafFeature(
+    asFeatureId(id),
+    createBasicAttributes(name, 0, 9999),
+    COLOR,
+    createShape([createTerritoryRing(asRingId(`${id}-r`), ids.map((x) => asVertexId(x)))]),
+  );
+
+function history(
+  id: string,
+  anchors: readonly (readonly [number, LeafFeature, readonly Vertex[]])[],
+): FeatureHistory {
+  return {
+    featureId: asFeatureId(id),
+    series: normalizeSeries(
+      anchors.map(([year, feature, vertices], i) =>
+        createAnchorEntry(
+          createAnchor(
+            asAnchorId(`${id}-${String(year)}`),
+            createAnchorSnapshot([feature], createVertexStore(vertices)),
+          ),
+          timePointYear(year),
+          i + 1 < anchors.length ? timePointYear(anchors[i + 1]![0]) : null,
+        ),
+      ),
+      CAL,
+    ),
+  };
+}
+
+const P_VERTICES = [vertex('p0', 0, 0), vertex('p1', 20, 0), vertex('p2', 20, 20), vertex('p3', 0, 20)];
+const RING = ['p0', 'p1', 'p2', 'p3'];
+
+// 2000 年の錨の形: 同一（名前だけ違う）／広がった（新しい片を全域覆う）／縮んだ（部分的に重なる）。
+const LATER: Record<string, readonly [LeafFeature, readonly Vertex[]]> = {
+  identical: [leaf('P', '新P', RING), P_VERTICES],
+  expanded: [
+    leaf('P', 'P', RING),
+    [vertex('p0', -2, 0), vertex('p1', 20, 0), vertex('p2', 20, 20), vertex('p3', -2, 20)],
+  ],
+  shrunk: [
+    leaf('P', 'P', RING),
+    [vertex('p0', 0, 0), vertex('p1', 20, 0), vertex('p2', 20, 15), vertex('p3', 0, 15)],
+  ],
+};
+
+function splitAt1500(kind: string, priority: 'P' | 'Q') {
+  const [later, laterVertices] = LATER[kind]!;
+  const root: DomainRoot = {
+    histories: [history('P', [[1000, leaf('P', 'P', RING), P_VERTICES], [2000, later, laterVertices]])],
+    settings: DEFAULT_SETTINGS,
+    baseMap: DEFAULT_BASEMAP,
+  };
+  const at = timePointYear(1500);
+  const target = featuresAt(root, at).find((f) => f.id === asFeatureId('P'));
+  if (target?.kind !== FEATURE_KIND.Leaf) throw new Error('P が居ない');
+  const store = verticesAt(root, at);
+  const result = executeSplit(
+    target,
+    store,
+    createOpenKnifeLine([createCoordinate(-5, 10), createCoordinate(21, 10)]),
+  );
+  if (result === undefined) throw new Error('分割できない');
+  let n = 0;
+  const ids = {
+    nextFeatureId: () => asFeatureId(`piece-${String((n += 1))}`),
+    nextVertexId: () => asVertexId(`cut-v-${String((n += 1))}`),
+    nextRingId: () => asRingId(`cut-r-${String((n += 1))}`),
+  };
+  const proposal = assembleSplitProposal({
+    target,
+    store: store.byId,
+    result,
+    choice: createInheritanceChoiceAt(
+      (result.pieces ?? []).findIndex((piece) => piece.area.flat(2).every((q) => q.lat <= 10)),
+    ),
+    nonInherited: { attributes: createBasicAttributes('Q', 0, 9999), color: COLOR },
+    ids,
+    reusable: createVertexReuseCheck(root.histories, at, CAL),
+  });
+  const edit = toEditProposal(proposal, at);
+  const binding = createLiveKnifeBinding({
+    getRoot: () => root,
+    nextVertexId: ids.nextVertexId,
+    nextRingId: ids.nextRingId,
+  });
+  const first = binding.startProcess(edit);
+  let final = first;
+  if (first.status === PROCESS_STATUS.ConflictsPending) {
+    const priorityId: FeatureId = priority === 'P' ? asFeatureId('P') : proposal.newFeature.id;
+    final = binding.applyResolutionsFor(edit)(
+      first.conflicts.map((conflict) => ({
+        conflictId: conflict.id,
+        priorityFeatureId: priorityId,
+        adjustFeatureId:
+          conflict.a.featureId === priorityId ? conflict.b.featureId : conflict.a.featureId,
+      })),
+    );
+  }
+  const present = (year: number): string[] =>
+    final.status === PROCESS_STATUS.Committed
+      ? featuresAt(final.state, timePointYear(year)).map((f) => String(f.id)).sort()
+      : [];
+  return { first, final, pieceId: String(proposal.newFeature.id), present };
+}
+
+describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）', () => {
+  it('形同一の後の錨では質問を出さず、新しい片はその年で終わり、後の錨は書き換えない', () => {
+    const { first, final, pieceId, present } = splitAt1500('identical', 'P');
+    expect(first.status).toBe(PROCESS_STATUS.Committed);
+    expect(final.status).toBe(PROCESS_STATUS.Committed);
+    expect(present(1500)).toEqual(['P', pieceId].sort());
+    expect(present(1900)).toEqual(['P', pieceId].sort());
+    expect(present(2000)).toEqual(['P']);
+    expect(present(2100)).toEqual(['P']);
+    if (final.status !== PROCESS_STATUS.Committed) throw new Error('確定していない');
+    const laterName = featuresAt(final.state, timePointYear(2000)).find(
+      (f) => f.id === asFeatureId('P'),
+    )?.attributes.name;
+    expect(laterName).toBe('新P');
+  });
+
+  it('形の違う後の錨で元を優先すると、新しい片はその年で終わって確定する（断らない）', () => {
+    const { first, final, pieceId, present } = splitAt1500('expanded', 'P');
+    expect(first.status).toBe(PROCESS_STATUS.ConflictsPending);
+    expect(final.status).toBe(PROCESS_STATUS.Committed);
+    expect(present(1900)).toEqual(['P', pieceId].sort());
+    expect(present(2000)).toEqual(['P']);
+  });
+
+  it('形の違う後の錨で新しい片を優先すると、元の地物の後の錨が削られて確定する', () => {
+    const { final, pieceId, present } = splitAt1500('expanded', 'Q');
+    expect(final.status).toBe(PROCESS_STATUS.Committed);
+    expect(present(2000)).toEqual(['P', pieceId].sort());
+  });
+
+  it('部分的に残る年は削られて続く', () => {
+    const { final, pieceId, present } = splitAt1500('shrunk', 'P');
+    expect(final.status).toBe(PROCESS_STATUS.Committed);
+    expect(present(2000)).toEqual(['P', pieceId].sort());
+    expect(present(2100)).toEqual(['P', pieceId].sort());
+  });
+});
+
+describe('B77: 優先されなかった側が全域を失う年（分割・穴あけ以外でも同じ）', () => {
+  const A_VERTICES = [vertex('a0', 0, 0), vertex('a1', 20, 0), vertex('a2', 20, 20), vertex('a3', 0, 20)];
+  const B_VERTICES = [vertex('b0', 5, 5), vertex('b1', 15, 5), vertex('b2', 15, 15), vertex('b3', 5, 15)];
+
+  function resolve(root: DomainRoot, until: number | null) {
+    let n = 0;
+    const access = {
+      getRoot: () => root,
+      nextVertexId: () => asVertexId(`x-${String((n += 1))}`),
+      nextRingId: () => asRingId(`r-${String((n += 1))}`),
+    };
+    const conflict = {
+      id: 'c',
+      kind: 'terminal-overlap' as const,
+      time: {
+        kind: 'range' as const,
+        from: timePointYear(1500),
+        spans: [{ from: timePointYear(1500), until: until === null ? null : timePointYear(until) }],
+      },
+      slices: [timePointYear(1500)],
+      a: { featureId: asFeatureId('A'), displayName: 'A' },
+      b: { featureId: asFeatureId('B'), displayName: 'B' },
+      overlap: [],
+    };
+    return applyResolutionAt(access, timePointYear(1500))(root, conflict, {
+      conflictId: 'c',
+      priorityFeatureId: asFeatureId('A'),
+      adjustFeatureId: asFeatureId('B'),
+    });
+  }
+
+  const idsAt = (root: DomainRoot, year: number): string[] =>
+    featuresAt(root, timePointYear(year)).map((f) => String(f.id)).sort();
+
+  it('重なりの期間が終わる年からは、元の形で戻る', () => {
+    const root: DomainRoot = {
+      histories: [
+        history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3']), A_VERTICES]]),
+        history('B', [
+          [1000, leaf('B', 'B', ['b0', 'b1', 'b2', 'b3']), B_VERTICES],
+          [2500, leaf('B', 'B', ['b0', 'b1', 'b2', 'b3']), B_VERTICES],
+        ]),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const result = resolve(root, 2000);
+    expect(result).toBeDefined();
+    if (result === undefined) return;
+    expect(idsAt(result, 1400)).toEqual(['A', 'B']);
+    expect(idsAt(result, 1500)).toEqual(['A']);
+    expect(idsAt(result, 1900)).toEqual(['A']);
+    expect(idsAt(result, 2000)).toEqual(['A', 'B']);
+    expect(idsAt(result, 2600)).toEqual(['A', 'B']);
+  });
+
+  it('その年に生まれた面が全域を失うと、持ち主の居ない歴史を残さない', () => {
+    const root: DomainRoot = {
+      histories: [
+        history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3']), A_VERTICES]]),
+        history('B', [[1500, leaf('B', 'B', ['b0', 'b1', 'b2', 'b3']), B_VERTICES]]),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const result = resolve(root, null);
+    expect(result).toBeDefined();
+    if (result === undefined) return;
+    expect(idsAt(result, 1500)).toEqual(['A']);
+    expect(result.histories.map((h) => String(h.featureId))).toEqual(['A']);
+  });
+});
