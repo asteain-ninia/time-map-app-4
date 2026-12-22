@@ -28,6 +28,7 @@ import { MSG_DRILL_OPERATION_NAME } from '../../domain/drill/messages';
 import { MSG_SPLIT_OPERATION_NAME } from '../../domain/knife/messages';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../../domain/ids';
 import { createClosedKnifeLine, createOpenKnifeLine } from '../../domain/knife/knife-line';
@@ -430,9 +431,9 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
   });
 
   it('上位領域が州より先に終わるとき、新しい地物はその年から最上位と読む（所属は P のまま。B191）', () => {
-    // 国 P（自分の歴史を持つ）を 2500 年に終わらせると、州 A・B はその年から最上位で続く（B139）。新しい地物は
-    // 終わりを持たない（B77）ので、2500 年から最上位。A は 2500 年からの錨で分割前の
-    // 形に戻るので新しい地物と重なり、競合解決のダイアログが出る。新しい地物を優先して解く。
+    // 国 P（自分の歴史を持つ）を 2500 年に終わらせると、州 A・B はその年から実効で最上位で続く（B139・B191）。
+    // 新しい地物は終わりを持たない（B77）ので、2500 年から実効で最上位。終わらせる編集は
+    // 所属を外す錨（分割前の形へ戻る 2500 年の錨）を書かない（段階 4）ので、分割で競合は出ない。
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
     let root = project([
@@ -441,9 +442,15 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
       hist('B', [[0, null, [b.feature], b.vertices]]),
     ]);
     root = endHere(root, 'P', 2500);
-    expect(featureAt(root, 'A', 2500)?.parentId).toBeUndefined();
+    // 終わらせる編集は所属を外す錨を書かない（B191 段階 4）。A の記録は P を指したまま、
+    // P が存在しない 2500 年は実効で最上位と読む。
+    const aAt2500 = featureAt(root, 'A', 2500)!;
+    expect(aAt2500.parentId).toBe(fid('P'));
+    expect(
+      effectiveParentId(aAt2500, new Set(featuresAt(root, Y(2500)).map((f) => f.id))),
+    ).toBeUndefined();
     expect(incons(root)).toEqual([]);
-    const done = split(root, 'A', 2000, 5, true);
+    const done = split(root, 'A', 2000, 5);
     const piece = String(done.createdIds[0]);
     expect(childrenOf(done.state, 'P', 2000)).toEqual(['A', 'B', piece]);
     expect(featureAt(done.state, 'P', 2500)).toBeUndefined();
@@ -452,6 +459,9 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     expect(pieceAt2500?.kind).toBe(FEATURE_KIND.Leaf);
     // 記録の所属は P のまま写す（計画の D8）。P は 2500 年に存在しないので、その年は最上位と読む。
     expect(pieceAt2500?.parentId).toBe(fid('P'));
+    expect(
+      effectiveParentId(pieceAt2500!, new Set(featuresAt(done.state, Y(2500)).map((f) => f.id))),
+    ).toBeUndefined();
     expectSettled(done, [2000, 2500]);
   });
 });

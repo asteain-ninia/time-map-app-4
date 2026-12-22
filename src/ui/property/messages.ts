@@ -185,11 +185,11 @@ export const PROPERTY_STRINGS = {
   unendParentAbsent: (name: string, range: string): string =>
     `上位領域「${name}」は${range}に存在しないので、その期間、この地物は最上位として扱われます`,
   unendChildNotReturning: (name: string, range: string, where: string): string =>
-    `下位領域「${name}」は${range}、${where}に居るので、この地物の下には戻りません`,
+    `下位領域「${name}」は${range}、${where}にあるので、この地物の下には戻りません`,
   unendDirectDomainReturns: (name: string, range: string): string =>
     `直轄領「${name}」も${range}、存在するようになります。先に直轄領だけ終わらせていた場合も戻ります`,
   unendLaterAffiliation: (year: string, where: string): string =>
-    `${year}からの記録では、この地物は${where}に居ます。延ばした期間の所属を選んでください`,
+    `${year}からの記録では、この地物の所属は${where}です。延ばした期間の所属を選んでください`,
   unendChoiceHeading: '延ばした期間の所属',
   unendChoiceOriginal: (where: string): string => `元の所属のまま延ばす（${where}）`,
   unendChoiceLater: (where: string): string => `後の記録の所属へ早める（${where}）`,

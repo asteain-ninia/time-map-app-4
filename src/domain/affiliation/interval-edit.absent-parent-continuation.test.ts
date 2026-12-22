@@ -10,7 +10,8 @@ import { describe, expect, it } from 'vitest';
 
 import { changeStart, deleteAnchor, setEnd } from '../anchor-series';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
-import type { Feature } from '../feature';
+import { isDirectDomainLeaf, type Feature } from '../feature';
+import { existingSliceAt } from '../hierarchy/existence';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
@@ -88,5 +89,31 @@ describe('editFeatureInterval — 延びた年の、前から居ない上位領�
     const before = material({ pStart: 50 });
     const after = edit(before, (series) => changeStart(series, anchorOfC(before, 130), y(30), calendar));
     expect(recordsOfC(after)).toEqual(['30〜:P']);
+  });
+
+  it('直轄領だけ終わりを外して P の終わった後へ延ばすと、延ばした区間だけ所属を外して存在する', () => {
+    // 直轄領は上位領域の集約記録が無い年には存在しないと読まれるので、指したままでは
+    // 最上位と読めず、延ばしても地図に出てこない。延ばした区間だけが例外（印は残る）。
+    const d = leafTile('D', 0, 0, 10, 10, 'P');
+    const ddTile = leafTile('DD', 10, 0, 10, 10, 'P', [d]);
+    if (ddTile.feature.kind !== 'leaf') throw new Error('leaf');
+    const dd: Feature = { ...ddTile.feature, directDomain: true };
+    const before: readonly FeatureHistory[] = [
+      { featureId: fid('P'), series: { entries: [entryOf('P', 0, [aggregate('P', ['D', 'DD'])], [], 145)] } },
+      { featureId: fid('D'), series: { entries: [entryOf('D', 0, [d.feature], d.vertices)] } },
+      { featureId: fid('DD'), series: { entries: [entryOf('DD', 0, [dd], ddTile.vertices, 145)] } },
+    ];
+    const anchorId = before[2]!.series.entries[0]!.anchor.id;
+    const result = editFeatureInterval(before, fid('DD'), (series) => setEnd(series, anchorId, null, calendar), calendar);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    const records = result.histories
+      .find((h) => h.featureId === fid('DD'))!
+      .series.entries.map((entry) => {
+        const self = entry.anchor.snapshot.features.find((f) => f.id === fid('DD'))!;
+        return `${entry.start.year}〜${entry.end === null ? '' : entry.end.year}:${self.parentId === undefined ? '最上位' : String(self.parentId)}:${isDirectDomainLeaf(self) ? '直轄領' : '末端'}`;
+      });
+    // 前の錨の終わりは次の錨の開始（145 年）で効くので、明示の終わりは無い。
+    expect(records).toEqual(['0〜:P:直轄領', '145〜:最上位:直轄領']);
+    expect(existingSliceAt(result.histories, y(200), calendar).features.map((f) => String(f.id))).toContain('DD');
   });
 });

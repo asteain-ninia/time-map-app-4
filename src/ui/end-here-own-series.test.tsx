@@ -13,6 +13,7 @@ import { checkConsistency } from '../domain/persistence/consistency';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import { asAnchorId } from '../domain/ids';
+import { effectiveParentId } from '../domain/hierarchy/effective-parent';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 
@@ -50,7 +51,7 @@ function project(): DomainRoot {
 }
 
 describe('集約地物を終わらせる — 自分の系列を持つ子も最上位になる（決定 (2)）', () => {
-  it('終わったあとの年に、どの子も消えた親を指さず、整合検査が空', () => {
+  it('終わったあとの年に、どの子も実効で最上位と読め、整合検査が空（記録の所属は指したまま。B191 段階 4）', () => {
     const root = project();
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
     const built = createAnchorIntervalCommandForRoot(
@@ -62,7 +63,13 @@ describe('集約地物を終わらせる — 自分の系列を持つ子も最�
     const after = built.command.execute(root).state;
     const at1600 = featuresAt(after, timePointYear(1600));
     expect(at1600.map((f) => String(f.id)).sort()).toEqual(['a', 'b']);
-    for (const f of at1600) expect(f.parentId).toBeUndefined();
+    // 存続期間の編集は所属を外す錨を書かない（B191 段階 4）。記録は agg を指したまま、
+    // agg が存在しない年は実効で最上位と読む。
+    const present1600 = new Set(at1600.map((f) => f.id));
+    for (const f of at1600) {
+      expect(f.parentId).toBe(fid('agg'));
+      expect(effectiveParentId(f, present1600)).toBeUndefined();
+    }
     // 終わる前の年は子のまま（記録は書き換えない）。
     const at1200 = featuresAt(after, timePointYear(1200));
     expect(at1200.find((f) => f.id === fid('a'))?.parentId).toBe(fid('agg'));

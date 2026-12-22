@@ -16,6 +16,7 @@ import { createBasicAttributes, createColorInfo, withName } from '../../domain/a
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createLeafFeature, isDirectDomainLeaf, withAttributes, type Feature } from '../../domain/feature';
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
@@ -108,11 +109,13 @@ function editLastAnchor(
 
 const issues = (root: DomainProject): string[] => checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
 
-/** A の直轄領（「A 直轄領」の id）の、その年の姿。 */
+/** A の直轄領（「A 直轄領」の id）の、その年の姿（上位領域は実効の所属で読む。B191）。 */
 function aDomainAt(root: DomainProject, id: FeatureId, year: number): string {
-  const f = featuresAt(root, Y(year)).find((x) => x.id === id);
+  const slice = featuresAt(root, Y(year));
+  const f = slice.find((x) => x.id === id);
   if (f === undefined) return '居ない';
-  return `${f.attributes.name}/${isDirectDomainLeaf(f) ? '直轄領' : '末端'}/${f.parentId === undefined ? '最上位' : String(f.parentId)}`;
+  const parentId = effectiveParentId(f, new Set(slice.map((x) => x.id)));
+  return `${f.attributes.name}/${isDirectDomainLeaf(f) ? '直轄領' : '末端'}/${parentId === undefined ? '最上位' : String(parentId)}`;
 }
 
 // A は 0 年から集約地物（下位領域 X と「A 直轄領」）。

@@ -209,7 +209,8 @@ export function directChildrenWithin(
  * `childIds` の各地物（自分の系列を持つ）について、`intervals` の中だけ所属を `parentId` から `toParentId`
  * （undefined なら最上位）へ付け替える（区間の境目で錨を割り、区間の外の所属はそのまま残す）。別の親を指す錨には
  * 触らない。結合で再び現れる地物の下へ下位領域を戻す確定（`applyMergeProposal`）が通る 1 本。
- * 存続期間の編集は、上位領域が居ない年のために所属を外す書き込みをしない（B191 段階 4）。
+ * 存続期間の編集は、上位領域が居ない年のために所属を外す書き込みをしない（B191 段階 4。
+ * 直轄領を上位領域の集約記録が無い年へ延ばした区間だけが例外で、{@link coreEdit} が通る）。
  */
 export function repointParentWithin(
   histories: readonly FeatureHistory[],
@@ -848,6 +849,39 @@ function directDomainIntervalsIn(
   return mergeIntervals(out, calendar);
 }
 
+/**
+ * 地物 `featureId` が直轄領として上位領域を指しているのに、その上位領域の集約地物の記録が
+ * 無い区間を、上位領域ごとに返す。直轄領はその区間では存在しないと読まれる
+ * （`hierarchy/existence.ts` の決まり 3）ので、ふつうの末端地物と違って「指したまま
+ * 最上位と読む」ことができない。
+ */
+function directDomainAbsentParentIntervals(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  calendar: Calendar,
+): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
+  const own = histories.find((h) => h.featureId === featureId);
+  const out = new Map<FeatureId, TimeInterval[]>();
+  if (own === undefined) return out;
+  const index = existenceIndexOf(histories, calendar);
+  own.series.entries.forEach((entry, i) => {
+    const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
+    if (self === undefined || !isDirectDomainLeaf(self) || self.parentId === undefined) return;
+    const end = effectiveEnd(own.series.entries, i, calendar);
+    if (end !== null && compare(entry.start, end, calendar) >= 0) return;
+    const missing = subtractIntervals(
+      [{ start: entry.start, end }],
+      aggregateRecordIntervals(index, self.parentId),
+      calendar,
+    );
+    if (missing.length === 0) return;
+    const list = out.get(self.parentId);
+    if (list === undefined) out.set(self.parentId, [...missing]);
+    else list.push(...missing);
+  });
+  return out;
+}
+
 /** 呼び手が選んだ区間を切り、持ち主が残らない系列は落とす。 */
 export function cutOwnedSeries(
   series: AnchorSeries, id: FeatureId, cuts: readonly TimeInterval[], calendar: Calendar,
@@ -1394,6 +1428,28 @@ function coreEdit(
   // 編集した地物自身の所属も、親が居ない年のために外さない（B191 段階 4）: 開始年を親より前へ
   // 動かしても指したまま最上位と読まれ、歴史の錨は増えない。親が末端地物の年へ入る形は
   // 作り替え（`leaf-parent-settle.ts`）に任せる。
+  // 例外は直轄領だけ: 直轄領は上位領域の集約地物の記録が無い年には存在しないと読まれる
+  // （`hierarchy/existence.ts` の決まり 3）ので、指したままでは最上位と読めず、終わりを
+  // 外して上位領域の終わった後へ延ばしても地図に出てこない（編集が黙って効かない）。
+  // この編集で新たに上位領域の集約記録が無い年へ入った区間だけ、直轄領の印を残したまま
+  // 所属を外して、その年は最上位の直轄領として存在させる（仮決定 30 の形。所属変更で
+  // 離れるときに印が外れる）。編集の前からその状態だった区間は触らない（存在しなかった
+  // 年を後から出現させない）。上位領域が後の年に戻る区間は指したままなので、戻れば
+  // そのまま下位領域に戻る。
+  const absentAfter = directDomainAbsentParentIntervals(base, featureId, calendar);
+  if (absentAfter.size > 0) {
+    const absentBefore = directDomainAbsentParentIntervals(histories, featureId, calendar);
+    for (const [parentId, intervals] of absentAfter) {
+      const newlyAbsent = subtractIntervals(
+        mergeIntervals(intervals, calendar),
+        mergeIntervals(absentBefore.get(parentId) ?? [], calendar),
+        calendar,
+      );
+      if (newlyAbsent.length === 0) continue;
+      base = repointParentWithin(base, [featureId], parentId, undefined, newlyAbsent, calendar);
+      parents.add(parentId);
+    }
+  }
 
   // F の存在が変わったので、F の親（どの年でも）と、F を子の並びに載せている集約地物の
   // 子の並びを、時刻ごとの実際の所属に揃える。
