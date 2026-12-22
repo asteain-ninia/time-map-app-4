@@ -4,7 +4,7 @@
 // 早回しはしない。そのために 1 本のシナリオを 3 段に分ける:
 //
 //   1. 準備 `prepare(page)` … 録画の前。見本のデータを載せる、年を合わせる、のような下ごしらえ。
-//      ここだけは `page.evaluate` や E2E の投入口（`window.__E2E_HARNESS__`）を使ってよい。
+//      ここだけは `page.evaluate` や E2E の投入口（`window.__E2E__`）を使ってよい。
 //   2. 操作 `act(ctx)` … **録画の区間**。マウスとキーの実入力だけで操作する（`ctx.page.mouse`・
 //      `ctx.page.keyboard`・ロケータの `click`/`fill`/`press`、下の `ctx.click`/`ctx.drag`/`ctx.type`）。
 //      `ctx.page` は見張りつきの写しで、`evaluate` の類・ページの差し替え・CDP の口を呼ぶと

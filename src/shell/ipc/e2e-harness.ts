@@ -5,7 +5,7 @@
 // 経路は 3 層を渡る:
 //   main     (shell/main/index.ts)     E2E_TEST=1 のときだけ webPreferences.additionalArguments に旗を積む
 //   preload  (shell/preload/index.ts)  process.argv に旗があるときだけ contextBridge で E2E ブリッジを公開
-//   renderer (ui/e2e/harness.ts)       ブリッジがあるときだけ window.__E2E_HARNESS__ に操作を登録
+//   renderer (ui/e2e/harness.ts)       ブリッジがあるときだけ window.__E2E__ に操作を登録
 // 旗と公開名はここ 1 箇所で決め、両側の単体テスト（e2e-harness.test.ts / preload.test.ts /
 // ui/e2e/harness.test.ts）で固定する — 文字列の偶然一致に頼らない。
 //

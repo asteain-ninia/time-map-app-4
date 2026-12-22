@@ -31,6 +31,7 @@
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
+import { Tooltip } from '../shell/Tooltip';
 import type { SessionStore } from '../state/store';
 import { GRID_TOGGLE_STRINGS } from './strings';
 
@@ -58,13 +59,13 @@ export function GridToggleControl<S>(props: GridToggleControlProps<S>): JSX.Elem
 
   return (
     <div className="grid-toggle" data-testid="grid-toggle-control">
+      <Tooltip text={GRID_TOGGLE_STRINGS.tooltip}>
       <button
         type="button"
         className="grid-toggle__button"
         data-testid="grid-toggle"
         aria-pressed={gridVisible}
         aria-label={GRID_TOGGLE_STRINGS.ariaLabel}
-        title={GRID_TOGGLE_STRINGS.ariaLabel}
         onClick={() => {
           // **セッション限りの上書きだけを書く**（K-6）。保存ファイルには入らないので
           // 未保存の印も立たず、「読むだけ」でも押せる。保存される既定値を変えられるのは
@@ -74,6 +75,7 @@ export function GridToggleControl<S>(props: GridToggleControlProps<S>): JSX.Elem
       >
         {GRID_TOGGLE_STRINGS.label}
       </button>
+      </Tooltip>
     </div>
   );
 }

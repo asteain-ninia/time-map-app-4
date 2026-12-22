@@ -565,6 +565,8 @@ export const DISPLAY_CONTROL_STRINGS = {
   emphasizeLabel: '目立たせる',
   /** Clear-focus action label (教訓 5.2). */
   clearFocusLabel: 'やめる',
+  /** 「やめる」の吹き出し（BH1-18）。何をやめるのかを言う。 */
+  clearFocusHint: 'この地物の上下だけを見るのをやめ、全体の深さの表示に戻します',
   /**
    * 深掘り button placeholder while NOTHING is selected (第6工程 B2). The focus group
    * is ALWAYS rendered at a constant width — controls disable, never disappear — so

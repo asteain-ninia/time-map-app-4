@@ -831,6 +831,21 @@ describe('すぐ前と中身が同じになった歴史の錨を消す（所有�
     return addPoly(withD, 'C', square(5, 5, 10), 1200, 'P');
   }
 
+  it('州が国の全域を覆い直轄領が無いとき、開始年を後ろへ動かしても国は消えず 1 枚の面に戻る（B380）', () => {
+    const drawn = addPoly(country(), 'C', square(0, 0, 40), 1200, 'P');
+    expect(lookAt(drawn, 'P', 1250).directDomains).toEqual([]);
+    const after = startAt(drawn, 'C', 1200, 1300);
+    // 1250 年は、最初から州を 1300 年に描いたのと同じく、国が 1 枚の面で居る。
+    expect(lookAt(after, 'P', 1250).kind).toBe(FEATURE_KIND.Leaf);
+    expect(areaAt(after, 'P', 1250)).toBe(1600);
+    expect(leafAtPoint(after, Y(1250), { lon: 20, lat: 20 })).toBe('P');
+    expect(complaints(after)).toEqual([]);
+    // 戻すと元の記録（州が全域を覆う集約地物）に戻る。
+    const back = startAt(after, 'C', 1300, 1200);
+    expect(lookAt(back, 'P', 1250).children).toEqual(['C']);
+    expect(complaints(back)).toEqual([]);
+  });
+
   it('利用者が国に作った歴史の錨も、州の開始年を後ろへ動かして中身が同じになれば消える', () => {
     const root = createAnchorHere(withTwoProvinces(), 'P', 1250);
     const after = startAt(root, 'C', 1200, 1300);

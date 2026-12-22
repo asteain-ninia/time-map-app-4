@@ -2,7 +2,7 @@
 //
 // これまで E2E は全データを「UI で描いて」用意していて、実ファイルを読み込む spec が 1 本も
 // 無かった (docs/ui-redesign 報告 11 §7-8)。E2E_TEST=1 のときだけ開く投入口
-// (`window.__E2E_HARNESS__.loadProject`, helpers.launchAppWithProject) を通し、メニューの
+// (`window.__E2E__.loadProject`, helpers.launchAppWithProject) を通し、メニューの
 // 「開く」と同じ流れ (未保存ガード → 読込 → 修復判定 → reflect) で実ファイルを載せる。
 //
 // 確かめること (最小限): 地物一覧の件数が実データどおりで、一覧から選ぶとプロパティが出る。

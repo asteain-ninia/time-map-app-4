@@ -10,7 +10,7 @@ import { E2E_HARNESS_BRIDGE_KEY } from '../../shell/ipc/e2e-harness';
 import type { DomainRoot } from '../consistency-context';
 import { StatusMessageStore } from '../shell/status-message';
 import { createSessionStore } from '../state/store';
-import { E2E_HARNESS_GLOBAL, type E2eHarnessActions } from './harness';
+import { E2E_GLOBAL, type E2eHarnessActions } from './harness';
 import { useAppE2eHarness } from './useAppE2eHarness';
 
 afterEach(() => {
@@ -27,7 +27,7 @@ describe('合成データの投入口は状態行を消してから反映する�
     const statusMessages = new StatusMessageStore();
     renderHook(() => useAppE2eHarness(store, statusMessages));
     const actions = (globalThis as Record<string, unknown>)[
-      E2E_HARNESS_GLOBAL
+      E2E_GLOBAL
     ] as E2eHarnessActions;
 
     const loads: readonly (() => void)[] = [

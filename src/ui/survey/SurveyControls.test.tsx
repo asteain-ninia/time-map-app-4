@@ -73,6 +73,10 @@ describe('SurveyControls — 測量モードトグル (補助モード, View で
     expect(toggle).toBeEnabled(); // editable でゲートしない
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
     expect(toggle).toHaveTextContent(SURVEY_STRINGS.modeLabel);
+    // BH1-18: ほかの道具と同じ吹き出しで説明する。
+    const bubble = screen.getByTestId('tooltip-bubble');
+    expect(bubble).toHaveTextContent(SURVEY_STRINGS.modeTooltip);
+    expect(toggle.getAttribute('aria-describedby')).toBe(bubble.id);
 
     fireEvent.click(toggle);
     expect(store.getState().survey.active).toBe(true);

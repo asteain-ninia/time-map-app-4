@@ -2212,23 +2212,23 @@ function brokenLoad(): LoadResponse {
   return { ok: true, path: '/tmp/broken.gimoza', manifest, baseMapImage: new Uint8Array() };
 }
 
-describe('E2E 専用の投入口 window.__E2E_HARNESS__.loadProject（E2E_TEST=1 のときだけ）', () => {
+describe('E2E 専用の投入口 window.__E2E__.loadProject（E2E_TEST=1 のときだけ）', () => {
   type HarnessWindow = {
     timeMapE2E?: { harness: true };
-    __E2E_HARNESS__?: { loadProject?: (p: string) => Promise<string> };
+    __E2E__?: { loadProject?: (p: string) => Promise<string> };
   };
   const win = (): HarnessWindow => globalThis as unknown as HarnessWindow;
 
   afterEach(() => {
     delete win().timeMapE2E;
-    delete win().__E2E_HARNESS__;
+    delete win().__E2E__;
   });
 
   it('preload のブリッジが無ければ（本番ビルド）window に何も生えない', () => {
     render(
       <FileOpsController store={makeStore()} registry={new CommandRegistry()} api={makeApi()} calendar={CAL} />,
     );
-    expect(win().__E2E_HARNESS__).toBeUndefined();
+    expect(win().__E2E__).toBeUndefined();
   });
 
   it('ブリッジがあれば loadProject が生え、D&D と同じ loadDropped → reflect の流れで読み込んで "loaded" を返す', async () => {
@@ -2241,7 +2241,7 @@ describe('E2E 専用の投入口 window.__E2E_HARNESS__.loadProject（E2E_TEST=1
       <FileOpsController store={store} registry={new CommandRegistry()} api={api} calendar={CAL} />,
     );
 
-    const loadProject = win().__E2E_HARNESS__?.loadProject;
+    const loadProject = win().__E2E__?.loadProject;
     expect(typeof loadProject).toBe('function');
     let outcome = '';
     await act(async () => {
@@ -2253,7 +2253,7 @@ describe('E2E 専用の投入口 window.__E2E_HARNESS__.loadProject（E2E_TEST=1
 
     // unmount で登録が外れ、グローバルごと消える（教訓 5.2 全経路で破棄）。
     view.unmount();
-    expect(win().__E2E_HARNESS__).toBeUndefined();
+    expect(win().__E2E__).toBeUndefined();
   });
 
   it('読み込みが成立しなかった（キャンセル相当）ときは "not-loaded" を返し、ドメインは現状維持', async () => {
@@ -2265,7 +2265,7 @@ describe('E2E 専用の投入口 window.__E2E_HARNESS__.loadProject（E2E_TEST=1
 
     let outcome = '';
     await act(async () => {
-      outcome = await win().__E2E_HARNESS__!.loadProject!('/abs/missing.gimoza');
+      outcome = await win().__E2E__!.loadProject!('/abs/missing.gimoza');
     });
     expect(outcome).toBe('not-loaded');
     expect(store.getState().domain).toBe(before);

@@ -1,21 +1,20 @@
-// E2E 専用の操作口（テストハーネス）— renderer 側の登録簿。
+// E2E の観測フックと操作口（テストハーネス）— renderer 側の登録簿（B5）。
 //
-// `window.__E2E__`（地図のマウント側 `ui/map/mount/observation.ts` が生やす **観測**
-// フック: 選択中の地物・描画プリミティブ数など、読むだけの鏡）とは役割が違う。ここは
-// **操作**（実データの読み込みなど、状態を変える入口）の置き場で、
-// `window.__E2E_HARNESS__` に生える。
+// 観測（選択中の地物・描画プリミティブ数など、読むだけの鏡。所有者:
+// `ui/map/mount/observation.ts`）と操作（実データの読み込みなど、状態を変える入口）
+// は、同じ `window.__E2E__` に同居する。以前は観測が `__E2E__`、操作が
+// `__E2E_HARNESS__` と分かれていた。観測側が mount/unmount のたびにオブジェクトごと
+// 差し替え・削除していたため同居できなかったので、どちらもこの登録簿で
+// 「自分のキーだけ登録・解除」する形に寄せた。
 //
-// 別のグローバルにしている理由: `__E2E__` は地図の mount/unmount のたびに観測フック側が
-// オブジェクトごと差し替え・削除する（`createMountObservation` とその `dispose`）。
-// 他の部品がそこへ関数を足しても次の差し替えで消えるので、同居できない。観測フックも
-// この登録簿へ寄せる余地はある（申し送り）。
+// 露出の門番は操作だけに掛かる: preload が E2E ブリッジ（`window.timeMapE2E`、
+// src/shell/ipc/e2e-harness.ts）を公開しているときだけ操作を登録する。ブリッジは
+// main が E2E_TEST=1 のときにしか旗を積まないので、本番では操作は生えない。
+// 観測は従来どおり常設（T-2: 隠し観測は仕様として残す）。本番の露出は寄せる前と
+// 同じ（`__E2E__` に観測だけがあり、操作は無い）。
 //
-// 露出の門番: preload が E2E ブリッジ（`window.timeMapE2E`、src/shell/ipc/e2e-harness.ts）を
-// 公開しているときだけ登録する。ブリッジは main が E2E_TEST=1 のときにしか旗を積まないので、
-// 本番ビルドではこのモジュールを通っても window に何も生えない。
-//
-// 登録簿を部品ごとの直書きにしないのは、複数の部品が同じグローバルへ書くと互いに上書きし
-// 合うから（`__E2E__` と同じ罠）。ここが唯一の書き手で、登録・解除は部品の mount/unmount に
+// 登録簿を部品ごとの直書きにしないのは、複数の部品が同じグローバルへ書くと互いに
+// 上書きし合うから。ここが唯一の書き手で、登録・解除は部品の mount/unmount に
 // 揃える（教訓 5.2 一時的 UI 状態は全経路で破棄する）。
 
 import { readE2eHarnessBridge } from '../../shell/ipc/e2e-harness';
@@ -23,8 +22,8 @@ import type { LeafReport, LeafReportQuery } from './leaf-report';
 import type { ProjectStats } from './project-stats';
 import type { SyntheticNestedOptions } from './synthetic-project';
 
-/** renderer 側のグローバル名（`window.__E2E_HARNESS__`）。 */
-export const E2E_HARNESS_GLOBAL = '__E2E_HARNESS__';
+/** renderer 側のグローバル名（`window.__E2E__`）。観測と操作が同居する。 */
+export const E2E_GLOBAL = '__E2E__';
 
 /**
  * `loadProject` の結果。テストはこれを await して読み込みの完了を待つ。
@@ -97,7 +96,7 @@ export interface E2eHarnessActions {
   readonly getLeafReport: (query: LeafReportQuery) => LeafReport;
 }
 
-type HarnessHost = Partial<Record<typeof E2E_HARNESS_GLOBAL, Partial<E2eHarnessActions>>>;
+type E2eHost = Partial<Record<typeof E2E_GLOBAL, Record<string, unknown>>>;
 
 /** preload の E2E ブリッジがある（= E2E_TEST=1 で起動した）か。 */
 export function isE2eHarnessEnabled(host: object): boolean {
@@ -105,9 +104,34 @@ export function isE2eHarnessEnabled(host: object): boolean {
 }
 
 /**
+ * 観測の口を 1 つ登録し、解除関数を返す（門番なし。観測は常設）。
+ * 解除は「自分が登録した関数がまだ載っているとき」だけ外す — 別の登録に
+ * 置き換わっていれば触らない。古いマウントの後始末が新しいマウントの観測や
+ * 同居する操作を消すことはない。最後の口が外れたらグローバルごと消す。
+ */
+export function registerE2eObservation(
+  host: object,
+  name: string,
+  fn: unknown,
+): () => void {
+  const h = host as E2eHost;
+  h[E2E_GLOBAL] = { ...(h[E2E_GLOBAL] ?? {}), [name]: fn };
+  return () => {
+    const live = h[E2E_GLOBAL];
+    if (live === undefined || live[name] !== fn) return;
+    const rest: Record<string, unknown> = { ...live };
+    delete rest[name];
+    if (Object.keys(rest).length === 0) {
+      delete h[E2E_GLOBAL];
+    } else {
+      h[E2E_GLOBAL] = rest;
+    }
+  };
+}
+
+/**
  * 操作を 1 つ登録し、解除関数を返す。ブリッジが無ければ何もしない（解除も no-op）。
- * 解除は「自分が登録した関数がまだ載っているとき」だけ外す — 別の登録に置き換わっていれば
- * 触らない。最後の操作が外れたらグローバルごと消す（本番と同じ「何も無い」状態へ戻す）。
+ * 置き場は観測と同じ `window.__E2E__` で、解除の規則も観測と同じ。
  */
 export function registerE2eHarnessAction<K extends keyof E2eHarnessActions>(
   host: object,
@@ -115,17 +139,5 @@ export function registerE2eHarnessAction<K extends keyof E2eHarnessActions>(
   action: E2eHarnessActions[K],
 ): () => void {
   if (!isE2eHarnessEnabled(host)) return () => undefined;
-  const h = host as HarnessHost;
-  h[E2E_HARNESS_GLOBAL] = { ...(h[E2E_HARNESS_GLOBAL] ?? {}), [name]: action };
-  return () => {
-    const live = h[E2E_HARNESS_GLOBAL];
-    if (live === undefined || live[name] !== action) return;
-    const rest: Partial<E2eHarnessActions> = { ...live };
-    delete rest[name];
-    if (Object.keys(rest).length === 0) {
-      delete h[E2E_HARNESS_GLOBAL];
-    } else {
-      h[E2E_HARNESS_GLOBAL] = rest;
-    }
-  };
+  return registerE2eObservation(host, name, action);
 }

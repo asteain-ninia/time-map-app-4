@@ -15,12 +15,12 @@
 //   （実装計画 8B の中身 3）。確定にかかった時間はログに出す（進捗の実測に使う）。
 //   手直しで、結果を **表示と独立に** ドメインの値で見るようにした（GPT 審査の重 2）:
 //   元の地物の id・名前・色・種別・錨列、新しい片の数と名前、全片の面積の合計と重なり、
-//   Ctrl+Z 1 回で元に戻ること。読み口は `__E2E_HARNESS__.getLeafReport`（helpers の leafReport）。
+//   Ctrl+Z 1 回で元に戻ること。読み口は `__E2E__.getLeafReport`（helpers の leafReport）。
 //   ③ 穴のある湾（トランツィ湾）の西の腕だけを横切る線 → 2 片で、東の腕は切られない。
 //
 // 実データの置き場: 環境変数 DERLE_TMAP_DIR（無ければリポジトリ直下の derle-import/）。
 // ファイルが無ければ飛ばす。⚠️ 正準ファイルは開かない ―― 一時ディレクトリへ複写して、
-// 投入口（`__E2E_HARNESS__.loadProject`。`launchAppWithProject` が呼ぶ）で開く。
+// 投入口（`__E2E__.loadProject`。`launchAppWithProject` が呼ぶ）で開く。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
