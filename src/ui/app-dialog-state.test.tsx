@@ -151,7 +151,10 @@ describe('B420: 線情報の頂点を引く', () => {
 
     await app.drag([0, 0], [6, -4]);
     const after = app.store.getState().domain;
-    expect(verticesAt(after, currentTime).byId.get(asVertexId('line-0'))?.coordinate).toEqual({ lon: 6, lat: -4 });
+    // 動かした頂点は新しい番号になる（頂点不変化）ので、番号ではなく線の位置で引く。
+    const movedLine = featureByIdAt(after, currentTime, fid('line'));
+    if (movedLine?.kind !== 'line') throw Error('線がない');
+    expect(verticesAt(after, currentTime).byId.get(movedLine.vertexIds[0]!)?.coordinate).toEqual({ lon: 6, lat: -4 });
     await app.key('z', { ctrlKey: true });
     expect(app.store.getState().domain).toBe(before);
   });

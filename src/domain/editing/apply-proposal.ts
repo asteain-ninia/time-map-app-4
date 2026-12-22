@@ -330,7 +330,7 @@ export function applyEditProposal(
       movedVertices,
       anchorTime,
       calendar,
-      { extendAlongMovedEdges: true },
+      { extendAlongMovedEdges: true, marks: root.snapMarks },
     );
   }
   // 境の途中で一直線に並ぶ頂点は、現在と後の年にその頂点を引く隣の面情報からも消す（問 22）。

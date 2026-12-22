@@ -42,6 +42,7 @@ import { liesMidEdge } from '../domain/knife/split-geometry';
 import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
+import { vertexNameAliases } from '../domain/snap-mark';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 
 // --- U06 difference write-back (applyResolution) ----------------------------
@@ -138,12 +139,21 @@ function sourceForGapRetrim(
   if (sourceAt.kind !== 'present') return undefined;
   const liveVertices = verticesAt(work, time);
   const adjustIds = new Set(referencedVertexIds(adjust));
-  const lostCorner = [...adjustIds].some((id) => {
-    const track = cutCorners.get(id);
-    if (track === undefined || priorityIds.has(id) || compareTime(track.time, time, calendar) >= 0) return false;
-    if (!priorityIds.has(track.middle) || !adjustIds.has(track.middle)) return false;
+  // 角も辺の途中の頂点も、後の年で新しい番号へ付け替わっていることがある（頂点を動かした確定）。
+  // 番号そのもので引くと、付け替えに付いて行った面同士でも「共有を失った」と読めず、隙間が残る。
+  // 同じ角の呼び名の組（書き置き）で引く。
+  const lostCorner = [...cutCorners].some(([corner, track]) => {
+    const cornerNames = vertexNameAliases(original.snapMarks, corner);
+    if ([...cornerNames].some((id) => priorityIds.has(id))) return false;
+    if (![...cornerNames].some((id) => adjustIds.has(id))) return false;
+    if (compareTime(track.time, time, calendar) >= 0) return false;
+    const middleNames = vertexNameAliases(original.snapMarks, track.middle);
+    if (![...middleNames].some((id) => priorityIds.has(id))) return false;
+    if (![...middleNames].some((id) => adjustIds.has(id))) return false;
     const beforeMiddle = getVertex(verticesAt(original, track.time), track.middle);
-    const nowMiddle = getVertex(liveVertices, track.middle);
+    const nowMiddle = [...middleNames]
+      .map((id) => getVertex(liveVertices, id))
+      .find((v) => v !== undefined);
     if (beforeMiddle === undefined || nowMiddle === undefined || samePointAcrossSeam(beforeMiddle.coordinate, nowMiddle.coordinate)) return false;
     const originAt = resolveAt(rawSeries, track.time, calendar);
     return originAt.kind === 'present' && originAt.entry.anchor.id === sourceAt.entry.anchor.id;
@@ -749,6 +759,50 @@ function snapWeldedCorners(
   return work;
 }
 
+
+/**
+ * 面の土地の形と外接矩形の覚え（B454）。競合が多いと `shareTrimmedCorners` が解決ごとに
+ * 全面の形を引き直し、試し引き算も同じ組で繰り返す。地物の記録と、引く頂点の体が
+ * 同じ物（同一性）なら形は同じなので、地物を鍵に覚える。体が1つでも替われば引き直す。
+ * 試し引き算の結果も、引く形と引かれる形の組（同一性）で覚える。どちらも純粋な
+ * 計算の覚えで、答えは変わらない。
+ */
+interface ShapeBox { readonly minLon:number; readonly maxLon:number; readonly minLat:number; readonly maxLat:number }
+const shapeBoxCache=new WeakMap<LeafFeature,{bodies:readonly (Vertex|undefined)[];shape:GeoMultiPolygon|undefined;box:ShapeBox|undefined}>();
+function shapeAndBoxOf(feature:LeafFeature,store:VertexStore):{shape:GeoMultiPolygon|undefined;box:ShapeBox|undefined}{
+  const bodies=referencedVertexIds(feature).map(id=>getVertex(store,id));
+  const hit=shapeBoxCache.get(feature);
+  if(hit!==undefined&&hit.bodies.length===bodies.length&&hit.bodies.every((b,i)=>b===bodies[i])){
+    return hit;
+  }
+  const shape=resolveLeafShape(feature.shape,store);
+  let box:ShapeBox|undefined;
+  if(shape!==undefined){
+    // 経度の継ぎ目をまたぐ面で外接矩形が地球規模にならないよう、連続の枠へ揃えて測る。
+    const aligned=alignMultiPolygon(shape,referenceLonForMultiPolygon(shape));
+    let minLon=Infinity,maxLon=-Infinity,minLat=Infinity,maxLat=-Infinity;
+    for(const poly of aligned)for(const ring of poly)for(const point of ring){
+      minLon=Math.min(minLon,point.lon);maxLon=Math.max(maxLon,point.lon);
+      minLat=Math.min(minLat,point.lat);maxLat=Math.max(maxLat,point.lat);
+    }
+    box={minLon,maxLon,minLat,maxLat};
+  }
+  const entry={bodies,shape,box};
+  shapeBoxCache.set(feature,entry);
+  return entry;
+}
+const subtractTrialCache=new WeakMap<GeoMultiPolygon,WeakMap<GeoMultiPolygon,boolean>>();
+function subtractTrialOk(subject:GeoMultiPolygon,clip:GeoMultiPolygon):boolean{
+  let byClip=subtractTrialCache.get(subject);
+  if(byClip===undefined){byClip=new WeakMap();subtractTrialCache.set(subject,byClip);}
+  let ok=byClip.get(clip);
+  if(ok===undefined){
+    ok=subtractAcrossSeam(subject,clip,[]).kind!=='rejected';
+    byClip.set(clip,ok);
+  }
+  return ok;
+}
+
 /**
  * 削りで生まれた共通の境の途中の角を共有する（B198 のウ・エ）。候補は2経路ある。
  * 削る前からあった角は、削った面の隣の頂点まで優先した面の辺に沿い、その区間が削る前の
@@ -857,81 +911,58 @@ function shareTrimmedCorners(
   // 速さを採る判断）。相手の形と優先した面の土地は共有の間変わらない（入れるのは辺の途中の
   // 角だけ）ので、重なっているかどうかと入れる前の試行は候補の間で使い回す。受け入れた
   // 候補の「入れた後」の試行結果が、次の候補の「入れる前」になる。
-  const bboxOf=(shape:GeoMultiPolygon)=>{
-    // 経度の継ぎ目をまたぐ面で外接矩形が地球規模にならないよう、連続の枠へ揃えて測る。
-    const aligned=alignMultiPolygon(shape,referenceLonForMultiPolygon(shape));
-    let minLon=Infinity,maxLon=-Infinity,minLat=Infinity,maxLat=-Infinity;
-    for(const poly of aligned)for(const ring of poly)for(const p of ring){
-      minLon=Math.min(minLon,p.lon);maxLon=Math.max(maxLon,p.lon);
-      minLat=Math.min(minLat,p.lat);maxLat=Math.max(maxLat,p.lat);
-    }
-    return {minLon,maxLon,minLat,maxLat};
-  };
-  let others: {id:FeatureId;shape:GeoMultiPolygon;box:ReturnType<typeof bboxOf>}[]|undefined;
-  const overlapCache=new Map<string,boolean>();
-  const trialCache=new Map<string,boolean>();
-  let pendingCache=new Map<string,boolean>();
+  let others: {id:FeatureId;shape:GeoMultiPolygon;box:ShapeBox}[]|undefined;
+  // 優先した面と実際に重なっている面の集合。角を入れる前後で優先した面の土地は
+  // 変わらない（辺の途中の角が増えるだけ）ので、最初の候補で1回だけ、近くの面を
+  // まとめて調べる。面ごとに調べると、そのたびに優先した面の写しと索引を作り直す。
+  let overlappingIds: ReadonlySet<FeatureId>|undefined;
   const breaksDifference=(before:DomainRoot,after:DomainRoot):boolean=>{
     const shapeOf=(root:DomainRoot,id:FeatureId)=>{
       const feature=featureByIdAt(root,time,id);
-      return feature?.kind==='leaf'?resolveLeafShape(feature.shape,verticesAt(root,time)):undefined;
+      return feature?.kind==='leaf'?shapeAndBoxOf(feature,verticesAt(root,time)):undefined;
     };
-    const priorityBefore=shapeOf(before,priorityId);
-    const priorityAfter=shapeOf(after,priorityId);
-    if(priorityBefore===undefined||priorityAfter===undefined)return false;
+    const priorityBeforeEntry=shapeOf(before,priorityId);
+    const priorityAfterEntry=shapeOf(after,priorityId);
+    const priorityBefore=priorityBeforeEntry?.shape;
+    const priorityAfter=priorityAfterEntry?.shape;
+    const box=priorityAfterEntry?.box;
+    if(priorityBefore===undefined||priorityAfter===undefined||box===undefined)return false;
     if(others===undefined){
       const store=verticesAt(after,time);
       others=[];
       for(const other of featuresAt(after,time)){
         if(other.kind!=='leaf'||other.id===priorityId)continue;
-        const shape=resolveLeafShape(other.shape,store);
-        if(shape!==undefined)others.push({id:other.id,shape,box:bboxOf(shape)});
+        const {shape,box:otherBox}=shapeAndBoxOf(other,store);
+        if(shape!==undefined&&otherBox!==undefined)others.push({id:other.id,shape,box:otherBox});
       }
     }
-    pendingCache=new Map();
-    const box=bboxOf(priorityAfter);
-    for(const other of others){
-      const near=[-360,0,360].some(shift=>
+    if(overlappingIds===undefined){
+      const nearOthers=others.filter(other=>[-360,0,360].some(shift=>
         other.box.minLon+shift<=box.maxLon&&box.minLon<=other.box.maxLon+shift
-        &&other.box.minLat<=box.maxLat&&box.minLat<=other.box.maxLat);
-      if(!near)continue;
+        &&other.box.minLat<=box.maxLat&&box.minLat<=other.box.maxLat));
+      overlappingIds=new Set(detectTerminalOverlaps(
+        [{id:priorityId,shape:priorityAfter},...nearOthers.map(other=>({id:other.id,shape:other.shape}))],
+        {onlyInvolving:new Set([priorityId])},
+      ).map(pair=>pair.a===priorityId?pair.b:pair.a));
+    }
+    for(const other of others){
+      if(!overlappingIds.has(other.id))continue;
       // 優先した面と実際に重なっていない面は試さない（B454）。削る面自身も、削った後は
       // 重なっていないのでここで外れる。共有こそがその組の重なりを消す操作で、試行が
       // 断るからと見送ると重なりが残り、収束のやり直しの削りで本当に断られる
       // （材料E: 3枚目だけ先にある方を優先する形）。重なっている第三の面との試行
       // （材料Fの保護）は残る。
-      const overlapKey=String(other.id);
-      let overlapping=overlapCache.get(overlapKey);
-      if(overlapping===undefined){
-        overlapping=detectTerminalOverlaps([
-          {id:other.id,shape:other.shape},
-          {id:priorityId,shape:priorityAfter},
-        ]).length>0;
-        overlapCache.set(overlapKey,overlapping);
-      }
-      if(!overlapping)continue;
       // 試すのは「ほかの面から優先した面を引く」向きだけにする（先読み審査の
       // 範囲8c・止める指摘1）。逆向き（優先した面からほかの面を引く）は、この
       // 解決では使わない引き算なのに、それが計算できないだけで角の共有を
       // 見送ると、辺を共有する2面と新しい三角の間で競合解決が繰り返し出て
       // 確定しなくなる。第三の面との試行（材料Fの保護）はこの向きで保たれる。
-      const key=String(other.id);
-      let beforeOk=trialCache.get(key);
-      if(beforeOk===undefined){
-        beforeOk=subtractAcrossSeam(other.shape,priorityBefore,[]).kind!=='rejected';
-        trialCache.set(key,beforeOk);
-      }
-      if(!beforeOk)continue;
-      const afterOk=subtractAcrossSeam(other.shape,priorityAfter,[]).kind!=='rejected';
-      pendingCache.set(key,afterOk);
-      if(!afterOk)return true;
+      // 入れる前の試行は形の組で覚えるので、受け入れた候補の「入れた後」が
+      // 次の候補の「入れる前」としてそのまま当たる。
+      if(!subtractTrialOk(other.shape,priorityBefore))continue;
+      if(!subtractTrialOk(other.shape,priorityAfter))return true;
     }
     return false;
-  };
-  // 共有を受け入れたら、「入れた後」の試行結果を次の候補の「入れる前」にする。
-  const acceptTrialCache=():void=>{
-    for(const [key,ok] of pendingCache)trialCache.set(key,ok);
-    pendingCache=new Map();
   };
   for(;;) {
     const features=featuresAt(work,time);
@@ -964,14 +995,13 @@ function shareTrimmedCorners(
     if(found===undefined)return work;
     const edge={startVertexId:found.start,endVertexId:found.end};
     if(found.vertices.length>1){
-      const together=tryInsertAreaVerticesTogether(work.histories,edge,found.vertices,time,calendar);
+      const together=tryInsertAreaVerticesTogether(work.histories,edge,found.vertices,time,calendar,work.snapMarks);
       if(together!==undefined){
         const proposed={...work,histories:together};
         const inserted=featureByIdAt(proposed,time,priorityId);
         const ids=new Set(inserted===undefined?[]:referencedVertexIds(inserted));
         if(found.vertices.every(vertex=>ids.has(vertex.id))&&!breaksTrimmedRings(work,proposed)&&!breaksDifference(work,proposed)){
           work=proposed;
-          acceptTrialCache();
           for(const v of found.vertices)tried.add(v.id);
           continue;
         }
@@ -979,11 +1009,10 @@ function shareTrimmedCorners(
     }
     const vertex=found.vertices[0]!;
     tried.add(vertex.id);
-    const histories=insertVertexIntoAreaEdge(work.histories,edge,vertex,time,calendar);
+    const histories=insertVertexIntoAreaEdge(work.histories,edge,vertex,time,calendar,work.snapMarks);
     const proposed={...work,histories};
     if(breaksTrimmedRings(work,proposed)||breaksDifference(work,proposed))continue;
     work=proposed;
-    acceptTrialCache();
   }
 }
 

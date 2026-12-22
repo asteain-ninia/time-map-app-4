@@ -41,6 +41,36 @@ export interface SnapMark {
   readonly trackedBefore?: TimePoint | null;
 }
 
+/**
+ * 同じ角の呼び名の変更（`trackedBefore: null` の書き置き）でつながる id の全部（`id` 自身を含む）。
+ * 頂点を動かして新しい番号へ付け替えた角は、年によって旧番号でも新しい番号でも引かれる。
+ * 辺の両端を番号で突き合わせる所（辺に足した頂点・分割の切り口をほかの年の錨へ入れる所）は、
+ * 両端をこの組で探さないと、付け替えの後の年の辺を見つけられず、操作の順で記録が変わる。
+ * 別の頂点への吸着（`trackedBefore` 省略）は同じ角ではないので数えない。純粋。
+ */
+export function vertexNameAliases(
+  marks: readonly SnapMark[] | undefined,
+  id: VertexId,
+): ReadonlySet<VertexId> {
+  const aliases = new Set<VertexId>([id]);
+  if (marks === undefined) return aliases;
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const mark of marks) {
+      if (mark.trackedBefore !== null) continue;
+      if (aliases.has(mark.from) && !aliases.has(mark.to)) {
+        aliases.add(mark.to);
+        grew = true;
+      } else if (aliases.has(mark.to) && !aliases.has(mark.from)) {
+        aliases.add(mark.from);
+        grew = true;
+      }
+    }
+  }
+  return aliases;
+}
+
 /** 2 つの書き置きが同じか（同じ年に、同じ頂点を同じ頂点へ、同じ範囲で）。列に同じ書き置きを 2 つ置かないための判定。純粋。 */
 export function sameSnapMark(a: SnapMark, b: SnapMark, calendar: Calendar): boolean {
   if (a.from !== b.from || a.to !== b.to || compareTime(a.at, b.at, calendar) !== 0) return false;

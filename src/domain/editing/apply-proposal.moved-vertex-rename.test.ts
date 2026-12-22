@@ -26,6 +26,13 @@ import { createAnchor } from '../anchor';
 import type { AddSnapshot } from '../add/proposal';
 import type { DomainProject } from '../persistence/serialize';
 import { checkVertexCoordinateInvariant } from '../vertex-coordinate-invariant';
+import { applySplitProposal } from './apply-carve-proposal';
+import { createCoordinate } from '../coordinate';
+import { createOpenKnifeLine } from '../knife/knife-line';
+import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
+import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
+import { freshIdPorts } from '../knife/fixtures';
+import { createGeoParams } from '../geo/geo-params';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -340,5 +347,95 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     expect(cited(snapped, 'f-x', 1000)).toContain('c2@30,20');
     expect(cited(snapped, 'f-x', 2000)).toContain('c@10,10');
     expect(cited(snapped, 'f-x', 2500)).toContain('c2@30,20');
+  });
+
+  // 辺の両端の番号突き合わせ: 後の年で端が新しい番号になっている辺も、同じ辺として
+  // 見つけなければならない。見つけないと、前の年で辺に足した頂点・分割の切り口が
+  // 後の年の記録から消え、操作の順で記録が変わる（付け替え前は同じ番号だったので入っていた）。
+  it('共有の辺へ頂点を足す: 3000年に角を引っ込めてから1500年に共有の辺へ頂点を足すと、3000年の両面にもその頂点が居る', () => {
+    const insertM = (root: DomainProject): DomainProject => {
+      const base = featureAt(root, 'f-a', 1500);
+      const feature = createLeafFeature(
+        base.id,
+        base.attributes,
+        base.color,
+        createShape([
+          createTerritoryRing(
+            asRingId('r-f-a'),
+            ['a0', 'a1', 'm', 'c', 'a3'].map((x) => asVertexId(x)),
+          ),
+        ]),
+      );
+      const snapshot: FeatureSnapshot = {
+        feature,
+        vertices: [createVertex(asVertexId('m'), { lon: 30, lat: 15 })],
+        edgeInsert: {
+          startVertexId: asVertexId('a1'),
+          endVertexId: asVertexId('c'),
+          vertexId: asVertexId('m'),
+        },
+      };
+      return applyEditProposal(
+        root,
+        createEditProposal(asFeatureId('f-a'), timePointYear(1500), snapshot),
+        calendar,
+      );
+    };
+    const forward = insertM(moveCorner(world()));
+    const reverse = moveCorner(insertM(world()));
+    for (const id of ['f-a', 'f-b']) {
+      expect(cited(forward, id, 1500)).toEqual(cited(reverse, id, 1500));
+      expect(cited(forward, id, 3000)).toEqual(cited(reverse, id, 3000));
+      expect(cited(forward, id, 3000)).toContain('m@30,15');
+    }
+    expect(checkVertexCoordinateInvariant(forward.histories).divergences).toEqual([]);
+  });
+
+  it('分割: 3000年に面を丸ごと動かしてから1500年に分割すると、切り口が3000年の隣の辺にも入る', () => {
+    // a を丸ごと北へ 4 度動かす（共有の辺 a1–c の線 x=30 は変わらず、両端だけ新しい番号になる）。
+    const movedWhole = ((): DomainProject => {
+      const root = world();
+      const snap = snapshotAt(root, 'f-a', 3000);
+      const feat = featureAt(root, 'f-a', 3000);
+      const renames = new Map(
+        referencedVertexIds(feat).map((vid) => [vid, asVertexId(`${String(vid)}m`)] as const),
+      );
+      const vertices = [...renames].map(([from, to]) => {
+        const coord = getVertex(snap.vertices, from)!.coordinate;
+        return createVertex(to, { lon: coord.lon, lat: coord.lat + 4 });
+      });
+      const snapshot: FeatureSnapshot = { feature: feat, vertices, movedVertexRenames: renames };
+      return applyEditProposal(
+        root,
+        createEditProposal(asFeatureId('f-a'), timePointYear(3000), snapshot),
+        calendar,
+      );
+    })();
+    const snap = snapshotAt(movedWhole, 'f-a', 1500);
+    const feat = featureAt(movedWhole, 'f-a', 1500);
+    const result = executeSplit(
+      feat,
+      snap.vertices,
+      createOpenKnifeLine([createCoordinate(-1, 15), createCoordinate(31, 15)]),
+    );
+    if (result === undefined) throw new Error('分けられない線');
+    const proposal = assembleSplitProposal({
+      target: feat,
+      store: snap.vertices.byId,
+      result,
+      choice: createInheritanceChoiceAt(largestPieceIndex(result, createGeoParams(40075, 0))),
+      nonInherited: { attributes: createBasicAttributes('new', 1500, 9999), color },
+      ids: freshIdPorts(),
+      reusable: createVertexReuseCheck(movedWhole.histories, timePointYear(1500), calendar),
+    });
+    const split = applySplitProposal(movedWhole, toEditProposal(proposal, timePointYear(1500)), calendar);
+    // 1500 年に隣 b の辺へ入った切り口（30,15）の id。
+    const cut = cited(split, 'f-b', 1500).find((x) => x.endsWith('@30,15'));
+    expect(cut).toBeDefined();
+    // 3000 年の b の辺は a1m–cm。切り口はその辺の途中にも入っていなければならない
+    // （先に分割してから面を動かした順では、切り口は辺と一緒に残る）。
+    expect(cited(split, 'f-b', 3000)).toContain(cut);
+    expect(cited(split, 'f-a', 3000)).toContain(cut);
+    expect(checkVertexCoordinateInvariant(split.histories).divergences).toEqual([]);
   });
 });

@@ -47,7 +47,7 @@ import {
 import { repointThroughRemap } from './vertex-repoint';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { snapshotBreaksRingHierarchy } from './edge-insert-guards';
-import { renameInSnapMarks, type SnapMark } from '../snap-mark';
+import { renameInSnapMarks, vertexNameAliases, type SnapMark } from '../snap-mark';
 import { collectRawIds } from '../promotion/materialize-over-time';
 import { findHistoryContainingIn } from './containing-history';
 import { featurePresence, insideAny } from '../affiliation/interval-edit';
@@ -164,6 +164,7 @@ function applyCarve(
     vertices,
     anchorTime,
     calendar,
+    root.snapMarks,
   );
 
   // 0b. **新しくできた地物も引く角の付け替えを、同じ座標でその角を引く全部の年の歴史の錨へ、錨を挿さずに入れる**（B368 の
@@ -284,7 +285,7 @@ function applyCarve(
 
   // 4. 手順 0 で入れなかった辺（`atAnchorOnly`）の切り口を、T の時点で効いている隣の錨へ入れる（今までの書き方。
   // 隣の T を覆う錨が T より前から効いていれば、T に錨が立つ）。
-  histories = insertSeamsAtAnchor(histories, atAnchorOnly, snapshot, anchorTime, calendar);
+  histories = insertSeamsAtAnchor(histories, atAnchorOnly, snapshot, anchorTime, calendar, root.snapMarks);
 
   // 5. **手順 3 の付け替えと手順 4 の切り口を、T より後ろの錨へも引き継ぐ**（統合 8A〜8D の継ぎ目の検証 2-3）。上の 3・4 は
   // T の時点で効いている錨しか触らないので、隣が分けた年より後ろに錨を持つと、そこで共有が切れる。区切りを置かず、隣と
@@ -298,6 +299,7 @@ function applyCarve(
     vertices,
     anchorTime,
     calendar,
+    root.snapMarks,
   );
 
   // 6. 手順 0b で揃えた、吸着したことの記録を載せる。
@@ -492,6 +494,7 @@ function carrySplitIntoLaterAnchors(
   splitVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
+  marks: readonly SnapMark[] | undefined,
 ): FeatureHistory[] {
   const newBodies = new Map<VertexId, Vertex>(splitVertices.map((v) => [v.id, v]));
   const inheritorId = snapshot.inheritorFeatureId;
@@ -506,7 +509,7 @@ function carrySplitIntoLaterAnchors(
   const excludedIds = new Set<FeatureId>([inheritorId, ...snapshot.newFeatures.map((f) => f.id)]);
   const seamEdges = atAnchorOnly.map((group) => ({
     group,
-    edge: cutEdgeOf(group, snapshot.vertexRemap),
+    edge: cutEdgeOf(group, snapshot.vertexRemap, marks),
     seamIds: new Set(group.seams.map((s) => s.vertex.id)) as ReadonlySet<VertexId>,
   }));
   // 頂点表にこのどれかが無い錨は、付け替えも切り口も起きない（写しの頂点表は引く id を全部持つ。§5.31）。
@@ -732,12 +735,13 @@ function insertSharedEdgeCutsOverTime(
   splitVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
+  marks: readonly SnapMark[] | undefined,
 ): { readonly histories: readonly FeatureHistory[]; readonly atAnchorOnly: readonly SharedEdgeCutGroup[] } {
   if (snapshot.sharedEdgeCuts.length === 0) return { histories, atAnchorOnly: [] };
   let result = histories;
   const atAnchorOnly: SharedEdgeCutGroup[] = [];
   for (const group of groupSharedEdgeCuts(snapshot.sharedEdgeCuts, splitVertices)) {
-    const edge = cutEdgeOf(group, snapshot.vertexRemap);
+    const edge = cutEdgeOf(group, snapshot.vertexRemap, marks);
     const seamIds = new Set(group.seams.map((s) => s.vertex.id));
     if (!edgeHeldByAnother(result, group.featureId, edge, seamIds)) continue;
     const inserted = insertCollinearVertex(
@@ -783,10 +787,11 @@ function insertSeamsAtAnchor(
   snapshot: CarveSnapshot,
   anchorTime: TimePoint,
   calendar: Calendar,
+  marks: readonly SnapMark[] | undefined,
 ): FeatureHistory[] {
   let result: readonly FeatureHistory[] = histories;
   for (const group of groups) {
-    const edge = cutEdgeOf(group, snapshot.vertexRemap);
+    const edge = cutEdgeOf(group, snapshot.vertexRemap, marks);
     result = result.map((history) => {
       const candidate = insertSeamsIntoNeighbour(
         history,
@@ -912,11 +917,22 @@ function groupSharedEdgeCuts(
     .filter((g): g is SharedEdgeCutGroup & { seams: SeamInsertion[] } => g !== undefined);
 }
 
-/** The original id plus its remap image (so a matcher catches both pre/post repoint). */
-function endpointVariants(id: VertexId, remap: VertexRemap): ReadonlySet<VertexId> {
-  const set = new Set<VertexId>([id]);
+/**
+ * The original id plus its remap image (so a matcher catches both pre/post repoint), and every
+ * name the same corner has carried through moved-vertex renames (snap marks with
+ * `trackedBefore: null`): a later anchor may cite the cut edge's ends under their new ids, and
+ * matching only the split-time ids would leave the cut out of that anchor.
+ */
+function endpointVariants(
+  id: VertexId,
+  remap: VertexRemap,
+  marks: readonly SnapMark[] | undefined,
+): ReadonlySet<VertexId> {
+  const set = new Set<VertexId>(vertexNameAliases(marks, id));
   const mapped = remap.get(id);
-  if (mapped !== undefined) set.add(mapped);
+  if (mapped !== undefined) {
+    for (const alias of vertexNameAliases(marks, mapped)) set.add(alias);
+  }
   return set;
 }
 
@@ -924,10 +940,14 @@ function endpointVariants(id: VertexId, remap: VertexRemap): ReadonlySet<VertexI
  * 切り口の組が乗る辺。両端は、元の id と付け替えた後の id の組で渡す（同じ座標の別 id を 1 つへ畳む付け替えでは、隣が
  * 付け替えた後の id で辺を引いている）。
  */
-function cutEdgeOf(group: SharedEdgeCutGroup, remap: VertexRemap): CollinearEdge {
+function cutEdgeOf(
+  group: SharedEdgeCutGroup,
+  remap: VertexRemap,
+  marks: readonly SnapMark[] | undefined,
+): CollinearEdge {
   return {
-    a: endpointVariants(group.edgeStartVertexId, remap),
-    b: endpointVariants(group.edgeEndVertexId, remap),
+    a: endpointVariants(group.edgeStartVertexId, remap, marks),
+    b: endpointVariants(group.edgeEndVertexId, remap, marks),
   };
 }
 
