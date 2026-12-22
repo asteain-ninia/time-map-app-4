@@ -22,9 +22,9 @@ import {
   type AggregateFeature,
   type LeafFeature,
 } from '../feature';
-import { isOk, type GeoMultiPolygon } from '../geometry/index';
+import { type GeoMultiPolygon } from '../geometry/index';
 import type { Forest } from '../hierarchy/forest';
-import { resolveFeatureArea, resolveLeafShape, unionPairAcrossSeam } from '../hierarchy/resolve-shape';
+import { resolveFeatureArea, resolveLeafShape } from '../hierarchy/resolve-shape';
 import {
   asFeatureId,
   asRingId,
@@ -33,14 +33,15 @@ import {
   type RingId,
   type VertexId,
 } from '../ids';
-import type { Vertex, VertexStore } from '../vertex';
+import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import {
   buildDirectDomainShape,
   builtDirectDomainShapeKey,
   collectLeafShapeVertices,
   directDomainName,
 } from './direct-domain';
-import { shapeKeepsArea, subtractAcrossSeam } from './subtract-across-seam';
+import { sameLandAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from './subtract-across-seam';
+import { periodicUnion } from './periodic-union';
 
 // ---------------------------------------------------------------------------
 // 直轄領生成コア (FR-37) — 所属変更の編集案と年ごとの作り替えの単一真実源 (教訓 5.29)
@@ -147,7 +148,8 @@ export function buildDirectDomainForLeaf(
   );
   if (built === undefined) return { kind: 'unresolved', stage: 'build' };
   // **保存して読み直した形の面積を検算する**（所属変更には面積の守りがここしか無い）。
-  if (!shapeKeepsArea(built.shape, built.vertices, subtracted.area)) {
+  const recorded = resolveLeafShape(built.shape, createVertexStore(built.vertices));
+  if (!shapeKeepsArea(built.shape, built.vertices, subtracted.area) || recorded === undefined || !sameLandAcrossSeam(recorded, subtracted.shape)) {
     return { kind: 'unresolved', stage: 'area-mismatch' };
   }
 
@@ -264,27 +266,18 @@ export function promoteFeature(
 // 下位領域の和 (片落とし禁止 教訓 5.1; 派生形状の単一解決判定 教訓 5.29)
 // ---------------------------------------------------------------------------
 
-/**
- * 獲得下位領域それぞれの派生形状 (U08 単一解決) を U06 union で全片合成する。和の 1 回分（継ぎ目の整列と長い辺の刻み）は、
- * 集約地物の派生の形と同じ 1 本（`unionPairAcrossSeam`）。
- *
- * 組み方は、それまでの和へ 1 つずつ足す形のまま（派生の形は 2 つずつ組にする）。下位領域が 1 つでも空の面との和に通る
- * ので、量子化と不変条件の検査を通らない形を「元形状 − 下位領域の和」（直轄領の記録になる）の元にしない。組み方を
- * 2 つずつに替えると、下位領域どうしの辺が交わる記録や、境が斜めで幅の広い記録で、直轄領の記録が変わりうる（頂点の
- * 座標が格子 1 目盛り違う・外周が引く頂点が違う・作るか断るかが違う。`docs/現状.md` の B260）。
- */
+/** 下位領域を1つの経度の枠に置き、U06で一度に和を取る（B260）。一周の窓で切った形は引く計算のためだけに用いる。 */
 function unionChildAreas(
   forest: Forest,
   store: VertexStore,
   childIds: readonly FeatureId[],
 ): GeoMultiPolygon | undefined {
-  let acc: GeoMultiPolygon = [];
+  const areas: GeoMultiPolygon[] = [];
   for (const cid of childIds) {
     const res = resolveFeatureArea(forest, store, cid);
     if (res.status !== 'ok') return undefined;
-    const merged = unionPairAcrossSeam(acc, res.area);
-    if (!isOk(merged)) return undefined;
-    acc = merged.result;
+    areas.push(res.area);
   }
-  return acc;
+  const merged = periodicUnion(areas, [], 'calculation');
+  return merged.kind === 'ok' ? merged.area : undefined;
 }

@@ -269,9 +269,9 @@ function unionInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
  * 2 つの面を足す（和の 1 回分）。継ぎ目をまたいで隣り合う面は、解いたままの座標では 360 度近く離れているので、
  * 先に同じ周へ揃える（基準は `a`、`a` が空なら `b`。{@link referenceLonForPair}）。断られたら集合演算の断りをそのまま返す。
  *
- * 直轄領を作るための下位領域の和（`promotion/promote.ts`。1 つずつ足す）と、集約地物の派生の形のうち
- * 下位領域の全体が経度を一周する形（上）がこの 1 本を通る。集約地物の派生の形の通常の形は、先に全部の面を
- * 1 つの枠へ載せてから足す（B260）。組み方を替えるかどうかが残っているのは直轄領と結合の和（`docs/現状.md` の B260）。
+ * 集約地物の派生の形のうち下位領域の全体が経度を一周する形（上）がこの 1 本を通る。結合と直轄領の記録を作る和は、
+ * B260 の `promotion/periodic-union.ts` で全ての面を1つの枠へ載せてから計算する。集約地物の描画に経度の継ぎ目の辺を
+ * 新しく出さないため、派生する描画用の一周する形はここでは変更しない。
  */
 export function unionPairAcrossSeam(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   const ref = referenceLonForPair(a, b);

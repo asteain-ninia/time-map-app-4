@@ -26,13 +26,9 @@
 // 検証用の作業集合を組み、違反時は何も適用せず操作前状態相当の拒否を返す。
 
 import { createBasicAttributes, envelopeOfPeriods, type ColorInfo } from '../attributes';
-import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
-import {
-  countLongEdgesInMultiPolygon,
-  restoreDroppedPoints,
-  subdivideLongEdges,
-} from '../geo/long-edge';
-import { union, BOOLEAN_OP_STATUS } from '../geometry/boolean-ops';
+import { countLongEdgesInMultiPolygon } from '../geo/long-edge';
+import { periodicUnion, type PeriodicUnion } from '../promotion/periodic-union';
+import { netLonLatArea, sameLandAcrossSeam, shapeKeepsArea } from '../promotion/subtract-across-seam';
 import type { GeoMultiPolygon } from '../geometry/types';
 import {
   createAggregateFeature,
@@ -50,7 +46,7 @@ import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId, type ShapeToolIdPorts } from '../ids';
 import { isAlternationValid } from '../ring';
 import { buildPieceShape, buildRemap, createVertexPool, pieceCoordKey } from '../piece-vertices';
-import { getVertex, type Vertex, type VertexStore } from '../vertex';
+import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { VertexRemap } from '../shared-vertex';
 import {
   REUSE_ALWAYS,
@@ -222,43 +218,21 @@ function unionLeafShapes(
   forest: Forest,
   store: VertexStore,
   leafIds: readonly FeatureId[],
-):
-  | { readonly ok: true; readonly area: GeoMultiPolygon }
-  | { readonly ok: false } {
-  // 和が消した一直線上の頂点を挿し直す候補（対象の末端が引く頂点の座標）。長い辺の有無によらず毎回戻す。
-  // 結合の主体どうしの境の端にある角を隣も引いていると、消えたままでは隣との共有が切れる（B279）。
+): PeriodicUnion {
   const keepPoints: WorldCoordinate[] = [];
   for (const vid of collectLeafVertexIds(forest, leafIds)) {
     const vertex = getVertex(store, vid);
     if (vertex !== undefined) keepPoints.push(vertex.coordinate);
   }
-  let acc: GeoMultiPolygon = [];
+  const areas: GeoMultiPolygon[] = [];
   for (const id of leafIds) {
     const f = forest.byId.get(id);
-    if (f === undefined || f.kind !== 'leaf') return { ok: false };
+    if (f === undefined || f.kind !== 'leaf') return { kind: 'rejected' };
     const area = resolveLeafShape(f.shape, store);
-    if (area === undefined) return { ok: false };
-    // R3 seam alignment (audit root cause A): resolveLeafShape returns RAW stored
-    // representatives with zero seam handling, so a leaf whose territory straddles
-    // the seam (or whose vertex list merely starts on the opposite seam side from
-    // the accumulator) sits ~360° away from the running union. Unioned as-is, two
-    // seam-adjacent leaves (e.g. +179 and −179, geometrically ~2° apart) are ~358°
-    // apart and the union scatters them across the whole map instead of joining
-    // them into one continuous merged terminal. Anchor BOTH operands onto ONE
-    // common branch (the accumulator's outer-ring reference, falling back to the
-    // leaf's own when the accumulator is empty) through the single alignment source
-    // of truth before the op. For single-branch (non-seam) inputs this is the
-    // identity, so the common case is unchanged.
-    // 途中の和に長い辺が残っていると、整列で別の形になるので先に刻む（B105）。基準も刻んだ形から
-    // 決める（長い辺のままだと裏回りの範囲の中央になり、次の面が別の周へ行く）。最後の和の長い辺は
-    // 刻まずに返す（呼び出し側が結合を断る）。
-    const kept = subdivideLongEdges(acc);
-    const ref = acc.length > 0 ? referenceLonForMultiPolygon(kept) : referenceLonForMultiPolygon(area);
-    const merged = union(alignMultiPolygon(kept, ref), alignMultiPolygon(area, ref));
-    if (merged.status === BOOLEAN_OP_STATUS.Rejected) return { ok: false };
-    acc = restoreDroppedPoints(merged.result, keepPoints);
+    if (area === undefined) return { kind: 'rejected' };
+    areas.push(area);
   }
-  return { ok: true, area: acc };
+  return periodicUnion(areas, keepPoints, 'record');
 }
 
 /**
@@ -546,7 +520,8 @@ function assembleLeafOnly(
   reusable: VertexReuseCheck,
 ): MergeProposalResult {
   const unioned = unionLeafShapes(forest, vertices, targetIds);
-  if (!unioned.ok) {
+  if (unioned.kind === 'unrepresentable') return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
+  if (unioned.kind !== 'ok') {
     return reject('union-rejected', MSG_MERGE_UNION_REJECTED, { targetIds });
   }
   // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に
@@ -573,6 +548,10 @@ function assembleLeafOnly(
     pool,
     buildExistingSeed(forest, vertices, targetIds, reusable),
   );
+  const recordedArea = resolveLeafShape(built.shape, createVertexStore(pool.vertices));
+  if (recordedArea === undefined || !shapeKeepsArea(built.shape, pool.vertices, netLonLatArea(unioned.area)) || !sameLandAcrossSeam(recordedArea, unioned.area)) {
+    return reject('union-rejected', MSG_MERGE_UNION_REJECTED, { targetIds });
+  }
   if (!isAlternationValid(built.shape)) {
     return reject('hierarchy', MSG_MERGE_INTERNAL, { resultFeatureId });
   }

@@ -151,3 +151,31 @@ describe('末端→集約遷移 — 世界シーム整列 (root cause A 横展�
     expect(proposal.createdIds).toEqual([]);
   });
 });
+
+import { buildDirectDomainForLeaf } from './promote';
+import { resolveLeafShape } from '../hierarchy/resolve-shape';
+import { netLonLatArea } from './subtract-across-seam';
+import { alignMultiPolygon } from '../geo/index';
+it('B260: 直轄領の計算でも斜めの境の下位領域を足す順で記録が変わらない', () => {
+  const parent = leafFromRing('P', [[170,-10],[-150,-10],[-150,30],[170,30]].map(([x,y])=>createCoordinate(x!,y!)));
+  const input = [
+    [[175.39512699004263,0.06350707216188312],[-174.3709709958639,-1.5122245866805315],[-172.58632221794687,16.938127766828984],[177.17977576795965,18.5138594256714]],
+    [[-177.74332884233445,-3.6239672815427184],[-159.75802698009647,-1.0805667894892395],[-161.6777315440122,12.082886139396578],[-179.66303340625018,9.5394856473431]],
+    [[178.52510030847043,-0.45945771178230643],[-170.1979923795443,1.4402399277314544],[-170.44477939303033,15.808636324014515],[178.2783132949844,13.908938684500754]],
+  ];
+  const children=input.map((coords,i)=>leafFromRing(`child-${String(i)}`,coords.map(([x,y])=>createCoordinate(x!,y!))));
+  const forest=buildForest([parent.leaf,...children.map(c=>c.leaf)]);
+  const store=storeOf(parent.vertices,...children.map(c=>c.vertices));
+  const calculate=(indices:readonly number[])=>{
+    let n=0;
+    const x=buildDirectDomainForLeaf(parent.leaf,forest,indices.map(i=>children[i]!.leaf.id),store,{
+      nextFeatureId:()=>asFeatureId('dd'),nextRingId:()=>asRingId(`dd-r${String(n++)}`),nextVertexId:()=>asVertexId(`dd-v${String(n++)}`),
+    });
+    if(x.kind!=='domain')throw new Error(x.kind);
+    const area=resolveLeafShape(x.directDomain.shape,createVertexStore([...store.byId.values(),...x.newVertices]))!;
+    expect(netLonLatArea(alignMultiPolygon(area))).toBeGreaterThan(1000);
+    return area.flat(2).map(c=>`${c.lon},${c.lat}`).sort();
+  };
+  const result=calculate([0,1,2]);
+  for(const indices of [[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]) expect(calculate(indices)).toEqual(result);
+});
