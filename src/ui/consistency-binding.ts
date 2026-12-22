@@ -392,7 +392,7 @@ interface LiveBindingOptions<Snapshot> {
    * 返す `ports` は束ねの口のまま。
    */
   readonly portsFor?: (proposal: EditProposal<Snapshot>) => ConsistencyPorts<DomainRoot, Snapshot>;
-  /** 確定と解決の両方の断りを「この形を確定しませんでした…」にする（追加・分割・穴あけ。{@link withCreateRefusalMessage}）。 */
+  /** 確定と解決の両方の断りを「この形を確定しませんでした…」にする（追加・分割・穴あけ・結合。{@link withCreateRefusalMessage}）。 */
   readonly createRefusal?: boolean;
 }
 
@@ -593,7 +593,7 @@ export const createVertexDeleteBinding = (
 
 
 /**
- * 分割・穴あけの提案ごとの口（B364）。違うのは片の id の集め方だけなので、そこだけを
+ * 分割・穴あけ・結合の提案ごとの口（B364・B85）。違うのは片の id の集め方だけなので、そこだけを
  * 呼び手から受けて 1 本にする。関門は 2 つ:
  * (1) 分けた片（分割の継承先と新しい片／穴をあけた元の地物と新しくできた地物）だけを
  *     見る形の関門。新しい片が使い回した頂点は後の年に隣と一緒に動く（B154）ので、
@@ -702,7 +702,12 @@ export const createLiveMergeBinding: CreateLiveMergeBinding = (access) => {
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Merge),
   };
-  return assembleLiveBinding(access, ports);
+  // B85 第1項: 結合にも分割・穴あけと同じ関門を掛ける。和そのものは不変条件検査で
+  // 守られているが、重なり解決の削り・隣への頂点付け替えで壊れた面が確定へ届く道は
+  // 関門が無いと素通りする。片は結果地物だけ（対象が元から持っていた違反が結果に
+  // 残れば新しく壊したと数える。分割片と同じ扱い）。
+  const portsFor = carvePortsFor(access, ports, (proposal) => [proposal.snapshot.resultFeatureId]);
+  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true });
 };
 
 /**
