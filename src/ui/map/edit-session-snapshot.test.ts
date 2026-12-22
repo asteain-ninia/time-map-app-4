@@ -197,3 +197,122 @@ describe('buildEditSnapshot — EDIT_TOOL.EdgeAdd (FR-87)', () => {
     expect(snapshot.vertices).toHaveLength(0);
   });
 });
+
+describe('buildEditSnapshot — 移動で新しい番号へ付け替える（頂点不変化 塊1b）', () => {
+  function leafRoot(): DomainProject {
+    const leaf = squareLeaf('leaf-1', 'A国', 0, 0, 10); // leaf-1-0 (0,0) … leaf-1-3 (0,10)
+    return {
+      histories: [singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0)],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+  }
+
+  it('頂点の移動: 動いた主頂点と連れは新しい番号の体になり、対応が載る。地物の記録は旧番号のまま', () => {
+    const target: DragTarget = {
+      tool: EDIT_TOOL.VertexMove,
+      featureId: asFeatureId('leaf-1'),
+      vertexId: asVertexId('leaf-1-0'),
+      companionVertexIds: new Set([asVertexId('leaf-1-1')]),
+      movedVertexRenames: new Map([
+        [asVertexId('leaf-1-0'), asVertexId('moved-0')],
+        [asVertexId('leaf-1-1'), asVertexId('moved-1')],
+      ]),
+    };
+    let session = beginDrag(target, { lon: 0, lat: 0 });
+    session = updateDrag(session, { preview: { lon: 2, lat: 3 } });
+
+    const snapshot = buildEditSnapshot(ctxFor(leafRoot()), session);
+    expect(snapshot.vertices.map((v) => [v.id, v.coordinate])).toEqual([
+      [asVertexId('moved-0'), { lon: 2, lat: 3 }],
+      [asVertexId('moved-1'), { lon: 12, lat: 3 }],
+    ]);
+    expect(snapshot.movedVertexRenames).toEqual(target.movedVertexRenames);
+    // 地物の記録は旧番号のまま渡す（付け替えは確定側が全履歴に対して行う）。
+    expect(snapshot.feature!.kind).toBe(FEATURE_KIND.Leaf);
+    if (snapshot.feature!.kind === FEATURE_KIND.Leaf) {
+      expect(snapshot.feature!.shape.rings[0]!.vertexIds[0]).toBe(asVertexId('leaf-1-0'));
+    }
+  });
+
+  it('動いていない頂点は旧番号のまま（予約を使わない）', () => {
+    const target: DragTarget = {
+      tool: EDIT_TOOL.VertexMove,
+      featureId: asFeatureId('leaf-1'),
+      vertexId: asVertexId('leaf-1-0'),
+      movedVertexRenames: new Map([[asVertexId('leaf-1-0'), asVertexId('moved-0')]]),
+    };
+    let session = beginDrag(target, { lon: 0, lat: 0 });
+    session = updateDrag(session, { preview: { lon: 0, lat: 0 } });
+
+    const snapshot = buildEditSnapshot(ctxFor(leafRoot()), session);
+    expect(snapshot.vertices.map((v) => v.id)).toEqual([asVertexId('leaf-1-0')]);
+    expect(snapshot.movedVertexRenames).toBeUndefined();
+  });
+
+  it('吸着が成立した主頂点は新しい番号を使わず、連れだけが新しい番号になる', () => {
+    const target: DragTarget = {
+      tool: EDIT_TOOL.VertexMove,
+      featureId: asFeatureId('leaf-1'),
+      vertexId: asVertexId('leaf-1-0'),
+      companionVertexIds: new Set([asVertexId('leaf-1-1')]),
+      movedVertexRenames: new Map([
+        [asVertexId('leaf-1-0'), asVertexId('moved-0')],
+        [asVertexId('leaf-1-1'), asVertexId('moved-1')],
+      ]),
+    };
+    let session = beginDrag(target, { lon: 0, lat: 0 });
+    session = updateDrag(session, {
+      preview: { lon: 20, lat: 20 },
+      snap: { vertexId: asVertexId('other-0'), screenDistance: 1 },
+    });
+
+    const snapshot = buildEditSnapshot(ctxFor(leafRoot()), session);
+    expect(snapshot.sharePair).toEqual({ dragged: asVertexId('leaf-1-0'), target: asVertexId('other-0') });
+    expect(snapshot.vertices.map((v) => v.id)).toEqual([asVertexId('leaf-1-0'), asVertexId('moved-1')]);
+    expect(snapshot.movedVertexRenames).toEqual(new Map([[asVertexId('leaf-1-1'), asVertexId('moved-1')]]));
+  });
+
+  it('地物の移動: 全頂点が新しい番号になる。差分ゼロなら全部旧番号のまま', () => {
+    const renames = new Map([
+      [asVertexId('leaf-1-0'), asVertexId('moved-0')],
+      [asVertexId('leaf-1-1'), asVertexId('moved-1')],
+      [asVertexId('leaf-1-2'), asVertexId('moved-2')],
+      [asVertexId('leaf-1-3'), asVertexId('moved-3')],
+    ]);
+    const target: DragTarget = {
+      tool: EDIT_TOOL.FeatureMove,
+      featureId: asFeatureId('leaf-1'),
+      movedVertexRenames: renames,
+    };
+    let session = beginDrag(target, { lon: 5, lat: 5 });
+    session = updateDrag(session, { preview: { lon: 7, lat: 5 } });
+    const snapshot = buildEditSnapshot(ctxFor(leafRoot()), session);
+    expect(snapshot.vertices.map((v) => v.id)).toEqual([
+      asVertexId('moved-0'),
+      asVertexId('moved-1'),
+      asVertexId('moved-2'),
+      asVertexId('moved-3'),
+    ]);
+    expect(snapshot.movedVertexRenames).toEqual(renames);
+
+    let still = beginDrag(target, { lon: 5, lat: 5 });
+    still = updateDrag(still, { preview: { lon: 5, lat: 5 } });
+    const stillSnapshot = buildEditSnapshot(ctxFor(leafRoot()), still);
+    expect(stillSnapshot.movedVertexRenames).toBeUndefined();
+    expect(stillSnapshot.vertices.map((v) => v.id)).toContain(asVertexId('leaf-1-0'));
+  });
+
+  it('予約が無い移動は従来どおり同じ番号で動く', () => {
+    const target: DragTarget = {
+      tool: EDIT_TOOL.VertexMove,
+      featureId: asFeatureId('leaf-1'),
+      vertexId: asVertexId('leaf-1-0'),
+    };
+    let session = beginDrag(target, { lon: 0, lat: 0 });
+    session = updateDrag(session, { preview: { lon: 2, lat: 3 } });
+    const snapshot = buildEditSnapshot(ctxFor(leafRoot()), session);
+    expect(snapshot.vertices.map((v) => v.id)).toEqual([asVertexId('leaf-1-0')]);
+    expect(snapshot.movedVertexRenames).toBeUndefined();
+  });
+});

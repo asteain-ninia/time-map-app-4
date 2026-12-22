@@ -70,6 +70,15 @@ export interface FeatureSnapshot {
    * （辺に頂点を足す {@link edgeInsert} と対）。
    */
   readonly vertexDelete?: VertexDelete;
+  /**
+   * **頂点・地物の移動**で、動いた頂点の旧番号→新番号の対応（頂点不変化）。
+   * `vertices` には新しい番号の体が入り、地物の記録は旧番号のまま渡す。
+   * 付け替えは確定（`applyEditProposal`）が全履歴に対して行う ―― 共有相手が
+   * 別の履歴に居るため、提案の側では付け替え切れない。動いていない頂点と、
+   * 吸着が成立して吸着先の番号へ付け替わる主頂点は、ここに入らない。
+   * 無ければ従来どおり同じ番号で動く（集約地物の移動など）。
+   */
+  readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId>;
 }
 
 /** {@link FeatureSnapshot.vertexDelete} の中身。 */
@@ -93,12 +102,16 @@ function buildSnapshot(input: BuildSnapshotInput): FeatureSnapshot {
     sharePair?: { dragged: VertexId; target: VertexId };
     edgeInsert?: EdgeInsert;
     vertexDelete?: VertexDelete;
+    movedVertexRenames?: ReadonlyMap<VertexId, VertexId>;
   } = { vertices: input.vertices };
   if (input.feature !== undefined) base.feature = input.feature;
   if (input.deletedFeatureId !== undefined) base.deletedFeatureId = input.deletedFeatureId;
   if (input.sharePair !== undefined) base.sharePair = input.sharePair;
   if (input.edgeInsert !== undefined) base.edgeInsert = input.edgeInsert;
   if (input.vertexDelete !== undefined) base.vertexDelete = input.vertexDelete;
+  if (input.movedVertexRenames !== undefined && input.movedVertexRenames.size > 0) {
+    base.movedVertexRenames = input.movedVertexRenames;
+  }
   return base;
 }
 
@@ -117,6 +130,23 @@ interface BuildSnapshotInput {
   readonly edgeInsert?: EdgeInsert | undefined;
   /** 頂点の削除で削除した頂点（{@link FeatureSnapshot.vertexDelete}）。 */
   readonly vertexDelete?: VertexDelete | undefined;
+  /** 動いた頂点の旧番号→新番号（{@link FeatureSnapshot.movedVertexRenames}）。空なら付けない。 */
+  readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId> | undefined;
+}
+
+/**
+ * この提案の確定で付け替わる頂点の旧番号→新番号（動いた頂点の付け替えと、
+ * 吸着で共有になる主頂点）。選択状態を付け替えるために画面が読む。
+ * 付け替えが無ければ undefined。
+ */
+export function vertexRenamesOfSnapshot(
+  snapshot: FeatureSnapshot,
+): ReadonlyMap<VertexId, VertexId> | undefined {
+  const renames = new Map<VertexId, VertexId>(snapshot.movedVertexRenames ?? []);
+  if (snapshot.sharePair !== undefined && snapshot.sharePair.dragged !== snapshot.sharePair.target) {
+    renames.set(snapshot.sharePair.dragged, snapshot.sharePair.target);
+  }
+  return renames.size === 0 ? undefined : renames;
 }
 
 // --- snap → share-pair decision at release (受け入れ基準12) -------------------
@@ -260,7 +290,10 @@ function longEdgeAfterMove(
       if (!moving.has(i)) return c;
       const shifted = { lon: c.lon + dLon, lat: c.lat + dLat };
       const id = ring.vertexIds?.[i];
-      const body = id === undefined ? undefined : bodies.get(id);
+      // 動いた頂点は新しい番号の体で運ばれる（頂点不変化）ので、輪の旧番号から
+      // 対応を通して引く。引けないと足した値で測り、ちょうど 180 度の辺を見逃す。
+      const body =
+        id === undefined ? undefined : bodies.get(snapshot.movedVertexRenames?.get(id) ?? id);
       return body === undefined ? shifted : { lon: anchorLonToRef(body.lon, shifted.lon), lat: body.lat };
     });
     if (longEdgeStartIndexes(after, ring.closed).length > 0) return true;

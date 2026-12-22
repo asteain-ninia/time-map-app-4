@@ -91,6 +91,7 @@ export {
   type ReleaseInput,
   type ReleaseProcess,
   decideSharePairAtRelease,
+  vertexRenamesOfSnapshot,
   isFeatureUnchanged,
   confirmRelease,
   buildSnapshot,

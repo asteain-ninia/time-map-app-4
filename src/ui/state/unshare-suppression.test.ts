@@ -138,3 +138,20 @@ it('B421: 組の相手の位置が取れないときは抑えたままにする'
   expect(tracker.targets(epoch, detached, { lon: 1, lat: 0 }, 5,
     (p) => ({ x: p.lon, y: p.lat }), () => ({ lon: 0, lat: 0 }))).toEqual([from]);
 });
+
+it('頂点が新しい番号へ付け替わったら、抑えの組も付け替わる（頂点不変化）', () => {
+  const store = createSessionStore({ initialDomain: {} });
+  const tracker = store.getState().getUnshareSuppression();
+  const epoch = { currentTime: timePointYear(1150), projectLoadNonce: 0, undoRedoNonce: 0 };
+  const from = asVertexId('former');
+  const detached = asVertexId('detached');
+  const moved = asVertexId('detached-moved');
+  tracker.remember(epoch, [{ from, detached }]);
+  tracker.rename(epoch, new Map([[detached, moved]]));
+  const read = (id: typeof from) =>
+    tracker.targets(epoch, id, { lon: 1, lat: 0 }, 5,
+      (p) => ({ x: p.lon, y: p.lat }), () => ({ lon: 0, lat: 0 }));
+  expect(read(moved)).toEqual([from]);
+  expect(read(from)).toEqual([moved]);
+  expect(read(detached)).toEqual([]);
+});

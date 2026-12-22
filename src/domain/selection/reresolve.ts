@@ -42,6 +42,12 @@ export interface NextTargetPreference {
     readonly ownerFeatureId: FeatureId;
     readonly vertexIds: ReadonlySet<VertexId>;
   };
+  /**
+   * この編集で付け替わった頂点の旧番号→新番号（頂点の移動・吸着）。選んでいる
+   * 頂点が旧番号なら新しい番号へ付け替えて選択を保つ。付け替え先が同じ番号に
+   * 重なる場合は 1 つにまとまる。
+   */
+  readonly vertexRenames?: ReadonlyMap<VertexId, VertexId>;
 }
 
 function survivesResult(id: DomainId, result: CommandResult): boolean {
@@ -80,7 +86,10 @@ export function reresolveAfterStructureChange(
     } else {
       const kept = new Set<VertexId>();
       for (const vid of next.vertexIds) {
-        if (!result.deleted.has(vid)) kept.add(vid);
+        // 付け替わった頂点は新しい番号で選んだままにする（消えた番号として
+        // 外さない）。付け替え先が消えている場合は外す。
+        const renamed = preference.vertexRenames?.get(vid) ?? vid;
+        if (!result.deleted.has(renamed)) kept.add(renamed);
       }
       next = withVertexSet(next, next.vertexOwner, kept);
     }

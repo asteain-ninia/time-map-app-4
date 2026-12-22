@@ -717,6 +717,7 @@ export {
   type ReleaseOutcome,
   type ReleaseInput,
   decideSharePairAtRelease,
+  vertexRenamesOfSnapshot,
   isFeatureUnchanged,
   confirmRelease,
   buildSnapshot,

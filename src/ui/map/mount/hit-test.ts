@@ -9,7 +9,7 @@ import type { MutableRefObject } from 'react';
 import type { AddHostPorts } from '../../add/host-ports';
 import { createLiveShapeEditBinding } from '../../consistency-binding';
 import { UI_COMMAND_LABEL } from '../../shell/command-result';
-import { EDIT_TOOL, type EditTool } from '../../../domain/editing';
+import { EDIT_TOOL, featureVertexIds, type EditTool } from '../../../domain/editing';
 import { featureByIdAt, leafAtPoint, verticesAt } from '../../live-lookup';
 import {
   promotesOnContextMenu,
@@ -77,6 +77,7 @@ import {
   type EditRefusalKind,
   type FeatureSnapshot,
   snapRadiusPx,
+  vertexRenamesOfSnapshot,
 } from '../../../domain/editing/index';
 import { reportVertexCarryForward } from '../../../domain/editing/apply-proposal';
 import { surveyLinesAt } from '../../../domain/survey/index';
@@ -480,6 +481,13 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     // (undefined dep — e.g. a unit test) as "edge hit stays plain selection" via its
     // own undefined-guard (教訓 5.7). In the live app the dep is always supplied.
     nextVertexId: () => nextVertexIdRef.current!(),
+    // 地物の移動で動く頂点ごとに新しい番号を予約するため、押した年の地物の
+    // 頂点の一覧を渡す（頂点不変化）。集約地物は空（従来どおり同じ番号で動く）。
+    featureVertexIds: (featureId) => {
+      const s = store.getState();
+      const feature = featureByIdAt(s.domain, s.currentTime, featureId);
+      return feature === undefined ? [] : featureVertexIds(feature);
+    },
     // A feature-body hit begins a WHOLE-FEATURE move (受け入れ基準2 / FR-88) ONLY when
     // (HB3-8 ユーザー確定=排他) the 地物移動 tool is active AND the body is the currently-
     // selected active feature. Gating on EDIT_MOVE makes vertex-edit and feature-move
@@ -591,7 +599,20 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       const featureId =
         outcome.proposal.snapshot.feature?.id ??
         outcome.proposal.snapshot.deletedFeatureId;
-      const preference = featureId !== undefined ? { featureId } : undefined;
+      // 動いた頂点は新しい番号になる（頂点不変化）ので、選んでいる頂点も
+      // 付け替えて選択を保つ。吸着で共有になった主頂点も同じ。
+      const vertexRenames = vertexRenamesOfSnapshot(outcome.proposal.snapshot);
+      const preference =
+        featureId !== undefined
+          ? { featureId, ...(vertexRenames !== undefined ? { vertexRenames } : {}) }
+          : undefined;
+      // 共有解除の吸着の抑えも新しい番号へ付け替える（次の引きで元の相手へ
+      // すぐ吸着し直さないため）。吸着で共有になった分は含めない。
+      const movedRenames = outcome.proposal.snapshot.movedVertexRenames;
+      if (movedRenames !== undefined && movedRenames.size > 0) {
+        const s = store.getState();
+        s.getUnshareSuppression().rename(s, movedRenames);
+      }
       // 集約地物を動かしたなら、記録する前の計画から言う数を取る（記録すると根が替わる）。
       const aggregateMove =
         featureId === undefined

@@ -20,6 +20,7 @@ import { applyEditProposal, reportVertexCarryForward } from './apply-proposal';
 import { buildSnapshot } from './edit-flow';
 import { coord, fid, territory, vid } from './fixtures';
 import { moveVertexSet, planAggregateMove } from './move';
+import { checkVertexCoordinateInvariant } from '../vertex-coordinate-invariant';
 
 const calendar = getCalendar('gregorian');
 const ATTRS = createBasicAttributes('test', 0, 9999);
@@ -156,6 +157,8 @@ describe('集約地物を動かす確定', () => {
     // 外の面と共有している頂点は動かず、隣の系列は同じ値のまま。
     expect(coordinateIn(after, '州B', 1000, 's')).toEqual(coord(2, 1));
     expect(coordinateIn(after, '隣', 1000, 's')).toEqual(coord(2, 1));
+    // 後条件: 同じ番号の体の食い違いが増えていない。
+    expect(checkVertexCoordinateInvariant(after.histories).divergences).toEqual([]);
   });
 
   it('T に引いていない系列へ錨を増やさない: 押した年に錨があれば増えない', () => {
@@ -345,5 +348,32 @@ describe('隣への頂点の体の配り方', () => {
     expect(coordinateIn(after, '隣', 1000, 's')).toEqual(coord(5, 5));
     expect(coordinateIn(after, '隣', 1000, 'a1')).toBeUndefined();
     expect(coordinateIn(after, '隣', 1000, 'a2')).toBeUndefined();
+  });
+});
+
+describe('集約地物の移動と付け替え対応（頂点不変化 塊1b では広げない）', () => {
+  it('対応が付いて来ても従来どおり同じ番号で動き、不変条件が壊れない', () => {
+    const before = nestedProject();
+    const proposal = proposalOf(before, '国', 10, 5);
+    // 画面は集約地物の移動に予約を使わないが、対応が付いた提案が来ても
+    // 新しい番号の体だけが残って地物が引けない形にはしない。
+    const renamed = createEditProposal(
+      proposal.featureId,
+      proposal.anchorTime,
+      buildSnapshot({
+        feature: proposal.snapshot.feature,
+        vertices: proposal.snapshot.vertices.map((v) =>
+          v.id === vid('a0') ? body('a0-moved', v.coordinate.lon, v.coordinate.lat) : v,
+        ),
+        movedVertexRenames: new Map([[vid('a0'), vid('a0-moved')]]),
+      }),
+    );
+    const after = applyEditProposal(before, renamed, calendar);
+    expect(coordinateIn(after, '国', 1000, 'a0')).toEqual(coord(10, 5));
+    expect(coordinateIn(after, '国', 1000, 'a0-moved')).toBeUndefined();
+    expect(checkVertexCoordinateInvariant(after.histories).divergences).toEqual([]);
+    expect(reportVertexCarryForward(before, renamed, calendar)).toEqual(
+      reportVertexCarryForward(before, proposal, calendar),
+    );
   });
 });

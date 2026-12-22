@@ -248,7 +248,7 @@ import {
   withoutVertexSet,
   type NextTargetPreference,
 } from '../domain/selection';
-import { EDIT_REFUSAL, type AggregateMovePlan, type EditRefusalKind } from '../domain/editing/index';
+import { EDIT_REFUSAL, vertexRenamesOfSnapshot, type AggregateMovePlan, type EditRefusalKind } from '../domain/editing/index';
 // 地図マウントの結線は 4 つに割ってある（描画 / 当たり判定 / 入力 / 観測）。onMapMount は
 // それらを順に呼んで繋ぐだけの骨組みで、規則そのものは各モジュールが 1 か所ずつ持つ。
 import { createMountHitTest } from './map/mount/hit-test';
@@ -1697,12 +1697,22 @@ export function App(): JSX.Element {
             anchorCount: report.anchorCount,
           }
         : null;
+    // 動いた頂点は新しい番号になる（頂点不変化）ので、選んでいる頂点も
+    // 付け替えて選択を保つ（直接の確定と同じ）。
+    const vertexRenames = vertexRenamesOfSnapshot(proposal.snapshot);
     setConflictState({
       pending,
       applyResolutions,
       pausedTool: false,
       anchorTime: proposal.anchorTime,
-      ...(fid !== undefined ? { preference: { featureId: fid } } : {}),
+      ...(fid !== undefined
+        ? {
+            preference: {
+              featureId: fid,
+              ...(vertexRenames !== undefined ? { vertexRenames } : {}),
+            },
+          }
+        : {}),
       resolvedNote: (after) =>
         editCommitNote(
           aggregateMove === undefined

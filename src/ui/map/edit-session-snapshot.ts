@@ -13,7 +13,9 @@
 // The moved geometry is the VERTEX BODIES only — a vertex/feature move never changes
 // the feature record's vertex ids / ring ids / shape structure, so the snapshot's
 // `feature` is the committed feature UNCHANGED and `vertices` carries the new
-// coordinates the U13 ports merge (FR-88 / FR-59 一体編集). The domain `move` helpers
+// coordinates the U13 ports merge (FR-88 / FR-59 一体編集). 動いた頂点の体は
+// 押したときに予約した新しい番号で運び、旧番号→新番号の対応を添える
+// （頂点不変化。{@link movedSnapshot}）。付け替えは確定側が行う。The domain `move` helpers
 // (moveDraggedVertexSet / moveFeatureVertices) are the SINGLE source of the move math — this
 // module never re-derives a coordinate shift (教訓5.30).
 
@@ -42,7 +44,7 @@ import {
 } from '../../domain/geo/seam';
 import { isOnQuantizeGrid } from '../../domain/geometry/quantize';
 import { getVertex, type VertexStore } from '../../domain/vertex';
-import { createCoordinate } from '../../domain/coordinate';
+import { coordinatesEqual, createCoordinate } from '../../domain/coordinate';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { Feature } from '../../domain/feature';
 import { FEATURE_KIND } from '../../domain/feature';
@@ -97,6 +99,41 @@ function storedSnapshot(input: Parameters<typeof buildSnapshot>[0], align = true
   return buildSnapshot({ ...input, vertices: input.vertices.map((v) => storedBody(v, align)) });
 }
 
+/**
+ * 頂点・地物の移動の提案を組み立てる。押したときに予約した新しい番号
+ * （`reservations`。旧番号→新番号）のうち、保存する座標が動かす前の座標と
+ * 変わった頂点だけが新しい番号の体になり、対応を提案へ載せる（頂点不変化）。
+ * 動いていない頂点（差分ゼロ、吸着で元の点に戻った等）は旧番号のままで、
+ * 予約は捨てる。吸着が成立した主頂点（`sharePair.dragged`）は吸着先の番号へ
+ * 付け替わる既存の経路が優先し、新しい番号を使わない。地物の記録は旧番号の
+ * まま渡し、付け替えは確定側が全履歴に対して行う。表記だけ変わる移動
+ * （経度 180 → -180）も座標が変わったものとして新しい番号になる。
+ */
+function movedSnapshot(
+  feature: Feature,
+  moved: readonly Vertex[],
+  store: VertexStore,
+  align: boolean,
+  reservations: ReadonlyMap<VertexId, VertexId> | undefined,
+  sharePair?: { readonly dragged: VertexId; readonly target: VertexId },
+): FeatureSnapshot {
+  const stored = moved.map((v) => storedBody(v, align));
+  if (reservations === undefined || reservations.size === 0) {
+    return buildSnapshot({ feature, vertices: stored, sharePair });
+  }
+  const renames = new Map<VertexId, VertexId>();
+  const vertices = stored.map((v) => {
+    const reserved = reservations.get(v.id);
+    if (reserved === undefined || reserved === v.id) return v;
+    if (sharePair !== undefined && v.id === sharePair.dragged) return v;
+    const before = getVertex(store, v.id);
+    if (before === undefined || coordinatesEqual(before.coordinate, v.coordinate)) return v;
+    renames.set(v.id, reserved);
+    return createVertex(reserved, v.coordinate);
+  });
+  return buildSnapshot({ feature, vertices, sharePair, movedVertexRenames: renames });
+}
+
 /** The live domain context the snapshot is built against (read fresh per release). */
 export interface EditSnapshotContext {
   /** The current committed domain root (single truth source, 技術方針 2.3). */
@@ -148,9 +185,13 @@ export function buildEditSnapshot(
     // The share pair names the PRIMARY only — companions never snap (see the adapter's
     // applyMove), so a multi-vertex drag can share at most the grabbed vertex.
     const sharePair = decideSharePairAtRelease(session);
-    return storedSnapshot(
-      { feature, vertices: moved, sharePair },
+    return movedSnapshot(
+      feature,
+      moved,
+      store,
       alignsRigidly(bodiesBefore(store, moved), session.preview),
+      session.target.movedVertexRenames,
+      sharePair,
     );
   }
 
@@ -158,6 +199,7 @@ export function buildEditSnapshot(
     const delta = dragDelta(session);
     // 集約地物は自分の頂点を持たないので、下位の末端地物の頂点のうち、外と共有していないものを動かす。
     // 動くものが無ければ空の写しを返す（確定へ進まない。教訓 5.24）。
+    // 集約地物の移動はまだ付け替えへ広げていないので、予約は使わず同じ番号で動く。
     const aggregate = aggregateMoveAt(root, time, featureId);
     if (aggregate !== undefined) {
       const moved = moveVertexSet(aggregate.plan.movingVertexIds, store, delta);
@@ -166,7 +208,13 @@ export function buildEditSnapshot(
         : storedSnapshot({ feature, vertices: moved }, alignsRigidly(bodiesBefore(store, moved), session.preview));
     }
     const moved = moveFeatureVertices(feature, store, { dLon: delta.dLon, dLat: delta.dLat });
-    return storedSnapshot({ feature, vertices: moved }, alignsRigidly(bodiesBefore(store, moved), session.preview));
+    return movedSnapshot(
+      feature,
+      moved,
+      store,
+      alignsRigidly(bodiesBefore(store, moved), session.preview),
+      session.target.movedVertexRenames,
+    );
   }
 
   if (session.target.tool === EDIT_TOOL.EdgeAdd) {

@@ -364,3 +364,25 @@ describe('display re-validation (選択 heal の対称性)', () => {
     expect(healed.transient.phase).toBe(POINTER_PHASE.VertexDrag);
   });
 });
+
+describe('付け替わった頂点の選択（頂点不変化 塊1b）', () => {
+  it('選んでいる頂点が新しい番号へ付け替わったら、選択も新しい番号になる', () => {
+    const state = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0', 'A-v1'));
+    const result = createCommandResult({ survived: dom(fid('A')) });
+    const next = reresolveAfterStructureChange(state, result, {
+      featureId: fid('A'),
+      vertexRenames: new Map([[vid('A-v0'), vid('A-v0-moved')]]),
+    });
+    expect(next.vertexOwner).toBe(fid('A'));
+    expect(next.vertexIds).toEqual(vidSet('A-v0-moved', 'A-v1'));
+  });
+
+  it('吸着で同じ番号に重なったら選択は 1 つにまとまる', () => {
+    const state = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0', 'A-v1'));
+    const result = createCommandResult({ survived: dom(fid('A')) });
+    const next = reresolveAfterStructureChange(state, result, {
+      vertexRenames: new Map([[vid('A-v0'), vid('A-v1')]]),
+    });
+    expect(next.vertexIds).toEqual(vidSet('A-v1'));
+  });
+});

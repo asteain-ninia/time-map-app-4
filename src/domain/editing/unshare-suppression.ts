@@ -57,6 +57,29 @@ export function createUnshareSuppression() {
         link(detached, from);
       }
     },
+    /**
+     * 頂点が新しい番号へ付け替わったとき（頂点の移動の確定）、組の番号も
+     * 付け替える。付け替えないと、次にその頂点を引くときに抑えが効かず、
+     * 元の相手へすぐ吸着し直す。引いている最中に解けた組も一緒に替える。
+     */
+    rename(epoch: Epoch, renames: ReadonlyMap<VertexId, VertexId>): void {
+      alignEpoch(epoch);
+      if (renames.size === 0 || pairs.size === 0) return;
+      const renamed = (id: VertexId): VertexId => renames.get(id) ?? id;
+      const next = new Map<VertexId, Set<VertexId>>();
+      for (const [id, counterparts] of pairs) {
+        const key = renamed(id);
+        const set = next.get(key) ?? new Set<VertexId>();
+        for (const counterpart of counterparts) {
+          const to = renamed(counterpart);
+          if (to !== key) set.add(to);
+        }
+        if (set.size > 0) next.set(key, set);
+      }
+      pairs.clear();
+      for (const [id, counterparts] of next) pairs.set(id, counterparts);
+      liftedInDrag = liftedInDrag.map(([a, b]) => [renamed(a), renamed(b)]);
+    },
     /** 頂点を引く操作の始まり。最中に解けた組を覚えて、確定しなかったら戻せるようにする。 */
     beginDrag(epoch: Epoch): void {
       alignEpoch(epoch);

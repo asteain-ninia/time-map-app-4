@@ -103,13 +103,25 @@ export interface MovedVertexCarry {
 export function movedVertexCarries(
   movedVertices: readonly Vertex[],
   beforeBodies: ReadonlyMap<VertexId, WorldCoordinate>,
+  movedVertexRenames?: ReadonlyMap<VertexId, VertexId>,
 ): readonly MovedVertexCarry[] {
+  // 付け替え方式では `movedVertices` の体は新しい番号で、`beforeBodies` は旧番号で
+  // 引く。材料の `id` は旧番号（後の錨で探す番号）で、新しい番号の体は `repointTo`。
+  const oldIdOf = new Map<VertexId, VertexId>();
+  if (movedVertexRenames !== undefined) {
+    for (const [from, to] of movedVertexRenames) oldIdOf.set(to, from);
+  }
   const out: MovedVertexCarry[] = [];
   for (const v of movedVertices) {
-    const before = beforeBodies.get(v.id);
+    const oldId = oldIdOf.get(v.id);
+    const before = beforeBodies.get(oldId ?? v.id);
     if (before === undefined) continue;
     if (coordinatesEqual(before, v.coordinate)) continue;
-    out.push({ id: v.id, before, after: v.coordinate });
+    out.push(
+      oldId === undefined
+        ? { id: v.id, before, after: v.coordinate }
+        : { id: oldId, before, after: v.coordinate, repointTo: v },
+    );
   }
   return out;
 }

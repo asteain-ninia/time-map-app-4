@@ -70,7 +70,7 @@ import {
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { PROCESS_STATUS, type EditProposal, type ProcessResult } from '../../domain/consistency';
 import type { TimePoint } from '../../domain/time';
-import type { RingId, VertexId } from '../../domain/ids';
+import type { FeatureId, RingId, VertexId } from '../../domain/ids';
 import type { ScreenPoint } from '../../render';
 import type { EditSessionPort } from './ports';
 
@@ -142,8 +142,18 @@ export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByToo
    * minter (add / knife use the same one) and a freshly reserved id can never collide
    * with stored data (教訓 5.37). When absent, an edge hit begins NO session (an edge-add
    * cannot be honestly started without a reserved id — 教訓 5.7 no silent half-feature).
+   * 頂点・地物の移動でも同じ口で、動く頂点ごとの新しい番号を押した時点で予約する
+   * （頂点不変化）。口が無ければ移動は予約なしで始まり、従来どおり同じ番号で動く。
    */
   readonly nextVertexId?: () => VertexId;
+  /**
+   * 地物を引くときに、その地物の頂点の番号の一覧（押した時点で読む）。地物の移動で
+   * 動く頂点ごとに新しい番号を予約するために要る（頂点不変化）。集約地物は自分の
+   * 頂点を持たないので空でよい（集約地物の移動は従来どおり同じ番号で動く）。
+   * 渡されなければ地物の移動は予約なしで始まり、従来どおり同じ番号で動く。
+   * 頂点の移動は主頂点と連れの頂点が押した時点で分かるので、この口は要らない。
+   */
+  readonly featureVertexIds?: (featureId: FeatureId) => readonly VertexId[];
   /**
    * Whether a feature-body hit should start a WHOLE-FEATURE move (受け入れ基準2 /
    * FR-88). A body hit only begins a {@link EDIT_TOOL.FeatureMove} session when this
@@ -287,6 +297,23 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
     deps.onPreview?.(session);
   }
 
+  /**
+   * 動く頂点ごとに新しい番号を予約する（旧番号→新番号。頂点不変化）。辺に頂点を
+   * 足す道具の予約と同じ採番の口を通すので、保存されている番号と重ならない。
+   * 採番の口が無い、または動く頂点が無ければ undefined（予約なし）。
+   * 同じ番号が重なって渡されても予約は 1 つにする。
+   */
+  function reserveMovedVertexIds(
+    vertexIds: Iterable<VertexId>,
+  ): ReadonlyMap<VertexId, VertexId> | undefined {
+    if (deps.nextVertexId === undefined) return undefined;
+    const renames = new Map<VertexId, VertexId>();
+    for (const id of vertexIds) {
+      if (!renames.has(id)) renames.set(id, deps.nextVertexId());
+    }
+    return renames.size === 0 ? undefined : renames;
+  }
+
   function targetFromHit(hit: HitResult): DragTarget | null {
     if (hit.kind === HIT_KIND.Vertex) {
       const ringId = deps.ringIdForVertex?.(hit);
@@ -299,12 +326,17 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
         selection === undefined
           ? undefined
           : companionVertexIdsFor(selection, hit.featureId, hit.vertexId);
+      const movedVertexRenames = reserveMovedVertexIds([
+        hit.vertexId,
+        ...(companionVertexIds ?? []),
+      ]);
       return {
         tool: EDIT_TOOL.VertexMove,
         featureId: hit.featureId,
         vertexId: hit.vertexId,
         ...(ringId !== undefined ? { ringId } : {}),
         ...(companionVertexIds !== undefined ? { companionVertexIds } : {}),
+        ...(movedVertexRenames !== undefined ? { movedVertexRenames } : {}),
       };
     }
     if (hit.kind === HIT_KIND.FeatureBody) {
@@ -312,7 +344,14 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       // FR-88). Gated by the host so a body hit that is merely selecting (not on the
       // active feature, or move not permitted) stays plain U22 selection.
       if (deps.featureMoveAllowed?.(hit) === true) {
-        return { tool: EDIT_TOOL.FeatureMove, featureId: hit.featureId };
+        const movedVertexRenames = reserveMovedVertexIds(
+          deps.featureVertexIds?.(hit.featureId) ?? [],
+        );
+        return {
+          tool: EDIT_TOOL.FeatureMove,
+          featureId: hit.featureId,
+          ...(movedVertexRenames !== undefined ? { movedVertexRenames } : {}),
+        };
       }
       return null;
     }

@@ -372,6 +372,33 @@ describe('confirmRelease — 確定の関門（A5 / A6）', () => {
     expect(outcome.reason).toBe(EDIT_REFUSAL.OutsideWorld);
   });
 
+  it('付け替えた頂点は新しい番号の体で辺を測る（頂点不変化）', () => {
+    // 移動量を足した値では辺がちょうど 180 度になるが、記録に入る体
+    // （新しい番号で運ばれる）は 159 度で、辺は 179 度に収まる。
+    let session = beginDrag(vertexTarget, coord(0, 0));
+    session = updateDrag(session, { preview: coord(160, 0) });
+    const outcome = confirmRelease({
+      session,
+      anchorTime: timePointYear(0),
+      snapshot: buildSnapshot({
+        feature: line('L', ['v0', 'b']),
+        vertices: [createVertex(vid('v0-moved'), coord(159, 0))],
+        movedVertexRenames: new Map([[vid('v0'), vid('v0-moved')]]),
+      }),
+      current: { applied: 0 },
+      ports: ports(),
+      movingRings: [
+        {
+          coordinates: [coord(0, 0), coord(-20, 20), coord(-20, -20)],
+          vertexIds: [vid('v0'), vid('b'), vid('c')],
+          closed: true,
+          movingIndexes: [0],
+        },
+      ],
+    });
+    expect(outcome.kind).toBe(RELEASE_OUTCOME.Processed);
+  });
+
   it('±90 度ちょうどは通す（極そのものは場所である）', () => {
     let session = beginDrag(vertexTarget, coord(0, 80));
     session = updateDrag(session, { preview: coord(0, 90) });
