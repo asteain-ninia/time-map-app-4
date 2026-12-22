@@ -6,7 +6,7 @@
 // 歴史の錨を足す形は、利用者が書いていない記録を増やすので採らない。
 //
 // 確定の年に輪になる行き先は、提案（`proposal.ts`）が `isLegalNewParent` で断る。確定の口（`applyProposal`）は値を返す
-// 約束で断りを返せないので、この型を投げ、画面の側の守り（`ui/consistency-binding.ts` の `rejectionOfThrow`）が年と名前を
+// 約束で断りを返せないので、この型を投げ、画面の側の守り（`ui/rejection-of-throw.ts` の `rejectionOfThrow`）が年と名前を
 // 入れた文の断りに変える（`direct-domain-refusal.ts`・合体の `merge/parent-cycle-refusal.ts` と同じ作法）。
 
 import type { FeatureId } from '../ids';

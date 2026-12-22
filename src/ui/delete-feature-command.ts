@@ -7,6 +7,7 @@ import { deleteFeatureFromHistories } from '../domain/deletion/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { type DomainRoot, calendar } from './consistency-context';
 import { changedHistoryFeatureIds } from './consistency-command';
+import { rejectionOfThrow } from './rejection-of-throw';
 
 const DELETE_COMMIT_KIND = defineCommandKind('u44-delete-commit');
 
@@ -82,4 +83,31 @@ export function createDeleteFeatureCommandForRoot(
     ...createStateSwapCommand(DELETE_COMMIT_KIND, UI_COMMAND_LABEL.Delete, root, finalState, forward),
     allYearsDeleteTarget: targetId,
   };
+}
+
+/** 全部の年の削除の命令構築の結果。対象が居ない形と、構築が投げて断る形を混ぜない。 */
+export type DeleteFeatureCommandResult =
+  | { readonly kind: 'ready'; readonly command: DeleteFeatureCommand }
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'refused'; readonly message: string };
+
+/**
+ * 削除の命令を、投げたら断りに変えて構築する（B295）。
+ *
+ * 構築はその場で削除の計画を走らせるので、データ整合性チェックが指摘する壊れた記録では
+ * 後始末の確かめが投げることがある。形を無くす確定は束ねの守り（`runGuarded`）が同じ
+ * 投げを内部の断りに変えるが、削除の構築2か所（確定と、影響の確認を出す前の漏斗）は
+ * 受け止めておらず、状態行に何も出ないまま止まっていた。構築の1呼び出しだけを包み、
+ * 文は {@link rejectionOfThrow} の1本に寄せる。投げた時点では記録も履歴も変わっていない。
+ */
+export function tryCreateDeleteFeatureCommandForRoot(
+  root: DomainRoot,
+  targetId: FeatureId,
+): DeleteFeatureCommandResult {
+  try {
+    const command = createDeleteFeatureCommandForRoot(root, targetId);
+    return command === null ? { kind: 'absent' } : { kind: 'ready', command };
+  } catch (error) {
+    return { kind: 'refused', message: rejectionOfThrow(error).message };
+  }
 }

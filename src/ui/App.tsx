@@ -278,7 +278,7 @@ import {
   createVertexDeleteBinding,
   setConsistencyProcessGate,
 } from './consistency-binding';
-import { createDeleteFeatureCommandForRoot, type DeleteFeatureCommand } from './delete-feature-command';
+import { tryCreateDeleteFeatureCommandForRoot, type DeleteFeatureCommand } from './delete-feature-command';
 import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
@@ -1754,7 +1754,7 @@ export function App(): JSX.Element {
   // through U31's indivisible 全錨 delete (sweep 全時間軸 + 双方向参照掃除 + 空集約の
   // 連鎖剪定, FR-41 / FR-35) — the SAME pure {@link createDeleteFeatureCommand} the
   // (future) プロパティ削除ボタン also routes through (single truth source, 教訓 5.30),
-  // wrapped by `createDeleteFeatureCommandForRoot` into the SAME whole-state-swap
+  // wrapped by `tryCreateDeleteFeatureCommandForRoot` into the SAME whole-state-swap
   // command shape add / knife / edit commits use, then recorded as ONE undo unit via
   // `recordCommand` (教訓 5.11 / 5.24): an absent target builds no command (no幽霊
   // entry), and the deleted feature drops out of selection while undo restores it.
@@ -1918,8 +1918,14 @@ export function App(): JSX.Element {
       const before = store.getState();
       if (before.refuseEditDuringLoad()) return;
       const name = featureNameOf(featureId);
-      const command = createDeleteFeatureCommandForRoot(before.domain, featureId);
-      if (command === null) return;
+      // B295: 壊れた記録では構築が投げることがある。形を無くす確定と同じ断りを状態行に出す。
+      const built = tryCreateDeleteFeatureCommandForRoot(before.domain, featureId);
+      if (built.kind === 'absent') return;
+      if (built.kind === 'refused') {
+        statusMessageStore.failure(built.message);
+        return;
+      }
+      const command = built.command;
       const held = endHereDrawingTarget.current;
       const drawing = readProjectDrawing(store);
       const draft = propertyDraftStatus.readReplacementDraft();
@@ -2021,8 +2027,13 @@ export function App(): JSX.Element {
           // A8: Delete キー / 編集メニュー / 右クリックの「削除」は、ここで **確認を
           // 挟む**（これまでは即座に消えていた）。実際の削除は commitFeatureDelete。
           // 対象が既に居なければ確認も出さない（教訓 5.24 の no-op ガードを前倒し）。
-          const command = createDeleteFeatureCommandForRoot(store.getState().domain, featureId);
-          if (command === null) return;
+          const built = tryCreateDeleteFeatureCommandForRoot(store.getState().domain, featureId);
+          if (built.kind === 'absent') return;
+          if (built.kind === 'refused') {
+            statusMessageStore.failure(built.message);
+            return;
+          }
+          const command = built.command;
           const view = resolveDeleteImpactRef.current?.(featureId);
           if (view === undefined) return;
           const before = store.getState();
