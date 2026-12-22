@@ -1224,3 +1224,69 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
   });
 
 });
+
+describe('B311 競合解決の共有中点', () => {
+  const vertical = face('Q', [
+    ['q0', 20, 0], ['q1', 40, 0], ['q2', 40, 20], ['q3', 20, 20], ['qm', 20, 10],
+  ]);
+  const slope = face('Q', [
+    ['q0', 0, 0], ['qm', 16, 8.03125], ['q1', 32, 16.0625], ['q2', 32, 24], ['q3', 0, 24],
+  ]);
+  const slopeA = face('A', [['a0', 1, -2], ['a1', 17, -2], ['a2', 17, 12], ['a3', 1, 12]]);
+
+  it.each([1, 2, 3])('元の辺から %s 目盛り内側にある中点を共有する', (cells) => {
+    const east = 20 + cells / 10000000;
+    const a = face('A', [['a0', 0, 2], ['a1', east, 2], ['a2', east, 18], ['a3', 0, 18]]);
+    const root = project([history('Q', 0, vertical)]);
+    const { result } = addAndTrim(root, a);
+    const after = committed(result).state;
+    expect(citedAt(after, 'A', ADD_YEAR)).toContain('qm@20,10');
+    expect(citedAt(after, 'Q', ADD_YEAR)).toContain('qm@20,10');
+    expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+    expect(committed(result).command.undo(after).state).toBe(root);
+  });
+
+  it('未丸めの斜めの切り口にあった中点を共有し、後で動けば両面で同じ id を引く', () => {
+    const root = project([history('Q', 0, slope)]);
+    const { result } = addAndTrim(root, slopeA);
+    const after = committed(result).state;
+    expect(citedAt(after, 'A', ADD_YEAR)).toContain('qm@16,8.03125');
+    expect(citedAt(after, 'Q', ADD_YEAR)).toContain('qm@16,8.03125');
+    expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+    expect(committed(result).command.undo(after).state).toBe(root);
+    const now = featuresAt(after, timePointYear(ADD_YEAR)).find((f) => f.id === asFeatureId('Q'))!;
+    const moved = move(after, { feature: now, vertices: [] }, 3000, [v('qm', 16, 7.9)]);
+    expect(citedAt(moved, 'A', 3000)).toContain('qm@16,7.9');
+    expect(citedAt(moved, 'Q', 3000)).toContain('qm@16,7.9');
+    expect(overlapsAt(moved, 3000)).toEqual([]);
+    expect(issuesAfterReload(moved)).toEqual([]);
+  });
+
+  it.each([0, 1, 2])('削る前から接するか %s 目盛り外にある別の辺の中点は、頼まれていない共有をしない', (cells) => {
+    const east = 20 + cells / 10000000;
+    const q = face('Q', [
+      ['q0', 15, 0], ['q1', 40, 0], ['q2', 40, 20], ['q3', east, 20], ['qm', east, 15],
+      ['q4', east, 10], ['q5', 15, 10],
+    ]);
+    const a = face('A', [['a0', 0, 0], ['a1', 20, 0], ['a2', 20, 20], ['a3', 0, 20]]);
+    const after = committed(addAndTrim(project([history('Q', 0, q)]), a).result).state;
+    expect(citedAt(after, 'A', ADD_YEAR).some((c) => c.startsWith('qm@'))).toBe(false);
+    expect(citedAt(after, 'Q', ADD_YEAR).some((c) => c.startsWith('qm@'))).toBe(true);
+    expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('継ぎ目をまたぐ斜めの切り口も同じ優先面の頂点に溶接する', () => {
+    const q = face('Q', [
+      ['q0', 170, 0], ['qm', -174, 8.03125], ['q1', -158, 16.0625], ['q2', -158, 24], ['q3', 170, 24],
+    ]);
+    const a = face('A', [['a0', 171, -2], ['a1', -173, -2], ['a2', -173, 12], ['a3', 171, 12]]);
+    const result = committed(addAndTrim(project([history('Q', 0, q)]), a).result).state;
+    expect(citedAt(result, 'A', ADD_YEAR)).toContain('qm@-174,8.03125');
+    expect(citedAt(result, 'Q', ADD_YEAR)).toContain('qm@-174,8.03125');
+    expect(overlapsAt(result, ADD_YEAR)).toEqual([]);
+    expect(issuesAfterReload(result)).toEqual([]);
+  });
+});

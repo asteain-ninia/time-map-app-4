@@ -26,6 +26,7 @@ import {
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import {
   difference,
+  differenceWithClipBoundary,
   EMPTY_MULTI_POLYGON,
   intersection,
   isMultiPolygonEmpty,
@@ -106,15 +107,26 @@ export function subtractAcrossSeam(
   subject: GeoMultiPolygon,
   clip: GeoMultiPolygon,
   keepPoints: readonly WorldCoordinate[],
+  clipBoundaryPoints?: readonly WorldCoordinate[],
 ): SubtractAcrossSeamResult {
   const ref = referenceLonForMultiPolygon(subject);
   const alignedSubject = alignMultiPolygon(subject, ref);
   const alignedClip = alignMultiPolygon(clip, ref);
-  const diff = difference(alignedSubject, replicateAcrossSeam(alignedClip, alignedSubject));
+  const replicatedClip = replicateAcrossSeam(alignedClip, alignedSubject);
+  const normal = () => difference(alignedSubject, replicatedClip);
+  const restored = clipBoundaryPoints !== undefined && clipBoundaryPoints.length > 0
+    ? differenceWithClipBoundary(alignedSubject, replicatedClip, clipBoundaryPoints)
+    : undefined;
+  // 優先面の元頂点を戻すには、通常の量子化・不変条件と差分の検算も通る必要がある。
+  // 戻すことでそれらを通れなくなった形では、以前どおりの差分に戻す。
+  const restoredOk =
+    restored !== undefined && isOk(restored) && !isMultiPolygonEmpty(restored.result) &&
+    differenceAddsUp(alignedSubject, alignedClip, restored.result);
+  const diff = restoredOk ? restored : normal();
   if (!isOk(diff)) return { kind: 'rejected', stage: 'diff' };
   if (isMultiPolygonEmpty(diff.result)) return { kind: 'empty' };
 
-  if (!differenceAddsUp(alignedSubject, alignedClip, diff.result)) {
+  if (!restoredOk && !differenceAddsUp(alignedSubject, alignedClip, diff.result)) {
     return { kind: 'rejected', stage: 'add-up' };
   }
 

@@ -37,7 +37,7 @@ import {
   ringIsCollinear,
   ringLiesWithinRing,
 } from './predicates';
-import { quantizeMultiPolygon, quantizeRing, toCell } from './quantize';
+import { QUANTIZE_SCALE, quantizeMultiPolygon, quantizeRing, toCell } from './quantize';
 import { restoreCutBoundary } from './restore-cut-boundary';
 import {
   EMPTY_MULTI_POLYGON,
@@ -148,6 +148,7 @@ function runBooleanOp(
   subject: GeoMultiPolygon,
   clip: GeoMultiPolygon,
   keepCutBoundary = false,
+  clipBoundaryPoints?: readonly WorldCoordinate[],
 ): BooleanOpResult {
   // The WHOLE pipeline — input quantization, kernel call, AND output conversion —
   // runs inside one R2 try/catch. INPUT quantization is not safe to run outside it:
@@ -188,7 +189,17 @@ function runBooleanOp(
     // the lib->geo conversion can throw (RangeError) if the kernel emits a
     // non-finite vertex.
     const raw = libMultiPolygonToGeo(runKernel(op, subjectLib, clipLib));
-    return keepCutBoundary ? restoreCutBoundary(raw, qSubject, qClip) : raw;
+    if (keepCutBoundary) return restoreCutBoundary(raw, qSubject, qClip);
+    if (clipBoundaryPoints !== undefined && clipBoundaryPoints.length > 0) {
+      // 引く側の境の元頂点のうち、呼び手が共有してよいと認めたものだけを戻す。
+      // 連続の経度の枠へ載せた写しも、格子上で 360 度を法とする同じ鍵で読む。
+      const turn = 360 * QUANTIZE_SCALE;
+      const key = (p: WorldCoordinate): string =>
+        `${String(((toCell(p.lon) % turn) + turn) % turn)},${String(toCell(p.lat))}`;
+      const allowed = new Set(clipBoundaryPoints.map(key));
+      return restoreCutBoundary(raw, qClip, qSubject, (p) => allowed.has(key(p)));
+    }
+    return raw;
   });
 }
 
@@ -422,6 +433,16 @@ export function union(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
 export function difference(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   return runBooleanOp(BOOLEAN_OP.Difference, a, b);
 }
+
+/** 削りで生まれる境に、引く面の元の一直線上の頂点を未丸めの交点から照合して戻す（B311）。 */
+export function differenceWithClipBoundary(
+  a: GeoMultiPolygon,
+  b: GeoMultiPolygon,
+  allowed: readonly WorldCoordinate[],
+): BooleanOpResult {
+  return runBooleanOp(BOOLEAN_OP.Difference, a, b, false, allowed);
+}
+
 
 /** Boolean intersection (A ∩ B). May yield multiple disjoint pieces — all returned. */
 export function intersection(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {

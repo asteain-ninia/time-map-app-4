@@ -14,7 +14,9 @@ import { splitSeriesAt } from '../domain/affiliation/interval-edit';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { detectTerminalOverlaps } from '../domain/spatial/index';
 import { alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, samePointAcrossSeam } from '../domain/geo/seam';
-import { createCoordinate } from '../domain/coordinate';
+import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
+import { gridInteriorParameter } from '../domain/geo/grid-edge';
+import { toCell } from '../domain/geometry/quantize';
 import { locatePointInMultiPolygon, POINT_LOCATION, quantizeCoordinate } from '../domain/geometry/index';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
@@ -246,14 +248,13 @@ export function applyResolutionAt(
     // 途中の折り返しは残らない。溶接で置き換わった角の付け替え（`snapWeldedCorners`）と、削った面の角を優先した面に
     // 入れる処理（`shareTrimmedCorners`）が、同じときに共有をやめるのと同じ線（技術方針 §6.13）。存続期間の編集の
     // 確定は確定する形の輪の検査を通らないので、ここで見る。
-    const restorable = offRings(referencedVertexBodies(priority, vertices), adjust, vertices).filter(
-      (v) => !withheld.has(v.id),
-    );
+    const off = offRings(referencedVertexBodies(priority, vertices), adjust, vertices);
+    const restorable = off.provenance.filter((v) => !withheld.has(v.id));
     const adjustPoints = [
       ...referencedVertexBodies(adjust, vertices).map((v) => v.coordinate),
-      ...restorable.map((v) => v.coordinate),
+      ...off.exactRestore.filter((v) => !withheld.has(v.id)).map((v) => v.coordinate),
     ];
-    const subtracted = subtractAcrossSeam(adjustArea, priorityArea, adjustPoints);
+    const subtracted = subtractAcrossSeam(adjustArea, priorityArea, adjustPoints, restorable.map((v) => v.coordinate));
     if (subtracted.kind !== 'ok') return undefined;
     // HB3-10 — WELD the trimmed boundary onto the vertices that are already there,
     // instead of re-minting the whole ring. The candidate order IS the precedence:
@@ -396,11 +397,15 @@ const OFF_RINGS_LAT_SLACK = 1e-4;
 
 /**
  * `candidates` のうち、`feature` の輪の上（輪の頂点と同じ点、または辺の途中）に無いもの（B282。削りの戻す点の
- * 絞り込み）。同じ点かは溶接と同じ量子化の鍵で、辺の途中かは `liesMidEdge`（経度 ±180 をまたぐ辺も見る）で見る。
+ * 絞り込み）。同じ点かは溶接と同じ量子化の鍵で見る。2 目盛り以内の点を新たに候補とするのは、U06 の未丸め
+ * の交点で優先面の境と証明できる経路だけ。丸めた輪から拾う従来の経路の候補幅は変えない（B311）。
  * 頂点の多い面どうしの削りを遅くしないよう、輪の座標は 1 度だけ引き、辺を緯度 1 度ごとの帯に分けて、点と同じ帯の
  * 辺だけを見る（緯度は周をまたがない）。
  */
-function offRings(candidates: readonly Vertex[], feature: LeafFeature, store: VertexStore): Vertex[] {
+function offRings(candidates: readonly Vertex[], feature: LeafFeature, store: VertexStore): {
+  readonly provenance: readonly Vertex[];
+  readonly exactRestore: readonly Vertex[];
+} {
   const corners = new Set<string>();
   const bands = new Map<number, { a: Vertex['coordinate']; b: Vertex['coordinate'] }[]>();
   for (const ring of feature.shape.rings) {
@@ -418,11 +423,24 @@ function offRings(candidates: readonly Vertex[], feature: LeafFeature, store: Ve
       }
     });
   }
-  return candidates.filter((v) => {
-    if (corners.has(vertexCoordKey(v.coordinate))) return false;
+  const provenance: Vertex[] = [];
+  const exactRestore: Vertex[] = [];
+  const gridCell = (p: WorldCoordinate, lon = p.lon) => ({ lon: toCell(lon), lat: toCell(p.lat) });
+  for (const v of candidates) {
+    if (corners.has(vertexCoordKey(v.coordinate))) continue;
     const edges = bands.get(Math.floor(v.coordinate.lat)) ?? [];
-    return !edges.some((e) => liesMidEdge(v.coordinate, e.a, e.b));
-  });
+    const near = edges.filter((e) => liesMidEdge(v.coordinate, e.a, e.b));
+    // 分割などでは 2 目盛りの近さが必要だが、元の辺から 1 目盛り内側の頂点は
+    // 前から触れていたとは限らない。近い辺について差分の計算と同じ格子で照合する。
+    if (near.some((e) => {
+      const a = anchorLonToRef(e.a.lon, v.coordinate.lon);
+      const b = anchorLonToRef(e.b.lon, a);
+      return gridInteriorParameter(gridCell(e.a, a), gridCell(e.b, b), gridCell(v.coordinate)) !== undefined;
+    })) continue;
+    provenance.push(v);
+    if (near.length === 0) exactRestore.push(v);
+  }
+  return { provenance, exactRestore };
 }
 
 /** 削る前の削る面の角 1 つ（id・座標・輪の前後の頂点）。 */
@@ -586,7 +604,7 @@ function shareTrimmedCorners(
   }
   // 先に元の輪（変更の無い辺）の上の中点を帯の索引で落とす。優先した面の輪を全ての元の角で走査しない。
   // 丸めで元の輪からわずかに外れた点も新しい境の根拠にしない。穴も飛び地も含む元の面の内側だけを見る。
-  const off = new Set(offRings(probes.map(p=>p.midpoint),old,oldStore));
+  const off = new Set(offRings(probes.map(p=>p.midpoint),old,oldStore).exactRestore);
   const eligible = new Set<VertexId>();
   for(const {midpoint,ends} of probes){
     if(!off.has(midpoint)||![-360,0,360].some(turn=>locatePointInMultiPolygon(
