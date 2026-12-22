@@ -28,6 +28,7 @@
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { WorldCoordinate } from '../../domain/coordinate';
@@ -805,34 +806,14 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     drill.clearPreview();
   }, [drill]);
 
-  // --- Camera passthrough (mirrors the ring-edit / knife bridge): forward wheel +
-  // non-left pointer events to the live dispatcher so pan / zoom keep working while
-  // drilling. The LEFT button is consumed by target / region input above.
-  const onMapWheel = useCallback(
-    (e: { clientX: number; clientY: number; deltaY: number; deltaMode: number }) => {
-      mapCameraInput.wheel(e.clientX, e.clientY, e.deltaY, e.deltaMode);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerDown = useCallback(
-    (e: PointerEvent) => {
-      if (e.button === 0) return; // left = drill input (handled by onMapPointerDown)
-      mapCameraInput.pointerDown(e, e.clientX, e.clientY);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerMove = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerMove(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerUp = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerUp(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerCancel = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerCancel(e.pointerId),
-    [mapCameraInput],
-  );
+  // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。
+  const {
+    onMapWheel,
+    onMapCameraPointerDown,
+    onMapCameraPointerMove,
+    onMapCameraPointerUp,
+    onMapCameraPointerCancel,
+  } = useToolCameraPassthrough(mapCameraInput);
 
   if (drill.flow === DRILL_FLOW.Idle) return null;
 
@@ -849,7 +830,9 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
           間も同じ橋を **幕** として残す。分ける道具と同じ形（左クリックは受け止めて理由を
           言う、ホイールと中ボタンの移動は通す）。 */}
       {(drawing || drillEntering) && (
-        <DrillInputBridge
+        <ToolInputBridge
+          className="drill-tool__input"
+          testId="drill-input-layer"
           locked={drillEntering}
           onMapPointerDown={onMapPointerDown}
           onMapPointerMove={onMapPointerMove}
@@ -921,87 +904,3 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   );
 }
 
-/**
- * The transparent map-input bridge mounted while a drill session is selecting / drawing
- * (教訓 5.14). It forwards LEFT presses + moves to the hook (target / region input) via
- * React handlers, AND forwards the camera-only events (wheel + non-left pointer) to the
- * live map dispatcher through a native ref (React registers `onWheel` as a PASSIVE root
- * listener, so a React handler cannot preventDefault the page scroll). Kept per-controller
- * because the LEFT-button forwarding differs (教訓 5.30 過剰共有の戒め) — this bridge
- * mirrors the ring-edit shape (pointerdown + pointermove for the region draft), NOT the
- * knife固定円 shape.
- */
-function DrillInputBridge(props: {
-  /** 幕として置いている（N-13）。見た目（カーソル）だけを変える。 */
-  readonly locked?: boolean;
-  readonly onMapPointerDown: (e: { clientX: number; clientY: number; button?: number }) => void;
-  readonly onMapPointerMove: (e: { clientX: number; clientY: number }) => void;
-  /** ポインタが地図を出た（B338。カーソルを追う仮の頂点と辺を消す）。 */
-  readonly onMapPointerLeave: () => void;
-  readonly onMapWheel: (e: {
-    clientX: number;
-    clientY: number;
-    deltaY: number;
-    deltaMode: number;
-  }) => void;
-  readonly onMapCameraPointerDown: (e: PointerEvent) => void;
-  readonly onMapCameraPointerMove: (e: PointerEvent) => void;
-  readonly onMapCameraPointerUp: (e: PointerEvent) => void;
-  readonly onMapCameraPointerCancel: (e: PointerEvent) => void;
-}): JSX.Element {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const {
-    onMapPointerDown,
-    onMapPointerMove,
-    onMapPointerLeave,
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  } = props;
-  useEffect(() => {
-    const el = ref.current;
-    if (el === null) return;
-    const onWheel = (e: WheelEvent): void => {
-      e.preventDefault();
-      onMapWheel({
-        clientX: e.clientX,
-        clientY: e.clientY,
-        deltaY: e.deltaY,
-        deltaMode: e.deltaMode,
-      });
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    el.addEventListener('pointerdown', onMapCameraPointerDown);
-    el.addEventListener('pointermove', onMapCameraPointerMove);
-    el.addEventListener('pointerup', onMapCameraPointerUp);
-    el.addEventListener('pointercancel', onMapCameraPointerCancel);
-    return () => {
-      el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('pointerdown', onMapCameraPointerDown);
-      el.removeEventListener('pointermove', onMapCameraPointerMove);
-      el.removeEventListener('pointerup', onMapCameraPointerUp);
-      el.removeEventListener('pointercancel', onMapCameraPointerCancel);
-    };
-  }, [
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  ]);
-  return (
-    <div
-      ref={ref}
-      className="drill-tool__input"
-      data-testid="drill-input-layer"
-      data-locked={props.locked === true ? 'true' : 'false'}
-      onPointerDown={(e) =>
-        onMapPointerDown({ clientX: e.clientX, clientY: e.clientY, button: e.button })
-      }
-      onPointerMove={(e) => onMapPointerMove({ clientX: e.clientX, clientY: e.clientY })}
-      onPointerLeave={onMapPointerLeave}
-    />
-  );
-}

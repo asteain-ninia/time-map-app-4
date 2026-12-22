@@ -29,6 +29,7 @@
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -965,36 +966,14 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     [knife, screenToWorld, featureAtPoint, circleWorldRadius],
   );
 
-  // --- Camera passthrough (bughunt: ナイフ描画中の中ボタンパン/ホイールズーム). The
-  // input bridge captures every pointer/wheel event over the map; forward the
-  // camera-only ones (wheel + non-left pointer) to the live map dispatcher so 中ボタ
-  // ンパン / ホイールズーム keep working while selecting / drawing. The LEFT button is
-  // consumed by target select / cut-point input above and is NOT forwarded.
-  const onMapWheel = useCallback(
-    (e: { clientX: number; clientY: number; deltaY: number; deltaMode: number }) => {
-      mapCameraInput.wheel(e.clientX, e.clientY, e.deltaY, e.deltaMode);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerDown = useCallback(
-    (e: PointerEvent) => {
-      if (e.button === 0) return; // left = target/cut input (handled by onMapPointerDown)
-      mapCameraInput.pointerDown(e, e.clientX, e.clientY);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerMove = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerMove(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerUp = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerUp(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerCancel = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerCancel(e.pointerId),
-    [mapCameraInput],
-  );
+  // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。
+  const {
+    onMapWheel,
+    onMapCameraPointerDown,
+    onMapCameraPointerMove,
+    onMapCameraPointerUp,
+    onMapCameraPointerCancel,
+  } = useToolCameraPassthrough(mapCameraInput);
 
   // --- 案内・断り・確定の列をオプションバーへ（増分 5d / 設計書 §C.4）------------
   //
@@ -1275,86 +1254,6 @@ interface KnifeToolChromeProps<S> {
   readonly onMapCameraPointerCancel: (e: PointerEvent) => void;
 }
 
-/**
- * The transparent map-input bridge mounted while selecting / drawing (教訓 5.14). It
- * forwards LEFT-button presses to the knife hook (target select / cut input) via a
- * React handler, AND forwards the camera-only events (wheel + non-left pointer) to
- * the live map dispatcher (bughunt: ナイフ描画中の中ボタンパン/ホイールズーム).
- *
- * The wheel + pointer listeners are attached NATIVELY through a ref because React
- * registers `onWheel` as a PASSIVE root listener, so a React handler cannot
- * `preventDefault()` the page scroll — the host's own map listener uses
- * `{ passive: false }` for the same reason, and we mirror it so a notch zooms
- * instead of scrolling. (Mirrors AddInputBridge — kept per-controller because the
- * LEFT-button forwarding differs, 教訓 5.30 過剰共有の戒め.)
- */
-function KnifeInputBridge(props: {
-  /** 幕として置いている（N-13）。見た目（カーソル）だけを変える。 */
-  readonly locked?: boolean;
-  readonly onMapPointerDown: (e: { clientX: number; clientY: number; button?: number }) => void;
-  readonly onMapWheel: (e: {
-    clientX: number;
-    clientY: number;
-    deltaY: number;
-    deltaMode: number;
-  }) => void;
-  readonly onMapCameraPointerDown: (e: PointerEvent) => void;
-  readonly onMapCameraPointerMove: (e: PointerEvent) => void;
-  readonly onMapCameraPointerUp: (e: PointerEvent) => void;
-  readonly onMapCameraPointerCancel: (e: PointerEvent) => void;
-}): JSX.Element {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const {
-    onMapPointerDown,
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  } = props;
-  useEffect(() => {
-    const el = ref.current;
-    if (el === null) return;
-    const onWheel = (e: WheelEvent): void => {
-      e.preventDefault();
-      onMapWheel({
-        clientX: e.clientX,
-        clientY: e.clientY,
-        deltaY: e.deltaY,
-        deltaMode: e.deltaMode,
-      });
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    el.addEventListener('pointerdown', onMapCameraPointerDown);
-    el.addEventListener('pointermove', onMapCameraPointerMove);
-    el.addEventListener('pointerup', onMapCameraPointerUp);
-    el.addEventListener('pointercancel', onMapCameraPointerCancel);
-    return () => {
-      el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('pointerdown', onMapCameraPointerDown);
-      el.removeEventListener('pointermove', onMapCameraPointerMove);
-      el.removeEventListener('pointerup', onMapCameraPointerUp);
-      el.removeEventListener('pointercancel', onMapCameraPointerCancel);
-    };
-  }, [
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  ]);
-  return (
-    <div
-      ref={ref}
-      className="knife-tool__input"
-      data-testid="knife-input-layer"
-      data-locked={props.locked === true ? 'true' : 'false'}
-      onPointerDown={(e) =>
-        onMapPointerDown({ clientX: e.clientX, clientY: e.clientY, button: e.button })
-      }
-    />
-  );
-}
 
 function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null {
   const { knife, guard } = props;
@@ -1381,7 +1280,9 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
         // 左クリックは受け止めて何もしない（背後の地物を選ばせない・動かさせない）。
         // ホイールと中ボタンの移動は通すので、切った形を見回すことはできる。
         knife.flow === KNIFE_FLOW.EnteringProperties) && (
-        <KnifeInputBridge
+        <ToolInputBridge
+          className="knife-tool__input"
+          testId="knife-input-layer"
           locked={knife.flow === KNIFE_FLOW.EnteringProperties}
           onMapPointerDown={props.onMapPointerDown}
           onMapWheel={props.onMapWheel}

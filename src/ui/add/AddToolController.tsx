@@ -21,6 +21,7 @@
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -870,38 +871,14 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     clearPreviewOnLeave();
   }, [clearPreviewOnLeave]);
 
-  // --- Camera passthrough (bughunt: 追加描画中の中ボタンパン/ホイールズーム). The input
-  // bridge captures every pointer/wheel event over the map; forward the camera-only
-  // ones (wheel + non-left pointer) to the live map dispatcher so 中ボタンパン /
-  // ホイールズーム keep working while drawing. The LEFT button is consumed by
-  // placeAt / preview above and is NOT forwarded — the dispatcher would ignore it
-  // anyway (add-mode left is not a pan button), but we keep the surfaces cleanly
-  // separated so the two paths can never both act on one press (教訓 5.9).
-  const onMapWheel = useCallback(
-    (e: { clientX: number; clientY: number; deltaY: number; deltaMode: number }) => {
-      mapCameraInput.wheel(e.clientX, e.clientY, e.deltaY, e.deltaMode);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerDown = useCallback(
-    (e: PointerEvent) => {
-      if (e.button === 0) return; // left = tool placement (handled by onMapPointerDown)
-      mapCameraInput.pointerDown(e, e.clientX, e.clientY);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerMove = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerMove(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerUp = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerUp(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerCancel = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerCancel(e.pointerId),
-    [mapCameraInput],
-  );
+  // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。
+  const {
+    onMapWheel,
+    onMapCameraPointerDown,
+    onMapCameraPointerMove,
+    onMapCameraPointerUp,
+    onMapCameraPointerCancel,
+  } = useToolCameraPassthrough(mapCameraInput);
 
   // --- オプションバー（設計書 §C.4）へ押し込む（増分 3）------------------------
   //
@@ -1334,108 +1311,6 @@ interface AddToolChromeProps {
   readonly onMapCameraPointerCancel: (e: PointerEvent) => void;
 }
 
-/**
- * The transparent map-input bridge mounted while drawing (教訓 5.14). It forwards
- * LEFT-button press / move to the add hook (placeAt / preview) via React handlers,
- * AND forwards the camera-only events (wheel + non-left pointer) to the live map
- * dispatcher (bughunt: 追加描画中の中ボタンパン/ホイールズーム).
- *
- * The wheel + pointer listeners are attached NATIVELY through a ref rather than as
- * React props because React registers `onWheel` as a PASSIVE root listener, so a
- * React handler cannot `preventDefault()` the page scroll — the host's own map
- * listener uses `{ passive: false }` for exactly this reason, and we mirror it so a
- * notch becomes a zoom, not a scroll. The native pointer listeners additionally let
- * a middle-button pan use the bridge's own `setPointerCapture` for the drag
- * (受け入れ基準 3 連続保証), which the camera port performs via `e.currentTarget`.
- */
-function AddInputBridge(props: {
-  readonly onMapPointerDown: (e: {
-    clientX: number;
-    clientY: number;
-    button?: number;
-    ctrlKey?: boolean;
-  }) => void;
-  readonly onMapPointerMove: (e: {
-    clientX: number;
-    clientY: number;
-    ctrlKey?: boolean;
-  }) => void;
-  readonly onMapPointerLeave: () => void;
-  readonly onMapWheel: (e: {
-    clientX: number;
-    clientY: number;
-    deltaY: number;
-    deltaMode: number;
-  }) => void;
-  readonly onMapCameraPointerDown: (e: PointerEvent) => void;
-  readonly onMapCameraPointerMove: (e: PointerEvent) => void;
-  readonly onMapCameraPointerUp: (e: PointerEvent) => void;
-  readonly onMapCameraPointerCancel: (e: PointerEvent) => void;
-}): JSX.Element {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const {
-    onMapPointerDown,
-    onMapPointerMove,
-    onMapPointerLeave,
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  } = props;
-  useEffect(() => {
-    const el = ref.current;
-    if (el === null) return;
-    const onWheel = (e: WheelEvent): void => {
-      // Suppress page scroll so a notch zooms (mirrors the host's passive:false
-      // wheel listener); then forward to the cursor-anchored zoom.
-      e.preventDefault();
-      onMapWheel({
-        clientX: e.clientX,
-        clientY: e.clientY,
-        deltaY: e.deltaY,
-        deltaMode: e.deltaMode,
-      });
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    el.addEventListener('pointerdown', onMapCameraPointerDown);
-    el.addEventListener('pointermove', onMapCameraPointerMove);
-    el.addEventListener('pointerup', onMapCameraPointerUp);
-    el.addEventListener('pointercancel', onMapCameraPointerCancel);
-    return () => {
-      el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('pointerdown', onMapCameraPointerDown);
-      el.removeEventListener('pointermove', onMapCameraPointerMove);
-      el.removeEventListener('pointerup', onMapCameraPointerUp);
-      el.removeEventListener('pointercancel', onMapCameraPointerCancel);
-    };
-  }, [
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  ]);
-  return (
-    <div
-      ref={ref}
-      className="add-tool__input"
-      data-testid="add-input-layer"
-      onPointerDown={(e) =>
-        onMapPointerDown({
-          clientX: e.clientX,
-          clientY: e.clientY,
-          button: e.button,
-          ctrlKey: e.ctrlKey,
-        })
-      }
-      onPointerMove={(e) =>
-        onMapPointerMove({ clientX: e.clientX, clientY: e.clientY, ctrlKey: e.ctrlKey })
-      }
-      onPointerLeave={onMapPointerLeave}
-    />
-  );
-}
 
 function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
   const { add, armed, pendingDiscard } = props;
@@ -1461,7 +1336,9 @@ function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
           （`ui/knife` / `ui/drill`、まだ地図の上に浮いている）と吸着 ▾ のポップオーバーが
           ある。台帳は設計書 §B.5 に置いてあるので、部品を足したらそちらも直すこと。 */}
       {(add.phase === ADD_PHASE.Drawing || armed) && props.inputActive && (
-        <AddInputBridge
+        <ToolInputBridge
+          className="add-tool__input"
+          testId="add-input-layer"
           onMapPointerDown={props.onMapPointerDown}
           onMapPointerMove={props.onMapPointerMove}
           onMapPointerLeave={props.onMapPointerLeave}

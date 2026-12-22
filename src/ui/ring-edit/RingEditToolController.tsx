@@ -23,6 +23,7 @@
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -700,33 +701,14 @@ export function RingEditToolController<S>(
     ring.clearPreview();
   }, [ring]);
 
-  // --- Camera passthrough (mirrors the knife bridge): forward wheel + non-left pointer
-  // events to the live dispatcher so pan / zoom keep working while ring-editing.
-  const onMapWheel = useCallback(
-    (e: { clientX: number; clientY: number; deltaY: number; deltaMode: number }) => {
-      mapCameraInput.wheel(e.clientX, e.clientY, e.deltaY, e.deltaMode);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerDown = useCallback(
-    (e: PointerEvent) => {
-      if (e.button === 0) return; // left = ring-edit input (handled by onMapPointerDown)
-      mapCameraInput.pointerDown(e, e.clientX, e.clientY);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerMove = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerMove(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerUp = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerUp(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerCancel = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerCancel(e.pointerId),
-    [mapCameraInput],
-  );
+  // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。
+  const {
+    onMapWheel,
+    onMapCameraPointerDown,
+    onMapCameraPointerMove,
+    onMapCameraPointerUp,
+    onMapCameraPointerCancel,
+  } = useToolCameraPassthrough(mapCameraInput);
 
   if (ring.flow === RING_EDIT_FLOW.Idle) return null;
 
@@ -736,7 +718,9 @@ export function RingEditToolController<S>(
           forwards LEFT presses to the hook (target / vertex / ring input) AND
           camera-only events (wheel + non-left pointer) to the live dispatcher so
           中ボタンパン / ホイールズーム keep working. */}
-      <RingEditInputBridge
+      <ToolInputBridge
+          className="ring-edit-tool__input"
+          testId="ring-edit-input-layer"
         onMapPointerDown={onMapPointerDown}
         onMapPointerMove={onMapPointerMove}
         onMapPointerLeave={onMapPointerLeave}
@@ -834,82 +818,3 @@ export function RingEditToolController<S>(
   );
 }
 
-/**
- * The transparent map-input bridge mounted while a ring-edit session runs (教訓 5.14).
- * It forwards LEFT presses + moves to the hook via React handlers, AND forwards the
- * camera-only events (wheel + non-left pointer) to the live map dispatcher through a
- * native ref (React registers `onWheel` as a PASSIVE root listener, so a React handler
- * cannot preventDefault the page scroll). Mirrors KnifeInputBridge — kept per-controller
- * because the LEFT-button forwarding differs (教訓 5.30 過剰共有の戒め).
- */
-function RingEditInputBridge(props: {
-  readonly onMapPointerDown: (e: { clientX: number; clientY: number; button?: number }) => void;
-  readonly onMapPointerMove: (e: { clientX: number; clientY: number }) => void;
-  /** ポインタが地図を出た（B338。カーソルを追う仮の頂点と辺を消す）。 */
-  readonly onMapPointerLeave: () => void;
-  readonly onMapWheel: (e: {
-    clientX: number;
-    clientY: number;
-    deltaY: number;
-    deltaMode: number;
-  }) => void;
-  readonly onMapCameraPointerDown: (e: PointerEvent) => void;
-  readonly onMapCameraPointerMove: (e: PointerEvent) => void;
-  readonly onMapCameraPointerUp: (e: PointerEvent) => void;
-  readonly onMapCameraPointerCancel: (e: PointerEvent) => void;
-}): JSX.Element {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const {
-    onMapPointerDown,
-    onMapPointerMove,
-    onMapPointerLeave,
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  } = props;
-  useEffect(() => {
-    const el = ref.current;
-    if (el === null) return;
-    const onWheel = (e: WheelEvent): void => {
-      e.preventDefault();
-      onMapWheel({
-        clientX: e.clientX,
-        clientY: e.clientY,
-        deltaY: e.deltaY,
-        deltaMode: e.deltaMode,
-      });
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    el.addEventListener('pointerdown', onMapCameraPointerDown);
-    el.addEventListener('pointermove', onMapCameraPointerMove);
-    el.addEventListener('pointerup', onMapCameraPointerUp);
-    el.addEventListener('pointercancel', onMapCameraPointerCancel);
-    return () => {
-      el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('pointerdown', onMapCameraPointerDown);
-      el.removeEventListener('pointermove', onMapCameraPointerMove);
-      el.removeEventListener('pointerup', onMapCameraPointerUp);
-      el.removeEventListener('pointercancel', onMapCameraPointerCancel);
-    };
-  }, [
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  ]);
-  return (
-    <div
-      ref={ref}
-      className="ring-edit-tool__input"
-      data-testid="ring-edit-input-layer"
-      onPointerDown={(e) =>
-        onMapPointerDown({ clientX: e.clientX, clientY: e.clientY, button: e.button })
-      }
-      onPointerMove={(e) => onMapPointerMove({ clientX: e.clientX, clientY: e.clientY })}
-      onPointerLeave={onMapPointerLeave}
-    />
-  );
-}

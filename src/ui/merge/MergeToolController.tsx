@@ -25,6 +25,7 @@
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -524,33 +525,14 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     [merge, screenToWorld, featureAtPoint],
   );
 
-  // --- Camera passthrough (mirrors the knife bridge): forward wheel + non-left
-  // pointer events to the live dispatcher so pan / zoom keep working while selecting.
-  const onMapWheel = useCallback(
-    (e: { clientX: number; clientY: number; deltaY: number; deltaMode: number }) => {
-      mapCameraInput.wheel(e.clientX, e.clientY, e.deltaY, e.deltaMode);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerDown = useCallback(
-    (e: PointerEvent) => {
-      if (e.button === 0) return; // left = target toggle (handled by onMapPointerDown)
-      mapCameraInput.pointerDown(e, e.clientX, e.clientY);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerMove = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerMove(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerUp = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerUp(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerCancel = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerCancel(e.pointerId),
-    [mapCameraInput],
-  );
+  // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。
+  const {
+    onMapWheel,
+    onMapCameraPointerDown,
+    onMapCameraPointerMove,
+    onMapCameraPointerUp,
+    onMapCameraPointerCancel,
+  } = useToolCameraPassthrough(mapCameraInput);
 
   const hostEmptiedNotice = props.emptiedNotice;
   const emptiedNotice = useMemo(
@@ -586,7 +568,9 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
           dispatcher (pan / zoom keep working). It is dropped while the FR-52 options
           dialog is open (Choosing) so the dialog's backdrop is the only input layer. */}
       {merge.flow !== MERGE_FLOW.Choosing && (
-        <MergeInputBridge
+        <ToolInputBridge
+          className="merge-tool__input"
+          testId="merge-input-layer"
           onMapPointerDown={onMapPointerDown}
           onMapWheel={onMapWheel}
           onMapCameraPointerDown={onMapCameraPointerDown}
@@ -663,74 +647,3 @@ function describeMergeTargets(
   return rest === 0 ? firstName : EDIT_TOOL_STRINGS.targetWithMore(firstName, rest);
 }
 
-/**
- * The transparent map-input bridge mounted while selecting (教訓 5.14). It forwards
- * LEFT-button presses to the merge hook (target toggle) via a React handler, AND
- * forwards the camera-only events (wheel + non-left pointer) to the live map dispatcher.
- *
- * The wheel + pointer listeners are attached NATIVELY through a ref because React
- * registers `onWheel` as a PASSIVE root listener, so a React handler cannot
- * `preventDefault()` the page scroll — the host's own map listener uses
- * `{ passive: false }` for the same reason, and we mirror it so a notch zooms instead
- * of scrolling. (Mirrors KnifeInputBridge — kept per-controller because the LEFT-button
- * forwarding differs, 教訓 5.30 過剰共有の戒め.)
- */
-function MergeInputBridge(props: {
-  readonly onMapPointerDown: (e: { clientX: number; clientY: number; button?: number }) => void;
-  readonly onMapWheel: (e: {
-    clientX: number;
-    clientY: number;
-    deltaY: number;
-    deltaMode: number;
-  }) => void;
-  readonly onMapCameraPointerDown: (e: PointerEvent) => void;
-  readonly onMapCameraPointerMove: (e: PointerEvent) => void;
-  readonly onMapCameraPointerUp: (e: PointerEvent) => void;
-  readonly onMapCameraPointerCancel: (e: PointerEvent) => void;
-}): JSX.Element {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const {
-    onMapPointerDown,
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  } = props;
-  useEffect(() => {
-    const el = ref.current;
-    if (el === null) return;
-    const onWheel = (e: WheelEvent): void => {
-      e.preventDefault();
-      onMapWheel({ clientX: e.clientX, clientY: e.clientY, deltaY: e.deltaY, deltaMode: e.deltaMode });
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    el.addEventListener('pointerdown', onMapCameraPointerDown);
-    el.addEventListener('pointermove', onMapCameraPointerMove);
-    el.addEventListener('pointerup', onMapCameraPointerUp);
-    el.addEventListener('pointercancel', onMapCameraPointerCancel);
-    return () => {
-      el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('pointerdown', onMapCameraPointerDown);
-      el.removeEventListener('pointermove', onMapCameraPointerMove);
-      el.removeEventListener('pointerup', onMapCameraPointerUp);
-      el.removeEventListener('pointercancel', onMapCameraPointerCancel);
-    };
-  }, [
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  ]);
-  return (
-    <div
-      ref={ref}
-      className="merge-tool__input"
-      data-testid="merge-input-layer"
-      onPointerDown={(e) =>
-        onMapPointerDown({ clientX: e.clientX, clientY: e.clientY, button: e.button })
-      }
-    />
-  );
-}
