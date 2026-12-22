@@ -27,7 +27,7 @@
 
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { effectiveParentId } from '../hierarchy/effective-parent';
-import type { FeatureId } from '../ids';
+import type { FeatureId, VertexId } from '../ids';
 import {
   buildReverseIndex,
   createSharedVertexState,
@@ -62,18 +62,8 @@ export function buildAdjacencyFromLeaves(
 
   // The effective parent per leaf (undefined => the top-level layer) — the same-layer edge gate.
   const layerOf = new Map<FeatureId, FeatureId | undefined>();
-  const containers: ContainerEntry[] = [];
-  for (const leaf of leaves) {
-    layerOf.set(leaf.id, effectiveParentId(leaf, present));
-    for (const ring of leaf.shape.rings) {
-      containers.push({
-        container: { kind: 'ring', featureId: leaf.id, ringId: ring.id },
-        vertexIds: ring.vertexIds,
-      });
-    }
-  }
-
-  const reverseIndex = buildReverseIndex(createSharedVertexState(createVertexStore(), containers));
+  for (const leaf of leaves) layerOf.set(leaf.id, effectiveParentId(leaf, present));
+  const reverseIndex = leafReverseIndex(leaves);
   const sameLayer = (a: FeatureId, b: FeatureId): boolean => layerOf.get(a) === layerOf.get(b);
 
   const edges: AdjacencyEdge[] = [];
@@ -104,37 +94,102 @@ export function buildAdjacencyFromLeaves(
   return buildAdjacencyGraph(nodes, edges);
 }
 
-/**
- * B177: 2 つの断面が同じ隣り合いグラフを生むか（十分条件）。グラフが読むのは
- * 末端ごとの (id、実効上位領域、引用頂点 id の集合) と、その年に居る地物 id の
- * 集合だけなので、それらが等しければ前グラフを組み直さず後グラフを使い回せる
- * （名前変更・頂点の座標移動・パレット変更等）。塗り直しの要否そのものは
- * 呼び手が対象集合・パレット・手動色で別に決めるので、ここで短絡はしない。
- */
-export function adjacencyInputsEqual(
-  a: readonly Feature[],
-  b: readonly Feature[],
-): boolean {
-  if (a === b) return true;
-  const presentA = new Set<FeatureId>(a.map((f) => f.id));
-  const presentB = new Set<FeatureId>(b.map((f) => f.id));
-  if (presentA.size !== presentB.size) return false;
-  for (const id of presentA) if (!presentB.has(id)) return false;
-  const leavesA = a.filter(isLeaf);
-  const leavesB = b.filter(isLeaf);
-  if (leavesA.length !== leavesB.length) return false;
-  for (let i = 0; i < leavesA.length; i += 1) {
-    const x = leavesA[i]!;
-    const y = leavesB[i]!;
+/** 和や差分の判定とも、同じリングの引用表を使う。集める頂点を限定しても引用の採り方は変えない。 */
+function leafReverseIndex(leaves: readonly LeafFeature[], onlyVertices?: ReadonlySet<VertexId>) {
+  const containers: ContainerEntry[] = [];
+  for (const leaf of leaves) for (const ring of leaf.shape.rings) {
+    containers.push({ container: { kind: 'ring', featureId: leaf.id, ringId: ring.id }, vertexIds: ring.vertexIds });
+  }
+  return buildReverseIndex(createSharedVertexState(createVertexStore(), containers), onlyVertices);
+}
+
+function citations(leaf: LeafFeature): ReadonlySet<VertexId> {
+  const ids = new Set<VertexId>();
+  for (const ring of leaf.shape.rings) for (const id of ring.vertexIds) ids.add(id);
+  return ids;
+}
+function sameCitations(a: ReadonlySet<VertexId>, b: ReadonlySet<VertexId>): boolean {
+  if (a.size !== b.size) return false;
+  for (const id of a) if (!b.has(id)) return false;
+  return true;
+}
+
+/** 重複した地物・リング、連結した鍵が衝突しうる id は、元の構築に任せる。 */
+function safeUniqueLeaves(features: readonly Feature[]): { present: ReadonlySet<FeatureId>; leaves: Map<FeatureId, LeafFeature> } | undefined {
+  const seen = new Set<FeatureId>();
+  const leaves = new Map<FeatureId, LeafFeature>();
+  for (const f of features) {
+    if (seen.has(f.id)) return undefined;
+    seen.add(f.id);
+    if (!isLeaf(f)) continue;
+    if (f.id.includes(':')) return undefined;
+    const rings = f.shape.rings.length > 1 ? new Set<string>() : undefined;
+    for (const ring of f.shape.rings) {
+      if (ring.id.includes(':') || rings?.has(ring.id)) return undefined;
+      rings?.add(ring.id);
+    }
+    leaves.set(f.id, f);
+  }
+  return { present: seen, leaves };
+}
+
+/** 名前・色・座標だけの変更で同じ順の同じ形を読む場合、引用表を見ずに等しい。 */
+function sameOrderedInputs(a: readonly Feature[], b: readonly Feature[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!, y = b[i]!;
     if (x === y) continue;
-    if (x.id !== y.id) return false;
-    if (effectiveParentId(x, presentA) !== effectiveParentId(y, presentB)) return false;
-    const citedX = new Set<string>();
-    for (const ring of x.shape.rings) for (const vid of ring.vertexIds) citedX.add(vid);
-    const citedY = new Set<string>();
-    for (const ring of y.shape.rings) for (const vid of ring.vertexIds) citedY.add(vid);
-    if (citedX.size !== citedY.size) return false;
-    for (const vid of citedX) if (!citedY.has(vid)) return false;
+    if (x.id !== y.id || x.kind !== y.kind) return false;
+    if (isLeaf(x) && (!isLeaf(y) || x.parentId !== y.parentId || x.shape !== y.shape)) return false;
   }
   return true;
+}
+
+/**
+ * B177: 後グラフを使い、前グラフを組まずに前後の隣り合いが等しいかを判定する。
+ * 節点集合が違えば null。同じ節点では引用または実効上位領域の変わった末端に接する辺以外は変わらない。
+ * それらの前の引用だけを逆引きし、後グラフの隣と照合する。辺を並べ替えたり署名を作ったりしない。
+ * 等しければ後グラフを返し、異なれば null を返す。不整合な id の例では従来の前グラフを返す。
+ * 前提: current は buildAdjacencyFromLeaves(after) で作られたグラフであること（ここでは検証しない）。
+ */
+export function adjacencyBeforeFromDelta(
+  before: readonly Feature[], after: readonly Feature[], current: AdjacencyGraph,
+): AdjacencyGraph | null {
+  if (before === after || sameOrderedInputs(before, after)) return current;
+  const first = safeUniqueLeaves(before), second = safeUniqueLeaves(after);
+  if (first === undefined || second === undefined) return buildAdjacencyFromLeaves(before);
+  const { leaves: a, present: presentA } = first, { leaves: b, present: presentB } = second;
+  if (a.size !== b.size) return null;
+  for (const id of a.keys()) if (!b.has(id)) return null;
+  const layerA = new Map<FeatureId, FeatureId | undefined>();
+  const changed = new Map<FeatureId, Set<FeatureId>>();
+  const wanted = new Set<VertexId>();
+  for (const [id, old] of a) {
+    const next = b.get(id)!;
+    const layer = effectiveParentId(old, presentA);
+    layerA.set(id, layer);
+    if (layer === effectiveParentId(next, presentB)) {
+      if (old.shape === next.shape) continue;
+      if (sameCitations(citations(old), citations(next))) continue;
+    }
+    changed.set(id, new Set());
+    for (const vid of citations(old)) wanted.add(vid);
+  }
+  if (changed.size === 0) return current;
+  const expected = new Map([...changed.keys()].map(id => [id, new Set(current.neighbors.get(id) ?? [])]));
+  for (const refs of leafReverseIndex([...a.values()], wanted).values()) {
+    const owners = new Set(refs.map(ref => ref.container.featureId));
+    for (const id of owners) {
+      const seen = changed.get(id);
+      if (seen === undefined) continue;
+      const layer = layerA.get(id);
+      for (const neighbor of owners) {
+        if (neighbor === id || layerA.get(neighbor) !== layer) continue;
+        if (!expected.get(id)!.has(neighbor)) return null;
+        seen.add(neighbor);
+      }
+    }
+  }
+  for (const [id, seen] of changed) if (seen.size !== expected.get(id)!.size) return null;
+  return current;
 }

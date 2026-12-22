@@ -25,10 +25,12 @@ import {
   type Command,
 } from '../../domain/command/command';
 import { createCommandResult } from '../../domain/command/result';
-import { DEFAULT_BASE_COLORS, DEFAULT_PALETTE } from '../../domain/coloring';
+import { composeWithRecolor, DEFAULT_BASE_COLORS, DEFAULT_PALETTE } from '../../domain/coloring';
 import * as adjacencyModule from '../../domain/coloring/adjacency-from-features';
 import {
   createLeafFeature,
+  createAggregateFeature,
+  withParentId,
   createLineFeature,
   type Feature,
   type LeafFeature,
@@ -46,7 +48,7 @@ import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type VertexStore } from '../../domain/vertex';
 import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 
-import { clearLiveLookupCache, featureByIdAt } from '../live-lookup';
+import { clearLiveLookupCache, featureByIdAt, featuresAt } from '../live-lookup';
 import {
   domainRootColorPort,
   maybeComposeAutoRecolor,
@@ -317,9 +319,8 @@ describe('maybeComposeAutoRecolor — short-circuit + trigger (教訓 5.6 / perf
     const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
     try {
       maybeComposeAutoRecolor(swapCommand(baseline, finalState), baseline, T);
-      // previous + current graphs → two builds. (>0 proves the spy intercepts, so
-      // the negative test above is meaningful, not vacuous.)
-      expect(spy).toHaveBeenCalledTimes(2);
+      // 後グラフだけを構築する。1回の呼び出しで直前の0回のテストが有効であることを確かめる。
+      expect(spy).toHaveBeenCalledTimes(1);
     } finally {
       spy.mockRestore();
     }
@@ -351,6 +352,94 @@ describe('maybeComposeAutoRecolor — short-circuit + trigger (教訓 5.6 / perf
 });
 
 describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
+  it('節点が同じで共有頂点の引用が変わっても、前グラフを組まない', () => {
+    const { baseline, finalState } = adjacencyChangeRoots(true, true);
+    const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
+    try {
+      const cmd = maybeComposeAutoRecolor(swapCommand(baseline, finalState), baseline, T);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(isCompositeCommand(cmd)).toBe(true);
+      const next = cmd.execute(baseline).state;
+      expect(fillOf(next, 'A')).not.toBe(fillOf(next, 'B'));
+      expect(cmd.undo(next).state).toBe(baseline);
+      expect(cmd.redo(baseline).state).toEqual(next);
+    } finally { spy.mockRestore(); }
+  });
+  it('共有頂点の引用が変わっても隣り合いが同じなら配色し直さず、前グラフを組まない', () => {
+    const { finalState: baseline } = adjacencyChangeRoots(true, true);
+    const after = rootWith([
+      historyAt(leafFeature('A', ['a1', 's1', 's3', 'a4'], color(true, '#000000')), ['a1', 's1', 's3', 'a4']),
+      historyAt(leafFeature('B', ['s1', 'b2', 'b3', 's2'], color(true, '#000000')), ['s1', 'b2', 'b3', 's2']),
+    ]);
+    const structural = swapCommand(baseline, after);
+    const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
+    try {
+      expect(maybeComposeAutoRecolor(structural, baseline, T)).toBe(structural);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally { spy.mockRestore(); }
+  });
+
+  it('末端の集合を変えずに所属変更して層が変わる確定でも前グラフを組まない', () => {
+    const a = leafFeature('A', ['s1','a2','a3'], color(true,'#000000'));
+    const b = leafFeature('B', ['s1','b2','b3'], color(true,'#000000'));
+    const c = withParentId(leafFeature('C', ['c1','c2','c3'], color(true,'#000000')), asFeatureId('G'));
+    const parent = (ids: string[]) => createAggregateFeature(asFeatureId('G'), createBasicAttributes('G',0,0),color(false,'#111111'),ids.map(asFeatureId));
+    const baseline = rootWith([historyAt(a,['s1','a2','a3']),historyAt(b,['s1','b2','b3']),historyAt(c,['c1','c2','c3']),historyAt(parent(['C']),[])]);
+    const after = rootWith([historyAt(withParentId(a,asFeatureId('G')),['s1','a2','a3']),historyAt(b,['s1','b2','b3']),historyAt(c,['c1','c2','c3']),historyAt(parent(['A','C']),[])]);
+    const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
+    try {
+      const cmd = maybeComposeAutoRecolor(swapCommand(baseline,after),baseline,T);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(isCompositeCommand(cmd)).toBe(true);
+      const next=cmd.execute(baseline).state;
+      expect(fillOf(next,'A')).toBe(fillOf(next,'B'));
+      expect(cmd.undo(next).state).toBe(baseline);
+    } finally { spy.mockRestore(); }
+  });
+
+  it('引用が変わっても隣り合いが等しいとき、隣の手動色の変更を見落とさない', () => {
+    const before = rootWith([
+      historyAt(leafFeature('A',['s1','s2','a'],color(true,DEFAULT_BASE_COLORS[0]!)),['s1','s2','a']),
+      historyAt(leafFeature('B',['s1','s2','b'],color(false,'#000000')),['s1','s2','b']),
+    ]);
+    const after = rootWith([
+      historyAt(leafFeature('A',['s1','a2','a'],color(true,DEFAULT_BASE_COLORS[0]!)),['s1','a2','a']),
+      historyAt(leafFeature('B',['s1','s2','b'],color(false,DEFAULT_BASE_COLORS[0]!)),['s1','s2','b']),
+    ]);
+    const cmd=maybeComposeAutoRecolor(swapCommand(before,after),before,T);
+    expect(isCompositeCommand(cmd)).toBe(true);
+    const next=cmd.execute(before).state;
+    expect(fillOf(next,'A')).not.toBe(fillOf(next,'B'));
+    expect(fillOf(next,'B')).toBe(DEFAULT_BASE_COLORS[0]);
+    expect(cmd.undo(next).state).toBe(before);
+  });
+
+  it('100通りの確定・取り消し・やり直しが、前後の全グラフを構築した場合と同じ', () => {
+    let seed = 238;
+    const rnd = () => (seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
+    for(let round=0; round<100; round++) {
+      const ids = Array.from({length:7},(_,n)=>`f${String(n)}`);
+      const make = (id:string) => {
+        const refs=Array.from({length:4},()=>`v${String(Math.floor(rnd()*16))}`);
+        const enabled=rnd()<0.6;
+        return historyAt(leafFeature(id,refs,color(enabled,DEFAULT_BASE_COLORS[Math.floor(rnd()*DEFAULT_BASE_COLORS.length)]!)),refs);
+      };
+      const original=ids.map(make);
+      const baseline=rootWith(original);
+      const after=rootWith(original.map((h,i)=>rnd()<0.4?make(ids[i]!):h));
+      const structural=swapCommand(baseline,after);
+      const full=composeWithRecolor(structural,baseline,{
+        previous:adjacencyModule.buildAdjacencyFromLeaves(featuresAt(baseline,T)),
+        current:adjacencyModule.buildAdjacencyFromLeaves(featuresAt(after,T)),
+      },{previous:paletteFromRoot(baseline),current:paletteFromRoot(after)},domainRootColorPort(T,calendar));
+      const delta=maybeComposeAutoRecolor(structural,baseline,T);
+      const ref=full.execute(baseline), actual=delta.execute(baseline);
+      expect(actual,`case ${String(round)}`).toEqual(ref);
+      expect(delta.undo(actual.state)).toEqual(full.undo(ref.state));
+      expect(delta.redo(baseline)).toEqual(full.redo(baseline));
+    }
+  });
+
   it('末端の集合が変わる確定（削除）では前グラフを組まない', () => {
     const baseline = rootWith([
       historyAt(leafFeature('A', ['a1', 'a2', 'a3'], color(true, '#000000')), ['a1', 'a2', 'a3']),

@@ -75,11 +75,11 @@ export interface FeatureColorWrite {
  * `previous` は遅延できる（B177）: 前グラフが要るのは「ほかの入力（対象集合・
  * パレット）が等しく、グラフ自体が等しいか・手動の隣の色が変わったか」を見る
  * ときだけなので、関数で渡せば発火が先に確定する確定では組まずに済む。
- * `null` は「グラフが違うことが既に分かっている」（節点の集合が変わった等）
+ * `null`（遅延する関数が返した場合も）は「グラフが違うことが既に分かっている」（節点や辺の集合が変わった等）
  * という意味で、発火側に倒す。
  */
 export interface AdjacencyTransition {
-  readonly previous: AdjacencyGraph | (() => AdjacencyGraph) | null;
+  readonly previous: AdjacencyGraph | (() => AdjacencyGraph | null) | null;
   readonly current: AdjacencyGraph;
 }
 
@@ -266,7 +266,7 @@ function recolorInputChanged<S>(
   if (transition.previous === null) return true;
   const previous =
     typeof transition.previous === 'function' ? transition.previous() : transition.previous;
-  if (previous !== transition.current && previous.signature !== transition.current.signature) {
+  if (previous === null || (previous !== transition.current && previous.signature !== transition.current.signature)) {
     return true;
   }
   // グラフが等しいので、残りは手動の隣の固定色だけ（前後とも同じグラフで列挙できる）。

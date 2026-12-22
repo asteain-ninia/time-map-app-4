@@ -283,3 +283,59 @@ describe('buildAdjacencyFromLeaves — split A|B|C non-cut neighbour (critique M
     expect(neighborsOf(graph, westPiece[0]!)).toContain(eastPiece[0]);
   });
 });
+
+import { adjacencyBeforeFromDelta } from './adjacency-from-features';
+
+function deltaEquals(before: readonly Feature[], after: readonly Feature[]): boolean {
+  const current = buildAdjacencyFromLeaves(after);
+  const previous = adjacencyBeforeFromDelta(before, after, current);
+  return previous !== null && previous.signature === current.signature;
+}
+
+describe('B177: 前後で末端地物の集合が等しいときの差分', () => {
+  it('1本の共有頂点を外しても別の共有頂点が残るなら同じ隣り合い', () => {
+    const a = leaf('A', ['one','two','a']);
+    const b = leaf('B', ['one','two','b']);
+    expect(deltaEquals([a,b],[a,leaf('B',['one','new','b'])])).toBe(true);
+    expect(deltaEquals([a,b],[a,leaf('B',['fresh','new','b'])])).toBe(false);
+  });
+  it('地物自身が同じ参照でも、上位領域の不在・再出現により隣り合いが変わる', () => {
+    const a = leaf('A',['x','a1','a2'],'G');
+    const b = leaf('B',['x','b1','b2']);
+    expect(deltaEquals([a,b],[a,b,aggregateG])).toBe(false);
+    expect(deltaEquals([a,b,aggregateG],[a,b])).toBe(false);
+    expect(deltaEquals([a,b],[b,a])).toBe(true);
+  });
+  it('同じ頂点を複数リングから引用しても、同じ隣り合いを二重に数えない', () => {
+    const a = multiRingLeaf('A',[['x','a','b'],['x','c','d']]);
+    const b = leaf('B',['x','j','k']);
+    const c = leaf('C',['c','p','q']);
+    expect(deltaEquals([a,b,c],[multiRingLeaf('A',[['x','a','b'],['n','c','d']]),b,c])).toBe(true);
+    expect(deltaEquals([a,b,c],[multiRingLeaf('A',[['n','a','b'],['n','c','d']]),b,c])).toBe(false);
+  });
+  it('同じリング ID や結合した鍵を含む不整合な入力は従来の構築と同じ', () => {
+    const a=leaf('A:part',['x','a','b']);
+    const b=leaf('A',['x','m','n']);
+    const a1={...a,shape:createShape([createTerritoryRing(asRingId('tail'),[asVertexId('x'),asVertexId('a'),asVertexId('b')])])};
+    const b1={...b,shape:createShape([createTerritoryRing(asRingId('part:tail'),[asVertexId('z'),asVertexId('m'),asVertexId('n')])])};
+    for(const [first,second] of [[[a1,b1],[b1,a1]],[[a1,a1,b1],[b1,a1]],[[a1,b1],[a1,b1]]] as const){
+      expect(deltaEquals(first,second)).toBe(buildAdjacencyFromLeaves(first).signature===buildAdjacencyFromLeaves(second).signature);
+    }
+  });
+  it('固定乱数の1,000組で従来の全グラフの比較と一致する', () => {
+    let state=8185;
+    const rnd=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
+    const make=(id:string)=>leaf(id,Array.from({length:3+Math.floor(rnd()*7)},()=>`v${String(Math.floor(rnd()*22))}`),[undefined,'G','H'][Math.floor(rnd()*3)]);
+    const aggH=createAggregateFeature(fid('H'),createBasicAttributes('H',0,0),color,[]);
+    for(let run=0;run<1000;run++){
+      const base=Array.from({length:5+Math.floor(rnd()*25)},(_,i)=>make(`f${String(i)}`));
+      const changed=base.map(f=>rnd()<0.35?make(String(f.id)):f);
+      const a:Feature[]=[...base,...(rnd()<0.5?[aggregateG]:[]),...(rnd()<0.5?[aggH]:[])];
+      const b:Feature[]=[...changed,...(rnd()<0.5?[aggregateG]:[]),...(rnd()<0.5?[aggH]:[])];
+      if(rnd()<0.5)b.reverse();
+      const expected=buildAdjacencyFromLeaves(a).signature===buildAdjacencyFromLeaves(b).signature;
+      expect(deltaEquals(a,b),`case ${String(run)}`).toBe(expected);
+      expect(deltaEquals(b,a),`reverse case ${String(run)}`).toBe(expected);
+    }
+  });
+});
