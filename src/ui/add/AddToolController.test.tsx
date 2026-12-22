@@ -57,8 +57,8 @@ import {
   AddToolController,
   type AddDrawSink,
   type AddToolControllerProps,
-  type ScreenToWorld,
 } from './AddToolController';
+import type { ScreenToWorld } from '../shell/tool-ports';
 
 import { ADD_PHASE } from './useAddTool';
 import { runProcessSteps } from '../shell/process-progress';

@@ -60,9 +60,8 @@ import { TOOL_ID } from '../shell/tools';
 import {
   RingEditToolController,
   type RingEditDrawSink,
-  type FeatureAtPoint,
-  type ScreenToWorld,
 } from './RingEditToolController';
+import type { FeatureAtPoint, ScreenToWorld } from '../shell/tool-ports';
 
 // --- Fixtures ---------------------------------------------------------------
 

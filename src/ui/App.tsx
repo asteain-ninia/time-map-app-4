@@ -92,9 +92,7 @@ import {
 } from './file-ops/index';
 import type { ZoomRange } from '../render/camera';
 
-import type {
-  ScreenToWorld,
-} from './add/AddToolController';
+import type { ScreenToWorld } from './shell/tool-ports';
 import type { AddHostPorts } from './add/host-ports';
 import { AddDraftStore } from './add/add-draft-store';
 import { ADD_STRINGS } from './add/strings';

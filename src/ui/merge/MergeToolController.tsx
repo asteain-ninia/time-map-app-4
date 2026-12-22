@@ -26,15 +26,19 @@
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import {
+  NOOP_COMMITTED,
+  type ScreenToWorld,
+  type FeatureAtPoint,
+  type ResolveLeafShape,
+} from '../shell/tool-ports';
 import { useReportDrawing, useReportModal } from '../shell/useToolReports';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import type { Feature } from '../../domain/feature';
-import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { stringTupleKey, type FeatureId, type ShapeToolIdPorts } from '../../domain/ids';
 import type { MergeLaterAnchors, MergeProposal } from '../../domain/merge/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
@@ -66,23 +70,6 @@ import {
 } from './useMergeTool';
 
 // --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
-
-/** Pointer client-coords → world (U17, same renderer inverse the click path uses). */
-export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinate;
-
-/**
- * Feature id under a world point (host LEAF hit-test). null = miss. HB3-16: this resolves
- * an INDIVIDUAL leaf via `leafAtPoint` (not the drawn aggregate) so a child inside an
- * aggregate is pickable as a merge target.
- */
-export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
-
-/**
- * Resolve a chosen target's leaf shape at the merge anchor time (host live-lookup
- * `leafShapeAt`), or undefined when it is absent / not a leaf. Used to highlight the
- * picked leaf on the map (HB3-15(c)) so an undrawn leaf inside an aggregate is visible.
- */
-export type ResolveLeafShape = (featureId: FeatureId) => GeoMultiPolygon | undefined;
 
 /**
  * The render sink the merge target-highlight primitives are pushed into (U17). Mirrors the
@@ -207,10 +194,6 @@ export interface MergeToolControllerProps<S> {
    */
   readonly markedFeatureIds?: readonly FeatureId[] | undefined;
 }
-
-const NOOP_COMMITTED = (): void => {
-  /* host did not bind a commit handler; nothing to swap */
-};
 
 export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.Element | null {
   const {

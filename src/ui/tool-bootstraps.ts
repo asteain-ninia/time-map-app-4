@@ -15,6 +15,7 @@ import {
   leafAtPoint,
 } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import type { FeatureAtPoint, ResolveLeafShape } from './shell/tool-ports';
 import { featureShapesAt } from './discovery/marked-shapes';
 import { FEATURE_KIND, featureDisplayName } from '../domain/feature';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
@@ -46,8 +47,6 @@ import type {
   ResolveFeature,
   ResolveVertexStore,
   StartSplitProcess,
-  FeatureAtPoint,
-  ResolveLeafShape as KnifeResolveLeafShape,
 } from './knife/index';
 import type { SplitEditProposal } from '../domain/knife/index';
 import { createVertexReuseCheck, type VertexReuseCheck } from '../domain/vertex-reuse';
@@ -56,7 +55,6 @@ import type {
   ResolveVertexStore as RingResolveStore,
   ResolveCurrent as RingResolveCurrent,
   StartRingEditProcess,
-  FeatureAtPoint as RingFeatureAtPoint,
 } from './ring-edit/index';
 import { confirmRingEdit, type RingIdPorts } from '../domain/ring-edit/index';
 import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
@@ -64,7 +62,6 @@ import type {
   ResolveFeature as DrillResolveFeature,
   ResolveVertexStore as DrillResolveStore,
   StartDrillProcess,
-  FeatureAtPoint as DrillFeatureAtPoint,
 } from './drill/index';
 import { createLiveDrillBinding } from './consistency-binding';
 import type { DrillEditProposal } from '../domain/drill/index';
@@ -72,7 +69,6 @@ import type {
   ResolveFeatures as MergeResolveFeatures,
   ResolveVertexStore as MergeResolveStore,
   StartMergeProcess,
-  FeatureAtPoint as MergeFeatureAtPoint,
 } from './merge/index';
 import type { MergeProposal } from '../domain/merge/index';
 import type {
@@ -80,7 +76,6 @@ import type {
   ResolveVertexStore as ReparentResolveStore,
   ResolveReservedIds as ReparentResolveReservedIds,
   StartAffiliationProcess,
-  FeatureAtPoint as ReparentFeatureAtPoint,
 } from './reparent/index';
 import type { AffiliationSnapshot } from '../domain/editing/apply-affiliation-proposal';
 import type { DomainRoot } from './consistency-context';
@@ -220,7 +215,7 @@ export interface KnifeBootstrap<S> {
   readonly resolveStore: ResolveVertexStore;
   readonly featureAtPoint: FeatureAtPoint;
   /** Resolve a target id → its leaf shape at the current time (W3-A 対象面強調). */
-  readonly resolveLeafShape: KnifeResolveLeafShape;
+  readonly resolveLeafShape: ResolveLeafShape;
   readonly startProcess: StartSplitProcess<S>;
   /** Build the U35 apply-resolutions adapter bound to ONE paused split proposal. */
   readonly applyResolutionsFor: (
@@ -293,7 +288,7 @@ export function createKnifeBootstrap(
   // 強調もされない」— the emphasis and the acquisition share ONE visibility verdict, and a
   // target hidden AFTER acquisition resolves to `undefined` (which the controller reads as
   // 「対象が消えた」and returns to 対象選択).
-  const resolveLeafShape: KnifeResolveLeafShape = (featureId) =>
+  const resolveLeafShape: ResolveLeafShape = (featureId) =>
     isVisibleTarget(featureId)
       ? (leafShapeAt(getRoot(), getTime(), featureId) ?? undefined)
       : undefined;
@@ -330,7 +325,7 @@ export interface RingEditBootstrap<S> {
   readonly resolveFeature: RingResolveFeature;
   readonly resolveStore: RingResolveStore;
   readonly current: RingResolveCurrent<S>;
-  readonly featureAtPoint: RingFeatureAtPoint;
+  readonly featureAtPoint: FeatureAtPoint;
   readonly startProcess: StartRingEditProcess<S>;
   /** Build the U35 apply-resolutions adapter bound to ONE paused ring-edit proposal. */
   readonly applyResolutionsFor: (
@@ -368,7 +363,7 @@ export function createRingEditBootstrap(
   const resolveStore: RingResolveStore = (): VertexStore => verticesAt(getRoot(), getTime());
   // FR-113 (Codex F1): reject an FR-113-hidden leaf so a 個別非表示 / 種別オフ / 深度 leaf
   // is never a ring-edit target (raw-leaf picking preserved; only visibility layered on).
-  const featureAtPoint: RingFeatureAtPoint = (point): FeatureId | null => {
+  const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
     const leafId = leafAtPoint(getRoot(), getTime(), point);
     return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
   };
@@ -446,7 +441,7 @@ export interface DrillBootstrap<S> {
   readonly resolveFeature: DrillResolveFeature;
   readonly resolveStore: DrillResolveStore;
   readonly reusableVertex: () => VertexReuseCheck;
-  readonly featureAtPoint: DrillFeatureAtPoint;
+  readonly featureAtPoint: FeatureAtPoint;
   readonly startProcess: StartDrillProcess<S>;
   /** Build the U35 apply-resolutions adapter bound to ONE paused drill proposal. */
   readonly applyResolutionsFor: (
@@ -491,7 +486,7 @@ export function createDrillBootstrap(
     return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
   };
   // FR-113 (Codex F1): reject an FR-113-hidden leaf as a drill target (raw-leaf preserved).
-  const featureAtPoint: DrillFeatureAtPoint = (point): FeatureId | null => {
+  const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
     const leafId = leafAtPoint(getRoot(), getTime(), point);
     return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
   };
@@ -530,9 +525,9 @@ export interface MergeBootstrap<S> {
   /** その年の記録の断面の地物（その年に存在しない集約地物を、結果地物の置き場の候補に添え書き付きで出すのに使う）。 */
   readonly resolveRecordedFeatures: MergeResolveFeatures;
   readonly resolveStore: MergeResolveStore;
-  readonly featureAtPoint: MergeFeatureAtPoint;
+  readonly featureAtPoint: FeatureAtPoint;
   /** Resolve a target id → its leaf shape at the current time (HB3-15(c) highlight). */
-  readonly resolveLeafShape: (featureId: FeatureId) => GeoMultiPolygon | undefined;
+  readonly resolveLeafShape: ResolveLeafShape;
   readonly startProcess: StartMergeProcess<S>;
   /** Build the U35 apply-resolutions adapter bound to ONE paused merge proposal. */
   readonly applyResolutionsFor: (
@@ -582,7 +577,7 @@ export function createMergeBootstrap(
   // 単一真実源: leafAtPoint と下の resolveLeafShape は同じ live-lookup を使う (教訓 5.6/5.29)。
   // FR-113 (Codex F1): reject an FR-113-hidden leaf as a merge target (raw-leaf preserved —
   // an aggregated-but-visible child is still targetable; only 個別非表示 / 種別 / 深度 hide it).
-  const featureAtPoint: MergeFeatureAtPoint = (point): FeatureId | null => {
+  const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
     const leafId = leafAtPoint(getRoot(), getTime(), point);
     return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
   };
@@ -625,7 +620,7 @@ export interface ReparentBootstrap<S> {
   readonly resolveStore: ReparentResolveStore;
   /** プロジェクトの全部の年の id → 新しく作る上位領域・直轄領の採番で避ける（B209）。 */
   readonly resolveReservedIds: ReparentResolveReservedIds;
-  readonly featureAtPoint: ReparentFeatureAtPoint;
+  readonly featureAtPoint: FeatureAtPoint;
   /** 対象・行き先の、いまの年の面の形（集約地物なら、その下の末端地物それぞれの形。HB3-15(c)）。 */
   readonly resolveShapes: (featureId: FeatureId) => readonly GeoMultiPolygon[];
   readonly startProcess: StartAffiliationProcess<S>;
@@ -671,7 +666,7 @@ export function createReparentBootstrap(
   // で見えるようにすることで解消(両方セットで実装)。単一真実源 (教訓 5.6 / 5.29)。
   // FR-113 (Codex F1): reject an FR-113-hidden leaf as a reparent target / new-parent
   // (raw-leaf preserved; only 個別非表示 / 種別 / 深度 hide it).
-  const featureAtPoint: ReparentFeatureAtPoint = (point): FeatureId | null => {
+  const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
     const leafId = leafAtPoint(getRoot(), getTime(), point);
     return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
   };

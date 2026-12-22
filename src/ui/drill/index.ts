@@ -28,6 +28,4 @@ export {
   NO_DRILL_DRAW_SINK,
   type DrillToolControllerProps,
   type DrillDrawSink,
-  type ScreenToWorld,
-  type FeatureAtPoint,
 } from './DrillToolController';

@@ -26,13 +26,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint } from '../shell/tool-ports';
 import {
   useReportDrawing,
 } from '../shell/useToolReports';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { Feature } from '../../domain/feature';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
@@ -81,18 +81,6 @@ import {
 } from './useReparentTool';
 
 // --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
-
-/** Pointer client-coords → world (U17, same renderer inverse the click path uses). */
-export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinate;
-
-/**
- * Feature id under a world point (host LEAF hit-test). null = miss. HB3-16: this resolves
- * an INDIVIDUAL leaf via `leafAtPoint` (not the drawn aggregate) so a child inside an
- * aggregate is pickable, AND so two siblings of the SAME aggregate resolve to DISTINCT ids
- * — the root of HB3-15(b)「後から選択が消える」 (both siblings used to resolve to the one
- * parent aggregate id, so the second pick toggled the first back off).
- */
-export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
 
 /**
  * 選んだ地物の、確定の年の形（ホストの `featureShapesAt`）。集約地物は自分の形を持たないので、その下の末端地物それぞれの
@@ -261,10 +249,6 @@ export interface ReparentToolControllerProps<S> {
   /** その年の候補に居ない地物の名前を記録から引く（B432。ホストが根から作って渡す）。 */
   readonly recordedNameOf?: ((featureId: FeatureId) => string | undefined) | undefined;
 }
-
-const NOOP_COMMITTED = (): void => {
-  /* host did not bind a commit handler; nothing to swap */
-};
 
 export function ReparentToolController<S>(
   props: ReparentToolControllerProps<S>,

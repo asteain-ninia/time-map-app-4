@@ -24,6 +24,7 @@
 
 import { useCallback, useEffect, useMemo } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint } from '../shell/tool-ports';
 import {
   useReportDrawing,
   useReportModal,
@@ -34,7 +35,6 @@ import { useTargetPromotion } from '../shell/useTargetPromotion';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { FeatureId } from '../../domain/ids';
 import type { FeatureSnapshot } from '../../domain/editing/index';
@@ -91,12 +91,6 @@ export const NO_RING_EDIT_DRAW_SINK: RingEditDrawSink = {
     /* nothing to draw into yet */
   },
 };
-
-/** Convert a pointer event's client position to a world coordinate (U17). */
-export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinate;
-
-/** Resolve the feature id under a click (host hit-test; U22/U10). null = miss. */
-export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
 
 export interface RingEditToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
@@ -187,10 +181,6 @@ export interface RingEditToolControllerProps<S> {
   /** Provisional draw style override. */
   readonly style?: RingEditStyle | undefined;
 }
-
-const NOOP_COMMITTED = (): void => {
-  /* host did not bind a commit handler; nothing to swap */
-};
 
 /** 最後の外周を消すときの文。後の年の記録で再び現れるなら、その年も言う（1-8 と同じ形）。 */
 function lastTerritoryLine(reappearsLabel: string | null): string {

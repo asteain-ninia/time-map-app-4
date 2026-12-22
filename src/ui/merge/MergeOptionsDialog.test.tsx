@@ -47,10 +47,8 @@ import { createSharedIdMint } from '../tool-bootstraps';
 
 import {
   MergeToolController,
-  type ScreenToWorld,
-  type FeatureAtPoint,
-  type ResolveLeafShape,
 } from './MergeToolController';
+import type { ScreenToWorld, FeatureAtPoint, ResolveLeafShape } from '../shell/tool-ports';
 import { MergeOptionsDialog } from './MergeOptionsDialog';
 import { MERGE_OPTIONS_STRINGS } from './strings';
 import type { PropertyDecision } from '../../domain/merge/index';

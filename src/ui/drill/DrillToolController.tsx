@@ -29,6 +29,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint } from '../shell/tool-ports';
 import {
   useReportDrawing,
   useReportModal,
@@ -38,7 +39,6 @@ import {
 import { useTargetPromotion } from '../shell/useTargetPromotion';
 import type { StoreApi } from 'zustand/vanilla';
 
-import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import type { DrillEditProposal } from '../../domain/drill/index';
@@ -94,12 +94,6 @@ export const NO_DRILL_DRAW_SINK: DrillDrawSink = {
     /* nothing to draw into yet */
   },
 };
-
-/** Convert a pointer event's client position to a world coordinate (U17). */
-export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinate;
-
-/** Resolve the feature id under a click (host hit-test; U22/U10). null = miss. */
-export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
 
 export interface DrillToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
@@ -200,10 +194,6 @@ const NO_PARENT_CANDIDATES: readonly ParentCandidate[] = [];
  */
 const NOOP_CHOOSE_PARENT = (): void => {
   /* 新地物の上位領域は assembleDrillProposal が元末端から継ぐ (FR-45) */
-};
-
-const NOOP_COMMITTED = (): void => {
-  /* host did not bind a commit handler; nothing to swap */
 };
 
 export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.Element | null {

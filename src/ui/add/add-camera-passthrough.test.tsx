@@ -35,7 +35,8 @@ import { EDIT_MODE } from '../state/session';
 import { AppShell } from '../shell';
 import type { MapCameraInput } from '../map/index';
 
-import { AddToolController, type AddDrawSink, type ScreenToWorld } from './AddToolController';
+import { AddToolController, type AddDrawSink } from './AddToolController';
+import type { ScreenToWorld } from '../shell/tool-ports';
 
 type S = { tag: string };
 

@@ -59,9 +59,8 @@ import { TOOL_ID } from '../shell/tools';
 import {
   KnifeToolController,
   type KnifeDrawSink,
-  type ScreenToWorld,
-  type FeatureAtPoint,
 } from './KnifeToolController';
+import type { ScreenToWorld, FeatureAtPoint } from '../shell/tool-ports';
 import { KNIFE_STRINGS } from './strings';
 
 // --- Fixtures ---------------------------------------------------------------

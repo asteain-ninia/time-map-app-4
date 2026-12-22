@@ -30,6 +30,4 @@ export {
   NO_RING_EDIT_DRAW_SINK,
   type RingEditToolControllerProps,
   type RingEditDrawSink,
-  type ScreenToWorld,
-  type FeatureAtPoint,
 } from './RingEditToolController';

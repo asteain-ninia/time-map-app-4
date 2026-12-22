@@ -22,6 +22,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import type { ScreenToWorld } from '../shell/tool-ports';
 import {
   useReportDrawing,
   useReportModal,
@@ -108,9 +109,6 @@ export interface AddDrawSink {
   /** Draw (replace) the provisional add layer with these primitives (FR-78). */
   drawAdd(primitives: readonly DrawPrimitive[]): void;
 }
-
-/** Convert a pointer event's client position to a world coordinate (U17 transform). */
-export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinate;
 
 export interface AddToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;

@@ -49,7 +49,8 @@ import { EDIT_MODE } from './state/session';
 import { TOOL_ID } from './shell/tools';
 import type { DomainRoot } from './consistency-context';
 
-import { KnifeToolController, type KnifeDrawSink, type ScreenToWorld } from './knife/index';
+import { KnifeToolController, type KnifeDrawSink } from './knife/index';
+import type { ScreenToWorld } from './shell/tool-ports';
 
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../domain/consistency/index';

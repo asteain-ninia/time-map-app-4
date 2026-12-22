@@ -38,7 +38,7 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
 import { useToolKeydown } from '../shell/useToolKeydown';
 import { useReportDrawing } from '../shell/useToolReports';
-import type { ScreenToWorld } from '../knife/KnifeToolController';
+import type { ScreenToWorld } from '../shell/tool-ports';
 
 import {
   buildSurveyPrimitives,

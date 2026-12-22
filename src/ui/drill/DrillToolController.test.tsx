@@ -53,9 +53,8 @@ import { EDIT_TOOL_STRINGS } from '../shell/strings';
 import {
   DrillToolController,
   type DrillDrawSink,
-  type ScreenToWorld,
-  type FeatureAtPoint,
 } from './DrillToolController';
+import type { ScreenToWorld, FeatureAtPoint } from '../shell/tool-ports';
 import { DRILL_STRINGS } from './strings';
 
 // --- Fixtures ---------------------------------------------------------------

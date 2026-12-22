@@ -30,6 +30,12 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import {
+  NOOP_COMMITTED,
+  type ScreenToWorld,
+  type FeatureAtPoint,
+  type ResolveLeafShape,
+} from '../shell/tool-ports';
 import { useTargetPromotion } from '../shell/useTargetPromotion';
 import {
   useReportDrawing,
@@ -40,7 +46,6 @@ import {
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
@@ -102,20 +107,6 @@ import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 export interface KnifeDrawSink {
   drawKnife(primitives: readonly DrawPrimitive[]): void;
 }
-
-/** Convert a pointer event's client position to a world coordinate (U17). */
-export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinate;
-
-/** Resolve the feature id under a click (host hit-test; U22/U10). null = miss. */
-export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
-
-/**
- * Resolve a target leaf id → its resolved shape for the対象面強調 (host live-lookup
- * `leafShapeAt`; W3-A). It is the SAME live-lookup source {@link FeatureAtPoint}
- * (`leafAtPoint`) picks from, so 強調される形 == クリックで取得した対象 == 実際に切られる
- * 形 (単一真実源, 教訓 5.29 — mirrors the merge / reparent `resolveLeafShape` port).
- */
-export type ResolveLeafShape = (featureId: FeatureId) => GeoMultiPolygon | undefined;
 
 export interface KnifeToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
@@ -237,10 +228,6 @@ const NO_PARENT_CANDIDATES: readonly ParentCandidate[] = [];
  */
 const NOOP_CHOOSE_PARENT = (): void => {
   /* 非継承側の上位領域は assembleSplitProposal が元の面から継ぐ (FR-44) */
-};
-
-const NOOP_COMMITTED = (): void => {
-  /* host did not bind a commit handler; nothing to swap */
 };
 
 export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.Element | null {

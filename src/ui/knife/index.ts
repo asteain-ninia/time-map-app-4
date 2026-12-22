@@ -28,7 +28,4 @@ export {
   KnifeToolController,
   type KnifeToolControllerProps,
   type KnifeDrawSink,
-  type ScreenToWorld,
-  type FeatureAtPoint,
-  type ResolveLeafShape,
 } from './KnifeToolController';
