@@ -381,6 +381,18 @@ export const BACKUP_LIST_TEXT = {
 export const REPAIR_DIALOG_TEXT = {
   subtract: '重なり分を片方から差し引きます。',
   subtractRejected: '差し引くと地物の形が残らないか、優先の指定や期限の外の記録に食い違いが生じます。残す地物を選び直してください。',
+  // 理由ごとの断り文。キーは repair-overlap-subtract の理由と、差し引き後に新しい不整合が出た場合。
+  subtractRejectedByReason: {
+    'invalid-request': 'この組み合わせでは差し引けませんでした。残す地物を選び直してください。',
+    'priority-cycle': '残す地物の指定が輪になっています。残す地物を選び直してください。',
+    'resolution-failed': 'この組み合わせでは差し引けませんでした。残す地物を選び直してください。',
+    'snap-mark': '差し引くと、吸着の書き置きが選んだ期間の外へ及んでしまいます。残す地物を選び直してください。',
+    'outside-period-changed': '差し引くと、選んだ期間の外の記録まで変わります。残す地物を選び直してください。',
+    'feature-gone': '差し引くと、選んだ期間に地物の形が残りません。残す地物を選び直してください。',
+    'land-changed': '差し引くと、選んでいない地物の土地まで変わります。残す地物を選び直してください。',
+    'overlap-remains': '差し引いても重なりが残ります。残す地物を選び直してください。',
+    'new-inconsistency': '差し引くと、別の不整合が生じます。残す地物を選び直してください。',
+  },
   overlapRangeScope: (field: string, start: string, end: string | null): string =>
     end === null ? `${field}: ${start}から先（終わりなし）` : `${field}: ${start}から${end}になるまで（終点を含まない）`,
   rangeScope: (field: string, start: string, end: string | null): string =>

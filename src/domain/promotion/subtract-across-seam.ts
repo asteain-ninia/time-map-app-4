@@ -31,6 +31,8 @@ import {
   intersection,
   isMultiPolygonEmpty,
   isOk,
+  locatePointInMultiPolygon,
+  POINT_LOCATION,
   QUANTIZE_SCALE,
   union,
   type GeoMultiPolygon,
@@ -222,6 +224,91 @@ function isRoundingSliver(polygon: readonly GeoRing[]): boolean {
   return true;
 }
 
+/** 点から多角形の境までの距離（度）。 */
+function distanceToBoundary(point: WorldCoordinate, mp: GeoMultiPolygon): number {
+  let best = Number.POSITIVE_INFINITY;
+  for (const poly of mp) {
+    for (const ring of poly) {
+      ring.forEach((a, i) => {
+        const b = ring[(i + 1) % ring.length]!;
+        const dx = b.lon - a.lon;
+        const dy = b.lat - a.lat;
+        const length2 = dx * dx + dy * dy;
+        const t = length2 === 0 ? 0 : Math.min(1, Math.max(0, ((point.lon - a.lon) * dx + (point.lat - a.lat) * dy) / length2));
+        best = Math.min(best, Math.hypot(point.lon - (a.lon + t * dx), point.lat - (a.lat + t * dy)));
+      });
+    }
+  }
+  return best;
+}
+
+/**
+ * 差分が退化して計算できないときの代わりの判定。斜めの切り口の角を目盛りへ丸めると、元の外へ出る
+ * 細片の頂点が目盛りの上で重なって輪が潰れ、差分そのものが断られる。面積（共通部分と比べて
+ * はみ出しが丸めの幅の中か）と、両方向の頂点の距離で見る: `subject` の頂点は `clip` の土地から
+ * 細片の幅より離れておらず、`subject` の中に入った `clip` の頂点は `subject` の境から細片の幅より
+ * 離れていない。面積だけでは長い細片につながった小さな土地を見落とすので、頂点の距離を併せる。
+ */
+function onlyRoundingSliverOutsideByVertices(
+  subject: GeoMultiPolygon,
+  clip: GeoMultiPolygon,
+  margin: number,
+): boolean {
+  const replicated = replicateAcrossSeam(clip, subject);
+  const common = intersection(subject, replicated);
+  if (!isOk(common)) return false;
+  if (!areasMatchWithinRounding(netLonLatArea(subject), netLonLatArea(common.result), margin)) return false;
+  for (const poly of subject) {
+    for (const ring of poly) {
+      for (const vertex of ring) {
+        if (locatePointInMultiPolygon(vertex, replicated) === POINT_LOCATION.Outside &&
+            distanceToBoundary(vertex, replicated) > ROUNDING_SLIVER_WIDTH) return false;
+      }
+    }
+  }
+  for (const poly of replicated) {
+    for (const ring of poly) {
+      for (const vertex of ring) {
+        if (locatePointInMultiPolygon(vertex, subject) === POINT_LOCATION.Inside &&
+            distanceToBoundary(vertex, subject) > ROUNDING_SLIVER_WIDTH) return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** 整列済みの `subject` から `clip` を引いた残りが、座標の丸めで説明できる細片だけか。 */
+function onlyRoundingSliverOutside(
+  subject: GeoMultiPolygon,
+  clip: GeoMultiPolygon,
+  margin: number,
+  fallbackWhenDegenerate: boolean,
+): boolean {
+  const rest = difference(subject, replicateAcrossSeam(clip, subject));
+  if (!isOk(rest)) {
+    return fallbackWhenDegenerate && onlyRoundingSliverOutsideByVertices(subject, clip, margin);
+  }
+  if (!areasMatchWithinRounding(netLonLatArea(rest.result), 0, margin)) return false;
+  return rest.result.every(isRoundingSliver);
+}
+
+/**
+ * `subject` の土地が、丸めの細片を除いて `clip` の中にあるか。削った形が元の土地の外へ出ていないかを
+ * 見る片方向の判定で、縮む分は問わない。細片が潰れて差分が計算できない形では、面積と頂点の距離で
+ * 代わりに見る（{@link onlyRoundingSliverOutsideByVertices}）。
+ */
+export function landWithinRoundingOf(subject: GeoMultiPolygon, clip: GeoMultiPolygon): boolean {
+  const ref = referenceLonForMultiPolygon(subject);
+  const alignedSubject = alignMultiPolygon(subject, ref);
+  const alignedClip = alignMultiPolygon(clip, ref);
+  return onlyRoundingSliverOutside(
+    alignedSubject,
+    alignedClip,
+    perimeter(alignedSubject) + perimeter(alignedClip),
+    true,
+  );
+}
+
 /**
  * 2 つの形が、座標の丸めの違いを除いて同じ土地か。どちらから引いても、残るのが丸めで説明できる細い片だけのとき真。
  * 面積の合計だけで見ると、終わった州の跡のような小さな土地を丸めの違いと読む。集合演算が断ったら false。
@@ -231,16 +318,10 @@ export function sameLandAcrossSeam(a: GeoMultiPolygon, b: GeoMultiPolygon): bool
   const alignedA = alignMultiPolygon(a, ref);
   const alignedB = alignMultiPolygon(b, ref);
   const margin = perimeter(alignedA) + perimeter(alignedB);
-  for (const [x, y] of [
-    [alignedA, alignedB],
-    [alignedB, alignedA],
-  ] as const) {
-    const rest = difference(x, replicateAcrossSeam(y, x));
-    if (!isOk(rest)) return false;
-    if (!areasMatchWithinRounding(netLonLatArea(rest.result), 0, margin)) return false;
-    if (!rest.result.every(isRoundingSliver)) return false;
-  }
-  return true;
+  return (
+    onlyRoundingSliverOutside(alignedA, alignedB, margin, false) &&
+    onlyRoundingSliverOutside(alignedB, alignedA, margin, false)
+  );
 }
 
 /**

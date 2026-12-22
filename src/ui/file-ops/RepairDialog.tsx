@@ -47,7 +47,7 @@ import {
   type RepairRowContext,
 } from './repair-flow';
 import { repairTargetLabel, type RepairNamer } from './repair-names';
-import { conflictShapesFor, initialRepairPriority, repairConflict } from './repair-overlap-subtract';
+import { conflictShapesFor, initialRepairPriority, repairConflict, type SubtractRejection } from './repair-overlap-subtract';
 import { ConflictResolutionModal } from '../conflict/ConflictResolutionModal';
 import { PROCESS_STATUS, REJECTION_KIND } from '../../domain/consistency/index';
 import { createCommandResult, createStateSwapCommand, defineCommandKind } from '../../domain/command/index';
@@ -147,8 +147,12 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
         let next = choices;
         for (const r of resolutions) next = setRepairChoice(next, Number(r.conflictId), { adjust: r.adjustFeatureId });
         const tested = applyChosenRepairs(context.project, rows, next, context.calendar);
-        if (tested.outcome === REPAIR_OUTCOME.Incomplete || (tested.outcome === REPAIR_OUTCOME.Unresolved && tested.subtractionRejected === true)) {
+        if (tested.outcome === REPAIR_OUTCOME.Incomplete) {
           return { status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: REPAIR_DIALOG_TEXT.subtractRejected };
+        }
+        if (tested.outcome === REPAIR_OUTCOME.Unresolved && tested.subtractionRejected !== undefined) {
+          const messages: Record<SubtractRejection | 'new-inconsistency', string> = REPAIR_DIALOG_TEXT.subtractRejectedByReason;
+          return { status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: messages[tested.subtractionRejected] };
         }
         selectedChoices.current = next;
         return { status: PROCESS_STATUS.Committed, state: tested.project,
