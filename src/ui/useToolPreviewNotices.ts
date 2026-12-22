@@ -14,13 +14,17 @@ import {
   reusedDirectDomainName,
   type DirectDomainPreview,
 } from '../domain/affiliation/index';
-import type { CarryDestination } from '../domain/affiliation/parent-carry';
+import type { CarryAcrossAbsence, CarryDestination } from '../domain/affiliation/parent-carry';
 import { mergeParentAbsenceNotice, parentAbsenceNotice } from './shell/parent-absence-notice';
 import type { MergeLaterAnchors } from '../domain/merge/decision';
 import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
 import { mergeLaterAnchorLines } from './merge/merge-later-anchors-notice';
-import { reparentCarryNotice, reparentCycleNotice } from './reparent/carry-notice';
+import {
+  reparentAbsenceCrossingLines,
+  reparentCarryNotice,
+  reparentCycleNotice,
+} from './reparent/carry-notice';
 import { featureDisplayNameIn, latestRecordedNames } from '../domain/editing/containing-history';
 import { idToString } from '../domain/ids';
 
@@ -38,6 +42,12 @@ export interface ToolPreviewNotices {
   ) => readonly string[];
   readonly mergeLaterAnchorsNoticeOf: (targetIds: readonly FeatureId[]) => readonly string[];
   readonly reparentCarryNoticeOf: (
+    destination: CarryDestination,
+    targetIds: readonly FeatureId[],
+    features: readonly Feature[],
+    carryAcrossAbsence?: CarryAcrossAbsence,
+  ) => readonly string[];
+  readonly reparentAbsenceCrossingNoticeOf: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
     features: readonly Feature[],
@@ -198,9 +208,38 @@ export function useToolPreviewNotices(
       destination: CarryDestination,
       targetIds: readonly FeatureId[],
       features: readonly Feature[],
+      carryAcrossAbsence?: CarryAcrossAbsence,
     ): readonly string[] => {
       const s = store.getState();
-      return reparentCarryNotice(s.domain.histories, features, targetIds, destination, s.currentTime, calendar);
+      return reparentCarryNotice(
+        s.domain.histories,
+        features,
+        targetIds,
+        destination,
+        s.currentTime,
+        calendar,
+        carryAcrossAbsence,
+      );
+    },
+    [store, calendar],
+  );
+
+  /** 形だけ無い期間を越える所の知らせ（B389。所属変更の板が選択を出すかどうか決める）。 */
+  const reparentAbsenceCrossingNoticeOf = useCallback(
+    (
+      destination: CarryDestination,
+      targetIds: readonly FeatureId[],
+      features: readonly Feature[],
+    ): readonly string[] => {
+      const s = store.getState();
+      return reparentAbsenceCrossingLines(
+        s.domain.histories,
+        features,
+        targetIds,
+        destination,
+        s.currentTime,
+        calendar,
+      );
     },
     [store, calendar],
   );
@@ -244,6 +283,7 @@ export function useToolPreviewNotices(
     mergeEmptiedNoticeOf,
     mergeLaterAnchorsNoticeOf,
     reparentCarryNoticeOf,
+    reparentAbsenceCrossingNoticeOf,
     reparentCycleNoticeOf,
     reusedDirectDomainNameOf,
     recordedNameOf,

@@ -39,6 +39,7 @@ import {
   firstParentCycle,
   planParentCarry,
   type CarryDestination,
+  type CarryAcrossAbsence,
   type ParentCarryPlan,
 } from '../affiliation/parent-carry';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
@@ -81,6 +82,8 @@ export interface AffiliationSnapshot {
    * 手順 3c の作り替えが新しく書く直轄領の区間のうち、確定の年から後のものの名前にする（B219）。
    */
   readonly directDomainNameOverride?: string;
+  /** 形だけ無い期間を越える引き継ぎの選択（B389）。無ければ従来どおり越える。 */
+  readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
 
 /** Pack an {@link AffiliationProposal} into the U13 snapshot value. Pure. */
@@ -94,6 +97,9 @@ export function toAffiliationSnapshot(proposal: AffiliationProposal): Affiliatio
     ...(proposal.directDomainNameOverride === undefined
       ? {}
       : { directDomainNameOverride: proposal.directDomainNameOverride }),
+    ...(proposal.carryAcrossAbsence === undefined
+      ? {}
+      : { carryAcrossAbsence: proposal.carryAcrossAbsence }),
   };
 }
 
@@ -262,7 +268,11 @@ export function applyAffiliationProposal(
         : createdUnder === undefined
           ? { kind: CARRY_DESTINATION.Created }
           : { kind: CARRY_DESTINATION.Created, underId: createdUnder };
-  const carryPlans = planParentCarry(root.histories, snapshot.targetIds, destination, anchorTime, calendar);
+  const carryPlans = planParentCarry(root.histories, snapshot.targetIds, destination, anchorTime, calendar, undefined, {
+    ...(snapshot.carryAcrossAbsence === undefined
+      ? {}
+      : { carryAcrossAbsence: snapshot.carryAcrossAbsence }),
+  });
   // 移す地物の確定の年の記録が効いている間に行き先がその下へ入るなら、互いを上位領域にする記録になるので確定しない。
   // 行き先の作り替え（手順 3c）の断りより先に見る。
   refuseParentCycle(root.histories, carryPlans, destination, anchorTime, calendar);

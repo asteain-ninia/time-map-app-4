@@ -2186,6 +2186,7 @@ export function App(): JSX.Element {
     mergeEmptiedNoticeOf,
     mergeLaterAnchorsNoticeOf,
     reparentCarryNoticeOf,
+    reparentAbsenceCrossingNoticeOf,
     reparentCycleNoticeOf,
     reusedDirectDomainNameOf,
     recordedNameOf,
@@ -3220,6 +3221,7 @@ export function App(): JSX.Element {
               openOptionsRequest={reparentOpenRequest}
               parentAbsenceNotice={parentAbsenceNoticeOf}
               carryNotice={reparentCarryNoticeOf}
+              absenceCrossingNotice={reparentAbsenceCrossingNoticeOf}
               cycleNotice={reparentCycleNoticeOf}
               reusedDirectDomainName={reusedDirectDomainNameOf}
               recordedNameOf={recordedNameOf}

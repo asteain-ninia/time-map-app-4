@@ -483,24 +483,24 @@ describe('ReparentOptionsDialog — 後の記録への引き継ぎの予告（B1
   it('どの枝でも行き先を渡して予告を呼び、返った文を予告文に出す', () => {
     const notice = vi.fn(() => ['移す地物の後の記録（3400年）でも、所属を同じように変えます。']);
     const { unmount } = mount({ initialParentId: asFeatureId('agg'), carryNotice: notice });
-    expect(notice).toHaveBeenCalledWith({ kind: 'existing', parentId: asFeatureId('agg') }, [asFeatureId('lone')], expect.any(Array));
+    expect(notice).toHaveBeenCalledWith({ kind: 'existing', parentId: asFeatureId('agg') }, [asFeatureId('lone')], expect.any(Array), 'stop');
     expect(screen.getByTestId('reparent-preview').textContent).toContain('3400年）でも、所属を同じように変えます');
     unmount();
     notice.mockClear();
     const none = mount({ initialChoice: REPARENT_CHOICE.None, carryNotice: notice });
-    expect(notice).toHaveBeenCalledWith({ kind: 'top' }, [asFeatureId('lone')], expect.any(Array));
+    expect(notice).toHaveBeenCalledWith({ kind: 'top' }, [asFeatureId('lone')], expect.any(Array), 'stop');
     none.unmount();
     notice.mockClear();
     mount({ initialChoice: REPARENT_CHOICE.Create, carryNotice: notice });
     // 名前が空のあいだは決定が無いので呼ばない。名前を入れると「新しく作る」を渡す。
     expect(notice).not.toHaveBeenCalled();
     fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部州' } });
-    expect(notice).toHaveBeenCalledWith({ kind: 'created' }, [asFeatureId('lone')], expect.any(Array));
+    expect(notice).toHaveBeenCalledWith({ kind: 'created' }, [asFeatureId('lone')], expect.any(Array), 'stop');
     // 新しく作る上位領域を既にある上位領域の下に置くなら、その置き場も渡す（後の年の輪を見るのに使う）。
     notice.mockClear();
     fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
     fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-agg'));
-    expect(notice).toHaveBeenLastCalledWith({ kind: 'created', underId: asFeatureId('agg') }, [asFeatureId('lone')], expect.any(Array));
+    expect(notice).toHaveBeenLastCalledWith({ kind: 'created', underId: asFeatureId('agg') }, [asFeatureId('lone')], expect.any(Array), 'stop');
     // 名前を打ち直しても、行き先が同じなら数え直さない。
     notice.mockClear();
     fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部' } });
@@ -691,5 +691,26 @@ describe('ReparentOptionsDialog — その年に居て名前の無い地物（B4
     // 一覧の行も、空の名前ではなく id で出る。
     expect(screen.getByTestId('reparent-parent-existing-pick-item-agg').textContent).toContain('agg');
     expect(screen.getByTestId('reparent-parent-existing-pick-item-lone').textContent).toContain('lone');
+  });
+});
+
+describe('ReparentOptionsDialog — 居ない期間の後の所属の選択（B389）', () => {
+  it('越える所があるときだけ選択を出し、既定は止める側で、選んだ値を確定へ渡す', () => {
+    const h = mount({
+      initialParentId: asFeatureId('agg'),
+      absenceCrossingNotice: () => ['「lone」は2100年から居なくなり、2300年に再び現れます。'],
+    });
+    expect(screen.getByTestId('reparent-absence-crossing')).toBeInTheDocument();
+    expect(screen.getByTestId('reparent-absence-stop')).toBeChecked();
+    fireEvent.click(screen.getByTestId('reparent-absence-carry'));
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    expect(h.onConfirm.mock.calls[0]?.[1]).toEqual({ carryAcrossAbsence: 'carry' });
+  });
+
+  it('越える所が無ければ選択を出さず、確定にも値を載せない', () => {
+    const h = mount({ initialParentId: asFeatureId('agg'), absenceCrossingNotice: () => [] });
+    expect(screen.queryByTestId('reparent-absence-crossing')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    expect(h.onConfirm.mock.calls[0]?.[1]).toEqual({});
   });
 });

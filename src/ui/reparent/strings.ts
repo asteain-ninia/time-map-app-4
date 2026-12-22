@@ -180,6 +180,15 @@ export const REPARENT_STRINGS = {
    */
   previewCarryStops: (years: readonly string[]): string =>
     `${yearList(years)}の記録から先は、記録にある所属のままにします。`,
+  /** 形だけ無い期間を越える引き継ぎを選ばせる見出し（B389）。 */
+  absenceCrossingHeading: '居ない期間の後の所属',
+  /** 移す地物が居なくなり、再び現れる年の知らせ（B389）。 */
+  absenceCrossingLine: (name: string, absentFrom: string, reappearsAt: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(name)}は${absentFrom}から居なくなり、${reappearsAt}に再び現れます。再び現れた後の所属を選んでください。`,
+  /** 再び現れる年で止める選択（B389。既定）。 */
+  absenceCrossingStop: '再び現れた後は、記録にある所属のままにする',
+  /** 再び現れた後も新しい所属にする選択（B389）。 */
+  absenceCrossingCarry: '再び現れた後も、新しい所属にする',
   /** 新しく作る上位領域が、後の年に下位領域を全部失って終わる（B160）。 */
   previewCreatedEnds: (year: string): string =>
     `新しく作る上位領域は、下位領域がなくなる${year}に終わります。`,

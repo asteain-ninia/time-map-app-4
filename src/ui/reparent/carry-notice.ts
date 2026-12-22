@@ -16,6 +16,7 @@ import {
   firstParentCycle,
   planParentCarry,
   CARRY_DESTINATION,
+  type CarryAcrossAbsence,
   type CarryDestination,
 } from '../../domain/affiliation/parent-carry';
 import { subtractIntervals } from '../../domain/affiliation/interval-edit';
@@ -68,9 +69,12 @@ export function reparentCarryNotice(
   destination: CarryDestination,
   at: TimePoint,
   calendar: Calendar,
+  carryAcrossAbsence?: CarryAcrossAbsence,
 ): readonly string[] {
   if (targetIds.length === 0) return [];
-  const plans = planParentCarry(histories, targetIds, destination, at, calendar);
+  const plans = planParentCarry(histories, targetIds, destination, at, calendar, undefined, {
+    ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }),
+  });
   // 自動で消える集約地物（その年の地物から数える。板の「自動で消えます」の文と同じ 1 本）の計画。引き継ぐ年の
   // 言い方にも要るので先に数える。
   const gaining = existingDestinationOf(destination);
@@ -192,6 +196,43 @@ export function emptiedParentLines(
           ? REPARENT_STRINGS.previewEmptiedAgain(names, year)
           : REPARENT_STRINGS.previewEmptiedLater(names, year),
     );
+  }
+  return lines;
+}
+
+/**
+ * 引き継ぎが形だけ無い期間を越えて再び現れる記録まで届く所の知らせ（B389）。
+ * 板はこれが空でないときだけ「越えるか止めるか」の選択を出す。年の計算は
+ * 確定と同じ計画（`planParentCarry` の `absenceCrossings`）。
+ */
+export function reparentAbsenceCrossingLines(
+  histories: readonly FeatureHistory[],
+  features: readonly Feature[],
+  targetIds: readonly FeatureId[],
+  destination: CarryDestination,
+  at: TimePoint,
+  calendar: Calendar,
+): readonly string[] {
+  if (targetIds.length === 0) return [];
+  const plans = planParentCarry(histories, targetIds, destination, at, calendar);
+  const latest = lazyLatestNames(histories, calendar);
+  const lines: string[] = [];
+  for (const plan of plans) {
+    for (const crossing of plan.absenceCrossings) {
+      const feature = features.find((f) => f.id === plan.targetId);
+      const name =
+        feature !== undefined
+          ? featureDisplayName(feature)
+          : (featureDisplayNameIn(histories, plan.targetId, at, calendar, latest) ??
+            idToString(plan.targetId));
+      lines.push(
+        REPARENT_STRINGS.absenceCrossingLine(
+          name,
+          formatTimePoint(crossing.absentFrom),
+          formatTimePoint(crossing.reappearsAt),
+        ),
+      );
+    }
   }
   return lines;
 }

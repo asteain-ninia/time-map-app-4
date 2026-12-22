@@ -29,6 +29,7 @@ import type { Feature } from '../../domain/feature';
 import { buildForest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import { createIdGeneratorState, type IdReservation } from '../../domain/id-generator';
+import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
 import {
@@ -251,7 +252,7 @@ export interface UseReparentToolActions {
    */
   readonly confirmWith: (
     decision: ParentDecision,
-    options?: { readonly directDomainNameOverride?: string },
+    options?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
   ) => boolean;
 }
 
@@ -446,7 +447,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     (
       targets: readonly FeatureId[],
       decision: ParentDecision,
-      commitOptions?: { readonly directDomainNameOverride?: string },
+      commitOptions?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
     ): boolean => {
       // 読み込みの間は局面を変えない（確定の手続きで断ると断りの画面へ移り、対象を捨てることになる）。
       // 偽を返すので板も閉じない。
@@ -473,6 +474,9 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         reservedIds: resolveReservedIds(),
         ...(resolveStore ? { vertexStore: resolveStore() } : {}),
         ...(override !== undefined && override !== '' ? { directDomainNameOverride: override } : {}),
+        ...(commitOptions?.carryAcrossAbsence === undefined
+          ? {}
+          : { carryAcrossAbsence: commitOptions.carryAcrossAbsence }),
       });
       if (result.status === AFFILIATION_STATUS.Rejected) {
         setMessage(rejectionMessage(result));
@@ -520,7 +524,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   const confirmWith = useCallback(
     (
       decision: ParentDecision,
-      commitOptions?: { readonly directDomainNameOverride?: string },
+      commitOptions?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
     ): boolean => {
       if (targetIds.length === 0) return false;
       return driveProposal(targetIds, decision, commitOptions);

@@ -10,7 +10,14 @@ import { getCalendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { insideAny } from './interval-edit';
-import { CARRY_DESTINATION, firstTimeUnder, planParentCarry, recordStarts } from './parent-carry';
+import {
+  applyParentCarry,
+  CARRY_ACROSS_ABSENCE,
+  CARRY_DESTINATION,
+  firstTimeUnder,
+  planParentCarry,
+  recordStarts,
+} from './parent-carry';
 
 const calendar = getCalendar('gregorian');
 
@@ -241,5 +248,65 @@ describe('B389: 選び直した最上位で引き継ぎを止める', () => {
     const plan = planAt1500([true, true, true, true]);
     expect(plan.carried).toEqual([timePointYear(1900), timePointYear(1950), timePointYear(2000)]);
     expect(plan.stopsAt).toBeNull();
+  });
+});
+
+describe('B389: 形だけ無い期間を越えるかどうかを選ぶ（復活裁定 1=(エ)）', () => {
+  // A（子 C を持つ集約地物）は記録が連続したまま、C が終わる 2100〜2300 年は
+  // 存在しないと読む。1500 年に A を U の下へ移す。
+  const histories = (): readonly FeatureHistory[] => {
+    const c = leafTile('C', 0, 0, 10, 10, 'A');
+    return [
+      {
+        featureId: fid('A'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('a-1500', [aggregate('A', ['C'])], []), timePointYear(1500), null),
+          ],
+        },
+      },
+      {
+        featureId: fid('C'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('c-1500', [c.feature], c.vertices), timePointYear(1500), timePointYear(2100)),
+            createAnchorEntry(anchorOf('c-2300', [c.feature], c.vertices), timePointYear(2300), null),
+          ],
+        },
+      },
+    ];
+  };
+  const plan = (carryAcrossAbsence?: (typeof CARRY_ACROSS_ABSENCE)[keyof typeof CARRY_ACROSS_ABSENCE]) =>
+    planParentCarry(
+      histories(),
+      [fid('A')],
+      { kind: CARRY_DESTINATION.Existing, parentId: fid('U') },
+      timePointYear(1500),
+      calendar,
+      undefined,
+      carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence },
+    )[0]!;
+
+  it('越える所を計画に持たせ、選択が無ければ従来どおり越える', () => {
+    const p = plan();
+    expect(p.absenceCrossings).toEqual([
+      { absentFrom: timePointYear(2100), reappearsAt: timePointYear(2300) },
+    ]);
+    expect(p.stopsAt).toBeNull();
+    expect(p.stopAtReappearance).toBeNull();
+  });
+
+  it('止める選択では再び現れる年で止まり、錨を割って後ろ側は記録どおりに保つ', () => {
+    const p = plan(CARRY_ACROSS_ABSENCE.Stop);
+    expect(p.stopsAt).toEqual(timePointYear(2300));
+    expect(p.stopAtReappearance).toEqual(timePointYear(2300));
+    const applied = applyParentCarry(histories(), [p], () => fid('U'), calendar);
+    const a = applied.find((h) => h.featureId === fid('A'))!;
+    expect(a.series.entries.map((e) => e.start)).toEqual([timePointYear(1500), timePointYear(2300)]);
+    const parentAt = (i: number) =>
+      a.series.entries[i]!.anchor.snapshot.features.find((f) => f.id === fid('A'))?.parentId;
+    // 前側は確定の側が書き換えるのでここでは元のまま。後ろ側も元のまま（最上位）。
+    expect(parentAt(0)).toBeUndefined();
+    expect(parentAt(1)).toBeUndefined();
   });
 });

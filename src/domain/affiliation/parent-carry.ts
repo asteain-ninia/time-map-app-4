@@ -76,6 +76,7 @@ import {
   insideAny,
   intersectIntervals,
   mergeIntervals,
+  splitSeriesAt,
   subtractIntervals,
   type TimeInterval,
 } from './interval-edit';
@@ -132,6 +133,22 @@ export function carryDestinationOfDecision(decision: ParentDecision): CarryDesti
     : { kind: CARRY_DESTINATION.Created };
 }
 
+/**
+ * 形だけ無い期間（集約地物の下位領域が全部終わって存在しないと読む期間）を
+ * またいで再び現れる記録へ、新しい所属を引き継ぐかどうか（B389。所有者裁定
+ * 2026-12-22 復活裁定 1=(エ): その場で選ばせる）。明示の終わりによる途切れでは
+ * 従来どおり常に止まる。選択が無い呼び手（結ぶなど）は従来どおり越える。
+ */
+export const CARRY_ACROSS_ABSENCE = {
+  /** 再び現れた後も新しい所属にする。 */
+  Carry: 'carry',
+  /** 再び現れる年で止め、その年からは記録どおりの所属にする。 */
+  Stop: 'stop',
+} as const;
+
+export type CarryAcrossAbsence =
+  (typeof CARRY_ACROSS_ABSENCE)[keyof typeof CARRY_ACROSS_ABSENCE];
+
 /** 移す地物 1 件の引き継ぎの計画。 */
 export interface ParentCarryPlan {
   readonly targetId: FeatureId;
@@ -148,6 +165,20 @@ export interface ParentCarryPlan {
   readonly cycleAt: TimePoint | null;
   /** 新しい所属が効く区間（確定の年から止まる所まで、その地物が居る年に限る）。 */
   readonly window: readonly TimeInterval[];
+  /**
+   * 引き継ぎが形だけ無い期間を越えて再び現れる記録まで届く所（古い順）。
+   * 板が「越えるか止めるか」を聞くかどうかはこれで決める（B389）。
+   */
+  readonly absenceCrossings: readonly {
+    readonly absentFrom: TimePoint;
+    readonly reappearsAt: TimePoint;
+  }[];
+  /**
+   * 「止める」選択で、再び現れる年で引き継ぎを止める年。錨がその年をまたいで
+   * 効いている形では、確定の側がその年で錨を割って後ろ側を記録どおりに保つ。
+   * 越える選択・越える所が無いときは null。
+   */
+  readonly stopAtReappearance: TimePoint | null;
 }
 
 /** 地物の自分の系列の記録（記録の置き場は 1 通り。B58）。 */
@@ -438,6 +469,7 @@ export function planParentCarry(
   at: TimePoint,
   calendar: Calendar,
   existence: ExistenceIndex = existenceIndexOf(histories, calendar),
+  options: { readonly carryAcrossAbsence?: CarryAcrossAbsence } = {},
 ): readonly ParentCarryPlan[] {
   // 後の年に移す地物の下に居てはいけない、既にある上位領域（行き先そのもの、または新しく作る上位領域の置き場）。
   const destinationId = existingDestinationOf(destination);
@@ -471,7 +503,16 @@ export function planParentCarry(
     const self = current?.anchor.snapshot.features.find((f) => f.id === targetId);
     const presence = existenceIntervals(existence, targetId);
     if (current === undefined || self === undefined || !insideAny(at, presence, calendar)) {
-      plans.push({ targetId, oldParentId: undefined, carried: [], stopsAt: null, cycleAt: null, window: [] });
+      plans.push({
+        targetId,
+        oldParentId: undefined,
+        carried: [],
+        stopsAt: null,
+        cycleAt: null,
+        window: [],
+        absenceCrossings: [],
+        stopAtReappearance: null,
+      });
       continue;
     }
     const oldParentId = self.parentId;
@@ -505,13 +546,44 @@ export function planParentCarry(
       // その年だけ元の上位領域の下に現れる。
       carried.push(entry.start);
     }
+    // 形だけ無い期間を越える所（B389）: 存在する区間の切れ目で、再び現れる年より
+    // 先まで引き継ぎが届くもの。明示の終わりによる途切れは上の走査で止まっている
+    // ので、ここに出るのは記録が連続したまま形だけ無い期間だけである。
+    const absenceCrossings: { absentFrom: TimePoint; reappearsAt: TimePoint }[] = [];
+    for (let i = 1; i < presence.length; i += 1) {
+      const absentFrom = presence[i - 1]!.end;
+      const reappearsAt = presence[i]!.start;
+      if (absentFrom === null || compare(absentFrom, at, calendar) <= 0) continue;
+      if (stopsAt !== null && compare(stopsAt, reappearsAt, calendar) <= 0) continue;
+      absenceCrossings.push({ absentFrom, reappearsAt });
+    }
+    let stopAtReappearance: TimePoint | null = null;
+    let effectiveCarried = carried;
+    let effectiveStopsAt = stopsAt;
+    if (
+      options.carryAcrossAbsence === CARRY_ACROSS_ABSENCE.Stop &&
+      absenceCrossings.length > 0
+    ) {
+      stopAtReappearance = absenceCrossings[0]!.reappearsAt;
+      effectiveCarried = carried.filter((t) => compare(t, stopAtReappearance!, calendar) < 0);
+      effectiveStopsAt = stopAtReappearance;
+    }
     const window = intersectIntervals(
-      [{ start: at, end: stopsAt }],
+      [{ start: at, end: effectiveStopsAt }],
       presence,
       calendar,
     );
     const cycleAt = destinationUnderTarget(targetId, entries, index, at);
-    plans.push({ targetId, oldParentId, carried, stopsAt, cycleAt, window });
+    plans.push({
+      targetId,
+      oldParentId,
+      carried: effectiveCarried,
+      stopsAt: effectiveStopsAt,
+      cycleAt,
+      window,
+      absenceCrossings,
+      stopAtReappearance,
+    });
   }
   return plans;
 }
@@ -541,13 +613,21 @@ export function applyParentCarry(
 ): readonly FeatureHistory[] {
   let current = histories;
   for (const plan of plans) {
-    if (plan.carried.length === 0) continue;
+    if (plan.carried.length === 0 && plan.stopAtReappearance === null) continue;
     const index = current.findIndex((h) => h.featureId === plan.targetId);
     const history = index >= 0 ? current[index] : undefined;
     if (history === undefined) continue;
     const newParentId = newParentOf(plan.targetId);
-    let changed = false;
-    const entries = history.series.entries.map((entry) => {
+    // 「止める」選択（B389）: 再び現れる年をまたいで効く錨はその年で割り、
+    // 後ろ側は記録どおりの所属のまま残す。割るのは書き換えの前で、後ろ側の
+    // 写しが元の所属を持つようにする。確定の年の記録の書き換え（確定の側の
+    // 手順 2）も、割った前側だけに効くようになる。
+    const baseSeries =
+      plan.stopAtReappearance === null
+        ? history.series
+        : splitSeriesAt(history.series, plan.targetId, plan.stopAtReappearance, calendar);
+    let changed = baseSeries !== history.series;
+    const entries = baseSeries.entries.map((entry) => {
       if (!plan.carried.some((t) => compare(t, entry.start, calendar) === 0)) return entry;
       const features = entry.anchor.snapshot.features.map((f) => {
         if (f.id !== plan.targetId) return f;

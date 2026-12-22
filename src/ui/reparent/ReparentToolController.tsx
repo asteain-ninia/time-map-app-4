@@ -43,7 +43,7 @@ import {
   isLegalNewParent,
   type ParentDecision,
 } from '../../domain/affiliation/index';
-import type { CarryDestination } from '../../domain/affiliation/parent-carry';
+import type { CarryAcrossAbsence, CarryDestination } from '../../domain/affiliation/parent-carry';
 
 import { buildReparentHighlight } from '../../render/reaffiliation-batch';
 import type { DrawPrimitive } from '../../render/map-renderer';
@@ -215,6 +215,15 @@ export interface ReparentToolControllerProps<S> {
    * 作って渡す（板は根を持たない）。`features` は確定と同じ、その年の地物（板が渡す）。
    */
   readonly carryNotice?:
+    | ((
+        destination: CarryDestination,
+        targetIds: readonly FeatureId[],
+        features: readonly Feature[],
+        carryAcrossAbsence?: CarryAcrossAbsence,
+      ) => readonly string[])
+    | undefined;
+  /** 形だけ無い期間を越える所の知らせ（B389。ホストが根から作って渡す）。 */
+  readonly absenceCrossingNotice?:
     | ((
         destination: CarryDestination,
         targetIds: readonly FeatureId[],
@@ -456,7 +465,7 @@ export function ReparentToolController<S>(
   );
 
   const confirmFromDialog = useCallback(
-    (decision: ParentDecision, options: { readonly directDomainNameOverride?: string }): void => {
+    (decision: ParentDecision, options: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence }): void => {
       deferred.run(() => {
         // **断られたら板を閉じない**（反証 2-12）。閉じると、入力した名前も選んだ
         // 行き先も一緒に消えて、理由を読んだあと最初からやり直しになる。
@@ -828,6 +837,7 @@ export function ReparentToolController<S>(
           {...(onModalChange ? { onModalChange } : {})}
           {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}
           {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
+          {...(props.absenceCrossingNotice ? { absenceCrossingNotice: props.absenceCrossingNotice } : {})}
           {...(props.cycleNotice ? { cycleNotice: props.cycleNotice } : {})}
           {...(props.reusedDirectDomainName ? { reusedDirectDomainName: props.reusedDirectDomainName } : {})}
           {...(props.recordedNameOf ? { recordedNameOf: props.recordedNameOf } : {})}
