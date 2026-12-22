@@ -165,3 +165,34 @@ export function DraftDiscardConfirm(props: DraftDiscardConfirmProps): JSX.Elemen
     </div>
   );
 }
+
+/** 見張り（`useDraftSwitchGuard`）の結果のうち、板を出すのに要る分。 */
+export interface DraftGuardBoard {
+  readonly pending: DiscardReason | null;
+  readonly vertexCount: number;
+  readonly keep: () => void;
+  readonly discard: () => void;
+}
+
+/**
+ * 見張りを使う道具の確認の板。聞いているあいだだけ出す。
+ * **器は本物のモーダル**なので、この板が出ているあいだ地図の入力ブリッジは
+ * 背面の覆いに遮られる（K-2 / 教訓 5.14）。id の頭は道具ごとに変えない
+ * （テストと E2E がその名前で板を指している）。
+ */
+export function DraftGuardConfirm(props: {
+  readonly idPrefix: string;
+  readonly guard: DraftGuardBoard;
+}): JSX.Element | null {
+  const { guard } = props;
+  if (guard.pending === null) return null;
+  return (
+    <DraftDiscardConfirm
+      idPrefix={props.idPrefix}
+      reason={guard.pending}
+      vertexCount={guard.vertexCount}
+      onKeep={guard.keep}
+      onDiscard={guard.discard}
+    />
+  );
+}

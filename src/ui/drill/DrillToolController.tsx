@@ -54,7 +54,7 @@ import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard'
 import { DRAFTING_TOOL, undoesToolPoint, type ToolPointUndoChange } from '../shell/tool-keys';
 import {
   DISCARD_REASON,
-  DraftDiscardConfirm,
+  DraftGuardConfirm,
   escapeAsksBeforeDiscard,
   toolKeyIgnored,
 } from '../shell/DraftDiscardConfirm';
@@ -281,15 +281,11 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     asksOnToolSwitch: drillDraftPoints >= 3 || drill.flow === DRILL_FLOW.EnteringProperties,
     drawingIdentity: drill.region,
     heldTargetId: drill.targetId,
-    // 素性を入れている局面の形も打った年のもの。年を動かすときは聞く（`asksOnTimeMove` の注記）。
-    asksOnTimeMove: drillDraftPoints >= 3 || drill.flow === DRILL_FLOW.EnteringProperties,
+    // 年を動かすときも同じ条件で聞く（素性を入れている局面の形も打った年の
+    // もの。見張りの既定がこの条件を使う）。
     vertexCount: drillDraftPoints,
-    onArm: () => {
-      drill.start();
-    },
-    onDisarm: () => {
-      drill.resetForSwitch();
-    },
+    onArm: drill.start,
+    onDisarm: drill.resetForSwitch,
     // 利用者自身の Escape で「捨てる」と答えられた **1 段ぶん**（設計書 §D.4.1 の表）。
     // **局面で分ける**（点の数だけで見てはいけない）―― 素性を入力している最中も
     // `region` は確定済みの形として生きているので、点の数で判定すると「対象を離す」
@@ -804,15 +800,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       {/* 確定できる形を捨てる前の確認（設計書 §D.4.1 の 3）。**器は追加の道具・分ける
           道具と共有の本物のモーダル**なので、この板が出ているあいだ地図の入力ブリッジは
           背面の覆いに遮られる（K-2 / 教訓 5.14）。 */}
-      {drillGuard.pending !== null && (
-        <DraftDiscardConfirm
-          idPrefix="drill-draft-discard"
-          reason={drillGuard.pending}
-          vertexCount={drillGuard.vertexCount}
-          onKeep={drillGuard.keep}
-          onDiscard={drillGuard.discard}
-        />
-      )}
+      <DraftGuardConfirm idPrefix="drill-draft-discard" guard={drillGuard} />
 
       {drill.flow === DRILL_FLOW.ConflictPaused && (
         <p data-testid="drill-conflict-paused" role="status">

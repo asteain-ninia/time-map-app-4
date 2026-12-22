@@ -51,7 +51,7 @@ import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard'
 import { DRAFTING_TOOL, undoesToolPoint, type ToolPointUndoChange } from '../shell/tool-keys';
 import {
   DISCARD_REASON,
-  DraftDiscardConfirm,
+  DraftGuardConfirm,
   toolKeyIgnored,
 } from '../shell/DraftDiscardConfirm';
 import { useDraftSwitchGuard, type DraftSwitchGuard } from '../shell/useDraftSwitchGuard';
@@ -283,12 +283,8 @@ export function RingEditToolController<S>(
     drawingIdentity: ring.draft?.vertices,
     heldTargetId: ring.targetId,
     vertexCount: ringVertexCount,
-    onArm: () => {
-      ring.start();
-    },
-    onDisarm: () => {
-      ring.resetForSwitch();
-    },
+    onArm: ring.start,
+    onDisarm: ring.resetForSwitch,
     // 利用者自身の Escape で「捨てる」と答えられた **1 段ぶん**（設計書 §D.4.1 の表）。
     onDiscardPoints: () => {
       if (ring.draft !== null && ring.draft.vertices.length > 0) {
@@ -737,15 +733,7 @@ export function RingEditToolController<S>(
       {/* 確定できる輪郭を捨てる前の確認（設計書 §D.4.1 の 3）。**器は追加の道具・
           分ける・穴あけと共有の本物のモーダル**なので、この板が出ているあいだ地図の
           入力ブリッジは背面の覆いに遮られる（K-2 / 教訓 5.14）。 */}
-      {ringGuard.pending !== null && (
-        <DraftDiscardConfirm
-          idPrefix="ring-edit-draft-discard"
-          reason={ringGuard.pending}
-          vertexCount={ringGuard.vertexCount}
-          onKeep={ringGuard.keep}
-          onDiscard={ringGuard.discard}
-        />
-      )}
+      <DraftGuardConfirm idPrefix="ring-edit-draft-discard" guard={ringGuard} />
     </div>
   );
 }

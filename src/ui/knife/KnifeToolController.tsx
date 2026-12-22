@@ -73,7 +73,7 @@ import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTarg
 import { useLiveRevision } from '../shell/useLiveRevision';
 import {
   DISCARD_REASON,
-  DraftDiscardConfirm,
+  DraftGuardConfirm,
   escapeAsksBeforeDiscard,
   toolKeyIgnored,
 } from '../shell/DraftDiscardConfirm';
@@ -458,19 +458,11 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       knife.flow === KNIFE_FLOW.EnteringProperties,
     drawingIdentity: knife.state.phase === KNIFE_PHASE.DrawingCut ? knife.state.line.points : knife.state,
     heldTargetId: knife.targetId,
-    // 継承先を選ぶ・素性を入れる局面の切った形も打った年のもの。年を動かすときは聞く
-    // （`asksOnTimeMove` の注記）。
-    asksOnTimeMove:
-      cutPoints >= 2 ||
-      knife.flow === KNIFE_FLOW.ChoosingInheritor ||
-      knife.flow === KNIFE_FLOW.EnteringProperties,
+    // 年を動かすときも同じ条件で聞く（継承先を選ぶ・素性を入れる局面の
+    // 切った形も打った年のもの。見張りの既定がこの条件を使う）。
     vertexCount: cutPoints,
-    onArm: () => {
-      knife.start();
-    },
-    onDisarm: () => {
-      knife.resetForSwitch();
-    },
+    onArm: knife.start,
+    onDisarm: knife.resetForSwitch,
     // 利用者自身の Escape で「捨てる」と答えられた **1 段ぶん**（設計書 §D.4.1 の表）。
     // 点を打っている最中なら点列だけ、素性を入れている最中なら対象を離す段まで戻す。
     onDiscardPoints: () => {
@@ -1277,15 +1269,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
       {/* 確定できる分断線を捨てる前の確認（設計書 §D.4.1 の 3）。**器は追加の道具と
           共有の本物のモーダル**なので、この板が出ているあいだ地図の入力ブリッジは
           背面の覆いに遮られる（K-2 / 教訓 5.14）。 */}
-      {guard.pending !== null && (
-        <DraftDiscardConfirm
-          idPrefix="knife-draft-discard"
-          reason={guard.pending}
-          vertexCount={guard.vertexCount}
-          onKeep={guard.keep}
-          onDiscard={guard.discard}
-        />
-      )}
+      <DraftGuardConfirm idPrefix="knife-draft-discard" guard={guard} />
 
       {knife.flow === KNIFE_FLOW.ConflictPaused && (
         <p data-testid="knife-conflict-paused" role="status">
