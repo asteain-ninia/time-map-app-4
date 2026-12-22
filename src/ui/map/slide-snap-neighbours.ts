@@ -114,6 +114,46 @@ export interface NeighboursContext {
  */
 type MovingVertexIds = ReadonlySet<string>;
 
+/**
+ * 辺に頂点を足すドラッグ（B71）: 足す頂点はまだ誰も引いていない id なので
+ * {@link MovingVertexIds} では隣の共有辺を壁から外せない。確定では両端の辺を
+ * 引いている全部の輪に同じ頂点が入る（`applyEditProposal` の `edgeInsert`）ので、
+ * その辺だけ（両端がちょうどこの組の辺だけ）は曲がる辺として扱う。両端 id を
+ * moving 集合へ足す近道は、隣の隣接辺まで壁でなくなるので採らない。
+ */
+interface EdgeAddPair {
+  readonly startVertexId: VertexId;
+  readonly endVertexId: VertexId;
+  readonly newVertexId: VertexId;
+}
+
+/** 両端がちょうど足す辺の組か（向き不問）。 */
+function isEdgeAddSharedEdge(
+  aId: VertexId | undefined,
+  bId: VertexId | undefined,
+  pair: EdgeAddPair | undefined,
+): boolean {
+  if (pair === undefined || aId === undefined || bId === undefined) return false;
+  return (
+    (aId === pair.startVertexId && bId === pair.endVertexId) ||
+    (aId === pair.endVertexId && bId === pair.startVertexId)
+  );
+}
+
+/** 片のどれかの輪が、足す辺の両端を続けて引いているか（B71。その片は曲がる）。 */
+function pieceHasEdgeAddSharedEdge(
+  polygonVertexIds: readonly (readonly VertexId[])[] | undefined,
+  pair: EdgeAddPair | undefined,
+): boolean {
+  if (polygonVertexIds === undefined || pair === undefined) return false;
+  for (const ids of polygonVertexIds) {
+    for (let i = 0; i < ids.length; i += 1) {
+      if (isEdgeAddSharedEdge(ids[i], ids[(i + 1) % ids.length], pair)) return true;
+    }
+  }
+  return false;
+}
+
 /** The empty moving-set — nothing is excluded (feature-move / no dragged vertex). */
 const NO_MOVING_VERTICES: MovingVertexIds = new Set<string>();
 
@@ -132,6 +172,7 @@ function ringEdges(
   ring: GeoRing,
   vertexIds: readonly VertexId[] | undefined,
   moving: MovingVertexIds,
+  edgeAddPair?: EdgeAddPair,
 ): BoundaryEdge[] {
   const edges: BoundaryEdge[] = [];
   const n = ring.length;
@@ -146,6 +187,8 @@ function ringEdges(
     if ((aId !== undefined && moving.has(aId)) || (bId !== undefined && moving.has(bId))) {
       continue;
     }
+    // B71: 足す頂点が入る共有辺は、隣でも曲がるので壁ではない（隣接辺は壁のまま）。
+    if (isEdgeAddSharedEdge(aId, bId, edgeAddPair)) continue;
     // NOTE: the vertex identity is consumed HERE and is deliberately NOT copied onto
     // the emitted edge. `constrainSlide`'s contract is "every edge you give me is a
     // real obstacle" — carrying an id it never reads would only invite a future reader
@@ -163,11 +206,12 @@ function polygonEdges(
   polygon: GeoPolygon,
   polygonVertexIds: readonly (readonly VertexId[])[] | undefined,
   moving: MovingVertexIds,
+  edgeAddPair?: EdgeAddPair,
 ): BoundaryEdge[] {
   const edges: BoundaryEdge[] = [];
   for (let r = 0; r < polygon.length; r += 1) {
     const ring = polygon[r]!;
-    edges.push(...ringEdges(featureId, `p${polyIndex}r${r}`, ring, polygonVertexIds?.[r], moving));
+    edges.push(...ringEdges(featureId, `p${polyIndex}r${r}`, ring, polygonVertexIds?.[r], moving, edgeAddPair));
   }
   return edges;
 }
@@ -367,6 +411,7 @@ function containmentFor(
   store: VertexStore,
   moving: MovingVertexIds,
   movingPositions: MovingPositions,
+  edgeAddPair?: EdgeAddPair,
 ): ParentContainment | undefined {
   if (ringId === undefined) return undefined;
   const rings = feature.shape.rings;
@@ -390,7 +435,18 @@ function containmentFor(
   // at its PREVIEW shape (each moving vertex at ITS OWN new position), not its stale
   // committed one and not collapsed onto the primary.
   const parentIds: readonly (readonly VertexId[])[] = [parent.vertexIds];
-  const polygon = previewPolygon([parentRing], parentIds, movingPositions);
+  let polygon = previewPolygon([parentRing], parentIds, movingPositions);
+  // B71: 親輪が足す辺の両端を続けて引いているなら、確定では親輪にも同じ頂点が入る。
+  // 親の輪郭へ下書きの点を差し込み、その辺は壁から外す（下の ringEdges）。
+  if (edgeAddPair !== undefined) {
+    const at = movingPositions.get(edgeAddPair.newVertexId);
+    const ids = parent.vertexIds;
+    const i = ids.findIndex((id, k) => isEdgeAddSharedEdge(id, ids[(k + 1) % ids.length], edgeAddPair));
+    if (at !== undefined && i >= 0) {
+      const ring = polygon[0]!;
+      polygon = [[...ring.slice(0, i + 1), alignedToBranch(at, ring[i]!), ...ring.slice(i + 1)]];
+    }
+  }
   // (N725-9 必須1-c) The parent region as a function of the SET-DELTA OFFSET: the COMMITTED
   // ring with each moving parent vertex translated by that offset (stationary vertices left
   // in place). The set constraint (admissibleScale / the R2 re-check) evaluates the
@@ -410,7 +466,7 @@ function containmentFor(
   return {
     featureId: feature.id,
     polygon,
-    edges: ringEdges(feature.id, `parent:${parentRingId}`, polygon[0]!, parent.vertexIds, moving),
+    edges: ringEdges(feature.id, `parent:${parentRingId}`, polygon[0]!, parent.vertexIds, moving, edgeAddPair),
     regionAtScaledDelta,
   };
 }
@@ -740,12 +796,9 @@ export function createNeighboursQuery(
     // the t=0 existing-contact path.
     //
     // 増分 8A の手直し（反証 重 2）以降、確定の経路は足した頂点を **共有辺の隣の輪にも入れる**
-    // （`applyEditProposal` の `edgeInsert`）。つまり隣は確定でちゃんと一緒に曲がるので、
-    // 「隣はその場に留まる」はもう成り立たない。それでもこの問い合わせは隣の重なる辺を
-    // 動かない壁として残している ―― 隣の側へ引き出す向きは壁に沿って滑らされ、ドラッグ中の
-    // 下書きでは隣の境界が曲がって見えない。データは壊れない（両側に同じ頂点が入る）が、
-    // 隣の側へは引き出しにくい。直すなら「EdgeAdd の両端の辺を引いている隣は曲がる」を
-    // ここで明示的に扱う（docs/現状.md に記録。8A では入れていない）。When FR-80 widens
+    // （`applyEditProposal` の `edgeInsert`）。B71 で、この問い合わせも「EdgeAdd の両端の辺を
+    // 引いている隣は曲がる」を明示的に扱うようになった（下の `edgeAddPair`。その辺だけを
+    // 壁から外し、その片を内外判定の候補から外す）。When FR-80 widens
     // this Set, widen it with COMMITTED vertex ids; edge-add needs its own explicit decision
     // rather than falling out of this one.
     //
@@ -756,6 +809,15 @@ export function createNeighboursQuery(
     // that deforms this frame, which is precisely the licence to stop treating its
     // incident edges as walls.
     const movingVertexIds: MovingVertexIds = movingVertexIdsOf(session);
+    // B71: 面の辺に頂点を足すときだけ、両端の組を別に持つ（線・点は面を障害物にしない）。
+    const edgeAddPair: EdgeAddPair | undefined =
+      session.target.tool === EDIT_TOOL.EdgeAdd && draggedFeature?.kind === FEATURE_KIND.Leaf
+        ? {
+            startVertexId: session.target.startVertexId,
+            endVertexId: session.target.endVertexId,
+            newVertexId: session.target.newVertexId,
+          }
+        : undefined;
     // 線・点の頂点を引いても面の形は変わらないので、面の辺も面の多角形も障害物にしない（1-1。FR-29）。
     const freeOfAreas = draggedLineOrPoint(draggedFeature);
 
@@ -812,7 +874,7 @@ export function createNeighboursQuery(
       for (let p = 0; p < near.polygons.length; p += 1) {
         const raw = near.polygons[p]!;
         const ids = near.vertexIds[p];
-        edges.push(...polygonEdges(near.featureId, p, raw, ids, moving));
+        edges.push(...polygonEdges(near.featureId, p, raw, ids, moving, edgeAddPair));
         // CANDIDATE POLYGON = the point-in-polygon containment guard. A piece that
         // DEFORMS this frame must supply NONE (HB4-2 review #1/#2/#3), per PIECE so a
         // multi-polygon neighbour keeps guarding with the pieces that do not move:
@@ -839,7 +901,7 @@ export function createNeighboursQuery(
         // The single invariant this restores: EVERY candidate polygon is STATIC
         // committed geometry, so `start` is outside all of them by the FR-28 invariant
         // the committed domain already satisfies.
-        if (pieceReferencesMoving(ids, moving)) continue;
+        if (pieceReferencesMoving(ids, moving) || pieceHasEdgeAddSharedEdge(ids, edgeAddPair)) continue;
         candidates.push({ featureId: near.featureId, polygon: raw });
       }
     }
@@ -946,6 +1008,7 @@ export function createNeighboursQuery(
         store,
         movingVertexIds,
         movingPositions(),
+        edgeAddPair,
       );
     }
 

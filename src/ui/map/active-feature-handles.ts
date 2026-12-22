@@ -46,6 +46,7 @@ import { moveDraggedVertexSet, moveFeatureVertices, moveVertexSet } from '../../
 import {
   FEATURE_KIND,
   type Feature,
+  type LeafFeature,
 } from '../../domain/feature';
 import { createCoordinate } from '../../domain/coordinate';
 import { unwrapLonSequence } from '../../domain/geo/longitude';
@@ -184,14 +185,59 @@ export function previewVertexStore(
  */
 export function previewFeature(feature: Feature, session: DragSession): Feature {
   if (session.target.tool !== EDIT_TOOL.EdgeAdd) return feature;
-  const { startVertexId, endVertexId, newVertexId, ringId } = session.target;
-  const result =
-    feature.kind === FEATURE_KIND.Line
-      ? addVertexToLine(feature, startVertexId, endVertexId, newVertexId)
-      : feature.kind === FEATURE_KIND.Leaf && ringId !== undefined
-        ? addVertexToLeafRing(feature, ringId, startVertexId, endVertexId, newVertexId)
-        : undefined;
-  return result !== undefined && result.kind === 'feature' ? result.feature : feature;
+  const { startVertexId, endVertexId, newVertexId } = session.target;
+  if (feature.kind === FEATURE_KIND.Line) {
+    // 隣の線では辺の向きが逆のことがある（確定の配りは向きを問わない）。
+    const result =
+      addVertexToLine(feature, startVertexId, endVertexId, newVertexId) ??
+      addVertexToLine(feature, endVertexId, startVertexId, newVertexId);
+    return result !== undefined && result.kind === 'feature' ? result.feature : feature;
+  }
+  if (feature.kind !== FEATURE_KIND.Leaf) return feature;
+  // B71: 確定では両端の辺を引いている全部の輪に同じ頂点が入る（押した地物の別の輪も、
+  // 共有辺の隣の輪も）。下書きも同じく、両端を続けて引く輪全部へ差し込む。
+  let current: LeafFeature = feature;
+  for (const ring of feature.shape.rings) {
+    const result =
+      addVertexToLeafRing(current, ring.id, startVertexId, endVertexId, newVertexId) ??
+      addVertexToLeafRing(current, ring.id, endVertexId, startVertexId, newVertexId);
+    if (result !== undefined && result.kind === 'feature' && result.feature.kind === FEATURE_KIND.Leaf) {
+      current = result.feature;
+    }
+  }
+  return current;
+}
+
+// B71: 共有辺を引く隣の特定は、解決済み束の同一性でメモ化する（ドラッグ中は束が
+// 変わらないので、毎フレーム全地物の輪を走査しない。sharedVertexIdsFor と同じ形）。
+const edgeAddNeighbourCache = new WeakMap<DisplayResolution, Map<string, readonly Feature[]>>();
+
+/**
+ * 辺に頂点を足すドラッグで、押した地物以外に下書きが曲がる地物（両端の辺を引く輪・線を
+ * 持つもの）の、下書きの点を差し込んだ記録。ハンドルは出さず輪郭だけ描くための材料。
+ */
+function edgeAddNeighbourFeatures(
+  resolution: DisplayResolution,
+  session: DragSession,
+): readonly Feature[] {
+  if (session.target.tool !== EDIT_TOOL.EdgeAdd) return [];
+  const { featureId, startVertexId, endVertexId, newVertexId } = session.target;
+  const key = `${featureId}\0${startVertexId}\0${endVertexId}\0${newVertexId}`;
+  let byKey = edgeAddNeighbourCache.get(resolution);
+  if (byKey === undefined) {
+    byKey = new Map();
+    edgeAddNeighbourCache.set(resolution, byKey);
+  }
+  const cached = byKey.get(key);
+  if (cached !== undefined) return cached;
+  const out: Feature[] = [];
+  for (const f of resolution.features) {
+    if (f.id === featureId) continue;
+    const previewed = previewFeature(f, session);
+    if (previewed !== f) out.push(previewed);
+  }
+  byKey.set(key, out);
+  return out;
 }
 
 /**
@@ -598,6 +644,26 @@ export function buildActiveFeatureHandlePrimitives(
   // targets. Grab targets must stay the topmost thing in this layer (描画==ヒットの可読性).
   const out: DrawPrimitive[] = [];
   for (const part of parts) out.push(...part.under);
+  // B71: 共有辺の隣の輪郭も下書きで一緒に曲げる（輪郭だけ。ハンドルは出さないので
+  // 描画==ヒットは保つ。フィルタで隠れた隣は描かない）。
+  if (
+    session != null &&
+    session.target.tool === EDIT_TOOL.EdgeAdd &&
+    activeFeature !== null &&
+    session.target.featureId === activeFeature
+  ) {
+    for (const neighbour of edgeAddNeighbourFeatures(resolution, session)) {
+      if (neighbour.id === contextOwner) continue;
+      if (!isFeatureVisibleUnderFilter(resolution, filter, neighbour.id)) continue;
+      out.push(
+        ...buildEditPreviewPrimitives(
+          neighbour,
+          previewVertexStore(neighbour, resolution.vertices, session),
+          previewStyle,
+        ),
+      );
+    }
+  }
   for (const part of parts) out.push(...part.handles);
   return out;
 }

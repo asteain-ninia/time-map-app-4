@@ -568,3 +568,38 @@ describe('FR-32: 掴んだ頂点と同じ輪・線の頂点へは吸着しない
     expect(ids).not.toContain('sv-top');
   });
 });
+
+describe('B71: 辺に頂点を足すドラッグは、共有辺の隣の側へも引き出せる', () => {
+  const edgeAddDrag = (): DragSession =>
+    beginDrag(
+      {
+        tool: EDIT_TOOL.EdgeAdd,
+        featureId: asFeatureId('leaf-a'),
+        ringId: asRingId('leaf-a-r'),
+        startVertexId: asVertexId('sv-bot'),
+        endVertexId: asVertexId('sv-top'),
+        newVertexId: asVertexId('reserved'),
+      },
+      { lon: 10, lat: 5 },
+    );
+
+  it('共有辺の中点から隣の側へ引き出せる（確定では隣の輪にも同じ頂点が入る）', () => {
+    const { neighbours, slid } = slideOneFrame(sharedEdgeProject(), edgeAddDrag(), { lon: 15, lat: 5 });
+    expect(slid.position).toEqual({ lon: 15, lat: 5 });
+    expect(slid.collided).toBe(false);
+    // 共有辺そのものは壁でなく、隣の片は内外判定の候補にもならない。
+    const shared = neighbours.edges.filter(
+      (e) => e.featureId === 'leaf-b' && e.a.lon === 10 && e.b.lon === 10,
+    );
+    expect(shared).toEqual([]);
+    expect(neighbours.candidates.filter((c) => c.featureId === 'leaf-b')).toEqual([]);
+    // 隣のほかの辺（右・上・下）は壁のまま。
+    expect(neighbours.edges.filter((e) => e.featureId === 'leaf-b')).toHaveLength(3);
+  });
+
+  it('隣のほかの辺は依然として壁（向こう側・上の辺を越えられない）', () => {
+    const root = sharedEdgeProject();
+    expect(slideOneFrame(root, edgeAddDrag(), { lon: 25, lat: 5 }).slid.collided).toBe(true);
+    expect(slideOneFrame(root, edgeAddDrag(), { lon: 15, lat: 12 }).slid.collided).toBe(true);
+  });
+});

@@ -1436,6 +1436,36 @@ describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレ�
     expect(outline[0]!.points.some((p) => p.lon === 5 && p.lat === -4)).toBe(true);
   });
 
+  it('B71: 共有辺の隣の輪郭も下書きで一緒に曲がる（ハンドルは出さない）', () => {
+    const color = createColorInfo(true, '#102030', '#405060', '#708090');
+    const v = (id: string, lon: number, lat: number) => createVertex(asVertexId(id), createCoordinate(lon, lat));
+    const aBl = v('a-bl', 0, 0); const aTl = v('a-tl', 0, 10);
+    const svBot = v('sv-bot', 10, 0); const svTop = v('sv-top', 10, 10);
+    const bBr = v('b-br', 20, 0); const bTr = v('b-tr', 20, 10);
+    const a = createLeafFeature(asFeatureId('leaf-a'), createBasicAttributes('A国', 0, 100), color,
+      createShape([createTerritoryRing(asRingId('leaf-a-r'), [aBl.id, svBot.id, svTop.id, aTl.id])]));
+    const b = createLeafFeature(asFeatureId('leaf-b'), createBasicAttributes('B国', 0, 100), color,
+      createShape([createTerritoryRing(asRingId('leaf-b-r'), [svBot.id, bBr.id, bTr.id, svTop.id])]));
+    const root: DomainProject = {
+      histories: [singleAnchorHistory('leaf-a', [a, b], createVertexStore([aBl, aTl, svBot, svTop, bBr, bTr]), 0)],
+      settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
+    };
+    const session = updateDrag(
+      beginDrag({
+        tool: EDIT_TOOL.EdgeAdd, featureId: asFeatureId('leaf-a'), ringId: asRingId('leaf-a-r'),
+        startVertexId: asVertexId('sv-bot'), endVertexId: asVertexId('sv-top'),
+        newVertexId: asVertexId('reserved'),
+      } as const, { lon: 10, lat: 5 }),
+      { preview: { lon: 15, lat: 5 } },
+    );
+    const prims = buildActiveFeatureHandlePrimitives(root, timePointYear(0), asFeatureId('leaf-a'), DISPLAY, session);
+    const throughPreview = lines(prims).filter((l) => l.points.some((pt) => pt.lon === 15 && pt.lat === 5));
+    // 押した A の輪郭と、共有辺を引く B の輪郭の 2 本が下書きの点を通る。
+    expect(throughPreview).toHaveLength(2);
+    // B の頂点ハンドルは出ない（描画==ヒット。出すのは A の 4 頂点＋生まれる頂点）。
+    expect(vertexHandles(prims)).toHaveLength(5);
+  });
+
   it('leaves the record UNCHANGED for a stale edge (no half insert, 教訓 5.18)', () => {
     const { root } = leafProject();
     const stale = updateDrag(
