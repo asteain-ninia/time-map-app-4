@@ -70,6 +70,7 @@ import {
   type TimeInterval,
 } from '../affiliation/interval-edit';
 import { buildDirectDomainShape } from './direct-domain';
+import { shareDirectDomainCrossings } from './direct-domain-crossings';
 import { deterministicMint } from './materialize-over-time';
 import { mergeAcrossSeam, sameLandAcrossSeam, shapeKeepsArea, subtractAcrossSeam, uniteAcrossSeam } from './subtract-across-seam';
 import {
@@ -432,8 +433,8 @@ function planSpan(
   }
   // 空いた土地のうち、その年に残るほかの下位領域（とその下の面）が占める所は返さない（州どうしが重なっていた記録で、
   // 返した土地が残る州と重なっていた。前の版との比べの 1 手）。
+  const occupied: LandPiece[] = [];
   if (!isMultiPolygonEmpty(freedLand) && others.length > 0) {
-    const occupied: LandPiece[] = [];
     const seenOthers = new Set<FeatureId>();
     for (const o of others) landUnder(o, t, after, calendar, seenOthers, occupied);
     for (const piece of occupied) {
@@ -476,7 +477,13 @@ function planSpan(
   }
   // 使い回す頂点: 基準の 1 枚の面の頂点を先に置く（国の元の角が州の頂点の id にならず、隣との共有を保つ）。基準の外周との
   // 交点（州がはみ出していた所の境）は、新しく採番する（B193 の交点と同じ）。
-  const reuse = [...baseVertices, ...ddVertices, ...[...year.leaving.byId.values()].filter((v) => !citedElsewhere(year.neighbours, v))];
+  const reuse = [
+    ...baseVertices,
+    ...ddVertices,
+    ...[...year.leaving.byId.values()].filter((v) => !citedElsewhere(year.neighbours, v)),
+    // 返す土地から残る州を引いた結果、その角が現れることがある。採番より先にその体を使う。
+    ...occupied.flatMap(verticesOfShape).filter((v) => !citedElsewhere(year.neighbours, v)),
+  ];
   const built = minted.build(land, reuse);
   if (built === undefined || area === undefined || !shapeKeepsArea(built.shape, built.vertices, area)) return undefined;
   const shared = shareNeighbourVertices(
@@ -545,19 +552,23 @@ function addCitedIds(index: HistoryIndex, id: FeatureId, span: TimeInterval, cal
 
 /** 1 つの上位領域に書く形で、新しく採番した頂点。同じ位置には同じ頂点を使う（年ごとに別の id を振らない）。 */
 interface MintedVertices {
+  readonly ids: ReadonlySet<VertexId>;
   readonly at: (place: WorldCoordinate) => Vertex;
   readonly build: (land: GeoMultiPolygon, reuse: readonly Vertex[]) => ReturnType<typeof buildDirectDomainShape>;
 }
 
 function mintedVertices(mint: (prefix: string) => string): MintedVertices {
   const byPlace = new Map<string, Vertex>();
+  const ids = new Set<VertexId>();
   return {
+    ids,
     at: (place) => {
       const key = vertexCoordKey(place);
       const known = byPlace.get(key);
       if (known !== undefined) return known;
       const fresh = createVertex(asVertexId(mint('v')), place);
       byPlace.set(key, fresh);
+      ids.add(fresh.id);
       return fresh;
     },
     build: (land, reuse) => {
@@ -568,7 +579,11 @@ function mintedVertices(mint: (prefix: string) => string): MintedVertices {
         { nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) },
         known,
       );
-      for (const v of built?.vertices ?? []) if (!knownIds.has(v.id)) byPlace.set(vertexCoordKey(v.coordinate), v);
+      for (const v of built?.vertices ?? []) {
+        if (knownIds.has(v.id)) continue;
+        byPlace.set(vertexCoordKey(v.coordinate), v);
+        ids.add(v.id);
+      }
       return built;
     },
   };
@@ -752,6 +767,7 @@ function rewriteFrontSpans(
     return minted(prefix);
   };
   let histories = after;
+  const crossings: { owner: FeatureId; ids: ReadonlySet<VertexId> }[] = [];
   for (const [parentId, changes] of fronts) {
     const parent = afterIndex.get(parentId);
     if (parent === undefined) continue;
@@ -789,7 +805,18 @@ function rewriteFrontSpans(
     }
     if (plans.length > 0) {
       histories = applyPlans(histories, parentId, plans, calendar);
+      // 書いた形が引く、新しく採番した交点だけを、残る面の辺の途中にも入れる（技術方針 §6.24）。
+      // もとから片側だけが引いていた頂点は対象にしない。
+      const owners = new Set(plans.flatMap((plan) =>
+        plan.kind === 'leaf' ? [parentId] : plan.kind === 'widen' ? [plan.directDomainId] : []));
+      if (mintedHere.ids.size > 0) {
+        for (const owner of owners) crossings.push({ owner, ids: mintedHere.ids });
+      }
     }
+  }
+  // ほかの国の形も全部書いてから入れる。後の plan が細分を上書きしないようにする。
+  for (const { owner, ids } of crossings) {
+    histories = shareDirectDomainCrossings({ histories }, owner, ids, calendar).histories;
   }
   return histories;
 }
