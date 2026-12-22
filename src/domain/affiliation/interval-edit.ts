@@ -47,7 +47,7 @@ import {
 import { featureRecordAtIn } from '../editing/containing-history';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
 import { samePointKey } from '../geo/seam';
-import { aggregateRecordIntervals, existingChildIntervals, existenceIndexOf, existenceIntervals, type ExistenceIndex } from '../hierarchy/existence';
+import { aggregateRecordIntervals, existingChildIntervals, existenceIndexOf, existenceIntervals, firstOwnerHistories, type ExistenceIndex } from '../hierarchy/existence';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -1551,6 +1551,63 @@ export interface EditFeatureIntervalOptions {
 }
 
 /**
+ * B245: 開くときに揃える前の記録が直接渡された場合も、別の系列に居る実在の子が
+ * 最上位になったなら終了の知らせに含める。記録の移し替え自体は B58 の修復の仕事であり、
+ * B191 の生の所属は書き換えない。自分の錨を持つ子の通常の判定も変えない。
+ */
+function supplementPromotedGuests(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  parentId: FeatureId,
+  lost: readonly TimeInterval[],
+  promoted: readonly FeatureId[],
+  calendar: Calendar,
+): readonly FeatureId[] {
+  if (lost.length === 0) return promoted;
+  const seen = new Set(promoted);
+  // 既存の区間索引で、自分の系列の数え上げから漏れた通常の子が候補にいる場合だけ、置き場を調べる。
+  const initial = existenceIndexOf(before, calendar);
+  const candidates = new Set((initial.pointingAt.get(parentId) ?? []).filter(({ childId, span }) =>
+    childId !== parentId && !seen.has(childId) && span.directDomainOf === undefined &&
+    overlapsAny(span.interval.start, span.interval.end, lost, calendar)).map(({ childId }) => childId));
+  if (candidates.size === 0) return promoted;
+  const guests: { id: FeatureId; interval: TimeInterval }[] = [];
+  for (const h of firstOwnerHistories(before)) {
+    let carriesOwner: boolean | undefined;
+    for (let i = 0; i < h.series.entries.length; i += 1) {
+      const entry = h.series.entries[i]!;
+      const features = entry.anchor.snapshot.features;
+      // B58 で揃った通常の錨では、候補の配列を作らない。
+      if (features.length === 0 || (features.length === 1 && features[0]!.id === h.featureId)) continue;
+      const end = effectiveEnd(h.series.entries, i, calendar);
+      if ((end !== null && compare(entry.start, end, calendar) >= 0) ||
+          !overlapsAny(entry.start, end, lost, calendar)) continue;
+      for (const f of features) {
+        if (f.id === h.featureId || !candidates.has(f.id) || f.parentId !== parentId ||
+            isDirectDomainLeaf(f)) continue;
+        carriesOwner ??= seriesCarriesOwner(h.series, h.featureId);
+        if (carriesOwner) guests.push({ id: f.id, interval: { start: entry.start, end } });
+      }
+    }
+  }
+  if (guests.length === 0) return promoted;
+  const final = existenceIndexOf(after, calendar);
+  const absent = subtractIntervals(intersectIntervals(lost, existenceIntervals(initial, parentId), calendar),
+    existenceIntervals(final, parentId), calendar);
+  for (const guest of guests) {
+    if (seen.has(guest.id)) continue;
+    const pre = intersectIntervals([guest.interval], existenceIntervals(initial, guest.id), calendar);
+    const carried = intersectIntervals(intersectIntervals(pre, absent, calendar),
+      existenceIntervals(final, guest.id), calendar);
+    // 道連れで消えた子・別の上位領域へ移った子・直轄領は「最上位になった子」に数えない。
+    if (carried.length > 0 && (final.spansOf.get(guest.id) ?? []).some((span) =>
+      span.directDomainOf === undefined && (span.parentId === undefined || span.parentId === parentId) &&
+      overlapsAny(span.interval.start, span.interval.end, carried, calendar))) seen.add(guest.id);
+  }
+  return seen.size === promoted.length ? promoted : [...seen];
+}
+
+/**
  * 地物 `featureId` の存続期間を `op`（U09 の changeStart / setEnd / deleteAnchor、または
  * {@link endRunAt}）で編集し、所属の記録を一緒に動かす（先頭の注記）。自分の系列が無ければ
  * `reason: null`。
@@ -1712,7 +1769,7 @@ export function editFeatureInterval(
     // 割った片も、編集の前からあった歴史の錨も、最後の記録と編集の前の記録を比べてここでまとめて見る。
     histories: finalHistories,
     landRewritten: changedHistoryIds(settled, leafParents.histories),
-    promoted: first.value.promoted,
+    promoted: supplementPromotedGuests(histories, finalHistories, featureId, first.value.lost, first.value.promoted, calendar),
     lost: first.value.lost,
     // 一緒に終わるのは、編集した地物のほかの集約地物だけ（編集した地物自身が下位領域を全部失って居なくなる区間は、
     // 延ばした期間の空なら上の B74 の段で末端地物になるか断る。記録の置き場が自分の歴史の錨の 1 通りなので、

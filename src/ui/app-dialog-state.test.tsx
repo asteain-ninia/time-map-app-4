@@ -4927,3 +4927,29 @@ describe('B385 第6便・結果の通知', () => {
     expect(app.text('statusbar-result')).toContain(DRAFT_DISCARD_STRINGS.discarded(2));
   });
 });
+
+it('B245: 旧いFの錨に書かれた子を読み込みの揃えで移し、終了の板は2件を言う', async () => {
+  const e=leafTile('e',0,0,10,10,'p'),c=leafTile('c',20,0,10,10,'p'),q=leafTile('q',40,0,10,10,'f');
+  const root: DomainProject={...buildEmptyProject(),histories:[
+    history('f',[{year:1000,features:[withName(aggregate('f',['p','q']),'連合'),withName(e.feature,'イー'),withName(q.feature,'キュー')],vertices:[...e.vertices,...q.vertices]}]),
+    history('p',[{year:1000,features:[withName(aggregate('p',['e','c'],'f'),'ピー')],vertices:[]}]),
+    history('c',[{year:1000,features:[withName(c.feature,'シー')],vertices:c.vertices}]),
+  ]};
+  const app=await mount(root);
+  const normalized=app.store.getState().domain;
+  expect(normalized.histories.find(h=>h.featureId===fid('e'))).toBeDefined();
+  expect(checkConsistency(normalized,CAL).inconsistencies).toEqual([]);
+  await startEditing(app,3500,'p');
+  await app.click('end-here');
+  expect(app.has('end-here-impact')).toBe(true);
+  expect(app.text('end-here-impact')).toContain('下位領域 2 件');
+  expect(app.text('end-here-impact')).toContain('イー');
+  expect(app.text('end-here-impact')).toContain('シー');
+  await app.click('end-here-impact-confirm');
+  const result=app.store.getState().domain;
+  expect(featureByIdAt(result,timePointYear(3500),fid('p'))).toBeUndefined();
+  expect(featureByIdAt(result,timePointYear(3500),fid('e'))?.parentId).toBe(fid('p'));
+  expect(checkConsistency(result,CAL).inconsistencies).toEqual([]);
+  await app.key('z',{ctrlKey:true});
+  expect(app.store.getState().domain).toEqual(normalized);
+});
