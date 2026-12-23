@@ -184,7 +184,8 @@ export function appendSnapMarks(
     }
     out.push(mark);
   }
-  out.push(...list.slice(i));
+  // 残りを引数へ展開すると、書き置きが約12万件を超えたときに呼び出しの引数の上限で落ちる。
+  for (; i < list.length; i += 1) out.push(list[i]!);
   return out;
 }
 
