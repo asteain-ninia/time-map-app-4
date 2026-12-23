@@ -421,6 +421,103 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
     expect(notify).toHaveBeenCalledOnce();
   });
 
+  // Claude 2026-12-23 18:06 止める指摘: OS の窓で焦点を失うと一覧の打ちかけが
+  // 消える。確認で答えた打ちかけが消えただけなら「変わった」と数えない。
+  it('open: 確認のあと一覧の打ちかけが消えても開く', async () => {
+    let ledgerDraft: object | null = {};
+    const reflectProject = vi.fn();
+    const notify = vi.fn();
+    await openCommand(
+      makePorts({
+        guard: {
+          isDirty: () => false,
+          promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Discard),
+          save: () => Promise.resolve(true),
+          settleSaves: () => Promise.resolve(),
+        },
+        readReplacement: () => ({
+          drawing: null, drawingFields: null, propertyDraft: null, ledgerDraft,
+          nonce: 1, matchesCurrentContents: () => true,
+        }),
+        load: () => { ledgerDraft = null; return Promise.resolve(okTransport()); },
+        checkConsistency: () => CLEAN_REPORT,
+        reflectProject,
+        notify,
+      }),
+    );
+    expect(reflectProject).toHaveBeenCalledOnce();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('open: 保存して続行の保存中に一覧の打ちかけが消えても開く', async () => {
+    let dirty = true;
+    let ledgerDraft: object | null = {};
+    const reflectProject = vi.fn();
+    await openCommand(
+      makePorts({
+        guard: {
+          isDirty: () => dirty,
+          promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Save),
+          save: () => { dirty = false; ledgerDraft = null; return Promise.resolve(true); },
+          settleSaves: () => Promise.resolve(),
+        },
+        readReplacement: () => ({
+          drawing: null, drawingFields: null, propertyDraft: null, ledgerDraft,
+          nonce: 1, matchesCurrentContents: () => true,
+        }),
+        checkConsistency: () => CLEAN_REPORT,
+        reflectProject,
+      }),
+    );
+    expect(reflectProject).toHaveBeenCalledOnce();
+  });
+
+  it('quit guard: 保存して終了の保存中に一覧の打ちかけが消えても閉じる', async () => {
+    let dirty = true;
+    let ledgerDraft: object | null = {};
+    const ok = await quitGuard(
+      makePorts({
+        guard: {
+          isDirty: () => dirty,
+          promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Save),
+          save: () => { dirty = false; ledgerDraft = null; return Promise.resolve(true); },
+          settleSaves: () => Promise.resolve(),
+        },
+        readReplacement: () => ({
+          drawing: null, drawingFields: null, propertyDraft: null, ledgerDraft,
+          nonce: 1, matchesCurrentContents: () => true,
+        }),
+      }),
+    );
+    expect(ok).toBe(true);
+  });
+
+  it('open: 確認のあと一覧の打ちかけが別の値になったら中止する', async () => {
+    let ledgerDraft: object | null = {};
+    const reflectProject = vi.fn();
+    const notify = vi.fn();
+    await openCommand(
+      makePorts({
+        guard: {
+          isDirty: () => false,
+          promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Discard),
+          save: () => Promise.resolve(true),
+          settleSaves: () => Promise.resolve(),
+        },
+        readReplacement: () => ({
+          drawing: null, drawingFields: null, propertyDraft: null, ledgerDraft,
+          nonce: 1, matchesCurrentContents: () => true,
+        }),
+        load: () => { ledgerDraft = {}; return Promise.resolve(okTransport()); },
+        checkConsistency: () => CLEAN_REPORT,
+        reflectProject,
+        notify,
+      }),
+    );
+    expect(reflectProject).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledOnce();
+  });
+
   it('quit guard: dirty + 保存 + save failure → may NOT close (protect data)', async () => {
     const ok = await quitGuard(
       makePorts({
