@@ -630,6 +630,7 @@ export interface ReparentBootstrap<S> {
 export function createReparentBootstrap(
   getRoot: () => DomainRoot,
   getTime: () => TimePoint,
+  mint: SharedIdMint,
   isVisibleTarget: (featureId: FeatureId) => boolean,
 ): ReparentBootstrap<DomainRoot> {
   // LIVE live-lookup ports (P0-B): the features effective at the CURRENT time, read at
@@ -637,8 +638,7 @@ export function createReparentBootstrap(
   // 5.6). They share the SAME live-lookup rule (live-lookup.ts) the knife / merge
   // bootstraps and the consistency binding use, so reparent target / parent selection
   // and U28 legality 検証 can never disagree with what is drawn (二重真実源を作らない,
-  // 教訓 5.29). No id ports: the existing-parent reparent mints nothing (aggregates are
-  // shapeless, FR-35; a `create` decision would mint inside buildAffiliationProposal).
+  // 教訓 5.29). 所属変更そのものは頂点を作らない。採番は、重なりの解決で削った形の頂点とリングにだけ使う。
   const resolveFeatures: ResolveFeatures = () => featuresAt(getRoot(), getTime());
   // 記録の断面。上の断面に出ない「記録はあるが下位領域が居なくて、その年に存在しない集約地物」を、行き先の候補に出す
   // のに使う（問 2）。
@@ -673,7 +673,11 @@ export function createReparentBootstrap(
   // U44 — the LIVE U13 binding for reparent. The proposal is ALREADY a U13
   // EditProposal<AffiliationSnapshot> (toAffiliationEditProposal ran in the hook), so the
   // swap is contract-clean. The binding's applyProposal = U44's applyAffiliationProposal.
-  const live = createLiveAffiliationBinding({ getRoot });
+  const live = createLiveAffiliationBinding({
+    getRoot,
+    nextVertexId: () => asVertexId(mint('v')),
+    nextRingId: () => asRingId(mint('r')),
+  });
   const startProcess = live.startProcess;
   const applyResolutionsFor = (
     proposal: EditProposal<AffiliationSnapshot>,

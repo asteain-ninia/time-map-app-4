@@ -72,7 +72,7 @@ import { selectionDisplacesDrawing, shouldAnnounceUnconfirmedDrawingExit } from 
 import { useDraftGate } from '../shell/useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from '../shell/useDraftTimeGate';
 
-import { AddDraftStore } from './add-draft-store';
+import { AddDraftStore, initialFieldsOf } from './add-draft-store';
 import { SnapOptions } from './SnapOptions';
 import { ADD_STRINGS, type SaveNavigationKind } from './strings';
 import { addToolKindFor } from './tool-kind';
@@ -711,13 +711,6 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     confirmOpen: () => pendingRef.current !== null,
     escapeInEditable: true,
     onEscape: (e, { inEditable, target }) => {
-      // **押しっぱなしの繰り返しでは、聞きも捨てもしない**（B491）。重なりの解決の画面を Esc で閉じて
-      // 点を打つ局面へ戻った直後、同じ Esc の繰り返しが「捨てますか」を開き、次の繰り返しがそれに
-      // 「捨てる」と答えて、戻したばかりの描きかけを消していた。離して押し直した Esc は今までどおり。
-      if (e.repeat) {
-        e.preventDefault();
-        return;
-      }
       // **確認の板が開いていたら、まずそれに答える**（設計書 §D.4「Esc の階段」）。
       //
       // 答え方は **なぜ聞いているか**で変わる。年や選択が動いたから聞いている板は、
@@ -1202,9 +1195,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       parentCandidates: parentCandidates ?? [],
       defaultParentId: formParentId,
       currentYear: currentTime.year,
-      ...(carriedFields !== null
-        ? { initialName: carriedFields.name, initialKindLabel: carriedFields.kindLabel }
-        : {}),
+      ...initialFieldsOf(carriedFields),
       onChooseParent: (featureId: FeatureId | null) =>
         chooseParent(featureId === null ? PARENT_TOP_LEVEL : parentSelection(featureId), true),
       onSave: runSave,

@@ -1,0 +1,596 @@
+// B491 の残り: 分割・穴あけ・結合・所属変更で重なりの解決の画面が出たとき、［キャンセル］か Esc で閉じたら確定を
+// 押す前へ戻る（所有者の裁定 2026-12-23。追加は `app-add-conflict-cancel-b491.test.tsx`）。分割と穴あけは点を打って
+// いる途中へ、結合と所属変更は対象を持ったままへ戻り、もう一度進むと前に入れた名前・選択が入っている。
+// 実際の App と確定の手続きで見る（差し替えるのは店の控えだけ）。
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { StoreApi } from 'zustand/vanilla';
+import { fid, history, leafTile } from '../domain/deletion/fixtures';
+import type { DomainProject } from '../domain/persistence';
+import { RESOLVED_STRINGS } from './conflict/strings';
+import { buildEmptyProject } from './file-ops/save-context';
+import { mountApp, type AppBench } from './fixtures-app-bench';
+import { readProjectDrawing } from './shell/project-drawing';
+import type { SessionStore } from './state/store';
+
+const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
+vi.mock('./state/store', async (importActual) => {
+  const actual = await importActual<typeof import('./state/store')>();
+  return { ...actual, createSessionStore: (options: never) => {
+    const store: unknown = actual.createSessionStore(options);
+    harness.stores.push(store);
+    return store;
+  } };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+/** t は 2000 年に西半分（0〜15 度）へ縮む。西側を切り離す・くり抜くと、新しい地物が 2000 年の t と重なる。 */
+function shrinkingWorld(): DomainProject {
+  const t = leafTile('t', 0, 0, 30, 20);
+  const small = leafTile('t', 0, 0, 15, 20);
+  const far = leafTile('far', 60, 40, 30, 20);
+  return { ...buildEmptyProject(), histories: [
+    history('t', [
+      { year: 1000, features: [t.feature], vertices: t.vertices },
+      { year: 2000, features: [small.feature], vertices: small.vertices },
+    ]),
+    history('far', [{ year: 1000, features: [far.feature], vertices: far.vertices }]),
+  ] };
+}
+
+/** b は 1200 年で終わり、c は 1300 年から b の場所まで広がる。a と b の合体は重なり、a と d の合体は重ならない。 */
+function mergeWorld(): DomainProject {
+  const a = leafTile('a', 0, 0, 10, 10);
+  const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
+  const c = leafTile('c', 20, 0, 10, 10, undefined, [b]);
+  const wide = leafTile('c', 12, 0, 18, 10);
+  const d = leafTile('d', -10, 0, 10, 10, undefined, [a]);
+  const far = leafTile('far', 60, 40, 10, 10);
+  return { ...buildEmptyProject(), histories: [
+    history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
+    history('b', [{ year: 1000, end: 1200, features: [b.feature], vertices: b.vertices }]),
+    history('c', [
+      { year: 1000, features: [c.feature], vertices: c.vertices },
+      { year: 1300, features: [wide.feature], vertices: wide.vertices },
+    ]),
+    history('d', [{ year: 1000, features: [d.feature], vertices: d.vertices }]),
+    history('far', [{ year: 1000, features: [far.feature], vertices: far.vertices }]),
+  ] };
+}
+
+/**
+ * y は p の東の端に重なっている（開くときの修復で「重なりを残す」）。西隣の x を p の下へ移すと、p の土地が新しい
+ * 直轄領になって y と重なる。far の下へ移すなら重ならない。
+ */
+function reparentWorld(): DomainProject {
+  const p = leafTile('p', 0, 0, 40, 40);
+  const x = leafTile('x', -10, 0, 10, 40, undefined, [p]);
+  const y = leafTile('y', 30, 0, 10, 40, undefined, [p]);
+  const far = leafTile('far', 60, 40, 10, 10);
+  return { ...buildEmptyProject(), histories: [p, x, y, far].map((tile) =>
+    history(String(tile.feature.id), [{ year: 1150, features: [tile.feature], vertices: tile.vertices }])) };
+}
+
+async function mount(world: DomainProject): Promise<AppBench> {
+  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world);
+  if (app.has('repair-dialog')) await app.click('repair-apply');
+  expect(app.has('repair-dialog')).toBe(false);
+  await app.moveTo(1150);
+  await app.click('mode-view');
+  return app;
+}
+
+const value = (testId: string): string => (screen.getByTestId(testId) as HTMLInputElement).value;
+const checked = (testId: string): boolean => (screen.getByTestId(testId) as HTMLInputElement).checked;
+const flow = (testId: string): string | null => screen.queryByTestId(testId)?.getAttribute('data-flow') ?? null;
+
+async function type(app: AppBench, testId: string, text: string): Promise<void> {
+  act(() => { fireEvent.change(screen.getByTestId(testId), { target: { value: text } }); });
+  await app.flush();
+}
+
+interface ToolCase {
+  readonly tool: string;
+  readonly world: () => DomainProject;
+  /** 道具を構えて、確定を押せる所まで進める（重なる形）。 */
+  readonly draw: (app: AppBench) => Promise<void>;
+  /** 確定を押して、名前や行き先を入れる所まで進める。 */
+  readonly open: (app: AppBench) => Promise<void>;
+  readonly fill: (app: AppBench) => Promise<void>;
+  readonly commit: string;
+  /** 入れた中身がそのまま入っているか（真偽の並びで返し、`FILLED` か `EMPTY` と比べる）。 */
+  readonly entered: () => Record<string, string | boolean>;
+  readonly filled: Record<string, string | boolean>;
+  readonly empty: Record<string, string | boolean>;
+  /** 確定を押す前の、打った点・選んだ対象。 */
+  readonly draft: (app: AppBench) => Record<string, string | null>;
+  readonly drawn: Record<string, string | null>;
+  readonly cancelledText: string;
+  /** 重ならない形へ直す。 */
+  readonly mend: (app: AppBench) => Promise<void>;
+  /** 描きかけ・対象を手放して、重ならない別の相手でもう一度進める。 */
+  readonly another: (app: AppBench) => Promise<void>;
+  readonly hasDiscardConfirm: string | null;
+  /** 重なりの画面の［適用］が通るか。所属変更は、削った形の番号を採る口が渡っておらず、いつも断られる。 */
+  readonly applies: boolean;
+}
+
+const PROPERTIES = {
+  fill: async (app: AppBench) => {
+    await type(app, 'add-name', '新しい片');
+    await type(app, 'add-kind-label', '州');
+  },
+  commit: 'add-save',
+  entered: () => ({ name: value('add-name'), kind: value('add-kind-label') }),
+  filled: { name: '新しい片', kind: '州' },
+  empty: { name: '', kind: '' },
+  cancelledText: RESOLVED_STRINGS.cancelledBackToDrawing,
+};
+
+const TOOLS: Record<'分割' | '穴あけ' | '結合' | '所属変更', ToolCase> = {
+  分割: {
+    ...PROPERTIES,
+    tool: 'edit.knife',
+    world: shrinkingWorld,
+    draw: async (app) => {
+      await app.click('tool-edit.knife');
+      await app.tap('knife-input-layer', 5, 10);
+      await app.tap('knife-input-layer', 10, 25);
+      await app.tap('knife-input-layer', 10, -5);
+    },
+    open: async (app) => {
+      await app.click('knife-confirm-cut');
+      await waitFor(() => expect(app.has('knife-confirm-inheritor')).toBe(true));
+      await app.click('knife-confirm-inheritor');
+    },
+    draft: (app) => ({ flow: flow('knife-tool'), points: app.text('knife-point-count') }),
+    drawn: { flow: 'drawing-cut', points: '2' },
+    mend: async (app) => {
+      await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+      await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+      await app.tap('knife-input-layer', 20, 25);
+      await app.tap('knife-input-layer', 20, -5);
+    },
+    another: async (app) => {
+      await app.tap('knife-input-layer', 65, 50);
+      await app.tap('knife-input-layer', 70, 65);
+      await app.tap('knife-input-layer', 70, 35);
+    },
+    hasDiscardConfirm: 'knife-draft-discard',
+    applies: true,
+  },
+  穴あけ: {
+    ...PROPERTIES,
+    tool: 'edit.drill',
+    world: shrinkingWorld,
+    draw: async (app) => {
+      await app.click('tool-edit.drill');
+      await app.tap('drill-input-layer', 5, 10);
+      for (const [x, y] of [[3, 5], [9, 5], [6, 12]] as const) await app.tap('drill-input-layer', x, y);
+    },
+    open: (app) => app.click('drill-confirm'),
+    draft: (app) => ({ flow: flow('drill-tool'), points: app.text('drill-vertex-count') }),
+    drawn: { flow: 'drawing-region', points: '3' },
+    mend: async (app) => {
+      for (let i = 0; i < 3; i += 1) await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+      for (const [x, y] of [[20, 5], [26, 5], [23, 12]] as const) await app.tap('drill-input-layer', x, y);
+    },
+    another: async (app) => {
+      await app.tap('drill-input-layer', 65, 50);
+      for (const [x, y] of [[65, 45], [75, 45], [70, 55]] as const) await app.tap('drill-input-layer', x, y);
+    },
+    hasDiscardConfirm: 'drill-draft-discard',
+    applies: true,
+  },
+  結合: {
+    tool: 'edit.merge',
+    world: mergeWorld,
+    draw: async (app) => {
+      await app.click('tool-edit.merge');
+      await app.tap('merge-input-layer', 5, 5);
+      await app.tap('merge-input-layer', 15, 5);
+    },
+    open: (app) => app.click('merge-confirm'),
+    fill: async (app) => {
+      await app.click('merge-parent-create');
+      await type(app, 'merge-parent-create-name', '連合');
+      await app.click('merge-property-new');
+      await type(app, 'merge-property-new-name', '合わせた国');
+    },
+    commit: 'merge-options-confirm',
+    entered: () => ({
+      create: checked('merge-parent-create'),
+      parent: app0('merge-parent-create-name'),
+      fresh: checked('merge-property-new'),
+      name: app0('merge-property-new-name'),
+    }),
+    filled: { create: true, parent: '連合', fresh: true, name: '合わせた国' },
+    empty: { create: false, parent: '', fresh: false, name: '' },
+    draft: (app) => ({ flow: flow('merge-tool'), targets: app.text('merge-target-count') }),
+    drawn: { flow: 'selecting', targets: '2' },
+    cancelledText: RESOLVED_STRINGS.cancelledBackToTool,
+    mend: async (app) => {
+      await app.tap('merge-input-layer', 15, 5);
+      await app.tap('merge-input-layer', -5, 5);
+    },
+    another: async (app) => {
+      await app.tap('merge-input-layer', 5, 5);
+      await app.tap('merge-input-layer', -5, 5);
+    },
+    hasDiscardConfirm: null,
+    applies: true,
+  },
+  所属変更: {
+    tool: 'edit.reparent',
+    world: reparentWorld,
+    draw: async (app) => {
+      await app.click('tool-edit.reparent');
+      await app.tap('reparent-input-layer', -5, 5);
+      await app.tap('reparent-input-layer', 5, 5);
+    },
+    open: (app) => app.click('reparent-confirm'),
+    fill: (app) => type(app, 'reparent-direct-domain-name', '残りの土地'),
+    commit: 'reparent-options-confirm',
+    entered: () => ({ existing: checked('reparent-parent-existing'), rest: app0('reparent-direct-domain-name') }),
+    filled: { existing: true, rest: '残りの土地' },
+    empty: { existing: true, rest: '' },
+    draft: (app) => ({ flow: flow('reparent-tool'), target: app.text('reparent-target'), parent: app.text('reparent-parent') }),
+    drawn: { flow: 'pick-parent', target: 'x', parent: 'p' },
+    cancelledText: RESOLVED_STRINGS.cancelledBackToTool,
+    mend: (app) => app.tap('reparent-input-layer', 65, 45),
+    another: async (app) => {
+      await app.tap('reparent-input-layer', -5, 5);
+      await app.tap('reparent-input-layer', 65, 45);
+    },
+    hasDiscardConfirm: null,
+    applies: true,
+  },
+};
+
+/** 欄が出ていなければ空と読む。 */
+function app0(testId: string): string {
+  return screen.queryByTestId(testId) === null ? '' : value(testId);
+}
+
+const ALL = Object.entries(TOOLS);
+const CLOSERS = [
+  ['［キャンセル］', (app: AppBench) => app.click('conflict-cancel')],
+  ['Esc', (app: AppBench) => app.key('Escape')],
+] as const;
+const ALL_CLOSERS = ALL.flatMap(([name, c]) => CLOSERS.map(([label, close]) => [name, label, c, close] as const));
+
+async function commit(app: AppBench, c: ToolCase): Promise<void> {
+  await app.click(c.commit);
+  await app.flush();
+}
+
+async function toConflict(c: ToolCase): Promise<AppBench> {
+  const app = await mount(c.world());
+  await c.draw(app);
+  expect(c.draft(app)).toEqual(c.drawn);
+  await c.open(app);
+  await c.fill(app);
+  expect(c.entered()).toEqual(c.filled);
+  await commit(app, c);
+  await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+  return app;
+}
+
+/** 重なりは 1 件だけの世界。先の地物を残して適用する。 */
+async function applyConflict(app: AppBench): Promise<void> {
+  const choices = document.querySelectorAll('[data-testid="conflict-dialog"] input[data-testid^="policy-"]');
+  expect(choices).toHaveLength(2);
+  act(() => { fireEvent.click(choices[0]!); });
+  await app.flush();
+  await app.click('conflict-apply');
+  await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
+}
+
+/** 入れ替わった書類で同じ道具を構え、別の 1 件を進めて、欄が空なのを見る。 */
+async function again(app: AppBench, c: ToolCase): Promise<void> {
+  await app.moveTo(1150);
+  if (app.store.getState().mode === 'view') await app.click('mode-view');
+  await app.click(`tool-${c.tool}`);
+  expect(c.draft(app)).not.toEqual(c.drawn);
+  await c.another(app);
+  await c.open(app);
+  expect(c.entered()).toEqual(c.empty);
+}
+
+/** 押しっぱなしの Enter の繰り返し 1 回。止められなければ、焦点のあるボタンが押される（ブラウザの既定の動き）。 */
+async function heldEnter(app: AppBench): Promise<void> {
+  const at = document.activeElement ?? document.body;
+  let allowed = true;
+  act(() => { allowed = fireEvent.keyDown(at, { key: 'Enter', code: 'Enter', repeat: true }); });
+  if (allowed && at instanceof HTMLButtonElement && at.isConnected) act(() => { fireEvent.click(at); });
+  await app.flush();
+}
+
+describe('B491: 重なりの解決の画面を閉じたら、確定を押す前へ戻る', () => {
+  it.each(ALL_CLOSERS)('%s・%s: 打った点・選んだ対象が残り、記録も道具も変わらず、何が残ったかを言う', async (_n, _l, c, close) => {
+    const app = await toConflict(c);
+    const before = app.store.getState().domain;
+    const undo = app.text('app-can-undo');
+    await close(app);
+    expect(app.has('conflict-dialog')).toBe(false);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.text('app-can-undo')).toBe(undo);
+    expect(app.store.getState().activeTool).toBe(c.tool);
+    expect(c.draft(app)).toEqual(c.drawn);
+    expect(app.has('add-property-form')).toBe(false);
+    expect(app.text('statusbar-result')).toContain(c.cancelledText);
+  });
+
+  it.each(ALL_CLOSERS)('%s・%s: もう一度進むと、前に入れた名前・選択が入っている', async (_n, _l, c, close) => {
+    const app = await toConflict(c);
+    await close(app);
+    await c.open(app);
+    expect(c.entered()).toEqual(c.filled);
+  });
+
+  it.each(ALL)('%s: 止まる・やめるを 3 回繰り返しても崩れず、適用すれば 1 手で記録され、道具は構え直される', async (_n, c) => {
+    const app = await toConflict(c);
+    const before = app.store.getState().domain;
+    for (let round = 0; round < 3; round += 1) {
+      await CLOSERS[round % 2]![1](app);
+      expect(c.draft(app)).toEqual(c.drawn);
+      await c.open(app);
+      expect(c.entered()).toEqual(c.filled);
+      await commit(app, c);
+      await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+    }
+    if (!c.applies) return;
+    await applyConflict(app);
+    expect(app.store.getState().domain).not.toBe(before);
+    expect(app.store.getState().activeTool).toBe(c.tool);
+    expect(c.draft(app)).not.toEqual(c.drawn);
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.store.getState().domain).toBe(before);
+  });
+
+  it.each(ALL)('%s: 戻ってから重ならない形へ直すと、普通に確定できる', async (_n, c) => {
+    const app = await toConflict(c);
+    const before = app.store.getState().domain;
+    await app.click('conflict-cancel');
+    await c.mend(app);
+    await c.open(app);
+    if (c.commit === 'add-save') await c.fill(app);
+    await commit(app, c);
+    await waitFor(() => expect(app.store.getState().domain).not.toBe(before));
+    expect(app.has('conflict-dialog')).toBe(false);
+  });
+
+  it.each(ALL)('%s: Esc を押しっぱなしにして閉じても、戻った描きかけ・対象は残る', async (_n, c) => {
+    const app = await toConflict(c);
+    await app.key('Escape');
+    for (let i = 0; i < 5; i += 1) await app.key('Escape', { repeat: true });
+    expect(app.store.getState().activeTool).toBe(c.tool);
+    expect(c.draft(app)).toEqual(c.drawn);
+    if (c.hasDiscardConfirm !== null) expect(app.has(`${c.hasDiscardConfirm}-confirm`)).toBe(false);
+    // 離して押し直した Esc は、今までどおり 1 段戻る（描きかけなら聞く、対象なら離す）。
+    await app.key('Escape');
+    if (c.hasDiscardConfirm !== null) expect(app.has(`${c.hasDiscardConfirm}-confirm`)).toBe(true);
+    else expect(c.draft(app)).not.toEqual(c.drawn);
+  });
+
+  it.each(ALL)('%s: ［キャンセル］で Enter を押しっぱなしにしても、確定へ進まない', async (_n, c) => {
+    const app = await toConflict(c);
+    act(() => { screen.getByTestId('conflict-cancel').focus(); });
+    await app.click('conflict-cancel');
+    for (let i = 0; i < 5; i += 1) await heldEnter(app);
+    expect(app.has('conflict-dialog')).toBe(false);
+    expect(app.has('merge-options-dialog') || app.has('reparent-options-dialog')).toBe(false);
+    expect(c.draft(app)).toEqual(c.drawn);
+  });
+
+  it.each(ALL)('%s: 戻った後に道具を替えて戻ると、前の名前・選択は入らない', async (_n, c) => {
+    const app = await toConflict(c);
+    await app.click('conflict-cancel');
+    await app.click('tool-edit.select');
+    if (c.hasDiscardConfirm !== null) {
+      // 普通の描きかけとして、道具を替える前に聞く。［続ける］なら点が残る。
+      expect(app.has(`${c.hasDiscardConfirm}-confirm`)).toBe(true);
+      await app.click(`${c.hasDiscardConfirm}-no`);
+      expect(c.draft(app)).toEqual(c.drawn);
+      await app.click('tool-edit.select');
+      await app.click(`${c.hasDiscardConfirm}-yes`);
+    }
+    expect(app.store.getState().activeTool).toBe('edit.select');
+    await app.click(`tool-${c.tool}`);
+    await c.another(app);
+    await c.open(app);
+    expect(c.entered()).toEqual(c.empty);
+  });
+
+  it.each(ALL.filter(([, c]) => c.applies))('%s: 適用で確定した後の次の 1 件に、前の名前・選択は入らない', async (_n, c) => {
+    const app = await toConflict(c);
+    await app.click('conflict-cancel');
+    await c.open(app);
+    await commit(app, c);
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+    await applyConflict(app);
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    await app.moveTo(1150);
+    await c.another(app);
+    await c.open(app);
+    expect(c.entered()).toEqual(c.empty);
+  });
+
+  it.each(ALL)('%s: 画面が出ている間に書類が入れ替わると、画面も描きかけも前の名前・選択も残らない', async (_n, c) => {
+    const app = await toConflict(c);
+    // 画面が出ている間は開く操作が効かないので、入れ替えは店の口で起こす（先に頼んだ読み込みが後から届く形）。
+    act(() => app.store.getState().reflectLoadedProject(c.world(), {}));
+    await app.flush();
+    expect(app.has('conflict-dialog')).toBe(false);
+    expect(app.store.getState().activeTool).toBeNull();
+    expect(readProjectDrawing(app.store)).toBeNull();
+    await again(app, c);
+  });
+
+  it.each(ALL)('%s: 戻った後に書類を開くと、描きかけも前の名前・選択も残らない', async (_n, c) => {
+    const app = await toConflict(c);
+    await app.drop(c.world());
+    expect(app.has('conflict-dialog')).toBe(true);
+    await app.click('conflict-cancel');
+    await app.drop(c.world());
+    if (c.hasDiscardConfirm !== null) {
+      expect(app.has('unsaved-dialog')).toBe(true);
+      await app.click('unsaved-discard');
+    }
+    if (app.has('repair-dialog')) await app.click('repair-apply');
+    expect(app.store.getState().activeTool).toBeNull();
+    expect(readProjectDrawing(app.store)).toBeNull();
+    await again(app, c);
+  });
+
+  it.each(ALL.filter(([, c]) => c.hasDiscardConfirm !== null))('%s: 戻った描きかけは終了の確認に数え、年を動かすと聞く', async (_n, c) => {
+    const app = await toConflict(c);
+    await app.click('conflict-cancel');
+    expect(readProjectDrawing(app.store)).not.toBeNull();
+    await app.moveTo(1160);
+    expect(app.has(`${c.hasDiscardConfirm!}-confirm`)).toBe(true);
+    await app.click(`${c.hasDiscardConfirm!}-no`);
+    expect(app.store.getState().currentTime.year).toBe(1150);
+    expect(c.draft(app)).toEqual(c.drawn);
+    await app.moveTo(1160);
+    await app.click(`${c.hasDiscardConfirm!}-yes`);
+    expect(app.store.getState().currentTime.year).toBe(1160);
+    // 対象は掴んだまま。別の線を引いても、捨てた線に付けた名前は入らない。
+    expect(c.draft(app)['points']).toBe('0');
+    await c.mend(app);
+    await c.open(app);
+    expect(c.entered()).toEqual(c.empty);
+  });
+});
+
+describe('B491: 道具ごとの戻り方', () => {
+  it('分割: 最後の点を戻し、点を足して確定し直せる', async () => {
+    const c = TOOLS.分割;
+    const app = await toConflict(c);
+    const before = app.store.getState().domain;
+    await app.click('conflict-cancel');
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.text('knife-point-count')).toBe('1');
+    expect(app.store.getState().domain).toBe(before);
+    await app.tap('knife-input-layer', 12, -5);
+    expect(app.text('knife-point-count')).toBe('2');
+    await c.open(app);
+    expect(c.entered()).toEqual(c.filled);
+  });
+
+  it('穴あけ: 最後の点を戻し、点を足して確定し直せる', async () => {
+    const c = TOOLS.穴あけ;
+    const app = await toConflict(c);
+    await app.click('conflict-cancel');
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.text('drill-vertex-count')).toBe('2');
+    await app.tap('drill-input-layer', 6, 15);
+    expect(app.text('drill-vertex-count')).toBe('3');
+    await c.open(app);
+    expect(c.entered()).toEqual(c.filled);
+  });
+
+  it.each(['分割', '穴あけ'] as const)('%s: 点を全部戻して引き直したら、前の名前は入れない', async (name) => {
+    const c = TOOLS[name];
+    const app = await toConflict(c);
+    await app.click('conflict-cancel');
+    await c.mend(app);
+    await c.open(app);
+    expect(c.entered()).toEqual(c.empty);
+  });
+
+  it('結合: 引き継ぎ元と既にある上位領域の選択も戻る', async () => {
+    const c = TOOLS.結合;
+    const app = await mount(c.world());
+    await c.draw(app);
+    await c.open(app);
+    await app.click('merge-parent-existing');
+    await type(app, 'merge-parent-existing-pick', 'far');
+    await type(app, 'merge-property-inherit-pick', 'b');
+    await commit(app, c);
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+    await app.click('conflict-cancel');
+    await c.open(app);
+    expect(checked('merge-parent-existing')).toBe(true);
+    expect(value('merge-parent-existing-pick')).toBe('far');
+    expect(value('merge-property-inherit-pick')).toBe('b');
+    await app.click('merge-options-cancel');
+    // 引き継ぎ元に選んだ b を対象から外すと、引き継ぎ元は残った対象の先頭になる。
+    await app.tap('merge-input-layer', 15, 5);
+    await app.tap('merge-input-layer', -5, 5);
+    await c.open(app);
+    expect(value('merge-property-inherit-pick')).toBe('a');
+    expect(value('merge-parent-existing-pick')).toBe('far');
+    await app.click('merge-options-cancel');
+    // 置き場に選んだ far を対象に加えると、もう候補に居ないので「最上位（なし）」に戻る。
+    await app.tap('merge-input-layer', 65, 45);
+    await c.open(app);
+    expect(checked('merge-parent-none')).toBe(true);
+  });
+
+  it('結合: 一覧の印から来た対象も残り、画面が出ている間の Esc の繰り返しで印も対象も消えない', async () => {
+    const c = TOOLS.結合;
+    const app = await mount(c.world());
+    act(() => app.store.getState().setFeatureMarks([fid('a'), fid('b')]));
+    await app.click('tool-edit.merge');
+    await c.open(app);
+    await commit(app, c);
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+    await app.key('Escape');
+    for (let i = 0; i < 5; i += 1) await app.key('Escape', { repeat: true });
+    expect(app.store.getState().activeTool).toBe('edit.merge');
+    expect(c.draft(app)).toEqual(c.drawn);
+    expect(app.store.getState().ledger.marked).toHaveLength(2);
+  });
+
+  it('所属変更: 一覧の印から来た対象も、押しっぱなしの Esc で道具ごと消えない', async () => {
+    const c = TOOLS.所属変更;
+    const app = await mount(c.world());
+    act(() => app.store.getState().setFeatureMarks([fid('x')]));
+    await app.click('tool-edit.reparent');
+    await app.tap('reparent-input-layer', 5, 5);
+    await c.open(app);
+    await commit(app, c);
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+    await app.key('Escape');
+    for (let i = 0; i < 5; i += 1) await app.key('Escape', { repeat: true });
+    expect(app.store.getState().activeTool).toBe('edit.reparent');
+    expect(c.draft(app)).toEqual(c.drawn);
+  });
+
+  it('所属変更: 新しく作る上位領域の名前・種別・置き場も戻る。別の枝で開き直したら、その枝で開く', async () => {
+    const c = TOOLS.所属変更;
+    const app = await mount(c.world());
+    await app.click('tool-edit.reparent');
+    await app.tap('reparent-input-layer', -5, 5);
+    await app.click('reparent-create-parent');
+    await type(app, 'reparent-parent-create-name', '辺境');
+    await type(app, 'reparent-parent-create-kind', '総督府');
+    await app.click('reparent-create-terminal-under');
+    await app.click('reparent-create-terminal-pick-item-p');
+    await commit(app, c);
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+    await app.click('conflict-cancel');
+    expect(app.text('reparent-target')).toBe('x');
+    await app.click('reparent-confirm');
+    expect(checked('reparent-parent-create')).toBe(true);
+    expect(value('reparent-parent-create-name')).toBe('辺境');
+    expect(value('reparent-parent-create-kind')).toBe('総督府');
+    expect(checked('reparent-create-terminal-under')).toBe(true);
+    // 何も選び直さずに確定すれば、同じ重なりで止まる（置き場も戻っている）。
+    await commit(app, c);
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+    await app.click('conflict-cancel');
+    await app.click('reparent-confirm-none');
+    expect(checked('reparent-parent-none')).toBe(true);
+    await app.click('reparent-options-cancel');
+    // 地図で行き先を選び直したら、既存から選ぶ枝で、その行き先が入る。
+    await app.tap('reparent-input-layer', 65, 45);
+    await app.click('reparent-confirm');
+    expect(checked('reparent-parent-existing')).toBe(true);
+  });
+});

@@ -35,6 +35,7 @@ import {
   previewDirectDomain,
   type MovedTargetPlan,
   type ParentDecision,
+  PARENT_DECISION,
 } from '../../domain/affiliation/index';
 import { aggregatesAlreadyEmpty, aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
 import {
@@ -56,6 +57,7 @@ import {
 } from './DirectDomainNameField';
 import { ParentTreePicker } from './ParentTreePicker';
 import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
+import type { ReparentCarriedChoice } from './useReparentTool';
 
 /** 板が出す 3 択（設計書 §C.6 の親欄の 3 ボタンと 1 対 1）。 */
 export const REPARENT_CHOICE = {
@@ -81,6 +83,8 @@ export interface ReparentOptionsDialogProps {
   readonly initialChoice: ReparentChoice;
   /** 地図で拾ってあった新しい上位領域（既存の枝の初期値）。 */
   readonly initialParentId: FeatureId | null;
+  /** 重なりの解決をやめて戻ったとき、前に確定した選択を入れ直す（B491）。無ければ空のまま。 */
+  readonly carried?: ReparentCarriedChoice | null;
   /**
    * 候補として選べるか（null = 選べる／文字列 = 断りの理由）。ドメインの
    * `isLegalNewParent` を呼び出し側が回した結果を渡す（教訓 5.26）。
@@ -179,14 +183,20 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
 
   const [choice, setChoice] = useState<ReparentChoice>(initialChoice);
   const [existingParentId, setExistingParentId] = useState<FeatureId | null>(initialParentId);
-  const [newName, setNewName] = useState('');
-  const [newKindLabel, setNewKindLabel] = useState('');
-  const [terminalTop, setTerminalTop] = useState(true);
+  const carried = props.carried ?? null;
+  const created = carried?.decision.kind === PARENT_DECISION.Create ? carried.decision : null;
+  const placedUnder = created === null ? undefined : gainingParentId(created);
+  const [newName, setNewName] = useState(created?.spec.name ?? '');
+  const [newKindLabel, setNewKindLabel] = useState(created?.spec.kindLabel ?? '');
+  const [terminalTop, setTerminalTop] = useState(placedUnder === undefined);
   // 形だけ無い期間を越える引き継ぎの選択（B389）。既定は止める側。
   const [carryAcrossAbsence, setCarryAcrossAbsence] = useState<CarryAcrossAbsence>(
-    CARRY_ACROSS_ABSENCE.Stop,
+    carried?.carryAcrossAbsence ?? CARRY_ACROSS_ABSENCE.Stop,
   );
-  const [terminalParentId, setTerminalParentId] = useState<FeatureId | null>(null);
+  // 前の置き場がもう居なければ、選んでいない状態から選んでもらう。
+  const [terminalParentId, setTerminalParentId] = useState<FeatureId | null>(
+    [...features, ...(recordedFeatures ?? [])].some((f) => f.id === placedUnder) ? (placedUnder ?? null) : null,
+  );
 
   // **外から来た枝の要求に追従する**（反証 1-6）。旧版は `initialChoice` を
   // `useState` の初期値にしか使っていなかったので、板が開いたまま素性欄の別のボタンを
@@ -292,7 +302,12 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     [decisionFeatures, decision, reusedNameOf, movedIds],
   );
   /** 分け残しの名前の上書き（空＝既定名称を使う。親を選び直すと空に戻る）。 */
-  const [directDomainName, setDirectDomainName] = useDirectDomainName(directDomain);
+  const [directDomainName, setDirectDomainName] = useDirectDomainName(
+    directDomain,
+    carried === null
+      ? undefined
+      : { ownerId: gainingParentId(carried.decision), value: carried.directDomainNameOverride },
+  );
 
   /**
    * この操作で **子を全部失って自動で消える集約地物**（FR-35 の連鎖消滅。反証 2-4）。

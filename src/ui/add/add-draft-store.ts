@@ -20,6 +20,27 @@ import type { AddToolKind, ParentCandidate } from '../../domain/add/index';
 import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 
+/**
+ * 名前の欄に打った名前・種別（B491）。確定が重なりで止まり、点を打つ局面へ戻るときに道具が持ち越す。名前の欄は
+ * 局面が変わると外れるので、保存に渡された値から覚え、もう一度確定して欄が開いたら入れ直す。
+ */
+export interface TypedFields {
+  readonly name: string;
+  readonly kindLabel: string;
+}
+
+/** 保存に渡された値から、持ち越す名前・種別を取る。 */
+export function typedFieldsOf(properties: NewFeatureProperties): TypedFields {
+  return { name: properties.attributes.name, kindLabel: properties.kindLabel ?? '' };
+}
+
+/** 持ち越した名前・種別を、欄の最初の中身にする（持ち越していなければ何も入れない）。 */
+export function initialFieldsOf(
+  carried: TypedFields | null,
+): Pick<AddDraftPrompt, 'initialName' | 'initialKindLabel'> {
+  return carried === null ? {} : { initialName: carried.name, initialKindLabel: carried.kindLabel };
+}
+
 /** 道具が「形を確定したので素性を入れてほしい」と言っている状態。 */
 export interface AddDraftPrompt {
   /** どの道具の確定か（面のときだけ親領域を聞く＝FR-77）。 */

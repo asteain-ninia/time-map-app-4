@@ -17,7 +17,7 @@
 // (オーバーレイ・分断線ドラフト・固定円・選択中継承先・プレビュー) never leaks (受け入れ
 // 基準 8 / 教訓 5.2).
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { WorldCoordinate } from '../../domain/coordinate';
 import {
@@ -57,6 +57,7 @@ import {
   type SplitEditProposal,
 } from '../../domain/knife/index';
 
+import { typedFieldsOf, type TypedFields } from '../add/add-draft-store';
 import { KNIFE_TARGET_GONE_MESSAGE, KNIFE_TOOL_TEXT } from './strings';
 import { withReportHint } from '../strings';
 
@@ -93,9 +94,12 @@ export interface UseKnifeToolOptions<S> {
   readonly startProcess: StartSplitProcess<S>;
   /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
   readonly onCommitted: (result: ProcessResult<S>, snapshot: SplitEditProposal) => void;
-  /** Conflict handler (FR-62): host opens the conflict-resolution flow. */
+  /**
+   * Conflict handler (FR-62): host opens the conflict-resolution flow. `resume` は、重なりの解決を
+   * やめたときに宿主が呼ぶ口（B491）。分断線の点を打っている途中へ戻る。
+   */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<SplitEditProposal>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<SplitEditProposal>, resume: () => void) => void)
     | undefined;
   /**
    * Promote the chosen target into the host selection (HB3-6 / HB3-18): so the
@@ -148,6 +152,11 @@ export interface UseKnifeToolState {
    * 扁平率を変えただけで「選び直した」ことにも、選び直したことが消えることにもなる）。
    */
   readonly inheritChosenByUser: boolean;
+  /**
+   * 重なりの解決をやめて分断線へ戻ったときに持ち越している、前に打った名前・種別（B491）。線の点が無くなるか、
+   * 対象を離したら捨てる。持ち越していなければ null。
+   */
+  readonly carriedFields: TypedFields | null;
 }
 
 export interface UseKnifeToolActions {
@@ -255,6 +264,15 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   const [conflictPaused, setConflictPaused] = useState(false);
   const [rejected, setRejected] = useState(false);
   const [inheritChosenByUser, setInheritChosenByUser] = useState(false);
+  const [carriedFields, setCarriedFields] = useState<TypedFields | null>(null);
+  // 引いた線が無くなったら（全部戻した・捨てた・対象を離した・確定して構え直した）、その線に付けた名前も捨てる。
+  const lineGone =
+    state.phase === KNIFE_PHASE.Inactive ||
+    state.phase === KNIFE_PHASE.SelectingTarget ||
+    (state.phase === KNIFE_PHASE.DrawingCut && state.line.points.length === 0);
+  useEffect(() => {
+    if (lineGone) setCarriedFields(null);
+  }, [lineGone]);
   /** 切った時の対象の形（{@link shapeKeyOf}）。{@link UseKnifeToolActions.recheckCut} が今の形と比べる。 */
   const cutShapeKeyRef = useRef<string | null>(null);
 
@@ -440,8 +458,16 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
             return s;
           case PROCESS_STATUS.ConflictsPending:
             // FR-62: pause; the host opens the conflict flow. Keep the session
-            // (paused, not abandoned) until the conflict flow commits / cancels.
-            queueMicrotask(() => onConflicts?.(outcome, edit));
+            // (paused, not abandoned) until the conflict flow commits (the host re-arms the
+            // tool) or cancels (the host calls the resume below, B491). 片は切り直しで作り直すので、
+            // 継承先の選択は持ち越さない（切るたびに継承先を選ぶ画面で確かめる）。
+            queueMicrotask(() =>
+              onConflicts?.(outcome, edit, () => {
+                setState(backToDrawing);
+                setConflictPaused(false);
+                setCarriedFields(typedFieldsOf(props));
+              }),
+            );
             setConflictPaused(true);
             setMessage(null);
             return s;
@@ -585,6 +611,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     guide,
     message,
     inheritChosenByUser,
+    carriedFields,
     start,
     selectTarget,
     placeCutPoint: placeCutPointAction,

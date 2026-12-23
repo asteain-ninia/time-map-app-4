@@ -163,7 +163,7 @@ export interface MergeToolControllerProps<S> {
   readonly onCommitted?: ((result: ProcessResult<S>, snapshot: MergeProposal) => void) | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<MergeProposal>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<MergeProposal>, resume: () => void) => void)
     | undefined;
   /**
    * Report whether a merge session is in progress (bughunt-review). The host raises
@@ -311,11 +311,14 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // Escape / Tab しか自分では受けない本物のモーダルである。
   useReportModal('effect', props.onModalChange, merge.flow === MERGE_FLOW.Choosing);
 
-  // --- Keyboard: Escape→cancel (FR-78). Active while a session runs, EXCEPT while the
-  // FR-52 options dialog is open (Choosing): there the modal owns Esc (Esc→cancelChoose
-  // keeps the targets and returns to selecting, not abandoning the whole session).
+  // --- Keyboard: Escape→cancel (FR-78). Active while a session runs, EXCEPT while a modal
+  // owns Esc: the FR-52 options dialog (Choosing) and the conflict dialog (ConflictPaused).
+  // Both step back to selecting with the targets kept, not abandoning the whole session.
   useToolKeydown({
-    active: merge.flow !== MERGE_FLOW.Idle && merge.flow !== MERGE_FLOW.Choosing,
+    active:
+      merge.flow !== MERGE_FLOW.Idle &&
+      merge.flow !== MERGE_FLOW.Choosing &&
+      merge.flow !== MERGE_FLOW.ConflictPaused,
     confirmOpen: null,
     escapeInEditable: false,
     onEscape: (e) => {
@@ -540,6 +543,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
           {...(emptiedNotice === undefined ? {} : { emptiedNotice })}
           {...(directDomainPreview === undefined ? {} : { directDomainPreview })}
           laterAnchorLines={laterAnchorLines}
+          carried={merge.carriedChoice}
           onConfirm={merge.confirmWith}
           onCancel={merge.cancelChoose}
         />
