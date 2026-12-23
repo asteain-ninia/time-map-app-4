@@ -72,6 +72,7 @@ import {
 } from './vertex-remap-snap';
 import { settleParentsAfterVanish } from './parent-settle';
 import { appendSnapMarks, type SnapMark } from '../snap-mark';
+import { compare as compareTime } from '../time/normalized';
 
 // --- edit slice (U24 FeatureSnapshot → in-place anchor rewrite / deletion) ---
 
@@ -374,7 +375,7 @@ export function applyEditProposal(
       calendar,
     );
   }
-  const rootWithMarks = withMovedRenameMarks(root, vertexCarries, anchorTime, calendar);
+  const rootWithMarks = withMovedRenameMarks(root, vertexCarries, anchorTime, calendar, histories);
   if (landing === undefined) return withHistories(rootWithMarks, histories);
   // 辺に足したばかりの頂点は、ほかの記録が引いていないので書き置きを残さない。
   return finishSnap(rootWithMarks, histories, landing, tracks, anchorTime, calendar, landing.draggedExisted);
@@ -549,7 +550,7 @@ function applyAggregateMove(
     calendar,
     renames,
   ).map((h) => carryVertexForwardIn(h, anchorTime, carries, calendar));
-  return withHistories(withMovedRenameMarks(root, carries, anchorTime, calendar), histories);
+  return withHistories(withMovedRenameMarks(root, carries, anchorTime, calendar, histories), histories);
 }
 
 /**
@@ -567,20 +568,112 @@ function withMovedRenameMarks(
   carries: readonly MovedVertexCarry[],
   anchorTime: TimePoint,
   calendar: Calendar,
+  historiesAfter: readonly FeatureHistory[],
 ): DomainProject {
   const marks: SnapMark[] = [];
+  // 確定の年より新しい書き置きが旧番号を指しているなら、新しい番号へ揃える
+  // （先読み審査・止める指摘1）。新しい年を先に動かしてから古い年を動かすと、
+  // 書き置きが [1000 旧→新1] [3000 旧→新2] になって鎖が切れ、間の年で新1へ
+  // つないだ面が 3000 年の動きに付いて行かない。揃えると [3000 新1→新2] になる。
+  // 引き継ぎが止まる年（until）から再開する年（resumeAt）までの区間は呼び名が
+  // 旧番号へ戻っているので、その区間の書き置きは揃えない。再開が無ければ
+  // 止まる年から先は全部その区間として扱う。
+  let existing: readonly SnapMark[] = root.snapMarks ?? [];
   for (const carry of carries) {
     if (carry.repointTo === undefined) continue;
-    marks.push({ at: anchorTime, from: carry.id, to: carry.repointTo.id, trackedBefore: null });
+    const rename = carry.repointTo.id;
+    existing = existing.map((mark) => {
+      if (compareTime(mark.at, anchorTime, calendar) <= 0) return mark;
+      if (mark.from !== carry.id && mark.to !== carry.id) return mark;
+      if (
+        carry.until !== undefined &&
+        compareTime(mark.at, carry.until, calendar) >= 0 &&
+        (carry.resumeAt === undefined || compareTime(mark.at, carry.resumeAt, calendar) < 0)
+      ) {
+        return mark;
+      }
+      return {
+        ...mark,
+        from: mark.from === carry.id ? rename : mark.from,
+        to: mark.to === carry.id ? rename : mark.to,
+      };
+    });
+    marks.push({ at: anchorTime, from: carry.id, to: rename, trackedBefore: null });
     if (carry.until !== undefined) {
-      marks.push({ at: carry.until, from: carry.repointTo.id, to: carry.id, trackedBefore: null });
+      marks.push({ at: carry.until, from: rename, to: carry.id, trackedBefore: null });
     }
     if (carry.resumeAt !== undefined) {
-      marks.push({ at: carry.resumeAt, from: carry.id, to: carry.repointTo.id, trackedBefore: null });
+      marks.push({ at: carry.resumeAt, from: carry.id, to: rename, trackedBefore: null });
     }
   }
   if (marks.length === 0) return root;
-  return { ...root, snapMarks: appendSnapMarks(root.snapMarks, marks, calendar) };
+  return { ...root, snapMarks: foldSameYearRenameChains(appendSnapMarks(existing, marks, calendar), historiesAfter, calendar) };
+}
+
+/**
+ * 同じ年の呼び名の変更 a→b→c で、b をどの錨の地物も引いていなければ a→c に畳む
+ * （先読み審査・止める指摘5）。畳まないと、同じ年に何度も動かすたびに書き置きが
+ * 頂点数ぶん増え続け、保存ファイルが膨らむ。b を指すほかの書き置き（止まる年・
+ * 再開する年の分を含む）は、その年から先の分を a へ揃える。a と c が同じなら
+ * 両方とも落とす。畳める鎖が無くなれば渡された列をそのまま返す。純粋。
+ */
+function foldSameYearRenameChains(
+  marks: readonly SnapMark[],
+  historiesAfter: readonly FeatureHistory[],
+  calendar: Calendar,
+): readonly SnapMark[] {
+  const atKey = (mark: SnapMark): string => JSON.stringify(mark.at);
+  const renameFrom = new Map<string, SnapMark>();
+  for (const mark of marks) {
+    if (mark.trackedBefore === null) renameFrom.set(`${atKey(mark)}|${mark.from}`, mark);
+  }
+  const candidates = new Set<VertexId>();
+  for (const mark of marks) {
+    if (mark.trackedBefore === null && renameFrom.has(`${atKey(mark)}|${mark.to}`)) candidates.add(mark.to);
+  }
+  if (candidates.size === 0) return marks;
+  const cited = new Set<VertexId>();
+  for (const history of historiesAfter) {
+    for (const entry of history.series.entries) {
+      for (const feature of entry.anchor.snapshot.features) {
+        for (const id of referencedVertexIds(feature)) {
+          if (candidates.has(id)) cited.add(id);
+        }
+      }
+    }
+  }
+  // 畳める中間の番号 → 鎖の始まりの番号と、鎖の年。
+  const middles = new Map<VertexId, { readonly origin: VertexId; readonly at: TimePoint }>();
+  const prevOf = new Map<string, SnapMark>();
+  for (const mark of marks) {
+    if (mark.trackedBefore === null) prevOf.set(`${atKey(mark)}|${mark.to}`, mark);
+  }
+  for (const mark of marks) {
+    if (mark.trackedBefore !== null || cited.has(mark.to)) continue;
+    if (!renameFrom.has(`${atKey(mark)}|${mark.to}`)) continue;
+    let origin = mark.from;
+    let cursor: SnapMark = mark;
+    for (;;) {
+      const prev = prevOf.get(`${atKey(cursor)}|${cursor.from}`);
+      if (prev === undefined || cited.has(cursor.from)) break;
+      origin = prev.from;
+      cursor = prev;
+    }
+    middles.set(mark.to, { origin, at: mark.at });
+  }
+  if (middles.size === 0) return marks;
+  const out: SnapMark[] = [];
+  for (const mark of marks) {
+    if (mark.trackedBefore === null && middles.has(mark.to)) continue;
+    const fromMiddle = middles.get(mark.from);
+    const toMiddle = middles.get(mark.to);
+    const from =
+      fromMiddle !== undefined && compareTime(mark.at, fromMiddle.at, calendar) >= 0 ? fromMiddle.origin : mark.from;
+    const to = toMiddle !== undefined && compareTime(mark.at, toMiddle.at, calendar) >= 0 ? toMiddle.origin : mark.to;
+    if (mark.trackedBefore === null && from === to) continue;
+    out.push(from === mark.from && to === mark.to ? mark : { ...mark, from, to });
+  }
+  return out;
 }
 
 /**

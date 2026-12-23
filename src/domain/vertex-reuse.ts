@@ -21,6 +21,7 @@ import type { Calendar } from './time/calendar';
 import { compare as compareTime } from './time/normalized';
 import type { TimePoint } from './time/time-point';
 import type { Vertex } from './vertex';
+import type { SnapMark } from './snap-mark';
 
 /** 元の頂点（id と体）を新しい持ち主が使い回してよければ真。 */
 export type VertexReuseCheck = (vertex: Vertex) => boolean;
@@ -81,10 +82,19 @@ export function createVertexReuseCheck(
   histories: readonly { readonly series: AnchorSeries }[],
   anchorTime: TimePoint,
   calendar: Calendar,
+  snapMarks?: readonly SnapMark[],
 ): VertexReuseCheck {
   let laterIds: Set<VertexId> | null = null;
   const collect = (): Set<VertexId> => {
     const out = new Set<VertexId>();
+    // 書き置きを渡されたとき（分割・穴あけ）は、確定の年より新しい付け替えの
+    // 元の番号も使い回さない（先読み審査・止める指摘2）。新しい年の錨に旧番号が
+    // 無い（付け替え済み）ため上の走査では拾えず、新しい片が旧番号を使い回すと
+    // その角だけ元の面の後の動きに付いて行って片が崩れる。結合には渡さない
+    // （渡すと、結合の角へ後で吸着する形が壊れる）。
+    for (const mark of snapMarks ?? []) {
+      if (compareTime(mark.at, anchorTime, calendar) > 0) out.add(mark.from);
+    }
     for (const { series } of histories) {
       for (const entry of series.entries) {
         if (compareTime(entry.start, anchorTime, calendar) <= 0) continue;

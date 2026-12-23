@@ -437,20 +437,40 @@ export function vertexTracksAfter(
       VertexId,
       { readonly id: VertexId; readonly name: TrackedName; readonly at?: TimePoint }
     >();
+    // 到達した頂点を今の id で引く索引。書き置きごとに到達済み全部を回すと、
+    // 大きな面の付け替え（書き置きも追う頂点も数千件）で件数の二乗になる
+    // （先読み審査・止める指摘4）。
+    const reachedById = new Map<VertexId, Set<VertexId>>();
+    const setReached = (
+      origin: VertexId,
+      state: { readonly id: VertexId; readonly name: TrackedName; readonly at?: TimePoint },
+    ): void => {
+      const before = reached.get(origin);
+      if (before !== undefined && before.id !== state.id) reachedById.get(before.id)?.delete(origin);
+      reached.set(origin, state);
+      const set = reachedById.get(state.id);
+      if (set === undefined) reachedById.set(state.id, new Set([origin]));
+      else set.add(origin);
+    };
     while (k < laterMarks.length && compareTime(laterMarks[k]!.at, year, calendar) === 0) {
       const mark = laterMarks[k]!;
       k += 1;
       for (const origin of byCurrent.get(mark.from) ?? []) {
-        if (!reached.has(origin)) reached.set(origin, { id: mark.from, name: names.get(origin)! });
+        if (!reached.has(origin)) setReached(origin, { id: mark.from, name: names.get(origin)! });
       }
       // この年に当てる書き置きの無い頂点も、前の年に離れた角の、先に確定してあった吸着なら当てる。
-      for (const [origin, name] of names) {
-        if (reached.has(origin) || !followsOverwrittenSnap(mark, name, () => citedJustBefore(year, mark.from))) continue;
-        reached.set(origin, { id: mark.to, name: nameAfterMark(mark, name), at: mark.at });
+      // 当たるのは別の頂点への吸着（trackedBefore 省略）の書き置きだけなので、
+      // 呼び名の変更の書き置きでは追っている頂点全部を回さない（止める指摘4）。
+      if (mark.trackedBefore === undefined) {
+        for (const [origin, name] of names) {
+          if (reached.has(origin) || !followsOverwrittenSnap(mark, name, () => citedJustBefore(year, mark.from))) continue;
+          setReached(origin, { id: mark.to, name: nameAfterMark(mark, name), at: mark.at });
+        }
       }
-      for (const [origin, reachedState] of reached) {
+      for (const origin of [...(reachedById.get(mark.from) ?? [])]) {
+        const reachedState = reached.get(origin)!;
         if (reachedState.id !== mark.from || !snapMarkApplies(mark, reachedState.name, calendar)) continue;
-        reached.set(origin, {
+        setReached(origin, {
           id: mark.to,
           name: nameAfterMark(mark, reachedState.name),
           at: reachedState.at ?? mark.at,
@@ -532,6 +552,24 @@ function alignSnapshotToTracks(
     return cited.has(id);
   };
   const mapped = (id: VertexId): VertexId => remap.get(id) ?? id;
+  // 頂点 id → その id を含む並びの索引。付け替え候補ごとに全部の並びを走査すると、
+  // 大きな面（頂点も候補も数千件）で件数の二乗になる（先読み審査・止める指摘4）。
+  let listsById: Map<VertexId, EdgeBearingList[]> | undefined;
+  const listsContaining = (id: VertexId): readonly EdgeBearingList[] => {
+    if (listsById === undefined) {
+      listsById = new Map();
+      for (const f of snap.features) {
+        for (const list of citationLists(f)) {
+          for (const vid of new Set(list.ids)) {
+            const existing = listsById.get(vid);
+            if (existing === undefined) listsById.set(vid, [list]);
+            else existing.push(list);
+          }
+        }
+      }
+    }
+    return listsById.get(id) ?? [];
+  };
   for (const [origin, track] of tracks) {
     const want = trackStateAt(origin, track, at, calendar);
     const stale = trackIdsUntil(origin, track, at, calendar).find(
@@ -540,9 +578,7 @@ function alignSnapshotToTracks(
     if (stale !== undefined && isCited(stale)) {
       // 同じ並びがその年の id も引いている（ここまでの付け替えで引くようになったものも含む）なら、付け替えると
       // 潰れるので触らない（GPT の審査 1）。その場合でも、下でその年の id の体は揃える（GPT の審査 2）。
-      const collapses = snap.features.some((f) =>
-        citationLists(f).some(({ ids }) => ids.includes(stale) && ids.some((id) => mapped(id) === want.id)),
-      );
+      const collapses = listsContaining(stale).some(({ ids }) => ids.some((id) => mapped(id) === want.id));
       if (!collapses) {
         remap.set(stale, want.id);
         bodies.set(want.id, createVertex(want.id, want.coordinate));

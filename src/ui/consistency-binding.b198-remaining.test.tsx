@@ -190,4 +190,13 @@ describe('B198 角の共有が差分を壊すときは、その角だけ見送�
   expect(corner).toBeDefined();
   expect(cited(root,asFeatureId('N3'))).not.toContain(corner);
  });
+ it('重なっている面の判定は角を入れる前の優先面で行う（止める指摘3）',()=>{
+  // 角を入れた後の優先面で重なりを調べると、共通部分を計算できない組が
+  // 「重なり無し」になり、守るべき面が試行から外れて追加3が断られていた。
+  let root=rootOf([face('S0',[['s0a',5.1,7.3],['s0b',1.5,9.2],['s0c',1.3,4.3]])]);
+  root=addNewWins(root,face('N1',[['n1a',2.2,0.7],['n1b',4.2,7.7],['n1c',0.5,3.8]]));
+  root=addNewWins(root,face('N2',[['n1a',2.2,0.7],['n1b',4.2,7.7],['n2c',1.3,7.1]]));
+  root=addNewWins(root,face('N3',[['n1b',4.2,7.7],['n1c',0.5,3.8],['n3c',8.4,3.3]]));
+  expect(checkConsistency(root,CAL).ok).toBe(true);
+ });
 });

@@ -247,6 +247,41 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     expect(checkVertexCoordinateInvariant(snapped.histories).divergences).toEqual([]);
   });
 
+  it('新しい年→古い年の順で同じ角を動かすと、間の年で吸着した面も新しい年の動きに付いて行く（止める指摘1）', () => {
+    // 3000 年に c を c2 (30,20) へ、次に 1000 年に c を c1 (35,35) へ動かす。
+    // 書き置きは [1000 c→c1] [3000 c1→c2] と鎖になるべきで、[3000 c→c2] のままだと
+    // 1500 年に c1 へ吸着した x が 3000 年の動きに付いて行かない。
+    const moved3000 = moveCorner(world());
+    const move1000: FeatureSnapshot = {
+      feature: featureAt(moved3000, 'f-a', 1000),
+      vertices: [createVertex(asVertexId('c1'), { lon: 35, lat: 35 })],
+      movedVertexRenames: new Map([[asVertexId('c'), asVertexId('c1')]]),
+    };
+    const moved = applyEditProposal(
+      moved3000,
+      createEditProposal(asFeatureId('f-a'), timePointYear(1000), move1000),
+      calendar,
+    );
+    expect(moved.snapMarks).toEqual([
+      { at: timePointYear(1000), from: asVertexId('c'), to: asVertexId('c1'), trackedBefore: null },
+      { at: timePointYear(3000), from: asVertexId('c1'), to: asVertexId('c2'), trackedBefore: null },
+    ]);
+    const snapshot: FeatureSnapshot = {
+      feature: featureAt(moved, 'f-x', 1500),
+      vertices: [createVertex(asVertexId('x1'), { lon: 35, lat: 35 })],
+      sharePair: { dragged: asVertexId('x1'), target: asVertexId('c1') },
+    };
+    const snapped = applyEditProposal(
+      moved,
+      createEditProposal(asFeatureId('f-x'), timePointYear(1500), snapshot),
+      calendar,
+    );
+    expect(cited(snapped, 'f-x', 1500)).toContain('c1@35,35');
+    expect(cited(snapped, 'f-x', 3000)).toContain('c2@30,20');
+    expect(cited(snapped, 'f-a', 3000)).toContain('c2@30,20');
+    expect(checkVertexCoordinateInvariant(snapped.histories).divergences).toEqual([]);
+  });
+
   it('追加: 3000年に角を動かした後で1500年にその角を引く面を足すと、3000年のその面も動いた先に居て共有する', () => {
     const moved = moveCorner(world());
     const added = addFace(
@@ -426,7 +461,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
       choice: createInheritanceChoiceAt(largestPieceIndex(result, createGeoParams(40075, 0))),
       nonInherited: { attributes: createBasicAttributes('new', 1500, 9999), color },
       ids: freshIdPorts(),
-      reusable: createVertexReuseCheck(movedWhole.histories, timePointYear(1500), calendar),
+      reusable: createVertexReuseCheck(movedWhole.histories, timePointYear(1500), calendar, movedWhole.snapMarks),
     });
     const split = applySplitProposal(movedWhole, toEditProposal(proposal, timePointYear(1500)), calendar);
     // 1500 年に隣 b の辺へ入った切り口（30,15）の id。
@@ -437,5 +472,85 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     expect(cited(split, 'f-b', 3000)).toContain(cut);
     expect(cited(split, 'f-a', 3000)).toContain(cut);
     expect(checkVertexCoordinateInvariant(split.histories).divergences).toEqual([]);
+  });
+
+  it('分割: 新しい年に面を丸ごと動かしてから古い年に分割すると、新しい片の角は元の面に付いて行かない（止める指摘2）', () => {
+    // A (0,0)(10,0)(10,10)(0,10) と東の B が角 a1・a2 を共有。3000 年に A を
+    // (-1,+1) 丸ごと動かし、1500 年に x=5 で分割する。新しい片の角が旧番号を
+    // 使い回すと、その角だけ 3000 年の A に付いて行って片が三角に崩れる。
+    let root = emptyProject();
+    root = addFace(root, face('f-a', [['a0', 0, 0], ['a1', 10, 0], ['a2', 10, 10], ['a3', 0, 10]]), 1000);
+    root = addFace(root, face('f-b', [['a1', 10, 0], ['b1', 20, 0], ['b2', 20, 10], ['a2', 10, 10]]), 1000);
+    const snap3000 = snapshotAt(root, 'f-a', 3000);
+    const feat3000 = featureAt(root, 'f-a', 3000);
+    const renames = new Map(
+      referencedVertexIds(feat3000).map((vid) => [vid, asVertexId(`${String(vid)}m`)] as const),
+    );
+    const movedWhole = applyEditProposal(
+      root,
+      createEditProposal(asFeatureId('f-a'), timePointYear(3000), {
+        feature: feat3000,
+        vertices: [...renames].map(([from, to]) => {
+          const coord = getVertex(snap3000.vertices, from)!.coordinate;
+          return createVertex(to, { lon: coord.lon - 1, lat: coord.lat + 1 });
+        }),
+        movedVertexRenames: renames,
+      } satisfies FeatureSnapshot),
+      calendar,
+    );
+    const snap = snapshotAt(movedWhole, 'f-a', 1500);
+    const feat = featureAt(movedWhole, 'f-a', 1500);
+    const result = executeSplit(
+      feat,
+      snap.vertices,
+      createOpenKnifeLine([createCoordinate(5, -1), createCoordinate(5, 11)]),
+    );
+    if (result === undefined) throw new Error('分けられない線');
+    const proposal = assembleSplitProposal({
+      target: feat,
+      store: snap.vertices.byId,
+      result,
+      choice: createInheritanceChoiceAt(largestPieceIndex(result, createGeoParams(40075, 0))),
+      nonInherited: { attributes: createBasicAttributes('new', 1500, 9999), color },
+      ids: freshIdPorts(),
+      reusable: createVertexReuseCheck(movedWhole.histories, timePointYear(1500), calendar, movedWhole.snapMarks),
+    });
+    const split = applySplitProposal(movedWhole, toEditProposal(proposal, timePointYear(1500)), calendar);
+    const newId = String(proposal.newFeature.id);
+    // 1500 年の新しい片は四角。3000 年も四角のままで、元の面の動きに付いて行かない。
+    expect(cited(split, newId, 1500)).toHaveLength(4);
+    const at3000 = cited(split, newId, 3000).map((x) => x.split('@')[1]).sort();
+    expect(at3000).toHaveLength(4);
+    expect(at3000).not.toContain('-1,1');
+    expect(checkVertexCoordinateInvariant(split.histories).divergences).toEqual([]);
+  });
+
+  it('同じ年に同じ角を2回動かすと書き置きは1件に畳まれる（止める指摘5）', () => {
+    const first = moveCorner(world());
+    const second: FeatureSnapshot = {
+      feature: featureAt(first, 'f-a', 3000),
+      vertices: [createVertex(asVertexId('c3'), { lon: 30, lat: 10 })],
+      movedVertexRenames: new Map([[asVertexId('c2'), asVertexId('c3')]]),
+    };
+    const moved = applyEditProposal(
+      first,
+      createEditProposal(asFeatureId('f-a'), timePointYear(3000), second),
+      calendar,
+    );
+    expect(moved.snapMarks).toEqual([
+      { at: timePointYear(3000), from: asVertexId('c'), to: asVertexId('c3'), trackedBefore: null },
+    ]);
+    const snapshot: FeatureSnapshot = {
+      feature: featureAt(moved, 'f-x', 1500),
+      vertices: [createVertex(asVertexId('x1'), { lon: 30, lat: 30 })],
+      sharePair: { dragged: asVertexId('x1'), target: asVertexId('c') },
+    };
+    const snapped = applyEditProposal(
+      moved,
+      createEditProposal(asFeatureId('f-x'), timePointYear(1500), snapshot),
+      calendar,
+    );
+    expect(cited(snapped, 'f-x', 3000)).toContain('c3@30,10');
+    expect(checkVertexCoordinateInvariant(snapped.histories).divergences).toEqual([]);
   });
 });

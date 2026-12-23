@@ -925,7 +925,10 @@ function shareTrimmedCorners(
     const priorityAfterEntry=shapeOf(after,priorityId);
     const priorityBefore=priorityBeforeEntry?.shape;
     const priorityAfter=priorityAfterEntry?.shape;
-    const box=priorityAfterEntry?.box;
+    // 重なっている面の判定は角を入れる前の優先面で行う（先読み審査・止める指摘3）。
+    // 入れた後の面で調べると、共通部分を計算できない組が「重なり無し」になり、
+    // 守るべき面が試行から外れて、続く削りが断られる形が残る。
+    const box=priorityBeforeEntry?.box;
     if(priorityBefore===undefined||priorityAfter===undefined||box===undefined)return false;
     if(others===undefined){
       const store=verticesAt(after,time);
@@ -941,7 +944,7 @@ function shareTrimmedCorners(
         other.box.minLon+shift<=box.maxLon&&box.minLon<=other.box.maxLon+shift
         &&other.box.minLat<=box.maxLat&&box.minLat<=other.box.maxLat));
       overlappingIds=new Set(detectTerminalOverlaps(
-        [{id:priorityId,shape:priorityAfter},...nearOthers.map(other=>({id:other.id,shape:other.shape}))],
+        [{id:priorityId,shape:priorityBefore},...nearOthers.map(other=>({id:other.id,shape:other.shape}))],
         {onlyInvolving:new Set([priorityId])},
       ).map(pair=>pair.a===priorityId?pair.b:pair.a));
     }

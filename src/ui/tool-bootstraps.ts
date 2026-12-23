@@ -255,10 +255,10 @@ export function createKnifeBootstrap(
       : undefined;
   const resolveStore: ResolveVertexStore = (): VertexStore => verticesAt(getRoot(), getTime());
   // 後ろの錨に出てくる頂点は新しい片に使い回さない（B136 の直しへの GPT の指摘）。確定の時点の
-  // 履歴と年で作る（教訓 5.6）。
+  // 履歴と年で作る（教訓 5.6）。書き置きも渡す（止める指摘2。結合には渡さない）。
   const reusableVertex = (): VertexReuseCheck => {
     const root = getRoot();
-    return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
+    return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId), root.snapMarks);
   };
   // W3-A: 対象面探索は INDIVIDUAL LEAF を拾う `leafAtPoint` — merge / reparent / ring-edit
   // / drill と同じ規約 (HB3-16 と同型). ナイフだけが表示解決の `drawnAreaAt` に残っていて、
@@ -477,10 +477,10 @@ export function createDrillBootstrap(
       : undefined;
   const resolveStore: ResolveVertexStore = (): VertexStore => verticesAt(getRoot(), getTime());
   // 後ろの錨に出てくる頂点は、新しくできた地物に使い回さない（分割と同じ判定。範囲が元の外周の角に重なるとき）。
-  // 確定の時点の履歴と年で作る（教訓 5.6）。
+  // 確定の時点の履歴と年で作る（教訓 5.6）。書き置きも渡す（止める指摘2。結合には渡さない）。
   const reusableVertex = (): VertexReuseCheck => {
     const root = getRoot();
-    return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
+    return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId), root.snapMarks);
   };
   // FR-113 (Codex F1): reject an FR-113-hidden leaf as a drill target (raw-leaf preserved).
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
