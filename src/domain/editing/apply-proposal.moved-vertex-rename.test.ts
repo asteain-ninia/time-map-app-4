@@ -282,6 +282,49 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     expect(checkVertexCoordinateInvariant(snapped.histories).divergences).toEqual([]);
   });
 
+  it('新しい年→古い年の順で面を丸ごと動かすと、後の年の書き置きが全頂点ぶん揃う', () => {
+    // 付け替えが複数件ある確定でも、確定の年より新しい書き置きの旧番号は
+    // 全部この確定の新しい番号へ揃う（1 件ずつ列を回す形から表引きへ変えた
+    // ときの回帰検査。揃う範囲が 1 件に縮むと鎖が切れる）。
+    const moveWhole = (root: DomainProject, year: number, suffix: string, dLon: number): DomainProject => {
+      const snap = snapshotAt(root, 'f-a', year);
+      const feat = featureAt(root, 'f-a', year);
+      const renames = new Map(
+        referencedVertexIds(feat).map((vid) => [vid, asVertexId(`${String(vid)}${suffix}`)] as const),
+      );
+      const vertices = [...renames].map(([from, to]) => {
+        const coord = getVertex(snap.vertices, from)!.coordinate;
+        return createVertex(to, { lon: coord.lon + dLon, lat: coord.lat });
+      });
+      return applyEditProposal(
+        root,
+        createEditProposal(asFeatureId('f-a'), timePointYear(year), {
+          feature: feat,
+          vertices,
+          movedVertexRenames: renames,
+        } satisfies FeatureSnapshot),
+        calendar,
+      );
+    };
+    const moved = moveWhole(moveWhole(world(), 3000, 'm', 1), 1000, 'n', 2);
+    const ids = ['a0', 'a1', 'c', 'a3'];
+    expect(moved.snapMarks).toEqual([
+      ...ids.map((id) => ({
+        at: timePointYear(1000),
+        from: asVertexId(id),
+        to: asVertexId(`${id}n`),
+        trackedBefore: null,
+      })),
+      ...ids.map((id) => ({
+        at: timePointYear(3000),
+        from: asVertexId(`${id}n`),
+        to: asVertexId(`${id}m`),
+        trackedBefore: null,
+      })),
+    ]);
+    expect(checkVertexCoordinateInvariant(moved.histories).divergences).toEqual([]);
+  });
+
   it('追加: 3000年に角を動かした後で1500年にその角を引く面を足すと、3000年のその面も動いた先に居て共有する', () => {
     const moved = moveCorner(world());
     const added = addFace(

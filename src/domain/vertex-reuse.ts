@@ -87,13 +87,15 @@ export function createVertexReuseCheck(
   let laterIds: Set<VertexId> | null = null;
   const collect = (): Set<VertexId> => {
     const out = new Set<VertexId>();
-    // 書き置きを渡されたとき（分割・穴あけ）は、確定の年より新しい付け替えの
-    // 元の番号も使い回さない（先読み審査・止める指摘2）。新しい年の錨に旧番号が
-    // 無い（付け替え済み）ため上の走査では拾えず、新しい片が旧番号を使い回すと
-    // その角だけ元の面の後の動きに付いて行って片が崩れる。結合には渡さない
-    // （渡すと、結合の角へ後で吸着する形が壊れる）。
+    // 書き置きを渡されたとき（分割・穴あけ）は、確定の年より新しい呼び名の変更
+    // （`trackedBefore: null`）の元の番号も使い回さない（先読み審査・止める指摘2）。
+    // 新しい年の錨に旧番号が無い（付け替え済み）ため上の走査では拾えず、新しい片が
+    // 旧番号を使い回すとその角だけ元の面の後の動きに付いて行って片が崩れる。
+    // 吸着の書き置き（`trackedBefore` 省略）は除く（止める指摘3）: 新しい年に吸着した
+    // 角は、新しい片が元の番号を使い回してこそ吸着に付いて行き、相手の角を共有し続ける。
+    // 結合には渡さない（渡すと、結合の角へ後で吸着する形が壊れる）。
     for (const mark of snapMarks ?? []) {
-      if (compareTime(mark.at, anchorTime, calendar) > 0) out.add(mark.from);
+      if (mark.trackedBefore === null && compareTime(mark.at, anchorTime, calendar) > 0) out.add(mark.from);
     }
     for (const { series } of histories) {
       for (const entry of series.entries) {

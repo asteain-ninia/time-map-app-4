@@ -386,3 +386,28 @@ describe('付け替わった頂点の選択（頂点不変化 塊1b）', () => {
     expect(next.vertexIds).toEqual(vidSet('A-v1'));
   });
 });
+
+describe('年の移動で頂点の選択を別の頂点へ移さない', () => {
+  it('移動先の年にも同じ番号がある頂点は、輪の同じ位置の別番号より先に保つ', () => {
+    const state = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-c'));
+    const existence: ExistenceAtTime<number> = {
+      featureExistsAt: () => true,
+      vertexExistsAt: () => true,
+      // 輪の並びが変わり、c の居た位置には m が居る（対応先として返ってくる）。
+      vertexAtSameRingPosition: () => vid('A-m'),
+    };
+    const moved = revalidateForTimeMove(state, 2000, existence, 1000);
+    expect(moved.vertexIds).toEqual(vidSet('A-c'));
+  });
+
+  it('移動先の年に同じ番号が無ければ、対応先の番号で選び直す', () => {
+    const state = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-c'));
+    const existence: ExistenceAtTime<number> = {
+      featureExistsAt: () => true,
+      vertexExistsAt: (_f, v) => v === vid('A-c-moved'),
+      vertexAtSameRingPosition: () => vid('A-c-moved'),
+    };
+    const moved = revalidateForTimeMove(state, 2000, existence, 1000);
+    expect(moved.vertexIds).toEqual(vidSet('A-c-moved'));
+  });
+});

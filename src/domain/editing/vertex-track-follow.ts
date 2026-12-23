@@ -554,16 +554,35 @@ function alignSnapshotToTracks(
   const mapped = (id: VertexId): VertexId => remap.get(id) ?? id;
   // 頂点 id → その id を含む並びの索引。付け替え候補ごとに全部の並びを走査すると、
   // 大きな面（頂点も候補も数千件）で件数の二乗になる（先読み審査・止める指摘4）。
-  let listsById: Map<VertexId, EdgeBearingList[]> | undefined;
-  const listsContaining = (id: VertexId): readonly EdgeBearingList[] => {
+  // 並びごとに「いま引いている番号の集合」を件数付きで持ち、付け替えのたびに
+  // その並びの分だけ更新する。候補ごとに並びの中を全部見る（`collapses`）と、
+  // 索引があっても候補件数×並びの長さで遅くなるため。件数で持つのは、同じ並びの
+  // 複数の番号が同じ番号へ付け替わる・付け替え先が並びに元からある形でも、
+  // 集合の出入りを間違えないため（出現回数ぶん増減させる）。
+  interface ListEntry {
+    /** いまの番号 → その番号を引いている出現の件数。 */
+    readonly currentCounts: Map<VertexId, number>;
+    /** この id がこの並びに現れる回数。 */
+    readonly occurrences: number;
+  }
+  let listsById: Map<VertexId, ListEntry[]> | undefined;
+  const listsContaining = (id: VertexId): readonly ListEntry[] => {
     if (listsById === undefined) {
       listsById = new Map();
       for (const f of snap.features) {
         for (const list of citationLists(f)) {
-          for (const vid of new Set(list.ids)) {
+          const occurrences = new Map<VertexId, number>();
+          for (const vid of list.ids) occurrences.set(vid, (occurrences.get(vid) ?? 0) + 1);
+          const currentCounts = new Map<VertexId, number>();
+          for (const [vid, count] of occurrences) {
+            const current = mapped(vid);
+            currentCounts.set(current, (currentCounts.get(current) ?? 0) + count);
+          }
+          for (const [vid, count] of occurrences) {
+            const entry: ListEntry = { currentCounts, occurrences: count };
             const existing = listsById.get(vid);
-            if (existing === undefined) listsById.set(vid, [list]);
-            else existing.push(list);
+            if (existing === undefined) listsById.set(vid, [entry]);
+            else existing.push(entry);
           }
         }
       }
@@ -578,9 +597,19 @@ function alignSnapshotToTracks(
     if (stale !== undefined && isCited(stale)) {
       // 同じ並びがその年の id も引いている（ここまでの付け替えで引くようになったものも含む）なら、付け替えると
       // 潰れるので触らない（GPT の審査 1）。その場合でも、下でその年の id の体は揃える（GPT の審査 2）。
-      const collapses = listsContaining(stale).some(({ ids }) => ids.some((id) => mapped(id) === want.id));
+      const containing = listsContaining(stale);
+      const collapses = containing.some(({ currentCounts }) => (currentCounts.get(want.id) ?? 0) > 0);
       if (!collapses) {
+        const before = mapped(stale);
         remap.set(stale, want.id);
+        if (before !== want.id) {
+          for (const { currentCounts, occurrences } of containing) {
+            const remaining = (currentCounts.get(before) ?? 0) - occurrences;
+            if (remaining > 0) currentCounts.set(before, remaining);
+            else currentCounts.delete(before);
+            currentCounts.set(want.id, (currentCounts.get(want.id) ?? 0) + occurrences);
+          }
+        }
         bodies.set(want.id, createVertex(want.id, want.coordinate));
         continue;
       }

@@ -11,7 +11,7 @@ import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
-import { createAggregateFeature, createLeafFeature, FEATURE_KIND, type Feature, type LeafFeature } from '../../domain/feature';
+import { createAggregateFeature, createLeafFeature, FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
 import { checkConsistency } from '../../domain/persistence/consistency';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
@@ -432,5 +432,92 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
     expect(idsAt(result, 2000)).toEqual(['N']);
     expect(checkConsistency(result, CAL).inconsistencies).toEqual([]);
     expect(checkBeforeSave(result, CAL)).toEqual([]);
+  });
+});
+
+// 先読み審査・止める指摘3: 吸着の書き置き（trackedBefore 省略）の元の番号まで
+// 「使い回さない」にすると、新しい年に吸着した角を持つ面を古い年で分割したとき
+// 新しい片が吸着に付いて行かず、新しい年の土地が変わって共有も切れる。
+describe('新しい年に吸着した角を持つ面を古い年で分割する（止める指摘3）', () => {
+  it('2000年に角を隣へ吸着してから1000年に分割すると、新しい片は2000年も隣の角を共有する', () => {
+    const aVertices = [vertex('a0', 0, 0), vertex('a1', 10, 0), vertex('a2', 10, 10), vertex('a3', 0, 10)];
+    const bVertices = [vertex('b0', -10, 4), vertex('b1', -6, 6), vertex('b2', -10, 12)];
+    const root: DomainRoot = {
+      histories: [
+        history('A', [
+          [1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3']), aVertices],
+          // 2000 年に A の角 a3 (0,10) を B の角 b1 (-6,6) へ吸着した記録。
+          [2000, leaf('A', 'A', ['a0', 'a1', 'a2', 'b1']), [...aVertices.slice(0, 3), bVertices[1]!]],
+        ]),
+        history('B', [[1000, leaf('B', 'B', ['b0', 'b1', 'b2']), bVertices]]),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+      snapMarks: [{ at: timePointYear(2000), from: asVertexId('a3'), to: asVertexId('b1') }],
+    };
+    const at = timePointYear(1000);
+    const target = featuresAt(root, at).find((f) => f.id === asFeatureId('A'));
+    if (target?.kind !== FEATURE_KIND.Leaf) throw new Error('A が居ない');
+    const store = verticesAt(root, at);
+    const result = executeSplit(
+      target,
+      store,
+      createOpenKnifeLine([createCoordinate(5, -1), createCoordinate(5, 11)]),
+    );
+    if (result === undefined) throw new Error('分割できない');
+    let n = 0;
+    const ids = {
+      nextFeatureId: () => asFeatureId(`piece-${String((n += 1))}`),
+      nextVertexId: () => asVertexId(`cut-v-${String((n += 1))}`),
+      nextRingId: () => asRingId(`cut-r-${String((n += 1))}`),
+    };
+    const proposal = assembleSplitProposal({
+      target,
+      store: store.byId,
+      result,
+      choice: createInheritanceChoiceAt(
+        (result.pieces ?? []).findIndex((piece) => piece.area.flat(2).every((q) => q.lon >= 5)),
+      ),
+      nonInherited: { attributes: createBasicAttributes('Q', 0, 9999), color: COLOR },
+      ids,
+      reusable: createVertexReuseCheck(root.histories, at, CAL, root.snapMarks),
+    });
+    const edit = toEditProposal(proposal, at);
+    const binding = createLiveKnifeBinding({
+      getRoot: () => root,
+      nextVertexId: ids.nextVertexId,
+      nextRingId: ids.nextRingId,
+    });
+    const first = binding.startProcess(edit);
+    let final = first;
+    if (first.status === PROCESS_STATUS.ConflictsPending) {
+      final = binding.applyResolutionsFor(edit)(
+        first.conflicts.map((conflict) => ({
+          conflictId: conflict.id,
+          priorityFeatureId: asFeatureId('A'),
+          adjustFeatureId:
+            conflict.a.featureId === asFeatureId('A') ? conflict.b.featureId : conflict.a.featureId,
+        })),
+      );
+    }
+    expect(final.status).toBe(PROCESS_STATUS.Committed);
+    if (final.status !== PROCESS_STATUS.Committed) throw new Error('確定していない');
+    const cited = (id: string, year: number): string[] => {
+      const feature = featuresAt(final.state, timePointYear(year)).find((f) => String(f.id) === id);
+      if (feature === undefined) throw new Error(`${id} が ${String(year)} 年に居ない`);
+      const vertices = verticesAt(final.state, timePointYear(year));
+      return referencedVertexIds(feature).map((vid) => {
+        const coord = vertices.byId.get(vid)?.coordinate;
+        const round = (x: number | undefined): string => String(Math.round((x ?? Number.NaN) * 100) / 100);
+        return `${String(vid)}@${round(coord?.lon)},${round(coord?.lat)}`;
+      });
+    };
+    const pieceId = String(proposal.newFeature.id);
+    // 元 A を優先して削られた新しい片は、2000 年に B の角 b1 を共有する三角形。
+    const piece2000 = cited(pieceId, 2000);
+    expect(piece2000).toHaveLength(3);
+    expect(piece2000).toContain('b1@-6,6');
+    expect(piece2000.map((x) => x.split('@')[1]).sort()).toEqual(['-6,6', '5,10', '5,8.75']);
+    expect(cited('B', 2000)).toContain('b1@-6,6');
   });
 });

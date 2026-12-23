@@ -351,6 +351,22 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     h.unmount();
   });
 
+  it('印がある状態で右の欄から入り、Escape を 2 回押しても対象が印の地物へ替わらない', () => {
+    const h = mountReparent({
+      markedFeatureIds: [asFeatureId('leaf-b')],
+      openOptionsRequest: { choice: REPARENT_CHOICE.Create, featureId: asFeatureId('leaf-a') },
+    });
+    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
+    // 1 回目: 板を閉じるだけ（対象は右欄の leaf-a のまま）。
+    act(() => fireEvent.keyDown(window, { key: 'Escape' }));
+    expect(screen.queryByTestId('reparent-options-dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
+    // 2 回目: 対象を離す。印の leaf-b へ黙って替わってはいけない。
+    act(() => fireEvent.keyDown(window, { key: 'Escape' }));
+    expect(screen.getByTestId('reparent-target').textContent).toBe('');
+    h.unmount();
+  });
+
   it('その年に存在しない集約地物も行き先の候補に出て、選んで確定すると、その年から存在する（問 2 の段 Q2-11a）', () => {
     const h = mountReparent({ withHollowAggregate: true });
     activateReparent(h.store);

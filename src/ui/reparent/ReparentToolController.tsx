@@ -378,12 +378,24 @@ export function ReparentToolController<S>(
   const markedKey = markedIds === undefined ? '' : stringTupleKey(markedIds);
   const setTargets = reparent.setTargets;
   const targetSourceNow = reparent.targetSource;
+  // 右の欄から入っているあいだに見た印の組み合わせ。対象を離した（Escape・
+  // ［選択を外す］）あと、出所が右欄でなくなったことをきっかけに同じ印を
+  // 対象へ引き継ぎ直すと、対象が印の地物へ黙って替わる。印の組み合わせが
+  // 変わるか、道具を構え直すまでは引き継がない。
+  const markedKeySeenFromPropertyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!isReparentActive) return;
+    if (!isReparentActive) {
+      markedKeySeenFromPropertyRef.current = null;
+      return;
+    }
     // 右の欄から 1 件だけを対象にしている間は、印を対象へ引き継がない（B385）。
     // 印は印として残り、一覧で付け替えても対象は右欄の 1 件のまま。
-    if (targetSourceNow === REPARENT_TARGET_SOURCE.Property) return;
+    if (targetSourceNow === REPARENT_TARGET_SOURCE.Property) {
+      markedKeySeenFromPropertyRef.current = markedKey;
+      return;
+    }
     if (markedIds === undefined) return;
+    if (markedKeySeenFromPropertyRef.current === markedKey) return;
     if (markedIds.length === 0) {
       // **印を全部外したら道具も対象を離す**（司令塔の決定 (6)）。逆ではない ――
       // 道具側の Escape では印を消さない（印は一覧のものだから）。

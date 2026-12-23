@@ -137,11 +137,13 @@ export interface ExistenceAtTime<T> {
    */
   featureExistsInAnyYear?(featureId: FeatureId): boolean;
   /**
-   * 年の移動で、選んでいる頂点を同じ地物のリングの同じ位置の頂点へ選び直すための対応。
-   * 頂点を動かすと新しい番号になるので、動かした年をまたいで年を替えると、同じ角でも
-   * 番号が違い、そのままでは選択が外れる。`fromTime` の持ち主のリングで `vertexId` が
-   * 居る位置に、`toTime` の同じリングで居る頂点の番号を返す。対応が無ければ
+   * 年の移動で、選んでいる頂点が移動先の年に同じ番号で居ないとき、同じ角の
+   * 別の番号へ選び直すための対応。頂点を動かすと新しい番号になるので、動かした
+   * 年をまたいで年を替えると、同じ角でも番号が違い、そのままでは選択が外れる。
+   * 対応は書き置き（旧番号→新番号の記録）で引き、輪の並びの位置では引かない
+   * ―― 削除と追加で並びが変わると、同じ位置には別の頂点が居る。対応が無ければ
    * `undefined`（選択は外れる）。年の移動（{@link revalidateForTimeMove}）だけが読む。
+   * （口の名前は旧来のまま。中身は位置ではなく書き置きの対応である。）
    */
   vertexAtSameRingPosition?(
     ownerFeatureId: FeatureId,
@@ -240,16 +242,20 @@ function pruneVerticesAndTransientForTime<T>(
     } else {
       const kept = new Set<VertexId>();
       for (const vid of next.vertexIds) {
-        // 年の移動では、同じリングの同じ位置の頂点で選び直す（動かした年を
-        // またぐと番号が変わるため）。対応先がその年に存在するときだけ替える。
-        const samePosition =
+        // 移動先の年にも同じ番号が居れば、それを保つ。対応（書き置き）を先に
+        // 見ると、輪の並びが変わった年で選択が別の頂点へ移ってしまう。
+        if (existence.vertexExistsAt(owner, vid, time)) {
+          kept.add(vid);
+          continue;
+        }
+        // 同じ番号が無いときだけ、書き置きの対応で同じ角の別の番号へ選び直す
+        // （動かした年をまたぐと番号が変わるため）。対応が無ければ選択は外れる。
+        const renamed =
           fromTime === undefined
             ? undefined
             : existence.vertexAtSameRingPosition?.(owner, vid, fromTime, time);
-        if (samePosition !== undefined && existence.vertexExistsAt(owner, samePosition, time)) {
-          kept.add(samePosition);
-        } else if (existence.vertexExistsAt(owner, vid, time)) {
-          kept.add(vid);
+        if (renamed !== undefined && existence.vertexExistsAt(owner, renamed, time)) {
+          kept.add(renamed);
         }
       }
       // Rebuild ONLY when a vertex was actually dropped or renamed. An equal-size

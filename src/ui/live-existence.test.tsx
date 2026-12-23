@@ -180,7 +180,7 @@ describe('session store wired with the live existence resolver (App.tsx wiring)'
     expect(store.getState().selection.vertexOwner).toBeNull();
   });
 
-  it('動かした年をまたいで年を替えても、同じリングの同じ位置の頂点で選択を保つ', () => {
+  it('動かした年をまたいで年を替えても、書き置きの対応で同じ角の頂点の選択を保つ', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
     let root = withLeaf(emptyProject(), a, 0);
     // 1000 年に角 va-0 を新しい番号 va-0-moved で動かす（頂点不変化）。
@@ -209,7 +209,7 @@ describe('session store wired with the live existence resolver (App.tsx wiring)'
     store.getState().replaceVertexSelection(a.feature.id, [movedId, a.vertices[1]!.id]);
     expect(store.getState().selection.vertexIds).toEqual(new Set([movedId, a.vertices[1]!.id]));
 
-    // 動かした年より古い年では、同じリングの同じ位置の旧番号で選んだままになる。
+    // 動かした年より古い年では、書き置きの対応で旧番号で選んだままになる。
     store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.Slider);
     expect(store.getState().selection.vertexOwner).toBe(a.feature.id);
     expect(store.getState().selection.vertexIds).toEqual(
@@ -219,5 +219,69 @@ describe('session store wired with the live existence resolver (App.tsx wiring)'
     // 戻れば新しい番号で選んだままになる。
     store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.Slider);
     expect(store.getState().selection.vertexIds).toEqual(new Set([movedId, a.vertices[1]!.id]));
+  });
+});
+
+describe('年の移動で頂点の選択が別の頂点へ移らない（削除＋追加で輪の並びが変わる形）', () => {
+  // 1000 年: 四角 va-0(a)・va-1(b)・va-2(c)・va-3(d)。
+  // 2000 年: b を削除し、辺 c-d に va-m(m) を足す → 輪は a・c・m・d。
+  function rootWithRingChangedAt2000(): { root: DomainRoot; featureId: ReturnType<typeof asFeatureId> } {
+    const a = squareLeaf('f-a', 'va', 0, 0);
+    let root = withLeaf(emptyProject(), a, 1000);
+    const mId = asVertexId('va-m');
+    const ring = createTerritoryRing(asRingId('r-f-a'), [
+      a.vertices[0]!.id,
+      a.vertices[2]!.id,
+      mId,
+      a.vertices[3]!.id,
+    ]);
+    const feature2000 = createLeafFeature(
+      a.feature.id,
+      createBasicAttributes('f-a', 0, 0),
+      color,
+      createShape([ring]),
+    );
+    root = applyEditProposal(
+      root,
+      createEditProposal(a.feature.id, timePointYear(2000), {
+        feature: feature2000,
+        vertices: [createVertex(mId, { lon: 1, lat: 2 })],
+      }),
+      getCalendar('gregorian'),
+    );
+    return { root, featureId: a.feature.id };
+  }
+
+  function storeAt1000(root: DomainRoot) {
+    const ref: { store: StoreApi<SessionStore<DomainRoot>> | null } = { store: null };
+    const store = createSessionStore<DomainRoot>({
+      initialDomain: root,
+      existence: createLiveExistenceResolver(() => ref.store!.getState().domain),
+      initial: {
+        currentTime: timePointYear(1000),
+        mode: EDIT_MODE.Edit,
+        activeTool: TOOL_ID.EditVertex,
+      },
+    });
+    ref.store = store;
+    return store;
+  }
+
+  it('2000 年にもある c を選んだまま年を替えると、選択は m へ移らず c のまま', () => {
+    const { root, featureId } = rootWithRingChangedAt2000();
+    const store = storeAt1000(root);
+    store.getState().replaceVertexSelection(featureId, [asVertexId('va-2')]);
+    store.getState().setCurrentTime(timePointYear(2000), TIME_CHANGE_SOURCE.Slider);
+    expect(store.getState().selection.vertexOwner).toBe(featureId);
+    expect(store.getState().selection.vertexIds).toEqual(new Set([asVertexId('va-2')]));
+  });
+
+  it('2000 年に無い b を選んだまま年を替えると、輪の同じ位置の c へ移らず選択が外れる', () => {
+    const { root, featureId } = rootWithRingChangedAt2000();
+    const store = storeAt1000(root);
+    store.getState().replaceVertexSelection(featureId, [asVertexId('va-1')]);
+    store.getState().setCurrentTime(timePointYear(2000), TIME_CHANGE_SOURCE.Slider);
+    expect(store.getState().selection.vertexIds.size).toBe(0);
+    expect(store.getState().selection.vertexOwner).toBeNull();
   });
 });
