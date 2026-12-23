@@ -36,6 +36,7 @@ import {
   INVARIANT_VIOLATION,
   isMultiPolygonEmpty,
   isOk,
+  isSliverPolygon,
   locatePointInMultiPolygon,
   POINT_LOCATION,
   QUANTIZE_SCALE,
@@ -213,35 +214,9 @@ export function uniteAcrossSeam(pieces: readonly GeoMultiPolygon[], ref: number)
  */
 const ROUNDING_SLIVER_WIDTH = 2 / QUANTIZE_SCALE;
 
-/**
- * 多角形の全部の所が、座標の丸めで説明できる細さか。頂点の緯度で台形に切り、台形ごとの幅（面積 × 2 ÷ 周）を見る。
- * 多角形 1 つの面積と周で見ると、長い細片につながった小さな土地を見落とす。
- */
+/** 多角形の全部の所が、座標の丸めで説明できる細さか（{@link isSliverPolygon}）。 */
 function isRoundingSliver(polygon: readonly GeoRing[]): boolean {
-  const lats = [...new Set(polygon.flatMap((ring) => ring.map((c) => c.lat)))].sort((a, b) => a - b);
-  for (let k = 0; k + 1 < lats.length; k += 1) {
-    const south = lats[k]!;
-    const north = lats[k + 1]!;
-    const sides: { readonly south: number; readonly north: number }[] = [];
-    for (const ring of polygon) {
-      ring.forEach((a, i) => {
-        const b = ring[(i + 1) % ring.length]!;
-        if (Math.min(a.lat, b.lat) > south || Math.max(a.lat, b.lat) < north || a.lat === b.lat) return;
-        const lonAt = (lat: number): number => a.lon + ((b.lon - a.lon) * (lat - a.lat)) / (b.lat - a.lat);
-        sides.push({ south: lonAt(south), north: lonAt(north) });
-      });
-    }
-    sides.sort((x, y) => x.south + x.north - (y.south + y.north));
-    const height = north - south;
-    for (let i = 0; i + 1 < sides.length; i += 2) {
-      const west = sides[i]!;
-      const east = sides[i + 1]!;
-      const widths = Math.abs(east.south - west.south) + Math.abs(east.north - west.north);
-      const around = widths + Math.hypot(height, west.north - west.south) + Math.hypot(height, east.north - east.south);
-      if (widths * height > ROUNDING_SLIVER_WIDTH * around) return false;
-    }
-  }
-  return true;
+  return isSliverPolygon(polygon.map((ring) => ring.map((c) => [c.lon, c.lat] as const)), ROUNDING_SLIVER_WIDTH);
 }
 
 /** 点から多角形の境までの距離（度）。 */
