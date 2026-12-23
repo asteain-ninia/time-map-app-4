@@ -39,7 +39,8 @@ import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
 import { ReparentOptionsDialog, REPARENT_CHOICE } from './ReparentOptionsDialog';
 import { useReparentTool } from './useReparentTool';
-import { affiliationRecordPreview, affiliationRecordPresentation } from './record-preview';
+import { affiliationRecordPresentation } from './record-preview';
+import { affiliationRecordPreview } from './fixtures-record-preview';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -269,7 +270,6 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
           }
           return null;
         }}
-        yearLabel="3000年"
         message={null}
         committing={false}
         reusedDirectDomainName={nameOf}

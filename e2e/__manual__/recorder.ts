@@ -55,6 +55,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { launchApp, worldToClient, type WorldPos } from '../helpers';
+import { scrollTargetIntoView, type ScrollVisibility } from './scroll-target';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -213,8 +214,10 @@ export interface ScenarioContext {
   /**
    * `target` が `within`（巻ける欄）の中に収まって見えるまで、`within` の上でホイールを回す。
    * 既に見えていれば何もしない。見えたら押せるので、続けて `click` する。
+   * visibility は通常 'whole'（全体）。'fit-or-center' は全体が収まらない長い入力欄だけ、
+   * 実際に押す中心が欄に見えれば止める。両指定とも収まる物は全体を出す。
    */
-  scrollUntilVisible(target: Locator, within: Locator, options?: StepOptions): Promise<void>;
+  scrollUntilVisible(target: Locator, within: Locator, options?: StepOptions & { readonly visibility?: ScrollVisibility }): Promise<void>;
   /** 地図の経緯度 → 窓の座標（地図の部品の属性を読むだけ。`e2e/helpers.ts` の `worldToClient`）。 */
   mapPoint(world: WorldPos): Promise<Point>;
   /** ただ待つ（画面の変化を見せる）。 */
@@ -420,25 +423,23 @@ async function resolvePoint(target: Target): Promise<Point> {
 /** ホイールの 1 回ぶん（画素）と、回す間隔。1 回で少しずつ動くのを見せる。 */
 const WHEEL = { deltaPx: 60, gapMs: 120, maxTurns: 60, marginPx: 4 } as const;
 
-async function scrollUntilVisible(page: Page, target: Locator, within: Locator): Promise<void> {
-  for (let turn = 0; ; turn += 1) {
-    const area = await within.boundingBox();
-    const box = await target.boundingBox();
-    if (area === null || box === null) throw new Error('巻く欄か、見せる物が画面に無い');
-    const top = area.y + WHEEL.marginPx;
-    const bottom = area.y + area.height - WHEEL.marginPx;
-    if (box.y >= top && box.y + box.height <= bottom) return;
-    if (turn >= WHEEL.maxTurns) throw new Error(`${String(WHEEL.maxTurns)} 回巻いても、見せる物が欄の中に入らない`);
-    if (turn === 0) {
-      await glideTo(page, { x: area.x + area.width / 2, y: area.y + area.height / 2 }, PACE.moveMs);
+async function scrollUntilVisible(
+  page: Page, target: Locator, within: Locator, visibility: ScrollVisibility = 'whole',
+): Promise<void> {
+  await scrollTargetIntoView({
+    readBoxes: async () => {
+      const area = await within.boundingBox();
+      const box = await target.boundingBox();
+      if (area === null || box === null) throw new Error('巻く欄か、見せる物が画面に無い');
+      return { area, target: box };
+    },
+    move: async point => {
+      await glideTo(page, point, PACE.moveMs);
       await page.waitForTimeout(PACE.hoverMs);
-    }
-    // 下にはみ出していれば下へ、上にはみ出していれば上へ。行き過ぎない分だけ回す。
-    const need = box.y + box.height > bottom ? box.y + box.height - bottom : box.y - top;
-    const delta = Math.sign(need) * Math.min(WHEEL.deltaPx, Math.abs(need) + WHEEL.marginPx);
-    await page.mouse.wheel(0, delta);
-    await page.waitForTimeout(WHEEL.gapMs);
-  }
+    },
+    wheel: delta => page.mouse.wheel(0, delta),
+    pause: () => page.waitForTimeout(WHEEL.gapMs),
+  }, { viewport: VIDEO_SIZE, visibility, ...WHEEL });
 }
 
 async function glideTo(page: Page, to: Point, ms: number): Promise<void> {
@@ -503,7 +504,7 @@ function contextFor(page: Page, log: (op: RecordedOperation['op'], label: string
     },
     scrollUntilVisible: async (target, within, options) => {
       log('scroll', options?.label);
-      await scrollUntilVisible(page, target, within);
+      await scrollUntilVisible(page, target, within, options?.visibility);
     },
     mapPoint: (world) => worldToClient(page, world),
     pause: (ms) => page.waitForTimeout(ms),

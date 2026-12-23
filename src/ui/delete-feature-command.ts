@@ -1,5 +1,6 @@
 // 全部の年の削除（U31）を、根を丸ごと入れ替える 1 つの取り消し単位にする。
 
+import { pruneSelectionRenames } from '../domain/selection/selection-renames';
 import { createStateSwapCommand, defineCommandKind, type Command } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
 import type { DomainId, FeatureId } from '../domain/ids';
@@ -66,7 +67,7 @@ export function createDeleteFeatureCommandForRoot(
   // silently DROPS uiSettings, so a 全錨削除 on a loaded project carrying a persisted
   // palette would lose it — paletteFromRoot then falls back to DEFAULT and the delete's
   // own auto-recolor (and every later one) paints with the wrong palette (Codex F1).
-  const finalState: DomainRoot = { ...root, histories };
+  const finalState: DomainRoot = pruneSelectionRenames({ ...root, histories });
 
   // 全部の年の削除は、対象と連鎖で消えた集約地物を選択から外すため、掃除が返す deleted を使う。
   // 掃除の survived は残った系列の持ち主すべて。命令の通知には makeCommand と同じく、記録が

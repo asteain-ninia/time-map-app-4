@@ -48,6 +48,7 @@ import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { absentAggregates } from '../../domain/hierarchy/existence';
 import { buildForest, directChildIds, walkToRoot } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
+import { defaultDirectDomainName } from '../../domain/promotion/direct-domain';
 
 import {
   DirectDomainNameField,
@@ -56,7 +57,7 @@ import {
 } from './DirectDomainNameField';
 import { ParentTreePicker } from './ParentTreePicker';
 import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
-import { PREVIEW_AGGREGATE_NAME, PREVIEW_DIRECT_DOMAIN_NAME, type RecordPreviewPresentation } from './preview-decision';
+import { PREVIEW_AGGREGATE_NAME, PREVIEW_DIRECT_DOMAIN_NAME, type RecordPreviewPresentation, type ReparentCommitOptions } from './preview-decision';
 
 /** 板が出す 3 択（設計書 §C.6 の親欄の 3 ボタンと 1 対 1）。 */
 export const REPARENT_CHOICE = {
@@ -87,12 +88,8 @@ export interface ReparentOptionsDialogProps {
    * `isLegalNewParent` を呼び出し側が回した結果を渡す（教訓 5.26）。
    */
   readonly eligibility: (featureId: FeatureId) => string | null;
-  /** いま見ている年の表示（呼び出し側の既存の契約）。 */
-  readonly yearLabel: string;
   /** B466: 同じ提案を本番の束ねで試して、前後の記録を比較した文。 */
-  readonly recordPreview?: (decision: ParentDecision, options: {
-    readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence;
-  }) => RecordPreviewPresentation | null;
+  readonly recordPreview?: (decision: ParentDecision, options: ReparentCommitOptions) => RecordPreviewPresentation | null;
   readonly recordPreviewRevision?: unknown;
   /** 断りの理由（前の確定が拒否されていれば）。 */
   readonly message: string | null;
@@ -101,10 +98,7 @@ export interface ReparentOptionsDialogProps {
   /** 確定（決定と、分け残しの名前の上書き）。 */
   readonly onConfirm: (
     decision: ParentDecision,
-    options: {
-      readonly directDomainNameOverride?: string;
-      readonly carryAcrossAbsence?: CarryAcrossAbsence;
-    },
+    options: ReparentCommitOptions,
   ) => void;
   /** 板を閉じる（選んだ地物は保つ）。 */
   readonly onCancel: () => void;
@@ -154,6 +148,7 @@ export interface ReparentOptionsDialogProps {
     ownerId: FeatureId,
     targetIds: readonly FeatureId[],
   ) => string | undefined;
+  readonly reusedDirectDomainNames?: (ownerId: FeatureId, targetIds: readonly FeatureId[]) => ReadonlySet<string>;
   /**
    * その年の候補に居ない地物の名前を記録から引く（B432。予告が空の名前へ落ちないため。
    * ホストが根から作って渡す。板は根を持たない）。
@@ -377,17 +372,30 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   }, [absenceCrossingNotice, carryDestinationKey, cycleLine, movedIds, decisionFeatures]);
 
   const recordPreview = props.recordPreview;
-  // 名前・種別は表示だけに使う。構造（行き先・復活後の扱い・記録/時刻）の
-  // 選択を変えたときだけ試しを作る。直轄領の仮名は新たに名前を付ける区間の識別用。
-  const hasDirectDomain = directDomain !== null;
+  // 上位領域の名前・種別は表示だけに使う。直轄領名の区分は記録の本数にも影響する。
+  // 行き先・復活後の扱い・記録/時刻・名前の区分を変えたときだけ試しを作る。
+  const knownDirectNames = useMemo(() => directDomain === null ? undefined
+    : props.reusedDirectDomainNames?.(directDomain.ownerId, movedIds),
+    [directDomain, movedIds, props.reusedDirectDomainNames, props.recordPreviewRevision]);
+  const typedName = directDomainName.trim();
+  // 空欄・既定名・既存の記録と同じ名前は、直轄領の分割／統合そのものが変わる。
+  // 他の新しい名前だけを同じ仮名で試す。既定名は使い回す名前とは限らない。
+  const exactName = directDomain !== null && typedName !== '' &&
+    (typedName === defaultDirectDomainName(directDomain.ownerName) ||
+      typedName === directDomain.defaultName || knownDirectNames?.has(typedName) === true);
+  const previewName = directDomain === null || typedName === '' ? undefined
+    : exactName ? typedName : PREVIEW_DIRECT_DOMAIN_NAME;
+  const directDomainPreviewKey = directDomain === null ? undefined :
+    JSON.stringify(typedName === '' ? ['blank'] : exactName ? ['exact', typedName] : ['novel']);
   const carryForPreview = absenceCrossingLines.length>0 ? carryAcrossAbsence : undefined;
   const previewRequest = useMemo(() => {
     if(recordPreview===undefined || previewDecisionKey===null || movedIds.length===0 || refusalLine!==null) return null;
     return { decision: JSON.parse(previewDecisionKey) as ParentDecision, options: {
-      ...(hasDirectDomain ? {directDomainNameOverride: PREVIEW_DIRECT_DOMAIN_NAME} : {}),
+      ...(previewName === undefined ? {} : {directDomainNameOverride: previewName}),
+      ...(directDomainPreviewKey === undefined ? {} : {directDomainPreviewKey}),
       ...(carryForPreview===undefined ? {} : {carryAcrossAbsence:carryForPreview}),
     }, recordPreview, revision: props.recordPreviewRevision };
-  }, [recordPreview,previewDecisionKey,movedIds.length,refusalLine,hasDirectDomain,carryForPreview,props.recordPreviewRevision]);
+  }, [recordPreview,previewDecisionKey,movedIds.length,refusalLine,previewName,directDomainPreviewKey,carryForPreview,props.recordPreviewRevision]);
   const [previewResult,setPreviewResult]=useState<{
     request: NonNullable<typeof previewRequest>; presentation: RecordPreviewPresentation | null;
   } | null>(null);
@@ -557,6 +565,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     if (refusalLine !== null) return;
     onConfirm(decision, {
       ...directDomainNameOverrideOf(directDomainName),
+      ...(recordPreview===undefined || directDomainPreviewKey===undefined ? {} : {directDomainPreviewKey}),
       ...(absenceCrossingLines.length > 0 ? { carryAcrossAbsence } : {}),
     });
   }, [
@@ -566,6 +575,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     previewPending,
     onConfirm,
     directDomainName,
+    directDomainPreviewKey,
+    recordPreview,
     refusalLine,
     absenceCrossingLines.length,
     carryAcrossAbsence,

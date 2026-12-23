@@ -162,6 +162,14 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
         e.preventDefault();
         submit();
       }}
+      // **押しっぱなしの Enter では保存しない**（B488）。繰り返しの打鍵は、この欄が開く前から
+      // 押されていた鍵の続きである。形を確定した Enter（面・線・点の追加の Enter、確定のボタンの上の
+      // Enter）を押したままにすると、開いたばかりの名前の欄に焦点が入り、繰り返しの打鍵がそのまま
+      // 送信になって、名前を入れる前に保存されていた。欄・ボタンのどこに焦点があっても同じなので、
+      // 欄ごとでなくここ 1 か所で止める。離して押し直した Enter は今までどおり保存する。
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && e.repeat) e.preventDefault();
+      }}
     >
       <h2 className="add-property-form__title">{ADD_STRINGS.formTitle}</h2>
 

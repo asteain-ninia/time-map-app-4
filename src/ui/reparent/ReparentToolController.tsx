@@ -62,12 +62,11 @@ import { useLiveRevision } from '../shell/useLiveRevision';
 import { TOOL_ID } from '../shell/tools';
 import { useToolKeydown } from '../shell/useToolKeydown';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
-import { formatTimePoint } from '../timeline/time-display';
 
 import { REPARENT_CHOICE, ReparentOptionsDialog, type ReparentChoice } from './ReparentOptionsDialog';
 
 import { REPARENT_STRINGS } from './strings';
-import type { RecordPreviewPresentation } from './preview-decision';
+import type { RecordPreviewPresentation, ReparentCommitOptions } from './preview-decision';
 import {
   REPARENT_FLOW,
   REPARENT_TARGET_SOURCE,
@@ -246,6 +245,7 @@ export interface ReparentToolControllerProps<S> {
   readonly reusedDirectDomainName?:
     | ((ownerId: FeatureId, targetIds: readonly FeatureId[]) => string | undefined)
     | undefined;
+  readonly reusedDirectDomainNames?: ((ownerId: FeatureId, targetIds: readonly FeatureId[]) => ReadonlySet<string>) | undefined;
   /** その年の候補に居ない地物の名前を記録から引く（B432。ホストが根から作って渡す）。 */
   readonly recordedNameOf?: ((featureId: FeatureId) => string | undefined) | undefined;
 }
@@ -491,7 +491,7 @@ export function ReparentToolController<S>(
   const trialForPreview = reparent.previewTrialWith;
   const previewRecordChanges = useCallback((
     decision: ParentDecision,
-    options: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
+    options: ReparentCommitOptions,
   ): RecordPreviewPresentation | null => {
     if (recordPreview === undefined || store.getState().documentLoadActive) {
       discardPreview();
@@ -508,7 +508,7 @@ export function ReparentToolController<S>(
   }, [recordPreview, store, trialForPreview, discardPreview]);
 
   const confirmFromDialog = useCallback(
-    (decision: ParentDecision, options: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence }): void => {
+    (decision: ParentDecision, options: ReparentCommitOptions): void => {
       deferred.run(() => {
         // **断られたら板を閉じない**（反証 2-12）。閉じると、入力した名前も選んだ
         // 行き先も一緒に消えて、理由を読んだあと最初からやり直しになる。
@@ -844,6 +844,7 @@ export function ReparentToolController<S>(
           {...(props.absenceCrossingNotice ? { absenceCrossingNotice: props.absenceCrossingNotice } : {})}
           {...(props.cycleNotice ? { cycleNotice: props.cycleNotice } : {})}
           {...(props.reusedDirectDomainName ? { reusedDirectDomainName: props.reusedDirectDomainName } : {})}
+          {...(props.reusedDirectDomainNames ? { reusedDirectDomainNames: props.reusedDirectDomainNames } : {})}
           {...(props.recordedNameOf ? { recordedNameOf: props.recordedNameOf } : {})}
           features={resolveFeatures()}
           recordedFeatures={resolveRecordedFeatures?.()}
@@ -851,7 +852,6 @@ export function ReparentToolController<S>(
           initialChoice={optionsChoice}
           initialParentId={reparent.newParentId}
           eligibility={eligibility}
-          yearLabel={formatTimePoint(anchorTime())}
           message={reparent.message}
           committing={deferred.busy}
           onConfirm={confirmFromDialog}

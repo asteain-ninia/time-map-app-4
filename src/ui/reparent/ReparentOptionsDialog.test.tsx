@@ -39,6 +39,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 
 import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
+import { PREVIEW_DIRECT_DOMAIN_NAME, type ReparentCommitOptions } from './preview-decision';
 import { REPARENT_STRINGS } from './strings';
 
 /** 集約地物 1 件（子 2 件）＋独立した面 1 件。親候補の木が 2 段になる。 */
@@ -60,7 +61,6 @@ function mount(
       initialChoice={REPARENT_CHOICE.Existing}
       initialParentId={null}
       eligibility={() => null}
-      yearLabel="1200年"
       message={null}
       committing={false}
       onConfirm={onConfirm}
@@ -433,7 +433,6 @@ describe('ReparentOptionsDialog — 親が後の年に居なくなる予告（B1
         features: slice.features,
         plan: { movedIds, dropped: [] },
         initialParentId: p,
-        yearLabel: "1300年",
         parentAbsenceNotice: (id, ids) => parentAbsenceNotice(root.histories, id, '上位の国', at, ids, cal),
       });
       const text = screen.getByTestId('reparent-preview').textContent;
@@ -626,12 +625,10 @@ describe('ReparentOptionsDialog — その年に存在しない上位領域（B1
   const featuresIn = (year: number) =>
     effectiveStateAt(b191Root(), timePointYear(year), getCalendar('gregorian')).features;
   const previewAt = (year: number): string => {
-    const yearLabel = `${String(year)}年`;
     mount({
       features: featuresIn(year),
       plan: { movedIds: [B191_CHILD], dropped: [] },
       initialChoice: REPARENT_CHOICE.None,
-      yearLabel,
     });
     return screen.getByTestId('reparent-preview').textContent ?? '';
   };
@@ -750,21 +747,33 @@ describe('B466: 試しの確定が新しい決定に追い付くまで', () => {
     expect(h.onConfirm.mock.calls[0]?.[0]).toMatchObject({kind:'create',spec:{name:'新領域国',kindLabel:'連邦'}});
   });
 
-  it('Q25: 直轄領の欄を打ったり消したりしても構造の試しは一度',async()=>{
-    const preview=vi.fn(()=>['記録の差分']);
+  it('B466: 名前の区分が変わったときだけ試し直し、通常の打鍵では増やさない',async()=>{
+    const preview=vi.fn<(decision:ParentDecision,options:ReparentCommitOptions)=>readonly string[]>(()=>['記録の差分']);
     const absence=vi.fn(()=>null);
-    const h=mount({initialParentId:asFeatureId('a'),recordPreview:preview,parentAbsenceNotice:absence});
+    const h=mount({initialParentId:asFeatureId('a'),recordPreview:preview,parentAbsenceNotice:absence,
+      reusedDirectDomainNames:()=>new Set(['旧領'])});
     const confirm=screen.getByTestId('reparent-options-confirm');
     await waitFor(()=>expect(confirm).not.toBeDisabled());
     const field=screen.getByTestId('reparent-direct-domain-name');
-    for(const value of ['領','直轄領','国の土地','','最終名']){
+    expect(preview.mock.calls[0]?.[1].directDomainNameOverride).toBeUndefined();
+    for(const [value,count,override] of [
+      ['領',2,PREVIEW_DIRECT_DOMAIN_NAME],
+      ['直轄領',2,PREVIEW_DIRECT_DOMAIN_NAME],
+      ['国の土地',2,PREVIEW_DIRECT_DOMAIN_NAME],
+      ['',3,undefined],
+      ['旧領',4,'旧領'],
+      ['最終',5,PREVIEW_DIRECT_DOMAIN_NAME],
+      ['最終名',5,PREVIEW_DIRECT_DOMAIN_NAME],
+    ] as const){
       fireEvent.change(field,{target:{value}});
       await act(async()=>{await new Promise(resolve=>setTimeout(resolve,220));});
-      expect(preview).toHaveBeenCalledTimes(1);
+      expect(preview).toHaveBeenCalledTimes(count);
+      expect(preview.mock.calls[count-1]?.[1].directDomainNameOverride).toBe(override);
       expect(absence).toHaveBeenCalledTimes(1);
     }
     fireEvent.click(confirm);
-    expect(h.onConfirm.mock.calls[0]?.[1]).toEqual({directDomainNameOverride:'最終名'});
+    expect(h.onConfirm.mock.calls[0]?.[1]).toMatchObject({directDomainNameOverride:'最終名'});
+    expect(h.onConfirm.mock.calls[0]?.[1].directDomainPreviewKey).toBe(preview.mock.calls[4]?.[1].directDomainPreviewKey);
   });
   it('Q25: 試しが投げても確かめられなかったことを示して確定の経路を保つ',async()=>{
     const h=mount({initialParentId:asFeatureId('agg'),recordPreview:()=>{throw new Error('preview');}});

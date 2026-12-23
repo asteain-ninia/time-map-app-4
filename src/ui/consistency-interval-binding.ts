@@ -1,6 +1,7 @@
 // 存続期間の編集（開始・終わり・ここで終わり・錨の削除）の空打ち・組み立てと、ほかの編集と同じ確定の手続き
 // （重なりの検出・解決・共有頂点の座標の食い違いの断り）に通す束ね（B131）。
 
+import { pruneSelectionRenames } from '../domain/selection/selection-renames';
 import {
   PROCESS_STATUS,
   REJECTION_KIND,
@@ -280,7 +281,9 @@ function editIntervalState(
   }
   return {
     ok: true,
-    finalState: { ...root, histories: edited.histories },
+    finalState: intent.op===ANCHOR_INTERVAL_OP.Delete
+      ? pruneSelectionRenames({ ...root, histories: edited.histories })
+      : { ...root, histories: edited.histories },
     touched: [intent.featureId, ...edited.promoted, ...edited.restored.map((r) => r.featureId), ...edited.landRewritten],
     promoted: edited.promoted,
     cascaded: edited.cascaded,

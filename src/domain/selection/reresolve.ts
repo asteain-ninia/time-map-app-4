@@ -138,6 +138,10 @@ export interface ExistenceAtTime<T> {
    * 実装（省略）は「存在する」とみなす ―― 消えたかどうか分からないものを外さない。
    */
   featureExistsInAnyYear?(featureId: FeatureId): boolean;
+  /** 全ての境で1対1の対応を証明できたときだけ返す。undefined は従来の両端の見直しに任せる。 */
+  confirmedCornerForTimeMove?(
+    ownerFeatureId: FeatureId, vertexId: VertexId, fromTime: T, toTime: T,
+  ): VertexId | undefined;
   /**
    * 年の移動で、選んでいる頂点が移動先の年に同じ番号で居ないとき、同じ角の
    * 別の番号へ選び直すための対応。頂点を動かすと新しい番号になるので、動かした
@@ -242,21 +246,41 @@ function pruneVerticesAndTransientForTime<T>(
       next = withoutVertexSet(next);
     } else {
       const kept = new Set<VertexId>();
+      const endpoint = (vid: VertexId): VertexId | undefined => {
+        // 移動先の年にも同じ番号が居れば、それを保つ。輪の位置では選び直さない。
+        if (existence.vertexExistsAt(owner, vid, time)) return vid;
+        const renamed = fromTime === undefined
+          ? undefined
+          : existence.sameCornerVertexId?.(owner, vid, fromTime, time);
+        return renamed !== undefined && existence.vertexExistsAt(owner, renamed, time) ? renamed : undefined;
+      };
+      let proved: Set<VertexId> | undefined;
+      let collision = false;
       for (const vid of next.vertexIds) {
-        // 移動先の年にも同じ番号が居れば、それを保つ。対応（書き置き）を先に
-        // 見ると、輪の並びが変わった年で選択が別の頂点へ移ってしまう。
-        if (existence.vertexExistsAt(owner, vid, time)) {
-          kept.add(vid);
-          continue;
+        const confirmed = fromTime === undefined
+          ? undefined
+          : existence.confirmedCornerForTimeMove?.(owner, vid, fromTime, time);
+        if (confirmed !== undefined && existence.vertexExistsAt(owner, confirmed, time)) {
+          if (kept.has(confirmed)) collision = true;
+          proved ??= new Set();
+          proved.add(confirmed);
+          kept.add(confirmed);
+        } else {
+          const target = endpoint(vid);
+          if (target !== undefined) {
+            if (proved?.has(target)) collision = true;
+            kept.add(target);
+          }
         }
-        // 同じ番号が無いときだけ、書き置きの対応で同じ角の別の番号へ選び直す
-        // （動かした年をまたぐと番号が変わるため）。対応が無ければ選択は外れる。
-        const renamed =
-          fromTime === undefined
-            ? undefined
-            : existence.sameCornerVertexId?.(owner, vid, fromTime, time);
-        if (renamed !== undefined && existence.vertexExistsAt(owner, renamed, time)) {
-          kept.add(renamed);
+      }
+      // 一対一で証明した対応と、証明できず両端で求めた対応を混ぜると、別の角が
+      // 同じ番号に潰れることがある。全体として一対一を確かめられないので、元の
+      // 選択集合を丸ごと両端の規則へ戻す（先に読んだ順によらない）。
+      if (collision) {
+        kept.clear();
+        for (const vid of next.vertexIds) {
+          const target = endpoint(vid);
+          if (target !== undefined) kept.add(target);
         }
       }
       // Rebuild ONLY when a vertex was actually dropped or renamed. An equal-size

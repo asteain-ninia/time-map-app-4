@@ -9,6 +9,8 @@ export const PREVIEW_DIRECT_DOMAIN_NAME = '__B466_PREVIEW_DIRECT_DOMAIN__';
 export interface ReparentCommitOptions {
   readonly directDomainNameOverride?: string;
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
+  /** 直轄領の名前が記録の分割・統合に影響する区分。通常の新しい名前は同じ鍵。 */
+  readonly directDomainPreviewKey?: string;
 }
 
 /** 新設する集約の段と実在する行き先だけ。表示用の名前・種別を含めない。 */
@@ -19,7 +21,7 @@ export function structuralDecision(decision: ParentDecision): ParentDecision {
 }
 
 export function structuralKey(decision: ParentDecision, options: ReparentCommitOptions | undefined): string {
-  return JSON.stringify([structuralDecision(decision),options?.carryAcrossAbsence ?? null]);
+  return JSON.stringify([structuralDecision(decision),options?.carryAcrossAbsence ?? null,options?.directDomainPreviewKey ?? null]);
 }
 
 /** 計算済みの差分の表示。名前入力だけでは本番の試行・色の計算を繰り返さない。 */

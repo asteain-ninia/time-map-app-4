@@ -29,7 +29,6 @@ import {
 import { buildForest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import { createIdGeneratorState, type IdReservation } from '../../domain/id-generator';
-import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import {
   AFFILIATION_STATUS,
   buildAffiliationProposalForTargets,
@@ -50,7 +49,7 @@ import {
 } from '../../domain/editing/apply-affiliation-proposal';
 
 import { REPARENT_STRINGS } from './strings';
-import { structuralKey } from './preview-decision';
+import { structuralKey, type ReparentCommitOptions } from './preview-decision';
 
 import type {
   ResolveFeatures,
@@ -249,14 +248,9 @@ export interface UseReparentToolActions<S> {
    */
   readonly confirmWith: (
     decision: ParentDecision,
-    options?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
+    options?: ReparentCommitOptions,
   ) => boolean;
-  /** 本番の束ねで試した確定結果だけを返す。命令を履歴に入れず、画面の状態も変えない。 */
-  readonly previewWith: (
-    decision: ParentDecision,
-    options?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
-  ) => S | null;
-  readonly previewTrialWith: (decision: ParentDecision, options?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence }) => ReparentPreviewTrial<S> | null;
+  readonly previewTrialWith: (decision: ParentDecision, options?: ReparentCommitOptions) => ReparentPreviewTrial<S> | null;
   readonly discardPreview: () => void;
 }
 
@@ -463,7 +457,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   const prepareProposal = useCallback((
     targets: readonly FeatureId[],
     decision: ParentDecision,
-    commitOptions?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
+    commitOptions?: ReparentCommitOptions,
     mintTime: number = Date.now(),
   ): EditProposal<AffiliationSnapshot> | string => {
       const features = resolveFeatures();
@@ -502,7 +496,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       targets: readonly FeatureId[],
       source: ReparentTargetSource,
       decision: ParentDecision,
-      commitOptions?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
+      commitOptions?: ReparentCommitOptions,
     ): boolean => {
       if (refuseCommit?.() === true || consumedTargets.current === targets) return false;
       // 根・時刻・構造上の決定が変わったら試しを採らない。名前・種別だけが変わった
@@ -562,7 +556,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   const discardPreview = useCallback(() => { previewTrial.current = null; }, []);
   const previewTrialWith = useCallback((
     decision: ParentDecision,
-    commitOptions?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
+    commitOptions?: ReparentCommitOptions,
   ): ReparentPreviewTrial<S> | null => {
     previewTrial.current = null;
     if (targetIds.length === 0) return null;
@@ -585,15 +579,10 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       return null;
     }
   }, [targetIds,prepareProposal,startProcess,readPreviewRoot,anchorTime]);
-  const previewWith = useCallback((
-    decision: ParentDecision,
-    options?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
-  ): S | null => previewTrialWith(decision,options)?.result.state ?? null,[previewTrialWith]);
-
   const confirmWith = useCallback(
     (
       decision: ParentDecision,
-      commitOptions?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
+      commitOptions?: ReparentCommitOptions,
     ): boolean => {
       if (targetIds.length === 0) return false;
       return driveProposal(targetIds, targetSource, decision, commitOptions);
@@ -645,7 +634,6 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     confirm,
     confirmNone,
     confirmWith,
-    previewWith,
     previewTrialWith,
     discardPreview,
   };

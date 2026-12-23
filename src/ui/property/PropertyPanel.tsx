@@ -142,7 +142,7 @@ export interface PropertyPanelProps<S> {
   readonly onDeleteFeature?: (featureId: FeatureId) => void;
   /**
    * **消す前に見せる影響の一覧**（設計書 §A.3 / 増分 7 の中身 6）。押した瞬間に
-   * ホストが `describeDeletionImpact` → `buildDeleteImpactView` で組み立てて返す。
+   * ホストが `forecastDeleteForRoot` → `buildDeleteImpactView` で組み立てて返す。
    * 未配線なら名前だけを出す従来の確認へ落ちる。
    */
   readonly resolveDeleteImpact?: (featureId: FeatureId) => DeleteImpactView;
@@ -853,10 +853,14 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       pendingDiscard.deselectApproval?.onBlocked ?? incoming ??
       pendingDiscard.onApprovalBlocked;
   };
+  // 比べる相手は打ちかけの持ち主（draftOwnerId）に揃える。確認が出ている間に
+  // 選び直すと、いま選んでいる地物と持ち主が食い違う。呼び出し側は持ち主で
+  // 聞いてくるので、いま選んでいる地物と比べると、選び直した先への削除・
+  // 終了・記録作成が確認に答える前に確定してしまう。
   readChangeBlockerRef.current = (featureId) =>
-    dirty && featureId === targetFeatureId && seed.origin !== null ? changeBlocker() : undefined;
+    dirty && featureId === draftOwnerId && seed.origin !== null ? changeBlocker() : undefined;
   askBeforeChangeRef.current = (featureId, proceed, onApprovalBlocked, validateBeforeDiscard, onBlockedByOpenConfirm) => {
-    if (!dirty || featureId !== targetFeatureId || seed.origin === null) return false;
+    if (!dirty || featureId !== draftOwnerId || seed.origin === null) return false;
     const blocked = changeBlocker(onApprovalBlocked, onBlockedByOpenConfirm);
     if (blocked !== undefined) {
       blocked();
@@ -893,7 +897,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   const askBeforeDeselectRef = useRef<(featureId: FeatureId, approval: DeselectApproval) => boolean>(() => false);
   askBeforeDeselectRef.current = (featureId, approval) => {
-    if (!dirty || featureId !== targetFeatureId || seed.origin === null) return false;
+    if (!dirty || featureId !== draftOwnerId || seed.origin === null) return false;
     if (pendingDiscard !== null) {
       (approval.onBlockedByOpenConfirm ?? approval.onBlocked)();
       return true;

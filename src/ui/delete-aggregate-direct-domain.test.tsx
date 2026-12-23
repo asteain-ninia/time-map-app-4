@@ -8,6 +8,7 @@ import { resolveAt } from '../domain/anchor-series';
 import { describeDeletionImpact, deletionStateFromHistories } from '../domain/deletion/index';
 import { FEATURE_KIND, type Feature } from '../domain/feature';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
+import { forecastDeleteForRoot } from './delete-forecast';
 import type { DomainRoot } from './consistency-context';
 import { F, Y, aggOf, calendar, hist, issues, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
 
@@ -80,6 +81,6 @@ describe('集約地物を全部の年から削除すると、その直轄領は�
     const { state } = deletionStateFromHistories(ROOT.histories, calendar);
     const impact = describeDeletionImpact(state, F('C'));
     expect([...impact.promotedChildIds].map(String).sort()).toEqual(['D', 'E']);
-    expect(impact.autoRemovedIds).toEqual([]);
+    expect(forecastDeleteForRoot(ROOT, F('C')).cascade).toEqual({ autoRemovedIds: [], partlyRemoved: [] });
   });
 });

@@ -12,6 +12,10 @@
 // 文言は持たない（`messages.ts` と UI 側の責務）。ここが返すのは **機械可読な数と ID** で、
 // 恒久文書へ数を書き写さない規約（開発ガイド §2.6）と同じ理由で、画面の文もこの結果から
 // 組み立てる。
+//
+// 対象のほかに居なくなる集約地物（連鎖）は、ここでは数えない。確定の結果の記録から `cascade.ts` の
+// `deletionCascadeBetween` が数える（B293。歴史の錨ごとの掃除の結果だけを読むと、確定の後始末で一緒に居なくなる
+// 上位領域を言い落とす）。
 
 import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
 import { buildForest, directChildIds } from '../hierarchy/forest';
@@ -19,7 +23,6 @@ import type { FeatureId, VertexId } from '../ids';
 
 import { judgeDeletion, referencesInAnchor, type DeleteVerdict } from './eligibility';
 import type { DeletionState } from './state';
-import { sweepDeletionState } from './sweep-state';
 
 /**
  * 削除の影響（§A.3 のダイアログに出す材料）。**件数と ID だけ**を持ち、文は持たない。
@@ -47,16 +50,6 @@ export interface DeletionImpact {
    * 下位領域）。全錨を横断して和を取る（教訓 5.21: 1 時点だけ見ない）。
    */
   readonly promotedChildIds: readonly FeatureId[];
-  /**
-   * 対象を消した結果、下位領域を全部失って **自動で消える** 集約地物（FR-35 / FR-41）。
-   * 連鎖剪定を実際に走らせた結果から採る（教訓 5.6: 呼び出し経路ではなく結果状態）。
-   */
-  readonly autoRemovedIds: readonly FeatureId[];
-  /**
-   * 下位領域を失う年からだけ消え、**ほかの年の記録は残る**集約地物（増分 7 の手直し 3 回目 /
-   * 再検証 #3）。旧版はこれも「自動で消える」に数えていた。
-   */
-  readonly partlyRemovedIds: readonly FeatureId[];
   /** 掃除して消せるか（{@link judgeDeletion} の判定をそのまま持つ）。 */
   readonly verdict: DeleteVerdict;
 }
@@ -67,7 +60,6 @@ export interface DeletionImpact {
  * - 錨: 対象自身の系列の開始年（`ownAnchorYears` は呼び出し側が渡す）。
  * - 頂点: 全錨を通して対象が参照している相異なる頂点の数。
  * - 昇格する下位領域: どこかの年で対象を親としている地物の和。
- * - 自動で消える地物: 連鎖剪定を実際に走らせて消えたもののうち、対象自身を除いたもの。
  * - 判定: {@link judgeDeletion} をそのまま持つ（同じサービスを確定前にも使う＝教訓 5.26）。
  */
 export function describeDeletionImpact(
@@ -78,16 +70,9 @@ export function describeDeletionImpact(
   const promoted = new Set<FeatureId>();
   const vertexIds = new Set<VertexId>();
   const otherVertexIds = new Set<VertexId>();
-  const removedSomewhere = new Set<FeatureId>();
-  const survivesSomewhere = new Set<FeatureId>();
   let ownsShape = false;
 
-  const targets = new Set<FeatureId>([targetId]);
-  // 掃除は実行（command.ts）と同じ 1 か所で行う（束があれば束で判定する。教訓 5.26）。
-  // 判定にも同じ結果を渡す（判定の中で掃除し直すと、参照のある地物では 2 回走っていた）。
-  const swept = sweepDeletionState(state, targets);
-  const { perAnchor } = swept;
-  for (const [index, anchor] of state.anchors.entries()) {
+  for (const anchor of state.anchors) {
     const features = anchor.snapshot.features;
     const target = features.find((f) => f.id === targetId);
     if (target !== undefined) {
@@ -102,18 +87,7 @@ export function describeDeletionImpact(
     // 昇格する下位領域は「対象を親としている地物」＝ referencesInAnchor の childRefs。
     // 双方向の列挙を再実装せず、同じ関数を通す（教訓 5.21 / 単一の真実源）。
     for (const id of referencesInAnchor(features, targetId).childRefs) promoted.add(id);
-    // 自動消滅は **実際に掃除して剪定した結果**から採る（教訓 5.6）。対象自身は
-    // 「消える」ではなく「消す」ものなので除く。
-    //
-    // **全部の錨で消えるものだけ**を「自動で消える」と言う（手直し 3 回目 / 再検証 #3）。
-    // 一部の年の錨でだけ消え、ほかの年の錨に残る集約地物は「その年から消える」側に分ける。
-    const anchorSwept = perAnchor[index];
-    if (anchorSwept === undefined) continue;
-    for (const id of anchorSwept.removedIds) if (id !== targetId) removedSomewhere.add(id);
-    for (const f of anchorSwept.features) survivesSomewhere.add(f.id);
   }
-  const autoRemoved = [...removedSomewhere].filter((id) => !survivesSomewhere.has(id));
-  const partlyRemoved = [...removedSomewhere].filter((id) => survivesSomewhere.has(id));
 
   return {
     targetId,
@@ -122,9 +96,8 @@ export function describeDeletionImpact(
     soleVertexCount: [...vertexIds].filter((v) => !otherVertexIds.has(v)).length,
     ownsShape,
     promotedChildIds: [...promoted],
-    autoRemovedIds: autoRemoved,
-    partlyRemovedIds: partlyRemoved,
-    verdict: judgeDeletion(state, targetId, swept),
+    // 掃除は判定が実行（command.ts）と同じ 1 か所で 1 回だけ行う（束があれば束で判定する。教訓 5.26）。
+    verdict: judgeDeletion(state, targetId),
   };
 }
 

@@ -12,7 +12,7 @@ import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt, featuresAt } from './live-lookup';
 import { LONGITUDE_SHIFT_TEXT } from './map/strings';
-import { affiliationRecordPreview, affiliationRecordChanges } from './reparent/record-preview';
+import { affiliationRecordPreview, affiliationRecordChanges } from './reparent/fixtures-record-preview';
 import * as reparentPreview from './reparent/record-preview';
 import { REPARENT_STRINGS } from './reparent/strings';
 import { COMMAND_ID } from './shell/commands';
@@ -175,6 +175,7 @@ it('Q25: 自動配色の追加記録も所属変更の確認に含める',async(
   await app.click('reparent-parent-existing-pick-item-p');
   await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
   const preview=app.text('reparent-preview');
+  const previewLines=Array.from(screen.getByTestId('reparent-preview').querySelectorAll('li'), e=>e.textContent??'');
   expect(app.store.getState().domain).toBe(before);
   await app.click('reparent-options-confirm');
   await waitFor(()=>expect(app.has('reparent-options-dialog')).toBe(false));
@@ -182,7 +183,10 @@ it('Q25: 自動配色の追加記録も所属変更の確認に含める',async(
   const added=after.histories.filter(h=>h.series.entries.some(e=>e.start.year===1200)&&
     !before.histories.find(old=>old.featureId===h.featureId)?.series.entries.some(e=>e.start.year===1200));
   expect(added.map(h=>h.featureId).sort()).toEqual(['a','b','c','d','p']);
-  for(const name of ['甲','乙','丙','丁','親'])expect(preview).toContain(`「${name}」`);
+  for(const name of ['甲','乙','丙','丁','親']){
+    expect(preview).toContain(`「${name}」`);
+    expect(previewLines.filter(line=>line.startsWith('自動配色で、') && line.includes('1200年の記録を直します。')).some(line=>line.includes(`「${name}」`))).toBe(false);
+  }
   expect(checkConsistency(after,CAL).inconsistencies).toEqual([]);
 });
 
@@ -222,6 +226,9 @@ it('Q25: 実Appで入力・未保存の印・読み込みの旗を変えても�
   await waitFor(()=>expect(spy).toHaveBeenCalledTimes(2));
   await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
   const preview=app.text('reparent-preview');
+  const recordLines=Array.from(screen.getByTestId('reparent-preview').querySelectorAll('li'), e=>e.textContent??'').filter(line=>line.includes('1200年の記録を') && line.endsWith('に新しく作ります。'));
+  expect(recordLines.some(line=>line.includes('「新国名」'))).toBe(true);
+  expect(recordLines.join('')).not.toContain('__B466_PREVIEW_AGGREGATE__');
   await app.click('reparent-options-confirm');
   await waitFor(()=>expect(app.has('reparent-options-dialog')).toBe(false));
   const after=app.store.getState().domain;
@@ -276,4 +283,74 @@ describe('地図の経度中心を切り替えても穴を追加・削除でき�
       expect(serialize(app.store.getState().domain)).toEqual(serialize(afterAdd));
     },
   );
+});
+
+describe('B466: 直轄領の記録の本数は名前の扱いに従う', () => {
+  it.each([
+    { label: 'A 空欄・後年改名', rename: true, first: undefined, final: '', missing: '1500年の記録を「新国 直轄領」に新しく作ります。' },
+    { label: 'A 既定名・後年改名', rename: true, first: undefined, final: '旧国 直轄領', missing: '1500年の記録を「新国 直轄領」に新しく作ります。' },
+    { label: 'B 空欄・後年統合', rename: false, first: '', final: '', missing: '1800年の記録を「甲国 直轄領」から取り除きます。' },
+    { label: 'C 同じ利用者名・後年統合', rename: false, first: '直', final: '直', missing: '1800年の記録を「直」から取り除きます。' },
+    { label: '新しい利用者名・後年改名', rename: true, first: undefined, final: '新しい直轄領', missing: undefined },
+  ])('$label', async ({rename, first, final, missing}) => {
+    const a = leafTile('a', 0, 0, 10, 10);
+    const c = leafTile('c', 10, 0, 10, 10, undefined, [a]);
+    const d = leafTile('d', 20, 0, 10, 10, undefined, [c]);
+    const named = (f: typeof a.feature, name: string) => withName(withColor(f, {...f.color,autoColorEnabled:false}),name);
+    const app = await mount({...buildEmptyProject(), histories:[
+      history('a', [{year:1000,features:[named(a.feature,rename?'旧国':'甲国')],vertices:a.vertices},
+        ...(rename?[{year:1500,features:[named(a.feature,'新国')],vertices:a.vertices}]:[])]),
+      history('c', [{year:1000,features:[named(c.feature,'丙国')],vertices:c.vertices}]),
+      history('d', [{year:1000,features:[named(d.feature,'丁国')],vertices:d.vertices}]),
+    ]});
+    await startEditing(app,first===undefined?1200:1800);
+    async function open(x:number) {
+      if(!app.has('reparent-input-layer')) await app.click('tool-edit.reparent');
+      await app.tap('reparent-input-layer',x,5);
+      await app.click('reparent-confirm');
+      await app.click('reparent-parent-existing-pick-item-a');
+      await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+    }
+    async function setName(value:string) {
+      act(()=>fireEvent.change(screen.getByTestId('reparent-direct-domain-name'),{target:{value}}));
+      await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+    }
+    async function confirm() {
+      await app.click('reparent-options-confirm');
+      await waitFor(()=>expect(app.has('reparent-options-dialog'),app.text('reparent-options-message')).toBe(false));
+    }
+    if(first!==undefined){
+      await open(15);
+      await setName(first);
+      await confirm();
+      await app.moveTo(1200);
+    }
+    const before=app.store.getState().domain;
+    const spy=vi.spyOn(reparentPreview,'affiliationRecordPresentation');
+    await open(first===undefined?15:25);
+    if(missing===undefined){
+      await setName('新');
+      const count=spy.mock.calls.length;
+      for(const value of ['新しい','新しい直轄','新しい直轄領']){
+        await setName(value);
+        await act(async()=>{await new Promise(resolve=>setTimeout(resolve,220));});
+        expect(spy).toHaveBeenCalledTimes(count);
+      }
+    } else if(final!=='') await setName(final);
+    const preview=app.text('reparent-preview');
+    expect(app.store.getState().domain).toBe(before);
+    await confirm();
+    const after=app.store.getState().domain;
+    expect(checkConsistency(after,CAL).inconsistencies).toEqual([]);
+    const actual=affiliationRecordPreview(before,after,CAL);
+    expect(actual).not.toBeNull();
+    if(missing!==undefined){
+      expect(actual).toContain(missing);
+      expect(preview).toContain(missing);
+    } else {
+      expect(preview).not.toContain('「新国 直轄領」');
+      expect(preview).toContain('「新しい直轄領」');
+    }
+    for(const line of actual??[])expect(preview).toContain(line);
+  });
 });

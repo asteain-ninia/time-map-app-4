@@ -884,6 +884,9 @@ function existenceAtTime(
     ...(existence.featureExistsInAnyYear === undefined
       ? {}
       : { featureExistsInAnyYear: existence.featureExistsInAnyYear }),
+    ...(existence.confirmedCornerForTimeMove === undefined
+      ? {}
+      : { confirmedCornerForTimeMove: existence.confirmedCornerForTimeMove }),
     ...(existence.sameCornerVertexId === undefined
       ? {}
       : { sameCornerVertexId: existence.sameCornerVertexId }),

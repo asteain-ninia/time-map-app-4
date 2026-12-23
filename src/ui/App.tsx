@@ -95,7 +95,7 @@ import type { ZoomRange } from '../render/camera';
 import type { ScreenToWorld } from './shell/tool-ports';
 import type { AddHostPorts } from './add/host-ports';
 import { AddDraftStore } from './add/add-draft-store';
-import { ADD_STRINGS } from './add/strings';
+import { ADD_STRINGS, type SaveNavigationKind } from './add/strings';
 import { ToolOptionBar } from './shell/ToolOptionBar';
 import type { Camera as RenderCameraInput, Viewport } from '../render';
 import {
@@ -213,7 +213,7 @@ import { HandleCapNotice } from './map/HandleCapNotice';
 import './map/grid-toggle.css';
 import { buildForest, leafDescendantIds } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
-import { deletionStateFromHistories, describeDeletionImpact } from '../domain/deletion/index';
+import { forecastDeleteForRoot } from './delete-forecast';
 import { reportVertexCarryForward } from '../domain/editing/apply-proposal';
 import { toYearPoint } from '../domain/time/time-point';
 import {
@@ -289,7 +289,7 @@ import { useAppE2eHarness } from './e2e/useAppE2eHarness';
 import { useToolDrawSinks } from './map/useToolDrawSinks';
 import { useDetailPanels } from './property/useDetailPanels';
 import { useToolPreviewNotices } from './useToolPreviewNotices';
-import { type ConflictPending, useConflictHandlers } from './useConflictHandlers';
+import { captureCurrentFor, type ConflictPending, editConflictPending, useConflictHandlers } from './useConflictHandlers';
 import { projectedHeldDrawingLoss, useToolHost } from './useToolHost';
 import {
   useAnchorIntervalDispatch,
@@ -897,6 +897,10 @@ export function App(): JSX.Element {
     },
     [statusMessageStore],
   );
+  const onAddPendingNavigationLost = useCallback((kind: SaveNavigationKind) => {
+    // 地物の追加の結果の後ろへ続け、保存自体は成功したという文も残す。
+    statusMessageStore.noticeAfter(ADD_STRINGS.saveNavigationNotApplied(kind));
+  }, [statusMessageStore]);
   // 道具が掴んでいた面がいまの年に居なくなり、手放したことを言う（B112）。移動の知らせに上書き
   // されないよう、印を外したときと同じく移動の知らせの後ろへ続ける文としても控える。
   const onToolTargetGone = useCallback(
@@ -1703,23 +1707,16 @@ export function App(): JSX.Element {
     // 動いた頂点は新しい番号になる（頂点不変化）ので、選んでいる頂点も
     // 付け替えて選択を保つ（直接の確定と同じ）。
     const vertexRenames = vertexRenamesOfSnapshot(proposal.snapshot);
-    setConflictState({
+    setConflictState(editConflictPending({
       pending,
       applyResolutions,
-      pausedTool: false,
+      // 追加の道具と同じ照合の口を渡す。これが無いと断られた選び方を
+      // 覚える案内（まだ試していない選び方）が移動の場面で出ない（B468）。
+      captureCurrent: captureCurrentFor(store),
       anchorTime: proposal.anchorTime,
-      // 確定したら共有解除の吸着の抑えも付け替える（直接の確定と同じ）。
-      ...(proposal.snapshot.movedVertexRenames !== undefined
-        ? { movedVertexRenames: proposal.snapshot.movedVertexRenames }
-        : {}),
-      ...(fid !== undefined
-        ? {
-            preference: {
-              featureId: fid,
-              ...(vertexRenames !== undefined ? { vertexRenames } : {}),
-            },
-          }
-        : {}),
+      featureId: fid,
+      vertexRenames,
+      movedVertexRenames: proposal.snapshot.movedVertexRenames,
       resolvedNote: (after) =>
         editCommitNote(
           aggregateMove === undefined
@@ -1732,7 +1729,7 @@ export function App(): JSX.Element {
               ),
           carried,
         ),
-    });
+    }));
   };
 
   useUndoRedoCommands({
@@ -2249,6 +2246,7 @@ export function App(): JSX.Element {
     reparentAbsenceCrossingNoticeOf,
     reparentCycleNoticeOf,
     reusedDirectDomainNameOf,
+    reusedDirectDomainNamesOf,
     recordedNameOf,
   } = useToolPreviewNotices(store, calendar);
 
@@ -2347,21 +2345,14 @@ export function App(): JSX.Element {
 
   /**
    * 「全部の年から消す」の前に見せる影響の一覧（設計書 §A.3 / 増分 7 の中身 6）。
-   * 全錨を平らにしてドメインの説明器へ渡し、返ってきた件数と ID を文にする。
+   * 確定と同じ命令の結果から数えた件数と ID（`forecastDeleteForRoot`）を文にする。
    * **押した瞬間に 1 度だけ**呼ばれる（全錨の走査なので、画面に居るあいだ回さない）。
    */
   const resolveDeleteImpactFor = useCallback(
     (featureId: FeatureId): DeleteImpactView => {
       const s = store.getState();
-      // 実行（createDeleteFeatureCommandForRoot）と同じ「時刻ごとの全系列の束」の見方で数える
-      // （教訓 5.26）。錨 1 枚だけで数えると、子が自分の系列を持つ集約地物を
-      // 「自動で消える」と誤って予告する。
-      const { state: deletionState } = deletionStateFromHistories(s.domain.histories, calendar);
-      const ownYears = (s.domain.histories.find((h) => h.featureId === featureId)?.series.entries ??
-        []).map((e) => e.start.year);
-      const impact = describeDeletionImpact(deletionState, featureId, ownYears);
       return buildDeleteImpactView({
-        impact,
+        ...forecastDeleteForRoot(s.domain, featureId),
         targetName: featureNameOf(featureId) ?? idToString(featureId),
         nameOf: (id) => {
           const feature = featureByIdAt(s.domain, s.currentTime, id);
@@ -2369,7 +2360,7 @@ export function App(): JSX.Element {
         },
       });
     },
-    [store, featureNameOf, recordedNameOf, calendar],
+    [store, featureNameOf, recordedNameOf],
   );
   // 上の漏斗から呼べるようにする（宣言の順を入れ替えずに済ませる）。
   resolveDeleteImpactRef.current = resolveDeleteImpactFor;
@@ -3242,6 +3233,7 @@ export function App(): JSX.Element {
               optionBar={optionBarStore}
               addDraft={addDraftStore}
               onCommitted={onAddCommitted}
+              onPendingNavigationLost={onAddPendingNavigationLost}
               onConflicts={onAddConflicts}
               onDrawingChange={setAddDrawing}
               onToolPointUndoChange={onToolPointUndoChange}
@@ -3343,6 +3335,7 @@ export function App(): JSX.Element {
               absenceCrossingNotice={reparentAbsenceCrossingNoticeOf}
               cycleNotice={reparentCycleNoticeOf}
               reusedDirectDomainName={reusedDirectDomainNameOf}
+              reusedDirectDomainNames={reusedDirectDomainNamesOf}
               recordedNameOf={recordedNameOf}
             />
             {/* U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) controller,

@@ -66,7 +66,7 @@ import { createTerminalShapeCache, extractTerminalShape, extractTerminalShapes, 
 import { detectTerminalOverlaps, type OverlapPair, type TerminalShape } from '../spatial/overlap';
 import type { GeoMultiPolygon } from '../geometry/types';
 import { validateSeries } from '../anchor-series';
-import { validateRingHierarchy } from '../ring-hierarchy';
+import { validateRingHierarchy, type RingViolation } from '../ring-hierarchy';
 import type { FeatureId, VertexId } from '../ids';
 import { idToString, stringTupleKey } from '../ids';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
@@ -177,6 +177,10 @@ export interface Inconsistency {
   readonly timeRange?: { readonly start: TimePoint; readonly end: TimePoint | null };
   /** Machine-readable sub-cause detail (free code per kind). */
   readonly detail?: string;
+  /** 説明文の並びに依らず、修復を当てる前に同じ欠けを確認する材料（B444）。 */
+  readonly missingVertexIds?: readonly VertexId[];
+  /** 先頭の説明だけでなく、実際の輪と違反の組を持つ（B444）。 */
+  readonly ringViolations?: readonly RingViolation[];
 }
 
 export interface ConsistencyReport {
@@ -229,6 +233,7 @@ function detectMissingVertices(scopes: readonly SnapshotScope[], atTime: TimePoi
           featureNames: namesOf(scope.features, [feature.id]),
           atTime,
           detail: `missing:${missing.map(idToString).join(',')}`,
+          missingVertexIds: missing,
         });
       }
     }
@@ -413,11 +418,20 @@ export function neverExistingRecords(
 ): NeverExistingRecord[] {
   const index = existenceIndexOf(histories, calendar);
   const out: NeverExistingRecord[] = [];
+  // 保存前の呼び出しは全系列の id を渡す。孤立した先の系列が退くと本物の親が
+  // 残る形では、まだ索引に無い親をもとに直轄領の不存在を言わない（B445）。
+  let recoveringOwners: ReadonlySet<FeatureId> | undefined;
   for (const [featureId, spans] of index.spansOf) {
     const isAggregate = spans.some((s) => s.kind === FEATURE_KIND.Aggregate);
     const parentId = spans.find((s) => s.directDomainOf !== undefined)?.directDomainOf;
     if (!isAggregate && parentId === undefined) continue;
     if (spans.some((s) => s.directDomainOf !== undefined && !everPresent.has(s.directDomainOf))) continue;
+    if (spans.some(s => {
+      const parent = s.directDomainOf;
+      if (parent === undefined || index.spansOf.has(parent)) return false;
+      recoveringOwners ??= parentReferenceIds(histories, firstOwnerHistories(histories), new Set<FeatureId>());
+      return recoveringOwners.has(parent);
+    })) continue;
     if (existenceIntervals(index, featureId).length > 0) continue;
     out.push(
       isAggregate || parentId === undefined
@@ -475,6 +489,7 @@ interface RingHierarchyFinding {
   readonly featureId: FeatureId;
   /** 最初の違反の種別。違反があれば必ず入るが、防御的に undefined も許す。 */
   readonly detail: string | undefined;
+  readonly violations: readonly RingViolation[];
 }
 
 /** 末端地物 1 つの環階層の検査。壊れていなければ null。 */
@@ -484,7 +499,7 @@ function ringHierarchyFindingOf(feature: LeafFeature, vertices: VertexStore): Ri
   // The first violation kind is the machine sub-cause (e.g. dangling-parent,
   // hole-not-contained); every violation rides on the single inconsistency so
   // the repair acts on the whole leaf rather than per-ring.
-  return { featureId: feature.id, detail: result.violations[0]?.kind };
+  return { featureId: feature.id, detail: result.violations[0]?.kind, violations: result.violations };
 }
 
 function findRingHierarchyViolations(
@@ -512,6 +527,7 @@ function ringHierarchyInconsistenciesFrom(
     featureNames: namesOf(features, [f.featureId]),
     atTime,
     ...(f.detail !== undefined ? { detail: f.detail } : {}),
+    ringViolations: f.violations,
   }));
 }
 
@@ -1156,6 +1172,26 @@ function checkTimeSlice(
   ];
 }
 
+/** B445: 先の系列が孤立していれば、孤立の修復はそちらだけを除き本物の持ち主の系列を残す。
+ * B361 の年の断面・生きている記録の判定は変えず、親が全く居ないという診断だけ本物を数える。
+ * 通常の重複で後ろの系列にしか居ない別の地物は従来どおり数えない。 */
+function parentReferenceIds(
+  histories: readonly FeatureHistory[], first: readonly FeatureHistory[], recordedIds: ReadonlySet<FeatureId>,
+): ReadonlySet<FeatureId> {
+  if (first.length === histories.length) return recordedIds;
+  const orphanOwners = new Set(first.filter(isOrphanHistory).map(h => h.featureId));
+  if (orphanOwners.size === 0) return recordedIds;
+  const present = new Set(recordedIds);
+  for (const h of histories) {
+    if (!orphanOwners.has(h.featureId) || isOrphanHistory(h)) continue;
+    // 写しを抱えた本物の系列には、先を取り除いて初めて現れる所属・循環などもあり得る。
+    // その場合は B361 の修復の収束を優先し、置き場が揃うまで診断を省かない。
+    if (guestIdsOf(h).length === 0) present.add(h.featureId);
+    orphanOwners.delete(h.featureId);
+  }
+  return present;
+}
+
 /**
  * 階層（ツリー）と形の役割の検査だけを、読み込みの検査と**同じ時刻の切り方**（`distinctAnchorTimes`）・
  * **同じ断面**（その年に存在する地物。{@link slicesAt}）・**同じ判定**（`detectTreeTopology`・
@@ -1172,8 +1208,10 @@ export function checkHierarchyOverTime(
   const out: Inconsistency[] = [];
   // 「どの年にも居ないか」も断面と同じく先の系列だけで読む（B361）。2本目にだけ
   // 居る上位領域を指す記録は、2本目を落とす修復の後で初めて行になる形にせず、
-  // 最初から行にする（修復で新しい行が増えると、修復の流れが止まる）。
-  const everPresent = featureIdsInAnyAnchor(firstOwnerHistories(histories));
+  // 最初から行にする（修復で新しい行が増えると、修復の流れが止まる）。ただし先が孤立した系列なら
+  // その修復で本物が残る（B445）。
+  const first = firstOwnerHistories(histories);
+  const everPresent = parentReferenceIds(histories, first, featureIdsInAnyAnchor(first));
   for (const atTime of atTimes ?? distinctAnchorTimes(histories, calendar)) {
     const slices = slicesAt(histories, atTime, calendar);
     out.push(...detectTreeTopology(slices, atTime, everPresent));
@@ -1332,9 +1370,12 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
   inconsistencies.push(...detectForbiddenSharedVertices(project.histories, calendar));
 
   // どの年にも存在しない記録（年を持たない 1 行）。置き場の行の後に並べる（修復のダイアログは置き場の行を先に当てる）。
-  // 「どの年にも居ないか」は断面と同じく先の系列だけで読む（B361。上の checkHierarchyOverTime と同じ理由）。
-  const everPresent = featureIdsInAnyAnchor(firstOwnerHistories(project.histories));
-  inconsistencies.push(...detectNeverExisting(project.histories, calendar, everPresent));
+  // 「どの年にも居ないか」は断面と同じく先の系列だけで読む（B361）。親の参照だけは
+  // 孤立した系列の修復で残る本物を数える（B445、上の checkHierarchyOverTime と同じ）。
+  const first = firstOwnerHistories(project.histories);
+  const recordedIds = featureIdsInAnyAnchor(first);
+  const everPresent = parentReferenceIds(project.histories, first, recordedIds);
+  inconsistencies.push(...detectNeverExisting(project.histories, calendar, recordedIds));
 
   // (a)(b)(c)(d)(e)(g): per distinct anchor time-slice over the combined state.
   // 覚え書きはこの呼び出しの中だけで生き、掃引が終われば捨てられる (呼び出しをまたいだ

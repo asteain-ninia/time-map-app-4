@@ -15,7 +15,7 @@ import type { DomainProject,FeatureHistory } from '../../domain/persistence/seri
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear,timePointYearMonthDay } from '../../domain/time/time-point';
 import { buildEmptyProject } from '../file-ops/save-context';
-import { affiliationRecordChanges, affiliationRecordPreview } from './record-preview';
+import { affiliationRecordChanges, affiliationRecordPreview } from './fixtures-record-preview';
 import { REPARENT_STRINGS } from './strings';
 
 const calendar=getCalendar('gregorian');

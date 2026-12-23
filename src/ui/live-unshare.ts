@@ -46,6 +46,7 @@
 //   threaded into `unshareReference` so a fresh id can never collide with an id effective
 //   at another time / a loaded id.
 
+import { pruneSelectionRenames } from '../domain/selection/selection-renames';
 import {
   FEATURE_KIND,
   withLeafShape,
@@ -374,7 +375,7 @@ export function runUnshare(intent: UnshareIntent, ports: UnsharePorts): CommandR
 
   // B465: 共有解除そのものは形の書き置きに加えず、その持ち主の選択用の
   // 対応だけを同じ履歴単位に記録する。保存・取り消しも形と一緒に扱う。
-  finalState = {
+  finalState = pruneSelectionRenames({
     ...finalState,
     selectionRenames: [
       ...(finalState.selectionRenames ?? []),
@@ -382,7 +383,7 @@ export function runUnshare(intent: UnshareIntent, ports: UnsharePorts): CommandR
         ownerFeatureId: intent.ownerFeatureId!, at: time, from, to: detached,
       })),
     ],
-  };
+  });
   const { command, result } = buildUnshareCommand(baseline, finalState, plan);
   ports.onIdStateAdvanced?.(plan.nextIdState);
 
