@@ -15,6 +15,8 @@ import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import {
   PROCESS_STATUS,
   createEditProposal,
+  CONFLICT_KIND,
+  conflictIdFor,
   type Conflict,
   type EditProposal,
   type ProcessResult,
@@ -474,12 +476,14 @@ describe('板の 2 行をまとめて当てる: 残す側の面が別の行で�
       shaped('A', [[[5, 0], [6, -2], [crossing, 0]], [[crossing, 0], [10, 0], [10, 5]]]),
       shaped('B', [[[6, -2], [10, 5], [10, 10], [0, 10], [5, 0]]]),
     ]);
-    const conflict = {
-      id: 'A__B',
-      a: { featureId: asFeatureId('A') },
-      b: { featureId: asFeatureId('B') },
-      time: [{ from: T, until: null }],
-    } as unknown as Conflict;
+    const conflict: Conflict = {
+      id: conflictIdFor(asFeatureId('A'), asFeatureId('B')),
+      kind: CONFLICT_KIND.TerminalOverlap,
+      a: { featureId: asFeatureId('A'), displayName: 'Aの名' },
+      b: { featureId: asFeatureId('B'), displayName: 'Bの名' },
+      time: { kind: 'point', at: T },
+      overlap: [],
+    };
     const resolution = { conflictId: conflict.id, adjustFeatureId: asFeatureId('B'), priorityFeatureId: asFeatureId('A') };
     expect(applyResolutionAt(access(root), T)(root, conflict, resolution)).toBeUndefined();
   });
