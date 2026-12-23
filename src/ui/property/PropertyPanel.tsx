@@ -583,6 +583,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const [pendingDiscard, setPendingDiscard] = useState<DraftOrigin | null>(null);
   // ［元の場所へ戻る］と答えた戻り先。戻った最初の描画で、入力をいまの確定値の上へ移す。
   const [resuming, setResuming] = useState<DraftOrigin | null>(null);
+  // 道具の「描きかけを捨てますか」が先（所有者の決まり）。開いている間は、上の確認を画面に出さずに待つ。
+  const draftConfirmOpen = useStore(store, (s) => s.draftConfirmOpen);
+  const [waitingForTool, setWaitingForTool] = useState(false);
   /**
    * **自分が保存した直後の値**（教訓 5.53 の例外はこれ 1 つだけ）。保存が成功すると
    * 錨が 1 本増えて編集対象（地物×錨×年）が変わるので、素の「種と違う」判定では
@@ -658,6 +661,20 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       setDraft(baseline);
       setAutoColorWentManual(false); // 増分 8E の再手直し: 覚えも下書きと一緒に作り直す
       setSavedValues(null);
+    }
+  }
+
+  const waitsForTool = pendingDiscard !== null && draftConfirmOpen;
+  if (waitsForTool !== waitingForTool) {
+    setWaitingForTool(waitsForTool);
+    // 道具の答えで選択と年が入力していた所へ戻っていれば、もう聞かない。［元の場所へ戻る］と同じく入力を残す。
+    // 記録を変える操作・選択を外す操作の途中で止めた確認は、場所が動いていなくても聞く。
+    if (!discardedForLock && !draftConfirmOpen && pendingDiscard !== null &&
+        pendingDiscard.then === undefined && pendingDiscard.deselectApproval === undefined &&
+        pendingDiscard.featureId === targetFeatureId &&
+        compareNormalizedTime(pendingDiscard.time, currentTime, calendar) === 0) {
+      setPendingDiscard(null);
+      setResuming(pendingDiscard);
     }
   }
 
@@ -892,7 +909,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 打ちかけは失われうる）。答えの手は毎描画で最新を指す。
   const draftConfirmAnswers = useRef({ keep: returnToDraftOrigin, drop: discardDraft });
   draftConfirmAnswers.current = { keep: returnToDraftOrigin, drop: discardDraft };
-  const draftConfirmMessage = pendingDiscard === null ? null : PROPERTY_STRINGS.draftDiscardBody(
+  const draftConfirmMessage = pendingDiscard === null || draftConfirmOpen ? null : PROPERTY_STRINGS.draftDiscardBody(
     PROPERTY_STRINGS.draftOrigin(pendingDiscard.featureName, formatTimePoint(pendingDiscard.time)),
   );
   useLayoutEffect(() => {

@@ -48,12 +48,13 @@ import {
 import { createVertex, createVertexStore, type VertexStore } from '../../domain/vertex';
 import { timePointYearMonthDay } from '../../domain/time/time-point';
 
-import { createSessionStore, type SessionStore } from '../state/store';
+import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';
 import { AddDraftForm } from '../add/AddPropertyForm';
 import { AddDraftStore } from '../add/add-draft-store';
 import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
 import { EDIT_MODE } from '../state/session';
+import { KNIFE_FLOW } from './useKnifeTool';
 import { TOOL_ID } from '../shell/tools';
 
 import {
@@ -670,6 +671,59 @@ describe('KnifeToolController — 断りと対象欄はオプションバーが�
     expect(screen.getByTestId('knife-cancel')).toBeInTheDocument();
     // 断りの本文は帯の「次の一手」に出る。
     expect(h.optionBar.get().nextStep).toContain('受け付けられません');
+    h.unmount();
+  });
+
+  it('断られた後も描きかけとして数える: 道具を替える前に聞き、Esc で線の引き直しへ戻ると点も名前も残る', () => {
+    const h = mountKnife(rejectedResult);
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(5, -5);
+    clickInput(5, 15);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新しい片' } });
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    expect(screen.getByTestId('knife-rejected')).toBeInTheDocument();
+
+    act(() => h.store.getState().setActiveTool(TOOL_ID.EditSelect));
+    expect(screen.getByTestId('knife-draft-discard-confirm')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('knife-draft-discard-no'));
+    expect(h.store.getState().activeTool).toBe(TOOL_ID.EditKnife);
+    expect(screen.getByTestId('knife-rejected')).toBeInTheDocument();
+
+    act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    expect(screen.queryByTestId('knife-rejected')).toBeNull();
+    expect(screen.queryByTestId('knife-draft-discard-confirm')).toBeNull();
+    expect(screen.getByTestId('knife-tool')).toHaveAttribute('data-flow', KNIFE_FLOW.DrawingCut);
+    expect(screen.getByTestId('knife-point-count')).toHaveTextContent('2');
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    expect(screen.getByTestId('add-name')).toHaveValue('新しい片');
+    h.unmount();
+  });
+
+  it('断られた後に年を動かすと聞き、［捨てる］なら対象を掴んだまま空の線へ戻る', () => {
+    const h = mountKnife(rejectedResult);
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(5, -5);
+    clickInput(5, 15);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '捨てる片' } });
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    act(() => h.store.getState().setCurrentTime(timePointYearMonthDay(1200, 1, 1), TIME_CHANGE_SOURCE.NumericJump));
+    fireEvent.click(screen.getByTestId('knife-draft-discard-yes'));
+    expect(h.store.getState().currentTime).toEqual(timePointYearMonthDay(1200, 1, 1));
+    expect(screen.getByTestId('knife-tool')).toHaveAttribute('data-flow', KNIFE_FLOW.DrawingCut);
+    expect(screen.getByTestId('knife-point-count')).toHaveTextContent('0');
+    // 捨てた名前は、引き直した線の欄へ出てこない。
+    clickInput(5, -5);
+    clickInput(5, 15);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    expect(screen.getByTestId('add-name')).toHaveValue('');
     h.unmount();
   });
 
