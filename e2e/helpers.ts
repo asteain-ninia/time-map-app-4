@@ -1682,8 +1682,8 @@ export async function readControlMetricsAllDisabled(page: Page): Promise<Control
   }
 }
 
-/** 揃えた高さ（設計変数 24 / 28 / 32）と、道具のレール（32）・地図のズーム（40）。 */
-const ALLOWED_CONTROL_HEIGHTS = [24, 28, 32, 40];
+/** 揃えた高さ（設計変数 24 / 28 / 32）と、道具のレール（36。B56 で 32 から戻した）・地図のズーム（40）。 */
+const ALLOWED_CONTROL_HEIGHTS = [24, 28, 32, 36, 40];
 
 /**
  * 揃えた高さに乗らないボタン（細い行の中で行の高さに従うもの、中身で高さが決まる選択肢）と、その下限。名指しに絞る（教訓 5.83）。

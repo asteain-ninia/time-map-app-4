@@ -2312,11 +2312,10 @@ test.describe('手直し 3 回目 (2) — ［続ける］の後も板の中も�
 });
 
 test.describe('手直し 3 回目 (3)(4) — 素性入力の局面は、聞き方も文も道具で揃う', () => {
-  test('穴あけも素性入力中の持ち替え・鍵では聞かない（ナイフと同じ）', async () => {
-    // **旧版の壊れ方**: 穴あけの `hasCommittableDraft` が `region.length >= 3` で、
-    // `region` は素性を入力している局面でも確定済みの形として生きている。だから
-    // **穴あけだけ**素性入力中の持ち替え・鍵で板が出た（ナイフは出ない）。設計書 §D.4.1 の
-    // 「聞くのは点を打っている最中だけ」と、配下 README の B-3 に合わせる。
+  test('穴あけも素性入力中の持ち替えで聞く（ナイフと同じ。B406）', async () => {
+    // B406 の裁定: 形を確定して名前を打っている局面で道具を持ち替えると、名前が空でも
+    // 確定した形を失うので捨てる前に聞く。［続ける］では形も入力も残り、［捨てる］で
+    // 初めて持ち替わる。分ける・穴あけの両方で同じ。
     const { app, page } = await launchApp();
     try {
       const { cx, cy } = await commitOneFace(page);
@@ -2338,13 +2337,24 @@ test.describe('手直し 3 回目 (3)(4) — 素性入力の局面は、聞き�
         }
         await expect(page.getByTestId('add-name')).toBeVisible();
 
-        // 素性を入力している局面での持ち替え ―― **聞かずに畳む**（アプリ自身の再武装が
-        // 確認待ちで止まらないようにするための限定。両方の道具で同じ）。
+        // 素性を入力している局面での持ち替え ―― **捨てる前に聞く**（B406。両方の道具で同じ）。
+        const prefix = DISCARD_PREFIX[tool]!;
         await page.getByTestId('tool-edit.select').click();
         await expect(
-          page.getByTestId(`${DISCARD_PREFIX[tool]!}-confirm`),
-          `${tool} が素性入力中の持ち替えで聞いた`,
-        ).toHaveCount(0);
+          page.getByTestId(`${prefix}-confirm`),
+          `${tool} が素性入力中の持ち替えで聞かない`,
+        ).toBeVisible();
+        await expect(page.getByTestId('add-property-form')).toBeVisible();
+        // ［続ける］では入力の局面がそのまま残る。
+        await page.getByTestId(`${prefix}-no`).click();
+        await expect(page.getByTestId(`${prefix}-confirm`)).toHaveCount(0);
+        await expect(page.getByTestId('add-name')).toBeVisible();
+        await expect(page.getByTestId('app-active-tool')).toHaveText(tool);
+        // もう一度持ち替えて［捨てる］と答えて、初めて畳んで持ち替わる。
+        await page.getByTestId('tool-edit.select').click();
+        await expect(page.getByTestId(`${prefix}-confirm`)).toBeVisible();
+        await page.getByTestId(`${prefix}-yes`).click();
+        await expect(page.getByTestId(`${prefix}-confirm`)).toHaveCount(0);
         await expect(page.getByTestId('add-property-form')).toHaveCount(0);
       }
     } finally {

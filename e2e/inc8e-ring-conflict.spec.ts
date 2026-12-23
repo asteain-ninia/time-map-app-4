@@ -18,8 +18,6 @@ import { fileURLToPath } from 'node:url';
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
-import { REJECTION_TEXT } from '../src/ui/conflict/strings';
-
 import {
   addInputLayerBox,
   armAddAreaTool,
@@ -353,7 +351,7 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
     }
   });
 
-  test('穴の中の面を丸ごと覆うほうを選ぶと断られ、板は残り、選び直せる', async () => {
+  test('穴の中の面を丸ごと覆うほうを選ぶと、その面は丸ごと無くなって確定する（B77）', async () => {
     const { app, page } = await launchApp();
     try {
       await jumpToYear(page, 1200);
@@ -374,17 +372,24 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       await expect(dialog).toBeVisible();
       await closeGuideIfShown(page);
       const row = page.getByTestId('conflict-rows').locator('li').first();
-      // 湾を残すと島が丸ごと無くなる。差し引きは空の形を作らないので断られ、記録されない。
+      // 湾を残すと島が丸ごと無くなる。B77 の裁定で、優先しなかった側は全部無くなっても
+      // その年で切れて確定する（断られない）。
       await keepFace(row, '湾');
       await page.getByTestId('conflict-apply').click();
-      // どの地物が削れないのかを名前で言う（B130）。
-      await expect(page.getByTestId('conflict-rejection')).toContainText(
-        REJECTION_TEXT.untrimmable('湾', '島'),
-      );
-      expect(await drawnShapes(page)).toEqual(before);
+      await expect(dialog).toHaveCount(0);
+      await expectNoDiscardBoard(page);
+      const covered = await drawnShapes(page);
+      // 島はこの年に居なくなり、湾は穴が消えて外周だけになる。
+      expect(covered[islandId] ?? []).toHaveLength(0);
+      expect(covered[outerId]!.flat().length).toBe(1);
 
-      // 板のまま選び直せる。
-      await page.getByTestId('conflict-retry').click();
+      // Ctrl+Z 1 回で全部戻り、選び直して島を残す側も確定できる。
+      await page.keyboard.press('Control+z');
+      await expect.poll(async () => drawnShapes(page)).toEqual(before);
+      await page.getByTestId('tool-edit.select').click();
+      await deleteRingAt(page, cx + 150, cy + 110, cx + 60, cy + 45);
+      await expect(dialog).toBeVisible();
+      await closeGuideIfShown(page);
       await keepFace(page.getByTestId('conflict-rows').locator('li').first(), '島');
       await page.getByTestId('conflict-apply').click();
       await expect(dialog).toHaveCount(0);

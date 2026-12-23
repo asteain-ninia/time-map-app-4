@@ -62,7 +62,7 @@ for (const scenario of ['deselect-knife-2', 'deselect-knife-1', 'delete-drill-3'
 
       await page.getByTestId('feature-list-item-a').click();
       await expect(toolBoard).toHaveCount(0, { timeout: 2000 });
-      await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.draftDiscardChangedContext);
+      await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
       await expect(propertyBoard).toBeVisible();
       await expect(selected).toHaveText('b');
       await expect(count).toHaveText(String(size));

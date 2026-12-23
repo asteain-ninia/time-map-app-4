@@ -8,7 +8,6 @@
 import { test, expect, type Page } from '@playwright/test';
 
 import { PROJECT_FIELD_STRINGS } from '../src/ui/settings/strings';
-import { DRAFT_DISCARD_STRINGS } from '../src/ui/shell/strings';
 
 import {
   addInputLayerBox,
@@ -120,9 +119,12 @@ test('1-4 下書きを持ったままプロジェクト名だけ変えても、�
 
 // GPT の審査（1-4）: 範囲の設定を取り消して表示年が丸まり、打ちかけの下書きを捨てたとき、その知らせを
 // 「元に戻しました: 設定の変更」が上書きしていた（保存のときだけ言い直していた）。取り消し・やり直しでも
-// 同じ確定で出た補正の文を言い直す。打ちかけの間の Ctrl+Z は道具の点を戻すので、編集のメニューから取り消す。
+// 同じ確定で出た補正の文を言い直す。
+// その後 B405 の裁定で、点を打っている間の編集メニューの「元に戻す」も Ctrl+Z と同じく点を戻すように
+// なった。だから下書きを持ったまま設定の取り消しへは届かず、点を全部戻し切ってからでないと設定は
+// 取り消せない（丸まりで下書きを捨てる局面自体がこの経路では起きない）。ここではその順序を見る。
 for (const tool of ['add', 'ring'] as const) {
-  test(`1-4 範囲の設定を取り消して表示年が丸まったら、下書きを捨てたことが読める（${tool}）`, async () => {
+  test(`1-4 点を打っている間のメニューの「元に戻す」は点を戻し、設定の取り消しは点が無くなってから（${tool}）`, async () => {
     const { app, page } = await launchApp();
     try {
       // 鍵を開けてから設定を開く（読むだけではプロジェクト設定を変えられない＝K-6）。
@@ -146,13 +148,21 @@ for (const tool of ['add', 'ring'] as const) {
         }
         await expect(page.getByTestId('ring-edit-vertex-count')).toHaveText('3');
       }
-      const discarded = DRAFT_DISCARD_STRINGS.discarded(tool === 'add' ? 4 : 3);
-      await page.getByTestId('menu-edit').click();
-      await page.getByTestId('menu-items-edit').locator('[data-command="edit.undo"]').click();
+      const count = page.getByTestId(tool === 'add' ? 'add-vertex-count' : 'ring-edit-vertex-count');
+      const menuUndo = async (): Promise<void> => {
+        await page.getByTestId('menu-edit').click();
+        await page.getByTestId('menu-items-edit').locator('[data-command="edit.undo"]').click();
+      };
+      // 点がある間は、メニューの「元に戻す」で点が 1 つずつ戻るだけ。設定も表示年も動かない。
+      for (let left = (tool === 'add' ? 4 : 3) - 1; left >= 0; left -= 1) {
+        await menuUndo();
+        await expect(count).toHaveText(String(left));
+        await expect(page.getByTestId('timeline-current')).toHaveText('15000年');
+      }
+      // 点が無くなって初めて、設定の変更が取り消され、表示年が範囲へ丸まる。
+      await menuUndo();
       await expect(page.getByTestId('timeline-current')).toHaveText('10000年');
-      await expect(page.getByTestId('statusbar-result')).toContainText(
-        DRAFT_DISCARD_STRINGS.rangeClampedDiscarded('10000年', discarded),
-      );
+      await expect(page.getByTestId('statusbar-result')).toContainText('元に戻しました: 設定の変更');
     } finally {
       await app.close();
     }

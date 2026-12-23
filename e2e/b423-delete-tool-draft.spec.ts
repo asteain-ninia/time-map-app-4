@@ -135,7 +135,7 @@ test('B423: 先の素性確認が開いているときは全年削除を理由�
     await page.getByTestId('delete-impact-confirm').click();
     await expect(page.getByTestId('drill-draft-discard-confirm')).toBeVisible();
     await page.getByTestId('drill-draft-discard-yes').click();
-    await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.draftDiscardChangedContext);
+    await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
     await expect(property).toBeVisible();
     await expect(count).toHaveText('3');
     expect(await projectStats(page)).toEqual(before);

@@ -10,7 +10,20 @@ import { loadTmapBytes } from '../src/shell/io/load';
 import { manifestToProject, serialize } from '../src/domain/persistence/index';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
-import { armVertexTool, committedVertices, enterEditMode, jumpToYear, launchApp, loadProject, worldToClient } from './helpers';
+import { armVertexTool, committedVertices, enterEditMode, jumpToYear, launchApp, loadProject, worldToClient, type WorldPos } from './helpers';
+
+/** 座標の並び（動かした頂点には新しい番号が発行されるので、番号ではなく座標で比べる）。 */
+const coordList = (m: ReadonlyMap<string, WorldPos>): WorldPos[] =>
+  [...m.values()].sort((a, b) => a.lon - b.lon || a.lat - b.lat);
+
+/** `before` のどの座標とも一致しない座標＝引いて動いた頂点のいまの座標。 */
+const movedCoord = (
+  before: ReadonlyMap<string, WorldPos>,
+  after: ReadonlyMap<string, WorldPos>,
+): WorldPos | undefined =>
+  [...after.values()].find(
+    (p) => ![...before.values()].some((q) => q.lon === p.lon && q.lat === p.lat),
+  );
 
 test('B421 unshare then short drag', async () => {
   const a = leafTile('a', -20, -12, 20, 24);
@@ -55,9 +68,13 @@ test('B421 unshare then short drag', async () => {
     await page.mouse.move(pos.x-8,pos.y-2,{steps:4});
     await page.mouse.up();
     const after = await committedVertices(page,'a');
+    // 短く引いても相手の頂点へ吸着し直さない（同じ頂点を引いていない）。引いた頂点は
+    // 新しい番号になるので、座標が点から離れたことで見る。
     expect(after.has(old!)).toBe(false);
-    expect(after.has(own!)).toBe(true);
-    expect(after.get(own!)).not.toEqual(point);
+    const movedPos = movedCoord(detached, after);
+    expect(movedPos).toBeDefined();
+    expect(movedPos).not.toEqual(point);
+    expect(after.size).toBe(detached.size);
     expect(await committedVertices(page,'b')).toEqual(other);
     await page.keyboard.press('Control+s');
     await page.getByTestId('overwrite-confirm').click();
@@ -72,21 +89,31 @@ test('B421 unshare then short drag', async () => {
       if (entry.kind !== 'present') throw new Error('missing active anchor');
       return entry.entry.anchor.snapshot.vertices.byId;
     };
-    expect(at('a').get(asVertexId(own!))?.coordinate).toEqual(after.get(own!));
+    expect([...at('a').values()].map((v) => v.coordinate)).toContainEqual(movedPos);
     expect(at('a').has(asVertexId(old!))).toBe(false);
     expect(at('b').get(asVertexId(old!))?.coordinate).toEqual(point);
 
-    const moved = await worldToClient(page, after.get(own!)!);
+    const moved = await worldToClient(page, movedPos!);
     await page.mouse.move(moved.x,moved.y);
     await page.mouse.down();
     await page.mouse.move(pos.x-45,pos.y-2,{steps:4});
     await page.mouse.move(pos.x-8,pos.y-2,{steps:4});
     await page.mouse.up();
-    await expect.poll(() => committedVertices(page,'a')).toEqual(before);
+    // 元の場所へ戻すと相手と同じ頂点を引く形に戻る（座標も元の並びに戻る）。
+    await expect
+      .poll(async () => {
+        const now = await committedVertices(page,'a');
+        return now.has(old!) && now.get(old!)?.lon === point.lon && now.get(old!)?.lat === point.lat
+          ? coordList(now)
+          : null;
+      })
+      .toEqual(coordList(before));
     await expect.poll(() => committedVertices(page,'b')).toEqual(other);
     await page.getByTestId('statusbar').click();
     await page.keyboard.press('Control+z');
-    await expect.poll(() => committedVertices(page,'a')).toEqual(after);
+    await expect
+      .poll(async () => coordList(await committedVertices(page,'a')))
+      .toEqual(coordList(after));
   } finally { await app.close(); }
 });
 
@@ -140,9 +167,13 @@ test('B421 unshare then drag the original partner side', async () => {
     await page.mouse.move(pos.x + 8, pos.y - 2, { steps: 4 });
     await page.mouse.up();
     const afterB = await committedVertices(page, 'b');
-    expect(afterB.has(old!)).toBe(true);
+    // 解除した側の頂点へ吸着し直さない（同じ頂点を引いていない）。引いた頂点は
+    // 新しい番号になるので、座標が点から離れたことで見る。
     expect(afterB.has(own!)).toBe(false);
-    expect(afterB.get(old!)).not.toEqual(point);
+    const movedPosB = movedCoord(beforeB, afterB);
+    expect(movedPosB).toBeDefined();
+    expect(movedPosB).not.toEqual(point);
+    expect(afterB.size).toBe(beforeB.size);
     expect(await committedVertices(page, 'a')).toEqual(detachedA);
   } finally { await app.close(); }
 });

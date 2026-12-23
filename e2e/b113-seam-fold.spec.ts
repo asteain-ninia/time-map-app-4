@@ -128,30 +128,34 @@ test.describe('B113 — 継ぎ目を越えた頂点と面の経度', () => {
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(4);
 
       const before = await committedVertices(page, id);
-      const grabbed = [...before.entries()].sort(
-        ([, a], [, b]) => b.lon + b.lat - (a.lon + a.lat),
-      )[0]!; // 北東の角
-      const beforeOthers = [...before.entries()].filter(([vid]) => vid !== grabbed[0]);
+      // 動かした頂点には新しい番号が発行されるので、番号ではなく座標で追う。
+      const grabbed = [...before.values()].sort((a, b) => b.lon + b.lat - (a.lon + a.lat))[0]!; // 北東の角
+      const beforeOthers = [...before.values()].filter((p) => p !== grabbed);
+      /** ほかの 3 頂点と一致しない座標＝引いた頂点のいまの座標。 */
+      const movedVertex = async (): Promise<World | undefined> =>
+        [...(await committedVertices(page, id)).values()].find(
+          (p) => !beforeOthers.some((q) => q.lon === p.lon && q.lat === p.lat),
+        );
 
-      await dragWorld(page, grabbed[1], { lon: 181, lat: grabbed[1].lat + 2 });
+      await dragWorld(page, grabbed, { lon: 181, lat: grabbed.lat + 2 });
       await expect
-        .poll(async () => (await committedVertices(page, id)).get(grabbed[0])?.lat)
-        .toBeCloseTo(grabbed[1].lat + 2, 0);
+        .poll(async () => (await movedVertex())?.lat)
+        .toBeCloseTo(grabbed.lat + 2, 0);
 
       const after = await committedVertices(page, id);
-      const moved = after.get(grabbed[0])!;
+      const moved = (await movedVertex())!;
       expect(inRange(moved.lon), `保存された経度 ${String(moved.lon)}`).toBe(true);
       expect(moved.lon).toBeCloseTo(-179, 0);
       // ほかの 3 頂点は 1 ビットも動かない。
-      for (const [vid, p] of beforeOthers) expect(after.get(vid)).toEqual(p);
+      for (const p of beforeOthers) {
+        expect([...after.values()].some((q) => q.lon === p.lon && q.lat === p.lat)).toBe(true);
+      }
       // 面の幅は西端 170° から 181° の 11 度。-179° を 349 度西と読むと 349 度になる。
       expect(await drawnLonWidth(page, id)).toBeCloseTo(11, 0);
 
       // 見えている場所（181° の位置）でそのまま掴み直して、178° へ戻す。
       await dragWorld(page, { lon: 181, lat: moved.lat }, { lon: 178, lat: moved.lat });
-      await expect
-        .poll(async () => (await committedVertices(page, id)).get(grabbed[0])?.lon)
-        .toBeCloseTo(178, 0);
+      await expect.poll(async () => (await movedVertex())?.lon).toBeCloseTo(178, 0);
     } finally {
       await app.close();
     }

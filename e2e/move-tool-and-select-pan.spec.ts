@@ -62,18 +62,27 @@ async function armMoveTool(page: Page): Promise<void> {
   await expect(page.getByTestId('tool-edit.move')).toHaveAttribute('aria-pressed', 'true');
 }
 
-/** 地物の全部の頂点が同じだけ動いたことを見て、動いた量を返す（1 頂点でも取り残されれば落ちる）。 */
+/**
+ * 地物の全部の頂点が同じだけ動いたことを見て、動いた量を返す（1 頂点でも取り残されれば落ちる）。
+ * 動かした頂点には新しい番号が発行されるので、番号ではなく座標の並びで比べる
+ * （平行移動では経度・緯度の順序が保たれるので、並べ替えた同士が対応する）。
+ */
 function expectRigidMove(
   before: ReadonlyMap<string, { readonly lon: number; readonly lat: number }>,
   after: ReadonlyMap<string, { readonly lon: number; readonly lat: number }>,
 ): { readonly dLon: number; readonly dLat: number } {
-  expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
-  const [first] = [...before.keys()];
-  const dLon = after.get(first!)!.lon - before.get(first!)!.lon;
-  const dLat = after.get(first!)!.lat - before.get(first!)!.lat;
-  for (const [id, p] of before) {
-    expect(after.get(id)!.lon - p.lon).toBeCloseTo(dLon, 6);
-    expect(after.get(id)!.lat - p.lat).toBeCloseTo(dLat, 6);
+  expect(after.size).toBe(before.size);
+  const byCoord = (
+    m: ReadonlyMap<string, { readonly lon: number; readonly lat: number }>,
+  ): { readonly lon: number; readonly lat: number }[] =>
+    [...m.values()].sort((a, b) => a.lon - b.lon || a.lat - b.lat);
+  const from = byCoord(before);
+  const to = byCoord(after);
+  const dLon = to[0]!.lon - from[0]!.lon;
+  const dLat = to[0]!.lat - from[0]!.lat;
+  for (let i = 0; i < from.length; i += 1) {
+    expect(to[i]!.lon - from[i]!.lon).toBeCloseTo(dLon, 6);
+    expect(to[i]!.lat - from[i]!.lat).toBeCloseTo(dLat, 6);
   }
   expect(Math.abs(dLon) + Math.abs(dLat)).toBeGreaterThan(0);
   return { dLon, dLat };
