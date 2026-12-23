@@ -11,7 +11,7 @@
 //
 //   npx vitest run src/ui/consistency-binding.interval.test.tsx
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { parentExisting, parentNone } from '../domain/affiliation/decision';
 import { buildAffiliationProposal } from '../domain/affiliation/proposal';
@@ -152,6 +152,26 @@ function started(root: DomainRoot, intent: AnchorIntervalEditIntent) {
   if (!started.ok) throw new Error(`組み立てが断った: ${started.reason.code}`);
   return started;
 }
+/** 新しい束ねで同じ編集を行い、区切って進む口で確定する（時計を止めて、譲らずに最後まで進める）。 */
+const applyStepped = (
+  root: DomainRoot,
+  intent: AnchorIntervalEditIntent,
+  priority: FeatureId,
+  adjust: FeatureId,
+): ProcessResult<DomainRoot> => {
+  const binding = bindingOf(root);
+  const begun = binding.start(intent);
+  if (!begun.ok || begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error('板が出ない');
+  let result: ProcessResult<DomainRoot> | undefined;
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  binding.applyResolutionsWithProgressFor(begun.proposal)(
+    begun.result.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: priority, adjustFeatureId: adjust })),
+    { isCurrent: () => true, onProgress: () => {}, onFinished: (r) => { result = r; } },
+  );
+  clock.mockRestore();
+  if (result === undefined) throw new Error('結果が返らない');
+  return result;
+};
 const yearsOf = (times: readonly TimePoint[] | undefined): readonly number[] => (times ?? []).map((t) => t.year);
 
 // --- 見本 -------------------------------------------------------------------
@@ -337,6 +357,13 @@ describe('存続期間の編集は、後の年の重なりで板を出す（B131
     expect(apply([])).toMatchObject({
       status: PROCESS_STATUS.Rejected, message: PROPERTY_STRINGS.draftDiscardChangedContext,
     });
+    let stepped: ProcessResult<DomainRoot> | undefined;
+    binding.applyResolutionsWithProgressFor(begun.proposal)([], {
+      isCurrent: () => true, onProgress: () => {}, onFinished: (r) => { stepped = r; },
+    });
+    expect(stepped).toMatchObject({
+      status: PROCESS_STATUS.Rejected, message: PROPERTY_STRINGS.draftDiscardChangedContext,
+    });
     expect(live).toBe(changed);
   });
 
@@ -356,6 +383,11 @@ describe('存続期間の編集は、後の年の重なりで板を出す（B131
       result.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: priority, adjustFeatureId: adjust })),
     );
     if (done.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${done.status}`);
+    // 区切って進む口（画面の［適用］が使う）も、同じ記録になる。
+    const stepped = applyStepped(root, intent, priority, adjust);
+    if (stepped.status !== PROCESS_STATUS.Committed) throw new Error(`区切ると確定しない: ${stepped.status}`);
+    expect(serialize(stepped.state)).toEqual(serialize(done.state));
+    expect(projectsEqual(stepped.command.undo(stepped.state).state, root)).toBe(true);
     expect(loadIssues(done.state)).toEqual([]);
     expect(loadIssues(reopened(done.state))).toEqual([]);
     // 取り消し 1 回で元の根に戻る（1 つの取り消し単位）。
@@ -381,6 +413,27 @@ describe('存続期間の編集は、後の年の重なりで板を出す（B131
     ]);
     const at1200 = resolveAt(a.series, timePointYear(1200), calendar);
     expect(at1200.kind === 'present' && at1200.entry.anchor.id).toBe(anchorOf('A', 1000));
+  });
+
+  it('前から重なっている年の形は削らない: 前へ動かした分だけを削り、区切って進めても同じ', () => {
+    const root = project([
+      history('B', [{ year: 1000, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
+      history('A', [{ year: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+    ]);
+    const binding = bindingOf(root);
+    const begun = binding.start(earlierIntent);
+    if (!begun.ok || begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error('板が出ない');
+    const whole = binding.applyResolutionsFor(begun.proposal)(begun.result.conflicts.map((c) => ({
+      conflictId: c.id, priorityFeatureId: asFeatureId('B'), adjustFeatureId: asFeatureId('A'),
+    })));
+    const stepped = applyStepped(root, earlierIntent, asFeatureId('B'), asFeatureId('A'));
+    for (const result of [whole, stepped]) {
+      if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+      const at = (year: number) => effectiveStateAt(result.state, timePointYear(year), calendar)
+        .features.find((f) => f.id === asFeatureId('A'));
+      expect(at(1500)).toEqual(effectiveStateAt(root, timePointYear(1500), calendar).features.find((f) => f.id === asFeatureId('A')));
+      expect(at(1100)).not.toEqual(at(1500));
+    }
   });
 
   it('重ならない伸ばしは、板を出さずに確定する', () => {
@@ -449,15 +502,20 @@ describe('B322: 存続期間の編集で持ち越した既存の折り返し', (
     ]));
     expect(loadIssues(before)).toEqual([]);
     const binding = bindingOf(before);
-    const begun = binding.start(start
+    const intent = start
       ? buildChangeStartIntent(asFeatureId('A'), anchorOf('A', aYear), timePointYear(2000))
-      : buildSetEndIntent(asFeatureId('A'), anchorOf('A', aYear), null));
+      : buildSetEndIntent(asFeatureId('A'), anchorOf('A', aYear), null);
+    const begun = binding.start(intent);
     if (!begun.ok || begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error('競合の板が出ない');
+    const adjust = asFeatureId(priority === 'Q' ? 'A' : 'Q');
     const result = binding.applyResolutionsFor(begun.proposal)(begun.result.conflicts.map((c) => ({
-      conflictId: c.id, priorityFeatureId: asFeatureId(priority), adjustFeatureId: asFeatureId(priority === 'Q' ? 'A' : 'Q'),
+      conflictId: c.id, priorityFeatureId: asFeatureId(priority), adjustFeatureId: adjust,
     })));
     expect(result.status).toBe(PROCESS_STATUS.Committed);
     if (result.status !== PROCESS_STATUS.Committed) return;
+    const stepped = applyStepped(before, intent, asFeatureId(priority), adjust);
+    expect(stepped.status).toBe(PROCESS_STATUS.Committed);
+    if (stepped.status === PROCESS_STATUS.Committed) expect(serialize(stepped.state)).toEqual(serialize(result.state));
     const next = reopened(result.state);
     expect(loadIssues(next)).toEqual([]);
     const loaded = effectiveStateAt(next, timePointYear(restored), calendar);

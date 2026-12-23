@@ -12,14 +12,17 @@ describe('移動の入口の重なり解決', () => {
     const captureCurrent = vi.fn(() => () => true);
     const pending = { conflicts: [], trialState: {} } as never;
     const applyResolutions = vi.fn() as never;
+    const applyResolutionsWithProgress = vi.fn();
     const state = editConflictPending({
       pending,
       applyResolutions,
+      applyResolutionsWithProgress,
       captureCurrent,
       anchorTime: timePointYear(1500),
       featureId: asFeatureId('moved'),
     });
     expect(state.captureCurrent).toBe(captureCurrent);
+    expect(state.applyResolutionsWithProgress).toBe(applyResolutionsWithProgress);
     expect(state.pausedTool).toBe(false);
     expect(state.preference).toEqual({ featureId: asFeatureId('moved') });
     expect(state.anchorTime).toEqual(timePointYear(1500));

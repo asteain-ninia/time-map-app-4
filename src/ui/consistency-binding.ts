@@ -325,6 +325,74 @@ export function createAccumulatingApply<Snapshot>(
   };
 }
 
+/**
+ * 確定の手続きを、区切りごとに画面へ譲りながら進める（{@link runProcessSteps}）。途中で根が入れ替わるか読み込みが
+ * 始まったら、結果を渡さずに止まる。想定外の例外は {@link runGuarded} と同じく内部の断りにする。
+ */
+function runStepped(
+  access: DomainRootAccess,
+  steps: (root: DomainRoot) => ProcessSteps<ProcessResult<DomainRoot>>,
+  request: ProgressRequest<DomainRoot>,
+  format: (result: ProcessResult<DomainRoot>) => ProcessResult<DomainRoot>,
+): void {
+  const refusal = processGate?.() ?? null;
+  if (refusal !== null) {
+    request.onFinished({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: refusal });
+    return;
+  }
+  const root = access.getRoot();
+  const isCurrent = (): boolean =>
+    request.isCurrent() && access.getRoot() === root && (processGate?.() ?? null) === null;
+  let sequence: ProcessSteps<ProcessResult<DomainRoot>>;
+  try {
+    sequence = steps(root);
+  } catch (error) {
+    request.onFinished(isCurrent() ? format(rejectionOfThrow(error)) : undefined);
+    return;
+  }
+  runProcessSteps(sequence, {
+    isCurrent,
+    onProgress: request.onProgress,
+    onFinished: (result) => request.onFinished(result === undefined ? undefined : format(result)),
+    onError: (error) => request.onFinished(format(rejectionOfThrow(error))),
+  });
+}
+
+/**
+ * {@link createAccumulatingApply} を区切って進める形。どの操作の重なりの解決も、［適用］はこの 1 本で進む。
+ * 途中で止まった回の方針は覚えない。`format` は断りの文の仕上げ（束ねごとの違い）。
+ */
+export function createAccumulatingApplyWithProgress<Snapshot>(
+  access: DomainRootAccess,
+  ports: ConsistencyPorts<DomainRoot, Snapshot>,
+  proposal: EditProposal<Snapshot>,
+  spatialCache: TerminalShapeCache | undefined,
+  detector: SpatialDetectorFor | undefined,
+  stopOf: StopOf | undefined,
+  format: (result: ProcessResult<DomainRoot>) => ProcessResult<DomainRoot>,
+): (resolutions: readonly Resolution[], request: ProgressRequest<DomainRoot>) => void {
+  const accumulated = new Map<string, Resolution>();
+  return (resolutions, request) => {
+    const proposed = new Map(accumulated);
+    for (const r of resolutions) proposed.set(r.conflictId, r);
+    runStepped(access, (root) => applyResolutionSteps(
+      root, proposal, [...proposed.values()],
+      bindPortsToProposal(access, ports, proposal, spatialCache, detector, stopOf),
+    ), {
+      ...request,
+      onFinished: (result) => {
+        if (result !== undefined) {
+          accumulated.clear();
+          for (const r of proposed.values()) accumulated.set(r.conflictId, r);
+        }
+        request.onFinished(result);
+      },
+    }, (result) => format(result.status === PROCESS_STATUS.Rejected
+      ? { ...result, message: editRejectionMessage(result) }
+      : result));
+  };
+}
+
 /** 道具ごとの束ねが {@link assembleLiveBinding} に渡す切り替え。 */
 interface LiveBindingOptions<Snapshot> {
   /**
@@ -380,65 +448,16 @@ function assembleLiveBinding<Snapshot>(
     options.createRefusal === true
       ? (result: ProcessResult<DomainRoot>) => withCreateRefusalMessage(withDivergenceRefusalMessage(result))
       : withDivergenceRefusalMessage;
-  const runProgress = (
-    root: DomainRoot,
-    steps: () => ProcessSteps<ProcessResult<DomainRoot>>,
-    request: ProgressRequest<DomainRoot>,
-    format: (result: ProcessResult<DomainRoot>) => ProcessResult<DomainRoot>,
-  ): void => {
-    const refusal = processGate?.() ?? null;
-    if (refusal !== null) {
-      request.onFinished({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: refusal });
-      return;
-    }
-    const isCurrent = (): boolean =>
-      request.isCurrent() && access.getRoot() === root && (processGate?.() ?? null) === null;
-    let sequence: ProcessSteps<ProcessResult<DomainRoot>>;
-    try {
-      sequence = steps();
-    } catch (error) {
-      request.onFinished(isCurrent() ? format(rejectionOfThrow(error)) : undefined);
-      return;
-    }
-    runProcessSteps(sequence, {
-      isCurrent,
-      onProgress: request.onProgress,
-      onFinished: (result) => request.onFinished(result === undefined ? undefined : format(result)),
-      onError: (error) => request.onFinished(format(rejectionOfThrow(error))),
-    });
-  };
   return {
     ports,
-    startProcessWithProgress: (proposal, request) => {
-      const root = access.getRoot();
-      runProgress(root, () => startProcessSteps(
+    startProcessWithProgress: (proposal, request) =>
+      runStepped(access, (root) => startProcessSteps(
         root, proposal, bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
-      ), request, finish);
-    },
-    applyResolutionsWithProgressFor: (proposal) => {
-      // Remember only completed rounds, not a speculative round discarded on stale input.
-      const accumulated = new Map<string, Resolution>();
-      return (resolutions, request) => {
-        const root = access.getRoot();
-        const proposed = new Map(accumulated);
-        for (const r of resolutions) proposed.set(r.conflictId, r);
-        runProgress(root, () => applyResolutionSteps(
-          root, proposal, [...proposed.values()],
-          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
-        ), {
-          ...request,
-          onFinished: (result) => {
-            if (result !== undefined) {
-              accumulated.clear();
-              for (const r of proposed.values()) accumulated.set(r.conflictId, r);
-            }
-            request.onFinished(result);
-          },
-        }, (result) => finish(result.status === PROCESS_STATUS.Rejected
-          ? { ...result, message: editRejectionMessage(result) }
-          : result));
-      };
-    },
+      ), request, finish),
+    applyResolutionsWithProgressFor: (proposal) =>
+      createAccumulatingApplyWithProgress(
+        access, portsFor(proposal), proposal, spatialCache, detector, undefined, finish,
+      ),
     startProcess: (proposal) =>
       finish(
         runGuarded(

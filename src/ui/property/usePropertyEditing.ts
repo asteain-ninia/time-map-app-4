@@ -74,7 +74,7 @@ import { effectiveEnd } from '../../domain/anchor-series';
 import type { ImpactConfirmDialogProps } from '../shell/ImpactConfirmDialog';
 import type { StatusMessageStore } from '../shell/status-message';
 import type { PropertyDraftStatusStore } from './draft-status';
-import type { ConflictPending } from '../useConflictHandlers';
+import { captureCurrentFor, type ConflictPending } from '../useConflictHandlers';
 import type { RecordCommand, RecordCommit } from '../commit-ports';
 
 /**
@@ -794,6 +794,8 @@ export function useAnchorIntervalDispatch({
           setConflictState({
             pending: result,
             applyResolutions: intervalBinding.applyResolutionsFor(proposal),
+            applyResolutionsWithProgress: intervalBinding.applyResolutionsWithProgressFor(proposal),
+            captureCurrent: captureCurrentFor(store),
             pausedTool: false,
             drawnShape: false,
             anchorTime: recolorAt,

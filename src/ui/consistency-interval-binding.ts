@@ -65,7 +65,14 @@ import { formatTimePoint } from './timeline/time-display';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 import { introducedOverlapsDetector } from './consistency-overlap-detector';
 import type { StopOf } from './consistency-resolution';
-import { runGuarded, checkTimeOver, bindPortsToProposal, createAccumulatingApply } from './consistency-binding';
+import {
+  runGuarded,
+  checkTimeOver,
+  bindPortsToProposal,
+  createAccumulatingApply,
+  createAccumulatingApplyWithProgress,
+} from './consistency-binding';
+import type { ProgressRequest } from './shell/process-progress';
 import { isVertexDivergence, vertexDivergencesIntroduced } from './vertex-divergence-gate';
 
 const INTERVAL_COMMIT_KIND = defineCommandKind('u44-interval-commit');
@@ -517,6 +524,10 @@ export interface LiveIntervalBinding {
   readonly applyResolutionsFor: (
     proposal: EditProposal<IntervalSnapshot>,
   ) => (resolutions: readonly Resolution[]) => ProcessResult<DomainRoot>;
+  /** 同じ提案を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  readonly applyResolutionsWithProgressFor: (
+    proposal: EditProposal<IntervalSnapshot>,
+  ) => (resolutions: readonly Resolution[], request: ProgressRequest<DomainRoot>) => void;
 }
 
 /**
@@ -663,6 +674,25 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         (sp) => compareTime(sp.start, time, calendar) <= 0 && (sp.end === null || compareTime(time, sp.end, calendar) < 0),
       )?.end ?? null;
   };
+  /** 重なりの解決の［適用］の口。一気に進む形も区切って進む形も、同じ口で確定する。 */
+  const resolvePortsFor = (proposal: EditProposal<IntervalSnapshot>): ConsistencyPorts<DomainRoot, IntervalSnapshot> => ({
+    ...portsFor(proposal),
+    // B322: 元の記録からそのまま運んだ形だけは、期間を動かした直後と比べる。
+    // 期間の編集で作った形には、従来どおり編集の前から傷が増えていないかも問う。
+    checkBeforeCommit: (finalState, trialState) =>
+      ringShapeViolationsIntroduced(access.getRoot(), finalState, trialState).map((violation) => ({
+        ...violation, operation: EDIT_OPERATION.ResolveInterval,
+      })),
+  });
+  /** 置き換えの承認は、確認した記録にだけ効く。重なりの板からも、別の根に組み直して進めない。 */
+  const staleApproval = ({ snapshot: { intent, base } }: EditProposal<IntervalSnapshot>): RejectedResult | null =>
+    intent.op === ANCHOR_INTERVAL_OP.ChangeStart && intent.approvedReplacement !== undefined && access.getRoot() !== base
+      ? {
+          status: PROCESS_STATUS.Rejected,
+          kind: REJECTION_KIND.ConstraintViolation,
+          message: PROPERTY_STRINGS.draftDiscardChangedContext,
+        }
+      : null;
   return {
     start: (intent) => {
       const root = access.getRoot();
@@ -690,33 +720,20 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
     },
     applyResolutionsFor: (proposal) => {
       const apply = createAccumulatingApply(
-        access,
-        {
-          ...portsFor(proposal),
-          // B322: 元の記録からそのまま運んだ形だけは、期間を動かした直後と比べる。
-          // 期間の編集で作った形には、従来どおり編集の前から傷が増えていないかも問う。
-          checkBeforeCommit: (finalState, trialState) =>
-            ringShapeViolationsIntroduced(access.getRoot(), finalState, trialState).map((violation) => ({
-              ...violation, operation: EDIT_OPERATION.ResolveInterval,
-            })),
-        },
-        proposal,
-        spatialCache,
-        detector,
-        stopFor(proposal),
+        access, resolvePortsFor(proposal), proposal, spatialCache, detector, stopFor(proposal),
       );
-      const { intent, base } = proposal.snapshot;
-      return (resolutions): ProcessResult<DomainRoot> => {
-        // 置き換えの承認は、確認した記録にだけ効く。重なりの板からも、別の根に組み直して進めない。
-        if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart && intent.approvedReplacement !== undefined &&
-            access.getRoot() !== base) {
-          return {
-            status: PROCESS_STATUS.Rejected,
-            kind: REJECTION_KIND.ConstraintViolation,
-            message: PROPERTY_STRINGS.draftDiscardChangedContext,
-          };
-        }
-        return withIntervalText(apply(resolutions), intent.op);
+      return (resolutions) =>
+        staleApproval(proposal) ?? withIntervalText(apply(resolutions), proposal.snapshot.intent.op);
+    },
+    applyResolutionsWithProgressFor: (proposal) => {
+      const apply = createAccumulatingApplyWithProgress(
+        access, resolvePortsFor(proposal), proposal, spatialCache, detector, stopFor(proposal),
+        (result) => withIntervalText(result, proposal.snapshot.intent.op),
+      );
+      return (resolutions, request) => {
+        const stale = staleApproval(proposal);
+        if (stale !== null) request.onFinished(stale);
+        else apply(resolutions, request);
       };
     },
   };
