@@ -139,6 +139,16 @@ export interface ExistenceAtTime<T> {
    */
   featureExistsInAnyYear?(featureId: FeatureId): boolean;
   /**
+   * 共有解除の対応がある持ち主について、年の境を順に読み旧番号の再利用を区別する。
+   * undefined: 通常の番号・対応の見直しに任せる。null: 同じ角を一意に決められない。
+   */
+  ownerCornerForTimeMove?(
+    ownerFeatureId: FeatureId,
+    vertexId: VertexId,
+    fromTime: T,
+    toTime: T,
+  ): VertexId | null | undefined;
+  /**
    * 年の移動で、選んでいる頂点が移動先の年に同じ番号で居ないとき、同じ角の
    * 別の番号へ選び直すための対応。頂点を動かすと新しい番号になるので、動かした
    * 年をまたいで年を替えると、同じ角でも番号が違い、そのままでは選択が外れる。
@@ -243,6 +253,12 @@ function pruneVerticesAndTransientForTime<T>(
     } else {
       const kept = new Set<VertexId>();
       for (const vid of next.vertexIds) {
+        const qualified = fromTime === undefined ? undefined
+          : existence.ownerCornerForTimeMove?.(owner, vid, fromTime, time);
+        if (qualified !== undefined) {
+          if (qualified !== null && existence.vertexExistsAt(owner, qualified, time)) kept.add(qualified);
+          continue;
+        }
         // 移動先の年にも同じ番号が居れば、それを保つ。対応（書き置き）を先に
         // 見ると、輪の並びが変わった年で選択が別の頂点へ移ってしまう。
         if (existence.vertexExistsAt(owner, vid, time)) {
