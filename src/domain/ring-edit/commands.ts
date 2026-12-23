@@ -25,7 +25,7 @@
 // 穴・飛び地の頂点の移動・辺への追加・削除はここに無い。外周の頂点と同じ編集のドラッグと削除の経路を通り、
 // 確定の前に `ui/ring-hierarchy-gate.ts` が同じ {@link validateCandidate} で止める（FR-25 / FR-87 / FR-88）。
 
-import type { WorldCoordinate } from '../coordinate';
+import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { hasLongEdge } from '../geo/long-edge';
 import { storedCoordinate } from '../geo/seam';
 import {
@@ -52,6 +52,8 @@ import { createVertex, setVertex, type Vertex, type VertexStore } from '../verte
 import {
   classifyFirstClick,
   isPointInSolidFill,
+  onBranchOfRing,
+  resolveRing,
   RING_ADD_MODE,
   type RingAddMode,
 } from './auto-mode';
@@ -157,9 +159,26 @@ export function validateCandidate(shape: Shape, store: VertexStore): RingValidat
  * 変更線またぎ (179° → −179°) が 358° と出て誤爆する。リングは必ず閉じるので閉じる辺
  * (最後 → 先頭) も見る。判定そのものは `domain/geo/long-edge.ts` の 1 本だけを呼ぶ
  * (教訓 5.29 単一真実源) — 穴と飛び地の双方が同じ 1 本を通る。
+ *
+ * `container` は、新しい輪が内側に収まらなければならない輪（穴なら領土、穴の中の飛び地なら穴）。その幅が経度
+ * 180 度未満なら、内側に長い辺は引けず、内側の点の居場所は画面の周によらず 1 つに決まる。だから画面の列に長い
+ * 辺があっても、その輪と同じ周へ寄せた列に無ければ断らない（［0度中心］で日付変更線をまたぐ輪を地図の左右の
+ * 端に分けて打った形。［180度中心］で打った形と同じ記録になる）。最上位の飛び地（収まる先が無い）と、幅が
+ * 180 度以上の輪の中では、描いたとおりの広い輪と、日付変更線をまたぐ狭い輪を見分けられない。寄せて通すと、
+ * 描いた側と反対側の土地を黙って記録しうるので、画面の列だけで見る。
  */
-function hasUnsavableLongEdge(vertices: readonly WorldCoordinate[]): boolean {
-  return hasLongEdge(vertices, true);
+function hasUnsavableLongEdge(
+  vertices: readonly WorldCoordinate[],
+  container: Ring | undefined,
+  store: VertexStore,
+): boolean {
+  if (!hasLongEdge(vertices, true)) return false;
+  const geo = container === undefined ? undefined : resolveRing(store, container);
+  if (geo === undefined) return true;
+  const lons = geo.map((c) => c.lon);
+  const width = [createCoordinate(Math.min(...lons), 0), createCoordinate(Math.max(...lons), 0)];
+  if (hasLongEdge(width, false)) return true;
+  return hasLongEdge(vertices.map((c) => onBranchOfRing(c, geo)), true);
 }
 
 /** Apply the candidate shape to the leaf only if it passes U07 validation. */
@@ -289,10 +308,9 @@ export function addHole(
   if (vertices.length < 3) return reject(RING_REJECT.TooFewVertices);
   const first = vertices[0];
   if (first === undefined) return reject(RING_REJECT.TooFewVertices);
-  // N-51 / 技術方針 §6.8: 保存できない形は頂点を採番する前に断る (教訓 5.22 確定までの非破壊)。
-  if (hasUnsavableLongEdge(vertices)) return reject(RING_REJECT.LongEdge);
-
   const parent = enclosingTerritoryFor(feature.shape, store, first);
+  // N-51 / 技術方針 §6.8: 保存できない形は頂点を採番する前に断る (教訓 5.22 確定までの非破壊)。
+  if (hasUnsavableLongEdge(vertices, parent, store)) return reject(RING_REJECT.LongEdge);
   if (parent === undefined) return reject(RING_REJECT.NoEnclosingTerritory);
 
   const built = mintRingVertices(vertices, ids);
@@ -329,10 +347,9 @@ export function addEnclave(
   if (vertices.length < 3) return reject(RING_REJECT.TooFewVertices);
   const first = vertices[0];
   if (first === undefined) return reject(RING_REJECT.TooFewVertices);
-  // N-51 / 技術方針 §6.8: 穴と同じ関門を飛び地にも通す (対概念を漏らさない — 教訓 2.10)。
-  if (hasUnsavableLongEdge(vertices)) return reject(RING_REJECT.LongEdge);
-
   const parentHole = enclosingHoleFor(feature.shape, store, first);
+  // N-51 / 技術方針 §6.8: 穴と同じ関門を飛び地にも通す (対概念を漏らさない — 教訓 2.10)。
+  if (hasUnsavableLongEdge(vertices, parentHole, store)) return reject(RING_REJECT.LongEdge);
   const built = mintRingVertices(vertices, ids);
   const enclaveRing =
     parentHole === undefined
