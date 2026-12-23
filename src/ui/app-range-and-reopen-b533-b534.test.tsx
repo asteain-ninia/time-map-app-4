@@ -26,6 +26,7 @@ vi.mock('./state/store', async (importActual) => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -200,6 +201,8 @@ describe('B534: 開く・新規作成の後に、前の書類の一時的な状�
 
   /** 戻れる年・再生・作業のまとまりの式と種類・年の欄の打ちかけを、前の書類に作る。 */
   const prepare = async (app: AppBench): Promise<void> => {
+    // 再生の刻みだけを止める。実時間のままだと、PC が混んでいるときに 1 コマ進んで、戻れる年が 1 つ増える。
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     await jump(app, 1300);
     await jump(app, 1500);
     act(() => { fireEvent.change(screen.getByTestId('bundle-preset'), { target: { value: 'kana-sea' } }); });
