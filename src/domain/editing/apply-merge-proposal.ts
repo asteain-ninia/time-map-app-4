@@ -4,6 +4,7 @@
 // 確定のファイルのうち、読み込むのは土台（`anchor-write.ts`）・頂点の付け替え（`vertex-remap-snap.ts`）・上位領域の
 // 後始末（`parent-settle.ts`）。純粋。
 
+import { pruneSelectionRenames } from '../selection/selection-renames';
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
@@ -521,7 +522,7 @@ export function applyMergeProposal(
   // 結合で後の年の下位領域も失い、以前から下位領域の居なかった錨だけが残る上位領域を片付ける（B381）。
   histories = dropMergeVacatedShells(root.histories, histories, emptiedParents, calendar);
   // 空になってどの年からも消えた上位領域・結んで消えた地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
-  return withHistories(root, scrubReferencesToVanished(root.histories, histories));
+  return pruneSelectionRenames(withHistories(root, scrubReferencesToVanished(root.histories, histories)));
 }
 
 /**

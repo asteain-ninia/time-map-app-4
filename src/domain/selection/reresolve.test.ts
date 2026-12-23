@@ -388,6 +388,17 @@ describe('付け替わった頂点の選択（頂点不変化 塊1b）', () => {
 });
 
 describe('年の移動で頂点の選択を別の頂点へ移さない', () => {
+  it.each([['a','b'],['b','a']])('B465: 境の証明と両端の規則が同じ先を指したら元の集合から両端で見直す (%s,%s)',(first,second)=>{
+    const state=withVertexSet(EMPTY_SELECTION,fid('A'),vidSet(first,second));
+    const existence:ExistenceAtTime<number>={
+      featureExistsAt:()=>true,
+      vertexExistsAt:(_owner,id)=>id===vid('x')||id===vid('y'),
+      confirmedCornerForTimeMove:(_owner,id)=>id===vid('a')?vid('x'):undefined,
+      sameCornerVertexId:(_owner,id)=>id===vid('a')?vid('y'):vid('x'),
+    };
+    expect(revalidateForTimeMove(state,2000,existence,1000).vertexIds).toEqual(vidSet('x','y'));
+  });
+
   it('移動先の年にも同じ番号がある頂点は、輪の同じ位置の別番号より先に保つ', () => {
     const state = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-c'));
     const existence: ExistenceAtTime<number> = {
