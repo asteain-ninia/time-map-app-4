@@ -335,7 +335,12 @@ async function authorizeReplacement(
       current?.drawing === before?.drawing &&
       current?.drawingFields === before?.drawingFields &&
       current?.propertyDraft === before?.propertyDraft &&
-      current?.ledgerDraft === before?.ledgerDraft &&
+      // 一覧の打ちかけは、OS の窓で焦点を失うと消える（FeatureLedger の
+      // onBlurAwayEdit）。確認で答えた打ちかけが消えただけなら「変わった」と
+      // 数えない。別の値・新しい打ちかけは今までどおり中止する
+      // （Claude 2026-12-23 18:06 止める指摘）。
+      (current?.ledgerDraft === before?.ledgerDraft ||
+        (before?.ledgerDraft != null && current?.ledgerDraft === null)) &&
       (before === undefined || (!drawing && !property && !ledger) || before.matchesCurrentContents())
     ) return true;
     if (!staleNotified) {
