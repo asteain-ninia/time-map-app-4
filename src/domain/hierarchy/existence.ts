@@ -407,6 +407,22 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
     memo.done.set(featureId, plain);
     return plain;
   }
+  // 集約の記録が無ければ子をたどらない。新しい索引でも巡回の道具を作らずに済む。
+  const spans = index.spansOf.get(featureId) ?? [];
+  if (!spans.some(s => s.kind === FEATURE_KIND.Aggregate)) {
+    const intervals = plainExistence(index, featureId);
+    // effectiveEnd は有効な次の始まりをその物で返す。全部が同じ境目の物で
+    // つながるなら、正の長さの区間の昇順と連続が証明済みなので並べ直す必要がない。
+    // 切れ目・別の表記・重複系列などは従来の暦による全体比較へ戻す。
+    const first = intervals[0];
+    const last = intervals[intervals.length - 1];
+    const plain = first !== undefined && last !== undefined &&
+      intervals.every((iv,i) => i === 0 || intervals[i-1]!.end === iv.start)
+      ? [{start:first.start,end:last.end}]
+      : mergeIntervals(intervals, index.calendar);
+    memo.done.set(featureId, plain);
+    return plain;
+  }
   // 下から順に解く。輪をたどったら、途中の答えを捨てて全部まとめて解く（たどる順に依らない答えにする）。
   const visiting = new Set<FeatureId>();
   let cycle = false;

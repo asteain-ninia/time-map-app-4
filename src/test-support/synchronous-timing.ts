@@ -19,22 +19,24 @@ export function sampleSynchronous(run: () => void): SynchronousSample {
   return { wallMs, cpuMs: (used.user + used.system) / 1000 };
 }
 
-/** 同じ処理を暖機・測定する。呼び手が毎回の入力と覚えの条件を揃える。 */
-export function measureSynchronous(run: () => void, warmups: number, rounds: number): readonly SynchronousSample[] {
+/** 同じ処理を暖機・測定する。呼び手が毎回の入力と覚えの条件を揃える。
+ * Windows のスレッド CPU 時計は粗いことがある。7 回なら 7 回を連続する 1 標本として測り、
+ * 量子化の低い側を 1 回だけ拾う最小値ではなく、全処理の平均を読む。
+ */
+export function measureSynchronous(run: () => void, warmups: number, rounds: number): SynchronousSample {
   for (let i = 0; i < warmups; i++) run();
-  return Array.from({ length: rounds }, () => sampleSynchronous(run));
+  return sampleSynchronous(() => {
+    for (let i = 0; i < rounds; i++) run();
+  });
 }
 
 /**
- * もともとの経過時間の上限は変えない。同期処理なので、実行を待たされた
- * 時間を含む経過時間が上限を超えても、同じ上限を CPU の実行時間で検査できる。
- * ただし 0・不正値の CPU 時計を理由に合格させない。
+ * もともとの時間の上限は変えない。実行待ちを含む経過時間と CPU の実行時間は
+ * 同じ連続標本から読み、全回の費用を回数で割る。0・不正な CPU 時計は合格の根拠にしない。
  */
-export function minimumSynchronousCost(samples: readonly SynchronousSample[]): number {
-  let best = Infinity;
-  for (const { wallMs, cpuMs } of samples) {
-    if (Number.isFinite(wallMs) && wallMs >= 0) best = Math.min(best, wallMs);
-    if (Number.isFinite(cpuMs) && cpuMs > 0) best = Math.min(best, cpuMs);
-  }
-  return best;
+export function averageSynchronousCost(sample: SynchronousSample, rounds: number): number {
+  if (!Number.isSafeInteger(rounds) || rounds <= 0) return Infinity;
+  const wall = Number.isFinite(sample.wallMs) && sample.wallMs >= 0 ? sample.wallMs : Infinity;
+  const cpu = Number.isFinite(sample.cpuMs) && sample.cpuMs > 0 ? sample.cpuMs : Infinity;
+  return Math.min(wall, cpu) / rounds;
 }

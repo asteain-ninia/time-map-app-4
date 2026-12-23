@@ -2,7 +2,7 @@
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { measureSynchronous, minimumSynchronousCost } from '../../test-support/synchronous-timing';
+import { measureSynchronous, averageSynchronousCost } from '../../test-support/synchronous-timing';
 
 import { resolveAt, type AnchorSeries } from '../anchor-series';
 import { editFeatureInterval, endRunAt, type TimeInterval } from '../affiliation/interval-edit';
@@ -470,6 +470,26 @@ describe('単独で存在する地物の区間の覚え（B373）', () => {
     // 確定のあと別の系列の記録だけが消えれば元の答えに戻る。
     expect(existenceIntervals(existenceIndexOf([own],calendar),fid('a'))).toBe(reused);
   });
+  it('持ち主ではない写しの区間を、持ち主の区間に足さない（B373）', () => {
+    const history = { featureId: fid('owner'), series: { entries: [
+      entryOf('owner', 1000, [leafTile('owner',0,0,10,10).feature], [], 1200),
+      entryOf('owner', 1500, [leafTile('guest',0,0,10,10).feature], [], 2000),
+    ] } };
+    existenceIndexOf([history], calendar);
+    const rebuilt = existenceIndexOf([history], calendar);
+    expect(text(existenceIntervals(rebuilt, fid('owner')))).toBe('1000-1200');
+    expect(text(existenceIntervals(rebuilt, fid('guest')))).toBe('1500-2000');
+  });
+  it('別の暦に変えると暖機済みの系列の答えも使い回さない（B373）', () => {
+    const h = { ...own };
+    existenceIndexOf([h], calendar);
+    const warm = existenceIntervals(existenceIndexOf([h], calendar), fid('a'));
+    expect(existenceIntervals(existenceIndexOf([h], calendar), fid('a'))).toBe(warm);
+    const next = {...calendar, commonMonthDays: [...calendar.commonMonthDays]};
+    const first = existenceIntervals(existenceIndexOf([h], next), fid('a'));
+    expect(first).not.toBe(warm);
+    expect(text(first)).toBe(text(warm));
+  });
   it('直轄領の記録は上位領域の記録が変われば新しい答えを読む', () => {
     const dd = directDomain('D','P',0).feature;
     const child = { featureId: fid('D'), series: { entries: [entryOf('D',1000,[dd],[],2000)] } };
@@ -493,16 +513,21 @@ describe('速さ（5,000 件 × 錨 10 本）', () => {
     const sliceSamples = measureSynchronous(() => {
       for (let i = 0; i < sliceRepeats; i++) for (const s of slices) existingFeatures(s);
     }, 3, 7);
-    const intervalSamples = measureSynchronous(() => {
-      // 索引の覚えに当たらないよう、毎回新しい配列で作り直しの費用を測る。
-      const index = existenceIndexOf([...project.histories], calendar);
-      for (const h of project.histories) existenceIntervals(index, h.featureId);
-    }, 3, 7);
-    const perYear = minimumSynchronousCost(sliceSamples) / (sliceRepeats * years.length);
-    const intervals = minimumSynchronousCost(intervalSamples);
+    const rounds = 7;
+    const measureIntervals = (cold: boolean) => measureSynchronous(() => {
+      const histories = cold ? project.histories.map(h => ({...h})) : [...project.histories];
+      const index = existenceIndexOf(histories, calendar);
+      for (const h of histories) existenceIntervals(index, h.featureId);
+    }, 3, rounds);
+    const warm = measureIntervals(false); // 配列だけ新しく、変わらなかった系列を再利用する確定
+    const cold = measureIntervals(true); // 系列の物も新しく、区間と索引を全て作り直す
+    const perYear = averageSynchronousCost(sliceSamples, rounds) / (sliceRepeats * years.length);
+    const warmCost = averageSynchronousCost(warm, rounds);
+    const coldCost = averageSynchronousCost(cold, rounds);
     // 2ms / 60ms の上限は据え置き。全件並列の実行待ちと処理の費用を区別する。
     expect(perYear, JSON.stringify(sliceSamples)).toBeLessThan(2);
-    expect(intervals, JSON.stringify(intervalSamples)).toBeLessThan(60);
+    expect(warmCost, JSON.stringify(warm)).toBeLessThan(60);
+    expect(coldCost, JSON.stringify(cold)).toBeLessThan(60);
     // 合成データは下位領域の無い集約地物を持たないので、読み取りは記録と同じ配列を返す。
     for (const s of slices) expect(existingFeatures(s)).toBe(s);
   });
