@@ -22,6 +22,7 @@
 // deterministically from the feature id + anchor time so the op is repeatable
 // (same input → same output): no hidden id minting inside applyProposal.
 
+import { pruneSelectionRenames } from '../selection/selection-renames';
 import type { Anchor } from '../anchor';
 import { applyPastEdit, resolveAt } from '../anchor-series';
 import type { Calendar } from '../time/calendar';
@@ -232,13 +233,13 @@ export function applyEditProposal(
       featureId,
     );
     // 下位領域を全て失ってどの年からも消えた上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
-    return withHistories(
+    return pruneSelectionRenames(withHistories(
       root,
       scrubReferencesToVanished(
         root.histories,
         settleParentsAfterVanish(root.histories, histories, featureId, featureBefore?.parentId, anchorTime, calendar),
       ),
-    );
+    ));
   }
 
   // **保存した属性を前へ引き継ぐ**（A1 / 反証 F1）。錨は「その時点の全体の写し」なので、
@@ -378,7 +379,7 @@ export function applyEditProposal(
   const rootWithMarks = withMovedRenameMarks(root, vertexCarries, anchorTime, calendar, histories);
   if (landing === undefined) return withHistories(rootWithMarks, histories);
   // 辺に足したばかりの頂点は、ほかの記録が引いていないので書き置きを残さない。
-  return finishSnap(rootWithMarks, histories, landing, tracks, anchorTime, calendar, landing.draggedExisted);
+  return pruneSelectionRenames(finishSnap(rootWithMarks, histories, landing, tracks, anchorTime, calendar, landing.draggedExisted));
 }
 
 /**
