@@ -82,7 +82,7 @@ describe('intervalRejectionMessage (FR-70)', () => {
 
     const start = intervalRejectionMessage({ code: 'startNotBeforeEnd' });
     expect(start).not.toContain('終了年');
-    expect(start).toContain('開始はこの錨の終了より前');
+    expect(start).toContain('この錨から途切れずに続く期間の終了より前');
 
     const beyond = intervalRejectionMessage({ code: 'endBeyondNextEnd' });
     expect(beyond).toContain('終了は次の錨の開始より前');

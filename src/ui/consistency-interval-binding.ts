@@ -270,7 +270,8 @@ function editIntervalState(
   // 集約地物の、下位領域の一覧だけが 1 つ前と違う歴史の錨（所属変更が一覧を変えるために作った歴史の錨）を消すと、
   // 1 つ前の歴史の錨が延びるが、その年からの一覧を実際の所属に揃える（B255）ので、同じ年に同じ中身の歴史の錨が
   // またでき、記録は消す前と同じになる。押す前の空打ちも確定もこの 1 本を通るので、予告と確定が同じ答えを出す。
-  if (sameRecords(root, edited.histories)) {
+  const endsAsRead = intent.op === ANCHOR_INTERVAL_OP.ChangeStart || intent.op === ANCHOR_INTERVAL_OP.Delete;
+  if (sameRecords(root, edited.histories, endsAsRead)) {
     if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) {
       return { ok: false, reason: { code: 'startLeavesRecordsUnchanged' } };
     }
@@ -300,8 +301,12 @@ function editIntervalState(
  *   歴史の錨が、利用者が作って後から一覧だけ変わったものだったとき）。
  * - **下位領域の一覧の並び**: 一覧は下位領域の側の所属の写しで、揃え直しは 1 つ前の歴史の錨の並びに足りない下位領域を
  *   後ろへ足して作る。所属変更が書いた並び（移ってきた下位領域が先頭）とは順が違うことがある。
+ *
+ * `endsAsRead` なら、終わりを実際に効く終わりで比べる（開始年の移動と歴史の錨の削除）。どちらも 1 つ前の歴史の錨の終わりを
+ * 書き直すので、次の歴史の錨の始まりと同じ年を終わりに書いてあるかどうかだけが変わることがある。終わりの編集では、その
+ * 書き方そのものが編集の対象なので、書かれたとおりに比べる。
  */
-function sameRecords(root: DomainRoot, after: readonly FeatureHistory[]): boolean {
+function sameRecords(root: DomainRoot, after: readonly FeatureHistory[], endsAsRead: boolean): boolean {
   const before = root.histories;
   if (before.length !== after.length) return false;
   /** 比べるための形: 歴史の錨の id は `ids` の同じ位置のもの、集約地物の下位領域の一覧は並べ直したもの。 */
@@ -310,6 +315,7 @@ function sameRecords(root: DomainRoot, after: readonly FeatureHistory[]): boolea
     series: {
       entries: history.series.entries.map((entry, k) => ({
         ...entry,
+        end: endsAsRead ? effectiveEnd(history.series.entries, k, calendar) : entry.end,
         anchor: createAnchor(
           ids.series.entries[k]!.anchor.id,
           createAnchorSnapshot(

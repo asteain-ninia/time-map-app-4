@@ -13,13 +13,6 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { parentExisting, parentNone } from '../domain/affiliation/decision';
-import { buildAffiliationProposal } from '../domain/affiliation/proposal';
-import {
-  applyAffiliationProposal,
-  toAffiliationEditProposal,
-} from '../domain/editing/apply-affiliation-proposal';
-import { createIdGeneratorState } from '../domain/id-generator';
 import { effectiveStateAt } from '../domain/promotion/materialize-over-time';
 import { existingSliceAt } from '../domain/hierarchy/existence';
 import { effectiveParentId } from '../domain/hierarchy/effective-parent';
@@ -887,28 +880,23 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
 });
 
 describe('B388 — 存続期間を確定して、取り消し・やり直し・保存を通す', () => {
-  it('上位領域が再び現れる年の下位領域一覧を、開き直しても保つ', () => {
-    const leaves = Array.from({ length: 6 }, (_, i) =>
-      leafTile(String(i), i * 10, 0, 10, 10, i < 2 ? 'A' : i < 4 ? 'B' : 'C'));
-    const features = [aggregate('A', ['0', '1'], 'U'), aggregate('B', ['2', '3'], 'U'),
-      aggregate('C', ['4', '5']), aggregate('U', ['A', 'B']), ...leaves.map((x) => x.feature)];
-    let root = project(eachInOwnSeries([history('U', [1000, 1600].map((year) => ({
-      year, features, vertices: leaves.flatMap((x) => x.vertices),
-    })))], calendar));
-    for (const [target, parent, year] of [['5', null, 1050], ['4', 'A', 1800], ['1', 'C', 1200]] as const) {
-      const time = timePointYear(year);
-      const state = effectiveStateAt(root, time, calendar);
-      const intent = parent === null ? parentNone : parentExisting(asFeatureId(parent));
-      const built = buildAffiliationProposal(state.features, asFeatureId(target), intent, {
-        idState: createIdGeneratorState(), now: () => 1, vertexStore: state.store,
-      });
-      if (built.status !== 'proposal') throw new Error('所属変更を組み立てられない');
-      root = applyAffiliationProposal(root, toAffiliationEditProposal(built.proposal, time), calendar);
-    }
+  it('上位領域が新しく居る年の下位領域一覧を、開き直しても保つ', () => {
+    // C は 1500 年からで、一覧は A だけ。F は 1000〜1300 年の間だけ C を上位領域にしている。
+    const a = leafTile('A', 0, 0, 10, 10, 'C');
+    const f = leafTile('F', 20, 0, 10, 10, 'C');
+    const topF = leafTile('F', 20, 0, 10, 10);
+    const root = project([
+      history('C', [{ year: 1500, features: [aggregate('C', ['A'])], vertices: [] }]),
+      history('A', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
+      history('F', [
+        { year: 1000, features: [f.feature], vertices: f.vertices },
+        { year: 1300, features: [topF.feature], vertices: topF.vertices },
+      ]),
+    ]);
     expect(loadIssues(reopened(root))).toEqual([]);
     const owner = root.histories.find((h) => h.featureId === asFeatureId('C'))!;
-    const original = owner.series.entries.find((e) => e.start.year === 1000)!;
-    const { result } = started(root, buildChangeStartIntent(owner.featureId, original.anchor.id, timePointYear(1650)));
+    const original = owner.series.entries.find((e) => e.start.year === 1500)!;
+    const { result } = started(root, buildChangeStartIntent(owner.featureId, original.anchor.id, timePointYear(1000)));
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
     const executed = result.command.execute(root).state;
     expect(executed).toBe(result.state);
@@ -918,9 +906,9 @@ describe('B388 — 存続期間を確定して、取り消し・やり直し・�
     expect(projectsEqual(redone, executed)).toBe(true);
     const loaded = reopened(redone);
     expect(loadIssues(loaded)).toEqual([]);
-    const feature = effectiveStateAt(loaded, timePointYear(1800), calendar).features
-      .find((f) => f.id === owner.featureId);
-    expect(feature).toMatchObject({ kind: 'aggregate', childIds: [asFeatureId('1')] });
+    const feature = effectiveStateAt(loaded, timePointYear(1100), calendar).features
+      .find((x) => x.id === owner.featureId);
+    expect(feature).toMatchObject({ kind: 'aggregate', childIds: [asFeatureId('A'), asFeatureId('F')] });
   });
 
   it.each(['start', 'delete'] as const)('土地を返したあとに持ち主のいない歴史を残さない: %s', (operation) => {
@@ -962,6 +950,59 @@ describe('B388 — 存続期間を確定して、取り消し・やり直し・�
     const loaded = reopened(redone);
     expect(loadIssues(loaded)).toEqual([]);
     expect(loaded.histories.some((h) => h.featureId === asFeatureId('D'))).toBe(false);
+  });
+});
+
+describe('B517・B518 — 開始年を動かしても、国は途切れず、終わりの年も変わらない', () => {
+  // 国 P は 1000 年から、1500 年に名前が変わり、2000 年に終わる。1000 年の歴史の錨の終わりは、終わりを打ってから
+  // 改名すれば 1500 年と書かれ、改名してから打てば書かれない。どちらも見た目は同じ記録。
+  const a = leafTile('a', 0, 0, 10, 10, 'P');
+  const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
+  const renamed = { ...aggregate('P', ['a', 'b']), attributes: createBasicAttributes('後の国', 0, 1) };
+  const rootWith = (writtenEnd: number | undefined): DomainRoot => project([
+    history('P', [
+      { year: 1000, ...(writtenEnd === undefined ? {} : { end: writtenEnd }), features: [aggregate('P', ['a', 'b'])], vertices: [] },
+      { year: 1500, end: 2000, features: [renamed], vertices: [] },
+    ]),
+    history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
+    history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
+  ]);
+
+  it.each([1500, undefined])('空いた年は前の名前の国が続き、州は国の下に居る（1000 年の歴史の錨に書かれた終わり: %s）', (writtenEnd) => {
+    const root = rootWith(writtenEnd);
+    const intent = buildChangeStartIntent(asFeatureId('P'), anchorOf('P', 1500), timePointYear(1600));
+    const { result } = started(root, intent);
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+    const after = result.command.execute(root).state;
+    const at = (year: number) => existingSliceAt(after.histories, timePointYear(year), calendar).features;
+    expect(at(1550).find((f) => f.id === asFeatureId('P'))?.attributes.name).not.toBe('後の国');
+    expect(at(1550).map((f) => [String(f.id), f.parentId])).toEqual([['P', undefined], ['a', 'P'], ['b', 'P']]);
+    expect(at(1600).find((f) => f.id === asFeatureId('P'))?.attributes.name).toBe('後の国');
+    expect(at(2000).map((f) => String(f.id))).toEqual(['a', 'b']);
+    // 押す前の空打ちも同じ記録を出す。
+    const preview = previewAnchorIntervalForRoot(root, intent);
+    if (!preview.ok) throw new Error(preview.reason.code);
+    expect(projectsEqual(preview.finalState, after)).toBe(true);
+    expect(loadIssues(reopened(after))).toEqual([]);
+  });
+
+  it.each([1500, undefined])('一覧の揃え直しで記録が元どおりになる移動・削除は、終わりの書き方によらず断る（%s）', (writtenEnd) => {
+    // 1000 年の歴史の錨の一覧は a だけ、b は 1500 年から国の下。1500 年の歴史の錨を動かしても、その年の一覧に b を
+    // 載せるために同じ中身の歴史の錨がまたできる。
+    const root = project([
+      history('P', [
+        { year: 1000, ...(writtenEnd === undefined ? {} : { end: writtenEnd }), features: [aggregate('P', ['a'])], vertices: [] },
+        { year: 1500, end: 2000, features: [aggregate('P', ['a', 'b'])], vertices: [] },
+      ]),
+      history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
+      history('b', [{ year: 1500, features: [b.feature], vertices: b.vertices }]),
+    ]);
+    const code = (intent: AnchorIntervalEditIntent): string => {
+      const preview = previewAnchorIntervalForRoot(root, intent);
+      return preview.ok ? 'ok' : preview.reason.code;
+    };
+    expect(code(buildChangeStartIntent(asFeatureId('P'), anchorOf('P', 1500), timePointYear(1600)))).toBe('startLeavesRecordsUnchanged');
+    expect(code(buildDeleteAnchorIntent(asFeatureId('P'), anchorOf('P', 1500)))).toBe('deleteChangesNothing');
   });
 });
 

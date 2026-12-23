@@ -747,5 +747,5 @@ export const PROPERTY_TEXT = {
     '延ばした期間には下位領域が無いので、直前の年の下位領域を合わせた形を写した末端地物にしますが、その期間にはこの上位領域の元の下位領域が、ほかの上位領域の下や最上位の地物としてまだ存在し、写した形と重なります。延ばした期間もこの上位領域の下位領域とするなら、その地物を所属変更でこの上位領域の下へ戻してください。',
   intervalEndNotAfterStart: '終了は開始より後にしてください。',
   intervalEndBeyondNextEnd: '終了は次の錨の開始より前にしてください。',
-  intervalStartNotBeforeEnd: '開始はこの錨の終了より前にしてください。',
+  intervalStartNotBeforeEnd: '開始は、この錨から途切れずに続く期間の終了より前にしてください。',
 } as const;
