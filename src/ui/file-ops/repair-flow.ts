@@ -22,6 +22,7 @@
 // 末項「確定までドメイン現状態を破壊しない」).
 
 import { HIERARCHY_VIOLATION } from '../../domain/hierarchy/validate';
+import { RING_VIOLATION, type RingViolation } from '../../domain/ring-hierarchy';
 import { checkHierarchyOverTime, createSpatialOverlapProbe, distinctAnchorTimes } from '../../domain/persistence/consistency';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare, normalize, type Normalized } from '../../domain/time/normalized';
@@ -418,14 +419,53 @@ function sameIssueAnyYear(kept: Inconsistency, inc: Inconsistency): boolean {
   return a.every((id, i) => id === b[i]);
 }
 
+function sameRingViolation(a: RingViolation, b: RingViolation): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.ringId === b.ringId && a.relatedRingId === b.relatedRingId) return true;
+  // 兄弟・離れた外周の重なりでは組に順序がない。穴と親の違反は向きを保つ。
+  return (a.kind === RING_VIOLATION.SiblingsOverlap || a.kind === RING_VIOLATION.EnclavesOverlap)
+    && a.ringId === b.relatedRingId && a.relatedRingId === b.ringId;
+}
+
 /**
  * 置き場の行（B58）で揃えた後も、行 `inc` が検出されているか（進め役の仮決定 21）。同じ不整合かは
- * {@link sameIssueAnyYear} で見る（年は問わない。揃えると記録の年が動くことがあるので、年まで比べると、まだ残っている
- * 行を解けたと見誤る）。対象の地物を持たない行は同じものか見分けられないので、残っているとみなす（今までどおり当てる）。
+ * 基本は {@link sameIssueAnyYear}、ただし修復の対象が変わらない内訳・写しの並びでは区別しない（B444）。
+ * 年は問わない。揃えると記録の年が動くことがあるので、年まで比べると、まだ残っている
+ * 行を解けたと見誤る。対象の地物を持たない行は同じものか見分けられないので、残っているとみなす（今までどおり当てる）。
  */
 function stillDetected(inc: Inconsistency, detected: readonly Inconsistency[]): boolean {
   if (inc.featureIds.length === 0) return true;
-  return detected.some((r) => sameIssueAnyYear(inc, r));
+  return detected.some((r) => {
+    if (inc.kind !== r.kind) return false;
+    switch (inc.kind) {
+      // 欠けた点の並びや最初の違反の説明が変わっても、同じ対象の問題が
+      // 一部でも残るなら当てる。元の問題が全部解け、別の問題だけがあるなら
+      // もう一度聞く（地物を不要に除外しない）。表示の文字列を分解しない。
+      case INCONSISTENCY.MissingVertexReference:
+        if (inc.missingVertexIds === undefined || r.missingVertexIds === undefined) return sameIssueAnyYear(inc, r);
+        return inc.featureIds.length === 1 && r.featureIds.length === 1
+          && inc.featureIds[0] === r.featureIds[0]
+          && r.missingVertexIds.some(id => inc.missingVertexIds!.includes(id));
+      case INCONSISTENCY.RingHierarchyInvalid:
+        if (inc.ringViolations === undefined || r.ringViolations === undefined) return sameIssueAnyYear(inc, r);
+        return inc.featureIds.length === 1 && r.featureIds.length === 1
+          && inc.featureIds[0] === r.featureIds[0]
+          && r.ringViolations.some(v => inc.ringViolations!.some(old => sameRingViolation(old, v)));
+      case INCONSISTENCY.DuplicateOwnerHistory:
+        return inc.featureIds.length === 1 && r.featureIds.length === 1
+          && inc.featureIds[0] === r.featureIds[0];
+      case INCONSISTENCY.RecordOutsideOwnSeries:
+        // 持ち主は先頭。後続の写しの数・並びは、その系列を直す方法の対象ではない。
+        return inc.featureIds[0] === r.featureIds[0];
+      case INCONSISTENCY.VertexCoordinateDivergence:
+        // 頂点の食い違いは頂点番号で同一性が決まる。引用する地物の写しが整理
+        // されても同じ頂点は残り得る。別の頂点の問題では代用しない。
+        if (inc.detail?.startsWith('vertex:') === true) return inc.detail === r.detail;
+        return sameIssueAnyYear(inc, r);
+      default:
+        return sameIssueAnyYear(inc, r);
+    }
+  });
 }
 
 function isDuplicateFeature(inc: Inconsistency): boolean {

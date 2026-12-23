@@ -122,6 +122,7 @@ function mountApp(
   extra: {
     readonly onDraftDiscarded?: (count: number) => void;
     readonly onDraftLost?: (what: string) => void;
+    readonly onPendingNavigationLost?: (kind: 'tool' | 'time') => void;
     readonly onFocusSelection?: () => void;
     /** 確認の板の開閉を受ける口（増分 5 の手直し A3 / A4）。 */
     readonly onModalChange?: (open: boolean) => void;
@@ -189,6 +190,7 @@ function mountApp(
           }}
           {...(extra.onDraftDiscarded ? { onDraftDiscarded: extra.onDraftDiscarded } : {})}
           {...(extra.onDraftLost ? { onDraftLost: extra.onDraftLost } : {})}
+          {...(extra.onPendingNavigationLost ? { onPendingNavigationLost: extra.onPendingNavigationLost } : {})}
           {...(extra.onFocusSelection ? { onFocusSelection: extra.onFocusSelection } : {})}
           {...(extra.onModalChange ? { onModalChange: extra.onModalChange } : {})}
           {...(extra.resolveProximity ? { resolveProximity: extra.resolveProximity } : {})}
@@ -1955,6 +1957,57 @@ describe('B4 progress: mounted add property form', () => {
     expect(h.committedInfo).toHaveLength(1);
     expect(screen.queryByTestId('add-save-busy')).not.toBeInTheDocument();
     expect(screen.queryByTestId('add-property-form')).not.toBeInTheDocument();
+  });
+
+  it.each(['tool','time'] as const)('B446: 保存が先に終わって待っていた%sの確認が消えるなら、操作が無くなったことを知らせる', (kind) => {
+    let resume: (() => void) | undefined;
+    const lost = vi.fn();
+    const h = mountApp(undefined, {
+      onPendingNavigationLost: lost,
+      startProcessWithProgress: (_proposal, request) => {
+        request.onProgress({ stage: 'detect' });
+        resume = () => request.onFinished(request.isCurrent() ? committed : undefined);
+      },
+    });
+    form();
+    fireEvent.click(screen.getByTestId('add-save'));
+    expect(screen.getByTestId('add-save-busy')).toBeInTheDocument();
+    if (kind === 'tool') selectTool('tool-edit.select');
+    else act(() => h.store.getState().setCurrentTime(timePointYearMonthDay(1800,1,1),'numericJump'));
+    expect(screen.getByTestId('add-draft-discard-confirm')).toBeInTheDocument();
+    expect(h.store.getState().currentTime.year).toBe(1500);
+    expect(h.store.getState().activeTool).toBe('add.point');
+    act(() => resume!());
+    expect(h.committedInfo).toHaveLength(1);
+    expect(screen.queryByTestId('add-draft-discard-confirm')).not.toBeInTheDocument();
+    expect(h.store.getState().currentTime.year).toBe(1500);
+    expect(h.store.getState().activeTool).toBe('add.point');
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(lost).toHaveBeenCalledWith(kind);
+    // 利用者がもう一度頼んだ操作は、保存後の空の下書きでそのまま通る。
+    if (kind === 'tool') selectTool('tool-edit.select');
+    else act(() => h.store.getState().setCurrentTime(timePointYearMonthDay(1800,1,1),'numericJump'));
+    expect(kind === 'tool' ? h.store.getState().activeTool : h.store.getState().currentTime.year)
+      .toBe(kind === 'tool' ? 'edit.select' : 1800);
+  });
+
+  it('B446: 保存中に年の変更を頼んでも、続けると回答した後なら消失を知らせない', () => {
+    let resume: (() => void) | undefined;
+    const lost = vi.fn();
+    const h = mountApp(undefined, {
+      onPendingNavigationLost: lost,
+      startProcessWithProgress: (_proposal, request) => {
+        request.onProgress({ stage: 'detect' });
+        resume = () => request.onFinished(request.isCurrent() ? committed : undefined);
+      },
+    });
+    form();
+    fireEvent.click(screen.getByTestId('add-save'));
+    act(() => h.store.getState().setCurrentTime(timePointYearMonthDay(1800,1,1),'numericJump'));
+    act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
+    act(() => resume!());
+    expect(h.committedInfo).toHaveLength(1);
+    expect(lost).not.toHaveBeenCalled();
   });
 
   it('rejects an interleaved root change and keeps the actual typed fields available', () => {
