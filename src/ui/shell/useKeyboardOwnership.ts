@@ -454,9 +454,21 @@ export function useKeyboardOwnership({
     (knifeDrawing && knifeHasUndoPoint) ||
     (ringEditDrawing && ringHasUndoPoint) ||
     (drillDrawing && drillHasUndoPoint);
+  // 分割・穴あけの名前入力段は、欄の中（下の `editablePassthroughBlocked`）と
+  // メニューでは大域の履歴を取り消す。欄の外でも同じにする: この段では点戻しの
+  // 登録が無く（`toolPointUndoAvailable` が偽）、名前入力段まで「戻す点あり」と
+  // 数える `toolHoldsUndoPoint` で止めると Ctrl+Z だけ何も起きなかった（B393、
+  // 所有者の答え 2026-12-23「イ」）。点を打っている間は登録があるので二重に
+  // 戻らない。追加・測量・輪郭が戻す点を持つ間は今までどおり止める。
+  const knifeOrDrillNameStage =
+    (knifeDrawing || drillDrawing) &&
+    !toolPointUndoAvailable &&
+    !addDrawing &&
+    !surveyDrafting &&
+    !(ringEditDrawing && ringHasUndoPoint);
   const alwaysAllowedShortcuts =
     focusOwner === FOCUS_OWNER.ToolDrawing
-      ? toolHoldsUndoPoint
+      ? toolHoldsUndoPoint && !knifeOrDrillNameStage
         ? SAVE_WHILE_TOOL_OWNS_KEYBOARD
         : HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT
       : undefined;

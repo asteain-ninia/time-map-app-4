@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { commitOneFace, launchApp } from './helpers';
 
 for (const tool of ['knife', 'drill'] as const) {
-  for (const mode of ['untouched', 'sibling', 'cleared', 'cleared-only'] as const) {
+  for (const mode of ['untouched', 'blurred', 'sibling', 'cleared', 'cleared-only'] as const) {
     test(`B393: ${tool} の種別欄に焦点がある Ctrl+Z (${mode})`, async () => {
       const { app, page } = await launchApp();
       try {
@@ -28,6 +28,17 @@ for (const tool of ['knife', 'drill'] as const) {
         await expect(redo).toHaveText('0');
         if (mode === 'untouched') {
           await kind.focus();
+          await page.keyboard.press('Control+z');
+          await expect(redo).toHaveText('1');
+          return;
+        }
+        if (mode === 'blurred') {
+          // 欄の外を押して焦点がどの欄にも無い形でも、欄の中と同じく
+          // 分割・穴あけの前の編集を取り消す（所有者の答え「イ」）。
+          await name.focus();
+          await page.evaluate(() => {
+            (document.activeElement as HTMLElement | null)?.blur();
+          });
           await page.keyboard.press('Control+z');
           await expect(redo).toHaveText('1');
           return;
