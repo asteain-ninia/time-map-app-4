@@ -432,8 +432,9 @@ function sameRingViolation(a: RingViolation, b: RingViolation): boolean {
  * 基本は {@link sameIssueAnyYear}、ただし修復の対象が変わらない内訳・写しの並びでは区別しない（B444）。
  * 年は問わない。揃えると記録の年が動くことがあるので、年まで比べると、まだ残っている
  * 行を解けたと見誤る。対象の地物を持たない行は同じものか見分けられないので、残っているとみなす（今までどおり当てる）。
+ * 重複した歴史の行は、置き場・年ごとの行より先に当たり再検査を通らないため、専用の再照合は置かない。
  */
-function stillDetected(inc: Inconsistency, detected: readonly Inconsistency[]): boolean {
+export function stillDetected(inc: Inconsistency, detected: readonly Inconsistency[]): boolean {
   if (inc.featureIds.length === 0) return true;
   return detected.some((r) => {
     if (inc.kind !== r.kind) return false;
@@ -451,9 +452,6 @@ function stillDetected(inc: Inconsistency, detected: readonly Inconsistency[]): 
         return inc.featureIds.length === 1 && r.featureIds.length === 1
           && inc.featureIds[0] === r.featureIds[0]
           && r.ringViolations.some(v => inc.ringViolations!.some(old => sameRingViolation(old, v)));
-      case INCONSISTENCY.DuplicateOwnerHistory:
-        return inc.featureIds.length === 1 && r.featureIds.length === 1
-          && inc.featureIds[0] === r.featureIds[0];
       case INCONSISTENCY.RecordOutsideOwnSeries:
         // 持ち主は先頭。後続の写しの数・並びは、その系列を直す方法の対象ではない。
         return inc.featureIds[0] === r.featureIds[0];

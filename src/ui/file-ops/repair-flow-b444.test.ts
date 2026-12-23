@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
 import { withLeafShape } from '../../domain/feature';
+import { RING_VIOLATION } from '../../domain/ring-hierarchy';
+import { detectRecordsOutsideOwnSeries } from '../../domain/persistence/consistency';
 import { asRingId } from '../../domain/ids';
 import { createShape, createHoleRing, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
 import { lineFeature, CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
 import { applyRepairWithReport, checkConsistency, INCONSISTENCY, REPAIR_OPTION, type DomainProject } from '../../domain/persistence/index';
-import { applyChosenRepairs, buildRepairRows, defaultRepairChoices, REPAIR_OUTCOME } from './repair-flow';
+import { applyChosenRepairs, buildRepairRows, defaultRepairChoices, REPAIR_OUTCOME, stillDetected } from './repair-flow';
 
 const start = timePointYear(1000);
 const a = lineFeature('a','A');
@@ -121,6 +123,94 @@ describe('B444: 再検査で残る不整合の中身', () => {
     expect(result.outcome).toBe(unrelated?REPAIR_OUTCOME.Unresolved:REPAIR_OUTCOME.Applied);
     if(result.outcome===REPAIR_OUTCOME.Incomplete)throw new Error(result.outcome);
     expect(result.project.histories.map(h=>h.featureId)).toEqual(unrelated?[fid('L')]:[]);
+  });
+
+  it.each([RING_VIOLATION.SiblingsOverlap,RING_VIOLATION.EnclavesOverlap])('重なった輪の組の前後だけが逆の行も同じ違反として修復する (%s)', kind => {
+    const outer=leafTile('L',0,0,10,10), first=leafTile('first',2,2,4,4), second=leafTile('second',4,4,4,4);
+    if(outer.feature.kind!=='leaf') throw new Error('leaf expected');
+    const root=outer.feature.shape.rings[0]!;
+    const rings=kind===RING_VIOLATION.SiblingsOverlap
+      ? [root,createHoleRing(asRingId('one'),first.vertices.map(v=>v.id),root.id),
+        createHoleRing(asRingId('two'),second.vertices.map(v=>v.id),root.id)]
+      : [createTerritoryRing(asRingId('one'),first.vertices.map(v=>v.id)),
+        createTerritoryRing(asRingId('two'),second.vertices.map(v=>v.id))];
+    const leaf=withLeafShape(outer.feature,createShape(rings));
+    const vertices=[...outer.vertices,...first.vertices,...second.vertices];
+    const raw:DomainProject={histories:[history('orphan','copy',leaf,vertices),history('L','own',leaf,vertices)],
+      settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP};
+    const report=checkConsistency(raw,CAL);
+    const orphan=report.inconsistencies.find(i=>i.kind===INCONSISTENCY.OrphanHistory)!;
+    const invalid=report.inconsistencies.find(i=>i.kind===INCONSISTENCY.RingHierarchyInvalid)!;
+    const violation=invalid.ringViolations!.find(v=>v.kind===kind)!;
+    expect(violation.relatedRingId).toBeDefined();
+    const reversed={...violation,ringId:violation.relatedRingId!,relatedRingId:violation.ringId};
+    const old={...invalid,ringViolations:[reversed]};
+    const rows=buildRepairRows({ok:false,inconsistencies:[orphan,old]},{project:raw,calendar:CAL});
+    const result=applyChosenRepairs(raw,rows,defaultRepairChoices(rows),CAL);
+    expect(result.outcome).toBe(REPAIR_OUTCOME.Applied);
+    if(result.outcome!==REPAIR_OUTCOME.Applied) throw new Error(result.outcome);
+    expect(result.project.histories).toEqual([]);
+  });
+
+  it('重複した歴史の行は置き場・年ごとの行より先に修復し、再照合に届かない', () => {
+    const mixed = {featureId:fid('a'),series:{entries:[{start,end:null,
+      anchor:anchorOf('mixed',[a.feature,b.feature],[...a.vertices,...b.vertices])}]}};
+    const raw:DomainProject={histories:[mixed,
+      history('a','duplicate',a.feature,a.vertices),history('b','own',b.feature,b.vertices),
+      history('orphan','copy',a.feature,a.vertices)],settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP};
+    const report=checkConsistency(raw,CAL);
+    const rows=buildRepairRows(report,{project:raw,calendar:CAL});
+    const kinds=rows.map(r=>r.inconsistency.kind);
+    const duplicate=kinds.indexOf(INCONSISTENCY.DuplicateOwnerHistory);
+    const placement=kinds.indexOf(INCONSISTENCY.RecordOutsideOwnSeries);
+    expect(duplicate).toBeGreaterThanOrEqual(0);
+    expect(placement).toBeGreaterThan(duplicate);
+    expect(rows.slice(0,duplicate+1).every(r=>r.inconsistency.atTime===undefined)).toBe(true);
+    const result=applyChosenRepairs(raw,rows,defaultRepairChoices(rows),CAL);
+    expect(result.outcome).toBe(REPAIR_OUTCOME.Applied);
+    if(result.outcome!==REPAIR_OUTCOME.Applied) throw new Error(result.outcome);
+    expect(checkConsistency(result.project,CAL).inconsistencies).toEqual([]);
+    expect(result.project.histories.map(h=>h.featureId)).toEqual([fid('a'),fid('b')]);
+  });
+
+  it('置き場の行は写しの数・順序ではなく系列の持ち主で決める', () => {
+    const c=lineFeature('c','C');
+    const ownerWith = (owner: string, features: readonly Feature[]) => ({
+      featureId:fid(owner),series:{entries:[{start,end:null,anchor:anchorOf(owner,features,[...a.vertices,...b.vertices,...c.vertices])}]},
+    });
+    const original=detectRecordsOutsideOwnSeries([ownerWith('a',[a.feature,b.feature,c.feature])])[0]!;
+    const remaining=detectRecordsOutsideOwnSeries([ownerWith('a',[a.feature,c.feature])])[0]!;
+    const other=detectRecordsOutsideOwnSeries([ownerWith('c',[c.feature,a.feature])])[0]!;
+    expect(original.featureIds).toEqual([fid('a'),fid('b'),fid('c')]);
+    expect(remaining.featureIds).toEqual([fid('a'),fid('c')]);
+    expect(stillDetected(original,[remaining])).toBe(true);
+    // 集合が同じでも持ち主が違えば別の行。
+    expect(stillDetected(remaining,[other])).toBe(false);
+  });
+
+  it('孤立した写し由来の頂点の食い違いが解けたら、別の頂点の食い違いで代用しない', () => {
+    const second=a.vertices[1]!.id;
+    const lineBoth={...b.feature,vertexIds:[shared,second]};
+    const raw:DomainProject={histories:[
+      history('a','own',a.feature,a.vertices),
+      history('orphan','copy',a.feature,[createVertex(shared,{lon:1,lat:0}),a.vertices[1]!]),
+      history('b','own',lineBoth,[a.vertices[0]!,createVertex(second,{lon:12,lat:1})]),
+    ],settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP};
+    const report=checkConsistency(raw,CAL);
+    const orphan=report.inconsistencies.find(i=>i.kind===INCONSISTENCY.OrphanHistory)!;
+    const divergences=report.inconsistencies.filter(i=>i.kind===INCONSISTENCY.VertexCoordinateDivergence);
+    const resolved=divergences.find(i=>i.detail===`vertex:${shared}`)!;
+    const remaining=divergences.find(i=>i.detail===`vertex:${second}`)!;
+    expect(resolved).toBeDefined();expect(remaining).toBeDefined();
+    const interim=applyRepairWithReport(raw,orphan,REPAIR_OPTION.MaterializeOrphanHistory,CAL).project;
+    const after=checkConsistency(interim,CAL).inconsistencies.filter(i=>i.kind===INCONSISTENCY.VertexCoordinateDivergence);
+    expect(after.map(i=>i.detail)).toEqual([remaining.detail]);
+    const rows=buildRepairRows({ok:false,inconsistencies:[orphan,resolved]},{project:raw,calendar:CAL});
+    const result=applyChosenRepairs(raw,rows,defaultRepairChoices(rows),CAL);
+    expect(result.outcome).toBe(REPAIR_OUTCOME.Unresolved);
+    if(result.outcome!==REPAIR_OUTCOME.Unresolved) throw new Error(result.outcome);
+    expect(result.remaining.inconsistencies.filter(i=>i.kind===INCONSISTENCY.VertexCoordinateDivergence).map(i=>i.detail))
+      .toEqual([remaining.detail]);
   });
 
   it('孤立した写し側だけが欠け、本物に欠けがないなら本物を除外しない', () => {

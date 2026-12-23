@@ -76,6 +76,21 @@ describe('B445: 孤立した歴史と本物の上位領域が同じ持ち主番�
     expect(dangling(raw).map(i=>i.featureIds)).toContainEqual([id('C')]);
   });
 
+  it('孤立した系列、写しを抱える本物、きれいな本物の順でも最後の本物だけを数えない', () => {
+    const raw: DomainProject = {settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[
+      singleAnchorHistory('P',[guest.feature],createVertexStore(guest.vertices)),
+      singleAnchorHistory('P',[parent,withParentId(child.feature,id('P'))],createVertexStore(child.vertices)),
+      singleAnchorHistory('P',[parent],empty),
+      singleAnchorHistory('C',[withParentId(child.feature,id('P'))],createVertexStore(child.vertices)),
+    ]};
+    expect(dangling(raw).map(i=>i.featureIds)).toContainEqual([id('C')]);
+    expect(checkHierarchyOverTime(raw.histories,CAL).filter(i=>i.detail==='dangling-parent').map(i=>i.featureIds))
+      .toContainEqual([id('C')]);
+    // 先に残る本物がきれいなら、同じ3系列でも親は数える。
+    const cleanFirst={...raw,histories:[raw.histories[0]!,raw.histories[2]!,raw.histories[1]!,raw.histories[3]!]};
+    expect(dangling(cleanFirst)).toEqual([]);
+  });
+
   it('孤立した歴史だけで本物の上位領域が無ければ壊れた参照を出す', () => {
     const raw:DomainProject={settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[
       singleAnchorHistory('P',[guest.feature],createVertexStore(guest.vertices)),

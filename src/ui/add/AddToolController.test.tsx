@@ -2004,9 +2004,34 @@ describe('B4 progress: mounted add property form', () => {
     form();
     fireEvent.click(screen.getByTestId('add-save'));
     act(() => h.store.getState().setCurrentTime(timePointYearMonthDay(1800,1,1),'numericJump'));
-    act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
+    expect(screen.getByTestId('add-draft-discard-confirm')).toBeInTheDocument();
+    // React が再描画する前に保存も終える。「続ける」の意思はその場で反映する。
+    act(() => {
+      fireEvent.click(screen.getByTestId('add-draft-discard-no'));
+      resume!();
+    });
+    expect(h.committedInfo).toHaveLength(1);
+    expect(h.store.getState().currentTime.year).toBe(1500);
+    expect(lost).not.toHaveBeenCalled();
+  });
+
+  it('B446: Escape の確認が保存成功で消えても、道具・年の通知を出さない', () => {
+    let resume: (() => void) | undefined;
+    const lost = vi.fn();
+    const h = mountApp(undefined, {
+      onPendingNavigationLost: lost,
+      startProcessWithProgress: (_proposal, request) => {
+        request.onProgress({ stage: 'detect' });
+        resume = () => request.onFinished(request.isCurrent() ? committed : undefined);
+      },
+    });
+    form();
+    fireEvent.click(screen.getByTestId('add-save'));
+    pressEscape();
+    expect(screen.getByTestId('add-draft-discard-confirm')).toBeInTheDocument();
     act(() => resume!());
     expect(h.committedInfo).toHaveLength(1);
+    expect(screen.queryByTestId('add-draft-discard-confirm')).not.toBeInTheDocument();
     expect(lost).not.toHaveBeenCalled();
   });
 
