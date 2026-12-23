@@ -492,7 +492,7 @@ export function useConflictHandlers({
       const conflictAt = conflictState?.anchorTime ?? store.getState().currentTime;
       // 止まっていたのが **追加** なら、直接の確定と同じ入口を通す（上位領域を整えられなかったら言う）。
       const addedId = conflictState?.addedFeatureId;
-      // 共有解除の吸着の抑えも新しい番号へ付け替える（直接の確定と同じ順で、記録の前に）。
+      // 共有解除の吸着の抑えも新しい番号へ写す（直接の確定と同じ順で、記録の前に）。
       const movedRenames = conflictState?.movedVertexRenames;
       if (result.status === PROCESS_STATUS.Committed && movedRenames !== undefined && movedRenames.size > 0) {
         const s = store.getState();
