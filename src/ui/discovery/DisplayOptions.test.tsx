@@ -287,12 +287,6 @@ describe('表示 ▾ — 深さの強調（G-6 / R8）', () => {
     const toggle = screen.getByTestId('display-filter-emphasize-depth-toggle');
     expect(toggle).not.toBeChecked();
     expect(screen.getByTestId('display-filter-emphasize-depth')).toBeDisabled();
-    // 値はその場で反映されるので、Ctrl+Z を文字の履歴に譲らない（譲ると年の欄だけ戻る）。
-    expect(screen.getByTestId('display-filter-emphasize-depth')).toHaveAttribute(
-      'data-text-history',
-      'blocked',
-    );
-    expect(screen.getByTestId('display-filter-depth')).toHaveAttribute('data-text-history', 'blocked');
     fireEvent.click(toggle);
     expect(store.getState().filter.emphasizedDepth).toBe(0);
     fireEvent.change(screen.getByTestId('display-filter-emphasize-depth'), {

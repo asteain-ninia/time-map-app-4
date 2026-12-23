@@ -219,8 +219,6 @@ export function useShortcuts(options: UseShortcutsOptions): void {
         const id = keymap.resolve(chord);
         // 空に戻した欄は文字の履歴に譲る。未入力の欄では、既定の動きでも別欄の入力を
         // 戻してしまうことがあるので、他の欄に入力があれば打鍵を止める（B393）。
-        // 深さ・表示の板の数値欄も同じ名乗り（blocked）を持つ。値は打つたびにその場で
-        // 反映されるので文字の履歴に譲るものが無く、譲ると年の欄の値だけが戻る。
         const textHistory = editableTarget?.textHistory;
         if (textHistory !== undefined && (id === COMMAND_ID.EditUndo || id === COMMAND_ID.EditRedo)) {
           if (textHistory === 'blocked') e.preventDefault();

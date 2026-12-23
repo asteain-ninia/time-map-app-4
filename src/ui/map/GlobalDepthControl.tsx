@@ -166,7 +166,6 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
           <input
             type="number"
             data-testid="depth-focus-depth"
-            data-text-history="blocked"
             aria-label={DISPLAY_CONTROL_STRINGS.focusDepthLabel}
             min={0}
             step={1}

@@ -87,8 +87,6 @@ describe('GlobalDepthControl — 個別フォーカス (FR-43, 常設・disabled
     expect(apply).toBeDisabled();
     expect(apply).toHaveTextContent('地物を選ぶと使えます');
     expect(screen.getByTestId('depth-focus-depth')).toBeDisabled();
-    // 値はその場で反映されるので、Ctrl+Z を文字の履歴に譲らない（譲ると年の欄だけ戻る）。
-    expect(screen.getByTestId('depth-focus-depth')).toHaveAttribute('data-text-history', 'blocked');
     expect(screen.getByTestId('depth-focus-emphasize')).toBeDisabled();
     expect(screen.getByTestId('depth-focus-clear')).toBeDisabled();
     // BH1-18: 無効の間も「やめる」が何をやめるのか吹き出しで言う。

@@ -365,7 +365,6 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
               type="number"
               className="display-filter__depth-value"
               data-testid="display-filter-emphasize-depth"
-              data-text-history="blocked"
               aria-label={FILTER_STRINGS.emphasizeDepthLabel}
               min={0}
               step={1}
@@ -433,7 +432,6 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
               type="number"
               className="display-filter__depth-value"
               data-testid="display-filter-depth"
-              data-text-history="blocked"
               aria-label={FILTER_STRINGS.depthLabel}
               min={0}
               step={1}
