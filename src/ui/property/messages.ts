@@ -474,9 +474,16 @@ export const PROPERTY_STRINGS = {
   impactAutoRemoved: (count: number, names: string): string =>
     `${String(count)} 件（${names}）が、下位領域を全て失うため一緒に消えます`,
   impactAutoRemovedNone: 'なし（下位領域を全て失った集約は自動で消えます）',
-  /** 下位領域を失う年からだけ消え、ほかの年の記録は残る集約地物（手直し 3 回目）。 */
-  impactPartlyRemoved: (count: number, names: string): string =>
-    `${String(count)} 件（${names}）は、下位領域を全て失う年から消えます（それより前の年の記録は残ります）`,
+  /**
+   * 下位領域を失う年にだけ消え、ほかの年の記録は残る集約地物（手直し 3 回目）。残る年が、消える年より古い側だけ・
+   * 新しい側だけ・それ以外（両側、または消える年どうしの間）のどれかで言い分ける（B484）。
+   */
+  impactPartlyRemovedOlderRemains: (count: number, names: string): string =>
+    `${String(count)} 件（${names}）は、下位領域を全て失う年から消えます（それより古い年の記録は残ります）`,
+  impactPartlyRemovedNewerRemains: (count: number, names: string): string =>
+    `${String(count)} 件（${names}）は、下位領域を全て失う年だけ消えます（それより新しい年の記録は残ります）`,
+  impactPartlyRemovedBothRemain: (count: number, names: string): string =>
+    `${String(count)} 件（${names}）は、下位領域を全て失う年だけ消えます（ほかの年の記録は残ります）`,
   impactNamesWithRest: (names: string, rest: number): string =>
     `${names} ほか ${String(rest)} 件`,
   impactConfirm: '影響を整理して削除',

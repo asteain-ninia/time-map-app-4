@@ -3,7 +3,8 @@
 //
 // 所有者の裁定は「削除＝その地物の錨をすべて消し、子は最上位へ昇格。**消す前に影響を
 // 見せる**」なので、ここで固定するのは **数え上げが実際の結果と一致すること**である
-// （文言は UI 側の `delete-impact.test.ts` が見る）。
+// （文言は UI 側の `delete-impact.test.ts` が見る）。対象のほかに居なくなる集約地物は、確定の
+// 結果から数える `cascade.test.ts` が見る（B293）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -12,7 +13,6 @@ import { asFeatureId } from '../ids';
 import { DELETE_VERDICT } from './eligibility';
 import { aggregate, anchorOf, fid, leafTile, stateOf } from './fixtures';
 import { describeDeletionImpact, directChildCountAt } from './impact';
-import { createDeleteFeatureCommand } from './command';
 
 describe('describeDeletionImpact — 削除の影響を数える（設計書 §A.3）', () => {
   it('集約地物を消すと、下位領域が「最上位へ移るもの」として全部挙がる', () => {
@@ -42,32 +42,6 @@ describe('describeDeletionImpact — 削除の影響を数える（設計書 §A
     expect(impact.ownsShape).toBe(true);
     expect(impact.vertexCount).toBe(4);
     expect(impact.promotedChildIds).toEqual([]);
-    expect(impact.autoRemovedIds).toEqual([]);
-  });
-
-  it('最後の下位領域を消すと、空になる集約地物が「自動で消える地物」に挙がる', () => {
-    const a = leafTile('a', 0, 0, 10, 10, 'agg');
-    const agg = aggregate('agg', ['a']);
-    const state = stateOf(anchorOf('an-0', [agg, a.feature], a.vertices));
-
-    const impact = describeDeletionImpact(state, fid('a'), [0]);
-
-    expect(impact.autoRemovedIds).toEqual([fid('agg')]);
-  });
-
-  it('数え上げは、実際に消したあとの状態と一致する（説明が嘘をつかない）', () => {
-    const a = leafTile('a', 0, 0, 10, 10, 'agg');
-    const agg = aggregate('agg', ['a']);
-    const state = stateOf(anchorOf('an-0', [agg, a.feature], a.vertices));
-
-    const impact = describeDeletionImpact(state, fid('a'), [0]);
-    const after = createDeleteFeatureCommand(state, fid('a')).execute(state).state;
-    const survivorIds = new Set(
-      after.anchors.flatMap((an) => an.snapshot.features.map((f) => f.id)),
-    );
-
-    // 「自動で消える」と言ったものは、本当に消えている。
-    for (const id of impact.autoRemovedIds) expect(survivorIds.has(id)).toBe(false);
   });
 
   it('全部の年を横断して数える（ある年にだけ子が居る場合も落とさない）', () => {

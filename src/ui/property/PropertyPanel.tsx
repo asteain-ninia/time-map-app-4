@@ -142,7 +142,7 @@ export interface PropertyPanelProps<S> {
   readonly onDeleteFeature?: (featureId: FeatureId) => void;
   /**
    * **消す前に見せる影響の一覧**（設計書 §A.3 / 増分 7 の中身 6）。押した瞬間に
-   * ホストが `describeDeletionImpact` → `buildDeleteImpactView` で組み立てて返す。
+   * ホストが `forecastDeleteForRoot` → `buildDeleteImpactView` で組み立てて返す。
    * 未配線なら名前だけを出す従来の確認へ落ちる。
    */
   readonly resolveDeleteImpact?: (featureId: FeatureId) => DeleteImpactView;

@@ -36,6 +36,14 @@ export {
 } from './impact';
 
 export {
+  REMAINING_SIDE,
+  type RemainingSide,
+  type PartlyRemovedAggregate,
+  type DeletionCascade,
+  deletionCascadeBetween,
+} from './cascade';
+
+export {
   DELETE_FEATURE_COMMAND_KIND,
   DELETE_FEATURE_COMMAND_LABEL,
   createDeleteFeatureCommand,

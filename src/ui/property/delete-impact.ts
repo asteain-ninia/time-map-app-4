@@ -4,6 +4,9 @@
 // 書き写さないのと同じ理由で、文はドメインに置かない）。この module がその数を
 // **画面に出す文**へ写す 1 か所である。純粋なので検査で固定できる。
 //
+// 対象のほかに居なくなる集約地物は、確定と同じ命令の結果から数えたもの（{@link DeletionCascade}。
+// `ui/delete-forecast.ts`）を受け取る。命令の構築が断った記録では数えられないので、その群を出さない。
+//
 // **数え上げと文を分ける理由**: 方針が「参照があれば断る」へ転んでも、変わるのは
 // {@link DeleteImpactView.blockedReason} と実行ボタンの文言だけで、影響の一覧そのものは
 // 同じである（設計書 §A.3 の「方針中立の UI 契約」）。
@@ -12,8 +15,8 @@
 // 「気をつけること」の行として出す。文も止めない側の言い方（`deleteCautionMessage`）を
 // 使う ―― 押せるボタンの隣に「削除できません」が並ぶのは読めない（司令塔の決定 (7)）。
 
-import type { DeletionImpact } from '../../domain/deletion/index';
-import { DELETE_VERDICT, deleteCautionMessage } from '../../domain/deletion/index';
+import type { DeletionCascade, DeletionImpact, RemainingSide } from '../../domain/deletion/index';
+import { DELETE_VERDICT, REMAINING_SIDE, deleteCautionMessage } from '../../domain/deletion/index';
 import type { FeatureId } from '../../domain/ids';
 import type { ImpactGroup } from '../shell/ImpactConfirmDialog';
 
@@ -49,6 +52,38 @@ export function summarizeNames(
     : PROPERTY_STRINGS.impactNamesWithRest(shown.join(PROPERTY_TEXT.nameSeparator), rest);
 }
 
+/** 一部の年だけ居なくなる集約地物の行を、居続ける年の側ごとに分けて出す順と、その文（B484）。 */
+const PARTLY_REMOVED_SENTENCES: readonly (readonly [RemainingSide, (count: number, names: string) => string])[] = [
+  [REMAINING_SIDE.Older, PROPERTY_STRINGS.impactPartlyRemovedOlderRemains],
+  [REMAINING_SIDE.Newer, PROPERTY_STRINGS.impactPartlyRemovedNewerRemains],
+  [REMAINING_SIDE.Both, PROPERTY_STRINGS.impactPartlyRemovedBothRemain],
+];
+
+/**
+ * 「自動で消える地物」の群の行（どの年にも居なくなるもの、一部の年だけ居なくなるものの順）。一部の年だけ居なく
+ * なるものは、居続ける年の側が同じものを 1 行にまとめる。
+ */
+function cascadeLines(
+  cascade: DeletionCascade,
+  namesOf: (ids: readonly FeatureId[]) => readonly string[],
+): readonly string[] {
+  const { autoRemovedIds, partlyRemoved } = cascade;
+  const lines: string[] = [];
+  if (autoRemovedIds.length > 0) {
+    lines.push(
+      PROPERTY_STRINGS.impactAutoRemoved(
+        autoRemovedIds.length,
+        summarizeNames(namesOf(autoRemovedIds), 2, autoRemovedIds.length),
+      ),
+    );
+  }
+  for (const [side, sentence] of PARTLY_REMOVED_SENTENCES) {
+    const ids = partlyRemoved.filter((p) => p.remains === side).map((p) => p.featureId);
+    if (ids.length > 0) lines.push(sentence(ids.length, summarizeNames(namesOf(ids), 2, ids.length)));
+  }
+  return lines.length === 0 ? [PROPERTY_STRINGS.impactAutoRemovedNone] : lines;
+}
+
 /**
  * 「この地物を全部の年から消します」の影響ダイアログの中身を組み立てる。
  *
@@ -60,10 +95,12 @@ export function summarizeNames(
  */
 export function buildDeleteImpactView(input: {
   readonly impact: DeletionImpact;
+  /** 対象のほかに居なくなる集約地物。削除の命令を構築できなかった記録では null。 */
+  readonly cascade: DeletionCascade | null;
   readonly targetName: string;
   readonly nameOf: (featureId: FeatureId) => string | null;
 }): DeleteImpactView {
-  const { impact, targetName, nameOf } = input;
+  const { impact, cascade, targetName, nameOf } = input;
 
   const anchorLine =
     impact.ownAnchorYears.length === 0
@@ -97,29 +134,9 @@ export function buildDeleteImpactView(input: {
           ),
         ];
 
-  const autoNames = namesOf(impact.autoRemovedIds);
-  const partlyNames = namesOf(impact.partlyRemovedIds);
-  const partly: readonly string[] =
-    impact.partlyRemovedIds.length === 0
-      ? []
-      : [
-          PROPERTY_STRINGS.impactPartlyRemoved(
-            impact.partlyRemovedIds.length,
-            summarizeNames(partlyNames, 2, impact.partlyRemovedIds.length),
-          ),
-        ];
-  const auto: readonly string[] =
-    impact.autoRemovedIds.length === 0
-      ? partly.length === 0
-        ? [PROPERTY_STRINGS.impactAutoRemovedNone]
-        : partly
-      : [
-          PROPERTY_STRINGS.impactAutoRemoved(
-            impact.autoRemovedIds.length,
-            summarizeNames(autoNames, 2, impact.autoRemovedIds.length),
-          ),
-          ...partly,
-        ];
+  // 命令を構築できなかった記録では、何が一緒に居なくなるかは分からないので、この群は出さない
+  // （「なし」とも言わない）。実行は止めない。確定すると、今までどおり状態行に断りが出る（B295）。
+  const auto: readonly string[] = cascade === null ? [] : cascadeLines(cascade, namesOf);
 
   // **判定は「注意」として出す。実行は止めない**（裁定一覧 A の 2026-09-03 ＝ 方針 (あ)。
   // 設計書 §A.3）。`judgeDeletion` が言う「再編不能」は、掃除したあとの階層が U08 の

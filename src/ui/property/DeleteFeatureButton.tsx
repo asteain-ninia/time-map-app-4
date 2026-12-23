@@ -63,7 +63,7 @@ export interface DeleteFeatureButtonProps {
   readonly featureName?: string | null;
   /**
    * **消す前に見せる影響の一覧**（設計書 §A.3 / 増分 7 の中身 6）。呼び出し側が
-   * `describeDeletionImpact` → `buildDeleteImpactView` で組み立てて渡す。
+   * `forecastDeleteForRoot` → `buildDeleteImpactView` で組み立てて渡す。
    *
    * **押した瞬間に解く**（`() => view` の形にしてある）―― 影響は全錨を走査するので、
    * ボタンが画面に居るあいだ毎回計算すると 775 地物で無駄が大きい。

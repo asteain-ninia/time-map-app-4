@@ -30,6 +30,7 @@ import { timePointYear, type TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 import { deleteFeatureFromHistories, deletionStateFromHistories, settlePartlyVanished } from './bundle';
+import { deletionCascadeBetween, REMAINING_SIDE, type DeletionCascade } from './cascade';
 import { describeDeletionImpact } from './impact';
 import { judgeDeletion, DELETE_VERDICT } from './eligibility';
 import { aggregate, anchorOf, eachInOwnSeries, fid, history, leafTile } from './fixtures';
@@ -120,6 +121,13 @@ function deleteOrThrow(root: DomainProject, id: FeatureId): DomainProject {
   return { ...root, histories: out.histories };
 }
 
+/** 確定と同じ 1 本で削除した結果から数えた、対象のほかに居なくなる集約地物。 */
+function cascadeOfDeleting(histories: readonly FeatureHistory[], id: FeatureId): DeletionCascade {
+  const out = deleteFeatureFromHistories(histories, id, calendar);
+  if (out === null) throw new Error('no-op deletion');
+  return deletionCascadeBetween(histories, out.histories, id, calendar);
+}
+
 describe('削除は「その時刻の全系列の束」で掃除する', () => {
   it('1500 年に存在しない国 C を連合の記録が指していても、連合に別の子が残る削除を許す', () => {
     const s = leafTile('s', 0, 0, 10, 10, 'C');
@@ -137,8 +145,7 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
     const { state } = deletionStateFromHistories(histories, calendar);
     const impact = describeDeletionImpact(state, fid('X'));
     expect(impact.verdict.kind).toBe(DELETE_VERDICT.Allowed);
-    expect(impact.autoRemovedIds).toEqual([]);
-    expect(impact.partlyRemovedIds).toEqual([]);
+    expect(cascadeOfDeleting(histories, fid('X'))).toEqual({ autoRemovedIds: [], partlyRemoved: [] });
   });
 
   it('最後の下位領域を削除すると、国が存在しない年の記録も残さない', () => {
@@ -149,9 +156,7 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
       history('p', [{ year: 1000, end: 1500, features: [p.feature], vertices: p.vertices }]),
       history('X', [{ year: 1000, features: [x.feature], vertices: x.vertices }]),
     ];
-    const impact = describeDeletionImpact(deletionStateFromHistories(histories, calendar).state, fid('p'));
-    expect(impact.autoRemovedIds).toEqual([fid('A')]);
-    expect(impact.partlyRemovedIds).toEqual([]);
+    expect(cascadeOfDeleting(histories, fid('p'))).toEqual({ autoRemovedIds: [fid('A')], partlyRemoved: [] });
     const after = deleteFeatureFromHistories(histories, fid('p'), calendar);
     expect(after?.histories.map((h) => h.featureId)).toEqual([fid('X')]);
   });
@@ -265,8 +270,7 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
   it('影響の一覧と判定も束で数える（行き先の集約地物を「自動で消える」と言わない）', () => {
     const moved = moveAB(nestedRoot(), parentExisting(fid('Q')));
     const { state } = deletionStateFromHistories(moved.histories, calendar);
-    const impact = describeDeletionImpact(state, fid('P'));
-    expect(impact.autoRemovedIds).not.toContain(fid('Q'));
+    expect(cascadeOfDeleting(moved.histories, fid('P')).autoRemovedIds).not.toContain(fid('Q'));
     // 束で見れば Q は子を持つので、「再編できない」の警告にもならない。
     expect(judgeDeletion(state, fid('P')).kind).toBe(DELETE_VERDICT.Allowed);
   });
@@ -325,7 +329,7 @@ describe('集約地物の剪定は、その錨の区間のどの時点でも子�
     expect(parentAt(after.histories, fid('b'), 1300)).toBe(fid('F'));
     // 影響の一覧も「自動で消える」と言わず、判定も通す（削除の前からある形を削除のせいにしない）。
     const { state } = deletionStateFromHistories(root.histories, calendar);
-    expect(describeDeletionImpact(state, fid('Z')).autoRemovedIds).not.toContain(fid('F'));
+    expect(cascadeOfDeleting(root.histories, fid('Z')).autoRemovedIds).not.toContain(fid('F'));
     expect(judgeDeletion(state, fid('Z')).kind).toBe(DELETE_VERDICT.Allowed);
   });
 
@@ -355,10 +359,9 @@ describe('削除の影響: 一部の年からだけ消える集約地物を「�
       { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1200), end: timePointYear(1400) }] } },
       { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: timePointYear(1200), end: null }] } },
     ];
-    const { state } = deletionStateFromHistories(histories, calendar);
-    const impact = describeDeletionImpact(state, fid('b'));
-    expect(impact.autoRemovedIds).not.toContain(fid('F'));
-    expect(impact.partlyRemovedIds).toContain(fid('F'));
+    const cascade = cascadeOfDeleting(histories, fid('b'));
+    expect(cascade.autoRemovedIds).not.toContain(fid('F'));
+    expect(cascade.partlyRemoved).toEqual([{ featureId: fid('F'), remains: REMAINING_SIDE.Older }]);
     const out = deleteFeatureFromHistories(histories, fid('b'), calendar)!;
     expect(parentAt(out.histories, fid('a'), 1300)).toBe(fid('F'));
     expect(parentAt(out.histories, fid('F'), 1500)).toBeNull();
