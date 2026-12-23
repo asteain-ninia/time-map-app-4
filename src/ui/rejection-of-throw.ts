@@ -21,6 +21,8 @@ import { msgMergeParentCycle } from '../domain/merge/messages';
 import { MergeParentCycleError } from '../domain/merge/parent-cycle-refusal';
 import { formatTimePoint } from './timeline/time-display';
 import { JunctionVertexDeleteError } from '../domain/editing/junction-delete-refusal';
+import { ShareCollapseError } from '../domain/editing/share-collapse-refusal';
+import { participantDisplayName } from './conflict/participant-name';
 import { APP_STRINGS } from './shell/strings';
 
 /**
@@ -42,6 +44,14 @@ export function rejectionOfThrow(error: unknown): RejectedResult {
       status: PROCESS_STATUS.Rejected,
       kind: REJECTION_KIND.ConstraintViolation,
       message: APP_STRINGS.vertexDeleteRefusedJunction(formatTimePoint(error.at)),
+      detail: error.message,
+    };
+  }
+  if (error instanceof ShareCollapseError) {
+    return {
+      status: PROCESS_STATUS.Rejected,
+      kind: REJECTION_KIND.ConstraintViolation,
+      message: APP_STRINGS.snapRefusedSameShape(participantDisplayName(error.holder, undefined)),
       detail: error.message,
     };
   }
