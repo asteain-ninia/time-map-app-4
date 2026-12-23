@@ -84,7 +84,7 @@ function reload(root: DomainRoot) {
   return manifestToProject(parsed.manifest);
 }
 
-describe('第11キュー独立調査', () => {
+describe('B463〜B465の原因と対照', () => {
   it('B464: 吸着元・吸着先の所有者別に、同じ操作の取り消しを比較する', () => {
     const base = add(add(empty(), 'A', [[0, 0], [4, 0], [0, 4]]), 'B', [[6, 0], [10, 0], [10, 4]]);
     const proposal = snapProposal(base, 'A', 1000, 'A1', 'B0');
@@ -131,7 +131,7 @@ describe('第11キュー独立調査', () => {
       expect([...store.getState().selection.vertexIds]).toEqual([id]);
       store.getState().setCurrentTime(y(to), TIME_CHANGE_SOURCE.Slider);
       if (process.env.DOT_Q11_DIAGNOSTICS === '1') console.log('B465 timeline', from, to, [...store.getState().selection.vertexIds]);
-      // Control: neighbour's stable id is retained across the same transition.
+      // 対照: 隣の面の変わらない番号は同じ年替えで選択が残る。
       store.getState().setCurrentTime(y(from), TIME_CHANGE_SOURCE.Slider);
       store.getState().replaceVertexSelection(f('B'), [v('A1')]);
       store.getState().setCurrentTime(y(to), TIME_CHANGE_SOURCE.Slider);
