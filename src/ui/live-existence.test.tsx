@@ -370,6 +370,19 @@ describe('吸着の書き置きをたどるとき、その地物に当てはま�
     expect(store.getState().selection.vertexIds).toEqual(new Set([asVertexId('vc-0')]));
   });
 
+  it('複数の角を選択して年を往復しても、もともと別の角だった選択が一つに潰れない', () => {
+    const { root, featureAId } = rootWithCrossSnaps();
+    const store = storeAt(root, 1000);
+    store.getState().replaceVertexSelection(featureAId, [asVertexId('va-2'), asVertexId('va-3')]);
+    for (const year of [3000, 1000, 3000, 1000]) {
+      store.getState().setCurrentTime(timePointYear(year), TIME_CHANGE_SOURCE.Slider);
+      expect(store.getState().selection.vertexOwner).toBe(featureAId);
+      expect(store.getState().selection.vertexIds).toEqual(new Set([
+        asVertexId('va-2'), asVertexId(year === 3000 ? 'vc-0' : 'va-3'),
+      ]));
+    }
+  });
+
   it('吸着した年をまたいで古い年へ戻っても、吸着前の番号で選択を保つ', () => {
     const { root, featureAId } = rootWithCrossSnaps();
     const store = storeAt(root, 3000);

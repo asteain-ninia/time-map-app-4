@@ -419,6 +419,29 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     h.unmount();
   });
 
+  it('右欄から離れた後、印を空にして同じ印に戻しても、次の所属変更の対象になる', () => {
+    const h = mountReparent({
+      markedFeatureIds: [asFeatureId('leaf-b')],
+      openOptionsRequest: { choice: REPARENT_CHOICE.Create, featureId: asFeatureId('leaf-a') },
+    });
+    act(() => fireEvent.keyDown(window, { key: 'Escape' }));
+    act(() => fireEvent.keyDown(window, { key: 'Escape' }));
+    // A→空→A の組み合わせを一度だけでなく二度試す。
+    for (let i = 0; i < 2; i += 1) {
+      h.setMarkedFeatureIds([]);
+      expect(screen.getByTestId('reparent-target').textContent).toBe('');
+      h.setMarkedFeatureIds([asFeatureId('leaf-b')]);
+      expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-b');
+    }
+    fireEvent.click(screen.getByTestId('reparent-create-parent'));
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '次の親' } });
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    expect(h.committedSources).toEqual([REPARENT_TARGET_SOURCE.Marked]);
+    expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeUndefined();
+    expect(parentIdOf(effectiveById(h.store, 'leaf-b'))).toBeDefined();
+    h.unmount();
+  });
+
   it('その年に存在しない集約地物も行き先の候補に出て、選んで確定すると、その年から存在する（問 2 の段 Q2-11a）', () => {
     const h = mountReparent({ withHollowAggregate: true });
     activateReparent(h.store);
