@@ -107,6 +107,60 @@ export interface ConflictPending {
 }
 
 /**
+ * 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。
+ * 追加の道具と、面・頂点の移動（ドラッグ）の入口で共通に使う（B468:
+ * 移動の入口にこの口が無いと、断られた選び方を覚える案内が出ない）。
+ */
+export function captureCurrentFor(
+  store: ReturnType<typeof createSessionStore<DomainRoot>>,
+): () => () => boolean {
+  return (): (() => boolean) => {
+    const captured = store.getState();
+    return (): boolean => {
+      const live = store.getState();
+      return live.domain === captured.domain && live.currentTime === captured.currentTime &&
+        live.projectLoadNonce === captured.projectLoadNonce && live.mode === captured.mode &&
+        live.activeTool === captured.activeTool && live.activeFeature === captured.activeFeature;
+    };
+  };
+}
+
+/** 面・頂点の移動（ドラッグ）が重なりで止まったときに板へ渡す状態の組み立て。 */
+export interface EditConflictArgs {
+  readonly pending: ConflictsPendingResult<DomainRoot>;
+  readonly applyResolutions: ApplyResolutions<DomainRoot>;
+  /** 断られた選び方を覚えるための照合の口。移動の入口でも必ず渡す（B468）。 */
+  readonly captureCurrent: () => () => boolean;
+  readonly anchorTime: TimePoint;
+  readonly featureId?: FeatureId | undefined;
+  readonly vertexRenames?: ReadonlyMap<VertexId, VertexId> | undefined;
+  readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId> | undefined;
+  readonly resolvedNote?: ((after: DomainRoot) => string) | undefined;
+}
+
+export function editConflictPending(args: EditConflictArgs): ConflictPending {
+  const { pending, applyResolutions, captureCurrent, anchorTime, featureId, vertexRenames, movedVertexRenames, resolvedNote } = args;
+  return {
+    pending,
+    applyResolutions,
+    captureCurrent,
+    pausedTool: false,
+    anchorTime,
+    // 確定したら共有解除の吸着の抑えも付け替える（直接の確定と同じ）。
+    ...(movedVertexRenames !== undefined ? { movedVertexRenames } : {}),
+    ...(featureId !== undefined
+      ? {
+          preference: {
+            featureId,
+            ...(vertexRenames !== undefined ? { vertexRenames } : {}),
+          },
+        }
+      : {}),
+    ...(resolvedNote !== undefined ? { resolvedNote } : {}),
+  };
+}
+
+/**
  * Resolve one conflict participant's leaf shape at the conflict time for the
  * minimap preview. Falls back to the conflict overlap when the feature is absent
  * / not a leaf so the preview always has geometry (FR-63 参考表示). The time is the
@@ -226,15 +280,7 @@ export function useConflictHandlers({
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // 基準は画面を開いた時点ではなく、適用を押した時点で捕捉する。
       // 開いている間の無害な変化で古い扱いになると、再試行が永久に失敗する。
-      const captureCurrent = (): (() => boolean) => {
-        const captured = store.getState();
-        return (): boolean => {
-          const live = store.getState();
-          return live.domain === captured.domain && live.currentTime === captured.currentTime &&
-            live.projectLoadNonce === captured.projectLoadNonce && live.mode === captured.mode &&
-            live.activeTool === captured.activeTool && live.activeFeature === captured.activeFeature;
-        };
-      };
+      const captureCurrent = captureCurrentFor(store);
       setConflictState({
         pending: result,
         applyResolutions: hostBootstrap.applyResolutionsFor(proposal),

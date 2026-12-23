@@ -113,6 +113,11 @@ export const ACTION_STRINGS = {
    * (教訓 5.2) so the user starts the re-pick fresh.
    */
   retry: '選択し直す',
+  retryUntried: 'まだ試していない選び方を表示',
+  retryCount: (tried: number, total: number): string =>
+    tried === total
+      ? `この${String(total)}通りはすべて確定できませんでした。キャンセルして形を直してください。`
+      : `${String(total)}通りのうち${String(tried)}通りを試して確定できませんでした。まだ試していない選び方を表示できます（確定できるかは未確認です）。`,
 } as const;
 
 /**
