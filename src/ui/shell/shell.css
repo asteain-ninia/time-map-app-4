@@ -465,7 +465,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   overflow-y: auto;
   /* 800×600 では縦に送れる形になり、標準のスクロール条（約 15px）が出る。所有者の裁定
    * （2026-11-08）は「条は出たほうがよい」。条が食う幅は、窓が低いときだけレールの幅を
-   * 広げて賄う（下の `@media (max-height: 701px)`）。 */
+   * 広げて賄う（下の `@media (max-height: 687px)`）。 */
 }
 
 .app-shell__map {
@@ -726,36 +726,38 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  * 縮んで 104px）になったので:
  *
  *     1280×800 → 800 − 32 − 40 − 112 − 28 = 588px
+ *     1024×700 → 700 − 32 − 40 − 112 − 28 = 488px
  *     1366×768 → 768 − 32 − 40 − 112 − 28 = 556px
  *      800×600 → 600 − 32 − 40 − 104 − 28 = 396px
  *
- * 中身の高さは **490px**:
+ * 中身の高さは **484px**:
  *
- *     上下の余白 6×2 = 12
+ *     上の余白 6（下には置かない。下の余白も送る量に数えられるので、置くと道具が全部見えている窓でも
+ *         余白が入らないぶんだけ棒が出る。B476）
  *     群と群のすき間 8×4 = 32（群は 選ぶ／描く／形を変える／関係を変える／調べる の 5 つ）
  *     群の中のすき間 2×7 = 14
  *     ボタン 36×12 = 432（道具 11 個 ＋ 測る。設計書 §C.3 の既定。B56 で 32px から戻した）
- *     ------------------------------------------------ 合計 490
+ *     ------------------------------------------------ 合計 484
  *
- * したがって 1280×800（98px 余る）でも 1366×768（66px 余る）でも **縦スクロールバーは
- * 出ない**。ここが崩れる直し方は 3 つあって、どれも `shell-layout.test.ts` の
+ * したがって 1280×800（104px 余る）でも 1366×768（72px 余る）でも 1024×700（4px 余る）でも
+ * **縦スクロールバーは出ない**。ここが崩れる直し方は 3 つあって、どれも `shell-layout.test.ts` の
  * 「レールの縦の予算」の検査が赤くする: ①ボタンの `min-height` を上げる ②
  * `box-sizing: border-box` を外す（padding と枠線が高さの外へ出て 1 個 46px になる ――
  * **手直し D2 の前はこれで、12 個で 590px あってどの窓でもあふれていた**）③群やボタンを
  * 増やす。
  *
- * **800×600 だけは収まらない**（396px に 490px は入らない）。**そこは「隠す」のではなく
+ * **800×600 だけは収まらない**（396px に 484px は入らない）。**そこは「隠す」のではなく
  * 「送れる」ようにする** ―― `.app-shell__toolbar` の `overflow-y: auto` を残し、
  * 最小の窓では縦に送って全部の道具へ手が届く形にした（設計書 §B.3 は 800×600 を
- * could とし、実用下限を 1024×700 と明記している）。棒が出るのは窓の高さ 701px 以下
- * （700〜701px は時刻レール 112px で 490px が入らず、699px 以下はレーンが縮んで
- * 694px から入る）なので、名前の幅を賄うレールの幅広げも 701px 以下に合わせる。 */
+ * could とし、実用下限を 1024×700 と明記している）。棒が出るのは、いちばん下の道具が
+ * 切れる窓の高さ 687px 以下（レーンが縮んだ時刻レール 104px で、484px が入るのは 688px から）
+ * なので、名前の幅を賄うレールの幅広げも 687px 以下に合わせる。 */
 .toolbar {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  /* 左右は 2px（4px だと名前が 5px 切れた。B140 の手直し）。 */
-  padding: 6px 2px;
+  /* 左右は 2px（4px だと名前が 5px 切れた。B140 の手直し）。下は 0（上の縦の予算。B476）。 */
+  padding: 6px 2px 0;
   min-width: 0;
 }
 
@@ -2882,12 +2884,12 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   }
 }
 
-/* 窓が低くて道具の欄が縦に送れる形になる間（道具 12 個が要る 490px が入らない窓。時刻レール 112px のとき高さ 702px 未満、窓が 700px 未満でレーンが縮む 104px のとき 694px 未満なので、棒が出るのは 701px 以下と 693px 以下。余裕を見て 701px 以下）は、
+/* 窓が低くて道具の欄が縦に送れる形になる間（道具 12 個が要る 484px が入らない窓。レーンが縮んだ時刻レール 104px で高さ 688px 未満）は、
  * 標準のスクロール条（約 15px）が名前の幅を食う。所有者の裁定（2026-11-08）で条は出す
  * ことにしたので、いちばん長い名前「◎ 穴・飛び地」（75.3px）が条の分を引いても入るよう、
  * 欄の幅だけ 88px から 104px に広げる（文字に使える幅 104−1−4−4−2−15＝78px）。
  * 文字の大きさは変えない。1280×800 以上では条が出ないので 88px のまま。 */
-@media (max-height: 701px) {
+@media (max-height: 687px) {
   .app-shell {
     --shell-toolbar-w: 104px;
   }
@@ -3514,13 +3516,35 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   display: none;
 }
 
+/* **見出し・欄・［保存］の列を重ねずに縦へ並べ、欄だけを巻き取る**（B472。素性欄と同じ作り、
+   教訓 5.61）。区画より高くしない。窓が低いと、［保存］が区画の下へ切れて、その位置を押すと下の
+   時刻レールに当たっていた。区画に余りがあれば、［保存］は欄のすぐ下に並ぶ。 */
 .add-property-form {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  box-sizing: border-box;
+  max-height: 100%;
   min-width: 0;
   padding: 12px;
   font-size: 12px;
+}
+
+/* 下限は操作部品 1 つぶん（`.property-panel__body` と同じ）。0 にすると欄が 1 つも出なくなる。 */
+.add-property-form__body {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 28px;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.add-property-form__title,
+.add-property-form__actions,
+.add-property-form__busy {
+  flex: 0 0 auto;
 }
 
 .add-property-form__title {
@@ -3802,6 +3826,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   max-width: 92vw;
   max-height: 80vh;
   overflow-y: auto;
+  /* 区切りの無い長い名前も、枠の中で折り返す（B475）。 */
+  overflow-wrap: anywhere;
   padding: var(--dialog-pad);
   background: var(--c-surface);
   border-radius: var(--radius-dialog);

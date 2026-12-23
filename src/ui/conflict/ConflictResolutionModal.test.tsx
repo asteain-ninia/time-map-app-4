@@ -667,7 +667,7 @@ describe('色見本と冒頭の言い換え（増分 8E / N-17・V13）', () => 
 });
 
 describe('B4 progress: conflict modal', () => {
-  it('only the final result reaches the host; while busy the choices, cancel and apply are locked', () => {
+  it('only the final result reaches the host; while busy the choices and apply are locked', () => {
     let request: ProgressRequest<unknown> | undefined;
     const commit = vi.fn();
     const cancel = vi.fn();
@@ -679,9 +679,8 @@ describe('B4 progress: conflict modal', () => {
     fireEvent.click(screen.getByTestId('policy-c1-a'));
     fireEvent.click(screen.getByTestId('conflict-apply'));
     expect(screen.getByTestId('conflict-progress')).toHaveTextContent('1巡目 1/2');
-    expect(screen.getByTestId('conflict-cancel')).toBeDisabled();
+    expect(screen.getByTestId('conflict-cancel')).toBeEnabled();
     expect(screen.getByTestId('policy-c1-b')).toBeDisabled();
-    fireEvent.keyDown(screen.getByTestId('conflict-dialog'), { key: 'Escape' });
     fireEvent.click(screen.getByTestId('conflict-apply'));
     expect(apply).toHaveBeenCalledTimes(1);
     expect(cancel).not.toHaveBeenCalled();
@@ -691,6 +690,24 @@ describe('B4 progress: conflict modal', () => {
     act(() => request!.onFinished({ status: PROCESS_STATUS.Committed, state: {}, command: {} as never }));
     expect(commit).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('conflict-progress')).not.toBeInTheDocument();
+  });
+  it.each([
+    ['button', () => fireEvent.click(screen.getByTestId('conflict-cancel'))],
+    ['Esc', () => fireEvent.keyDown(screen.getByTestId('conflict-dialog'), { key: 'Escape' })],
+  ] as const)('while busy, cancel (%s) abandons the run and its late result never reaches the host (B490)', (_label, close) => {
+    let request: ProgressRequest<unknown> | undefined;
+    const commit = vi.fn();
+    const cancel = vi.fn();
+    renderModal([conflict('c1', FA, FB)], { onCommitted: commit, onCancel: cancel,
+      applyResolutionsWithProgress: (_r, req) => { request = req; req.onProgress({ stage: 'detect' }); } });
+    fireEvent.click(screen.getByTestId('policy-c1-a'));
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    expect(request!.isCurrent()).toBe(true);
+    close();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(request!.isCurrent()).toBe(false);
+    act(() => request!.onFinished({ status: PROCESS_STATUS.Committed, state: {}, command: {} as never }));
+    expect(commit).not.toHaveBeenCalled();
   });
   it('stale or unmounted modal does not apply the late result', () => {
     let request: ProgressRequest<unknown> | undefined;

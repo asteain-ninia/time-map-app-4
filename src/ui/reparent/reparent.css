@@ -101,6 +101,8 @@
      考えないので、実際の窓の高さから 32px 引いた値と小さいほうを採る。 */
   max-height: min(86vh, calc(100vh - 32px));
   overflow-y: auto;
+  /* 区切りの無い長い名前（英数字など）も、板の幅の中で折り返す（B474）。 */
+  overflow-wrap: anywhere;
   padding: var(--dialog-pad);
   background: var(--c-surface);
   border-radius: var(--radius-dialog);
@@ -113,6 +115,12 @@
   margin: 0 0 12px;
   color: var(--c-text-muted);
   font-size: 12px;
+}
+/* fieldset は既定で `min-inline-size: min-content` を持ち、中のいちばん長い名前の幅まで広がって板の外へ
+   出る（B474）。0 にすると板の幅に収まり、上位領域の候補の名前は行の中で省略される。 */
+.reparent-options-dialog__section,
+.reparent-options-dialog__terminal {
+  min-inline-size: 0;
 }
 .reparent-options-dialog__section {
   margin: 0 0 12px;

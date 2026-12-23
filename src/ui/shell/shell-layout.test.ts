@@ -372,7 +372,7 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
    * 錨レーン 28 ＋ 目盛り 22 ＋ 操作列 32 ＋ 枠線 1×2）。
    *
    * **道具のレールの縦の余裕が 89.2px 増えた**ので、ボタンは 36px（設計書 §C.3 の
-   * 既定）へ戻した（B56）。中身は 490px で、1366×768 のレール 556px に収まる。
+   * 既定）へ戻した（B56）。中身は 484px で、1366×768 のレール 556px に収まる。
    */
   const TIMELINE_H = 112;
 
@@ -400,9 +400,9 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
   });
 
   it('窓が低くて縦スクロール条（約 15px）が出る間は、レールを広げて名前が入る幅を残す', () => {
-    // 条を出す裁定（2026-11-08）。条が出るのは道具 12 個が要る 490px が入らない窓
-    // （時刻レール 112px で 702px 未満、レーンが縮む 700px 未満では 104px で 694px 未満＝棒が出るのは 701px 以下と 693px 以下）。条が出ない窓は上の検査が守る。
-    const block = mediaBlock('max-height: 701px');
+    // 条を出す裁定（2026-11-08）。条が出るのは道具 12 個が要る 484px が入らない窓
+    // （レーンが縮んだ時刻レール 104px で 688px 未満）。条が出ない窓は上の検査が守る。
+    const block = mediaBlock('max-height: 687px');
     // 幅の変数は **.app-shell に** 置く（grid 列とオーバーレイの橋が読む）。別の規則へ移すと効かない。
     const railW = px(decl(ruleBody('.app-shell', block), '--shell-toolbar-w'), '低い窓の --shell-toolbar-w');
     const railSide = px(decl(ruleBody('.toolbar'), 'padding')?.split(' ')[1], '.toolbar の padding（横）');
@@ -419,14 +419,14 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
       '.toolbar button の min-height',
     );
     const content =
-      12 +
+      6 +
       8 * (groupSizes.length - 1) +
       2 * groupSizes.reduce((a, n) => a + (n - 1), 0) +
       buttonH * groupSizes.reduce((a, b) => a + b, 0);
-    const barStarts = 32 + 40 + 28 + 104 + content; // 694: レーンが縮んだ窓の下限側
-    const barStartsTall = 32 + 40 + 28 + TIMELINE_H + content; // 702
-    expect(threshold).toBeGreaterThanOrEqual(barStarts - 1);
-    expect(threshold).toBeLessThanOrEqual(barStartsTall);
+    const fits = 32 + 40 + 28 + 104 + content; // 688: 棒が出ない、いちばん低い窓（レーンは縮んでいる）
+    expect(threshold).toBe(fits - 1);
+    // レーンが縮まない窓（700px 以上）では、いつも入る（B476）。
+    expect(32 + 40 + 28 + TIMELINE_H + content).toBeLessThanOrEqual(700);
     const SCROLLBAR = 15;
     const textWidth = railW - 1 - railSide * 2 - btnSide * 2 - 2 - SCROLLBAR;
     expect(textWidth).toBeGreaterThanOrEqual(76); // 75.3px を切り上げた値
@@ -456,12 +456,11 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
     // 道具を足したらこの検査が自動で広がる（＝足した瞬間に予算が赤くなる）。
     expect(buttonCount).toBe(ALL_TOOLS.length + 1);
 
-    const padTop = px(
-      decl(toolbar, 'padding')?.split(' ')[0],
-      '.toolbar の padding（縦）',
-    );
+    // 下の余白は 0。置くと、道具が全部見えている窓でも余白のぶんだけ棒が出る（B476）。
+    const padding = decl(toolbar, 'padding')?.split(' ') ?? [];
+    expect(padding[2], '.toolbar の padding（下）').toBe('0');
     const content =
-      padTop * 2 +
+      px(padding[0], '.toolbar の padding（上）') +
       px(decl(tools, 'gap'), '.toolbar__tools の gap') * (groupSizes.length - 1) +
       px(decl(group, 'gap'), '.toolbar__group の gap') *
         groupSizes.reduce((a, n) => a + (n - 1), 0) +
@@ -473,8 +472,8 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
       px(decl(shell, '--shell-status-h'), '--shell-status-h') +
       TIMELINE_H;
 
-    // 既定の窓（1280×800）と、いちばん縦の狭い実用窓（1366×768）の 2 つで見る。
-    for (const height of [800, 768]) {
+    // 既定の窓（1280×800）・縦の狭い窓（1366×768）・実用の下限（1024×700）で見る。
+    for (const height of [800, 768, 700]) {
       const rail = height - fixedRows;
       expect(
         content,
@@ -484,7 +483,7 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
   });
 
   it('最小の窓（800×600）は収まらないので「送れる」ようにしてある', () => {
-    // 12 個の中身 490px は、レーンが縮んだ 800×600 のレール 396px に入らない。
+    // 12 個の中身 484px は、レーンが縮んだ 800×600 のレール 396px に入らない。
     // **隠すのではなく送れるようにする**のがここでの決めごと（`overflow-y: auto`）。
     expect(decl(ruleBody('.app-shell__toolbar'), 'overflow-y')).toBe('auto');
     expect(decl(ruleBody('.app-shell__toolbar'), 'overflow-x')).toBe('hidden');
