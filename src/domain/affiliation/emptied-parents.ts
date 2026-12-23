@@ -162,7 +162,7 @@ export interface EmptiedParentPlan {
 /**
  * 下位領域の出入り（{@link planEmptiedParentsOf} に渡す）。`leaving` は、移す地物ごとに、編集の前の所属の
  * 下に居なくなる区間。`gaining` は、この確定で下位領域を得る既にある地物と、得ている区間。`untouched` は、
- * 上位領域としてたどらない地物（結ぶ対象。確定が自分で区間を切るか、残す）。`roots` は、確定の年には消えないが
+ * 上位領域としてたどらない地物（結合で消える結ぶ対象。確定が自分で区間を切る）。`roots` は、確定の年には消えないが
  * 規則 2 で見る地物（結合で消える地物の元の上位領域。B243。存続期間の編集で居なくなる地物の上位領域。
  * {@link planIntervalEmptiedParents}）。その上位領域（上へたどれる全部）も見る。
  */
@@ -219,14 +219,18 @@ export function planEmptiedParents(
  * 結ぶ対象は、`leaving`（`merge/later-anchors.ts` の `planMergeLater`）の区間だけ元の上位領域の下に居なくなる
  * （結合で消える地物は居なくなる区間、結合の後も続く混在の結合の末端は結果地物の下へ移る区間）。`leaving` に
  * 無い結ぶ対象は、`at` に効いていた記録の間だけ居なくなる。結果の地物は `at` からずっと `gainingId`（結果の地物の
- * 上位領域。新しく作るなら、その置き場。無ければ最上位）の下に居る。結ぶ対象は計画に入れない（消える地物は確定が
- * 自分で区間を切る）。`leaving` に載せた結ぶ対象の元の上位領域（`at` の所属）は、確定の年に消えなくても規則 2 で
- * 見る（B243。後の年に下位領域が 1 件も居なくなる年だけ居なくなる）。`histories` は **確定の前の記録**。
+ * 上位領域。新しく作るなら、その置き場。無ければ最上位）の下に居る。結合で消える結ぶ対象 `endingIds`
+ * （`mergeEndingTargets`）は計画に入れない（確定が自分で区間を切る）。`leaving` に載せた結ぶ対象の元の上位領域
+ * （`at` の所属）は、確定の年に消えなくても規則 2 で見る（B243。後の年に下位領域が 1 件も居なくなる年だけ居なくなる）。
+ * **結合の後も続く結ぶ対象（混在の結合の末端）は、ほかの上位領域と同じに見る。** 後の年に集約地物になって、結合で
+ * 消える地物だけを下位領域に持つ年は、その年から居なくなり、それだけを下位領域に持つ上位領域も一緒に居なくなる。
+ * 見ないと、下位領域の無い記録だけの上位領域が、どの年にも存在しないまま残る。`histories` は **確定の前の記録**。
  */
 export function planMergeEmptiedParents(
   histories: readonly FeatureHistory[],
   emptiedIds: Iterable<FeatureId>,
   targetIds: readonly FeatureId[],
+  endingIds: readonly FeatureId[],
   gainingId: FeatureId | undefined,
   at: TimePoint,
   calendar: Calendar,
@@ -246,7 +250,7 @@ export function planMergeEmptiedParents(
     // 終わらせると、Q はその年から X を失う）。
     for (const laterParentId of parentsWithin(histories, targetId, planned, calendar)) roots.push(laterParentId);
   }
-  const untouched = new Set<FeatureId>(targetIds);
+  const untouched = new Set<FeatureId>(endingIds);
   return planEmptiedParentsOf(
     histories,
     emptiedIds,
