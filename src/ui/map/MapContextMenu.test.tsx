@@ -9,7 +9,7 @@
 
 /// <reference types="@testing-library/jest-dom" />
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EDIT_MODE } from '../state/session';
@@ -28,6 +28,7 @@ import {
   enabledItem,
   type ContextMenuModel,
 } from '../../domain/context-menu/index';
+import { installClosedScreenPressGuard } from '../a11y';
 import { MapContextMenu, type ContextMenuOpener } from './MapContextMenu';
 import type { ContextMenuRequest } from './live-context-menu-port';
 
@@ -315,67 +316,43 @@ describe('MapContextMenu — 測量の線の項目（増分 8C）', () => {
   });
 });
 
-// 増分 8C の手直し（反証 #4）: 項目を二重クリックすると、2 回目が閉じたあとの地図に落ちて
-// 測量の始点が置かれた。1 回目と同じ場所・短い間隔の次の押下を、離し・クリックごと飲み込む。
-describe('MapContextMenu — 項目の二重クリックの 2 回目を地図へ落とさない（増分 8C の手直し）', () => {
-  const ITEMS = [{ lineId: 4, label: 'この線を消す' }];
-
-  function openAndClickItem(): HTMLDivElement {
+// 項目を二重クリックすると、2 回目が閉じたあとの地図に落ちて測量の始点が置かれた（反証 #4）。止めるのは
+// 閉じた画面の見張り（`a11y/closed-screen-press.ts`）で、ここではメニューがその見張りに掛かることを見る。
+describe('MapContextMenu — 項目の二重クリックの 2 回目を地図へ落とさない', () => {
+  it('2 回目は地図に届かず、次の普通の 1 回は届く', () => {
+    const uninstall = installClosedScreenPressGuard(window);
     const map = document.createElement('div');
     document.body.appendChild(map);
-    renderAndOpen(
-      { composeFor: () => leafModel, onSelectItem: vi.fn(), surveyItemsFor: () => ITEMS, onRemoveSurveyLine: vi.fn() },
-      { ...REQUEST, surveyLineIds: [4] },
-    );
-    const item = screen.getByTestId('context-menu').querySelector('[data-survey-line-id="4"]') as HTMLButtonElement;
-    fireEvent.click(item, { detail: 1, clientX: 50, clientY: 60 });
-    expect(screen.queryByTestId('context-menu')).toBeNull();
-    return map;
-  }
-
-  it('同じ場所の次の押下と、それに続く離し・クリックは地図に届かない', () => {
-    const map = openAndClickItem();
     const seen: string[] = [];
-    for (const type of ['pointerdown', 'pointerup', 'click', 'dblclick']) {
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'click']) {
       map.addEventListener(type, () => seen.push(type));
     }
-    fireEvent.pointerDown(map, { button: 0, clientX: 51, clientY: 61 });
-    fireEvent.pointerUp(map, { button: 0, clientX: 51, clientY: 61 });
-    fireEvent.click(map, { button: 0, clientX: 51, clientY: 61 });
-    fireEvent.dblClick(map, { button: 0, clientX: 51, clientY: 61 });
-    expect(seen).toEqual([]);
-    // 二重クリックの知らせで見張りは終わる（そのあとのクリックは届く）。
-    fireEvent.click(map, { button: 0, clientX: 51, clientY: 61 });
-    expect(seen).toEqual(['click']);
-    map.remove();
-  });
-
-  it('離れた場所の押下は飲まず、そのあとも見張らない', () => {
-    const map = openAndClickItem();
-    const seen: string[] = [];
-    map.addEventListener('pointerdown', () => seen.push('pointerdown'));
-    map.addEventListener('click', () => seen.push('click'));
-    fireEvent.pointerDown(map, { button: 0, clientX: 200, clientY: 200 });
-    fireEvent.click(map, { button: 0, clientX: 200, clientY: 200 });
-    fireEvent.pointerDown(map, { button: 0, clientX: 50, clientY: 60 });
-    expect(seen).toEqual(['pointerdown', 'click', 'pointerdown']);
-    map.remove();
-  });
-
-  it('鍵盤で押した（detail 0）ときは見張らない', () => {
-    const map = document.createElement('div');
-    document.body.appendChild(map);
-    renderAndOpen(
-      { composeFor: () => leafModel, onSelectItem: vi.fn(), surveyItemsFor: () => ITEMS, onRemoveSurveyLine: vi.fn() },
-      { ...REQUEST, surveyLineIds: [4] },
-    );
-    const item = screen.getByTestId('context-menu').querySelector('[data-survey-line-id="4"]') as HTMLButtonElement;
-    fireEvent.click(item, { detail: 0 });
-    const seen: string[] = [];
-    map.addEventListener('pointerdown', () => seen.push('pointerdown'));
-    fireEvent.pointerDown(map, { button: 0, clientX: 0, clientY: 0 });
-    expect(seen).toEqual(['pointerdown']);
-    map.remove();
+    const press = (el: Element, detail: number): void => {
+      // jsdom の PointerEvent は pointerType を持たないので、本物のマウスと同じ値を書き足す。
+      const down = createEvent.pointerDown(el);
+      Object.defineProperty(down, 'pointerType', { value: 'mouse' });
+      fireEvent(el, down);
+      fireEvent.mouseDown(el, { detail });
+      fireEvent.pointerUp(el);
+      fireEvent.click(el, { detail });
+    };
+    try {
+      const onRemoveSurveyLine = vi.fn();
+      renderAndOpen(
+        { composeFor: () => leafModel, onSelectItem: vi.fn(), surveyItemsFor: () => [{ lineId: 4, label: 'この線を消す' }], onRemoveSurveyLine },
+        { ...REQUEST, surveyLineIds: [4] },
+      );
+      press(screen.getByTestId('context-menu').querySelector('[data-survey-line-id="4"]')!, 1);
+      expect(onRemoveSurveyLine).toHaveBeenCalledWith(4);
+      expect(screen.queryByTestId('context-menu')).toBeNull();
+      press(map, 2);
+      expect(seen).toEqual([]);
+      press(map, 1);
+      expect(seen).toEqual(['pointerdown', 'mousedown', 'pointerup', 'click']);
+    } finally {
+      uninstall();
+      map.remove();
+    }
   });
 });
 
