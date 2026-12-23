@@ -117,4 +117,33 @@ describe('editFeatureInterval — 延びた年の、前から居ない上位領�
     expect(records).toEqual(['0〜:P:直轄領', '145〜:最上位:末端']);
     expect(existingSliceAt(result.histories, y(200), calendar).features.map((f) => String(f.id))).toContain('DD');
   });
+
+  it('直轄領を有限の終わりまで延ばすと、不在区間だけ最上位の通常地物になり再登場区間は戻る', () => {
+    const d = leafTile('D', 0, 0, 10, 10, 'P');
+    const ddTile = leafTile('DD', 10, 0, 10, 10, 'P', [d]);
+    if (ddTile.feature.kind !== 'leaf') throw new Error('leaf');
+    const dd: Feature = { ...ddTile.feature, directDomain: true };
+    const before: readonly FeatureHistory[] = [
+      { featureId: fid('P'), series: { entries: [
+        entryOf('P', 10, [aggregate('P', ['D','DD'])], [], 80),
+        entryOf('P', 120, [aggregate('P', ['D'])], [], 180),
+      ] } },
+      { featureId: fid('D'), series: { entries: [entryOf('D', 10, [d.feature], d.vertices)] } },
+      { featureId: fid('DD'), series: { entries: [entryOf('DD', 30, [dd], ddTile.vertices, 80)] } },
+    ];
+    const result = editFeatureInterval(before, fid('DD'), series =>
+      setEnd(series, before[2]!.series.entries[0]!.anchor.id,y(150),calendar), calendar);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    for (const [year, parent, direct] of [[79,'P',true],[80,undefined,false],
+        [119,undefined,false],[120,'P',true],[149,'P',true]] as const) {
+      const found = existingSliceAt(result.histories,y(year),calendar).features.find(f=>f.id===fid('DD'));
+      expect(found, String(year)).toBeDefined();
+      expect(found?.parentId).toBe(parent);
+      expect(isDirectDomainLeaf(found!)).toBe(direct);
+      // 元の境界（面積 100、輪の頂点）は持ち越す。
+      expect(found?.kind === 'leaf' && dd.kind === 'leaf' && found.shape.rings[0]?.vertexIds).toEqual(dd.kind === 'leaf' && dd.shape.rings[0]?.vertexIds);
+    }
+    expect(existingSliceAt(result.histories,y(150),calendar).features.find(f=>f.id===fid('DD'))).toBeUndefined();
+  });
+
 });

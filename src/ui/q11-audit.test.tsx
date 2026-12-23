@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
+import { changeStart } from '../domain/anchor-series';
+import { editFeatureInterval } from '../domain/affiliation/interval-edit';
 import { applySplitProposal } from '../domain/editing/apply-carve-proposal';
 import { createVertexReuseCheck } from '../domain/vertex-reuse';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
@@ -15,21 +17,24 @@ import { createLeafFeature, referencedVertexIds, withLeafShape, withAttributes, 
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { addEnclave, addHole, deleteHoleRing, deleteTerritoryRing, RING_COMMAND_STATUS, RING_DELETE_OUTCOME } from '../domain/ring-edit/commands';
 import { snapshotForLeaf } from '../domain/ring-edit/confirm';
-import { intersection, difference, isOk, multiPolygonFromRing } from '../domain/geometry/index';
+import { intersection, difference, isOk, multiPolygonFromRing, QUANTIZE_SCALE } from '../domain/geometry/index';
+import { detectTerminalOverlaps } from '../domain/spatial/index';
+import { subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import { createCoordinate } from '../domain/coordinate';
 import { createShape, createTerritoryRing, withRingVertexIds, RING_KIND } from '../domain/ring';
 import { createVertex } from '../domain/vertex';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
-import { createHistory, execute, undo, redo } from '../domain/command/index';
+import { createHistory, execute, undo, redo, createStateSwapCommand, defineCommandKind, createCommandResult, type Command } from '../domain/command/index';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { checkVertexCoordinateInvariant } from '../domain/vertex-coordinate-invariant';
-import { serialize, manifestToProject, projectsEqual, parseManifest, PARSE_OUTCOME } from '../domain/persistence/index';
+import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { serialize, manifestToProject, projectsEqual, parseManifest, PARSE_OUTCOME, checkConsistency } from '../domain/persistence/index';
 import { type DomainRoot } from './consistency-context';
 import { createLiveShapeEditBinding, createVertexDeleteBinding, createLiveKnifeBinding } from './consistency-binding';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { createLiveExistenceResolver } from './live-existence';
-import { buildUnsharePlan } from './live-unshare';
+import { buildUnsharePlan, runUnshare } from './live-unshare';
 import { buildVertexDeletePlan } from './vertex-delete';
 import type { RingId } from '../domain/ids';
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
@@ -75,6 +80,7 @@ function storeAt(root: DomainRoot, year: number) {
   const store: ReturnType<typeof createSessionStore<DomainRoot>> = createSessionStore<DomainRoot>({
     initialDomain: root, initial: { currentTime: y(year), mode: EDIT_MODE.Edit, activeTool: TOOL_ID.EditVertex },
     existence: createLiveExistenceResolver(() => store.getState().domain),
+    existenceForDomain: (domain) => createLiveExistenceResolver(() => domain),
   });
   return store;
 }
@@ -100,12 +106,40 @@ describe('B463〜B465の原因と対照', () => {
       const store = storeAt(result.state, 1000);
       store.getState().replaceVertexSelection(f(owner), [v('B0')]);
       expect([...store.getState().selection.vertexIds]).toEqual([v('B0')]);
+      const published: string[][] = [];
+      const unlisten=store.subscribe(state => {
+        if(state.domain === undone.history.state) published.push([...state.selection.vertexIds]);
+      });
       store.getState().applyUndoRedoResult(undone.history.state, undone.result, registry.preferenceForNextUndo(history));
-      // B464 の未解決の挙動は手動の調査出力とし、誤った動作を合格条件にしない。
-      if (owner === 'A') expect([...store.getState().selection.vertexIds]).toEqual([v('A1')]);
-      else if (process.env.DOT_Q11_DIAGNOSTICS === '1') console.log('B464 neighbor after undo', [...store.getState().selection.vertexIds]);
+      unlisten();
+      // 吸着元は旧番号へ、吸着先の隣の面は同じ番号のまま。店の購読も途中の別番号を見ない。
+      const expected=[v(owner === 'A' ? 'A1' : 'B0')];
+      expect([...store.getState().selection.vertexIds]).toEqual(expected);
+      expect(published.length).toBeGreaterThan(0);
+      expect(published.every(ids=>JSON.stringify(ids)===JSON.stringify(expected))).toBe(true);
       expect(referencedVertexIds(featureByIdAt(undone.history.state, y(1000), f(owner))!))
         .toContain(v(owner === 'A' ? 'A1' : 'B0'));
+    }
+  });
+
+  it('B464: 同じ先への複数の付け替えは持ち主の引用だけで一意に戻す', () => {
+    const before = add(add(add(empty(), 'A', [[0, 0], [4, 0], [0, 4]]),
+      'B', [[6, 0], [10, 0], [10, 4]]), 'C', [[12, 0], [14, 0], [14, 4]]);
+    // 複数の元を持つ結果を組み立て、履歴・ストアの境界を通す。
+    const afterA = applyEditProposal(before, snapProposal(before,'A',1000,'A1','B0'),cal);
+    const after = applyEditProposal(afterA, snapProposal(afterA,'C',1000,'C0','B0'),cal);
+    const command = createStateSwapCommand(defineCommandKind('audit-many-to-one'), 'test',
+      before, after, createCommandResult({survived:[f('A'),f('B'),f('C')]}));
+    const registry = createRedoPreferenceRegistry<DomainRoot>();
+    registry.remember(command, { vertexRenames: new Map([[v('A1'),v('B0')],[v('C0'),v('B0')]]) });
+    const history = execute(createHistory(before), command).history;
+    const step = undo(history);
+    for (const [owner, wanted] of [['A','A1'],['B','B0'],['C','C0']]) {
+      const store = storeAt(after,1000);
+      store.getState().replaceVertexSelection(f(owner!),[v('B0')]);
+      expect([...store.getState().selection.vertexIds]).toEqual([v('B0')]);
+      store.getState().applyUndoRedoResult(step.history.state,step.result,registry.preferenceForNextUndo(history));
+      expect([...store.getState().selection.vertexIds]).toEqual([v(wanted!)]);
     }
   });
 
@@ -119,22 +153,141 @@ describe('B463〜B465の原因と対照', () => {
     expect(plan.createdVertexIds).toHaveLength(1);
     const newId = plan.createdVertexIds[0]!;
     let after = root;
-    for (const row of plan.snapshots) {
-      after = applyEditProposal(after, createEditProposal(row.featureId, y(1000), row.snapshot), cal);
-    }
+    const result = runUnshare(intent, {
+      getRoot: () => after, getTime: () => y(1000), getIdState: createIdGeneratorState,
+      now: () => 123, getReservedVertexIds: () => new Set<string>(),
+      applyProposal: (state, proposal) => applyEditProposal(state, proposal, cal),
+      recordCommit: (command) => { after = execute(createHistory(after), command).history.state; },
+    });
+    expect(result).not.toBeNull();
+    expect(after.snapMarks ?? []).toEqual(root.snapMarks ?? []);
     if (process.env.DOT_Q11_DIAGNOSTICS === '1') console.log('B465 marks', after.snapMarks);
     expect(checkVertexCoordinateInvariant(after.histories).divergences).toEqual([]);
     expect(projectsEqual(after, reload(after))).toBe(true);
     for (const [from, to, id] of [[500, 1500, v('A1')], [1500, 500, newId]] as const) {
-      const store = storeAt(after, from);
+      const store = storeAt(reload(after), from);
       store.getState().replaceVertexSelection(f('A'), [id]);
       expect([...store.getState().selection.vertexIds]).toEqual([id]);
       store.getState().setCurrentTime(y(to), TIME_CHANGE_SOURCE.Slider);
-      if (process.env.DOT_Q11_DIAGNOSTICS === '1') console.log('B465 timeline', from, to, [...store.getState().selection.vertexIds]);
+      expect([...store.getState().selection.vertexIds]).toEqual([from === 500 ? newId : v('A1')]);
       // 対照: 隣の面の変わらない番号は同じ年替えで選択が残る。
       store.getState().setCurrentTime(y(from), TIME_CHANGE_SOURCE.Slider);
       store.getState().replaceVertexSelection(f('B'), [v('A1')]);
       store.getState().setCurrentTime(y(to), TIME_CHANGE_SOURCE.Slider);
+      expect([...store.getState().selection.vertexIds]).toEqual([v('A1')]);
+    }
+  });
+
+  it('B465: 共有解除で作った錨の開始年を動かした後も選択の対応を持ち主に限る', () => {
+    const base=add(add(empty(),'A',[[0,0],[4,0],[0,4]]),
+      'B',[[4,0],[8,0],[8,4]],['A1','B1','B2']);
+    let root=base;
+    const result=runUnshare({ownerFeatureId:f('A'),vertexIds:new Set([v('A1')])},{
+      getRoot:()=>root,getTime:()=>y(1000),getIdState:createIdGeneratorState,
+      now:()=>1000,getReservedVertexIds:()=>collectRawIds(root),
+      applyProposal:(state,proposal)=>applyEditProposal(state,proposal,cal),
+      recordCommit:(command)=>{root=execute(createHistory(root),command).history.state;},
+    });
+    expect(result).not.toBeNull();
+    const mark=root.selectionRenames![0]!;
+    const anchor=root.histories.find(h=>h.featureId===f('A'))!.series.entries.find(e=>e.start.year===1000)!.anchor.id;
+    const changed=editFeatureInterval(root.histories,f('A'),
+      series=>changeStart(series,anchor,y(1200),cal),cal);
+    if(!changed.ok)throw new Error(JSON.stringify(changed.reason));
+    root={...root,histories:changed.histories};
+    expect(referencedVertexIds(featureByIdAt(root,y(1100),f('A'))!)).toContain(v('A1'));
+    expect(referencedVertexIds(featureByIdAt(root,y(1300),f('A'))!)).toContain(mark.to);
+    for(const [owner,later] of [['A',mark.to],['B',v('A1')]] as const){
+      const store=storeAt(root,1100);
+      store.getState().replaceVertexSelection(f(owner),[v('A1')]);
+      store.getState().setCurrentTime(y(1300),TIME_CHANGE_SOURCE.Slider);
+      expect([...store.getState().selection.vertexIds]).toEqual([later]);
+      store.getState().setCurrentTime(y(1100),TIME_CHANGE_SOURCE.Slider);
+      expect([...store.getState().selection.vertexIds]).toEqual([v('A1')]);
+    }
+  });
+
+  it('B464: 元の持ち主に複数の番号があれば別の角を決め打ちしない', () => {
+    const before = add(empty(), 'A', [[0,0],[4,0],[4,4],[0,4]]);
+    const old = featureByIdAt(before,y(1000),f('A')) as LeafFeature;
+    const after = applyEditProposal(before,createEditProposal(f('A'),y(1000),{
+      feature:withLeafShape(old,createShape([withRingVertexIds(old.shape.rings[0]!,[v('A0'),v('new'),v('A3')])])),
+      vertices:[createVertex(v('new'),{lon:4,lat:2})],
+    }),cal);
+    const command = createStateSwapCommand(defineCommandKind('audit-ambiguous'), 'test', before,after,
+      createCommandResult({survived:[f('A')],created:[v('new')]}));
+    const history = execute(createHistory(before),command).history;
+    for (const originals of [['A1','A2'],['A2','A1'],['none','unknown']]) {
+      const registry = createRedoPreferenceRegistry<DomainRoot>();
+      registry.remember(command,{vertexRenames:new Map(originals.map(id=>[v(id),v('new')]))});
+      const store = storeAt(after,1000);
+      store.getState().replaceVertexSelection(f('A'),[v('new'),v('A0')]);
+      const step = undo(history);
+      store.getState().applyUndoRedoResult(step.history.state,step.result,registry.preferenceForNextUndo(history));
+      expect([...store.getState().selection.vertexIds]).toEqual([v('A0')]);
+    }
+  });
+
+  it('B465: 同じ元番号を別々に共有解除しても、所有者・年・保存後を混同しない', () => {
+    const base = add(add(add(empty(),'A',[[0,0],[4,0],[0,4]]),
+      'B',[[4,0],[8,0],[8,4]],['A1','B1','B2']),
+      'C',[[4,0],[6,-4],[2,-4]],['A1','C1','C2']);
+    let root = base;
+    const commands: Command<DomainRoot>[] = [];
+    for (const [owner,year] of [['A',1000],['B',2000]] as const) {
+      const res = runUnshare({ownerFeatureId:f(owner),vertexIds:new Set([v('A1')])},{
+        getRoot:()=>root,getTime:()=>y(year),getIdState:createIdGeneratorState,
+        now:()=>year,getReservedVertexIds:()=>collectRawIds(root),
+        applyProposal:(state,proposal)=>applyEditProposal(state,proposal,cal),
+        recordCommit:(command)=>{commands.push(command);root=execute(createHistory(root),command).history.state;},
+      });
+      expect(res).not.toBeNull();
+    }
+    const marks=root.selectionRenames!;
+    expect(marks.map(m=>m.ownerFeatureId)).toEqual([f('A'),f('B')]);
+    expect(root.snapMarks ?? []).toEqual(base.snapMarks ?? []);
+    const restored=reload(root);
+    expect(restored.selectionRenames).toEqual(marks);
+    expect(checkVertexCoordinateInvariant(restored.histories).divergences).toEqual([]);
+    for (const [owner,newId,start] of [['A',marks[0]!.to,1000],['B',marks[1]!.to,2000],['C',v('A1'),9999]] as const) {
+      const store=storeAt(restored,500);
+      store.getState().replaceVertexSelection(f(owner),[v('A1')]);
+      for (const year of [1500,2500,1500,500,2500,500]) {
+        store.getState().setCurrentTime(y(year),TIME_CHANGE_SOURCE.Slider);
+        expect([...store.getState().selection.vertexIds]).toEqual([year>=start?newId:v('A1')]);
+      }
+    }
+    expect(projectsEqual(restored,{...restored,selectionRenames:[]})).toBe(false);
+    expect(projectsEqual(undo(execute(createHistory(base),commands[0]!).history).history.state,base)).toBe(true);
+    expect(collectRawIds({...restored,histories:[]})).toEqual(new Set(['A','B','A1',marks[0]!.to,marks[1]!.to]));
+  });
+
+  it('B465: 共有解除の年にその角を動かしても隣の面へ吸着し直さない', () => {
+    const base=add(add(empty(),'A',[[0,0],[4,0],[0,4]]),
+      'B',[[4,0],[8,0],[8,4]],['A1','B1','B2']);
+    let root=base;
+    const result=runUnshare({ownerFeatureId:f('A'),vertexIds:new Set([v('A1')])},{
+      getRoot:()=>root,getTime:()=>y(1000),getIdState:createIdGeneratorState,
+      now:()=>1000,getReservedVertexIds:()=>collectRawIds(root),
+      applyProposal:(state,proposal)=>applyEditProposal(state,proposal,cal),
+      recordCommit:(command)=>{root=execute(createHistory(root),command).history.state;},
+    });
+    expect(result).not.toBeNull();
+    const detached=root.selectionRenames![0]!.to;
+    const old=featureByIdAt(root,y(1000),f('A'))!;
+    root=applyEditProposal(root,createEditProposal(f('A'),y(1000),{
+      feature:old,vertices:[createVertex(v('moved-detached'),{lon:3,lat:0})],
+      movedVertexRenames:new Map([[detached,v('moved-detached')]]),
+    }),cal);
+    expect(verticesAt(root,y(1500)).byId.get(v('A1'))?.coordinate).toEqual({lon:4,lat:0});
+    expect(referencedVertexIds(featureByIdAt(root,y(1500),f('B'))!)).toContain(v('A1'));
+    const restored=reload(root);
+    for (const [owner,later] of [['A','moved-detached'],['B','A1']] as const) {
+      const store=storeAt(restored,500);
+      store.getState().replaceVertexSelection(f(owner),[v('A1')]);
+      store.getState().setCurrentTime(y(1500),TIME_CHANGE_SOURCE.Slider);
+      expect([...store.getState().selection.vertexIds]).toEqual([v(later)]);
+      store.getState().setCurrentTime(y(500),TIME_CHANGE_SOURCE.Slider);
       expect([...store.getState().selection.vertexIds]).toEqual([v('A1')]);
     }
   });
@@ -214,6 +367,25 @@ describe('B463〜B465の原因と対照', () => {
     const cut = difference(triangle, triangle);
     expect(isOk(cut)).toBe(true);
     if (isOk(cut)) expect(cut.result).toHaveLength(0);
+    // 格子の整数で倍面積を測る。幅が1目盛り未満でも面積は正である。
+    const ring = triangle[0]![0]!;
+    const area2 = ring.reduce((sum,p,i) => {
+      const q = ring[(i+1)%ring.length]!;
+      return sum + BigInt(Math.round(p.lon*QUANTIZE_SCALE))*BigInt(Math.round(q.lat*QUANTIZE_SCALE))
+        - BigInt(Math.round(p.lat*QUANTIZE_SCALE))*BigInt(Math.round(q.lon*QUANTIZE_SCALE));
+    },0n);
+    expect(area2 < 0n ? -area2 : area2).toBe(2255639n);
+    expect(detectTerminalOverlaps([{id:f('tiny-a'),shape:triangle},{id:f('tiny-b'),shape:triangle}])).toHaveLength(1);
+    expect(subtractAcrossSeam(triangle,triangle,[]).kind).toBe('empty');
+    // 同じ狭い面が引く側から離れていれば、差分で丸ごと失ってはならない。
+    const distant=multiPolygonFromRing([createCoordinate(10,10),createCoordinate(11,10),createCoordinate(10,11)]);
+    for (const allowCollapsedTrimTriangle of [false,true]) {
+      const options = { allowCollapsedTrimTriangle };
+      expect(subtractAcrossSeam(triangle,triangle,[],undefined,options).kind).toBe('empty');
+      const retains = subtractAcrossSeam(triangle,distant,[],undefined,options);
+      expect(retains.kind).toBe('ok');
+      if(retains.kind==='ok') expect(retains.shape).toHaveLength(1);
+    }
   });
 
   it('B463: 3回の吸着と優先選択8通りの観測', () => {
@@ -240,7 +412,12 @@ describe('B463〜B465の原因と対照', () => {
         if (result.status !== PROCESS_STATUS.Committed) break;
         current = result.state;
       }
-      if (mask === 3 || mask === 7) expect(trace).toEqual(['committed', 'committed', 'committed']);
+      if (mask === 2 || mask === 3 || mask === 7) {
+        expect(trace).toEqual(['committed', 'committed', 'committed']);
+        expect(checkVertexCoordinateInvariant(current.histories).divergences).toEqual([]);
+        expect(checkConsistency(current,cal).ok).toBe(true);
+        expect(projectsEqual(current,reload(current))).toBe(true);
+      }
       if (process.env.DOT_Q11_DIAGNOSTICS === '1') console.log('B463', mask, trace);
     }
   });

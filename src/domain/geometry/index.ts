@@ -61,6 +61,7 @@ export {
   cutWithBoundary,
   difference,
   differenceWithClipBoundary,
+  differenceWithCollapsedTrimTriangle,
   intersection,
   multiPolygonFromRing,
   multiPolygonFromPolygon,

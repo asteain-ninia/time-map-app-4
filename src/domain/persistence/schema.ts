@@ -465,6 +465,14 @@ export const snapMarkSchema = z
   .strict()
   .refine((m) => m.from !== m.to, { message: 'snap mark points a vertex to itself' });
 
+/** 共有解除の選択だけが読む所有者別の番号対応。形の吸着・後追いには渡さない。 */
+const selectionRenameSchema = z.object({
+  ownerFeatureId: idSchema,
+  at: timePointSchema,
+  from: idSchema,
+  to: idSchema,
+}).strict().refine((m) => m.from !== m.to, { message: 'selection rename points a vertex to itself' });
+
 // --- settings (FR-109: プロジェクト固有設定 + FR-110: アプリ全体設定) -------
 
 /**
@@ -732,6 +740,7 @@ const manifestV1Body = {
   bundles: z.array(savedBundleSchema).optional(),
   // 吸着の書き置き（B213）。任意の節で、無ければ書き置きが無いだけ（吸着し直していない）。
   snapMarks: z.array(snapMarkSchema).optional(),
+  selectionRenames: z.array(selectionRenameSchema).optional(),
 };
 
 export const manifestV1Schema = z

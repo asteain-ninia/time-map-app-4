@@ -151,6 +151,7 @@ function runBooleanOp(
   clip: GeoMultiPolygon,
   keepCutBoundary = false,
   clipBoundaryPoints?: readonly WorldCoordinate[],
+  allowCollapsedTrimTriangle = false,
 ): BooleanOpResult {
   // The WHOLE pipeline — input quantization, kernel call, AND output conversion —
   // runs inside one R2 try/catch. INPUT quantization is not safe to run outside it:
@@ -202,7 +203,7 @@ function runBooleanOp(
       return restoreCutBoundary(raw, qClip, qSubject, (p) => allowed.has(key(p)));
     }
     return raw;
-  });
+  }, allowCollapsedTrimTriangle);
 }
 
 /**
@@ -219,6 +220,7 @@ function runBooleanOp(
 function runKernelAndConvert(
   op: BooleanOp,
   produce: () => GeoMultiPolygon,
+  allowCollapsedTrimTriangle = false,
 ): BooleanOpResult {
   let geo: GeoMultiPolygon;
   try {
@@ -233,7 +235,7 @@ function runKernelAndConvert(
       violations: [],
     };
   }
-  return finalizeOk(op, geo);
+  return finalizeOk(op, geo, allowCollapsedTrimTriangle);
 }
 
 /**
@@ -582,7 +584,7 @@ function endWithinOneCellOfEdge(ax: number, ay: number, ex: number, ey: number):
  * re-snapping is a genuine degeneracy and is surfaced by the invariant check as a
  * rejection (TooFewVertices), not silently dropped.
  */
-function finalizeOk(op: BooleanOp, raw: GeoMultiPolygon): BooleanOpResult {
+function finalizeOk(op: BooleanOp, raw: GeoMultiPolygon, allowCollapsedTrimTriangle = false): BooleanOpResult {
   const quantized = quantizeMultiPolygon(raw);
   const result: GeoMultiPolygon = dropCollinearRings(dropSubGridFoldBacks(op, quantized));
   const violations = checkMultiPolygonInvariants(result);
@@ -593,9 +595,49 @@ function finalizeOk(op: BooleanOp, raw: GeoMultiPolygon): BooleanOpResult {
     if (checkMultiPolygonInvariants(before).length === 0) {
       return { status: BOOLEAN_OP_STATUS.Ok, result: before };
     }
+    // B463: 差分と面積を照合する削りの入口だけの限定した救済。
+    // 元は3点で、丸められた2点が一致して2点になった独立片だけを候補とする。
+    // 既存の格子上の実在する三角形・穴・自己交差・複数片の重なり・全片消失は救済しない。
+    if (allowCollapsedTrimTriangle && op === BOOLEAN_OP.Difference) {
+      const candidate = removeOneCollapsedTrimTriangle(raw, quantized);
+      if (candidate !== undefined) return { status: BOOLEAN_OP_STATUS.Ok, result: candidate };
+    }
     return { status: BOOLEAN_OP_STATUS.Rejected, op, violations };
   }
   return { status: BOOLEAN_OP_STATUS.Ok, result };
+}
+
+/** 生の3点のうち2点が同じ格子点に丸まった独立片だけを落とす候補にする（B463）。
+ * 短い辺と倍面積の2条件は、2点が同じ格子点に丸まるなら面積の式から自動で成り立ち、
+ * 何も絞っていない。実際に効いているのは、丸めた後の点の数（2点になった独立片が
+ * ちょうど1つ）、残りの形の検査、呼び手の差分全体の面積の検算の3つである。 */
+function removeOneCollapsedTrimTriangle(
+  raw: GeoMultiPolygon,
+  quantized: GeoMultiPolygon,
+): GeoMultiPolygon | undefined {
+  const collapsed = quantized.map((poly, index) => ({ poly, index })).filter(({ poly, index }) =>
+    poly.length === 1 && poly[0]!.length === 2 &&
+    raw[index]?.length === 1 && raw[index]![0]!.length === 3,
+  );
+  if (collapsed.length !== 1 || quantized.length < 2) return undefined;
+  const { index } = collapsed[0]!;
+  const r = raw[index]![0]!;
+  const pair = r.flatMap((p, i) => r.slice(i + 1).map(q => [p,q] as const)).find(([p,q]) =>
+    toCell(p.lon) === toCell(q.lon) && toCell(p.lat) === toCell(q.lat),
+  );
+  if (pair === undefined) return undefined;
+  const [a,b] = pair;
+  const c = r.find(p => p !== a && p !== b)!;
+  const short = Math.hypot(b.lon-a.lon,b.lat-a.lat);
+  const long = Math.hypot(c.lon-a.lon,c.lat-a.lat);
+  const area2 = Math.abs((b.lon-a.lon)*(c.lat-a.lat)-(b.lat-a.lat)*(c.lon-a.lon));
+  if (!(short > 0 && short <= Math.SQRT2 / QUANTIZE_SCALE && area2 > 0 &&
+    area2 <= Math.SQRT2 / QUANTIZE_SCALE * long)) return undefined;
+  const remaining = dropCollinearRings(dropSubGridFoldBacks(
+    BOOLEAN_OP.Difference, quantized.filter((_, i) => i !== index),
+  ));
+  return remaining.length > 0 && checkMultiPolygonInvariants(remaining).length === 0
+    ? remaining : undefined;
 }
 
 // --- public window ----------------------------------------------------------
@@ -608,6 +650,11 @@ export function union(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
 /** Boolean difference (A \ B). May split into multiple pieces — all are returned. */
 export function difference(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   return runBooleanOp(BOOLEAN_OP.Difference, a, b);
+}
+
+/** 面積の検算を必ずする削り専用。通常の difference が退化で断った後だけ呼ぶ。 */
+export function differenceWithCollapsedTrimTriangle(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
+  return runBooleanOp(BOOLEAN_OP.Difference, a, b, false, undefined, true);
 }
 
 /** 削りで生まれる境に、引く面の元の一直線上の頂点を未丸めの交点から照合して戻す（B311）。 */

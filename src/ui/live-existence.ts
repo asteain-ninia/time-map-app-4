@@ -108,8 +108,15 @@ export function createLiveExistenceResolver(
       const citedBefore = new Set(
         before === undefined ? [] : vertexSequences(before).flatMap((seq) => seq.ids),
       );
-      const marks = root.snapMarks ?? [];
       const calendar = getCalendar(root.settings.calendarId);
+      // 共有解除の対応はこの持ち主だけの選択用。年を順にたどるときは下で
+      // 移動期間に限り、錨の開始年が後から変わった場合も同じ角の候補を
+      // 最後の一意性検査に使う。形の後追いに渡す snapMarks 自体は変えない。
+      const ownerMarks = (root.selectionRenames ?? []).filter(m =>
+        m.ownerFeatureId === ownerFeatureId
+      ).map(m => ({ at: m.at, from: m.from, to: m.to, trackedBefore: null }));
+      const marks = ownerMarks.length === 0 ? root.snapMarks ?? []
+        : [...(root.snapMarks ?? []), ...ownerMarks].sort((a,b) => compareTime(a.at,b.at,calendar));
       // 移動のあいだに起きた付け替えを順にたどる。新しい年へ進むときは呼び名の
       // 変更（trackedBefore: null）と吸着（省略）のどちらも追う。古い年へ戻るときも
       // どちらも逆にたどるが、吸着の書き置きは、吸着前の番号を移動先の年の地物が

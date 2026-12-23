@@ -275,7 +275,9 @@ export function applyResolutionAt(
       ...referencedVertexBodies(adjust, vertices).map((v) => v.coordinate),
       ...off.exactRestore.filter((v) => !withheld.has(v.id)).map((v) => v.coordinate),
     ];
-    const subtracted = subtractAcrossSeam(adjustArea, priorityArea, adjustPoints, restorable.map((v) => v.coordinate));
+    const subtracted = subtractAcrossSeam(
+      adjustArea, priorityArea, adjustPoints, restorable.map((v) => v.coordinate), { allowCollapsedTrimTriangle: true },
+    );
     if (subtracted.kind === 'empty') {
       // 全域を失う年だけを切る。止める年（重なりの期間の終わり等）か、次の錨の始まりか、その錨の
       // 効く終わりのうち最も早い年まで居なくし、それより新しい記録はそのまま残す（戻る形も保つ）。
