@@ -336,9 +336,9 @@ export interface KeyboardOwnership {
   readonly alwaysAllowedShortcuts: ReadonlySet<CommandId> | undefined;
   /** 打ちかけの無い欄でも大域へ通さないコマンド（B405。`useShortcuts` の同名の口へ渡す）。 */
   readonly editablePassthroughBlocked: ReadonlySet<CommandId> | undefined;
-  readonly onSuspendedShortcut: (id: CommandId, stroke: ToolKeyStroke) => void;
+  readonly onSuspendedShortcut: (id: CommandId, stroke: ToolKeyStroke) => boolean;
   /** つまみに焦点があって止めた打鍵の理由を出す（B404 の残り）。 */
-  readonly onSliderShortcut: (id: CommandId) => void;
+  readonly onSliderShortcut: (id: CommandId) => boolean;
   readonly setMenuBarOpen: Dispatch<SetStateAction<boolean>>;
   readonly setRailMenuOpen: Dispatch<SetStateAction<boolean>>;
   readonly boardHoldsInput: boolean;
@@ -497,13 +497,13 @@ export function useKeyboardOwnership({
    * 「使えません」と言う嘘になる）。道具が受けない `U` や Delete は、以前は黙って止まっていた（B141）。
    */
   const onSuspendedShortcut = useCallback(
-    (id: CommandId, stroke: ToolKeyStroke): void => {
+    (id: CommandId, stroke: ToolKeyStroke): boolean => {
       // **止めている理由が違えば、次の一手も違う**（増分 5 の手直し A4）。確認は
       // 「答える」、板は「閉じる（Esc）」、道具は「確定するかやめる」である。同じ文を使い回すと、
       // 板を開いている利用者に「答えるべき確認」を探させることになる。
       // 道具が受ける打鍵かは、作業中の道具とその打鍵の組み合わせで決める（B141 の手直し）。
       const refusal = shortcutRefusalOf(focusOwnerRef.current, id, stroke, draftingToolsRef.current);
-      if (refusal === null) return;
+      if (refusal === null) return false;
       const label = MENU_ITEM_LABELS[id];
       // 止めた打鍵は何も変えていないので、直前の結果のボタン（「測量の線を消しました［戻す］」の
       // ［戻す］）は残す（統合 8A〜8D の継ぎ目の検証 1-1）。
@@ -514,6 +514,7 @@ export function useKeyboardOwnership({
             ? APP_STRINGS.shortcutBusyTool(label)
             : APP_STRINGS.shortcutBusy(label),
       );
+      return true;
     },
     [statusMessageStore],
   );
@@ -525,10 +526,11 @@ export function useKeyboardOwnership({
    * 板・ダイアログ・道具が止めている間は呼ばれない（そちらの理由が優先される）。
    */
   const onSliderShortcut = useCallback(
-    (id: CommandId): void => {
+    (id: CommandId): boolean => {
       statusMessageStore.refusalKeepingAction(
         APP_STRINGS.shortcutBusySlider(MENU_ITEM_LABELS[id]),
       );
+      return true;
     },
     [statusMessageStore],
   );

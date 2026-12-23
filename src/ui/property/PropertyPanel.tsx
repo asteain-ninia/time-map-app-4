@@ -615,9 +615,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     () => ({ draft, seed, autoColorWentManual }),
     [draft, seed, autoColorWentManual],
   );
+  // 選択を外して出した確認では対象が空になるが、打ちかけは元の地物のものとして
+  // 残っている。対象の空をそのまま渡すと「打ちかけ無し」と読まれ、確認の間に
+  // 終了・新規・開くをしても聞かずに入力が消えた。
+  const draftOwnerId = pendingDiscard?.featureId ?? targetFeatureId;
   useLayoutEffect(() => {
-    draftStatus?.set(dirty ? targetFeatureId : null, replacementDraft);
-  }, [draftStatus, dirty, targetFeatureId, replacementDraft]);
+    draftStatus?.set(dirty ? draftOwnerId : null, replacementDraft);
+  }, [draftStatus, dirty, draftOwnerId, replacementDraft]);
   useLayoutEffect(() => () => { draftStatus?.set(null); }, [draftStatus]);
 
   // 同じ編集先の確定値だけが動くとき、下の黙って追従する枝が打ちかけを作り直す。

@@ -31,7 +31,7 @@ import { ConflictResolutionModal } from './ConflictResolutionModal';
 import type { ApplyResolutionsWithProgress } from './useConflictResolution';
 import type { ProgressRequest } from '../shell/process-progress';
 import type { ConflictShapes } from './preview';
-import { REJECTION_TEXT } from './strings';
+import { POLICY_STRINGS, REJECTION_TEXT } from './strings';
 
 const FA = asFeatureId('a');
 const FB = asFeatureId('b');
@@ -123,13 +123,13 @@ describe('表示と確定の一時停止 (受け入れ基準 1)', () => {
 describe('差し引きの案内の文 (B91)', () => {
   it('編集中は全て重なっている年は存在しなくなると言う', () => {
     renderModal([conflict('c1', FA, FB)]);
-    expect(screen.getByText(/全て重なっている年は、その年から存在しなくなります/)).toBeInTheDocument();
+    expect(screen.getByText(POLICY_STRINGS.adjustNote)).toBeInTheDocument();
   });
 
   it('修復のときは形が残らない差し引きは選び直しになると言う（断る動きと合わせる）', () => {
     renderModal([conflict('c1', FA, FB)], { repair: true });
-    expect(screen.getByText(/差し引くと形が残らない場合は、残す地物を選び直してください/)).toBeInTheDocument();
-    expect(screen.queryByText(/存在しなくなります/)).not.toBeInTheDocument();
+    expect(screen.getByText(POLICY_STRINGS.adjustNoteRepair)).toBeInTheDocument();
+    expect(screen.queryByText(POLICY_STRINGS.adjustNote)).not.toBeInTheDocument();
   });
 });
 

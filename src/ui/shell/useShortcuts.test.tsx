@@ -465,6 +465,39 @@ describe('止めている間の断り（B141）', () => {
     expect(refusal).toHaveBeenCalledWith(COMMAND_ID.EditDelete, expect.objectContaining({ key: expect.any(String) }));
   });
 
+  it('断りの文が出た Ctrl+Z は既定の動きも止める（別の欄の文字の取り消しを防ぐ）', () => {
+    const onSuspendedRefusal = vi.fn(() => true);
+    renderHook(() =>
+      useShortcuts({
+        keymap: buildDefaultKeymap(),
+        registry: new CommandRegistry(),
+        mode: EDIT_MODE.Edit,
+        suspended: true,
+        onSuspendedRefusal,
+      }),
+    );
+    const ev = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(ev);
+    expect(onSuspendedRefusal).toHaveBeenCalled();
+    expect(ev.defaultPrevented).toBe(true);
+  });
+
+  it('道具が自分で受ける Ctrl+Z（断りの文が出ない）は既定の動きを止めない', () => {
+    const onSuspendedRefusal = vi.fn(() => false);
+    renderHook(() =>
+      useShortcuts({
+        keymap: buildDefaultKeymap(),
+        registry: new CommandRegistry(),
+        mode: EDIT_MODE.Edit,
+        suspended: true,
+        onSuspendedRefusal,
+      }),
+    );
+    const ev = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+  });
+
   it('押しっぱなしの繰り返しでは断りを書き直さない', () => {
     const refusal = mountRefusal();
     fireEvent.keyDown(window, { key: 'Delete', repeat: true });

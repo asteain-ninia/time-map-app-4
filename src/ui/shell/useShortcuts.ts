@@ -75,7 +75,8 @@ export interface UseShortcutsOptions {
    * （Escape / Ctrl+Z）に断り文を出すと嘘になるので、何を言うかは呼び出し側が打鍵ごとに決める
    * （`focus-owner.ts` の `shortcutRefusalOf`）。
    */
-  readonly onSuspendedRefusal?: (id: CommandId, stroke: ToolKeyStroke) => void;
+  /** 断りの文を出したら true。Ctrl+Z・Ctrl+Y では既定の動き（文字の取り消し）も止める。 */
+  readonly onSuspendedRefusal?: (id: CommandId, stroke: ToolKeyStroke) => boolean;
   /**
    * **つまみに焦点があって止めた打鍵の理由を伝える口**（B404 の残り）。
    *
@@ -87,7 +88,7 @@ export interface UseShortcutsOptions {
    * ―― 表示・深さのつまみは板の中、設定のつまみはダイアログの中にあり、
    * 次の一手は外側の理由が決めるためである。
    */
-  readonly onSliderRefusal?: (id: CommandId, stroke: ToolKeyStroke) => void;
+  readonly onSliderRefusal?: (id: CommandId, stroke: ToolKeyStroke) => boolean;
 }
 
 /**
@@ -160,9 +161,14 @@ export function useShortcuts(options: UseShortcutsOptions): void {
         if (MAP_FOCUS_ONLY_COMMANDS.has(id) && !focusIsOnMap(e.target)) return;
         if (e.repeat) return;
         if (e.defaultPrevented) return;
-        // 実行はしない。**理由だけ**を呼び出し側へ渡す（preventDefault もしない）。
-        if (suspended) onSuspendedRefusal?.(id, e);
-        else onSliderRefusal?.(id, e);
+        // 実行はしない。理由を呼び出し側へ渡し、断りの文が出た Ctrl+Z・Ctrl+Y だけは
+        // 既定の動きも止める。止めないと、焦点が板のボタンにある間でもブラウザの
+        // 文字の取り消しが前に書き替えた別の欄（年の欄）の値を戻してしまう。
+        // 道具が自分で受ける打鍵は呼び出し側が false を返し、既定の動きも止めない。
+        const spoken = suspended ? onSuspendedRefusal?.(id, e) : onSliderRefusal?.(id, e);
+        if (spoken === true && (id === COMMAND_ID.EditUndo || id === COMMAND_ID.EditRedo)) {
+          e.preventDefault();
+        }
       };
       // Focus guard: a text-editing element owns the keyboard — let the native
       // edit keys through, dispatching NOTHING and preventing NOTHING (#1/#4).
