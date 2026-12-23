@@ -476,6 +476,44 @@ describe('B464・B465: 地図の角選択・履歴・共有解除の配線', () 
       expect([...app.store.getState().selection.vertexIds]).toEqual([year<1150?asVertexId('a1'):mark?.to]);
     }
   });
+
+  it('Q17: 右クリック共有解除後、別の角がその番号に吸着しても時間軸で角を取り違えない', async () => {
+    const vertices=verts([['a0',0,0],['a1',20,0],['a2',20,20],['a3',0,20],
+      ['b1',40,-20],['b2',40,0]]);
+    const app=await mount(project([
+      hist('a',[{year:1000,features:[leafOf('a',['a0','a1','a2','a3'])],vertices:vertices.slice(0,4)}]),
+      hist('b',[{year:1000,features:[leafOf('b',['a1','b1','b2'])],vertices:[vertices[1]!,...vertices.slice(4)]}]),
+    ]));
+    await startEditing(app,1150,'a');
+    await app.click('tool-edit.vertex');
+    await app.rightClick('map-input-layer',20,0);
+    const unshare=screen.getByTestId('context-menu').querySelector('[data-item-kind="unshare"]');
+    expect(unshare).not.toBeNull();
+    act(()=>fireEvent.click(unshare!));
+    await app.flush();
+    const detached=app.store.getState().domain.selectionRenames?.[0]?.to;
+    expect(detached).toBeDefined();
+    await app.drag([20,0],[10,5]);
+    const first=featureByIdAt(app.store.getState().domain,timePointYear(1150),fid('a'));
+    if(first?.kind!=='leaf')throw new Error('a absent');
+    const moved=first.shape.rings[0]!.vertexIds[1]!;
+    expect(moved).not.toBe(detached);
+    expect(moved).not.toBe(asVertexId('a1'));
+    await app.moveTo(1250);
+    await app.tap('map-input-layer',20,20);
+    await app.drag([20,20],[20,0]);
+    const root=app.store.getState().domain;
+    const last=featureByIdAt(root,timePointYear(1250),fid('a'));
+    expect(last?.kind==='leaf' && last.shape.rings[0]?.vertexIds).toEqual(['a0',moved,'a1','a3']);
+    expect(checkConsistency(root,CAL).inconsistencies).toEqual([]);
+    await app.moveTo(1100);
+    await app.tap('map-input-layer',20,0);
+    expect([...app.store.getState().selection.vertexIds]).toEqual([asVertexId('a1')]);
+    await app.moveTo(1300);
+    expect([...app.store.getState().selection.vertexIds]).toEqual([moved]);
+    await app.moveTo(1100);
+    expect([...app.store.getState().selection.vertexIds]).toEqual([asVertexId('a1')]);
+  });
 });
 
 describe('頂点の削除の確認', () => {

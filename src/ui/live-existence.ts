@@ -66,7 +66,53 @@ function vertexSequences(feature: Feature): readonly { key: string; ids: readonl
 export function createLiveExistenceResolver(
   getRoot: () => DomainProject,
 ): ExistenceResolver {
-  return {
+  // 同じ根のまま年を何度も替えるとき、対応のある角の集合は一度だけ作る。
+  let relatedRoot: DomainProject | undefined;
+  const relatedByOwner = new Map<FeatureId, ReadonlySet<VertexId>>();
+  const aliasesById = new Map<VertexId, ReadonlySet<VertexId>>();
+  const relatedFor = (root: DomainProject, owner: FeatureId): ReadonlySet<VertexId> => {
+    if (relatedRoot !== root) {
+      relatedRoot = root;
+      relatedByOwner.clear();
+      aliasesById.clear();
+    }
+    const cached = relatedByOwner.get(owner);
+    if (cached !== undefined) return cached;
+    const seed = (root.selectionRenames ?? []).filter(m => m.ownerFeatureId === owner)
+      .flatMap(m => [m.from, m.to]);
+    const related = new Set(seed);
+    if (related.size > 0) {
+      const adjacent = new Map<VertexId, VertexId[]>();
+      const add = (a: VertexId, b: VertexId) => {
+        const list = adjacent.get(a);
+        if (list === undefined) adjacent.set(a, [b]);
+        else list.push(b);
+      };
+      for (const m of root.snapMarks ?? []) {
+        if (m.trackedBefore !== undefined && m.trackedBefore !== null) continue;
+        add(m.from, m.to);
+        add(m.to, m.from);
+      }
+      const todo = [...related];
+      for (let i = 0; i < todo.length; i++) {
+        for (const id of adjacent.get(todo[i]!) ?? []) {
+          if (related.has(id)) continue;
+          related.add(id);
+          todo.push(id);
+        }
+      }
+    }
+    relatedByOwner.set(owner, related);
+    return related;
+  };
+  const aliasesFor = (root: DomainProject, id: VertexId): ReadonlySet<VertexId> => {
+    const cached = aliasesById.get(id);
+    if (cached !== undefined) return cached;
+    const aliases = vertexNameAliases(root.snapMarks, id);
+    for (const alias of aliases) aliasesById.set(alias, aliases);
+    return aliases;
+  };
+  const resolver: ExistenceResolver = {
     featureExistsAt: (featureId: FeatureId, time: TimePoint): boolean =>
       featureExistsAt(getRoot(), time, featureId),
     vertexExistsAt: (
@@ -87,6 +133,160 @@ export function createLiveExistenceResolver(
     // （問 2 の段 Q2-2）。編集・取り消しのあとに 1 回だけ読む（年の移動では読まない）。
     featureExistsInAnyYear: (featureId: FeatureId): boolean =>
       existenceIntervals(liveExistenceIndex(getRoot()), featureId).length > 0,
+    // 旧番号が別の角に吸着で再利用されたとき、両端だけでは「同じ番号」が
+    // 同じ角だと言えない。共有解除の記録を持つ所有者に限って錨ごとの対応を読む。
+    ownerCornerForTimeMove: (owner, vertexId, fromTime, toTime) => {
+      const root = getRoot();
+      if (root.selectionRenames === undefined || root.selectionRenames.length === 0 ||
+        !relatedFor(root, owner).has(vertexId)) return undefined;
+      const marks = root.selectionRenames.filter(m => m.ownerFeatureId === owner);
+      const cal = getCalendar(root.settings.calendarId);
+      const compare = (a: TimePoint, b: TimePoint) => compareTime(a, b, cal);
+      const forward = compare(fromTime, toTime) < 0;
+      if (compare(fromTime, toTime) === 0) return undefined;
+      const start = forward ? fromTime : toTime;
+      const end = forward ? toTime : fromTime;
+      const boundaries = (root.histories.find(h => h.featureId === owner)?.series.entries ?? [])
+        .map(e => e.start).filter(t => compare(start, t) < 0 && compare(t, end) < 0)
+        .sort(compare);
+      const times = [start, ...boundaries, end].filter((t, i, a) => i === 0 || compare(a[i - 1]!, t) !== 0);
+      if (!forward) times.reverse();
+      let current: VertexId | null = vertexId;
+      const pathIds = new Set<VertexId>([vertexId]);
+      const affectedIds = new Set<VertexId>();
+      for (let i = 0; i + 1 < times.length; i++) {
+        const beforeTime = forward ? times[i]! : times[i + 1]!;
+        const afterTime = forward ? times[i + 1]! : times[i]!;
+        const before = featureByIdAt(root, beforeTime, owner);
+        const after = featureByIdAt(root, afterTime, owner);
+        if (before === undefined || after === undefined) return undefined;
+        const oldIds = new Set(vertexSequences(before).flatMap(s => s.ids));
+        const newIds = new Set(vertexSequences(after).flatMap(s => s.ids));
+        const within = (at: TimePoint) => compare(beforeTime, at) < 0 && compare(at, afterTime) <= 0;
+        const overrides = new Map<VertexId, VertexId | null>();
+        const add = (from: VertexId, to: VertexId | null) => {
+          if (overrides.has(from) && overrides.get(from) !== to) overrides.set(from, null);
+          else overrides.set(from, to);
+        };
+        const displaced = new Map<VertexId, TimePoint[]>();
+        for (const mark of marks) {
+          const oldAliases = aliasesFor(root, mark.from);
+          const sources = oldIds.has(mark.from) ? [mark.from]
+            : [...oldIds].filter(id => oldAliases.has(id));
+          if (sources.length !== 1) continue;
+          const source = sources[0]!;
+          const aliases = aliasesFor(root, mark.to);
+          const choices = [...newIds].filter(id => id !== source && !oldIds.has(id) && aliases.has(id));
+          // 錨の開始が移されたときは、元の年ではなく、所有者の新旧の引用の
+          // 入れ替わりが証拠になる。別の角の吸着には同じ元の年の書き置きが必要。
+          const incoming = (root.snapMarks ?? []).some(m =>
+            m.trackedBefore === undefined && m.to === mark.from &&
+            oldIds.has(m.from) && m.from !== source && !newIds.has(m.from) &&
+            (within(m.at) || compare(m.at, mark.at) === 0));
+          // 錨を別の錨より後ろに動かすと、解除した角だけが復活する場合も
+          // ある。既に別の角が引いている元番号は、同じ境で吸着元が消える
+          // 証拠が無い限り、昔の共有解除を使って奪わない。
+          if (!within(mark.at) && newIds.has(mark.from) && !incoming) continue;
+          if (choices.length === 0 && !(within(mark.at) && incoming && newIds.has(mark.from))) continue;
+          add(source, choices.length === 1 ? choices[0]! : null);
+          if (newIds.has(mark.from)) {
+            const list = displaced.get(mark.from) ?? [];
+            list.push(mark.at);
+            displaced.set(mark.from, list);
+          }
+        }
+        // 同じ錨の中で別の角が空いた元番号に吸着した場合も、前後の番号と
+        // 吸着の書き置きが一致するときだけ、その別の角の対応を確定する。
+        for (const [target, at] of displaced) {
+          const incoming = new Set((root.snapMarks ?? []).filter(mark =>
+            mark.trackedBefore === undefined &&
+            (within(mark.at) || at.some(t => compare(t, mark.at) === 0)) &&
+            mark.to === target && oldIds.has(mark.from) &&
+            !newIds.has(mark.from) && !overrides.has(mark.from)
+          ).map(mark => mark.from));
+          for (const from of incoming) add(from, incoming.size === 1 ? target : null);
+        }
+        // 共有解除と別の年で元番号を再利用するときも、実際の吸着元を
+        // 優先する。解除した角をこの錨で消した場合、古い対応の逆引きで
+        // 元番号を得るのは別の角への誤った選択になる。
+        for (const mark of marks) {
+          if (oldIds.has(mark.from) || !newIds.has(mark.from)) continue;
+          const incoming = new Set((root.snapMarks ?? []).filter(snap =>
+            snap.trackedBefore === undefined && within(snap.at) && snap.to === mark.from &&
+            oldIds.has(snap.from) && !newIds.has(snap.from)
+          ).map(snap => snap.from));
+          if (incoming.size === 0) continue;
+          for (const source of incoming) add(source, incoming.size === 1 ? mark.from : null);
+          const aliases = aliasesFor(root, mark.to);
+          // 消した錨と再利用した錨が別でも、消えた角から後の元番号へ
+          // 直行する既存の逆引きに戻してはいけない。
+          for (const alias of aliases) affectedIds.add(alias);
+          const targets = [...newIds].filter(id => aliases.has(id) && !oldIds.has(id) && id !== mark.from);
+          for (const source of oldIds) {
+            if (!aliases.has(source) || newIds.has(source) || incoming.has(source)) continue;
+            add(source, targets.length === 1 ? targets[0]! : null);
+          }
+        }
+        // 後年の吸着を記録した後に、その前の年で共有解除すると、既に
+        // あった吸着は共有元の番号を鍵にしたまま残る。所有者の錨の境で
+        // 解除側の角だけが消え、以前の吸着先が新しく引用されるなら、
+        // その対応を使う。元番号を別角が引く境や複数候補は決め打ちしない。
+        for (const mark of marks) {
+          if (compare(mark.at, beforeTime) > 0 || oldIds.has(mark.from)) continue;
+          const aliases = aliasesFor(root, mark.to);
+          const sources = [...oldIds].filter(id =>
+            aliases.has(id) && !newIds.has(id) && !overrides.has(id));
+          if (sources.length !== 1) continue;
+          const targets = new Set((root.snapMarks ?? []).filter(snap =>
+            snap.trackedBefore === undefined && snap.from === mark.from &&
+            within(snap.at) && newIds.has(snap.to) && !oldIds.has(snap.to)
+          ).map(snap => snap.to));
+          if (targets.size === 0) continue;
+          const source = sources[0]!;
+          if (targets.size !== 1) {
+            add(source, null);
+            continue;
+          }
+          const target = [...targets][0]!;
+          // 同じ境で実在する別の角から吸着した記録があれば、過去の
+          // 元番号を鍵にする記録よりそちらが強い。消された角を復活させない。
+          const direct = new Set((root.snapMarks ?? []).filter(snap =>
+            snap.trackedBefore === undefined && within(snap.at) && snap.to === target &&
+            oldIds.has(snap.from) && !newIds.has(snap.from)
+          ).map(snap => snap.from));
+          if (direct.size === 0) add(source, target);
+          else {
+            if (!direct.has(source)) add(source, null);
+            for (const from of direct) add(from, direct.size === 1 ? target : null);
+          }
+        }
+        for (const [from, to] of overrides) {
+          affectedIds.add(from);
+          if (to !== null) affectedIds.add(to);
+        }
+        if (current === null) continue;
+        // 逆は順向きの対応を反転する。複数の出所は選ばない。
+        if (forward) {
+          if (overrides.has(current)) {
+            current = overrides.get(current) ?? null;
+          } else if (!newIds.has(current)) {
+            current = resolver.sameCornerVertexId?.(owner, current, beforeTime, afterTime) ?? null;
+          }
+        } else {
+          const sources = [...overrides].filter(([, to]) => to === current).map(([from]) => from);
+          if (sources.length > 1) current = null;
+          else if (sources.length === 1) current = sources[0]!;
+          else if (displaced.has(current)) current = null;
+          else if (!oldIds.has(current)) {
+            current = resolver.sameCornerVertexId?.(owner, current, afterTime, beforeTime) ?? null;
+          }
+        }
+        if (current !== null) pathIds.add(current);
+      }
+      // 共有解除の実際の対応に触れなかった角では、両端の番号を保つ既存の
+      // 規則を変えない（途中の空白・別の角の編集でむやみに選択を外さない）。
+      return [...pathIds].some(id => affectedIds.has(id)) ? current : undefined;
+    },
     // 年の移動で、選んでいる頂点が移動先の年に同じ番号で居ないとき、書き置きの
     // 対応で同じ角の別の番号を引く。輪の並びの位置では引かない ―― 削除と追加で
     // 並びが変わると、同じ位置には別の頂点が居て、選択がそちらへ移ってしまう。
@@ -164,4 +364,5 @@ export function createLiveExistenceResolver(
       return citedAliases.length === 1 ? citedAliases[0] : undefined;
     },
   };
+  return resolver;
 }
