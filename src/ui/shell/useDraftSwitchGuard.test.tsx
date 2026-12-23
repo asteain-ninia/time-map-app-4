@@ -14,6 +14,7 @@ import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 
 import { DISCARD_REASON } from './DraftDiscardConfirm';
 import { TOOL_ID } from './tools';
+import { DRAFT_LOSS_CAUSE } from './useDraftTimeGate';
 import { useDraftSwitchGuard, type DraftSwitchGuard } from './useDraftSwitchGuard';
 
 const A = asFeatureId('A');
@@ -32,6 +33,9 @@ type TestStore = ReturnType<typeof makeStore>;
 interface Draft {
   readonly committable: boolean;
   readonly count: number;
+  /** 素性を入れている局面（点数は 0 だが、年を動かすときは聞く）。 */
+  readonly asksOnTimeMove?: boolean;
+  readonly describe?: string;
 }
 
 function setup(initial: Draft) {
@@ -43,19 +47,23 @@ function setup(initial: Draft) {
     focus: vi.fn(),
     held: vi.fn(),
     disarm: vi.fn(),
+    lost: vi.fn(),
   };
   let guard: DraftSwitchGuard | null = null;
   function Harness(props: Draft): null {
     guard = useDraftSwitchGuard({
       store,
       toolId: TOOL_ID.EditRing,
-      hasCommittableDraft: props.committable,
+      asksOnToolSwitch: props.committable,
+      asksOnTimeMove: props.asksOnTimeMove,
       vertexCount: props.count,
+      describeDraft: props.describe === undefined ? undefined : () => props.describe!,
       onArm: () => {},
       onDisarm: calls.disarm,
       onDiscardPoints: calls.discardPoints,
       onDiscardForTimeMove: calls.discardForTime,
       onDraftDiscarded: calls.discarded,
+      onDraftLost: calls.lost,
       onFocusSelection: calls.focus,
       onDraftHeldChange: calls.held,
     });
@@ -107,7 +115,7 @@ describe('useDraftSwitchGuard — 一覧で別の地物を選んだ', () => {
       const guard = useDraftSwitchGuard({
         store,
         toolId: TOOL_ID.EditRing,
-        hasCommittableDraft: true,
+        asksOnToolSwitch: true,
         vertexCount: 3,
         onArm: () => {},
         onDisarm: () => {},
@@ -195,5 +203,81 @@ describe('useDraftSwitchGuard — 一覧で別の地物を選んだ', () => {
     expect(h.calls.held).toHaveBeenLastCalledWith(true);
     h.redraft(NONE);
     expect(h.calls.held).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe('useDraftSwitchGuard — B406: 素性を入れている局面で道具を降りる', () => {
+  // 素性を入れている局面: 点数は 0 だが、持ち替え・鍵でも聞く（所有者裁定 2026-12-22）。
+  const ENTERING: Draft = {
+    committable: true,
+    count: 0,
+    asksOnTimeMove: true,
+    describe: '切った線と打った内容を捨てました',
+  };
+
+  it('別の道具へ持ち替えようとしたら聞く。続けるで何も変わらず、捨てるで持ち替わり、打った内容まで言う', () => {
+    const h = setup(ENTERING);
+    act(() => h.store.getState().setActiveTool(TOOL_ID.EditSelect));
+    expect(h.current().pending).toBe(DISCARD_REASON.Tool);
+    expect(h.calls.disarm).not.toHaveBeenCalled();
+    expect(h.store.getState().activeTool).toBe(TOOL_ID.EditRing);
+    act(() => h.current().keep());
+    expect(h.current().pending).toBeNull();
+    expect(h.calls.disarm).not.toHaveBeenCalled();
+    expect(h.calls.lost).not.toHaveBeenCalled();
+    act(() => h.store.getState().setActiveTool(TOOL_ID.EditSelect));
+    expect(h.current().pending).toBe(DISCARD_REASON.Tool);
+    act(() => h.current().discard());
+    expect(h.calls.disarm).toHaveBeenCalledTimes(1);
+    expect(h.store.getState().activeTool).toBe(TOOL_ID.EditSelect);
+    expect(h.calls.discarded).not.toHaveBeenCalled();
+    expect(h.calls.lost).toHaveBeenCalledTimes(1);
+    expect(h.calls.lost).toHaveBeenCalledWith(
+      '切った線と打った内容を捨てました',
+      DRAFT_LOSS_CAUSE.ToolSwitched,
+      h.store.getState().currentTime,
+    );
+  });
+
+  it('鍵を閉じようとしたら聞く。捨てるで読むだけになり、打った内容まで言う', () => {
+    const h = setup(ENTERING);
+    act(() => h.store.getState().setMode(EDIT_MODE.View));
+    expect(h.current().pending).toBe(DISCARD_REASON.Lock);
+    expect(h.store.getState().mode).toBe(EDIT_MODE.Edit);
+    expect(h.calls.disarm).not.toHaveBeenCalled();
+    act(() => h.current().discard());
+    expect(h.store.getState().mode).toBe(EDIT_MODE.View);
+    expect(h.calls.lost).toHaveBeenCalledWith(
+      '切った線と打った内容を捨てました',
+      DRAFT_LOSS_CAUSE.ToolSwitched,
+      h.store.getState().currentTime,
+    );
+  });
+
+  it('事前の関門（右クリック・測量）でも、答えるまで続きは走らない', () => {
+    const h = setup(ENTERING);
+    const proceed = vi.fn();
+    act(() => h.store.getState().runAfterDraftSettled(proceed, false, 'action'));
+    expect(h.current().pending).toBe(DISCARD_REASON.Action);
+    expect(proceed).not.toHaveBeenCalled();
+    act(() => h.current().keep());
+    expect(proceed).not.toHaveBeenCalled();
+    act(() => h.store.getState().runAfterDraftSettled(proceed, false, 'action'));
+    act(() => h.current().discard());
+    expect(proceed).toHaveBeenCalledTimes(1);
+    expect(h.calls.lost).toHaveBeenCalledWith(
+      '切った線と打った内容を捨てました',
+      DRAFT_LOSS_CAUSE.ToolSwitched,
+      h.store.getState().currentTime,
+    );
+  });
+
+  it('聞く局面でなければ（競合で止まっている等）、道具を外しても板は出ず言わない', () => {
+    const h = setup({ committable: false, count: 0, asksOnTimeMove: false, describe: '' });
+    act(() => h.store.getState().setActiveTool(null));
+    expect(h.current().pending).toBeNull();
+    expect(h.calls.disarm).toHaveBeenCalledTimes(1);
+    expect(h.calls.lost).not.toHaveBeenCalled();
+    expect(h.calls.discarded).not.toHaveBeenCalled();
   });
 });

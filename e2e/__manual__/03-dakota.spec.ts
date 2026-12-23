@@ -23,6 +23,7 @@
 
 import { expect, type Page } from '@playwright/test';
 
+import { historicalShapeProblems } from '../../manual/tools/historical-shape';
 import type { Feature } from '../../src/domain/feature';
 import { createGeoParams } from '../../src/domain/geo/geo-params';
 import { ringAreaKm2 } from '../../src/domain/geo/geodesy';
@@ -44,7 +45,6 @@ import {
   publishSampleFiles,
   readSavedSample,
   setListHeight,
-  yearDigest,
 } from './sample';
 import { saveAsFromMenu, stepYear, yearText } from './steps';
 
@@ -318,8 +318,8 @@ recordScenario(SAMPLE_ID, {
     expect(Math.abs(northArea / (northArea + southArea) - NORTH_AREA_RATIO), '北の片の面積の比').toBeLessThan(
       NORTH_AREA_TOLERANCE,
     );
-    // 8. 1888 年の姿は変わっていない（ダコタ準州は 1 つの面で、輪と頂点が始まりのファイルと同じ）。
-    expect(yearDigest(saved, BEFORE), `${yearText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, BEFORE));
+    // 8. 1888 年の姿は変わっていない（共有境に追加された細分点だけを許す）。
+    expect(historicalShapeProblems(pristine, saved, BEFORE), `${yearText(BEFORE)}の姿が始まりのファイルと同じ（共有境の細分のみ許す）`).toEqual([]);
     expect(ringsOf(featureAtYear(saved, BEFORE, DAKOTA))).toHaveLength(1);
   },
   // 通った回だけ、前後のファイルを manual/out/03-dakota.gimoza と 03-dakota-after.gimoza に写す。

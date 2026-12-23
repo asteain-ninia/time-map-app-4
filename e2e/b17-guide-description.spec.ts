@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { COMMAND_ID } from '../src/ui/shell/commands';
-import { TOOLTIPS } from '../src/ui/shell/strings';
+import { SHELL_TEXT, TOOLTIPS } from '../src/ui/shell/strings';
 import { TOOL_ID } from '../src/ui/shell/tools';
 import { enterEditMode, launchApp } from './helpers';
 
@@ -26,7 +26,8 @@ test('道具の説明がフォーカスされたボタンの読み上げに届�
     await enterEditMode(page);
     const previous = page.getByTestId(`tool-${TOOL_ID.AddLine}`);
     const point = page.getByTestId(`tool-${TOOL_ID.AddPoint}`);
-    const tip = TOOLTIPS[TOOL_ID.AddPoint]!;
+    // 道具の吹き出しには単一キーが併記される（B65。点は P）。
+    const tip = SHELL_TEXT.toolKeyHint(TOOLTIPS[TOOL_ID.AddPoint]!, 'P');
     const bubble = page.getByTestId('tooltip-bubble').filter({ hasText: tip });
     await previous.focus();
     await page.keyboard.press('Tab');

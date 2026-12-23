@@ -59,10 +59,11 @@ export const APP_STRINGS = {
     'そこは世界の外です（北緯 90 度より上・南緯 90 度より下には置けません）。地図の中へ動かしてください。',
   /**
    * 辺の中点を引いて離したのに、頂点が足されなかった（離した位置が押した位置と同じ）とき（バグ狩り
-   * 2026-11-08 の 2 回目 1-7）。隣の地物の中へは引けず、押した位置へ戻されるので、黙らずに言う。
+   * 2026-11-08 の 2 回目 1-7）。共有していない隣の辺に阻まれると押した位置へ戻されるので、黙らずに言う
+   * （共有している辺は隣の側へも引き出せる。B71）。
    */
   edgeAddNotPlaced:
-    '辺に頂点を足しませんでした。離した位置が押した位置と同じです。隣の地物の中へは引けないので、隣と共有している辺は、自分の側へ引いてください。',
+    '辺に頂点を足しませんでした。離した位置が押した位置と同じです。共有していない隣の地物の中へは引けないので、引く向きを変えてください。',
   /**
    * 同じく、辺の持ち主が線のとき（B174）。線は面と重なってよく（FR-29）、「隣の地物の中へは引けない」の
    * 話が無いので、理由だけを言う。上の面用の文の「足す」は文言の総点検で扱う。
@@ -82,6 +83,12 @@ export const APP_STRINGS = {
    */
   shortcutBusyTool: (label: string): string =>
     `「${label}」はいま使えません。道具の作業中です。確定するか Esc でやめてから、もう一度押してください。`,
+  /**
+   * つまみに焦点があるあいだの断り（B404 の残り）。止めるのは決まりどおりで、
+   * 出口は Escape で焦点を外すこと（つまみからは Escape で抜けられる）。
+   */
+  shortcutBusySlider: (label: string): string =>
+    `「${label}」はいま使えません。つまみに焦点があります。Esc で焦点を外してから、もう一度押してください。`,
   mapAriaLabel: 'メインマップ領域',
   /**
    * 「必ず描く」が働いたときの知らせ（増分 4 / 設計書 §D.6 の規則 2・§H.5）。
@@ -229,7 +236,16 @@ export const MENU_ITEM_LABELS = {
   'time.focusYear': '年を入力して移動',
   'time.togglePlay': '再生／一時停止',
   'time.back': '直前にいた年へ戻る',
+  'tools.select': '選択',
+  'tools.vertex': '頂点',
   'tools.addFace': '面を描く',
+  'tools.addLine': '線を描く',
+  'tools.addPoint': '点を置く',
+  'tools.ring': '穴・飛び地',
+  'tools.knife': '分ける',
+  'tools.drill': '穴あけ',
+  'tools.reparent': '所属を変える',
+  'tools.merge': '結ぶ',
   'tools.survey': '測る',
   'tools.settings': '設定',
   // 増分 4 の手直し F3: 行き先が「一覧の絞り込み欄」になったので、名前も実態に合わせる。
@@ -321,6 +337,12 @@ export const STATUS_STRINGS = {
   undoUnavailable: '元に戻す: 不可',
   undoLocked: '元に戻す: 読むだけ',
   historyViewOnly: 'いまは「読むだけ」です。元に戻す・やり直すには鍵を開けてください。',
+  /** 読むだけでも、戻す物・やり直す物が無ければ鍵の案内はしない（B407 の残り）。 */
+  undoNothing: '元に戻せる操作はありません。',
+  redoNothing: 'やり直せる操作はありません。',
+  /** 測量の線の［戻す］が見えている間のやり直し。［戻す］と取り違えないよう分けて言う。 */
+  redoViewOnlyWithSurveyRestore:
+    'やり直しには鍵を開けてください。測量の線は横の［戻す］で戻せます。',
   /** 読むだけのときに編集の打鍵（Delete・F2・Shift+F など）を断る文（B407 の残り）。 */
   viewOnlyRefusal: 'いまは「読むだけ」です。直すには鍵を開けてください。',
   undoAvailable: '元に戻す: 可 Ctrl+Z',
@@ -543,6 +565,8 @@ export const DISPLAY_CONTROL_STRINGS = {
   emphasizeLabel: '目立たせる',
   /** Clear-focus action label (教訓 5.2). */
   clearFocusLabel: 'やめる',
+  /** 「やめる」の吹き出し（BH1-18）。何をやめるのかを言う。 */
+  clearFocusHint: 'この地物の上下だけを見るのをやめ、全体の深さの表示に戻します',
   /**
    * 深掘り button placeholder while NOTHING is selected (第6工程 B2). The focus group
    * is ALWAYS rendered at a constant width — controls disable, never disappear — so
@@ -607,7 +631,16 @@ export const TOOLTIPS: Readonly<Record<string, string>> = {
   'list.bundleNext':
     '作業のまとまりの中で、次の地物を選びます（済んだものは飛ばします）',
   'list.rename': '選んでいる地物の名前を、地物一覧の行の中で直します',
+  'tools.select': '地物を選ぶ道具を構えます（地図を押して選びます）',
+  'tools.vertex': '頂点と辺を選んで動かす道具を構えます（足す・消すもできます）',
   'tools.addFace': '面を描く道具を構えます（地図を押して輪郭を打ちます）',
+  'tools.addLine': '線を描く道具を構えます（地図を押して線を打ちます）',
+  'tools.addPoint': '点を置く道具を構えます（地図を押して点を置きます）',
+  'tools.ring': '面に穴・飛び地を追加したり、削除したりする道具を構えます',
+  'tools.knife': '地物を分ける道具を構えます（分断線を引きます）',
+  'tools.drill': '末端地物に穴をあけて、そこを新しい地物にする道具を構えます',
+  'tools.reparent': '地物の所属（上位領域）を変える道具を構えます',
+  'tools.merge': '複数の地物を 1 つに結ぶ道具を構えます',
   'tools.survey':
     '距離を測ります（地図で 2 点を押します）。もう一度押すと測るのを終えます。読むだけでも使えます',
   'edit.createAnchorHere':
@@ -675,7 +708,7 @@ export const FIRST_RUN_GUIDE = {
   heading: 'この画面の使い方',
   steps: [
     'これは、年を動かして国境の歴史を書く道具です。下の時間の軸で年を動かします。',
-    '「読むだけ」では読めます。「直せる」にすると国境を動かせます（右上の鍵）。間違えたら、下の帯の「元に戻す」か Ctrl+Z です。',
+    '「読むだけ」では読めます。「直せる」にすると国境を動かせます（右上の鍵）。「直せる」にして間違えたら、下の帯の「元に戻す」か Ctrl+Z です。',
     '右の上で探し、右の下で直します。保存は右の下のいちばん下です。',
     '「歴史の錨」は、名前や形が変わった年の記録です。時間の軸の印を押すとその年へ行きます。自分で印を置くしおりではありません。印が濃く高いところは、そのあたりの年に記録がたくさんあります。押すとそこを広げて見られます。[ と ] で前後の記録へ飛べます。',
   ] as readonly string[],
@@ -694,6 +727,8 @@ export const SHELL_TEXT = {
   toolGroupDraw: '描く',
   toolGroupShape: '形を変える',
   toolGroupRelate: '関係を変える',
+  /** 道具ボタンの吹き出しに打鍵を併記する形（設計書 §I.2）。 */
+  toolKeyHint: (tip: string, keyLabel: string): string => `${tip}（${keyLabel}）`,
   /** ファイル名の代わりに出す文字（`status-format.ts`）。 */
   unsavedNewProject: '（未保存の新規）',
   destinationUndetermined: '保存先: 未確定',
@@ -703,3 +738,21 @@ export const SHELL_TEXT = {
 
 /** 確認中に編集の状況が変わり、保留した操作を取り消した。 */
 export const DEFERRED_INTENT_CHANGED = '確認を待つ間に編集の状況が変わったため、操作しませんでした。';
+
+/** 確定処理の段の表示。分母があるのは実際に列挙できる区間又は解消する重なりだけ。 */
+export const PROCESS_PROGRESS_STRINGS = {
+  prepare: '編集案を組み立てています…',
+  time: '記録の年代を確認しています…',
+  constraints: '編集の制約を確認しています…',
+  scope: '調べる地物を絞っています',
+  shapes: '地物の形を組み立てています',
+  compare: '確定済みの重なりと比べています',
+  overlaps: '重なりを調べています',
+  detect: (action: string): string => `${action}…`,
+  slice: (action: string, current: number, total: number): string => `${action}（断面 ${current}/${total}）…`,
+  trim: (round: number, current: number, total: number): string => `重なりを解消しています（${round}巡目 ${current}/${total}件）…`,
+  finalCheck: '確定する形の整合性を確認しています…',
+  command: '記録の準備をしています…',
+  staleSave: '保存中に状態が変わったため、保存しませんでした。もう一度保存してください。',
+  staleResolve: '適用中に状態が変わったため、記録しませんでした。操作をやり直してください。',
+} as const;

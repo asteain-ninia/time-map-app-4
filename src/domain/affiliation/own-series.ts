@@ -33,7 +33,7 @@ import {
   withParentId,
   type Feature,
 } from '../feature';
-import { idToString, type FeatureId } from '../ids';
+import { idToString, stringTupleKey, type FeatureId } from '../ids';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -399,7 +399,7 @@ export interface LiftRecordsResult {
 
 /** 系列の持ち主と錨の id の組（畳む候補の鍵）。 */
 function entryKey(ownerId: FeatureId, anchor: Anchor): string {
-  return `${idToString(ownerId)}\u0000${idToString(anchor.id)}`;
+  return stringTupleKey([idToString(ownerId), idToString(anchor.id)]);
 }
 
 /**

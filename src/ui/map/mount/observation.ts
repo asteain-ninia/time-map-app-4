@@ -7,6 +7,7 @@
 import type { MutableRefObject } from 'react';
 
 import type { AddHostPorts } from '../../add/host-ports';
+import { registerE2eObservation } from '../../e2e/harness';
 import {
   ABSENT_LANE_STATS,
   ABSENT_RAIL_VIEW,
@@ -165,11 +166,12 @@ export function createMountObservation(
     hasLivePreview: false,
     vertexHandlePositions: [],
   };
-  const e2eWindow = el.ownerDocument.defaultView as (Window & {
-    __E2E__?: unknown;
-  }) | null;
+  const e2eWindow = el.ownerDocument.defaultView;
+  // 観測の口は登録簿（`ui/e2e/harness.ts`）へ 1 つずつ登録する（B5）。操作口と
+  // 同じ `window.__E2E__` に同居し、解除は自分の口だけを外す。
+  const unregisterObservation: (() => void)[] = [];
   if (e2eWindow !== null) {
-    e2eWindow.__E2E__ = {
+    const observation = {
       /** The live active feature id ('' when none). */
       getActiveFeature: (): string =>
         (store.getState().activeFeature as unknown as string | null) ?? '',
@@ -273,7 +275,7 @@ export function createMountObservation(
       /**
        * 増分 6 の中身 8: **時刻レールの観測 3 口**。実体はレールが
        * `ui/e2e/rail-observation.ts` の登録簿へ置き、ここは読むだけである
-       * （`__E2E__` を生やす書き手を 1 つに保つため。同 module の見出しを参照）。
+       * （`__E2E__` の書き手を登録簿 1 つに保つため。`ui/e2e/harness.ts` を参照）。
        * レールがまだ載っていない瞬間でも **口そのものは生やす** ―― 口の有無で
        * 検査が分岐すると「観測できないのか、値が 0 なのか」が区別できなくなる。
        */
@@ -308,6 +310,9 @@ export function createMountObservation(
         return out;
       },
     };
+    for (const [name, fn] of Object.entries(observation)) {
+      unregisterObservation.push(registerE2eObservation(e2eWindow, name, fn));
+    }
   }
 
   /** HB3-9: mirror the last composed frame's primitive summary into the __E2E__ hook. */
@@ -316,11 +321,11 @@ export function createMountObservation(
   };
 
   const dispose = (): void => {
-    // HB3-9: drop the render-observation hook so a remount re-installs a fresh one
-    // bound to the new renderer (no stale closure over the disposed host).
-    if (e2eWindow !== null && '__E2E__' in e2eWindow) {
-      delete (e2eWindow as { __E2E__?: unknown }).__E2E__;
-    }
+    // HB3-9: drop this mount's observation entries so a remount re-installs fresh
+    // ones bound to the new renderer (no stale closure over the disposed host).
+    // 自分の口だけを外すので、同居する操作口や新しいマウントの観測は残る（B5）。
+    for (const unregister of unregisterObservation) unregister();
+    unregisterObservation.length = 0;
   };
 
   return {

@@ -7,7 +7,7 @@
 // 作れない年が 1 つでもあれば確定させない（形を持ったまま子を持つ末端を黙って残さない）。
 //
 // 確定の口（`applyProposal`）は値を返す約束で断りを返せないので、この型を投げ、画面の側の守り
-// （`ui/consistency-binding.ts` の `rejectionOfThrow`）が年と地物の名前を入れた文の断りに変える。
+// （`ui/rejection-of-throw.ts` の `rejectionOfThrow`）が年と地物の名前を入れた文の断りに変える。
 // ほかの例外は今までどおり「内部エラー」の断りになる。
 
 import { featureDisplayName } from '../feature';

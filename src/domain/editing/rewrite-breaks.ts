@@ -20,7 +20,7 @@ import { continuousGridSubdivision, isStrictEdgeSubdivision } from '../geo/stric
 import { QUANTIZE_SCALE, toCell } from '../geometry/quantize';
 import { existingSliceAt, sliceVertexStore, type Slice } from '../hierarchy/existence';
 import { buildForest } from '../hierarchy/forest';
-import type { FeatureId, VertexId } from '../ids';
+import { stringTupleKey, type FeatureId, type VertexId } from '../ids';
 import { distinctAnchorTimes } from '../persistence/consistency';
 import { tJunctionKeys, type SeamArea } from '../persistence/consistency-seams';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -85,7 +85,7 @@ export function newBreakWithin(
   const pairsIn = (slice: Slice): Set<string> => {
     const terminals = extractTerminalShapes(buildForest(slice.features), sliceVertexStore(slice), cache);
     return new Set(
-      detectTerminalOverlaps(terminals, { onlyInvolving: changed }).map((p) => [String(p.a), String(p.b)].sort().join('|')),
+      detectTerminalOverlaps(terminals, { onlyInvolving: changed }).map((p) => stringTupleKey([String(p.a), String(p.b)].sort())),
     );
   };
   const bends = bendsBySnapshot(nearBefore, nearAfter);

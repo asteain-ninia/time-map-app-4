@@ -34,7 +34,7 @@ import {
   composeWithRecolor,
   createPalette,
 } from '../../domain/coloring';
-import { buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
+import { adjacencyBeforeFromDelta, buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
 import {
   rewriteFeatureColorAtTime,
   rewriteFeatureColorsAtTime,
@@ -45,7 +45,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import { getCalendar, type Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 
-import { featuresAt, verticesAt } from '../live-lookup';
+import { featuresAt } from '../live-lookup';
 
 /** The concrete live root the recolor is wired against (== consistency-context's DomainRoot). */
 export type DomainRoot = DomainProject;
@@ -183,9 +183,13 @@ export function maybeComposeAutoRecolor(
   if (!hasAutoColorTargetAt(postRoot, time)) return command;
 
   const calendar = getCalendar(baseline.settings.calendarId);
+  const previousFeatures = featuresAt(baseline, time);
+  const currentFeatures = featuresAt(postRoot, time);
+  const current = buildAdjacencyFromLeaves(currentFeatures);
   const transition: AdjacencyTransition = {
-    previous: buildAdjacencyFromLeaves(featuresAt(baseline, time), verticesAt(baseline, time)),
-    current: buildAdjacencyFromLeaves(featuresAt(postRoot, time), verticesAt(postRoot, time)),
+    // 他の入力が等しいときだけ、前の隣り合いを差分で確かめる（B177）。
+    previous: () => adjacencyBeforeFromDelta(previousFeatures, currentFeatures, current),
+    current,
   };
   const palettes: PaletteTransition = {
     previous: paletteFromRoot(baseline),

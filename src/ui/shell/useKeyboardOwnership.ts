@@ -61,6 +61,18 @@ const HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT: ReadonlySet<CommandId> = new Set<Com
   COMMAND_ID.EditRedo,
 ]);
 
+/** 道具が対象を掴んでいる間、打ちかけの無い欄でも通さないコマンド（B405）。 */
+const BLOCKED_WHILE_TOOL_OWNS_KEYBOARD: ReadonlySet<CommandId> = new Set<CommandId>([
+  COMMAND_ID.EditCreateAnchorHere,
+]);
+
+/** 道具が戻す点を持っている間、打ちかけの無い欄でも通さないコマンド（B405）。 */
+const BLOCKED_WHILE_TOOL_HOLDS_UNDO_POINT: ReadonlySet<CommandId> = new Set<CommandId>([
+  ...BLOCKED_WHILE_TOOL_OWNS_KEYBOARD,
+  COMMAND_ID.EditUndo,
+  COMMAND_ID.EditRedo,
+]);
+
 /** 鍵盤を持ちうる板・浮いた部品・描きかけの道具の状態と、それぞれを報せる口。 */
 export interface KeyboardHolders {
   readonly popoverOpenChange: (id: string) => (open: boolean) => void;
@@ -305,6 +317,8 @@ export interface KeyboardOwnershipDeps extends Pick<
 > {
   readonly conflictState: ConflictPending | null;
   readonly jumpOpen: boolean;
+  /** 道具の点戻しが登録されているか（メニューの「元に戻す」が点を戻す間だけ真）。 */
+  readonly toolPointUndoAvailable: boolean;
   readonly mapReady: boolean;
   readonly focusOwnerRef: MutableRefObject<FocusOwner>;
   readonly draftingToolsRef: MutableRefObject<readonly DraftingTool[]>;
@@ -320,7 +334,11 @@ export interface KeyboardOwnership {
   readonly shortcutsSuspended: boolean;
   readonly toolHoldsUndoPoint: boolean;
   readonly alwaysAllowedShortcuts: ReadonlySet<CommandId> | undefined;
-  readonly onSuspendedShortcut: (id: CommandId, stroke: ToolKeyStroke) => void;
+  /** 打ちかけの無い欄でも大域へ通さないコマンド（B405。`useShortcuts` の同名の口へ渡す）。 */
+  readonly editablePassthroughBlocked: ReadonlySet<CommandId> | undefined;
+  readonly onSuspendedShortcut: (id: CommandId, stroke: ToolKeyStroke) => boolean;
+  /** つまみに焦点があって止めた打鍵の理由を出す（B404 の残り）。 */
+  readonly onSliderShortcut: (id: CommandId) => boolean;
   readonly setMenuBarOpen: Dispatch<SetStateAction<boolean>>;
   readonly setRailMenuOpen: Dispatch<SetStateAction<boolean>>;
   readonly boardHoldsInput: boolean;
@@ -328,6 +346,7 @@ export interface KeyboardOwnership {
 
 export function useKeyboardOwnership({
   conflictState,
+  toolPointUndoAvailable,
   helpModalOpen,
   fileModalOpen,
   openToolModals,
@@ -435,11 +454,38 @@ export function useKeyboardOwnership({
     (knifeDrawing && knifeHasUndoPoint) ||
     (ringEditDrawing && ringHasUndoPoint) ||
     (drillDrawing && drillHasUndoPoint);
+  // 分割・穴あけの名前入力段は、欄の中（下の `editablePassthroughBlocked`）と
+  // メニューでは大域の履歴を取り消す。欄の外でも同じにする: この段では点戻しの
+  // 登録が無く（`toolPointUndoAvailable` が偽）、名前入力段まで「戻す点あり」と
+  // 数える `toolHoldsUndoPoint` で止めると Ctrl+Z だけ何も起きなかった（B393、
+  // 所有者の答え 2026-12-23「イ」）。点を打っている間は登録があるので二重に
+  // 戻らない。追加・測量・輪郭が戻す点を持つ間は今までどおり止める。
+  const knifeOrDrillNameStage =
+    (knifeDrawing || drillDrawing) &&
+    !toolPointUndoAvailable &&
+    !addDrawing &&
+    !surveyDrafting &&
+    !(ringEditDrawing && ringHasUndoPoint);
   const alwaysAllowedShortcuts =
     focusOwner === FOCUS_OWNER.ToolDrawing
-      ? toolHoldsUndoPoint
+      ? toolHoldsUndoPoint && !knifeOrDrillNameStage
         ? SAVE_WHILE_TOOL_OWNS_KEYBOARD
         : HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT
+      : undefined;
+  // **文字の欄に焦点があると、持ち主は `text` になって道具が隠れる**（B405）。
+  // その間も道具の点は残っているので、「打ちかけの無い欄では Ctrl+Z・Ctrl+K を
+  // 大域へ通す」緩和だけは、道具の状態で止める。止めるのは、道具の点戻しが
+  // 登録されている間（＝メニューの「元に戻す」が点を戻す間）だけにする。
+  // 分割・穴あけの後の名前入力段では登録が無く、メニューは大域の履歴を取り消すので、
+  // まだ文字を打っていない欄の Ctrl+Z も同じく大域へ通す（所有者の答え
+  // 2026-12-23「イ」、B393）。名前入力段まで「戻す点あり」と数える
+  // `toolHoldsUndoPoint` で止めると、Ctrl+Z だけ何も起きず理由も出なかった。
+  // 錨を作る（Ctrl+K）は、道具が対象を掴んでいる間は地図に焦点があっても
+  // 止まるので、欄の中でも同じにする。
+  const editablePassthroughBlocked = toolPointUndoAvailable
+    ? BLOCKED_WHILE_TOOL_HOLDS_UNDO_POINT
+    : toolOwnsKeyboard
+      ? BLOCKED_WHILE_TOOL_OWNS_KEYBOARD
       : undefined;
   /**
    * **止めている間に押された打鍵の理由を出す**（増分 3。現状.md B28 の第 2 の理由 /
@@ -451,13 +497,13 @@ export function useKeyboardOwnership({
    * 「使えません」と言う嘘になる）。道具が受けない `U` や Delete は、以前は黙って止まっていた（B141）。
    */
   const onSuspendedShortcut = useCallback(
-    (id: CommandId, stroke: ToolKeyStroke): void => {
+    (id: CommandId, stroke: ToolKeyStroke): boolean => {
       // **止めている理由が違えば、次の一手も違う**（増分 5 の手直し A4）。確認は
       // 「答える」、板は「閉じる（Esc）」、道具は「確定するかやめる」である。同じ文を使い回すと、
       // 板を開いている利用者に「答えるべき確認」を探させることになる。
       // 道具が受ける打鍵かは、作業中の道具とその打鍵の組み合わせで決める（B141 の手直し）。
       const refusal = shortcutRefusalOf(focusOwnerRef.current, id, stroke, draftingToolsRef.current);
-      if (refusal === null) return;
+      if (refusal === null) return false;
       const label = MENU_ITEM_LABELS[id];
       // 止めた打鍵は何も変えていないので、直前の結果のボタン（「測量の線を消しました［戻す］」の
       // ［戻す］）は残す（統合 8A〜8D の継ぎ目の検証 1-1）。
@@ -468,6 +514,23 @@ export function useKeyboardOwnership({
             ? APP_STRINGS.shortcutBusyTool(label)
             : APP_STRINGS.shortcutBusy(label),
       );
+      return true;
+    },
+    [statusMessageStore],
+  );
+  /**
+   * **つまみに焦点があって止めた打鍵の理由を出す**（B404 の残り）。
+   *
+   * 止めるのは決まりどおり（触っているつもりで背後の地物が消える事故を防ぐ）で、
+   * 理由が出ないことだけが残っていた。出口は Escape で焦点を外すこと。
+   * 板・ダイアログ・道具が止めている間は呼ばれない（そちらの理由が優先される）。
+   */
+  const onSliderShortcut = useCallback(
+    (id: CommandId): boolean => {
+      statusMessageStore.refusalKeepingAction(
+        APP_STRINGS.shortcutBusySlider(MENU_ITEM_LABELS[id]),
+      );
+      return true;
     },
     [statusMessageStore],
   );
@@ -506,7 +569,9 @@ export function useKeyboardOwnership({
     shortcutsSuspended,
     toolHoldsUndoPoint,
     alwaysAllowedShortcuts,
+    editablePassthroughBlocked,
     onSuspendedShortcut,
+    onSliderShortcut,
     setMenuBarOpen,
     setRailMenuOpen,
     boardHoldsInput,

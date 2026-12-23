@@ -281,6 +281,26 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     expectClean(app, before);
   });
 
+  it('一度戻ってまた消える上位領域は、戻る年と再び消える年の両方を言う（B339）', () => {
+    // 集約地物 P の下位領域 A・B。A は 2501 年から P の下、3500 年に最上位へ移る記録を持つ。
+    // 2500 年に B の形を無くすと、P は 2500 年に消え、2501 年に戻り、3500 年からまた消える。
+    const app = new VanishApp(
+      aligned([
+        hist('P', [{ year: 1000, features: [aggOf('P', ['A', 'B'])], vertices: [] }]),
+        hist('A', [
+          { year: 2501, features: [la('P')], vertices: A5() },
+          { year: 3500, features: [la()], vertices: A5() },
+        ]),
+        hist('B', [{ year: 1000, features: [lb('P')], vertices: [...S(), ...Bx()] }]),
+      ]),
+    );
+    expect(sliceDeleteEmptiedNotice(app.root, F('B'), Y(2500), calendar)).toEqual([
+      REPARENT_STRINGS.previewAutoRemoved('Pの名'),
+      REPARENT_STRINGS.previewEmptiedReturns('Pの名', formatTimePoint(Y(2501))),
+      '「Pの名」は再び下位領域を全て失うので、3500年から自動で消えます。',
+    ]);
+  });
+
   it('穴・飛び地の道具で、唯一の下位領域の最後の外周を削除しても同じ', () => {
     const app = new VanishApp(aligned([hist('P', [onlyB(1000)])]));
     const before = app.root;

@@ -256,13 +256,17 @@ test.describe('A-1 — 集約地物を終わらせても、子が後の年に移
 // ---------------------------------------------------------------------------
 
 test.describe('B-6 — 印から来た対象でも、Escape を連打すれば道具まで降りる', () => {
-  test('素性欄の［最上位へ］→ 板 → Escape を続けて押すと、板・選択・道具の順に戻り、印が残ることを言う', async () => {
+  test('印を付けて道具から入る → 板 → Escape を続けて押すと、板・選択・道具の順に戻り、印が残ることを言う', async () => {
     const { app, page } = await launchApp();
     try {
       await nested(page, 3, [1000], 1200);
+      // 右の欄から所属変更に入ると印は付けない（B385）ので、印から来た対象の形は
+      // 一覧で印を付けて道具から入って作る。選択も付けておき、Escape の階段が
+      // 選択を外す段まで進むことを見る。
+      await markRow(page, childName(0), childId(0));
       await selectRow(page, childName(0), childId(0));
-      await page.getByTestId('sidebar-tab-properties').click();
-      await page.getByTestId('parent-clear').click();
+      await page.getByTestId('tool-edit.reparent').click();
+      await page.getByTestId('reparent-confirm').click();
       await expect(page.getByTestId('reparent-options-dialog')).toBeVisible();
 
       // 1 回目: 板が閉じる（選んだものはそのまま）。
@@ -276,7 +280,7 @@ test.describe('B-6 — 印から来た対象でも、Escape を連打すれば�
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('app-active-tool')).not.toHaveText('edit.reparent');
       await expect(page.getByTestId('statusbar-result')).toContainText('1 件');
-      await expect(page.getByTestId('ledger-marked-count')).toBeVisible();
+      await expect(page.getByTestId('ledger-marked-count')).toContainText('1');
     } finally {
       await app.close();
     }

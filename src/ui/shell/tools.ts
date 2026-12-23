@@ -8,6 +8,8 @@
 // (spec スコープ「やらないこと」).
 
 import { EDIT_MODE, asToolId, type EditMode, type ToolId } from '../state/session';
+import { COMMAND_ID, type CommandId } from './commands';
+import type { Shortcut } from './shortcuts';
 import { EDIT_TOOL_STRINGS, SHELL_TEXT } from './strings';
 
 /** The canonical tool-id vocabulary. */
@@ -98,6 +100,38 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
 
 /** 1 段に並ぶ道具の全部（群を平らにしたもの）。 */
 export const ALL_TOOLS: readonly ToolId[] = TOOL_GROUPS.flatMap((g) => g.tools);
+
+/** 道具を鍵盤から構える打鍵 1 件（B65 / 設計書 §I.2）。 */
+export interface ToolKeyCommand {
+  readonly commandId: CommandId;
+  readonly tool: ToolId;
+  readonly shortcut: Shortcut;
+  /**
+   * 打鍵が地図に焦点があるときだけ効くか。単一キーは `U`（測る）と同じく
+   * 地図の区画・道具のレール・焦点なしのときだけ効く（設計書 §I.2）。
+   * `Shift+F`（面）だけは従来どおり入力欄以外ならどこでも効く大域の打鍵。
+   */
+  readonly mapFocusOnly: boolean;
+}
+
+/**
+ * 道具と打鍵の対応表（B65 / 設計書 §I.2）。メニューの項目・打鍵の割り振り・
+ * 読むだけの関門・コマンドの登録・道具ボタンの吹き出しは、全部この表を読む。
+ * 「動かす」には単一キーを与えない（設計書 §I.2。配るかは未定）。
+ * 並びはレールの群の順（選ぶ・描く・形を変える・関係を変える）。
+ */
+export const TOOL_KEY_COMMANDS: readonly ToolKeyCommand[] = [
+  { commandId: COMMAND_ID.ToolsSelect, tool: TOOL_ID.EditSelect, shortcut: { key: 'v' }, mapFocusOnly: true },
+  { commandId: COMMAND_ID.ToolsVertex, tool: TOOL_ID.EditVertex, shortcut: { key: 'n' }, mapFocusOnly: true },
+  { commandId: COMMAND_ID.ToolsAddFace, tool: TOOL_ID.AddArea, shortcut: { key: 'f', shift: true }, mapFocusOnly: false },
+  { commandId: COMMAND_ID.ToolsAddLine, tool: TOOL_ID.AddLine, shortcut: { key: 'l' }, mapFocusOnly: true },
+  { commandId: COMMAND_ID.ToolsAddPoint, tool: TOOL_ID.AddPoint, shortcut: { key: 'p' }, mapFocusOnly: true },
+  { commandId: COMMAND_ID.ToolsRing, tool: TOOL_ID.EditRing, shortcut: { key: 'r' }, mapFocusOnly: true },
+  { commandId: COMMAND_ID.ToolsKnife, tool: TOOL_ID.EditKnife, shortcut: { key: 'k' }, mapFocusOnly: true },
+  { commandId: COMMAND_ID.ToolsDrill, tool: TOOL_ID.EditDrill, shortcut: { key: 'd' }, mapFocusOnly: true },
+  { commandId: COMMAND_ID.ToolsReparent, tool: TOOL_ID.EditReparent, shortcut: { key: 'h' }, mapFocusOnly: true },
+  { commandId: COMMAND_ID.ToolsMerge, tool: TOOL_ID.EditMerge, shortcut: { key: 'j' }, mapFocusOnly: true },
+];
 
 /**
  * **内部の `mode` が `add` になる道具**（面・線・点）。FR-75 の排他はここで保たれる ――

@@ -33,6 +33,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import type { CoordinateDisplay } from '../../domain/survey/coords-format';
 import { OptionPopover } from '../shell/OptionPopover';
+import { Tooltip } from '../shell/Tooltip';
 import type { SessionStore } from '../state/store';
 
 import { DEFAULT_SURVEY_STYLE, currentMeasurement } from './survey-batch';
@@ -57,6 +58,8 @@ export function SurveyControls<S>(props: SurveyControlsProps<S>): JSX.Element {
 
   return (
     <div className="survey-controls" data-testid="survey-controls">
+      {/* 吹き出しはほかの道具と同じくレールの外の横へ出す（BH1-18・§H.2）。 */}
+      <Tooltip text={SURVEY_STRINGS.modeTooltip} placement="beside-rail">
       <button
         type="button"
         className="survey-controls__toggle"
@@ -66,12 +69,15 @@ export function SurveyControls<S>(props: SurveyControlsProps<S>): JSX.Element {
           if (survey.active) {
             store.getState().surveyDisable();
           } else {
-            store.getState().surveyEnable();
+            // 測量を始めると道具が外れる。描きかけ・素性の入力があれば
+            // 先に聞き、［捨てる］と答えられて初めて始める（B406）。
+            store.getState().runAfterDraftSettled(() => store.getState().surveyEnable(), false, 'action');
           }
         }}
       >
         {SURVEY_STRINGS.modeLabel}
       </button>
+      </Tooltip>
 
       {/* Hidden mirror of the confirmed-line count (E2E 観測フック — it holds NO
           truth, 技術方針 2.5; the app-active-feature marker pattern). **入口と一緒に

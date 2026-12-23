@@ -30,10 +30,13 @@ import { useModalKeydown } from '../a11y/index';
 import type {
   ConsistencyReport,
   Inconsistency,
-  RepairOptionId,
 } from '../../domain/persistence/index';
 import {
   allChoicesMade,
+  applyChosenRepairs,
+  CHOOSE_SUBTRACTION,
+  REPAIR_OUTCOME,
+  type RepairChoice,
   buildRepairRows,
   defaultRepairChoices,
   describeInconsistency,
@@ -43,7 +46,12 @@ import {
   type RepairChoices,
   type RepairRowContext,
 } from './repair-flow';
-import type { RepairNamer } from './repair-names';
+import { repairTargetLabel, type RepairNamer } from './repair-names';
+import { conflictShapesFor, initialRepairPriority, repairConflict, type SubtractRejection } from './repair-overlap-subtract';
+import { ConflictResolutionModal } from '../conflict/ConflictResolutionModal';
+import { PROCESS_STATUS, REJECTION_KIND } from '../../domain/consistency/index';
+import { createCommandResult, createStateSwapCommand, defineCommandKind } from '../../domain/command/index';
+import type { FeatureId } from '../../domain/ids';
 import { REPAIR_DIALOG_TEXT, REPAIR_STRINGS } from './strings';
 
 export interface RepairDialogProps {
@@ -76,13 +84,13 @@ export interface RepairDialogProps {
 const INITIAL_POSITION = { x: 280, y: 120 } as const;
 
 /** Render one inconsistency's 作中時刻 / 時間範囲, when time-scoped (FR-106 一覧項目). */
-function timeScopeOf(inc: Inconsistency): string | null {
+function timeScopeOf(inc: Inconsistency, halfOpen = false): string | null {
   if (inc.atTime !== undefined) {
     return `${REPAIR_STRINGS.fieldTime}: ${formatTimePoint(inc.atTime)}`;
   }
   if (inc.timeRange !== undefined) {
     const end = inc.timeRange.end === null ? null : formatTimePoint(inc.timeRange.end);
-    return REPAIR_DIALOG_TEXT.rangeScope(REPAIR_STRINGS.fieldRange, formatTimePoint(inc.timeRange.start), end);
+    return (halfOpen ? REPAIR_DIALOG_TEXT.overlapRangeScope : REPAIR_DIALOG_TEXT.rangeScope)(REPAIR_STRINGS.fieldRange, formatTimePoint(inc.timeRange.start), end);
   }
   return null;
 }
@@ -98,8 +106,17 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
   const [choices, setChoices] = useState<RepairChoices>(() => defaultRepairChoices(rows));
 
   const complete = allChoicesMade(rows, choices);
+  const [subtracting, setSubtracting] = useState(false);
+  const selectedChoices = useRef<RepairChoices | null>(null);
+  const conflicts = useMemo(() => context === undefined ? [] : rows.flatMap(row => {
+    if (choices.get(row.index) !== CHOOSE_SUBTRACTION) return [];
+    const c = repairConflict(context.project, row.inconsistency, String(row.index));
+    if (c === undefined) return [];
+    const name = (id: FeatureId, original: string) => namer === undefined ? original : repairTargetLabel(namer.featureInfo(id), c.a.displayName === c.b.displayName);
+    return [{ ...c, a: { ...c.a, displayName: name(c.a.featureId, c.a.displayName) }, b: { ...c.b, displayName: name(c.b.featureId, c.b.displayName) } }];
+  }), [context, rows, choices, namer]);
 
-  const choose = useCallback((index: number, optionId: RepairOptionId) => {
+  const choose = useCallback((index: number, optionId: RepairChoice) => {
     setChoices((prev) => setRepairChoice(prev, index, optionId));
   }, []);
 
@@ -111,8 +128,39 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
 
   useEffect(() => {
     rootRef.current?.focus();
-  }, []);
+  }, [subtracting]);
 
+  if (subtracting && context !== undefined && conflicts.length > 0) {
+    const drafts = new Map<string, FeatureId>();
+    for (const c of conflicts) {
+      const priority = initialRepairPriority(c, context.project);
+      if (priority !== undefined) drafts.set(c.id, priority);
+    }
+    return <ConflictResolutionModal
+      repair
+      pending={{ status: PROCESS_STATUS.ConflictsPending, conflicts, trialState: context.project, unresolvedConflictIds: conflicts.filter(c => !drafts.has(c.id)).map(c => c.id) }}
+      initialDrafts={drafts}
+      showGuide={false}
+      shapesFor={conflictShapesFor}
+      onCancel={() => setSubtracting(false)}
+      applyResolutions={(resolutions) => {
+        let next = choices;
+        for (const r of resolutions) next = setRepairChoice(next, Number(r.conflictId), { adjust: r.adjustFeatureId });
+        const tested = applyChosenRepairs(context.project, rows, next, context.calendar);
+        if (tested.outcome === REPAIR_OUTCOME.Incomplete) {
+          return { status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: REPAIR_DIALOG_TEXT.subtractRejected };
+        }
+        if (tested.outcome === REPAIR_OUTCOME.Unresolved && tested.subtractionRejected !== undefined) {
+          const messages: Record<SubtractRejection | 'new-inconsistency', string> = REPAIR_DIALOG_TEXT.subtractRejectedByReason;
+          return { status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: messages[tested.subtractionRejected] };
+        }
+        selectedChoices.current = next;
+        return { status: PROCESS_STATUS.Committed, state: tested.project,
+          command: createStateSwapCommand(defineCommandKind('repair-overlap-preview'), REPAIR_DIALOG_TEXT.subtract, context.project, tested.project, createCommandResult({})) };
+      }}
+      onCommitted={() => { if (selectedChoices.current !== null) onResolve(selectedChoices.current); }}
+    />;
+  }
   return (
     <div
       className="repair-modal-root"
@@ -141,7 +189,7 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
 
           <ul className="repair-dialog__list" data-testid="repair-list">
             {rows.map((row) => {
-              const scope = timeScopeOf(row.inconsistency);
+              const scope = timeScopeOf(row.inconsistency, row.slices !== undefined);
               const detail = describeInconsistencyDetail(row.inconsistency);
               const single = row.options.length === 1 ? row.options[0] : undefined;
               return (
@@ -189,6 +237,12 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
                           {repairOptionText(option, row.inconsistency, namer)}
                         </label>
                       ))}
+                          {row.slices !== undefined && (
+                        <label className="repair-row__option">
+                          <input type="radio" name={`repair-${String(row.index)}`} data-testid={`repair-option-${String(row.index)}-${CHOOSE_SUBTRACTION}`} checked={choices.get(row.index) === CHOOSE_SUBTRACTION} onChange={() => choose(row.index, CHOOSE_SUBTRACTION)} />
+                          {REPAIR_DIALOG_TEXT.subtract}
+                        </label>
+                      )}
                     </fieldset>
                   )}
                 </li>
@@ -210,7 +264,7 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
               className="repair-dialog__apply"
               data-testid="repair-apply"
               disabled={!complete}
-              onClick={() => onResolve(choices)}
+              onClick={() => conflicts.length > 0 ? setSubtracting(true) : onResolve(choices)}
             >
               {REPAIR_STRINGS.apply}
             </button>

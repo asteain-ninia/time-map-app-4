@@ -30,7 +30,7 @@
 
 import { type WorldCoordinate } from '../coordinate';
 import { alignMultiPolygon, referenceLonForMultiPolygon, unwrapRingAnchored } from '../geo/index';
-import { countLongEdgesInMultiPolygon, restoreDroppedPointsAcross } from '../geo/long-edge';
+import { countLongEdgesInMultiPolygon, restoreDroppedPoints, restoreDroppedPointsAcross } from '../geo/long-edge';
 import {
   difference,
   intersection,
@@ -38,12 +38,14 @@ import {
   isOk,
   locatePointInMultiPolygon,
   quantizeCoordinate,
+  quantizeMultiPolygon,
   POINT_LOCATION,
   ringIsCollinear,
   ringSelfIntersects,
   type GeoMultiPolygon,
 } from '../geometry/index';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
+import { isOnQuantizeGrid } from '../geometry/quantize';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { computeEdgeCuts, everyOuterRingHasMinVertices, type EdgeCutPoint } from '../knife/split-geometry';
 import { type VertexStore } from '../vertex';
@@ -231,12 +233,23 @@ export function checkDrillable(
     return rejection(DRILL_REJECT.SelfIntersecting);
   }
 
-  // 内部完全包含 / 非交差の cheap pre-gate (教訓5.26: 確定前に同じ述語で検証).
-  if (!regionContainedInTarget(regionPts, targetMp)) {
+  // B367: 斜めの辺に格子上でちょうど重なる区間でも、倍精度の外積が 0 にならず、集合演算が
+  // 接した穴を返すことがある。両方の輪の辺に同じ点を先に挿し、重なる区間の端点を一致させる。
+  // 格子上の正確な細分だけを行う（許容幅で範囲を動かさない）。
+  // 内部完全包含 / 非交差の cheap pre-gate。格子外の旧座標へ扱いを広げない。
+  // 周を揃える前の座標で格子上かを確かめる。
+  const contained = regionContainedInTarget(regionPts, targetMp);
+  const targetPoints = targetMp.flat(2);
+  if (!contained && !(rawTargetMp.flat(2).every(isOnQuantizeGrid) && region.every(isOnQuantizeGrid))) {
     return rejection(DRILL_REJECT.NotContained);
   }
-
-  const clip: GeoMultiPolygon = [[regionPts]];
+  const alignedTarget = restoreDroppedPoints(targetMp, regionPts);
+  // 格子上の入力なら、同じ細分で斜辺の上の点を境界と確定できる場合だけ通す。
+  // 範囲のはみ出しは下の差演算でも必ず調べる。
+  if (!contained && !regionContainedInTarget(regionPts.map(quantizeCoordinate), quantizeMultiPolygon(alignedTarget))) {
+    return rejection(DRILL_REJECT.NotContained);
+  }
+  const clip = restoreDroppedPoints([[regionPts]], targetPoints);
 
   // 内部完全包含の決定的検証 (bughunt#4): the vertex pre-gate above cannot see an
   // EDGE that leaves the target — on a concave target every region vertex can sit
@@ -245,7 +258,7 @@ export function checkDrillable(
   // the outer boundary and split the new feature instead of forming a hole. The region
   // is contained iff (region \ target) is empty under U06's quantization tolerance —
   // a region that merely touches the boundary from inside leaves nothing behind.
-  const escaped = difference(clip, targetMp);
+  const escaped = difference(clip, alignedTarget);
   if (!isOk(escaped)) {
     return rejection(DRILL_REJECT.InvalidShape);
   }
@@ -254,9 +267,9 @@ export function checkDrillable(
   }
 
   // 1. 穴形成: 元末端 \ 指定領域 (片落とし禁止 — every piece kept, 教訓5.1).
-  const holed = difference(targetMp, clip);
+  const holed = difference(alignedTarget, clip);
   // 2. 新領域: 元末端 ∩ 指定領域 (== the carved hole; guarantees 新地物==穴, 受け入れ5).
-  const carved = intersection(targetMp, clip);
+  const carved = intersection(alignedTarget, clip);
   if (!isOk(holed) || !isOk(carved)) {
     return rejection(DRILL_REJECT.InvalidShape);
   }

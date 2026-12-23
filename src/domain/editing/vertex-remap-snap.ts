@@ -18,9 +18,9 @@ import { samePointAcrossSeam } from '../geo/seam';
 import type { FeatureSnapshot } from './edit-flow';
 import {
   renameVertexAtSamePoint,
-  repointThroughRemap,
   vertexIdLists,
 } from './shape-neutral-vertex';
+import { repointThroughRemap } from './vertex-repoint';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { appendSnapMark, renameInSnapMarks } from '../snap-mark';
 import { vertexCoordKey } from '../vertex-weld';

@@ -1,6 +1,6 @@
 // B74-1: 集約地物の存続期間を延ばした期間のうち、下位領域の居ない区間を末端地物にする（所有者の答え 2026-12-10）。
 //
-// 固定するのは実装計画 `docs/ui-redesign/案/実装計画-2026-12-10-B58-B74.md` §5.4 の「単体で固定すること」1〜9。
+// 固定するのは「単体で固定すること」1〜9。
 //   1. 開始を前へ動かした期間が、下位領域ができた最初の年の和の形の末端地物になる（面積・輪・穴が同じ。頂点を共有
 //      しない。下位領域は延ばさない。読み込みの検査が何も言わない。全部の欄を写す）。
 //   2. さらに前へ動かすと、末端地物の記録が延び、形は写し直さない。
@@ -307,7 +307,7 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     expect(issues(result.histories)).toEqual([]);
   });
 
-  /** 子 a・b を持つ agg（1000 年〜）を 1500 年で終わらせた形（a・b は 1500 年から最上位）。 */
+  /** 子 a・b を持つ agg（1000 年〜）を 1500 年で終わらせた形（a・b は 1500 年から最上位と読まれる。記録は指したまま）。 */
   function endedNested(): readonly FeatureHistory[] {
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'agg');
@@ -338,7 +338,9 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     expect(result.restored.map((r) => String(r.featureId)).sort()).toEqual(['a', 'b']);
     expect(featureAt(result.histories, 'a', 1600)?.parentId).toBe(asFeatureId('agg'));
     expect(featureAt(result.histories, 'agg', 1600)?.kind).toBe(FEATURE_KIND.Aggregate);
-    expect(periods(result.leafPeriods)).toEqual(['agg:1700-/preceding@1500']);
+    // 写す形の年は 1700 年より前のいちばん遅い境目。B191 段階 4 以後は 1500 年で終わらせても
+    // 子の錨が割れないので境目は 1000 年になる（写す形そのものは下の輪郭の一致で固定する）。
+    expect(periods(result.leafPeriods)).toEqual(['agg:1700-/preceding@1000']);
     expect(featureAt(result.histories, 'agg', 3000)?.kind).toBe(FEATURE_KIND.Leaf);
     expect(outlineAt(result.histories, 'agg', 3000)).toEqual(outlineAt(result.histories, 'agg', 1600));
     expect(result.cascaded).toEqual([]);
@@ -370,6 +372,70 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     expect(outlineAt(result.histories, 'P', 1700)).toEqual(outlineAt(base, 'P', 1200));
     expect(result.cascaded).toEqual([]);
     expect(result.restored).toEqual([]);
+    expect(issues(result.histories)).toEqual([]);
+  });
+
+  /**
+   * B428: P（0〜500 年）の下位領域 a と、P を指す集約地物 c（下位領域 d）。
+   * a・d は 500 年に終わるので、500 年から c は下位領域の居ない空の記録になる。
+   * `cEnd` は c の記録の終わり（undefined は終わり無し）。
+   */
+  function emptyChildPointing(cEnd?: number): readonly FeatureHistory[] {
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'P');
+    const d = leaf('d', [{ outer: square(10, 0, 20, 10) }], vtx, 'c');
+    return [
+      own('P', [[0, [aggregateOf('P', ['a', 'c'])], [], 500]]),
+      own('a', [[0, [a.feature], a.vertices, 500]]),
+      own('c', [
+        [0, [aggregateOf('c', ['d'], 'P')], [], 500],
+        cEnd === undefined
+          ? [500, [aggregateOf('c', [], 'P')], []]
+          : [500, [aggregateOf('c', [], 'P')], [], cEnd],
+      ]),
+      own('d', [[0, [d.feature], d.vertices, 500]]),
+    ];
+  }
+
+  it('B428: 空の記録の下位領域が指す期間は集約地物＋直轄領になるので、末端地物にしたとは言わない', () => {
+    const base = emptyChildPointing();
+    const result = moveEnd(base, 'P', 0, 700);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    // 記録は従来どおり集約地物＋直轄領（形は同じ）。知らせの材料だけが記録に合う。
+    expect(featureAt(result.histories, 'P', 600)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(outlineAt(result.histories, 'P', 600)).toEqual(outlineAt(base, 'P', 400));
+    expect(result.leafPeriods).toEqual([]);
+    expect(issues(result.histories)).toEqual([]);
+  });
+
+  it('B428: 空の記録が途中で終わる期間は、末端地物のままの区間だけを言う', () => {
+    const base = emptyChildPointing(600);
+    const result = moveEnd(base, 'P', 0, 700);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(featureAt(result.histories, 'P', 550)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(featureAt(result.histories, 'P', 650)?.kind).toBe(FEATURE_KIND.Leaf);
+    expect(periods(result.leafPeriods)).toEqual(['P:600-700/preceding@0']);
+    expect(issues(result.histories)).toEqual([]);
+  });
+
+  it('B428: 開始年を前へ動かした期間でも、空の記録が指す分は末端地物にしたとは言わない', () => {
+    // P は 1000 年から下位領域 a を持つ。c は 500 年から空の記録で P を指している。
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'P');
+    const d = leaf('d', [{ outer: square(10, 0, 20, 10) }], vtx, 'c');
+    const base = [
+      own('P', [[1000, [aggregateOf('P', ['a', 'c'])], []]]),
+      own('a', [[1000, [a.feature], a.vertices]]),
+      own('c', [
+        [0, [aggregateOf('c', ['d'], 'P')], [], 500],
+        [500, [aggregateOf('c', [], 'P')], []],
+      ]),
+      own('d', [[0, [d.feature], d.vertices, 500]]),
+    ];
+    const result = moveStart(base, 'P', 1000, 700);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(featureAt(result.histories, 'P', 800)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(result.leafPeriods).toEqual([]);
     expect(issues(result.histories)).toEqual([]);
   });
 });

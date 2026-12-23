@@ -13,22 +13,19 @@
 //
 // 純粋（React なし）。プロジェクトを 1 回なめて表を作るだけで、元の値は変えない。
 //
-// **呼び名の規則（名前の取り出し・種類の語・「名前のない面（…年に作成）」の文）は
-// `src/ui/conflict/participant-name.ts` の 1 か所から引く**（`docs/現状.md` B83。増分 8E の重なり解決と
-// 同じ呼び方を 2 か所で書かない）。ここに残るのは、プロジェクトから表を作る部分だけである。
+// **名前の引き方は `domain/editing/containing-history.ts` の `latestRecordedNames` の 1 本**
+// （名前のある記録のうち最も新しいもの。断りの文・読み込み検査の報告行と同じ名前で呼ぶ）。
+// 種類の語と「名前のない面（…年に作成）」の文は `src/ui/conflict/participant-name.ts` から引く
+// （`docs/現状.md` B83）。ここに残るのは、種類・作成年・持ち主以外の地物を集める部分だけである。
 
+import { latestRecordedNames } from '../../domain/editing/containing-history';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import { getCalendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import { formatTimePoint } from '../timeline/time-display';
-import {
-  UNKNOWN_KIND_WORD,
-  UNNAMED_KIND_WORD,
-  featureCallName,
-  visibleFeatureName,
-} from '../conflict/participant-name';
+import { UNKNOWN_KIND_WORD, UNNAMED_KIND_WORD, featureCallName } from '../conflict/participant-name';
 
 /** 1 つの地物について、呼び名を作るのに要るもの。 */
 export interface RepairTargetInfo {
@@ -52,8 +49,6 @@ export interface RepairNamer {
 }
 
 interface Gathered {
-  name: string | null;
-  nameAt: TimePoint | null;
   kindLabel: string;
   createdAt: TimePoint;
 }
@@ -61,6 +56,9 @@ interface Gathered {
 /** 読み込んだプロジェクトから、修復ダイアログの呼び名の引き先を作る（純粋）。 */
 export function buildRepairNamer(project: DomainProject): RepairNamer {
   const calendar = getCalendar(project.settings.calendarId);
+  // 名前は記録から引く決まりの 1 本（名前のある記録のうち最も新しいもの。断りの文や
+  // 読み込み検査の報告行と同じ名前で呼ぶ）。ここで集めるのは種類・作成年・持ち主以外の地物だけ。
+  const names = latestRecordedNames(project.histories, calendar);
   const byId = new Map<FeatureId, Gathered>();
   const membersByOwner = new Map<FeatureId, FeatureId[]>();
   for (const history of project.histories) {
@@ -69,18 +67,12 @@ export function buildRepairNamer(project: DomainProject): RepairNamer {
     if (members === undefined) members = [];
     for (const entry of history.series.entries) {
       for (const feature of entry.anchor.snapshot.features) {
-        const name = visibleFeatureName(feature);
         const kindLabel = UNNAMED_KIND_WORD[feature.kind] ?? UNKNOWN_KIND_WORD;
         const seen = byId.get(feature.id);
         if (seen === undefined) {
-          byId.set(feature.id, { name, nameAt: name === null ? null : entry.start, kindLabel, createdAt: entry.start });
-        } else {
-          if (compare(entry.start, seen.createdAt, calendar) < 0) seen.createdAt = entry.start;
-          // 名前は **名前がある記録のうちいちばん新しい時刻** のものを使う（いま地図で見えている名前）。
-          if (name !== null && (seen.nameAt === null || compare(entry.start, seen.nameAt, calendar) >= 0)) {
-            seen.nameAt = entry.start;
-            seen.name = name;
-          }
+          byId.set(feature.id, { kindLabel, createdAt: entry.start });
+        } else if (compare(entry.start, seen.createdAt, calendar) < 0) {
+          seen.createdAt = entry.start;
         }
         if (recordMembers && feature.id !== history.featureId && !members.includes(feature.id)) {
           members.push(feature.id);
@@ -95,7 +87,7 @@ export function buildRepairNamer(project: DomainProject): RepairNamer {
       if (found === undefined) {
         return { name: null, kindLabel: UNKNOWN_KIND_WORD, createdAt: null };
       }
-      return { name: found.name, kindLabel: found.kindLabel, createdAt: found.createdAt };
+      return { name: names.get(id) ?? null, kindLabel: found.kindLabel, createdAt: found.createdAt };
     },
     historyMembers: (ownerId) => membersByOwner.get(ownerId) ?? null,
   };

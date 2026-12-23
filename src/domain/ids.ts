@@ -83,6 +83,15 @@ export function idToString(id: DomainId): string {
 
 // --- Comparison -------------------------------------------------------------
 
+/**
+ * 文字列の組を、境目が 1 通りに決まる鍵にする。id や名前は任意の文字列を許す（区切りに使う
+ * 文字も入りうる）ので、区切りでつなぐだけだと ('a', 'b|c') と ('a|b', 'c') が同じ鍵になり、
+ * 別の組を同じものと取り違える（B308）。JSON の列にすれば要素の境目が保たれる。
+ */
+export function stringTupleKey(parts: readonly (string | number | null)[]): string {
+  return JSON.stringify(parts);
+}
+
 /** 2 つの文字列の列（id の列・色の列など）が、順序も込みで同じか（同じ配列なら近道で真）。 */
 export function sameStringList<T extends string>(a: readonly T[], b: readonly T[]): boolean {
   if (a === b) return true;

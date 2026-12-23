@@ -10,13 +10,14 @@
 // `ConflictsPendingResult`); the UI never re-scans a data source to invent
 // conflicts (教訓 5.3 / 5.6 / 受け入れ基準 1).
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { FeatureId } from '../../domain/ids';
 import type {
   Conflict,
   ConflictsPendingResult,
   ProcessResult,
+  ProcessProgress,
   RejectedResult,
   Resolution,
 } from '../../domain/consistency/index';
@@ -33,7 +34,10 @@ import {
   unresolvedConflictIds,
   type ConflictListVM,
 } from './model';
-import { REJECTION_TEXT, withReportHint } from './strings';
+import { REJECTION_TEXT } from './strings';
+import { withReportHint } from '../strings';
+import type { ProgressRequest } from '../shell/process-progress';
+import { PROCESS_PROGRESS_STRINGS } from '../shell/strings';
 
 // --- the U13 apply adapter (the layer-crossing contract, 教訓 5.33) ----------
 
@@ -47,6 +51,10 @@ import { REJECTION_TEXT, withReportHint } from './strings';
 export type ApplyResolutions<S> = (
   resolutions: readonly Resolution[],
 ) => ProcessResult<S>;
+
+export type ApplyResolutionsWithProgress<S> = (
+  resolutions: readonly Resolution[], request: ProgressRequest<S>,
+) => void;
 
 // --- modal phase (型経由の分岐, 教訓 5.19) ----------------------------------
 
@@ -79,6 +87,8 @@ export interface ConflictResolutionState<S> {
   readonly unresolved: readonly string[];
   /** Apply-enable gate: all conflicts resolved AND there is at least one (受け入れ基準 5). */
   readonly canApply: boolean;
+  readonly busy: boolean;
+  readonly progress: ProcessProgress | null;
   /** The Japanese rejection message when `phase === Rejected` (FR-115). */
   readonly rejectionMessage: string | null;
   /** The committed result when `phase === Committed` (the host closes + records). */
@@ -108,8 +118,12 @@ export type UseConflictResolution<S> = ConflictResolutionState<S> &
 export interface UseConflictResolutionOptions<S> {
   /** The U13 process result that opened the modal (唯一の入力, 教訓 5.3). */
   readonly pending: ConflictsPendingResult<S>;
+  readonly initialDrafts?: ResolutionDrafts | undefined;
   /** The U13 apply-and-reevaluate adapter. */
   readonly applyResolutions: ApplyResolutions<S>;
+  readonly applyResolutionsWithProgress?: ApplyResolutionsWithProgress<S> | undefined;
+  /** 適用を押した時点で基準を捕捉する口。返った判定が偽なら結果を渡さない。 */
+  readonly captureCurrent?: (() => () => boolean) | undefined;
   /** Called when the user cancels (host abandons the paused edit). */
   readonly onCancel?: (() => void) | undefined;
   /** Called when U13 commits (host closes modal + records the single undo unit). */
@@ -117,13 +131,13 @@ export interface UseConflictResolutionOptions<S> {
 }
 
 /** 断られたときにダイアログへ出す文。削った形が作れないときは、どの地物かを名前で言う（B130）。 */
-function rejectionText(rejected: RejectedResult): string {
+function rejectionText(rejected: RejectedResult, rowCount: number): string {
   if (rejected.kind === REJECTION_KIND.Internal) return withReportHint(rejected.message);
   const untrimmable = untrimmableConflictOf(rejected);
   if (untrimmable === undefined) return rejected.message;
   const { a, b } = untrimmable.conflict;
   const [trimmed, kept] = untrimmable.adjustFeatureId === a.featureId ? [a, b] : [b, a];
-  return REJECTION_TEXT.untrimmable(kept.displayName, trimmed.displayName);
+  return REJECTION_TEXT.untrimmable(kept.displayName, trimmed.displayName, rowCount);
 }
 
 /**
@@ -137,7 +151,7 @@ function rejectionText(rejected: RejectedResult): string {
 export function useConflictResolution<S>(
   options: UseConflictResolutionOptions<S>,
 ): UseConflictResolution<S> {
-  const { pending, applyResolutions, onCancel, onCommitted } = options;
+  const { pending, applyResolutions, applyResolutionsWithProgress, captureCurrent, onCancel, onCommitted } = options;
 
   const [phase, setPhase] = useState<ModalPhase>(MODAL_PHASE.Resolving);
   const [conflicts, setConflicts] = useState<readonly Conflict[]>(pending.conflicts);
@@ -145,18 +159,30 @@ export function useConflictResolution<S>(
   // opening pending result and re-set on every再競合 round so the preview reads
   // the live trial geometry (the re-conflict stale-minimap fix, 教訓 5.6 / 5.29).
   const [trialState, setTrialState] = useState<S>(pending.trialState);
-  const [drafts, setDrafts] = useState<ResolutionDrafts>(EMPTY_DRAFTS);
+  const [drafts, setDrafts] = useState<ResolutionDrafts>(() => options.initialDrafts ?? EMPTY_DRAFTS);
   const [rejectionMessage, setRejectionMessage] = useState<string | null>(null);
   const [committed, setCommitted] = useState<ProcessResult<S> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<ProcessProgress | null>(null);
+  const tokenRef = useRef<object | null>(null);
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const conflictsRef = useRef(conflicts);
+  conflictsRef.current = conflicts;
+  useEffect(() => () => { tokenRef.current = null; }, []);
 
   const choosePriority = useCallback(
     (conflictId: string, priorityFeatureId: FeatureId) => {
+      if (tokenRef.current !== null) return;
       setDrafts((d) => setDraftPriority(d, conflictId, priorityFeatureId));
     },
     [],
   );
 
   const cancel = useCallback(() => {
+    if (tokenRef.current !== null) return;
     // Discard ALL transient state (教訓 5.2). No domain change (受け入れ基準 7).
     setDrafts(EMPTY_DRAFTS);
     setRejectionMessage(null);
@@ -165,6 +191,7 @@ export function useConflictResolution<S>(
   }, [onCancel]);
 
   const resetToResolving = useCallback(() => {
+    if (tokenRef.current !== null) return;
     // Re-arm the resolving phase from Rejected (FR-115 行き止まり解消). ONLY the
     // Rejected phase has a path here: never re-open a Committed modal, and a
     // no-op while already Resolving (型経由の分岐, 教訓 5.19). The drafts were
@@ -183,45 +210,86 @@ export function useConflictResolution<S>(
     // Hard gate: never split the apply; only fire while RESOLVING and when全件
     // resolved (受け入れ基準 5). Gating on phase stops a re-apply after the modal has
     // already committed / been rejected (the drafts are spent — 教訓 5.2).
-    if (phase !== MODAL_PHASE.Resolving) return;
+    if (phase !== MODAL_PHASE.Resolving || phaseRef.current !== MODAL_PHASE.Resolving ||
+      conflictsRef.current !== conflicts || tokenRef.current !== null) return;
     if (!allConflictsResolved(conflicts, drafts) || conflicts.length === 0) return;
     const resolutions = toResolutions(conflicts, drafts);
-    const result = applyResolutions(resolutions);
-    switch (result.status) {
-      case PROCESS_STATUS.Committed:
-        setDrafts(EMPTY_DRAFTS);
-        setRejectionMessage(null);
-        setCommitted(result);
-        setPhase(MODAL_PHASE.Committed);
-        onCommitted?.(result);
-        break;
-      case PROCESS_STATUS.ConflictsPending:
-        // 再競合: re-構成 with the updated list, PRUNING drafts to the surviving
-        // conflicts (教訓 5.2 / 5.5 / 受け入れ基準 7). A departed conflict's choice is
-        // dropped (it cannot leak), but a STILL-PRESENT conflict keeps its chosen
-        // priority so the user only picks policies for the genuinely-new conflicts.
-        // This matches the live adapter, which ACCUMULATES policies by conflict id
-        // across rounds (consistency-binding.createAccumulatingApply): discarding a
-        // surviving choice here would force a needless re-pick and could oscillate.
-        setConflicts(result.conflicts);
-        // Advance the preview to the difference-adjusted trial state of this round
-        // so the minimap shows the current (trimmed) trial geometry, not the stale
-        // pre-resolution shapes (the re-conflict stale-minimap fix, 教訓 5.6).
-        setTrialState(result.trialState);
-        setDrafts((d) => pruneDrafts(d, result.conflicts));
-        setRejectionMessage(null);
-        setPhase(MODAL_PHASE.Resolving);
-        break;
-      case PROCESS_STATUS.Rejected:
-        // Discard the transient drafts on rejection too (教訓 5.2 全経路で破棄): the
-        // policy set that produced the rejection is spent, so the Rejected modal
-        // must not stay immediately re-applicable with the same (rejected) choices.
-        setDrafts(EMPTY_DRAFTS);
-        setRejectionMessage(rejectionText(result));
-        setPhase(MODAL_PHASE.Rejected);
-        break;
+    const accept = (result: ProcessResult<S>): void => {
+      switch (result.status) {
+        case PROCESS_STATUS.Committed:
+          setDrafts(EMPTY_DRAFTS);
+          setRejectionMessage(null);
+          setCommitted(result);
+          phaseRef.current = MODAL_PHASE.Committed;
+          setPhase(MODAL_PHASE.Committed);
+          onCommitted?.(result);
+          break;
+        case PROCESS_STATUS.ConflictsPending:
+          // 再競合: re-構成 with the updated list, PRUNING drafts to the surviving
+          // conflicts (教訓 5.2 / 5.5 / 受け入れ基準 7). A departed conflict's choice is
+          // dropped (it cannot leak), but a STILL-PRESENT conflict keeps its chosen
+          // priority so the user only picks policies for the genuinely-new conflicts.
+          // This matches the live adapter, which ACCUMULATES policies by conflict id
+          // across rounds (consistency-binding.createAccumulatingApply): discarding a
+          // surviving choice here would force a needless re-pick and could oscillate.
+          conflictsRef.current = result.conflicts;
+          setConflicts(result.conflicts);
+          // Advance the preview to the difference-adjusted trial state of this round
+          // so the minimap shows the current (trimmed) trial geometry, not the stale
+          // pre-resolution shapes (the re-conflict stale-minimap fix, 教訓 5.6).
+          setTrialState(result.trialState);
+          setDrafts((d) => pruneDrafts(d, result.conflicts));
+          setRejectionMessage(null);
+          setPhase(MODAL_PHASE.Resolving);
+          break;
+        case PROCESS_STATUS.Rejected:
+          // Discard the transient drafts on rejection too (教訓 5.2 全経路で破棄): the
+          // policy set that produced the rejection is spent, so the Rejected modal
+          // must not stay immediately re-applicable with the same (rejected) choices.
+          setDrafts(EMPTY_DRAFTS);
+          setRejectionMessage(rejectionText(result, conflictsRef.current.length));
+          phaseRef.current = MODAL_PHASE.Rejected;
+          setPhase(MODAL_PHASE.Rejected);
+          break;
+      }
+    };
+    if (applyResolutionsWithProgress === undefined) {
+      accept(applyResolutions(resolutions));
+      return;
     }
-  }, [phase, conflicts, drafts, applyResolutions, onCommitted]);
+    const token = {};
+    tokenRef.current = token;
+    const capturedCurrent = captureCurrent?.();
+    setBusy(true);
+    const current = (): boolean =>
+      tokenRef.current === token && pendingRef.current === pending && (capturedCurrent?.() ?? true);
+    const finish = (result: ProcessResult<S> | undefined): void => {
+      if (tokenRef.current !== token) return;
+      const stillCurrent = current();
+      tokenRef.current = null;
+      setBusy(false);
+      setProgress(null);
+      if (pendingRef.current !== pending) return;
+      if (stillCurrent && result !== undefined) accept(result);
+      else {
+        // A stale result is not a resolution rejection. Keep the choices and trial
+        // intact; leave the user in control of abandoning the paused edit.
+        setRejectionMessage(PROCESS_PROGRESS_STRINGS.staleResolve);
+        phaseRef.current = MODAL_PHASE.Rejected;
+        setPhase(MODAL_PHASE.Rejected);
+      }
+    };
+    try {
+      applyResolutionsWithProgress(resolutions, {
+        isCurrent: current,
+        onProgress: (stage) => { if (current()) setProgress(stage); },
+        onFinished: finish,
+      });
+    } catch (error) {
+      finish(undefined);
+      throw error;
+    }
+  }, [phase, conflicts, drafts, applyResolutions, applyResolutionsWithProgress, pending, captureCurrent, onCommitted]);
 
   const listVM = useMemo(() => buildConflictListVM(conflicts, drafts), [conflicts, drafts]);
   const unresolved = useMemo(
@@ -231,7 +299,7 @@ export function useConflictResolution<S>(
   // Apply-enable mirror of the `apply` gate: only while resolving, and全件揃ったとき
   // (受け入れ基準 5). A committed / rejected modal is never re-applicable (教訓 5.2).
   const canApply =
-    phase === MODAL_PHASE.Resolving &&
+    !busy && phase === MODAL_PHASE.Resolving &&
     conflicts.length > 0 &&
     allConflictsResolved(conflicts, drafts);
 
@@ -243,6 +311,8 @@ export function useConflictResolution<S>(
     listVM,
     unresolved,
     canApply,
+    busy,
+    progress,
     rejectionMessage,
     committed,
     choosePriority,

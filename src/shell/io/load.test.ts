@@ -5,7 +5,9 @@
 import { zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
-import { serialize } from '../../domain/persistence/serialize';
+import { manifestToProject, projectsEqual, serialize } from '../../domain/persistence/serialize';
+import { asFeatureId, asVertexId } from '../../domain/ids';
+import { timePointYearMonthDay } from '../../domain/time/time-point';
 import { richValidProject } from '../../domain/persistence/fixtures';
 import { PARSE_OUTCOME } from '../../domain/persistence/boundary';
 import { BASEMAP_ENTRY, MANIFEST_ENTRY } from './entry-paths';
@@ -32,6 +34,32 @@ describe('loadTmapBytes routes through the Zod boundary (受け入れ基準5)', 
     expect(res.path).toBe('/d/world.gimoza');
     expect(res.manifest).toEqual(manifest);
     expect(Array.from(res.baseMapImage)).toEqual(Array.from(baseMap));
+  });
+
+  it('B465: 共有解除の選択用の対応を .gimoza で往復し、不正な自己対応は断る', () => {
+    const base = richValidProject();
+    const project = {
+      ...base,
+      selectionRenames: [{
+        ownerFeatureId: asFeatureId('owner-before'), at: timePointYearMonthDay(1200,6,3),
+        from: asVertexId('former'), to: asVertexId('detached'),
+      }],
+    };
+    // 保存後に所有者の全履歴を消した場合も対応の番号を別の角には再採番しないため、
+    // この記録は履歴の外に残り得る。ZIP はその値を落とさず戻す。
+    const manifest = serialize(project);
+    expect(manifest.snapMarks).toEqual(serialize(base).snapMarks);
+    const result = loadTmapBytes('/d/selection.gimoza',buildTmap({manifest,baseMapImage:baseMap}));
+    if (!result.ok) throw new Error(result.reason);
+    expect(projectsEqual(manifestToProject(result.manifest),project)).toBe(true);
+    expect(result.manifest.selectionRenames).toEqual(manifest.selectionRenames);
+    expect(serialize(base).selectionRenames).toBeUndefined();
+    const mark=manifest.selectionRenames![0]!;
+    const bad=loadTmapBytes('/d/bad.gimoza',tmapWithManifest({
+      ...manifest,selectionRenames:[{...mark,to:mark.from}],
+    }));
+    expect(bad.ok).toBe(false);
+    if (!bad.ok && bad.reason !== 'cancelled') expect(bad.parse?.outcome).toBe(PARSE_OUTCOME.Invalid);
   });
 
   it('a schema-mismatch manifest is REJECTED (invalid), not returned (受け入れ基準5)', () => {

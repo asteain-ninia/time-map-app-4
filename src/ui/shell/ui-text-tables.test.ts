@@ -1,5 +1,5 @@
 // 「利用者に見える文字列は文言の表から引く」をソースの走査で守る（開発ガイド §5.99 /
-// 案/文言総点検-やり方の提案.md §5.2 (b)）。
+// 開発ガイド §5.99）。
 //
 // **ESLint の no-restricted-syntax と同じことを、もう 1 度ここで見る。** ESLint は書いた瞬間に
 // 赤くなるが、設定を外したり `--no-eslintrc` で走らせたりすれば素通りになる。こちらは
@@ -42,7 +42,7 @@ const DISABLE = /eslint-disable-next-line\s+no-restricted-syntax/;
 
 /**
  * 「出さない」と決めた語（用語集で定義された語に置き換えた旧称など）。所有者が語を決めたら
- * 1 行ずつ足す（総点検の手順は 案/文言総点検-やり方の提案.md §6）。
+ * 1 行ずつ足す。
  * 表の中にその語が残っていたら下の検査が赤くなる。
  */
 const FORBIDDEN_TERMS: readonly { readonly term: string; readonly reason: string }[] = [

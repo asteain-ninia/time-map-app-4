@@ -420,6 +420,23 @@ describe('断面の形と区間の形の一致（性質）', () => {
 
 // --- 速さ（探針 4。5,000 系列・錨 50,001 本） -----------------------------------------------
 
+describe('区間の索引の覚え', () => {
+  it('同じ記録・同じ暦では同じ索引を返し、記録の配列か暦が違えば作り直す（答えは同じ）', () => {
+    const histories = chain();
+    const index = existenceIndexOf(histories, calendar);
+    expect(existenceIndexOf(histories, calendar)).toBe(index);
+    // 記録は書き換えず新しい配列で置き換える決まりなので、配列が違えば別の記録として作り直す。
+    const rebuilt = existenceIndexOf([...histories], calendar);
+    expect(rebuilt).not.toBe(index);
+    expect(text(existenceIntervals(rebuilt, fid('U')))).toBe(text(existenceIntervals(index, fid('U'))));
+    const otherCalendar = existenceIndexOf(histories, { ...calendar });
+    expect(otherCalendar).not.toBe(index);
+    expect(text(existenceIntervals(otherCalendar, fid('U')))).toBe('1000-');
+    // 暦を変えても、元の暦の覚えは残る。
+    expect(existenceIndexOf(histories, calendar)).toBe(index);
+  });
+});
+
 describe('速さ（5,000 件 × 錨 10 本）', () => {
   it('断面の絞り込みは 1 年あたり 2 ms 以内。区間の索引と全部の地物の区間は 60 ms 以内', () => {
     const project = generateSyntheticProject();
@@ -427,6 +444,7 @@ describe('速さ（5,000 件 × 錨 10 本）', () => {
     const slices = years.map((yr) => recordedSliceAt(project.histories, y(yr), calendar).features);
     expect(slices.some((s) => s.some((f) => f.kind === FEATURE_KIND.Aggregate))).toBe(true);
     const best = (run: () => void, rounds: number): number => {
+      run(); // 暖機。最初の 1 回の組み立て・JIT の費用を測らない（B373）。
       let min = Infinity;
       for (let i = 0; i < rounds; i += 1) {
         const t0 = performance.now();
@@ -440,9 +458,10 @@ describe('速さ（5,000 件 × 錨 10 本）', () => {
         for (const s of slices) existingFeatures(s);
       }, 7) / years.length;
     const intervals = best(() => {
-      const index = existenceIndexOf(project.histories, calendar);
+      // 索引の覚えに当たらないよう、毎回新しい配列で作り直しの費用を測る。
+      const index = existenceIndexOf([...project.histories], calendar);
       for (const h of project.histories) existenceIntervals(index, h.featureId);
-    }, 3);
+    }, 7); // 全件並列の負荷でも、最小値が静かな 1 回を拾える回数（B373）。
     expect(perYear).toBeLessThan(2);
     expect(intervals).toBeLessThan(60);
     // 合成データは下位領域の無い集約地物を持たないので、読み取りは記録と同じ配列を返す。

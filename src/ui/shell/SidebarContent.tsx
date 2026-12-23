@@ -24,7 +24,7 @@ import { endHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 // SAME store.setActiveFeature path every selection uses (no second selection
 // source); the property panel then re-resolves to it automatically.
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -55,6 +55,7 @@ import { featureByIdAt, featuresAt, liveExistenceIndex, verticesAt } from '../li
 import { AddDraftForm } from '../add/AddPropertyForm';
 import type { AddDraftStore } from '../add/add-draft-store';
 import { FeatureLedger, type LedgerQuickEdit } from '../discovery/FeatureLedger';
+import type { LedgerDraftStatusStore } from '../discovery/ledger-draft-status';
 import { doneIdsOf, stepIndex } from '../discovery/bundle';
 import type { LedgerCommandStore } from '../discovery/ledger-commands';
 import type { LedgerFilterFocusStore } from '../discovery/ledger-focus';
@@ -243,6 +244,8 @@ export interface SidebarContentDeps<S> {
     clientX: number,
     clientY: number,
   ) => void;
+  /** 一覧のその場編集の打ちかけを入れ替え前の確認へ入れる口（所有者の決まり 2026-12-20）。 */
+  readonly ledgerDraftStatus?: LedgerDraftStatusStore;
 }
 
 /**
@@ -278,6 +281,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     filterFocus,
     ledgerCommands,
     onRowContextMenu,
+    ledgerDraftStatus,
   } = deps;
 
   // 素性欄の名前欄へ焦点を入れる口（束の第 1 手。設計書 §C.5）。器が 1 本だけ持ち、
@@ -301,8 +305,10 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
   const featureLookup = featureLookupOf(getRoot, getTime);
   const anchorLookup = anchorLookupOf(getRoot, calendar);
 
-  // 素性欄（選んでいる地物の姿）。**組み立てるのは 1 回だけ**にする ―― 2 か所へ書き写すと、
+  // 素性欄（選んでいる地物の姿）。**組み立て方は 1 か所だけ**にする ―― 2 か所へ書き写すと、
   // あとで受け渡すものを増やしたときに片方だけ直し忘れる（教訓 5.44 の型）。
+  // 要素そのものは下の生成関数で作る。「捨てる前に聞く」確認の開閉を受ける口だけを
+  // 差し替えられるようにするためである（{@link AddDraftPropertiesContent}）。
   /**
    * 一覧のその場編集（名前・種別）。**素性欄の保存とまったく同じ 1 本**を通す
    * （教訓 5.29 / 5.30: 保存の行き先を決める規則を 2 つ持たない）。行き先は
@@ -345,7 +351,9 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     }
   };
 
-  const propertyPanel = (
+  const renderPropertyPanel = (
+    draftConfirmChange: ((open: boolean) => void) | undefined,
+  ): JSX.Element => (
     <PropertyPanelHost<S>
       store={store}
       getRoot={getRoot}
@@ -363,7 +371,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       {...(onParentClear ? { onParentClear } : {})}
       {...(onEndHere ? { onEndHere } : {})}
       {...(resolveDeleteImpact ? { resolveDeleteImpact } : {})}
-      {...(onDraftConfirmChange ? { onDraftConfirmChange } : {})}
+      {...(draftConfirmChange ? { onDraftConfirmChange: draftConfirmChange } : {})}
       {...(onPropertyModalChange ? { onPropertyModalChange } : {})}
       {...(anchorStartEdit ? { anchorStartEdit } : {})}
       nameFieldFocus={nameFieldFocus}
@@ -392,7 +400,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
         store={store}
         getRoot={getRoot}
         getTime={getTime}
-        askBeforeRowSelect={(featureId, proceed) => {
+        askBeforeRowSelect={(featureId, proceed, validate) => {
           const dirtyFeature = draftStatus.get();
           if (dirtyFeature === null || dirtyFeature === featureId) return false;
           // B429: 右の欄が断る選択のために、道具の下書きを捨てさせない。
@@ -407,7 +415,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
           // B385: 道具で続けるなら、素性欄の打ちかけには触らない。
           before.runAfterDraftSettled(() => {
             if (sameTurn) {
-              stopped = draftStatus.askBeforeChange(dirtyFeature, proceed);
+              stopped = draftStatus.askBeforeChange(dirtyFeature, proceed, undefined, validate);
               return;
             }
             const now = store.getState();
@@ -417,7 +425,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
               onChanged();
               return;
             }
-            if (!draftStatus.askBeforeChange(dirtyFeature, proceed)) proceed();
+            if (!draftStatus.askBeforeChange(dirtyFeature, proceed, undefined, validate)) proceed();
           }, true, 'select');
           sameTurn = false;
           return stopped;
@@ -428,6 +436,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
         {...(onResult ? { onResult } : {})}
         {...(filterFocus ? { filterFocus } : {})}
         {...(ledgerCommands ? { commands: ledgerCommands } : {})}
+        {...(ledgerDraftStatus ? { draftStatus: ledgerDraftStatus } : {})}
         {...(onRowContextMenu ? { onRowContextMenu } : {})}
         onFocusNameField={() => {
           nameFieldFocus.focus();
@@ -440,17 +449,57 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     // 地図の真ん中に浮くフォームをやめたので、**いま描いた形を覆わない**（N-15）。
     propertiesContent:
       addDraft === undefined ? (
-        propertyPanel
+        renderPropertyPanel(onDraftConfirmChange)
       ) : (
-        <AddDraftForm
+        <AddDraftPropertiesContent
           store={addDraft}
           autoColorDefault={() => store.getState().projectSettings.newAreaAutoColorDefault}
-        >
-          {propertyPanel}
-        </AddDraftForm>
+          renderPropertyPanel={renderPropertyPanel}
+          {...(onDraftConfirmChange ? { onDraftConfirmChange } : {})}
+        />
       ),
     ...(focusStore !== undefined ? { focusStore } : {}),
   };
+}
+
+/**
+ * 名前の入力（新規の姿）と普段の素性欄を同じ場所に出す小部品。
+ *
+ * 名前の入力の間、素性欄は外されず隠れているだけである（B415）。その間に
+ * 素性欄で「捨てる前に聞く」確認が立つと（編集→選択解除など）、隠れた器の
+ * 中で開いてボタンに届かない。そこで確認の開閉をここで横取りして状態に持ち、
+ * 開いている間だけ {@link AddDraftForm} に右の欄を見せさせる。元の
+ * コールバック（合成ルートのショートカット停止）へもそのまま伝える。
+ *
+ * 素性欄の要素は生成関数で受け取る。確認の開閉でこの部品が描き直されても、
+ * 同じ位置・同じ型の要素なので素性欄の打ちかけは作り直されない。
+ */
+function AddDraftPropertiesContent(props: {
+  readonly store: AddDraftStore;
+  readonly autoColorDefault: () => boolean;
+  readonly renderPropertyPanel: (
+    onDraftConfirmChange: (open: boolean) => void,
+  ) => ReactNode;
+  readonly onDraftConfirmChange?: (open: boolean) => void;
+}): JSX.Element {
+  const [draftConfirmOpen, setDraftConfirmOpen] = useState(false);
+  const { onDraftConfirmChange } = props;
+  const handleDraftConfirmChange = useCallback(
+    (open: boolean) => {
+      setDraftConfirmOpen(open);
+      onDraftConfirmChange?.(open);
+    },
+    [onDraftConfirmChange],
+  );
+  return (
+    <AddDraftForm
+      store={props.store}
+      autoColorDefault={props.autoColorDefault}
+      revealChildren={draftConfirmOpen}
+    >
+      {props.renderPropertyPanel(handleDraftConfirmChange)}
+    </AddDraftForm>
+  );
 }
 
 /**

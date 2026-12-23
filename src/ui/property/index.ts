@@ -49,8 +49,9 @@ export type {
   AnchorIntervalEditIntent,
   IntervalRejectReason,
   GoverningAnchorSeries,
+  RestoreParentChoice,
 } from './contracts';
-export { ANCHOR_INTERVAL_OP } from './contracts';
+export { ANCHOR_INTERVAL_OP, RESTORE_PARENT_CHOICE } from './contracts';
 
 // Pure logic: 作業メモ edit plan — WRITE guard / no-op / canonical empty (FR-98)
 export {

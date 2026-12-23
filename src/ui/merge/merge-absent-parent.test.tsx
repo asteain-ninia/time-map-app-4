@@ -308,4 +308,47 @@ describe('合体（結合）: 置き場が後の年に終わる予告は、結�
     expect(shown(parentEnd - 1)).toEqual(said === null ? null : { top: false });
     expect(shown(parentEnd)).toEqual(said === null ? null : { top: true });
   });
+
+  it('対象が後の記録で別の上位領域の下に居る形でも、予告は親を指す地物に限って言い、確定後は結果地物がその親を指して最上位と読む（B395）', () => {
+    const a = leafTile('A', 0, 0, 10, 10);
+    const b = leafTile('B', 10, 0, 10, 10, undefined, [a]);
+    const bLater = leafTile('B', 10, 0, 10, 10, 'Q', [a]);
+    const c = leafTile('C', 40, 0, 10, 10, 'R');
+    const entry = (id: string, feature: Feature, vertices: readonly Vertex[], start: number, end: number | null): FeatureHistory => ({
+      featureId: fid(id),
+      series: { entries: [createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, [feature], vertices), Y(start), end === null ? null : Y(end))] },
+    });
+    const root = project([
+      entry('A', a.feature, a.vertices, 1000, 2300),
+      {
+        featureId: fid('B'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('anc-B-1000', [b.feature], b.vertices), Y(1000), Y(2200)),
+            createAnchorEntry(anchorOf('anc-B-2200', [bLater.feature], bLater.vertices), Y(2200), Y(2400)),
+          ],
+        },
+      },
+      entry('C', c.feature, c.vertices, 1000, null),
+      entry('R', aggregate('R', ['C']), [], 1000, 2350),
+      entry('Q', aggregate('Q', ['B']), [], 1000, null),
+    ]);
+    const notice = mergeParentAbsenceNotice(root.histories, fid('R'), 'R の名', Y(2100), [fid('A'), fid('B')], calendar);
+    expect(notice).toContain('2350年に終わる');
+    expect(notice).toContain('その年もこの上位領域を指す地物は、最上位になります');
+    expect(notice).not.toContain('その年から最上位になります');
+
+    const tool = mountTool(root, 2100);
+    openChoosing(tool, ['A', 'B']);
+    act(() => tool.hook.result.current.confirmWith(parentExisting(fid('R')), propertyInherit(fid('A'))));
+    expect(tool.last()?.status).toBe(PROCESS_STATUS.Committed);
+    const resultAt = (year: number) => featuresAt(tool.state(), Y(year)).find((f) => String(f.id).startsWith('RES'));
+    // 結ぶときに選んだ置き場は後の記録へも引き継がれるので、2350 年（R が終わる年）の
+    // 結果地物は R を指したまま、R が居ないため最上位と読む。予告の言い分けと合う。
+    expect(resultAt(2350)?.parentId).toBe(fid('R'));
+    const at2350 = featuresAt(tool.state(), Y(2350));
+    expect(at2350.some((f) => f.id === fid('R'))).toBe(false);
+    // 読む側でも、結果地物の上位領域は居ない（最上位と読む）。
+    expect(at2350.some((f) => f.id === resultAt(2350)?.parentId)).toBe(false);
+  });
 });

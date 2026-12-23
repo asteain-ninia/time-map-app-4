@@ -11,9 +11,6 @@ import {
 } from '../../domain/add/index';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 
-/** The「開発者へ報告」suffix for internal inconsistencies (FR-117). */
-export const REPORT_HINT = '（問題が続く場合は開発者へ報告してください）';
-
 export const ADD_STRINGS = {
   // 確定欄（176px）のラベル。**設計書 §C.4 の語**に揃える（増分 3 の手直し C1）。
   // 実測で［面を閉じて確定］＋［追加をキャンセル］は 176px からはみ出していた。
@@ -33,6 +30,8 @@ export const ADD_STRINGS = {
   // 用語集（要件定義書 §6）の語は「上位領域」「最上位」である。「親領域／親なし／上位領域なし」は使わない（B44）。
   fieldParent: '上位領域',
   parentNone: '最上位（上位領域を持たない）',
+  /** その年に存在しない集約地物の候補への添え書き（所属変更と同じ言い方）。 */
+  parentAbsentNote: (name: string): string => `${name}（この年は存在しません）`,
   save: '保存',
   /** 保存が走っている間の［保存］の文（B39 の直し。分割の「分割しています…」と同じ器）。 */
   saving: '保存しています…',
@@ -137,11 +136,6 @@ export const ADD_STRINGS = {
   eraFromCurrent: (year: number): string => `年代: ${String(year)}年（いま見ている年を継ぎます）`,
 } as const;
 
-/** Append the「開発者へ報告」hint to an internal-error message (FR-117). */
-export function withReportHint(message: string): string {
-  return `${message}${REPORT_HINT}`;
-}
-
 /**
  * Map a {@link ShapeRejection} to a Japanese message (FR-115). The too-few-
  * vertices message names the required minimum so the user knows what to do.
@@ -157,7 +151,7 @@ export function shapeRejectionMessage(rejection: ShapeRejection): string {
     case SHAPE_REJECT.NoArea:
       return ADD_STRINGS.noAreaRefused;
     case SHAPE_REJECT.RepeatedSharedLineVertex:
-      return '線情報の隣り合う頂点が同じ頂点に吸着しています。最後に置いた点を取り消すなどして直してください。';
+      return '線情報の隣り合う頂点が同じ点にあります。最後に置いた点を取り消すなどして直してください。';
     case SHAPE_REJECT.LongEdge:
       return ADD_STRINGS.longEdgeRefused;
   }

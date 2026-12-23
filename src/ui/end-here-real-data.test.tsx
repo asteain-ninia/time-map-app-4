@@ -26,6 +26,7 @@ import {
 } from '../domain/editing/apply-affiliation-proposal';
 import type { Feature } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';
+import { effectiveParentId } from '../domain/hierarchy/effective-parent';
 import { checkConsistency } from '../domain/persistence/consistency';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { manifestToProject, type DomainProject } from '../domain/persistence/serialize';
@@ -113,11 +114,23 @@ describe.skipIf(!existsSync(realPath))('実データ — 王国を終わらせ�
     const ended = built.command.execute(moved).state;
 
     // 1700 年の親はハルナ君主国のまま。1600 年は最上位。王国は 1700 年にも居ない（再び現れない）。
-    expect(at(ended, 1700).features.find((f) => f.id === sea!.id)?.parentId).toBe(harna!.id);
-    expect(at(ended, 1600).features.find((f) => f.id === sea!.id)?.parentId).toBeUndefined();
+    // 復活裁定 5 のとおり、王国が居ない年の記録の parentId は王国を指したまま残り、実効の所属が
+    // 無しになる。所属は実効の所属（effectiveParentId）で見る。
+    const seaAt = (year: number) => {
+      const features = at(ended, year).features;
+      const seaFeature = features.find((f) => f.id === sea!.id);
+      return seaFeature === undefined
+        ? undefined
+        : effectiveParentId(seaFeature, new Set(features.map((f) => f.id)));
+    };
+    expect(seaAt(1700)).toBe(harna!.id);
+    expect(seaAt(1600)).toBeUndefined();
     expect(at(ended, 1600).features.some((f) => f.id === king!.id)).toBe(false);
     expect(at(ended, 1700).features.some((f) => f.id === king!.id)).toBe(false);
-    expect(at(ended, 3000).features.some((f) => f.parentId === king!.id)).toBe(false);
+    const at3000 = at(ended, 3000).features;
+    const present3000 = new Set(at3000.map((f) => f.id));
+    expect(present3000.has(king!.id)).toBe(false);
+    expect(at3000.some((f) => effectiveParentId(f, present3000) === king!.id)).toBe(false);
     // 王国の子だった州は 1700 年にも最上位で居る（道連れにならない）。
     expect(at(ended, 1700).features.filter((f) => at(moved, 1700).features.some((g) => g.id === f.id && g.parentId === king!.id)).length).toBeGreaterThanOrEqual(13);
     // 読み込みの検査も保存前の検査も何も言わない（開き直しで修復を聞かれない）。

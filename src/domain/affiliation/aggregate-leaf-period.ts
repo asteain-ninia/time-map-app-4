@@ -9,7 +9,7 @@
 // 存続期間の編集（`interval-edit.ts` の `editFeatureInterval`）と、読み込みの修復の「末端地物にする」（B151。
 // B74-3 で `persistence/repair.ts` から呼ぶ）が通す 1 本（開発ガイド §5.44）。形の作り方を 2 つに分けない。
 //
-// 形の作り方（実装計画 `docs/ui-redesign/案/実装計画-2026-12-10-B58-B74.md` §5.2）:
+// 形の作り方:
 //   1. 写す年に存在する地物と頂点の表を作る。
 //   2. 下位領域の和を取る（`resolveFeatureArea`）。和は 1 つの連続の枠に揃え（`alignMultiPolygon`。§5.107・5.108）、
 //      集合演算が消した下位領域の角を辺へ戻し、経度 180 度以上の辺を刻む（`geo/long-edge.ts`）。

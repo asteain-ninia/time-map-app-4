@@ -16,6 +16,7 @@ export const CONFLICT_STRINGS = {
    */
   pausedBanner:
     '末端地物どうしの重なりが見つかったため、編集の確定を一時停止しています。各重なりで残す地物を選んでから適用してください。',
+  repairBanner: '読み込む記録の重なり分を差し引きます。表示された期間ごとに残す地物を選んでから適用してください。',
   /** List section heading. */
   listHeading: '重なりの一覧',
   /** Column header: in-story time. */
@@ -73,7 +74,9 @@ export const POLICY_STRINGS = {
   /** Radio/label prefix for the priority (kept-whole) feature. */
   priorityPrefix: '優先',
   /** Description of what happens to the non-priority feature. */
-  adjustNote: 'もう一方は重なり分が差し引かれます。',
+  adjustNote: 'もう一方は重なり分が差し引かれます。全て重なっている年は、その年から存在しなくなります。',
+  /** 修復のとき（B91）: 形が残らない差し引きは断るので、存在しなくなる年は作らない。 */
+  adjustNoteRepair: 'もう一方は重なり分が差し引かれます。差し引くと形が残らない場合は、残す地物を選び直してください。',
 } as const;
 
 /** Minimap preview labels and region descriptions (FR-63 描き分け). */
@@ -141,25 +144,16 @@ export const GUIDE_STRINGS = {
 
 /** 適用が断られたときの、理由を言い分ける文（言い分けない理由は確定の手続きの文のまま出す）。 */
 export const REJECTION_TEXT = {
-  /** 残す側を選ぶと、もう一方の形が作れない（多くは、全部覆われて何も残らない。B130）。 */
-  untrimmable: (kept: string, trimmed: string): string =>
-    `${kept}を残すと${trimmed}の形が残らないため、確定できません。${trimmed}を残す側に選ぶか、キャンセルして形を直してください。`,
+  /**
+   * 残す側を選ぶと、もう一方の形が作れない（多くは、全部覆われて何も残らない。B130）。
+   * 重なりが 1 行だけなら「ほかの行」は無いので、削る側を残す選び直しを言う。
+   * 2 行以上なら、名指しの行だけ選び直して進める場合と、ほかの行の選び直しが要る場合がある。
+   */
+  untrimmable: (kept: string, trimmed: string, rowCount = 1): string =>
+    rowCount <= 1
+      ? `${kept}を残す選び方では、${trimmed}を削った形を安全に作れませんでした。${trimmed}を残す側に選ぶか、キャンセルして形を直してください。`
+      : `${kept}を残す選び方では、${trimmed}を削った形を安全に作れませんでした。ほかの行の選択も影響する場合があります。選び直すか、キャンセルして形を直してください。`,
 } as const;
-
-/**
- * Map a U13 rejection message to the user-facing banner. The orchestrator
- * already supplies a Japanese `message`; the UI shows it verbatim and, for an
- * internal-inconsistency rejection, ensures the「開発者へ報告してください」hint is
- * present (FR-115 / FR-117). The hint is appended only when the message does not
- * already carry it, so we never duplicate it (the U13 internal message includes
- * it already).
- */
-export const REPORT_HINT = 'お手数ですが開発者へ報告してください。';
-
-/** Ensure a developer-report hint is present exactly once on an internal-error message. */
-export function withReportHint(message: string): string {
-  return message.includes('開発者へ報告') ? message : `${message}\n${REPORT_HINT}`;
-}
 
 /** 画面に出す言葉（教訓 5.19: 文言は定数を経由する）。 */
 export const PARTICIPANT_NAME_STRINGS = {

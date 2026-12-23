@@ -15,6 +15,12 @@ import {
 
 /** Dialog chrome: title, tab labels, action buttons. */
 export const SETTINGS_STRINGS = {
+  propertyConsentBody: '設定を保存すると、右の欄に入力中の内容が失われます。',
+  propertyConsentKeep: '設定に戻る',
+  finishPropertyConfirmationBeforePaletteSave: '先に右の欄の確認に答えるか、配色の変更を取りやめてから設定を保存してください。',
+  propertyConsentDiscard: '入力中の内容を捨てて設定を保存',
+  finishBackupConfirmationBeforeSave: '先にバックアップの確認に答えてから、もう一度設定を保存してください。',
+
   /** Dialog title. */
   title: '設定',
   /** Tab label for project-specific settings (FR-109). */

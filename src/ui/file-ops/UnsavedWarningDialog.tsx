@@ -16,7 +16,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { DraggablePanel } from '../shell/DraggablePanel';
 import { useModalKeydown } from '../a11y/index';
-import { UNSAVED_CHOICE, type ReplacementPrompt, type UnsavedChoice } from './unsaved-guard';
+import { GUARD_PURPOSE, UNSAVED_CHOICE, type ReplacementPrompt, type UnsavedChoice } from './unsaved-guard';
 import { UNSAVED_STRINGS } from './strings';
 
 export interface UnsavedWarningDialogProps {
@@ -45,18 +45,11 @@ const INITIAL_POSITION = { x: 360, y: 220 } as const;
 export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Element {
   const { onChoose, zIndex, savePath = null, replacement } = props;
   const canSave = replacement?.dirty !== false;
-  let title: string = UNSAVED_STRINGS.title;
-  let body: string = UNSAVED_STRINGS.body;
-  if (replacement?.property) {
-    title = replacement.drawing
-      ? (canSave ? UNSAVED_STRINGS.propertyDrawingAndCommittedTitle : UNSAVED_STRINGS.propertyAndDrawingTitle)
-      : (canSave ? UNSAVED_STRINGS.propertyAndCommittedTitle : UNSAVED_STRINGS.propertyTitle);
-    const dropped = replacement.drawing ? UNSAVED_STRINGS.propertyAndDrawingBody : UNSAVED_STRINGS.propertyBody;
-    body = (canSave ? UNSAVED_STRINGS.saveCommittedOnly : '') + dropped;
-  } else if (replacement?.drawing) {
-    title = canSave ? UNSAVED_STRINGS.bothTitle : UNSAVED_STRINGS.drawingTitle;
-    body = canSave ? UNSAVED_STRINGS.bothBody : UNSAVED_STRINGS.drawingBody;
-  }
+  const hasDraft =
+    replacement !== undefined && (replacement.drawing || replacement.property || replacement.ledger);
+  const quit = replacement?.purpose === GUARD_PURPOSE.Quit;
+  const title = hasDraft ? UNSAVED_STRINGS.replacementTitle(replacement) : UNSAVED_STRINGS.title;
+  const body = hasDraft ? UNSAVED_STRINGS.replacementBody(replacement, quit) : UNSAVED_STRINGS.body;
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   // Esc resolves キャンセル (the safe default: keep state, protect unsaved data) and
@@ -83,7 +76,10 @@ export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Elem
         id="unsaved-warning"
         title={title}
         initialPosition={INITIAL_POSITION}
-        zIndex={zIndex ?? 1000}
+        // 重なりの画面（conflict.css の 1000）より上に出す。同じ 1000 では後に
+        // 描かれる重なりの画面が当たり判定を受け、終了の確認が押せなかった。
+        // 背景地図の縦横比の確認（1100）よりも上（終了・入れ替えが最優先）。
+        zIndex={zIndex ?? 1200}
         onClose={() => onChoose(UNSAVED_CHOICE.Cancel)}
       >
         <div className="unsaved-dialog" data-testid="unsaved-dialog">
@@ -103,7 +99,7 @@ export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Elem
               data-testid="unsaved-save"
               onClick={() => onChoose(UNSAVED_CHOICE.Save)}
             >
-              {UNSAVED_STRINGS.save}
+              {quit ? UNSAVED_STRINGS.saveQuit : UNSAVED_STRINGS.save}
             </button>}
             <button
               type="button"
@@ -111,7 +107,11 @@ export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Elem
               data-testid="unsaved-discard"
               onClick={() => onChoose(UNSAVED_CHOICE.Discard)}
             >
-              {canSave ? UNSAVED_STRINGS.discard : replacement?.property ? UNSAVED_STRINGS.discardDrafts : UNSAVED_STRINGS.drawingDiscard}
+              {canSave
+                ? quit ? UNSAVED_STRINGS.discardQuit : UNSAVED_STRINGS.discard
+                : replacement?.property || replacement?.ledger
+                  ? quit ? UNSAVED_STRINGS.discardDraftsQuit : UNSAVED_STRINGS.discardDrafts
+                  : quit ? UNSAVED_STRINGS.drawingDiscardQuit : UNSAVED_STRINGS.drawingDiscard}
             </button>
             <button
               type="button"

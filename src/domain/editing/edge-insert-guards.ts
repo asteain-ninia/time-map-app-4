@@ -3,15 +3,18 @@
 //     （`validateRingHierarchy`。読み込みの検査と同じ 1 本）に新しく違反させたか。入れると領土リングを壊す頂点は
 //     入れずに T 字のまま残す。重なりの競合解決の削り（`ui/consistency-resolution.ts` の `shareTrimmedCorners`）と、
 //     直轄領の交点を下位領域の辺へ入れる処理（`promotion/direct-domain-crossings.ts`）が通る 1 本（開発ガイド §5.44）。
-//   - `vertexMovesFrom`: 頂点がその年より後に別の座標を持つか。2 か所で使う。
+//   - `vertexMovesFrom`: 頂点がその年かその年より後に別の座標を持つか。3 か所で使う。
 //     - 競合解決の削りが戻した、一直線上の頂点が後の年に滑るか（`ui/consistency-resolution.ts` の
 //       `restoredMidEdgeMovingLater`。B310）。
 //     - 辺へ入れる処理 `insertVertexIntoAreaEdge` が、形を変えない頂点の部品に断られて押した年に錨を立てる今までの書き方に
 //       戻るとき（前の年に新しい重なりか T 字ができる形）。今までの書き方は入れた座標を後ろの錨へ引き継ぐので、後の年に
 //       動く頂点は入れない。部品が入れるときは、部品が同じ id を別の座標で持つ錨と年が重なる錨を錨ごとに外す（B368）。
+//     - 辺に足した頂点を配る処理 `applyEdgeInsertToHistories` で、吸着先の頂点が後の年に動くときだけ、端の動いていない
+//       後の錨へ直接写し、端の動いた後の錨は部品に任せる形に分ける（`shared-edge-insert.ts`）。
 
-import { resolveAt } from '../anchor-series';
-import { quantizedEqual } from '../geometry/index';
+import { resolveAt, type AnchorEntry } from '../anchor-series';
+import type { AnchorSnapshot } from '../anchor';
+import { samePointAcrossSeam } from '../geo/seam';
 import { FEATURE_KIND } from '../feature';
 import type { FeatureHistory } from '../persistence/serialize';
 import { validateRingHierarchy } from '../ring-hierarchy';
@@ -35,35 +38,91 @@ export function breaksRingHierarchy(
     const prev = before[i];
     if (prev === now || prev === undefined) continue;
     for (const entry of now.series.entries) {
-      const snap = entry.anchor.snapshot;
-      const was = resolveAt(prev.series, entry.start, calendar);
-      const prevSnap = was.kind === 'present' ? was.entry.anchor.snapshot : undefined;
-      if (prevSnap === snap) continue;
-      for (const f of snap.features) {
-        if (f.kind !== FEATURE_KIND.Leaf) continue;
-        const oldF = prevSnap?.features.find((x) => x.id === f.id);
-        if (oldF === f) continue;
-        if (validateRingHierarchy(f.shape, snap.vertices).valid) continue;
-        const wasValid =
-          oldF === undefined ||
-          oldF.kind !== FEATURE_KIND.Leaf ||
-          prevSnap === undefined ||
-          validateRingHierarchy(oldF.shape, prevSnap.vertices).valid;
-        if (wasValid) return true;
-      }
+      if (entryBreaksRingHierarchy(prev, entry, calendar)) return true;
     }
   }
   return false;
 }
 
 /**
- * 頂点 `vertex` の id が、`time` に効いている錨か後の錨のどこかで、`vertex` と違う座標を持つか。純粋。
+ * 書き換えで新しく領土リングに違反した錨の、書き換える前の錨の集合（B383）。
+ * 系列の並びと錨の並びが書き換え前後で同じであること（形を変えない頂点の部品は
+ * 錨を挿さず系列ごとに写す）。壊れる錨だけを外して書き直すために使う。純粋。
+ */
+export function ringHierarchyBreakingEntries(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  calendar: Calendar,
+): ReadonlySet<AnchorEntry> {
+  const out = new Set<AnchorEntry>();
+  for (let i = 0; i < after.length; i += 1) {
+    const now = after[i]!;
+    const prev = before[i];
+    if (prev === now || prev === undefined) continue;
+    now.series.entries.forEach((entry, e) => {
+      const old = prev.series.entries[e];
+      if (old !== undefined && entry !== old && entryBreaksRingHierarchy(prev, entry, calendar)) {
+        out.add(old);
+      }
+    });
+  }
+  return out;
+}
+
+/**
+ * 写し1枚の書き換えで、面情報の領土リングが新しく違反するようになったか（B383）。
+ * もともと違反していた面情報は数えない。純粋。
+ */
+export function snapshotBreaksRingHierarchy(
+  before: AnchorSnapshot,
+  after: AnchorSnapshot,
+): boolean {
+  if (before === after) return false;
+  for (const f of after.features) {
+    if (f.kind !== FEATURE_KIND.Leaf) continue;
+    const oldF = before.features.find((x) => x.id === f.id);
+    if (oldF === f) continue;
+    if (validateRingHierarchy(f.shape, after.vertices).valid) continue;
+    const wasValid =
+      oldF === undefined ||
+      oldF.kind !== FEATURE_KIND.Leaf ||
+      validateRingHierarchy(oldF.shape, before.vertices).valid;
+    if (wasValid) return true;
+  }
+  return false;
+}
+
+function entryBreaksRingHierarchy(
+  prev: FeatureHistory,
+  entry: AnchorEntry,
+  calendar: Calendar,
+): boolean {
+  const snap = entry.anchor.snapshot;
+  const was = resolveAt(prev.series, entry.start, calendar);
+  const prevSnap = was.kind === 'present' ? was.entry.anchor.snapshot : undefined;
+  if (prevSnap === snap) return false;
+  if (prevSnap === undefined) {
+    // 前の形が無い錨は、書き換えた面情報が違反していれば新しく違反したものとして数える
+    // （従来の breaksRingHierarchy の読み方）。
+    return snap.features.some(
+      (f) => f.kind === FEATURE_KIND.Leaf && !validateRingHierarchy(f.shape, snap.vertices).valid,
+    );
+  }
+  return snapshotBreaksRingHierarchy(prevSnap, snap);
+}
+
+/**
+ * 頂点 `vertex` の id が、`time` に効いている錨か、`time` より後に始まる錨のどこかで、`vertex` と違う座標を持つか。純粋。
  *
- * 問うのは「同じ点か」ではなく「入れると、同じ年に同じ id の体の記録が割れるか」なので、比べはデータ整合性チェックの
- * 食い違いの検出と同じ `quantizedEqual` にする（開発ガイド §5.107）。入れる処理は体を持たない錨に `vertex` の体を
- * そのまま足し、体を既に持つ錨は書き換えない。後の錨が同じ点を別の表記（経度 180 と -180）で持つ頂点を
- * `samePointAcrossSeam` で「動かない」と読んで入れると、相手の面の系列には今の表記が入り、後の錨には別の表記が
- * 残って、検出が食い違いを言う（`edge-insert-guards.test.ts`）。末尾の桁だけの違いは検出も同じ座標と読むので入れる。
+ * 系列ごとに見るのは、その年に効いている錨（`resolveAt`）と、その年より後に始まる錨だけである（B357）。
+ * 前に始まって後の錨に取って代わられた錨は、終わりの年が書かれていなくてもその年には効いていないので、その体は
+ * 読まない。過去に動かして今の座標で止まっている頂点を「後の年に動く」と読むと、入れる処理の今までの書き方への
+ * 戻りが止まり、削りが戻した頂点の輪の検査も要らない年まで回る。
+ *
+ * 比べは「同じ点か」（`samePointAcrossSeam`。開発ガイド §5.107）。後の錨が同じ点を別の表記（経度 180 と -180）で
+ * 持つだけなら「動かない」と答える。入れる処理は、体を持たない錨に今の表記の体を足す前に、同じ点の体の表記を
+ * 全部揃える（`shape-neutral-vertex.ts` の `alignVertexNotation`）ので、同じ年に同じ id の体の表記は割れない
+ * （B357。`edge-insert-guards.test.ts`）。末尾の桁だけの違いも同じ点と読む。
  */
 export function vertexMovesFrom(
   histories: readonly FeatureHistory[],
@@ -72,10 +131,12 @@ export function vertexMovesFrom(
   calendar: Calendar,
 ): boolean {
   for (const history of histories) {
+    const effective = resolveAt(history.series, time, calendar);
     for (const entry of history.series.entries) {
-      if (entry.end !== null && compare(entry.end, time, calendar) <= 0) continue;
+      const isEffective = effective.kind === 'present' && effective.entry === entry;
+      if (!isEffective && compare(entry.start, time, calendar) <= 0) continue;
       const body = getVertex(entry.anchor.snapshot.vertices, vertex.id);
-      if (body !== undefined && !quantizedEqual(body.coordinate, vertex.coordinate)) return true;
+      if (body !== undefined && !samePointAcrossSeam(body.coordinate, vertex.coordinate)) return true;
     }
   }
   return false;

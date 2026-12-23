@@ -34,21 +34,22 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import {
   featureDisplayName,
+  isDirectDomainLeaf,
+  visibleFeatureName,
   FEATURE_KIND,
   pruneVertexStore,
-  type Feature,
   type LeafFeature,
 } from '../feature';
-import type { AnchorId, FeatureId } from '../ids';
+import { idToString, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { directDomainToReuse, splitHistoryAt, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
-import { featureRecordAtIn } from '../editing/containing-history';
+import { featureDisplayNameIn, featureRecordAtIn } from '../editing/containing-history';
 import { promoteFeature } from '../promotion/promote';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import { canonicalFeature } from './absorb-repeated-anchors';
+import { anchorRecordKey } from './absorb-repeated-anchors';
 import {
   boundariesOf,
   changedHistories,
@@ -132,6 +133,75 @@ function leafWithChildrenIntervals(
   return out;
 }
 
+/**
+ * 候補の上位領域ごとに、**それを指す記録が直轄領だけで、直轄領が 2 つ以上居る区間**（B379）。
+ * 作り替えの使い回し候補が編集後の記録で外れると、既存の直轄領を普通の子として数え、新しい直轄領を
+ * 採番して「直轄領だけを束ねる集約地物」を作ってしまう。直轄領は上位領域ごとに 1 つに保つ裁定
+ * （2026-11-03）があるので、2 つ以上居る年をこの編集で新しく作る形は断る。直轄領 1 つだけを
+ * 束ねる集約地物を上位領域側の入口で作る形を許すかどうかは所有者の判断待ち（現状.md B252 の
+ * 残り）なので、ここでは数えない。
+ */
+function twoDirectDomainsOnlyIntervals(
+  histories: readonly FeatureHistory[],
+  candidates: ReadonlySet<FeatureId>,
+  calendar: Calendar,
+): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
+  const directOf = new Map<FeatureId, { readonly id: FeatureId; readonly iv: TimeInterval }[]>();
+  const otherOf = new Map<FeatureId, TimeInterval[]>();
+  for (const h of histories) {
+    const entries = h.series.entries;
+    entries.forEach((entry, i) => {
+      const end = effectiveEnd(entries, i, calendar);
+      if (end !== null && compare(entry.start, end, calendar) >= 0) return;
+      const iv: TimeInterval = { start: entry.start, end };
+      for (const f of entry.anchor.snapshot.features) {
+        if (f.parentId === undefined || f.parentId === f.id || !candidates.has(f.parentId)) continue;
+        if (isDirectDomainLeaf(f)) {
+          const list = directOf.get(f.parentId);
+          if (list === undefined) directOf.set(f.parentId, [{ id: f.id, iv }]);
+          else list.push({ id: f.id, iv });
+        } else {
+          const list = otherOf.get(f.parentId);
+          if (list === undefined) otherOf.set(f.parentId, [iv]);
+          else list.push(iv);
+        }
+      }
+    });
+  }
+  const out = new Map<FeatureId, readonly TimeInterval[]>();
+  for (const [id, direct] of directOf) {
+    // 区間の端で区切った小さい区間ごとに、居る直轄領の id の数を数える。
+    const boundaries: TimePoint[] = [];
+    for (const { iv } of direct) {
+      boundaries.push(iv.start);
+      if (iv.end !== null) boundaries.push(iv.end);
+    }
+    boundaries.sort((a, b) => compare(a, b, calendar));
+    const twoOrMore: TimeInterval[] = [];
+    for (let i = 0; i < boundaries.length; i += 1) {
+      const start = boundaries[i]!;
+      if (i > 0 && compare(boundaries[i - 1]!, start, calendar) === 0) continue;
+      const present = new Set<FeatureId>();
+      for (const { id: ddId, iv } of direct) {
+        if (compare(iv.start, start, calendar) <= 0 && (iv.end === null || compare(start, iv.end, calendar) < 0)) {
+          present.add(ddId);
+        }
+      }
+      if (present.size >= 2) {
+        const next = boundaries.find((b, j) => j > i && compare(start, b, calendar) < 0);
+        twoOrMore.push({ start, end: next ?? null });
+      }
+    }
+    const only = subtractIntervals(
+      mergeIntervals(twoOrMore, calendar),
+      mergeIntervals(otherOf.get(id) ?? [], calendar),
+      calendar,
+    );
+    if (only.length > 0) out.set(id, only);
+  }
+  return out;
+}
+
 /** 編集の前（`before`）に無く、`now` の記録にある「下位領域を持つ末端地物」の区間（上位領域ごと）。 */
 function newlyLeafWithChildren(
   before: ReadonlyMap<FeatureId, readonly TimeInterval[]>,
@@ -186,15 +256,12 @@ function promoteParentWithin(
   return syncAggregateChildIds(next, [parentId], calendar);
 }
 
-/** 地物の中身を比べる文字列（下位領域の一覧は並びに依らない。欄の並びにも依らない）。 */
-function contentKey(feature: Feature): string {
-  return JSON.stringify(canonicalFeature(feature));
-}
-
 /**
  * 上位領域 `parentId` の歴史の錨のうち、この編集で開始年が動いたもの（`before` と同じ id で始まりが違う）が、作り替えで
  * アプリが割った直前の歴史の錨（作り替えの前の記録 `after` に無い id）と途切れずに続き、中身が同じなら、その開始年。
- * 無ければ undefined。
+ * 無ければ undefined。ただし、動かした先の年に前からあった別の歴史の錨と中身の違う置き換えなら、記録は変わるので
+ * 数えない（B411。置き換えかどうかは `before` から自分で見る。確認を出すかどうかは画面の側の決まりで、ここへは
+ * 渡さない。中身が同じ置き換えは記録が変わらないので、従来どおり数える）。
  */
 function movedAnchorDuplicatingSplit(
   before: readonly FeatureHistory[],
@@ -202,27 +269,29 @@ function movedAnchorDuplicatingSplit(
   settled: readonly FeatureHistory[],
   parentId: FeatureId,
   calendar: Calendar,
-  approvedReplacementSource?: AnchorId,
 ): TimePoint | undefined {
   const own = settled.find((h) => h.featureId === parentId);
   if (own === undefined) return undefined;
-  const startBefore = new Map(
-    (before.find((h) => h.featureId === parentId)?.series.entries ?? []).map((e) => [e.anchor.id, e.start]),
-  );
+  const entriesBefore = before.find((h) => h.featureId === parentId)?.series.entries ?? [];
+  const byIdBefore = new Map(entriesBefore.map((e) => [e.anchor.id, e]));
   const idsBeforeSettle = new Set((after.find((h) => h.featureId === parentId)?.series.entries ?? []).map((e) => e.anchor.id));
   const entries = own.series.entries;
   for (let i = 1; i < entries.length; i += 1) {
     const entry = entries[i]!;
     const prev = entries[i - 1]!;
-    if (entry.anchor.id === approvedReplacementSource) continue;
-    const was = startBefore.get(entry.anchor.id);
-    if (was === undefined || compare(was, entry.start, calendar) === 0) continue;
+    const was = byIdBefore.get(entry.anchor.id);
+    if (was === undefined || compare(was.start, entry.start, calendar) === 0) continue;
+    // 動かした先の年に前からあった別の錨がこの編集で消え、中身が動かした錨と違うなら、置き換えで記録が変わる。
+    const replaced = entriesBefore.find((e) =>
+      e.anchor.id !== entry.anchor.id && compare(e.start, entry.start, calendar) === 0 &&
+      !idsBeforeSettle.has(e.anchor.id));
+    if (replaced !== undefined && anchorRecordKey(replaced) !== anchorRecordKey(was)) continue;
     if (idsBeforeSettle.has(prev.anchor.id)) continue;
     const prevEnd = effectiveEnd(entries, i - 1, calendar);
     if (prevEnd === null || compare(prevEnd, entry.start, calendar) !== 0) continue;
     const a = prev.anchor.snapshot.features.find((f) => f.id === parentId);
     const b = entry.anchor.snapshot.features.find((f) => f.id === parentId);
-    if (a !== undefined && b !== undefined && contentKey(a) === contentKey(b)) return entry.start;
+    if (a !== undefined && b !== undefined && anchorRecordKey(prev) === anchorRecordKey(entry)) return entry.start;
   }
   return undefined;
 }
@@ -237,7 +306,6 @@ export function settleLeafParentsAfterIntervalEdit(
   after: readonly FeatureHistory[],
   calendar: Calendar,
   avoidIds?: ReadonlySet<string>,
-  approvedReplacement?: { readonly featureId: FeatureId; readonly anchorId: AnchorId },
 ): LeafParentSettleResult {
   const changed = changedHistories(before, after);
   if (changed.length === 0) return { ok: true, histories: after };
@@ -282,12 +350,33 @@ export function settleLeafParentsAfterIntervalEdit(
   // 動かした歴史の錨が、作り替えのためにアプリが割った直前の歴史の錨と同じ中身になるなら断る（記録は変わらず、歴史の錨が
   // 1 本増えるだけ。原則 1。進め役の答え 2026-12-11）。
   for (const parentId of fresh.keys()) {
-    const at = movedAnchorDuplicatingSplit(before, after, histories, parentId, calendar,
-      approvedReplacement?.featureId === parentId ? approvedReplacement.anchorId : undefined);
+    const at = movedAnchorDuplicatingSplit(before, after, histories, parentId, calendar);
     if (at !== undefined) return { ok: false, reason: { code: 'startChangesNothing', at } };
   }
 
-  // 作り替えても残る（上位領域を指すのが直轄領だけ）なら断る。
+  // この編集で新しくできた「下位領域を持つ末端地物」の区間（`fresh`）で、作り替えの後に
+  // 直轄領だけが 2 つ以上居る年ができていれば断る（B379。直轄領を 1 つに保つ裁定）。
+  // 直轄領 1 つだけを束ねる集約地物になる形は、入口によって断ったり作ったりする現行の扱いの
+  // まま（所有者の判断待ち。現状.md B252 の残り）。
+  const twoDirectOnly = twoDirectDomainsOnlyIntervals(histories, candidates, calendar);
+  for (const [parentId, within] of fresh) {
+    const bad = intersectIntervals(within, twoDirectOnly.get(parentId) ?? [], calendar);
+    if (bad.length === 0) continue;
+    const at = bad[0]!.start;
+    const record = featureRecordAtIn(histories, parentId, at, calendar);
+    return {
+      ok: false,
+      reason: {
+        code: 'parentLeafWithChildren',
+        at,
+        parentId,
+        parentName:
+          (record === undefined ? null : visibleFeatureName(record)) ??
+          featureDisplayNameIn(histories, parentId, at, calendar) ??
+          idToString(parentId),
+      },
+    };
+  }
   const left = newlyLeafWithChildren(was, histories, candidates, calendar);
   for (const [parentId, intervals] of left) {
     const at = intervals[0]!.start;
@@ -298,7 +387,11 @@ export function settleLeafParentsAfterIntervalEdit(
         code: 'parentLeafWithChildren',
         at,
         parentId,
-        parentName: record === undefined ? String(parentId) : featureDisplayName(record),
+        // その年に居て名前が無ければ id、居なければ名前は記録から引く（B432・仮決定 74）。
+        parentName:
+          (record === undefined ? null : visibleFeatureName(record)) ??
+          featureDisplayNameIn(histories, parentId, at, calendar) ??
+          idToString(parentId),
       },
     };
   }

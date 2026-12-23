@@ -25,14 +25,18 @@
 // `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint, type ResolveRecordedFeatures, type ResolveAnchorTime, type ResolveFeatures, type ResolveVertexStore } from '../shell/tool-ports';
+import {
+  useReportDrawing,
+} from '../shell/useToolReports';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { Feature } from '../../domain/feature';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
-import type { FeatureId } from '../../domain/ids';
+import { stringTupleKey, type FeatureId } from '../../domain/ids';
 import type { AffiliationSnapshot } from '../../domain/editing/apply-affiliation-proposal';
 
 import { absentAggregates } from '../../domain/hierarchy/existence';
@@ -43,7 +47,7 @@ import {
   isLegalNewParent,
   type ParentDecision,
 } from '../../domain/affiliation/index';
-import type { CarryDestination } from '../../domain/affiliation/parent-carry';
+import type { CarryAcrossAbsence, CarryDestination } from '../../domain/affiliation/parent-carry';
 
 import { buildReparentHighlight } from '../../render/reaffiliation-batch';
 import type { DrawPrimitive } from '../../render/map-renderer';
@@ -51,12 +55,12 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';
 import type { OptionBarStore } from '../shell/option-bar';
-import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
+import { useToolBarChrome, useToolBarTarget } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { useLiveRevision } from '../shell/useLiveRevision';
 import { TOOL_ID } from '../shell/tools';
-import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
+import { useToolKeydown } from '../shell/useToolKeydown';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
 import { formatTimePoint } from '../timeline/time-display';
 
@@ -67,27 +71,12 @@ import {
   REPARENT_FLOW,
   REPARENT_TARGET_SOURCE,
   useReparentTool,
-  type ResolveRecordedFeatures,
-  type ResolveAnchorTime,
-  type ResolveFeatures,
   type ResolveReservedIds,
-  type ResolveVertexStore,
+  type ReparentTargetSource,
   type StartAffiliationProcess,
 } from './useReparentTool';
 
 // --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
-
-/** Pointer client-coords → world (U17, same renderer inverse the click path uses). */
-export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinate;
-
-/**
- * Feature id under a world point (host LEAF hit-test). null = miss. HB3-16: this resolves
- * an INDIVIDUAL leaf via `leafAtPoint` (not the drawn aggregate) so a child inside an
- * aggregate is pickable, AND so two siblings of the SAME aggregate resolve to DISTINCT ids
- * — the root of HB3-15(b)「後から選択が消える」 (both siblings used to resolve to the one
- * parent aggregate id, so the second pick toggled the first back off).
- */
-export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
 
 /**
  * 選んだ地物の、確定の年の形（ホストの `featureShapesAt`）。集約地物は自分の形を持たないので、その下の末端地物それぞれの
@@ -156,11 +145,19 @@ export interface ReparentToolControllerProps<S> {
   readonly optionBar?: OptionBarStore | undefined;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection to the target. */
   readonly onCommitted?:
-    | ((result: ProcessResult<S>, snapshot: AffiliationSnapshot) => void)
+    | ((
+        result: ProcessResult<S>,
+        snapshot: AffiliationSnapshot,
+        source: ReparentTargetSource,
+      ) => void)
     | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<AffiliationSnapshot>) => void)
+    | ((
+        result: ProcessResult<S>,
+        proposal: EditProposal<AffiliationSnapshot>,
+        source: ReparentTargetSource,
+      ) => void)
     | undefined;
   /**
    * Report whether a reparent session is in progress (bughunt-review). The host raises
@@ -200,7 +197,7 @@ export interface ReparentToolControllerProps<S> {
    * ように、値ではなく回数で駆動する。null なら何もしない。
    */
   readonly openOptionsRequest?:
-    | { readonly nonce: number; readonly choice: ReparentChoice }
+    | { readonly nonce: number; readonly choice: ReparentChoice; readonly featureId: FeatureId }
     | null
     | undefined;
   /**
@@ -215,6 +212,15 @@ export interface ReparentToolControllerProps<S> {
    * 作って渡す（板は根を持たない）。`features` は確定と同じ、その年の地物（板が渡す）。
    */
   readonly carryNotice?:
+    | ((
+        destination: CarryDestination,
+        targetIds: readonly FeatureId[],
+        features: readonly Feature[],
+        carryAcrossAbsence?: CarryAcrossAbsence,
+      ) => readonly string[])
+    | undefined;
+  /** 形だけ無い期間を越える所の知らせ（B389。ホストが根から作って渡す）。 */
+  readonly absenceCrossingNotice?:
     | ((
         destination: CarryDestination,
         targetIds: readonly FeatureId[],
@@ -236,11 +242,9 @@ export interface ReparentToolControllerProps<S> {
   readonly reusedDirectDomainName?:
     | ((ownerId: FeatureId, targetIds: readonly FeatureId[]) => string | undefined)
     | undefined;
+  /** その年の候補に居ない地物の名前を記録から引く（B432。ホストが根から作って渡す）。 */
+  readonly recordedNameOf?: ((featureId: FeatureId) => string | undefined) | undefined;
 }
-
-const NOOP_COMMITTED = (): void => {
-  /* host did not bind a commit handler; nothing to swap */
-};
 
 export function ReparentToolController<S>(
   props: ReparentToolControllerProps<S>,
@@ -251,7 +255,24 @@ export function ReparentToolController<S>(
   const resolveRecordedFeatures = props.resolveRecordedFeatures;
   const resolveReservedIds = props.resolveReservedIds;
   const mapCameraInput = props.mapCameraInput ?? NOOP_MAP_CAMERA_INPUT;
-  const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
+  // 右の欄から入っているあいだに見た印の組み合わせ。対象を離した（Escape・
+  // ［選択を外す］）あと、出所が右欄でなくなったことをきっかけに同じ印を
+  // 対象へ引き継ぎ直すと、対象が印の地物へ黙って替わる。印の組み合わせが
+  // 変わるか、道具を構え直すまでは引き継がない。
+  const markedKeySeenFromPropertyRef = useRef<string | null>(null);
+  const hostOnCommitted = props.onCommitted;
+  const onCommitted = useCallback(
+    (result: ProcessResult<S>, snapshot: AffiliationSnapshot, source: ReparentTargetSource) => {
+      // 右の欄からの確定が通ったら、見た印の組み合わせは忘れる。確定で
+      // 選び直しへ戻るので、残っている印がそのまま次の対象になる
+      // （Escape で対象を離したときとは違い、ここは作業の節目である）。
+      if (source === REPARENT_TARGET_SOURCE.Property) {
+        markedKeySeenFromPropertyRef.current = null;
+      }
+      (hostOnCommitted ?? NOOP_COMMITTED)(result, snapshot, source);
+    },
+    [hostOnCommitted],
+  );
   const resolveShapes = props.resolveShapes;
   const drawSink = props.drawSink ?? NO_REPARENT_DRAW_SINK;
 
@@ -321,36 +342,22 @@ export function ReparentToolController<S>(
   // derives shortcutsSuspended = modalOpen || toolDrawing (単一真実源 教訓 5.29); the
   // reparent flow is that single truth and we only mirror it up. Suspending across the
   // WHOLE non-Idle flow matches Add / Knife / Merge.
-  const onDrawingChange = props.onDrawingChange;
-  useEffect(() => {
-    if (onDrawingChange === undefined) return;
-    // **増分 5c: 「構えている」ではなく「下書きを持っている」を報せる**（設計書 §D.4 /
-    // 実装計画 §5 の 5c「確定後のふるまいを全道具で揃える」）。
-    //
-    // 旧版は `flow !== Idle` ―― **道具を構えた瞬間から**真になっていた。ホストはこれを
-    // 「鍵盤は道具のもの」と読んで大域の割り振りを降ろすので、**道具を選んだだけで
-    // Ctrl+Z・Delete が効かなくなり**、確定した直後（対象を離したあと）も道具を外すまで
-    // 戻らなかった（報告 04 §3.5 の「所属変更の確定直後の Ctrl+Z が無反応」）。
-    //
-    // 追加の道具は増分 3 の手直し D3 で既に「待機中は止めない」へ直っている。ここは
-    // 手順のある道具に同じ形を入れる ―― **対象を掴んでいるあいだだけ**道具のもの。
-    //
-    // **印から来た対象だけを持っているあいだは名乗らない**（増分 7 の手直し 2 回目 / 設計適合
-    // 指摘 1）。印は一覧のもので道具の下書きではない（司令塔の決定 (6): 道具の Escape で印を
-    // 消さない）。それなのに名乗っていたので、大域の Escape の階段は止められ、道具も Escape を
-    // 受けず（印から来た対象は離さない）、**2 回目からの Escape が誰にも受けられず黙って
-    // いた**（§D.4「連打すれば必ず素の状態へ戻る」に反する）。名乗らなければ大域の階段が
-    // 「選択を外す → 道具を降りる」を進める。新しい上位領域を地図で選びかけたら、それは
-    // 道具の下書きなので名乗る（Escape はその選びかけを外す）。
-    const holdsOwnDraft =
-      reparent.targetSource !== REPARENT_TARGET_SOURCE.Marked || reparent.newParentId !== null;
-    const active =
-      reparent.flow !== REPARENT_FLOW.Idle && reparent.targetId !== null && holdsOwnDraft;
-    onDrawingChange(active);
-    // On unmount clear the flag so a torn-down controller never leaves the global
-    // dispatcher suspended (教訓 5.2 全経路で破棄).
-    return () => onDrawingChange(false);
-  }, [reparent.flow, reparent.targetId, reparent.targetSource, reparent.newParentId, onDrawingChange]);
+  // 下書きを持っているときだけ名乗る（増分 5c。理由は useToolReports）。
+  //
+  // **印から来た対象だけを持っているあいだは名乗らない**（増分 7 の手直し 2 回目 / 設計適合
+  // 指摘 1）。印は一覧のもので道具の下書きではない（司令塔の決定 (6): 道具の Escape で印を
+  // 消さない）。それなのに名乗っていたので、大域の Escape の階段は止められ、道具も Escape を
+  // 受けず（印から来た対象は離さない）、**2 回目からの Escape が誰にも受けられず黙って
+  // いた**（§D.4「連打すれば必ず素の状態へ戻る」に反する）。名乗らなければ大域の階段が
+  // 「選択を外す → 道具を降りる」を進める。新しい上位領域を地図で選びかけたら、それは
+  // 道具の下書きなので名乗る（Escape はその選びかけを外す）。
+  const holdsOwnDraft =
+    reparent.targetSource !== REPARENT_TARGET_SOURCE.Marked || reparent.newParentId !== null;
+  useReportDrawing(
+    'effect',
+    props.onDrawingChange,
+    reparent.flow !== REPARENT_FLOW.Idle && reparent.targetId !== null && holdsOwnDraft,
+  );
 
   // --- 最上位化の確認（増分 5 の手直し B4 / バグ狩り B-1 / E4）------------------
   //
@@ -385,12 +392,26 @@ export function ReparentToolController<S>(
   // 印そのものは触らない（消すのは一覧の側）。印が 0 件になったら地図で掴む従来の
   // 手順へ戻る。
   const markedIds = props.markedFeatureIds;
-  const markedKey = markedIds === undefined ? '' : markedIds.join(',');
+  const markedKey = markedIds === undefined ? '' : stringTupleKey(markedIds);
   const setTargets = reparent.setTargets;
   const targetSourceNow = reparent.targetSource;
   useEffect(() => {
-    if (!isReparentActive) return;
+    if (!isReparentActive) {
+      markedKeySeenFromPropertyRef.current = null;
+      return;
+    }
+    // 右の欄から 1 件だけを対象にしている間は、印を対象へ引き継がない（B385）。
+    // 印は印として残り、一覧で付け替えても対象は右欄の 1 件のまま。
+    if (targetSourceNow === REPARENT_TARGET_SOURCE.Property) {
+      markedKeySeenFromPropertyRef.current = markedKey;
+      return;
+    }
     if (markedIds === undefined) return;
+    if (markedKeySeenFromPropertyRef.current === markedKey) return;
+    // 印の組み合わせが変わったら、右の欄で見た組み合わせは役目を終える。
+    // 覚えたままだと、印がその組み合わせへ戻ったときに引き継ぎを止めて
+    // しまい、外した地物が対象に残る。
+    markedKeySeenFromPropertyRef.current = null;
     if (markedIds.length === 0) {
       // **印を全部外したら道具も対象を離す**（司令塔の決定 (6)）。逆ではない ――
       // 道具側の Escape では印を消さない（印は一覧のものだから）。
@@ -401,8 +422,8 @@ export function ReparentToolController<S>(
     // markedKey は配列の同一性ではなく中身で見る（一覧は毎回新しい配列を作る）。
   }, [isReparentActive, markedKey, targetSourceNow]);
 
-  // 素性欄の親欄からの「この枝で板を開いて」（増分 7 の中身 3b）。**対象が入った
-  // あとで開く** ―― 印を立てるのと道具を構えるのは合成ルートが先に済ませている。
+  // 素性欄の親欄からの「この枝で板を開いて」（増分 7 の中身 3b）。対象はその地物
+  // 1 件だけを出所 `property` で入れる（B385: 一覧の印は触らない）。
   const openOptionsRequest = props.openOptionsRequest ?? null;
   const lastOpenNonceRef = useRef<number>(-1);
   useEffect(() => {
@@ -410,8 +431,9 @@ export function ReparentToolController<S>(
     if (openOptionsRequest.nonce === lastOpenNonceRef.current) return;
     lastOpenNonceRef.current = openOptionsRequest.nonce;
     if (!isReparentActive) return;
+    setTargets([openOptionsRequest.featureId], REPARENT_TARGET_SOURCE.Property);
     setOptionsChoice(openOptionsRequest.choice);
-  }, [openOptionsRequest, isReparentActive]);
+  }, [openOptionsRequest, isReparentActive, setTargets]);
 
   // --- 確定の進行表示と二重クリックの関門（増分 7 の中身 9）--------------------
   const deferred = useDeferredCommit(
@@ -454,7 +476,7 @@ export function ReparentToolController<S>(
   );
 
   const confirmFromDialog = useCallback(
-    (decision: ParentDecision, options: { readonly directDomainNameOverride?: string }): void => {
+    (decision: ParentDecision, options: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence }): void => {
       deferred.run(() => {
         // **断られたら板を閉じない**（反証 2-12）。閉じると、入力した名前も選んだ
         // 行き先も一緒に消えて、理由を読んだあと最初からやり直しになる。
@@ -476,74 +498,63 @@ export function ReparentToolController<S>(
   // **ConflictPaused では降りる**（増分 5 の手直し B1 で分ける・結ぶ・穴あけへ揃えた）。
   // そこでは競合解決の板が Escape の持ち主で、道具側が対象を離すと、板が閉じたあとの
   // ホストの再武装が拾うものを失う。
-  useEffect(() => {
-    if (
-      reparent.flow === REPARENT_FLOW.Idle ||
-      reparent.flow === REPARENT_FLOW.ConflictPaused
-    ) {
-      return;
-    }
-    const onKey = (e: KeyboardEvent): void => {
-      // Focus guard (バグハント第11波 #6): a text-editing element owns the keyboard
-      // (timeline year field / sidebar input) — let native Escape through,
-      // dispatching NOTHING and preventing NOTHING, so the tool never cancels over
-      // native character editing (教訓 5.13: reuse the SINGLE focus-guard predicate,
-      // no per-controller re-implementation).
-      if (isEditableTarget(editableTargetFromEvent(e))) return;
-      if (e.key === 'Escape') {
-        // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
-        //
-        // **1 回の Escape で 1 段だけ**戻る。旧版は 1 回で「手順の対象」「元からの選択」
-        // 「道具」の三段をまとめて捨てていた（GPT #8）―― この道具は選択を昇格させて
-        // いないので、消えていたのは **利用者が道具の外で選んだもの**である。
-        //
-        //   0. 最上位化の確認が出ている → 板を閉じる（選んだものはそのまま残す）
-        //   1. 新しい上位領域を選びかけ → **その選びかけだけ外す**（対象も道具も保つ）
-        //   2. 対象を掴んでいる → 対象だけ離す（道具は持ったまま）
-        //   3. どちらも無い → **何もせず大域の階段へ譲る**（preventDefault もしない）
-        //
-        // 3 で止めないのが肝である ―― 大域の `shell/escape-ladder.ts` が「頂点を外す →
-        // 地物の選択を外す → 道具を『選ぶ』へ戻す」を順にやる。3 の局面では
-        // `onDrawingChange` も false を報せている（対象が null なら名乗らない）ので、
-        // 名乗りと段が食い違わない。
-        if (optionsOpen) {
-          e.preventDefault();
-          // **確定が始まっていれば閉じない**（司令塔の決定 (9) / 反証 2-11）。閉じても
-          // 確定は走り切るので、板だけ消えると「押していないのに変わった」に見える。
-          if (!deferred.busy) setOptionsChoice(null);
-          return;
-        }
-        if (reparent.newParentId !== null) {
-          e.preventDefault();
-          reparent.clearNewParent();
-          return;
-        }
-        if (reparent.targetId !== null) {
-          // **印から来た対象は道具側で離さない**（バグ狩り #9 / 司令塔の決定 (6)）。
-          // 離すと帯は「選んでいません」になるのに一覧は「対象 3 件」のままで、
-          // どちらが本当かが読めなくなる。印がある限り対象は印から引く 1 つの源に
-          // する ―― 外すのは一覧の［対象を全部外す］である。この局面では道具は鍵盤を
-          // 名乗っていないので（上の `onDrawingChange`）、Escape は大域の階段が受ける。
-          if (reparent.targetSource === REPARENT_TARGET_SOURCE.Marked) return;
-          e.preventDefault();
-          reparent.clearSelection();
-          return;
-        }
+  useToolKeydown({
+    active: reparent.flow !== REPARENT_FLOW.Idle &&
+      reparent.flow !== REPARENT_FLOW.ConflictPaused,
+    confirmOpen: null,
+    escapeInEditable: false,
+    onEscape: (e) => {
+      // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
+      //
+      // **1 回の Escape で 1 段だけ**戻る。旧版は 1 回で「手順の対象」「元からの選択」
+      // 「道具」の三段をまとめて捨てていた（GPT #8）―― この道具は選択を昇格させて
+      // いないので、消えていたのは **利用者が道具の外で選んだもの**である。
+      //
+      //   0. 最上位化の確認が出ている → 板を閉じる（選んだものはそのまま残す）
+      //   1. 新しい上位領域を選びかけ → **その選びかけだけ外す**（対象も道具も保つ）
+      //   2. 対象を掴んでいる → 対象だけ離す（道具は持ったまま）
+      //   3. どちらも無い → **何もせず大域の階段へ譲る**（preventDefault もしない）
+      //
+      // 3 で止めないのが肝である ―― 大域の `shell/escape-ladder.ts` が「頂点を外す →
+      // 地物の選択を外す → 道具を『選ぶ』へ戻す」を順にやる。3 の局面では
+      // `onDrawingChange` も false を報せている（対象が null なら名乗らない）ので、
+      // 名乗りと段が食い違わない。
+      if (optionsOpen) {
+        e.preventDefault();
+        // **確定が始まっていれば閉じない**（司令塔の決定 (9) / 反証 2-11）。閉じても
+        // 確定は走り切るので、板だけ消えると「押していないのに変わった」に見える。
+        if (!deferred.busy) setOptionsChoice(null);
         return;
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [
-    reparent.flow,
-    reparent.targetId,
-    reparent.newParentId,
-    reparent.clearNewParent,
-    reparent.clearSelection,
-    reparent.targetSource,
-    optionsOpen,
-    deferred.busy,
-  ]);
+      if (reparent.newParentId !== null) {
+        e.preventDefault();
+        reparent.clearNewParent();
+        return;
+      }
+      if (reparent.targetId !== null) {
+        // **印から来た対象は道具側で離さない**（バグ狩り #9 / 司令塔の決定 (6)）。
+        // 離すと帯は「選んでいません」になるのに一覧は「対象 3 件」のままで、
+        // どちらが本当かが読めなくなる。印がある限り対象は印から引く 1 つの源に
+        // する ―― 外すのは一覧の［対象を全部外す］である。この局面では道具は鍵盤を
+        // 名乗っていないので（上の `onDrawingChange`）、Escape は大域の階段が受ける。
+        if (reparent.targetSource === REPARENT_TARGET_SOURCE.Marked) return;
+        e.preventDefault();
+        reparent.clearSelection();
+        return;
+      }
+      return;
+    },
+    deps: [
+      reparent.flow,
+      reparent.targetId,
+      reparent.newParentId,
+      reparent.clearNewParent,
+      reparent.clearSelection,
+      reparent.targetSource,
+      optionsOpen,
+      deferred.busy,
+    ],
+  });
 
   // --- HB3-15(c): feed the target + new-parent highlight to the render sink on every
   // selection change. Each id's shapes are resolved through the SAME live-lookup the
@@ -644,24 +655,12 @@ export function ReparentToolController<S>(
     reparentAbsentText,
     liveRevision,
   ]);
-  // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
-  const optionBarEpoch = useOptionBarEpoch(optionBar);
-  // **書いた人の印**（手直し 3 回目）。空へ戻すのは自分が最後に書いたときだけ。
-  const targetWriterRef = useRef<object>({});
-  useEffect(() => {
-    if (optionBar === undefined || !reparentArmedHoldsBar) return;
-    // **後片付けは「自分が最後に書いた」ときだけ効かせる**（増分 5 の手直し 2〜3 回目。
-    // 理由は `shell/useToolBarChrome` の注記と同じ ―― この道具の後片付けは 1 コミット
-    // 遅れて走るので、同じ持ち替えで次の持ち主が入れた対象名を踏み消していた）。
-    //
-    // **`optionBarEpoch` を依存に入れて押し直す**（手直し 3 回目）。器が持ち直されると
-    // 中身は空へ戻るので、押し込んだ側が黙っていると対象欄が空のまま固まる。
-    const targetWriter = targetWriterRef.current;
-    optionBar.setTarget(reparentStage, reparentTargetName, targetWriter);
-    return () => {
-      optionBar.clearTargetIfMine(targetWriter);
-    };
-  }, [optionBar, reparentArmedHoldsBar, reparentStage, reparentTargetName, optionBarEpoch]);
+  useToolBarTarget({
+    optionBar,
+    active: reparentArmedHoldsBar,
+    stage: reparentStage,
+    targetName: reparentTargetName,
+  });
 
   // --- Map-input handler: a LEFT click resolves the feature under it and feeds it to
   // the hook (first = target, second = new parent). The overlay never steals other
@@ -754,33 +753,14 @@ export function ReparentToolController<S>(
     [reparent, screenToWorld, featureAtPoint],
   );
 
-  // --- Camera passthrough (mirrors the merge bridge): forward wheel + non-left pointer
-  // events to the live dispatcher so pan / zoom keep working while selecting.
-  const onMapWheel = useCallback(
-    (e: { clientX: number; clientY: number; deltaY: number; deltaMode: number }) => {
-      mapCameraInput.wheel(e.clientX, e.clientY, e.deltaY, e.deltaMode);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerDown = useCallback(
-    (e: PointerEvent) => {
-      if (e.button === 0) return; // left = pick (handled by onMapPointerDown)
-      mapCameraInput.pointerDown(e, e.clientX, e.clientY);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerMove = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerMove(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerUp = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerUp(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerCancel = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerCancel(e.pointerId),
-    [mapCameraInput],
-  );
+  // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。
+  const {
+    onMapWheel,
+    onMapCameraPointerDown,
+    onMapCameraPointerMove,
+    onMapCameraPointerUp,
+    onMapCameraPointerCancel,
+  } = useToolCameraPassthrough(mapCameraInput);
 
   if (reparent.flow === REPARENT_FLOW.Idle) return null;
 
@@ -792,7 +772,9 @@ export function ReparentToolController<S>(
           手直し B4）―― 板の背面で地物を選び替えられると、「何に対して答えたのか」が
           分からなくなる。 */}
       {!optionsOpen && (
-        <ReparentInputBridge
+        <ToolInputBridge
+          className="reparent-tool__input"
+          testId="reparent-input-layer"
           onMapPointerDown={onMapPointerDown}
           onMapWheel={onMapWheel}
           onMapCameraPointerDown={onMapCameraPointerDown}
@@ -826,8 +808,10 @@ export function ReparentToolController<S>(
           {...(onModalChange ? { onModalChange } : {})}
           {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}
           {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
+          {...(props.absenceCrossingNotice ? { absenceCrossingNotice: props.absenceCrossingNotice } : {})}
           {...(props.cycleNotice ? { cycleNotice: props.cycleNotice } : {})}
           {...(props.reusedDirectDomainName ? { reusedDirectDomainName: props.reusedDirectDomainName } : {})}
+          {...(props.recordedNameOf ? { recordedNameOf: props.recordedNameOf } : {})}
           features={resolveFeatures()}
           recordedFeatures={resolveRecordedFeatures?.()}
           plan={reparent.plan}
@@ -871,74 +855,3 @@ function describeFeatureById(
   return feature === undefined ? null : describeOptionBarTarget(feature);
 }
 
-/**
- * The transparent map-input bridge mounted while selecting (教訓 5.14). It forwards
- * LEFT-button presses to the reparent hook (pick) via a React handler, AND forwards the
- * camera-only events (wheel + non-left pointer) to the live map dispatcher.
- *
- * The wheel + pointer listeners are attached NATIVELY through a ref because React
- * registers `onWheel` as a PASSIVE root listener, so a React handler cannot
- * `preventDefault()` the page scroll — the host's own map listener uses
- * `{ passive: false }` for the same reason, and we mirror it so a notch zooms instead
- * of scrolling. (Mirrors MergeInputBridge — kept per-controller because the pick
- * forwarding differs, 教訓 5.30 過剰共有の戒め.)
- */
-function ReparentInputBridge(props: {
-  readonly onMapPointerDown: (e: { clientX: number; clientY: number; button?: number }) => void;
-  readonly onMapWheel: (e: {
-    clientX: number;
-    clientY: number;
-    deltaY: number;
-    deltaMode: number;
-  }) => void;
-  readonly onMapCameraPointerDown: (e: PointerEvent) => void;
-  readonly onMapCameraPointerMove: (e: PointerEvent) => void;
-  readonly onMapCameraPointerUp: (e: PointerEvent) => void;
-  readonly onMapCameraPointerCancel: (e: PointerEvent) => void;
-}): JSX.Element {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const {
-    onMapPointerDown,
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  } = props;
-  useEffect(() => {
-    const el = ref.current;
-    if (el === null) return;
-    const onWheel = (e: WheelEvent): void => {
-      e.preventDefault();
-      onMapWheel({ clientX: e.clientX, clientY: e.clientY, deltaY: e.deltaY, deltaMode: e.deltaMode });
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    el.addEventListener('pointerdown', onMapCameraPointerDown);
-    el.addEventListener('pointermove', onMapCameraPointerMove);
-    el.addEventListener('pointerup', onMapCameraPointerUp);
-    el.addEventListener('pointercancel', onMapCameraPointerCancel);
-    return () => {
-      el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('pointerdown', onMapCameraPointerDown);
-      el.removeEventListener('pointermove', onMapCameraPointerMove);
-      el.removeEventListener('pointerup', onMapCameraPointerUp);
-      el.removeEventListener('pointercancel', onMapCameraPointerCancel);
-    };
-  }, [
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  ]);
-  return (
-    <div
-      ref={ref}
-      className="reparent-tool__input"
-      data-testid="reparent-input-layer"
-      onPointerDown={(e) =>
-        onMapPointerDown({ clientX: e.clientX, clientY: e.clientY, button: e.button })
-      }
-    />
-  );
-}

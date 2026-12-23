@@ -25,7 +25,7 @@ import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createDeleteFeatureCommandForRoot } from '../delete-feature-command';
 import { buildSyntheticProject } from '../e2e/synthetic-project';
 import { buildEmptyProject } from '../file-ops/index';
-import { featuresAt, verticesAt } from '../live-lookup';
+import { featuresAt } from '../live-lookup';
 
 import { maybeComposeAutoRecolor } from './recolor-binding';
 
@@ -84,7 +84,7 @@ function touchingStrip(count: number, fill: string, selected: string): DomainPro
 /** 0 年の姿で自動の配色の答えを計算し、0 年の錨に書き込む（塗り直しの答えと同じ色にそろえる）。 */
 function paintConsistentlyAtYear0(root: DomainProject): DomainProject {
   const features = featuresAt(root, Y0);
-  const graph = buildAdjacencyFromLeaves(features, verticesAt(root, Y0));
+  const graph = buildAdjacencyFromLeaves(features);
   const enabled = new Map<FeatureId, boolean>();
   for (const f of features) if (f.kind === FEATURE_KIND.Leaf) enabled.set(f.id, f.color.autoColorEnabled);
   const plan = computeColorPlanFor(graph, DEFAULT_PALETTE, enabled);

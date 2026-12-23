@@ -22,6 +22,7 @@ import {
 import { createIdGeneratorState } from '../domain/id-generator';
 import { effectiveStateAt } from '../domain/promotion/materialize-over-time';
 import { existingSliceAt } from '../domain/hierarchy/existence';
+import { effectiveParentId } from '../domain/hierarchy/effective-parent';
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
@@ -810,14 +811,15 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
         },
       ]),
     ], calendar));
+  // 実効の所属で読む（B191 段階4）。存続期間の編集は所属を外す錨を書かなくなったので、
+  // 終わらせた上位領域を指す記録はそのまま残り、その区間は最上位と読まれる。生の
+  // `parentId` を見ると、終わらせた後も P を指して見える。居ない年は undefined、最上位は null。
   const parentAt = (r: DomainRoot, id: string, year: number): string | null | undefined => {
-    for (const h of r.histories) {
-      const res = resolveAt(h.series, timePointYear(year), calendar);
-      if (res.kind !== 'present') continue;
-      const f = res.entry.anchor.snapshot.features.find((x) => x.id === asFeatureId(id));
-      if (f !== undefined) return f.parentId === undefined ? null : String(f.parentId);
-    }
-    return undefined;
+    const slice = existingSliceAt(r.histories, timePointYear(year), calendar);
+    const f = slice.features.find((x) => x.id === asFeatureId(id));
+    if (f === undefined) return undefined;
+    const parentId = effectiveParentId(f, new Set(slice.features.map((x) => x.id)));
+    return parentId === undefined ? null : String(parentId);
   };
 
   it('1500 年で終わらせてから終わりを外すと、A・B は 1500 年から P の下へ戻り、保存の前の確認も開き直しの検査も何も言わない。取り消しは終わらせた直後へ戻る', () => {
@@ -1047,14 +1049,14 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
     // 材料は、末端地物の B が直轄領に指される形（開くときの検査が修復を聞く）。座標の食い違いは無い。
     expect(loadIssues(root)).not.toContain(INCONSISTENCY.VertexCoordinateDivergence);
     const intent = buildSetEndIntent(asFeatureId('B'), anchorOf('B', 2250), timePointYear(3000));
-    // 確定した形を開くと、2250 年の食い違いを言う。
-    expect(
-      checkConsistency(builtOnly(root, intent), calendar).inconsistencies
-        .filter((i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence)
-        .map((i) => i.atTime?.year),
-    ).toEqual([2250]);
-    const { result } = started(root, intent);
-    expect(result.status === PROCESS_STATUS.Rejected ? intervalRejectionText(result, intent.op) : result.status).toContain('2250年');
+    // 終わりを延ばすと、存在しなかった直轄領 T0・T1 が 2500 年から 2 つとも存在するようになる。
+    // 直轄領を 1 つに保つ裁定に反するので、組み立ての段階で年と上位領域の名前を言って断る（B379）。
+    // 食い違いの有無に頼らないので、座標が合っている形でも同じく断る。
+    const begun = bindingOf(root).start(intent);
+    expect(begun.ok).toBe(false);
+    if (begun.ok) return;
+    expect(begun.reason.code).toBe('parentLeafWithChildren');
+    expect(intervalRejectionMessage(begun.reason)).toContain('2500年');
   });
 
   it('存在しない直轄領を終わったことにして、印の無い面として古い座標が現れるなら、現れる年を言って断る（B410 の残り）', () => {

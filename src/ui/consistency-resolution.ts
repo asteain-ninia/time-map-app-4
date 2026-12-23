@@ -1,25 +1,35 @@
 // 重なりの解決の書き戻し（U06）: 優先した面の形を削る面から引き、溶接・角の共有・錨の割り方を揃えて
 // 削る面の自分の歴史の錨へ書く。確定の束ね（`consistency-binding.ts`）が提案ごとに結び付ける。
 
+import { effectiveEnd, resolveAt, withEntrySnapshot } from '../domain/anchor-series';
 import type { Conflict, Resolution } from '../domain/consistency/index';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { findHistoryContaining, reshapeInOwnHistory } from '../domain/editing/anchor-write';
 import { followCitedVerticesAt } from '../domain/editing/vertex-track-follow';
 import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
-import { insertVertexIntoAreaEdge } from '../domain/editing/shared-edge-insert';
+import { insertVertexIntoAreaEdge, tryInsertAreaVerticesTogether } from '../domain/editing/shared-edge-insert';
 import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
-import { splitSeriesAt } from '../domain/affiliation/interval-edit';
+import { cutSeries, splitSeriesAt, type TimeInterval } from '../domain/affiliation/interval-edit';
+import { childrenToResyncAfterCut, planIntervalEmptiedParents } from '../domain/affiliation/emptied-parents';
+import { cutEmptiedParents, syncChildIdsPartly } from '../domain/editing/parent-settle';
+import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
+import { scrubReferencesToVanished } from '../domain/affiliation/vanished-references';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { detectTerminalOverlaps } from '../domain/spatial/index';
-import { samePointAcrossSeam } from '../domain/geo/seam';
+import { alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, samePointAcrossSeam } from '../domain/geo/seam';
+import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
+import { gridInteriorParameter } from '../domain/geo/grid-edge';
+import { toCell } from '../domain/geometry/quantize';
+import { locatePointInMultiPolygon, POINT_LOCATION, quantizeCoordinate } from '../domain/geometry/index';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
 import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
 import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
-import { shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
+import { sameLandAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
+  pruneVertexStore,
   referencedVertexBodies,
   referencedVertexIds,
   withLeafShape,
@@ -33,6 +43,7 @@ import { liesMidEdge } from '../domain/knife/split-geometry';
 import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
+import { vertexNameAliases } from '../domain/snap-mark';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 
 // --- U06 difference write-back (applyResolution) ----------------------------
@@ -98,6 +109,82 @@ function shapeFromMultiPolygon(
   return { shape: createShape(nestRingsByContainment(raws)), vertices };
 }
 
+interface MidEdgeCutCorner {
+  readonly time: TimePoint;
+  readonly middle: VertexId;
+}
+
+/**
+ * B198 (ア): 前の切り口に共有した新しい角が、後の優先面の辺の変形で共有できなくなったとき。
+ * その年に優先面と重ならないというだけで止めると、同じ削りで空けた隙間が残る。
+ * この解決に入る前の同じ錨の面から引き直した形が、今の形を完全に含むときだけ、その年の削り直しを用意する。
+ * 優先面を曲げたり、別の錨の記録や元の土地の外を足したりしない。
+ */
+function sourceForGapRetrim(
+  original: DomainRoot,
+  work: DomainRoot,
+  resolution: Resolution,
+  time: TimePoint,
+  cutCorners: ReadonlyMap<VertexId, MidEdgeCutCorner>,
+): DomainRoot | undefined {
+  if (cutCorners.size === 0) return undefined;
+  const { adjustFeatureId, priorityFeatureId } = resolution;
+  const adjust = featureByIdAt(work, time, adjustFeatureId);
+  const priority = featureByIdAt(work, time, priorityFeatureId);
+  const raw = featureByIdAt(original, time, adjustFeatureId);
+  if (adjust?.kind !== 'leaf' || priority?.kind !== 'leaf' || raw?.kind !== 'leaf') return undefined;
+  const priorityIds = new Set(referencedVertexIds(priority));
+  const rawSeries = findHistoryContaining(original, adjustFeatureId, time, calendar)?.history.series;
+  if (rawSeries === undefined) return undefined;
+  const sourceAt = resolveAt(rawSeries, time, calendar);
+  if (sourceAt.kind !== 'present') return undefined;
+  const liveVertices = verticesAt(work, time);
+  const adjustIds = new Set(referencedVertexIds(adjust));
+  // 角も辺の途中の頂点も、後の年で新しい番号へ付け替わっていることがある（頂点を動かした確定）。
+  // 番号そのもので引くと、付け替えに付いて行った面同士でも「共有を失った」と読めず、隙間が残る。
+  // 同じ角の呼び名の組（書き置き）で引く。
+  const lostCorner = [...cutCorners].some(([corner, track]) => {
+    const cornerNames = vertexNameAliases(original.snapMarks, corner);
+    if ([...cornerNames].some((id) => priorityIds.has(id))) return false;
+    if (![...cornerNames].some((id) => adjustIds.has(id))) return false;
+    if (compareTime(track.time, time, calendar) >= 0) return false;
+    const middleNames = vertexNameAliases(original.snapMarks, track.middle);
+    if (![...middleNames].some((id) => priorityIds.has(id))) return false;
+    if (![...middleNames].some((id) => adjustIds.has(id))) return false;
+    const beforeMiddle = getVertex(verticesAt(original, track.time), track.middle);
+    const nowMiddle = [...middleNames]
+      .map((id) => getVertex(liveVertices, id))
+      .find((v) => v !== undefined);
+    if (beforeMiddle === undefined || nowMiddle === undefined || samePointAcrossSeam(beforeMiddle.coordinate, nowMiddle.coordinate)) return false;
+    const originAt = resolveAt(rawSeries, track.time, calendar);
+    return originAt.kind === 'present' && originAt.entry.anchor.id === sourceAt.entry.anchor.id;
+  });
+  if (!lostCorner) return undefined;
+
+  const rawVertices = verticesAt(original, time);
+  const adjustArea = resolveLeafShape(adjust.shape, liveVertices);
+  const priorityArea = resolveLeafShape(priority.shape, liveVertices);
+  const rawArea = resolveLeafShape(raw.shape, rawVertices);
+  if (adjustArea === undefined || priorityArea === undefined || rawArea === undefined) return undefined;
+  const overlaps = (shape: GeoMultiPolygon) => detectTerminalOverlaps([
+    { id: adjustFeatureId, shape }, { id: priorityFeatureId, shape: priorityArea },
+  ]).length > 0;
+  // 続いて重なる例は今までどおり、付いて動いた形を削り直す。
+  if (overlaps(adjustArea) || !overlaps(rawArea)) return undefined;
+  const reclip = subtractAcrossSeam(rawArea, priorityArea, []);
+  if (reclip.kind !== 'ok' || sameLandAcrossSeam(adjustArea, reclip.shape)) return undefined;
+  if (subtractAcrossSeam(adjustArea, reclip.shape, []).kind !== 'empty') return undefined;
+  const bodies = referencedVertexBodies(raw, rawVertices);
+  if (bodies.some((v) => {
+    const live = getVertex(liveVertices, v.id);
+    return live !== undefined && !samePointAcrossSeam(live.coordinate, v.coordinate);
+  })) return undefined;
+  const histories = reshapeInOwnHistory(
+    work.histories, adjustFeatureId, time, () => withLeafShape(adjust, raw.shape), bodies, calendar,
+  );
+  return histories === undefined ? undefined : { ...work, histories };
+}
+
 /** 削りで戻さない頂点が無いこと（{@link applyResolutionAt} の B310）。 */
 const NOTHING_WITHHELD: ReadonlySet<VertexId> = new Set();
 
@@ -127,6 +214,8 @@ export function applyResolutionAt(
     withheld: ReadonlySet<VertexId> = NOTHING_WITHHELD,
     /** 戻して辺の途中に入り、後の年に別の座標を持つ頂点を、ここへ集める（下の B310 の注記）。 */
     sliding?: Set<VertexId>,
+    /** 削りを止める年（重なりの期間の終わりと存続期間の編集の区間の終わりの早いほう）。無ければ null。 */
+    stop: TimePoint | null = null,
   ): DomainRoot | undefined => {
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
     const adjustId = resolution.adjustFeatureId;
@@ -141,7 +230,10 @@ export function applyResolutionAt(
     for (const f of features) byId.set(f.id, f);
     const adjust = byId.get(adjustId);
     const priority = byId.get(resolution.priorityFeatureId);
-    if (adjust === undefined || priority === undefined) return optional ? state : undefined;
+    // 削る側がその年に居なければ削るものが無い（前の切れ目で全域を失って切られた形。
+    // 先読み審査の範囲3・軽い指摘1）。優先した側が居ない形は検出と食い違うので従来どおり断る。
+    if (adjust === undefined) return state;
+    if (priority === undefined) return optional ? state : undefined;
     if (adjust.kind !== 'leaf' || priority.kind !== 'leaf') return optional ? state : undefined;
 
     const adjustArea = resolveLeafShape(adjust.shape, vertices);
@@ -160,7 +252,8 @@ export function applyResolutionAt(
 
     // 面の全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105）。処理は
     // 分け残しと同じ 1 本（開発ガイド §5.44）。引いた結果を整列し直さない（1 つの連続の枠にある）。
-    // 全部覆われたら何も残らないので断り、利用者に別の優先を選んでもらう（地物を黙って消さない）。
+    // 全部覆われた年は、優先されなかった側がその年で削られて居なくなる（所有者の裁定 2026-12-22 B77。
+    // 分割・穴あけ以外でも同じ。部分的に残る年は下の削り、変動の無い年は重なり自体が検出されない）。
     // 打ち直す点には、優先した面の頂点のうち削る前の削る面の輪の上に無いものも足す（B282）。削った面の新しい辺は
     // 優先した面の辺そのものなので、その上の一直線上の頂点（辺に足しただけで曲げていない頂点）も削った面の頂点に
     // なるはずだが、集合演算は一直線上の点を消す。戻した点は下の溶接の (A) で優先した面の id に当たり、共有頂点に
@@ -176,14 +269,35 @@ export function applyResolutionAt(
     // 途中の折り返しは残らない。溶接で置き換わった角の付け替え（`snapWeldedCorners`）と、削った面の角を優先した面に
     // 入れる処理（`shareTrimmedCorners`）が、同じときに共有をやめるのと同じ線（技術方針 §6.13）。存続期間の編集の
     // 確定は確定する形の輪の検査を通らないので、ここで見る。
-    const restorable = offRings(referencedVertexBodies(priority, vertices), adjust, vertices).filter(
-      (v) => !withheld.has(v.id),
-    );
+    const off = offRings(referencedVertexBodies(priority, vertices), adjust, vertices);
+    const restorable = off.provenance.filter((v) => !withheld.has(v.id));
     const adjustPoints = [
       ...referencedVertexBodies(adjust, vertices).map((v) => v.coordinate),
-      ...restorable.map((v) => v.coordinate),
+      ...off.exactRestore.filter((v) => !withheld.has(v.id)).map((v) => v.coordinate),
     ];
-    const subtracted = subtractAcrossSeam(adjustArea, priorityArea, adjustPoints);
+    const subtracted = subtractAcrossSeam(
+      adjustArea, priorityArea, adjustPoints, restorable.map((v) => v.coordinate), { allowCollapsedTrimTriangle: true },
+    );
+    if (subtracted.kind === 'empty') {
+      // 全域を失う年だけを切る。止める年（重なりの期間の終わり等）か、次の錨の始まりか、その錨の
+      // 効く終わりのうち最も早い年まで居なくし、それより新しい記録はそのまま残す（戻る形も保つ）。
+      // 切った結果どの年にも居なくなれば、持ち主の居ない歴史を残さない形で歴史ごと落とす。
+      // 上位領域の下位領域の一覧は、削る面の出入りだけを実際の所属に揃える。空になった
+      // 上位領域は、存続期間の編集・削除と同じ後始末で切る（下）。
+      if (stop !== null && compareTime(time, stop, calendar) >= 0) return state;
+      const found = findHistoryContaining(state, adjustId, time, calendar);
+      if (found === undefined || found.history.featureId !== adjustId) return undefined;
+      const entries = found.history.series.entries;
+      const index = entries.findIndex((entry, i) => {
+        const end = effectiveEnd(entries, i, calendar);
+        return compareTime(entry.start, time, calendar) <= 0 && (end === null || compareTime(time, end, calendar) < 0);
+      });
+      if (index < 0) return undefined;
+      const bounds = [stop, entries[index + 1]?.start ?? null, effectiveEnd(entries, index, calendar)]
+        .filter((bound): bound is TimePoint => bound !== null && compareTime(time, bound, calendar) < 0)
+        .sort((a, b) => compareTime(a, b, calendar));
+      return cutAdjustExistence(state, found.index, adjustId, [{ start: time, end: bounds[0] ?? null }], time);
+    }
     if (subtracted.kind !== 'ok') return undefined;
     // HB3-10 — WELD the trimmed boundary onto the vertices that are already there,
     // instead of re-minting the whole ring. The candidate order IS the precedence:
@@ -213,7 +327,8 @@ export function applyResolutionAt(
     // 裁定 2026-11-08 午後。利用者が自分で吸着したのと同じ扱い）。溶接は相手の id をそのまま共有し、書いた
     // あとで `followCitedVerticesAt` が後の年の錨を相手の動いた先の座標で挿す（吸着の後追いと同じ 1 本）。
     // 以前は、後の年に動く相手の頂点は溶接せず別の id で同じ場所に置いていたので、後の年に隙間か重なりが
-    // できた。一緒に動いた結果、後の年で別の面と重なる・自分の輪が交わるなら、板のやり直しと形の関門が見る。
+    // できた。一緒に動いた結果、後の年で別の面と重なる・自分のリングが交わるなら、板のやり直しと形の関門が見る
+    // （面積 0 になったリングだけは、下で落として空の道へ流す。B322 の残り）。
     const weld = buildWeldIndex([
       referencedVertexBodies(priority, vertices),
       referencedVertexBodies(adjust, vertices),
@@ -238,7 +353,16 @@ export function applyResolutionAt(
     if (sliding !== undefined && followed !== written) {
       for (const id of restoredMidEdgeMovingLater(state, time, trimmed, built.vertices, restorable)) sliding.add(id);
     }
-    return snapWeldedCorners(state, followed, pairs, time);
+    const snapped = snapWeldedCorners(state, followed, pairs, time);
+    // 後追い（と付け替え）まで終わった時点で、この削りで新しく面積 0 になったリングを落とす
+    // （B322 の残り）。差分の時点では面積のある四角形でも、溶接した角が後の年に同じリングの
+    // 別の頂点の座標へ動くと、行って戻る面積 0 のリングになる。面積の無いリングは土地では
+    // ないので落とし、リングが無くなれば上の「全域を失う年」の空の道へ流す（B77）。
+    // 後追いが何も書かず、削った形そのものにも面積 0 のリングが無ければ、見るものは無い
+    // （付け替えは `breaksTrimmedRings` の守りで、壊れる組は付け替えない）。
+    const builtBodies = new Map(built.vertices.map((v) => [v.id, v.coordinate]));
+    if (followed === written && zeroAreaRingKeys(trimmed, (id) => builtBodies.get(id)).size === 0) return snapped;
+    return dropNewlyZeroAreaRings(state, snapped, adjustId, time);
   };
   // 重なりが見つかった年に掛ける。後の年にだけ重なる相手は押した年に居ないので、押した年では削れない。
   // 削る前に、削る面の系列をその重なりの終わる年で割る（B153）。削りは次の錨まで効くので、割らなければ
@@ -263,13 +387,47 @@ export function applyResolutionAt(
     const stopAt: StopOf = (historyId, time) =>
       earlierStop(spanUntil(conflict.time, time), stopOf?.(historyId, time) ?? null);
     let work: DomainRoot = splitAtStops(state, adjustId, times, stopAt);
+    const cutCorners = new Map<VertexId, MidEdgeCutCorner>();
     for (const { time, inside } of withAnchorsInside(work, adjustId, times, stopAt)) {
-      const next = trimAt(work, time, resolution, inside || times.length > 1, inside, withheld, sliding);
+      // 重なりの検出が切れ目として挙げた後の年だけ、失った共通の角による隙間を調べる。
+      let source = inside ? work : sourceForGapRetrim(state, work, resolution, time, cutCorners) ?? work;
+      let next = trimAt(source, time, resolution, inside || times.length > 1, inside, withheld, sliding, stopAt(adjustId, time));
+      if (source !== work && (next === undefined || next === source)) {
+        source = work;
+        next = trimAt(work, time, resolution, inside || times.length > 1, inside, withheld, sliding, stopAt(adjustId, time));
+      }
       if (next === undefined) return undefined;
       // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。
       // 年ごとに入れるので、同じ解決で後の錨を削るときは、優先した面に入った頂点へ溶接する。
       if (next === work) continue;
-      const shared = shareTrimmedCorners(work, next, adjustId, resolution.priorityFeatureId, time);
+      const shared = shareTrimmedCorners(source, next, adjustId, resolution.priorityFeatureId, time);
+      if (shared !== next) {
+        const beforePriority = featureByIdAt(next, time, resolution.priorityFeatureId);
+        const afterPriority = featureByIdAt(shared, time, resolution.priorityFeatureId);
+        const beforeAdjust = featureByIdAt(source, time, adjustId);
+        const afterAdjust = featureByIdAt(shared, time, adjustId);
+        if (beforePriority?.kind === 'leaf' && afterPriority?.kind === 'leaf' && beforeAdjust?.kind === 'leaf' && afterAdjust?.kind === 'leaf') {
+          const beforePriorityIds = new Set(referencedVertexIds(beforePriority));
+          const beforeAdjustIds = new Set(referencedVertexIds(beforeAdjust));
+          const afterPriorityIds = new Set(referencedVertexIds(afterPriority));
+          const store = verticesAt(shared, time);
+          // B282: 前から優先面にあった一直線の中点を削った面にも戻したときに限る。
+          // 元から曲がった角の後追いは、所有者が選んだ従来の記録を維持する。
+          for (const ring of afterAdjust.shape.rings) {
+            const ids = ring.vertexIds;
+            ids.forEach((middle, i) => {
+              if (!beforePriorityIds.has(middle) || beforeAdjustIds.has(middle)) return;
+              const a = ids[(i + ids.length - 1) % ids.length]!, b = ids[(i + 1) % ids.length]!;
+              if (!afterPriorityIds.has(a) || !afterPriorityIds.has(b)) return;
+              const v = getVertex(store, middle), p = getVertex(store, a), q = getVertex(store, b);
+              if (v === undefined || p === undefined || q === undefined || !liesMidEdge(v.coordinate, p.coordinate, q.coordinate)) return;
+              for (const id of [a, b]) {
+                if (!beforePriorityIds.has(id) && !cutCorners.has(id)) cutCorners.set(id, { time, middle });
+              }
+            });
+          }
+        }
+      }
       // 削った面が引かなくなった頂点が、直轄領だけに一直線上の頂点として残るなら、直轄領からも落とす（B324 の C-2）。
       work = dropReleasedDirectDomainVertices(work, shared, adjustId, resolution.priorityFeatureId, time, calendar);
     }
@@ -292,11 +450,15 @@ const OFF_RINGS_LAT_SLACK = 1e-4;
 
 /**
  * `candidates` のうち、`feature` の輪の上（輪の頂点と同じ点、または辺の途中）に無いもの（B282。削りの戻す点の
- * 絞り込み）。同じ点かは溶接と同じ量子化の鍵で、辺の途中かは `liesMidEdge`（経度 ±180 をまたぐ辺も見る）で見る。
+ * 絞り込み）。同じ点かは溶接と同じ量子化の鍵で見る。2 目盛り以内の点を新たに候補とするのは、U06 の未丸め
+ * の交点で優先面の境と証明できる経路だけ。丸めた輪から拾う従来の経路の候補幅は変えない（B311）。
  * 頂点の多い面どうしの削りを遅くしないよう、輪の座標は 1 度だけ引き、辺を緯度 1 度ごとの帯に分けて、点と同じ帯の
  * 辺だけを見る（緯度は周をまたがない）。
  */
-function offRings(candidates: readonly Vertex[], feature: LeafFeature, store: VertexStore): Vertex[] {
+function offRings(candidates: readonly Vertex[], feature: LeafFeature, store: VertexStore): {
+  readonly provenance: readonly Vertex[];
+  readonly exactRestore: readonly Vertex[];
+} {
   const corners = new Set<string>();
   const bands = new Map<number, { a: Vertex['coordinate']; b: Vertex['coordinate'] }[]>();
   for (const ring of feature.shape.rings) {
@@ -314,11 +476,24 @@ function offRings(candidates: readonly Vertex[], feature: LeafFeature, store: Ve
       }
     });
   }
-  return candidates.filter((v) => {
-    if (corners.has(vertexCoordKey(v.coordinate))) return false;
+  const provenance: Vertex[] = [];
+  const exactRestore: Vertex[] = [];
+  const gridCell = (p: WorldCoordinate, lon = p.lon) => ({ lon: toCell(lon), lat: toCell(p.lat) });
+  for (const v of candidates) {
+    if (corners.has(vertexCoordKey(v.coordinate))) continue;
     const edges = bands.get(Math.floor(v.coordinate.lat)) ?? [];
-    return !edges.some((e) => liesMidEdge(v.coordinate, e.a, e.b));
-  });
+    const near = edges.filter((e) => liesMidEdge(v.coordinate, e.a, e.b));
+    // 分割などでは 2 目盛りの近さが必要だが、元の辺から 1 目盛り内側の頂点は
+    // 前から触れていたとは限らない。近い辺について差分の計算と同じ格子で照合する。
+    if (near.some((e) => {
+      const a = anchorLonToRef(e.a.lon, v.coordinate.lon);
+      const b = anchorLonToRef(e.b.lon, a);
+      return gridInteriorParameter(gridCell(e.a, a), gridCell(e.b, b), gridCell(v.coordinate)) !== undefined;
+    })) continue;
+    provenance.push(v);
+    if (near.length === 0) exactRestore.push(v);
+  }
+  return { provenance, exactRestore };
 }
 
 /** 削る前の削る面の角 1 つ（id・座標・輪の前後の頂点）。 */
@@ -402,6 +577,169 @@ function weldedCorners(
 }
 
 /**
+ * 削る面が区間 `lost` の間、全域を失って居なくなる形にする（B77 の空の道）。その区間だけ存在を
+ * 切り、どの年にも居なくなれば持ち主の居ない歴史ごと落とし、空になった上位領域の後始末と、
+ * 上位領域の下位領域一覧の同期まで行う。差分が空の年（`trimAt`）と、後追いで面積 0 になった
+ * リングを落としてリングが無くなった年（{@link dropNewlyZeroAreaRings}）の両方が通る 1 本。
+ */
+function cutAdjustExistence(
+  state: DomainRoot,
+  index: number,
+  adjustId: FeatureId,
+  lost: readonly TimeInterval[],
+  at: TimePoint,
+): DomainRoot | undefined {
+  const found = state.histories[index];
+  if (found === undefined || found.featureId !== adjustId) return undefined;
+  const entries = found.series.entries;
+  const series = cutSeries(found.series, adjustId, lost, calendar);
+  const parents = new Set<FeatureId>();
+  for (const entry of entries) {
+    const self = entry.anchor.snapshot.features.find((f) => f.id === adjustId);
+    if (self?.parentId !== undefined && self.parentId !== null) parents.add(self.parentId);
+  }
+  // 空になった上位領域の後始末も通す（先読み審査の範囲3・止める指摘1）。唯一の下位領域が
+  // 全域を失うと、下位領域の無い錨が残ってどの年にも存在しない国になる。計画は切る前の
+  // 記録に当て、居なくなる区間は `lost` の範囲で数える（存続期間の編集と同じ計画）。
+  const plans = planIntervalEmptiedParents(state.histories, adjustId, lost, calendar);
+  let histories: readonly FeatureHistory[] = state.histories.map((h, i) =>
+    i === index ? { featureId: adjustId, series } : h);
+  histories = withoutOwnerlessHistory(histories, adjustId);
+  histories = cutEmptiedParents(histories, plans, at, calendar);
+  const only = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>(
+    [...parents].map((parentId) => [parentId, new Map([[adjustId, null]])]),
+  );
+  for (const [aggregateId, children] of childrenToResyncAfterCut(state.histories, plans, calendar)) {
+    const childMap = only.get(aggregateId) ?? new Map<FeatureId, readonly TimeInterval[] | null>();
+    only.set(aggregateId, childMap);
+    for (const childId of children) childMap.set(childId, null);
+  }
+  histories = syncChildIdsPartly(histories, [], only, calendar);
+  // 空になった上位領域がどの年からも消えたら、それを指す前の年の記録の所属を外す。
+  // 外さないと壊れた参照（dangling-parent）が残り、保存が止まる（B191）。
+  // 差分が空の年と、面積 0 のリングを落として無くなった年の両方がここを通る。
+  histories = scrubReferencesToVanished(state.histories, histories);
+  return { ...state, histories };
+}
+
+/**
+ * 面積 0 の行って戻るリング（符号付き面積がちょうど 0 で、同じ座標を繰り返す）の、リング id →
+ * 座標の並びの鍵。鍵は開始点と向きによらない形に揃える（削る前からあった同じリングと比べるため）。
+ * 面積は量子化の格子の整数で数える（浮動小数点の丸めで、ちょうど 0 と格子 1 目盛り幅の細い
+ * 三角形を取り違えない）。同じ座標を繰り返さないリングは数えない（蝶ネクタイのように符号付き
+ * 面積が打ち消し合っても、両翼に土地のある形を落とさない）。
+ */
+function zeroAreaRingKeys(
+  feature: LeafFeature,
+  coordOf: (id: VertexId) => Vertex['coordinate'] | undefined,
+): ReadonlyMap<RingId, string> {
+  const out = new Map<RingId, string>();
+  const periodCells = 360 * 10_000_000;
+  for (const ring of feature.shape.rings) {
+    const coords = ring.vertexIds.map(coordOf);
+    if (coords.some((c) => c === undefined)) continue;
+    const keys = coords.map((c) => vertexCoordKey(c!));
+    if (new Set(keys).size === keys.length) continue;
+    // 経度の継ぎ目をまたぐリングでも面積が読めるよう、前の頂点からの差を 1 周の内側へ畳んで積む。
+    const points: { readonly x: number; readonly y: number }[] = [];
+    let x = 0;
+    let prevLonCell: number | undefined;
+    for (const c of coords) {
+      const lonCell = toCell(c!.lon);
+      if (prevLonCell !== undefined) {
+        let delta = lonCell - prevLonCell;
+        delta -= periodCells * Math.round(delta / periodCells);
+        x += delta;
+      }
+      prevLonCell = lonCell;
+      points.push({ x, y: toCell(c!.lat) });
+    }
+    let areaX2 = 0n;
+    points.forEach((point, i) => {
+      const next = points[(i + 1) % points.length]!;
+      areaX2 += BigInt(point.x) * BigInt(next.y) - BigInt(next.x) * BigInt(point.y);
+    });
+    if (areaX2 !== 0n) continue;
+    const rotations = (list: readonly string[]): string[] =>
+      list.map((_, i) => [...list.slice(i), ...list.slice(0, i)].join('|'));
+    out.set(ring.id, [...rotations(keys), ...rotations([...keys].reverse())].sort()[0]!);
+  }
+  return out;
+}
+
+/**
+ * 削りの書き込みの後（後追い・付け替えまで終わった時点）で、この削りで新しく面積 0 になった
+ * リングだけを落とす（B322 の残り）。見るのは削る面の、`time` から先に始まる錨だけ（後追いが
+ * 書くのはその範囲）。削る前からその年にあった同じ面積 0 のリングは落とさない（既に記録に
+ * 入った壊れた形は B323 の側）。落とすリングの下にある穴・飛び地も一緒に落とす。リングが
+ * 残ればその錨の形だけを書き換え、無くなればその錨の区間を {@link cutAdjustExistence} の
+ * 空の道へ流す。
+ */
+function dropNewlyZeroAreaRings(
+  before: DomainRoot,
+  after: DomainRoot,
+  adjustId: FeatureId,
+  time: TimePoint,
+): DomainRoot | undefined {
+  const index = after.histories.findIndex((h) => h.featureId === adjustId);
+  const history = after.histories[index];
+  if (history === undefined) return after;
+  const entries = history.series.entries;
+  const lost: TimeInterval[] = [];
+  const rewritten = [...entries];
+  let changed = false;
+  entries.forEach((entry, i) => {
+    if (compareTime(entry.start, time, calendar) < 0) return;
+    const self = entry.anchor.snapshot.features.find((f) => f.id === adjustId);
+    if (self?.kind !== 'leaf') return;
+    const store = entry.anchor.snapshot.vertices;
+    const zero = zeroAreaRingKeys(self, (id) => getVertex(store, id)?.coordinate);
+    if (zero.size === 0) return;
+    const beforeFeature = featureByIdAt(before, entry.start, adjustId);
+    const beforeKeys = new Set(
+      beforeFeature?.kind === 'leaf'
+        ? zeroAreaRingKeys(beforeFeature, (id) => getVertex(verticesAt(before, entry.start), id)?.coordinate).values()
+        : [],
+    );
+    const removed = new Set<RingId>(
+      [...zero].filter(([, key]) => !beforeKeys.has(key)).map(([ringId]) => ringId),
+    );
+    if (removed.size === 0) return;
+    // 落とすリングの下の穴・飛び地も一緒に落とす（親の無い穴を残さない）。
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const ring of self.shape.rings) {
+        if (!removed.has(ring.id) && ring.parentRingId !== undefined && removed.has(ring.parentRingId)) {
+          removed.add(ring.id);
+          grew = true;
+        }
+      }
+    }
+    const remaining = self.shape.rings.filter((ring) => !removed.has(ring.id));
+    if (remaining.length === 0) {
+      lost.push({ start: entry.start, end: effectiveEnd(entries, i, calendar) });
+      return;
+    }
+    const features = entry.anchor.snapshot.features.map((f) =>
+      f.id === adjustId ? withLeafShape(self, createShape(remaining)) : f);
+    changed = true;
+    rewritten[i] = withEntrySnapshot(entry, {
+      features,
+      vertices: pruneVertexStore(store, features),
+    });
+  });
+  if (!changed && lost.length === 0) return after;
+  const state: DomainRoot = !changed
+    ? after
+    : {
+        ...after,
+        histories: after.histories.map((h, i) =>
+          i === index ? { featureId: adjustId, series: { entries: rewritten } } : h),
+      };
+  return lost.length === 0 ? state : cutAdjustExistence(state, index, adjustId, lost, time);
+}
+
+/**
  * 削りの溶接で置き換わった角の組（{@link weldedCorners}）ごとに、利用者が d を e へ吸着したのと同じ確定にする
  * （所有者の答え 2026-12-10: 吸着と同じく、d を使っている全部の面情報を e に付け替える）。中身は「頂点」の道具の
  * 吸着の確定と同じ 1 本（`applyWeldSnap`。開発ガイド §5.44）で、その年に d を引く面情報を e へ付け替え、後ろの錨へ
@@ -428,31 +766,67 @@ function snapWeldedCorners(
   return work;
 }
 
+
 /**
- * 重なりのダイアログで `adjustId` を削った年 `time` に、**その削りで新しくできた**頂点（削る前の `before` のその年の
- * 削る面が引いていなかった頂点）のうち、優先した面（`priorityId`）の輪の辺の途中に乗っているものを、その辺にも
- * 入れて共有頂点にする（B198。所有者の答え 2026-11-23「根本の直しに進める」）。削りと関係の無い頂点（離れた飛び地の、
- * 前から優先した面に 1 点で触れているだけの角など）は入れない。入れると、その頂点を動かしたとき優先した面の境まで
- * 付いてくる（GPT の審査の指摘 2）。
+ * 面の土地の形と外接矩形の覚え（B454）。競合が多いと `shareTrimmedCorners` が解決ごとに
+ * 全面の形を引き直し、試し引き算も同じ組で繰り返す。地物の記録と、引く頂点の体が
+ * 同じ物（同一性）なら形は同じなので、地物を鍵に覚える。体が1つでも替われば引き直す。
+ * 試し引き算の結果も、引く形と引かれる形の組（同一性）で覚える。どちらも純粋な
+ * 計算の覚えで、答えは変わらない。
+ */
+interface ShapeBox { readonly minLon:number; readonly maxLon:number; readonly minLat:number; readonly maxLat:number }
+const shapeBoxCache=new WeakMap<LeafFeature,{bodies:readonly (Vertex|undefined)[];shape:GeoMultiPolygon|undefined;box:ShapeBox|undefined}>();
+function shapeAndBoxOf(feature:LeafFeature,store:VertexStore):{shape:GeoMultiPolygon|undefined;box:ShapeBox|undefined}{
+  const bodies=referencedVertexIds(feature).map(id=>getVertex(store,id));
+  const hit=shapeBoxCache.get(feature);
+  if(hit!==undefined&&hit.bodies.length===bodies.length&&hit.bodies.every((b,i)=>b===bodies[i])){
+    return hit;
+  }
+  const shape=resolveLeafShape(feature.shape,store);
+  let box:ShapeBox|undefined;
+  if(shape!==undefined){
+    // 経度の継ぎ目をまたぐ面で外接矩形が地球規模にならないよう、連続の枠へ揃えて測る。
+    const aligned=alignMultiPolygon(shape,referenceLonForMultiPolygon(shape));
+    let minLon=Infinity,maxLon=-Infinity,minLat=Infinity,maxLat=-Infinity;
+    for(const poly of aligned)for(const ring of poly)for(const point of ring){
+      minLon=Math.min(minLon,point.lon);maxLon=Math.max(maxLon,point.lon);
+      minLat=Math.min(minLat,point.lat);maxLat=Math.max(maxLat,point.lat);
+    }
+    box={minLon,maxLon,minLat,maxLat};
+  }
+  const entry={bodies,shape,box};
+  shapeBoxCache.set(feature,entry);
+  return entry;
+}
+const subtractTrialCache=new WeakMap<GeoMultiPolygon,WeakMap<GeoMultiPolygon,boolean>>();
+function subtractTrialOk(subject:GeoMultiPolygon,clip:GeoMultiPolygon):boolean{
+  let byClip=subtractTrialCache.get(subject);
+  if(byClip===undefined){byClip=new WeakMap();subtractTrialCache.set(subject,byClip);}
+  let ok=byClip.get(clip);
+  if(ok===undefined){
+    ok=subtractAcrossSeam(subject,clip,[]).kind!=='rejected';
+    byClip.set(clip,ok);
+  }
+  return ok;
+}
+
+/**
+ * 削りで生まれた共通の境の途中の角を共有する（B198 のウ・エ）。候補は2経路ある。
+ * 削る前からあった角は、削った面の隣の頂点まで優先した面の辺に沿い、その区間が削る前の
+ * 面の内側だったかを見る。前から触れていただけの角や境は対象外。その削りで新しくできた
+ * 角は、優先した面の辺の途中に乗り、隣の頂点が同じ辺の上にある（共通の境の区間がある）
+ * なら候補にする。後の年の錨を削ると削る前の形が前の年の削りを引き継いでいるため、
+ * 新しい共通の境が前の境の延長になると区間の中点が元の輪の上に乗って前者の経路では
+ * 外れてしまう（先読み審査の範囲3・止める指摘3）。同じ辺に揃う角は全て試し当て、その形で領土リングを
+ * 検査する（1 つずつでは両方落ちる形があるため）。まとめて入れられなければ従来通り一つずつ試す。
  *
- * 削りは優先した面の境まで引くので、削った面の新しい角は優先した面の辺の上に生まれる。優先した面の頂点に当たる
- * 角は溶接（上の `buildWeldIndex`）で同じ id になるが、辺の途中の角は優先した面に頂点が無く T 字のまま残っていた。
- * そのままだと、その角を動かしても優先した面の辺は動かず、どの地物の土地でもない隙間ができる。目盛りへ丸めた角は
- * 相手の辺からわずかに外れるので、あとで削った面を優先した面の下位領域にする所属変更が、直轄領の面積の検算で断る。
- *
- * 入れ方は直轄領の交点と同じ 1 本（`insertVertexIntoAreaEdge`。形を変えない頂点の部品。開発ガイド §5.44）で、
- * 同じ辺を同じ座標で持つ全部の面情報（上位領域の直轄領など）の全部の歴史の錨に入れ、歴史の錨は増やさない（B368）。
- * 前の年へ入れるとその年に新しい重なりか T 字ができる角（斜めの辺で目盛りに丸めた角）は、押した年に錨を立てる今までの
- * 書き方で入れる。線情報には入れない。同じ辺に角が 2 つ乗ることがあるので、1 つ入れるたびに辺を探し直す。
- *
- * 別の年に別の座標を持つ頂点（削る前から削った面が持っていて、後の年の錨で動く角など）は、その座標と年の重なる
- * 歴史の錨には入らない（部品が錨ごとに決める）。入れると同じ年に同じ id が 2 つの座標を持ち、読み込みの検査が
- * 食い違いを言う。入らない年は T 字のまま残る（優先した面を後の年に動く角へ付いて行かせるかは、所有者の裁定が無い）。
- *
- * 入れた結果、入れた面情報の領土リングどうしが重なる・穴が外へはみ出すなど、領土リングの検査
- * （`validateRingHierarchy`。読み込みの検査と同じ 1 本）が新しく違反を言うなら、その頂点は入れない（T 字のまま
- * 残す）。削りの切り口は目盛りへ丸めるので優先した面の辺からわずかに外へ出ることがあり、入れると辺が膨らんで、
- * 同じ面の飛び地と重なる（GPT の審査の指摘 1）。後ろの錨へ引き継いだ分も見る。
+ * 歴史の錨の扱いは辺に入れる部品に任せる: 優先した面の歴史の錨を増やさず、その辺を引き頂点が
+ * その年の辺の途中に乗る歴史の錨の全部（前の年の歴史の錨も）に入れる。ほかの年の歴史の錨で
+ * 別の座標を持つ頂点は、その座標と年の重なる歴史の錨には入れない（入れると、その年に同じ
+ * 頂点が 2 つの座標を持つ。B198 のイ）。入れると領土リングどうしが重なる・穴が外へはみ出す・
+ * 輪が自分と交わる・長さ 0 の辺ができる形は入れず、T 字のまま残す（削りの切り口は目盛りへ
+ * 丸めるので、優先した面の辺からわずかに外へ出ることがある。検査は溶接の付け替えと同じ
+ * `breaksTrimmedRings` で、領土リングの検査だけでなく輪そのものの傷も見る）。
  */
 function shareTrimmedCorners(
   before: DomainRoot,
@@ -461,44 +835,198 @@ function shareTrimmedCorners(
   priorityId: FeatureId,
   time: TimePoint,
 ): DomainRoot {
-  const adjustBefore = featureByIdAt(before, time, adjustId);
-  const old = new Set<VertexId>(adjustBefore === undefined ? [] : referencedVertexIds(adjustBefore));
-  let work = trimmed;
-  // 入れても優先した面に入らなかった頂点・入れない頂点は、もう試さない（同じ所を回らない）。
-  const tried = new Set<VertexId>(old);
-  for (;;) {
-    const features = featuresAt(work, time);
-    const adjust = features.find((f) => f.id === adjustId);
-    const priority = features.find((f) => f.id === priorityId);
-    if (adjust?.kind !== 'leaf' || priority?.kind !== 'leaf') return work;
-    const store = verticesAt(work, time);
-    const cited = new Set<VertexId>(priority.shape.rings.flatMap((ring) => ring.vertexIds));
-    let found: { readonly start: VertexId; readonly end: VertexId; readonly vertex: Vertex } | undefined;
-    search: for (const ring of adjust.shape.rings) {
-      for (const id of ring.vertexIds) {
-        if (cited.has(id) || tried.has(id)) continue;
-        const vertex = getVertex(store, id);
-        if (vertex === undefined) continue;
-        for (const edgeRing of priority.shape.rings) {
-          const i = midEdgeIndexOnRing(vertex.coordinate, edgeRing, store);
-          if (i < 0) continue;
-          const ids = edgeRing.vertexIds;
-          found = { start: ids[i]!, end: ids[(i + 1) % ids.length]!, vertex };
-          break search;
+  const old = featureByIdAt(before, time, adjustId);
+  const initial = featureByIdAt(trimmed, time, adjustId);
+  const other = featureByIdAt(trimmed, time, priorityId);
+  if (old?.kind !== 'leaf' || initial?.kind !== 'leaf' || other?.kind !== 'leaf') return trimmed;
+  const oldStore = verticesAt(before, time), initialStore = verticesAt(trimmed, time);
+  const oldShape = resolveLeafShape(old.shape, oldStore);
+  if (oldShape === undefined) return trimmed;
+  const ref = referenceLonForMultiPolygon(oldShape);
+  const alignedOld = alignMultiPolygon(oldShape, ref);
+  const probes: { midpoint: Vertex; ends: readonly [Vertex,Vertex] }[] = [];
+  const contains = (p: Vertex['coordinate'], a: Vertex['coordinate'], b: Vertex['coordinate']) =>
+    samePointAcrossSeam(p,a) || samePointAcrossSeam(p,b) || liesMidEdge(p,a,b);
+  const priorityCited = new Set(referencedVertexIds(other));
+  const edgeKey = (a: VertexId,b: VertexId) => JSON.stringify(a < b ? [a,b] : [b,a]);
+  const oldEdges = new Set(old.shape.rings.flatMap(ring=>ring.vertexIds.map((id,i)=>edgeKey(id,ring.vertexIds[(i+1)%ring.vertexIds.length]!))));
+  // 面の大部分は削りで変わらない。前と同じ頂点・座標の辺は中点の検査そのものを省く。
+  for (const ring of initial.shape.rings) {
+    const ids=ring.vertexIds;
+    for(let i=0;i<ids.length;i++){
+      const a=getVertex(initialStore,ids[i]!), b=getVertex(initialStore,ids[(i+1)%ids.length]!);
+      if(a===undefined||b===undefined||samePointAcrossSeam(a.coordinate,b.coordinate))continue;
+      if(priorityCited.has(a.id)&&priorityCited.has(b.id))continue;
+      if(oldEdges.has(edgeKey(a.id,b.id))){
+        const oldA=getVertex(oldStore,a.id),oldB=getVertex(oldStore,b.id);
+        if(oldA!==undefined&&oldB!==undefined&&samePointAcrossSeam(a.coordinate,oldA.coordinate)&&samePointAcrossSeam(b.coordinate,oldB.coordinate))continue;
+      }
+      const centerLon=(a.coordinate.lon+anchorLonToRef(b.coordinate.lon,a.coordinate.lon))/2;
+      const midpoint=quantizeCoordinate(createCoordinate(anchorLonToRef(centerLon,ref),(a.coordinate.lat+b.coordinate.lat)/2));
+      probes.push({midpoint:{...a,coordinate:midpoint},ends:[a,b]});
+    }
+  }
+  // 先に元の輪（変更の無い辺）の上の中点を帯の索引で落とす。優先した面の輪を全ての元の角で走査しない。
+  // 丸めで元の輪からわずかに外れた点も新しい境の根拠にしない。穴も飛び地も含む元の面の内側だけを見る。
+  const off = new Set(offRings(probes.map(p=>p.midpoint),old,oldStore).exactRestore);
+  const eligible = new Set<VertexId>();
+  for(const {midpoint,ends} of probes){
+    if(!off.has(midpoint)||![-360,0,360].some(turn=>locatePointInMultiPolygon(
+      createCoordinate(midpoint.coordinate.lon+turn,midpoint.coordinate.lat),alignedOld)===POINT_LOCATION.Inside))continue;
+    for(const [vertex,neighbor] of [ends,[ends[1],ends[0]]] as const){
+      if(priorityCited.has(vertex.id))continue;
+      for(const ring of other.shape.rings){
+        const i=midEdgeIndexOnRing(vertex.coordinate,ring,initialStore);
+        if(i<0)continue;
+        const a=getVertex(initialStore,ring.vertexIds[i]!),b=getVertex(initialStore,ring.vertexIds[(i+1)%ring.vertexIds.length]!);
+        if(a!==undefined&&b!==undefined&&contains(neighbor.coordinate,a.coordinate,b.coordinate))eligible.add(vertex.id);
+      }
+    }
+  }
+  // その削りで新しくできた角の経路（上の注記）。削る前からある角は区間中点の経路だけに任せる。
+  const oldIds=new Set(referencedVertexIds(old));
+  for(const ring of initial.shape.rings){
+    const ids=ring.vertexIds;
+    ids.forEach((id,i)=>{
+      if(oldIds.has(id)||priorityCited.has(id)||eligible.has(id))return;
+      const vertex=getVertex(initialStore,id);
+      if(vertex===undefined)return;
+      const neighbors=[ids[(i-1+ids.length)%ids.length]!,ids[(i+1)%ids.length]!]
+        .map(n=>getVertex(initialStore,n))
+        .filter((n):n is Vertex=>n!==undefined);
+      for(const edgeRing of other.shape.rings){
+        const j=midEdgeIndexOnRing(vertex.coordinate,edgeRing,initialStore);
+        if(j<0)continue;
+        const a=getVertex(initialStore,edgeRing.vertexIds[j]!);
+        const b=getVertex(initialStore,edgeRing.vertexIds[(j+1)%edgeRing.vertexIds.length]!);
+        if(a!==undefined&&b!==undefined
+          &&neighbors.some(n=>contains(n.coordinate,a.coordinate,b.coordinate))){
+          eligible.add(id);
+          return;
+        }
+      }
+    });
+  }
+  let work=trimmed;
+  const tried=new Set<VertexId>();
+  // 角を入れた後の優先した面を引く差分が、入れる前は計算できたのに計算できなくなる形では
+  // その角の共有を見送る（先読み審査の範囲4・止める指摘3）。輪そのものに傷は無く
+  // `breaksTrimmedRings` では拾えないが、続く別の面の削りが断られて確定全体が落ちる。
+  // 相手はその年に優先した面と実際に重なっている面だけに絞る（B454。外接矩形が重なるだけの
+  // 面まで試すと、競合の多い実データで試し引き算が支配的になる。触れているだけの面や、
+  // 収束のやり直しで後から競合する面では共有の結果が変わりうるが、厳密な挙動一致より
+  // 速さを採る判断）。相手の形と優先した面の土地は共有の間変わらない（入れるのは辺の途中の
+  // 角だけ）ので、重なっているかどうかと入れる前の試行は候補の間で使い回す。受け入れた
+  // 候補の「入れた後」の試行結果が、次の候補の「入れる前」になる。
+  let others: {id:FeatureId;shape:GeoMultiPolygon;box:ShapeBox}[]|undefined;
+  // 優先した面と実際に重なっている面の集合。角を入れる前後で優先した面の土地は
+  // 変わらない（辺の途中の角が増えるだけ）ので、最初の候補で1回だけ、近くの面を
+  // まとめて調べる。面ごとに調べると、そのたびに優先した面の写しと索引を作り直す。
+  let overlappingIds: ReadonlySet<FeatureId>|undefined;
+  const breaksDifference=(before:DomainRoot,after:DomainRoot):boolean=>{
+    const shapeOf=(root:DomainRoot,id:FeatureId)=>{
+      const feature=featureByIdAt(root,time,id);
+      return feature?.kind==='leaf'?shapeAndBoxOf(feature,verticesAt(root,time)):undefined;
+    };
+    const priorityBeforeEntry=shapeOf(before,priorityId);
+    const priorityAfterEntry=shapeOf(after,priorityId);
+    const priorityBefore=priorityBeforeEntry?.shape;
+    const priorityAfter=priorityAfterEntry?.shape;
+    // 重なっている面の判定は角を入れる前の優先面で行う（先読み審査・止める指摘3）。
+    // 入れた後の面で調べると、共通部分を計算できない組が「重なり無し」になり、
+    // 守るべき面が試行から外れて、続く削りが断られる形が残る。
+    const box=priorityBeforeEntry?.box;
+    if(priorityBefore===undefined||priorityAfter===undefined||box===undefined)return false;
+    if(others===undefined){
+      const store=verticesAt(after,time);
+      others=[];
+      for(const other of featuresAt(after,time)){
+        if(other.kind!=='leaf'||other.id===priorityId)continue;
+        const {shape,box:otherBox}=shapeAndBoxOf(other,store);
+        if(shape!==undefined&&otherBox!==undefined)others.push({id:other.id,shape,box:otherBox});
+      }
+    }
+    if(overlappingIds===undefined){
+      const nearOthers=others.filter(other=>[-360,0,360].some(shift=>
+        other.box.minLon+shift<=box.maxLon&&box.minLon<=other.box.maxLon+shift
+        &&other.box.minLat<=box.maxLat&&box.minLat<=other.box.maxLat));
+      overlappingIds=new Set(detectTerminalOverlaps(
+        [{id:priorityId,shape:priorityBefore},...nearOthers.map(other=>({id:other.id,shape:other.shape}))],
+        {onlyInvolving:new Set([priorityId])},
+      ).map(pair=>pair.a===priorityId?pair.b:pair.a));
+    }
+    for(const other of others){
+      // 削る面自身は試さない。角を入れる前の優先面で重なりを調べる形では、
+      // 削った後の面も「重なっている」側に入ることがあり、その試行が断るからと
+      // 角の共有を見送ると重なりが残って確定全体が落ちる（材料Eの3枚目だけ
+      // 先にある方を優先する形）。守るのは重なっている第三の面だけである。
+      if(other.id===adjustId||!overlappingIds.has(other.id))continue;
+      // 優先した面と実際に重なっていない面は試さない（B454）。削る面自身も、削った後は
+      // 重なっていないのでここで外れる。共有こそがその組の重なりを消す操作で、試行が
+      // 断るからと見送ると重なりが残り、収束のやり直しの削りで本当に断られる
+      // （材料E: 3枚目だけ先にある方を優先する形）。重なっている第三の面との試行
+      // （材料Fの保護）は残る。
+      // 試すのは「ほかの面から優先した面を引く」向きだけにする（先読み審査の
+      // 範囲8c・止める指摘1）。逆向き（優先した面からほかの面を引く）は、この
+      // 解決では使わない引き算なのに、それが計算できないだけで角の共有を
+      // 見送ると、辺を共有する2面と新しい三角の間で競合解決が繰り返し出て
+      // 確定しなくなる。第三の面との試行（材料Fの保護）はこの向きで保たれる。
+      // 入れる前の試行は形の組で覚えるので、受け入れた候補の「入れた後」が
+      // 次の候補の「入れる前」としてそのまま当たる。
+      if(!subtractTrialOk(other.shape,priorityBefore))continue;
+      if(!subtractTrialOk(other.shape,priorityAfter))return true;
+    }
+    return false;
+  };
+  for(;;) {
+    const features=featuresAt(work,time);
+    const priority=features.find(f=>f.id===priorityId);
+    if(priority?.kind!=='leaf')return work;
+    const store=verticesAt(work,time);
+    const cited=new Set(referencedVertexIds(priority));
+    let found: {start:VertexId;end:VertexId;vertices:Vertex[]} | undefined;
+    search: for(const id of eligible){
+      if(cited.has(id)||tried.has(id))continue;
+      const vertex=getVertex(store,id);
+      if(vertex===undefined)continue;
+      for(const ring of priority.shape.rings){
+        const i=midEdgeIndexOnRing(vertex.coordinate,ring,store);
+        if(i<0)continue;
+        const start=ring.vertexIds[i]!,end=ring.vertexIds[(i+1)%ring.vertexIds.length]!;
+        const a=getVertex(store,start),b=getVertex(store,end);
+        if(a===undefined||b===undefined)continue;
+        const together=[vertex];
+        for(const candidate of eligible){
+          if(candidate===id||cited.has(candidate)||tried.has(candidate))continue;
+          const body=getVertex(store,candidate);
+          if(body!==undefined&&liesMidEdge(body.coordinate,a.coordinate,b.coordinate))together.push(body);
+        }
+        found={start,end,vertices:together};
+        break search;
+      }
+      tried.add(id);
+    }
+    if(found===undefined)return work;
+    const edge={startVertexId:found.start,endVertexId:found.end};
+    if(found.vertices.length>1){
+      const together=tryInsertAreaVerticesTogether(work.histories,edge,found.vertices,time,calendar,work.snapMarks);
+      if(together!==undefined){
+        const proposed={...work,histories:together};
+        const inserted=featureByIdAt(proposed,time,priorityId);
+        const ids=new Set(inserted===undefined?[]:referencedVertexIds(inserted));
+        if(found.vertices.every(vertex=>ids.has(vertex.id))&&!breaksTrimmedRings(work,proposed)&&!breaksDifference(work,proposed)){
+          work=proposed;
+          for(const v of found.vertices)tried.add(v.id);
+          continue;
         }
       }
     }
-    if (found === undefined) return work;
-    tried.add(found.vertex.id);
-    const histories = insertVertexIntoAreaEdge(
-      work.histories,
-      { startVertexId: found.start, endVertexId: found.end },
-      found.vertex,
-      time,
-      calendar,
-    );
-    if (breaksRingHierarchy(work.histories, histories, calendar)) continue;
-    work = { ...work, histories };
+    const vertex=found.vertices[0]!;
+    tried.add(vertex.id);
+    const histories=insertVertexIntoAreaEdge(work.histories,edge,vertex,time,calendar,work.snapMarks);
+    const proposed={...work,histories};
+    if(breaksTrimmedRings(work,proposed)||breaksDifference(work,proposed))continue;
+    work=proposed;
   }
 }
 

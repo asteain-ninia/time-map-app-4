@@ -242,8 +242,23 @@ function historySpans(h: FeatureHistory, calendar: Calendar): HistorySpans {
   return made;
 }
 
+/**
+ * 記録 1 式ごとの区間の索引の覚え。同じ記録で判定を繰り返す側（所属の輪の判定の既定引数・
+ * 存続期間の編集・引き継ぎの計画）が、全部の系列の区間と指している記録の表を毎回組み直さない。
+ * 記録は書き換えずに新しい配列で置き換える決まりなので、配列の同一性を鍵にできる
+ * （記録の始まり一覧の覚えと同じ作法）。索引の中身は読み手が書き換えない。
+ */
+const indexByHistories = new WeakMap<readonly FeatureHistory[], Map<Calendar, ExistenceIndex>>();
+
 /** 記録 `histories` の区間の索引（同じ地物の系列が重複すれば、断面と同じく先の系列を使う）。 */
 export function existenceIndexOf(histories: readonly FeatureHistory[], calendar: Calendar): ExistenceIndex {
+  let byCalendar = indexByHistories.get(histories);
+  if (byCalendar === undefined) {
+    byCalendar = new Map();
+    indexByHistories.set(histories, byCalendar);
+  }
+  const known = byCalendar.get(calendar);
+  if (known !== undefined) return known;
   const spansOf = new Map<FeatureId, RecordSpan[]>();
   const pointingAt = new Map<FeatureId, PointingRecord[]>();
   for (const h of firstOwnerHistories(histories)) {
@@ -257,7 +272,9 @@ export function existenceIndexOf(histories: readonly FeatureHistory[], calendar:
       else pointing.push({ childId: featureId, span });
     }
   }
-  return { calendar, spansOf, pointingAt };
+  const index: ExistenceIndex = { calendar, spansOf, pointingAt };
+  byCalendar.set(calendar, index);
+  return index;
 }
 
 interface IntervalMemo {

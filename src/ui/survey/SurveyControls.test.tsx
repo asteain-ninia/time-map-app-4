@@ -40,7 +40,7 @@ interface S {
 const P1 = { lon: 100, lat: 50 };
 const P2 = { lon: 130, lat: 20 };
 
-function mountControls(initialMode = EDIT_MODE.View): {
+function mountControls(initialMode: (typeof EDIT_MODE)[keyof typeof EDIT_MODE] = EDIT_MODE.View): {
   store: StoreApi<SessionStore<S>>;
   unmount: () => void;
 } {
@@ -73,6 +73,10 @@ describe('SurveyControls — 測量モードトグル (補助モード, View で
     expect(toggle).toBeEnabled(); // editable でゲートしない
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
     expect(toggle).toHaveTextContent(SURVEY_STRINGS.modeLabel);
+    // BH1-18: ほかの道具と同じ吹き出しで説明する。
+    const bubble = screen.getByTestId('tooltip-bubble');
+    expect(bubble).toHaveTextContent(SURVEY_STRINGS.modeTooltip);
+    expect(toggle.getAttribute('aria-describedby')).toBe(bubble.id);
 
     fireEvent.click(toggle);
     expect(store.getState().survey.active).toBe(true);
@@ -81,6 +85,22 @@ describe('SurveyControls — 測量モードトグル (補助モード, View で
 
     fireEvent.click(screen.getByTestId('survey-toggle'));
     expect(store.getState().survey.active).toBe(false);
+    unmount();
+  });
+
+  it('B406: 描きかけの関門が預かったら、答えるまで測量は始まらない', () => {
+    const { store, unmount } = mountControls(EDIT_MODE.Edit);
+    let proceed: (() => void) | null = null;
+    const removeGate = store.getState().addDraftGate((p) => {
+      proceed = p;
+      return true;
+    });
+    fireEvent.click(screen.getByTestId('survey-toggle'));
+    expect(store.getState().survey.active).toBe(false);
+    expect(proceed).not.toBeNull();
+    act(() => proceed!());
+    expect(store.getState().survey.active).toBe(true);
+    removeGate();
     unmount();
   });
 

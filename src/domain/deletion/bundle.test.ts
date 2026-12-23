@@ -29,7 +29,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
-import { deleteFeatureFromHistories, deletionStateFromHistories } from './bundle';
+import { deleteFeatureFromHistories, deletionStateFromHistories, settlePartlyVanished } from './bundle';
 import { describeDeletionImpact } from './impact';
 import { judgeDeletion, DELETE_VERDICT } from './eligibility';
 import { aggregate, anchorOf, eachInOwnSeries, fid, history, leafTile } from './fixtures';
@@ -392,4 +392,116 @@ it('B177: 一部の年から消えた集約地物だけを上位領域の一覧�
   expect(idsAt(1300)).toEqual([fid('F'), fid('c')]);
   expect(idsAt(1500)).toEqual([fid('c')]);
   expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+});
+
+describe('B308: 持ち主と錨の id に区切りの文字が入っても別の錨と取り違えない', () => {
+  it('集約地物 P（錨「y\\u0000z」）と地物「P\\u0000y」（錨「z」）があっても、消えていない P の上位領域を切らない', () => {
+    const a = leafTile('A', 0, 0, 10, 10, 'P');
+    const other = leafTile('P\u0000y', 20, 0, 10, 10);
+    const target = leafTile('T', 40, 0, 10, 10);
+    const entry = (anchorId: string, features: Parameters<typeof anchorOf>[1], vertices: Parameters<typeof anchorOf>[2]) => ({
+      anchor: anchorOf(anchorId, features, vertices),
+      start: timePointYear(1000),
+      end: null,
+    });
+    const histories: FeatureHistory[] = [
+      { featureId: fid('U'), series: { entries: [entry('anchor-U', [aggregate('U', ['P'])], [])] } },
+      {
+        featureId: fid('P'),
+        series: { entries: [entry('y\u0000z', [aggregate('P', ['A'], 'U')], [])] },
+      },
+      { featureId: fid('A'), series: { entries: [entry('anchor-A', [a.feature], a.vertices)] } },
+      {
+        featureId: fid('P\u0000y'),
+        series: { entries: [entry('z', [other.feature], other.vertices)] },
+      },
+      { featureId: fid('T'), series: { entries: [entry('anchor-T', [target.feature], target.vertices)] } },
+    ];
+    // 掃除で何も消えていない（前後が同じ）なら、後始末も何も変えない。
+    const out = settlePartlyVanished(histories, histories, fid('T'), calendar);
+    const u = out
+      .flatMap((h) => h.series.entries)
+      .flatMap((e) => e.anchor.snapshot.features)
+      .find((f) => f.id === fid('U'));
+    expect(u?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(u?.kind === FEATURE_KIND.Aggregate ? u.childIds : []).toEqual([fid('P')]);
+    expect(out).toEqual(histories);
+  });
+});
+
+describe('B294: 年によって別の上位領域の唯一の下位領域である地物を消しても、空の上位領域は残らない', () => {
+  it('P・Q のどちらも途中の年だけ下位領域を全て失う形で、連合 U はその間だけ居なくなり戻る', () => {
+    const tP = leafTile('T', 0, 0, 10, 10, 'P');
+    const tQ = leafTile('T', 0, 0, 10, 10, 'Q');
+    const a = leafTile('A', 20, 0, 10, 10, 'P');
+    const b = leafTile('B', 40, 0, 10, 10, 'Q');
+    const histories = [
+      history('U', [
+        { year: 1000, features: [aggregate('U', ['P'])], vertices: [] },
+        { year: 2000, features: [aggregate('U', ['P', 'Q'])], vertices: [] },
+      ]),
+      history('P', [
+        { year: 1000, features: [aggregate('P', ['T'], 'U')], vertices: [] },
+        { year: 2000, features: [aggregate('P', [], 'U')], vertices: [] },
+        { year: 3000, features: [aggregate('P', ['A'], 'U')], vertices: [] },
+      ]),
+      history('Q', [
+        { year: 2000, features: [aggregate('Q', ['T'], 'U')], vertices: [] },
+        { year: 3000, features: [aggregate('Q', ['B'], 'U')], vertices: [] },
+      ]),
+      history('T', [
+        { year: 1000, end: 2000, features: [tP.feature], vertices: tP.vertices },
+        { year: 2000, end: 3000, features: [tQ.feature], vertices: tQ.vertices },
+      ]),
+      history('A', [{ year: 3000, features: [a.feature], vertices: a.vertices }]),
+      history('B', [{ year: 3000, features: [b.feature], vertices: b.vertices }]),
+    ];
+    const root: DomainProject = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+
+    const after = deleteOrThrow(root, fid('T'));
+
+    // どの年にも下位領域の無い集約地物が残っていない（読み込みの整合検査が何も言わない）。
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+    // P・Q が戻る年には、U の一覧にも両方が戻っている。
+    const u = effectiveAt(after.histories, timePointYear(3500)).features.find((f) => f.id === fid('U'));
+    expect(u?.kind === FEATURE_KIND.Aggregate ? u.childIds : undefined).toEqual([fid('P'), fid('Q')]);
+  });
+});
+
+describe('B361: 同じ持ち主の系列が 2 本あるとき、削除の束は先の系列だけを判定の世界にする', () => {
+  it('2 本目にだけ居る下位領域は、集約地物を存在させる材料にならない', () => {
+    const cFirst = leafTile('c', 0, 0, 10, 10);
+    const cSecond = leafTile('c', 20, 0, 10, 10, 'P');
+    const z = leafTile('Z', 40, 0, 10, 10);
+    const histories = [
+      history('P', [{ year: 1000, features: [aggregate('P', ['c'])], vertices: [] }]),
+      history('c', [{ year: 1000, features: [cFirst.feature], vertices: cFirst.vertices }]),
+      history('c', [{ year: 1000, features: [cSecond.feature], vertices: cSecond.vertices }]),
+      history('Z', [{ year: 1000, features: [z.feature], vertices: z.vertices }]),
+    ];
+    const { state } = deletionStateFromHistories(histories, calendar);
+    const bundle = state.bundling!.bundles[0]!;
+    // 判定の世界は先の系列だけ（P は数えられる下位領域が居ないので存在しない）。
+    expect(bundle.features.map((f) => f.id)).toEqual([fid('c'), fid('Z')]);
+    // 書き戻しの記録は全系列のまま（2 本目の掃除が届く）。
+    expect(bundle.recorded?.map((f) => f.id)).toEqual([fid('P'), fid('c'), fid('c'), fid('Z')]);
+  });
+
+  it('重複した id そのものを消すと 2 本とも消え、2 本目の参照も掃除される', () => {
+    const dupFirst = leafTile('dup', 0, 0, 10, 10);
+    const dupSecond = leafTile('dup', 20, 0, 10, 10, 'Z');
+    const z = leafTile('Z', 40, 0, 10, 10);
+    const histories = [
+      history('dup', [{ year: 1000, features: [dupFirst.feature], vertices: dupFirst.vertices }]),
+      history('dup', [{ year: 1000, features: [dupSecond.feature], vertices: dupSecond.vertices }]),
+      history('Z', [{ year: 1000, features: [z.feature], vertices: z.vertices }]),
+    ];
+    const root: DomainProject = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    const afterDup = deleteOrThrow(root, fid('dup'));
+    expect(afterDup.histories.map((h) => h.featureId)).toEqual([fid('Z')]);
+    const afterZ = deleteOrThrow(root, fid('Z'));
+    const second = afterZ.histories.filter((h) => h.featureId === fid('dup'))[1]!;
+    expect(second.series.entries[0]!.anchor.snapshot.features[0]!.parentId).toBeUndefined();
+  });
 });

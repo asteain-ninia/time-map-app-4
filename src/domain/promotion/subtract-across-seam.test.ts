@@ -9,6 +9,7 @@ import { QUANTIZE_SCALE, type GeoRing } from '../geometry/index';
 
 import {
   areasMatchWithinRounding,
+  landWithinRoundingOf,
   netLonLatArea,
   sameLandAcrossSeam,
   subtractAcrossSeam,
@@ -101,5 +102,33 @@ describe('一直線の片がある形（B409）', () => {
     const united = uniteAcrossSeam([[[collinear]], [[box(10, 10, 15, 15)]]], 0);
     expect(united).toHaveLength(1);
     expect(netLonLatArea(united!)).toBeCloseTo(25, 6);
+  });
+});
+
+describe('削る側が元の土地の外へ出ていないか（片方向）', () => {
+  const original = [[box(0, 0, 10, 10)]];
+
+  it('東へ1目盛りだけはみ出す形は、丸めの細片として通る', () => {
+    expect(landWithinRoundingOf([[box(0, 0, 10 + 1 / QUANTIZE_SCALE, 10)]], original)).toBe(true);
+  });
+
+  it('東へ0.001はみ出す形は、面積が小さくても幅で断る', () => {
+    expect(landWithinRoundingOf([[box(0, 0, 10.001, 10)]], original)).toBe(false);
+  });
+
+  it('正当に縮んだ形は通る', () => {
+    expect(landWithinRoundingOf([[box(0, 0, 5, 10)]], original)).toBe(true);
+  });
+
+  it('西へ0.001ずれた形は断る', () => {
+    expect(landWithinRoundingOf([[box(-0.001, 0, 9.999, 10)]], original)).toBe(false);
+  });
+
+  it('斜めの切り口の角が目盛りへ丸められて細片ぶんはみ出す形は通る（差分が潰れる形）', () => {
+    const triangle = [[[c(0, 0), c(10, 0), c(5, 9)]]];
+    const trimmed = [[[c(0, 0), c(4.9, 0), c(6.6883117, 5.961039), c(5, 9)]]];
+    expect(landWithinRoundingOf(trimmed, triangle)).toBe(true);
+    const pushedOut = [[[c(0, 0), c(4.9, 0), c(6.69, 5.961039), c(5, 9)]]];
+    expect(landWithinRoundingOf(pushedOut, triangle)).toBe(false);
   });
 });

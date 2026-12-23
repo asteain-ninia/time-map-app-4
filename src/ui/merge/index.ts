@@ -13,10 +13,6 @@ export {
   type UseMergeToolState,
   type UseMergeToolActions,
   type UseMergeToolOptions,
-  type ResolveRecordedFeatures,
-  type ResolveFeatures,
-  type ResolveVertexStore,
-  type ResolveAnchorTime,
   type StartMergeProcess,
   useMergeTool,
 } from './useMergeTool';
@@ -32,8 +28,5 @@ export {
   MergeToolController,
   NO_MERGE_DRAW_SINK,
   type MergeToolControllerProps,
-  type ScreenToWorld,
-  type FeatureAtPoint,
-  type ResolveLeafShape,
   type MergeDrawSink,
 } from './MergeToolController';

@@ -85,6 +85,15 @@ export const CONSISTENCY_BINDING_TEXT = {
   /** 上の文の、食い違う頂点を引いているのが `subject` の下位領域 `part` のとき。 */
   anchorDeleteVertexDivergenceOfPart: (subject: string, part: string, other: string, year: string): string =>
     `${FEATURE_NAME_TEXT.quoted(subject)}の記録を消すと、${year}に下位領域${FEATURE_NAME_TEXT.quoted(part)}が${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、消しませんでした。共有している頂点を、先に${year}で前の記録の位置へ動かしてそろえてから、もう一度消してください（共有の頂点は一緒に動きます）。`,
+  /**
+   * 存続期間以外の確定（吸着など）で、後の年に共有頂点の座標が食い違うので断ったとき（B426）。
+   * `subject` は編集した地物、`other` は同じ頂点を別の位置で持っている地物、`year` はその年の表記。
+   */
+  editVertexDivergence: (subject: string, other: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(subject)}のこの編集を確定すると、${year}に${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、確定しませんでした。`,
+  /** 上の文の、食い違う頂点を引いているのが `subject` の下位領域 `part` のとき。 */
+  editVertexDivergenceOfPart: (subject: string, part: string, other: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(subject)}のこの編集を確定すると、${year}に下位領域${FEATURE_NAME_TEXT.quoted(part)}が${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、確定しませんでした。`,
 } as const;
 
 /**
@@ -95,9 +104,20 @@ export const CONSISTENCY_BINDING_TEXT = {
 export const PARENT_ABSENCE_STRINGS = {
   /** 名前が空の上位領域の呼び方。 */
   unnamedParent: '名前のない上位領域',
-  /** 所属変更では、後の記録で別の所属を選んだ地物もいるので、親を指し続ける地物に限って言う（B395）。 */
-  parentEnds: (parentName: string, endLabel: string, reappearsLabel: string | null, retainRecordedParent = false): string =>
-    `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${endLabel}に終わる` +
-    (retainRecordedParent ? 'ので、その年もこの上位領域を指す地物は、最上位になります' : 'ので、その年から最上位になります') +
+  /** 所属変更では後の記録で別の所属を選んだ地物もいるため、親を指し続ける地物に限って言う。結ぶも同じ文を使う（B395）。 */
+  parentEnds: (parentName: string, endLabel: string, reappearsLabel: string | null): string =>
+    `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${endLabel}に終わるので、その年もこの上位領域を指す地物は、最上位になります` +
     (reappearsLabel === null ? '' : `。${reappearsLabel}に上位領域が再び現れます。その年もこの上位領域を指す地物は、その下位領域になります`),
 } as const;
+
+/** 内部の想定外の断りに付ける、開発者へ報告の案内（FR-117）。道具ごとに写しを持たない。 */
+export const REPORT_HINT = 'お手数ですが開発者へ報告してください。';
+
+/**
+ * 内部の想定外の断りの文に、開発者へ報告の案内をちょうど 1 度だけ付ける（FR-115 / FR-117）。
+ * 中核の文は案内を既に含むことがあるので、含んでいれば重ねない。追加の道具の写しだけが
+ * この確かめを欠き、案内を二重に付けていたため、1 本に寄せた（開発ガイド §5.44）。
+ */
+export function withReportHint(message: string): string {
+  return message.includes('開発者へ報告') ? message : `${message}\n${REPORT_HINT}`;
+}

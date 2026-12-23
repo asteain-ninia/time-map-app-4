@@ -38,6 +38,8 @@ import {
   type ConflictsPendingResult,
   type EditProposal,
   type ProcessResult,
+  type ProcessSteps,
+  type SpatialCheckResult,
   type RejectedResult,
   type Resolution,
   type UntrimmableConflict,
@@ -103,12 +105,13 @@ type PipelineOutcome =
   | { readonly status: typeof PROCESS_STATUS.Rejected; readonly rejection: RejectedResult }
   | { readonly status: 'detected'; readonly conflicts: readonly Conflict[] };
 
-function validatePipeline<S, Snapshot>(
+function* validatePipeline<S, Snapshot>(
   current: S,
   proposal: EditProposal<Snapshot>,
   trialState: S,
   ports: ConsistencyPorts<S, Snapshot>,
-): PipelineOutcome {
+): ProcessSteps<PipelineOutcome> {
+  yield { stage: 'time' };
   // Step 2 — temporal consistency (U09). Early return on failure: spatial
   // detection must NOT run when time validation rejects (受け入れ基準1).
   const time = ports.checkTime(current, proposal);
@@ -125,6 +128,7 @@ function validatePipeline<S, Snapshot>(
 
   // Editing-constraint re-validation before commit (教訓5.26, 受け入れ基準5):
   // self-intersection / whole overlap / hierarchy break / forbidden conditions.
+  yield { stage: 'constraints' };
   const violations = ports.checkConstraints(trialState);
   if (violations.length > 0) {
     return {
@@ -138,7 +142,7 @@ function validatePipeline<S, Snapshot>(
   }
 
   // Step 3 — spatial overlap detection (U10) over the trial result state.
-  const conflicts = ports.detectSpatial(trialState);
+  const conflicts = yield* detectSteps(ports, trialState);
   return { status: 'detected', conflicts };
 }
 
@@ -146,17 +150,19 @@ function validatePipeline<S, Snapshot>(
  * 確定の最後の関門: 確定する形（`finalState`）に {@link ConsistencyPorts.checkBeforeCommit} を掛け、
  * 違反があれば断る（記録しない）。通れば 1 つの取り消し単位にして返す。確定はかならずこれを通る。
  */
-function commitOrReject<S, Snapshot>(
+function* commitOrReject<S, Snapshot>(
   current: S,
   finalState: S,
   trialState: S,
   touched: readonly FeatureId[],
   ports: ConsistencyPorts<S, Snapshot>,
-): ProcessResult<S> {
+): ProcessSteps<ProcessResult<S>> {
+  yield { stage: 'final-check' };
   const violations = ports.checkBeforeCommit?.(finalState, trialState) ?? [];
   if (violations.length > 0) {
     return reject(REJECTION_KIND.ConstraintViolation, MSG_CONSTRAINT_VIOLATION, violations);
   }
+  yield { stage: 'command' };
   const command = ports.makeCommand(current, finalState, touched);
   return { status: PROCESS_STATUS.Committed, state: finalState, command };
 }
@@ -175,6 +181,22 @@ function touchedFeatureIds<Snapshot>(
   return [...set];
 }
 
+/** 検出器自身の区切りがあれば、その実際の進みを返す。 */
+function* detectSteps<S, Snapshot>(ports: ConsistencyPorts<S, Snapshot>, state: S): ProcessSteps<SpatialCheckResult> {
+  yield { stage: 'detect' };
+  return ports.detectSpatialSteps === undefined
+    ? ports.detectSpatial(state)
+    : yield* ports.detectSpatialSteps(state);
+}
+
+/** 同期の呼び手も、同じ段の列を最後まで走らせる。 */
+export function finishProcessSteps<T>(steps: ProcessSteps<T>): T {
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
 // --- public API: step entry points (spec §公開する主関数) -------------------
 
 /**
@@ -190,16 +212,25 @@ export function startProcess<S, Snapshot>(
   proposal: EditProposal<Snapshot>,
   ports: ConsistencyPorts<S, Snapshot>,
 ): ProcessResult<S> {
+  return finishProcessSteps(startProcessSteps(current, proposal, ports));
+}
+
+export function* startProcessSteps<S, Snapshot>(
+  current: S,
+  proposal: EditProposal<Snapshot>,
+  ports: ConsistencyPorts<S, Snapshot>,
+): ProcessSteps<ProcessResult<S>> {
+  yield { stage: 'prepare' };
   // Step 1 — assemble the trial result state from the (indivisible) proposal.
   const trialState = ports.applyProposal(current, proposal);
 
-  const validated = validatePipeline(current, proposal, trialState, ports);
+  const validated = yield* validatePipeline(current, proposal, trialState, ports);
   if (validated.status === PROCESS_STATUS.Rejected) return validated.rejection;
 
   const { conflicts } = validated;
   if (conflicts.length === 0) {
     // No conflict: commit the proposal as one undo unit (FR-73 / FR-94).
-    return commitOrReject(current, trialState, trialState, touchedFeatureIds(proposal, []), ports);
+    return yield* commitOrReject(current, trialState, trialState, touchedFeatureIds(proposal, []), ports);
   }
 
   // Conflicts found: pause confirmation, surface the full structured list +
@@ -224,6 +255,16 @@ export function applyResolutions<S, Snapshot>(
   ports: ConsistencyPorts<S, Snapshot>,
   options: ProcessOptions = {},
 ): ProcessResult<S> {
+  return finishProcessSteps(applyResolutionSteps(current, proposal, resolutions, ports, options));
+}
+
+export function* applyResolutionSteps<S, Snapshot>(
+  current: S,
+  proposal: EditProposal<Snapshot>,
+  resolutions: readonly Resolution[],
+  ports: ConsistencyPorts<S, Snapshot>,
+  options: ProcessOptions = {},
+): ProcessSteps<ProcessResult<S>> {
   // Stopping property (spec §収束の上限): the cap MUST be a finite positive
   // integer or the for-loop below loses its bound. A caller passing Infinity /
   // NaN (e.g. an "unbounded" intent) would defeat termination — clamp those to
@@ -235,14 +276,15 @@ export function applyResolutions<S, Snapshot>(
 
   // Re-run the fixed-order pipeline first (FR-61: 確定前に必ず U09 → U10 を通す,
   // even from a direct call / undo-redo path — 教訓5.26).
+  yield { stage: 'prepare' };
   const trialState = ports.applyProposal(current, proposal);
-  const validated = validatePipeline(current, proposal, trialState, ports);
+  const validated = yield* validatePipeline(current, proposal, trialState, ports);
   if (validated.status === PROCESS_STATUS.Rejected) return validated.rejection;
 
   let conflicts = validated.conflicts;
   if (conflicts.length === 0) {
     // Nothing to resolve — commit the proposal alone (consistent with start).
-    return commitOrReject(current, trialState, trialState, touchedFeatureIds(proposal, []), ports);
+    return yield* commitOrReject(current, trialState, trialState, touchedFeatureIds(proposal, []), ports);
   }
 
   // Index resolutions by their target conflict id. A resolution only counts
@@ -268,7 +310,9 @@ export function applyResolutions<S, Snapshot>(
   const appliedResolutions: Resolution[] = [];
 
   for (let round = 0; round < maxRounds; round += 1) {
-    for (const conflict of conflicts) {
+    for (let i = 0; i < conflicts.length; i += 1) {
+      yield { stage: 'trim', round: round + 1, current: i + 1, total: conflicts.length };
+      const conflict = conflicts[i]!;
       const resolution = byConflict.get(conflict.id);
       if (resolution === undefined) {
         // Unreachable: we verified every conflict is resolved above. Treat a
@@ -295,16 +339,17 @@ export function applyResolutions<S, Snapshot>(
     // ring) that carries zero spatial overlap. Re-running checkConstraints here —
     // the SAME order as the pre-commit pipeline — stops such a state committing
     // (受け入れ基準5: 確定前に必ず制約再検証).
+    yield { stage: 'constraints' };
     const residualViolations = ports.checkConstraints(workState);
     if (residualViolations.length > 0) {
       return reject(REJECTION_KIND.ConstraintViolation, MSG_CONSTRAINT_VIOLATION, residualViolations);
     }
 
     // Step 3 again — re-detect over the adjusted state (FR-61 order preserved).
-    const residual = ports.detectSpatial(workState);
+    const residual = yield* detectSteps(ports, workState);
     if (residual.length === 0) {
       // Step 5 — commit edit + all adjustments as ONE indivisible undo unit.
-      return commitOrReject(current, workState, trialState, touchedFeatureIds(proposal, appliedResolutions), ports);
+      return yield* commitOrReject(current, workState, trialState, touchedFeatureIds(proposal, appliedResolutions), ports);
     }
 
     // New / residual conflicts. If they are all still covered by existing

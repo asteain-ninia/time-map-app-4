@@ -23,7 +23,7 @@
 
 import { useEffect, useRef } from 'react';
 
-import { useModalKeydown } from '../a11y/index';
+import { useKeepFocusInModal, useModalKeydown } from '../a11y/index';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { summarizePieces } from '../../domain/knife/index';
 
@@ -133,6 +133,8 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
   // Esc cancels and Tab / Shift+Tab cycle inside the dialog (背面へ抜けない) — the
   // shared trap (教訓 5.13 / 5.14).
   const onKeyDown = useModalKeydown(dialogRef, onCancel);
+  // 焦点が画面の外（body）へ落ちたままにしない（範囲8・止める指摘）。
+  useKeepFocusInModal(dialogRef);
 
   // Focus the dialog on mount so Esc / Tab are captured (教訓 5.14).
   useEffect(() => {
@@ -156,7 +158,13 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
         className="knife-backdrop"
         data-testid="knife-backdrop"
         aria-hidden="true"
-        onPointerDownCapture={(e) => e.stopPropagation()}
+        onPointerDownCapture={(e) => {
+          e.stopPropagation();
+          // 覆いを押すと焦点が body へ移り Escape が届かなくなるので、
+          // 焦点の移動を止めて画面へ戻す（範囲8・止める指摘）。
+          e.preventDefault();
+          dialogRef.current?.focus();
+        }}
         onClickCapture={(e) => e.stopPropagation()}
       />
       <div

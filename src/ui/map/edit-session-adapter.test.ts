@@ -740,3 +740,90 @@ describe('runProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', () 
     expect(clicked.released).toEqual([EDIT_TOOL.EdgeAdd]);
   });
 });
+
+describe('B421: 共有解除の抑えの引きの始まりと終わり', () => {
+  function setupSuppression() {
+    const events: string[] = [];
+    const { dispatcher } = setup(vertexHit(asFeatureId('L'), asVertexId('v0')), {
+      snapSuppressionDrag: {
+        begin: () => events.push('begin'),
+        settle: (committed) => events.push(`settle:${committed}`),
+      },
+    });
+    return { dispatcher, events };
+  }
+
+  it('確定した引きでは解けた抑えをそのままにし、取り消しとクリックでは戻す', () => {
+    const committed = setupSuppression();
+    committed.dispatcher.pointerDown(ptr(1, 10, 10));
+    committed.dispatcher.pointerMove(ptr(1, 40, 40));
+    committed.dispatcher.pointerUp(ptr(1, 40, 40));
+    expect(committed.events).toEqual(['begin', 'settle:true']);
+
+    const cancelled = setupSuppression();
+    cancelled.dispatcher.pointerDown(ptr(1, 10, 10));
+    cancelled.dispatcher.pointerMove(ptr(1, 40, 40));
+    expect(cancelled.dispatcher.cancelSelectEdit()).toBe(true);
+    expect(cancelled.events).toEqual(['begin', 'settle:false']);
+
+    const clicked = setupSuppression();
+    clicked.dispatcher.pointerDown(ptr(1, 10, 10));
+    clicked.dispatcher.pointerUp(ptr(1, 10, 10));
+    expect(clicked.events).toEqual(['begin', 'settle:false']);
+  });
+});
+
+describe('押した時点で新しい番号を予約する（頂点不変化 塊1b）', () => {
+  it('頂点の移動: 主頂点ぶんを予約する。採番の口が無ければ予約なし', () => {
+    const previews: (DragSession | null)[] = [];
+    let minted = 0;
+    const { dispatcher } = setup(vertexHit(asFeatureId('L'), asVertexId('v0')), {
+      onPreview: (s) => previews.push(s),
+      nextVertexId: () => asVertexId(`minted-${String(minted++)}`),
+    });
+    dispatcher.pointerDown(ptr(1, 10, 10));
+    const session = previews.at(-1)!;
+    expect(session.target.tool).toBe(EDIT_TOOL.VertexMove);
+    if (session.target.tool === EDIT_TOOL.VertexMove) {
+      expect(session.target.movedVertexRenames).toEqual(
+        new Map([[asVertexId('v0'), asVertexId('minted-0')]]),
+      );
+    }
+    dispatcher.pointerUp(ptr(1, 10, 10));
+
+    const bare: (DragSession | null)[] = [];
+    const second = setup(vertexHit(asFeatureId('L'), asVertexId('v0')), {
+      onPreview: (s) => bare.push(s),
+    });
+    second.dispatcher.pointerDown(ptr(1, 10, 10));
+    const bareSession = bare.at(-1)!;
+    if (bareSession.target.tool === EDIT_TOOL.VertexMove) {
+      expect(bareSession.target.movedVertexRenames).toBeUndefined();
+    }
+    second.dispatcher.pointerUp(ptr(1, 10, 10));
+  });
+
+  it('地物の移動: 地物の全頂点ぶんを予約する', () => {
+    const previews: (DragSession | null)[] = [];
+    let minted = 0;
+    const { dispatcher } = setup(featureBodyHit(asFeatureId('L')), {
+      onPreview: (s) => previews.push(s),
+      featureMoveAllowed: () => true,
+      featureVertexIds: () => [asVertexId('v0'), asVertexId('v1'), asVertexId('v0')],
+      nextVertexId: () => asVertexId(`minted-${String(minted++)}`),
+    });
+    dispatcher.pointerDown(ptr(1, 10, 10));
+    const session = previews.at(-1)!;
+    expect(session.target.tool).toBe(EDIT_TOOL.FeatureMove);
+    if (session.target.tool === EDIT_TOOL.FeatureMove) {
+      // 同じ番号の重なりは予約 1 つにまとまる。
+      expect(session.target.movedVertexRenames).toEqual(
+        new Map([
+          [asVertexId('v0'), asVertexId('minted-0')],
+          [asVertexId('v1'), asVertexId('minted-1')],
+        ]),
+      );
+    }
+    dispatcher.pointerUp(ptr(1, 10, 10));
+  });
+});

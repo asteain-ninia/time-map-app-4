@@ -9,7 +9,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { useDeferredCommit, type CommitScheduler } from './useDeferredCommit';
+import { defaultCommitScheduler, useDeferredCommit, type CommitScheduler } from './useDeferredCommit';
 
 /** 遅らせを手で進める足場（本番の rAF＋setTimeout を検査から操れる形にする）。 */
 function manualScheduler(): { schedule: CommitScheduler; flush: () => void } {
@@ -109,5 +109,27 @@ describe('useDeferredCommit — 進行表示と二重クリックの関門（増
     // 消えたあとに走らせても、React の警告なしに完了する。
     expect(() => act(() => s.flush())).not.toThrow();
     expect(onRun).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('defaultCommitScheduler — 隠れたウィンドウでも終わる', () => {
+  it('requestAnimationFrame が来なくても時間切れで1回だけ進む', () => {
+    vi.useFakeTimers();
+    const original = globalThis.requestAnimationFrame;
+    // 隠れたウィンドウでは描画の合図が来ない。
+    globalThis.requestAnimationFrame = (() => 0) as typeof requestAnimationFrame;
+    try {
+      const run = vi.fn();
+      defaultCommitScheduler(run);
+      vi.advanceTimersByTime(99);
+      expect(run).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(2);
+      expect(run).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1000);
+      expect(run).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.requestAnimationFrame = original;
+      vi.useRealTimers();
+    }
   });
 });

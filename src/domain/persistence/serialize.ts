@@ -51,6 +51,7 @@ import {
   idToString,
   sameStringList,
   type FeatureId,
+  type VertexId,
 } from '../ids';
 import {
   createHoleRing,
@@ -130,6 +131,14 @@ export interface FeatureHistory {
   readonly series: AnchorSeries;
 }
 
+/** 共有解除で変わった角の選択上の対応。所有者以外の形・選択には使わない。 */
+export interface SelectionRename {
+  readonly ownerFeatureId: FeatureId;
+  readonly at: TimePoint;
+  readonly from: VertexId;
+  readonly to: VertexId;
+}
+
 /**
  * The complete in-memory domain project state this unit persists and restores.
  * It is the deserialize output and the serialize input — round-trip equality is
@@ -159,6 +168,8 @@ export interface DomainProject {
    * 書かない（吸着し直していない）。
    */
   readonly snapMarks?: readonly SnapMark[];
+  /** 共有解除の選択用。吸着の後追い・形の付け替えには使わない。 */
+  readonly selectionRenames?: readonly SelectionRename[];
 }
 
 // ============================================================================
@@ -394,9 +405,15 @@ export function serialize(project: DomainProject): Manifest {
     project.bundles === undefined || project.bundles.length === 0
       ? withUi
       : { ...withUi, bundles: project.bundles.map(serializeBundle) };
-  return project.snapMarks === undefined || project.snapMarks.length === 0
+  const withMarks = project.snapMarks === undefined || project.snapMarks.length === 0
     ? withBundles
     : { ...withBundles, snapMarks: project.snapMarks.map(serializeSnapMark) };
+  return project.selectionRenames === undefined || project.selectionRenames.length === 0
+    ? withMarks
+    : { ...withMarks, selectionRenames: project.selectionRenames.map(m => ({
+      ownerFeatureId: idToString(m.ownerFeatureId), at: serializeTimePoint(m.at),
+      from: idToString(m.from), to: idToString(m.to),
+    })) };
 }
 
 function serializeSnapMark(m: SnapMark): PersistedSnapMark {
@@ -606,9 +623,15 @@ export function deserialize(manifest: Manifest): DomainProject {
     manifest.bundles === undefined
       ? withUi
       : { ...withUi, bundles: manifest.bundles.map(serializeBundle) };
-  return manifest.snapMarks === undefined
+  const withMarks = manifest.snapMarks === undefined
     ? withBundles
     : { ...withBundles, snapMarks: manifest.snapMarks.map(deserializeSnapMark) };
+  return manifest.selectionRenames === undefined || manifest.selectionRenames.length === 0
+    ? withMarks
+    : { ...withMarks, selectionRenames: manifest.selectionRenames.map(m => ({
+      ownerFeatureId: asFeatureId(m.ownerFeatureId), at: toTimePoint(m.at),
+      from: asVertexId(m.from), to: asVertexId(m.to),
+    })) };
 }
 
 function deserializeSnapMark(m: PersistedSnapMark): SnapMark {
@@ -817,7 +840,8 @@ export function projectsEqual(a: DomainProject, b: DomainProject): boolean {
     settingsEqual(a.settings, b.settings) &&
     baseMapsEqual(a.baseMap, b.baseMap) &&
     uiSettingsEqual(a.uiSettings, b.uiSettings) &&
-    snapMarksEqual(a.snapMarks ?? [], b.snapMarks ?? [])
+    snapMarksEqual(a.snapMarks ?? [], b.snapMarks ?? []) &&
+    selectionRenamesEqual(a.selectionRenames ?? [], b.selectionRenames ?? [])
   );
 }
 
@@ -829,5 +853,13 @@ function snapMarksEqual(a: readonly SnapMark[], b: readonly SnapMark[]): boolean
       if (m.trackedBefore !== n.trackedBefore) return false;
     } else if (!timePointsEqual(m.trackedBefore, n.trackedBefore)) return false;
     return m.from === n.from && m.to === n.to && timePointsEqual(m.at, n.at);
+  });
+}
+
+function selectionRenamesEqual(a: readonly SelectionRename[], b: readonly SelectionRename[]): boolean {
+  return a.length === b.length && a.every((m, i) => {
+    const n = b[i]!;
+    return m.ownerFeatureId === n.ownerFeatureId && m.from === n.from &&
+      m.to === n.to && timePointsEqual(m.at, n.at);
   });
 }

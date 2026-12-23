@@ -278,3 +278,17 @@ describe('reverse index', () => {
     expect(referencesOf(base, V('vA2'), index)).toEqual(referencesOf(base, V('vA2')));
   });
 });
+
+it('B177: 頂点を絞った逆引きも、全部の逆引きから該当する鍵を抜いたものと同じ', () => {
+  const s = state([], [
+    {container:ring('A','r'),vertexIds:[V('old'),V('x'),V('x')]},
+    {container:ring('B','r'),vertexIds:[V('x'),V('y')]},
+    {container:line('C'),vertexIds:[V('y'),V('x'),V('z')]},
+    {container:ring('A','r'),vertexIds:[V('x'),V('k'),V('y')]},
+  ]);
+  const full = buildReverseIndex(s);
+  for(const ids of [[],['x'],['x','y','missing'],['old','k','z']]) {
+    const wanted = new Set(ids.map(V));
+    expect(buildReverseIndex(s,wanted)).toEqual(new Map([...full].filter(([id])=>wanted.has(id))));
+  }
+});

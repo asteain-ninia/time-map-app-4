@@ -36,6 +36,9 @@ import { createLiveAffiliationBinding, createLiveKnifeBinding, createLiveMergeBi
 import { createAnchorIntervalCommandForRoot } from './consistency-interval-binding';
 import { featuresAt, verticesAt } from './live-lookup';
 import { buildChangeStartIntent } from './property/index';
+import { applyResolutionAt } from './consistency-resolution';
+import { INCONSISTENCY } from '../domain/persistence/index';
+import { SUBTRACT_REJECTION, subtractRepairPeriods } from './file-ops/repair-overlap-subtract';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -238,5 +241,61 @@ describe('B191: 上位領域がどの年からも消える操作で、記録が�
     expect(rawParentAt(merged, 'K', 1200)).toBeUndefined();
     expect(rawParentAt(merged, 'L', 1700)).toBeUndefined();
     expectSavable(merged);
+  });
+
+  // 上位領域 P の下位領域は面 Y だけ（どちらも 1000 年から）。最上位の面 Z は Y と同じ形。
+  function overlapWorld(): DomainProject {
+    const y = leafTile('Y', 0, 0, 10, 10, 'P');
+    const z = leafTile('Z', 0, 0, 10, 10);
+    return project([
+      hist('P', [[1000, null, [aggregate('P', ['Y'])], []]]),
+      hist('Y', [[1000, null, [y.feature], y.vertices]]),
+      hist('Z', [[1000, null, [z.feature], z.vertices]]),
+    ]);
+  }
+
+  it('6: P の開始年を 2000 年へ動かし、2000 年の重なりの解決で Y が全域を失う（P が丸ごと消える）', () => {
+    const moved = changeStart(overlapWorld(), 'P', 2000);
+    // Y の 1000〜2000 年の記録は P を指したまま（決まりどおり。指摘は出ない）。
+    expect(rawParentAt(moved, 'Y', 1500)).toBe('P');
+    expectSavable(moved);
+    let n = 0;
+    const resolved = applyResolutionAt(
+      {
+        getRoot: () => moved,
+        nextVertexId: () => asVertexId(`w${String((n += 1))}`),
+        nextRingId: () => asRingId(`wr${String((n += 1))}`),
+      },
+      Y(2000),
+    )(moved, {
+      id: 'c6',
+      kind: 'terminal-overlap',
+      time: { kind: 'range', from: Y(2000), spans: [{ from: Y(2000), until: null }] },
+      slices: [Y(2000)],
+      a: { featureId: fid('Z'), displayName: 'Z' },
+      b: { featureId: fid('Y'), displayName: 'Y' },
+      overlap: [],
+    }, { conflictId: 'c6', priorityFeatureId: fid('Z'), adjustFeatureId: fid('Y') });
+    if (resolved === undefined) throw new Error('解決できない');
+    expect(featureIdsInAnyAnchor(resolved.histories).has(fid('P'))).toBe(false);
+    // P がどの年からも消えたので、Y の前の年の記録の所属は外れる（保存が止まらない）。
+    expect(rawParentAt(resolved, 'Y', 1500)).toBeUndefined();
+    expectSavable(resolved);
+  });
+
+  it('7: 修復で差し引く道では、形が残らない差し引きを断り、壊れた参照のある記録を作らない', () => {
+    const moved = changeStart(overlapWorld(), 'P', 2000);
+    const result = subtractRepairPeriods(moved, [{
+      inconsistency: {
+        kind: INCONSISTENCY.TerminalExclusion,
+        featureIds: [fid('Y'), fid('Z')],
+        featureNames: ['Y', 'Z'],
+        timeRange: { start: Y(2000), end: null },
+      },
+      choice: { adjust: fid('Y') },
+    }], calendar);
+    // 修復は形が残らない差し引きを断る（B91 の決まり）。断るので記録は元のままで保存できる。
+    expect(result).toEqual({ kind: 'rejected', reason: SUBTRACT_REJECTION.FeatureGone });
+    expectSavable(moved);
   });
 });

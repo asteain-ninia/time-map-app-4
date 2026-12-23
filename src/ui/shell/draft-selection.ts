@@ -30,6 +30,25 @@ export function shouldAnnounceUnconfirmedDrawingExit(
       (next.activeTool !== null && next.activeTool !== previous));
 }
 
+/**
+ * 確認を待つ間に描きかけがどうなったか（B423）。自分で捨てて無くなっただけなら、
+ * 待っていた操作は進めてよい。別の描きかけに替わっていたら、承認していない描きかけを
+ * 失わせないため断る。もとから無かった描きかけが現れた形も、替わった側に数える。
+ */
+export function drawingDiscardedWhileWaiting(
+  before: object | null,
+  now: object | null,
+): boolean {
+  return before !== null && now === null;
+}
+
+export function drawingReplacedWhileWaiting(
+  before: object | null,
+  now: object | null,
+): boolean {
+  return now !== before && now !== null;
+}
+
 export interface HeldDrawingTarget {
   readonly tool: ToolId;
   readonly id: FeatureId;

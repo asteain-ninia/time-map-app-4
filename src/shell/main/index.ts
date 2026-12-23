@@ -65,7 +65,7 @@ const SMOKE_TIMEOUT_MS = 30_000;
 const E2E_TEST = process.env['E2E_TEST'] === '1';
 
 // Offscreen-only mode (E2E_OFFSCREEN=1): **オフスクリーン描画だけ**を有効にし、
-// E2E 専用の投入口（`window.timeMapE2E` / `window.__E2E_HARNESS__`）は **本番と同じく
+// E2E 専用の投入口（`window.timeMapE2E` / `window.__E2E__`）は **本番と同じく
 // 一切開かない** 第 3 の旗（F1）。
 //
 // なぜ要るのか: 「本番相当の起動では E2E の口が生えない」ことを実物で確かめる spec

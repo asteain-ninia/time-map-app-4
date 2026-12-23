@@ -162,7 +162,7 @@ function buildAreas(
   const out: EvaluatedFeature[] = [];
   for (const shape of resolved.shapes) {
     // 設計書 §D.6 の規則 1: **選択中の地物と親までの道筋は、表示条件に関わらず必ず描く。**
-    // 「選んだのに地図に何も出ない」を構造的に消す（C10 / 報告 11 §4）。
+    // 「選んだのに地図に何も出ない」を構造的に消す。
     if (!filtered.visibleIds.has(shape.featureId) && !alwaysDrawn.has(shape.featureId)) {
       continue;
     }

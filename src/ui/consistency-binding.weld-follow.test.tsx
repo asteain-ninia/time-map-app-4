@@ -31,6 +31,7 @@ import {
 import { createGeoParams } from '../domain/geo/geo-params';
 import { multiPolygonAreaKm2 } from '../domain/geo/geodesy';
 import { buildForest } from '../domain/hierarchy/forest';
+import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
@@ -1023,6 +1024,51 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
     expect(citedAt(after, 'A', 3000)).toContain('qm@23,10');
     for (const year of [ADD_YEAR, 3000]) expect(overlapsAt(after, year)).toEqual([]);
     expect(issuesAfterReload(after)).toEqual([]);
+    const planar = (id: string, at: number) => {
+      const t = timePointYear(at);
+      const f = featuresAt(after, t).find(x => x.id === asFeatureId(id));
+      if (f?.kind !== 'leaf') throw Error('面が無い');
+      return netLonLatArea(resolveLeafShape(f.shape, verticesAt(after, t))!);
+    };
+    expect(planar('Q', 3000)).toBeCloseTo(370, 6);
+    expect(planar('A', 3000)).toBeCloseTo(348.8, 6);
+  });
+
+  it('先に中点を2度後の年へ動かしてから面を足す: 優先面の形を変えずに各年の切り口を共有する', () => {
+    const before = project([history('Q', 0, Q)]);
+    const moved = move(move(before, Q, 3000, [v('qm', 23, 10)]), Q, 4000, [v('qm', 24, 10)]);
+    const after = committed(addAndTrim(moved, A).result).state;
+    const planar = (id: string, at: number) => {
+      const t = timePointYear(at);
+      const f = featuresAt(after, t).find(x => x.id === asFeatureId(id));
+      if (f?.kind !== 'leaf') throw Error('面が無い');
+      return netLonLatArea(resolveLeafShape(f.shape, verticesAt(after, t))!);
+    };
+    for (const [year, qArea, aArea, boundary] of [[2000, 400, 320, 20], [3000, 370, 348.8, 20.6], [4000, 360, 358.4, 20.8]] as const) {
+      expect(planar('Q', year)).toBeCloseTo(qArea, 6);
+      expect(planar('A', year)).toBeCloseTo(aArea, 6);
+      const shared = new Set(citedAt(after, 'Q', year));
+      for (const lat of [2, 18]) {
+        const match = citedAt(after, 'A', year).find(c => c.endsWith(`@${boundary},${lat}`));
+        expect(match).toBeDefined();
+        expect(shared.has(match!)).toBe(true);
+      }
+      expect(overlapsAt(after, year)).toEqual([]);
+    }
+    expect(startsOf(after, 'Q')).toEqual([0, 3000, 4000]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('対照: 先に中点を削る面の側へ動かす場合は従来どおり後の年で削り直す', () => {
+    const moved = move(project([history('Q', 0, Q)]), Q, 3000, [v('qm', 17, 10)]);
+    const after = committed(addAndTrim(moved, A).result).state;
+    const t = timePointYear(3000);
+    const f = featuresAt(after, t).find(x => x.id === asFeatureId('A'));
+    if (f?.kind !== 'leaf') throw Error('面が無い');
+    expect(netLonLatArea(resolveLeafShape(f.shape, verticesAt(after, t))!)).toBeCloseTo(291.2, 6);
+    expect(citedAt(after, 'A', 3000)).toContain('qm@17,10');
+    expect(overlapsAt(after, 3000)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
   });
 
   it('Q が A の中に丸ごと入る（A に穴があく）: 穴の輪も qm を引く', () => {
@@ -1177,4 +1223,143 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
     })]);
   });
 
+});
+
+describe('B311 競合解決の共有中点', () => {
+  const vertical = face('Q', [
+    ['q0', 20, 0], ['q1', 40, 0], ['q2', 40, 20], ['q3', 20, 20], ['qm', 20, 10],
+  ]);
+  const slope = face('Q', [
+    ['q0', 0, 0], ['qm', 16, 8.03125], ['q1', 32, 16.0625], ['q2', 32, 24], ['q3', 0, 24],
+  ]);
+  const slopeA = face('A', [['a0', 1, -2], ['a1', 17, -2], ['a2', 17, 12], ['a3', 1, 12]]);
+
+  it.each([1, 2, 3])('元の辺から %s 目盛り内側にある中点を共有する', (cells) => {
+    const east = 20 + cells / 10000000;
+    const a = face('A', [['a0', 0, 2], ['a1', east, 2], ['a2', east, 18], ['a3', 0, 18]]);
+    const root = project([history('Q', 0, vertical)]);
+    const { result } = addAndTrim(root, a);
+    const after = committed(result).state;
+    expect(citedAt(after, 'A', ADD_YEAR)).toContain('qm@20,10');
+    expect(citedAt(after, 'Q', ADD_YEAR)).toContain('qm@20,10');
+    expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+    expect(committed(result).command.undo(after).state).toBe(root);
+  });
+
+  it('未丸めの斜めの切り口にあった中点を共有し、後で動けば両面で同じ id を引く', () => {
+    const root = project([history('Q', 0, slope)]);
+    const { result } = addAndTrim(root, slopeA);
+    const after = committed(result).state;
+    expect(citedAt(after, 'A', ADD_YEAR)).toContain('qm@16,8.03125');
+    expect(citedAt(after, 'Q', ADD_YEAR)).toContain('qm@16,8.03125');
+    expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+    expect(committed(result).command.undo(after).state).toBe(root);
+    const now = featuresAt(after, timePointYear(ADD_YEAR)).find((f) => f.id === asFeatureId('Q'))!;
+    const moved = move(after, { feature: now, vertices: [] }, 3000, [v('qm', 16, 7.9)]);
+    expect(citedAt(moved, 'A', 3000)).toContain('qm@16,7.9');
+    expect(citedAt(moved, 'Q', 3000)).toContain('qm@16,7.9');
+    expect(overlapsAt(moved, 3000)).toEqual([]);
+    expect(issuesAfterReload(moved)).toEqual([]);
+  });
+
+  it.each([0, 1, 2])('削る前から接するか %s 目盛り外にある別の辺の中点は、頼まれていない共有をしない', (cells) => {
+    const east = 20 + cells / 10000000;
+    const q = face('Q', [
+      ['q0', 15, 0], ['q1', 40, 0], ['q2', 40, 20], ['q3', east, 20], ['qm', east, 15],
+      ['q4', east, 10], ['q5', 15, 10],
+    ]);
+    const a = face('A', [['a0', 0, 0], ['a1', 20, 0], ['a2', 20, 20], ['a3', 0, 20]]);
+    const after = committed(addAndTrim(project([history('Q', 0, q)]), a).result).state;
+    expect(citedAt(after, 'A', ADD_YEAR).some((c) => c.startsWith('qm@'))).toBe(false);
+    expect(citedAt(after, 'Q', ADD_YEAR).some((c) => c.startsWith('qm@'))).toBe(true);
+    expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('継ぎ目をまたぐ斜めの切り口も同じ優先面の頂点に溶接する', () => {
+    const q = face('Q', [
+      ['q0', 170, 0], ['qm', -174, 8.03125], ['q1', -158, 16.0625], ['q2', -158, 24], ['q3', 170, 24],
+    ]);
+    const a = face('A', [['a0', 171, -2], ['a1', -173, -2], ['a2', -173, 12], ['a3', 171, 12]]);
+    const result = committed(addAndTrim(project([history('Q', 0, q)]), a).result).state;
+    expect(citedAt(result, 'A', ADD_YEAR)).toContain('qm@-174,8.03125');
+    expect(citedAt(result, 'Q', ADD_YEAR)).toContain('qm@-174,8.03125');
+    expect(overlapsAt(result, ADD_YEAR)).toEqual([]);
+    expect(issuesAfterReload(result)).toEqual([]);
+  });
+});
+
+describe('B322 の残り: 削りで溶接した角の後追いで面積 0 になったリング', () => {
+  // D（0〜10・10〜20）の北東の角 v は 500 年に (11,23) へ動く。100 年に足す N は
+  // (0,10)→(10,10)→(11,23)→(0,20) で、D を優先して削ると (0,20)→(11,23)→(10,10)→v(10,20)
+  // が残る。後追いで v が 500 年に (11,23) へ動くと、同じリングの別の頂点と重なって
+  // 行って戻る面積 0 のリングになる。全域を失う年は居なくなるのが決まり（B77）なので、
+  // 確定を断らず、500 年からは N が居ない形にする。
+  const D = face('D', [['d0', 0, 10], ['d1', 10, 10], ['v', 10, 20], ['d3', 0, 20]]);
+  const rootWithMovedCorner = (): DomainRoot =>
+    move(project([history('D', 0, D)]), D, 500, [v('v', 11, 23)]);
+
+  function addAt100(root: DomainRoot, piece: Piece) {
+    const proposal = addProposal(piece, 100);
+    const binding = bindingFor(root);
+    const first = binding.startProcess(proposal);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
+    return binding.applyResolutionsFor(proposal)(
+      first.conflicts.map((c) => {
+        const other = [c.a, c.b].find((p) => p.featureId !== piece.feature.id);
+        if (other === undefined) throw new Error('相手が居ない');
+        return { conflictId: c.id, priorityFeatureId: other.featureId, adjustFeatureId: piece.feature.id };
+      }),
+    );
+  }
+
+  it('面積 0 のリングだけなら、その年から居なくなり、確定は通る', () => {
+    const root = rootWithMovedCorner();
+    const N = face('N', [['n0', 0, 10], ['n1', 10, 10], ['n2', 11, 23], ['n3', 0, 20]]);
+    const result = addAt100(root, N);
+    const after = committed(result).state;
+    expect(citedAt(after, 'N', 100)).toContain('v@10,20');
+    expect(citedAt(after, 'N', 100)).toContain('n2@11,23');
+    expect(citedAt(after, 'N', 499)).not.toEqual([]);
+    expect(citedAt(after, 'N', 500)).toEqual([]);
+    expect(citedAt(after, 'N', 600)).toEqual([]);
+    expect(startsOf(after, 'D')).toEqual([0, 500]);
+    expect(citedAt(after, 'D', 600)).toContain('v@11,23');
+    expect(overlapsAt(after, 100)).toEqual([]);
+    expect(overlapsAt(after, 600)).toEqual([]);
+    expect(ringShapeViolationsIntroduced(root, after)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+    expect(preSave(after)).toEqual([]);
+    expect(committed(result).command.undo(after).state).toBe(root);
+  });
+
+  it('面積のある別のリングが残るなら、そのリングだけを残して居続ける', () => {
+    const root = rootWithMovedCorner();
+    const quad: readonly Corner[] = [['n0', 0, 10], ['n1', 10, 10], ['n2', 11, 23], ['n3', 0, 20]];
+    const far: readonly Corner[] = [['f0', 30, 0], ['f1', 40, 0], ['f2', 40, 10], ['f3', 30, 10]];
+    const N: Piece = {
+      feature: createLeafFeature(
+        asFeatureId('N'),
+        createBasicAttributes('N', 0, 9999),
+        COLOR,
+        createShape([
+          createTerritoryRing(asRingId('r-N'), quad.map(([id]) => asVertexId(id))),
+          createTerritoryRing(asRingId('r-N-far'), far.map(([id]) => asVertexId(id))),
+        ]),
+      ),
+      vertices: [...quad, ...far].map(([id, lon, lat]) => v(id, lon, lat)),
+    };
+    const after = committed(addAt100(root, N)).state;
+    expect(citedAt(after, 'N', 100)).toContain('v@10,20');
+    const at600 = citedAt(after, 'N', 600);
+    expect(at600).toContain('f0@30,0');
+    expect(at600).not.toContain('n2@11,23');
+    expect(at600.some((c) => c.startsWith('v@'))).toBe(false);
+    expect(overlapsAt(after, 600)).toEqual([]);
+    expect(ringShapeViolationsIntroduced(root, after)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+    expect(preSave(after)).toEqual([]);
+  });
 });

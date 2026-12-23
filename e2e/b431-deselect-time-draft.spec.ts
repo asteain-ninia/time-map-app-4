@@ -71,16 +71,10 @@ for (const response of ['return', 'month-return', 'discard', 'round-trip', 'same
       if (response === 'round-trip') await jumpToYear(page, 1150);
       await expect(prompt).toBeVisible();
       await page.getByTestId((response === 'return' || response === 'month-return') ? 'draft-discard-keep' : 'draft-discard-drop').click();
-      const goesAway = response === 'discard';
-      const deselects = response === 'same-year' || response === 'round-trip' || response === 'two-points';
-      if (goesAway) {
-        await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.draftDiscardChangedContext);
-        await expect(name).toHaveValue('編集中の名');
-        await expect(prompt).toBeVisible();
-      } else {
-        await expect(prompt).toHaveCount(0, { timeout: 3000 });
-      }
-      await expect(page.getByTestId('timeline-current')).toHaveText(goesAway ? '1200年' : response === 'month-return' ? '1150年6月' : '1150年');
+      // B431: 年を動かした後の［入力中の内容を捨てる］も 1 回で効き、選択も外れる。
+      const deselects = response === 'discard' || response === 'same-year' || response === 'round-trip' || response === 'two-points';
+      await expect(prompt).toHaveCount(0, { timeout: 3000 });
+      await expect(page.getByTestId('timeline-current')).toHaveText(response === 'discard' ? '1200年' : response === 'month-return' ? '1150年6月' : '1150年');
       await expect(selected).toHaveText(deselects ? '' : 'b');
       if (response === 'return' || response === 'month-return') await expect(name).toHaveValue('編集中の名');
       await expect(page.getByTestId('app-can-undo')).toHaveText('0');

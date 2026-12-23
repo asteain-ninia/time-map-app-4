@@ -89,6 +89,10 @@ describe('GlobalDepthControl — 個別フォーカス (FR-43, 常設・disabled
     expect(screen.getByTestId('depth-focus-depth')).toBeDisabled();
     expect(screen.getByTestId('depth-focus-emphasize')).toBeDisabled();
     expect(screen.getByTestId('depth-focus-clear')).toBeDisabled();
+    // BH1-18: 無効の間も「やめる」が何をやめるのか吹き出しで言う。
+    const bubble = screen.getByTestId('tooltip-bubble');
+    expect(bubble).toHaveTextContent(DISPLAY_CONTROL_STRINGS.clearFocusHint);
+    expect(screen.getByTestId('depth-focus-clear').getAttribute('aria-describedby')).toBe(bubble.id);
   });
 
   it('選んだ地物がその年に存在しないときは、名前の代わりに存在しないと言う（1-9）', () => {

@@ -20,7 +20,7 @@ import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { collectRawIds } from '../promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
-import { timePointYear } from '../time/time-point';
+import { timePointYear, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
 import { applyEditProposal } from './apply-proposal';
 import { applyAddProposal } from './apply-add-proposal';
@@ -82,8 +82,12 @@ function add(root: DomainProject, year: number, piece: Piece): DomainProject {
 
 /** 「頂点」の道具で頂点を動かす確定（形はそのまま、体だけ）。 */
 function move(root: DomainProject, piece: Piece, year: number, bodies: readonly Vertex[]): DomainProject {
+  return moveAt(root, piece, timePointYear(year), bodies);
+}
+
+function moveAt(root: DomainProject, piece: Piece, at: TimePoint, bodies: readonly Vertex[]): DomainProject {
   const snapshot: FeatureSnapshot = { feature: piece.feature, vertices: bodies };
-  return applyEditProposal(root, createEditProposal(piece.feature.id, timePointYear(year), snapshot), calendar);
+  return applyEditProposal(root, createEditProposal(piece.feature.id, at, snapshot), calendar);
 }
 
 /** 「頂点」の道具で `dragged` を引いて `target` へ吸着させた確定（離した場所は吸着先そのものではない）。 */
@@ -316,6 +320,48 @@ describe('吸着先の頂点が後の年に別の頂点へ吸着し直される:
     // 吸着先と付け替え先の記録には触らない。
     expect(historyOf(reverse, 'K')).toBe(historyOf(edited, 'K'));
     expect(historyOf(reverse, 'E')).toBe(historyOf(edited, 'E'));
+  });
+
+  it('同じ歴上点に月日つきの錨と年だけの吸着し直しがある: 後から足した地物の錨の書き方は吸着し直しの年だけになる', () => {
+    // 2000年1月1日に甲の別の頂点 k0 を動かし、年だけの2000年で k1 を e へ吸着し直す。
+    // 乙を先に足せば乙の新しい錨は年だけの2000年。後から足す後追いも同じ書き方でなければならない
+    // （等しい歴上点の錨の書き方を採ると、錨の id まで操作順で変わる）。
+    const s0 = add(add(emptyProject(), 0, K), 0, E);
+    const edits = (root: DomainProject): DomainProject =>
+      snap(moveAt(root, K, timePointYearMonthDay(2000, 1, 1), [v('k0', -1, 10)]), K, 2000, 'k1', RELEASED_K1, 'e');
+    const forward = edits(add(s0, 1000, O3));
+    const reverse = add(edits(s0), 1000, O3);
+
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(historyOf(reverse, 'O')!.series.entries.map((e) => e.start)).toEqual([
+      timePointYear(1000),
+      timePointYear(2000),
+    ]);
+    expect(citedAt(reverse, 'O', 2000)).toEqual(['e@12,12', 'o1@10,15', 'o2@5,15']);
+    expect(issues(reverse)).toEqual([]);
+
+    // 逆の組み合わせ（年だけの錨と月日つきの吸着し直し）でも、書き方は吸着し直しの側になる。
+    const snapAt = (root: DomainProject): DomainProject => {
+      const snapshot: FeatureSnapshot = {
+        feature: K.feature,
+        vertices: [createVertex(asVertexId('k1'), RELEASED_K1.coordinate)],
+        sharePair: { dragged: asVertexId('k1'), target: asVertexId('e') },
+      };
+      return applyEditProposal(
+        root,
+        createEditProposal(K.feature.id, timePointYearMonthDay(2000, 1, 1), snapshot),
+        calendar,
+      );
+    };
+    const edits2 = (root: DomainProject): DomainProject => snapAt(move(root, K, 2000, [v('k0', -1, 10)]));
+    const forward2 = edits2(add(s0, 1000, O3));
+    const reverse2 = add(edits2(s0), 1000, O3);
+    expect(recordOf(reverse2)).toEqual(recordOf(forward2));
+    expect(historyOf(reverse2, 'O')!.series.entries.map((e) => e.start)).toEqual([
+      timePointYear(1000),
+      timePointYearMonthDay(2000, 1, 1),
+    ]);
+    expect(issues(reverse2)).toEqual([]);
   });
 
   it('線の追加で、後の年に別の線の頂点へ吸着し直される線の頂点へ吸着しても同じ（線情報どうしの共有）', () => {

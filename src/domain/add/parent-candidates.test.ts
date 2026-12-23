@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import {
+  createAggregateFeature,
   createLeafFeature,
   createLineFeature,
   createPointFeature,
@@ -98,5 +99,19 @@ describe('parentCandidates (FR-77 / 教訓 5.3 / 5.18)', () => {
     expect(cands).toHaveLength(1);
     expect(cands[0]?.displayName.trim().length).toBeGreaterThan(0);
     expect(cands[0]?.displayName).toBe('U');
+  });
+
+  it('B362: その年に存在しない集約地物は、存在する候補の後ろに印付きで出す', () => {
+    const absent = createAggregateFeature(
+      asFeatureId('GONE'),
+      createBasicAttributes('消えた国', 0, 100),
+      color,
+      [],
+    );
+    const cands = parentCandidates([leaf('A')], () => true, [absent, leaf('B')]);
+    expect(cands).toEqual([
+      { featureId: asFeatureId('A'), displayName: 'A' },
+      { featureId: asFeatureId('GONE'), displayName: '消えた国', absent: true },
+    ]);
   });
 });

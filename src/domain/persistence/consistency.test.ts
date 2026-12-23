@@ -697,6 +697,26 @@ describe('duplicate-owner histories (one featureId, two timelines)', () => {
     expect(find(checkConsistency(project, CAL), INCONSISTENCY.DuplicateOwnerHistory)).toBeUndefined();
   });
 
+  it('B361: 年ごとの検査は先の系列だけを見る（2 本目だけの重なりは言わない）', () => {
+    const first = squareLeaf('dup', '先の国', 0, 0);
+    const second = squareLeaf('dup', '後の国', 20, 0);
+    const other = squareLeaf('other', '相手国', 20, 0);
+    const project: DomainProject = {
+      histories: [
+        singleAnchorHistory('dup', [first.feature], createVertexStore(first.vertices), 0),
+        singleAnchorHistory('dup', [second.feature], createVertexStore(second.vertices), 0),
+        singleAnchorHistory('other', [other.feature], createVertexStore(other.vertices), 0),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    // 2 本目は修復で丸ごと落ちる記録なので、その中だけの重なりは行にしない。
+    // 重複そのものの行は残る。
+    expect(checkConsistency(project, CAL).inconsistencies.map((i) => i.kind)).toEqual([
+      INCONSISTENCY.DuplicateOwnerHistory,
+    ]);
+  });
+
   it('repair (drop duplicate owner histories) keeps the first and re-validates clean', () => {
     const project = projectWithDuplicateOwner();
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.DuplicateOwnerHistory)!;

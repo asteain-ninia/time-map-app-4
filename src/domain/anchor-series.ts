@@ -437,6 +437,26 @@ export function effectiveEnd(
 
 // --- §5.8 resolution: effective anchor at a time ----------------------------
 
+// B59: short per-feature series stay on the simple scan. For long immutable
+// entry arrays, remember only whether ALL normalized starts are safe integers
+// in nondecreasing order under this exact immutable calendar. Weak keys do not
+// retain old arrays reachable only through discarded undo frames. Never infer
+// order from the AnchorSeries type: the persistence checker reads raw series.
+// The proof is keyed by array identity, so a long array is frozen when first
+// read here: `entries` is already `readonly` in the type, and freezing makes
+// an in-place rewrite (which would silently stale the proof) throw instead
+// of returning an old answer.
+const ORDER_PROOF_MIN_ENTRIES = 128;
+const startOrders = new WeakMap<readonly AnchorEntry[], WeakMap<Calendar, boolean>>();
+interface StartOrderProof { ordered: boolean }
+
+function orderedStarts(starts: readonly Normalized[]): boolean {
+  return starts.every((start, i) =>
+    Number.isSafeInteger(start) &&
+    (i === 0 || compareNormalized(starts[i - 1]!, start) <= 0),
+  );
+}
+
 /**
  * Resolves the anchor effective at `time` (§5.8). The result is the entry with
  * the greatest start <= time; if that entry has an end and time >= end, the
@@ -449,7 +469,23 @@ export function resolveAt(
   time: TimePoint,
   calendar: Calendar,
 ): Resolution {
-  return effectiveEntry(series.entries, undefined, normalize(time, calendar), calendar);
+  const entries = series.entries;
+  const t = normalize(time, calendar);
+  if (entries.length < ORDER_PROOF_MIN_ENTRIES) return effectiveEntry(entries, undefined, t, calendar);
+  if (!Object.isFrozen(entries)) Object.freeze(entries);
+
+  let perCalendar = startOrders.get(entries);
+  if (perCalendar === undefined) {
+    perCalendar = new WeakMap();
+    startOrders.set(entries, perCalendar);
+  }
+  const known = perCalendar.get(calendar);
+  // The first read still needs the raw scan, and can prove order during that
+  // same pass without allocating a normalized array for every historical state.
+  const proof = known === undefined ? { ordered: true } : undefined;
+  const result = effectiveEntry(entries, undefined, t, calendar, known === true, proof);
+  if (proof !== undefined) perCalendar.set(calendar, proof.ordered);
+  return result;
 }
 
 /**
@@ -466,7 +502,10 @@ export function createSeriesResolver(
 ): (time: Normalized) => Resolution {
   const entries = series.entries;
   const starts = entries.map((e) => normalize(e.start, calendar));
-  return (time) => effectiveEntry(entries, starts, time, calendar);
+  const ordered = entries.length >= ORDER_PROOF_MIN_ENTRIES && orderedStarts(starts);
+  // Same guard as resolveAt: the captured starts would stale if the array were rewritten in place.
+  if (entries.length >= ORDER_PROOF_MIN_ENTRIES && !Object.isFrozen(entries)) Object.freeze(entries);
+  return (time) => effectiveEntry(entries, starts, time, calendar, ordered);
 }
 
 /**
@@ -478,41 +517,50 @@ function effectiveEntry(
   starts: readonly Normalized[] | undefined,
   t: Normalized,
   calendar: Calendar,
+  ordered = false,
+  proof?: StartOrderProof,
 ): Resolution {
-  // The entry effective at `time` is the one with the GREATEST start <= time.
-  //
-  // A binary search would be tempting (INV-1 promises strictly ascending starts),
-  // but `resolveAt` is reachable from the persistence / consistency path on a
-  // series that has NOT been re-normalized on load (serialize deserializeHistory
-  // restores entries verbatim; consistency.checkTimeSlice resolves on that raw
-  // series). A corrupt / hand-edited / legacy file can therefore present an
-  // UNSORTED series, and binary search on unsorted starts returns the wrong
-  // anchor (e.g. starts [100,0,200] at t=150 would land on start=0, not 100),
-  // making load-time consistency inspect the wrong snapshot. A linear "greatest
-  // start <= time" scan is correct for BOTH normalized and unvalidated input and
-  // is cheap: anchor series are per-feature and short. On a normalized series it
-  // yields exactly the same entry the binary search did.
-  //
-  // `time` is normalized exactly once (by the caller). Ties on start cannot occur in a valid
-  // series (INV-1 forbids duplicate starts); should a corrupt / hand-edited /
-  // legacy series carry them, the LAST occurrence wins (`>=` advances the index
-  // on a tie). This MUST match normalizeSeries' duplicate-start collapse, which
-  // also keeps the LAST entry for each distinct start (see the keep-last dedup
-  // there). Otherwise the snapshot the consistency check inspects on the RAW
-  // series (resolveAt, this path) would differ from the snapshot that survives
-  // a NormalizeSeries repair, flipping which feature is effective at a tie time
-  // and making the re-check after the repair see a spurious "new" overlap/topology
-  // inconsistency that blocks the TimeConflict repair (bughunt2).
+  // The greatest start <= time wins, with the last occurrence winning a tie.
+  // The last of a tie wins so this agrees with normalizeSeries, which folds
+  // equal starts by keeping the last entry (bughunt2): the anchor seen at a
+  // year must be the one repair would keep.
+  // A valid (INV-1) series is sorted, but deserializeHistory restores the
+  // file's original order and consistency.checkTimeSlice reads it BEFORE any
+  // normalization. Binary search is safe only after a complete order proof,
+  // not on raw starts such as [100,0,200]. Non-safe normalized times also use
+  // the original comparator-driven scan (NaN, for instance, compares as a tie).
   let idx = -1;
-  let best: Normalized | null = null;
-  for (let i = 0; i < entries.length; i++) {
-    const start = starts === undefined ? normalize(entries[i]!.start, calendar) : starts[i]!;
-    if (compareNormalized(start, t) > 0) continue; // start after time: not yet effective.
-    if (best === null || compareNormalized(start, best) >= 0) {
-      best = start;
-      idx = i;
+  if (ordered && Number.isSafeInteger(t)) {
+    // Upper bound: first start strictly later than t. The immediately previous
+    // entry is therefore the greatest start <= t and the last of any ties.
+    let low = 0;
+    let high = entries.length;
+    while (low < high) {
+      const mid = low + Math.floor((high - low) / 2);
+      const start = starts === undefined ? normalize(entries[mid]!.start, calendar) : starts[mid]!;
+      if (compareNormalized(start, t) <= 0) low = mid + 1;
+      else high = mid;
+    }
+    idx = low - 1;
+  } else {
+    let best: Normalized | null = null;
+    let previous: Normalized | null = null;
+    for (let i = 0; i < entries.length; i++) {
+      const start = starts === undefined ? normalize(entries[i]!.start, calendar) : starts[i]!;
+      if (proof !== undefined && proof.ordered) {
+        proof.ordered = Number.isSafeInteger(start) &&
+          (previous === null || compareNormalized(previous, start) <= 0);
+        previous = start;
+      }
+      if (compareNormalized(start, t) > 0) continue;
+      if (best === null || compareNormalized(start, best) >= 0) {
+        best = start;
+        idx = i;
+      }
     }
   }
+  // Keep the winning entry's exclusive end check common to both paths, with
+  // no fallback to an earlier overlapping anchor when the winner has expired.
   if (idx < 0) return ABSENT;
   const candidate = entries[idx]!;
   if (candidate.end !== null && compareNormalized(t, normalize(candidate.end, calendar)) >= 0) {
@@ -669,6 +717,28 @@ export function changeStart(
 
   if (next.entries.length === 0) return reject({ code: 'wouldBeEmpty' });
   return ok(next);
+}
+
+/**
+ * 開始年を `newStart` へ動かすと、同じ開始年の別の歴史の錨と入れ替わる（畳まれて消える）なら、その組（B411）。
+ * 畳む規則は {@link changeStart} の 1 本だけが持ち、ここではその結果から消える錨を引く（規則を別の所で
+ * 言い当て直さない）。動かせない・入れ替わる錨が無い・自分の開始年へ動かすだけなら null。純粋。
+ */
+export function anchorStartReplacement(
+  series: AnchorSeries,
+  id: AnchorId,
+  newStart: TimePoint,
+  calendar: Calendar,
+): { readonly source: AnchorEntry; readonly destination: AnchorEntry } | null {
+  const source = series.entries.find((entry) => entry.anchor.id === id);
+  if (source === undefined || compare(source.start, newStart, calendar) === 0) return null;
+  const moved = changeStart(series, id, newStart, calendar);
+  if (!moved.ok) return null;
+  const surviving = new Set(moved.series.entries.map((entry) => entry.anchor.id));
+  const destination = series.entries.find((entry) =>
+    entry.anchor.id !== id && !surviving.has(entry.anchor.id) &&
+    compare(entry.start, newStart, calendar) === 0);
+  return destination === undefined ? null : { source, destination };
 }
 
 // --- §4.5 / §5.6 end-time set / change / clear ------------------------------

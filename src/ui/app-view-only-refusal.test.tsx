@@ -73,6 +73,28 @@ describe('B407 の残り: 読むだけのときの編集の打鍵', () => {
     expect(app.store.getState().activeTool).not.toBe(TOOL_ID.AddArea);
   });
 
+  it('戻す物・やり直す物が無い Ctrl+Z・Ctrl+Y は、鍵を開ける案内をしない', async () => {
+    const app = await mount(world());
+    await app.key('z', { ctrlKey: true });
+    expect(app.text('statusbar-result')).toContain(STATUS_STRINGS.undoNothing);
+    expect(app.text('statusbar-result')).not.toContain(STATUS_STRINGS.historyViewOnly);
+    await app.key('y', { ctrlKey: true });
+    expect(app.text('statusbar-result')).toContain(STATUS_STRINGS.redoNothing);
+    expect(app.text('statusbar-result')).not.toContain(STATUS_STRINGS.historyViewOnly);
+  });
+
+  it('鍵を開けたら、読むだけの断りの文は残らない', async () => {
+    const app = await mount(world());
+    await app.moveTo(1000);
+    act(() => app.store.getState().setActiveFeature(fid('a')));
+    await app.flush();
+    await app.key('Delete');
+    expect(app.text('statusbar-result')).toContain(STATUS_STRINGS.viewOnlyRefusal);
+    await app.click('mode-view');
+    expect(app.text('statusbar-result')).not.toContain(STATUS_STRINGS.viewOnlyRefusal);
+    expect(app.text('statusbar-result')).toContain(STATUS_STRINGS.noResult);
+  });
+
   it('鍵を開けていて対象が無い Delete は、読むだけの文を出さない', async () => {
     const app = await mount(world());
     await app.moveTo(1000);

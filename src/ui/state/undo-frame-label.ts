@@ -13,7 +13,7 @@ import type { DomainId, FeatureId } from '../../domain/ids';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/serialize';
 import type { TimePoint } from '../../domain/time/time-point';
 
-import { featureByIdAt } from '../live-lookup';
+import { featuresAt } from '../live-lookup';
 import { commandLabelJa, RESULT_STRINGS } from '../shell/command-result';
 
 /**
@@ -27,37 +27,66 @@ export function soleTouchedFeatureName(
   after: DomainProject,
   at: TimePoint,
 ): string | null {
-  let namedFeature: { readonly id: FeatureId; readonly name: string } | undefined;
-  for (const id of touched) {
-    // `touched` は頂点などの id も含みうる。地物として引けないものはここでは数えない。
-    const featureId = id as FeatureId;
-    const feature = featureByIdAt(after, at, featureId) ?? featureByIdAt(before, at, featureId);
-    if (feature === undefined) continue;
-    if (namedFeature !== undefined) return null;
-    namedFeature = { id: featureId, name: feature.attributes.name };
-  }
-  if (namedFeature === undefined || namedFeature.name === '') return null;
+  // `touched` は頂点などの id も含みうる（「共有を外す」では 200 個近くになる）。
+  // id ごとに断面を探すと触った数×地物数になるので、断面を 1 回ずつ走査して
+  // 触った地物だけを拾う。同じ id が断面に複数あれば先のものを採る（先頭一致）。
+  const found = new Map<FeatureId, string>();
+  const collect = (root: DomainProject): void => {
+    for (const feature of featuresAt(root, at)) {
+      if (touched.has(feature.id) && !found.has(feature.id)) {
+        found.set(feature.id, feature.attributes.name);
+        if (found.size > 1) return;
+      }
+    }
+  };
+  collect(after);
+  // 消えた地物を拾うため確定前の根も見る。確定後だけで 2 つ見つかれば、確定前は見ない。
+  if (found.size <= 1 && before !== after) collect(before);
+  if (found.size !== 1) return null;
+  const [namedId, name] = [...found.entries()][0]!;
+  if (name === '') return null;
   if (touched.size > 1) {
     // 境の年では、編集で触った地物でも確定前後のどちらにもいないことがある（B392）。
     // 名前を言えそうで、他にも id があるときだけ確かめる。別の年から名前は引かない。
-    const id = namedFeature.id;
-    if (before.histories.some((history) => hasOtherTouchedFeature(history, touched, id))) return null;
+    const others = new Set([...touched].filter((id) => id !== namedId));
+    if (before.histories.some((history) => hasOtherTouchedFeature(history, others))) return null;
     if (before.histories !== after.histories && after.histories.some((history, index) =>
       // 同じ位置に残った同じ系列は確定前に調べた。位置が変わったものは飛ばさない。
-      history !== before.histories[index] && hasOtherTouchedFeature(history, touched, id),
+      history !== before.histories[index] && hasOtherTouchedFeature(history, others),
     )) return null;
   }
-  return namedFeature.name;
+  return name;
+}
+
+/**
+ * 系列の全部の錨に載っている地物 id の覚え。歴史の錨から地物の id までは
+ * 書き換えずに作り替える前提なので、同じ参照なら中身は変わらない。覚えが無いと、
+ * 名前を言えそうな確定のたびに全部の歴史の全部の錨を見て回ることになる。
+ */
+const featureIdsByHistory = new WeakMap<FeatureHistory, ReadonlySet<FeatureId>>();
+
+function featureIdsOf(history: FeatureHistory): ReadonlySet<FeatureId> {
+  const remembered = featureIdsByHistory.get(history);
+  if (remembered !== undefined) return remembered;
+  const ids = new Set<FeatureId>();
+  for (const { anchor } of history.series.entries) {
+    for (const feature of anchor.snapshot.features) ids.add(feature.id);
+  }
+  featureIdsByHistory.set(history, ids);
+  return ids;
 }
 
 function hasOtherTouchedFeature(
   history: FeatureHistory,
-  touched: ReadonlySet<DomainId>,
-  namedId: FeatureId,
+  others: ReadonlySet<DomainId>,
 ): boolean {
-  for (const { anchor } of history.series.entries) for (const feature of anchor.snapshot.features) {
-    if (feature.id !== namedId && touched.has(feature.id)) return true;
+  const ids = featureIdsOf(history);
+  // 要素数の少ないほうを回す。ふつうの系列が持つ地物 id は 1 つだけである。
+  if (ids.size <= others.size) {
+    for (const id of ids) if (others.has(id)) return true;
+    return false;
   }
+  for (const id of others) if (ids.has(id as FeatureId)) return true;
   return false;
 }
 

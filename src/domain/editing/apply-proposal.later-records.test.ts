@@ -1346,6 +1346,36 @@ describe('所属変更の確定は、後の年に行き先が移す地物の下�
     expect(thrown).toMatchObject({ targetName: nameOf(target), destinationName: nameOf('B'), at: y(3400) });
   });
 
+  it('確定の年に名前が無く、輪になる年に名前がある行き先は id で言う（後の年の名前へ進まない）', () => {
+    const base = union();
+    const nameless = (f: Feature): Feature => ({ ...f, attributes: { ...f.attributes, name: '' } });
+    const root = withHistories(
+      base.histories.map((h) =>
+        h.featureId !== fid('B')
+          ? h
+          : ownSeries('B', [
+              [0, nameless(aggregate('B', ['C'])), []],
+              [3400, aggregate('B', ['C'], 'X'), []],
+            ]),
+      ),
+    );
+    const r = buildAffiliationProposalForTargets(featuresAt(root, 3200), [fid('F')], parentExisting(fid('B')), {
+      idState: createIdGeneratorState(0, 0),
+      now: () => 1,
+      vertexStore: createVertexStore(verticesAt(root, 3200)),
+    });
+    expect(r.status).toBe('proposal');
+    if (r.status !== 'proposal') return;
+    let thrown: unknown;
+    try {
+      applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, y(3200)), calendar);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(AffiliationParentCycleError);
+    expect(thrown).toMatchObject({ destinationName: 'B', at: y(3400) });
+  });
+
   it('郡 X1 だけを移すなら、同じ形でも輪はできない', () => {
     const root = union();
     const { next } = reparent(root, ['X1'], parentExisting(fid('B')), 3200);
@@ -1491,10 +1521,10 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
       y(3200),
       calendar,
     );
-    expect(plans.map((p) => [String(p.featureId), p.returnsAt])).toEqual([
-      ['X', y(3400)],
-      ['A', y(3400)],
-      ['F', y(3400)],
+    expect(plans.map((p) => [String(p.featureId), p.returns])).toEqual([
+      ['X', [y(3400)]],
+      ['A', [y(3400)]],
+      ['F', [y(3400)]],
     ]);
   });
 
@@ -1680,7 +1710,7 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
       calendar,
     );
     expect(plans).toEqual([
-      { featureId: fid('N'), emptiedAtStart: true, lost: [{ start: y(3200), end: null }], returnsAt: null },
+      { featureId: fid('N'), emptiedAtStart: true, lost: [{ start: y(3200), end: null }], returns: [] },
     ]);
     expect(issues(next)).toEqual([]);
   });
@@ -1818,7 +1848,7 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     expect(emptied.map(String)).toEqual(['Z']);
     expect(proposal.deletedIds.map(String)).toEqual(['Z']);
     expect(plansFor(root, ['P'], 'D', 3200)).toEqual([
-      { featureId: fid('Z'), emptiedAtStart: true, lost: [{ start: y(3200), end: y(3500) }], returnsAt: null },
+      { featureId: fid('Z'), emptiedAtStart: true, lost: [{ start: y(3200), end: y(3500) }], returns: [] },
     ]);
     expect(parentAt(next, 'Z', 3199)).toBeNull();
     expect(parentAt(next, 'Z', 3200)).toBe('absent');
@@ -1858,8 +1888,8 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     expect(issues(root)).toEqual([]);
     const carry = planParentCarry(root.histories, [fid('P')], toExisting('D'), y(3200), calendar);
     expect(carry.map((c) => [c.carried, c.stopsAt])).toEqual([[[], y(3300)]]);
-    expect(plansFor(root, ['P'], 'D', 3200).map((pl) => [String(pl.featureId), pl.lost, pl.returnsAt])).toEqual([
-      ['A', [{ start: y(3200), end: y(3300) }], y(3500)],
+    expect(plansFor(root, ['P'], 'D', 3200).map((pl) => [String(pl.featureId), pl.lost, pl.returns])).toEqual([
+      ['A', [{ start: y(3200), end: y(3300) }], [y(3500)]],
     ]);
     const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
     expect(parentAt(next, 'P', 3200)).toBe('D');
@@ -1955,5 +1985,41 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     expect(childIdsAt(next, 'A', 3400)).toEqual(['X', String(created)].sort());
     expect(issues(next)).toEqual([]);
     expect(issuesAfterReopen(next)).toEqual([]);
+  });
+});
+
+describe('所属変更: 前から食い違いのある記録の一覧は、確定の年より前の年では揃え直さない（B359）', () => {
+  it('B359: 行き先の一覧の食い違いは、移した年より前の年では直さない', () => {
+    // 連合 U（一覧は空）の下に州 C が居る食い違い。別の地物 X を 3200 年に U の下へ移す。
+    const c = leafTile('C', 0, 0, 10, 10, 'U');
+    const x = leafTile('X', 20, 0, 10, 10, undefined, [c]);
+    const root: DomainProject = {
+      histories: [
+        {
+          featureId: fid('U'),
+          series: { entries: [createAnchorEntry(anchorOf('anc-U-1000', [aggregate('U', [])], []), y(1000), null)] },
+        },
+        {
+          featureId: fid('C'),
+          series: { entries: [createAnchorEntry(anchorOf('anc-C-1000', [c.feature], c.vertices), y(1000), null)] },
+        },
+        {
+          featureId: fid('X'),
+          series: { entries: [createAnchorEntry(anchorOf('anc-X-1000', [x.feature], x.vertices), y(1000), null)] },
+        },
+      ],
+      settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
+      baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    };
+    expect(issues(root)).not.toEqual([]);
+    expect(childIdsAt(root, 'U', 3100)).toEqual([]);
+    const { next } = reparent(root, ['X'], parentExisting(fid('U')), 3200);
+    // 移した年より前は書かれたまま。確定の年以後は全部の子を揃える。
+    expect(childIdsAt(next, 'U', 3100)).toEqual([]);
+    expect(childIdsAt(next, 'U', 3199)).toEqual([]);
+    expect(childIdsAt(next, 'U', 3200)).toEqual(['C', 'X']);
+    expect(parentAt(next, 'X', 3200)).toBe('U');
+    // 前の年の食い違いは残る（直していない）。
+    expect(issues(next)).not.toEqual([]);
   });
 });

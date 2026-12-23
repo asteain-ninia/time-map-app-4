@@ -234,11 +234,12 @@ describe('metamorphic: split determinism + smallerSide', () => {
         expect(JSON.stringify(exec.sideB.area)).toBe(JSON.stringify(check.sideB.area));
         expect(multiPolygonAreaKm2(exec.sideA.area, KNIFE_TEST_GEO)).toBe(multiPolygonAreaKm2(check.sideA.area, KNIFE_TEST_GEO));
         expect(multiPolygonAreaKm2(exec.sideB.area, KNIFE_TEST_GEO)).toBe(multiPolygonAreaKm2(check.sideB.area, KNIFE_TEST_GEO));
-        // smallerSide names the side whose km2 is <= the other.
+        // smallerSide names the side whose km2 is <= the other (同面積の幅 B312 以内は先の片)。
         const smaller = smallerSide(exec, KNIFE_TEST_GEO);
         const aK = multiPolygonAreaKm2(exec.sideA.area, KNIFE_TEST_GEO);
         const bK = multiPolygonAreaKm2(exec.sideB.area, KNIFE_TEST_GEO);
-        if (smaller === 'a') expect(aK).toBeLessThanOrEqual(bK);
+        const tolerance = 1e-12 * (Math.abs(aK) + Math.abs(bK));
+        if (smaller === 'a') expect(aK).toBeLessThanOrEqual(bK + tolerance);
         else expect(bK).toBeLessThanOrEqual(aK);
       }),
       { seed: SEED, numRuns: RUNS },

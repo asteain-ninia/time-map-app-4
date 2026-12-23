@@ -35,6 +35,7 @@ vi.mock('./repair-flow', async (importActual) => {
 import { REPAIR_OUTCOME, type RepairChoices } from './repair-flow';
 import {
   dropLoadCommand,
+  keptFeatureCount,
   newProjectCommand,
   openBackupCommand,
   openCommand,
@@ -335,6 +336,186 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
       }),
     );
     expect(ok).toBe(true);
+  });
+
+  // B35 の残り: 終了の確認も下書き（描きかけ・右の欄・一覧の打ちかけ）を数える。
+  const snapshotWith = (over: Partial<{ drawing: object | null; propertyDraft: object | null; ledgerDraft: object | null }> = {}) => () => ({
+    drawing: null,
+    drawingFields: null,
+    propertyDraft: null,
+    ledgerDraft: null,
+    nonce: 1,
+    matchesCurrentContents: () => true,
+    ...over,
+  });
+
+  it('quit guard: 未保存なし＋描きかけあり → 確認が出て、キャンセルでは閉じない', async () => {
+    const promptUnsaved = vi.fn(() => Promise.resolve(UNSAVED_CHOICE.Cancel));
+    const ok = await quitGuard(
+      makePorts({
+        guard: { isDirty: () => false, promptUnsaved, save: () => Promise.resolve(true), settleSaves: () => Promise.resolve() },
+        readReplacement: snapshotWith({ drawing: {} }),
+      }),
+    );
+    expect(ok).toBe(false);
+    expect(promptUnsaved).toHaveBeenCalledWith(
+      expect.objectContaining({ dirty: false, drawing: true, purpose: 'quit' }),
+    );
+  });
+
+  it('quit guard: 未保存なし＋一覧の打ちかけあり → 破棄で閉じる', async () => {
+    const promptUnsaved = vi.fn(() => Promise.resolve(UNSAVED_CHOICE.Discard));
+    const ok = await quitGuard(
+      makePorts({
+        guard: { isDirty: () => false, promptUnsaved, save: () => Promise.resolve(true), settleSaves: () => Promise.resolve() },
+        readReplacement: snapshotWith({ ledgerDraft: {} }),
+      }),
+    );
+    expect(ok).toBe(true);
+    expect(promptUnsaved).toHaveBeenCalledWith(
+      expect.objectContaining({ dirty: false, ledger: true, purpose: 'quit' }),
+    );
+  });
+
+  it('quit guard: 未保存あり＋右の欄あり → 確認に両方入り、保存成功で閉じる', async () => {
+    let dirty = true;
+    const promptUnsaved = vi.fn(() => Promise.resolve(UNSAVED_CHOICE.Save));
+    const ok = await quitGuard(
+      makePorts({
+        guard: {
+          isDirty: () => dirty,
+          promptUnsaved,
+          save: () => { dirty = false; return Promise.resolve(true); },
+          settleSaves: () => Promise.resolve(),
+        },
+        readReplacement: snapshotWith({ propertyDraft: {} }),
+      }),
+    );
+    expect(ok).toBe(true);
+    expect(promptUnsaved).toHaveBeenCalledWith(
+      expect.objectContaining({ dirty: true, property: true, purpose: 'quit' }),
+    );
+  });
+
+  it('quit guard: 保存中に下書きが変わったら閉じず、終了の中止を知らせる', async () => {
+    let dirty = true;
+    let propertyDraft: object | null = {};
+    const notify = vi.fn();
+    const ok = await quitGuard(
+      makePorts({
+        guard: {
+          isDirty: () => dirty,
+          promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Save),
+          save: () => { dirty = false; propertyDraft = {}; return Promise.resolve(true); },
+          settleSaves: () => Promise.resolve(),
+        },
+        readReplacement: () => ({
+          drawing: null, drawingFields: null, propertyDraft, ledgerDraft: null,
+          nonce: 1, matchesCurrentContents: () => true,
+        }),
+        notify,
+      }),
+    );
+    expect(ok).toBe(false);
+    expect(notify).toHaveBeenCalledWith('確認のあとに文書や描きかけが変わったので、終了を中止しました。');
+    expect(notify).toHaveBeenCalledOnce();
+  });
+
+  // Claude 2026-12-23 18:06 止める指摘: OS の窓で焦点を失うと一覧の打ちかけが
+  // 消える。確認で答えた打ちかけが消えただけなら「変わった」と数えない。
+  it('open: 確認のあと一覧の打ちかけが消えても開く', async () => {
+    let ledgerDraft: object | null = {};
+    const reflectProject = vi.fn();
+    const notify = vi.fn();
+    await openCommand(
+      makePorts({
+        guard: {
+          isDirty: () => false,
+          promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Discard),
+          save: () => Promise.resolve(true),
+          settleSaves: () => Promise.resolve(),
+        },
+        readReplacement: () => ({
+          drawing: null, drawingFields: null, propertyDraft: null, ledgerDraft,
+          nonce: 1, matchesCurrentContents: () => true,
+        }),
+        load: () => { ledgerDraft = null; return Promise.resolve(okTransport()); },
+        checkConsistency: () => CLEAN_REPORT,
+        reflectProject,
+        notify,
+      }),
+    );
+    expect(reflectProject).toHaveBeenCalledOnce();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('open: 保存して続行の保存中に一覧の打ちかけが消えても開く', async () => {
+    let dirty = true;
+    let ledgerDraft: object | null = {};
+    const reflectProject = vi.fn();
+    await openCommand(
+      makePorts({
+        guard: {
+          isDirty: () => dirty,
+          promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Save),
+          save: () => { dirty = false; ledgerDraft = null; return Promise.resolve(true); },
+          settleSaves: () => Promise.resolve(),
+        },
+        readReplacement: () => ({
+          drawing: null, drawingFields: null, propertyDraft: null, ledgerDraft,
+          nonce: 1, matchesCurrentContents: () => true,
+        }),
+        checkConsistency: () => CLEAN_REPORT,
+        reflectProject,
+      }),
+    );
+    expect(reflectProject).toHaveBeenCalledOnce();
+  });
+
+  it('quit guard: 保存して終了の保存中に一覧の打ちかけが消えても閉じる', async () => {
+    let dirty = true;
+    let ledgerDraft: object | null = {};
+    const ok = await quitGuard(
+      makePorts({
+        guard: {
+          isDirty: () => dirty,
+          promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Save),
+          save: () => { dirty = false; ledgerDraft = null; return Promise.resolve(true); },
+          settleSaves: () => Promise.resolve(),
+        },
+        readReplacement: () => ({
+          drawing: null, drawingFields: null, propertyDraft: null, ledgerDraft,
+          nonce: 1, matchesCurrentContents: () => true,
+        }),
+      }),
+    );
+    expect(ok).toBe(true);
+  });
+
+  it('open: 確認のあと一覧の打ちかけが別の値になったら中止する', async () => {
+    let ledgerDraft: object | null = {};
+    const reflectProject = vi.fn();
+    const notify = vi.fn();
+    await openCommand(
+      makePorts({
+        guard: {
+          isDirty: () => false,
+          promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Discard),
+          save: () => Promise.resolve(true),
+          settleSaves: () => Promise.resolve(),
+        },
+        readReplacement: () => ({
+          drawing: null, drawingFields: null, propertyDraft: null, ledgerDraft,
+          nonce: 1, matchesCurrentContents: () => true,
+        }),
+        load: () => { ledgerDraft = {}; return Promise.resolve(okTransport()); },
+        checkConsistency: () => CLEAN_REPORT,
+        reflectProject,
+        notify,
+      }),
+    );
+    expect(reflectProject).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledOnce();
   });
 
   it('quit guard: dirty + 保存 + save failure → may NOT close (protect data)', async () => {
@@ -660,5 +841,16 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     );
     expect(reflectProject).not.toHaveBeenCalled();
     expect(reportOwnSeriesMoved).not.toHaveBeenCalled();
+  });
+});
+
+describe('keptFeatureCount（B308 の残り）', () => {
+  it('id に区切り文字を含む組どうしを取り違えない', () => {
+    const kept = [
+      { kind: 'anchor-spatial-overlap', featureIds: ['a', 'b|c'], featureNames: [] },
+      { kind: 'anchor-spatial-overlap', featureIds: ['a|b', 'c'], featureNames: [] },
+      { kind: 'anchor-spatial-overlap', featureIds: ['c', 'a|b'], featureNames: [] },
+    ] as unknown as Parameters<typeof keptFeatureCount>[0];
+    expect(keptFeatureCount(kept)).toBe(2);
   });
 });

@@ -189,9 +189,11 @@ describe('B348: 描いた面を優先して下位領域を削ると、集約地�
     expect(loadIssues(result.state)).toEqual([]);
   });
 
-  it('下位領域の側を優先すると、描いた面が全部削れるので断る（B130）', () => {
+  it('下位領域の側を優先すると、描いた面は全部削れて存在しないまま確定する（B77 裁定: 優先されなかった側はその年で削られる）', () => {
     const result = addResolving(aggregateOfFour(), box(5, 15, 2, 8), 'children');
-    expect(result.status).toBe(PROCESS_STATUS.Rejected);
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(featuresAt(result.state, timePointYear(1000)).some((f) => f.id === asFeatureId('X'))).toBe(false);
+    expect(loadIssues(result.state)).toEqual([]);
   });
 
   it('描いた面を P の下位領域として描けば、削った所はその面が埋めるので、読み込みの検査は何も言わない', () => {

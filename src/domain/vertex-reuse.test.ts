@@ -78,6 +78,35 @@ describe('createVertexReuseCheck', () => {
     expect(check(v('p', 1, 1))).toBe(true);
   });
 
+  it('同じ年に動かしてから吸着した角は、古い年で分けた新しい片が旧番号を使い回せる（止める指摘3）', () => {
+    // 面Aの角 a3 (0,10) を 2000 年に a3m (-1,11) へ動かし、同じ 2000 年に面Bの角
+    // b2 (-5,15) へ吸着した。2000 年の記録が引くのは b2 だけで、途中の a3m は
+    // どの記録も引いていない。1000 年に分けた新しい片が a3 を使い回せば
+    // a3 → a3m → b2 と付いて行って B と角を共有し続ける。使い回せないと
+    // 新しい番号の角が (0,10) に取り残され、共有が切れる。
+    const histories = [
+      { series: series([[0, [v('a3', 0, 10)]], [2000, [v('b2', -5, 15)]]]) },
+      { series: series([[0, [v('b2', -5, 15)]], [2000, [v('b2', -5, 15)]]]) },
+    ];
+    const marks = [
+      { at: timePointYear(2000), from: asVertexId('a3'), to: asVertexId('a3m'), trackedBefore: null },
+      { at: timePointYear(2000), from: asVertexId('a3m'), to: asVertexId('b2') },
+    ] as const;
+    const check = createVertexReuseCheck(histories, timePointYear(1000), CAL, marks);
+    expect(check(v('a3', 0, 10))).toBe(true);
+  });
+
+  it('動かした先の新しい番号を新しい年の記録が引いていれば、旧番号は使い回せない（止める指摘2）', () => {
+    // 2000 年に a3 を a3m へ動かしただけで吸着は無い。1000 年に分けた新しい片が
+    // a3 を使い回すと、その角だけ元の面の動きに付いて行って片が崩れる。
+    const histories = [{ series: series([[0, [v('a3', 0, 10)]], [2000, [v('a3m', -1, 11)]]]) }];
+    const marks = [
+      { at: timePointYear(2000), from: asVertexId('a3'), to: asVertexId('a3m'), trackedBefore: null },
+    ] as const;
+    const check = createVertexReuseCheck(histories, timePointYear(1000), CAL, marks);
+    expect(check(v('a3', 0, 10))).toBe(false);
+  });
+
   it('REUSE_ALWAYS は常に真', () => {
     expect(REUSE_ALWAYS(v('p', 1, 1))).toBe(true);
   });

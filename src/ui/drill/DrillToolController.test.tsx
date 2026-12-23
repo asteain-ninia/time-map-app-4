@@ -53,9 +53,8 @@ import { EDIT_TOOL_STRINGS } from '../shell/strings';
 import {
   DrillToolController,
   type DrillDrawSink,
-  type ScreenToWorld,
-  type FeatureAtPoint,
 } from './DrillToolController';
+import type { ScreenToWorld, FeatureAtPoint } from '../shell/tool-ports';
 import { DRILL_STRINGS } from './strings';
 
 // --- Fixtures ---------------------------------------------------------------
@@ -94,7 +93,6 @@ const conflictsPending: ProcessResult<S> = {
 
 const ATTRS = createBasicAttributes('target', 0, 100);
 const COLOR = createColorInfo(true, '#fff', '#0f0', '#000');
-const DEFAULT_COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
 const TARGET_ID = asFeatureId('leaf');
 const GONE_ID = asFeatureId('gone');
@@ -218,7 +216,6 @@ function mountDrill(
         screenToWorld={screenToWorld}
         featureAtPoint={featureAtPoint}
         drawSink={drawSink}
-        defaultColor={DEFAULT_COLOR}
       />
     </>,
   );

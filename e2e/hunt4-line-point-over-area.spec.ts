@@ -80,17 +80,17 @@ test('1-1: 面の内側にある線・点を「頂点」の道具で引くと動
     await armVertexTool(page);
     const lineBefore = await committedVertices(page, lineId);
     expect(lineBefore.size).toBe(2);
-    const rightId = [...lineBefore.entries()].sort((p, q) => q[1].lon - p[1].lon)[0]![0];
+    // 動かした頂点には新しい番号が発行されるので、番号ではなく座標（右端）で追う。
+    const rightBefore = [...lineBefore.values()].sort((p, q) => q.lon - p.lon)[0]!;
+    const rightAfter = async (): Promise<WorldPos> =>
+      [...(await committedVertices(page, lineId)).values()].sort((p, q) => q.lon - p.lon)[0]!;
     await drag8(page, { x: right[0], y: right[1] }, 0, -40);
-    await expect
-      .poll(async () => (await committedVertices(page, lineId)).get(rightId)?.lat)
-      .toBeGreaterThan(lineBefore.get(rightId)!.lat);
+    await expect.poll(async () => (await rightAfter()).lat).toBeGreaterThan(rightBefore.lat);
     const lineAfter = await committedVertices(page, lineId);
-    expect(await movedUpPx(page, lineBefore.get(rightId)!, lineAfter.get(rightId)!)).toBeGreaterThan(30);
+    expect(await movedUpPx(page, rightBefore, await rightAfter())).toBeGreaterThan(30);
 
     // 線の辺の中点を引くと、頂点が 1 つ足される。中点は動かした後の線の真ん中。
-    const l = lineAfter.get([...lineAfter.keys()].find((k) => k !== rightId)!)!;
-    const r = lineAfter.get(rightId)!;
+    const [l, r] = [...lineAfter.values()].sort((p, q) => p.lon - q.lon) as [WorldPos, WorldPos];
     const mid = await worldToClient(page, { lon: (l.lon + r.lon) / 2, lat: (l.lat + r.lat) / 2 });
     await drag8(page, mid, 0, -40);
     await expect.poll(async () => (await committedVertices(page, lineId)).size).toBe(3);

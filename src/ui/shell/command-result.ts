@@ -6,17 +6,18 @@
 // 画面は「（まだ何もしていません）」か古い保存結果のままだった（設計書 §H.5 が求める
 // 「成功も失敗も映す唯一の常設の場所」になっていない）。
 //
-// **語彙の混在をここで解く**（開発ガイド §5.51 / 現状.md B7）。`Command.label` は
-// 「人が読める名前」と称しているが、実際にはドメイン側の 2 か所が日本語
-// （「地物の削除」「自動配色」）、UI 側の 5 か所が内部の英語
-// （`edit` / `delete` / `interval` / `palette` / `unshare`）である。**混ざったまま画面に
-// 出すと、たまたま日本語の経路だけ試して「大丈夫」と判断してしまう**（実機に
-// 「元に戻せます: edit」と出た）。呼び出し元をいま全部書き換えるのは全コミット経路に
-// 触る作業なので、**写像表を 1 か所に置いて出口で直す**。表に無い値は「編集」へ落とす
-// （内部の英語を画面へ出すくらいなら、粗い日本語のほうがよい＝U-1）。
+// **`Command.label` は内部の英語だけ**（開発ガイド §5.51 / B7）。UI 側は下の
+// `UI_COMMAND_LABEL`、ドメイン側は各コマンド module の定数が全件で、画面の日本語は
+// **写像表を 1 か所に置いて出口で直す**。以前はドメイン側の 2 か所が日本語、UI 側が
+// 内部の英語で混ざっており、混ざったまま画面に出すと、たまたま日本語の経路だけ試して
+// 「大丈夫」と判断してしまう（実機に「元に戻せます: edit」と出た）。表に無い値は
+// 「編集」へ落とす（内部の英語を画面へ出すくらいなら、粗い日本語のほうがよい＝U-1）。
 //
 // 写像表は「ここが唯一の出口」であることに意味がある。新しいコマンドが増えて表に
 // 載っていなければ「編集しました」と出るだけで、内部の識別子が画面に漏れることはない。
+
+import { RECOLOR_COMMAND_LABEL } from '../../domain/coloring/recolor-command';
+import { DELETE_FEATURE_COMMAND_LABEL } from '../../domain/deletion/command';
 
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './command-result-strings';
 
@@ -140,9 +141,9 @@ const COMMAND_LABEL_JA: Readonly<Record<string, string>> = {
   [UI_COMMAND_LABEL.FeatureMove]: COMMAND_LABEL_TEXT.featureMove,
   [UI_COMMAND_LABEL.VertexAdd]: COMMAND_LABEL_TEXT.vertexAdd,
   [UI_COMMAND_LABEL.VertexDelete]: COMMAND_LABEL_TEXT.vertexDelete,
-  // --- ドメイン側が日本語を入れている 2 か所（そのまま通すが、表に載せて所在を示す） ---
-  地物の削除: COMMAND_LABEL_TEXT.domainDeleteFeature,
-  自動配色: COMMAND_LABEL_TEXT.domainRecolor,
+  // --- ドメイン側の 2 か所（定数経由で鍵を取る。直書きすると値がずれて漏れる） ---
+  [DELETE_FEATURE_COMMAND_LABEL]: COMMAND_LABEL_TEXT.domainDeleteFeature,
+  [RECOLOR_COMMAND_LABEL]: COMMAND_LABEL_TEXT.domainRecolor,
 };
 
 /** 表に無い label のときに出す、粗いが日本語の言い方。 */

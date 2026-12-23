@@ -48,7 +48,7 @@ import {
   ringSelfCrossingCount,
   ringZeroLengthEdgeCount,
 } from '../domain/geometry/index';
-import type { FeatureId, RingId, VertexId } from '../domain/ids';
+import { stringTupleKey, type FeatureId, type RingId, type VertexId } from '../domain/ids';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import { isZeroLengthVertexEdge } from '../domain/shared-vertex';
 import { RING_KIND, type Shape } from '../domain/ring';
@@ -63,7 +63,8 @@ import { getVertex, type VertexStore } from '../domain/vertex';
 import { createdAtOf, participantDisplayName } from './conflict/participant-name';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { formatTimePoint } from './timeline/time-display';
-import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
+import { CONSISTENCY_BINDING_TEXT, RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
+import { isVertexDivergence } from './vertex-divergence-gate';
 
 /** 違反の印（確定の手続きの `detail` に入る。画面の文を選ぶのに使う）。 */
 export const RING_HIERARCHY_GATE_KIND = 'ring-hierarchy' as const;
@@ -571,12 +572,14 @@ function isSymmetric(kind: RingViolation['kind']): boolean {
  * 「A が B と重なる」と「B が A と重なる」を同じ違反と読む。
  */
 export function violationKey(v: RingViolation): string {
-  const related = v.relatedRingId ?? '';
-  if (isSymmetric(v.kind) && related !== '') {
-    const [x, y] = [String(v.ringId), String(related)].sort();
-    return `${v.kind}|${x!}|${y!}`;
+  // 環の id は任意の文字列を許すので、区切りでつなぐと別の組が同じ鍵になりうる（B308）。
+  // 相手の環が無い場合（null）と空文字の id も区別する。
+  const related = v.relatedRingId === undefined ? null : String(v.relatedRingId);
+  if (isSymmetric(v.kind) && related !== null) {
+    const [x, y] = [String(v.ringId), related].sort();
+    return stringTupleKey([v.kind, x!, y!]);
   }
-  return `${v.kind}|${String(v.ringId)}|${String(related)}`;
+  return stringTupleKey([v.kind, String(v.ringId), related]);
 }
 
 /**
@@ -604,7 +607,9 @@ const FULLY_OUTSIDE_KINDS: ReadonlySet<RingViolation['kind']> = new Set([
  */
 export function looseViolationKey(v: RingViolation): string {
   const merged = OUTSIDE_PARENT_KIND[v.kind];
-  return merged === undefined ? violationKey(v) : `${merged}|${String(v.ringId)}|${String(v.relatedRingId ?? '')}`;
+  return merged === undefined
+    ? violationKey(v)
+    : stringTupleKey([merged, String(v.ringId), v.relatedRingId === undefined ? null : String(v.relatedRingId)]);
 }
 
 /** 編集の前の違反の鍵（そのままの鍵と、ゆるい鍵）。 */
@@ -698,7 +703,20 @@ export function editRejectionMessage(rejected: RejectedResult): string {
   const detail = rejected.detail;
   if (!Array.isArray(detail)) return rejected.message;
   const first = detail.find(isGateViolation);
-  if (first === undefined) return rejected.message;
+  if (first === undefined) {
+    // 共有頂点の座標の食い違いで断った形（B426）。どの地物のどの年かを言う。
+    const divergence = detail.find(isVertexDivergence);
+    if (divergence === undefined) return rejected.message;
+    const year = formatTimePoint(divergence.at);
+    return divergence.partName === null
+      ? CONSISTENCY_BINDING_TEXT.editVertexDivergence(divergence.featureName, divergence.otherName, year)
+      : CONSISTENCY_BINDING_TEXT.editVertexDivergenceOfPart(
+          divergence.featureName,
+          divergence.partName,
+          divergence.otherName,
+          year,
+        );
+  }
   // 記録の中身が欠けている（古い形の記録）なら、言い方を選ばない一般の文にする。
   if (typeof first.featureName !== 'string' || typeof first.atLabel !== 'string') {
     return RING_HIERARCHY_GATE_STRINGS.refused;

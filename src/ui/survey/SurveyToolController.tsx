@@ -36,8 +36,9 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { DrawPrimitive } from '../../render/map-renderer';
 import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
-import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
-import type { ScreenToWorld } from '../knife/KnifeToolController';
+import { useToolKeydown } from '../shell/useToolKeydown';
+import { useReportDrawing } from '../shell/useToolReports';
+import type { ScreenToWorld } from '../shell/tool-ports';
 
 import {
   buildSurveyPrimitives,
@@ -120,29 +121,22 @@ export function SurveyToolController<S>(
   // exists, with the shared focus-guard standing down over text-editing targets
   // (教訓 5.13: one guard predicate, no per-controller re-implementation).
   const drafting = survey.active && survey.draft !== null;
-  useEffect(() => {
-    if (!drafting) return;
-    const onKey = (e: KeyboardEvent): void => {
-      if (isEditableTarget(editableTargetFromEvent(e))) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        store.getState().surveyCancelDraft();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [drafting, store]);
+  useToolKeydown({
+    active: drafting,
+    confirmOpen: null,
+    escapeInEditable: false,
+    onEscape: (e) => {
+      e.preventDefault();
+      store.getState().surveyCancelDraft();
+    },
+    deps: [drafting, store],
+  });
 
   // --- Shortcut suspension boundary: mirror the drafting state up. On unmount
   // (or boundary change) the cleanup clears the flag so a torn-down controller
   // never leaves the global dispatcher suspended (教訓 5.2 全経路で破棄).
   // 始点の受け付けを表示した直後の Ctrl+Z も大域へ漏らさない（B391）。
-  const onDrawingChange = props.onDrawingChange;
-  useLayoutEffect(() => {
-    if (onDrawingChange === undefined) return;
-    onDrawingChange(drafting);
-    return () => onDrawingChange(false);
-  }, [drafting, onDrawingChange]);
+  useReportDrawing('layout', props.onDrawingChange, drafting);
 
   // Headless: the input bridge lives in the MAP CELL (SurveyMapBridge via
   // AppShell.mapOverlay), not in the shell overlay — see the module doc.

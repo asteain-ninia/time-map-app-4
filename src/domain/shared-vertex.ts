@@ -106,16 +106,17 @@ function withVertices(state: SharedVertexState, vertices: VertexStore): SharedVe
  * Build the reverse index: VertexId -> every ShapeReference citing it. This is
  * the single derivation every consumer of "which shapes cite this vertex" uses.
  * Order of references follows container iteration then position
- * (deterministic).
+ * (deterministic). `onlyVertices` limits the keys collected, never the containers or the order of references.
  */
 export function buildReverseIndex(
   state: SharedVertexState,
+  onlyVertices?: ReadonlySet<VertexId>,
 ): ReadonlyMap<VertexId, readonly ShapeReference[]> {
   const index = new Map<VertexId, ShapeReference[]>();
   for (const entry of state.containers.values()) {
     for (let position = 0; position < entry.vertexIds.length; position += 1) {
       const vid = entry.vertexIds[position];
-      if (vid === undefined) continue; // noUncheckedIndexedAccess discipline
+      if (vid === undefined || (onlyVertices !== undefined && !onlyVertices.has(vid))) continue; // noUncheckedIndexedAccess discipline
       const ref: ShapeReference = { container: entry.container, position };
       const list = index.get(vid);
       if (list === undefined) index.set(vid, [ref]);

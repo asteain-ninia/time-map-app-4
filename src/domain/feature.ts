@@ -34,7 +34,7 @@
 
 import { assertNever } from './assert-never';
 import type { BasicAttributes, ColorInfo } from './attributes';
-import type { FeatureId, VertexId } from './ids';
+import { idToString, type FeatureId, type VertexId } from './ids';
 import type { Shape } from './ring';
 import { stripInvisibleThenTrim } from './text';
 import type { Vertex, VertexStore } from './vertex';
@@ -111,7 +111,8 @@ export interface FeatureCommon {
    * 独立させる形はよくある」）。最上位かどうかは今までどおり `parentId` が無いことだけで決まる
    * （FR-39。この印は最上位の旗ではなく「なぜ最上位か」の覚え書き）。最上位の記録には 2 つの
    * 生まれ方がある:
-   *   - 利用者が所属変更で「最上位へ」を選んだ ―― この印が立つ。
+   *   - 利用者が所属変更で「最上位へ」を選んだ／終わりを延ばす確認で「後の記録の所属へ
+   *     早める（最上位）」を選んだ ―― この印が立つ。
    *   - 上位領域が終わった・消えた・その年に居ないので帳簿として所属を外した（「○年に終わった
    *     ことにする」B139、削除の昇格、所属変更・結ぶで親の居ない年を外す B135、読み込みの修復の
    *     「最上位にする」、面の中に描いた面の後始末）―― 印は立たない。
@@ -119,7 +120,8 @@ export interface FeatureCommon {
    * （`affiliation/interval-edit.ts` の `setParentWithin`。印のある記録は戻さない）と、所属変更の
    * 後の記録への引き継ぎ（`affiliation/parent-carry.ts`。印のある記録で止める）。
    *
-   * 立てる所は {@link withChosenParentId}（所属変更の確定と、その後の記録への引き継ぎ）だけ。
+   * 立てる所は {@link withChosenParentId}（所属変更の確定とその後の記録への引き継ぎ、
+   * 終わりを延ばす確認で「後の記録の所属へ早める（最上位）」を選んだとき）だけ。
    * 上位領域を持つ記録には立てられない（{@link withParentId} で親を書くと落ち、`buildCommon` は
    * 親と一緒に渡されても落とす）。値は `true` だけで、「印なし」は鍵ごと無い形に一本化する
    * （`directDomain` と同じ規律）。印の無い記録は今までどおりに読む（印を入れる前のファイルは
@@ -512,8 +514,19 @@ export function createAggregateFeature(
  * labels; the invisible-char set is shared via `stripInvisibleThenTrim`.
  */
 export function featureDisplayName(feature: Feature): string {
+  return visibleFeatureName(feature) ?? idToString(feature.id);
+}
+
+/**
+ * 地物の名前の欄から、画面で呼べる名前を取り出す。見えない文字を落として空になる・
+ * 内部 ID と同じ（検出が名前の欄に ID を入れてくることがある）なら null（＝名前が無い）。
+ * 「名前があるか」の判定はこの 1 本で、記録から名前を引く側（`editing/containing-history.ts` の
+ * `featureDisplayNameIn` / `latestRecordedNames`）も修復ダイアログもここを通る（教訓 5.44）。
+ */
+export function visibleFeatureName(feature: Pick<Feature, 'id' | 'attributes'>): string | null {
   const name = stripInvisibleThenTrim(feature.attributes.name);
-  return name.length > 0 ? name : (feature.id as unknown as string);
+  if (name.length === 0 || name === idToString(feature.id)) return null;
+  return name;
 }
 
 // --- Derived: top-level <=> no parent (FR-34 / FR-39) -----------------------
@@ -578,8 +591,9 @@ export function withVanishedParentDetached<F extends Feature>(feature: F): F {
 }
 
 /**
- * **利用者が所属変更で選んだ所属**を書き換える（所属変更の確定と、その後の記録への引き継ぎ
- * `applyParentCarry` の 2 か所だけが使う）。`undefined`（「最上位へ」）なら最上位にしたうえで
+ * **利用者が所属変更で選んだ所属**を書き換える（所属変更の確定とその後の記録への引き継ぎ
+ * `applyParentCarry`、終わりを延ばす確認で「後の記録の所属へ早める」を選んだときの
+ * 3 か所だけが使う）。`undefined`（「最上位へ」）なら最上位にしたうえで
  * {@link FeatureCommon.topLevelByUser} の印を立てる。上位領域を選んだなら {@link withParentId} と同じ
  * （印は落ちる）。
  */

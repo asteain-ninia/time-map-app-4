@@ -46,11 +46,12 @@ import { moveDraggedVertexSet, moveFeatureVertices, moveVertexSet } from '../../
 import {
   FEATURE_KIND,
   type Feature,
+  type LeafFeature,
 } from '../../domain/feature';
 import { createCoordinate } from '../../domain/coordinate';
 import { unwrapLonSequence } from '../../domain/geo/longitude';
 import { unwrapRingClosed } from '../../domain/geo/seam';
-import type { FeatureId, VertexId } from '../../domain/ids';
+import { stringTupleKey, type FeatureId, type VertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import {
   FEATURE_HIGHLIGHT,
@@ -184,14 +185,60 @@ export function previewVertexStore(
  */
 export function previewFeature(feature: Feature, session: DragSession): Feature {
   if (session.target.tool !== EDIT_TOOL.EdgeAdd) return feature;
-  const { startVertexId, endVertexId, newVertexId, ringId } = session.target;
-  const result =
-    feature.kind === FEATURE_KIND.Line
-      ? addVertexToLine(feature, startVertexId, endVertexId, newVertexId)
-      : feature.kind === FEATURE_KIND.Leaf && ringId !== undefined
-        ? addVertexToLeafRing(feature, ringId, startVertexId, endVertexId, newVertexId)
-        : undefined;
-  return result !== undefined && result.kind === 'feature' ? result.feature : feature;
+  const { startVertexId, endVertexId, newVertexId } = session.target;
+  if (feature.kind === FEATURE_KIND.Line) {
+    // 隣の線では辺の向きが逆のことがある（確定の配りは向きを問わない）。
+    const result =
+      addVertexToLine(feature, startVertexId, endVertexId, newVertexId) ??
+      addVertexToLine(feature, endVertexId, startVertexId, newVertexId);
+    return result !== undefined && result.kind === 'feature' ? result.feature : feature;
+  }
+  if (feature.kind !== FEATURE_KIND.Leaf) return feature;
+  // B71: 確定では両端の辺を引いている全部の輪に同じ頂点が入る（押した地物の別の輪も、
+  // 共有辺の隣の輪も）。下書きも同じく、両端を続けて引く輪全部へ差し込む。
+  let current: LeafFeature = feature;
+  for (const ring of feature.shape.rings) {
+    const result =
+      addVertexToLeafRing(current, ring.id, startVertexId, endVertexId, newVertexId) ??
+      addVertexToLeafRing(current, ring.id, endVertexId, startVertexId, newVertexId);
+    if (result !== undefined && result.kind === 'feature' && result.feature.kind === FEATURE_KIND.Leaf) {
+      current = result.feature;
+    }
+  }
+  return current;
+}
+
+// B71: 共有辺を引く隣の特定は、解決済み束の同一性でメモ化する（ドラッグ中は束が
+// 変わらないので、毎フレーム全地物の輪を走査しない。sharedVertexIdsFor と同じ形）。
+const edgeAddNeighbourCache = new WeakMap<DisplayResolution, Map<string, readonly Feature[]>>();
+
+/**
+ * 辺に頂点を足すドラッグで、押した地物以外に下書きが曲がる地物（両端の辺を引く輪・線を
+ * 持つもの）の、下書きの点を差し込んだ記録。ハンドルは出さず輪郭だけ描くための材料。
+ */
+function edgeAddNeighbourFeatures(
+  resolution: DisplayResolution,
+  session: DragSession,
+): readonly Feature[] {
+  if (session.target.tool !== EDIT_TOOL.EdgeAdd) return [];
+  const { featureId, startVertexId, endVertexId, newVertexId } = session.target;
+  // id は任意の文字列を許すので、区切りでつなぐと別の組が同じ鍵になりうる（B308）。
+  const key = stringTupleKey([String(featureId), String(startVertexId), String(endVertexId), String(newVertexId)]);
+  let byKey = edgeAddNeighbourCache.get(resolution);
+  if (byKey === undefined) {
+    byKey = new Map();
+    edgeAddNeighbourCache.set(resolution, byKey);
+  }
+  const cached = byKey.get(key);
+  if (cached !== undefined) return cached;
+  const out: Feature[] = [];
+  for (const f of resolution.features) {
+    if (f.id === featureId) continue;
+    const previewed = previewFeature(f, session);
+    if (previewed !== f) out.push(previewed);
+  }
+  byKey.set(key, out);
+  return out;
 }
 
 /**
@@ -483,8 +530,8 @@ function highlightFor(
  * the live-drag preview outline — is suppressed WHOLESALE (a threshold, not a leading-N
  * slice), EXCEPT the SELECTED / DRAGGING vertices, which the cap contract explicitly
  * exempts (別経路 — see `domain/selection/visual.ts`) and which are bounded by the
- * selection size. This is the LIVE consumer of the setting (the `visual.classifyVisual`
- * cap is a separate, currently-未結線 FR-79 marker path — see that file's note).
+ * selection size. This is the LIVE consumer of the setting (the domain classifier
+ * `domain/selection/visual.ts` decides only the feature half — B2).
  * `cap === undefined` leaves handles unlimited; the caller supplies
  * `appSettings.vertexMarkerCap` (single source = U16). The default cap (2000) leaves
  * normal features unchanged and only guards pathologically large geometry. Feature-level
@@ -543,8 +590,8 @@ export function buildActiveFeatureHandlePrimitives(
   // a handle on screen that cannot be grabbed (描画==ヒット を壊す). Vertex handles have no
   // such asymmetry — every drawn feature's vertices are grabbable — so they stay honest.
   //
-  // WHICH feature that is, is NOT decided here: we ask `classifyFeatureHighlights` —
-  // i.e. `domain/selection/visual.classifyVisual`, the ONE FR-82 classifier — and read the
+  // WHICH feature that is, is NOT decided here: we ask `classifyFeatureHighlights`
+  // (`domain/selection/visual.ts`, the ONE FR-82 feature classifier) and read the
   // feature it marks `Context`. Before this the builder re-derived「オーナーが active で
   // ないなら文脈地物」locally while the classifier held the same rule in the domain with no
   // consumer at all (教訓 5.7 / 二重実装禁止). Now the dashed outline, the context owner's
@@ -598,6 +645,26 @@ export function buildActiveFeatureHandlePrimitives(
   // targets. Grab targets must stay the topmost thing in this layer (描画==ヒットの可読性).
   const out: DrawPrimitive[] = [];
   for (const part of parts) out.push(...part.under);
+  // B71: 共有辺の隣の輪郭も下書きで一緒に曲げる（輪郭だけ。ハンドルは出さないので
+  // 描画==ヒットは保つ。フィルタで隠れた隣は描かない）。
+  if (
+    session != null &&
+    session.target.tool === EDIT_TOOL.EdgeAdd &&
+    activeFeature !== null &&
+    session.target.featureId === activeFeature
+  ) {
+    for (const neighbour of edgeAddNeighbourFeatures(resolution, session)) {
+      if (neighbour.id === contextOwner) continue;
+      if (!isFeatureVisibleUnderFilter(resolution, filter, neighbour.id)) continue;
+      out.push(
+        ...buildEditPreviewPrimitives(
+          neighbour,
+          previewVertexStore(neighbour, resolution.vertices, session),
+          previewStyle,
+        ),
+      );
+    }
+  }
   for (const part of parts) out.push(...part.handles);
   return out;
 }
@@ -676,8 +743,8 @@ function aggregateMovePreviewPrimitives(
 /**
  * The feature that must be drawn as the FR-82 頂点選択コンテキスト地物, or null.
  *
- * Delegates the decision to the domain classifier (`classifyFeatureHighlights` →
- * `classifyVisual`) and picks the id it marks {@link FEATURE_HIGHLIGHT.Context}: an owner
+ * Delegates the decision to the domain classifier (`classifyFeatureHighlights`)
+ * and picks the id it marks {@link FEATURE_HIGHLIGHT.Context}: an owner
  * with a NON-EMPTY selection that is NOT the active feature (an active feature reads as
  * Active only — 合成規則: 選択スタイル優先, never a dashed overlay on top of it). Keeping
  * the rule in the domain means the drawn outline and the classification cannot disagree
@@ -862,7 +929,7 @@ function featureHandleParts(
   // all; `cap === undefined` leaves it unlimited.
   //
   // EXEMPTION (敵対レビュー MEDIUM, 実バグ): the SELECTED / DRAGGING vertices survive. The
-  // cap's contract — declared once in `domain/selection/visual.ts` — is that it gates ONLY
+  // cap's contract is that it gates ONLY
   // the FR-79 全頂点マーカー and that「選択済み頂点とドラッグ中頂点は別経路なので cap に
   // 関係なく常にスタイルされる」. Dropping them here contradicted that and made a huge
   // feature's edit invisible: you could still grab and drag a vertex (the hit-test is not

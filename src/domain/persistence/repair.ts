@@ -679,9 +679,14 @@ function reconcileVertexCoordinates(project: DomainProject, calendar: Calendar):
   return changed ? { ...project, histories } : project;
 }
 
+/** 重なりの行で除く地物。画面の説明と実際の修復で同じ対象を引く。 */
+export function overlapDropTarget(ids: readonly FeatureId[]): FeatureId | undefined {
+  return ids[0];
+}
+
 /** Drop the FIRST of the overlapping pair (deterministic: the lower-ordered id). */
 function dropOneOfPair(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
-  const first = ids[0];
+  const first = overlapDropTarget(ids);
   return first === undefined ? project : dropFeatures(project, [first]);
 }
 

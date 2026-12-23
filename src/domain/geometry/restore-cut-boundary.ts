@@ -10,8 +10,18 @@ const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
 const cross = (a: Point, b: Point): bigint => a[0] * b[1] - a[1] * b[0];
 const dot = (a: Point, b: Point): bigint => a[0] * b[0] + a[1] * b[1];
 
-type Segment = { readonly a: Point; readonly b: Point; readonly delta: Point };
-const segment = (a: Point, b: Point): Segment => ({ a, b, delta: sub(b, a) });
+type Segment = {
+  readonly a: Point; readonly b: Point; readonly delta: Point;
+  readonly min: Point; readonly max: Point;
+};
+const segment = (a: Point, b: Point): Segment => ({
+  a, b, delta: sub(b, a),
+  min: [a[0] < b[0] ? a[0] : b[0], a[1] < b[1] ? a[1] : b[1]],
+  max: [a[0] > b[0] ? a[0] : b[0], a[1] > b[1] ? a[1] : b[1]],
+});
+/** 外接矩形が重ならない線分同士は交わらない。交点の厳密計算の前のふるい。 */
+const boxesOverlap = (a: Segment, b: Segment): boolean =>
+  a.min[0] <= b.max[0] && b.min[0] <= a.max[0] && a.min[1] <= b.max[1] && b.min[1] <= a.max[1];
 interface Endpoint {
   readonly coordinate: readonly [number, number];
   readonly cutter?: Segment;
@@ -30,7 +40,7 @@ const ringEdges = (ring: GeoRing): Segment[] => {
   return points.map((a, i) => segment(a, points[(i + 1) % points.length]!));
 };
 
-function straightRuns(ring: GeoRing, clip: readonly Segment[]): Run[] {
+function straightRuns(ring: GeoRing, clip: readonly Segment[], includePoint: (point: WorldCoordinate) => boolean): Run[] {
   const source = ringEdges(ring);
   const bend = (i: number): boolean => {
     const before = source[(i - 1 + source.length) % source.length]!.delta;
@@ -45,10 +55,12 @@ function straightRuns(ring: GeoRing, clip: readonly Segment[]): Run[] {
     while (after < ring.length && !bend((start + after) % ring.length)) after += 1;
     if (after > i + 1) {
       const points = Array.from({ length: after - i + 1 }, (_, n) => ring[(start + i + n) % ring.length]!);
+      if (!points.slice(1, -1).some(includePoint)) { i = after; continue; }
       const line = segment(cell(points[0]!), cell(points.at(-1)!));
       const axis = line.delta[0] !== 0n ? 0 : 1;
       const ends: Endpoint[] = points.map((p) => ({ coordinate: [p.lon, p.lat] }));
       for (const cutter of clip) {
+        if (!boxesOverlap(line, cutter)) continue;
         const q = exactIntersection(line, cutter);
         if (q !== undefined) ends.push({ coordinate: q, cutter });
       }
@@ -111,9 +123,14 @@ function matchesEndpoint(p: WorldCoordinate, endpoint: Endpoint, run: Run): bool
  * 元の輪の連続した一直線と、確認できた元頂点・刃との交点だけを根拠に戻す。
  * 複数の元の境が当たる辺や、別の刃の辺でもありうる場合は推測しない。
  */
-export function restoreCutBoundary(raw: GeoMultiPolygon, subject: GeoMultiPolygon, clip: GeoMultiPolygon): GeoMultiPolygon {
+export function restoreCutBoundary(
+  raw: GeoMultiPolygon,
+  subject: GeoMultiPolygon,
+  clip: GeoMultiPolygon,
+  includePoint: (point: WorldCoordinate) => boolean = () => true,
+): GeoMultiPolygon {
   const cutter = clip.flatMap((polygon) => polygon.flatMap(ringEdges));
-  const runs = subject.flatMap((polygon) => polygon.flatMap((ring) => straightRuns(ring, cutter)));
+  const runs = subject.flatMap((polygon) => polygon.flatMap((ring) => straightRuns(ring, cutter, includePoint)));
   if (runs.length === 0) return raw;
   const buckets = new Map<string, { readonly run: Run; readonly endpoint: Endpoint }[]>();
   const bucket = (v: number): number => Math.floor(v * QUANTIZE_SCALE);
@@ -146,7 +163,7 @@ export function restoreCutBoundary(raw: GeoMultiPolygon, subject: GeoMultiPolygo
     const param = (p: WorldCoordinate): number => (run.axis === 0 ? p.lon : p.lat) * QUANTIZE_SCALE;
     const from = param(a);
     const to = param(b);
-    const between = run.points.filter((_, j) => run.keys[j]! > Math.min(from, to) + MATCH * QUANTIZE_SCALE &&
+    const between = run.points.filter((point, j) => includePoint(point) && run.keys[j]! > Math.min(from, to) + MATCH * QUANTIZE_SCALE &&
       run.keys[j]! < Math.max(from, to) - MATCH * QUANTIZE_SCALE);
     if (between.length === 0) return [];
     if (otherSupports.some((edge) => fitsSupport(a, edge) && fitsSupport(b, edge) &&

@@ -36,7 +36,6 @@ import {
   intersection,
   difference,
   EMPTY_MULTI_POLYGON,
-  insertBoundaryVertices,
   isOk,
   multiPolygonFromRing,
   quantizeMultiPolygon,
@@ -1175,13 +1174,24 @@ export function checkSplittable(
   pieces = restoreDroppedPointsAcross(pieces, [...targetMp.flat(2), ...linePts]);
 
   // 弦を歩く片と、上で従来の 2 片に戻した場合は、開いた刃の従来の補正も共通の検査の前に行う。
+  // 切り口の点が格子の外の交点を丸めた点で終わるため、元の頂点が片の辺にちょうどは乗らない
+  // ことがある。辺から 2 目盛り以内で、両端からはその幅より離れた、どの片にも無い元の頂点を
+  // 戻す（B277。判定の本体は `restoreDroppedPoints` の許容値の形で、合体・穴あけと同じ 1 本）。
   if (useLegacyRestoration) {
-    const original = pieces.map(sideOf);
-    const restored = restoreDroppedBoundaryVertices(targetMp, original);
-    if (restored.some((side, i) => side !== original[i] && checkMultiPolygonInvariants(side.area).length > 0)) {
+    const restored = restoreDroppedPointsAcross(pieces, targetMp.flat(2), {
+      toleranceCells: 2,
+      onlyCandidatesMissingFromAllResults: true,
+    });
+    const areaChanged = (area: GeoMultiPolygon, i: number): boolean =>
+      area.some((poly, j) => poly.some((ring, k) => ring !== pieces[i]![j]![k]));
+    if (
+      restored.some(
+        (area, i) => areaChanged(area, i) && checkMultiPolygonInvariants(area).length > 0,
+      )
+    ) {
       return rejection(SPLIT_REJECT.InvalidShape);
     }
-    pieces = restored.map((side) => side.area);
+    pieces = restored;
   }
 
   // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に
@@ -1477,105 +1487,6 @@ export function executeSplit(
 }
 
 /**
- * **集合演算が落とした元の頂点を、片の辺の上へ戻す**（統合 8A〜8D の継ぎ目の検証 2-2 /
- * 所有者の原則「削除以外でデータが勝手に消える・変わるのは良くない」）。
- *
- * 片の辺にちょうど乗る点は、先に `checkSplittable` が `restoreDroppedPointsAcross` で戻している。
- * ここに残るのは、片の辺が切り口の点（格子の外の交点を格子へ丸めた点）で終わるため、元の頂点が辺の
- * ごく近くにあるのにちょうどは乗らない形である（斜めの辺をでたらめな線で切ると、消えた元の頂点の
- * 約 1% がこの形になる）。厳密な判定の 1 本へ寄せないのはこのため。
- *
- * 片の形は U06 の正規化（`union` など）を通るので、**一直線上に並ぶ途中の頂点が落ちる**。
- * その頂点を隣も引いていると、隣にだけ残って片の辺の途中に乗る T 字になり、あとで隣の頂点を
- * 動かすとそこで境界が裂ける。水平・垂直の共有辺の中点に頂点を足す（増分 8A）と普通の手順で
- * 作れる。戻す点は元の頂点の座標そのものなので、提案の層の旧→新の対応（`buildRemap` は座標で
- * 突き合わせる）が新しい id を配り、隣の参照もその id へ付け替わる ―― 片と隣が同じ id を引く。
- *
- * - 対象は **どの片にも無い元の頂点**だけ（先に集合で引くので、片ごとに全頂点を総当たりしない）。
- *   ある片にある頂点が別の片の辺の途中に乗るには、切り口の途中に元の境界の点があることになるが、
- *   切り口の端は境界との交点なのでそうはならない。
- * - 片の辺から {@link RING_SPOT_TOLERANCE} 以内で、**両端からはその幅より離れている**ときだけ
- *   戻す（正規化が 1 目盛りの近さで重ねた点を、短い辺として生き返らせない。辺にちょうど乗る点は、
- *   端の近くでも `checkSplittable` が戻すので、隣との共有は切れない）。同じ辺に複数あれば
- *   辺に沿った順に並べる。戻す点は辺の上にあるので、片の面積は変わらない。
- * - 座標は片と同じ系（R3 で 1 本の経度の枝へ寄せた `targetAnchored` を格子へ丸めた値）で比べる。
- *
- * 純関数。戻す点が無ければ同じ片を返す。
- */
-function restoreDroppedBoundaryVertices(
-  targetAnchored: GeoMultiPolygon,
-  pieces: readonly SplitSide[],
-): SplitSide[] {
-  const present = new Set<string>();
-  for (const side of pieces) {
-    for (const poly of side.area) {
-      for (const ring of poly) {
-        for (const c of ring) present.add(continuousCoordKey(quantizeCoordinate(c)));
-      }
-    }
-  }
-  const missing: WorldCoordinate[] = [];
-  for (const poly of targetAnchored) {
-    for (const ring of poly) {
-      for (const c of ring) {
-        const q = quantizeCoordinate(c);
-        const key = continuousCoordKey(q);
-        if (present.has(key)) continue;
-        present.add(key); // 同じ座標を 2 度数えない。
-        missing.push(q);
-      }
-    }
-  }
-  if (missing.length === 0) return [...pieces];
-  missing.sort((p, q) => p.lon - q.lon);
-
-  const tol = RING_SPOT_TOLERANCE;
-  const tol2 = tol * tol;
-  /** 経度が `lon` 以上の最初の位置（`missing` は経度の昇順）。 */
-  const firstAtOrAbove = (lon: number): number => {
-    let lo = 0;
-    let hi = missing.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (missing[mid]!.lon < lon) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo;
-  };
-  const dist2 = (p: WorldCoordinate, q: WorldCoordinate): number =>
-    (p.lon - q.lon) * (p.lon - q.lon) + (p.lat - q.lat) * (p.lat - q.lat);
-
-  const restoreOnRing = (ring: GeoRing): GeoRing => insertBoundaryVertices(ring, (a, b) => {
-    const maxLon = Math.max(a.lon, b.lon) + tol;
-    const minLat = Math.min(a.lat, b.lat) - tol;
-    const maxLat = Math.max(a.lat, b.lat) + tol;
-    const hits: { readonly parameter: number; readonly coordinate: WorldCoordinate }[] = [];
-    for (let j = firstAtOrAbove(Math.min(a.lon, b.lon) - tol); j < missing.length; j += 1) {
-      const p = missing[j]!;
-      if (p.lon > maxLon) break;
-      if (p.lat < minLat || p.lat > maxLat) continue;
-      const { d2, t } = pointSegmentDistance2(p, a, b);
-      if (t <= 0 || t >= 1 || d2 > tol2) continue;
-      if (dist2(p, a) <= tol2 || dist2(p, b) <= tol2) continue;
-      hits.push({ parameter: t, coordinate: p });
-    }
-    return hits;
-  });
-
-  return pieces.map((side) => {
-    let changed = false;
-    const area: GeoMultiPolygon = side.area.map((poly) =>
-      poly.map((ring) => {
-        const next = restoreOnRing(ring);
-        if (next !== ring) changed = true;
-        return next;
-      }),
-    );
-    return changed ? { area } : side;
-  });
-}
-
-/**
  * The area (km²) of every piece, in piece order, measured on the project's planet
  * (赤道長・扁平率, FR-109 / B325). The single place the split's piece sizes come from:
  * the inheritor dialog shows these numbers, and {@link smallestPieceIndex} /
@@ -1588,17 +1499,42 @@ export function pieceAreasKm2(result: SplitResult, geoParams: GeoParams): number
 }
 
 /**
+ * 面積の差がこの相対幅以内なら同面積として扱う（B312）。面積計算が保証する精度
+ * （数値積分の許容誤差と同値）で、一直線上の頂点の戻り方で足し算の順が変わって
+ * 生じる最後の桁の入れ替わりを飲み、座標の目盛り1つ分の本物の差は飲まない。
+ * 幅の基準は片の面積の合計（穴の引き算の誤差は外周の大きさで決まるため）。
+ */
+const EQUAL_AREA_RELATIVE_TOLERANCE = 1e-12;
+
+function equalAreaTolerance(areas: readonly number[]): number {
+  return EQUAL_AREA_RELATIVE_TOLERANCE * areas.reduce((sum, area) => sum + Math.abs(area), 0);
+}
+
+/**
+ * 片の大小を決めるための面積。ふつうは {@link pieceAreasKm2} そのもの
+ * （教訓 5.44）。赤道長が極端だと面積が無限大に溢れる・0 に潰れて大小が
+ * 決まらなくなる（先読み審査の範囲4・軽い指摘1）ので、そのときだけ赤道長を
+ * 地球の大きさに置き換えて測り直す。面積は赤道長の 2 乗に比例し、扁平率は
+ * そのままなので、片どうしの比と大小は変わらない。
+ */
+function pieceAreasForOrdering(result: SplitResult, geoParams: GeoParams): number[] {
+  const areas = pieceAreasKm2(result, geoParams);
+  const usable = areas.some((area) => area !== 0) && areas.every(Number.isFinite);
+  if (usable || !(geoParams.equatorKm > 0) || !Number.isFinite(geoParams.equatorKm)) {
+    return areas;
+  }
+  return pieceAreasKm2(result, { equatorKm: 40075, flattening: geoParams.flattening });
+}
+
+/**
  * The index of the SMALLEST piece by area (FR-93 小さい方プレビュー, generalized to n-way).
- * Ties resolve to the LOWEST index deterministically; the value is only a preview/seed
- * hint. Pure.
+ * Ties (within the area computation's own precision, B312) resolve to the LOWEST index
+ * deterministically; the value is only a preview/seed hint. Pure.
  */
 export function smallestPieceIndex(result: SplitResult, geoParams: GeoParams): number {
-  const areas = pieceAreasKm2(result, geoParams);
-  let best = 0;
-  for (let i = 1; i < areas.length; i += 1) {
-    if (areas[i]! < areas[best]!) best = i;
-  }
-  return best;
+  const areas = pieceAreasForOrdering(result, geoParams);
+  const limit = Math.min(...areas) + equalAreaTolerance(areas);
+  return areas.findIndex((area) => area <= limit);
 }
 
 /**
@@ -1607,16 +1543,13 @@ export function smallestPieceIndex(result: SplitResult, geoParams: GeoParams): n
  * defaults to the biggest remainder: cutting a strip off a country should make the STRIP
  * new, not rename the bulk. With 3〜7 pieces the old default (the smallest) handed the
  * original identity to a sliver. FR-93 still boxes the SMALLEST piece in the preview
- * ({@link smallestPieceIndex}); only the seeded selection moved. Ties resolve to the LOWEST
- * index deterministically. Pure.
+ * ({@link smallestPieceIndex}); only the seeded selection moved. Ties (within the area
+ * computation's own precision, B312) resolve to the LOWEST index deterministically. Pure.
  */
 export function largestPieceIndex(result: SplitResult, geoParams: GeoParams): number {
-  const areas = pieceAreasKm2(result, geoParams);
-  let best = 0;
-  for (let i = 1; i < areas.length; i += 1) {
-    if (areas[i]! > areas[best]!) best = i;
-  }
-  return best;
+  const areas = pieceAreasForOrdering(result, geoParams);
+  const limit = Math.max(...areas) - equalAreaTolerance(areas);
+  return areas.findIndex((area) => area >= limit);
 }
 
 /**
@@ -1626,6 +1559,8 @@ export function largestPieceIndex(result: SplitResult, geoParams: GeoParams): nu
  * `sideB` are the aliases of `pieces[0]` / `pieces[1]`.
  */
 export function smallerSide(result: SplitResult, geoParams: GeoParams): 'a' | 'b' {
-  const [a, b] = pieceAreasKm2(result, geoParams);
-  return (a ?? 0) < (b ?? 0) ? 'a' : 'b';
+  const areas = pieceAreasForOrdering(result, geoParams);
+  const [a, b] = areas;
+  // 同面積（B312 の幅以内）は先の片に寄せる（smallestPieceIndex と揃える）。
+  return (a ?? 0) <= (b ?? 0) + equalAreaTolerance(areas) ? 'a' : 'b';
 }

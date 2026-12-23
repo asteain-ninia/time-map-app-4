@@ -108,25 +108,70 @@ function vertexIdsOf(shape: Shapes, features: readonly string[]): string[] {
   return [...ids].sort();
 }
 
-/** 引いた量。頂点 1 つ `probe` の動きから読み、全部の頂点が同じ量で動いたことを見る。 */
+/**
+ * `features` の頂点（地物間で共有するものは 1 つに数える）のうち、`movedIds`（引く前の番号）が
+ * 全部同じ量だけ動き、残りは動いていないことを座標で見る。動かした頂点には新しい番号が
+ * 発行されるので、引いた後の番号では追わない。引いた量を返す。
+ */
 function expectMovedBySameVector(
   before: Shapes,
   after: Shapes,
-  ids: readonly string[],
+  features: readonly string[],
+  movedIds: readonly string[],
 ): { readonly dLon: number; readonly dLat: number } {
-  const lookup = (shape: Shapes, id: string): WorldPos => {
-    for (const vertices of Object.values(shape)) if (vertices[id] !== undefined) return vertices[id]!;
-    throw new Error(`頂点が無い: ${id}`);
+  const dedup = (shape: Shapes): Map<string, WorldPos> => {
+    const out = new Map<string, WorldPos>();
+    for (const f of features) for (const [id, p] of Object.entries(shape[f] ?? {})) out.set(id, p);
+    return out;
   };
-  const first = ids[0]!;
-  const dLon = lookup(after, first).lon - lookup(before, first).lon;
-  const dLat = lookup(after, first).lat - lookup(before, first).lat;
+  const from = dedup(before);
+  const to = [...dedup(after).values()];
+  expect(to.length).toBe(from.size);
+  // 動いた頂点だけが同じ量ずれるので、座標の合計の差は「動いた数 × 引いた量」になる。
+  const sum = (ps: readonly WorldPos[]): WorldPos => ({
+    lon: ps.reduce((a, p) => a + p.lon, 0),
+    lat: ps.reduce((a, p) => a + p.lat, 0),
+  });
+  const moved = new Set(movedIds);
+  const dLon = (sum(to).lon - sum([...from.values()]).lon) / movedIds.length;
+  const dLat = (sum(to).lat - sum([...from.values()]).lat) / movedIds.length;
   expect(Math.hypot(dLon, dLat)).toBeGreaterThan(0.5);
-  for (const id of ids) {
-    expect(lookup(after, id).lon - lookup(before, id).lon).toBeCloseTo(dLon, 5);
-    expect(lookup(after, id).lat - lookup(before, id).lat).toBeCloseTo(dLat, 5);
+  const expected = [...from.entries()].map(([id, p]) =>
+    moved.has(id) ? { lon: p.lon + dLon, lat: p.lat + dLat } : p,
+  );
+  const unmatched = [...to];
+  for (const p of expected) {
+    const i = unmatched.findIndex(
+      (q) => Math.abs(q.lon - p.lon) < 1e-6 && Math.abs(q.lat - p.lat) < 1e-6,
+    );
+    expect(i, `期待する座標 (${String(p.lon)}, ${String(p.lat)}) が無い`).toBeGreaterThanOrEqual(0);
+    unmatched.splice(i, 1);
   }
   return { dLon, dLat };
+}
+
+/** 引く前に `beforeId` だった頂点の行き先で、2 つの地物が同じ頂点を引いていることを見る。 */
+function expectSharedAtMoved(
+  before: Shapes,
+  after: Shapes,
+  featureA: string,
+  featureB: string,
+  beforeId: string,
+  v: { readonly dLon: number; readonly dLat: number },
+): void {
+  const p = before[featureA]![beforeId]!;
+  const target = { lon: p.lon + v.dLon, lat: p.lat + v.dLat };
+  const idsAt = (feature: string): string[] =>
+    Object.entries(after[feature] ?? {})
+      .filter(([, q]) => Math.abs(q.lon - target.lon) < 1e-6 && Math.abs(q.lat - target.lat) < 1e-6)
+      .map(([id]) => id);
+  const a = idsAt(featureA);
+  const b = idsAt(featureB);
+  expect(a.length, `${featureA} に行き先の頂点が無い`).toBeGreaterThan(0);
+  expect(
+    a.some((id) => b.includes(id)),
+    `${featureA} と ${featureB} が行き先で同じ頂点を引いていない`,
+  ).toBe(true);
 }
 
 test.describe('［動かす］で集約地物を引く', () => {
@@ -153,10 +198,15 @@ test.describe('［動かす］で集約地物を引く', () => {
       expect(movedIds(before, after)).toEqual(expectedMoved);
       expect(expectedMoved).toContain('mv-hole-a0');
       expect(expectedMoved).toContain('mv-island-b0');
-      expectMovedBySameVector(before, after, expectedMoved);
-      // 内側の境界: 州 A と州 B が引く同じ頂点が、両方で同じ座標にある。
-      expect(after[IDS.stateA]!['mv-b1']).toEqual(after[IDS.stateB]!['mv-b1']);
-      expect(after[IDS.stateB]!['mv-t2']).toEqual(after[IDS.stateC]!['mv-t2']);
+      const v = expectMovedBySameVector(
+        before,
+        after,
+        [IDS.stateA, IDS.stateB, IDS.stateC],
+        expectedMoved,
+      );
+      // 内側の境界: 行き先でも州 A と州 B、州 B と州 C が同じ頂点を引いている。
+      expectSharedAtMoved(before, after, IDS.stateA, IDS.stateB, 'mv-b1', v);
+      expectSharedAtMoved(before, after, IDS.stateB, IDS.stateC, 'mv-t2', v);
       // 隣の国・西の国・関係のない地物は 1 つも変わらない。
       expect(after[IDS.neighbour]).toEqual(before[IDS.neighbour]);
       expect(after[IDS.westLand]).toEqual(before[IDS.westLand]);
@@ -239,7 +289,7 @@ test.describe('［動かす］で集約地物を引く', () => {
       await drag(page, INSIDE_B, 6, -4);
       await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.moveAggregateDone(4, 3));
       const after = await shapes(page);
-      expectMovedBySameVector(before, after, Object.keys(before[IDS.stateD]!));
+      expectMovedBySameVector(before, after, [IDS.stateD], Object.keys(before[IDS.stateD]!));
 
       await page.getByTestId(STATUS).click();
       await page.keyboard.press('Control+z');
@@ -275,10 +325,21 @@ test.describe('［動かす］で集約地物を引く', () => {
       await expect(page.getByTestId('app-active-feature')).toHaveText(IDS.region);
       const after = await shapes(page);
       expect(after[IDS.stateC]).toEqual(before[IDS.stateC]);
-      expect(after[IDS.stateB]!['mv-b2']).toEqual(before[IDS.stateB]!['mv-b2']);
-      expect(after[IDS.stateB]!['mv-t2']).toEqual(before[IDS.stateB]!['mv-t2']);
-      expect(after[IDS.stateA]!['mv-b0']).toEqual(before[IDS.stateA]!['mv-b0']);
-      expectMovedBySameVector(before, after, ['mv-b1', 'mv-t1', 'mv-t0', 'mv-hole-a0', 'mv-island-b0']);
+      // 州 C・西の国と共有する頂点は、引いた後も元の座標に残る（座標で見る）。
+      for (const [feature, id] of [
+        [IDS.stateB, 'mv-b2'],
+        [IDS.stateB, 'mv-t2'],
+        [IDS.stateA, 'mv-b0'],
+      ] as const) {
+        expect(Object.values(after[feature]!)).toContainEqual(before[feature]![id]);
+      }
+      const regionMoved = vertexIdsOf(before, [IDS.stateA, IDS.stateB]).filter(
+        (id) => !['mv-b0', 'mv-b2', 'mv-t2'].includes(id),
+      );
+      for (const id of ['mv-b1', 'mv-t1', 'mv-t0', 'mv-hole-a0', 'mv-island-b0']) {
+        expect(regionMoved).toContain(id);
+      }
+      expectMovedBySameVector(before, after, [IDS.stateA, IDS.stateB], regionMoved);
     } finally {
       await app.close();
     }
@@ -314,7 +375,9 @@ test.describe('［動かす］で集約地物を引く', () => {
       await drag(page, INSIDE_B, 6, -4);
       await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.moveAggregateDone(3, 3));
       const after = await shapes(page);
-      expect(after[IDS.stateC]!['mv-b2']).not.toEqual(before[IDS.stateC]!['mv-b2']);
+      // 隠した州 C の内側の頂点（引く前の mv-b2）も一緒に動く。元の座標には残らない。
+      expect(Object.values(after[IDS.stateC]!)).not.toContainEqual(before[IDS.stateC]!['mv-b2']);
+      expect(Object.keys(after[IDS.stateC]!).length).toBe(Object.keys(before[IDS.stateC]!).length);
     } finally {
       await app.close();
     }

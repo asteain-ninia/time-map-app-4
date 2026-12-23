@@ -26,8 +26,6 @@ import {
 import type { Feature } from '../../domain/feature';
 import { absentAggregates } from '../../domain/hierarchy/existence';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
-import type { TimePoint } from '../../domain/time/time-point';
-import type { VertexStore } from '../../domain/vertex';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import { createColorInfo, createBasicAttributes, envelopeOfPeriods } from '../../domain/attributes';
 import { featuresWithDestination } from '../../domain/affiliation/index';
@@ -52,22 +50,14 @@ import {
 
 import { MERGE_STRINGS } from './strings';
 
+import type {
+  ResolveFeatures,
+  ResolveRecordedFeatures,
+  ResolveVertexStore,
+  ResolveAnchorTime,
+} from '../shell/tool-ports';
+
 // --- Layer-crossing ports (the contracts; 教訓 5.33 / 5.34) ------------------
-
-/** Resolve the features effective at the merge anchor time (host live-lookup). */
-export type ResolveFeatures = () => readonly Feature[];
-
-/**
- * その年の記録の断面の地物（host live-lookup `recordedFeaturesAt`）。`ResolveFeatures` には出ない「その年に存在しない
- * 集約地物」（記録はあるが下位領域が居ない）を含む。結果地物の置き場の候補に出すのに使う（問 2 の段 Q2-11a）。
- */
-export type ResolveRecordedFeatures = () => readonly Feature[];
-
-/** Resolve the vertex store effective at the merge anchor time (host live-lookup). */
-export type ResolveVertexStore = () => VertexStore;
-
-/** Resolve the merge anchor time (the UI current time, 文脈優先). */
-export type ResolveAnchorTime = () => TimePoint;
 
 /** The U13 process-start adapter the host injects (createLiveMergeBinding). */
 export type StartMergeProcess<S> = (

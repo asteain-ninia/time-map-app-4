@@ -11,6 +11,7 @@ export {
   type AddToolKind,
   minVerticesFor,
   parentSelectableFor,
+  autoColorDefaultAppliesFor,
   PARENT_SELECTION_KIND,
   type ParentSelection,
   PARENT_UNSET,

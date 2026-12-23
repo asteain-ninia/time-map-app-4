@@ -21,6 +21,7 @@ import { APP_STRINGS } from './shell/strings';
 import type { SplitEditProposal } from '../domain/knife/index';
 import type { MergeProposal } from '../domain/merge/index';
 import type { AffiliationSnapshot } from '../domain/editing/apply-affiliation-proposal';
+import { REPARENT_TARGET_SOURCE, type ReparentTargetSource } from './reparent/useReparentTool';
 import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
 import type { DrillEditProposal } from '../domain/drill/index';
 import {
@@ -82,7 +83,11 @@ export interface ToolHost {
   ) => void;
   readonly onKnifeCommitted: (result: ProcessResult<DomainRoot>, snapshot: SplitEditProposal) => void;
   readonly onMergeCommitted: (result: ProcessResult<DomainRoot>, snapshot: MergeProposal) => void;
-  readonly onReparentCommitted: (result: ProcessResult<DomainRoot>, snapshot: AffiliationSnapshot) => void;
+  readonly onReparentCommitted: (
+    result: ProcessResult<DomainRoot>,
+    snapshot: AffiliationSnapshot,
+    source: ReparentTargetSource,
+  ) => void;
   readonly onRingEditCommitted: (result: ProcessResult<DomainRoot>, snapshot: RingFeatureSnapshot) => void;
   readonly onDrillCommitted: (result: ProcessResult<DomainRoot>, snapshot: DrillEditProposal) => void;
 }
@@ -318,7 +323,7 @@ export function useToolHost({
   // sidebar re-resolve to it rather than blanket-clearing (FR-94 / reparent-after
   // selection retention; the finding's reparent-lost-selection guard).
   const onReparentCommitted = useCallback(
-    (result: ProcessResult<DomainRoot>, snapshot: AffiliationSnapshot) => {
+    (result: ProcessResult<DomainRoot>, snapshot: AffiliationSnapshot, source: ReparentTargetSource) => {
       if (result.status !== PROCESS_STATUS.Committed) return;
       const targetId = snapshot.targetIds[0];
       recordCommit(
@@ -330,7 +335,9 @@ export function useToolHost({
       // 残しておくと、道具を構え直した瞬間に同じ 3 件がまた対象になり、
       // 「もう 1 度動かすつもりは無かったのに動かせてしまう」状態になる。
       // 結合・まとめて種別を付ける も確定で捨てる（操作によって印の寿命を変えない）。
-      store.getState().clearFeatureMarks();
+      // ただし印を対象にした確定だけが印を消費する（B385）: 右の欄から 1 件だけを
+      // 移したときは、一覧の印は終わった後も残る。
+      if (source === REPARENT_TARGET_SOURCE.Marked) store.getState().clearFeatureMarks();
     },
     [recordCommit, store],
   );

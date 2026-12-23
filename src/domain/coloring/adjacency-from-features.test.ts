@@ -33,7 +33,7 @@ import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { createShape, createTerritoryRing, type Ring } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, type VertexStore } from '../vertex';
+import { createVertex, createVertexStore } from '../vertex';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries } from '../anchor-series';
 import { applySplitProposal } from '../editing/apply-carve-proposal';
@@ -76,17 +76,6 @@ function multiRingLeaf(id: string, rings: string[][]): LeafFeature {
   );
 }
 
-/** A vertex store covering every id any of `features` references (coords irrelevant). */
-function verticesForLeaves(features: readonly Feature[]): VertexStore {
-  const ids = new Set<string>();
-  for (const f of features) {
-    for (const v of referencedVertexIds(f)) ids.add(v as unknown as string);
-  }
-  return createVertexStore(
-    [...ids].map((id, i) => createVertex(asVertexId(id), { lon: i, lat: 0 })),
-  );
-}
-
 function fid(id: string): FeatureId {
   return asFeatureId(id);
 }
@@ -96,7 +85,7 @@ const aggregateG = createAggregateFeature(fid('G'), createBasicAttributes('G', 0
 
 /** Undirected neighbour test over the built graph. */
 function adjacent(features: readonly Feature[], a: string, b: string): boolean {
-  const g = buildAdjacencyFromLeaves(features, verticesForLeaves(features));
+  const g = buildAdjacencyFromLeaves(features);
   return neighborsOf(g, fid(a)).includes(fid(b));
 }
 
@@ -104,7 +93,7 @@ describe('buildAdjacencyFromLeaves — shared-vertex co-citation (FR-101)', () =
   it('joins two leaves that cite a shared VertexId', () => {
     const a = leaf('A', ['a1', 's1', 's2', 'a4']);
     const b = leaf('B', ['s1', 'b2', 'b3', 's2']); // s1, s2 shared with A
-    const g = buildAdjacencyFromLeaves([a, b], verticesForLeaves([a, b]));
+    const g = buildAdjacencyFromLeaves([a, b]);
     expect(g.nodes).toEqual([fid('A'), fid('B')]);
     expect(neighborsOf(g, fid('A'))).toEqual([fid('B')]);
     expect(neighborsOf(g, fid('B'))).toEqual([fid('A')]);
@@ -113,7 +102,7 @@ describe('buildAdjacencyFromLeaves — shared-vertex co-citation (FR-101)', () =
   it('leaves no edge when no VertexId is shared', () => {
     const a = leaf('A', ['a1', 'a2', 'a3', 'a4']);
     const b = leaf('B', ['b1', 'b2', 'b3', 'b4']);
-    const g = buildAdjacencyFromLeaves([a, b], verticesForLeaves([a, b]));
+    const g = buildAdjacencyFromLeaves([a, b]);
     expect(neighborsOf(g, fid('A'))).toEqual([]);
     expect(neighborsOf(g, fid('B'))).toEqual([]);
   });
@@ -123,7 +112,7 @@ describe('buildAdjacencyFromLeaves — shared-vertex co-citation (FR-101)', () =
     const a = leaf('A', ['a1', 'a2', 't']);
     const b = leaf('B', ['b1', 't', 'b3']);
     const c = leaf('C', ['t', 'c2', 'c3']);
-    const g = buildAdjacencyFromLeaves([a, b, c], verticesForLeaves([a, b, c]));
+    const g = buildAdjacencyFromLeaves([a, b, c]);
     expect(neighborsOf(g, fid('A'))).toEqual([fid('B'), fid('C')]);
     expect(neighborsOf(g, fid('B'))).toEqual([fid('A'), fid('C')]);
     expect(neighborsOf(g, fid('C'))).toEqual([fid('A'), fid('B')]);
@@ -149,7 +138,7 @@ describe('buildAdjacencyFromLeaves — shared-vertex co-citation (FR-101)', () =
       color,
       [fid('L')],
     );
-    const g = buildAdjacencyFromLeaves([l, point, line, agg], verticesForLeaves([l, point, line]));
+    const g = buildAdjacencyFromLeaves([l, point, line, agg]);
     // Only the leaf is a node; the point/line sharing its vertices raise no edge.
     expect(g.nodes).toEqual([fid('L')]);
     expect(neighborsOf(g, fid('L'))).toEqual([]);
@@ -160,7 +149,7 @@ describe('buildAdjacencyFromLeaves — shared-vertex co-citation (FR-101)', () =
       ['a1', 'a2', 'shared'],
       ['shared', 'a4', 'a5'],
     ]);
-    const g = buildAdjacencyFromLeaves([solo], verticesForLeaves([solo]));
+    const g = buildAdjacencyFromLeaves([solo]);
     expect(g.nodes).toEqual([fid('A')]);
     expect(neighborsOf(g, fid('A'))).toEqual([]);
   });
@@ -188,8 +177,8 @@ describe('buildAdjacencyFromLeaves — same-layer (同一階層) scoping (FR-101
 describe('buildAdjacencyFromLeaves — その年に存在しない上位領域（B191）', () => {
   const slice = (year: number) => effectiveStateAt(b191Root(), timePointYear(year), getCalendar('gregorian'));
   const edgeCD = (year: number): boolean => {
-    const { features, store } = slice(year);
-    return neighborsOf(buildAdjacencyFromLeaves(features, store), B191_CHILD).includes(B191_NEIGHBOUR);
+    const { features } = slice(year);
+    return neighborsOf(buildAdjacencyFromLeaves(features), B191_CHILD).includes(B191_NEIGHBOUR);
   };
 
   it('上位領域が存在しない年は、下位領域と隣の最上位の面が同じ層で隣り合う', () => {
@@ -282,7 +271,7 @@ describe('buildAdjacencyFromLeaves — split A|B|C non-cut neighbour (critique M
 
     const leaves = after.features.filter((f) => f.kind === 'leaf');
     expect(leaves).toHaveLength(4);
-    const graph = buildAdjacencyFromLeaves(after.features, after.store);
+    const graph = buildAdjacencyFromLeaves(after.features);
     const pieces = leaves.filter((f) => f.id !== fid('A') && f.id !== fid('C')).map((f) => f.id);
     const westPiece = pieces.filter((id) => neighborsOf(graph, fid('A')).includes(id));
     const eastPiece = pieces.filter((id) => neighborsOf(graph, fid('C')).includes(id));
@@ -292,5 +281,61 @@ describe('buildAdjacencyFromLeaves — split A|B|C non-cut neighbour (critique M
     expect(westPiece[0]).not.toBe(eastPiece[0]);
     // The two pieces border each other along the cut.
     expect(neighborsOf(graph, westPiece[0]!)).toContain(eastPiece[0]);
+  });
+});
+
+import { adjacencyBeforeFromDelta } from './adjacency-from-features';
+
+function deltaEquals(before: readonly Feature[], after: readonly Feature[]): boolean {
+  const current = buildAdjacencyFromLeaves(after);
+  const previous = adjacencyBeforeFromDelta(before, after, current);
+  return previous !== null && previous.signature === current.signature;
+}
+
+describe('B177: 前後で末端地物の集合が等しいときの差分', () => {
+  it('1本の共有頂点を外しても別の共有頂点が残るなら同じ隣り合い', () => {
+    const a = leaf('A', ['one','two','a']);
+    const b = leaf('B', ['one','two','b']);
+    expect(deltaEquals([a,b],[a,leaf('B',['one','new','b'])])).toBe(true);
+    expect(deltaEquals([a,b],[a,leaf('B',['fresh','new','b'])])).toBe(false);
+  });
+  it('地物自身が同じ参照でも、上位領域の不在・再出現により隣り合いが変わる', () => {
+    const a = leaf('A',['x','a1','a2'],'G');
+    const b = leaf('B',['x','b1','b2']);
+    expect(deltaEquals([a,b],[a,b,aggregateG])).toBe(false);
+    expect(deltaEquals([a,b,aggregateG],[a,b])).toBe(false);
+    expect(deltaEquals([a,b],[b,a])).toBe(true);
+  });
+  it('同じ頂点を複数リングから引用しても、同じ隣り合いを二重に数えない', () => {
+    const a = multiRingLeaf('A',[['x','a','b'],['x','c','d']]);
+    const b = leaf('B',['x','j','k']);
+    const c = leaf('C',['c','p','q']);
+    expect(deltaEquals([a,b,c],[multiRingLeaf('A',[['x','a','b'],['n','c','d']]),b,c])).toBe(true);
+    expect(deltaEquals([a,b,c],[multiRingLeaf('A',[['n','a','b'],['n','c','d']]),b,c])).toBe(false);
+  });
+  it('同じリング ID や結合した鍵を含む不整合な入力は従来の構築と同じ', () => {
+    const a=leaf('A:part',['x','a','b']);
+    const b=leaf('A',['x','m','n']);
+    const a1={...a,shape:createShape([createTerritoryRing(asRingId('tail'),[asVertexId('x'),asVertexId('a'),asVertexId('b')])])};
+    const b1={...b,shape:createShape([createTerritoryRing(asRingId('part:tail'),[asVertexId('z'),asVertexId('m'),asVertexId('n')])])};
+    for(const [first,second] of [[[a1,b1],[b1,a1]],[[a1,a1,b1],[b1,a1]],[[a1,b1],[a1,b1]]] as const){
+      expect(deltaEquals(first,second)).toBe(buildAdjacencyFromLeaves(first).signature===buildAdjacencyFromLeaves(second).signature);
+    }
+  });
+  it('固定乱数の1,000組で従来の全グラフの比較と一致する', () => {
+    let state=8185;
+    const rnd=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
+    const make=(id:string)=>leaf(id,Array.from({length:3+Math.floor(rnd()*7)},()=>`v${String(Math.floor(rnd()*22))}`),[undefined,'G','H'][Math.floor(rnd()*3)]);
+    const aggH=createAggregateFeature(fid('H'),createBasicAttributes('H',0,0),color,[]);
+    for(let run=0;run<1000;run++){
+      const base=Array.from({length:5+Math.floor(rnd()*25)},(_,i)=>make(`f${String(i)}`));
+      const changed=base.map(f=>rnd()<0.35?make(String(f.id)):f);
+      const a:Feature[]=[...base,...(rnd()<0.5?[aggregateG]:[]),...(rnd()<0.5?[aggH]:[])];
+      const b:Feature[]=[...changed,...(rnd()<0.5?[aggregateG]:[]),...(rnd()<0.5?[aggH]:[])];
+      if(rnd()<0.5)b.reverse();
+      const expected=buildAdjacencyFromLeaves(a).signature===buildAdjacencyFromLeaves(b).signature;
+      expect(deltaEquals(a,b),`case ${String(run)}`).toBe(expected);
+      expect(deltaEquals(b,a),`reverse case ${String(run)}`).toBe(expected);
+    }
   });
 });

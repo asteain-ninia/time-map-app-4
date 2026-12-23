@@ -51,6 +51,7 @@ import { compare, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import {
   existenceIndexOf,
+  firstOwnerHistories,
   existenceIntervals,
   existingSlice,
   recordedSliceAt,
@@ -67,11 +68,12 @@ import type { GeoMultiPolygon } from '../geometry/types';
 import { validateSeries } from '../anchor-series';
 import { validateRingHierarchy } from '../ring-hierarchy';
 import type { FeatureId, VertexId } from '../ids';
-import { idToString } from '../ids';
+import { idToString, stringTupleKey } from '../ids';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { quantizedEqual } from '../geometry/index';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { guestIdsOf, isOrphanHistory } from '../affiliation/own-series';
+import { featureDisplayNameIn, latestRecordedNames } from '../editing/containing-history';
 import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
 import { detectUnsharedSeams, UNSHARED_SEAM_DETAIL } from './consistency-seams';
 
@@ -247,7 +249,10 @@ interface YearSlices {
 
 /** その年の 2 つの断面を組む（読み込みの検査と保存の前の確認が通る 1 本）。 */
 function slicesAt(histories: readonly FeatureHistory[], atTime: TimePoint, calendar: Calendar): YearSlices {
-  const recorded = recordedSliceAt(histories, atTime, calendar);
+  // 同じ持ち主の系列が 2 本ある記録は、修復で先の 1 本だけが残る。年ごとの検査も
+  // 画面・確定と同じく先の系列だけを見る（B361。2 本目の中だけの誤りは、修復で
+  // 消える記録の誤りとして行にしない。重複そのものの行は別の検出が言う）。
+  const recorded = recordedSliceAt(firstOwnerHistories(histories), atTime, calendar);
   return { existing: existingSlice(recorded), recorded };
 }
 
@@ -423,15 +428,16 @@ export function neverExistingRecords(
   return out;
 }
 
-/** 地物 `id` の名前（最初に見つかった記録のもの）。 */
-function recordedNameOf(histories: readonly FeatureHistory[], id: FeatureId): string {
-  for (const h of histories) {
-    for (const e of h.series.entries) {
-      const f = e.anchor.snapshot.features.find((x) => x.id === id);
-      if (f !== undefined) return f.attributes.name;
-    }
-  }
-  return idToString(id);
+/**
+ * 地物 `id` の名前。記録から引く順は {@link featureDisplayNameIn} の 1 本（名前のある記録のうち
+ * 最も新しいもの。改名があれば改名後の名前で呼ぶ）。名前のある記録が無ければ id。
+ */
+function recordedNameOf(
+  histories: readonly FeatureHistory[],
+  id: FeatureId,
+  calendar: Calendar,
+): string {
+  return featureDisplayNameIn(histories, id, undefined, calendar) ?? idToString(id);
 }
 
 /** {@link neverExistingRecords} を報告の行にする（年を持たない）。 */
@@ -443,7 +449,7 @@ function detectNeverExisting(
   return neverExistingRecords(histories, calendar, everPresent).map((r) => ({
     kind: r.detail === NEVER_EXISTS_DETAIL.Aggregate ? INCONSISTENCY.ShapePreservation : INCONSISTENCY.TreeTopology,
     featureIds: [r.featureId],
-    featureNames: [recordedNameOf(histories, r.featureId)],
+    featureNames: [recordedNameOf(histories, r.featureId, calendar)],
     detail: r.detail,
   }));
 }
@@ -1164,7 +1170,10 @@ export function checkHierarchyOverTime(
   atTimes?: readonly TimePoint[],
 ): Inconsistency[] {
   const out: Inconsistency[] = [];
-  const everPresent = featureIdsInAnyAnchor(histories);
+  // 「どの年にも居ないか」も断面と同じく先の系列だけで読む（B361）。2本目にだけ
+  // 居る上位領域を指す記録は、2本目を落とす修復の後で初めて行になる形にせず、
+  // 最初から行にする（修復で新しい行が増えると、修復の流れが止まる）。
+  const everPresent = featureIdsInAnyAnchor(firstOwnerHistories(histories));
   for (const atTime of atTimes ?? distinctAnchorTimes(histories, calendar)) {
     const slices = slicesAt(histories, atTime, calendar);
     out.push(...detectTreeTopology(slices, atTime, everPresent));
@@ -1231,14 +1240,16 @@ function forbiddenSharingDetail(a: VertexOwnerKind, b: VertexOwnerKind): string 
 //
 // 共有頂点を作れるのは面情報どうしと線情報どうしだけ（FR-30）。それ以外の組が同じ頂点 id を
 // 引いていれば、その組を 1 件ずつ報せる（頂点ごと・年ごとには出さない。同じ組が何百の頂点・
-// 何十の錨で重なっても 1 件）。名前は、その地物を最初に見た錨のもの。組の並びは点・線・面の順
-// （同じ種類どうしは id の順）。
+// 何十の錨で重なっても 1 件）。名前は、記録から引く決まりの 1 本（`latestRecordedNames`）で、
+// 名前のある記録のうち最も新しいもの。組の並びは点・線・面の順（同じ種類どうしは id の順）。
 
-function detectForbiddenSharedVertices(histories: readonly FeatureHistory[]): Inconsistency[] {
+function detectForbiddenSharedVertices(
+  histories: readonly FeatureHistory[],
+  calendar: Calendar,
+): Inconsistency[] {
   const owners = new Map<VertexId, Map<FeatureId, VertexOwnerKind>>();
-  const names = new Map<FeatureId, string>();
+  const names = latestRecordedNames(histories, calendar);
   const note = (feature: Feature, kind: VertexOwnerKind, id: VertexId): void => {
-    if (!names.has(feature.id)) names.set(feature.id, feature.attributes.name);
     let byFeature = owners.get(id);
     if (byFeature === undefined) owners.set(id, (byFeature = new Map()));
     byFeature.set(feature.id, kind);
@@ -1275,7 +1286,7 @@ function detectForbiddenSharedVertices(histories: readonly FeatureHistory[]): In
         const [second, secondKind] = list[j]!;
         const detail = forbiddenSharingDetail(firstKind, secondKind);
         if (detail === null) continue;
-        const key = `${idToString(first)}\u0000${idToString(second)}`;
+        const key = stringTupleKey([idToString(first), idToString(second)]);
         if (seen.has(key)) continue;
         seen.add(key);
         out.push({
@@ -1318,10 +1329,11 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
   inconsistencies.push(...detectRecordsOutsideOwnSeries(project.histories));
 
   // 頂点を共有できない組（線情報と面情報、点情報とほかの地物。年をまたいで 1 組 1 件）。
-  inconsistencies.push(...detectForbiddenSharedVertices(project.histories));
+  inconsistencies.push(...detectForbiddenSharedVertices(project.histories, calendar));
 
   // どの年にも存在しない記録（年を持たない 1 行）。置き場の行の後に並べる（修復のダイアログは置き場の行を先に当てる）。
-  const everPresent = featureIdsInAnyAnchor(project.histories);
+  // 「どの年にも居ないか」は断面と同じく先の系列だけで読む（B361。上の checkHierarchyOverTime と同じ理由）。
+  const everPresent = featureIdsInAnyAnchor(firstOwnerHistories(project.histories));
   inconsistencies.push(...detectNeverExisting(project.histories, calendar, everPresent));
 
   // (a)(b)(c)(d)(e)(g): per distinct anchor time-slice over the combined state.

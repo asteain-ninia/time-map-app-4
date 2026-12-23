@@ -54,6 +54,7 @@ import {
   type ParentDecision,
 } from './decision';
 import { aggregatesEmptiedByMove } from './emptied-parents';
+import type { CarryAcrossAbsence } from './parent-carry';
 import {
   MSG_AFFILIATION_HIERARCHY,
   MSG_AFFILIATION_INTERNAL,
@@ -111,6 +112,11 @@ export interface AffiliationProposal {
    * 届ける（B219 の審査 2）。空欄と、既定名称と同じ名前を打ったときを分けるために、直轄領の名前とは別に運ぶ。
    */
   readonly directDomainNameOverride?: string;
+  /**
+   * 形だけ無い期間を越えて再び現れる記録へ所属を引き継ぐか（B389。板で選んだ値。
+   * 無ければ従来どおり越える）。
+   */
+  readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
 
 export interface AffiliationRejected {
@@ -141,6 +147,9 @@ function rejectNothingMoved(
   dropped: readonly MovedTargetDrop[],
   decision: ParentDecision,
 ): AffiliationRejected {
+  // 名前を引く地物はどちらも `features` に居る: 対象は `planMovedTargets` がその年の地物から
+  // 外したもの、行き先は実効の所属（`effectiveParentId`）がその年の断面に居ることを含むため。
+  // 記録から名前を引く必要は無く、空の名前へ落ちる形は届かない（B432 の審査で確認）。
   const nameOf = (id: FeatureId): string => {
     const feature = features.find((f) => f.id === id);
     return feature === undefined ? '' : featureDisplayName(feature);
@@ -237,7 +246,10 @@ function realizeDecision(
         const existingParent = byId.get(aboveParentId);
         if (existingParent === undefined) {
           return rejectResult(
-            reject(AFFILIATION_REJECT.SameFeature, MSG_AFFILIATION_TARGET_MISSING, {
+            reject(
+              AFFILIATION_REJECT.ParentMissing,
+              affiliationRejectMessage(AFFILIATION_REJECT.ParentMissing),
+              {
               newParentId: aboveParentId,
             }),
           );
@@ -342,6 +354,8 @@ export interface BuildProposalOptions {
    * 与えるため) なので、名前は 1 つで足りる。
    */
   readonly directDomainNameOverride?: string;
+  /** 形だけ無い期間を越える引き継ぎの選択（B389）。板の選択を確定まで運ぶ口。 */
+  readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
 
 /**
@@ -499,6 +513,9 @@ export function buildAffiliationProposalForTargets(
     ...(options.directDomainNameOverride !== undefined && options.directDomainNameOverride !== ''
       ? { directDomainNameOverride: options.directDomainNameOverride }
       : {}),
+    ...(options.carryAcrossAbsence === undefined
+      ? {}
+      : { carryAcrossAbsence: options.carryAcrossAbsence }),
   };
   return { status: 'proposal', proposal };
 }

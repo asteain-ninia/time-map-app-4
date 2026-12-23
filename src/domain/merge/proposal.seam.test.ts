@@ -621,3 +621,41 @@ describe('結合の順で結果が変わらない（途中の和の長い辺）'
     expect(area).toBeCloseTo(1200 + 1200 + 1600 - 700, 6);
   });
 });
+
+it('B260: 180度をまたぐ斜めの境の3面は結合の並びを変えても同じ座標になる', () => {
+  const input = [
+    [[175.39512699004263,0.06350707216188312],[-174.3709709958639,-1.5122245866805315],[-172.58632221794687,16.938127766828984],[177.17977576795965,18.5138594256714]],
+    [[-177.74332884233445,-3.6239672815427184],[-159.75802698009647,-1.0805667894892395],[-161.6777315440122,12.082886139396578],[-179.66303340625018,9.5394856473431]],
+    [[178.52510030847043,-0.45945771178230643],[-170.1979923795443,1.4402399277314544],[-170.44477939303033,15.808636324014515],[178.2783132949844,13.908938684500754]],
+  ];
+  const leaves = input.map((ring, i) => quadLeaf(`slant-${String(i)}`, ring.map(([x,y]) => createCoordinate(x!,y!))));
+  const coordinates = (order: readonly number[]) => {
+    const p = proposalOf(buildMergeProposal({ features: leaves.map(l=>l.feature), vertices: storeOf(...leaves), targetIds: order.map(i=>leaves[i]!.feature.id), parentDecision: parentNone, propertyDecision: propertyNew({ attributes: createBasicAttributes('結合',0,100), color: COLOR }), ids: makeIdPorts('b260') }));
+    const result = p.nextFeatures.find(f=>f.id === p.resultFeatureId);
+    if (result?.kind !== 'leaf') throw new Error('結果の面が無い');
+    return resolveLeafShape(result.shape,p.nextVertices)!.flat(2).map(c=>`${c.lon},${c.lat}`).sort();
+  };
+  const expected = coordinates([0,1,2]);
+  for (const order of [[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]) expect(coordinates(order)).toEqual(expected);
+});
+
+it('B260: 全体では経度を一周しても、離れた土地と180度をまたぐ穴は1周分の元の輪で記録する', () => {
+  const box = (w:number,s:number,e:number,n:number) => [[w,s],[e,s],[e,n],[w,n]].map(([x,y])=>createCoordinate(wrapLonDeg(x!),y!));
+  const donut=donutLeaf('donut',box(160,0,200,30),box(175,10,185,20));
+  const pieces=[quadLeaf('A',box(-160,50,-40,60)),quadLeaf('B',box(-40,50,80,60)),quadLeaf('C',box(80,50,160,60))];
+  const leaves=[donut,...pieces];
+  for (const order of [leaves,[...leaves].reverse()]) {
+    const p=proposalOf(buildMergeProposal({features:leaves.map(l=>l.feature),vertices:storeOf(...leaves),targetIds:order.map(l=>l.feature.id),parentDecision:parentNone,propertyDecision:propertyNew({attributes:createBasicAttributes('結果',0,100),color:COLOR}),ids:makeIdPorts('b260-wrap')}));
+    const result=p.nextFeatures.find(f=>f.id===p.resultFeatureId);
+    if(result?.kind!=='leaf')throw new Error('結果の面が無い');
+    expect(result.shape.rings.filter(r=>r.kind===RING_KIND.Territory)).toHaveLength(2);
+    expect(result.shape.rings.filter(r=>r.kind===RING_KIND.Hole)).toHaveLength(1);
+    const shape=resolveLeafShape(result.shape,p.nextVertices)!;
+    const expectedArea=4300;
+    let sum=0;
+    for(const poly of alignMultiPolygon(shape))poly.forEach((r,i)=>{
+      let twice=0;r.forEach((a,j)=>{const b=r[(j+1)%r.length]!;twice+=a.lon*b.lat-b.lon*a.lat;});sum+=(i===0?1:-1)*Math.abs(twice)/2;
+    });
+    expect(sum).toBe(expectedArea);
+  }
+});

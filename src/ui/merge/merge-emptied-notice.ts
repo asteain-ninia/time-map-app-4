@@ -1,5 +1,5 @@
-// UI layer (merge): **結ぶの板が出す、自動で消える上位領域の予告**。所属変更の板と同じ 2 文を出す
-// （「下位領域を全て失うので、この年から自動で消えます」と「…は、○年から再び現れます。」）。
+// UI layer (merge): **結ぶの板が出す、自動で消える上位領域の予告**。所属変更の板と同じ文を出す
+// （「下位領域を全て失うので、この年から自動で消えます」と、後の年に消える・再び現れる年の文）。
 //
 // 数え方は確定と同じ（消える上位領域は `aggregatesEmptiedByMove`、結果の地物を得る既にある地物は
 // `mergeGainingParentId`、再び現れる年は `planMergeLater` と `planMergeEmptiedParents` を確定の前の記録に当てる。
@@ -20,13 +20,14 @@ import { mergeEndingTargets } from '../../domain/merge/proposal';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
-import { emptiedReturnLines } from '../reparent/carry-notice';
+import { emptiedParentLines } from '../reparent/carry-notice';
 import { REPARENT_STRINGS, REPARENT_TEXT } from '../reparent/strings';
 
 /**
  * `at` に `targetIds` を結び、結果の地物を `gainingParentId`（`mergeGainingParentId` で決定から求めたもの）の
  * 下に置くときの予告の文（無ければ空）。1. 下位領域を全て失って自動で消える上位領域、2. もともと下位領域を
- * 持たないので一緒に消える集約地物、3. 自動で消える上位領域が再び現れる年。`features` は結ぶの提案に渡すのと
+ * 持たないので一緒に消える集約地物、3. 後の年に消える・再び現れる年（確定の年に消えるものが無くても、後の年に
+ * だけ消える上位領域があれば言う。B242）。`features` は結ぶの提案に渡すのと
  * 同じ、`at` の年の地物（`live-lookup.ts` の `featuresAt`）。`laterAnchors` はダイアログで選んだ、結合で消える
  * 地物の後の年の錨の扱い（再び現れる年が変わる）。
  */
@@ -41,7 +42,6 @@ export function mergeEmptiedNotice(
 ): readonly string[] {
   if (targetIds.length === 0) return [];
   const emptied = aggregatesEmptiedByMove(features, [...new Set(targetIds)], gainingParentId);
-  if (emptied.length === 0) return [];
   const alreadyEmpty = new Set<FeatureId>(aggregatesAlreadyEmpty(features, gainingParentId));
   const namesOf = (ids: readonly FeatureId[]): string =>
     ids
@@ -55,7 +55,8 @@ export function mergeEmptiedNotice(
   return [
     ...(losing.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(namesOf(losing))]),
     ...(hollow.length === 0 ? [] : [REPARENT_STRINGS.previewAlreadyEmptyRemoved(namesOf(hollow))]),
-    ...emptiedReturnLines(
+    ...emptiedParentLines(
+      histories,
       planMergeEmptiedParents(
         histories,
         emptied,
@@ -74,6 +75,7 @@ export function mergeEmptiedNotice(
         ).leaving,
       ),
       features,
+      at,
       calendar,
     ),
   ];

@@ -36,8 +36,10 @@ import {
   ringHasZeroLengthEdge,
   ringIsCollinear,
   ringLiesWithinRing,
+  SEGMENT_RELATION,
+  segmentsIntersect,
 } from './predicates';
-import { quantizeMultiPolygon } from './quantize';
+import { QUANTIZE_SCALE, quantizeMultiPolygon, toCell } from './quantize';
 import { restoreCutBoundary } from './restore-cut-boundary';
 import {
   EMPTY_MULTI_POLYGON,
@@ -148,6 +150,8 @@ function runBooleanOp(
   subject: GeoMultiPolygon,
   clip: GeoMultiPolygon,
   keepCutBoundary = false,
+  clipBoundaryPoints?: readonly WorldCoordinate[],
+  allowCollapsedTrimTriangle = false,
 ): BooleanOpResult {
   // The WHOLE pipeline — input quantization, kernel call, AND output conversion —
   // runs inside one R2 try/catch. INPUT quantization is not safe to run outside it:
@@ -188,8 +192,18 @@ function runBooleanOp(
     // the lib->geo conversion can throw (RangeError) if the kernel emits a
     // non-finite vertex.
     const raw = libMultiPolygonToGeo(runKernel(op, subjectLib, clipLib));
-    return keepCutBoundary ? restoreCutBoundary(raw, qSubject, qClip) : raw;
-  });
+    if (keepCutBoundary) return restoreCutBoundary(raw, qSubject, qClip);
+    if (clipBoundaryPoints !== undefined && clipBoundaryPoints.length > 0) {
+      // 引く側の境の元頂点のうち、呼び手が共有してよいと認めたものだけを戻す。
+      // 連続の経度の枠へ載せた写しも、格子上で 360 度を法とする同じ鍵で読む。
+      const turn = 360 * QUANTIZE_SCALE;
+      const key = (p: WorldCoordinate): string =>
+        `${String(((toCell(p.lon) % turn) + turn) % turn)},${String(toCell(p.lat))}`;
+      const allowed = new Set(clipBoundaryPoints.map(key));
+      return restoreCutBoundary(raw, qClip, qSubject, (p) => allowed.has(key(p)));
+    }
+    return raw;
+  }, allowCollapsedTrimTriangle);
 }
 
 /**
@@ -206,6 +220,7 @@ function runBooleanOp(
 function runKernelAndConvert(
   op: BooleanOp,
   produce: () => GeoMultiPolygon,
+  allowCollapsedTrimTriangle = false,
 ): BooleanOpResult {
   let geo: GeoMultiPolygon;
   try {
@@ -220,7 +235,7 @@ function runKernelAndConvert(
       violations: [],
     };
   }
-  return finalizeOk(op, geo);
+  return finalizeOk(op, geo, allowCollapsedTrimTriangle);
 }
 
 /**
@@ -290,6 +305,273 @@ function isDroppableCollinearRing(ring: GeoRing): boolean {
 }
 
 /**
+ * 目盛り以下の折り返し（とげ）の先端を、全部の輪から落とす（B408）。
+ * 削る面の辺が優先した面の辺にほぼ重なると、カーネルの結果はその辺に沿って
+ * 出て、目盛りの半分ほどの幅で戻ってくる。面積の名に値しないとげで、
+ * 不変条件の検査（隣り合う辺は、ちょうど一直線で重なるときだけ数える）にも
+ * 確定の関門にも見えず、後でとげを横切る切り口が本物の自己交差になる。
+ * 出口で先端を落とすと面積は最大で（重なる長さ × 1 目盛り ÷ 2）だけ変わり、
+ * 呼び手の面積の検算が既に許している丸めの範囲に収まる。集合演算を通る
+ * 削りの道（競合解決・合体・開始年の変更）を全部覆う。集合演算を通らない
+ * 折り返し（頂点のドラッグ）は覆わない。
+ *
+ * 両隣 p・q を持つ頂点 v が落とせる先端なのは、両隣が v の同じ側にあり
+ * （dot(p−v, q−v) > 0。一直線を通過するだけの頂点は dot < 0 で残るので、
+ * cutWithBoundary が戻した境の頂点は残る）、2 辺がほぼ同じ向きに走り
+ * （v における角の sin が 0.01 以下。折り返しは自分の線に沿って戻るが、
+ * 共有頂点の目盛り 1 つ内側に打った点のような本物の角ははるかに鋭く曲がる
+ * ので残さなければならない。下の幅の判定だけでは見分けられない。v から
+ * 目盛り 1 つ以内の点は、v を通るどの直線からも目盛り以内にあるため）、
+ * 短い辺が長い辺の直線から 1 目盛り以内にあり、その遠い端が長い辺の範囲へ
+ * 射影されるとき。重なりが 100 目盛りほどのとげはこの bound より曲がって
+ * 残ることがあるが、本物の角を落とす危険に比べれば、面積も後の切り口の
+ * 危険も無視できる短さである。頂点 3 個の輪は触らない。先端を落とすと
+ * 2 頂点になって、目盛り以下の欠片のために演算全体を断ることになるため
+ * （上の「落として、断らない」決まりに反する）。
+ *
+ * ただし、落とすことで境が目盛り以下ずれて、細長い輪では輪の向きが反転し
+ * たり、解決の相手でない面との重なりを新しく作ったりして、競合解決が
+ * 終わらなくなる形があった（先読み審査の範囲4・止める指摘2、材料C・E）。
+ * そのため、次の条件を全部満たすときだけ落とす。
+ * （ア）土地の増減の向きが演算に合うこと。和では土地が増える向き、差と
+ *   交わりでは土地が減る向き。落とした後の輪の向き（符号付き面積の符号）が
+ *   変わる・0 になる場合も落とさない。
+ * （イ）先端と両隣の三角形の中と辺の上に、同じ輪のほかの頂点が無いこと。
+ * （ウ）新しくできる辺が、隣り合わない辺と交わらない・重ならないこと
+ *   （落とした後の輪が検査を通ることの局所判定）。
+ * （エ）落とした後の輪の平均幅（面積×2 ÷ 最長辺）が目盛りより大きいこと。
+ *   片全体が目盛り以下の幅の輪では、先端だけを削らない。
+ * 条件を満たさない先端はとげのまま残す。出口の検査に落ちたら、とげ落とし
+ * 前の結果で検査し直して通ればそちらを返す（finalizeOk）ので、とげ落としが
+ * 通っていた演算を断りに変えることはない。
+ *
+ * 探し方は候補の待ち行列にする（同・軽い指摘3）。先端を落としたら両隣と、
+ * 条件で見送った候補だけを待ち行列へ戻す。1 つ落とすたびに頭から探し直すと
+ * とげの数に比例して遅くなるため。
+ */
+function dropSubGridFoldBacks(op: BooleanOp, mp: GeoMultiPolygon): GeoMultiPolygon {
+  return mp.map((poly) =>
+    poly.map((ring, index) => dropFoldBacksFromRing(op, ring, index === 0)),
+  );
+}
+
+interface FoldNode {
+  readonly coord: WorldCoordinate;
+  /** 目盛りの整数座標。 */
+  readonly x: number;
+  readonly y: number;
+  prev: number;
+  next: number;
+  alive: boolean;
+}
+
+function dropFoldBacksFromRing(op: BooleanOp, ring: GeoRing, isOuter: boolean): GeoRing {
+  if (ring.length <= 3) return ring;
+  const nodes: FoldNode[] = ring.map((coord, i) => ({
+    coord,
+    x: toCell(coord.lon),
+    y: toCell(coord.lat),
+    prev: (i + ring.length - 1) % ring.length,
+    next: (i + 1) % ring.length,
+    alive: true,
+  }));
+  // 符号付き面積×2（目盛り²）。落とすたびに耳の分だけ更新する。
+  let area2 = 0n;
+  for (const node of nodes) {
+    const next = nodes[node.next]!;
+    area2 += BigInt(node.x) * BigInt(next.y) - BigInt(next.x) * BigInt(node.y);
+  }
+  let count = nodes.length;
+  const queue: number[] = nodes.map((_, i) => i);
+  const queued = new Set(queue);
+  // 見送った候補と、その耳の外接矩形。落としで変わった辺が耳に掛かる候補だけ
+  // 待ち行列へ戻す（全部戻すと、見送りと落としが多い輪で費用が跳ねる）。
+  const withheld = new Map<number, { minX: number; maxX: number; minY: number; maxY: number }>();
+  let dropsSinceWithheldRetry = 0;
+  const enqueue = (i: number): void => {
+    if (nodes[i]!.alive && !queued.has(i)) {
+      queue.push(i);
+      queued.add(i);
+    }
+  };
+  while (queue.length > 0) {
+    const i = queue.pop()!;
+    queued.delete(i);
+    const v = nodes[i]!;
+    if (!v.alive || count <= 3) continue;
+    const p = nodes[v.prev]!;
+    const q = nodes[v.next]!;
+    if (!isSubGridFoldTip(p, v, q)) continue;
+    // 行きて帰る形（両隣が同じ座標）では、重複も一緒に落とす。
+    const dropDuplicate = p.x === q.x && p.y === q.y;
+    const dropCount = dropDuplicate ? 2 : 1;
+    if (count - dropCount < 3 || !foldTipDropIsSafe(op, isOuter, nodes, v, p, q, area2)) {
+      withheld.set(i, {
+        minX: Math.min(p.x, v.x, q.x),
+        maxX: Math.max(p.x, v.x, q.x),
+        minY: Math.min(p.y, v.y, q.y),
+        maxY: Math.max(p.y, v.y, q.y),
+      });
+      continue;
+    }
+    // 落とす。符号付き面積×2 の変化は cross(p−v, q−v)（重複を落とす分は 0）。
+    area2 +=
+      BigInt(p.x - v.x) * BigInt(q.y - v.y) - BigInt(p.y - v.y) * BigInt(q.x - v.x);
+    v.alive = false;
+    count -= 1;
+    if (dropDuplicate) {
+      q.alive = false;
+      count -= 1;
+      p.next = q.next;
+      nodes[q.next]!.prev = v.prev;
+    } else {
+      p.next = v.next;
+      q.prev = v.prev;
+    }
+    withheld.delete(i);
+    enqueue(v.prev);
+    enqueue(dropDuplicate ? q.next : v.next);
+    // 見送った候補は、変わった辺（p と新しい隣の間）が耳に掛かるときだけ戻す。
+    // 平均幅（エ）のように輪全体で決まる条件の変化は、落としが 64 回たまる
+    // ごとに全部戻して拾う。
+    dropsSinceWithheldRetry += 1;
+    const end = nodes[dropDuplicate ? q.next : v.next]!;
+    const changed = {
+      minX: Math.min(p.x, end.x, v.x),
+      maxX: Math.max(p.x, end.x, v.x),
+      minY: Math.min(p.y, end.y, v.y),
+      maxY: Math.max(p.y, end.y, v.y),
+    };
+    for (const [w, ear] of withheld) {
+      if (
+        dropsSinceWithheldRetry >= 64 ||
+        (ear.minX <= changed.maxX && changed.minX <= ear.maxX &&
+          ear.minY <= changed.maxY && changed.minY <= ear.maxY)
+      ) {
+        enqueue(w);
+        withheld.delete(w);
+      }
+    }
+    if (dropsSinceWithheldRetry >= 64) dropsSinceWithheldRetry = 0;
+  }
+  if (count === nodes.length) return ring;
+  return nodes.filter((node) => node.alive).map((node) => node.coord);
+}
+
+/** 上の（ア）〜（エ）。落としてよいときだけ真。 */
+function foldTipDropIsSafe(
+  op: BooleanOp,
+  isOuter: boolean,
+  nodes: readonly FoldNode[],
+  v: FoldNode,
+  p: FoldNode,
+  q: FoldNode,
+  area2: bigint,
+): boolean {
+  const dropDuplicate = p.x === q.x && p.y === q.y;
+  const end = dropDuplicate ? nodes[q.next]! : q;
+  // 新しくできる辺が長さ 0 になる形は落とさない。
+  if (p.x === end.x && p.y === end.y) return false;
+  // （ア）土地の増減の向きと、輪の向きが変わらないこと。面積の変化が 0 の形
+  // （行きて帰る形・一直線の折り返し）は土地が変わらず、耳も潰れているので、
+  // （ア）（イ）（エ）は見ず、下の（ウ）だけを見る。落とさないと隣り合う辺が
+  // 一直線に重なったまま残り、出口の検査で演算全体が断られる。
+  const delta =
+    BigInt(p.x - v.x) * BigInt(q.y - v.y) - BigInt(p.y - v.y) * BigInt(q.x - v.x);
+  if (area2 === 0n) return false;
+  if (delta !== 0n) {
+    const after = area2 + delta;
+    if (after === 0n || (after > 0n) !== (area2 > 0n)) return false;
+    const landSign =
+      (isOuter ? 1 : -1) * (area2 > 0n ? 1 : -1) * (delta > 0n ? 1 : -1);
+    if (landSign !== (op === BOOLEAN_OP.Union ? 1 : -1)) return false;
+    // （エ）落とした後の輪の平均幅が目盛り以下なら落とさない。
+    let longest = 0;
+    for (const node of nodes) {
+      if (!node.alive || node === v || (dropDuplicate && node === q)) continue;
+      const next = node === p ? end : nodes[node.next]!;
+      longest = Math.max(longest, Math.hypot(next.x - node.x, next.y - node.y));
+    }
+    if (Math.abs(Number(after)) <= longest) return false;
+    // （イ）耳の三角形の中と辺の上に、同じ輪のほかの頂点が無いこと。
+    const minX = Math.min(p.x, v.x, q.x);
+    const maxX = Math.max(p.x, v.x, q.x);
+    const minY = Math.min(p.y, v.y, q.y);
+    const maxY = Math.max(p.y, v.y, q.y);
+    const orient = (a: FoldNode, b: FoldNode, r: FoldNode): bigint =>
+      BigInt(b.x - a.x) * BigInt(r.y - a.y) - BigInt(b.y - a.y) * BigInt(r.x - a.x);
+    for (const node of nodes) {
+      if (!node.alive || node === v || node === p || node === q) continue;
+      if (node.x < minX || node.x > maxX || node.y < minY || node.y > maxY) continue;
+      const o1 = orient(p, v, node);
+      const o2 = orient(v, q, node);
+      const o3 = orient(q, p, node);
+      if ((o1 >= 0n && o2 >= 0n && o3 >= 0n) || (o1 <= 0n && o2 <= 0n && o3 <= 0n)) {
+        return false;
+      }
+    }
+  }
+  // （ウ）新しくできる辺が、隣り合わない辺と交わらない・重ならないこと。
+  for (const node of nodes) {
+    if (!node.alive || node === v || (dropDuplicate && node === q)) continue;
+    const next = nodes[node.next]!;
+    if (!next.alive || node === p || next === p || node === end || next === end) continue;
+    // 外接矩形で先にふるう。
+    if (
+      Math.max(Math.min(p.x, end.x), Math.min(node.x, next.x)) >
+        Math.min(Math.max(p.x, end.x), Math.max(node.x, next.x)) ||
+      Math.max(Math.min(p.y, end.y), Math.min(node.y, next.y)) >
+        Math.min(Math.max(p.y, end.y), Math.max(node.y, next.y))
+    ) {
+      continue;
+    }
+    const relation = segmentsIntersect(p.coord, end.coord, node.coord, next.coord).relation;
+    if (relation === SEGMENT_RELATION.Proper || relation === SEGMENT_RELATION.Collinear) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isSubGridFoldTip(p: FoldNode, v: FoldNode, q: FoldNode): boolean {
+  // Grid-cell integers; differences reach ~7.2e9 cells, so cross products
+  // overflow double precision — decide the borderline with BigInt, and let
+  // a float pre-check skip the clear cases.
+  const px = p.x - v.x;
+  const py = p.y - v.y;
+  const qx = q.x - v.x;
+  const qy = q.y - v.y;
+  if (px * qx + py * qy <= 0) return false; // neighbours on opposite sides: a pass-through
+  // Nearly the same direction, not a corner (see above). Floats are fine:
+  // only the ratio matters, and a borderline call either way drops or
+  // keeps a sub-grid sliver.
+  const sinAngle =
+    Math.abs(px * qy - py * qx) / (Math.hypot(px, py) * Math.hypot(qx, qy));
+  if (!(sinAngle <= 0.01)) return false;
+  // The shorter edge's far end within 1 cell of the longer edge's line,
+  // projecting onto that edge. Try both orientations; exactly one of the
+  // projections can fall inside unless the edges are near-equal.
+  return (
+    endWithinOneCellOfEdge(px, py, qx, qy) || endWithinOneCellOfEdge(qx, qy, px, py)
+  );
+}
+
+/** Is the end of edge (ex,ey) within 1 cell of edge (ax,ay)'s line, over its span? */
+function endWithinOneCellOfEdge(ax: number, ay: number, ex: number, ey: number): boolean {
+  const along = ax * ex + ay * ey; // projection of the end onto the edge, × |edge|
+  const edgeLenSq = ax * ax + ay * ay;
+  if (along <= 0 || along > edgeLenSq) return false;
+  const cross = ax * ey - ay * ex; // perpendicular distance × |edge|, in cells
+  // |cross| <= |edge|  ⇔  distance <= 1 cell. Floats are exact enough away
+  // from the boundary; near it, redo in BigInt.
+  const ratio = Math.abs(cross) / Math.sqrt(edgeLenSq);
+  if (ratio < 0.5) return true;
+  if (ratio > 2) return false;
+  const bCross = BigInt(ax) * BigInt(ey) - BigInt(ay) * BigInt(ex);
+  return bCross * bCross <= BigInt(ax) * BigInt(ax) + BigInt(ay) * BigInt(ay);
+}
+
+/**
  * 3 + 4: re-quantize the kernel output back onto the shared grid, drop
  * area-less collinear rings, then re-check invariants; ok or rejected.
  *
@@ -302,13 +584,60 @@ function isDroppableCollinearRing(ring: GeoRing): boolean {
  * re-snapping is a genuine degeneracy and is surfaced by the invariant check as a
  * rejection (TooFewVertices), not silently dropped.
  */
-function finalizeOk(op: BooleanOp, raw: GeoMultiPolygon): BooleanOpResult {
-  const result: GeoMultiPolygon = dropCollinearRings(quantizeMultiPolygon(raw));
+function finalizeOk(op: BooleanOp, raw: GeoMultiPolygon, allowCollapsedTrimTriangle = false): BooleanOpResult {
+  const quantized = quantizeMultiPolygon(raw);
+  const result: GeoMultiPolygon = dropCollinearRings(dropSubGridFoldBacks(op, quantized));
   const violations = checkMultiPolygonInvariants(result);
   if (violations.length > 0) {
+    // とげ落としが、通っていた演算を断りに変えないための安全網
+    // （先読み審査の範囲4・止める指摘2）。落とす前の結果が検査を通るならそちらを返す。
+    const before = dropCollinearRings(quantized);
+    if (checkMultiPolygonInvariants(before).length === 0) {
+      return { status: BOOLEAN_OP_STATUS.Ok, result: before };
+    }
+    // B463: 差分と面積を照合する削りの入口だけの限定した救済。
+    // 元は3点で、丸められた2点が一致して2点になった独立片だけを候補とする。
+    // 既存の格子上の実在する三角形・穴・自己交差・複数片の重なり・全片消失は救済しない。
+    if (allowCollapsedTrimTriangle && op === BOOLEAN_OP.Difference) {
+      const candidate = removeOneCollapsedTrimTriangle(raw, quantized);
+      if (candidate !== undefined) return { status: BOOLEAN_OP_STATUS.Ok, result: candidate };
+    }
     return { status: BOOLEAN_OP_STATUS.Rejected, op, violations };
   }
   return { status: BOOLEAN_OP_STATUS.Ok, result };
+}
+
+/** 生の3点のうち2点が同じ格子点に丸まった独立片だけを落とす候補にする（B463）。
+ * 短い辺と倍面積の2条件は、2点が同じ格子点に丸まるなら面積の式から自動で成り立ち、
+ * 何も絞っていない。実際に効いているのは、丸めた後の点の数（2点になった独立片が
+ * ちょうど1つ）、残りの形の検査、呼び手の差分全体の面積の検算の3つである。 */
+function removeOneCollapsedTrimTriangle(
+  raw: GeoMultiPolygon,
+  quantized: GeoMultiPolygon,
+): GeoMultiPolygon | undefined {
+  const collapsed = quantized.map((poly, index) => ({ poly, index })).filter(({ poly, index }) =>
+    poly.length === 1 && poly[0]!.length === 2 &&
+    raw[index]?.length === 1 && raw[index]![0]!.length === 3,
+  );
+  if (collapsed.length !== 1 || quantized.length < 2) return undefined;
+  const { index } = collapsed[0]!;
+  const r = raw[index]![0]!;
+  const pair = r.flatMap((p, i) => r.slice(i + 1).map(q => [p,q] as const)).find(([p,q]) =>
+    toCell(p.lon) === toCell(q.lon) && toCell(p.lat) === toCell(q.lat),
+  );
+  if (pair === undefined) return undefined;
+  const [a,b] = pair;
+  const c = r.find(p => p !== a && p !== b)!;
+  const short = Math.hypot(b.lon-a.lon,b.lat-a.lat);
+  const long = Math.hypot(c.lon-a.lon,c.lat-a.lat);
+  const area2 = Math.abs((b.lon-a.lon)*(c.lat-a.lat)-(b.lat-a.lat)*(c.lon-a.lon));
+  if (!(short > 0 && short <= Math.SQRT2 / QUANTIZE_SCALE && area2 > 0 &&
+    area2 <= Math.SQRT2 / QUANTIZE_SCALE * long)) return undefined;
+  const remaining = dropCollinearRings(dropSubGridFoldBacks(
+    BOOLEAN_OP.Difference, quantized.filter((_, i) => i !== index),
+  ));
+  return remaining.length > 0 && checkMultiPolygonInvariants(remaining).length === 0
+    ? remaining : undefined;
 }
 
 // --- public window ----------------------------------------------------------
@@ -322,6 +651,21 @@ export function union(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
 export function difference(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   return runBooleanOp(BOOLEAN_OP.Difference, a, b);
 }
+
+/** 面積の検算を必ずする削り専用。通常の difference が退化で断った後だけ呼ぶ。 */
+export function differenceWithCollapsedTrimTriangle(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
+  return runBooleanOp(BOOLEAN_OP.Difference, a, b, false, undefined, true);
+}
+
+/** 削りで生まれる境に、引く面の元の一直線上の頂点を未丸めの交点から照合して戻す（B311）。 */
+export function differenceWithClipBoundary(
+  a: GeoMultiPolygon,
+  b: GeoMultiPolygon,
+  allowed: readonly WorldCoordinate[],
+): BooleanOpResult {
+  return runBooleanOp(BOOLEAN_OP.Difference, a, b, false, allowed);
+}
+
 
 /** Boolean intersection (A ∩ B). May yield multiple disjoint pieces — all returned. */
 export function intersection(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {

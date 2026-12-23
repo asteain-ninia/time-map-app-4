@@ -25,7 +25,7 @@ import { featuresAt, verticesAt } from '../live-lookup';
 import { resolveDisplayFor } from '../map/display-resolution-cache';
 import { hiddenReasonsUnderFilter } from '../map/filtered-display';
 import { COMMAND_REFUSAL, type CommandRegistry, type CommandId } from '../shell/commands';
-import { resolveCommandEnabled } from '../shell/permissions';
+import { isViewOnlyRefusal, resolveCommandEnabled } from '../shell/permissions';
 import { MENU_ITEM_LABELS } from '../shell/strings';
 import { TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';
 import { formatYear } from '../timeline/time-display';
@@ -234,7 +234,11 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
           // 呼ぶと「読むだけ」の軸を通らないので、読むだけの状態から削除が走る。
           // メニューとショートカットが通しているのと同じ 1 本を通す。
           if (!resolveCommandEnabled(id, { runnable: registry.isRunnable(id), mode })) {
-            registry.reportRefusal(id, COMMAND_REFUSAL.ViewOnly);
+            // 断る理由は打鍵と同じ判定で分ける（対象が無いだけのときに「読むだけ」と言わない）。
+            registry.reportRefusal(
+              id,
+              isViewOnlyRefusal(id, mode) ? COMMAND_REFUSAL.ViewOnly : COMMAND_REFUSAL.NotRunnable,
+            );
             break;
           }
           // コマンドが板を開くとき、板の戻り先を跳ぶ欄が開く前の部品にする。

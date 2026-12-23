@@ -5,6 +5,7 @@
 // （`parseManifest`）へ通して確かめる ―― 実データの生成器がまだ `settings.project.geo` を書くので、
 // 読むときに捨てること（壊れた値でも開けること）も同じ場所で守る。
 
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
@@ -148,5 +149,25 @@ describe('測地の値の置き場は ui.project の 1 か所だけ（B326）', 
       'ui.project.equatorLengthKm': 30000,
       'ui.project.flattening': 0.1,
     });
+  });
+
+  it('有効な範囲の測地の値は、保存と読み直しの往復で変わらない', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: Number.MIN_VALUE, max: 1e9, noNaN: true }),
+        fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true }),
+        (equatorLengthKm, flattening) => {
+          const raw = rawManifestOf(buildEmptyProject());
+          raw.ui!.project['equatorLengthKm'] = equatorLengthKm;
+          raw.ui!.project['flattening'] = flattening;
+
+          expect(geodesyValues(serialize(load(raw)))).toEqual({
+            'ui.project.equatorLengthKm': equatorLengthKm,
+            'ui.project.flattening': flattening,
+          });
+        },
+      ),
+      { seed: 32601, numRuns: 200 },
+    );
   });
 });

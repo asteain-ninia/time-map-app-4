@@ -27,7 +27,7 @@ import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, type Feature } from '../feature';
 import { anchorLonToRef, normalizeCoordinate } from '../geo/seam';
 import type { FeatureId, VertexId } from '../ids';
-import { idToString } from '../ids';
+import { idToString, stringTupleKey } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
@@ -166,7 +166,7 @@ class FindingSink {
 
   add(detail: UnsharedSeamDetail, x: Item, y: Item, slice: number): void {
     const [a, b] = idToString(x.feature.id) <= idToString(y.feature.id) ? [x, y] : [y, x];
-    const key = `${detail}\u0000${idToString(a.feature.id)}\u0000${idToString(b.feature.id)}`;
+    const key = stringTupleKey([detail, idToString(a.feature.id), idToString(b.feature.id)]);
     const known = this.byKey.get(key);
     if (known !== undefined && known.slice <= slice) return;
     this.byKey.set(key, {
@@ -198,19 +198,21 @@ class FindingSink {
 // --- 1. 座標が同じで id が違う頂点 ------------------------------------------------
 
 function detectSameCoordinate(items: readonly Item[], sink: FindingSink): void {
-  // 座標の鍵 → その位置に頂点を持つ地物ごとの、そこで引く頂点 id（面情報と線情報は別々に集める）。
-  const byKey = new Map<string, Map<Item, Set<VertexId>>>();
+  // 面情報・線情報ごとに、座標の鍵 → その位置に頂点を持つ地物ごとの、そこで引く頂点 id。
+  // 区切りでつないだ鍵にしない（B308 と同型。ここは入れ子の表で分ける）。
+  const byGroup = new Map<Item['group'], Map<string, Map<Item, Set<VertexId>>>>();
   for (const item of items) {
+    let byKey = byGroup.get(item.group);
+    if (byKey === undefined) byGroup.set(item.group, (byKey = new Map()));
     for (const [id, key] of item.cited().keyOf) {
-      const groupKey = `${item.group}\u0000${key}`;
-      let here = byKey.get(groupKey);
-      if (here === undefined) byKey.set(groupKey, (here = new Map()));
+      let here = byKey.get(key);
+      if (here === undefined) byKey.set(key, (here = new Map()));
       let ids = here.get(item);
       if (ids === undefined) here.set(item, (ids = new Set()));
       ids.add(id);
     }
   }
-  for (const here of byKey.values()) {
+  for (const byKey of byGroup.values()) for (const here of byKey.values()) {
     if (here.size < 2) continue;
     const list = [...here];
     for (let i = 0; i < list.length; i += 1) {

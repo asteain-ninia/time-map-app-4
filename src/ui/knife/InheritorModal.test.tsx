@@ -73,6 +73,20 @@ describe('InheritorModal keyboard a11y (第5次バグハント / a11y)', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  // 範囲8・止める指摘: 暗い覆いを押すと焦点が body へ移り、Escape が
+  // 画面にも道具にも届かなくなっていた。覆いを押したら焦点を画面へ戻す。
+  it('覆いを押すと焦点が画面へ戻り、Escape が効く', () => {
+    const onCancel = vi.fn();
+    renderModal({ onCancel });
+    const dialog = screen.getByTestId('knife-inheritor-dialog');
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.pointerDown(screen.getByTestId('knife-backdrop'));
+    expect(document.activeElement).toBe(dialog);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it('Tab from the last button wraps to the first (focus trap, 背面へ抜けない)', () => {
     renderModal();
     const dialog = screen.getByTestId('knife-inheritor-dialog');

@@ -15,19 +15,14 @@ export {
   type UseDrillToolState,
   type UseDrillToolActions,
   type UseDrillToolOptions,
-  type ResolveFeature,
-  type ResolveVertexStore,
-  type ResolveAnchorTime,
   type StartDrillProcess,
 } from './useDrillTool';
 
-export { DRILL_STRINGS, withReportHint } from './strings';
+export { DRILL_STRINGS } from './strings';
 
 export {
   DrillToolController,
   NO_DRILL_DRAW_SINK,
   type DrillToolControllerProps,
   type DrillDrawSink,
-  type ScreenToWorld,
-  type FeatureAtPoint,
 } from './DrillToolController';

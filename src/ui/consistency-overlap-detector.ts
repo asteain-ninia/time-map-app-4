@@ -4,6 +4,8 @@
 import {
   type EditProposal,
   type SpatialCheckResult,
+  type ProcessSteps,
+  finishProcessSteps,
   conflictFromOverlapPair,
   conflictIdFor,
   conflictsFromOverlapPairs,
@@ -92,7 +94,12 @@ export type SpatialDetectorFor = <Snapshot>(
   access: DomainRootAccess,
   proposal: EditProposal<Snapshot>,
   cache?: TerminalShapeCache,
-) => (resultState: DomainRoot) => SpatialCheckResult;
+) => BoundSpatialDetector;
+
+interface BoundSpatialDetector {
+  (resultState: DomainRoot): SpatialCheckResult;
+  readonly steps?: (resultState: DomainRoot) => ProcessSteps<SpatialCheckResult>;
+}
 
 export const detectAllOverlaps: SpatialDetectorFor = (_access, proposal, cache) =>
   detectSpatialAt(proposal, cache);
@@ -215,85 +222,95 @@ function sameSpan(a: TimeInterval, b: TimeInterval): boolean {
  * 2 回目からは全部当たる。
  */
 export function introducedOverlapsDetector(committedCache: TerminalShapeCache): SpatialDetectorFor {
-  return (access, proposal, cache) => (resultState) => {
-    const anchor = proposal.anchorTime;
-    const committed = access.getRoot();
-    const found = new Map<string, FoundOverlap>();
-    /** `keep` に無い組の、続いている期間をこの切れ目で閉じる。 */
-    const closeExcept = (keep: ReadonlySet<string>, time: TimePoint): void => {
-      for (const [id, overlap] of found) {
-        const last = overlap.spans[overlap.spans.length - 1]!;
-        if (last.until === null && !keep.has(id)) last.until = time;
-      }
-    };
-    // 前の切れ目の形と重なり。どちらの形も変わっていない組は調べ直さない（実データの切れ目はほとんどが
-    // 遠くの地物の改名なので、切れ目ごとに全部の組を調べると確定が固まる）。
-    let previous: SliceOverlaps | undefined;
-    let previousTime = anchor;
-    const later = laterSlices(committed, resultState, anchor);
-    const quiet = later.length === 0 ? undefined : quietSliceTest(committed, resultState);
-    for (const { at: time, reached } of [{ at: anchor, reached: true }, ...later]) {
-      if (!reached) {
-        // 次に効く切れ目は書き換えた履歴の錨の始まりなので、静かな切れ目とは読まれず、全部を調べ直す。
-        closeExcept(new Set(), time);
-        continue;
-      }
-      // 重なりが変わりえない切れ目は、全部の地物を組み立てない。前の切れ目の重なりが続いている。
-      if (previous !== undefined && quiet?.(time, previousTime, previous) === true) {
-        previousTime = time;
-        continue;
-      }
-      previousTime = time;
-      const involved = changedFeatureIdsAt(committed, resultState, time);
-      const terminals = extractTerminalShapes(
-        buildForest(featuresAt(resultState, time)),
-        verticesAt(resultState, time),
-        cache,
-      );
-      const slice = overlapsAtSlice(terminals, involved, previous);
-      previous = slice;
-      // ふつうは重なりが無い。そのときは確定済みの形を調べない。
-      if (slice.pairs.length === 0) {
-        closeExcept(new Set(), time);
-        continue;
-      }
-      const before = detectTerminalOverlaps(
-        extractTerminalShapes(buildForest(featuresAt(committed, time)), verticesAt(committed, time), committedCache),
-        { onlyInvolving: involved },
-      );
-      const introduced = slice.pairs.filter((pair) => {
-        const prior = before.find((p) => p.a === pair.a && p.b === pair.b);
-        if (prior === undefined) return true;
-        const grown = difference(pair.overlap, prior.overlap);
-        // 比べられないなら止める側へ倒す（重なりを黙って通さない）。
-        return !isOk(grown) || !isMultiPolygonEmpty(grown.result);
-      });
-      closeExcept(new Set(introduced.map((pair) => conflictIdFor(pair.a, pair.b))), time);
-      for (const pair of introduced) {
-        const id = conflictIdFor(pair.a, pair.b);
-        const known = found.get(id);
-        if (known === undefined) {
-          found.set(id, {
-            pair,
-            names: displayNamesAt(resultState, time),
-            spans: [{ from: time, until: null }],
-            slices: [time],
-          });
+  return (access, proposal, cache) => {
+    function* steps(resultState: DomainRoot): ProcessSteps<SpatialCheckResult> {
+      const anchor = proposal.anchorTime;
+      const committed = access.getRoot();
+      const found = new Map<string, FoundOverlap>();
+      /** `keep` に無い組の、続いている期間をこの切れ目で閉じる。 */
+      const closeExcept = (keep: ReadonlySet<string>, time: TimePoint): void => {
+        for (const [id, overlap] of found) {
+          const last = overlap.spans[overlap.spans.length - 1]!;
+          if (last.until === null && !keep.has(id)) last.until = time;
+        }
+      };
+      // 前の切れ目の形と重なり。どちらの形も変わっていない組は調べ直さない（実データの切れ目はほとんどが
+      // 遠くの地物の改名なので、切れ目ごとに全部の組を調べると確定が固まる）。
+      let previous: SliceOverlaps | undefined;
+      let previousTime = anchor;
+      const later = laterSlices(committed, resultState, anchor);
+      const quiet = later.length === 0 ? undefined : quietSliceTest(committed, resultState);
+      const slices = [{ at: anchor, reached: true }, ...later];
+      for (let i = 0; i < slices.length; i += 1) {
+        const sliceProgress = { current: i + 1, total: slices.length };
+        yield { stage: 'detect', slice: sliceProgress, part: 'scope' };
+        const { at: time, reached } = slices[i]!;
+        if (!reached) {
+          // 次に効く切れ目は書き換えた履歴の錨の始まりなので、静かな切れ目とは読まれず、全部を調べ直す。
+          closeExcept(new Set(), time);
           continue;
         }
-        if (known.spans[known.spans.length - 1]!.until !== null) {
-          // いったん終わった重なりがまた始まった。
-          known.spans.push({ from: time, until: null });
-          known.slices.push(time);
-        } else if (slice.fresh.has(id)) {
-          known.slices.push(time);
+        // 重なりが変わりえない切れ目は、全部の地物を組み立てない。前の切れ目の重なりが続いている。
+        if (previous !== undefined && quiet?.(time, previousTime, previous) === true) {
+          previousTime = time;
+          continue;
+        }
+        previousTime = time;
+        const involved = changedFeatureIdsAt(committed, resultState, time);
+        yield { stage: 'detect', slice: sliceProgress, part: 'shapes' };
+        const terminals = extractTerminalShapes(
+          buildForest(featuresAt(resultState, time)),
+          verticesAt(resultState, time),
+          cache,
+        );
+        yield { stage: 'detect', slice: sliceProgress, part: 'overlaps' };
+        const slice = overlapsAtSlice(terminals, involved, previous);
+        previous = slice;
+        // ふつうは重なりが無い。そのときは確定済みの形を調べない。
+        if (slice.pairs.length === 0) {
+          closeExcept(new Set(), time);
+          continue;
+        }
+        yield { stage: 'detect', slice: sliceProgress, part: 'compare' };
+        const before = detectTerminalOverlaps(
+          extractTerminalShapes(buildForest(featuresAt(committed, time)), verticesAt(committed, time), committedCache),
+          { onlyInvolving: involved },
+        );
+        const introduced = slice.pairs.filter((pair) => {
+          const prior = before.find((p) => p.a === pair.a && p.b === pair.b);
+          if (prior === undefined) return true;
+          const grown = difference(pair.overlap, prior.overlap);
+          // 比べられないなら止める側へ倒す（重なりを黙って通さない）。
+          return !isOk(grown) || !isMultiPolygonEmpty(grown.result);
+        });
+        closeExcept(new Set(introduced.map((pair) => conflictIdFor(pair.a, pair.b))), time);
+        for (const pair of introduced) {
+          const id = conflictIdFor(pair.a, pair.b);
+          const known = found.get(id);
+          if (known === undefined) {
+            found.set(id, {
+              pair,
+              names: displayNamesAt(resultState, time),
+              spans: [{ from: time, until: null }],
+              slices: [time],
+            });
+            continue;
+          }
+          if (known.spans[known.spans.length - 1]!.until !== null) {
+            // いったん終わった重なりがまた始まった。
+            known.spans.push({ from: time, until: null });
+            known.slices.push(time);
+          } else if (slice.fresh.has(id)) {
+            known.slices.push(time);
+          }
         }
       }
+      return [...found.values()].map(({ pair, names, spans, slices }) => ({
+        ...conflictFromOverlapPair(pair, names, () => ({ kind: 'range', from: spans[0]!.from, spans })),
+        slices,
+      }));
     }
-    return [...found.values()].map(({ pair, names, spans, slices }) => ({
-      ...conflictFromOverlapPair(pair, names, () => ({ kind: 'range', from: spans[0]!.from, spans })),
-      slices,
-    }));
+    return Object.assign((state: DomainRoot) => finishProcessSteps(steps(state)), { steps });
   };
 }
 

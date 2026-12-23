@@ -75,6 +75,16 @@ export function referencesInAnchor(
   features: readonly Feature[],
   targetId: FeatureId,
 ): AnchorReferences {
+  // 自分の系列の錨は通常 1 地物だけ（B58）。参照は記録そのものから読み、同じ錨に親が
+  // 居なくても数える。0・1 件では id の重複も並べ替えも起きないので、森を組む必要がない。
+  if (features.length <= 1) {
+    const feature = features[0];
+    return {
+      parentRefs: feature?.kind === 'aggregate' && feature.childIds.includes(targetId) ? [feature.id] : [],
+      childRefs: feature?.parentId === targetId ? [feature.id] : [],
+    };
+  }
+  // 複数の記録では従来どおり、重複 id の後勝ちと最初の位置を保つ。
   const forest = buildForest(features);
   const childRefs: FeatureId[] = [];
   for (const id of forest.orderedIds) {

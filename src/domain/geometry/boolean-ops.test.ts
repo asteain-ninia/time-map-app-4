@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../coordinate';
+import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { rect } from './arbitraries';
 import {
   BOOLEAN_OP_STATUS,
+  cutWithBoundary,
   difference,
+  differenceWithClipBoundary,
   intersection,
   isOk,
   multiPolygonFromRing,
@@ -263,6 +266,123 @@ describe('boolean-ops: 一直線の輪は出口で捨てる（B409）', () => {
   });
 });
 
+describe('boolean-ops: 目盛り以下の折り返し（とげ）は出口で先端を落とす（B408）', () => {
+  it('競合解決の削りで残るとげ: 折り返しの先端だけが落ち、残りの輪が残る', () => {
+    // 現状.md B408 の例を集合演算 1 回に縮めた形。優先側の辺 A–B が削られる側の
+    // 辺 A–E とほぼ重なり、差分の輪は A から辺に沿って出て目盛り以下（約 0.5
+    // 目盛り）の幅で戻る。直す前は先端 A が輪に残っていた。
+    const a = c(12, 19);
+    const b = c(19.2486188, 19.9060773);
+    const subject = multiPolygonFromRing([a, c(20, 10), c(20, 20)]);
+    const clip = multiPolygonFromRing([a, b, c(15.2963, 11.2828), c(5, 10), c(5, 25)]);
+    const result = ok(difference(subject, clip));
+    expect(result).toHaveLength(1);
+    const ring = result[0]![0]!;
+    expect(ring).not.toContainEqual(a);
+    expect(ring).toContainEqual(b);
+    expect(ring).toContainEqual(c(20, 10));
+    expect(ring).toContainEqual(c(20, 20));
+    // とげの分しか土地は変わらない: とげの外の点は残り、削られた側は残らない。
+    expect(anyPieceContains(result, c(19, 15))).toBe(true);
+    expect(anyPieceContains(result, c(13, 15))).toBe(false);
+  });
+
+  it('幅が目盛りを超える鋭い角は落とさない', () => {
+    // 先端 (0,0) の両隣 (10,0) と (10, 0.001): 折り返しだが幅は 0.001 度
+    // （1 万目盛り）ある実在の細部なので残す。
+    const spike = [c(0, 0), c(10, 0), c(10, 0.001), c(10, 10), c(0, 10)];
+    const far = multiPolygonFromRing([c(100, 100), c(101, 100), c(101, 101)]);
+    const result = ok(difference(multiPolygonFromRing(spike), far));
+    expect(result[0]![0]).toContainEqual(c(0, 0));
+  });
+
+  it('一直線上の通過点は落とさない', () => {
+    // 閉じた刃（cutWithBoundary）が元の境の頂点 (5,0) を辺の途中へ戻す形。
+    // 両隣は反対側にある通過点なので、折り返しとして落とさない。
+    const subject = multiPolygonFromRing([c(0, 0), c(5, 0), c(10, 0), c(10, 10), c(0, 10)]);
+    const blade = multiPolygonFromRing([c(2, -1), c(8, -1), c(8, 11), c(2, 11)]);
+    const [inside] = cutWithBoundary(subject, blade);
+    expect(ok(inside)[0]![0]).toContainEqual(c(5, 0));
+  });
+
+  it('土地が増える向きの先端は、和では落とし、差では落とさない（範囲4・止める指摘2の（ア））', () => {
+    // 上辺から目盛り 1 つ幅で深く切り込む形。先端 (5,5) を落とすと切り込みが
+    // 埋まって土地が増える。和ではその向きで落とし、差では落とさない。
+    const notch = multiPolygonFromRing([
+      c(0, 0), c(10, 0), c(10, 10), c(5.0000001, 10), c(5, 5), c(5, 10),
+    ]);
+    const far = multiPolygonFromRing([c(100, 100), c(101, 100), c(101, 101)]);
+    expect(ok(union(notch, far))[0]![0]).not.toContainEqual(c(5, 5));
+    expect(ok(difference(notch, far))[0]![0]).toContainEqual(c(5, 5));
+  });
+
+  it('目盛り 1 つの段差のある本物の角は落とさない', () => {
+    // 共有頂点 (5,5) の目盛り 1 つ西に打った点を通る分割の片の形。短い辺の
+    // 先は長い辺の線から目盛り以内にあるが、角の向きは大きく変わるので
+    // 折り返しではない。落とすと共有頂点が消えて切り口の判定が狂う
+    // （apply-proposal.split-near-shared-edge と、B36 の補正点を落として
+    // 確定が競合で止まった split-drill-parent-children が経路で固定する）。
+    const corner = [c(0, 0), c(4.9999999, 5), c(5, 5), c(4, 9), c(0, 9)];
+    const far = multiPolygonFromRing([c(100, 100), c(101, 100), c(101, 101)]);
+    const result = ok(difference(multiPolygonFromRing(corner), far));
+    expect(result[0]![0]).toContainEqual(c(5, 5));
+    expect(result[0]![0]).toContainEqual(c(4.9999999, 5));
+  });
+});
+
 function anyPieceContains(mp: GeoMultiPolygon, point: ReturnType<typeof c>): boolean {
   return mp.some((poly) => pointInPolygon(point, poly) === POINT_LOCATION.Inside);
 }
+
+describe('B311 差分で引く側の一直線の元頂点を戻す', () => {
+  const a = multiPolygonFromRing([c(1, -2), c(17, -2), c(17, 12), c(1, 12)]);
+  const q = multiPolygonFromRing([
+    c(0, 0), c(8, 4.015625), c(16, 8.03125), c(32, 16.0625), c(32, 24), c(0, 24),
+  ]);
+
+  it('丸めた斜めの切り口で、許可された元頂点だけを戻す', () => {
+    const normal = ok(difference(a, q));
+    expect(normal[0]![0]).not.toContainEqual(c(16, 8.03125));
+    const restored = ok(differenceWithClipBoundary(a, q, [c(16, 8.03125)]));
+    expect(restored[0]![0]).toContainEqual(c(16, 8.03125));
+    expect(restored[0]![0]).not.toContainEqual(c(8, 4.015625));
+    expect(ok(differenceWithClipBoundary(a, q, []))).toEqual(normal);
+    expect(ok(differenceWithClipBoundary(a, q, [c(16, 8.0312501)]))).toEqual(normal);
+  });
+
+  it('優先面の辺に近いだけの別の点では、通常の差分の答えを変えない', () => {
+    const nearby = multiPolygonFromRing([c(20, 0), c(30, 0), c(30, 20), c(20, 20), c(20, 10)]);
+    const partial = multiPolygonFromRing([c(0, 0), c(20.0000001, 0), c(20.0000001, 7), c(0, 7)]);
+    const normal = ok(difference(partial, nearby));
+    const restored = ok(differenceWithClipBoundary(partial, nearby, [c(20, 10)]));
+    expect(restored).toEqual(normal);
+  });
+
+  it('同じ保存格子に丸まる切り口の端と中点を二重に書かない', () => {
+    const subject = multiPolygonFromRing([c(0, -1), c(1, -1), c(1, 2), c(0, 2)]);
+    const clip = multiPolygonFromRing([c(0, 0), c(0.99999996, 0), c(2, 0), c(2, 2), c(0, 2)]);
+    const result = ok(differenceWithClipBoundary(subject, clip, [c(0.99999996, 0)]));
+    const ring = result[0]![0]!;
+    expect(new Set(ring.map((p) => `${String(p.lon)},${String(p.lat)}`)).size).toBe(ring.length);
+    expect(ring.filter((p) => p.lon === 1 && p.lat === 0)).toHaveLength(1);
+  });
+
+  it('斜めの格子上の境を120通り切る（同じ周・±360度の写しを含む）', () => {
+    const area = (mp: GeoMultiPolygon): number =>
+      mp.reduce((total, polygon) => total + polygon.reduce((sum, ring, index) =>
+        sum + (index === 0 ? 1 : -1) * Math.abs(planarRingSignedAreaX2(ring)) / 2, 0), 0);
+    for (const x of [0, 170, -190]) {
+      for (let i = 1; i <= 40; i += 1) {
+        const y = ((i * 79196623) % 290000003 - 145000001) / 10000000;
+        const q = multiPolygonFromRing([c(x, 0), c(x + 16, y), c(x + 32, 2 * y), c(x + 32, 32), c(x, 32)]);
+        const a = multiPolygonFromRing([c(x + 1, -40), c(x + 17, -40), c(x + 17, 30), c(x + 1, 30)]);
+        const normal = ok(difference(a, q));
+        const restored = ok(differenceWithClipBoundary(a, q, [c(x + 16, y)]));
+        expect(restored.flat(2)).toContainEqual(c(x + 16, y));
+        // 差分の端の格子丸め以外の面積の変化は許さない。
+        expect(Math.abs(area(normal) - area(restored))).toBeLessThan(0.00001);
+        expect(ok(differenceWithClipBoundary(a, q, []))).toEqual(normal);
+      }
+    }
+  });
+});

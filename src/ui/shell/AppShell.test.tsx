@@ -13,7 +13,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import { AppShell } from './AppShell';
 import { CommandRegistry, COMMAND_ID } from './commands';
 import { ALL_TOOLS, TOOL_ID } from './tools';
-import { LOCK_LABELS, TOOLTIPS } from './strings';
+import { LOCK_LABELS, SHELL_TEXT, TOOLTIPS } from './strings';
 
 type S = Record<string, never>;
 
@@ -297,9 +297,11 @@ describe('tooltips (FR-112, 受け入れ基準 6)', () => {
     // レールの語幹へ揃えたとき、直書きしていたこの 1 行だけが置き去りになって落ちた）。
     // 見たいのは「日本語の説明が出るか」であって「その日本語が何か」ではないので、
     // 画面と同じ定数から引く。
-    const expectedTip = TOOLTIPS[TOOL_ID.AddPoint];
-    expect(expectedTip, '点を置く道具に吹き出しの説明が無い').toBeDefined();
-    const tip = screen.getByText(expectedTip as string);
+    const baseTip = TOOLTIPS[TOOL_ID.AddPoint];
+    expect(baseTip, '点を置く道具に吹き出しの説明が無い').toBeDefined();
+    // 吹き出しには打鍵も併記する（B65 / 設計書 §I.2。点は `P`）。
+    const expectedTip = SHELL_TEXT.toolKeyHint(baseTip as string, 'P');
+    const tip = screen.getByText(expectedTip);
     expect(tip).toHaveAttribute('hidden');
     fireEvent.mouseEnter(wrapper);
     expect(tip).not.toHaveAttribute('hidden');

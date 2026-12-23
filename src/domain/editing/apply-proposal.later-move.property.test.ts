@@ -411,12 +411,22 @@ function assertSharingKept(
  * 座標にある辺**の途中（両端を除く）に乗っていない（`until` の手前）。隣の辺の両端が分けた年と同じ座標に
  * 戻った錨にも切り口が入っていることを見る（審査の指摘 2。端が動いて戻ると、戻った錨に切り口が入らず
  * T 字が残っていた）。端が動いた辺は除く（片は終わりの無い錨で後の移動に付いていかないので、延長上を
- * 動いた辺に片の角が乗るのは入力の形どおり）。
+ * 動いた辺に片の角が乗るのは入力の形どおり。結んだ国は後の年の角の動きに付いて行き、隣の後の年の錨も
+ * 動いた先で新しい id へ付け替わる（先読み審査 範囲2）ので、付け替え先の新しい id でも、付け替え元の
+ * 確定の年の座標から動いていれば端が動いた辺として除く。その辺の途中に新しい持ち主の点が乗るのは、
+ * 結ぶ前の主体・隣の辺が既にその点の上を通っていた入力の形どおり）。新しい持ち主の点自体が後の年の
+ * 動きに付いて行った先で隣の辺に乗る場合も除く（結ぶ前から、その角自身がその辺の上に移っていた）。
  */
-/** 頂点が確定の年の座標にあるか（元の頂点は元の座標。新しい id・切り口の点は確定の年の座標のまま）。 */
-function atBase(id: VertexId, at: WorldCoordinate): boolean {
+/**
+ * 頂点が確定の年の座標にあるか（元の頂点は元の座標。切り口の点は確定の年の座標のまま。付け替え先の
+ * 新しい id は付け替え元の元の座標と比べる。後の年の動きに付いて行った先では確定の年の座標に無い）。
+ */
+function atBase(id: VertexId, at: WorldCoordinate, remap: ReadonlyMap<VertexId, VertexId>): boolean {
   const base = BASE[String(id)];
-  return base === undefined || vertexCoordKey(at) === vertexCoordKey(c(...base));
+  if (base !== undefined) return vertexCoordKey(at) === vertexCoordKey(c(...base));
+  const origins = [...remap].filter(([, to]) => to === id).map(([from]) => BASE[String(from)]);
+  if (origins.length === 0 || origins.some((o) => o === undefined)) return true;
+  return origins.some((o) => vertexCoordKey(at) === vertexCoordKey(c(...o!)));
 }
 
 function assertNoTJunctions(
@@ -425,6 +435,7 @@ function assertNoTJunctions(
   skip: ReadonlySet<FeatureId>,
   times: readonly number[],
   until: number | null,
+  remap: ReadonlyMap<VertexId, VertexId>,
 ): void {
   for (const time of times) {
     if (until !== null && time >= until) continue;
@@ -433,7 +444,10 @@ function assertNoTJunctions(
     const ownerPoints: WorldCoordinate[] = [];
     for (const f of w.features) {
       if (!ownerIds.has(f.id)) continue;
-      for (const id of referencedVertexIds(f)) ownerPoints.push(getVertex(store, id)!.coordinate);
+      for (const id of referencedVertexIds(f)) {
+        const coordinate = getVertex(store, id)!.coordinate;
+        if (atBase(id, coordinate, remap)) ownerPoints.push(coordinate);
+      }
     }
     for (const f of w.features) {
       if (ownerIds.has(f.id) || skip.has(f.id)) continue;
@@ -443,7 +457,7 @@ function assertNoTJunctions(
         for (let i = 0; i < edgeCount; i += 1) {
           const a = pts[i]!;
           const b = pts[(i + 1) % pts.length]!;
-          if (!atBase(ids[i]!, a) || !atBase(ids[(i + 1) % ids.length]!, b)) continue;
+          if (!atBase(ids[i]!, a, remap) || !atBase(ids[(i + 1) % ids.length]!, b, remap)) continue;
           for (const p of ownerPoints) {
             if (Math.hypot(p.lon - a.lon, p.lat - a.lat) < 1e-9 || Math.hypot(p.lon - b.lon, p.lat - b.lat) < 1e-9) continue;
             expect(
@@ -548,7 +562,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         assertEarlierSharingKept(root, after, 0);
         // 継承先の後ろの錨は分ける前の形で新しい片と重なり、切り口がその辺の途中に乗る（画面では確定の前の重なりの
         // 競合解決で削られる）ので、T 字は継承先を除いて見る。
-        assertNoTJunctions(after, owners, new Set([aId]), times, null);
+        assertNoTJunctions(after, owners, new Set([aId]), times, null, toEditProposal(proposal, timePointYear(t)).snapshot.vertexRemap);
       }),
       { numRuns: 400 },
     );
@@ -575,7 +589,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const owners = new Set<FeatureId>([built.proposal.resultFeatureId]);
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
         assertSharingKept(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null);
-        assertNoTJunctions(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null);
+        assertNoTJunctions(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null, built.proposal.vertexRemap);
       }),
       { numRuns: 400 },
     );
@@ -603,7 +617,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const owners = new Set<FeatureId>([built.proposal.resultFeatureId]);
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
         assertSharingKept(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null);
-        assertNoTJunctions(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null);
+        assertNoTJunctions(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null, built.proposal.vertexRemap);
       }),
       { numRuns: 400 },
     );

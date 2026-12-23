@@ -9,6 +9,9 @@
   position: fixed;
   inset: 0;
   z-index: 1000;
+  /* 修復の画面は pointer-events: none の入れ物（.file-ops-dropzone）の中に出る。
+   * ここで auto に戻さないと、背後の幕がクリックを受けて画面が押せない（B91）。 */
+  pointer-events: auto;
 }
 
 /* Backdrop: under the dialog, captures input, blocks背面 operations. */

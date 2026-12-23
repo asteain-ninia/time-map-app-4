@@ -11,26 +11,58 @@ export const FILE_DROP_STRINGS = {
 /** The unsaved-changes warning dialog (FR-107, 3 択). */
 export const UNSAVED_STRINGS = {
   title: '未保存の変更があります',
-  drawingTitle: '描きかけがあります',
-  bothTitle: '未保存の変更と描きかけがあります',
-  drawingBody: '新しい文書に切り替わると、描きかけは失われます。',
-  bothBody: '保存するのは確定済みの変更だけです。新しい文書に切り替わると、描きかけは失われます。',
   drawingDiscard: '切り替え時に描きかけを破棄して続行',
-  propertyTitle: '右の欄に確定していない入力があります',
-  propertyAndDrawingTitle: '描きかけと右の欄の入力があります',
-  propertyAndCommittedTitle: '未保存の変更と右の欄の入力があります',
-  propertyDrawingAndCommittedTitle: '未保存の変更・描きかけ・右の欄の入力があります',
-  propertyBody: '新しい文書に切り替わると、右の欄の確定していない入力は失われます。',
-  propertyAndDrawingBody: '新しい文書に切り替わると、道具の描きかけと右の欄の確定していない入力は失われます。',
+  drawingDiscardQuit: '描きかけを破棄して終了',
   saveCommittedOnly: '保存するのは確定済みの変更だけです。',
+  /**
+   * 文書の入れ替え前の 1 枚の確認の題と本文。失うもの（未保存の変更・道具の
+   * 描きかけ・右の欄の入力・一覧の入力）の組み合わせで文を作る。組み合わせ
+   * ごとに文を書き分けると、一覧の入力が増えた時点で 16 通りになるため、
+   * 部品から組む（所有者の決まり 2026-12-20 で一覧の入力が加わった）。
+   */
+  replacementTitle: (lost: {
+    readonly dirty: boolean;
+    readonly drawing: boolean;
+    readonly property: boolean;
+    readonly ledger: boolean;
+  }): string => {
+    const items = [
+      ...(lost.dirty ? ['未保存の変更'] : []),
+      ...(lost.drawing ? ['描きかけ'] : []),
+      ...(lost.property ? ['右の欄の入力'] : []),
+      ...(lost.ledger ? ['一覧の入力'] : []),
+    ];
+    const joined = items.length <= 2 ? items.join('と') : items.join('・');
+    return `${joined}があります`;
+  },
+  replacementBody: (lost: {
+    readonly dirty: boolean;
+    readonly drawing: boolean;
+    readonly property: boolean;
+    readonly ledger: boolean;
+  }, quit = false): string => {
+    const drafts = [
+      ...(lost.drawing ? [lost.property || lost.ledger ? '道具の描きかけ' : '描きかけ'] : []),
+      ...(lost.property ? ['右の欄の確定していない入力'] : []),
+      ...(lost.ledger ? ['一覧で入力中の内容'] : []),
+    ];
+    const prefix = lost.dirty ? '保存するのは確定済みの変更だけです。' : '';
+    return quit
+      ? `${prefix}終了すると、${drafts.join('と')}は失われます。`
+      : `${prefix}新しい文書に切り替わると、${drafts.join('と')}は失われます。`;
+  },
   discardDrafts: '切り替え時に下書きを破棄して続行',
+  discardDraftsQuit: '下書きを破棄して終了',
   staleReplacement: '確認のあとに文書や描きかけが変わったので、切り替えを中止しました。',
+  staleQuit: '確認のあとに文書や描きかけが変わったので、終了を中止しました。',
   /** Body shown above the three choices. */
   body: '変更が保存されていません。どうしますか？',
   /** 保存: save (necessarily 名前を付けて保存 when no path), then continue on success. */
   save: '保存して続行',
+  saveQuit: '保存して終了',
   /** 保存せず続行: discard and continue. */
   discard: '保存せずに続行',
+  discardQuit: '保存せずに終了',
   /** キャンセル: abort, keep current state. */
   cancel: 'キャンセル',
   /**
@@ -214,6 +246,8 @@ export const BACKUP_LIST_STRINGS = {
 
 /** 件数つきの方法の文（{@link repairOptionText}）。 */
 export const REPAIR_OPTION_TEXT = {
+  dropOverlapTarget: (name: string): string =>
+    `対象の1番目（${name}）を、全部の年の記録ごと読み込みから除外します。`,
   dropOrphanHistoryWithCount: (members: number): string =>
     members === 0
       ? '持ち主のない、中身の無い歴史を読み込みから除外します。'
@@ -345,6 +379,22 @@ export const BACKUP_LIST_TEXT = {
 
 /** 修復の板の時間の欄（`RepairDialog.tsx`）。 */
 export const REPAIR_DIALOG_TEXT = {
+  subtract: '重なり分を片方から差し引きます。',
+  subtractRejected: '差し引くと地物の形が残らないか、優先の指定や期限の外の記録に食い違いが生じます。残す地物を選び直してください。',
+  // 理由ごとの断り文。キーは repair-overlap-subtract の理由と、差し引き後に新しい不整合が出た場合。
+  subtractRejectedByReason: {
+    'invalid-request': 'この組み合わせでは差し引けませんでした。残す地物を選び直してください。',
+    'priority-cycle': '残す地物の指定が輪になっています。残す地物を選び直してください。',
+    'resolution-failed': 'この組み合わせでは差し引けませんでした。残す地物を選び直してください。',
+    'snap-mark': '差し引くと、吸着の書き置きが選んだ期間の外へ及んでしまいます。残す地物を選び直してください。',
+    'outside-period-changed': '差し引くと、選んだ期間の外の記録まで変わります。残す地物を選び直してください。',
+    'feature-gone': '差し引くと、選んだ期間に地物の形が残りません。残す地物を選び直してください。',
+    'land-changed': '差し引くと、選んでいない地物の土地まで変わります。残す地物を選び直してください。',
+    'overlap-remains': '差し引いても重なりが残ります。残す地物を選び直してください。',
+    'new-inconsistency': '差し引くと、別の不整合が生じます。残す地物を選び直してください。',
+  },
+  overlapRangeScope: (field: string, start: string, end: string | null): string =>
+    end === null ? `${field}: ${start}から先（終わりなし）` : `${field}: ${start}から${end}になるまで（終点を含まない）`,
   rangeScope: (field: string, start: string, end: string | null): string =>
     end === null ? `${field}: ${start}から先（終わりなし）` : `${field}: ${start}から${end}まで（終点を含む）`,
 } as const;

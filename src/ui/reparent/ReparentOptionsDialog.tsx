@@ -19,7 +19,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { useModalKeydown, useModalRegistration } from '../a11y/index';
+import { useKeepFocusInModal, useModalKeydown, useModalRegistration } from '../a11y/index';
 import {
   CREATE_TERMINAL,
   destinationCandidateFeatures,
@@ -37,7 +37,12 @@ import {
   type ParentDecision,
 } from '../../domain/affiliation/index';
 import { aggregatesAlreadyEmpty, aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
-import { carryDestinationOfDecision, type CarryDestination } from '../../domain/affiliation/parent-carry';
+import {
+  carryDestinationOfDecision,
+  CARRY_ACROSS_ABSENCE,
+  type CarryAcrossAbsence,
+  type CarryDestination,
+} from '../../domain/affiliation/parent-carry';
 import { featureDisplayName, isDirectDomainLeaf, type Feature } from '../../domain/feature';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { absentAggregates } from '../../domain/hierarchy/existence';
@@ -90,7 +95,10 @@ export interface ReparentOptionsDialogProps {
   /** 確定（決定と、分け残しの名前の上書き）。 */
   readonly onConfirm: (
     decision: ParentDecision,
-    options: { readonly directDomainNameOverride?: string },
+    options: {
+      readonly directDomainNameOverride?: string;
+      readonly carryAcrossAbsence?: CarryAcrossAbsence;
+    },
   ) => void;
   /** 板を閉じる（選んだ地物は保つ）。 */
   readonly onCancel: () => void;
@@ -112,6 +120,16 @@ export interface ReparentOptionsDialogProps {
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
     features: readonly Feature[],
+    carryAcrossAbsence?: CarryAcrossAbsence,
+  ) => readonly string[];
+  /**
+   * 引き継ぎが形だけ無い期間を越える所の知らせ（B389）。空でないときだけ
+   * 「再び現れた後の所属」の選択を出す。年の計算は確定と同じ（ホストが渡す）。
+   */
+  readonly absenceCrossingNotice?: (
+    destination: CarryDestination,
+    targetIds: readonly FeatureId[],
+    features: readonly Feature[],
   ) => readonly string[];
   /**
    * 後の年に行き先が移す地物の下へ入るので確定できないときの、断りの文（確定できるなら null）。年の計算は確定と同じ
@@ -130,6 +148,11 @@ export interface ReparentOptionsDialogProps {
     ownerId: FeatureId,
     targetIds: readonly FeatureId[],
   ) => string | undefined;
+  /**
+   * その年の候補に居ない地物の名前を記録から引く（B432。予告が空の名前へ落ちないため。
+   * ホストが根から作って渡す。板は根を持たない）。
+   */
+  readonly recordedNameOf?: (featureId: FeatureId) => string | undefined;
 }
 
 /** 存在しない集約地物が無いときの、共有の空配列（同一性を保つ）。 */
@@ -159,6 +182,10 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const [newName, setNewName] = useState('');
   const [newKindLabel, setNewKindLabel] = useState('');
   const [terminalTop, setTerminalTop] = useState(true);
+  // 形だけ無い期間を越える引き継ぎの選択（B389）。既定は止める側。
+  const [carryAcrossAbsence, setCarryAcrossAbsence] = useState<CarryAcrossAbsence>(
+    CARRY_ACROSS_ABSENCE.Stop,
+  );
   const [terminalParentId, setTerminalParentId] = useState<FeatureId | null>(null);
 
   // **外から来た枝の要求に追従する**（反証 1-6）。旧版は `initialChoice` を
@@ -170,6 +197,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
 
   // Esc で閉じ、Tab は板の中を回る（背面へ抜けない）。ほかの 6 つの板と同じ共有の罠。
   const onKeyDown = useModalKeydown(dialogRef, onCancel);
+  // 焦点が画面の外（body）へ落ちたままにしない（範囲8・止める指摘）。
+  useKeepFocusInModal(dialogRef);
   useEffect(() => {
     dialogRef.current?.focus();
   }, []);
@@ -183,13 +212,17 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const candidateFeatures = useMemo(() => destinationCandidateFeatures(features, absent), [features, absent]);
   const absentIds = useMemo<ReadonlySet<FeatureId>>(() => new Set(absent.map((f) => f.id)), [absent]);
 
+  const recordedNameOf = props.recordedNameOf;
   const nameOf = useCallback(
     (featureId: FeatureId | null): string | null => {
       if (featureId === null) return null;
       const f = candidateFeatures.find((x) => x.id === featureId);
-      return f === undefined ? null : featureDisplayName(f);
+      // その年に居る地物は、名前が無ければ id で呼ぶ（仮決定 74。一覧・地図と同じ）。
+      // 記録から引くのは、その年に居ない地物（存在しない集約地物の候補・候補に居ない行き先）だけ。
+      if (f !== undefined && !absentIds.has(featureId)) return featureDisplayName(f);
+      return recordedNameOf?.(featureId) ?? (f === undefined ? null : featureDisplayName(f));
     },
-    [candidateFeatures],
+    [candidateFeatures, absentIds, recordedNameOf],
   );
 
   /** いま選んでいる決定（3 択 → `ParentDecision`）。不足があれば null。 */
@@ -311,8 +344,23 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const refusalLine = ineligibleLine ?? cycleLine;
   const carryLines = useMemo<readonly string[]>(() => {
     if (carryNotice === undefined || carryDestinationKey === null || cycleLine !== null) return [];
-    return carryNotice(JSON.parse(carryDestinationKey) as CarryDestination, movedIds, decisionFeatures);
-  }, [carryNotice, carryDestinationKey, cycleLine, movedIds, decisionFeatures]);
+    return carryNotice(
+      JSON.parse(carryDestinationKey) as CarryDestination,
+      movedIds,
+      decisionFeatures,
+      carryAcrossAbsence,
+    );
+  }, [carryNotice, carryDestinationKey, cycleLine, movedIds, decisionFeatures, carryAcrossAbsence]);
+  const absenceCrossingNotice = props.absenceCrossingNotice;
+  const absenceCrossingLines = useMemo<readonly string[]>(() => {
+    if (absenceCrossingNotice === undefined || carryDestinationKey === null || cycleLine !== null)
+      return [];
+    return absenceCrossingNotice(
+      JSON.parse(carryDestinationKey) as CarryDestination,
+      movedIds,
+      decisionFeatures,
+    );
+  }, [absenceCrossingNotice, carryDestinationKey, cycleLine, movedIds, decisionFeatures]);
 
   /** 予告文（設計書 §E.1 の V6・V7・V8。反証 2-3〜2-5 / Fable #2 で実際の増え方へ合わせた）。 */
   const previewLines = useMemo<readonly string[]>(() => {
@@ -457,8 +505,20 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const confirm = useCallback(() => {
     if (decision === null || movedIds.length === 0 || committing) return;
     if (refusalLine !== null) return;
-    onConfirm(decision, directDomainNameOverrideOf(directDomainName));
-  }, [decision, movedIds.length, committing, onConfirm, directDomainName, refusalLine]);
+    onConfirm(decision, {
+      ...directDomainNameOverrideOf(directDomainName),
+      ...(absenceCrossingLines.length > 0 ? { carryAcrossAbsence } : {}),
+    });
+  }, [
+    decision,
+    movedIds.length,
+    committing,
+    onConfirm,
+    directDomainName,
+    refusalLine,
+    absenceCrossingLines.length,
+    carryAcrossAbsence,
+  ]);
 
   return (
     <div className="reparent-options-root" data-testid="reparent-options-modal-root">
@@ -467,7 +527,13 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
         className="reparent-options-backdrop"
         data-testid="reparent-options-backdrop"
         aria-hidden="true"
-        onPointerDownCapture={(e) => e.stopPropagation()}
+        onPointerDownCapture={(e) => {
+          e.stopPropagation();
+          // 覆いを押すと焦点が body へ移り Escape が届かなくなるので、
+          // 焦点の移動を止めて画面へ戻す（範囲8・止める指摘）。
+          e.preventDefault();
+          dialogRef.current?.focus();
+        }}
         onClickCapture={(e) => e.stopPropagation()}
       />
       <div
@@ -617,6 +683,40 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
             }}
             testIds={{ section: 'reparent-direct-domain', input: 'reparent-direct-domain-name' }}
           />
+        )}
+
+        {absenceCrossingLines.length > 0 && (
+          <fieldset
+            className="reparent-options-dialog__section"
+            data-testid="reparent-absence-crossing"
+          >
+            <legend>{REPARENT_STRINGS.absenceCrossingHeading}</legend>
+            {absenceCrossingLines.map((line, i) => (
+              <p key={`${String(i)}-${line}`} className="reparent-options-dialog__note">
+                {line}
+              </p>
+            ))}
+            <label className="reparent-options-dialog__choice">
+              <input
+                type="radio"
+                name="reparent-absence-crossing"
+                data-testid="reparent-absence-stop"
+                checked={carryAcrossAbsence === CARRY_ACROSS_ABSENCE.Stop}
+                onChange={() => setCarryAcrossAbsence(CARRY_ACROSS_ABSENCE.Stop)}
+              />
+              {REPARENT_STRINGS.absenceCrossingStop}
+            </label>
+            <label className="reparent-options-dialog__choice">
+              <input
+                type="radio"
+                name="reparent-absence-crossing"
+                data-testid="reparent-absence-carry"
+                checked={carryAcrossAbsence === CARRY_ACROSS_ABSENCE.Carry}
+                onChange={() => setCarryAcrossAbsence(CARRY_ACROSS_ABSENCE.Carry)}
+              />
+              {REPARENT_STRINGS.absenceCrossingCarry}
+            </label>
+          </fieldset>
         )}
 
         <ul className="reparent-options-dialog__preview" data-testid="reparent-preview">

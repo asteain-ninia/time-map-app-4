@@ -126,6 +126,21 @@ export function subdivideLongEdges(mp: GeoMultiPolygon): GeoMultiPolygon {
   );
 }
 
+/** 点と線分の距離の二乗と、線分に沿った位置（0〜1 に丸める）。許容値の形だけが使う。 */
+function pointSegmentDistance2(
+  p: WorldCoordinate,
+  a: WorldCoordinate,
+  b: WorldCoordinate,
+): { readonly d2: number; readonly t: number } {
+  const dx = b.lon - a.lon;
+  const dy = b.lat - a.lat;
+  const length2 = dx * dx + dy * dy;
+  const t = length2 === 0 ? 0 : Math.min(1, Math.max(0, ((p.lon - a.lon) * dx + (p.lat - a.lat) * dy) / length2));
+  const x = a.lon + dx * t - p.lon;
+  const y = a.lat + dy * t - p.lat;
+  return { d2: x * x + y * y, t };
+}
+
 /**
  * 集合演算が消した `candidates` の点のうち、結果の辺の上に**ちょうど**乗るものを、元の座標の
  * まま辺へ挿し直す（経度は結果の枠の周へ置く）。形は 1 格子も変わらない。
@@ -137,13 +152,33 @@ export function subdivideLongEdges(mp: GeoMultiPolygon): GeoMultiPolygon {
  * 「乗る」の判定は格子の整数の外積が 0 のときだけ（§5.45。実在の頂点と、同じ格子の結果の辺を
  * 比べるので許容値を持たない）。整数は最大で 3.6e9 なので、積は BigInt で計算する。
  * 渡す多角形は連続経度で、量子化された座標であること。
+ *
+ * ただし分割の従来経路だけは、切り口の点が格子の外の交点を丸めた点で終わるため、元の頂点が
+ * 片の辺にちょうどは乗らないことがある（B277）。その呼び手は `toleranceCells` を渡し、辺から
+ * その幅以内で、両端からはその幅より離れた点も戻す（端の除外は、正規化が 1 目盛りの近さで
+ * 重ねた点を短い辺として生き返らせないため）。許容値を渡す形では候補と結果が同じ連続経度の
+ * 枠にある前提で、経度を周ごとに置き直さない。
  */
+export interface RestoreDroppedPointsOptions {
+  /** 辺からこの目盛り以内の点も戻す。省略・0 なら、ちょうど乗る点だけ。 */
+  readonly toleranceCells?: number;
+  /**
+   * 全部の結果のどれにも無い候補だけを戻す（{@link restoreDroppedPointsAcross} 専用）。
+   * 分割の従来経路は、片のどれかに残る元の頂点をほかの片へ戻さない（B277）。
+   */
+  readonly onlyCandidatesMissingFromAllResults?: boolean;
+}
+
 export function restoreDroppedPoints(
   mp: GeoMultiPolygon,
   candidates: readonly WorldCoordinate[],
+  options?: RestoreDroppedPointsOptions,
 ): GeoMultiPolygon {
+  const toleranceCells = options?.toleranceCells ?? 0;
   const wrap = (lon: number): number => ((lon % TURN_CELLS) + TURN_CELLS) % TURN_CELLS;
-  const keyOf = (lon: number, lat: number): string => `${String(wrap(lon))},${String(lat)}`;
+  // 許容値の形は連続経度の枠のまま比べるので、+180 と -180 を同じ鍵にしない。
+  const keyOf = (lon: number, lat: number): string =>
+    toleranceCells > 0 ? `${String(lon)},${String(lat)}` : `${String(wrap(lon))},${String(lat)}`;
   let minLon = Number.POSITIVE_INFINITY;
   let maxLon = Number.NEGATIVE_INFINITY;
   for (const polygon of mp) {
@@ -165,6 +200,12 @@ export function restoreDroppedPoints(
     const key = keyOf(stored, lat);
     if (seen.has(key)) continue; // 同じ座標を 2 度数えない（+180 と -180 も同じ点）。
     seen.add(key);
+    if (toleranceCells > 0) {
+      // 結果の経度の範囲から許容値より外の候補は、どの辺にも当たらない。
+      if (stored < minLon - toleranceCells || stored > maxLon + toleranceCells) continue;
+      points.push({ lon: stored, lat });
+      continue;
+    }
     const first = Math.ceil((minLon - stored) / TURN_CELLS);
     const last = Math.floor((maxLon - stored) / TURN_CELLS);
     for (let turn = first; turn <= last; turn += 1) {
@@ -205,6 +246,26 @@ export function restoreDroppedPoints(
       const hits: { coordinate: WorldCoordinate; parameter: number }[] = [];
       const start = { lon: ax, lat: ay };
       const end = { lon: bx, lat: by };
+      if (toleranceCells > 0) {
+        // 度のまま比べる（格子の整数のままでは、辺の長さの積で距離の二乗が丸まる）。
+        const tol = toleranceCells / QUANTIZE_SCALE;
+        const tol2 = tol * tol;
+        for (let j = firstAtOrAbove(loX - toleranceCells); j < points.length; j += 1) {
+          const p = points[j]!;
+          if (p.lon > hiX + toleranceCells) break;
+          if (p.lat < loY - toleranceCells || p.lat > hiY + toleranceCells) continue;
+          if (ringHas(p)) continue;
+          const coordinate = createCoordinate(p.lon / QUANTIZE_SCALE, p.lat / QUANTIZE_SCALE);
+          const { d2, t } = pointSegmentDistance2(coordinate, a, b);
+          if (t <= 0 || t >= 1 || d2 > tol2) continue;
+          const dist2 = (q: WorldCoordinate): number =>
+            (coordinate.lon - q.lon) * (coordinate.lon - q.lon) +
+            (coordinate.lat - q.lat) * (coordinate.lat - q.lat);
+          if (dist2(a) <= tol2 || dist2(b) <= tol2) continue;
+          hits.push({ coordinate, parameter: t });
+        }
+        return hits;
+      }
       for (let j = firstAtOrAbove(loX); j < points.length; j += 1) {
         const p = points[j]!;
         if (p.lon > hiX) break;
@@ -244,6 +305,21 @@ export function restoreDroppedPoints(
 export function restoreDroppedPointsAcross(
   results: readonly GeoMultiPolygon[],
   keepPoints: readonly WorldCoordinate[],
+  options?: RestoreDroppedPointsOptions,
 ): GeoMultiPolygon[] {
-  return results.map((mp) => restoreDroppedPoints(mp, keepPoints));
+  let candidates = keepPoints;
+  if (options?.onlyCandidatesMissingFromAllResults === true) {
+    const present = new Set<string>();
+    for (const mp of results) {
+      for (const polygon of mp) {
+        for (const ring of polygon) {
+          for (const c of ring) present.add(`${String(toCell(c.lon))},${String(toCell(c.lat))}`);
+        }
+      }
+    }
+    candidates = keepPoints.filter(
+      (c) => !present.has(`${String(toCell(c.lon))},${String(toCell(c.lat))}`),
+    );
+  }
+  return results.map((mp) => restoreDroppedPoints(mp, candidates, options));
 }

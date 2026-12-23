@@ -12,6 +12,7 @@
 // (FR-43「グローバル深度スライダーと併存する」).
 
 import { DISPLAY_CONTROL_STRINGS } from '../shell/index';
+import { Tooltip } from '../shell/Tooltip';
 
 import { GLOBAL_DEPTH_TEXT } from './strings';
 
@@ -187,6 +188,7 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
           <span>{DISPLAY_CONTROL_STRINGS.emphasizeLabel}</span>
         </label>
 
+        <Tooltip text={DISPLAY_CONTROL_STRINGS.clearFocusHint}>
         <button
           type="button"
           data-testid="depth-focus-clear"
@@ -195,6 +197,7 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
         >
           {DISPLAY_CONTROL_STRINGS.clearFocusLabel}
         </button>
+        </Tooltip>
       </div>
     </div>
   );

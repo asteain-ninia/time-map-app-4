@@ -28,7 +28,7 @@ import { RECOLOR_COMMAND_LABEL } from '../../domain/coloring/index';
 import { readSourceText } from '../../test-support/read-source-text';
 import { commandLabelJa, RESULT_STRINGS, UI_COMMAND_LABEL } from './command-result';
 
-/** ドメイン側が `Command.label` に入れている日本語の定数（全件）。 */
+/** ドメイン側が `Command.label` に入れている内部の値の定数（全件）。 */
 const DOMAIN_LABELS: readonly string[] = [DELETE_FEATURE_COMMAND_LABEL, RECOLOR_COMMAND_LABEL];
 
 /** 実際に `Command.label` に入りうる値の全件（UI 側 ∪ ドメイン側）。 */
@@ -91,9 +91,15 @@ describe('commandLabelJa（内部の英語を画面に出さない, U-1 / 教訓
     expect(MSG_AFFILIATION_OPERATION_NAME).toBe(commandLabelJa(UI_COMMAND_LABEL.Affiliation));
   });
 
-  it('ドメイン側の日本語 2 件はそのまま通る', () => {
+  it('ドメイン側の 2 件も内部の値で、画面では日本語になる（B7）', () => {
     expect(commandLabelJa(DELETE_FEATURE_COMMAND_LABEL)).toBe('地物の削除');
     expect(commandLabelJa(RECOLOR_COMMAND_LABEL)).toBe('自動配色');
+  });
+
+  it('label の値は UI 側もドメイン側も内部の英語だけ（B7: 語彙を混ぜない）', () => {
+    for (const label of ALL_LABELS) {
+      expect(label, label).toMatch(/^[ -~]+$/);
+    }
   });
 
   it('表に無い label は「編集」へ落ちる（内部の値を出すくらいなら粗い日本語）', () => {

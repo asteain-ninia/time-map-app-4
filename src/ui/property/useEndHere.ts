@@ -9,7 +9,8 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
-import type { FeatureId } from '../../domain/ids';
+import { idToString, type FeatureId } from '../../domain/ids';
+import { featureDisplayName } from '../../domain/feature';
 import type { TimePoint } from '../../domain/time/time-point';
 import {
   endHereTargetOf,
@@ -23,6 +24,7 @@ import {
   buildEndHereImpactView,
 } from './index';
 import { planEnding } from '../../domain/affiliation/interval-edit';
+import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureByIdAt } from '../live-lookup';
 import { cascadedImpactsOf, type HostAnchorIntervalDispatch } from './usePropertyEditing';
 import { formatTimePoint } from '../timeline/time-display';
@@ -30,7 +32,7 @@ import { PROPERTY_TEXT } from './messages';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
 import { activeHeldDrawingTarget, planDrawingApproval, selectionDisplacesDrawing } from '../shell/draft-selection';
-import { readProjectDrawing } from '../shell/project-drawing';
+import { readAddDrawingSelectionBaseline, readProjectDrawing } from '../shell/project-drawing';
 import { isAddTool } from '../shell/tools';
 import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
 import { projectedHeldDrawingLoss } from '../useToolHost';
@@ -51,7 +53,6 @@ export interface EndHereDeps {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
   readonly calendar: Calendar;
   readonly statusMessageStore: StatusMessageStore;
-  readonly featureNameOf: (featureId: FeatureId) => string | null;
   readonly anchorIntervalDispatchRef: MutableRefObject<HostAnchorIntervalDispatch | null>;
   readonly endHereResultRef: MutableRefObject<StatusMessage | null>;
   readonly focusPropertyTab: () => void;
@@ -60,7 +61,7 @@ export interface EndHereDeps {
 }
 
 export interface EndHereHost {
-  readonly commitEndHere: (featureId: FeatureId, at: TimePoint, name: string) => void;
+  readonly commitEndHere: (featureId: FeatureId, at: TimePoint, name: string, discardedDraft?: string) => void;
   readonly anchorStartEditStore: AnchorStartEditStore;
   readonly requestRailAnchorStartEdit: (entry: AnchorEntry) => void;
   readonly pendingRailAnchorDelete: {
@@ -76,8 +77,8 @@ export interface EndHereHost {
     readonly name: string;
     /** 押した瞬間に 1 度だけ数えた影響（板を開いているあいだ数え直さない）。 */
     readonly view: EndHereImpactView;
-    /** 影響の板を待つ間に描き足した、この終了で失う承認のない描きかけがあれば知らせて偽を返す（B430の残り）。 */
-    readonly validateDrawing?: (() => boolean) | undefined;
+    /** 影響を承認した後の続き（道具・右の欄の捨てる確認→確定。B385）。 */
+    readonly approve: () => void;
   } | null;
   readonly setPendingEndHere: Dispatch<SetStateAction<EndHereHost['pendingEndHere']>>;
   readonly endFeatureHere: (featureId: FeatureId, atOverride?: TimePoint) => void;
@@ -89,7 +90,6 @@ export function useEndHere({
   store,
   calendar,
   statusMessageStore,
-  featureNameOf,
   anchorIntervalDispatchRef,
   endHereResultRef,
   focusPropertyTab,
@@ -107,7 +107,7 @@ export function useEndHere({
    * `at` は **押した瞬間の年**（板が出ているあいだに年が動くことは無いが、控えた値で打つ）。
    */
   const commitEndHere = useCallback(
-    (featureId: FeatureId, at: TimePoint, name: string): void => {
+    (featureId: FeatureId, at: TimePoint, name: string, discardedDraft?: string): void => {
       const s = store.getState();
       // いまの年に効いている、この地物自身の錨。押す前の板（`planEnding`）と同じ `resolveAt` で引く
       // （教訓 §5.44）。下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、終わりはこの地物の
@@ -122,14 +122,14 @@ export function useEndHere({
       // **黙らない**（手直し 3 回目 / 締め D）: 後ろの続いていた記録が一緒に終わる・下位領域を
       // 全て失った集約地物が一緒に終わるときは、状態行でもそう言う。確定と同じ 1 本で数える。
       const plan = planEnding(s.domain.histories, featureId, at, calendar);
+      // 名前の無い地物は空でなく id で呼ぶ（仮決定 74）。その年に居ない地物は
+      // いま見ている年でなく記録から名前を引く（featureDisplayNameIn の決まり）。
       const nameAnyYear = (id: FeatureId, when: TimePoint): string =>
-        featureByIdAt(s.domain, when, id)?.attributes.name ?? featureNameOf(id) ?? '';
-      const laterNames = (plan?.laterAffiliations ?? [])
-        .map((a) => nameAnyYear(a.parentId, a.from))
-        .filter((n) => n !== '');
+        featureDisplayNameIn(s.domain.histories, id, when, calendar) ?? idToString(id);
+      const laterNames = (plan?.laterAffiliations ?? []).map((a) => nameAnyYear(a.parentId, a.from));
       // 一緒に終わった集約地物（終わる年・記録ごと無くなるか・再び現れる年）は、押す前のダイアログと同じ材料から
       // 言う（バグ狩り hunt6 の F4 の審査）。
-      const cascadedText = cascadedDoneStatus(cascadedImpactsOf(s.domain, plan?.cascaded ?? [], featureNameOf), calendar);
+      const cascadedText = cascadedDoneStatus(cascadedImpactsOf(s.domain, plan?.cascaded ?? [], calendar), calendar);
       try {
         // その年から先の、途切れずに続いている記録をまとめて終わらせる（手直し 3 回目 2）。
         const committed = anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
@@ -149,14 +149,14 @@ export function useEndHere({
             (laterNames.length > 0 ? PROPERTY_STRINGS.endHereDoneLaterAffiliation(laterNames.join(PROPERTY_TEXT.nameSeparator)) : '') +
             cascadedText,
         );
-        if (s.activeFeature !== store.getState().activeFeature) {
-          endHereResultRef.current = statusMessageStore.get();
-        }
+        if (discardedDraft !== undefined && discardedDraft !== '') statusMessageStore.noticeAfter(discardedDraft);
+        // 同じ対象の終了でも、確定後の描画で道具が面を手放すことがある。
+        endHereResultRef.current = statusMessageStore.get();
       } catch (e) {
         statusMessageStore.failure(e instanceof Error ? e.message : String(e));
       }
     },
-    [store, calendar, statusMessageStore, featureNameOf],
+    [store, calendar, statusMessageStore],
   );
 
   /**
@@ -203,23 +203,20 @@ export function useEndHere({
 
   const [pendingEndHere, setPendingEndHere] = useState<EndHereHost['pendingEndHere']>(null);
 
-  const endFeatureHereCore = useCallback(
-    /**
-     * `atOverride` は時刻レールの錨の右クリック（B66）が渡す **その錨の時点**（月日まで）。省略すると
-     * いま見ている時点（素性欄のボタン・地図の右クリック）。どちらも以下の同じ 1 本を通る。
-     */
-    (featureId: FeatureId, atOverride?: TimePoint, validateDrawing?: () => boolean): void => {
+  // 押した時点で影響を数え、板が要るならその材料を返す（B385: 板を先に出し、
+  // 捨てる確認は承認の後）。板が要らなければ view は null。
+  const prepareEndHere = useCallback(
+    (featureId: FeatureId, at: TimePoint): { readonly name: string; readonly view: EndHereImpactView | null } => {
       const s = store.getState();
-      const at = atOverride ?? s.currentTime;
       // **名前は打つ前に取る**（Fable #6 / バグ狩り #6）。終了を打つとその年には
       // 居なくなるので、あとから引くと必ず空になり、状態行が「を 1500 年に終わった
       // ことにしました」と読めない文になっていた。錨の年で終わらせるときは、その年の名前。
+      const atFeature = featureByIdAt(s.domain, at, featureId);
       const name =
-        (atOverride === undefined
-          ? featureNameOf(featureId)
-          : (featureByIdAt(s.domain, at, featureId)?.attributes.name ??
-            featureNameOf(featureId))) ?? '';
-      // **子が居るときだけ板を出す**（決定 (2) / 実装係 2 の判断。進捗 増分7.md §12.6）。
+        atFeature !== undefined
+          ? featureDisplayName(atFeature)
+          : (featureDisplayNameIn(s.domain.histories, featureId, at, calendar) ?? idToString(featureId));
+      // **子が居るときだけ板を出す**（決定 (2) / 実装係 2 の判断）。
       // 数え上げは確定（`createAnchorIntervalCommandForRoot`）と同じ `editFeatureInterval`
       // を空打ちする `planEnding`（直接の子だけ）を通し
       // （教訓 5.26 / 5.29: 予告と確定で別の数え方を作らない）、そのうち **この年にこの地物の
@@ -232,27 +229,28 @@ export function useEndHere({
       // 末端を終わらせるだけでも、別の地物（親）が変わるなら押す前に見せる。
       const plan = planEnding(s.domain.histories, featureId, at, calendar);
       const promoted = plan?.promoted ?? [];
-      const cascaded = cascadedImpactsOf(s.domain, plan?.cascaded ?? [], featureNameOf);
+      const cascaded = cascadedImpactsOf(s.domain, plan?.cascaded ?? [], calendar);
       // 切り詰める後ろの記録の中の、別の上位領域への所属（4 回目 #2）。その上位領域の下位領域が
       // 変わるので、押す前の板を出す（締め D）。
-      const laterAffiliations = (plan?.laterAffiliations ?? []).map((a) => ({
-        name: featureByIdAt(s.domain, a.from, a.parentId)?.attributes.name ??
-          featureNameOf(a.parentId) ??
-          '',
-        yearLabel: formatTimePoint(a.from),
-      }));
+      const laterAffiliations = (plan?.laterAffiliations ?? []).map((a) => {
+        const parent = featureByIdAt(s.domain, a.from, a.parentId);
+        return {
+          name:
+            parent !== undefined
+              ? featureDisplayName(parent)
+              : (featureDisplayNameIn(s.domain.histories, a.parentId, a.from, calendar) ?? idToString(a.parentId)),
+          yearLabel: formatTimePoint(a.from),
+        };
+      });
       if (promoted.length === 0 && cascaded.length === 0 && laterAffiliations.length === 0) {
-        commitEndHere(featureId, at, name);
-        return;
+        return { name, view: null };
       }
-      const promotedNames = promoted
-        .map((id) => featureByIdAt(s.domain, at, id)?.attributes.name ?? '')
-        .filter((n) => n !== '');
-      setPendingEndHere({
-        featureId,
-        at,
+      const promotedNames = promoted.map((id) => {
+        const feature = featureByIdAt(s.domain, at, id);
+        return feature !== undefined ? featureDisplayName(feature) : idToString(id);
+      });
+      return {
         name,
-        validateDrawing,
         view: buildEndHereImpactView({
           targetName: name,
           // 錨の時点で終わらせるときは月日まで言う（年だけの時点なら「1200年」のまま）。
@@ -267,9 +265,9 @@ export function useEndHere({
           cascaded,
           laterAffiliations,
         }),
-      });
+      };
     },
-    [store, calendar, featureNameOf, commitEndHere],
+    [store, calendar],
   );
 
   /**
@@ -278,13 +276,35 @@ export function useEndHere({
    */
   const endFeatureHere = useCallback(
     (featureId: FeatureId, atOverride?: TimePoint): void => {
+      if (store.getState().refuseEditDuringLoad()) return;
+      // 押した時点を閉じ込める。板で聞いているあいだに年を動かしても、押した年で終わらせる。
+      const at = atOverride ?? store.getState().currentTime;
+      // 影響を数えた時点の記録。確認を待つ間に記録が変わったら、数えた影響と
+      // 食い違う確定をしない（範囲5止める1。B400文で断る）。比べるのは記録の
+      // 同一性だけ: 年の移動・描き足し・道具の持ち替えは既存の流れが受け止める。
+      const pressedDomain = store.getState().domain;
+      const recordsStillCurrent = (): boolean => store.getState().domain === pressedDomain;
+      const onChanged = (): void => statusMessageStore.failure(DEFERRED_INTENT_CHANGED);
+      // B385 所有者の決まり: 影響の確認を先に出し、決めてから捨てる確認を聞く。
+      // 影響でやめれば、描きかけも打ちかけも何も消えない。
+      const { name, view } = prepareEndHere(featureId, at);
+      const proceed = (): void => {
+      // 捨てる確認を聞く前に断る（断る操作のために入力・描きかけを捨てさせない）。
+      if (!recordsStillCurrent()) {
+        onChanged();
+        return;
+      }
+      // 控えは影響を承認した時点で取り直す（板の間に描き足した分も捨てる確認で聞く）。
       const before = store.getState();
-      if (before.refuseEditDuringLoad()) return;
-      // 押した時点を閉じ込める。右の欄の板で聞いているあいだに年を動かしても、押した年で終わらせる。
-      const at = atOverride ?? before.currentTime;
       const owner = propertyDraftStatus.get();
       const willLoseDrawing = (live: typeof before): boolean => {
-        const displacedBySelection = selectionDisplacesDrawing(live.activeFeature, featureId);
+        // B424 の残り: 追加の描きかけでは、見張りの基準（最後に選んでいた地物）へ選択が
+        // 戻るだけなら押しのけと読まない。基準が空なら従来どおり押しのけになる。
+        const displacedBySelection = selectionDisplacesDrawing(
+          live.activeFeature,
+          featureId,
+          isAddTool(live.activeTool) ? readAddDrawingSelectionBaseline(store) : undefined,
+        );
         const heldTarget = activeHeldDrawingTarget(endHereDrawingTarget.current, live.activeTool);
         if (heldTarget === null && !(displacedBySelection && isAddTool(live.activeTool))) return false;
         const target = endHereTargetOf(live.domain, featureId, at, calendar);
@@ -304,7 +324,6 @@ export function useEndHere({
       // 道具の確認を先に出す。B430の残り: 確認を待つ間に描き足した・描き直した、
       // 承認のない描きかけをこの終了で失うなら、答えの時点で断って全部残す
       // （頼んだ時点の掴み方によらない）。
-      const onChanged = () => statusMessageStore.failure(DEFERRED_INTENT_CHANGED);
       const plan = planDrawingApproval({
         targetHeldAtStart:
           activeHeldDrawingTarget(endHereDrawingTarget.current, before.activeTool)?.id === featureId,
@@ -314,8 +333,24 @@ export function useEndHere({
         wouldLoseNow: () => willLoseDrawing(store.getState()),
         onChanged,
       });
-      const validateDrawing = plan.validate;
-      const askProperty = (): void => {
+      // 右の欄の捨てる確認の答えの時点でも記録を見直す。変わっていれば入力を
+      // 捨てる前に断り、入力を残す（validateBeforeDiscard の既存の守りに乗る）。
+      const validateDrawing = (): boolean => {
+        if (!recordsStillCurrent()) {
+          onChanged();
+          return false;
+        }
+        return plan.validate();
+      };
+      const askProperty = (discardedDraft?: string): void => {
+        // 確定直前の最後の関門（捨てる確認が無い形・相乗りした形もここを通る）。
+        const commitIfCurrent = (): void => {
+          if (!recordsStillCurrent()) {
+            onChanged();
+            return;
+          }
+          commitEndHere(featureId, at, name, discardedDraft);
+        };
         runEndHereGuarded(
           {
             // 一覧で別の行のメニューを開いても、入力を持つのは元の地物。終わらせる対象は変えない。
@@ -329,18 +364,25 @@ export function useEndHere({
                   if (!validateDrawing()) return false;
                   proceed();
                   return true;
-                }, onChanged);
+                }, onChanged, undefined,
+                () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen));
               }
               return propertyDraftStatus.askBeforeChange(draftOwner, proceed, undefined, validateDrawing);
             },
             existsAt: (id, t) => featureByIdAt(store.getState().domain, t, id) !== undefined,
-            run: (id, t) => endFeatureHereCore(id, t, validateDrawing),
-            refuse: (t) =>
-              statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t))),
+            run: commitIfCurrent,
+            // 記録が変わって対象が消えた形は、消えた理由でなく B400文で言う。
+            refuse: (t) => {
+              if (!recordsStillCurrent()) {
+                onChanged();
+                return;
+              }
+              statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t)));
+            },
           },
           featureId,
           at,
-          () => endFeatureHereCore(featureId, atOverride, validateDrawing),
+          commitIfCurrent,
         );
       };
       if (!plan.askToolFirst) {
@@ -351,7 +393,7 @@ export function useEndHere({
       // B423 と同じく、対象を掴んでいる形では承認後も描きかけを確定まで残し、同一性を控えて
       // 描き足しを見分ける。対象そのものを掴んでいない形（別地物・面/線の追加）で残すと、確定で選択が移って同じ描きかけを
       // もう一度聞くので、そちらは答えた時点で捨てる（描き直しは同一性で見分ける）。
-      before.runAfterDraftSettled(() => {
+      before.runAfterDraftSettled((discardedDraft) => {
         plan.noteApproved();
         const live = store.getState();
         if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return;
@@ -359,10 +401,18 @@ export function useEndHere({
           onChanged();
           return;
         }
-        askProperty();
+        askProperty(discardedDraft);
       }, true, 'action', plan.keepDrawingAfterApproval);
+      };
+      if (view !== null) {
+        // 影響の板が既に出ている間は、続きを上書きしない。
+        if (pendingEndHere !== null) return;
+        setPendingEndHere({ featureId, at, name, view, approve: proceed });
+        return;
+      }
+      proceed();
     },
-    [store, propertyDraftStatus, endFeatureHereCore, statusMessageStore, calendar],
+    [store, propertyDraftStatus, prepareEndHere, commitEndHere, pendingEndHere, statusMessageStore, calendar],
   );
 
   /**

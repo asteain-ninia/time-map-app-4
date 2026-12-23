@@ -13,13 +13,14 @@ import {
   intervalRejectionMessage,
   ANCHOR_INTERVAL_OP,
   PROPERTY_STRINGS,
+  RESTORE_PARENT_CHOICE,
   summarizeNames,
   intervalDoneStatus,
   anchorDeleteRefusalMessage,
 } from './index';
 import { featureByIdAt, featuresAt, liveExistenceIndex } from '../live-lookup';
 import type { CascadedEnd } from '../../domain/affiliation/interval-edit';
-import { type FeatureId, asVertexId, asRingId } from '../../domain/ids';
+import { type FeatureId, asVertexId, asRingId, idToString } from '../../domain/ids';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import type { DomainRoot } from '../consistency-context';
 import {
@@ -44,7 +45,9 @@ import { compare as compareTimePoints } from '../../domain/time/normalized';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import { TOOL_ID } from '../shell/tools';
 import { PROPERTY_TEXT } from './messages';
+import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import {
+  featureDisplayName,
   withReferenceName,
   withDetailDocument,
   withKindLabel,
@@ -63,6 +66,7 @@ import {
 } from '../consistency-interval-binding';
 import { APP_STRINGS } from '../shell/strings';
 import { cascadedImpactLines } from './end-here-impact';
+import { buildUnendConfirmation, extendedIntervalOf } from './unend-confirm';
 import { anchorDeleteOutcomeAcross } from './existence-status';
 import { createSessionStore } from '../state/store';
 import type { Calendar } from '../../domain/time/calendar';
@@ -75,27 +79,29 @@ import type { RecordCommand, RecordCommit } from '../commit-ports';
 
 /**
  * 一緒に終わる集約地物に名前と年を付ける（B78）。「この年に終わったことにする」の板と錨を消す
- * 板の両方がここを通る（教訓 5.44）。その年に名前が引けなければ、どの年でもよいから引く。
+ * 板の両方がここを通る（教訓 5.44）。名前は仮決定 74 の 1 本
+ * （{@link featureDisplayNameIn}。その年に居て名前が無ければ id、居なければ記録から引く）。
  */
 export function cascadedImpactsOf(
   root: DomainRoot,
   cascaded: readonly CascadedEnd[],
-  anyYearName: (featureId: FeatureId) => string | null,
+  calendar: Calendar,
 ): readonly CascadedImpact[] {
   return cascadedImpactsFrom(
     cascaded,
-    (featureId, at) => featureByIdAt(root, at, featureId)?.attributes.name ?? anyYearName(featureId) ?? '',
+    (featureId, at) => featureDisplayNameIn(root.histories, featureId, at, calendar) ?? idToString(featureId),
   );
 }
 
 /**
- * 合成ルートが持つ存続期間の編集の口（B131）。断ったら理由の文で投げ、確定したら真、後の年の重なりで板を
- * 出して止まったら偽を返す。板の確定は板の側が文を出すので、「この年に終わったことにする」は偽なら成功の文を
- * 出さない。素性欄へは戻り値を見ない {@link AnchorIntervalEditDispatch} として渡す。
+ * 合成ルートが持つ存続期間の編集の口（B131）。断ったら理由の文で投げ、確定したら真、後の年の重なりや
+ * 開始年の置き換え・終わりを延ばす前の確認で板を出して止まったら偽を返す。板の確定は板の側が文を出すので、
+ * 「この年に終わったことにする」は偽なら成功の文を出さない。素性欄へは戻り値を見ない
+ * {@link AnchorIntervalEditDispatch} として渡す。
  */
 export interface HostAnchorIntervalDispatch extends AnchorIntervalEditDispatch {
   dispatchAnchorInterval(intent: AnchorIntervalEditIntent): boolean;
-  readonly replacementConfirmation?: Omit<ImpactConfirmDialogProps, 'testIdPrefix' | 'onModalChange'> | null;
+  readonly intervalConfirmation?: Omit<ImpactConfirmDialogProps, 'onModalChange'> | null;
 }
 
 /** {@link usePropertyEditDispatch} が組み立て（App.tsx）から受け取るもの。 */
@@ -286,7 +292,11 @@ export function usePropertyEditDispatch({
           // 別の地物への移動が確定して初めて、元の作図道具を外す。
           if (closeDrawingTool && live.activeTool === activeTool) live.setActiveTool(null);
           live.setActiveFeature(featureId);
+          const root = store.getState().domain;
           createAnchorHere(featureId, toYearPoint(at));
+          // 時間軸の入口は年移動の添え書きが保持する。ほかの入口は確定の文に続ける。
+          if (move === undefined && discardedDraft !== undefined && discardedDraft !== '' &&
+              store.getState().domain !== root) statusMessageStore.noticeAfter(discardedDraft);
         };
         if (move === undefined) commit();
         else setPendingAnchorMove(() => () => {
@@ -462,7 +472,6 @@ export interface AnchorIntervalDispatchDeps {
   readonly propertyDraftStatus: PropertyDraftStatusStore;
   readonly setConflictState: Dispatch<SetStateAction<ConflictPending | null>>;
   readonly recordCommand: RecordCommand;
-  readonly featureNameOf: (featureId: FeatureId) => string | null;
   readonly anchorIntervalDispatchRef: MutableRefObject<HostAnchorIntervalDispatch | null>;
 }
 
@@ -474,10 +483,9 @@ export function useAnchorIntervalDispatch({
   propertyDraftStatus,
   setConflictState,
   recordCommand,
-  featureNameOf,
   anchorIntervalDispatchRef,
 }: AnchorIntervalDispatchDeps): HostAnchorIntervalDispatch {
-  const [replacementConfirmation, setReplacementConfirmation] = useState<Exclude<HostAnchorIntervalDispatch['replacementConfirmation'], undefined>>(null);
+  const [intervalConfirmation, setIntervalConfirmation] = useState<Exclude<HostAnchorIntervalDispatch['intervalConfirmation'], undefined>>(null);
   // HB3-12 — 地物の存続期間編集. The U09 ops (changeStart / setEnd / deleteAnchor) that
   // move WHEN a feature appears / disappears on the time axis existed + were unit-tested,
   // but NOTHING called them (教訓 5.7 配線漏れ): the property panel showed存続期間 bars
@@ -505,14 +513,14 @@ export function useAnchorIntervalDispatch({
   );
   const anchorIntervalDispatch = useMemo<HostAnchorIntervalDispatch>(
     () => ({
-      replacementConfirmation,
+      intervalConfirmation,
       dispatchAnchorInterval: (intent) => {
         const before = store.getState();
         const root = before.domain;
         if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart && intent.approvedReplacement === undefined) {
           const replacement = anchorStartReplacement(root, intent);
           if (replacement !== null) {
-            if (before.refuseEditDuringLoad() || !canEdit(before.mode) || replacementConfirmation != null) return false;
+            if (before.refuseEditDuringLoad() || !canEdit(before.mode) || intervalConfirmation != null) return false;
             const approved = { ...intent, approvedReplacement: replacement.destination.anchor.id };
             const preview = previewAnchorIntervalForRoot(root, approved);
             if (!preview.ok) throw new Error(intervalRejectionMessage(preview.reason));
@@ -523,26 +531,54 @@ export function useAnchorIntervalDispatch({
               const parentAt = (id: FeatureId) => featureByIdAt(root, entry.start, id);
               const parentId = feature === undefined ? undefined :
                 effectiveParentId(feature, { has: (id) => parentAt(id) !== undefined });
+              const parent = parentId === undefined ? undefined : parentAt(parentId);
               return PROPERTY_STRINGS.anchorReplaceLine(
-                feature?.attributes.name || featureNameOf(intent.featureId) || '',
+                // 名前の無い地物は空でなく id で呼ぶ（仮決定 74）。その錨の写しに居なければ
+                // 記録から引く（今の年の名前ではない）。
+                feature !== undefined
+                  ? featureDisplayName(feature)
+                  : (featureDisplayNameIn(root.histories, intent.featureId, entry.start, calendar) ??
+                    idToString(intent.featureId)),
                 formatTimePoint(entry.start),
                 end === null ? PROPERTY_STRINGS.openEndLabel : formatTimePoint(end),
                 parentId === undefined ? PROPERTY_STRINGS.anchorReplaceTopLevel :
-                  parentAt(parentId)?.attributes.name || featureNameOf(parentId) || String(parentId),
+                  parent !== undefined
+                    ? featureDisplayName(parent)
+                    : (featureDisplayNameIn(root.histories, parentId, entry.start, calendar) ??
+                      idToString(parentId)),
               );
             };
             const propertyDraft = propertyDraftStatus.readReplacementDraft();
-            const cascades = cascadedImpactLines(cascadedImpactsOf(root, preview.cascaded, featureNameOf));
+            const cascades = cascadedImpactLines(cascadedImpactsOf(root, preview.cascaded, calendar));
+            // 中身の無い錨を唯一の中身のある錨へ動かす形では、置き換えた後にこの地物が
+            // どの年にも存在しなくなる（B268）。錨を消す板と同じ空打ちの比べで言う。
+            const gone =
+              anchorDeleteOutcomeAcross(
+                root.histories,
+                preview.finalState.histories,
+                intent.featureId,
+                replacement.destination.start,
+                calendar,
+                liveExistenceIndex(root, calendar),
+              ).kind === 'gone';
             let answered = false;
             const close = (): void => {
               answered = true;
-              setReplacementConfirmation(null);
+              setIntervalConfirmation(null);
             };
-            setReplacementConfirmation({
+            setIntervalConfirmation({
+              testIdPrefix: 'anchor-replace-impact',
               title: PROPERTY_STRINGS.anchorReplaceTitle,
               groups: [
                 { testId: 'anchor-replace-moving', heading: PROPERTY_STRINGS.anchorReplaceMoving, lines: [line(replacement.source)] },
                 { testId: 'anchor-replace-replaced', heading: PROPERTY_STRINGS.anchorReplaceReplaced, lines: [line(replacement.destination)] },
+                ...(gone
+                  ? [{
+                      testId: 'anchor-replace-gone',
+                      heading: PROPERTY_STRINGS.anchorReplaceOutcome,
+                      lines: [PROPERTY_STRINGS.anchorReplaceGone],
+                    }]
+                  : []),
                 { testId: 'anchor-replace-others', heading: PROPERTY_STRINGS.anchorReplaceOthers, lines: cascades },
               ],
               confirmLabel: PROPERTY_STRINGS.anchorReplaceConfirm,
@@ -567,6 +603,124 @@ export function useAnchorIntervalDispatch({
             return false;
           }
         }
+        // 終わりを外す・延ばす前の確認（復活裁定 3・4）。材料（戻らない上位領域・下位領域、
+        // 戻る直轄領、後の記録の所属との違い）が無ければ止めずにそのまま確定する。
+        // 空打ちが断る形は、板を出さずに下の確定が理由を言う。
+        if (intent.op === ANCHOR_INTERVAL_OP.SetEnd && intent.approvedUnend !== true) {
+          const ownEntries = root.histories.find((h) => h.featureId === intent.featureId)?.series.entries;
+          const ownIndex = ownEntries?.findIndex((e) => e.anchor.id === intent.anchorId) ?? -1;
+          const extending =
+            ownEntries !== undefined &&
+            extendedIntervalOf(ownEntries, ownIndex, intent.newEnd, calendar) !== null;
+          const preview = extending
+            ? previewAnchorIntervalForRoot(root, {
+                ...intent,
+                restoreParentChoice: RESTORE_PARENT_CHOICE.Original,
+              })
+            : null;
+          if (preview !== null && preview.ok) {
+            // 名前引きは空打ち結果ごとに作る（選択ごとの材料で空打ち結果が違うため）。
+            const nameAtFor =
+              (previewState: DomainRoot) =>
+              (id: FeatureId, at: TimePoint): string => {
+                const present = featureByIdAt(root, at, id) ?? featureByIdAt(previewState, at, id);
+                // その年に居て名前が無ければ id で呼ぶ（仮決定 74）。居なければ記録から引く。
+                if (present !== undefined) return featureDisplayName(present);
+                return (
+                  featureDisplayNameIn(previewState.histories, id, at, calendar) ??
+                  featureDisplayNameIn(root.histories, id, at, calendar) ??
+                  idToString(id)
+                );
+              };
+            const material = buildUnendConfirmation({
+              histories: root.histories,
+              previewHistories: preview.finalState.histories,
+              intent: { ...intent, restoreParentChoice: RESTORE_PARENT_CHOICE.Original },
+              calendar,
+              nameAt: nameAtFor(preview.finalState),
+            });
+            // 後の記録の所属を選ばせる形では、後の所属でも空打ちして材料を作り、
+            // 選択肢ごとに持たせる。板は選んでいるほうの材料を出すので、文と確定が合う。
+            // 後の所属の空打ちが断られる形（早め先が自分の下位領域で循環になる等）は、
+            // その選択肢を選んだときに実行できない理由を出す。
+            let choices = material?.choices;
+            if (material !== null && choices !== undefined) {
+              const laterIntent = { ...intent, restoreParentChoice: RESTORE_PARENT_CHOICE.Later };
+              const laterPreview = previewAnchorIntervalForRoot(root, laterIntent);
+              const laterMaterial = laterPreview.ok
+                ? buildUnendConfirmation({
+                    histories: root.histories,
+                    previewHistories: laterPreview.finalState.histories,
+                    intent: laterIntent,
+                    calendar,
+                    nameAt: nameAtFor(laterPreview.finalState),
+                  })
+                : null;
+              choices = {
+                ...choices,
+                options: choices.options.map((option) =>
+                  option.value === RESTORE_PARENT_CHOICE.Later
+                    ? {
+                        ...option,
+                        groups: laterMaterial?.groups ?? material.groups,
+                        blockedReason: laterPreview.ok
+                          ? null
+                          : intervalRejectionMessage(laterPreview.reason),
+                      }
+                    : { ...option, groups: material.groups, blockedReason: null },
+                ),
+              };
+            }
+            if (material !== null) {
+              if (before.refuseEditDuringLoad() || !canEdit(before.mode) || intervalConfirmation != null) return false;
+              const propertyDraft = propertyDraftStatus.readReplacementDraft();
+              let answered = false;
+              const close = (): void => {
+                answered = true;
+                setIntervalConfirmation(null);
+              };
+              setIntervalConfirmation({
+                testIdPrefix: 'anchor-unend-impact',
+                title:
+                  intent.newEnd === null
+                    ? PROPERTY_STRINGS.unendTitleClear
+                    : PROPERTY_STRINGS.unendTitleExtend,
+                groups: material.groups,
+                ...(choices === undefined ? {} : { choices }),
+                confirmLabel:
+                  intent.newEnd === null
+                    ? PROPERTY_STRINGS.intervalClearEndLabel
+                    : PROPERTY_STRINGS.unendConfirmExtend,
+                cancelLabel: PROPERTY_STRINGS.anchorReplaceCancel,
+                note: PROPERTY_STRINGS.impactUndoNote,
+                onCancel: close,
+                onConfirm: (choice) => {
+                  if (answered) return;
+                  close();
+                  const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+                  if (!deferredIntentStillCurrent(before, store.getState(), { kind: 'edit', calendar, onChanged })) return;
+                  if (propertyDraftStatus.readReplacementDraft() !== propertyDraft) {
+                    onChanged();
+                    return;
+                  }
+                  try {
+                    anchorIntervalDispatchRef.current?.dispatchAnchorInterval({
+                      ...intent,
+                      approvedUnend: true,
+                      ...(choice === RESTORE_PARENT_CHOICE.Later ||
+                      choice === RESTORE_PARENT_CHOICE.Original
+                        ? { restoreParentChoice: choice }
+                        : {}),
+                    });
+                  } catch (err) {
+                    statusMessageStore.failure(err instanceof Error ? err.message : String(err));
+                  }
+                },
+              });
+              return false;
+            }
+          }
+        }
         const begun = intervalBinding.start(intent);
         if (!begun.ok) {
           throw new Error(intervalRejectionMessage(begun.reason));
@@ -583,21 +737,16 @@ export function useAnchorIntervalDispatch({
           if (intent.op === ANCHOR_INTERVAL_OP.EndHere) return null;
           // 名前は、終わった年には居ないこともある（延ばした期間の途中で下位領域が全部終わり、編集した
           // 上位領域自身がその年で終わる形。5 回目の 1-1）ので、その年で引けなければ記録のどこかから引く。
-          const nameAnywhere = (r: DomainRoot, id: FeatureId): string | null => {
-            for (const h of r.histories) {
-              for (const e of h.series.entries) {
-                const name = e.anchor.snapshot.features.find((f) => f.id === id)?.attributes.name;
-                if (name !== undefined) return name;
-              }
-            }
-            return null;
+          const nameAt = (id: FeatureId, at: TimePoint): string => {
+            const present = featureByIdAt(root, at, id) ?? featureByIdAt(live, at, id);
+            // その年に居て名前が無ければ id で呼ぶ（仮決定 74）。居なければ記録から引く決まりの 1 本で。
+            if (present !== undefined) return featureDisplayName(present);
+            return (
+              featureDisplayNameIn(live.histories, id, at, calendar) ??
+              featureDisplayNameIn(root.histories, id, at, calendar) ??
+              idToString(id)
+            );
           };
-          const nameAt = (id: FeatureId, at: TimePoint): string =>
-            featureByIdAt(root, at, id)?.attributes.name ??
-            featureByIdAt(live, at, id)?.attributes.name ??
-            nameAnywhere(live, id) ??
-            nameAnywhere(root, id) ??
-            '';
           // 終わらせた上位領域の終わりを外す・後ろへ延ばして、下位領域を元の所属へ戻した（5 回目の 1-1）。
           // 「下位領域 n 件は、この年から最上位になります」の対で、戻した件数と年を言う。
           // 戻った年が違う子（途切れの後に現れた子）は年ごとに分けて言う（GPT の審査 4）。
@@ -654,8 +803,8 @@ export function useAnchorIntervalDispatch({
           });
           return false;
         }
-        // 末端地物の錨を延ばしたとき、新しい終了時点にはもう地物が居ないか、後の錨の名前になる（B392）。
-        // 枠の名前だけは延ばした区間の始まりで引く。配色は今までどおり新しい終了時点で行い、
+        // 錨を延ばしたとき、新しい終了時点にはもう地物が居ないか、後の錨の名前になる（B392）。
+        // 枠の名前だけは引ける時点（anchorIntervalUndoLabelTime）で引く。配色は今までどおり新しい終了時点で行い、
         // 名前を出すかは、他の地物に触れたかも含めて共通の判定に任せる。
         const undoLabelAt = anchorIntervalUndoLabelTime(root, intent);
         const recorded = recordCommand(result.command, { featureId: intent.featureId }, recolorAt, undoLabelAt);
@@ -676,7 +825,7 @@ export function useAnchorIntervalDispatch({
           return refusal === undefined ? { cascaded: [], outcome: null } : { cascaded: [], outcome: null, refusal };
         }
         return {
-          cascaded: cascadedImpactsOf(root, result.cascaded, featureNameOf),
+          cascaded: cascadedImpactsOf(root, result.cascaded, calendar),
           // 持ち主の載る錨が残らなければ確定は歴史ごと落とすので、その形は「どの年にも存在しなくなる」（H4）。
           outcome: anchorDeleteOutcomeAcross(
             root.histories,
@@ -689,7 +838,7 @@ export function useAnchorIntervalDispatch({
         };
       },
     }),
-    [store, recordCommand, statusMessageStore, featureNameOf, intervalBinding, calendar, replacementConfirmation, anchorIntervalDispatchRef, propertyDraftStatus],
+    [store, recordCommand, statusMessageStore, intervalBinding, calendar, intervalConfirmation, anchorIntervalDispatchRef, propertyDraftStatus],
   );
   // 「この年に終わったことにする」が使う口を late-bind する（写しを作らない＝教訓 5.44）。
   anchorIntervalDispatchRef.current = anchorIntervalDispatch;

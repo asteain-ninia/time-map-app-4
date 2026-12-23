@@ -14,6 +14,7 @@ import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliatio
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asRingId, asVertexId } from '../../domain/ids';
 import { checkConsistency } from '../../domain/persistence/consistency';
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createLiveAffiliationBinding } from '../consistency-binding';
@@ -59,10 +60,16 @@ function root(): DomainRoot {
   return { ...base, histories: ended.histories };
 }
 
+/**
+ * その年の実効の上位領域（B191 段階 4）: N が終わった後の年も P の記録は N を指したまま
+ * 残るので、生の `parentId` ではなく、その年に居る地物で読んだ所属を見る。
+ */
 function parentAt(state: DomainRoot, id: string, year: number): string | null | 'absent' {
-  const f = featuresAt(state, y(year)).find((x) => x.id === fid(id));
+  const slice = featuresAt(state, y(year));
+  const f = slice.find((x) => x.id === fid(id));
   if (f === undefined) return 'absent';
-  return f.parentId === undefined ? null : String(f.parentId);
+  const parentId = effectiveParentId(f, new Set(slice.map((x) => x.id)));
+  return parentId === undefined ? null : String(parentId);
 }
 
 describe('B160: 引き継ぐ確定の取り消し', () => {

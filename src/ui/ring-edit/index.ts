@@ -16,9 +16,6 @@ export {
   type UseRingEditToolState,
   type UseRingEditToolActions,
   type UseRingEditToolOptions,
-  type ResolveFeature,
-  type ResolveVertexStore,
-  type ResolveAnchorTime,
   type ResolveCurrent,
   type StartRingEditProcess,
 } from './useRingEditTool';
@@ -30,6 +27,4 @@ export {
   NO_RING_EDIT_DRAW_SINK,
   type RingEditToolControllerProps,
   type RingEditDrawSink,
-  type ScreenToWorld,
-  type FeatureAtPoint,
 } from './RingEditToolController';

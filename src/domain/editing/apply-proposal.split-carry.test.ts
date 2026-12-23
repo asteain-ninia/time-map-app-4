@@ -410,16 +410,20 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
     }
   });
 
-  // B278: 継承先の後ろの錨は記録どおり分ける前の形に戻る（FR-55）が、新しくできた地物は 1 本の錨のまま続く。
+  // B278: 継承先の後ろの錨は記録どおりの形に戻る（FR-55）が、新しくできた地物は 1 本の錨のまま続く。
   // 隣をそこで記録どおりの古い id に戻すと、新しくできた地物との共有が切れる（画面では、重なりの競合解決で
   // 継承先が削られた後も隣は古い id のまま残り、新しくできた地物の角を動かすと隙間ができた）。
+  // A の 1800 年の錨は西の角 a0 を (-2,0) へ動かした形にする。分ける前の形と幾何同一だと B77 の裁定
+  // （2026-12-22）で新しい片は 1800 年で終わり、1800 年より後の共有を見られないため。形が違う錨では
+  // 質問で決める経路になり、新しい片を優先すれば後の年まで共有が続く（形同一で終わる方は
+  // `src/ui/knife/split-later-anchor-b77.test.tsx` が見る）。
   for (const reuseCheck of [false, true]) {
     it(`継承先に後ろの錨があっても、新しくできた地物が居る間は、隣・継承先・新しい片が同じ座標を同じ id で引く（B278。使い回しの判定${reuseCheck ? 'あり' : 'なし'}）`, () => {
-      // A は 1800 年に錨を持つ（分ける前の形のまま）。B は 1700 年と 1900 年に錨を持つ。
+      // A は 1800 年に錨を持つ（西の角だけ動かした形）。B は 1700 年と 1900 年に錨を持つ。
       const root = project([
         history('A', [
           [0, [A], A_V],
-          [1800, [A], A_V],
+          [1800, [A], [v('a0', -2, 0), ...A_V.slice(1)]],
         ]),
         history('B', [
           [0, [B_BACKWARD], B_V],
@@ -437,17 +441,17 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
       for (const year of [1700, 1850, 1900, 2500]) {
         expect(idAt(after, 'B', year, c(10, 5)), `${String(year)} 年`).toBeDefined();
         expect(idAt(after, 'B', year, c(10, 5)), `${String(year)} 年`).toBe(idAt(after, pieceId, year, c(10, 5)));
-        // 新しい片と B のあいだに T 字は無い（1800 年からの A は分ける前の形で新しい片と重なるので除く。画面では
+        // 新しい片と B のあいだに T 字は無い（1800 年からの A は記録どおりの形で新しい片と重なるので除く。画面では
         // 確定の前の重なりの競合解決で削られる）。
         expect(
           tJunctions(after, year).filter((t) => !t.startsWith('A の') && !t.includes('が A の辺')),
           `${String(year)} 年`,
         ).toEqual([]);
       }
-      // 継承先の 1800 年の錨は形を変えない（記録どおり分ける前の形）。切り口 (10,5) は、同じ辺を同じ座標で持つ
+      // 継承先の 1800 年の錨は形を変えない（記録どおり、西の角だけ動かした形）。切り口 (10,5) は、同じ辺を同じ座標で持つ
       // 錨として入る（一直線に乗るので形は変わらない。B368）。
       expect(ringCoords(placed(after, 'A', 1850))[0]!.map((x) => [x.at.lon, x.at.lat])).toEqual([
-        [0, 0],
+        [-2, 0],
         [10, 0],
         [10, 5],
         [10, 10],
@@ -546,5 +550,89 @@ describe('分けるの新しい片は、使い回した元の頂点が後の年�
     expect(idAt(after, pieceId, 3000, c(13, 5))).toBeUndefined();
     const pieceHistory = after.histories.find((h) => h.featureId === piece!.feature.id)!;
     expect(pieceHistory.series.entries.map((e) => e.start.year)).toEqual([2000]);
+  });
+});
+
+// B278 の残り: 元の地物が後の年に、新しくできた地物が引き継ぐ角を動かしていると、その角の新しい頂点が
+// 後の年に隣の辺の途中に乗る。角が動いた先の辺の上に新しい頂点が乗るなら、隣のその辺へ入れて
+// 共有頂点にする（歴史の錨は増やさない）。
+describe('分割 — 後の年に動いた角の新しい頂点を、隣の辺へ入れる（B278 の残り）', () => {
+  // C=(10,10)-(22,20)、南の隣 D=(10,0)-(22,10)。南の辺 sw(10,10)–se(22,10) を共有する。
+  // 1400 年の錨では sw が (9,10) へ動いている（C・D とも同じ id の体が動く）。
+  const SW = v('sw', 10, 10);
+  const SE = v('se', 22, 10);
+  const C_V = [SW, SE, v('ne', 22, 20), v('nw', 10, 20)];
+  const D_V = [v('d0', 10, 0), v('d1', 22, 0), SE, SW];
+  const C = leaf('C', ['sw', 'se', 'ne', 'nw']);
+  const D = leaf('D', ['d0', 'd1', 'se', 'sw']);
+  const moved = (at: WorldCoordinate): Vertex => v('sw', at.lon, at.lat);
+  const base = (later: readonly (readonly [number, WorldCoordinate])[]): DomainProject =>
+    project([
+      history('C', [
+        [1000, [C], C_V],
+        ...later.map(([year, at]) => [year, [C], C_V.map((x) => (x.id === SW.id ? moved(at) : x))] as const),
+      ]),
+      history('D', [
+        [1000, [D], D_V],
+        ...later.map(([year, at]) => [year, [D], D_V.map((x) => (x.id === SW.id ? moved(at) : x))] as const),
+      ]),
+    ]);
+  // 1200 年に x=15 で縦に分ける。東の片（7×10）が継承先、西の片（5×10）が新しくできた地物。
+  const split = (root: DomainProject): DomainProject => splitAt(root, 'C', 1200, [c(15, 9), c(15, 21)], true);
+  const newPieceId = (root: DomainProject): string =>
+    String(
+      leavesAt(root, 1200).find(
+        (p) => p.feature.id !== asFeatureId('C') && p.feature.id !== asFeatureId('D'),
+      )!.feature.id,
+    );
+
+  it('角が辺の線に沿って動いた後の年: 隣が新しい頂点を同じ id で引き、T 字が残らない', () => {
+    const after = split(base([[1400, c(9, 10)]]));
+    const pieceId = newPieceId(after);
+    const cornerId = idAt(after, pieceId, 1200, c(10, 10));
+    expect(cornerId).toBeDefined();
+    expect(cornerId).not.toBe('sw');
+    // 1400 年、D は (9,10)–(15,10) の途中に乗る (10,10) を、新しくできた地物と同じ id で引く。
+    expect(idAt(after, 'D', 1400, c(10, 10))).toBe(cornerId);
+    const ring = ringCoords(placed(after, 'D', 1400))[0]!;
+    const i = ring.findIndex((x) => x.id === cornerId);
+    const neighbours = [ring[(i - 1 + ring.length) % ring.length]!.at, ring[(i + 1) % ring.length]!.at];
+    expect(neighbours.map((p) => `${String(p.lon)},${String(p.lat)}`).sort()).toEqual(['15,10', '9,10']);
+    // 継承先の 1400 年の輪も同じ頂点を引く（形は変わらない）。D・C の歴史の錨は増えない。
+    expect(idAt(after, 'C', 1400, c(10, 10))).toBe(cornerId);
+    expect(
+      after.histories.find((h) => h.featureId === asFeatureId('C'))!.series.entries.map((e) => e.start.year),
+    ).toEqual([1000, 1200, 1400]);
+    expect(
+      after.histories.find((h) => h.featureId === asFeatureId('D'))!.series.entries.map((e) => e.start.year),
+    ).toEqual([1000, 1400]);
+    // 新しくできた地物・D・継承先の間で、動いた角についての T 字は残らない
+    // （切り口が継承先の記録どおりの辺に乗る形は別に残る）。
+    expect(
+      tJunctions(after, 1400).filter((x) => x.includes(cornerId!)),
+    ).toEqual([]);
+  });
+
+  it('角が辺の線の外へ動いた後の年: 隣の輪は記録どおりで、新しい頂点は入らない', () => {
+    const after = split(base([[1400, c(9, 9)]]));
+    const pieceId = newPieceId(after);
+    expect(idAt(after, 'D', 1400, c(10, 10))).toBeUndefined();
+    expect(idAt(after, 'C', 1400, c(10, 10))).toBeUndefined();
+    expect(idAt(after, pieceId, 1400, c(10, 10))).toBeDefined();
+  });
+
+  it('角が元の座標に戻る錨では付け替えで同じ id を引き、同じ頂点が 2 度並ばない', () => {
+    const after = split(
+      base([
+        [1400, c(9, 10)],
+        [1500, c(10, 10)],
+      ]),
+    );
+    const pieceId = newPieceId(after);
+    const cornerId = idAt(after, pieceId, 1200, c(10, 10));
+    expect(idAt(after, 'D', 1400, c(10, 10))).toBe(cornerId);
+    expect(idAt(after, 'D', 1500, c(10, 10))).toBe(cornerId);
+    // ringCoords は同じ id を 2 度引く輪で投げる。
+    expect(ringCoords(placed(after, 'D', 1500))[0]!.filter((x) => x.id === cornerId)).toHaveLength(1);
   });
 });

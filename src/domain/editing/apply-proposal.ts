@@ -37,14 +37,17 @@ import {
 import type { FeatureId, VertexId } from '../ids';
 import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
 import { colorInfoEqual } from '../attributes';
-import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { samePointAcrossSeam } from '../geo/seam';
+import { repointThroughRemap } from './vertex-repoint';
 import type { EditProposal } from '../consistency/types';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import type { WorldCoordinate } from '../coordinate';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history';
-import { dropSharedCollinearVertices, planCollinearDelete } from './shared-vertex-delete';
+import { dropSharedCollinearVertices, findJunctionVertexDelete, planCollinearDelete } from './shared-vertex-delete';
+import { JunctionVertexDeleteError } from './junction-delete-refusal';
 import {
   directDomainParentsIn,
   markDirectDomainEdits,
@@ -68,6 +71,8 @@ import {
   applySharePair,
 } from './vertex-remap-snap';
 import { settleParentsAfterVanish } from './parent-settle';
+import { appendSnapMarks, type SnapMark } from '../snap-mark';
+import { compare as compareTime } from '../time/normalized';
 
 // --- edit slice (U24 FeatureSnapshot → in-place anchor rewrite / deletion) ---
 
@@ -109,7 +114,17 @@ export function applyEditProposal(
   const { snapshot, featureId, anchorTime } = proposal;
 
   if (isAggregateMove(snapshot)) {
-    return applyAggregateMove(root, snapshot.vertices, anchorTime, calendar);
+    // 集約地物の移動も付け替えを通す。使える対応だけに絞り、使えない対応の体は
+    // 旧番号に戻して従来どおり確定する（{@link effectiveMovedRenames}。単一地物の
+    // 移動と同じ守り）。
+    const { renames, movedVertices } = effectiveMovedRenames(
+      root,
+      snapshot,
+      snapshot.vertices,
+      anchorTime,
+      calendar,
+    );
+    return applyAggregateMove(root, movedVertices, renames, anchorTime, calendar);
   }
 
   const found = findHistoryContaining(root, featureId, anchorTime, calendar);
@@ -121,11 +136,28 @@ export function applyEditProposal(
   }
   const { index, history } = found;
 
+  // B368 / 仮決定28: 画面の削除計画が案内するのと同じ判定を、確定時点の記録にも掛ける。
+  // 計画を通らない命令や準備後に記録が替わった形でも、後の年の共有境を壊さない。
+  // 面情報ごと消える削除は境を残さないので対象外。
+  if (snapshot.vertexDelete !== undefined && snapshot.deletedFeatureId === undefined) {
+    const junction = findJunctionVertexDelete(root.histories, featureId, snapshot.vertexDelete.vertexIds, anchorTime, calendar);
+    if (junction !== undefined) throw new JunctionVertexDeleteError(junction.vertexId, junction.at);
+  }
+
   // 吸着で共有に変わるなら、掴んだ頂点の行き先は **吸着先の確定済みの座標** である（B100）。
   // 単一の頂点のドラッグでは提案の座標は離した場所のままなので、そのまま配ると
   // 隣は離した場所へ、掴んだ面は吸着先へ行き、1 つの点が 2 つに割れる（教訓 5.103）。
   const landing = resolveShareLanding(root, snapshot, anchorTime, calendar);
-  const movedVertices: readonly Vertex[] = landing?.movedVertices ?? snapshot.vertices;
+  // 動いた頂点の付け替え（頂点不変化）。使える対応だけに絞り、使えない対応の体は
+  // 旧番号に戻す（{@link effectiveMovedRenames}）。吸着が成立した主頂点は対応に
+  // 入っていない（提案作りが外す）ので、吸着の付け替えが優先する。
+  const { renames: movedRenames, movedVertices } = effectiveMovedRenames(
+    root,
+    snapshot,
+    landing?.movedVertices ?? snapshot.vertices,
+    anchorTime,
+    calendar,
+  );
 
   // 引き継ぎ（A1 / 反証 F1）の材料は **編集前の**系列から採る。T の直前で効いていた
   // 姿が「旧値」で、提案の地物が「新値」である。
@@ -142,7 +174,11 @@ export function applyEditProposal(
   const vertexCarries = limitCarriesAcrossHistories(
     root.histories.map((h) => h.series),
     anchorTime,
-    movedVertexCarries(movedVertices, beforeBodiesOf(beforeStore, movedVertices)),
+    movedVertexCarries(
+      movedVertices,
+      beforeBodiesOf(beforeStore, movedVertices, movedRenames),
+      movedRenames,
+    ),
     calendar,
   );
 
@@ -174,7 +210,12 @@ export function applyEditProposal(
         landing !== undefined
           ? applySharePair(editedFeatures, baseVertices, landing.pair, landing.targetBody)
           : { features: editedFeatures, vertices: baseVertices };
-      return anchorFor(shared.features, shared.vertices, featureId, anchorTime);
+      // 動いた頂点の付け替え（頂点不変化）: この写しで旧番号を引く地物を全部
+      // 新しい番号へ付け替え、引く地物が残らなければ旧番号の体を落とす。
+      // ほかの履歴の写しは下の applyMovedVerticesToHistories、後の錨は
+      // 付け替え方式の引き継ぎ（vertexCarries の repointTo）が同じことをする。
+      const renamed = repointMovedInSnapshot(shared.features, shared.vertices, movedRenames);
+      return anchorFor(renamed.features, renamed.vertices, featureId, anchorTime);
     },
     calendar,
   );
@@ -252,6 +293,7 @@ export function applyEditProposal(
     index,
     anchorTime,
     calendar,
+    movedRenames,
   );
   // …そして **T より後ろ**へも同じ引き継ぎを配る（増分 3 の手直し A1）。上の 1 本は
   // 「T の時点で効いている錨」しか触らないので、隣の国が 1500 年から現れる場合や、
@@ -289,7 +331,7 @@ export function applyEditProposal(
       movedVertices,
       anchorTime,
       calendar,
-      { extendAlongMovedEdges: true },
+      { extendAlongMovedEdges: true, marks: root.snapMarks },
     );
   }
   // 境の途中で一直線に並ぶ頂点は、現在と後の年にその頂点を引く隣の面情報からも消す（問 22）。
@@ -333,9 +375,10 @@ export function applyEditProposal(
       calendar,
     );
   }
-  if (landing === undefined) return withHistories(root, histories);
+  const rootWithMarks = withMovedRenameMarks(root, vertexCarries, anchorTime, calendar, histories);
+  if (landing === undefined) return withHistories(rootWithMarks, histories);
   // 辺に足したばかりの頂点は、ほかの記録が引いていないので書き置きを残さない。
-  return finishSnap(root, histories, landing, tracks, anchorTime, calendar, landing.draggedExisted);
+  return finishSnap(rootWithMarks, histories, landing, tracks, anchorTime, calendar, landing.draggedExisted);
 }
 
 /**
@@ -344,6 +387,122 @@ export function applyEditProposal(
  */
 function isAggregateMove(snapshot: FeatureSnapshot): boolean {
   return snapshot.feature?.kind === FEATURE_KIND.Aggregate && snapshot.vertices.length > 0;
+}
+
+/** 対応表で新しい番号の体を旧番号の体に戻す（付け替えを使わない確定のため）。 */
+function bodiesUnderOldIds(
+  vertices: readonly Vertex[],
+  renames: ReadonlyMap<VertexId, VertexId> | undefined,
+): readonly Vertex[] {
+  if (renames === undefined || renames.size === 0) return vertices;
+  const oldIdOf = new Map<VertexId, VertexId>();
+  for (const [from, to] of renames) oldIdOf.set(to, from);
+  return vertices.map((v) => {
+    const oldId = oldIdOf.get(v.id);
+    return oldId === undefined ? v : createVertex(oldId, v.coordinate);
+  });
+}
+
+/**
+ * 提案の付け替え対応のうち、確定で使えるものだけを残す。使えない対応の体は
+ * 旧番号に戻し、従来どおり同じ番号で動かす（新しい番号の体だけが残って
+ * 地物が引けない形や、既にある別の頂点の体を上書きする形にしない）。
+ *
+ * 使えない対応: 辺への追加・頂点の削除・地物の削除と一緒の提案（移動の
+ * 提案ではない）、自分自身への対応、新しい番号の体が提案に無い、旧番号の
+ * 体も提案にある、対応が連なる・新しい番号が重なる、吸着の組の番号と
+ * 重なる、新しい番号の体が編集年に既に別の点である。新しい番号は採番が
+ * まだ使われていないことを保証する前提で、編集年より古い・新しい年の
+ * 既存の体は、引き継ぎ側の守り（`applyVertexCarryForward`）が見る。
+ */
+function effectiveMovedRenames(
+  root: DomainProject,
+  snapshot: FeatureSnapshot,
+  movedVertices: readonly Vertex[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): { renames: ReadonlyMap<VertexId, VertexId>; movedVertices: readonly Vertex[] } {
+  const proposed = snapshot.movedVertexRenames;
+  if (proposed === undefined || proposed.size === 0) {
+    return { renames: new Map(), movedVertices };
+  }
+  if (
+    snapshot.edgeInsert !== undefined ||
+    snapshot.vertexDelete !== undefined ||
+    snapshot.deletedFeatureId !== undefined
+  ) {
+    return { renames: new Map(), movedVertices: bodiesUnderOldIds(movedVertices, proposed) };
+  }
+  const bodyById = new Map<VertexId, Vertex>(movedVertices.map((v) => [v.id, v]));
+  const newIds = new Set<VertexId>(proposed.values());
+  const shareIds = new Set<VertexId>(
+    snapshot.sharePair === undefined ? [] : [snapshot.sharePair.dragged, snapshot.sharePair.target],
+  );
+  const renames = new Map<VertexId, VertexId>();
+  const usedNewIds = new Set<VertexId>();
+  for (const [from, to] of proposed) {
+    if (from === to || usedNewIds.has(to)) continue;
+    if (proposed.has(to) || newIds.has(from)) continue;
+    if (shareIds.has(from) || shareIds.has(to)) continue;
+    if (!bodyById.has(to) || bodyById.has(from)) continue;
+    renames.set(from, to);
+    usedNewIds.add(to);
+  }
+  // 編集年に新しい番号の体が既に別の点である対応は使わない。
+  if (renames.size > 0) {
+    const bodyOfNewId = new Map<VertexId, Vertex>();
+    for (const to of renames.values()) bodyOfNewId.set(to, bodyById.get(to)!);
+    for (const history of root.histories) {
+      const resolution = resolveAt(history.series, anchorTime, calendar);
+      if (resolution.kind !== 'present') continue;
+      const store = resolution.entry.anchor.snapshot.vertices;
+      const check = (held: Vertex): void => {
+        const body = bodyOfNewId.get(held.id);
+        if (body !== undefined && !samePointAcrossSeam(held.coordinate, body.coordinate)) {
+          for (const [from, to] of renames) if (to === held.id) renames.delete(from);
+        }
+      };
+      if (store.byId.size < renames.size) {
+        for (const held of store.byId.values()) check(held);
+      } else {
+        for (const to of renames.values()) {
+          const held = getVertex(store, to);
+          if (held !== undefined) check(held);
+        }
+      }
+      if (renames.size === 0) break;
+    }
+  }
+  if (renames.size === proposed.size) return { renames, movedVertices };
+  const dropped = new Map<VertexId, VertexId>();
+  for (const [from, to] of proposed) if (!renames.has(from)) dropped.set(from, to);
+  return { renames, movedVertices: bodiesUnderOldIds(movedVertices, dropped) };
+}
+
+/**
+ * 1 つの写しの中で、旧番号を引く地物を全部新しい番号へ付け替え、引く地物が
+ * 残らなければ旧番号の体を落とす。新しい番号の体は呼び出し側が頂点表へ
+ * 入れてある前提（対象の履歴は提案の体、ほかの履歴は配る体）。
+ */
+function repointMovedInSnapshot(
+  features: readonly Feature[],
+  vertices: VertexStore,
+  renames: ReadonlyMap<VertexId, VertexId>,
+): { features: readonly Feature[]; vertices: VertexStore } {
+  if (renames.size === 0) return { features, vertices };
+  const repointed = features.map((f) => repointThroughRemap(f, renames));
+  const cited = new Set<VertexId>();
+  for (const f of repointed) for (const id of referencedVertexIds(f)) cited.add(id);
+  // 落とす旧番号が何千件あっても、頂点表の写しは 1 回だけ作る（1 件ごとに
+  // 写すと、大きな面を丸ごと動かす確定が頂点数の二乗で遅くなる）。
+  let byId: Map<VertexId, Vertex> | undefined;
+  for (const from of renames.keys()) {
+    if (!cited.has(from) && vertices.byId.has(from)) {
+      byId ??= new Map(vertices.byId);
+      byId.delete(from);
+    }
+  }
+  return { features: repointed, vertices: byId === undefined ? vertices : { byId } };
 }
 
 /** {@link applyMovedVerticesToHistories} の、飛ばす系列が無いときの添字。 */
@@ -358,10 +517,18 @@ const NO_HISTORY_INDEX = -1;
  *
  * 後の年の座標の引き継ぎも面の移動と同じ {@link carryVertexForwardIn}。旧値は下位領域ごとに別の系列に
  * あるので、`T` に居る全部の系列から引く（{@link beforeBodiesAcrossHistories}）。
+ *
+ * **動いた頂点の付け替え**（頂点不変化）も面の移動と同じ部品を通す: 編集年の錨で
+ * 旧番号を引く地物は全部（下位領域どうしの共有相手も、別の系列に居る相手も）
+ * {@link applyMovedVerticesToHistories} が新しい番号へ付け替え、後の錨へは
+ * 付け替え方式の引き継ぎ（`vertexCarries` の `repointTo`）が当たる。外の面と
+ * 共有して動かない頂点は計画の動く頂点に入らないので、対応にも入らず番号を保つ。
+ * `renames` は {@link effectiveMovedRenames} で使えるものだけに絞って渡す。
  */
 function applyAggregateMove(
   root: DomainProject,
   movedVertices: readonly Vertex[],
+  renames: ReadonlyMap<VertexId, VertexId>,
   anchorTime: TimePoint,
   calendar: Calendar,
 ): DomainProject {
@@ -370,7 +537,8 @@ function applyAggregateMove(
     anchorTime,
     movedVertexCarries(
       movedVertices,
-      beforeBodiesAcrossHistories(root.histories, movedVertices, anchorTime, calendar),
+      beforeBodiesAcrossHistories(root.histories, movedVertices, anchorTime, calendar, renames),
+      renames,
     ),
     calendar,
   );
@@ -380,16 +548,198 @@ function applyAggregateMove(
     NO_HISTORY_INDEX,
     anchorTime,
     calendar,
+    renames,
   ).map((h) => carryVertexForwardIn(h, anchorTime, carries, calendar));
-  return withHistories(root, histories);
+  return withHistories(withMovedRenameMarks(root, carries, anchorTime, calendar, histories), histories);
 }
 
-/** `T` に効いている全部の系列から、動かす前の体を引く（同じ id の体はどの系列でも同じ）。 */
+/**
+ * 動かした頂点を新しい番号へ付け替えた確定の書き置きを残した根を返す（`domain/snap-mark.ts`）。
+ * 付け替えごとに、確定の年に旧番号から新しい番号へ（同じ角の呼び名の変更なので `trackedBefore: null`）。
+ * 引き継ぎが本当に動く記録で止まる年（`until`）には新しい番号から旧番号へ、再開する年（`resumeAt`）には
+ * 旧番号から新しい番号へも残す。その年から先は記録の呼び名がそう戻る・進むので、前の年でこの角へ
+ * 吸着・追加・結合した面の後追い（`vertexTracksAfter`）が同じ呼び名と座標を読む。
+ * 残さないと、後の年に動かした角へ前の年でつないだ面が取り残され、操作の順で記録が変わる。
+ * 付け替えが何千件もある集約地物の移動でも遅くならないよう、まとめて足す口（`appendSnapMarks`）を使う。
+ * 付け替えの無い確定では根をそのまま返す。純粋。
+ */
+function withMovedRenameMarks(
+  root: DomainProject,
+  carries: readonly MovedVertexCarry[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+  historiesAfter: readonly FeatureHistory[],
+): DomainProject {
+  const marks: SnapMark[] = [];
+  // 確定の年より新しい書き置きが旧番号を指しているなら、新しい番号へ揃える
+  // （先読み審査・止める指摘1）。新しい年を先に動かしてから古い年を動かすと、
+  // 書き置きが [1000 旧→新1] [3000 旧→新2] になって鎖が切れ、間の年で新1へ
+  // つないだ面が 3000 年の動きに付いて行かない。揃えると [3000 新1→新2] になる。
+  // 引き継ぎが止まる年（until）から再開する年（resumeAt）までの区間は呼び名が
+  // 旧番号へ戻っているので、その区間の書き置きは揃えない。再開が無ければ
+  // 止まる年から先は全部その区間として扱う。
+  // 揃えは、旧番号→付け替えの表を先に作って書き置きの列を 1 回だけ回す。付け替え
+  // 1 件ごとに列を全部回すと、大きな面を 2 回目以降に動かす確定が付け替え件数×
+  // 書き置き件数で遅くなる。旧番号が重なる・付け替え先が別の旧番号と重なる形
+  // （新しい番号の採番では起きない）では、1 件ずつ順に当てる従来の回し方に落とす
+  // （先の付け替えで生まれた番号へ次の付け替えが当たる順序を保つため）。
+  interface Rename {
+    readonly to: VertexId;
+    readonly until: TimePoint | undefined;
+    readonly resumeAt: TimePoint | undefined;
+  }
+  const renameByOldId = new Map<VertexId, Rename>();
+  let sequential = false;
+  for (const carry of carries) {
+    if (carry.repointTo === undefined) continue;
+    const rename = carry.repointTo.id;
+    if (renameByOldId.has(carry.id)) sequential = true;
+    renameByOldId.set(carry.id, { to: rename, until: carry.until, resumeAt: carry.resumeAt });
+    marks.push({ at: anchorTime, from: carry.id, to: rename, trackedBefore: null });
+    if (carry.until !== undefined) {
+      marks.push({ at: carry.until, from: rename, to: carry.id, trackedBefore: null });
+    }
+    if (carry.resumeAt !== undefined) {
+      marks.push({ at: carry.resumeAt, from: carry.id, to: rename, trackedBefore: null });
+    }
+  }
+  if (marks.length === 0) return root;
+  if (!sequential) {
+    for (const rename of renameByOldId.values()) {
+      if (renameByOldId.has(rename.to)) {
+        sequential = true;
+        break;
+      }
+    }
+  }
+  // 止まる年から再開する年までの区間（呼び名が旧番号へ戻っている区間）では揃えない。
+  const inRevertedSpan = (rename: Rename, at: TimePoint): boolean =>
+    rename.until !== undefined &&
+    compareTime(at, rename.until, calendar) >= 0 &&
+    (rename.resumeAt === undefined || compareTime(at, rename.resumeAt, calendar) < 0);
+  let existing: readonly SnapMark[] = root.snapMarks ?? [];
+  if (existing.length > 0 && sequential) {
+    for (const carry of carries) {
+      if (carry.repointTo === undefined) continue;
+      const rename: Rename = { to: carry.repointTo.id, until: carry.until, resumeAt: carry.resumeAt };
+      existing = existing.map((mark) => {
+        if (compareTime(mark.at, anchorTime, calendar) <= 0) return mark;
+        if (mark.from !== carry.id && mark.to !== carry.id) return mark;
+        if (inRevertedSpan(rename, mark.at)) return mark;
+        return {
+          ...mark,
+          from: mark.from === carry.id ? rename.to : mark.from,
+          to: mark.to === carry.id ? rename.to : mark.to,
+        };
+      });
+    }
+  } else if (existing.length > 0) {
+    const alignedId = (id: VertexId, at: TimePoint): VertexId => {
+      const rename = renameByOldId.get(id);
+      return rename === undefined || inRevertedSpan(rename, at) ? id : rename.to;
+    };
+    existing = existing.map((mark) => {
+      if (compareTime(mark.at, anchorTime, calendar) <= 0) return mark;
+      const from = alignedId(mark.from, mark.at);
+      const to = alignedId(mark.to, mark.at);
+      return from === mark.from && to === mark.to ? mark : { ...mark, from, to };
+    });
+  }
+  return { ...root, snapMarks: foldSameYearRenameChains(appendSnapMarks(existing, marks, calendar), historiesAfter, calendar) };
+}
+
+/**
+ * 同じ年の呼び名の変更 a→b→c で、b をどの錨の地物も引いていなければ a→c に畳む
+ * （先読み審査・止める指摘5）。畳まないと、同じ年に何度も動かすたびに書き置きが
+ * 頂点数ぶん増え続け、保存ファイルが膨らむ。b を指すほかの書き置き（止まる年・
+ * 再開する年の分を含む）は、その年から先の分を a へ揃える。a と c が同じなら
+ * 両方とも落とす。畳める鎖が無くなれば渡された列をそのまま返す。純粋。
+ */
+function foldSameYearRenameChains(
+  marks: readonly SnapMark[],
+  historiesAfter: readonly FeatureHistory[],
+  calendar: Calendar,
+): readonly SnapMark[] {
+  // 同じ確定の何千件もが同じ年を参照する。年の文字列を頂点ごと・辿るたびに
+  // 作らず、年ごとの索引に番号だけを入れる。年の同一性は従来のJSON表現のまま。
+  type YearMarks = { readonly from: Map<VertexId, SnapMark>; readonly to: Map<VertexId, SnapMark> };
+  const byYear = new Map<string, YearMarks>();
+  const byPoint = new Map<TimePoint, YearMarks>();
+  const yearOf = (at: TimePoint): YearMarks => {
+    const held = byPoint.get(at);
+    if (held !== undefined) return held;
+    const key = JSON.stringify(at);
+    let group = byYear.get(key);
+    if (group === undefined) {
+      group = { from: new Map(), to: new Map() };
+      byYear.set(key, group);
+    }
+    byPoint.set(at, group);
+    return group;
+  };
+  for (const mark of marks) {
+    if (mark.trackedBefore !== null) continue;
+    const group = yearOf(mark.at);
+    group.from.set(mark.from, mark);
+    group.to.set(mark.to, mark);
+  }
+  const candidates = new Set<VertexId>();
+  for (const mark of marks) {
+    if (mark.trackedBefore === null && yearOf(mark.at).from.has(mark.to)) candidates.add(mark.to);
+  }
+  if (candidates.size === 0) return marks;
+  const cited = new Set<VertexId>();
+  for (const history of historiesAfter) {
+    for (const entry of history.series.entries) {
+      for (const feature of entry.anchor.snapshot.features) {
+        for (const id of referencedVertexIds(feature)) {
+          if (candidates.has(id)) cited.add(id);
+        }
+      }
+    }
+  }
+  // 畳める中間の番号 → 鎖の始まりの番号と、鎖の年。
+  const middles = new Map<VertexId, { readonly origin: VertexId; readonly at: TimePoint }>();
+  for (const mark of marks) {
+    if (mark.trackedBefore !== null || cited.has(mark.to)) continue;
+    const group = yearOf(mark.at);
+    if (!group.from.has(mark.to)) continue;
+    let origin = mark.from;
+    let cursor: SnapMark = mark;
+    for (;;) {
+      const prev = group.to.get(cursor.from);
+      if (prev === undefined || cited.has(cursor.from)) break;
+      origin = prev.from;
+      cursor = prev;
+    }
+    middles.set(mark.to, { origin, at: mark.at });
+  }
+  if (middles.size === 0) return marks;
+  const out: SnapMark[] = [];
+  for (const mark of marks) {
+    if (mark.trackedBefore === null && middles.has(mark.to)) continue;
+    const fromMiddle = middles.get(mark.from);
+    const toMiddle = middles.get(mark.to);
+    const from =
+      fromMiddle !== undefined && (mark.at === fromMiddle.at || compareTime(mark.at, fromMiddle.at, calendar) >= 0) ? fromMiddle.origin : mark.from;
+    const to = toMiddle !== undefined && (mark.at === toMiddle.at || compareTime(mark.at, toMiddle.at, calendar) >= 0) ? toMiddle.origin : mark.to;
+    if (mark.trackedBefore === null && from === to) continue;
+    out.push(from === mark.from && to === mark.to ? mark : { ...mark, from, to });
+  }
+  return out;
+}
+
+/**
+ * `T` に効いている全部の系列から、動かす前の体を引く（同じ id の体はどの系列でも同じ）。
+ * 付け替え方式では新しい番号の体を旧番号で引き、旧番号を鍵にする
+ * （{@link beforeBodiesOf}）。
+ */
 function beforeBodiesAcrossHistories(
   histories: readonly FeatureHistory[],
   movedVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
+  renames?: ReadonlyMap<VertexId, VertexId>,
 ): ReadonlyMap<VertexId, WorldCoordinate> {
   const out = new Map<VertexId, WorldCoordinate>();
   for (const history of histories) {
@@ -398,6 +748,7 @@ function beforeBodiesAcrossHistories(
     for (const [id, coordinate] of beforeBodiesOf(
       resolution.entry.anchor.snapshot.vertices,
       movedVertices,
+      renames,
     )) {
       out.set(id, coordinate);
     }
@@ -416,16 +767,23 @@ function carryVertexForwardIn(
   return series === history.series ? history : { featureId: history.featureId, series };
 }
 
-/** 移動前の体を、いま効いている頂点表から引く（引けない id は入れない）。 */
+/**
+ * 移動前の体を、いま効いている頂点表から引く（引けない id は入れない）。
+ * 付け替え方式では新しい番号の体を旧番号で引き、旧番号を鍵にする。
+ */
 function beforeBodiesOf(
   store: VertexStore | null,
   movedVertices: readonly Vertex[],
+  renames?: ReadonlyMap<VertexId, VertexId>,
 ): ReadonlyMap<VertexId, WorldCoordinate> {
+  const oldIdOf = new Map<VertexId, VertexId>();
+  if (renames !== undefined) for (const [from, to] of renames) oldIdOf.set(to, from);
   const out = new Map<VertexId, WorldCoordinate>();
   if (store === null) return out;
   for (const v of movedVertices) {
-    const held = getVertex(store, v.id);
-    if (held !== undefined) out.set(v.id, held.coordinate);
+    const id = oldIdOf.get(v.id) ?? v.id;
+    const held = getVertex(store, id);
+    if (held !== undefined) out.set(id, held.coordinate);
   }
   return out;
 }
@@ -447,17 +805,29 @@ export function reportVertexCarryForward(
   const found = findHistoryContaining(root, featureId, anchorTime, calendar);
   if (found === undefined) return NO_VERTEX_CARRY_FORWARD;
   const effectiveBefore = resolveAt(found.history.series, anchorTime, calendar);
+  // 判定は確定と同じ 1 本: 使える付け替え対応だけを材料にする（集約地物の
+  // 移動も同じ。旧値は下位領域ごとに別の系列にあるので全部の系列から引く）。
+  const aggregate = isAggregateMove(snapshot);
+  const { renames, movedVertices } = effectiveMovedRenames(
+    root,
+    snapshot,
+    snapshot.vertices,
+    anchorTime,
+    calendar,
+  );
   const carries = limitCarriesAcrossHistories(
     root.histories.map((h) => h.series),
     anchorTime,
     movedVertexCarries(
-      snapshot.vertices,
-      isAggregateMove(snapshot)
-        ? beforeBodiesAcrossHistories(root.histories, snapshot.vertices, anchorTime, calendar)
+      movedVertices,
+      aggregate
+        ? beforeBodiesAcrossHistories(root.histories, movedVertices, anchorTime, calendar, renames)
         : beforeBodiesOf(
             effectiveBefore.kind === 'present' ? effectiveBefore.entry.anchor.snapshot.vertices : null,
-            snapshot.vertices,
+            movedVertices,
+            renames,
           ),
+      renames,
     ),
     calendar,
   );
@@ -515,9 +885,15 @@ function applyMovedVerticesToHistories(
   skipIndex: number,
   anchorTime: TimePoint,
   calendar: Calendar,
+  renames: ReadonlyMap<VertexId, VertexId> = new Map(),
 ): FeatureHistory[] {
   if (movedVertices.length === 0) return [...histories];
+  // 付け替え方式では地物は旧番号を引いているので、引いているかの判定は
+  // 旧番号でも見る。新しい番号の体は、旧番号を引く写しにだけ配る。
+  const oldIdOf = new Map<VertexId, VertexId>();
+  for (const [from, to] of renames) oldIdOf.set(to, from);
   const movedIds = new Set<VertexId>(movedVertices.map((v) => v.id));
+  for (const from of renames.keys()) movedIds.add(from);
   return histories.map((history, i) => {
     if (i === skipIndex) return history;
     const resolution = resolveAt(history.series, anchorTime, calendar);
@@ -538,9 +914,13 @@ function applyMovedVerticesToHistories(
       }
     }
     if (!citesMoved) return history;
-    const applicable = movedVertices.filter(
-      (v) => cited.has(v.id) || getVertex(base.vertices, v.id) !== undefined,
-    );
+    const applicable = movedVertices.filter((v) => {
+      const oldId = oldIdOf.get(v.id);
+      // 新しい番号の体は、旧番号を引く写しにだけ配る（持っているだけの写しへ
+      // 配ると、引いていない体が残る）。従来方式の体は今までどおり。
+      if (oldId !== undefined) return cited.has(oldId);
+      return cited.has(v.id) || getVertex(base.vertices, v.id) !== undefined;
+    });
 
     const updatedSeries = applyPastEdit(
       history.series,
@@ -550,7 +930,8 @@ function applyMovedVerticesToHistories(
         // Overlay the moved bodies last so they win the merge for shared ids; every
         // other vertex body rides along unchanged.
         const store = createVertexStore([...effBase.vertices.byId.values(), ...applicable]);
-        return anchorFor(effBase.features, store, history.featureId, anchorTime);
+        const renamed = repointMovedInSnapshot(effBase.features, store, renames);
+        return anchorFor(renamed.features, renamed.vertices, history.featureId, anchorTime);
       },
       calendar,
     );

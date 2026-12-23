@@ -2,7 +2,7 @@
 // **既定の修復**（各行の先頭）で直しても、記録が全部の年から消えないことを固定する。
 //
 //   - 集約地物の開始年を前へ動かした形（B74）: 増えた期間は編集のときに末端地物になるので、開き直しても修復を
-//     聞かれない。後ろへ動かしてから戻す形は、戻す期間に州が最上位で居るので、編集のときに断る（B74 の質問 b）。
+//     聞かれない。後ろへ動かしてから戻す形は、州の記録が連邦を指したままなので、そのまま戻る（B191 段階 4）。
 //   - 古いファイルの「子の居ない年がある集約地物」「その年に居ない親を指す子」: その年に存在しない（最上位と読む）
 //     だけなので、修復を聞かれない（問 2 の段 Q2-3・B191）。記録は触らない。
 //   - 一度も子を持たない集約地物は「そのまま残す」が既定で、記録は消えない（板の並びは repair-flow-no-effect.test.ts）。
@@ -26,9 +26,11 @@ import {
 } from '../../domain/persistence/index';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
+import { featuresAt } from '../live-lookup';
 import { buildChangeStartIntent } from '../property/index';
 
 import { REPAIR_OUTCOME, applyChosenRepairs, buildRepairRows } from './repair-flow';
@@ -73,12 +75,20 @@ function reopenWithDefaults(p: DomainProject): { outcome: string; project: Domai
   };
 }
 
+/**
+ * その年の**実効の**上位領域（B191）。記録の所属が指したままでも、上位領域がその年に
+ * 存在しなければ最上位（null）と読む。地物そのものの記録がその年に無ければ undefined。
+ * 存続期間の編集は所属を外す錨を書かない（段階 4）ので、生の parentId では読まない。
+ */
 function parentAt(p: DomainProject, id: string, year: number): string | null | undefined {
   for (const h of p.histories) {
     const r = resolveAt(h.series, y(year), CAL);
     if (r.kind !== 'present') continue;
     const f = r.entry.anchor.snapshot.features.find((x) => x.id === fid(id));
-    if (f !== undefined) return f.parentId === undefined ? null : String(f.parentId);
+    if (f !== undefined) {
+      const parent = effectiveParentId(f, new Set(featuresAt(p, y(year)).map((x) => x.id)));
+      return parent === undefined ? null : String(parent);
+    }
   }
   return undefined;
 }
@@ -107,19 +117,27 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
     expect(parentAt(p, 'b', 1300)).toBe('F');
   });
 
-  it('(c) 後ろへ動かした形は開き直しても修復を聞かれない。そこから戻すと、戻す期間に州が最上位で居るので断る（B74 の質問 b）', () => {
+  it('(c) 後ろへ動かした形は開き直しても修復を聞かれない。そこから戻すと、州は記録のまま連邦の下へ戻る（B191 段階 4）', () => {
     const later = changeStart(federation(), 'F', 1300);
     expect(reopenWithDefaults(later).outcome).toBe('clean');
     expect(parentAt(later, 'a', 1250)).toBeNull();
     const own = later.histories.find((h) => h.featureId === fid('F'))!;
+    // 後ろへ動かす編集は所属を外す錨を書かない（B191 段階 4）ので、州の記録は F を
+    // 指したまま。開始年を戻せばその期間も F の下に戻るだけで、末端地物にする区間に
+    // 子が最上位で残る形（B74 の質問 b の断り）にはならない。
     const back = createAnchorIntervalCommandForRoot(
       later,
       buildChangeStartIntent(fid('F') as FeatureId, own.series.entries[0]!.anchor.id, y(1200)),
     );
-    expect(back.ok ? 'ok' : back.reason.code).toBe('leafPeriodChildrenPresent');
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    const restored = back.command.execute(later).state;
+    expect(parentAt(restored, 'a', 1250)).toBe('F');
+    expect(parentAt(restored, 'b', 1250)).toBe('F');
+    expect(reopenWithDefaults(restored).outcome).toBe('clean');
   });
 
-  it('(b) 子の開始年を親より前へ動かしても、親が居ない区間だけ親が外れ、開き直しで修復を聞かれない', () => {
+  it('(b) 子の開始年を親より前へ動かしても、親が存在しない区間だけ実効で最上位と読み（記録は指したまま）、開き直しで修復を聞かれない', () => {
     const edited = changeStart(federation(), 'a', 1100);
     expect(parentAt(edited, 'a', 1150)).toBeNull();
     expect(parentAt(edited, 'a', 1300)).toBe('F');

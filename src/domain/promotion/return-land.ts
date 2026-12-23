@@ -1,6 +1,6 @@
 // 下位領域が、編集で**前の側の年**に上位領域の下から居なくなったら、その年の土地を上位領域へ返す（問 2 の段 Q2-12b）。
 //
-// **決まり**（実装計画 `docs/ui-redesign/案/実装計画-2026-12-11-問2.md` §7.3 の段 Q2-12b。原則 3「最初からそう描いたのと
+// **決まり**（問 2 の段 Q2-12b。原則 3「最初からそう描いたのと
 // 同じ結果」から導いた進め役の決めごと）:
 //   - 下位領域 X が上位領域 P の下に居た年のうち、編集の後に P の下に居なくなった年で、X が編集の後に初めて P の下に
 //     居る年より前の年（前の側）だけを見る。開始年を後ろへ動かすのは「その年には州を描かなかった」と書き直すことで、
@@ -14,6 +14,7 @@
 //     その年もほかの地物として残る所（X は居て所属だけが変わった・X の下位領域が最上位として残る。仮決定 19）は、
 //     空いていないので返さない。P が前の年に 1 枚の面の記録を持たない（最初から集約地物）なら、返さない。
 //   - その年に P の下位領域が直轄領だけになるなら、P をその年から 1 枚の面に戻し、直轄領のその年の記録を落とす。
+//     州が全域を覆っていて直轄領が無く、ほかの州も残らない年も、基準の 1 枚の面へ戻す（B380。戻さないと国が消える）。
 //     1 枚の面の形は、直轄領の形と返した土地を合わせたもの。直轄領が年によって形を変えていれば、P の歴史の錨として
 //     写す。合わせた形が基準の 1 枚の面と同じ土地なら、その記録の形（頂点・輪の id ごと）を使う。ただし境の頂点は、
 //     その年に残る直轄領と隣が引くものに合わせる（足された頂点を入れ、別の位置へ動いた id を使わない。
@@ -34,7 +35,8 @@
 // （計画 §7.5）が、同じ 1 本を呼ぶ見込み。純粋。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, normalizeSeries, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { effectiveEnd, normalizeSeries, withUniqueAnchorId, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { deriveAnchorId } from '../anchor-id';
 import type { WorldCoordinate } from '../coordinate';
 import { recordInSeriesAt } from '../editing/containing-history';
 import {
@@ -68,6 +70,7 @@ import {
   type TimeInterval,
 } from '../affiliation/interval-edit';
 import { buildDirectDomainShape } from './direct-domain';
+import { shareDirectDomainCrossings } from './direct-domain-crossings';
 import { deterministicMint } from './materialize-over-time';
 import { mergeAcrossSeam, sameLandAcrossSeam, shapeKeepsArea, subtractAcrossSeam, uniteAcrossSeam } from './subtract-across-seam';
 import {
@@ -204,14 +207,14 @@ function latestLeafBefore(
   parentId: FeatureId,
   t: TimePoint,
   calendar: Calendar,
-): RecordedShape | undefined {
+): (RecordedShape & { readonly feature: LeafFeature }) | undefined {
   const entries = index.get(parentId)?.series.entries ?? [];
   for (let i = entries.length - 1; i >= 0; i -= 1) {
     const e = entries[i]!;
     if (compare(e.start, t, calendar) >= 0) continue;
     const self = e.anchor.snapshot.features.find((f) => f.id === parentId);
     if (self?.kind !== FEATURE_KIND.Leaf) continue;
-    return { shape: self.shape, store: e.anchor.snapshot.vertices };
+    return { shape: self.shape, store: e.anchor.snapshot.vertices, feature: self };
   }
   return undefined;
 }
@@ -221,7 +224,13 @@ type SpanPlan =
   | {
       readonly kind: 'leaf';
       readonly span: TimeInterval;
-      readonly directDomainId: FeatureId;
+      /** 落とす直轄領。州が全域を覆っていて直轄領が無い年は無い（B380）。 */
+      readonly directDomainId?: FeatureId;
+      /**
+       * その年に上位領域の記録が無い（空になった集約地物の錨が先に切られた）とき、
+       * 差し込む 1 枚の面の記録そのもの（B380）。記録がある年は無い。
+       */
+      readonly insertFeature?: LeafFeature;
       readonly shape: Shape;
       readonly vertices: readonly Vertex[];
     }
@@ -330,6 +339,16 @@ function soleDirectDomainAt(
   return piece === undefined ? undefined : { id, ...piece };
 }
 
+/** `t` の年に `parentId` を上位領域として指す記録が 1 つでもあるか（直轄領も含む）。 */
+function childrenPointingAt(index: HistoryIndex, parentId: FeatureId, t: TimePoint, calendar: Calendar): boolean {
+  for (const id of index.keys()) {
+    if (id === parentId) continue;
+    const r = recordAt(index, id, t, calendar);
+    if (r !== undefined && r.feature.parentId === parentId) return true;
+  }
+  return false;
+}
+
 /** 上位領域 `parentId` の 1 つの片で書く記録を決める（書かないなら undefined）。 */
 function planSpan(
   parentId: FeatureId,
@@ -343,21 +362,55 @@ function planSpan(
 ): SpanPlan | undefined {
   const t = span.start;
   const now = kidsAt(after, parentId, t, calendar);
-  if (now === undefined) return undefined;
   // 編集の前から直轄領だけを持つ集約地物だった年には触らない。
   if (kidsAt(before, parentId, t, calendar)?.others.length === 0) return undefined;
-  const { others } = now;
-  const directDomain = soleDirectDomainAt(after, now.directDomains, t, calendar);
-  if (directDomain === undefined) return undefined;
-  const { id: directDomainId, land: ddLand } = directDomain;
-
-  // 空いた土地（この年に P の下から居なくなった下位領域の分）と、基準の 1 枚の面。
+  const others = now?.others ?? [];
+  // 空いた土地（この年に P の下から居なくなった下位領域の分）。
   const freed: LandPiece[] = [];
   const seen = new Set<FeatureId>();
   for (const loss of losses) {
     if (!loss.intervals.some((iv) => isWithin(t, iv.start, iv.end, calendar))) continue;
     landUnder(loss.childId, t, before, calendar, seen, freed, after);
   }
+  const directDomain = soleDirectDomainAt(after, now?.directDomains ?? [], t, calendar);
+  if (directDomain === undefined) {
+    // 州が国の全域を覆っていて直轄領が無い年（B380）: ほかの州も残らなければ、
+    // 国を基準の 1 枚の面（この年の頂点に合わせたもの）へ戻す。戻さないと、
+    // その年は国も州も存在しない記録になる。空になった集約地物の錨は先に
+    // 切られていることがある（`endEmptiedTails`）ので、その年は記録そのものを
+    // 差し込む。基準の面が無い年と、直轄領が 2 つある年（B379 の判断待ち）は
+    // 今のまま触らない。その年に上位領域を指す下位領域が残る年も触らない
+    // （作り替え Q2-12a の側の仕事）。
+    if ((now?.directDomains.length ?? 0) !== 0 || others.length !== 0) return undefined;
+    if (now === undefined && childrenPointingAt(after, parentId, t, calendar)) return undefined;
+    const lossStart = lossStartOf(losses, t, calendar);
+    const recorded = lossStart === undefined ? undefined : latestLeafBefore(after, parentId, lossStart, calendar);
+    if (recorded === undefined) return undefined;
+    const year: YearRecords = {
+      directDomain: citedVertices([]),
+      neighbours: citedVertices(recordedShapesAt(neighbourIds, parentId, t, after, calendar)),
+      leaving: citedVertices(freed),
+    };
+    const base = fitShapeToYear(recorded, year, minted.at);
+    if (resolveLeafShape(base.shape, base.store) === undefined) return undefined;
+    if (now !== undefined) return { kind: 'leaf', span, shape: base.shape, vertices: verticesOfShape(base) };
+    // 名前・色などは編集の前のその年の記録（集約地物）から引き継ぐ。
+    const beforeSelf = recordAt(before, parentId, t, calendar)?.feature ?? recorded.feature;
+    return {
+      kind: 'leaf',
+      span,
+      shape: base.shape,
+      vertices: verticesOfShape(base),
+      insertFeature: createLeafFeature(
+        parentId,
+        beforeSelf.attributes,
+        beforeSelf.color,
+        base.shape,
+        commonOptionalOf(beforeSelf),
+      ),
+    };
+  }
+  const { id: directDomainId, land: ddLand } = directDomain;
   const year: YearRecords = {
     directDomain: citedVertices([directDomain]),
     neighbours: citedVertices(recordedShapesAt(neighbourIds, directDomainId, t, after, calendar)),
@@ -380,8 +433,8 @@ function planSpan(
   }
   // 空いた土地のうち、その年に残るほかの下位領域（とその下の面）が占める所は返さない（州どうしが重なっていた記録で、
   // 返した土地が残る州と重なっていた。前の版との比べの 1 手）。
+  const occupied: LandPiece[] = [];
   if (!isMultiPolygonEmpty(freedLand) && others.length > 0) {
-    const occupied: LandPiece[] = [];
     const seenOthers = new Set<FeatureId>();
     for (const o of others) landUnder(o, t, after, calendar, seenOthers, occupied);
     for (const piece of occupied) {
@@ -424,7 +477,13 @@ function planSpan(
   }
   // 使い回す頂点: 基準の 1 枚の面の頂点を先に置く（国の元の角が州の頂点の id にならず、隣との共有を保つ）。基準の外周との
   // 交点（州がはみ出していた所の境）は、新しく採番する（B193 の交点と同じ）。
-  const reuse = [...baseVertices, ...ddVertices, ...[...year.leaving.byId.values()].filter((v) => !citedElsewhere(year.neighbours, v))];
+  const reuse = [
+    ...baseVertices,
+    ...ddVertices,
+    ...[...year.leaving.byId.values()].filter((v) => !citedElsewhere(year.neighbours, v)),
+    // 返す土地から残る州を引いた結果、その角が現れることがある。採番より先にその体を使う。
+    ...occupied.flatMap(verticesOfShape).filter((v) => !citedElsewhere(year.neighbours, v)),
+  ];
   const built = minted.build(land, reuse);
   if (built === undefined || area === undefined || !shapeKeepsArea(built.shape, built.vertices, area)) return undefined;
   const shared = shareNeighbourVertices(
@@ -493,19 +552,23 @@ function addCitedIds(index: HistoryIndex, id: FeatureId, span: TimeInterval, cal
 
 /** 1 つの上位領域に書く形で、新しく採番した頂点。同じ位置には同じ頂点を使う（年ごとに別の id を振らない）。 */
 interface MintedVertices {
+  readonly ids: ReadonlySet<VertexId>;
   readonly at: (place: WorldCoordinate) => Vertex;
   readonly build: (land: GeoMultiPolygon, reuse: readonly Vertex[]) => ReturnType<typeof buildDirectDomainShape>;
 }
 
 function mintedVertices(mint: (prefix: string) => string): MintedVertices {
   const byPlace = new Map<string, Vertex>();
+  const ids = new Set<VertexId>();
   return {
+    ids,
     at: (place) => {
       const key = vertexCoordKey(place);
       const known = byPlace.get(key);
       if (known !== undefined) return known;
       const fresh = createVertex(asVertexId(mint('v')), place);
       byPlace.set(key, fresh);
+      ids.add(fresh.id);
       return fresh;
     },
     build: (land, reuse) => {
@@ -516,7 +579,11 @@ function mintedVertices(mint: (prefix: string) => string): MintedVertices {
         { nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) },
         known,
       );
-      for (const v of built?.vertices ?? []) if (!knownIds.has(v.id)) byPlace.set(vertexCoordKey(v.coordinate), v);
+      for (const v of built?.vertices ?? []) {
+        if (knownIds.has(v.id)) continue;
+        byPlace.set(vertexCoordKey(v.coordinate), v);
+        ids.add(v.id);
+      }
       return built;
     },
   };
@@ -583,6 +650,27 @@ function applyPlans(
               ? createLeafFeature(self.id, self.attributes, self.color, plan.shape, commonOptionalOf(self))
               : undefined,
         );
+        // その年に記録が無かった片（B380）は、1 枚の面の錨を差し込む。
+        for (const plan of leafPlans) {
+          if (plan.insertFeature === undefined) continue;
+          const covered = series.entries.some(
+            (entry, i) =>
+              isWithin(plan.span.start, entry.start, effectiveEnd(series.entries, i, calendar), calendar) &&
+              entry.anchor.snapshot.features.some((f) => f.id === parentId),
+          );
+          if (covered) continue;
+          const anchor = withUniqueAnchorId(
+            series.entries,
+            createAnchor(
+              deriveAnchorId(parentId, plan.span.start),
+              createAnchorSnapshot([plan.insertFeature], pruneVertexStore(createVertexStore(plan.vertices), [plan.insertFeature])),
+            ),
+          );
+          series = normalizeSeries(
+            [...series.entries, { anchor, start: plan.span.start, end: plan.span.end }],
+            calendar,
+          );
+        }
       }
     } else {
       const widens = ddPlans.flatMap((p) => (p.kind === 'widen' ? [p] : []));
@@ -605,7 +693,14 @@ function applyPlans(
     if (series.entries.length > 0) out.push(series === h.series ? h : { featureId: h.featureId, series });
   }
   // 直轄領の記録を落とした片では、上位領域の下位領域の一覧からも外す。
-  return plans.some((p) => p.kind === 'drop') ? syncAggregateChildIds(out, [parentId], calendar) : out;
+  // 1 枚の面の記録を差し込んだ片では、差し込んだ地物の上位領域の一覧へも入れる
+  // （差し込む前はその地物の記録が無く、一覧にも入っていなかった）。
+  const syncTargets = new Set<FeatureId>();
+  if (plans.some((p) => p.kind === 'drop')) syncTargets.add(parentId);
+  for (const p of plans) {
+    if (p.kind === 'leaf' && p.insertFeature?.parentId !== undefined) syncTargets.add(p.insertFeature.parentId);
+  }
+  return syncTargets.size > 0 ? syncAggregateChildIds(out, syncTargets, calendar) : out;
 }
 
 /**
@@ -679,6 +774,7 @@ function rewriteFrontSpans(
     return minted(prefix);
   };
   let histories = after;
+  const crossings: { owner: FeatureId; ids: ReadonlySet<VertexId> }[] = [];
   for (const [parentId, changes] of fronts) {
     const parent = afterIndex.get(parentId);
     if (parent === undefined) continue;
@@ -716,7 +812,18 @@ function rewriteFrontSpans(
     }
     if (plans.length > 0) {
       histories = applyPlans(histories, parentId, plans, calendar);
+      // 書いた形が引く、新しく採番した交点だけを、残る面の辺の途中にも入れる（技術方針 §6.24）。
+      // もとから片側だけが引いていた頂点は対象にしない。
+      const owners = new Set(plans.flatMap((plan) =>
+        plan.kind === 'leaf' ? [parentId] : plan.kind === 'widen' ? [plan.directDomainId] : []));
+      if (mintedHere.ids.size > 0) {
+        for (const owner of owners) crossings.push({ owner, ids: mintedHere.ids });
+      }
     }
+  }
+  // ほかの国の形も全部書いてから入れる。後の plan が細分を上書きしないようにする。
+  for (const { owner, ids } of crossings) {
+    histories = shareDirectDomainCrossings({ histories }, owner, ids, calendar).histories;
   }
   return histories;
 }

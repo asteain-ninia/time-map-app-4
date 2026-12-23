@@ -9,6 +9,7 @@
 import { COMMAND_ID, type CommandId } from './commands';
 import { MENU_TITLES, MENU_ITEM_LABELS } from './strings';
 import type { Shortcut } from './shortcuts';
+import { TOOL_KEY_COMMANDS } from './tools';
 
 /** Top-level menu keys (in display order). */
 export const MENU_KEY = {
@@ -166,11 +167,11 @@ export const STANDARD_MENUS: readonly MenuDef[] = [
     key: MENU_KEY.Tools,
     title: MENU_TITLES.tools,
     items: [
-      // 増分 3 の中身 9: 面を描く道具を鍵盤から構える（設計書 §I.2）。
-      // **`F` は「選んでいるものに視点を合わせる」なので `Shift+F`**。
-      // メニューと keymap の両方へ届くよう、ここ 1 か所で宣言する（結合点 #10:
-      // 「メニューには載っているのに実体が登録されていない」を作らない）。
-      item(COMMAND_ID.ToolsAddFace, { key: 'f', shift: true }),
+      // 道具を鍵盤から構える打鍵（設計書 §I.2）。面の `Shift+F`（増分 3）と
+      // 単一キー V・N・L・P・R・K・D・H・J（B65）。対応表は `tools.ts` の
+      // `TOOL_KEY_COMMANDS` が 1 か所で持ち、メニューと keymap の両方へ届く
+      // （結合点 #10:「メニューには載っているのに実体が登録されていない」を作らない）。
+      ...TOOL_KEY_COMMANDS.map((c) => item(c.commandId, c.shortcut)),
       // 増分 8C: 「測る」を `U` で持つ／終える（設計書 §I.2。V15 の 1 手目）。
       item(COMMAND_ID.ToolsSurvey, { key: 'u' }),
       item(COMMAND_ID.ToolsSettings),

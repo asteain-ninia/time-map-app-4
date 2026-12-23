@@ -61,7 +61,7 @@ export interface ReleasedVertices {
  * 直轄領 `directDomainId` の組み立てで新しく採番した頂点 `minted` のうち、ほかの面情報の辺の途中に乗るものを、
  * その辺にも入れる（上の注記）。何も入らなければ `project` をそのまま返す。純粋。
  */
-export function shareDirectDomainCrossings<P extends Pick<DomainProject, 'histories'>>(
+export function shareDirectDomainCrossings<P extends Pick<DomainProject, 'histories' | 'snapMarks'>>(
   project: P,
   directDomainId: FeatureId,
   minted: ReadonlySet<VertexId>,
@@ -154,7 +154,7 @@ interface Crossing {
  * `shareTrimmedCorners` と同じ回し方）。入れても何も変わらない・領土リングを壊す組は、もう試さない。
  */
 function shareAt(
-  project: Pick<DomainProject, 'histories'>,
+  project: Pick<DomainProject, 'histories' | 'snapMarks'>,
   directDomainId: FeatureId,
   minted: ReadonlySet<VertexId>,
   released: ReleasedVertices | undefined,
@@ -174,6 +174,7 @@ function shareAt(
       found.vertex,
       t,
       calendar,
+      project.snapMarks,
     );
     if (next.every((h, i) => h === histories[i])) continue;
     if (breaksRingHierarchy(histories, next, calendar)) continue;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { asFeatureId } from '../../domain/ids';
 import { EDIT_MODE } from '../state/session';
 import { TOOL_ID } from './tools';
-import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, planDrawingApproval, selectionDisplacesDrawing, shouldAnnounceUnconfirmedDrawingExit } from './draft-selection';
+import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingDiscardedWhileWaiting, drawingReplacedWhileWaiting, planDrawingApproval, selectionDisplacesDrawing, shouldAnnounceUnconfirmedDrawingExit } from './draft-selection';
 
 describe('掴んでいる道具の対象', () => {
   const id = asFeatureId('g');
@@ -60,6 +60,23 @@ describe('B424: 選択が描きかけを押しのけるか', () => {
     // 掴んでいる地物が無い道具（面の追加など）は従来どおり。
     expect(selectionDisplacesDrawing(null, held)).toBe(true);
     expect(selectionDisplacesDrawing(null, held, null)).toBe(true);
+  });
+});
+
+describe('B423: 確認を待つ間の描きかけの変化', () => {
+  it('無くなっただけと、別の描きかけに替わった形を分ける', () => {
+    const before = {};
+    const other = {};
+    expect(drawingDiscardedWhileWaiting(before, null)).toBe(true);
+    expect(drawingReplacedWhileWaiting(before, null)).toBe(false);
+    expect(drawingDiscardedWhileWaiting(before, before)).toBe(false);
+    expect(drawingReplacedWhileWaiting(before, before)).toBe(false);
+    expect(drawingDiscardedWhileWaiting(before, other)).toBe(false);
+    expect(drawingReplacedWhileWaiting(before, other)).toBe(true);
+    // もとから無かった描きかけが現れた形は、替わった側に数える。
+    expect(drawingDiscardedWhileWaiting(null, null)).toBe(false);
+    expect(drawingReplacedWhileWaiting(null, other)).toBe(true);
+    expect(drawingReplacedWhileWaiting(null, null)).toBe(false);
   });
 });
 

@@ -271,6 +271,16 @@ it('B420: 同じ共有頂点で線を閉じても、続けて同じ共有頂点�
     status: CONFIRM_STATUS.Rejected,
     rejection: { kind: SHAPE_REJECT.RepeatedSharedLineVertex },
   });
+  // B420 の残り: 吸着しなくても、直前の点と同じ点へもう一度打てば長さ 0 の辺になるので断る。
   const unsnapped = withVertices(ADD_TOOL_KIND.Line, [[0, 0], [0, 0], [10, 0]]);
-  expect(confirmShape(unsnapped).status).toBe(CONFIRM_STATUS.Ok);
+  expect(confirmShape(unsnapped)).toEqual({
+    status: CONFIRM_STATUS.Rejected,
+    rejection: { kind: SHAPE_REJECT.RepeatedSharedLineVertex },
+  });
+  // 経度の継ぎ目をまたいだ同じ点（180 と -180）も同じ。
+  const seam = withVertices(ADD_TOOL_KIND.Line, [[180, 0], [-180, 0], [170, 0]]);
+  expect(confirmShape(seam).status).toBe(CONFIRM_STATUS.Rejected);
+  // 始点へ戻って閉じる線（隣り合わない同じ点）は今までどおり通る。
+  const closedUnsnapped = withVertices(ADD_TOOL_KIND.Line, [[0, 0], [10, 0], [0, 0]]);
+  expect(confirmShape(closedUnsnapped).status).toBe(CONFIRM_STATUS.Ok);
 });

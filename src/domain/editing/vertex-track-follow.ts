@@ -27,7 +27,8 @@ import {
 } from '../vertex';
 import type { WorldCoordinate } from '../coordinate';
 import { quantizedEqual } from '../geometry/index';
-import { repointThroughRemap, vertexIdLists, type EdgeBearingList } from './shape-neutral-vertex';
+import { vertexIdLists, type EdgeBearingList } from './shape-neutral-vertex';
+import { repointThroughRemap } from './vertex-repoint';
 import { recordInSeriesAt } from './containing-history';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
@@ -37,6 +38,7 @@ import {
   type SnapMark,
   type TrackedName,
 } from '../snap-mark';
+import type { VertexRemap } from '../shared-vertex';
 import {
   anchorFor,
   snapshotOrEmpty,
@@ -70,6 +72,134 @@ export function followReusedVertices(
   if (candidates.size === 0) return series;
   const tracks = vertexTracksAfter(others, marks, candidates, anchorTime, calendar);
   return followVertexTracksIn(series, featureId, tracks, anchorTime, calendar);
+}
+
+/**
+ * 結合の結果の地物が引く頂点を、**結合の前の頂点の後の年の動き**に追わせる（先読み審査 範囲2・止める指摘）。
+ * 結果の地物は結合の主体の後継なので、主体や隣と共有していた角が後の年に動く記録があれば、結果の地物も
+ * その年から動いた先の座標で持つ。先に結合して後で角を動かす順なら、角の移動が結果の地物にも配られて
+ * そうなる。追わないと、結果の地物が元の id を使い回した形では後の年に同じ id の体が食い違い（確定の
+ * 関門が断る）、新しい id に作り直した形では隣との共有が後の年で切れる。
+ *
+ * `cited` は結果の地物が T に引く頂点（id → T の座標）。付け替え（`remap`）の先の id は、付け替え元の
+ * id の動きを追う。同じ座標の元の頂点が複数 1 つの id へ畳まれたときは、**畳まれた元全部の動きが
+ * 一致するときだけ**追う（動かない元は「その場に居続ける」動きと読む）。片方だけが動く・別々に動く
+ * 記録で一方に付いて行くと、もう片方を引く隣の錨（動く年をまたいで効く錨は付け替え先の id を元の
+ * 座標で持つ）と後の年に同じ id の体が食い違い、確定の関門が断る。追わなければ、動いた元の隣は
+ * 旧 id のまま残り、食い違いはできない（共有は動く年で切れるが、畳む前の 2 つの角が別々に動く以上、
+ * 1 つの id ではどちらとも共有し続けられない）。
+ * 使い回した id（付け替えに無い id）は {@link followReusedVertices} と同じくその id 自身の動きを追う。
+ * 動きの列は **確定の前の** `others` から採る。返り値の `tracks` は結果の地物が引く id を鍵にした列で、
+ * 隣の後の年の錨を付け替えるときに、その年の結果の地物の座標を引くのに使う。純粋。
+ *
+ * 追うのは、変化点の年に元の頂点を引いている持ち主全員の座標が変化点の座標と一致するときだけ
+ * （B290）。主体だけが後の年に再び現れて角を動かし、隣は動かしていない記録では、入力の時点で
+ * その年は食い違っている。結果の地物が主体の動きに付いて行き、主体も付け替えると、隣の錨が
+ * 付け替え先の id を元の座標で持ち続け、食い違いが新しい id へ移るだけになる。一致しない
+ * 変化点からは追跡列を打ち切り、動いた側は旧 id のまま、結果の地物と隣は元の座標で共有し続ける。
+ */
+export function followMergedVertices(
+  series: AnchorSeries,
+  featureId: FeatureId,
+  cited: ReadonlyMap<VertexId, WorldCoordinate>,
+  remap: VertexRemap,
+  others: readonly FeatureHistory[],
+  marks: readonly SnapMark[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): { readonly series: AnchorSeries; readonly tracks: ReadonlyMap<VertexId, VertexTrack> } {
+  if (cited.size === 0) return { series, tracks: new Map() };
+  const originsOf = new Map<VertexId, VertexId[]>();
+  for (const [from, to] of remap) {
+    if (from === to) continue;
+    const list = originsOf.get(to);
+    if (list === undefined) originsOf.set(to, [from]);
+    else list.push(from);
+  }
+  const candidates = new Map<VertexId, WorldCoordinate>();
+  for (const [id, coordinate] of cited) {
+    for (const origin of originsOf.get(id) ?? [id]) candidates.set(origin, coordinate);
+  }
+  const originTracks = vertexTracksAfter(others, marks, candidates, anchorTime, calendar);
+  // 元の頂点ごとに、その頂点を引く錨が効く区間と体の座標を集める（持ち主の一致の判定）。
+  const holderSpans = new Map<
+    VertexId,
+    { start: TimePoint; end: TimePoint | null; coordinate: WorldCoordinate }[]
+  >();
+  for (const history of others) {
+    history.series.entries.forEach((entry, i) => {
+      const citedHere = new Set<VertexId>();
+      for (const feature of entry.anchor.snapshot.features) {
+        for (const id of referencedVertexIds(feature)) {
+          if (candidates.has(id)) citedHere.add(id);
+        }
+      }
+      for (const id of citedHere) {
+        const held = getVertex(entry.anchor.snapshot.vertices, id);
+        if (held === undefined) continue;
+        const spans = holderSpans.get(id) ?? [];
+        spans.push({
+          start: entry.start,
+          end: effectiveEnd(history.series.entries, i, calendar),
+          coordinate: held.coordinate,
+        });
+        holderSpans.set(id, spans);
+      }
+    });
+  }
+  // 変化点の年に元の頂点を引いている持ち主全員が、変化点の座標で持っているか。
+  const holdersAgree = (origin: VertexId, move: VertexMove): boolean =>
+    (holderSpans.get(origin) ?? []).every(
+      (span) =>
+        compareTime(span.start, move.start, calendar) > 0 ||
+        (span.end !== null && compareTime(move.start, span.end, calendar) >= 0) ||
+        quantizedEqual(span.coordinate, move.coordinate),
+    );
+  const tracks = new Map<VertexId, VertexTrack>();
+  for (const id of cited.keys()) {
+    const origins = originsOf.get(id) ?? [id];
+    const origin = origins[0]!;
+    const track = originTracks.get(origin);
+    // 畳まれた元全部の動きが一致するときだけ追う（上の説明）。動きの無い元は居続けるものと読むので、
+    // 1 つでも動きが無ければ、ほかに動きがあっても追わない。
+    const agrees = origins.every((other) => {
+      const otherTrack = originTracks.get(other);
+      if (track === undefined || otherTrack === undefined) return track === otherTrack;
+      return (
+        otherTrack.moves.length === track.moves.length &&
+        otherTrack.moves.every((move, i) => {
+          const mine = track.moves[i]!;
+          // 元の id のまま動く変化点は、どちらの元でも結果の地物が引く id の動きとして比べる。
+          const otherId = move.id === other ? id : move.id;
+          const myId = mine.id === origin ? id : mine.id;
+          return (
+            compareTime(move.start, mine.start, calendar) === 0 &&
+            otherId === myId &&
+            quantizedEqual(move.coordinate, mine.coordinate)
+          );
+        })
+      );
+    });
+    if (!agrees || track === undefined) continue;
+    // 持ち主全員が一致しない変化点からは打ち切る（上の説明）。別の頂点へ吸着し直される
+    // 変化点とその先は、持ち主の見方が変わるのでこの条件の対象外にする。
+    const moves: VertexMove[] = [];
+    for (const move of track.moves) {
+      if (move.id === origin && !holdersAgree(origin, move)) break;
+      moves.push(move.id === origin ? { ...move, id } : move);
+      if (move.id !== origin) {
+        moves.push(
+          ...track.moves
+            .slice(moves.length)
+            .map((later) => (later.id === origin ? { ...later, id } : later)),
+        );
+        break;
+      }
+    }
+    if (moves.length === 0) continue;
+    tracks.set(id, { base: track.base, moves });
+  }
+  return { series: followVertexTracksIn(series, featureId, tracks, anchorTime, calendar), tracks };
 }
 
 /** 新しい地物の錨の頂点表から、{@link followReusedVertices} の `candidates`（id → 座標）を作る。 */
@@ -161,7 +291,9 @@ interface VertexState {
  * 頂点は結果に入らない。「頂点」で引いた吸着（G1）、追加の道具と分けるの新しい片（B154）、辺に足した頂点の吸着、
  * 重なりの板の溶接が、同じこの 1 本を使う（§5.44）。純粋。
  *
- * **吸着し直しは書き置き（`marks`。`domain/snap-mark.ts`）だけで読む**（B213。所有者の答え 2026-11-22、案 A）。
+ * **吸着し直しと、動かした頂点の新しい番号への付け替えは書き置き（`marks`。`domain/snap-mark.ts`）だけで読む**
+ * （B213。所有者の答え 2026-11-22、案 A。付け替えは、後の年に動かした角へ前の年でつないだ面が付いて行くため。
+ * 付け替えの引き継ぎが止まる年・再開する年の書き置きも同じ列にあり、呼び名の戻り・進みとして読める）。
  * 書き置き「`at` の年に `from` を `to` へ吸着した」は、追っている頂点のその年の手前の id が `from` なら、その年から
  * `to` を、その年に `to` を引く記録の座標で持つ、と読む。同じ年の書き置きは確定の順にたどる（d→e のあとの e→f
  * なら f。隣り合う 2 頂点のそれぞれの吸着し直しは 1 つずつ）。行き着いた頂点をその年に引く記録が無い（吸着先が
@@ -281,8 +413,11 @@ export function vertexTracksAfter(
         : nextMark === undefined || compareTime(nextEntry, nextMark, calendar) <= 0
           ? nextEntry
           : nextMark;
-    // 1. 同じ id の座標の変化。
+    // 1. 同じ id の座標の変化。変化点の書き方は、その変化が載る錨の開始の書き方にする。等しい歴上点に
+    //    月日つきの錨と年だけの書き置きが並ぶとき、合流した側の書き方を採ると、後から足した地物の錨の
+    //    書き方（と錨の id）が、先に足した場合と操作順で食い違う。
     while (i < later.length && compareTime(later[i]!.start, year, calendar) === 0) {
+      const entryStart = later[i]!.start;
       const store = later[i]!.anchor.snapshot.vertices;
       i += 1;
       for (const [origin, id] of heldIn(store)) {
@@ -291,30 +426,58 @@ export function vertexTracksAfter(
         // 表記の違い（180 と -180）も変化として書き留める。後を追う地物へ同じ表記の体を写し、同じ id の体の記録を
         // 年の中で揃える（`samePointAcrossSeam` で同じ点と読むと、追う側だけ古い表記に残る。B344）。
         if (now.id === id && !quantizedEqual(body.coordinate, now.coordinate)) {
-          note(origin, { start: year, id, coordinate: body.coordinate });
+          note(origin, { start: entryStart, id, coordinate: body.coordinate });
         }
       }
     }
     // 2. 吸着し直し: この年の書き置きを確定の順にたどり（d→e のあとの e→f は f まで）、行き着いた id を、その年に
     //    その id を引く記録の座標で持つ。途中の id（e）はその年にはもう誰も引いていない。
-    const reached = new Map<VertexId, { readonly id: VertexId; readonly name: TrackedName }>();
+    // `at` は、その頂点の id を最初に変えた書き置きの書き方（変化点の書き方は書き置きの側に合わせる）。
+    const reached = new Map<
+      VertexId,
+      { readonly id: VertexId; readonly name: TrackedName; readonly at?: TimePoint }
+    >();
+    // 到達した頂点を今の id で引く索引。書き置きごとに到達済み全部を回すと、
+    // 大きな面の付け替え（書き置きも追う頂点も数千件）で件数の二乗になる
+    // （先読み審査・止める指摘4）。
+    const reachedById = new Map<VertexId, Set<VertexId>>();
+    const setReached = (
+      origin: VertexId,
+      state: { readonly id: VertexId; readonly name: TrackedName; readonly at?: TimePoint },
+    ): void => {
+      const before = reached.get(origin);
+      if (before !== undefined && before.id !== state.id) reachedById.get(before.id)?.delete(origin);
+      reached.set(origin, state);
+      const set = reachedById.get(state.id);
+      if (set === undefined) reachedById.set(state.id, new Set([origin]));
+      else set.add(origin);
+    };
     while (k < laterMarks.length && compareTime(laterMarks[k]!.at, year, calendar) === 0) {
       const mark = laterMarks[k]!;
       k += 1;
       for (const origin of byCurrent.get(mark.from) ?? []) {
-        if (!reached.has(origin)) reached.set(origin, { id: mark.from, name: names.get(origin)! });
+        if (!reached.has(origin)) setReached(origin, { id: mark.from, name: names.get(origin)! });
       }
       // この年に当てる書き置きの無い頂点も、前の年に離れた角の、先に確定してあった吸着なら当てる。
-      for (const [origin, name] of names) {
-        if (reached.has(origin) || !followsOverwrittenSnap(mark, name, () => citedJustBefore(year, mark.from))) continue;
-        reached.set(origin, { id: mark.to, name: nameAfterMark(mark, name) });
+      // 当たるのは別の頂点への吸着（trackedBefore 省略）の書き置きだけなので、
+      // 呼び名の変更の書き置きでは追っている頂点全部を回さない（止める指摘4）。
+      if (mark.trackedBefore === undefined) {
+        for (const [origin, name] of names) {
+          if (reached.has(origin) || !followsOverwrittenSnap(mark, name, () => citedJustBefore(year, mark.from))) continue;
+          setReached(origin, { id: mark.to, name: nameAfterMark(mark, name), at: mark.at });
+        }
       }
-      for (const [origin, { id, name }] of reached) {
-        if (id !== mark.from || !snapMarkApplies(mark, name, calendar)) continue;
-        reached.set(origin, { id: mark.to, name: nameAfterMark(mark, name) });
+      for (const origin of [...(reachedById.get(mark.from) ?? [])]) {
+        const reachedState = reached.get(origin)!;
+        if (reachedState.id !== mark.from || !snapMarkApplies(mark, reachedState.name, calendar)) continue;
+        setReached(origin, {
+          id: mark.to,
+          name: nameAfterMark(mark, reachedState.name),
+          at: reachedState.at ?? mark.at,
+        });
       }
     }
-    for (const [origin, { id, name }] of reached) {
+    for (const [origin, { id, name, at }] of reached) {
       // 行き着いた先が今と同じ id なら、同じ角を持ち続けているので年は変えず、途中の呼び名だけを足す（どちらの側の角かを読む）。
       if (id === current.get(origin)!.id) {
         const held = names.get(origin)!;
@@ -323,7 +486,7 @@ export function vertexTracksAfter(
       }
       const coordinate = citedBodyAt(year, id);
       if (coordinate === undefined) continue;
-      note(origin, { start: year, id, coordinate });
+      note(origin, { start: at ?? year, id, coordinate });
       names.set(origin, name);
     }
   }
@@ -341,7 +504,7 @@ function citationLists(feature: Feature): readonly EdgeBearingList[] {
 }
 
 /** その頂点が `at` の年に持つべき id と座標（`at` 以前の最後の変化点。無ければ T の id と座標）。 */
-function trackStateAt(origin: VertexId, track: VertexTrack, at: TimePoint, calendar: Calendar): VertexState {
+export function trackStateAt(origin: VertexId, track: VertexTrack, at: TimePoint, calendar: Calendar): VertexState {
   let out: VertexState = { id: origin, coordinate: track.base };
   for (const move of track.moves) {
     if (compareTime(move.start, at, calendar) > 0) break;
@@ -389,6 +552,43 @@ function alignSnapshotToTracks(
     return cited.has(id);
   };
   const mapped = (id: VertexId): VertexId => remap.get(id) ?? id;
+  // 頂点 id → その id を含む並びの索引。付け替え候補ごとに全部の並びを走査すると、
+  // 大きな面（頂点も候補も数千件）で件数の二乗になる（先読み審査・止める指摘4）。
+  // 並びごとに「いま引いている番号の集合」を件数付きで持ち、付け替えのたびに
+  // その並びの分だけ更新する。候補ごとに並びの中を全部見る（`collapses`）と、
+  // 索引があっても候補件数×並びの長さで遅くなるため。件数で持つのは、同じ並びの
+  // 複数の番号が同じ番号へ付け替わる・付け替え先が並びに元からある形でも、
+  // 集合の出入りを間違えないため（出現回数ぶん増減させる）。
+  interface ListEntry {
+    /** いまの番号 → その番号を引いている出現の件数。 */
+    readonly currentCounts: Map<VertexId, number>;
+    /** この id がこの並びに現れる回数。 */
+    readonly occurrences: number;
+  }
+  let listsById: Map<VertexId, ListEntry[]> | undefined;
+  const listsContaining = (id: VertexId): readonly ListEntry[] => {
+    if (listsById === undefined) {
+      listsById = new Map();
+      for (const f of snap.features) {
+        for (const list of citationLists(f)) {
+          const occurrences = new Map<VertexId, number>();
+          for (const vid of list.ids) occurrences.set(vid, (occurrences.get(vid) ?? 0) + 1);
+          const currentCounts = new Map<VertexId, number>();
+          for (const [vid, count] of occurrences) {
+            const current = mapped(vid);
+            currentCounts.set(current, (currentCounts.get(current) ?? 0) + count);
+          }
+          for (const [vid, count] of occurrences) {
+            const entry: ListEntry = { currentCounts, occurrences: count };
+            const existing = listsById.get(vid);
+            if (existing === undefined) listsById.set(vid, [entry]);
+            else existing.push(entry);
+          }
+        }
+      }
+    }
+    return listsById.get(id) ?? [];
+  };
   for (const [origin, track] of tracks) {
     const want = trackStateAt(origin, track, at, calendar);
     const stale = trackIdsUntil(origin, track, at, calendar).find(
@@ -397,11 +597,19 @@ function alignSnapshotToTracks(
     if (stale !== undefined && isCited(stale)) {
       // 同じ並びがその年の id も引いている（ここまでの付け替えで引くようになったものも含む）なら、付け替えると
       // 潰れるので触らない（GPT の審査 1）。その場合でも、下でその年の id の体は揃える（GPT の審査 2）。
-      const collapses = snap.features.some((f) =>
-        citationLists(f).some(({ ids }) => ids.includes(stale) && ids.some((id) => mapped(id) === want.id)),
-      );
+      const containing = listsContaining(stale);
+      const collapses = containing.some(({ currentCounts }) => (currentCounts.get(want.id) ?? 0) > 0);
       if (!collapses) {
+        const before = mapped(stale);
         remap.set(stale, want.id);
+        if (before !== want.id) {
+          for (const { currentCounts, occurrences } of containing) {
+            const remaining = (currentCounts.get(before) ?? 0) - occurrences;
+            if (remaining > 0) currentCounts.set(before, remaining);
+            else currentCounts.delete(before);
+            currentCounts.set(want.id, (currentCounts.get(want.id) ?? 0) + occurrences);
+          }
+        }
         bodies.set(want.id, createVertex(want.id, want.coordinate));
         continue;
       }

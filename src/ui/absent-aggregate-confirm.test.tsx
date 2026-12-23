@@ -1,6 +1,8 @@
 // 連合 P の下に、下位領域が無くてその年に存在しない国 R・Q が居る記録で、所属変更・合体（結合）を確定する（問 2 の段
-// Q2-11a の審査の探針 2026-12-13）。材料は、面の追加・所属変更・最後の外周の削除・歴史の錨の削除を、画面と同じ束ねで続けて
-// 作る（手で組んだ記録の形は `reparent/absent-destination.test.tsx`・`merge/merge-absent-parent.test.tsx`）。
+// Q2-11a の審査の探針 2026-12-13）。不在の材料は読み込んだ記録として手で組む（下位領域の空の記録が延びる形。
+// 画面の編集で最後の外周と歴史の錨を削除すると、B355(1) で上位領域もその間だけ切れるので不在材料にはならない。
+// その形は末尾の検査で固定する。手で組んだ記録の形は `reparent/absent-destination.test.tsx`・
+// `merge/merge-absent-parent.test.tsx`）。
 //
 //   npx vitest run src/ui/absent-aggregate-confirm.test.tsx
 
@@ -55,18 +57,34 @@ function vacancy(multiple: boolean, bounded = false, remove = true, aLongitude =
     ]),
     hist('R', [
       { year: 1000, features: [aggOf('R', ['F'], 'P')], vertices: [] },
-      { year: 2500, ...end, features: [aggOf('R', ['F', 'G'], 'P')], vertices: [] },
+      ...(remove ? [{ year: 1500, features: [aggOf('R', [], 'P')], vertices: [] }] : []),
+      { year: 2500, ...(remove ? {} : end), features: [aggOf('R', remove ? ['G'] : ['F', 'G'], 'P')], vertices: [] },
+      ...(remove ? [{ year: 2700, ...end, features: [aggOf('R', ['F', 'G'], 'P')], vertices: [] }] : []),
     ]),
-    hist('F', [1000, 1500, 2000, 2700].map((year) => ({
-      year, ...(year === 2700 ? end : {}), features: [f.feature], vertices: f.vertices,
-    }))),
+    hist('F', remove
+      ? [
+          { year: 1000, features: [f.feature], vertices: f.vertices },
+          { year: 1500, features: [], vertices: [] },
+          { year: 2700, ...end, features: [f.feature], vertices: f.vertices },
+        ]
+      : [1000, 1500, 2000, 2700].map((year) => ({
+          year, ...(year === 2700 ? end : {}), features: [f.feature], vertices: f.vertices,
+        }))),
     hist('G', [{ year: 2500, ...end, features: [g.feature], vertices: g.vertices }]),
     ...(multiple ? [
       hist('Q', [
         { year: 1000, features: [aggOf('Q', ['H'], 'P')], vertices: [] },
-        { year: 2500, features: [aggOf('Q', ['H', 'J'], 'P')], vertices: [] },
+        ...(remove ? [{ year: 1500, features: [aggOf('Q', [], 'P')], vertices: [] }] : []),
+        { year: 2500, features: [aggOf('Q', remove ? ['J'] : ['H', 'J'], 'P')], vertices: [] },
+        ...(remove ? [{ year: 2700, features: [aggOf('Q', ['H', 'J'], 'P')], vertices: [] }] : []),
       ]),
-      hist('H', [1000, 1500, 2000, 2700].map((year) => ({ year, features: [h.feature], vertices: h.vertices }))),
+      hist('H', remove
+        ? [
+            { year: 1000, features: [h.feature], vertices: h.vertices },
+            { year: 1500, features: [], vertices: [] },
+            { year: 2700, features: [h.feature], vertices: h.vertices },
+          ]
+        : [1000, 1500, 2000, 2700].map((year) => ({ year, features: [h.feature], vertices: h.vertices }))),
       hist('J', [{ year: 2500, features: [j.feature], vertices: j.vertices }]),
     ] : []),
     hist('S', [{ year: 1000, features: [s.feature], vertices: s.vertices }]),
@@ -75,13 +93,7 @@ function vacancy(multiple: boolean, bounded = false, remove = true, aLongitude =
   ]));
   expect(issues(app.root), '読み込みの検査（編集前）').toEqual([]);
   if (!remove) return app.root;
-  expect(app.deleteLastOuter('F', 1500)).toBe('committed');
-  expect(app.deleteAnchor('F', 2000)).toBe('committed');
-  if (multiple) {
-    expect(app.deleteLastOuter('H', 1500)).toBe('committed');
-    expect(app.deleteAnchor('H', 2000)).toBe('committed');
-  }
-  expect(issues(reopen(app.root)), '読み込みの検査（最後の外周と錨を削除した後）').toEqual([]);
+  expect(issues(reopen(app.root)), '読み込みの検査（不在材料）').toEqual([]);
   expect(preSave(app.root), '保存前の検査').toEqual([]);
   for (const id of multiple ? ['R', 'Q'] : ['R']) {
     expect(recordedFeaturesAt(app.root, Y(2100)).map((feature) => feature.id)).toContain(F(id));
@@ -91,7 +103,7 @@ function vacancy(multiple: boolean, bounded = false, remove = true, aLongitude =
   return app.root;
 }
 
-it('最後の外周と後の歴史の錨を削除して、検査を通る材料を作れる', () => {
+it('下位領域の空の記録が延びる不在材料は、検査を通る', () => {
   const root = vacancy(true);
   expect(childIdsAt(root, 'P', 2100)).toEqual(expect.arrayContaining(['R', 'Q', 'S']));
   vacancy(false, true);
@@ -159,7 +171,8 @@ function merge(root: DomainRoot, useRecorded = true, destination = F('R'), at = 
 }
 
 it.each(['所属変更', '新しい上位領域を作る', '結合'] as const)('%s で連合の記録を壊さない', (operation) => {
-  const { root, p, q, r } = drawAndEditMaterial();
+  const root = vacancy(true);
+  const p = F('P'); const q = F('Q'); const r = F('R');
   expect(childIdsAt(root, String(p), 2100)).toEqual(expect.arrayContaining([r, q, F('S')]));
   const execute = (useRecorded: boolean) => operation === '結合' ? merge(root, useRecorded, r) : move(root, operation === '所属変更'
     ? parentExisting(r)
@@ -294,6 +307,7 @@ function drawAndEditMaterial() {
     }
   }
 
+  const pStartsBefore = starts(root, String(p));
   const app = new VanishApp(root);
   for (const id of ['F', 'H']) {
     expect(app.deleteLastOuter(id, 1500)).toBe('committed');
@@ -301,25 +315,39 @@ function drawAndEditMaterial() {
   }
   expect(issues(reopen(app.root)), '画面の編集だけで作った材料を開き直す').toEqual([]);
   expect(preSave(app.root)).toEqual([]);
-  expect(recordedFeaturesAt(app.root, viewedYear).map((f) => f.id)).toEqual(expect.arrayContaining([r, q]));
+  // B355(1): 最後の外周と後の歴史の錨を削除すると、下位領域を全て失う国 R・Q も
+  // その間だけ切れる（記録にも残らない）。不在材料は読み込んだ記録でしか生まれない。
+  expect(recordedFeaturesAt(app.root, viewedYear).map((f) => f.id)).not.toContain(r);
+  expect(recordedFeaturesAt(app.root, viewedYear).map((f) => f.id)).not.toContain(q);
   expect(featuresAt(app.root, viewedYear).map((f) => f.id)).not.toContain(r);
   expect(featuresAt(app.root, viewedYear).map((f) => f.id)).not.toContain(q);
-  return { root: app.root, p, q, r };
+  // 別の下位領域が入る 2500 年からは戻る。
+  expect(featuresAt(app.root, Y(2500)).map((f) => f.id)).toContain(r);
+  expect(featuresAt(app.root, Y(2500)).map((f) => f.id)).toContain(q);
+  return { root: app.root, p, q, r, pStartsBefore };
 }
 
-it('面の追加から画面と同じ確定処理で作った材料でも、連合に余計な歴史の錨を作らない', () => {
-  const { root, p, q, r } = drawAndEditMaterial();
-  const pBefore = starts(root, String(p));
-  const qBefore = starts(root, String(q));
-  const operation = parentExisting(r);
-  expect(move(root, operation, false).committed).toBeUndefined();
-  const { committed, command, message } = move(root, operation);
-  expect(message).toBeNull();
-  if (committed === undefined || command === undefined) throw new Error('所属変更を確定できなかった');
-  const restored = command.undo(committed).state;
-  expect(starts(restored, String(p))).toEqual(pBefore);
-  expect(starts(restored, String(q))).toEqual(qBefore);
-  const replayed = command.redo(restored).state;
-  expect(starts(replayed, String(q))).toEqual(qBefore);
-  expect(starts(replayed, String(p)), 'やり直し後の連合 P の歴史の錨').toEqual(pBefore);
+it('面の追加から画面と同じ確定処理で作った材料では、国が切れても連合に余計な歴史の錨を作らない', () => {
+  const { root, p, pStartsBefore } = drawAndEditMaterial();
+  // 国 R・Q が切れる年と戻る年で、連合 P の下位領域の一覧が変わる錨が入る。
+  expect(pStartsBefore).toEqual(['1000']);
+  expect(starts(root, String(p)), '連合 P の歴史の錨').toEqual(['1000', '1500', '2500']);
+});
+
+it('B362: その年に存在しない集約地物の下へ面を追加すると、その年から存在する', () => {
+  const root = vacancy(false);
+  const add = createLiveAddBinding({ getRoot: () => root });
+  const tile = leafTile('N', 60, 0, 5, 5, 'R');
+  const result = add.startProcess(createEditProposal(F('N'), viewedYear, {
+    ...tile,
+    sharedCandidateIds: new Map(),
+  }));
+  expect(result.status).toBe(PROCESS_STATUS.Committed);
+  if (result.status !== PROCESS_STATUS.Committed) return;
+  const after = result.state;
+  expect(featuresAt(after, viewedYear).map((f) => f.id)).toContain(F('R'));
+  expect(featuresAt(after, viewedYear).find((f) => f.id === F('N'))?.parentId).toBe(F('R'));
+  expect(childIdsAt(after, 'R', 2100)).toContain('N');
+  expect(issues(reopen(after)), '開き直しの検査').toEqual([]);
+  expect(preSave(after), '保存前の検査').toEqual([]);
 });

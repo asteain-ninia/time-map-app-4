@@ -56,12 +56,13 @@ import {
 
 import {
   ReparentToolController,
-  type ScreenToWorld,
-  type FeatureAtPoint,
   type ReparentDrawSink,
   type ResolveShapes,
 } from './ReparentToolController';
+import type { ScreenToWorld, FeatureAtPoint } from '../shell/tool-ports';
 import { REPARENT_STRINGS } from './strings';
+import { REPARENT_CHOICE, type ReparentChoice } from './ReparentOptionsDialog';
+import { REPARENT_TARGET_SOURCE, type ReparentTargetSource } from './useReparentTool';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
@@ -141,6 +142,10 @@ interface Harness {
   readonly lastHighlight: () => readonly DrawPrimitive[];
   /** オプションバー（設計書 §C.4）。対象欄への押し込みを見るために持たせる。 */
   readonly optionBar: OptionBarStore;
+  /** 確定のたびに受け取った対象の出所（B385）。 */
+  readonly committedSources: readonly ReparentTargetSource[];
+  /** 一覧の印を付け替える（本番では一覧の側が持っている値）。 */
+  readonly setMarkedFeatureIds: (ids: readonly FeatureId[]) => void;
   readonly unmount: () => void;
 }
 
@@ -157,12 +162,17 @@ function mountReparent(
     startProcess?: (proposal: never) => ProcessResult<DomainRoot>;
     /** 下位領域の無い集約地物 `hollow`（その年に存在しない）を足す（問 2 の段 Q2-11a）。 */
     withHollowAggregate?: boolean;
+    /** 右の欄の親欄からの要求（B385）。渡すと道具を構えた状態で載せる。 */
+    openOptionsRequest?: { readonly choice: ReparentChoice; readonly featureId: FeatureId };
   } = {},
 ): Harness {
   const onModalChange = options.onModalChange;
   const store = createSessionStore<DomainRoot>({
     initialDomain: options.withHollowAggregate === true ? withHollowAggregate(twoTopLevelLeaves()) : twoTopLevelLeaves(),
-    initial: { mode: EDIT_MODE.Edit, activeTool: null },
+    initial: {
+      mode: EDIT_MODE.Edit,
+      activeTool: options.openOptionsRequest ? TOOL_ID.EditReparent : null,
+    },
   });
   // Park the timeline at the leaves' anchor year so they are effective (the reparent
   // anchor time the controller reads = store.currentTime).
@@ -206,8 +216,14 @@ function mountReparent(
 
   // On commit, record the committed project back into the store (the SAME single
   // store-write App's recordCommit performs — applyCommandResult swaps the domain).
-  const onCommitted = (result: ProcessResult<DomainRoot>): void => {
+  const committedSources: ReparentTargetSource[] = [];
+  const onCommitted = (
+    result: ProcessResult<DomainRoot>,
+    _snapshot: unknown,
+    source: ReparentTargetSource,
+  ): void => {
     if (result.status !== PROCESS_STATUS.Committed) return;
+    committedSources.push(source);
     const outcome = result.command.execute(store.getState().domain);
     act(() => {
       store.getState().applyCommandResult(outcome.state, outcome.result);
@@ -221,7 +237,7 @@ function mountReparent(
   // **増分 5d: 確定の列はオプションバーの確定欄に出る**（地図の上には無い）。
   // 帯そのものを一緒に載せないと確定ボタンが DOM に現れない ―― 検査の都合ではなく、
   // **実物がそうなっている**ということである。
-  const utils = render(
+  const element = (markedFeatureIds: readonly FeatureId[] | undefined): JSX.Element => (
     <>
       <OptionBar store={optionBar} />
       <ReparentToolController<DomainRoot>
@@ -243,13 +259,28 @@ function mountReparent(
         // 出すが、検査は「何が起きるか」を見たいので待たせない（`useDeferredCommit` の
         // `schedule` を差し替える口はそのためにある）。
         commitScheduler={(run) => run()}
-        {...(options.markedFeatureIds ? { markedFeatureIds: options.markedFeatureIds } : {})}
+        {...(markedFeatureIds ? { markedFeatureIds } : {})}
+        {...(options.openOptionsRequest
+          ? { openOptionsRequest: { nonce: 1, ...options.openOptionsRequest } }
+          : {})}
         {...(onModalChange ? { onModalChange } : {})}
       />
-    </>,
+    </>
   );
+  const utils = render(element(options.markedFeatureIds));
 
-  return { store, lastHighlight: () => highlight, optionBar, unmount: utils.unmount };
+  return {
+    store,
+    lastHighlight: () => highlight,
+    optionBar,
+    committedSources,
+    setMarkedFeatureIds: (ids) => {
+      act(() => {
+        utils.rerender(element(ids));
+      });
+    },
+    unmount: utils.unmount,
+  };
 }
 
 function activateReparent(store: StoreApi<SessionStore<DomainRoot>>): void {
@@ -315,6 +346,102 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     h.unmount();
   });
 
+  it('右の欄から入ると、その地物 1 件だけが対象で、一覧の印は対象を奪わない（B385）', () => {
+    const h = mountReparent({
+      markedFeatureIds: [asFeatureId('leaf-b')],
+      openOptionsRequest: { choice: REPARENT_CHOICE.Create, featureId: asFeatureId('leaf-a') },
+    });
+    // 板が開き、対象は右欄の leaf-a だけ（印の leaf-b ではない）。
+    expect(screen.getByTestId('reparent-options-dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), {
+      target: { value: '連邦' },
+    });
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    // 確定の出所は property（印を消費しない側）。leaf-b は移っていない。
+    expect(h.committedSources).toEqual([REPARENT_TARGET_SOURCE.Property]);
+    expect(parentIdOf(effectiveById(h.store, 'leaf-b'))).toBeUndefined();
+    expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeDefined();
+    // 確定で道具は選び直しへ戻り、残っている印がそのまま次の対象になる。
+    // 印が残るのに、対象だけ空のままでは一覧と道具で食い違う。
+    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-b');
+    h.unmount();
+  });
+
+  it('印がある状態で右の欄から入り、Escape を 2 回押しても対象が印の地物へ替わらない', () => {
+    const h = mountReparent({
+      markedFeatureIds: [asFeatureId('leaf-b')],
+      openOptionsRequest: { choice: REPARENT_CHOICE.Create, featureId: asFeatureId('leaf-a') },
+    });
+    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
+    // 1 回目: 板を閉じるだけ（対象は右欄の leaf-a のまま）。
+    act(() => fireEvent.keyDown(window, { key: 'Escape' }));
+    expect(screen.queryByTestId('reparent-options-dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
+    // 2 回目: 対象を離す。印の leaf-b へ黙って替わってはいけない。
+    act(() => fireEvent.keyDown(window, { key: 'Escape' }));
+    expect(screen.getByTestId('reparent-target').textContent).toBe('');
+    h.unmount();
+  });
+
+  it('右の欄から入って対象を離した後、印を付け替えたら、対象は付け替えた後の印どおりになる', () => {
+    const h = mountReparent({
+      markedFeatureIds: [asFeatureId('leaf-b')],
+      openOptionsRequest: { choice: REPARENT_CHOICE.Create, featureId: asFeatureId('leaf-a') },
+    });
+    // 板を閉じて対象を離す。印は leaf-b のまま残るが、対象へは引き継がない。
+    act(() => fireEvent.keyDown(window, { key: 'Escape' }));
+    act(() => fireEvent.keyDown(window, { key: 'Escape' }));
+    expect(screen.getByTestId('reparent-target').textContent).toBe('');
+
+    // 印を leaf-a・leaf-b にすると、その 2 件が対象になる。
+    h.setMarkedFeatureIds([asFeatureId('leaf-a'), asFeatureId('leaf-b')]);
+    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
+    // leaf-a の印を外したら、対象は leaf-b だけになる。外した地物まで
+    // 移してはいけない。
+    h.setMarkedFeatureIds([asFeatureId('leaf-b')]);
+    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-b');
+    // 印を全部外したら対象も空になり、付け直せばまた引き継ぐ。
+    h.setMarkedFeatureIds([]);
+    expect(screen.getByTestId('reparent-target').textContent).toBe('');
+    h.setMarkedFeatureIds([asFeatureId('leaf-b')]);
+    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-b');
+
+    // 新しい上位領域で確定しても、移るのは印の残っている leaf-b だけ。
+    fireEvent.click(screen.getByTestId('reparent-create-parent'));
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), {
+      target: { value: '連邦' },
+    });
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    expect(h.committedSources).toEqual([REPARENT_TARGET_SOURCE.Marked]);
+    expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeUndefined();
+    expect(parentIdOf(effectiveById(h.store, 'leaf-b'))).toBeDefined();
+    h.unmount();
+  });
+
+  it('右欄から離れた後、印を空にして同じ印に戻しても、次の所属変更の対象になる', () => {
+    const h = mountReparent({
+      markedFeatureIds: [asFeatureId('leaf-b')],
+      openOptionsRequest: { choice: REPARENT_CHOICE.Create, featureId: asFeatureId('leaf-a') },
+    });
+    act(() => fireEvent.keyDown(window, { key: 'Escape' }));
+    act(() => fireEvent.keyDown(window, { key: 'Escape' }));
+    // A→空→A の組み合わせを一度だけでなく二度試す。
+    for (let i = 0; i < 2; i += 1) {
+      h.setMarkedFeatureIds([]);
+      expect(screen.getByTestId('reparent-target').textContent).toBe('');
+      h.setMarkedFeatureIds([asFeatureId('leaf-b')]);
+      expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-b');
+    }
+    fireEvent.click(screen.getByTestId('reparent-create-parent'));
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '次の親' } });
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    expect(h.committedSources).toEqual([REPARENT_TARGET_SOURCE.Marked]);
+    expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeUndefined();
+    expect(parentIdOf(effectiveById(h.store, 'leaf-b'))).toBeDefined();
+    h.unmount();
+  });
+
   it('その年に存在しない集約地物も行き先の候補に出て、選んで確定すると、その年から存在する（問 2 の段 Q2-11a）', () => {
     const h = mountReparent({ withHollowAggregate: true });
     activateReparent(h.store);
@@ -343,7 +470,7 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
 
   it('確定が断られたら 3 択の板は閉じず、理由を出し、入力（分け残しの名前）は残る（反証 2-12）', () => {
     // ふつうの操作では断られる局面に届かない（使えない相手は灰色・初期値でも確定を止める）
-    // ので、E2E ではなくここで確定の口を差し替えて固定する（進捗 増分7.md §12.6 の項目 4）。
+    // ので、E2E ではなくここで確定の口を差し替えて固定する。
     const h = mountReparent({
       startProcess: () => ({
         status: PROCESS_STATUS.Rejected,

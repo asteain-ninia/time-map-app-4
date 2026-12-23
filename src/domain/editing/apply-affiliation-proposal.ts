@@ -11,8 +11,8 @@ import type { TimePoint } from '../time/time-point';
 import { idToString, type FeatureId } from '../ids';
 import {
   FEATURE_KIND,
-  featureDisplayName,
   isDirectDomainLeaf,
+  featureDisplayName,
   type Feature,
   type LeafFeature,
 } from '../feature';
@@ -39,11 +39,12 @@ import {
   firstParentCycle,
   planParentCarry,
   type CarryDestination,
+  type CarryAcrossAbsence,
   type ParentCarryPlan,
 } from '../affiliation/parent-carry';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { collectRawIds } from '../promotion/materialize-over-time';
-import { featureRecordAtIn } from './containing-history';
+import { featureDisplayNameIn, featureRecordAtIn } from './containing-history';
 import { releaseMovedDirectDomains } from '../promotion/direct-domain-follow';
 import { anchorFor, withHistories, rewriteFeatureSnapshotAtTime } from './anchor-write';
 import { cutEmptiedParents, materializeDestinationDirectDomain } from './parent-settle';
@@ -81,6 +82,8 @@ export interface AffiliationSnapshot {
    * 手順 3c の作り替えが新しく書く直轄領の区間のうち、確定の年から後のものの名前にする（B219）。
    */
   readonly directDomainNameOverride?: string;
+  /** 形だけ無い期間を越える引き継ぎの選択（B389）。無ければ従来どおり越える。 */
+  readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
 
 /** Pack an {@link AffiliationProposal} into the U13 snapshot value. Pure. */
@@ -94,6 +97,9 @@ export function toAffiliationSnapshot(proposal: AffiliationProposal): Affiliatio
     ...(proposal.directDomainNameOverride === undefined
       ? {}
       : { directDomainNameOverride: proposal.directDomainNameOverride }),
+    ...(proposal.carryAcrossAbsence === undefined
+      ? {}
+      : { carryAcrossAbsence: proposal.carryAcrossAbsence }),
   };
 }
 
@@ -126,12 +132,20 @@ function refuseParentCycle(
 ): void {
   const destinationId = existingDestinationOf(destination);
   if (destinationId === undefined) return;
+  const cycle = firstParentCycle(plans);
+  if (cycle === null) return;
   const named = (id: FeatureId): { readonly id: FeatureId; readonly name: string } => {
     const feature = featureRecordAtIn(histories, id, anchorTime, calendar);
-    return { id, name: feature === undefined ? idToString(id) : featureDisplayName(feature) };
+    // 確定の年に居る地物は、その年の呼び方（名前が無ければ id）だけで呼ぶ（B432・仮決定 74）。
+    // 輪になる年の名前へ進まない。予告（`carry-notice.ts`）と同じ引き方で、
+    // 予告と確定の断りが同じ名前で呼ぶ。記録から引くのは確定の年に居ない地物だけ。
+    const name =
+      feature !== undefined
+        ? featureDisplayName(feature)
+        : (featureDisplayNameIn(histories, id, cycle.at, calendar) ?? idToString(id));
+    return { id, name };
   };
-  const cycle = firstParentCycle(plans);
-  if (cycle !== null) throw new AffiliationParentCycleError(named(cycle.targetId), named(destinationId), cycle.at);
+  throw new AffiliationParentCycleError(named(cycle.targetId), named(destinationId), cycle.at);
 }
 
 /**
@@ -254,7 +268,11 @@ export function applyAffiliationProposal(
         : createdUnder === undefined
           ? { kind: CARRY_DESTINATION.Created }
           : { kind: CARRY_DESTINATION.Created, underId: createdUnder };
-  const carryPlans = planParentCarry(root.histories, snapshot.targetIds, destination, anchorTime, calendar);
+  const carryPlans = planParentCarry(root.histories, snapshot.targetIds, destination, anchorTime, calendar, undefined, {
+    ...(snapshot.carryAcrossAbsence === undefined
+      ? {}
+      : { carryAcrossAbsence: snapshot.carryAcrossAbsence }),
+  });
   // 移す地物の確定の年の記録が効いている間に行き先がその下へ入るなら、互いを上位領域にする記録になるので確定しない。
   // 行き先の作り替え（手順 3c）の断りより先に見る。
   refuseParentCycle(root.histories, carryPlans, destination, anchorTime, calendar);
@@ -338,7 +356,7 @@ export function applyAffiliationProposal(
   // 手順 2 の書き込みは移す地物の次の記録の手前までしか効かないので、引き継がないと次の記録の年から
   // 黙って元の所属へ戻り、しかも行き先の子の並びには残って食い違っていた。所属が本当に変わる記録で
   // 止める。そのうえで、触った上位領域（元・行き先・新しく作ったもの・自動で消えるもの）の子の並びを
-  // 全部の年で実際の所属に揃え、下位領域を
+  // 確定の年以後、実際の所属に揃え（確定の年より前の一覧は書かれたまま残す。B359）、下位領域を
   // 全部失った後ろ側はその年から終わらせる（存続期間の編集と同じ `endEmptiedTails`。新しく作った
   // 上位領域は、編集の前には居ないので前の状態を見ない）。引き継ぎの書き込みそのものは手順 0b で済ませてある。
 
@@ -391,7 +409,9 @@ export function applyAffiliationProposal(
     if (created?.parentId !== undefined && !createdSet.has(created.parentId)) touchedParents.add(created.parentId);
   }
   if (touchedParents.size > 0) {
-    histories = syncAggregateChildIdsInHistories(histories, touchedParents, calendar);
+    histories = syncAggregateChildIdsInHistories(histories, touchedParents, calendar, undefined, {
+      notBefore: anchorTime,
+    });
     histories = endEmptiedTails(histories, touchedParents, calendar, root.histories, freshAggregates).histories;
   }
 

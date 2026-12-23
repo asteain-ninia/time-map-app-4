@@ -1,6 +1,7 @@
 /**
- * 存続期間の編集で記録が延びた年に上位領域が居なくても、延びる前の記録がすぐ隣の年で既に居ない上位領域を
- * 指していたなら、その続きとして所属を残す（消した歴史の錨の年に歴史の錨を作り直さない・記録を 2 本に割らない）。
+ * 存続期間の編集で記録が延びた年に上位領域が居なくても、所属は指したまま残す（B191 段階 4:
+ * 上位領域が居ない年は読む側で最上位と読み、所属を外す歴史の錨は書かない。消した歴史の錨の年に
+ * 歴史の錨を作り直さない・記録を 2 本に割らない）。
  *
  * 材料: 国 P は 0〜145 年（P の始まりを変える検査だけ 50 年から）。州 D は 0 年から、州 C は 130 年から P の下。C の記録は
  * 145 年より後も P を指したまま。
@@ -9,7 +10,8 @@ import { describe, expect, it } from 'vitest';
 
 import { changeStart, deleteAnchor, setEnd } from '../anchor-series';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
-import type { Feature } from '../feature';
+import { isDirectDomainLeaf, type Feature } from '../feature';
+import { existingSliceAt } from '../hierarchy/existence';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
@@ -81,9 +83,67 @@ describe('editFeatureInterval — 延びた年の、前から居ない上位領�
     expect(recordsOfC(reopened)).toEqual(['130〜:P']);
   });
 
-  it('開始年を P の始まり（50 年）より前の 30 年へ動かすと、30〜50 年だけ所属を外す', () => {
+  it('開始年を P の始まり（50 年）より前の 30 年へ動かしても、所属は指したままで錨は増えない', () => {
+    // B191 段階 4: 30〜50 年は P が居ないので最上位と読まれるが、記録は P を指したまま 1 本。
+    // 前は 30〜50 年だけ所属を外す錨を割って書いていた。
     const before = material({ pStart: 50 });
     const after = edit(before, (series) => changeStart(series, anchorOfC(before, 130), y(30), calendar));
-    expect(recordsOfC(after)).toEqual(['30〜:最上位', '50〜:P']);
+    expect(recordsOfC(after)).toEqual(['30〜:P']);
   });
+
+  it('直轄領だけ終わりを外して P の終わった後へ延ばすと、延ばした区間は印を外してふつうの地物として存在する', () => {
+    // 直轄領は上位領域の集約記録が無い年には存在しないと読まれるので、指したままでは
+    // 最上位と読めず、延ばしても地図に出てこない。所有者の答え（2026-12-23「ア」）:
+    // 上位領域が終わった年からは直轄領の印を外し、ふつうの地物として残す。土地は消えない。
+    const d = leafTile('D', 0, 0, 10, 10, 'P');
+    const ddTile = leafTile('DD', 10, 0, 10, 10, 'P', [d]);
+    if (ddTile.feature.kind !== 'leaf') throw new Error('leaf');
+    const dd: Feature = { ...ddTile.feature, directDomain: true };
+    const before: readonly FeatureHistory[] = [
+      { featureId: fid('P'), series: { entries: [entryOf('P', 0, [aggregate('P', ['D', 'DD'])], [], 145)] } },
+      { featureId: fid('D'), series: { entries: [entryOf('D', 0, [d.feature], d.vertices)] } },
+      { featureId: fid('DD'), series: { entries: [entryOf('DD', 0, [dd], ddTile.vertices, 145)] } },
+    ];
+    const anchorId = before[2]!.series.entries[0]!.anchor.id;
+    const result = editFeatureInterval(before, fid('DD'), (series) => setEnd(series, anchorId, null, calendar), calendar);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    const records = result.histories
+      .find((h) => h.featureId === fid('DD'))!
+      .series.entries.map((entry) => {
+        const self = entry.anchor.snapshot.features.find((f) => f.id === fid('DD'))!;
+        return `${entry.start.year}〜${entry.end === null ? '' : entry.end.year}:${self.parentId === undefined ? '最上位' : String(self.parentId)}:${isDirectDomainLeaf(self) ? '直轄領' : '末端'}`;
+      });
+    // 前の錨の終わりは次の錨の開始（145 年）で効くので、明示の終わりは無い。
+    expect(records).toEqual(['0〜:P:直轄領', '145〜:最上位:末端']);
+    expect(existingSliceAt(result.histories, y(200), calendar).features.map((f) => String(f.id))).toContain('DD');
+  });
+
+  it('直轄領を有限の終わりまで延ばすと、不在区間だけ最上位の通常地物になり再登場区間は戻る', () => {
+    const d = leafTile('D', 0, 0, 10, 10, 'P');
+    const ddTile = leafTile('DD', 10, 0, 10, 10, 'P', [d]);
+    if (ddTile.feature.kind !== 'leaf') throw new Error('leaf');
+    const dd: Feature = { ...ddTile.feature, directDomain: true };
+    const before: readonly FeatureHistory[] = [
+      { featureId: fid('P'), series: { entries: [
+        entryOf('P', 10, [aggregate('P', ['D','DD'])], [], 80),
+        entryOf('P', 120, [aggregate('P', ['D'])], [], 180),
+      ] } },
+      { featureId: fid('D'), series: { entries: [entryOf('D', 10, [d.feature], d.vertices)] } },
+      { featureId: fid('DD'), series: { entries: [entryOf('DD', 30, [dd], ddTile.vertices, 80)] } },
+    ];
+    const result = editFeatureInterval(before, fid('DD'), series =>
+      setEnd(series, before[2]!.series.entries[0]!.anchor.id,y(150),calendar), calendar);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    for (const [year, parent, direct] of [[79,'P',true],[80,undefined,false],
+        [119,undefined,false],[120,'P',true],[149,'P',true]] as const) {
+      const found = existingSliceAt(result.histories,y(year),calendar).features.find(f=>f.id===fid('DD'));
+      expect(found, String(year)).toBeDefined();
+      expect(found?.parentId).toBe(parent);
+      expect(isDirectDomainLeaf(found!)).toBe(direct);
+      // 元の境界（面積 100、輪の頂点）は持ち越す。
+      expect(found?.kind === 'leaf' && dd.kind === 'leaf' && found.shape.rings[0]?.vertexIds).toEqual(dd.kind === 'leaf' && dd.shape.rings[0]?.vertexIds);
+    }
+    expect(existingSliceAt(result.histories,y(150),calendar).features.find(f=>f.id===fid('DD'))).toBeUndefined();
+  });
+
 });

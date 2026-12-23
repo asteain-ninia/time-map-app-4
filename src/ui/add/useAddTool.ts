@@ -20,7 +20,10 @@
 //   - 教訓 5.11: after a commit the host re-resolves selection from the new
 //     feature id the proposal carries.
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ProcessProgress } from '../../domain/consistency';
+import type { ProgressRequest } from '../shell/process-progress';
+import { PROCESS_PROGRESS_STRINGS } from '../shell/strings';
 
 import {
   ADD_TOOL_KIND,
@@ -61,7 +64,8 @@ import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId, VertexId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
-import { ADD_STRINGS, ADD_TEXT, shapeRejectionMessage, withReportHint } from './strings';
+import { ADD_STRINGS, ADD_TEXT, shapeRejectionMessage } from './strings';
+import { withReportHint } from '../strings';
 
 // --- The U13 adapter (the layer-crossing contract; 教訓 5.33) ----------------
 
@@ -72,6 +76,7 @@ import { ADD_STRINGS, ADD_TEXT, shapeRejectionMessage, withReportHint } from './
  * hook depends only on this signature (spec §依存, fixed by both-side tests).
  */
 export type StartAddProcess<S> = (proposal: AddProposal) => ProcessResult<S>;
+export type StartAddProcessWithProgress<S> = (proposal: AddProposal, request: ProgressRequest<S>) => void;
 
 // --- Flow phase (型経由の分岐; 教訓 5.19) -----------------------------------
 
@@ -103,6 +108,8 @@ export interface UseAddToolOptions<S> {
   readonly nextRingId: () => import('../../domain/ids').RingId;
   /** The U13 process-start adapter. */
   readonly startProcess: StartAddProcess<S>;
+  readonly startProcessWithProgress?: StartAddProcessWithProgress<S>;
+  readonly captureSaveGuard?: () => () => boolean;
   /**
    * Called when U13 commits: the host swaps the new domain state in and
    * re-resolves selection from `newFeatureId` (教訓 5.11). The hook does NOT touch
@@ -234,6 +241,8 @@ export interface UseAddToolState {
   readonly message: string | null;
   /** Whether the current session can confirm its shape (FR-76 完了可否). */
   readonly canComplete: boolean;
+  readonly saving: boolean;
+  readonly progress: ProcessProgress | null;
 }
 
 export interface UseAddToolActions {
@@ -292,6 +301,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     ids,
     nextRingId,
     startProcess,
+    startProcessWithProgress,
+    captureSaveGuard,
     onCommitted,
     onConflicts,
     resolveProximity,
@@ -303,6 +314,21 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   const [phase, setPhase] = useState<AddPhase>(ADD_PHASE.Idle);
   const [draft, setDraft] = useState<ShapeDraft | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [progress, setProgress] = useState<ProcessProgress | null>(null);
+  // Each save owns one token, including when the component is reset or unmounted.
+  const saveToken = useRef<object | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const timeRef = useRef(currentTime);
+  timeRef.current = currentTime;
+  useEffect(() => () => { saveToken.current = null; }, []);
+  const invalidateSave = useCallback(() => {
+    if (saveToken.current === null) return;
+    saveToken.current = null;
+    setSaving(false);
+    setProgress(null);
+  }, []);
   /**
    * いま出ている文が **カーソルを動かしても消してはいけない**ものか（増分 3）。
    *
@@ -328,15 +354,20 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   // The SINGLE reset契約 every exit path funnels through (教訓 5.2). Discards the
   // session, the confirmed draft and any message together.
   const discard = useCallback(() => {
+    invalidateSave();
+    sessionRef.current = null;
+    draftRef.current = null;
+    phaseRef.current = ADD_PHASE.Idle;
     setSession(resetSession()); // null
     setDraft(null);
     setMessage(null);
     setMessageSticky(false);
     setPhase(ADD_PHASE.Idle);
-  }, []);
+  }, [invalidateSave]);
 
   const start = useCallback(
     (tool: AddToolKind) => {
+      invalidateSave();
       // Start replaces the slot — any残存 from a prior session is dropped
       // (教訓 5.2 (a)). Carry the current grid-snap preference forward.
       const prevGridSnap = session?.gridSnap ?? false;
@@ -346,6 +377,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       // `placeAt` と続けて呼ぶ。React の state はこの入力が終わるまで反映されないので、
       // 写しを先に更新しておかないと最初の 1 点が黙って落ちる（教訓 5.7 の型の欠陥）。
       sessionRef.current = fresh;
+      draftRef.current = null;
       phaseRef.current = ADD_PHASE.Drawing;
       setDraft(null);
       setMessage(null);
@@ -353,7 +385,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       setSession(fresh);
       setPhase(ADD_PHASE.Drawing);
     },
-    [session],
+    [session, invalidateSave],
   );
 
   const placeAt = useCallback(
@@ -566,7 +598,9 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     (properties: NewFeatureProperties) => {
       const current = session;
       const confirmedDraft = draft;
-      if (current === null || confirmedDraft === null) return;
+      if (current === null || confirmedDraft === null || saveToken.current !== null) return;
+      if (startProcessWithProgress !== undefined && (sessionRef.current !== current ||
+        draftRef.current !== confirmedDraft || phaseRef.current !== ADD_PHASE.PropertyForm)) return;
       // **保存の直前に包含を確かめ直すことはしない**（GPT #3 への答え）。集約地物の実領域は
       // 子の和なので、**親自身の形の外に子が居てよい**（V8「新しい上位領域を作る」はその形で
       // ある）。含んでいることは上位領域である条件ではないので、ここで断ると正しい手順を
@@ -579,32 +613,69 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         ids,
         nextRingId,
       });
-      const result = startProcess(proposal);
-      switch (result.status) {
-        case PROCESS_STATUS.Committed:
-          // 教訓 5.11: hand the result + new feature id to the host to swap state
-          // and re-resolve selection. Then discard ALL transient state (教訓 5.2).
-          onCommitted(result, proposal.featureId, {
-            sharedVertexCount: proposal.snapshot.sharedCandidateIds.size,
-          });
-          discard();
-          break;
-        case PROCESS_STATUS.ConflictsPending:
-          // FR-62: pause confirmation; the host opens the conflict flow. The
-          // session/draft are kept (the edit is paused, not abandoned) until the
-          // conflict flow commits or cancels (which calls back into cancel()).
-          setMessage(null);
-          setPhase(ADD_PHASE.ConflictPaused);
-          onConflicts?.(result, proposal);
-          break;
-        case PROCESS_STATUS.Rejected:
-          // FR-115 / 117: show the Japanese message; record nothing (教訓 5.22).
-          setMessage(
-            result.kind === 'internal-error' ? withReportHint(result.message) : result.message,
-          );
+      const accept = (result: ProcessResult<S>): void => {
+        switch (result.status) {
+          case PROCESS_STATUS.Committed:
+            // 教訓 5.11: hand the result + new feature id to the host to swap state
+            // and re-resolve selection. Then discard ALL transient state (教訓 5.2).
+            onCommitted(result, proposal.featureId, {
+              sharedVertexCount: proposal.snapshot.sharedCandidateIds.size,
+            });
+            discard();
+            break;
+          case PROCESS_STATUS.ConflictsPending:
+            // FR-62: pause confirmation; the host opens the conflict flow. The
+            // session/draft are kept (the edit is paused, not abandoned) until the
+            // conflict flow commits or cancels (which calls back into cancel()).
+            setMessage(null);
+            phaseRef.current = ADD_PHASE.ConflictPaused;
+            setPhase(ADD_PHASE.ConflictPaused);
+            onConflicts?.(result, proposal);
+            break;
+          case PROCESS_STATUS.Rejected:
+            // FR-115 / 117: show the Japanese message; record nothing (教訓 5.22).
+            setMessage(
+              result.kind === 'internal-error' ? withReportHint(result.message) : result.message,
+            );
+            setMessageSticky(true);
+            phaseRef.current = ADD_PHASE.Rejected;
+            setPhase(ADD_PHASE.Rejected);
+            break;
+        }
+      };
+      if (startProcessWithProgress === undefined) {
+        accept(startProcess(proposal));
+        return;
+      }
+      const token = {};
+      const hostCurrent = captureSaveGuard?.() ?? (() => true);
+      saveToken.current = token;
+      setSaving(true);
+      const isCurrent = (): boolean =>
+        saveToken.current === token && sessionRef.current === current &&
+        draftRef.current === confirmedDraft && phaseRef.current === ADD_PHASE.PropertyForm &&
+        timeRef.current === currentTime && hostCurrent();
+      const finish = (result: ProcessResult<S> | undefined): void => {
+        if (saveToken.current !== token) return;
+        const currentInput = isCurrent();
+        saveToken.current = null;
+        setSaving(false);
+        setProgress(null);
+        if (currentInput && result !== undefined) accept(result);
+        else if (draftRef.current === confirmedDraft) {
+          setMessage(PROCESS_PROGRESS_STRINGS.staleSave);
           setMessageSticky(true);
-          setPhase(ADD_PHASE.Rejected);
-          break;
+        }
+      };
+      try {
+        startProcessWithProgress(proposal, {
+          isCurrent,
+          onProgress: (stage) => { if (isCurrent()) setProgress(stage); },
+          onFinished: finish,
+        });
+      } catch (error) {
+        finish(undefined);
+        throw error;
       }
     },
     [
@@ -615,6 +686,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       nextRingId,
       vertexBodyOf,
       startProcess,
+      startProcessWithProgress,
+      captureSaveGuard,
       onCommitted,
       onConflicts,
       discard,
@@ -636,6 +709,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     draft,
     message,
     canComplete,
+    saving,
+    progress,
     start,
     placeAt,
     preview,

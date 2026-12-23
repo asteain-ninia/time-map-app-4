@@ -50,11 +50,9 @@ import { DEFAULT_MERGE_TARGET_STYLE } from '../../render/reaffiliation-batch';
 
 import {
   MergeToolController,
-  type ScreenToWorld,
-  type FeatureAtPoint,
   type MergeDrawSink,
-  type ResolveLeafShape,
 } from './MergeToolController';
+import type { ScreenToWorld, FeatureAtPoint, ResolveLeafShape } from '../shell/tool-ports';
 import { MERGE_STRINGS } from './strings';
 import { MSG_MERGE_NOT_PRESENT, MSG_MERGE_VERTICAL } from '../../domain/merge/messages';
 import { createAnchor } from '../../domain/anchor';

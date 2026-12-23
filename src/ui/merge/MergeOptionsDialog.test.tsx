@@ -47,10 +47,8 @@ import { createSharedIdMint } from '../tool-bootstraps';
 
 import {
   MergeToolController,
-  type ScreenToWorld,
-  type FeatureAtPoint,
-  type ResolveLeafShape,
 } from './MergeToolController';
+import type { ScreenToWorld, FeatureAtPoint, ResolveLeafShape } from '../shell/tool-ports';
 import { MergeOptionsDialog } from './MergeOptionsDialog';
 import { MERGE_OPTIONS_STRINGS } from './strings';
 import type { PropertyDecision } from '../../domain/merge/index';
@@ -452,6 +450,20 @@ describe('MergeOptionsDialog — 共有モーダル a11y (useModalKeydown, revie
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  // 範囲8・止める指摘（分ける道具と同じ形）: 覆いを押して焦点が body へ
+  // 移ると Escape が届かなかった。覆いを押したら焦点を画面へ戻す。
+  it('覆いを押すと焦点が画面へ戻り、Escape が効く', () => {
+    const onCancel = vi.fn();
+    renderDialog({ onCancel });
+    const dialog = screen.getByTestId('merge-options-dialog');
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.pointerDown(screen.getByTestId('merge-options-backdrop'));
+    expect(document.activeElement).toBe(dialog);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it('末尾フォーカスから Tab で先頭へ循環する (Tab-wrap, 背面へ抜けない)', () => {
     renderDialog();
     const dialog = screen.getByTestId('merge-options-dialog');
@@ -482,7 +494,7 @@ describe('MergeOptionsDialog — 親が後の年に居なくなる予告（B146�
   ] as const;
 
   it('既存の上位領域を選んだときだけ、予告が出る', () => {
-    const notice = vi.fn((id: FeatureId) => (id === asFeatureId('leaf-a') ? '上位領域「leaf-a」は1600年に終わるので、その年から最上位になります' : null));
+    const notice = vi.fn((id: FeatureId) => (id === asFeatureId('leaf-a') ? '上位領域「leaf-a」は1600年に終わるので、その年もこの上位領域を指す地物は、最上位になります' : null));
     render(
       <MergeOptionsDialog
         parentCandidates={CANDIDATES}
@@ -495,7 +507,7 @@ describe('MergeOptionsDialog — 親が後の年に居なくなる予告（B146�
     );
     expect(screen.queryByTestId('merge-parent-absence-notice')).toBeNull();
     fireEvent.click(screen.getByTestId('merge-parent-existing'));
-    expect(screen.getByTestId('merge-parent-absence-notice').textContent).toContain('その年から最上位になります');
+    expect(screen.getByTestId('merge-parent-absence-notice').textContent).toContain('その年もこの上位領域を指す地物は、最上位になります');
     fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'leaf-b' } });
     expect(screen.queryByTestId('merge-parent-absence-notice')).toBeNull();
   });

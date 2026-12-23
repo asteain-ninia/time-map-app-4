@@ -188,6 +188,22 @@ describe('結合: 結果地物を置くと後の年に所属が輪になる上�
     );
   });
 
+  it('確定の年に名前が無く、輪になる年に名前がある置き場は id で言う（後の年の名前へ進まない。B432）', () => {
+    const base = world(3400, 'Y');
+    const nameless = (f: Feature): Feature => ({ ...f, attributes: { ...f.attributes, name: '' } });
+    const root = project(
+      base.histories.map((h) =>
+        h.featureId !== fid('D')
+          ? h
+          : own('D', [
+              [0, nameless(aggregate('D', ['D1'])), []],
+              [3400, aggregate('D', ['D1'], 'Y'), []],
+            ]),
+      ),
+    );
+    expectCycleRefusal(mergeAG(root, 3200, parentExisting(fid('D'))), 3400, 'D');
+  });
+
   it('新しい上位領域を作って国 D の下に置いても、3400 年に輪になるので断る', () => {
     const root = world(3400, 'Y');
     const decision = parentCreateWithTerminal({ name: '新連合' }, { kind: CREATE_TERMINAL.ExistingTop, topId: fid('D') });
@@ -346,6 +362,62 @@ describe('B301: 末端地物を行き先にする結合', () => {
     const root = terminalWorld('H');
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
     expect(mergeAG(root, 3200, parentExisting(fid('D'))).status).toBe(PROCESS_STATUS.Committed);
+  });
+
+  it('B301: 結果地物の作り替え（手順 7b\'）で止まっても、置き場が結果地物の下に入る年があれば輪の案内を出す', () => {
+    // B は 1000 年まで N の下、1000 年から C の下。0 年に C と D（末端どうし）を結合し、結果地物を B の下に置く。
+    // 1000 年から B は結果地物の下へ移るので、結果地物 → B → 結果地物の輪になる。
+    // 結果地物は 1000 年に下位領域 B を得るため集約地物へ作り替える段で止まるが、案内は形ではなく輪を言う。
+    const bInN = leafTile('B', 30, 0, 10, 10, 'N');
+    const bInC = leafTile('B', 30, 0, 10, 10, 'C');
+    const cLeaf = leafTile('C', 0, 0, 10, 10);
+    const cd = leafTile('CD', 0, 0, 10, 10, 'C');
+    const dLeaf = leafTile('D', 10, 0, 10, 10, undefined, [cLeaf]);
+    const root = project([
+      own('N', [[0, aggregate('N', ['B']), []]]),
+      own('B', [[0, bInN.feature, bInN.vertices], [1000, bInC.feature, bInC.vertices]]),
+      own('C', [[0, cLeaf.feature, cLeaf.vertices], [1000, aggregate('C', ['CD', 'B']), []]]),
+      own('CD', [[1000, { ...cd.feature, directDomain: true as const }, cd.vertices]]),
+      own('D', [[0, dLeaf.feature, dLeaf.vertices]]),
+    ]);
+    // N は B が離れる 1000 年で終わる形にしておく（下位領域の居ない集約地物を残さない）。
+    const nEntry = root.histories.find((h) => h.featureId === fid('N'))!.series.entries[0]!;
+    const histories = root.histories.map((h) =>
+      h.featureId === fid('N') ? { ...h, series: { entries: [{ ...nEntry, end: Y(1000) }] } } : h,
+    );
+    const before = project(histories);
+    expect(checkConsistency(before, calendar).inconsistencies).toEqual([]);
+    let n = 0;
+    const ids: ShapeToolIdPorts = {
+      nextFeatureId: () => asFeatureId(`R${String((n += 1))}`),
+      nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
+      nextRingId: () => asRingId(`mr-${String((n += 1))}`),
+    };
+    const at = timePointYearMonthDay(0, 1, 2);
+    const merge = buildMergeProposal({
+      features: featuresAt(before, at),
+      vertices: verticesAt(before, at),
+      targetIds: [fid('C'), fid('D')],
+      parentDecision: parentExisting(fid('B')),
+      propertyDecision: {
+        kind: PROPERTY_DECISION.New,
+        properties: { attributes: createBasicAttributes('R', 0, 1), color: cLeaf.feature.color },
+      },
+      ids,
+    });
+    if (merge.status !== MERGE_STATUS.Proposal) throw new Error(`結合の提案が断られた: ${JSON.stringify(merge)}`);
+    const original = serialize(before);
+    const result = createLiveMergeBinding({
+      getRoot: () => before,
+      nextVertexId: ids.nextVertexId,
+      nextRingId: ids.nextRingId,
+    }).startProcess(toMergeEditProposal(merge.proposal, at));
+    expect(result).toMatchObject({
+      status: PROCESS_STATUS.Rejected,
+      kind: REJECTION_KIND.ConstraintViolation,
+      message: msgMergeParentCycle(formatTimePoint(Y(1000)), 'leaf-B'),
+    });
+    expect(serialize(before)).toEqual(original);
   });
 
   it('別の日の形の問題は、その後に輪になる場合も形の断りを保つ', () => {

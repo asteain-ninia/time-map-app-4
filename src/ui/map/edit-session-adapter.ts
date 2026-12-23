@@ -35,6 +35,7 @@
 
 import {
   EDIT_TOOL,
+  RELEASE_OUTCOME,
   beginDrag,
   confirmRelease,
   constrainSetSlide,
@@ -67,9 +68,9 @@ import {
   type SelectionState,
 } from '../../domain/selection';
 import type { WorldCoordinate } from '../../domain/coordinate';
-import type { EditProposal, ProcessResult } from '../../domain/consistency';
+import { PROCESS_STATUS, type EditProposal, type ProcessResult } from '../../domain/consistency';
 import type { TimePoint } from '../../domain/time';
-import type { RingId, VertexId } from '../../domain/ids';
+import type { FeatureId, RingId, VertexId } from '../../domain/ids';
 import type { ScreenPoint } from '../../render';
 import type { EditSessionPort } from './ports';
 
@@ -104,6 +105,8 @@ export interface SlideSnapNeighbours {
    * (受け入れ基準6 第4項 / FR-89); absent for a plain outer-ring / line / point vertex.
    */
   readonly containment?: ParentContainment;
+  /** B173: the grabbed ring alone did not supply all these parent constraints. */
+  readonly checkSharedParentSnap?: true;
   /**
    * FR-80 × FR-28/FR-89 (N725-9 集合デルタ拘束): the REST of the rigidly moving set —
    * the primary's committed origin plus one obstacle bundle per COMPANION vertex,
@@ -139,8 +142,19 @@ export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByToo
    * minter (add / knife use the same one) and a freshly reserved id can never collide
    * with stored data (教訓 5.37). When absent, an edge hit begins NO session (an edge-add
    * cannot be honestly started without a reserved id — 教訓 5.7 no silent half-feature).
+   * 頂点・地物の移動でも同じ口で、動く頂点ごとの新しい番号を押した時点で予約する
+   * （頂点不変化）。口が無ければ移動は予約なしで始まり、従来どおり同じ番号で動く。
    */
   readonly nextVertexId?: () => VertexId;
+  /**
+   * 地物を引くときに、動く頂点の番号の一覧（押した時点で読む）。地物の移動で
+   * 動く頂点ごとに新しい番号を予約するために要る（頂点不変化）。集約地物は自分の
+   * 頂点を持たないので、計画の動く頂点（下位の末端地物の頂点のうち外と共有して
+   * いないもの）を渡す。
+   * 渡されなければ地物の移動は予約なしで始まり、従来どおり同じ番号で動く。
+   * 頂点の移動は主頂点と連れの頂点が押した時点で分かるので、この口は要らない。
+   */
+  readonly featureVertexIds?: (featureId: FeatureId) => readonly VertexId[];
   /**
    * Whether a feature-body hit should start a WHOLE-FEATURE move (受け入れ基準2 /
    * FR-88). A body hit only begins a {@link EDIT_TOOL.FeatureMove} session when this
@@ -227,6 +241,15 @@ export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByToo
   readonly snapDistancePx?: () => number;
   readonly suppressedSnapTargets?: (id: VertexId, position: WorldCoordinate, radius: number, project: WorldToScreen) => readonly VertexId[];
   /**
+   * 共有解除直後の吸着の抑え（B421）の引きの始まりと終わり。引いている最中に
+   * 吸着の距離の外へ出て解けた抑えは、引きが確定したときだけ解けたままにし、
+   * 取り消し・クリック・拒否など確定しなかった引きでは戻す。
+   */
+  readonly snapSuppressionDrag?: {
+    readonly begin: () => void;
+    readonly settle: (committed: boolean) => void;
+  };
+  /**
    * Query U10's spatial index for the near-candidate edge / terminal / vertex sets
    * around the current preview world position (the slide & snap inputs for one
    * frame). Called per move only when a session is live AND the dragged element is a
@@ -256,12 +279,40 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
   // The single in-flight session (null = idle). 受け入れ基準9 全パス破棄: it is set
   // on begin and cleared on release / cancel — never left dangling.
   let session: DragSession | null = null;
+  // 抑えの引きが始まっているか（begin で立て、終わりの全経路で 1 回だけ締める）。
+  let suppressionDragActive = false;
+  function settleSuppression(committed: boolean): void {
+    if (!suppressionDragActive) return;
+    suppressionDragActive = false;
+    deps.snapSuppressionDrag?.settle(committed);
+  }
+  function outcomeCommitted(outcome: ReleaseOutcome<S>): boolean {
+    return outcome.kind === RELEASE_OUTCOME.Processed &&
+      outcome.result.status === PROCESS_STATUS.Committed;
+  }
 
   // HB3-4: notify the host of the live session on every transition so it can draw the
   // dragged geometry at its preview position (follows the cursor) and clear it on
   // teardown (release / cancel). A pure transient mirror — never the commit (教訓 5.7).
   function notifyPreview(): void {
     deps.onPreview?.(session);
+  }
+
+  /**
+   * 動く頂点ごとに新しい番号を予約する（旧番号→新番号。頂点不変化）。辺に頂点を
+   * 足す道具の予約と同じ採番の口を通すので、保存されている番号と重ならない。
+   * 採番の口が無い、または動く頂点が無ければ undefined（予約なし）。
+   * 同じ番号が重なって渡されても予約は 1 つにする。
+   */
+  function reserveMovedVertexIds(
+    vertexIds: Iterable<VertexId>,
+  ): ReadonlyMap<VertexId, VertexId> | undefined {
+    if (deps.nextVertexId === undefined) return undefined;
+    const renames = new Map<VertexId, VertexId>();
+    for (const id of vertexIds) {
+      if (!renames.has(id)) renames.set(id, deps.nextVertexId());
+    }
+    return renames.size === 0 ? undefined : renames;
   }
 
   function targetFromHit(hit: HitResult): DragTarget | null {
@@ -276,12 +327,17 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
         selection === undefined
           ? undefined
           : companionVertexIdsFor(selection, hit.featureId, hit.vertexId);
+      const movedVertexRenames = reserveMovedVertexIds([
+        hit.vertexId,
+        ...(companionVertexIds ?? []),
+      ]);
       return {
         tool: EDIT_TOOL.VertexMove,
         featureId: hit.featureId,
         vertexId: hit.vertexId,
         ...(ringId !== undefined ? { ringId } : {}),
         ...(companionVertexIds !== undefined ? { companionVertexIds } : {}),
+        ...(movedVertexRenames !== undefined ? { movedVertexRenames } : {}),
       };
     }
     if (hit.kind === HIT_KIND.FeatureBody) {
@@ -289,7 +345,14 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       // FR-88). Gated by the host so a body hit that is merely selecting (not on the
       // active feature, or move not permitted) stays plain U22 selection.
       if (deps.featureMoveAllowed?.(hit) === true) {
-        return { tool: EDIT_TOOL.FeatureMove, featureId: hit.featureId };
+        const movedVertexRenames = reserveMovedVertexIds(
+          deps.featureVertexIds?.(hit.featureId) ?? [],
+        );
+        return {
+          tool: EDIT_TOOL.FeatureMove,
+          featureId: hit.featureId,
+          ...(movedVertexRenames !== undefined ? { movedVertexRenames } : {}),
+        };
       }
       return null;
     }
@@ -446,7 +509,23 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
           movingSet === undefined ||
           movingSet.companions.length === 0 ||
           setDeltaAdmitsSnap(movingSet.primaryFrom, snapTarget.position, movingSet.companions);
-        if (admitted) {
+        // B173: an attraction must not pull a shared vertex through the newly considered
+        // parents. Build the moving parent outlines at the SNAP position, not the earlier
+        // raw cursor position, and pass through the same slide rule (also when only one
+        // formerly-missed parent was found on a shared outer/hole edge).
+        let parentAdmits = true;
+        if (admitted && neighbours.checkSharedParentSnap === true) {
+          const atSnap = deps.neighboursAt!(snapTarget.position, live);
+          const checked = constrainSlide({
+            start: live.start,
+            target: snapTarget.position,
+            edges: atSnap.edges,
+            candidates: atSnap.candidates,
+            ...(atSnap.containment === undefined ? {} : { containment: atSnap.containment }),
+          });
+          parentAdmits = checked.position.lon === snapTarget.position.lon && checked.position.lat === snapTarget.position.lat;
+        }
+        if (admitted && parentAdmits) {
           previewOut = snapTarget.position; // rigid: companions ride d_snap, primary welds to it.
         } else {
           snap = null; // constraint wins: the snap cannot carry the set legally, so drop it.
@@ -462,12 +541,17 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
 
   return {
     begin(hit: HitResult, point: ScreenPoint): boolean {
+      settleSuppression(false); // 前の引きが残っていたら、確定しなかったものとして締める。
       const target = targetFromHit(hit);
       if (target === null) {
         session = null;
         return false;
       }
       session = beginDrag(target, deps.screenToWorld(point));
+      if (session.draggedVertexId !== undefined && deps.snapSuppressionDrag !== undefined) {
+        deps.snapSuppressionDrag.begin();
+        suppressionDragActive = true;
+      }
       notifyPreview(); // HB3-4: open the transient preview at the press position.
       return true;
     },
@@ -509,11 +593,13 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
             ...(rings === undefined ? {} : { movingRings: rings }),
           });
           session = discardDrag();
+          settleSuppression(outcomeCommitted(outcome));
           notifyPreview();
           deps.onReleased(outcome, tool, placed);
           return;
         }
         session = discardDrag(); // 全経路破棄 (教訓5.2) — click leaves no transient.
+        settleSuppression(false); // クリックでは何も確定しないので、解けた抑えは戻す。
         notifyPreview(); // HB3-4: clear any preview the press opened (null).
         return;
       }
@@ -536,12 +622,14 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       // onReleased → recordCommit) is what draws next — no double-draw, no jump.
       const released = session;
       session = discardDrag(); // 全経路破棄 (教訓5.2).
+      settleSuppression(outcomeCommitted(outcome));
       notifyPreview(); // preview is gone (null).
       deps.onReleased(outcome, tool, released);
     },
 
     cancel(): void {
       session = discardDrag(); // drop the transient, run no confirm (教訓5.2).
+      settleSuppression(false); // 取り消した引きで解けた抑えは戻す（B421）。
       notifyPreview(); // HB3-4: clear the preview (null) on abandon / mode switch.
     },
   };

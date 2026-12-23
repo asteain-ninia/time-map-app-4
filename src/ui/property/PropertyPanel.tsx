@@ -33,8 +33,9 @@
 //   | 対象が解決できなくなった（選択解除・不在年）| 捨てる前に聞く   | 出す |
 //   | 自分の保存が成功した直後                    | 黙って追従       | 出さない（失われるものが無い、教訓 5.53） |
 //   | 取り消し／やり直し                          | 黙って捨てる     | 出さない（ドメインの巻き戻しのほうが強い） |
-//   | 鍵を「読むだけ」にする                      | 黙って捨てる     | 出さない（編集経路が閉じる） |
+//   | 鍵を「読むだけ」にする                      | 捨てる前に聞く   | 入口で出す（B414） |
 //   | プロジェクトを開く／新規                    | 捨てる前に聞く   | 出す（下の注記） |
+//   | 形を確定して名前の入力へ進む                | 隠して残す       | 出さない（B415。確認が立てば右の欄を見せる） |
 //
 // **注記（プロジェクトの読み込み）**: 読み込みは選択を消すので、この画面からは
 // 「編集対象が変わった」と見分けが付かない。素性欄へ「いま読み込んだ」を伝える合図が
@@ -59,7 +60,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 import type { PaletteThemeId } from '../../domain/coloring';
 import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/feature';
 import { existenceIntervals } from '../../domain/hierarchy/existence';
-import type { AnchorId, FeatureId } from '../../domain/ids';
+import { stringTupleKey, type AnchorId, type FeatureId } from '../../domain/ids';
 import { ownerLookupFromMap, type VertexOwnerLookup } from '../../domain/selection';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare as compareNormalizedTime } from '../../domain/time/normalized';
@@ -108,7 +109,7 @@ import {
   type EditPlan,
 } from './edit-plan';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, detailDocumentTooLongMessage, featureKindJaLabel } from './messages';
-import type { DeselectApproval, DraftChangeBlocker, DraftChangeGuard, PropertyDraftStatusStore } from './draft-status';
+import type { DeselectApproval, DraftChangeBlocker, DraftChangeGuard, PropertyDraftStatusStore, SettingsDraftProbe } from './draft-status';
 import type { NameFieldFocusStore } from './name-focus';
 import {
   DISPLAY_KIND,
@@ -247,8 +248,29 @@ interface DraftOrigin {
   /** 記録を変える操作の途中で止めたとき、［入力中の内容を捨てる］のあとに続ける手（B156）。 */
   readonly then?: (() => boolean | void) | undefined;
   readonly onApprovalBlocked?: (() => void) | undefined;
+  /** この確認が開いている間に来た操作を断るときの知らせ（B423）。 */
+  readonly onBlockedByOpenConfirm?: (() => void) | undefined;
   /** 返事の時点で確認する。別の確認が開いているかの判定には使わない。 */
   readonly validateBeforeDiscard?: (() => boolean) | undefined;
+}
+
+function propertyEditorAnchorId(
+  series: AnchorSeries | null, selected: AnchorId | null, time: TimePoint, calendar: Calendar,
+): AnchorId | null {
+  if (series === null) return null;
+  if (selected !== null && series.entries.some((entry) => entry.anchor.id === selected)) return selected;
+  const resolved = resolveAt(series, time, calendar);
+  return resolved.kind === 'present' ? resolved.entry.anchor.id : null;
+}
+
+function propertyEditorKey(featureId: FeatureId | null, anchorId: AnchorId | null, year: number): string {
+  // id は任意の文字列を許すので、区切りでつなぐと別の編集対象が同じ鍵になりうる（B308）。
+  // id が無い場合（null）と空文字の id も区別する。
+  return stringTupleKey([
+    featureId === null ? null : String(featureId),
+    anchorId === null ? null : String(anchorId),
+    year,
+  ]);
 }
 
 /** 下書きの種（作り直しの判定に使う）。 */
@@ -467,18 +489,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 錨表で目立たせる錨: 利用者が明示的に選んだもの、無ければ現在時刻で実効なもの。
   // **編集時刻はこれではなく現在時刻である**（増分 2）。ここは「どの行に印を付けるか」
   // と「下書きをいつ作り直すか」の目印にだけ使う。
-  const effectiveAnchorId = useMemo<AnchorId | null>(() => {
-    if (displaySeries === null) return null;
-    // 選んだ錨は、いまの錨表に出ている行のときだけ使う（別の地物を選ぶ前に選んだ錨は捨てる）。
-    if (
-      selectedAnchorId !== null &&
-      anchorRows.some((r) => r.entry.anchor.id === selectedAnchorId)
-    ) {
-      return selectedAnchorId;
-    }
-    const r = resolveAt(displaySeries, currentTime, calendar);
-    return r.kind === 'present' ? r.entry.anchor.id : null;
-  }, [selectedAnchorId, displaySeries, anchorRows, currentTime, calendar]);
+  const effectiveAnchorId = useMemo(
+    () => propertyEditorAnchorId(displaySeries, selectedAnchorId, currentTime, calendar),
+    [displaySeries, selectedAnchorId, currentTime, calendar],
+  );
 
   // 教訓 5.6 / 5.15: anchor selection syncs the session current time to the
   // anchor START via the SAME setCurrentTime action every time path uses.
@@ -551,9 +565,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   }, [targetFeatureId, feature, effectiveAnchorId, currentTime]);
   // 編集対象の同一性: 地物 × 錨 × **年**。年を鍵に入れるのは、錨が 1 本しか無い地物でも
   // 「1200 年で打って 1500 年へ移った」ら保存の行き先が変わるからである（N-04）。
-  const editTargetKey = `${String(targetFeatureId ?? '')}|${String(effectiveAnchorId ?? '')}|${String(
-    currentTime.year,
-  )}`;
+  const editTargetKey = propertyEditorKey(targetFeatureId, effectiveAnchorId, currentTime.year);
 
   // 初回の種も **打っている場所を覚える**。null のままにしていたときは、選んでから
   // 一度も対象が変わっていない状態で打ちかけを捨てていた（N-04 が効かない）。
@@ -603,14 +615,47 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     () => ({ draft, seed, autoColorWentManual }),
     [draft, seed, autoColorWentManual],
   );
+  // 選択を外して出した確認では対象が空になるが、打ちかけは元の地物のものとして
+  // 残っている。対象の空をそのまま渡すと「打ちかけ無し」と読まれ、確認の間に
+  // 終了・新規・開くをしても聞かずに入力が消えた。
+  const draftOwnerId = pendingDiscard?.featureId ?? targetFeatureId;
   useLayoutEffect(() => {
-    draftStatus?.set(dirty ? targetFeatureId : null, replacementDraft);
-  }, [draftStatus, dirty, targetFeatureId, replacementDraft]);
+    draftStatus?.set(dirty ? draftOwnerId : null, replacementDraft);
+  }, [draftStatus, dirty, draftOwnerId, replacementDraft]);
   useLayoutEffect(() => () => { draftStatus?.set(null); }, [draftStatus]);
 
-  // 鍵を「読むだけ」にしたら下書きは **黙って捨てる**（K-5 / GPT#2）。編集経路そのものが
-  // 閉じるので、開け直したときに古い打ちかけが復活してはいけない。確認を出さないのは、
-  // 利用者自身が閉じた操作だからである。
+  // 同じ編集先の確定値だけが動くとき、下の黙って追従する枝が打ちかけを作り直す。
+  // 設定の確定前にも、実際の種と錨の選び方で同じ問いを読めるようにする。
+  const settingsDraftProbe = useMemo<SettingsDraftProbe | null>(() => {
+    const owner = pendingDiscard?.featureId ?? targetFeatureId;
+    if (!dirty || !canEdit(mode) || owner === null) return null;
+    const pinned = owner === targetFeatureId ? selectedAnchorId : null;
+    return {
+      featureId: owner,
+      revision: replacementDraft,
+      pendingReturn: pendingDiscard?.deselectApproval?.requestedAt ?? pendingDiscard?.time ?? null,
+      wouldReset: (feature, series, time) => (
+        seed.key === propertyEditorKey(
+          owner, propertyEditorAnchorId(series, pinned, time, calendar), time.year,
+        ) ||
+        // 確認が開いている間は、錨の無い年に新しい錨ができて編集対象の錨だけが
+        // 差し替わる形も数える。数えないと配色の保存が通り、記録が変わったことで
+        // 確認の照合が古くなり、［入力中の内容を捨てる］が1回断られて2回押す形になる。
+        // 確認が開いていない形は今までどおり（保存後に確認が出て打ちかけを守る）。
+        (pendingDiscard !== null && seed.origin?.featureId === owner &&
+          seed.origin.time.year === time.year)
+      ) && !propertyValuesEqual(seed.baseline, feature === null ? EMPTY_VALUES : valuesFromFeature(feature)),
+    };
+  }, [dirty, mode, targetFeatureId, pendingDiscard, seed, selectedAnchorId, calendar, replacementDraft]);
+  useLayoutEffect(() => {
+    draftStatus?.setSettingsDraftProbe(settingsDraftProbe);
+    return () => { draftStatus?.setSettingsDraftProbe(null); };
+  }, [draftStatus, settingsDraftProbe]);
+
+  // 鍵を「読むだけ」にしたら下書きは捨てる（K-5 / GPT#2）。捨てる前の確認は鍵の入口で
+  // 出す（B414。道具の確認が先で、右の欄の確認はその後）。ここへ来るのは確認が済んで
+  // 閉じると決まった後なので、ここでは聞かずに捨てる。編集経路そのものが閉じるので、
+  // 開け直したときに古い打ちかけが復活してはいけない。
   const [wasEditable, setWasEditable] = useState(canEdit(mode));
   // 鍵を閉じると選択も外れる（store.setMode が一時状態を捨てる）ので、**同じ描画で**
   // 「対象が変わった」の枝も成立してしまう。捨てたばかりのときは確認を出さない。
@@ -723,6 +768,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   const { onDraftConfirmChange } = props;
   const draftConfirmOpen = pendingDiscard !== null;
+  const draftConfirmOpenRef = useRef(draftConfirmOpen);
+  draftConfirmOpenRef.current = draftConfirmOpen;
   useEffect(() => {
     onDraftConfirmChange?.(draftConfirmOpen);
   }, [onDraftConfirmChange, draftConfirmOpen]);
@@ -791,21 +838,33 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // この板で止める（B156）。手は毎描画で最新を指すので、預けるのは 1 回でよい。
   const askBeforeChangeRef = useRef<DraftChangeGuard>(() => false);
   const readChangeBlockerRef = useRef<DraftChangeBlocker>(() => undefined);
-  const changeBlocker = (incoming?: () => void): (() => void) | undefined =>
-    pendingDiscard === null ? undefined :
-      pendingDiscard.deselectApproval?.onBlocked ?? incoming ?? pendingDiscard.onApprovalBlocked;
+  // B423: 先に開いている確認に断られる操作へ、「状況が変わった」ではなく
+  // 確認が開いていることを理由として告げる。知らせの手は、来た操作・先の確認の順で引く。
+  const changeBlocker = (
+    incoming?: () => void,
+    incomingOpenConfirm?: () => void,
+  ): (() => void) | undefined => {
+    if (pendingDiscard === null) return undefined;
+    const cannotCohabit = pendingDiscard.deselectApproval !== undefined ||
+      pendingDiscard.onApprovalBlocked !== undefined || incoming !== undefined;
+    if (!cannotCohabit) return undefined;
+    return incomingOpenConfirm ?? pendingDiscard.onBlockedByOpenConfirm ??
+      pendingDiscard.deselectApproval?.onBlockedByOpenConfirm ??
+      pendingDiscard.deselectApproval?.onBlocked ?? incoming ??
+      pendingDiscard.onApprovalBlocked;
+  };
   readChangeBlockerRef.current = (featureId) =>
     dirty && featureId === targetFeatureId && seed.origin !== null ? changeBlocker() : undefined;
-  askBeforeChangeRef.current = (featureId, proceed, onApprovalBlocked, validateBeforeDiscard) => {
+  askBeforeChangeRef.current = (featureId, proceed, onApprovalBlocked, validateBeforeDiscard, onBlockedByOpenConfirm) => {
     if (!dirty || featureId !== targetFeatureId || seed.origin === null) return false;
-    const blocked = changeBlocker(onApprovalBlocked);
+    const blocked = changeBlocker(onApprovalBlocked, onBlockedByOpenConfirm);
     if (blocked !== undefined) {
       blocked();
       return true;
     }
     // 別の板がすでに出ているときは、その板への答えに操作を続けて預ける（黙って消さない）。
     if (pendingDiscard === null) {
-      setPendingDiscard({ ...seed.origin, then: proceed, onApprovalBlocked, validateBeforeDiscard });
+      setPendingDiscard({ ...seed.origin, then: proceed, onApprovalBlocked, validateBeforeDiscard, onBlockedByOpenConfirm });
     } else {
       const earlier = pendingDiscard.then;
       if (earlier === proceed) return true; // 一覧の選択は最後の要求だけを再開する。
@@ -828,6 +887,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     return draftStatus.setGuard(
       (...args) => askBeforeChangeRef.current(...args),
       (featureId) => readChangeBlockerRef.current(featureId),
+      () => draftConfirmOpenRef.current,
     );
   }, [draftStatus]);
 
@@ -835,7 +895,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   askBeforeDeselectRef.current = (featureId, approval) => {
     if (!dirty || featureId !== targetFeatureId || seed.origin === null) return false;
     if (pendingDiscard !== null) {
-      approval.onBlocked();
+      (approval.onBlockedByOpenConfirm ?? approval.onBlocked)();
       return true;
     }
     setPendingDiscard({
@@ -1123,6 +1183,43 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     el.select();
   }, [nameFocusRequest, targetFeatureId]);
 
+  // 錨表は、存在する年の素性欄と、存在しない年の案内の両方に出す（B268）。空の錨・下位領域の
+  // 無い集約地物の錨を選ぶとその年へ移るので、不在の案内だけでは、その錨の開始年を動かす・
+  // 消す欄へ届かなかった。出す部品と配線は 1 つに寄せ、枝ごとに写しを作らない（教訓 §5.44）。
+  const anchorSection =
+    displaySeries !== null && targetFeatureId !== null ? (
+      <AnchorSection
+        // Feature-scoped key so React REMOUNTS the section on a target change,
+        // resetting its transient state (教訓 5.2).
+        key={targetFeatureId}
+        rows={anchorRows}
+        featureIdForDiff={targetFeatureId}
+        currentTime={currentTime}
+        calendar={calendar}
+        selectedAnchorId={effectiveAnchorId}
+        onSelectAnchor={handleSelectAnchor}
+        {...(intervalEditable
+          ? { featureId: targetFeatureId, onEditInterval: handleEditInterval }
+          : {})}
+        {...(anchorIntervalDispatch?.describeAnchorDelete
+          ? {
+              describeAnchorDelete: (intent: AnchorIntervalEditIntent, deletedStart: TimePoint) =>
+                anchorIntervalDispatch.describeAnchorDelete?.(intent, deletedStart) ?? {
+                  cascaded: [],
+                  outcome: null,
+                },
+            }
+          : {})}
+        onModalChange={propertyModals.channel('anchor-delete-impact')}
+        resolveParentName={resolveParentName}
+        openStartEditor={
+          startEditorSignal !== null && startEditorSignal.featureId === targetFeatureId
+            ? startEditorSignal
+            : null
+        }
+      />
+    ) : null;
+
   return (
     <div className="property-panel" data-testid="property-panel" ref={rootRef}>
       {/* N-04 の確認は **素性欄の枝の外**に描く。選択が外れた／その年に地物が居なく
@@ -1166,26 +1263,34 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         // **選択は保ったまま、居ない理由を名前で言う**（司令塔の決定 (12)）。終わらせた年
         // （以後）に「選択された地物が見つかりません。」と出すと、押した操作が失敗した
         // ように読める（設計適合 指摘 5 / バグ狩り 2-3）。
-        <div className="property-panel__absent" data-testid="property-absent">
-          <div className="property-panel__head" data-testid="property-panel-head">
-            <div className="property-panel__title">
-              <span className="property-panel__name" data-testid="property-title-name">
-                {absentName}
-              </span>
+        <>
+          <div className="property-panel__absent" data-testid="property-absent">
+            <div className="property-panel__head" data-testid="property-panel-head">
+              <div className="property-panel__title">
+                <span className="property-panel__name" data-testid="property-title-name">
+                  {absentName}
+                </span>
+              </div>
             </div>
           </div>
-          {/* **その年には存在しないことを先に言う**（B26。2026-11-03 の所有者の裁定）。年を動かしても
-              選択は保つので、編集の欄が無い理由と、戻れば続けられることをここで読ませる。どの年にも存在しない
-              地物には「存在する年へ移ると」と言わない（下の行が、どの年にも存在しないと言う）。 */}
-          {existence.kind !== 'never' && (
-            <p className="property-panel__guidance" data-testid="property-absent-year">
-              {PROPERTY_STRINGS.absentAtYear(formatTimePoint(currentTime))}
+          {/* 本文の器は存在する年の枝と同じ位置に置く。空の錨を選んで不在の年へ移っても
+              錨表が作り直されず、焦点と開いた欄が残る（B268）。 */}
+          <div className="property-panel__body" data-testid="property-panel-body">
+            {/* **その年には存在しないことを先に言う**（B26。2026-11-03 の所有者の裁定）。年を動かしても
+                選択は保つので、素性の欄が無い理由と、戻れば続けられることをここで読ませる。錨表は
+                下に出す（B268）。どの年にも存在しない地物には「存在する年へ移ると」と言わない
+                （下の行が、どの年にも存在しないと言う）。 */}
+            {existence.kind !== 'never' && (
+              <p className="property-panel__guidance" data-testid="property-absent-year">
+                {PROPERTY_STRINGS.absentAtYear(formatTimePoint(currentTime))}
+              </p>
+            )}
+            <p className="property-panel__guidance" data-testid="end-here-state">
+              {absentState}
             </p>
-          )}
-          <p className="property-panel__guidance" data-testid="end-here-state">
-            {absentState}
-          </p>
-        </div>
+            {anchorSection}
+          </div>
+        </>
       ) : feature === null ? (
         <GuidanceMessage decision={decision} />
       ) : (
@@ -1262,38 +1367,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
               {...(endHereAction === null ? {} : endHereAction)}
             />
 
-            {displaySeries !== null && (
-              <AnchorSection
-                // Feature-scoped key so React REMOUNTS the section on a target change,
-                // resetting its transient state (教訓 5.2).
-                key={targetFeatureId ?? 'none'}
-                rows={anchorRows}
-                featureIdForDiff={feature.id}
-                currentTime={currentTime}
-                calendar={calendar}
-                selectedAnchorId={effectiveAnchorId}
-                onSelectAnchor={handleSelectAnchor}
-                {...(intervalEditable
-                  ? { featureId: feature.id, onEditInterval: handleEditInterval }
-                  : {})}
-                {...(anchorIntervalDispatch?.describeAnchorDelete
-                  ? {
-                      describeAnchorDelete: (intent: AnchorIntervalEditIntent, deletedStart: TimePoint) =>
-                        anchorIntervalDispatch.describeAnchorDelete?.(intent, deletedStart) ?? {
-                          cascaded: [],
-                          outcome: null,
-                        },
-                    }
-                  : {})}
-                onModalChange={propertyModals.channel('anchor-delete-impact')}
-                resolveParentName={resolveParentName}
-                openStartEditor={
-                  startEditorSignal !== null && startEditorSignal.featureId === targetFeatureId
-                    ? startEditorSignal
-                    : null
-                }
-              />
-            )}
+            {anchorSection}
 
             <DetailDocumentSection
               // 下書きの作り直しは編集対象（地物×錨×年）が変わったときだけ。パネルが

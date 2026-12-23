@@ -42,6 +42,14 @@ export interface NextTargetPreference {
     readonly ownerFeatureId: FeatureId;
     readonly vertexIds: ReadonlySet<VertexId>;
   };
+  /**
+   * この編集で付け替わった頂点の旧番号→新番号（頂点の移動・吸着）。選んでいる
+   * 頂点が旧番号なら新しい番号へ付け替えて選択を保つ。付け替え先が同じ番号に
+   * 重なる場合は 1 つにまとまる。
+   */
+  readonly vertexRenames?: ReadonlyMap<VertexId, VertexId>;
+  /** 取り消し専用。新番号から元番号の全候補を保ち、戻した地物の引用で絞る。 */
+  readonly undoVertexRenameCandidates?: ReadonlyMap<VertexId, readonly VertexId[]>;
 }
 
 function survivesResult(id: DomainId, result: CommandResult): boolean {
@@ -80,7 +88,10 @@ export function reresolveAfterStructureChange(
     } else {
       const kept = new Set<VertexId>();
       for (const vid of next.vertexIds) {
-        if (!result.deleted.has(vid)) kept.add(vid);
+        // 付け替わった頂点は新しい番号で選んだままにする（消えた番号として
+        // 外さない）。付け替え先が消えている場合は外す。
+        const renamed = preference.vertexRenames?.get(vid) ?? vid;
+        if (!result.deleted.has(renamed)) kept.add(renamed);
       }
       next = withVertexSet(next, next.vertexOwner, kept);
     }
@@ -127,6 +138,20 @@ export interface ExistenceAtTime<T> {
    * 実装（省略）は「存在する」とみなす ―― 消えたかどうか分からないものを外さない。
    */
   featureExistsInAnyYear?(featureId: FeatureId): boolean;
+  /**
+   * 年の移動で、選んでいる頂点が移動先の年に同じ番号で居ないとき、同じ角の
+   * 別の番号へ選び直すための対応。頂点を動かすと新しい番号になるので、動かした
+   * 年をまたいで年を替えると、同じ角でも番号が違い、そのままでは選択が外れる。
+   * 対応は書き置き（旧番号→新番号の記録）で引き、輪の並びの位置では引かない
+   * ―― 削除と追加で並びが変わると、同じ位置には別の頂点が居る。対応が無ければ
+   * `undefined`（選択は外れる）。年の移動（{@link revalidateForTimeMove}）だけが読む。
+   */
+  sameCornerVertexId?(
+    ownerFeatureId: FeatureId,
+    vertexId: VertexId,
+    fromTime: T,
+    toTime: T,
+  ): VertexId | undefined;
 }
 
 /**
@@ -147,8 +172,9 @@ export function revalidateForTimeMove<T>(
   state: SelectionState,
   time: T,
   existence: ExistenceAtTime<T>,
+  fromTime?: T,
 ): SelectionState {
-  return pruneVerticesAndTransientForTime(state, time, existence);
+  return pruneVerticesAndTransientForTime(state, time, existence, fromTime);
 }
 
 /**
@@ -206,6 +232,7 @@ function pruneVerticesAndTransientForTime<T>(
   state: SelectionState,
   time: T,
   existence: ExistenceAtTime<T>,
+  fromTime?: T,
 ): SelectionState {
   let next = state;
 
@@ -216,15 +243,32 @@ function pruneVerticesAndTransientForTime<T>(
     } else {
       const kept = new Set<VertexId>();
       for (const vid of next.vertexIds) {
-        if (existence.vertexExistsAt(owner, vid, time)) kept.add(vid);
+        // 移動先の年にも同じ番号が居れば、それを保つ。対応（書き置き）を先に
+        // 見ると、輪の並びが変わった年で選択が別の頂点へ移ってしまう。
+        if (existence.vertexExistsAt(owner, vid, time)) {
+          kept.add(vid);
+          continue;
+        }
+        // 同じ番号が無いときだけ、書き置きの対応で同じ角の別の番号へ選び直す
+        // （動かした年をまたぐと番号が変わるため）。対応が無ければ選択は外れる。
+        const renamed =
+          fromTime === undefined
+            ? undefined
+            : existence.sameCornerVertexId?.(owner, vid, fromTime, time);
+        if (renamed !== undefined && existence.vertexExistsAt(owner, renamed, time)) {
+          kept.add(renamed);
+        }
       }
-      // Rebuild ONLY when a vertex was actually dropped. `kept ⊆ vertexIds`, so an
-      // equal size means nothing was pruned — return `next` UNCHANGED (same reference)
-      // rather than allocating an identical set. This makes revalidateForTime IDEMPOTENT
-      // on a fully-present selection, so a reference-equality check by a caller (第10波
-      // #5: applyCommandResult only re-sets the selection when revalidation changed it)
-      // is exact and the common no-op path fires no redundant store notification / redraw.
-      if (kept.size !== next.vertexIds.size) {
+      // Rebuild ONLY when a vertex was actually dropped or renamed. An equal-size
+      // set of the same ids means nothing changed — return `next` UNCHANGED (same
+      // reference) rather than allocating an identical set. This makes
+      // revalidateForTime IDEMPOTENT on a fully-present selection, so a
+      // reference-equality check by a caller (第10波 #5: applyCommandResult only
+      // re-sets the selection when revalidation changed it) is exact and the common
+      // no-op path fires no redundant store notification / redraw.
+      const unchanged =
+        kept.size === next.vertexIds.size && [...kept].every((vid) => next.vertexIds.has(vid));
+      if (!unchanged) {
         next = withVertexSet(next, owner, kept);
       }
     }

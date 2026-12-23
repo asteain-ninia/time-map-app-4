@@ -58,7 +58,9 @@ export function OverwriteConfirmDialog(props: OverwriteConfirmDialogProps): JSX.
         id="overwrite-confirm"
         title={OVERWRITE_STRINGS.title}
         initialPosition={INITIAL_POSITION}
-        zIndex={zIndex ?? 1000}
+        // 終了・入れ替えの確認に続いて出るので、同じ高さ（1200）で重なりの
+        // 画面（1000）より上に出す。未保存警告とは描く順でこちらが上になる。
+        zIndex={zIndex ?? 1200}
         onClose={cancel}
       >
         <div className="unsaved-dialog" data-testid="overwrite-dialog">

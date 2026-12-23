@@ -21,6 +21,16 @@ export function seriesCarriesOwner(series: AnchorSeries, ownerId: FeatureId): bo
 }
 
 /**
+ * 系列のどれかの錨に、地物が 1 つでも載っているか。{@link seriesCarriesOwner} とは意味が違う:
+ * 持ち主が居なくても、ほかの地物が載っていれば真である。下位領域を自分の系列へ移した後の
+ * 写し元を落とす判定（`affiliation/materialize.ts`）は、持ち主の有無ではなくこちらで見る
+ * （持ち主で見ると、まだ移していない地物の記録ごと歴史を落としてしまう。B270 の残り）。
+ */
+export function seriesCarriesAnyFeature(series: AnchorSeries): boolean {
+  return series.entries.some((e) => e.anchor.snapshot.features.length > 0);
+}
+
+/**
  * `ownerId` の歴史が持ち主の載る錨を 1 本も持たなければ、その歴史を落とした `histories`。持ち主が載っていれば、
  * または歴史が無ければ、`histories` をそのまま返す。落とす歴史の錨には、ほかの地物の記録は載っていない（記録の
  * 置き場は自分の歴史の錨の 1 通り。B58）ので、ほかの地物を道連れにしない。

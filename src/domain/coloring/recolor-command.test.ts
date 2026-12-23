@@ -458,6 +458,14 @@ describe('composeWithRecolor — 色がぶつかっていない面は塗り直�
     const repainted = composeWithRecolor(structuralCommand(), base, full, { previous: DEFAULT_PALETTE, current }, port).execute(base).state;
     expect([...after.colors]).toEqual([...repainted.colors]);
   });
+
+  it('テーマ名に改行と JSON の切れ端が入っていても、別のパレットへの変更を見落とさない（B177）', () => {
+    const base = fourAuto();
+    const previous = createPalette('ocean"\n["#111111"]', ['#222222', '#333333', '#444444', '#555555']);
+    const current = createPalette('ocean', ['#111111', '#222222', '#333333', '#444444']);
+    const after = composeWithRecolor(structuralCommand(), base, full, { previous, current }, port).execute(base).state;
+    expect(after.colors.get('A')!.fillColor).toBe('#111111');
+  });
 });
 
 describe('composeWithRecolor — まとめて書ける口はまとめて書く（4 回目のバグ狩りの 1-2）', () => {

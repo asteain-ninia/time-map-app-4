@@ -47,20 +47,45 @@ export interface ShellBinding {
   readonly isSelectToolActive: boolean;
 }
 
+interface LockGuard {
+  /** 開いている右欄の確認などで断るとき、その理由を知らせる。 */
+  readonly refusesClose: () => boolean;
+  readonly onChanged: () => void;
+  /** 道具の返事を待つ間に、承認する下書きが別のものに替わっていないか。 */
+  readonly isCurrent?: () => boolean;
+  /** 道具の承認後も下書きを保ち、右の欄だけに聞く。承認時に両方を捨てる。 */
+  readonly askBeforeClose?: (proceed: () => boolean, validate: () => boolean) => void;
+}
+
 /** Both the lock button and the view command must ask before changing mode. */
-export function setShellLocked<S>(store: StoreApi<SessionStore<S>>, locked: boolean): void {
+export function setShellLocked<S>(store: StoreApi<SessionStore<S>>, locked: boolean, guard?: LockGuard): void {
   const before = store.getState();
   if (!locked) {
     if (before.mode === EDIT_MODE.View) before.setMode(EDIT_MODE.Edit);
     return;
   }
-  if (before.mode === EDIT_MODE.View) return;
+  if (before.mode === EDIT_MODE.View || guard?.refusesClose()) return;
   // 取りやめになる場合は、右の欄に「読むだけ」の状態を一度も渡さない。
-  before.runAfterDraftSettled(() => {
-    const live = store.getState();
-    if (!deferredIntentStillCurrent(before, live, { kind: 'lock' })) return;
-    live.setMode(EDIT_MODE.View);
-  }, false, 'lock');
+  before.runAfterDraftSettled((_description, discardApproved) => {
+    // 道具の返事を待つ間に別の板が開いた場合も、確認を上書きせず、道具もまだ捨てない。
+    if (guard?.refusesClose()) return;
+    const validate = (): boolean => {
+      if (deferredIntentStillCurrent(before, store.getState(), { kind: 'lock' }) &&
+        (guard?.isCurrent?.() ?? true)) return true;
+      guard?.onChanged();
+      return false;
+    };
+    if (!validate()) return;
+    const close = (): boolean => {
+      if (!validate()) return false;
+      discardApproved?.();
+      store.getState().setMode(EDIT_MODE.View);
+      return true;
+    };
+    // 確認が2つ要る場合、2枚目を断っても道具・右欄の入力が揃って残る。
+    if (guard?.askBeforeClose !== undefined) guard.askBeforeClose(close, validate);
+    else close();
+  }, false, 'lock', guard !== undefined);
 }
 
 export function useShell<S>(store: StoreApi<SessionStore<S>>): ShellBinding {

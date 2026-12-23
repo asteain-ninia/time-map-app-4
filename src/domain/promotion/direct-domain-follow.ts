@@ -15,7 +15,8 @@
 // 修復でできた直轄領は、作るときだけ区間ごとにその年の上位領域の名前・色から作った。直轄領ができた後で上位領域を改名しても、
 // どの作り方の直轄領も付いて行かなかった。この 1 本（{@link syncDirectDomainLooks}）を、直轄領を作る確定
 // （`materialize-over-time.ts`）、右の欄の保存（`editing/apply-proposal.ts` の `applyEditProposal`）、存続期間の編集
-// （`affiliation/interval-edit.ts`）が、結果の記録に当てる（教訓 §5.44）。純粋。
+// （`affiliation/interval-edit.ts`）、合体の確定（`editing/apply-merge-proposal.ts`。結果地物の下へ移った直轄領）が、
+// 結果の記録に当てる（教訓 §5.44）。純粋。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { deriveAnchorId } from '../anchor-id';
@@ -39,7 +40,7 @@ import {
   withoutDirectDomainMark,
   type Feature,
 } from '../feature';
-import type { FeatureId } from '../ids';
+import { stringTupleKey, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -143,7 +144,10 @@ function syncSeries(
     const keyOf = (look: ParentLook | undefined): string =>
       look === undefined
         ? ''
-        : `${aspects.name ? look.name : ''}\u0000${aspects.color ? JSON.stringify(look.color) : ''}`;
+        : stringTupleKey([
+            aspects.name ? look.name : null,
+            aspects.color ? JSON.stringify(look.color) : null,
+          ]);
     const end = effectiveEnd(entries, i, calendar);
     const pieces: Piece[] = [{ start: entry.start, look: lookInSeries(parent, parentId, entry.start, calendar) }];
     for (const p of parent.entries) {

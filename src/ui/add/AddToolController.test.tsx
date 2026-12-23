@@ -57,10 +57,12 @@ import {
   AddToolController,
   type AddDrawSink,
   type AddToolControllerProps,
-  type ScreenToWorld,
 } from './AddToolController';
+import type { ScreenToWorld } from '../shell/tool-ports';
 
 import { ADD_PHASE } from './useAddTool';
+import { runProcessSteps } from '../shell/process-progress';
+import type { ProcessSteps } from '../../domain/consistency';
 
 /** 保存を同期で走らせる（`useDeferredCommit` の既定は 1 コマ遅らせる。B39 の進行表示）。 */
 const SYNC_COMMIT = (run: () => void): void => {
@@ -125,6 +127,7 @@ function mountApp(
     readonly onModalChange?: (open: boolean) => void;
     /** 保存を遅らせる口（既定は同期）。 */
     readonly commitScheduler?: (run: () => void) => void;
+    readonly startProcessWithProgress?: AddToolControllerProps<S>['startProcessWithProgress'];
     /** 既存の頂点への吸着の当たり判定（既定は無し）。 */
     readonly resolveProximity?: AddToolControllerProps<S>['resolveProximity'];
   } = {},
@@ -170,6 +173,7 @@ function mountApp(
           store={store}
           commitScheduler={extra.commitScheduler ?? SYNC_COMMIT}
           startProcess={startProcess}
+          {...(extra.startProcessWithProgress === undefined ? {} : { startProcessWithProgress: extra.startProcessWithProgress })}
           ids={{
             nextFeatureId: () => asFeatureId(`f${++f}`),
             nextVertexId: () => asVertexId(`v${++v}`),
@@ -592,42 +596,24 @@ describe('U23 バグハント第11波 (#3/#6): focus guard on the drawing keydow
     input.remove();
   });
 
-  it('Escape は文字の欄の中でも道具が受ける（A2 で #6 の契約が変わった）', () => {
-    // **旧い契約はここを「道具は受けない」に固定していた**。だが形を確定して名前を
-    // 打つ局面では、大域の側も `focus-guard` で降りるので **Escape を誰も受けない**
-    // （押しても何も起きない）状態ができていた ―― §D.4 の「連打すれば必ず素の状態に
-    // 戻る」が、いちばん抜けにくい局面で破れていた。
-    //
-    // いまは道具が受ける。ただし **打ちかけのある欄では 1 度聞いてから**捨てる
-    // （打った文字を黙って失わない）。欄が `data-pristine` を名乗らないときは
-    // 「打ちかけがある」側に倒す。
+  it('点を打っている局面では、関係の無い欄の中の Escape を道具が受けない（B401）', () => {
+    // 名前を打つ局面の Escape は道具が受ける（A2。下の素性入力の節）が、点を打っている
+    // 局面で右の欄や一覧の絞り込みの欄に入って Escape を押したときは、その欄から抜ける
+    // 打鍵であって、描きかけを捨てる打鍵ではない。分ける・穴あけは前からそうなっていて、
+    // 追加だけが受けていた（打ちかけのある欄では余計な確認、無い欄では知らせなしに消えた）。
     mountApp();
     drawTwoVertices();
-    const input = focusedInputWith({ type: 'text' });
-    const ev = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true });
-    act(() => {
-      input.dispatchEvent(ev);
-    });
-    // 打った点はまだ残っている（黙って消さない）。
-    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('2');
-    expect(confirmShown()).toBe(true);
-    // 道具が受けたので、欄の native な Escape は走らせない。
-    expect(ev.defaultPrevented).toBe(true);
-    input.remove();
-  });
-
-  it('打ちかけの無い欄（data-pristine="true"）からの Escape は、聞かずにやめる（A2）', () => {
-    // 素性欄の Enter は「保存して次へ」なので、送ったあとは次の名前欄に焦点が入った
-    // ままになる。そこで押した Escape に確認が出ると、**打っていないのに聞かれる**。
-    mountApp();
-    drawTwoVertices();
-    const input = focusedInputWith({ type: 'text', pristine: true });
-    act(() => {
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true }));
-    });
-    expect(confirmShown()).toBe(false);
-    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
-    input.remove();
+    for (const input of [focusedInputWith({ type: 'text' }), focusedInputWith({ type: 'text', pristine: true })]) {
+      const ev = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true });
+      act(() => {
+        input.dispatchEvent(ev);
+      });
+      expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('2');
+      expect(confirmShown()).toBe(false);
+      // 欄の native な Escape（欄から抜ける・打ちかけを戻す）を止めない。
+      expect(ev.defaultPrevented).toBe(false);
+      input.remove();
+    }
   });
 
   it('日本語変換の最中の Escape（isComposing / keyCode 229）は、道具が「やめる」と読まない（バグ狩り 1-2）', () => {
@@ -1439,6 +1425,75 @@ describe('U23 手直し 2 回目 D1: 一覧で別の地物を選んだときの�
     expect(discarded).toEqual([1]);
     expect(focused).toHaveLength(1);
   });
+
+  it('B424: 選択を外して同じ地物を選び直しても、描きかけを捨てるか聞かない', () => {
+    const h = mountApp();
+    selectTool('tool-add.area');
+    act(() => {
+      h.store.getState().setActiveFeature(asFeatureId('f-first'));
+    });
+    clickMap(0, 0);
+    clickMap(5, 0);
+    clickMap(5, 5);
+    act(() => {
+      h.store.getState().setActiveFeature(null);
+    });
+    expect(screen.queryByTestId('add-draft-discard-confirm')).toBeNull();
+    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
+    act(() => {
+      h.store.getState().setActiveFeature(asFeatureId('f-first'));
+    });
+    expect(screen.queryByTestId('add-draft-discard-confirm')).toBeNull();
+    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
+    // 選択を外したあと別の地物を選べば、従来どおり聞く。
+    act(() => {
+      h.store.getState().setActiveFeature(null);
+    });
+    act(() => {
+      h.store.getState().setActiveFeature(asFeatureId('f-other'));
+    });
+    expect(screen.getByTestId('add-draft-discard-confirm')).toBeInTheDocument();
+    act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
+    expect(h.store.getState().activeFeature).toBe(asFeatureId('f-first'));
+    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
+  });
+
+  it('B424: 確定できる点数に届いていなくても、選択を外して同じ地物を選び直せば捨てない', () => {
+    const discarded: number[] = [];
+    const h = mountApp(undefined, { onDraftDiscarded: (n) => discarded.push(n) });
+    selectTool('tool-add.area');
+    act(() => {
+      h.store.getState().setActiveFeature(asFeatureId('f-first'));
+    });
+    clickMap(0, 0);
+    act(() => {
+      h.store.getState().setActiveFeature(null);
+    });
+    act(() => {
+      h.store.getState().setActiveFeature(asFeatureId('f-first'));
+    });
+    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('1');
+    expect(discarded).toEqual([]);
+  });
+
+  it('B424: 描きかけが無い間に選択を外したら、前に選んでいた地物も特別扱いしない', () => {
+    const h = mountApp();
+    selectTool('tool-add.area');
+    act(() => {
+      h.store.getState().setActiveFeature(asFeatureId('f-first'));
+    });
+    act(() => {
+      h.store.getState().setActiveFeature(null);
+    });
+    clickMap(0, 0);
+    clickMap(5, 0);
+    clickMap(5, 5);
+    act(() => {
+      h.store.getState().setActiveFeature(asFeatureId('f-first'));
+    });
+    // 未選択で描き始めた形なので、どの地物を選んでも従来どおり聞く。
+    expect(screen.getByTestId('add-draft-discard-confirm')).toBeInTheDocument();
+  });
 });
 
 // ============================================================================
@@ -1524,7 +1579,8 @@ describe('U23 手直し A2: 素性を入力している局面でも Escape が�
     { tool: 'tool-add.line', count: 2, focus: '欄の外' },
   ])('B401: 名前を打った $tool は $focus から Esc しても確認する', ({ tool, count, focus }) => {
     const discarded = vi.fn();
-    const app = mountApp(() => committed, { onDraftDiscarded: discarded });
+    const lost = vi.fn();
+    const app = mountApp(() => committed, { onDraftDiscarded: discarded, onDraftLost: lost });
     selectTool(tool);
     clickMap(0, 0);
     clickMap(5, 0);
@@ -1562,8 +1618,10 @@ describe('U23 手直し A2: 素性を入力している局面でも Escape が�
     expect(screen.queryByTestId('add-property-form')).toBeNull();
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
     expect(confirmShown()).toBe(false);
-    expect(discarded).toHaveBeenCalledTimes(1);
-    expect(discarded).toHaveBeenCalledWith(count);
+    // 素性の局面で捨てたものは頂点の数ではなく、形と打った内容で言う（B406）。
+    expect(discarded).not.toHaveBeenCalled();
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(lost.mock.calls[0]?.[0]).toBe('描いた形と打った内容を捨てました');
     expect(app.proposals).toHaveLength(0);
   });
 
@@ -1760,6 +1818,50 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
     expect(screen.queryByTestId('add-input-layer')).not.toBeNull();
   });
 
+  it('B406: 名前を打った局面で別の道具へ持ち替えようとしたら聞く。続けるで名前が残り、捨てるで打った内容まで言う', () => {
+    const discarded: number[] = [];
+    const lost: string[] = [];
+    mountApp(undefined, {
+      onDraftDiscarded: (n) => discarded.push(n),
+      onDraftLost: (what) => lost.push(what),
+    });
+    drawCompletableFace();
+    completeIntoPropertyForm();
+    const name = screen.getByTestId('add-name');
+    fireEvent.change(name, { target: { value: '捨てられる名前' } });
+    act(() => fireEvent.click(screen.getByTestId('tool-edit.knife')));
+    expect(confirmShown()).toBe(true);
+    expect(screen.queryByTestId('add-property-form')).not.toBeNull();
+    act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
+    expect(confirmShown()).toBe(false);
+    expect(screen.getByTestId('add-name')).toHaveValue('捨てられる名前');
+    expect(lost).toEqual([]);
+    act(() => fireEvent.click(screen.getByTestId('tool-edit.knife')));
+    expect(confirmShown()).toBe(true);
+    act(() => fireEvent.click(screen.getByTestId('add-draft-discard-yes')));
+    expect(screen.queryByTestId('add-property-form')).toBeNull();
+    expect(discarded).toEqual([]);
+    expect(lost).toEqual(['描いた形と打った内容を捨てました']);
+  });
+
+  it('B406: 名前を打っていない局面でも鍵を閉じようとしたら聞く。捨てるで描いた形を捨てたと言う', () => {
+    const discarded: number[] = [];
+    const lost: string[] = [];
+    const h = mountApp(undefined, {
+      onDraftDiscarded: (n) => discarded.push(n),
+      onDraftLost: (what) => lost.push(what),
+    });
+    drawCompletableFace();
+    completeIntoPropertyForm();
+    act(() => h.store.getState().setMode(EDIT_MODE.View));
+    expect(confirmShown()).toBe(true);
+    expect(h.store.getState().mode).not.toBe(EDIT_MODE.View);
+    act(() => fireEvent.click(screen.getByTestId('add-draft-discard-yes')));
+    expect(h.store.getState().mode).toBe(EDIT_MODE.View);
+    expect(discarded).toEqual([]);
+    expect(lost).toEqual(['描いた形を捨てました']);
+  });
+
   it('確定に届かない量なら、道具の持ち替えでも鍵でも聞かずに捨てる（押し直せば済む）', () => {
     const h = mountApp();
     selectTool('tool-add.area');
@@ -1806,5 +1908,82 @@ describe('U23 手直し A4: 確認の板が出ているあいだは「ダイア�
     expect(modal.at(-1)).toBe(true);
     pressEscape(); // reason=escape なので 2 回目は「捨てる」
     expect(modal.at(-1)).toBe(false);
+  });
+});
+
+describe('B4 progress: mounted add property form', () => {
+  function form() {
+    selectTool('tool-add.point');
+    clickMap(10, 20);
+    act(() => fireEvent.click(screen.getByTestId('add-complete')));
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '入力を保つ' } });
+  }
+  it('slow save shows real stages, locks inputs, and commits only once after final step', () => {
+    let time = 0;
+    const queued: (() => void)[] = [];
+    let calls = 0;
+    const h = mountApp(undefined, {
+      startProcessWithProgress: (_proposal, request) => {
+        calls += 1;
+        function* steps(): ProcessSteps<ProcessResult<S>> {
+          yield { stage: 'prepare' };
+          time += 130;
+          yield { stage: 'detect', slice: { current: 1, total: 2 }, part: 'shapes' };
+          time += 20;
+          yield { stage: 'final-check' };
+          return committed;
+        }
+        runProcessSteps(steps(), { ...request, now: () => time, schedule: (run) => queued.push(run),
+          onError: (error) => { throw error; } });
+      },
+    });
+    const before = h.store.getState().domain;
+    form();
+    fireEvent.click(screen.getByTestId('add-save'));
+    expect(screen.getByTestId('add-save-busy')).toHaveTextContent('断面 1/2');
+    expect(screen.getByTestId('add-name')).toHaveValue('入力を保つ');
+    expect(screen.getByTestId('add-name')).toHaveAttribute('readonly');
+    expect(screen.getByTestId('add-save')).toBeDisabled();
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    expect(calls).toBe(1);
+    expect(h.store.getState().domain).toBe(before);
+    expect(h.committedInfo).toHaveLength(0);
+    act(() => queued.shift()!());
+    expect(screen.getByTestId('add-save-busy')).toHaveTextContent('確定する形');
+    expect(h.committedInfo).toHaveLength(0);
+    act(() => queued.shift()!());
+    expect(h.committedInfo).toHaveLength(1);
+    expect(screen.queryByTestId('add-save-busy')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('add-property-form')).not.toBeInTheDocument();
+  });
+
+  it('rejects an interleaved root change and keeps the actual typed fields available', () => {
+    let resume: (() => void) | undefined;
+    const h = mountApp(undefined, {
+      startProcessWithProgress: (_proposal, request) => {
+        request.onProgress({ stage: 'detect' });
+        resume = () => request.onFinished(request.isCurrent() ? committed : undefined);
+      },
+    });
+    form();
+    fireEvent.click(screen.getByTestId('add-save'));
+    const changed: S = { tag: 'initial' };
+    act(() => h.store.setState({ domain: changed }));
+    act(() => resume!());
+    expect(h.store.getState().domain).toBe(changed);
+    expect(h.committedInfo).toHaveLength(0);
+    expect(screen.queryByTestId('add-save-busy')).not.toBeInTheDocument();
+    expect(screen.getByTestId('add-name')).toHaveValue('入力を保つ');
+    expect(screen.getByTestId('add-save')).toBeEnabled();
+  });
+
+  it('short save finishes without a progress display', () => {
+    const h = mountApp(undefined, {
+      startProcessWithProgress: (_proposal, request) => request.onFinished(committed),
+    });
+    form();
+    fireEvent.click(screen.getByTestId('add-save'));
+    expect(h.committedInfo).toHaveLength(1);
+    expect(screen.queryByTestId('add-save-busy')).not.toBeInTheDocument();
   });
 });

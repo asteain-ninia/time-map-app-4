@@ -520,4 +520,110 @@ describe('flattening (FR-109): the ellipsoid of revolution', () => {
       1e-12,
     );
   });
+  it('does not jump at the antipode (B331)', () => {
+    // 反対側ちょうどでは極を通る子午線の半分を返すので、そのすぐ外でも
+    // 赤道沿いの弧の長さ（半赤道）へ跳ばない。地球の扁平率では差が約 34 km。
+    for (const flattening of [0.0034, 0.05, 0.5]) {
+      const gp = createGeoParams(40075, flattening);
+      const halfMeridian = lineLengthKm([c(0, -90), c(0, 90)], gp);
+      for (const deltaDeg of [1e-5, 1e-3, 0.01, 0.1]) {
+        const d = greatCircleDistanceKm(c(0, 0), c(180 - deltaDeg, 0), gp);
+        expect(d).toBeLessThanOrEqual(halfMeridian + 1e-9);
+        expect(d).toBeGreaterThan(halfMeridian - deltaDeg * 200);
+      }
+      // 緯度のある反対側でも、近づく向きによらず半子午線へ寄る。
+      for (const [dlon, dlat] of [[0.01, 0], [0, 0.01], [0.01, 0.01], [-0.01, 0.01]] as const) {
+        const d = greatCircleDistanceKm(c(0, 30), c(180 + dlon, -30 + dlat), gp);
+        expect(Math.abs(d - halfMeridian)).toBeLessThan(2);
+      }
+      // 反対側から離れれば、描く弧の長さに戻る（赤道沿いでは経度差そのまま）。
+      // 扁平率 0.5 では経度差 170 度でも極経由のほうが短いので、そちらを返す。
+      if (flattening <= 0.05) {
+        expectRelClose(
+          greatCircleDistanceKm(c(0, 0), c(170, 0), gp),
+          (40075 / 360) * 170,
+          1e-9,
+        );
+      } else {
+        expectRelClose(greatCircleDistanceKm(c(0, 0), c(170, 0), gp), halfMeridian, 1e-9);
+      }
+    }
+  });
+  it('exact antipodes with latitude are half a meridian, whichever way round', () => {
+    // 範囲4審査の止める指摘: 緯度のあるちょうど反対側の2点で、弧の向きを出す
+    // 引き算の桁落ちにより、大円距離が数十〜数百 km と大きく短く出ていた
+    // （逆向きでは正しい値になる組もあった）。正しい値は半子午線（約 20,004 km）。
+    const gp = createGeoParams(40075, 1 / 298.257);
+    const halfMeridian = lineLengthKm([c(0, -90), c(0, 90)], gp);
+    for (const [lonA, latA, lonB, latB] of [
+      [-80, -70, 100, 70],
+      [-180, -45, 0, 45],
+      [-146, -61, 34, 61],
+    ] as const) {
+      expect(Math.abs(greatCircleDistanceKm(c(lonA, latA), c(lonB, latB), gp) - halfMeridian))
+        .toBeLessThan(0.5);
+      expect(Math.abs(greatCircleDistanceKm(c(lonB, latB), c(lonA, latA), gp) - halfMeridian))
+        .toBeLessThan(0.5);
+    }
+    // 緯度・経度を刻んで反対側の組を多数回す（1度刻みの総当たりで
+    // 32,580組中3,254組が 0.5 km を超えて外れていた）。
+    let violations = 0;
+    let worst = 0;
+    for (let lat = -89; lat <= 89; lat += 1) {
+      for (let lon = -180; lon < 180; lon += 2) {
+        const d = greatCircleDistanceKm(c(lon, lat), c(lon + 180, -lat), gp);
+        const err = Math.abs(d - halfMeridian);
+        if (err > worst) worst = err;
+        if (err > 0.5) violations += 1;
+      }
+    }
+    expect(violations, `worst error ${worst} km`).toBe(0);
+    // ほぼ反対側（微小なずれ）でも短くならない。
+    for (const offset of [1e-7, 1e-5, 1e-3]) {
+      for (let lat = -80; lat <= 80; lat += 10) {
+        for (let lon = -180; lon < 180; lon += 30) {
+          for (const [dlon, dlat] of [[offset, 0], [0, offset]] as const) {
+            const d = greatCircleDistanceKm(c(lon, lat), c(lon + 180 + dlon, -lat + dlat), gp);
+            expect(Math.abs(d - halfMeridian)).toBeLessThan(0.5);
+          }
+        }
+      }
+    }
+  });
+  // B337: 扁平率が 1 に近いと、子午線曲率半径の山が極のごく近く（幅は極半径と
+  // 赤道半径の比の程度）に寄り、数値積分が拾いきれず極から極までの距離が
+  // 小さく出ていた。離心率の二乗も 1 に丸まり、面積が NaN / Infinity になった。
+  // 期待値は、媒介変数表示の子午線の弧長と帯の面積の式を高精度で積分した値。
+  it.each([
+    // [扁平率, 半子午線, 赤道から極への斜めの線, 緯度 80 度で極を越える大円,
+    //  緯度 89.999999 度で極を越える大円, 全面積, 緯度 80 度より極側の面積]
+    [0.99, 12735.8915394417, 15982.6243687043, 12713.5995648798, 0.0222222222221884,
+      254782835.600723, 126945915.867577],
+    [0.99999, 12732.3954552452, 16362.3751247653, 12732.3954329025, 22.2221883759196,
+      254647909.257858, 127323954.182074],
+    [0.999999999, 12732.3954473516, 16366.1894886492, 12732.3954473516, 12711.5477681901,
+      254647908.947033, 127323954.473516],
+  ])('flattening %s (near 1) still measures through the pole (B337)',
+    (flattening, halfMeridian, diagonal, overPole, nearPole, wholeArea, capArea) => {
+      const flat = createGeoParams(40000, flattening);
+      expectRelClose(equirectangularDistanceKm(c(0, -90), c(0, 90), flat), halfMeridian, 1e-9);
+      expectRelClose(greatCircleDistanceKm(c(0, -90), c(0, 90), flat), halfMeridian, 1e-9);
+      expectRelClose(equirectangularDistanceKm(c(0, 0), c(90, 90), flat), diagonal, 1e-9);
+      expectRelClose(greatCircleDistanceKm(c(0, 80), c(180, 80), flat), overPole, 1e-9);
+      // 緯度 89.999999 度そのものの倍精度表現が余緯度（1e-6 度）に相対 1e-8
+      // 程度の誤差を持つので、この 1 件だけ許す誤差を緩める。
+      expectRelClose(
+        greatCircleDistanceKm(c(0, 89.999999), c(180, 89.999999), flat),
+        nearPole,
+        1e-8,
+      );
+      const whole: WorldCoordinate[] = [];
+      for (let lon = -180; lon <= 180; lon += 30) whole.push(c(lon, -90));
+      for (let lon = 180; lon >= -180; lon -= 30) whole.push(c(lon, 90));
+      expectRelClose(ringAreaKm2(whole, flat), wholeArea, 1e-9);
+      const cap: WorldCoordinate[] = [];
+      for (let lon = -180; lon <= 180; lon += 30) cap.push(c(lon, 80));
+      for (let lon = 180; lon >= -180; lon -= 30) cap.push(c(lon, 90));
+      expectRelClose(ringAreaKm2(cap, flat), capArea, 1e-9);
+    });
 });

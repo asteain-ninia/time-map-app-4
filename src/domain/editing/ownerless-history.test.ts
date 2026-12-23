@@ -10,7 +10,11 @@ import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
 
-import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history';
+import {
+  seriesCarriesAnyFeature,
+  seriesCarriesOwner,
+  withoutOwnerlessHistory,
+} from './ownerless-history';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const vertices = [
@@ -54,6 +58,14 @@ describe('seriesCarriesOwner / withoutOwnerlessHistory（持ち主の居ない�
     const histories = [history('A', [[1200, []]]), other];
     expect(seriesCarriesOwner(histories[0]!.series, asFeatureId('A'))).toBe(false);
     expect(withoutOwnerlessHistory(histories, asFeatureId('A'))).toEqual([other]);
+  });
+
+  it('持ち主が居なくてもほかの地物が載っていれば、seriesCarriesAnyFeature は真（B270）', () => {
+    // 写し元を落とす判定はこちら。持ち主の判定で落とすと、まだ移していない地物が道連れになる。
+    const guestOnly = history('A', [[1000, [leaf('B')]]]);
+    expect(seriesCarriesOwner(guestOnly.series, asFeatureId('A'))).toBe(false);
+    expect(seriesCarriesAnyFeature(guestOnly.series)).toBe(true);
+    expect(seriesCarriesAnyFeature(history('A', [[1200, []]]).series)).toBe(false);
   });
 
   it('歴史が無ければ、そのまま', () => {

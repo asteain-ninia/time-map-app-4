@@ -758,7 +758,7 @@ export function jumpControls(page: Page): { readonly year: Locator; readonly go:
 // ---------------------------------------------------------------------------
 
 /**
- * `window.__E2E_HARNESS__.loadProject(path)` の結果 (src/ui/e2e/harness.ts と同じ定義)。
+ * `window.__E2E__.loadProject(path)` の結果 (src/ui/e2e/harness.ts と同じ定義)。
  * 'loaded' = ドメインが差し替わった / 'not-loaded' = 拒否・中止・失敗で現状維持 /
  * 'busy' = 別の file 操作が進行中で落とされた。
  */
@@ -768,7 +768,7 @@ export type LoadProjectOutcome = 'loaded' | 'not-loaded' | 'busy';
  * 絶対パスの .gimoza を、メニューの「開く」と同じ流れ (未保存ガード → 読込 → 修復判定 →
  * reflect → 保存先の昇格) で読み込む。ネイティブダイアログは開かない。
  *
- * 口は renderer の `window.__E2E_HARNESS__.loadProject` — main が E2E_TEST=1 のときだけ
+ * 口は renderer の `window.__E2E__.loadProject` — main が E2E_TEST=1 のときだけ
  * preload に旗を渡し、preload が E2E ブリッジを公開し、FileOpsController がそれを見て登録する
  * (src/shell/ipc/e2e-harness.ts)。`launchApp` は E2E_TEST=1 で起動するので、ここでは口が
  * 生えるのを待ってから呼ぶ。読み込みの完了 (reflect まで) を待って結果を返す。
@@ -780,7 +780,7 @@ export type LoadProjectOutcome = 'loaded' | 'not-loaded' | 'busy';
 export async function loadProject(page: Page, projectPath: string): Promise<LoadProjectOutcome> {
   await page.waitForFunction(
     () =>
-      typeof (globalThis as { __E2E_HARNESS__?: { loadProject?: unknown } }).__E2E_HARNESS__
+      typeof (globalThis as { __E2E__?: { loadProject?: unknown } }).__E2E__
         ?.loadProject === 'function',
     undefined,
     { timeout: 15_000 },
@@ -788,11 +788,11 @@ export async function loadProject(page: Page, projectPath: string): Promise<Load
   return page.evaluate(async (p) => {
     const harness = (
       globalThis as {
-        __E2E_HARNESS__?: { loadProject?: (path: string) => Promise<LoadProjectOutcome> };
+        __E2E__?: { loadProject?: (path: string) => Promise<LoadProjectOutcome> };
       }
-    ).__E2E_HARNESS__;
+    ).__E2E__;
     if (harness?.loadProject === undefined) {
-      throw new Error('window.__E2E_HARNESS__.loadProject が無い (E2E_TEST=1 で起動したか)');
+      throw new Error('window.__E2E__.loadProject が無い (E2E_TEST=1 で起動したか)');
     }
     return harness.loadProject(p);
   }, projectPath);
@@ -829,17 +829,17 @@ export interface ProjectStats {
 export async function projectStats(page: Page): Promise<ProjectStats> {
   await page.waitForFunction(
     () =>
-      typeof (globalThis as { __E2E_HARNESS__?: { getProjectStats?: unknown } }).__E2E_HARNESS__
+      typeof (globalThis as { __E2E__?: { getProjectStats?: unknown } }).__E2E__
         ?.getProjectStats === 'function',
     undefined,
     { timeout: 15_000 },
   );
   return page.evaluate(() => {
     const harness = (
-      globalThis as { __E2E_HARNESS__?: { getProjectStats?: () => ProjectStats } }
-    ).__E2E_HARNESS__;
+      globalThis as { __E2E__?: { getProjectStats?: () => ProjectStats } }
+    ).__E2E__;
     if (harness?.getProjectStats === undefined) {
-      throw new Error('window.__E2E_HARNESS__.getProjectStats が無い (E2E_TEST=1 で起動したか)');
+      throw new Error('window.__E2E__.getProjectStats が無い (E2E_TEST=1 で起動したか)');
     }
     return harness.getProjectStats();
   });
@@ -879,7 +879,7 @@ export interface LeafReport {
 export async function leafReport(page: Page, query: LeafReportQuery): Promise<LeafReport> {
   await page.waitForFunction(
     () =>
-      typeof (globalThis as { __E2E_HARNESS__?: { getLeafReport?: unknown } }).__E2E_HARNESS__
+      typeof (globalThis as { __E2E__?: { getLeafReport?: unknown } }).__E2E__
         ?.getLeafReport === 'function',
     undefined,
     { timeout: 15_000 },
@@ -887,11 +887,11 @@ export async function leafReport(page: Page, query: LeafReportQuery): Promise<Le
   return page.evaluate((q) => {
     const harness = (
       globalThis as {
-        __E2E_HARNESS__?: { getLeafReport?: (query: LeafReportQuery) => LeafReport };
+        __E2E__?: { getLeafReport?: (query: LeafReportQuery) => LeafReport };
       }
-    ).__E2E_HARNESS__;
+    ).__E2E__;
     if (harness?.getLeafReport === undefined) {
-      throw new Error('window.__E2E_HARNESS__.getLeafReport が無い (E2E_TEST=1 で起動したか)');
+      throw new Error('window.__E2E__.getLeafReport が無い (E2E_TEST=1 で起動したか)');
     }
     return harness.getLeafReport(q);
   }, query);
@@ -975,19 +975,19 @@ export async function confirmReparentDialogIfOpen(page: Page): Promise<boolean> 
 export async function loadSyntheticProject(page: Page, count: number): Promise<void> {
   await page.waitForFunction(
     () =>
-      typeof (globalThis as { __E2E_HARNESS__?: { loadSyntheticProject?: unknown } })
-        .__E2E_HARNESS__?.loadSyntheticProject === 'function',
+      typeof (globalThis as { __E2E__?: { loadSyntheticProject?: unknown } })
+        .__E2E__?.loadSyntheticProject === 'function',
     undefined,
     { timeout: 15_000 },
   );
   await page.evaluate((n) => {
     const harness = (
       globalThis as {
-        __E2E_HARNESS__?: { loadSyntheticProject?: (count: number) => void };
+        __E2E__?: { loadSyntheticProject?: (count: number) => void };
       }
-    ).__E2E_HARNESS__;
+    ).__E2E__;
     if (harness?.loadSyntheticProject === undefined) {
-      throw new Error('window.__E2E_HARNESS__.loadSyntheticProject が無い (E2E_TEST=1 で起動したか)');
+      throw new Error('window.__E2E__.loadSyntheticProject が無い (E2E_TEST=1 で起動したか)');
     }
     harness.loadSyntheticProject(n);
   }, count);
@@ -1017,8 +1017,8 @@ export async function loadSyntheticAnchors(
 ): Promise<void> {
   await page.waitForFunction(
     () =>
-      typeof (globalThis as { __E2E_HARNESS__?: { loadSyntheticAnchors?: unknown } })
-        .__E2E_HARNESS__?.loadSyntheticAnchors === 'function',
+      typeof (globalThis as { __E2E__?: { loadSyntheticAnchors?: unknown } })
+        .__E2E__?.loadSyntheticAnchors === 'function',
     undefined,
     { timeout: 15_000 },
   );
@@ -1026,7 +1026,7 @@ export async function loadSyntheticAnchors(
     ({ n, opts }) => {
       const harness = (
         globalThis as {
-          __E2E_HARNESS__?: {
+          __E2E__?: {
             loadSyntheticAnchors?: (
               count: number,
               options?: {
@@ -1036,9 +1036,9 @@ export async function loadSyntheticAnchors(
             ) => void;
           };
         }
-      ).__E2E_HARNESS__;
+      ).__E2E__;
       if (harness?.loadSyntheticAnchors === undefined) {
-        throw new Error('window.__E2E_HARNESS__.loadSyntheticAnchors が無い');
+        throw new Error('window.__E2E__.loadSyntheticAnchors が無い');
       }
       harness.loadSyntheticAnchors(n, opts);
     },
@@ -1178,8 +1178,8 @@ export async function loadSyntheticNested(
 ): Promise<void> {
   await page.waitForFunction(
     () =>
-      typeof (globalThis as { __E2E_HARNESS__?: { loadSyntheticNested?: unknown } })
-        .__E2E_HARNESS__?.loadSyntheticNested === 'function',
+      typeof (globalThis as { __E2E__?: { loadSyntheticNested?: unknown } })
+        .__E2E__?.loadSyntheticNested === 'function',
     undefined,
     { timeout: 15_000 },
   );
@@ -1187,7 +1187,7 @@ export async function loadSyntheticNested(
     ({ n, ys, opts }) => {
       const harness = (
         globalThis as {
-          __E2E_HARNESS__?: {
+          __E2E__?: {
             loadSyntheticNested?: (
               count: number,
               years?: readonly number[],
@@ -1195,9 +1195,9 @@ export async function loadSyntheticNested(
             ) => void;
           };
         }
-      ).__E2E_HARNESS__;
+      ).__E2E__;
       if (harness?.loadSyntheticNested === undefined) {
-        throw new Error('window.__E2E_HARNESS__.loadSyntheticNested が無い (E2E_TEST=1 で起動したか)');
+        throw new Error('window.__E2E__.loadSyntheticNested が無い (E2E_TEST=1 で起動したか)');
       }
       harness.loadSyntheticNested(n, ys, opts);
     },
@@ -1209,15 +1209,15 @@ export async function loadSyntheticNested(
 export async function loadSyntheticAggregateMove(page: Page): Promise<void> {
   await page.waitForFunction(
     () =>
-      typeof (globalThis as { __E2E_HARNESS__?: { loadSyntheticAggregateMove?: unknown } })
-        .__E2E_HARNESS__?.loadSyntheticAggregateMove === 'function',
+      typeof (globalThis as { __E2E__?: { loadSyntheticAggregateMove?: unknown } })
+        .__E2E__?.loadSyntheticAggregateMove === 'function',
     undefined,
     { timeout: 15_000 },
   );
   await page.evaluate(() => {
     (
-      globalThis as unknown as { __E2E_HARNESS__: { loadSyntheticAggregateMove: () => void } }
-    ).__E2E_HARNESS__.loadSyntheticAggregateMove();
+      globalThis as unknown as { __E2E__: { loadSyntheticAggregateMove: () => void } }
+    ).__E2E__.loadSyntheticAggregateMove();
   });
 }
 
@@ -1682,8 +1682,8 @@ export async function readControlMetricsAllDisabled(page: Page): Promise<Control
   }
 }
 
-/** 揃えた高さ（設計変数 24 / 28 / 32）と、道具のレール（32）・地図のズーム（40）。 */
-const ALLOWED_CONTROL_HEIGHTS = [24, 28, 32, 40];
+/** 揃えた高さ（設計変数 24 / 28 / 32）と、道具のレール（36。B56 で 32 から戻した）・地図のズーム（40）。 */
+const ALLOWED_CONTROL_HEIGHTS = [24, 28, 32, 36, 40];
 
 /**
  * 揃えた高さに乗らないボタン（細い行の中で行の高さに従うもの、中身で高さが決まる選択肢）と、その下限。名指しに絞る（教訓 5.83）。

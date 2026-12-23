@@ -1,8 +1,8 @@
 // 2 回目のバグ狩り（2026-11-08）の 1-7: 隣と共有している辺の中点を自分の側へ引く。
 //   以前: 吸着の半径と同じ 50px の先読みの窓の中では、押した位置へ戻されて何も記録されず、何も言わなかった。
-//   今: 離した所に頂点が足される。隣の中へ引いて足せないときは、理由を状態行で言う（教訓 5.86）。
+//   今: 離した所に頂点が足される。B71 以降は隣の側へ引いても足され、隣の輪にも同じ頂点が入る。
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 import {
   addInputLayerBox,
@@ -14,12 +14,8 @@ import {
   worldToClient,
 } from './helpers';
 
-async function status(page: Page): Promise<string> {
-  return (await page.getByTestId('statusbar-result').innerText().catch(() => '')).trim();
-}
-
 test.describe('隣と共有している辺の中点を引く（バグ狩り 2026-11-08 の 2 回目 1-7）', () => {
-  test('自分の側へ 10〜40px 引くと頂点が足され、隣の側へ引くと理由を言う', async () => {
+  test('自分の側へ 10〜40px 引くと頂点が足され、隣の側へ引いても頂点が足される（B71）', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
     try {
@@ -69,10 +65,9 @@ test.describe('隣と共有している辺の中点を引く（バグ狩り 2026
         await expect.poll(async () => (await committedVertices(page, a)).size).toBe(4);
       }
 
-      // 隣の側へ引くと足せない（隣の中へは引けない）。黙らずに理由を言う。
-      expect(await dragMidpoint(25)).toBe(0);
-      await expect(page.getByTestId('statusbar-result')).toContainText('辺に頂点を足しませんでした');
-      expect(await status(page)).toContain('自分の側');
+      // 隣の側へ引いても足される（B71。共有辺は隣でも曲がる）。
+      expect(await dragMidpoint(25), '隣の側へ 25px').toBe(1);
+      await expect(page.getByTestId('statusbar-result')).not.toContainText('辺に頂点を足しませんでした');
     } finally {
       await app.close();
     }

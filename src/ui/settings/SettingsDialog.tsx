@@ -23,6 +23,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_PALETTE_THEME } from '../../domain/coloring/palette';
 import { GRID_SPACINGS_DEG, coerceGridSpacing } from '../../domain/basemap/grid';
 import { useModalKeydown, nextTabForArrow } from '../a11y/index';
+import { PROPERTY_STRINGS } from '../property/messages';
+import type { PreparedProjectSettingsChange } from './settings-command';
 import type { ProjectSettingKey } from '../state/settings';
 import {
   AUTO_SAVE_INTERVAL_MINUTES_RANGE,
@@ -123,8 +125,38 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   // 増分 8D の手直し: ［保存］で「保存とバックアップ」を書くとき、世代が消える確認が出たら、
   // 確認で「この数にする」を押して書けた時点でダイアログを閉じる。
   const [closeAfterShrink, setCloseAfterShrink] = useState(false);
+  const keepSettingsRef = useRef<HTMLButtonElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const restoreSaveFocus = useRef(false);
+  const revision = [
+    canEdit, dialog.projectDraft, dialog.appDraft, backup.saved, backup.intervalDraft,
+    backup.generationsDraft, backup.writing, backup.pendingShrink, backup.generations,
+  ] as const;
+  const [propertyConsent, setPropertyConsent] = useState<{
+    readonly prepared: PreparedProjectSettingsChange;
+    readonly revision: typeof revision;
+  } | null>(null);
+  const [propertyConsentNotice, setPropertyConsentNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (propertyConsent !== null) keepSettingsRef.current?.focus();
+    else if (restoreSaveFocus.current) {
+      restoreSaveFocus.current = false;
+      saveRef.current?.focus();
+    }
+  }, [propertyConsent]);
 
-  const saveAndClose = useCallback(async () => {
+
+  const saveAndClose = async (approval?: NonNullable<typeof propertyConsent>): Promise<void> => {
+    if (approval === undefined && propertyConsent !== null) return;
+    setPropertyConsentNotice(null);
+    if (approval !== undefined) {
+      setPropertyConsent(null);
+      if (!revision.every((entry, i) => entry === approval.revision[i])) {
+        restoreSaveFocus.current = true;
+        setPropertyConsentNotice(PROPERTY_STRINGS.draftDiscardChangedContext);
+        return;
+      }
+    }
     // 増分 8D: 「保存とバックアップ」の下書きが打ちかけで変わっていれば、［保存］でも
     // 一緒に書く（［適用］を押し忘れた変更を黙って捨てない）。値が範囲外ならその節を開いて
     // 理由を出し、何も書かずに留まる。
@@ -133,9 +165,26 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
       void backup.apply();
       return;
     }
-    const result = dialog.confirm();
+    const result = dialog.confirm(approval?.prepared);
+    if (result.status === 'property-consent-blocked') {
+      setPropertyConsentNotice(SETTINGS_STRINGS.finishPropertyConfirmationBeforePaletteSave);
+      return;
+    }
+    if (result.status === 'property-consent' && result.prepared !== undefined) {
+      if (backup.pendingShrink !== null) {
+        setTab(SETTINGS_TAB.Backup);
+        setPropertyConsentNotice(SETTINGS_STRINGS.finishBackupConfirmationBeforeSave);
+      } else setPropertyConsent({ prepared: result.prepared, revision });
+      return;
+    }
     // Stay open on rejection so the user can fix the value (errors persist, 教訓 5.12).
-    if (result.status === 'rejected') return;
+    if (result.status === 'rejected') {
+      if (approval !== undefined && result.errors.length === 0) {
+        restoreSaveFocus.current = true;
+        setPropertyConsentNotice(PROPERTY_STRINGS.draftDiscardChangedContext);
+      }
+      return;
+    }
     if (backup.dirty) {
       // 増分 8D の手直し: 書き込みの成否を **待ってから** 閉じる。世代が消えるなら確認を出して
       // 留まり、書けなければ理由を出して留まる（入力は残す）。
@@ -151,7 +200,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
       }
     }
     onClose();
-  }, [dialog, backup, onClose]);
+  };
 
   /** 「世代が消える」確認で「この数にする」。［保存］から来たなら、書けたら閉じる。 */
   const confirmShrink = useCallback(async () => {
@@ -167,7 +216,13 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
 
   // Focus trap + Esc (受け入れ基準 3 / 6: モーダル離脱の全経路でドラフト破棄). The
   // trap logic is the shared a11y helper (教訓 5.13 単一の真実源).
-  const onKeyDown = useModalKeydown(dialogRef, cancelAndClose);
+  const keepEditingSettings = () => {
+    restoreSaveFocus.current = true;
+    setPropertyConsent(null);
+  };
+  const onKeyDown = useModalKeydown(
+    dialogRef, propertyConsent === null ? cancelAndClose : keepEditingSettings, propertyConsent !== null,
+  );
 
   // Arrow-key traversal between the scope tabs (WAI-ARIA tablist pattern). Focus
   // FOLLOWS the arrow (setTab alone would leave DOM focus on the old tab, violating the
@@ -212,7 +267,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
         </header>
 
         {/* Tabs make the project/app scope boundary explicit (受け入れ基準 3). */}
-        <div className="settings-tabs" role="tablist" aria-label={SETTINGS_STRINGS.title}>
+        <div className="settings-tabs" role="tablist" aria-label={SETTINGS_STRINGS.title} hidden={propertyConsent !== null}>
           <button
             type="button"
             role="tab"
@@ -266,7 +321,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
             tab's aria-controls IDREF always points at an existing panel (review #3: a
             three-way render left the non-active tab's aria-controls dangling). Mirrors
             the Sidebar tablist. */}
-        <div className="settings-dialog__body">
+        <div className="settings-dialog__body" hidden={propertyConsent !== null}>
           <ProjectTab
             dialog={dialog}
             canEdit={canEdit}
@@ -286,6 +341,22 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
           />
         </div>
 
+        {propertyConsentNotice !== null && (
+          <p role="alert" data-testid="settings-property-consent-notice">{propertyConsentNotice}</p>
+        )}
+        {propertyConsent !== null && (
+          <div role="group" aria-label={PROPERTY_STRINGS.draftDiscardTitle} data-testid="settings-property-consent">
+            <p role="alert">{SETTINGS_STRINGS.propertyConsentBody}</p>
+            <button type="button" ref={keepSettingsRef} data-testid="settings-property-keep"
+              onClick={keepEditingSettings}>
+              {SETTINGS_STRINGS.propertyConsentKeep}
+            </button>
+            <button type="button" data-testid="settings-property-discard"
+              onClick={() => void saveAndClose(propertyConsent)}>
+              {SETTINGS_STRINGS.propertyConsentDiscard}
+            </button>
+          </div>
+        )}
         <footer className="settings-dialog__footer">
           <button
             type="button"
@@ -299,7 +370,8 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
             type="button"
             className="settings-dialog__save"
             data-testid="settings-save"
-            disabled={backup.writing}
+            ref={saveRef}
+            disabled={backup.writing || propertyConsent !== null}
             onClick={() => void saveAndClose()}
           >
             {SETTINGS_STRINGS.save}

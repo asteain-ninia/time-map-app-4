@@ -22,6 +22,8 @@ export {
 export {
   type UnsavedChoice,
   type GuardAction,
+  type GuardPurpose,
+  GUARD_PURPOSE,
   type UnsavedGuardPorts,
   UNSAVED_CHOICE,
   GUARD_ACTION,

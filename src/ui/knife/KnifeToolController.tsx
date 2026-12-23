@@ -29,11 +29,26 @@
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import {
+  NOOP_COMMITTED,
+  type ScreenToWorld,
+  type FeatureAtPoint,
+  type ResolveLeafShape,
+  type ResolveAnchorTime,
+  type ResolveFeature,
+  type ResolveVertexStore,
+} from '../shell/tool-ports';
+import { useTargetPromotion } from '../shell/useTargetPromotion';
+import {
+  useReportDrawing,
+  useReportModal,
+  useReportToolPointUndo,
+  useReportUndoPoint,
+} from '../shell/useToolReports';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import type { ColorInfo } from '../../domain/attributes';
-import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
@@ -42,7 +57,6 @@ import { createGeoParams } from '../../domain/geo/geo-params';
 import {
   KNIFE_LINE_KIND,
   KNIFE_PHASE,
-  largestPieceIndex,
   pieceAreasKm2,
   smallestPieceIndex,
   shouldCloseOnCircleClick,
@@ -58,17 +72,17 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
 import { EDIT_MODE } from '../state/session';
-import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
-import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
+import { useToolKeydown } from '../shell/useToolKeydown';
+import { DRAFTING_TOOL, undoesToolPoint, type ToolPointUndoChange } from '../shell/tool-keys';
 import type { OptionBarStore } from '../shell/option-bar';
-import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
+import { useToolBarChrome, useToolBarTarget } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { useLiveRevision } from '../shell/useLiveRevision';
 import {
   DISCARD_REASON,
-  DraftDiscardConfirm,
-  toolKeyIgnored,
+  DraftGuardConfirm,
+  escapeAsksBeforeDiscard,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { useDraftSwitchGuard, type DraftSwitchGuard } from '../shell/useDraftSwitchGuard';
@@ -83,9 +97,6 @@ import { KNIFE_STRINGS } from './strings';
 import {
   KNIFE_FLOW,
   useKnifeTool,
-  type ResolveAnchorTime,
-  type ResolveFeature,
-  type ResolveVertexStore,
   type StartSplitProcess,
 } from './useKnifeTool';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
@@ -96,20 +107,6 @@ import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 export interface KnifeDrawSink {
   drawKnife(primitives: readonly DrawPrimitive[]): void;
 }
-
-/** Convert a pointer event's client position to a world coordinate (U17). */
-export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinate;
-
-/** Resolve the feature id under a click (host hit-test; U22/U10). null = miss. */
-export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
-
-/**
- * Resolve a target leaf id → its resolved shape for the対象面強調 (host live-lookup
- * `leafShapeAt`; W3-A). It is the SAME live-lookup source {@link FeatureAtPoint}
- * (`leafAtPoint`) picks from, so 強調される形 == クリックで取得した対象 == 実際に切られる
- * 形 (単一真実源, 教訓 5.29 — mirrors the merge / reparent `resolveLeafShape` port).
- */
-export type ResolveLeafShape = (featureId: FeatureId) => GeoMultiPolygon | undefined;
 
 export interface KnifeToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
@@ -200,6 +197,8 @@ export interface KnifeToolControllerProps<S> {
    * あいだは偽を報せ、ホストが取り消し・やり直しを大域へ通す。
    */
   readonly onUndoPointChange?: ((hasPoint: boolean) => void) | undefined;
+  /** いま Ctrl+Z で戻す相手の実行関数を宿主へ報せる口（B405。編集メニューの行き先）。 */
+  readonly onToolPointUndoChange?: ToolPointUndoChange | undefined;
   /** 掴んでいた面がいまの年に居なくなり、手放したことを伝える口（B112）。 */
   readonly onTargetGone?: ((targetId: FeatureId) => void) | undefined;
   /**
@@ -212,16 +211,6 @@ export interface KnifeToolControllerProps<S> {
    * `AddDraftForm` を一緒に載せる形にしてある）。
    */
   readonly addDraft?: AddDraftStore | undefined;
-  /**
-   * A sensible color for the非継承側 new feature when the form omits it (FR-97).
-   *
-   * **いまは誰も読んでいない**（司令塔の決定 (5)）。地図の板だったころから
-   * `NonInheritedForm` はこの値を受け取るだけで使っておらず、色は右パネルの
-   * `AddPropertyForm` が自分の既定（`DEFAULT_NEW_FEATURE_FILL_OPACITY` を掛けた
-   * 1 本）を入れている。合成ルートと単体テストが渡している口なので**型としては残す**が、
-   * 外すなら合成ルート側の 2 行と一緒に消す仕事である（司令塔へ申し送り）。
-   */
-  readonly defaultColor: ColorInfo;
   /** Provisional draw style override. */
   readonly style?: KnifeStyle | undefined;
 }
@@ -239,10 +228,6 @@ const NO_PARENT_CANDIDATES: readonly ParentCandidate[] = [];
  */
 const NOOP_CHOOSE_PARENT = (): void => {
   /* 非継承側の上位領域は assembleSplitProposal が元の面から継ぐ (FR-44) */
-};
-
-const NOOP_COMMITTED = (): void => {
-  /* host did not bind a commit handler; nothing to swap */
 };
 
 export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.Element | null {
@@ -278,53 +263,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
 
   const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
 
-  // HB3-6 / HB3-18: when the knife picks a (leaf) target, promote it into the store
-  // selection through the SAME setActiveFeature path every selection uses (no second
-  // selection source, 教訓 5.29), so the target is also drawn in the selection color and
-  // is the Delete / property-panel subject. The対象面強調 geometry does NOT come from this
-  // selection — it is resolved from the tool's own target below (W3-A 単一真実源).
-  //
-  // **昇格させた対象を覚えておく**（増分 5 の手直し B1）。戻すときに「自分が昇格させた
-  // ものかどうか」を見分けるために要る ―― 覚えていないと、道具が触っていない選択まで
-  // 巻き添えに消してしまう（下の {@link unpromoteOwnTarget} の注記）。
-  const promotedTargetRef = useRef<FeatureId | null>(null);
-  /**
-   * **道具を構える前から選ばれていたもの**（増分 5 の手直し 2 回目）。設計書 §D.4.1 の
-   * 表は「対象を離す／元からの選択: **保つ**」と定めているのに、分ける・輪郭・穴あけの
-   * 3 つは対象を離すと選択が `null` になっていた（結ぶ・所属は自前の対象を持つので
-   * 元から保っていた）。昇格の直前の値を控え、離すときにそこへ戻す。
-   */
-  const previousSelectionRef = useRef<FeatureId | null>(null);
-  const promoteTargetSelection = useCallback(
-    (fid: FeatureId) => {
-      const s = store.getState();
-      // 1 度の手順のあいだに対象を選び直しても、控えるのは **最初の 1 回だけ**
-      // （2 回目に控えると「前の対象」に戻ってしまう）。
-      if (promotedTargetRef.current === null) previousSelectionRef.current = s.activeFeature;
-      promotedTargetRef.current = fid;
-      s.setActiveFeature(fid);
-    },
-    [store],
-  );
-
-  // **自分が昇格させた対象だけを選択から戻す**（増分 5 の手直し B1 / GPT #8）。
-  //
-  // 旧版はここで `clearSelection()` を呼んでいた ―― 頂点の選択も、道具が触っていない
-  // 地物の選択も、まとめて空にする。設計書 §D.4 の階段は「対象を離す」であって
-  // 「選択を全部捨てる」ではないので、**自分が `setActiveFeature` で押し込んだ id が
-  // まだ選ばれているときに限って** null へ戻す。別のものが選ばれていれば、それは
-  // 利用者が道具の外で選び直したということなので触らない。
-  const unpromoteOwnTarget = useCallback(() => {
-    const promoted = promotedTargetRef.current;
-    const previous = previousSelectionRef.current;
-    promotedTargetRef.current = null;
-    previousSelectionRef.current = null;
-    if (promoted === null) return;
-    const s = store.getState();
-    if (s.activeFeature !== promoted) return;
-    // **元からの選択へ戻す**（null へ落とさない＝設計書 §D.4.1 の表）。
-    s.setActiveFeature(previous);
-  }, [store]);
+  const { promoteTargetSelection, unpromoteOwnTarget } = useTargetPromotion(store);
 
   // W3-B — CANCEL = leave the tool. **これは「やめる」と言われたときの経路だけである**
   // （［やめる］ボタン・拒否の dismiss・継承先の板や素性入力の板の取消）。ボタンとして
@@ -461,6 +400,14 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     if (knifeState.phase !== KNIFE_PHASE.ChoosingInheritor) return undefined;
     return smallestPieceIndex(knifeState.result, geoParams);
   }, [knifeState, geoParams]);
+  // 板を開いたまま扁平率を変えたら、選び直していない既定の継承先を新しい大小へ追随させる
+  // （B330）。面積と小さい方の枠は上の memo が今の設定で測り直すので、既定だけ古い大小の
+  // ままだと、板の面積でいちばん大きい片と既定の継承先が食い違う。
+  const followGeoParams = knife.followGeoParams;
+  // 描く前に追随させる（面積だけ新しい設定で、選択が古い大小のままの 1 コマを作らない）。
+  useLayoutEffect(() => {
+    followGeoParams(geoParams);
+  }, [followGeoParams, geoParams]);
 
   // W3-AB fix-forward: when the target stops resolving (FR-113 hidden / no longer effective
   // at the current time), the session must not keep a ghost target — drop back to 対象選択
@@ -490,22 +437,18 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     store,
     toolId: TOOL_ID.EditKnife,
     // 分断線は **2 点で確定できる**（1 本の線分になる）。それ未満は聞かずに捨てる。
-    hasCommittableDraft: cutPoints >= 2,
-    drawingIdentity: knife.state.phase === KNIFE_PHASE.DrawingCut ? knife.state.line.points : knife.state,
-    heldTargetId: knife.targetId,
-    // 継承先を選ぶ・素性を入れる局面の切った形も打った年のもの。年を動かすときは聞く
-    // （`asksOnTimeMove` の注記）。
-    asksOnTimeMove:
+    // 継承先を選ぶ・素性を入れる局面も、切った形と打った内容を失うので聞く（B406）。
+    asksOnToolSwitch:
       cutPoints >= 2 ||
       knife.flow === KNIFE_FLOW.ChoosingInheritor ||
       knife.flow === KNIFE_FLOW.EnteringProperties,
+    drawingIdentity: knife.state.phase === KNIFE_PHASE.DrawingCut ? knife.state.line.points : knife.state,
+    heldTargetId: knife.targetId,
+    // 年を動かすときも同じ条件で聞く（継承先を選ぶ・素性を入れる局面の
+    // 切った形も打った年のもの。見張りの既定がこの条件を使う）。
     vertexCount: cutPoints,
-    onArm: () => {
-      knife.start();
-    },
-    onDisarm: () => {
-      knife.resetForSwitch();
-    },
+    onArm: knife.start,
+    onDisarm: knife.resetForSwitch,
     // 利用者自身の Escape で「捨てる」と答えられた **1 段ぶん**（設計書 §D.4.1 の表）。
     // 点を打っている最中なら点列だけ、素性を入れている最中なら対象を離す段まで戻す。
     onDiscardPoints: () => {
@@ -591,117 +534,101 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // `reArmActiveTool` then read `activeTool === null` and toggled null→null, so the tool did
   // NOT come back after the conflict was resolved (W3-AB レビュー LOW). Same規約 as merge,
   // which already skips Esc while its FR-52 dialog is open.
-  useEffect(() => {
-    if (knife.flow === KNIFE_FLOW.Idle || knife.flow === KNIFE_FLOW.ConflictPaused) return;
-    const onKey = (e: KeyboardEvent): void => {
-      // Focus guard (バグハント第11波 #3/#6): a text-editing element owns the
-      // keyboard (timeline year field / sidebar input) — let native Escape /
-      // Ctrl+Z through, dispatching NOTHING and preventing NOTHING, so the tool
-      // never cancels or undoes a cut point over native character editing (教訓 5.13:
-      // reuse the SINGLE focus-guard predicate, no per-controller re-implementation).
+  useToolKeydown({
+    active: knife.flow !== KNIFE_FLOW.Idle && knife.flow !== KNIFE_FLOW.ConflictPaused,
+    confirmOpen: () => knifeGuard.pending !== null,
+    escapeInEditable: true,
+    onEscape: (e, { inEditable, target }) => {
+      // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
       //
-      // **Escape だけは別**（増分 5 の手直し 2 回目 / A2 と同じ規則）。素性入力を右パネルへ
-      // 移した（決定 (5)）結果、名前欄に焦点があるあいだ **Escape を誰も受けなくなった**
-      // ―― 道具はここで降り、大域は焦点の関門で落ちるので、10 回押しても
-      // `tool=edit.knife owner=text` のまま抜けられなかった。追加の道具と同じく、
-      // **文字の欄の中でも「やめる」は道具のもの**にする（打ちかけがあれば 1 度聞く）。
-      // **板が開いているあいだ、道具の打鍵は Escape だけが通る**（手直し 3 回目。
-      // 述語は `shell/DraftDiscardConfirm` の {@link confirmBlocksToolKey} に 1 本ある）。
-      // 旧版は Escape のときだけ板を見ていたので、板の中の Ctrl+Z が頂点を 1 つ減らし、
-      // Enter が形を確定して素性入力へ進んだ ―― しかも状態行は「いま使えません」と言う。
-      if (toolKeyIgnored(knifeGuard.pending !== null, e)) return;
-      const target = editableTargetFromEvent(e);
-      const inEditable = isEditableTarget(target);
-      if (inEditable && e.key !== 'Escape') return;
-      if (e.key === 'Escape') {
-        // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
-        //
-        // **1 回の Escape で 1 段だけ**戻る。旧版は 1 回で「手順の対象」「元からの選択」
-        // 「道具」の三段をまとめて捨てていた（GPT #8）。
-        //
-        //   0. 「捨てますか」の板が出ている → まずそれに答える（下の注記）
-        //   1. 継承先を選ぶ板が出ている → 板を閉じる ＝ この作業をやめる
-        //      （階段の最上段は `modal`。`cancel` の意味と一致する）
-        //   2. 素性を入力している → **対象を離す**段まで戻す（道具は持ったまま。
-        //      欄に打ちかけがあれば 1 度聞く＝増分 5 の手直し 2 回目）
-        //   3. 分断線の点列がある → **点列だけをまとめて捨てる**（対象も道具も保つ。
-        //      確定できる点数なら 1 度聞く）
-        //   4. 対象を掴んでいる   → 対象だけ離す（道具は持ったまま。**元からの選択は保つ**）
-        //   5. どれも無い         → **何もせず大域の階段へ譲る**
-        //
-        // 5 で `preventDefault` も `stopPropagation` もしないのが肝である ―― 大域の
-        // `shell/escape-ladder.ts` が「頂点を外す → 地物の選択を外す → 道具を『選ぶ』へ
-        // 戻す」を順にやる。ここで止めると、道具を構えているあいだ **素の状態へ戻る道が
-        // 無くなる**（§D.4 の「連打すれば必ず戻る」が破れる）。
-        //
-        // 5 の局面では `onDrawingChange` も false を報せている（対象が null なら名乗らない）
-        // ので、大域の割り振りは生きている ―― 名乗りと階段の段が食い違わない。
-        //
-        // **0 は増分 5 の手直し 2 回目で足した段である。** 答え方は **なぜ聞いているか**で変わる
-        // （設計書 §D.4.1 の 4）―― 道具・鍵で出ている板は「続ける」、利用者自身の
-        // Escape で出ている板は「捨てる」。後者を「続ける」にすると、押すたびに板が
-        // 開いては閉じるだけで素の状態へ戻れない（教訓 5.70）。
-        if (knifeGuard.pending !== null) {
-          e.preventDefault();
-          if (knifeGuard.pending === DISCARD_REASON.Escape) knifeGuard.discard();
-          else knifeGuard.keep();
-          return;
-        }
-        if (knife.flow === KNIFE_FLOW.ChoosingInheritor) {
-          e.preventDefault();
-          knife.cancel();
-          return;
-        }
-        // **素性を入力している局面**（決定 (5) で右パネルへ移った）。追加の道具と同じ
-        // 規則にする ―― 欄が「打ちかけ無し」を名乗っていれば 1 回でやめ、打ちかけが
-        // あれば 1 度聞く。**やめた先は「対象を離す」段**（§D.4.1 の階段）で、道具は
-        // 持ったままである（旧版の `knife.cancel()` は道具ごと降りていた）。
-        //
-        // **打ちかけは中身で見る**（増分 8B の手直し / 反証 2-2）。旧版は焦点のある欄の
-        // `pristine` だけを見ていたので、名前を打ってから地図（幕）を押して焦点が欄から外れると、
-        // 次の Escape で **打ちかけの名前・引いた分断線・選んだ継承先が確認なしに** まとめて
-        // 消えた。幕は「右のパネルで…」と案内する作りなので、案内を消すつもりで Escape を押す
-        // のは自然である。いまは「名前か種別に何か打った」「継承先を既定から選び直した」の
-        // どちらかがあれば、焦点がどこにあっても 1 度聞く。
-        if (knife.flow === KNIFE_FLOW.EnteringProperties) {
-          e.preventDefault();
-          const inheritChosen =
-            knife.state.phase === KNIFE_PHASE.EnteringProperties &&
-            knife.state.inheritIndex !== largestPieceIndex(knife.state.result, geoParams);
-          if (
-            propertiesDirtyRef.current ||
-            inheritChosen ||
-            (inEditable && target?.pristine === false)
-          ) {
-            knifeGuard.askOnEscape();
-            return;
-          }
-          knife.releaseTarget();
-          unpromoteOwnTarget();
-          return;
-        }
-        if (inEditable) return; // ここから下は文字の欄の中では動かさない。
-        if (
-          knife.state.phase === KNIFE_PHASE.DrawingCut &&
-          knife.state.line.points.length > 0
-        ) {
-          e.preventDefault();
-          // **確定できる点数（2 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
-          if (knife.state.line.points.length >= 2) {
-            knifeGuard.askOnEscape();
-            return;
-          }
-          knife.discardCutLine();
-          return;
-        }
-        if (knife.targetId !== null) {
-          e.preventDefault();
-          knife.releaseTarget();
-          unpromoteOwnTarget();
-          return;
-        }
+      // **1 回の Escape で 1 段だけ**戻る。旧版は 1 回で「手順の対象」「元からの選択」
+      // 「道具」の三段をまとめて捨てていた（GPT #8）。
+      //
+      //   0. 「捨てますか」の板が出ている → まずそれに答える（下の注記）
+      //   1. 継承先を選ぶ板が出ている → 板を閉じる ＝ この作業をやめる
+      //      （階段の最上段は `modal`。`cancel` の意味と一致する）
+      //   2. 素性を入力している → **対象を離す**段まで戻す（道具は持ったまま。
+      //      欄に打ちかけがあれば 1 度聞く＝増分 5 の手直し 2 回目）
+      //   3. 分断線の点列がある → **点列だけをまとめて捨てる**（対象も道具も保つ。
+      //      確定できる点数なら 1 度聞く）
+      //   4. 対象を掴んでいる   → 対象だけ離す（道具は持ったまま。**元からの選択は保つ**）
+      //   5. どれも無い         → **何もせず大域の階段へ譲る**
+      //
+      // 5 で `preventDefault` も `stopPropagation` もしないのが肝である ―― 大域の
+      // `shell/escape-ladder.ts` が「頂点を外す → 地物の選択を外す → 道具を『選ぶ』へ
+      // 戻す」を順にやる。ここで止めると、道具を構えているあいだ **素の状態へ戻る道が
+      // 無くなる**（§D.4 の「連打すれば必ず戻る」が破れる）。
+      //
+      // 5 の局面では `onDrawingChange` も false を報せている（対象が null なら名乗らない）
+      // ので、大域の割り振りは生きている ―― 名乗りと階段の段が食い違わない。
+      //
+      // **0 は増分 5 の手直し 2 回目で足した段である。** 答え方は **なぜ聞いているか**で変わる
+      // （設計書 §D.4.1 の 4）―― 道具・鍵で出ている板は「続ける」、利用者自身の
+      // Escape で出ている板は「捨てる」。後者を「続ける」にすると、押すたびに板が
+      // 開いては閉じるだけで素の状態へ戻れない（教訓 5.70）。
+      if (knifeGuard.pending !== null) {
+        e.preventDefault();
+        if (knifeGuard.pending === DISCARD_REASON.Escape) knifeGuard.discard();
+        else knifeGuard.keep();
         return;
       }
+      if (knife.flow === KNIFE_FLOW.ChoosingInheritor) {
+        e.preventDefault();
+        knife.cancel();
+        return;
+      }
+      // **素性を入力している局面**（決定 (5) で右パネルへ移った）。追加の道具と同じ
+      // 規則にする ―― 欄が「打ちかけ無し」を名乗っていれば 1 回でやめ、打ちかけが
+      // あれば 1 度聞く。**やめた先は「対象を離す」段**（§D.4.1 の階段）で、道具は
+      // 持ったままである（旧版の `knife.cancel()` は道具ごと降りていた）。
+      //
+      // **打ちかけは中身で見る**（増分 8B の手直し / 反証 2-2）。旧版は焦点のある欄の
+      // `pristine` だけを見ていたので、名前を打ってから地図（幕）を押して焦点が欄から外れると、
+      // 次の Escape で **打ちかけの名前・引いた分断線・選んだ継承先が確認なしに** まとめて
+      // 消えた。幕は「右のパネルで…」と案内する作りなので、案内を消すつもりで Escape を押す
+      // のは自然である。いまは「名前か種別に何か打った」「継承先を既定から選び直した」の
+      // どちらかがあれば、焦点がどこにあっても 1 度聞く。
+      if (knife.flow === KNIFE_FLOW.EnteringProperties) {
+        e.preventDefault();
+        // 今の設定の大小と比べ直さない（B330）―― 素性入力の間に扁平率を変えただけで
+        // 「選び直した」ことにも、選び直したことが消えることにもならないよう、選んだ
+        // 時点の印を見る。
+        const inheritChosen = knife.inheritChosenByUser;
+        if (escapeAsksBeforeDiscard(
+          propertiesDirtyRef.current || inheritChosen,
+          inEditable,
+          target?.pristine === true,
+        )) {
+          knifeGuard.askOnEscape();
+          return;
+        }
+        knife.releaseTarget();
+        unpromoteOwnTarget();
+        return;
+      }
+      if (inEditable) return; // ここから下は文字の欄の中では動かさない。
+      if (
+        knife.state.phase === KNIFE_PHASE.DrawingCut &&
+        knife.state.line.points.length > 0
+      ) {
+        e.preventDefault();
+        // **確定できる点数（2 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
+        if (knife.state.line.points.length >= 2) {
+          knifeGuard.askOnEscape();
+          return;
+        }
+        knife.discardCutLine();
+        return;
+      }
+      if (knife.targetId !== null) {
+        e.preventDefault();
+        knife.releaseTarget();
+        unpromoteOwnTarget();
+        return;
+      }
+      return;
+    },
+    onOtherKey: (e) => {
       // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
       if (
         knife.state.phase === KNIFE_PHASE.DrawingCut &&
@@ -710,24 +637,23 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         e.preventDefault();
         knife.undoCutPoint();
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    },
     // `knife.state` を丸ごと依存に入れる（旧版は `state.phase` だけ）―― 階段の 1 段目は
     // **点列が何点あるか**を見るので、点を打つたびに閉包を張り替えないと「1 点打ったのに
     // まだ 0 点だと思っているリスナー」が残る。
-  }, [
-    knife.flow,
-    knife.state,
-    knife.targetId,
-    knife.cancel,
-    knife.discardCutLine,
-    knife.releaseTarget,
-    knife.undoCutPoint,
-    unpromoteOwnTarget,
-    knifeGuard,
-    geoParams,
-  ]);
+    deps: [
+      knife.flow,
+      knife.state,
+      knife.targetId,
+      knife.cancel,
+      knife.discardCutLine,
+      knife.releaseTarget,
+      knife.undoCutPoint,
+      unpromoteOwnTarget,
+      knifeGuard,
+      knife.inheritChosenByUser,
+    ],
+  });
 
   // --- bughunt3 (H2 / H1): report the in-progress knife to the host so it suspends
   // the GLOBAL shortcut dispatcher. The global useShortcuts listener registers BEFORE
@@ -737,26 +663,13 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // shortcutsSuspended = modalOpen || toolDrawing, 単一真実源 教訓 5.29). The knife flow
   // is that single truth; we only mirror it up. Suspending across the WHOLE non-Idle
   // flow also covers the InheritorModal / 非継承側 property form (H1).
-  const onDrawingChange = props.onDrawingChange;
   // 捨てて道具を離れた直後は、地図が取り消しを受ける（B394）。
-  useLayoutEffect(() => {
-    if (onDrawingChange === undefined) return;
-    // **増分 5c: 「構えている」ではなく「下書きを持っている」を報せる**（設計書 §D.4 /
-    // 実装計画 §5 の 5c「確定後のふるまいを全道具で揃える」）。
-    //
-    // 旧版は `flow !== Idle` ―― **道具を構えた瞬間から**真になっていた。ホストはこれを
-    // 「鍵盤は道具のもの」と読んで大域の割り振りを降ろすので、**道具を選んだだけで
-    // Ctrl+Z・Delete が効かなくなり**、確定した直後（対象を離したあと）も道具を外すまで
-    // 戻らなかった（報告 04 §3.5 の「所属変更の確定直後の Ctrl+Z が無反応」）。
-    //
-    // 追加の道具は増分 3 の手直し D3 で既に「待機中は止めない」へ直っている。ここは
-    // 手順のある道具に同じ形を入れる ―― **対象を掴んでいるあいだだけ**道具のもの。
-    const active = knife.flow !== KNIFE_FLOW.Idle && knife.targetId !== null;
-    onDrawingChange(active, active ? knife.targetId ?? undefined : undefined);
-    // On unmount clear the flag so a torn-down controller never leaves the global
-    // dispatcher suspended (教訓 5.2 全経路で破棄).
-    return () => onDrawingChange(false);
-  }, [knife.flow, knife.targetId, onDrawingChange]);
+  useReportDrawing(
+    'layout',
+    props.onDrawingChange,
+    knife.flow !== KNIFE_FLOW.Idle && knife.targetId !== null,
+    knife.targetId,
+  );
 
   // B64: 分断線に点が無いあいだだけ、戻す相手が無い。素性の入力や継承先の選択へ進んだあとは、
   // 引いた分断線が下書きなので「ある」側に数える（大域へ通すと切った結果と履歴が食い違う）。
@@ -765,11 +678,18 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     knife.state.phase === KNIFE_PHASE.DrawingCut && knife.state.line.points.length === 0
   );
   // 点を描いた直後の Ctrl+Z が、大域にも届く前に持ち主を確定する。
-  useLayoutEffect(() => {
-    if (onUndoPointChange === undefined) return;
-    onUndoPointChange(knifeHasUndoPoint);
-    return () => onUndoPointChange(true);
-  }, [knifeHasUndoPoint, onUndoPointChange]);
+  useReportUndoPoint(onUndoPointChange, knifeHasUndoPoint);
+
+  // B405: 編集メニューの「元に戻す」の行き先。分断線の点を打っている最中で
+  // 確認板が出ていない間だけ、Ctrl+Z と同じ点戻しを登録する。
+  const onToolPointUndoChange = props.onToolPointUndoChange;
+  const knifePointUndo =
+    cutPoints > 0 &&
+    knife.flow !== KNIFE_FLOW.ConflictPaused &&
+    knifeGuard.pending === null
+      ? knife.undoCutPoint
+      : null;
+  useReportToolPointUndo(onToolPointUndoChange, DRAFTING_TOOL.Knife, knifePointUndo);
 
   // --- 非継承側の素性入力は **右パネルの「新規の姿」**で受ける（司令塔の決定 (5) /
   // 設計書 §B.5 の台帳 #9 / §C.2 の 27）------------------------------------------------
@@ -883,21 +803,18 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
 
   // **モーダルは別に報せる**（増分 5 の手直し A4）。継承先の選択板（`InheritorModal`）と
   // 非継承側の素性入力は、Escape / Tab しか自分では受けない本物のモーダルである。
-  const onModalChange = props.onModalChange;
   // 板が閉じた直後の打鍵を、閉じる前の持ち主で処理しない（B394）。
-  useLayoutEffect(() => {
-    if (onModalChange === undefined) return;
-    // **素性入力はもうモーダルではない**（決定 (5)）。右パネルの「新規の姿」で受けるので、
-    // 鍵盤の持ち主は入力欄（`text`）である ―― ここで `modal` と名乗ると、名前を打って
-    // いる最中に Ctrl+S が止まる（追加の道具では止まらないのに、分けるでだけ止まる）。
-    // 残るモーダルは **継承先を選ぶ板**（画面全体に重なる作業ダイアログ）だけ。
-    // **「捨てますか」の板もモーダルである**（増分 5 の手直し 2 回目）。背面を覆う板を
-    // 置いた本物のモーダルなので、答えるまで背後で Ctrl+S などが走ってはいけない。
-    onModalChange(
-      knife.flow === KNIFE_FLOW.ChoosingInheritor || knifeGuard.pending !== null,
-    );
-    return () => onModalChange(false);
-  }, [knife.flow, knifeGuard.pending, onModalChange]);
+  // **素性入力はもうモーダルではない**（決定 (5)）。右パネルの「新規の姿」で受けるので、
+  // 鍵盤の持ち主は入力欄（`text`）である ―― ここで `modal` と名乗ると、名前を打って
+  // いる最中に Ctrl+S が止まる（追加の道具では止まらないのに、分けるでだけ止まる）。
+  // 残るモーダルは **継承先を選ぶ板**（画面全体に重なる作業ダイアログ）だけ。
+  // **「捨てますか」の板もモーダルである**（増分 5 の手直し 2 回目）。背面を覆う板を
+  // 置いた本物のモーダルなので、答えるまで背後で Ctrl+S などが走ってはいけない。
+  useReportModal(
+    'layout',
+    props.onModalChange,
+    knife.flow === KNIFE_FLOW.ChoosingInheritor || knifeGuard.pending !== null,
+  );
 
   // --- Map-input handler with the固定円ヒット優先 (教訓 5.14). A click while:
   //   - SelectingTarget → resolve the feature under it and select (LEAF gate in hook);
@@ -946,36 +863,14 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     [knife, screenToWorld, featureAtPoint, circleWorldRadius],
   );
 
-  // --- Camera passthrough (bughunt: ナイフ描画中の中ボタンパン/ホイールズーム). The
-  // input bridge captures every pointer/wheel event over the map; forward the
-  // camera-only ones (wheel + non-left pointer) to the live map dispatcher so 中ボタ
-  // ンパン / ホイールズーム keep working while selecting / drawing. The LEFT button is
-  // consumed by target select / cut-point input above and is NOT forwarded.
-  const onMapWheel = useCallback(
-    (e: { clientX: number; clientY: number; deltaY: number; deltaMode: number }) => {
-      mapCameraInput.wheel(e.clientX, e.clientY, e.deltaY, e.deltaMode);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerDown = useCallback(
-    (e: PointerEvent) => {
-      if (e.button === 0) return; // left = target/cut input (handled by onMapPointerDown)
-      mapCameraInput.pointerDown(e, e.clientX, e.clientY);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerMove = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerMove(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerUp = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerUp(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerCancel = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerCancel(e.pointerId),
-    [mapCameraInput],
-  );
+  // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。
+  const {
+    onMapWheel,
+    onMapCameraPointerDown,
+    onMapCameraPointerMove,
+    onMapCameraPointerUp,
+    onMapCameraPointerCancel,
+  } = useToolCameraPassthrough(mapCameraInput);
 
   // --- 案内・断り・確定の列をオプションバーへ（増分 5d / 設計書 §C.4）------------
   //
@@ -1185,29 +1080,12 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     const feature = resolveFeature(knife.targetId);
     return feature === undefined ? undefined : featureDisplayName(feature);
   }, [knife.targetId, resolveFeature, liveRevision]);
-  // **空へ戻すのは後片付けでやる**（`useToolBarChrome` と同じ理由＝教訓 5.68）。5 つの
-  // コントローラは全部が同時にマウントされているので、effect の本体で「降りているなら
-  // 空へ」と書くと、構えていない道具が構えている道具の押し込みを踏み消す。React は
-  // 「全部の後片付け → 全部の再実行」の順に走らせるので、後片付けへ置けば木の位置に
-  // 関わらず「前の道具が空へ戻す → 次の道具が押し込む」になる。
-  // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
-  const optionBarEpoch = useOptionBarEpoch(optionBar);
-  // **書いた人の印**（手直し 3 回目）。空へ戻すのは自分が最後に書いたときだけ。
-  const targetWriterRef = useRef<object>({});
-  useEffect(() => {
-    if (optionBar === undefined || !knifeArmedHoldsBar) return;
-    // **後片付けは「自分が最後に書いた」ときだけ効かせる**（増分 5 の手直し 2〜3 回目。
-    // 理由は `shell/useToolBarChrome` の注記と同じ ―― この道具の後片付けは 1 コミット
-    // 遅れて走るので、同じ持ち替えで次の持ち主が入れた対象名を踏み消していた）。
-    //
-    // **`optionBarEpoch` を依存に入れて押し直す**（手直し 3 回目）。器が持ち直されると
-    // 中身は空へ戻るので、押し込んだ側が黙っていると対象欄が空のまま固まる。
-    const targetWriter = targetWriterRef.current;
-    optionBar.setTarget(knifeStage, knifeTargetName, targetWriter);
-    return () => {
-      optionBar.clearTargetIfMine(targetWriter);
-    };
-  }, [optionBar, knifeArmedHoldsBar, knifeStage, knifeTargetName, optionBarEpoch]);
+  useToolBarTarget({
+    optionBar,
+    active: knifeArmedHoldsBar,
+    stage: knifeStage,
+    targetName: knifeTargetName,
+  });
 
   return (
     <KnifeToolChrome
@@ -1256,86 +1134,6 @@ interface KnifeToolChromeProps<S> {
   readonly onMapCameraPointerCancel: (e: PointerEvent) => void;
 }
 
-/**
- * The transparent map-input bridge mounted while selecting / drawing (教訓 5.14). It
- * forwards LEFT-button presses to the knife hook (target select / cut input) via a
- * React handler, AND forwards the camera-only events (wheel + non-left pointer) to
- * the live map dispatcher (bughunt: ナイフ描画中の中ボタンパン/ホイールズーム).
- *
- * The wheel + pointer listeners are attached NATIVELY through a ref because React
- * registers `onWheel` as a PASSIVE root listener, so a React handler cannot
- * `preventDefault()` the page scroll — the host's own map listener uses
- * `{ passive: false }` for the same reason, and we mirror it so a notch zooms
- * instead of scrolling. (Mirrors AddInputBridge — kept per-controller because the
- * LEFT-button forwarding differs, 教訓 5.30 過剰共有の戒め.)
- */
-function KnifeInputBridge(props: {
-  /** 幕として置いている（N-13）。見た目（カーソル）だけを変える。 */
-  readonly locked?: boolean;
-  readonly onMapPointerDown: (e: { clientX: number; clientY: number; button?: number }) => void;
-  readonly onMapWheel: (e: {
-    clientX: number;
-    clientY: number;
-    deltaY: number;
-    deltaMode: number;
-  }) => void;
-  readonly onMapCameraPointerDown: (e: PointerEvent) => void;
-  readonly onMapCameraPointerMove: (e: PointerEvent) => void;
-  readonly onMapCameraPointerUp: (e: PointerEvent) => void;
-  readonly onMapCameraPointerCancel: (e: PointerEvent) => void;
-}): JSX.Element {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const {
-    onMapPointerDown,
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  } = props;
-  useEffect(() => {
-    const el = ref.current;
-    if (el === null) return;
-    const onWheel = (e: WheelEvent): void => {
-      e.preventDefault();
-      onMapWheel({
-        clientX: e.clientX,
-        clientY: e.clientY,
-        deltaY: e.deltaY,
-        deltaMode: e.deltaMode,
-      });
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    el.addEventListener('pointerdown', onMapCameraPointerDown);
-    el.addEventListener('pointermove', onMapCameraPointerMove);
-    el.addEventListener('pointerup', onMapCameraPointerUp);
-    el.addEventListener('pointercancel', onMapCameraPointerCancel);
-    return () => {
-      el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('pointerdown', onMapCameraPointerDown);
-      el.removeEventListener('pointermove', onMapCameraPointerMove);
-      el.removeEventListener('pointerup', onMapCameraPointerUp);
-      el.removeEventListener('pointercancel', onMapCameraPointerCancel);
-    };
-  }, [
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  ]);
-  return (
-    <div
-      ref={ref}
-      className="knife-tool__input"
-      data-testid="knife-input-layer"
-      data-locked={props.locked === true ? 'true' : 'false'}
-      onPointerDown={(e) =>
-        onMapPointerDown({ clientX: e.clientX, clientY: e.clientY, button: e.button })
-      }
-    />
-  );
-}
 
 function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null {
   const { knife, guard } = props;
@@ -1362,7 +1160,9 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
         // 左クリックは受け止めて何もしない（背後の地物を選ばせない・動かさせない）。
         // ホイールと中ボタンの移動は通すので、切った形を見回すことはできる。
         knife.flow === KNIFE_FLOW.EnteringProperties) && (
-        <KnifeInputBridge
+        <ToolInputBridge
+          className="knife-tool__input"
+          testId="knife-input-layer"
           locked={knife.flow === KNIFE_FLOW.EnteringProperties}
           onMapPointerDown={props.onMapPointerDown}
           onMapWheel={props.onMapWheel}
@@ -1437,15 +1237,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
       {/* 確定できる分断線を捨てる前の確認（設計書 §D.4.1 の 3）。**器は追加の道具と
           共有の本物のモーダル**なので、この板が出ているあいだ地図の入力ブリッジは
           背面の覆いに遮られる（K-2 / 教訓 5.14）。 */}
-      {guard.pending !== null && (
-        <DraftDiscardConfirm
-          idPrefix="knife-draft-discard"
-          reason={guard.pending}
-          vertexCount={guard.vertexCount}
-          onKeep={guard.keep}
-          onDiscard={guard.discard}
-        />
-      )}
+      <DraftGuardConfirm idPrefix="knife-draft-discard" guard={guard} />
 
       {knife.flow === KNIFE_FLOW.ConflictPaused && (
         <p data-testid="knife-conflict-paused" role="status">

@@ -29,7 +29,6 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { useModalKeydown } from '../a11y/index';
 import type { SessionStore } from '../state/store';
-import type { ProjectSettings } from '../state/settings';
 import {
   CommandRegistry,
   COMMAND_ID,
@@ -125,7 +124,7 @@ export interface HelpToolsControllerProps {
    * recordCommand の漏斗へつなぐ。設定の板の店の口へ `commitProjectSettingsChange` として混ぜる。
    * 無ければ板は従来の鍵ごとの書き込みへ落ちる（取り消しには載らない）。ここは渡すだけ。
    */
-  readonly onCommitProjectSettingsChange?: (next: ProjectSettings) => void;
+  readonly onPrepareProjectSettingsChange?: SettingsStorePort['prepareProjectSettingsChange'];
   /**
    * 選んで［保存］を待っている背景地図の画像の置き場（バグ狩り 2026-11-08-4 の 1-4）。設定の板の
    * 店の口へ「あるか」「捨てる」として混ぜる。ここは渡すだけ。
@@ -222,8 +221,8 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
       // 1-4）を混ぜて 1 つの口にする。渡されたときだけ付ける（exactOptionalPropertyTypes）。
       const settingsPort: SettingsStorePort = {
         ...store.getState(),
-        ...(props.onCommitProjectSettingsChange !== undefined
-          ? { commitProjectSettingsChange: props.onCommitProjectSettingsChange }
+        ...(props.onPrepareProjectSettingsChange !== undefined
+          ? { prepareProjectSettingsChange: props.onPrepareProjectSettingsChange }
           : {}),
         ...(props.basemapStaging !== undefined
           ? {

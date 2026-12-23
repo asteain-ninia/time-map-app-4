@@ -8,6 +8,7 @@ import {
   type SetStateAction,
 } from 'react';
 import type { ApplyResolutions, ConflictShapes } from './conflict/index';
+import type { ApplyResolutionsWithProgress } from './conflict/useConflictResolution';
 import {
   PROCESS_STATUS,
   type Conflict,
@@ -19,7 +20,7 @@ import { leafShapeAt } from './live-lookup';
 import type { NextTargetPreference } from '../domain/selection';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import type { TimePoint } from '../domain/time/time-point';
-import type { FeatureId } from '../domain/ids';
+import type { FeatureId, VertexId } from '../domain/ids';
 import type { DomainRoot } from './consistency-context';
 import type { RecordAddCommit, RecordCommit } from './commit-ports';
 import { createSessionStore } from './state/store';
@@ -30,6 +31,7 @@ import type { AddSnapshot } from '../domain/add/index';
 import type { SplitEditProposal } from '../domain/knife/index';
 import type { MergeProposal } from '../domain/merge/index';
 import type { AffiliationSnapshot } from '../domain/editing/apply-affiliation-proposal';
+import { REPARENT_TARGET_SOURCE, type ReparentTargetSource } from './reparent/useReparentTool';
 import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
 import type { DrillEditProposal } from '../domain/drill/index';
 import { RESOLVED_STRINGS } from './conflict/strings';
@@ -52,6 +54,9 @@ import type {
 export interface ConflictPending {
   readonly pending: ConflictsPendingResult<DomainRoot>;
   readonly applyResolutions: ApplyResolutions<DomainRoot>;
+  readonly applyResolutionsWithProgress?: ApplyResolutionsWithProgress<DomainRoot>;
+  /** 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。 */
+  readonly captureCurrent?: () => () => boolean;
   /**
    * 確定の途中で止まっているのが、いま構えている道具か。道具なら、ダイアログが閉じたら構え直して止まった局面を捨てる。
    * 右の欄の存続期間の編集・頂点の削除・ドラッグなら構え直さない ―― そのとき道具が持っている描きかけは
@@ -78,6 +83,12 @@ export interface ConflictPending {
    * carry a surviving vertex set (the other tools only ever set `featureId`).
    */
   readonly preference?: NextTargetPreference;
+  /**
+   * 止まっていたのが頂点・地物の移動なら、動いた頂点の旧番号→新番号。確定したら
+   * 共有を外した直後の吸着の抑えも新しい番号へ付け替える（直接の確定と同じ。
+   * 付け替えないと、次の引きで元の相手へすぐ吸着し直す）。吸着で共有になった分は含めない。
+   */
+  readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId>;
   /**
    * The vertex-owner whose vertex selection MUST be cleared once THIS conflict
    * commits — set ONLY by a SURVIVE vertex-delete (bughunt5 HOLE-1). All selected
@@ -136,6 +147,7 @@ export interface ConflictHandlers {
   readonly onReparentConflicts: (
     result: ProcessResult<DomainRoot>,
     proposal: EditProposal<AffiliationSnapshot>,
+    source: ReparentTargetSource,
   ) => void;
   readonly onRingEditConflicts: (
     result: ProcessResult<DomainRoot>,
@@ -212,9 +224,22 @@ export function useConflictHandlers({
   const onAddConflicts = useCallback(
     (result: ProcessResult<DomainRoot>, proposal: EditProposal<AddSnapshot>) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
+      // 基準は画面を開いた時点ではなく、適用を押した時点で捕捉する。
+      // 開いている間の無害な変化で古い扱いになると、再試行が永久に失敗する。
+      const captureCurrent = (): (() => boolean) => {
+        const captured = store.getState();
+        return (): boolean => {
+          const live = store.getState();
+          return live.domain === captured.domain && live.currentTime === captured.currentTime &&
+            live.projectLoadNonce === captured.projectLoadNonce && live.mode === captured.mode &&
+            live.activeTool === captured.activeTool && live.activeFeature === captured.activeFeature;
+        };
+      };
       setConflictState({
         pending: result,
         applyResolutions: hostBootstrap.applyResolutionsFor(proposal),
+        applyResolutionsWithProgress: hostBootstrap.applyResolutionsWithProgressFor(proposal),
+        captureCurrent,
         pausedTool: true,
         // fr100: the paused PROPOSAL's own anchor time — the modal commit recolors at
         // the time the edit anchors at, not whatever the view shows later.
@@ -225,7 +250,7 @@ export function useConflictHandlers({
         addedFeatureId: proposal.featureId,
       });
     },
-    [hostBootstrap],
+    [hostBootstrap, store],
   );
 
   const onKnifeConflicts = useCallback(
@@ -264,7 +289,11 @@ export function useConflictHandlers({
   );
 
   const onReparentConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<AffiliationSnapshot>) => {
+    (
+      result: ProcessResult<DomainRoot>,
+      proposal: EditProposal<AffiliationSnapshot>,
+      source: ReparentTargetSource,
+    ) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the reparented target on commit, the SAME preference a direct reparent
       // commit uses (教訓 5.11 / reparent selection retention).
@@ -273,7 +302,8 @@ export function useConflictHandlers({
         pending: result,
         applyResolutions: reparentBootstrap.applyResolutionsFor(proposal),
         pausedTool: true,
-        spendsMarks: true,
+        // 印を対象にした確定だけが印を消費する（B385。右の欄の 1 件では残す）。
+        ...(source === REPARENT_TARGET_SOURCE.Marked ? { spendsMarks: true as const } : {}),
         anchorTime: proposal.anchorTime,
         ...(targetId !== undefined ? { preference: { featureId: targetId } } : {}),
       });
@@ -324,6 +354,12 @@ export function useConflictHandlers({
       const conflictAt = conflictState?.anchorTime ?? store.getState().currentTime;
       // 止まっていたのが **追加** なら、直接の確定と同じ入口を通す（上位領域を整えられなかったら言う）。
       const addedId = conflictState?.addedFeatureId;
+      // 共有解除の吸着の抑えも新しい番号へ付け替える（直接の確定と同じ順で、記録の前に）。
+      const movedRenames = conflictState?.movedVertexRenames;
+      if (result.status === PROCESS_STATUS.Committed && movedRenames !== undefined && movedRenames.size > 0) {
+        const s = store.getState();
+        s.getUnshareSuppression().rename(s, movedRenames);
+      }
       const topBefore = historyRef.current.undoStack.at(-1);
       let addNote: string | null = null;
       if (addedId !== undefined) {

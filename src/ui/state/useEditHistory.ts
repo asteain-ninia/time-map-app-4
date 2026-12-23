@@ -20,12 +20,19 @@ import {
 } from './undo-frame-label';
 import type { Command } from '../../domain/command/index';
 import type { NextTargetPreference } from '../../domain/selection';
-import type { TimePoint } from '../../domain/time/time-point';
+import { timePointYear, type TimePoint } from '../../domain/time/time-point';
+import { getCalendar } from '../../domain/time/calendar';
+import { clampToRange } from '../timeline/time-display';
+import { featureByIdAt } from '../live-lookup';
+import { resolveGoverningSeries } from '../time/governing-series';
+import { deferredIntentStillCurrent } from '../shell/deferred-intent';
+import type { PropertyDraftStatusStore } from '../property/draft-status';
+import { propertyValuesEqual, valuesFromFeature } from '../property/edit-intent';
 import { maybeComposeAutoRecolor } from '../coloring/recolor-binding';
 import { RESULT_STRINGS, commandLabelJa } from '../shell/command-result';
 import { type ProcessResult, PROCESS_STATUS } from '../../domain/consistency/index';
 import type { ProjectSettings } from './settings';
-import { createProjectSettingsChangeCommand } from '../settings/settings-command';
+import { createProjectSettingsChangeCommand, type PreparedProjectSettingsChange } from '../settings/settings-command';
 import { toPersistedUiSettings } from '../file-ops/ui-settings-bridge';
 import { createSessionStore } from './store';
 import type { DomainRoot } from '../consistency-context';
@@ -47,6 +54,7 @@ export interface EditHistoryDeps {
   readonly announceResult: (text: string) => void;
   readonly basemapStaging: BasemapStaging;
   readonly keepRangeClampNotice: (commit: () => void) => void;
+  readonly propertyDraftStatus: PropertyDraftStatusStore;
 }
 
 export interface EditHistory {
@@ -57,7 +65,7 @@ export interface EditHistory {
   readonly refreshUndoRedoEnabled: () => void;
   readonly recordCommand: RecordCommand;
   readonly recordCommit: RecordCommit;
-  readonly commitProjectSettingsChange: (next: ProjectSettings) => void;
+  readonly prepareProjectSettingsChange: (next: ProjectSettings) => PreparedProjectSettingsChange | null;
 }
 
 export function useEditHistory({
@@ -65,6 +73,7 @@ export function useEditHistory({
   announceResult,
   basemapStaging,
   keepRangeClampNotice,
+  propertyDraftStatus,
 }: EditHistoryDeps): EditHistory {
   // U12 — the LIVE undo/redo history (FR-73 / FR-74 / FR-94). The composition root
   // OWNS the History<DomainRoot>; every committed edit (add / knife / conflict-
@@ -156,8 +165,8 @@ export function useEditHistory({
       redoPreferenceRef.current.remember(wrapped, preference);
       store.getState().applyCommandResult(step.history.state, step.result, preference);
       refreshUndoRedoEnabled();
-      // D1: 全編集経路がここを通るので、結果もここから 1 回だけ出す。語彙の混在
-      // （内部の英語 5 / 日本語 4）は `commandLabelJa` の写像表で出口 1 か所で解く
+      // D1: 全編集経路がここを通るので、結果もここから 1 回だけ出す。`Command.label`
+      // （内部の英語）は `commandLabelJa` の写像表で出口 1 か所で日本語にする
       // （開発ガイド §5.51 / 現状.md B7）。対象の名前を運ぶのは別の作業なので、
       // 名前を知っている呼び出し元（削除）だけが直後に自分の文言で上書きする。
       announceResult(RESULT_STRINGS.done(commandLabelJa(wrapped.label)));
@@ -185,35 +194,74 @@ export function useEditHistory({
   // （readDomainProjectSettings）。パレットが変われば maybeComposeAutoRecolor が塗り直しを同じ 1 手に
   // 入れる（FR-109 の追記の裁定）。何も変わらなければ命令を作らない（教訓 5.24）。自動配色の隣接は
   // いま見ている年で見る。
-  const commitProjectSettingsChange = useCallback(
-    (next: ProjectSettings): void => {
-      // 選んで置いてある背景地図の画像も同じ 1 手に入れる（バグ狩り 2026-11-08-4 の 1-4）。命令が持つのは
-      // 背景地図の参照だけで、画像のバイトは持たない（教訓 5.20）。バイトは対応表に参照ごとに 1 つ覚え、
-      // 差し替える前の参照にも「いまのバイト」を結んでおく（取り消しで保存用・表示用を戻すため）。
-      const staged = basemapStaging.take();
-      const domainBefore = store.getState().domain;
+  const prepareProjectSettingsChange = useCallback(
+    (next: ProjectSettings): PreparedProjectSettingsChange | null => {
+      const before = store.getState();
+      const staged = basemapStaging.peek();
+      const stageRevision = basemapStaging.readSaveRevision();
+      const history = historyRef.current;
+      const draft = propertyDraftStatus.readSettingsDraftProbe();
+      const calendar = getCalendar(before.domain.settings.calendarId);
       const nextBaseMap = staged === null ? undefined : { source: staged.source, meta: staged.meta };
       const command = createProjectSettingsChangeCommand(
-        domainBefore,
-        next,
-        () => toPersistedUiSettings(store.getState().projectSettings),
-        nextBaseMap,
+        before.domain, next, () => toPersistedUiSettings(before.projectSettings), nextBaseMap,
       );
-      if (command === null) return;
-      if (staged !== null && nextBaseMap !== undefined) {
-        if (basemapStaging.bytesOf(domainBefore.baseMap) === undefined) {
-          const current = basemapStaging.readCurrentBytes();
-          if (current !== undefined) basemapStaging.remember(domainBefore.baseMap, current);
-        }
-        basemapStaging.remember(nextBaseMap, staged.bytes);
-      }
-      // 範囲を狭めて表示年が丸まると、打ちかけの下書きを捨てたことを状態行で言う（B112）。確定の漏斗が
-      // そのあとで言う「設定の変更を行いました」に上書きされないよう、補正の文を言い直す。
-      keepRangeClampNotice(() => {
-        recordCommand(command, undefined, store.getState().currentTime);
-      });
+      if (command === null) return null;
+      const prepared = maybeComposeAutoRecolor(command, before.domain, before.currentTime);
+      const time = clampToRange(
+        before.currentTime, timePointYear(next.timelineMinYear), timePointYear(next.timelineMaxYear), calendar,
+      );
+      const pendingReturn = draft?.pendingReturn ?? null;
+      const projected = draft === null || prepared === command ||
+        (pendingReturn === null && time !== before.currentTime)
+        ? null : prepared.execute(before.domain).state;
+      const changesDraftAt = (at: TimePoint): boolean => {
+        if (draft === null || projected === null) return false;
+        const oldFeature = featureByIdAt(before.domain, at, draft.featureId);
+        const newFeature = featureByIdAt(projected, at, draft.featureId);
+        if (oldFeature === undefined || newFeature === undefined ||
+            propertyValuesEqual(valuesFromFeature(oldFeature), valuesFromFeature(newFeature))) return false;
+        return draft.wouldReset(
+          newFeature,
+          resolveGoverningSeries(projected, draft.featureId, at, calendar)?.series ??
+            projected.histories.find((entry) => entry.featureId === draft.featureId)?.series ?? null,
+          at,
+        );
+      };
+      // 今は範囲外でも、後で範囲を広げれば同じ下書きへ戻る。その時点の配色も先に変えない。
+      const blockedByPropertyConsent = pendingReturn !== null &&
+        (changesDraftAt(time) || changesDraftAt(pendingReturn));
+      const needsPropertyConsent = pendingReturn === null && changesDraftAt(time);
+      let used = false;
+      return {
+        needsPropertyConsent,
+        blockedByPropertyConsent,
+        commit: () => {
+          const live = store.getState();
+          if (used || blockedByPropertyConsent || historyRef.current !== history || history.state !== before.domain ||
+              basemapStaging.readSaveRevision() !== stageRevision ||
+              live.projectSettings !== before.projectSettings || live.appSettings !== before.appSettings ||
+              propertyDraftStatus.readSettingsDraftProbe() !== draft ||
+              !deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged: () => {} })) return false;
+          used = true;
+          // 先に参照へ画像を結ぶが、置いた画像を取り出すのは記録に成功してから。
+          if (staged !== null && nextBaseMap !== undefined) {
+            if (basemapStaging.bytesOf(before.domain.baseMap) === undefined) {
+              const current = basemapStaging.readCurrentBytes();
+              if (current !== undefined) basemapStaging.remember(before.domain.baseMap, current);
+            }
+            basemapStaging.remember(nextBaseMap, staged.bytes);
+          }
+          let accepted = false;
+          keepRangeClampNotice(() => {
+            accepted = recordCommand(command, undefined, before.currentTime, before.currentTime, prepared);
+          });
+          if (accepted && staged !== null && basemapStaging.readSaveRevision() === stageRevision) basemapStaging.take();
+          return accepted;
+        },
+      };
     },
-    [store, recordCommand, keepRangeClampNotice, basemapStaging],
+    [store, recordCommand, keepRangeClampNotice, basemapStaging, propertyDraftStatus],
   );
   return {
     historyRef,
@@ -223,7 +271,7 @@ export function useEditHistory({
     refreshUndoRedoEnabled,
     recordCommand,
     recordCommit,
-    commitProjectSettingsChange,
+    prepareProjectSettingsChange,
   };
 }
 
@@ -235,6 +283,10 @@ export interface UndoRedoCommandsDeps
   > {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
   readonly restoreRemovedSurveyLine: () => boolean;
+  /** 道具が戻す点を持っていれば、その点を戻して真（B405）。無ければ偽。 */
+  readonly undoToolPoint: () => boolean;
+  /** 道具が戻す点を持っているか（メニューの有効無効と断り文。B405）。 */
+  readonly hasToolPointUndo: () => boolean;
   readonly keepRangeClampNotice: (commit: () => void) => void;
   readonly statusMessageStore: StatusMessageStore;
   readonly surveyRestoreActionRef: MutableRefObject<StatusAction | null>;
@@ -248,6 +300,8 @@ export function useUndoRedoCommands({
   store,
   refreshUndoRedoEnabled,
   restoreRemovedSurveyLine,
+  undoToolPoint,
+  hasToolPointUndo,
   undoFrameLabelsRef,
   keepRangeClampNotice,
   statusMessageStore,
@@ -274,6 +328,11 @@ export function useUndoRedoCommands({
       refreshUndoRedoEnabled();
     };
     const runUndo = (): void => {
+      // **道具が戻す点を持っている間は、編集メニューの「元に戻す」もその点を戻す**
+      // （B405 所有者裁定 2026-12-22 の (イ)）。メニューは Ctrl+Z の行き先の写しで、
+      // 点を打っている最中に直前の確定操作を取り消すと、描きかけと履歴が食い違う。
+      // 知らせ文は出さない（Ctrl+Z・［1 つ戻す］と同じく無言）。
+      if (undoToolPoint()) return;
       // **測量の線を消した直後の Ctrl+Z は、その線を戻す**（増分 8C の手直し / 反証 #2）。
       // 地物の取り消しへは流さない ―― 反射で押した Ctrl+Z が、関係のない直前の編集
       // （別の年・画面の外のことがある）を黙って取り消していた。覚えは次の編集・測量の操作・
@@ -281,6 +340,10 @@ export function useUndoRedoCommands({
       if (restoreRemovedSurveyLine()) return;
       // D1: これから取り消される操作の名前は、**取り消す前の** undo スタックの先頭にある。
       const undoneLabel = undoFrameLabelsRef.current.labelOf(historyRef.current.undoStack.at(-1));
+      // 取り消す操作が頂点を新しい番号へ付け替えていたら、逆向きの付け替えを
+      // 渡して選択を旧番号で保つ（渡さないと選択が外れ、やり直しても
+      // 選んでいた頂点の一部しか動かない）。
+      const preference = redoPreferenceRef.current.preferenceForNextUndo(historyRef.current);
       const step = historyUndo(historyRef.current);
       if (step.history === historyRef.current) return; // empty stack: no-op
       // bughunt (全 undo 後の dirty 解消): an undo recomputes projectDirty against the
@@ -289,7 +352,7 @@ export function useUndoRedoCommands({
       // still dirties through applyCommandResult (recordCommand) — that path is unchanged.
       // 設定の取り消しで表示年が丸まったら、下書きを捨てた文を言い直す（保存と同じ 1 本）。
       keepRangeClampNotice(() => {
-        applyHistoryStep(step, undefined);
+        applyHistoryStep(step, preference);
         statusMessageStore.success(RESULT_STRINGS.undone(undoneLabel));
       });
     };
@@ -317,17 +380,28 @@ export function useUndoRedoCommands({
       const surveyAction = surveyRestoreActionRef.current;
       const hasRemovedSurveyLine = undo && store.getState().survey.removed !== null;
       const canRestoreSurveyLine = surveyAction !== null && statusMessageStore.get()?.action === surveyAction;
+      // 戻す物・やり直す物が無ければ、鍵を開けても戻せる物は無いので鍵の案内はしない。
+      // やり直しで測量の線の［戻す］が見えているときは、［戻す］と取り違えないよう分けて言う。
+      const nothingToStep = undo
+        ? !historyCanUndo(historyRef.current) && !hasToolPointUndo()
+        : !historyCanRedo(historyRef.current);
       statusMessageStore.refusalKeepingAction(
         hasRemovedSurveyLine
           ? canRestoreSurveyLine ? SURVEY_STRINGS.restoreLineViewOnly : SURVEY_STRINGS.restoreLineHiddenViewOnly
-          : STATUS_STRINGS.historyViewOnly,
+          : nothingToStep
+            ? undo ? STATUS_STRINGS.undoNothing : STATUS_STRINGS.redoNothing
+            : !undo && canRestoreSurveyLine
+              ? STATUS_STRINGS.redoViewOnlyWithSurveyRestore
+              : STATUS_STRINGS.historyViewOnly,
       );
     };
     registry.register(COMMAND_ID.EditUndo, {
       run: runUndo,
       onRefused: (reason) => reportHistoryRefusal(reason, true),
       canRun: () =>
-        historyCanUndo(historyRef.current) || store.getState().survey.removed !== null,
+        historyCanUndo(historyRef.current) ||
+        store.getState().survey.removed !== null ||
+        hasToolPointUndo(),
     });
     registry.register(COMMAND_ID.EditRedo, {
       run: runRedo,
@@ -344,6 +418,8 @@ export function useUndoRedoCommands({
     refreshUndoRedoEnabled,
     statusMessageStore,
     restoreRemovedSurveyLine,
+    undoToolPoint,
+    hasToolPointUndo,
     keepRangeClampNotice,
   ]);
 

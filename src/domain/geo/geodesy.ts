@@ -10,7 +10,9 @@
 //      変わる線）を、惑星の上でたどった長さ。線情報の辺も、測る道具の実線もこの線。
 //   2. 大円距離 = 2 点を結ぶ大円の弧の長さ。扁平率 0 では球の上の最短距離そのもの
 //      （haversine）。扁平率が 0 でないときは、測る道具が描く大円の線（測地緯度・経度を
-//      球の座標として結んだ弧）を楕円体の上でたどった長さ。楕円体の上の最短距離（測地線）
+//      球の座標として結んだ弧）を楕円体の上でたどった長さと、近い方の極を通る子午線の
+//      道の長さの小さいほう。反対側の 2 点では弧が 1 本に決まらず極経由が最短で、
+//      弧だけでは反対側のすぐ外で値が跳ぶため（B331）。楕円体の上の最短距離（測地線）
 //      との差は扁平率の 2 乗の程度。
 //   3. 面積 = 地図の上でまっすぐな辺に囲まれた領域の、惑星の上の面積（領土 +、穴 −）。
 //      グリーンの定理で、辺ごとに「赤道からその緯度までの帯の面積」を経度の差で積む。
@@ -28,6 +30,16 @@ import { deriveBody, type GeoBody, type GeoParams } from './geo-params';
 import { shortestLonDeltaDeg, unwrapLonSequence } from './longitude';
 
 const DEG_TO_RAD = Math.PI / 180;
+
+/**
+ * cos(緯度) を余緯度（極までの緯度の差）の正弦で出す。緯度をラジアンに直して
+ * cos を取ると、極の近くでは余緯度がラジアンの丸め（約 2e-16）に埋もれる（B337）。
+ */
+function cosLatDeg(latDeg: number): number {
+  return Math.abs(latDeg) <= 90
+    ? Math.sin((90 - Math.abs(latDeg)) * DEG_TO_RAD)
+    : Math.cos(latDeg * DEG_TO_RAD);
+}
 
 /** Distance measures selectable for line length (spec §4 item 3). */
 export const DISTANCE_MEASURE = {
@@ -74,6 +86,8 @@ function gaussLegendre(g: (t: number) => number, lo: number, hi: number): number
 /**
  * `g` を [lo, hi] で積分する。`scale` は積分の大きさの目安、`magnitude` は |g| の上限の目安で、
  * 許す誤差は「scale の相対 1e-12」と「magnitude の丸めの床」の大きいほう。
+ * `breakpoints` は先に割っておく点（極の近くの鋭い山のように、粗い格子では
+ * 山そのものを見落として「割っても変わらない」と誤る所に使う。B337）。
  */
 function integrate(
   g: (t: number) => number,
@@ -81,11 +95,12 @@ function integrate(
   hi: number,
   scale: number,
   magnitude: number = scale,
+  breakpoints: readonly number[] = [],
 ): number {
-  const tolerance = Math.max(
-    QUADRATURE_RELATIVE_TOLERANCE * scale,
-    QUADRATURE_NOISE_FLOOR * magnitude,
-  );
+  const cuts = [...new Set(breakpoints.filter((t) => t > lo && t < hi))].sort((x, y) => x - y);
+  const tolerance =
+    Math.max(QUADRATURE_RELATIVE_TOLERANCE * scale, QUADRATURE_NOISE_FLOOR * magnitude) /
+    (cuts.length + 1);
   const refine = (a: number, b: number, whole: number, depth: number): number => {
     const mid = (a + b) / 2;
     const left = gaussLegendre(g, a, mid);
@@ -94,20 +109,65 @@ function integrate(
     if (depth >= QUADRATURE_MAX_DEPTH || Math.abs(both - whole) <= tolerance) return both;
     return refine(a, mid, left, depth + 1) + refine(mid, b, right, depth + 1);
   };
-  return refine(lo, hi, gaussLegendre(g, lo, hi), 0);
+  let total = 0;
+  let from = lo;
+  for (const cut of [...cuts, hi]) {
+    total += refine(from, cut, gaussLegendre(g, from, cut), 0);
+    from = cut;
+  }
+  return total;
+}
+
+/**
+ * 扁平率が 1 に近いとき、極の近くでだけ大きくなる量（子午線曲率半径・帯の面積の
+ * 関数）を積分が拾えるよう、極に当たる点 `center` の両側へ、山の幅 `width`
+ * （極半径と赤道半径の比の程度）から倍々に広がる切り口を置く。幅が区間より
+ * 大きい・中心が遠いときは切り口が区間に入らず、従来どおりの積分になる。
+ */
+function poleBreakpoints(
+  centers: readonly number[],
+  width: number,
+  lo: number,
+  hi: number,
+): number[] {
+  if (!(width > 0) || !Number.isFinite(width)) return [];
+  const points: number[] = [];
+  for (const center of centers) {
+    for (let offset = width; offset < hi - lo; offset *= 2) {
+      points.push(center - offset, center + offset);
+    }
+  }
+  return points;
+}
+
+/** 極の山が粗い格子で見落とされるほど細いか（極半径が赤道半径の 1 割未満）。 */
+function polePeakIsNarrow(body: GeoBody): boolean {
+  return body.polarRatio < 0.1;
 }
 
 // --- 楕円体の曲率半径 --------------------------------------------------------
 
-/** 卯酉線曲率半径 N（緯度の正弦 s で）。緯線の半径は N·cos(緯度)。 */
-function primeVerticalRadius(body: GeoBody, sinLat: number): number {
-  return body.equatorialRadiusKm / Math.sqrt(1 - body.eccentricitySquared * sinLat * sinLat);
+/**
+ * 1 − e²·sin²(緯度)。cos² + δ²·sin² と書くのは、扁平率が 1 に近いと e² が 1 に
+ * 丸まって極で 0 になり、半径が無限大・NaN になるため（B337）。cos は
+ * 1 − sin² から引かず、呼び手が緯度から直接出したものを渡す（極の近くでは
+ * sin が 1 に丸まり、1 − sin² が余緯度の二乗を失う）。
+ */
+function ellipsoidDenominator(body: GeoBody, sinLat: number, cosLat: number): number {
+  const delta = body.polarRatio;
+  return cosLat * cosLat + delta * delta * sinLat * sinLat;
 }
 
-/** 子午線曲率半径 M（緯度の正弦 s で）。緯度 1 ラジアンあたりの南北の長さ。 */
-function meridianRadius(body: GeoBody, sinLat: number): number {
-  const w = 1 - body.eccentricitySquared * sinLat * sinLat;
-  return (body.equatorialRadiusKm * (1 - body.eccentricitySquared)) / (w * Math.sqrt(w));
+/** 卯酉線曲率半径 N。緯線の半径は N·cos(緯度)。 */
+function primeVerticalRadius(body: GeoBody, sinLat: number, cosLat: number): number {
+  return body.equatorialRadiusKm / Math.sqrt(ellipsoidDenominator(body, sinLat, cosLat));
+}
+
+/** 子午線曲率半径 M。緯度 1 ラジアンあたりの南北の長さ。 */
+function meridianRadius(body: GeoBody, sinLat: number, cosLat: number): number {
+  const w = ellipsoidDenominator(body, sinLat, cosLat);
+  const delta = body.polarRatio;
+  return (body.equatorialRadiusKm * delta * delta) / (w * Math.sqrt(w));
 }
 
 // --- 1. 正距円筒の線の距離 ----------------------------------------------------
@@ -122,20 +182,42 @@ function straightLineKm(lat1Deg: number, dLatDeg: number, dLonDeg: number, body:
   const dLon = dLonDeg * DEG_TO_RAD;
   const a = body.equatorialRadiusKm;
   if (dLat === 0) {
-    const s = Math.sin(lat1);
-    return primeVerticalRadius(body, s) * Math.abs(Math.cos(lat1) * dLon);
+    const cos = cosLatDeg(lat1Deg);
+    return primeVerticalRadius(body, Math.sin(lat1), cos) * Math.abs(cos * dLon);
   }
   if (dLon === 0 && body.eccentricitySquared === 0) {
     return a * Math.abs(dLat);
   }
+  const tNorthPole = (90 - lat1Deg) / dLatDeg;
+  const tSouthPole = (-90 - lat1Deg) / dLatDeg;
   const speed = (t: number): number => {
     const lat = lat1 + dLat * t;
     const s = Math.sin(lat);
-    const east = primeVerticalRadius(body, s) * Math.cos(lat) * dLon;
-    const north = meridianRadius(body, s) * dLat;
+    // 極に当たる点が区間の中にあるときは、そこからの距離で余緯度を出す
+    // （端点の緯度から引く形は、反対側の極の近くで桁が落ちる）。
+    const colatNorthDeg =
+      tNorthPole >= 0 && tNorthPole <= 1
+        ? dLatDeg * (tNorthPole - t)
+        : 90 - lat1Deg - dLatDeg * t;
+    const colatSouthDeg =
+      tSouthPole >= 0 && tSouthPole <= 1
+        ? dLatDeg * (t - tSouthPole)
+        : 90 + lat1Deg + dLatDeg * t;
+    const colatDeg = Math.min(colatNorthDeg, colatSouthDeg);
+    const cos = colatDeg >= 0 ? Math.sin(colatDeg * DEG_TO_RAD) : Math.cos(lat);
+    const east = primeVerticalRadius(body, s, cos) * cos * dLon;
+    const north = meridianRadius(body, s, cos) * dLat;
     return Math.sqrt(east * east + north * north);
   };
-  return integrate(speed, 0, 1, a * (Math.abs(dLon) + Math.abs(dLat)));
+  const breakpoints = polePeakIsNarrow(body)
+    ? poleBreakpoints(
+        [tNorthPole, tSouthPole],
+        body.polarRatio / Math.abs(dLat),
+        0,
+        1,
+      )
+    : [];
+  return integrate(speed, 0, 1, a * (Math.abs(dLon) + Math.abs(dLat)), undefined, breakpoints);
 }
 
 /**
@@ -155,14 +237,12 @@ export function equirectangularDistanceKm(
 
 /** 2 点の中心角（ラジアン）。haversine を atan2 で解く（acos の丸めの弱さを避ける）。 */
 function centralAngleRad(a: WorldCoordinate, b: WorldCoordinate): number {
-  const lat1 = a.lat * DEG_TO_RAD;
-  const lat2 = b.lat * DEG_TO_RAD;
   const dLat = (b.lat - a.lat) * DEG_TO_RAD;
   const dLon = shortestLonDeltaDeg(a.lon, b.lon) * DEG_TO_RAD;
   const sinHalfLat = Math.sin(dLat / 2);
   const sinHalfLon = Math.sin(dLon / 2);
   const h =
-    sinHalfLat * sinHalfLat + Math.cos(lat1) * Math.cos(lat2) * sinHalfLon * sinHalfLon;
+    sinHalfLat * sinHalfLat + cosLatDeg(a.lat) * cosLatDeg(b.lat) * sinHalfLon * sinHalfLon;
   // Clamp h into [0, 1] against tiny floating overshoot before sqrt.
   const hClamped = h < 0 ? 0 : h > 1 ? 1 : h;
   return 2 * Math.atan2(Math.sqrt(hClamped), Math.sqrt(1 - hClamped));
@@ -177,13 +257,47 @@ const DEGENERATE_ARC_SIN_TOLERANCE = 1e-9;
 function unitVector(c: WorldCoordinate): [number, number, number] {
   const lat = c.lat * DEG_TO_RAD;
   const lon = c.lon * DEG_TO_RAD;
-  const cosLat = Math.cos(lat);
+  const cosLat = cosLatDeg(c.lat);
   return [cosLat * Math.cos(lon), cosLat * Math.sin(lon), Math.sin(lat)];
 }
 
 /** 楕円体の子午線の、南極から北極までの長さ（km）。 */
 function halfMeridianKm(body: GeoBody): number {
   return straightLineKm(-90, 180, 0, body);
+}
+
+/**
+ * 赤道から緯度までの子午線の弧長（km、北が正）。同じ設定での繰り返し
+ * （線の長さの区間ごと）に備えて、設定ごとに覚える。
+ */
+const meridianArcCache = new WeakMap<GeoParams, Map<number, number>>();
+function meridianArcKm(latDeg: number, geoParams: GeoParams, body: GeoBody): number {
+  let cache = meridianArcCache.get(geoParams);
+  if (cache === undefined) {
+    cache = new Map();
+    meridianArcCache.set(geoParams, cache);
+  }
+  const cached = cache.get(latDeg);
+  if (cached !== undefined) return cached;
+  const arc = Math.sign(latDeg) * straightLineKm(0, Math.abs(latDeg), 0, body);
+  if (cache.size >= 8192) cache.clear();
+  cache.set(latDeg, arc);
+  return arc;
+}
+
+/**
+ * 近い方の極を通る子午線の道の長さ（km）。北極経由は
+ * (半子午線/2 − 赤道から a までの弧) + (半子午線/2 − 赤道から b までの弧)、
+ * 南極経由は符号が逆で、小さいほうは半子午線 − |2 点の弧長の和|。
+ */
+function viaPoleKm(
+  a: WorldCoordinate,
+  b: WorldCoordinate,
+  geoParams: GeoParams,
+  body: GeoBody,
+): number {
+  const sum = meridianArcKm(a.lat, geoParams, body) + meridianArcKm(b.lat, geoParams, body);
+  return 2 * meridianArcKm(90, geoParams, body) - Math.abs(sum);
 }
 
 /**
@@ -194,10 +308,24 @@ function ellipsoidGreatCircleKm(
   a: WorldCoordinate,
   b: WorldCoordinate,
   omega: number,
+  geoParams: GeoParams,
   body: GeoBody,
 ): number {
   if (omega === 0) return 0;
-  const sinOmega = Math.sin(omega);
+  const p1 = unitVector(a);
+  const p2 = unitVector(b);
+  // 弧の向きは外積 n = p1 × p2 から作る。中心角 ω の sin で割る形
+  // （u = (p2 − cos ω·p1) / sin ω）は使わない: 反対側の近くでは haversine の
+  // h が 1 の近くで丸まり、ω が π から約 2e-8 ずれて縮退の判定をすり抜ける一方、
+  // 分子 p2 + p1 は丸めの大きさしかなく、u の長さが 1 から大きく外れて弧が
+  // 潰れ、短いほうを取る所でその短い値が選ばれていた（範囲4審査）。
+  // |n| = sin(中心角) なので、縮退の判定もこちらで行う。
+  const n: [number, number, number] = [
+    p1[1] * p2[2] - p1[2] * p2[1],
+    p1[2] * p2[0] - p1[0] * p2[2],
+    p1[0] * p2[1] - p1[1] * p2[0],
+  ];
+  const sinOmega = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
   if (sinOmega < DEGENERATE_ARC_SIN_TOLERANCE) {
     // 反対側の 2 点を結ぶ大円は無数にある。楕円体では極を通る子午線の半分が最短。
     if (omega > Math.PI / 2) return halfMeridianKm(body);
@@ -205,25 +333,54 @@ function ellipsoidGreatCircleKm(
     // この長さでは測れない大きさなので、赤道半径で測る。
     return body.equatorialRadiusKm * omega;
   }
-  const z1 = unitVector(a)[2];
-  const z2 = unitVector(b)[2];
-  // 弧の上の点 p(t) = cos(tω)·p1 + sin(tω)·u（u は p1 に直交する単位ベクトル）の z 成分。
-  const uz = (z2 - Math.cos(omega) * z1) / sinOmega;
-  const omegaSq = omega * omega;
+  // 弧の上の点 p(t) = cos(tω)·p1 + sin(tω)·u（u は p1 に直交する単位ベクトル）。
+  // n × p1 は p2 の p1 に直交する成分で、長さは |n|。長さ 1 にそろえて u にする。
+  const w: [number, number, number] = [
+    n[1] * p1[2] - n[2] * p1[1],
+    n[2] * p1[0] - n[0] * p1[2],
+    n[0] * p1[1] - n[1] * p1[0],
+  ];
+  const wNorm = Math.sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+  const u: [number, number, number] = [w[0] / wNorm, w[1] / wNorm, w[2] / wNorm];
   const speed = (t: number): number => {
     const cos = Math.cos(t * omega);
     const sin = Math.sin(t * omega);
-    const z = cos * z1 + sin * uz;
-    const dz = omega * (cos * uz - sin * z1);
-    // 単位球の上の速さ ω を、南北（緯度の変わる速さ）と東西に分ける。極の上では全部が南北。
-    const cosLatSq = 1 - z * z;
-    const northSq = cosLatSq > 1e-15 ? Math.min(omegaSq, (dz * dz) / cosLatSq) : omegaSq;
-    const eastSq = omegaSq - northSq;
-    const n = primeVerticalRadius(body, z);
-    const m = meridianRadius(body, z);
-    return Math.sqrt(n * n * eastSq + m * m * northSq);
+    const x = cos * p1[0] + sin * u[0];
+    const y = cos * p1[1] + sin * u[1];
+    const z = cos * p1[2] + sin * u[2];
+    // 弧の接線 p'(t) を、南北（緯度の変わる速さ）と東西（cos(緯度)·経度の変わる速さ）に
+    // 分ける。極の上では全部が南北。z の変わる速さを cos(緯度) で割る形は、極の近くで
+    // z が 1 に丸まって桁が落ち、東西の分を大きく読み違える（B337）。
+    // cos²(緯度) も 1 − z² でなく x² + y² で出す。
+    const vx = omega * (-sin * p1[0] + cos * u[0]);
+    const vy = omega * (-sin * p1[1] + cos * u[1]);
+    const vz = omega * (-sin * p1[2] + cos * u[2]);
+    const cosLat = Math.sqrt(x * x + y * y);
+    const north = cosLat > 0 ? (-z * (x * vx + y * vy)) / cosLat + cosLat * vz : omega;
+    const east = cosLat > 0 ? (-y * vx + x * vy) / cosLat : 0;
+    const n = primeVerticalRadius(body, z, cosLat);
+    const m = meridianRadius(body, z, cosLat);
+    return Math.sqrt((m * north) * (m * north) + (n * east) * (n * east));
   };
-  return integrate(speed, 0, 1, body.equatorialRadiusKm * omega);
+  // z が極に最も近づく点（z の極値）の両側に切り口を置く。弧が極を通らなくても、
+  // 余緯度が極半径の比の程度まで小さいと山は同じだけ細い。
+  const thetaAtNorthmost = Math.atan2(u[2], p1[2]);
+  const centers: number[] = [];
+  for (const theta of [thetaAtNorthmost, thetaAtNorthmost + Math.PI]) {
+    for (const turn of [-2 * Math.PI, 0, 2 * Math.PI]) centers.push((theta + turn) / omega);
+  }
+  const breakpoints = polePeakIsNarrow(body)
+    ? poleBreakpoints(centers, body.polarRatio / omega, 0, 1)
+    : [];
+  const arc = integrate(speed, 0, 1, body.equatorialRadiusKm * omega, undefined, breakpoints);
+  // 反対側に近いと、描く弧は極経由の子午線より長くなり、反対側ちょうどで
+  // 返す半子午線へ跳ぶ（B331）。小さいほうを取れば連続で、最短距離にも近い。
+  // 弧が極経由より長くなりうるのは、反対側までの中心角が扁平率の程度の
+  // 範囲だけなので（半赤道と半子午線の差は π·a·扁平率以下で、弧は反対側から
+  // 離れるにつれてその分だけ短くなる）、離れた所では計算せず弧を返す。
+  const f = geoParams.flattening;
+  const nearAntipode = Math.PI - omega < (2 * Math.PI * f) / ((1 - f) * (1 - f));
+  return nearAntipode ? Math.min(arc, viaPoleKm(a, b, geoParams, body)) : arc;
 }
 
 /**
@@ -238,7 +395,7 @@ export function greatCircleDistanceKm(
   const body = deriveBody(geoParams);
   const omega = centralAngleRad(a, b);
   if (body.eccentricitySquared === 0) return body.equatorialRadiusKm * omega;
-  return ellipsoidGreatCircleKm(a, b, omega, body);
+  return ellipsoidGreatCircleKm(a, b, omega, geoParams, body);
 }
 
 // --- 3. Line length ---------------------------------------------------------
@@ -297,7 +454,21 @@ function zoneAreaFunction(body: GeoBody, refLat: number): (lat: number) => numbe
   const b = body.polarRadiusKm;
   const zone = (lat: number): number => {
     const s = Math.sin(lat);
-    return ((b * b) / 2) * (s / (1 - e2 * s * s) + Math.atanh(e * s) / e);
+    // 分母は 1 − e²·sin² を cos² + δ²·sin² と書く（B337。e² は扁平率が 1 に
+    // 近いと 1 に丸まり、極で分母が 0 になって面積が無限大になる）。
+    // atanh(e·s) も、e·s が 1 に丸まる形を避けて
+    // atanh(e·s) = log((1 + e·s)² / (1 − e²·sin²)) / 2 と書く。
+    const w = ellipsoidDenominator(body, s, Math.cos(lat));
+    // e が小さいときは atanh(e·s) そのまま（対数の形は 1 + e·s が 1 に丸まって
+    // 0 になる）。e が大きいときは (1 + e·s)(1 − e·s) = w を使って、
+    // s の符号で桁の落ちないほうの対数の形にする。
+    const atanh =
+      e < 0.5
+        ? Math.atanh(e * s)
+        : s >= 0
+          ? Math.log(((1 + e * s) * (1 + e * s)) / w) / 2
+          : Math.log(w / ((1 - e * s) * (1 - e * s))) / 2;
+    return ((b * b) / 2) * (s / w + atanh / e);
   };
   const ref = zone(refLat);
   return (lat) => zone(lat) - ref;
@@ -327,7 +498,22 @@ function meanZoneAlongEdge(
     const mean = Math.sin((lat1 + lat2) / 2) * sinc(dLat / 2);
     return a * a * (mean - Math.sin(refLat));
   }
-  return integrate((t) => zone(lat1 + dLat * t), 0, 1, a * a * Math.abs(dLat), 2 * a * a);
+  const breakpoints = polePeakIsNarrow(body)
+    ? poleBreakpoints(
+        [(Math.PI / 2 - lat1) / dLat, (-Math.PI / 2 - lat1) / dLat],
+        body.polarRatio / Math.abs(dLat),
+        0,
+        1,
+      )
+    : [];
+  return integrate(
+    (t) => zone(lat1 + dLat * t),
+    0,
+    1,
+    a * a * Math.abs(dLat),
+    2 * a * a,
+    breakpoints,
+  );
 }
 
 /**

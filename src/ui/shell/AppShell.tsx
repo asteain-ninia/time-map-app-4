@@ -87,17 +87,25 @@ export interface AppShellProps<S> {
    * いるときは渡さない。
    */
   readonly alwaysAllowedShortcuts?: ReadonlySet<CommandId> | undefined;
+  /** 打ちかけの無い欄でも通さないコマンド（B405。道具が点を持っている間）。 */
+  readonly editablePassthroughBlocked?: ReadonlySet<CommandId> | undefined;
   /**
    * 止めている間に「効かなかった」ことを伝える口（増分 3）。ダイアログ・板・道具の下書きが
    * 鍵盤を持っているときに呼び出し側が渡す（`focus-owner.ts` の `explainsRefusal`。B141）。
    */
-  readonly onSuspendedShortcut?: ((id: CommandId, stroke: ToolKeyStroke) => void) | undefined;
+  readonly onSuspendedShortcut?: ((id: CommandId, stroke: ToolKeyStroke) => boolean) | undefined;
+  /**
+   * つまみに焦点があって止めた打鍵の理由を伝える口（B404 の残り）。
+   * 板・ダイアログ・道具が止めている間は呼ばれない。
+   */
+  readonly onSliderShortcut?: ((id: CommandId) => boolean) | undefined;
   /**
    * メニューが開いた／閉じたことの報せ（増分 5 の手直し D4 / 設計書 §D.1 の「鍵盤の
    * 持ち主」）。メニューを開いているあいだは鍵盤の持ち主がメニューになるので、呼び出し
    * 側が `focusOwner` を 1 か所で導出できるように口だけ開けておく。
    */
   readonly onMenuOpenChange?: (open: boolean) => void;
+  readonly onSetLocked?: ((locked: boolean) => void) | undefined;
 }
 
 export function AppShell<S>(props: AppShellProps<S>): JSX.Element {
@@ -114,7 +122,9 @@ export function AppShell<S>(props: AppShellProps<S>): JSX.Element {
     mapOverlay,
     suspended = false,
     alwaysAllowedShortcuts,
+    editablePassthroughBlocked,
     onSuspendedShortcut,
+    onSliderShortcut,
     onMenuOpenChange,
   } = props;
 
@@ -134,7 +144,9 @@ export function AppShell<S>(props: AppShellProps<S>): JSX.Element {
     mode,
     suspended,
     ...(alwaysAllowedShortcuts ? { alwaysAllowed: alwaysAllowedShortcuts } : {}),
+    ...(editablePassthroughBlocked ? { editablePassthroughBlocked } : {}),
     ...(onSuspendedShortcut ? { onSuspendedRefusal: onSuspendedShortcut } : {}),
+    ...(onSliderShortcut ? { onSliderRefusal: onSliderShortcut } : {}),
   });
 
   return (
@@ -175,7 +187,7 @@ export function AppShell<S>(props: AppShellProps<S>): JSX.Element {
             レールが縦にあふれる根だった（道具 12 個ぶんの高さを鍵が削っていた）。
             `topBar` が `margin-left: auto` で右へ寄るので、鍵はそのさらに右になる。 */}
         <div className="app-shell__lock" data-testid="app-shell-lock">
-          <LockButton store={store} />
+          <LockButton store={store} onSetLocked={props.onSetLocked} />
         </div>
       </header>
 

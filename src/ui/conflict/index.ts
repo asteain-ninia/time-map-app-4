@@ -65,8 +65,6 @@ export {
   PREVIEW_STRINGS,
   ACTION_STRINGS,
   GUIDE_STRINGS,
-  REPORT_HINT,
-  withReportHint,
   RESOLVED_STRINGS,
 } from './strings';
 

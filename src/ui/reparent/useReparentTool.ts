@@ -25,12 +25,10 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../../domain/consistency/index';
-import type { Feature } from '../../domain/feature';
 import { buildForest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import { createIdGeneratorState, type IdReservation } from '../../domain/id-generator';
-import type { TimePoint } from '../../domain/time/time-point';
-import type { VertexStore } from '../../domain/vertex';
+import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import {
   AFFILIATION_STATUS,
   buildAffiliationProposalForTargets,
@@ -52,30 +50,14 @@ import {
 
 import { REPARENT_STRINGS } from './strings';
 
+import type {
+  ResolveFeatures,
+  ResolveRecordedFeatures,
+  ResolveAnchorTime,
+  ResolveVertexStore,
+} from '../shell/tool-ports';
+
 // --- Layer-crossing ports (the contracts; 教訓 5.33 / 5.34) ------------------
-
-/** Resolve the features effective at the reparent anchor time (host live-lookup). */
-export type ResolveFeatures = () => readonly Feature[];
-
-/**
- * その年の記録の断面の地物（host live-lookup `recordedFeaturesAt`）。`ResolveFeatures` には出ない「その年に存在しない
- * 集約地物」（記録はあるが下位領域が居ない）を含む。行き先の候補に出すのに使う（問 2 の段 Q2-11a）。
- */
-export type ResolveRecordedFeatures = () => readonly Feature[];
-
-/** Resolve the reparent anchor time (the UI current time, 文脈優先). */
-export type ResolveAnchorTime = () => TimePoint;
-
-/**
- * Resolve the {@link VertexStore} effective at the reparent anchor time (host live-lookup
- * `verticesAt`). Threaded into buildAffiliationProposal so the post-reparent
- * 形状=和 check (checkAggregateShapes via validateHierarchy) actually runs
- * (基準 5 / FR-35). Without it the shape validation is silently skipped — the
- * bughunt finding "reparent skips the aggregate-shape check" (mirrors the knife / merge
- * bootstrap resolveStore). Optional: a host that has not bound it falls back to the
- * topological-only check (the prior behaviour).
- */
-export type ResolveVertexStore = () => VertexStore;
 
 /**
  * プロジェクトの **全部の年** にある id（地物・頂点・輪）を引く口。`resolveFeatures` は確定の年の切り口
@@ -111,11 +93,16 @@ export interface UseReparentToolOptions<S> {
   /** 確定を局面ごと断るなら真を返す（読み込みの間。理由は呼ばれた側が状態行へ出す）。 */
   readonly refuseCommit?: () => boolean;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection to the target. */
-  readonly onCommitted?: (result: ProcessResult<S>, snapshot: AffiliationSnapshot) => void;
+  readonly onCommitted?: (
+    result: ProcessResult<S>,
+    snapshot: AffiliationSnapshot,
+    source: ReparentTargetSource,
+  ) => void;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?: (
     result: ProcessResult<S>,
     proposal: EditProposal<AffiliationSnapshot>,
+    source: ReparentTargetSource,
   ) => void;
   /**
    * Run the host's EXPLICIT-CANCEL contract (Escape / キャンセルボタン) — the composition
@@ -149,6 +136,8 @@ export const REPARENT_FLOW = {
  *
  * - `map`   … 地図をクリックして 1 件ずつ掴んだ（従来の手順）。
  * - `marked` … 一覧で印を付けた集合をそのまま引き継いだ（V8 の「3 件をまとめて」）。
+ * - `property` … 右の欄の上位領域の欄から、その地物 1 件だけを対象にした（B385）。
+ *   一覧の印とは無関係で、印は外さず、確定しても印は残る。
  *
  * **どちらでも確定の経路は 1 本**（{@link buildAffiliationProposalForTargets}）だが、
  * 対象を離す Escape の意味が違う ―― 印から来た対象は道具が掴んだものではないので、
@@ -157,6 +146,7 @@ export const REPARENT_FLOW = {
 export const REPARENT_TARGET_SOURCE = {
   Map: 'map',
   Marked: 'marked',
+  Property: 'property',
 } as const;
 
 export type ReparentTargetSource =
@@ -251,7 +241,7 @@ export interface UseReparentToolActions {
    */
   readonly confirmWith: (
     decision: ParentDecision,
-    options?: { readonly directDomainNameOverride?: string },
+    options?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
   ) => boolean;
 }
 
@@ -445,8 +435,9 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   const driveProposal = useCallback(
     (
       targets: readonly FeatureId[],
+      source: ReparentTargetSource,
       decision: ParentDecision,
-      commitOptions?: { readonly directDomainNameOverride?: string },
+      commitOptions?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
     ): boolean => {
       // 読み込みの間は局面を変えない（確定の手続きで断ると断りの画面へ移り、対象を捨てることになる）。
       // 偽を返すので板も閉じない。
@@ -473,6 +464,9 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         reservedIds: resolveReservedIds(),
         ...(resolveStore ? { vertexStore: resolveStore() } : {}),
         ...(override !== undefined && override !== '' ? { directDomainNameOverride: override } : {}),
+        ...(commitOptions?.carryAcrossAbsence === undefined
+          ? {}
+          : { carryAcrossAbsence: commitOptions.carryAcrossAbsence }),
       });
       if (result.status === AFFILIATION_STATUS.Rejected) {
         setMessage(rejectionMessage(result));
@@ -485,12 +479,12 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       const processResult = startProcess(editProposal);
       switch (processResult.status) {
         case PROCESS_STATUS.Committed:
-          onCommitted?.(processResult, editProposal.snapshot);
+          onCommitted?.(processResult, editProposal.snapshot, source);
           reset(REPARENT_FLOW.PickTarget); // re-arm fresh for another reparent (教訓 5.2).
           return true;
         case PROCESS_STATUS.ConflictsPending:
           setFlow(REPARENT_FLOW.ConflictPaused);
-          onConflicts?.(processResult, editProposal);
+          onConflicts?.(processResult, editProposal, source);
           // 競合の板が次の一手を持つので、3 択の板は畳んでよい。
           return true;
         case PROCESS_STATUS.Rejected:
@@ -520,12 +514,12 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   const confirmWith = useCallback(
     (
       decision: ParentDecision,
-      commitOptions?: { readonly directDomainNameOverride?: string },
+      commitOptions?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
     ): boolean => {
       if (targetIds.length === 0) return false;
-      return driveProposal(targetIds, decision, commitOptions);
+      return driveProposal(targetIds, targetSource, decision, commitOptions);
     },
-    [targetIds, driveProposal],
+    [targetIds, targetSource, driveProposal],
   );
 
   // Confirm 既存上位領域 (the picked parent, FR-46/48). buildAffiliationProposal re-runs

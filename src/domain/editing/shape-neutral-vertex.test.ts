@@ -1,5 +1,5 @@
 // B368 の S1: 形を変えない頂点を入れる部品（`shape-neutral-vertex.ts` の `insertCollinearVertex` と `closeOverTime`）。
-// 計画は `docs/ui-redesign/案/実装計画-2026-12-11-B368.md` の §2.1・§2.2・§3.1・§3.4。まだどの確定の経路からも
+// まだどの確定の経路からも
 // 呼ばない（S2 以降）ので、部品だけを材料に当てる。
 //
 // 見るもの:
@@ -20,8 +20,8 @@ import { createLeafFeature, createLineFeature, FEATURE_KIND, type Feature } from
 import { quantizeCoordinate } from '../geometry/quantize';
 import { buildForest } from '../hierarchy/forest';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
-import { detectUnsharedSeamInconsistencies } from '../persistence/consistency';
-import { CAL } from '../persistence/fixtures';
+import { checkConsistency, detectUnsharedSeamInconsistencies, INCONSISTENCY } from '../persistence/consistency';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { detectTerminalOverlaps } from '../spatial/overlap';
@@ -178,6 +178,22 @@ describe('B368 S4 — 一直線の頂点を錨を割らずに落とす', () => {
     const after = dropCollinearVertex(hs, m.id, Y(1000), CAL);
     expect(ringOf(after, 'A', 0)).toEqual(['a', 'b', 'c', 'd']);
     expect(starts(after, 'A')).toEqual([0]);
+  });
+
+  it('後の錨で同じ点の別の表記（-180）: 表記を今の体（180）へ揃えて全部の錨から落とす（B357）', () => {
+    const m = v('m', 180, 5);
+    const a = v('a', 180, 0);
+    const b = v('b', 180, 10);
+    const west = [v('w0', 170, 0), a, m, b, v('w3', 170, 10)];
+    const east = [a, v('x1', -170, 0), v('x2', -170, 10), b, m];
+    const later = (vv: readonly Vertex[]) => vv.map((p) => (p.id === m.id ? v('m', -180, 5) : p));
+    const hs = [
+      hist('W', [{ start: 0, feature: leaf('W', west), vertices: west }, { start: 3000, feature: leaf('W', later(west), '改名'), vertices: later(west) }]),
+      hist('X', [{ start: 0, feature: leaf('X', east), vertices: east }, { start: 3000, feature: leaf('X', later(east), '改名'), vertices: later(east) }]),
+    ];
+    const after = dropCollinearVertex(hs, m.id, Y(2000), CAL);
+    for (const id of ['W', 'X']) for (const i of [0, 1]) expect(ringOf(after, id, i)).not.toContain('m');
+    expect(seamRows(after)).toEqual([]);
   });
 
   it('目盛りに丸めた斜めの共有辺では、両方から落として境を揃える', () => {
@@ -572,7 +588,7 @@ describe('B368 S1 — 経度 ±180 と目盛りの外の体（教訓 §5.107）'
     for (const id of ['W', 'X']) for (const i of [0, 1]) expect(ringOf(r.histories, id, i)).toContain('m');
   });
 
-  it('頂点の id が重なる年に、同じ点の別の表記（-180）で記録にある: 記録が割れるので入れない（edge-insert-guards と同じ見方）', () => {
+  it('頂点の id が重なる年に、同じ点の別の表記（-180）で記録にある: 表記を入れる体（180）へ揃えて入れる（B357）', () => {
     const W_V = [v('w0', 170, 0), v('a', 180, 0), v('b', 180, 10), v('w3', 170, 10)];
     const X_V = [v('a', 180, 0), v('x1', -170, 0), v('x2', -170, 10), v('b', 180, 10)];
     const K_V = [v('m', -180, 5), v('k1', -170, 20), v('k2', -175, 30)];
@@ -582,8 +598,10 @@ describe('B368 S1 — 経度 ±180 と目盛りの外の体（教訓 §5.107）'
       hist('K', [{ start: 0, feature: leaf('K', K_V), vertices: K_V }]),
     ];
     const r = insertCollinearVertex(hs, edgeOf('a', 'b'), [v('m', 180, 5)], Y(500), CAL);
-    expect(r.leftover).toBe(LEFTOVER.TJunction);
-    expect(r.histories).toBe(hs);
+    expect(r.leftover).toBe(LEFTOVER.None);
+    for (const id of ['W', 'X']) expect(ringOf(r.histories, id, 0)).toContain('m');
+    expect(getVertex(historyOf(r.histories, 'K').series.entries[0]!.anchor.snapshot.vertices, asVertexId('m'))).toEqual(v('m', 180, 5));
+    expect(seamRows(r.histories)).toEqual([]);
   });
 
   it('端の体が前の錨で目盛りの外（10 + 1.13）、T の錨で目盛りの上（11.13）: 同じ点と読んで前の錨にも入れる', () => {
@@ -753,4 +771,33 @@ describe('B368 — 斜めの辺で、前の年へ入れると新しい重なり�
     expect(r.applied).toBe(true);
     expect(ringOf(r.histories, 'K', 0)).toContain('p2');
   });
+});
+
+
+it('B368 — 操作年に終わっていても、別の体の効く年に重なる錨は入れない。区切った後の錨には入る', () => {
+  // Gのmは0〜500年だけ遠方(30,30)。その後、Nの角mが1000年からEの境(10,5)に載る。
+  const nv = [M, v('n1',15,4),v('n2',15,6)];
+  const N = leaf('N',nv);
+  const eh = hist('E',[{start:0,feature:E,vertices:E_V}]);
+  const nh = hist('N',[{start:1000,feature:N,vertices:nv}]);
+  const gh = hist('G',[{start:0,end:500,feature:G,vertices:G_V}]);
+  const hs = [eh,nh,gh];
+  const current = insertCollinearVertex(hs,SHARED,[M],Y(2000),CAL);
+  expect(current.leftover).toBe(LEFTOVER.TJunction);
+  expect(current.histories).toBe(hs);
+  expect(seamRows(hs)).toEqual(['t-junction:E,N@1000']);
+  // 終了した記録を無視した選択を模擬: その結果にGを戻すと、過去の同じidの体が食い違う。
+  const unblocked = insertCollinearVertex([eh,nh],SHARED,[M],Y(2000),CAL);
+  expect(unblocked.leftover).toBe(LEFTOVER.None);
+  expect(seamRows(unblocked.histories)).toEqual([]);
+  const invalid = checkConsistency({settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[...unblocked.histories,gh]},CAL).inconsistencies;
+  expect(invalid).toContainEqual(expect.objectContaining({kind:INCONSISTENCY.VertexCoordinateDivergence,featureIds:[asFeatureId('E'),asFeatureId('G')],atTime:Y(0),detail:'vertex:m'}));
+  // 500年で系列が区切られていれば、終了年と開始年が一致しても重なりではない。
+  const bounded = hist('E',[{start:0,end:500,feature:E,vertices:E_V},{start:500,feature:E,vertices:E_V}]);
+  const separated = insertCollinearVertex([bounded,nh,gh],SHARED,[M],Y(2000),CAL);
+  expect(separated.leftover).toBe(LEFTOVER.None);
+  expect(ringOf(separated.histories,'E',0)).not.toContain('m');
+  expect(ringOf(separated.histories,'E',1)).toContain('m');
+  expect(seamRows(separated.histories)).toEqual([]);
+  expect(checkConsistency({settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:separated.histories},CAL).inconsistencies).toEqual([]);
 });

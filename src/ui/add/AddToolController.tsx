@@ -20,7 +20,14 @@
 // The component holds NO domain truth and writes the store ONLY through the
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import type { ScreenToWorld } from '../shell/tool-ports';
+import {
+  useReportDrawing,
+  useReportModal,
+  useReportToolPointUndo,
+} from '../shell/useToolReports';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -48,18 +55,18 @@ import { buildAddPrimitives, type AddStyle } from '../../render/add-batch';
 import type { DrawPrimitive } from '../../render/map-renderer';
 import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 
-import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
-import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
+import { useToolKeydown } from '../shell/useToolKeydown';
+import { DRAFTING_TOOL, undoesToolPoint, type ToolPointUndoChange } from '../shell/tool-keys';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch } from '../shell/useToolBarChrome';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
-  toolKeyIgnored,
+  escapeAsksBeforeDiscard,
   type DiscardReason,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
-import { useProjectDrawing } from '../shell/project-drawing';
+import { useAddDrawingSelectionBaseline, useProjectDrawing } from '../shell/project-drawing';
 import { selectionDisplacesDrawing, shouldAnnounceUnconfirmedDrawingExit } from '../shell/draft-selection';
 import { useDraftGate } from '../shell/useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from '../shell/useDraftTimeGate';
@@ -68,8 +75,9 @@ import { AddDraftStore } from './add-draft-store';
 import { SnapOptions } from './SnapOptions';
 import { ADD_STRINGS } from './strings';
 import { addToolKindFor } from './tool-kind';
-import { ADD_PHASE, useAddTool, type StartAddProcess } from './useAddTool';
+import { ADD_PHASE, useAddTool, type StartAddProcess, type StartAddProcessWithProgress } from './useAddTool';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
+import { processProgressText } from '../shell/process-progress';
 
 /**
  * 打ちかけを捨ててよいかを聞いている最中の状態（増分 3 の手直し / D1）。
@@ -85,7 +93,8 @@ import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCom
 interface PendingDiscard {
   readonly reason: DiscardReason;
   readonly keep?: () => void;
-  readonly proceed?: (discardedDraft?: string) => void;
+  readonly proceed?: (discardedDraft?: string, approvedDiscard?: () => void) => void;
+  readonly approvalOnly?: boolean | undefined;
 }
 
 // --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
@@ -101,13 +110,11 @@ export interface AddDrawSink {
   drawAdd(primitives: readonly DrawPrimitive[]): void;
 }
 
-/** Convert a pointer event's client position to a world coordinate (U17 transform). */
-export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinate;
-
 export interface AddToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
   /** The U13 process-start adapter (host-bound; spec §依存 U13). */
   readonly startProcess: StartAddProcess<S>;
+  readonly startProcessWithProgress?: StartAddProcessWithProgress<S>;
   /** Injected id minting (NFR 5.8). */
   readonly ids: AddIdPorts;
   /** Mint a fresh ring id (face only). */
@@ -175,6 +182,8 @@ export interface AddToolControllerProps<S> {
   readonly onDraftDiscarded?: ((count: number) => void) | undefined;
   /** 年の移動・設定の補正・読み込みで捨てたものを報せる口（B112）。 */
   readonly onDraftLost?: DraftLostHandler | undefined;
+  /** いま Ctrl+Z で戻す相手の実行関数を宿主へ報せる口（B405。編集メニューの行き先）。 */
+  readonly onToolPointUndoChange?: ToolPointUndoChange | undefined;
   /**
    * 一覧から地物を選んだあと、**下書きを片付けてから**視点をその地物へ合わせる口
    * （増分 3 の手直し 2 回目 / D1。設計書 §D.2）。作図中は視点を飛ばさない（バグ狩り #7）
@@ -296,12 +305,25 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
 
   const snapSettings = useStore(store, (s) => s.snapSettings);
 
+  const captureSaveGuard = useCallback(() => {
+    const captured = store.getState();
+    const fields = addDraft?.readReplacementFields();
+    return (): boolean => {
+      const live = store.getState();
+      return live.domain === captured.domain && live.currentTime === captured.currentTime &&
+        live.projectLoadNonce === captured.projectLoadNonce && live.mode === captured.mode &&
+        live.activeTool === captured.activeTool && live.activeFeature === captured.activeFeature &&
+        addDraft?.readReplacementFields() === fields;
+    };
+  }, [store, addDraft]);
+
   const add = useAddTool<S>({
     currentTime,
     gridSpacing,
     ids,
     nextRingId,
     startProcess,
+    ...(props.startProcessWithProgress === undefined ? {} : { startProcessWithProgress: props.startProcessWithProgress, captureSaveGuard }),
     onCommitted,
     onConflicts,
     ...(resolveProximity ? { resolveProximity } : {}),
@@ -354,6 +376,11 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     }
     return draftSizeRef.current > 0 ? DRAFT_DISCARD_STRINGS.discarded(draftSizeRef.current) : '';
   };
+  // 道具の持ち替えの effect は局面の変化では張り替わらないので、捨てる瞬間の文は写しで読む。
+  const describeDraftRef = useRef(describeDraft);
+  describeDraftRef.current = describeDraft;
+  const phaseRef = useRef(add.phase);
+  phaseRef.current = add.phase;
   const projectLoadNonce = useStore(store, (s) => s.projectLoadNonce);
   const loadNonceRef = useRef(projectLoadNonce);
   useEffect(() => {
@@ -382,13 +409,12 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // その道具・その鍵のもとで打たれている。「このままにする」を選べば道具（鍵）を元へ
     // 戻す。ここでは `prevKindRef` を進めないので、戻した瞬間に素通りする。
     //
-    // **聞くのは「点を打っている最中」だけ**（`Drawing`）。素性を入力している局面や
-    // 重なり競合で止まっている局面でも下書きは残っているが、そこで道具が入れ替わるのは
-    // **利用者の操作ではなくアプリ自身の再武装**である（競合の板を閉じたあと、ホストは
-    // `setActiveTool(null)` → 元の道具、と往復して一時状態を捨て直す）。そこで確認を
-    // 出すと、**再武装が確認待ちで止まり、競合の板が地図の真ん中に居座ったまま二度と
-    // 消えない**（実データの探索で踏んだ）。聞く相手は「いま自分で点を打っている人」だけに
-    // 絞る。
+    // **素性を入力している局面でも聞く**（B406 所有者裁定 2026-12-22）。形を確定して
+    // 名前を打っている途中の持ち替え・鍵で、形と打った内容が聞かずに消えていた。
+    // 重なり競合で止まっている局面（`ConflictPaused`）では聞かない ―― そこで道具が
+    // 入れ替わるのは利用者の操作ではなくアプリ自身の再武装で、確認を出すと再武装が
+    // 確認待ちで止まる（実データの探索で踏んだ）。局面が競合側へ移っているので、
+    // 下の述語はその間だけ偽になる。
     if (prev !== null && asksOnToolSwitch) {
       // **板が出ている間は基準（`prevKindRef` / `prevToolRef`）を進めない**（年・選択の
       // 見張りと同じ理由。3 回目の手直し）。進めてしまうと、戻した動き自体が新しい変化に
@@ -433,7 +459,14 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // 「描きかけのまま一覧で別の地物を選んだ」と読ませない（読むと、押していないのに視点がその地物へ飛ぶ）。
     if (activeKind === null) prevActiveRef.current = activeFeature;
     const lost = draftSizeRef.current;
-    if (shouldAnnounceUnconfirmedDrawingExit(previousTool, store.getState(), lost)) {
+    if (phaseRef.current === ADD_PHASE.PropertyForm) {
+      // 素性を入れている局面は聞かずに捨てる向きのまま、頂点の数ではなく
+      // 描いた形と打った内容で言う（B406）。アプリ自身の構え直しでは言わない。
+      const what = describeDraftRef.current();
+      if (what !== '' && shouldAnnounceUnconfirmedDrawingExit(previousTool, store.getState(), 1)) {
+        onDraftLost?.(what, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
+      }
+    } else if (shouldAnnounceUnconfirmedDrawingExit(previousTool, store.getState(), lost)) {
       onDraftDiscarded?.(lost);
     }
     if (activeKind === null) {
@@ -481,12 +514,16 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const hasDraftNow =
     add.phase !== ADD_PHASE.ConflictPaused &&
     ((add.session?.vertices.length ?? 0) > 0 || add.phase === ADD_PHASE.PropertyForm);
-  /** 道具を持ち替える前に聞く描きかけか（点を打っている最中だけ。上の見張りの注記）。 */
-  const asksOnToolSwitch = add.phase === ADD_PHASE.Drawing && hasDraftNow && canCompleteNow;
+  /** 道具を持ち替える前に聞く描きかけか（確定できる点数、または素性を入れている局面。B406）。 */
+  const asksOnToolSwitch =
+    (add.phase === ADD_PHASE.Drawing && hasDraftNow && canCompleteNow) ||
+    add.phase === ADD_PHASE.PropertyForm;
   useProjectDrawing(store, () => {
     if (add.phase !== ADD_PHASE.PropertyForm) return asksOnToolSwitch ? add.session?.vertices ?? null : null;
     return add.draft ?? add.session?.vertices ?? null;
   });
+  // B424 の残り: 終了側が「選択が基準へ戻るだけか」を判定できるよう、基準を生で公開する。
+  useAddDrawingSelectionBaseline(store, () => prevActiveRef.current);
 
   // 捨てる前の確認（D1。増分 2 の N-04（素性欄の下書き）と同じ器の形）。
   //
@@ -499,10 +536,10 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const pendingRef = useRef<PendingDiscard | null>(null);
   pendingRef.current = pendingDiscard;
 
-  useDraftGate(store, (proceed, _retainTool, reason) => {
+  useDraftGate(store, (proceed, _retainTool, reason, approvalOnly) => {
     if (reason === DISCARD_REASON.Lock && pendingRef.current !== null) return activeKind !== null;
     if (activeKind === null || !asksOnToolSwitch) return false;
-    setPendingDiscard({ reason: reason ?? DISCARD_REASON.Tool, proceed });
+    setPendingDiscard({ reason: reason ?? DISCARD_REASON.Tool, proceed, approvalOnly });
     return true;
   });
 
@@ -545,6 +582,15 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // 年の見張りと**同じ理由**で、板が出ている間は基準を進めない（3 回目の手直し）。
     // 進めると「続ける」で選択を戻したときに板が開き直り、選択が往復する。
     if (pendingRef.current !== null) return;
+    // 描きかけがある間に選択を外しただけでは基準を進めない（B424）。進めると、同じ地物を
+    // 選び直したときに「別の地物を選んだ」と読んで聞く・捨てる。追加の道具は掴んでいる
+    // 地物が無いので、分割などの `held` の代わりに、最後に選んでいた地物を基準として残す。
+    // 描きかけが無いときは空へ進める（未選択で描き始めたのに、前に選んでいた地物だけ
+    // 特別扱いにならないため）。
+    if (activeFeature === null) {
+      if (!hasDraftNow) prevActiveRef.current = null;
+      return;
+    }
     const displaced = selectionDisplacesDrawing(prev, activeFeature);
     if (displaced && hasDraftNow && canCompleteNow) {
       // 「このままにする」＝選択を戻す（視点も動かさない）。
@@ -600,74 +646,74 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 居なかった**。大域の側も焦点が入力欄にあると `focus-guard` が落とすので、**Escape を
   // 誰も受けない**（押しても何も起きない）状態ができていた ―― §D.4 の「連打すれば必ず
   // 素の状態に戻る」が、いちばん抜けにくい局面で破れていた（バグ狩り #3）。
-  useEffect(() => {
-    if (add.phase !== ADD_PHASE.Drawing && add.phase !== ADD_PHASE.PropertyForm) return;
-    const onKey = (e: KeyboardEvent) => {
-      // Focus guard (バグハント第11波 #3/#6): a text-editing element owns the
-      // keyboard (timeline year field / sidebar input) — let native Escape /
-      // Ctrl+Z through, dispatching NOTHING and preventing NOTHING, so the tool
-      // never cancels or undoes a vertex over native character editing (教訓 5.13:
-      // reuse the SINGLE focus-guard predicate, no per-controller re-implementation).
+  useToolKeydown({
+    active: add.phase === ADD_PHASE.Drawing || add.phase === ADD_PHASE.PropertyForm,
+    confirmOpen: () => pendingRef.current !== null,
+    escapeInEditable: true,
+    onEscape: (e, { inEditable, target }) => {
+      // **確認の板が開いていたら、まずそれに答える**（設計書 §D.4「Esc の階段」）。
       //
-      // **Escape だけは別**（A2）。文字の欄の中でも「やめる」は道具のものである ――
-      // ただし **打ちかけがある欄では確認してから**捨てる（打った文字を黙って失わない）。
-      // 欄が自分で名乗る `data-pristine` を読む（教訓 5.13 の 1 本の述語）。
-      // **板が開いているあいだ、道具の打鍵は Escape だけが通る**（手直し 3 回目。
-      // 述語は `shell/DraftDiscardConfirm` の {@link confirmBlocksToolKey} に 1 本ある）。
-      // 旧版は Escape のときだけ板を見ていたので、板の中の Ctrl+Z が頂点を 1 つ減らし、
-      // Enter が形を確定して素性入力へ進んだ ―― しかも状態行は「いま使えません」と言う。
-      if (toolKeyIgnored(pendingRef.current !== null, e)) return;
-      const target = editableTargetFromEvent(e);
-      const inEditable = isEditableTarget(target);
-      if (inEditable && e.key !== 'Escape') return;
-      if (e.key === 'Escape') {
+      // 答え方は **なぜ聞いているか**で変わる。年や選択が動いたから聞いている板は、
+      // Escape ＝「このままにする」（元へ戻す動きも走る）―― 外で起きたことを取り消す
+      // のが Escape の意味だからである。逆に **利用者自身が Escape で「やめる」と
+      // 言ったために出ている板**（`reason === 'escape'`）は、Escape ＝「はい、捨てる」
+      // にする。ここを「このままにする」にすると、Escape を押すたびに板が開いては
+      // 閉じるだけで **いつまでも素の状態に戻れない**（§D.4 の保証が破れる）。
+      const pending = pendingRef.current;
+      if (pending !== null) {
         e.preventDefault();
-        // **確認の板が開いていたら、まずそれに答える**（設計書 §D.4「Esc の階段」）。
-        //
-        // 答え方は **なぜ聞いているか**で変わる。年や選択が動いたから聞いている板は、
-        // Escape ＝「このままにする」（元へ戻す動きも走る）―― 外で起きたことを取り消す
-        // のが Escape の意味だからである。逆に **利用者自身が Escape で「やめる」と
-        // 言ったために出ている板**（`reason === 'escape'`）は、Escape ＝「はい、捨てる」
-        // にする。ここを「このままにする」にすると、Escape を押すたびに板が開いては
-        // 閉じるだけで **いつまでも素の状態に戻れない**（§D.4 の保証が破れる）。
-        const pending = pendingRef.current;
-        if (pending !== null) {
-          if (pending.reason === DISCARD_REASON.Escape) {
-            setPendingDiscard(null);
-            const lost = draftSizeRef.current;
-            add.cancel();
-            if (lost > 0) onDraftDiscarded?.(lost);
-            return;
-          }
-          pending.keep?.();
+        if (pending.reason === DISCARD_REASON.Escape) {
           setPendingDiscard(null);
-          return;
-        }
-        // **素性に打ちかけがあれば欄の外でも 1 度聞く**（B401、設計書 §D.4.1）。空の種別欄や
-        // 地図に焦点を移しても、先に打った名前は残っている。ほかの入力欄からの Esc の扱いは変えない。
-        if ((add.phase === ADD_PHASE.PropertyForm && propertiesDirtyRef.current) ||
-            (inEditable && target?.pristine === false)) {
-          setPendingDiscard({ reason: DISCARD_REASON.Escape });
-          return;
-        }
-        // **素性を入力している局面**（形は確定済み・欄は空）は、Escape ＝「やめる」。
-        // ここで形の確認をもう一度出すと、欄を空にしただけの利用者が抜けられなくなる。
-        if (add.phase === ADD_PHASE.PropertyForm) {
           const lost = draftSizeRef.current;
+          const what = describeDraftRef.current();
+          const inPropertyForm = add.phase === ADD_PHASE.PropertyForm;
           add.cancel();
-          if (lost > 0) onDraftDiscarded?.(lost);
+          if (inPropertyForm && what !== '') {
+            onDraftLost?.(what, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
+          } else if (lost > 0) onDraftDiscarded?.(lost);
           return;
         }
-        // **確定できる点数以上の打ちかけは確認してから捨てる**（設計書 §D.2 / D1）。
-        // Escape はいちばん押しやすい打鍵なので、確定できる形（＝作り直すのに手間がかかる
-        // 形）まで来ていたら 1 度聞く。それ未満は聞かない（押し直せば済む）。
-        if (add.canComplete) {
-          setPendingDiscard({ reason: DISCARD_REASON.Escape });
-          return;
-        }
-        add.cancel();
+        pending.keep?.();
+        setPendingDiscard(null);
         return;
       }
+      // **点を打っている局面では、文字の欄の中の Escape を受けない**（B401）。右の欄や
+      // 一覧の絞り込みの欄で押した Escape は、その欄から抜ける打鍵であって描きかけを
+      // 捨てる打鍵ではない（分ける・穴あけは前からそうで、追加だけが受けていた）。
+      // 名前を打つ局面だけは道具の欄が右の欄にあるので、欄の中でも受ける（A2）。
+      if (inEditable && add.phase !== ADD_PHASE.PropertyForm) return;
+      e.preventDefault();
+      // **素性に打ちかけがあれば欄の外でも 1 度聞く**（B401、設計書 §D.4.1）。空の種別欄や
+      // 地図に焦点を移しても、先に打った名前は残っている。
+      if (escapeAsksBeforeDiscard(
+        add.phase === ADD_PHASE.PropertyForm && propertiesDirtyRef.current,
+        inEditable,
+        target?.pristine === true,
+      )) {
+        setPendingDiscard({ reason: DISCARD_REASON.Escape });
+        return;
+      }
+      // **素性を入力している局面**（形は確定済み・欄は空）は、Escape ＝「やめる」。
+      // ここで形の確認をもう一度出すと、欄を空にしただけの利用者が抜けられなくなる。
+      if (add.phase === ADD_PHASE.PropertyForm) {
+        const what = describeDraftRef.current();
+        add.cancel();
+        if (what !== '') {
+          onDraftLost?.(what, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
+        }
+        return;
+      }
+      // **確定できる点数以上の打ちかけは確認してから捨てる**（設計書 §D.2 / D1）。
+      // Escape はいちばん押しやすい打鍵なので、確定できる形（＝作り直すのに手間がかかる
+      // 形）まで来ていたら 1 度聞く。それ未満は聞かない（押し直せば済む）。
+      if (add.canComplete) {
+        setPendingDiscard({ reason: DISCARD_REASON.Escape });
+        return;
+      }
+      add.cancel();
+      return;
+    },
+    onOtherKey: (e) => {
       // ここから下は **作図中だけ**の打鍵である（素性入力の局面では Enter は素性欄の
       // 「保存して次へ」、Ctrl+Z は大域の取り消しであって、道具のものではない）。
       if (add.phase !== ADD_PHASE.Drawing) return;
@@ -684,10 +730,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         e.preventDefault();
         add.undo();
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [add.phase, add.cancel, add.undo, add.completeShape, add.canComplete, onDraftDiscarded]);
+    },
+    deps: [add.phase, add.cancel, add.undo, add.completeShape, add.canComplete, onDraftDiscarded, onDraftLost, store],
+  });
 
   // --- bughunt3 (H2): report the in-progress add to the host so it suspends the
   // GLOBAL shortcut dispatcher while this controller owns Ctrl+Z. The global
@@ -709,13 +754,18 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     add.phase !== ADD_PHASE.Idle &&
     (add.phase !== ADD_PHASE.Drawing || (add.session?.vertices.length ?? 0) > 0);
   // 1 点目の描画が見えた直後の Ctrl+Z も、大域に届く前に道具へ渡す。
-  useLayoutEffect(() => {
-    if (onDrawingChange === undefined) return;
-    onDrawingChange(ownsDrawingKeys);
-    // On unmount, clear the flag so a torn-down controller never leaves the global
-    // dispatcher suspended (教訓 5.2 全経路で破棄).
-    return () => onDrawingChange(false);
-  }, [ownsDrawingKeys, onDrawingChange]);
+  useReportDrawing('layout', onDrawingChange, ownsDrawingKeys);
+
+  // B405: 編集メニューの「元に戻す」の行き先。点を打っている最中で確認板が出て
+  // いない間だけ、Ctrl+Z と同じ点戻しを登録する（素性の局面では登録しない）。
+  const onToolPointUndoChange = props.onToolPointUndoChange;
+  const addPointUndo =
+    add.phase === ADD_PHASE.Drawing &&
+    (add.session?.vertices.length ?? 0) > 0 &&
+    pendingDiscard === null
+      ? add.undo
+      : null;
+  useReportToolPointUndo(onToolPointUndoChange, DRAFTING_TOOL.Add, addPointUndo);
 
   // --- Map-input handlers the host wires onto the input layer (教訓 5.14). A click
   // places a vertex (placeAt); pointer move updates the cursor-follow preview.
@@ -797,38 +847,14 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     clearPreviewOnLeave();
   }, [clearPreviewOnLeave]);
 
-  // --- Camera passthrough (bughunt: 追加描画中の中ボタンパン/ホイールズーム). The input
-  // bridge captures every pointer/wheel event over the map; forward the camera-only
-  // ones (wheel + non-left pointer) to the live map dispatcher so 中ボタンパン /
-  // ホイールズーム keep working while drawing. The LEFT button is consumed by
-  // placeAt / preview above and is NOT forwarded — the dispatcher would ignore it
-  // anyway (add-mode left is not a pan button), but we keep the surfaces cleanly
-  // separated so the two paths can never both act on one press (教訓 5.9).
-  const onMapWheel = useCallback(
-    (e: { clientX: number; clientY: number; deltaY: number; deltaMode: number }) => {
-      mapCameraInput.wheel(e.clientX, e.clientY, e.deltaY, e.deltaMode);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerDown = useCallback(
-    (e: PointerEvent) => {
-      if (e.button === 0) return; // left = tool placement (handled by onMapPointerDown)
-      mapCameraInput.pointerDown(e, e.clientX, e.clientY);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerMove = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerMove(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerUp = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerUp(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerCancel = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerCancel(e.pointerId),
-    [mapCameraInput],
-  );
+  // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。
+  const {
+    onMapWheel,
+    onMapCameraPointerDown,
+    onMapCameraPointerMove,
+    onMapCameraPointerUp,
+    onMapCameraPointerCancel,
+  } = useToolCameraPassthrough(mapCameraInput);
 
   // --- オプションバー（設計書 §C.4）へ押し込む（増分 3）------------------------
   //
@@ -841,12 +867,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   }, [add.phase]);
 
   // **確認板は本物のモーダルとして報せる**（増分 5 の手直し A4 / バグ狩り #18）。
-  const onModalChange = props.onModalChange;
-  useEffect(() => {
-    if (onModalChange === undefined) return;
-    onModalChange(pendingDiscard !== null);
-    return () => onModalChange(false);
-  }, [pendingDiscard, onModalChange]);
+  useReportModal('effect', props.onModalChange, pendingDiscard !== null);
 
   // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
   // 下の 4 つの押し込みの依存に入っている ―― `claim()` / `reset()` は中身を空へ戻すので、
@@ -1031,11 +1052,14 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     (properties: NewFeatureProperties) => {
       // 読み込みの間は素性の欄に留まる（確定の手続きで断ると、やめるしかない断りの画面へ移る。B120）。
       if (store.getState().refuseEditDuringLoad()) return;
-      runSaveDeferred(() => save(properties));
+      if (props.startProcessWithProgress === undefined) runSaveDeferred(() => save(properties));
+      else save(properties);
     },
-    [runSaveDeferred, save, store],
+    [runSaveDeferred, save, store, props.startProcessWithProgress],
   );
-  const saveBusy = saveDeferred.busy;
+  const saveBusy = saveDeferred.busy || add.saving;
+  const saveBusyLabel = add.progress !== null ? processProgressText(add.progress)
+    : saveDeferred.busy ? ADD_STRINGS.saving : null;
   const phase = add.phase;
   const sessionTool = add.session?.tool;
   const draft = add.draft;
@@ -1098,7 +1122,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       onSave: runSave,
       onCancel: cancel,
       onDirtyChange: onPropertiesDirtyChange,
-      busyLabel: saveBusy ? ADD_STRINGS.saving : null,
+      busy: saveBusy,
+      busyLabel: saveBusyLabel,
     });
     // 道具が外れる・下書きが消える全経路で必ず閉じる（教訓 5.2）。
     return () => addDraft.set(null);
@@ -1112,6 +1137,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     chooseParent,
     runSave,
     saveBusy,
+    saveBusyLabel,
     cancel,
     onPropertiesDirtyChange,
   ]);
@@ -1139,9 +1165,34 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         const reason = pendingDiscard?.reason;
         const proceed = pendingDiscard?.proceed;
         setPendingDiscard(null);
+        if (pendingDiscard?.approvalOnly && proceed !== undefined) {
+          let consumed = false;
+          proceed(undefined, () => {
+            if (consumed) return;
+            consumed = true;
+            add.cancel();
+            if (activeKind !== null) add.start(activeKind);
+            if (add.phase === ADD_PHASE.PropertyForm && what !== '') {
+              onDraftLost?.(what, DRAFT_LOSS_CAUSE.SelectionMoved, store.getState().currentTime);
+            } else if (lost > 0) onDraftDiscarded?.(lost);
+            prevKindRef.current = activeKind;
+            prevToolRef.current = activeTool;
+            prevActiveRef.current = activeFeature;
+          });
+          return;
+        }
         add.cancel();
         const timeMoved = reason === DISCARD_REASON.Time;
-        if (lost > 0 && !timeMoved) onDraftDiscarded?.(lost);
+        if (add.phase === ADD_PHASE.PropertyForm && !timeMoved && what !== '') {
+          // 素性を入れている局面は頂点の数で言えない。失うものの文で言う（B406）。
+          onDraftLost?.(
+            what,
+            reason === DISCARD_REASON.Select
+              ? DRAFT_LOSS_CAUSE.SelectionMoved
+              : DRAFT_LOSS_CAUSE.ToolSwitched,
+            store.getState().currentTime,
+          );
+        } else if (lost > 0 && !timeMoved) onDraftDiscarded?.(lost);
         // **見張りの基準を、捨てたあとの今へ合わせ直す**（増分 5 の手直し A3）。
         //
         // 板を開いているあいだ、見張りは基準（`prevKindRef` ほか）を **わざと進めて
@@ -1231,108 +1282,6 @@ interface AddToolChromeProps {
   readonly onMapCameraPointerCancel: (e: PointerEvent) => void;
 }
 
-/**
- * The transparent map-input bridge mounted while drawing (教訓 5.14). It forwards
- * LEFT-button press / move to the add hook (placeAt / preview) via React handlers,
- * AND forwards the camera-only events (wheel + non-left pointer) to the live map
- * dispatcher (bughunt: 追加描画中の中ボタンパン/ホイールズーム).
- *
- * The wheel + pointer listeners are attached NATIVELY through a ref rather than as
- * React props because React registers `onWheel` as a PASSIVE root listener, so a
- * React handler cannot `preventDefault()` the page scroll — the host's own map
- * listener uses `{ passive: false }` for exactly this reason, and we mirror it so a
- * notch becomes a zoom, not a scroll. The native pointer listeners additionally let
- * a middle-button pan use the bridge's own `setPointerCapture` for the drag
- * (受け入れ基準 3 連続保証), which the camera port performs via `e.currentTarget`.
- */
-function AddInputBridge(props: {
-  readonly onMapPointerDown: (e: {
-    clientX: number;
-    clientY: number;
-    button?: number;
-    ctrlKey?: boolean;
-  }) => void;
-  readonly onMapPointerMove: (e: {
-    clientX: number;
-    clientY: number;
-    ctrlKey?: boolean;
-  }) => void;
-  readonly onMapPointerLeave: () => void;
-  readonly onMapWheel: (e: {
-    clientX: number;
-    clientY: number;
-    deltaY: number;
-    deltaMode: number;
-  }) => void;
-  readonly onMapCameraPointerDown: (e: PointerEvent) => void;
-  readonly onMapCameraPointerMove: (e: PointerEvent) => void;
-  readonly onMapCameraPointerUp: (e: PointerEvent) => void;
-  readonly onMapCameraPointerCancel: (e: PointerEvent) => void;
-}): JSX.Element {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const {
-    onMapPointerDown,
-    onMapPointerMove,
-    onMapPointerLeave,
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  } = props;
-  useEffect(() => {
-    const el = ref.current;
-    if (el === null) return;
-    const onWheel = (e: WheelEvent): void => {
-      // Suppress page scroll so a notch zooms (mirrors the host's passive:false
-      // wheel listener); then forward to the cursor-anchored zoom.
-      e.preventDefault();
-      onMapWheel({
-        clientX: e.clientX,
-        clientY: e.clientY,
-        deltaY: e.deltaY,
-        deltaMode: e.deltaMode,
-      });
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    el.addEventListener('pointerdown', onMapCameraPointerDown);
-    el.addEventListener('pointermove', onMapCameraPointerMove);
-    el.addEventListener('pointerup', onMapCameraPointerUp);
-    el.addEventListener('pointercancel', onMapCameraPointerCancel);
-    return () => {
-      el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('pointerdown', onMapCameraPointerDown);
-      el.removeEventListener('pointermove', onMapCameraPointerMove);
-      el.removeEventListener('pointerup', onMapCameraPointerUp);
-      el.removeEventListener('pointercancel', onMapCameraPointerCancel);
-    };
-  }, [
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  ]);
-  return (
-    <div
-      ref={ref}
-      className="add-tool__input"
-      data-testid="add-input-layer"
-      onPointerDown={(e) =>
-        onMapPointerDown({
-          clientX: e.clientX,
-          clientY: e.clientY,
-          button: e.button,
-          ctrlKey: e.ctrlKey,
-        })
-      }
-      onPointerMove={(e) =>
-        onMapPointerMove({ clientX: e.clientX, clientY: e.clientY, ctrlKey: e.ctrlKey })
-      }
-      onPointerLeave={onMapPointerLeave}
-    />
-  );
-}
 
 function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
   const { add, armed, pendingDiscard } = props;
@@ -1358,7 +1307,9 @@ function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
           （`ui/knife` / `ui/drill`、まだ地図の上に浮いている）と吸着 ▾ のポップオーバーが
           ある。台帳は設計書 §B.5 に置いてあるので、部品を足したらそちらも直すこと。 */}
       {(add.phase === ADD_PHASE.Drawing || armed) && props.inputActive && (
-        <AddInputBridge
+        <ToolInputBridge
+          className="add-tool__input"
+          testId="add-input-layer"
           onMapPointerDown={props.onMapPointerDown}
           onMapPointerMove={props.onMapPointerMove}
           onMapPointerLeave={props.onMapPointerLeave}
@@ -1386,7 +1337,7 @@ function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
         <DraftDiscardConfirm
           idPrefix="add-draft-discard"
           reason={pendingDiscard.reason}
-          vertexCount={add.session?.vertices.length ?? 0}
+          vertexCount={add.phase === ADD_PHASE.PropertyForm ? 0 : (add.session?.vertices.length ?? 0)}
           onKeep={props.onKeepDraft}
           onDiscard={props.onDiscardDraft}
         />

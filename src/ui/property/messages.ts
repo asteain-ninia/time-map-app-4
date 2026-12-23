@@ -163,11 +163,36 @@ export const PROPERTY_STRINGS = {
   anchorReplaceMoving: '移動する記録',
   anchorReplaceReplaced: '置き換わる記録',
   anchorReplaceOthers: '一緒に終わる地物',
+  anchorReplaceOutcome: '置き換えた後',
+  anchorReplaceGone: 'この地物はどの年にも存在しなくなります',
   anchorReplaceLine: (name: string, start: string, end: string, parent: string): string =>
     `「${name}」: ${start} → ${end}（上位領域: ${parent}）`,
   anchorReplaceTopLevel: 'なし',
   anchorReplaceConfirm: '置き換える',
   anchorReplaceCancel: 'やめる',
+  // 終わりを外す・延ばす前の確認（復活裁定 3・4）。戻らないもの・戻る直轄領・後の記録の
+  // 所属との違いがあるときだけ出す。範囲は `anchorDeleteRange`（「○年から△年まで」）。
+  unendTitleClear: '終わりを外して継続中にしますか',
+  unendTitleExtend: '終わりを延ばしますか',
+  unendConfirmExtend: '終わりを延ばす',
+  unendHeadingParent: '戻らない上位領域',
+  unendHeadingChildren: '戻らない下位領域',
+  unendHeadingDirectDomain: '戻る直轄領',
+  unendHeadingLater: '後の記録の所属',
+  /** 所属の言い方（「上位領域「○○」の下」／「最上位」）。名前が引けないときは呼び手が id を渡す（仮決定 74）。 */
+  unendWhere: (parentName: string | null): string =>
+    parentName === null ? '最上位' : `上位領域「${parentName}」の下`,
+  unendParentAbsent: (name: string, range: string): string =>
+    `上位領域「${name}」は${range}に存在しないので、その期間、この地物は最上位として扱われます`,
+  unendChildNotReturning: (name: string, range: string, where: string): string =>
+    `下位領域「${name}」は${range}、${where}にあるので、この地物の下には戻りません`,
+  unendDirectDomainReturns: (name: string, range: string): string =>
+    `直轄領「${name}」も${range}、存在するようになります。先に直轄領だけ終わらせていた場合も戻ります`,
+  unendLaterAffiliation: (year: string, where: string): string =>
+    `${year}からの記録では、この地物の所属は${where}です。延ばした期間の所属を選んでください`,
+  unendChoiceHeading: '延ばした期間の所属',
+  unendChoiceOriginal: (where: string): string => `元の所属のまま延ばす（${where}）`,
+  unendChoiceLater: (where: string): string => `後の記録の所属へ早める（${where}）`,
   intervalEditTitle: '存続期間を編集',
   intervalEditFailedPrefix: '存続期間を変更できません: ',
 
@@ -468,6 +493,8 @@ export const PROPERTY_STRINGS = {
   bulkKindCancel: 'やめる',
   bulkKindCommitting: '種別を付けています…',
   draftDiscardChangedContext: '確認を待つ間に編集の状況が変わったため、操作しませんでした。',
+  draftDiscardConfirmAlreadyOpen:
+    '入力中の内容を捨てるかどうかの確認が開いているため、操作しませんでした。先にその確認に答えてください。',
   bulkKindDone: (count: number, kindLabel: string): string =>
     kindLabel === ''
       ? `${String(count)} 件の種別を外しました。`

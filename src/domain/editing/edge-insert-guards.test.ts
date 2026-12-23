@@ -1,10 +1,10 @@
 // `vertexMovesFrom` の比べ（開発ガイド §5.107）と、辺の途中に頂点を入れる処理（`insertVertexIntoAreaEdge`）の
 // 「同じ年に同じ id の体の記録が割れるなら入れない」の比べ。
 //
-// 入れる処理は、体を持たない錨にその年の体をそのまま足し、体を既に持つ錨の体は書き換えない。だから後の錨が同じ点を
-// 別の表記（経度 180 と -180）で持つ頂点を入れると、相手の面の系列には今の表記が入り、自分の系列の後の錨には別の
-// 表記が残る。データ整合性チェックは表記の違いを食い違いと読むので、どちらの比べもそれと同じ畳まない
-// `quantizedEqual` にしてある。末尾の桁だけの違いは、データ整合性チェックも同じ座標と読むので入れる。
+// 入れる処理は、体を持たない錨にその年の体をそのまま足す。後の錨が同じ点を別の表記（経度 180 と -180）で持つ
+// 頂点をそのまま入れると、相手の面の系列には今の表記が入り、自分の系列の後の錨には別の表記が残って、
+// データ整合性チェックが食い違いと言う。そこで入れる処理は、同じ点の体の表記を入れる体の表記へ全部揃えてから
+// 入れる（B357 の残り）。判定は表記だけの違いを「動く」と読まない。末尾の桁だけの違いも同じ座標と読む。
 //
 // 入れる処理は、`vertexMovesFrom` を前置きにせず、同じ id を別の座標で持つ錨と年が重なる錨だけを錨ごとに外す
 // （形を変えない頂点の部品。B368）。`vertexMovesFrom` は競合解決の削りが戻した頂点の判定（B310）に残る。
@@ -23,7 +23,7 @@ import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
-import { insertVertexIntoAreaEdge } from './shared-edge-insert';
+import { applyEdgeInsertToHistories, insertVertexIntoAreaEdge } from './shared-edge-insert';
 import { vertexMovesFrom } from './edge-insert-guards';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
@@ -99,15 +99,29 @@ describe('vertexMovesFrom: 後の錨が同じ点を別の表記で持つ頂点�
     expect(divergencesOf(histories)).toEqual([]);
   });
 
-  it('「後の年に別の体を持つ」と答える（入れない）', () => {
-    expect(vertexMovesFrom(histories, Q0, T0, CAL)).toBe(true);
+  it('表記だけの違いは「後の年に動く」と読まない', () => {
+    expect(vertexMovesFrom(histories, Q0, T0, CAL)).toBe(false);
   });
 
-  it('入れる処理は、3000 年に同じ id を別の表記で持つ Q の錨と年が重なる P の錨には入れない（T 字のまま。食い違いは出ない）', () => {
+  it('入れる処理は、Q の 3000 年の体の表記を入れる体（180）へ揃えて P に入れる（食い違いは出ない）', () => {
     const inserted = insertVertexIntoAreaEdge(histories, { startVertexId: vid('p1'), endVertexId: vid('p2') }, Q0, T0, CAL);
-    expect(idsAt(inserted, 'P', 0)).toEqual(['p0', 'p1', 'p2', 'p3']);
-    expect(idsAt(inserted, 'P', 3000)).toEqual(['p0', 'p1', 'p2', 'p3']);
-    expect(inserted.every((h, i) => h === histories[i])).toBe(true);
+    expect(idsAt(inserted, 'P', 0)).toEqual(['p0', 'p1', 'q0', 'p2', 'p3']);
+    expect(idsAt(inserted, 'P', 3000)).toEqual(['p0', 'p1', 'q0', 'p2', 'p3']);
+    const q3000 = resolveAt(inserted.find((h) => h.featureId === asFeatureId('Q'))!.series, timePointYear(3000), CAL);
+    expect(q3000.kind === 'present' ? q3000.entry.anchor.snapshot.vertices.byId.get(vid('q0'))?.coordinate.lon : undefined).toBe(180);
+    expect(divergencesOf(inserted)).toEqual([]);
+  });
+
+  it('辺に足した頂点を配る処理も、表記を揃えてから配る（食い違いは出ない）', () => {
+    const inserted = applyEdgeInsertToHistories(
+      histories,
+      { startVertexId: vid('p1'), endVertexId: vid('p2'), vertexId: vid('q0') },
+      undefined,
+      [Q0],
+      T0,
+      CAL,
+    );
+    expect(idsAt(inserted, 'P', 3000)).toEqual(['p0', 'p1', 'q0', 'p2', 'p3']);
     expect(divergencesOf(inserted)).toEqual([]);
   });
 });
@@ -157,8 +171,32 @@ describe('過去に動かした頂点（B357 の前者）: 動いた後の年の
     history('Q', [{ year: 0, vertices: [v('q0', 10, 2), ...Q_REST] }, { year: 2000, vertices: [Q_MOVED, ...Q_REST] }], Q),
   ];
 
-  it('前の守り（後の年に別の体を持つか）は、前の錨の体も読んで「動く」と答える', () => {
-    expect(vertexMovesFrom(histories, Q_MOVED, timePointYear(2500), CAL)).toBe(true);
+  it('前の守り（後の年に別の体を持つか）は、取って代わられた前の錨の体を読まず「動かない」と答える', () => {
+    expect(vertexMovesFrom(histories, Q_MOVED, timePointYear(2500), CAL)).toBe(false);
+  });
+
+  it('動く前の年から問えば、後の錨の別の体を見て「動く」と答える', () => {
+    expect(vertexMovesFrom(histories, v('q0', 10, 2), timePointYear(1000), CAL)).toBe(true);
+  });
+
+  it('ほかの系列で取って代わられた錨にだけ別の体があっても「動かない」と答える', () => {
+    const R = leaf('R', ['r0', 'r1', 'r2', 'r3']);
+    const R_REST = [v('r0', 30, 2), v('r1', 40, 2), v('r2', 40, 8), v('r3', 30, 8)];
+    const withR = [
+      ...histories,
+      history('R', [{ year: 0, vertices: [v('q0', 10, 2), ...R_REST] }, { year: 2000, vertices: [Q_MOVED, ...R_REST] }], R),
+    ];
+    expect(vertexMovesFrom(withR, Q_MOVED, timePointYear(2500), CAL)).toBe(false);
+  });
+
+  it('ほかの系列の、その年に効いている錨に別の体があれば「動く」と答える', () => {
+    const R = leaf('R', ['r0', 'r1', 'r2', 'r3']);
+    const R_REST = [v('r0', 30, 2), v('r1', 40, 2), v('r2', 40, 8), v('r3', 30, 8)];
+    const withR = [
+      ...histories,
+      history('R', [{ year: 0, vertices: [Q_MOVED, ...R_REST] }, { year: 2000, vertices: [v('q0', 10, 2), ...R_REST] }], R),
+    ];
+    expect(vertexMovesFrom(withR, Q_MOVED, timePointYear(2500), CAL)).toBe(true);
   });
 
   it('入れる処理は、q0 を (10,2) で持つ Q の 0 年の錨と年が重なる P の 0 年の錨には入れず、2000 年の錨に入れる。食い違いは出ない', () => {

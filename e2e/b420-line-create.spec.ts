@@ -20,7 +20,7 @@ test('B420: snapping back to the start twice refuses completion without losing t
     await expect(count).toHaveText('4');
     const complete = page.getByTestId('add-complete');
     await complete.click();
-    await expect(page.getByTestId('option-bar-next-step')).toContainText('同じ頂点に吸着しています');
+    await expect(page.getByTestId('option-bar-next-step')).toContainText('隣り合う頂点が同じ点にあります');
     await expect(count).toHaveText('4');
     await expect(page.getByTestId('add-property-form')).toHaveCount(0);
     await expect(page.getByTestId('app-active-feature')).toHaveText(base);

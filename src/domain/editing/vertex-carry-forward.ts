@@ -32,6 +32,13 @@
 // 参照を外して同じ id を元の座標で引き直した面の後の年に旧座標が残り、引き続けている隣は新座標に
 // なって食い違った（GPT の審査が指摘し、普通の面の移動でも再現した）。
 //
+// 動いた区間が終わって旧座標に戻る記録があり、**新座標を持ち続ける履歴が戻った年にも効いている**
+// ときは、戻った年から引き継ぎを再開する（先読み審査 範囲2・軽い指摘1）。再開しないと、戻った年の
+// 錨だけ旧座標に残り、隣は新座標のままなので、もとから食い違っていた区間が終わった後の年に新しい
+// 食い違いができ、確定の関門がその年を理由に移動を断っていた。逆に、新座標を持ち続ける履歴が
+// 居なければ再開しない。戻る記録は記録された移動であり、再開で書き換えるとそれを上書きする。
+// 動いたまま戻らない頂点は今までどおり止まったままにする。
+//
 // つまり「意図しない巻き戻し」だけを消し、「本当に動かした記録」は 1 つも壊さない。
 // 書き換えた錨が何本あっても **1 回の操作＝1 つの取り消し単位**である（この module は
 // 系列を丸ごと作り替えて返すので、呼び出し側の 1 コマンドに収まる）。
@@ -44,14 +51,16 @@
 // 純粋（I/O・時計・乱数なし）。時刻比較は U02 の `compare` 1 本を通す（教訓 5.16）。
 
 import { createAnchorSnapshot } from '../anchor';
-import { withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { effectiveEnd, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { coordinatesEqual, type WorldCoordinate } from '../coordinate';
 import { samePointAcrossSeam } from '../geo/seam';
 import type { VertexId } from '../ids';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertex, createVertexStore, forEachHeldVertex, type Vertex } from '../vertex';
+import { referencedVertexIds } from '../feature';
+import { createVertex, createVertexStore, forEachHeldVertex, getVertex, type Vertex } from '../vertex';
+import { repointThroughRemap } from './vertex-repoint';
 
 /**
  * 引き継ぎの材料 1 件: **移動前の座標**（旧値）と **移動後の頂点**（新値）。
@@ -66,6 +75,19 @@ export interface MovedVertexCarry {
    * （{@link limitCarriesAcrossHistories} が決める）。無ければ履歴の中で動くまで進む。
    */
   readonly until?: TimePoint;
+  /**
+   * 動いた区間が終わり、どの履歴でも旧座標（か頂点の無い記録）に戻る年。あればこの年から
+   * 引き継ぎを再開する（{@link limitCarriesAcrossHistories} が決める）。
+   */
+  readonly resumeAt?: TimePoint;
+  /**
+   * 付け替え方式（頂点不変化の後半）: 動いた角に発行した **新しい番号の頂点**。
+   * あれば、後の錨では旧番号の体の座標を書き換える代わりに、旧番号を引く地物を
+   * 全部この新しい番号へ付け替え、引く地物が残らなければ旧番号の体を落とす。
+   * 無ければ従来どおり旧番号の体を `after` へ書き換える。呼び出し側が新しい番号を
+   * 発行するようになるまでは、どちらの方式の材料も混ざってよい。
+   */
+  readonly repointTo?: Vertex;
 }
 
 /**
@@ -81,13 +103,25 @@ export interface MovedVertexCarry {
 export function movedVertexCarries(
   movedVertices: readonly Vertex[],
   beforeBodies: ReadonlyMap<VertexId, WorldCoordinate>,
+  movedVertexRenames?: ReadonlyMap<VertexId, VertexId>,
 ): readonly MovedVertexCarry[] {
+  // 付け替え方式では `movedVertices` の体は新しい番号で、`beforeBodies` は旧番号で
+  // 引く。材料の `id` は旧番号（後の錨で探す番号）で、新しい番号の体は `repointTo`。
+  const oldIdOf = new Map<VertexId, VertexId>();
+  if (movedVertexRenames !== undefined) {
+    for (const [from, to] of movedVertexRenames) oldIdOf.set(to, from);
+  }
   const out: MovedVertexCarry[] = [];
   for (const v of movedVertices) {
-    const before = beforeBodies.get(v.id);
+    const oldId = oldIdOf.get(v.id);
+    const before = beforeBodies.get(oldId ?? v.id);
     if (before === undefined) continue;
     if (coordinatesEqual(before, v.coordinate)) continue;
-    out.push({ id: v.id, before, after: v.coordinate });
+    out.push(
+      oldId === undefined
+        ? { id: v.id, before, after: v.coordinate }
+        : { id: oldId, before, after: v.coordinate, repointTo: v },
+    );
   }
   return out;
 }
@@ -120,24 +154,54 @@ export function limitCarriesAcrossHistories(
 ): readonly MovedVertexCarry[] {
   if (carries.length === 0) return carries;
   const byId = new Map<VertexId, MovedVertexCarry>(carries.map((c) => [c.id, c]));
-  const until = new Map<VertexId, TimePoint>();
+  // 頂点ごとに、旧座標と別の点を持つ錨が効く区間（動いた区間）と、旧座標を持つ錨が
+  // 効く区間を集める。後者は再開の条件（新座標を持ち続ける履歴が居るか）に使うので、
+  // 確定の年に効いている錨も入れる。
+  const movedSpans = new Map<VertexId, { start: TimePoint; end: TimePoint | null }[]>();
+  const unmovedSpans = new Map<VertexId, { start: TimePoint; end: TimePoint | null }[]>();
   for (const series of allSeries) {
-    for (const entry of series.entries) {
-      if (compare(entry.start, baseTime, calendar) <= 0) continue;
+    series.entries.forEach((entry, i) => {
       // 錨の頂点表と材料の小さいほうを回す（各系列 10 錨・材料 2,615 件で、回すだけで 1,800 万回になっていた）。
       forEachHeldVertex(entry.anchor.snapshot.vertices, byId, (carry, held) => {
-        if (heldUnmoved(held.coordinate, carry.before)) return;
-        const known = until.get(carry.id);
-        if (known === undefined || compare(entry.start, known, calendar) < 0) {
-          until.set(carry.id, entry.start);
+        const end = effectiveEnd(series.entries, i, calendar);
+        if (heldUnmoved(held.coordinate, carry.before)) {
+          const spans = unmovedSpans.get(carry.id) ?? [];
+          spans.push({ start: entry.start, end });
+          unmovedSpans.set(carry.id, spans);
+          return;
         }
+        if (compare(entry.start, baseTime, calendar) <= 0) return;
+        const spans = movedSpans.get(carry.id) ?? [];
+        spans.push({ start: entry.start, end });
+        movedSpans.set(carry.id, spans);
       });
-    }
+    });
   }
-  if (until.size === 0) return carries;
+  if (movedSpans.size === 0) return carries;
   return carries.map((carry) => {
-    const limit = until.get(carry.id);
-    return limit === undefined ? carry : { ...carry, until: limit };
+    const spans = movedSpans.get(carry.id);
+    if (spans === undefined) return carry;
+    spans.sort((a, b) => compare(a.start, b.start, calendar));
+    const until = spans[0]!.start;
+    // 最初の動いた区間が、重なる・続く区間と合わせて終わる年が再開の年。終わりが無ければ再開しない。
+    let resumeAt: TimePoint | null = spans[0]!.end;
+    for (const span of spans.slice(1)) {
+      if (resumeAt === null) break;
+      if (compare(span.start, resumeAt, calendar) > 0) break;
+      if (span.end === null || compare(span.end, resumeAt, calendar) > 0) resumeAt = span.end;
+    }
+    if (resumeAt === null) return { ...carry, until };
+    // 再開するのは、止める規則のままでも新座標を持ち続けて再開の年に効いている錨が
+    // あるときだけ。旧座標を持つ錨で、開始が止まる年より前（確定の年に効く錨を含む）
+    // かつ効く終わりが再開の年より後か終わり無しのものが、その証拠になる。そういう
+    // 錨は書き換えられて新座標を持ち、再開の年にも効いている。証拠が無ければ、
+    // 戻る記録は記録された移動としてそのまま残す。
+    const keepsNewCoordinate = (unmovedSpans.get(carry.id) ?? []).some(
+      (span) =>
+        compare(span.start, until, calendar) < 0 &&
+        (span.end === null || compare(span.end, resumeAt, calendar) > 0),
+    );
+    return keepsNewCoordinate ? { ...carry, until, resumeAt } : { ...carry, until };
   });
 }
 
@@ -156,28 +220,35 @@ function walkVertexCarryForward(
   if (carries.length === 0) return;
   const carrying = new Map<VertexId, MovedVertexCarry>(carries.map((c) => [c.id, c]));
 
-  for (const entry of entries) {
+  entries.forEach((entry, i) => {
     // 「T より後ろ」だけ。T ちょうどの錨は移動そのものが書いている。
-    if (compare(entry.start, baseTime, calendar) <= 0) continue;
+    if (compare(entry.start, baseTime, calendar) <= 0) return;
     const applicable: MovedVertexCarry[] = [];
     // この錨が持っていない頂点は見ない。動いたわけではないので、後の錨へ進む。
     forEachHeldVertex(entry.anchor.snapshot.vertices, carrying, (carry, held) => {
-      // ほかの履歴でこの頂点が本当に動く年まで来た（錨は古い順なので、この先はどの錨でも同じ）。
+      if (!heldUnmoved(held.coordinate, carry.before)) {
+        // **ここでその頂点が本当に動いている。** 意図しない巻き戻しではなく記録された歴史
+        // なので、この錨は書き換えない。旧座標に戻る年があれば、その先で再開するので材料は残す。
+        if (carry.resumeAt === undefined) carrying.delete(carry.id);
+        return;
+      }
+      // ほかの履歴でこの頂点が本当に動く区間の中の錨は書き換えない。ただし、その区間が終わって
+      // 旧座標に戻る年まで効く錨は書き換える（戻った年から隣と座標が合う。区間の中では、もとから
+      // 食い違っていた座標が旧座標から新座標に変わるだけ）。
       if (carry.until !== undefined && compare(entry.start, carry.until, calendar) >= 0) {
-        carrying.delete(carry.id);
-        return;
+        if (carry.resumeAt === undefined) {
+          carrying.delete(carry.id);
+          return;
+        }
+        const end = effectiveEnd(entries, i, calendar);
+        if (compare(entry.start, carry.resumeAt, calendar) < 0 && end !== null && compare(end, carry.resumeAt, calendar) <= 0) {
+          return;
+        }
       }
-      if (heldUnmoved(held.coordinate, carry.before)) {
-        applicable.push(carry);
-        return;
-      }
-      // **ここでその頂点が本当に動いている。** 意図しない巻き戻しではなく記録された歴史
-      // なので、この頂点の引き継ぎはここで終わり。
-      carrying.delete(carry.id);
+      applicable.push(carry);
     });
     if (applicable.length > 0) visit(entry, applicable);
-    if (carrying.size === 0) return;
-  }
+  });
 }
 
 /**
@@ -201,8 +272,8 @@ export function vertexCarryForwardTargets(
  * 引き継ぎを実際に適用した系列を返す（入力は変えない）。書き換えが 1 本も無ければ
  * **入力をそのまま返す**（同一性を保つので、呼び出し側の memo が無駄に外れない）。
  *
- * 書き換えるのは **その錨の頂点表の体だけ**である。地物の並び・開始/終了・錨 ID は動かさない
- * （引き継ぎは「その錨が持つ写しの中の座標」だけを直す）。
+ * 書き換えるのは **その錨の写しの中身だけ**である（従来方式は頂点表の体、
+ * 付け替え方式は地物の参照と頂点表の体）。開始/終了・錨 ID は動かさない。
  */
 export function applyVertexCarryForward(
   series: AnchorSeries,
@@ -216,15 +287,49 @@ export function applyVertexCarryForward(
   });
   if (rewrites.size === 0) return series;
 
+  let changed = false;
   const entries = series.entries.map((entry) => {
     const applicable = rewrites.get(entry);
     if (applicable === undefined) return entry;
     const snapshot = entry.anchor.snapshot;
-    const store = createVertexStore([
-      ...snapshot.vertices.byId.values(),
-      ...applicable.map((c) => createVertex(c.id, c.after)),
-    ]);
-    return withEntrySnapshot(entry, createAnchorSnapshot(snapshot.features, store));
+    const plain = applicable.filter((c) => c.repointTo === undefined);
+    // 付け替え方式の守り: 付け替え先の新しい番号の体がその錨に既に別の点で
+    // ある場合は、その錨ではその頂点の付け替えをせず旧番号のまま残す
+    // （既にある体の座標を上書きしない。remapVertexStore の決まりと揃える）。
+    const repointing = applicable.filter((c) => {
+      if (c.repointTo === undefined) return false;
+      const held = getVertex(snapshot.vertices, c.repointTo.id);
+      return held === undefined || samePointAcrossSeam(held.coordinate, c.after);
+    });
+    if (plain.length === 0 && repointing.length === 0) return entry;
+
+    let features = snapshot.features;
+    if (repointing.length > 0) {
+      const remap = new Map<VertexId, VertexId>(
+        repointing.map((c) => [c.id, c.repointTo!.id]),
+      );
+      features = snapshot.features.map((f) => repointThroughRemap(f, remap));
+    }
+    const cited = new Set<VertexId>();
+    for (const f of features) for (const id of referencedVertexIds(f)) cited.add(id);
+
+    const bodies = new Map(snapshot.vertices.byId);
+    for (const c of repointing) {
+      // 旧番号を引く地物が残っていなければ旧番号の体を落とす（対象の旧番号だけ。
+      // pruneVertexStore は対象でない引かれていない体まで落とすので使わない）。
+      // 残っていれば体は残す（起きないはずの形だが、黙って落とすより検査で
+      // 見つかる形にする）。新しい番号の体は、付け替えた地物が引く錨にだけ入れる。
+      if (!cited.has(c.id)) bodies.delete(c.id);
+      if (cited.has(c.repointTo!.id) && !bodies.has(c.repointTo!.id)) {
+        bodies.set(c.repointTo!.id, c.repointTo!);
+      }
+    }
+    for (const c of plain) bodies.set(c.id, createVertex(c.id, c.after));
+    changed = true;
+    return withEntrySnapshot(
+      entry,
+      createAnchorSnapshot(features, createVertexStore([...bodies.values()])),
+    );
   });
-  return { entries };
+  return changed ? { entries } : series;
 }

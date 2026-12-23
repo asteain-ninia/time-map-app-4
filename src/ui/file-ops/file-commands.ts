@@ -15,6 +15,7 @@
 // (単一の真実源, spec §やらないこと).
 
 import type { Calendar } from '../../domain/time/calendar';
+import { stringTupleKey } from '../../domain/ids';
 import {
   autoRepairOnLoad,
   type ConsistencyReport,
@@ -25,7 +26,7 @@ import type { BackupListing } from '../../shell/ipc/contract';
 
 import { UNSAVED_STRINGS } from './strings';
 import { classifyLoad, LOAD_STEP, type LoadStep, type LoadTransport } from './load-flow';
-import { runUnsavedGuard, type UnsavedGuardPorts } from './unsaved-guard';
+import { GUARD_PURPOSE, runUnsavedGuard, type GuardPurpose, type UnsavedGuardPorts } from './unsaved-guard';
 import {
   applyChosenRepairs,
   buildRepairRows,
@@ -89,6 +90,7 @@ interface ReplacementSnapshot {
   readonly drawing: object | null;
   readonly drawingFields: object | null;
   readonly propertyDraft: object | null;
+  readonly ledgerDraft: object | null;
   readonly nonce: number;
   readonly matchesCurrentContents: () => boolean;
 }
@@ -317,10 +319,15 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
 }
 
 /** B35: 下書きはまだ捨てない。確認した文書・下書きに限って、置き換え直前に承認を使える。 */
-async function authorizeReplacement(ports: FileCommandPorts): Promise<(() => boolean) | null> {
+async function authorizeReplacement(
+  ports: FileCommandPorts,
+  purpose: GuardPurpose = GUARD_PURPOSE.Replacement,
+): Promise<(() => boolean) | null> {
   const before = ports.readReplacement?.();
   const drawing = before?.drawing != null;
   const property = before?.propertyDraft != null;
+  const ledger = before?.ledgerDraft != null;
+  let staleNotified = false;
   const isCurrent = (): boolean => {
     const current = ports.readReplacement?.();
     if (
@@ -328,12 +335,23 @@ async function authorizeReplacement(ports: FileCommandPorts): Promise<(() => boo
       current?.drawing === before?.drawing &&
       current?.drawingFields === before?.drawingFields &&
       current?.propertyDraft === before?.propertyDraft &&
-      (before === undefined || (!drawing && !property) || before.matchesCurrentContents())
+      // 一覧の打ちかけは、OS の窓で焦点を失うと消える（FeatureLedger の
+      // onBlurAwayEdit）。確認で答えた打ちかけが消えただけなら「変わった」と
+      // 数えない。別の値・新しい打ちかけは今までどおり中止する
+      // （Claude 2026-12-23 18:06 止める指摘）。
+      (current?.ledgerDraft === before?.ledgerDraft ||
+        (before?.ledgerDraft != null && current?.ledgerDraft === null)) &&
+      (before === undefined || (!drawing && !property && !ledger) || before.matchesCurrentContents())
     ) return true;
-    ports.notify(UNSAVED_STRINGS.staleReplacement);
+    if (!staleNotified) {
+      staleNotified = true;
+      ports.notify(
+        purpose === GUARD_PURPOSE.Quit ? UNSAVED_STRINGS.staleQuit : UNSAVED_STRINGS.staleReplacement,
+      );
+    }
     return false;
   };
-  if (!(await runUnsavedGuard(ports.guard, { drawing, property, isCurrent }))) return null;
+  if (!(await runUnsavedGuard(ports.guard, { drawing, property, ledger, purpose, isCurrent }))) return null;
   return isCurrent() ? isCurrent : null;
 }
 
@@ -377,7 +395,10 @@ export async function openBackupCommand(
   choose: (listing: BackupListing) => Promise<string | null>,
 ): Promise<void> {
   try {
-    const early = ports.readReplacement?.().drawing != null;
+    // 一覧の打ちかけも先に聞く。世代の一覧の板が焦点を取ると、入力欄の
+    // 焦点外れで打ちかけが消えるため（所有者の決まり 2026-12-20）。
+    const snapshot = ports.readReplacement?.();
+    const early = snapshot?.drawing != null || snapshot?.ledgerDraft != null;
     const beforeList = early ? await authorizeReplacement(ports) : undefined;
     if (beforeList === null) return;
     let listing: BackupListing;
@@ -417,17 +438,20 @@ export async function newProjectCommand(
  * pure-tested function, the actual quit is the bridge's effect). Returns whether
  * the caller may close the window.
  */
-export function quitGuard(ports: FileCommandPorts): Promise<boolean> {
-  return runUnsavedGuard(ports.guard);
+export async function quitGuard(ports: FileCommandPorts): Promise<boolean> {
+  // B35 の残り: 終了も入れ替えと同じ 1 枚の確認で下書きを数える。閉じる直前に
+  // 同一性をもう一度見る（確認のあとに変わっていたら中止して知らせる）。
+  const authorized = await authorizeReplacement(ports, GUARD_PURPOSE.Quit);
+  return authorized !== null && authorized();
 }
 
 /** 「そのまま残す」を選んだ不整合の数（同じ地物・同じ組が年ごとに何行あっても 1 つ）。 */
-function keptFeatureCount(kept: readonly Inconsistency[]): number {
+export function keptFeatureCount(kept: readonly Inconsistency[]): number {
   return new Set(
     kept.map((k) =>
       k.kind === 'shape-preservation'
-        ? `${k.kind}:${String(k.featureIds[0])}`
-        : `overlap:${[...k.featureIds].map(String).sort().join('|')}`,
+        ? stringTupleKey([k.kind, String(k.featureIds[0])])
+        : stringTupleKey(['overlap', ...[...k.featureIds].map(String).sort()]),
     ),
   ).size;
 }

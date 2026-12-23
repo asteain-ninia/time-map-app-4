@@ -13,6 +13,17 @@
 // 持つ（購読者が後から現れても読めるように、これだけは値を保持する）。
 
 import type { FeatureId } from '../../domain/ids';
+import type { AnchorSeries } from '../../domain/anchor-series';
+import type { Feature } from '../../domain/feature';
+import type { TimePoint } from '../../domain/time/time-point';
+
+export interface SettingsDraftProbe {
+  readonly featureId: FeatureId;
+  readonly revision: object;
+  readonly pendingReturn: TimePoint | null;
+  readonly wouldReset: (feature: Feature | null, series: AnchorSeries | null, time: TimePoint) => boolean;
+}
+
 
 export type DraftStatusListener = (featureId: FeatureId | null) => void;
 
@@ -27,6 +38,7 @@ export type DraftChangeGuard = (
   proceed: () => boolean | void,
   onApprovalBlocked?: () => void,
   validateBeforeDiscard?: () => boolean,
+  onBlockedByOpenConfirm?: () => void,
 ) => boolean;
 export type DraftChangeBlocker = (featureId: FeatureId) => (() => void) | undefined;
 
@@ -34,13 +46,20 @@ export type DraftChangeBlocker = (featureId: FeatureId) => (() => void) | undefi
 export type DeselectApproval = {
   readonly proceed: () => boolean;
   readonly onBlocked: () => void;
+  /** 先に開いている確認に断られたときの知らせ（B423。状況が変わった理由とは分ける）。 */
+  readonly onBlockedByOpenConfirm?: (() => void) | undefined;
 };
 
 export class PropertyDraftStatusStore {
   private dirtyFeatureId: FeatureId | null = null;
   private replacementDraft: object | null = null;
+  private settingsDraftProbe: SettingsDraftProbe | null = null;
   private readonly listeners = new Set<DraftStatusListener>();
-  private guard: { readonly ask: DraftChangeGuard; readonly readBlocker?: DraftChangeBlocker | undefined } | null = null;
+  private guard: {
+    readonly ask: DraftChangeGuard;
+    readonly readBlocker?: DraftChangeBlocker | undefined;
+    readonly confirmOpen?: (() => boolean) | undefined;
+  } | null = null;
   private deselectGuard: ((featureId: FeatureId, approval: DeselectApproval) => boolean) | null = null;
 
   /** B422: 選択をまだ外していないので、続ける答えでは時点も選択も動かさない。 */
@@ -56,12 +75,17 @@ export class PropertyDraftStatusStore {
   }
 
   /** 素性欄が板を出す手を預ける。返した関数で外す。 */
-  setGuard(ask: DraftChangeGuard, readBlocker?: DraftChangeBlocker): () => void {
-    const guard = { ask, readBlocker };
+  setGuard(ask: DraftChangeGuard, readBlocker?: DraftChangeBlocker, confirmOpen?: () => boolean): () => void {
+    const guard = { ask, readBlocker, confirmOpen };
     this.guard = guard;
     return () => {
       if (this.guard === guard) this.guard = null;
     };
+  }
+
+  /** 鍵のように別の確認へ同居させず、今の返事を待つ操作が読む。 */
+  isDiscardConfirmOpen(): boolean {
+    return this.guard?.confirmOpen?.() ?? false;
   }
 
   /** 今の板が操作を断るなら、その理由を告げる口を読んで返す。ここでは知らせも、板の変更もしない。 */
@@ -80,6 +104,14 @@ export class PropertyDraftStatusStore {
   /** いま打ちかけを抱えている地物（無ければ null）。 */
   get(): FeatureId | null {
     return this.dirtyFeatureId;
+  }
+
+  setSettingsDraftProbe(probe: SettingsDraftProbe | null): void {
+    this.settingsDraftProbe = probe;
+  }
+
+  readSettingsDraftProbe(): SettingsDraftProbe | null {
+    return this.settingsDraftProbe;
   }
 
   /** 文書を入れ替える前に比べる同一性。入力値自体は呼び出し側に渡さない。 */

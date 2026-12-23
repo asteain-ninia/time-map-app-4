@@ -187,8 +187,8 @@ export const RAW_PARENT_ID_READ_FILES = {
     '描いた地物の記録の上位領域が、どこかの年に下位領域を持つ末端地物のまま残ったかを見る（年をまたぐ問いで、記録の所属で引く）',
   'src/ui/add/snap-ports.ts':
     '当たった面を指す地物がその年に居るかを見る（その面はその年に居るので実効と同じ）。断り文の親の名前はその年で引き直し、居なければ出さない。描いた形を含む面は effectiveParentId でたどる',
-  'src/ui/consistency-interval-binding.ts':
-    '存続期間の編集で、直轄領の記録の所属から、境目を足す上位領域を拾う（記録をまたいで拾う。その年に存在するかは断面で引き直す）',
+  'src/ui/vertex-divergence-gate.ts':
+    '確定の関門で、直轄領の記録の所属から、境目を足す上位領域を拾う（記録をまたいで拾う。その年に存在するかは断面で引き直す）',
   'src/ui/consistency-overlap-detector.ts':
     '確定の前後の記録どうしの比較。下位領域を持つかを引くのはその年に居る地物だけなので、居ない親の id が集合に混じっても効かない',
   'src/ui/discovery/FeatureLedger.tsx':
@@ -203,6 +203,12 @@ export const RAW_PARENT_ID_READ_FILES = {
   'src/ui/property/useEndHere.ts':
     '「終わったことにする」の断りの親の名前はその年で引き直す（featureByIdAt。居なければ記録の持ち主へ落ちる）。後の記録の所属（laterAffiliations）は、その記録の年で名前を引く',
   'src/ui/reparent/ParentTreePicker.tsx': '親選びの木の材料へ記録の所属を写す。木は森（buildForest）で組む',
+  'src/ui/property/unend-confirm.ts':
+    '終わりを外す・延ばす前の確認の材料。記録どうしの所属の比較（後の記録・下位領域がこの地物を指すか・直轄領が指すか）と、指す上位領域が延ばした期間に存在するかの区間計算（existenceIntervals）で、年の断面の上位領域そのものは読まない。所属の言い方は記録の所属で引く（存在しない期間は「戻らない上位領域」の行で別に言う）',
+  'src/ui/consistency-resolution.ts':
+    '全域を失う年を切った後、上位領域の下位領域の一覧を揃えるため、削る面の記録が指す上位領域を年をまたいで拾う（一覧に写すのは記録の所属で、揃える側も記録同士で比べる）',
+  'src/ui/consistency-interval-binding.ts':
+    '終わりを延ばすときの所属の選び方を書き込む側。後の記録の所属（laterDifferentParentOf が記録から引いた値）を延ばした期間の錨へ書くので、生の値が正しい',
 };
 
 /**
@@ -221,10 +227,8 @@ export const UNFOLDED_COORDINATE_COMPARES = ['quantizedEqual', 'coordinatesEqual
 export const UNFOLDED_COORDINATE_COMPARE_FILES = {
   'src/domain/editing/drag-session.ts':
     'ポインタを押した位置と今の位置（どちらも画面から取った連続の座標）。記録の体どうしの比べではない',
-  'src/domain/editing/edge-insert-guards.ts':
-    '辺へ入れると同じ年に同じ id の体の記録が割れるかを問う。データ整合性チェックの食い違いの検出と同じ比べにする（B352）',
   'src/domain/editing/shape-neutral-vertex.ts':
-    '形を変えない頂点を前の年の錨へも入れるとき、同じ年に同じ id の体の記録が割れるかを問う。edge-insert-guards.ts と同じ比べにする（B368）',
+    '形を変えない頂点の部品。入れる前に同じ点の体の表記を揃えたか・揃えた後も記録が割れるかを問う所と、付け替え・落とす所で、同じ年に同じ id の体の記録が割れるかを問う（B357・B368）',
   'src/domain/editing/settle-after-add.ts':
     '下位領域の形が変わる年を、直轄領の錨を割る年の候補にする。直轄領は下位領域の頂点を id で引くので、体の表記だけが変わる年も候補に入れる',
   'src/domain/editing/vertex-track-follow.ts':
@@ -242,10 +246,14 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
   'src/domain/shape-record.ts':
     '輪を作る頂点の記録が表記まで同じかを問う。新しく傷ができた輪を、保存済みの輪の持ち越しと混ぜない（B322）',
   'src/domain/vertex.ts': '頂点の値どうしの等しさ（id と体のビット）',
+  'src/domain/vertex-coordinate-invariant.ts':
+    '同じ番号の体の表記の割れ（同じ点だが表記が違う）を数える検査。同じ点かは samePointKey で先に分け、表記まで揃っているかだけを coordinatesEqual で問う',
+  'src/ui/map/edit-session-snapshot.ts':
+    '動いた頂点に新しい番号を与えるか問う所。保存する体が動かす前の記録と表記まで同じなら旧番号を保ち、経度 180 → -180 の表記だけの変化も新しい番号にする（頂点不変化）',
   'src/ui/consistency-command.ts':
     '確定の前後の錨で、同じ id の頂点の体の記録が変わったかを問う（取り消しの通知に、記録の変わった地物を入れる。B387）',
-  'src/ui/consistency-interval-binding.ts':
-    '存続期間の編集が作る同じ id の頂点の表記の食い違いを、データ整合性チェックと同じ比べで先に見つける',
+  'src/ui/vertex-divergence-gate.ts':
+    '確定が作る同じ id の頂点の表記の食い違いを、データ整合性チェックと同じ比べで先に見つける',
 };
 
 // ---- §5.116 アプリが境へ出し入れする形を作らない頂点は、年を分けて持たない（B368） ----
@@ -307,6 +315,8 @@ export const RECORD_PRESENCE_READ_FILES = {
   'src/domain/affiliation/interval-edit.ts':
     '存続期間の編集が、記録を切る・延ばす区間と、一緒に終わるものの予告を記録の区間で数える（書く側。段 Q2-5〜Q2-7 で見直す）',
   'src/domain/affiliation/own-series.ts': '記録の置き場を揃える（どの系列にどの年の記録があるか）',
+  'src/domain/editing/apply-carve-proposal.ts':
+    '分割・穴あけで新しくできた地物の終わりを、元の地物が自分の歴史で居なくなる年に合わせる（B77追記裁定。ほかの歴史の古い写しで不在が埋まらないよう自分の歴史だけを数える）',
   'src/domain/editing/settle-after-add.ts': '直轄領を削る年の境目（新しい面の記録が効く区間。書く側）',
   'src/domain/merge/later-anchors.ts': '合体（結合）のダイアログの、結合で消える地物の後の年の錨（記録の区間。段 Q2-9 で見直す）',
   'src/domain/merge/result-period.ts': '合体（結合）の結果地物に写す終わり（記録の終わりを写す。段 Q2-9 で見直す）',
@@ -324,8 +334,9 @@ export const RECORD_PRESENCE_READ_FILES = {
 export const RAW_RESOLVE_AT_WRAPPERS = ['resolveAt', 'recordInSeriesAt', 'featureRecordAtIn'];
 
 export const RAW_RESOLVE_AT_FILES = {
-  'src/ui/consistency-interval-binding.ts':
-    '存続期間の編集の前後の記録どうしを比べる（新しく効くようになった区間と、共有頂点の座標の食い違い）',
+  'src/ui/consistency-resolution.ts': 'B198: 切り口を後の年で引き直す前に、解決前の記録で同じ錨が効くことを確かめる（別の錨の形を戻さない）。地物の存在と座標は断面で読む',
+  'src/ui/consistency-interval-binding.ts': '存続期間の編集の前後の記録どうしを比べる（新しく効くようになった区間）',
+  'src/ui/vertex-divergence-gate.ts': '確定の前後の記録どうしを比べる（共有頂点の座標の食い違い）',
   'src/ui/consistency-overlap-detector.ts':
     '確定の前後の記録どうしを比べる（後の年の切れ目で、錨の変わる履歴の地物の形と所属が前の切れ目と同じか）',
   'src/ui/file-ops/FileOpsController.tsx': '保存の前の確認の文に出す名前を、その年の記録から引く（記録の食い違いを言う文）',

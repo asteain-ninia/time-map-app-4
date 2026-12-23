@@ -23,8 +23,8 @@
 // 群の区切りは 8px のすき間（近接によるまとまり）で作る。**枠は入れない** ―― 88px の
 // レールに枠を足すと、道具のラベルに使える幅がさらに減る。
 //
-// **縦に入りきる寸法の根拠は `shell.css` の `.toolbar` の注記にある**（12 個 × 32px ＋
-// 群の隙間 ＋ 余白 ＝ 442px で、1366×768 の 466.8px に収まる）。ボタンの数と群の数を
+// **縦に入りきる寸法の根拠は `shell.css` の `.toolbar` の注記にある**（12 個 × 36px ＋
+// 群の隙間 ＋ 余白 ＝ 490px で、1366×768 のレール 556px に収まる。B56）。ボタンの数と群の数を
 // 変えると縦の予算も変わるので、変えるときは `shell-layout.test.ts` の予算の検査を
 // 一緒に読むこと（`ALL_TOOLS` と `TOOL_GROUPS` から数を引いて計算している）。
 //
@@ -38,7 +38,8 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { SessionStore } from '../state/store';
 import { SurveyControls } from '../survey/SurveyControls';
 import { Tooltip } from './Tooltip';
-import { TOOL_GROUPS, TOOL_ID } from './tools';
+import { detectPlatform, formatShortcut } from './shortcuts';
+import { TOOL_GROUPS, TOOL_ID, TOOL_KEY_COMMANDS } from './tools';
 import { useShell } from './useShell';
 import { APP_STRINGS, SHELL_TEXT, TOOL_LABELS, TOOLTIPS } from './strings';
 
@@ -62,7 +63,15 @@ export function Toolbar<S>(props: ToolbarProps<S>): JSX.Element {
           >
             {group.tools.map((tool) => {
               const label = TOOL_LABELS[tool as keyof typeof TOOL_LABELS] ?? tool;
-              const tip = TOOLTIPS[tool] ?? label;
+              // 吹き出しに打鍵を併記する（設計書 §I.2。対応表は `tools.ts`）。
+              const keyCommand = TOOL_KEY_COMMANDS.find((c) => c.tool === tool);
+              const tip =
+                keyCommand === undefined
+                  ? (TOOLTIPS[tool] ?? label)
+                  : SHELL_TEXT.toolKeyHint(
+                      TOOLTIPS[tool] ?? label,
+                      formatShortcut(keyCommand.shortcut, detectPlatform()),
+                    );
               // 「選択」は道具を外した状態（`activeTool === null`）でも押されて見える
               // ―― 利用者から見れば同じ状態だからである（設計書 §D.4 の階段の最後）。
               const pressed =

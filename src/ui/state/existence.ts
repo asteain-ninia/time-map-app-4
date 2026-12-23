@@ -46,6 +46,17 @@ export interface ExistenceResolver {
    * 読み取りで答える）。省略した実装は「存在する」とみなされ、編集のあとでも選択を外さない。
    */
   readonly featureExistsInAnyYear?: (featureId: FeatureId) => boolean;
+  /**
+   * 年の移動で選んでいる頂点を、同じ地物の同じ角の別の番号へ選び直す対応
+   * （`domain/selection/reresolve.ts` の `ExistenceAtTime.sameCornerVertexId`）。
+   * 省略した実装は選び直さない（その年に存在しない頂点の選択は外れる）。
+   */
+  readonly sameCornerVertexId?: (
+    ownerFeatureId: FeatureId,
+    vertexId: VertexId,
+    fromTime: TimePoint,
+    toTime: TimePoint,
+  ) => VertexId | undefined;
 }
 
 /**

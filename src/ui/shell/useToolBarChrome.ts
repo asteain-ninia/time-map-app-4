@@ -120,3 +120,46 @@ export function useToolBarChrome(options: ToolBarChromeOptions): void {
     // ［1 つ戻す］が帯から消えたままになる）。
   }, [optionBar, active, slotId, extras, epoch]);
 }
+
+/**
+ * 帯の対象欄（240px）への押し込み（5道具共通）。
+ *
+ * 対象欄は道具が自分で押し込む（`ToolOptionBar` の `TOOLS_WITH_OWN_TARGET`）。
+ * 段階表示と対象の名前の作り方は道具ごとに違うので引数で受け、押し込みと
+ * 後片付けの形だけをここに寄せる。
+ *
+ * **空へ戻すのは後片付けでやる**（上の `useToolBarChrome` と同じ理由＝教訓 5.68）。
+ * 道具のコントローラは全部が同時にマウントされているので、effect の本体で
+ * 「降りているなら空へ」と書くと、構えていない道具が構えている道具の押し込みを
+ * 踏み消す。React は「全部の後片付け → 全部の再実行」の順に走らせるので、
+ * 後片付けへ置けば木の位置に関わらず「前の道具が空へ戻す → 次の道具が押し込む」
+ * になる。
+ *
+ * **後片付けは「自分が最後に書いた」ときだけ効かせる**（書いた人の印）。
+ * この道具の後片付けは 1 コミット遅れて走ることがあるので、同じ持ち替えで
+ * 次の持ち主が入れた対象名を踏み消さないためである。
+ *
+ * **器が持ち直されたら押し直す**ために、代を依存に入れる。器が持ち直されると
+ * 中身は空へ戻るので、押し込んだ側が黙っていると対象欄が空のまま固まる。
+ */
+export function useToolBarTarget(options: {
+  readonly optionBar: OptionBarStore | undefined;
+  /** その道具が帯を使ってよい局面か（構えているかの判定は道具ごとに違う）。 */
+  readonly active: boolean;
+  /** 段階表示（「手順 n/総数」）。無ければ null。 */
+  readonly stage: string | null;
+  /** 対象の名前。掴んでいなければ null（器が「（選んでいません）」を出す）。 */
+  readonly targetName: string | null;
+}): void {
+  const { optionBar, active, stage, targetName } = options;
+  const epoch = useOptionBarEpoch(optionBar);
+  const writerRef = useRef<object>({});
+  useEffect(() => {
+    if (optionBar === undefined || !active) return;
+    const writer = writerRef.current;
+    optionBar.setTarget(stage, targetName, writer);
+    return () => {
+      optionBar.clearTargetIfMine(writer);
+    };
+  }, [optionBar, active, stage, targetName, epoch]);
+}

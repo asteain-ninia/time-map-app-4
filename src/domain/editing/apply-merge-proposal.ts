@@ -9,8 +9,9 @@ import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { idToString, type FeatureId, type VertexId } from '../ids';
-import { FEATURE_KIND, featureDisplayName, pruneVertexStore, type Feature } from '../feature';
-import { createVertexStore, type Vertex } from '../vertex';
+import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, pruneVertexStore, type Feature } from '../feature';
+import { existenceDiff, existenceIndexOf } from '../hierarchy/existence';
+import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import type { EditProposal } from '../consistency/types';
 import { MSG_MERGE_OPERATION_NAME } from '../merge/messages';
 import { MergeParentCycleError } from '../merge/parent-cycle-refusal';
@@ -22,6 +23,7 @@ import {
   parentsWithin,
   planMergeEmptiedParents,
   recordWindowAt,
+  type EmptiedParentPlan,
 } from '../affiliation/emptied-parents';
 import {
   cutDirectDomainsOf,
@@ -41,7 +43,8 @@ import { applyParentCarry, firstTimeUnder } from '../affiliation/parent-carry';
 import { storeHoldsAny } from './shape-neutral-vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { collectRawIds } from '../promotion/materialize-over-time';
-import { featureRecordAtIn } from './containing-history';
+import { syncDirectDomainLooks } from '../promotion/direct-domain-follow';
+import { featureDisplayNameIn, featureRecordAtIn } from './containing-history';
 import { seriesCarriesOwner } from './ownerless-history';
 import {
   anchorFor,
@@ -60,6 +63,7 @@ import {
   materializeDestinationDirectDomain,
   syncChildIdsPartly,
 } from './parent-settle';
+import { citedBodiesOf, followMergedVertices, trackStateAt, type VertexTrack } from './vertex-track-follow';
 
 // --- merge slice (U30 MergeProposal → fold targets into one result) ---------
 
@@ -69,8 +73,14 @@ import {
  * 持つとき、そこから隣は旧 id に戻って結んだ国との共有が切れる（結んだ国の頂点を動かしても隣が
  * 付いてこない）。分割の手順 5 の (a) と同じく、錨ごとに座標が同じ id だけを付け替える。その頂点を
  * 引かない錨・座標が違う錨は触らずに先へ進む（B144 とその審査の指摘 3。以前は何も付け替えなかった錨で
- * 履歴ごと打ち切っていた）。結んだ元の国（`deletedIds`。T より後ろに錨があればそこから記録どおり
- * 再び現れる）と結んだ国そのものは触らない。結んだ国は終わりの無い錨なので区切りは無い。
+ * 履歴ごと打ち切っていた）。結んだ国そのもの（`createdIds`）は新しい頂点 id で書いてあるので触らない。
+ * 結んだ元の国（`deletedIds`）も隣と同じ付け替えを受ける（B290・B291）。居なくなる区間の錨は手順 1 で
+ * 切ってあるので、ここで触るのは区間の外に残る錨（「再び現れる」の錨・時間的飛び地を挟んで戻る錨）と、
+ * ほかの系列の写しに残る記録だけである。飛ばすと、戻った元の国は旧 id、隣は新しい id を引いて、
+ * 同じ座標の別の頂点になり共有が切れる。付け替えは結果地物の終わりでも打ち切らない（分割の B278 と
+ * 同じく、1 つの頂点は結合した年から先、どの年も同じ id で引く。終わりで打ち切っても、その前に始まる
+ * 隣の錨は新しい id のまま終わりの先まで延びる一方、終わりの後に始まる隣の錨は旧 id のまま残るので、
+ * 戻る元の国をどちらに揃えても共有が保てない）。
  */
 function carryMergeRemapIntoLaterAnchors(
   histories: readonly FeatureHistory[],
@@ -78,15 +88,30 @@ function carryMergeRemapIntoLaterAnchors(
   mergeVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
+  resultTracks: ReadonlyMap<VertexId, VertexTrack>,
 ): readonly FeatureHistory[] {
   const remap = snapshot.vertexRemap;
   if (remap.size === 0) return histories;
   const newBodies = new Map<VertexId, Vertex>(mergeVertices.map((v) => [v.id, v]));
-  const skip = new Set<FeatureId>([...snapshot.deletedIds, ...snapshot.createdIds]);
+  const skip = new Set<FeatureId>(snapshot.createdIds);
   const relevant = new Set<VertexId>(remappedOldIds(remap));
-  const rewrite = (snap: AnchorSnapshot): AnchorSnapshot | null => {
+  const rewrite = (snap: AnchorSnapshot, entry: { readonly start: TimePoint }): AnchorSnapshot | null => {
     if (!storeHoldsAny(snap.vertices, relevant)) return null;
-    const repointed = repointSnapshotWhereUnmoved(snap, remap, newBodies, mergeVertices, skip);
+    // 結果の地物が後の年の角の動きに付いて行く（手順 3）ので、付け替えるかは結合した年の座標でなく
+    // **その年の結果の地物の座標**と比べて決める。動かした先で隣と座標が合えば付け替え、共有が続く。
+    let bodies = newBodies;
+    let vertices: readonly Vertex[] = mergeVertices;
+    if (resultTracks.size > 0) {
+      bodies = new Map(newBodies);
+      for (const to of remap.values()) {
+        const track = resultTracks.get(to);
+        if (track === undefined) continue;
+        const state = trackStateAt(to, track, entry.start, calendar);
+        if (state.id === to) bodies.set(to, createVertex(to, state.coordinate));
+      }
+      vertices = [...bodies.values()];
+    }
+    const repointed = repointSnapshotWhereUnmoved(snap, remap, bodies, vertices, skip);
     return repointed.touched ? createAnchorSnapshot(repointed.features, repointed.store) : null;
   };
   return histories.map((history) => {
@@ -214,6 +239,8 @@ export function applyMergeProposal(
   // 年から途切れずに居続ける期間の終わりを数える）。新しく作る上位領域には終わりを書かない（結果地物が終わって下位領域を
   // 全て失えば、手順 7b でその年から自動で消える）。
   const resultEnd = mergeResultEndAt(root.histories, snapshot.targetIds, anchorTime, calendar);
+  // 結果の地物が引く頂点の、結合の前の頂点の後の年の動き（手順 5 の付け替えでも使う）。
+  let resultTracks: ReadonlyMap<VertexId, VertexTrack> = new Map();
   for (const createdId of snapshot.createdIds) {
     const created = afterById.get(createdId);
     if (created === undefined) continue;
@@ -227,10 +254,28 @@ export function applyMergeProposal(
     // union-boundary / aggregate-child vertices it genuinely cites (単一真実源 剪定).
     const vertexStore = pruneVertexStore(createVertexStore(mergeVertices), [created]);
     const anchor = anchorFor([created], vertexStore, createdId, anchorTime);
-    const newHistory: FeatureHistory = {
-      featureId: createdId,
-      series: singleAnchorSeries(anchor, anchorTime, createdId === snapshot.resultFeatureId ? resultEnd : null),
-    };
+    const single = singleAnchorSeries(anchor, anchorTime, createdId === snapshot.resultFeatureId ? resultEnd : null);
+    // **結果の地物は、結合の主体や隣と共有していた角の後の年の動きに付いて行く**（先読み審査 範囲2・
+    // 止める指摘。追加・分割の新しい地物の後追い `vertex-track-follow.ts` と同じ 1 本）。後の年に境の角を
+    // 動かしてあると、それより前の年の結合の結果がその動きを引き継がず、使い回した id では後の年に
+    // 同じ id の体が食い違って確定を断り、新しい id では隣との共有が後の年で切れていた。動きの列は
+    // 確定の前の記録から採る（主体の後の年の錨は手順 1 で切ってあるが、動きそのものは結果が継ぐ）。
+    let series = single;
+    if (createdId === snapshot.resultFeatureId && created.kind === FEATURE_KIND.Leaf) {
+      const followed = followMergedVertices(
+        single,
+        createdId,
+        citedBodiesOf(anchor),
+        snapshot.vertexRemap,
+        root.histories,
+        root.snapMarks ?? [],
+        anchorTime,
+        calendar,
+      );
+      series = followed.series;
+      resultTracks = followed.tracks;
+    }
+    const newHistory: FeatureHistory = { featureId: createdId, series };
     const existing = histories.findIndex((h) => h.featureId === createdId);
     histories =
       existing >= 0
@@ -262,6 +307,7 @@ export function applyMergeProposal(
     mergeVertices,
     anchorTime,
     calendar,
+    resultTracks,
   );
 
   // 6. 結果の地物・新しい上位領域・後の年の錨の年から再び現れる結合の主体・消える地物を指して残る記録は、指す上位領域が
@@ -272,7 +318,8 @@ export function applyMergeProposal(
   // 確定の年の前後を問わず外す。
 
   // 7. **子の並びを、年ごとの実際の所属に揃える**（B160・B244 と同じ形）。
-  // - 結果地物と新しく作る上位領域、結果地物の上位領域は、全部の年で揃える。結果地物は主体のうち最も遅い終わりまで
+  // - 結果地物と新しく作る上位領域、結果地物の上位領域は、確定の年以後、全部の子を揃える。確定の年より前の
+  //   一覧は書かれたまま残す（B359）。結果地物は主体のうち最も遅い終わりまで
   //   続く新しい系列なので、下位領域がそれより前に終わる・所属が変わる年からその下位領域を外す（B244）。
   // - 手順 0 で居ない区間を切った上位領域の、切った区間にその上位領域だったものは、**切った下位領域の出入りだけ**
   //   を揃える（居ない年の分を外し、戻る年の分を載せる）。切った上位領域自身の子の並びも、切った下位領域の分だけ。
@@ -334,7 +381,7 @@ export function applyMergeProposal(
       if (!partial.get(laterParentId)?.has(targetId)) syncChild(laterParentId, targetId, planned);
     }
   }
-  histories = syncChildIdsPartly(histories, resynced, partial, calendar);
+  histories = syncChildIdsPartly(histories, resynced, partial, calendar, { notBefore: anchorTime });
   // 7b. **下位領域が 1 つも居なくなった年から、結果地物（と新しく作った上位領域）は自動で消える**（B244。所属変更で
   // 新しく作った上位領域と同じ `endEmptiedTails`。結果地物の上位領域も、それで空になればその年から消える）。
   // 後の年に消える地物の下へ加わる下位領域も結果地物の下へ移る（手順 0c）ので、途中の年だけ下位領域が 1 つも居ない
@@ -375,17 +422,37 @@ export function applyMergeProposal(
   // 後に始まる錨のうち下位領域を持つ末端の錨を作り替える。消える地物の直轄領は手順 2c で無くしてあるので、直轄領は結果地物の
   // 形から新しく作る（名前・色は結果地物から）。作り替えられなければ、置き場と同じく、その年と名前を入れた文で断る。
   // 置き場の作り替え（手順 7c）は置き場の下位領域の形を読むので、それより前に行う。
+  // B301: 作り替え（手順 7b'・7c）が面積の検算で止まった時点で、置き場が結果地物の下にも入っていれば、
+  // 形の検算だけでなく所属の輪が確実にある。輪の案内へ言い換える。別の時点の輪や、辺の途中に頂点が
+  // あるなど原因の分かる形の断りは、もとの案内を保つ。
+  const refuseCycleInsteadOfShape = (error: unknown, failedId: FeatureId): never => {
+    if (
+      gainingId !== undefined &&
+      error instanceof AffiliationDirectDomainError &&
+      error.featureId === failedId && error.stage === 'area-mismatch' && error.midEdge === undefined &&
+      compareTime(error.at, anchorTime, calendar) >= 0 &&
+      firstTimeUnder(histories, gainingId, topCreatedId, error.at, null, calendar, []) !== null
+    ) {
+      const cycleAt = firstTimeUnder(histories, gainingId, topCreatedId, anchorTime, null, calendar);
+      refuseMergeParentCycle(histories, gainingId, afterById.get(gainingId), cycleAt ?? error.at, calendar);
+    }
+    throw error;
+  };
   const resultAfter = afterById.get(snapshot.resultFeatureId);
   if (resultAfter?.kind === FEATURE_KIND.Leaf && later.adoptions.some((a) => a.childIds.length > 0)) {
-    histories = materializeDestinationDirectDomain(
-      root,
-      histories,
-      snapshot.resultFeatureId,
-      new Set<FeatureId>(snapshot.targetIds),
-      anchorTime,
-      calendar,
-      { promoted: false, avoidIds: collectRawIds(root), operation: MSG_MERGE_OPERATION_NAME },
-    );
+    try {
+      histories = materializeDestinationDirectDomain(
+        root,
+        histories,
+        snapshot.resultFeatureId,
+        new Set<FeatureId>(snapshot.targetIds),
+        anchorTime,
+        calendar,
+        { promoted: false, avoidIds: collectRawIds(root), operation: MSG_MERGE_OPERATION_NAME },
+      );
+    } catch (error) {
+      refuseCycleInsteadOfShape(error, snapshot.resultFeatureId);
+    }
   }
 
   // 7c. **結果地物の置き場が形を持つ末端なら、所属変更と同じく集約地物 ＋ 直轄領に作り替える**（所属変更の確定と同じ 1 本
@@ -425,18 +492,7 @@ export function applyMergeProposal(
         },
       );
     } catch (error) {
-      // B301: 失敗した時点で同じ置き場が結果地物の下にも入っていれば、形の検算だけでなく所属の輪が確実にある。
-      // 別の時点の輪や、辺の途中に頂点があるなど原因の分かる形の断りは、もとの案内を保つ。
-      if (
-        error instanceof AffiliationDirectDomainError &&
-        error.featureId === gainingId && error.stage === 'area-mismatch' && error.midEdge === undefined &&
-        compareTime(error.at, anchorTime, calendar) >= 0 &&
-        firstTimeUnder(histories, gainingId, topCreatedId, error.at, null, calendar, []) !== null
-      ) {
-        const cycleAt = firstTimeUnder(histories, gainingId, topCreatedId, anchorTime, null, calendar);
-        refuseMergeParentCycle(gainingId, afterById.get(gainingId), cycleAt ?? error.at);
-      }
-      throw error;
+      refuseCycleInsteadOfShape(error, gainingId);
     }
   }
 
@@ -450,19 +506,91 @@ export function applyMergeProposal(
   if (gainingId !== undefined) {
     const cycleAt = firstTimeUnder(histories, gainingId, topCreatedId, anchorTime, null, calendar);
     if (cycleAt !== null) {
-      refuseMergeParentCycle(gainingId, afterById.get(gainingId), cycleAt);
+      refuseMergeParentCycle(histories, gainingId, afterById.get(gainingId), cycleAt, calendar);
     }
   }
 
+  // 9. **結果地物の下へ移った直轄領の名前・色を、結果地物に揃える**（B303 の残り）。合体した年に消える地物の
+  // 直轄領だったものは印を持ったまま結果地物の下へ移る（手順 0c・2）が、名前・色は元の上位領域のまま残り、
+  // 後の編集で揃える 1 本が通ったときに編集の効く年より前まで黙って揃っていた。直轄領を作る確定・右の欄の
+  // 保存・存続期間の編集と同じ 1 本を、全部の付け替えと作り替えの後に当てる。編集の前の記録を渡すので、
+  // 自動の塗り分けの色も元の上位領域の色のまま残らず結果地物の色に揃う。合体した年より前と、消える地物が
+  // 戻る年の記録は元の上位領域を指したままなので触らない。利用者が付けた名前・直した色の印のある側は守る。
+  histories = syncDirectDomainLooks(histories, [snapshot.resultFeatureId], root.histories, calendar);
+
+  // 結合で後の年の下位領域も失い、以前から下位領域の居なかった錨だけが残る上位領域を片付ける（B381）。
+  histories = dropMergeVacatedShells(root.histories, histories, emptiedParents, calendar);
   // 空になってどの年からも消えた上位領域・結んで消えた地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
   return withHistories(root, scrubReferencesToVanished(root.histories, histories));
 }
 
-/** どの段で所属の輪を見つけても、同じ置き場の名前と最初の時刻を案内する。 */
-function refuseMergeParentCycle(destinationId: FeatureId, parent: Feature | undefined, cycleAt: TimePoint): never {
+/**
+ * 結合で居る期間を失った上位領域に、もとから子の居ない中間・前後の錨だけが残る形（B381）。
+ * 計画に載り、以前は存在し、今はどの年にも存在せず、空の自分の記録だけが残った系列に限る。
+ * 重複した持ち主・別の系列に載る記録は修復の仕事なので触らない。直轄領の記録がなお指す国も
+ * 残す。国の記録を消して参照と印を外すと、存在しなかった直轄領がふつうの面として現れるため。
+ */
+function dropMergeVacatedShells(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  plans: readonly EmptiedParentPlan[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const emptied = new Set(plans.filter((plan) => plan.lost.length > 0).map((plan) => plan.featureId));
+  if (emptied.size === 0) return after;
+  const candidates = new Set(
+    after.filter((history) =>
+      emptied.has(history.featureId) &&
+      history.series.entries.length > 0 &&
+      history.series.entries.every(({ anchor }) => {
+        const [self] = anchor.snapshot.features;
+        return anchor.snapshot.features.length === 1 && anchor.snapshot.vertices.byId.size === 0 &&
+          self?.id === history.featureId && self.kind === FEATURE_KIND.Aggregate && self.childIds.length === 0;
+      }),
+    ).map((history) => history.featureId),
+  );
+  if (candidates.size === 0) return after;
+  for (const histories of [before, after]) {
+    const seen = new Set<FeatureId>();
+    for (const history of histories) {
+      if (candidates.has(history.featureId)) {
+        if (seen.has(history.featureId)) candidates.delete(history.featureId);
+        seen.add(history.featureId);
+      }
+      for (const entry of history.series.entries) {
+        for (const feature of entry.anchor.snapshot.features) {
+          if (feature.id !== history.featureId) candidates.delete(feature.id);
+          if (histories === after && isDirectDomainLeaf(feature) && feature.parentId !== undefined) {
+            candidates.delete(feature.parentId);
+          }
+        }
+      }
+      if (candidates.size === 0) return after;
+    }
+  }
+  const removed = new Set(existenceDiff(
+    existenceIndexOf(before, calendar),
+    existenceIndexOf(after, calendar),
+    candidates,
+  ).filter((change) => change.whole).map((change) => change.featureId));
+  return removed.size === 0 ? after : after.filter((history) => !removed.has(history.featureId));
+}
+
+/** どの段で所属の輪を見つけても、同じ置き場の名前と最初の時刻を案内する。確定の年に居る
+ * 地物はその年の呼び方（名前が無ければ id）だけで呼び、輪になる年の名前へ進まない。
+ * 確定の年に居なければ記録から引いて所有者が付けた名前を出す（B432・仮決定 74）。 */
+function refuseMergeParentCycle(
+  histories: readonly FeatureHistory[],
+  destinationId: FeatureId,
+  parent: Feature | undefined,
+  cycleAt: TimePoint,
+  calendar: Calendar,
+): never {
   throw new MergeParentCycleError(
     destinationId,
-    parent === undefined ? idToString(destinationId) : featureDisplayName(parent),
+    parent !== undefined
+      ? featureDisplayName(parent)
+      : (featureDisplayNameIn(histories, destinationId, cycleAt, calendar) ?? idToString(destinationId)),
     cycleAt,
   );
 }

@@ -30,7 +30,8 @@ import {
   preSaveBlockMessage,
   preSaveConfirmLines,
 } from '../../domain/persistence/pre-save';
-import { resolveAt } from '../../domain/anchor-series';
+import { featureDisplayNameIn, featureRecordAtIn } from '../../domain/editing/containing-history';
+import { featureDisplayName } from '../../domain/feature';
 import type { TimePoint } from '../../domain/time/time-point';
 import { formatTimePoint } from '../timeline/time-display';
 import type {
@@ -101,6 +102,7 @@ import { buildRepairNamer, type RepairNamer } from './repair-names';
 import { readProjectDrawing } from '../shell/project-drawing';
 import type { AddDraftStore } from '../add/add-draft-store';
 import type { PropertyDraftStatusStore } from '../property/draft-status';
+import type { LedgerDraftStatusStore } from '../discovery/ledger-draft-status';
 import type { ReplacementPrompt, UnsavedChoice } from './unsaved-guard';
 
 /** Supply the camera clamp range to U17 (the renderer host). */
@@ -156,6 +158,10 @@ export interface FileOpsControllerProps {
   /** Read-only identity of an active property draft for document replacement (not quit). */
   readonly addDraftStore?: Pick<AddDraftStore, 'readReplacementFields'>;
   readonly propertyDraftStatus?: Pick<PropertyDraftStatusStore, 'readReplacementDraft'>;
+  /** 一覧のその場編集の打ちかけ（所有者の決まり 2026-12-20）。確認の間は焦点外れの破棄も止める。 */
+  readonly ledgerDraftStatus?: Pick<
+    LedgerDraftStatusStore, 'readReplacementDraft' | 'hold' | 'discardForReplacement'
+  >;
   /** The U20 command registry the ファイル menu / shortcuts dispatch through. */
   readonly registry: CommandRegistry;
   /** U15 typed IPC. Defaults to `window.timeMapApi` (the only file-I/O path). */
@@ -284,32 +290,21 @@ interface PendingRepair {
 
 /** Read the live U15 API, defaulting to the contextBridge-exposed global. */
 /**
- * 保存前の検査の文言に使う名前を、企画の錨から引く（最初に見つかった名前）。
+ * 保存前の検査の文言に使う名前。記録から引く決まりの 1 本（`featureDisplayNameIn`）を通す。
+ * その年に居て名前が無ければ id で呼び（仮決定 74）、その年に居なければ記録から引く。
  * 名前が引けないときは `undefined` を返し、文言側が id へ落とす。
  */
-function nameOfFeatureIn(
+export function nameOfFeatureIn(
   project: DomainProject,
   id: FeatureId,
-  at?: TimePoint,
-  calendar?: Calendar,
+  at: TimePoint | undefined,
+  calendar: Calendar,
 ): string | undefined {
-  // その年の名前を先に引く（年で名前が変わる地物は、食い違っている年の名前で言う）。
-  if (at !== undefined && calendar !== undefined) {
-    for (const history of project.histories) {
-      const r = resolveAt(history.series, at, calendar);
-      if (r.kind !== 'present') continue;
-      const f = r.entry.anchor.snapshot.features.find((x) => x.id === id);
-      if (f !== undefined) return f.attributes.name;
-    }
+  if (at !== undefined) {
+    const present = featureRecordAtIn(project.histories, id, at, calendar);
+    if (present !== undefined) return featureDisplayName(present);
   }
-  for (const history of project.histories) {
-    for (const entry of history.series.entries) {
-      for (const f of entry.anchor.snapshot.features) {
-        if (f.id === id) return f.attributes.name;
-      }
-    }
-  }
-  return undefined;
+  return featureDisplayNameIn(project.histories, id, at, calendar);
 }
 
 function liveApi(injected?: TimeMapApi): TimeMapApi | null {
@@ -360,7 +355,7 @@ function sameWrittenSnapshot(a: WrittenSnapshot, b: WrittenSnapshot): boolean {
 
 export function FileOpsController(props: FileOpsControllerProps): JSX.Element | null {
   const { store, registry, calendar, supplyZoomRange, registerWindowClose, registerDropTarget,
-    addDraftStore, propertyDraftStatus } = props;
+    addDraftStore, propertyDraftStatus, ledgerDraftStatus } = props;
   const api = useMemo(() => liveApi(props.api), [props.api]);
 
   // The file-operation SAVE CONTEXT (spec §D): one value swapped wholesale on new
@@ -872,7 +867,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         const domain = store.getState().domain;
         const problems = checkBeforeSave(domain, calendar);
         if (problems.length === 0) return { kind: 'proceed' };
-        const blocked = preSaveBlockMessage(problems, (id) => nameOfFeatureIn(domain, id));
+        const blocked = preSaveBlockMessage(problems, (id) => nameOfFeatureIn(domain, id, undefined, calendar));
         if (blocked !== null) return { kind: 'block', message: blocked };
         if (origin === 'auto' || !problems.some((p) => !isBlockingPreSaveProblem(p))) {
           return { kind: 'proceed' };
@@ -965,10 +960,16 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       isDirty: () => store.getState().projectDirty,
       promptUnsaved: (replacement) =>
         new Promise<UnsavedChoice>((resolve) => {
+          // 板が焦点を取る前に止める。止めないと、一覧の入力欄の焦点外れが
+          // 打ちかけを捨て、［キャンセル］でも戻らない（所有者の決まり 2026-12-20）。
+          const releaseLedgerDraft = replacement?.ledger
+            ? ledgerDraftStatus?.hold()
+            : undefined;
           setPendingUnsaved({
             ...(replacement === undefined ? {} : { replacement }),
             resolve: (choice) => {
               setPendingUnsaved(null);
+              releaseLedgerDraft?.();
               resolve(choice);
             },
           });
@@ -1036,6 +1037,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         });
         // 文書が差し替わった（B197）。前の文書のために頼まれていた保存は、もう書かない。
         documentGenRef.current += 1;
+        // 一覧の打ちかけは、差し替えが確定したここで理由文なしに消す。
+        ledgerDraftStatus?.discardForReplacement();
         // 開き直したら「このセッションではまだ保存していない」へ戻す（状態行は「未保存」）。
         savedAtMsRef.current = null;
         autoSaveFailureRef.current = null;
@@ -1175,13 +1178,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           drawing: readProjectDrawing(store),
           drawingFields: addDraftStore?.readReplacementFields() ?? null,
           propertyDraft: propertyDraftStatus?.readReplacementDraft() ?? null,
+          ledgerDraft: ledgerDraftStatus?.readReplacementDraft() ?? null,
           nonce: state.projectLoadNonce,
           matchesCurrentContents: () =>
             sameWrittenSnapshot(snapshot, currentSnapshot(store.getState(), loadedAssetsRef.current)),
         };
       },
     }),
-    [host, addDraftStore, propertyDraftStatus, store],
+    [host, addDraftStore, propertyDraftStatus, ledgerDraftStatus, store],
   );
 
   // --- 上書き保存の前に行き先を見せる（設計書 §H.6 / 実装計画 増分 1 の中身 3）------
@@ -1387,6 +1391,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       );
       // 文書が差し替わった（B197。reflectProject と同じ）。
       documentGenRef.current += 1;
+      // 一覧の打ちかけは、差し替えが確定したここで理由文なしに消す。
+      ledgerDraftStatus?.discardForReplacement();
       savedAtMsRef.current = null;
       autoSaveFailureRef.current = null;
       lastWrittenRef.current = null;
@@ -1653,9 +1659,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     return typeof cleanup === 'function' ? cleanup : undefined;
   }, [registerDropTarget, onDragOver, onDrop]);
 
-  // --- E2E 専用の投入口 window.__E2E_HARNESS__.loadProject(path) -------------
+  // --- E2E 専用の投入口 window.__E2E__.loadProject(path) -------------
   // Playwright がネイティブダイアログ無しで実データ（.gimoza）を読み込むための口
-  // （docs/ui-redesign 報告 10 推奨 D / 報告 11 §7-8）。preload が E2E ブリッジを公開している
+  // preload が E2E ブリッジを公開している
   // （= main が E2E_TEST=1 で旗を積んだ）ときだけ登録され、本番ビルドでは何も生えない
   // （src/shell/ipc/e2e-harness.ts / src/ui/e2e/harness.ts）。
   // 経路は D&D と同一: `dropLoadCommand` を同じ相互排他ラッチの中で走らせるので、未保存
@@ -1717,7 +1723,18 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           外を押しても何も起きない = 聞かれていることに答えるまで先へ進めない。
           道具の帯やメニューを押してドメインを動かせてしまう抜け道もここで塞がる。 */}
       {modalOpen && (
-        <div className="file-ops-backdrop" data-testid="file-ops-backdrop" aria-hidden="true" />
+        <div
+          className="file-ops-backdrop"
+          data-testid="file-ops-backdrop"
+          aria-hidden="true"
+          // 終了・入れ替えの確認と、続く上書き・保存前の確認（板は 1200）が出て
+          // いる間は、背後を覆う層も重なりの画面（1000）より上に敷く（1150）。
+          // そうしないと確認の板の外で重なりの画面を操作できてしまう。修復・
+          // 以前の保存の一覧だけのときは従来どおり CSS の 900（板は 1000）。
+          {...(pendingUnsaved !== null || pendingOverwrite !== null || pendingPreSave !== null
+            ? { style: { zIndex: 1150 } }
+            : {})}
+        />
       )}
       {pendingUnsaved !== null && (
         <UnsavedWarningDialog

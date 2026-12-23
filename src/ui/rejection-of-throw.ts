@@ -1,0 +1,87 @@
+// 確定の口が投げた例外を、画面に出せる断りに変える1本（B295）。
+// 確定の束ね（consistency-binding）と全部の年の削除の命令構築（delete-feature-command）が
+// 同じ文を使う。削除側が束ね全体を読み込まないよう、ここへ分けた。
+
+import {
+  PROCESS_STATUS,
+  REJECTION_KIND,
+  MSG_INTERNAL_ERROR,
+  type RejectedResult,
+} from '../domain/consistency/index';
+import { AffiliationDirectDomainError } from '../domain/affiliation/direct-domain-refusal';
+import { AffiliationParentCycleError } from '../domain/affiliation/parent-cycle-refusal';
+import {
+  msgAffiliationCommitYearDirectDomain,
+  msgAffiliationLaterDirectDomain,
+  msgAffiliationMidEdgeVertex,
+  msgAffiliationParentCycle,
+  msgNewFeatureStaysDirectDomain,
+} from '../domain/affiliation/messages';
+import { msgMergeParentCycle } from '../domain/merge/messages';
+import { MergeParentCycleError } from '../domain/merge/parent-cycle-refusal';
+import { formatTimePoint } from './timeline/time-display';
+import { JunctionVertexDeleteError } from '../domain/editing/junction-delete-refusal';
+import { APP_STRINGS } from './shell/strings';
+
+/**
+ * 確定の口が投げた例外を断りに変える（{@link runGuarded} と {@link runResolutionsGuarded} の 2 か所が
+ * 同じ 1 本を使う。片方だけ直すと、競合を解決したあとの確定だけ別の文になる）。
+ *
+ * 所属変更が後の年の形から直轄領を作れないとき・結合の結果地物の置き場から直轄領を作れないとき
+ * （`AffiliationDirectDomainError`）と、結合の結果地物を置く
+ * 上位領域が後の年に結果地物の下へ入って所属が輪になるとき（`MergeParentCycleError`。B217）・所属変更の行き先が
+ * 後の年に移す地物の下へ入るとき（`AffiliationParentCycleError`）は、利用者が
+ * 直せる入力の問題なので、年と地物の名前を入れた文で「制約に反する」断りにする。直轄領を作れない原因が、
+ * 面情報の頂点が別の面情報の辺の途中に乗っている形（B198）なら、その 2 つの名前と直し方を言う。作れなかった年が
+ * 確定の年（画面に出ている年）なら、どちらの文も年を言わず「○年へ行って」とも言わない（B198 の (2)。確定の年かは
+ * 投げる側が持たせる `atCommitYear`）。ほかは想定外なので、今までどおり「内部エラー」の断り（開発者へ報告の案内）にする。
+ */
+export function rejectionOfThrow(error: unknown): RejectedResult {
+  if (error instanceof JunctionVertexDeleteError) {
+    return {
+      status: PROCESS_STATUS.Rejected,
+      kind: REJECTION_KIND.ConstraintViolation,
+      message: APP_STRINGS.vertexDeleteRefusedJunction(formatTimePoint(error.at)),
+      detail: error.message,
+    };
+  }
+  if (error instanceof AffiliationDirectDomainError) {
+    const year = error.atCommitYear ? undefined : formatTimePoint(error.at);
+    return {
+      status: PROCESS_STATUS.Rejected,
+      kind: REJECTION_KIND.ConstraintViolation,
+      message:
+        error.midEdge !== undefined
+          ? msgAffiliationMidEdgeVertex(error.midEdge.vertexOwnerName, error.midEdge.edgeOwnerName, year, error.operation)
+          : year === undefined
+            ? msgAffiliationCommitYearDirectDomain(error.featureName, error.operation)
+            : error.newFeatureStays
+              ? msgNewFeatureStaysDirectDomain(year, error.featureName, error.operation)
+              : msgAffiliationLaterDirectDomain(year, error.featureName, error.operation),
+      detail: error.message,
+    };
+  }
+  if (error instanceof AffiliationParentCycleError) {
+    return {
+      status: PROCESS_STATUS.Rejected,
+      kind: REJECTION_KIND.ConstraintViolation,
+      message: msgAffiliationParentCycle(formatTimePoint(error.at), error.targetName, error.destinationName),
+      detail: error.message,
+    };
+  }
+  if (error instanceof MergeParentCycleError) {
+    return {
+      status: PROCESS_STATUS.Rejected,
+      kind: REJECTION_KIND.ConstraintViolation,
+      message: msgMergeParentCycle(formatTimePoint(error.at), error.parentName),
+      detail: error.message,
+    };
+  }
+  return {
+    status: PROCESS_STATUS.Rejected,
+    kind: REJECTION_KIND.Internal,
+    message: MSG_INTERNAL_ERROR,
+    detail: error instanceof Error ? error.message : String(error),
+  };
+}
+

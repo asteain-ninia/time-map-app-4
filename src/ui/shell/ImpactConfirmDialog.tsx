@@ -14,7 +14,7 @@
 //   地物を全部の年から消す／錨を消す／輪郭（穴・飛び地）を消す／複数の頂点を消す。
 // とくに「最後の外周を消すと面ごと消える」は、この器の一覧に **事前の文**として出す。
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useModalKeydown, useModalRegistration } from '../a11y/index';
 
@@ -23,6 +23,27 @@ export interface ImpactGroup {
   readonly testId: string;
   readonly heading: string;
   readonly lines: readonly string[];
+}
+
+/** 板の中で 1 つ選ばせる選択肢（ラジオ群）。選んだ値は確定のときに渡る。 */
+export interface ImpactChoice {
+  readonly heading: string;
+  readonly options: readonly {
+    readonly value: string;
+    readonly label: string;
+    /**
+     * この選択肢を選んだときの影響の一覧。あれば板の `groups` の代わりに出す
+     * （選択で影響が変わる形。終わりを外す確認の所属の選択など）。
+     */
+    readonly groups?: readonly ImpactGroup[];
+    /**
+     * この選択肢を選んだときだけ実行できない理由。板の `blockedReason` より優先する
+     * （`null` は「この選択肢では実行できる」）。
+     */
+    readonly blockedReason?: string | null;
+  }[];
+  /** 最初に選ばれている値。無ければ先頭の選択肢。 */
+  readonly defaultValue?: string;
 }
 
 export interface ImpactConfirmDialogProps {
@@ -43,7 +64,10 @@ export interface ImpactConfirmDialogProps {
   readonly cancelLabel: string;
   /** 脇に出す注記（「※ Ctrl+Z で戻せます」）。 */
   readonly note?: string | null;
-  readonly onConfirm: () => void;
+  /** 任意の選択肢（ラジオ群）。無ければ確定／取消の 2 択だけ。 */
+  readonly choices?: ImpactChoice;
+  /** 確定。選択肢があれば選んだ値を渡す（要らない呼び手は引数を無視できる）。 */
+  readonly onConfirm: (choice?: string) => void;
   readonly onCancel: () => void;
   /**
    * 「板が出ている」と名乗る口（司令塔の決定 (13)）。宿主はこれを
@@ -61,10 +85,14 @@ export function ImpactConfirmDialog(props: ImpactConfirmDialogProps): JSX.Elemen
     confirmLabel,
     cancelLabel,
     note = null,
+    choices,
     onConfirm,
     onCancel,
     onModalChange,
   } = props;
+  const [choice, setChoice] = useState<string | undefined>(
+    choices?.defaultValue ?? choices?.options[0]?.value,
+  );
   const dialogRef = useRef<HTMLDivElement | null>(null);
   // 出ている間は自分で名乗る（決定 (13)。名乗り忘れを構造的に無くす）。
   useModalRegistration(onModalChange, true);
@@ -77,7 +105,14 @@ export function ImpactConfirmDialog(props: ImpactConfirmDialogProps): JSX.Elemen
     dialogRef.current?.focus();
   }, []);
 
-  const shown = groups.filter((g) => g.lines.length > 0);
+  // 選んでいる選択肢が自分の一覧・実行できない理由を持てば、そちらを出す。
+  const selectedOption = choices?.options.find((option) => option.value === choice);
+  const shownGroups = selectedOption?.groups ?? groups;
+  const shownBlockedReason =
+    selectedOption !== undefined && 'blockedReason' in selectedOption
+      ? (selectedOption.blockedReason ?? null)
+      : blockedReason;
+  const shown = shownGroups.filter((g) => g.lines.length > 0);
 
   return (
     <div className="impact-confirm-root" data-testid={`${testIdPrefix}-root`}>
@@ -118,13 +153,35 @@ export function ImpactConfirmDialog(props: ImpactConfirmDialogProps): JSX.Elemen
           </section>
         ))}
 
-        {blockedReason !== null && (
+        {choices !== undefined && choices.options.length > 0 && (
+          <section
+            className="impact-confirm-dialog__group"
+            data-testid={`${testIdPrefix}-choices`}
+          >
+            <h4 className="impact-confirm-dialog__heading">{choices.heading}</h4>
+            {choices.options.map((option) => (
+              <label key={option.value} className="impact-confirm-dialog__choice">
+                <input
+                  type="radio"
+                  name={`${testIdPrefix}-choice`}
+                  value={option.value}
+                  data-testid={`${testIdPrefix}-choice-${option.value}`}
+                  checked={choice === option.value}
+                  onChange={() => setChoice(option.value)}
+                />
+                {option.label}
+              </label>
+            ))}
+          </section>
+        )}
+
+        {shownBlockedReason !== null && (
           <p
             className="impact-confirm-dialog__blocked"
             role="alert"
             data-testid={`${testIdPrefix}-blocked`}
           >
-            {blockedReason}
+            {shownBlockedReason}
           </p>
         )}
 
@@ -141,8 +198,8 @@ export function ImpactConfirmDialog(props: ImpactConfirmDialogProps): JSX.Elemen
             type="button"
             className="impact-confirm-dialog__confirm"
             data-testid={`${testIdPrefix}-confirm`}
-            disabled={blockedReason !== null}
-            onClick={() => onConfirm()}
+            disabled={shownBlockedReason !== null}
+            onClick={() => onConfirm(choice)}
           >
             {confirmLabel}
           </button>

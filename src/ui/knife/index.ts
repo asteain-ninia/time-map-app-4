@@ -13,9 +13,6 @@ export {
   type UseKnifeToolState,
   type UseKnifeToolActions,
   type UseKnifeToolOptions,
-  type ResolveFeature,
-  type ResolveVertexStore,
-  type ResolveAnchorTime,
   type StartSplitProcess,
   useKnifeTool,
 } from './useKnifeTool';
@@ -28,7 +25,4 @@ export {
   KnifeToolController,
   type KnifeToolControllerProps,
   type KnifeDrawSink,
-  type ScreenToWorld,
-  type FeatureAtPoint,
-  type ResolveLeafShape,
 } from './KnifeToolController';

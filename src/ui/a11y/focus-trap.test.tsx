@@ -6,7 +6,7 @@ import { useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-import { useModalKeydown } from './focus-trap';
+import { useKeepFocusInModal, useModalKeydown } from './focus-trap';
 
 afterEach(() => cleanup());
 
@@ -93,5 +93,75 @@ describe('useModalKeydown (shared modal a11y)', () => {
     expect(document.activeElement).toBe(dialog);
     fireEvent.keyDown(dialog, { key: 'Tab' });
     expect(document.activeElement).toBe(screen.getByTestId('first'));
+  });
+});
+
+/** 重なりの画面のように、焦点を自分の板へ引き戻す側。 */
+function KeepFocusHarness(props: { readonly tick: number }): JSX.Element {
+  const ref = useRef<HTMLDivElement | null>(null);
+  useKeepFocusInModal(ref);
+  return (
+    <div data-testid="lower-dialog" role="dialog" aria-modal="true" tabIndex={-1} ref={ref}>
+      <span>{props.tick}</span>
+      <button type="button" data-testid="lower-button">
+        lower
+      </button>
+    </div>
+  );
+}
+
+describe('useKeepFocusInModal（焦点の引き戻し）', () => {
+  it('焦点がどこにも無いときは自分の板へ戻す', () => {
+    render(<KeepFocusHarness tick={0} />);
+    expect(document.activeElement).toBe(screen.getByTestId('lower-dialog'));
+  });
+
+  // 終了・入れ替えの確認が重なりの画面の上に出ている間、描き直しのたびに
+  // 重なりの画面が焦点を引き戻すと、確認のボタンへ鍵盤で届かなくなる。
+  it('上に出ている別の確認に焦点がある間は引き戻さない', () => {
+    const { rerender } = render(
+      <>
+        <KeepFocusHarness tick={0} />
+        <div data-testid="upper-dialog" role="dialog" aria-modal="true" tabIndex={-1}>
+          <button type="button" data-testid="upper-button">
+            upper
+          </button>
+        </div>
+      </>,
+    );
+    const upper = screen.getByTestId('upper-button');
+    upper.focus();
+    rerender(
+      <>
+        <KeepFocusHarness tick={1} />
+        <div data-testid="upper-dialog" role="dialog" aria-modal="true" tabIndex={-1}>
+          <button type="button" data-testid="upper-button">
+            upper
+          </button>
+        </div>
+      </>,
+    );
+    expect(document.activeElement).toBe(upper);
+  });
+
+  it('確認ではない背後の部品へ焦点が移っていたら自分の板へ戻す', () => {
+    const { rerender } = render(
+      <>
+        <KeepFocusHarness tick={0} />
+        <button type="button" data-testid="behind-button">
+          behind
+        </button>
+      </>,
+    );
+    screen.getByTestId('behind-button').focus();
+    rerender(
+      <>
+        <KeepFocusHarness tick={1} />
+        <button type="button" data-testid="behind-button">
+          behind
+        </button>
+      </>,
+    );
+    expect(document.activeElement).toBe(screen.getByTestId('lower-dialog'));
   });
 });

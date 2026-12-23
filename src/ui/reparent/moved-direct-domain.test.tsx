@@ -16,6 +16,7 @@ import { createBasicAttributes, createColorInfo, withName } from '../../domain/a
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createLeafFeature, isDirectDomainLeaf, withAttributes, type Feature } from '../../domain/feature';
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
@@ -108,11 +109,13 @@ function editLastAnchor(
 
 const issues = (root: DomainProject): string[] => checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
 
-/** A の直轄領（「A 直轄領」の id）の、その年の姿。 */
+/** A の直轄領（「A 直轄領」の id）の、その年の姿（上位領域は実効の所属で読む。B191）。 */
 function aDomainAt(root: DomainProject, id: FeatureId, year: number): string {
-  const f = featuresAt(root, Y(year)).find((x) => x.id === id);
+  const slice = featuresAt(root, Y(year));
+  const f = slice.find((x) => x.id === id);
   if (f === undefined) return '居ない';
-  return `${f.attributes.name}/${isDirectDomainLeaf(f) ? '直轄領' : '末端'}/${f.parentId === undefined ? '最上位' : String(f.parentId)}`;
+  const parentId = effectiveParentId(f, new Set(slice.map((x) => x.id)));
+  return `${f.attributes.name}/${isDirectDomainLeaf(f) ? '直轄領' : '末端'}/${parentId === undefined ? '最上位' : String(parentId)}`;
 }
 
 // A は 0 年から集約地物（下位領域 X と「A 直轄領」）。
@@ -159,11 +162,12 @@ describe('所属変更で元の上位領域から離れた直轄領は、ふつ�
   });
 
   it('A が終わった後の年へ直轄領だけを延ばし、その年に E の下へ移す: 印を外し、E が終わった後の年も地図に残る', () => {
-    // A と直轄領は 1000 年に終わる。直轄領の終わりだけを外すと、1000 年からは上位領域の無い、印を持ったままの記録になる。
+    // A と直轄領は 1000 年に終わる。直轄領の終わりだけを延ばすと、延ばした区間では
+    // 直轄領の印を外す（所有者の答え 2026-12-23「ア」）。
     const extended = editLastAnchor(editLastAnchor(S0, fid('A'), { op: ANCHOR_INTERVAL_OP.EndHere, at: 1000 }), A_DD, {
       op: ANCHOR_INTERVAL_OP.SetEnd,
     });
-    expect(aDomainAt(extended, A_DD, 1200)).toBe('A 直轄領/直轄領/最上位');
+    expect(aDomainAt(extended, A_DD, 1200)).toBe('A 直轄領/末端/最上位');
     const moved = move(editLastAnchor(extended, fid('E'), { op: ANCHOR_INTERVAL_OP.EndHere, at: 2000 }), [String(A_DD)], parentExisting(fid('E')), 1200);
     expect(aDomainAt(moved, A_DD, 1500)).toBe('A 直轄領/末端/E');
     // E の直轄領は、E の土地から作ったものだけ。

@@ -25,7 +25,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 test.describe('本番相当の起動では E2E 専用の口が露出しない (P-4 の門番)', () => {
-  test('window.__E2E_HARNESS__ も window.timeMapE2E も存在しない', async () => {
+  test('操作口（window.__E2E__ の操作）も window.timeMapE2E も存在しない', async () => {
     test.setTimeout(120_000);
 
     const userDataDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-prod-'));
@@ -60,14 +60,40 @@ test.describe('本番相当の起動では E2E 専用の口が露出しない (P
         timeout: 45_000,
       });
 
-      const exposed = await page.evaluate(() => ({
-        harness: typeof (globalThis as Record<string, unknown>)['__E2E_HARNESS__'],
-        bridge: typeof (globalThis as Record<string, unknown>)['timeMapE2E'],
-        // 観測フック側 (__E2E__) は E2E 用ではなく描画検証の常設フックなので、ここでは
-        // 有無を問わない（T-2: 隠し観測は仕様として残す）。投入口だけを見る。
-      }));
+      const exposed = await page.evaluate(() => {
+        // 観測と操作は同じ window.__E2E__ に同居する（B5）。観測は描画検証の
+        // 常設フックなので有無を問わず（T-2: 隠し観測は仕様として残す）、
+        // 操作の口が 1 つも生えていないことだけを見る。
+        const e2e = (globalThis as Record<string, unknown>)['__E2E__'] as
+          | Record<string, unknown>
+          | undefined;
+        // 観測の口の一覧（`src/ui/map/mount/observation.ts`）。これ以外のキーが
+        // 生えていたら、操作口の新設を見落としたか門番が壊れている。
+        const observationKeys = [
+          'getActiveFeature',
+          'getActiveTool',
+          'getMode',
+          'getPrimitiveCounts',
+          'hasLivePreview',
+          'getDrawnFeatureCount',
+          'getDrawnFeatureFills',
+          'getVertexHandlePositions',
+          'screenToWorld',
+          'getCommittedVertices',
+          'getSelectedVertexIds',
+          'getAnchorLaneStats',
+          'getAnchorMarkPositions',
+          'getRailView',
+          'getAnchorLaneLabels',
+          'getDrawnFeatureShapes',
+        ];
+        return {
+          exposedActions: Object.keys(e2e ?? {}).filter((name) => !observationKeys.includes(name)),
+          bridge: typeof (globalThis as Record<string, unknown>)['timeMapE2E'],
+        };
+      });
 
-      expect(exposed.harness).toBe('undefined');
+      expect(exposed.exposedActions).toEqual([]);
       expect(exposed.bridge).toBe('undefined');
     } finally {
       await app.close();

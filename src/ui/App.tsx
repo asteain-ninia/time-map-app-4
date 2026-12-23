@@ -17,13 +17,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import { readProjectDrawing } from './shell/project-drawing';
+import { readAddDrawingSelectionBaseline, readProjectDrawing, useProjectDrawing } from './shell/project-drawing';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
-import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, planDrawingApproval, type HeldDrawingTarget } from './shell/draft-selection';
+import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingDiscardedWhileWaiting, drawingReplacedWhileWaiting, planDrawingApproval, selectionDisplacesDrawing, type HeldDrawingTarget } from './shell/draft-selection';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
-import type { ToolId } from './state/session';
-import { TOOL_ID, isAddTool, isSelectTool } from './shell/tools';
+import { EDIT_MODE, type ToolId } from './state/session';
+import { TOOL_ID, TOOL_KEY_COMMANDS, isAddTool, isSelectTool } from './shell/tools';
 import {
   APP_STRINGS,
   DRAFT_DISCARD_STRINGS,
@@ -92,9 +92,7 @@ import {
 } from './file-ops/index';
 import type { ZoomRange } from '../render/camera';
 
-import type {
-  ScreenToWorld,
-} from './add/AddToolController';
+import type { ScreenToWorld } from './shell/tool-ports';
 import type { AddHostPorts } from './add/host-ports';
 import { AddDraftStore } from './add/add-draft-store';
 import { ADD_STRINGS } from './add/strings';
@@ -126,11 +124,6 @@ import {
 import './survey/survey.css';
 import { HelpToolsController } from './help-tools/index';
 import { buildMarkedHighlight } from '../render/reaffiliation-batch';
-import {
-  createColorInfo,
-  withFillOpacity,
-  DEFAULT_NEW_FEATURE_FILL_OPACITY,
-} from '../domain/attributes';
 import {
   ConflictResolutionModal,
   type ApplyResolutions,
@@ -201,7 +194,7 @@ import {
   suspendsContextMenu,
   type FocusOwner,
 } from './shell/focus-owner';
-import { type DraftingTool } from './shell/tool-keys';
+import { type DraftingTool, type ToolPointUndoChange } from './shell/tool-keys';
 import { ESCAPE_STEP, escapeHasWork, nextEscapeStep } from './shell/escape-ladder';
 import { SidebarFocusStore } from './shell/sidebar-focus';
 import {
@@ -227,6 +220,7 @@ import {
   type DeleteImpactView,
 } from './property/index';
 import { PropertyDraftStatusStore } from './property/draft-status';
+import { LedgerDraftStatusStore } from './discovery/ledger-draft-status';
 import {
   MapContextMenu,
   type ContextMenuOpener,
@@ -254,7 +248,7 @@ import {
   withoutVertexSet,
   type NextTargetPreference,
 } from '../domain/selection';
-import { EDIT_REFUSAL, type AggregateMovePlan, type EditRefusalKind } from '../domain/editing/index';
+import { EDIT_REFUSAL, vertexRenamesOfSnapshot, type AggregateMovePlan, type EditRefusalKind } from '../domain/editing/index';
 // 地図マウントの結線は 4 つに割ってある（描画 / 当たり判定 / 入力 / 観測）。onMapMount は
 // それらを順に呼んで繋ぐだけの骨組みで、規則そのものは各モジュールが 1 か所ずつ持つ。
 import { createMountHitTest } from './map/mount/hit-test';
@@ -267,7 +261,8 @@ import {
   createAddBootstrap,
   absentSelectionAt,
 } from './tool-bootstraps';
-import { asRingId, asVertexId } from '../domain/ids';
+import { asRingId, asVertexId, idToString } from '../domain/ids';
+import { featureDisplayName } from '../domain/feature';
 import {
   PROCESS_STATUS,
   type ProcessResult,
@@ -281,7 +276,7 @@ import {
   createVertexDeleteBinding,
   setConsistencyProcessGate,
 } from './consistency-binding';
-import { createDeleteFeatureCommandForRoot, type DeleteFeatureCommand } from './delete-feature-command';
+import { tryCreateDeleteFeatureCommandForRoot, type DeleteFeatureCommand } from './delete-feature-command';
 import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
@@ -299,10 +294,12 @@ import {
   usePropertyEditDispatch,
   type HostAnchorIntervalDispatch,
 } from './property/usePropertyEditing';
+import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
 import { useEndHere } from './property/useEndHere';
 import { useContextMenuActions } from './useContextMenuActions';
 import { useEditHistory, useUndoRedoCommands } from './state/useEditHistory';
 import { useViewCommands } from './shell/useViewCommands';
+import { setShellLocked } from './shell/useShell';
 import { useFocusCamera } from './map/useFocusCamera';
 import {
   AppConfirmDialogs,
@@ -362,6 +359,7 @@ export function App(): JSX.Element {
         // inject the domain's OWN value equality (U14 projectsEqual) rather than a bare
         // === so a true round-trip back to the saved state is recognised as clean.
         domainEquals: projectsEqual,
+        existenceForDomain: (domain) => createLiveExistenceResolver(() => domain),
         existence: createLiveExistenceResolver(() => {
           // Read the live committed root through the ref; until it is wired (it is
           // assigned synchronously on the very next line after this store is built)
@@ -472,8 +470,6 @@ export function App(): JSX.Element {
     });
     return uninstall;
   }, [logger, store]);
-
-  useAppE2eHarness(store);
 
   // Window-close interception (FR-107 終了確認ガード): the controller registers the
   // quit guard; the host stores it so the shell-side close event can await it.
@@ -720,9 +716,31 @@ export function App(): JSX.Element {
   const statusMessageStoreRef = useRef<StatusMessageStore | null>(null);
   statusMessageStoreRef.current ??= new StatusMessageStore();
   const statusMessageStore = statusMessageStoreRef.current;
+  // E2E 専用の合成データ投入口。状態行を消してから反映するため、状態行の置き場と一緒に渡す（B223）。
+  useAppE2eHarness(store, statusMessageStore);
   // 読むだけで止めた編集の打鍵の断り（B407 の残り）。元に戻す・この年に錨を作るは
   // それぞれの文を持つので、文を持たない Delete・F2・Shift+F がこの共通の文を使う。
   // 止めた打鍵は何も変えていないので、直前の結果のボタンは残す。
+  // 鍵を開けたら、読むだけの断りの文は役目を終えるので残さない（B407 の残り。
+  // 結果の行は時間で消さない決まりだが、もう当てはまらない断りは別である）。
+  // ボタン付きでも同じ（付くボタンは測量の線の［戻す］だけで、鍵を開けるとその覚えも捨てられる）。
+  // 測量の線そのものの文（「横の［戻す］で戻せます」等）は見張りが差し替えるので触らない。
+  useEffect(
+    () =>
+      store.subscribe((state, prev) => {
+        if (prev.mode !== EDIT_MODE.View || state.mode === EDIT_MODE.View) return;
+        const message = statusMessageStore.get();
+        if (message === null) return;
+        if (
+          message.text === STATUS_STRINGS.viewOnlyRefusal ||
+          message.text === STATUS_STRINGS.historyViewOnly ||
+          message.text === EDIT_PLAN_STRINGS.createAnchorHereViewOnly
+        ) {
+          statusMessageStore.clear();
+        }
+      }),
+    [store, statusMessageStore],
+  );
   const reportViewOnlyRefusal = useCallback(
     (reason: CommandRefusal): void => {
       if (reason !== COMMAND_REFUSAL.ViewOnly) return;
@@ -805,6 +823,7 @@ export function App(): JSX.Element {
       const endHereResult = endHereResultRef.current;
       if (endHereResult !== null && statusMessageStore.get() === endHereResult) {
         statusMessageStore.noticeAfter(text);
+        endHereResultRef.current = statusMessageStore.get();
       } else {
         statusMessageStore.notice(text);
       }
@@ -868,6 +887,7 @@ export function App(): JSX.Element {
           statusMessageStore.noticeAfter(DRAFT_DISCARD_STRINGS.projectSwitchedDiscarded(what));
           return;
         case DRAFT_LOSS_CAUSE.SelectionMoved:
+        case DRAFT_LOSS_CAUSE.ToolSwitched:
           selectionDiscardNoticeRef.current = what;
           statusMessageStore.notice(what);
           return;
@@ -893,7 +913,10 @@ export function App(): JSX.Element {
       }
       const text = hidden ? APP_STRINGS.toolTargetReleasedHidden : APP_STRINGS.toolTargetGoneByTime;
       const shown = result?.text;
-      if (hidden && shown !== undefined && shown === selectionDiscardNoticeRef.current) {
+      if (endHereResultRef.current !== null && result === endHereResultRef.current) {
+        statusMessageStore.noticeAfter(text);
+        endHereResultRef.current = statusMessageStore.get();
+      } else if (hidden && shown !== undefined && shown === selectionDiscardNoticeRef.current) {
         // 一覧で選んで下書きを捨てた直後なら、捨てたことが読めるように同じ文の後ろへ続ける。
         statusMessageStore.notice(`${shown}${text}`);
       } else {
@@ -928,6 +951,27 @@ export function App(): JSX.Element {
   };
   const restoreRemovedSurveyLineRef = useRef(restoreRemovedSurveyLine);
   restoreRemovedSurveyLineRef.current = restoreRemovedSurveyLine;
+
+  // B405: 道具が戻す点を持っている間、編集メニューの「元に戻す」はその点を戻す。
+  // 道具は Ctrl+Z が点へ届く局面だけ実行関数を登録する（`shell/tool-keys`）。
+  const toolPointUndoRef = useRef<{ tool: DraftingTool; undo: () => void } | null>(null);
+  const [toolPointUndoAvailable, setToolPointUndoAvailable] = useState(false);
+  const onToolPointUndoChange = useCallback<ToolPointUndoChange>((tool, undo) => {
+    if (undo !== null) {
+      toolPointUndoRef.current = { tool, undo };
+      setToolPointUndoAvailable(true);
+    } else if (toolPointUndoRef.current?.tool === tool) {
+      toolPointUndoRef.current = null;
+      setToolPointUndoAvailable(false);
+    }
+  }, []);
+  const undoToolPoint = useCallback((): boolean => {
+    const current = toolPointUndoRef.current;
+    if (current === null) return false;
+    current.undo();
+    return true;
+  }, []);
+  const hasToolPointUndo = useCallback(() => toolPointUndoRef.current !== null, []);
 
   // 編集の結果を状態行へ渡す **唯一の口**（設計書 §H.5 / D1）。これまで「直前の結果」に
   // 届いていたのは保存の成否だけで、追加・編集・削除・所属変更・結合・分割・穴あけ・
@@ -1214,9 +1258,10 @@ export function App(): JSX.Element {
       vertexCandidates: {
         store: vertexCandidateStore,
         probe: hitTest.probeVertexCandidates,
-        nameOf: (id) =>
-          featureByIdAt(store.getState().domain, store.getState().currentTime, id)?.attributes
-            .name ?? '',
+        nameOf: (id) => {
+          const feature = featureByIdAt(store.getState().domain, store.getState().currentTime, id);
+          return feature !== undefined ? featureDisplayName(feature) : idToString(id);
+        },
       },
     });
     selectVertexRef.current = hitTest.selectVertex;
@@ -1266,6 +1311,11 @@ export function App(): JSX.Element {
   const propertyDraftStatusRef = useRef<PropertyDraftStatusStore | null>(null);
   propertyDraftStatusRef.current ??= new PropertyDraftStatusStore();
   const propertyDraftStatus = propertyDraftStatusRef.current;
+  // 一覧のその場編集の打ちかけも、文書の入れ替え前の確認に入れる
+  // （所有者の決まり 2026-12-20）。一覧とファイル操作で同じ 1 つを共有する。
+  const ledgerDraftStatusRef = useRef<LedgerDraftStatusStore | null>(null);
+  ledgerDraftStatusRef.current ??= new LedgerDraftStatusStore();
+  const ledgerDraftStatus = ledgerDraftStatusRef.current;
 
   /**
    * **一覧の行の右クリック**（設計書 §I.3 の「台帳の行」。増分 5 からの送り）。
@@ -1502,12 +1552,13 @@ export function App(): JSX.Element {
     refreshUndoRedoEnabled,
     recordCommand,
     recordCommit,
-    commitProjectSettingsChange,
+    prepareProjectSettingsChange,
   } = useEditHistory({
     store,
     announceResult,
     basemapStaging,
     keepRangeClampNotice,
+    propertyDraftStatus,
   });
 
   // Keep the edit-session's commit-handler ref pointed at the current recordCommit.
@@ -1647,12 +1698,26 @@ export function App(): JSX.Element {
             anchorCount: report.anchorCount,
           }
         : null;
+    // 動いた頂点は新しい番号になる（頂点不変化）ので、選んでいる頂点も
+    // 付け替えて選択を保つ（直接の確定と同じ）。
+    const vertexRenames = vertexRenamesOfSnapshot(proposal.snapshot);
     setConflictState({
       pending,
       applyResolutions,
       pausedTool: false,
       anchorTime: proposal.anchorTime,
-      ...(fid !== undefined ? { preference: { featureId: fid } } : {}),
+      // 確定したら共有解除の吸着の抑えも付け替える（直接の確定と同じ）。
+      ...(proposal.snapshot.movedVertexRenames !== undefined
+        ? { movedVertexRenames: proposal.snapshot.movedVertexRenames }
+        : {}),
+      ...(fid !== undefined
+        ? {
+            preference: {
+              featureId: fid,
+              ...(vertexRenames !== undefined ? { vertexRenames } : {}),
+            },
+          }
+        : {}),
       resolvedNote: (after) =>
         editCommitNote(
           aggregateMove === undefined
@@ -1674,6 +1739,8 @@ export function App(): JSX.Element {
     store,
     refreshUndoRedoEnabled,
     restoreRemovedSurveyLine,
+    undoToolPoint,
+    hasToolPointUndo,
     undoFrameLabelsRef,
     keepRangeClampNotice,
     statusMessageStore,
@@ -1682,9 +1749,32 @@ export function App(): JSX.Element {
     registry,
   });
 
+  const requestShellLock = useCallback((locked: boolean): void => {
+    const owner = propertyDraftStatus.get();
+    const draft = propertyDraftStatus.readReplacementDraft();
+    const drawing = readProjectDrawing(store);
+    const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+    const onOpen = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
+    setShellLocked(store, locked, {
+      refusesClose: () => {
+        if (!propertyDraftStatus.isDiscardConfirmOpen()) return false;
+        onOpen();
+        return true;
+      },
+      onChanged,
+      isCurrent: () => propertyDraftStatus.get() === owner &&
+        propertyDraftStatus.readReplacementDraft() === draft && readProjectDrawing(store) === drawing,
+      askBeforeClose: (proceed, validate) => {
+        if (owner === null) { proceed(); return; }
+        // 打ちかけがあると報告されたのに確認できない場合も、黙って閉じない。
+        if (!propertyDraftStatus.askBeforeChange(owner, proceed, onChanged, validate, onOpen)) onChanged();
+      },
+    });
+  }, [store, propertyDraftStatus, statusMessageStore]);
   useViewCommands({
     registry,
     store,
+    onSetLocked: requestShellLock,
     fitCameraToAllRef,
     zoomMapRef,
   });
@@ -1706,7 +1796,7 @@ export function App(): JSX.Element {
   // through U31's indivisible 全錨 delete (sweep 全時間軸 + 双方向参照掃除 + 空集約の
   // 連鎖剪定, FR-41 / FR-35) — the SAME pure {@link createDeleteFeatureCommand} the
   // (future) プロパティ削除ボタン also routes through (single truth source, 教訓 5.30),
-  // wrapped by `createDeleteFeatureCommandForRoot` into the SAME whole-state-swap
+  // wrapped by `tryCreateDeleteFeatureCommandForRoot` into the SAME whole-state-swap
   // command shape add / knife / edit commits use, then recorded as ONE undo unit via
   // `recordCommand` (教訓 5.11 / 5.24): an absent target builds no command (no幽霊
   // entry), and the deleted feature drops out of selection while undo restores it.
@@ -1779,11 +1869,15 @@ export function App(): JSX.Element {
     null,
   );
 
-  /** いま有効な地物の表示名（分からなければ null）。確認と結果の文言に使う。 */
+  /**
+   * いま有効な地物の表示名（その年に居なければ null）。確認と結果の文言に使う。
+   * その年に居て名前が無ければ id で呼ぶ（仮決定 74。一覧・地図と同じ呼び方）。
+   */
   const featureNameOf = useCallback(
     (featureId: FeatureId): string | null => {
       const s = store.getState();
-      return featureByIdAt(s.domain, s.currentTime, featureId)?.attributes.name ?? null;
+      const feature = featureByIdAt(s.domain, s.currentTime, featureId);
+      return feature !== undefined ? featureDisplayName(feature) : null;
     },
     [store],
   );
@@ -1844,6 +1938,8 @@ export function App(): JSX.Element {
             owner, commit,
             deleteApproval?.validateCommit === undefined ? undefined : onChanged,
             deleteApproval?.validateBeforeDiscard,
+            deleteApproval?.validateCommit === undefined ? undefined :
+              () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen),
           )) {
             closeBeforeAsking?.();
             return;
@@ -1864,8 +1960,14 @@ export function App(): JSX.Element {
       const before = store.getState();
       if (before.refuseEditDuringLoad()) return;
       const name = featureNameOf(featureId);
-      const command = createDeleteFeatureCommandForRoot(before.domain, featureId);
-      if (command === null) return;
+      // B295: 壊れた記録では構築が投げることがある。形を無くす確定と同じ断りを状態行に出す。
+      const built = tryCreateDeleteFeatureCommandForRoot(before.domain, featureId);
+      if (built.kind === 'absent') return;
+      if (built.kind === 'refused') {
+        statusMessageStore.failure(built.message);
+        return;
+      }
+      const command = built.command;
       const held = endHereDrawingTarget.current;
       const drawing = readProjectDrawing(store);
       const draft = propertyDraftStatus.readReplacementDraft();
@@ -1890,9 +1992,18 @@ export function App(): JSX.Element {
         onChanged,
         strictValidate: () => {
           const live = store.getState();
-          if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return false;
-          if (readProjectDrawing(store) !== drawing || propertyDraftStatus.readReplacementDraft() !== draft ||
-              endHereDrawingTarget.current?.id !== held?.id || endHereDrawingTarget.current?.tool !== held?.tool) {
+          const nowDrawing = readProjectDrawing(store);
+          // B423: 確認の間に描きかけを自分で捨てただけなら削除を進める。道具を
+          // 持ち替えて捨てた形も同じで、その場合は道具の同一性だけを外して比べる
+          // （書類・時点・記録・選択・素性の入力は今までどおり比べる）。
+          const discarded = drawingDiscardedWhileWaiting(drawing, nowDrawing);
+          if (!deferredIntentStillCurrent(before, live, {
+            kind: discarded ? 'property-command' : 'edit', calendar, onChanged,
+          })) return false;
+          if (drawingReplacedWhileWaiting(drawing, nowDrawing) ||
+              propertyDraftStatus.readReplacementDraft() !== draft ||
+              (!discarded && (endHereDrawingTarget.current?.id !== held?.id ||
+                endHereDrawingTarget.current?.tool !== held?.tool))) {
             onChanged();
             return false;
           }
@@ -1958,8 +2069,13 @@ export function App(): JSX.Element {
           // A8: Delete キー / 編集メニュー / 右クリックの「削除」は、ここで **確認を
           // 挟む**（これまでは即座に消えていた）。実際の削除は commitFeatureDelete。
           // 対象が既に居なければ確認も出さない（教訓 5.24 の no-op ガードを前倒し）。
-          const command = createDeleteFeatureCommandForRoot(store.getState().domain, featureId);
-          if (command === null) return;
+          const built = tryCreateDeleteFeatureCommandForRoot(store.getState().domain, featureId);
+          if (built.kind === 'absent') return;
+          if (built.kind === 'refused') {
+            statusMessageStore.failure(built.message);
+            return;
+          }
+          const command = built.command;
           const view = resolveDeleteImpactRef.current?.(featureId);
           if (view === undefined) return;
           const before = store.getState();
@@ -1973,8 +2089,13 @@ export function App(): JSX.Element {
               commitFeatureDelete(featureId);
               return;
             }
-            if (!deferredIntentStillCurrent(before, store.getState(), { kind: 'edit', calendar, onChanged })) return;
-            if (readProjectDrawing(store) !== drawing || propertyDraftStatus.readReplacementDraft() !== draft) {
+            const nowDrawing = readProjectDrawing(store);
+            const discarded = drawingDiscardedWhileWaiting(drawing, nowDrawing);
+            if (!deferredIntentStillCurrent(before, store.getState(), {
+              kind: discarded ? 'property-command' : 'edit', calendar, onChanged,
+            })) return;
+            if (drawingReplacedWhileWaiting(drawing, nowDrawing) ||
+                propertyDraftStatus.readReplacementDraft() !== draft) {
               onChanged();
               return;
             }
@@ -2118,9 +2239,11 @@ export function App(): JSX.Element {
     mergeEmptiedNoticeOf,
     mergeLaterAnchorsNoticeOf,
     reparentCarryNoticeOf,
+    reparentAbsenceCrossingNoticeOf,
     reparentCycleNoticeOf,
     reusedDirectDomainNameOf,
-  } = useToolPreviewNotices(store, featureNameOf, calendar);
+    recordedNameOf,
+  } = useToolPreviewNotices(store, calendar);
 
   /**
    * 印を付けた地物の所属をまとめて変える（増分 7 の中身 2b / V8）。印はそのままにして
@@ -2170,7 +2293,6 @@ export function App(): JSX.Element {
   );
 
   const {
-    commitEndHere,
     anchorStartEditStore,
     requestRailAnchorStartEdit,
     pendingRailAnchorDelete,
@@ -2185,7 +2307,6 @@ export function App(): JSX.Element {
     store,
     calendar,
     statusMessageStore,
-    featureNameOf,
     anchorIntervalDispatchRef,
     endHereResultRef,
     focusPropertyTab,
@@ -2204,16 +2325,17 @@ export function App(): JSX.Element {
   const [reparentOpenRequest, setReparentOpenRequest] = useState<{
     readonly nonce: number;
     readonly choice: ReparentChoice;
+    readonly featureId: FeatureId;
   } | null>(null);
   const reparentOpenNonceRef = useRef(0);
   const enterReparentFor = useCallback(
     (featureId: FeatureId, choice: ReparentChoice): void => {
-      store.getState().setFeatureMarks([featureId]);
+      // 一覧の印は外さない（B385）: 対象は要求に載せて道具へ渡し、その 1 件だけを移す。
       armEditTool(TOOL_ID.EditReparent);
       reparentOpenNonceRef.current += 1;
-      setReparentOpenRequest({ nonce: reparentOpenNonceRef.current, choice });
+      setReparentOpenRequest({ nonce: reparentOpenNonceRef.current, choice, featureId });
     },
-    [store, armEditTool],
+    [armEditTool],
   );
 
   /**
@@ -2233,14 +2355,72 @@ export function App(): JSX.Element {
       const impact = describeDeletionImpact(deletionState, featureId, ownYears);
       return buildDeleteImpactView({
         impact,
-        targetName: featureNameOf(featureId) ?? '',
-        nameOf: (id) => featureByIdAt(s.domain, s.currentTime, id)?.attributes.name ?? null,
+        targetName: featureNameOf(featureId) ?? idToString(featureId),
+        nameOf: (id) => {
+          const feature = featureByIdAt(s.domain, s.currentTime, id);
+          return feature !== undefined ? featureDisplayName(feature) : recordedNameOf(id) ?? null;
+        },
       });
     },
-    [store, featureNameOf, calendar],
+    [store, featureNameOf, recordedNameOf, calendar],
   );
   // 上の漏斗から呼べるようにする（宣言の順を入れ替えずに済ませる）。
   resolveDeleteImpactRef.current = resolveDeleteImpactFor;
+
+  /** B385: メニューから選択・道具を動かす前に両方の確認を済ませる。 */
+  const selectMenuFeature = useCallback((featureId: FeatureId, tool?: ToolId): void => {
+    const before = store.getState();
+    if (before.refuseEditDuringLoad()) return;
+    const dirtyFeature = propertyDraftStatus.get();
+    const select = (discardApproved = false): void => {
+      if (tool !== undefined) armEditToolOn(tool, featureId, discardApproved);
+      else {
+        store.getState().setActiveFeature(featureId);
+        focusPropertyTab();
+      }
+    };
+    if (dirtyFeature === null || dirtyFeature === featureId) {
+      select();
+      return;
+    }
+    const blocker = propertyDraftStatus.readChangeBlocker(dirtyFeature);
+    if (blocker !== undefined) { blocker(); return; }
+    const draft = propertyDraftStatus.readReplacementDraft();
+    const drawing = readProjectDrawing(store);
+    const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+    const held = activeHeldDrawingTarget(endHereDrawingTarget.current, before.activeTool)?.id;
+    const baseline = isAddTool(before.activeTool) ? readAddDrawingSelectionBaseline(store) : undefined;
+    const losesDrawing = drawing !== null && (tool !== undefined ||
+      selectionDisplacesDrawing(baseline ?? before.activeFeature, featureId, held));
+    const validate = (): boolean => {
+      const live = store.getState();
+      if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return false;
+      if (propertyDraftStatus.readReplacementDraft() !== draft || readProjectDrawing(store) !== drawing ||
+          featureByIdAt(live.domain, live.currentTime, featureId) === undefined) { onChanged(); return false; }
+      return true;
+    };
+    // 道具の関門が介入せず同期で続いた場合は、捨てる確認が要らない形だったということ。
+    // そのときは承認が無いことを理由に断らない。
+    let synchronous = false;
+    const askProperty = (_description?: string, discardApproved?: () => void): void => {
+      if (!validate()) return;
+      const held = !synchronous;
+      const commit = (): boolean => {
+        if (!validate()) return false;
+        if (losesDrawing && held && discardApproved === undefined) { onChanged(); return false; }
+        discardApproved?.();
+        select(losesDrawing);
+        return true;
+      };
+      if (!propertyDraftStatus.askBeforeChange(dirtyFeature, commit, onChanged, undefined,
+        () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen))) commit();
+    };
+    if (losesDrawing) {
+      synchronous = true;
+      before.runAfterDraftSettled(askProperty, true, 'select', true);
+      synchronous = false;
+    } else askProperty();
+  }, [store, propertyDraftStatus, calendar, statusMessageStore, focusPropertyTab, armEditToolOn]);
 
   const onSelectMenuItem = useCallback(
     (itemKind: MenuItemKind, model: ContextMenuModel): void => {
@@ -2251,10 +2431,7 @@ export function App(): JSX.Element {
           requestDelete({ activeFeature: featureId, vertexOwner: null, vertexIds: new Set<VertexId>() }),
         deleteVertices: (ownerFeatureId, vertexIds) =>
           requestDelete({ activeFeature: null, vertexOwner: ownerFeatureId, vertexIds }),
-        openProperties: (featureId) => {
-          store.getState().setActiveFeature(featureId);
-          focusPropertyTab();
-        },
+        openProperties: (featureId) => selectMenuFeature(featureId),
         // 増分 2 の中身 3「この年に錨を作る」(FR-57 / 設計書 §D.3): 右クリックからも
         // **既存のコマンド 1 本**を投げるだけにする。まず対象を選び (zustand の set は同期なので、
         // 次の行の dispatch は必ずこの選択を見る)、そのうえで COMMAND_ID.EditCreateAnchorHere を
@@ -2264,7 +2441,7 @@ export function App(): JSX.Element {
         // (幽霊の取り消しを作らない、教訓 5.24)。読むだけのときは編集項目そのものが
         // 組み立てられない (compose の canEdit 一括無効化) ので、この経路には来ない。
         createAnchorHere: requestCreateAnchorHere,
-        armEditTool: armEditToolOn,
+        armEditTool: (tool, featureId) => selectMenuFeature(featureId, tool),
         unshare: (vertexIds, ownerFeatureId) => runUnshareIntent(vertexIds, ownerFeatureId),
         // FR-113 個別非表示: force-hide the right-clicked feature through the session
         // display filter (no domain mutation / history / dirty). Works in View mode too.
@@ -2285,8 +2462,7 @@ export function App(): JSX.Element {
       store,
       registry,
       requestDelete,
-      focusPropertyTab,
-      armEditToolOn,
+      selectMenuFeature,
       runUnshareIntent,
       markSubtreeOf,
       reparentMarked,
@@ -2377,7 +2553,7 @@ export function App(): JSX.Element {
               const onBlocked = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
               const proceed = (): boolean => {
                 const live = store.getState();
-                if (!deferredIntentStillCurrent(s, live, { kind: 'edit', calendar, onChanged: onBlocked })) return false;
+                if (!deferredIntentStillCurrent(s, live, { kind: 'deselect', onChanged: onBlocked })) return false;
                 if (propertyDraftStatus.readReplacementDraft() !== draft) {
                   onBlocked();
                   return false;
@@ -2385,7 +2561,11 @@ export function App(): JSX.Element {
                 live.clearSelection();
                 return true;
               };
-              if (propertyDraftStatus.askBeforeDeselect(active, { proceed, onBlocked })) return;
+              if (propertyDraftStatus.askBeforeDeselect(active, {
+                proceed, onBlocked,
+                onBlockedByOpenConfirm: () =>
+                  statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen),
+              })) return;
             }
             s.clearSelection();
             return;
@@ -2490,6 +2670,11 @@ export function App(): JSX.Element {
   // state and mount {@link ConflictResolutionModal}. On commit we record ONE undo
   // unit and re-arm the paused tool; on cancel we discard the tool draft (教訓 5.2).
   const [conflictState, setConflictState] = useState<ConflictPending | null>(null);
+  // 範囲6・止める3: 重なり画面で止まっている確定（適用中を含む）は、文書が保存済みでも
+  // 終了・入れ替えの確認で数える。道具側の asksOnToolSwitch 等へ足すと、適用直後の
+  // 選択移動・構え直しで捨てる確認や「捨てました」が再発するので、終了・入れ替えだけが
+  // 読む描きかけの口へ中央で登録する。同一性は pending そのもので、再競合でも変わらない。
+  useProjectDrawing(store, () => conflictState?.pending ?? null);
 
   const {
     popoverOpenChange,
@@ -2559,12 +2744,15 @@ export function App(): JSX.Element {
     shortcutsSuspended,
     toolHoldsUndoPoint,
     alwaysAllowedShortcuts,
+    editablePassthroughBlocked,
     onSuspendedShortcut,
+    onSliderShortcut,
     setMenuBarOpen,
     setRailMenuOpen,
     boardHoldsInput,
   } = useKeyboardOwnership({
     conflictState,
+    toolPointUndoAvailable,
     helpModalOpen,
     fileModalOpen,
     openToolModals,
@@ -2690,7 +2878,6 @@ export function App(): JSX.Element {
     propertyDraftStatus,
     setConflictState,
     recordCommand,
-    featureNameOf,
     anchorIntervalDispatchRef,
   });
 
@@ -2738,6 +2925,7 @@ export function App(): JSX.Element {
         // 項目 6: 時刻レールの右クリック「この錨の開始年を変える」の受け口。
         anchorStartEdit: anchorStartEditStore,
         draftStatus: propertyDraftStatus,
+        ledgerDraftStatus,
         onFocusFeatureCamera: focusCameraOnFeature,
         // 増分 3 / N-15: 追加を確定したあとの素性入力を **素性欄の位置**に出す。
         addDraft: addDraftStore,
@@ -2785,6 +2973,7 @@ export function App(): JSX.Element {
       resolveDeleteImpactFor,
       anchorStartEditStore,
       propertyDraftStatus,
+      ledgerDraftStatus,
     ],
   );
 
@@ -2800,19 +2989,30 @@ export function App(): JSX.Element {
     });
   }, [addDraftStore, focusPropertyTab]);
 
-  // 増分 3 の中身 9: `Shift+F` で面を描く道具を構える（設計書 §I.2）。**メニューにも
-  // 載せてある**（`menu.ts`）ので、結合点 #10「メニューに載っているのに実体が登録
-  // されていない」を作らない。読むだけのときは `EDITING_COMMANDS` の関門が止める。
+  // 道具を鍵盤から構える（設計書 §I.2）。面の `Shift+F`（増分 3）と単一キー
+  // V・N・L・P・R・K・D・H・J（B65）。対応表は `tools.ts` の
+  // `TOOL_KEY_COMMANDS` が 1 か所で持ち、**メニューにも載せてある**（`menu.ts`）
+  // ので、結合点 #10「メニューに載っているのに実体が登録されていない」を作らない。
+  // 読むだけのときは `EDITING_COMMANDS` の関門が止め、理由を出す。
+  // 同じ道具をもう一度構える打鍵では何もしない ―― 道具のボタンと違って外れない
+  // （外すのは `V` で選択へ戻るか、ボタンをもう一度押す）。描きかけの最中に
+  // 同じキーを押して下書きを捨てる形も作らない。
   useEffect(() => {
-    registry.register(COMMAND_ID.ToolsAddFace, {
-      run: () => {
-        // 増分 5b: 面の道具を構えれば `mode` は `add` になる（設計書 §D.1）。
-        // 先に `setMode(Add)` を立てる必要はない ―― 立てると道具が外れる。
-        store.getState().setActiveTool(TOOL_ID.AddArea);
-      },
-      onRefused: reportViewOnlyRefusal,
-    });
-    return () => registry.unregister(COMMAND_ID.ToolsAddFace);
+    for (const c of TOOL_KEY_COMMANDS) {
+      registry.register(c.commandId, {
+        run: () => {
+          const s = store.getState();
+          if (s.activeTool === c.tool) return;
+          // 道具を構えれば `mode` は道具から導出される（設計書 §D.1）。
+          // 先に `setMode` を立てる必要はない ―― 立てると道具が外れる。
+          s.setActiveTool(c.tool);
+        },
+        onRefused: reportViewOnlyRefusal,
+      });
+    }
+    return () => {
+      for (const c of TOOL_KEY_COMMANDS) registry.unregister(c.commandId);
+    };
   }, [registry, store, reportViewOnlyRefusal]);
 
   // 増分 8C: `U` で「測る」を持つ／終える（設計書 §I.2 / §E.1 V15 の 1 手目）。左の
@@ -2825,7 +3025,8 @@ export function App(): JSX.Element {
       run: () => {
         const s = store.getState();
         if (s.survey.active) s.surveyDisable();
-        else s.surveyEnable();
+        // 測量を始めると道具が外れる。描きかけ・素性の入力があれば先に聞く（B406）。
+        else s.runAfterDraftSettled(() => store.getState().surveyEnable(), false, 'action');
       },
     });
     return () => registry.unregister(COMMAND_ID.ToolsSurvey);
@@ -2857,10 +3058,13 @@ export function App(): JSX.Element {
         sidebar={sidebar}
         suspended={shortcutsSuspended}
         alwaysAllowedShortcuts={alwaysAllowedShortcuts}
+        editablePassthroughBlocked={editablePassthroughBlocked}
         onSuspendedShortcut={explainsRefusal(focusOwner) ? onSuspendedShortcut : undefined}
+        onSliderShortcut={onSliderShortcut}
         // 標準メニューを開いているあいだは鍵盤がメニューのもの（増分 5 の手直し A4 /
         // GPT #3）。開いたまま Ctrl+Z / Delete が背後の地図へ抜けないようにする。
         onMenuOpenChange={setMenuBarOpen}
+        onSetLocked={requestShellLock}
         onMapMount={onMapMount}
         /* 設計書 §C.4 のオプションバー。この増分では器と API だけで、中身は各道具が
            後の増分で押し込む（既定は「選ぶ／（選んでいません）／地図か地物一覧から
@@ -2922,7 +3126,9 @@ export function App(): JSX.Element {
             undo={{
               // 測量の線を消した直後は Ctrl+Z がその線を戻すので「可」（増分 8C の手直し）。
               canUndo:
-                historyCanUndo(historyRef.current) || store.getState().survey.removed !== null,
+                historyCanUndo(historyRef.current) ||
+                store.getState().survey.removed !== null ||
+                toolPointUndoAvailable,
               // 何が戻るのかまで言う（設計書 §C.8）。`runUndo` の文と同じ覚えから引く。道具が戻す点を
               // 持っているあいだは、Ctrl+Z は履歴ではなくその点を戻すので、履歴の名前を言わない（B10 と B64）。
               lastLabel: undoFrameLabelsRef.current.frameLabel(
@@ -3019,6 +3225,7 @@ export function App(): JSX.Element {
             <AddToolControllerWithParents
               store={store}
               startProcess={hostBootstrap.startProcess}
+              startProcessWithProgress={hostBootstrap.startProcessWithProgress}
               ids={hostBootstrap.ids}
               nextRingId={hostBootstrap.nextRingId}
               screenToWorld={screenToWorld}
@@ -3030,6 +3237,7 @@ export function App(): JSX.Element {
               onCommitted={onAddCommitted}
               onConflicts={onAddConflicts}
               onDrawingChange={setAddDrawing}
+              onToolPointUndoChange={onToolPointUndoChange}
               onModalChange={toolModalChange('add-discard-confirm')}
               onSnapPopoverOpenChange={popoverOpenChange('snap')}
               onDraftDiscarded={onToolDraftDiscarded}
@@ -3052,11 +3260,11 @@ export function App(): JSX.Element {
               drawSink={knifeDrawSink}
               mapCameraInput={mapCameraInput}
               addDraft={addDraftStore}
-              defaultColor={KNIFE_DEFAULT_COLOR}
               onCommitted={onKnifeCommitted}
               onConflicts={onKnifeConflicts}
               onDrawingChange={onKnifeDrawingChange}
               onUndoPointChange={setKnifeHasUndoPoint}
+              onToolPointUndoChange={onToolPointUndoChange}
               onModalChange={toolModalChange('knife')}
               onTargetGone={onToolTargetGone}
               onDraftDiscarded={onToolDraftDiscarded}
@@ -3124,8 +3332,10 @@ export function App(): JSX.Element {
               openOptionsRequest={reparentOpenRequest}
               parentAbsenceNotice={parentAbsenceNoticeOf}
               carryNotice={reparentCarryNoticeOf}
+              absenceCrossingNotice={reparentAbsenceCrossingNoticeOf}
               cycleNotice={reparentCycleNoticeOf}
               reusedDirectDomainName={reusedDirectDomainNameOf}
+              recordedNameOf={recordedNameOf}
             />
             {/* U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) controller,
                 bound to the SAME store. Selecting 編集モード→穴・飛び地 arms a session; the
@@ -3163,6 +3373,7 @@ export function App(): JSX.Element {
               onConflicts={onRingEditConflicts}
               onDrawingChange={onRingDrawingChange}
               onUndoPointChange={setRingHasUndoPoint}
+              onToolPointUndoChange={onToolPointUndoChange}
               onModalChange={toolModalChange('ring-edit')}
               onTargetGone={onToolTargetGone}
               onImpactModalChange={toolModalChange('ring-delete-impact')}
@@ -3193,11 +3404,11 @@ export function App(): JSX.Element {
               drawSink={drillDrawSink}
               mapCameraInput={mapCameraInput}
               addDraft={addDraftStore}
-              defaultColor={KNIFE_DEFAULT_COLOR}
               onCommitted={onDrillCommitted}
               onConflicts={onDrillConflicts}
               onDrawingChange={onDrillDrawingChange}
               onUndoPointChange={setDrillHasUndoPoint}
+              onToolPointUndoChange={onToolPointUndoChange}
               onModalChange={toolModalChange('drill')}
               onTargetGone={onToolTargetGone}
               onDraftDiscarded={onToolDraftDiscarded}
@@ -3347,11 +3558,10 @@ export function App(): JSX.Element {
                 FR-10 zoom clamp range to U17, and intercepts window-close with the
                 quit guard. All file I/O routes through U15's typed IPC
                 (window.timeMapApi); the renderer never touches fs (FR-02). */}
-            {anchorIntervalDispatch.replacementConfirmation != null &&
+            {anchorIntervalDispatch.intervalConfirmation != null &&
               <ImpactConfirmDialog
-                {...anchorIntervalDispatch.replacementConfirmation}
-                testIdPrefix="anchor-replace-impact"
-                onModalChange={toolModalChange('anchor-replace-impact')}
+                {...anchorIntervalDispatch.intervalConfirmation}
+                onModalChange={toolModalChange(anchorIntervalDispatch.intervalConfirmation.testIdPrefix)}
               />}
             <AppConfirmDialogs
               pendingDelete={pendingDelete}
@@ -3366,7 +3576,6 @@ export function App(): JSX.Element {
               statusMessageStore={statusMessageStore}
               pendingEndHere={pendingEndHere}
               setPendingEndHere={setPendingEndHere}
-              commitEndHere={commitEndHere}
               bulkKindTargets={bulkKindTargets}
               commitBulkKindLabel={commitBulkKindLabel}
               setBulkKindTargets={setBulkKindTargets}
@@ -3374,6 +3583,7 @@ export function App(): JSX.Element {
             <FileOpsController
               store={store}
               propertyDraftStatus={propertyDraftStatus}
+              ledgerDraftStatus={ledgerDraftStatus}
               addDraftStore={addDraftStore}
               onLoadActivity={onLoadActivity}
               registry={registry}
@@ -3409,7 +3619,7 @@ export function App(): JSX.Element {
                  唯一のロガーを渡すだけで生きる。 */
               logger={logger}
               onRequestBasemapReplace={handleRequestBasemapReplace}
-              onCommitProjectSettingsChange={commitProjectSettingsChange}
+              onPrepareProjectSettingsChange={prepareProjectSettingsChange}
               basemapStaging={basemapStaging}
               onDraftLost={onToolDraftLost}
               onModalOpenChange={setHelpModalOpen}
@@ -3445,6 +3655,8 @@ export function App(): JSX.Element {
               <ConflictResolutionModal<DomainRoot>
                 pending={conflictState.pending}
                 applyResolutions={conflictState.applyResolutions}
+                applyResolutionsWithProgress={conflictState.applyResolutionsWithProgress}
+                captureCurrent={conflictState.captureCurrent}
                 shapesFor={shapesFor}
                 colorFor={participantFillColor}
                 showGuide={store.getState().appSettings.showConflictGuide}
@@ -3463,15 +3675,6 @@ export function App(): JSX.Element {
   );
 }
 
-/** A sensible default color for a non-inherited split feature (FR-97 auto-color on). */
-// HB3-13: a knife-split's non-inherited piece is a NEW feature, so it gets the same
-// translucent default fill (0.7) as a freshly-added feature (単一真実源の既定値).
-const KNIFE_DEFAULT_COLOR = withFillOpacity(
-  createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1'),
-  DEFAULT_NEW_FEATURE_FILL_OPACITY,
-);
-
-
 interface DeleteToolResult {
   readonly targetId: FeatureId;
   readonly domain: DomainRoot;
@@ -3489,7 +3692,7 @@ function ToolResultCleanup({ store, endHereRef, deleteRef }: {
   const domain = useStore(store, (s) => s.domain);
   useEffect(() => {
     endHereRef.current = null;
-  }, [activeFeature, endHereRef]);
+  }, [activeFeature, domain, endHereRef]);
   useEffect(() => {
     deleteRef.current = null;
   }, [domain, deleteRef]);

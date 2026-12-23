@@ -8,7 +8,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 import { UnsavedWarningDialog } from './UnsavedWarningDialog';
-import { UNSAVED_CHOICE } from './unsaved-guard';
+import { OverwriteConfirmDialog } from './OverwriteConfirmDialog';
+import { PreSaveConfirmDialog } from './PreSaveConfirmDialog';
+import { GUARD_PURPOSE, UNSAVED_CHOICE } from './unsaved-guard';
 import { UNSAVED_STRINGS } from './strings';
 
 afterEach(() => cleanup());
@@ -87,5 +89,63 @@ describe('UnsavedWarningDialog (FR-107 3択, 受け入れ基準 2)', () => {
     first.focus();
     fireEvent.keyDown(root, { key: 'Tab', shiftKey: true });
     expect(document.activeElement).toBe(last);
+  });
+});
+
+describe('UnsavedWarningDialog 終了の確認（B35 の残り）', () => {
+  it('未保存なし＋描きかけあり: 終了の本文と破棄ボタン、保存ボタンは出ない', () => {
+    render(
+      <UnsavedWarningDialog
+        onChoose={() => {}}
+        replacement={{ dirty: false, drawing: true, property: false, ledger: false, purpose: GUARD_PURPOSE.Quit }}
+      />,
+    );
+    expect(screen.getByTestId('unsaved-body')).toHaveTextContent('終了すると、描きかけは失われます。');
+    expect(screen.queryByTestId('unsaved-save')).not.toBeInTheDocument();
+    expect(screen.getByTestId('unsaved-discard')).toHaveTextContent('描きかけを破棄して終了');
+  });
+
+  it('未保存あり＋右の欄あり: 保存・破棄とも終了の文', () => {
+    render(
+      <UnsavedWarningDialog
+        onChoose={() => {}}
+        replacement={{ dirty: true, drawing: false, property: true, ledger: false, purpose: GUARD_PURPOSE.Quit }}
+      />,
+    );
+    expect(screen.getByTestId('unsaved-body')).toHaveTextContent(
+      '保存するのは確定済みの変更だけです。終了すると、右の欄の確定していない入力は失われます。',
+    );
+    expect(screen.getByTestId('unsaved-save')).toHaveTextContent('保存して終了');
+    expect(screen.getByTestId('unsaved-discard')).toHaveTextContent('保存せずに終了');
+  });
+
+  // 重なりの画面（conflict.css、z-index 1000）が開いている間に終了・入れ替えの
+  // 確認が出ても、同じ高さでは後に描かれる重なりの画面が当たり判定を受けて
+  // ［描きかけを破棄して終了］も［キャンセル］も押せなかった。続く上書き・
+  // 保存前の確認も含め、重なりの画面（1000）と背景地図の縦横比の確認（1100）
+  // より上に出す。
+  it('終了・入れ替えの確認と上書き・保存前の確認は重なりの画面より上に出る', () => {
+    const { unmount } = render(<UnsavedWarningDialog onChoose={() => {}} />);
+    expect(Number(screen.getByTestId('panel-unsaved-warning').style.zIndex)).toBeGreaterThan(1100);
+    unmount();
+    const overwrite = render(
+      <OverwriteConfirmDialog savePath="/tmp/a.gimoza" fileName="a.gimoza" onDecide={() => {}} />,
+    );
+    expect(Number(screen.getByTestId('panel-overwrite-confirm').style.zIndex)).toBeGreaterThan(1100);
+    overwrite.unmount();
+    render(<PreSaveConfirmDialog lines={['理由']} onDecide={() => {}} />);
+    expect(Number(screen.getByTestId('panel-pre-save-confirm').style.zIndex)).toBeGreaterThan(1100);
+  });
+
+  it('未保存だけの終了: ボタンは終了の文、本文は従来どおり', () => {
+    render(
+      <UnsavedWarningDialog
+        onChoose={() => {}}
+        replacement={{ dirty: true, drawing: false, property: false, ledger: false, purpose: GUARD_PURPOSE.Quit }}
+      />,
+    );
+    expect(screen.getByTestId('unsaved-body')).toHaveTextContent(UNSAVED_STRINGS.body);
+    expect(screen.getByTestId('unsaved-save')).toHaveTextContent('保存して終了');
+    expect(screen.getByTestId('unsaved-discard')).toHaveTextContent('保存せずに終了');
   });
 });

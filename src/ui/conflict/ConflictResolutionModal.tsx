@@ -33,14 +33,16 @@ import type {
 
 import {
   type ApplyResolutions,
+  type ApplyResolutionsWithProgress,
   MODAL_PHASE,
   useConflictResolution,
 } from './useConflictResolution';
 import { PREVIEW_COLORS, type ConflictShapes } from './preview';
 import { PARTICIPANT_TAGS, swatchesIndistinguishable } from './participant-color';
 import { GuidePanel } from '../shell/GuidePanel';
+import { processProgressText } from '../shell/process-progress';
 import { MinimapPreview } from './MinimapPreview';
-import { ROW_STATE } from './model';
+import { ROW_STATE, type ResolutionDrafts } from './model';
 import {
   ACTION_STRINGS,
   CONFLICT_ROW_TEXT,
@@ -63,8 +65,12 @@ export type ConflictShapesLookup<S> = (conflict: Conflict, trialState: S) => Con
 export interface ConflictResolutionModalProps<S> {
   /** The U13 process result that opened the modal (唯一の入力, 教訓 5.3). */
   readonly pending: ConflictsPendingResult<S>;
+  readonly initialDrafts?: ResolutionDrafts | undefined;
+  readonly repair?: boolean | undefined;
   /** The U13 apply-and-reevaluate adapter (一括適用, 受け入れ基準 5). */
   readonly applyResolutions: ApplyResolutions<S>;
+  readonly applyResolutionsWithProgress?: ApplyResolutionsWithProgress<S> | undefined;
+  readonly captureCurrent?: (() => () => boolean) | undefined;
   /** Host lookup for the two terminal shapes of a conflict (for the preview). */
   readonly shapesFor: ConflictShapesLookup<S>;
   /** Whether the first-time guide should be shown (APP setting, FR-118 / 教訓 5.36). */
@@ -109,11 +115,14 @@ export function ConflictResolutionModal<S>(
 
   const resolution = useConflictResolution<S>({
     pending,
+    initialDrafts: props.initialDrafts,
     applyResolutions,
+    applyResolutionsWithProgress: props.applyResolutionsWithProgress,
+    captureCurrent: props.captureCurrent,
     onCancel,
     onCommitted,
   });
-  const { conflicts, trialState, drafts, listVM, phase, rejectionMessage, canApply } =
+  const { conflicts, trialState, drafts, listVM, phase, rejectionMessage, canApply, busy, progress } =
     resolution;
 
   // The conflict whose preview is shown. Defaults to the first; follows the new
@@ -173,7 +182,7 @@ export function ConflictResolutionModal<S>(
 
         {/* Paused-confirmation banner (FR-62). */}
         <p className="conflict-dialog__paused" data-testid="conflict-paused-banner">
-          {CONFLICT_STRINGS.pausedBanner}
+          {props.repair === true ? CONFLICT_STRINGS.repairBanner : CONFLICT_STRINGS.pausedBanner}
         </p>
         {/* 冒頭の文の言い換え（増分 8E / §H.1）。冒頭の文そのものは変えずに添える。 */}
         <p className="conflict-dialog__paraphrase" data-testid="conflict-paraphrase">
@@ -286,7 +295,7 @@ export function ConflictResolutionModal<S>(
                     </button>
 
                     {/* Policy choice (FR-63): pick the priority feature. */}
-                    <fieldset className="conflict-row__policy">
+                    <fieldset className="conflict-row__policy" disabled={busy}>
                       <legend>{POLICY_STRINGS.prompt}</legend>
                       <PolicyChoice
                         conflict={conflict}
@@ -298,7 +307,7 @@ export function ConflictResolutionModal<S>(
                         }
                       />
                       <p className="conflict-row__adjust-note">
-                        {POLICY_STRINGS.adjustNote}
+                        {props.repair === true ? POLICY_STRINGS.adjustNoteRepair : POLICY_STRINGS.adjustNote}
                       </p>
                     </fieldset>
                   </li>
@@ -353,13 +362,16 @@ export function ConflictResolutionModal<S>(
             className="conflict-dialog__status"
             data-testid="conflict-apply-status"
           >
-            {canApply ? CONFLICT_STRINGS.allResolved : ACTION_STRINGS.applyDisabledHint}
+            {progress !== null
+              ? <span role="status" data-testid="conflict-progress">{processProgressText(progress)}</span>
+              : busy || canApply ? CONFLICT_STRINGS.allResolved : ACTION_STRINGS.applyDisabledHint}
           </span>
           <div className="conflict-dialog__actions">
             <button
               type="button"
               className="conflict-dialog__cancel"
               data-testid="conflict-cancel"
+              disabled={busy}
               onClick={() => resolution.cancel()}
             >
               {ACTION_STRINGS.cancel}
@@ -369,6 +381,7 @@ export function ConflictResolutionModal<S>(
               className="conflict-dialog__apply"
               data-testid="conflict-apply"
               disabled={!canApply}
+              aria-busy={busy}
               title={canApply ? undefined : ACTION_STRINGS.applyDisabledHint}
               onClick={() => resolution.apply()}
             >

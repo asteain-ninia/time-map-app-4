@@ -118,7 +118,8 @@ function computeAdjacencySignature(
       if (sid < sn) edges.push([sid, sn]);
     }
   }
-  edges.sort((x, y) => compareStr(x[0], y[0]) || compareStr(x[1], y[1]));
+  // 並べ替えは要らない: 節点も隣の一覧も id の順に並んでいて、sid < sn の辺だけを
+  // その順に拾うので、辺の並びは最初から (sid, sn) の順になっている（B177）。
   // Include isolated nodes so adding a node with no edges still differs.
   // JSON encoding keeps ids containing separators (',', ';', '|') from colliding:
   // a single node "a,b" must not sign the same as two nodes "a" and "b", or the

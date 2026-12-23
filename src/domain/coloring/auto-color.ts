@@ -84,10 +84,38 @@ export function computeColorPlan(
   keepFillById: ReadonlyMap<FeatureId, string> = NO_PINS,
 ): ColorPlan {
   const plan = new Map<FeatureId, FeatureColorPlan>();
-  // The resolved fill of each already-coloured auto target (its own greedy result),
+  // 色の比べは全部、表記をそろえた形でする。そろえる処理（parseHex）は色の文字列ごとに
+  // 1 回だけにし、パレットの番号ごとの色・選択色も 1 回だけ作る。面ごとに隣の色と
+  // パレットの候補をそろえ直すと、5,000 面の格子で計画だけで 10〜16 ms かかった（B177）。
+  const canonicalCache = new Map<string, string>();
+  const canonical = (color: string): string => {
+    const hit = canonicalCache.get(color);
+    if (hit !== undefined) return hit;
+    const made = canonicalColor(color);
+    canonicalCache.set(color, made);
+    return made;
+  };
+  const selectedCache = new Map<string, string>();
+  const selectedOf = (fill: string): string => {
+    const hit = selectedCache.get(fill);
+    if (hit !== undefined) return hit;
+    const made = deriveSelectedColor(fill);
+    selectedCache.set(fill, made);
+    return made;
+  };
+  const byIndex: Array<{ fill: string; canonical: string }> = [];
+  const atIndex = (index: number): { fill: string; canonical: string } => {
+    const hit = byIndex[index];
+    if (hit !== undefined) return hit;
+    const fill = colorAtIndex(palette, index);
+    const made = { fill, canonical: canonical(fill) };
+    byIndex[index] = made;
+    return made;
+  };
+  // The canonical fill of each already-coloured auto target (its own greedy result),
   // so a later adjacent target avoids the concrete COLOUR — not merely the index —
   // which is also correct when a palette maps two indices to the same colour.
-  const chosenFill = new Map<FeatureId, string>();
+  const chosenCanonical = new Map<FeatureId, string>();
   // 1 回目: 現在の色を保てる面を先に決める（新しい面が先に空き色を取って、保てた面を押し出さない）。
   if (keepFillById.size > 0) {
     let keepIndexByFill: Map<string, number> | undefined;
@@ -95,13 +123,14 @@ export function computeColorPlan(
       if (!autoColorTargets.has(id)) continue;
       const keep = keepFillById.get(id);
       if (keep === undefined) continue;
+      const keepCanonical = canonical(keep);
       let blocked = false;
       for (const neighbor of neighborsOf(graph, id)) {
-        const chosen = chosenFill.get(neighbor);
+        const chosen = chosenCanonical.get(neighbor);
         const pinned = pinnedFillByNode.get(neighbor);
         if (
-          (chosen !== undefined && canonicalColor(chosen) === canonicalColor(keep)) ||
-          (pinned !== undefined && canonicalColor(pinned) === canonicalColor(keep))
+          chosen === keepCanonical ||
+          (pinned !== undefined && canonical(pinned) === keepCanonical)
         ) {
           blocked = true;
           break;
@@ -114,14 +143,14 @@ export function computeColorPlan(
         keepIndexByFill = new Map();
         const limit = Math.max(baseColorCount(palette) * KEEP_SEARCH_STEPS, graph.nodes.length + 1);
         for (let i = 0; i < limit; i += 1) {
-          const c = canonicalColor(colorAtIndex(palette, i));
+          const c = atIndex(i).canonical;
           if (!keepIndexByFill.has(c)) keepIndexByFill.set(c, i);
         }
       }
-      const index = keepIndexByFill.get(canonicalColor(keep));
+      const index = keepIndexByFill.get(keepCanonical);
       if (index === undefined) continue; // パレットの色でない（手で塗った色など）→ 詰め直す側へ。
-      plan.set(id, { colorIndex: index, fillColor: keep, selectedColor: deriveSelectedColor(keep) });
-      chosenFill.set(id, keep);
+      plan.set(id, { colorIndex: index, fillColor: keep, selectedColor: selectedOf(keep) });
+      chosenCanonical.set(id, keepCanonical);
     }
   }
   // Process in the graph's stable node order (教訓 5.19 決定性): each auto target
@@ -132,13 +161,13 @@ export function computeColorPlan(
     if (plan.has(id)) continue; // 1 回目で保つと決めた面。
     const forbidden = new Set<string>();
     for (const neighbor of neighborsOf(graph, id)) {
-      const assigned = chosenFill.get(neighbor);
+      const assigned = chosenCanonical.get(neighbor);
       if (assigned !== undefined) {
-        forbidden.add(canonicalColor(assigned));
+        forbidden.add(assigned);
         continue;
       }
       const pinned = pinnedFillByNode.get(neighbor);
-      if (pinned !== undefined) forbidden.add(canonicalColor(pinned));
+      if (pinned !== undefined) forbidden.add(canonical(pinned));
     }
     // The smallest index whose resolved colour is free. Derived colours advance
     // one step per block of baseCount indices, and a palette may repeat the same
@@ -148,11 +177,10 @@ export function computeColorPlan(
     // while a free derived colour exists and adjacent features share a fill.
     const cap = (forbidden.size + 1) * Math.max(1, baseColorCount(palette));
     let index = 0;
-    while (index < cap && forbidden.has(canonicalColor(colorAtIndex(palette, index)))) index += 1;
-    const fillColor = colorAtIndex(palette, index);
-    const selectedColor = deriveSelectedColor(fillColor);
-    plan.set(id, { colorIndex: index, fillColor, selectedColor });
-    chosenFill.set(id, fillColor);
+    while (index < cap && forbidden.has(atIndex(index).canonical)) index += 1;
+    const { fill: fillColor, canonical: fillCanonical } = atIndex(index);
+    plan.set(id, { colorIndex: index, fillColor, selectedColor: selectedOf(fillColor) });
+    chosenCanonical.set(id, fillCanonical);
   }
   return plan;
 }

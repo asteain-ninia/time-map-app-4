@@ -27,6 +27,7 @@ import {
   type ColorInfo,
 } from '../../domain/attributes';
 import {
+  autoColorDefaultAppliesFor,
   parentSelectableFor,
   type ParentCandidate,
 } from '../../domain/add/index';
@@ -77,6 +78,7 @@ export interface AddPropertyFormProps {
    * 普段どおり。出ている間は［保存］がこの文になって押せなくなり、読み上げにも流す。
    */
   readonly busyLabel?: string | null;
+  readonly busy?: boolean;
   /** 打ちかけの有無が変わったら呼ぶ（`AddDraftPrompt.onDirtyChange`）。 */
   readonly onDirtyChange?: (dirty: boolean) => void;
   readonly onFieldsChange?: () => void;
@@ -86,6 +88,11 @@ export interface AddPropertyFormProps {
    * 使うため。
    */
   readonly autoColorDefault?: () => boolean;
+  /**
+   * 設定の既定をこの新規地物に効かせるか（B182）。線・点は自動配色の対象ではないので
+   * 偽にし、設定を外しても「自動配色を許可」で生まれる。省略時は効かせる（面）。
+   */
+  readonly applyAutoColorDefault?: boolean;
 }
 
 export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
@@ -99,6 +106,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     onCancel,
   } = props;
   const busyLabel = props.busyLabel ?? null;
+  const busy = props.busy === true || busyLabel !== null;
   const [name, setName] = useState('');
   const [kindLabel, setKindLabel] = useState('');
   // 空に戻した欄の文字履歴も残る。他の欄の入力も地物の取り消しから守る（B393）。
@@ -130,13 +138,15 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
 
   const submit = (): void => {
     // 走っている間の Enter でもう 1 度送らない（器の側にも関門はある＝二重の守り）。
-    if (busyLabel !== null) return;
+    if (busy) return;
     // 年代は「いま見ている年」を継ぐ（G-8）。終了年は「継続中」（飾りの 2 欄で、実際の存続は錨が
     // 決める）。以前は開始と終了に同じ年を入れていたので、右の欄の「詳しい属性」だけが
     // 「500年 → 500年」と言って「続く」と食い違った（バグ狩り 2026-11-08-5 の 1-3）。
     const attributes: BasicAttributes = createBasicAttributes(name, currentYear, DECORATIVE_OPEN_END_YEAR);
     const trimmedKind = kindLabel.trim();
-    const color = defaultColorFor(props.autoColorDefault?.() ?? true);
+    const color = defaultColorFor(
+      props.applyAutoColorDefault === false ? true : (props.autoColorDefault?.() ?? true),
+    );
     const properties: NewFeatureProperties =
       trimmedKind === ''
         ? { attributes, color }
@@ -166,9 +176,10 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
         <input
           type="text"
           data-testid="add-name"
+          readOnly={busy}
           value={name}
           data-pristine={name.length === 0 ? 'true' : 'false'}
-          data-text-history={nameEdited ? 'native' : dirty ? 'blocked' : undefined}
+          data-text-history={nameEdited ? 'native' : dirty || kindEdited ? 'blocked' : undefined}
           onChange={(e) => {
             setNameEdited(true);
             setName(e.target.value);
@@ -183,9 +194,10 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
         <input
           type="text"
           data-testid="add-kind-label"
+          readOnly={busy}
           value={kindLabel}
           data-pristine={kindLabel.length === 0 ? 'true' : 'false'}
-          data-text-history={kindEdited ? 'native' : dirty ? 'blocked' : undefined}
+          data-text-history={kindEdited ? 'native' : dirty || nameEdited ? 'blocked' : undefined}
           onChange={(e) => {
             setKindEdited(true);
             setKindLabel(e.target.value);
@@ -199,6 +211,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
           {ADD_STRINGS.fieldParent}
           <select
             data-testid="add-parent"
+            disabled={busy}
             value={parentValue}
             onChange={(e) => {
               setParentValue(e.target.value);
@@ -208,7 +221,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
             <option value="">{ADD_STRINGS.parentNone}</option>
             {parentCandidates.map((c) => (
               <option key={c.featureId} value={c.featureId}>
-                {c.displayName}
+                {c.absent === true ? ADD_STRINGS.parentAbsentNote(c.displayName) : c.displayName}
               </option>
             ))}
           </select>
@@ -226,8 +239,8 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
         <button
           type="submit"
           data-testid="add-save"
-          disabled={busyLabel !== null}
-          aria-busy={busyLabel !== null}
+          disabled={busy}
+          aria-busy={busy}
         >
           {busyLabel ?? ADD_STRINGS.save}
         </button>
@@ -235,7 +248,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
           type="button"
           data-testid="add-form-cancel"
           onClick={onCancel}
-          disabled={busyLabel !== null}
+          disabled={busy}
         >
           {ADD_STRINGS.cancel}
         </button>
@@ -259,25 +272,61 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
  *
  * **購読するのはこの 1 ノードだけ**である。追加の下書きは 60Hz で動く入力から来るので、
  * シェル全体を再レンダーさせない（技術方針 2.3。`OptionBar` と同じ考え方）。
+ *
+ * **入力待ちの間も `children` は外さず、隠すだけにする**（B415）。以前は新規の姿に
+ * 置き換えていたので、右の欄に打ちかけたまま面の追加・分割・穴あけで形を確定すると、
+ * 右の欄の部品が外れて打ちかけが確認も知らせもなく消えていた。隠すだけなら打ちかけは
+ * 部品の中に残り、名前の入力をやめて戻ればそのまま出る。保存して選択が新しい地物へ
+ * 移ったときは、右の欄の「編集対象が変わる → 捨てる前に聞く」がそのまま効く。
+ * ファイルを切り替える前の確認も、打ちかけの印が下りないので右の欄の分を数える。
+ *
+ * 器（`div`）は入力待ちの有無によらず常に出す。器ごと出し入れすると、戻る瞬間に
+ * `children` が作り直されて打ちかけが消えるためである。高さは器が受け継ぐ
+ * （素性欄は器の高さいっぱいに広がる作り。`shell.css` の `.add-draft-keep`）。
+ *
+ * **右の欄の中で「捨てる前に聞く」確認が立ったら、見え方を入れ替える**
+ * （`revealChildren`）。隠したままにすると確認も隠れた器の中で開き、ボタンに
+ * 届かない。確認が開いている間だけ右の欄を見せ、新規の姿のほうを器に入れて
+ * 隠す。こちらも外さないので、打ちかけた名前・種別は残り、確認に答えて
+ * 閉じればそのまま戻る。両方を同時に見せないのは、高さ 100% の素性欄と
+ * 名前の入力が縦に積み上がって確認が画面の外へ押し出されうるためである。
+ * 焦点は戻らない（確認が開く契機では名前欄から焦点が離れていることが多く、
+ * 閉じて名前の入力が戻っても焦点は戻らない）。
  */
 export function AddDraftForm(props: {
   readonly store: AddDraftStore;
   readonly children?: ReactNode;
   /** 設定の「新規面の自動配色を既定で有効にする」を読む口（4 回目の 1-5）。 */
   readonly autoColorDefault?: () => boolean;
-}): JSX.Element | null {
+  /**
+   * 入力待ちの間でも `children`（右の欄）を見せ、新規の姿を隠す。右の欄の
+   * 「捨てる前に聞く」確認が開いている間だけ真にする（上の注記）。
+   */
+  readonly revealChildren?: boolean;
+}): JSX.Element {
   const prompt = useSyncExternalStore(
     (onChange) => props.store.subscribe(onChange),
     () => props.store.get(),
     () => props.store.get(),
   );
-  if (prompt === null) return <>{props.children ?? null}</>;
+  const revealChildren = prompt !== null && props.revealChildren === true;
   return (
-    <AddPropertyForm
-      {...addPromptToFormProps(prompt)}
-      onFieldsChange={props.store.fieldsChanged}
-      {...(props.autoColorDefault !== undefined ? { autoColorDefault: props.autoColorDefault } : {})}
-    />
+    <>
+      {prompt !== null && (
+        <div className="add-draft-form-keep" hidden={revealChildren}>
+          <AddPropertyForm
+            {...addPromptToFormProps(prompt)}
+            onFieldsChange={props.store.fieldsChanged}
+            {...(props.autoColorDefault !== undefined
+              ? { autoColorDefault: props.autoColorDefault }
+              : {})}
+          />
+        </div>
+      )}
+      <div className="add-draft-keep" hidden={prompt !== null && !revealChildren}>
+        {props.children ?? null}
+      </div>
+    </>
   );
 }
 
@@ -293,6 +342,9 @@ export function addPromptToFormProps(prompt: AddDraftPrompt): AddPropertyFormPro
     // **押し込む側が明示したときはそれに従う**（司令塔の決定 (5)）。ナイフの非継承側と
     // 穴あけの新地物は面だが、上位領域はドメインが元の地物から引き継ぐので聞かない。
     showParent: prompt.showParent ?? parentSelectableFor(prompt.tool),
+    // 自動配色の既定が効くかは道具の種類で決める（B182）。分割・穴あけの新しい片は
+    // 面なので、上位領域を聞かない形でも設定が効く。
+    applyAutoColorDefault: autoColorDefaultAppliesFor(prompt.tool),
     parentCandidates: prompt.parentCandidates,
     defaultParentId: prompt.defaultParentId,
     currentYear: prompt.currentYear,
@@ -300,6 +352,7 @@ export function addPromptToFormProps(prompt: AddDraftPrompt): AddPropertyFormPro
     onSave: prompt.onSave,
     onCancel: prompt.onCancel,
     busyLabel: prompt.busyLabel ?? null,
+    busy: prompt.busy ?? false,
     ...(prompt.onDirtyChange !== undefined ? { onDirtyChange: prompt.onDirtyChange } : {}),
   };
 }

@@ -4,8 +4,8 @@
 // 所属（上位領域 P）は書かれた年のもので、覆うようになった年には P が編集した地物 F の下（下位領域、またはその下）に
 // 居ることがある。例: 2500 年に B を F の下へ、1500 年に F を B の下へ移す（1500 年の所属変更の引き継ぎは 2500 年の
 // F の記録で止まる。B222）。F の 2500 年の歴史の錨を消すと、1500 年の記録（F は B の下）が 2500 年より後も効き、2500 年の
-// B の記録（B は F の下）と合わせて輪になる。終わりを外す・後ろへ延ばした期間では、終わらせたときに最上位にした下位領域を
-// 元の所属へ戻す（`interval-edit.ts` の `coreEdit`）ので、戻した下位領域を通る輪もできる。所属変更の引き継ぎ
+// B の記録（B は F の下）と合わせて輪になる。終わりを外す・後ろへ延ばした期間では、終わらせたときに最上位と
+// 読まれるようになった下位領域が元の所属へ戻る（`interval-edit.ts` の `coreEdit`）ので、戻る下位領域を通る輪もできる。所属変更の引き継ぎ
 // （`parent-carry.ts`）と結合の確定（B217）は同じ形を見て止める・断るが、存続期間の編集は見ていなかった。
 //
 // **規則。** 輪になる編集は確定せずに断る（結合の置き場と同じ。所有者の答え B217「輪になる置き場への確定を断る」）。
@@ -14,7 +14,8 @@
 //
 // **どこを見るか。** 存続期間の編集が新しく作る所属は、F から上位領域への向き（F に効く記録が入れ替わった年・F が新しく
 // 居るようになった年）と、戻した下位領域から F への向き（F が新しく居るようになった年の中）だけで、どちらも F を通る。
-// ほかの地物に起きるのは、所属を外す・居る区間を切る、だけである。だから、編集の後の F の記録のうち **F の所属が編集の前と
+// ほかの地物に起きるのは、旧記録の所属の書き戻し・居る区間を切る、だけである（B191 段階 4 以後は
+// 上位領域が居ない年のために所属を外さない）。だから、編集の後の F の記録のうち **F の所属が編集の前と
 // 違う区間**について、その上位領域が F の下に居る年があるかを見れば足りる。所属が前と同じ区間は見ない: 輪を持ったまま
 // 開いたファイル（読み込みの検査は聞くだけ）で、輪と関係の無い編集まで断らない。居る区間を縮めるだけの編集（終わりを
 // 打つ・「この年に終わったことにする」）は、所属の違う区間ができないので、ここでは断らない。
@@ -22,7 +23,8 @@
 // 判定は所属変更の引き継ぎ・結合の確定と同じ `firstTimeUnder` の 1 本（教訓 §5.44）。純粋。
 
 import { effectiveEnd } from '../anchor-series';
-import { featureDisplayName } from '../feature';
+import { visibleFeatureName } from '../feature';
+import { idToString } from '../ids';
 import { existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -30,9 +32,9 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import { featureRecordAtIn, recordInSeriesAt } from '../editing/containing-history';
+import { featureDisplayNameIn, featureRecordAtIn, recordInSeriesAt } from '../editing/containing-history';
 
-import { firstTimeUnder, recordStarts } from './parent-carry';
+import { firstTimeUnder } from './parent-carry';
 
 /** {@link parentCycleByIntervalEdit} の答え。 */
 export interface IntervalParentCycle {
@@ -65,7 +67,6 @@ export function parentCycleByIntervalEdit(
   const was = before.find((h) => h.featureId === featureId)?.series;
   // 編集の前の系列で、効く記録が入れ替わる年（記録の始まりと終わり）。この間では、前の所属は変わらない。
   const cuts = (was?.entries ?? []).flatMap((e) => (e.end === null ? [e.start] : [e.start, e.end]));
-  let starts: readonly TimePoint[] | undefined;
   let index: ExistenceIndex | undefined;
   for (let i = 0; i < now.entries.length; i += 1) {
     const entry = now.entries[i]!;
@@ -83,12 +84,17 @@ export function parentCycleByIntervalEdit(
       const from = times[k]!;
       // 編集の前もこの上位領域の下に居た区間は、編集が作った所属ではない。
       if (was !== undefined && recordInSeriesAt(was, featureId, from, calendar)?.feature.parentId === parentId) continue;
-      starts ??= recordStarts(after, calendar);
       index ??= existenceIndexOf(after, calendar);
-      const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, starts, index);
+      const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, undefined, index);
       if (at === null) continue;
+      // その年に居て名前が無ければ id、その年に自分の記録が無ければ（終わった上位領域を
+      // 指したままの記録など）所有者が付けた名前をほかの年の記録から引く（B432・仮決定 74）。
       const parent = featureRecordAtIn(after, parentId, at, calendar);
-      return { at, parentId, parentName: parent === undefined ? '' : featureDisplayName(parent) };
+      const parentName =
+        (parent === undefined ? null : visibleFeatureName(parent)) ??
+        featureDisplayNameIn(after, parentId, at, calendar) ??
+        idToString(parentId);
+      return { at, parentId, parentName };
     }
   }
   return null;

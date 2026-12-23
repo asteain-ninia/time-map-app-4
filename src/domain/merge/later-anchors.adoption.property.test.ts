@@ -6,7 +6,11 @@
 // データ整合性チェックを通る例だけを見る。
 //
 // 確かめること（結ぶ対象でない地物の、記録に書かれた上位領域を、年ごとに合体の前と比べる）:
-//   1. 合体した年より前の年は、何も変わらない。
+//   1. 合体した年より前の年は、何も変わらない。ただし、合体でどの年からも消えた地物への参照の
+//      掃除（B191 段階 3a `scrubReferencesToVanished`）だけは除く: 消えた地物を指したまま残すと
+//      壊れた参照（dangling-parent）になるので外すしかなく、その地物がその年に居なかった
+//      （実効では最上位・一覧の写しだけ）範囲では実効の姿は変わらない。消えた地物がその年に
+//      居た記録まで外れたら、それは違反として数える。
 //   2. 合体の前に消える地物を指していて、その年が消える地物の居なくなる区間の中なら、結果地物を指す
 //      （合体した年より後にできた直轄領は、消える地物と一緒に無くなる）。
 //   3. それ以外の年は、合体の前に書かれた上位領域のまま（指す先がどの年にも居なくなったときは外れる）。
@@ -294,14 +298,29 @@ function boundaryYears(...roots: readonly DomainProject[]): number[] {
 
 const parentOf = (f: Feature | undefined): string | null => (f?.parentId === undefined ? null : String(f.parentId));
 
-/** 地物の記録の要約（種類・上位領域・下位領域の一覧・直轄領の印・名前・形の頂点）。合体した年より前の年の比べに使う。 */
-function summaryOf(f: Feature | undefined): string {
+/**
+ * 地物の記録の要約（種類・上位領域・下位領域の一覧・直轄領の印・名前・形の頂点）。合体した年より前の年の比べに使う。
+ * `scrub` を渡すと、合体でどの年からも消えた地物（`vanished`）への参照のうち、その年に居なかった
+ * （`present` に無い）ものだけを外した姿を返す（B191 段階 3a の掃除。実効の姿は変わらない範囲）。
+ * 消えた上位領域を外すときは直轄領の印も外れる（掃除の決まり）。
+ */
+function summaryOf(
+  f: Feature | undefined,
+  scrub?: { readonly vanished: ReadonlySet<string>; readonly present: ReadonlySet<string> },
+): string {
   if (f === undefined) return '';
+  const parent = parentOf(f);
+  const scrubbedParent =
+    scrub !== undefined && parent !== null && scrub.vanished.has(parent) && !scrub.present.has(parent);
+  const childIds =
+    f.kind === FEATURE_KIND.Aggregate
+      ? f.childIds.map(String).filter((cid) => scrub === undefined || !scrub.vanished.has(cid) || scrub.present.has(cid))
+      : [];
   return JSON.stringify([
     f.kind,
-    parentOf(f),
-    f.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String) : [],
-    isDirectDomainLeaf(f),
+    scrubbedParent ? null : parent,
+    childIds,
+    isDirectDomainLeaf(f) && !scrubbedParent,
     f.attributes.name,
     f.kind === FEATURE_KIND.Leaf ? f.shape.rings.map((ring) => ring.vertexIds.map(String)) : [],
   ]);
@@ -365,6 +384,12 @@ function violationsOf(seed: number): readonly string[] | null {
   };
   const atMerge = sliceAt(before, at);
   const everAfter = new Set<string>(after.histories.flatMap((h) => h.series.entries.flatMap((e) => e.anchor.snapshot.features.map((f) => String(f.id)))));
+  // 合体でどの年からも消えた地物（掃除 B191 段階 3a が参照を外す相手）。
+  const vanished = new Set<string>(
+    before.histories
+      .flatMap((h) => h.series.entries.flatMap((e) => e.anchor.snapshot.features.map((f) => String(f.id))))
+      .filter((id) => !everAfter.has(id)),
+  );
 
   const out: string[] = [];
   for (const year of boundaryYears(before, after)) {
@@ -375,7 +400,8 @@ function violationsOf(seed: number): readonly string[] | null {
       const now = post.get(id);
       const parent = parentOf(was);
       if (year < at) {
-        if (summaryOf(now) !== summaryOf(was)) out.push(`${String(year)} 年（合体の前の年）の ${id} が変わった`);
+        const expected = summaryOf(was, { vanished, present: new Set(pre.keys()) });
+        if (summaryOf(now) !== expected) out.push(`${String(year)} 年（合体の前の年）の ${id} が変わった`);
         continue;
       }
       if (deleted.has(parent ?? '') && inGone(parent, year)) {

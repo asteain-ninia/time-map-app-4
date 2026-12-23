@@ -25,15 +25,25 @@
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import {
+  NOOP_COMMITTED,
+  type ScreenToWorld,
+  type FeatureAtPoint,
+  type ResolveLeafShape,
+  type ResolveAnchorTime,
+  type ResolveRecordedFeatures,
+  type ResolveFeatures,
+  type ResolveVertexStore,
+} from '../shell/tool-ports';
+import { useReportDrawing, useReportModal } from '../shell/useToolReports';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import type { Feature } from '../../domain/feature';
-import type { GeoMultiPolygon } from '../../domain/geometry/types';
-import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
+import { stringTupleKey, type FeatureId, type ShapeToolIdPorts } from '../../domain/ids';
 import type { MergeLaterAnchors, MergeProposal } from '../../domain/merge/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
@@ -43,44 +53,23 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';
 import type { OptionBarStore } from '../shell/option-bar';
-import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
+import { useToolBarChrome, useToolBarTarget } from '../shell/useToolBarChrome';
 import { EDIT_TOOL_STRINGS } from '../shell/strings';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { useLiveRevision } from '../shell/useLiveRevision';
 import { TOOL_ID } from '../shell/tools';
-import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
+import { useToolKeydown } from '../shell/useToolKeydown';
 
 import { MergeOptionsDialog } from './MergeOptionsDialog';
 import { MERGE_STRINGS } from './strings';
 import {
   MERGE_FLOW,
   useMergeTool,
-  type ResolveAnchorTime,
-  type ResolveRecordedFeatures,
-  type ResolveFeatures,
-  type ResolveVertexStore,
   type StartMergeProcess,
 } from './useMergeTool';
 
 // --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
-
-/** Pointer client-coords → world (U17, same renderer inverse the click path uses). */
-export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinate;
-
-/**
- * Feature id under a world point (host LEAF hit-test). null = miss. HB3-16: this resolves
- * an INDIVIDUAL leaf via `leafAtPoint` (not the drawn aggregate) so a child inside an
- * aggregate is pickable as a merge target.
- */
-export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
-
-/**
- * Resolve a chosen target's leaf shape at the merge anchor time (host live-lookup
- * `leafShapeAt`), or undefined when it is absent / not a leaf. Used to highlight the
- * picked leaf on the map (HB3-15(c)) so an undrawn leaf inside an aggregate is visible.
- */
-export type ResolveLeafShape = (featureId: FeatureId) => GeoMultiPolygon | undefined;
 
 /**
  * The render sink the merge target-highlight primitives are pushed into (U17). Mirrors the
@@ -206,10 +195,6 @@ export interface MergeToolControllerProps<S> {
   readonly markedFeatureIds?: readonly FeatureId[] | undefined;
 }
 
-const NOOP_COMMITTED = (): void => {
-  /* host did not bind a commit handler; nothing to swap */
-};
-
 export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.Element | null {
   const {
     store,
@@ -283,7 +268,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // もう 1 度地図で 2 件を拾い直す必要があった。印は道具のものではないので、道具は
   // 読むだけで触らない（消すのは一覧の側と、確定したとき）。
   const markedIds = props.markedFeatureIds;
-  const markedKey = markedIds === undefined ? '' : markedIds.join(',');
+  const markedKey = markedIds === undefined ? '' : stringTupleKey(markedIds);
   const prevActiveRef = useRef<boolean>(false);
   useEffect(() => {
     const prev = prevActiveRef.current;
@@ -316,71 +301,45 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // derives shortcutsSuspended = modalOpen || toolDrawing (単一真実源 教訓 5.29); the
   // merge flow is that single truth and we only mirror it up. Suspending across the
   // WHOLE non-Idle flow matches Add / Knife and also covers SELECTING.
-  const onDrawingChange = props.onDrawingChange;
-  useEffect(() => {
-    if (onDrawingChange === undefined) return;
-    // **増分 5c: 「構えている」ではなく「下書きを持っている」を報せる**（設計書 §D.4 /
-    // 実装計画 §5 の 5c「確定後のふるまいを全道具で揃える」）。
-    //
-    // 旧版は `flow !== Idle` ―― **道具を構えた瞬間から**真になっていた。ホストはこれを
-    // 「鍵盤は道具のもの」と読んで大域の割り振りを降ろすので、**道具を選んだだけで
-    // Ctrl+Z・Delete が効かなくなり**、確定した直後（対象を離したあと）も道具を外すまで
-    // 戻らなかった（報告 04 §3.5 の「所属変更の確定直後の Ctrl+Z が無反応」）。
-    //
-    // 追加の道具は増分 3 の手直し D3 で既に「待機中は止めない」へ直っている。ここは
-    // 手順のある道具に同じ形を入れる ―― **対象を掴んでいるあいだだけ**道具のもの。
-    const active = merge.flow !== MERGE_FLOW.Idle && merge.targetIds.length > 0;
-    onDrawingChange(active);
-    // On unmount clear the flag so a torn-down controller never leaves the global
-    // dispatcher suspended (教訓 5.2 全経路で破棄).
-    return () => onDrawingChange(false);
-  }, [merge.flow, merge.targetIds, onDrawingChange]);
+  useReportDrawing(
+    'effect',
+    props.onDrawingChange,
+    merge.flow !== MERGE_FLOW.Idle && merge.targetIds.length > 0,
+  );
 
   // **モーダルは別に報せる**（増分 5 の手直し A4）。FR-52 の選択板（`MergeOptionsDialog`）は
   // Escape / Tab しか自分では受けない本物のモーダルである。
-  const onModalChange = props.onModalChange;
-  useEffect(() => {
-    if (onModalChange === undefined) return;
-    onModalChange(merge.flow === MERGE_FLOW.Choosing);
-    return () => onModalChange(false);
-  }, [merge.flow, onModalChange]);
+  useReportModal('effect', props.onModalChange, merge.flow === MERGE_FLOW.Choosing);
 
   // --- Keyboard: Escape→cancel (FR-78). Active while a session runs, EXCEPT while the
   // FR-52 options dialog is open (Choosing): there the modal owns Esc (Esc→cancelChoose
   // keeps the targets and returns to selecting, not abandoning the whole session).
-  useEffect(() => {
-    if (merge.flow === MERGE_FLOW.Idle || merge.flow === MERGE_FLOW.Choosing) return;
-    const onKey = (e: KeyboardEvent): void => {
-      // Focus guard (バグハント第11波 #6): a text-editing element owns the keyboard
-      // (timeline year field / sidebar input) — let native Escape through,
-      // dispatching NOTHING and preventing NOTHING, so the tool never cancels over
-      // native character editing (教訓 5.13: reuse the SINGLE focus-guard predicate,
-      // no per-controller re-implementation).
-      if (isEditableTarget(editableTargetFromEvent(e))) return;
-      if (e.key === 'Escape') {
-        // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
-        //
-        // **結ぶ道具の段は 1 つだけである。** ほかの 4 つは「下書き」と「対象」が別物
-        // （分断線と切る面、輪郭と面…）だが、結ぶ道具は **対象の集合そのものが下書き**
-        // でもある ―― 押していった地物の並びが、そのまま確定する中身になる。だから
-        // 「点列を捨てる」と「対象を離す」を分けようがなく、1 段で全部外す。
-        //
-        //   1. 対象を 1 件以上掴んでいる → **全部外す**（道具は持ったまま選び直しへ）
-        //   2. 1 件も無い → **何もせず大域の階段へ譲る**（preventDefault もしない）
-        //
-        // 2 で止めないのが肝である ―― 大域の `shell/escape-ladder.ts` が「頂点を外す →
-        // 地物の選択を外す → 道具を『選ぶ』へ戻す」を順にやる。2 の局面では
-        // `onDrawingChange` も false を報せているので、名乗りと段が食い違わない。
-        if (merge.targetIds.length > 0) {
-          e.preventDefault();
-          merge.clearTargets();
-        }
-        return;
+  useToolKeydown({
+    active: merge.flow !== MERGE_FLOW.Idle && merge.flow !== MERGE_FLOW.Choosing,
+    confirmOpen: null,
+    escapeInEditable: false,
+    onEscape: (e) => {
+      // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
+      //
+      // **結ぶ道具の段は 1 つだけである。** ほかの 4 つは「下書き」と「対象」が別物
+      // （分断線と切る面、輪郭と面…）だが、結ぶ道具は **対象の集合そのものが下書き**
+      // でもある ―― 押していった地物の並びが、そのまま確定する中身になる。だから
+      // 「点列を捨てる」と「対象を離す」を分けようがなく、1 段で全部外す。
+      //
+      //   1. 対象を 1 件以上掴んでいる → **全部外す**（道具は持ったまま選び直しへ）
+      //   2. 1 件も無い → **何もせず大域の階段へ譲る**（preventDefault もしない）
+      //
+      // 2 で止めないのが肝である ―― 大域の `shell/escape-ladder.ts` が「頂点を外す →
+      // 地物の選択を外す → 道具を『選ぶ』へ戻す」を順にやる。2 の局面では
+      // `onDrawingChange` も false を報せているので、名乗りと段が食い違わない。
+      if (merge.targetIds.length > 0) {
+        e.preventDefault();
+        merge.clearTargets();
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [merge.flow, merge.targetIds, merge.clearTargets]);
+      return;
+    },
+    deps: [merge.flow, merge.targetIds, merge.clearTargets],
+  });
 
   // --- HB3-15(c): feed the target highlight to the render sink on every selection change.
   // Each toggled target's leaf shape is resolved through the SAME live-lookup the commit
@@ -444,24 +403,12 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     () => describeMergeTargets(resolveFeatures(), merge.targetIds, mergeAbsentText),
     [resolveFeatures, merge.targetIds, mergeAbsentText, liveRevision],
   );
-  // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
-  const optionBarEpoch = useOptionBarEpoch(optionBar);
-  // **書いた人の印**（手直し 3 回目）。空へ戻すのは自分が最後に書いたときだけ。
-  const targetWriterRef = useRef<object>({});
-  useEffect(() => {
-    if (optionBar === undefined || !mergeArmedHoldsBar) return;
-    // **後片付けは「自分が最後に書いた」ときだけ効かせる**（増分 5 の手直し 2〜3 回目。
-    // 理由は `shell/useToolBarChrome` の注記と同じ ―― この道具の後片付けは 1 コミット
-    // 遅れて走るので、同じ持ち替えで次の持ち主が入れた対象名を踏み消していた）。
-    //
-    // **`optionBarEpoch` を依存に入れて押し直す**（手直し 3 回目）。器が持ち直されると
-    // 中身は空へ戻るので、押し込んだ側が黙っていると対象欄が空のまま固まる。
-    const targetWriter = targetWriterRef.current;
-    optionBar.setTarget(mergeStage, mergeTargetName, targetWriter);
-    return () => {
-      optionBar.clearTargetIfMine(targetWriter);
-    };
-  }, [optionBar, mergeArmedHoldsBar, mergeStage, mergeTargetName, optionBarEpoch]);
+  useToolBarTarget({
+    optionBar,
+    active: mergeArmedHoldsBar,
+    stage: mergeStage,
+    targetName: mergeTargetName,
+  });
 
   // --- Map-input handler: a LEFT click resolves the feature under it and toggles it
   // into / out of the target set. The overlay never steals other input — the input
@@ -524,33 +471,14 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     [merge, screenToWorld, featureAtPoint],
   );
 
-  // --- Camera passthrough (mirrors the knife bridge): forward wheel + non-left
-  // pointer events to the live dispatcher so pan / zoom keep working while selecting.
-  const onMapWheel = useCallback(
-    (e: { clientX: number; clientY: number; deltaY: number; deltaMode: number }) => {
-      mapCameraInput.wheel(e.clientX, e.clientY, e.deltaY, e.deltaMode);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerDown = useCallback(
-    (e: PointerEvent) => {
-      if (e.button === 0) return; // left = target toggle (handled by onMapPointerDown)
-      mapCameraInput.pointerDown(e, e.clientX, e.clientY);
-    },
-    [mapCameraInput],
-  );
-  const onMapCameraPointerMove = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerMove(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerUp = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerUp(e, e.clientX, e.clientY),
-    [mapCameraInput],
-  );
-  const onMapCameraPointerCancel = useCallback(
-    (e: PointerEvent) => mapCameraInput.pointerCancel(e.pointerId),
-    [mapCameraInput],
-  );
+  // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。
+  const {
+    onMapWheel,
+    onMapCameraPointerDown,
+    onMapCameraPointerMove,
+    onMapCameraPointerUp,
+    onMapCameraPointerCancel,
+  } = useToolCameraPassthrough(mapCameraInput);
 
   const hostEmptiedNotice = props.emptiedNotice;
   const emptiedNotice = useMemo(
@@ -586,7 +514,9 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
           dispatcher (pan / zoom keep working). It is dropped while the FR-52 options
           dialog is open (Choosing) so the dialog's backdrop is the only input layer. */}
       {merge.flow !== MERGE_FLOW.Choosing && (
-        <MergeInputBridge
+        <ToolInputBridge
+          className="merge-tool__input"
+          testId="merge-input-layer"
           onMapPointerDown={onMapPointerDown}
           onMapWheel={onMapWheel}
           onMapCameraPointerDown={onMapCameraPointerDown}
@@ -663,74 +593,3 @@ function describeMergeTargets(
   return rest === 0 ? firstName : EDIT_TOOL_STRINGS.targetWithMore(firstName, rest);
 }
 
-/**
- * The transparent map-input bridge mounted while selecting (教訓 5.14). It forwards
- * LEFT-button presses to the merge hook (target toggle) via a React handler, AND
- * forwards the camera-only events (wheel + non-left pointer) to the live map dispatcher.
- *
- * The wheel + pointer listeners are attached NATIVELY through a ref because React
- * registers `onWheel` as a PASSIVE root listener, so a React handler cannot
- * `preventDefault()` the page scroll — the host's own map listener uses
- * `{ passive: false }` for the same reason, and we mirror it so a notch zooms instead
- * of scrolling. (Mirrors KnifeInputBridge — kept per-controller because the LEFT-button
- * forwarding differs, 教訓 5.30 過剰共有の戒め.)
- */
-function MergeInputBridge(props: {
-  readonly onMapPointerDown: (e: { clientX: number; clientY: number; button?: number }) => void;
-  readonly onMapWheel: (e: {
-    clientX: number;
-    clientY: number;
-    deltaY: number;
-    deltaMode: number;
-  }) => void;
-  readonly onMapCameraPointerDown: (e: PointerEvent) => void;
-  readonly onMapCameraPointerMove: (e: PointerEvent) => void;
-  readonly onMapCameraPointerUp: (e: PointerEvent) => void;
-  readonly onMapCameraPointerCancel: (e: PointerEvent) => void;
-}): JSX.Element {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const {
-    onMapPointerDown,
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  } = props;
-  useEffect(() => {
-    const el = ref.current;
-    if (el === null) return;
-    const onWheel = (e: WheelEvent): void => {
-      e.preventDefault();
-      onMapWheel({ clientX: e.clientX, clientY: e.clientY, deltaY: e.deltaY, deltaMode: e.deltaMode });
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    el.addEventListener('pointerdown', onMapCameraPointerDown);
-    el.addEventListener('pointermove', onMapCameraPointerMove);
-    el.addEventListener('pointerup', onMapCameraPointerUp);
-    el.addEventListener('pointercancel', onMapCameraPointerCancel);
-    return () => {
-      el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('pointerdown', onMapCameraPointerDown);
-      el.removeEventListener('pointermove', onMapCameraPointerMove);
-      el.removeEventListener('pointerup', onMapCameraPointerUp);
-      el.removeEventListener('pointercancel', onMapCameraPointerCancel);
-    };
-  }, [
-    onMapWheel,
-    onMapCameraPointerDown,
-    onMapCameraPointerMove,
-    onMapCameraPointerUp,
-    onMapCameraPointerCancel,
-  ]);
-  return (
-    <div
-      ref={ref}
-      className="merge-tool__input"
-      data-testid="merge-input-layer"
-      onPointerDown={(e) =>
-        onMapPointerDown({ clientX: e.clientX, clientY: e.clientY, button: e.button })
-      }
-    />
-  );
-}

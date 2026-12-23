@@ -18,13 +18,14 @@
 import {
   startProcess as orchestratorStart,
   applyResolutions as orchestratorApplyResolutions,
+  startProcessSteps,
+  applyResolutionSteps,
+  type ProcessSteps,
   PROCESS_STATUS,
   REJECTION_KIND,
-  MSG_INTERNAL_ERROR,
   type ConsistencyPorts,
   type EditProposal,
   type ProcessResult,
-  type RejectedResult,
   type Resolution,
   type TimeCheckResult,
 } from '../domain/consistency/index';
@@ -43,17 +44,6 @@ import {
   type AffiliationSnapshot,
 } from '../domain/editing/apply-affiliation-proposal';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
-import { AffiliationDirectDomainError } from '../domain/affiliation/direct-domain-refusal';
-import { AffiliationParentCycleError } from '../domain/affiliation/parent-cycle-refusal';
-import {
-  msgAffiliationCommitYearDirectDomain,
-  msgAffiliationLaterDirectDomain,
-  msgAffiliationMidEdgeVertex,
-  msgAffiliationParentCycle,
-  msgNewFeatureStaysDirectDomain,
-} from '../domain/affiliation/messages';
-import { msgMergeParentCycle } from '../domain/merge/messages';
-import { MergeParentCycleError } from '../domain/merge/parent-cycle-refusal';
 import { validate as validateTimePoint } from '../domain/time/validate';
 import { featureExistsAt } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
@@ -67,16 +57,24 @@ import {
   ringShapeViolationsIntroduced,
   tagRejectionOperation,
 } from './ring-hierarchy-gate';
-import { formatTimePoint } from './timeline/time-display';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 import { labelledMakeCommand } from './consistency-command';
 import { type SpatialDetectorFor, detectAllOverlaps, introducedOverlapsDetector } from './consistency-overlap-detector';
 import { applyResolutionAt, type StopOf } from './consistency-resolution';
+import { isVertexDivergence, vertexDivergencesIntroduced } from './vertex-divergence-gate';
+import { rejectionOfThrow } from './rejection-of-throw';
+import { runProcessSteps, type ProgressRequest } from './shell/process-progress';
+
+export { rejectionOfThrow } from './rejection-of-throw';
 
 /** The per-tool live binding the composition root injects as `startProcess`. */
 export interface LiveConsistencyBinding<Snapshot> {
   readonly ports: ConsistencyPorts<DomainRoot, Snapshot>;
   readonly startProcess: (proposal: EditProposal<Snapshot>) => ProcessResult<DomainRoot>;
+  readonly startProcessWithProgress: (proposal: EditProposal<Snapshot>, request: ProgressRequest<DomainRoot>) => void;
+  readonly applyResolutionsWithProgressFor: (
+    proposal: EditProposal<Snapshot>,
+  ) => (resolutions: readonly Resolution[], request: ProgressRequest<DomainRoot>) => void;
   /**
    * Build the U35 `applyResolutions` adapter for ONE paused proposal (FR-62 /
    * 受け入れ基準 5). The conflict-resolution modal collects policies and calls the
@@ -168,60 +166,6 @@ export function runGuarded<S, Snapshot>(
 }
 
 /**
- * 確定の口が投げた例外を断りに変える（{@link runGuarded} と {@link runResolutionsGuarded} の 2 か所が
- * 同じ 1 本を使う。片方だけ直すと、競合を解決したあとの確定だけ別の文になる）。
- *
- * 所属変更が後の年の形から直轄領を作れないとき・結合の結果地物の置き場から直轄領を作れないとき
- * （`AffiliationDirectDomainError`）と、結合の結果地物を置く
- * 上位領域が後の年に結果地物の下へ入って所属が輪になるとき（`MergeParentCycleError`。B217）・所属変更の行き先が
- * 後の年に移す地物の下へ入るとき（`AffiliationParentCycleError`）は、利用者が
- * 直せる入力の問題なので、年と地物の名前を入れた文で「制約に反する」断りにする。直轄領を作れない原因が、
- * 面情報の頂点が別の面情報の辺の途中に乗っている形（B198）なら、その 2 つの名前と直し方を言う。作れなかった年が
- * 確定の年（画面に出ている年）なら、どちらの文も年を言わず「○年へ行って」とも言わない（B198 の (2)。確定の年かは
- * 投げる側が持たせる `atCommitYear`）。ほかは想定外なので、今までどおり「内部エラー」の断り（開発者へ報告の案内）にする。
- */
-export function rejectionOfThrow(error: unknown): RejectedResult {
-  if (error instanceof AffiliationDirectDomainError) {
-    const year = error.atCommitYear ? undefined : formatTimePoint(error.at);
-    return {
-      status: PROCESS_STATUS.Rejected,
-      kind: REJECTION_KIND.ConstraintViolation,
-      message:
-        error.midEdge !== undefined
-          ? msgAffiliationMidEdgeVertex(error.midEdge.vertexOwnerName, error.midEdge.edgeOwnerName, year, error.operation)
-          : year === undefined
-            ? msgAffiliationCommitYearDirectDomain(error.featureName, error.operation)
-            : error.newFeatureStays
-              ? msgNewFeatureStaysDirectDomain(year, error.featureName, error.operation)
-              : msgAffiliationLaterDirectDomain(year, error.featureName, error.operation),
-      detail: error.message,
-    };
-  }
-  if (error instanceof AffiliationParentCycleError) {
-    return {
-      status: PROCESS_STATUS.Rejected,
-      kind: REJECTION_KIND.ConstraintViolation,
-      message: msgAffiliationParentCycle(formatTimePoint(error.at), error.targetName, error.destinationName),
-      detail: error.message,
-    };
-  }
-  if (error instanceof MergeParentCycleError) {
-    return {
-      status: PROCESS_STATUS.Rejected,
-      kind: REJECTION_KIND.ConstraintViolation,
-      message: msgMergeParentCycle(formatTimePoint(error.at), error.parentName),
-      detail: error.message,
-    };
-  }
-  return {
-    status: PROCESS_STATUS.Rejected,
-    kind: REJECTION_KIND.Internal,
-    message: MSG_INTERNAL_ERROR,
-    detail: error instanceof Error ? error.message : String(error),
-  };
-}
-
-/**
  * 全部の束ねが確定の手続きへ入る前に通す関門。断るなら理由の文を返す。読み込みの間の編集を断るのに使う
  * （`docs/現状.md` の B120 の直し）。**断りを「手続きが断った」として返す**ので、道具は普段の断りと同じ扱いで
  * 下書きを持ったまま文を出す。確定まで進ませて `App.recordCommand` で断ると、道具は通ったつもりで下書きを捨てる。
@@ -308,9 +252,11 @@ export function bindPortsToProposal<Snapshot>(
   detector: SpatialDetectorFor = detectAllOverlaps,
   stopOf?: StopOf,
 ): ConsistencyPorts<DomainRoot, Snapshot> {
+  const detectSpatial = detector(access, proposal, spatialCache);
   return {
     ...base,
-    detectSpatial: detector(access, proposal, spatialCache),
+    detectSpatial,
+    ...(detectSpatial.steps === undefined ? {} : { detectSpatialSteps: detectSpatial.steps }),
     applyResolution: applyResolutionAt(access, proposal.anchorTime, stopOf),
   };
 }
@@ -391,7 +337,7 @@ interface LiveBindingOptions<Snapshot> {
    * 返す `ports` は束ねの口のまま。
    */
   readonly portsFor?: (proposal: EditProposal<Snapshot>) => ConsistencyPorts<DomainRoot, Snapshot>;
-  /** 確定と解決の両方の断りを「この形を確定しませんでした…」にする（追加・分割・穴あけ。{@link withCreateRefusalMessage}）。 */
+  /** 確定と解決の両方の断りを「この形を確定しませんでした…」にする（追加・分割・穴あけ・結合。{@link withCreateRefusalMessage}）。 */
   readonly createRefusal?: boolean;
 }
 
@@ -409,23 +355,101 @@ function assembleLiveBinding<Snapshot>(
   ports: ConsistencyPorts<DomainRoot, Snapshot>,
   options: LiveBindingOptions<Snapshot> = {},
 ): LiveConsistencyBinding<Snapshot> {
-  const portsFor = options.portsFor ?? (() => ports);
+  const basePortsFor = options.portsFor ?? (() => ports);
+  // どの確定でも、この確定で新しく生まれる共有頂点の座標の食い違いは通さない（B426。
+  // 吸着を年の逆の順で確定すると、後の年に同じ頂点を別の座標で持つ記録ができ、開き直した
+  // ときの検査が言う）。存続期間の編集の関門（B131）と同じ判定を、確定する形にだけ掛ける
+  // （重なりの解決のあとの形を見る。形の関門が先に断る形では、そちらの理由を出す）。
+  const portsFor = (proposal: EditProposal<Snapshot>): ConsistencyPorts<DomainRoot, Snapshot> => {
+    const bound = basePortsFor(proposal);
+    return {
+      ...bound,
+      checkBeforeCommit: (finalState, trialState) => {
+        const shape = bound.checkBeforeCommit?.(finalState, trialState) ?? [];
+        if (shape.length > 0) return shape;
+        return vertexDivergencesIntroduced(access.getRoot(), finalState, proposal.anchorTime, proposal.featureId);
+      },
+    };
+  };
   const spatialCache = createTerminalShapeCache();
   const detector = options.detection === 'all' ? undefined : introducedOverlapsDetector(createTerminalShapeCache());
-  const finish = options.createRefusal === true ? withCreateRefusalMessage : undefined;
+  // 食い違いの関門で断った文は、どの束ねでも `message` に入れて返す。道具は `message` を
+  // そのまま出すので、ここで入れないと、追加・分割・穴あけ・結合・所属変更の最初の確定では
+  // 一般の制約違反の文だけになり、どの地物のどの年で食い違うかが伝わらない（B426 の審査）。
+  const finish =
+    options.createRefusal === true
+      ? (result: ProcessResult<DomainRoot>) => withCreateRefusalMessage(withDivergenceRefusalMessage(result))
+      : withDivergenceRefusalMessage;
+  const runProgress = (
+    root: DomainRoot,
+    steps: () => ProcessSteps<ProcessResult<DomainRoot>>,
+    request: ProgressRequest<DomainRoot>,
+    format: (result: ProcessResult<DomainRoot>) => ProcessResult<DomainRoot>,
+  ): void => {
+    const refusal = processGate?.() ?? null;
+    if (refusal !== null) {
+      request.onFinished({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: refusal });
+      return;
+    }
+    const isCurrent = (): boolean =>
+      request.isCurrent() && access.getRoot() === root && (processGate?.() ?? null) === null;
+    let sequence: ProcessSteps<ProcessResult<DomainRoot>>;
+    try {
+      sequence = steps();
+    } catch (error) {
+      request.onFinished(isCurrent() ? format(rejectionOfThrow(error)) : undefined);
+      return;
+    }
+    runProcessSteps(sequence, {
+      isCurrent,
+      onProgress: request.onProgress,
+      onFinished: (result) => request.onFinished(result === undefined ? undefined : format(result)),
+      onError: (error) => request.onFinished(format(rejectionOfThrow(error))),
+    });
+  };
   return {
     ports,
-    startProcess: (proposal) => {
-      const result = runGuarded(
-        access.getRoot(),
-        proposal,
-        bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
-      );
-      return finish === undefined ? result : finish(result);
+    startProcessWithProgress: (proposal, request) => {
+      const root = access.getRoot();
+      runProgress(root, () => startProcessSteps(
+        root, proposal, bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+      ), request, finish);
     },
+    applyResolutionsWithProgressFor: (proposal) => {
+      // Remember only completed rounds, not a speculative round discarded on stale input.
+      const accumulated = new Map<string, Resolution>();
+      return (resolutions, request) => {
+        const root = access.getRoot();
+        const proposed = new Map(accumulated);
+        for (const r of resolutions) proposed.set(r.conflictId, r);
+        runProgress(root, () => applyResolutionSteps(
+          root, proposal, [...proposed.values()],
+          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+        ), {
+          ...request,
+          onFinished: (result) => {
+            if (result !== undefined) {
+              accumulated.clear();
+              for (const r of proposed.values()) accumulated.set(r.conflictId, r);
+            }
+            request.onFinished(result);
+          },
+        }, (result) => finish(result.status === PROCESS_STATUS.Rejected
+          ? { ...result, message: editRejectionMessage(result) }
+          : result));
+      };
+    },
+    startProcess: (proposal) =>
+      finish(
+        runGuarded(
+          access.getRoot(),
+          proposal,
+          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+        ),
+      ),
     applyResolutionsFor: (proposal) => {
       const apply = createAccumulatingApply(access, portsFor(proposal), proposal, spatialCache, detector);
-      return finish === undefined ? apply : (resolutions) => finish(apply(resolutions));
+      return (resolutions) => finish(apply(resolutions));
     },
   };
 }
@@ -460,14 +484,26 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
     },
     // 吸着した頂点が後の年に吸着先と一緒に動く（所有者の裁定 2026-11-08）ので、描いた年には正しい輪が
     // 後の年で自分と交わることがある。形を変える編集と同じ関門で、確定する形の新しい自己交差・長さ 0 の
-    // 辺を断る（先に吸着してから吸着先を動かす順では編集の関門が断るので、順番によらず同じ）。
-    checkBeforeCommit: (finalState) => ringShapeViolationsIntroduced(access.getRoot(), finalState),
+    // 辺を断る（先に吸着してから吸着先を動かす順では編集の関門が断るので、順番によらず同じ）。線も同じで、
+    // 吸着した 2 つの頂点が後の年に同じ点になる線はここで断る（B420 の残り。描いた年の隣の同じ点は
+    // `confirmShape` が先に断る）。既存の線の古い長さ 0 の辺は、編集の関門と同じく引き継いで通す。
+    checkBeforeCommit: (finalState) => editedShapeViolationsIntroduced(access.getRoot(), finalState),
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Add),
   };
   // 足した面の重なりを、その面が効く後の年まで見る（B129）。形を変える編集と同じ検出。
   return assembleLiveBinding(access, ports, { createRefusal: true });
 };
+
+/**
+ * 共有頂点の座標の食い違いの関門（B426）で断られたとき、`message` を、どの地物のどの年で
+ * 食い違うかを言う文にする。食い違いでなければそのまま返す（ほかの断りの文は変えない）。
+ */
+function withDivergenceRefusalMessage(result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> {
+  if (result.status !== PROCESS_STATUS.Rejected) return result;
+  if (!Array.isArray(result.detail) || !result.detail.some(isVertexDivergence)) return result;
+  return { ...result, message: editRejectionMessage(result) };
+}
 
 /**
  * 追加・分けるの確定が形の関門（`checkBeforeCommit`）で断られたとき、文を「この形を確定しませんでした…」にする。
@@ -557,6 +593,39 @@ export const createVertexDeleteBinding = (
   // 確定と取り消しの文は「頂点の削除」（B138。以前は既定の「素性の変更」に落ちていた）。
   createLiveShapeEditBinding(access, UI_COMMAND_LABEL.VertexDelete);
 
+
+/**
+ * 分割・穴あけ・結合の提案ごとの口（B364・B85）。違うのは片の id の集め方だけなので、そこだけを
+ * 呼び手から受けて 1 本にする。関門は 2 つ:
+ * (1) 分けた片（分割の継承先と新しい片／穴をあけた元の地物と新しくできた地物）だけを
+ *     見る形の関門。新しい片が使い回した頂点は後の年に隣と一緒に動く（B154）ので、
+ *     確定する形の新しい自己交差・長さ 0 の辺を断る。もとから自分の辺に頂点が触れて
+ *     いる隣の面では、切り口で辺が 2 つに割れて「触れている辺の組」が増え、関門が
+ *     交差が増えたと読んで断るため、隣は見ない。
+ * (2) 穴・飛び地の関門（B85）。共有辺の切り口を丸めると、隣の面や過去の錨でも外周が
+ *     ずれて穴がはみ出すことがあるので、片に限らず、変わった錨だけを比べ、新しく
+ *     できた違反だけを断る。穴あけは範囲の頂点が格子の上にある分だけ丸めのずれは
+ *     小さいが、共有辺へ頂点を入れる・後の錨へ配る経路は分割と同じなので、同じ関門を掛ける。
+ */
+function carvePortsFor<Snapshot>(
+  access: DomainRootAccess,
+  ports: ConsistencyPorts<DomainRoot, Snapshot>,
+  pieceIdsOf: (proposal: EditProposal<Snapshot>) => Iterable<FeatureId>,
+): (proposal: EditProposal<Snapshot>) => ConsistencyPorts<DomainRoot, Snapshot> {
+  return (proposal) => {
+    const pieces = new Set<FeatureId>(pieceIdsOf(proposal));
+    return {
+      ...ports,
+      checkBeforeCommit: (finalState) => {
+        const before = access.getRoot();
+        const brokenShapes = ringShapeViolationsIntroduced(before, finalState).filter((v) => pieces.has(v.featureId));
+        if (brokenShapes.length > 0) return brokenShapes;
+        return ringHierarchyViolationsIntroduced(before, finalState, pieces);
+      },
+    };
+  };
+}
+
 /**
  * Build the live knife/split binding (U26 → U13). `applyProposal` is U44's
  * {@link applySplitProposal} (inheritor update + new feature) bound to the active
@@ -571,27 +640,10 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Split),
   };
-  // 新しい片が使い回した頂点は後の年に隣と一緒に動く（B154。所有者の裁定 2026-11-08）ので、追加と同じ
-  // 関門で、確定する形の新しい自己交差・長さ 0 の辺を断る。見るのは **分けた片（継承先と新しい片）だけ**。
-  // もとから自分の辺に頂点が触れている隣の面では、
-  // 切り口で辺が 2 つに割れて「触れている辺の組」が増え、関門が交差が増えたと読んで断った（GPT の審査）。
-  const portsFor = (proposal: EditProposal<SplitEditProposal>): ConsistencyPorts<DomainRoot, SplitEditProposal> => {
-    const pieces = new Set<FeatureId>([
-      proposal.snapshot.inheritorFeatureId,
-      ...proposal.snapshot.newFeatures.map((f) => f.id),
-    ]);
-    return {
-      ...ports,
-      checkBeforeCommit: (finalState) => {
-        const before = access.getRoot();
-        const brokenShapes = ringShapeViolationsIntroduced(before, finalState).filter((v) => pieces.has(v.featureId));
-        if (brokenShapes.length > 0) return brokenShapes;
-        // B85: 共有辺の切り口を丸めると、隣の面や過去の錨でも外周がずれて穴がはみ出すことがある。
-        // 分けた片に限らず、変わった錨だけを既存の関門で比べ、新しくできた違反だけを断る。
-        return ringHierarchyViolationsIntroduced(before, finalState, pieces);
-      },
-    };
-  };
+  const portsFor = carvePortsFor(access, ports, (proposal) => [
+    proposal.snapshot.inheritorFeatureId,
+    ...proposal.snapshot.newFeatures.map((f) => f.id),
+  ]);
   return assembleLiveBinding(access, ports, { portsFor, createRefusal: true });
 };
 
@@ -619,17 +671,10 @@ export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Drill),
   };
-  // 新しくできた地物が、範囲に重なった元の外周の角を使い回すと、その角は後の年に隣と一緒に動く（分割の新しい片と
-  // 同じ。B154）。分割と同じ関門で、確定する形の新しい自己交差・長さ 0 の辺を断る。見るのは、穴をあけた元の地物と
-  // 新しくできた地物だけ（隣の面は、共有辺の途中に頂点が入るだけで形は変わらない）。
-  const portsFor = (proposal: EditProposal<DrillEditProposal>): ConsistencyPorts<DomainRoot, DrillEditProposal> => {
-    const pieces = new Set<FeatureId>([proposal.snapshot.originalFeatureId, proposal.snapshot.newFeature.id]);
-    return {
-      ...ports,
-      checkBeforeCommit: (finalState) =>
-        ringShapeViolationsIntroduced(access.getRoot(), finalState).filter((v) => pieces.has(v.featureId)),
-    };
-  };
+  const portsFor = carvePortsFor(access, ports, (proposal) => [
+    proposal.snapshot.originalFeatureId,
+    proposal.snapshot.newFeature.id,
+  ]);
   return assembleLiveBinding(access, ports, { portsFor, createRefusal: true });
 };
 
@@ -659,7 +704,12 @@ export const createLiveMergeBinding: CreateLiveMergeBinding = (access) => {
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Merge),
   };
-  return assembleLiveBinding(access, ports);
+  // B85 第1項: 結合にも分割・穴あけと同じ関門を掛ける。和そのものは不変条件検査で
+  // 守られているが、重なり解決の削り・隣への頂点付け替えで壊れた面が確定へ届く道は
+  // 関門が無いと素通りする。片は結果地物だけ（対象が元から持っていた違反が結果に
+  // 残れば新しく壊したと数える。分割片と同じ扱い）。
+  const portsFor = carvePortsFor(access, ports, (proposal) => [proposal.snapshot.resultFeatureId]);
+  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true });
 };
 
 /**

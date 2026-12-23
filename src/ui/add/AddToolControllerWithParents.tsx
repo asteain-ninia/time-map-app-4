@@ -12,7 +12,8 @@ import {
 } from '../../domain/add/index';
 import { createAddSnapPorts } from './snap-ports';
 import type { Camera as RenderCameraInput, Viewport } from '../../render';
-import { featuresAt } from '../live-lookup';
+import { absentAggregates } from '../../domain/hierarchy/existence';
+import { featuresAt, recordedFeaturesAt } from '../live-lookup';
 import type { DomainRoot } from '../consistency-context';
 
 /**
@@ -49,7 +50,9 @@ export function AddToolControllerWithParents(
   const candidates: readonly ParentCandidate[] = useMemo(() => {
     const present = featuresAt(domain, currentTime);
     const presentIds = new Set(present.filter(isFaceFeature).map((f) => f.id));
-    return buildParentCandidates(present, (id) => presentIds.has(id));
+    // 記録はあるがその年に存在しない集約地物も候補の後ろに足す（B362）。
+    const absent = absentAggregates(recordedFeaturesAt(domain, currentTime));
+    return buildParentCandidates(present, (id) => presentIds.has(id), absent);
   }, [domain, currentTime]);
 
   // C1 の配線（増分 3）: 吸着と FR-29 の関門の供給元。**ここが「実装コードに 1 つも

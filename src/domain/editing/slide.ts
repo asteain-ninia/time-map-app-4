@@ -109,6 +109,8 @@ export interface ParentContainment {
    * their geometry is offset-independent and {@link firstContact} against them stays valid.
    */
   readonly regionAtScaledDelta?: (offset: { readonly lon: number; readonly lat: number }) => GeoPolygon;
+  /** B173: 同じ頂点を引くほかの穴・飛び地の親輪。同じ移動が全ての親領域に収まる必要がある。 */
+  readonly additional?: readonly ParentContainment[];
 }
 
 /** The identifier of the boundary the vertex is sliding along (render highlight). */
@@ -394,7 +396,17 @@ export interface SlideInput {
  * legally contained (境界接触は外周非交差に含めない, matching FR-25 boundary conventions).
  */
 function isOutsideContainment(p: WorldCoordinate, containment: ParentContainment): boolean {
-  return pointInPolygon(p, containment.polygon) === POINT_LOCATION.Outside;
+  return pointInPolygon(p, containment.polygon) === POINT_LOCATION.Outside ||
+    (containment.additional?.some((parent) => pointInPolygon(p, parent.polygon) === POINT_LOCATION.Outside) ?? false);
+}
+
+function containmentRegions(containment: ParentContainment | undefined): readonly ParentContainment[] {
+  if (containment === undefined) return [];
+  return containment.additional === undefined ? [containment] : [containment, ...containment.additional];
+}
+
+function containmentEdges(containment: ParentContainment): readonly BoundaryEdge[] {
+  return containment.additional === undefined ? containment.edges : containmentRegions(containment).flatMap((parent) => parent.edges);
 }
 
 /**
@@ -418,6 +430,7 @@ function constrainWithinParent(
   let pos = start;
   let target = rawTarget;
   let collided = false;
+  const edges = containmentEdges(containment);
 
   // The containment slide must NEVER relocate the vertex into another terminal
   // (受け入れ基準6 / FR-28): a slide candidate is acceptable only if it is neither
@@ -430,9 +443,15 @@ function constrainWithinParent(
     const motion = sub(target, pos);
     if (len(motion) < EPS) break;
 
-    // The proposed target is still inside the parent AND not inside another terminal:
+    // For the intersection of several parents, a contained endpoint is not proof
+    // that the path stayed in every parent (a concave parent can be crossed twice).
+    // Only read stationary edges on a leg whose start is contained in the preview
+    // regions; preserve the existing single-parent pass and moving-ring fallback.
+    const crossing = containment.additional !== undefined && isSafe(pos)
+      ? firstContact(pos, target, edges) : undefined;
+    // The proposed target stays inside the parent(s) and outside the other terminals:
     // no exit, accept it directly.
-    if (!isOutsideContainment(target, containment)) {
+    if (!isOutsideContainment(target, containment) && crossing === undefined) {
       if (isInsideAnyCandidate(target, candidates) === undefined) {
         pos = target;
       }
@@ -443,7 +462,7 @@ function constrainWithinParent(
 
     // The motion exits the parent region: find the first parent-boundary crossing
     // and slide the remainder tangentially along that edge.
-    const contact = firstContact(pos, target, containment.edges);
+    const contact = crossing ?? firstContact(pos, target, edges);
     if (contact === undefined) {
       // No proper crossing yet the target reads outside. This is the graze / denormal
       // case (e.g. the target lands essentially ON the parent boundary line and reads
@@ -455,7 +474,7 @@ function constrainWithinParent(
       const safePrefix = largestSafePrefix(pos, target, isSafe);
       if (safePrefix !== undefined && len(sub(safePrefix, pos)) > EPS) {
         collided = true;
-        const edge = nearestEdge(safePrefix, containment.edges);
+        const edge = nearestEdge(safePrefix, edges);
         if (edge !== undefined) {
           boundaries.push({ featureId: edge.featureId, edgeKey: edge.edgeKey });
         }
@@ -767,7 +786,9 @@ export function constrainSlide(input: SlideInput): SlideResult {
     const satisfiesBoth = (p: WorldCoordinate): boolean =>
       !isOutsideContainment(p, containment) && isInsideAnyCandidate(p, candidates) === undefined;
     if (!satisfiesBoth(pos)) {
-      pos = satisfiesBoth(preContainmentPos) ? preContainmentPos : start;
+      const directWithin = containment.additional === undefined || !satisfiesBoth(start) ||
+        firstContact(start, preContainmentPos, containmentEdges(containment)) === undefined;
+      pos = directWithin && satisfiesBoth(preContainmentPos) ? preContainmentPos : start;
     }
   }
 
@@ -932,11 +953,11 @@ function premisesOf(
   from: WorldCoordinate,
   candidates: readonly CandidateTerminal[],
   containment: ParentContainment | undefined,
-): { readonly enforceCandidates: boolean; readonly enforceContainment: boolean } {
+): { readonly enforceCandidates: boolean; readonly parents: readonly ParentContainment[] } {
   return {
     enforceCandidates: isInsideAnyCandidate(from, candidates) === undefined,
-    enforceContainment:
-      containment !== undefined && !isOutsideContainmentAt(from, containment, ZERO_OFFSET),
+    // 壊れた親が1つあっても、残る正しい親の拘束は棄権しない（B173）。
+    parents: containmentRegions(containment).filter((parent) => !isOutsideContainmentAt(from, parent, ZERO_OFFSET)),
   };
 }
 
@@ -950,21 +971,13 @@ function premisesOf(
 function movedPointLegal(
   moved: WorldCoordinate,
   candidates: readonly CandidateTerminal[],
-  containment: ParentContainment | undefined,
   offset: { lon: number; lat: number },
-  premises: { readonly enforceCandidates: boolean; readonly enforceContainment: boolean },
+  premises: ReturnType<typeof premisesOf>,
 ): boolean {
   if (premises.enforceCandidates && isInsideAnyCandidate(moved, candidates) !== undefined) {
     return false;
   }
-  if (
-    premises.enforceContainment &&
-    containment !== undefined &&
-    isOutsideContainmentAt(moved, containment, offset)
-  ) {
-    return false;
-  }
-  return true;
+  return !premises.parents.some((parent) => isOutsideContainmentAt(moved, parent, offset));
 }
 
 /**
@@ -1035,13 +1048,11 @@ function admissibleScale(
   // (必須1-c) The parent region at the scale being probed: moving parent vertices at
   // `committed + s·d`, so at s=0 it is the committed parent (where `from` is legal by the
   // FR-89 invariant) and it deforms along the ray exactly as the gesture deforms it.
-  const outsideParentAt = (s: number, p: WorldCoordinate): boolean =>
-    containment !== undefined &&
-    isOutsideContainmentAt(p, containment, { lon: d.lon * s, lat: d.lat * s });
-
   // (必須1-a) SEPARATE premises: enforce each invariant only where ITS premise holds — the
   // SAME flags the R2 re-check uses (single source, {@link premisesOf}).
-  const { enforceCandidates, enforceContainment } = premisesOf(from, candidates, containment);
+  const { enforceCandidates, parents } = premisesOf(from, candidates, containment);
+  const outsideParentAt = (s: number, p: WorldCoordinate): boolean =>
+    parents.some((parent) => isOutsideContainmentAt(p, parent, { lon: d.lon * s, lat: d.lat * s }));
 
   const target = at(hi);
   let scale = hi;
@@ -1054,11 +1065,11 @@ function admissibleScale(
       edge = otherContact.edge;
     }
   }
-  if (enforceContainment) {
+  for (const parent of parents) {
     // The parent edges are between two STATIONARY vertices (incident-to-moving edges are
     // dropped by the caller's HB4-2 filter), so their geometry is s-independent and this
     // analytic crossing is valid even though the point-in-polygon region deforms with s.
-    const parentContact = firstContact(from, target, containment!.edges);
+    const parentContact = firstContact(from, target, parent.edges);
     if (parentContact !== undefined && parentContact.t * hi < scale) {
       scale = parentContact.t * hi;
       edge = parentContact.edge;
@@ -1071,7 +1082,7 @@ function admissibleScale(
   const legalAtScale = (s: number): boolean => {
     const p = at(s);
     if (enforceCandidates && insideCandidate(p)) return false;
-    if (enforceContainment && outsideParentAt(s, p)) return false;
+    if (outsideParentAt(s, p)) return false;
     return true;
   };
   if (!legalAtScale(scale)) {
@@ -1079,7 +1090,7 @@ function admissibleScale(
     if (safe < scale) {
       scale = safe;
       if (edge === undefined) {
-        const all = containment === undefined ? edges : [...edges, ...containment.edges];
+        const all = containment === undefined ? edges : [...edges, ...containmentEdges(containment)];
         edge = nearestEdge(at(scale), all);
       }
     }
@@ -1225,13 +1236,13 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
     delta: { dLon: number; dLat: number },
   ): boolean => {
     const offset = { lon: delta.dLon, lat: delta.dLat };
-    if (!movedPointLegal(position, input.candidates, input.containment, offset, primaryPremises)) {
+    if (!movedPointLegal(position, input.candidates, offset, primaryPremises)) {
       return false;
     }
     for (let i = 0; i < companions.length; i += 1) {
       const c = companions[i]!;
       const moved = { lon: c.from.lon + delta.dLon, lat: c.from.lat + delta.dLat };
-      if (!movedPointLegal(moved, c.candidates, c.containment, offset, companionPremises[i]!)) {
+      if (!movedPointLegal(moved, c.candidates, offset, companionPremises[i]!)) {
         return false;
       }
     }
@@ -1304,7 +1315,7 @@ export function setDeltaAdmitsSnap(
   for (const companion of companions) {
     const moved = { lon: companion.from.lon + delta.dLon, lat: companion.from.lat + delta.dLat };
     const premises = premisesOf(companion.from, companion.candidates, companion.containment);
-    if (!movedPointLegal(moved, companion.candidates, companion.containment, offset, premises)) {
+    if (!movedPointLegal(moved, companion.candidates, offset, premises)) {
       return false;
     }
   }

@@ -151,8 +151,12 @@ export interface EmptiedParentPlan {
   readonly emptiedAtStart: boolean;
   /** 居なくなる区間（確定の年から先。古い順で重ならない）。 */
   readonly lost: readonly TimeInterval[];
-  /** 居なくなった後、下位領域が戻るので再び現れる最初の年。戻らなければ null。 */
-  readonly returnsAt: TimePoint | null;
+  /**
+   * 居なくなった後、下位領域が戻るので再び現れる年（古い順）。居なくなる区間が複数あれば、そのたびに戻る年を
+   * 並べる（B339）。戻らない区間については何も並べない。区間の終わりとは限らない（編集の前から居ない年を挟んで
+   * 戻る形では、戻る年は区間の終わりより後）。
+   */
+  readonly returns: readonly TimePoint[];
 }
 
 /**
@@ -167,12 +171,6 @@ interface EmptiedParentMoves {
   readonly gaining?: { readonly featureId: FeatureId; readonly during: readonly TimeInterval[] };
   readonly untouched?: ReadonlySet<FeatureId>;
   readonly roots?: readonly FeatureId[];
-  /**
-   * 居なくする区間を、見る相手が **集約地物として居る記録** に限る。形を持つ末端の記録は、下位領域が居なくても
-   * 当たり前なので切らない（下位領域を持つ末端は読み込みの検査が言う壊れた記録で、切ると形ごと消える）。
-   * 存続期間の編集の後ろ側の決まり（`interval-edit.ts` の `tailEmptyCuts`）と同じ絞り。
-   */
-  readonly onlyAggregateRecords?: boolean;
 }
 
 /**
@@ -190,15 +188,27 @@ export function planEmptiedParents(
   calendar: Calendar,
 ): readonly EmptiedParentPlan[] {
   const leaving = new Map<FeatureId, readonly TimeInterval[]>();
-  for (const plan of carryPlans) leaving.set(plan.targetId, plan.window);
+  const roots: FeatureId[] = [];
+  for (const plan of carryPlans) {
+    leaving.set(plan.targetId, plan.window);
+    // 移す地物の元の上位領域も規則 2 で見る（B271）。確定の年にその上位領域が居ない形（下位領域だけが
+    // 指し続け、上位領域は後の年に戻る）や、兄弟が残っていて確定の年には消えないが、兄弟が終わって
+    // 途中の年だけ空になる形では、確定の年の断面から数えた `emptiedIds` に入らない。結ぶ・形を無くす・
+    // 存続期間の編集が元の上位領域を起点にするのと同じ取り方。
+    roots.push(...parentsWithin(histories, plan.targetId, plan.window, calendar));
+  }
   // この確定で下位領域を得る既にある地物（行き先。新しく作る上位領域なら、その置き場）と、得ている区間。
   const gainingId = existingDestinationOf(destination);
   return planEmptiedParentsOf(
     histories,
     emptiedIds,
     gainingId === undefined
-      ? { leaving }
-      : { leaving, gaining: { featureId: gainingId, during: carriedWindows(carryPlans, calendar) } },
+      ? { leaving, roots }
+      : {
+          leaving,
+          roots,
+          gaining: { featureId: gainingId, during: carriedWindows(carryPlans, calendar) },
+        },
     at,
     calendar,
   );
@@ -275,7 +285,7 @@ export function planVanishEmptiedParents(
   return planEmptiedParentsOf(
     histories,
     emptied,
-    { leaving: new Map([[featureId, [window]]]), roots, onlyAggregateRecords: true },
+    { leaving: new Map([[featureId, [window]]]), roots },
     at,
     calendar,
   );
@@ -302,7 +312,7 @@ export function planIntervalEmptiedParents(
   return planEmptiedParentsOf(
     histories,
     [],
-    { leaving: new Map([[featureId, lost]]), roots, onlyAggregateRecords: true },
+    { leaving: new Map([[featureId, lost]]), roots },
     first.start,
     calendar,
   );
@@ -423,12 +433,10 @@ function planEmptiedParentsOf(
       atRecord === undefined ? hadChildren : [{ start: at, end: atRecord.end }, ...hadChildren],
       calendar,
     );
-    candidateOf.set(
-      id,
-      moves.onlyAggregateRecords === true
-        ? intersectIntervals(candidate, aggregateRecordIntervals(index, id), calendar)
-        : candidate,
-    );
+    // B191: 子が指し続けていても、親の記録が途切れている年は既に不在（板にも消滅年を出さない）。
+    // 形を持つ末端の記録も切らない。下位領域を持つ末端は壊れた記録で、切ると形ごと消える。
+    // 所属変更・結ぶ・形の消滅・存続期間の編集は同じ絞りを通す。
+    candidateOf.set(id, intersectIntervals(candidate, aggregateRecordIntervals(index, id), calendar));
   }
 
   // 一緒に居なくなる上位領域は、それ自身が居ない区間では下位領域に数えないので、変わらなくなるまで繰り返す
@@ -457,11 +465,20 @@ function planEmptiedParentsOf(
   return watched.flatMap((id) => {
     const lost = lostOf.get(id)!;
     const emptiedAtStart = emptiedSet.has(id);
-    const firstLost = lost[0];
-    if (firstLost === undefined) return emptiedAtStart ? [{ featureId: id, emptiedAtStart, lost, returnsAt: null }] : [];
+    if (lost.length === 0) return emptiedAtStart ? [{ featureId: id, emptiedAtStart, lost, returns: [] }] : [];
     const after = subtractIntervals(existenceIntervals(index, id), lost, calendar);
-    const back = after.find((iv) => compare(iv.start, firstLost.start, calendar) > 0);
-    return [{ featureId: id, emptiedAtStart, lost, returnsAt: back === undefined ? null : back.start }];
+    // 区間ごとに、その区間の後・次の区間の前に存在し始める年が「戻る年」。編集の前から居ない年を挟む形では
+    // 区間の終わりより後になり、存在しないまま次の区間に入る形では戻ったことにならない。
+    const returns = lost.flatMap((iv, i) => {
+      const nextLost = lost[i + 1];
+      const back = after.find(
+        (a) =>
+          compare(a.start, iv.start, calendar) > 0 &&
+          (nextLost === undefined || compare(a.start, nextLost.start, calendar) < 0),
+      );
+      return back === undefined ? [] : [back.start];
+    });
+    return [{ featureId: id, emptiedAtStart, lost, returns }];
   });
 }
 

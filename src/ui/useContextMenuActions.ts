@@ -48,7 +48,7 @@ export interface ContextMenuActionsDeps {
 export interface ContextMenuActions {
   readonly runUnshareIntent: (vertexIds: ReadonlySet<VertexId>, ownerFeatureId: FeatureId | null) => void;
   readonly armEditTool: (tool: ToolId) => void;
-  readonly armEditToolOn: (tool: ToolId, featureId: FeatureId) => void;
+  readonly armEditToolOn: (tool: ToolId, featureId: FeatureId, discardApproved?: boolean) => void;
   readonly focusPropertyTab: () => void;
   readonly anchorExistsAt: (featureId: FeatureId, at: TimePoint) => boolean;
   readonly composeContextMenuFor: (request: ContextMenuRequest) => ContextMenuModel | NoMenu;
@@ -150,13 +150,15 @@ export function useContextMenuActions({
    * 掴んでいる前の対象を離すために、`reArmActiveTool` と同じくいったん外して構え直す。
    */
   const armEditToolOn = useCallback(
-    (tool: ToolId, featureId: FeatureId): void => {
-      store.getState().runAfterDraftSettled(() => {
+    (tool: ToolId, featureId: FeatureId, discardApproved = false): void => {
+      const arm = () => {
         const rearms = store.getState().activeTool === tool;
         store.getState().setActiveTool(rearms ? null : tool);
         store.getState().setActiveFeature(featureId);
         if (rearms) queueMicrotask(() => store.getState().setActiveTool(tool));
-      });
+      };
+      if (discardApproved) arm();
+      else store.getState().runAfterDraftSettled(arm);
     },
     [store],
   );

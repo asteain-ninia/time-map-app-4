@@ -45,7 +45,20 @@ export type EditTool = (typeof EDIT_TOOL)[keyof typeof EDIT_TOOL];
  * edge, not yet a vertex). 教訓5.19 / 技術方針 2.1.
  */
 export type DragTarget =
-  | { readonly tool: typeof EDIT_TOOL.FeatureMove; readonly featureId: FeatureId }
+  | {
+      readonly tool: typeof EDIT_TOOL.FeatureMove;
+      readonly featureId: FeatureId;
+      /**
+       * 押したときに予約した、動く頂点ごとの新しい番号（旧番号→新番号。頂点不変化）。
+       * 動く頂点ぶんを、辺に頂点を足す道具の `newVertexId` と同じく押した時点で
+       * 予約する（集約地物は計画の動く頂点ぶん。外と共有して動かない頂点は入らない）。
+       * 確定では、実際に座標が変わった頂点だけがこの新しい番号になり、
+       * 動いていない頂点の予約は捨てる（`buildEditSnapshot` が選ぶ）。
+       * 予約が無い引き（採番の口が渡されていない呼び出し）は従来どおり
+       * 同じ番号で動く。
+       */
+      readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId>;
+    }
   | {
       readonly tool: typeof EDIT_TOOL.VertexMove;
       readonly featureId: FeatureId;
@@ -68,6 +81,13 @@ export type DragTarget =
        * their own (see the adapter's applyMove).
        */
       readonly companionVertexIds?: ReadonlySet<VertexId>;
+      /**
+       * 押したときに予約した、動く頂点ごとの新しい番号（旧番号→新番号。頂点不変化）。
+       * 主頂点と連れの頂点ぶん。確定では実際に座標が変わった頂点だけが新しい番号に
+       * なり、吸着が成立した主頂点は吸着先の番号へ付け替わる既存の経路が優先して
+       * 予約を使わない。予約が無い引きは従来どおり同じ番号で動く。
+       */
+      readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId>;
     }
   | {
       readonly tool: typeof EDIT_TOOL.EdgeAdd;

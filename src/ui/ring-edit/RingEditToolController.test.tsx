@@ -52,9 +52,8 @@ import { TOOL_ID } from '../shell/tools';
 import {
   RingEditToolController,
   type RingEditDrawSink,
-  type ScreenToWorld,
-  type FeatureAtPoint,
 } from './RingEditToolController';
+import type { ScreenToWorld, FeatureAtPoint } from '../shell/tool-ports';
 import { PROPERTY_STRINGS } from '../property/messages';
 import { REPARENT_STRINGS } from '../reparent/strings';
 import { RING_EDIT_STRINGS } from './strings';

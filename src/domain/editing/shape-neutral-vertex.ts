@@ -1,5 +1,5 @@
 // 形を変えない頂点の書き換え（B368。所有者の答え 2026-12-11「境を 1 本に保つために隣の面情報の境へ頂点を入れるとき、
-// 歴史の錨を増やさない」）。計画は `docs/ui-redesign/案/実装計画-2026-12-11-B368.md` の §2.2・§3.1。
+// 歴史の錨を増やさない」）。決まりは `docs/技術方針.md` §6.24。
 //
 // 辺の途中に一直線に並ぶ頂点は形を作らないので、「最初からその頂点があった」記録と「後から足した」記録は同じ地図に
 // なる（原則 3）。そこで、そういう頂点の出入りは、年を分けて持たない。同じ辺を同じ座標で持つ全部の面情報の全部の
@@ -19,18 +19,16 @@
 
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
-import type { WorldCoordinate } from '../coordinate';
+import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import {
   FEATURE_KIND,
   pruneVertexStore,
   referencedVertexIds,
   withLeafShape,
   withLineVertexIds,
-  withPointVertexId,
   type Feature,
   type LeafFeature,
   type LineFeature,
-  type PointFeature,
 } from '../feature';
 import { wrapLonDeg } from '../geo/longitude';
 import { isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
@@ -40,12 +38,12 @@ import type { FeatureId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, withRingVertexIds, type Ring } from '../ring';
-import type { VertexRemap } from '../shared-vertex';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertexStore, forEachHeldVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
-import { breaksRingHierarchy } from './edge-insert-guards';
+import { createVertex, createVertexStore, forEachHeldVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { breaksRingHierarchy, ringHierarchyBreakingEntries } from './edge-insert-guards';
+import { repointThroughRemap } from './vertex-repoint';
 import { BoxBuilder, REWRITE_BREAK, newBreakWithin, type Box, type RewriteBreak, type RewrittenSpan } from './rewrite-breaks';
 
 // --- 輪への並べ方（分割の切り口・辺に足した頂点・この部品が共有する） ---------------------------------
@@ -396,6 +394,47 @@ export interface ShapeNeutralResult {
 }
 
 /**
+ * 頂点 `vertices` の id の体が、全部の履歴の全部の錨で同じ点なのに表記だけ違う（経度 180 と -180、190 と -170）
+ * ものを、渡された体の表記へ揃える。経度を 360 度の整数倍だけずらし、緯度はそのままにする。ずらしても記録の
+ * 比べ（`quantizedEqual`）で同じにならない体は触らない（入れる側の例外の判定が今までどおり断る）。
+ *
+ * 入れる処理が体を持たない錨に今の表記の体を足すと、別の表記の体を持つ錨と年が重なる所で、同じ年に同じ id の
+ * 体の表記が割れてデータ整合性チェックが食い違いと言う（B357）。表記を先に全部揃えれば割れない。形は変わらない
+ * （同じ点）ので、錨は挿さず、開始年・終了年も変えない。揃える体が無ければ同じ値を返す。純関数。
+ */
+export function alignVertexNotation(
+  histories: readonly FeatureHistory[],
+  vertices: readonly Vertex[],
+): readonly FeatureHistory[] {
+  if (vertices.length === 0) return histories;
+  let changed = false;
+  const next = histories.map((history) => {
+    let touched = false;
+    const entries = history.series.entries.map((entry) => {
+      const snap = entry.anchor.snapshot;
+      let bodies: Vertex[] | undefined;
+      for (const vertex of vertices) {
+        const body = getVertex(snap.vertices, vertex.id);
+        if (body === undefined || quantizedEqual(body.coordinate, vertex.coordinate)) continue;
+        if (!samePointAcrossSeam(body.coordinate, vertex.coordinate)) continue;
+        const lon = body.coordinate.lon + 360 * Math.round((vertex.coordinate.lon - body.coordinate.lon) / 360);
+        const aligned = createVertex(vertex.id, createCoordinate(lon, body.coordinate.lat));
+        if (!quantizedEqual(aligned.coordinate, vertex.coordinate)) continue;
+        bodies ??= [...snap.vertices.byId.values()];
+        bodies[bodies.findIndex((v) => v.id === vertex.id)] = aligned;
+      }
+      if (bodies === undefined) return entry;
+      touched = true;
+      return withEntrySnapshot(entry, createAnchorSnapshot(snap.features, createVertexStore(bodies)));
+    });
+    if (!touched) return history;
+    changed = true;
+    return { featureId: history.featureId, series: { entries } };
+  });
+  return changed ? next : histories;
+}
+
+/**
  * 頂点 `vertices`（どれも T の時点の辺 a–b の途中に乗る）を、その頂点が辺の途中に乗る辺 a–b を持つ全部の履歴の全部の
  * 歴史の錨へ入れる。錨は挿さず、どの錨の開始年・終了年も変えない（計画 §2.2 の決まり（入れる））。
  *
@@ -405,9 +444,9 @@ export interface ShapeNeutralResult {
  *   座標でその辺の途中に乗る（`liesMidEdge`。端の座標は問わない。後ろの錨で端が辺の線に沿って動いても、頂点が辺の
  *   上に乗れば入れる）。その輪（線）がまだ頂点を引いていない。
  * - 例外の形: 頂点の id をその錨の効く年に別の座標で持つ錨があれば、その錨には入れない（同じ年に同じ id の体が
- *   2 つの座標を持つ）。比べは記録の比べ（`quantizedEqual`。教訓 §5.107 の 3 条件が揃う: 同じ id の体どうし・
- *   片方の体をそのまま別の錨へ足す・もう片方は書き換えずに同じ年に並ぶ）。入れない錨と年が重なる、同じ辺を引く
- *   錨も入れない（{@link closeOverTime}）。決めるのは頂点ごと。
+ *   2 つの座標を持つ）。同じ点で表記だけ違う体（経度 180 と -180）は、入れる前に表記を全部揃える
+ *   （{@link alignVertexNotation}。B357）ので例外にならない。揃えた後も記録の比べ（`quantizedEqual`）で違う体は
+ *   別の座標として断る。入れない錨と年が重なる、同じ辺を引く錨も入れない（{@link closeOverTime}）。決めるのは頂点ごと。
  * - 体は、その錨に同じ id の体が無いときだけ足す（あれば、例外の判定で同じ座標と分かっている）。
  * - 同じ辺に頂点が 2 つ以上乗るときは、辺の始まりからの距離の順に 1 回で並べる（{@link spliceSeamsAfter}）。
  *
@@ -419,7 +458,8 @@ export interface ShapeNeutralResult {
  *   体のまま入っているので、部品が畳んで書き換えると、同じ id の体の記録が錨ごとに割れる（データ整合性チェックの
  *   同じ頂点の座標の食い違い。教訓 §5.107）。畳むのは体を作る側（`geo/seam.ts` の `storedCoordinate`）の仕事で、
  *   読み込んだ記録の経度 180 ちょうどの体や範囲の外で記録された体は、そのまま持つ（`storedCoordinateOnBranchOf`）。
- *   記録に既にある id を別の表記で渡したときは、例外の形（記録が割れる）として入れない。
+ *   記録に既にある id を同じ点の別の表記で渡したときは、既にある体の表記を渡された表記へ揃えてから入れる
+ *   （{@link alignVertexNotation}）。入れる錨が 1 つも無ければ、表記も揃えない（何も書かない）。
  *
  * - T より後に始まる、辺の端が T の時点と違う点にある錨へは、入れてもその年に新しい重なり・T 字ができないときだけ入れる
  *   （その年にだけ、同じ境を別の id の頂点で持つ隣が居ると、片方にだけ頂点が入る）。
@@ -503,9 +543,13 @@ export function insertCollinearVertex(
     return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover: LEFTOVER.None };
   }
 
+  // 同じ点の別の表記で記録にある体は、入れる体の表記へ全部揃えてから決める（B357）。入れる錨が無ければ
+  // 下の返しで元の記録に戻す（表記だけ書き換えない）。
+  const aligned = alignVertexNotation(histories, vertices);
+
   const perVertex = vertices.map((v) =>
     closeOverTime(
-      histories,
+      aligned,
       (snap) => carries(snap, v) || heldBodyDiffers(snap.vertices, v),
       (snap) => carries(snap, v) && takesHere(snap, v),
       calendar,
@@ -520,12 +564,16 @@ export function insertCollinearVertex(
     const bent = new Set<AnchorEntry>();
     // 書き換えた錨の、頂点を入れた辺と頂点の外接矩形（前の年を調べる地物を、この近くに絞る）。
     const region = new BoxBuilder();
-    const next = histories.map((history, h) => {
+    const next = aligned.map((history, h) => {
       let touched = false;
       const entries = history.series.entries.map((entry, e) => {
         const snap = entry.anchor.snapshot;
         const accepted = vertices.filter((_, k) => perVertex[k]![h]![e] === true);
-        const missed = vertices.some((v, k) => perVertex[k]![h]![e] !== true && carries(snap, v));
+        // 入れる先から外した錨（端が動いた後の錨・領土リングを壊す錨。B383）も、
+        // 操作した年に効いていれば T 字が残るものとして数える。
+        const missed = vertices.some(
+          (v, k) => carries(snap, v) && (perVertex[k]![h]![e] !== true || !into(entry)),
+        );
         if (missed && effectiveAt(history.series.entries, e, at, calendar)) leftover = LEFTOVER.TJunction;
         if (accepted.length === 0 || !into(entry)) return entry;
         const seams = accepted.map((v) => ({ vertex: v, coordinate: v.coordinate }));
@@ -554,17 +602,25 @@ export function insertCollinearVertex(
     let trial = rewriteAccepted(canRewrite);
     while (trial.changed) {
       const { next, bent, region, leftover } = trial;
-      if (breaksWithin(histories, next, bent, region, calendar, (entry) => ({ start: entry.start })) === REWRITE_BREAK.None) {
+      // B383: 領土リングを新しく壊す錨には入れない（その年は T 字が残る）。
+      // 頂点が辺の線にちょうど乗る錨だけなら形は変わらないので調べない。
+      const ringBreaking =
+        bent.size === 0 ? new Set<AnchorEntry>() : ringHierarchyBreakingEntries(aligned, next, calendar);
+      if (
+        ringBreaking.size === 0 &&
+        breaksWithin(aligned, next, bent, region, calendar, (entry) => ({ start: entry.start })) === REWRITE_BREAK.None
+      ) {
         return { histories: next, applied: true, notApplied: NOT_APPLIED.None, leftover };
       }
+      for (const entry of ringBreaking) rejected.add(entry);
       // 新しい食い違いが生じる期間の錨を外し、残りの組み合わせでも境が揃うかを確かめる。
       const previousSize = rejected.size;
       next.forEach((history, h) => {
-        if (history === histories[h]) return;
+        if (history === aligned[h]) return;
         history.series.entries.forEach((entry, e) => {
-          const old = histories[h]!.series.entries[e]!;
+          const old = aligned[h]!.series.entries[e]!;
           if (entry === old) return;
-          const broken = breaksWithin(histories, next, bent, region, calendar, (candidate) =>
+          const broken = breaksWithin(aligned, next, bent, region, calendar, (candidate) =>
             candidate === entry ? { start: entry.start } : undefined,
           );
           if (broken !== REWRITE_BREAK.None) rejected.add(old);
@@ -578,13 +634,39 @@ export function insertCollinearVertex(
   const everywhere = rewriteAccepted(() => true);
   // **端の動いた後の年の錨へ入れると、その年に新しい重なり・T 字ができるなら、そういう錨には入れない**（その年にだけ、同じ境を
   // 別の id の頂点で持つ隣が居る形。S7 の Codex の審査）。入れなくても、その年の辺はどの面情報も頂点を持たないままで揃う。
-  const broken = breaksWithin(histories, everywhere.next, everywhere.bent, everywhere.region, calendar, (entry, old) =>
+  const broken = breaksWithin(aligned, everywhere.next, everywhere.bent, everywhere.region, calendar, (entry, old) =>
     endsMovedLater(old) ? { start: entry.start } : undefined,
   );
-  const { next, bent, region, leftover, changed } =
-    broken === REWRITE_BREAK.None ? everywhere : rewriteAccepted((entry) => !endsMovedLater(entry));
+  const baseInto = broken === REWRITE_BREAK.None ? () => true : (entry: AnchorEntry) => !endsMovedLater(entry);
+  let trial = broken === REWRITE_BREAK.None ? everywhere : rewriteAccepted(baseInto);
+  // B383: 領土リングを新しく壊す錨には入れず、残りの年は縫う（壊れる年は T 字が残る。
+  // 外周に接する穴の辺にだけ切り口が入る形）。頂点が辺の線にちょうど乗る錨だけなら
+  // 形は変わらないので調べない。ただし操作年に効いている錨は外さない。外すと境が
+  // 揃わず重なりそのものが生まれ、穴のはみ出しを断る関門（B85）より先に競合解決の
+  // 板が出てしまう。操作年の分は両側へ入れて境を揃え、関門に断らせる。
+  const effectiveEntries = new Set<AnchorEntry>();
+  for (const history of aligned) {
+    history.series.entries.forEach((entry, e) => {
+      if (effectiveAt(history.series.entries, e, at, calendar)) effectiveEntries.add(entry);
+    });
+  }
+  const ringRejected = new Set<AnchorEntry>();
+  while (trial.changed && trial.bent.size > 0) {
+    const ringBreaking = ringHierarchyBreakingEntries(aligned, trial.next, calendar);
+    if (ringBreaking.size === 0) break;
+    let grew = false;
+    for (const entry of ringBreaking) {
+      if (!effectiveEntries.has(entry) && !ringRejected.has(entry)) {
+        ringRejected.add(entry);
+        grew = true;
+      }
+    }
+    if (!grew) break;
+    trial = rewriteAccepted((entry) => baseInto(entry) && !ringRejected.has(entry));
+  }
+  const { next, bent, region, leftover, changed } = trial;
   if (!changed) return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover };
-  const earlier = earlierYearsBreak(histories, next, bent, region, at, calendar);
+  const earlier = earlierYearsBreak(aligned, next, bent, region, at, calendar);
   if (earlier !== NOT_APPLIED.None) return notApplied(earlier);
   return { histories: next, applied: true, notApplied: NOT_APPLIED.None, leftover };
 }
@@ -729,66 +811,6 @@ function effectiveAt(entries: readonly AnchorEntry[], e: number, at: TimePoint, 
   return end === null || compare(at, end, calendar) < 0;
 }
 
-// --- 付け替える ------------------------------------------------------------------------------------
-
-/**
- * Repoint every vertex citation in a feature through `remap` (old -> new). Pure.
- *
- * A5 perf: map each of the feature's OWN vertex ids through the remap in ONE pass
- * (`remap.get(id) ?? id`), rebuilding the feature once, instead of iterating ALL remap
- * entries and re-scanning the feature per entry (the prior form was O(remap × V) per
- * feature — at the derle scale remap≈10k re-minted union vertices made each repointed
- * neighbour cost ~10k×V). Behaviour-identical: merge / split remaps map old ids to
- * FRESHLY minted new ids (values are disjoint from keys — no chained A→B→C), so a
- * single lookup yields exactly what the sequential per-entry rewrite produced, and an
- * untouched feature keeps its object identity (unchanged ⇒ same object).
- */
-export function repointThroughRemap(feature: Feature, remap: VertexRemap): Feature {
-  const mapId = (id: VertexId): VertexId => {
-    const to = remap.get(id);
-    return to !== undefined && to !== id ? to : id;
-  };
-  switch (feature.kind) {
-    case FEATURE_KIND.Point: {
-      const to = mapId(feature.vertexId);
-      return to === feature.vertexId
-        ? feature
-        : (withPointVertexId(feature as PointFeature, to) as Feature);
-    }
-    case FEATURE_KIND.Line: {
-      let changed = false;
-      const ids = feature.vertexIds.map((id) => {
-        const to = mapId(id);
-        if (to !== id) changed = true;
-        return to;
-      });
-      return changed ? (withLineVertexIds(feature as LineFeature, ids) as Feature) : feature;
-    }
-    case FEATURE_KIND.Leaf: {
-      const rings = (feature as LeafFeature).shape.rings;
-      let changed = false;
-      const nextRings: Ring[] = rings.map((ring) => {
-        let ringChanged = false;
-        const ids = ring.vertexIds.map((id) => {
-          const to = mapId(id);
-          if (to !== id) ringChanged = true;
-          return to;
-        });
-        if (!ringChanged) return ring;
-        changed = true;
-        return withRingVertexIds(ring, ids);
-      });
-      return changed
-        ? (withLeafShape(feature as LeafFeature, createShape(nextRings)) as Feature)
-        : feature;
-    }
-    case FEATURE_KIND.Aggregate:
-      return feature; // aggregates cite no vertices (FR-35).
-    default:
-      return feature;
-  }
-}
-
 /** 付け替える前に頂点を引いていた歴史の錨 1 つの効く区間（記録の断面。開始〜`effectiveEnd`）と、付け替えたか。 */
 export interface RenamedSpan {
   readonly start: TimePoint;
@@ -823,7 +845,8 @@ export interface RenameResult {
  *   ある錨（記録された歴史でその頂点が動いている）は飛ばして先の錨も見る。
  * - **T より前へは、`from` が別の点に居た年の手前までしかさかのぼらない**。それより前の年に同じ点に居ても付け替えない。
  *   付け替えると、頂点の呼び名が「`to` → `from` → `to`」と行き来し、間に吸着した面情報が追う先を決められない。
- * - **付け替えられない錨**: `to` を別の座標で持つ（T より前。記録の比べ `quantizedEqual`。教訓 §5.107 の 3 条件が揃う）・
+ * - **付け替えられない錨**: `to` を別の点で持つ（T より前。同じ点の別の表記は、先に表記を `to` へ揃える
+ *   （{@link alignVertexNotation}。B357）ので付け替えられる）・
  *   同じ輪（線）が `from` と `to` を両方引く（付け替えると同じ頂点が 2 度並ぶ。FR-32）。付け替えられない錨と年が重なる
  *   `from` の錨も付け替えない（{@link closeOverTime} と同じ繰り返し。片方だけ替えると、その年に共有していた境が同じ座標の
  *   別の頂点に分かれる）。**T より後に `to` が動く分は見ない**。付け替えた記録を吸着先の後の年の動きに追わせるのは呼び手の
@@ -879,13 +902,16 @@ function renameDistinctTargets(
     readonly samePoint: boolean;
     readonly ok: boolean;
   }
+  // 付け替え先が同じ点の別の表記で記録にある錨は、表記を付け替え先へ揃えてから決める（B357）。
+  // 付け替える錨が無ければ元の記録に戻す（表記だけ書き換えない）。
+  const aligned = alignVertexNotation(histories, renames.map((r) => r.to));
   const byFrom = new Map(renames.map((r) => [r.from, r]));
   const byTo = new Map(renames.map((r) => [r.to.id, r]));
   const citing = new Map<VertexId, Citing[]>(renames.map((r) => [r.from, []]));
   const blocked = new Map<VertexId, AnchorRef[]>(renames.map((r) => [r.from, []]));
 
   // 1. 全部の錨を 1 度ずつ歩き、組ごとに、`from` を引く錨と、`to` を別の座標で持つ T より前の錨を集める。
-  histories.forEach((history, h) => {
+  aligned.forEach((history, h) => {
     const entries = history.series.entries;
     entries.forEach((entry, e) => {
       const { features, vertices } = entry.anchor.snapshot;
@@ -923,11 +949,11 @@ function renameDistinctTargets(
 
   // 2. 組ごとに、付け替える錨を決める。
   const remapOf = new Map<AnchorEntry, Map<VertexId, VertexId>>();
-  const entryOf = (ref: AnchorRef): AnchorEntry => histories[ref.h]!.series.entries[ref.e]!;
+  const entryOf = (ref: AnchorRef): AnchorEntry => aligned[ref.h]!.series.entries[ref.e]!;
   for (const { from, to } of renames) {
     const refs = citing.get(from)!;
-    const atT = refs.filter((r) => effectiveAt(histories[r.h]!.series.entries, r.e, at, calendar));
-    const splits = atT.some((r) => compare(r.start, at, calendar) < 0 && histories[r.h]!.featureId !== own);
+    const atT = refs.filter((r) => effectiveAt(aligned[r.h]!.series.entries, r.e, at, calendar));
+    const splits = atT.some((r) => compare(r.start, at, calendar) < 0 && aligned[r.h]!.featureId !== own);
     if (!splits) continue;
     let floor: TimePoint | undefined;
     for (const r of refs) {
@@ -958,7 +984,7 @@ function renameDistinctTargets(
   if (remapOf.size === 0) return histories;
 
   // 3. 錨ごとに 1 度だけ書き換える。
-  return histories.map((history) => {
+  return aligned.map((history) => {
     if (!history.series.entries.some((entry) => remapOf.has(entry))) return history;
     const entries = history.series.entries.map((entry) => {
       const remap = remapOf.get(entry);
@@ -1003,7 +1029,8 @@ export function roleInRing(ids: readonly VertexId[], v: VertexId, store: VertexS
 
 /**
  * 一直線の頂点を、落とせる錨からまとめて落とす（計画 §2.2）。`takes` の対象外の地物も、その頂点を引くなら
- * 錨を残す側に数える。点・線、角、後の年に動いた頂点を持つ錨と、効く年が重なる錨はそのまま残す。
+ * 錨を残す側に数える。点・線、角、後の年に別の点へ動いた頂点を持つ錨と、効く年が重なる錨はそのまま残す。
+ * 後の錨で同じ点の別の表記（経度 180 と -180）で記録にある体は、表記を今の体へ揃えてから落とす（B357）。
  */
 export function dropCollinearVertex(
   histories: readonly FeatureHistory[],
@@ -1017,10 +1044,13 @@ export function dropCollinearVertex(
     return resolved.kind === 'present' ? [resolved.entry.anchor.snapshot.vertices] : [];
   }).map((store) => getVertex(store, id)).find((body) => body !== undefined);
   if (current === undefined) return histories;
+  // 後の錨で同じ点の別の表記で記録にある体は、今の体の表記へ揃えてから決める（B357）。
+  // 落とす錨が無ければ元の記録に戻す（表記だけ書き換えない）。
+  const aligned = alignVertexNotation(histories, [current]);
 
   const holders = new WeakMap<AnchorSnapshot, readonly Feature[]>();
   const following = new WeakSet<AnchorSnapshot>();
-  for (const { series: { entries } } of histories) {
+  for (const { series: { entries } } of aligned) {
     entries.forEach((entry, i) => {
       const snap = entry.anchor.snapshot;
       if (!snap.vertices.byId.has(id)) return;
@@ -1032,7 +1062,7 @@ export function dropCollinearVertex(
 
   const rewrites = new WeakMap<AnchorSnapshot, AnchorSnapshot>();
   const accepted = closeOverTime(
-    histories,
+    aligned,
     (snap) => (holders.get(snap)?.length ?? 0) > 0,
     (snap) => {
       const body = getVertex(snap.vertices, id)!;
@@ -1052,14 +1082,14 @@ export function dropCollinearVertex(
   );
 
   if (!accepted.some((entries) => entries.some(Boolean))) return histories;
-  const next = histories.map((history, h) => {
+  const next = aligned.map((history, h) => {
     if (!accepted[h]!.some(Boolean)) return history;
     const entries = history.series.entries.map((entry, e) => accepted[h]![e]
       ? withEntrySnapshot(entry, rewrites.get(entry.anchor.snapshot)!)
       : entry);
     return { ...history, series: { entries } };
   });
-  return breaksCollinearRewrite(histories, next, calendar) ? histories : next;
+  return breaksCollinearRewrite(aligned, next, calendar) ? histories : next;
 }
 
 /**

@@ -31,6 +31,14 @@ import { changedProjectKeys } from './diff';
 /** 命令が入れ替える根（`recolor-binding` の DomainRoot と同じ）。 */
 export type DomainRoot = DomainProject;
 
+/** 検査済みの設定から用意した一度限りの記録。返事より先に何も書かない。 */
+export interface PreparedProjectSettingsChange {
+  readonly needsPropertyConsent: boolean;
+  readonly blockedByPropertyConsent?: boolean;
+  readonly commit: () => boolean;
+}
+
+
 const SETTINGS_COMMIT_KIND = defineCommandKind('project-settings-change');
 
 /**

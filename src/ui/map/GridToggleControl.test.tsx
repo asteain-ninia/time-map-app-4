@@ -20,6 +20,7 @@ import { EDIT_MODE } from '../state/session';
 import { createSessionStore } from '../state/store';
 
 import { GridToggleControl } from './GridToggleControl';
+import { GRID_TOGGLE_STRINGS } from './strings';
 
 interface TestDomain {
   readonly tag: string;
@@ -40,6 +41,11 @@ describe('GridToggleControl (FR-13 上部バー グリッド表示トグル)', (
     const store = makeStore();
     render(<GridToggleControl store={store} />);
     expect(screen.getByTestId('grid-toggle')).toHaveAttribute('aria-pressed', 'true');
+    // BH1-18: ブラウザ標準の title ではなく、ほかのボタンと同じ吹き出しで説明する。
+    const bubble = screen.getByTestId('tooltip-bubble');
+    expect(bubble).toHaveTextContent(GRID_TOGGLE_STRINGS.tooltip);
+    expect(screen.getByTestId('grid-toggle').getAttribute('aria-describedby')).toBe(bubble.id);
+    expect(screen.getByTestId('grid-toggle')).not.toHaveAttribute('title');
   });
 
   it('「読むだけ」でも押せて、保存ファイルは動かず未保存の印も立たない', () => {

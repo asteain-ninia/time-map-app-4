@@ -1,9 +1,10 @@
 // E2E 専用の操作口（合成データの投入・規模の集計・末端地物の報告）を、組み立て（App.tsx）の決まった位置で
 // 登録する hook。E2E ブリッジが無い本番のビルドでは、登録は何もしない。
 
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { createSessionStore } from '../state/store';
 import type { DomainRoot } from '../consistency-context';
+import type { StatusMessageStore } from '../shell/status-message';
 import { registerE2eHarnessAction } from './harness';
 import {
   buildSyntheticAnchorProject,
@@ -14,7 +15,20 @@ import {
 import { leafReport } from './leaf-report';
 import { projectStats } from './project-stats';
 
-export function useAppE2eHarness(store: ReturnType<typeof createSessionStore<DomainRoot>>): void {
+export function useAppE2eHarness(
+  store: ReturnType<typeof createSessionStore<DomainRoot>>,
+  statusMessages?: Pick<StatusMessageStore, 'clear'>,
+): void {
+  // 合成データの投入は実機の読み込み・新規と同じく、状態行を消してから反映する（B223）。
+  // 消さないと、反映で捨てた打ちかけの知らせ（noticeAfter）が前の文の後ろに続く。
+  // 捨てる知らせは反映後の effect で出るので、消すのは反映の前でよい。
+  const reflectSynthetic = useCallback(
+    (project: DomainRoot) => {
+      statusMessages?.clear();
+      store.getState().reflectLoadedProject(project, {});
+    },
+    [store, statusMessages],
+  );
   // E2E 専用の規模観測（T-2）。受け入れ条件が実データの規模で書かれている（775 地物・
   // 表示名の重複 12 件・2,230 頂点の地物・錨 689 件）のに、そのどれも画面からは数えられない
   // ——一覧の行は名前しか運ばず、頂点数はどこにも出ない。ドメインの値をそのまま数える口を
@@ -34,10 +48,9 @@ export function useAppE2eHarness(store: ReturnType<typeof createSessionStore<Dom
   useEffect(
     () =>
       registerE2eHarnessAction(globalThis, 'loadSyntheticProject', (count) => {
-        const s = store.getState();
-        s.reflectLoadedProject(buildSyntheticProject(s.domain, count), {});
+        reflectSynthetic(buildSyntheticProject(store.getState().domain, count));
       }),
-    [store],
+    [store, reflectSynthetic],
   );
 
   // 増分 6: **1 地物が 5 万錨**の投入口（T-2）。設計書 §F.2 の受け入れ条件がその規模で
@@ -45,13 +58,9 @@ export function useAppE2eHarness(store: ReturnType<typeof createSessionStore<Dom
   useEffect(
     () =>
       registerE2eHarnessAction(globalThis, 'loadSyntheticAnchors', (count, options) => {
-        const s = store.getState();
-        s.reflectLoadedProject(
-          buildSyntheticAnchorProject(s.domain, count, options),
-          {},
-        );
+        reflectSynthetic(buildSyntheticAnchorProject(store.getState().domain, count, options));
       }),
-    [store],
+    [store, reflectSynthetic],
   );
 
   // 増分 8B の手直し: 末端地物の中身を表示と独立に読む口（T-2）。分割の E2E が片の数・
@@ -69,22 +78,19 @@ export function useAppE2eHarness(store: ReturnType<typeof createSessionStore<Dom
   useEffect(
     () =>
       registerE2eHarnessAction(globalThis, 'loadSyntheticNested', (childCount, years, options) => {
-        const s = store.getState();
-        s.reflectLoadedProject(
-          buildSyntheticNestedProject(s.domain, childCount, years ?? [1000, 1200], options),
-          {},
+        reflectSynthetic(
+          buildSyntheticNestedProject(store.getState().domain, childCount, years ?? [1000, 1200], options),
         );
       }),
-    [store],
+    [store, reflectSynthetic],
   );
 
   // 集約地物を［動かす］で引く検査の合成データ（隣どうしが頂点を共有する）。
   useEffect(
     () =>
       registerE2eHarnessAction(globalThis, 'loadSyntheticAggregateMove', () => {
-        const s = store.getState();
-        s.reflectLoadedProject(buildSyntheticAggregateMoveProject(s.domain), {});
+        reflectSynthetic(buildSyntheticAggregateMoveProject(store.getState().domain));
       }),
-    [store],
+    [store, reflectSynthetic],
   );
 }

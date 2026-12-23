@@ -5,7 +5,7 @@
 // データ損失リスク）。ここでは実物の main プロセス上で `win.close()` を発火させ、
 //   (1) 未保存があるとウィンドウは閉じず、レンダラに 3 択ダイアログが出る,
 //   (2) キャンセルを選ぶとウィンドウは開いたまま（= 閉じない契約）,
-//   (3) 「保存せずに続行」を選ぶと実際に閉じる（ガードは通せんぼではない）,
+//   (3) 「保存せずに終了」を選ぶと実際に閉じる（ガードは通せんぼではない）,
 //   (4) 未保存が無ければダイアログ無しで閉じる,
 //   (5) ダイアログ表示中に close が再来しても 2 枚目のダイアログは開かない,
 // を実測で固定する。
@@ -29,8 +29,9 @@ import type { ChildProcess } from 'node:child_process';
 import { test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 
 import { CLOSE_GUARD_LOG } from '../src/shell/main/close-guard-log';
+import { UNSAVED_STRINGS } from '../src/ui/file-ops/strings';
 
-import { launchApp, commitOneFace } from './helpers';
+import { launchApp, commitOneFace, enterEditMode, loadSyntheticProject } from './helpers';
 import { FRESH_LAUNCH } from './shared-launch';
 
 /** Fire the REAL window close event from main (× / Alt+F4 と同じ経路). */
@@ -180,7 +181,7 @@ test.describe('FR-107 終了確認ガード（close ブリッジ）', { annotati
     }
   });
 
-  test('「保存せずに続行」を選ぶと実際に閉じる（ガードは通せんぼではない）', async () => {
+  test('「保存せずに終了」を選ぶと実際に閉じる（ガードは通せんぼではない）', async () => {
     const { app, page } = await launchApp();
     try {
       // 終わったあとは `app.process()` が読めないので、先に取っておく。
@@ -243,6 +244,108 @@ test.describe('FR-107 終了確認ガード（close ブリッジ）', { annotati
       await expect
         .poll(async () => app.windows().length, { timeout: 15_000 })
         .toBe(0);
+    } finally {
+      await app.close().catch(() => undefined);
+    }
+  });
+
+  /** 一覧の F2 で名前を打ちかける（確定はしない）。入力欄を返す。 */
+  async function startLedgerDraft(page: Page, id: string, value: string): Promise<Locator> {
+    await page.getByTestId(`feature-list-item-${id}`).click();
+    await page.getByTestId('ledger-scroller').press('F2');
+    const inline = page.getByTestId(`ledger-name-input-${id}`);
+    await expect(inline).toBeVisible();
+    await inline.fill(value);
+    await expect(inline).toBeFocused();
+    await expect(inline).toHaveValue(value);
+    return inline;
+  }
+
+  test('B35: 未保存が無くても一覧の打ちかけがあれば終了確認が出て、キャンセルで打ちかけと焦点が残る', async () => {
+    const { app, page } = await launchApp();
+    try {
+      await loadSyntheticProject(page, 10);
+      await enterEditMode(page);
+      const inline = await startLedgerDraft(page, 'syn-0000', '打ちかけの名前');
+      // 前提: 確定済みの未保存は無い（打ちかけだけが失うもの）。
+      await expect(page.getByTestId('app-identity-dirty-slot')).toHaveAttribute('data-dirty', 'false');
+      await expect(unsavedDialog(page)).toBeHidden();
+
+      await requestClose(app);
+
+      const lost = { dirty: false, drawing: false, property: false, ledger: true };
+      await expect(unsavedDialog(page)).toBeVisible();
+      expect(await liveWindows(app)).toBe(1);
+      await expect(page.getByTestId('unsaved-modal-root')).toHaveAttribute(
+        'aria-label', UNSAVED_STRINGS.replacementTitle(lost));
+      await expect(page.getByTestId('unsaved-body')).toHaveText(
+        UNSAVED_STRINGS.replacementBody(lost, true));
+      // 保存する確定済みの変更が無いので、保存の選択肢は出ない。
+      await expect(page.getByTestId('unsaved-save')).toHaveCount(0);
+      await expect(page.getByTestId('unsaved-discard')).toHaveText(UNSAVED_STRINGS.discardDraftsQuit);
+      await expect(page.getByTestId('unsaved-cancel')).toHaveText(UNSAVED_STRINGS.cancel);
+
+      await page.getByTestId('unsaved-cancel').click();
+      await expect(unsavedDialog(page)).toBeHidden();
+      await settle(app);
+      expect(await liveWindows(app)).toBe(1);
+      // 確認が焦点を取ったことで打ちかけが捨てられず、焦点も入力欄へ戻る。
+      await expect(inline).toBeVisible();
+      await expect(inline).toHaveValue('打ちかけの名前');
+      await expect(inline).toBeFocused();
+    } finally {
+      await app.close().catch(() => undefined);
+    }
+  });
+
+  test('B35: 打ちかけだけの終了確認で破棄を選ぶと実際に閉じる', async () => {
+    const { app, page } = await launchApp();
+    try {
+      const mainProcess = app.process();
+      const mainLog = collectMainLog(mainProcess);
+      await loadSyntheticProject(page, 10);
+      await enterEditMode(page);
+      await startLedgerDraft(page, 'syn-0000', '打ちかけの名前');
+      await requestClose(app);
+      await expect(unsavedDialog(page)).toBeVisible();
+
+      await pressButtonThatEndsApp(page.getByTestId('unsaved-discard'), mainLog);
+      await expect.poll(async () => app.windows().length, { timeout: 15_000 }).toBe(0);
+      await expect.poll(() => mainProcess.exitCode, { timeout: 15_000 }).toBe(0);
+    } finally {
+      await app.close().catch(() => undefined);
+    }
+  });
+
+  test('B35: 未保存と打ちかけの両方がある終了確認は、題・本文・ボタンで両方を数える', async () => {
+    const { app, page } = await launchApp();
+    try {
+      await loadSyntheticProject(page, 10);
+      await enterEditMode(page);
+      // 先に 1 件の改名を確定して未保存にする。
+      const committed = await startLedgerDraft(page, 'syn-0000', '確定した名前');
+      await committed.press('Enter');
+      await expect(page.getByTestId('feature-list-item-syn-0000')).toContainText('確定した名前');
+      await expect(page.getByTestId('app-identity-dirty-slot')).toHaveAttribute('data-dirty', 'true');
+      // 別の行で打ちかけを作る。
+      const inline = await startLedgerDraft(page, 'syn-0001', '打ちかけの名前');
+
+      await requestClose(app);
+
+      const lost = { dirty: true, drawing: false, property: false, ledger: true };
+      await expect(unsavedDialog(page)).toBeVisible();
+      await expect(page.getByTestId('unsaved-modal-root')).toHaveAttribute(
+        'aria-label', UNSAVED_STRINGS.replacementTitle(lost));
+      await expect(page.getByTestId('unsaved-body')).toHaveText(
+        UNSAVED_STRINGS.replacementBody(lost, true));
+      await expect(page.getByTestId('unsaved-save')).toHaveText(UNSAVED_STRINGS.saveQuit);
+      await expect(page.getByTestId('unsaved-discard')).toHaveText(UNSAVED_STRINGS.discardQuit);
+
+      await page.getByTestId('unsaved-cancel').click();
+      await expect(unsavedDialog(page)).toBeHidden();
+      expect(await liveWindows(app)).toBe(1);
+      await expect(inline).toHaveValue('打ちかけの名前');
+      await expect(inline).toBeFocused();
     } finally {
       await app.close().catch(() => undefined);
     }
