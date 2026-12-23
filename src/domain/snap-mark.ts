@@ -23,7 +23,7 @@
 // `collectRawIds`）ので、別の頂点に同じ id が付いて書き置きが取り違えることはない。
 
 import type { Calendar } from './time/calendar';
-import { compare as compareTime, normalize } from './time/normalized';
+import { compare as compareTime, compareNormalized, normalize, type Normalized } from './time/normalized';
 import type { TimePoint } from './time/time-point';
 import type { VertexId } from './ids';
 import type { RenamedSpan } from './editing/shape-neutral-vertex';
@@ -148,12 +148,22 @@ export function appendSnapMarks(
 ): readonly SnapMark[] {
   if (additions.length === 0) return marks ?? [];
   const list = marks ?? [];
+  // 同じ確定で足す何千件も同じ年の値を指す。時刻の正規化はこの呼出しの間、
+  // 同じ値の参照ごとに一度だけ行う（別の精度や別の年も既存の正規化で判定）。
+  const times = new Map<TimePoint, Normalized>();
+  const atOf = (at: TimePoint): Normalized => {
+    const held = times.get(at);
+    if (held !== undefined) return held;
+    const value = normalize(at, calendar);
+    times.set(at, value);
+    return value;
+  };
   const keyOf = (m: SnapMark): string =>
     [
-      normalize(m.at, calendar),
+      atOf(m.at),
       m.from,
       m.to,
-      m.trackedBefore === undefined ? 'u' : m.trackedBefore === null ? 'n' : normalize(m.trackedBefore, calendar),
+      m.trackedBefore === undefined ? 'u' : m.trackedBefore === null ? 'n' : atOf(m.trackedBefore),
     ].join('|');
   const seen = new Set(list.map(keyOf));
   const fresh: SnapMark[] = [];
@@ -164,11 +174,11 @@ export function appendSnapMarks(
     fresh.push(mark);
   }
   if (fresh.length === 0) return list;
-  fresh.sort((a, b) => compareTime(a.at, b.at, calendar));
+  fresh.sort((a, b) => compareNormalized(atOf(a.at), atOf(b.at)));
   const out: SnapMark[] = [];
   let i = 0;
   for (const mark of fresh) {
-    while (i < list.length && compareTime(list[i]!.at, mark.at, calendar) <= 0) {
+    while (i < list.length && compareNormalized(atOf(list[i]!.at), atOf(mark.at)) <= 0) {
       out.push(list[i]!);
       i += 1;
     }

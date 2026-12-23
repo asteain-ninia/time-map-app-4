@@ -3,7 +3,7 @@
 // 後条件は不変条件検査（同じ番号の体はどの錨でも同じ座標）で、
 // 食い違いが増えていないことを見る。
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { applyEditProposal, reportVertexCarryForward } from './apply-proposal';
 import { applyAddProposal } from './apply-add-proposal';
@@ -596,4 +596,48 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     expect(cited(snapped, 'f-x', 3000)).toContain('c3@30,10');
     expect(checkVertexCoordinateInvariant(snapped.histories).divergences).toEqual([]);
   });
+});
+
+it('同じ年に1600頂点を2回付け替えると、時刻の文字列は頂点ごとに作らない', () => {
+  const size = 1600;
+  const at = timePointYear(1500);
+  const vertices = Array.from({ length: size }, (_, i) => {
+    const angle = 2 * Math.PI * i / size;
+    return createVertex(asVertexId('whole-' + String(i)), {
+      lon: Math.round(10 * Math.cos(angle) * 1e7) / 1e7,
+      lat: Math.round(10 * Math.sin(angle) * 1e7) / 1e7,
+    });
+  });
+  const id = asFeatureId('large');
+  const leaf = createLeafFeature(id, createBasicAttributes('large', 0, 0), color,
+    createShape([createTerritoryRing(asRingId('large-r'), vertices.map((v) => v.id))]));
+  const base = applyAddProposal(emptyProject(), createEditProposal(id, timePointYear(0),
+    { feature: leaf, vertices, sharedCandidateIds: new Map() }));
+  const move = (root: DomainProject, step: number): DomainProject => {
+    const before = snapshotAt(root, 'large', 1500);
+    const f = before.features[0]!;
+    const renames = new Map(referencedVertexIds(f).map((from, i) =>
+      [from, asVertexId('whole-' + String(step) + '-' + String(i))]));
+    const moved = [...renames].map(([from, to]) => {
+      const body = before.vertices.byId.get(from)!;
+      return createVertex(to, { lon: Math.round((body.coordinate.lon + 0.125) * 1e7) / 1e7, lat: body.coordinate.lat });
+    });
+    return applyEditProposal(root, createEditProposal(id, at,
+      { feature: f, vertices: moved, movedVertexRenames: renames }), calendar);
+  };
+  const first = move(base, 1);
+  const stringify = vi.spyOn(JSON, 'stringify');
+  let second: DomainProject;
+  let calls: number;
+  try {
+    second = move(first, 2);
+    calls = stringify.mock.calls.filter(([value]) => value === at).length;
+  } finally {
+    stringify.mockRestore();
+  }
+  expect(calls).toBeLessThan(12);
+  expect(second.snapMarks).toHaveLength(size);
+  expect(second.snapMarks?.map((m) => m.from)).toEqual(vertices.map((v) => v.id));
+  expect(second.snapMarks?.map((m) => m.to)).toEqual(referencedVertexIds(featureAt(second, 'large', 1500)));
+  expect(checkVertexCoordinateInvariant(second.histories).divergences).toEqual([]);
 });
