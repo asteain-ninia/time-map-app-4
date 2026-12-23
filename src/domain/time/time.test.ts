@@ -19,6 +19,7 @@ import {
   validate,
   type CompleteTimePoint,
 } from './index';
+import { intervalsTest } from './normalized';
 
 const cal = getCalendar('gregorian');
 
@@ -270,5 +271,19 @@ describe('isWithin (half-open interval [start, end))', () => {
     expect(isWithin(timePointYear(9999), start, null, cal)).toBe(true);
     expect(isWithin(start, start, null, cal)).toBe(true);
     expect(isWithin(timePointYear(1999), start, null, cal)).toBe(false);
+  });
+});
+
+describe('intervalsTest（区間のどれかに入るか）', () => {
+  const y = timePointYear;
+  it('始まりを含み、終わりを含まず、終わりの無い区間はずっと先まで続く', () => {
+    const inside = intervalsTest([{ start: y(2000), end: y(2010) }, { start: y(2020), end: null }], cal);
+    expect([1999, 2000, 2009, 2010, 2019, 2020, 9999].map((year) => inside(y(year)))).toEqual(
+      [false, true, true, false, false, true, true],
+    );
+  });
+
+  it('区間が無ければどの時刻も入らない', () => {
+    expect(intervalsTest([], cal)(y(2000))).toBe(false);
   });
 });

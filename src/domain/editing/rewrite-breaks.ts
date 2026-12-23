@@ -28,7 +28,7 @@ import type { Ring } from '../ring';
 import { detectTerminalOverlaps } from '../spatial/overlap';
 import { createTerminalShapeCache, extractTerminalShapes } from '../spatial/terminals';
 import type { Calendar } from '../time/calendar';
-import { compare } from '../time/normalized';
+import { intervalsTest } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { getVertex, type VertexStore } from '../vertex';
 
@@ -66,10 +66,8 @@ export function newBreakWithin(
   calendar: Calendar,
 ): RewriteBreak {
   if (spans.length === 0) return REWRITE_BREAK.None;
-  const within = (t: TimePoint, onlyBent: boolean): boolean =>
-    spans.some((sp) =>
-      (!onlyBent || sp.bent) && compare(sp.start, t, calendar) <= 0 && (sp.end === null || compare(t, sp.end, calendar) < 0),
-    );
+  const within = intervalsTest(spans, calendar);
+  const withinBent = intervalsTest(spans.filter((sp) => sp.bent), calendar);
 
   // 書き換えた辺の近くの履歴だけ（並びは保つ。同じ id の頂点は後勝ちなので、並びを変えると答えが変わる）。
   const near = before.flatMap((history, h) =>
@@ -77,7 +75,7 @@ export function newBreakWithin(
   );
   const nearBefore = near.map((h) => before[h]!);
   const nearAfter = near.map((h) => after[h]!);
-  const times = distinctAnchorTimes(nearAfter, calendar).filter((t) => within(t, false));
+  const times = distinctAnchorTimes(nearAfter, calendar).filter(within);
   if (times.length === 0) return REWRITE_BREAK.None;
 
   // 1. 新しい重なり。
@@ -91,7 +89,7 @@ export function newBreakWithin(
   const bends = bendsBySnapshot(nearBefore, nearAfter);
   const edgesNear = createNearEdges(region);
   for (const t of times) {
-    if (!within(t, true)) continue;
+    if (!withinBent(t)) continue;
     const slice = existingSliceAt(nearAfter, t, calendar);
     if (cannotOverlapNewly(slice, bends, edgesNear)) continue;
     const old = pairsIn(existingSliceAt(nearBefore, t, calendar));
