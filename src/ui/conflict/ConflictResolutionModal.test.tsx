@@ -34,7 +34,7 @@ import { ConflictResolutionModal } from './ConflictResolutionModal';
 import type { ApplyResolutionsWithProgress } from './useConflictResolution';
 import type { ProgressRequest } from '../shell/process-progress';
 import type { ConflictShapes } from './preview';
-import { POLICY_STRINGS, REJECTION_TEXT } from './strings';
+import { ACTION_STRINGS, CONFLICT_ROW_TEXT, POLICY_STRINGS, REJECTION_TEXT } from './strings';
 import { createCompositeCommand } from '../../domain/command/index';
 
 const FA = asFeatureId('a');
@@ -761,9 +761,17 @@ describe('一つの行だけを反転しても解けない重なり', () => {
     await user.click(screen.getByTestId('conflict-apply'));
     expect(screen.getByTestId('conflict-rejection')).toBeInTheDocument();
     expect(onCommitted).not.toHaveBeenCalled();
+    // 2 行目はどちらを残しても断られた。まだ試していない組で、自分で選んだ残し方に最も近いのは 1 行目を変える組。
+    expect(screen.getByTestId('conflict-retry-guide')).toHaveTextContent(ACTION_STRINGS.retryNext(['名前-a／名前-b']));
     // 先の行まで選び直す案。ボタンを押しても確定しない。
     await user.click(screen.getByTestId('conflict-retry-untried'));
     expect(screen.getByTestId(`policy-c1-${FB}`)).toBeChecked();
+    // 2 行目は断られたときの選び方のまま。変わった 1 行目にだけ印が付く。
+    expect(screen.getByTestId(`policy-c2-${FC}`)).toBeChecked();
+    expect(within(screen.getByTestId('conflict-row-c1')).getByTestId('conflict-row-changed')).toHaveTextContent(
+      CONFLICT_ROW_TEXT.changedFromOwnChoice,
+    );
+    expect(within(screen.getByTestId('conflict-row-c2')).queryByTestId('conflict-row-changed')).not.toBeInTheDocument();
     expect(apply).toHaveBeenCalledTimes(2);
     expect(onCommitted).not.toHaveBeenCalled();
     await user.click(screen.getByTestId('conflict-apply'));
@@ -776,11 +784,11 @@ describe('一つの行だけを反転しても解けない重なり', () => {
 describe('選び直し案は同じ試行に限る', () => {
   const a = conflict('first', FA, FB);
   const b = conflict('later', FA, FC);
-  const reject = (c: Conflict): ProcessResult<unknown> => ({
+  const reject = (c: Conflict, adjustFeatureId: FeatureId = c.b.featureId): ProcessResult<unknown> => ({
     status: PROCESS_STATUS.Rejected,
     kind: REJECTION_KIND.ConstraintViolation,
     message: MSG_CONSTRAINT_VIOLATION,
-    detail: { kind: UNTRIMMABLE_CONFLICT_KIND, conflict: c, adjustFeatureId: c.b.featureId },
+    detail: { kind: UNTRIMMABLE_CONFLICT_KIND, conflict: c, adjustFeatureId },
   });
   it('再競合の行へ移った後の断りは初期の行の組合せとして数えない', () => {
     const apply = vi.fn()
@@ -825,19 +833,28 @@ describe('選び直し案は同じ試行に限る', () => {
     expect(screen.getByTestId('policy-first-b')).toBeChecked();
     fireEvent.click(screen.getByTestId('conflict-apply'));
     expect(screen.queryByTestId('conflict-retry-untried')).not.toBeInTheDocument();
-    expect(screen.getByTestId('conflict-rejection')).toHaveTextContent('2通りはすべて確定できませんでした');
+    expect(screen.getByTestId('conflict-rejection')).toHaveTextContent(ACTION_STRINGS.retryNone(2));
     expect(apply).toHaveBeenCalledTimes(2);
   });
 
-  it('2通りとも断られたことを確認したら、未試行案があると言わない', () => {
-    const apply = vi.fn(() => reject(a));
+  it('1 行の両方が断られたら、未試行案があると言わず、もう断られた選び方も勧めない', () => {
+    const apply = vi.fn((r: readonly Resolution[]) =>
+      reject(a, r[0]!.priorityFeatureId === a.a.featureId ? a.b.featureId : a.a.featureId));
     renderModal([a], { applyResolutions: apply, captureCurrent: () => () => true });
     fireEvent.click(screen.getByTestId('policy-first-a'));
     fireEvent.click(screen.getByTestId('conflict-apply'));
+    // 1 回目: 何が起きたかと、まだ試していない選び方で変わる行を言う。
+    const first = screen.getByTestId('conflict-rejection');
+    expect(first).toHaveTextContent(REJECTION_TEXT.untrimmableFact('名前-a', '名前-b'));
+    expect(first).toHaveTextContent(ACTION_STRINGS.retryNext(['名前-a／名前-b']));
     fireEvent.click(screen.getByTestId('conflict-retry-untried'));
     fireEvent.click(screen.getByTestId('conflict-apply'));
     expect(screen.queryByTestId('conflict-retry-untried')).not.toBeInTheDocument();
-    expect(screen.getByTestId('conflict-rejection')).toHaveTextContent('2通りはすべて確定できませんでした');
+    const second = screen.getByTestId('conflict-rejection');
+    expect(second).toHaveTextContent(REJECTION_TEXT.untrimmableFact('名前-b', '名前-a'));
+    expect(second).toHaveTextContent(ACTION_STRINGS.retryNone(2));
+    // 「名前-a を残す側に選ぶか」は、その選び方がもう断られているので言わない（案内の無い場面の文は出さない）。
+    expect(second).not.toHaveTextContent(REJECTION_TEXT.untrimmable('名前-b', '名前-a', 1));
     expect(apply).toHaveBeenCalledTimes(2);
   });
 });
@@ -855,4 +872,88 @@ it('同じ根を確認する口の無い経路では、未試行と断言しな�
   fireEvent.click(screen.getByTestId('policy-single-a'));
   fireEvent.click(screen.getByTestId('conflict-apply'));
   expect(screen.queryByTestId('conflict-retry-untried')).not.toBeInTheDocument();
+});
+
+describe('断られた後の次の手（B468）', () => {
+  const r1 = conflict('r1', FA, FB);
+  const r2 = conflict('r2', FC, FD);
+  const r3 = conflict('r3', FA, FD);
+  /** 確定する形の関門の断り（どの選び方でも返す）。 */
+  const gate = {
+    status: PROCESS_STATUS.Rejected,
+    kind: REJECTION_KIND.ConstraintViolation,
+    message: MSG_CONSTRAINT_VIOLATION,
+    detail: [{ kind: 'ring-hierarchy' }],
+  } as const;
+  const alwaysRefuse = () => vi.fn((): ProcessResult<unknown> => gate);
+  const chooseAndApply = (choices: readonly string[]): void => {
+    for (const id of choices) fireEvent.click(screen.getByTestId(id));
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+  };
+
+  it('断りの文に続けて、選び方を変える手と、案が変える行を言う。案を置いただけでは確定しない', () => {
+    const apply = alwaysRefuse();
+    const onCommitted = vi.fn();
+    renderModal([r1, r2, r3], { applyResolutions: apply, onCommitted, captureCurrent: () => () => true });
+    chooseAndApply(['policy-r1-a', 'policy-r2-c', 'policy-r3-a']);
+    const banner = screen.getByTestId('conflict-rejection');
+    expect(banner).toHaveTextContent(gate.message);
+    // 変わる行を、置く前に言う（1 行だけ。同数なら下の行から）。
+    expect(screen.getByTestId('conflict-retry-guide')).toHaveTextContent(ACTION_STRINGS.retryNext(['名前-a／名前-d']));
+    fireEvent.click(screen.getByTestId('conflict-retry-untried'));
+    expect(screen.getByTestId('policy-r1-a')).toBeChecked();
+    expect(screen.getByTestId('policy-r2-c')).toBeChecked();
+    expect(screen.getByTestId('policy-r3-d')).toBeChecked();
+    expect(screen.getAllByTestId('conflict-row-changed')).toHaveLength(1);
+    expect(within(screen.getByTestId('conflict-row-r3')).getByTestId('conflict-row-changed')).toHaveTextContent(
+      CONFLICT_ROW_TEXT.changedFromOwnChoice,
+    );
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(onCommitted).not.toHaveBeenCalled();
+  });
+
+  it('案を重ねても、変えるのは自分で選んだ残し方から 1 行ずつ（前の案の変更を持ち越さない）', () => {
+    renderModal([r1, r2, r3], { applyResolutions: alwaysRefuse(), captureCurrent: () => () => true });
+    chooseAndApply(['policy-r1-a', 'policy-r2-c', 'policy-r3-a']);
+    fireEvent.click(screen.getByTestId('conflict-retry-untried'));
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    // 2 つ目の案: 2 行目だけを変え、3 行目は自分で選んだ a に戻す（a・d・d にはしない）。
+    expect(screen.getByTestId('conflict-retry-guide')).toHaveTextContent(ACTION_STRINGS.retryNext(['名前-c／名前-d']));
+    fireEvent.click(screen.getByTestId('conflict-retry-untried'));
+    expect(screen.getByTestId('policy-r1-a')).toBeChecked();
+    expect(screen.getByTestId('policy-r2-d')).toBeChecked();
+    expect(screen.getByTestId('policy-r3-a')).toBeChecked();
+    expect(screen.getAllByTestId('conflict-row-changed')).toHaveLength(1);
+    expect(within(screen.getByTestId('conflict-row-r2')).getByTestId('conflict-row-changed')).toBeInTheDocument();
+  });
+
+  it('置いた案を利用者が選び直して［適用］したら、その選び方が次の案の基準になる。選び直した行の印は消える', () => {
+    renderModal([r1, r2, r3], { applyResolutions: alwaysRefuse(), captureCurrent: () => () => true });
+    chooseAndApply(['policy-r1-a', 'policy-r2-c', 'policy-r3-a']);
+    fireEvent.click(screen.getByTestId('conflict-retry-untried'));
+    // 案（a・c・d）の 1 行目を b に選び直しても、3 行目の印は残る。3 行目を選び直すと消える。
+    fireEvent.click(screen.getByTestId('policy-r1-b'));
+    expect(screen.getAllByTestId('conflict-row-changed')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('policy-r3-a'));
+    expect(screen.queryByTestId('conflict-row-changed')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    fireEvent.click(screen.getByTestId('conflict-retry-untried'));
+    // 基準は利用者が適用した b・c・a。そこから 3 行目だけを変える（1 行目は b のまま）。
+    expect(screen.getByTestId('policy-r1-b')).toBeChecked();
+    expect(screen.getByTestId('policy-r2-c')).toBeChecked();
+    expect(screen.getByTestId('policy-r3-d')).toBeChecked();
+  });
+
+  it('行が 8 行より多くても案を示す', () => {
+    const many = Array.from({ length: 12 }, (_, n) => conflict(`m${String(n)}`, FA, asFeatureId(`x${String(n)}`)));
+    const last = many[many.length - 1]!;
+    renderModal(many, { applyResolutions: alwaysRefuse(), captureCurrent: () => () => true });
+    chooseAndApply(many.map((c) => `policy-${c.id}-${String(c.b.featureId)}`));
+    expect(screen.getByTestId('conflict-retry-guide')).toHaveTextContent(
+      ACTION_STRINGS.retryNext([`名前-a／名前-${String(last.b.featureId)}`]),
+    );
+    fireEvent.click(screen.getByTestId('conflict-retry-untried'));
+    expect(screen.getByTestId(`policy-${last.id}-a`)).toBeChecked();
+    expect(screen.getByTestId(`policy-${many[0]!.id}-${String(many[0]!.b.featureId)}`)).toBeChecked();
+  });
 });

@@ -35,7 +35,7 @@ import {
   type ConflictListVM,
 } from './model';
 import { REJECTION_TEXT } from './strings';
-import { retryMask, untriedChoices } from './retry-choices';
+import { choicesKey, draftsOfChoices, nearestUntried, rowChoices, type RowChoice } from './retry-choices';
 import { withReportHint } from '../strings';
 import type { ProgressRequest } from '../shell/process-progress';
 import { PROCESS_PROGRESS_STRINGS } from '../shell/strings';
@@ -92,9 +92,23 @@ export interface ConflictResolutionState<S> {
   readonly progress: ProcessProgress | null;
   /** The Japanese rejection message when `phase === Rejected` (FR-115). */
   readonly rejectionMessage: string | null;
-  readonly retrySuggestion: { readonly drafts: ResolutionDrafts | null; readonly tried: number; readonly total: number } | null;
+  /** 断られた後の次の手（B468）。断られた選び方を覚えない場面（修復・行が変わった後など）は null。 */
+  readonly retrySuggestion: RetrySuggestion | null;
+  /** ［まだ試していない選び方を表示］が、利用者が自分で選んだ残し方から残す地物を変えた行（重なりの id）。 */
+  readonly suggestedChanges: ReadonlySet<string>;
   /** The committed result when `phase === Committed` (the host closes + records). */
   readonly committed: ProcessResult<S> | null;
+}
+
+/** 断られた後の次の手（B468）。 */
+export interface RetrySuggestion {
+  /**
+   * まだ断られていない選び方のうち、利用者が自分で選んだ残し方から変える行が最少のもの。null は、全部の選び方が
+   * 断られた。
+   */
+  readonly drafts: ResolutionDrafts | null;
+  /** `drafts` が、利用者が自分で選んだ残し方から残す地物を変える行（重なりの id。行の順）。 */
+  readonly changed: readonly string[];
 }
 
 export interface ConflictResolutionActions {
@@ -136,14 +150,41 @@ export interface UseConflictResolutionOptions<S> {
   readonly onCommitted?: ((result: ProcessResult<S>) => void) | undefined;
 }
 
-/** 断られたときにダイアログへ出す文。削った形が作れないときは、どの地物かを名前で言う（B130）。 */
-function rejectionText(rejected: RejectedResult, rowCount: number): string {
+/**
+ * 断られたときにダイアログへ出す文。削った形が作れないときは、どの地物かを名前で言う（B130）。`guided` は、次に
+ * どうするかを別の文で言う場面（{@link RetrySuggestion}）。そのときは何が起きたかだけを言う。
+ */
+function rejectionText(rejected: RejectedResult, rowCount: number, guided: boolean): string {
   if (rejected.kind === REJECTION_KIND.Internal) return withReportHint(rejected.message);
   const untrimmable = untrimmableConflictOf(rejected);
   if (untrimmable === undefined) return rejected.message;
   const { a, b } = untrimmable.conflict;
   const [trimmed, kept] = untrimmable.adjustFeatureId === a.featureId ? [a, b] : [b, a];
-  return REJECTION_TEXT.untrimmable(kept.displayName, trimmed.displayName, rowCount);
+  return guided
+    ? REJECTION_TEXT.untrimmableFact(kept.displayName, trimmed.displayName)
+    : REJECTION_TEXT.untrimmable(kept.displayName, trimmed.displayName, rowCount);
+}
+
+/**
+ * 断られた選び方 `choices` を覚え（`rejected` に足す）、次の手を返す。
+ *
+ * 次の案は、利用者が自分で選んだ残し方 `own` から変える行が最少の組にする。案は変える行の少ない順に出るので、
+ * 最初に確定できる組は、確定できる組のうち `own` から変える行が最少の組になる。直前に断られた組を基準にすると、
+ * 案を重ねるうちに利用者の選び方から離れる（`retry-choices.ts` の冒頭）。
+ */
+function suggestAfterRejection(
+  conflicts: readonly Conflict[],
+  choices: readonly RowChoice[],
+  own: readonly RowChoice[],
+  rejected: Set<string>,
+): RetrySuggestion {
+  rejected.add(choicesKey(choices));
+  const next = nearestUntried(own, rejected);
+  if (next === null) return { drafts: null, changed: [] };
+  return {
+    drafts: draftsOfChoices(conflicts, next),
+    changed: conflicts.filter((_, i) => next[i] !== own[i]).map((c) => c.id),
+  };
 }
 
 /**
@@ -172,10 +213,20 @@ export function useConflictResolution<S>(
   // 試した選択は下書きとは別の観測。最初の行だけが続き、同じ書類・提案である場合に限る。
   const retryHistory = useRef<{
     readonly pending: ConflictsPendingResult<S>;
-    readonly failed: Set<number>;
+    /** 断られた選び方（`choicesKey`）。 */
+    readonly rejected: Set<string>;
     readonly isCurrent: () => boolean;
     available: boolean;
+    /** 利用者が自分で選んで［適用］した、いちばん新しい残し方。案の基準。 */
+    own: readonly RowChoice[] | null;
+    /**
+     * 案を選択欄に置いてから、利用者が行を選び直していない。そのまま［適用］されたら `own` は替えない（案は
+     * 利用者の選び方ではない）。
+     */
+    suggestionPlaced: boolean;
   } | null>(null);
+  // 選択欄に置いた案。案が変えた行の印は、その行がまだ案のとおりに選ばれている間だけ出す（下の `suggestedChanges`）。
+  const [placedSuggestion, setPlacedSuggestion] = useState<RetrySuggestion | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<ProcessProgress | null>(null);
   const tokenRef = useRef<object | null>(null);
@@ -191,6 +242,8 @@ export function useConflictResolution<S>(
     (conflictId: string, priorityFeatureId: FeatureId) => {
       if (tokenRef.current !== null) return;
       setDrafts((d) => setDraftPriority(d, conflictId, priorityFeatureId));
+      // 利用者が 1 行でも選び直したら、次の［適用］は利用者の選び方として扱う。
+      if (retryHistory.current !== null) retryHistory.current.suggestionPlaced = false;
     },
     [],
   );
@@ -233,6 +286,8 @@ export function useConflictResolution<S>(
       return;
     }
     setDrafts(retrySuggestion.drafts);
+    history.suggestionPlaced = true;
+    setPlacedSuggestion(retrySuggestion);
     setRetrySuggestion(null);
     setRejectionMessage(null);
     phaseRef.current = MODAL_PHASE.Resolving;
@@ -250,14 +305,21 @@ export function useConflictResolution<S>(
     const capturedCurrent = captureCurrent?.();
     if (retryHistory.current === null) {
       retryHistory.current = {
-        pending, failed: new Set(), available: options.allowRetryAlternatives !== false && capturedCurrent !== undefined,
+        pending, rejected: new Set(),
+        available: options.allowRetryAlternatives !== false && capturedCurrent !== undefined,
         isCurrent: capturedCurrent ?? (() => true),
+        own: null, suggestionPlaced: false,
       };
     }
     const history = retryHistory.current;
-    const mask = history.available && history.pending === pending && history.isCurrent() &&
-      conflicts === pending.conflicts ? retryMask(conflicts, drafts) : undefined;
+    const choices = history.available && history.pending === pending && history.isCurrent() &&
+      conflicts === pending.conflicts ? rowChoices(conflicts, drafts) : undefined;
+    // 置いた案をそのまま［適用］したのでなければ、これが利用者の選び方。
+    if (choices !== undefined && (history.own === null || !history.suggestionPlaced)) history.own = choices;
+    history.suggestionPlaced = false;
     const accept = (result: ProcessResult<S>): void => {
+      // 結果が出たら、案が変えた行の印は役目を終える（断られたら、次の案が変える行を言い直す）。
+      setPlacedSuggestion(null);
       switch (result.status) {
         case PROCESS_STATUS.Committed:
           setRetrySuggestion(null);
@@ -290,7 +352,7 @@ export function useConflictResolution<S>(
           setRejectionMessage(null);
           setPhase(MODAL_PHASE.Resolving);
           break;
-        case PROCESS_STATUS.Rejected:
+        case PROCESS_STATUS.Rejected: {
           // Discard the transient drafts on rejection too (教訓 5.2 全経路で破棄): the
           // policy set that produced the rejection is spent, so the Rejected modal
           // must not stay immediately re-applicable with the same (rejected) choices.
@@ -298,20 +360,18 @@ export function useConflictResolution<S>(
           // 時刻の断り・古い状況の結果は「選び方で断られた」と数えない。
           // 内部エラーになった選び方は試した分として覚える。覚えないと、
           // その選び方が「まだ試していない」としてまた置かれる。
-          if (mask !== undefined && history.isCurrent() &&
+          const guided = choices !== undefined && history.isCurrent() &&
             ((result.kind === REJECTION_KIND.ConstraintViolation && result.detail !== undefined) ||
               result.kind === REJECTION_KIND.ConvergenceFailure ||
-              result.kind === REJECTION_KIND.Internal)) {
-            history.failed.add(mask);
-            setRetrySuggestion({
-              drafts: untriedChoices(conflicts, mask, history.failed),
-              tried: history.failed.size, total: 2 ** conflicts.length,
-            });
-          } else setRetrySuggestion(null);
-          setRejectionMessage(rejectionText(result, conflictsRef.current.length));
+              result.kind === REJECTION_KIND.Internal);
+          setRetrySuggestion(
+            guided ? suggestAfterRejection(conflicts, choices, history.own ?? choices, history.rejected) : null,
+          );
+          setRejectionMessage(rejectionText(result, conflictsRef.current.length, guided));
           phaseRef.current = MODAL_PHASE.Rejected;
           setPhase(MODAL_PHASE.Rejected);
           break;
+        }
       }
     };
     if (applyResolutionsWithProgress === undefined) {
@@ -354,6 +414,11 @@ export function useConflictResolution<S>(
   }, [phase, conflicts, drafts, applyResolutions, applyResolutionsWithProgress, pending, captureCurrent, onCommitted, options.allowRetryAlternatives]);
 
   const listVM = useMemo(() => buildConflictListVM(conflicts, drafts), [conflicts, drafts]);
+  const suggestedChanges = useMemo((): ReadonlySet<string> => {
+    const placed = placedSuggestion?.drafts ?? null;
+    if (placedSuggestion === null || placed === null) return new Set();
+    return new Set(placedSuggestion.changed.filter((id) => drafts.has(id) && drafts.get(id) === placed.get(id)));
+  }, [placedSuggestion, drafts]);
   const unresolved = useMemo(
     () => unresolvedConflictIds(conflicts, drafts),
     [conflicts, drafts],
@@ -377,6 +442,7 @@ export function useConflictResolution<S>(
     progress,
     rejectionMessage,
     retrySuggestion,
+    suggestedChanges,
     committed,
     choosePriority,
     apply,
