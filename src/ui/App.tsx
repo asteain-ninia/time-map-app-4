@@ -895,6 +895,10 @@ export function App(): JSX.Element {
     },
     [statusMessageStore],
   );
+  const onAddPendingNavigationLost = useCallback((kind: 'tool' | 'time') => {
+    // 地物の追加の結果の後ろへ続け、保存自体は成功したという文も残す。
+    statusMessageStore.noticeAfter(ADD_STRINGS.saveNavigationNotApplied(kind));
+  }, [statusMessageStore]);
   // 道具が掴んでいた面がいまの年に居なくなり、手放したことを言う（B112）。移動の知らせに上書き
   // されないよう、印を外したときと同じく移動の知らせの後ろへ続ける文としても控える。
   const onToolTargetGone = useCallback(
@@ -3235,6 +3239,7 @@ export function App(): JSX.Element {
               optionBar={optionBarStore}
               addDraft={addDraftStore}
               onCommitted={onAddCommitted}
+              onPendingNavigationLost={onAddPendingNavigationLost}
               onConflicts={onAddConflicts}
               onDrawingChange={setAddDrawing}
               onToolPointUndoChange={onToolPointUndoChange}

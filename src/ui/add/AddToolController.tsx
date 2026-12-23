@@ -44,7 +44,7 @@ import {
   type ParentCandidate,
 } from '../../domain/add/index';
 import type { WorldCoordinate } from '../../domain/coordinate';
-import { type ProcessResult } from '../../domain/consistency/index';
+import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId, RingId, VertexId } from '../../domain/ids';
 import type { SessionStore } from '../state/store';
@@ -182,6 +182,8 @@ export interface AddToolControllerProps<S> {
   readonly onDraftDiscarded?: ((count: number) => void) | undefined;
   /** 年の移動・設定の補正・読み込みで捨てたものを報せる口（B112）。 */
   readonly onDraftLost?: DraftLostHandler | undefined;
+  /** B446: 保存で確認板が不要になり、待っていた持ち替え／年の移動が実行されなかった。 */
+  readonly onPendingNavigationLost?: ((kind: 'tool' | 'time') => void) | undefined;
   /** いま Ctrl+Z で戻す相手の実行関数を宿主へ報せる口（B405。編集メニューの行き先）。 */
   readonly onToolPointUndoChange?: ToolPointUndoChange | undefined;
   /**
@@ -288,6 +290,14 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const hostOnCommitted = props.onCommitted;
   const activeFeature = useStore(store, (s) => s.activeFeature);
   const prevActiveRef = useRef<FeatureId | null>(activeFeature);
+  const [pendingDiscard, setPendingDiscardState] = useState<PendingDiscard | null>(null);
+  const pendingRef = useRef<PendingDiscard | null>(null);
+  const setPendingDiscard = useCallback((next: PendingDiscard | null) => {
+    // 保存の終わりと利用者の答えが同じ描画の間に来ても、最新の意思を読む。
+    pendingRef.current = next;
+    setPendingDiscardState(next);
+  }, []);
+  const onPendingNavigationLost = props.onPendingNavigationLost;
   // **保存が選択を新しい面へ移すのは、利用者が別の地物を選んだのではない**（B116）。先に基準を進めて、
   // 下の見張りに自分の確定を「別の地物を選んだ」と読ませない。
   //
@@ -297,10 +307,17 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 板は保存のたびに 40〜50ms 画面に出て（実測）、そのあいだ鍵盤の持ち主が `modal` になり、直後の Ctrl+S が断られた。
   const onCommitted = useCallback<typeof hostOnCommitted>(
     (result, featureId, committed) => {
+      const pending = pendingRef.current;
       prevActiveRef.current = featureId;
       hostOnCommitted(result, featureId, committed);
+      // 保存が先に完了すると、待っていた「捨てる」確認は局面の後始末で消える。
+      // 古い移動を自動実行して保存した直後の選択を変えず、実行しなかったことを報せる。
+      if (result.status === PROCESS_STATUS.Committed &&
+          (pending?.reason === DISCARD_REASON.Tool || pending?.reason === DISCARD_REASON.Time)) {
+        onPendingNavigationLost?.(pending.reason);
+      }
     },
-    [hostOnCommitted],
+    [hostOnCommitted, onPendingNavigationLost],
   );
 
   const snapSettings = useStore(store, (s) => s.snapSettings);
@@ -532,10 +549,6 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   //
   // `keep` は「このままにする」を選んだときに元へ戻す動き（選択を戻す等）。無ければ
   // 何も戻さない（Escape のように、そもそも何も変わっていない経路）。
-  const [pendingDiscard, setPendingDiscard] = useState<PendingDiscard | null>(null);
-  const pendingRef = useRef<PendingDiscard | null>(null);
-  pendingRef.current = pendingDiscard;
-
   useDraftGate(store, (proceed, _retainTool, reason, approvalOnly) => {
     if (reason === DISCARD_REASON.Lock && pendingRef.current !== null) return activeKind !== null;
     if (activeKind === null || !asksOnToolSwitch) return false;
