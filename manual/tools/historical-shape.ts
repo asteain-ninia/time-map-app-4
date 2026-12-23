@@ -145,6 +145,7 @@ export function historicalShapeProblems(before: DomainProject, after: DomainProj
   // verticesAt は系列の後勝ちなので、古い共有点の片側だけが変わる食い違いも拾う。
   const afterHistories = new Map(after.histories.map((h) => [h.featureId, h]));
   const calendar = getCalendar(before.settings.calendarId);
+  const localBodies = new Map<FeatureId, { before: VertexStore; after: VertexStore }>();
   for (const h of before.histories) {
     const entry = resolveAt(h.series, t, calendar);
     if (entry.kind !== 'present') continue;
@@ -152,6 +153,9 @@ export function historicalShapeProblems(before: DomainProject, after: DomainProj
     if (nextHistory === undefined) return [`${h.featureId}: 昔の系列が消えた`];
     const next = resolveAt(nextHistory.series, t, calendar);
     if (next.kind !== 'present') return [`${h.featureId}: 昔の記録が消えた`];
+    localBodies.set(h.featureId, {
+      before: entry.entry.anchor.snapshot.vertices, after: next.entry.anchor.snapshot.vertices,
+    });
     for (const [id, oldVertex] of entry.entry.anchor.snapshot.vertices.byId) {
       const v = next.entry.anchor.snapshot.vertices.byId.get(id);
       if (v === undefined || v.coordinate.lon !== oldVertex.coordinate.lon || v.coordinate.lat !== oldVertex.coordinate.lat) {
@@ -183,6 +187,21 @@ export function historicalShapeProblems(before: DomainProject, after: DomainProj
   }
   for (const [id, entry] of added) {
     if (entry.owners.size < 2) return [`新しい頂点 ${id} が元の共有辺の相手と共有されていない`];
+    const expected = saved.byId.get(id)?.coordinate;
+    for (const owner of entry.owners) {
+      const actual = localBodies.get(owner)?.after.byId.get(id)?.coordinate;
+      if (actual === undefined || expected === undefined || actual.lon !== expected.lon || actual.lat !== expected.lat) {
+        return [`${owner}: 新しい共有頂点 ${id} の体が無いか、食い違っている`];
+      }
+    }
+  }
+  // 表示断面の後勝ちだけで判断すると、関係のない錨の体の追加が見えない。
+  for (const [owner, bodies] of localBodies) {
+    for (const id of bodies.after.byId.keys()) {
+      if (!bodies.before.byId.has(id) && !added.get(id)?.owners.has(owner)) {
+        return [`${owner}: 新しい頂点 ${id} がその錨の共有辺の細分でない`];
+      }
+    }
   }
   return [];
 }

@@ -50,6 +50,20 @@ describe('古い年の姿: 共有境の自動細分だけ許す', () => {
     expect(check(both([createVertex(mid.id, createCoordinate(10.0000001, 5))]))).not.toEqual([]);
   });
   it('逆順の細分は通さない', () => expect(check(both([upper, mid]))).not.toEqual([]));
+  it('新しい共有点の体が片側だけ違う場合、後勝ちの表示が同じでも通さない', () => {
+    const wrong = createVertex(mid.id, createCoordinate(10.0000001, 5));
+    expect(check(root([insert(a, [wrong]), insert(b, [mid])]))).not.toEqual([]);
+  });
+  it('共有点を引く片側の錨にその体がなければ、後勝ちの表示が同じでも通さない', () => {
+    const inserted = insert(a, [mid]);
+    expect(check(root([{ ...inserted, vertices: inserted.vertices.filter(v => v.id !== mid.id) }, insert(b, [mid])]))).not.toEqual([]);
+  });
+  it('関係のない古い記録に新しい共有点の体だけが増えた場合は通さない', () => {
+    const c = leafTile('c', 30, 0, 10, 10);
+    const before = root([a,b,c]);
+    const after = root([insert(a,[mid]), insert(b,[mid]), { ...c, vertices: [...c.vertices,mid] }]);
+    expect(historicalShapeProblems(before, after, 1000)).not.toEqual([]);
+  });
   it('既存頂点の座標変更は通さない', () => {
     const changed = { ...a, vertices: a.vertices.map(v => v.id === start ? createVertex(v.id, createCoordinate(10, 0.0000001)) : v) };
     expect(check(root([changed, b]))).not.toEqual([]);
