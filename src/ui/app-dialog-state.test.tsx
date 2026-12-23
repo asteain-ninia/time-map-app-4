@@ -4724,7 +4724,8 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
 it.each(['stale', 'source', 'draft'] as const)('B411: 確認中の文脈と素性の入力を守る (%s)', async (mode) => {
   const { b411Project } = await import('./fixtures-anchor-replacement');
   const app = await mount(b411Project());
-  await startEditing(app, 1600, 'B');
+  // 動かす歴史の錨の年を見ているので、名前と開始を一緒に保存できる。
+  await startEditing(app, 1500, 'B');
   await draftName(app);
   const before = app.store.getState().domain;
   const source = before.histories.find(h => h.featureId === fid('B'))!.series.entries.find(e => e.start.year === 1500)!.anchor.id;
@@ -4763,7 +4764,7 @@ it.each(['stale', 'source', 'draft'] as const)('B411: 確認中の文脈と素�
     expect(app.store.getState().domain).not.toBe(before);
     expect(featureByIdAt(app.store.getState().domain, timePointYear(2500), fid('B'))?.parentId).toBeUndefined();
     // 名前の入力も同じ保存で一緒に確定するので、捨てるかは聞かない。元に戻すのも 1 回（B29）。
-    expect(featureByIdAt(app.store.getState().domain, timePointYear(1600), fid('B'))?.attributes.name).toBe('編集中');
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(2500), fid('B'))?.attributes.name).toBe('編集中');
     expect(app.has('draft-discard-confirm')).toBe(false);
     act(() => (document.activeElement as HTMLElement | null)?.blur());
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });

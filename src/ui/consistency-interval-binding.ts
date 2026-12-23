@@ -12,7 +12,12 @@ import {
   type Resolution,
   createEditProposal,
 } from '../domain/consistency/index';
-import { createStateSwapCommand, defineCommandKind, type Command } from '../domain/command/index';
+import {
+  createCompositeCommand,
+  createStateSwapCommand,
+  defineCommandKind,
+  type Command,
+} from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
 import type { AnchorId, DomainId, FeatureId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
@@ -35,8 +40,10 @@ import {
   ANCHOR_INTERVAL_OP,
   featureWithEditValues,
   PROPERTY_STRINGS,
+  rebasePropertyValues,
   RESTORE_PARENT_CHOICE,
   sameTimePoint,
+  valuesFromFeature,
 } from './property/index';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
@@ -496,12 +503,7 @@ export interface IntervalSnapshot {
   readonly steps: readonly RecordEditStep[];
   /** 組み立てた時の根と、その結果。板の適用のときに根が変わっていれば組み立て直す。 */
   readonly base: DomainRoot;
-  readonly finalState: DomainRoot;
-  /** 確定で生き残りとして言う地物（対象と、最上位になった子・上位領域の下へ戻った子）。 */
-  readonly touched: readonly FeatureId[];
-  /** 存続期間の操作ごとの前後の根（新しく効くようになった区間を求める。名前などを書いた所は入れない）。 */
-  readonly moved: readonly MovedInterval[];
-  readonly recolorAt: readonly TimePoint[];
+  readonly edited: EditedSteps;
 }
 
 /** 存続期間の編集を確定の手続きに掛けた結果。組み立てが断ったら U09 の理由をそのまま返す。 */
@@ -521,6 +523,8 @@ export type IntervalProcessStart =
        * 行が言う。
        */
       readonly leafPeriods: readonly LeafPeriod[];
+      /** 確定した命令がもう自動配色を含むか（操作が 2 つ以上のとき。記録する側は合わせ直さない）。 */
+      readonly recolored: boolean;
       /** 記録するときに自動配色を合わせる時点と、元に戻す枠の名前を引く時点。 */
       readonly recolorAt: TimePoint;
       readonly undoLabelAt: TimePoint;
@@ -579,77 +583,146 @@ function commandLabelOf(steps: readonly RecordEditStep[]): UiCommandLabel {
   return steps.every((s) => 'op' in s) ? UI_COMMAND_LABEL.Interval : UI_COMMAND_LABEL.Edit;
 }
 
+/** 操作を順に当てた結果。 */
+interface EditedSteps {
+  /** 最後の操作より前の操作を、自動配色まで合わせて 1 つずつ確定する命令（当てる順）。 */
+  readonly earlier: readonly Command<DomainRoot>[];
+  /** 最後の操作の直前の根。 */
+  readonly beforeLast: DomainRoot;
+  /** 最後の操作を当てた根。自動配色はまだ合わせていない（重なりの解決が形を変えた後に合わせる）。 */
+  readonly finalState: DomainRoot;
+  /** 確定で生き残りとして言う地物（対象と、最上位になった子・上位領域の下へ戻った子）。 */
+  readonly touched: readonly FeatureId[];
+  readonly cascaded: readonly CascadedEnd[];
+  readonly restored: readonly RestoredChild[];
+  readonly leafPeriods: readonly LeafPeriod[];
+  /** 存続期間の操作ごとの前後の根（新しく効くようになった区間を求める。名前などと自動配色で変わった所は入れない）。 */
+  readonly moved: readonly MovedInterval[];
+  /** 編集が効き始める最初の年。 */
+  readonly effectAt: TimePoint;
+  /** 最後の操作の自動配色を合わせる時点。 */
+  readonly recolorAt: TimePoint;
+  readonly undoLabelAt: TimePoint;
+}
+
 /**
- * 操作を順に当てた根（記録はしない）。次の操作は前の操作の結果の上に当てるので、1 つずつ確定したのと同じ記録に
- * なる。開始と終了を 1 つの編集に混ぜて当てると、延ばした期間で下位領域を元の所属へ戻す判定（同じ開始の錨だけを
- * 見る）が効かない。どれかが断られたら、そこで全体を断る。
+ * 名前などと存続期間を一緒に保存できない組み合わせなら、その理由。名前などは見ている年に効いている歴史の錨に、
+ * 存続期間は選んでいる歴史の錨に効く。2 つが別だと、片方がもう片方を置き換えて入力が消えたり、触っていない
+ * 歴史の錨へ見ている年の値が書かれたりする。
+ */
+function mixedAnchorRefusal(root: DomainRoot, steps: readonly RecordEditStep[]): IntervalRejectReason | null {
+  for (const save of steps) {
+    if ('op' in save) continue;
+    const series = root.histories.find((h) => h.featureId === save.featureId)?.series;
+    if (series === undefined) continue;
+    const effective = resolveAt(series, save.editTime, calendar);
+    if (effective.kind !== 'present') continue;
+    for (const step of steps) {
+      if (!('op' in step) || step.anchorId === effective.entry.anchor.id) continue;
+      const selected = series.entries.find((e) => e.anchor.id === step.anchorId);
+      if (selected !== undefined) {
+        return { code: 'intervalOfOtherAnchor', savedAt: save.editTime, anchorStart: selected.start };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * 開始を動かした後、`at` に別の歴史の錨が効くか。開始が `at` より新しい年になるか、`at` までに始まる別の歴史の錨を
+ * 飛び越えて古い年になると、そうなる。集約地物は開始を動かすと歴史の錨の番号が付け替わることがあるので、
+ * 動かした後の番号ではなく、動かす前の並びで見る。
+ */
+function startLeaves(
+  root: DomainRoot,
+  { featureId, anchorId, newStart }: Extract<AnchorIntervalEditIntent, { op: typeof ANCHOR_INTERVAL_OP.ChangeStart }>,
+  at: TimePoint,
+): boolean {
+  if (compareTime(newStart, at, calendar) > 0) return true;
+  const entries = root.histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
+  return entries.some(
+    ({ anchor, start }) =>
+      anchor.id !== anchorId && compareTime(newStart, start, calendar) < 0 && compareTime(start, at, calendar) <= 0,
+  );
+}
+
+/**
+ * 操作を順に当てた結果（記録はしない）。次の操作は、前の操作を自動配色まで合わせた根の上に当てるので、1 つずつ
+ * 確定したのと同じ記録になる。開始と終了を 1 つの編集に混ぜて当てると、延ばした期間で下位領域を元の所属へ戻す
+ * 判定（同じ開始の錨だけを見る）が効かない。どれかが断られたら、そこで全体を断る。
  */
 export function editRecordSteps(
   root: DomainRoot,
   steps: readonly RecordEditStep[],
-):
-  | {
-      readonly ok: true;
-      readonly finalState: DomainRoot;
-      readonly touched: readonly FeatureId[];
-      readonly cascaded: readonly CascadedEnd[];
-      readonly restored: readonly RestoredChild[];
-      readonly leafPeriods: readonly LeafPeriod[];
-      readonly moved: readonly MovedInterval[];
-      /** 編集が効き始める最初の年。 */
-      readonly effectAt: TimePoint;
-      /** 自動配色を合わせる時点（重複なし。最後の 1 つは記録する側が合わせる）。 */
-      readonly recolorAt: readonly TimePoint[];
-      readonly undoLabelAt: TimePoint;
-    }
-  | { readonly ok: false; readonly reason: IntervalRejectReason } {
+): (EditedSteps & { readonly ok: true }) | { readonly ok: false; readonly reason: IntervalRejectReason } {
+  const mixed = mixedAnchorRefusal(root, steps);
+  if (mixed !== null) return { ok: false, reason: mixed };
   let state = root;
+  let beforeLast = root;
+  const earlier: Command<DomainRoot>[] = [];
   const touched = new Set<FeatureId>();
   const cascaded: CascadedEnd[] = [];
   const restored: RestoredChild[] = [];
   const leafPeriods: LeafPeriod[] = [];
   const moved: MovedInterval[] = [];
   const effects: TimePoint[] = [];
-  const recolorAt: TimePoint[] = [];
+  let recolorAt = timePointYear(0);
   let savedAt: TimePoint | undefined;
   let extendedAt: TimePoint | undefined;
   let startedAt: TimePoint | undefined;
-  for (const step of steps) {
+  for (const [i, step] of steps.entries()) {
     const before = state;
+    beforeLast = before;
+    let changed: readonly FeatureId[] = [step.featureId];
     if ('op' in step) {
       const edited = editIntervalState(before, step);
       if (!edited.ok) return edited;
       state = edited.finalState;
       moved.push({ before, after: state });
-      for (const id of edited.touched) touched.add(id);
+      changed = edited.touched;
       cascaded.push(...edited.cascaded);
       restored.push(...edited.restored);
       leafPeriods.push(...edited.leafPeriods);
       const effectAt = intervalEffectTime(before, step);
       effects.push(effectAt);
-      recolorAt.push(anchorIntervalRecolorTime(before, step, effectAt));
+      recolorAt = anchorIntervalRecolorTime(before, step, effectAt);
       extendedAt ??= anchorIntervalUndoLabelTime(before, step);
       if (step.op === ANCHOR_INTERVAL_OP.ChangeStart) startedAt = step.newStart;
     } else {
       const feature = featureByIdAt(before, step.editTime, step.featureId);
       if (feature === undefined) return { ok: false, reason: { code: 'absentAtSaveTime', at: step.editTime } };
+      if (steps.slice(0, i).some((s) => 'op' in s && s.op === ANCHOR_INTERVAL_OP.ChangeStart && startLeaves(root, s, step.editTime))) {
+        return { ok: false, reason: { code: 'startPassesSaveTime', at: step.editTime } };
+      }
+      // 手前の操作の自動配色で色が変わっていれば、触っていない項目はその値に合わせる（1 つずつ保存すれば、欄が
+      // 新しい色を出した後の保存になる）。
+      const shown = featureByIdAt(root, step.editTime, step.featureId);
+      const attributes = shown === undefined
+        ? step.attributes
+        : rebasePropertyValues(step.attributes, valuesFromFeature(shown), valuesFromFeature(feature));
       state = applyEditProposal(
         before,
         createEditProposal(step.featureId, step.editTime, {
-          feature: featureWithEditValues(feature, step.attributes),
+          feature: featureWithEditValues(feature, attributes),
           vertices: [],
         }),
         calendar,
       );
-      touched.add(step.featureId);
       effects.push(step.editTime);
-      recolorAt.push(step.editTime);
+      recolorAt = step.editTime;
       savedAt = step.editTime;
     }
+    for (const id of changed) touched.add(id);
+    if (i < steps.length - 1) {
+      const settled = maybeComposeAutoRecolor(intervalSwapCommand(before, state, changed), before, recolorAt);
+      earlier.push(settled);
+      state = settled.execute(before).state;
+    }
   }
-  const distinct = recolorAt.filter((at, i) => recolorAt.findIndex((b) => compareTime(at, b, calendar) === 0) === i);
   return {
     ok: true,
+    earlier,
+    beforeLast,
     finalState: state,
     touched: [...touched],
     cascaded,
@@ -657,9 +730,38 @@ export function editRecordSteps(
     leafPeriods,
     moved,
     effectAt: effects.reduce((a, b) => (compareTime(a, b, calendar) <= 0 ? a : b)),
-    recolorAt: distinct,
-    undoLabelAt: savedAt ?? extendedAt ?? startedAt ?? distinct.at(-1)!,
+    recolorAt,
+    undoLabelAt: savedAt ?? extendedAt ?? startedAt ?? recolorAt,
   };
+}
+
+/**
+ * 操作を順に当てた結果を記録する命令（取り消しは 1 回）。操作が 2 つ以上なら、最後の操作の自動配色も、その操作の
+ * 直前の根と比べてここで合わせる（記録する側は保存の前の根と比べるので、1 つずつ確定したのと違う色になる）。
+ * 操作が 1 つなら、直前の根が保存の前の根なので、ほかの確定と同じく記録する側に任せる。`finalState` は、重なりの
+ * 解決で形が変わっていればその後の根。
+ */
+function recordStepsCommand(
+  { earlier, beforeLast, touched, recolorAt }: EditedSteps,
+  finalState: DomainRoot,
+  label: UiCommandLabel,
+  alsoTouched: readonly DomainId[] = [],
+): Command<DomainRoot> {
+  const last = intervalSwapCommand(beforeLast, finalState, [...touched, ...alsoTouched], label);
+  return earlier.length === 0
+    ? last
+    : createCompositeCommand(label, [...earlier, maybeComposeAutoRecolor(last, beforeLast, recolorAt)]);
+}
+
+/** 操作を順に確定した後の根（自動配色まで。記録はしない）。 */
+export function rootAfterSteps(
+  root: DomainRoot,
+  steps: readonly RecordEditStep[],
+): { readonly ok: true; readonly root: DomainRoot } | { readonly ok: false; readonly reason: IntervalRejectReason } {
+  const edited = editRecordSteps(root, steps);
+  if (!edited.ok) return edited;
+  const last = intervalSwapCommand(edited.beforeLast, edited.finalState, edited.touched);
+  return { ok: true, root: maybeComposeAutoRecolor(last, edited.beforeLast, edited.recolorAt).execute(edited.beforeLast).state };
 }
 
 /**
@@ -738,29 +840,23 @@ function withIntervalText(
  * 存在しないので、存在することを求める関門は通らない。
  */
 export function createLiveIntervalBinding(access: DomainRootAccess): LiveIntervalBinding {
+  const editedFrom = (root: DomainRoot, { steps, base, edited }: IntervalSnapshot): EditedSteps => {
+    if (root === base) return edited;
+    const again = editRecordSteps(root, steps);
+    // 投げれば手続きの内部の断りになる（`runGuarded`）。板は本物のモーダルなので、普通は起きない。
+    if (!again.ok) throw new Error(`interval edit rejected on re-apply: ${again.reason.code}`);
+    return again;
+  };
   const portsFor = (proposal: EditProposal<IntervalSnapshot>): ConsistencyPorts<DomainRoot, IntervalSnapshot> => ({
-    applyProposal: (current, p) => {
-      if (current === p.snapshot.base) return p.snapshot.finalState;
-      const again = editRecordSteps(current, p.snapshot.steps);
-      // 投げれば手続きの内部の断りになる（`runGuarded`）。板は本物のモーダルなので、普通は起きない。
-      if (!again.ok) throw new Error(`interval edit rejected on re-apply: ${again.reason.code}`);
-      return again.finalState;
-    },
+    applyProposal: (current, p) => editedFrom(current, p.snapshot).finalState,
     checkTime: checkTimeOver,
     checkConstraints: (resultState) =>
       vertexDivergencesIntroduced(access.getRoot(), resultState, proposal.anchorTime, proposal.featureId),
     detectSpatial: () => [],
     applyResolution: () => undefined,
     makeCommand: (baseline, finalState, touched) =>
-      // 記録するときの自動配色は最後の時点 1 つだけを見る（`recordCommand`）。ほかの操作の時点はここで合わせる。
-      proposal.snapshot.recolorAt.slice(0, -1).reduce(
-        (command, at) => maybeComposeAutoRecolor(command, baseline, at),
-        intervalSwapCommand(
-          baseline,
-          finalState,
-          [...proposal.snapshot.touched, ...touched],
-          commandLabelOf(proposal.snapshot.steps),
-        ),
+      recordStepsCommand(
+        editedFrom(baseline, proposal.snapshot), finalState, commandLabelOf(proposal.snapshot.steps), touched,
       ),
   });
   const spatialCache = createTerminalShapeCache();
@@ -773,7 +869,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
    * `applyResolutionAt`）。区間が終わらない（伸ばした先が最後まで続く）なら、重なりの終わりだけで止める。
    */
   const stopFor = (proposal: EditProposal<IntervalSnapshot>): StopOf => {
-    const moved = proposal.snapshot.moved.map(({ before, after }) => ({
+    const moved = proposal.snapshot.edited.moved.map(({ before, after }) => ({
       before: new Map(before.histories.map((h) => [h.featureId, h])),
       after: new Map(after.histories.map((h) => [h.featureId, h])),
     }));
@@ -822,10 +918,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       const proposal = createEditProposal<IntervalSnapshot>(steps[0]!.featureId, edited.effectAt, {
         steps,
         base: root,
-        finalState: edited.finalState,
-        touched: edited.touched,
-        moved: edited.moved,
-        recolorAt: edited.recolorAt,
+        edited,
       });
       const result = runGuarded(
         root,
@@ -839,7 +932,8 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         cascaded: edited.cascaded,
         restored: edited.restored,
         leafPeriods: edited.leafPeriods,
-        recolorAt: edited.recolorAt.at(-1)!,
+        recolored: edited.earlier.length > 0,
+        recolorAt: edited.recolorAt,
         undoLabelAt: edited.undoLabelAt,
       };
     },

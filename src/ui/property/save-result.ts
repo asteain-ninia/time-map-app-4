@@ -44,8 +44,14 @@ export interface PropertySaveResultInput {
  */
 export function propertySaveResultText(input: PropertySaveResultInput): string {
   const done = RESULT_STRINGS.done(commandLabelJa(input.label));
-  const created =
-    !anchorStartsAt(input.before, input.featureId, input.at, input.calendar) &&
-    anchorStartsAt(input.after, input.featureId, input.at, input.calendar);
-  return created ? `${done}${SENTENCE_END}${RESULT_STRINGS.anchorCreatedHere}` : done;
+  const created = anchorCreatedText(input);
+  return created === null ? done : `${done}${SENTENCE_END}${created}`;
+}
+
+/** 保存でその年の錨が新しくできたことを言う文（できていなければ null）。 */
+export function anchorCreatedText(input: Omit<PropertySaveResultInput, 'label'>): string | null {
+  return !anchorStartsAt(input.before, input.featureId, input.at, input.calendar) &&
+    anchorStartsAt(input.after, input.featureId, input.at, input.calendar)
+    ? RESULT_STRINGS.anchorCreatedHere
+    : null;
 }
