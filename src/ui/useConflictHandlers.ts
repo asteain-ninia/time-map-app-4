@@ -55,9 +55,10 @@ import type {
 export interface ConflictPending {
   readonly pending: ConflictsPendingResult<DomainRoot>;
   readonly applyResolutions: ApplyResolutions<DomainRoot>;
-  readonly applyResolutionsWithProgress?: ApplyResolutionsWithProgress<DomainRoot>;
+  /** 同じ提案を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  readonly applyResolutionsWithProgress: ApplyResolutionsWithProgress<DomainRoot>;
   /** 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。 */
-  readonly captureCurrent?: () => () => boolean;
+  readonly captureCurrent: () => () => boolean;
   /**
    * 確定の途中で止まっているのが、いま構えている道具か。道具なら、ダイアログが閉じたら構え直して止まった局面を捨てる。
    * 右の欄の存続期間の編集・頂点の削除・ドラッグなら構え直さない ―― そのとき道具が持っている描きかけは
@@ -126,8 +127,7 @@ export interface ConflictPending {
 
 /**
  * 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。
- * 追加・分割・穴あけ・結合・所属変更・輪郭の道具と、面・頂点の移動（ドラッグ）の入口で共通に使う（B468:
- * 移動の入口にこの口が無いと、断られた選び方を覚える案内が出ない）。
+ * 重なりの解決の画面を開く入口の全部で使う（B468: この口が無いと、断られた選び方を覚える案内が出ない）。
  */
 export function captureCurrentFor(
   store: ReturnType<typeof createSessionStore<DomainRoot>>,
@@ -147,6 +147,7 @@ export function captureCurrentFor(
 export interface EditConflictArgs {
   readonly pending: ConflictsPendingResult<DomainRoot>;
   readonly applyResolutions: ApplyResolutions<DomainRoot>;
+  readonly applyResolutionsWithProgress: ApplyResolutionsWithProgress<DomainRoot>;
   /** 断られた選び方を覚えるための照合の口。移動の入口でも必ず渡す（B468）。 */
   readonly captureCurrent: () => () => boolean;
   readonly anchorTime: TimePoint;
@@ -157,10 +158,11 @@ export interface EditConflictArgs {
 }
 
 export function editConflictPending(args: EditConflictArgs): ConflictPending {
-  const { pending, applyResolutions, captureCurrent, anchorTime, featureId, vertexRenames, movedVertexRenames, resolvedNote } = args;
+  const { pending, applyResolutions, applyResolutionsWithProgress, captureCurrent, anchorTime, featureId, vertexRenames, movedVertexRenames, resolvedNote } = args;
   return {
     pending,
     applyResolutions,
+    applyResolutionsWithProgress,
     captureCurrent,
     pausedTool: false,
     drawnShape: false,

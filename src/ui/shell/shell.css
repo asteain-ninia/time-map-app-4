@@ -37,6 +37,7 @@
   --radius-dialog: 8px;
   --shadow-dialog: 0 8px 32px rgba(0, 0, 0, 0.35);
   --dialog-pad: 16px;
+  --dialog-w: 440px;
   /* 選択肢の下の段下げ（升目 16px ＋ 文字との隙間 4px）。文字の頭に揃える。 */
   --choice-indent: 20px;
   --c-backdrop: rgba(0, 0, 0, 0.45);
@@ -244,6 +245,40 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   opacity: 1;
 }
 
+/* 地物の名前や長い文を出す板の幅は、中身でなくここで決める（B474・B475・B503）。`min-width` と `max-width` だけで
+ * 決めると、いちばん長い名前の幅まで板が広がる。区切りの無い長い名前も幅の中で折り返す。 */
+:where(
+    .knife-dialog,
+    .merge-options-dialog,
+    .reparent-options-dialog,
+    .draft-discard-dialog,
+    .impact-confirm-dialog
+  ) {
+  width: var(--dialog-w);
+  max-width: 92vw;
+  overflow-wrap: anywhere;
+}
+
+/* 選択肢の多い作業の板は、窓に入らない高さになったら中を巻き取り、確定の列は下端に残す（800x600 で、開いた直後に
+ * 確定のボタンが見えなくならないように）。vh だけだと縦の余白を考えないので、窓の高さから 32px 引いた値と
+ * 小さいほうを採る。 */
+:where(.knife-dialog, .merge-options-dialog, .reparent-options-dialog) {
+  max-height: min(86vh, calc(100vh - 32px));
+  overflow-y: auto;
+}
+:where(.knife-dialog__footer, .merge-options-dialog__footer, .reparent-options-dialog__footer) {
+  position: sticky;
+  bottom: calc(-1 * var(--dialog-pad));
+  z-index: 2;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0 calc(-1 * var(--dialog-pad)) calc(-1 * var(--dialog-pad));
+  padding: 8px var(--dialog-pad) var(--dialog-pad);
+  background: var(--c-surface);
+  border-top: 1px solid var(--c-border);
+}
+
 /* 板の確定の列: 文字を折り返さずに、入り切らなければボタンごと次の行へ送る（N-28）。 */
 :where(
     .conflict-guide__actions,
@@ -256,7 +291,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
     .settings-dialog__footer,
     .knife-dialog__footer,
     .merge-options-dialog__footer,
-    .reparent-dialog__footer,
     .reparent-options-dialog__footer,
     .draft-discard-dialog__footer,
     .impact-confirm-dialog__footer,
@@ -276,7 +310,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
     .settings-dialog__footer,
     .knife-dialog__footer,
     .merge-options-dialog__footer,
-    .reparent-dialog__footer,
     .reparent-options-dialog__footer,
     .draft-discard-dialog__footer,
     .impact-confirm-dialog__footer,
@@ -832,7 +865,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  *
  * 排他タブをやめたので、区画は **両方いつも見えている**。上が地物一覧、下が選んだ地物で、
  * 既定は 60:40（1600×1000 で 470/312、1280×800 で 350/232 ＝ 設計書の数字）。
- * 仕切り（`.sidebar__splitter`）を掴むと上段の高さが px で固定される。
+ * 仕切り（`.sidebar__splitter`）を動かすと上段の高さを px で覚え、窓に入らない間だけ下限まで縮む。
  *
  * **スクロールは区画ごとに 1 つ**（`.sidebar__panel-body`）。外側の
  * `.app-shell__sidebar` にも `overflow-y: auto` があるが、こちらの区画が
@@ -970,9 +1003,11 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   overflow-y: hidden;
 }
 
-/* 仕切り 6px（設計書 §B.1 の「≡ 仕切り 6px」）。掴んで上下に動かす。 */
+/* 仕切り 6px（設計書 §B.1 の「≡ 仕切り 6px」）。掴んで上下に動かす。枠線は 6px の内側に入れる。外へ足すと、
+ * 2 区画の下限と合わせて 800×600 の右サイドバーの高さを超え、全体に送り棒が出る（B501）。 */
 .sidebar__splitter {
   flex: 0 0 6px;
+  box-sizing: border-box;
   height: 6px;
   background: var(--c-panel);
   border-top: 1px solid var(--c-border);
@@ -2942,6 +2977,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   display: flex;
   flex-direction: column;
   max-height: 100vh;
+  /* 区切りの無い長い名前も、幅の中で折り返す（B505）。幅の上限は中身の側が `max-width` で決める。 */
+  overflow-wrap: anywhere;
 }
 
 .draggable-panel__header {
@@ -2954,6 +2991,14 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   background: var(--c-panel);
   user-select: none;
   font-weight: 600;
+  /* 幅を決めるのは中身だけ。長い見出しは中身の幅で折り返す（B505）。 */
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+}
+
+.draggable-panel__close {
+  flex: 0 0 auto;
 }
 
 .draggable-panel__body {
@@ -3604,8 +3649,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  * ボタンの座標で `elementFromPoint` が `knife-input-layer` を返した）。板の外を押せば
  * その道具が対象を掴み、選択理由の板が二重に出た。
  *
- * 作りは継承先選択（`knife.css` の `.knife-modal-root`）・最上位化の確認
- * （`reparent.css` の `.reparent-modal-root`）と **同じ作法**である ―― `position: fixed`
+ * 作りは継承先選択（`knife.css` の `.knife-modal-root`）・所属変更
+ * （`reparent.css` の `.reparent-options-root`）と **同じ作法**である ―― `position: fixed`
  * の最前面の層に置き、**背面を覆う板で入力を遮る**。道具の足場は
  * `pointer-events: none` なので、根で入力を戻さないとボタンが押せない（教訓 5.14）。 */
 .draft-discard-modal-root {
@@ -3627,8 +3672,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 .draft-discard-dialog {
   position: relative;
   z-index: 1;
-  min-width: 320px;
-  max-width: 90vw;
   padding: var(--dialog-pad);
   background: var(--c-surface);
   border-radius: var(--radius-dialog);
@@ -3822,12 +3865,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 .impact-confirm-dialog {
   position: relative;
   z-index: 1;
-  width: 420px;
-  max-width: 92vw;
   max-height: 80vh;
   overflow-y: auto;
-  /* 区切りの無い長い名前も、枠の中で折り返す（B475）。 */
-  overflow-wrap: anywhere;
   padding: var(--dialog-pad);
   background: var(--c-surface);
   border-radius: var(--radius-dialog);

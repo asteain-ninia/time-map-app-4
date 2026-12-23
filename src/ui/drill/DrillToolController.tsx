@@ -259,12 +259,15 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // 変わったときだけ知らせてくる（`AddDraftPrompt.onDirtyChange`）。Escape と、年の移動で
   // 捨てたものを言うときに読む。
   const propertiesDirtyRef = useRef(false);
+  // くり抜く形を確定した後の素性を持っている局面（入れている途中と、その保存が断られた後）。
+  const drillHoldsProperties =
+    drill.flow === DRILL_FLOW.EnteringProperties || drill.flow === DRILL_FLOW.Rejected;
   const drillGuard: DraftSwitchGuard = useDraftSwitchGuard({
     store,
     toolId: TOOL_ID.EditDrill,
     // 面をくり抜く形は **3 点で確定できる**（`useDrillTool` の `canConfirm` と同じ一線）。
     // 素性を入れている局面も、くり抜く形と打った内容を失うので聞く（B406）。
-    asksOnToolSwitch: drillDraftPoints >= 3 || drill.flow === DRILL_FLOW.EnteringProperties,
+    asksOnToolSwitch: drillDraftPoints >= 3 || drillHoldsProperties,
     drawingIdentity: drill.region,
     heldTargetId: drill.targetId,
     // 年を動かすときも同じ条件で聞く（素性を入れている局面の形も打った年の
@@ -287,7 +290,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     // 年の移動の［捨てる］は下書きだけ。対象を掴んだまま（居ない年なら下の見張りが手放す）。
     onDiscardForTimeMove: drill.discardForTimeMove,
     describeDraft: () => {
-      if (drill.flow === DRILL_FLOW.EnteringProperties) {
+      if (drillHoldsProperties) {
         return propertiesDirtyRef.current
           ? DRAFT_DISCARD_STRINGS.discardedRegionAndTyped
           : DRAFT_DISCARD_STRINGS.discardedRegion;
@@ -402,6 +405,12 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
         return;
       }
       if (inEditable) return; // ここから下は文字の欄の中では動かさない。
+      // 断られた後の Escape は、重なりの解決をやめたときと同じく形の描き直しへ戻る（B491）。
+      if (drill.flow === DRILL_FLOW.Rejected) {
+        e.preventDefault();
+        drill.resumeFromRejected();
+        return;
+      }
       if (drill.region.length > 0) {
         e.preventDefault();
         // **確定できる点数（3 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
@@ -437,6 +446,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       drill.cancel,
       drill.discardRegion,
       drill.releaseTarget,
+      drill.resumeFromRejected,
       drill.undoLastVertex,
       unpromoteOwnTarget,
       drillGuard,
@@ -510,10 +520,11 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     propertiesDirtyRef.current = dirty;
   }, []);
   useEffect(() => {
-    if (drillEntering) return;
-    propertiesDirtyRef.current = false;
-    setMapLockedHint(false);
+    if (!drillEntering) setMapLockedHint(false);
   }, [drillEntering]);
+  useEffect(() => {
+    if (!drillHoldsProperties) propertiesDirtyRef.current = false;
+  }, [drillHoldsProperties]);
   useEffect(() => {
     if (addDraft === undefined || !drillEntering) return;
     const mine: AddDraftPrompt = {

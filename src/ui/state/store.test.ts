@@ -2345,6 +2345,14 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '下書きを聞く関門を足すだけ。道具・鍵には触らない。',
     run: (s) => s.getState().addDraftGate(() => false)(),
   },
+  setDraftConfirmOpen: {
+    group: 'invariant',
+    why: '道具の「描きかけを捨てますか」が開いているかの印だけ。道具・鍵には触らない。',
+    run: (s) => {
+      s.getState().setDraftConfirmOpen(true);
+      s.getState().setDraftConfirmOpen(false);
+    },
+  },
   setDocumentLoadActive: {
     group: 'invariant',
     why: '読み込みの始まりと終わりの印だけ。道具・鍵には触らない。',

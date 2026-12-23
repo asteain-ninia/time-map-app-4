@@ -156,6 +156,8 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
                 const reason = eligibility(row.featureId);
                 const selectable = reason === null;
                 const isOpen = row.expanded;
+                // 行の高さは固定で名前を省略するので、全文は一覧の行と同じく `title` で出す（B502）。
+                const fullName = row.qualifier === null ? row.name : `${row.name} ${row.qualifier}`;
                 return (
                   <div
                     key={row.featureId}
@@ -183,7 +185,7 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
                       aria-selected={value === row.featureId}
                       aria-disabled={!selectable}
                       disabled={!selectable}
-                      title={reason ?? undefined}
+                      title={reason === null ? fullName : `${fullName}\n${reason}`}
                       onClick={() => onChange(row.featureId)}
                     >
                       <span

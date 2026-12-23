@@ -123,7 +123,9 @@ describe('ReparentOptionsDialog — 台帳と同じツリーから親を選ぶ�
     mount({ eligibility: (id: FeatureId) => (id === asFeatureId('agg') ? '循環します' : null) });
     const agg = screen.getByTestId('reparent-parent-existing-pick-item-agg');
     expect(agg).toBeDisabled();
-    expect(agg).toHaveAttribute('title', '循環します');
+    const name = agg.querySelector('.parent-tree__name')?.textContent ?? '';
+    expect(name).not.toBe('');
+    expect(agg).toHaveAttribute('title', `${name}\n循環します`);
     expect(screen.getByTestId('reparent-parent-existing-pick-item-lone')).not.toBeDisabled();
   });
 

@@ -26,6 +26,7 @@ import {
   isEditableTarget,
   isShortcutBlockingSlider,
 } from './focus-guard';
+import { isBoardTextField, stepBoardTextHistory } from './board-text-history';
 import type { ToolKeyStroke } from './tool-keys';
 import { MAP_FOCUS_ONLY_COMMANDS, focusIsOnMap, refusesKeyRepeat } from './map-focus-scope';
 import {
@@ -217,6 +218,13 @@ export function useShortcuts(options: UseShortcutsOptions): void {
       // つまみだけは名乗り（`data-global-shortcuts`）で通す（B404）。
       if (blocksGlobalShortcuts(editableTarget)) {
         const id = keymap.resolve(chord);
+        // 板の中の欄は、打った文字があればそれを戻し、無ければ板を開いている間の断りを言う。ブラウザの文字の
+        // 取り消しは、板の外の欄（年の欄）の値を戻してしまうので、どちらでも使わない（B499）。
+        if ((id === COMMAND_ID.EditUndo || id === COMMAND_ID.EditRedo) && isBoardTextField(e.target)) {
+          if (!stepBoardTextHistory(id === COMMAND_ID.EditUndo ? 'undo' : 'redo')) explainRefusal(id);
+          e.preventDefault();
+          return;
+        }
         // 空に戻した欄は文字の履歴に譲る。未入力の欄では、既定の動きでも別欄の入力を
         // 戻してしまうことがあるので、他の欄に入力があれば打鍵を止める（B393）。
         const textHistory = editableTarget?.textHistory;

@@ -126,7 +126,6 @@ import { HelpToolsController } from './help-tools/index';
 import { buildMarkedHighlight } from '../render/reaffiliation-batch';
 import {
   ConflictResolutionModal,
-  type ApplyResolutions,
 } from './conflict/index';
 import './conflict/conflict.css';
 // 増分 8E（V13）: 重なり解決の色見本と、解消したあとの状態行の文。
@@ -276,6 +275,7 @@ import type { TimePoint } from '../domain/time/time-point';
 import {
   createVertexDeleteBinding,
   setConsistencyProcessGate,
+  type LiveConsistencyBinding,
 } from './consistency-binding';
 import { tryCreateDeleteFeatureCommandForRoot, type DeleteFeatureCommand } from './delete-feature-command';
 import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
@@ -1692,7 +1692,7 @@ export function App(): JSX.Element {
   // 適用の口は止まった提案に結んである（板を出した検出と適用が同じ検出を見る）。確定したら
   // 動かした地物を選び直す（教訓 5.11。ほかの道具の onConflicts と同じ）。ドラッグには下書きが
   // 無い（離した瞬間に一時状態は捨ててある）ので、止まっている局面の印は要らない。
-  openEditConflictRef.current = (pending, applyResolutions, proposal): void => {
+  openEditConflictRef.current = (pending, binding, proposal): void => {
     const fid = proposal.snapshot.feature?.id;
     // 確定の前の根。止まっている間は根が変わらない（板は本物のモーダル）。文は確定の結果から作る。
     const before = store.getState().domain;
@@ -1712,7 +1712,8 @@ export function App(): JSX.Element {
     const vertexRenames = vertexRenamesOfSnapshot(proposal.snapshot);
     setConflictState(editConflictPending({
       pending,
-      applyResolutions,
+      applyResolutions: binding.applyResolutionsFor(proposal),
+      applyResolutionsWithProgress: binding.applyResolutionsWithProgressFor(proposal),
       // 追加の道具と同じ照合の口を渡す。これが無いと断られた選び方を
       // 覚える案内（まだ試していない選び方）が移動の場面で出ない（B468）。
       captureCurrent: captureCurrentFor(store),
@@ -1978,16 +1979,17 @@ export function App(): JSX.Element {
         getRoot: () => store.getState().domain,
         getTime: () => store.getState().currentTime,
         startProcess: (proposal) => vertexDeleteBinding.startProcess(proposal),
-        applyResolutionsFor: (proposal) => vertexDeleteBinding.applyResolutionsFor(proposal),
         // fr100: the vertex-delete proposal anchors at getTime() = currentTime, read
         // in the SAME synchronous run — the commit time IS the current time here.
         recordCommit: (result, preference) =>
           recordCommit(result, preference, store.getState().currentTime),
-        openConflict: (result, apply, preference, clearVertexOwner) => {
+        openConflict: (result, proposal, preference, clearVertexOwner) => {
           if (result.status !== PROCESS_STATUS.ConflictsPending) return;
           setConflictState({
             pending: result,
-            applyResolutions: apply,
+            applyResolutions: vertexDeleteBinding.applyResolutionsFor(proposal),
+            applyResolutionsWithProgress: vertexDeleteBinding.applyResolutionsWithProgressFor(proposal),
+            captureCurrent: captureCurrentFor(store),
             pausedTool: false,
             drawnShape: false,
             // fr100: stash the paused proposal's anchor time (= currentTime at this
@@ -3612,11 +3614,11 @@ function ToolResultCleanup({ store, endHereRef, deleteRef }: {
 
 /**
  * B98: 地図のマウント側（`createMountHitTest`）が、ドラッグの確定が重なりで止まったときに呼ぶ口。
- * 止まった結果・その提案に結んだ適用の口・提案（錨の年と動かした地物を読む）を受け取る。
+ * 止まった結果・検出に使った束ね（適用の口を作る）・提案（錨の年と動かした地物を読む）を受け取る。
  */
 type OpenEditConflict = (
   pending: ConflictsPendingResult<DomainRoot>,
-  applyResolutions: ApplyResolutions<DomainRoot>,
+  binding: LiveConsistencyBinding<RingFeatureSnapshot>,
   proposal: EditProposal<RingFeatureSnapshot>,
 ) => void;
 

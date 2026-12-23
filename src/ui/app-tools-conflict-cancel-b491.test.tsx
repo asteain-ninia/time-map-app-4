@@ -1,19 +1,25 @@
 // B491 の残り: 分割・穴あけ・結合・所属変更で重なりの解決の画面が出たとき、［キャンセル］か Esc で閉じたら確定を
 // 押す前へ戻る（所有者の裁定 2026-12-23。追加は `app-add-conflict-cancel-b491.test.tsx`）。分割と穴あけは点を打って
 // いる途中へ、結合と所属変更は対象を持ったままへ戻り、もう一度進むと前に入れた名前・選択が入っている。
-// ［適用］の計算が進んでいる間に閉じても同じで、残った計算は記録に入らない（B490。輪郭の道具も見る）。
+// ［適用］の計算が進んでいる間に閉じても同じで、残った計算は記録に入らない（B490。輪郭の道具と、描きかけを持たない
+// 面・頂点の移動・頂点の削除・存続期間の編集も見る。こちらは操作の前へ戻る）。
 // 実際の App と確定の手続きで見る（差し替えるのは店の控えと、B490 で計算を区切るための時計と描画の予約だけ）。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { ProcessSteps } from '../domain/consistency';
+import { createCoordinate } from '../domain/coordinate';
+import { asRingId, asVertexId } from '../domain/ids';
 import { serialize, type DomainProject } from '../domain/persistence';
+import { createShape, createTerritoryRing } from '../domain/ring';
+import { createVertex } from '../domain/vertex';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
 import type { StepRunnerOptions } from './shell/process-progress';
 import { readProjectDrawing } from './shell/project-drawing';
+import { PROCESS_PROGRESS_STRINGS } from './shell/strings';
 import type { SessionStore } from './state/store';
 
 const harness = vi.hoisted(() => ({
@@ -22,6 +28,7 @@ const harness = vi.hoisted(() => ({
   sliced: false,
   queued: [] as (() => void)[],
   time: 0,
+  close: null as null | (() => Promise<boolean>),
 }));
 vi.mock('./state/store', async (importActual) => {
   const actual = await importActual<typeof import('./state/store')>();
@@ -96,7 +103,12 @@ function reparentWorld(): DomainProject {
 }
 
 async function mount(world: DomainProject): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world);
+  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world, ({ api }) => {
+    Object.assign(api, { onCloseRequest: (run: () => Promise<boolean>) => {
+      harness.close = run;
+      return () => {};
+    } });
+  });
   if (app.has('repair-dialog')) await app.click('repair-apply');
   expect(app.has('repair-dialog')).toBe(false);
   await app.moveTo(1150);
@@ -655,6 +667,82 @@ const RING: PausedCase = {
   cancelledText: RESOLVED_STRINGS.cancelledBackToTool,
 };
 
+/** `far` は重なりと関わらない面。計算の間の取り消しを見る検査が、先に 1 手動かす。 */
+function worldOf(...tiles: readonly ReturnType<typeof leafTile>[]): DomainProject {
+  return { ...buildEmptyProject(), histories: [...tiles, leafTile('far', 60, 40, 10, 10)].map((tile) =>
+    history(String(tile.feature.id), [{ year: 1000, features: [tile.feature], vertices: tile.vertices }])) };
+}
+
+/** a の上の辺に切れ込み（先は (10,8)）があり、b がその切れ込みに立っている。切れ込みの先を消すと重なる。 */
+function notchedWorld(): DomainProject {
+  const a = leafTile('a', 0, 0, 20, 20);
+  if (a.feature.kind !== 'leaf') throw new Error('末端地物のはず');
+  const notch = createVertex(asVertexId('v-a-notch'), createCoordinate(10, 8));
+  const [bottomLeft, bottomRight, topRight, topLeft] = a.vertices.map((v) => v.id);
+  const ring = createTerritoryRing(asRingId('r-a'), [bottomLeft!, bottomRight!, topRight!, notch.id, topLeft!]);
+  return worldOf(
+    { feature: { ...a.feature, shape: createShape([ring]) }, vertices: [...a.vertices, notch] },
+    leafTile('b', 8, 14, 4, 20),
+  );
+}
+
+/** 描きかけを持たない操作の手順。`arm` は対象を選んで道具を構える所まで。 */
+interface EditCase extends PausedCase {
+  readonly world: () => DomainProject;
+  readonly arm: (app: AppBench) => Promise<void>;
+}
+
+/** 描きかけを持たない操作。確定を押す前の姿は、選んでいる地物と頂点。 */
+function editCase(
+  tool: string,
+  world: () => DomainProject,
+  selected: { readonly feature: string; readonly vertices?: readonly string[] },
+  run: (app: AppBench) => Promise<void>,
+): EditCase {
+  const vertices = selected.vertices ?? [];
+  const arm = async (app: AppBench): Promise<void> => {
+    act(() => app.store.getState().setActiveFeature(fid(selected.feature)));
+    await app.flush();
+    if (app.store.getState().activeTool !== tool) await app.click(`tool-${tool}`);
+    if (vertices.length > 0) {
+      act(() => app.store.getState().replaceVertexSelection(fid(selected.feature), vertices.map(asVertexId)));
+      await app.flush();
+    }
+  };
+  return {
+    tool,
+    world,
+    arm,
+    stop: async () => {
+      const app = await mount(world());
+      await arm(app);
+      await reopen(app, () => run(app));
+      return app;
+    },
+    again: (app) => reopen(app, () => run(app)),
+    draft: (app) => {
+      const { selection } = app.store.getState();
+      return { feature: selection.activeFeature, vertices: [...selection.vertexIds].join(',') };
+    },
+    drawn: { feature: selected.feature, vertices: vertices.join(',') },
+    cancelledText: RESOLVED_STRINGS.cancelled,
+  };
+}
+
+const EDITS: readonly (readonly [string, EditCase])[] = [
+  ['面の移動', editCase('edit.move', () => worldOf(leafTile('a', 0, 0, 10, 10), leafTile('b', 30, 0, 10, 10)),
+    { feature: 'a' }, (app) => app.drag([5, 5], [30, 8]))],
+  // 角を b の上を通して引く。通り道は b に触れないが、引かれた辺が b を横切る。
+  ['頂点の移動', editCase('edit.vertex', () => worldOf(leafTile('a', 0, 0, 10, 10), leafTile('b', 20, -5, 6, 16)),
+    { feature: 'a', vertices: ['v-a-2'] }, (app) => app.drag([10, 10], [45, 25]))],
+  ['頂点の削除', editCase('edit.vertex', notchedWorld, { feature: 'a', vertices: ['v-a-notch'] }, async (app) => {
+    await app.key('Delete', { code: 'Delete' });
+    await app.click('vertex-delete-impact-confirm');
+  })],
+  ['存続期間の編集', editCase('edit.select', mergeWorld, { feature: 'b' },
+    (app) => app.click('anchor-interval-end-anchor-b-0-clear'))],
+];
+
 const PAUSED: readonly (readonly [string, PausedCase])[] = [
   ...ALL.map(([name, c]) => [name, {
     tool: c.tool,
@@ -668,6 +756,7 @@ const PAUSED: readonly (readonly [string, PausedCase])[] = [
     cancelledText: c.cancelledText,
   }] as const),
   ['輪郭', RING],
+  ...EDITS,
 ];
 
 /** 残った計算を最後まで回し、回した区切りの数を返す。 */
@@ -756,5 +845,84 @@ describe('B490: ［適用］の計算が進んでいる間も取りやめられ�
     expect(app.text('app-can-undo')).toBe('1');
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });
     expect(app.store.getState().domain).toBe(before);
+  });
+});
+
+describe('B490: 描きかけを持たない操作の計算が進んでいる間の、ほかの操作', () => {
+  /** 先に far を 1 手動かしてから、重なりの解決の計算を途中まで進める。 */
+  async function halfway(c: EditCase): Promise<{
+    readonly app: AppBench;
+    readonly before: DomainProject;
+    /** 計算の続きを終えて、1 手だけ記録されたことを、取り消し 2 回で最初まで戻ることで見る。 */
+    readonly finishAsOneStep: () => Promise<void>;
+  }> {
+    const app = await mount(c.world());
+    const first = app.store.getState().domain;
+    act(() => app.store.getState().setActiveFeature(fid('far')));
+    await app.flush();
+    await app.click('tool-edit.move');
+    await app.drag([65, 45], [80, 50]);
+    await c.arm(app);
+    await c.again(app);
+    const before = app.store.getState().domain;
+    expect(before).not.toBe(first);
+    await applySliced(app, 1);
+    return { app, before, finishAsOneStep: async () => {
+      await drain(app);
+      expect(app.has('conflict-dialog')).toBe(false);
+      expect(app.store.getState().domain).not.toBe(before);
+      await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+      expect(app.store.getState().domain).toBe(before);
+      await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+      expect(app.store.getState().domain).toBe(first);
+      expect(app.text('app-can-undo')).toBe('0');
+    } };
+  }
+
+  it.each(EDITS)('%s: 取り消し・削除・道具・もう一度の適用・ファイルを落とす操作は効かず、1 手だけ記録される', async (_n, c) => {
+    const { app, before, finishAsOneStep } = await halfway(c);
+    const { projectLoadNonce } = app.store.getState();
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    await app.key('Delete', { code: 'Delete' });
+    await app.key('v', { code: 'KeyV' });
+    await app.click('conflict-apply');
+    await app.drop(c.world());
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().projectLoadNonce).toBe(projectLoadNonce);
+    expect(app.store.getState().activeTool).toBe(c.tool);
+    expect(app.has('conflict-progress')).toBe(true);
+    await finishAsOneStep();
+  });
+
+  it.each(EDITS)('%s: 終了を頼むと、止まっている変更があると聞き、やめれば計算の続きが 1 手で記録される', async (_n, c) => {
+    const { app, before, finishAsOneStep } = await halfway(c);
+    let closed: boolean | undefined;
+    act(() => { void harness.close!().then((v) => { closed = v; }); });
+    await app.flush();
+    expect(app.text('unsaved-body')).toContain('重なりの解決を待っている変更');
+    await app.click('unsaved-cancel');
+    expect(closed).toBe(false);
+    expect(app.store.getState().domain).toBe(before);
+    await finishAsOneStep();
+  });
+
+  it.each(EDITS)('%s: 年が動いたら結果を記録せず、やり直しを言う', async (_n, c) => {
+    const { app, before } = await halfway(c);
+    // 画面が覆っているので手では動かせない。先に始まった移動が後から届く形を、店の口で起こす。
+    await app.moveTo(1160);
+    await drain(app);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.text('conflict-dialog')).toContain(PROCESS_PROGRESS_STRINGS.staleResolve);
+  });
+
+  it.each(EDITS)('%s: 書類が入れ替わったら、画面が閉じ、残りの計算は新しい書類に触らない', async (_n, c) => {
+    const { app } = await halfway(c);
+    act(() => app.store.getState().reflectLoadedProject(c.world(), {}));
+    await app.flush();
+    expect(app.has('conflict-dialog')).toBe(false);
+    const loaded = app.store.getState().domain;
+    await drain(app);
+    expect(app.store.getState().domain).toBe(loaded);
+    expect(app.text('app-can-undo')).toBe('0');
   });
 });

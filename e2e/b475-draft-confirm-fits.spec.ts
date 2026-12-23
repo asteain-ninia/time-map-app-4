@@ -36,13 +36,15 @@ for (const [label, name] of Object.entries(NAMES)) {
         const fit = await confirm.evaluate((el) => {
           const box = el.getBoundingClientRect();
           return {
+            width: Math.round(box.width),
             hidden: el.scrollWidth - el.clientWidth,
             outside: Array.from(el.querySelectorAll('*'))
               .filter((c) => c.getBoundingClientRect().right > box.right)
               .map((c) => c.getAttribute('data-testid') ?? c.className),
           };
         });
-        expect(fit, where).toEqual({ hidden: 0, outside: [] });
+        // 幅は分割・結合などの板と同じ（`shell.css` の `--dialog-w` と左右の余白。B503）。
+        expect(fit, where).toEqual({ width: 472, hidden: 0, outside: [] });
       }
     } finally {
       await app.close();

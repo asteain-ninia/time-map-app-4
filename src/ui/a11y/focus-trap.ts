@@ -40,7 +40,8 @@ function focusablesOf(root: HTMLElement): HTMLElement[] {
  * 利用者は Tab を先頭からやり直すことになっていた。
  *
  * 戻すのは「閉じたあとの焦点が `body`（どこにも無い）」のときだけ。板の操作が意図して別の部品へ
- * 焦点を移していたら奪わない。開いた所が消えていたら（メニューの項目など）何もしない。
+ * 焦点を移していたら奪わない。開いた所が消えている・押せないときや、地図の上の操作で開いたとき（焦点はどこにも
+ * 無い）は、焦点は `body` のまま、次の Tab の起点だけを置く（{@link placeTabStart}。B477）。
  * `useModalKeydown` の中で行うので、これを使う全部の板が同じ動きになる（教訓 5.13）。
  */
 /**
@@ -57,27 +58,60 @@ function takeReturnHint(): HTMLElement | null {
   return h.el;
 }
 
+/** 地図の区画。開いた所が残っていない・元から無いときの、Tab の起点。 */
+const MAP_AREA_SELECTOR = '.map-area';
+
+/** 要素と、`body` より内側の祖先（近い順）。 */
+function withAncestors(el: HTMLElement): HTMLElement[] {
+  const chain: HTMLElement[] = [];
+  for (let at: HTMLElement | null = el; at !== null && at !== document.body; at = at.parentElement) chain.push(at);
+  return chain;
+}
+
+/**
+ * 焦点は `body` のまま、次の Tab の起点だけを置く。板が消えただけだと、起点は画面の先頭のメニューになる。
+ * 開いた所のうち残っている一番近い囲みへ置き、残っていなければ地図を押した直後と同じ所（地図）へ置く。
+ * 焦点を残さないのは、地図の単一キーと Ctrl+Z を今までどおり効かせるため（`shell/map-focus-scope.ts`）。
+ */
+function placeTabStart(openerChain: readonly HTMLElement[]): void {
+  const map = document.querySelector<HTMLElement>(MAP_AREA_SELECTOR);
+  const nearby = openerChain.filter((el) => el.isConnected && !el.matches(':disabled') && !el.contains(map));
+  for (const place of map === null ? nearby : [...nearby, map]) {
+    const tabIndex = place.getAttribute('tabindex');
+    place.setAttribute('tabindex', '-1');
+    place.focus({ preventScroll: true });
+    // 隠れている囲みには焦点が入らないので、次の囲みを試す。
+    const placed = document.activeElement === place;
+    // 焦点を外すと、ブラウザは外した所を次の Tab の起点として覚える。
+    if (placed) place.blur();
+    if (tabIndex === null) place.removeAttribute('tabindex');
+    else place.setAttribute('tabindex', tabIndex);
+    if (placed) return;
+  }
+}
+
 function useRestoreFocus(
   isOpen: () => boolean,
   rootOf: () => HTMLElement | null,
 ): { readonly publishOpener: () => void } {
-  const openerRef = useRef<HTMLElement | null>(null);
+  /** 開いた所と、その祖先（近い順）。開いた所が消えても、残っている囲みが分かるように開いた時に控える。 */
+  const openerChainRef = useRef<readonly HTMLElement[]>([]);
   const openRef = useRef(false);
   const mountedRef = useRef(true);
   const publishOpener = useCallback((): void => {
-    publishReturnHint(openerRef.current);
+    publishReturnHint(openerChainRef.current[0] ?? null);
   }, []);
   /** `requireUnmounted`: 部品が外れたとき。開発ビルドの StrictMode の仮の外しでは戻さず、戻り先も消さない。 */
   const restore = useCallback((requireUnmounted: boolean): void => {
     queueMicrotask(() => {
       if (requireUnmounted && mountedRef.current) return;
-      const opener = openerRef.current;
-      openerRef.current = null;
-      if (opener === null) return;
-      const active = document.activeElement;
-      if (active !== null && active !== document.body) return;
-      if (!opener.isConnected) return;
-      opener.focus();
+      const chain = openerChainRef.current;
+      openerChainRef.current = [];
+      const holdsFocus = (): boolean => document.activeElement !== null && document.activeElement !== document.body;
+      if (holdsFocus()) return;
+      const opener = chain[0];
+      if (opener?.isConnected === true) opener.focus();
+      if (!holdsFocus()) placeTabStart(chain);
     });
   }, []);
   // 毎回の描き直しのあとで、根が現れた／消えた瞬間を見る（常に載っている板にも効く）。
@@ -85,10 +119,11 @@ function useRestoreFocus(
     const open = isOpen();
     if (open && !openRef.current) {
       const active = document.activeElement;
-      openerRef.current =
+      const opener =
         active instanceof HTMLElement && active !== document.body && !rootOf()?.contains(active)
           ? active
           : takeReturnHint();
+      openerChainRef.current = opener === null ? [] : withAncestors(opener);
     } else if (!open && openRef.current) {
       restore(false);
     }

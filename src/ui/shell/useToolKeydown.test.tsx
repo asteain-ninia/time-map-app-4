@@ -1,4 +1,4 @@
-// 道具の打鍵の入口（7 道具共通）: 押しっぱなしの Escape の繰り返しでは段を下りない（B491）。輪郭・追加・測る道具も
+// 道具の打鍵の入口（7 道具共通）: 押しっぱなしの Escape の繰り返しでは段を下りず（B491）、Enter の繰り返しでは確定しない。輪郭・追加・測る道具も
 // この 1 か所を通る。4 つの道具の画面での動きは `app-tools-conflict-cancel-b491.test.tsx` が見る。
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +11,7 @@ function Tool({ onEscape, onOtherKey }: { readonly onEscape: () => void; readonl
   return <input data-testid="name" />;
 }
 
-describe('B491: 押しっぱなしの Escape', () => {
+describe('B491: 押しっぱなしの Escape と Enter', () => {
   it.each([
     ['地図の上', () => document.body],
     ['文字の欄の中', () => screen.getByTestId('name')],
@@ -26,6 +26,17 @@ describe('B491: 押しっぱなしの Escape', () => {
     expect(onEscape).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(target(), { key: 'Escape' });
     expect(onEscape).toHaveBeenCalledTimes(2);
+  });
+
+  it('押しっぱなしの Enter は道具へ渡さず、焦点のあるボタンも押させない。最初の 1 打と、文字の欄の中は変えない', () => {
+    const onOtherKey = vi.fn();
+    render(<Tool onEscape={vi.fn()} onOtherKey={onOtherKey} />);
+    expect(fireEvent.keyDown(document.body, { key: 'Enter', repeat: true })).toBe(false);
+    expect(onOtherKey).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(onOtherKey).toHaveBeenCalledTimes(1);
+    expect(fireEvent.keyDown(screen.getByTestId('name'), { key: 'Enter', repeat: true })).toBe(true);
+    expect(onOtherKey).toHaveBeenCalledTimes(1);
   });
 
   it('ほかの打鍵の繰り返しは、今までどおり道具へ渡す', () => {
