@@ -83,7 +83,11 @@ export async function scrollTargetIntoView(
       pointer = point;
     }
     previous = relative;
-    await port.wheel(Math.sign(need) * Math.min(options.deltaPx, Math.abs(need) + options.marginPx));
+    // 全体が収まる形では、余分に巻く量が残りの高さを越えると反対側に見切れる。
+    // 大きすぎる物の中心を出す形でも、中心の許容範囲を越えて巻かない。
+    const room = target.height <= area.height ? area.height - target.height : area.height / 4;
+    const extra = Math.min(options.marginPx, room);
+    await port.wheel(Math.sign(need) * Math.min(options.deltaPx, Math.abs(need) + extra));
     await port.pause();
   }
 }

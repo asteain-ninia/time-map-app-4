@@ -214,6 +214,8 @@ export interface ScenarioContext {
   /**
    * `target` が `within`（巻ける欄）の中に収まって見えるまで、`within` の上でホイールを回す。
    * 既に見えていれば何もしない。見えたら押せるので、続けて `click` する。
+   * visibility は通常 'whole'（全体）。'fit-or-center' は全体が収まらない長い入力欄だけ、
+   * 実際に押す中心が欄に見えれば止める。両指定とも収まる物は全体を出す。
    */
   scrollUntilVisible(target: Locator, within: Locator, options?: StepOptions & { readonly visibility?: ScrollVisibility }): Promise<void>;
   /** 地図の経緯度 → 窓の座標（地図の部品の属性を読むだけ。`e2e/helpers.ts` の `worldToClient`）。 */

@@ -7,10 +7,10 @@ const inBox = (point: ScrollPoint, box: ScrollBox) =>
 
 function bench(
   initial: ScrollBox,
-  config: { clip?: ScrollBox; maxScroll?: number; intercept?: (point: ScrollPoint, target: ScrollBox) => boolean } = {},
+  config: { clip?: ScrollBox; maxScroll?: number; initialOffset?: number; intercept?: (point: ScrollPoint, target: ScrollBox) => boolean } = {},
 ) {
   const visible = config.clip ?? area;
-  let offset = 0;
+  let offset = config.initialOffset ?? 0;
   let pointer: ScrollPoint = { x: 0, y: 0 };
   const moves: ScrollPoint[] = [];
   const wheels: number[] = [];
@@ -56,6 +56,24 @@ describe('B434: 録画の実入力のホイール計画', () => {
     await b.run();
     expect(b.current().y + b.current().height).toBe(area.y + area.height);
     expect(b.wheels.length).toBeLessThan(60);
+  });
+
+  it.each([0,1,2,3,4])('高さ140の物に余裕%dpxしか無くても上下に行き来しない', async gap => {
+    const clip = {...area, height:140+gap};
+    const b = bench({x:920,y:500,width:200,height:140}, {clip});
+    await b.run('fit-or-center', 12);
+    expect(b.current().y).toBeGreaterThanOrEqual(clip.y);
+    expect(b.current().y+140).toBeLessThanOrEqual(clip.y+clip.height);
+    expect(b.wheels.every(w=>w>0)).toBe(true);
+  });
+
+  it.each([0,1,2,3,4])('高さ140の物に余裕%dpxで、上へ戻る操作も行き過ぎない', async gap => {
+    const clip = {...area,height:140+gap};
+    const b = bench({x:920,y:500,width:200,height:140}, {clip,initialOffset:300});
+    await b.run('whole',12);
+    expect(b.current().y).toBeGreaterThanOrEqual(clip.y);
+    expect(b.current().y+140).toBeLessThanOrEqual(clip.y+clip.height);
+    expect(b.wheels.every(w=>w<0)).toBe(true);
   });
 
   it('中心で空回りしたときは欄の中の別の点から実際に巻く', async () => {

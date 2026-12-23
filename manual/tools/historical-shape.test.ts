@@ -64,6 +64,19 @@ describe('古い年の姿: 共有境の自動細分だけ許す', () => {
     const after = root([insert(a,[mid]), insert(b,[mid]), { ...c, vertices: [...c.vertices,mid] }]);
     expect(historicalShapeProblems(before, after, 1000)).not.toEqual([]);
   });
+  it('存在しない直轄領にも実際の共有境の細分が入る場合は通す', () => {
+    const d = changeLeaf(leafTile('d',10,0,10,10,'P',[a]), f=>({...f,directDomain:true}));
+    const before = root([a,b,d]);
+    const after = root([insert(a,[mid]),insert(b,[mid]),insert(d,[mid])]);
+    expect(historicalShapeProblems(before,after,1000)).toEqual([]);
+    // 直轄領だけを相手に数えず、存在する面の片側だけなら拒む。
+    expect(historicalShapeProblems(before,root([insert(a,[mid]),b,insert(d,[mid])]),1000)).not.toEqual([]);
+    // 引用の無い体、体の違い、所属の変更も引き続き拒む。
+    expect(historicalShapeProblems(before,root([insert(a,[mid]),insert(b,[mid]),{...d,vertices:[...d.vertices,mid]}]),1000)).not.toEqual([]);
+    const wrong = createVertex(mid.id,createCoordinate(10.0000001,5));
+    expect(historicalShapeProblems(before,root([insert(a,[mid]),insert(b,[mid]),insert(d,[wrong])]),1000)).not.toEqual([]);
+    expect(historicalShapeProblems(before,root([insert(a,[mid]),insert(b,[mid]),changeLeaf(insert(d,[mid]), f=>({...f,parentId:asFeatureId('other')}))]),1000)).not.toEqual([]);
+  });
   it('既存頂点の座標変更は通さない', () => {
     const changed = { ...a, vertices: a.vertices.map(v => v.id === start ? createVertex(v.id, createCoordinate(10, 0.0000001)) : v) };
     expect(check(root([changed, b]))).not.toEqual([]);
