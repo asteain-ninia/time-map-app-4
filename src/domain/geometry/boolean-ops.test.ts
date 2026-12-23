@@ -11,6 +11,7 @@ import {
   intersection,
   isOk,
   multiPolygonFromRing,
+  settledDifference,
   settledIntersection,
   union,
 } from './boolean-ops';
@@ -429,6 +430,24 @@ describe('settledIntersection: intersection が断る形でも共通部分を答
     const area = land.reduce((sum, poly) => sum + Math.abs(planarRingSignedAreaX2(poly[0]!)) / 2, 0);
     expect(area).toBeCloseTo(0.839244, 6);
     expect(land.map((poly) => poly.map((ring) => ring.length))).toEqual([[9]]);
+  });
+
+  it('重なる範囲の真ん中を原点にするとカーネルが例外を投げる形でも、原点を替えて答える', () => {
+    // B は太さ 0.2 目盛りほどの針で、先が A の角から 1 目盛りの所にあり、約 4 割が A の中を通る。
+    const a = face([
+      [-1008959956, -399452278], [-1006654945, -398928331], [-1015164726, -392805856], [-1024081333, -387360765],
+      [-1030645213, -391771424], [-1026294557, -400535333], [-1020348861, -412318710], [-1020067095, -406487284],
+      [-1010976385, -406675285],
+    ]);
+    const b = face([[-1020067094, -406487285], [-1036558705, -383390612], [-1036558714, -383390599]]);
+    expect(isOk(intersection(a, b))).toBe(false);
+    // 共通部分は目盛りより細く、丸めると残らない。断らずに「無い」と答える。
+    expect(ok(settledIntersection(a, b))).toEqual([]);
+    // 差は、A から針の分（面積で 1 億分の 1 平方度ほど）だけを引いた形。
+    const areaOf = (mp: GeoMultiPolygon): number =>
+      mp.reduce((sum, poly) => sum + Math.abs(planarRingSignedAreaX2(poly[0]!)) / 2, 0);
+    const rest = ok(settledDifference(a, b));
+    expect(areaOf(rest)).toBeCloseTo(areaOf(a), 6);
   });
 
   it('数でない座標は、例外にせず断る', () => {
