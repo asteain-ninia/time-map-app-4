@@ -14,6 +14,7 @@ import {
   type EditDispatch,
   featureWithEditValues,
   intervalRejectionMessage,
+  refusesSavingTogether,
   ANCHOR_INTERVAL_OP,
   PROPERTY_STRINGS,
   RESTORE_PARENT_CHOICE,
@@ -52,12 +53,13 @@ import { PROPERTY_TEXT } from './messages';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureDisplayName } from '../../domain/feature';
 import { propertyEditLabel } from './edit-label';
-import { propertySaveResultText } from './save-result';
+import { anchorCreatedText, propertySaveResultText } from './save-result';
 import {
   createLiveIntervalBinding,
   anchorStartReplacement,
   editRecordSteps,
   previewAnchorIntervalForRoot,
+  rootAfterSteps,
 } from '../consistency-interval-binding';
 import { APP_STRINGS, SENTENCE_END } from '../shell/strings';
 import { cascadedImpactLines } from './end-here-impact';
@@ -618,9 +620,9 @@ function rootBeforeStep(
   k: number,
 ): DomainRoot {
   if (k === 0) return root;
-  const prior = editRecordSteps(root, steps.slice(0, k));
+  const prior = rootAfterSteps(root, steps.slice(0, k));
   if (!prior.ok) throw new Error(intervalRejectionMessage(prior.reason));
-  return prior.finalState;
+  return prior.root;
 }
 
 export function useAnchorIntervalDispatch({
@@ -673,7 +675,7 @@ export function useAnchorIntervalDispatch({
       if (!begun.ok) {
         throw new Error(intervalRejectionMessage(begun.reason));
       }
-      const { result, proposal, cascaded, restored, leafPeriods, recolorAt, undoLabelAt } = begun;
+      const { result, proposal, cascaded, restored, leafPeriods, recolored, recolorAt, undoLabelAt } = begun;
       // **黙らない**（手直し 3 回目 / 締め D）: 存続期間の欄の編集で、下位領域を全て失った
       // 集約地物が一緒に終わったら、名前と年を状態行に出す。「この年に終わったことにする」は
       // 呼び手（`commitEndHere`）が同じことを自分の文に含めるので、ここでは言わない。
@@ -729,6 +731,13 @@ export function useAnchorIntervalDispatch({
           calendar,
         );
       };
+      // 名前などを一緒に保存したときの、保存の文（その年に錨ができたか。B172）の材料。
+      const savedAt = steps.findIndex((s) => !('op' in s));
+      const saved = steps[savedAt];
+      const savedInput = (live: DomainRoot) =>
+        saved !== undefined && 'editTime' in saved
+          ? { before: rootBeforeStep(root, steps, savedAt), after: live, featureId, at: saved.editTime, calendar }
+          : null;
       if (result.status === PROCESS_STATUS.Rejected) {
         // 読み込みの間の断り（B120）と、共有頂点の座標の食い違い（B131）。理由を状態行で言い、投げて
         // 欄に入力を残す（呼び手は成功の文を出さない）。
@@ -746,27 +755,28 @@ export function useAnchorIntervalDispatch({
           drawnShape: false,
           anchorTime: recolorAt,
           preference: { featureId },
-          resolvedNote: (after) => cascadeStatus(after) ?? '',
+          recolored,
+          resolvedNote: (after) => {
+            const input = savedInput(after);
+            const created = input === null ? null : anchorCreatedText(input);
+            return `${created === null ? '' : `${created}${SENTENCE_END}`}${cascadeStatus(after) ?? ''}`;
+          },
           ...(onCommitted === undefined ? {} : { onCommitted }),
         });
         return false;
       }
-      const recorded = recordCommand(result.command, { featureId }, recolorAt, undoLabelAt);
+      const recorded = recordCommand(
+        result.command, { featureId }, recolorAt, undoLabelAt, recolored ? result.command : undefined,
+      );
       // 断られた（読み込みの間）。投げれば、欄は理由を出して入力を残し、呼び手は成功の文を出さない。
       if (!recorded) throw new Error(APP_STRINGS.editRefusedDuringLoad);
       const live = store.getState().domain;
-      // 名前などを一緒に保存したら、保存の文（その年に錨ができたかまで。B172）に、存続期間の側の文を続ける。
-      const savedAt = steps.findIndex((s) => !('op' in s));
-      const saved = steps[savedAt];
+      // 名前などを一緒に保存したら、保存の文に、存続期間の側の文を続ける。
+      const input = savedInput(live);
       const status = [
-        ...(saved !== undefined && 'editTime' in saved
-          ? [propertySaveResultText({
-              before: rootBeforeStep(root, steps, savedAt), after: live, featureId, at: saved.editTime, calendar,
-              label: result.command.label,
-            })]
-          : []),
-        ...[cascadeStatus(live)].filter((text) => text !== null),
-      ].join(SENTENCE_END);
+        input === null ? null : propertySaveResultText({ ...input, label: result.command.label }),
+        cascadeStatus(live),
+      ].filter((text) => text !== null).join(SENTENCE_END);
       if (status !== '') statusMessageStore.success(status);
       onCommitted?.();
       return true;
@@ -778,15 +788,15 @@ export function useAnchorIntervalDispatch({
       intervalConfirmation,
       dispatchAnchorInterval: (intent) => {
         // 消す歴史の錨の存続期間に未確定の入力があれば、錨と一緒に失われる（戻る先も無くなる）ので、捨ててよいかを
-        // 先に聞く。影響の確認が先で、これは承認の後（B385 の順）。名前などの入力は錨を消しても残るので、ここでは
-        // 聞かない。
+        // 先に聞く。影響の確認が先で、これは承認の後（B385 の順）。名前などの入力だけなら、ここでは
+        // 聞かない（確定した後に編集対象の歴史の錨が替わるので右サイドバーが聞き、戻れば入力が残る）。
         if (intent.op === ANCHOR_INTERVAL_OP.Delete && propertyDraftStatus.intervalAnchor() === intent.anchorId) {
           const before = store.getState();
           const asked = propertyDraftStatus.askBeforeChange(
             intent.featureId,
-            () => {
+            (discard) => {
               try {
-                return commitSteps([intent]);
+                return commitSteps([intent], discard);
               } catch (err) {
                 statusMessageStore.failure(err instanceof Error ? err.message : String(err));
                 return false;
@@ -819,9 +829,9 @@ export function useAnchorIntervalDispatch({
             : unendQuestion(root, step, calendar);
           if (question === null) continue;
           if (before.refuseEditDuringLoad() || !canEdit(before.mode) || askingRef.current) return;
-          // 承認しても必ず断られる形（一緒に保存する名前などを書く年に、この地物が存在しなくなる）は、聞く前に断る。
+          // 承認しても必ず断られる形（名前などと一緒には保存できない）は、聞く前に断る。
           const approved = editRecordSteps(before.domain, steps.map((s, i) => (i === k ? question.approve() : s)));
-          if (!approved.ok && approved.reason.code === 'absentAtSaveTime') {
+          if (!approved.ok && refusesSavingTogether(approved.reason)) {
             throw new Error(intervalRejectionMessage(approved.reason));
           }
           const propertyDraft = propertyDraftStatus.readReplacementDraft();

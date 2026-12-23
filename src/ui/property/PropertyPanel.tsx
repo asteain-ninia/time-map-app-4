@@ -33,9 +33,11 @@
 //   | 対象が解決できなくなった（選択解除・不在年）| 捨てる前に聞く   | 出す |
 //   | 自分の保存が成功した直後                    | 黙って追従       | 出さない（失われるものが無い、教訓 5.53） |
 //   | 確認で［元の場所へ戻る］を選んだ            | 入力した項目だけ残す | 出さない（ほかの項目は今の確定値に合わせる） |
-//   | 取り消し／やり直し                          | 変わった側を黙って捨てる | 出さない（ドメインの巻き戻しのほうが強い。名前などと存続期間は別々に見る） |
+//   | 取り消し／やり直し（編集対象の歴史の錨は同じ） | 変わった側を黙って捨てる | 出さない（ドメインの巻き戻しのほうが強い。名前などと存続期間は別々に見る） |
+//   | 取り消し／やり直しで編集対象の歴史の錨が替わる（錨を作った保存の取り消しなど） | 捨てる前に聞く | 出す（戻ると、変えた項目が残る。無くなった錨の存続期間の入力は残らない） |
 //   | ［保存］が断られた・確認や重なりの解決をやめた | そのまま残す  | 出さない |
-//   | 入力のある存続期間の歴史の錨を消す          | 捨てる前に聞く   | 出す（影響の確認の後。B29） |
+//   | 入力のある存続期間の歴史の錨を消す          | 捨てる前に聞く   | 出す（影響の確認の後、確定の前。B29） |
+//   | 名前などだけの入力があるまま歴史の錨を消す  | 捨てる前に聞く   | 出す（確定の後。戻ると入力が残る） |
 //   | 鍵を「読むだけ」にする                      | 捨てる前に聞く   | 入口で出す（B414） |
 //   | プロジェクトを開く／新規                    | 捨てる前に聞く   | 出す（下の注記） |
 //   | 設定の保存で年が範囲へ寄る・姿が変わる      | 捨てる前に聞く   | 設定の画面の中で、保存する前に出す（B400・B492） |
@@ -258,7 +260,7 @@ interface DraftOrigin {
   /** 地物の存在しない年で、存続期間だけを打っていたか（B268 の歴史の錨の欄）。 */
   readonly absent: boolean;
   /** 記録を変える操作の途中で止めたとき、［入力中の内容を捨てる］のあとに続ける手（B156）。 */
-  readonly then?: (() => boolean | void) | undefined;
+  readonly then?: ((discard: () => void) => boolean | void) | undefined;
   /** 真なら、続ける手が通ったときだけ入力を捨てる（断られたら入力を残す。B423）。 */
   readonly keepDraftIfRefused?: boolean | undefined;
   /** 返事の時点で確認する。偽なら入力を残し、続ける手も走らせない。 */
@@ -618,7 +620,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const draftConfirmOpen = useStore(store, (s) => s.draftConfirmOpen);
   const [waitingForTool, setWaitingForTool] = useState(false);
   /**
-   * **自分が保存した直後の値**（教訓 5.53 の例外はこれ 1 つだけ）。保存が成功すると
+   * **自分が保存した直後の値**（教訓 5.53 の例外はこれと、捨てると答えた値だけ）。保存が成功すると
    * 錨が 1 本増えて編集対象（地物×錨×年）が変わるので、素の「種と違う」判定では
    * 自分で保存した直後に「入力中の内容が失われます」と聞かれる。
    *
@@ -897,15 +899,19 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     }
     const then = pendingDiscard?.then;
     setPendingDiscard(null);
+    // 続ける手が重なりの解決で止まったら、確定したときに、保存した直後と同じく黙って作り直す。
+    const discardLater = (): void => {
+      savedRef.current = { seed, draft };
+    };
     // B423: 古くなった削除を断ったら、素性の入力もそのままにする。
-    if (pendingDiscard?.keepDraftIfRefused === true && then?.() !== true) return;
+    if (pendingDiscard?.keepDraftIfRefused === true && then?.(discardLater) !== true) return;
     setSeed({ key: editTargetKey, baseline, origin });
     setDraft(baseline);
     setAutoColorWentManual(false);
     // 判断用のメッセージは残す（教訓 5.12: 3 つの契機に「対象の変更」は入らない）。
     // 記録を変える操作の途中で止めていたなら、捨てたあとに続ける（B156）。
-    if (pendingDiscard?.keepDraftIfRefused !== true) then?.();
-  }, [editTargetKey, baseline, origin, pendingDiscard]);
+    if (pendingDiscard?.keepDraftIfRefused !== true) then?.(discardLater);
+  }, [editTargetKey, baseline, origin, pendingDiscard, seed, draft]);
 
   // 記録を変える操作（時刻レール・地図の右クリックの「終わったことにする」など）を、打ちかけがあれば
   // この確認で止める（B156）。手は毎描画で最新を指すので、預けるのは 1 回でよい。

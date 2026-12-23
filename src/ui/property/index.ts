@@ -106,6 +106,7 @@ export {
   buildEditIntent,
   propertyValuesEqual,
   featureWithEditValues,
+  rebasePropertyValues,
 } from './edit-intent';
 export { sameTimePoint } from './interval-draft';
 
@@ -148,6 +149,7 @@ export {
   endHereTargetOf,
   anchorDeleteRefusalMessage,
   intervalRejectionMessage,
+  refusesSavingTogether,
 } from './interval-edit';
 
 // Strings + 種別の日本語表示ラベル (表示層の単一写像, 要件定義書 §4)

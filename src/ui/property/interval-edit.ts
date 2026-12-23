@@ -137,6 +137,11 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
   if (reason.code === 'deleteChangesNothing') return PROPERTY_TEXT.intervalDeleteChangesNothing;
   // 動かしても記録が変わらない（問 2 の段 Q2-12a）。消す側と同じく「変更できません」を付けない。
   if (reason.code === 'startChangesNothing') return PROPERTY_STRINGS.intervalStartChangesNothing(formatTimePoint(reason.at));
+  // 片方ずつなら変えられるので「変更できません」を付けない。
+  if (reason.code === 'intervalOfOtherAnchor') {
+    return PROPERTY_STRINGS.saveTouchesOtherAnchor(formatTimePoint(reason.savedAt), formatTimePoint(reason.anchorStart));
+  }
+  if (reason.code === 'startPassesSaveTime') return PROPERTY_STRINGS.saveStartPassesYear(formatTimePoint(reason.at));
   const body = ((): string => {
     switch (reason.code) {
       case 'wouldBeEmpty':
@@ -168,6 +173,13 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
     }
   })();
   return `${PROPERTY_STRINGS.intervalEditFailedPrefix}${body}`;
+}
+
+/** 一緒に保存する名前などが理由の断りか。置き換えなどの確認に答えても変わらないので、確認を出す前に断る。 */
+export function refusesSavingTogether(reason: IntervalRejectReason): boolean {
+  return reason.code === 'absentAtSaveTime' ||
+    reason.code === 'intervalOfOtherAnchor' ||
+    reason.code === 'startPassesSaveTime';
 }
 
 /**

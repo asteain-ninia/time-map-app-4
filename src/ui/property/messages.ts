@@ -133,6 +133,14 @@ export const PROPERTY_STRINGS = {
   /** 存続期間を変えると、名前などを書く年に地物が存在しなくなる（一緒に保存できない）。 */
   intervalLeavesSaveYear: (year: string): string =>
     `この存続期間にすると、${year}にはこの地物が存在しなくなり、一緒に保存するほかの変更を記録できません。`,
+  /** 名前などの効く歴史の錨と、存続期間の効く歴史の錨が別（一緒に保存できない）。 */
+  saveTouchesOtherAnchor: (savedYear: string, anchorYear: string): string =>
+    `名前などの変更は${savedYear}に、存続期間の変更は${anchorYear}の錨に効くため、一緒には保存できません。` +
+    'どちらか一方の入力を元の値に戻すと、もう一方を保存できます。',
+  /** 開始を見ている年より新しい年へ動かすと、名前などを書く相手が別の歴史の錨になる（一緒に保存できない）。 */
+  saveStartPassesYear: (year: string): string =>
+    `この開始にすると、${year}はこの錨の期間から外れるため、名前などと存続期間を一緒には保存できません。` +
+    'どちらか一方の入力を元の値に戻すと、もう一方を保存できます。',
 
   // -- 存続期間編集 (HB3-12, FR-54〜FR-59) ------------------------------------
   /** Title of the 開始 year/month/day input (FR-70 — shared YearMonthDayInput). */

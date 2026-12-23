@@ -146,6 +146,40 @@ describe('B29: 名前などと存続期間を 1 回の［保存］で確定す�
     expect(app.text('app-can-undo')).toBe('0');
   });
 
+  // 1300 年の開始は、終わりを延ばした後の保存なので、その時点の隣り合いは変わらない。保存の前の記録と比べて
+  // 合わせると、c が 1300 年に塗り直される。
+  it.each([
+    ['そのまま確定する', false],
+    ['重なりの解決を通る', true],
+  ])('終わりを延ばして開始を動かしても、自動配色は 1 つずつ保存したのと同じになる: %s', async (_case, overlaps) => {
+    const b = leafTile('b', 10, 0, 10, 10);
+    const c = leafTile('c', 20, 0, 10, 10, undefined, [b]);
+    const wide = leafTile('c', 12, 0, 18, 10);
+    const app = await editing({
+      ...buildEmptyProject(),
+      histories: [
+        history('b', [{ year: 1000, end: 1200, features: [b.feature], vertices: b.vertices }]),
+        history('c', [
+          { year: 1000, features: [c.feature], vertices: c.vertices },
+          ...(overlaps ? [{ year: 1400, features: [wide.feature], vertices: wide.vertices }] : []),
+        ]),
+      ],
+    }, 1100);
+    type(`${END}-year`, '1500');
+    type(`${START}-year`, '1300');
+    await app.click('save-button');
+    expect(app.has('conflict-dialog')).toBe(overlaps);
+    if (overlaps) {
+      act(() => {
+        fireEvent.click(document.querySelector('[data-testid^="policy-"]')!);
+      });
+      await app.click('conflict-apply');
+    }
+    const [own, neighbour] = app.store.getState().domain.histories;
+    expect(own!.series.entries[0]!.start.year).toBe(1300);
+    expect(neighbour!.series.entries.map((e) => e.start.year)).not.toContain(1300);
+  });
+
   it('確定の手続きが断ったら、理由を言い、名前も存続期間も入力を残す', async () => {
     // b の終わりを延ばすと、隣が動かした共有頂点と食い違う（B131）。
     const b = leafTile('b', 10, 0, 10, 10);
@@ -202,6 +236,107 @@ describe('B29: 名前などと存続期間を 1 回の［保存］で確定す�
   });
 });
 
+describe('B29: 選んだ歴史の錨と、見ている年に効いている歴史の錨が別のとき', () => {
+  /** `anchor` の行を選んでから `year` へ移り、名前と開始を打つ。 */
+  const armed = async (anchor: string, year: number, start: string): Promise<AppBench> => {
+    const app = await editing(twoAnchors(), 1150);
+    await app.click(`anchor-row-${anchor}`);
+    await app.moveTo(year);
+    typeName();
+    type(`anchor-interval-start-${anchor}-year`, start);
+    return app;
+  };
+  const restoreName = (name: string): void => {
+    act(() => {
+      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: name } });
+    });
+  };
+
+  // [選ぶ歴史の錨, その開始, 見ている年, 打つ開始, 見ている年の名前]
+  it.each([
+    ['古い方を選んで新しい方の年を見ている', 'anchor-b-0', 1000, 1100, '1100', 'ビー改'],
+    ['新しい方を選んで古い方が効く年を見ている', 'anchor-b-1', 1100, 1050, '1050', 'ビー'],
+  ])('%s: 一緒の保存は確認を出さずに断り、入力を残す。片方を戻せば、もう片方を保存できる', async (
+    _case, anchor, anchorYear, year, start, shown,
+  ) => {
+    const app = await armed(anchor, year, start);
+    const before = app.store.getState().domain;
+    await app.click('save-button');
+    expect(app.has('anchor-replace-impact')).toBe(false);
+    expect(app.text('save-message')).toContain(
+      PROPERTY_STRINGS.saveTouchesOtherAnchor(`${String(year)}年`, `${String(anchorYear)}年`),
+    );
+    expect(app.store.getState().domain).toBe(before);
+    expect(nameValue()).toBe(NEW_NAME);
+    expect(valueOf(`anchor-interval-start-${anchor}-year`)).toBe(start);
+
+    // 開始を戻せば、名前だけを見ている年に保存できる。
+    type(`anchor-interval-start-${anchor}-year`, String(anchorYear));
+    await app.click('save-button');
+    expect(nameAt(app, year)).toBe(NEW_NAME);
+    expect(app.text('app-can-undo')).toBe('1');
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.store.getState().domain).toEqual(before);
+    cleanup();
+
+    // 名前を戻せば、存続期間だけを保存できる（置き換えになるなら、ここで確認が出る）。
+    const again = await armed(anchor, year, start);
+    restoreName(shown);
+    await again.click('save-button');
+    if (again.has('anchor-replace-impact')) await again.click('anchor-replace-impact-confirm');
+    const entries = again.store.getState().domain.histories[0]!.series.entries;
+    expect(entries.find((e) => e.anchor.id === anchor)?.start.year).toBe(Number(start));
+  });
+
+  it('開始を見ている年より新しい年へ動かすと、名前は 1 つ古い歴史の錨の側へ入るので、一緒の保存は断る', async () => {
+    const app = await editing(twoAnchors(), 1150);
+    const before = app.store.getState().domain;
+    typeName();
+    type('anchor-interval-start-anchor-b-1-year', '1200');
+    await app.click('save-button');
+    expect(app.text('save-message')).toContain(PROPERTY_STRINGS.saveStartPassesYear('1150年'));
+    expect(app.store.getState().domain).toBe(before);
+    expect(nameValue()).toBe(NEW_NAME);
+    restoreName('ビー改');
+    await app.click('save-button');
+    expect(nameAt(app, 1190)).toBe('ビー');
+    expect(nameAt(app, 1200)).toBe('ビー改');
+  });
+
+  it('開始を隣の歴史の錨より古い年へ動かしても、見ている年に別の歴史の錨が効くので、一緒の保存は断る', async () => {
+    const app = await editing(twoAnchors(), 1150);
+    const before = app.store.getState().domain;
+    typeName();
+    type('anchor-interval-start-anchor-b-1-year', '900');
+    await app.click('save-button');
+    expect(app.text('save-message')).toContain(PROPERTY_STRINGS.saveStartPassesYear('1150年'));
+    expect(app.store.getState().domain).toBe(before);
+    expect(nameValue()).toBe(NEW_NAME);
+    expect(valueOf('anchor-interval-start-anchor-b-1-year')).toBe('900');
+  });
+
+  it('見ている年を越えた先で置き換えになる開始も、置き換えの確認を出さずに断る', async () => {
+    const world = twoAnchors();
+    const own = leafTile('b', 10, 0, 10, 10);
+    const app = await editing({
+      ...world,
+      histories: [
+        history('b', [1000, 1100, 1300].map((year) => ({ year, features: [own.feature], vertices: own.vertices }))),
+        ...world.histories.slice(1),
+      ],
+    }, 1150);
+    const before = app.store.getState().domain;
+    typeName();
+    type('anchor-interval-start-anchor-b-1-year', '1300');
+    await app.click('save-button');
+    expect(app.has('anchor-replace-impact')).toBe(false);
+    expect(app.text('save-message')).toContain(PROPERTY_STRINGS.saveStartPassesYear('1150年'));
+    expect(app.store.getState().domain).toBe(before);
+    expect(nameValue()).toBe(NEW_NAME);
+  });
+});
+
 describe('B29: 重なりの解決', () => {
   it('［キャンセル］で入力が残り、もう一度［保存］して適用すると確定して、元に戻す 1 回で戻る', async () => {
     const app = await editing(world(), 1100);
@@ -226,6 +361,7 @@ describe('B29: 重なりの解決', () => {
     await app.click('conflict-apply');
     expect(app.has('conflict-dialog')).toBe(false);
     expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(app.text('statusbar-result')).toMatch(/^この年に錨を作りました。改名したビーとシーの重なりを解消しました/);
     expect(nameAt(app, 1350)).toBe(NEW_NAME);
     expect(app.text('app-can-undo')).toBe('1');
     act(() => app.store.getState().setActiveFeature(fid('c')));
@@ -311,5 +447,46 @@ describe('B29: 歴史の錨の削除は、確認の後に確定する', () => {
     await app.click('draft-discard-confirm-confirm');
     expect(nameAt(app, 1150)).toBe('ビー');
     expect(app.has('draft-discard-confirm')).toBe(false);
+  });
+
+  it('捨てると答えた後の削除が重なりの解決で止まったら、取りやめれば入力が残り、適用すればもう聞かない', async () => {
+    // b は 1000 年に広く、1100 年から狭い。c は 1100 年から、b の空けた所に居る。1100 年の錨を消すと重なる。
+    const wide = leafTile('b', 10, 0, 20, 10);
+    const narrow = leafTile('b', 10, 0, 10, 10);
+    const c = leafTile('c', 22, 0, 8, 10);
+    const app = await editing({
+      ...buildEmptyProject(),
+      histories: [
+        history('b', [
+          { year: 1000, features: [withName(wide.feature, 'ビー')], vertices: wide.vertices },
+          { year: 1100, features: [withName(narrow.feature, 'ビー改')], vertices: narrow.vertices },
+        ]),
+        history('c', [{ year: 1100, features: [withName(c.feature, 'シー')], vertices: c.vertices }]),
+      ],
+    }, 1150);
+    const before = app.store.getState().domain;
+    const dropAndDelete = async (): Promise<void> => {
+      await app.click('anchor-interval-delete-anchor-b-1');
+      await app.click('anchor-delete-impact-confirm');
+      await app.click('draft-discard-confirm-confirm');
+      expect(app.has('conflict-dialog')).toBe(true);
+    };
+    typeName();
+    type('anchor-interval-start-anchor-b-1-year', '1120');
+    await dropAndDelete();
+    await app.click('conflict-cancel');
+    expect(app.store.getState().domain).toBe(before);
+    expect(valueOf('anchor-interval-start-anchor-b-1-year')).toBe('1120');
+    expect(nameValue()).toBe(NEW_NAME);
+
+    await dropAndDelete();
+    act(() => {
+      fireEvent.click(document.querySelector('[data-testid^="policy-"]')!);
+    });
+    await app.click('conflict-apply');
+    expect(app.has('conflict-dialog')).toBe(false);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(nameValue()).toBe('ビー');
+    expect(app.text('app-can-undo')).toBe('1');
   });
 });

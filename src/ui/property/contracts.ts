@@ -228,7 +228,11 @@ export type IntervalRejectReason =
   /** 開始の入力は変わったが、一覧などを揃え直すと記録が元と同じになる（B370）。 */
   | { readonly code: 'startLeavesRecordsUnchanged' }
   /** 新しい存続期間では、一緒に保存する名前などを書く年に地物が存在しない（B29）。 */
-  | { readonly code: 'absentAtSaveTime'; readonly at: TimePoint };
+  | { readonly code: 'absentAtSaveTime'; readonly at: TimePoint }
+  /** 名前などを書く年に効いている歴史の錨と、存続期間を直す歴史の錨（`anchorStart` に始まる）が別（B29）。 */
+  | { readonly code: 'intervalOfOtherAnchor'; readonly savedAt: TimePoint; readonly anchorStart: TimePoint }
+  /** 開始を、名前などを書く年より新しい年へ動かす（B29）。その年には 1 つ古い歴史の錨が効くようになる。 */
+  | { readonly code: 'startPassesSaveTime'; readonly at: TimePoint };
 
 /*
  * 詳細文書（いまの作業メモ）に専用の dispatch 口があった（DetailDocumentDispatch /

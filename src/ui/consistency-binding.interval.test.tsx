@@ -49,7 +49,9 @@ import {
   createLiveIntervalBinding,
   intervalRejectionText,
   previewAnchorIntervalForRoot,
+  type RecordEditStep,
 } from './consistency-interval-binding';
+import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import type { DomainRoot } from './consistency-context';
 import {
   ANCHOR_INTERVAL_OP,
@@ -60,6 +62,7 @@ import {
   buildSetEndIntent,
   intervalRejectionMessage,
   type AnchorIntervalEditIntent,
+  type PropertyEditValues,
 } from './property/index';
 import { valuesFromFeature } from './property/edit-intent';
 import { featureByIdAt } from './live-lookup';
@@ -854,6 +857,16 @@ describe('同じ値を置き直す編集は 1 手として積まない（バグ�
   });
 });
 
+/** 画面と同じく自動配色まで合わせて記録する命令と、その後の根。 */
+function recorded(root: DomainRoot, steps: readonly RecordEditStep[]) {
+  const begun = bindingOf(root).start(...steps);
+  if (!begun.ok || begun.result.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
+  const command = begun.recolored
+    ? begun.result.command
+    : maybeComposeAutoRecolor(begun.result.command, root, begun.recolorAt);
+  return { command, state: command.execute(root).state };
+}
+
 describe('終わらせた上位領域の終わりを外す・後ろへ延ばす（5 回目の 1-1）— 確定の手続きで、下位領域を戻す', () => {
   // 上位領域 P と下位領域 A・B が、それぞれ自分の歴史の錨を持つ形。B の西の辺の 2 頂点は A の a1・a2 を共有する。
   const bIds = ['a1', 'b1', 'b2', 'a2'];
@@ -921,16 +934,9 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
       buildChangeStartIntent(p, anchorOf('P', 1000), timePointYear(900)),
       { featureId: p, editTime: timePointYear(1200), attributes: { ...values, name: '改名した P' } },
     ] as const;
-    const together = bindingOf(mid).start(...steps);
-    if (!together.ok || together.result.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
-    const after = together.result.state;
-
+    const { command, state: after } = recorded(mid, steps);
     let oneByOne = mid;
-    for (const step of steps) {
-      const one = bindingOf(oneByOne).start(step);
-      if (!one.ok || one.result.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
-      oneByOne = one.result.state;
-    }
+    for (const step of steps) oneByOne = recorded(oneByOne, [step]).state;
     // 名前の保存で作った歴史の錨の番号は、作るたびに違う。
     const plain = (r: DomainRoot): unknown =>
       r.histories.map((h) => ({
@@ -942,7 +948,49 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     expect(featureByIdAt(after, timePointYear(1100), p)?.attributes.name).toBe('Pの名');
     expect(featureByIdAt(after, timePointYear(1600), p)?.attributes.name).toBe('改名した P');
     expect(loadIssues(reopened(after))).toEqual([]);
-    expect(together.result.command.undo(after).state).toBe(mid);
+    expect(command.undo(after).state).toBe(mid);
+  });
+
+  // 隣り合う b・c。b の操作で、b と c の自動配色が合わせ直される。
+  const besideC = (b: { readonly end?: number; readonly manual?: boolean }): DomainRoot => {
+    const [tb, tc] = [leafTile('b', 10, 0, 10, 10), leafTile('c', 20, 0, 10, 10, undefined, [leafTile('b', 10, 0, 10, 10)])];
+    const fb = b.manual === true
+      ? { ...tb.feature, color: createColorInfo(false, '#aa0000', '#405060', '#708090') }
+      : tb.feature;
+    return project([
+      history('b', [{ year: 1000, ...(b.end === undefined ? {} : { end: b.end }), features: [fb], vertices: tb.vertices }]),
+      history('c', [{ year: 900, features: [tc.feature], vertices: tc.vertices }]),
+    ]);
+  };
+  const b = asFeatureId('b');
+  const start = (year: number) => buildChangeStartIntent(b, anchorOf('b', 1000), timePointYear(year));
+  const save = (root: DomainRoot, year: number, patch: Partial<PropertyEditValues>) => ({
+    featureId: b,
+    editTime: timePointYear(year),
+    attributes: { ...valuesFromFeature(featureByIdAt(root, timePointYear(year), b)!), ...patch },
+  });
+  it.each<readonly [string, DomainRoot, (root: DomainRoot) => readonly RecordEditStep[], number]>([
+    ['自動配色を許可してから開始を早める（同じ中身の歴史の錨を増やさない）', besideC({ manual: true }),
+      (root) => [save(root, 1000, { autoColorEnabled: true }), start(950)], 1],
+    ['終わりを延ばしてから、元の終わりより新しい年へ開始を動かす', besideC({ end: 1200 }),
+      () => [buildSetEndIntent(b, anchorOf('b', 1000), timePointYear(1500)), start(1300)], 1],
+    ['開始を早めてから名前を変える（触っていない色は、開始の操作で合わせ直した色のまま）', besideC({}),
+      (root) => [start(950), save(root, 1100, { name: '改名' })], 2],
+  ])('自動配色も、1 つずつ確定したのと同じになる: %s', (_name, root, stepsOf, count) => {
+    const steps = stepsOf(root);
+    const together = recorded(root, steps);
+    let oneByOne = root;
+    for (const step of steps) {
+      // 画面では、手前の保存で変わった色が欄に出てから次を保存する。
+      const next = 'op' in step
+        ? step
+        : save(oneByOne, step.editTime.year, step.attributes.name === '改名' ? { name: '改名' } : { autoColorEnabled: true });
+      oneByOne = recorded(oneByOne, [next]).state;
+    }
+    expect(projectsEqual(together.state, oneByOne)).toBe(true);
+    expect(together.state.histories.find((h) => h.featureId === b)?.series.entries).toHaveLength(count);
+    expect(together.command.undo(together.state).state).toBe(root);
+    expect(together.command.redo(root).state).toEqual(together.state);
   });
 
   it('並べた操作のどれかが断られたら、全体を断る', () => {
