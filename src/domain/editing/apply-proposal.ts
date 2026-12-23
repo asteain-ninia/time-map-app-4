@@ -660,14 +660,32 @@ function foldSameYearRenameChains(
   historiesAfter: readonly FeatureHistory[],
   calendar: Calendar,
 ): readonly SnapMark[] {
-  const atKey = (mark: SnapMark): string => JSON.stringify(mark.at);
-  const renameFrom = new Map<string, SnapMark>();
+  // 同じ確定の何千件もが同じ年を参照する。年の文字列を頂点ごと・辿るたびに
+  // 作らず、年ごとの索引に番号だけを入れる。年の同一性は従来のJSON表現のまま。
+  type YearMarks = { readonly from: Map<VertexId, SnapMark>; readonly to: Map<VertexId, SnapMark> };
+  const byYear = new Map<string, YearMarks>();
+  const byPoint = new Map<TimePoint, YearMarks>();
+  const yearOf = (at: TimePoint): YearMarks => {
+    const held = byPoint.get(at);
+    if (held !== undefined) return held;
+    const key = JSON.stringify(at);
+    let group = byYear.get(key);
+    if (group === undefined) {
+      group = { from: new Map(), to: new Map() };
+      byYear.set(key, group);
+    }
+    byPoint.set(at, group);
+    return group;
+  };
   for (const mark of marks) {
-    if (mark.trackedBefore === null) renameFrom.set(`${atKey(mark)}|${mark.from}`, mark);
+    if (mark.trackedBefore !== null) continue;
+    const group = yearOf(mark.at);
+    group.from.set(mark.from, mark);
+    group.to.set(mark.to, mark);
   }
   const candidates = new Set<VertexId>();
   for (const mark of marks) {
-    if (mark.trackedBefore === null && renameFrom.has(`${atKey(mark)}|${mark.to}`)) candidates.add(mark.to);
+    if (mark.trackedBefore === null && yearOf(mark.at).from.has(mark.to)) candidates.add(mark.to);
   }
   if (candidates.size === 0) return marks;
   const cited = new Set<VertexId>();
@@ -682,17 +700,14 @@ function foldSameYearRenameChains(
   }
   // 畳める中間の番号 → 鎖の始まりの番号と、鎖の年。
   const middles = new Map<VertexId, { readonly origin: VertexId; readonly at: TimePoint }>();
-  const prevOf = new Map<string, SnapMark>();
-  for (const mark of marks) {
-    if (mark.trackedBefore === null) prevOf.set(`${atKey(mark)}|${mark.to}`, mark);
-  }
   for (const mark of marks) {
     if (mark.trackedBefore !== null || cited.has(mark.to)) continue;
-    if (!renameFrom.has(`${atKey(mark)}|${mark.to}`)) continue;
+    const group = yearOf(mark.at);
+    if (!group.from.has(mark.to)) continue;
     let origin = mark.from;
     let cursor: SnapMark = mark;
     for (;;) {
-      const prev = prevOf.get(`${atKey(cursor)}|${cursor.from}`);
+      const prev = group.to.get(cursor.from);
       if (prev === undefined || cited.has(cursor.from)) break;
       origin = prev.from;
       cursor = prev;
@@ -706,8 +721,8 @@ function foldSameYearRenameChains(
     const fromMiddle = middles.get(mark.from);
     const toMiddle = middles.get(mark.to);
     const from =
-      fromMiddle !== undefined && compareTime(mark.at, fromMiddle.at, calendar) >= 0 ? fromMiddle.origin : mark.from;
-    const to = toMiddle !== undefined && compareTime(mark.at, toMiddle.at, calendar) >= 0 ? toMiddle.origin : mark.to;
+      fromMiddle !== undefined && (mark.at === fromMiddle.at || compareTime(mark.at, fromMiddle.at, calendar) >= 0) ? fromMiddle.origin : mark.from;
+    const to = toMiddle !== undefined && (mark.at === toMiddle.at || compareTime(mark.at, toMiddle.at, calendar) >= 0) ? toMiddle.origin : mark.to;
     if (mark.trackedBefore === null && from === to) continue;
     out.push(from === mark.from && to === mark.to ? mark : { ...mark, from, to });
   }

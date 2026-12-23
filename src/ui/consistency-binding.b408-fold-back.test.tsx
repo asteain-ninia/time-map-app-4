@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
-import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
+import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
 import { createLeafFeature, type LeafFeature } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consistency';
@@ -88,6 +88,7 @@ function runMaterial(
   adds: readonly (readonly [string, readonly Pt[]])[],
   // 3枚目の追加だけ先にある方を優先する形（範囲4の確認で出た退行の材料）。
   lastAddKeepsExisting = false,
+  allKeepExisting = false,
 ): DomainRoot {
   const face = makeFaces();
   let root = project(initial.map(([id, pts]) => history(id, face(id, pts))));
@@ -107,13 +108,15 @@ function runMaterial(
       nextRingId: () => asRingId(`new-r-${id}-${String((n += 1))}`),
     });
     let result = binding.startProcess(proposal);
+    // 再競合も同じ提案の確定口を使う。作り直すと、初回の選択を忘れて初回の行に戻る（B443）。
+    const apply = binding.applyResolutionsFor(proposal);
     for (let round = 0; round < 8 && result.status === PROCESS_STATUS.ConflictsPending; round += 1) {
       const resolutions = result.conflicts.map((c) => {
         const a = String(c.a.featureId);
         const b = String(c.b.featureId);
         const newer = order.indexOf(a) >= order.indexOf(b) ? a : b;
         const priority =
-          lastAddKeepsExisting && addIndex === adds.length - 1
+          allKeepExisting || (lastAddKeepsExisting && addIndex === adds.length - 1)
             ? newer === a
               ? b
               : a
@@ -124,7 +127,7 @@ function runMaterial(
           adjustFeatureId: asFeatureId(priority === a ? b : a),
         };
       });
-      result = binding.applyResolutionsFor(proposal)(resolutions);
+      result = apply(resolutions);
     }
     expect(result.status, `${id} の追加`).toBe(PROCESS_STATUS.Committed);
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result));
@@ -220,4 +223,83 @@ describe('B408 とげ落としで競合解決が終わらなくならない（�
     );
     expect(overlaps).toEqual([]);
   });
+});
+
+// B443 の報告材料全体。順番どおりに置き、先にある面をすべて優先する。
+it('B443: 材料Cで先にある方を選び続けても重なりが残らない', () => {
+  const root = runMaterial([
+    ['S0', [[16, 18], [23, 18], [25, 39], [16, 39]]],
+    ['S1', [[23, 18], [40, 18], [42, 39], [25, 39]]],
+  ], [
+    ['N0', [[23, 28], [17, 19], [25, 36]]],
+    ['N1', [[23, 28], [17, 19], [22, 35]]],
+    ['N2', [[17, 19], [25, 36], [36, 41]]],
+  ], false, true);
+  expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+});
+
+// 材料CからN1を除き、S0・S1の外側の角を1つずつ除いて4枚すべて三角にできる。
+// N0は新しい方、N2は古い方を残す。N2の最初の解決でS0__S1が増える。
+// 再競合の方針を初期の方針に足さず新しい確定口を作ると、2種類の一覧が8回交互に出る。
+it('B443: 最小の四つの三角形で再競合の方針をそれまでの方針に足す', () => {
+  const root = runMaterial([
+    ['S0', [[16, 18], [23, 18], [25, 39]]],
+    ['S1', [[23, 18], [42, 39], [25, 39]]],
+  ], [
+    ['N0', [[23, 28], [17, 19], [25, 36]]],
+    ['N2', [[17, 19], [25, 36], [36, 41]]],
+  ], true);
+  expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+});
+
+it('B443: 進み具合を返す本番の口でも、同じ提案の再競合を一つの確定で閉じる', async () => {
+  const face = makeFaces();
+  let root = project([
+    history('S0', face('S0', [[16, 18], [23, 18], [25, 39]])),
+    history('S1', face('S1', [[23, 18], [42, 39], [25, 39]])),
+  ]);
+  const order = ['S0', 'S1', 'N0', 'N2'];
+  for (const id of ['N0', 'N2'] as const) {
+    const added = face(id, id === 'N0' ? [[23, 28], [17, 19], [25, 36]] : [[17, 19], [25, 36], [36, 41]]);
+    const proposal = createEditProposal(asFeatureId(id), timePointYear(1500), {
+      feature: added.feature, vertices: added.vertices, sharedCandidateIds: new Map(),
+    });
+    let n = 0;
+    const binding = createLiveAddBinding({
+      getRoot: () => root,
+      nextVertexId: () => asVertexId(`new-v-${id}-${String(++n)}`),
+      nextRingId: () => asRingId(`new-r-${id}-${String(++n)}`),
+    });
+    let result = binding.startProcess(proposal);
+    const resolve = binding.applyResolutionsWithProgressFor(proposal);
+    const viewed: string[][] = [];
+    for (let round = 0; round < 8 && result.status === PROCESS_STATUS.ConflictsPending; round += 1) {
+      viewed.push(result.conflicts.map((c) => c.id));
+      const choices = result.conflicts.map((c) => {
+        const previous = order.indexOf(c.a.featureId) < order.indexOf(c.b.featureId) ? c.a : c.b;
+        const newer = previous === c.a ? c.b : c.a;
+        const [keep, trim] = id === 'N0' ? [newer, previous] : [previous, newer];
+        return { conflictId: c.id, priorityFeatureId: keep.featureId, adjustFeatureId: trim.featureId };
+      });
+      // 途中の状態は確定しない。最終結果が返るまで編集前の根はそのまま。
+      const before = root;
+      result = await new Promise<ProcessResult<DomainRoot>>((done, fail) =>
+        resolve(choices, {
+          isCurrent: () => root === before,
+          onProgress: () => { expect(root).toBe(before); },
+          onFinished: (value) => value === undefined ? fail(new Error('stale')) : done(value),
+        }),
+      );
+    }
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (id === 'N2') {
+      expect(viewed).toHaveLength(2);
+      expect(viewed[0]).toContain('N0__N2');
+      expect(viewed[1]).toContain('S0__S1');
+      expect(viewed[1]).not.toContain('N0__N2');
+    }
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    root = result.state;
+  }
+  expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
 });
