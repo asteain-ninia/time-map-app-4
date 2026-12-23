@@ -13,7 +13,7 @@ import { createShape, createTerritoryRing } from './ring';
 import { getCalendar } from './time/calendar';
 import { timePointYear } from './time/time-point';
 import { createVertex, createVertexStore, type Vertex } from './vertex';
-import { REUSE_ALWAYS, createVertexReuseCheck, seedFromGroups } from './vertex-reuse';
+import { REUSE_ALWAYS, createMergeVertexReuseCheck, createVertexReuseCheck, seedFromGroups } from './vertex-reuse';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
@@ -127,5 +127,32 @@ describe('seedFromGroups', () => {
     expect(seed.get('k2')?.id).toBe(asVertexId('r'));
     expect(seed.get('k3')?.id).toBe(asVertexId('t'));
     expect(seed.has('k4')).toBe(false);
+  });
+});
+
+describe('createMergeVertexReuseCheck', () => {
+  const at = timePointYear(500);
+
+  it('後ろの錨に出てくる id も、体が同じ座標なら使い回す', () => {
+    const check = createMergeVertexReuseCheck([{ series: series([[0, [v('p', 1, 1)]], [1000, [v('p', 1, 1)]]]) }], at, CAL);
+    expect(check(v('p', 1, 1), true)).toBe(true);
+  });
+
+  it('後ろの錨が同じ id を別の座標で持つなら使い回さない（座標が後で戻る形も）', () => {
+    const histories = [{ series: series([[0, [v('p', 1, 1)]], [1000, [v('p', 2, 1)]], [2000, [v('p', 1, 1)]]]) }];
+    expect(createMergeVertexReuseCheck(histories, at, CAL)(v('p', 1, 1), true)).toBe(false);
+  });
+
+  it('後ろの錨の体が、初めは同じ座標でも、より後ろで別の座標になるなら使い回さない', () => {
+    const histories = [{ series: series([[0, [v('p', 1, 1)]], [1000, [v('p', 1, 1)]], [2000, [v('p', 2, 1)]]]) }];
+    expect(createMergeVertexReuseCheck(histories, at, CAL)(v('p', 1, 1), true)).toBe(false);
+  });
+
+  it('同じ座標に別の id が重なる角は、後ろの錨に出てくれば使い回さない', () => {
+    const histories = [{ series: series([[0, [v('p', 1, 1), v('q', 1, 1)]], [1000, [v('p', 1, 1)]]]) }];
+    const check = createMergeVertexReuseCheck(histories, at, CAL);
+    expect(check(v('p', 1, 1), false)).toBe(false);
+    expect(seedFromGroups(new Map([['k', [v('p', 1, 1), v('q', 1, 1)]]]), check).reuse.size).toBe(0);
+    expect(seedFromGroups(new Map([['k', [v('p', 1, 1)]]]), check).reuse.size).toBe(1);
   });
 });

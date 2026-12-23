@@ -29,7 +29,7 @@ import { checkConsistency, type DomainProject, type FeatureHistory } from '../..
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
-import { createVertexReuseCheck } from '../../domain/vertex-reuse';
+import { createMergeVertexReuseCheck } from '../../domain/vertex-reuse';
 import { createLiveMergeBinding } from '../consistency-binding';
 
 const calendar = getCalendar('gregorian');
@@ -144,7 +144,7 @@ describe('後の年に動かした境の角と、それより前の年の結合'
         ? {}
         : {
             // 画面と同じく、後の年の錨に出てくる頂点は結果の地物に使い回させない。
-            reusable: createVertexReuseCheck(root.histories, Y(2000), calendar),
+            reusable: createMergeVertexReuseCheck(root.histories, Y(2000), calendar),
           }),
     });
     if (merge.status !== MERGE_STATUS.Proposal) throw new Error(`提案が断られた: ${JSON.stringify(merge)}`);

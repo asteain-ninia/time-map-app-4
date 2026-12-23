@@ -252,6 +252,8 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
   'src/domain/vertex.ts': '頂点の値どうしの等しさ（id と体のビット）',
   'src/domain/vertex-coordinate-invariant.ts':
     '同じ番号の体の表記の割れ（同じ点だが表記が違う）を数える検査。同じ点かは samePointKey で先に分け、表記まで揃っているかだけを coordinatesEqual で問う',
+  'src/domain/vertex-reuse.ts':
+    '結合の結果地物が元の頂点の番号を使い回してよいかを、同じ id の体の記録が後ろの錨でも表記まで同じかで決める。表記が違うまま使い回すと、同じ年に同じ id の体の記録が割れる（B515）',
   'src/ui/map/edit-session-snapshot.ts':
     '動いた頂点に新しい番号を与えるか問う所。保存する体が動かす前の記録と表記まで同じなら旧番号を保ち、経度 180 → -180 の表記だけの変化も新しい番号にする（頂点不変化）',
   'src/ui/consistency-command.ts':

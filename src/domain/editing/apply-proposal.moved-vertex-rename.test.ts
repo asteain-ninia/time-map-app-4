@@ -18,7 +18,7 @@ import { createVertex, createVertexStore, getVertex, type Vertex } from '../vert
 import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
-import { createVertexReuseCheck } from '../vertex-reuse';
+import { createMergeVertexReuseCheck, createVertexReuseCheck } from '../vertex-reuse';
 import { vertexNameAliases } from '../snap-mark';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
@@ -230,12 +230,17 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     });
   };
 
-  /** `year` 年に面を結合する（確定と同じ材料で提案を作る）。番号の口は続けて結ぶときに使い回す。 */
+  /**
+   * `year` 年に面を結合する（確定と同じ材料で提案を作る）。番号の口は続けて結ぶときに使い回す。`reuse` に
+   * `createVertexReuseCheck` を渡すと、後ろの錨に出てくる角の番号を作り直す（体が目盛りの外にある角・同じ点に別の番号が
+   * 重なる角で、画面の結合でも起きる付け替え）。
+   */
   const mergeFaces = (
     root: DomainProject,
     targets: readonly string[],
     year: number,
     ids = makeIdPorts(),
+    reuse: typeof createMergeVertexReuseCheck = createMergeVertexReuseCheck,
   ): { root: DomainProject; resultId: string } => {
     const features = [];
     const vertices: Vertex[] = [];
@@ -252,7 +257,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: createBasicAttributes('結果', 0, 9999), color }),
       ids,
-      reusable: createVertexReuseCheck(root.histories, timePointYear(year), calendar),
+      reusable: reuse(root.histories, timePointYear(year), calendar),
     });
     if (built.status !== MERGE_STATUS.Proposal) throw new Error('結合の提案が断られた');
     return {
@@ -392,9 +397,9 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
   it('結合を重ねる: 3000年に角を動かした後で1000年に2回続けて結合すると、結果の角は3000年に動いた先に居る（B461）', () => {
     const ids = makeIdPorts();
     const moved = moveCorner(renameFace(east(), 'f-a', 1500));
-    const first = mergeFaces(moved, ['f-a', 'f-b'], 1000, ids);
+    const first = mergeFaces(moved, ['f-a', 'f-b'], 1000, ids, createVertexReuseCheck);
     expect(cited(first.root, first.resultId, 1000)).not.toContain('c@30,30');
-    const second = mergeFaces(first.root, [first.resultId, 'f-d'], 1000, ids);
+    const second = mergeFaces(first.root, [first.resultId, 'f-d'], 1000, ids, createVertexReuseCheck);
     expect(cited(second.root, second.resultId, 1000)).toContainEqual(expect.stringMatching(/@30,30$/));
     expect(cited(second.root, second.resultId, 3000)).toContain('c2@30,20');
     expect(cited(second.root, second.resultId, 3000)).not.toContainEqual(expect.stringMatching(/@30,30$/));
@@ -403,7 +408,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
 
   it('結合の後の吸着: 1000年の結合が作り直した角へ x を吸着すると、3000年の x も動いた先に居て共有する（B461）', () => {
     const moved = moveCorner(renameFace(world(), 'f-a', 1500));
-    const { root: merged, resultId } = mergeFaces(moved, ['f-a', 'f-b'], 1000);
+    const { root: merged, resultId } = mergeFaces(moved, ['f-a', 'f-b'], 1000, makeIdPorts(), createVertexReuseCheck);
     const corner = cited(merged, resultId, 1000).find((x) => x.endsWith('@30,30'))!.split('@')[0]!;
     const snapshot: FeatureSnapshot = {
       feature: featureAt(merged, 'f-x', 1000),
@@ -479,7 +484,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
   });
 
   it('結合の後の辺への追加: 1500年の結合が角の番号を替えても、1000年に辺へ足した頂点は1500年の辺にも居る（B461）', () => {
-    const { root: merged } = mergeFaces(moveCorner(east()), ['f-b', 'f-d'], 1500);
+    const { root: merged } = mergeFaces(moveCorner(east()), ['f-b', 'f-d'], 1500, makeIdPorts(), createVertexReuseCheck);
     expect(cited(merged, 'f-a', 1500)).not.toContain('a1@30,0');
     const base = featureAt(merged, 'f-a', 1000);
     const snapshot: FeatureSnapshot = {
@@ -496,6 +501,86 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     );
     expect(cited(inserted, 'f-a', 1500)).toContain('m@28,15');
     expect(checkVertexCoordinateInvariant(inserted.histories).divergences).toEqual([]);
+  });
+
+  // 後の年に結合した後で、前の年に主体を動かす（B515）。結合が角の番号を作り直すと、結果地物の一部の角だけが付いて来ない。
+  describe('後の年に結合してから前の年に主体を動かしても、先に動かしてから結合したのと同じ形になる（B515）', () => {
+    const moveFace = (root: DomainProject, id: string, year: number): DomainProject => {
+      const snap = snapshotAt(root, id, year);
+      const feature = featureAt(root, id, year);
+      const renames = new Map(referencedVertexIds(feature).map((vid) => [vid, asVertexId(`${String(vid)}-w`)] as const));
+      const vertices = [...renames].map(([from, to]) => {
+        const { lon, lat } = getVertex(snap.vertices, from)!.coordinate;
+        return createVertex(to, { lon: lon - 3, lat: lat - 3 });
+      });
+      return applyEditProposal(
+        root,
+        createEditProposal(asFeatureId(id), timePointYear(year), { feature, vertices, movedVertexRenames: renames }),
+        calendar,
+      );
+    };
+    /** 地物ごと・年ごとの角の座標（番号は見ない。結果地物は番号の口で同じ名前になる）。 */
+    const outline = (root: DomainProject, years: readonly number[]): Record<string, readonly string[]> =>
+      Object.fromEntries(
+        root.histories.flatMap(({ featureId, series }) =>
+          years.flatMap((year) =>
+            resolveAt(series, timePointYear(year), calendar).kind === 'present'
+              ? [[`${String(featureId)}@${String(year)}`, cited(root, String(featureId), year).map((x) => x.split('@')[1]!).sort()]]
+              : [],
+          ),
+        ),
+      );
+    const YEARS = [1000, 2000, 2500, 3000];
+
+    it('2000年に a と b を結合してから1000年に b を丸ごと動かす（a が3000年にも歴史の錨を持つ）', () => {
+      const base = renameFace(east(), 'f-a', 3000);
+      const later = moveFace(mergeFaces(base, ['f-a', 'f-b'], 2000).root, 'f-b', 1000);
+      const inOrder = mergeFaces(moveFace(base, 'f-b', 1000), ['f-a', 'f-b'], 2000).root;
+      expect(outline(later, YEARS)).toEqual(outline(inOrder, YEARS));
+      // 触っていない面 x は同じ値のまま。
+      expect(later.histories.find((h) => h.featureId === asFeatureId('f-x'))).toBe(
+        base.histories.find((h) => h.featureId === asFeatureId('f-x')),
+      );
+      expect(checkVertexCoordinateInvariant(later.histories).divergences).toEqual([]);
+    });
+
+    it('2500年に a と b を、2000年に d と e を結合してから1000年に b を丸ごと動かす', () => {
+      const base = addFace(east(), face('f-e', [['d1', 90, 0], ['e1', 120, 0], ['e2', 120, 30], ['d2', 90, 30]]), 1000);
+      const twice = (root: DomainProject): DomainProject => {
+        const ids = makeIdPorts();
+        return mergeFaces(mergeFaces(root, ['f-a', 'f-b'], 2500, ids).root, ['f-d', 'f-e'], 2000, ids).root;
+      };
+      const later = moveFace(twice(base), 'f-b', 1000);
+      expect(outline(later, YEARS)).toEqual(outline(twice(moveFace(base, 'f-b', 1000)), YEARS));
+      expect(checkVertexCoordinateInvariant(later.histories).divergences).toEqual([]);
+    });
+
+    it('結合の前の年で主体の角を別の面へ吸着しても、結合の後の年の結果地物が付いて行く', () => {
+      const base = renameFace(east(), 'f-a', 3000);
+      const snapCorner = (root: DomainProject): DomainProject =>
+        applyEditProposal(
+          root,
+          createEditProposal(asFeatureId('f-a'), timePointYear(1000), {
+            feature: featureAt(root, 'f-a', 1000),
+            vertices: [createVertex(asVertexId('a3'), { lon: 0, lat: 45 })],
+            sharePair: { dragged: asVertexId('a3'), target: asVertexId('x0') },
+          }),
+          calendar,
+        );
+      const later = snapCorner(mergeFaces(base, ['f-a', 'f-b'], 2000).root);
+      const inOrder = mergeFaces(snapCorner(base), ['f-a', 'f-b'], 2000).root;
+      expect(outline(later, YEARS)).toEqual(outline(inOrder, YEARS));
+    });
+
+    it('結合は、後ろの錨に出てくる角でも番号を作り直さず、隣の面に歴史の錨を増やさない', () => {
+      const base = renameFace(east(), 'f-d', 3000);
+      const { root: merged, resultId } = mergeFaces(base, ['f-a', 'f-b'], 2000);
+      expect(cited(merged, resultId, 2000)).toEqual(expect.arrayContaining(['b1@60,0', 'b2@60,30']));
+      expect(merged.histories.find((h) => h.featureId === asFeatureId('f-d'))).toBe(
+        base.histories.find((h) => h.featureId === asFeatureId('f-d')),
+      );
+      expect(merged.snapMarks ?? []).toEqual([]);
+    });
   });
 
   it('引き継ぎが止まって再開する形: 前の年で吸着した面も、止まる年は旧番号の記録へ、再開の年は新しい番号へ付いて行く', () => {
