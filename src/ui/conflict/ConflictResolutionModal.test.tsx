@@ -18,6 +18,7 @@ import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { timePointYear } from '../../domain/time/time-point';
 import {
   MSG_CONSTRAINT_VIOLATION,
+  MSG_INTERNAL_ERROR,
   PROCESS_STATUS,
   REJECTION_KIND,
   UNTRIMMABLE_CONFLICT_KIND,
@@ -806,6 +807,26 @@ describe('選び直し案は同じ試行に限る', () => {
     expect(screen.queryByTestId('conflict-retry-untried')).not.toBeInTheDocument();
     expect(screen.getByTestId('conflict-apply')).toBeDisabled();
     expect(apply).toHaveBeenCalledTimes(1);
+  });
+
+  it('内部エラーになった選び方は試した分として覚え、未試行としてまた置かない', () => {
+    const apply = vi.fn()
+      .mockReturnValueOnce({
+        status: PROCESS_STATUS.Rejected,
+        kind: REJECTION_KIND.Internal,
+        message: MSG_INTERNAL_ERROR,
+      })
+      .mockReturnValueOnce(reject(a));
+    renderModal([a], { applyResolutions: apply, captureCurrent: () => () => true });
+    fireEvent.click(screen.getByTestId('policy-first-a'));
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    // 内部エラーになった a 側は試した分に入り、案は b 側だけを置く。
+    fireEvent.click(screen.getByTestId('conflict-retry-untried'));
+    expect(screen.getByTestId('policy-first-b')).toBeChecked();
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    expect(screen.queryByTestId('conflict-retry-untried')).not.toBeInTheDocument();
+    expect(screen.getByTestId('conflict-rejection')).toHaveTextContent('2通りはすべて確定できませんでした');
+    expect(apply).toHaveBeenCalledTimes(2);
   });
 
   it('2通りとも断られたことを確認したら、未試行案があると言わない', () => {

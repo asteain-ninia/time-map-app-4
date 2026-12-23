@@ -295,9 +295,13 @@ export function useConflictResolution<S>(
           // policy set that produced the rejection is spent, so the Rejected modal
           // must not stay immediately re-applicable with the same (rejected) choices.
           setDrafts(EMPTY_DRAFTS);
-          // 内部エラー・時刻の断り・古い状況の結果を「選び方で断られた」と数えない。
+          // 時刻の断り・古い状況の結果は「選び方で断られた」と数えない。
+          // 内部エラーになった選び方は試した分として覚える。覚えないと、
+          // その選び方が「まだ試していない」としてまた置かれる。
           if (mask !== undefined && history.isCurrent() &&
-            ((result.kind === REJECTION_KIND.ConstraintViolation && result.detail !== undefined) || result.kind === REJECTION_KIND.ConvergenceFailure)) {
+            ((result.kind === REJECTION_KIND.ConstraintViolation && result.detail !== undefined) ||
+              result.kind === REJECTION_KIND.ConvergenceFailure ||
+              result.kind === REJECTION_KIND.Internal)) {
             history.failed.add(mask);
             setRetrySuggestion({
               drafts: untriedChoices(conflicts, mask, history.failed),

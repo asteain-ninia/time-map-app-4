@@ -798,6 +798,17 @@ function shapeAndBoxOf(feature:LeafFeature,store:VertexStore):{shape:GeoMultiPol
   shapeBoxCache.set(feature,entry);
   return entry;
 }
+function edgeBoxOf(start:WorldCoordinate,end:WorldCoordinate):ShapeBox{
+  const endLon=anchorLonToRef(end.lon,start.lon);
+  return {
+    minLon:Math.min(start.lon,endLon)-OFF_RINGS_LAT_SLACK,maxLon:Math.max(start.lon,endLon)+OFF_RINGS_LAT_SLACK,
+    minLat:Math.min(start.lat,end.lat)-OFF_RINGS_LAT_SLACK,maxLat:Math.max(start.lat,end.lat)+OFF_RINGS_LAT_SLACK,
+  };
+}
+function boxesMeet(a:ShapeBox,b:ShapeBox):boolean{
+  return a.minLat<=b.maxLat&&b.minLat<=a.maxLat&&[-720,-360,0,360,720].some(turn=>
+    a.minLon+turn<=b.maxLon&&b.minLon<=a.maxLon+turn);
+}
 const subtractTrialCache=new WeakMap<GeoMultiPolygon,WeakMap<GeoMultiPolygon,boolean>>();
 function subtractTrialOk(subject:GeoMultiPolygon,clip:GeoMultiPolygon):boolean{
   let byClip=subtractTrialCache.get(subject);
@@ -919,11 +930,13 @@ function shareTrimmedCorners(
   // 角だけ）ので、重なっているかどうかと入れる前の試行は候補の間で使い回す。受け入れた
   // 候補の「入れた後」の試行結果が、次の候補の「入れる前」になる。
   let others: {id:FeatureId;shape:GeoMultiPolygon;box:ShapeBox}[]|undefined;
-  // 優先した面と実際に重なっている面の集合。角を入れる前後で優先した面の土地は
-  // 変わらない（辺の途中の角が増えるだけ）ので、最初の候補で1回だけ、近くの面を
-  // まとめて調べる。面ごとに調べると、そのたびに優先した面の写しと索引を作り直す。
-  let overlappingIds: ReadonlySet<FeatureId>|undefined;
-  const breaksDifference=(before:DomainRoot,after:DomainRoot):boolean=>{
+  // 優先した面と実際に重なっているかどうかは面ごとに覚える（B454）。角を入れる前後で
+  // 優先した面の土地は変わらない（辺の途中の角が増えるだけ）ので、最初の形で調べた
+  // 結果を使い回す。調べるのは、角を入れる辺の近くにある面だけにする: 形が替わるのは
+  // その辺の近くだけなので、辺に掛からない面の試し引き算は省ける。
+  let firstPriorityShape: GeoMultiPolygon|undefined;
+  const overlapsPriority=new Map<FeatureId,boolean>();
+  const breaksDifference=(before:DomainRoot,after:DomainRoot,edge:{startVertexId:VertexId;endVertexId:VertexId}):boolean=>{
     const shapeOf=(root:DomainRoot,id:FeatureId)=>{
       const feature=featureByIdAt(root,time,id);
       return feature?.kind==='leaf'?shapeAndBoxOf(feature,verticesAt(root,time)):undefined;
@@ -935,8 +948,10 @@ function shareTrimmedCorners(
     // 重なっている面の判定は角を入れる前の優先面で行う（先読み審査・止める指摘3）。
     // 入れた後の面で調べると、共通部分を計算できない組が「重なり無し」になり、
     // 守るべき面が試行から外れて、続く削りが断られる形が残る。
-    const box=priorityBeforeEntry?.box;
-    if(priorityBefore===undefined||priorityAfter===undefined||box===undefined)return false;
+    const beforeStore=verticesAt(before,time);
+    const start=getVertex(beforeStore,edge.startVertexId),end=getVertex(beforeStore,edge.endVertexId);
+    if(priorityBefore===undefined||priorityAfter===undefined||start===undefined||end===undefined)return false;
+    firstPriorityShape??=priorityBefore;
     if(others===undefined){
       const store=verticesAt(after,time);
       others=[];
@@ -946,26 +961,24 @@ function shareTrimmedCorners(
         if(shape!==undefined&&otherBox!==undefined)others.push({id:other.id,shape,box:otherBox});
       }
     }
-    if(overlappingIds===undefined){
-      const nearOthers=others.filter(other=>[-360,0,360].some(shift=>
-        other.box.minLon+shift<=box.maxLon&&box.minLon<=other.box.maxLon+shift
-        &&other.box.minLat<=box.maxLat&&box.minLat<=other.box.maxLat));
-      overlappingIds=new Set(detectTerminalOverlaps(
-        [{id:priorityId,shape:priorityBefore},...nearOthers.map(other=>({id:other.id,shape:other.shape}))],
+    const box=edgeBoxOf(start.coordinate,end.coordinate);
+    // 削る面自身は試さない。角を入れる前の優先面で重なりを調べる形では、
+    // 削った後の面も「重なっている」側に入ることがあり、その試行が断るからと
+    // 角の共有を見送ると重なりが残って確定全体が落ちる（材料Eの3枚目だけ
+    // 先にある方を優先する形）。守るのは重なっている第三の面だけである。
+    const near=others.filter(other=>other.id!==adjustId&&boxesMeet(other.box,box));
+    const unknown=near.filter(other=>!overlapsPriority.has(other.id));
+    if(unknown.length>0){
+      const found=new Set(detectTerminalOverlaps(
+        [{id:priorityId,shape:firstPriorityShape},...unknown.map(other=>({id:other.id,shape:other.shape}))],
         {onlyInvolving:new Set([priorityId])},
       ).map(pair=>pair.a===priorityId?pair.b:pair.a));
+      for(const other of unknown)overlapsPriority.set(other.id,found.has(other.id));
     }
-    for(const other of others){
-      // 削る面自身は試さない。角を入れる前の優先面で重なりを調べる形では、
-      // 削った後の面も「重なっている」側に入ることがあり、その試行が断るからと
-      // 角の共有を見送ると重なりが残って確定全体が落ちる（材料Eの3枚目だけ
-      // 先にある方を優先する形）。守るのは重なっている第三の面だけである。
-      if(other.id===adjustId||!overlappingIds.has(other.id))continue;
-      // 優先した面と実際に重なっていない面は試さない（B454）。削る面自身も、削った後は
-      // 重なっていないのでここで外れる。共有こそがその組の重なりを消す操作で、試行が
-      // 断るからと見送ると重なりが残り、収束のやり直しの削りで本当に断られる
-      // （材料E: 3枚目だけ先にある方を優先する形）。重なっている第三の面との試行
-      // （材料Fの保護）は残る。
+    for(const other of near){
+      // 優先した面と実際に重なっていない面は試さない（B454）。重なっている第三の面との
+      // 試行（材料Fの保護）は残る。
+      if(overlapsPriority.get(other.id)!==true)continue;
       // 試すのは「ほかの面から優先した面を引く」向きだけにする（先読み審査の
       // 範囲8c・止める指摘1）。逆向き（優先した面からほかの面を引く）は、この
       // 解決では使わない引き算なのに、それが計算できないだけで角の共有を
@@ -973,8 +986,7 @@ function shareTrimmedCorners(
       // 確定しなくなる。第三の面との試行（材料Fの保護）はこの向きで保たれる。
       // 入れる前の試行は形の組で覚えるので、受け入れた候補の「入れた後」が
       // 次の候補の「入れる前」としてそのまま当たる。
-      if(!subtractTrialOk(other.shape,priorityBefore))continue;
-      if(!subtractTrialOk(other.shape,priorityAfter))return true;
+      if(!subtractTrialOk(other.shape,priorityAfter)&&subtractTrialOk(other.shape,priorityBefore))return true;
     }
     return false;
   };
@@ -1014,7 +1026,7 @@ function shareTrimmedCorners(
         const proposed={...work,histories:together};
         const inserted=featureByIdAt(proposed,time,priorityId);
         const ids=new Set(inserted===undefined?[]:referencedVertexIds(inserted));
-        if(found.vertices.every(vertex=>ids.has(vertex.id))&&!breaksTrimmedRings(work,proposed)&&!breaksDifference(work,proposed)){
+        if(found.vertices.every(vertex=>ids.has(vertex.id))&&!breaksTrimmedRings(work,proposed)&&!breaksDifference(work,proposed,edge)){
           work=proposed;
           for(const v of found.vertices)tried.add(v.id);
           continue;
@@ -1025,7 +1037,7 @@ function shareTrimmedCorners(
     tried.add(vertex.id);
     const histories=insertVertexIntoAreaEdge(work.histories,edge,vertex,time,calendar,work.snapMarks);
     const proposed={...work,histories};
-    if(breaksTrimmedRings(work,proposed)||breaksDifference(work,proposed))continue;
+    if(breaksTrimmedRings(work,proposed)||breaksDifference(work,proposed,edge))continue;
     work=proposed;
   }
 }

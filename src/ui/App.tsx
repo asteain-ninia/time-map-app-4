@@ -287,7 +287,7 @@ import { useAppE2eHarness } from './e2e/useAppE2eHarness';
 import { useToolDrawSinks } from './map/useToolDrawSinks';
 import { useDetailPanels } from './property/useDetailPanels';
 import { useToolPreviewNotices } from './useToolPreviewNotices';
-import { type ConflictPending, useConflictHandlers } from './useConflictHandlers';
+import { captureCurrentFor, type ConflictPending, editConflictPending, useConflictHandlers } from './useConflictHandlers';
 import { projectedHeldDrawingLoss, useToolHost } from './useToolHost';
 import {
   useAnchorIntervalDispatch,
@@ -895,6 +895,10 @@ export function App(): JSX.Element {
     },
     [statusMessageStore],
   );
+  const onAddPendingNavigationLost = useCallback((kind: 'tool' | 'time') => {
+    // 地物の追加の結果の後ろへ続け、保存自体は成功したという文も残す。
+    statusMessageStore.noticeAfter(ADD_STRINGS.saveNavigationNotApplied(kind));
+  }, [statusMessageStore]);
   // 道具が掴んでいた面がいまの年に居なくなり、手放したことを言う（B112）。移動の知らせに上書き
   // されないよう、印を外したときと同じく移動の知らせの後ろへ続ける文としても控える。
   const onToolTargetGone = useCallback(
@@ -1701,23 +1705,16 @@ export function App(): JSX.Element {
     // 動いた頂点は新しい番号になる（頂点不変化）ので、選んでいる頂点も
     // 付け替えて選択を保つ（直接の確定と同じ）。
     const vertexRenames = vertexRenamesOfSnapshot(proposal.snapshot);
-    setConflictState({
+    setConflictState(editConflictPending({
       pending,
       applyResolutions,
-      pausedTool: false,
+      // 追加の道具と同じ照合の口を渡す。これが無いと断られた選び方を
+      // 覚える案内（まだ試していない選び方）が移動の場面で出ない（B468）。
+      captureCurrent: captureCurrentFor(store),
       anchorTime: proposal.anchorTime,
-      // 確定したら共有解除の吸着の抑えも付け替える（直接の確定と同じ）。
-      ...(proposal.snapshot.movedVertexRenames !== undefined
-        ? { movedVertexRenames: proposal.snapshot.movedVertexRenames }
-        : {}),
-      ...(fid !== undefined
-        ? {
-            preference: {
-              featureId: fid,
-              ...(vertexRenames !== undefined ? { vertexRenames } : {}),
-            },
-          }
-        : {}),
+      featureId: fid,
+      vertexRenames,
+      movedVertexRenames: proposal.snapshot.movedVertexRenames,
       resolvedNote: (after) =>
         editCommitNote(
           aggregateMove === undefined
@@ -1730,7 +1727,7 @@ export function App(): JSX.Element {
               ),
           carried,
         ),
-    });
+    }));
   };
 
   useUndoRedoCommands({
@@ -3235,6 +3232,7 @@ export function App(): JSX.Element {
               optionBar={optionBarStore}
               addDraft={addDraftStore}
               onCommitted={onAddCommitted}
+              onPendingNavigationLost={onAddPendingNavigationLost}
               onConflicts={onAddConflicts}
               onDrawingChange={setAddDrawing}
               onToolPointUndoChange={onToolPointUndoChange}

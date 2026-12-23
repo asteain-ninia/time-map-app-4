@@ -249,6 +249,20 @@ function historySpans(h: FeatureHistory, calendar: Calendar): HistorySpans {
  * （記録の始まり一覧の覚えと同じ作法）。索引の中身は読み手が書き換えない。
  */
 const indexByHistories = new WeakMap<readonly FeatureHistory[], Map<Calendar, ExistenceIndex>>();
+// 集約地物・直轄領、別の系列にも記録が載る地物は他の記録に左右される。
+// そうでない持ち主に限り、同じ系列を使う別の索引でも区間の答えを使い回す。
+const plainSourcesByIndex = new WeakMap<ExistenceIndex, ReadonlyMap<FeatureId, HistorySpans>>();
+const plainIntervalsBySource = new WeakMap<HistorySpans, readonly TimeInterval[]>();
+const plainOwnerBySource = new WeakMap<HistorySpans, boolean>();
+
+function isPlainOwner(source: HistorySpans, owner: FeatureId): boolean {
+  const cached = plainOwnerBySource.get(source);
+  if (cached !== undefined) return cached;
+  const plain = source.records.length > 0 && source.records.every(({ featureId, span }) =>
+    featureId === owner && span.kind !== FEATURE_KIND.Aggregate && span.directDomainOf === undefined);
+  plainOwnerBySource.set(source, plain);
+  return plain;
+}
 
 /** 記録 `histories` の区間の索引（同じ地物の系列が重複すれば、断面と同じく先の系列を使う）。 */
 export function existenceIndexOf(histories: readonly FeatureHistory[], calendar: Calendar): ExistenceIndex {
@@ -261,8 +275,18 @@ export function existenceIndexOf(histories: readonly FeatureHistory[], calendar:
   if (known !== undefined) return known;
   const spansOf = new Map<FeatureId, RecordSpan[]>();
   const pointingAt = new Map<FeatureId, PointingRecord[]>();
+  const plainSources = new Map<FeatureId, HistorySpans>();
   for (const h of firstOwnerHistories(histories)) {
-    for (const { featureId, span } of historySpans(h, calendar).records) {
+    const previous = spansByHistory.get(h);
+    const source = previous?.calendar === calendar ? previous : historySpans(h, calendar);
+    // 全部新しい系列を読むときは追加の覚えを作らない。再利用した系列だけが候補。
+    if (source === previous && isPlainOwner(source, h.featureId) && !spansOf.has(h.featureId)) {
+      plainSources.set(h.featureId, source);
+    } else if (plainSources.size > 0) {
+      // 別の系列が同じ地物の記録を含む場合は、索引全体から読む。
+      for (const { featureId } of source.records) plainSources.delete(featureId);
+    }
+    for (const { featureId, span } of source.records) {
       const list = spansOf.get(featureId);
       if (list === undefined) spansOf.set(featureId, [span]);
       else list.push(span);
@@ -273,6 +297,7 @@ export function existenceIndexOf(histories: readonly FeatureHistory[], calendar:
     }
   }
   const index: ExistenceIndex = { calendar, spansOf, pointingAt };
+  if (plainSources.size > 0) plainSourcesByIndex.set(index, plainSources);
   byCalendar.set(calendar, index);
   return index;
 }
@@ -366,9 +391,35 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
   const memo = memoOf(index);
   const known = memo.done.get(featureId);
   if (known !== undefined) return known;
+  const source = plainSourcesByIndex.get(index)?.get(featureId);
+  if (source !== undefined) {
+    let plain = plainIntervalsBySource.get(source);
+    if (plain === undefined) {
+      plain = mergeIntervals(source.records.map(({ span }) => span.interval), index.calendar);
+      plainIntervalsBySource.set(source, plain);
+    }
+    memo.done.set(featureId, plain);
+    return plain;
+  }
   if (memo.solvedAll) {
     // 解いた後に残るのは、集約地物の記録を持たない地物だけ。
     const plain = mergeIntervals(plainExistence(index, featureId), index.calendar);
+    memo.done.set(featureId, plain);
+    return plain;
+  }
+  // 集約の記録が無ければ子をたどらない。新しい索引でも巡回の道具を作らずに済む。
+  const spans = index.spansOf.get(featureId) ?? [];
+  if (!spans.some(s => s.kind === FEATURE_KIND.Aggregate)) {
+    const intervals = plainExistence(index, featureId);
+    // effectiveEnd は有効な次の始まりをその物で返す。全部が同じ境目の物で
+    // つながるなら、正の長さの区間の昇順と連続が証明済みなので並べ直す必要がない。
+    // 切れ目・別の表記・重複系列などは従来の暦による全体比較へ戻す。
+    const first = intervals[0];
+    const last = intervals[intervals.length - 1];
+    const plain = first !== undefined && last !== undefined &&
+      intervals.every((iv,i) => i === 0 || intervals[i-1]!.end === iv.start)
+      ? [{start:first.start,end:last.end}]
+      : mergeIntervals(intervals, index.calendar);
     memo.done.set(featureId, plain);
     return plain;
   }
