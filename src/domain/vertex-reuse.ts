@@ -87,16 +87,6 @@ export function createVertexReuseCheck(
   let laterIds: Set<VertexId> | null = null;
   const collect = (): Set<VertexId> => {
     const out = new Set<VertexId>();
-    // 書き置きを渡されたとき（分割・穴あけ）は、確定の年より新しい呼び名の変更
-    // （`trackedBefore: null`）の元の番号も使い回さない（先読み審査・止める指摘2）。
-    // 新しい年の錨に旧番号が無い（付け替え済み）ため上の走査では拾えず、新しい片が
-    // 旧番号を使い回すとその角だけ元の面の後の動きに付いて行って片が崩れる。
-    // 吸着の書き置き（`trackedBefore` 省略）は除く（止める指摘3）: 新しい年に吸着した
-    // 角は、新しい片が元の番号を使い回してこそ吸着に付いて行き、相手の角を共有し続ける。
-    // 結合には渡さない（渡すと、結合の角へ後で吸着する形が壊れる）。
-    for (const mark of snapMarks ?? []) {
-      if (mark.trackedBefore === null && compareTime(mark.at, anchorTime, calendar) > 0) out.add(mark.from);
-    }
     for (const { series } of histories) {
       for (const entry of series.entries) {
         if (compareTime(entry.start, anchorTime, calendar) <= 0) continue;
@@ -104,6 +94,31 @@ export function createVertexReuseCheck(
         for (const f of entry.anchor.snapshot.features) {
           for (const id of referencedVertexIds(f)) out.add(id);
         }
+      }
+    }
+    // 書き置きを渡されたとき（分割・穴あけ）は、確定の年より新しい呼び名の変更
+    // （`trackedBefore: null`）の元の番号も使い回さない（先読み審査・止める指摘2）。
+    // 新しい年の錨に旧番号が無い（付け替え済み）ため上の走査では拾えず、新しい片が
+    // 旧番号を使い回すとその角だけ元の面の後の動きに付いて行って片が崩れる。
+    // ただし、付け替え先の新しい番号を新しい年の記録のどれも引いていないときは除く
+    // （止める指摘3）: 同じ年に「動かす→吸着」した角は書き置きが
+    // 「旧→新（呼び名の変更）」「新→相手の角（吸着）」の 2 本になり、途中の新しい
+    // 番号はどの記録も引いていない。旧番号を使い回してこそ新しい片が吸着に付いて
+    // 行き、相手の角を共有し続ける。使い回さないと新しい番号の角が元の場所に
+    // 取り残され、共有が切れる。
+    // 吸着の書き置き（`trackedBefore` 省略）は除く: 新しい年に吸着した角は、新しい
+    // 片が元の番号を使い回してこそ吸着に付いて行き、相手の角を共有し続ける。
+    // 結合には渡さない（渡すと、結合の角へ後で吸着する形が壊れる）。
+    // 付け替え先が記録に出てくるかは、上の走査の結果だけで決める（ここで足した
+    // 旧番号に当たって次の書き置きの判定が変わると、書き置きの並び順で結果が変わる）。
+    const citedLater = new Set(out);
+    for (const mark of snapMarks ?? []) {
+      if (
+        mark.trackedBefore === null &&
+        compareTime(mark.at, anchorTime, calendar) > 0 &&
+        citedLater.has(mark.to)
+      ) {
+        out.add(mark.from);
       }
     }
     return out;

@@ -285,3 +285,97 @@ describe('年の移動で頂点の選択が別の頂点へ移らない（削除�
     expect(store.getState().selection.vertexOwner).toBeNull();
   });
 });
+
+describe('吸着の書き置きをたどるとき、その地物に当てはまらない書き置きまでたどらない', () => {
+  // 面 A: (0,0)(10,0)(10,10)(5,15)(0,10)、面 C: (12,14)(24,10)(20,16)。
+  // 2500 年に C の角 (12,14) を A の角 (10,10) へ吸着し、次に 2000 年に A の
+  // 角 (5,15) を C の角 (12,14) へ吸着する。A は 2000 年から (12,14) を引き、
+  // (10,10) は A の別の角のままである。
+  function leafOf(
+    idRaw: string,
+    corners: readonly (readonly [string, number, number])[],
+  ): { feature: LeafFeature; vertices: Vertex[] } {
+    const vertices = corners.map(([id, lon, lat]) => createVertex(asVertexId(id), { lon, lat }));
+    const ring = createTerritoryRing(
+      asRingId(`r-${idRaw}`),
+      vertices.map((v) => v.id),
+    );
+    const feature = createLeafFeature(
+      asFeatureId(idRaw),
+      createBasicAttributes(idRaw, 0, 0),
+      color,
+      createShape([ring]),
+    );
+    return { feature, vertices };
+  }
+
+  function rootWithCrossSnaps(): { root: DomainRoot; featureAId: ReturnType<typeof asFeatureId> } {
+    const a = leafOf('f-a', [
+      ['va-0', 0, 0],
+      ['va-1', 10, 0],
+      ['va-2', 10, 10],
+      ['va-3', 5, 15],
+      ['va-4', 0, 10],
+    ]);
+    const c = leafOf('f-c', [
+      ['vc-0', 12, 14],
+      ['vc-1', 24, 10],
+      ['vc-2', 20, 16],
+    ]);
+    let root = withLeaf(emptyProject(), a, 1000);
+    root = withLeaf(root, c, 1000);
+    const snap = (
+      owner: { feature: LeafFeature },
+      year: number,
+      dragged: string,
+      lon: number,
+      lat: number,
+      target: string,
+    ): DomainRoot =>
+      applyEditProposal(
+        root,
+        createEditProposal(owner.feature.id, timePointYear(year), {
+          feature: owner.feature,
+          vertices: [createVertex(asVertexId(dragged), { lon, lat })],
+          sharePair: { dragged: asVertexId(dragged), target: asVertexId(target) },
+        }),
+        getCalendar('gregorian'),
+      );
+    root = snap(c, 2500, 'vc-0', 12, 14, 'va-2');
+    root = snap(a, 2000, 'va-3', 5, 15, 'vc-0');
+    return { root, featureAId: a.feature.id };
+  }
+
+  function storeAt(root: DomainRoot, year: number) {
+    const ref: { store: StoreApi<SessionStore<DomainRoot>> | null } = { store: null };
+    const store = createSessionStore<DomainRoot>({
+      initialDomain: root,
+      existence: createLiveExistenceResolver(() => ref.store!.getState().domain),
+      initial: {
+        currentTime: timePointYear(year),
+        mode: EDIT_MODE.Edit,
+        activeTool: TOOL_ID.EditVertex,
+      },
+    });
+    ref.store = store;
+    return store;
+  }
+
+  it('1000 年で A の (5,15) を選んで 3000 年へ進むと、選択は A の別の角 (10,10) へ移らず (12,14) になる', () => {
+    const { root, featureAId } = rootWithCrossSnaps();
+    const store = storeAt(root, 1000);
+    store.getState().replaceVertexSelection(featureAId, [asVertexId('va-3')]);
+    store.getState().setCurrentTime(timePointYear(3000), TIME_CHANGE_SOURCE.Slider);
+    expect(store.getState().selection.vertexOwner).toBe(featureAId);
+    expect(store.getState().selection.vertexIds).toEqual(new Set([asVertexId('vc-0')]));
+  });
+
+  it('吸着した年をまたいで古い年へ戻っても、吸着前の番号で選択を保つ', () => {
+    const { root, featureAId } = rootWithCrossSnaps();
+    const store = storeAt(root, 3000);
+    store.getState().replaceVertexSelection(featureAId, [asVertexId('vc-0')]);
+    store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.Slider);
+    expect(store.getState().selection.vertexOwner).toBe(featureAId);
+    expect(store.getState().selection.vertexIds).toEqual(new Set([asVertexId('va-3')]));
+  });
+});

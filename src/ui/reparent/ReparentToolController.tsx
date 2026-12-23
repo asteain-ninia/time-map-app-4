@@ -255,7 +255,24 @@ export function ReparentToolController<S>(
   const resolveRecordedFeatures = props.resolveRecordedFeatures;
   const resolveReservedIds = props.resolveReservedIds;
   const mapCameraInput = props.mapCameraInput ?? NOOP_MAP_CAMERA_INPUT;
-  const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
+  // 右の欄から入っているあいだに見た印の組み合わせ。対象を離した（Escape・
+  // ［選択を外す］）あと、出所が右欄でなくなったことをきっかけに同じ印を
+  // 対象へ引き継ぎ直すと、対象が印の地物へ黙って替わる。印の組み合わせが
+  // 変わるか、道具を構え直すまでは引き継がない。
+  const markedKeySeenFromPropertyRef = useRef<string | null>(null);
+  const hostOnCommitted = props.onCommitted;
+  const onCommitted = useCallback(
+    (result: ProcessResult<S>, snapshot: AffiliationSnapshot, source: ReparentTargetSource) => {
+      // 右の欄からの確定が通ったら、見た印の組み合わせは忘れる。確定で
+      // 選び直しへ戻るので、残っている印がそのまま次の対象になる
+      // （Escape で対象を離したときとは違い、ここは作業の節目である）。
+      if (source === REPARENT_TARGET_SOURCE.Property) {
+        markedKeySeenFromPropertyRef.current = null;
+      }
+      (hostOnCommitted ?? NOOP_COMMITTED)(result, snapshot, source);
+    },
+    [hostOnCommitted],
+  );
   const resolveShapes = props.resolveShapes;
   const drawSink = props.drawSink ?? NO_REPARENT_DRAW_SINK;
 
@@ -378,11 +395,6 @@ export function ReparentToolController<S>(
   const markedKey = markedIds === undefined ? '' : stringTupleKey(markedIds);
   const setTargets = reparent.setTargets;
   const targetSourceNow = reparent.targetSource;
-  // 右の欄から入っているあいだに見た印の組み合わせ。対象を離した（Escape・
-  // ［選択を外す］）あと、出所が右欄でなくなったことをきっかけに同じ印を
-  // 対象へ引き継ぎ直すと、対象が印の地物へ黙って替わる。印の組み合わせが
-  // 変わるか、道具を構え直すまでは引き継がない。
-  const markedKeySeenFromPropertyRef = useRef<string | null>(null);
   useEffect(() => {
     if (!isReparentActive) {
       markedKeySeenFromPropertyRef.current = null;
@@ -396,6 +408,10 @@ export function ReparentToolController<S>(
     }
     if (markedIds === undefined) return;
     if (markedKeySeenFromPropertyRef.current === markedKey) return;
+    // 印の組み合わせが変わったら、右の欄で見た組み合わせは役目を終える。
+    // 覚えたままだと、印がその組み合わせへ戻ったときに引き継ぎを止めて
+    // しまい、外した地物が対象に残る。
+    markedKeySeenFromPropertyRef.current = null;
     if (markedIds.length === 0) {
       // **印を全部外したら道具も対象を離す**（司令塔の決定 (6)）。逆ではない ――
       // 道具側の Escape では印を消さない（印は一覧のものだから）。

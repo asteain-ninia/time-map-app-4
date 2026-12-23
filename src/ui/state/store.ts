@@ -884,9 +884,9 @@ function existenceAtTime(
     ...(existence.featureExistsInAnyYear === undefined
       ? {}
       : { featureExistsInAnyYear: existence.featureExistsInAnyYear }),
-    ...(existence.vertexAtSameRingPosition === undefined
+    ...(existence.sameCornerVertexId === undefined
       ? {}
-      : { vertexAtSameRingPosition: existence.vertexAtSameRingPosition }),
+      : { sameCornerVertexId: existence.sameCornerVertexId }),
   };
 }
 

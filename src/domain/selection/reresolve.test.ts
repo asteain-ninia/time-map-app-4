@@ -394,7 +394,7 @@ describe('年の移動で頂点の選択を別の頂点へ移さない', () => {
       featureExistsAt: () => true,
       vertexExistsAt: () => true,
       // 輪の並びが変わり、c の居た位置には m が居る（対応先として返ってくる）。
-      vertexAtSameRingPosition: () => vid('A-m'),
+      sameCornerVertexId: () => vid('A-m'),
     };
     const moved = revalidateForTimeMove(state, 2000, existence, 1000);
     expect(moved.vertexIds).toEqual(vidSet('A-c'));
@@ -405,7 +405,7 @@ describe('年の移動で頂点の選択を別の頂点へ移さない', () => {
     const existence: ExistenceAtTime<number> = {
       featureExistsAt: () => true,
       vertexExistsAt: (_f, v) => v === vid('A-c-moved'),
-      vertexAtSameRingPosition: () => vid('A-c-moved'),
+      sameCornerVertexId: () => vid('A-c-moved'),
     };
     const moved = revalidateForTimeMove(state, 2000, existence, 1000);
     expect(moved.vertexIds).toEqual(vidSet('A-c-moved'));

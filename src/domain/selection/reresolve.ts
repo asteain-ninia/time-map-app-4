@@ -143,9 +143,8 @@ export interface ExistenceAtTime<T> {
    * 対応は書き置き（旧番号→新番号の記録）で引き、輪の並びの位置では引かない
    * ―― 削除と追加で並びが変わると、同じ位置には別の頂点が居る。対応が無ければ
    * `undefined`（選択は外れる）。年の移動（{@link revalidateForTimeMove}）だけが読む。
-   * （口の名前は旧来のまま。中身は位置ではなく書き置きの対応である。）
    */
-  vertexAtSameRingPosition?(
+  sameCornerVertexId?(
     ownerFeatureId: FeatureId,
     vertexId: VertexId,
     fromTime: T,
@@ -253,7 +252,7 @@ function pruneVerticesAndTransientForTime<T>(
         const renamed =
           fromTime === undefined
             ? undefined
-            : existence.vertexAtSameRingPosition?.(owner, vid, fromTime, time);
+            : existence.sameCornerVertexId?.(owner, vid, fromTime, time);
         if (renamed !== undefined && existence.vertexExistsAt(owner, renamed, time)) {
           kept.add(renamed);
         }

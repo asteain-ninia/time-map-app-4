@@ -91,7 +91,7 @@ export function createLiveExistenceResolver(
     // 対応で同じ角の別の番号を引く。輪の並びの位置では引かない ―― 削除と追加で
     // 並びが変わると、同じ位置には別の頂点が居て、選択がそちらへ移ってしまう。
     // 対応が無ければ undefined（選択は外れる）。
-    vertexAtSameRingPosition: (
+    sameCornerVertexId: (
       ownerFeatureId: FeatureId,
       vertexId: VertexId,
       fromTime: TimePoint,
@@ -101,18 +101,28 @@ export function createLiveExistenceResolver(
       const after = featureByIdAt(root, toTime, ownerFeatureId);
       if (after === undefined) return undefined;
       const cited = new Set(vertexSequences(after).flatMap((seq) => seq.ids));
+      // 移動元の年にその地物が引いている番号は、その地物の別の角である。
+      // 書き置きの行き先がその番号なら、その書き置きはこの地物の角には
+      // 当てはまらない（ほかの地物の角の付け替え）ので、そこへ進めない。
+      const before = featureByIdAt(root, fromTime, ownerFeatureId);
+      const citedBefore = new Set(
+        before === undefined ? [] : vertexSequences(before).flatMap((seq) => seq.ids),
+      );
       const marks = root.snapMarks ?? [];
       const calendar = getCalendar(root.settings.calendarId);
       // 移動のあいだに起きた付け替えを順にたどる。新しい年へ進むときは呼び名の
-      // 変更（trackedBefore: null）と吸着（省略）のどちらも追い、古い年へ戻るときは
-      // 呼び名の変更だけを逆にたどる（吸着先は古い年にも居るので、同じ番号を保つ
-      // 側で拾える）。範囲の付いた書き置き（trackedBefore が年）は地物ごとの
-      // 事情で決まるので、ここでは当てない。
+      // 変更（trackedBefore: null）と吸着（省略）のどちらも追う。古い年へ戻るときも
+      // どちらも逆にたどるが、吸着の書き置きは、吸着前の番号を移動先の年の地物が
+      // 引いているときに限る（引いていなければ、ほかの地物の角が吸着した記録で
+      // あって、この地物の角の来歴ではない。吸着先の番号は古い年の地物が引いて
+      // いないことがあるので、同じ番号を保つ側では拾えない）。範囲の付いた
+      // 書き置き（trackedBefore が年）は地物ごとの事情で決まるので、ここでは当てない。
       let current = vertexId;
       if (compareTime(fromTime, toTime, calendar) <= 0) {
         for (const mark of marks) {
           if (
             mark.from === current &&
+            !citedBefore.has(mark.to) &&
             (mark.trackedBefore === undefined || mark.trackedBefore === null) &&
             compareTime(fromTime, mark.at, calendar) < 0 &&
             compareTime(mark.at, toTime, calendar) <= 0
@@ -125,7 +135,9 @@ export function createLiveExistenceResolver(
           const mark = marks[i]!;
           if (
             mark.to === current &&
-            mark.trackedBefore === null &&
+            !citedBefore.has(mark.from) &&
+            (mark.trackedBefore === null ||
+              (mark.trackedBefore === undefined && cited.has(mark.from))) &&
             compareTime(toTime, mark.at, calendar) < 0 &&
             compareTime(mark.at, fromTime, calendar) <= 0
           ) {
@@ -135,10 +147,13 @@ export function createLiveExistenceResolver(
       }
       if (current !== vertexId && cited.has(current)) return current;
       // たどれなかった場合の受け皿: 同じ角の呼び名（書き置きでつながる番号）の
-      // うち、移動先の地物が引いているものが 1 つだけならそれ。複数あれば
+      // うち、移動先の地物が引いているものが 1 つだけならそれ。移動元の年に
+      // その地物が引いていた番号は別の角なので候補から除く。複数あれば
       // どちらか決められないので選び直さない（別の頂点へ移すより外す）。
       const aliases = vertexNameAliases(marks, vertexId);
-      const citedAliases = [...cited].filter((id) => id !== vertexId && aliases.has(id));
+      const citedAliases = [...cited].filter(
+        (id) => id !== vertexId && !citedBefore.has(id) && aliases.has(id),
+      );
       return citedAliases.length === 1 ? citedAliases[0] : undefined;
     },
   };

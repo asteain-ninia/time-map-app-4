@@ -144,6 +144,8 @@ interface Harness {
   readonly optionBar: OptionBarStore;
   /** 確定のたびに受け取った対象の出所（B385）。 */
   readonly committedSources: readonly ReparentTargetSource[];
+  /** 一覧の印を付け替える（本番では一覧の側が持っている値）。 */
+  readonly setMarkedFeatureIds: (ids: readonly FeatureId[]) => void;
   readonly unmount: () => void;
 }
 
@@ -235,7 +237,7 @@ function mountReparent(
   // **増分 5d: 確定の列はオプションバーの確定欄に出る**（地図の上には無い）。
   // 帯そのものを一緒に載せないと確定ボタンが DOM に現れない ―― 検査の都合ではなく、
   // **実物がそうなっている**ということである。
-  const utils = render(
+  const element = (markedFeatureIds: readonly FeatureId[] | undefined): JSX.Element => (
     <>
       <OptionBar store={optionBar} />
       <ReparentToolController<DomainRoot>
@@ -257,16 +259,28 @@ function mountReparent(
         // 出すが、検査は「何が起きるか」を見たいので待たせない（`useDeferredCommit` の
         // `schedule` を差し替える口はそのためにある）。
         commitScheduler={(run) => run()}
-        {...(options.markedFeatureIds ? { markedFeatureIds: options.markedFeatureIds } : {})}
+        {...(markedFeatureIds ? { markedFeatureIds } : {})}
         {...(options.openOptionsRequest
           ? { openOptionsRequest: { nonce: 1, ...options.openOptionsRequest } }
           : {})}
         {...(onModalChange ? { onModalChange } : {})}
       />
-    </>,
+    </>
   );
+  const utils = render(element(options.markedFeatureIds));
 
-  return { store, lastHighlight: () => highlight, optionBar, committedSources, unmount: utils.unmount };
+  return {
+    store,
+    lastHighlight: () => highlight,
+    optionBar,
+    committedSources,
+    setMarkedFeatureIds: (ids) => {
+      act(() => {
+        utils.rerender(element(ids));
+      });
+    },
+    unmount: utils.unmount,
+  };
 }
 
 function activateReparent(store: StoreApi<SessionStore<DomainRoot>>): void {
@@ -348,6 +362,9 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(h.committedSources).toEqual([REPARENT_TARGET_SOURCE.Property]);
     expect(parentIdOf(effectiveById(h.store, 'leaf-b'))).toBeUndefined();
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeDefined();
+    // 確定で道具は選び直しへ戻り、残っている印がそのまま次の対象になる。
+    // 印が残るのに、対象だけ空のままでは一覧と道具で食い違う。
+    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-b');
     h.unmount();
   });
 
@@ -364,6 +381,41 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     // 2 回目: 対象を離す。印の leaf-b へ黙って替わってはいけない。
     act(() => fireEvent.keyDown(window, { key: 'Escape' }));
     expect(screen.getByTestId('reparent-target').textContent).toBe('');
+    h.unmount();
+  });
+
+  it('右の欄から入って対象を離した後、印を付け替えたら、対象は付け替えた後の印どおりになる', () => {
+    const h = mountReparent({
+      markedFeatureIds: [asFeatureId('leaf-b')],
+      openOptionsRequest: { choice: REPARENT_CHOICE.Create, featureId: asFeatureId('leaf-a') },
+    });
+    // 板を閉じて対象を離す。印は leaf-b のまま残るが、対象へは引き継がない。
+    act(() => fireEvent.keyDown(window, { key: 'Escape' }));
+    act(() => fireEvent.keyDown(window, { key: 'Escape' }));
+    expect(screen.getByTestId('reparent-target').textContent).toBe('');
+
+    // 印を leaf-a・leaf-b にすると、その 2 件が対象になる。
+    h.setMarkedFeatureIds([asFeatureId('leaf-a'), asFeatureId('leaf-b')]);
+    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
+    // leaf-a の印を外したら、対象は leaf-b だけになる。外した地物まで
+    // 移してはいけない。
+    h.setMarkedFeatureIds([asFeatureId('leaf-b')]);
+    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-b');
+    // 印を全部外したら対象も空になり、付け直せばまた引き継ぐ。
+    h.setMarkedFeatureIds([]);
+    expect(screen.getByTestId('reparent-target').textContent).toBe('');
+    h.setMarkedFeatureIds([asFeatureId('leaf-b')]);
+    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-b');
+
+    // 新しい上位領域で確定しても、移るのは印の残っている leaf-b だけ。
+    fireEvent.click(screen.getByTestId('reparent-create-parent'));
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), {
+      target: { value: '連邦' },
+    });
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    expect(h.committedSources).toEqual([REPARENT_TARGET_SOURCE.Marked]);
+    expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeUndefined();
+    expect(parentIdOf(effectiveById(h.store, 'leaf-b'))).toBeDefined();
     h.unmount();
   });
 
