@@ -112,6 +112,7 @@ import {
   ReparentToolController,
   type ReparentChoice,
 } from './reparent/index';
+import { affiliationRecordPreview } from './reparent/record-preview';
 import './reparent/reparent.css';
 import {
   SurveyToolController,
@@ -2232,6 +2233,10 @@ export function App(): JSX.Element {
     [store, statusMessageStore],
   );
 
+  const reparentRecordPreviewOf = useCallback(
+    (before: DomainRoot, after: DomainRoot) => affiliationRecordPreview(before, after, calendar),
+    [calendar],
+  );
   const {
     parentAbsenceNoticeOf,
     mergeParentAbsenceNoticeOf,
@@ -3332,6 +3337,7 @@ export function App(): JSX.Element {
               openOptionsRequest={reparentOpenRequest}
               parentAbsenceNotice={parentAbsenceNoticeOf}
               carryNotice={reparentCarryNoticeOf}
+              recordPreview={reparentRecordPreviewOf}
               absenceCrossingNotice={reparentAbsenceCrossingNoticeOf}
               cycleNotice={reparentCycleNoticeOf}
               reusedDirectDomainName={reusedDirectDomainNameOf}

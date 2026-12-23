@@ -86,7 +86,7 @@ function commitProbe(result: ProcessResult<unknown>): CommitProbe {
   return { startProcess, lastProposal: () => last, callCount: () => calls };
 }
 
-const COMMITTED: ProcessResult<unknown> = {
+const COMMITTED: Extract<ProcessResult<unknown>,{status: typeof PROCESS_STATUS.Committed}> = {
   status: PROCESS_STATUS.Committed,
   state: {},
   command: { label: 'noop', execute: (s: unknown) => ({ state: s, result: undefined }) } as never,
@@ -277,5 +277,50 @@ describe('useReparentTool — bughunt 欠落配線', () => {
         clock.mockRestore();
       }
     });
+  });
+});
+
+describe('B466: 確認の試しと確定の一致',()=>{
+  it('試しでは履歴を確定せず、根と時刻が同じなら試した命令そのものを一度だけ渡す',()=>{
+    const probe=commitProbe(COMMITTED);
+    const root={};
+    const onCommitted=vi.fn();
+    const child=squareLeaf('child',0,0,'A');
+    const features=[child.feature,agg('A'),squareLeaf('sib',2,0,'A').feature];
+    const {result}=renderHook(()=>useReparentTool<unknown>({
+      resolveFeatures:()=>features,resolveReservedIds:()=>new Set(),anchorTime:()=>ANCHOR,
+      startProcess:probe.startProcess,readPreviewRoot:()=>root,onCommitted,
+    }));
+    act(()=>{result.current.start();result.current.pick(fid('child'));});
+    expect(result.current.previewWith(parentNone)).toBe(COMMITTED.state);
+    expect(probe.callCount()).toBe(1);
+    expect(onCommitted).not.toHaveBeenCalled();
+    const proposal=probe.lastProposal();
+    act(()=>{expect(result.current.confirmWith(parentNone)).toBe(true);});
+    expect(probe.callCount()).toBe(1);
+    expect(onCommitted).toHaveBeenCalledTimes(1);
+    expect(onCommitted.mock.calls[0]?.[1]).toBe(proposal?.snapshot);
+  });
+  it('根が差し替わったときは前の確認で確定せず、もう一度試す',()=>{
+    const probe=commitProbe(COMMITTED);
+    let root={};
+    const onCommitted=vi.fn();
+    const child=squareLeaf('child',0,0,'A');
+    const features=[child.feature,agg('A'),squareLeaf('sib',2,0,'A').feature];
+    const {result}=renderHook(()=>useReparentTool<unknown>({
+      resolveFeatures:()=>features,resolveReservedIds:()=>new Set(),anchorTime:()=>ANCHOR,
+      startProcess:probe.startProcess,readPreviewRoot:()=>root,onCommitted,
+    }));
+    act(()=>{result.current.start();result.current.pick(fid('child'));});
+    expect(result.current.previewWith(parentNone)).toBe(COMMITTED.state);
+    root={};
+    act(()=>{expect(result.current.confirmWith(parentNone)).toBe(false);});
+    act(()=>{expect(result.current.confirmWith(parentNone)).toBe(false);});
+    expect(onCommitted).not.toHaveBeenCalled();
+    expect(probe.callCount()).toBe(1);
+    expect(result.current.previewWith(parentNone)).toBe(COMMITTED.state);
+    act(()=>{expect(result.current.confirmWith(parentNone)).toBe(true);});
+    expect(probe.callCount()).toBe(2);
+    expect(onCommitted).toHaveBeenCalledTimes(1);
   });
 });

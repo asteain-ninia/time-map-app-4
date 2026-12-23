@@ -219,6 +219,8 @@ export interface ReparentToolControllerProps<S> {
         carryAcrossAbsence?: CarryAcrossAbsence,
       ) => readonly string[])
     | undefined;
+  /** B466: 確定の試しを通った前後の根の記録を比較する口。 */
+  readonly recordPreview?: ((before: S, after: S) => readonly string[] | null) | undefined;
   /** 形だけ無い期間を越える所の知らせ（B389。ホストが根から作って渡す）。 */
   readonly absenceCrossingNotice?:
     | ((
@@ -303,8 +305,10 @@ export function ReparentToolController<S>(
     store.getState().setActiveTool(null);
   }, [store]);
 
+  const readPreviewRoot = useCallback(() => store.getState().domain,[store]);
   const reparent = useReparentTool<S>({
     refuseCommit: () => store.getState().refuseEditDuringLoad(),
+    ...(props.recordPreview ? {readPreviewRoot} : {}),
     resolveFeatures,
     resolveRecordedFeatures,
     resolveReservedIds,
@@ -474,6 +478,22 @@ export function ReparentToolController<S>(
     },
     [optionsForest, candidateForest, reparent.plan],
   );
+
+  const discardPreview = reparent.discardPreview;
+  useEffect(() => {
+    if (optionsChoice === null) discardPreview();
+  }, [optionsChoice, discardPreview]);
+  const recordPreview = props.recordPreview;
+  const trialForPreview = reparent.previewWith;
+  const previewRecordChanges = useCallback((
+    decision: ParentDecision,
+    options: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
+  ): readonly string[] | null => {
+    if (recordPreview === undefined || store.getState().documentLoadActive) return null;
+    const before = store.getState().domain;
+    const trial = trialForPreview(decision, options);
+    return trial === null ? null : recordPreview(before, trial);
+  }, [recordPreview, store, trialForPreview]);
 
   const confirmFromDialog = useCallback(
     (decision: ParentDecision, options: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence }): void => {
@@ -808,6 +828,7 @@ export function ReparentToolController<S>(
           {...(onModalChange ? { onModalChange } : {})}
           {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}
           {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
+          {...(recordPreview ? { recordPreview: previewRecordChanges, recordPreviewRevision: liveRevision } : {})}
           {...(props.absenceCrossingNotice ? { absenceCrossingNotice: props.absenceCrossingNotice } : {})}
           {...(props.cycleNotice ? { cycleNotice: props.cycleNotice } : {})}
           {...(props.reusedDirectDomainName ? { reusedDirectDomainName: props.reusedDirectDomainName } : {})}

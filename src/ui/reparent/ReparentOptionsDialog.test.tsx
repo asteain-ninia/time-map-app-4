@@ -21,7 +21,7 @@ import { parentAbsenceNotice } from '../shell/parent-absence-notice';
 //   4. **予告文**が件数と行き先を言う（V6・V7・V8）。
 //   5. **用語集の 7 操作名**が説明文に出る（N-31 / 設計書 §H.1）。
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PARENT_DECISION, type ParentDecision } from '../../domain/affiliation/index';
@@ -293,9 +293,9 @@ describe('ReparentOptionsDialog — 予告文と洗い直し（中身 2b / V6・
     expect(preview).toContain('agg-union');
   });
 
-  it('どの年に記録が増えるかを言う（V6 の確認の文）', () => {
+  it('差分を試していない検査台では、どの年の記録が増えるかを推測しない（B466）', () => {
     mount({ initialParentId: asFeatureId('agg') });
-    expect(screen.getByTestId('reparent-preview').textContent).toContain('1200年の記録');
+    expect(screen.getByTestId('reparent-preview').textContent).not.toContain('1200年の記録');
     expect(screen.getByTestId('reparent-preview').textContent).toContain('Ctrl+Z');
   });
 
@@ -635,16 +635,12 @@ describe('ReparentOptionsDialog — その年に存在しない上位領域（B1
     return screen.getByTestId('reparent-preview').textContent ?? '';
   };
 
-  it('上位領域が存在しない年は「元の上位領域」を言わない', () => {
-    const preview = previewAt(B191_ABSENT_YEAR);
-    expect(preview).toContain(REPARENT_STRINGS.previewAnchorsNone(`${String(B191_ABSENT_YEAR)}年`, false));
-    expect(preview).not.toContain(REPARENT_STRINGS.previewAnchorsNone(`${String(B191_ABSENT_YEAR)}年`, true));
+  it('上位領域が存在しない年は根を試さず「元の上位領域」の錨が増えると言わない', () => {
+    expect(previewAt(B191_ABSENT_YEAR)).not.toContain('記録が、');
   });
 
-  it('上位領域が戻った年は「元の上位領域」を言う', () => {
-    expect(previewAt(B191_RETURNED_YEAR)).toContain(
-      REPARENT_STRINGS.previewAnchorsNone(`${String(B191_RETURNED_YEAR)}年`, true),
-    );
+  it('上位領域が戻った年でも、根を試さず錨が増えると言わない', () => {
+    expect(previewAt(B191_RETURNED_YEAR)).not.toContain('記録が、');
   });
 });
 
@@ -712,5 +708,34 @@ describe('ReparentOptionsDialog — 居ない期間の後の所属の選択（B3
     expect(screen.queryByTestId('reparent-absence-crossing')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(h.onConfirm.mock.calls[0]?.[1]).toEqual({});
+  });
+});
+
+describe('B466: 試しの確定が新しい決定に追い付くまで', () => {
+  it('選択を変えたら古い差分を表示せず、次の差分を読むまで確定を止める', async () => {
+    const preview = vi.fn((decision: ParentDecision) => [decision.kind === 'none' ? '新しい差分' : '前の差分']);
+    const h=mount({initialParentId:asFeatureId('agg'),recordPreview:preview});
+    const confirm=screen.getByTestId('reparent-options-confirm');
+    expect(confirm).toBeDisabled();
+    await waitFor(()=>expect(confirm).not.toBeDisabled());
+    expect(screen.getByTestId('reparent-preview')).toHaveTextContent('前の差分');
+    fireEvent.click(screen.getByTestId('reparent-parent-none'));
+    expect(screen.getByTestId('reparent-preview')).not.toHaveTextContent('前の差分');
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(h.onConfirm).not.toHaveBeenCalled();
+    await waitFor(()=>expect(confirm).not.toBeDisabled());
+    expect(screen.getByTestId('reparent-preview')).toHaveTextContent('新しい差分');
+    fireEvent.click(confirm);
+    expect(h.onConfirm).toHaveBeenCalledTimes(1);
+  });
+  it('試しが拒否されたときは増減しないと断定せず、既存の拒否の入口を保つ', async () => {
+    const h=mount({initialParentId:asFeatureId('agg'),recordPreview:()=>null});
+    const confirm=screen.getByTestId('reparent-options-confirm');
+    await waitFor(()=>expect(confirm).not.toBeDisabled());
+    expect(screen.getByTestId('reparent-preview')).toHaveTextContent(REPARENT_STRINGS.previewRecordsUnavailable);
+    expect(screen.getByTestId('reparent-preview')).not.toHaveTextContent(REPARENT_STRINGS.previewRecordsUnchanged);
+    fireEvent.click(confirm);
+    expect(h.onConfirm).toHaveBeenCalledTimes(1);
   });
 });

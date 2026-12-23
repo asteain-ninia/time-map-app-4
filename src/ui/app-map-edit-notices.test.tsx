@@ -12,6 +12,10 @@ import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt, featuresAt } from './live-lookup';
 import { LONGITUDE_SHIFT_TEXT } from './map/strings';
+import { affiliationRecordPreview } from './reparent/record-preview';
+import { REPARENT_STRINGS } from './reparent/strings';
+import { COMMAND_ID } from './shell/commands';
+import { MENU_ITEM_LABELS } from './shell/strings';
 import type { SessionStore } from './state/store';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
@@ -102,13 +106,54 @@ it('合体で作った最上位の地物を同じ年に最上位へ指定して�
   await app.tap('reparent-input-layer', 5, 5);
   await app.click('reparent-confirm');
   await app.click('reparent-parent-none');
-  // 予告の文は「記録が増えます」と言うが、実際は増えない形（現状.md の B466。
-  // 確定前後の差分から文を作る形は次の回）。ここでは記録が増えない事実だけ固定する。
+  // B466: その年の錨が既にあるので、確定前に新規作成とは言わない。
+  await waitFor(() => expect(app.text('reparent-preview')).not.toContain('記録が、移す地物に増えます'));
+  await waitFor(() => expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+  const preview=app.text('reparent-preview');
+  expect(preview).not.toContain(REPARENT_STRINGS.previewRecordsUnavailable);
+  expect(preview).not.toContain('新しく作ります');
+  expect(app.store.getState().domain).toBe(before);
   await app.click('reparent-options-confirm');
   await waitFor(() => expect(app.has('reparent-options-dialog'), app.text('reparent-options-message')).toBe(false));
   const after = app.store.getState().domain;
   expect(recordIds(after)).toEqual(idsBefore);
+  for(const line of affiliationRecordPreview(before,after,CAL) ?? []) expect(preview).toContain(line);
   expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+});
+
+it.each([1000,1200])('B466: 所属変更の年%iで新設・変更・除去の予告が実際の記録に一致する', async start => {
+  const c=leafTile('c',0,0,10,10,'p');
+  const p=aggregate('p',['c']);
+  const app=await mount({...buildEmptyProject(),histories:[
+    history('p',[{year:start,features:[p],vertices:[]}]),
+    history('c',[{year:start,features:[c.feature],vertices:c.vertices}]),
+  ]});
+  await startEditing(app,1200);
+  const before=app.store.getState().domain;
+  await app.click('tool-edit.reparent');
+  await app.tap('reparent-input-layer',5,5);
+  await app.click('reparent-confirm');
+  await app.click('reparent-parent-none');
+  await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+  const preview=app.text('reparent-preview');
+  expect(preview).not.toContain(REPARENT_STRINGS.previewRecordsUnavailable);
+  if(start===1000) expect(preview).toContain('新しく作ります');
+  else expect(preview).not.toContain('新しく作ります');
+  expect(app.store.getState().domain).toBe(before);
+  await app.click('reparent-options-confirm');
+  await waitFor(()=>expect(app.has('reparent-options-dialog')).toBe(false));
+  const after=app.store.getState().domain;
+  const actual=affiliationRecordPreview(before,after,CAL);
+  expect(actual).not.toBeNull();
+  for(const line of actual ?? []) expect(preview).toContain(line);
+  if(start===1200) expect(preview).toContain('から取り除きます');
+  expect(checkConsistency(after,CAL).inconsistencies).toEqual([]);
+  await app.click('menu-edit');
+  const undo=screen.getAllByRole('menuitem').find(item=>item.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]));
+  expect(undo).toBeDefined();
+  act(()=>fireEvent.click(undo!));
+  await app.flush();
+  expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
 });
 
 describe('地図の経度中心を切り替えても穴を追加・削除できる', () => {

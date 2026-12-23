@@ -86,8 +86,13 @@ export interface ReparentOptionsDialogProps {
    * `isLegalNewParent` を呼び出し側が回した結果を渡す（教訓 5.26）。
    */
   readonly eligibility: (featureId: FeatureId) => string | null;
-  /** いま見ている年の表示（予告文「1200年の記録が…」に使う）。 */
+  /** いま見ている年の表示（呼び出し側の既存の契約）。 */
   readonly yearLabel: string;
+  /** B466: 同じ提案を本番の束ねで試して、前後の記録を比較した文。 */
+  readonly recordPreview?: (decision: ParentDecision, options: {
+    readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence;
+  }) => readonly string[] | null;
+  readonly recordPreviewRevision?: unknown;
   /** 断りの理由（前の確定が拒否されていれば）。 */
   readonly message: string | null;
   /** 確定中か（進行表示を出し、確定ボタンを止める）。 */
@@ -166,7 +171,6 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     initialChoice,
     initialParentId,
     eligibility,
-    yearLabel,
     message,
     committing,
     onConfirm,
@@ -362,6 +366,38 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     );
   }, [absenceCrossingNotice, carryDestinationKey, cycleLine, movedIds, decisionFeatures]);
 
+  const recordPreview = props.recordPreview;
+  // 名前・行き先・復活後の扱い・根が替われば前の試しを表示しない。
+  // 板を開く描画と重い試しの確定を分け、入力が連続したら古い試しを取り消す。
+  const previewRequest = useMemo(() => {
+    if(recordPreview===undefined || decision===null || movedIds.length===0 || refusalLine!==null) return null;
+    return { decision, options: {
+      ...directDomainNameOverrideOf(directDomainName),
+      ...(absenceCrossingLines.length>0 ? {carryAcrossAbsence} : {}),
+    }, recordPreview, revision: props.recordPreviewRevision };
+  }, [recordPreview,decision,movedIds.length,refusalLine,directDomainName,absenceCrossingLines.length,carryAcrossAbsence,props.recordPreviewRevision]);
+  const [previewResult,setPreviewResult]=useState<{
+    request: NonNullable<typeof previewRequest>; lines: readonly string[] | null;
+  } | null>(null);
+  useEffect(() => {
+    if (previewRequest===null) return;
+    const timer=setTimeout(() => {
+      let lines: readonly string[] | null;
+      try {
+        lines=previewRequest.recordPreview(previewRequest.decision,previewRequest.options);
+      } catch {
+        // 計算できないときは、増減しないとは断定しない。確定の既存の拒否経路を保つ。
+        lines=null;
+      }
+      setPreviewResult({request:previewRequest,lines});
+    },0);
+    return () => clearTimeout(timer);
+  },[previewRequest]);
+  const previewPending=previewRequest!==null && previewResult?.request!==previewRequest;
+  const recordLines = previewRequest===null ? [] : previewPending
+    ? [REPARENT_STRINGS.previewRecordsChecking]
+    : previewResult?.lines ?? [REPARENT_STRINGS.previewRecordsUnavailable];
+
   /** 予告文（設計書 §E.1 の V6・V7・V8。反証 2-3〜2-5 / Fable #2 で実際の増え方へ合わせた）。 */
   const previewLines = useMemo<readonly string[]>(() => {
     const lines: string[] = [];
@@ -448,20 +484,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     if (gainingId !== undefined && absentIds.has(gainingId) && refusalLine === null) {
       lines.push(REPARENT_STRINGS.previewAbsentDestination(nameOf(gainingId) ?? ''));
     }
-    // 元の上位領域を持つ対象が 1 件も無ければ「元の上位領域」を言わない（バグ狩り 2-5）。元の上位領域は
-    // その年の実効の上位領域で数える（その年に存在しない上位領域には記録が増えない。B191）。
-    const present = new Set<FeatureId>(features.map((f) => f.id));
-    const withOrigin = movedIds.some((id) => {
-      const feature = features.find((f) => f.id === id);
-      return feature !== undefined && effectiveParentId(feature, present) !== undefined;
-    });
-    lines.push(
-      choice === REPARENT_CHOICE.None
-        ? REPARENT_STRINGS.previewAnchorsNone(yearLabel, withOrigin)
-        : choice === REPARENT_CHOICE.Create
-          ? REPARENT_STRINGS.previewAnchorsCreate(yearLabel, withOrigin)
-          : REPARENT_STRINGS.previewAnchorsInto(yearLabel, withOrigin),
-    );
+    // 新しい記録・消える記録・既存の変更は、確定を試した記録の差分そのものから言う。
+    lines.push(...recordLines);
     // 移す地物の後の記録にも新しい所属を入れる範囲と、止まる年を言う（B160。素性の欄の予告と同じ作法）。
     lines.push(...carryLines);
     // 選んだ既存の上位領域が後の年に居なくなるなら、確定すると最上位になることを先に言う（B146）。
@@ -482,7 +506,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     decision,
     decisionFeatures,
     nameOf,
-    yearLabel,
+    recordLines,
     autoRemoved,
     directDomain,
     directDomainName,
@@ -500,10 +524,10 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   // いるのに［確定］が押せて、押すと断られて板が閉じない ―― 押せるのに断られるボタンを
   // 出さない（教訓 5.26: 確定前にも同じ判定で検証する）。
   const canConfirm =
-    decision !== null && movedIds.length > 0 && !committing && refusalLine === null;
+    decision !== null && movedIds.length > 0 && !committing && refusalLine === null && !previewPending;
 
   const confirm = useCallback(() => {
-    if (decision === null || movedIds.length === 0 || committing) return;
+    if (decision === null || movedIds.length === 0 || committing || previewPending) return;
     if (refusalLine !== null) return;
     onConfirm(decision, {
       ...directDomainNameOverrideOf(directDomainName),
@@ -513,6 +537,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     decision,
     movedIds.length,
     committing,
+    previewPending,
     onConfirm,
     directDomainName,
     refusalLine,
@@ -768,7 +793,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
             className="reparent-options-dialog__confirm"
             data-testid="reparent-options-confirm"
             disabled={!canConfirm}
-            aria-busy={committing}
+            aria-busy={committing || previewPending}
             onClick={() => confirm()}
           >
             {REPARENT_STRINGS.optionsConfirm}

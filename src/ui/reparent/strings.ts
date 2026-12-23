@@ -143,31 +143,19 @@ export const REPARENT_STRINGS = {
   /** 最上位へ（独立）の予告。 */
   previewNone: (count: number): string =>
     `${String(count)} 件をどこにも所属しない状態（最上位）にします。`,
-  /**
-   * どの年に記録が増えるか（V6 の確認の文）。**実際の増え方に合わせる**（反証 2-3 /
-   * Fable #2）。旧版は枝によらず「元の上位領域と、移す地物の両方に増えます」と
-   * 言い切っていたが、実際は
-   *   - 移す地物の歴史の錨に記録が増える（下位領域も自分の歴史の錨を持つ。開くときに揃える。B58）、
-   *   - 元の上位領域にも記録が増える（子が減った姿）、
-   *   - 新しい上位領域を作る枝では **作った上位領域**にも 1 本目の記録が生まれる、
-   * で、枝と相手によって増える場所が違う。文を分けて、起きることだけを言う。
-   */
-  //
-  // **元の上位領域を持たない対象だけなら「元の上位領域」を言わない**（増分 7 の手直し 2 回目 /
-  // バグ狩り 2-5）。最上位の国を連邦化する（よくある操作）たびに、増えない場所を 1 句
-  // 言っていた。`withOrigin` は「対象のうち元の上位領域を持つものが 1 件以上あるか」。
-  previewAnchorsInto: (year: string, withOrigin: boolean): string =>
-    withOrigin
-      ? `${year}の記録が、移す地物・元の上位領域・行き先の上位領域に増えます。`
-      : `${year}の記録が、移す地物・行き先の上位領域に増えます。`,
-  previewAnchorsCreate: (year: string, withOrigin: boolean): string =>
-    withOrigin
-      ? `${year}の記録が、移す地物・元の上位領域に増え、新しく作る上位領域には 1 本目の記録が生まれます。`
-      : `${year}の記録が移す地物に増え、新しく作る上位領域には 1 本目の記録が生まれます。`,
-  previewAnchorsNone: (year: string, withOrigin: boolean): string =>
-    withOrigin
-      ? `${year}の記録が、移す地物・元の上位領域に増えます。`
-      : `${year}の記録が、移す地物に増えます。`,
+  /** B466：試しの確定で実際に変わる錨を、年ごとに数えた文。 */
+  previewRecordsAdded: (year: string,names: readonly string[]): string =>
+    `${year}の記録を、${yearList(names.map(n=>`「${n}」`))}に新しく作ります。`,
+  previewRecordsRemoved: (year: string,names: readonly string[]): string =>
+    `${year}の記録を、${yearList(names.map(n=>`「${n}」`))}から取り除きます。`,
+  previewRecordsChanged: (year: string,names: readonly string[]): string =>
+    `${year}の記録を、${yearList(names.map(n=>`「${n}」`))}で直します。`,
+  previewRecordRename: (year: string,oldName: string,name: string): string =>
+    `${year}の記録の名前を「${oldName}」から「${name}」に変えます。`,
+  previewRecordsUnchanged: '増える、減る、内容が変わる記録はありません。',
+  previewRecordsChecking: '確定前後の記録の差を調べています。',
+  previewRecordsStale: '記録か選んだ内容が変わりました。新しい確認の文を確かめてください。',
+  previewRecordsUnavailable: '記録の差を確かめられませんでした。確定の際に理由を確認します。',
   /**
    * **移す地物の後の記録にも新しい所属を入れる**（B160）。素性の欄の「（○年の記録にも同じ値を
    * 入れます）」と同じ作法で、年は 2 つまで並べ、それより多ければ件数で言う。

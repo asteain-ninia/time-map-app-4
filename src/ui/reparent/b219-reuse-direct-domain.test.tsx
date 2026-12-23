@@ -5,7 +5,7 @@
 //
 //   npx vitest run src/ui/reparent/b219-reuse-direct-domain.test.tsx
 
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../../domain/anchor';
@@ -39,6 +39,7 @@ import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
 import { ReparentOptionsDialog, REPARENT_CHOICE } from './ReparentOptionsDialog';
 import { useReparentTool } from './useReparentTool';
+import { affiliationRecordPreview } from './record-preview';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -240,6 +241,7 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
         resolveReservedIds: () => collectRawIds(opened),
         anchorTime: () => at,
         startProcess: live.startProcess,
+        readPreviewRoot: () => opened,
         onCommitted: (r) => {
           committed = r;
         },
@@ -271,6 +273,10 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
         message={null}
         committing={false}
         reusedDirectDomainName={nameOf}
+        recordPreview={(decision,options)=>{
+          const trial = result.current.previewWith(decision,options);
+          return trial===null ? null : affiliationRecordPreview(opened,trial,calendar);
+        }}
         onConfirm={(decision, options) => { result.current.confirmWith(decision, options); }}
         onCancel={() => {}}
       />,
@@ -280,9 +286,15 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     expect(screen.getByTestId('reparent-direct-domain')).toHaveTextContent('分け残しができる場合');
     fireEvent.change(field, { target: { value: '新王領' } });
     expect(screen.getByTestId('reparent-preview')).toHaveTextContent('分け残しができる場合');
+    await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+    const preview=screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(committed).toBeUndefined();
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     if (committed?.status !== PROCESS_STATUS.Committed) throw new Error(String(committed?.status));
     const after = committed.state;
+    expect(affiliationRecordPreview(opened,after,calendar)).not.toBeNull();
+    for(const line of affiliationRecordPreview(opened,after,calendar) ?? []) expect(preview).toContain(line);
+    expect(preview).toContain('新王領');
     expect(directDomainIds(after)).toEqual([D]);
     expect(nameAt(after, D, 3200)).toBeUndefined();
     expect(nameAt(after, D, 3600)).toBe('新王領');
