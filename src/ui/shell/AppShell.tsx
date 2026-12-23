@@ -93,12 +93,12 @@ export interface AppShellProps<S> {
    * 止めている間に「効かなかった」ことを伝える口（増分 3）。ダイアログ・板・道具の下書きが
    * 鍵盤を持っているときに呼び出し側が渡す（`focus-owner.ts` の `explainsRefusal`。B141）。
    */
-  readonly onSuspendedShortcut?: ((id: CommandId, stroke: ToolKeyStroke) => boolean) | undefined;
+  readonly onSuspendedShortcut?: ((id: CommandId, stroke: ToolKeyStroke) => void) | undefined;
   /**
    * つまみに焦点があって止めた打鍵の理由を伝える口（B404 の残り）。
    * 板・ダイアログ・道具が止めている間は呼ばれない。
    */
-  readonly onSliderShortcut?: ((id: CommandId) => boolean) | undefined;
+  readonly onSliderShortcut?: ((id: CommandId) => void) | undefined;
   /**
    * メニューが開いた／閉じたことの報せ（増分 5 の手直し D4 / 設計書 §D.1 の「鍵盤の
    * 持ち主」）。メニューを開いているあいだは鍵盤の持ち主がメニューになるので、呼び出し

@@ -51,6 +51,7 @@ import { timePointYearMonthDay } from '../../domain/time/time-point';
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';
 import { AddDraftForm } from '../add/AddPropertyForm';
 import { AddDraftStore } from '../add/add-draft-store';
+import { ADD_STRINGS } from '../add/strings';
 import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
 import { EDIT_MODE } from '../state/session';
@@ -694,6 +695,32 @@ describe('KnifeToolController — 断りと対象欄はオプションバーが�
 
     act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
     expect(screen.queryByTestId('knife-rejected')).toBeNull();
+    expect(screen.queryByTestId('knife-draft-discard-confirm')).toBeNull();
+    expect(screen.getByTestId('knife-tool')).toHaveAttribute('data-flow', KNIFE_FLOW.DrawingCut);
+    expect(screen.getByTestId('knife-point-count')).toHaveTextContent('2');
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    expect(screen.getByTestId('add-name')).toHaveValue('新しい片');
+    h.unmount();
+  });
+
+  it('B508: 断られた画面の［戻って直す］は、Esc と同じく点も名前も残して線の引き直しへ戻る', () => {
+    const h = mountKnife(rejectedResult);
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(5, -5);
+    clickInput(5, 15);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    // 名前を入れている間は、まだ断られていないので出さない。
+    expect(screen.queryByTestId('knife-rejected-back')).toBeNull();
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新しい片' } });
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+
+    const back = screen.getByTestId('knife-rejected-back');
+    expect(back).toHaveTextContent(ADD_STRINGS.backToDrawing);
+    fireEvent.click(back);
+    expect(screen.queryByTestId('knife-rejected-back')).toBeNull();
     expect(screen.queryByTestId('knife-draft-discard-confirm')).toBeNull();
     expect(screen.getByTestId('knife-tool')).toHaveAttribute('data-flow', KNIFE_FLOW.DrawingCut);
     expect(screen.getByTestId('knife-point-count')).toHaveTextContent('2');
