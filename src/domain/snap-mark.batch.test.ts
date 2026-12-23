@@ -51,4 +51,15 @@ describe('付け替えの書き置きを同じ年にまとめて足す', () => {
     expect(appendSnapMarks(old, additions, cal)).toEqual(expected);
     expect(appendSnapMark(old, mark(0), cal)).toBe(old);
   });
+
+  it('新しい年の書き置きが30万件あっても、古い年の1件を足せる', () => {
+    const later = timePointYear(2000);
+    const existing = Array.from({ length: 300_000 }, (_, i) => ({ ...mark(i), at: later }));
+    const addition = { ...mark(300_000), at: timePointYear(1000) };
+    const actual = appendSnapMarks(existing, [addition], cal);
+    expect(actual).toHaveLength(300_001);
+    expect(actual[0]).toBe(addition);
+    expect(actual[1]).toBe(existing[0]);
+    expect(actual[300_000]).toBe(existing[299_999]);
+  });
 });

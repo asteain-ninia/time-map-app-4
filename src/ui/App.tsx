@@ -95,7 +95,7 @@ import type { ZoomRange } from '../render/camera';
 import type { ScreenToWorld } from './shell/tool-ports';
 import type { AddHostPorts } from './add/host-ports';
 import { AddDraftStore } from './add/add-draft-store';
-import { ADD_STRINGS } from './add/strings';
+import { ADD_STRINGS, type SaveNavigationKind } from './add/strings';
 import { ToolOptionBar } from './shell/ToolOptionBar';
 import type { Camera as RenderCameraInput, Viewport } from '../render';
 import {
@@ -895,7 +895,7 @@ export function App(): JSX.Element {
     },
     [statusMessageStore],
   );
-  const onAddPendingNavigationLost = useCallback((kind: 'tool' | 'time') => {
+  const onAddPendingNavigationLost = useCallback((kind: SaveNavigationKind) => {
     // 地物の追加の結果の後ろへ続け、保存自体は成功したという文も残す。
     statusMessageStore.noticeAfter(ADD_STRINGS.saveNavigationNotApplied(kind));
   }, [statusMessageStore]);
