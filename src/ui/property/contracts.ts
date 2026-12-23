@@ -102,7 +102,14 @@ export interface EditDispatch {
  * mirroring 全錨 delete) and tests assert the intent that was dispatched.
  */
 export interface AnchorIntervalEditDispatch {
-  dispatchAnchorInterval(intent: AnchorIntervalEditIntent): void;
+  /** 1 回で確定する操作（確認の後の歴史の錨の削除・「この年に終わったことにする」）。 */
+  dispatchAnchorInterval(intent: ImmediateIntervalIntent): void;
+  /**
+   * 右サイドバーの［保存］（B29）。並んだ操作を順に当てて **1 つの取り消し単位** にする。どれか 1 つでも断られれば
+   * 全体を断り、理由の文を投げる。確認や重なりの解決で待つことがあるので、確定したときだけ `onCommitted` を呼ぶ
+   * （取りやめなら呼ばない。呼び手は入力を残す）。
+   */
+  dispatchPropertySave(steps: readonly PropertySaveStep[], onCommitted: () => void): void;
   /**
    * 錨を消す前の板の中身を、確定と同じ組み立ての空打ちで数える（押した瞬間に 1 度だけ呼ぶ）:
    * 一緒に終わる集約地物（B78）と、消した後に消した錨の年でこの地物がどうなるか（バグ狩り 2026-11-08 の
@@ -192,6 +199,17 @@ export type AnchorIntervalEditIntent =
       readonly at: TimePoint;
     };
 
+/** ［保存］で確定する、開始・終了の変更。 */
+export type IntervalBoundaryIntent = Extract<
+  AnchorIntervalEditIntent,
+  { readonly op: typeof ANCHOR_INTERVAL_OP.ChangeStart | typeof ANCHOR_INTERVAL_OP.SetEnd }
+>;
+/** 1 回で確定する操作。 */
+export type ImmediateIntervalIntent = Exclude<AnchorIntervalEditIntent, IntervalBoundaryIntent>;
+
+/** ［保存］の 1 回で当てる操作の 1 つ（存続期間か、名前・見た目などか）。 */
+export type PropertySaveStep = IntervalBoundaryIntent | PropertyEditIntent;
+
 /**
  * 存続期間の編集を断る理由。中核（U09）の理由に、確定の手続きが足す「値が変わっていない」
  * （バグ狩り 2026-11-08-5 の 1-2。もう継続中の錨で［継続中にする］を押しても、何も変わらない手を
@@ -208,7 +226,9 @@ export type IntervalRejectReason =
    */
   | { readonly code: 'deleteChangesNothing' }
   /** 開始の入力は変わったが、一覧などを揃え直すと記録が元と同じになる（B370）。 */
-  | { readonly code: 'startLeavesRecordsUnchanged' };
+  | { readonly code: 'startLeavesRecordsUnchanged' }
+  /** 新しい存続期間では、一緒に保存する名前などを書く年に地物が存在しない（B29）。 */
+  | { readonly code: 'absentAtSaveTime'; readonly at: TimePoint };
 
 /*
  * 詳細文書（いまの作業メモ）に専用の dispatch 口があった（DetailDocumentDispatch /

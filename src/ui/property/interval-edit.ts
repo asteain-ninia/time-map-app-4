@@ -22,7 +22,8 @@ import { ymdErrorMessage } from '../timeline/ymd-draft';
 
 import {
   ANCHOR_INTERVAL_OP,
-  type AnchorIntervalEditIntent,
+  type ImmediateIntervalIntent,
+  type IntervalBoundaryIntent,
   type IntervalRejectReason,
 } from './contracts';
 import { absentStateText } from './existence-label';
@@ -34,7 +35,7 @@ export function buildChangeStartIntent(
   featureId: FeatureId,
   anchorId: AnchorId,
   newStart: TimePoint,
-): AnchorIntervalEditIntent {
+): IntervalBoundaryIntent {
   return { featureId, anchorId, op: ANCHOR_INTERVAL_OP.ChangeStart, newStart };
 }
 
@@ -43,7 +44,7 @@ export function buildSetEndIntent(
   featureId: FeatureId,
   anchorId: AnchorId,
   newEnd: TimePoint | null,
-): AnchorIntervalEditIntent {
+): IntervalBoundaryIntent {
   return { featureId, anchorId, op: ANCHOR_INTERVAL_OP.SetEnd, newEnd };
 }
 
@@ -55,7 +56,7 @@ export function buildEndHereIntent(
   featureId: FeatureId,
   anchorId: AnchorId,
   at: TimePoint,
-): AnchorIntervalEditIntent {
+): ImmediateIntervalIntent {
   return { featureId, anchorId, op: ANCHOR_INTERVAL_OP.EndHere, at };
 }
 
@@ -111,7 +112,7 @@ export function endHereTargetOf(
 export function buildDeleteAnchorIntent(
   featureId: FeatureId,
   anchorId: AnchorId,
-): AnchorIntervalEditIntent {
+): ImmediateIntervalIntent {
   return { featureId, anchorId, op: ANCHOR_INTERVAL_OP.Delete };
 }
 
@@ -162,6 +163,8 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
         return PROPERTY_STRINGS.intervalParentLeafWithChildren(formatTimePoint(reason.at), reason.parentName);
       case 'invalidTime':
         return ymdErrorMessage(reason.error);
+      case 'absentAtSaveTime':
+        return PROPERTY_STRINGS.intervalLeavesSaveYear(formatTimePoint(reason.at));
     }
   })();
   return `${PROPERTY_STRINGS.intervalEditFailedPrefix}${body}`;

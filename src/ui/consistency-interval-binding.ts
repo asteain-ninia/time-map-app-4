@@ -30,8 +30,16 @@ import {
   resolveAt,
   withEntrySnapshot,
 } from '../domain/anchor-series';
-import type { AnchorIntervalEditIntent, IntervalRejectReason } from './property/index';
-import { ANCHOR_INTERVAL_OP, PROPERTY_STRINGS, RESTORE_PARENT_CHOICE } from './property/index';
+import type { AnchorIntervalEditIntent, IntervalRejectReason, PropertySaveStep } from './property/index';
+import {
+  ANCHOR_INTERVAL_OP,
+  featureWithEditValues,
+  PROPERTY_STRINGS,
+  RESTORE_PARENT_CHOICE,
+  sameTimePoint,
+} from './property/index';
+import { applyEditProposal } from '../domain/editing/apply-proposal';
+import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import { extendedIntervalOf, laterDifferentParentOf } from './property/unend-confirm';
 import {
   editFeatureInterval,
@@ -44,8 +52,8 @@ import {
 } from '../domain/affiliation/interval-edit';
 import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
 import { existenceIntervals } from '../domain/hierarchy/existence';
-import { liveExistenceIndex } from './live-lookup';
-import { UI_COMMAND_LABEL } from './shell/command-result';
+import { featureByIdAt, liveExistenceIndex } from './live-lookup';
+import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { createTerminalShapeCache } from '../domain/spatial/index';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import {
@@ -106,18 +114,9 @@ export type AnchorIntervalCommandResult =
     }
   | { readonly ok: false; readonly reason: IntervalRejectReason };
 
-/** 同じ時刻か（粒度まで同じ。500年 と 500年1月 は別の値として扱う＝粒度を落とす・上げる編集は変更）。 */
-function sameTimePoint(a: TimePoint | null, b: TimePoint | null): boolean {
-  if (a === null || b === null) return a === b;
-  if (a.granularity !== b.granularity || a.year !== b.year) return false;
-  if (a.granularity === 'year' || b.granularity === 'year') return true;
-  if (a.month !== b.month) return false;
-  return a.granularity !== 'yearMonthDay' || b.granularity !== 'yearMonthDay' || a.day === b.day;
-}
-
 /**
  * 開始・終了を **今と同じ値に置き直す**編集か（バグ狩り 2026-11-08-5 の 1-2）。もう継続中の錨で
- * ［継続中にする］を押す、開始の欄をそのまま［反映］する、が当たる。何も変わらない手を取り消しの
+ * 終わりを外す、開始を同じ年に置き直す、が当たる。何も変わらない手を取り消しの
  * 1 手として積まず、未保存の印も付けない（教訓 5.24。素性欄の保存の `isNoOpEdit` と同じ関門）。
  * 錨が見つからなければ false（組み立てが `anchorNotFound` で断る）。
  */
@@ -395,6 +394,7 @@ function intervalSwapCommand(
   root: DomainRoot,
   finalState: DomainRoot,
   touched: readonly DomainId[],
+  label: UiCommandLabel = UI_COMMAND_LABEL.Interval,
 ): Command<DomainRoot> {
   const before = new Set<DomainId>(root.histories.map((h) => h.featureId));
   const after = new Set<DomainId>(finalState.histories.map((h) => h.featureId));
@@ -404,7 +404,7 @@ function intervalSwapCommand(
   const deleted = [...before].filter((id) => !after.has(id));
   const survived = touched.filter((id) => before.has(id) && after.has(id));
   const forward: CommandResult = createCommandResult({ survived, created, deleted });
-  return createStateSwapCommand(INTERVAL_COMMIT_KIND, UI_COMMAND_LABEL.Interval, root, finalState, forward);
+  return createStateSwapCommand(INTERVAL_COMMIT_KIND, label, root, finalState, forward);
 }
 
 /**
@@ -492,12 +492,16 @@ export function anchorIntervalUndoLabelTime(
 
 /** 存続期間の編集の提案の中身。組み立ては先に済ませ（U09 の断りを型のまま返すため）、結果の根を運ぶ。 */
 export interface IntervalSnapshot {
-  readonly intent: AnchorIntervalEditIntent;
+  /** 順に当てる操作（右サイドバーの［保存］は、開始・終了と名前などを 1 つの取り消し単位にまとめる。B29）。 */
+  readonly steps: readonly RecordEditStep[];
   /** 組み立てた時の根と、その結果。板の適用のときに根が変わっていれば組み立て直す。 */
   readonly base: DomainRoot;
   readonly finalState: DomainRoot;
   /** 確定で生き残りとして言う地物（対象と、最上位になった子・上位領域の下へ戻った子）。 */
   readonly touched: readonly FeatureId[];
+  /** 存続期間の操作ごとの前後の根（新しく効くようになった区間を求める。名前などを書いた所は入れない）。 */
+  readonly moved: readonly MovedInterval[];
+  readonly recolorAt: readonly TimePoint[];
 }
 
 /** 存続期間の編集を確定の手続きに掛けた結果。組み立てが断ったら U09 の理由をそのまま返す。 */
@@ -517,10 +521,14 @@ export type IntervalProcessStart =
        * 行が言う。
        */
       readonly leafPeriods: readonly LeafPeriod[];
+      /** 記録するときに自動配色を合わせる時点と、元に戻す枠の名前を引く時点。 */
+      readonly recolorAt: TimePoint;
+      readonly undoLabelAt: TimePoint;
     };
 
 export interface LiveIntervalBinding {
-  readonly start: (intent: AnchorIntervalEditIntent) => IntervalProcessStart;
+  /** 操作を順に当てて、1 つの取り消し単位として確定の手続きに掛ける。どれか 1 つでも断られれば全体を断る。 */
+  readonly start: (...steps: RecordEditStep[]) => IntervalProcessStart;
   readonly applyResolutionsFor: (
     proposal: EditProposal<IntervalSnapshot>,
   ) => (resolutions: readonly Resolution[]) => ProcessResult<DomainRoot>;
@@ -556,6 +564,102 @@ function intervalEffectTime(root: DomainRoot, intent: AnchorIntervalEditIntent):
     default:
       return entry.start;
   }
+}
+
+/** 確定の手続きに順に当てる操作（存続期間の操作か、名前・見た目などを書く操作）。 */
+export type RecordEditStep = AnchorIntervalEditIntent | PropertySaveStep;
+
+interface MovedInterval {
+  readonly before: DomainRoot;
+  readonly after: DomainRoot;
+}
+
+/** 操作名。名前などと存続期間を一緒に保存したら「基本情報の変更」。 */
+function commandLabelOf(steps: readonly RecordEditStep[]): UiCommandLabel {
+  return steps.every((s) => 'op' in s) ? UI_COMMAND_LABEL.Interval : UI_COMMAND_LABEL.Edit;
+}
+
+/**
+ * 操作を順に当てた根（記録はしない）。次の操作は前の操作の結果の上に当てるので、1 つずつ確定したのと同じ記録に
+ * なる。開始と終了を 1 つの編集に混ぜて当てると、延ばした期間で下位領域を元の所属へ戻す判定（同じ開始の錨だけを
+ * 見る）が効かない。どれかが断られたら、そこで全体を断る。
+ */
+export function editRecordSteps(
+  root: DomainRoot,
+  steps: readonly RecordEditStep[],
+):
+  | {
+      readonly ok: true;
+      readonly finalState: DomainRoot;
+      readonly touched: readonly FeatureId[];
+      readonly cascaded: readonly CascadedEnd[];
+      readonly restored: readonly RestoredChild[];
+      readonly leafPeriods: readonly LeafPeriod[];
+      readonly moved: readonly MovedInterval[];
+      /** 編集が効き始める最初の年。 */
+      readonly effectAt: TimePoint;
+      /** 自動配色を合わせる時点（重複なし。最後の 1 つは記録する側が合わせる）。 */
+      readonly recolorAt: readonly TimePoint[];
+      readonly undoLabelAt: TimePoint;
+    }
+  | { readonly ok: false; readonly reason: IntervalRejectReason } {
+  let state = root;
+  const touched = new Set<FeatureId>();
+  const cascaded: CascadedEnd[] = [];
+  const restored: RestoredChild[] = [];
+  const leafPeriods: LeafPeriod[] = [];
+  const moved: MovedInterval[] = [];
+  const effects: TimePoint[] = [];
+  const recolorAt: TimePoint[] = [];
+  let savedAt: TimePoint | undefined;
+  let extendedAt: TimePoint | undefined;
+  let startedAt: TimePoint | undefined;
+  for (const step of steps) {
+    const before = state;
+    if ('op' in step) {
+      const edited = editIntervalState(before, step);
+      if (!edited.ok) return edited;
+      state = edited.finalState;
+      moved.push({ before, after: state });
+      for (const id of edited.touched) touched.add(id);
+      cascaded.push(...edited.cascaded);
+      restored.push(...edited.restored);
+      leafPeriods.push(...edited.leafPeriods);
+      const effectAt = intervalEffectTime(before, step);
+      effects.push(effectAt);
+      recolorAt.push(anchorIntervalRecolorTime(before, step, effectAt));
+      extendedAt ??= anchorIntervalUndoLabelTime(before, step);
+      if (step.op === ANCHOR_INTERVAL_OP.ChangeStart) startedAt = step.newStart;
+    } else {
+      const feature = featureByIdAt(before, step.editTime, step.featureId);
+      if (feature === undefined) return { ok: false, reason: { code: 'absentAtSaveTime', at: step.editTime } };
+      state = applyEditProposal(
+        before,
+        createEditProposal(step.featureId, step.editTime, {
+          feature: featureWithEditValues(feature, step.attributes),
+          vertices: [],
+        }),
+        calendar,
+      );
+      touched.add(step.featureId);
+      effects.push(step.editTime);
+      recolorAt.push(step.editTime);
+      savedAt = step.editTime;
+    }
+  }
+  const distinct = recolorAt.filter((at, i) => recolorAt.findIndex((b) => compareTime(at, b, calendar) === 0) === i);
+  return {
+    ok: true,
+    finalState: state,
+    touched: [...touched],
+    cascaded,
+    restored,
+    leafPeriods,
+    moved,
+    effectAt: effects.reduce((a, b) => (compareTime(a, b, calendar) <= 0 ? a : b)),
+    recolorAt: distinct,
+    undoLabelAt: savedAt ?? extendedAt ?? startedAt ?? distinct.at(-1)!,
+  };
 }
 
 /**
@@ -615,8 +719,10 @@ export function intervalRejectionText(
 
 function withIntervalText(
   result: ProcessResult<DomainRoot>,
-  op: AnchorIntervalEditIntent['op'],
+  steps: readonly RecordEditStep[],
 ): ProcessResult<DomainRoot> {
+  const [first] = steps;
+  const op = first !== undefined && 'op' in first ? first.op : undefined;
   return result.status === PROCESS_STATUS.Rejected
     ? { ...result, message: intervalRejectionText(result, op) }
     : result;
@@ -625,7 +731,8 @@ function withIntervalText(
 /**
  * 存続期間の編集の確定の手続き（B131）。素性欄の存続期間の欄・「この年に終わったことにする」・時刻レールの
  * 右クリック（終わらせる・錨を消す）が、記録する前に全部これを通る。組み立ては
- * {@link createAnchorIntervalCommandForRoot} と同じ 1 本（`editIntervalState`）。
+ * {@link createAnchorIntervalCommandForRoot} と同じ 1 本（`editIntervalState`）。右サイドバーの［保存］は、開始・
+ * 終了と名前などを順に当てて 1 つの取り消し単位にする（{@link editRecordSteps}）。
  *
  * 時間の関門は暦の正しさだけ（{@link checkTimeOver}）: 伸ばした年には、確定済みの根ではその地物がまだ
  * 存在しないので、存在することを求める関門は通らない。
@@ -634,7 +741,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
   const portsFor = (proposal: EditProposal<IntervalSnapshot>): ConsistencyPorts<DomainRoot, IntervalSnapshot> => ({
     applyProposal: (current, p) => {
       if (current === p.snapshot.base) return p.snapshot.finalState;
-      const again = editIntervalState(current, p.snapshot.intent);
+      const again = editRecordSteps(current, p.snapshot.steps);
       // 投げれば手続きの内部の断りになる（`runGuarded`）。板は本物のモーダルなので、普通は起きない。
       if (!again.ok) throw new Error(`interval edit rejected on re-apply: ${again.reason.code}`);
       return again.finalState;
@@ -645,7 +752,16 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
     detectSpatial: () => [],
     applyResolution: () => undefined,
     makeCommand: (baseline, finalState, touched) =>
-      intervalSwapCommand(baseline, finalState, [...proposal.snapshot.touched, ...touched]),
+      // 記録するときの自動配色は最後の時点 1 つだけを見る（`recordCommand`）。ほかの操作の時点はここで合わせる。
+      proposal.snapshot.recolorAt.slice(0, -1).reduce(
+        (command, at) => maybeComposeAutoRecolor(command, baseline, at),
+        intervalSwapCommand(
+          baseline,
+          finalState,
+          [...proposal.snapshot.touched, ...touched],
+          commandLabelOf(proposal.snapshot.steps),
+        ),
+      ),
   });
   const spatialCache = createTerminalShapeCache();
   const detector = introducedOverlapsDetector(createTerminalShapeCache());
@@ -657,15 +773,19 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
    * `applyResolutionAt`）。区間が終わらない（伸ばした先が最後まで続く）なら、重なりの終わりだけで止める。
    */
   const stopFor = (proposal: EditProposal<IntervalSnapshot>): StopOf => {
-    const before = new Map(proposal.snapshot.base.histories.map((h) => [h.featureId, h]));
-    const after = new Map(proposal.snapshot.finalState.histories.map((h) => [h.featureId, h]));
+    const moved = proposal.snapshot.moved.map(({ before, after }) => ({
+      before: new Map(before.histories.map((h) => [h.featureId, h])),
+      after: new Map(after.histories.map((h) => [h.featureId, h])),
+    }));
     const memo = new Map<FeatureId, readonly TimeInterval[]>();
     const spansOf = (historyId: FeatureId): readonly TimeInterval[] => {
       const known = memo.get(historyId);
       if (known !== undefined) return known;
-      const now = after.get(historyId);
-      const was = before.get(historyId);
-      const spans = now === undefined || now === was ? [] : newlyEffectiveSpans(was, now);
+      const spans = moved.flatMap(({ before, after }) => {
+        const now = after.get(historyId);
+        const was = before.get(historyId);
+        return now === undefined || now === was ? [] : newlyEffectiveSpans(was, now);
+      });
       memo.set(historyId, spans);
       return spans;
     };
@@ -685,8 +805,9 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       })),
   });
   /** 置き換えの承認は、確認した記録にだけ効く。重なりの板からも、別の根に組み直して進めない。 */
-  const staleApproval = ({ snapshot: { intent, base } }: EditProposal<IntervalSnapshot>): RejectedResult | null =>
-    intent.op === ANCHOR_INTERVAL_OP.ChangeStart && intent.approvedReplacement !== undefined && access.getRoot() !== base
+  const staleApproval = ({ snapshot: { steps, base } }: EditProposal<IntervalSnapshot>): RejectedResult | null =>
+    steps.some((s) => 'op' in s && s.op === ANCHOR_INTERVAL_OP.ChangeStart && s.approvedReplacement !== undefined) &&
+    access.getRoot() !== base
       ? {
           status: PROCESS_STATUS.Rejected,
           kind: REJECTION_KIND.ConstraintViolation,
@@ -694,15 +815,17 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         }
       : null;
   return {
-    start: (intent) => {
+    start: (...steps) => {
       const root = access.getRoot();
-      const edited = editIntervalState(root, intent);
+      const edited = editRecordSteps(root, steps);
       if (!edited.ok) return edited;
-      const proposal = createEditProposal<IntervalSnapshot>(intent.featureId, intervalEffectTime(root, intent), {
-        intent,
+      const proposal = createEditProposal<IntervalSnapshot>(steps[0]!.featureId, edited.effectAt, {
+        steps,
         base: root,
         finalState: edited.finalState,
         touched: edited.touched,
+        moved: edited.moved,
+        recolorAt: edited.recolorAt,
       });
       const result = runGuarded(
         root,
@@ -711,11 +834,13 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       );
       return {
         ok: true,
-        result: withIntervalText(result, intent.op),
+        result: withIntervalText(result, steps),
         proposal,
         cascaded: edited.cascaded,
         restored: edited.restored,
         leafPeriods: edited.leafPeriods,
+        recolorAt: edited.recolorAt.at(-1)!,
+        undoLabelAt: edited.undoLabelAt,
       };
     },
     applyResolutionsFor: (proposal) => {
@@ -723,12 +848,12 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         access, resolvePortsFor(proposal), proposal, spatialCache, detector, stopFor(proposal),
       );
       return (resolutions) =>
-        staleApproval(proposal) ?? withIntervalText(apply(resolutions), proposal.snapshot.intent.op);
+        staleApproval(proposal) ?? withIntervalText(apply(resolutions), proposal.snapshot.steps);
     },
     applyResolutionsWithProgressFor: (proposal) => {
       const apply = createAccumulatingApplyWithProgress(
         access, resolvePortsFor(proposal), proposal, spatialCache, detector, stopFor(proposal),
-        (result) => withIntervalText(result, proposal.snapshot.intent.op),
+        (result) => withIntervalText(result, proposal.snapshot.steps),
       );
       return (resolutions, request) => {
         const stale = staleApproval(proposal);

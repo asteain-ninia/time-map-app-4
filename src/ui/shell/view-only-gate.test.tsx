@@ -333,17 +333,20 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     canChange: (mode) => {
       const intents: unknown[] = [];
       renderPanel(mode, {
-        anchorIntervalDispatch: { dispatchAnchorInterval: (i) => intents.push(i) },
+        anchorIntervalDispatch: {
+          dispatchAnchorInterval: (i) => intents.push(i),
+          dispatchPropertySave: (steps) => intents.push(...steps),
+        },
       });
       // 増分 2 から、存続期間のエディタは **選んでいる錨 1 本ぶんだけ** 一覧の下に出る
       // （行ごとに畳んだエディタを埋めると行の高さが変わり、錨が増えたときに持たない）。
       // 錨を選ぶこと自体は編集ではないので、「読むだけ」でもここまでは進める。
       fireEvent.click(screen.getByTestId('anchor-row-a1'));
       const year = screen.queryByTestId('anchor-interval-start-a1-year');
-      const confirm = screen.queryByTestId('anchor-interval-start-a1-confirm');
-      if (year === null || confirm === null) return false;
+      const save = screen.queryByTestId('save-button');
+      if (year === null || save === null) return false;
       fireEvent.change(year, { target: { value: '1500' } });
-      fireEvent.click(confirm);
+      fireEvent.click(save);
       return intents.length > 0;
     },
   },

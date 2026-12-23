@@ -113,7 +113,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.click(endPart('specify'), { label: '終了を指定' });
     await ctx.scrollUntilVisible(endPart('year'), panelBody);
     await ctx.type(endPart('year'), String(BREAK), { label: `終わりに ${String(BREAK)} を入れる` });
-    await ctx.click(endPart('confirm'), { label: '反映' });
+    await ctx.click(page.getByTestId('save-button'), { label: '保存' });
     await expect(firstRow).toContainText(`〜${yearText(BREAK)}`);
     await ctx.pause(1500);
 

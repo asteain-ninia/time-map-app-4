@@ -251,7 +251,7 @@ export function decideEditPlan(input: EditPlanInput): EditPlan {
           : absence === 'unrecorded'
             ? EDIT_PLAN_STRINGS.noteFeatureNotExisting
             : EDIT_PLAN_STRINGS.noteFeatureAbsent,
-      saveLabel: EDIT_PLAN_STRINGS.saveLabelDisabled,
+      saveLabel: EDIT_PLAN_STRINGS.saveLabelPlain,
       reason:
         absence === 'ended'
           ? EDIT_PLAN_STRINGS.reasonFeatureEnded(timeLabel)
@@ -298,7 +298,7 @@ export function decideEditPlan(input: EditPlanInput): EditPlan {
       editTime: null,
       badgeTime: fullLabel,
       badgeNote: EDIT_PLAN_STRINGS.noteNotYearAligned,
-      saveLabel: EDIT_PLAN_STRINGS.saveLabelDisabled,
+      saveLabel: EDIT_PLAN_STRINGS.saveLabelPlain,
       reason: EDIT_PLAN_STRINGS.reasonNotYearAligned(fullLabel, yearLabel),
       roundedTime: timePointYear(currentTime.year),
       estimatedBytes: null,

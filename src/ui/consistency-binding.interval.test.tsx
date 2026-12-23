@@ -61,6 +61,8 @@ import {
   intervalRejectionMessage,
   type AnchorIntervalEditIntent,
 } from './property/index';
+import { valuesFromFeature } from './property/edit-intent';
+import { featureByIdAt } from './live-lookup';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
 
 const calendar = getCalendar('gregorian');
@@ -838,7 +840,7 @@ describe('同じ値を置き直す編集は 1 手として積まない（バグ�
     expect(other.result.status).toBe(PROCESS_STATUS.Committed);
   });
 
-  it('開始を同じ年へ「反映」→ 断る。終わりのある錨で「継続中にする」は通る（終わりが外れる）', () => {
+  it('開始を同じ年へ置き直す → 断る。終わりのある錨で「継続中にする」は通る（終わりが外れる）', () => {
     const root = project([
       history('A', [{ year: 1000, end: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
     ]);
@@ -905,6 +907,53 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     expect(projectsEqual(reopened(after), after)).toBe(true);
     // 取り消し 1 回で、終わらせた直後（A・B が最上位）へ戻る。
     expect(un.result.command.undo(after).state).toBe(mid);
+  });
+
+  // B29: 右サイドバーの［保存］は、存続期間と名前などを 1 つの取り消し単位で確定する。
+  it('終わりを外す・開始を早める・改名を 1 回で確定すると、1 つずつ確定したのと同じ記録になり、下位領域も戻る。取り消しは 1 回', () => {
+    const p = asFeatureId('P');
+    const ended = started(nestedRoot(), buildEndHereIntent(p, anchorOf('P', 1000), timePointYear(1500)));
+    if (ended.result.status !== PROCESS_STATUS.Committed) throw new Error('終わらせられなかった');
+    const mid = ended.result.state;
+    const values = valuesFromFeature(featureByIdAt(mid, timePointYear(1200), p)!);
+    const steps = [
+      buildSetEndIntent(p, anchorOf('P', 1000), null),
+      buildChangeStartIntent(p, anchorOf('P', 1000), timePointYear(900)),
+      { featureId: p, editTime: timePointYear(1200), attributes: { ...values, name: '改名した P' } },
+    ] as const;
+    const together = bindingOf(mid).start(...steps);
+    if (!together.ok || together.result.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
+    const after = together.result.state;
+
+    let oneByOne = mid;
+    for (const step of steps) {
+      const one = bindingOf(oneByOne).start(step);
+      if (!one.ok || one.result.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
+      oneByOne = one.result.state;
+    }
+    // 名前の保存で作った歴史の錨の番号は、作るたびに違う。
+    const plain = (r: DomainRoot): unknown =>
+      r.histories.map((h) => ({
+        id: h.featureId,
+        entries: h.series.entries.map((e) => ({ start: e.start, end: e.end, snapshot: e.anchor.snapshot })),
+      }));
+    expect(plain(after)).toEqual(plain(oneByOne));
+    expect(parentAt(after, 'A', 1600)).toBe('P');
+    expect(featureByIdAt(after, timePointYear(1100), p)?.attributes.name).toBe('Pの名');
+    expect(featureByIdAt(after, timePointYear(1600), p)?.attributes.name).toBe('改名した P');
+    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(together.result.command.undo(after).state).toBe(mid);
+  });
+
+  it('並べた操作のどれかが断られたら、全体を断る', () => {
+    const root = nestedRoot();
+    const p = asFeatureId('P');
+    const values = valuesFromFeature(featureByIdAt(root, timePointYear(1200), p)!);
+    const begun = bindingOf(root).start(
+      buildSetEndIntent(p, anchorOf('P', 1000), timePointYear(1100)),
+      { featureId: p, editTime: timePointYear(1200), attributes: { ...values, name: '改名した P' } },
+    );
+    expect(begun).toEqual({ ok: false, reason: { code: 'absentAtSaveTime', at: timePointYear(1200) } });
   });
 
   it('延ばした期間に戻せる下位領域が居なければ、延ばした期間は直前の年の下位領域を合わせた形の末端地物になる（B74）。取り消し 1 回で戻る', () => {

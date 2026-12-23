@@ -47,7 +47,10 @@ export type {
   AnchorIntervalEditDispatch,
   AnchorDeleteDescription,
   AnchorIntervalEditIntent,
+  ImmediateIntervalIntent,
+  IntervalBoundaryIntent,
   IntervalRejectReason,
+  PropertySaveStep,
   GoverningAnchorSeries,
   RestoreParentChoice,
 } from './contracts';
@@ -102,7 +105,9 @@ export {
   isNoOpEdit,
   buildEditIntent,
   propertyValuesEqual,
+  featureWithEditValues,
 } from './edit-intent';
+export { sameTimePoint } from './interval-draft';
 
 // Pure logic: 保存の行き先 4 状態（設計書 §D.3 / 増分 2 の中身 2）
 export {
