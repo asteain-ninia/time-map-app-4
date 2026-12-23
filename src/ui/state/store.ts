@@ -982,6 +982,8 @@ export interface CreateSessionStoreOptions<S> {
   readonly initialDomain: S;
   /** Injected time-existence predicates (单一真实源; defaults to always-present). */
   readonly existence?: ExistenceResolver;
+  /** 取り消しを知らせる前に、戻す根の頂点の引用を同じ口で読む（B464）。 */
+  readonly existenceForDomain?: (domain: S) => ExistenceResolver;
   /**
    * Value-equality for the opaque domain root `S`, used ONLY to recompute the
    * dirty flag after an undo / redo (bughunt: 全 undo 後も dirty が残る). The store
@@ -1464,11 +1466,35 @@ export function createSessionStore<S>(
       // was never saved (savedDomain === null) can never be clean here, so an undo that
       // empties the stack on a never-saved project keeps it dirty (correct: there is no
       // on-disk content to be "in sync" with).
-      const next = reresolveAfterStructureChange(
-        get().selection,
-        result,
-        preference,
-      );
+      const previousSelection = get().selection;
+      const owner = previousSelection.vertexOwner;
+      const candidates = preference?.undoVertexRenameCandidates;
+      // B464: 戻した根で同じ番号が残るならそれを保つ。無ければその持ち主が
+      // 引いている元番号が一つだけのとき選び直す。戻した根の読取口のある画面では
+      // domain と正しい選択を同じ set で知らせる（選択の一時的な消失を防ぐ）。
+      const resolveSelection = (resolver?: ExistenceResolver): SelectionState => {
+        if (owner === null || candidates === undefined || resolver === undefined) {
+          return reresolveAfterStructureChange(previousSelection, result, preference);
+        }
+        const at = get().currentTime;
+        const renames = new Map<VertexId, VertexId>();
+        for (const id of previousSelection.vertexIds) {
+          if (!candidates.has(id) || resolver.vertexExistsAt(owner, id, at)) continue;
+          const valid = candidates.get(id)!.filter(
+            (from) => resolver.vertexExistsAt(owner, from, at),
+          );
+          if (valid.length === 1) renames.set(id, valid[0]!);
+        }
+        const resolved = reresolveAfterStructureChange(previousSelection, result, {
+          ...preference,
+          vertexRenames: renames,
+        });
+        // 元番号が決まらなかった角も確定済みの根で外す（年の移動は行わない）。
+        return revalidateForTimeMove(resolved, at, existenceAtTime(resolver));
+      };
+      const candidateExistence = owner !== null && candidates !== undefined
+        ? options.existenceForDomain?.(nextDomain) : undefined;
+      const next = resolveSelection(candidateExistence);
       const nextDisplayControl = focusControlAfterStructureChange(
         get().displayControl,
         result,
@@ -1537,8 +1563,11 @@ export function createSessionStore<S>(
       // no pruning ⇒ same reference), so the common case does no redundant redraw and
       // the dirty flag committed above is untouched.
       // B26: 編集のあとと同じ見直し（関係のない取り消しで、存在しない年に保っている選択を外さない）。
+      // 抽象的な店の検査など、候補の根を読む口を持たない場合だけ、確定後に読む。
+      const resolved = candidateExistence === undefined && owner !== null && candidates !== undefined
+        ? resolveSelection(existence) : next;
       const revalidated = revalidateAfterEdit(
-        next,
+        resolved,
         get().currentTime,
         existenceAtTime(existence),
       );

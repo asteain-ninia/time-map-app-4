@@ -74,7 +74,7 @@ import {
  * 作り替えが読むプロジェクトの部分（記録と、採番で避ける吸着の書き置き）。存続期間の編集は記録だけを持つので、
  * プロジェクトの全体でなくこれを受け取る（返すのは渡したものと同じ型）。
  */
-export type HistoriesHolder = Pick<DomainProject, 'histories' | 'snapMarks'>;
+export type HistoriesHolder = Pick<DomainProject, 'histories' | 'snapMarks' | 'selectionRenames'>;
 
 /** プロジェクトのどこかにある地物・頂点・輪の id を全部（採番で避ける）。 */
 export function collectRawIds(project: HistoriesHolder): Set<string> {
@@ -104,6 +104,12 @@ export function collectRawIds(project: HistoriesHolder): Set<string> {
     ids.add(idToString(m.from));
     ids.add(idToString(m.to));
   }
+  // 選択の対応が残っている間も、別の地物・角への同じ番号の再採番を防ぐ。
+  for (const m of project.selectionRenames ?? []) {
+    ids.add(idToString(m.ownerFeatureId));
+    ids.add(idToString(m.from));
+    ids.add(idToString(m.to));
+  }
   return ids;
 }
 
@@ -113,7 +119,7 @@ export function collectRawIds(project: HistoriesHolder): Set<string> {
  * （{@link MaterializeOverTimeOptions.avoidIds}）。
  */
 export function deterministicMint(
-  project: Pick<DomainProject, 'histories' | 'snapMarks'>,
+  project: Pick<DomainProject, 'histories' | 'snapMarks' | 'selectionRenames'>,
   alsoAvoid?: ReadonlySet<string>,
 ): (prefix: string) => string {
   const reserved = collectRawIds(project);

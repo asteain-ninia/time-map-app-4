@@ -87,7 +87,7 @@ describe('createRedoPreferenceRegistry', () => {
 
     // 取り消す操作が付け替えた頂点は、逆向き（新しい番号→旧番号）で選んだままにする。
     expect(registry.preferenceForNextUndo(history)).toEqual({
-      vertexRenames: new Map([[newId, oldId]]),
+      undoVertexRenameCandidates: new Map([[newId, [oldId]]]),
     });
   });
 

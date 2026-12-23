@@ -25,10 +25,13 @@ import {
 } from '../geo/long-edge';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import {
+  BOOLEAN_OP_STATUS,
   difference,
   differenceWithClipBoundary,
+  differenceWithCollapsedTrimTriangle,
   EMPTY_MULTI_POLYGON,
   intersection,
+  INVARIANT_VIOLATION,
   isMultiPolygonEmpty,
   isOk,
   locatePointInMultiPolygon,
@@ -110,6 +113,7 @@ export function subtractAcrossSeam(
   clip: GeoMultiPolygon,
   keepPoints: readonly WorldCoordinate[],
   clipBoundaryPoints?: readonly WorldCoordinate[],
+  options?: { readonly allowCollapsedTrimTriangle?: boolean },
 ): SubtractAcrossSeamResult {
   const ref = referenceLonForMultiPolygon(subject);
   const alignedSubject = alignMultiPolygon(subject, ref);
@@ -124,9 +128,15 @@ export function subtractAcrossSeam(
   const restoredOk =
     restored !== undefined && isOk(restored) && !isMultiPolygonEmpty(restored.result) &&
     differenceAddsUp(alignedSubject, alignedClip, restored.result);
-  const diff = restoredOk ? restored : normal();
+  const strictDiff = restoredOk ? restored : normal();
+  // 形の確定を行う競合解決だけが使う。B198 の共有候補の試し引き等は厳密なまま。
+  const rescueAllowed = options?.allowCollapsedTrimTriangle === true && strictDiff.status === BOOLEAN_OP_STATUS.Rejected &&
+    strictDiff.violations.length === 1 &&
+    strictDiff.violations[0]?.kind === INVARIANT_VIOLATION.TooFewVertices &&
+    strictDiff.violations[0].ringIndex === 0;
+  const diff = rescueAllowed ? differenceWithCollapsedTrimTriangle(alignedSubject, replicatedClip) : strictDiff;
   if (!isOk(diff)) return { kind: 'rejected', stage: 'diff' };
-  if (isMultiPolygonEmpty(diff.result)) return { kind: 'empty' };
+  if (isMultiPolygonEmpty(diff.result)) return rescueAllowed ? { kind: 'rejected', stage: 'diff' } : { kind: 'empty' };
 
   if (!restoredOk && !differenceAddsUp(alignedSubject, alignedClip, diff.result)) {
     return { kind: 'rejected', stage: 'add-up' };

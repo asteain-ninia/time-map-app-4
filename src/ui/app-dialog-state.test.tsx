@@ -353,6 +353,59 @@ describe('B370: 下位領域の一覧だけの錨の開始を動かす', () => {
   );
 });
 
+describe('B464・B465: 地図の角選択・履歴・共有解除の配線', () => {
+  it('B464: 吸着先の地物の角を選び直して Ctrl+Z してもその角を保つ', async () => {
+    const vertices=verts([['a0',0,0],['a1',4,0],['a2',0,4],
+      ['b0',8,0],['b1',12,0],['b2',12,4]]);
+    const app=await mount(project([
+      hist('a',[{year:1000,features:[leafOf('a',['a0','a1','a2'])],vertices:vertices.slice(0,3)}]),
+      hist('b',[{year:1000,features:[leafOf('b',['b0','b1','b2'])],vertices:vertices.slice(3)}]),
+    ]));
+    await startEditing(app,1150,'a');
+    await app.click('tool-edit.vertex');
+    await app.drag([4,0],[8,0]);
+    const root = app.store.getState().domain;
+    const a = featureByIdAt(root,timePointYear(1150),fid('a'));
+    expect(a?.kind==='leaf' && a.shape.rings[0]?.vertexIds).toContain(asVertexId('b0'));
+    await app.click('tool-edit.select');
+    await app.tap('map-input-layer',11,1);
+    expect(app.store.getState().activeFeature).toBe(fid('b'));
+    await app.click('tool-edit.vertex');
+    await app.tap('map-input-layer',8,0);
+    expect(app.store.getState().selection.vertexOwner).toBe(fid('b'));
+    expect([...app.store.getState().selection.vertexIds]).toEqual([asVertexId('b0')]);
+    await app.key('z',{ctrlKey:true,code:'KeyZ'});
+    expect(app.text('app-can-redo')).toBe('1');
+    expect(app.store.getState().selection.vertexOwner).toBe(fid('b'));
+    expect([...app.store.getState().selection.vertexIds]).toEqual([asVertexId('b0')]);
+  });
+
+  it('B465: 右クリックの共有解除から時間軸を往復しても所有者の角だけを選び続ける', async () => {
+    const vertices=verts([['a0',0,0],['a1',4,0],['a2',0,4],
+      ['b1',8,0],['b2',8,4]]);
+    const app=await mount(project([
+      hist('a',[{year:1000,features:[leafOf('a',['a0','a1','a2'])],vertices:vertices.slice(0,3)}]),
+      hist('b',[{year:1000,features:[leafOf('b',['a1','b1','b2'])],vertices:[vertices[1]!,...vertices.slice(3)]}]),
+    ]));
+    await startEditing(app,1150,'a');
+    await app.click('tool-edit.vertex');
+    await app.rightClick('map-input-layer',4,0);
+    const menu=screen.getByTestId('context-menu');
+    const unshare=menu.querySelector('[data-item-kind="unshare"]');
+    expect(unshare).not.toBeNull();
+    act(()=>fireEvent.click(unshare!));
+    await app.flush();
+    const root=app.store.getState().domain;
+    const mark=root.selectionRenames?.[0];
+    expect(mark?.ownerFeatureId).toBe(fid('a'));
+    expect([...app.store.getState().selection.vertexIds]).toEqual([mark?.to]);
+    for(const year of [1100,1200,1100,1200]){
+      await app.moveTo(year);
+      expect([...app.store.getState().selection.vertexIds]).toEqual([year<1150?asVertexId('a1'):mark?.to]);
+    }
+  });
+});
+
 describe('頂点の削除の確認', () => {
   it.each([
     { selection: ['m'], shapeChanges: false },
@@ -910,6 +963,54 @@ describe('プロパティを入れている間の、編集メニューの「元�
     const ring = leafShapeAt(domain, currentTime, fid(id))![0]![0]!;
     return ring.map((c) => [c.lon, c.lat] as const);
   };
+
+  for (const tool of ['knife','drill'] as const) {
+    for (const mode of ['keyboard','blurred','menu','sibling-cleared'] as const) {
+      it(`B393: ${tool} の名前入力段、別の面の編集を戻す入口と文字履歴の対照 (${mode})`, async () => {
+        const app = await mount(quietWorld());
+        await startEditing(app,1150,'c');
+        const original = app.store.getState().domain;
+        await app.click('tool-edit.vertex');
+        await app.drag([70,0],[76,-4]);
+        const moved = app.store.getState().domain;
+        expect(moved).not.toBe(original);
+        expect(app.text('app-can-redo')).toBe('0');
+        await app.click(`tool-edit.${tool}`);
+        if (tool === 'knife') {
+          await cutAt(app,16);
+        } else {
+          await app.tap('drill-input-layer',15,5);
+          for (const [lon,lat] of [[12,3],[16,3],[14,7]] as const) {
+            await app.tap('drill-input-layer',lon,lat);
+          }
+          await app.click('drill-confirm');
+          await wait();
+        }
+        const name = screen.getByTestId('add-name');
+        const kind = screen.getByTestId('add-kind-label');
+        if (mode === 'sibling-cleared') {
+          act(() => {
+            fireEvent.change(name,{target:{value:'入力'}});
+            fireEvent.change(name,{target:{value:''}});
+            kind.focus();
+          });
+          await app.key('z',{ctrlKey:true,code:'KeyZ'});
+          expect(app.store.getState().domain).toBe(moved);
+          expect(app.text('app-can-redo')).toBe('0');
+          expect(name).toHaveValue('');
+          expect(kind).toHaveValue('');
+        } else {
+          act(() => kind.focus());
+          if (mode === 'blurred') act(() => kind.blur());
+          if (mode === 'menu') await undoFromMenu(app);
+          else await app.key('z',{ctrlKey:true,code:'KeyZ'});
+          expect(app.store.getState().domain).toBe(original);
+          expect(app.text('app-can-redo')).toBe('1');
+          expect(app.has('add-save')).toBe(true);
+        }
+      });
+    }
+  }
 
   it('B385: 確認中に分割を取り消したら、消えた地物を選ばない', async () => {
     const app = await mount(quietWorld());

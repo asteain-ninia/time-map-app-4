@@ -48,6 +48,8 @@ export interface NextTargetPreference {
    * 重なる場合は 1 つにまとまる。
    */
   readonly vertexRenames?: ReadonlyMap<VertexId, VertexId>;
+  /** 取り消し専用。新番号から元番号の全候補を保ち、戻した地物の引用で絞る。 */
+  readonly undoVertexRenameCandidates?: ReadonlyMap<VertexId, readonly VertexId[]>;
 }
 
 function survivesResult(id: DomainId, result: CommandResult): boolean {

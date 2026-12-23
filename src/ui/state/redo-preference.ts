@@ -68,11 +68,13 @@ export function createRedoPreferenceRegistry<S>(): RedoPreferenceRegistry<S> {
       const command = history.undoStack[history.undoStack.length - 1];
       const renames = command === undefined ? undefined : byCommand.get(command)?.vertexRenames;
       if (renames === undefined || renames.size === 0) return undefined;
-      const inverse = new Map<VertexId, VertexId>();
+      const inverse = new Map<VertexId, VertexId[]>();
       for (const [from, to] of renames) {
-        if (!inverse.has(to)) inverse.set(to, from);
+        const candidates = inverse.get(to);
+        if (candidates === undefined) inverse.set(to, [from]);
+        else candidates.push(from);
       }
-      return { vertexRenames: inverse };
+      return { undoVertexRenameCandidates: inverse };
     },
   };
 }

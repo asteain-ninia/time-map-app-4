@@ -359,6 +359,7 @@ export function App(): JSX.Element {
         // inject the domain's OWN value equality (U14 projectsEqual) rather than a bare
         // === so a true round-trip back to the saved state is recognised as clean.
         domainEquals: projectsEqual,
+        existenceForDomain: (domain) => createLiveExistenceResolver(() => domain),
         existence: createLiveExistenceResolver(() => {
           // Read the live committed root through the ref; until it is wired (it is
           // assigned synchronously on the very next line after this store is built)
