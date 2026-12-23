@@ -2,7 +2,7 @@
 // 削る面の自分の歴史の錨へ書く。確定の束ね（`consistency-binding.ts`）が提案ごとに結び付ける。
 
 import { effectiveEnd, resolveAt, withEntrySnapshot } from '../domain/anchor-series';
-import type { Conflict, Resolution } from '../domain/consistency/index';
+import { finishProcessSteps, type Conflict, type Resolution } from '../domain/consistency/index';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { findHistoryContaining, reshapeInOwnHistory } from '../domain/editing/anchor-write';
@@ -223,6 +223,9 @@ function sourceForBrokenRings(
   return withShapeBeforeTrim(work, adjust, raw, rawVertices, time);
 }
 
+/** 削る年ごとに区切る削り（{@link applyResolutionAt}）。削れなければ undefined を返す。 */
+type TrimSteps = Generator<void, DomainRoot | undefined, void>;
+
 /** 削りで戻さない頂点が無いこと（{@link applyResolutionAt} の B310）。 */
 const NOTHING_WITHHELD: ReadonlySet<VertexId> = new Set();
 
@@ -233,12 +236,17 @@ const NOTHING_WITHHELD: ReadonlySet<VertexId> = new Set();
  * feature is not a resolvable leaf (so the orchestrator refuses rather than
  * commit a broken shape, 教訓 5.22 + R2). The adjust feature's history anchor at
  * the anchor time is rebuilt with the trimmed shape.
+ *
+ * `steps` は同じ削りを、削る年ごとに区切る口。後の年に歴史の錨が多い面を削ると年の数だけ掛かるので、
+ * 確定の手続きはこれで進め、途中で画面へ譲る。
  */
 export function applyResolutionAt(
   access: DomainRootAccess,
   anchorTime: TimePoint,
   stopOf?: StopOf,
-): (state: DomainRoot, conflict: Conflict, resolution: Resolution) => DomainRoot | undefined {
+): ((state: DomainRoot, conflict: Conflict, resolution: Resolution) => DomainRoot | undefined) & {
+  readonly steps: (state: DomainRoot, conflict: Conflict, resolution: Resolution) => TrimSteps;
+} {
   const nextVertexId = access.nextVertexId;
   const nextRingId = access.nextRingId;
   const trimAt = (
@@ -409,13 +417,13 @@ export function applyResolutionAt(
   // 切れ目の年だけを削ると、削りはその錨で途切れ、検出のやり直しのたびに 1 つずつしか進まない（終わる年の
   // 違う相手が 9 つあれば、やり直しの上限を超えて編集ごと断る）。期間の途中の錨は、まだ重なっているときだけ
   // 削る（重なっていなければ錨を書き換えない）。
-  const resolveWith = (
+  const resolveWith = function* (
     state: DomainRoot,
     conflict: Conflict,
     resolution: Resolution,
     withheld: ReadonlySet<VertexId>,
     sliding?: Set<VertexId>,
-  ): DomainRoot | undefined => {
+  ): TrimSteps {
     const adjustId = resolution.adjustFeatureId;
     const times = conflict.slices ?? [anchorTime];
     const stopAt: StopOf = (historyId, time) =>
@@ -423,6 +431,7 @@ export function applyResolutionAt(
     let work: DomainRoot = splitAtStops(state, adjustId, times, stopAt);
     const cutCorners = new Map<VertexId, MidEdgeCutCorner>();
     for (const { time, inside } of withAnchorsInside(work, adjustId, times, stopAt)) {
+      yield;
       // 重なりの検出が切れ目として挙げた後の年だけ、失った共通の角による隙間を調べる。
       const unbroken = times.length > 1 ? sourceForBrokenRings(state, work, adjustId, time) : undefined;
       let source = unbroken ?? (inside ? work : sourceForGapRetrim(state, work, resolution, time, cutCorners) ?? work);
@@ -475,12 +484,16 @@ export function applyResolutionAt(
   // 削り直した結果を返す（仮決定 9: その頂点はどの年でも共有しない）。削り直しても別の理由で輪が壊れるときも同じ。
   // 戻すと、その別の壊れに折り返しが重なって記録に入る（存続期間の編集の確定には輪の形の関門が無い。B322）。
   // 面の追加では、どちらでも形の関門が断る。削り直しができない（面が崩れる）ときだけ、元の結果を返す。
-  return (state, conflict, resolution) => {
+  const steps = function* (state: DomainRoot, conflict: Conflict, resolution: Resolution): TrimSteps {
     const sliding = new Set<VertexId>();
-    const work = resolveWith(state, conflict, resolution, NOTHING_WITHHELD, sliding);
+    const work = yield* resolveWith(state, conflict, resolution, NOTHING_WITHHELD, sliding);
     if (work === undefined || sliding.size === 0 || !breaksTrimmedRings(state, work)) return work;
-    return resolveWith(state, conflict, resolution, sliding) ?? work;
+    return (yield* resolveWith(state, conflict, resolution, sliding)) ?? work;
   };
+  return Object.assign(
+    (state: DomainRoot, conflict: Conflict, resolution: Resolution) => finishProcessSteps(steps(state, conflict, resolution)),
+    { steps },
+  );
 }
 
 /** {@link offRings} が辺を緯度の帯で先に落とすときの余白（度）。`liesMidEdge` の幅（目盛り 2 つ）より十分広い。 */
@@ -1265,16 +1278,20 @@ function withAnchorsInside(
   const byKey = new Map<number, { time: TimePoint; inside: boolean }>();
   const keyOf = (t: TimePoint): number => normalizeTime(t, calendar) as unknown as number;
   for (const time of times) byKey.set(keyOf(time), { time, inside: false });
+  // 切れ目も錨も年の数だけある（後の年に歴史の錨が多い面）ので、錨の年は歴史ごとに 1 度だけ数へ直す。
+  const startKeys = new Map<FeatureHistory, readonly number[]>();
   for (const time of times) {
     const found = findHistoryContaining(state, adjustId, time, calendar);
     if (found === undefined) continue;
     const stop = stopAt(found.history.featureId, time);
-    for (const entry of found.history.series.entries) {
-      if (compareTime(entry.start, time, calendar) <= 0) continue;
-      if (stop !== null && compareTime(entry.start, stop, calendar) >= 0) continue;
-      const key = keyOf(entry.start);
-      if (!byKey.has(key)) byKey.set(key, { time: entry.start, inside: true });
-    }
+    const from = keyOf(time);
+    const until = stop === null ? Infinity : keyOf(stop);
+    const { entries } = found.history.series;
+    let starts = startKeys.get(found.history);
+    if (starts === undefined) startKeys.set(found.history, (starts = entries.map((entry) => keyOf(entry.start))));
+    starts.forEach((key, i) => {
+      if (key > from && key < until && !byKey.has(key)) byKey.set(key, { time: entries[i]!.start, inside: true });
+    });
   }
   return [...byKey.values()].sort((a, b) => compareTime(a.time, b.time, calendar));
 }

@@ -254,11 +254,13 @@ export function bindPortsToProposal<Snapshot>(
   stopOf?: StopOf,
 ): ConsistencyPorts<DomainRoot, Snapshot> {
   const detectSpatial = detector(access, proposal, spatialCache);
+  const applyResolution = applyResolutionAt(access, proposal.anchorTime, stopOf);
   return {
     ...base,
     detectSpatial,
     ...(detectSpatial.steps === undefined ? {} : { detectSpatialSteps: detectSpatial.steps }),
-    applyResolution: applyResolutionAt(access, proposal.anchorTime, stopOf),
+    applyResolution,
+    applyResolutionSteps: applyResolution.steps,
   };
 }
 

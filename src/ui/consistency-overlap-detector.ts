@@ -16,7 +16,7 @@ import type { FeatureHistory } from '../domain/persistence/index';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
 import type { Anchor } from '../domain/anchor';
 import { effectiveEnd, resolveAt } from '../domain/anchor-series';
-import { insideAny, type TimeInterval } from '../domain/affiliation/interval-edit';
+import { type TimeInterval } from '../domain/affiliation/interval-edit';
 import { featuresAt, sliceAt, verticesAt } from './live-lookup';
 import { featuresWithOtherVertices, sliceVertexStore, type Slice } from '../domain/hierarchy/existence';
 import { buildForest } from '../domain/hierarchy/forest';
@@ -44,7 +44,7 @@ import {
   type LeafFeature,
 } from '../domain/feature';
 import { createVertexStore, getVertex, type VertexStore } from '../domain/vertex';
-import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
+import { compare as compareTime, intervalsTest, normalize as normalizeTime } from '../domain/time/normalized';
 import type { BBox } from '../domain/spatial/index';
 import type { TimePoint } from '../domain/time/time-point';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
@@ -246,11 +246,12 @@ function laterSlices(
     for (const [anchor, span] of priorSpans) if (!kept.has(anchor)) reach.push(span);
   }
   if (reach.length === 0) return [];
+  const reached = intervalsTest(reach, calendar);
   const resultById = new Map(result.histories.map((h) => [h.featureId, h]));
   const rewrittenPriors = committed.histories.filter((h) => resultById.get(h.featureId) !== h);
   return distinctAnchorTimes([...result.histories, ...rewrittenPriors], calendar)
     .filter((t) => compareTime(t, time, calendar) > 0)
-    .map((at) => ({ at, reached: insideAny(at, reach, calendar) }));
+    .map((at) => ({ at, reached: reached(at) }));
 }
 
 function sameSpan(a: TimeInterval, b: TimeInterval): boolean {
