@@ -28,6 +28,7 @@ import { UI_COMMAND_LABEL } from './shell/command-result';
 import {
   createEditProposal,
   PROCESS_STATUS,
+  type ProcessResult,
   REJECTION_KIND,
 } from '../domain/consistency/index';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
@@ -63,8 +64,9 @@ import { createAnchorEntry } from '../domain/anchor-series';
 import { createAggregateFeature } from '../domain/feature';
 import { asAnchorId } from '../domain/ids';
 import { createVertexStore, withVertexCoordinate } from '../domain/vertex';
-import { RING_BREAK_PHRASE_TEXT } from './strings';
+import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { editRejectionMessage, ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
+import { formatTimePoint } from './timeline/time-display';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
@@ -2962,7 +2964,37 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
       // 板は `message` をそのまま出すので、どの面の形かをここで言う。
       expect(result.message).toContain(RING_BREAK_PHRASE_TEXT.selfCross);
       expect(result.message).toContain('「隣の名」');
+      // 面を残す選び方なら確定する（上の検査）。板の中では「動かしてください」ではなく、選び方を変える手を言う（B468）。
+      expect(result.message).toBe(
+        RING_HIERARCHY_GATE_STRINGS.refusedInResolution(
+          RING_BREAK_PHRASE_TEXT.selfCross,
+          RING_HIERARCHY_GATE_STRINGS.where('隣の名', formatTimePoint(YEAR)),
+        ),
+      );
       expect(root.histories).toHaveLength(2);
+    });
+
+    it('進み具合つきの適用でも、同じ文で断る（追加の道具の画面が通る道）', async () => {
+      const { binding, proposal, face, neighbour } = crossingNeighbour();
+      const paused = binding.startProcess(proposal);
+      if (paused.status !== PROCESS_STATUS.ConflictsPending) throw new Error('板が出ない');
+      const result = await new Promise<ProcessResult<DomainRoot>>((done, fail) =>
+        binding.applyResolutionsWithProgressFor(proposal)(
+          paused.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: neighbour.id, adjustFeatureId: face.id })),
+          {
+            isCurrent: () => true,
+            onProgress: () => undefined,
+            onFinished: (value) => (value === undefined ? fail(new Error('stale')) : done(value)),
+          },
+        ),
+      );
+      if (result.status !== PROCESS_STATUS.Rejected) throw new Error('断られるはず');
+      expect(result.message).toBe(
+        RING_HIERARCHY_GATE_STRINGS.refusedInResolution(
+          RING_BREAK_PHRASE_TEXT.selfCross,
+          RING_HIERARCHY_GATE_STRINGS.where('隣の名', formatTimePoint(YEAR)),
+        ),
+      );
     });
   });
 

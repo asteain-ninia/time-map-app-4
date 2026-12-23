@@ -11,7 +11,7 @@ import { subtractAcrossSeam } from '../../domain/promotion/subtract-across-seam'
 import { createCompositeCommand } from '../../domain/command/index';
 import { timePointYear } from '../../domain/time/time-point';
 import { toResolutions } from './model';
-import { retryMask, untriedChoices } from './retry-choices';
+import { choicesKey, draftsOfChoices, nearestUntried, rowChoices, type RowChoice } from './retry-choices';
 
 type Point = readonly [number, number];
 const shape = (points: readonly Point[], dx = 0): GeoMultiPolygon =>
@@ -74,31 +74,34 @@ it('両方向の差分が断られる行でも、先の行の選択を変える�
   if (initial.status !== PROCESS_STATUS.ConflictsPending) throw new Error('conflicts absent');
   const { conflicts } = initial;
   expect(conflicts.map((r) => r.id)).toEqual(['A__B', 'A__C']);
-  const failed = new Set<number>();
-  let last = 0;
-  for (const drafts of [new Map([['A__B', A], ['A__C', A]]), new Map([['A__B', A], ['A__C', C]])]) {
-    last = retryMask(conflicts, drafts)!;
+  // 画面と同じ進み方: 断られた組を覚え、自分で選んだ残し方（A/A）から変える行が最少の、まだ試していない組へ進む。
+  const own: readonly RowChoice[] = [0, 0];
+  const rejected = new Set<string>();
+  const tried: { readonly choices: readonly RowChoice[]; readonly refusedAt: string | null }[] = [];
+  let choices: readonly RowChoice[] | null = own;
+  let committed: State | undefined;
+  while (choices !== null && committed === undefined) {
+    const drafts = draftsOfChoices(conflicts, choices);
+    expect(rowChoices(conflicts, drafts)).toEqual(choices);
     const result = applyResolutions(root, proposal, toResolutions(conflicts, drafts), ports);
-    expect(result.status).toBe(PROCESS_STATUS.Rejected);
-    if (result.status !== PROCESS_STATUS.Rejected) throw new Error('unexpected success');
-    expect(untrimmableConflictOf(result)?.conflict.id).toBe('A__C');
-    failed.add(last);
+    if (result.status === PROCESS_STATUS.Committed) {
+      committed = result.state;
+      break;
+    }
+    if (result.status !== PROCESS_STATUS.Rejected) throw new Error('unexpected pending');
+    tried.push({ choices, refusedAt: untrimmableConflictOf(result)?.conflict.id ?? null });
+    rejected.add(choicesKey(choices));
+    choices = nearestUntried(own, rejected);
   }
-  // 失敗した行をもう一度反転しても戻るだけ。未試行案を選ぶ仕組みは先の行を変更する。
-  const next = untriedChoices(conflicts, last, failed)!;
-  const nextResult = applyResolutions(root, proposal, toResolutions(conflicts, next), ports);
-  // 最小変更で同距離の案は行番号順: mask3 (B/C) が先に提示される。
-  // さらに次の未試行案（B/A）は実際の差分・面積・非重複を通る。
-  const nextMask = retryMask(conflicts, next)!;
-  expect(nextMask).toBe(3);
-  expect(nextResult.status).toBe(PROCESS_STATUS.Rejected);
-  failed.add(nextMask);
-  const nextAgain = untriedChoices(conflicts, nextMask, failed)!;
-  expect(retryMask(conflicts, nextAgain)).toBe(1);
-  const tested = applyResolutions(root, proposal, toResolutions(conflicts, nextAgain), ports);
-  expect(tested.status).toBe(PROCESS_STATUS.Committed);
-  if (tested.status !== PROCESS_STATUS.Committed) throw new Error('no good combination');
-  expect(detect(tested.state)).toEqual([]);
-  for (const polygon of tested.state.values()) expect(checkMultiPolygonInvariants(polygon)).toEqual([]);
+  // A/A と A/C は 2 行目（A__C）で削れない。断られた行をもう一度反転しても戻るだけなので、案は 1 行目を変える。
+  // B/A が実際の差分・面積・非重複を通る。
+  expect(tried).toEqual([
+    { choices: [0, 0], refusedAt: 'A__C' },
+    { choices: [0, 1], refusedAt: 'A__C' },
+  ]);
+  expect(choices).toEqual([1, 0]);
+  if (committed === undefined) throw new Error('no good combination');
+  expect(detect(committed)).toEqual([]);
+  for (const polygon of committed.values()) expect(checkMultiPolygonInvariants(polygon)).toEqual([]);
   expect(root.get(A)).toEqual(shape(a, 100));
 });
