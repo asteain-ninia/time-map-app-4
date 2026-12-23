@@ -150,7 +150,8 @@ describe('B489: 保存の進み具合の間に頼まれた操作を行わなか�
     expect(app.has('conflict-dialog')).toBe(false);
     expect(app.store.getState().domain.histories).toHaveLength(1);
     expect(request.performed(app)).toBe(false);
-    expect(app.text('statusbar-result')).toContain(RESOLVED_STRINGS.cancelled);
+    // キャンセルすると点を打っている途中へ戻る（B491）。その文の後ろで言う。
+    expect(app.text('statusbar-result')).toContain(RESOLVED_STRINGS.cancelledBackToDrawing);
     expect(app.text('statusbar-result')).toContain(ADD_STRINGS.saveNavigationNotApplied(request.kind));
   });
 
@@ -162,7 +163,7 @@ describe('B489: 保存の進み具合の間に頼まれた操作を行わなか�
     await drain(app);
     expect(app.has('conflict-dialog')).toBe(true);
     await app.click('conflict-cancel');
-    expect(app.text('statusbar-result')).toBe(`${RESOLVED_STRINGS.cancelled}×`);
+    expect(app.text('statusbar-result')).toBe(`${RESOLVED_STRINGS.cancelledBackToDrawing}×`);
   });
 
   it('進み具合の間の Esc は頼まれた操作ではないので、重なりの解決の後にも言わない', async () => {
@@ -173,6 +174,6 @@ describe('B489: 保存の進み具合の間に頼まれた操作を行わなか�
     await drain(app);
     expect(app.has('conflict-dialog')).toBe(true);
     await app.click('conflict-cancel');
-    expect(app.text('statusbar-result')).toBe(`${RESOLVED_STRINGS.cancelled}×`);
+    expect(app.text('statusbar-result')).toBe(`${RESOLVED_STRINGS.cancelledBackToDrawing}×`);
   });
 });

@@ -35,6 +35,7 @@ import {
   ADD_TOOL_KIND,
   draftLookupCoordinates,
   minVerticesFor,
+  chosenParentOf,
   PARENT_TOP_LEVEL,
   parentSelectableFor,
   parentSelection,
@@ -171,7 +172,13 @@ export interface AddToolControllerProps<S> {
    * 進み具合の間に頼まれて行わなかった操作（B489）。重なりの画面が閉じたら宿主が言う。
    */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: AddProposal, unperformed?: SaveNavigationKind) => void)
+    | ((
+        result: ProcessResult<S>,
+        proposal: AddProposal,
+        unperformed?: SaveNavigationKind,
+        /** 重なりの解決をやめたときに呼ぶ。点を打つ局面へ戻る（B491）。 */
+        resumeDrawing?: () => void,
+      ) => void)
     | undefined;
   /**
    * Report whether an add session is in progress (bughunt3). The host raises the
@@ -344,10 +351,15 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   );
   // 保存が重なりで止まっても同じ（B489）。板が預かっていた操作は行わない。言うのは重なりの画面が
   // 閉じた後なので（その前に言うと、解消・取りやめの文に上書きされる）、宿主へ一緒に渡す。
+  // 重なりの解決をやめたら、道具を構え直す（描いた点を全部捨てる）代わりに、点を打つ局面へ戻る口も
+  // 一緒に渡す（B491）。フックより先に作る受け口なので、戻る関数は控えから読む。
+  const resumeDrawingRef = useRef<() => void>(() => undefined);
   const hostOnConflicts = props.onConflicts;
   const onConflicts = useCallback<NonNullable<typeof hostOnConflicts>>(
     (result, proposal) => {
-      hostOnConflicts?.(result, proposal, heldRequestKind(pendingRef.current) ?? undefined);
+      hostOnConflicts?.(result, proposal, heldRequestKind(pendingRef.current) ?? undefined, () =>
+        resumeDrawingRef.current(),
+      );
     },
     [hostOnConflicts],
   );
@@ -380,6 +392,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     ...(props.vertexBodyOf ? { vertexBodyOf: props.vertexBodyOf } : {}),
   });
 
+  resumeDrawingRef.current = add.resumeDrawing;
+
   // --- 教訓 5.2 全経路で破棄: the active add-tool kind is derived from the toolbar
   // tool + the mode. When it CHANGES (tool switch / mode switch / clear), funnel
   // through start / resetForSwitch so no transient state leaks across the
@@ -394,8 +408,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const draftSizeRef = useRef(0);
   // **重なりで止まっている間（ConflictPaused）は 0 と数える**（増分 8E / V13 ⑦）。この頂点は
   // もう「描きかけ」ではない ―― 保存を押して確定の手続きに渡したものである。重なり解決で
-  // 適用されれば記録に入り、やめれば板の側が「やめた」ことを言う。どちらの場合も宿主が道具を
-  // 構え直す（App の `reArmActiveTool`）ので、ここで数えていると **適用した直後に
+  // 適用されれば記録に入り、やめれば板の側が「やめた」ことを言って点を打つ局面へ戻す（B491。戻った後は
+  // また描きかけとして数える）。適用したときは宿主が道具を構え直す（`useConflictHandlers` の
+  // `reArmActiveTool`）ので、ここで数えていると **適用した直後に
   // 「描きかけの頂点 4 個を捨てました」と嘘をつき**、状態行の「重なりを解消しました」を
   // 上書きしていた（実機の E2E で確認）。
   draftSizeRef.current =
@@ -696,6 +711,13 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     confirmOpen: () => pendingRef.current !== null,
     escapeInEditable: true,
     onEscape: (e, { inEditable, target }) => {
+      // **押しっぱなしの繰り返しでは、聞きも捨てもしない**（B491）。重なりの解決の画面を Esc で閉じて
+      // 点を打つ局面へ戻った直後、同じ Esc の繰り返しが「捨てますか」を開き、次の繰り返しがそれに
+      // 「捨てる」と答えて、戻したばかりの描きかけを消していた。離して押し直した Esc は今までどおり。
+      if (e.repeat) {
+        e.preventDefault();
+        return;
+      }
       // **確認の板が開いていたら、まずそれに答える**（設計書 §D.4「Esc の階段」）。
       //
       // 答え方は **なぜ聞いているか**で変わる。年や選択が動いたから聞いている板は、
@@ -1145,11 +1167,26 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     return facesContaining(draftLookupCoordinates(draft)).find((id) => known.has(id)) ?? null;
   }, [parentCandidates, facesContaining, draft, sessionTool]);
 
+  // **点を打つ局面へ戻る前に利用者が選んでいた上位領域**（B491）。もう一度確定して欄が開いたら、
+  // 既定より先にこれを入れ直す。`undefined` は持ち越しが無い（選んでいなかった・もう候補に居ない）で、
+  // そのときは上の既定に任せる。`null` は「最上位」を選んでいた。
+  const carriedFields = add.carriedFields;
+  const carriedParentId = useMemo<FeatureId | null | undefined>(() => {
+    const carried = carriedFields === null ? undefined : chosenParentOf(carriedFields.parent);
+    if (carried === undefined || carried === null) return carried;
+    return (parentCandidates ?? []).some((c) => c.featureId === carried) ? carried : undefined;
+  }, [carriedFields, parentCandidates]);
+  const formParentId = carriedParentId !== undefined ? carriedParentId : defaultParentId;
+
   useEffect(() => {
     if (phase !== ADD_PHASE.PropertyForm) return;
+    if (carriedParentId !== undefined) {
+      chooseParent(carriedParentId === null ? PARENT_TOP_LEVEL : parentSelection(carriedParentId), true);
+      return;
+    }
     if (defaultParentId === null) return;
     chooseParent(parentSelection(defaultParentId));
-  }, [phase, defaultParentId, chooseParent]);
+  }, [phase, defaultParentId, carriedParentId, chooseParent]);
 
   useEffect(() => {
     if (addDraft === undefined) return;
@@ -1163,10 +1200,13 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     addDraft.set({
       tool: sessionTool,
       parentCandidates: parentCandidates ?? [],
-      defaultParentId,
+      defaultParentId: formParentId,
       currentYear: currentTime.year,
+      ...(carriedFields !== null
+        ? { initialName: carriedFields.name, initialKindLabel: carriedFields.kindLabel }
+        : {}),
       onChooseParent: (featureId: FeatureId | null) =>
-        chooseParent(featureId === null ? PARENT_TOP_LEVEL : parentSelection(featureId)),
+        chooseParent(featureId === null ? PARENT_TOP_LEVEL : parentSelection(featureId), true),
       onSave: runSave,
       onCancel: cancel,
       onDirtyChange: onPropertiesDirtyChange,
@@ -1400,6 +1440,10 @@ function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
       {add.phase === ADD_PHASE.Rejected && add.message !== null && (
         <div data-testid="add-rejected">
           <p role="alert">{add.message}</p>
+          {/* 断られても描いた点と打った内容は失わない（B491）。点を打つ局面へ戻って直せる。 */}
+          <button type="button" data-testid="add-rejected-back" onClick={() => add.resumeDrawing()}>
+            {ADD_STRINGS.backToDrawing}
+          </button>
           <button type="button" data-testid="add-rejected-dismiss" onClick={() => add.cancel()}>
             {ADD_STRINGS.cancel}
           </button>

@@ -53,6 +53,12 @@ export interface AddDraftPrompt {
    * 押し込む側が明示できるようにしてある。
    */
   readonly showParent?: boolean;
+  /**
+   * 名前・種別の欄の最初の中身（B491）。保存が重なりで止まった・断られた後に点を打つ局面へ戻り、
+   * もう一度確定して欄を開いたとき、前に打った内容を入れ直す。省略時は空。
+   */
+  readonly initialName?: string;
+  readonly initialKindLabel?: string;
   /** 親領域を選ぶ（null ＝ 親なし／最上位、FR-39）。 */
   readonly onChooseParent: (featureId: FeatureId | null) => void;
   /** 保存（＝素性欄の保存ボタン。`data-testid="add-save"` の付け替え先）。 */
@@ -120,6 +126,8 @@ function samePrompt(a: AddDraftPrompt | null, b: AddDraftPrompt | null): boolean
     a.tool === b.tool &&
     a.currentYear === b.currentYear &&
     a.defaultParentId === b.defaultParentId &&
+    (a.initialName ?? '') === (b.initialName ?? '') &&
+    (a.initialKindLabel ?? '') === (b.initialKindLabel ?? '') &&
     a.parentCandidates === b.parentCandidates &&
     a.onChooseParent === b.onChooseParent &&
     a.onSave === b.onSave &&

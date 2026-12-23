@@ -149,6 +149,7 @@ function mountRing(
   outcome: ReleaseOutcome<S> = committedOutcome,
   describeEmptiedAfterDelete?: (featureId: typeof TARGET_ID) => readonly string[],
   onDraftDiscarded?: (count: number) => void,
+  onConflicts?: (result: unknown, proposal: unknown, drawnShape: boolean, resume: () => void) => void,
 ): Harness {
   const { feature, store: vstore } = targetLeaf();
   const store = createSessionStore<S>({
@@ -193,6 +194,7 @@ function mountRing(
         drawSink={drawSink}
         describeEmptiedAfterDelete={describeEmptiedAfterDelete}
         {...(onDraftDiscarded ? { onDraftDiscarded } : {})}
+        {...(onConflicts ? { onConflicts } : {})}
       />
     </>,
   );
@@ -902,6 +904,32 @@ describe('RingEditToolController — 重なりで止まっている間 (B97 / �
     expect(screen.getByTestId('ring-edit-tool').getAttribute('data-flow')).toBe('conflict-paused');
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('4');
     expect(screen.queryByTestId('ring-edit-draft-discard-confirm')).toBeNull();
+    h.unmount();
+  });
+
+  it('B491: 宿主が重なりの解決をやめて戻す口を呼ぶと、打った点はそのままで確定を押す前へ戻る', () => {
+    let resume: (() => void) | undefined;
+    const h = mountRing(conflictsPendingOutcome, undefined, undefined, (_result, _proposal, _drawnShape, back) => {
+      resume = back;
+    });
+    activateRing(h.store);
+    selectTargetFace();
+    clickInput(1, 1);
+    clickInput(3, 1);
+    clickInput(3, 3);
+    clickInput(1, 3);
+    fireEvent.click(screen.getByTestId('ring-edit-confirm'));
+    expect(screen.getByTestId('ring-edit-tool').getAttribute('data-flow')).toBe('conflict-paused');
+    act(() => resume!());
+    expect(screen.getByTestId('ring-edit-tool').getAttribute('data-flow')).not.toBe('conflict-paused');
+    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('4');
+    expect((screen.getByTestId('ring-edit-confirm') as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId('ring-edit-draft-discard-confirm')).toBeNull();
+    // 戻った後は普通の描きかけ: Ctrl+Z で最後の点を戻せる。
+    act(() => {
+      fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    });
+    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('3');
     h.unmount();
   });
 
