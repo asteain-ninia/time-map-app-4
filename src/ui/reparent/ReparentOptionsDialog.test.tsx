@@ -21,7 +21,7 @@ import { parentAbsenceNotice } from '../shell/parent-absence-notice';
 //   4. **予告文**が件数と行き先を言う（V6・V7・V8）。
 //   5. **用語集の 7 操作名**が説明文に出る（N-31 / 設計書 §H.1）。
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PARENT_DECISION, type ParentDecision } from '../../domain/affiliation/index';
@@ -492,10 +492,11 @@ describe('ReparentOptionsDialog — 後の記録への引き継ぎの予告（B1
     none.unmount();
     notice.mockClear();
     mount({ initialChoice: REPARENT_CHOICE.Create, carryNotice: notice });
-    // 名前が空のあいだは決定が無いので呼ばない。名前を入れると「新しく作る」を渡す。
-    expect(notice).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部州' } });
+    // 名前が空でも構造上の行き先は決まる。名前を入れるときは引き継ぎを数え直さない。
     expect(notice).toHaveBeenCalledWith({ kind: 'created' }, [asFeatureId('lone')], expect.any(Array), 'stop');
+    notice.mockClear();
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部州' } });
+    expect(notice).not.toHaveBeenCalled();
     // 新しく作る上位領域を既にある上位領域の下に置くなら、その置き場も渡す（後の年の輪を見るのに使う）。
     notice.mockClear();
     fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
@@ -726,6 +727,50 @@ describe('B466: 試しの確定が新しい決定に追い付くまで', () => {
     expect(h.onConfirm).not.toHaveBeenCalled();
     await waitFor(()=>expect(confirm).not.toBeDisabled());
     expect(screen.getByTestId('reparent-preview')).toHaveTextContent('新しい差分');
+    fireEvent.click(confirm);
+    expect(h.onConfirm).toHaveBeenCalledTimes(1);
+  });
+  it('Q25: 名前と種別の打鍵ごとには増減の試しをやり直さない',async()=>{
+    const preview=vi.fn(()=>['記録の差分']);
+    const h=mount({initialChoice:REPARENT_CHOICE.Create,recordPreview:preview});
+    const name=screen.getByTestId('reparent-parent-create-name');
+    const kind=screen.getByTestId('reparent-parent-create-kind');
+    fireEvent.change(name,{target:{value:'新'}});
+    await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+    const calls=preview.mock.calls.length;
+    for(const value of ['新領','新領域','新領域国']){
+      fireEvent.change(name,{target:{value}});
+      await act(async()=>{await new Promise(resolve=>setTimeout(resolve,280));});
+      expect(preview).toHaveBeenCalledTimes(calls);
+    }
+    fireEvent.change(kind,{target:{value:'連邦'}});
+    await act(async()=>{await new Promise(resolve=>setTimeout(resolve,280));});
+    expect(preview).toHaveBeenCalledTimes(calls);
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    expect(h.onConfirm.mock.calls[0]?.[0]).toMatchObject({kind:'create',spec:{name:'新領域国',kindLabel:'連邦'}});
+  });
+
+  it('Q25: 直轄領の欄を打ったり消したりしても構造の試しは一度',async()=>{
+    const preview=vi.fn(()=>['記録の差分']);
+    const absence=vi.fn(()=>null);
+    const h=mount({initialParentId:asFeatureId('a'),recordPreview:preview,parentAbsenceNotice:absence});
+    const confirm=screen.getByTestId('reparent-options-confirm');
+    await waitFor(()=>expect(confirm).not.toBeDisabled());
+    const field=screen.getByTestId('reparent-direct-domain-name');
+    for(const value of ['領','直轄領','国の土地','','最終名']){
+      fireEvent.change(field,{target:{value}});
+      await act(async()=>{await new Promise(resolve=>setTimeout(resolve,220));});
+      expect(preview).toHaveBeenCalledTimes(1);
+      expect(absence).toHaveBeenCalledTimes(1);
+    }
+    fireEvent.click(confirm);
+    expect(h.onConfirm.mock.calls[0]?.[1]).toEqual({directDomainNameOverride:'最終名'});
+  });
+  it('Q25: 試しが投げても確かめられなかったことを示して確定の経路を保つ',async()=>{
+    const h=mount({initialParentId:asFeatureId('agg'),recordPreview:()=>{throw new Error('preview');}});
+    const confirm=screen.getByTestId('reparent-options-confirm');
+    await waitFor(()=>expect(confirm).not.toBeDisabled());
+    expect(screen.getByTestId('reparent-preview')).toHaveTextContent(REPARENT_STRINGS.previewRecordsUnavailable);
     fireEvent.click(confirm);
     expect(h.onConfirm).toHaveBeenCalledTimes(1);
   });

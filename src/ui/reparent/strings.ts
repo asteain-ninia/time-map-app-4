@@ -12,6 +12,12 @@ function yearList(years: readonly string[]): string {
   return `${years.slice(0, 2).join('・')}ほか ${String(years.length - 2)} 件`;
 }
 
+/** 記録の予告は少数なら名前をすべて言い、長い一覧でも残り件数を言う。 */
+function recordNameList(names: readonly string[]): string {
+  const quoted=names.map(n=>`「${n}」`);
+  return quoted.length<=5?quoted.join('・'):`${quoted.slice(0,5).join('・')}ほか ${quoted.length-5} 件`;
+}
+
 export const REPARENT_STRINGS = {
   /** Guide before a target is chosen (the first click). */
   guidePickTarget: '所属を変更する地物をクリックで選択してください。',
@@ -145,13 +151,14 @@ export const REPARENT_STRINGS = {
     `${String(count)} 件をどこにも所属しない状態（最上位）にします。`,
   /** B466：試しの確定で実際に変わる錨を、年ごとに数えた文。 */
   previewRecordsAdded: (year: string,names: readonly string[]): string =>
-    `${year}の記録を、${yearList(names.map(n=>`「${n}」`))}に新しく作ります。`,
+    `${year}の記録を、${recordNameList(names)}に新しく作ります。`,
   previewRecordsRemoved: (year: string,names: readonly string[]): string =>
-    `${year}の記録を、${yearList(names.map(n=>`「${n}」`))}から取り除きます。`,
+    `${year}の記録を、${recordNameList(names)}から取り除きます。`,
   previewRecordsChanged: (year: string,names: readonly string[]): string =>
-    `${year}の記録を、${yearList(names.map(n=>`「${n}」`))}で直します。`,
+    `${recordNameList(names)}の${year}の記録を直します。`,
   previewRecordRename: (year: string,oldName: string,name: string): string =>
     `${year}の記録の名前を「${oldName}」から「${name}」に変えます。`,
+  previewRecolorRecord: (line:string):string => `自動配色で、${line}`,
   previewRecordsUnchanged: '増える、減る、内容が変わる記録はありません。',
   previewRecordsChecking: '確定前後の記録の差を調べています。',
   previewRecordsStale: '記録か選んだ内容が変わりました。新しい確認の文を確かめてください。',

@@ -50,6 +50,7 @@ import {
 } from '../../domain/editing/apply-affiliation-proposal';
 
 import { REPARENT_STRINGS } from './strings';
+import { structuralKey } from './preview-decision';
 
 import type {
   ResolveFeatures,
@@ -72,6 +73,10 @@ export type StartAffiliationProcess<S> = (
   proposal: EditProposal<AffiliationSnapshot>,
 ) => ProcessResult<S>;
 
+export interface ReparentPreviewTrial<S> {
+  readonly proposal: EditProposal<AffiliationSnapshot>;
+  readonly result: CommittedResult<S>;
+}
 export interface UseReparentToolOptions<S> {
   readonly resolveFeatures: ResolveFeatures;
   /**
@@ -251,6 +256,7 @@ export interface UseReparentToolActions<S> {
     decision: ParentDecision,
     options?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
   ) => S | null;
+  readonly previewTrialWith: (decision: ParentDecision, options?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence }) => ReparentPreviewTrial<S> | null;
   readonly discardPreview: () => void;
 }
 
@@ -278,9 +284,13 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     root: S;
     time: ReturnType<ResolveAnchorTime>;
     key: string;
+    structuralKey: string;
+    mintTime: number;
     proposal: EditProposal<AffiliationSnapshot>;
     result: CommittedResult<S>;
   } | null>(null);
+  // 同じ対象の同じ押下を二度実行しない（再描画で対象が空になる前も）。
+  const consumedTargets = useRef<readonly FeatureId[] | null>(null);
   const [flow, setFlow] = useState<ReparentFlow>(REPARENT_FLOW.Idle);
   const [targetIds, setTargetIds] = useState<readonly FeatureId[]>(EMPTY_TARGETS);
   const [targetSource, setTargetSource] = useState<ReparentTargetSource>(
@@ -454,6 +464,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     targets: readonly FeatureId[],
     decision: ParentDecision,
     commitOptions?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
+    mintTime: number = Date.now(),
   ): EditProposal<AffiliationSnapshot> | string => {
       const features = resolveFeatures();
       const at = anchorTime();
@@ -471,7 +482,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         recorded === undefined ? features : featuresWithDestination(features, recorded, gainingParentId(decision));
       const result = buildAffiliationProposalForTargets(proposalFeatures, fresh.movedIds, decision, {
         idState: createIdGeneratorState(),
-        now: () => Date.now(),
+        now: () => mintTime,
         reservedIds: resolveReservedIds(),
         ...(resolveStore ? { vertexStore: resolveStore() } : {}),
         ...(override !== undefined && override !== '' ? { directDomainNameOverride: override } : {}),
@@ -493,31 +504,35 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       decision: ParentDecision,
       commitOptions?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
     ): boolean => {
-      if (refuseCommit?.() === true) return false;
-      // 同じ根・時刻・対象・決定なら、確認に載せた結果そのものを1回だけ確定する。
-      // 別の根に古い命令を適用しない。旧経路（試しを持たない宿主や拒否の説明）には従来どおり。
-      const trial=previewTrial.current;
-      const confirmed=trial!==null && readPreviewRoot!==undefined &&
-        trial.root===readPreviewRoot() && trial.time===anchorTime() &&
-        trial.key===JSON.stringify([targets, decision, commitOptions ?? {}]) ? trial : null;
-      if (trial!==null && confirmed===null) {
+      if (refuseCommit?.() === true || consumedTargets.current === targets) return false;
+      // 根・時刻・構造上の決定が変わったら試しを採らない。名前・種別だけが変わった
+      // ときは新しい値で作り直す。同じ入力なら以前の試した命令そのものを使える。
+      const trial = previewTrial.current;
+      const valid = trial !== null && readPreviewRoot !== undefined &&
+        trial.root === readPreviewRoot() && trial.time === anchorTime() &&
+        trial.structuralKey === JSON.stringify([targets,structuralKey(decision,commitOptions)]);
+      if (trial !== null && !valid) {
         setMessage(REPARENT_STRINGS.previewRecordsStale);
         return false;
       }
-      previewTrial.current=null;
-      const editProposal = confirmed?.proposal ?? prepareProposal(targets, decision, commitOptions);
+      const exact = valid && trial.key === JSON.stringify([targets,decision,commitOptions ?? {}]);
+      previewTrial.current = null;
+      const editProposal = exact ? trial.proposal
+        : prepareProposal(targets, decision, commitOptions, valid ? trial.mintTime : undefined);
       if (typeof editProposal === 'string') {
         setMessage(editProposal);
         setFlow(REPARENT_FLOW.Rejected);
         return false;
       }
-      const processResult = confirmed?.result ?? startProcess(editProposal);
+      const processResult = exact ? trial.result : startProcess(editProposal);
       switch (processResult.status) {
         case PROCESS_STATUS.Committed:
+          consumedTargets.current = targets;
           onCommitted?.(processResult, editProposal.snapshot, source);
           reset(REPARENT_FLOW.PickTarget); // re-arm fresh for another reparent (教訓 5.2).
           return true;
         case PROCESS_STATUS.ConflictsPending:
+          consumedTargets.current = targets;
           setFlow(REPARENT_FLOW.ConflictPaused);
           onConflicts?.(processResult, editProposal, source);
           // 競合の板が次の一手を持つので、3 択の板は畳んでよい。
@@ -545,24 +560,35 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
    * 同じ経路へ流すので、直轄領の生成も確定後の選択も 3 択で同じ形になる。
    */
   const discardPreview = useCallback(() => { previewTrial.current = null; }, []);
-  const previewWith = useCallback((
+  const previewTrialWith = useCallback((
     decision: ParentDecision,
     commitOptions?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
-  ): S | null => {
-    previewTrial.current=null;
-    if (targetIds.length===0) return null;
-    const root=readPreviewRoot?.();
-    const time=anchorTime();
-    const proposal=prepareProposal(targetIds,decision,commitOptions);
-    if(typeof proposal==='string') return null;
-    const result=startProcess(proposal);
-    if (result.status!==PROCESS_STATUS.Committed) return null;
-    if(readPreviewRoot!==undefined && root!==undefined &&
-        readPreviewRoot()===root && anchorTime()===time) {
-      previewTrial.current={root,time,key:JSON.stringify([targetIds,decision,commitOptions ?? {}]),proposal,result};
+  ): ReparentPreviewTrial<S> | null => {
+    previewTrial.current = null;
+    if (targetIds.length === 0) return null;
+    const root = readPreviewRoot?.();
+    const time = anchorTime();
+    const mintTime = Date.now();
+    // 例外であっても古い命令は復活させない。板の既存の「確かめられない」表示へ。
+    try {
+      const proposal = prepareProposal(targetIds,decision,commitOptions,mintTime);
+      if (typeof proposal === 'string') return null;
+      const result = startProcess(proposal);
+      if (result.status !== PROCESS_STATUS.Committed) return null;
+      if (readPreviewRoot !== undefined && root !== undefined) {
+        if (readPreviewRoot() !== root || anchorTime() !== time) return null;
+        previewTrial.current = { root,time,mintTime,key:JSON.stringify([targetIds,decision,commitOptions ?? {}]),
+          structuralKey:JSON.stringify([targetIds,structuralKey(decision,commitOptions)]),proposal,result };
+      }
+      return {proposal,result};
+    } catch {
+      return null;
     }
-    return result.state;
   }, [targetIds,prepareProposal,startProcess,readPreviewRoot,anchorTime]);
+  const previewWith = useCallback((
+    decision: ParentDecision,
+    options?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
+  ): S | null => previewTrialWith(decision,options)?.result.state ?? null,[previewTrialWith]);
 
   const confirmWith = useCallback(
     (
@@ -620,6 +646,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     confirmNone,
     confirmWith,
     previewWith,
+    previewTrialWith,
     discardPreview,
   };
 }

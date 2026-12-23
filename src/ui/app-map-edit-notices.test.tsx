@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
-import { FEATURE_KIND } from '../domain/feature';
+import { FEATURE_KIND, withColor } from '../domain/feature';
 import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
@@ -12,7 +12,8 @@ import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt, featuresAt } from './live-lookup';
 import { LONGITUDE_SHIFT_TEXT } from './map/strings';
-import { affiliationRecordPreview } from './reparent/record-preview';
+import { affiliationRecordPreview, affiliationRecordChanges } from './reparent/record-preview';
+import * as reparentPreview from './reparent/record-preview';
 import { REPARENT_STRINGS } from './reparent/strings';
 import { COMMAND_ID } from './shell/commands';
 import { MENU_ITEM_LABELS } from './shell/strings';
@@ -154,6 +155,84 @@ it.each([1000,1200])('B466: 所属変更の年%iで新設・変更・除去の�
   act(()=>fireEvent.click(undo!));
   await app.flush();
   expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
+});
+
+it('Q25: 自動配色の追加記録も所属変更の確認に含める',async()=>{
+  const a=leafTile('a',0,0,10,10,'p');
+  const b=leafTile('b',10,0,10,10,'p',[a]);
+  const c=leafTile('c',20,0,10,10,undefined,[b]);
+  const d=leafTile('d',30,0,10,10,undefined,[c]);
+  const named=(feature:typeof a.feature,name:string)=>withName(withColor(feature,{...feature.color,autoColorEnabled:true}),name);
+  const app=await mount({...buildEmptyProject(),histories:[
+    history('p',[{year:1000,features:[named(aggregate('p',['a','b']),'親')],vertices:[]}]),
+    ...[a,b,c,d].map((tile,i)=>history(['a','b','c','d'][i]!,[{year:1000,features:[named(tile.feature,['甲','乙','丙','丁'][i]!)],vertices:tile.vertices}])),
+  ]});
+  await startEditing(app,1200);
+  const before=app.store.getState().domain;
+  await app.click('tool-edit.reparent');
+  await app.tap('reparent-input-layer',25,5);
+  await app.click('reparent-confirm');
+  await app.click('reparent-parent-existing-pick-item-p');
+  await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+  const preview=app.text('reparent-preview');
+  expect(app.store.getState().domain).toBe(before);
+  await app.click('reparent-options-confirm');
+  await waitFor(()=>expect(app.has('reparent-options-dialog')).toBe(false));
+  const after=app.store.getState().domain;
+  const added=after.histories.filter(h=>h.series.entries.some(e=>e.start.year===1200)&&
+    !before.histories.find(old=>old.featureId===h.featureId)?.series.entries.some(e=>e.start.year===1200));
+  expect(added.map(h=>h.featureId).sort()).toEqual(['a','b','c','d','p']);
+  for(const name of ['甲','乙','丙','丁','親'])expect(preview).toContain(`「${name}」`);
+  expect(checkConsistency(after,CAL).inconsistencies).toEqual([]);
+});
+
+it('Q25: 実Appで入力・未保存の印・読み込みの旗を変えても古い試しを使わない',async()=>{
+  const a=leafTile('a',0,0,10,10);
+  const b=leafTile('b',10,0,10,10,undefined,[a]);
+  const app=await mount({...buildEmptyProject(),histories:[
+    history('a',[{year:1000,features:[a.feature],vertices:a.vertices}]),
+    history('b',[{year:1000,features:[b.feature],vertices:b.vertices}]),
+  ]});
+  await startEditing(app,1200);
+  const before=app.store.getState().domain;
+  const spy=vi.spyOn(reparentPreview,'affiliationRecordPresentation');
+  await app.click('tool-edit.reparent');
+  await app.tap('reparent-input-layer',5,5);
+  await app.click('reparent-confirm');
+  await app.click('reparent-parent-create');
+  await waitFor(()=>expect(spy).toHaveBeenCalledTimes(1));
+  const name=screen.getByTestId('reparent-parent-create-name');
+  const kind=screen.getByTestId('reparent-parent-create-kind');
+  for(const value of ['新','新国','新国名']){
+    act(()=>fireEvent.change(name,{target:{value}}));
+    await act(async()=>{await new Promise(resolve=>setTimeout(resolve,220));});
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(app.text('reparent-preview')).toContain(`「${value}」`);
+  }
+  act(()=>fireEvent.change(kind,{target:{value:'連邦'}}));
+  act(()=>app.store.setState({projectDirty:!app.store.getState().projectDirty}));
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,220));});
+  expect(spy).toHaveBeenCalledTimes(1);
+  expect(app.store.getState().domain).toBe(before);
+  // 実際の読み込みは行わず、旗の再現だけで以前の試しを消し、解除後に取り直す。
+  act(()=>app.store.getState().setDocumentLoadActive(true));
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,220));});
+  expect(spy).toHaveBeenCalledTimes(1);
+  act(()=>app.store.getState().setDocumentLoadActive(false));
+  await waitFor(()=>expect(spy).toHaveBeenCalledTimes(2));
+  await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+  const preview=app.text('reparent-preview');
+  await app.click('reparent-options-confirm');
+  await waitFor(()=>expect(app.has('reparent-options-dialog')).toBe(false));
+  const after=app.store.getState().domain;
+  const created=featuresAt(after,timePointYear(1200)).find(f=>f.kind===FEATURE_KIND.Aggregate);
+  expect(created?.attributes.name).toBe('新国名');
+  expect(created?.kindLabel).toBe('連邦');
+  const added=affiliationRecordChanges(before,after,CAL)?.filter(c=>c.kind==='added')??[];
+  expect(added.map(c=>c.name).sort()).toEqual(['leaf-a','leaf-b','新国名'].sort());
+  for(const change of added)expect(preview).toContain(`「${change.name}」`);
+  expect(preview).toContain('自動配色で、1200年の記録を、「leaf-b」に新しく作ります');
+  expect(checkConsistency(after,CAL).inconsistencies).toEqual([]);
 });
 
 describe('地図の経度中心を切り替えても穴を追加・削除できる', () => {

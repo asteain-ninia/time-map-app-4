@@ -112,7 +112,8 @@ import {
   ReparentToolController,
   type ReparentChoice,
 } from './reparent/index';
-import { affiliationRecordPreview } from './reparent/record-preview';
+import { affiliationRecordPresentation } from './reparent/record-preview';
+import type { ReparentPreviewTrial } from './reparent/useReparentTool';
 import './reparent/reparent.css';
 import {
   SurveyToolController,
@@ -2234,9 +2235,10 @@ export function App(): JSX.Element {
   );
 
   const reparentRecordPreviewOf = useCallback(
-    (before: DomainRoot, after: DomainRoot) => affiliationRecordPreview(before, after, calendar),
+    (before: DomainRoot, trial: ReparentPreviewTrial<DomainRoot>) => affiliationRecordPresentation(before,trial,calendar),
     [calendar],
   );
+  const reparentAnchorTime=useCallback(()=>store.getState().currentTime,[store]);
   const {
     parentAbsenceNoticeOf,
     mergeParentAbsenceNoticeOf,
@@ -3322,7 +3324,7 @@ export function App(): JSX.Element {
               describeAbsent={describeAbsentTarget}
               resolveStore={reparentBootstrap.resolveStore}
               resolveReservedIds={reparentBootstrap.resolveReservedIds}
-              anchorTime={() => store.getState().currentTime}
+              anchorTime={reparentAnchorTime}
               screenToWorld={screenToWorld}
               featureAtPoint={reparentBootstrap.featureAtPoint}
               resolveShapes={reparentBootstrap.resolveShapes}

@@ -32,6 +32,7 @@ describe('B466: 確定前後の記録の同一性と文',()=>{
     const e=one.series.entries[0]!;
     const next={...one,series:{entries:[{...e,anchor:{...e.anchor,id:asAnchorId('different')}}]}};
     expect(affiliationRecordChanges(root([one]),root([next]),calendar)?.map(c=>c.kind)).toEqual(['changed']);
+    expect(affiliationRecordPreview(root([one]),root([next]),calendar)).toEqual(['「leaf-a」の1000年の記録を直します。']);
     const precision={...one,series:{entries:[{...e,start:timePointYearMonthDay(1000,1,1)}]}};
     expect(affiliationRecordChanges(root([one]),root([precision]),calendar)?.map(c=>c.kind)).toEqual(['changed']);
   });
@@ -53,6 +54,13 @@ describe('B466: 確定前後の記録の同一性と文',()=>{
   it('別の地物で同年の記録が新しく生まれても既存の地物には増えない',()=>{
     const newB=history('b',[{year:1000,features:[b.feature],vertices:b.vertices}]);
     expect(affiliationRecordChanges(root([one]),root([one,newB]),calendar)?.map(c=>[c.kind,c.owner])).toEqual([['added',fid('b')]]);
+  });
+  it('Q25: 持ち主の並びと改名の有無によらず古い年から表示する',()=>{
+    const oldA=history('a',[{year:2000,features:[a.feature],vertices:a.vertices}]);
+    const newA=history('a',[{year:2000,features:[{...a.feature,attributes:withName(a.feature.attributes,'改名')}],vertices:a.vertices}]);
+    const addedB=history('b',[{year:1000,features:[b.feature],vertices:b.vertices},{year:1500,features:[b.feature],vertices:b.vertices}]);
+    const lines=affiliationRecordPreview(root([oldA]),root([newA,addedB]),calendar)!;
+    expect(lines.map(line=>line.slice(0,5))).toEqual(['1000年','1500年','2000年']);
   });
   it('曖昧な重複系列・同時点錨は新設か変更かを断定しない',()=>{
     expect(affiliationRecordPreview(root([one,one]),root([one]),calendar)).toBeNull();

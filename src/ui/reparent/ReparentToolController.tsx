@@ -67,12 +67,14 @@ import { formatTimePoint } from '../timeline/time-display';
 import { REPARENT_CHOICE, ReparentOptionsDialog, type ReparentChoice } from './ReparentOptionsDialog';
 
 import { REPARENT_STRINGS } from './strings';
+import type { RecordPreviewPresentation } from './preview-decision';
 import {
   REPARENT_FLOW,
   REPARENT_TARGET_SOURCE,
   useReparentTool,
   type ResolveReservedIds,
   type ReparentTargetSource,
+  type ReparentPreviewTrial,
   type StartAffiliationProcess,
 } from './useReparentTool';
 
@@ -220,7 +222,7 @@ export interface ReparentToolControllerProps<S> {
       ) => readonly string[])
     | undefined;
   /** B466: 確定の試しを通った前後の根の記録を比較する口。 */
-  readonly recordPreview?: ((before: S, after: S) => readonly string[] | null) | undefined;
+  readonly recordPreview?: ((before: S, trial: ReparentPreviewTrial<S>) => RecordPreviewPresentation | null) | undefined;
   /** 形だけ無い期間を越える所の知らせ（B389。ホストが根から作って渡す）。 */
   readonly absenceCrossingNotice?:
     | ((
@@ -282,6 +284,8 @@ export function ReparentToolController<S>(
   const activeTool = useStore(store, (s) => s.activeTool);
   // 掴んだ対象・行き先の名前・地図の強調・洗い直しを、年と記録が動くたびに取り直す。
   const liveRevision = useLiveRevision(store);
+  const documentLoadActive = useStore(store,s=>s.documentLoadActive);
+  const previewRevision=useMemo(()=>({liveRevision,documentLoadActive}),[liveRevision,documentLoadActive]);
 
   // W3-AB — CANCEL = leave the tool (Escape / キャンセル). Reparent was one of the two tools
   // W3-B's「cancel → 同一ボタン再アーム」対称化 never reached: its cancel only reset the
@@ -481,19 +485,27 @@ export function ReparentToolController<S>(
 
   const discardPreview = reparent.discardPreview;
   useEffect(() => {
-    if (optionsChoice === null) discardPreview();
-  }, [optionsChoice, discardPreview]);
+    if (optionsChoice === null || documentLoadActive) discardPreview();
+  }, [optionsChoice, documentLoadActive, discardPreview]);
   const recordPreview = props.recordPreview;
-  const trialForPreview = reparent.previewWith;
+  const trialForPreview = reparent.previewTrialWith;
   const previewRecordChanges = useCallback((
     decision: ParentDecision,
     options: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
-  ): readonly string[] | null => {
-    if (recordPreview === undefined || store.getState().documentLoadActive) return null;
-    const before = store.getState().domain;
-    const trial = trialForPreview(decision, options);
-    return trial === null ? null : recordPreview(before, trial);
-  }, [recordPreview, store, trialForPreview]);
+  ): RecordPreviewPresentation | null => {
+    if (recordPreview === undefined || store.getState().documentLoadActive) {
+      discardPreview();
+      return null;
+    }
+    const before=store.getState().domain;
+    const trial=trialForPreview(decision,options);
+    try {
+      return trial===null ? null : recordPreview(before,trial);
+    } catch {
+      discardPreview();
+      return null;
+    }
+  }, [recordPreview, store, trialForPreview, discardPreview]);
 
   const confirmFromDialog = useCallback(
     (decision: ParentDecision, options: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence }): void => {
@@ -828,7 +840,7 @@ export function ReparentToolController<S>(
           {...(onModalChange ? { onModalChange } : {})}
           {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}
           {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
-          {...(recordPreview ? { recordPreview: previewRecordChanges, recordPreviewRevision: liveRevision } : {})}
+          {...(recordPreview ? { recordPreview: previewRecordChanges, recordPreviewRevision: previewRevision } : {})}
           {...(props.absenceCrossingNotice ? { absenceCrossingNotice: props.absenceCrossingNotice } : {})}
           {...(props.cycleNotice ? { cycleNotice: props.cycleNotice } : {})}
           {...(props.reusedDirectDomainName ? { reusedDirectDomainName: props.reusedDirectDomainName } : {})}

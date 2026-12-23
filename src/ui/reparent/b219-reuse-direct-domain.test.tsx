@@ -39,7 +39,7 @@ import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
 import { ReparentOptionsDialog, REPARENT_CHOICE } from './ReparentOptionsDialog';
 import { useReparentTool } from './useReparentTool';
-import { affiliationRecordPreview } from './record-preview';
+import { affiliationRecordPreview, affiliationRecordPresentation } from './record-preview';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -195,7 +195,7 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
   });
 
-  it('確定の年は X が P を覆い尽くして分け残しが無く、3500 年にできるときも、付けた名前が 3500 年の D に届く（審査 2）', async () => {
+  it.each([{input:'新王領',expected:'新王領'},{input:'',expected:'王領'},{input:'P 直轄領',expected:'P 直轄領'}])('確定の年は X が P を覆い尽くして分け残しが無く、3500 年にできるときも、入力=$input が実際の D の差分と一致する（審査 2）', async ({input,expected}) => {
     // X は 3000〜3500 年に P を覆い尽くし、3500 年から P の北半分の中へ縮む。
     const cover = rect('X', 'X', [-5, -5, 45, 45]);
     const small = rect('X', 'X', [20, 25, 30, 35]);
@@ -274,8 +274,8 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
         committing={false}
         reusedDirectDomainName={nameOf}
         recordPreview={(decision,options)=>{
-          const trial = result.current.previewWith(decision,options);
-          return trial===null ? null : affiliationRecordPreview(opened,trial,calendar);
+          const trial = result.current.previewTrialWith(decision,options);
+          return trial===null ? null : affiliationRecordPresentation(opened,trial,calendar);
         }}
         onConfirm={(decision, options) => { result.current.confirmWith(decision, options); }}
         onCancel={() => {}}
@@ -284,7 +284,7 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     const field = screen.getByTestId('reparent-direct-domain-name');
     expect(field).toHaveAttribute('placeholder', '王領');
     expect(screen.getByTestId('reparent-direct-domain')).toHaveTextContent('分け残しができる場合');
-    fireEvent.change(field, { target: { value: '新王領' } });
+    fireEvent.change(field, { target: { value: input } });
     expect(screen.getByTestId('reparent-preview')).toHaveTextContent('分け残しができる場合');
     await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
     const preview=screen.getByTestId('reparent-preview').textContent ?? '';
@@ -294,10 +294,10 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     const after = committed.state;
     expect(affiliationRecordPreview(opened,after,calendar)).not.toBeNull();
     for(const line of affiliationRecordPreview(opened,after,calendar) ?? []) expect(preview).toContain(line);
-    expect(preview).toContain('新王領');
+    expect(preview).toContain(expected);
     expect(directDomainIds(after)).toEqual([D]);
     expect(nameAt(after, D, 3200)).toBeUndefined();
-    expect(nameAt(after, D, 3600)).toBe('新王領');
+    expect(nameAt(after, D, 3600)).toBe(expected);
     expect(nameAt(after, D, 2000)).toBe('王領');
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
     const serialized = serialize(after);
@@ -307,6 +307,6 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     const reopened = manifestToProject(parsed.manifest);
     expect(serialize(reopened)).toEqual(serialized);
     expect(nameAt(reopened, D, 3200)).toBeUndefined();
-    expect(nameAt(reopened, D, 3600)).toBe('新王領');
+    expect(nameAt(reopened, D, 3600)).toBe(expected);
   });
 });
