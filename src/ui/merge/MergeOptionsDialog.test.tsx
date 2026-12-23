@@ -18,7 +18,7 @@
 
 /// <reference types="@testing-library/jest-dom" />
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -34,7 +34,7 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../../domain/consistency/index';
-import { MERGE_LATER_ANCHORS, type MergeProposal } from '../../domain/merge/index';
+import type { MergeProposal } from '../../domain/merge/index';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';
@@ -565,24 +565,24 @@ describe('MergeOptionsDialog — 置き場が集約地物と直轄領に変わ�
     expect(screen.getByTestId('merge-direct-domain-name')).toHaveProperty('value', '');
     expect(screen.getByTestId('merge-direct-domain-notice').textContent).toBe(REPARENT_STRINGS.previewDirectDomainReuse('leaf-c', '王領'));
     fireEvent.click(screen.getByTestId('merge-options-confirm'));
-    expect(onConfirm).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), MERGE_LATER_ANCHORS.EndAtMerge, {});
+    expect(onConfirm).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), {});
   });
 
   it('入れた名前は予告の文に出て、確定へ渡る（前後の空白を落とす。空なら渡さない）', () => {
     const onConfirm = renderWith();
     fireEvent.click(screen.getByTestId('merge-parent-existing'));
     fireEvent.click(screen.getByTestId('merge-options-confirm'));
-    expect(onConfirm).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), MERGE_LATER_ANCHORS.EndAtMerge, {});
+    expect(onConfirm).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), {});
     fireEvent.change(screen.getByTestId('merge-direct-domain-name'), { target: { value: '  新王領 ' } });
     expect(screen.getByTestId('merge-direct-domain-notice').textContent).toBe(REPARENT_STRINGS.previewDirectDomain('leaf-a', '新王領'));
     fireEvent.click(screen.getByTestId('merge-options-confirm'));
-    expect(onConfirm).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), MERGE_LATER_ANCHORS.EndAtMerge, {
+    expect(onConfirm).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), {
       directDomainNameOverride: '新王領',
     });
     // 欄が出ていない置き場に替えると、前に入れた名前を渡さない。
     fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'leaf-b' } });
     fireEvent.click(screen.getByTestId('merge-options-confirm'));
-    expect(onConfirm).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), MERGE_LATER_ANCHORS.EndAtMerge, {});
+    expect(onConfirm).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), {});
   });
 
   it('ほかの年の直轄領を使い回すときは、所属変更の板と同じく、その名前を既定にし、名前を変えると改名の文になる', () => {
@@ -620,13 +620,13 @@ describe('MergeOptionsDialog — 自動で消える上位領域の予告', () =>
       />,
     );
     // 既定は最上位（結果の地物を得る地物は無い）。
-    expect(notice).toHaveBeenLastCalledWith(undefined, MERGE_LATER_ANCHORS.EndAtMerge);
+    expect(notice).toHaveBeenLastCalledWith(undefined);
     expect(screen.getAllByTestId('merge-emptied-notice').map((p) => p.textContent)).toEqual([
       '「X」は下位領域を全て失うので、この年から自動で消えます。',
       '自動で消える「X」は、3400年から再び現れます。',
     ]);
     fireEvent.click(screen.getByTestId('merge-parent-existing'));
-    expect(notice).toHaveBeenLastCalledWith(asFeatureId('leaf-a'), MERGE_LATER_ANCHORS.EndAtMerge);
+    expect(notice).toHaveBeenLastCalledWith(asFeatureId('leaf-a'));
     fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'leaf-b' } });
     expect(screen.queryAllByTestId('merge-emptied-notice')).toEqual([]);
     fireEvent.click(screen.getByTestId('merge-parent-create'));
@@ -644,17 +644,14 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
   ] as const;
   const buildNew = (): PropertyDecision => ({ kind: 'new', properties: { attributes: createBasicAttributes('x', 0, 100), color } });
 
-  it('後の年の錨の一覧の行と 2 つの扱いを出し、既定は結合した年で終わらせる。選び直すと確定と予告にその扱いを渡す', () => {
-    const onConfirm = vi.fn();
-    const notice = vi.fn((): readonly string[] => []);
+  it('後の年の錨の一覧の行と、消える地物が結合した年で終わることを言う 1 文を出す。扱いは選ばせない', () => {
     render(
       <MergeOptionsDialog
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
         buildNewProperties={buildNew}
-        emptiedNotice={notice}
         laterAnchorLines={['「国 N」には、3500年からの錨があります。']}
-        onConfirm={onConfirm}
+        onConfirm={vi.fn()}
         onCancel={vi.fn()}
       />,
     );
@@ -662,21 +659,10 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
     expect(screen.getAllByTestId('merge-later-anchors-line').map((p) => p.textContent)).toEqual([
       '「国 N」には、3500年からの錨があります。',
     ]);
-    const endAtMerge = screen.getByTestId('merge-later-anchors-end-at-merge');
-    const reappear = screen.getByTestId('merge-later-anchors-reappear');
-    expect(endAtMerge.parentElement?.textContent).toBe(
-      '結合した年で終わらせる（下位領域の後の年の錨は、上位領域を結果地物に変えます）',
+    expect(screen.getByTestId('merge-later-anchors-ending').textContent).toBe(
+      '結合で消える地物は、結合した年で終わります（下位領域の後の年の錨は、上位領域を結果地物に変えます）。',
     );
-    expect(reappear.parentElement?.textContent).toBe(
-      '後の年の錨の年から、同じ地物として再び現れる（それまでは時間的飛び地になり、下位領域もその年から元の上位領域の下に戻ります）',
-    );
-    expect(endAtMerge).toBeChecked();
-    expect(notice).toHaveBeenLastCalledWith(undefined, MERGE_LATER_ANCHORS.EndAtMerge);
-    fireEvent.click(reappear);
-    expect(reappear).toBeChecked();
-    expect(notice).toHaveBeenLastCalledWith(undefined, MERGE_LATER_ANCHORS.Reappear);
-    fireEvent.click(screen.getByTestId('merge-options-confirm'));
-    expect(onConfirm).toHaveBeenCalledWith(expect.anything(), expect.anything(), MERGE_LATER_ANCHORS.Reappear, {});
+    expect(within(screen.getByTestId('merge-options-later-anchors')).queryAllByRole('radio')).toEqual([]);
   });
 
   it('後の年の錨が無ければ、欄ごと出さない', () => {
@@ -694,26 +680,17 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
   });
 });
 
-describe('MergeToolController — 結合で消える地物の後の年の錨の扱いを、提案まで運ぶ（B218）', () => {
-  it('ホストが返す一覧を出し、既定なら「結合した年で終わらせる」、選び直せば「再び現れる」を提案に載せる', () => {
+describe('MergeToolController — 結合で消える地物の後の年の錨の一覧（B218）', () => {
+  it('選んだ対象をホストへ渡し、返る一覧を出す', () => {
     const notice = vi.fn((targetIds: readonly FeatureId[]) =>
       targetIds.length === 2 ? ['「leaf-a」には、1500年からの錨があります。'] : [],
     );
-    const first = mountMerge(notice);
-    openDialog(first.store);
+    const { store, unmount } = mountMerge(notice);
+    openDialog(store);
     expect(notice).toHaveBeenLastCalledWith([asFeatureId('leaf-a'), asFeatureId('leaf-b')]);
     expect(screen.getAllByTestId('merge-later-anchors-line').map((p) => p.textContent)).toEqual([
       '「leaf-a」には、1500年からの錨があります。',
     ]);
-    fireEvent.click(screen.getByTestId('merge-options-confirm'));
-    expect(first.lastProposal()?.snapshot.laterAnchors).toBe(MERGE_LATER_ANCHORS.EndAtMerge);
-    first.unmount();
-
-    const second = mountMerge(notice);
-    openDialog(second.store);
-    fireEvent.click(screen.getByTestId('merge-later-anchors-reappear'));
-    fireEvent.click(screen.getByTestId('merge-options-confirm'));
-    expect(second.lastProposal()?.snapshot.laterAnchors).toBe(MERGE_LATER_ANCHORS.Reappear);
-    second.unmount();
+    unmount();
   });
 });

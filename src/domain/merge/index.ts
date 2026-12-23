@@ -25,8 +25,6 @@ export {
   type PropertyDecision,
   propertyInherit,
   propertyNew,
-  MERGE_LATER_ANCHORS,
-  type MergeLaterAnchors,
 } from './decision';
 
 export {

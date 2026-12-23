@@ -61,12 +61,7 @@ import { PARENT_DECISION, type ParentDecision } from '../affiliation/decision';
 import { affiliationRejectMessage } from '../affiliation/messages';
 import { aggregatesEmptiedByMove } from '../affiliation/emptied-parents';
 import { mergeParentVerdict } from './candidates';
-import {
-  MERGE_LATER_ANCHORS,
-  PROPERTY_DECISION,
-  type MergeLaterAnchors,
-  type PropertyDecision,
-} from './decision';
+import { PROPERTY_DECISION, type PropertyDecision } from './decision';
 import {
   MERGE_REJECT,
   validateMergePreconditions,
@@ -146,8 +141,6 @@ export interface MergeProposal {
   readonly survivedTouchedIds: readonly FeatureId[];
   /** 旧→新頂点対応写像 (FR-95) — 結合の確定が隣の引用の付け替えに使う。末端のみ結合で非空。 */
   readonly vertexRemap: VertexRemap;
-  /** 結合で消える地物（`deletedIds`）の後の年の錨の扱い（B218。`decision.ts` の {@link MERGE_LATER_ANCHORS}）。 */
-  readonly laterAnchors: MergeLaterAnchors;
   /**
    * 結果地物の置き場（形を持つ末端）を集約地物 ＋ 直轄領に作り替えるときの、直轄領の名前（ダイアログの欄で付けた名前。
    * B249。所有者の答え 2026-12-10。所属変更の `AffiliationProposal.directDomainNameOverride` と同じ）。無ければ既定の名前。
@@ -381,8 +374,6 @@ export interface BuildMergeProposalInput {
    * 使い回す（後の錨が無い場面・テスト用）。
    */
   readonly reusable?: VertexReuseCheck;
-  /** 結合で消える地物の後の年の錨の扱い（B218）。省略時は「結合した年で終わらせる」。 */
-  readonly laterAnchors?: MergeLaterAnchors;
   /** 置き場の直轄領の名前（{@link MergeProposal.directDomainNameOverride}）。空文字は「指定なし」。 */
   readonly directDomainNameOverride?: string;
 }
@@ -489,7 +480,6 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
     status: MERGE_STATUS.Proposal,
     proposal: {
       ...assembled.proposal,
-      ...(input.laterAnchors === undefined ? {} : { laterAnchors: input.laterAnchors }),
       ...(nameOverride === '' ? {} : { directDomainNameOverride: nameOverride }),
     },
   };
@@ -610,7 +600,6 @@ function assembleLeafOnly(
     emptiedIds: [...emptied],
     survivedTouchedIds,
     vertexRemap,
-    laterAnchors: MERGE_LATER_ANCHORS.EndAtMerge,
   };
   return { status: MERGE_STATUS.Proposal, proposal };
 }
@@ -682,7 +671,6 @@ function assembleAggregateResult(
     emptiedIds: [...emptied],
     survivedTouchedIds: [...new Set<FeatureId>([...continuingChildren, ...synced.changedIds])],
     vertexRemap: new Map(),
-    laterAnchors: MERGE_LATER_ANCHORS.EndAtMerge,
   };
   return { status: MERGE_STATUS.Proposal, proposal };
 }

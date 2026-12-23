@@ -28,7 +28,7 @@ import {
   toEditProposal,
 } from '../knife/proposal';
 import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
-import { MERGE_LATER_ANCHORS, parentNone, propertyNew, type MergeLaterAnchors } from '../merge/decision';
+import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
@@ -131,7 +131,7 @@ function splitAt(root: DomainProject, targetId: string, year: number, line: read
  * （`createMergeVertexReuseCheck`）、体が目盛りの外にある角・同じ点に別の id が重なる角は今も作り直すので、付け替えの
  * 引き継ぎはここで固定する。
  */
-function mergeAt(root: DomainProject, targetIds: readonly string[], year: number, laterAnchors?: MergeLaterAnchors) {
+function mergeAt(root: DomainProject, targetIds: readonly string[], year: number) {
   const world = at(root, year);
   const built = buildMergeProposal({
     features: world.features,
@@ -141,7 +141,6 @@ function mergeAt(root: DomainProject, targetIds: readonly string[], year: number
     propertyDecision: propertyNew({ attributes: createBasicAttributes('結んだ国', 0, 3000), color: COLOR }),
     ids: makeIdPorts(),
     reusable: createVertexReuseCheck(root.histories, timePointYear(year), CAL),
-    ...(laterAnchors === undefined ? {} : { laterAnchors }),
   });
   if (built.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(built).slice(0, 200));
   return {
@@ -248,11 +247,15 @@ describe('結ぶ — 形の変わらない隣には錨を増やさない（B136�
 // （頂点表の合成は後勝ちで形が化け、読み込みの検査が座標のばらつきを言う）。そのような頂点だけは
 // 新しい id にし、隣は対応表で付け替える。
 
-/** `[開始の年, 地物, 頂点]` を古い順に並べた履歴（終わりは次の錨の開始。`end` を渡せば最後の錨の終わり）。 */
+/**
+ * `[開始の年, 地物, 頂点]` を古い順に並べた履歴（終わりは次の錨の開始。`end` を渡せば最後の錨の終わり、`firstEnd` を
+ * 渡せば最初の錨の終わり＝次の錨まで時間的飛び地）。
+ */
 function historyOver(
   id: string,
   anchors: readonly (readonly [number, readonly Feature[], readonly Vertex[]])[],
   end: number | null = null,
+  firstEnd: number | null = null,
 ): FeatureHistory {
   return {
     featureId: asFeatureId(id),
@@ -264,11 +267,13 @@ function historyOver(
             createAnchorSnapshot(features, createVertexStore(vertices)),
           ),
           timePointYear(year),
-          i + 1 < anchors.length
-            ? timePointYear(anchors[i + 1]![0])
-            : end === null
-              ? null
-              : timePointYear(end),
+          i === 0 && firstEnd !== null
+            ? timePointYear(firstEnd)
+            : i + 1 < anchors.length
+              ? timePointYear(anchors[i + 1]![0])
+              : end === null
+                ? null
+                : timePointYear(end),
         ),
       ),
       CAL,
@@ -402,19 +407,19 @@ describe('結ぶ — 後の錨で動く頂点は結んだ国に使い回さな�
     expect(resultIds).not.toContain('a3');
     expect(resultIds).toContain('b1');
     expect(resultIds).toContain('b2');
-    // 既定の「結合した年で終わらせる」（B218）なので、A の 1000 年の錨は無くなる。
+    // 消える地物は結合した年で終わる（B218）ので、A の 1000 年の錨は無くなる。
     expect(() => coordsAt(after, 'A', 1000)).toThrow('A は 1000 年に居ない');
   });
 
-  it('後の年の錨の年から再び現れるなら、A は 1000 年に動いた形で戻り、結んだ国と食い違わない', () => {
+  it('時間的飛び地の後に戻るなら、A は 1000 年に動いた形で戻り、結んだ国と食い違わない', () => {
     const root = project([
       historyOver('A', [
         [0, [A], A_V],
         [1000, [A], A_MOVED_V],
-      ]),
+      ], null, 800),
       history('B', [BH], BH_V),
     ]);
-    const { after } = mergeAt(root, ['A', 'B'], 500, MERGE_LATER_ANCHORS.Reappear);
+    const { after } = mergeAt(root, ['A', 'B'], 500);
     expect(divergences(after, 500)).toEqual([]);
     expect(divergences(after, 1000)).toEqual([]);
     expect(coordsAt(after, 'A', 1000)).toEqual([
@@ -605,22 +610,22 @@ describe('結ぶ — 戻ってくる結合の主体も、隣と同じ付け替�
   const renamed = (id: string, shape: LeafFeature['shape']): LeafFeature =>
     createLeafFeature(asFeatureId(id), createBasicAttributes(`${id}国（改名）`, 0, 3000), COLOR, shape);
 
-  it('「再び現れる」を選ぶと、戻った主体と隣は同じ頂点を同じ id で引く', () => {
-    // A は 900 年に名前だけ変える錨を持ち、B は 800 年で終わる。C は A と上の辺を共有し 700 年に改名する。
-    // 500 年に A・B を結び、A は 900 年の錨から再び現れる。付け替えは隣 C の後ろの錨だけでなく、
+  it('結果地物が続いている間に時間的飛び地から戻る主体は、隣と同じ頂点を同じ id で引く', () => {
+    // A は 800 年に一度終わり、900 年に名前を変えて戻る。B は終わらない。C は A と上の辺を共有し 700 年に改名する。
+    // 500 年に A・B を結ぶ（結果地物は終わらない）。付け替えは隣 C の後ろの錨だけでなく、
     // 戻ってくる A の錨にも掛からないと、900 年から A（旧 id）と C（新 id）の共有が切れる。
     const root = project([
       historyOver('A', [
         [0, [A], A_V],
         [900, [renamed('A', A.shape)], A_V],
-      ]),
-      historyOver('B', [[0, [BH], BH_V]], 800),
+      ], null, 800),
+      historyOver('B', [[0, [BH], BH_V]]),
       historyOver('C', [
         [0, [C], C_V],
         [700, [renamed('C', C.shape)], C_V],
       ]),
     ]);
-    const { proposal, after } = mergeAt(root, ['A', 'B'], 500, MERGE_LATER_ANCHORS.Reappear);
+    const { proposal, after } = mergeAt(root, ['A', 'B'], 500);
     // 900 年の A の上の辺（a3・s2 の位置）は、C の下の辺と同じ id を引く。旧 id は残らない。
     expect(ringIdsAt(after, 'A', 900)[3]).toBe(ringIdsAt(after, 'C', 900)[0]);
     expect(ringIdsAt(after, 'A', 900)[2]).toBe(ringIdsAt(after, 'C', 900)[1]);
@@ -691,21 +696,21 @@ describe('結ぶ — 戻ってくる結合の主体も、隣と同じ付け替�
   });
 
   it('戻る錨で動いている頂点は付け替えず、座標の同じ頂点だけ付け替える', () => {
-    // A が 900 年に再び現れる錨で s2 だけ (12,12) へ動かしている。動いた s2 は旧 id のまま
+    // A が 900 年に時間的飛び地から戻る錨で s2 だけ (12,12) へ動かしている。動いた s2 は旧 id のまま
     // （付け替えると同じ id の体が年ごとに食い違う）、動いていない a3 は隣 C と同じ新しい id になる。
     const aMoved = [v('a0', 0, 0), v('s1', 10, 0), v('s2', 12, 12), v('a3', 0, 10)];
     const root = project([
       historyOver('A', [
         [0, [A], A_V],
         [900, [renamed('A', A.shape)], aMoved],
-      ]),
-      historyOver('B', [[0, [BH], BH_V]], 800),
+      ], null, 800),
+      historyOver('B', [[0, [BH], BH_V]]),
       historyOver('C', [
         [0, [C], C_V],
         [700, [renamed('C', C.shape)], C_V],
       ]),
     ]);
-    const { after } = mergeAt(root, ['A', 'B'], 500, MERGE_LATER_ANCHORS.Reappear);
+    const { after } = mergeAt(root, ['A', 'B'], 500);
     expect(ringIdsAt(after, 'A', 900)[2]).toBe('s2');
     expect(ringIdsAt(after, 'A', 900)[3]).toBe(ringIdsAt(after, 'C', 900)[0]);
     expect(coordsAt(after, 'A', 900)[2]).toEqual([12, 12]);

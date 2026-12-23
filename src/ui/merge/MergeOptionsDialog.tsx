@@ -5,8 +5,9 @@
 //   (1) the result's 上位領域 (parent): 親なし (最上位) / 既存の上位領域から選ぶ /
 //       新規上位領域を作成する — populated by `allowedMergeParentCandidates` (FR-52 親候補);
 //   (2) the プロパティ inheritance source: 結合対象のいずれかを引き継ぐ (per
-//       `propertyInheritCandidates`) / 新規入力 (`propertyNew`);
-//   (3) 結合で消える地物に後の年の錨があるとき、その一覧と扱い（B218。`merge-later-anchors-notice.ts`）。
+//       `propertyInheritCandidates`) / 新規入力 (`propertyNew`).
+// 結合で消える地物に後の年の錨があるときは、その一覧と、結合した年で終わることを言う 1 文を出す（B218。
+// `merge-later-anchors-notice.ts`）。
 // 結果地物の上位領域に形を持つ末端地物を選ぶと、確定はそれを集約地物 ＋ 直轄領に作り替える（B249）ので、所属変更の
 // 板と同じ文でそう予告し、所属変更の板と同じ「分け残し（直轄領）の名前」の欄を出す（`directDomainPreview`。ホストが
 // 渡す。欄と文は `ui/reparent/DirectDomainNameField.tsx` の 1 か所。所有者の答え 2026-12-10）。
@@ -28,7 +29,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useKeepFocusInModal, useModalKeydown } from '../a11y/index';
 import {
   CREATE_TERMINAL,
-  MERGE_LATER_ANCHORS,
   PARENT_DECISION,
   PROPERTY_DECISION,
   mergeGainingParentId,
@@ -37,7 +37,6 @@ import {
   parentNone,
   propertyInherit,
   type MergeCandidate,
-  type MergeLaterAnchors,
   type MergeParentCandidate,
   type ParentDecision,
   type PropertyDecision,
@@ -89,7 +88,6 @@ export interface MergeOptionsDialogProps {
   readonly onConfirm: (
     parentDecision: ParentDecision,
     propertyDecision: PropertyDecision,
-    laterAnchors: MergeLaterAnchors,
     options: { readonly directDomainNameOverride?: string },
   ) => void;
   /**
@@ -102,10 +100,7 @@ export interface MergeOptionsDialogProps {
    * 同じ 2 文）。引数は結果の地物を下位領域に得る既にある地物（`mergeGainingParentId`）。年の計算は確定と同じ
    * （ホストが渡す）。
    */
-  readonly emptiedNotice?: (
-    gainingParentId: FeatureId | undefined,
-    laterAnchors: MergeLaterAnchors,
-  ) => readonly string[];
+  readonly emptiedNotice?: (gainingParentId: FeatureId | undefined) => readonly string[];
   /**
    * 結果地物を下位領域に得る既にある地物（`mergeGainingParentId`）が形を持つ末端地物なら、確定がそれを集約地物と
    * 直轄領に作り替える見込み（B249。所属変更の板と同じ `previewDirectDomain`）。作り替えないなら null。ホストが渡す。
@@ -177,11 +172,6 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const [inheritSourceId, setInheritSourceId] = useState<FeatureId | null>(initial.inheritSourceId);
   const [newPropertyName, setNewPropertyName] = useState<string>(initial.newPropertyName);
 
-  // 結合で消える地物の後の年の錨の扱い（B218）。既定は「結合した年で終わらせる」（進め役の決定。所有者の裁定では
-  // ない）。一覧が出ないとき（後の年の錨が無い）は、どちらでも結果は同じ。
-  const [laterAnchors, setLaterAnchors] = useState<MergeLaterAnchors>(
-    carried?.laterAnchors ?? MERGE_LATER_ANCHORS.EndAtMerge,
-  );
   const laterAnchorLines = props.laterAnchorLines ?? [];
 
   // Esc cancels and Tab / Shift+Tab cycle inside the dialog (背面へ抜けない) — the
@@ -236,8 +226,8 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const gainingParentId = mergeGainingParentId(parentDecision);
   const emptiedNotice = props.emptiedNotice;
   const emptiedLines = useMemo<readonly string[]>(
-    () => emptiedNotice?.(gainingParentId, laterAnchors) ?? [],
-    [emptiedNotice, gainingParentId, laterAnchors],
+    () => emptiedNotice?.(gainingParentId) ?? [],
+    [emptiedNotice, gainingParentId],
   );
 
   /** 選んだ置き場がその年に存在しない集約地物なら、その候補（確定すると、合体した年から存在する）。 */
@@ -262,8 +252,8 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const confirm = useCallback(() => {
     if (!canConfirm || propertyDecision === null) return;
     // 欄が出ていないとき（置き場が末端地物でない）は値が空なので、前に入れた名前を渡さない。
-    onConfirm(parentDecision, propertyDecision, laterAnchors, directDomainNameOverrideOf(directDomainName));
-  }, [canConfirm, parentDecision, propertyDecision, laterAnchors, onConfirm, directDomainName]);
+    onConfirm(parentDecision, propertyDecision, directDomainNameOverrideOf(directDomainName));
+  }, [canConfirm, parentDecision, propertyDecision, onConfirm, directDomainName]);
 
   return (
     <div className="merge-options-root" data-testid="merge-options-modal-root">
@@ -468,26 +458,9 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
                 {line}
               </p>
             ))}
-            <label className="merge-options-dialog__choice">
-              <input
-                type="radio"
-                name="merge-later-anchors"
-                data-testid="merge-later-anchors-end-at-merge"
-                checked={laterAnchors === MERGE_LATER_ANCHORS.EndAtMerge}
-                onChange={() => setLaterAnchors(MERGE_LATER_ANCHORS.EndAtMerge)}
-              />
-              {MERGE_OPTIONS_STRINGS.laterAnchorsEndAtMerge}
-            </label>
-            <label className="merge-options-dialog__choice">
-              <input
-                type="radio"
-                name="merge-later-anchors"
-                data-testid="merge-later-anchors-reappear"
-                checked={laterAnchors === MERGE_LATER_ANCHORS.Reappear}
-                onChange={() => setLaterAnchors(MERGE_LATER_ANCHORS.Reappear)}
-              />
-              {MERGE_OPTIONS_STRINGS.laterAnchorsReappear}
-            </label>
+            <p className="merge-options-dialog__hint" data-testid="merge-later-anchors-ending">
+              {MERGE_OPTIONS_STRINGS.laterAnchorsEnding}
+            </p>
           </fieldset>
         )}
 

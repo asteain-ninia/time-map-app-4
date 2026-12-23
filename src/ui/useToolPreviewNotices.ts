@@ -16,7 +16,6 @@ import {
 } from '../domain/affiliation/index';
 import type { CarryAcrossAbsence, CarryDestination } from '../domain/affiliation/parent-carry';
 import { mergeParentAbsenceNotice, parentAbsenceNotice } from './shell/parent-absence-notice';
-import type { MergeLaterAnchors } from '../domain/merge/decision';
 import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
 import { mergeLaterAnchorLines } from './merge/merge-later-anchors-notice';
@@ -38,7 +37,6 @@ export interface ToolPreviewNotices {
   readonly mergeEmptiedNoticeOf: (
     targetIds: readonly FeatureId[],
     gainingParentId: FeatureId | undefined,
-    laterAnchors: MergeLaterAnchors,
   ) => readonly string[];
   readonly mergeLaterAnchorsNoticeOf: (targetIds: readonly FeatureId[]) => readonly string[];
   readonly reparentCarryNoticeOf: (
@@ -158,11 +156,7 @@ export function useToolPreviewNotices(
   );
 
   const mergeEmptiedNoticeOf = useCallback(
-    (
-      targetIds: readonly FeatureId[],
-      gainingParentId: FeatureId | undefined,
-      laterAnchors: MergeLaterAnchors,
-    ): readonly string[] => {
+    (targetIds: readonly FeatureId[], gainingParentId: FeatureId | undefined): readonly string[] => {
       const s = store.getState();
       return mergeEmptiedNotice(
         s.domain.histories,
@@ -173,7 +167,6 @@ export function useToolPreviewNotices(
         ),
         targetIds,
         gainingParentId,
-        laterAnchors,
         s.currentTime,
         calendar,
       );

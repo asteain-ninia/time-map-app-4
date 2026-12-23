@@ -41,7 +41,6 @@ import {
   validateMergePreconditions,
   type MergeCandidate,
   type MergeParentCandidate,
-  type MergeLaterAnchors,
   type ParentDecision,
   type PropertyDecision,
   type MergeProposal,
@@ -143,7 +142,6 @@ export type MergeFlow = (typeof MERGE_FLOW)[keyof typeof MERGE_FLOW];
 export interface MergeCarriedChoice {
   readonly parentDecision: ParentDecision;
   readonly propertyDecision: PropertyDecision;
-  readonly laterAnchors?: MergeLaterAnchors | undefined;
   readonly directDomainNameOverride?: string | undefined;
 }
 
@@ -209,7 +207,6 @@ export interface UseMergeToolActions {
   readonly confirmWith: (
     parentDecision: ParentDecision,
     propertyDecision: PropertyDecision,
-    laterAnchors?: MergeLaterAnchors,
     options?: { readonly directDomainNameOverride?: string },
   ) => void;
   /**
@@ -383,7 +380,6 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
     (
       parentDecision: ParentDecision,
       propertyDecision: PropertyDecision,
-      laterAnchors?: MergeLaterAnchors,
       options?: { readonly directDomainNameOverride?: string },
     ): void => {
       // 読み込みの間は局面を変えない（確定の手続きで断ると断りの画面へ移り、選んだ対象を捨てることになる）。
@@ -410,7 +406,6 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
         propertyDecision,
         ids,
         ...(reusableVertex === undefined ? {} : { reusable: reusableVertex() }),
-        ...(laterAnchors === undefined ? {} : { laterAnchors }),
         ...(options?.directDomainNameOverride === undefined
           ? {}
           : { directDomainNameOverride: options.directDomainNameOverride }),
@@ -436,7 +431,6 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
             setCarriedChoice({
               parentDecision,
               propertyDecision,
-              laterAnchors,
               directDomainNameOverride: options?.directDomainNameOverride,
             });
           });

@@ -75,16 +75,13 @@ export const MERGE_OPTIONS_STRINGS = {
   propertyNewNameLabel: '新規地物の名称',
 
   /**
-   * 結合で消える地物の後の年の錨の欄（B218。所有者の答え 2026-11-23）。消える地物自身に後の年の錨があるときだけ
+   * 結合で消える地物の後の年の錨の欄（B218）。消える地物自身に後の年の錨があるときだけ
    * 出す。見出しと、地物ごとの 1 行（年は古い順に {@link MERGE_OPTIONS_TEXT.yearSeparator} でつなぐ）。
    */
   laterAnchorsHeading: '結合で消える地物の後の年の錨',
   laterAnchorsLine: (name: string, years: string): string => `「${name}」には、${years}からの錨があります。`,
-  /** 扱いの選択 (ア)（既定。進め役の決定）。 */
-  laterAnchorsEndAtMerge: '結合した年で終わらせる（下位領域の後の年の錨は、上位領域を結果地物に変えます）',
-  /** 扱いの選択 (イ)（所有者の答え 2026-12-10「同じ地物として戻す」）。 */
-  laterAnchorsReappear:
-    '後の年の錨の年から、同じ地物として再び現れる（それまでは時間的飛び地になり、下位領域もその年から元の上位領域の下に戻ります）',
+  /** 一覧の下の 1 文。一覧の錨が消える地物と一緒に無くなることを、確定の前に言う。 */
+  laterAnchorsEnding: '結合で消える地物は、結合した年で終わります（下位領域の後の年の錨は、上位領域を結果地物に変えます）。',
 
   /** Confirm (apply the chosen decisions + run the merge) button label. */
   confirm: '結合を実行',

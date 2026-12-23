@@ -1,12 +1,11 @@
-// UI layer (merge): **結合のダイアログが出す、結合で消える地物の後の年の錨の一覧**（B218。所有者の答え 2026-11-23
-// 「結合のダイアログで、消える地物自身の後の年の錨を一覧で見せ、まとめて選んでもらう」）。
+// UI layer (merge): **結合のダイアログが出す、結合で消える地物の後の年の錨の一覧**（B218）。消える地物は
+// 結合した年で終わるので、一緒に無くなる錨の年を確定の前に言う。
 //
 // 数え方は確定と同じ（消える地物は `mergeEndingTargets`、後の年の錨は `planMergeTargetFates` を確定の前の記録に
 // 当てる。アプリが帳簿のために割っただけの錨は入らない。教訓 5.26 / 5.29）。ここは文にするだけ。純粋。
 
 import { featureDisplayName, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
-import { MERGE_LATER_ANCHORS } from '../../domain/merge/decision';
 import { planMergeTargetFates } from '../../domain/merge/later-anchors';
 import { mergeEndingTargets } from '../../domain/merge/proposal';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
@@ -28,8 +27,7 @@ export function mergeLaterAnchorLines(
 ): readonly string[] {
   if (targetIds.length === 0) return [];
   const ending = mergeEndingTargets(features, targetIds);
-  // 一覧は選んだ扱いによらない（どちらでも同じ錨を言う）。
-  const fates = planMergeTargetFates(histories, ending, at, MERGE_LATER_ANCHORS.EndAtMerge, calendar);
+  const fates = planMergeTargetFates(histories, ending, at, calendar);
   return fates.flatMap((fate) => {
     if (fate.laterAnchorStarts.length === 0) return [];
     const feature = features.find((f) => f.id === fate.featureId);

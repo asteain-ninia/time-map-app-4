@@ -35,7 +35,7 @@ import {
   toEditProposal,
 } from '../knife/proposal';
 import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
-import { MERGE_LATER_ANCHORS, parentNone, propertyNew } from '../merge/decision';
+import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
@@ -347,7 +347,7 @@ function assertLaterAnchorsKeepCoordinates(
   ended: ReadonlySet<FeatureId> = new Set(),
 ): void {
   for (const hb of before.histories) {
-    // 結合で消えて「結合した年で終わらせる」を選んだ地物は、後の年の錨ごと終わる（B218）ので見ない。
+    // 結合で消える地物は、時間的飛び地を挟まない後の年の錨ごと終わる（B218）ので見ない。
     if (ended.has(hb.featureId)) continue;
     const ha = after.histories.find((h) => h.featureId === hb.featureId);
     expect(ha).toBeDefined();
@@ -366,6 +366,20 @@ function assertLaterAnchorsKeepCoordinates(
       }
     }
   }
+}
+
+/** `id` の、`t` に効いている錨を翌年で終わらせ、次の錨までを時間的飛び地にした世界（後の錨が無ければそのまま）。 */
+function withGapAfter(root: DomainProject, id: string, t: number): DomainProject {
+  return {
+    ...root,
+    histories: root.histories.map((h) => {
+      if (h.featureId !== asFeatureId(id)) return h;
+      const at = h.series.entries.filter((e) => e.start.year <= t).length - 1;
+      if (at === h.series.entries.length - 1) return h;
+      const entries = h.series.entries.map((e, i) => (i === at ? { ...e, end: timePointYear(t + 1) } : e));
+      return { ...h, series: { entries } };
+    }),
+  };
 }
 
 /**
@@ -595,9 +609,10 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
     );
   });
 
-  it('結ぶ（後の年の錨の年から再び現れる）: ばらつき無し、結んだ元の後の錨の座標もそのまま、隣との共有は本当に動く年まで続く', () => {
+  it('結ぶ（A が時間的飛び地の後に戻る）: ばらつき無し、戻る A の後の錨の座標もそのまま、隣との共有は本当に動く年まで続く', () => {
     fc.assert(
-      fc.property(worldArb, ({ root, t, years }) => {
+      fc.property(worldArb, ({ root: drawn, t, years }) => {
+        const root = withGapAfter(drawn, 'A', t);
         expect(divergenceCount(root)).toBe(0);
         const w = at(root, t);
         const built = buildMergeProposal({
@@ -608,12 +623,11 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
           propertyDecision: propertyNew({ attributes: createBasicAttributes('結', 0, 3000), color: COLOR }),
           ids: makeIdPorts(),
           reusable: createMergeVertexReuseCheck(root.histories, timePointYear(t), CAL),
-          laterAnchors: MERGE_LATER_ANCHORS.Reappear,
         });
         if (built.status !== MERGE_STATUS.Proposal) throw new Error('結べない');
         const after = applyMergeProposal(root, toMergeEditProposal(built.proposal, timePointYear(t)), CAL);
         expect(divergenceCount(after)).toBe(0);
-        assertLaterAnchorsKeepCoordinates(root, after, t);
+        assertLaterAnchorsKeepCoordinates(root, after, t, new Set([asFeatureId('B')]));
         const owners = new Set<FeatureId>([built.proposal.resultFeatureId]);
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
         assertSharingKept(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null);

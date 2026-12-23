@@ -5,8 +5,7 @@
 // 無ければ、結果地物にも終わりは無い。直す前は、結果地物は終わりの無い 1 本の錨で作られ、主体が全部終わった後も
 // ずっと存在した。
 //
-// 結合の主体の後の年の錨の扱い（B218 の 2 つ）は変えない。「再び現れる」で主体が戻る年に結果地物と重なる所は、今までどおり
-// 競合解決のダイアログで決める。
+// 時間的飛び地の後に主体が戻る年に、結果地物と重なる所は、競合解決のダイアログで決める。
 //
 // 確定は画面と同じ道（その年の地物から提案 `buildMergeProposal` → 本物の束ね `createLiveMergeBinding`）を通し、確定の
 // あと、データ整合性チェック・保存の前の検査・取り消しとやり直し・保存して開き直した後の姿を確かめる。
@@ -33,10 +32,8 @@ import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type AnchorId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
   buildMergeProposal,
-  MERGE_LATER_ANCHORS,
   MERGE_STATUS,
   toMergeEditProposal,
-  type MergeLaterAnchors,
 } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import {
@@ -215,7 +212,6 @@ function idPorts(): ShapeToolIdPorts {
 }
 
 interface MergeOptions {
-  readonly laterAnchors?: MergeLaterAnchors;
   readonly decision?: ParentDecision;
   /** 競合解決のダイアログが出ることを確かめ、この地物を優先し結果地物を調整して解く（出なければ投げる）。 */
   readonly resolveFor?: string;
@@ -235,7 +231,6 @@ function merge(root: DomainProject, year: number, targetIds: readonly string[], 
       properties: { attributes: createBasicAttributes('結果', 0, 1), color: leafTile('z', 0, 0, 1, 1).feature.color },
     },
     ids,
-    ...(options.laterAnchors === undefined ? {} : { laterAnchors: options.laterAnchors }),
   });
   if (proposal.status !== MERGE_STATUS.Proposal) throw new Error(`提案が断られた: ${JSON.stringify(proposal)}`);
   const edit = toMergeEditProposal(proposal.proposal, t);
@@ -301,7 +296,7 @@ describe('末端地物どうしの合体: 結果地物は、結合の主体の�
     expectSettled(done, [1300, 1500, 9000]);
   });
 
-  it('1400 年に名前を変えた後で 1800 年に終わらせた主体（錨が 2 本）も、最後の錨の終わりで数える（結合した年で終わらせる）', () => {
+  it('1400 年に名前を変えた後で 1800 年に終わらせた主体（錨が 2 本）も、最後の錨の終わりで数える', () => {
     const a = leafTile('A', 0, 0, 10, 10, undefined, [seamAt(0), seamAt(10)]);
     let root = project([
       hist('A', [
@@ -311,26 +306,26 @@ describe('末端地物どうしの合体: 結果地物は、結合の主体の�
       leafHist('B', 10, [[0, 1500]]),
     ]);
     root = endHere(root, 'A', 1800);
-    const done = merge(root, 1300, ['A', 'B'], { laterAnchors: MERGE_LATER_ANCHORS.EndAtMerge });
+    const done = merge(root, 1300, ['A', 'B']);
     expect(spans(done.state, RESULT)).toEqual(['1300-1800']);
     expect(spans(done.state, 'A')).toEqual(['0-1300']);
     expectSettled(done, [1300, 1400, 1800]);
   });
 
-  it('同じ形で「再び現れる」を選ぶと、A は 1400 年から 1800 年まで戻り、結果地物は 1800 年で終わる（重なる所は競合解決のダイアログで決める）', () => {
+  it('A が 1350 年に一度終わり、結果地物が終わる前の 1400 年に戻る形: A は 1400 年から 1800 年まで戻り、結果地物は B の終わりの 1500 年で終わる（重なる所は競合解決のダイアログで決める）', () => {
     const a = leafTile('A', 0, 0, 10, 10, undefined, [seamAt(0), seamAt(10)]);
     let root = project([
       hist('A', [
-        [0, null, [a.feature], a.vertices],
+        [0, 1350, [a.feature], a.vertices],
         [1400, null, [renamed(a.feature, '後の A')], a.vertices],
       ]),
       leafHist('B', 10, [[0, 1500]]),
     ]);
     root = endHere(root, 'A', 1800);
-    const done = merge(root, 1300, ['A', 'B'], { laterAnchors: MERGE_LATER_ANCHORS.Reappear, resolveFor: 'A' });
-    expect(spans(done.state, RESULT)).toEqual(['1300-1800']);
+    const done = merge(root, 1300, ['A', 'B'], { resolveFor: 'A' });
+    expect(spans(done.state, RESULT)).toEqual(['1300-1500']);
     expect(spans(done.state, 'A')).toEqual(['0-1300', '1400-1800']);
-    expectSettled(done, [1300, 1400, 1800]);
+    expectSettled(done, [1300, 1350, 1400, 1500, 1800]);
   });
 });
 
@@ -347,16 +342,14 @@ describe('時間的飛び地を持つ主体の合体（B77）', () => {
     ]);
   };
 
-  for (const laterAnchors of [MERGE_LATER_ANCHORS.EndAtMerge, MERGE_LATER_ANCHORS.Reappear]) {
-    it(`${laterAnchors}: 結果地物は 1500 年で終わり、1700 年に戻る A と重ならない`, () => {
-      const root = withEnclave();
-      expect(incons(root)).toEqual([]);
-      const done = merge(root, 1300, ['A', 'B'], { laterAnchors });
-      expect(spans(done.state, RESULT)).toEqual(['1300-1500']);
-      expect(spans(done.state, 'A')).toEqual(['0-1300', '1700-']);
-      expectSettled(done, [1300, 1500, 1700]);
-    });
-  }
+  it('結果地物は 1500 年で終わり、1700 年に戻る A と重ならない', () => {
+    const root = withEnclave();
+    expect(incons(root)).toEqual([]);
+    const done = merge(root, 1300, ['A', 'B']);
+    expect(spans(done.state, RESULT)).toEqual(['1300-1500']);
+    expect(spans(done.state, 'A')).toEqual(['0-1300', '1700-']);
+    expectSettled(done, [1300, 1500, 1700]);
+  });
 });
 
 describe('集約地物を含む合体: 結果地物の終わりと、下位領域・上位領域の一覧（B77）', () => {
@@ -434,20 +427,18 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     ]);
     root = endHere(root, 'N', 1500);
     expect(incons(root)).toEqual([]);
-    for (const laterAnchors of [MERGE_LATER_ANCHORS.EndAtMerge, MERGE_LATER_ANCHORS.Reappear]) {
-      const done = merge(root, 1300, ['N', 'R'], { laterAnchors });
-      expect(spans(done.state, RESULT)).toEqual(['1300-']);
-      expect(childrenOf(done.state, RESULT, 1300)).toEqual(['P', 'S']);
-      expect(childrenOf(done.state, RESULT, 1400)).toEqual(['P', 'S', 'Z']);
-      expect(childrenOf(done.state, RESULT, 1500)).toEqual(['S']);
-      expect(parentAt(done.state, 'Z', 1399)).toBeUndefined();
-      expect(parentAt(done.state, 'Z', 1400)).toBe(RESULT);
-      expect(parentAt(done.state, 'Z', 1500)).toBeUndefined();
-      expect(parentAt(done.state, 'P', 1500)).toBeUndefined();
-      expect(rawParentAt(done.state, 'P', 1500)).toBe(rawParentAt(root, 'P', 1500));
-      expect(rawParentAt(done.state, 'Z', 1500)).toBe(rawParentAt(root, 'Z', 1500));
-      expectSettled(done, [1300, 1400, 1500, 9000]);
-    }
+    const done = merge(root, 1300, ['N', 'R']);
+    expect(spans(done.state, RESULT)).toEqual(['1300-']);
+    expect(childrenOf(done.state, RESULT, 1300)).toEqual(['P', 'S']);
+    expect(childrenOf(done.state, RESULT, 1400)).toEqual(['P', 'S', 'Z']);
+    expect(childrenOf(done.state, RESULT, 1500)).toEqual(['S']);
+    expect(parentAt(done.state, 'Z', 1399)).toBeUndefined();
+    expect(parentAt(done.state, 'Z', 1400)).toBe(RESULT);
+    expect(parentAt(done.state, 'Z', 1500)).toBeUndefined();
+    expect(parentAt(done.state, 'P', 1500)).toBeUndefined();
+    expect(rawParentAt(done.state, 'P', 1500)).toBe(rawParentAt(root, 'P', 1500));
+    expect(rawParentAt(done.state, 'Z', 1500)).toBe(rawParentAt(root, 'Z', 1500));
+    expectSettled(done, [1300, 1400, 1500, 9000]);
   });
 
   it('国 N・R の終わりを存続期間の欄で入れ、州も国と同じ年に終わる形: 結果地物は国の終わりで終わる', () => {

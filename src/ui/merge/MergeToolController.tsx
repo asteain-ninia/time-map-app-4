@@ -44,7 +44,7 @@ import type { EditProposal, ProcessResult } from '../../domain/consistency/index
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import type { Feature } from '../../domain/feature';
 import { stringTupleKey, type FeatureId, type ShapeToolIdPorts } from '../../domain/ids';
-import type { MergeLaterAnchors, MergeProposal } from '../../domain/merge/index';
+import type { MergeProposal } from '../../domain/merge/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { buildMergeHighlight } from '../../render/reaffiliation-batch';
@@ -103,11 +103,7 @@ export interface MergeToolControllerProps<S> {
    * `gainingParentId` は結果の地物を下位領域に得る既にある地物。年の計算は確定と同じ（ホストが渡す）。
    */
   readonly emptiedNotice?:
-    | ((
-        targetIds: readonly FeatureId[],
-        gainingParentId: FeatureId | undefined,
-        laterAnchors: MergeLaterAnchors,
-      ) => readonly string[])
+    | ((targetIds: readonly FeatureId[], gainingParentId: FeatureId | undefined) => readonly string[])
     | undefined;
   /**
    * 結果地物を下位領域に得る既にある地物 `gainingParentId` が形を持つ末端地物なら、確定がそれを集約地物と直轄領に
@@ -488,8 +484,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     () =>
       hostEmptiedNotice === undefined
         ? undefined
-        : (gainingParentId: FeatureId | undefined, laterAnchors: MergeLaterAnchors) =>
-            hostEmptiedNotice(merge.targetIds, gainingParentId, laterAnchors),
+        : (gainingParentId: FeatureId | undefined) => hostEmptiedNotice(merge.targetIds, gainingParentId),
     [hostEmptiedNotice, merge.targetIds],
   );
   const hostDirectDomainPreview = props.directDomainPreview;
