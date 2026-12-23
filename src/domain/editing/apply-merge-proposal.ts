@@ -63,6 +63,7 @@ import {
   materializeDestinationDirectDomain,
   syncChildIdsPartly,
 } from './parent-settle';
+import { withVertexRenameMarks, type VertexRename } from './rename-marks';
 import { citedBodiesOf, followMergedVertices, trackStateAt, type VertexTrack } from './vertex-track-follow';
 
 // --- merge slice (U30 MergeProposal → fold targets into one result) ---------
@@ -521,7 +522,71 @@ export function applyMergeProposal(
   // 結合で後の年の下位領域も失い、以前から下位領域の居なかった錨だけが残る上位領域を片付ける（B381）。
   histories = dropVacatedAggregates(root.histories, histories, emptiedParents, calendar);
   // 空になってどの年からも消えた上位領域・結んで消えた地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
-  return pruneSelectionRenames(withHistories(root, scrubReferencesToVanished(root.histories, histories)));
+  histories = scrubReferencesToVanished(root.histories, histories);
+  // 作り直した角の番号の付け替えを、書き置きにも残す。残さないと、後の年に動かした角の書き置きが元の番号を指した
+  // まま残り、結果地物をさらに結合する・その角へ吸着するときに、その年の動きを読めない（B461）。
+  const renamed = withVertexRenameMarks(
+    root,
+    mergeRenames(root, snapshot.vertexRemap, resultTracks, histories, anchorTime, calendar),
+    anchorTime,
+    calendar,
+    histories,
+  );
+  return pruneSelectionRenames(withHistories(renamed, histories));
+}
+
+/**
+ * 結合が作り直した角の番号の付け替えのうち、書き置きに残すもの（`vertexRemap` の旧→新）。次は残さない:
+ * - 旧番号を、確定の年より後ろの錨がまだ引いている角（付け替えられずに残った記録の呼び名は旧番号のまま）。
+ * - 同じ点の 2 つ以上の角を 1 つに畳み、それらの後の年の動きが揃っていない角（{@link followMergedVertices} が
+ *   どちらにも付いて行かなかった）。書き置きを揃えると、どちらか一方の動きを追ってしまう。
+ */
+function mergeRenames(
+  root: DomainProject,
+  remap: MergeProposal['vertexRemap'],
+  resultTracks: ReadonlyMap<VertexId, VertexTrack>,
+  historiesAfter: readonly FeatureHistory[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): readonly VertexRename[] {
+  const oldIds = new Set<VertexId>(remappedOldIds(remap));
+  if (oldIds.size === 0) return [];
+  const keptLater = new Set<VertexId>();
+  for (const { series } of historiesAfter) {
+    for (const entry of series.entries) {
+      if (compareTime(entry.start, anchorTime, calendar) <= 0) continue;
+      for (const id of entry.anchor.snapshot.vertices.byId.keys()) if (oldIds.has(id)) keptLater.add(id);
+    }
+  }
+  const markedLater = new Set<VertexId>();
+  for (const mark of root.snapMarks ?? []) {
+    if (compareTime(mark.at, anchorTime, calendar) > 0) markedLater.add(mark.from);
+  }
+  // 新しい番号 → そこへ寄る元の番号（新しい番号が元の頂点の使い回しなら、それ自身も入れる）。
+  const originsOf = new Map<VertexId, VertexId[]>();
+  const newIds = new Set<VertexId>(remap.values());
+  for (const { series } of root.histories) {
+    for (const { anchor } of series.entries) {
+      for (const id of anchor.snapshot.vertices.byId.keys()) if (newIds.has(id)) originsOf.set(id, [id]);
+    }
+  }
+  for (const [from, to] of remap) {
+    const origins = originsOf.get(to);
+    if (origins === undefined) originsOf.set(to, [from]);
+    else origins.push(from);
+  }
+  const diverges = (to: VertexId, origins: readonly VertexId[]): boolean =>
+    origins.length > 1 &&
+    origins.some((id) => markedLater.has(id)) &&
+    !(origins.every((id) => markedLater.has(id)) && resultTracks.has(to));
+  const renames: VertexRename[] = [];
+  for (const [to, origins] of originsOf) {
+    if (diverges(to, origins)) continue;
+    for (const from of origins) {
+      if (from !== to && !keptLater.has(from)) renames.push({ from, to, until: undefined, resumeAt: undefined });
+    }
+  }
+  return renames;
 }
 
 /** どの段で所属の輪を見つけても、同じ置き場の名前と最初の時刻を案内する。確定の年に居る
