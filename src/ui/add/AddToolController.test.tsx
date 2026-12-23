@@ -122,7 +122,7 @@ function mountApp(
   extra: {
     readonly onDraftDiscarded?: (count: number) => void;
     readonly onDraftLost?: (what: string) => void;
-    readonly onPendingNavigationLost?: (kind: 'tool' | 'time') => void;
+    readonly onPendingNavigationLost?: AddToolControllerProps<S>['onPendingNavigationLost'];
     readonly onFocusSelection?: () => void;
     /** 確認の板の開閉を受ける口（増分 5 の手直し A3 / A4）。 */
     readonly onModalChange?: (open: boolean) => void;

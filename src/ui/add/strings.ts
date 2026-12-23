@@ -11,6 +11,12 @@ import {
 } from '../../domain/add/index';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 
+/**
+ * 保存の進み具合の間に頼まれて、行わなかった操作の種類（B446・B489）。`other` は、持ち替え・
+ * 年の移動・鍵のどれでもない頼み（測量を始める、右の欄の操作など）。
+ */
+export type SaveNavigationKind = 'tool' | 'time' | 'lock' | 'other';
+
 export const ADD_STRINGS = {
   // 確定欄（176px）のラベル。**設計書 §C.4 の語**に揃える（増分 3 の手直し C1）。
   // 実測で［面を閉じて確定］＋［追加をキャンセル］は 176px からはみ出していた。
@@ -35,11 +41,19 @@ export const ADD_STRINGS = {
   save: '保存',
   /** 保存が走っている間の［保存］の文（B39 の直し。分割の「分割しています…」と同じ器）。 */
   saving: '保存しています…',
-  /** 保存で捨てる確認が不要になり、待っていた操作は実行しなかった（B446）。 */
-  saveNavigationNotApplied: (kind: 'tool' | 'time'): string =>
-    kind === 'tool'
-      ? '保存中に頼まれた道具の持ち替えは行いませんでした。もう一度持ち替えてください。'
-      : '保存中に頼まれた年の移動は行いませんでした。もう一度移動してください。',
+  /** 保存で捨てる確認が不要になり、待っていた操作は実行しなかった（B446・B489）。 */
+  saveNavigationNotApplied: (kind: SaveNavigationKind): string => {
+    switch (kind) {
+      case 'tool':
+        return '保存中に頼まれた道具の持ち替えは行いませんでした。もう一度持ち替えてください。';
+      case 'time':
+        return '保存中に頼まれた年の移動は行いませんでした。もう一度移動してください。';
+      case 'lock':
+        return '保存中に頼まれた「読むだけ」への切り替えは行いませんでした。もう一度切り替えてください。';
+      case 'other':
+        return '保存中に頼まれた操作は行いませんでした。もう一度行ってください。';
+    }
+  },
   // FR-62 の一時停止。「空間的な競合」は内部語なので、起きたことをそのまま言う。
   conflictPaused:
     '他の地物と重なっています。重なりの解決を行ってください。',

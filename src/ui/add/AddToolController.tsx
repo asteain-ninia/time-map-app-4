@@ -73,7 +73,7 @@ import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from '../sh
 
 import { AddDraftStore } from './add-draft-store';
 import { SnapOptions } from './SnapOptions';
-import { ADD_STRINGS } from './strings';
+import { ADD_STRINGS, type SaveNavigationKind } from './strings';
 import { addToolKindFor } from './tool-kind';
 import { ADD_PHASE, useAddTool, type StartAddProcess, type StartAddProcessWithProgress } from './useAddTool';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
@@ -95,6 +95,25 @@ interface PendingDiscard {
   readonly keep?: () => void;
   readonly proceed?: (discardedDraft?: string, approvedDiscard?: () => void) => void;
   readonly approvalOnly?: boolean | undefined;
+}
+
+/**
+ * 板が預かっている操作の種類（預かっていなければ null）。預かるのは `proceed` を持つ板だけで、
+ * 利用者自身の Escape で出た板と、選択を戻すだけの板は何も預かっていない。保存が先に終わって
+ * 板が要らなくなったとき、預かっていた操作は行わず、行わなかったことを言う（B446・B489）。
+ */
+function heldRequestKind(pending: PendingDiscard | null): SaveNavigationKind | null {
+  if (pending === null || pending.proceed === undefined) return null;
+  switch (pending.reason) {
+    case DISCARD_REASON.Tool:
+      return 'tool';
+    case DISCARD_REASON.Time:
+      return 'time';
+    case DISCARD_REASON.Lock:
+      return 'lock';
+    default:
+      return 'other';
+  }
 }
 
 // --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
@@ -147,8 +166,13 @@ export interface AddToolControllerProps<S> {
     newFeatureId: FeatureId,
     committed?: { readonly sharedVertexCount: number },
   ) => void;
-  /** Host conflict handler (FR-62): open the conflict-resolution flow. */
-  readonly onConflicts?: ((result: ProcessResult<S>, proposal: AddProposal) => void) | undefined;
+  /**
+   * Host conflict handler (FR-62): open the conflict-resolution flow. `unperformed` は、保存の
+   * 進み具合の間に頼まれて行わなかった操作（B489）。重なりの画面が閉じたら宿主が言う。
+   */
+  readonly onConflicts?:
+    | ((result: ProcessResult<S>, proposal: AddProposal, unperformed?: SaveNavigationKind) => void)
+    | undefined;
   /**
    * Report whether an add session is in progress (bughunt3). The host raises the
    * global-shortcut suspension while this is true so the controller's OWN Ctrl+Z
@@ -182,8 +206,8 @@ export interface AddToolControllerProps<S> {
   readonly onDraftDiscarded?: ((count: number) => void) | undefined;
   /** 年の移動・設定の補正・読み込みで捨てたものを報せる口（B112）。 */
   readonly onDraftLost?: DraftLostHandler | undefined;
-  /** B446: 保存で確認板が不要になり、待っていた持ち替え／年の移動が実行されなかった。 */
-  readonly onPendingNavigationLost?: ((kind: 'tool' | 'time') => void) | undefined;
+  /** B446・B489: 保存で確認板が不要になり、待っていた操作（持ち替え・年の移動・鍵など）が実行されなかった。 */
+  readonly onPendingNavigationLost?: ((kind: SaveNavigationKind) => void) | undefined;
   /** いま Ctrl+Z で戻す相手の実行関数を宿主へ報せる口（B405。編集メニューの行き先）。 */
   readonly onToolPointUndoChange?: ToolPointUndoChange | undefined;
   /**
@@ -263,7 +287,6 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     nextRingId,
     screenToWorld,
     drawSink,
-    onConflicts,
     parentCandidates,
     facesContaining,
     resolveProximity,
@@ -307,17 +330,26 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 板は保存のたびに 40〜50ms 画面に出て（実測）、そのあいだ鍵盤の持ち主が `modal` になり、直後の Ctrl+S が断られた。
   const onCommitted = useCallback<typeof hostOnCommitted>(
     (result, featureId, committed) => {
-      const pending = pendingRef.current;
+      const unperformed = heldRequestKind(pendingRef.current);
       prevActiveRef.current = featureId;
       hostOnCommitted(result, featureId, committed);
       // 保存が先に完了すると、待っていた「捨てる」確認は局面の後始末で消える。
       // 古い移動を自動実行して保存した直後の選択を変えず、実行しなかったことを報せる。
-      if (result.status === PROCESS_STATUS.Committed &&
-          (pending?.reason === DISCARD_REASON.Tool || pending?.reason === DISCARD_REASON.Time)) {
-        onPendingNavigationLost?.(pending.reason);
+      // 持ち替えと年の移動だけでなく、鍵や測量など、板が預かっていた操作ならどれでも言う（B489）。
+      if (result.status === PROCESS_STATUS.Committed && unperformed !== null) {
+        onPendingNavigationLost?.(unperformed);
       }
     },
     [hostOnCommitted, onPendingNavigationLost],
+  );
+  // 保存が重なりで止まっても同じ（B489）。板が預かっていた操作は行わない。言うのは重なりの画面が
+  // 閉じた後なので（その前に言うと、解消・取りやめの文に上書きされる）、宿主へ一緒に渡す。
+  const hostOnConflicts = props.onConflicts;
+  const onConflicts = useCallback<NonNullable<typeof hostOnConflicts>>(
+    (result, proposal) => {
+      hostOnConflicts?.(result, proposal, heldRequestKind(pendingRef.current) ?? undefined);
+    },
+    [hostOnConflicts],
   );
 
   const snapSettings = useStore(store, (s) => s.snapSettings);
@@ -875,9 +907,12 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 降りた瞬間に手放す。手放しは自分が持っているときだけ効くので、別の道具が先に
   // 持っていたら空振りする（増分 1 の申し送り「reset を誰がいつ呼ぶか」への答え）。
   useEffect(() => {
-    // 局面が変わったら確認は畳む（教訓 5.2: 一時状態は全経路で破棄する）。
-    if (add.phase === ADD_PHASE.Idle) setPendingDiscard(null);
-  }, [add.phase]);
+    // 捨てる対象の描きかけが無くなったら確認は畳む（教訓 5.2: 一時状態は全経路で破棄する）。
+    // 待機へ戻ったときだけを見ていると、保存が重なりで止まった局面（描きかけに数えない。
+    // 上の `hasDraftNow`）で板が重なりの画面の裏に残る。その後の構え直しは待機を 1 度も
+    // 描かずに作図へ進むことがあり、記録が済んだ後まで板が残った（B493）。
+    if (!hasDraftNow) setPendingDiscard(null);
+  }, [hasDraftNow]);
 
   // **確認板は本物のモーダルとして報せる**（増分 5 の手直し A4 / バグ狩り #18）。
   useReportModal('effect', props.onModalChange, pendingDiscard !== null);
