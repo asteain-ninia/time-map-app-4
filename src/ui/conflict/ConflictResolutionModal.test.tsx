@@ -21,6 +21,8 @@ import {
   PROCESS_STATUS,
   REJECTION_KIND,
   UNTRIMMABLE_CONFLICT_KIND,
+  applyResolutions as runResolutions, createEditProposal, startProcess,
+  type ConsistencyPorts,
   type Conflict,
   type ConflictsPendingResult,
   type ProcessResult,
@@ -32,6 +34,7 @@ import type { ApplyResolutionsWithProgress } from './useConflictResolution';
 import type { ProgressRequest } from '../shell/process-progress';
 import type { ConflictShapes } from './preview';
 import { REJECTION_TEXT } from './strings';
+import { createCompositeCommand } from '../../domain/command/index';
 
 const FA = asFeatureId('a');
 const FB = asFeatureId('b');
@@ -682,4 +685,116 @@ describe('B4 progress: conflict modal', () => {
     act(() => request!.onFinished({ status: PROCESS_STATUS.Committed, state: {}, command: {} as never }));
     expect(commit).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('一つの行だけを反転しても解けない重なり', () => {
+  it('U13の先に削った結果が後の両方の選択を拒むとき、未試行案を示し、利用者が適用したときだけ進む', async () => {
+    const user = userEvent.setup();
+    const rows = [conflict('c1', FA, FB), conflict('c2', FA, FC)];
+    type State = { readonly prefix?: FeatureId; readonly final?: boolean };
+    const root: State = {};
+    const proposal = createEditProposal(FA, timePointYear(800), {});
+    // 実在の地図の代わりに U13 が削る順を固定した材料: c1でAを残すと、
+    // その中間状態ではc2の両側が断られる。c1をBにすれば通る。
+    const ports: ConsistencyPorts<State, object> = {
+      applyProposal: () => ({}),
+      checkTime: () => ({ ok: true }),
+      checkConstraints: () => [],
+      detectSpatial: (state) => state.final ? [] : rows,
+      applyResolution: (state, c, r) => {
+        if (c === rows[0]) return { prefix: r.priorityFeatureId };
+        return state.prefix === FB ? { ...state, final: true } : undefined;
+      },
+      makeCommand: () => createCompositeCommand<State>('retry', []),
+    };
+    const initial = startProcess(root, proposal, ports);
+    expect(initial.status).toBe(PROCESS_STATUS.ConflictsPending);
+    const apply = vi.fn((r: readonly Resolution[]) => runResolutions(root, proposal, r, ports));
+    const onCommitted = vi.fn();
+    renderModal(rows, { applyResolutions: apply, onCommitted, captureCurrent: () => () => true });
+    await user.click(screen.getByTestId(`policy-c1-${FA}`));
+    await user.click(screen.getByTestId(`policy-c2-${FA}`));
+    await user.click(screen.getByTestId('conflict-apply'));
+    expect(screen.getByTestId('conflict-rejection')).toBeInTheDocument();
+    expect(onCommitted).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('conflict-retry'));
+    await user.click(screen.getByTestId(`policy-c1-${FA}`));
+    await user.click(screen.getByTestId(`policy-c2-${FC}`));
+    await user.click(screen.getByTestId('conflict-apply'));
+    expect(screen.getByTestId('conflict-rejection')).toBeInTheDocument();
+    expect(onCommitted).not.toHaveBeenCalled();
+    // 先の行まで選び直す案。ボタンを押しても確定しない。
+    await user.click(screen.getByTestId('conflict-retry-untried'));
+    expect(screen.getByTestId(`policy-c1-${FB}`)).toBeChecked();
+    expect(apply).toHaveBeenCalledTimes(2);
+    expect(onCommitted).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('conflict-apply'));
+    expect(apply).toHaveBeenCalledTimes(3);
+    expect(onCommitted).toHaveBeenCalledTimes(1);
+    expect(root).toEqual({});
+  });
+});
+
+describe('選び直し案は同じ試行に限る', () => {
+  const a = conflict('first', FA, FB);
+  const b = conflict('later', FA, FC);
+  const reject = (c: Conflict): ProcessResult<unknown> => ({
+    status: PROCESS_STATUS.Rejected,
+    kind: REJECTION_KIND.ConstraintViolation,
+    message: MSG_CONSTRAINT_VIOLATION,
+    detail: { kind: UNTRIMMABLE_CONFLICT_KIND, conflict: c, adjustFeatureId: c.b.featureId },
+  });
+  it('再競合の行へ移った後の断りは初期の行の組合せとして数えない', () => {
+    const apply = vi.fn()
+      .mockReturnValueOnce(pendingOf([b]))
+      .mockReturnValueOnce(reject(b));
+    renderModal([a], { applyResolutions: apply, captureCurrent: () => () => true });
+    fireEvent.click(screen.getByTestId('policy-first-a'));
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    fireEvent.click(screen.getByTestId('policy-later-a'));
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    expect(screen.getByTestId('conflict-rejection')).toBeInTheDocument();
+    expect(screen.queryByTestId('conflict-retry-untried')).not.toBeInTheDocument();
+  });
+
+  it('記録が変わったら案だけを選んでも以前の選択を置かない', () => {
+    let current = true;
+    const apply = vi.fn(() => reject(a));
+    renderModal([a], { applyResolutions: apply, captureCurrent: () => () => current });
+    fireEvent.click(screen.getByTestId('policy-first-a'));
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    expect(screen.getByTestId('conflict-retry-untried')).toBeInTheDocument();
+    current = false;
+    fireEvent.click(screen.getByTestId('conflict-retry-untried'));
+    expect(screen.queryByTestId('conflict-retry-untried')).not.toBeInTheDocument();
+    expect(screen.getByTestId('conflict-apply')).toBeDisabled();
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+
+  it('2通りとも断られたことを確認したら、未試行案があると言わない', () => {
+    const apply = vi.fn(() => reject(a));
+    renderModal([a], { applyResolutions: apply, captureCurrent: () => () => true });
+    fireEvent.click(screen.getByTestId('policy-first-a'));
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    fireEvent.click(screen.getByTestId('conflict-retry-untried'));
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    expect(screen.queryByTestId('conflict-retry-untried')).not.toBeInTheDocument();
+    expect(screen.getByTestId('conflict-rejection')).toHaveTextContent('2通りはすべて確定できませんでした');
+    expect(apply).toHaveBeenCalledTimes(2);
+  });
+});
+
+it('同じ根を確認する口の無い経路では、未試行と断言しない', () => {
+  const c = conflict('single', FA, FB);
+  renderModal([c], {
+    applyResolutions: () => ({
+      status: PROCESS_STATUS.Rejected,
+      kind: REJECTION_KIND.ConstraintViolation,
+      message: MSG_CONSTRAINT_VIOLATION,
+      detail: { kind: UNTRIMMABLE_CONFLICT_KIND, conflict: c, adjustFeatureId: FB },
+    }),
+  });
+  fireEvent.click(screen.getByTestId('policy-single-a'));
+  fireEvent.click(screen.getByTestId('conflict-apply'));
+  expect(screen.queryByTestId('conflict-retry-untried')).not.toBeInTheDocument();
 });

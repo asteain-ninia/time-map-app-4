@@ -116,13 +116,14 @@ export function ConflictResolutionModal<S>(
   const resolution = useConflictResolution<S>({
     pending,
     initialDrafts: props.initialDrafts,
+    allowRetryAlternatives: !props.repair,
     applyResolutions,
     applyResolutionsWithProgress: props.applyResolutionsWithProgress,
     captureCurrent: props.captureCurrent,
     onCancel,
     onCommitted,
   });
-  const { conflicts, trialState, drafts, listVM, phase, rejectionMessage, canApply, busy, progress } =
+  const { conflicts, trialState, drafts, listVM, phase, rejectionMessage, retrySuggestion, canApply, busy, progress } =
     resolution;
 
   // The conflict whose preview is shown. Defaults to the first; follows the new
@@ -228,6 +229,21 @@ export function ConflictResolutionModal<S>(
             >
               {ACTION_STRINGS.retry}
             </button>
+            {retrySuggestion !== null && (
+              <>
+                <p>{ACTION_STRINGS.retryCount(retrySuggestion.tried, retrySuggestion.total)}</p>
+                {retrySuggestion.drafts !== null && (
+                  <button
+                    type="button"
+                    className="conflict-dialog__retry"
+                    data-testid="conflict-retry-untried"
+                    onClick={resolution.chooseUntried}
+                  >
+                    {ACTION_STRINGS.retryUntried}
+                  </button>
+                )}
+              </>
+            )}
           </div>
         )}
 

@@ -111,6 +111,11 @@ export const ACTION_STRINGS = {
    * (教訓 5.2) so the user starts the re-pick fresh.
    */
   retry: '選択し直す',
+  retryUntried: 'まだ試していない選び方を表示',
+  retryCount: (tried: number, total: number): string =>
+    tried === total
+      ? `この${String(total)}通りはすべて確定できませんでした。キャンセルして形を直してください。`
+      : `${String(total)}通りのうち${String(tried)}通りを試して確定できませんでした。まだ試していない選び方を表示できます（確定できるかは未確認です）。`,
 } as const;
 
 /**
@@ -144,7 +149,7 @@ export const GUIDE_STRINGS = {
 export const REJECTION_TEXT = {
   /** 残す側を選ぶと、もう一方の形が作れない（多くは、全部覆われて何も残らない。B130）。 */
   untrimmable: (kept: string, trimmed: string): string =>
-    `${kept}を残すと${trimmed}の形が残らないため、確定できません。${trimmed}を残す側に選ぶか、キャンセルして形を直してください。`,
+    `${kept}を残す選び方では、${trimmed}を削った形を安全に作れませんでした。ほかの行の選択も影響する場合があります。選び直すか、キャンセルして形を直してください。`,
 } as const;
 
 /** 画面に出す言葉（教訓 5.19: 文言は定数を経由する）。 */
