@@ -12,7 +12,7 @@
 
 /// <reference types="@testing-library/jest-dom" />
 
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -20,6 +20,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { DECORATIVE_OPEN_END_YEAR } from '../../domain/attributes';
 
 import { ADD_TOOL_KIND } from '../../domain/add/index';
+
+import { buildDefaultKeymap } from '../shell/default-keymap';
+import { COMMAND_ID, CommandRegistry } from '../shell/commands';
+import { useShortcuts } from '../shell/useShortcuts';
+import { EDIT_MODE } from '../state/session';
 
 import { AddDraftForm, AddPropertyForm, addPromptToFormProps } from './AddPropertyForm';
 import { AddDraftStore } from './add-draft-store';
@@ -48,30 +53,41 @@ describe('AddPropertyForm（出たらすぐ名前を打ち始められる）', (
     expect(name).toHaveValue('バアカ・アルラーク国');
   });
 
-  it('相手の欄を打って消した後は、未入力の欄も文字履歴ありと名乗る（B393）', async () => {
-    // どちらもまだ打っていない間は名乗りが無く、Ctrl+Z はメニューの「元に戻す」と
-    // 同じく大域へ通る（所有者の答え 2026-12-23「イ」）。片方を打って消すと、その
-    // 欄の文字履歴が残るので、もう片方の未入力の欄でも大域へ通してはいけない。
+  it('相手の欄を打って消した後は、未入力の欄の Ctrl+Z も地図の取り消しへ通さない（B393）', async () => {
+    // どちらもまだ打っていない間は、Ctrl+Z はメニューの「元に戻す」と同じく地図の操作を取り消す
+    // （所有者の答え 2026-12-23「イ」）。片方に打った文字の履歴が残ったら、もう片方からも通さない。
     const user = userEvent.setup();
-    render(
-      <AddPropertyForm
-        showParent={false}
-        parentCandidates={[]}
-        defaultParentId={null}
-        currentYear={1200}
-        onChooseParent={vi.fn()}
-        onSave={vi.fn()}
-        onCancel={vi.fn()}
-      />,
-    );
+    const mapUndo = vi.fn();
+    const registry = new CommandRegistry();
+    registry.register(COMMAND_ID.EditUndo, { run: mapUndo });
+    const keymap = buildDefaultKeymap();
+    function Host(): JSX.Element {
+      useShortcuts({ keymap, registry, mode: EDIT_MODE.Edit });
+      return (
+        <AddPropertyForm
+          showParent={false}
+          parentCandidates={[]}
+          defaultParentId={null}
+          currentYear={1200}
+          onChooseParent={vi.fn()}
+          onSave={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      );
+    }
+    render(<Host />);
     const name = screen.getByTestId('add-name');
     const kind = screen.getByTestId('add-kind-label');
-    expect(name).not.toHaveAttribute('data-text-history');
-    expect(kind).not.toHaveAttribute('data-text-history');
+    fireEvent.keyDown(kind, { key: 'z', ctrlKey: true });
+    expect(mapUndo).toHaveBeenCalledTimes(1);
+
     await user.type(kind, '国');
+    fireEvent.keyDown(name, { key: 'z', ctrlKey: true });
     await user.clear(kind);
-    expect(kind).toHaveAttribute('data-text-history', 'native');
-    expect(name).toHaveAttribute('data-text-history', 'blocked');
+    fireEvent.keyDown(name, { key: 'z', ctrlKey: true });
+    expect(mapUndo).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(kind, { key: 'z', ctrlKey: true });
+    expect(kind).toHaveValue('国');
   });
 });
 

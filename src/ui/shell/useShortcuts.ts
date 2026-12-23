@@ -11,9 +11,10 @@
 // element owns the focus (name/開始年/終了年, timeline year field, or any
 // input/textarea/select/contenteditable) the listener stands down entirely —
 // neither dispatching nor preventDefault — so native input editing (character
-// Delete/Backspace, per-field Ctrl+Z/Ctrl+Y) passes through untouched. Placed at
-// this SINGLE chokepoint (教訓 5.13) so every menu-derived shortcut is protected
-// without per-input onKeyDown duplication.
+// Delete/Backspace) passes through untouched. Ctrl+Z/Ctrl+Y in a text field step
+// that field's own typing history (`text-history.ts`). Placed at this SINGLE
+// chokepoint (教訓 5.13) so every menu-derived shortcut is protected without
+// per-input onKeyDown duplication.
 
 import { useEffect } from 'react';
 
@@ -26,7 +27,8 @@ import {
   isEditableTarget,
   isShortcutBlockingSlider,
 } from './focus-guard';
-import { isBoardTextField, stepBoardTextHistory } from './board-text-history';
+import { isImeComposingKey } from '../ime-composition';
+import { attachTextHistory, hasTextHistory, stepTextHistory, textFieldOf } from './text-history';
 import type { ToolKeyStroke } from './tool-keys';
 import { MAP_FOCUS_ONLY_COMMANDS, focusIsOnMap, refusesKeyRepeat } from './map-focus-scope';
 import {
@@ -76,8 +78,7 @@ export interface UseShortcutsOptions {
    * （Escape / Ctrl+Z）に断り文を出すと嘘になるので、何を言うかは呼び出し側が打鍵ごとに決める
    * （`focus-owner.ts` の `shortcutRefusalOf`）。
    */
-  /** 断りの文を出したら true。Ctrl+Z・Ctrl+Y では既定の動き（文字の取り消し）も止める。 */
-  readonly onSuspendedRefusal?: (id: CommandId, stroke: ToolKeyStroke) => boolean;
+  readonly onSuspendedRefusal?: (id: CommandId, stroke: ToolKeyStroke) => void;
   /**
    * **つまみに焦点があって止めた打鍵の理由を伝える口**（B404 の残り）。
    *
@@ -89,7 +90,7 @@ export interface UseShortcutsOptions {
    * ―― 表示・深さのつまみは板の中、設定のつまみはダイアログの中にあり、
    * 次の一手は外側の理由が決めるためである。
    */
-  readonly onSliderRefusal?: (id: CommandId, stroke: ToolKeyStroke) => boolean;
+  readonly onSliderRefusal?: (id: CommandId, stroke: ToolKeyStroke) => void;
 }
 
 /**
@@ -138,20 +139,9 @@ export function useShortcuts(options: UseShortcutsOptions): void {
   const onSuspendedRefusal = options.onSuspendedRefusal;
   const onSliderRefusal = options.onSliderRefusal;
 
-  useEffect(() => {
-    // 止めている間に何もすることが無いなら、従来どおりリスナーごと降りる（余計な
-    // keydown を一切増やさない）。
-    if (
-      suspended &&
-      (alwaysAllowed === undefined || alwaysAllowed.size === 0) &&
-      onSuspendedRefusal === undefined
-    ) {
-      return;
-    }
+  useEffect(() => attachTextHistory(document), []);
 
-    // 直前の Ctrl+Z・Ctrl+Y で断りの文が出たか（押しっぱなしの繰り返しで既定の
-    // 動きを止めるためだけに覚える。文そのものは書き直さない）。
-    let undoRedoRefusalSpoken = false;
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const chord = keyChordFromEvent(e);
       // **止めた打鍵の理由を言うか**（B141 / B404 の残り）。止めていなくても効かない
@@ -164,23 +154,10 @@ export function useShortcuts(options: UseShortcutsOptions): void {
       const explainRefusal = (id: CommandId): void => {
         if (MAP_FOCUS_ONLY_COMMANDS.has(id) && !focusIsOnMap(e.target)) return;
         if (e.defaultPrevented) return;
-        const isUndoRedo = id === COMMAND_ID.EditUndo || id === COMMAND_ID.EditRedo;
-        // 押しっぱなしの繰り返しでは断りの文を書き直さない。ただし Ctrl+Z・Ctrl+Y の
-        // 既定の動き（文字の取り消し）は繰り返しでも止める。止めないと、深さ・表示の
-        // 板を開いたまま押し続けたときに、前に書き替えた別の欄（年の欄）の値だけが
-        // 戻る。道具が自分で受ける打鍵かどうかは、繰り返しでは呼び出し側に訊かない
-        // 代わりに、直前の同じ打鍵で断りの文が出たときだけ止める。
-        if (e.repeat) {
-          if (isUndoRedo && undoRedoRefusalSpoken) e.preventDefault();
-          return;
-        }
-        // 実行はしない。理由を呼び出し側へ渡し、断りの文が出た Ctrl+Z・Ctrl+Y だけは
-        // 既定の動きも止める。止めないと、焦点が板のボタンにある間でもブラウザの
-        // 文字の取り消しが前に書き替えた別の欄（年の欄）の値を戻してしまう。
-        // 道具が自分で受ける打鍵は呼び出し側が false を返し、既定の動きも止めない。
-        const spoken = suspended ? onSuspendedRefusal?.(id, e) : onSliderRefusal?.(id, e);
-        undoRedoRefusalSpoken = spoken === true && isUndoRedo;
-        if (undoRedoRefusalSpoken) e.preventDefault();
+        if (e.repeat) return;
+        // 実行はしない。理由だけを呼び出し側へ渡す。
+        if (suspended) onSuspendedRefusal?.(id, e);
+        else onSliderRefusal?.(id, e);
       };
       // Focus guard: a text-editing element owns the keyboard — let the native
       // edit keys through, dispatching NOTHING and preventing NOTHING (#1/#4).
@@ -218,36 +195,37 @@ export function useShortcuts(options: UseShortcutsOptions): void {
       // つまみだけは名乗り（`data-global-shortcuts`）で通す（B404）。
       if (blocksGlobalShortcuts(editableTarget)) {
         const id = keymap.resolve(chord);
-        // 板の中の欄は、打った文字があればそれを戻し、無ければ板を開いている間の断りを言う。ブラウザの文字の
-        // 取り消しは、板の外の欄（年の欄）の値を戻してしまうので、どちらでも使わない（B499）。
-        if ((id === COMMAND_ID.EditUndo || id === COMMAND_ID.EditRedo) && isBoardTextField(e.target)) {
-          if (!stepBoardTextHistory(id === COMMAND_ID.EditUndo ? 'undo' : 'redo')) explainRefusal(id);
-          e.preventDefault();
-          return;
-        }
-        // 空に戻した欄は文字の履歴に譲る。未入力の欄では、既定の動きでも別欄の入力を
-        // 戻してしまうことがあるので、他の欄に入力があれば打鍵を止める（B393）。
-        const textHistory = editableTarget?.textHistory;
-        if (textHistory !== undefined && (id === COMMAND_ID.EditUndo || id === COMMAND_ID.EditRedo)) {
-          if (textHistory === 'blocked') e.preventDefault();
-          return;
+        // 文字の欄の Ctrl+Z・Ctrl+Y は、その欄に打った文字だけを戻す・やり直す（B499・B507）。日本語の変換の
+        // 途中では何もしない。戻し切った欄（やり直す文字だけがある欄）からも、地図の取り消しへは抜けない。
+        const historyField =
+          id === COMMAND_ID.EditUndo || id === COMMAND_ID.EditRedo ? textFieldOf(e.target) : null;
+        if (historyField !== null) {
+          if (isImeComposingKey(e, false)) return;
+          if (stepTextHistory(historyField, id === COMMAND_ID.EditUndo ? 'undo' : 'redo')) {
+            e.preventDefault();
+            return;
+          }
         }
         const allowed =
           id !== undefined &&
           (EDITABLE_PASSTHROUGH.has(id) ||
             (editableTarget?.pristine === true &&
+              (historyField === null || !hasTextHistory(historyField)) &&
               PRISTINE_EDITABLE_PASSTHROUGH.has(id) &&
               editablePassthroughBlocked?.has(id) !== true));
         if (!allowed) {
           // つまみは打鍵を自分では受けないので、止めた理由を言う（B404 の残り）。
-          // 文字の欄は文字編集が受けているので黙る。
-          if (id !== undefined && isShortcutBlockingSlider(editableTarget)) explainRefusal(id);
+          // 文字の欄は文字編集が受けているので黙る。ただし戻す文字の無い Ctrl+Z・Ctrl+Y は、板やダイアログが
+          // 止めている間ならその理由を言う。
+          if (id !== undefined && (isShortcutBlockingSlider(editableTarget) || (historyField !== null && suspended))) {
+            explainRefusal(id);
+          }
           return;
         }
         if (suspended && alwaysAllowed?.has(id) !== true) {
           // 保存のように欄でも通す打鍵が、外側（板・ダイアログ・道具）で止まる形。
-          // つまみでは黙らず、外側の理由を言う。文字の欄は従来どおり黙る。
-          if (id !== undefined && isShortcutBlockingSlider(editableTarget)) explainRefusal(id);
+          // つまみと、文字の欄の Ctrl+Z・Ctrl+Y では黙らず、外側の理由を言う。文字の欄のほかの打鍵では黙る。
+          if (id !== undefined && (isShortcutBlockingSlider(editableTarget) || historyField !== null)) explainRefusal(id);
           return;
         }
         const passResult = dispatchChord(chord, keymap, registry, mode);
