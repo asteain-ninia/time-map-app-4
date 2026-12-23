@@ -249,7 +249,7 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
   'src/domain/vertex-coordinate-invariant.ts':
     '同じ番号の体の表記の割れ（同じ点だが表記が違う）を数える検査。同じ点かは samePointKey で先に分け、表記まで揃っているかだけを coordinatesEqual で問う',
   'src/ui/map/edit-session-snapshot.ts':
-    '動いた頂点に新しい番号を与えるか問う所。保存する体が動かす前の記録と表記まで同じなら旧番号を保ち、経度 180 → -180 の表記だけの変化も新しい番号にする（頂点不変化）',
+    '動いた頂点に新しい番号を与えるか問う所。保存する体が動かす前の記録と表記まで同じなら旧番号を保つ。記録の経度が [-180, 180) の外にある頂点は、別に samePointAcrossSeam で同じ場所かを問う（頂点不変化）',
   'src/ui/consistency-command.ts':
     '確定の前後の錨で、同じ id の頂点の体の記録が変わったかを問う（取り消しの通知に、記録の変わった地物を入れる。B387）',
   'src/ui/vertex-divergence-gate.ts':

@@ -38,6 +38,8 @@ import { movingVertexIds } from '../../domain/editing/drag-session';
 import {
   anchorLonToRef,
   foldedCoordinate,
+  isRepresentativeRing,
+  samePointAcrossSeam,
   storedCoordinate,
   unwrapRing,
   unwrapRingClosed,
@@ -94,6 +96,15 @@ function bodiesBefore(store: VertexStore, moved: readonly Vertex[]): Vertex[] {
   return out;
 }
 
+/**
+ * 保存の範囲 [-180, 180) の外の表記で記録された体（読み込んだ記録の経度 180 など）が、同じ場所へ戻っただけか。
+ * 保存する体は必ず範囲の中へ畳むので、ビットの比べでは同じ場所でも必ず「動いた」になる。範囲の中の体は畳んでも
+ * 変わらないので、ビットの比べだけで足りる。
+ */
+function returnedToOwnPlace(before: WorldCoordinate, stored: WorldCoordinate): boolean {
+  return !isRepresentativeRing([before]) && samePointAcrossSeam(before, stored);
+}
+
 /** 確定する提案の材料を組み立てる。頂点の体はここで保存の形に畳んで揃える（{@link storedBody}）。 */
 function storedSnapshot(input: Parameters<typeof buildSnapshot>[0], align = true): FeatureSnapshot {
   return buildSnapshot({ ...input, vertices: input.vertices.map((v) => storedBody(v, align)) });
@@ -106,8 +117,9 @@ function storedSnapshot(input: Parameters<typeof buildSnapshot>[0], align = true
  * 動いていない頂点（差分ゼロ、吸着で元の点に戻った等）は旧番号のままで、
  * 予約は捨てる。吸着が成立した主頂点（`sharePair.dragged`）は吸着先の番号へ
  * 付け替わる既存の経路が優先し、新しい番号を使わない。地物の記録は旧番号の
- * まま渡し、付け替えは確定側が全履歴に対して行う。表記だけ変わる移動
- * （経度 180 → -180）も座標が変わったものとして新しい番号になる。
+ * まま渡し、付け替えは確定側が全履歴に対して行う。同じ場所に戻って経度の
+ * 表記だけが変わる移動（経度 180 → -180）も動いていないものとし、記録の体を
+ * そのまま運ぶ（{@link returnedToOwnPlace}）。
  */
 function movedSnapshot(
   feature: Feature,
@@ -128,6 +140,7 @@ function movedSnapshot(
     if (sharePair !== undefined && v.id === sharePair.dragged) return v;
     const before = getVertex(store, v.id);
     if (before === undefined || coordinatesEqual(before.coordinate, v.coordinate)) return v;
+    if (returnedToOwnPlace(before.coordinate, v.coordinate)) return before;
     renames.set(v.id, reserved);
     return createVertex(reserved, v.coordinate);
   });

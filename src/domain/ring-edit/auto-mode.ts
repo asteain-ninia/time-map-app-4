@@ -18,7 +18,7 @@
 // its own geometry (R2 / R3 防御層) so the classification matches the validation
 // the rest of the unit runs (no divergent geometry — 教訓 5.26 趣旨).
 
-import type { WorldCoordinate } from '../coordinate';
+import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { anchorLonToRef, ringLonExtentCenter, unwrapRing } from '../geo/index';
 import {
   pointInPolygon,
@@ -62,6 +62,15 @@ export function resolveRing(store: VertexStore, ring: Ring): GeoRing | undefined
 }
 
 /**
+ * `point` を、解決済みの輪 `ring` と同じ周へ寄せる（360 度の整数倍だけ動かす）。地図の押下は画面に見えている
+ * 経度（何周ぶんでもありうる）で来て、輪は記録の周に居る。輪の先頭の頂点でなく経度の範囲の中央へ寄せるので、
+ * 180 度より広い輪でも、輪の内側の点は輪と同じ周に入る。
+ */
+export function onBranchOfRing(point: WorldCoordinate, ring: GeoRing): WorldCoordinate {
+  return createCoordinate(anchorLonToRef(point.lon, ringLonExtentCenter(ring)), point.lat);
+}
+
+/**
  * True iff `point` lies strictly within `ring`'s solid (inside, not merely on its
  * boundary). Boundary contact is NOT "inside the fill" — a first click exactly on
  * an edge is treated as outside the solid, so it starts an enclave rather than an
@@ -69,11 +78,7 @@ export function resolveRing(store: VertexStore, ring: Ring): GeoRing | undefined
  */
 export function strictlyInsideRing(point: WorldCoordinate, ring: GeoRing): boolean {
   const poly: GeoPolygon = [ring];
-  // Map clicks carry the displayed longitude (including whole turns). A resolved
-  // ring stays on its stored branch. Use the extent center, not its first vertex:
-  // a valid ring can be wider than 180 degrees.
-  const aligned = { lon: anchorLonToRef(point.lon, ringLonExtentCenter(ring)), lat: point.lat };
-  return pointInPolygon(quantizeCoordinate(aligned), poly) === POINT_LOCATION.Inside;
+  return pointInPolygon(quantizeCoordinate(onBranchOfRing(point, ring)), poly) === POINT_LOCATION.Inside;
 }
 
 /**
