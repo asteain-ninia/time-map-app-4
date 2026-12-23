@@ -47,6 +47,32 @@ describe('AddPropertyForm（出たらすぐ名前を打ち始められる）', (
     await user.keyboard('バアカ・アルラーク国');
     expect(name).toHaveValue('バアカ・アルラーク国');
   });
+
+  it('相手の欄を打って消した後は、未入力の欄も文字履歴ありと名乗る（B393）', async () => {
+    // どちらもまだ打っていない間は名乗りが無く、Ctrl+Z はメニューの「元に戻す」と
+    // 同じく大域へ通る（所有者の答え 2026-12-23「イ」）。片方を打って消すと、その
+    // 欄の文字履歴が残るので、もう片方の未入力の欄でも大域へ通してはいけない。
+    const user = userEvent.setup();
+    render(
+      <AddPropertyForm
+        showParent={false}
+        parentCandidates={[]}
+        defaultParentId={null}
+        currentYear={1200}
+        onChooseParent={vi.fn()}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    const name = screen.getByTestId('add-name');
+    const kind = screen.getByTestId('add-kind-label');
+    expect(name).not.toHaveAttribute('data-text-history');
+    expect(kind).not.toHaveAttribute('data-text-history');
+    await user.type(kind, '国');
+    await user.clear(kind);
+    expect(kind).toHaveAttribute('data-text-history', 'native');
+    expect(name).toHaveAttribute('data-text-history', 'blocked');
+  });
 });
 
 // バグ狩り 2026-11-08-4 の 1-5: 設定の「新規面の自動配色を既定で有効にする」を外しても、新しい面は

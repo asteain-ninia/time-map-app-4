@@ -91,9 +91,10 @@ describe('editFeatureInterval — 延びた年の、前から居ない上位領�
     expect(recordsOfC(after)).toEqual(['30〜:P']);
   });
 
-  it('直轄領だけ終わりを外して P の終わった後へ延ばすと、延ばした区間だけ所属を外して存在する', () => {
+  it('直轄領だけ終わりを外して P の終わった後へ延ばすと、延ばした区間は印を外してふつうの地物として存在する', () => {
     // 直轄領は上位領域の集約記録が無い年には存在しないと読まれるので、指したままでは
-    // 最上位と読めず、延ばしても地図に出てこない。延ばした区間だけが例外（印は残る）。
+    // 最上位と読めず、延ばしても地図に出てこない。所有者の答え（2026-12-23「ア」）:
+    // 上位領域が終わった年からは直轄領の印を外し、ふつうの地物として残す。土地は消えない。
     const d = leafTile('D', 0, 0, 10, 10, 'P');
     const ddTile = leafTile('DD', 10, 0, 10, 10, 'P', [d]);
     if (ddTile.feature.kind !== 'leaf') throw new Error('leaf');
@@ -113,7 +114,7 @@ describe('editFeatureInterval — 延びた年の、前から居ない上位領�
         return `${entry.start.year}〜${entry.end === null ? '' : entry.end.year}:${self.parentId === undefined ? '最上位' : String(self.parentId)}:${isDirectDomainLeaf(self) ? '直轄領' : '末端'}`;
       });
     // 前の錨の終わりは次の錨の開始（145 年）で効くので、明示の終わりは無い。
-    expect(records).toEqual(['0〜:P:直轄領', '145〜:最上位:直轄領']);
+    expect(records).toEqual(['0〜:P:直轄領', '145〜:最上位:末端']);
     expect(existingSliceAt(result.histories, y(200), calendar).features.map((f) => String(f.id))).toContain('DD');
   });
 });

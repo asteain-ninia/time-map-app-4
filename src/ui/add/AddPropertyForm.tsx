@@ -179,7 +179,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
           readOnly={busy}
           value={name}
           data-pristine={name.length === 0 ? 'true' : 'false'}
-          data-text-history={nameEdited ? 'native' : dirty ? 'blocked' : undefined}
+          data-text-history={nameEdited ? 'native' : dirty || kindEdited ? 'blocked' : undefined}
           onChange={(e) => {
             setNameEdited(true);
             setName(e.target.value);
@@ -197,7 +197,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
           readOnly={busy}
           value={kindLabel}
           data-pristine={kindLabel.length === 0 ? 'true' : 'false'}
-          data-text-history={kindEdited ? 'native' : dirty ? 'blocked' : undefined}
+          data-text-history={kindEdited ? 'native' : dirty || nameEdited ? 'blocked' : undefined}
           onChange={(e) => {
             setKindEdited(true);
             setKindLabel(e.target.value);

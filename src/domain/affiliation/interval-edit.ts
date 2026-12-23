@@ -43,6 +43,7 @@ import {
   isTopLevelByUser,
   withAggregateChildIds,
   withParentId,
+  withoutDirectDomainMark,
 } from '../feature';
 import { featureRecordAtIn } from '../editing/containing-history';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
@@ -872,6 +873,39 @@ function directDomainIntervalsIn(
 }
 
 /**
+ * 地物 `featureId` の記録のうち、`intervals` の中にあるものから直轄領の印を外す
+ * （区間の境目で錨を割る。所属は変えない）。存続期間の編集で直轄領を上位領域の
+ * 終わった後へ延ばした区間を、ふつうの地物にする処理（所有者の答え 2026-12-23）。
+ */
+function stripDirectDomainMarkWithin(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  intervals: readonly TimeInterval[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const index = histories.findIndex((h) => h.featureId === featureId);
+  const history = index >= 0 ? histories[index] : undefined;
+  if (history === undefined || intervals.length === 0) return histories;
+  const markedHere = (entry: AnchorEntry): boolean =>
+    entry.anchor.snapshot.features.some((f) => f.id === featureId && isDirectDomainLeaf(f));
+  const series = splitSeriesAtTimes(history.series, featureId, boundariesOf(intervals), calendar, markedHere);
+  let changed = false;
+  const entries = series.entries.map((entry) => {
+    if (!insideAny(entry.start, intervals, calendar) || !markedHere(entry)) return entry;
+    changed = true;
+    return withEntrySnapshot(
+      entry,
+      createAnchorSnapshot(
+        entry.anchor.snapshot.features.map((f) => (f.id === featureId ? withoutDirectDomainMark(f) : f)),
+        entry.anchor.snapshot.vertices,
+      ),
+    );
+  });
+  if (!changed) return histories;
+  return histories.map((h, i) => (i === index ? { featureId, series: normalizeSeries(entries, calendar) } : h));
+}
+
+/**
  * 地物 `featureId` が直轄領として上位領域を指しているのに、その上位領域の集約地物の記録が
  * 無い区間を、上位領域ごとに返す。直轄領はその区間では存在しないと読まれる
  * （`hierarchy/existence.ts` の決まり 3）ので、ふつうの末端地物と違って「指したまま
@@ -1459,9 +1493,10 @@ function coreEdit(
   // 例外は直轄領だけ: 直轄領は上位領域の集約地物の記録が無い年には存在しないと読まれる
   // （`hierarchy/existence.ts` の決まり 3）ので、指したままでは最上位と読めず、終わりを
   // 外して上位領域の終わった後へ延ばしても地図に出てこない（編集が黙って効かない）。
-  // この編集で新たに上位領域の集約記録が無い年へ入った区間だけ、直轄領の印を残したまま
-  // 所属を外して、その年は最上位の直轄領として存在させる（仮決定 30 の形。所属変更で
-  // 離れるときに印が外れる）。編集の前からその状態だった区間は触らない（存在しなかった
+  // この編集で新たに上位領域の集約記録が無い年へ入った区間だけ、所属と直轄領の印を
+  // 外して、その年はふつうの最上位の地物として存在させる（所有者の答え 2026-12-23
+  // 「ア」: 上位領域が終わった年からは印を外してふつうの地物として残す。土地は消えない。
+  // 要件定義書 §4.7 原則 7）。編集の前からその状態だった区間は触らない（存在しなかった
   // 年を後から出現させない）。上位領域が後の年に戻る区間は指したままなので、戻れば
   // そのまま下位領域に戻る。
   const absentAfter = directDomainAbsentParentIntervals(base, featureId, calendar);
@@ -1475,6 +1510,7 @@ function coreEdit(
       );
       if (newlyAbsent.length === 0) continue;
       base = repointParentWithin(base, [featureId], parentId, undefined, newlyAbsent, calendar);
+      base = stripDirectDomainMarkWithin(base, featureId, newlyAbsent, calendar);
       parents.add(parentId);
     }
   }

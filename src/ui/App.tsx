@@ -2739,6 +2739,7 @@ export function App(): JSX.Element {
     boardHoldsInput,
   } = useKeyboardOwnership({
     conflictState,
+    toolPointUndoAvailable,
     helpModalOpen,
     fileModalOpen,
     openToolModals,

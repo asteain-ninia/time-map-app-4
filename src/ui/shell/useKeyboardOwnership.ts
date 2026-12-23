@@ -317,6 +317,8 @@ export interface KeyboardOwnershipDeps extends Pick<
 > {
   readonly conflictState: ConflictPending | null;
   readonly jumpOpen: boolean;
+  /** 道具の点戻しが登録されているか（メニューの「元に戻す」が点を戻す間だけ真）。 */
+  readonly toolPointUndoAvailable: boolean;
   readonly mapReady: boolean;
   readonly focusOwnerRef: MutableRefObject<FocusOwner>;
   readonly draftingToolsRef: MutableRefObject<readonly DraftingTool[]>;
@@ -344,6 +346,7 @@ export interface KeyboardOwnership {
 
 export function useKeyboardOwnership({
   conflictState,
+  toolPointUndoAvailable,
   helpModalOpen,
   fileModalOpen,
   openToolModals,
@@ -459,12 +462,15 @@ export function useKeyboardOwnership({
       : undefined;
   // **文字の欄に焦点があると、持ち主は `text` になって道具が隠れる**（B405）。
   // その間も道具の点は残っているので、「打ちかけの無い欄では Ctrl+Z・Ctrl+K を
-  // 大域へ通す」緩和だけは、道具の状態で止める。戻す点がある間は取り消し・
-  // やり直しを止める（道具の点が行き先のはずで、大域の操作が戻るのは行き先の
-  // 食い違い）。錨を作る（Ctrl+K）は、道具が対象を掴んでいる間は地図に焦点が
-  // あっても止まるので、欄の中でも同じにする。戻す点が無い間の取り消しは、
-  // 地図に焦点があるときと同じく大域へ譲る（B64）。
-  const editablePassthroughBlocked = toolHoldsUndoPoint
+  // 大域へ通す」緩和だけは、道具の状態で止める。止めるのは、道具の点戻しが
+  // 登録されている間（＝メニューの「元に戻す」が点を戻す間）だけにする。
+  // 分割・穴あけの後の名前入力段では登録が無く、メニューは大域の履歴を取り消すので、
+  // まだ文字を打っていない欄の Ctrl+Z も同じく大域へ通す（所有者の答え
+  // 2026-12-23「イ」、B393）。名前入力段まで「戻す点あり」と数える
+  // `toolHoldsUndoPoint` で止めると、Ctrl+Z だけ何も起きず理由も出なかった。
+  // 錨を作る（Ctrl+K）は、道具が対象を掴んでいる間は地図に焦点があっても
+  // 止まるので、欄の中でも同じにする。
+  const editablePassthroughBlocked = toolPointUndoAvailable
     ? BLOCKED_WHILE_TOOL_HOLDS_UNDO_POINT
     : toolOwnsKeyboard
       ? BLOCKED_WHILE_TOOL_OWNS_KEYBOARD
