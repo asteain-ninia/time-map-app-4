@@ -35,8 +35,6 @@ export type DomainRoot = DomainProject;
 export interface PreparedProjectSettingsChange {
   /** 保存すると右サイドバーの入力が失われる（配色が変わる・年が範囲へ寄る）ので、先に聞く。 */
   readonly needsPropertyConsent: boolean;
-  /** 入力を捨てる確認がもう出ていて、配色の保存がその戻り先の姿を変えてしまうので断る。 */
-  readonly blockedByPropertyConsent?: boolean;
   readonly commit: () => boolean;
 }
 

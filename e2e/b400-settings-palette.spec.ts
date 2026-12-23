@@ -48,14 +48,6 @@ for (const route of ['exact', 'middle'] as const) test(`B400: パレット保存
     await save.click();
     const consent = page.getByTestId('settings-property-consent');
     const undo = page.getByTestId('app-can-undo');
-    if (at === 1150) {
-      await expect(settings).toHaveCount(0);
-      await expect(consent).toHaveCount(0);
-      await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
-      await expect(name).toHaveValue('編集中');
-      await expect(undo).toHaveText('1');
-      return;
-    }
     const keep = page.getByTestId('settings-property-keep');
     await expect(keep).toBeFocused();
     await expect(undo).toHaveText('0');

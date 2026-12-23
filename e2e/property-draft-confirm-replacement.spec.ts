@@ -17,9 +17,11 @@ import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { UNSAVED_STRINGS } from '../src/ui/file-ops/strings';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
+import { PROJECT_FIELD_STRINGS } from '../src/ui/settings/strings';
 
 import {
-  enterEditMode, expectCoveredByDraftConfirm, jumpToYear, launchApp, loadProject, projectStats, requestYear,
+  armAddAreaTool, enterEditMode, expectCoveredByDraftConfirm, jumpToYear, launchApp, loadProject, placeVertices,
+  projectStats, requestYear, squareCorners, worldToClient,
 } from './helpers';
 import { FRESH_LAUNCH } from './shared-launch';
 
@@ -116,5 +118,72 @@ test.describe('右の欄の確認が出ている間の、窓を閉じる・新�
         await app.close().catch(() => undefined);
       }
     });
+  }
+});
+
+// 追加の保存が進んでいる間に設定を開き、保存が終わって新しい地物へ選択が移ると、設定が開いたまま確認が立つ。
+// 確認は設定の上に出て、先に答えてもらう。保存は一瞬で終わるので、途中で止めてから設定を開く。
+test('設定を開いている間に立った確認は、設定の上に出る。Esc は確認だけに効き、入力も設定も残る', async () => {
+  const path = writeProject('settings.gimoza', ['b']);
+  const { app, page } = await launchApp();
+  try {
+    expect(await loadProject(page, path)).toBe('loaded');
+    await jumpToYear(page, 1200);
+    await enterEditMode(page);
+    await page.getByTestId('feature-list-item-b').click();
+    await page.getByTestId('sidebar-tab-properties').click();
+    const name = page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel);
+    await name.fill('Unconfirmed name');
+
+    await armAddAreaTool(page);
+    const at = await worldToClient(page, { lon: 30, lat: 5 });
+    await placeVertices(page, squareCorners(at.x, at.y, 30));
+    await page.getByTestId('add-complete').click();
+    await page.getByTestId('add-name').fill('New face');
+    // 進み具合を出す長さだけ時計を進め、区切りの続き（遅れ 0 の setTimeout）を溜めておく。
+    const release = await page.evaluateHandle(() => {
+      const now = performance.now.bind(performance);
+      const later = window.setTimeout;
+      const held: (() => void)[] = [];
+      let skew = 0;
+      performance.now = () => { skew += 130; return now() + skew; };
+      window.setTimeout = ((run: () => void, delay?: number) =>
+        delay === 0 ? held.push(run) : later(run, delay)) as typeof window.setTimeout;
+      return () => {
+        performance.now = now;
+        window.setTimeout = later;
+        for (const run of held) run();
+      };
+    });
+    await page.getByTestId('add-save').click();
+    await expect(page.getByTestId('add-save-busy')).toBeVisible();
+    await page.getByTestId('menu-tools').click();
+    await page.getByTestId('menu-items-tools').locator('[data-command="tools.settings"]').click();
+    const settings = page.getByTestId('settings-dialog');
+    await expect(settings).toBeVisible();
+    await page.getByTestId('settings-tab-project').click();
+    const maxYear = page.getByLabel(PROJECT_FIELD_STRINGS.timelineMaxYear);
+    await maxYear.fill('3000');
+    await release.evaluate((run) => run());
+
+    const confirm = page.getByTestId('draft-discard-confirm');
+    await expect(confirm).toBeVisible();
+    await expect(settings).toBeVisible();
+    await expectCoveredByDraftConfirm(page, 'settings-save');
+    await expectCoveredByDraftConfirm(page, 'settings-tab-project');
+    expect(await confirm.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expect(settings).toBeVisible();
+    await expect(maxYear).toBeFocused();
+    await expect(maxYear).toHaveValue('3000');
+    await expect(page.getByTestId('app-active-feature')).toHaveText('b');
+    await expect(name).toHaveValue('Unconfirmed name');
+    await page.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
+    await expect(name).toHaveValue('Unconfirmed name');
+  } finally {
+    await app.close().catch(() => undefined);
   }
 });
