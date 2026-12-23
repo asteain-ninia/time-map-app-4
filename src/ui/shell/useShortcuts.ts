@@ -148,6 +148,9 @@ export function useShortcuts(options: UseShortcutsOptions): void {
       return;
     }
 
+    // 直前の Ctrl+Z・Ctrl+Y で断りの文が出たか（押しっぱなしの繰り返しで既定の
+    // 動きを止めるためだけに覚える。文そのものは書き直さない）。
+    let undoRedoRefusalSpoken = false;
     const onKeyDown = (e: KeyboardEvent): void => {
       const chord = keyChordFromEvent(e);
       // **止めた打鍵の理由を言うか**（B141 / B404 の残り）。止めていなくても効かない
@@ -159,16 +162,24 @@ export function useShortcuts(options: UseShortcutsOptions): void {
       // 呼び出し側が組み合わせで見る（`focus-owner.ts` の `shortcutRefusalOf`）。
       const explainRefusal = (id: CommandId): void => {
         if (MAP_FOCUS_ONLY_COMMANDS.has(id) && !focusIsOnMap(e.target)) return;
-        if (e.repeat) return;
         if (e.defaultPrevented) return;
+        const isUndoRedo = id === COMMAND_ID.EditUndo || id === COMMAND_ID.EditRedo;
+        // 押しっぱなしの繰り返しでは断りの文を書き直さない。ただし Ctrl+Z・Ctrl+Y の
+        // 既定の動き（文字の取り消し）は繰り返しでも止める。止めないと、深さ・表示の
+        // 板を開いたまま押し続けたときに、前に書き替えた別の欄（年の欄）の値だけが
+        // 戻る。道具が自分で受ける打鍵かどうかは、繰り返しでは呼び出し側に訊かない
+        // 代わりに、直前の同じ打鍵で断りの文が出たときだけ止める。
+        if (e.repeat) {
+          if (isUndoRedo && undoRedoRefusalSpoken) e.preventDefault();
+          return;
+        }
         // 実行はしない。理由を呼び出し側へ渡し、断りの文が出た Ctrl+Z・Ctrl+Y だけは
         // 既定の動きも止める。止めないと、焦点が板のボタンにある間でもブラウザの
         // 文字の取り消しが前に書き替えた別の欄（年の欄）の値を戻してしまう。
         // 道具が自分で受ける打鍵は呼び出し側が false を返し、既定の動きも止めない。
         const spoken = suspended ? onSuspendedRefusal?.(id, e) : onSliderRefusal?.(id, e);
-        if (spoken === true && (id === COMMAND_ID.EditUndo || id === COMMAND_ID.EditRedo)) {
-          e.preventDefault();
-        }
+        undoRedoRefusalSpoken = spoken === true && isUndoRedo;
+        if (undoRedoRefusalSpoken) e.preventDefault();
       };
       // Focus guard: a text-editing element owns the keyboard — let the native
       // edit keys through, dispatching NOTHING and preventing NOTHING (#1/#4).
