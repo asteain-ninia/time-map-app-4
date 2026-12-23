@@ -125,15 +125,16 @@ export const PROPERTY_STRINGS = {
    * （U-1 違反）。出口 1 か所でこれに落とす（教訓 5.51）。
    */
   unnamedFeature: FEATURE_NAME_TEXT.unnamedFeature,
-  /** 存続期間の操作は押した瞬間に効くことを明記する（N-46 を揃えた残り）。 */
-  intervalImmediateHint:
-    'ここの操作は押した瞬間に効きます（Ctrl+Z で元に戻せます）。',
+  /** 存続期間の欄の断りを、保存の列で言うとき。どちらの欄かを頭に付ける。 */
+  intervalFieldError: (title: string, error: string): string => `${title}: ${error}`,
+  /** ［保存］で存続期間がどう変わるか（保存の列。押すまでは一覧も時間軸も元のまま）。 */
+  saveIntervalEffect: (before: string, after: string): string =>
+    `歴史の錨の存続期間を「${before}」から「${after}」に変えます。`,
+  /** 存続期間を変えると、名前などを書く年に地物が存在しなくなる（一緒に保存できない）。 */
+  intervalLeavesSaveYear: (year: string): string =>
+    `この存続期間にすると、${year}にはこの地物が存在しなくなり、一緒に保存するほかの変更を記録できません。`,
 
   // -- 存続期間編集 (HB3-12, FR-54〜FR-59) ------------------------------------
-  /** Edit the anchor's appear-year (U09 changeStart). */
-  startYearEditLabel: '開始年',
-  /** Edit the anchor's disappear-year (U09 setEnd). */
-  endYearEditLabel: '終了年',
   /** Title of the 開始 year/month/day input (FR-70 — shared YearMonthDayInput). */
   intervalStartTitle: '開始',
   /** Title of the 終了 year/month/day input (FR-70 — shared YearMonthDayInput). */
@@ -143,14 +144,12 @@ export const PROPERTY_STRINGS = {
    * coarser granularity (年のみ / 年月まで) — 空欄=未指定を明示 (FR-70, 教訓 5.18).
    */
   intervalGranularityHint: '月・日は「未指定」で省略できます（年のみ／年月まで）。',
-  /** Apply the existence-period edit. */
-  intervalApplyLabel: '反映',
   /** Clear the end (open-ended / 継続中, U09 setEnd null). */
   intervalClearEndLabel: '継続中にする',
   /**
    * FR-70 (F2): switch an open-ended (継続中) end into concrete date entry. Required
    * before a non-null end TimePoint can be dispatched, so a 継続中 anchor is never
-   * silently closed by an untouched「反映」(存続期間データ保護).
+   * silently closed by a save that did not touch it (存続期間データ保護).
    */
   intervalSpecifyEndLabel: '終了を指定',
   /** Delete this anchor (U09 deleteAnchor). */
@@ -211,8 +210,8 @@ export const PROPERTY_STRINGS = {
   detailDocTextareaLabel: '作業メモ',
   /** Shown when the作業メモ has no content yet. */
   detailDocEmpty: '作業メモはまだありません。',
-  /** 作業メモに専用の保存ボタンが無いことを言う（N-46 を揃えた結果）。 */
-  detailDocSaveHint: '名前や見た目と一緒に、下の保存ボタンで確定します。',
+  /** 作業メモと存続期間に専用の保存ボタンが無いことを言う（N-46 を揃えた結果）。 */
+  savedTogetherHint: '名前や見た目と一緒に、下の保存ボタンで確定します。',
 
   // -- 地物種別 (種別) の日本語表示ラベル (要件定義書 §4) --------------------
   // 詳細パネル等の「種別」行に出るドメイン kind の日本語名。ドメインの

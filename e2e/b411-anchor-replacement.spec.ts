@@ -29,7 +29,7 @@ test('B411: 置き換える記録を先に見せ、承認で一手だけ変え�
     await page.getByTestId('anchor-section-summary').click();
     await page.getByTestId(`anchor-interval-summary-${source}`).click();
     const year = page.getByTestId(`anchor-interval-start-${source}-year`);
-    const submit = page.getByTestId(`anchor-interval-start-${source}-confirm`);
+    const submit = page.getByTestId('save-button');
     const before = await projectStats(page);
     await year.fill('2500');
     await submit.click();

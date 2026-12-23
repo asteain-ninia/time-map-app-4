@@ -109,9 +109,7 @@ async function changeStartOfSelected(page: Page, year: number): Promise<void> {
   await openPropertySection(page, 'anchor-section');
   await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').first());
   await page.locator('[data-testid^="anchor-interval-start-"][data-testid$="-year"]').first().fill(String(year));
-  await clickClearOfStickyBars(
-    page.locator('[data-testid^="anchor-interval-start-"][data-testid$="-confirm"]').first(),
-  );
+  await page.getByTestId('save-button').click();
 }
 
 /** 開き直す。修復の板・未保存の確認が出たら失敗にする。 */

@@ -95,9 +95,7 @@ async function changeFirstAnchorStart(page: Page, parentId: string, year: number
   await openPropertySection(page, 'anchor-section');
   await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').first());
   await page.locator('[data-testid^="anchor-interval-start-"][data-testid$="-year"]').first().fill(String(year));
-  await clickClearOfStickyBars(
-    page.locator('[data-testid^="anchor-interval-start-"][data-testid$="-confirm"]').first(),
-  );
+  await page.getByTestId('save-button').click();
 }
 
 /** 1000 年に州 2 件を描き、印を付けて新しい上位領域「ローマ帝国」の下へ入れる。州の id とローマ帝国の id を返す。 */

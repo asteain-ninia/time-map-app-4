@@ -113,6 +113,7 @@ describe('B456: 重なりの画面で止まっている変更と終了の確認'
   it('「終わりを外す」で止まっているとき、描きかけと言わない。やめれば閉じず、破棄すれば閉じる', async () => {
     const app = await mountEditing(laterOverlapWorld(), 'b');
     await app.click('anchor-interval-end-anchor-b-0-clear');
+    await app.click('save-button');
     const first = await askClose(app);
     expect(first.body).toContain(PAUSED);
     expect(first.body).not.toContain('描きかけ');
@@ -132,6 +133,7 @@ describe('B456: 重なりの画面で止まっている変更と終了の確認'
     await app.tap('knife-input-layer', 14, 11);
     await app.tap('knife-input-layer', 14, -1);
     await app.click('anchor-interval-end-anchor-b-0-clear');
+    await app.click('save-button');
     const asked = await askClose(app);
     expect(asked.body).toContain('描きかけ');
     expect(asked.body).toContain(PAUSED);

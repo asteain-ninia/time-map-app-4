@@ -26,8 +26,8 @@ export const EDIT_PLAN_STRINGS = {
   noteNotYearAligned: '月日の付いた年には記録を作れません',
   saveLabelOverwrite: (year: string): string => `${year}の錨を上書き保存`,
   saveLabelNewAnchor: (year: string): string => `${year}に錨を作って保存`,
-  /** 押せないときのボタン文言（行き先を約束しない）。 */
-  saveLabelDisabled: '保存',
+  /** 行き先を約束しないボタンの文字（押せないとき・存続期間だけを保存するとき）。 */
+  saveLabelPlain: '保存',
   reasonFeatureAbsent: (year: string): string =>
     `${year}にはこの地物がまだありません。存在する年へ移ると保存できます。`,
   reasonFeatureEnded: (year: string): string =>

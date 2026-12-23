@@ -1,0 +1,120 @@
+// 存続期間の下書きの読み取り（B29）。欄の断り・保存の列の 1 行・保存に渡す操作は、全部ここの結果を使う。
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
+import { createAnchorEntry, type AnchorEntry } from '../../domain/anchor-series';
+import { asAnchorId, asFeatureId } from '../../domain/ids';
+import { getCalendar } from '../../domain/time/calendar';
+import { timePointYear, timePointYearMonth } from '../../domain/time/time-point';
+import { createVertexStore } from '../../domain/vertex';
+import { EMPTY_YMD_DRAFT, type YmdDraft } from '../timeline/ymd-draft';
+
+import { ANCHOR_INTERVAL_OP, type PropertyEditIntent, type PropertyEditValues } from './contracts';
+import {
+  intervalDraftOf,
+  intervalDraftsEqual,
+  propertySaveSteps,
+  readIntervalDraft,
+  rebasePropertyDraft,
+  type IntervalDraft,
+} from './interval-draft';
+
+const cal = getCalendar('gregorian');
+const fid = asFeatureId('F');
+const entryOf = (start: number, end: number | null, id = 'a1'): AnchorEntry =>
+  createAnchorEntry(
+    createAnchor(asAnchorId(id), createAnchorSnapshot([], createVertexStore([]))),
+    timePointYear(start),
+    end === null ? null : timePointYear(end),
+  );
+const year = (y: number | string): YmdDraft => ({ ...EMPTY_YMD_DRAFT, yearText: String(y) });
+const draftOf = (entry: AnchorEntry, patch: Partial<IntervalDraft> = {}): IntervalDraft => ({
+  ...intervalDraftOf(entry)!,
+  ...patch,
+});
+const read = (entry: AnchorEntry, patch: Partial<IntervalDraft>) =>
+  readIntervalDraft(fid, draftOf(entry, patch), entry, cal);
+const opsOf = (entry: AnchorEntry, patch: Partial<IntervalDraft>) => read(entry, patch).intents.map((i) => i.op);
+
+describe('readIntervalDraft', () => {
+  it('触っていない・打ち方だけが違う・継続中のまま空の欄を開いただけなら、変更なし', () => {
+    const bounded = entryOf(500, 900);
+    expect(read(bounded, {}).changed).toBe(false);
+    expect(read(bounded, { start: year('0500') }).changed).toBe(false);
+    expect(read(entryOf(500, null), { end: EMPTY_YMD_DRAFT }).changed).toBe(false);
+  });
+
+  it('粒度だけの違い（500年 と 500年1月）は変更', () => {
+    const entry = entryOf(500, 900);
+    const start = { ...year(500), monthSpecified: true, monthText: '1' };
+    expect(read(entry, { start }).intents).toEqual([
+      expect.objectContaining({ op: ANCHOR_INTERVAL_OP.ChangeStart, newStart: timePointYearMonth(500, 1) }),
+    ]);
+  });
+
+  it('両方を変えたときの順: 終わりを後ろへ動かす・外すなら終了が先、それ以外は開始が先', () => {
+    const entry = entryOf(500, 900);
+    const { ChangeStart, SetEnd } = ANCHOR_INTERVAL_OP;
+    // 1000〜1200 年へ: 開始が先だと、途中で開始（1000 年）が終わり（900 年）を追い越す。
+    expect(opsOf(entry, { start: year(1000), end: year(1200) })).toEqual([SetEnd, ChangeStart]);
+    expect(opsOf(entry, { start: year(1000), end: null })).toEqual([SetEnd, ChangeStart]);
+    // 100〜300 年へ: 終了が先だと、途中で終わり（300 年）が開始（500 年）より前になる。
+    expect(opsOf(entry, { start: year(100), end: year(300) })).toEqual([ChangeStart, SetEnd]);
+  });
+
+  it('終わりのある欄を空にしただけでは「継続中」にせず、読めない年として断る', () => {
+    const reading = read(entryOf(500, 900), { end: EMPTY_YMD_DRAFT });
+    expect(reading.endError).not.toBeNull();
+    expect(reading.refusal).not.toBeNull();
+    expect(reading.intents).toEqual([]);
+  });
+
+  it('開始と終了が同じ・逆なら、触った欄の下で断る', () => {
+    const entry = entryOf(500, 900);
+    expect(read(entry, { start: year(900) })).toMatchObject({ endError: null, intents: [] });
+    expect(read(entry, { start: year(900) }).startError).not.toBeNull();
+    expect(read(entry, { end: year(400) }).endError).not.toBeNull();
+  });
+
+  it('別の歴史の錨の下書きは読まない', () => {
+    expect(readIntervalDraft(fid, draftOf(entryOf(1, 2, 'other')), entryOf(500, 900), cal).changed).toBe(false);
+  });
+});
+
+describe('下書きを新しい確定値の上へ移す', () => {
+  const values: PropertyEditValues = {
+    name: '甲', kindLabel: '', referenceName: '', detailDocument: '', autoColorEnabled: false, fillColor: '',
+    fillOpacity: 1, selectedColor: '', selectedOpacity: 1, borderColor: '', paletteTheme: '',
+  };
+  const old = entryOf(500, 900);
+
+  it('変えた欄だけを残し、変えていない欄は今の確定値に合わせる', () => {
+    const next = rebasePropertyDraft(
+      { values, interval: draftOf(old, { start: year(450) }) },
+      { values, interval: draftOf(old) },
+      { values, interval: draftOf(entryOf(500, 950)) },
+      cal,
+    );
+    expect(next.interval).toMatchObject({ start: year(450), end: { yearText: '950' } });
+  });
+
+  it('別の歴史の錨へは付け替えない（触っていない錨の年を変えない）', () => {
+    const other = draftOf(entryOf(900, null, 'a2'));
+    const next = rebasePropertyDraft(
+      { values, interval: draftOf(old, { start: year(450) }) },
+      { values, interval: draftOf(old) },
+      { values, interval: other },
+      cal,
+    );
+    expect(intervalDraftsEqual(next.interval, other, cal)).toBe(true);
+  });
+
+  it('保存の順: 見ている年の歴史の錨を上書きするなら名前などが先、新しく作るなら存続期間が先', () => {
+    const attributes: PropertyEditIntent = { featureId: fid, editTime: timePointYear(500), attributes: values };
+    const { intents } = read(old, { start: year(450) });
+    expect(propertySaveSteps(intents, attributes, true)).toEqual([attributes, ...intents]);
+    expect(propertySaveSteps(intents, attributes, false)).toEqual([...intents, attributes]);
+    expect(propertySaveSteps(intents, null, true)).toEqual(intents);
+  });
+});

@@ -21,7 +21,16 @@ import {
   createBasicAttributes,
   createColorInfo,
 } from '../../domain/attributes';
-import { normalizeKindLabel, normalizeReferenceName, type Feature } from '../../domain/feature';
+import {
+  normalizeKindLabel,
+  normalizeReferenceName,
+  withAttributes,
+  withColor,
+  withDetailDocument,
+  withKindLabel,
+  withReferenceName,
+  type Feature,
+} from '../../domain/feature';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import type { PropertyEditIntent, PropertyEditValues } from './contracts';
@@ -135,6 +144,38 @@ export function isNoOpEdit(feature: Feature, next: PropertyEditValues): boolean 
   return (
     basicAttributesEqual(feature.attributes, nextAttrs) &&
     colorInfoEqual(feature.color, nextColor)
+  );
+}
+
+/** 欄の値を当てた地物（形は変えない）。保存の確定が使う。 */
+export function featureWithEditValues(feature: Feature, v: PropertyEditValues): Feature {
+  return withReferenceName(
+    withDetailDocument(
+      withKindLabel(
+        withColor(
+          // 飾りの開始年／終了年は保存の対象ではない（A7 / GPT#8）。地物が持って
+          // いる値をそのまま持ち越す（画面では読み取り専用に出している）。
+          withAttributes(
+            feature,
+            createBasicAttributes(v.name, feature.attributes.startYear, feature.attributes.endYear),
+          ),
+          createColorInfo(
+            v.autoColorEnabled,
+            v.fillColor,
+            v.selectedColor,
+            v.borderColor,
+            v.paletteTheme,
+            v.fillOpacity,
+            v.selectedOpacity,
+          ),
+        ),
+        // 空文字・空白だけ = 付いていない（withKindLabel が absent へ正規化する）。
+        v.kindLabel,
+      ),
+      v.detailDocument,
+    ),
+    // 空文字 = 付いていない（withReferenceName が absent へ正規化する）。
+    v.referenceName,
   );
 }
 

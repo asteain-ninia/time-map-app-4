@@ -740,7 +740,11 @@ const EDITS: readonly (readonly [string, EditCase])[] = [
     await app.click('vertex-delete-impact-confirm');
   })],
   ['存続期間の編集', editCase('edit.select', mergeWorld, { feature: 'b' },
-    (app) => app.click('anchor-interval-end-anchor-b-0-clear'))],
+    async (app) => {
+      // やめた後は「継続中」の入力が残っているので、もう一度［保存］を押すだけでよい（B29）。
+      if (!app.has('anchor-interval-end-anchor-b-0-open')) await app.click('anchor-interval-end-anchor-b-0-clear');
+      await app.click('save-button');
+    })],
 ];
 
 const PAUSED: readonly (readonly [string, PausedCase])[] = [

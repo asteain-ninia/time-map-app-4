@@ -509,7 +509,7 @@ test.describe('読み込みの間の編集', () => {
     }
   });
 
-  test('存続期間の欄（記録の漏斗の関門だけが守る）: 開始年の即時の編集を断り、履歴も形も変わらない', async () => {
+  test('存続期間の欄（記録の漏斗の関門だけが守る）: 開始年の保存を断り、履歴も形も変わらない', async () => {
     const { app, page } = await launchApp({ extraEnv: failingLoadEnv() });
     try {
       await savedFace(page);
@@ -518,20 +518,20 @@ test.describe('読み込みの間の編集', () => {
       const panel = page.getByTestId('sidebar-panel-properties');
       await panel.locator('[data-testid^="anchor-interval-summary-"]').first().click();
       const year = panel.locator('[data-testid^="anchor-interval-start-"][data-testid$="-year"]').first();
-      const confirm = panel.locator('[data-testid^="anchor-interval-start-"][data-testid$="-confirm"]').first();
+      const save = page.getByTestId('save-button');
       const interval = panel.getByRole('status').filter({ hasText: '→' });
       await expect(interval).toContainText('1500');
       await startHeldLoad(app, page);
 
       await year.fill('1400');
-      await confirm.click();
+      await save.click();
       await expectRefusedAndStays(page);
       await expect(interval).toContainText('1500');
       await expect(year).toHaveValue('1400');
 
       await releaseLoads(app);
       await expect(page.getByTestId(STATUS)).not.toContainText(REFUSED);
-      await confirm.click();
+      await save.click();
       await expect(interval).toContainText('1400');
     } finally {
       await app.close();

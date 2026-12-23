@@ -433,7 +433,7 @@ describe('B370: 下位領域の一覧だけの錨の開始を動かす', () => {
         fireEvent.change(screen.getByTestId('anchor-interval-start-anchor-P-1-year'), { target: { value: String(year) } });
       });
       const undo = app.text('app-can-undo');
-      await app.click('anchor-interval-start-anchor-P-1-confirm');
+      await app.click('save-button');
       const after = app.store.getState().domain;
       if (kind === 'rename') {
         expect(after).not.toBe(before);
@@ -445,9 +445,13 @@ describe('B370: 下位領域の一覧だけの錨の開始を動かす', () => {
       expect(after).toBe(before);
       expect(after.histories.find((h) => h.featureId === fid('P'))?.series.entries.map((e) => e.start)).toEqual([priorYear, changeYear]);
       expect(app.text('app-can-undo')).toBe(undo);
-      expect(app.text('anchor-interval-message-anchor-P-1')).toBe(kind === 'same-date'
-        ? '値が変わっていません。存続期間はそのままです。'
-        : '開始を動かしても、各時点の記録は変わりません。開始は動かしませんでした。');
+      if (kind === 'same-date') {
+        // 同じ年を打っただけなら変更なしのまま。保存は押せない。
+        expect(screen.getByTestId('save-button')).toHaveProperty('disabled', true);
+        expect(app.has('save-message')).toBe(false);
+      } else {
+        expect(app.text('save-message')).toContain('開始を動かしても、各時点の記録は変わりません。開始は動かしませんでした。');
+      }
     },
   );
 });
@@ -721,7 +725,7 @@ describe('B392: 存続期間の変更を元に戻す枠', () => {
     act(() => {
       fireEvent.change(screen.getByTestId(`${entry}-year`), { target: { value: '1700' } });
     });
-    await app.click(`${entry}-confirm`);
+    await app.click('save-button');
     const after = app.store.getState().domain;
     expect(after).not.toBe(before);
     expect(featureByIdAt(after, timePointYear(1500), fid('l'))?.attributes.name).toBe(name);
@@ -766,7 +770,7 @@ describe('B392: 存続期間の変更を元に戻す枠', () => {
     act(() => {
       fireEvent.change(screen.getByTestId(`${entry}-year`), { target: { value: '1700' } });
     });
-    await app.click(`${entry}-confirm`);
+    await app.click('save-button');
     const after = app.store.getState().domain;
     expect(after).not.toBe(before);
     expect(after.histories.find((h) => h.featureId === fid('p'))?.series.entries[0]?.end?.year).toBe(1700);
@@ -842,6 +846,7 @@ describe('競合解決のダイアログを閉じた後の道具', () => {
     await app.tap('knife-input-layer', 14, -1);
     expect(app.text('knife-point-count')).toBe('2');
     await app.click('anchor-interval-end-anchor-b-0-clear');
+    await app.click('save-button');
     await resolveConflict(app);
     expect(app.has('knife-draft-discard-confirm')).toBe(false);
     expect(app.text('knife-point-count')).toBe('2');
@@ -855,6 +860,7 @@ describe('競合解決のダイアログを閉じた後の道具', () => {
     await app.tap('knife-input-layer', 14, 11);
     expect(app.text('knife-point-count')).toBe('1');
     await app.click('anchor-interval-end-anchor-b-0-clear');
+    await app.click('save-button');
     await app.click('conflict-cancel');
     expect(app.text('knife-point-count')).toBe('1');
   });
@@ -2592,14 +2598,14 @@ it('B268: 中身の無い錨の開始年を唯一の中身のある錨へ動か�
       target: { value: '1000' },
     });
   });
-  await app.click(`anchor-interval-start-${emptyAnchor}-confirm`);
+  await app.click('save-button');
   expect(app.has('anchor-replace-impact')).toBe(true);
   expect(app.text('anchor-replace-impact')).toContain('どの年にも存在しなくなります');
   // やめれば記録は変わらない。
   await app.click('anchor-replace-impact-cancel');
   expect(app.store.getState().domain).toBe(before);
   // 置き換えると、どの年にも存在しなくなる（予告どおり）。
-  await app.click(`anchor-interval-start-${emptyAnchor}-confirm`);
+  await app.click('save-button');
   await app.click('anchor-replace-impact-confirm');
   expect(featureByIdAt(app.store.getState().domain, timePointYear(1100), fid('a'))).toBeUndefined();
 });
@@ -4151,6 +4157,7 @@ describe('B322: 競合解決後の存続期間の編集', () => {
     const id = String(before.histories.find((entry) => entry.featureId === fid('a'))!.series.entries[0]!.anchor.id);
     await app.click(`anchor-interval-summary-${id}`);
     await app.click(`anchor-interval-end-${id}-clear`);
+    await app.click('save-button');
     expect(app.has('conflict-dialog')).toBe(true);
     const priority = document.querySelector(`[data-testid^="policy-"][data-testid$="-${mode === 'alternate' ? 'a' : 'q'}"]`);
     expect(priority).not.toBeNull();
@@ -4588,7 +4595,7 @@ it('B355(5): 下位領域のない錨ではなく、地物が地図に戻る年�
   await app.click('anchor-section-summary');
   await app.click('anchor-interval-summary-anchor-d-1');
   fireEvent.change(screen.getByTestId('anchor-interval-start-anchor-d-1-year'), { target: { value: '2500' } });
-  await app.click('anchor-interval-start-anchor-d-1-confirm');
+  await app.click('save-button');
   expect(featureByIdAt(app.store.getState().domain, timePointYear(1500), fid('n'))).toBeUndefined();
   await app.moveTo(900);
   act(() => app.store.getState().setActiveFeature(fid('n')));
@@ -4726,7 +4733,7 @@ it.each(['stale', 'source', 'draft'] as const)('B411: 確認中の文脈と素�
   act(() => {
     fireEvent.change(screen.getByTestId(`anchor-interval-start-${source}-year`), { target: { value: '2500' } });
   });
-  await app.click(`anchor-interval-start-${source}-confirm`);
+  await app.click('save-button');
   expect(app.has('anchor-replace-impact')).toBe(true);
   if (mode === 'stale') {
     // 外から時刻が動いた場合をモデル化する。板は通常のポインタ・打鍵を止める。
@@ -4755,7 +4762,13 @@ it.each(['stale', 'source', 'draft'] as const)('B411: 確認中の文脈と素�
   } else {
     expect(app.store.getState().domain).not.toBe(before);
     expect(featureByIdAt(app.store.getState().domain, timePointYear(2500), fid('B'))?.parentId).toBeUndefined();
-    expect(app.has('draft-discard-confirm')).toBe(true);
+    // 名前の入力も同じ保存で一緒に確定するので、捨てるかは聞かない。元に戻すのも 1 回（B29）。
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(1600), fid('B'))?.attributes.name).toBe('編集中');
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.store.getState().domain).toEqual(before);
+    return;
   }
   expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
 });

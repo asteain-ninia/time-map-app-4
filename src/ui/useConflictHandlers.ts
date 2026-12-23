@@ -74,6 +74,8 @@ export interface ConflictPending {
   readonly spendsMarks?: true;
   /** 解決して確定したときに、解決の文の前に添える文（確定した根から作る）。 */
   readonly resolvedNote?: (after: DomainRoot) => string;
+  /** 解決して確定したときだけ呼ぶ（右サイドバーの［保存］が、入力を確定済みとして扱い始める。B29）。 */
+  readonly onCommitted?: () => void;
   /**
    * 追加の保存の進み具合の間に頼まれて、行わなかった操作（B489）。ダイアログが閉じたら、適用でも
    * キャンセルでも、結果の文の後ろへ続けて言う。
@@ -510,6 +512,7 @@ export function useConflictHandlers({
       const topAfter = historyRef.current.undoStack.at(-1);
       if (topAfter !== undefined && topAfter !== topBefore) {
         undoFrameLabelsRef.current.rename(topAfter, RESOLVED_STRINGS.undoLabel);
+        conflictState?.onCommitted?.();
       }
       // Survive vertex-delete (bughunt5 HOLE-1): the deleted vertex ids linger in the
       // selection because reresolve cannot prune them (makeCommand reports deletion at

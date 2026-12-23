@@ -185,6 +185,7 @@ describe('終わりを外す前の確認（復活裁定 3・4）', () => {
     await startEditing(app, 1100, 'a');
     const before = app.store.getState().domain;
     await app.click('anchor-interval-end-anchor-a-0-clear');
+    await app.click('save-button');
     expect(app.has('anchor-unend-impact')).toBe(true);
     expect(app.text('anchor-unend-impact')).toContain('上位領域「ピー」は1500年から先に存在しない');
     expect(app.text('anchor-unend-impact')).toContain('最上位として扱われます');
@@ -192,8 +193,10 @@ describe('終わりを外す前の確認（復活裁定 3・4）', () => {
     await app.click('anchor-unend-impact-cancel');
     expect(app.has('anchor-unend-impact')).toBe(false);
     expect(app.store.getState().domain).toBe(before);
+    // 入力は残っているので、もう一度［保存］を押すだけでよい（B29）。
+    expect(app.has('anchor-interval-end-anchor-a-0-open')).toBe(true);
     // 確定すれば延びる（所属の記録はピーを指したまま、その年は最上位と読まれる）。
-    await app.click('anchor-interval-end-anchor-a-0-clear');
+    await app.click('save-button');
     await app.click('anchor-unend-impact-confirm');
     const after = app.store.getState().domain;
     expect(featureByIdAt(after, timePointYear(1600), fid('a'))?.parentId).toBe(fid('p'));
@@ -205,6 +208,7 @@ describe('終わりを外す前の確認（復活裁定 3・4）', () => {
     await startEditing(app, 1100, 'a');
     const before = app.store.getState().domain;
     await app.click('anchor-interval-end-anchor-a-0-clear');
+    await app.click('save-button');
     expect(app.has('anchor-unend-impact')).toBe(true);
     expect(app.text('anchor-unend-impact')).toContain('2000年からの記録では');
     expect(app.has('anchor-unend-impact-choice-original')).toBe(true);
@@ -212,7 +216,7 @@ describe('終わりを外す前の確認（復活裁定 3・4）', () => {
     await app.click('anchor-unend-impact-cancel');
     expect(app.store.getState().domain).toBe(before);
 
-    await app.click('anchor-interval-end-anchor-a-0-clear');
+    await app.click('save-button');
     await app.click('anchor-unend-impact-choice-later');
     await app.click('anchor-unend-impact-confirm');
     const after = app.store.getState().domain;
@@ -226,6 +230,7 @@ describe('終わりを外す前の確認（復活裁定 3・4）', () => {
     const app = await mount(laterParentWorld());
     await startEditing(app, 1100, 'a');
     await app.click('anchor-interval-end-anchor-a-0-clear');
+    await app.click('save-button');
     expect(app.has('anchor-unend-impact')).toBe(true);
     await app.click('anchor-unend-impact-confirm');
     const after = app.store.getState().domain;
@@ -237,6 +242,7 @@ describe('終わりを外す前の確認（復活裁定 3・4）', () => {
     const app = await mount(originalParentEndsWorld());
     await startEditing(app, 1100, 'a');
     await app.click('anchor-interval-end-anchor-a-0-clear');
+    await app.click('save-button');
     expect(app.has('anchor-unend-impact')).toBe(true);
     // 既定（元の所属）ではピーの不在区間が出る。
     expect(app.text('anchor-unend-impact')).toContain(
@@ -262,6 +268,7 @@ describe('終わりを外す前の確認（復活裁定 3・4）', () => {
     const app = await mount(laterParentAbsentWorld());
     await startEditing(app, 1100, 'a');
     await app.click('anchor-interval-end-anchor-a-0-clear');
+    await app.click('save-button');
     expect(app.has('anchor-unend-impact')).toBe(true);
     // 既定（元の所属ピー。ずっと居る）では不在の行は無い。
     expect(app.text('anchor-unend-impact')).not.toContain('存在しないので、その期間、この地物は最上位として扱われます');
@@ -288,6 +295,7 @@ describe('終わりを外す前の確認（復活裁定 3・4）', () => {
     const app = await mount(root);
     await startEditing(app, 1100, 'a');
     await app.click('anchor-interval-end-anchor-a-0-clear');
+    await app.click('save-button');
     expect(app.has('anchor-unend-impact')).toBe(false);
     expect(featureByIdAt(app.store.getState().domain, timePointYear(1600), fid('a'))).toBeDefined();
   });

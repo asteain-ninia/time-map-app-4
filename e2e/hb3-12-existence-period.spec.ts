@@ -9,7 +9,7 @@
 //     it is present from year 0 onward),
 //   - confirm the 地物一覧 shows it at year 0 (present),
 //   - enter 編集モード, reselect the feature (a mode switch clears selection), open the
-//     property panel's per-anchor存続期間 editor, move the 開始年 to 5000 and 反映,
+//     property panel's per-anchor存続期間 editor, move the 開始年 to 5000 and 保存,
 //   - jump the time cursor to year 1000 (BEFORE the new start) → the feature is HIDDEN
 //     (the 地物一覧 — the SAME live-truth set the map draws — is now empty),
 //   - jump to year 6000 (AFTER the new start) → the feature is SHOWN again.
@@ -69,7 +69,7 @@ async function featureListCount(page: Page): Promise<number> {
  * Locate a control of the per-anchor 存続期間 開始 editor. FR-70 replaced the year-only
  * input with the SHARED YearMonthDayInput, which derives its control ids as
  * `anchor-interval-start-<anchorId>-<suffix>` (year / month / month-toggle / day /
- * day-toggle / confirm). The anchor id is derived, so match by prefix + suffix.
+ * day-toggle). The anchor id is derived, so match by prefix + suffix.
  */
 function startField(panel: Locator, suffix: string): Locator {
   return panel
@@ -149,7 +149,7 @@ test.describe('HB3-12 — 地物の存続期間編集: 開始年を未来へ動�
       const startInput = startField(propertiesPanel, 'year');
       await expect(startInput).toBeVisible();
       await startInput.fill('5000');
-      await startField(propertiesPanel, 'confirm').click();
+      await page.getByTestId('save-button').click();
 
       // --- 4. THE PROOF: at year 1000 (before the new start) the feature is HIDDEN. ---
       await jumpToYear(page, 1000);
@@ -193,7 +193,7 @@ test.describe('HB3-12 — 地物の存続期間編集: 開始年を未来へ動�
       await startField(panel, 'month').fill('6');
       await startField(panel, 'day-toggle').click(); // 未指定 → 指定
       await startField(panel, 'day').fill('15');
-      await startField(panel, 'confirm').click();
+      await page.getByTestId('save-button').click();
 
       // Jump INSIDE the new interval (year 400) — the feature is present again and its
       // anchor row now carries the month/day (round-trip through the REAL store swap).
@@ -219,7 +219,7 @@ test.describe('HB3-12 — 地物の存続期間編集: 開始年を未来へ動�
   });
 
   // F2 (FR-70 Codex 敵対レビュー, HIGH — 存続期間データ保護): a 継続中 (open-ended, end=null)
-  // anchor must NOT show a fabricated concrete end, and an untouched「反映」must NOT close
+  // anchor must NOT show a fabricated concrete end, and an untouched field must NOT close
   // it. A concrete end lands ONLY via the explicit「終了を指定」step; 継続中にする reopens
   // it. This drives the WHOLE flow on real hardware through the store swap.
   test('F2: 開放端(継続中)は偽の日付を出さず、明示「終了を指定」でのみ閉じ、継続中にするで開き直せる', async () => {
@@ -238,17 +238,17 @@ test.describe('HB3-12 — 地物の存続期間編集: 開始年を未来へ動�
       await reselectAndOpenEditor(page, panel);
       await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
 
-      // The 終了 field of an open-ended anchor shows「継続中」(NO fabricated date), 反映 is
-      // DISABLED, and「終了を指定」is offered — an untouched 反映 can never close it (F2).
+      // The 終了 field of an open-ended anchor shows「継続中」(NO fabricated date), there
+      // is nothing to save, and「終了を指定」is offered (F2).
       await expect(endField(panel, 'open')).toHaveText('継続中');
-      await expect(endField(panel, 'confirm')).toBeDisabled();
+      await expect(page.getByTestId('save-button')).toBeDisabled();
       await expect(endField(panel, 'specify')).toBeVisible();
 
       // Give it a concrete end = 3000 ONLY after the explicit「終了を指定」step.
       await clickClearOfStickyBars(endField(panel, 'specify'));
       await expect(endField(panel, 'year')).toBeEnabled();
       await endField(panel, 'year').fill('3000');
-      await clickClearOfStickyBars(endField(panel, 'confirm'));
+      await page.getByTestId('save-button').click();
 
       // AFTER 3000 the feature is gone (the explicit end applied); at 1000 it still exists.
       await jumpToYear(page, 4000);
@@ -260,6 +260,7 @@ test.describe('HB3-12 — 地物の存続期間編集: 開始年を未来へ動�
       // AFTER 3000 the feature exists again (open-ended round-trip, no data loss).
       await reselectAndOpenEditor(page, panel);
       await clickClearOfStickyBars(endField(panel, 'clear'));
+      await page.getByTestId('save-button').click();
       await jumpToYear(page, 4000);
       await expect.poll(async () => featureListCount(page), { timeout: 15_000 }).toBe(1);
     } finally {
