@@ -117,10 +117,10 @@ function vertsFor(
  * The target face: a [0,20]² territory with a [5,15]² hole, PLUS (when `withEnclave`)
  * a detached [30,40]² 飛び地 (a second top-level territory ring of the SAME face).
  */
-function targetLeaf(withEnclave: boolean): { feature: LeafFeature; store: VertexStore } {
-  const outer = vertsFor('ov', box(0, 0, 20, 20));
-  const hole = vertsFor('hv', box(5, 5, 15, 15));
-  const enclave = vertsFor('ev', box(30, 30, 40, 40));
+function targetLeaf(withEnclave: boolean, west = 0): { feature: LeafFeature; store: VertexStore } {
+  const outer = vertsFor('ov', box(west, 0, west + 20, 20));
+  const hole = vertsFor('hv', box(west + 5, 5, west + 15, 15));
+  const enclave = vertsFor('ev', box(west + 30, 30, west + 40, 40));
   const territory = createTerritoryRing(OUTER_RING_ID, outer.ids);
   const holeRing = createHoleRing(HOLE_RING_ID, hole.ids, territory.id);
   const enclaveRing = createTerritoryRing(ENCLAVE_RING_ID, enclave.ids);
@@ -168,8 +168,8 @@ const drawSink: RingEditDrawSink = {
  * click inside the hole void or outside the face therefore returns NULL here, so any
  * flow that survives this harness is genuinely reachable in the app.
  */
-function mountRing(withEnclave = false): Harness {
-  const { feature, store: vstore } = targetLeaf(withEnclave);
+function mountRing(withEnclave = false, west = 0, turn = 0): Harness {
+  const { feature, store: vstore } = targetLeaf(withEnclave, west);
   const store = createSessionStore<S>({
     initialDomain: { tag: 'initial' },
     initial: { mode: EDIT_MODE.Edit, activeTool: null },
@@ -185,7 +185,7 @@ function mountRing(withEnclave = false): Harness {
   const featureAtPoint: FeatureAtPoint = (p) => {
     if (solidShape === undefined) return null;
     const hit = solidShape.some(
-      (polygon) => pointInPolygon(p, polygon) === POINT_LOCATION.Inside,
+      (polygon) => pointInPolygon({ lon: p.lon - turn, lat: p.lat }, polygon) === POINT_LOCATION.Inside,
     );
     return hit ? TARGET_ID : null;
   };
@@ -439,6 +439,34 @@ describe('ring-edit reachability — グリッドスナップの checked は dra
       { lon: 3, lat: 1 },
       { lon: 2, lat: 3 },
     ]);
+    h.unmount();
+  });
+});
+
+describe('西経の面の穴編集は表示する経度の周によらない', () => {
+  it.each([0, 360, -360])('経度の移動 %i 度: 穴の追加・確定', (turn) => {
+    const h = mountRing(false, -170, turn);
+    activateRing(h.store);
+    clickInput(-168 + turn, 2);
+    expect(h.store.getState().activeFeature).toBe(TARGET_ID);
+    clickInput(-169 + turn, 1);
+    clickInput(-167 + turn, 1);
+    clickInput(-168 + turn, 3);
+    fireEvent.click(screen.getByTestId('ring-edit-confirm'));
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
+    expect(ringsOf(confirmedSnapshot(h)).filter((r) => r.kind === RING_KIND.Hole)).toHaveLength(2);
+    h.unmount();
+  });
+  it.each([0, 360, -360])('経度の移動 %i 度: 穴の削除・確認', (turn) => {
+    const h = mountRing(false, -170, turn);
+    activateRing(h.store);
+    fireEvent.click(screen.getByTestId('ring-edit-submode'));
+    clickInput(-168 + turn, 2);
+    clickInput(-160 + turn, 10);
+    expect(h.startProcess).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('ring-delete-impact-confirm'));
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
+    expect(ringsOf(confirmedSnapshot(h)).map((r) => r.id)).toEqual([OUTER_RING_ID]);
     h.unmount();
   });
 });

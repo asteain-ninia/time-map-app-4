@@ -637,13 +637,13 @@ describe('ReparentOptionsDialog — その年に存在しない上位領域（B1
 
   it('上位領域が存在しない年は「元の上位領域」を言わない', () => {
     const preview = previewAt(B191_ABSENT_YEAR);
-    expect(preview).toContain(REPARENT_STRINGS.previewAnchorsNone(`${String(B191_ABSENT_YEAR)}年`, false));
-    expect(preview).not.toContain(REPARENT_STRINGS.previewAnchorsNone(`${String(B191_ABSENT_YEAR)}年`, true));
+    expect(preview).toContain(REPARENT_STRINGS.previewRecordChangeNone(`${String(B191_ABSENT_YEAR)}年`, false));
+    expect(preview).not.toContain(REPARENT_STRINGS.previewRecordChangeNone(`${String(B191_ABSENT_YEAR)}年`, true));
   });
 
   it('上位領域が戻った年は「元の上位領域」を言う', () => {
     expect(previewAt(B191_RETURNED_YEAR)).toContain(
-      REPARENT_STRINGS.previewAnchorsNone(`${String(B191_RETURNED_YEAR)}年`, true),
+      REPARENT_STRINGS.previewRecordChangeNone(`${String(B191_RETURNED_YEAR)}年`, true),
     );
   });
 });
@@ -712,5 +712,39 @@ describe('ReparentOptionsDialog — 居ない期間の後の所属の選択（B3
     expect(screen.queryByTestId('reparent-absence-crossing')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(h.onConfirm.mock.calls[0]?.[1]).toEqual({});
+  });
+});
+
+describe('所属変更の予告は既存の記録の本数を推測しない', () => {
+  it('既存から選ぶ枝: 行き先と年は言うが、新しい錨が増えるとは言わない', () => {
+    mount({
+      plan: { movedIds: [asFeatureId('a')], dropped: [] },
+      initialParentId: asFeatureId('lone'),
+    });
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).toContain('1200年');
+    expect(preview).toContain('元の上位領域・行き先の上位領域');
+    expect(preview).not.toContain('増えます');
+  });
+
+  it('新しく作る枝: まだ名前が無い間は言わず、新しい上位領域の最初の記録だけ言う', () => {
+    mount({ initialChoice: REPARENT_CHOICE.Create });
+    const preview = () => screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview()).not.toContain('記録が生まれます');
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '新しい国' } });
+    expect(preview()).toContain('1200年');
+    expect(preview()).toContain('新しく作る上位領域には最初の記録が生まれます');
+    expect(preview()).not.toContain('増えます');
+  });
+
+  it('同じ上位領域を選んで移す地物がないときは記録の変更を言わない', () => {
+    mount({
+      plan: { movedIds: [asFeatureId('a')], dropped: [] },
+      initialParentId: asFeatureId('agg'),
+    });
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).not.toContain('記録の変更対象');
+    expect(preview).not.toContain('増えます');
+    expect(screen.getByTestId('reparent-options-confirm')).toBeDisabled();
   });
 });

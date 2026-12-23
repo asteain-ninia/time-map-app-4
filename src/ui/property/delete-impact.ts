@@ -80,9 +80,10 @@ export function buildDeleteImpactView(input: {
       ? [PROPERTY_STRINGS.impactVerticesAllShared]
       : [PROPERTY_STRINGS.impactVerticesGone(impact.soleVertexCount)];
 
-  const promotedNames = impact.promotedChildIds
-    .map((id) => nameOf(id))
-    .filter((n): n is string => n !== null);
+  // Every impacted ID contributes one display item even if no name can be resolved.
+  const namesOf = (ids: readonly FeatureId[]): readonly string[] =>
+    ids.map((id) => nameOf(id) || PROPERTY_STRINGS.unnamedFeature);
+  const promotedNames = namesOf(impact.promotedChildIds);
   const promoted: readonly string[] =
     impact.promotedChildIds.length === 0
       ? []
@@ -93,12 +94,8 @@ export function buildDeleteImpactView(input: {
           ),
         ];
 
-  const autoNames = impact.autoRemovedIds
-    .map((id) => nameOf(id))
-    .filter((n): n is string => n !== null);
-  const partlyNames = impact.partlyRemovedIds
-    .map((id) => nameOf(id))
-    .filter((n): n is string => n !== null);
+  const autoNames = namesOf(impact.autoRemovedIds);
+  const partlyNames = namesOf(impact.partlyRemovedIds);
   const partly: readonly string[] =
     impact.partlyRemovedIds.length === 0
       ? []

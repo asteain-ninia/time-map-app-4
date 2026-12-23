@@ -14,6 +14,8 @@ export {
   type RingAddMode,
   isPointInSolidFill,
   classifyFirstClick,
+  resolveRing,
+  strictlyInsideRing,
 } from './auto-mode';
 
 export {

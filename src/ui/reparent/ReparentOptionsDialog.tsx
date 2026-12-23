@@ -449,19 +449,21 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
       lines.push(REPARENT_STRINGS.previewAbsentDestination(nameOf(gainingId) ?? ''));
     }
     // 元の上位領域を持つ対象が 1 件も無ければ「元の上位領域」を言わない（バグ狩り 2-5）。元の上位領域は
-    // その年の実効の上位領域で数える（その年に存在しない上位領域には記録が増えない。B191）。
+    // その年の実効の上位領域で数える（その年に存在しない上位領域は変更の対象でない。B191）。
     const present = new Set<FeatureId>(features.map((f) => f.id));
     const withOrigin = movedIds.some((id) => {
       const feature = features.find((f) => f.id === id);
       return feature !== undefined && effectiveParentId(feature, present) !== undefined;
     });
-    lines.push(
-      choice === REPARENT_CHOICE.None
-        ? REPARENT_STRINGS.previewAnchorsNone(yearLabel, withOrigin)
-        : choice === REPARENT_CHOICE.Create
-          ? REPARENT_STRINGS.previewAnchorsCreate(yearLabel, withOrigin)
-          : REPARENT_STRINGS.previewAnchorsInto(yearLabel, withOrigin),
-    );
+    if (decision !== null && movedIds.length > 0 && refusalLine === null) {
+      lines.push(
+        choice === REPARENT_CHOICE.None
+          ? REPARENT_STRINGS.previewRecordChangeNone(yearLabel, withOrigin)
+          : choice === REPARENT_CHOICE.Create
+            ? REPARENT_STRINGS.previewRecordChangeCreate(yearLabel, withOrigin)
+            : REPARENT_STRINGS.previewRecordChangeInto(yearLabel, withOrigin),
+      );
+    }
     // 移す地物の後の記録にも新しい所属を入れる範囲と、止まる年を言う（B160。素性の欄の予告と同じ作法）。
     lines.push(...carryLines);
     // 選んだ既存の上位領域が後の年に居なくなるなら、確定すると最上位になることを先に言う（B146）。
