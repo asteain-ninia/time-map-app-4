@@ -382,6 +382,34 @@ describe('handlers take shared args and return shared return types (受け入れ
     expect(deps.dialog.showSaveDialog).toHaveBeenCalledTimes(1);
   });
 
+  it('B486: 保存先の窓を開いている間に読み込みが確定したら、書けた先を保存先にしない', async () => {
+    const { deps, disk } = makeDeps();
+    // 窓が開いている間にファイル c の読み込みが確定した形（確定回数が進み、保存先は c）。
+    deps.dialog.showSaveDialog = vi.fn(async () => {
+      deps.loadCommitCounter.bump();
+      deps.currentPath.set('/d/c.gimoza');
+      return '/d/b.gimoza';
+    });
+    const res = await handleSaveAs(deps, makeSaveReq());
+    expect(res.ok).toBe(true);
+    // 選んだ b へは書く（その保存自体の約束）。ただし以後の上書き保存の行き先は c のまま。
+    expect(disk.has('/d/b.gimoza')).toBe(true);
+    expect(deps.currentPath.get()).toBe('/d/c.gimoza');
+  });
+
+  it('B486: 保存先が無い保存でも、窓を開いている間に読み込みが確定したら保存先を移さない', async () => {
+    const { deps, disk } = makeDeps();
+    deps.dialog.showSaveDialog = vi.fn(async () => {
+      deps.loadCommitCounter.bump();
+      deps.currentPath.set('/d/c.gimoza');
+      return '/d/b.gimoza';
+    });
+    const res = await handleSave(deps, makeSaveReq());
+    expect(res.ok).toBe(true);
+    expect(disk.has('/d/b.gimoza')).toBe(true);
+    expect(deps.currentPath.get()).toBe('/d/c.gimoza');
+  });
+
   it('Save returns cancelled when the dialog is dismissed', async () => {
     const { deps } = makeDeps({
       dialog: {
