@@ -276,6 +276,19 @@ it.each([
 
   await requestLock();
   await app.click(layer + '-draft-discard-yes');
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  expect(app.store.getState().mode).toBe(before.mode);
+  expect(app.text(count)).toBe(String(points.length));
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  await app.click('draft-discard-keep');
+  expect(app.store.getState().mode).toBe(before.mode);
+  expect(app.store.getState().activeTool).toBe(before.activeTool);
+  expect(app.text(count)).toBe(String(points.length));
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  await requestLock();
+  await app.click(layer + '-draft-discard-yes');
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  await app.click('draft-discard-drop');
   expect(app.store.getState().mode).toBe(EDIT_MODE.View);
   expect(app.store.getState().activeTool).toBeNull();
   expect(app.store.getState().activeFeature).toBe(fid('g'));
@@ -285,17 +298,76 @@ it.each([
   expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).not.toHaveValue('編集中');
 });
 
-it('B414: 道具の打ちかけがなければ今までどおり鍵を閉じる', async () => {
+it.each(['button', 'menu'] as const)('B414: 右欄の打ちかけだけでも、鍵を閉じる前に確認する: %s', async (entry) => {
   const app = await mount(quietWorld());
   await startEditing(app, 1150, 'g');
   await draftName(app);
-  const before = app.store.getState().domain;
-  await app.click('mode-view');
+  const before = app.store.getState();
+  const lock = async (): Promise<void> => {
+    if (entry === 'button') await app.click('mode-view');
+    else {
+      await app.click('menu-view');
+      const item = screen.getByTestId('menu-items-view').querySelector(`[data-command="${COMMAND_ID.ViewToggleViewMode}"]`)!;
+      act(() => { fireEvent.click(item); });
+      await app.flush();
+    }
+  };
+  await lock();
+  expect(app.store.getState().mode).toBe(before.mode);
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  await app.click('draft-discard-keep');
+  expect(app.store.getState().mode).toBe(before.mode);
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  await lock();
+  await app.click('draft-discard-drop');
   expect(app.store.getState().mode).toBe(EDIT_MODE.View);
   expect(app.has('draft-discard-confirm')).toBe(false);
   await app.click('mode-view');
   expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).not.toHaveValue('編集中');
-  expect(app.store.getState().domain).toBe(before);
+  expect(app.store.getState().domain).toBe(before.domain);
+});
+
+it('B414: 打ちかけがなければ確認なしで鍵を閉じる', async () => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await app.click('mode-view');
+  expect(app.store.getState().mode).toBe(EDIT_MODE.View);
+  expect(app.has('draft-discard-confirm')).toBe(false);
+});
+
+it('B414: 道具の描きかけだけなら先の確認だけで鍵を閉じる', async () => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await app.click('tool-edit.ring');
+  await app.tap('ring-edit-input-layer', 45, 35);
+  for (const [lon, lat] of [[42, 32], [44, 32], [44, 34]] as const) {
+    await app.tap('ring-edit-input-layer', lon, lat);
+  }
+  expect(app.text('ring-edit-vertex-count')).toBe('3');
+  await app.click('mode-view');
+  expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
+  await app.click('ring-edit-draft-discard-yes');
+  expect(app.store.getState().mode).toBe(EDIT_MODE.View);
+  expect(app.has('draft-discard-confirm')).toBe(false);
+});
+
+it('B414: 確認の間に別の入力へ替わっていたら古い承認で鍵を閉じない', async () => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await draftName(app);
+  const before = app.store.getState();
+  await app.click('mode-view');
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  // jsdomでは覆いの裏にもイベントを出せる。古い承認を受ける関門の反証。
+  act(() => {
+    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '別の入力' } });
+  });
+  await app.flush();
+  await app.click('draft-discard-drop');
+  expect(app.store.getState().mode).toBe(before.mode);
+  expect(app.store.getState().domain).toBe(before.domain);
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('別の入力');
+  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
 });
 
 
@@ -5352,6 +5424,9 @@ describe('B385: 右欄の確認中に鍵を閉じる', () => {
     expect(app.store.getState().activeFeature).toBe(fid('g'));
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
     await tryLock(app, entry);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.store.getState().mode).toBe(before.mode);
+    await app.click('draft-discard-drop');
     expect(app.store.getState().mode).toBe(EDIT_MODE.View);
     expect(app.has('draft-discard-confirm')).toBe(false);
   });

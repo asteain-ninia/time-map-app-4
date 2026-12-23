@@ -1750,13 +1750,25 @@ export function App(): JSX.Element {
   });
 
   const requestShellLock = useCallback((locked: boolean): void => {
+    const owner = propertyDraftStatus.get();
+    const draft = propertyDraftStatus.readReplacementDraft();
+    const drawing = readProjectDrawing(store);
+    const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+    const onOpen = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
     setShellLocked(store, locked, {
       refusesClose: () => {
         if (!propertyDraftStatus.isDiscardConfirmOpen()) return false;
-        statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
+        onOpen();
         return true;
       },
-      onChanged: () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext),
+      onChanged,
+      isCurrent: () => propertyDraftStatus.get() === owner &&
+        propertyDraftStatus.readReplacementDraft() === draft && readProjectDrawing(store) === drawing,
+      askBeforeClose: (proceed, validate) => {
+        if (owner === null) { proceed(); return; }
+        // 打ちかけがあると報告されたのに確認できない場合も、黙って閉じない。
+        if (!propertyDraftStatus.askBeforeChange(owner, proceed, onChanged, validate, onOpen)) onChanged();
+      },
     });
   }, [store, propertyDraftStatus, statusMessageStore]);
   useViewCommands({

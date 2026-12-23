@@ -240,8 +240,30 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
     await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
     await user.click(screen.getByTestId('conflict-apply'));
     const banner = screen.getByTestId('conflict-rejection');
-    expect(banner).toHaveTextContent(REJECTION_TEXT.untrimmable('名前-a', '名前-b'));
+    expect(banner).toHaveTextContent(REJECTION_TEXT.untrimmable('名前-a', '名前-b', 1));
+    expect(banner).toHaveTextContent('名前-bを残す側に選ぶか');
+    expect(banner).not.toHaveTextContent('ほかの行');
     expect(banner).not.toHaveTextContent(MSG_CONSTRAINT_VIOLATION);
+  });
+
+  it('重なりが 2 行以上なら、ほかの行の選択も影響する場合があると言う', async () => {
+    const user = userEvent.setup();
+    const c1 = conflict('c1', FA, FB);
+    const c2 = conflict('c2', FC, FD);
+    renderModal([c1, c2], {
+      applyResolutions: () => ({
+        status: PROCESS_STATUS.Rejected,
+        kind: REJECTION_KIND.ConstraintViolation,
+        message: MSG_CONSTRAINT_VIOLATION,
+        detail: { kind: UNTRIMMABLE_CONFLICT_KIND, conflict: c1, adjustFeatureId: FB },
+      }),
+    });
+    await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
+    await user.click(screen.getByTestId(`policy-c2-${String(FC)}`));
+    await user.click(screen.getByTestId('conflict-apply'));
+    const banner = screen.getByTestId('conflict-rejection');
+    expect(banner).toHaveTextContent(REJECTION_TEXT.untrimmable('名前-a', '名前-b', 2));
+    expect(banner).toHaveTextContent('ほかの行の選択も影響する場合があります');
   });
 
   it('拒否後は下書きを破棄し、同じ方針での再適用を抑止する (教訓 5.2 全経路で破棄)', async () => {

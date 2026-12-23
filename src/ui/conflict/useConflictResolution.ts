@@ -131,13 +131,13 @@ export interface UseConflictResolutionOptions<S> {
 }
 
 /** 断られたときにダイアログへ出す文。削った形が作れないときは、どの地物かを名前で言う（B130）。 */
-function rejectionText(rejected: RejectedResult): string {
+function rejectionText(rejected: RejectedResult, rowCount: number): string {
   if (rejected.kind === REJECTION_KIND.Internal) return withReportHint(rejected.message);
   const untrimmable = untrimmableConflictOf(rejected);
   if (untrimmable === undefined) return rejected.message;
   const { a, b } = untrimmable.conflict;
   const [trimmed, kept] = untrimmable.adjustFeatureId === a.featureId ? [a, b] : [b, a];
-  return REJECTION_TEXT.untrimmable(kept.displayName, trimmed.displayName);
+  return REJECTION_TEXT.untrimmable(kept.displayName, trimmed.displayName, rowCount);
 }
 
 /**
@@ -247,7 +247,7 @@ export function useConflictResolution<S>(
           // policy set that produced the rejection is spent, so the Rejected modal
           // must not stay immediately re-applicable with the same (rejected) choices.
           setDrafts(EMPTY_DRAFTS);
-          setRejectionMessage(rejectionText(result));
+          setRejectionMessage(rejectionText(result, conflictsRef.current.length));
           phaseRef.current = MODAL_PHASE.Rejected;
           setPhase(MODAL_PHASE.Rejected);
           break;
