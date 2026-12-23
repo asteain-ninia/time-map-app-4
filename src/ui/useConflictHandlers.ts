@@ -37,6 +37,7 @@ import type { DrillEditProposal } from '../domain/drill/index';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { conflictResolvedMessage } from './conflict/resolved-message';
 import { addCommitStatusText } from './add-settle-note';
+import { ADD_STRINGS, type SaveNavigationKind } from './add/strings';
 import type {
   AddBootstrap,
   DrillBootstrap,
@@ -67,6 +68,11 @@ export interface ConflictPending {
   readonly spendsMarks?: true;
   /** 解決して確定したときに、解決の文の前に添える文（確定した根から作る）。 */
   readonly resolvedNote?: (after: DomainRoot) => string;
+  /**
+   * 追加の保存の進み具合の間に頼まれて、行わなかった操作（B489）。ダイアログが閉じたら、適用でも
+   * キャンセルでも、結果の文の後ろへ続けて言う。
+   */
+  readonly unperformedRequest?: SaveNavigationKind;
   /**
    * fr100: the PAUSED proposal's anchor time, stashed so the eventual modal commit
    * recolors at the SAME time the edit anchors at (コマンドの anchorTime — the view
@@ -195,7 +201,11 @@ export interface ConflictHandlersDeps {
 }
 
 export interface ConflictHandlers {
-  readonly onAddConflicts: (result: ProcessResult<DomainRoot>, proposal: EditProposal<AddSnapshot>) => void;
+  readonly onAddConflicts: (
+    result: ProcessResult<DomainRoot>,
+    proposal: EditProposal<AddSnapshot>,
+    unperformed?: SaveNavigationKind,
+  ) => void;
   readonly onKnifeConflicts: (result: ProcessResult<DomainRoot>, proposal: EditProposal<SplitEditProposal>) => void;
   readonly onMergeConflicts: (result: ProcessResult<DomainRoot>, proposal: EditProposal<MergeProposal>) => void;
   readonly onReparentConflicts: (
@@ -246,6 +256,17 @@ export function useConflictHandlers({
   // empty-selection canvas redraw before self-correcting one microtask later. By
   // preserving the selection in the SAME transition that changes activeTool, only
   // the TOOL DRAFT is discarded; no subscriber ever observes an empty frame.
+  // 追加の保存の進み具合の間に頼まれた操作は、重なりで止まった時点で行わないと決まっている
+  // （`AddToolController` の `heldRequestKind`）。ダイアログが出している間に言うと結果の文に
+  // 上書きされるので、閉じるときに結果の文の後ろへ続ける（B489）。
+  const announceUnperformedRequest = useCallback(
+    (state: ConflictPending | null) => {
+      if (state?.unperformedRequest === undefined) return;
+      statusMessageStoreRef.current?.noticeAfter(ADD_STRINGS.saveNavigationNotApplied(state.unperformedRequest));
+    },
+    [statusMessageStoreRef],
+  );
+
   const reArmActiveTool = useCallback(() => {
     const s = store.getState();
     const tool = s.activeTool;
@@ -276,7 +297,7 @@ export function useConflictHandlers({
   );
 
   const onAddConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<AddSnapshot>) => {
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<AddSnapshot>, unperformed?: SaveNavigationKind) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // 基準は画面を開いた時点ではなく、適用を押した時点で捕捉する。
       // 開いている間の無害な変化で古い扱いになると、再試行が永久に失敗する。
@@ -294,6 +315,7 @@ export function useConflictHandlers({
         preference: { featureId: proposal.featureId },
         // 板を通った確定も、追加の確定と同じ入口（子の並びを揃える）を通す。
         addedFeatureId: proposal.featureId,
+        ...(unperformed !== undefined ? { unperformedRequest: unperformed } : {}),
       });
     },
     [hostBootstrap, store],
@@ -443,6 +465,7 @@ export function useConflictHandlers({
         const text = addCommitStatusText(resolved, addNote);
         if (text !== null) statusMessageStoreRef.current?.success(text);
       }
+      announceUnperformedRequest(conflictState);
       // 直接の確定（`onMergeCommitted`・`onReparentCommitted`）と同じく、確定したら印を捨てる。構え直しより先に
       // 捨てないと、構え直した道具が消えた地物の印をまた対象として引き継ぐ。
       if (result.status === PROCESS_STATUS.Committed && conflictState?.spendsMarks === true) {
@@ -451,16 +474,17 @@ export function useConflictHandlers({
       setConflictState(null);
       if (conflictState?.pausedTool === true) reArmActiveTool();
     },
-    [recordCommit, recordAddCommit, reArmActiveTool, conflictState, store],
+    [recordCommit, recordAddCommit, reArmActiveTool, announceUnperformedRequest, conflictState, store],
   );
 
   const onConflictCancel = useCallback(() => {
     // 増分 8E: やめたことを状態行に言う（止まっていた頂点を追加の道具が「捨てました」と
     // 言わなくなったので、その代わり。`AddToolController` の draftSizeRef の注記）。
     statusMessageStoreRef.current?.notice(RESOLVED_STRINGS.cancelled);
+    announceUnperformedRequest(conflictState);
     setConflictState(null);
     if (conflictState?.pausedTool === true) reArmActiveTool();
-  }, [reArmActiveTool, conflictState]);
+  }, [reArmActiveTool, announceUnperformedRequest, conflictState]);
   return {
     onAddConflicts,
     onKnifeConflicts,
