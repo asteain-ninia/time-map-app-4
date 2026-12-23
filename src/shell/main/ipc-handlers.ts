@@ -346,18 +346,13 @@ export function validateSaveRequest(req: SaveRequest, caps: ReadTmapCaps = {}): 
 // --- the handler implementations (exported for direct unit testing) ---------
 
 /** Save to the current path, or open Save-As if there is none yet (FR-105). */
-export async function handleSave(deps: IpcDeps, req: SaveRequest): Promise<SaveResponse> {
-  const existing = deps.currentPath.get();
-  const target = existing ?? (await askSaveTarget(deps));
-  if (target === undefined) return { ok: false, reason: 'cancelled' };
-  return runSave(deps, target, req);
+export function handleSave(deps: IpcDeps, req: SaveRequest): Promise<SaveResponse> {
+  return runSave(deps, deps.currentPath.get(), req);
 }
 
 /** Save As: always open a dialog to pick a fresh path (FR-105). */
-export async function handleSaveAs(deps: IpcDeps, req: SaveRequest): Promise<SaveResponse> {
-  const target = await askSaveTarget(deps);
-  if (target === undefined) return { ok: false, reason: 'cancelled' };
-  return runSave(deps, target, req);
+export function handleSaveAs(deps: IpcDeps, req: SaveRequest): Promise<SaveResponse> {
+  return runSave(deps, undefined, req);
 }
 
 /**
@@ -372,18 +367,22 @@ function askSaveTarget(deps: IpcDeps): Promise<string | undefined> {
     : deps.dialog.showSaveDialog(restored);
 }
 
-async function runSave(deps: IpcDeps, target: string, req: SaveRequest): Promise<SaveResponse> {
+async function runSave(
+  deps: IpcDeps,
+  knownTarget: string | undefined,
+  req: SaveRequest,
+): Promise<SaveResponse> {
+  // 頼みが届いた時点の文書の番号を控える。この行より前で何も待たない（B486）。
+  // 保存先を聞くのもこの後にするのは、番号を控える前に待ちが入る形を後から
+  // 作れないようにするため。
+  const documentAtStart = deps.loadCommitCounter.get();
+  const target = knownTarget ?? (await askSaveTarget(deps));
+  if (target === undefined) return { ok: false, reason: 'cancelled' };
   // Runtime boundary validation (Codex MED): never hand untrusted renderer bytes /
   // manifest straight to the atomic writer. Rejecting BEFORE the write means the
   // on-disk file (and its backups) are untouched by a malformed request.
   const invalid = validateSaveRequest(req);
   if (invalid !== null) return { ok: false, reason: 'write-failed', message: invalid };
-  // MED (save/load レース): snapshot the load-commit generation at save START. If a load
-  // commits (a破壊的置換) during the awaited write, the counter advances and this save must
-  // NOT promote its own (now-stale) target — the load commit is the more-recent truth
-  // about which file is live. The file at `target` is still written correctly (that is
-  // what THIS save was for); we only suppress the `currentPath` move-back.
-  const commitGenAtStart = deps.loadCommitCounter.get();
   // Awaited: the save pipeline's file I/O is now async (node:fs/promises) so the
   // main-process event loop is not frozen during a save (bughunt4). The handler
   // resolves only after the awaited atomic write + backup complete.
@@ -413,7 +412,7 @@ async function runSave(deps: IpcDeps, target: string, req: SaveRequest): Promise
       message: SHELL_MAIN_STRINGS.saveFailed(error instanceof Error ? error.message : String(error)),
     };
   }
-  if (result.ok && deps.loadCommitCounter.get() === commitGenAtStart) {
+  if (result.ok && deps.loadCommitCounter.get() === documentAtStart) {
     deps.currentPath.set(target);
     // 書けた先が保存先になったので、「世代から戻した元のファイル」の覚え書きは役目を終える
     // （以後の一覧は新しい保存先の世代、名前を付けて保存の既定も付けない）。
