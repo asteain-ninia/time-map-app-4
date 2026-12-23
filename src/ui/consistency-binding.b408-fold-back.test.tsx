@@ -238,10 +238,9 @@ it('B443: 材料Cで先にある方を選び続けても重なりが残らない
   expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
 });
 
-// 材料CからN1を除き、S0・S1の外側の角を1つずつ除いて4枚すべて三角にできる。
-// N0は新しい方、N2は古い方を残す。N2の最初の解決でS0__S1が増える。
-// 再競合の方針を初期の方針に足さず新しい確定口を作ると、2種類の一覧が8回交互に出る。
-it('B443: 最小の四つの三角形で再競合の方針をそれまでの方針に足す', () => {
+// 材料CからN1を除き、S0・S1の外側の角を1つずつ除いて4枚すべて三角にした形。
+// N0は新しい方、N2は古い方を残す。N2の削りの切り口は、N0と共有する辺の途中にできる（切り口はN0にも入る。B440）。
+it('B443: 最小の四つの三角形で、先にある方を残しても重なりが残らない', () => {
   const root = runMaterial([
     ['S0', [[16, 18], [23, 18], [25, 39]]],
     ['S1', [[23, 18], [42, 39], [25, 39]]],
@@ -252,7 +251,10 @@ it('B443: 最小の四つの三角形で再競合の方針をそれまでの方�
   expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
 });
 
-it('B443: 進み具合を返す本番の口でも、同じ提案の再競合を一つの確定で閉じる', async () => {
+// 重なりの解決の回をまたいで方針を積む（B443）。後の回に送るのは、まだ答えていない行の方針だけ。
+// 確定口が前の回の方針を忘れると、答えた行が未解決へ戻り、2 種類の一覧が交互に出て確定しない。
+// N2 の 1 回目は 1 行だけ答え、残りの行を 2 回目に答える。
+it('B443: 進み具合を返す本番の口でも、後の回の方針をそれまでの方針に足して一つの確定で閉じる', async () => {
   const face = makeFaces();
   let root = project([
     history('S0', face('S0', [[16, 18], [23, 18], [25, 39]])),
@@ -272,10 +274,13 @@ it('B443: 進み具合を返す本番の口でも、同じ提案の再競合を�
     });
     let result = binding.startProcess(proposal);
     const resolve = binding.applyResolutionsWithProgressFor(proposal);
-    const viewed: string[][] = [];
+    const asked: string[][] = [];
     for (let round = 0; round < 8 && result.status === PROCESS_STATUS.ConflictsPending; round += 1) {
-      viewed.push(result.conflicts.map((c) => c.id));
-      const choices = result.conflicts.map((c) => {
+      const unresolvedIds = result.unresolvedConflictIds;
+      const unresolved = result.conflicts.filter((c) => unresolvedIds.includes(c.id));
+      asked.push(unresolved.map((c) => c.id));
+      const answering = id === 'N2' && round === 0 ? unresolved.slice(0, 1) : unresolved;
+      const choices = answering.map((c) => {
         const previous = order.indexOf(c.a.featureId) < order.indexOf(c.b.featureId) ? c.a : c.b;
         const newer = previous === c.a ? c.b : c.a;
         const [keep, trim] = id === 'N0' ? [newer, previous] : [previous, newer];
@@ -293,10 +298,11 @@ it('B443: 進み具合を返す本番の口でも、同じ提案の再競合を�
     }
     expect(result.status).toBe(PROCESS_STATUS.Committed);
     if (id === 'N2') {
-      expect(viewed).toHaveLength(2);
-      expect(viewed[0]).toContain('N0__N2');
-      expect(viewed[1]).toContain('S0__S1');
-      expect(viewed[1]).not.toContain('N0__N2');
+      expect(asked).toHaveLength(2);
+      expect(asked[0]).toHaveLength(3);
+      expect(asked[0]![0]).toBe('N0__N2');
+      // 2 回目に出るのは、1 回目に答えなかった行だけ。
+      expect(asked[1]).toEqual(asked[0]!.slice(1));
     }
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     root = result.state;
