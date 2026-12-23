@@ -949,7 +949,11 @@ function shareTrimmedCorners(
       ).map(pair=>pair.a===priorityId?pair.b:pair.a));
     }
     for(const other of others){
-      if(!overlappingIds.has(other.id))continue;
+      // 削る面自身は試さない。角を入れる前の優先面で重なりを調べる形では、
+      // 削った後の面も「重なっている」側に入ることがあり、その試行が断るからと
+      // 角の共有を見送ると重なりが残って確定全体が落ちる（材料Eの3枚目だけ
+      // 先にある方を優先する形）。守るのは重なっている第三の面だけである。
+      if(other.id===adjustId||!overlappingIds.has(other.id))continue;
       // 優先した面と実際に重なっていない面は試さない（B454）。削る面自身も、削った後は
       // 重なっていないのでここで外れる。共有こそがその組の重なりを消す操作で、試行が
       // 断るからと見送ると重なりが残り、収束のやり直しの削りで本当に断られる
