@@ -4,14 +4,11 @@
 // 確定のファイルのうち、読み込むのは土台（`anchor-write.ts`）と上位領域の後始末（`parent-settle.ts`）。純粋。
 
 import { createAnchorEntry } from '../anchor-series';
-import { existenceDiff, existenceIndexOf } from '../hierarchy/existence';
-import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { idToString, type FeatureId } from '../ids';
 import {
   FEATURE_KIND,
-  isDirectDomainLeaf,
   featureDisplayName,
   type Feature,
   type LeafFeature,
@@ -23,7 +20,6 @@ import type { AffiliationProposal } from '../affiliation/proposal';
 import {
   parentsToResyncAfterCut,
   planEmptiedParents,
-  type EmptiedParentPlan,
 } from '../affiliation/emptied-parents';
 import {
   endEmptiedTails,
@@ -47,7 +43,7 @@ import { collectRawIds } from '../promotion/materialize-over-time';
 import { featureDisplayNameIn, featureRecordAtIn } from './containing-history';
 import { releaseMovedDirectDomains } from '../promotion/direct-domain-follow';
 import { anchorFor, withHistories, rewriteFeatureSnapshotAtTime } from './anchor-write';
-import { cutEmptiedParents, materializeDestinationDirectDomain } from './parent-settle';
+import { cutEmptiedParents, dropVacatedAggregates, materializeDestinationDirectDomain } from './parent-settle';
 
 // --- affiliation slice (U28 所属変更 → reparent + auto-prune over histories) --
 
@@ -146,49 +142,6 @@ function refuseParentCycle(
     return { id, name };
   };
   throw new AffiliationParentCycleError(named(cycle.targetId), named(destinationId), cycle.at);
-}
-
-/**
- * 所属変更が確定年の集約地物を消したあと、それ以前の錨だけが残る形（B381）。
- * 他の地物の記録を含まない系列に限り、どの年にも存在しなくなったものだけを落とす。
- * ただし、残る直轄領の記録が指す国は残す。親の記録まで落とすと参照の掃除が直轄領の印を外し、
- * その国が存在しなかった年に直轄領がふつうの面として現れてしまう。
- */
-function dropVanishedAffiliationPrefixes(
-  before: readonly FeatureHistory[],
-  after: readonly FeatureHistory[],
-  plans: readonly EmptiedParentPlan[],
-  at: TimePoint,
-  calendar: Calendar,
-): readonly FeatureHistory[] {
-  const emptied = new Set(plans.filter((plan) => plan.emptiedAtStart).map((plan) => plan.featureId));
-  if (emptied.size === 0) return after;
-  const candidates = after.filter((h) =>
-    emptied.has(h.featureId) &&
-    h.series.entries.length > 0 &&
-    h.series.entries.every((entry) => {
-      const [self] = entry.anchor.snapshot.features;
-      return entry.end !== null && compareTime(entry.end, at, calendar) <= 0 &&
-        entry.anchor.snapshot.features.length === 1 && self?.id === h.featureId &&
-        self.kind === FEATURE_KIND.Aggregate;
-    }),
-  );
-  if (candidates.length === 0) return after;
-  const removed = new Set(existenceDiff(
-    existenceIndexOf(before, calendar),
-    existenceIndexOf(after, calendar),
-    candidates.map((h) => h.featureId),
-  ).filter((change) => change.whole).map((change) => change.featureId));
-  if (removed.size === 0) return after;
-  for (const history of after) {
-    for (const entry of history.series.entries) {
-      for (const feature of entry.anchor.snapshot.features) {
-        if (isDirectDomainLeaf(feature) && feature.parentId !== undefined) removed.delete(feature.parentId);
-      }
-    }
-    if (removed.size === 0) return after;
-  }
-  return after.filter((h) => !removed.has(h.featureId));
 }
 
 /**
@@ -446,7 +399,7 @@ export function applyAffiliationProposal(
   // 答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。戻る年の記録の子の並びは、
   // 上の揃え（全部の年を実際の所属から作り直す）で載る。
   // 空になってどの年からも消えた上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
-  histories = dropVanishedAffiliationPrefixes(root.histories, histories, emptiedParents, anchorTime, calendar);
+  histories = dropVacatedAggregates(root.histories, histories, emptiedParents, calendar);
   const settled = scrubReferencesToVanished(root.histories, histories);
   // **書き換えた上位領域・直轄領・移した地物の、すぐ前と中身が同じになった歴史の錨を消す**（B370。存続期間の編集と同じ 1 本）。
   // 前の年に同じ所属変更を重ねると、後の年の記録が、この確定の書いた記録と同じ中身になる。
