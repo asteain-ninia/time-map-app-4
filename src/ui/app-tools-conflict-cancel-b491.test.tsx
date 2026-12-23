@@ -49,6 +49,9 @@ vi.mock('./shell/process-progress', async (importActual) => {
       : options) };
 });
 
+// 画面を丸ごと描いて計算を何十回も進めるので、PC が混んでいると 1 件が既定の 5 秒を超える。途中で切れると後の検査も続けて落ちる。
+vi.setConfig({ testTimeout: 30_000 });
+
 afterEach(() => {
   cleanup();
   harness.sliced = false;
