@@ -35,7 +35,6 @@
 
 import {
   EDIT_TOOL,
-  RELEASE_OUTCOME,
   beginDrag,
   confirmRelease,
   constrainSetSlide,
@@ -68,7 +67,7 @@ import {
   type SelectionState,
 } from '../../domain/selection';
 import type { WorldCoordinate } from '../../domain/coordinate';
-import { PROCESS_STATUS, type EditProposal, type ProcessResult } from '../../domain/consistency';
+import type { EditProposal, ProcessResult } from '../../domain/consistency';
 import type { TimePoint } from '../../domain/time';
 import type { FeatureId, RingId, VertexId } from '../../domain/ids';
 import type { ScreenPoint } from '../../render';
@@ -241,14 +240,10 @@ export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByToo
   readonly snapDistancePx?: () => number;
   readonly suppressedSnapTargets?: (id: VertexId, position: WorldCoordinate, radius: number, project: WorldToScreen) => readonly VertexId[];
   /**
-   * 共有解除直後の吸着の抑え（B421）の引きの始まりと終わり。引いている最中に
-   * 吸着の距離の外へ出て解けた抑えは、引きが確定したときだけ解けたままにし、
-   * 取り消し・クリック・拒否など確定しなかった引きでは戻す。
+   * 共有解除直後の吸着の抑え（B421）へ伝える、引きの終わり。確定・取り消し・クリック・拒否の
+   * どれでも呼ぶ。確定した引きでは、抑えを新しい番号へ写す {@link onReleased} の後に呼ぶ。
    */
-  readonly snapSuppressionDrag?: {
-    readonly begin: () => void;
-    readonly settle: (committed: boolean) => void;
-  };
+  readonly settleSnapSuppression?: () => void;
   /**
    * Query U10's spatial index for the near-candidate edge / terminal / vertex sets
    * around the current preview world position (the slide & snap inputs for one
@@ -279,17 +274,6 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
   // The single in-flight session (null = idle). 受け入れ基準9 全パス破棄: it is set
   // on begin and cleared on release / cancel — never left dangling.
   let session: DragSession | null = null;
-  // 抑えの引きが始まっているか（begin で立て、終わりの全経路で 1 回だけ締める）。
-  let suppressionDragActive = false;
-  function settleSuppression(committed: boolean): void {
-    if (!suppressionDragActive) return;
-    suppressionDragActive = false;
-    deps.snapSuppressionDrag?.settle(committed);
-  }
-  function outcomeCommitted(outcome: ReleaseOutcome<S>): boolean {
-    return outcome.kind === RELEASE_OUTCOME.Processed &&
-      outcome.result.status === PROCESS_STATUS.Committed;
-  }
 
   // HB3-4: notify the host of the live session on every transition so it can draw the
   // dragged geometry at its preview position (follows the cursor) and clear it on
@@ -541,17 +525,13 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
 
   return {
     begin(hit: HitResult, point: ScreenPoint): boolean {
-      settleSuppression(false); // 前の引きが残っていたら、確定しなかったものとして締める。
+      deps.settleSnapSuppression?.(); // 前の引きが残っていたら、確定しなかったものとして締める。
       const target = targetFromHit(hit);
       if (target === null) {
         session = null;
         return false;
       }
       session = beginDrag(target, deps.screenToWorld(point));
-      if (session.draggedVertexId !== undefined && deps.snapSuppressionDrag !== undefined) {
-        deps.snapSuppressionDrag.begin();
-        suppressionDragActive = true;
-      }
       notifyPreview(); // HB3-4: open the transient preview at the press position.
       return true;
     },
@@ -593,13 +573,13 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
             ...(rings === undefined ? {} : { movingRings: rings }),
           });
           session = discardDrag();
-          settleSuppression(outcomeCommitted(outcome));
           notifyPreview();
           deps.onReleased(outcome, tool, placed);
+          deps.settleSnapSuppression?.();
           return;
         }
         session = discardDrag(); // 全経路破棄 (教訓5.2) — click leaves no transient.
-        settleSuppression(false); // クリックでは何も確定しないので、解けた抑えは戻す。
+        deps.settleSnapSuppression?.(); // クリックでは何も確定しないので、解けた抑えは戻す。
         notifyPreview(); // HB3-4: clear any preview the press opened (null).
         return;
       }
@@ -622,14 +602,14 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       // onReleased → recordCommit) is what draws next — no double-draw, no jump.
       const released = session;
       session = discardDrag(); // 全経路破棄 (教訓5.2).
-      settleSuppression(outcomeCommitted(outcome));
       notifyPreview(); // preview is gone (null).
       deps.onReleased(outcome, tool, released);
+      deps.settleSnapSuppression?.();
     },
 
     cancel(): void {
       session = discardDrag(); // drop the transient, run no confirm (教訓5.2).
-      settleSuppression(false); // 取り消した引きで解けた抑えは戻す（B421）。
+      deps.settleSnapSuppression?.(); // 取り消した引きで解けた抑えは戻す（B421）。
       notifyPreview(); // HB3-4: clear the preview (null) on abandon / mode switch.
     },
   };

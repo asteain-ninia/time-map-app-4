@@ -741,35 +741,39 @@ describe('runProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', () 
   });
 });
 
-describe('B421: 共有解除の抑えの引きの始まりと終わり', () => {
+describe('B421・B478: 共有解除の抑えへ伝える引きの終わり', () => {
   function setupSuppression() {
     const events: string[] = [];
     const { dispatcher } = setup(vertexHit(asFeatureId('L'), asVertexId('v0')), {
-      snapSuppressionDrag: {
-        begin: () => events.push('begin'),
-        settle: (committed) => events.push(`settle:${committed}`),
-      },
+      settleSnapSuppression: () => events.push('settle'),
+      onReleased: () => events.push('released'),
     });
-    return { dispatcher, events };
+    const press = (): void => {
+      dispatcher.pointerDown(ptr(1, 10, 10));
+      events.length = 0;
+    };
+    return { dispatcher, events, press };
   }
 
-  it('確定した引きでは解けた抑えをそのままにし、取り消しとクリックでは戻す', () => {
-    const committed = setupSuppression();
-    committed.dispatcher.pointerDown(ptr(1, 10, 10));
-    committed.dispatcher.pointerMove(ptr(1, 40, 40));
-    committed.dispatcher.pointerUp(ptr(1, 40, 40));
-    expect(committed.events).toEqual(['begin', 'settle:true']);
+  it('確定した引きでは、抑えを新しい番号へ写す確定の処理の後に伝える', () => {
+    const { dispatcher, events, press } = setupSuppression();
+    press();
+    dispatcher.pointerMove(ptr(1, 40, 40));
+    dispatcher.pointerUp(ptr(1, 40, 40));
+    expect(events).toEqual(['released', 'settle']);
+  });
 
+  it('取り消しとクリックでも伝える', () => {
     const cancelled = setupSuppression();
-    cancelled.dispatcher.pointerDown(ptr(1, 10, 10));
+    cancelled.press();
     cancelled.dispatcher.pointerMove(ptr(1, 40, 40));
     expect(cancelled.dispatcher.cancelSelectEdit()).toBe(true);
-    expect(cancelled.events).toEqual(['begin', 'settle:false']);
+    expect(cancelled.events).toEqual(['settle']);
 
     const clicked = setupSuppression();
-    clicked.dispatcher.pointerDown(ptr(1, 10, 10));
+    clicked.press();
     clicked.dispatcher.pointerUp(ptr(1, 10, 10));
-    expect(clicked.events).toEqual(['begin', 'settle:false']);
+    expect(clicked.events).toEqual(['settle']);
   });
 });
 
