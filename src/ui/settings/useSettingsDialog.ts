@@ -120,7 +120,6 @@ export const CONFIRM_STATUS = {
   /** Validation rejected the draft; the committed value is untouched (教訓 5.22). */
   Rejected: 'rejected',
   PropertyConsent: 'property-consent',
-  PropertyConsentBlocked: 'property-consent-blocked',
 } as const;
 
 export type ConfirmStatus = (typeof CONFIRM_STATUS)[keyof typeof CONFIRM_STATUS];
@@ -307,9 +306,6 @@ export function useSettingsDialog(
       if (!approval.commit()) return refused;
     } else if ((changedProject.length > 0 || stagedBaseMap) && store.prepareProjectSettingsChange !== undefined) {
       const prepared = store.prepareProjectSettingsChange(projectV.value);
-      if (prepared?.blockedByPropertyConsent === true) {
-        return { status: CONFIRM_STATUS.PropertyConsentBlocked, changedProject: [], changedApp: [], errors: [] };
-      }
       if (prepared?.needsPropertyConsent === true) {
         return { status: CONFIRM_STATUS.PropertyConsent, changedProject: [], changedApp: [], errors: [], prepared };
       }

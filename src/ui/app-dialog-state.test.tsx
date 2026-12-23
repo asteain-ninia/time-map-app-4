@@ -4506,7 +4506,7 @@ it.each(['exact', 'pinned', 'unpinned', 'non-color', 'clean', 'stale'] as const)
     if (mode !== 'clean') expect(nameInput()).toHaveValue('編集中');
 
     await app.click('settings-save');
-    const protectedSave = mode === 'exact' || mode === 'pinned' || mode === 'stale';
+    const protectedSave = mode !== 'non-color' && mode !== 'clean';
     expect(app.has('settings-property-consent')).toBe(protectedSave);
     if (protectedSave) {
       expect(app.store.getState().domain).toBe(before);
@@ -4550,8 +4550,8 @@ it.each(['exact', 'pinned', 'unpinned', 'non-color', 'clean', 'stale'] as const)
     expect(app.text('app-can-undo')).toBe('1');
     expect(app.store.getState().activeFeature).toBe(fid('g'));
     expect(featureByIdAt(after, timePointYear(at), fid('g'))?.color.fillColor).toBe(mode === 'non-color' ? '#102030' : '#000000');
-    expect(nameInput()).toHaveValue(mode === 'non-color' || mode === 'unpinned' ? '編集中' : 'ジー');
-    expect(app.has('draft-discard-confirm')).toBe(mode === 'unpinned');
+    expect(nameInput()).toHaveValue(mode === 'non-color' ? '編集中' : 'ジー');
+    expect(app.has('draft-discard-confirm')).toBe(false);
     if (mode === 'pinned') {
       const anchors = after.histories.find((h) => h.featureId === fid('g'))?.series.entries;
       expect(anchors?.map((entry) => entry.anchor.id)).toEqual(['anchor-g-0', 'anchor:g@1150']);

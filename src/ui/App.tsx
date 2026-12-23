@@ -3469,6 +3469,30 @@ export function App(): JSX.Element {
                 {...anchorIntervalDispatch.intervalConfirmation}
                 onModalChange={toolModalChange(anchorIntervalDispatch.intervalConfirmation.testIdPrefix)}
               />}
+            {/* HB-8 / HB-9 INTEGRATION (教訓 5.7 / 5.13): register the ツール
+                (設定 / 検索) と ヘルプ (バージョン情報 / ショートカット一覧 / 診断情報)
+                command handlers on the SAME registry the menu + shortcuts dispatch,
+                and render the views they open. Before this the five ids were
+                未登録==無効 — the menu items rendered permanently grayed (HB-4 class
+                of dead command). The handlers are torn down on unmount (useEffect
+                cleanup unregister). 設定 reuses the U38 dialog bound to the live
+                store; the rest are minimal views over existing pure logic. */}
+            <HelpToolsController
+              store={store}
+              registry={registry}
+              /* N-34: 診断情報のエラーログ欄は、ロガーもファイル沈め口も動いているのに
+                 **表示側だけ未結線**で固定の空文言を描いていた（G-19）。App が持っている
+                 唯一のロガーを渡すだけで生きる。 */
+              logger={logger}
+              onRequestBasemapReplace={handleRequestBasemapReplace}
+              onPrepareProjectSettingsChange={prepareProjectSettingsChange}
+              basemapStaging={basemapStaging}
+              onDraftLost={onToolDraftLost}
+              settingsDraftStatus={settingsDraftStatus}
+              onModalOpenChange={setHelpModalOpen}
+            />
+            {/* 確認（右サイドバーの入力を捨てる前の確認など）は設定より後に置く。重なりの順が同じ値なので、
+                後に置いたほうが上に出る。設定を開いている間に確認が立ったら、先に答えてもらう。 */}
             <AppConfirmDialogs
               pendingDelete={pendingDelete}
               setPendingDelete={setPendingDelete}
@@ -3510,28 +3534,6 @@ export function App(): JSX.Element {
               onPreSaveModalChange={toolModalChange('pre-save')}
               onSaveStatusChange={setSaveStatus}
               statusMessages={statusMessageStore}
-            />
-            {/* HB-8 / HB-9 INTEGRATION (教訓 5.7 / 5.13): register the ツール
-                (設定 / 検索) と ヘルプ (バージョン情報 / ショートカット一覧 / 診断情報)
-                command handlers on the SAME registry the menu + shortcuts dispatch,
-                and render the views they open. Before this the five ids were
-                未登録==無効 — the menu items rendered permanently grayed (HB-4 class
-                of dead command). The handlers are torn down on unmount (useEffect
-                cleanup unregister). 設定 reuses the U38 dialog bound to the live
-                store; the rest are minimal views over existing pure logic. */}
-            <HelpToolsController
-              store={store}
-              registry={registry}
-              /* N-34: 診断情報のエラーログ欄は、ロガーもファイル沈め口も動いているのに
-                 **表示側だけ未結線**で固定の空文言を描いていた（G-19）。App が持っている
-                 唯一のロガーを渡すだけで生きる。 */
-              logger={logger}
-              onRequestBasemapReplace={handleRequestBasemapReplace}
-              onPrepareProjectSettingsChange={prepareProjectSettingsChange}
-              basemapStaging={basemapStaging}
-              onDraftLost={onToolDraftLost}
-              settingsDraftStatus={settingsDraftStatus}
-              onModalOpenChange={setHelpModalOpen}
             />
             {/* 第6工程 NOTE: the six TOOL controllers (add / knife / merge / reparent /
                 ring-edit / drill) moved to the map-anchored `mapOverlay` slot above —
