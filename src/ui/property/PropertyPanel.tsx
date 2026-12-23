@@ -68,9 +68,11 @@ import { carriedAttributesOf, carryForwardTargets, nextDivergingEntry } from '..
 
 import { sameDeferredIntentTime } from '../shell/deferred-intent';
 import { canEdit } from '../shell/permissions';
+import type { StatusMessageStore } from '../shell/status-message';
 import type { SessionStore } from '../state/store';
 import { TIME_CHANGE_SOURCE } from '../state/store';
 import { clampToRange, formatTimePoint, formatYear } from '../timeline/time-display';
+import { useRowTimeMove } from '../timeline/useRowTimeMove';
 
 import { DELETE_TARGET_KIND } from '../../domain/deletion';
 
@@ -226,6 +228,8 @@ export interface PropertyPanelProps<S> {
    * ときだけ呼ぶ。**作業のまとまりが無ければホストが何もしない**（ここは可否を知らない）。
    */
   readonly onAdvanceBundle?: () => void;
+  /** 状態行。歴史の錨の行から年を動かせなかった理由を出す。 */
+  readonly statusMessages?: StatusMessageStore;
 }
 
 /**
@@ -497,14 +501,23 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 教訓 5.6 / 5.15: anchor selection syncs the session current time to the
   // anchor START via the SAME setCurrentTime action every time path uses.
   // 印は移動の続きとして渡す ―― 下書きの板で年が止まったら、印も動かない（B112）。
+  //
+  // 時間軸の範囲の外の行では、年を動かさずに理由を言う（B533）。存続期間を編集できるときだけは印を
+  // 移す ―― 存続期間の欄は印の付いた歴史の錨にしか出ないので、移さないと、範囲の外の歴史の錨の
+  // 開始・終了を直す手と削除する手が無くなる。
+  const moveToAnchorRow = useRowTimeMove(store, calendar, props.statusMessages);
+  const intervalEditableRef = useRef(false);
   const handleSelectAnchor = useCallback(
     (entry: AnchorEntry, andThen?: () => void) => {
-      store.getState().setCurrentTime(entry.start, TIME_CHANGE_SOURCE.AnchorSync, () => {
+      const mark = (): void => {
         setSelectedAnchorId(entry.anchor.id);
         andThen?.();
+      };
+      moveToAnchorRow(entry.start, mark, () => {
+        if (intervalEditableRef.current) mark();
       });
     },
-    [store],
+    [moveToAnchorRow],
   );
 
   // 時刻レールの右クリック「この錨の開始年を変える」（項目 6）。錨表の行を選んだのと
@@ -584,9 +597,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const [autoColorWentManual, setAutoColorWentManual] = useState(false);
   const markAutoColorWentManual = useCallback(() => setAutoColorWentManual(true), []);
   // 教訓 5.12: the save-failure / validation message is dedicated state. It is
-  // cleared by ONLY three契機 — a same-operation re-save attempt, an explicit
-  // dismiss, or a妥当値での再保存成功.
+  // cleared by ONLY four契機 — a same-operation re-save attempt, an explicit
+  // dismiss, a妥当値での再保存成功, or 別の書類の読み込み・新規作成（B534）.
   const [message, setMessage] = useState<string | null>(null);
+  const projectLoadNonce = useStore(store, (s) => s.projectLoadNonce);
+  useEffect(() => setMessage(null), [projectLoadNonce]);
   // N-04: 打ちかけを捨てる前の確認。null なら確認は出ていない。
   const [pendingDiscard, setPendingDiscard] = useState<DraftOrigin | null>(null);
   /**
@@ -1051,6 +1066,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     editable &&
     ownSeries !== null &&
     pendingDiscard === null;
+  intervalEditableRef.current = intervalEditable;
 
   /**
    * 本物の存続期間（U-23: 正本は錨の並び）を 1 行にする（増分 2 の手直し B3）。
