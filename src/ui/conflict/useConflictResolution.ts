@@ -35,6 +35,7 @@ import {
   type ConflictListVM,
 } from './model';
 import { REJECTION_TEXT } from './strings';
+import { retryMask, untriedChoices } from './retry-choices';
 import { withReportHint } from '../strings';
 import type { ProgressRequest } from '../shell/process-progress';
 import { PROCESS_PROGRESS_STRINGS } from '../shell/strings';
@@ -91,6 +92,7 @@ export interface ConflictResolutionState<S> {
   readonly progress: ProcessProgress | null;
   /** The Japanese rejection message when `phase === Rejected` (FR-115). */
   readonly rejectionMessage: string | null;
+  readonly retrySuggestion: { readonly drafts: ResolutionDrafts | null; readonly tried: number; readonly total: number } | null;
   /** The committed result when `phase === Committed` (the host closes + records). */
   readonly committed: ProcessResult<S> | null;
 }
@@ -108,6 +110,8 @@ export interface ConflictResolutionActions {
    * conflict list is untouched. No-op outside the Rejected phase (型経由の分岐).
    */
   resetToResolving(): void;
+  /** 未試行案を選択欄に置くのみ。確定は利用者の［適用］で行う。 */
+  chooseUntried(): void;
   /** Cancel: discard ALL draft state; no domain change (教訓 5.2 / 受け入れ基準 7). */
   cancel(): void;
 }
@@ -119,6 +123,8 @@ export interface UseConflictResolutionOptions<S> {
   /** The U13 process result that opened the modal (唯一の入力, 教訓 5.3). */
   readonly pending: ConflictsPendingResult<S>;
   readonly initialDrafts?: ResolutionDrafts | undefined;
+  /** 読み込み時の修復は、選ぶ規則が異なるので探索に含めない。 */
+  readonly allowRetryAlternatives?: boolean | undefined;
   /** The U13 apply-and-reevaluate adapter. */
   readonly applyResolutions: ApplyResolutions<S>;
   readonly applyResolutionsWithProgress?: ApplyResolutionsWithProgress<S> | undefined;
@@ -162,6 +168,14 @@ export function useConflictResolution<S>(
   const [drafts, setDrafts] = useState<ResolutionDrafts>(() => options.initialDrafts ?? EMPTY_DRAFTS);
   const [rejectionMessage, setRejectionMessage] = useState<string | null>(null);
   const [committed, setCommitted] = useState<ProcessResult<S> | null>(null);
+  const [retrySuggestion, setRetrySuggestion] = useState<ConflictResolutionState<S>['retrySuggestion']>(null);
+  // 試した選択は下書きとは別の観測。最初の行だけが続き、同じ書類・提案である場合に限る。
+  const retryHistory = useRef<{
+    readonly pending: ConflictsPendingResult<S>;
+    readonly failed: Set<number>;
+    readonly isCurrent: () => boolean;
+    available: boolean;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<ProcessProgress | null>(null);
   const tokenRef = useRef<object | null>(null);
@@ -185,6 +199,8 @@ export function useConflictResolution<S>(
     if (tokenRef.current !== null) return;
     // Discard ALL transient state (教訓 5.2). No domain change (受け入れ基準 7).
     setDrafts(EMPTY_DRAFTS);
+    setRetrySuggestion(null);
+    retryHistory.current = null;
     setRejectionMessage(null);
     setPhase(MODAL_PHASE.Resolving);
     onCancel?.();
@@ -202,9 +218,26 @@ export function useConflictResolution<S>(
     setPhase((p) => {
       if (p !== MODAL_PHASE.Rejected) return p;
       setRejectionMessage(null);
+      setRetrySuggestion(null);
       return MODAL_PHASE.Resolving;
     });
   }, []);
+
+  const chooseUntried = useCallback(() => {
+    if (tokenRef.current !== null || phaseRef.current !== MODAL_PHASE.Rejected) return;
+    const history = retryHistory.current;
+    if (retrySuggestion === null || retrySuggestion.drafts === null) return;
+    if (history === null || !history.available || history.pending !== pending || !history.isCurrent()) {
+      setRetrySuggestion(null);
+      setRejectionMessage(PROCESS_PROGRESS_STRINGS.staleResolve);
+      return;
+    }
+    setDrafts(retrySuggestion.drafts);
+    setRetrySuggestion(null);
+    setRejectionMessage(null);
+    phaseRef.current = MODAL_PHASE.Resolving;
+    setPhase(MODAL_PHASE.Resolving);
+  }, [retrySuggestion, pending]);
 
   const apply = useCallback(() => {
     // Hard gate: never split the apply; only fire while RESOLVING and when全件
@@ -214,9 +247,21 @@ export function useConflictResolution<S>(
       conflictsRef.current !== conflicts || tokenRef.current !== null) return;
     if (!allConflictsResolved(conflicts, drafts) || conflicts.length === 0) return;
     const resolutions = toResolutions(conflicts, drafts);
+    const capturedCurrent = captureCurrent?.();
+    if (retryHistory.current === null) {
+      retryHistory.current = {
+        pending, failed: new Set(), available: options.allowRetryAlternatives !== false && capturedCurrent !== undefined,
+        isCurrent: capturedCurrent ?? (() => true),
+      };
+    }
+    const history = retryHistory.current;
+    const mask = history.available && history.pending === pending && history.isCurrent() &&
+      conflicts === pending.conflicts ? retryMask(conflicts, drafts) : undefined;
     const accept = (result: ProcessResult<S>): void => {
       switch (result.status) {
         case PROCESS_STATUS.Committed:
+          setRetrySuggestion(null);
+          retryHistory.current = null;
           setDrafts(EMPTY_DRAFTS);
           setRejectionMessage(null);
           setCommitted(result);
@@ -225,6 +270,9 @@ export function useConflictResolution<S>(
           onCommitted?.(result);
           break;
         case PROCESS_STATUS.ConflictsPending:
+          // 以前の行が蓄積される局面は、初期の行だけの組合せとして扱えない。
+          history.available = false;
+          setRetrySuggestion(null);
           // 再競合: re-構成 with the updated list, PRUNING drafts to the surviving
           // conflicts (教訓 5.2 / 5.5 / 受け入れ基準 7). A departed conflict's choice is
           // dropped (it cannot leak), but a STILL-PRESENT conflict keeps its chosen
@@ -247,6 +295,15 @@ export function useConflictResolution<S>(
           // policy set that produced the rejection is spent, so the Rejected modal
           // must not stay immediately re-applicable with the same (rejected) choices.
           setDrafts(EMPTY_DRAFTS);
+          // 内部エラー・時刻の断り・古い状況の結果を「選び方で断られた」と数えない。
+          if (mask !== undefined && history.isCurrent() &&
+            ((result.kind === REJECTION_KIND.ConstraintViolation && result.detail !== undefined) || result.kind === REJECTION_KIND.ConvergenceFailure)) {
+            history.failed.add(mask);
+            setRetrySuggestion({
+              drafts: untriedChoices(conflicts, mask, history.failed),
+              tried: history.failed.size, total: 2 ** conflicts.length,
+            });
+          } else setRetrySuggestion(null);
           setRejectionMessage(rejectionText(result, conflictsRef.current.length));
           phaseRef.current = MODAL_PHASE.Rejected;
           setPhase(MODAL_PHASE.Rejected);
@@ -259,7 +316,6 @@ export function useConflictResolution<S>(
     }
     const token = {};
     tokenRef.current = token;
-    const capturedCurrent = captureCurrent?.();
     setBusy(true);
     const current = (): boolean =>
       tokenRef.current === token && pendingRef.current === pending && (capturedCurrent?.() ?? true);
@@ -274,6 +330,8 @@ export function useConflictResolution<S>(
       else {
         // A stale result is not a resolution rejection. Keep the choices and trial
         // intact; leave the user in control of abandoning the paused edit.
+        history.available = false;
+        setRetrySuggestion(null);
         setRejectionMessage(PROCESS_PROGRESS_STRINGS.staleResolve);
         phaseRef.current = MODAL_PHASE.Rejected;
         setPhase(MODAL_PHASE.Rejected);
@@ -289,7 +347,7 @@ export function useConflictResolution<S>(
       finish(undefined);
       throw error;
     }
-  }, [phase, conflicts, drafts, applyResolutions, applyResolutionsWithProgress, pending, captureCurrent, onCommitted]);
+  }, [phase, conflicts, drafts, applyResolutions, applyResolutionsWithProgress, pending, captureCurrent, onCommitted, options.allowRetryAlternatives]);
 
   const listVM = useMemo(() => buildConflictListVM(conflicts, drafts), [conflicts, drafts]);
   const unresolved = useMemo(
@@ -314,10 +372,12 @@ export function useConflictResolution<S>(
     busy,
     progress,
     rejectionMessage,
+    retrySuggestion,
     committed,
     choosePriority,
     apply,
     resetToResolving,
+    chooseUntried,
     cancel,
   };
 }
