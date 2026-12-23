@@ -32,9 +32,9 @@ vi.mock('../domain/geometry/boolean-ops', async (original) => {
   const real = await original<typeof import('../domain/geometry/boolean-ops')>();
   return {
     ...real,
-    intersection: (...args: Parameters<typeof real.intersection>) => {
+    settledIntersection: (...args: Parameters<typeof real.settledIntersection>) => {
       work.intersections += 1;
-      return real.intersection(...args);
+      return real.settledIntersection(...args);
     },
   };
 });

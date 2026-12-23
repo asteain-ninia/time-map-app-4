@@ -7,7 +7,9 @@ import fc from 'fast-check';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { asFeatureId, type FeatureId } from '../ids';
+import { checkMultiPolygonInvariants } from '../geometry/invariants';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../geometry/types';
+import { netLonLatArea } from '../promotion/subtract-across-seam';
 import {
   createOverlapRecall,
   detectTerminalOverlaps,
@@ -228,40 +230,6 @@ describe('criterion 2: positive-area overlap vs boundary contact (FR-26)', () =>
 });
 
 // --- criterion 3: O(n²) avoided / narrowing is lossless ---------------------
-
-describe('重なるかどうかを計算で決められなかった組（onUndecided）', () => {
-  const ring = (...points: readonly (readonly [number, number])[]): GeoRing => points.map(([lon, lat]) => createCoordinate(lon, lat));
-  // 2 つの片が 1 点で触れ合う面と、その片の 1 つを中に含む面。交わりの計算が幅の無い片を出して断る。
-  const crossing = 7.1428571;
-  const pieces: GeoMultiPolygon = [
-    [ring([5, 0], [6, -2], [crossing, 0])],
-    [ring([crossing, 0], [10, 0], [10, 5])],
-  ];
-  const around: GeoMultiPolygon = [[ring([6, -2], [10, 5], [10, 10], [0, 10], [5, 0])]];
-  const undecidedOf = (a: GeoMultiPolygon, b: GeoMultiPolygon): number => {
-    let count = 0;
-    detectTerminalOverlaps([term('a', a), term('b', b)], { onUndecided: () => { count += 1; } });
-    return count;
-  };
-
-  it('決められなかったことを知らせる。決められた組では呼ばない', () => {
-    expect(undecidedOf(pieces, around)).toBeGreaterThan(0);
-    expect(undecidedOf([pieces[0]!], around)).toBe(0);
-    expect(undecidedOf(square(0, 0, 10), square(10, 0, 10))).toBe(0);
-  });
-
-  it('前の積を使い回すときも知らせる', () => {
-    const recall = createOverlapRecall();
-    let count = 0;
-    const detect = () => detectTerminalOverlaps(
-      [term('a', pieces), term('b', around)], { recall, onUndecided: () => { count += 1; } });
-    detect();
-    const first = count;
-    detect();
-    expect(first).toBeGreaterThan(0);
-    expect(count).toBe(first * 2);
-  });
-});
 
 describe('criterion 3: candidate narrowing avoids O(n^2) and loses nothing', () => {
   it('predicate calls stay well below N(N-1)/2 for spread-out non-overlapping terminals', () => {
@@ -928,5 +896,71 @@ describe('一直線の片がある形の重なり（B409）', () => {
     );
     expect(pairKeys(pairs)).toEqual(new Set(['a|b']));
     expect(pairs[0]!.overlap).toHaveLength(1);
+  });
+});
+
+describe('共通部分の丸めが壊れる形の重なり（B457）', () => {
+  // どれも B の角のいくつかが A の辺の線の上を目盛りへ丸めた点で、度の単位の大きさで重なっている。
+  // 交点を丸めた後の輪が検査に落ちるか、カーネルが例外を投げて、以前は「重なり無し」と答えていた。
+  const face = (...points: readonly (readonly [number, number])[]): GeoMultiPolygon => [
+    [points.map(([lon, lat]) => createCoordinate(lon, lat))],
+  ];
+  const cases: readonly { name: string; a: GeoMultiPolygon; b: GeoMultiPolygon; area: number }[] = [
+    {
+      name: '大きな重なりの横の細片が 2 点に潰れる',
+      a: face([5, 7], [-7, -15], [17, -20]),
+      b: face([8.0463114, 0.1457994], [15, -18], [-2.3501464, -6.4752684]),
+      area: 117.3464,
+    },
+    {
+      name: '尖った先で、丸めた辺どうしが交わる',
+      a: face([-6, -4], [-6, 12], [5, -11]),
+      b: face([-1.0381304, 1.6251818], [-6, -0.6949926], [-0.9449821, -7.2168296]),
+      area: 22.0445,
+    },
+    {
+      name: '重なりが 2 片に分かれ、丸めた片どうしが重なる',
+      a: face([-20, 1], [-4, -2], [4, -7]),
+      b: face([-2.0815046, -3.1990596], [-8.5226542, -2.8257819], [20, -9], [-8.9648248, -1.0690954]),
+      area: 5.3225,
+    },
+    {
+      name: 'カーネルが例外を投げる',
+      a: face([14, 11], [20, 2], [-5, -8]),
+      b: face([2.1339925, -0.8660075], [20, 2], [-18, 13]),
+      area: 46.7502,
+    },
+  ];
+
+  for (const { name, a, b, area } of cases) {
+    it(`${name}形でも、重なりとその範囲を答える`, () => {
+      const pairs = detectTerminalOverlaps([term('a', a), term('b', b)], NO_SEAM);
+      expect(pairKeys(pairs)).toEqual(new Set(['a|b']));
+      expect(netLonLatArea(pairs[0]!.overlap)).toBeCloseTo(area, 3);
+      expect(checkMultiPolygonInvariants(pairs[0]!.overlap)).toEqual([]);
+    });
+  }
+
+  it('日付変更線をまたいで保存された面どうしでも同じ', () => {
+    const shifted = (mp: GeoMultiPolygon): GeoMultiPolygon =>
+      mp.map((poly) => poly.map((ring) => ring.map((p) => createCoordinate(foldLon(p.lon + 180), p.lat))));
+    const { a, b, area } = cases[0]!;
+    const pairs = detectTerminalOverlaps([term('a', shifted(a)), term('b', shifted(b))]);
+    expect(pairKeys(pairs)).toEqual(new Set(['a|b']));
+    expect(netLonLatArea(pairs[0]!.overlap)).toBeCloseTo(area, 3);
+  });
+
+  it('共通部分が目盛りより細く、丸めると面積が残らない組は、今までどおり重なりと言わない', () => {
+    // 2 点に潰れた輪だけが残る形。輪を落とすと何も残らない。
+    const a = face(
+      [159.3030443, 59.3348859], [158.0154348, 60.4026117], [156.7494702, 62.6133577], [155.039661, 64.6365311],
+      [151.9148364, 61.9170192], [152.9385384, 59.7779269], [152.5025679, 58.0804885], [154.2150429, 57.69127],
+      [154.8973126, 55.9386226], [156.5560018, 55.7783634], [158.6498929, 55.656673], [158.4351972, 58.5811217],
+    );
+    const b = face(
+      [158.5146381, 57.8320425], [158.4351972, 58.5811217], [159.3030443, 59.3348859], [158.0154348, 60.4026117],
+      [156.7494702, 62.6133577], [155.1470415, 64.5094706], [155.039661, 64.6365311], [164.3823817, 54.8287736],
+    );
+    expect(detectTerminalOverlaps([term('a', a), term('b', b)], NO_SEAM)).toEqual([]);
   });
 });
