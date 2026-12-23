@@ -44,7 +44,7 @@ import {
 } from '../domain/affiliation/interval-edit';
 import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
 import { existenceIntervals } from '../domain/hierarchy/existence';
-import { liveExistenceIndex } from './live-lookup';
+import { featureByIdAt, liveExistenceIndex } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { createTerminalShapeCache } from '../domain/spatial/index';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
@@ -575,20 +575,38 @@ function newlyEffectiveSpans(before: FeatureHistory | undefined, after: FeatureH
 }
 
 /**
- * 存続期間の編集の断りを、状態行に出す文にする。座標の食い違いならどの地物のどの年かを言い、それ以外は
- * ほかの確定と同じ文（`editRejectionMessage`）。
+ * 開始年の移動で食い違う `at` に地物がもともと存在していたなら、その年が移動でどちらの形になるか。`previous` は動かした跡に
+ * 続く 1 つ前の記録の形、`own` は動かした歴史の錨の形。もともと存在しない年へ広げたのなら null。
+ * ほかの操作でも null。
  */
-export function intervalRejectionText(
-  rejected: RejectedResult,
-  op?: AnchorIntervalEditIntent['op'],
-): string {
+function startMoveShapeAt(
+  base: DomainRoot,
+  intent: AnchorIntervalEditIntent,
+  at: TimePoint,
+): { readonly shape: 'previous' | 'own'; readonly oldStart: TimePoint; readonly newStart: TimePoint } | null {
+  if (intent.op !== ANCHOR_INTERVAL_OP.ChangeStart) return null;
+  const series = base.histories.find((h) => h.featureId === intent.featureId)?.series;
+  const target = series?.entries.find((e) => e.anchor.id === intent.anchorId);
+  if (series === undefined || target === undefined || featureByIdAt(base, at, intent.featureId) === undefined) return null;
+  const moved = changeStart(series, intent.anchorId, intent.newStart, calendar);
+  if (!moved.ok) return null;
+  const now = resolveAt(moved.series, at, calendar);
+  const own = now.kind === 'present' && now.entry.anchor.id === intent.anchorId;
+  return { shape: own ? 'own' : 'previous', oldStart: target.start, newStart: intent.newStart };
+}
+
+/**
+ * 存続期間の編集の断りを、状態行に出す文にする。座標の食い違いならどの地物のどの年かを言い、それ以外は
+ * ほかの確定と同じ文（`editRejectionMessage`）。`base` は編集の前の根。
+ */
+function intervalRejectionText(rejected: RejectedResult, intent: AnchorIntervalEditIntent, base: DomainRoot): string {
   const detail = rejected.detail;
   const divergence = Array.isArray(detail) ? detail.find(isVertexDivergence) : undefined;
   if (divergence === undefined) return editRejectionMessage(rejected);
   const year = formatTimePoint(divergence.at);
   // 錨を消すのを断るときは、存在する年を変えたときの文（「○年にも存在するようにすると」）と言い分ける
   // （バグ狩り 2026-11-08 の 2 回目 1-4）。
-  if (op === ANCHOR_INTERVAL_OP.Delete) {
+  if (intent.op === ANCHOR_INTERVAL_OP.Delete) {
     return divergence.partName === null
       ? CONSISTENCY_BINDING_TEXT.anchorDeleteVertexDivergence(divergence.featureName, divergence.otherName, year)
       : CONSISTENCY_BINDING_TEXT.anchorDeleteVertexDivergenceOfPart(
@@ -596,6 +614,17 @@ export function intervalRejectionText(
           divergence.partName,
           divergence.otherName,
           year,
+        );
+  }
+  // 開始年の移動で、もともと存在していた年の形が替わって食い違うなら、「○年にも存在するようにすると」は事実と違う。
+  const change = startMoveShapeAt(base, intent, divergence.at);
+  if (change !== null) {
+    const { featureName, partName, otherName } = divergence;
+    const newStart = formatTimePoint(change.newStart);
+    return change.shape === 'previous'
+      ? CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence(featureName, partName, otherName, year, newStart)
+      : CONSISTENCY_BINDING_TEXT.startMoveOwnShapeDivergence(
+          featureName, partName, otherName, year, newStart, formatTimePoint(change.oldStart),
         );
   }
   return divergence.partName === null
@@ -610,10 +639,11 @@ export function intervalRejectionText(
 
 function withIntervalText(
   result: ProcessResult<DomainRoot>,
-  op: AnchorIntervalEditIntent['op'],
+  intent: AnchorIntervalEditIntent,
+  base: DomainRoot,
 ): ProcessResult<DomainRoot> {
   return result.status === PROCESS_STATUS.Rejected
-    ? { ...result, message: intervalRejectionText(result, op) }
+    ? { ...result, message: intervalRejectionText(result, intent, base) }
     : result;
 }
 
@@ -687,7 +717,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       );
       return {
         ok: true,
-        result: withIntervalText(result, intent.op),
+        result: withIntervalText(result, intent, root),
         proposal,
         cascaded: edited.cascaded,
         restored: edited.restored,
@@ -722,7 +752,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
             message: PROPERTY_STRINGS.draftDiscardChangedContext,
           };
         }
-        return withIntervalText(apply(resolutions), intent.op);
+        return withIntervalText(apply(resolutions), intent, base);
       };
     },
   };

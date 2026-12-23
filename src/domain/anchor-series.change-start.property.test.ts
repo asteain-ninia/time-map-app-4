@@ -20,7 +20,7 @@ import {
 import { anchorOf } from './deletion/fixtures';
 import { getCalendar } from './time/calendar';
 import { compare } from './time/normalized';
-import { timePointYear, timePointYearMonth } from './time/time-point';
+import { timePointYear, timePointYearMonth, timePointYearMonthDay } from './time/time-point';
 
 const cal = getCalendar('gregorian');
 const y = timePointYear;
@@ -34,6 +34,11 @@ const seriesOf = (...spans: Span[]): AnchorSeries => normalizeSeries(spans.map(e
 /** 実際に効く終わりで読んだ記録。 */
 const read = (s: AnchorSeries): Span[] =>
   s.entries.map((e, i) => [String(e.anchor.id), e.start.year, effectiveEnd(s.entries, i, cal)?.year ?? null]);
+/** 記録に書かれた終わりのまま読んだ記録。 */
+const written = (r: SeriesResult): Span[] => {
+  if (!r.ok) throw new Error(r.reason.code);
+  return r.series.entries.map((e) => [String(e.anchor.id), e.start.year, e.end?.year ?? null]);
+};
 const move = (s: AnchorSeries, name: string, to: number): SeriesResult =>
   changeStart(s, s.entries.find((e) => String(e.anchor.id) === name)!.anchor.id, y(to), cal);
 const moved = (s: AnchorSeries, name: string, to: number): Span[] | string => {
@@ -100,6 +105,34 @@ describe('changeStart — 続いている記録は途切れず、全体の終わ
     // より新しい側の続きへは、越えて動かせない。
     expect(moved(s, '甲', 1300)).toBe('startNotBeforeEnd');
     expect(moved(s, '甲', 1600)).toBe('startNotBeforeEnd');
+  });
+});
+
+describe('changeStart — 終わりの書かれていなかった歴史の錨に、続きの途中で終わりを書き込まない（原則 1）', () => {
+  it('動かした跡を埋める 1 つ前の歴史の錨も、動かした歴史の錨自身も、終わりなしのまま', () => {
+    const two = seriesOf(['前', 1000, null], ['後', 1500, 2000]);
+    expect(written(move(two, '後', 1600))).toEqual([['前', 1000, null], ['後', 1600, 2000]]);
+    expect(written(move(two, '後', 1300))).toEqual([['前', 1000, null], ['後', 1300, 2000]]);
+    const three = seriesOf(['前', 1000, null], ['中', 1500, null], ['後', 1700, 2000]);
+    expect(written(move(three, '中', 1200))).toEqual([['前', 1000, null], ['中', 1200, null], ['後', 1700, 2000]]);
+    expect(written(move(three, '前', 1600))).toEqual([['中', 1500, null], ['前', 1600, null], ['後', 1700, 2000]]);
+  });
+
+  it('続きの最後になった歴史の錨には、続き全体の終わりを書く', () => {
+    const three = seriesOf(['前', 1000, null], ['中', 1500, null], ['後', 1700, 2000]);
+    expect(written(move(three, '後', 1200))).toEqual([['前', 1000, null], ['後', 1200, null], ['中', 1500, 2000]]);
+    expect(written(move(three, '中', 1800))).toEqual([['前', 1000, null], ['後', 1700, 1800], ['中', 1800, 2000]]);
+  });
+
+  it('もともと終わりが書かれていた歴史の錨は、動かした先の年が終わりに書かれる', () => {
+    const two = seriesOf(['前', 1000, 1500], ['後', 1500, 2000]);
+    expect(written(move(two, '後', 1600))).toEqual([['前', 1000, 1600], ['後', 1600, 2000]]);
+  });
+
+  it('全体の終わり以降への移動を断る理由は、動かす歴史の錨自身でなく、続き全体の終わりを持つ', () => {
+    const end = timePointYearMonthDay(1700, 3, 5);
+    const s = normalizeSeries([entry(['前', 1000, 1500]), createAnchorEntry(anchorOf('後', [], []), y(1500), end)], cal);
+    expect(move(s, '前', 1800)).toEqual({ ok: false, reason: { code: 'startNotBeforeEnd', runEnd: end } });
   });
 });
 
@@ -215,6 +248,11 @@ describe('changeStart — 乱数（B517・B518）', () => {
           expect(e.anchor).toBe(was.anchor);
           expect(e.start.year).toBe(e.anchor.id === target.anchor.id ? to : was.start.year);
         }
+        // 終わりの書かれていなかった錨に終わりが書かれるのは、続きの最後になったときだけ。
+        r.series.entries.forEach((e, i) => {
+          const wasOpen = a.entries.find((x) => x.anchor.id === e.anchor.id)!.end === null;
+          if (wasOpen && e.end !== null) expect(e.end.year).not.toBe(r.series.entries[i + 1]?.start.year);
+        });
         // 消えるのは、動かした先ちょうどの 1 本だけ。
         expect(a.entries.length - r.series.entries.length)
           .toBe(a.entries.some((e, i) => i !== index && e.start.year === to) ? 1 : 0);

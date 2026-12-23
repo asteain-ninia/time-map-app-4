@@ -60,6 +60,10 @@ export const FEATURE_NAME_TEXT = {
     name.trim() === '' ? unnamed : `「${name}」`,
 } as const;
 
+/** 「「B」と共有している頂点」。頂点を引いているのが下位領域 `part` なら、それも言う。 */
+const sharedVertexOwners = (part: string | null, other: string): string =>
+  `${part === null ? '' : `下位領域${FEATURE_NAME_TEXT.quoted(part)}が`}${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点`;
+
 /** その時刻に見つからない地物を呼ぶ語（「名前のない地物」。`consistency-overlap-detector.ts`）。 */
 export const CONSISTENCY_BINDING_TEXT = {
   unknownFeatureWord: '地物',
@@ -75,6 +79,21 @@ export const CONSISTENCY_BINDING_TEXT = {
    */
   intervalVertexDivergenceOfPart: (subject: string, part: string, other: string, year: string): string =>
     `${FEATURE_NAME_TEXT.quoted(subject)}が${year}にも存在するようにすると、下位領域${FEATURE_NAME_TEXT.quoted(part)}が${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、変えませんでした。`,
+  /**
+   * 開始年の移動を断ったとき、食い違う年に地物がもともと存在していた形（居なかった年へ広げた形は
+   * {@link intervalVertexDivergence}）。動かした跡の `year` に、1 つ前の記録の形が続いて食い違う。案内どおりそろえると
+   * `year` の動きが消えるので、動かした先の `newStart` で動かし直すことまで言う。`part` は、食い違う頂点を引いているのが
+   * `subject` の下位領域のときの、その名前。
+   */
+  startMovePreviousShapeDivergence: (
+    subject: string, part: string | null, other: string, year: string, newStart: string,
+  ): string =>
+    `${FEATURE_NAME_TEXT.quoted(subject)}の歴史の錨の開始を${newStart}へ動かすと、${year}に前の記録の形が続き、${sharedVertexOwners(part, other)}の位置が食い違うので、変えませんでした。共有している頂点を、先に${year}で前の記録の位置へ動かしてそろえてから、もう一度変えてください（共有の頂点は一緒に動きます）。そろえると${year}の頂点の動きは無くなるので、必要なら、変えた後に${newStart}で動かし直してください。`,
+  /** 上と同じだが、`year` の形が、動かした歴史の錨（いまの開始は `oldStart`）の形に替わって食い違うとき。 */
+  startMoveOwnShapeDivergence: (
+    subject: string, part: string | null, other: string, year: string, newStart: string, oldStart: string,
+  ): string =>
+    `${FEATURE_NAME_TEXT.quoted(subject)}の歴史の錨の開始を${newStart}へ動かすと、${year}の形が${oldStart}の記録の形に替わり、${sharedVertexOwners(part, other)}の位置が食い違うので、変えませんでした。共有している頂点を、先に${year}で${oldStart}の記録の位置へ動かしてそろえてから、もう一度変えてください（共有の頂点は一緒に動きます）。`,
   /**
    * 錨（ある年の記録）を消すのを、共有頂点が食い違うので断ったとき（バグ狩り 2026-11-08 の 2 回目 1-4）。
    * 存続期間を変えたときの文（「○年にも存在するようにすると」）とは言い方を分ける: 消すと、前の記録の形が

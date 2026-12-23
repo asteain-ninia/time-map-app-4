@@ -127,9 +127,9 @@ export type RejectReason =
   | { readonly code: 'endBeyondNextEnd' }
   /**
    * 開始を、その錨から途切れずに続いている記録の全体の終わり以降へ動かそうとした。通すと、終わるはずの地物が
-   * 終わりの後に再び現れるので断る（INV-3・FR-56）。
+   * 終わりの後に再び現れるので断る（INV-3・FR-56）。`runEnd` は、その全体の終わり。
    */
-  | { readonly code: 'startNotBeforeEnd' }
+  | { readonly code: 'startNotBeforeEnd'; readonly runEnd: TimePoint }
   /**
    * A caller-supplied TimePoint is not valid for the calendar (out-of-range
    * month/day, non-integer, or year beyond ±MAX_YEAR). Such a point MUST be
@@ -718,6 +718,8 @@ export function withUniqueAnchorId(
  *     無いので、前の続きの終わりを引き継ぐと、動かした錨が覆っていた年が消える。
  * 続いている記録の全体の終わり以降へは動かせない（`startNotBeforeEnd`。INV-3・FR-56）。動かした先ちょうどに別の錨が
  * あれば、動かした錨が置き換える（正規化は後ろの錨を残すので、最後に足す）。
+ *
+ * 終わりの書かれていなかった錨には、続きの途中で終わりを書き込まない（原則 1）。{@link withoutOwnEndBeforeNext} が戻す。
  */
 export function changeStart(
   series: AnchorSeries,
@@ -738,7 +740,7 @@ export function changeStart(
   const run = continuousRunOf(sorted, sorted.indexOf(target), calendar);
   const runEnd = effectiveEnd(sorted, run.last, calendar);
   if (runEnd !== null && compare(newStart, runEnd, calendar) >= 0) {
-    return reject({ code: 'startNotBeforeEnd' });
+    return reject({ code: 'startNotBeforeEnd', runEnd });
   }
 
   const rest = normalizeSeries(withoutEntry(series.entries, index, calendar), calendar);
@@ -747,7 +749,27 @@ export function changeStart(
   const inheritsEnd =
     landing.kind === 'present' && !(wasRunHead && compare(newStart, target.start, calendar) < 0);
   const moved = withEntryEnd(withEntryStart(target, newStart), inheritsEnd ? landing.entry.end : target.end);
-  return ok(normalizeSeries([...rest.entries, moved], calendar));
+  const next = normalizeSeries([...rest.entries, moved], calendar);
+  const openIds = new Set(series.entries.filter((e) => e.end === null).map((e) => e.anchor.id));
+  return ok(withoutOwnEndBeforeNext(next, openIds, calendar));
+}
+
+/**
+ * `ids` の錨のうち、終わりが次の錨の始まりと同じ年のものを、終わりなしにした系列。どちらの書き方でも次の錨の始まりまで
+ * 効くので、地図は変わらない。続きの最後の錨の終わりは、地物がいつ終わるかを決めるのでそのまま残す。
+ */
+function withoutOwnEndBeforeNext(
+  series: AnchorSeries,
+  ids: ReadonlySet<AnchorId>,
+  calendar: Calendar,
+): AnchorSeries {
+  return {
+    entries: series.entries.map((e, i) => {
+      const following = series.entries[i + 1];
+      if (e.end === null || following === undefined || !ids.has(e.anchor.id)) return e;
+      return compare(e.end, following.start, calendar) === 0 ? withEntryEnd(e, null) : e;
+    }),
+  };
 }
 
 /**

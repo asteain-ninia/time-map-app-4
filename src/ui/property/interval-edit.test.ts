@@ -33,7 +33,7 @@ import {
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, pointFeature } from '../../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
-import { timePointYear, type TimePoint } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
 
 import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
@@ -59,7 +59,7 @@ describe('intervalRejectionMessage (FR-70)', () => {
     { code: 'anchorNotFound', id: asAnchorId('x') },
     { code: 'endNotAfterStart' },
     { code: 'endBeyondNextEnd' },
-    { code: 'startNotBeforeEnd' },
+    { code: 'startNotBeforeEnd', runEnd: timePointYear(2000) },
     { code: 'invalidTime', error: 'month-out-of-range' },
     { code: 'aggregateWithoutChildren', from: timePointYear(-50) },
     { code: 'parentBelowSelf', at: timePointYear(2500), parentId: asFeatureId('b'), parentName: '乙国' },
@@ -80,9 +80,9 @@ describe('intervalRejectionMessage (FR-70)', () => {
     expect(end).not.toContain('終了年');
     expect(end).toContain('終了は開始より後');
 
-    const start = intervalRejectionMessage({ code: 'startNotBeforeEnd' });
+    const start = intervalRejectionMessage({ code: 'startNotBeforeEnd', runEnd: timePointYearMonthDay(1700, 3, 5) });
     expect(start).not.toContain('終了年');
-    expect(start).toContain('この錨から途切れずに続く期間の終了より前');
+    expect(start).toContain('開始は1700年3月5日より前にしてください');
 
     const beyond = intervalRejectionMessage({ code: 'endBeyondNextEnd' });
     expect(beyond).toContain('終了は次の錨の開始より前');
