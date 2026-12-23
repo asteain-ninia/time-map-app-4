@@ -2977,6 +2977,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   display: flex;
   flex-direction: column;
   max-height: 100vh;
+  /* 区切りの無い長い名前も、幅の中で折り返す（B505）。幅の上限は中身の側が `max-width` で決める。 */
+  overflow-wrap: anywhere;
 }
 
 .draggable-panel__header {
@@ -2989,6 +2991,14 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   background: var(--c-panel);
   user-select: none;
   font-weight: 600;
+  /* 幅を決めるのは中身だけ。長い見出しは中身の幅で折り返す（B505）。 */
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+}
+
+.draggable-panel__close {
+  flex: 0 0 auto;
 }
 
 .draggable-panel__body {

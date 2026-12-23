@@ -546,6 +546,9 @@
 
 /* --- 詳細パネル（フローティング） ----------------------------------------- */
 .detail-panel {
+  /* 動かせる窓の幅の上限は、修復・未保存の確認と同じ（`file-ops.css`）。 */
+  box-sizing: border-box;
+  max-width: 520px;
   background: var(--c-surface);
   border: 1px solid var(--c-border-strong);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);

@@ -746,3 +746,12 @@ describe('右サイドバーの 2 区画と仕切りの寸法（B501）', () => 
     );
   });
 });
+
+describe('動かせる窓の幅（B505）', () => {
+  it('見出しの長さは幅に効かず、長い名前は幅の中で折り返す', () => {
+    const header = ruleBody('.draggable-panel__header');
+    expect(decl(header, 'width')).toBe('0');
+    expect(decl(header, 'min-width')).toBe('100%');
+    expect(decl(ruleBody('.draggable-panel'), 'overflow-wrap')).toBe('anywhere');
+  });
+});
