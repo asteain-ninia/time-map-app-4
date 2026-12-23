@@ -31,3 +31,5 @@ manual/dist/
 # マニュアルの見本: 取り寄せた元データと生成した .gimoza（npm run manual:sample で作り直せる）
 manual/.cache/
 manual/out/
+docs/ui-redesign/調査/shots/
+docs/ui-redesign/調査/*/shots/
