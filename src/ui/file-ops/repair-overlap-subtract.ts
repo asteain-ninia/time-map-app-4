@@ -252,6 +252,14 @@ export function subtractRepairPeriods(root: DomainProject, requests: readonly Su
   if (newMarks.some(mark => !oldMarks.some(old => sameSnapMark(old, mark, calendar)) &&
       (!requests.some(request => active(request, mark.at, calendar)) || requests.some(request => active(request, mark.at, calendar) && request.inconsistency.timeRange?.end !== null)))) return rejected(SUBTRACT_REJECTION.SnapMark);
   const resultingTimes = sortUniqueTimes([...times, ...distinctAnchorTimes(work.histories, calendar)], calendar);
+  // 形が残らない差し引きは、その理由で断る。消えた上位領域への参照を外す掃除が
+  // 選んだ期間の外の記録にも及ぶ形では、期間の外の確かめが先に当たって理由が化ける。
+  for (const time of resultingTimes) {
+    if (!requests.some(request => active(request, time, calendar))) continue;
+    const adjusted = new Set(requests.filter(request => active(request, time, calendar)).map(request => request.choice.adjust));
+    const landProblem = preservesLandAt(root, work, time, adjusted);
+    if (landProblem !== undefined) return rejected(landProblem);
+  }
   for (const time of resultingTimes) {
     if (!requests.some(request => active(request, time, calendar))) {
       if (!sameRecordsAt(root, work, time, calendar)) return rejected(SUBTRACT_REJECTION.OutsidePeriodChanged);

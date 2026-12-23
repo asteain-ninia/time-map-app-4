@@ -307,7 +307,7 @@ export function ConflictResolutionModal<S>(
                         }
                       />
                       <p className="conflict-row__adjust-note">
-                        {POLICY_STRINGS.adjustNote}
+                        {props.repair === true ? POLICY_STRINGS.adjustNoteRepair : POLICY_STRINGS.adjustNote}
                       </p>
                     </fieldset>
                   </li>

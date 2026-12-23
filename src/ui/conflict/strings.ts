@@ -75,6 +75,8 @@ export const POLICY_STRINGS = {
   priorityPrefix: '優先',
   /** Description of what happens to the non-priority feature. */
   adjustNote: 'もう一方は重なり分が差し引かれます。全て重なっている年は、その年から存在しなくなります。',
+  /** 修復のとき（B91）: 形が残らない差し引きは断るので、存在しなくなる年は作らない。 */
+  adjustNoteRepair: 'もう一方は重なり分が差し引かれます。差し引くと形が残らない場合は、残す地物を選び直してください。',
 } as const;
 
 /** Minimap preview labels and region descriptions (FR-63 描き分け). */

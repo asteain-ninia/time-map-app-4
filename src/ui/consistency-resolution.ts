@@ -14,6 +14,7 @@ import { cutSeries, splitSeriesAt, type TimeInterval } from '../domain/affiliati
 import { childrenToResyncAfterCut, planIntervalEmptiedParents } from '../domain/affiliation/emptied-parents';
 import { cutEmptiedParents, syncChildIdsPartly } from '../domain/editing/parent-settle';
 import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
+import { scrubReferencesToVanished } from '../domain/affiliation/vanished-references';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { detectTerminalOverlaps } from '../domain/spatial/index';
 import { alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, samePointAcrossSeam } from '../domain/geo/seam';
@@ -612,6 +613,10 @@ function cutAdjustExistence(
     for (const childId of children) childMap.set(childId, null);
   }
   histories = syncChildIdsPartly(histories, [], only, calendar);
+  // 空になった上位領域がどの年からも消えたら、それを指す前の年の記録の所属を外す。
+  // 外さないと壊れた参照（dangling-parent）が残り、保存が止まる（B191）。
+  // 差分が空の年と、面積 0 のリングを落として無くなった年の両方がここを通る。
+  histories = scrubReferencesToVanished(state.histories, histories);
   return { ...state, histories };
 }
 

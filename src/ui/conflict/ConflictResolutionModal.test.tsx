@@ -80,6 +80,7 @@ function renderModal(
     onCancel?: () => void;
     onCommitted?: (r: ProcessResult<unknown>) => void;
     onSuppressGuide?: () => void;
+    repair?: boolean;
   } = {},
 ) {
   const applyResolutions =
@@ -103,6 +104,7 @@ function renderModal(
       onCancel={opts.onCancel}
       onCommitted={opts.onCommitted}
       onSuppressGuide={opts.onSuppressGuide}
+      repair={opts.repair}
     />,
   );
   return { applyResolutions };
@@ -115,6 +117,19 @@ describe('表示と確定の一時停止 (受け入れ基準 1)', () => {
     expect(screen.getByTestId('conflict-paused-banner')).toHaveTextContent(
       '確定を一時停止',
     );
+  });
+});
+
+describe('差し引きの案内の文 (B91)', () => {
+  it('編集中は全て重なっている年は存在しなくなると言う', () => {
+    renderModal([conflict('c1', FA, FB)]);
+    expect(screen.getByText(/全て重なっている年は、その年から存在しなくなります/)).toBeInTheDocument();
+  });
+
+  it('修復のときは形が残らない差し引きは選び直しになると言う（断る動きと合わせる）', () => {
+    renderModal([conflict('c1', FA, FB)], { repair: true });
+    expect(screen.getByText(/差し引くと形が残らない場合は、残す地物を選び直してください/)).toBeInTheDocument();
+    expect(screen.queryByText(/存在しなくなります/)).not.toBeInTheDocument();
   });
 });
 
