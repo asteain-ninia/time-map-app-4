@@ -35,6 +35,7 @@
 //   | 取り消し／やり直し                          | 黙って捨てる     | 出さない（ドメインの巻き戻しのほうが強い） |
 //   | 鍵を「読むだけ」にする                      | 捨てる前に聞く   | 入口で出す（B414） |
 //   | プロジェクトを開く／新規                    | 捨てる前に聞く   | 出す（下の注記） |
+//   | 設定の保存で年が範囲へ寄る・姿が変わる      | 捨てる前に聞く   | 設定の画面の中で、保存する前に出す（B400・B492） |
 //   | 形を確定して名前の入力へ進む                | 隠して残す       | 出さない（B415。確認は右の欄の外に出るので、立っても隠したまま） |
 //
 // **注記（プロジェクトの読み込み）**: 読み込みは選択を消すので、この画面からは
@@ -618,26 +619,36 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 設定の確定前にも、実際の種と錨の選び方で同じ問いを読めるようにする。
   //
   // 確認が開いている間に設定を開くことは無い（確認が画面を覆う）。逆に、設定が開いたまま確認が
-  // 立つ形は残る: 設定の保存で年が範囲へ寄り、バックアップの確認や書き込みの失敗で設定が閉じない
-  // とき。その間の配色の保存は、戻り先（`pendingReturn`）の姿を変えて、［元の場所へ戻る］の後に
+  // 立つ形は 2 つ残る。
+  // - 追加の保存が進んでいる間に設定を開き、保存が終わって新しい地物へ選択が移ったとき。
+  // - 錨の無い年で配色を保存して新しい錨ができ、世代数の確認や書き込みの失敗で設定が閉じないとき。
+  // その間の配色の保存は、戻り先（`pendingReturn`）の姿を変えて、［元の場所へ戻る］の後に
   // 打ちかけを黙って作り直させるので、戻り先でも同じ問いを読めるようにする。
   const settingsDraftProbe = useMemo<SettingsDraftProbe | null>(() => {
     const owner = pendingDiscard?.featureId ?? targetFeatureId;
     if (!dirty || !canEdit(mode) || owner === null) return null;
     const pinned = owner === targetFeatureId ? selectedAnchorId : null;
+    const keyAt = (series: AnchorSeries | null, time: TimePoint): string => propertyEditorKey(
+      owner, propertyEditorAnchorId(series, pinned, time, calendar), time.year,
+    );
     return {
       featureId: owner,
       revision: replacementDraft,
       pendingReturn: pendingDiscard?.time ?? null,
       wouldReset: (feature, series, time) => (
-        seed.key === propertyEditorKey(
-          owner, propertyEditorAnchorId(series, pinned, time, calendar), time.year,
-        ) ||
+        seed.key === keyAt(series, time) ||
         // 確認が開いている間は、錨の無い年に新しい錨ができて編集対象の錨だけが
         // 差し替わる形も数える。
         (pendingDiscard !== null && seed.origin?.featureId === owner &&
           seed.origin.time.year === time.year)
       ) && !propertyValuesEqual(seed.baseline, feature === null ? EMPTY_VALUES : valuesFromFeature(feature)),
+      wouldLeaveTarget: (series, time) => seed.key !== keyAt(series, time),
+      // 種の値へ戻すだけでよい。編集対象か確定値が動いた次の描画で、下の枝が今の姿へ作り直す。
+      discard: () => {
+        setDraft(seed.baseline);
+        setAutoColorWentManual(false);
+        setSavedValues(null);
+      },
     };
   }, [dirty, mode, targetFeatureId, pendingDiscard, seed, selectedAnchorId, calendar, replacementDraft]);
   useLayoutEffect(() => {
