@@ -211,7 +211,7 @@ import { HandleCapNotice } from './map/HandleCapNotice';
 import './map/grid-toggle.css';
 import { buildForest, leafDescendantIds } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
-import { deletionStateFromHistories, describeDeletionImpact } from '../domain/deletion/index';
+import { forecastDeleteForRoot } from './delete-forecast';
 import { reportVertexCarryForward } from '../domain/editing/apply-proposal';
 import { toYearPoint } from '../domain/time/time-point';
 import {
@@ -2337,21 +2337,14 @@ export function App(): JSX.Element {
 
   /**
    * 「全部の年から消す」の前に見せる影響の一覧（設計書 §A.3 / 増分 7 の中身 6）。
-   * 全錨を平らにしてドメインの説明器へ渡し、返ってきた件数と ID を文にする。
+   * 確定と同じ命令の結果から数えた件数と ID（`forecastDeleteForRoot`）を文にする。
    * **押した瞬間に 1 度だけ**呼ばれる（全錨の走査なので、画面に居るあいだ回さない）。
    */
   const resolveDeleteImpactFor = useCallback(
     (featureId: FeatureId): DeleteImpactView => {
       const s = store.getState();
-      // 実行（createDeleteFeatureCommandForRoot）と同じ「時刻ごとの全系列の束」の見方で数える
-      // （教訓 5.26）。錨 1 枚だけで数えると、子が自分の系列を持つ集約地物を
-      // 「自動で消える」と誤って予告する。
-      const { state: deletionState } = deletionStateFromHistories(s.domain.histories, calendar);
-      const ownYears = (s.domain.histories.find((h) => h.featureId === featureId)?.series.entries ??
-        []).map((e) => e.start.year);
-      const impact = describeDeletionImpact(deletionState, featureId, ownYears);
       return buildDeleteImpactView({
-        impact,
+        ...forecastDeleteForRoot(s.domain, featureId),
         targetName: featureNameOf(featureId) ?? idToString(featureId),
         nameOf: (id) => {
           const feature = featureByIdAt(s.domain, s.currentTime, id);
@@ -2359,7 +2352,7 @@ export function App(): JSX.Element {
         },
       });
     },
-    [store, featureNameOf, recordedNameOf, calendar],
+    [store, featureNameOf, recordedNameOf],
   );
   // 上の漏斗から呼べるようにする（宣言の順を入れ替えずに済ませる）。
   resolveDeleteImpactRef.current = resolveDeleteImpactFor;

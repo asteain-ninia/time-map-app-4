@@ -1,10 +1,11 @@
-// 削除の影響の一覧（`describeDeletionImpact`）は、掃除（`sweepDeletionState`）を 1 回だけ行い、
-// その結果を判定（`judgeDeletion`）へ渡す。以前は一覧と判定がそれぞれ掃除していたので、参照の
-// ある地物では 2 回走っていた（実データで 1 回 19〜27ms）。
+// 削除の影響の一覧（`describeDeletionImpact`）が掃除（`sweepDeletionState`）を走らせるのは、判定
+// （`judgeDeletion`）の中の 1 回だけ。以前は一覧と判定がそれぞれ掃除していたので、参照のある地物では
+// 2 回走っていた（実データで 1 回 19〜27ms）。一覧は掃除の結果を自分では読まない（対象のほかに居なくなる
+// 集約地物は、確定の結果から `cascade.ts` が数える。B293）。
 //
-// 掃除を渡しても判定の答えが変わらないことを、判定を単独で呼んだ答えと文字列で比べて固定する
-// （手本は `bundle.reference.test.ts`）。束のある見方（系列から組む）と、束の無い見方（錨 1 枚ずつ）
-// の両方で、でたらめな系列の全部の地物と、どこにも居ない地物を比べる。
+// 一覧の判定が、判定を単独で呼んだ答えと同じことを文字列で比べて固定する（手本は
+// `bundle.reference.test.ts`）。束のある見方（系列から組む）と、束の無い見方（錨 1 枚ずつ）の両方で、
+// でたらめな系列の全部の地物と、どこにも居ない地物を比べる。
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,7 +24,6 @@ import {
 } from './fixtures';
 import { describeDeletionImpact } from './impact';
 import type { DeletionState } from './state';
-import { sweepDeletionState } from './sweep-state';
 import { getCalendar } from '../time/calendar';
 
 const sweeps = vi.hoisted(() => ({ calls: 0 }));
@@ -62,7 +62,7 @@ beforeEach(() => {
   sweeps.calls = 0;
 });
 
-describe('削除の影響の一覧は、掃除を 1 回だけ行い、判定へ渡す', () => {
+describe('削除の影響の一覧が掃除を走らせるのは、判定の中の 1 回だけ', () => {
   it('参照のある集約地物を消すとき、掃除は 1 回', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const b = leafTile('b', 10, 0, 10, 10, 'agg');
@@ -74,20 +74,21 @@ describe('削除の影響の一覧は、掃除を 1 回だけ行い、判定へ�
     expect(sweeps.calls).toBe(1);
   });
 
-  it('でたらめな系列の、どの地物を消すときも掃除は 1 回', () => {
+  it('でたらめな系列の、どの地物を消すときも、掃除は参照があれば 1 回、無ければ 0 回', () => {
     for (let seed = 1; seed <= 60; seed += 1) {
       for (const state of statesOf(seed)) {
         for (const id of idsOf(state)) {
+          const referenced = state.anchors.some((a) => hasReferencesInAnchor(a.snapshot.features, id));
           sweeps.calls = 0;
           describeDeletionImpact(state, id);
-          expect(sweeps.calls).toBe(1);
+          expect(sweeps.calls).toBe(referenced ? 1 : 0);
         }
       }
     }
   });
 });
 
-describe('掃除を渡しても、判定の答えは単独で呼んだときと同じ', () => {
+describe('一覧の判定は、単独で呼んだ判定と同じ', () => {
   it('でたらめな系列（束あり・束なし）の全部の地物と、どこにも居ない地物', () => {
     for (let seed = 1; seed <= 300; seed += 1) {
       for (const state of statesOf(seed)) {
@@ -98,10 +99,9 @@ describe('掃除を渡しても、判定の答えは単独で呼んだときと�
     }
   });
 
-  it('比べ方の確かめ: 掃除の後に穴が理由で断られる削除・参照があって許される削除・掃除の結果が違反を除いた削除が実際に出る', () => {
+  it('比べ方の確かめ: 掃除の後に穴が理由で断られる削除・参照があって許される削除が実際に出る', () => {
     let reorganizationImpossible = 0;
     let referencedAllowed = 0;
-    let exemptionUsed = 0;
     for (let seed = 1; seed <= 300; seed += 1) {
       for (const state of statesOf(seed)) {
         for (const id of idsOf(state)) {
@@ -113,17 +113,11 @@ describe('掃除を渡しても、判定の答えは単独で呼んだときと�
           const referenced = state.anchors.some((a) => hasReferencesInAnchor(a.snapshot.features, id));
           if (!referenced || verdict.kind !== DELETE_VERDICT.Allowed) continue;
           referencedAllowed += 1;
-          // 掃除が「剪定しなかった集約地物」として返したものを判定が実際に違反から除いたか: 除く集合だけを
-          // 空にした掃除の結果を渡すと断られるなら、渡した掃除の結果が判定の答えを決めている。
-          const swept = sweepDeletionState(state, new Set([id]));
-          const withoutExemption = judgeDeletion(state, id, { ...swept, keptAggregateIds: new Set() });
-          if (withoutExemption.kind === DELETE_VERDICT.Rejected) exemptionUsed += 1;
         }
       }
     }
     expect(reorganizationImpossible).toBeGreaterThan(0);
     expect(referencedAllowed).toBeGreaterThan(0);
-    expect(exemptionUsed).toBeGreaterThan(0);
   });
 });
 
