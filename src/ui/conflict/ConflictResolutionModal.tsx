@@ -387,7 +387,6 @@ export function ConflictResolutionModal<S>(
               type="button"
               className="conflict-dialog__cancel"
               data-testid="conflict-cancel"
-              disabled={busy}
               onClick={() => resolution.cancel()}
             >
               {ACTION_STRINGS.cancel}

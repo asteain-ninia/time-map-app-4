@@ -296,13 +296,12 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       await nameInput.fill('打ちかけの名前');
 
       await jumpToYear(page, 1200);
-      await showProperties(page);
 
       await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
       await expect(nameInput).toHaveValue('打ちかけの名前');
 
       // 「元の場所へ戻る」で打っていた年へ戻り、続きが打てる。
-      await page.getByTestId('draft-discard-keep').click();
+      await page.getByTestId('draft-discard-confirm-cancel').click();
       await expect(page.getByTestId('timeline-current')).toHaveText('0年');
       await expect(page.getByTestId('draft-discard-confirm')).toHaveCount(0);
       await expect(nameInput).toHaveValue('打ちかけの名前');

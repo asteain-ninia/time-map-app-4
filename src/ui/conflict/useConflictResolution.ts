@@ -196,7 +196,11 @@ export function useConflictResolution<S>(
   );
 
   const cancel = useCallback(() => {
-    if (tokenRef.current !== null) return;
+    // 計算が進んでいる間も取りやめられる（B490）。照合の印を外すと、計算は次の区切りで止まり、
+    // 結果は受け取られない（`apply` の `current` と `finish`）ので、途中の結果は記録に残らない。
+    tokenRef.current = null;
+    setBusy(false);
+    setProgress(null);
     // Discard ALL transient state (教訓 5.2). No domain change (受け入れ基準 7).
     setDrafts(EMPTY_DRAFTS);
     setRetrySuggestion(null);

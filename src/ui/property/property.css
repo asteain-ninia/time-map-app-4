@@ -221,38 +221,6 @@
   text-overflow: ellipsis;
 }
 
-/* N-04: 打ちかけの内容を捨てる前の確認。 */
-.property-panel__draft-confirm {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  font-size: 12px;
-  background: var(--c-accent-weak);
-  border: 1px solid var(--c-accent);
-  border-radius: var(--radius);
-}
-
-.property-panel__draft-confirm p {
-  margin: 0;
-}
-
-.property-panel__draft-confirm-buttons {
-  display: flex;
-  gap: 8px;
-}
-
-.property-panel__draft-confirm-buttons button {
-  font: inherit;
-  font-size: var(--font-size-body);
-  padding: 4px 10px;
-  background: var(--c-surface);
-  color: var(--c-text);
-  border: 1px solid var(--c-border-strong);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-
 .property-panel__guidance {
   margin: 0;
   color: var(--c-text-muted);

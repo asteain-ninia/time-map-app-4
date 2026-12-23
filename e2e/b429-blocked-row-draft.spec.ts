@@ -7,11 +7,12 @@ import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import {
-  committedVertices, enterEditMode, jumpToYear, launchApp, loadProject, projectStats, worldToClient,
+  committedVertices, enterEditMode, expectCoveredByDraftConfirm, jumpToYear, launchApp, loadProject, projectStats,
+  worldToClient,
 } from './helpers';
 
 for (const scenario of ['deselect-knife-2', 'deselect-knife-1', 'delete-drill-3'] as const) {
-  test(`B429: ${scenario} の右欄の確認を待つ間、別の行を押しても下書きを残す`, async () => {
+  test(`B429: ${scenario} の右欄の確認を待つ間、別の行は押せず、下書きを残す`, async () => {
     const faces = [leafTile('a', 28, -10, 20, 20), leafTile('b', -20, -20, 40, 40)];
     const path = test.info().outputPath('b429.gimoza');
     mkdirSync(dirname(path), { recursive: true });
@@ -60,9 +61,9 @@ for (const scenario of ['deselect-knife-2', 'deselect-knife-1', 'delete-drill-3'
       await expect(propertyBoard).toBeVisible();
       await expect(count).toHaveText(String(size));
 
-      await page.getByTestId('feature-list-item-a').click();
-      await expect(toolBoard).toHaveCount(0, { timeout: 2000 });
-      await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
+      // 確認は画面を覆うので、答えるまで一覧の別の行を押せない。
+      await expectCoveredByDraftConfirm(page, 'feature-list-item-a');
+      await expect(toolBoard).toHaveCount(0);
       await expect(propertyBoard).toBeVisible();
       await expect(selected).toHaveText('b');
       await expect(count).toHaveText(String(size));
@@ -71,8 +72,7 @@ for (const scenario of ['deselect-knife-2', 'deselect-knife-1', 'delete-drill-3'
       expect(await committedVertices(page, 'b')).toEqual(vertices);
       await expect(page.getByTestId('app-can-undo')).toHaveText('0');
 
-      // 元の確認にだけ答える。断った行が後から選ばれることはない。
-      await page.getByTestId('draft-discard-drop').click();
+      await page.getByTestId('draft-discard-confirm-confirm').click();
       await expect(propertyBoard).toHaveCount(0);
       await expect(selected).toHaveText('');
       if (deletion) {
