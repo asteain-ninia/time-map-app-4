@@ -1757,6 +1757,54 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       expect(second).toHaveBeenCalledTimes(1);
     });
 
+    it('確認中に選び直した先への操作も、答えるまで止める', () => {
+      const { store, draftStatus } = mountWithStatus();
+      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
+        target: { value: '打ちかけ' },
+      });
+      act(() => {
+        store.getState().setActiveFeature(fB);
+      });
+      expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+      // 打ちかけの持ち主は元の地物のまま。呼び出し側はこの持ち主で聞いてくる。
+      expect(draftStatus.get()).toBe(fA);
+
+      // 選択解除の頼みは、先に開いている確認の理由で断られる。
+      const deselectProceed = vi.fn(() => true);
+      const deselectBlocked = vi.fn();
+      act(() => {
+        expect(draftStatus.askBeforeDeselect(fA, {
+          proceed: deselectProceed,
+          onBlocked: deselectBlocked,
+        })).toBe(true);
+      });
+      expect(deselectBlocked).toHaveBeenCalledTimes(1);
+      expect(deselectProceed).not.toHaveBeenCalled();
+
+      // 削除のように同居できない操作は、確認が開いていることを知らせて断られる。
+      const deletion = vi.fn(() => true);
+      const deleteBlocked = vi.fn();
+      act(() => {
+        expect(draftStatus.askBeforeChange(fA, deletion, deleteBlocked)).toBe(true);
+      });
+      expect(deleteBlocked).toHaveBeenCalledTimes(1);
+      expect(deletion).not.toHaveBeenCalled();
+
+      // 終了・記録作成のような通常の操作は預けられ、［捨てる］のあとに続く。
+      const ordinary = vi.fn();
+      act(() => {
+        expect(draftStatus.askBeforeChange(fA, ordinary)).toBe(true);
+      });
+      expect(ordinary).not.toHaveBeenCalled();
+      expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      expect(ordinary).toHaveBeenCalledTimes(1);
+      expect(deletion).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('武田領');
+    });
+
     it('［元の場所へ戻る］を選ぶと操作は走らず、打ちかけは残る', () => {
       const { draftStatus } = mountWithStatus();
       fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
