@@ -1,19 +1,28 @@
 // B491 の残り: 分割・穴あけ・結合・所属変更で重なりの解決の画面が出たとき、［キャンセル］か Esc で閉じたら確定を
 // 押す前へ戻る（所有者の裁定 2026-12-23。追加は `app-add-conflict-cancel-b491.test.tsx`）。分割と穴あけは点を打って
 // いる途中へ、結合と所属変更は対象を持ったままへ戻り、もう一度進むと前に入れた名前・選択が入っている。
-// 実際の App と確定の手続きで見る（差し替えるのは店の控えだけ）。
+// ［適用］の計算が進んでいる間に閉じても同じで、残った計算は記録に入らない（B490。輪郭の道具も見る）。
+// 実際の App と確定の手続きで見る（差し替えるのは店の控えと、B490 で計算を区切るための時計と描画の予約だけ）。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
-import type { DomainProject } from '../domain/persistence';
+import type { ProcessSteps } from '../domain/consistency';
+import { serialize, type DomainProject } from '../domain/persistence';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import type { StepRunnerOptions } from './shell/process-progress';
 import { readProjectDrawing } from './shell/project-drawing';
 import type { SessionStore } from './state/store';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
+const harness = vi.hoisted(() => ({
+  stores: [] as unknown[],
+  /** 真の間は、計算が区切りごとに `queued` へ続きを積んで止まる。 */
+  sliced: false,
+  queued: [] as (() => void)[],
+  time: 0,
+}));
 vi.mock('./state/store', async (importActual) => {
   const actual = await importActual<typeof import('./state/store')>();
   return { ...actual, createSessionStore: (options: never) => {
@@ -23,8 +32,19 @@ vi.mock('./state/store', async (importActual) => {
   } };
 });
 
+vi.mock('./shell/process-progress', async (importActual) => {
+  const actual = await importActual<typeof import('./shell/process-progress')>();
+  return { ...actual, runProcessSteps: <T,>(steps: ProcessSteps<T>, options: StepRunnerOptions<T>) =>
+    actual.runProcessSteps(steps, harness.sliced
+      ? { ...options, now: () => { harness.time += 130; return harness.time; },
+        schedule: (run) => { harness.queued.push(run); } }
+      : options) };
+});
+
 afterEach(() => {
   cleanup();
+  harness.sliced = false;
+  harness.queued.length = 0;
   vi.restoreAllMocks();
 });
 
@@ -280,13 +300,17 @@ async function toConflict(c: ToolCase): Promise<AppBench> {
   return app;
 }
 
-/** 重なりは 1 件だけの世界。先の地物を残して適用する。 */
-async function applyConflict(app: AppBench): Promise<void> {
+/** 重なりは 1 件だけの世界。先の地物を残す側を選んで［適用］を押す。 */
+async function pressApply(app: AppBench): Promise<void> {
   const choices = document.querySelectorAll('[data-testid="conflict-dialog"] input[data-testid^="policy-"]');
   expect(choices).toHaveLength(2);
   act(() => { fireEvent.click(choices[0]!); });
   await app.flush();
   await app.click('conflict-apply');
+}
+
+async function applyConflict(app: AppBench): Promise<void> {
+  await pressApply(app);
   await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
 }
 
@@ -592,5 +616,145 @@ describe('B491: 道具ごとの戻り方', () => {
     await app.tap('reparent-input-layer', 65, 45);
     await app.click('reparent-confirm');
     expect(checked('reparent-parent-existing')).toBe(true);
+  });
+});
+
+/** 重なりの解決で止まる所まで進める手順と、確定を押す前の姿。 */
+interface PausedCase {
+  readonly tool: string;
+  readonly stop: () => Promise<AppBench>;
+  /** 取りやめた後、もう一度重なりの解決まで進める。 */
+  readonly again: (app: AppBench) => Promise<void>;
+  readonly draft: (app: AppBench) => Record<string, string | null>;
+  readonly drawn: Record<string, string | null>;
+  readonly cancelledText: string;
+}
+
+async function reopen(app: AppBench, confirm: () => Promise<void>): Promise<void> {
+  await confirm();
+  await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+}
+
+/** a の飛び地として、b を横切る帯を描く。 */
+const RING: PausedCase = {
+  tool: 'edit.ring',
+  stop: async () => {
+    const a = leafTile('a', 0, 0, 10, 10);
+    const b = leafTile('b', 30, 0, 10, 10);
+    const app = await mount({ ...buildEmptyProject(), histories: [a, b].map((tile) =>
+      history(String(tile.feature.id), [{ year: 1000, features: [tile.feature], vertices: tile.vertices }])) });
+    await app.click('tool-edit.ring');
+    await app.tap('ring-edit-input-layer', 5, 5);
+    for (const [x, y] of [[25, 3], [45, 3], [45, 7], [25, 7]] as const) await app.tap('ring-edit-input-layer', x, y);
+    await reopen(app, () => app.click('ring-edit-confirm'));
+    return app;
+  },
+  again: (app) => reopen(app, () => app.click('ring-edit-confirm')),
+  draft: (app) => ({ flow: flow('ring-edit-tool'), points: app.text('ring-edit-vertex-count') }),
+  drawn: { flow: 'drafting', points: '4' },
+  cancelledText: RESOLVED_STRINGS.cancelledBackToTool,
+};
+
+const PAUSED: readonly (readonly [string, PausedCase])[] = [
+  ...ALL.map(([name, c]) => [name, {
+    tool: c.tool,
+    stop: () => toConflict(c),
+    again: async (app: AppBench) => {
+      await c.open(app);
+      await reopen(app, () => commit(app, c));
+    },
+    draft: c.draft,
+    drawn: c.drawn,
+    cancelledText: c.cancelledText,
+  }] as const),
+  ['輪郭', RING],
+];
+
+/** 残った計算を最後まで回し、回した区切りの数を返す。 */
+async function drain(app: AppBench): Promise<number> {
+  let slices = 0;
+  for (; harness.queued.length > 0 && slices < 200; slices += 1) {
+    act(() => harness.queued.shift()!());
+    await app.flush();
+  }
+  expect(harness.queued).toHaveLength(0);
+  return slices;
+}
+
+/** 区切って進む計算を始め、`slices` 回だけ続きを回した所で返す。 */
+async function applySliced(app: AppBench, slices: number): Promise<void> {
+  harness.sliced = true;
+  await pressApply(app);
+  for (let i = 0; i < slices; i += 1) {
+    act(() => harness.queued.shift()!());
+    await app.flush();
+  }
+  expect(app.has('conflict-progress')).toBe(true);
+}
+
+/** 記録の全部（頂点の座標を含む）。確定で採番した番号は毎回違うので、出てきた順の番号に置き換える。 */
+function recorded(app: AppBench): unknown {
+  const minted = new Map<string, string>();
+  const text = JSON.stringify(serialize(app.store.getState().domain)).replace(/\b[fvr]-[0-9a-z]{6,}-\d+/g, (id) => {
+    if (!minted.has(id)) minted.set(id, `${id[0]!}#${String(minted.size)}`);
+    return minted.get(id)!;
+  });
+  return JSON.parse(text) as unknown;
+}
+
+describe('B490: ［適用］の計算が進んでいる間も取りやめられる', () => {
+  it.each(PAUSED.flatMap(([name, c]) => CLOSERS.map(([label, close]) => [name, label, c, close] as const)))(
+    '%s・%s: 確定を押す前へ戻り、残りの計算が回っても記録も取り消しの枠も増えない',
+    async (_n, _l, c, close) => {
+      const app = await c.stop();
+      const before = app.store.getState().domain;
+      await applySliced(app, 1);
+      await close(app);
+      const backToDraft = (): void => {
+        expect(app.has('conflict-dialog')).toBe(false);
+        expect(app.store.getState().domain).toBe(before);
+        expect(app.text('app-can-undo')).toBe('0');
+        expect(app.store.getState().activeTool).toBe(c.tool);
+        expect(c.draft(app)).toEqual(c.drawn);
+        expect(app.text('statusbar-result')).toContain(c.cancelledText);
+      };
+      backToDraft();
+      expect(harness.queued).toHaveLength(1);
+      await drain(app);
+      backToDraft();
+    },
+  );
+
+  it.each(PAUSED)('%s: 区切って進めた結果は、止まらずに計算した結果と同じ', async (_n, c) => {
+    const whole = await c.stop();
+    await applyConflict(whole);
+    const expected = recorded(whole);
+    cleanup();
+    const app = await c.stop();
+    await applySliced(app, 0);
+    expect(await drain(app)).toBeGreaterThan(2);
+    expect(app.has('conflict-dialog')).toBe(false);
+    expect(recorded(app)).toEqual(expected);
+  });
+
+  it.each(PAUSED)('%s: 最後の区切りの手前で取りやめ、すぐ確定し直すと、1 手だけ記録される', async (_n, c) => {
+    const counted = await c.stop();
+    await applySliced(counted, 0);
+    const slices = await drain(counted);
+    cleanup();
+    harness.sliced = false;
+    const app = await c.stop();
+    const before = app.store.getState().domain;
+    await applySliced(app, slices - 1);
+    await app.click('conflict-cancel');
+    // 前の計算の続きは残したまま、確定し直して適用する。
+    await c.again(app);
+    await pressApply(app);
+    await drain(app);
+    expect(app.has('conflict-dialog')).toBe(false);
+    expect(app.store.getState().domain).not.toBe(before);
+    expect(app.text('app-can-undo')).toBe('1');
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.store.getState().domain).toBe(before);
   });
 });
