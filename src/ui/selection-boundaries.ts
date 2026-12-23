@@ -173,6 +173,15 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
     return table;
   }
 
+  // 同じ番号が境の両側に居ても、ほかの角の入り・去りが説明できないと、
+  // その番号が元の角へ戻ったのかを証明できない。実際の引用と明示された対応だけで見る。
+  function unexplained(day:Normalized):boolean{
+    const table=atBoundary(day);
+    for(const id of table.before)if(!table.after.has(id)&&!table.forward.has(id))return true;
+    for(const id of table.after)if(!table.before.has(id)&&!table.backward.has(id))return true;
+    return false;
+  }
+
   let lastTravel: {
     readonly from: Normalized; readonly to: Normalized; readonly between: readonly Normalized[];
   } | undefined;
@@ -194,6 +203,20 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
       current=target;
     }
     return changed?current:undefined;
+  }
+
+  let lastProof: { readonly low: Normalized; readonly high: Normalized; readonly ok: boolean } | undefined;
+  /** 移動の区間を、対応の証明に使ってよいか。向きによらず同じ区間は同じ答えになる。 */
+  function provable(from:Normalized,to:Normalized):boolean{
+    const low=from<=to?from:to,high=from<=to?to:from;
+    if(lastProof?.low!==low || lastProof.high!==high){
+      const list=boundaries();
+      // 錨が消えて境に載らなくなった共有解除の書き置きは、黙って無視しない。
+      const lost=ownerRenames.some(m=>{const day=normalize(m.at,calendar);return low<day && day<=high && !positionByDay.has(day);});
+      // 説明の付かない番号の出入りがある境も、途中の同一性を断定しない。
+      lastProof={low,high,ok:!lost && !list.some(day=>low<day && day<=high && unexplained(day))};
+    }
+    return lastProof.ok;
   }
 
   /** これまでの両端だけの規則。参照集合と書き置きの並び・逆引きは毎回作らない。
@@ -242,7 +265,9 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
       if(!detached.has(id))return undefined;
       const {from,to,after}=endpointSets(fromTime,toTime);
       const carried=across(id,from,to);
-      return carried!==undefined && after.has(carried)?carried:undefined;
+      if(carried===undefined || !after.has(carried))return undefined;
+      if(!provable(from,to))return undefined;
+      return carried;
     },
     resolve(id: VertexId, fromTime: TimePoint, toTime: TimePoint): VertexId | undefined {
       const {from,to,before,after}=endpointSets(fromTime,toTime);

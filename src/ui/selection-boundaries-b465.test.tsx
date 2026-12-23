@@ -21,13 +21,16 @@ import { checkVertexCoordinateInvariant } from '../domain/vertex-coordinate-inva
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { serialize, manifestToProject, projectsEqual, parseManifest, PARSE_OUTCOME, checkConsistency } from '../domain/persistence/index';
 import type { DomainRoot } from './consistency-context';
-import { createLiveShapeEditBinding, createVertexDeleteBinding } from './consistency-binding';
-import { featureByIdAt, verticesAt } from './live-lookup';
+import { createLiveShapeEditBinding, createLiveMergeBinding, createVertexDeleteBinding } from './consistency-binding';
+import { parentNone } from '../domain/affiliation/decision';
+import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
+import { PROPERTY_DECISION } from '../domain/merge/decision';
+import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { createLiveExistenceResolver } from './live-existence';
 import { runUnshare } from './live-unshare';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
-import { buildChangeStartIntent } from './property/index';
+import { buildChangeStartIntent, buildDeleteAnchorIntent } from './property/index';
 import { buildVertexDeletePlan } from './vertex-delete';
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
 import { EDIT_MODE } from './state/session';
@@ -90,7 +93,210 @@ function reload(root: DomainRoot) {
   return manifestToProject(parsed.manifest);
 }
 
+function sharedSquares(): DomainRoot {
+  return add(add(empty(),'A',[[0,0],[4,0],[4,4],[0,4]]),
+    'B',[[4,0],[8,0],[8,4],[4,4]],['A1','B1','B2','A2']);
+}
+function editCorner(root:DomainRoot,owner:string,year:number,id:ReturnType<typeof v>,at:Point,newId:ReturnType<typeof v>):DomainRoot {
+  const result=binding(root).startProcess(createEditProposal(f(owner),y(year),{
+    feature:featureByIdAt(root,y(year),f(owner))!,vertices:[createVertex(newId,{lon:at[0],lat:at[1]})],
+    movedVertexRenames:new Map([[id,newId]]),
+  }));
+  if(result.status!==PROCESS_STATUS.Committed)throw new Error('move '+JSON.stringify(result));
+  return result.state;
+}
+function detachCorners(root:DomainRoot,year:number,ids:readonly string[]):DomainRoot{
+  let after=root;
+  const outcome=runUnshare({ownerFeatureId:f('A'),vertexIds:new Set(ids.map(v))},{
+    getRoot:()=>after,getTime:()=>y(year),getIdState:createIdGeneratorState,
+    now:()=>year,getReservedVertexIds:()=>collectRawIds(after),
+    applyProposal:(state,proposal)=>applyEditProposal(state,proposal,cal),
+    recordCommit:(command)=>{after=execute(createHistory(after),command).history.state;},
+  });
+  if(outcome===null)throw new Error('unshare refused');
+  return after;
+}
+function q27DeleteSelected(root:DomainRoot,year:number,selected:readonly ReturnType<typeof v>[]):DomainRoot{
+  const plan=buildVertexDeletePlan({getRoot:()=>root,getTime:()=>y(year)},
+    {ownerFeatureId:f('A'),vertexIds:new Set(selected)});
+  if(plan?.kind!=='survive')throw new Error(plan?.kind??'no plan');
+  const deleted=createVertexDeleteBinding({getRoot:()=>root}).startProcess(createEditProposal(f('A'),y(year),plan.snapshot));
+  if(deleted.status!==PROCESS_STATUS.Committed)throw new Error(JSON.stringify(deleted));
+  return deleted.state;
+}
+function q27Selected(root:DomainRoot,from:number,to:number,id:ReturnType<typeof v>){
+  const store=storeAt(root,from);
+  store.getState().replaceVertexSelection(f('A'),[id]);
+  expect([...store.getState().selection.vertexIds]).toEqual([id]);
+  store.getState().setCurrentTime(y(to),TIME_CHANGE_SOURCE.Slider);
+  return [...store.getState().selection.vertexIds];
+}
+
 describe('B465: 共有解除・吸着と年の境の対応', () => {
+  it('B465-Q27 形1: 後の年の錨で元番号へ戻っても、別の角を選ばない',()=>{
+    let root=editCorner(sharedSquares(),'A',3000,v('A0'),[-1,0],v('q27-moved-a0'));
+    root=detachCorners(root,1000,['A1','A2']);
+    const detached1=root.selectionRenames!.find(m=>m.from===v('A1'))!.to;
+    const detached2=root.selectionRenames!.find(m=>m.from===v('A2'))!.to;
+    root=editCorner(root,'A',2000,detached2,[2,5],v('q27-moved-a2'));
+    const snapped=binding(root).startProcess(snapProposal(root,'A',2500,detached1,'A2'));
+    if(snapped.status!==PROCESS_STATUS.Committed)throw new Error('snap '+JSON.stringify(snapped));
+    root=reload(snapped.state);
+    expect(checkConsistency(root,cal).ok).toBe(true);
+    expect(checkVertexCoordinateInvariant(root.histories).divergences).toEqual([]);
+    expect(referencedVertexIds(featureByIdAt(root,y(3000),f('A'))!)).toContain(v('A2'));
+    if(process.env.DOT_Q11_DIAGNOSTICS==='1')console.log('Q27 shape1',root.selectionRenames,root.snapMarks,
+      [500,1000,2000,2500,3000].map(year=>[year,referencedVertexIds(featureByIdAt(root,y(year),f('A'))!)]));
+    const selected=q27Selected(root,3000,500,v('A2'));
+    expect.soft(selected).toEqual([v('A2')]);
+    expect(q27Selected(root,500,3000,v('A1'))).toEqual([v('A1')]);
+    const afterDelete=q27DeleteSelected(root,500,selected);
+    const remaining=referencedVertexIds(featureByIdAt(afterDelete,y(500),f('A'))!);
+    expect(remaining).toContain(v('A1'));
+    expect(remaining).not.toContain(v('A2'));
+  });
+  it('B465-Q27 形2: 解除の年の錨が無くなったときは後で共有した別の角へ移さない',()=>{
+    let root=detachCorners(sharedSquares(),2000,['A1']);
+    const detached=root.selectionRenames!.find(m=>m.from===v('A1'))!.to;
+    const moved=v('q27-moved-detached');
+    root=editCorner(root,'A',3000,detached,[2,1],moved);
+    const target=featureByIdAt(root,y(3000),f('A')) as LeafFeature;
+    const ring=target.shape.rings[0]!;
+    const added=createVertex(v('q27-edge'),verticesAt(root,y(3000)).byId.get(v('A1'))!.coordinate);
+    const inserted=binding(root).startProcess(createEditProposal(f('A'),y(3000),{
+      feature:withLeafShape(target,createShape([withRingVertexIds(ring,[v('A0'),added.id,moved,v('A2'),v('A3')])])),
+      vertices:[added],edgeInsert:{startVertexId:v('A0'),endVertexId:moved,vertexId:added.id},
+      sharePair:{dragged:added.id,target:v('A1')},
+    }));
+    if(inserted.status!==PROCESS_STATUS.Committed)throw new Error('edge '+JSON.stringify(inserted));
+    const movedShared=v('q27-moved-shared');
+    root=editCorner(inserted.state,'A',3000,v('A1'),[5,-1],movedShared);
+    const anchor=root.histories.find(h=>h.featureId===f('A'))!.series.entries.find(e=>e.start.year===2000)!.anchor.id;
+    const deleted=createLiveIntervalBinding({getRoot:()=>root}).start(buildDeleteAnchorIntent(f('A'),anchor));
+    if(!deleted.ok)throw new Error(JSON.stringify(deleted.reason));
+    if(deleted.result.status!==PROCESS_STATUS.Committed)throw new Error('delete '+JSON.stringify(deleted.result));
+    root=reload(deleted.result.state);
+    expect(checkConsistency(root,cal).ok).toBe(true);
+    expect(root.histories.find(h=>h.featureId===f('A'))!.series.entries.some(e=>e.start.year===2000)).toBe(false);
+    expect(root.selectionRenames).toContainEqual({ownerFeatureId:f('A'),at:y(2000),from:v('A1'),to:detached});
+    expect(checkVertexCoordinateInvariant(root.histories).divergences).toEqual([]);
+    expect(verticesAt(root,y(3000)).byId.get(moved)?.coordinate).toEqual({lon:2,lat:1});
+    expect(verticesAt(root,y(3000)).byId.get(movedShared)?.coordinate).toEqual({lon:5,lat:-1});
+    if(process.env.DOT_Q11_DIAGNOSTICS==='1')console.log('Q27 shape2',root.selectionRenames,root.snapMarks,
+      [1000,2000,3000].map(year=>[year,referencedVertexIds(featureByIdAt(root,y(year),f('A'))!)]));
+    const selected=q27Selected(root,1000,3000,v('A1'));
+    expect(selected).toEqual([moved]);
+    const afterDelete=q27DeleteSelected(root,3000,selected);
+    const remaining=referencedVertexIds(featureByIdAt(afterDelete,y(3000),f('A'))!);
+    expect(remaining).toContain(movedShared);
+    expect(remaining).not.toContain(moved);
+  });
+  it.each([{owner:'A',at:1750,answer:undefined},{owner:'B',at:1750,answer:v('D')},{owner:'A',at:3500,answer:v('D')}])(
+    'B465-Q27: 境に載らない解除の記録の持ち主=$owner 年=$at で区間の証明を分ける',({owner,at,answer})=>{
+      let root=add(empty(),'A',[[0,0],[4,0],[4,4],[0,4]]);
+      root=syntheticNamesAt(root,1500,['A0','D','A2','A3']);
+      root={...root,selectionRenames:[
+        {ownerFeatureId:f('A'),at:y(1500),from:v('A1'),to:v('D')},
+        {ownerFeatureId:f(owner),at:y(at),from:v('A3'),to:v('missing')},
+      ]};
+      const resolver=createLiveExistenceResolver(()=>root);
+      expect(resolver.confirmedCornerForTimeMove?.(f('A'),v('A1'),y(1000),y(2700))).toBe(answer);
+      expect(resolver.confirmedCornerForTimeMove?.(f('A'),v('D'),y(2700),y(1000))).toBe(answer===undefined?undefined:v('A1'));
+      expect(q27Selected(root,1000,2700,v('A1'))).toEqual([v('D')]);
+    });
+  it.each(['enter','leave'] as const)('B465-Q27: 別の角の説明できない出入り %s でも区間を証明しない',kind=>{
+    let root=add(empty(),'A',[[0,0],[4,0],[4,4],[0,4]]);
+    root=syntheticNamesAt(root,1500,['A0','D','A2','A3']);
+    if(kind==='leave'){
+      root=syntheticNamesAt(root,2000,['A0','D','A2']);
+    }else{
+      const target=featureByIdAt(root,y(2000),f('A')) as LeafFeature;
+      const ring=target.shape.rings[0]!;
+      const added=createVertex(v('q27-enter'),{lon:2,lat:4});
+      const result=binding(root).startProcess(createEditProposal(f('A'),y(2000),{
+        feature:withLeafShape(target,createShape([withRingVertexIds(ring,[v('A0'),v('D'),v('A2'),added.id,v('A3')])])),
+        vertices:[added],edgeInsert:{startVertexId:v('A2'),endVertexId:v('A3'),vertexId:added.id},
+      }));
+      if(result.status!==PROCESS_STATUS.Committed)throw new Error(result.status);
+      root=result.state;
+    }
+    root={...root,selectionRenames:[{ownerFeatureId:f('A'),at:y(1500),from:v('A1'),to:v('D')}]};
+    const resolver=createLiveExistenceResolver(()=>root);
+    expect(resolver.confirmedCornerForTimeMove?.(f('A'),v('A1'),y(1000),y(2700))).toBeUndefined();
+    expect(resolver.confirmedCornerForTimeMove?.(f('A'),v('D'),y(2700),y(1000))).toBeUndefined();
+    // この別の角の変化を飛び越えず、両端規則で既存の選択を保てる。
+    expect(q27Selected(root,1000,2700,v('A1'))).toEqual([v('D')]);
+    // その境の手前なら証明済みの解除を使える。
+    expect(resolver.confirmedCornerForTimeMove?.(f('A'),v('A1'),y(1000),y(1800))).toBe(v('D'));
+  });
+  it('B465-Q27 後始末: 結合で全期間から消えた持ち主の解除の記録を捨てる',()=>{
+    const root=detachCorners(sharedSquares(),0,['A1']);
+    expect(root.selectionRenames).toHaveLength(1);
+    let n=0;
+    const ids={nextFeatureId:()=>f('q27-result-'+String(++n)),nextVertexId:()=>v('q27-merge-v-'+String(++n)),nextRingId:()=>asRingId('q27-merge-r-'+String(++n))};
+    const merge=buildMergeProposal({features:featuresAt(root,y(0)),vertices:verticesAt(root,y(0)),targetIds:[f('A'),f('B')],
+      parentDecision:parentNone,propertyDecision:{kind:PROPERTY_DECISION.New,properties:{attributes:createBasicAttributes('AB',0,9999),color}},ids});
+    if(merge.status!==MERGE_STATUS.Proposal)throw new Error(JSON.stringify(merge));
+    const committed=createLiveMergeBinding({getRoot:()=>root,nextVertexId:ids.nextVertexId,nextRingId:ids.nextRingId}).startProcess(toMergeEditProposal(merge.proposal,y(0)));
+    if(committed.status!==PROCESS_STATUS.Committed)throw new Error(JSON.stringify(committed));
+    expect(committed.state.histories.some(h=>h.featureId===f('A'))).toBe(false);
+    expect(committed.state.selectionRenames??[]).toEqual([]);
+    const history=execute(createHistory(root),committed.command).history;
+    expect(undo(history).history.state.selectionRenames).toEqual(root.selectionRenames);
+  });
+  it('B465-Q27 後始末: 錨の削除で重複した解除を一つにし、境を失っても必要な列を残す',()=>{
+    let root=detachCorners(sharedSquares(),2000,['A1']);
+    const mark=root.selectionRenames![0]!;
+    root=editCorner(root,'A',3000,mark.to,[2,1],v('q27-cleanup-moved'));
+    // 古いファイル等の重複した書き置きが残った根を、実際の錨削除の操作へ渡す。
+    root={...root,selectionRenames:[mark,mark]};
+    const anchor=root.histories.find(h=>h.featureId===f('A'))!.series.entries.find(e=>e.start.year===2000)!.anchor.id;
+    const deleted=createLiveIntervalBinding({getRoot:()=>root}).start(buildDeleteAnchorIntent(f('A'),anchor));
+    if(!deleted.ok)throw new Error(JSON.stringify(deleted.reason));
+    if(deleted.result.status!==PROCESS_STATUS.Committed)throw new Error(JSON.stringify(deleted.result));
+    expect(deleted.result.state.selectionRenames).toEqual([mark]);
+    expect(q27Selected(deleted.result.state,1000,3000,v('A1'))).toEqual([v('q27-cleanup-moved')]);
+  });
+  it('B465-Q27 後始末: 共有解除は既に消えた持ち主の記録を掃除し、今回の記録を残す',()=>{
+    const root={...sharedSquares(),selectionRenames:[{ownerFeatureId:f('gone'),at:y(1000),from:v('old'),to:v('gone-corner')}]};
+    const after=detachCorners(root,2000,['A1']);
+    expect(after.selectionRenames).toHaveLength(1);
+    expect(after.selectionRenames?.[0]).toMatchObject({ownerFeatureId:f('A'),at:y(2000),from:v('A1')});
+    expect(q27Selected(after,1000,3000,v('A1'))).toEqual([after.selectionRenames![0]!.to]);
+  });
+  it('B465-Q27: 区間の証明のための引用集合の走査は角ごとに繰り返さない',()=>{
+    const n=32,points=Array.from({length:n},(_,i)=>[10*Math.cos(2*Math.PI*i/n),10*Math.sin(2*Math.PI*i/n)] as const);
+    let root=add(empty(),'A',points);
+    const first=points.map((_,i)=>'proof-D'+i),second=points.map((_,i)=>'proof-E'+i);
+    root=syntheticNamesAt(root,1500,first);
+    root=syntheticNamesAt(root,2000,second);
+    root={...root,selectionRenames:points.flatMap((_,i)=>[
+      {ownerFeatureId:f('A'),at:y(1500),from:v('A'+i),to:v(first[i]!)},
+      {ownerFeatureId:f('A'),at:y(2000),from:v(first[i]!),to:v(second[i]!)},
+    ])};
+    // 証明は before/after を列挙する。step は has だけを使うので、計測時間ではなく実際の走査回数を固定する。
+    let scans=0;
+    const counted=(ids:ReadonlySet<ReturnType<typeof v>>)=>{
+      const result=new Set(ids),iterator=result[Symbol.iterator].bind(result);
+      result[Symbol.iterator]=()=>{scans++;return iterator();};
+      return result;
+    };
+    const original=boundaryTable.buildBoundaryTable;
+    const spy=vi.spyOn(boundaryTable,'buildBoundaryTable').mockImplementation((before,after,directed)=>{
+      const table=original(before,after,directed);
+      return {...table,before:counted(table.before),after:counted(table.after)};
+    });
+    try{
+      const resolver=createLiveExistenceResolver(()=>root);
+      for(let i=0;i<n;i++)expect(resolver.confirmedCornerForTimeMove?.(f('A'),v('A'+i),y(1000),y(2700))).toBe(v(second[i]!));
+      expect(scans).toBe(4);
+      for(let i=0;i<n;i++)expect(resolver.confirmedCornerForTimeMove?.(f('A'),v(second[i]!),y(2700),y(1000))).toBe(v('A'+i));
+      // 証明は向きに依らない。往復も同じ区間なので走査を繰り返さない。
+      expect(scans).toBe(4);
+      expect(resolver.confirmedCornerForTimeMove?.(f('A'),v('A0'),y(1000),y(1800))).toBe(v(first[0]!));
+      expect(scans).toBe(6);
+    }finally{spy.mockRestore();}
+  });
   it.runIf(process.env.DOT_Q24_BENCH === '1').each([1,4])('B465-Q24: 1600頂点・境%i本の全選択を保持する年移動の実測', (boundaryCount) => {
     const n=1600;
     const points=Array.from({length:n},(_,i)=>[10*Math.cos(2*Math.PI*i/n),10*Math.sin(2*Math.PI*i/n)] as const);
