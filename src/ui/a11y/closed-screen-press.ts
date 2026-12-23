@@ -39,11 +39,13 @@ function stop(e: Event): void {
 export function installClosedScreenPressGuard(view: Window): () => void {
   /** 直前に届けた押下を受けた画面。 */
   let pressed: Element | null = null;
-  /** 預かっている `pointerdown` と、その宛先。 */
+  /** 預かっている `pointerdown` と、その宛先。あれば、押した時点で直前の画面が消えていた。 */
   let held: { readonly event: PointerEvent; readonly target: EventTarget } | null = null;
   let replaying = false;
   /** いまの押下を止めているか。続く離し・クリックも止める。 */
   let swallowing = false;
+  /** いまの押下の `pointerdown` を部品が断ったか。続く `mousedown` と `mouseup` だけを止める。 */
+  let refused = false;
 
   /** 直前の画面が消えたか。オプションバーの吹き出しは、閉じても `hidden` で文書に残る。 */
   const screenGone = (): boolean =>
@@ -52,10 +54,11 @@ export function installClosedScreenPressGuard(view: Window): () => void {
   const onPointerDown = (e: PointerEvent): void => {
     if (replaying) return;
     swallowing = false;
+    refused = false;
     held = null;
-    // 預かるのは、すぐ後に `mousedown` が続くマウスとペンだけ。指の `mousedown` は離した後に来るので、
-    // 預かると押している間の操作が効かない。
-    if (!screenGone() || !['mouse', 'pen'].includes(e.pointerType) || e.target === null) return;
+    // 預かるのは、すぐ後に `mousedown` が続くマウスだけ。指とペンの `mousedown` は離した後に来るか、来ないので、
+    // 預かると押している間の操作が効かず、出し直すと押しっぱなしのままになる。
+    if (e.pointerType !== 'mouse' || e.target === null || !screenGone()) return;
     held = { event: e, target: e.target };
     e.stopImmediatePropagation();
   };
@@ -63,14 +66,21 @@ export function installClosedScreenPressGuard(view: Window): () => void {
   const onMouseDown = (e: MouseEvent): void => {
     const waiting = held;
     held = null;
-    if (e.detail >= 2 && screenGone()) {
+    if (waiting === null) {
+      // `pointerdown` を届けた押下は、最後まで届ける。その `pointerdown` で吹き出しが閉じることがあるので、
+      // 画面が消えたかをここで見直すと、押下だけが届いて離しが届かない。
+      // 止めた押下の途中で別のボタンを押したときは `pointerdown` が来ないので、同じ押下として止める。
+      if (swallowing || refused) stop(e);
+      else pressed = screenOf(e.target);
+      return;
+    }
+    if (e.detail >= 2) {
       // 3 回目以降も同じ連打なので、`pressed` は消えた画面のまま持ち続ける。
       swallowing = true;
       stop(e);
       return;
     }
     pressed = screenOf(e.target);
-    if (waiting === null) return;
     const again = new PointerEvent('pointerdown', waiting.event);
     replaying = true;
     try {
@@ -78,14 +88,17 @@ export function installClosedScreenPressGuard(view: Window): () => void {
     } finally {
       replaying = false;
     }
-    // 本物なら、`pointerdown` を断った部品には `mousedown` が来ない。
-    if (again.defaultPrevented) stop(e);
+    // 本物なら、`pointerdown` を断った押下には `mousedown` と `mouseup` が来ない。
+    if (again.defaultPrevented) {
+      refused = true;
+      stop(e);
+    }
   };
 
   const onFollow = (e: Event): void => {
     // 鍵盤の Enter・Space で押したボタンの `click` は detail が 0 で、連打の続きではない。
-    if (!swallowing || (e.type === 'click' && (e as MouseEvent).detail === 0)) return;
-    stop(e);
+    if (e.type === 'click' && (e as MouseEvent).detail === 0) return;
+    if (swallowing || (refused && e.type === 'mouseup')) stop(e);
   };
 
   const FOLLOW = ['pointerup', 'mouseup', 'click', 'dblclick'] as const;

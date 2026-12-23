@@ -2,14 +2,18 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
+import { createAnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createPointFeature, type Feature } from '../../domain/feature';
-import { asFeatureId, asVertexId, type FeatureId } from '../../domain/ids';
+import { asAnchorId, asFeatureId, asVertexId, type FeatureId } from '../../domain/ids';
 import { ownerLookupFromMap } from '../../domain/selection';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonth, type TimePoint } from '../../domain/time/time-point';
+import { createVertexStore } from '../../domain/vertex';
 import { BLOCKED, pressHistoryKey, typeInto } from '../../test-support/text-typing';
 import { COMMAND_ID, CommandRegistry } from '../shell/commands';
 import { buildDefaultKeymap } from '../shell/default-keymap';
@@ -41,22 +45,38 @@ const featureAt = (id: FeatureId): Feature | null =>
       )
     : null;
 
-function mount() {
+/** 1100 年から続く歴史の錨 1 本。右サイドバーに存続期間の欄が出る。 */
+const SERIES: AnchorSeries = {
+  entries: [createAnchorEntry(
+    createAnchor(asAnchorId('a1'), createAnchorSnapshot([], createVertexStore([]))), timePointYear(1100), null,
+  )],
+};
+
+function mount(series: AnchorSeries | null = null) {
   const store = createSessionStore<Record<string, never>>({
     initialDomain: {},
     initial: { mode: EDIT_MODE.Edit, activeFeature: A, currentTime: timePointYear(1500) },
   });
   const draftStatus = new PropertyDraftStatusStore();
+  let confirmFeature: (at: typeof featureAt) => void = () => {};
   function Host(): JSX.Element {
+    const [lookup, setLookup] = useState({ featureAt });
+    confirmFeature = (at) => setLookup({ featureAt: at });
     useShortcuts({ keymap: KEYMAP, registry: REGISTRY, mode: EDIT_MODE.Edit });
     return (
       <>
         <PropertyPanel
           store={store}
           draftStatus={draftStatus}
-          featureLookup={{ featureAt }}
-          anchorLookup={{ anchorSeriesOf: () => null, existenceIndex: () => existenceIndexOfSeries(CALENDAR, []) }}
+          featureLookup={lookup}
+          anchorLookup={{
+            anchorSeriesOf: () => series,
+            existenceIndex: () => existenceIndexOfSeries(CALENDAR, series === null ? [] : [series]),
+          }}
           editDispatch={{ dispatchEdit: () => {} }}
+          {...(series === null ? {} : {
+            anchorIntervalDispatch: { dispatchAnchorInterval: () => {}, dispatchPropertySave: () => {} },
+          })}
           calendar={CALENDAR}
           ownerLookup={ownerLookupFromMap(new Map())}
         />
@@ -68,6 +88,8 @@ function mount() {
   name().focus();
   return {
     goTo: (time: TimePoint) => act(() => store.getState().setCurrentTime(time, TIME_CHANGE_SOURCE.Slider)),
+    /** 取り消し・やり直しなどで、記録にある地物の姿が替わる。 */
+    confirm: (at: typeof featureAt) => act(() => confirmFeature(at)),
     choose: (id: FeatureId) => act(() => store.getState().setActiveFeature(id)),
   };
 }
@@ -126,6 +148,20 @@ describe('右サイドバーの名前の欄の文字の履歴', () => {
     pressHistoryKey('y', name());
     expect(name()).toHaveValue('国x');
     expect(mapUndo).not.toHaveBeenCalled();
+  });
+
+  it('存続期間に未確定の変更を残したまま、取り消しで確定済みの種別が替わったら、名前が同じでも捨てる', () => {
+    const { confirm } = mount(SERIES);
+    typeAndErase();
+    const start = screen.getByTestId<HTMLInputElement>('anchor-interval-start-a1-year');
+    typeInto(start, '1050');
+    confirm((id) => {
+      const feature = featureAt(id);
+      return feature === null ? null : { ...feature, kindLabel: '王国' };
+    });
+    expect(start).toHaveValue(1050);
+    expect(pressHistoryKey('z', name())).toEqual(BLOCKED);
+    expect(name()).toHaveValue('国');
   });
 
   it('月へ移った後に別の年へ動かし、［元の場所へ戻る］を選んでも残る', () => {

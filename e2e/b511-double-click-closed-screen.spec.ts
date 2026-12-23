@@ -15,6 +15,7 @@ import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { PROJECT_FIELD_STRINGS } from '../src/ui/settings/strings';
+import { SURVEY_STRINGS } from '../src/ui/survey/strings';
 import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
 
 import { openSettingsAndReplace, stubImagePicker, writePng } from './basemap-image-helpers';
@@ -34,6 +35,7 @@ import {
   loadSyntheticAnchors,
   loadSyntheticNested,
   openPreSaveBoard,
+  openSurveyCoords,
   openVertexCandidatesOnTinySquare,
   railView,
   worldToClient,
@@ -449,6 +451,34 @@ for (const button of ['close', 'dismiss'] as const) {
     await expect(target).toHaveCount(0);
   });
 }
+
+test('B511: 連打の 2 回目が、縮んだ吹き出しの外の地図に落ちても、押下と離しが揃って届き、その後の動きで地図が動かない', async () => {
+  await click('survey-toggle');
+  const layer = page.getByTestId('survey-input-layer');
+  await expect(layer).toBeVisible();
+  const m = (await layer.boundingBox())!;
+  await page.mouse.click(m.x + 120, m.y + 220);
+  await page.mouse.click(m.x + 220, m.y + 260);
+  await expect(page.getByTestId('survey-line-count')).toHaveText('1');
+  await openSurveyCoords(page);
+  const before = await liveCamera(page);
+  const row = (await page.getByTestId('survey-format-dms').boundingBox())!;
+  // 吹き出しは右サイドバーにもかかるので、真下が地図になる左端を押す。
+  const at = { x: 4, y: row.height / 2 };
+  const [x, y] = [row.x + at.x, row.y + at.y];
+  expect(x, `吹き出しの行の左端が地図の外（右端 ${String(m.x + m.width)}）`).toBeLessThan(m.x + m.width);
+  const log = await doubleClick(page.getByTestId('survey-format-dms'), at);
+  // 2 回目は、まだ開いている吹き出しの外を押した普通の押下として、押下から離しまで揃って地図へ届く。
+  expect.soft(log.filter((entry) => entry.endsWith('→survey-input-layer')).map((entry) => entry.split('→')[0]), log.join('\n'))
+    .toEqual(expect.arrayContaining(['pointerdown', 'mousedown', 'pointerup', 'mouseup']));
+  await expect(page.getByTestId('survey-coords-button')).toHaveAttribute('aria-expanded', 'false');
+  // 始点が 1 つ置かれて終点を待つ。線は増えない。
+  await expect.soft(page.getByTestId('survey-guide')).toContainText(SURVEY_STRINGS.guideAwaitingEnd);
+  await page.mouse.move(x + 60, y, { steps: 6 });
+  await page.waitForTimeout(200);
+  expect.soft(await liveCamera(page)).toEqual(before);
+  await expect(page.getByTestId('survey-line-count')).toHaveText('1');
+});
 
 test('B511: 閉じずに残る画面の中の連打は、2 回とも効く', async () => {
   await enterEditMode(page);

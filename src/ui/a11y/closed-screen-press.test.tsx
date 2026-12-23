@@ -161,9 +161,52 @@ describe('止めないもの', () => {
     expect(seen).toEqual(['click']);
   });
 
-  it.each(['touch', ''])('すぐ後に mousedown が続かない押下（種類「%s」）の pointerdown は預からず、その場で届く', (pointerType) => {
+  it.each(['touch', 'pen', ''])('すぐ後に mousedown が続かない押下（種類「%s」）の pointerdown は預からず、その場で届く', (pointerType) => {
     press(openScreen().button, 1);
     below.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType }));
     expect(seen).toEqual(['pointerdown']);
+  });
+
+  it.each(['touch', 'pen'])('%s で続けて押しても、離した後に来る mousedown まで全部届き、出し直さない', (pointerType) => {
+    press(openScreen().button, 1);
+    const init = { bubbles: true, cancelable: true, pointerType };
+    below.dispatchEvent(new PointerEvent('pointerdown', init));
+    below.dispatchEvent(new PointerEvent('pointerup', init));
+    for (const type of ['mousedown', 'mouseup', 'click']) {
+      below.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail: 2 }));
+    }
+    expect(seen).toEqual(['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click']);
+  });
+
+  it('外を押した pointerdown で閉じる吹き出しは、連打の 2 回目が外に落ちても、押下と離しが揃って届く', () => {
+    const popover = document.createElement('div');
+    popover.setAttribute('role', 'dialog');
+    popover.innerHTML = '<button>度分秒</button>';
+    document.body.append(popover);
+    press(popover.querySelector('button')!, 1);
+    document.addEventListener('pointerdown', () => { popover.hidden = true; }, { capture: true, once: true });
+    press(below, 2);
+    expect(popover.hidden).toBe(true);
+    expect(seen).toEqual([...ONE_PRESS, 'dblclick']);
+  });
+
+  it('出し直した pointerdown を部品が断ったら、本物と同じく mousedown と mouseup は届かない。次の押下は届く', () => {
+    press(openScreen().button, 1);
+    below.addEventListener('pointerdown', (e) => e.preventDefault(), { once: true });
+    press(below, 1);
+    expect(seen).toEqual(['pointerdown', 'pointerup', 'click']);
+    seen.length = 0;
+    press(below, 1);
+    expect(seen).toEqual(ONE_PRESS);
+  });
+
+  it('止めた押下の途中で別のボタンを押して離しても、どちらも届かない', () => {
+    press(openScreen().button, 1);
+    const base = { bubbles: true, cancelable: true, pointerType: 'mouse' };
+    below.dispatchEvent(new PointerEvent('pointerdown', base));
+    below.dispatchEvent(new MouseEvent('mousedown', { ...base, detail: 2 }));
+    below.dispatchEvent(new MouseEvent('mousedown', { ...base, button: 2, detail: 1 }));
+    below.dispatchEvent(new MouseEvent('mouseup', { ...base, button: 2, detail: 1 }));
+    expect(seen).toEqual([]);
   });
 });
