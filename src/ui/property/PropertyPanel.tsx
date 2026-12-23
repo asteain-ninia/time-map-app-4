@@ -860,11 +860,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   // 下書きが採用している地物・錨・確定値と、実際に打った時点にだけ従う。
   // 捨ててよいかを聞いている途中なら履歴は残し、移動が確定したら同じ年内でも捨てる。
+  // 未確定の変更があって同じ下書きが続く間は、時点だけが動いても捨てない（打った文字が残っているため）。
   const textHistoryHere = textHistory.seed === seed &&
     textHistory.time.granularity === currentTime.granularity &&
     compareNormalizedTime(textHistory.time, currentTime, calendar) === 0;
   if (!textHistoryHere && !askingBeforeDiscard) {
-    setTextHistory({ seed, time: currentTime, key: textHistory.key + 1 });
+    if (dirty && textHistory.seed === seed) setTextHistory((previous) => ({ ...previous, time: currentTime }));
+    else setTextHistory({ seed, time: currentTime, key: textHistory.key + 1 });
   }
 
   const patchDraft = useCallback((next: Partial<PropertyEditValues>) => {

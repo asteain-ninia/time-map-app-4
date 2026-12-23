@@ -5,6 +5,7 @@
 // 取り消しはどこでも使わない（{@link attachTextHistory} が 1 か所で止める）。
 //
 // - 続けて打った文字は 1 回で戻す。打つと消すの切り替わり・カーソルの移動・改行・貼り付け・変換の 1 回ごとに区切る。
+//   数値の欄はカーソルの位置を読めないので、カーソルや選択を動かす打鍵とポインタの押下で区切る。
 // - 日本語の変換の途中では何もしない。
 // - 矢印キーや上下のボタンで変えた数値は打った文字ではないので、履歴に数えない。
 // - 欄の値をプログラムが書き替えたら、履歴を捨てる。値が同じまま中身の相手が替わる欄（右サイドバーで別の地物を
@@ -18,6 +19,8 @@ const KEY_ATTRIBUTE = 'data-text-history-key';
 const GROUP_ATTRIBUTE = 'data-text-history-group';
 /** 1 つの欄で覚えておく回数の上限。 */
 const MAX_STEPS = 200;
+/** カーソルを動かす打鍵。上下の矢印は数値を変える打鍵で、変わったときの `input` が区切るので含めない。 */
+const CARET_KEYS: ReadonlySet<string> = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
 
@@ -158,12 +161,28 @@ export function attachTextHistory(doc: Document): () => void {
     history.redo.length = 0;
     history.last = stateOf(field);
   };
+  /** 数値の欄でカーソルか選択が動きうる操作。次の文字から新しい 1 回分にする。 */
+  const breakUnreadableRun = (target: EventTarget | null): void => {
+    const field = textFieldOf(target);
+    if (field === null || field.selectionStart !== null) return;
+    const history = historyOf(field);
+    if (!history.composing) history.run = null;
+  };
+  const onKeyDown = (e: KeyboardEvent): void => {
+    const selectsAll = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a';
+    if (selectsAll || CARET_KEYS.has(e.key)) breakUnreadableRun(e.target);
+  };
+  const onPointerDown = (e: PointerEvent): void => breakUnreadableRun(e.target);
+  doc.addEventListener('keydown', onKeyDown, true);
+  doc.addEventListener('pointerdown', onPointerDown, true);
   doc.addEventListener('focusin', onFocusIn);
   doc.addEventListener('compositionstart', onComposition, true);
   doc.addEventListener('compositionend', onComposition, true);
   doc.addEventListener('beforeinput', onBeforeInput, true);
   doc.addEventListener('input', onInput);
   return () => {
+    doc.removeEventListener('keydown', onKeyDown, true);
+    doc.removeEventListener('pointerdown', onPointerDown, true);
     doc.removeEventListener('focusin', onFocusIn);
     doc.removeEventListener('compositionstart', onComposition, true);
     doc.removeEventListener('compositionend', onComposition, true);

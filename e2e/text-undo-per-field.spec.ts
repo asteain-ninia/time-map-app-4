@@ -271,6 +271,57 @@ test('B507: 同じ画面の別の欄に打った文字は、打っていない�
   }
 });
 
+test('B507: 数値の欄は、全部を選び直した所やカーソルを動かした所で区切って戻る', async () => {
+  const { page, close } = await start();
+  try {
+    const input = await settings('app', APP_FIELD_STRINGS.snapDistancePx)(page);
+    const initial = await input.inputValue();
+    await input.focus();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('12');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('7');
+    await page.keyboard.press('Home');
+    await page.keyboard.type('3');
+    await expect(input).toHaveValue('37');
+    await input.click({ position: { x: 4, y: 8 } });
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('9');
+    for (const value of ['37', '7', '12', initial]) {
+      await page.keyboard.press('Control+z');
+      await expect(input).toHaveValue(value);
+    }
+  } finally {
+    await close();
+  }
+});
+
+test('B507: 名前に打って保存しないまま同じ年の月へ移っても、Ctrl+Z で打った文字を戻せる', async () => {
+  const { page, face, close } = await start();
+  try {
+    const name = await propertyField(PROPERTY_STRINGS.nameLabel)(page);
+    const initial = await name.inputValue();
+    const redo = page.getByTestId('app-can-redo');
+    const undone = await redo.textContent();
+    await name.press('End');
+    await page.keyboard.type('x');
+    const month = await CASES['時間軸の「月日 ▾」の月']!.open(page, face);
+    await month.fill('2');
+    await page.keyboard.press('Escape');
+    await jumpControls(page).go.click();
+    await expect(page.getByTestId('timeline-current')).toHaveText('1500年2月');
+    await expect(name).toHaveValue(`${initial}x`);
+    await name.focus();
+    await page.keyboard.press('Control+z');
+    await expect(name).toHaveValue(initial);
+    await page.keyboard.press('Control+y');
+    await expect(name).toHaveValue(`${initial}x`);
+    await expect(redo).toHaveText(undone!);
+  } finally {
+    await close();
+  }
+});
+
 test('B507: 選ぶだけの欄と Alt+Backspace でも、年の欄の値は戻らない', async () => {
   const { page, close } = await start();
   try {
