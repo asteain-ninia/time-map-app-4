@@ -1772,3 +1772,21 @@ export async function confirmDraftProjectSwitch(
   await expect(dialog).toBeHidden();
   return loaded;
 }
+
+/**
+ * 右サイドバーの入力を捨てる前の確認が画面を覆っていて、背後の部品を押せないこと。部品の中心の
+ * 最前面にある要素が確認の中（背面の板か本体）であることで見る。Playwright の `click` は覆われた
+ * 部品を押せるようになるまで待って時間切れになるので、押して確かめない。
+ */
+export async function expectCoveredByDraftConfirm(page: Page, behindTestId: string): Promise<void> {
+  await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
+  const top = await page.evaluate((testId) => {
+    const behind = document.querySelector(`[data-testid="${testId}"]`);
+    const cover = document.querySelector('[data-testid="draft-discard-confirm-root"]');
+    if (behind === null || cover === null) return 'missing';
+    const box = behind.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return hit !== null && cover.contains(hit) ? 'covered' : (hit?.getAttribute('data-testid') ?? hit?.tagName ?? 'none');
+  }, behindTestId);
+  expect(top, `${behindTestId} が確認に覆われている`).toBe('covered');
+}

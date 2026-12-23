@@ -17,7 +17,6 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { LockButton } from './LockButton';
 import { setShellLocked } from './useShell';
-import { TOOL_ID } from './tools';
 import { LOCK_LABELS } from './strings';
 
 type S = Record<string, never>;
@@ -53,7 +52,8 @@ describe('LockButton（鍵 1 個）', () => {
     expect(store.getState().activeTool).toBeNull();
   });
 
-  it.each(['tool', 'project', 'allowed'] as const)('確認後に元の鍵の操作を再開できるか: %s', (change) => {
+  // 確認は画面を覆うので、待つ間に利用者が道具を替えることは無い。裏で終わる読み込みだけを見る。
+  it.each(['project', 'allowed'] as const)('確認後に元の鍵の操作を再開できるか: %s', (change) => {
     const store = makeStore(EDIT_MODE.Edit);
     let resume: DraftContinuation | undefined;
     store.getState().addDraftGate((proceed) => { resume = proceed; return true; });
@@ -63,21 +63,17 @@ describe('LockButton（鍵 1 個）', () => {
     expect(resume).toBeDefined();
 
     act(() => {
-      if (change === 'tool') store.getState().setActiveTool(TOOL_ID.EditKnife);
       if (change === 'project') store.setState({ projectLoadNonce: store.getState().projectLoadNonce + 1 });
       resume?.();
     });
     expect(store.getState().mode).toBe(change === 'allowed' ? EDIT_MODE.View : EDIT_MODE.Edit);
-    if (change === 'tool') expect(store.getState().activeTool).toBe(TOOL_ID.EditKnife);
   });
 
-  it.each(['open-confirm', 'changed-tool', 'allowed'] as const)(
+  it.each(['changed-project', 'allowed'] as const)(
     '道具の返事の時点で鍵を閉じられない場合は下書きも捨てない: %s',
     (change) => {
       const store = makeStore(EDIT_MODE.Edit);
       let resume: DraftContinuation | undefined;
-      let open = false;
-      let refused = 0;
       let stale = 0;
       let discarded = 0;
       store.getState().addDraftGate((proceed, _retainTool, reason, approvalOnly) => {
@@ -86,19 +82,16 @@ describe('LockButton（鍵 1 個）', () => {
         resume = proceed;
         return true;
       });
-      setShellLocked(store, true, {
-        refusesClose: () => { if (open) refused++; return open; },
-        onChanged: () => { stale++; },
-      });
+      setShellLocked(store, true, { onChanged: () => { stale++; } });
       expect(store.getState().mode).toBe(EDIT_MODE.Edit);
       expect(resume).toBeDefined();
-      if (change === 'open-confirm') open = true;
-      if (change === 'changed-tool') store.getState().setActiveTool(TOOL_ID.EditKnife);
+      if (change === 'changed-project') {
+        store.setState({ projectLoadNonce: store.getState().projectLoadNonce + 1 });
+      }
       resume?.(undefined, () => { discarded++; });
       expect(store.getState().mode).toBe(change === 'allowed' ? EDIT_MODE.View : EDIT_MODE.Edit);
       expect(discarded).toBe(change === 'allowed' ? 1 : 0);
-      expect(refused).toBe(change === 'open-confirm' ? 1 : 0);
-      expect(stale).toBe(change === 'changed-tool' ? 1 : 0);
+      expect(stale).toBe(change === 'changed-project' ? 1 : 0);
     },
   );
 

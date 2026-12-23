@@ -242,7 +242,7 @@ export function useEditHistory({
               basemapStaging.readSaveRevision() !== stageRevision ||
               live.projectSettings !== before.projectSettings || live.appSettings !== before.appSettings ||
               propertyDraftStatus.readSettingsDraftProbe() !== draft ||
-              !deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged: () => {} })) return false;
+              !deferredIntentStillCurrent(before, live, () => {}, calendar)) return false;
           used = true;
           // 先に参照へ画像を結ぶが、置いた画像を取り出すのは記録に成功してから。
           if (staged !== null && nextBaseMap !== undefined) {

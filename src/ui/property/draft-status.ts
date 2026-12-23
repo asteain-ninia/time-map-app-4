@@ -20,6 +20,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 export interface SettingsDraftProbe {
   readonly featureId: FeatureId;
   readonly revision: object;
+  /** 捨てる前の確認が開いているときの戻り先（開いていなければ null）。 */
   readonly pendingReturn: TimePoint | null;
   readonly wouldReset: (feature: Feature | null, series: AnchorSeries | null, time: TimePoint) => boolean;
 }
@@ -31,35 +32,41 @@ export type DraftStatusListener = (featureId: FeatureId | null) => void;
  * 記録を変える操作を、打ちかけの板で止める口（B156）。素性欄が `featureId` の打ちかけを抱えていれば、
  * 板を出して `true` を返す（`proceed` は［入力中の内容を捨てる］を選んだときだけ走る）。抱えていなければ
  * 何もせず `false` を返す（呼び出し側がそのまま続ける）。
- * `validateBeforeDiscard` は答えに対する照合だけを行い、`onApprovalBlocked` と違って先の板への同居を断らない。
  */
 export type DraftChangeGuard = (
   featureId: FeatureId,
   proceed: () => boolean | void,
-  onApprovalBlocked?: () => void,
-  validateBeforeDiscard?: () => boolean,
-  onBlockedByOpenConfirm?: () => void,
+  options?: {
+    /** 真なら `proceed` を先に走らせ、真を返したときだけ入力を捨てる（断られたら入力を残す）。 */
+    readonly keepDraftIfRefused?: boolean;
+    /** 答えの時点の照合。偽なら入力を残し、`proceed` も走らせない。 */
+    readonly validateBeforeDiscard?: () => boolean;
+  },
 ) => boolean;
-export type DraftChangeBlocker = (featureId: FeatureId) => (() => void) | undefined;
 
-/** 「いま打ちかけを抱えている地物」を伝える極小の pub/sub。 */
+/** 選択を外す前の確認に預ける手。`proceed` が偽を返したら、入力も選択も残す。 */
 export type DeselectApproval = {
   readonly proceed: () => boolean;
-  readonly onBlocked: () => void;
-  /** 先に開いている確認に断られたときの知らせ（B423。状況が変わった理由とは分ける）。 */
-  readonly onBlockedByOpenConfirm?: (() => void) | undefined;
 };
+
+/** 右サイドバーの入力を捨てる前の確認に出すものと、答えの受け口。 */
+export interface DraftDiscardConfirmView {
+  /** どの地物のどの年の入力か、の文。 */
+  readonly message: string;
+  /** ［元の場所へ戻る］を選べない理由（選べるなら null）。 */
+  readonly keepBlockedReason: string | null;
+  readonly keep: () => void;
+  readonly drop: () => void;
+}
 
 export class PropertyDraftStatusStore {
   private dirtyFeatureId: FeatureId | null = null;
+  private discardConfirm: DraftDiscardConfirmView | null = null;
+  private readonly discardConfirmListeners = new Set<() => void>();
   private replacementDraft: object | null = null;
   private settingsDraftProbe: SettingsDraftProbe | null = null;
   private readonly listeners = new Set<DraftStatusListener>();
-  private guard: {
-    readonly ask: DraftChangeGuard;
-    readonly readBlocker?: DraftChangeBlocker | undefined;
-    readonly confirmOpen?: (() => boolean) | undefined;
-  } | null = null;
+  private guard: DraftChangeGuard | null = null;
   private deselectGuard: ((featureId: FeatureId, approval: DeselectApproval) => boolean) | null = null;
 
   /** B422: 選択をまだ外していないので、続ける答えでは時点も選択も動かさない。 */
@@ -75,22 +82,11 @@ export class PropertyDraftStatusStore {
   }
 
   /** 素性欄が板を出す手を預ける。返した関数で外す。 */
-  setGuard(ask: DraftChangeGuard, readBlocker?: DraftChangeBlocker, confirmOpen?: () => boolean): () => void {
-    const guard = { ask, readBlocker, confirmOpen };
+  setGuard(guard: DraftChangeGuard): () => void {
     this.guard = guard;
     return () => {
       if (this.guard === guard) this.guard = null;
     };
-  }
-
-  /** 鍵のように別の確認へ同居させず、今の返事を待つ操作が読む。 */
-  isDiscardConfirmOpen(): boolean {
-    return this.guard?.confirmOpen?.() ?? false;
-  }
-
-  /** 今の板が操作を断るなら、その理由を告げる口を読んで返す。ここでは知らせも、板の変更もしない。 */
-  readChangeBlocker(featureId: FeatureId): (() => void) | undefined {
-    return this.guard?.readBlocker?.(featureId);
   }
 
   /**
@@ -98,8 +94,28 @@ export class PropertyDraftStatusStore {
    * （教訓 5.75）。止めた（板を出した）なら `true`。
    */
   askBeforeChange(...args: Parameters<DraftChangeGuard>): boolean {
-    return this.guard?.ask(...args) ?? false;
+    return this.guard?.(...args) ?? false;
   }
+
+  /**
+   * 素性欄が、捨てる前の確認を出す・下ろす。確認の画面は素性欄の中でなく、ほかの確認と
+   * 同じ場所（`PropertyDraftConfirm`）が画面全体を覆って出す。素性欄は名前の入力の間
+   * 隠れることがあり、中に出すと確認ごと隠れる。
+   */
+  setDiscardConfirm(view: DraftDiscardConfirmView | null): void {
+    if (this.discardConfirm === view) return;
+    this.discardConfirm = view;
+    for (const l of this.discardConfirmListeners) l();
+  }
+
+  readonly readDiscardConfirm = (): DraftDiscardConfirmView | null => this.discardConfirm;
+
+  readonly subscribeDiscardConfirm = (listener: () => void): (() => void) => {
+    this.discardConfirmListeners.add(listener);
+    return () => {
+      this.discardConfirmListeners.delete(listener);
+    };
+  };
 
   /** いま打ちかけを抱えている地物（無ければ null）。 */
   get(): FeatureId | null {

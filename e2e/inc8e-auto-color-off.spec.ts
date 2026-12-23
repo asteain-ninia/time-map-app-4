@@ -125,7 +125,7 @@ test.describe('増分 8E — G-15: 欄が外れて付き直ったあとの往復
           await page.mouse.click(cx + 220, cy + 160);
         }
         await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
-        await page.getByTestId('draft-discard-keep').click();
+        await page.getByTestId('draft-discard-confirm-cancel').click();
         await expect(page.getByTestId('draft-discard-confirm')).toHaveCount(0);
         await openPropertySection(page, 'style-section');
         await expect(fillPicker).toHaveValue('#123456');
