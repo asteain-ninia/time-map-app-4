@@ -50,6 +50,10 @@ describe('summarizeNames — 長い一覧を「A・B ほか n 件」に畳む', 
   it('3 件以上は先頭 2 件＋残りの件数', () => {
     expect(summarizeNames(['A', 'B', 'C', 'D'])).toBe('A・B ほか 2 件');
   });
+
+  it('名前が先頭 2 件だけでも、残りの件数は全体の数から出す', () => {
+    expect(summarizeNames(['A', 'B'], 2, 5)).toBe('A・B ほか 3 件');
+  });
 });
 
 describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の文面）', () => {
@@ -213,7 +217,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
     expect(view.note).toContain('Ctrl+Z');
   });
 
-  it('名前が引けない地物は件数にだけ数える（内部 id を画面に出さない＝U-1）', () => {
+  it('名前が引けない地物も名前のない地物として一覧に数える（内部 id を画面に出さない＝U-1）', () => {
     const view = buildDeleteImpactView({
       impact: impactOf({ promotedChildIds: [asFeatureId('a'), asFeatureId('unknown-id')] }),
       targetName: 'デーレ共和国',
@@ -222,6 +226,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
     const ref = view.groups.find((g) => g.testId === 'referenced');
     expect(ref?.lines[0]).toContain('2 件');
     expect(ref?.lines[0]).not.toContain('unknown-id');
+    expect(ref?.lines[0]).toContain('アアウェン州・名前のない地物');
   });
 });
 
@@ -235,5 +240,38 @@ describe('名前のない地物の見出し（B142）', () => {
   it('空白だけの名前も名前のない地物として呼ぶ', () => {
     const view = buildDeleteImpactView({ impact: impactOf({}), targetName: '  ', nameOf });
     expect(view.title).toBe('名前のない地物を全部の年から消します');
+  });
+});
+
+it('名前が引けない地物も、自動消滅・一部消滅の一覧および省略件数に含める', () => {
+  const view = buildDeleteImpactView({
+    impact: impactOf({
+      autoRemovedIds: [asFeatureId('u1'), asFeatureId('u2'), asFeatureId('u3')],
+      partlyRemovedIds: [asFeatureId('a'), asFeatureId('u4')],
+    }),
+    targetName: 'デーレ共和国',
+    nameOf,
+  });
+  const lines = view.groups.find((g) => g.testId === 'auto')?.lines;
+  expect(lines?.[0]).toContain('3 件（名前のない地物・名前のない地物 ほか 1 件）');
+  expect(lines?.[1]).toContain('2 件（アアウェン州・名前のない地物）');
+});
+
+describe('buildDeleteImpactView — 名前は先頭 2 件だけ引く', () => {
+  it('最上位へ移るもの・一緒に消えるもの・一部の年から消えるもののどれも先頭 2 件だけ', () => {
+    const asked: string[] = [];
+    const ids = (prefix: string) => [0, 1, 2, 3].map((i) => asFeatureId(`${prefix}${String(i)}`));
+    const view = buildDeleteImpactView({
+      impact: impactOf({
+        promotedChildIds: ids('p'),
+        autoRemovedIds: ids('a'),
+        partlyRemovedIds: ids('q'),
+      }),
+      targetName: 'デーレ共和国',
+      nameOf: (id) => { asked.push(String(id)); return `名前${String(id)}`; },
+    });
+    expect(asked).toEqual(['p0', 'p1', 'a0', 'a1', 'q0', 'q1']);
+    const lines = view.groups.flatMap((g) => g.lines).join('\n');
+    expect(lines).toContain('ほか 2 件');
   });
 });

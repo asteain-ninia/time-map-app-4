@@ -35,14 +35,6 @@ import type { FeatureId, RingId } from '../../domain/ids';
 import { RING_KIND, type Ring, type RingKind, type Shape } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
-import { getVertex } from '../../domain/vertex';
-import { unwrapRing } from '../../domain/geo/index';
-import {
-  POINT_LOCATION,
-  pointInPolygon,
-  quantizeCoordinate,
-  type GeoPolygon,
-} from '../../domain/geometry/index';
 import type { FeatureSnapshot, ReleaseOutcome } from '../../domain/editing/index';
 import { EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/index';
 import { isWorldLatitude } from '../../domain/geo/latitude';
@@ -51,6 +43,8 @@ import {
   RING_DELETE_OUTCOME,
   addRing,
   classifyFirstClick,
+  resolveRing,
+  strictlyInsideRing,
   deleteHoleRing,
   deleteTerritoryRing,
   placeFirstVertex,
@@ -249,23 +243,10 @@ export type UseRingEditTool = UseRingEditToolState & UseRingEditToolActions;
 // --- Ring hit-test (delete sub-mode) — UI-layer composition of U06 --------------
 //
 // FR-24 needs a RING id under a click, but `featureAtPoint` only yields a FEATURE id
-// and the domain exposes no ring-granular hit-test. This helper COMPOSES U06's public
-// {@link pointInPolygon} over the target face's rings — it re-implements NO predicate
-// (単一の真実源 §4): the ring's world coordinates are resolved + seam-unwrapped +
-// quantized exactly as auto-mode.ts does for its own point tests so the hit and the
-// domain's later validation agree. It returns the DEEPEST ring (most parent-links)
+// and the domain exposes no ring-granular hit-test. This helper uses the SAME ring resolution and seam-aware containment as
+// auto-mode.ts (単一の真実源 §4). It returns the DEEPEST ring (most parent-links)
 // whose polygon strictly contains the point, so a click in a hole punched into an
 // enclave picks that hole, not the outer territory.
-
-function resolveRingPolygon(store: VertexStore, ring: Ring): GeoPolygon | undefined {
-  const representative: WorldCoordinate[] = [];
-  for (const vid of ring.vertexIds) {
-    const vertex = getVertex(store, vid);
-    if (vertex === undefined) return undefined;
-    representative.push(vertex.coordinate);
-  }
-  return [unwrapRing(representative).map((c) => quantizeCoordinate(c))];
-}
 
 /** Parent-link depth of a ring (top-level = 0), for picking the deepest container. */
 function parentDepthOf(shape: Shape, ring: Ring): number {
@@ -286,13 +267,11 @@ function parentDepthOf(shape: Shape, ring: Ring): number {
 
 /** The deepest ring whose polygon strictly contains `point`, or undefined for a miss. */
 function ringAtPoint(shape: Shape, store: VertexStore, point: WorldCoordinate): Ring | undefined {
-  const at = quantizeCoordinate(point);
   let best: Ring | undefined;
   let bestDepth = -1;
   for (const ring of shape.rings) {
-    const poly = resolveRingPolygon(store, ring);
-    if (poly === undefined) continue;
-    if (pointInPolygon(at, poly) !== POINT_LOCATION.Inside) continue;
+    const geo = resolveRing(store, ring);
+    if (geo === undefined || !strictlyInsideRing(point, geo)) continue;
     const depth = parentDepthOf(shape, ring);
     if (depth > bestDepth) {
       best = ring;

@@ -19,7 +19,7 @@
 // the rest of the unit runs (no divergent geometry — 教訓 5.26 趣旨).
 
 import type { WorldCoordinate } from '../coordinate';
-import { unwrapRing } from '../geo/index';
+import { anchorLonToRef, ringLonExtentCenter, unwrapRing } from '../geo/index';
 import {
   pointInPolygon,
   POINT_LOCATION,
@@ -51,7 +51,7 @@ export type RingAddMode = (typeof RING_ADD_MODE)[keyof typeof RING_ADD_MODE];
  * so detection and validation agree. Returns undefined when any vertex id is
  * missing from the store (an unresolvable ring is skipped, not silently emptied).
  */
-function resolveRing(store: VertexStore, ring: Ring): GeoRing | undefined {
+export function resolveRing(store: VertexStore, ring: Ring): GeoRing | undefined {
   const representative: WorldCoordinate[] = [];
   for (const vid of ring.vertexIds) {
     const vertex = getVertex(store, vid);
@@ -67,9 +67,13 @@ function resolveRing(store: VertexStore, ring: Ring): GeoRing | undefined {
  * an edge is treated as outside the solid, so it starts an enclave rather than an
  * ambiguous hole (consistent with U06's boundary-contact convention).
  */
-function strictlyInsideRing(point: WorldCoordinate, ring: GeoRing): boolean {
+export function strictlyInsideRing(point: WorldCoordinate, ring: GeoRing): boolean {
   const poly: GeoPolygon = [ring];
-  return pointInPolygon(quantizeCoordinate(point), poly) === POINT_LOCATION.Inside;
+  // Map clicks carry the displayed longitude (including whole turns). A resolved
+  // ring stays on its stored branch. Use the extent center, not its first vertex:
+  // a valid ring can be wider than 180 degrees.
+  const aligned = { lon: anchorLonToRef(point.lon, ringLonExtentCenter(ring)), lat: point.lat };
+  return pointInPolygon(quantizeCoordinate(aligned), poly) === POINT_LOCATION.Inside;
 }
 
 /**

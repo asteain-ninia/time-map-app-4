@@ -39,10 +39,11 @@ export interface DeleteImpactView {
 export function summarizeNames(
   names: readonly string[],
   head = 2,
+  total = names.length,
 ): string {
   if (names.length === 0) return '';
   const shown = names.slice(0, head);
-  const rest = names.length - shown.length;
+  const rest = total - shown.length;
   return rest === 0
     ? shown.join(PROPERTY_TEXT.nameSeparator)
     : PROPERTY_STRINGS.impactNamesWithRest(shown.join(PROPERTY_TEXT.nameSeparator), rest);
@@ -80,32 +81,31 @@ export function buildDeleteImpactView(input: {
       ? [PROPERTY_STRINGS.impactVerticesAllShared]
       : [PROPERTY_STRINGS.impactVerticesGone(impact.soleVertexCount)];
 
-  const promotedNames = impact.promotedChildIds
-    .map((id) => nameOf(id))
-    .filter((n): n is string => n !== null);
+  // 画面に出す名前は先頭 2 件だけなので、名前も先頭 2 件だけ引く。全部引くと、
+  // その年に存在しない地物が多いとき確認が開くまで遅くなる。「ほか n 件」は
+  // ID の数から出す（summarizeNames の total）。
+  const namesOf = (ids: readonly FeatureId[]): readonly string[] =>
+    ids.slice(0, 2).map((id) => nameOf(id) || PROPERTY_STRINGS.unnamedFeature);
+  const promotedNames = namesOf(impact.promotedChildIds);
   const promoted: readonly string[] =
     impact.promotedChildIds.length === 0
       ? []
       : [
           PROPERTY_STRINGS.impactPromoted(
             impact.promotedChildIds.length,
-            summarizeNames(promotedNames),
+            summarizeNames(promotedNames, 2, impact.promotedChildIds.length),
           ),
         ];
 
-  const autoNames = impact.autoRemovedIds
-    .map((id) => nameOf(id))
-    .filter((n): n is string => n !== null);
-  const partlyNames = impact.partlyRemovedIds
-    .map((id) => nameOf(id))
-    .filter((n): n is string => n !== null);
+  const autoNames = namesOf(impact.autoRemovedIds);
+  const partlyNames = namesOf(impact.partlyRemovedIds);
   const partly: readonly string[] =
     impact.partlyRemovedIds.length === 0
       ? []
       : [
           PROPERTY_STRINGS.impactPartlyRemoved(
             impact.partlyRemovedIds.length,
-            summarizeNames(partlyNames),
+            summarizeNames(partlyNames, 2, impact.partlyRemovedIds.length),
           ),
         ];
   const auto: readonly string[] =
@@ -116,7 +116,7 @@ export function buildDeleteImpactView(input: {
       : [
           PROPERTY_STRINGS.impactAutoRemoved(
             impact.autoRemovedIds.length,
-            summarizeNames(autoNames),
+            summarizeNames(autoNames, 2, impact.autoRemovedIds.length),
           ),
           ...partly,
         ];

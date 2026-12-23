@@ -2346,11 +2346,11 @@ export function App(): JSX.Element {
         targetName: featureNameOf(featureId) ?? idToString(featureId),
         nameOf: (id) => {
           const feature = featureByIdAt(s.domain, s.currentTime, id);
-          return feature !== undefined ? featureDisplayName(feature) : null;
+          return feature !== undefined ? featureDisplayName(feature) : recordedNameOf(id) ?? null;
         },
       });
     },
-    [store, featureNameOf, calendar],
+    [store, featureNameOf, recordedNameOf, calendar],
   );
   // 上の漏斗から呼べるようにする（宣言の順を入れ替えずに済ませる）。
   resolveDeleteImpactRef.current = resolveDeleteImpactFor;
