@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { BLOCKED, pressHistoryKey as press, spinInto as spin, typeInto as type, type TextField } from '../../test-support/text-typing';
 import { EDIT_MODE } from '../state/session';
 import { COMMAND_ID, CommandRegistry } from './commands';
 import { buildDefaultKeymap } from './default-keymap';
@@ -18,39 +19,7 @@ const REGISTRY = new CommandRegistry();
 REGISTRY.register(COMMAND_ID.EditUndo, { run: mapUndo });
 REGISTRY.register(COMMAND_ID.EditRedo, { run: mapRedo });
 
-type Field = HTMLInputElement | HTMLTextAreaElement;
-const get = (id: string): Field => screen.getByTestId<Field>(id);
-
-/** 要素自身の書き込み口を通さずに値を書く（ブラウザの打鍵と同じく、React に変更と見せる）。 */
-function write(field: Field, value: string): void {
-  const prototype = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(field, value);
-}
-/** 1 回打った結果（ブラウザは `beforeinput` の後に値を変え、種類の付いた `input` を出す）。 */
-function type(field: Field, value: string, inputType = 'insertText', isComposing = false): void {
-  fireEvent(field, new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType, isComposing }));
-  write(field, value);
-  fireEvent(field, new InputEvent('input', { bubbles: true, inputType, isComposing }));
-}
-/** 矢印キー・上下のボタン（種類の無い `Event`）。 */
-function spin(field: Field, value: string): void {
-  write(field, value);
-  fireEvent(field, new Event('input', { bubbles: true }));
-}
-/** 打鍵を送る。止まらなければ、ブラウザと同じく文字の取り消しの合図を出す。 */
-function press(key: 'z' | 'y', on: HTMLElement, init: KeyboardEventInit = {}): { readonly browserUndo: boolean } {
-  const down = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true, ...init });
-  fireEvent(on, down);
-  if (down.defaultPrevented) return { browserUndo: false };
-  const before = new InputEvent('beforeinput', {
-    bubbles: true,
-    cancelable: true,
-    inputType: key === 'z' ? 'historyUndo' : 'historyRedo',
-  });
-  fireEvent(on, before);
-  return { browserUndo: !before.defaultPrevented };
-}
-const BLOCKED = { browserUndo: false };
+const get = (id: string): TextField => screen.getByTestId<TextField>(id);
 
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => cleanup());
@@ -73,7 +42,7 @@ describe('板の中の欄（B499）', () => {
       </OptionPopover>
     );
   }
-  const field = (): Field => get('depth');
+  const field = (): TextField => get('depth');
 
   beforeEach(() => {
     render(<Host />);
@@ -123,6 +92,32 @@ describe('板の中の欄（B499）', () => {
   it('打った後に矢印キーで変えたときは、打つ前の値へ戻る', () => {
     type(field(), '24');
     spin(field(), '25');
+    press('z', field());
+    expect(field()).toHaveValue(2);
+  });
+
+  it.each<[string, () => void]>([
+    ['Ctrl+A', () => fireEvent.keyDown(field(), { key: 'a', ctrlKey: true })],
+    ['Home', () => fireEvent.keyDown(field(), { key: 'Home' })],
+    ['End', () => fireEvent.keyDown(field(), { key: 'End' })],
+    ['左の矢印', () => fireEvent.keyDown(field(), { key: 'ArrowLeft' })],
+    ['右の矢印', () => fireEvent.keyDown(field(), { key: 'ArrowRight' })],
+    ['ポインタの押下', () => fireEvent.pointerDown(field())],
+  ])('カーソルの位置を読めない数値の欄は、%s で区切る', (_name, move) => {
+    type(field(), '1');
+    type(field(), '12');
+    move();
+    type(field(), '7');
+    press('z', field());
+    expect(field()).toHaveValue(12);
+    press('z', field());
+    expect(field()).toHaveValue(2);
+  });
+
+  it('上下の矢印で値が変わらなければ、続けて打った文字を区切らない', () => {
+    type(field(), '24');
+    fireEvent.keyDown(field(), { key: 'ArrowUp' });
+    type(field(), '245');
     press('z', field());
     expect(field()).toHaveValue(2);
   });
@@ -198,6 +193,19 @@ describe('全部の欄（B507）', () => {
     expect([memo.selectionStart, memo.selectionEnd]).toEqual([0, 1]);
     press('y', memo);
     expect(memo).toHaveValue('二');
+  });
+
+  it('カーソルを動かした所で区切る', () => {
+    render(<Host />);
+    const memo = get('memo');
+    memo.focus();
+    type(memo, '一二');
+    memo.setSelectionRange(0, 0);
+    type(memo, '三一二');
+    press('z', memo);
+    expect(memo).toHaveValue('一二');
+    press('z', memo);
+    expect(memo).toHaveValue('一');
   });
 
   it('改行ごとに区切って戻し、焦点は欄に残る', () => {
