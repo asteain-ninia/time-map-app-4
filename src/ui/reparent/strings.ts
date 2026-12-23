@@ -151,9 +151,9 @@ export const REPARENT_STRINGS = {
     `${String(count)} 件をどこにも所属しない状態（最上位）にします。`,
   /** B466：試しの確定で実際に変わる錨を、年ごとに数えた文。 */
   previewRecordsAdded: (year: string,names: readonly string[]): string =>
-    `${year}の記録を、${recordNameList(names)}に新しく作ります。`,
+    `${year}の記録を${recordNameList(names)}に新しく作ります。`,
   previewRecordsRemoved: (year: string,names: readonly string[]): string =>
-    `${year}の記録を、${recordNameList(names)}から取り除きます。`,
+    `${year}の記録を${recordNameList(names)}から取り除きます。`,
   previewRecordsChanged: (year: string,names: readonly string[]): string =>
     `${recordNameList(names)}の${year}の記録を直します。`,
   previewRecordRename: (year: string,oldName: string,name: string): string =>

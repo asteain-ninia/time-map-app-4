@@ -38,6 +38,9 @@ describe('B466: 確定前後の記録の同一性と文',()=>{
   });
   it('増える年と、なくなる年をそれぞれ区別する',()=>{
     expect(affiliationRecordChanges(root([one]),root([two]),calendar)?.map(c=>[c.kind,c.at.year])).toContainEqual(['added',1200]);
+    // 所有者裁定 2026-12-23: 記録を、の読点は入れない。新設と除去の文を固定する。
+    expect(affiliationRecordPreview(root([one]),root([two]),calendar)).toContain('1200年の記録を「leaf-a」に新しく作ります。');
+    expect(affiliationRecordPreview(root([two]),root([one]),calendar)).toContain('1200年の記録を「leaf-a」から取り除きます。');
     expect(affiliationRecordChanges(root([two]),root([one]),calendar)?.map(c=>[c.kind,c.at.year])).toContainEqual(['removed',1200]);
     expect(affiliationRecordChanges(root([one]),root([]),calendar)?.map(c=>[c.kind,c.owner,c.at.year])).toEqual([['removed',fid('a'),1000]]);
   });

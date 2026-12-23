@@ -231,7 +231,7 @@ it('Q25: 実Appで入力・未保存の印・読み込みの旗を変えても�
   const added=affiliationRecordChanges(before,after,CAL)?.filter(c=>c.kind==='added')??[];
   expect(added.map(c=>c.name).sort()).toEqual(['leaf-a','leaf-b','新国名'].sort());
   for(const change of added)expect(preview).toContain(`「${change.name}」`);
-  expect(preview).toContain('自動配色で、1200年の記録を、「leaf-b」に新しく作ります');
+  expect(preview).toContain('自動配色で、1200年の記録を「leaf-b」に新しく作ります');
   expect(checkConsistency(after,CAL).inconsistencies).toEqual([]);
 });
 
