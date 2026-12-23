@@ -675,9 +675,9 @@ describe('edit-mode edge-handle drag drives an EdgeAdd session (FR-87)', () => {
 });
 
 // B138 — 1 本の編集の口が頂点の移動・面の移動・辺からの頂点の追加を確定する。操作名（確定と取り消しの
-// 文）は束ねを作るときに決まるので、本番は道具ごとに束ねを選ぶ（`runProcessFor`）。以前は 1 本の束ねで
+// 文）は束ねを作るときに決まるので、本番は道具ごとに束ねを選ぶ（`startProcessFor`）。以前は 1 本の束ねで
 // 操作名を渡さず、どれも「素性の変更」と言っていた。
-describe('runProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', () => {
+describe('startProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', () => {
   function setupByTool(hit: HitResult, extra: ExtraDeps = {}) {
     const asked: string[] = [];
     const released: string[] = [];
@@ -686,9 +686,9 @@ describe('runProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', () 
       screenToWorld,
       anchorTime: () => timePointYear(1200),
       currentState: () => ({ applied: 0 }),
-      runProcessFor: (tool) => (proposal) => {
+      startProcessFor: (tool) => (proposal, onFinished) => {
         asked.push(`${tool}:${proposal.featureId}`);
-        return { status: PROCESS_STATUS.ConflictsPending, trialState: { applied: 1 }, conflicts: [], unresolvedConflictIds: [] };
+        onFinished({ status: PROCESS_STATUS.ConflictsPending, trialState: { applied: 1 }, conflicts: [], unresolvedConflictIds: [] });
       },
       buildSnapshot: () => buildSnapshot({ feature: FEATURE, vertices: [] }),
       onReleased: (_o, tool) => released.push(tool),
@@ -829,5 +829,63 @@ describe('押した時点で新しい番号を予約する（頂点不変化 塊
       );
     }
     dispatcher.pointerUp(ptr(1, 10, 10));
+  });
+});
+
+// B490 — 確定の計算が画面へ譲っている間、離した位置の下書きを保つ。結果が届いたら、下書きを消すのと結果を渡すのを
+// 同じ実行で行う（形が一瞬元へ戻って見えない）。
+describe('startProcessFor: 計算の結果があとから届く', () => {
+  const RESULT = {
+    status: PROCESS_STATUS.ConflictsPending, trialState: { applied: 1 }, conflicts: [], unresolvedConflictIds: [],
+  } as const;
+  function setup() {
+    const log: string[] = [];
+    let deliver: ((result: typeof RESULT | undefined) => void) | undefined;
+    const port = createEditSessionPort<FakeState>({
+      screenToWorld,
+      anchorTime: () => timePointYear(1200),
+      currentState: () => ({ applied: 0 }),
+      startProcessFor: () => (_proposal, onFinished) => { log.push('計算'); deliver = onFinished; },
+      buildSnapshot: () => buildSnapshot({ feature: FEATURE, vertices: [] }),
+      onReleased: () => log.push('結果'),
+      onPreview: (session) => log.push(session === null ? '下書きなし' : `下書き ${session.preview.lon}`),
+      settleSnapSuppression: () => log.push('締め'),
+    });
+    const hit = vertexHit(asFeatureId('L'), asVertexId('v0'));
+    port.begin(hit, { x: 10, y: 10 }, NO_MODIFIERS);
+    port.release({ x: 40, y: 40 }, true);
+    log.splice(0, log.indexOf('計算'));
+    return { port, hit, log, deliver: (r: typeof RESULT | undefined) => deliver!(r) };
+  }
+  const HELD = `下書き ${screenToWorld({ x: 40, y: 40 }).lon}`;
+
+  it('届くまでは離した位置の下書きを保ち、届いたら続けて消して渡す', () => {
+    const t = setup();
+    expect(t.log).toEqual(['計算', HELD]);
+    t.deliver(RESULT);
+    expect(t.log.slice(2)).toEqual(['下書きなし', '結果', '締め']);
+  });
+
+  it('計算の間の次の押下・移動・離しは受けず、下書きも変えない', () => {
+    const t = setup();
+    expect(t.port.begin(t.hit, { x: 5, y: 5 }, NO_MODIFIERS)).toBe(false);
+    t.port.update({ x: 90, y: 90 });
+    t.port.release({ x: 90, y: 90 }, true);
+    expect(t.log).toEqual(['計算', HELD]);
+    t.deliver(RESULT);
+    expect(t.port.begin(t.hit, { x: 5, y: 5 }, NO_MODIFIERS)).toBe(true);
+  });
+
+  it('結果が無ければ（取りやめた・前提が変わった）、何も渡さず引く前へ戻す', () => {
+    const t = setup();
+    t.deliver(undefined);
+    expect(t.log.slice(2)).toEqual(['下書きなし', '締め']);
+  });
+
+  it('計算の間に引きを取り消したら、あとから届いた結果は受け取らない', () => {
+    const t = setup();
+    t.port.cancel();
+    t.deliver(RESULT);
+    expect(t.log.slice(2)).toEqual(['下書きなし', '締め']);
   });
 });

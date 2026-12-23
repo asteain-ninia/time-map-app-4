@@ -7,6 +7,7 @@ type Readers = WeakMap<object, Set<() => object | null>>;
 
 const drawingReaders: Readers = new WeakMap();
 const pausedChangeReaders: Readers = new WeakMap();
+const calculatingEditReaders: Readers = new WeakMap();
 
 function useReader(readers: Readers, store: object, read: () => object | null): void {
   const latest = useRef(read);
@@ -47,6 +48,15 @@ export function usePausedChange(store: object, read: () => object | null): void 
 
 export function readPausedChange(store: object): object | null {
   return readFirst(pausedChangeReaders, store);
+}
+
+/** 面と頂点の移動・頂点の削除の、確定の計算が終わっていない変更（B490）。終了と文書の入れ替えの確認だけが読む。 */
+export function useCalculatingEdit(store: object, read: () => object | null): void {
+  useReader(calculatingEditReaders, store, read);
+}
+
+export function readCalculatingEdit(store: object): object | null {
+  return readFirst(calculatingEditReaders, store);
 }
 
 const baselineReaders = new WeakMap<object, Set<() => FeatureId | null>>();

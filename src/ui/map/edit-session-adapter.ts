@@ -36,12 +36,14 @@
 import {
   EDIT_TOOL,
   beginDrag,
-  confirmRelease,
   constrainSetSlide,
   constrainSlide,
   decideSnap,
   discardDrag,
+  RELEASE_OUTCOME,
   movingVertexIds,
+  prepareRelease,
+  runReleaseProcess,
   setDeltaAdmitsSnap,
   updateDrag,
   type BoundaryEdge,
@@ -87,9 +89,16 @@ import type { EditSessionPort } from './ports';
 export interface ReleaseProcessByTool<S> {
   readonly ports?: undefined;
   readonly runProcess?: undefined;
-  readonly runProcessFor: (
+  /**
+   * 結果は 1 度だけ `onFinished` へ渡す。計算が画面へ譲れば、渡すのは離した後の別の実行になる。取りやめた・前提が
+   * 変わったときは `undefined`。
+   */
+  readonly startProcessFor: (
     tool: EditTool,
-  ) => (proposal: EditProposal<FeatureSnapshot>) => ProcessResult<S>;
+  ) => (
+    proposal: EditProposal<FeatureSnapshot>,
+    onFinished: (result: ProcessResult<S> | undefined) => void,
+  ) => void;
 }
 
 export interface SlideSnapNeighbours {
@@ -253,12 +262,15 @@ export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByToo
   readonly neighboursAt?: (preview: WorldCoordinate, session: DragSession) => SlideSnapNeighbours;
 };
 
-/** 確定の手続きの呼び方だけを deps から取り出す（`confirmRelease` の入力へそのまま広げる）。 */
-function releaseProcessOf<S>(deps: EditSessionAdapterDeps<S>, tool: EditTool): ReleaseProcess<S> {
-  if ('runProcessFor' in deps) {
-    return { runProcess: deps.runProcessFor(tool) };
-  }
-  return deps.runProcess !== undefined ? { runProcess: deps.runProcess } : { ports: deps.ports };
+/** 組んだ提案を、deps が渡した呼び方で手続きへ流す。 */
+function startRelease<S>(
+  deps: EditSessionAdapterDeps<S>,
+  tool: EditTool,
+  proposal: EditProposal<FeatureSnapshot>,
+  onFinished: (result: ProcessResult<S> | undefined) => void,
+): void {
+  if ('startProcessFor' in deps) deps.startProcessFor(tool)(proposal, onFinished);
+  else onFinished(runReleaseProcess(deps, deps.currentState(), proposal));
 }
 
 /**
@@ -274,6 +286,8 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
   // The single in-flight session (null = idle). 受け入れ基準9 全パス破棄: it is set
   // on begin and cleared on release / cancel — never left dangling.
   let session: DragSession | null = null;
+  // 離して、確定の計算を待っている引き。待っている間は `session` と同じ物。
+  let confirming: DragSession | null = null;
 
   // HB3-4: notify the host of the live session on every transition so it can draw the
   // dragged geometry at its preview position (follows the cursor) and clear it on
@@ -523,8 +537,49 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
     });
   }
 
+  /** 引きを捨てて、下書きの表示を消す（どの出口もここを通る。教訓 5.2）。 */
+  function endSession(): void {
+    session = discardDrag();
+    confirming = null;
+    notifyPreview();
+  }
+
+  /**
+   * 離したものを確定する。手続きは途中で画面へ譲ることがあり、その間は引きを保って、動かした位置に描いたままにする。
+   * 下書きを消してから結果を渡すので、確定した形が次の 1 コマに出る。結果が `undefined`（取りやめた・前提が
+   * 変わった）なら、何も渡さずに引く前へ戻す。
+   */
+  function confirm(released: DragSession, forceChanged: boolean): void {
+    const tool = released.target.tool;
+    session = released;
+    const settle = (outcome: ReleaseOutcome<S> | undefined): void => {
+      if (session !== released) return; // 計算の間に取り消された引きの結果は受け取らない。
+      endSession();
+      if (outcome !== undefined) deps.onReleased(outcome, tool, released);
+      deps.settleSnapSuppression?.();
+    };
+    const rings = deps.movingRings?.(released);
+    const { proposal, settled } = prepareRelease({
+      session: released,
+      anchorTime: deps.anchorTime(),
+      snapshot: deps.buildSnapshot(released),
+      forceChanged,
+      ...(rings === undefined ? {} : { movingRings: rings }),
+    });
+    if (settled !== undefined) {
+      settle(settled);
+      return;
+    }
+    confirming = released;
+    startRelease(deps, tool, proposal, (result) => {
+      settle(result === undefined ? undefined : { kind: RELEASE_OUTCOME.Processed, result, proposal });
+    });
+    if (confirming === released) notifyPreview(); // 計算が画面へ譲った。離した位置の形を出しておく。
+  }
+
   return {
     begin(hit: HitResult, point: ScreenPoint): boolean {
+      if (confirming !== null) return false; // 前の引きを確定する計算が終わっていない。
       deps.settleSnapSuppression?.(); // 前の引きが残っていたら、確定しなかったものとして締める。
       const target = targetFromHit(hit);
       if (target === null) {
@@ -537,80 +592,43 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
     },
 
     update(point: ScreenPoint): void {
-      if (session === null) return; // no live session (a selection-only press).
+      if (session === null || confirming !== null) return; // no live session (a selection-only press).
       session = applyMove(session, deps.screenToWorld(point));
       notifyPreview(); // HB3-4: the geometry follows the cursor this frame.
     },
 
     release(point: ScreenPoint, wasDrag: boolean): void {
-      if (session === null) return;
-      // 押したときに決まった道具（B138。確定の束ねと操作名を選ぶ）。
-      const tool = session.target.tool;
+      if (session === null || confirming !== null) return;
       // SINGLE click/drag verdict (教訓5.30): the dispatcher already decided this
       // gesture against DRAG_THRESHOLD_PX. A click (wasDrag === false) is NOT a
       // geometry edit — discard WITHOUT confirming so a 1–3px sub-threshold jitter,
       // which quantizes to a non-zero world delta, can never commit a ghost edit /
-      // ghost undo (受け入れ基準9 / 教訓5.24). Only a real drag reaches confirmRelease.
+      // ghost undo (受け入れ基準9 / 教訓5.24). Only a real drag reaches the confirm.
       if (!wasDrag) {
         // 増分 8A（N-06）: 辺の中点の印のクリックは「その辺の中点に頂点を足す」。
         // 足す座標は押した点ではなく辺のちょうど中点（形を変えない）。確定は下の
-        // ドラッグと同じ 1 本で、取り消し 1 単位になる。
+        // ドラッグと同じ 1 本で、取り消し 1 単位になる。押した点と中点がたまたま同じでも、頂点を足すのは変化である。
         const at =
           session.target.tool === EDIT_TOOL.EdgeAdd
             ? deps.edgeClickPoint?.(session)
             : undefined;
         if (at !== undefined) {
-          const placed = updateDrag(session, { preview: at });
-          const rings = deps.movingRings?.(placed);
-          const outcome = confirmRelease<S>({
-            ...releaseProcessOf(deps, tool),
-            session: placed,
-            anchorTime: deps.anchorTime(),
-            snapshot: deps.buildSnapshot(placed),
-            current: deps.currentState(),
-            // 押した点と中点がたまたま同じでも、頂点を足すのは変化である。
-            forceChanged: true,
-            ...(rings === undefined ? {} : { movingRings: rings }),
-          });
-          session = discardDrag();
-          notifyPreview();
-          deps.onReleased(outcome, tool, placed);
-          deps.settleSnapSuppression?.();
+          confirm(updateDrag(session, { preview: at }), true);
           return;
         }
-        session = discardDrag(); // 全経路破棄 (教訓5.2) — click leaves no transient.
-        deps.settleSnapSuppression?.(); // クリックでは何も確定しないので、解けた抑えは戻す。
-        notifyPreview(); // HB3-4: clear any preview the press opened (null).
+        endSession(); // 全経路破棄 (教訓5.2) — クリックでは何も確定しない。
+        deps.settleSnapSuppression?.(); // 解けた抑えは戻す。
         return;
       }
       // Land the final sample on the slide/snap light path, then run THE completion
-      // trigger (受け入れ基準9 / 教訓5.7): confirmRelease assembles the proposal and
-      // drives U13. confirmRelease's own no-op guard (a drag back to start) still
-      // applies, but a click never gets this far.
-      session = applyMove(session, deps.screenToWorld(point));
-      const rings = deps.movingRings?.(session);
-      const outcome = confirmRelease<S>({
-        ...releaseProcessOf(deps, tool),
-        session,
-        anchorTime: deps.anchorTime(),
-        snapshot: deps.buildSnapshot(session),
-        current: deps.currentState(),
-        ...(rings === undefined ? {} : { movingRings: rings }),
-      });
-      // HB3-4: clear the live preview BEFORE applying the committed outcome, so the
-      // host stops drawing the transient and the committed geometry (now updated by
-      // onReleased → recordCommit) is what draws next — no double-draw, no jump.
-      const released = session;
-      session = discardDrag(); // 全経路破棄 (教訓5.2).
-      notifyPreview(); // preview is gone (null).
-      deps.onReleased(outcome, tool, released);
-      deps.settleSnapSuppression?.();
+      // trigger (受け入れ基準9 / 教訓5.7). prepareRelease's own no-op guard (a drag back
+      // to start) still applies, but a click never gets this far.
+      confirm(applyMove(session, deps.screenToWorld(point)), false);
     },
 
     cancel(): void {
-      session = discardDrag(); // drop the transient, run no confirm (教訓5.2).
+      endSession(); // drop the transient, run no confirm (教訓5.2 / HB3-4).
       deps.settleSnapSuppression?.(); // 取り消した引きで解けた抑えは戻す（B421）。
-      notifyPreview(); // HB3-4: clear the preview (null) on abandon / mode switch.
     },
   };
 }

@@ -12,6 +12,7 @@ import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../geometry/types';
 import { netLonLatArea } from '../promotion/subtract-across-seam';
 import {
   createOverlapRecall,
+  detectTerminalOverlapSteps,
   detectTerminalOverlaps,
   detectTerminalOverlapsNaive,
   type OverlapPair,
@@ -1030,5 +1031,32 @@ describe('座標の目盛りより細い重なりの見分け（B457 の残り�
     expect(detectTerminalOverlapsNaive([term('a', thinA), term('b', thinB)], NO_SEAM)).toEqual(
       detectTerminalOverlaps([term('a', thinA), term('b', thinB)], NO_SEAM),
     );
+  });
+});
+
+describe('区切って進める検出と、調べる組の絞り込み（B490）', () => {
+  const terminals = [term('a', square(0, 0, 10)), term('b', square(5, 0, 10)), term('c', square(-5, 0, 10)), term('d', square(0, 5, 10))];
+
+  it('集合演算を 1 回呼ぶたびに区切り、結果は一気に調べたときと同じ', () => {
+    const counter: PredicateCounter = { count: 0 };
+    const steps = detectTerminalOverlapSteps(terminals, { ...NO_SEAM, counter });
+    let yields = 0;
+    let step = steps.next();
+    while (step.done !== true) {
+      expect(counter.count).toBe(yields); // 区切りの間に呼ぶのは多くて 1 回。
+      yields += 1;
+      step = steps.next();
+    }
+    expect(yields).toBe(counter.count);
+    expect(yields).toBeGreaterThan(3);
+    expect(step.value).toEqual(detectTerminalOverlaps(terminals, NO_SEAM));
+  });
+
+  it('onlyPair が偽の組は調べず、残りの組の結果は変わらない', () => {
+    const counter: PredicateCounter = { count: 0 };
+    const only = detectTerminalOverlaps(terminals, { ...NO_SEAM, counter, onlyPair: (a, b) => a === id('a') && b === id('b') });
+    expect(counter.count).toBe(1);
+    expect(only).toEqual(detectTerminalOverlaps(terminals, NO_SEAM).filter((p) => p.a === id('a') && p.b === id('b')));
+    expect(only).toHaveLength(1);
   });
 });

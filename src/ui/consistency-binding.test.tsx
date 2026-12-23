@@ -3151,7 +3151,7 @@ describe('ドラッグ中の拘束は予告で、確定の守りは重なりの�
       featureMoveAllowed: () => false,
       anchorTime: () => time,
       currentState: () => root,
-      runProcessFor: () => (proposal) => editBinding.startProcess(proposal),
+      startProcessFor: () => (proposal, onFinished) => onFinished(editBinding.startProcess(proposal)),
       buildSnapshot: (session) => buildEditSnapshot(ctx, session),
       onReleased: (outcome) => {
         if (outcome.kind !== RELEASE_OUTCOME.Processed) return;

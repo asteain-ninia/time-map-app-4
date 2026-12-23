@@ -13,6 +13,7 @@ import { createCoordinate } from '../domain/coordinate';
 import { asRingId, asVertexId } from '../domain/ids';
 import { serialize, type DomainProject } from '../domain/persistence';
 import { createShape, createTerritoryRing } from '../domain/ring';
+import { timePointYear } from '../domain/time/time-point';
 import { createVertex } from '../domain/vertex';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
@@ -690,6 +691,8 @@ function notchedWorld(): DomainProject {
 interface EditCase extends PausedCase {
   readonly world: () => DomainProject;
   readonly arm: (app: AppBench) => Promise<void>;
+  /** 構えた後の操作だけ（重なりの解決の画面は待たない）。 */
+  readonly run: (app: AppBench) => Promise<void>;
 }
 
 /** 描きかけを持たない操作。確定を押す前の姿は、選んでいる地物と頂点。 */
@@ -713,6 +716,7 @@ function editCase(
     tool,
     world,
     arm,
+    run,
     stop: async () => {
       const app = await mount(world());
       await arm(app);
@@ -836,8 +840,10 @@ describe('B490: ［適用］の計算が進んでいる間も取りやめられ�
     const before = app.store.getState().domain;
     await applySliced(app, slices - 1);
     await app.click('conflict-cancel');
-    // 前の計算の続きは残したまま、確定し直して適用する。
+    // 前の計算の続きは残したまま、確定し直して適用する。区切るのは［適用］の計算だけ。
+    harness.sliced = false;
     await c.again(app);
+    harness.sliced = true;
     await pressApply(app);
     await drain(app);
     expect(app.has('conflict-dialog')).toBe(false);
@@ -924,5 +930,99 @@ describe('B490: 描きかけを持たない操作の計算が進んでいる間�
     await drain(app);
     expect(app.store.getState().domain).toBe(loaded);
     expect(app.text('app-can-undo')).toBe('0');
+  });
+});
+
+describe('B490: 面の移動・頂点の移動・頂点の削除の、重なりの解決の画面が出る前の計算', () => {
+  const FIRST = EDITS.filter(([name]) => name !== '存続期間の編集');
+
+  /** far を 1 手動かしてから操作を行い、最初の計算の途中で返す。 */
+  async function calculating(c: EditCase): Promise<{ readonly app: AppBench; readonly before: DomainProject }> {
+    const app = await mount(c.world());
+    act(() => app.store.getState().setActiveFeature(fid('far')));
+    await app.flush();
+    await app.click('tool-edit.move');
+    await app.drag([65, 45], [80, 50]);
+    await c.arm(app);
+    const before = app.store.getState().domain;
+    harness.sliced = true;
+    await c.run(app);
+    expect(app.has('edit-process')).toBe(true);
+    expect(app.has('conflict-dialog')).toBe(false);
+    return { app, before };
+  }
+
+  it.each(FIRST)('%s: 計算中の取り消し・削除・道具は効かず、ファイルを落とすと先に聞き、計算が終われば解決の画面が出る', async (_n, c) => {
+    const { app, before } = await calculating(c);
+    const { projectLoadNonce } = app.store.getState();
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.text('statusbar-result')).toContain(PROCESS_PROGRESS_STRINGS.busyEdit);
+    await app.key('Delete', { code: 'Delete' });
+    await app.key('v', { code: 'KeyV' });
+    // ファイルを落とすと、失うものを先に聞く。やめれば計算は続く。
+    await app.drop(c.world());
+    expect(app.text('unsaved-body')).toContain('計算が終わっていない変更');
+    await app.click('unsaved-cancel');
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().projectLoadNonce).toBe(projectLoadNonce);
+    expect(app.store.getState().activeTool).toBe(c.tool);
+    expect(app.has('edit-process')).toBe(true);
+    await drain(app);
+    expect(app.has('edit-process')).toBe(false);
+    expect(app.has('conflict-dialog')).toBe(true);
+  });
+
+  it.each(FIRST)('%s: Esc で取りやめると操作の前へ戻り、残りの計算が回っても何も出ない。やり直すと 1 手で記録される', async (_n, c) => {
+    const { app, before } = await calculating(c);
+    await app.key('Escape');
+    const untouched = (): void => {
+      expect(app.has('edit-process')).toBe(false);
+      expect(app.has('conflict-dialog')).toBe(false);
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.store.getState().activeTool).toBe(c.tool);
+      expect(c.draft(app)).toEqual(c.drawn);
+      expect(app.text('app-can-undo')).toBe('1');
+    };
+    untouched();
+    expect(app.text('statusbar-result')).toContain(PROCESS_PROGRESS_STRINGS.cancelledEdit);
+    await drain(app);
+    untouched();
+    harness.sliced = false;
+    await c.again(app);
+    await applyConflict(app);
+    expect(app.store.getState().domain).not.toBe(before);
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.store.getState().domain).toBe(before);
+  });
+
+  it.each(FIRST)('%s: 終了を頼むと、計算の終わっていない変更があると聞く。やめれば計算は続く', async (_n, c) => {
+    const { app } = await calculating(c);
+    let closed: boolean | undefined;
+    act(() => { void harness.close!().then((v) => { closed = v; }); });
+    await app.flush();
+    expect(app.text('unsaved-body')).toContain('計算が終わっていない変更');
+    await app.click('unsaved-cancel');
+    expect(closed).toBe(false);
+    await drain(app);
+    expect(app.has('conflict-dialog')).toBe(true);
+  });
+
+  it.each(FIRST)('%s: 年が動く・書類が入れ替わると、古い結果で画面を開かず、やり直すよう言う', async (_n, c) => {
+    for (const change of ['年', '書類'] as const) {
+      const { app } = await calculating(c);
+      act(() => {
+        if (change === '年') app.store.setState({ currentTime: timePointYear(1160) });
+        else app.store.getState().reflectLoadedProject(c.world(), {});
+      });
+      await app.flush();
+      expect(app.has('edit-process')).toBe(false);
+      expect(app.text('statusbar-result')).toContain(PROCESS_PROGRESS_STRINGS.staleEdit);
+      const after = app.store.getState().domain;
+      await drain(app);
+      expect(app.has('conflict-dialog')).toBe(false);
+      expect(app.store.getState().domain).toBe(after);
+      cleanup();
+      harness.sliced = false;
+    }
   });
 });

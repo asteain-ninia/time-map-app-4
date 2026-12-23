@@ -20,10 +20,11 @@
 //   - 教訓 5.11: after a commit the host re-resolves selection from the new
 //     feature id the proposal carries.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ProcessProgress } from '../../domain/consistency';
 import type { ProgressRequest } from '../shell/process-progress';
 import { PROCESS_PROGRESS_STRINGS } from '../shell/strings';
+import { useProcessRun } from '../shell/useProcessRun';
 
 import {
   ADD_TOOL_KIND,
@@ -338,26 +339,17 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   const [phase, setPhase] = useState<AddPhase>(ADD_PHASE.Idle);
   const [draft, setDraft] = useState<ShapeDraft | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [progress, setProgress] = useState<ProcessProgress | null>(null);
+  // 保存の計算。描き直し・持ち替え・画面の終わりで取りやめる。
+  const { busy: saving, progress, run: saveRun } = useProcessRun<S>();
   const [carriedFields, setCarriedFields] = useState<AddCarriedFields | null>(null);
   // 止まった・断られた保存に渡されていた入力（{@link resumeDrawing} が持ち越す元）。
   const pausedFieldsRef = useRef<AddCarriedFields | null>(null);
   // いまの上位領域の選択は、利用者が名前の欄で選んだものか（{@link chooseParent}）。
   const parentChosenByUserRef = useRef(false);
-  // Each save owns one token, including when the component is reset or unmounted.
-  const saveToken = useRef<object | null>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const timeRef = useRef(currentTime);
   timeRef.current = currentTime;
-  useEffect(() => () => { saveToken.current = null; }, []);
-  const invalidateSave = useCallback(() => {
-    if (saveToken.current === null) return;
-    saveToken.current = null;
-    setSaving(false);
-    setProgress(null);
-  }, []);
   /**
    * いま出ている文が **カーソルを動かしても消してはいけない**ものか（増分 3）。
    *
@@ -383,7 +375,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   // The SINGLE reset契約 every exit path funnels through (教訓 5.2). Discards the
   // session, the confirmed draft and any message together.
   const discard = useCallback(() => {
-    invalidateSave();
+    saveRun.cancel();
     sessionRef.current = null;
     draftRef.current = null;
     phaseRef.current = ADD_PHASE.Idle;
@@ -395,11 +387,11 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     setMessage(null);
     setMessageSticky(false);
     setPhase(ADD_PHASE.Idle);
-  }, [invalidateSave]);
+  }, [saveRun]);
 
   const start = useCallback(
     (tool: AddToolKind) => {
-      invalidateSave();
+      saveRun.cancel();
       // Start replaces the slot — any残存 from a prior session is dropped
       // (教訓 5.2 (a)). Carry the current grid-snap preference forward.
       const prevGridSnap = session?.gridSnap ?? false;
@@ -421,7 +413,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       setSession(fresh);
       setPhase(ADD_PHASE.Drawing);
     },
-    [session, invalidateSave],
+    [session, saveRun],
   );
 
   const placeAt = useCallback(
@@ -641,7 +633,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     (properties: NewFeatureProperties) => {
       const current = session;
       const confirmedDraft = draft;
-      if (current === null || confirmedDraft === null || saveToken.current !== null) return;
+      if (current === null || confirmedDraft === null || saveRun.current !== null) return;
       if (startProcessWithProgress !== undefined && (sessionRef.current !== current ||
         draftRef.current !== confirmedDraft || phaseRef.current !== ADD_PHASE.PropertyForm)) return;
       // **保存の直前に包含を確かめ直すことはしない**（GPT #3 への答え）。集約地物の実領域は
@@ -698,36 +690,20 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         accept(startProcess(proposal));
         return;
       }
-      const token = {};
       const hostCurrent = captureSaveGuard?.() ?? (() => true);
-      saveToken.current = token;
-      setSaving(true);
-      const isCurrent = (): boolean =>
-        saveToken.current === token && sessionRef.current === current &&
-        draftRef.current === confirmedDraft && phaseRef.current === ADD_PHASE.PropertyForm &&
-        timeRef.current === currentTime && hostCurrent();
-      const finish = (result: ProcessResult<S> | undefined): void => {
-        if (saveToken.current !== token) return;
-        const currentInput = isCurrent();
-        saveToken.current = null;
-        setSaving(false);
-        setProgress(null);
-        if (currentInput && result !== undefined) accept(result);
-        else if (draftRef.current === confirmedDraft) {
-          setMessage(PROCESS_PROGRESS_STRINGS.staleSave);
-          setMessageSticky(true);
-        }
-      };
-      try {
-        startProcessWithProgress(proposal, {
-          isCurrent,
-          onProgress: (stage) => { if (isCurrent()) setProgress(stage); },
-          onFinished: finish,
-        });
-      } catch (error) {
-        finish(undefined);
-        throw error;
-      }
+      saveRun.start((request) => startProcessWithProgress(proposal, request), {
+        isCurrent: () =>
+          sessionRef.current === current &&
+          draftRef.current === confirmedDraft && phaseRef.current === ADD_PHASE.PropertyForm &&
+          timeRef.current === currentTime && hostCurrent(),
+        onFinished: (result) => {
+          if (result !== undefined) accept(result);
+          else if (draftRef.current === confirmedDraft) {
+            setMessage(PROCESS_PROGRESS_STRINGS.staleSave);
+            setMessageSticky(true);
+          }
+        },
+      });
     },
     [
       session,
@@ -739,6 +715,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       startProcess,
       startProcessWithProgress,
       captureSaveGuard,
+      saveRun,
       onCommitted,
       onConflicts,
       discard,

@@ -95,6 +95,8 @@ interface ReplacementSnapshot {
   readonly settingsDraft?: object | null;
   /** 重なりの画面で止まっている、描いた形の無い変更（B456）。 */
   readonly pausedChange?: object | null;
+  /** 確定の計算が終わっていない移動・頂点の削除（B490）。 */
+  readonly calculatingEdit?: object | null;
   readonly nonce: number;
   readonly matchesCurrentContents: () => boolean;
 }
@@ -335,7 +337,8 @@ async function authorizeReplacement(
   // 「保存とバックアップ」の値は残り、プロジェクト設定の値は捨てたと知らせる（B215）。
   const settings = purpose === GUARD_PURPOSE.Quit && before?.settingsDraft != null;
   const pausedChange = before?.pausedChange != null;
-  const drafts = { drawing, property, ledger, settings, pausedChange };
+  const calculatingEdit = before?.calculatingEdit != null;
+  const drafts = { drawing, property, ledger, settings, pausedChange, calculatingEdit };
   const hasDraft = hasAnyDraft(drafts);
   let staleNotified = false;
   const isCurrent = (): boolean => {
@@ -345,6 +348,7 @@ async function authorizeReplacement(
       current?.drawing === before?.drawing &&
       current?.drawingFields === before?.drawingFields &&
       current?.pausedChange === before?.pausedChange &&
+      current?.calculatingEdit === before?.calculatingEdit &&
       current?.propertyDraft === before?.propertyDraft &&
       // 一覧の打ちかけは、OS の窓で焦点を失うと消える（FeatureLedger の
       // onBlurAwayEdit）。確認で答えた打ちかけが消えただけなら「変わった」と
@@ -410,7 +414,7 @@ export async function openBackupCommand(
     // 一覧の打ちかけも先に聞く。世代の一覧の板が焦点を取ると、入力欄の
     // 焦点外れで打ちかけが消えるため（所有者の決まり 2026-12-20）。
     const snapshot = ports.readReplacement?.();
-    const early = snapshot?.drawing != null || snapshot?.pausedChange != null || snapshot?.ledgerDraft != null;
+    const early = snapshot?.drawing != null || snapshot?.pausedChange != null || snapshot?.calculatingEdit != null || snapshot?.ledgerDraft != null;
     const beforeList = early ? await authorizeReplacement(ports) : undefined;
     if (beforeList === null) return;
     let listing: BackupListing;

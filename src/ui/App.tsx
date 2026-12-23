@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import { EditProcessHost, type StartEditProcess } from './EditProcessHost';
 import { readAddDrawingSelectionBaseline, readProjectDrawing, usePausedChange, useProjectDrawing } from './shell/project-drawing';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
 import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingReplacedWhileWaiting, selectionDisplacesDrawing, type HeldDrawingTarget } from './shell/draft-selection';
@@ -1113,6 +1114,12 @@ export function App(): JSX.Element {
   // 板を開く口。束ね（`createLiveShapeEditBinding`）は地図のマウント側が持つので、止まった結果と
   // その提案に結んだ適用の口をここへ渡してもらう。上と同じく ref に置く。
   const openEditConflictRef = useRef<OpenEditConflict | null>(null);
+  // 面と頂点の移動・頂点の削除の、最初の確定の計算を始める口（`EditProcessHost` が入れる）。
+  const startEditProcessRef = useRef<StartEditProcess | null>(null);
+  const startEditProcess = useCallback<StartEditProcess>((binding, proposal, onFinished) => {
+    if (startEditProcessRef.current === null) onFinished(undefined);
+    else startEditProcessRef.current(binding, proposal, onFinished);
+  }, []);
 
   // 共有頂点の移動を「その年より後ろの記録へも反映した」ことを報せる口
   // （増分 3 の手直し 2 回目 / A1）。引き継ぎ自体は 1 回目で入れたが、**画面へ出す配線が
@@ -1237,6 +1244,7 @@ export function App(): JSX.Element {
       announceCarryForwardRef,
       announceEditRejectionRef,
       openEditConflictRef,
+      startEditProcess,
       contextMenuOpenerRef,
       focusOwnerRef,
       toolDraftRef,
@@ -1978,7 +1986,7 @@ export function App(): JSX.Element {
       runEditDelete<DomainRoot>(selection, {
         getRoot: () => store.getState().domain,
         getTime: () => store.getState().currentTime,
-        startProcess: (proposal) => vertexDeleteBinding.startProcess(proposal),
+        startProcess: (proposal, onFinished) => startEditProcess(vertexDeleteBinding, proposal, onFinished),
         // fr100: the vertex-delete proposal anchors at getTime() = currentTime, read
         // in the SAME synchronous run — the commit time IS the current time here.
         recordCommit: (result, preference) =>
@@ -2040,7 +2048,7 @@ export function App(): JSX.Element {
         onRejected: (rejected) => announceEditRejectionRef.current?.(rejected),
       });
     },
-    [store, recordCommit, vertexDeleteBinding, featureNameOf, commitFeatureDelete, propertyDraftStatus, calendar, statusMessageStore],
+    [store, recordCommit, startEditProcess, vertexDeleteBinding, featureNameOf, commitFeatureDelete, propertyDraftStatus, calendar, statusMessageStore],
   );
 
   /**
@@ -3560,6 +3568,7 @@ export function App(): JSX.Element {
             />
             {/* B385・B423: 道具が破棄・対象解除を知らせた後に控えを消す。 */}
             <ToolResultCleanup store={store} endHereRef={endHereResultRef} deleteRef={deleteResultRef} />
+            <EditProcessHost store={store} statusMessageStore={statusMessageStore} startRef={startEditProcessRef} />
             {/* U35 — conflict-resolution modal (FR-62 / FR-63). Mounted only while a
                 confirmation is paused; it sits ABOVE the tool input layers and takes
                 input first (教訓 5.14). Its applyResolutions is proposal-bound to the

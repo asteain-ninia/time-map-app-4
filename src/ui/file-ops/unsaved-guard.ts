@@ -114,15 +114,17 @@ export interface ReplacementPrompt {
   readonly settings?: boolean;
   /** 重なりの画面で止まっている、描いた形の無い変更（B456）。 */
   readonly pausedChange?: boolean;
+  /** 確定の計算が終わっていない移動・頂点の削除（B490）。 */
+  readonly calculatingEdit?: boolean;
   readonly purpose: GuardPurpose;
 }
 
 /** 確認で数える、確定していない入力の種類。 */
-type DraftKinds = Pick<ReplacementPrompt, 'drawing' | 'property' | 'ledger' | 'settings' | 'pausedChange'>;
+type DraftKinds = Pick<ReplacementPrompt, 'drawing' | 'property' | 'ledger' | 'settings' | 'pausedChange' | 'calculatingEdit'>;
 
 /** 確定していない入力が 1 つでもあるか（判定・画面・照合が同じ 1 本を見る）。 */
 export function hasAnyDraft(drafts: DraftKinds): boolean {
-  return drafts.drawing || drafts.property || drafts.ledger || drafts.settings === true || drafts.pausedChange === true;
+  return drafts.drawing || drafts.property || drafts.ledger || drafts.settings === true || drafts.pausedChange === true || drafts.calculatingEdit === true;
 }
 
 interface ReplacementGuard extends DraftKinds {
@@ -172,7 +174,7 @@ export async function runUnsavedGuard(ports: UnsavedGuardPorts, replacement?: Re
     const dirty = ports.isDirty();
     if (!dirty && !hasDraft) return true;
     const choice = hasDraft || replacement?.purpose === GUARD_PURPOSE.Quit
-      ? await ports.promptUnsaved({ dirty, drawing: replacement.drawing, property: replacement.property, ledger: replacement.ledger, settings: replacement.settings === true, pausedChange: replacement.pausedChange === true, purpose: replacement.purpose })
+      ? await ports.promptUnsaved({ dirty, drawing: replacement.drawing, property: replacement.property, ledger: replacement.ledger, settings: replacement.settings === true, pausedChange: replacement.pausedChange === true, calculatingEdit: replacement.calculatingEdit === true, purpose: replacement.purpose })
       : await ports.promptUnsaved();
     const action = decideUnsavedGuard(true, choice);
     if (action === GUARD_ACTION.Abort) return false;

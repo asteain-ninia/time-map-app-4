@@ -332,7 +332,11 @@ export interface EditDeletePorts<S> {
   readonly getRoot: () => DomainProject;
   readonly getTime: () => TimePoint;
   /** Run the confirm through the SAME U13 pipeline add/knife/move/ring-edit use. */
-  readonly startProcess: (proposal: EditProposal<FeatureSnapshot>) => ProcessResult<S>;
+  readonly startProcess: (
+    proposal: EditProposal<FeatureSnapshot>,
+    /** 結果を 1 度だけ受ける。計算を取りやめた・前提が変わったときは `undefined`（何も記録しない）。 */
+    onFinished: (result: ProcessResult<S> | undefined) => void,
+  ) => void;
   /** Record a Committed result as ONE undo unit with the re-resolution preference. */
   readonly recordCommit: (result: ProcessResult<S>, preference?: NextTargetPreference) => void;
   /**
@@ -392,47 +396,48 @@ export function runEditDelete<S>(
     }
 
     const proposal = createEditProposal(plan.featureId, ports.getTime(), plan.snapshot);
-    const result = ports.startProcess(proposal);
+    ports.startProcess(proposal, (result) => {
+      if (result === undefined) return; // 取りやめた・前提が変わった。選んでいる頂点は残す。
+      if (result.status === PROCESS_STATUS.ConflictsPending) {
+        // A surviving delete promotes the feature AND must clear the (all-deleted) vertex
+        // selection once the modal commits — the SAME reconciliation the DIRECT survive
+        // commit does (recordCommit + clearVertexSelection), because reresolve cannot prune
+        // the deleted vertex ids (deletion is reported only at feature-history level). A
+        // below-threshold delete has no surviving feature, so no preference and no clear
+        // (the deleted feature id drops from selection via reresolve Step-1).
+        ports.openConflict(
+          result,
+          proposal,
+          plan.kind === 'survive' ? { featureId: plan.featureId } : undefined,
+          plan.kind === 'survive' ? plan.featureId : undefined,
+        );
+        return;
+      }
+      if (result.status === PROCESS_STATUS.Rejected) {
+        // Rejected: keep selection, no commit — and SAY WHY (増分 8E の手直し).
+        ports.onRejected?.(
+          tagRejectionOperation(result, EDIT_OPERATION.DeleteVertex, selection.vertexIds.size),
+        );
+        return;
+      }
+      if (result.status !== PROCESS_STATUS.Committed) return;
 
-    if (result.status === PROCESS_STATUS.ConflictsPending) {
-      // A surviving delete promotes the feature AND must clear the (all-deleted) vertex
-      // selection once the modal commits — the SAME reconciliation the DIRECT survive
-      // commit does (recordCommit + clearVertexSelection), because reresolve cannot prune
-      // the deleted vertex ids (deletion is reported only at feature-history level). A
-      // below-threshold delete has no surviving feature, so no preference and no clear
-      // (the deleted feature id drops from selection via reresolve Step-1).
-      ports.openConflict(
-        result,
-        proposal,
-        plan.kind === 'survive' ? { featureId: plan.featureId } : undefined,
-        plan.kind === 'survive' ? plan.featureId : undefined,
-      );
-      return;
-    }
-    if (result.status === PROCESS_STATUS.Rejected) {
-      // Rejected: keep selection, no commit — and SAY WHY (増分 8E の手直し).
-      ports.onRejected?.(
-        tagRejectionOperation(result, EDIT_OPERATION.DeleteVertex, selection.vertexIds.size),
-      );
-      return;
-    }
-    if (result.status !== PROCESS_STATUS.Committed) return;
+      if (plan.kind === 'delete-feature') {
+        // TIME-SLICE deletion: no preference (mirrors ring-edit onRingEditCommitted) —
+        // the deleted feature id drops from selection via reresolve Step-1.
+        ports.recordCommit(result);
+        return;
+      }
 
-    if (plan.kind === 'delete-feature') {
-      // TIME-SLICE deletion: no preference (mirrors ring-edit onRingEditCommitted) —
-      // the deleted feature id drops from selection via reresolve Step-1.
-      ports.recordCommit(result);
-      return;
-    }
-
-    // survive: keep the feature ACTIVE (preference.featureId) but the deleted vertex
-    // ids must drop from the vertex selection. reresolve reports deletion only at
-    // feature-history level (makeCommand), NOT per vertex, so it can neither prune the
-    // deleted ids (Step-1) nor is any originally-selected vertex a survivor to promote
-    // (Step-2) — we deleted them all. So we clear the vertex selection explicitly,
-    // keeping the feature active (withVertexSet drops the owner on an empty set).
-    ports.recordCommit(result, { featureId: plan.featureId });
-    ports.clearVertexSelection(plan.featureId);
+      // survive: keep the feature ACTIVE (preference.featureId) but the deleted vertex
+      // ids must drop from the vertex selection. reresolve reports deletion only at
+      // feature-history level (makeCommand), NOT per vertex, so it can neither prune the
+      // deleted ids (Step-1) nor is any originally-selected vertex a survivor to promote
+      // (Step-2) — we deleted them all. So we clear the vertex selection explicitly,
+      // keeping the feature active (withVertexSet drops the owner on an empty set).
+      ports.recordCommit(result, { featureId: plan.featureId });
+      ports.clearVertexSelection(plan.featureId);
+    });
     return;
   }
 

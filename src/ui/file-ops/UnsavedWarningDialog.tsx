@@ -108,7 +108,7 @@ export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Elem
             >
               {canSave
                 ? quit ? UNSAVED_STRINGS.discardQuit : UNSAVED_STRINGS.discard
-                : replacement?.property || replacement?.ledger || replacement?.settings || replacement?.pausedChange
+                : replacement?.property || replacement?.ledger || replacement?.settings || replacement?.pausedChange || replacement?.calculatingEdit
                   ? quit ? UNSAVED_STRINGS.discardDraftsQuit : UNSAVED_STRINGS.discardDrafts
                   : quit ? UNSAVED_STRINGS.drawingDiscardQuit : UNSAVED_STRINGS.drawingDiscard}
             </button>

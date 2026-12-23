@@ -346,14 +346,19 @@ export type ReleaseProcess<S> =
       readonly runProcess: (proposal: EditProposal<FeatureSnapshot>) => ProcessResult<S>;
     };
 
-export type ReleaseInput<S> = ReleaseProcess<S> & {
+export type ReleaseInput<S> = ReleaseProcess<S> &
+  ReleasePreparation & {
+    /** The current domain state to validate against. */
+    readonly current: S;
+  };
+
+/** 離したものから提案を組むのに要る物（確定の手続きはまだ走らせない）。 */
+export interface ReleasePreparation {
   readonly session: DragSession;
   /** The anchor time the edit confirms at (FR-59). */
   readonly anchorTime: TimePoint;
   /** The complete after-state snapshot for the touched feature (assembled by caller). */
   readonly snapshot: FeatureSnapshot;
-  /** The current domain state to validate against. */
-  readonly current: S;
   /**
    * Override the no-op decision (e.g. attribute-only edits where the gesture had
    * no move but the attribute changed). Default uses the drag {@link isNoOp}.
@@ -366,7 +371,41 @@ export type ReleaseInput<S> = ReleaseProcess<S> & {
    * `domain/geo/long-edge.ts` の同じ述語を通す。
    */
   readonly movingRings?: readonly MovingRing[];
-};
+}
+
+/** {@link prepareRelease} の結果。手続きへ流す提案か、手続きの前に決まった結末か。 */
+export type PreparedRelease =
+  | { readonly proposal: EditProposal<FeatureSnapshot>; readonly settled?: undefined }
+  | {
+      readonly proposal?: undefined;
+      readonly settled:
+        | { readonly kind: typeof RELEASE_OUTCOME.NoOp }
+        | { readonly kind: typeof RELEASE_OUTCOME.Refused; readonly reason: EditRefusalKind };
+    };
+
+/** 離したものが変化か・確定の関門を通るかを見て、提案を組む。確定の手続きは呼び手が走らせる。純粋。 */
+export function prepareRelease(input: ReleasePreparation): PreparedRelease {
+  const changed = input.forceChanged === true || !isNoOp(input.session);
+  // No-op guard: a zero-move drag with no forced change does nothing (教訓5.24).
+  if (!changed && input.snapshot.sharePair === undefined) {
+    return { settled: { kind: RELEASE_OUTCOME.NoOp } };
+  }
+
+  // 確定の関門（A5 / A6）。**記録する前**に見る（教訓 5.22 確定までの非破壊）。
+  const refusal = refusalFor(input.session, input.snapshot, input.movingRings);
+  if (refusal !== null) {
+    return { settled: { kind: RELEASE_OUTCOME.Refused, reason: refusal } };
+  }
+
+  const featureId = input.snapshot.deletedFeatureId ?? input.snapshot.feature?.id;
+  if (featureId === undefined) {
+    // A snapshot with neither a surviving feature nor a deletion id is malformed;
+    // refuse to assemble a proposal rather than confirm an empty edit (教訓5.18).
+    return { settled: { kind: RELEASE_OUTCOME.NoOp } };
+  }
+
+  return { proposal: createEditProposal(featureId, input.anchorTime, input.snapshot) };
+}
 
 /**
  * Confirm a release: run the no-op guard, then (if changed) assemble the proposal
@@ -375,31 +414,20 @@ export type ReleaseInput<S> = ReleaseProcess<S> & {
  * nothing is mutated here.
  */
 export function confirmRelease<S>(input: ReleaseInput<S>): ReleaseOutcome<S> {
-  const changed = input.forceChanged === true || !isNoOp(input.session);
-  // No-op guard: a zero-move drag with no forced change does nothing (教訓5.24).
-  if (!changed && input.snapshot.sharePair === undefined) {
-    return { kind: RELEASE_OUTCOME.NoOp };
-  }
+  const { proposal, settled } = prepareRelease(input);
+  if (settled !== undefined) return settled;
+  return { kind: RELEASE_OUTCOME.Processed, result: runReleaseProcess(input, input.current, proposal), proposal };
+}
 
-  // 確定の関門（A5 / A6）。**記録する前**に見る（教訓 5.22 確定までの非破壊）。
-  const refusal = refusalFor(input.session, input.snapshot, input.movingRings);
-  if (refusal !== null) {
-    return { kind: RELEASE_OUTCOME.Refused, reason: refusal };
-  }
-
-  const featureId = input.snapshot.deletedFeatureId ?? input.snapshot.feature?.id;
-  if (featureId === undefined) {
-    // A snapshot with neither a surviving feature nor a deletion id is malformed;
-    // refuse to assemble a proposal rather than confirm an empty edit (教訓5.18).
-    return { kind: RELEASE_OUTCOME.NoOp };
-  }
-
-  const proposal = createEditProposal(featureId, input.anchorTime, input.snapshot);
-  const result =
-    input.runProcess !== undefined
-      ? input.runProcess(proposal)
-      : startProcess(input.current, proposal, input.ports);
-  return { kind: RELEASE_OUTCOME.Processed, result, proposal };
+/** 組んだ提案を、渡された呼び方で一気に手続きへ流す。 */
+export function runReleaseProcess<S>(
+  process: ReleaseProcess<S>,
+  current: S,
+  proposal: EditProposal<FeatureSnapshot>,
+): ProcessResult<S> {
+  return process.runProcess !== undefined
+    ? process.runProcess(proposal)
+    : startProcess(current, proposal, process.ports);
 }
 
 // --- small helper: build a snapshot value (factory, never bare literal) -------
