@@ -2597,6 +2597,13 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '同上（帯の両端を一度に）。',
     run: (s) => s.getState().setProjectTimelineRangeYears(0, 9000),
   },
+  timeRangeMovesCurrentTime: {
+    group: 'invariant',
+    why: '範囲を変えたら年が補正されるかを答えるだけ（B492）。何も書かない。',
+    run: (s) => {
+      s.getState().timeRangeMovesCurrentTime(0, 9000);
+    },
+  },
   updateAppSetting: {
     group: 'invariant',
     why: '同上。',
@@ -2640,6 +2647,24 @@ const START_STATES: readonly {
   { label: '追加・面', initial: { mode: EDIT_MODE.Add, activeTool: TOOL_ID.AddArea } },
   { label: '追加・点', initial: { mode: EDIT_MODE.Add, activeTool: TOOL_ID.AddPoint } },
 ];
+
+describe('B492: 範囲を変えたら、いまの年が補正されるかを書く前に答える', () => {
+  it('補正と同じ計算で答え、何も書かない。範囲として成り立たない値は偽', () => {
+    const store = makeStore(undefined, { currentTime: timePointYear(1500) });
+    const before = store.getState();
+    expect(before.timeRangeMovesCurrentTime(0, 1100)).toBe(true);
+    expect(before.timeRangeMovesCurrentTime(1600, 3000)).toBe(true);
+    expect(before.timeRangeMovesCurrentTime(0, 1500)).toBe(false);
+    expect(before.timeRangeMovesCurrentTime(0, 2000)).toBe(false);
+    expect(before.timeRangeMovesCurrentTime(2000, 1000)).toBe(false);
+    expect(before.timeRangeMovesCurrentTime(Number.NaN, 1000)).toBe(false);
+    expect(store.getState().currentTime).toBe(before.currentTime);
+    expect(store.getState().projectSettings).toBe(before.projectSettings);
+    // 実際に確定したときの補正と答えが合う。
+    store.getState().setProjectTimelineRangeYears(0, 1100);
+    expect(store.getState().currentTime.year).toBe(1100);
+  });
+});
 
 describe('A5: 表の網羅（新しい操作を足したら必ずここへ来る）', () => {
   it('ストアの操作は 1 つ残らず表に載っている（載っていなければ落ちる）', () => {

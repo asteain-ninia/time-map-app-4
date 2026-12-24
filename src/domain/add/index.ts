@@ -10,6 +10,7 @@ export {
   ADD_TOOL_KIND,
   type AddToolKind,
   minVerticesFor,
+  chosenParentOf,
   parentSelectableFor,
   autoColorDefaultAppliesFor,
   PARENT_SELECTION_KIND,

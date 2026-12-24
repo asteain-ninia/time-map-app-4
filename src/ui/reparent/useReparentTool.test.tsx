@@ -86,7 +86,7 @@ function commitProbe(result: ProcessResult<unknown>): CommitProbe {
   return { startProcess, lastProposal: () => last, callCount: () => calls };
 }
 
-const COMMITTED: ProcessResult<unknown> = {
+const COMMITTED: Extract<ProcessResult<unknown>,{status: typeof PROCESS_STATUS.Committed}> = {
   status: PROCESS_STATUS.Committed,
   state: {},
   command: { label: 'noop', execute: (s: unknown) => ({ state: s, result: undefined }) } as never,
@@ -277,5 +277,133 @@ describe('useReparentTool — bughunt 欠落配線', () => {
         clock.mockRestore();
       }
     });
+  });
+});
+
+describe('B466: 確認の試しと確定の一致',()=>{
+  it('試しでは履歴を確定せず、根と時刻が同じなら試した命令そのものを一度だけ渡す',()=>{
+    const probe=commitProbe(COMMITTED);
+    const root={};
+    const onCommitted=vi.fn();
+    const child=squareLeaf('child',0,0,'A');
+    const features=[child.feature,agg('A'),squareLeaf('sib',2,0,'A').feature];
+    const {result}=renderHook(()=>useReparentTool<unknown>({
+      resolveFeatures:()=>features,resolveReservedIds:()=>new Set(),anchorTime:()=>ANCHOR,
+      startProcess:probe.startProcess,readPreviewRoot:()=>root,onCommitted,
+    }));
+    act(()=>{result.current.start();result.current.pick(fid('child'));});
+    expect(result.current.previewTrialWith(parentNone)?.result.state).toBe(COMMITTED.state);
+    expect(probe.callCount()).toBe(1);
+    expect(onCommitted).not.toHaveBeenCalled();
+    const proposal=probe.lastProposal();
+    act(()=>{expect(result.current.confirmWith(parentNone)).toBe(true);});
+    expect(probe.callCount()).toBe(1);
+    expect(onCommitted).toHaveBeenCalledTimes(1);
+    expect(onCommitted.mock.calls[0]?.[1]).toBe(proposal?.snapshot);
+  });
+  it('根が差し替わったときは前の確認で確定せず、もう一度試す',()=>{
+    const probe=commitProbe(COMMITTED);
+    let root={};
+    const onCommitted=vi.fn();
+    const child=squareLeaf('child',0,0,'A');
+    const features=[child.feature,agg('A'),squareLeaf('sib',2,0,'A').feature];
+    const {result}=renderHook(()=>useReparentTool<unknown>({
+      resolveFeatures:()=>features,resolveReservedIds:()=>new Set(),anchorTime:()=>ANCHOR,
+      startProcess:probe.startProcess,readPreviewRoot:()=>root,onCommitted,
+    }));
+    act(()=>{result.current.start();result.current.pick(fid('child'));});
+    expect(result.current.previewTrialWith(parentNone)?.result.state).toBe(COMMITTED.state);
+    root={};
+    act(()=>{expect(result.current.confirmWith(parentNone)).toBe(false);});
+    act(()=>{expect(result.current.confirmWith(parentNone)).toBe(false);});
+    expect(onCommitted).not.toHaveBeenCalled();
+    expect(probe.callCount()).toBe(1);
+    expect(result.current.previewTrialWith(parentNone)?.result.state).toBe(COMMITTED.state);
+    act(()=>{expect(result.current.confirmWith(parentNone)).toBe(true);});
+    expect(probe.callCount()).toBe(2);
+    expect(onCommitted).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Q25: 構造試行の境界と確定',()=>{
+  function harness(startProcess:StartAffiliationProcess<unknown>, readTime=()=>ANCHOR){
+    const root={};
+    const onCommitted=vi.fn();
+    const features=[squareLeaf('child',0,0,'A').feature,agg('A'),squareLeaf('sib',2,0,'A').feature];
+    const {result}=renderHook(()=>useReparentTool<unknown>({
+      resolveFeatures:()=>features,resolveReservedIds:()=>new Set(),anchorTime:readTime,
+      startProcess,readPreviewRoot:()=>root,onCommitted,
+    }));
+    act(()=>{result.current.start();result.current.pick(fid('child'));});
+    return {result,onCommitted};
+  }
+  it('時刻が変わったら同じ決定でも古い試行を使わない',()=>{
+    let time=ANCHOR;
+    const probe=commitProbe(COMMITTED),h=harness(probe.startProcess,()=>time);
+    expect(h.result.current.previewTrialWith(parentNone)?.result.state).toBe(COMMITTED.state);
+    time=timePointYear(60);
+    act(()=>{expect(h.result.current.confirmWith(parentNone)).toBe(false);});
+    expect(h.onCommitted).not.toHaveBeenCalled();
+    expect(probe.callCount()).toBe(1);
+    expect(h.result.current.previewTrialWith(parentNone)?.result.state).toBe(COMMITTED.state);
+    act(()=>{expect(h.result.current.confirmWith(parentNone)).toBe(true);});
+    expect(h.onCommitted).toHaveBeenCalledTimes(1);
+  });
+  it('行き先の構造が違えば確定を断り、新しい試行を要求する',()=>{
+    const probe=commitProbe(COMMITTED),h=harness(probe.startProcess);
+    expect(h.result.current.previewTrialWith(parentNone)?.result.state).toBe(COMMITTED.state);
+    const next=parentCreate({name:'新'},parentNone);
+    act(()=>{expect(h.result.current.confirmWith(next)).toBe(false);});
+    expect(probe.callCount()).toBe(1);
+    expect(h.onCommitted).not.toHaveBeenCalled();
+    expect(h.result.current.previewTrialWith(next)?.result.state).toBe(COMMITTED.state);
+    act(()=>{expect(h.result.current.confirmWith(next)).toBe(true);});
+    expect(h.onCommitted).toHaveBeenCalledTimes(1);
+  });
+  it('直轄領名の区分が変わった確定には新しい試しが必要',()=>{
+    const probe=commitProbe(COMMITTED),h=harness(probe.startProcess);
+    expect(h.result.current.previewTrialWith(parentNone,{directDomainPreviewKey:'blank'})).not.toBeNull();
+    act(()=>{expect(h.result.current.confirmWith(parentNone,{directDomainPreviewKey:'novel'})).toBe(false);});
+    expect(probe.callCount()).toBe(1);
+    expect(h.onCommitted).not.toHaveBeenCalled();
+    expect(h.result.current.previewTrialWith(parentNone,{directDomainPreviewKey:'novel'})).not.toBeNull();
+    act(()=>{expect(h.result.current.confirmWith(parentNone,{directDomainPreviewKey:'novel'})).toBe(true);});
+    expect(h.onCommitted).toHaveBeenCalledTimes(1);
+  });
+  it('名前と種別が変わった確定は同じ採番で作り直し、連続押しは一手だけ',()=>{
+    const probe=commitProbe(COMMITTED),h=harness(probe.startProcess);
+    const preview=parentCreate({name:'仮'},parentNone);
+    expect(h.result.current.previewTrialWith(preview)?.result.state).toBe(COMMITTED.state);
+    const ids=probe.lastProposal()!.snapshot.createdIds;
+    const next=parentCreate({name:'現実の名',kindLabel:'連邦'},parentNone);
+    act(()=>{
+      expect(h.result.current.confirmWith(next)).toBe(true);
+      expect(h.result.current.confirmWith(next)).toBe(false);
+    });
+    expect(probe.callCount()).toBe(2);
+    expect(h.onCommitted).toHaveBeenCalledTimes(1);
+    expect(probe.lastProposal()!.snapshot.createdIds).toEqual(ids);
+    expect(probe.lastProposal()!.snapshot.nextFeatures.find(f=>ids.includes(f.id)))
+      .toMatchObject({attributes:{name:'現実の名'},kindLabel:'連邦'});
+  });
+  it('確定し直して断られたら、以前試した命令をもう再利用しない',()=>{
+    const start=vi.fn<StartAffiliationProcess<unknown>>().mockReturnValueOnce(COMMITTED).mockReturnValueOnce(REJECTED).mockReturnValueOnce(COMMITTED);
+    const h=harness(start);
+    const initial=parentCreate({name:'仮'},parentNone);
+    expect(h.result.current.previewTrialWith(initial)?.result.state).toBe(COMMITTED.state);
+    act(()=>{expect(h.result.current.confirmWith(parentCreate({name:'別名'},parentNone))).toBe(false);});
+    expect(h.onCommitted).not.toHaveBeenCalled();
+    act(()=>{expect(h.result.current.confirmWith(initial)).toBe(true);});
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(h.onCommitted).toHaveBeenCalledTimes(1);
+  });
+  it('試行の例外を扱い、以前の命令も残さない',()=>{
+    const start=vi.fn<StartAffiliationProcess<unknown>>().mockReturnValueOnce(COMMITTED).mockImplementationOnce(()=>{throw new Error('trial');}).mockReturnValueOnce(COMMITTED);
+    const h=harness(start);
+    expect(h.result.current.previewTrialWith(parentNone)?.result.state).toBe(COMMITTED.state);
+    expect(h.result.current.previewTrialWith(parentCreate({name:'仮'},parentNone))).toBeNull();
+    act(()=>{expect(h.result.current.confirmWith(parentNone)).toBe(true);});
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(h.onCommitted).toHaveBeenCalledTimes(1);
   });
 });

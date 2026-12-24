@@ -130,9 +130,14 @@ export interface RingEditToolControllerProps<S> {
   readonly onCommitted?:
     | ((result: ProcessResult<S>, snapshot: FeatureSnapshot) => void)
     | undefined;
-  /** Host conflict handler (FR-62): open the conflict-resolution flow. */
+  /** Host conflict handler (FR-62): open the conflict-resolution flow. `resume` は `useRingEditTool` の注記。 */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<FeatureSnapshot>, drawnShape: boolean) => void)
+    | ((
+        result: ProcessResult<S>,
+        proposal: EditProposal<FeatureSnapshot>,
+        drawnShape: boolean,
+        resume: () => void,
+      ) => void)
     | undefined;
   /**
    * Report whether a ring-edit session is in progress (教訓 c1e5534). The host raises
