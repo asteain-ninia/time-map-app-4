@@ -27,7 +27,11 @@
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { alignMultiPolygon } from '../geo/seam';
 import type { GeoMultiPolygon } from '../geometry/types';
-import { resolveFeatureArea, type ShapeResolutionFailure } from '../hierarchy/resolve-shape';
+import {
+  resolveFeatureArea,
+  type AreaUnionMemo,
+  type ShapeResolutionFailure,
+} from '../hierarchy/resolve-shape';
 import { descendantIds, type Forest } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
@@ -208,6 +212,9 @@ interface GeometryCacheEntry {
  * purely from immutable feature/vertex value objects), so every carried-over entry is
  * valid with ZERO per-entry snapshot work. Only when `forest` / `store` actually
  * differ do we fall back to the per-source subtree-snapshot validation.
+ *
+ * 形を作り直すときも、下位領域を合わせる途中の結果のうち変わらない組は `unions` から使い回す
+ * （{@link AreaUnionMemo}）。森に居なくなった地物の分は、描くたびに落とす。
  */
 export interface DisplayShapeCache {
   entries: Map<FeatureId, GeometryCacheEntry>;
@@ -215,6 +222,8 @@ export interface DisplayShapeCache {
   forest: Forest | undefined;
   /** The `store` the current `entries` were resolved against (whole-cache fast path). */
   store: VertexStore | undefined;
+  /** 下位領域を合わせる途中の結果。地物ごとに直近の 1 回分。 */
+  readonly unions: AreaUnionMemo;
 }
 
 /**
@@ -226,7 +235,7 @@ export const GEOMETRY_CACHE_CAPACITY = 4096;
 
 /** Create an empty {@link DisplayShapeCache}. */
 export function createDisplayShapeCache(): DisplayShapeCache {
-  return { entries: new Map(), forest: undefined, store: undefined };
+  return { entries: new Map(), forest: undefined, store: undefined, unions: new Map() };
 }
 
 /** The vertex objects a leaf references through its shape rings (by id). */
@@ -356,7 +365,7 @@ export function resolveDisplayShapes(
           if (prior !== undefined && snapshot !== undefined && geometryEntryStillValid(prior, snapshot)) {
             entry = prior;
           } else {
-            entry = resolveGeometryEntry(forest, store, geometrySourceId, snapshot);
+            entry = resolveGeometryEntry(forest, store, geometrySourceId, snapshot, cache.unions);
           }
         }
         nextEntries.set(geometrySourceId, entry);
@@ -418,6 +427,7 @@ export function resolveDisplayShapes(
       }
     }
     cache.entries = nextEntries;
+    for (const id of cache.unions.keys()) if (!forest.byId.has(id)) cache.unions.delete(id);
     // Record the forest + store these entries were resolved against so the NEXT run can
     // take the whole-cache fast path when it hands back the identical pair (bughunt3).
     cache.forest = forest;
@@ -437,12 +447,13 @@ function resolveGeometryEntry(
   store: VertexStore,
   geometrySourceId: FeatureId,
   snapshot: { featureRefs: Map<FeatureId, Feature>; vertexRefs: Map<VertexId, Vertex> } | undefined,
+  unions: AreaUnionMemo,
 ): GeometryCacheEntry {
   // A snapshot is always available when the source resolves; when it is undefined the
   // source is absent from the forest and resolveFeatureArea returns a MissingChild
   // failure, which we record with empty ref maps so a re-run re-attempts it.
   const refs = snapshot ?? { featureRefs: new Map(), vertexRefs: new Map() };
-  const resolution = resolveFeatureArea(forest, store, geometrySourceId);
+  const resolution = resolveFeatureArea(forest, store, geometrySourceId, unions);
   if (resolution.status === 'failed') {
     return {
       featureRefs: refs.featureRefs,

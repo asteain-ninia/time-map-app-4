@@ -219,6 +219,33 @@ describe('resolveDisplayShapes incremental geometry cache (bughunt3)', () => {
     expect(after.shapes[0]!.shape).not.toEqual(before.shapes[0]!.shape);
   });
 
+  it('下位領域が 1 つ変わったら、変わらない組は足し直さない。居なくなった集約地物の途中結果は残さない', () => {
+    const square = (id: string, lon: number, height: number) =>
+      ([[0, 0], [1, 0], [1, height], [0, 1]] as const).map(([x, y], i) =>
+        createVertex(asVertexId(`${id}${i}`), createCoordinate(lon + x, y)));
+    const ids = ['a', 'b', 'c', 'd'];
+    const forest = buildForest([
+      createAggregateFeature(fid('root'), attrs('root'), COLOR, ids.map(fid)),
+      ...ids.map((id) => squareLeaf(id, [0, 1, 2, 3].map((i) => `${id}${i}`), 'root')),
+    ]);
+    const storeWith = (height: number) =>
+      createVertexStore(ids.flatMap((id, i) => square(id, i * 3, id === 'd' ? height : 1)));
+    const decisions = buildDisplayDecisions({ forest, globalThreshold: 0 });
+    const cache = createDisplayShapeCache();
+
+    resolveDisplayShapes(forest, storeWith(1), decisions, cache);
+    expect(unionSpy.mock.calls.length).toBe(3);
+    unionSpy.mockClear();
+    const after = resolveDisplayShapes(forest, storeWith(2), decisions, cache);
+    expect(unionSpy.mock.calls.length).toBe(2); // d を含む組と、その上の組だけ。
+    expect(after).toEqual(resolveDisplayShapes(forest, storeWith(2), decisions));
+
+    expect([...cache.unions.keys()]).toEqual([fid('root')]);
+    const without = buildForest([squareLeaf('sqA', ['a0', 'a1', 'a2', 'a3'], 'root')]);
+    resolveDisplayShapes(without, storeWith(2), buildDisplayDecisions({ forest: without, globalThreshold: 0 }), cache);
+    expect(cache.unions.size).toBe(0);
+  });
+
   it('with no cache argument the result is identical (cache is purely an optimization)', () => {
     const forest = forestOf();
     const store = createVertexStore(buildVertices());
