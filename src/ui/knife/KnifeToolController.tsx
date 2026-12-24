@@ -318,7 +318,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // the parent's OWN footprint somewhere else entirely (FR-37 直轄領構成). Resolving the
   // tool's own target through the SAME live-lookup the host's `featureAtPoint` picks from
   // makes 強調 == クリックで取得した対象 == 実際に切られる形 (単一真実源, 教訓 5.29;
-  // merge / reparent already do exactly this, HB3-15(c) / HB3-16).
+  // merge already does exactly this, HB3-15(c) / HB3-16).
   //
   // Memoized on the session state so a camera-only re-render (this controller subscribes
   // to `zoom` for the固定円) never re-resolves the geometry — camera stays off the

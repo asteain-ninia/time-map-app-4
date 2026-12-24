@@ -283,7 +283,7 @@ describe('live-lookup', () => {
 
   // HB3-16 / HB3-15(b): leafAtPoint resolves an INDIVIDUAL child leaf even when those
   // leaves are children of an AGGREGATE parent (so only the aggregate is "displayed" at
-  // N=0). This is the root the merge / reparent featureAtPoint ports now use (App.tsx),
+  // N=0). This is the root the merge featureAtPoint port uses (App.tsx),
   // so a leaf inside an aggregate is pickable (HB3-16) AND two siblings of the SAME parent
   // resolve to DISTINCT ids — the fix for HB3-15(b)「後から選択が消える」(routing through
   // the drawn AGGREGATE id returned the parent for BOTH siblings, so the 2nd pick toggled
