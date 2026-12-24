@@ -34,9 +34,10 @@ import type { AffiliationSnapshot } from '../domain/editing/apply-affiliation-pr
 import { REPARENT_TARGET_SOURCE, type ReparentTargetSource } from './reparent/useReparentTool';
 import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
 import type { DrillEditProposal } from '../domain/drill/index';
-import { RESOLVED_STRINGS } from './conflict/strings';
+import { RESOLVED_STRINGS, RESUMED_TEXT } from './conflict/strings';
 import { conflictResolvedMessage } from './conflict/resolved-message';
 import { addCommitStatusText } from './add-settle-note';
+import { sameRecords } from './same-records';
 import { ADD_STRINGS, type SaveNavigationKind } from './add/strings';
 import type {
   AddBootstrap,
@@ -84,12 +85,13 @@ export interface ConflictPending {
    */
   readonly unperformedRequest?: SaveNavigationKind;
   /**
-   * キャンセルしたときに、止まっていた道具を確定を押す前へ戻す口（B491。所有者の裁定 2026-12-23）。追加・分割・
+   * キャンセルしたとき・解決した結果が元の記録と同じだったときに、止まっていた道具を確定を押す前へ戻す口（B491。
+   * 所有者の裁定 2026-12-23。B519）。追加・分割・
    * 穴あけは点を打つ局面へ、輪郭・結合・所属変更は対象を持ったままへ戻る。構え直すと描いたもの・選んだものが
-   * 全部消えるので、構え直すのは適用したときだけ。`cancelledText` は、戻ったときに状態行に出す文（何が残って
+   * 全部消えるので、構え直すのは記録したときだけ。`text` は、戻ったときに状態行に出す文（何が残って
    * いて次に何ができるか）。
    */
-  readonly resumeTool?: { readonly run: () => void; readonly cancelledText: string };
+  readonly resumeTool?: { readonly run: () => void; readonly text: (typeof RESUMED_TEXT)[keyof typeof RESUMED_TEXT] };
   /**
    * fr100: the PAUSED proposal's anchor time, stashed so the eventual modal commit
    * recolors at the SAME time the edit anchors at (コマンドの anchorTime — the view
@@ -358,7 +360,7 @@ export function useConflictHandlers({
         addedFeatureId: proposal.featureId,
         ...(unperformed !== undefined ? { unperformedRequest: unperformed } : {}),
         ...(resumeDrawing !== undefined
-          ? { resumeTool: { run: resumeDrawing, cancelledText: RESOLVED_STRINGS.cancelledBackToDrawing } }
+          ? { resumeTool: { run: resumeDrawing, text: RESUMED_TEXT.drawing } }
           : {}),
       });
     },
@@ -381,7 +383,7 @@ export function useConflictHandlers({
         drawnShape: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: inheritorId },
-        resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToDrawing },
+        resumeTool: { run: resume, text: RESUMED_TEXT.drawing },
       });
     },
     [knifeBootstrap, store],
@@ -402,7 +404,7 @@ export function useConflictHandlers({
         spendsMarks: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.resultFeatureId },
-        resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToTool },
+        resumeTool: { run: resume, text: RESUMED_TEXT.tool },
       });
     },
     [mergeBootstrap, store],
@@ -430,7 +432,7 @@ export function useConflictHandlers({
         ...(source === REPARENT_TARGET_SOURCE.Marked ? { spendsMarks: true as const } : {}),
         anchorTime: proposal.anchorTime,
         ...(targetId !== undefined ? { preference: { featureId: targetId } } : {}),
-        resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToTool },
+        resumeTool: { run: resume, text: RESUMED_TEXT.tool },
       });
     },
     [reparentBootstrap, store],
@@ -460,7 +462,7 @@ export function useConflictHandlers({
         ...(fid !== undefined ? { preference: { featureId: fid } } : {}),
         // やめたら、確定を押す前の局面へ戻す（追加の道具と同じ考え。B491）。打った点は残る。
         ...(resume !== undefined
-          ? { resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToTool } }
+          ? { resumeTool: { run: resume, text: RESUMED_TEXT.tool } }
           : {}),
       });
     },
@@ -481,14 +483,33 @@ export function useConflictHandlers({
         drawnShape: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.newFeature.id },
-        resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToDrawing },
+        resumeTool: { run: resume, text: RESUMED_TEXT.drawing },
       });
     },
     [drillBootstrap, store],
   );
 
+  /** 何も記録せずに画面を閉じ、止まっていた操作を確定を押す前へ戻す。`why` は、やめたのか、変わらなかったのか。 */
+  const closeWithoutRecording = useCallback((why: 'cancelled' | 'unchanged') => {
+    // 増分 8E: やめたことを状態行に言う（止まっていた頂点を追加の道具が「捨てました」と
+    // 言わなくなったので、その代わり。`AddToolController` の draftSizeRef の注記）。
+    // 止まっていた道具が 1 つ前の段へ戻れるなら、構え直さずに戻す（B491）。構え直すと描いたものが
+    // 全部消える。戻った後は普通の描きかけなので、何が残っているかを文で言う。
+    const resume = conflictState?.resumeTool;
+    statusMessageStoreRef.current?.notice((resume?.text ?? RESOLVED_STRINGS)[why]);
+    announceUnperformedRequest(conflictState);
+    setConflictState(null);
+    if (resume !== undefined) resume.run();
+    else if (conflictState?.pausedTool === true) reArmActiveTool();
+  }, [reArmActiveTool, announceUnperformedRequest, conflictState]);
+
   const onConflictCommitted = useCallback(
     (result: ProcessResult<DomainRoot>) => {
+      // 削った結果が元の記録と同じなら、元に戻すの 1 回として積まない（B519）。どの操作の［適用］もここを通る。
+      if (result.status === PROCESS_STATUS.Committed && sameRecords(store.getState().domain, result.state, false)) {
+        closeWithoutRecording('unchanged');
+        return;
+      }
       // Forward the paused edit's selection preference so the modal commit promotes
       // the same feature a direct commit would (教訓 5.11; was being dropped).
       // fr100: recolor at the PAUSED proposal's anchor time (stashed on the conflict
@@ -549,21 +570,10 @@ export function useConflictHandlers({
       setConflictState(null);
       if (conflictState?.pausedTool === true) reArmActiveTool();
     },
-    [recordCommit, recordAddCommit, reArmActiveTool, announceUnperformedRequest, conflictState, store],
+    [recordCommit, recordAddCommit, reArmActiveTool, announceUnperformedRequest, closeWithoutRecording, conflictState, store],
   );
 
-  const onConflictCancel = useCallback(() => {
-    // 増分 8E: やめたことを状態行に言う（止まっていた頂点を追加の道具が「捨てました」と
-    // 言わなくなったので、その代わり。`AddToolController` の draftSizeRef の注記）。
-    // 止まっていた道具が 1 つ前の段へ戻れるなら、構え直さずに戻す（B491）。構え直すと描いたものが
-    // 全部消える。戻った後は普通の描きかけなので、何が残っているかを文で言う。
-    const resume = conflictState?.resumeTool;
-    statusMessageStoreRef.current?.notice(resume?.cancelledText ?? RESOLVED_STRINGS.cancelled);
-    announceUnperformedRequest(conflictState);
-    setConflictState(null);
-    if (resume !== undefined) resume.run();
-    else if (conflictState?.pausedTool === true) reArmActiveTool();
-  }, [reArmActiveTool, announceUnperformedRequest, conflictState]);
+  const onConflictCancel = useCallback(() => { closeWithoutRecording('cancelled'); }, [closeWithoutRecording]);
   return {
     onAddConflicts,
     onKnifeConflicts,
