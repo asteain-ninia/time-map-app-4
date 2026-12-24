@@ -109,6 +109,27 @@ describe('先頭の片から半周離れた片の分割と穴あけ', () => {
     });
   });
 
+  it('同じ国の片どうしが接する所の元の頂点を、切り口に数えない', () => {
+    const far: Piece = ['遠', box(-148, -141, 20, 62)];
+    const upper: Piece = ['上', box(30, 50, 10, 28)];
+    const lower: Piece = ['下', box(38, 60, 0, 10)];
+    const line: readonly Point[] = [[25, 5], [70, 5]];
+    const expected = ['下1-下2 60,5', '下3-下0 38,5'];
+    expect(split(country(upper, lower, far), 'open', line)?.cuts).toEqual(expected);
+    expect(split(country(far, upper, lower), 'open', line)?.cuts).toEqual(expected);
+  });
+
+  it('いま線が触れている広い片から離れる向きには、面を揃え直さない', () => {
+    // 線の始まり（-104 度）は広い片（70〜270 度）の中なので、切れない線（FR-90）。線の側の周へ揃えると、広い片の
+    // 端が線から外れ、始まりが外に見えて島だけが切れる。
+    const wide: readonly Point[] = [[70, -10], [130, -10], [-160, -10], [-90, -10], [-90, 28], [-160, 28], [130, 28], [70, 28]];
+    const target = country(['島', box(-64, -55, 10, 40)], ['広', wide]);
+    const line = createOpenKnifeLine(at([[-104, 25], [-77, 25], [-50, 32], [-22, 26], [143, -45]]));
+    expect(checkSplittable(target.feature, target.vertices, line)).toMatchObject({
+      reason: SPLIT_REJECT.DoesNotPierce,
+    });
+  });
+
   it('短い辺で西の片を切ってから東へ 200 度引いた線は、東の片を逆回りに切らない', () => {
     const target = country(['中', box(-78, -74, 0, 6)], ['東', box(74, 84, -20, 20)], ['西', box(-139, -135, 0, 6)]);
     const result = split(target, 'open', [[-141, 4], [-133, 2], [67, -17]]);

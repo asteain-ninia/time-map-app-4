@@ -1570,9 +1570,12 @@ export function computeEdgeCuts(
   }
   /** 切り口の点が切った元の辺。元の頂点そのもの・どの辺にも乗らない点は undefined。 */
   const cutEdge = (p: WorldCoordinate): Edge | undefined => {
-    for (const dx of wholeTurnsOver(p.lon, p.lon, west - RING_SPOT_TOLERANCE, east + RING_SPOT_TOLERANCE)) {
-      const q = dx === 0 ? p : quantizeCoordinate(createCoordinate(p.lon + dx, p.lat));
-      if (original.has(continuousCoordKey(q))) return undefined;
+    const turns = wholeTurnsOver(p.lon, p.lon, west - RING_SPOT_TOLERANCE, east + RING_SPOT_TOLERANCE).map((dx) =>
+      dx === 0 ? p : quantizeCoordinate(createCoordinate(p.lon + dx, p.lat)),
+    );
+    // 元の頂点かは全部の周で先に見る。片どうしが接する所では、別の周にある元の頂点が、自分の周の辺にも乗る。
+    if (turns.some((q) => original.has(continuousCoordKey(q)))) return undefined;
+    for (const q of turns) {
       const edge = nearestEdge(q);
       if (edge !== undefined) return edge;
     }
