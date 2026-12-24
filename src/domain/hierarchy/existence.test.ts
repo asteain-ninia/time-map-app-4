@@ -581,8 +581,10 @@ describe('単独で存在する地物の区間の覚え（B373）', () => {
   });
 });
 
-describe('速さ（5,000 件 × 錨 10 本）', () => {
-  it('断面の絞り込みは 1 年あたり 2 ms 以内。区間の索引と全部の地物の区間は 60 ms 以内', () => {
+// 時間の上限は変更しない。通常の全件では機械に依らない仕事量検査（existence.work.test.ts）を実行し、
+// 管理された同じ機械での実時間の確認は GIMOZA_B373_TIMING=1 を指定して単独で実行する。
+describe('速さ（5,000 件 × 錨 10 本、実時間の測定）', () => {
+  it.runIf(process.env.GIMOZA_B373_TIMING === '1')('断面の絞り込みは 1 年あたり 2 ms 以内。区間の索引と全部の地物の区間は 60 ms 以内', () => {
     const project = generateSyntheticProject();
     const years = [0, 500, 1000, 1500, 2000];
     const slices = years.map((yr) => recordedSliceAt(project.histories, y(yr), calendar).features);
