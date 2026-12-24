@@ -46,10 +46,30 @@ describe('resyncChildLists', () => {
     expect(listOf(synced.features, 'P')).toEqual(['Q', 'S']);
   });
 
-  it('断面に居ない下位領域が無ければ、一覧は断面の所属の並びになる', () => {
+  it('全下位領域が断面に居ても、同じ下位領域なら書かれた並びを変えない', () => {
     const slice = [leaf('S', 'P'), leaf('A', 'P'), aggregate('P', ['A', 'S'])];
+    const synced = resyncChildLists(slice, slice);
+    expect(listOf(synced.features, 'P')).toEqual(['A', 'S']);
+    expect(synced.features[2]).toBe(slice[2]);
+    expect([...synced.changedIds]).toEqual([]);
+    expect(listOf(synced.inSlice, 'P')).toEqual(['S', 'A']);
+    expect(validateHierarchy(synced.inSlice).ok).toBe(true);
+  });
+
+  it('同数でも出入りがあれば断面の所属の並びへ書き換える', () => {
+    const slice = [leaf('S', 'P'), leaf('A', 'P'), leaf('N'), aggregate('P', ['A', 'S'])];
+    const next = [slice[0]!, withParentId(slice[1]!, undefined), withParentId(slice[2]!, fid('P')), slice[3]!];
+    const synced = resyncChildLists(slice, next);
+    expect(listOf(synced.features, 'P')).toEqual(['S', 'N']);
+    expect([...synced.changedIds]).toEqual([fid('P')]);
+    expect(validateHierarchy(synced.inSlice).ok).toBe(true);
+  });
+
+  it('全下位領域が断面に居るとき、重複と不足を同じ一覧と取り違えない', () => {
+    const slice = [leaf('S', 'P'), leaf('A', 'P'), aggregate('P', ['A', 'A'])];
     const synced = resyncChildLists(slice, slice);
     expect(listOf(synced.features, 'P')).toEqual(['S', 'A']);
     expect([...synced.changedIds]).toEqual([fid('P')]);
+    expect(validateHierarchy(synced.inSlice).ok).toBe(true);
   });
 });
