@@ -238,7 +238,7 @@ describe('buildEditSnapshot — 移動で新しい番号へ付け替える（頂
     }
   });
 
-  it('動いていない頂点は旧番号のまま（予約を使わない）', () => {
+  it('頂点が動いていなければ空の写しを返す（B544。確定へ進まない）', () => {
     const target: DragTarget = {
       tool: EDIT_TOOL.VertexMove,
       featureId: asFeatureId('leaf-1'),
@@ -249,8 +249,7 @@ describe('buildEditSnapshot — 移動で新しい番号へ付け替える（頂
     session = updateDrag(session, { preview: { lon: 0, lat: 0 } });
 
     const snapshot = buildEditSnapshot(ctxFor(leafRoot()), session);
-    expect(snapshot.vertices.map((v) => v.id)).toEqual([asVertexId('leaf-1-0')]);
-    expect(snapshot.movedVertexRenames).toBeUndefined();
+    expect(snapshot).toEqual({ vertices: [] });
   });
 
   it('吸着が成立した主頂点は新しい番号を使わず、連れだけが新しい番号になる', () => {
@@ -276,7 +275,7 @@ describe('buildEditSnapshot — 移動で新しい番号へ付け替える（頂
     expect(snapshot.movedVertexRenames).toEqual(new Map([[asVertexId('leaf-1-1'), asVertexId('moved-1')]]));
   });
 
-  it('地物の移動: 全頂点が新しい番号になる。差分ゼロなら全部旧番号のまま', () => {
+  it('地物の移動: 全頂点が新しい番号になる。差分ゼロなら空の写しを返す', () => {
     const renames = new Map([
       [asVertexId('leaf-1-0'), asVertexId('moved-0')],
       [asVertexId('leaf-1-1'), asVertexId('moved-1')],
@@ -302,8 +301,7 @@ describe('buildEditSnapshot — 移動で新しい番号へ付け替える（頂
     let still = beginDrag(target, { lon: 5, lat: 5 });
     still = updateDrag(still, { preview: { lon: 5, lat: 5 } });
     const stillSnapshot = buildEditSnapshot(ctxFor(leafRoot()), still);
-    expect(stillSnapshot.movedVertexRenames).toBeUndefined();
-    expect(stillSnapshot.vertices.map((v) => v.id)).toContain(asVertexId('leaf-1-0'));
+    expect(stillSnapshot).toEqual({ vertices: [] });
   });
 
   it('予約が無い移動は従来どおり同じ番号で動く', () => {
@@ -398,7 +396,7 @@ describe('buildEditSnapshot — 集約地物の移動で新しい番号へ付け
     expect(snapshot.feature!.kind).toBe(FEATURE_KIND.Aggregate);
   });
 
-  it('差分ゼロなら全部旧番号のままで、対応は載らない', () => {
+  it('差分ゼロなら空の写しを返す', () => {
     const target: DragTarget = {
       tool: EDIT_TOOL.FeatureMove,
       featureId: asFeatureId('国'),
@@ -408,8 +406,6 @@ describe('buildEditSnapshot — 集約地物の移動で新しい番号へ付け
     session = updateDrag(session, { preview: { lon: 1, lat: 1 } });
 
     const snapshot = buildEditSnapshot(ctxFor(aggregateRoot()), session);
-    expect(snapshot.movedVertexRenames).toBeUndefined();
-    expect(snapshot.vertices.map((v) => v.id)).toContain(asVertexId('a0'));
-    expect(snapshot.vertices.map((v) => v.id)).not.toContain(asVertexId('a0-moved'));
+    expect(snapshot).toEqual({ vertices: [] });
   });
 });

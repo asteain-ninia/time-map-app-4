@@ -11,6 +11,7 @@ import {
   intersection,
   isOk,
   multiPolygonFromRing,
+  settledIntersection,
   union,
 } from './boolean-ops';
 import { POINT_LOCATION, pointInPolygon } from './predicates';
@@ -384,5 +385,54 @@ describe('B311 差分で引く側の一直線の元頂点を戻す', () => {
         expect(ok(differenceWithClipBoundary(a, q, []))).toEqual(normal);
       }
     }
+  });
+});
+
+describe('settledIntersection: intersection が断る形でも共通部分を答える（B457）', () => {
+  it('intersection が答える形では、同じ答えを返す', () => {
+    const a: GeoMultiPolygon = [[rect(0, 0, 10, 10)]];
+    const b: GeoMultiPolygon = [[rect(5, 5, 15, 15)]];
+    expect(ok(settledIntersection(a, b))).toEqual(ok(intersection(a, b)));
+  });
+
+  const face = (points: readonly (readonly [number, number])[]): GeoMultiPolygon => [
+    [points.map(([x, y]) => c(x / 1e7, y / 1e7))],
+  ];
+
+  it('細片どうしが組み直しても交わったまま残る形でも、大きな共通部分を答える', () => {
+    const a = face([
+      [712288260, 141795748], [712112353, 141802988], [711919220, 141956821], [711836473, 141734611],
+      [711795469, 141603022], [711944953, 141487715], [712119526, 141529825], [712299926, 141582968],
+    ]);
+    const b = face([
+      [711795468, 141603022], [711944951, 141487714], [711944955, 141487717], [712059067, 141515241],
+      [711944954, 141487716], [712119528, 141529823], [712119525, 141529826], [711866157, 141626245],
+    ]);
+    expect(isOk(intersection(a, b))).toBe(false);
+    const land = ok(settledIntersection(a, b));
+    expect(land).toHaveLength(1);
+    expect((Math.abs(planarRingSignedAreaX2(land[0]![0]!)) / 2) * 1e14).toBeCloseTo(19562025530, -6);
+  });
+
+  it('組み直すたびに交点が 1 目盛りずつ進む、ほぼ平行な辺でも、進んだ跡の頂点を残さずに終わる', () => {
+    const a = face([
+      [-88856485, -501053262], [-93931399, -496430817], [-106296922, -495075411], [-104577225, -504412720],
+      [-102501671, -508010911], [-95586025, -510701396], [-92418423, -506603575],
+    ]);
+    const b = face([
+      [-91731949, -498434166], [-93379515, -496933497], [-96601134, -496138183], [-93931398, -496430816],
+      [-104630037, -495258121], [-105970440, -496848079], [-100673905, -504871225], [-96126911, -498050355],
+      [-97623002, -509591438],
+    ]);
+    expect(isOk(intersection(a, b))).toBe(false);
+    const land = ok(settledIntersection(a, b));
+    const area = land.reduce((sum, poly) => sum + Math.abs(planarRingSignedAreaX2(poly[0]!)) / 2, 0);
+    expect(area).toBeCloseTo(0.839244, 6);
+    expect(land.map((poly) => poly.map((ring) => ring.length))).toEqual([[9]]);
+  });
+
+  it('数でない座標は、例外にせず断る', () => {
+    const broken: GeoMultiPolygon = [[[{ lon: Number.NaN, lat: 0 }, c(1, 0), c(1, 1)]]] as unknown as GeoMultiPolygon;
+    expect(isOk(settledIntersection(broken, [[rect(0, 0, 10, 10)]]))).toBe(false);
   });
 });

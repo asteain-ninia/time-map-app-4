@@ -425,10 +425,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
    * RESIDUAL RISK, recorded rather than hidden: a moving vertex whose COMMITTED position
    * already violates FR-28/FR-89 (corrupt or repaired data) ABSTAINS from the intersection
    * instead of vetoing the gesture — freezing every drag of a damaged feature would be the
-   * HB4-2 押下点固着 failure all over again. And the ±360° seam hole in the neighbour
-   * query's PRIMARY path (edges/candidates are emitted in their stored longitude frame) is
-   * pre-existing and untouched here; the companion path added by N725-9 does align to the
-   * queried vertex's branch.
+   * HB4-2 押下点固着 failure all over again.
    */
   function applyMove(live: DragSession, preview: WorldCoordinate): DragSession {
     const canSlideSnap =

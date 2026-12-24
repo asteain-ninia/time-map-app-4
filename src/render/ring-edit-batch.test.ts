@@ -66,6 +66,15 @@ describe('buildRingEditPrimitives', () => {
     expect(withPreview.filter((p) => p.kind === 'line')).toHaveLength(1);
   });
 
+  it('カーソルを追う辺と点は、最後の点から短いほうに描く（FR-07）', () => {
+    const prims = buildRingEditPrimitives(
+      draft({ vertices: [createCoordinate(170, 0)], preview: createCoordinate(-170, 3) }),
+    );
+    const at = { lon: 190, lat: 3 };
+    expect(prims.filter((p) => p.kind === 'line').map((p) => p.points)).toEqual([[{ lon: 170, lat: 0 }, at]]);
+    expect(prims.filter((p) => p.kind === 'point').map((p) => p.at)).toContainEqual(at);
+  });
+
   it('hole vs enclave modes use different accent strokes (対概念; 教訓 2.10)', () => {
     const vs = [createCoordinate(0, 0), createCoordinate(2, 0)];
     const holeLine = buildRingEditPrimitives(draft({ mode: RING_ADD_MODE.Hole, vertices: vs }))

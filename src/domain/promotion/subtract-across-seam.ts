@@ -31,6 +31,8 @@ import {
   differenceWithCollapsedTrimTriangle,
   EMPTY_MULTI_POLYGON,
   intersection,
+  settledDifference,
+  settledIntersection,
   INVARIANT_VIOLATION,
   isMultiPolygonEmpty,
   isOk,
@@ -123,24 +125,32 @@ export function subtractAcrossSeam(
   const restored = clipBoundaryPoints !== undefined && clipBoundaryPoints.length > 0
     ? differenceWithClipBoundary(alignedSubject, replicatedClip, clipBoundaryPoints)
     : undefined;
+  // 丸めで壊れた差の救済（B463 と、下の B457 の組み直し）は、形の確定を行う競合解決だけが使う。B198 の共有候補の
+  // 試し引き等は厳密なまま。
+  const trimming = options?.allowCollapsedTrimTriangle === true;
+  const addsUp = (rest: GeoMultiPolygon): boolean =>
+    differenceAddsUp(alignedSubject, alignedClip, rest, trimming ? settledIntersection : intersection);
   // 優先面の元頂点を戻すには、通常の量子化・不変条件と差分の検算も通る必要がある。
   // 戻すことでそれらを通れなくなった形では、以前どおりの差分に戻す。
   const restoredOk =
-    restored !== undefined && isOk(restored) && !isMultiPolygonEmpty(restored.result) &&
-    differenceAddsUp(alignedSubject, alignedClip, restored.result);
+    restored !== undefined && isOk(restored) && !isMultiPolygonEmpty(restored.result) && addsUp(restored.result);
   const strictDiff = restoredOk ? restored : normal();
-  // 形の確定を行う競合解決だけが使う。B198 の共有候補の試し引き等は厳密なまま。
-  const rescueAllowed = options?.allowCollapsedTrimTriangle === true && strictDiff.status === BOOLEAN_OP_STATUS.Rejected &&
+  const rescueAllowed = trimming && strictDiff.status === BOOLEAN_OP_STATUS.Rejected &&
     strictDiff.violations.length === 1 &&
     strictDiff.violations[0]?.kind === INVARIANT_VIOLATION.TooFewVertices &&
     strictDiff.violations[0].ringIndex === 0;
-  const diff = rescueAllowed ? differenceWithCollapsedTrimTriangle(alignedSubject, replicatedClip) : strictDiff;
-  if (!isOk(diff)) return { kind: 'rejected', stage: 'diff' };
-  if (isMultiPolygonEmpty(diff.result)) return rescueAllowed ? { kind: 'rejected', stage: 'diff' } : { kind: 'empty' };
-
-  if (!restoredOk && !differenceAddsUp(alignedSubject, alignedClip, diff.result)) {
+  let diff = rescueAllowed ? differenceWithCollapsedTrimTriangle(alignedSubject, replicatedClip) : strictDiff;
+  if (isOk(diff) && isMultiPolygonEmpty(diff.result)) return rescueAllowed ? { kind: 'rejected', stage: 'diff' } : { kind: 'empty' };
+  if (trimming && !restoredOk && !(isOk(diff) && addsUp(diff.result))) {
+    // 重なりの検出は、丸めで壊れた共通部分も組み直して答える（B457）。削りも同じ組み直しで引く。引けなければ、
+    // 見つけた重なりをどちらの面を残しても解決できない。
+    diff = settledDifference(alignedSubject, replicatedClip);
+    if (isOk(diff) && !addsUp(diff.result)) return { kind: 'rejected', stage: 'add-up' };
+    if (isOk(diff) && isMultiPolygonEmpty(diff.result)) return { kind: 'empty' };
+  } else if (!restoredOk && !trimming && isOk(diff) && !addsUp(diff.result)) {
     return { kind: 'rejected', stage: 'add-up' };
   }
+  if (!isOk(diff)) return { kind: 'rejected', stage: 'diff' };
 
   const shape = subdivideLongEdges(restoreDroppedPoints(diff.result, keepPoints));
   if (countLongEdgesInMultiPolygon(shape) > 0) return { kind: 'rejected', stage: 'long-edge' };
@@ -337,18 +347,19 @@ export function sameLandAcrossSeam(a: GeoMultiPolygon, b: GeoMultiPolygon): bool
 /**
  * 2 つの形の共通部分を、`clip` の周ごとに返す。整列は基準 ±180 の窓の片側にしか置かないので、1 周ずれた
  * 所の重なりは写しと比べないと見えない。周ごとに分けて返すのは、写しどうしが隣り合う形でも足し算で
- * 測れるようにするため。入力は同じ基準へ揃えておく。集合演算が断ったら `undefined`。
+ * 測れるようにするため。入力は同じ基準へ揃えておく。集合演算（`intersect`）が断ったら `undefined`。
  */
 export function commonPartsAcrossSeam(
   subject: GeoMultiPolygon,
   clip: GeoMultiPolygon,
+  intersect: typeof intersection = intersection,
 ): GeoMultiPolygon[] | undefined {
   const parts: GeoMultiPolygon[] = [];
   for (const turn of [-LONGITUDE_PERIOD, 0, LONGITUDE_PERIOD]) {
     const shifted = clip.map((poly) =>
       poly.map((ring) => ring.map((c) => createCoordinate(c.lon + turn, c.lat))),
     );
-    const common = intersection(subject, shifted);
+    const common = intersect(subject, shifted);
     if (!isOk(common)) return undefined;
     parts.push(common.result);
   }
@@ -363,10 +374,11 @@ function differenceAddsUp(
   subject: GeoMultiPolygon,
   clip: GeoMultiPolygon,
   diff: GeoMultiPolygon,
+  intersect: typeof intersection,
 ): boolean {
   const normalized = union(subject, EMPTY_MULTI_POLYGON);
   if (!isOk(normalized)) return false;
-  const commons = commonPartsAcrossSeam(subject, clip);
+  const commons = commonPartsAcrossSeam(subject, clip, intersect);
   if (commons === undefined) return false;
   const removed = commons.reduce((sum, common) => sum + netLonLatArea(common), 0);
   return areasMatchWithinRounding(
