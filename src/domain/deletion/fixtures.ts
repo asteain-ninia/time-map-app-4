@@ -181,7 +181,7 @@ export function eachInOwnSeries(histories: readonly FeatureHistory[], calendar: 
 }
 
 /** 種から決まる乱数（mulberry32）。 */
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
