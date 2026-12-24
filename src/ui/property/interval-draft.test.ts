@@ -13,10 +13,11 @@ import { EMPTY_YMD_DRAFT, type YmdDraft } from '../timeline/ymd-draft';
 import { ANCHOR_INTERVAL_OP, type PropertyEditIntent, type PropertyEditValues } from './contracts';
 import {
   intervalDraftOf,
-  intervalDraftsEqual,
   propertySaveSteps,
   readIntervalDraft,
+  rebaseIntervalDraft,
   rebasePropertyDraft,
+  type ConfirmedDraft,
   type IntervalDraft,
 } from './interval-draft';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
@@ -117,26 +118,57 @@ describe('下書きを新しい確定値の上へ移す', () => {
     fillOpacity: 1, selectedColor: '', selectedOpacity: 1, borderColor: '', paletteTheme: '',
   };
   const old = entryOf(500, 900);
+  /** `entries` のうち `entry` を欄に出している、確定済みの姿。 */
+  const confirmed = (entry: AnchorEntry | null, entries: readonly AnchorEntry[]): ConfirmedDraft => ({
+    values,
+    interval: intervalDraftOf(entry),
+    series: { entries },
+  });
+  const rebase = (patch: Partial<IntervalDraft>, from: AnchorEntry, to: AnchorEntry | null, after: readonly AnchorEntry[],
+    before: readonly AnchorEntry[] = [from]) =>
+    rebaseIntervalDraft(draftOf(from, patch), confirmed(from, before), confirmed(to, after), cal);
 
   it('変えた欄だけを残し、変えていない欄は今の確定値に合わせる', () => {
+    const now = entryOf(500, 950);
     const next = rebasePropertyDraft(
-      { values, interval: draftOf(old, { start: year(450) }) },
-      { values, interval: draftOf(old) },
-      { values, interval: draftOf(entryOf(500, 950)) },
+      { values: { ...values, name: '乙' }, interval: draftOf(old, { start: year(450) }) },
+      confirmed(old, [old]),
+      { ...confirmed(now, [now]), values: { ...values, kindLabel: '国' } },
       cal,
     );
+    expect(next.values).toMatchObject({ name: '乙', kindLabel: '国' });
     expect(next.interval).toMatchObject({ start: year(450), end: { yearText: '950' } });
+    expect(rebase({ start: year(450) }, old, now, [now])).toMatchObject({ lostStart: false, lostEnd: false });
   });
 
-  it('別の歴史の錨へは付け替えない（触っていない錨の年を変えない）', () => {
-    const other = draftOf(entryOf(900, null, 'a2'));
-    const next = rebasePropertyDraft(
-      { values, interval: draftOf(old, { start: year(450) }) },
-      { values, interval: draftOf(old) },
-      { values, interval: other },
-      cal,
-    );
-    expect(intervalDraftsEqual(next.interval, other, cal)).toBe(true);
+  it.each([
+    ['終わりのある歴史の錨の終了を変えた', 900, year(1300)],
+    ['終わりのある歴史の錨を継続中にした', 900, null],
+    ['継続中の歴史の錨に終了を入力した', null, year(1300)],
+  ])('途中が分かれて新しい歴史の錨が終わりを受け継いだら、変えた終了だけを持ち越す: %s', (_case, stored, typed) => {
+    const from = entryOf(500, stored);
+    const added = entryOf(700, stored, 'new');
+    const next = rebase({ start: year(450), end: typed }, from, added, [entryOf(500, 700), added]);
+    expect(next).toMatchObject({ lostStart: true, lostEnd: false, endMoved: true });
+    expect(next.interval).toEqual({ anchorId: added.anchor.id, start: draftOf(added).start, end: typed });
+  });
+
+  it('新しい歴史の錨の終わりが違う・前からある歴史の錨なら持ち越さず、残せない欄を答える', () => {
+    const shorter = entryOf(700, 800, 'new');
+    expect(rebase({ end: year(1300) }, old, shorter, [entryOf(500, 700), shorter, entryOf(800, 900, 'new2')]))
+      .toMatchObject({ interval: draftOf(shorter), lostStart: false, lostEnd: true, endMoved: false });
+    // 前からあった 1100 年の歴史の錨の開始が 700 年へ動いた形。終わりは同じ「継続中」。
+    const from = entryOf(500, null);
+    const moved = entryOf(700, null, 'a2');
+    expect(rebase({ end: year(1000) }, from, moved, [from, moved], [from, entryOf(1100, null, 'a2')]))
+      .toMatchObject({ interval: draftOf(moved), lostEnd: true, endMoved: false });
+  });
+
+  it('別の歴史の錨・歴史の錨の無い所へは移さず、変えた欄だけを残せないと答える', () => {
+    const other = entryOf(900, null, 'a2');
+    expect(rebase({ start: year(450) }, old, other, [old, other], [old, other]))
+      .toMatchObject({ interval: draftOf(other), lostStart: true, lostEnd: false });
+    expect(rebase({ end: null }, old, null, [])).toMatchObject({ interval: null, lostStart: false, lostEnd: true });
   });
 
   it('保存の順: 見ている年の歴史の錨を上書きするなら名前などが先、新しく作るなら存続期間が先', () => {

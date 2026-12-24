@@ -262,6 +262,9 @@ export const PROPERTY_STRINGS = {
   /** 打ちかけの間にプロジェクトを開き直したとき、［元の場所へ戻る］を押せなくする理由（B32）。 */
   draftDiscardKeepProjectLoaded:
     'プロジェクトが切り替わったので、入力していた場所へ戻って続けることはできません。入力中の内容を捨ててください。',
+  /** ［元の場所へ戻る］を選んでも残せない存続期間の入力があるとき、確認の文に続ける。 */
+  draftDiscardIntervalLost: (fields: readonly string[]): string =>
+    `歴史の錨が変わったため、［元の場所へ戻る］を選んでも、存続期間の${fields.join('と')}に入力した内容は残りません。`,
   draftDiscardDrop: '入力中の内容を捨てる',
   /** 打ちかけの発生場所の言い方（地物名＋年）。 */
   draftOrigin: (featureName: string, year: string): string => `${featureName}（${year}）`,

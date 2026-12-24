@@ -552,6 +552,13 @@ function rootBeforeStep(
   return prior.root;
 }
 
+/** 歴史の錨を消すと、入力している地物 `owner` が、見ている年 `at` に存在しなくなるか（戻る先が無くなる）。 */
+function deleteLosesDraft(root: DomainRoot, intent: ImmediateIntervalIntent, owner: FeatureId, at: TimePoint): boolean {
+  if (featureByIdAt(root, at, owner) === undefined) return false;
+  const preview = previewAnchorIntervalForRoot(root, intent);
+  return preview.ok && featureByIdAt(preview.finalState, at, owner) === undefined;
+}
+
 export function useAnchorIntervalDispatch({
   store,
   sharedMint,
@@ -714,13 +721,16 @@ export function useAnchorIntervalDispatch({
     () => ({
       intervalConfirmation,
       dispatchAnchorInterval: (intent) => {
-        // 消す歴史の錨の存続期間に未確定の入力があれば、錨と一緒に失われる（戻る先も無くなる）ので、捨ててよいかを
-        // 先に聞く。影響の確認が先で、これは承認の後（B385 の順）。名前などの入力だけなら、ここでは
-        // 聞かない（確定した後に編集対象の歴史の錨が替わるので右サイドバーが聞き、戻れば入力が残る）。
-        if (intent.op === ANCHOR_INTERVAL_OP.Delete && propertyDraftStatus.intervalAnchor() === intent.anchorId) {
-          const before = store.getState();
+        // 消す歴史の錨の存続期間に入力があるか、消すと見ている年に地物が存在しなくなるなら、後では入力の続きが
+        // できないので、捨ててよいかを先に聞く。影響の確認が先で、これは承認の後（B385 の順）。それ以外は、確定した
+        // 後に編集対象の歴史の錨が替わったときに右サイドバーが聞き、戻れば入力が残る。
+        const before = store.getState();
+        const draftOwner = propertyDraftStatus.get();
+        if (intent.op === ANCHOR_INTERVAL_OP.Delete && draftOwner !== null &&
+            (propertyDraftStatus.intervalAnchor() === intent.anchorId ||
+              deleteLosesDraft(before.domain, intent, draftOwner, before.currentTime))) {
           const asked = propertyDraftStatus.askBeforeChange(
-            intent.featureId,
+            draftOwner,
             (discard) => {
               try {
                 return commitSteps([intent], discard);
