@@ -54,7 +54,7 @@ paths:
 
 ### 5.12 判断用メッセージを無関係な操作で消さない
 - 正しい道: 検証拒否・保存失敗など次の判断に使うメッセージを消去する契機は、「同種操作の再試行」「明示的な閉じる」「成功した置換操作」など意味を持つイベントに限定する（`mayDismiss`）。
-- 誤った道の兆候: 発生元と無関係なクリックやマウス操作で消去している。拒否の理由をそもそも表示せず、何も知らせずに何もしない。確定が選択を変更し、その描画で道具が未確定の変更を破棄し、破棄の通知が確定の結果を上書きしている（B385）。
+- 誤った道の兆候: 発生元と無関係なクリックやマウス操作で消去している。拒否の理由をそもそも表示せず、何も知らせずに何もしない。確定が選択を変更し、その描画で道具が描きかけの下書きを破棄し、破棄の通知が確定の結果を上書きしている（B385）。
 - 確かめ方: `src/ui/discovery/errors.test.ts`（`mayDismiss`）、`src/ui/add/useAddTool.test.tsx`、`src/ui/file-ops/save-status.test.tsx`、`src/domain/context-menu/messages.test.ts`、`src/ui/app-dialog-state.test.tsx`（この年で終了する）。
 
 ### 5.13 表示専用モードでは編集経路を一括無効化する
@@ -227,7 +227,7 @@ paths:
 ### 5.98 覚えは、それが守る相手と同じ寿命の場所に置く
 - 正しい道: 下書きに付いて回る覚え（「この下書きで 1 度 OFF にした」）は下書きと同じ持ち主（素性欄の state）に置き、下書きを作り直す箇所で一緒に削除する。5.2 の裏側で、一時状態の寿命を説明する相手の寿命と揃える。
 - 誤った道の兆候: 下書きより先に外れうる部品（地物が解決できない間は描画されない欄）の `useRef` に覚えを置く。OFF で色を入力し、選択を外し「打ちかけを残す」で戻って ON → OFF すると、入力した色が地図の色へ置き換わる。
-- 確かめ方: 覚えを保持する部品を外して付け直す単体（`src/ui/property/auto-color-toggle.test.tsx`）と、選択を外す・存在しない年へ動く →［残す］の E2E（`e2e/inc8e-auto-color-off.spec.ts`）。
+- 確かめ方: 覚えを保持する部品を外して付け直す単体（`src/ui/property/auto-color-toggle.test.tsx`）と、選択を外す・地物が存在しない年へ動く →［残す］の E2E（`e2e/inc8e-auto-color-off.spec.ts`）。
 
 ### 5.99 利用者に見える文字列は文言の表から引く ―― ESLint と単体の走査が守る
 - 正しい道: 画面・OS のダイアログ・状態行の文字列は層ごとの表から引く（`src/ui/**/strings.ts` と `messages.ts`、`src/domain/**/messages.ts`、`src/shell/**/strings.ts`。中核は画面側を読めないので 1 本にしない）。`○○-strings.ts` / `○○-messages.ts` は何も読み込まない独立の表で、import が循環する箇所に使う。名前や年を埋める文は表側を小さな関数にし、数の整形（`String(...)`・`toLocaleString`・`Math.floor`）は呼び出し側に残す。
@@ -235,7 +235,7 @@ paths:
 - 確かめ方: `eslint.config.js` の `no-restricted-syntax`（エラー）と `src/ui/shell/ui-text-tables.test.ts`（ソース走査）。文字の範囲・表・除外の一覧は `scripts/ui-text-rule.mjs` の 1 か所だけに書く。用語集の「出さない語」は `FORBIDDEN_TERMS` に枠がある（いまは空）。
 
 ### 5.101 束ねの `.ports` をそのまま渡すと、重なりの検出は空のまま通る
-- 正しい道: 確定は束ねの `startProcess`（`bindPortsToProposal` が提案の年へ検出を結び直す）と `applyResolutionsFor` を通す。前段の関門（`confirmRelease` の世界の外・半周の辺）を残すときは `runProcess` で渡す（`src/domain/editing/edit-flow.ts`、`src/ui/tool-bootstraps.ts` の `createRingEditBootstrap`、`src/ui/map/mount/hit-test.ts` の編集セッション）。検出の範囲を絞るなら、変わりうるものの単位で比べる（`src/ui/consistency-overlap-detector.ts` の `introducedOverlapsDetector`。形の変わった面は結果の状態から決める。§5.6 / §5.97）。
+- 正しい道: 確定は束ねの `startProcess`（`bindPortsToProposal` が提案の年へ検出を結び直す）と `applyResolutionsWithProgressFor` を通す。前段の関門（`confirmRelease` の世界の外・半周の辺）を残すときは `runProcess` で渡す（`src/domain/editing/edit-flow.ts`、`src/ui/tool-bootstraps.ts` の `createRingEditBootstrap`、`src/ui/map/mount/hit-test.ts` の編集セッション）。検出の範囲を絞るなら、変わりうるものの単位で比べる（`src/ui/consistency-overlap-detector.ts` の `introducedOverlapsDetector`。形の変わった面は結果の状態から決める。§5.6 / §5.97）。
 - 誤った道の兆候: `ports: binding.ports` を確定の入口へ渡す。束ねの `.ports` の `detectSpatial` は空を返す。単体も E2E も成功したまま、重なる形が記録される（輪郭の道具で 8E まで見逃し、閉じた B84 の根拠にもなった。頂点のドラッグ・面の移動も同じ形で見逃していた＝B98）。「重なりで止まったことが無い」を「止まらなくてよい」と解釈する。
 - 確かめ方: その確定で重なる形を実際に作り、板が出ることを E2E で確認する。`e2e/inc8e-ring-conflict.spec.ts`（輪郭の道具）、`e2e/inc8e-drag-conflict.spec.ts`（頂点のドラッグ・面の移動・共有頂点・穴と飛び地の頂点）。`src/ui` で `ports: .*\.ports` を Grep して、確定の入口へ渡している箇所が無いことを確認する（2026-10-31 時点で 0 件。`render.ports` はカメラの口で別物）。
 - 検査: 未整備。手で確かめる。
