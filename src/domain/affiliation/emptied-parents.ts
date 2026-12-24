@@ -159,6 +159,11 @@ export interface EmptiedParentPlan {
   readonly returns: readonly TimePoint[];
 }
 
+/** 計画のうち、居なくなる区間のある上位領域。 */
+export function emptiedIdsOf(plans: readonly EmptiedParentPlan[]): readonly FeatureId[] {
+  return plans.filter((plan) => plan.lost.length > 0).map((plan) => plan.featureId);
+}
+
 /**
  * 下位領域の出入り（{@link planEmptiedParentsOf} に渡す）。`leaving` は、移す地物ごとに、編集の前の所属の
  * 下に居なくなる区間。`gaining` は、この確定で下位領域を得る既にある地物と、得ている区間。`untouched` は、

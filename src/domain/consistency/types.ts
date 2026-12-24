@@ -302,6 +302,12 @@ export interface ConsistencyPorts<S, Snapshot> {
    */
   readonly checkBeforeCommit?: (finalState: S, trialState: S) => readonly unknown[];
 
+  /**
+   * 確定する形の後始末。`checkBeforeCommit` の前に、確定の前の根 `current` と確定する形を受け取り、後始末を済ませた形を
+   * 返す（確定する形・命令・結果はどれもこの形になる）。未指定なら何もしない。純粋。
+   */
+  readonly settleBeforeCommit?: (current: S, finalState: S) => S;
+
   /** U10 — detect terminal-vs-terminal spatial overlaps over the result state (step 3). */
   readonly detectSpatial: (resultState: S) => SpatialCheckResult;
   /** 同じ検出を区切りながら走らせる口。純粋、無指定なら同期の検出を使う。 */
