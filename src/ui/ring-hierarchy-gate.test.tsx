@@ -24,6 +24,7 @@ import {
   RING_HIERARCHY_GATE_KIND,
   RING_HIERARCHY_GATE_STRINGS,
   editRejectionMessage,
+  resolutionRejectionMessage,
   isNewViolation,
   looseViolationKey,
   ringHierarchyViolationsIntroduced,
@@ -462,6 +463,18 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
         RING_HIERARCHY_GATE_STRINGS.where('面', '1200年'),
       ),
     );
+  });
+
+  it('重なりの解決の画面の文は、同じ壊れ方と面と年に続けて、選び方を変える手を言う。関門でない断りは変えない（B468）', () => {
+    const found = ringShapeViolationsIntroduced(project(faceOf(SQUARE)), project(faceOf(BOWTIE), 'a-2'));
+    expect(resolutionRejectionMessage(rejected(found))).toBe(
+      RING_HIERARCHY_GATE_STRINGS.refusedInResolution(
+        RING_BREAK_PHRASE_TEXT.selfCross,
+        RING_HIERARCHY_GATE_STRINGS.where('面', '1200年'),
+      ),
+    );
+    expect(resolutionRejectionMessage(rejected([{ kind: 'ほかの違反' }]))).toBe(rejected([]).message);
+    expect(resolutionRejectionMessage(rejected(undefined))).toBe(rejected(undefined).message);
   });
 
   it('期間の試行で作った交差は、元の輪と頂点 id が同じでも持ち越しとはみなさない', () => {

@@ -95,6 +95,16 @@ export function usePlayback<S>(
     return true;
   }, [pause]);
 
+  // 別の書類を開いた・新規作成した瞬間に止める（B534）。描画を待つと、間に 1 コマ進んで新しい書類の
+  // 年が動くので、店の書き込みをその場で見る。取りやめ・失敗では世代の印が動かないので、再生は続く。
+  useEffect(
+    () =>
+      store.subscribe((state, previous) => {
+        if (state.projectLoadNonce !== previous.projectLoadNonce) stopIfRunning();
+      }),
+    [store, stopIfRunning],
+  );
+
   const play = useCallback(() => {
     if (timerRef.current !== null) return;
     // すでに端に居て、その向きには進めないなら、始めずに端だと言う（送りのボタンと同じ扱い）。

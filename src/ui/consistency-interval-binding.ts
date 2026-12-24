@@ -4,7 +4,6 @@
 import { pruneSelectionRenames } from '../domain/selection/selection-renames';
 import {
   PROCESS_STATUS,
-  REJECTION_KIND,
   type ConsistencyPorts,
   type EditProposal,
   type ProcessResult,
@@ -18,20 +17,18 @@ import type { AnchorId, DomainId, FeatureId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import {
-  anchorStartReplacement as anchorStartReplacementInSeries,
   changeStart,
   setEnd,
   deleteAnchor,
   effectiveEnd,
   type AnchorSeries,
-  type AnchorEntry,
   type SeriesResult,
   normalizeSeries,
   resolveAt,
   withEntrySnapshot,
 } from '../domain/anchor-series';
 import type { AnchorIntervalEditIntent, IntervalRejectReason } from './property/index';
-import { ANCHOR_INTERVAL_OP, PROPERTY_STRINGS, RESTORE_PARENT_CHOICE } from './property/index';
+import { ANCHOR_INTERVAL_OP, RESTORE_PARENT_CHOICE } from './property/index';
 import { extendedIntervalOf, laterDifferentParentOf } from './property/unend-confirm';
 import {
   editFeatureInterval,
@@ -44,7 +41,7 @@ import {
 } from '../domain/affiliation/interval-edit';
 import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
 import { existenceIntervals } from '../domain/hierarchy/existence';
-import { liveExistenceIndex } from './live-lookup';
+import { featureByIdAt, liveExistenceIndex } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { createTerminalShapeCache } from '../domain/spatial/index';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
@@ -213,17 +210,6 @@ export function previewAnchorIntervalForRoot(
   return editIntervalState(root, intent);
 }
 
-/** 移動元のほかに、移動先ちょうどにある自分の錨（B411。畳む規則は記録の側の `changeStart` から導く）。 */
-export function anchorStartReplacement(
-  root: DomainRoot,
-  intent: Extract<AnchorIntervalEditIntent, { op: typeof ANCHOR_INTERVAL_OP.ChangeStart }>,
-): { readonly source: AnchorEntry; readonly destination: AnchorEntry } | null {
-  const series = root.histories.find((h) => h.featureId === intent.featureId)?.series;
-  return series === undefined
-    ? null
-    : anchorStartReplacementInSeries(series, intent.anchorId, intent.newStart, calendar);
-}
-
 /** 存続期間の編集を当てた根（記録はしない）。組み立てと確定の手続きが同じ 1 本を通る。 */
 function editIntervalState(
   root: DomainRoot,
@@ -250,14 +236,6 @@ function editIntervalState(
       if (refusal === 'endHereNoSurvivingPeriod') return { ok: false, reason: { code: refusal } };
     }
   }
-  // 置き換えの確認の答えは、確認した置き換え先にだけ効く（別の記録・別の錨へ付け替えない）。
-  // 中身の違う置き換えで記録が変わることは記録の側が自分で見る（B411 の残り）ので、ここでは渡さない。
-  if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart && intent.approvedReplacement !== undefined) {
-    const replacement = anchorStartReplacement(root, intent);
-    if (replacement === null || replacement.destination.anchor.id !== intent.approvedReplacement) {
-      return { ok: false, reason: { code: 'anchorNotFound', id: intent.approvedReplacement } };
-    }
-  }
   const edited = editFeatureInterval(
     root.histories,
     intent.featureId,
@@ -277,7 +255,8 @@ function editIntervalState(
   // 集約地物の、下位領域の一覧だけが 1 つ前と違う歴史の錨（所属変更が一覧を変えるために作った歴史の錨）を消すと、
   // 1 つ前の歴史の錨が延びるが、その年からの一覧を実際の所属に揃える（B255）ので、同じ年に同じ中身の歴史の錨が
   // またでき、記録は消す前と同じになる。押す前の空打ちも確定もこの 1 本を通るので、予告と確定が同じ答えを出す。
-  if (sameRecords(root, edited.histories)) {
+  const endsAsRead = intent.op === ANCHOR_INTERVAL_OP.ChangeStart || intent.op === ANCHOR_INTERVAL_OP.Delete;
+  if (sameRecords(root, edited.histories, endsAsRead)) {
     if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) {
       return { ok: false, reason: { code: 'startLeavesRecordsUnchanged' } };
     }
@@ -307,8 +286,12 @@ function editIntervalState(
  *   歴史の錨が、利用者が作って後から一覧だけ変わったものだったとき）。
  * - **下位領域の一覧の並び**: 一覧は下位領域の側の所属の写しで、揃え直しは 1 つ前の歴史の錨の並びに足りない下位領域を
  *   後ろへ足して作る。所属変更が書いた並び（移ってきた下位領域が先頭）とは順が違うことがある。
+ *
+ * `endsAsRead` なら、終わりを実際に効く終わりで比べる（開始年の移動と歴史の錨の削除）。どちらも 1 つ前の歴史の錨の終わりを
+ * 書き直すので、次の歴史の錨の始まりと同じ年を終わりに書いてあるかどうかだけが変わることがある。終わりの編集では、その
+ * 書き方そのものが編集の対象なので、書かれたとおりに比べる。
  */
-function sameRecords(root: DomainRoot, after: readonly FeatureHistory[]): boolean {
+function sameRecords(root: DomainRoot, after: readonly FeatureHistory[], endsAsRead: boolean): boolean {
   const before = root.histories;
   if (before.length !== after.length) return false;
   /** 比べるための形: 歴史の錨の id は `ids` の同じ位置のもの、集約地物の下位領域の一覧は並べ直したもの。 */
@@ -317,6 +300,7 @@ function sameRecords(root: DomainRoot, after: readonly FeatureHistory[]): boolea
     series: {
       entries: history.series.entries.map((entry, k) => ({
         ...entry,
+        end: endsAsRead ? effectiveEnd(history.series.entries, k, calendar) : entry.end,
         anchor: createAnchor(
           ids.series.entries[k]!.anchor.id,
           createAnchorSnapshot(
@@ -580,20 +564,38 @@ function newlyEffectiveSpans(before: FeatureHistory | undefined, after: FeatureH
 }
 
 /**
- * 存続期間の編集の断りを、状態行に出す文にする。座標の食い違いならどの地物のどの年かを言い、それ以外は
- * ほかの確定と同じ文（`editRejectionMessage`）。
+ * 開始年の移動で食い違う `at` に地物がもともと存在していたなら、その年が移動でどちらの形になるか。`previous` は動かした跡に
+ * 続く 1 つ前の記録の形、`own` は動かした歴史の錨の形。もともと存在しない年へ広げたのなら null。
+ * ほかの操作でも null。
  */
-export function intervalRejectionText(
-  rejected: RejectedResult,
-  op?: AnchorIntervalEditIntent['op'],
-): string {
+function startMoveShapeAt(
+  base: DomainRoot,
+  intent: AnchorIntervalEditIntent,
+  at: TimePoint,
+): { readonly shape: 'previous' | 'own'; readonly oldStart: TimePoint; readonly newStart: TimePoint } | null {
+  if (intent.op !== ANCHOR_INTERVAL_OP.ChangeStart) return null;
+  const series = base.histories.find((h) => h.featureId === intent.featureId)?.series;
+  const target = series?.entries.find((e) => e.anchor.id === intent.anchorId);
+  if (series === undefined || target === undefined || featureByIdAt(base, at, intent.featureId) === undefined) return null;
+  const moved = changeStart(series, intent.anchorId, intent.newStart, calendar);
+  if (!moved.ok) return null;
+  const now = resolveAt(moved.series, at, calendar);
+  const own = now.kind === 'present' && now.entry.anchor.id === intent.anchorId;
+  return { shape: own ? 'own' : 'previous', oldStart: target.start, newStart: intent.newStart };
+}
+
+/**
+ * 存続期間の編集の断りを、状態行に出す文にする。座標の食い違いならどの地物のどの年かを言い、それ以外は
+ * ほかの確定と同じ文（`editRejectionMessage`）。`base` は編集の前の根。
+ */
+function intervalRejectionText(rejected: RejectedResult, intent: AnchorIntervalEditIntent, base: DomainRoot): string {
   const detail = rejected.detail;
   const divergence = Array.isArray(detail) ? detail.find(isVertexDivergence) : undefined;
   if (divergence === undefined) return editRejectionMessage(rejected);
   const year = formatTimePoint(divergence.at);
   // 錨を消すのを断るときは、存在する年を変えたときの文（「○年にも存在するようにすると」）と言い分ける
   // （バグ狩り 2026-11-08 の 2 回目 1-4）。
-  if (op === ANCHOR_INTERVAL_OP.Delete) {
+  if (intent.op === ANCHOR_INTERVAL_OP.Delete) {
     return divergence.partName === null
       ? CONSISTENCY_BINDING_TEXT.anchorDeleteVertexDivergence(divergence.featureName, divergence.otherName, year)
       : CONSISTENCY_BINDING_TEXT.anchorDeleteVertexDivergenceOfPart(
@@ -602,6 +604,16 @@ export function intervalRejectionText(
           divergence.otherName,
           year,
         );
+  }
+  // 開始年の移動で、もともと存在していた年の形が替わって食い違うなら、「○年にも存在するようにすると」は事実と違う。
+  const change = startMoveShapeAt(base, intent, divergence.at);
+  if (change !== null) {
+    const { featureName, partName, otherName } = divergence;
+    const newStart = formatTimePoint(change.newStart);
+    const oldStart = formatTimePoint(change.oldStart);
+    return change.shape === 'previous'
+      ? CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence(featureName, partName, otherName, year, newStart, oldStart)
+      : CONSISTENCY_BINDING_TEXT.startMoveOwnShapeDivergence(featureName, partName, otherName, year, newStart, oldStart);
   }
   return divergence.partName === null
     ? CONSISTENCY_BINDING_TEXT.intervalVertexDivergence(divergence.featureName, divergence.otherName, year)
@@ -615,10 +627,11 @@ export function intervalRejectionText(
 
 function withIntervalText(
   result: ProcessResult<DomainRoot>,
-  op: AnchorIntervalEditIntent['op'],
+  intent: AnchorIntervalEditIntent,
+  base: DomainRoot,
 ): ProcessResult<DomainRoot> {
   return result.status === PROCESS_STATUS.Rejected
-    ? { ...result, message: intervalRejectionText(result, op) }
+    ? { ...result, message: intervalRejectionText(result, intent, base) }
     : result;
 }
 
@@ -684,15 +697,6 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         ...violation, operation: EDIT_OPERATION.ResolveInterval,
       })),
   });
-  /** 置き換えの承認は、確認した記録にだけ効く。重なりの板からも、別の根に組み直して進めない。 */
-  const staleApproval = ({ snapshot: { intent, base } }: EditProposal<IntervalSnapshot>): RejectedResult | null =>
-    intent.op === ANCHOR_INTERVAL_OP.ChangeStart && intent.approvedReplacement !== undefined && access.getRoot() !== base
-      ? {
-          status: PROCESS_STATUS.Rejected,
-          kind: REJECTION_KIND.ConstraintViolation,
-          message: PROPERTY_STRINGS.draftDiscardChangedContext,
-        }
-      : null;
   return {
     start: (intent) => {
       const root = access.getRoot();
@@ -711,7 +715,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       );
       return {
         ok: true,
-        result: withIntervalText(result, intent.op),
+        result: withIntervalText(result, intent, root),
         proposal,
         cascaded: edited.cascaded,
         restored: edited.restored,
@@ -722,19 +726,15 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       const apply = createAccumulatingApply(
         access, resolvePortsFor(proposal), proposal, spatialCache, detector, stopFor(proposal),
       );
-      return (resolutions) =>
-        staleApproval(proposal) ?? withIntervalText(apply(resolutions), proposal.snapshot.intent.op);
+      const { intent, base } = proposal.snapshot;
+      return (resolutions): ProcessResult<DomainRoot> => withIntervalText(apply(resolutions), intent, base);
     },
     applyResolutionsWithProgressFor: (proposal) => {
-      const apply = createAccumulatingApplyWithProgress(
+      const { intent, base } = proposal.snapshot;
+      return createAccumulatingApplyWithProgress(
         access, resolvePortsFor(proposal), proposal, spatialCache, detector, stopFor(proposal),
-        (result) => withIntervalText(result, proposal.snapshot.intent.op),
+        (result) => withIntervalText(result, intent, base),
       );
-      return (resolutions, request) => {
-        const stale = staleApproval(proposal);
-        if (stale !== null) request.onFinished(stale);
-        else apply(resolutions, request);
-      };
     },
   };
 }

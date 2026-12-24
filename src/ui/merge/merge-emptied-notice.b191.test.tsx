@@ -47,8 +47,9 @@ function planAndApply(root: DomainProject, laterAnchors: (typeof MERGE_LATER_ANC
   expect(features.find((f) => f.id === B191_CHILD)?.parentId).toBe(B191_PARENT);
   const emptied = aggregatesEmptiedByMove(features, targets, undefined);
   expect(emptied).toEqual([]);
-  const later = planMergeLater(root.histories, targets, mergeEndingTargets(features, targets), undefined, at, laterAnchors, CAL);
-  const plan = planMergeEmptiedParents(root.histories, emptied, targets, undefined, at, CAL, later.leaving);
+  const ending = mergeEndingTargets(features, targets);
+  const later = planMergeLater(root.histories, targets, ending, undefined, at, laterAnchors, CAL);
+  const plan = planMergeEmptiedParents(root.histories, emptied, targets, ending, undefined, at, CAL, later.leaving);
   const notice = mergeEmptiedNotice(root.histories, features, targets, undefined, laterAnchors, at, CAL);
   const proposal = buildMergeProposal({
     features,

@@ -74,6 +74,8 @@ export interface RailControlsProps {
   readonly onPopoverOpenChange?: (open: boolean) => void;
   /** ポップオーバーを閉じる契機の指紋（`OptionPopover` の作法 4）。 */
   readonly closeKey: string;
+  /** 読み込み・新規作成で動く世代の印。動いたら、年の欄の打ちかけを捨てる。 */
+  readonly projectLoadNonce: number;
 }
 
 /** 打ちかけを作り直した直後（どの欄もまだ触っていない）。 */
@@ -98,6 +100,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
     focusYearSignal,
     onPopoverOpenChange,
     closeKey,
+    projectLoadNonce,
   } = props;
 
   const unitLabel = UNIT_LABELS[unit];
@@ -135,6 +138,12 @@ export function RailControls(props: RailControlsProps): JSX.Element {
   const yearFocusOriginRef = useRef<HTMLElement | null>(null);
   /** IME の変換確定の Enter を、ジャンプの Enter と取り違えない（`ui/ime-composition.ts` の 1 本）。 */
   const ime = useImeComposition();
+
+  // 別の書類になったら、前の書類で打ちかけた年と断りは捨てる（B534）。下の追従が現在の年を入れ直す。
+  useEffect(() => {
+    setDirty(false);
+    setRefusal(null);
+  }, [projectLoadNonce]);
 
   useEffect(() => {
     if (dirty) return;

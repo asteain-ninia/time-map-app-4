@@ -51,6 +51,7 @@ import { createTerminalShapeCache, type TerminalShapeCache } from '../domain/spa
 import {
   EDIT_OPERATION,
   editRejectionMessage,
+  resolutionRejectionMessage,
   isRingHierarchyRejection,
   ringHierarchyViolationsIntroduced,
   editedShapeViolationsIntroduced,
@@ -405,7 +406,10 @@ interface LiveBindingOptions<Snapshot> {
    * 返す `ports` は束ねの口のまま。
    */
   readonly portsFor?: (proposal: EditProposal<Snapshot>) => ConsistencyPorts<DomainRoot, Snapshot>;
-  /** 確定と解決の両方の断りを「この形を確定しませんでした…」にする（追加・分割・穴あけ・結合。{@link withCreateRefusalMessage}）。 */
+  /**
+   * 確定の断りを「この形を確定しませんでした…」にする（追加・分割・穴あけ・結合。{@link withCreateRefusalMessage}）。
+   * 解決の画面の断りは、どの道具でも {@link resolutionRejectionMessage} の文。
+   */
   readonly createRefusal?: boolean;
 }
 
@@ -456,7 +460,7 @@ function assembleLiveBinding<Snapshot>(
       ), request, finish),
     applyResolutionsWithProgressFor: (proposal) =>
       createAccumulatingApplyWithProgress(
-        access, portsFor(proposal), proposal, spatialCache, detector, undefined, finish,
+        access, portsFor(proposal), proposal, spatialCache, detector, undefined, forResolutionScreen,
       ),
     startProcess: (proposal) =>
       finish(
@@ -468,7 +472,7 @@ function assembleLiveBinding<Snapshot>(
       ),
     applyResolutionsFor: (proposal) => {
       const apply = createAccumulatingApply(access, portsFor(proposal), proposal, spatialCache, detector);
-      return (resolutions) => finish(apply(resolutions));
+      return (resolutions) => forResolutionScreen(apply(resolutions));
     },
   };
 }
@@ -513,6 +517,15 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
   // 足した面の重なりを、その面が効く後の年まで見る（B129）。形を変える編集と同じ検出。
   return assembleLiveBinding(access, ports, { createRefusal: true });
 };
+
+/**
+ * 道具の束ねが重なりの解決の画面へ返す結果（進み具合つきの適用と、そうでない適用の両方が通す）。断りは、どの道具でも
+ * 同じ結び（残す地物の選び方を変えるか、キャンセルして形を直す）の文にする（{@link resolutionRejectionMessage}。B468）。
+ * 確定の側の言い換え（追加・分割の「この形を確定しませんでした…」）は通さない。
+ */
+function forResolutionScreen(result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> {
+  return result.status === PROCESS_STATUS.Rejected ? { ...result, message: resolutionRejectionMessage(result) } : result;
+}
 
 /**
  * 共有頂点の座標の食い違いの関門（B426）で断られたとき、`message` を、どの地物のどの年で

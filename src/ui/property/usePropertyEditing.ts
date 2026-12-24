@@ -21,7 +21,6 @@ import {
 import { featureByIdAt, featuresAt, liveExistenceIndex } from '../live-lookup';
 import type { CascadedEnd } from '../../domain/affiliation/interval-edit';
 import { type FeatureId, asVertexId, asRingId, idToString } from '../../domain/ids';
-import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import type { DomainRoot } from '../consistency-context';
 import {
   useCallback,
@@ -59,18 +58,15 @@ import { propertyEditLabel } from './edit-label';
 import { propertySaveResultText } from './save-result';
 import {
   createLiveIntervalBinding,
-  anchorStartReplacement,
   anchorIntervalRecolorTime,
   anchorIntervalUndoLabelTime,
   previewAnchorIntervalForRoot,
 } from '../consistency-interval-binding';
 import { APP_STRINGS } from '../shell/strings';
-import { cascadedImpactLines } from './end-here-impact';
 import { buildUnendConfirmation, extendedIntervalOf } from './unend-confirm';
 import { anchorDeleteOutcomeAcross } from './existence-status';
 import { createSessionStore } from '../state/store';
 import type { Calendar } from '../../domain/time/calendar';
-import { effectiveEnd } from '../../domain/anchor-series';
 import type { ImpactConfirmDialogProps } from '../shell/ImpactConfirmDialog';
 import type { StatusMessageStore } from '../shell/status-message';
 import type { PropertyDraftStatusStore } from './draft-status';
@@ -95,7 +91,7 @@ export function cascadedImpactsOf(
 
 /**
  * 合成ルートが持つ存続期間の編集の口（B131）。断ったら理由の文で投げ、確定したら真、後の年の重なりや
- * 開始年の置き換え・終わりを延ばす前の確認で板を出して止まったら偽を返す。板の確定は板の側が文を出すので、
+ * 終わりを延ばす前の確認で板を出して止まったら偽を返す。板の確定は板の側が文を出すので、
  * 「この年に終わったことにする」は偽なら成功の文を出さない。素性欄へは戻り値を見ない
  * {@link AnchorIntervalEditDispatch} として渡す。
  */
@@ -515,92 +511,6 @@ export function useAnchorIntervalDispatch({
       dispatchAnchorInterval: (intent) => {
         const before = store.getState();
         const root = before.domain;
-        if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart && intent.approvedReplacement === undefined) {
-          const replacement = anchorStartReplacement(root, intent);
-          if (replacement !== null) {
-            if (before.refuseEditDuringLoad() || !canEdit(before.mode) || intervalConfirmation != null) return false;
-            const approved = { ...intent, approvedReplacement: replacement.destination.anchor.id };
-            const preview = previewAnchorIntervalForRoot(root, approved);
-            if (!preview.ok) throw new Error(intervalRejectionMessage(preview.reason));
-            const entries = root.histories.find((h) => h.featureId === intent.featureId)!.series.entries;
-            const line = (entry: (typeof entries)[number]): string => {
-              const feature = entry.anchor.snapshot.features.find((f) => f.id === intent.featureId);
-              const end = effectiveEnd(entries, entries.indexOf(entry), calendar);
-              const parentAt = (id: FeatureId) => featureByIdAt(root, entry.start, id);
-              const parentId = feature === undefined ? undefined :
-                effectiveParentId(feature, { has: (id) => parentAt(id) !== undefined });
-              const parent = parentId === undefined ? undefined : parentAt(parentId);
-              return PROPERTY_STRINGS.anchorReplaceLine(
-                // 名前の無い地物は空でなく id で呼ぶ（仮決定 74）。その錨の写しに居なければ
-                // 記録から引く（今の年の名前ではない）。
-                feature !== undefined
-                  ? featureDisplayName(feature)
-                  : (featureDisplayNameIn(root.histories, intent.featureId, entry.start, calendar) ??
-                    idToString(intent.featureId)),
-                formatTimePoint(entry.start),
-                end === null ? PROPERTY_STRINGS.openEndLabel : formatTimePoint(end),
-                parentId === undefined ? PROPERTY_STRINGS.anchorReplaceTopLevel :
-                  parent !== undefined
-                    ? featureDisplayName(parent)
-                    : (featureDisplayNameIn(root.histories, parentId, entry.start, calendar) ??
-                      idToString(parentId)),
-              );
-            };
-            const propertyDraft = propertyDraftStatus.readReplacementDraft();
-            const cascades = cascadedImpactLines(cascadedImpactsOf(root, preview.cascaded, calendar));
-            // 中身の無い錨を唯一の中身のある錨へ動かす形では、置き換えた後にこの地物が
-            // どの年にも存在しなくなる（B268）。錨を消す板と同じ空打ちの比べで言う。
-            const gone =
-              anchorDeleteOutcomeAcross(
-                root.histories,
-                preview.finalState.histories,
-                intent.featureId,
-                replacement.destination.start,
-                calendar,
-                liveExistenceIndex(root, calendar),
-              ).kind === 'gone';
-            let answered = false;
-            const close = (): void => {
-              answered = true;
-              setIntervalConfirmation(null);
-            };
-            setIntervalConfirmation({
-              testIdPrefix: 'anchor-replace-impact',
-              title: PROPERTY_STRINGS.anchorReplaceTitle,
-              groups: [
-                { testId: 'anchor-replace-moving', heading: PROPERTY_STRINGS.anchorReplaceMoving, lines: [line(replacement.source)] },
-                { testId: 'anchor-replace-replaced', heading: PROPERTY_STRINGS.anchorReplaceReplaced, lines: [line(replacement.destination)] },
-                ...(gone
-                  ? [{
-                      testId: 'anchor-replace-gone',
-                      heading: PROPERTY_STRINGS.anchorReplaceOutcome,
-                      lines: [PROPERTY_STRINGS.anchorReplaceGone],
-                    }]
-                  : []),
-                { testId: 'anchor-replace-others', heading: PROPERTY_STRINGS.anchorReplaceOthers, lines: cascades },
-              ],
-              confirmLabel: PROPERTY_STRINGS.anchorReplaceConfirm,
-              cancelLabel: PROPERTY_STRINGS.anchorReplaceCancel,
-              onCancel: close,
-              onConfirm: () => {
-                if (answered) return;
-                close();
-                const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
-                if (!deferredIntentStillCurrent(before, store.getState(), onChanged, calendar)) return;
-                if (propertyDraftStatus.readReplacementDraft() !== propertyDraft) {
-                  onChanged();
-                  return;
-                }
-                try {
-                  anchorIntervalDispatchRef.current?.dispatchAnchorInterval(approved);
-                } catch (err) {
-                  statusMessageStore.failure(err instanceof Error ? err.message : String(err));
-                }
-              },
-            });
-            return false;
-          }
-        }
         // 終わりを外す・延ばす前の確認（復活裁定 3・4）。材料（戻らない上位領域・下位領域、
         // 戻る直轄領、後の記録の所属との違い）が無ければ止めずにそのまま確定する。
         // 空打ちが断る形は、板を出さずに下の確定が理由を言う。
@@ -689,7 +599,7 @@ export function useAnchorIntervalDispatch({
                   intent.newEnd === null
                     ? PROPERTY_STRINGS.intervalClearEndLabel
                     : PROPERTY_STRINGS.unendConfirmExtend,
-                cancelLabel: PROPERTY_STRINGS.anchorReplaceCancel,
+                cancelLabel: PROPERTY_STRINGS.unendCancel,
                 note: PROPERTY_STRINGS.impactUndoNote,
                 onCancel: close,
                 onConfirm: (choice) => {

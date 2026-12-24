@@ -80,12 +80,12 @@ interface Face {
 }
 
 /** 画面で描いた面と同じ形（存在期間は［描いた年, 描いた年］）。 */
-function face(id: string, corners: readonly Corner[], year: number, parent?: FeatureId): Face {
+function face(id: string, corners: readonly Corner[], year: number, parent?: FeatureId, name: string = id): Face {
   const p = id.toLowerCase();
   const vertices = corners.map(([lon, lat], i) => createVertex(asVertexId(`${p}${String(i)}`), { lon, lat }));
   const feature = createLeafFeature(
     asFeatureId(id),
-    createBasicAttributes(id, year, year),
+    createBasicAttributes(name, year, year),
     COLOR,
     createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
     parent === undefined ? {} : { parentId: parent },
@@ -1239,7 +1239,7 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
     );
     if (!ended.ok) throw new Error('終わらせられない');
     const one: DomainRoot = { ...drawn, histories: ended.histories };
-    const c2 = face('C2', box(10, 20, 5, 15), 1000, P);
+    const c2 = face('C2', box(10, 20, 5, 15), 1000, P, 'C2国');
     const proposal = proposalOf(c2, 1000);
     const binding = createLiveAddBinding(access(one));
     const first = paused(binding.startProcess(proposal));
@@ -1260,7 +1260,7 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
       detectUnsharedSeamInconsistencies(s.histories, calendar).map(
         (i) => `${i.detail ?? ''}:${i.featureNames.join('|')}@${String(i.atTime?.year)}`,
       ),
-    ).toEqual(['t-junction:C2|P 直轄領@1500']);
+    ).toEqual(['t-junction:C2国|P 直轄領@1500']);
   });
 
   it('対照: 上位領域の辺の途中に利用者が置いた頂点 (20,40) は、削りと関係が無いので直轄領に残る', () => {
