@@ -245,6 +245,10 @@ function checkConstraints(resultState: DomainRoot): readonly unknown[] {
  * path (applyResolutionsFor) uses the SAME bound set so a confirm and a later
  * apply-resolutions over the same proposal see identical spatial detection (no
  * 二重真実源). The public `applyResolution` no-op is thus never reached.
+ *
+ * 確定の直前の片付けもここで足す: 確定で上位領域が下位領域を全て失い、どの年にも存在しなくなったら、残った空の記録も
+ * 落とす（B374・B572・B574）。比べるのは確定の前の記録（試しの記録と比べると、確定の前から存在しない記録まで落とす）。
+ * どの束ねも、重なりの無い確定も［適用］もここを通るので、束ねの側では何も渡さない。
  */
 export function bindPortsToProposal<Snapshot>(
   access: DomainRootAccess,
@@ -262,20 +266,6 @@ export function bindPortsToProposal<Snapshot>(
     ...(detectSpatial.steps === undefined ? {} : { detectSpatialSteps: detectSpatial.steps }),
     applyResolution,
     applyResolutionSteps: applyResolution.steps,
-  };
-}
-
-/**
- * 重なりの解決の［適用］の口。{@link bindPortsToProposal} に、確定の直前の片付けを足す: 解決で面の全域を失って上位領域が
- * どの年にも存在しなくなったら、残った空の記録も落とす（B374・B572）。比べるのは確定の前の記録（試しの記録と比べると、
- * 確定の前から存在しない記録まで落とす）。一気に進む形も区切って進む形も、存続期間の編集も含めたどの束ねも、［適用］は
- * ここを通るので、束ねの側では何も渡さない。重なりの無い確定は通らない。
- */
-function bindPortsToResolution<Snapshot>(
-  ...args: Parameters<typeof bindPortsToProposal<Snapshot>>
-): ConsistencyPorts<DomainRoot, Snapshot> {
-  return {
-    ...bindPortsToProposal(...args),
     settleBeforeCommit: (baseline, finalState) => {
       const histories = settleVacatedAggregates(baseline.histories, finalState.histories, calendar);
       return histories === finalState.histories ? finalState : { ...finalState, histories };
@@ -302,7 +292,7 @@ function runResolutionsGuarded<Snapshot>(
       access.getRoot(),
       proposal,
       resolutions,
-      bindPortsToResolution(access, base, proposal, spatialCache, detector, stopOf),
+      bindPortsToProposal(access, base, proposal, spatialCache, detector, stopOf),
     );
   } catch (error) {
     return rejectionOfThrow(error);
@@ -408,7 +398,7 @@ export function createAccumulatingApplyWithProgress<Snapshot>(
     for (const r of resolutions) proposed.set(r.conflictId, r);
     runStepped(access, (root) => applyResolutionSteps(
       root, proposal, [...proposed.values()],
-      bindPortsToResolution(access, ports, proposal, spatialCache, detector, stopOf),
+      bindPortsToProposal(access, ports, proposal, spatialCache, detector, stopOf),
     ), {
       ...request,
       onFinished: (result) => {

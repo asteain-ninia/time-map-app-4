@@ -241,7 +241,7 @@ export function useToolHost({
    *
    * 上位領域の形が解けない（経度 180 度の継ぎ目など）・面積が保てないときは、上位領域は「形を持ったまま
    * 子を持つ」末端のまま記録される（次に開くと修復を聞かれる）。そのときは状態行でそう言う（黙らない）。
-   * 戻り値はその 1 文（整ったなら null）。
+   * 戻り値の `parentNote` がその 1 文（整ったなら null）。
    */
   const recordAddCommit = useCallback(
     (
@@ -249,11 +249,11 @@ export function useToolHost({
       newFeatureId: FeatureId,
       preference: NextTargetPreference | undefined,
       at: TimePoint,
-    ): string | null => {
-      recordCommit(result, preference, at);
-      if (result.status !== PROCESS_STATUS.Committed) return null;
+    ): ReturnType<RecordAddCommit> => {
+      const gone = recordCommit(result, preference, at);
+      if (result.status !== PROCESS_STATUS.Committed) return { parentNote: null, gone };
       // 上位領域がどこかの年で末端のまま残っていれば言う（判定は `add-settle-note.ts`。単体で固定）。
-      return addParentNotSettledNote(result.state, newFeatureId, at, calendar);
+      return { parentNote: addParentNotSettledNote(result.state, newFeatureId, at, calendar), gone };
     },
     [recordCommit, calendar],
   );
@@ -264,7 +264,8 @@ export function useToolHost({
       newFeatureId: FeatureId,
       committed?: { readonly sharedVertexCount: number },
     ) => {
-      const notSettled = recordAddCommit(
+      // 重なりの無い追加では上位領域は無くならない（下位領域が増えるだけ）ので、`gone` は使わない。
+      const { parentNote: notSettled } = recordAddCommit(
         result,
         newFeatureId,
         { featureId: newFeatureId },
@@ -312,7 +313,9 @@ export function useToolHost({
   const onMergeCommitted = useCallback(
     (result: ProcessResult<DomainRoot>, snapshot: MergeProposal) => {
       if (result.status !== PROCESS_STATUS.Committed) return;
-      recordCommit(result, { featureId: snapshot.resultFeatureId }, store.getState().currentTime);
+      recordCommit(result, { featureId: snapshot.resultFeatureId }, store.getState().currentTime, {
+        mergedAwayIds: snapshot.deletedIds,
+      });
       // 確定したら印を捨てる（設計書 §D.5「捨てる契機: 確定」。所属変更と揃える）。
       store.getState().clearFeatureMarks();
     },

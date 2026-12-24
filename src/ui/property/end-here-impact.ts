@@ -161,8 +161,7 @@ export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar
 }
 
 /**
- * 重なりの解決で確定した後の画面の一番下の行に続ける、どの年にも存在しなくなった集約地物の文（無ければ空文字。B572・
- * B573）。確定の前の記録 `before` と後の記録 `after` を比べて数えるので、道具によらない。`mergedAway` は、合体（結合）の
+ * 確定した後の画面の一番下の行に続ける、どの年にも存在しなくなった集約地物の文（無ければ空文字。B572〜B575）。確定の前の記録 `before` と後の記録 `after` を比べて数えるので、道具によらない。`mergedAway` は、合体（結合）の
  * 対象に選ばれて 1 つになった地物（下位領域を失ったのではないので言わない）。
  */
 export function goneAggregatesStatus(

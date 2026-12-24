@@ -1,10 +1,16 @@
 // 確定で下位領域を全て失い、**どの年にも存在しなくなった上位領域** の、残った空の記録を片付ける 1 本。
-// 所属変更・合体（結合）・存続期間の編集（「この年に終わったことにする」・歴史の錨の削除を含む）と、どの道具でも
-// 重なりの解決の後が通る（B374・B381・B496・B572）。純粋。
+// 所属変更・合体（結合）・存続期間の編集（「この年に終わったことにする」・歴史の錨の削除を含む）の中と、どの道具でも
+// 確定の直前（重なりの有無によらない）が通る（B374・B381・B496・B572・B574）。純粋。
 
 import { FEATURE_KIND, isDirectDomainLeaf } from '../feature';
 import { effectiveEnd } from '../anchor-series';
-import { existenceDiff, existenceIndexOf, existenceIntervals, type ExistenceIndex } from '../hierarchy/existence';
+import {
+  existenceDiff,
+  existenceIndexOf,
+  existenceIntervals,
+  keepsRecordedPresence,
+  type ExistenceIndex,
+} from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -23,14 +29,15 @@ export function withAncestors(index: ExistenceIndex, ids: Iterable<FeatureId>): 
 
 /**
  * 確定の前の記録 `before` と後の記録 `after` を比べ、書き換えた地物とその上位領域のうち、どの年にも存在しなく
- * なったものの記録を {@link dropVacatedAggregates} で落とし、それを指す所属と下位領域の一覧の載りを外す。
+ * なったものの記録を {@link dropVacatedAggregates} で落とし、それを指す所属と下位領域の一覧の載りを外す。片付けた後の
+ * 記録にもう一度当てても変わらない。存在しなくなる地物の無い書き換え（ふつうの移動）は、すぐ抜ける。
  */
 export function settleVacatedAggregates(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
   calendar: Calendar,
 ): readonly FeatureHistory[] {
-  if (before === after) return after;
+  if (before === after || keepsRecordedPresence(before, after, calendar)) return after;
   const candidates = withAncestors(existenceIndexOf(before, calendar), changedHistoryIds(before, after));
   return scrubReferencesToVanished(before, dropVacatedAggregates(before, after, candidates, calendar));
 }

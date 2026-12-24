@@ -50,7 +50,7 @@ import {
 import { featureRecordAtIn } from '../editing/containing-history';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
 import { samePointKey } from '../geo/seam';
-import { aggregateRecordIntervals, existingChildIntervals, existenceIndexOf, existenceIntervals, firstOwnerHistories, type ExistenceIndex } from '../hierarchy/existence';
+import { aggregateRecordIntervals, existingChildIntervals, existenceIndexOf, existenceIntervals, firstOwnerHistories, keepsRecordedPresence, type ExistenceIndex } from '../hierarchy/existence';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -1869,6 +1869,7 @@ export function aggregatesGoneBetween(
   targetId: FeatureId | null,
   calendar: Calendar,
 ): readonly CascadedEnd[] {
+  if (keepsRecordedPresence(before, after, calendar)) return [];
   return cascadedFromFinal(before, after, after, new Set(), changedHistoryIds(before, after), targetId, calendar)
     .filter((c) => c.existsNowhere);
 }

@@ -1,4 +1,4 @@
-// B572・B573: 重なりの解決で最後の下位領域が消え、上位領域がどの年にも存在しなくなったら、どの道具の確定でも、残った
+// B572〜B575: 重なりの解決や重なりの無い確定で最後の下位領域が消え、上位領域がどの年にも存在しなくなったら、どの道具の確定でも、残った
 // 空の記録を一緒に片付け、画面下の結果で言う。片付けるとほかの地物に影響が出る記録は残し、残したと言う。
 // App を丸ごと描いて画面の操作から確かめる（存続期間の編集は `app-vacated-aggregates-b374.test.tsx`）。
 
@@ -6,12 +6,13 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
+import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import { withAutoColorEnabled } from '../domain/attributes';
 import { createEditProposal, PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
 import { aggregate, fid, history, leafTile, type EntrySpec } from '../domain/deletion/fixtures';
 import type { FeatureSnapshot } from '../domain/editing/index';
-import { createLeafFeature, FEATURE_KIND, type Feature } from '../domain/feature';
+import { createLeafFeature, createLineFeature, createPointFeature, FEATURE_KIND, withParentId, type Feature } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency, neverExistingRecords } from '../domain/persistence/consistency';
 import { CAL } from '../domain/persistence/fixtures';
@@ -393,6 +394,125 @@ describe('重なりの解決で、国 N の最後の下位領域 b が消える'
   });
 });
 
+/** b を線・点に置き換える。N の空の歴史の錨と下位領域の一覧はそのまま。 */
+const asLineOrPoint = (project: DomainProject, kind: 'line' | 'point'): DomainProject => ({
+  ...project,
+  histories: project.histories.map((h) => {
+    if (h.featureId !== fid('b')) return h;
+    const tile = leafTile('b', 30, 0, 8, 8);
+    const { id, attributes, color } = tile.feature;
+    const vertices = tile.vertices.slice(0, kind === 'line' ? 2 : 1);
+    const parent = { parentId: fid('N') };
+    const feature = kind === 'line'
+      ? createLineFeature(id, attributes, color, vertices.map((v) => v.id), parent)
+      : createPointFeature(id, attributes, color, vertices[0]!.id, parent);
+    return history('b', [{ year: 1200, features: [feature], vertices }]);
+  }),
+});
+
+const deleteVertices = (...ids: readonly string[]) => async (app: AppBench): Promise<void> => {
+  await select(app, 'b');
+  await app.click('tool-edit.vertex');
+  await select(app, 'b', ids);
+  await app.key('Delete', { code: 'Delete' });
+  await app.click('vertex-delete-impact-confirm');
+};
+const alone = beside(leafTile('b', 30, 0, 8, 8));
+
+/** 重なりの無い確定で、国 N の最後の下位領域 b が無くなる・N から離れる操作。 */
+const LOSING: Record<string, ToolCase> = {
+  輪郭の削除: {
+    world: alone,
+    at: 1200,
+    run: async (app) => {
+      await app.click('tool-edit.ring');
+      await app.click('ring-edit-submode');
+      await taps(app, 'ring-edit-input-layer', [[34, 4], [34, 4]]);
+      await app.click('ring-delete-impact-confirm');
+    },
+  },
+  '頂点の削除（面）': { world: alone, at: 1200, run: deleteVertices('v-b-0', 'v-b-1') },
+  '頂点の削除（線）': { world: (shell) => asLineOrPoint(alone(shell), 'line'), at: 1200, run: deleteVertices('v-b-0') },
+  '頂点の削除（点）': { world: (shell) => asLineOrPoint(alone(shell), 'point'), at: 1200, run: deleteVertices('v-b-0') },
+  所属変更: {
+    world: alone,
+    at: 1200,
+    run: async (app) => {
+      await app.click('tool-edit.reparent');
+      await taps(app, 'reparent-input-layer', [[34, 4], [5, 5]]);
+      await app.click('reparent-confirm');
+      await confirmWhenReady(app, 'reparent-options-confirm');
+    },
+  },
+  '合体（結合）': {
+    world: beside(leafTile('b', 10, 0, 10, 10, undefined, [A])),
+    at: 1200,
+    run: TOOLS['合体（結合）']!.run,
+  },
+};
+
+describe('重なりの無い確定で、国 N が最後の下位領域 b を失う', () => {
+  it.each(Object.entries(LOSING).flatMap(([name, c]) =>
+    (['empty', 'plain', 'domain'] as const).map((shell) => [name, shell, c] as const)))(
+    '%s（%s）: 残った記録を片付け、無くなったことを 1 回だけ言う',
+    async (_name, shell, c) => {
+      const app = await mount(c.world(shell), c.at);
+      const before = rootOf(app);
+      const broken = checkConsistency(before, CAL).inconsistencies.length;
+      await c.run(app);
+      await waitFor(() => expect(rootOf(app)).not.toBe(before));
+      await app.flush(); // 確かめのダイアログが閉じきるまで待つ（閉じる前の Ctrl+Z は効かない）。
+      expect(app.has('conflict-dialog')).toBe(false);
+      const after = rootOf(app);
+      expect(recordOf(after, 'N') !== undefined).toBe(shell === 'domain');
+      expect(statusOf(app)).toMatch(/を行いました。下位領域/);
+      expect(statusOf(app)).toContain(shell === 'domain' ? kept('国 N') : whole('国 N'));
+      expect(statusOf(app).split('国 N')).toHaveLength(2);
+      expect(never(after)).toEqual(shell === 'domain' ? never(before).concat('N').sort() : never(before));
+      for (const id of ['O', 'w', 'd']) expect(recordOf(after, id)).toBe(recordOf(before, id));
+      // 所属変更・合体（結合）は自分でも片付けている。確定した記録にもう一度当てても変わらない。
+      expect(settleVacatedAggregates(before.histories, after.histories, CAL)).toBe(after.histories);
+      expect(checkConsistency(after, CAL).inconsistencies.length).toBeLessThanOrEqual(broken + (shell === 'domain' ? 1 : 0));
+      await undoRedo(app, before);
+    },
+  );
+});
+
+describe('国 N の下位領域そのものを、重なり無しで編集する', () => {
+  // 操作する面（a・t）を N の下に、b を最上位に置く。所属変更と合体（結合）は N から離れるので上で見る。
+  const placed = (h: History, parent: string | undefined): History => history(String(h.featureId), h.series.entries.map((e) => ({
+    year: e.start.year,
+    features: e.anchor.snapshot.features.map((f) => withParentId(f, parent === undefined ? undefined : fid(parent))),
+    vertices: [...e.anchor.snapshot.vertices.byId.values()],
+  })));
+  const under = (project: DomainProject): DomainProject => {
+    const id = project.histories.some((h) => h.featureId === fid('t')) ? 't' : 'a';
+    return {
+      ...project,
+      histories: project.histories.map((h) => {
+        if (h.featureId === fid(id)) return placed(h, 'N');
+        if (h.featureId === fid('b')) return placed(h, undefined);
+        if (h.featureId !== fid('N')) return h;
+        return history('N', [
+          { year: 900, features: [country('N', [])], vertices: [] },
+          { year: 1000, features: [country('N', [id])], vertices: [] },
+        ]);
+      }),
+    };
+  };
+  it.each(ALL.filter(([name]) => !['所属変更', '合体（結合）', '集約地物の移動'].includes(name)))(
+    '%s: N は残り、何も足さない', async (_name, c) => {
+      const app = await mount(under(c.world('apart')), c.at);
+      const before = rootOf(app);
+      await c.run(app);
+      await waitFor(() => expect(rootOf(app)).not.toBe(before));
+      expect(recordOf(rootOf(app), 'N')).toBeDefined();
+      expect(statusOf(app)).not.toContain('下位領域を全て失った');
+      expect(never(rootOf(app))).toEqual(never(before));
+    },
+  );
+});
+
 describe('言い方と範囲', () => {
   const move = TOOLS['面の移動']!;
 
@@ -513,6 +633,18 @@ describe('言い方と範囲', () => {
     await resolveAgainst(app, 'b');
     expect(['P', 'Q', 'N'].map((id) => recordOf(rootOf(app), id))).toEqual([undefined, undefined, undefined]);
     expect(statusOf(app)).toContain(whole('国 N'));
+  });
+
+  it('合体（結合）: 重なりの無い確定でも、対象に選んだ国は言わない', async () => {
+    const app = await mount(twoCountries(leafTile('b', 50, 5, 4, 4), 1200), 1000);
+    act(() => app.store.getState().setFeatureMarks([fid('P'), fid('Q')]));
+    await app.click('tool-edit.merge');
+    await app.click('merge-confirm');
+    await confirmWhenReady(app, 'merge-options-confirm');
+    await waitFor(() => expect(recordOf(rootOf(app), 'Q')).toBeUndefined());
+    expect(recordOf(rootOf(app), 'P')).toBeUndefined();
+    expect(statusOf(app)).toContain('結合を行いました');
+    expect(statusOf(app)).not.toContain('下位領域を全て失った');
   });
 
   it('一気に進む［適用］の口でも、区切って進む口と同じ記録になる', () => {
