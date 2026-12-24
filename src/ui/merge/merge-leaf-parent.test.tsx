@@ -26,11 +26,9 @@ import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../
 import {
   allowedMergeParentCandidates,
   buildMergeProposal,
-  MERGE_LATER_ANCHORS,
   propertyInherit,
   MERGE_STATUS,
   toMergeEditProposal,
-  type MergeLaterAnchors,
 } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { MSG_MERGE_OPERATION_NAME } from '../../domain/merge/messages';
@@ -167,7 +165,6 @@ function runMerge(
   year: number,
   targetIds: readonly string[],
   decision: ParentDecision,
-  laterAnchors?: MergeLaterAnchors,
   directDomainNameOverride?: string,
 ): ProcessResult<DomainRoot> {
   const ids = idPorts();
@@ -181,7 +178,6 @@ function runMerge(
       properties: { attributes: createBasicAttributes('結果', 0, 1), color: leafTile('z', 0, 0, 1, 1).feature.color },
     },
     ids,
-    ...(laterAnchors === undefined ? {} : { laterAnchors }),
     ...(directDomainNameOverride === undefined ? {} : { directDomainNameOverride }),
   });
   if (merge.status !== MERGE_STATUS.Proposal) throw new Error(`提案が断られた: ${JSON.stringify(merge)}`);
@@ -195,10 +191,9 @@ function commitMerge(
   year: number,
   targetIds: readonly string[],
   decision: ParentDecision,
-  laterAnchors?: MergeLaterAnchors,
   directDomainNameOverride?: string,
 ) {
-  const result = runMerge(root, year, targetIds, decision, laterAnchors, directDomainNameOverride);
+  const result = runMerge(root, year, targetIds, decision, directDomainNameOverride);
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${JSON.stringify(result)}`);
   return result;
 }
@@ -661,11 +656,11 @@ describe('結果地物に終わりがある（B77。結合の主体が全部あ�
 });
 
 describe('形 7: 結合で消える地物に後の年の錨があり（B218）、置き場に末端地物を選ぶ', () => {
-  /** 国 N（州 n1・n2）が 3500 年からの錨（名前を変えた）を持つ。 */
-  function nWithLater(): DomainProject {
+  /** 国 N（州 n1・n2）が 3500 年からの錨（名前を変えた）を持つ。`nEnd` を渡すと、N はその年に一度終わる（3500 年まで時間的飛び地）。 */
+  function nWithLater(nEnd: number | null = null): DomainProject {
     const nAgg = aggregate('N', ['n1', 'n2']);
     return project([
-      hist('N', [[0, null, [nAgg], []], [3500, null, [{ ...nAgg, attributes: { ...nAgg.attributes, name: '後の N' } }], []]]),
+      hist('N', [[0, nEnd, [nAgg], []], [3500, null, [{ ...nAgg, attributes: { ...nAgg.attributes, name: '後の N' } }], []]]),
       hist('n1', [[0, null, [n1.feature], n1.vertices]]),
       hist('n2', [[0, null, [n2.feature], n2.vertices]]),
       hist('R', [[0, null, [aggregate('R', ['s1'])], []]]),
@@ -674,10 +669,10 @@ describe('形 7: 結合で消える地物に後の年の錨があり（B218）�
     ]);
   }
 
-  it('結合した年で終わらせる: 3500 年からも結果地物（n1・n2・s1）が K の下に居て、K は集約地物と直轄領', () => {
+  it('N は結合した年で終わる: 3500 年からも結果地物（n1・n2・s1）が K の下に居て、K は集約地物と直轄領', () => {
     const before = nWithLater();
     expect(inconsistenciesOf(before)).toEqual([]);
-    const after = expectSound(before, commitMerge(before, 3200, ['N', 'R'], parentExisting(fid('K')), MERGE_LATER_ANCHORS.EndAtMerge));
+    const after = expectSound(before, commitMerge(before, 3200, ['N', 'R'], parentExisting(fid('K'))));
     expect(at(after, 3500, 'N')).toBeUndefined();
     expect(childIdsAt(after, 3500, 'RES1')).toEqual(['n1', 'n2', 's1']);
     for (const year of [3200, 3500, 4000]) {
@@ -688,9 +683,10 @@ describe('形 7: 結合で消える地物に後の年の錨があり（B218）�
     expect(kindAt(after, 3199, 'K')).toBe('leaf');
   });
 
-  it('後の年の錨の年から再び現れる: 3500 年から N が n1・n2 と一緒に戻り、結果地物は s1 だけで K の下に残る', () => {
-    const before = nWithLater();
-    const after = expectSound(before, commitMerge(before, 3200, ['N', 'R'], parentExisting(fid('K')), MERGE_LATER_ANCHORS.Reappear));
+  it('N が時間的飛び地の後に戻る: 3500 年から N が n1・n2 と一緒に戻り、結果地物は s1 だけで K の下に残る', () => {
+    const before = nWithLater(3300);
+    expect(inconsistenciesOf(before)).toEqual([]);
+    const after = expectSound(before, commitMerge(before, 3200, ['N', 'R'], parentExisting(fid('K'))));
     expect(at(after, 3400, 'N')).toBeUndefined();
     expect(at(after, 3500, 'N')?.attributes.name).toBe('後の N');
     expect(parentAt(after, 3500, 'n1')).toBe('N');
@@ -701,20 +697,20 @@ describe('形 7: 結合で消える地物に後の年の錨があり（B218）�
     }
   });
 
-  it('後の年の錨の年から再び現れる（N も R も 3500 年に錨がある）: 結果地物は下位領域を全部失って 3500 年に終わり、K はその年から元の末端地物に戻る', () => {
-    const base0 = nWithLater();
+  it('N も R も 3300 年に一度終わり 3500 年に戻る: 結果地物は 3300 年に終わり、K はその年から元の末端地物に戻る', () => {
+    const base0 = nWithLater(3300);
     const rAgg = aggregate('R', ['s1']);
     const before = project([
       ...base0.histories.filter((h) => String(h.featureId) !== 'R'),
-      hist('R', [[0, null, [rAgg], []], [3500, null, [{ ...rAgg, attributes: { ...rAgg.attributes, name: '後の R' } }], []]]),
+      hist('R', [[0, 3300, [rAgg], []], [3500, null, [{ ...rAgg, attributes: { ...rAgg.attributes, name: '後の R' } }], []]]),
     ]);
     expect(inconsistenciesOf(before)).toEqual([]);
-    const after = expectSound(before, commitMerge(before, 3200, ['N', 'R'], parentExisting(fid('K')), MERGE_LATER_ANCHORS.Reappear));
-    expect(at(after, 3499, 'RES1')?.kind).toBe('aggregate');
-    expect(at(after, 3500, 'RES1')).toBeUndefined();
+    const after = expectSound(before, commitMerge(before, 3200, ['N', 'R'], parentExisting(fid('K'))));
+    expect(at(after, 3299, 'RES1')?.kind).toBe('aggregate');
+    expect(at(after, 3300, 'RES1')).toBeUndefined();
     expect(parentAt(after, 3500, 's1')).toBe('R');
-    expect(kindAt(after, 3499, 'K')).toBe('aggregate');
-    for (const year of [3500, 4000]) {
+    expect(kindAt(after, 3299, 'K')).toBe('aggregate');
+    for (const year of [3300, 3500, 4000]) {
       expect(kindAt(after, year, 'K')).toBe('leaf');
       expect(directDomainsAt(after, year, 'K')).toEqual([]);
     }
@@ -755,7 +751,7 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
 
   it('欄に入れた名前で直轄領ができ、所属変更で同じ名前を入れた結果と年ごとに一致する（取り消し・やり直し・開き直し）', () => {
     const before = base();
-    const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P')), undefined, '  新王領  '));
+    const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P')), '  新王領  '));
     const oracle = reparentAt(withUnion(before.histories, ab, 0), 3000, ['AB'], 'P', '新王領');
     const names = (root: DomainProject) =>
       years.map((y) => [y, kindAt(root, y, 'P'), directDomainsAt(root, y, 'P').map((id) => at(root, y, id)?.attributes.name)]);
@@ -777,7 +773,7 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
     expect(childIdsAt(plain, 3000, 'P')).toEqual(['D', 'RES1']);
     expect(at(plain, 3000, 'D')?.attributes.name).toBe('王領');
 
-    const renamed = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P')), undefined, '新王領'));
+    const renamed = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P')), '新王領'));
     expect(allDirectDomainIds(renamed)).toEqual(['D']);
     expect(at(renamed, 3000, 'D')?.attributes.name).toBe('新王領');
     expect(at(renamed, 2000, 'D')?.attributes.name).toBe('王領');
@@ -806,7 +802,7 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
     act(() => result.current.start());
     act(() => result.current.setTargets([fid('A'), fid('B')]));
     act(() =>
-      result.current.confirmWith(parentExisting(fid('P')), propertyInherit(fid('A')), MERGE_LATER_ANCHORS.EndAtMerge, {
+      result.current.confirmWith(parentExisting(fid('P')), propertyInherit(fid('A')), {
         directDomainNameOverride: '新王領',
       }),
     );
@@ -823,7 +819,7 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
     expect(previewOf(root, 1500, ['C', 'D'], 'B')).toBeNull();
     const [dd] = allDirectDomainIds(root);
     const nameBefore = at(root, 2000, dd!)?.attributes.name;
-    const after = expectSound(root, commitMerge(root, 1500, ['C', 'D'], parentExisting(fid('B')), undefined, '別の名前'));
+    const after = expectSound(root, commitMerge(root, 1500, ['C', 'D'], parentExisting(fid('B')), '別の名前'));
     expect(kindAt(after, 3000, 'B')).toBe('aggregate');
     for (const y of [2000, 3000, 4000]) expect(at(after, y, dd!)?.attributes.name).toBe(nameBefore);
   });

@@ -28,7 +28,7 @@ import { FEATURE_KIND, withAttributes, type Feature } from '../../domain/feature
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
-import { MERGE_LATER_ANCHORS, PROPERTY_DECISION } from '../../domain/merge/decision';
+import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import {
   checkConsistency,
   manifestToProject,
@@ -169,8 +169,8 @@ function reparent(root: DomainProject, year: number, targets: readonly string[],
   return committed(res as Parameters<typeof committed>[0]);
 }
 
-/** 合体（結合）。後の年の錨は `later` で選ぶ（既定は「合体の年に終わる」）。 */
-function merge(root: DomainProject, year: number, targets: readonly string[], later: 'end' | 'reappear' = 'end'): DomainProject {
+/** 合体（結合）。 */
+function merge(root: DomainProject, year: number, targets: readonly string[]): DomainProject {
   const t = Y(year);
   const features = featuresAt(root, t);
   const p = `m${String((seq += 1))}`;
@@ -188,7 +188,6 @@ function merge(root: DomainProject, year: number, targets: readonly string[], la
     propertyDecision: { kind: PROPERTY_DECISION.New, properties: { attributes: createBasicAttributes(`${p}R`, 0, 1), color: features[0]!.color } },
     ids,
     reusable: createMergeVertexReuseCheck(root.histories, t, calendar),
-    laterAnchors: later === 'reappear' ? MERGE_LATER_ANCHORS.Reappear : MERGE_LATER_ANCHORS.EndAtMerge,
   });
   if (m.status !== MERGE_STATUS.Proposal) throw new Error(`合体の提案が断られた: ${JSON.stringify(m).slice(0, 300)}`);
   const res = createLiveMergeBinding(access(root, p)).startProcess(toMergeEditProposal(m.proposal, t));
@@ -387,11 +386,11 @@ describe('F8 全部の年から削除の後に歴史の錨を削除しても、�
     expectSaves(after);
   });
 
-  it('形を無くした年の歴史の錨を持つ地物を、始まりの年に合体（結合）して「再び現れる」を選んでも、中身の無い錨だけの歴史が残らない', () => {
-    // E を 1800 年に形を無くす（E の歴史に 1800 年の中身の無い錨が残る）→ 0 年に B と E を合体し、後の年の錨から再び現れる。
+  it('形を無くした年の歴史の錨を持つ地物を、始まりの年に合体（結合）しても、中身の無い錨だけの歴史が残らない', () => {
+    // E を 1800 年に形を無くす（E の歴史に 1800 年の中身の無い錨が残る）→ 0 年に B と E を合体する。
     const root = vanish(flat(), 'E', 1800);
     expect(seriesOf(root, 'E')).toBe('0{E} 1800{}');
-    const after = merge(root, 0, ['B', 'E'], 'reappear');
+    const after = merge(root, 0, ['B', 'E']);
     expect(seriesOf(after, 'E')).toBeUndefined();
     expectSaves(after);
   });

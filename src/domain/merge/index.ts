@@ -25,8 +25,6 @@ export {
   type PropertyDecision,
   propertyInherit,
   propertyNew,
-  MERGE_LATER_ANCHORS,
-  type MergeLaterAnchors,
 } from './decision';
 
 export {
@@ -67,8 +65,10 @@ export {
   MSG_MERGE_LONG_EDGE,
   MSG_MERGE_INHERIT_SOURCE,
   MSG_MERGE_INTERNAL,
+  msgMergeLaterShape,
   msgMergeParentCycle,
   mergeRejectMessage,
 } from './messages';
 
+export { MergeLaterShapeError } from './later-shape-refusal';
 export { MergeParentCycleError } from './parent-cycle-refusal';

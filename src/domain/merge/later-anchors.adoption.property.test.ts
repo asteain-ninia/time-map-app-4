@@ -47,7 +47,7 @@ import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-t
 import { timePointYear } from '../time/time-point';
 import type { Vertex } from '../vertex';
 
-import { MERGE_LATER_ANCHORS, propertyInherit, type MergeLaterAnchors } from './decision';
+import { propertyInherit } from './decision';
 import { MergeParentCycleError } from './parent-cycle-refusal';
 import { planMergeTargetFates } from './later-anchors';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal, type MergeProposal } from './proposal';
@@ -219,7 +219,6 @@ function applyPreOp(root: DomainProject, r: () => number, ids: Minter): DomainPr
 interface MergePlan {
   readonly year: number;
   readonly proposal: MergeProposal;
-  readonly laterAnchors: MergeLaterAnchors;
 }
 
 /** 合体を選ぶ（集約地物どうし・混在・隣り合う末端地物どうし。提案が断られたら null）。合体する年は前の年に寄せる。 */
@@ -256,7 +255,6 @@ function planMerge(root: DomainProject, r: () => number, ids: Minter): MergePlan
             const to = pick(r, aggregates);
             return to === undefined ? parentNone : parentExisting(to.id);
           })();
-  const laterAnchors = r() < 0.6 ? MERGE_LATER_ANCHORS.EndAtMerge : MERGE_LATER_ANCHORS.Reappear;
   const built = buildMergeProposal({
     features,
     vertices: store,
@@ -264,9 +262,8 @@ function planMerge(root: DomainProject, r: () => number, ids: Minter): MergePlan
     parentDecision,
     propertyDecision: propertyInherit(first.id),
     ids,
-    laterAnchors,
   });
-  return built.status === MERGE_STATUS.Proposal ? { year, proposal: built.proposal, laterAnchors } : null;
+  return built.status === MERGE_STATUS.Proposal ? { year, proposal: built.proposal } : null;
 }
 
 // --- 年ごとの姿 --------------------------------------------------------------
@@ -376,7 +373,7 @@ function violationsOf(seed: number): readonly string[] | null {
   const targets = new Set(plan.proposal.targetIds.map(String));
   const resultId = String(plan.proposal.resultFeatureId);
   const goneOf = new Map<string, TimeInterval>(
-    planMergeTargetFates(before.histories, plan.proposal.deletedIds, y(at), plan.laterAnchors, CAL).map((f) => [String(f.featureId), f.gone]),
+    planMergeTargetFates(before.histories, plan.proposal.deletedIds, y(at), CAL).map((f) => [String(f.featureId), f.gone]),
   );
   const inGone = (parent: string | null, year: number): boolean => {
     const gone = parent === null ? undefined : goneOf.get(parent);

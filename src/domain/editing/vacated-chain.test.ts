@@ -11,7 +11,7 @@ import type { Feature } from '../feature';
 import { existenceIndexOf, existenceIntervals, existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { createIdGeneratorState } from '../id-generator';
 import { asRingId, asVertexId } from '../ids';
-import { MERGE_LATER_ANCHORS, propertyInherit } from '../merge/decision';
+import { propertyInherit } from '../merge/decision';
 import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { neverExistingRecords } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
@@ -62,7 +62,6 @@ function merge(root: DomainProject, year: number, targets: readonly [string, str
     targetIds: targets.map(fid),
     parentDecision: parentNone,
     propertyDecision: propertyInherit(fid(targets[0])),
-    laterAnchors: MERGE_LATER_ANCHORS.EndAtMerge,
     ids: {
       nextFeatureId: () => fid(`m-f${String((n += 1))}`),
       nextVertexId: () => asVertexId(`m-v${String((n += 1))}`),

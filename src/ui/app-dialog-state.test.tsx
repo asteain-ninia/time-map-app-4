@@ -104,8 +104,11 @@ function quietWorld(): DomainProject {
   };
 }
 
-/** ビーは 1200 年に終わり、シーが 1300 年からその跡へ広がる。ビーの土地が 1300 年まで続くと重なる。 */
-function laterOverlapWorld(): DomainProject {
+/**
+ * ビーは 1200 年に終わり、シーが 1300 年からその跡へ広がる。ビーの土地が 1300 年まで続くと重なる。
+ * `bEnds` が偽なら、ビーは終わらず、1300 年から初めから重なっている。
+ */
+function laterOverlapWorld(bEnds = true): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10);
   const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
   const c = leafTile('c', 20, 0, 10, 10, undefined, [b]);
@@ -114,7 +117,7 @@ function laterOverlapWorld(): DomainProject {
     ...buildEmptyProject(),
     histories: [
       history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
-      history('b', [{ year: 1000, end: 1200, features: [b.feature], vertices: b.vertices }]),
+      history('b', [{ year: 1000, ...(bEnds ? { end: 1200 } : {}), features: [b.feature], vertices: b.vertices }]),
       history('c', [
         { year: 1000, features: [c.feature], vertices: c.vertices },
         { year: 1300, features: [wide.feature], vertices: wide.vertices },
@@ -1046,7 +1049,8 @@ describe('競合解決のダイアログを閉じた後の道具', () => {
   });
 
   it('印を付けた 2 つの合体を、重なりを解決して確定したら、印も捨てる（直接の確定と同じ）', async () => {
-    const app = await mount(laterOverlapWorld());
+    const app = await mount(laterOverlapWorld(false));
+    await app.click('repair-apply'); // 開くときの修復: 1300 年からの b と c の重なりを残す。
     await startEditing(app, 1150);
     act(() => app.store.getState().setFeatureMarks([fid('a'), fid('b')]));
     await app.click('tool-edit.merge');

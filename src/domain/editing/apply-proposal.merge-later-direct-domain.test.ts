@@ -1,12 +1,12 @@
 // 合体（結合）で消える地物が、合体した年より後の年に持つ直轄領（B345。バグ狩り 9 の新 2）。
 //
 // 2000 年に D を末端地物 C の下へ移す（C は 2000 年から集約地物になり、直轄領ができる）。その後、前の年 1200 に
-// D と C を合体し、「合体した年で終わる」を選ぶ。直す前は、C は 1200 年で終わるのに C の直轄領が 2000 年から残り、
+// D と C を合体する。直す前は、C は 1200 年で終わるのに C の直轄領が 2000 年から残り、
 // データ整合性チェックと保存の前の確認が「上位領域が存在しない直轄領」と言った。直轄領は結果地物と 2000 年に
 // 重なるので、競合解決のダイアログも出た。
 //
 // 決まり: 消える地物が居なくなる区間では、その地物の直轄領も一緒に無くす（「この年に終わったことにする」と同じ
-// `cutDirectDomainWithin`）。区間の外（時間的飛び地を挟んで戻る年・再び現れる年）の直轄領は残す。
+// `cutDirectDomainWithin`）。区間の外（時間的飛び地を挟んで戻る年）の直轄領は残す。
 // 消える地物の下へ後の年に加わる、結ぶ対象でない下位領域は、その年から結果地物の下へ移る（所有者の答え 2026-12-11。
 // B262）。結果地物が末端地物なら、その年から集約地物と（結果地物の形から作る）直轄領になる。
 
@@ -26,7 +26,7 @@ import {
   type Feature,
 } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
-import { MERGE_LATER_ANCHORS, parentNone, propertyNew, type MergeLaterAnchors } from '../merge/decision';
+import { parentNone, propertyNew } from '../merge/decision';
 import { COLOR, makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { recordsLeftWithoutExistence } from '../hierarchy/fixtures-existence';
@@ -81,7 +81,6 @@ function merge(
   root: DomainProject,
   year: number,
   targets: readonly string[],
-  laterAnchors: MergeLaterAnchors,
   color: ColorInfo = COLOR,
 ): { readonly after: DomainProject; readonly resultId: string } {
   const { features, store } = effectiveStateAt(root, Y(year), CAL);
@@ -93,7 +92,6 @@ function merge(
     propertyDecision: propertyNew({ attributes: createBasicAttributes('結んだ国', 0, 3000), color }),
     ids: makeIdPorts(),
     reusable: createMergeVertexReuseCheck(root.histories, Y(year), CAL),
-    laterAnchors,
   });
   if (built.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(built).slice(0, 200));
   return {
@@ -120,11 +118,11 @@ const problems = (root: DomainProject): string[] => [
 ];
 
 describe('合体で消える地物の後の年の直轄領（B345）', () => {
-  it('後の年に集約地物になった地物を前の年に合体し「合体した年で終わる」を選ぶと、後の年の直轄領も無くなる', () => {
+  it('後の年に集約地物になった地物を前の年に合体すると、後の年の直轄領も無くなる', () => {
     const moved = reparent(base(), 2000, ['D'], 'C');
     expect(directDomainAt(moved, 2000, 'C')).toBeDefined();
 
-    const { after, resultId } = merge(moved, 1200, ['D', 'C'], MERGE_LATER_ANCHORS.EndAtMerge);
+    const { after, resultId } = merge(moved, 1200, ['D', 'C']);
 
     // 直轄領はどの年にも残らず、検査も保存の前の確認も何も言わない（結果地物と重なる相手も無いので、競合も出ない）。
     expect(anyDirectDomainRecord(after)).toBe(false);
@@ -141,7 +139,7 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
     const moved = reparent(base(), 2000, ['D', 'E'], 'C');
     const cDirectDomainId = directDomainAt(moved, 2000, 'C')?.id;
     expect(cDirectDomainId).toBeDefined();
-    const { after, resultId } = merge(moved, 1200, ['D', 'C'], MERGE_LATER_ANCHORS.EndAtMerge);
+    const { after, resultId } = merge(moved, 1200, ['D', 'C']);
 
     expect(problems(after)).toEqual([]);
     // C の直轄領はどの年にも残らない。
@@ -160,22 +158,12 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
     );
   });
 
-  it('「後の年の錨の年から再び現れる」を選ぶと、C が戻る 2000 年からの直轄領は残る', () => {
-    const moved = reparent(base(), 2000, ['D'], 'C');
-    const { after } = merge(moved, 1200, ['D', 'C'], MERGE_LATER_ANCHORS.Reappear);
-
-    expect(directDomainAt(after, 2000, 'C')).toBeDefined();
-    expect(directDomainAt(after, 1500, 'C')).toBeUndefined();
-    // 上位領域の居ない年に直轄領の記録を残さない（読み込みの検査は問 2 の段 Q2-3 から、この形を言わないので記録を見る）。
-    expect(recordsLeftWithoutExistence(after.histories, CAL).map((r) => r.detail)).not.toContain('direct-domain-parent-absent');
-  });
-
   it('時間的飛び地を挟んで戻る年の直轄領は残す（居なくなる区間の外）', () => {
     // C は 0〜1500 年と 2000 年から居る。2000 年に D を C の下へ移すと、C は 2000 年から集約地物と直轄領になる。
     const moved = reparent(base({ end: 1500, back: 2000 }), 2000, ['D'], 'C');
     expect(directDomainAt(moved, 2000, 'C')).toBeDefined();
 
-    const { after } = merge(moved, 1200, ['D', 'C'], MERGE_LATER_ANCHORS.EndAtMerge);
+    const { after } = merge(moved, 1200, ['D', 'C']);
 
     const cAt2000 = resolveAt(
       after.histories.find((h) => h.featureId === fid('C'))!.series,
@@ -196,7 +184,7 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
     expect(dd).toBeDefined();
 
     const resultColor = createColorInfo(true, '#00f', '#0f0', '#000');
-    const { after, resultId } = merge(moved, 1200, ['C', 'D'], MERGE_LATER_ANCHORS.EndAtMerge, resultColor);
+    const { after, resultId } = merge(moved, 1200, ['C', 'D'], resultColor);
 
     for (const year of [1200, 2000]) {
       const kept = effectiveStateAt(after, Y(year), CAL).features.find((f) => f.id === dd!.id);
@@ -247,7 +235,7 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
     };
 
     const resultColor = createColorInfo(true, '#00f', '#0f0', '#000');
-    const { after, resultId } = merge(named, 1200, ['C', 'D'], MERGE_LATER_ANCHORS.EndAtMerge, resultColor);
+    const { after, resultId } = merge(named, 1200, ['C', 'D'], resultColor);
 
     const kept = effectiveStateAt(after, Y(1200), CAL).features.find((f) => f.id === dd!.id);
     expect(kept?.parentId === undefined ? undefined : String(kept.parentId)).toBe(resultId);
