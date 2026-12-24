@@ -22,7 +22,8 @@ import {
   untrimmableConflictOf,
   createEditProposal,
   startProcess,
-  applyResolutions,
+  applyResolutionSteps,
+  finishProcessSteps,
   conflictIdFor,
   DEFAULT_MAX_CONVERGENCE_ROUNDS,
   MSG_TIME_VALIDATION_FAILED,
@@ -225,7 +226,7 @@ describe('受け入れ基準3: 解決方針の適用 (FR-63)', () => {
     });
 
     const resolution = resolutionFor(c, FA, FB);
-    const result = applyResolutions(EMPTY_STATE, proposalFor(FA, 'a'), [resolution], ports);
+    const result = finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), [resolution], ports));
 
     expect(result.status).toBe(PROCESS_STATUS.Committed);
     if (result.status !== PROCESS_STATUS.Committed) return;
@@ -246,12 +247,12 @@ describe('受け入れ基準4: 全競合解決まで未確定 / 単一アンド�
     const log: SpyLog = { calls: [] };
     const ports = makePorts(log, { detectSpatial: () => [c1, c2] });
 
-    const result = applyResolutions(
+    const result = finishProcessSteps(applyResolutionSteps(
       EMPTY_STATE,
       proposalFor(FA, 'a'),
       [resolutionFor(c1, FA, FB)], // only c1 has a policy
       ports,
-    );
+    ));
     expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (result.status !== PROCESS_STATUS.ConflictsPending) return;
     expect(result.unresolvedConflictIds).toEqual([c2.id]);
@@ -276,12 +277,12 @@ describe('受け入れ基準4: 全競合解決まで未確定 / 単一アンド�
       },
     });
 
-    const result = applyResolutions(
+    const result = finishProcessSteps(applyResolutionSteps(
       EMPTY_STATE,
       proposalFor(FA, 'a'),
       [resolutionFor(c1, FA, FB), resolutionFor(c2, FB, FC)],
       ports,
-    );
+    ));
     expect(result.status).toBe(PROCESS_STATUS.Committed);
     if (result.status !== PROCESS_STATUS.Committed) return;
     // Exactly one command minted (does not split into 2+).
@@ -305,7 +306,7 @@ describe('受け入れ基準4: 全競合解決まで未確定 / 単一アンド�
       },
     });
 
-    applyResolutions(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports);
+    finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports));
     expect(new Set(captured.touched)).toEqual(new Set([FA, FB]));
   });
 });
@@ -340,7 +341,7 @@ describe('受け入れ基準5: 確定前の制約再検証と拒否理由 (教�
     expect(log.calls).not.toContain('makeCommand');
   });
 
-  it('UI を経由しない直接 applyResolutions 呼び出しでも制約再検証が走る', () => {
+  it('UI を経由しない直接 applyResolutionSteps の呼び出しでも制約再検証が走る', () => {
     const log: SpyLog = { calls: [] };
     const ports = makePorts(log, {
       checkConstraints() {
@@ -348,7 +349,7 @@ describe('受け入れ基準5: 確定前の制約再検証と拒否理由 (教�
         return [{ kind: 'hierarchy-break' }];
       },
     });
-    const result = applyResolutions(EMPTY_STATE, proposalFor(FA, 'a'), [], ports);
+    const result = finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), [], ports));
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     expect(log.calls).toContain('checkConstraints');
   });
@@ -386,12 +387,12 @@ describe('受け入れ基準7: 差分調整後の再検出と収束 (FR-61)', ()
         return detectCount === 1 ? [c1] : [cNew];
       },
     });
-    const result = applyResolutions(
+    const result = finishProcessSteps(applyResolutionSteps(
       EMPTY_STATE,
       proposalFor(FA, 'a'),
       [resolutionFor(c1, FA, FB)],
       ports,
-    );
+    ));
     expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (result.status !== PROCESS_STATUS.ConflictsPending) return;
     expect(result.unresolvedConflictIds).toEqual([cNew.id]);
@@ -412,13 +413,13 @@ describe('受け入れ基準7: 差分調整後の再検出と収束 (FR-61)', ()
         return [c]; // never converges; the same resolved conflict persists.
       },
     });
-    const result = applyResolutions(
+    const result = finishProcessSteps(applyResolutionSteps(
       EMPTY_STATE,
       proposalFor(FA, 'a'),
       [resolutionFor(c, FA, FB)],
       ports,
       { maxRounds: 3 },
-    );
+    ));
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     if (result.status !== PROCESS_STATUS.Rejected) return;
     expect(result.kind).toBe(REJECTION_KIND.ConvergenceFailure);
@@ -440,13 +441,13 @@ describe('受け入れ基準7: 差分調整後の再検出と収束 (FR-61)', ()
         return [c]; // never converges.
       },
     });
-    const result = applyResolutions(
+    const result = finishProcessSteps(applyResolutionSteps(
       EMPTY_STATE,
       proposalFor(FA, 'a'),
       [resolutionFor(c, FA, FB)],
       ports,
       { maxRounds: Number.POSITIVE_INFINITY },
-    );
+    ));
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     if (result.status !== PROCESS_STATUS.Rejected) return;
     expect(result.kind).toBe(REJECTION_KIND.ConvergenceFailure);
@@ -475,12 +476,12 @@ describe('受け入れ基準7: 差分調整後の再検出と収束 (FR-61)', ()
         return constraintCalls >= 2 ? [{ kind: 'self-intersection' }] : [];
       },
     });
-    const result = applyResolutions(
+    const result = finishProcessSteps(applyResolutionSteps(
       EMPTY_STATE,
       proposalFor(FA, 'a'),
       [resolutionFor(c, FA, FB)],
       ports,
-    );
+    ));
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     if (result.status !== PROCESS_STATUS.Rejected) return;
     expect(result.kind).toBe(REJECTION_KIND.ConstraintViolation);
@@ -494,12 +495,12 @@ describe('受け入れ基準7: 差分調整後の再検出と収束 (FR-61)', ()
       detectSpatial: () => [c],
       applyResolution: () => undefined, // degenerate boolean op.
     });
-    const result = applyResolutions(
+    const result = finishProcessSteps(applyResolutionSteps(
       EMPTY_STATE,
       proposalFor(FA, 'a'),
       [resolutionFor(c, FA, FB)],
       ports,
-    );
+    ));
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     if (result.status !== PROCESS_STATUS.Rejected) return;
     expect(result.kind).toBe(REJECTION_KIND.ConstraintViolation);
@@ -566,7 +567,7 @@ describe('checkBeforeCommit は確定する形にだけ掛かり、どの経路�
         return VIOLATION;
       },
     });
-    const result = applyResolutions(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports);
+    const result = finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports));
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     expect(seen).toHaveLength(1);
     expect(seen[0]?.finalState.applied).toContain('trimmed');
@@ -577,7 +578,7 @@ describe('checkBeforeCommit は確定する形にだけ掛かり、どの経路�
   it('板の間に重なりが消えていても（適用の入口で 0 件）、確定の前に見る', () => {
     const log: SpyLog = { calls: [] };
     const ports = makePorts(log, { detectSpatial: () => [], checkBeforeCommit: () => VIOLATION });
-    const result = applyResolutions(EMPTY_STATE, proposalFor(FA, 'a'), [], ports);
+    const result = finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), [], ports));
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     expect(log.calls).not.toContain('makeCommand');
   });
@@ -600,7 +601,7 @@ describe('checkBeforeCommit は確定する形にだけ掛かり、どの経路�
         },
       },
     );
-    const result = applyResolutions(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c1, FA, FB)], ports);
+    const result = finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c1, FA, FB)], ports));
     expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
     expect(calls).toBe(0);
   });
@@ -696,7 +697,7 @@ describe('座標の目盛りより細い重なり（Conflict.belowGrid）', () =
         return detectCalls === 1 ? [c] : detectCalls === 2 ? [thin(c)] : [];
       },
     });
-    const result = applyResolutions(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports);
+    const result = finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports));
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     expect(result.state).toEqual({ applied: ['proposal:a', `adjust:${FB}`, `adjust:${FB}`] });
   });
@@ -711,9 +712,9 @@ describe('座標の目盛りより細い重なり（Conflict.belowGrid）', () =
         return detectCalls === 1 ? [c] : [thin(c)];
       },
     });
-    const result = applyResolutions(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports, {
+    const result = finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports, {
       maxRounds: 3,
-    });
+    }));
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     expect(result.state).toEqual({ applied: ['proposal:a', `adjust:${FB}`, `adjust:${FB}`, `adjust:${FB}`] });
   });
@@ -729,13 +730,13 @@ describe('座標の目盛りより細い重なり（Conflict.belowGrid）', () =
         return detectCalls === 1 ? [c, other] : [thin(c), other];
       },
     });
-    const result = applyResolutions(
+    const result = finishProcessSteps(applyResolutionSteps(
       EMPTY_STATE,
       proposalFor(FA, 'a'),
       [resolutionFor(c, FA, FB), resolutionFor(other, FA, FC)],
       ports,
       { maxRounds: 3 },
-    );
+    ));
     if (result.status !== PROCESS_STATUS.Rejected) throw new Error(result.status);
     expect(result.kind).toBe(REJECTION_KIND.ConvergenceFailure);
   });
@@ -751,7 +752,7 @@ describe('座標の目盛りより細い重なり（Conflict.belowGrid）', () =
         return detectCalls === 1 ? [c] : [fresh];
       },
     });
-    const result = applyResolutions(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports);
+    const result = finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports));
     if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(result.status);
     expect(result.unresolvedConflictIds).toEqual([fresh.id]);
   });

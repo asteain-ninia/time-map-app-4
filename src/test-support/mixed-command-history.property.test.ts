@@ -42,6 +42,7 @@ import { featuresAt, verticesAt } from '../ui/live-lookup';
 import { buildSetEndIntent } from '../ui/property/index';
 import { UI_COMMAND_LABEL } from '../ui/shell/command-result';
 import { buildVertexDeletePlan } from '../ui/vertex-delete';
+import { applyToEnd } from './apply-to-end';
 
 const y = timePointYear;
 const color = createColorInfo(false, '#101010', '#202020', '#303030');
@@ -144,7 +145,7 @@ function prepare(root: DomainRoot, op: Op, step: number): Prepared | undefined {
           choice: createInheritanceChoice(INHERITANCE_SIDE.A), nonInherited: properties, ids, reusable });
         const planned = toSplitEditProposal(split, at);
         const binding = createLiveKnifeBinding(ids);
-        return settle(binding.startProcess(planned), binding.applyResolutionsFor(planned), split.newFeatures.map(f => f.id), step % 2 === 0);
+        return settle(binding.startProcess(planned), applyToEnd(binding, planned), split.newFeatures.map(f => f.id), step % 2 === 0);
       }
       const x = (west + east) / 2, phi = (south + north) / 2;
       const r = Math.min(east - west, north - south) * 0.15;
@@ -154,7 +155,7 @@ function prepare(root: DomainRoot, op: Op, step: number): Prepared | undefined {
       if (drilled.status !== DRILL_STATUS.Drilled) return undefined;
       const planned = toDrillEditProposal(drilled.proposal, drilled.anchorTime);
       const binding = createLiveDrillBinding(ids);
-      return settle(binding.startProcess(planned), binding.applyResolutionsFor(planned), [drilled.newFeatureId], step % 2 === 0);
+      return settle(binding.startProcess(planned), applyToEnd(binding, planned), [drilled.newFeatureId], step % 2 === 0);
     }
     case 'merge': {
       const mine = new Set(referencedVertexIds(feature));
@@ -170,7 +171,7 @@ function prepare(root: DomainRoot, op: Op, step: number): Prepared | undefined {
       if (merged.status !== MERGE_STATUS.Proposal) return undefined;
       const planned = toMergeEditProposal(merged.proposal, at);
       const binding = createLiveMergeBinding(ids);
-      return settle(binding.startProcess(planned), binding.applyResolutionsFor(planned), [merged.proposal.resultFeatureId], step % 2 === 0);
+      return settle(binding.startProcess(planned), applyToEnd(binding, planned), [merged.proposal.resultFeatureId], step % 2 === 0);
     }
     case 'rename': {
       const attrs = { ...feature.attributes, name: `q16-name-${step}` };

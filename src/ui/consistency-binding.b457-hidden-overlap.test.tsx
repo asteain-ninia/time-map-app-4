@@ -17,6 +17,7 @@ import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { Y, hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { featuresAt, verticesAt } from './live-lookup';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 type Corner = readonly [string, number, number];
 interface Case {
@@ -81,7 +82,7 @@ describe('B457: 計算の失敗で見えなかった重なりを、追加の確�
         expect(first.conflicts).toHaveLength(1);
 
         const adjust = keep === OLD ? ADDED : OLD;
-        const done = binding.applyResolutionsFor(proposal)([
+        const done = applyToEnd(binding, proposal)([
           { conflictId: first.conflicts[0]!.id, priorityFeatureId: keep, adjustFeatureId: adjust },
         ]);
         if (done.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(done));

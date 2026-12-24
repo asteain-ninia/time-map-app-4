@@ -28,6 +28,7 @@ import { createLiveKnifeBinding } from '../consistency-binding';
 import { applyResolutionAt } from '../consistency-resolution';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { applyToEnd } from '../../test-support/apply-to-end';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const vertex = (id: string, lon: number, lat: number): Vertex =>
@@ -142,7 +143,7 @@ function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, split
   let final = first;
   if (first.status === PROCESS_STATUS.ConflictsPending) {
     const priorityId: FeatureId = priority === 'P' ? asFeatureId('P') : proposal.newFeature.id;
-    final = binding.applyResolutionsFor(edit)(
+    final = applyToEnd(binding, edit)(
       first.conflicts.map((conflict) => ({
         conflictId: conflict.id,
         priorityFeatureId: priorityId,
@@ -274,7 +275,7 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
     const first = binding.startProcess(edit);
     expect(first.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (first.status !== PROCESS_STATUS.ConflictsPending) return;
-    const final = binding.applyResolutionsFor(edit)(
+    const final = applyToEnd(binding, edit)(
       first.conflicts.map((conflict) => ({
         conflictId: conflict.id,
         priorityFeatureId: asFeatureId('P'),
@@ -491,7 +492,7 @@ describe('新しい年に吸着した角を持つ面を古い年で分割する�
     const first = binding.startProcess(edit);
     let final = first;
     if (first.status === PROCESS_STATUS.ConflictsPending) {
-      final = binding.applyResolutionsFor(edit)(
+      final = applyToEnd(binding, edit)(
         first.conflicts.map((conflict) => ({
           conflictId: conflict.id,
           priorityFeatureId: asFeatureId('A'),

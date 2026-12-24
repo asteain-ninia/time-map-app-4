@@ -8,24 +8,19 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import { withAutoColorEnabled } from '../domain/attributes';
-import { createEditProposal, PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
 import { aggregate, fid, history, leafTile, type EntrySpec } from '../domain/deletion/fixtures';
-import type { FeatureSnapshot } from '../domain/editing/index';
 import { createLeafFeature, createLineFeature, createPointFeature, FEATURE_KIND, withParentId, type Feature } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency, neverExistingRecords } from '../domain/persistence/consistency';
 import { CAL } from '../domain/persistence/fixtures';
 import { serialize, type DomainProject } from '../domain/persistence/index';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
-import { timePointYear } from '../domain/time/time-point';
 import { createVertex } from '../domain/vertex';
 
-import { createLiveShapeEditBinding } from './consistency-binding';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { PROPERTY_STRINGS } from './property/messages';
-import { UI_COMMAND_LABEL } from './shell/command-result';
 import type { SessionStore } from './state/store';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
@@ -645,41 +640,5 @@ describe('言い方と範囲', () => {
     expect(recordOf(rootOf(app), 'P')).toBeUndefined();
     expect(statusOf(app)).toContain('結合を実行しました');
     expect(statusOf(app)).not.toMatch(/下位領域が(すべて)?なくなった/);
-  });
-
-  it('一気に進む［適用］の口でも、区切って進む口と同じ記録になる', () => {
-    const root = move.world('empty');
-    const moved = leafTile('a', 29, 0, 10, 10);
-    const vertices = moved.vertices.map((v) => createVertex(asVertexId(`${v.id}-moved`), v.coordinate));
-    const feature: Feature = {
-      ...A.feature,
-      ...(A.feature.kind === FEATURE_KIND.Leaf
-        ? { shape: createShape([createTerritoryRing(asRingId('r-a'), vertices.map((v) => v.id))]) }
-        : {}),
-    };
-    const proposal = createEditProposal<FeatureSnapshot>(fid('a'), timePointYear(1200), { feature, vertices });
-    const resolved = [false, true].map((stepped) => {
-      let n = 0;
-      const binding = createLiveShapeEditBinding({
-        getRoot: () => root,
-        nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
-        nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
-      }, UI_COMMAND_LABEL.FeatureMove);
-      const pending = binding.startProcess(proposal);
-      if (pending.status !== PROCESS_STATUS.ConflictsPending) throw new Error('重なりが出ない');
-      const policies = pending.conflicts.map((c) => ({
-        conflictId: c.id, priorityFeatureId: fid('a'), adjustFeatureId: fid('b'),
-      }));
-      let result: ProcessResult<DomainProject> | undefined;
-      if (stepped) {
-        binding.applyResolutionsWithProgressFor(proposal)(policies, {
-          isCurrent: () => true, onProgress: () => {}, onFinished: (r) => { result = r; },
-        });
-      } else result = binding.applyResolutionsFor(proposal)(policies);
-      if (result?.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
-      return result.state;
-    });
-    expect(recordOf(resolved[0]!, 'N')).toBeUndefined();
-    expect(serialize(resolved[1]!)).toEqual(serialize(resolved[0]!));
   });
 });

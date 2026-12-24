@@ -41,6 +41,7 @@ import { createEditSessionPort, type SlideSnapNeighbours } from './edit-session-
 import { buildEditSnapshot } from './edit-session-snapshot';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { NO_MODIFIERS } from './ports';
+import { applyToEnd } from '../../test-support/apply-to-end';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const NO_NEIGHBOURS: SlideSnapNeighbours = { edges: [], candidates: [], snapCandidates: [] };
@@ -184,7 +185,7 @@ function splitN(root: DomainProject): DomainProject {
   const binding = createLiveKnifeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
   let res = binding.startProcess(edit);
   if (res.status === PROCESS_STATUS.ConflictsPending) {
-    res = binding.applyResolutionsFor(edit)(
+    res = applyToEnd(binding, edit)(
       res.conflicts.map((c) => ({
         conflictId: c.id,
         priorityFeatureId: proposal.newFeature.id,

@@ -7,7 +7,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
-import type { ApplyResolutions, ConflictShapes } from './conflict/index';
+import type { ConflictShapes } from './conflict/index';
 import type { ApplyResolutionsWithProgress } from './conflict/useConflictResolution';
 import {
   PROCESS_STATUS,
@@ -50,13 +50,12 @@ import type {
 
 /**
  * The state the App holds while a confirmation is paused on conflicts (U35). The
- * `applyResolutions` adapter is already bound to the paused proposal, so the modal
+ * `applyResolutionsWithProgress` adapter is already bound to the paused proposal, so the modal
  * is generic over the domain root only (it never sees the snapshot type).
  */
 export interface ConflictPending {
   readonly pending: ConflictsPendingResult<DomainRoot>;
-  readonly applyResolutions: ApplyResolutions<DomainRoot>;
-  /** 同じ提案を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  /** ［適用］を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgress: ApplyResolutionsWithProgress<DomainRoot>;
   /** 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。 */
   readonly captureCurrent: () => () => boolean;
@@ -157,7 +156,6 @@ export function captureCurrentFor(
 /** 面・頂点の移動（ドラッグ）が重なりで止まったときに板へ渡す状態の組み立て。 */
 export interface EditConflictArgs {
   readonly pending: ConflictsPendingResult<DomainRoot>;
-  readonly applyResolutions: ApplyResolutions<DomainRoot>;
   readonly applyResolutionsWithProgress: ApplyResolutionsWithProgress<DomainRoot>;
   /** 断られた選び方を覚えるための照合の口。移動の入口でも必ず渡す（B468）。 */
   readonly captureCurrent: () => () => boolean;
@@ -169,10 +167,9 @@ export interface EditConflictArgs {
 }
 
 export function editConflictPending(args: EditConflictArgs): ConflictPending {
-  const { pending, applyResolutions, applyResolutionsWithProgress, captureCurrent, anchorTime, featureId, vertexRenames, movedVertexRenames, resolvedNote } = args;
+  const { pending, applyResolutionsWithProgress, captureCurrent, anchorTime, featureId, vertexRenames, movedVertexRenames, resolvedNote } = args;
   return {
     pending,
-    applyResolutions,
     applyResolutionsWithProgress,
     captureCurrent,
     pausedTool: false,
@@ -351,7 +348,6 @@ export function useConflictHandlers({
       const captureCurrent = captureCurrentFor(store);
       setConflictState({
         pending: result,
-        applyResolutions: hostBootstrap.applyResolutionsFor(proposal),
         applyResolutionsWithProgress: hostBootstrap.applyResolutionsWithProgressFor(proposal),
         captureCurrent,
         pausedTool: true,
@@ -381,7 +377,6 @@ export function useConflictHandlers({
       const inheritorId = snapshot.touchedFeatureIds[0] ?? snapshot.inheritorFeatureId;
       setConflictState({
         pending: result,
-        applyResolutions: knifeBootstrap.applyResolutionsFor(proposal),
         applyResolutionsWithProgress: knifeBootstrap.applyResolutionsWithProgressFor(proposal),
         captureCurrent: captureCurrentFor(store),
         pausedTool: true,
@@ -401,7 +396,6 @@ export function useConflictHandlers({
       // commit uses (教訓 5.11 / merge selection retention).
       setConflictState({
         pending: result,
-        applyResolutions: mergeBootstrap.applyResolutionsFor(proposal),
         applyResolutionsWithProgress: mergeBootstrap.applyResolutionsWithProgressFor(proposal),
         captureCurrent: captureCurrentFor(store),
         pausedTool: true,
@@ -429,7 +423,6 @@ export function useConflictHandlers({
       const targetId = proposal.snapshot.targetIds[0];
       setConflictState({
         pending: result,
-        applyResolutions: reparentBootstrap.applyResolutionsFor(proposal),
         applyResolutionsWithProgress: reparentBootstrap.applyResolutionsWithProgressFor(proposal),
         captureCurrent: captureCurrentFor(store),
         pausedTool: true,
@@ -458,7 +451,6 @@ export function useConflictHandlers({
       const fid = proposal.snapshot.feature?.id;
       setConflictState({
         pending: result,
-        applyResolutions: ringEditBootstrap.applyResolutionsFor(proposal),
         applyResolutionsWithProgress: ringEditBootstrap.applyResolutionsWithProgressFor(proposal),
         captureCurrent: captureCurrentFor(store),
         pausedTool: true,
@@ -482,7 +474,6 @@ export function useConflictHandlers({
       // uses (教訓 5.11 / drill selection — the新地物 is the主役 of FR-45).
       setConflictState({
         pending: result,
-        applyResolutions: drillBootstrap.applyResolutionsFor(proposal),
         applyResolutionsWithProgress: drillBootstrap.applyResolutionsWithProgressFor(proposal),
         captureCurrent: captureCurrentFor(store),
         pausedTool: true,

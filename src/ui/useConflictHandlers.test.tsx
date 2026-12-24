@@ -11,11 +11,9 @@ describe('移動の入口の重なり解決', () => {
   it('照合の口と、確定後に選び直す地物を板へ渡す', () => {
     const captureCurrent = vi.fn(() => () => true);
     const pending = { conflicts: [], trialState: {} } as never;
-    const applyResolutions = vi.fn() as never;
     const applyResolutionsWithProgress = vi.fn();
     const state = editConflictPending({
       pending,
-      applyResolutions,
       applyResolutionsWithProgress,
       captureCurrent,
       anchorTime: timePointYear(1500),

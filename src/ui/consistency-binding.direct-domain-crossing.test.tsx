@@ -45,6 +45,7 @@ import { createLiveAddBinding, createLiveAffiliationBinding, createLiveEditBindi
 import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -172,7 +173,7 @@ function addResolving(root: DomainRoot, added: Face, year: number, priority: Fea
   const binding = createLiveAddBinding(access(root));
   const first = paused(binding.startProcess(proposal));
   const adjust = priority === added.feature.id ? other : added.feature.id;
-  const result = binding.applyResolutionsFor(proposal)(
+  const result = applyToEnd(binding, proposal)(
     first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: priority, adjustFeatureId: adjust })),
   );
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
@@ -205,7 +206,7 @@ function reparentUnder(
   const proposal = toAffiliationEditProposal(r.proposal, Y(year));
   let result = binding.startProcess(proposal);
   if (result.status === PROCESS_STATUS.ConflictsPending && priority !== undefined) {
-    result = binding.applyResolutionsFor(proposal)(
+    result = applyToEnd(binding, proposal)(
       result.conflicts.map((c) => ({
         conflictId: c.id,
         priorityFeatureId: priority,

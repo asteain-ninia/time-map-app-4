@@ -33,6 +33,7 @@ import { createLiveAddBinding, createLiveShapeEditBinding, type LiveConsistencyB
 import type { DomainRoot } from './consistency-context';
 import { featuresAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -158,7 +159,7 @@ function resolving<Snapshot>(
 ): ProcessResult<DomainRoot> {
   const first = paused(binding.startProcess(proposal));
   const drawn = proposal.featureId;
-  return binding.applyResolutionsFor(proposal)(
+  return applyToEnd(binding, proposal)(
     first.conflicts.map((c) => {
       const other: FeatureId = c.a.featureId === drawn ? c.b.featureId : c.a.featureId;
       return priority === 'drawn'

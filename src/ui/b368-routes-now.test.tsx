@@ -8,7 +8,7 @@
 // 削除・追加する経路 8・9 は、頂点がまっすぐな所にあっても、見ている年の錨から効く（所有者の答え 2026-12-13）。経路 10（合体の付け替え）は問 2 の段
 // Q2-9 で寄せる。題の頭の「経路 N」は計画 §1.2 の番号（段の班が grep で引く）。
 //
-// 画面と同じ確定の束ね（`createLiveKnifeBinding` などの `startProcess`・`applyResolutionsFor`）を通す。
+// 画面と同じ確定の束ね（`createLiveKnifeBinding` などの `startProcess`・`applyResolutionsWithProgressFor`）を通す。
 //
 //   npx vitest run src/ui/b368-routes-now.test.tsx
 
@@ -62,6 +62,7 @@ import type { DomainRoot } from './consistency-context';
 import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { buildVertexDeletePlan } from './vertex-delete';
+import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -120,8 +121,6 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
 });
 
-type Resolution = { conflictId: string; priorityFeatureId: FeatureId; adjustFeatureId: FeatureId };
-
 /** 分割・穴あけの競合解決では、新しくできた地物（id が `k-`・`d-` で始まる）を優先する。 */
 const preferMade = (a: FeatureId, b: FeatureId): FeatureId => (/^(k|d)-/.test(String(a)) ? a : b);
 
@@ -141,14 +140,14 @@ class Session {
   private commit<P>(
     binding: {
       startProcess: (p: P) => ProcessResult<DomainRoot>;
-      applyResolutionsFor: (p: P) => (r: Resolution[]) => ProcessResult<DomainRoot>;
+      applyResolutionsWithProgressFor: ApplyingBinding<P>['applyResolutionsWithProgressFor'];
     },
     proposal: P,
     prefer?: (a: FeatureId, b: FeatureId) => FeatureId,
   ): void {
     let res = binding.startProcess(proposal);
     if (res.status === PROCESS_STATUS.ConflictsPending && prefer !== undefined) {
-      res = binding.applyResolutionsFor(proposal)(
+      res = applyToEnd(binding, proposal)(
         res.conflicts.map((conflict) => {
           const keep = prefer(conflict.a.featureId, conflict.b.featureId);
           return {

@@ -582,7 +582,6 @@ export {
   DEFAULT_MAX_CONVERGENCE_ROUNDS,
   type ProcessOptions,
   startProcess,
-  applyResolutions,
   type DisplayNameLookup,
   type ConflictTimeLookup,
   conflictIdFor,

@@ -54,6 +54,7 @@ import { createLiveAffiliationBinding, createLiveDrillBinding, createLiveKnifeBi
 import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
+import { applyToEnd } from '../../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -206,7 +207,7 @@ function split(root: DomainProject, id: string, year: number, lon: number, resol
   if (resolveForPiece) {
     if (res.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合解決のダイアログが出ない: ${res.status}`);
     const piece = createdIds[0]!;
-    res = binding.applyResolutionsFor(edit)(
+    res = applyToEnd(binding, edit)(
       res.conflicts.map((c) => ({
         conflictId: c.id,
         priorityFeatureId: piece,
@@ -250,7 +251,7 @@ function drill(root: DomainProject, id: string, year: number, x0: number, y0: nu
   if (resolveForNew) {
     if (res.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合解決のダイアログが出ない: ${res.status}`);
     const made = drilled.newFeatureId;
-    res = binding.applyResolutionsFor(edit)(
+    res = applyToEnd(binding, edit)(
       res.conflicts.map((c) => ({
         conflictId: c.id,
         priorityFeatureId: made,

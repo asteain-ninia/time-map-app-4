@@ -31,6 +31,7 @@ import type { DomainRoot } from './consistency-context';
 import { applyChosenRepairs, buildRepairRows, defaultRepairChoices, REPAIR_OUTCOME, setRepairChoice } from './file-ops/repair-flow';
 import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const Y = timePointYear;
@@ -144,7 +145,7 @@ describe('B440: 2 つの面の境をまたいで重ねた面を優先すると�
     const proposal = createEditProposal(hei.feature.id, Y(1500), buildSnapshot({ feature: hei.feature, vertices: moved }));
     let result = binding.startProcess(proposal);
     // 画面と同じく、解決は 1 つの口に回ごとに積む。
-    const apply = binding.applyResolutionsFor(proposal);
+    const apply = applyToEnd(binding, proposal);
     const rounds: string[][] = [];
     for (let round = 0; round < 8 && result.status === PROCESS_STATUS.ConflictsPending; round += 1) {
       rounds.push(result.conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort().join('×')).sort());

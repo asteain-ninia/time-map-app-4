@@ -44,6 +44,7 @@ import type { DomainRoot } from './consistency-context';
 import { buildEmptyProject } from './file-ops/save-context';
 import { clearLiveLookupCache } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 /** 種ごとの記録。a を動かすと、歴史の錨の多い b と、b に接する（まれに歴史の錨も多い）c に重なる。 */
 function worldOf(seed: number): DomainRoot {
@@ -104,7 +105,7 @@ function run(seed: number, withoutSpeedups: boolean): { readonly status: string;
       createVertex(v.id, createCoordinate(v.coordinate.lon + dx, v.coordinate.lat + dy))),
   }));
   let result: ProcessResult<DomainRoot> = binding.startProcess(proposal);
-  const apply = binding.applyResolutionsFor(proposal);
+  const apply = applyToEnd(binding, proposal);
   for (let round = 0; round < 3 && result.status === PROCESS_STATUS.ConflictsPending; round += 1) {
     result = apply(result.conflicts.map(({ id, a, b }): Resolution => {
       const [first, second] = next() < 0.6 === (a.featureId === fid('a')) ? [a, b] : [b, a];
