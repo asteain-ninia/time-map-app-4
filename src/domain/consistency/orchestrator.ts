@@ -374,6 +374,13 @@ export function* applyResolutionSteps<S, Snapshot>(
     conflicts = residual;
   }
 
+  // 上限まで削って残ったのが座標の目盛りより細い重なり（`Conflict.belowGrid`）だけなら、確定する（B457 の残り）。
+  // 座標は目盛りより細かく表せないので、その重なりは削っても丸めで残る。読み込みの検査も、この重なりを挙げない。
+  // 上限までは、太い重なりと同じに聞き、削る（編集が作った細い重なりは、削れば消える形が多い。消さずに確定すると
+  // 輪の形の関門に落ちる組がある）。
+  if (conflicts.every((c) => c.belowGrid === true)) {
+    return yield* commitOrReject(current, workState, trialState, touchedFeatureIds(proposal, appliedResolutions), ports);
+  }
   // Cap reached without converging (受け入れ基準7).
   return reject(REJECTION_KIND.ConvergenceFailure, MSG_CONVERGENCE_FAILED);
 }

@@ -61,6 +61,7 @@ import type { TimePoint } from '../time/time-point';
 import { referencedVertexIds } from '../feature';
 import { createVertex, createVertexStore, forEachHeldVertex, getVertex, type Vertex } from '../vertex';
 import { repointThroughRemap } from './vertex-repoint';
+import { collapsesOnRepoint } from './shape-neutral-vertex';
 
 /**
  * 引き継ぎの材料 1 件: **移動前の座標**（旧値）と **移動後の頂点**（新値）。
@@ -88,6 +89,11 @@ export interface MovedVertexCarry {
    * 発行するようになるまでは、どちらの方式の材料も混ざってよい。
    */
   readonly repointTo?: Vertex;
+  /**
+   * B459: 新規採番ではなく既存の吸着先へ付け替える。畳めない並びでは、この系列の引き継ぎも止める。
+   * 通常の移動で発行する repointTo とは別物。吸着の書き置きは finishSnap が 1 件だけ残す。
+   */
+  readonly snapTo?: Vertex;
 }
 
 /**
@@ -229,8 +235,17 @@ function walkVertexCarryForward(
       if (!heldUnmoved(held.coordinate, carry.before)) {
         // **ここでその頂点が本当に動いている。** 意図しない巻き戻しではなく記録された歴史
         // なので、この錨は書き換えない。旧座標に戻る年があれば、その先で再開するので材料は残す。
-        if (carry.resumeAt === undefined) carrying.delete(carry.id);
+        if (carry.snapTo !== undefined || carry.resumeAt === undefined) carrying.delete(carry.id);
         return;
+      }
+      if (carry.snapTo !== undefined) {
+        const { features } = entry.anchor.snapshot;
+        // 同じ輪・線が吸着先も引く錨で止める。付け替えられない旧番号の体は決して動かさない。
+        if (features.some((f) => collapsesOnRepoint(f, carry.id, carry.snapTo!.id))) {
+          carrying.delete(carry.id);
+          return;
+        }
+        if (!features.some((f) => referencedVertexIds(f).includes(carry.id))) return;
       }
       // ほかの履歴でこの頂点が本当に動く区間の中の錨は書き換えない。ただし、その区間が終わって
       // 旧座標に戻る年まで効く錨は書き換える（戻った年から隣と座標が合う。区間の中では、もとから
@@ -292,21 +307,24 @@ export function applyVertexCarryForward(
     const applicable = rewrites.get(entry);
     if (applicable === undefined) return entry;
     const snapshot = entry.anchor.snapshot;
-    const plain = applicable.filter((c) => c.repointTo === undefined);
+    const replacement = (c: MovedVertexCarry): Vertex | undefined => c.snapTo ?? c.repointTo;
+    const plain = applicable.filter((c) => replacement(c) === undefined);
     // 付け替え方式の守り: 付け替え先の新しい番号の体がその錨に既に別の点で
     // ある場合は、その錨ではその頂点の付け替えをせず旧番号のまま残す
     // （既にある体の座標を上書きしない。remapVertexStore の決まりと揃える）。
+    // 吸着は新規採番と異なり、後の年で既に吸着先の体があってもそれを保って共有する。
     const repointing = applicable.filter((c) => {
-      if (c.repointTo === undefined) return false;
-      const held = getVertex(snapshot.vertices, c.repointTo.id);
-      return held === undefined || samePointAcrossSeam(held.coordinate, c.after);
+      const target = replacement(c);
+      if (target === undefined) return false;
+      const held = getVertex(snapshot.vertices, target.id);
+      return c.snapTo !== undefined || held === undefined || samePointAcrossSeam(held.coordinate, c.after);
     });
     if (plain.length === 0 && repointing.length === 0) return entry;
 
     let features = snapshot.features;
     if (repointing.length > 0) {
       const remap = new Map<VertexId, VertexId>(
-        repointing.map((c) => [c.id, c.repointTo!.id]),
+        repointing.map((c) => [c.id, replacement(c)!.id]),
       );
       features = snapshot.features.map((f) => repointThroughRemap(f, remap));
     }
@@ -320,8 +338,9 @@ export function applyVertexCarryForward(
       // 残っていれば体は残す（起きないはずの形だが、黙って落とすより検査で
       // 見つかる形にする）。新しい番号の体は、付け替えた地物が引く錨にだけ入れる。
       if (!cited.has(c.id)) bodies.delete(c.id);
-      if (cited.has(c.repointTo!.id) && !bodies.has(c.repointTo!.id)) {
-        bodies.set(c.repointTo!.id, c.repointTo!);
+      const target = replacement(c)!;
+      if (cited.has(target.id) && !bodies.has(target.id)) {
+        bodies.set(target.id, target);
       }
     }
     for (const c of plain) bodies.set(c.id, createVertex(c.id, c.after));

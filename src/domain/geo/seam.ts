@@ -412,6 +412,20 @@ export function anchorLonToRef(lon: number, ref: number): number {
 }
 
 /**
+ * 経度の範囲 [`lonMin`, `lonMax`] の形を何度（360 の倍数）ずらせば、範囲 [`spanMin`, `spanMax`] にかかるか。端で接する
+ * だけでもかかると数える。画面の経度は何周でも送れる（FR-07）ので、周の数は決め打ちせず 2 つの範囲から出す。
+ * ずらさない周に近い順（0, -360, 360, …）。かかる周が無い・範囲が有限でないときは空。
+ */
+export function wholeTurnsOver(lonMin: number, lonMax: number, spanMin: number, spanMax: number): number[] {
+  const first = Math.ceil((spanMin - lonMax) / LONGITUDE_PERIOD);
+  const last = Math.floor((spanMax - lonMin) / LONGITUDE_PERIOD);
+  const out: number[] = [];
+  if (!Number.isFinite(first) || !Number.isFinite(last)) return out;
+  for (let turn = first; turn <= last; turn += 1) out.push(turn * LONGITUDE_PERIOD);
+  return out.sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
+}
+
+/**
  * 連続の輪の経度の範囲の中央。**これが輪の周を決める代表の経度**である（空の輪は 0。教訓 5.18）。
  *
  * 先頭の頂点では、幅 180 度を超える輪が 1 つの角に引かれて 1 周ずれる（Codex review #2）。

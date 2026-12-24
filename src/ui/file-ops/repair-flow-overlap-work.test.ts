@@ -21,9 +21,9 @@ vi.mock(import('../../domain/geometry/boolean-ops'), async (importOriginal) => {
   const geometry = await importOriginal();
   return {
     ...geometry,
-    intersection: (...args: Parameters<typeof geometry.intersection>) => {
+    settledIntersection: (...args: Parameters<typeof geometry.settledIntersection>) => {
       if (work.enabled) work.intersections += 1;
-      return geometry.intersection(...args);
+      return geometry.settledIntersection(...args);
     },
   };
 });

@@ -33,7 +33,7 @@
 import { expect } from '../../test-support/fast-expect';
 import fc from 'fast-check';
 import { createAnchor, type Anchor, type AnchorSnapshot } from '../anchor';
-import { changeStart, createAnchorEntry, deleteAnchor, normalizeSeries, resolveAt, setEnd, validateSeries, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
+import { changeStart, createAnchorEntry, deleteAnchor, effectiveEnd, normalizeSeries, resolveAt, setEnd, validateSeries, withEntryEnd, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
 import { applyPastEdit } from '../anchor-series';
 import { makeAnchor } from '../anchor-series.arbitraries';
 import { type Command, type CommandOutcome, defineCommandKind } from '../command/command';
@@ -196,6 +196,14 @@ export function expectSaveLoadIdentity(s: AnchorSeries): void {
 
 export function viewSeries(s: AnchorSeries): unknown {
   return serializeSeries(s);
+}
+
+/**
+ * {@link viewSeries} の、終わりを「実際に効く終わり」で読んだ形。次の錨の始まりで切れる錨は、その年を終わりに書いて
+ * あっても書いていなくても同じ記録なので、同じに読む（`changeStart` はどちらで書いてあるかを区別しない）。
+ */
+export function readSeries(s: AnchorSeries): unknown {
+  return viewSeries({ entries: s.entries.map((e, i) => withEntryEnd(e, effectiveEnd(s.entries, i, cal))) });
 }
 
 // --- reversible command wrapping an anchor-series operation ------------------

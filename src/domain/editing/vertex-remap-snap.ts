@@ -11,16 +11,16 @@ import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId, VertexId } from '../ids';
-import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
+import { FEATURE_KIND, visibleFeatureName, referencedVertexIds, type Feature } from '../feature';
 import { createVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { VertexRemap } from '../shared-vertex';
 import { samePointAcrossSeam } from '../geo/seam';
 import type { FeatureSnapshot } from './edit-flow';
+import { ShareLandingCollapseError } from './share-landing-refusal';
 import {
   renameVertexAtSamePoint,
-  vertexIdLists,
+  collapsesOnRepoint,
 } from './shape-neutral-vertex';
-import { ShareCollapseError } from './share-collapse-refusal';
 import { repointThroughRemap } from './vertex-repoint';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { appendSnapMark, renameInSnapMarks } from '../snap-mark';
@@ -294,11 +294,6 @@ export function applyWeldSnap(
   return finishSnap({ ...after, snapMarks }, renamed.histories, snap, tracks, anchorTime, calendar, true);
 }
 
-/** 地物の同じ輪・線が `from` と `to` を両方引いているか（付け替えると同じ頂点が 2 度並ぶ。FR-32）。 */
-function collapsesOnRepoint(feature: Feature, from: VertexId, to: VertexId): boolean {
-  return vertexIdLists(feature).some(({ ids }) => ids.includes(from) && ids.includes(to));
-}
-
 /** 吸着で共有に変わる確定の、付け替えの組と行き先の体。 */
 interface ShareLanding {
   readonly pair: { readonly dragged: VertexId; readonly target: VertexId };
@@ -319,7 +314,7 @@ interface ShareLanding {
  *
  * **同じ輪・線が掴んだ頂点と吸着先を両方引いているなら投げる**（FR-32）。付け替えると同じ頂点が
  * 2 度並び、長さ 0 の辺ができる。候補の側（`slide-snap-neighbours.ts`）で外してあるので
- * ふつうは来ない。投げれば束ねが、両方を引く地物の名前を言う文で確定を断る（B483。教訓 5.94。壊れた輪を記録しない）。
+ * ふつうは来ない。投げれば束ねが確定を断る（教訓 5.94。壊れた輪を記録しない）。
  */
 export function resolveShareLanding(
   root: DomainProject,
@@ -334,7 +329,9 @@ export function resolveShareLanding(
   let draggedExisted = false;
   const assertKeepsContainers = (feature: Feature): void => {
     if (collapsesOnRepoint(feature, dragged, target)) {
-      throw new ShareCollapseError(dragged, target, feature);
+      throw new ShareLandingCollapseError(
+        feature.id, visibleFeatureName(feature), feature.kind === FEATURE_KIND.Line ? 'line' : 'ring', dragged, target,
+      );
     }
   };
   if (snapshot.feature !== undefined) assertKeepsContainers(snapshot.feature);
@@ -362,8 +359,8 @@ export function resolveShareLanding(
 
 /**
  * 吸着の付け替えを **T より後ろの錨** へ引き継ぐ（B100。歩き方は分割と同じ
- * {@link carryIntoLaterAnchors}）。座標はすでに `applyVertexCarryForward` が配ってあるので、
- * ここでは id だけを付け替える。残すと、見かけは重なったまま後の年で共有が切れている。
+ * {@link carryIntoLaterAnchors}）。通常の移動を伴う吸着では `applyVertexCarryForward` が座標と番号を一体にして
+ * 配る（B459）。ここは同じ点での付け替えや溶接で残った旧番号を扱う。残すと、見かけは重なったまま後の年で共有が切れている。
  *
  * 歩き方は座標の引き継ぎ（`vertex-carry-forward.ts`）と揃える: 掴んだ頂点を持たない錨は「動いた」では
  * ないので触らず先へ進む。ここで打ち切ると、後の錨で引き直した面だけ同じ座標の別 id になり、見えないまま
