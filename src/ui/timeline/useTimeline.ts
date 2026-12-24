@@ -60,6 +60,28 @@ export interface TimelineBinding {
 }
 
 /**
+ * 時間軸の範囲の外なら断りの文、内なら null。年を動かす入口は、どれもこの 1 本で判定して同じ文を出す。
+ *
+ * **文言は `rail-strings.ts` の 1 か所から引く**（2026-09-07 の最終手直し）―― 旧版は
+ * 「◯年は時間軸の範囲（…）の外です」という **もう 1 系統の文**を持っていて、年入力
+ * （`RAIL_STRINGS.outOfRange`）とスライダー・錨ジャンプで断りの語が違っていた。
+ */
+export function outOfRangeMessageFor(
+  point: TimePoint,
+  timelineMin: TimePoint,
+  timelineMax: TimePoint,
+  calendar: Calendar,
+): string | null {
+  return isWithinRange(point, timelineMin, timelineMax, calendar)
+    ? null
+    : RAIL_STRINGS.outOfRange(
+        formatTimePoint(point),
+        formatTimePoint(timelineMin),
+        formatTimePoint(timelineMax),
+      );
+}
+
+/**
  * Binds to the session store. The calendar id is read from project settings is
  * out of scope here; the timeline uses the gregorian calendar (initial 暦設定,
  * FR-67) via U02's factory — never hardcoding calendar constants.
@@ -110,21 +132,9 @@ export function useTimeline<S>(store: StoreApi<SessionStore<S>>): TimelineBindin
     [store, currentTime, timelineMin, timelineMax, calendar],
   );
 
-  /**
-   * 範囲外の断り。**文言は `rail-strings.ts` の 1 か所から引く**（2026-09-07 の最終
-   * 手直し）―― 旧版はここが「◯年は時間軸の範囲（…）の外です」という **もう 1 系統の
-   * 文**を持っていて、年入力（`RAIL_STRINGS.outOfRange`）とスライダー・錨ジャンプで
-   * 断りの語が違っていた（用語集の第一表記は「時刻レール」）。
-   */
   const outOfRangeMessage = useCallback(
     (point: TimePoint): string | null =>
-      isWithinRange(point, timelineMin, timelineMax, calendar)
-        ? null
-        : RAIL_STRINGS.outOfRange(
-            formatTimePoint(point),
-            formatTimePoint(timelineMin),
-            formatTimePoint(timelineMax),
-          ),
+      outOfRangeMessageFor(point, timelineMin, timelineMax, calendar),
     [timelineMin, timelineMax, calendar],
   );
 

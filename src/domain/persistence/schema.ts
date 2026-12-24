@@ -32,6 +32,8 @@ import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoin
 import { MAX_YEAR, validate as validateTimePoint } from '../time/validate';
 import {
   isValidEquatorKm,
+  FLATTENING_MAX,
+  FLATTENING_MIN,
   isValidFlattening,
   isValidGridSpacing,
   isValidTimelineOrder,
@@ -543,7 +545,7 @@ const colorHexSchema = z.string();
 // SEMANTIC range/order enforcement (bug-hunt fix): the structural shape below
 // validates each numeric field as a bare finite number, which is NOT enough — a
 // crafted / corrupted manifest could load with timelineMinYear > timelineMaxYear,
-// renderFps = 0, zoomMin > zoomMax, flattening ≥ 1 (degenerate geodesy),
+// renderFps = 0, zoomMin > zoomMax, flattening > 0.99 (degenerate geodesy near 1),
 // gridOpacity outside [0,1], snapDistance ≤ 0, etc. Those pass structural
 // validation and the consistency layer does not cover settings, so they produce a
 // "valid" project that breaks timeline derivation / rendering / area math. The
@@ -588,7 +590,7 @@ export const uiProjectSettingsSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['flattening'],
-        message: 'flattening must be in [0, 1)',
+        message: `flattening must be in [${String(FLATTENING_MIN)}, ${String(FLATTENING_MAX)}]`,
       });
     }
     if (!isValidTimelineOrder(s.timelineMinYear, s.timelineMaxYear)) {
