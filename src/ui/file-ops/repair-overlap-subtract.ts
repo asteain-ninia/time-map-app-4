@@ -262,15 +262,17 @@ export function subtractRepairPeriods(root: DomainProject, requests: readonly Su
       const conflict = valid[i]!.conflict;
       const scoped = { ...conflict, time: { kind: 'point' as const, at: time } };
       const { aShape, bShape } = conflictShapesFor(scoped, work);
-      if (detectTerminalOverlaps([{ id: conflict.a.featureId, shape: aShape }, { id: conflict.b.featureId, shape: bShape }]).length !== 0) return rejected(SUBTRACT_REJECTION.OverlapRemains);
+      // 座標の目盛りより細い重なりは、削っても丸めで残る。読み込みの検査が挙げない重なりなので、残っていても断らない。
+      const counted = (a: ConflictShapes['aShape'], b: ConflictShapes['bShape']): boolean =>
+        detectTerminalOverlaps([{ id: conflict.a.featureId, shape: a }, { id: conflict.b.featureId, shape: b }]).some(pair => pair.belowGrid !== true);
+      if (counted(aShape, bShape)) return rejected(SUBTRACT_REJECTION.OverlapRemains);
       // 共通部分を計算できない形では、重なりが残っていても上の確かめは「重なり無し」と答える。
       // 元の記録で重なっていた年に削る側の形が元のままなら、削れていないので断る。
       const before = conflictShapesFor(scoped, root);
       const adjustId = requests[i]!.choice.adjust;
       const beforeAdjust = adjustId === conflict.a.featureId ? before.aShape : before.bShape;
       const afterAdjust = adjustId === conflict.a.featureId ? aShape : bShape;
-      if (JSON.stringify(beforeAdjust) === JSON.stringify(afterAdjust) &&
-          detectTerminalOverlaps([{ id: conflict.a.featureId, shape: before.aShape }, { id: conflict.b.featureId, shape: before.bShape }]).length !== 0) {
+      if (JSON.stringify(beforeAdjust) === JSON.stringify(afterAdjust) && counted(before.aShape, before.bShape)) {
         return rejected(SUBTRACT_REJECTION.OverlapRemains);
       }
     }

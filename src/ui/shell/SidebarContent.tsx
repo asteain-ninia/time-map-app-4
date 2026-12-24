@@ -86,6 +86,7 @@ import type { OptionBarAction } from './option-bar';
 import { DEFERRED_INTENT_CHANGED, SIDEBAR_CONTENT_STRINGS } from './strings';
 import type { SidebarProps } from './Sidebar';
 import type { SidebarFocusStore } from './sidebar-focus';
+import type { StatusMessageStore } from './status-message';
 
 /**
  * Build the LIVE FeatureLookup over the domain root. Resolves a feature by id at
@@ -240,6 +241,8 @@ export interface SidebarContentDeps<S> {
   ) => void;
   /** 一覧のその場編集の打ちかけを入れ替え前の確認へ入れる口（所有者の決まり 2026-12-20）。 */
   readonly ledgerDraftStatus?: LedgerDraftStatusStore;
+  /** 状態行。一覧と右サイドバーの行から年を動かせなかった理由を、時間軸の断りと同じ場所へ出す。 */
+  readonly statusMessages?: StatusMessageStore;
 }
 
 /**
@@ -275,6 +278,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     ledgerCommands,
     onRowContextMenu,
     ledgerDraftStatus,
+    statusMessages,
   } = deps;
 
   // 素性欄の名前欄へ焦点を入れる口（束の第 1 手。設計書 §C.5）。器が 1 本だけ持ち、
@@ -362,6 +366,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       {...(resolveDeleteImpact ? { resolveDeleteImpact } : {})}
       {...(onPropertyModalChange ? { onPropertyModalChange } : {})}
       {...(anchorStartEdit ? { anchorStartEdit } : {})}
+      {...(statusMessages ? { statusMessages } : {})}
       nameFieldFocus={nameFieldFocus}
       draftStatus={draftStatus}
       onAdvanceBundle={() => {
@@ -414,6 +419,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
         {...(filterFocus ? { filterFocus } : {})}
         {...(ledgerCommands ? { commands: ledgerCommands } : {})}
         {...(ledgerDraftStatus ? { draftStatus: ledgerDraftStatus } : {})}
+        {...(statusMessages ? { statusMessages } : {})}
         {...(onRowContextMenu ? { onRowContextMenu } : {})}
         onFocusNameField={() => {
           nameFieldFocus.focus();
@@ -533,6 +539,7 @@ function PropertyPanelHost<S>(props: {
   readonly nameFieldFocus?: NameFieldFocusStore;
   readonly draftStatus?: PropertyDraftStatusStore;
   readonly onAdvanceBundle?: () => void;
+  readonly statusMessages?: StatusMessageStore;
 }): JSX.Element {
   const { store, getRoot, getTime } = props;
   // Subscribe to the pieces that must re-derive the shown area: the FR-109 geodesic
@@ -694,6 +701,7 @@ function PropertyPanelHost<S>(props: {
       {...(props.anchorStartEdit ? { anchorStartEdit: props.anchorStartEdit } : {})}
       {...(props.draftStatus ? { draftStatus: props.draftStatus } : {})}
       {...(props.onAdvanceBundle ? { onAdvanceBundle: props.onAdvanceBundle } : {})}
+      {...(props.statusMessages ? { statusMessages: props.statusMessages } : {})}
     />
   );
 }
