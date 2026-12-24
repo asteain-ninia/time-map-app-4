@@ -118,27 +118,42 @@ function createResultReader(
 }
 
 /**
- * 主体 `targetId` の記録が、合体の後も数えられる中身（自分の面か、存在する下位領域）を持つ区間（重なり・並びは整えない）。
- * 下位領域がほかの主体なら、`inside`（結果地物に入っている間の `targetId`。その中身は結果地物の下へ移る）では、その主体も結果地物に
- * 入っている間だけ数える。そうでなければ、入っていない間だけ数える（入っている間は `targetId` の下に居ない）。
+ * 地物の記録が、合体の後も数えられる中身（自分の面か、存在する下位領域）を持つ区間を読む口。下位領域が主体なら、`inside`（結果地物に
+ * 入っている間の主体を読むとき。その中身は結果地物の下へ移る）では、その主体も結果地物に入っている間だけ数える。そうでなければ、
+ * 入っていない間だけ数える（入っている間は、書かれた上位領域の下に居ない）。間に挟まる集約地物も、同じ決まりで下まで
+ * たどる（下位領域が一緒に合体した地物だけなら、確定でその集約地物も居なくなる）。
  */
-function occupiedIntervals(
+function createOccupiedReader(
   index: ExistenceIndex,
-  targetId: FeatureId,
   memberIn: ReadonlyMap<FeatureId, readonly TimeInterval[]>,
   endingIds: ReadonlySet<FeatureId>,
   inside: boolean,
-): readonly TimeInterval[] {
+): (id: FeatureId) => readonly TimeInterval[] {
   const { calendar } = index;
-  const asOneLand = (index.spansOf.get(targetId) ?? []).filter((s) => s.kind !== FEATURE_KIND.Aggregate).map((s) => s.interval);
-  const asAggregate = aggregateRecordIntervals(index, targetId);
-  const withChildren = existingChildIntervals(index, targetId).flatMap(({ childId, interval }) => {
-    const member = memberIn.get(childId);
-    if (member === undefined || (inside && !endingIds.has(childId))) return intersectIntervals([interval], asAggregate, calendar);
-    const counted = (inside ? intersectIntervals : subtractIntervals)([interval], member, calendar);
-    return intersectIntervals(counted, asAggregate, calendar);
-  });
-  return [...asOneLand, ...withChildren];
+  const known = new Map<FeatureId, readonly TimeInterval[]>();
+  const walking = new Set<FeatureId>();
+  const occupied = (id: FeatureId): readonly TimeInterval[] => {
+    const done = known.get(id);
+    if (done !== undefined) return done;
+    // 所属が輪になった壊れた記録でも止まるように、たどっている地物を覚える（教訓 5.28）。
+    if (walking.has(id)) return [];
+    walking.add(id);
+    const asOneLand = (index.spansOf.get(id) ?? []).filter((s) => s.kind !== FEATURE_KIND.Aggregate).map((s) => s.interval);
+    const withChildren = existingChildIntervals(index, id).flatMap(({ childId, interval }) => {
+      const counted = intersectIntervals([interval], occupied(childId), calendar);
+      const member = memberIn.get(childId);
+      if (member === undefined || (inside && !endingIds.has(childId))) return counted;
+      return (inside ? intersectIntervals : subtractIntervals)(counted, member, calendar);
+    });
+    walking.delete(id);
+    const out = mergeIntervals(
+      [...asOneLand, ...intersectIntervals(mergeIntervals(withChildren, calendar), aggregateRecordIntervals(index, id), calendar)],
+      calendar,
+    );
+    known.set(id, out);
+    return out;
+  };
+  return occupied;
 }
 
 /**
@@ -162,16 +177,20 @@ export function planMergeLaterEvents(
   const reader = createResultReader(index, later.leaving, ending);
 
   const existsAt = (id: FeatureId, t: TimePoint): boolean => insideAny(t, existenceIntervals(index, id), calendar);
-  const occupied = (id: FeatureId, inside: boolean): readonly TimeInterval[] =>
-    mergeIntervals(occupiedIntervals(index, id, later.leaving, ending, inside), calendar);
+  const occupiedInside = createOccupiedReader(index, later.leaving, ending, true);
+  const occupiedOutside = createOccupiedReader(index, later.leaving, ending, false);
   // 主体ごとの、結果地物の中に存在する区間の終わり。
   const stays = targets.map((featureId) => ({
     featureId,
-    ends: intersectIntervals(occupied(featureId, ending.has(featureId)), later.leaving.get(featureId) ?? [], calendar).map((iv) => iv.end),
+    ends: intersectIntervals(
+      (ending.has(featureId) ? occupiedInside : occupiedOutside)(featureId),
+      later.leaving.get(featureId) ?? [],
+      calendar,
+    ).map((iv) => iv.end),
   }));
   // 下位領域として続く末端地物の、結果地物の中で終わる時点（結果地物の下の、ほかの地物の下へ移ってから終わることもある）。
   const endsBelow = (featureId: FeatureId): readonly TimePoint[] =>
-    occupied(featureId, false).flatMap(({ end: t }) =>
+    occupiedOutside(featureId).flatMap(({ end: t }) =>
       t !== null && compare(t, at, calendar) > 0 && reader.inResultBefore(featureId, t) ? [t] : [],
     );
   let end = mergeResultEndAt(histories, targets, at, calendar);
@@ -200,11 +219,17 @@ export function planMergeLaterEvents(
   }
 
   const returns = targets.flatMap((featureId) => {
-    // 結果地物の中で最後に終わった時点から先だけを見る。下位領域として続く末端地物は、結果地物の下に戻ることもある（B558）。
-    const leftAt = ending.has(featureId) ? later.leaving.get(featureId)?.at(-1)?.end : endsBelow(featureId).at(-1);
+    const stints = occupiedOutside(featureId);
+    if (!ending.has(featureId)) {
+      // 下位領域として続く末端地物は、結果地物の中で終わった後の、外で現れる最初の年。結果地物の下に戻る年は言わない（B558）。
+      const [firstEnd] = endsBelow(featureId);
+      if (firstEnd === undefined) return [];
+      const back = stints.find((iv) => compare(iv.start, firstEnd, calendar) >= 0 && !reader.inResultAt(featureId, iv.start));
+      return back === undefined ? [] : [{ featureId, at: back.start }];
+    }
+    const leftAt = later.leaving.get(featureId)?.at(-1)?.end;
     if (leftAt === undefined || leftAt === null) return [];
-    const [back] = intersectIntervals(occupied(featureId, false), [{ start: leftAt, end: null }], calendar);
-    if (back !== undefined && !ending.has(featureId) && reader.inResultAt(featureId, back.start)) return [];
+    const [back] = intersectIntervals(stints, [{ start: leftAt, end: null }], calendar);
     return back === undefined ? [] : [{ featureId, at: back.start }];
   });
   return {
