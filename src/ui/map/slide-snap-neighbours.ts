@@ -70,7 +70,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 import type { Feature, LeafFeature } from '../../domain/feature';
 import { FEATURE_KIND } from '../../domain/feature';
 import type { GeoPolygon, GeoRing } from '../../domain/geometry/types';
-import { anchorLonToRef, ringLonExtentCenter, shortestLonDeltaDeg, unwrapRingAnchored, unwrapRingClosed, LONGITUDE_PERIOD } from '../../domain/geo/index';
+import { alignMultiPolygon, anchorLonToRef, ringLonExtentCenter, shortestLonDeltaDeg, unwrapRingAnchored, unwrapRingClosed, wholeTurnsOver, LONGITUDE_PERIOD } from '../../domain/geo/index';
 import type { Ring } from '../../domain/ring';
 import type { RingId, VertexId } from '../../domain/ids';
 import { getVertex, type VertexStore } from '../../domain/vertex';
@@ -481,7 +481,10 @@ function ringCoordinates(ring: Ring, store: VertexStore): GeoRing | undefined {
  */
 interface NearTerminal {
   readonly featureId: string;
+  /** 片ごとに経度が連続の多角形（{@link continuousPolygons}）。 */
   readonly polygons: readonly GeoPolygon[];
+  /** {@link polygons} と並ぶ、片ごとの囲み。 */
+  readonly pieceBoxes: readonly BBox[];
   /**
    * Parallel to {@link polygons}: `vertexIds[p][r][i]` is the identity of the vertex at
    * `polygons[p][r][i]`. Carried so the per-frame query can tell a STATIC boundary from
@@ -511,10 +514,28 @@ interface NeighboursBuild {
   readonly features: readonly Feature[];
   readonly index: SpatialIndex<NearTerminal>;
   readonly entries: readonly IndexEntry<NearTerminal>[];
+  /** `entries` 全体の経度の範囲。索引を何周ぶん引くかを決める。 */
+  readonly lonExtent: { readonly min: number; readonly max: number };
   /** B173: parent-ring constraints by vertex identity, not the grabbed feature or local search radius. */
   readonly containedRings: ReadonlyMap<VertexId, readonly ContainedRingOwner[]>;
   /** Lazily derived committed parent loops; exactly the same (root,time) lifetime. */
   readonly parentGeometry: Map<LeafFeature, Map<RingId, ParentGeometry | undefined>>;
+}
+
+/**
+ * 解決した片を、片ごとに経度が連続の形へ直す（B543）。保存された経度のままの輪は、日付変更線を挟んで 180 と
+ * -150 のように並ぶと、地図を逆向きに 330 度横切る帯に読める。囲みも辺も内外の判定もその帯で働き、遠くの頂点の
+ * 引きを止めた。
+ *
+ * 幅が 180 度未満の地物は、保存された値のままで連続なので触らない。直した頂点は格子へ丸める（±360 の足し算の
+ * 端数を、厳密な内外の判定へ渡さない。教訓 5.45）。頂点の並びは変わらず、頂点 id の表との対応が保たれる。
+ */
+function continuousPolygons(polygons: readonly GeoPolygon[]): readonly GeoPolygon[] {
+  const box = multiPolygonBBox(polygons);
+  if (box === undefined || box.maxX - box.minX < LONGITUDE_PERIOD / 2) return polygons;
+  return alignMultiPolygon(polygons, 0).map((polygon, p) =>
+    polygon.map((ring, r) => ring.map((c, i) => (c.lon === polygons[p]![r]![i]!.lon ? c : quantizeCoordinate(c)))),
+  );
 }
 
 /**
@@ -528,6 +549,7 @@ function buildNeighbours(root: DomainProject, time: TimePoint): NeighboursBuild 
   const features = featuresAt(root, time);
   const index = new SpatialIndex<NearTerminal>();
   const entries: IndexEntry<NearTerminal>[] = [];
+  const lonExtent = { min: Number.POSITIVE_INFINITY, max: Number.NEGATIVE_INFINITY };
   const containedRings = new Map<VertexId, ContainedRingOwner[]>();
   for (const f of features) {
     if (f.kind !== FEATURE_KIND.Leaf) continue;
@@ -546,15 +568,19 @@ function buildNeighbours(root: DomainProject, time: TimePoint): NeighboursBuild 
     }
     const geometry = resolveTerminalGeometry(f, store);
     if (geometry === undefined) continue;
-    const { polygons, vertexIds, ownedVertexIds } = geometry;
+    const { vertexIds, ownedVertexIds } = geometry;
+    const polygons = continuousPolygons(geometry.polygons);
     if (polygons.length === 0) continue;
     const box = multiPolygonBBox(polygons);
     if (box === undefined) continue;
-    const near: NearTerminal = { featureId: f.id, polygons, vertexIds, ownedVertexIds };
+    const pieceBoxes = polygons.map((polygon) => multiPolygonBBox([polygon]) ?? box);
+    const near: NearTerminal = { featureId: f.id, polygons, pieceBoxes, vertexIds, ownedVertexIds };
     entries.push({ ref: near, minX: box.minX, minY: box.minY, maxX: box.maxX, maxY: box.maxY });
+    lonExtent.min = Math.min(lonExtent.min, box.minX);
+    lonExtent.max = Math.max(lonExtent.max, box.maxX);
   }
   if (entries.length > 0) index.bulkLoad(entries);
-  return { store, features, index, entries, containedRings, parentGeometry: new Map() };
+  return { store, features, index, entries, lonExtent, containedRings, parentGeometry: new Map() };
 }
 
 /**
@@ -732,8 +758,13 @@ function lowerBoundByMinY(pieces: readonly NearPiece[], threshold: number): numb
   return lo;
 }
 
+/** `dx`（360 度の倍数）だけ経度をずらす。±360 の足し算の端数は格子へ丸めて落とす（教訓 5.45）。 */
+function translateCoordinate(c: WorldCoordinate, dx: number): WorldCoordinate {
+  return dx === 0 ? c : quantizeCoordinate({ lon: c.lon + dx, lat: c.lat });
+}
+
 function translatePolygon(polygon: GeoPolygon, dx: number): GeoPolygon {
-  return polygon.map((ring) => ring.map((c) => ({ lon: c.lon + dx, lat: c.lat })));
+  return dx === 0 ? polygon : polygon.map((ring) => ring.map((c) => translateCoordinate(c, dx)));
 }
 
 /**
@@ -771,7 +802,7 @@ export function createNeighboursQuery(
     const root = ctx.getRoot();
     const time = ctx.getTime();
     const build = memo(root, time);
-    const { store, features, index, entries, containedRings, parentGeometry } = build;
+    const { store, features, index, entries, lonExtent, containedRings, parentGeometry } = build;
     const draggedFeatureId = session.target.featureId;
 
     // The dragged feature itself (for the hole/enclave containment constraint).
@@ -826,9 +857,10 @@ export function createNeighboursQuery(
     // still returns a feature whose bbox touches the preview point — no epsilon needed.
     // SEAM (±360°, R3): a neighbour stored on the FAR side of the antimeridian (e.g.
     // preview at 179.5°, neighbour at −179.5°, actually 1° apart) has a bbox the single
-    // preview-frame rectangle would miss, so we probe the query in each ±360° longitude
-    // frame (the SAME wrap-probe leafAtPoint uses) and de-duplicate by feature — what
-    // slides / snaps then agrees with what the user sees across the seam (単一真実源 5.29).
+    // preview-frame rectangle would miss, so we probe the query in every whole-turn frame
+    // the index can meet it in and de-duplicate by feature — what slides / snaps then
+    // agrees with what the user sees across the seam (単一真実源 5.29). The camera centre is
+    // never folded (FR-07), so the preview can be any number of turns from the stored data.
     const rawMargin = ctx.snapWorldMargin();
     const margin = Number.isFinite(rawMargin) && rawMargin > 0 ? rawMargin : 0;
     const queryBoxAt = (lon: number): BBox => ({
@@ -845,8 +877,8 @@ export function createNeighboursQuery(
     const nearHits: IndexEntry<NearTerminal>[] = [];
     if (entries.length > 0) {
       const seenNear = new Set<string>();
-      for (const lon of [preview.lon, preview.lon + LONGITUDE_PERIOD, preview.lon - LONGITUDE_PERIOD]) {
-        for (const hit of index.search(queryBoxAt(lon))) {
+      for (const dx of wholeTurnsOver(lonExtent.min, lonExtent.max, preview.lon - margin, preview.lon + margin)) {
+        for (const hit of index.search(queryBoxAt(preview.lon - dx))) {
           // The memoized index holds EVERY terminal (so it is a pure function of
           // (root, time) and reusable across drags); skip the dragged feature here so
           // it is never its own slide / snap candidate — identical to the prior
@@ -858,6 +890,9 @@ export function createNeighboursQuery(
         }
       }
     }
+    // この引きが通る経度の範囲。`constrainSlide` は経度を折り返さないので、片はこの範囲と同じ周で渡す（B543）。
+    const spanMinX = Math.min(session.start.lon, preview.lon) - margin;
+    const spanMaxX = Math.max(session.start.lon, preview.lon) + margin;
     const nearFeatureIds = new Set<string>();
     for (const hit of nearHits) {
       // 線・点を引くときは、面は障害物にも吸着の候補にもならない（1-1。FR-29 / FR-30）。
@@ -871,9 +906,19 @@ export function createNeighboursQuery(
       const deforms = referencesAny(near.ownedVertexIds, movingVertexIds);
       const moving = deforms ? movingVertexIds : NO_MOVING_VERTICES;
       for (let p = 0; p < near.polygons.length; p += 1) {
-        const raw = near.polygons[p]!;
         const ids = near.vertexIds[p];
-        edges.push(...polygonEdges(near.featureId, p, raw, ids, moving, edgeAddPair));
+        const pieceBox = near.pieceBoxes[p]!;
+        // 広い片は 2 つ以上の周でかかりうる。
+        const turns = wholeTurnsOver(pieceBox.minX, pieceBox.maxX, spanMinX, spanMaxX);
+        if (turns.length === 0) {
+          // 範囲にかからない片（同じ地物の離れた片）は、引いている点に近い側の周で渡す。
+          const center = (pieceBox.minX + pieceBox.maxX) / 2;
+          turns.push(anchorLonToRef(center, preview.lon) - center);
+        }
+        const placed = turns.map((dx) => translatePolygon(near.polygons[p]!, dx));
+        for (const polygon of placed) {
+          for (const e of polygonEdges(near.featureId, p, polygon, ids, moving, edgeAddPair)) edges.push(e);
+        }
         // CANDIDATE POLYGON = the point-in-polygon containment guard. A piece that
         // DEFORMS this frame must supply NONE (HB4-2 review #1/#2/#3), per PIECE so a
         // multi-polygon neighbour keeps guarding with the pieces that do not move:
@@ -901,7 +946,7 @@ export function createNeighboursQuery(
         // committed geometry, so `start` is outside all of them by the FR-28 invariant
         // the committed domain already satisfies.
         if (pieceReferencesMoving(ids, moving) || pieceHasEdgeAddSharedEdge(ids, edgeAddPair)) continue;
-        candidates.push({ featureId: near.featureId, polygon: raw });
+        for (const polygon of placed) candidates.push({ featureId: near.featureId, polygon });
       }
     }
 
@@ -1122,13 +1167,17 @@ export function createNeighboursQuery(
             ? [union] // (A) constant number of searches
             : allBoxes; // (B) scattered selection: per-vertex probes, never a give-up
 
+        // 索引の中身が、一緒に動く頂点のどれかの範囲にかかりうる周。下の探しと振り分けで使う。
+        const setTurns =
+          union === undefined ? [] : wholeTurnsOver(lonExtent.min, lonExtent.max, union.minX, union.maxX);
+
         // Materialise each near piece ONCE for the whole set (C).
         const pieces: NearPiece[] = [];
         if (entries.length > 0) {
           const seenTerminal = new Set<string>();
           for (const box of probeBoxes) {
-            for (const lon of [0, LONGITUDE_PERIOD, -LONGITUDE_PERIOD]) {
-              for (const hit of index.search(shiftBox(box, lon))) {
+            for (const dx of setTurns) {
+              for (const hit of index.search(shiftBox(box, -dx))) {
                 const near = hit.ref;
                 if (near.featureId === draggedFeatureId) continue;
                 if (seenTerminal.has(near.featureId)) continue;
@@ -1136,17 +1185,15 @@ export function createNeighboursQuery(
                 const deformsNear = referencesAny(near.ownedVertexIds, movingVertexIds);
                 const nearMoving = deformsNear ? movingVertexIds : NO_MOVING_VERTICES;
                 for (let p = 0; p < near.polygons.length; p += 1) {
-                  const raw = near.polygons[p]!;
+                  const polygon = near.polygons[p]!;
                   const ids = near.vertexIds[p];
-                  const pieceBox = multiPolygonBBox([raw]);
-                  if (pieceBox === undefined) continue;
                   pieces.push({
                     featureId: near.featureId,
-                    bbox: pieceBox,
-                    edges: polygonEdges(near.featureId, p, raw, ids, nearMoving),
+                    bbox: near.pieceBoxes[p]!,
+                    edges: polygonEdges(near.featureId, p, polygon, ids, nearMoving),
                     candidate: pieceReferencesMoving(ids, nearMoving)
                       ? undefined
-                      : { featureId: near.featureId, polygon: raw },
+                      : { featureId: near.featureId, polygon },
                   });
                 }
               }
@@ -1181,51 +1228,38 @@ export function createNeighboursQuery(
             const pb = piece.bbox;
             if (pb.minY > box.maxY) break; // sorted by minY: nothing further can overlap.
             if (pb.maxY < box.minY) continue;
-            // (D) SEAM: find the ±360° frame in which this piece is near THIS vertex, and
+            // (D) SEAM: find the ±360° frame(s) in which this piece is near THIS vertex, and
             // hand the geometry over expressed in the vertex's own frame — `constrainSlide`
             // has no longitude wrapping of its own, so geometry 360° away would silently
-            // never intersect anything. A piece cannot be near the same point in two
-            // frames, so the first match wins.
+            // never intersect anything. A piece wider than half the world can be near in two.
             //
-            // Written out (rather than calling the shared `bboxesIntersect` over three
-            // shifted boxes) because this is THE inner loop of the whole feature;
-            // allocating three boxes per iteration cost measurably more than the
-            // comparisons themselves. The predicate is the identical inclusive-overlap
-            // test, restated on the two axes with the ±360° offsets folded in.
-            let shift: number;
-            if (box.minX <= pb.maxX && box.maxX >= pb.minX) shift = 0;
-            else if (
-              box.minX + LONGITUDE_PERIOD <= pb.maxX &&
-              box.maxX + LONGITUDE_PERIOD >= pb.minX
-            ) {
-              shift = LONGITUDE_PERIOD;
-            } else if (
-              box.minX - LONGITUDE_PERIOD <= pb.maxX &&
-              box.maxX - LONGITUDE_PERIOD >= pb.minX
-            ) {
-              shift = -LONGITUDE_PERIOD;
-            } else continue;
-
-            // 必須5 (MED-1): push edges in a LOOP, never `push(...piece.edges)`. A coastline /
-            // dense piece can carry thousands of edges, and the spread both allocates an
-            // arguments array per piece AND risks the call-argument cap; the loop keeps the
-            // per-frame GC pressure flat (the dense-selection fixture's chief cost).
-            if (shift === 0) {
-              for (const e of piece.edges) cEdges.push(e);
-              if (piece.candidate !== undefined) cCandidates.push(piece.candidate);
-            } else {
+            // A plain loop over the set's shared turn list (rather than {@link wholeTurnsOver} per
+            // piece or the shared `bboxesIntersect` over shifted boxes) because this is THE inner
+            // loop of the whole feature; allocating per iteration cost measurably more than the
+            // comparisons themselves.
+            for (const dx of setTurns) {
+              if (box.minX > pb.maxX + dx || box.maxX < pb.minX + dx) continue;
+              // 必須5 (MED-1): push edges in a LOOP, never `push(...piece.edges)`. A coastline /
+              // dense piece can carry thousands of edges, and the spread both allocates an
+              // arguments array per piece AND risks the call-argument cap; the loop keeps the
+              // per-frame GC pressure flat (the dense-selection fixture's chief cost).
+              if (dx === 0) {
+                for (const e of piece.edges) cEdges.push(e);
+                if (piece.candidate !== undefined) cCandidates.push(piece.candidate);
+                continue;
+              }
               for (const e of piece.edges) {
                 cEdges.push({
                   featureId: e.featureId,
                   edgeKey: e.edgeKey,
-                  a: { lon: e.a.lon - shift, lat: e.a.lat },
-                  b: { lon: e.b.lon - shift, lat: e.b.lat },
+                  a: translateCoordinate(e.a, dx),
+                  b: translateCoordinate(e.b, dx),
                 });
               }
               if (piece.candidate !== undefined) {
                 cCandidates.push({
                   featureId: piece.candidate.featureId,
-                  polygon: translatePolygon(piece.candidate.polygon, -shift),
+                  polygon: translatePolygon(piece.candidate.polygon, dx),
                 });
               }
             }

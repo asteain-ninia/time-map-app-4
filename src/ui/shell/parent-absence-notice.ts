@@ -4,7 +4,7 @@
 // 親が存在しない区間）と、結ぶは `parentAbsenceWithin` を結果地物が居る区間（`merge/result-period.ts`）に当てたもの。
 // その区間は、移した・結んだ地物を読む側で最上位と読む（B191）。ここは文にするだけ。純粋。
 
-import { parentAbsenceWithin, upcomingParentAbsence, type ParentAbsence } from '../../domain/affiliation/parent-carry';
+import { parentAbsenceWithin, upcomingParentAbsence, type ParentAbsence, type CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import { existenceIndexOf, type ExistenceIndex } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 import { mergeResultWindow } from '../../domain/merge/result-period';
@@ -26,8 +26,9 @@ export function parentAbsenceNotice(
   targetIds: readonly FeatureId[],
   calendar: Calendar,
   index: ExistenceIndex = existenceIndexOf(histories, calendar),
+  carryAcrossAbsence?: CarryAcrossAbsence,
 ): string | null {
-  return absenceText(parentName, upcomingParentAbsence(histories, parentId, at, targetIds, calendar, index));
+  return absenceText(parentName, upcomingParentAbsence(histories, parentId, at, targetIds, calendar, index, carryAcrossAbsence));
 }
 
 /**

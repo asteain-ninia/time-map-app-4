@@ -25,6 +25,7 @@ import {
 import { buildSnapshot } from '../domain/editing/edit-flow';
 import { moveVertexSet, planAggregateMove } from '../domain/editing/move';
 import {
+  FEATURE_KIND,
   createAggregateFeature,
   createLeafFeature,
   referencedVertexIds,
@@ -37,6 +38,8 @@ import { checkConsistency } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
 import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
+import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
+import { detectTerminalOverlaps } from '../domain/spatial/overlap';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
@@ -454,7 +457,7 @@ describe('板の 2 行をまとめて当てる: 残す側の面が別の行で�
     for (let i = 1; i < covered.length; i += 1) expect(covered[i]![0]).toBe(covered[i - 1]![1]);
   });
 
-  it('1 つの年だけの行で、重なるかどうかを計算で決められないときは、重なったまま飛ばさずに断る', () => {
+  it('1 つの年だけの行で、片どうしが 1 点で触れ合う面と重なるときも、飛ばさずに削る（B457）', () => {
     const shaped = (id: string, rings: readonly (readonly Corner[])[]): FeatureHistory => {
       const names = rings.map((_, i) => `${id.toLowerCase()}${String(i)}-`);
       const feature = createLeafFeature(
@@ -470,7 +473,7 @@ describe('板の 2 行をまとめて当てる: 残す側の面が別の行で�
         series: { entries: [createAnchorEntry(createAnchor(asAnchorId(`a-${id}`), { features: [feature], vertices }), T, null)] },
       };
     };
-    // A の西の片は B の中にある。A の 2 つの片は B の辺の上の 1 点で触れ合い、交わりの計算がそこで断る。
+    // A の西の片は B の中にある。A の 2 つの片は B の辺の上の 1 点で触れ合い、丸めた交わりには、そこで幅の無い片が出る。
     const crossing = 7.1428571;
     const root = project([
       shaped('A', [[[5, 0], [6, -2], [crossing, 0]], [[crossing, 0], [10, 0], [10, 5]]]),
@@ -485,6 +488,11 @@ describe('板の 2 行をまとめて当てる: 残す側の面が別の行で�
       overlap: [],
     };
     const resolution = { conflictId: conflict.id, adjustFeatureId: asFeatureId('B'), priorityFeatureId: asFeatureId('A') };
-    expect(applyResolutionAt(access(root), T)(root, conflict, resolution)).toBeUndefined();
+    const next = applyResolutionAt(access(root), T)(root, conflict, resolution)!;
+    const vertices = verticesAt(next, T);
+    const shapes = featuresAt(next, T).flatMap((f) =>
+      f.kind === FEATURE_KIND.Leaf ? [{ id: f.id, shape: resolveLeafShape(f.shape, vertices)! }] : []);
+    expect(shapes).toHaveLength(2);
+    expect(detectTerminalOverlaps(shapes)).toEqual([]);
   });
 });

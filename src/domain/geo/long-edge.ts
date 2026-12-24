@@ -20,7 +20,7 @@
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { insertBoundaryVertices } from '../geometry/insert-boundary-vertices';
-import { QUANTIZE_SCALE, quantizeScalar, toCell } from '../geometry/quantize';
+import { isOnQuantizeGrid, QUANTIZE_SCALE, quantizeCoordinate, quantizeScalar, toCell } from '../geometry/quantize';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import { gridInteriorParameter, type CellPoint } from './grid-edge';
 
@@ -64,6 +64,24 @@ export function longEdgeStartIndexes(
     if (Math.abs(toCell(b.lon) - toCell(a.lon)) >= MAX_EDGE_LON_SPAN_CELLS) out.push(i);
   }
   return out;
+}
+
+/**
+ * 打った点を、直前の点から**短いほう**でつながる周へ置く。経度の差が 180 度を超えていれば 360 度の倍数だけ
+ * ずらし、180 度以下なら `point` をそのまま返す。ちょうど 180 度は短いほうが決まらないので動かさず、
+ * {@link longEdgeStartIndexes} が断る（差は同じ目盛りの整数で測る）。
+ *
+ * 点を打つ道具は、下書きへ点を入れるときと、カーソルを追う点を描くときに、どちらもこれを通す。下書きが連続の
+ * 経度の列になるので、下見の線と確定の計算が同じ列を読む（[0度中心] で地図の左右の端に分けて打っても、端の
+ * 外へ続けて打ったときと同じ列になる）。閉じる辺は置き直せる点が無いので、長ければ確定が断る（輪が世界を
+ * 一周する形）。
+ */
+export function placedShortWay(previous: WorldCoordinate | undefined, point: WorldCoordinate): WorldCoordinate {
+  if (previous === undefined) return point;
+  const cells = toCell(point.lon) - toCell(previous.lon);
+  if (Math.abs(cells) <= MAX_EDGE_LON_SPAN_CELLS) return point;
+  const placed = createCoordinate(point.lon - 360 * Math.round(cells / TURN_CELLS), point.lat);
+  return isOnQuantizeGrid(point) ? quantizeCoordinate(placed) : placed;
 }
 
 /** その列に長すぎる辺が 1 本でもあるか（数を数えない呼び出し側のための薄い口）。 */

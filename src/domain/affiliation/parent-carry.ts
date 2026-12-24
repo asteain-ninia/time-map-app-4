@@ -56,7 +56,7 @@
 // 純粋（I/O・時計・乱数なし）。時刻の比べは `compare` 1 本（教訓 5.16）。
 
 import { createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
+import { effectiveEnd, hasGapAfter, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import { FEATURE_KIND, isTopLevelByUser, withChosenParentId } from '../feature';
 import {
   aggregateRecordIntervals,
@@ -72,7 +72,6 @@ import type { TimePoint } from '../time/time-point';
 
 import { affiliationTimeline, gainingDuringOf } from './affiliation-timeline';
 import {
-  hasGapAfter,
   insideAny,
   intersectIntervals,
   mergeIntervals,
@@ -689,9 +688,14 @@ export interface ParentAbsence {
  * 居なくて最上位と読む最初の区間が「終わる年」、その後で記録が親を指して
  * その下位領域と読めるようになる最初の年が「再び現れる年」。引き継ぎが止まる年に
  * 親が再び現れて記録どおり親の下に戻る形でも、年表の閉じの区間として出る。
+ * ただし、親が居ない区間が引き継ぎが止まる年以後に始まるものは言わない（B438）:
+ * その区間は確定で触らない記録が元から親を指している範囲で、今回の所属変更が
+ * 作る最上位の期間ではない。居ない区間が止まる年より前に始まっていれば、
+ * 再び現れる年が止まった後でも、その区間の終わりとして言う。
  * 居なくならなければ null。移す地物が数えられない年（下位領域の無い集約地物を
  * 移すときの、その地物が存在しない年）は、最上位になる相手が居ないので予告しない。
- * `index` は確定の前の記録の索引（画面は記録 1 式ごとに覚えたものを渡す）。純粋。
+ * `index` は確定の前の記録の索引（画面は記録 1 式ごとに覚えたものを渡す）。
+ * `carryAcrossAbsence` は板で選んだ止め方（B561）。指定しなければ確定と同じ従来の既定値。純粋。
  */
 export function upcomingParentAbsence(
   histories: readonly FeatureHistory[],
@@ -700,6 +704,7 @@ export function upcomingParentAbsence(
   targetIds: readonly FeatureId[],
   calendar: Calendar,
   index: ExistenceIndex = existenceIndexOf(histories, calendar),
+  carryAcrossAbsence?: CarryAcrossAbsence,
 ): ParentAbsence | null {
   const plans = planParentCarry(
     histories,
@@ -708,6 +713,7 @@ export function upcomingParentAbsence(
     at,
     calendar,
     index,
+    carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence },
   );
   const gainingDuring = gainingDuringOf(index, plans);
   let from: TimePoint | null = null;
@@ -722,10 +728,26 @@ export function upcomingParentAbsence(
       stopsAt: plan.stopsAt,
       gainingDuring,
     });
+    // 引き継ぎが止まる年より前に始まる区間だけを、今回の確定が影響する区間として扱う（B438）。
+    const startsBeforeStop = (start: TimePoint): boolean =>
+      plan.stopsAt === null || compare(start, plan.stopsAt, calendar) < 0;
     let previous: (typeof timeline)[number] | undefined;
+    // いま続いている「親を指すのに最上位と読む区間」の始まり。年表の区間は記録が
+    // 元から指す先の変化でも割れるので、直前の区間の始まりでは足りない。
+    let absentFrom: TimePoint | null = null;
     for (const segment of timeline) {
       const pointing = segment.countedAsChild && segment.recordedAfterParentId === parentId;
-      if (pointing && segment.afterParentId === undefined) {
+      const absent = pointing && segment.afterParentId === undefined;
+      // 直前の区間が、隣り合う「親を指すのに最上位と読む区間」かどうか。
+      const previousAbsentAdjacent =
+        previous !== undefined &&
+        previous.countedAsChild &&
+        previous.recordedAfterParentId === parentId &&
+        previous.afterParentId === undefined &&
+        previous.interval.end !== null &&
+        compare(previous.interval.end, segment.interval.start, calendar) === 0;
+      if (absent && !previousAbsentAdjacent) absentFrom = segment.interval.start;
+      if (absent && startsBeforeStop(segment.interval.start)) {
         if (from === null || compare(segment.interval.start, from, calendar) < 0) {
           from = segment.interval.start;
         }
@@ -737,15 +759,14 @@ export function upcomingParentAbsence(
       if (
         pointing &&
         segment.afterParentId === parentId &&
-        previous !== undefined &&
-        previous.countedAsChild &&
-        previous.recordedAfterParentId === parentId &&
-        previous.afterParentId === undefined &&
-        previous.interval.end !== null &&
-        compare(previous.interval.end, segment.interval.start, calendar) === 0
+        previousAbsentAdjacent &&
+        // 止まる年以後に始まる居ない区間の終わりは言わない（B438）。
+        absentFrom !== null &&
+        startsBeforeStop(absentFrom)
       ) {
         reappearCandidates.push(segment.interval.start);
       }
+      if (!absent) absentFrom = null;
       previous = segment;
     }
   }

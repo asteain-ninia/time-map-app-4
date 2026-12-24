@@ -114,6 +114,8 @@ export interface AppBench {
   readonly click: (testId: string) => Promise<void>;
   /** 地図の上の道具の入力層を、地理座標で押す。 */
   readonly tap: (layerTestId: string, lon: number, lat: number) => Promise<void>;
+  /** 地図の上の道具の入力層で、ポインタを地理座標へ動かす（押さない）。描き直しが済むまで待つ。 */
+  readonly hover: (layerTestId: string, lon: number, lat: number) => Promise<void>;
   /** 地図の上を、地理座標で引く（頂点・動かすの道具）。 */
   readonly drag: (from: readonly [number, number], to: readonly [number, number]) => Promise<void>;
   /** 地図の上の入力層を、地理座標で右クリックする。 */
@@ -170,6 +172,15 @@ export async function mountApp(
     });
     await flush();
   };
+  const hover = async (layerTestId: string, lon: number, lat: number): Promise<void> => {
+    act(() => {
+      fireEvent.pointerMove(screen.getByTestId(layerTestId), { pointerId: 1, ...clientOf(lon, lat) });
+    });
+    // ポインタの移動も地図の描き直しも、次の描画フレームまでまとめられる。
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+  };
   const drag = async (
     from: readonly [number, number],
     to: readonly [number, number],
@@ -222,6 +233,7 @@ export async function mountApp(
     key,
     click,
     tap,
+    hover,
     drag,
     rightClick,
     moveTo,

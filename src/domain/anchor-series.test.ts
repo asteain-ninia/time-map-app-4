@@ -5,7 +5,6 @@ import fc from 'fast-check';
 
 import { createAnchor, createAnchorSnapshot, type Anchor } from './anchor';
 import {
-  anchorStartReplacement,
   applyPastEdit,
   changeStart,
   createAnchorEntry,
@@ -290,14 +289,16 @@ describe('setEnd (AC-3, FR-58, §4.5)', () => {
 });
 
 describe('changeStart (AC-3, FR-58)', () => {
-  it('re-sorts and keeps invariants after moving an anchor earlier', () => {
+  it('refuses to move an anchor to or past a neighbouring anchor', () => {
     const s = series(entry(1, 100, null), entry(2, 200, null), entry(3, 300, null));
-    const r = changeStart(s, s.entries[2]!.anchor.id, timePointYear(50), cal);
-    expect(r.ok).toBe(true);
-    if (r.ok) {
-      expect(validateSeries(r.series, cal).ok).toBe(true);
-      expect(r.series.entries[0]!.anchor.id).toBe(s.entries[2]!.anchor.id);
-    }
+    const move = (index: number, year: number) => changeStart(s, s.entries[index]!.anchor.id, timePointYear(year), cal);
+    const crosses = (side: 'older' | 'newer', year: number) => (
+      { ok: false, reason: { code: 'startCrossesAnchor', side, anchorStart: timePointYear(year) } }
+    );
+    expect(move(2, 50)).toEqual(crosses('older', 200));
+    expect(move(2, 200)).toEqual(crosses('older', 200));
+    expect(move(0, 200)).toEqual(crosses('newer', 200));
+    expect(move(1, 350)).toEqual(crosses('newer', 300));
   });
 
   it('shortens an earlier overrun when an anchor is moved between two others', () => {
@@ -337,19 +338,6 @@ describe('changeStart (AC-3, FR-58)', () => {
     const r = changeStart(s, s.entries[0]!.anchor.id, timePointYear(150), cal);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason.code).toBe('startNotBeforeEnd');
-  });
-
-  it('anchorStartReplacement: 同じ開始年の別の錨が畳まれて消える組だけを返す (B411)', () => {
-    const s = series(entry(1, 100, null), entry(2, 200, null), entry(3, 300, null));
-    const replacement = anchorStartReplacement(s, s.entries[0]!.anchor.id, timePointYear(200), cal);
-    expect(replacement?.source.anchor.id).toBe(s.entries[0]!.anchor.id);
-    expect(replacement?.destination.anchor.id).toBe(s.entries[1]!.anchor.id);
-    // 空いている年・自分の開始年・知らない id・動かせない移動（自分の終わり以降）は置き換えではない。
-    expect(anchorStartReplacement(s, s.entries[0]!.anchor.id, timePointYear(250), cal)).toBeNull();
-    expect(anchorStartReplacement(s, s.entries[0]!.anchor.id, timePointYear(100), cal)).toBeNull();
-    expect(anchorStartReplacement(s, asAnchorId('nope'), timePointYear(200), cal)).toBeNull();
-    const bounded = series(entry(1, 100, 150), entry(2, 200, null));
-    expect(anchorStartReplacement(bounded, bounded.entries[0]!.anchor.id, timePointYear(200), cal)).toBeNull();
   });
 
   it('still allows moving a bounded entry to a start strictly before its end', () => {

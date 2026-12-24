@@ -257,16 +257,12 @@ describe('B255: 集約地物自身の歴史の錨を編集したら、その下�
     expect([listAt(after, 'Q', 1499), listAt(after, 'Q', 1500)]).toEqual([['C', 'D'], ['A', 'C', 'D']]);
   });
 
-  it('P の 1000 年の歴史の錨の開始年を 1550 年にする: 1550 年からの一覧に Q へ移った A を載せない', () => {
+  it.each(['P', 'Q'])('%s の 1000 年の歴史の錨の開始年は、所属変更でできた 1500 年の歴史の錨をまたげない', (id) => {
     const root = moved();
-    const after = expectSettled(root, buildChangeStartIntent(fid('P'), anchorIdOf(root, 'P', 1000), Y(1550)), YEARS);
-    expect([listAt(after, 'P', 1200), listAt(after, 'P', 1500), listAt(after, 'P', 1550)]).toEqual([null, ['B', 'E'], ['B', 'E']]);
-  });
-
-  it('Q の 1000 年の歴史の錨の開始年を 1550 年にする: 1550 年からの一覧に A を載せる', () => {
-    const root = moved();
-    const after = expectSettled(root, buildChangeStartIntent(fid('Q'), anchorIdOf(root, 'Q', 1000), Y(1550)), YEARS);
-    expect([listAt(after, 'Q', 1200), listAt(after, 'Q', 1500), listAt(after, 'Q', 1550)]).toEqual([null, ['A', 'C', 'D'], ['A', 'C', 'D']]);
+    const intent = buildChangeStartIntent(fid(id), anchorIdOf(root, id, 1000), Y(1550));
+    const refused = { ok: false, reason: { code: 'startCrossesAnchor', side: 'newer', anchorStart: Y(1500) } };
+    expect(startInterval(root, intent)).toEqual(refused);
+    expect(previewAnchorIntervalForRoot(root, intent)).toEqual(refused);
   });
 
   it('改名もしている 2 本目の歴史の錨（1500 年）の開始年を前へ 1200 年に動かす: 1200〜1500 年の一覧は、A がまだ P の下に居る実際の所属に揃える', () => {
@@ -320,10 +316,12 @@ describe('B255: 集約地物自身の歴史の錨を編集したら、その下�
     // 1500 年の歴史の錨（改名もしている）を削除する: 1000 年の歴史の錨が 1600 年の手前まで延びる。1600 年の歴史の錨は触らない。
     const first = expectSettled(root, buildDeleteAnchorIntent(fid('P'), anchorIdOf(root, 'P', 1500)), YEARS);
     expect([listAt(first, 'P', 1499), listAt(first, 'P', 1500), listAt(first, 'P', 1600)]).toEqual([['A', 'B', 'E'], ['B', 'E'], ['E']]);
-    // 開始年を 1650 年にする: 1000 年の歴史の錨が 1650 年から先を覆う（1600〜1650 年は 1600 年の歴史の錨のまま）。
-    const second = expectSettled(root, buildChangeStartIntent(fid('P'), anchorIdOf(root, 'P', 1000), Y(1650)), [...YEARS, 1649, 1650]);
-    expect([listAt(second, 'P', 1500), listAt(second, 'P', 1600), listAt(second, 'P', 1650)]).toEqual([['B', 'E'], ['E'], ['E']]);
-    expect([listAt(second, 'Q', 1600), listAt(second, 'Q', 1650)]).toEqual([['A', 'B', 'C', 'D'], ['A', 'B', 'C', 'D']]);
+    // 1500 年の歴史の錨の開始年を 1550 年にする: 1000 年の歴史の錨が 1550 年の手前まで延びる。1600 年の歴史の錨は触らない。
+    const second = expectSettled(root, buildChangeStartIntent(fid('P'), anchorIdOf(root, 'P', 1500), Y(1550)), YEARS);
+    expect([listAt(second, 'P', 1499), listAt(second, 'P', 1500), listAt(second, 'P', 1550), listAt(second, 'P', 1600)]).toEqual([
+      ['A', 'B', 'E'], ['B', 'E'], ['B', 'E'], ['E'],
+    ]);
+    expect([listAt(second, 'Q', 1500), listAt(second, 'Q', 1600)]).toEqual([listAt(root, 'Q', 1500), listAt(root, 'Q', 1600)]);
   });
 
   it('揃えるのは一覧が入れ替わった年だけ: 開始年を前へ動かして増えた年（B74 の形）は末端地物になり、一覧を持たない', () => {
@@ -375,10 +373,10 @@ describe('B255 の残り: 消しても記録が変わらない歴史の錨の削
     expectDeleteRefused(root, 'P', 1500);
   });
 
-  it('開始年の変更でも、記録が変わらない形は同じ関門で断る（1500 年の歴史の錨の開始年を、次の歴史の錨の年 1600 年にする）', () => {
-    // 1500〜1600 年は 1000 年の歴史の錨が覆うが、一覧を実際の所属に揃えるので 1500 年に同じ中身の歴史の錨ができる。
+  it('開始年の変更でも、記録が変わらない形は同じ関門で断る（1500 年の歴史の錨の開始年を 1550 年にする）', () => {
+    // 1500〜1550 年は 1000 年の歴史の錨が覆うが、一覧を実際の所属に揃えるので 1500 年に同じ中身の歴史の錨ができる。
     const root = reparentAt(moved(), 1600, 'B', 'Q');
-    const intent = buildChangeStartIntent(fid('P'), anchorIdOf(root, 'P', 1500), Y(1600));
+    const intent = buildChangeStartIntent(fid('P'), anchorIdOf(root, 'P', 1500), Y(1550));
     const started = startInterval(root, intent);
     expect(started.ok ? started.result.status : started.reason.code).toBe('startLeavesRecordsUnchanged');
     const preview = previewAnchorIntervalForRoot(root, intent);

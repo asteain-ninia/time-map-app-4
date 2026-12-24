@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EDIT_MODE } from '../state/session';
 import { COMMAND_ID, CommandRegistry } from './commands';
 import { buildDefaultKeymap } from './default-keymap';
+import { DepthNumberInput } from './DepthNumberInput';
 import { OptionPopover } from './OptionPopover';
 import { useShortcuts } from './useShortcuts';
 
@@ -29,7 +30,7 @@ function Host(): JSX.Element {
         closeKey=""
       >
         {() => (
-          <input type="number" data-testid="depth" value={depth} onChange={(e) => setDepth(Number(e.target.value))} />
+          <DepthNumberInput testId="depth" ariaLabel="深さ" disabled={false} value={depth} onCommit={setDepth} />
         )}
       </OptionPopover>
       <input type="text" data-testid="outside" defaultValue="" />
