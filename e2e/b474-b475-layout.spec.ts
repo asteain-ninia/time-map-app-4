@@ -54,7 +54,8 @@ test('B474: 短い名前と長い名前で所属変更の画面の幅は変わ�
     await expect(label).toHaveAttribute('title', longName);
     await expect(page.getByTestId('reparent-preview')).toContainText(longName);
     expect(await dialog.evaluate((element) => element.getBoundingClientRect().width)).toBe(shortWidth);
-    expect(shortWidth).toBeLessThanOrEqual(440);
+    // 中身の幅 440px と左右の余白 16px ずつ（`shell.css` の `--dialog-w`・`--dialog-pad`）。
+    expect(shortWidth).toBeLessThanOrEqual(472);
     for (const size of [{ width: 1280, height: 800 }, { width: 800, height: 600 }]) {
       await app.evaluate(({ BrowserWindow }, value) => BrowserWindow.getAllWindows()[0]?.setContentSize(value.width, value.height), size);
       await expect.poll(() => page.evaluate((value) => Math.abs(window.innerWidth - value.width), size)).toBeLessThanOrEqual(1);

@@ -484,6 +484,12 @@ export interface SessionStoreActions<S> {
   runAfterDraftSettled(proceed: DraftContinuation, retainTool?: boolean, reason?: DraftGateReason, approvalOnly?: boolean): void;
   /** {@link runAfterDraftSettled} の関門を足す（`shell/useDraftGate`）。戻り値は取り外す関数。 */
   addDraftGate(gate: DraftGate): () => void;
+  /**
+   * 道具の「描きかけを捨てますか」の確認が開いているか（書くのは `shell/useDraftTimeGate`）。右サイドバーの
+   * 入力を捨てる前の確認は、これが閉じるまで出さない。道具の答えで選択が元へ戻れば、聞くまでもなくなる。
+   */
+  readonly draftConfirmOpen: boolean;
+  setDraftConfirmOpen(open: boolean): void;
   /** 読み込みの始まりと終わりを知らせる（持ち主は `FileOpsController`）。 */
   setDocumentLoadActive(active: boolean): void;
   /**
@@ -1351,6 +1357,7 @@ export function createSessionStore<S>(
     mode: init.mode ?? EDIT_MODE.View,
     activeTool: init.activeTool ?? null,
     toolbarOffTool: null,
+    draftConfirmOpen: false,
     // 起動直後は上書きなし（＝プロジェクト設定に従う）。
     gridVisibleOverride: null,
     // 増分 8E（G-12）: 起動直後は FR-13 の既定どおり強調して描く。
@@ -1829,6 +1836,10 @@ export function createSessionStore<S>(
       return () => {
         draftGates.delete(gate);
       };
+    },
+
+    setDraftConfirmOpen(open) {
+      if (get().draftConfirmOpen !== open) set({ draftConfirmOpen: open });
     },
 
     setDocumentLoadActive(active) {

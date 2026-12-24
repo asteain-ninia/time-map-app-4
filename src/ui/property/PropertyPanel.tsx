@@ -32,6 +32,7 @@
 //   | 編集対象が変わる（別の地物・別の錨・別の年）| 捨てる前に聞く   | 出す |
 //   | 対象が解決できなくなった（選択解除・不在年）| 捨てる前に聞く   | 出す |
 //   | 自分の保存が成功した直後                    | 黙って追従       | 出さない（失われるものが無い、教訓 5.53） |
+//   | 確認で［元の場所へ戻る］を選んだ            | 入力した項目だけ残す | 出さない（ほかの項目は今の確定値に合わせる） |
 //   | 取り消し／やり直し                          | 黙って捨てる     | 出さない（ドメインの巻き戻しのほうが強い） |
 //   | 鍵を「読むだけ」にする                      | 捨てる前に聞く   | 入口で出す（B414） |
 //   | プロジェクトを開く／新規                    | 捨てる前に聞く   | 出す（下の注記） |
@@ -101,7 +102,7 @@ import type {
   PropertyEditValues,
 } from './contracts';
 import { DETAIL_DOCUMENT_PLAN, planDetailDocumentEdit } from './detail-document';
-import { buildEditIntent, isNoOpEdit, propertyValuesEqual, valuesFromFeature } from './edit-intent';
+import { buildEditIntent, isNoOpEdit, propertyValuesEqual, rebasePropertyValues, valuesFromFeature } from './edit-intent';
 import {
   decideEditPlan,
   saveEffectOf,
@@ -598,6 +599,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   useEffect(() => setMessage(null), [projectLoadNonce]);
   // N-04: 打ちかけを捨てる前の確認。null なら確認は出ていない。
   const [pendingDiscard, setPendingDiscard] = useState<DraftOrigin | null>(null);
+  // ［元の場所へ戻る］と答えた戻り先。戻った最初の描画で、入力をいまの確定値の上へ移す。
+  const [resuming, setResuming] = useState<DraftOrigin | null>(null);
+  // 道具の「描きかけを捨てますか」が先（所有者の決まり）。開いている間は、上の確認を画面に出さずに待つ。
+  const draftConfirmOpen = useStore(store, (s) => s.draftConfirmOpen);
+  const [waitingForTool, setWaitingForTool] = useState(false);
   /**
    * **自分が保存した直後の値**（教訓 5.53 の例外はこれ 1 つだけ）。保存が成功すると
    * 錨が 1 本増えて編集対象（地物×錨×年）が変わるので、素の「種と違う」判定では
@@ -633,34 +639,16 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   }, [draftStatus, dirty, draftOwnerId, replacementDraft]);
   useLayoutEffect(() => () => { draftStatus?.set(null); }, [draftStatus]);
 
-  // 同じ編集先の確定値だけが動くとき、下の黙って追従する枝が打ちかけを作り直す。
-  // 設定の確定前にも、実際の種と錨の選び方で同じ問いを読めるようにする。
-  //
-  // 確認が開いている間に設定を開くことは無い（確認が画面を覆う）。逆に、設定が開いたまま確認が
-  // 立つ形は 2 つ残る。
-  // - 追加の保存が進んでいる間に設定を開き、保存が終わって新しい地物へ選択が移ったとき。
-  // - 錨の無い年で配色を保存して新しい錨ができ、世代数の確認や書き込みの失敗で設定が閉じないとき。
-  // その間の配色の保存は、戻り先（`pendingReturn`）の姿を変えて、［元の場所へ戻る］の後に
-  // 打ちかけを黙って作り直させるので、戻り先でも同じ問いを読めるようにする。
+  // 設定を保存すると入力が失われるかを、設定の確定前に、実際の種と錨の選び方で読めるようにする。
+  // 捨てる前の確認が開いている間は、確認が設定の上に出て先に答えるので、読む相手は居ない。
   const settingsDraftProbe = useMemo<SettingsDraftProbe | null>(() => {
-    const owner = pendingDiscard?.featureId ?? targetFeatureId;
-    if (!dirty || !canEdit(mode) || owner === null) return null;
-    const pinned = owner === targetFeatureId ? selectedAnchorId : null;
-    const keyAt = (series: AnchorSeries | null, time: TimePoint): string => propertyEditorKey(
-      owner, propertyEditorAnchorId(series, pinned, time, calendar), time.year,
-    );
+    if (!dirty || pendingDiscard !== null || !canEdit(mode) || targetFeatureId === null) return null;
     return {
-      featureId: owner,
+      featureId: targetFeatureId,
       revision: replacementDraft,
-      pendingReturn: pendingDiscard?.time ?? null,
-      wouldReset: (feature, series, time) => (
-        seed.key === keyAt(series, time) ||
-        // 確認が開いている間は、錨の無い年に新しい錨ができて編集対象の錨だけが
-        // 差し替わる形も数える。
-        (pendingDiscard !== null && seed.origin?.featureId === owner &&
-          seed.origin.time.year === time.year)
-      ) && !propertyValuesEqual(seed.baseline, feature === null ? EMPTY_VALUES : valuesFromFeature(feature)),
-      wouldLeaveTarget: (series, time) => seed.key !== keyAt(series, time),
+      wouldLose: (feature, series, time) => seed.key !== propertyEditorKey(
+        targetFeatureId, propertyEditorAnchorId(series, selectedAnchorId, time, calendar), time.year,
+      ) || !propertyValuesEqual(seed.baseline, feature === null ? EMPTY_VALUES : valuesFromFeature(feature)),
       // 種の値へ戻すだけでよい。編集対象か確定値が動いた次の描画で、下の枝が今の姿へ作り直す。
       discard: () => {
         setDraft(seed.baseline);
@@ -694,7 +682,36 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     }
   }
 
-  if (!discardedForLock && pendingDiscard === null && seed.key !== editTargetKey) {
+  const waitsForTool = pendingDiscard !== null && draftConfirmOpen;
+  if (waitsForTool !== waitingForTool) {
+    setWaitingForTool(waitsForTool);
+    // 道具の答えで選択と年が入力していた所へ戻っていれば、もう聞かない。［元の場所へ戻る］と同じく入力を残す。
+    // 記録を変える操作・選択を外す操作の途中で止めた確認は、場所が動いていなくても聞く。
+    if (!discardedForLock && !draftConfirmOpen && pendingDiscard !== null &&
+        pendingDiscard.then === undefined && pendingDiscard.deselectApproval === undefined &&
+        pendingDiscard.projectLoadNonce === projectLoadNonce &&
+        pendingDiscard.featureId === targetFeatureId &&
+        compareNormalizedTime(pendingDiscard.time, currentTime, calendar) === 0) {
+      setPendingDiscard(null);
+      setResuming(pendingDiscard);
+    }
+  }
+
+  if (resuming !== null) {
+    // 待つ間に記録が変わっていると、戻り先の錨や姿が入力を始めたときと違う。入力した項目だけを残して
+    // 編集対象を今のものへ付け替える。付け替えないと、同じ確認がまた出るか、下の枝が入力を消す。
+    // 戻れなかったとき（年の移動が止められたなど）は、次の描画で今までどおり聞く。
+    setResuming(null);
+    if (!discardedForLock && feature !== null && resuming.featureId === targetFeatureId && resuming.projectLoadNonce === projectLoadNonce &&
+        compareNormalizedTime(resuming.time, currentTime, calendar) === 0 &&
+        (seed.key !== editTargetKey || !propertyValuesEqual(seed.baseline, baseline))) {
+      const next: DraftSeed = { key: editTargetKey, baseline, origin };
+      setSeed(next);
+      setDraft(rebasePropertyValues(draft, seed.baseline, baseline));
+      setSavedValues(null);
+      setFieldHistory((previous) => (previous?.seed === seed ? { ...previous, seed: next } : previous));
+    }
+  } else if (!discardedForLock && pendingDiscard === null && seed.key !== editTargetKey) {
     // 編集対象そのものが変わった（別の地物・別の錨・別の年・地物が解決できなくなった）。
     if (dirty && seed.origin !== null) {
       // **打ちかけがあるなら捨てない**。確認を出して利用者に決めてもらう（N-04）。
@@ -906,8 +923,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const returnToDraftOrigin = useCallback(() => {
     const origin = pendingDiscard;
     setPendingDiscard(null);
-    if (origin === null || returnTime === undefined || origin.deselectApproval !== undefined) return;
-    if (origin.projectLoadNonce !== projectLoadNonce) return;
+    if (origin === null || origin.projectLoadNonce !== projectLoadNonce) return;
+    setResuming(origin);
+    if (returnTime === undefined || origin.deselectApproval !== undefined) return;
     store.getState().setCurrentTime(returnTime, TIME_CHANGE_SOURCE.AnchorSync, () => {
       if (origin.featureId !== targetFeatureId) store.getState().setActiveFeature(origin.featureId);
     });
@@ -917,7 +935,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 打ちかけは失われうる）。答えの手は毎描画で最新を指す。
   const draftConfirmAnswers = useRef({ keep: returnToDraftOrigin, drop: discardDraft });
   draftConfirmAnswers.current = { keep: returnToDraftOrigin, drop: discardDraft };
-  const draftConfirmMessage = pendingDiscard === null ? null : PROPERTY_STRINGS.draftDiscardBody(
+  const draftConfirmMessage = pendingDiscard === null || draftConfirmOpen ? null : PROPERTY_STRINGS.draftDiscardBody(
     PROPERTY_STRINGS.draftOrigin(pendingDiscard.featureName, formatTimePoint(pendingDiscard.time)),
   );
   useLayoutEffect(() => {
