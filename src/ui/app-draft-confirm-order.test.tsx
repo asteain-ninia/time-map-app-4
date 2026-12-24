@@ -84,12 +84,11 @@ async function addFace(app: AppBench, x: number): Promise<void> {
   await app.click('tool-edit.select');
 }
 
-/** 面を 1 つ追加して元に戻し、「エー」の名前を打ち替える（保存しない）。 */
-async function withTypedName(): Promise<AppBench> {
+/** 面を追加して最後の 1 つを元に戻し、「エー」の名前を打ち替える（保存しない）。 */
+async function withTypedName(faces: readonly number[] = [-60, 100]): Promise<AppBench> {
   const app = await mount(twoFaces());
-  await addFace(app, -60);
   // 2 つ目の追加をやり直すと、周りの面の自動配色も変わる。
-  await addFace(app, 100);
+  for (const x of faces) await addFace(app, x);
   await runCommand(app, 'edit', COMMAND_ID.EditUndo);
   act(() => app.store.getState().setActiveFeature(asFeatureId('a')));
   await app.flush();
@@ -179,6 +178,41 @@ describe('やり直しで選択が動いたとき、道具の確認が先に 1 �
       expect(app.store.getState().activeFeature).toBe(asFeatureId('a'));
       expect(nameInput()).toHaveValue(TYPED);
     });
+
+  // 1 つだけ追加した面をやり直すと、「エー」の 1500 年に自動配色の新しい歴史の錨ができる。
+  it('［続ける］の後、入力した終了は残り、残せない開始があるときだけ右サイドバーの確認が出て先に言う', async () => {
+    const field = (part: string): HTMLInputElement =>
+      document.querySelector<HTMLInputElement>(`[data-testid^="anchor-interval-${part}-"][data-testid$="-year"]`)!;
+    const typeEnd = async (app: AppBench): Promise<void> => {
+      act(() => { fireEvent.click(document.querySelector('[data-testid^="anchor-interval-end-"][data-testid$="-specify"]')!); });
+      act(() => { fireEvent.change(field('end'), { target: { value: '1800' } }); });
+      await app.flush();
+    };
+    const app = await withTypedName([-60]);
+    await typeEnd(app);
+    await drawFace(app);
+    await redoFromMenu(app);
+    await app.click('add-draft-discard-no');
+    expect(modals()).toBe(0);
+    expect(nameInput()).toHaveValue(TYPED);
+    expect([field('start').value, field('end').value]).toEqual(['1500', '1800']);
+    cleanup();
+
+    const again = await withTypedName([-60]);
+    await typeEnd(again);
+    act(() => { fireEvent.change(field('start'), { target: { value: '900' } }); });
+    await drawFace(again);
+    await redoFromMenu(again);
+    await again.click('add-draft-discard-no');
+    expect(again.text('draft-discard-confirm')).toContain(
+      PROPERTY_STRINGS.draftDiscardIntervalLost([PROPERTY_STRINGS.intervalStartTitle]));
+    expect(modals()).toBe(1);
+    await again.click('draft-discard-confirm-cancel');
+    expect(modals()).toBe(0);
+    expect(nameInput()).toHaveValue(TYPED);
+    expect(field('end').value).toBe('1800');
+    expect(again.text('add-vertex-count')).toBe('3');
+  });
 
   it('道具の確認の上に終了の確認が出ても、上から順に答えられ、点も入力も残る', async () => {
     const app = await withTypedName();
