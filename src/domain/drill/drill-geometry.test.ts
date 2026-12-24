@@ -451,7 +451,7 @@ describe('checkDrillable — 集合演算が消した一直線上の頂点を挿
       createCoordinate(269.89999996, 8),
     ]);
     expect(res.status).toBe(DRILL_CHECK_STATUS.NotDrillable);
-    if (res.status === DRILL_CHECK_STATUS.NotDrillable) expect(res.reason).toBe(DRILL_REJECT.LongEdge);
+    if (res.status === DRILL_CHECK_STATUS.NotDrillable) expect(res.reason).toBe(DRILL_REJECT.DrawnLongEdge);
   });
 
   it('日付変更線をまたぐ普通の面に穴をあけるのは断られない (誤爆防止)', () => {

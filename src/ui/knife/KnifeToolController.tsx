@@ -54,6 +54,7 @@ import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import { featureDisplayName } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
+import { placedShortWay } from '../../domain/geo/long-edge';
 import {
   KNIFE_LINE_KIND,
   KNIFE_PHASE,
@@ -849,9 +850,11 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         const first = s.line.points[0];
         // Euclidean degree distance: the固定円 is a screen-space radius mapped to
         // world degrees via the equirectangular transform (same zoom for lon/lat).
+        // 円は周ごとの写しにも描かれるので、押した所と、点を置く所（直前の点から短いほう）の両方で測る。
+        const placed = placedShortWay(s.line.points.at(-1), world);
         const within =
           first !== undefined &&
-          Math.hypot(first.lon - world.lon, first.lat - world.lat) <= circleWorldRadius;
+          [world, placed].some((p) => Math.hypot(first.lon - p.lon, first.lat - p.lat) <= circleWorldRadius);
         const insideCircle =
           within && shouldCloseOnCircleClick(s.line.points.length, true);
         if (first !== undefined && insideCircle) {

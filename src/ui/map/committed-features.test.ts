@@ -98,6 +98,16 @@ describe('buildCommittedFeatures', () => {
     }
   });
 
+  it('名前が内部 id と同じ地物は、地図に内部 id を出さない', () => {
+    const pt = pointFeature('pt-1', 'pt-1', 50, 30);
+    const root: DomainProject = {
+      histories: [singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0)],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    expect(buildCommittedFeatures(root, timePointYear(0), null, DISPLAY)[0]?.label).toBe('');
+  });
+
   it('changes the resolved set when the current time changes', () => {
     const root = project();
     const atYear0 = buildCommittedFeatures(root, timePointYear(0), null, DISPLAY);

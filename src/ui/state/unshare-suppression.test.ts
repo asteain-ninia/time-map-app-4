@@ -155,3 +155,22 @@ it('頂点が新しい番号へ付け替わったら、抑えの組も付け替�
   expect(read(from)).toEqual([moved]);
   expect(read(detached)).toEqual([]);
 });
+
+
+it('B478: 読み込みで同じ根・同じ年へ戻っても履歴の控えを復活させない', () => {
+  const root = { tag: 'root' };
+  const store = createSessionStore({ initialDomain: root });
+  const state = store.getState();
+  const tracker = state.getUnshareSuppression();
+  const from = asVertexId('former');
+  const detached = asVertexId('detached');
+  const read = () => tracker.targets(store.getState(), detached, { lon: 1, lat: 0 }, 5,
+    (p) => ({ x: p.lon, y: p.lat }), () => ({ lon: 0, lat: 0 }));
+  tracker.remember(state, [{ from, detached }]);
+  tracker.checkpoint(state, root);
+  expect(read()).toEqual([from]);
+  state.reflectLoadedProject(root, {});
+  // 同じ根の控えを明示的に戻す経路でも、以前の書類の組は復活しない。
+  tracker.restoreForRoot(store.getState(), root);
+  expect(read()).toEqual([]);
+});

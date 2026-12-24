@@ -33,6 +33,8 @@ const MODAL_COMPONENTS = [
   'BasemapAspectDialog',
   // 本体の増分 7（手直し 2 回目）: 保存の前の確認の板（台帳 #27。本体の取り込みで足した）。
   'PreSaveConfirmDialog',
+  // 右サイドバーの入力を捨てる前の確認（器は `ImpactConfirmDialog`）。
+  'PropertyDraftConfirm',
 ] as const;
 
 function sourceFiles(dir: string, out: string[] = []): string[] {

@@ -51,6 +51,8 @@ export interface ImpactConfirmDialogProps {
   readonly testIdPrefix: string;
   /** 板の見出し（「『デーレ共和国』を全部の年から消します」）。 */
   readonly title: string;
+  /** 見出しの下に出す説明の文（影響の一覧を持たない確認が使う）。 */
+  readonly message?: string;
   /** 影響の一覧。 */
   readonly groups: readonly ImpactGroup[];
   /**
@@ -62,6 +64,11 @@ export interface ImpactConfirmDialogProps {
   readonly confirmLabel: string;
   /** 取りやめの文言。 */
   readonly cancelLabel: string;
+  /**
+   * 取りやめを選べない理由（あれば取りやめのボタンを無効にして脇に出し、Esc も答えにしない）。
+   * 取りやめが「元の状態へ戻る」で、その戻り先が無くなっているときに使う。実行は選べる。
+   */
+  readonly cancelBlockedReason?: string | null;
   /** 脇に出す注記（「※ Ctrl+Z で戻せます」）。 */
   readonly note?: string | null;
   /** 任意の選択肢（ラジオ群）。無ければ確定／取消の 2 択だけ。 */
@@ -80,10 +87,12 @@ export function ImpactConfirmDialog(props: ImpactConfirmDialogProps): JSX.Elemen
   const {
     testIdPrefix,
     title,
+    message,
     groups,
     blockedReason = null,
     confirmLabel,
     cancelLabel,
+    cancelBlockedReason = null,
     note = null,
     choices,
     onConfirm,
@@ -97,7 +106,9 @@ export function ImpactConfirmDialog(props: ImpactConfirmDialogProps): JSX.Elemen
   // 出ている間は自分で名乗る（決定 (13)。名乗り忘れを構造的に無くす）。
   useModalRegistration(onModalChange, true);
 
-  const cancel = useCallback(() => onCancel(), [onCancel]);
+  const cancel = useCallback(() => {
+    if (cancelBlockedReason === null) onCancel();
+  }, [onCancel, cancelBlockedReason]);
   // Esc で閉じ、Tab は板の中を回る（背面へ抜けない）。ほかの板と同じ共有の罠。
   const onKeyDown = useModalKeydown(dialogRef, cancel);
 
@@ -137,6 +148,11 @@ export function ImpactConfirmDialog(props: ImpactConfirmDialogProps): JSX.Elemen
         <h3 className="impact-confirm-dialog__title" data-testid={`${testIdPrefix}-title`}>
           {title}
         </h3>
+        {message !== undefined && (
+          <p className="impact-confirm-dialog__message" data-testid={`${testIdPrefix}-message`}>
+            {message}
+          </p>
+        )}
 
         {shown.map((group) => (
           <section
@@ -185,11 +201,22 @@ export function ImpactConfirmDialog(props: ImpactConfirmDialogProps): JSX.Elemen
           </p>
         )}
 
+        {cancelBlockedReason !== null && (
+          <p
+            className="impact-confirm-dialog__blocked"
+            data-testid={`${testIdPrefix}-cancel-blocked`}
+          >
+            {cancelBlockedReason}
+          </p>
+        )}
+
         <div className="impact-confirm-dialog__footer">
           <button
             type="button"
             className="impact-confirm-dialog__cancel"
             data-testid={`${testIdPrefix}-cancel`}
+            disabled={cancelBlockedReason !== null}
+            title={cancelBlockedReason ?? undefined}
             onClick={cancel}
           >
             {cancelLabel}

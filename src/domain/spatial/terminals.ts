@@ -68,6 +68,37 @@ export function extractTerminalShapes(
   store: VertexStore,
   cache?: TerminalShapeCache,
 ): TerminalShape[] {
+  return extract(forest, store, cache);
+}
+
+/**
+ * {@link extractTerminalShapes} の結果を、頂点の表を全部組まずに作る。`cache` は、直前に別の断面で使ったままの覚え。
+ *
+ * `otherVertices` は、その断面から今の断面までに、引く頂点の体が変わったかもしれない地物
+ * （`hierarchy/existence.ts` の `featuresWithOtherVertices`）。地物が覚えと同じ物で、これに入っていなければ、覚えの形が
+ * そのまま正しい（頂点を引き直して確かめない）。残りの末端だけを `storeFor` に渡し、その頂点の載った表で確かめ直す。
+ */
+export function extractTerminalShapesSince(
+  forest: Forest,
+  otherVertices: ReadonlySet<Feature>,
+  storeFor: (features: readonly Feature[]) => VertexStore,
+  cache: TerminalShapeCache,
+): TerminalShape[] {
+  const untouched = (id: FeatureId, feature: Feature): boolean =>
+    cache.entries.get(id)?.feature === feature && !otherVertices.has(feature);
+  const rest: Feature[] = [];
+  for (const [id, feature] of forest.byId) {
+    if (mayBeTerminal(forest, id) && !untouched(id, feature)) rest.push(feature);
+  }
+  return extract(forest, storeFor(rest), cache, untouched);
+}
+
+function extract(
+  forest: Forest,
+  store: VertexStore,
+  cache: TerminalShapeCache | undefined,
+  untouched?: (id: FeatureId, feature: Feature) => boolean,
+): TerminalShape[] {
   const out: TerminalShape[] = [];
   const nextEntries = cache !== undefined ? new Map<FeatureId, CacheEntry>() : undefined;
   for (const [id, feature] of forest.byId) {
@@ -78,7 +109,7 @@ export function extractTerminalShapes(
     // skips the full ring→vertex resolution (and any union) entirely.
     if (cache !== undefined && nextEntries !== undefined) {
       const prior = cache.entries.get(id);
-      if (prior !== undefined && cacheEntryStillValid(prior, feature, store)) {
+      if (prior !== undefined && (untouched?.(id, feature) === true || cacheEntryStillValid(prior, feature, store))) {
         nextEntries.set(id, prior);
         if (prior.shape !== undefined) out.push({ id, shape: prior.shape });
         continue;

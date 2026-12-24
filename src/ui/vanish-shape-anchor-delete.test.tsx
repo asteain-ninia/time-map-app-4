@@ -75,19 +75,16 @@ describe('H4: 形を無くした地物の前の錨を削除すると、歴史ご
     expect(preSave(app.root)).toEqual([]);
   });
 
-  it('中身の無い錨（1200 年）の開始年を 1000 年へ動かして中身のある錨を押し出すと、歴史ごと無くなる', () => {
+  it.each([
+    ['中身の無い錨（1200 年）を 1000 年へ', 1200, 1000, 'older'],
+    ['中身のある錨（1000 年）を 1200 年へ', 1000, 1200, 'newer'],
+  ] as const)('比べる形: %s動かすのは、もう一方の錨と同じ年になるので断り、記録は変わらない', (_label, from, to, side) => {
     const app = vanishedAt1200();
-    expect(app.changeStart('A', 1200, 1000)).toBe('committed');
-    expect(starts(app.root, 'A')).toBeNull();
-    expect(issues(app.root)).toEqual([]);
-    expect(preSave(app.root)).toEqual([]);
-  });
-
-  it('比べる形: 中身のある錨（1000 年）の開始年を 1200 年へ動かすと、A は 1200 年から居る', () => {
-    const app = vanishedAt1200();
-    expect(app.changeStart('A', 1000, 1200)).toBe('committed');
-    expect(starts(app.root, 'A')).toEqual(['1200']);
-    expect(issues(app.root)).toEqual([]);
+    const before = app.root;
+    expect(app.changeStart('A', from, to)).toBe(
+      `refused: ${JSON.stringify({ code: 'startCrossesAnchor', side, anchorStart: Y(to) })}`,
+    );
+    expect(app.root).toBe(before);
   });
 
   it('比べる形: 中身の無い錨（1200 年）を削除すると、A はずっと続く（1 つ前の記録の姿が続く）', () => {

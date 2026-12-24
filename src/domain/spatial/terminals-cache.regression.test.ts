@@ -40,6 +40,7 @@ import { detectTerminalOverlaps } from './overlap';
 import {
   createTerminalShapeCache,
   extractTerminalShapes,
+  extractTerminalShapesSince,
 } from './terminals';
 
 const ATTRS = createBasicAttributes('n', 0, 100);
@@ -121,6 +122,31 @@ describe('extractTerminalShapes incremental cache (bug-hunt 3 regression)', () =
 
     // C's new shape reflects the moved vertex (it really was re-resolved, not stale).
     expect(JSON.stringify(cShape1)).toContain('205');
+  });
+
+  it('前の断面からの差だけで作り直しても、全部を確かめ直した結果と同じ（差に入った面だけを頂点から解く）', () => {
+    const [a, b, c] = [squareLeaf('A', 0, 0, 10), squareLeaf('B', 100, 0, 10), squareLeaf('C', 200, 0, 10)];
+    const cache = createTerminalShapeCache();
+    const store0 = createVertexStore([...a.vertices, ...b.vertices]);
+    const first = extractTerminalShapes(buildForest([a.feature, b.feature]), store0, cache);
+
+    // B の頂点の体が変わり、C が現れる。
+    const moved = withVertexCoordinate(b.vertices[0]!, createCoordinate(105, 5));
+    const store1 = setVertex(createVertexStore([...a.vertices, ...b.vertices, ...c.vertices]), moved);
+    const forest1 = buildForest([a.feature, b.feature, c.feature]);
+    const asked: string[] = [];
+    const second = extractTerminalShapesSince(
+      forest1,
+      new Set([b.feature]),
+      (features) => {
+        asked.push(...features.map((f) => String(f.id)));
+        return store1;
+      },
+      cache,
+    );
+    expect(asked).toEqual(['B', 'C']);
+    expect(second[0]!.shape).toBe(first[0]!.shape);
+    expect(second).toEqual(extractTerminalShapes(forest1, store1));
   });
 
   it('drops a terminal that vanished from the forest (no stale shape retained)', () => {
