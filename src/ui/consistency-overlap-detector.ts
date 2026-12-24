@@ -95,7 +95,10 @@ function detectSpatialAt<Snapshot>(
     // ONLY the touched terminal(s); the other 5,000-scale terminals reuse their prior
     // shape (immutable features/vertices ⇒ reference identity proves no change).
     const terminals = extractTerminalShapes(forest, vertices, cache);
-    const pairs = detectTerminalOverlaps(terminals);
+    // 座標の目盛りより細い重なり（`OverlapPair.belowGrid`）は挙げない（B457 の残り）。この検出を使うのは形を変えない
+    // 編集（右サイドバーの保存）だけで、挙がるのは前から在る重なり。読み込みの検査が挙げない重なりをここで聞くと、
+    // 削り切れずに確定した組を、関係の無い保存のたびに聞くことになる。
+    const pairs = detectTerminalOverlaps(terminals).filter((pair) => pair.belowGrid !== true);
     const names = displayNamesAt(resultState, time);
     return conflictsFromOverlapPairs(pairs, names, () => ({ kind: 'point', at: time }));
   };
@@ -332,15 +335,18 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
         for (const pair of introduced) {
           const id = conflictIdFor(pair.a, pair.b);
           const known = found.get(id);
+          const belowGrid = pair.belowGrid === true;
           if (known === undefined) {
             found.set(id, {
               pair,
               names: displayNamesAt(resultState, time),
               spans: [{ from: time, until: null }],
               slices: [time],
+              belowGrid,
             });
             continue;
           }
+          known.belowGrid &&= belowGrid;
           if (known.spans[known.spans.length - 1]!.until !== null) {
             // いったん終わった重なりがまた始まった。
             known.spans.push({ from: time, until: null });
@@ -350,8 +356,8 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
           }
         }
       }
-      return [...found.values()].map(({ pair, names, spans, slices }) => ({
-        ...conflictFromOverlapPair(pair, names, () => ({ kind: 'range', from: spans[0]!.from, spans })),
+      return [...found.values()].map(({ pair, names, spans, slices, belowGrid }) => ({
+        ...conflictFromOverlapPair(pair, names, () => ({ kind: 'range', from: spans[0]!.from, spans }), belowGrid),
         slices,
       }));
     }
@@ -366,6 +372,8 @@ interface FoundOverlap {
   /** 重なりが増えている期間（途切れたら次の期間）。`until` はその年から重ならない。 */
   readonly spans: { readonly from: TimePoint; until: TimePoint | null }[];
   readonly slices: TimePoint[];
+  /** 増えた重なりが、どの切れ目でも座標の目盛りより細い片だけか（`板` に見せるのは最初の年の重なりなので、別に持つ）。 */
+  belowGrid: boolean;
 }
 
 /** 1 つの切れ目の末端の形と、形の変わった面の重なり。 */
