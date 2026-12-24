@@ -455,12 +455,10 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
     // 道具を足したらこの検査が自動で広がる（＝足した瞬間に予算が赤くなる）。
     expect(buttonCount).toBe(ALL_TOOLS.length + 1);
 
-    const padTop = px(
-      decl(toolbar, 'padding')?.split(' ')[0],
-      '.toolbar の padding（縦）',
-    );
+    const padding = decl(toolbar, 'padding')?.split(' ') ?? [];
     const content =
-      padTop * 2 +
+      px(padding[0], '.toolbar の padding（上）') +
+      px(padding[2] ?? padding[0], '.toolbar の padding（下）') +
       px(decl(tools, 'gap'), '.toolbar__tools の gap') * (groupSizes.length - 1) +
       px(decl(group, 'gap'), '.toolbar__group の gap') *
         groupSizes.reduce((a, n) => a + (n - 1), 0) +
@@ -472,8 +470,8 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
       px(decl(shell, '--shell-status-h'), '--shell-status-h') +
       TIMELINE_H;
 
-    // 既定の窓（1280×800）と、いちばん縦の狭い実用窓（1366×768）の 2 つで見る。
-    for (const height of [800, 768]) {
+    // 既定の窓（1280×800）・縦の狭い窓（1366×768）・実用の下限（1024×700）で見る。
+    for (const height of [800, 768, 700]) {
       const rail = height - fixedRows;
       expect(
         content,

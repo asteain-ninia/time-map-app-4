@@ -176,74 +176,77 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     >
       <h2 className="add-property-form__title">{ADD_STRINGS.formTitle}</h2>
 
-      {/* **欄が「まだ何も打っていない」と自分で名乗る**（`data-pristine`。増分 5 の手直し
-          A2）。焦点がこの欄にあるあいだ、Escape は道具が受けて「やめる」になるが、
-          **打ちかけがあるときだけ 1 度確認を出す** ―― 打った文字を黙って失わないためで、
-          その判定はこの属性 1 本を読む（素性欄の名前欄と同じ作法＝教訓 5.13）。
-          名乗りが無いと欄が空でも「打ちかけあり」に倒れ、空欄で Escape を押しても
-          板が出る（実装したときに見つかった取りこぼし）。 */}
-      <label className="add-property-form__field">
-        {ADD_STRINGS.fieldName}
-        <input
-          type="text"
-          data-testid="add-name"
-          readOnly={busy}
-          value={name}
-          data-pristine={name.length === 0 ? 'true' : 'false'}
-          data-text-history={nameEdited ? 'native' : dirty || kindEdited ? 'blocked' : undefined}
-          onChange={(e) => {
-            setNameEdited(true);
-            setName(e.target.value);
-          }}
-          autoFocus
-        />
-      </label>
-
-      {/* R5: 種別ラベル。実データは全 775 件が値を持っているのに、追加では付けられなかった。 */}
-      <label className="add-property-form__field">
-        {ADD_STRINGS.fieldKindLabel}
-        <input
-          type="text"
-          data-testid="add-kind-label"
-          readOnly={busy}
-          value={kindLabel}
-          data-pristine={kindLabel.length === 0 ? 'true' : 'false'}
-          data-text-history={kindEdited ? 'native' : dirty || nameEdited ? 'blocked' : undefined}
-          onChange={(e) => {
-            setKindEdited(true);
-            setKindLabel(e.target.value);
-          }}
-          placeholder={ADD_STRINGS.fieldKindLabelHint}
-        />
-      </label>
-
-      {showParent && (
+      {/* 欄だけを巻き取る。［保存］はこの外に置き、窓が低くても区画の中に残す（B472）。 */}
+      <div className="add-property-form__body" data-testid="add-form-body">
+        {/* **欄が「まだ何も打っていない」と自分で名乗る**（`data-pristine`。増分 5 の手直し
+            A2）。焦点がこの欄にあるあいだ、Escape は道具が受けて「やめる」になるが、
+            **打ちかけがあるときだけ 1 度確認を出す** ―― 打った文字を黙って失わないためで、
+            その判定はこの属性 1 本を読む（素性欄の名前欄と同じ作法＝教訓 5.13）。
+            名乗りが無いと欄が空でも「打ちかけあり」に倒れ、空欄で Escape を押しても
+            板が出る（実装したときに見つかった取りこぼし）。 */}
         <label className="add-property-form__field">
-          {ADD_STRINGS.fieldParent}
-          <select
-            data-testid="add-parent"
-            disabled={busy}
-            value={parentValue}
+          {ADD_STRINGS.fieldName}
+          <input
+            type="text"
+            data-testid="add-name"
+            readOnly={busy}
+            value={name}
+            data-pristine={name.length === 0 ? 'true' : 'false'}
+            data-text-history={nameEdited ? 'native' : dirty || kindEdited ? 'blocked' : undefined}
             onChange={(e) => {
-              setParentValue(e.target.value);
-              onChooseParent(e.target.value === '' ? null : (e.target.value as FeatureId));
+              setNameEdited(true);
+              setName(e.target.value);
             }}
-          >
-            <option value="">{ADD_STRINGS.parentNone}</option>
-            {parentCandidates.map((c) => (
-              <option key={c.featureId} value={c.featureId}>
-                {c.absent === true ? ADD_STRINGS.parentAbsentNote(c.displayName) : c.displayName}
-              </option>
-            ))}
-          </select>
+            autoFocus
+          />
         </label>
-      )}
 
-      {/* G-8: 年代は「いま見ている年」を継ぐ。何年に記録されるのかを押す前に見せる
-          （黙って 0 年に入れない）。飾りの 2 欄なので読み取り専用で出す（増分 2 の A7）。 */}
-      <p className="add-property-form__era" data-testid="add-era">
-        {ADD_STRINGS.eraFromCurrent(currentYear)}
-      </p>
+        {/* R5: 種別ラベル。実データは全 775 件が値を持っているのに、追加では付けられなかった。 */}
+        <label className="add-property-form__field">
+          {ADD_STRINGS.fieldKindLabel}
+          <input
+            type="text"
+            data-testid="add-kind-label"
+            readOnly={busy}
+            value={kindLabel}
+            data-pristine={kindLabel.length === 0 ? 'true' : 'false'}
+            data-text-history={kindEdited ? 'native' : dirty || nameEdited ? 'blocked' : undefined}
+            onChange={(e) => {
+              setKindEdited(true);
+              setKindLabel(e.target.value);
+            }}
+            placeholder={ADD_STRINGS.fieldKindLabelHint}
+          />
+        </label>
+
+        {showParent && (
+          <label className="add-property-form__field">
+            {ADD_STRINGS.fieldParent}
+            <select
+              data-testid="add-parent"
+              disabled={busy}
+              value={parentValue}
+              onChange={(e) => {
+                setParentValue(e.target.value);
+                onChooseParent(e.target.value === '' ? null : (e.target.value as FeatureId));
+              }}
+            >
+              <option value="">{ADD_STRINGS.parentNone}</option>
+              {parentCandidates.map((c) => (
+                <option key={c.featureId} value={c.featureId}>
+                  {c.absent === true ? ADD_STRINGS.parentAbsentNote(c.displayName) : c.displayName}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {/* G-8: 年代は「いま見ている年」を継ぐ。何年に記録されるのかを押す前に見せる
+            （黙って 0 年に入れない）。飾りの 2 欄なので読み取り専用で出す（増分 2 の A7）。 */}
+        <p className="add-property-form__era" data-testid="add-era">
+          {ADD_STRINGS.eraFromCurrent(currentYear)}
+        </p>
+      </div>
 
       <div className="add-property-form__actions">
         {/* SAVE — property-form完了 trigger (教訓 5.7). Enter also submits. */}
