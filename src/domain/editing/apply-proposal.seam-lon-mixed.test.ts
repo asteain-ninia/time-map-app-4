@@ -31,7 +31,7 @@ import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
-import { createVertexReuseCheck } from '../vertex-reuse';
+import { createMergeVertexReuseCheck, createVertexReuseCheck } from '../vertex-reuse';
 import { applyDrillProposal, applySplitProposal } from './apply-carve-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
 
@@ -107,7 +107,7 @@ function merge(root: DomainProject, targets: readonly string[], year: number): D
     parentDecision: parentNone,
     propertyDecision: propertyInherit(asFeatureId(targets[0]!)),
     ids: freshIdPorts(),
-    reusable: createVertexReuseCheck(root.histories, t, CAL),
+    reusable: createMergeVertexReuseCheck(root.histories, t, CAL),
   });
   if (r.status !== MERGE_STATUS.Proposal) throw new Error(`結合できない: ${JSON.stringify(r).slice(0, 300)}`);
   return applyMergeProposal(root, toMergeEditProposal(r.proposal, t), CAL);

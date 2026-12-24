@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
-import { vertexNameAliases, type SnapMark } from '../domain/snap-mark';
+import type { SnapMark } from '../domain/snap-mark';
 import { compare as compareTime } from '../domain/time/normalized';
 import * as liveLookup from './live-lookup';
 import * as boundaryTable from './selection-boundary-table';
@@ -623,7 +623,12 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
         }
         let wanted=current!==id&&newIds.has(current)?current:undefined;
         if(wanted===undefined){
-          const aliases=vertexNameAliases(marks,id);
+          // 呼び名だけの変更（trackedBefore: null）でつながる番号の全部。
+          const aliases=new Set([id]);
+          for(let size=0;size!==aliases.size;){
+            size=aliases.size;
+            for(const m of marks)if(m.trackedBefore===null&&(aliases.has(m.from)||aliases.has(m.to)))aliases.add(m.from).add(m.to);
+          }
           const possible=[...newIds].filter(candidate=>candidate!==id&&!oldIds.has(candidate)&&aliases.has(candidate));
           wanted=possible.length===1?possible[0]:undefined;
         }

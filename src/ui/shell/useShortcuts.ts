@@ -28,7 +28,7 @@ import {
   isShortcutBlockingSlider,
 } from './focus-guard';
 import { isImeComposingKey } from '../ime-composition';
-import { attachTextHistory, hasTextHistory, stepTextHistory, textFieldOf } from './text-history';
+import { attachTextHistory, hasTextHistory, isComposingIn, stepTextHistory, textFieldOf } from './text-history';
 import type { ToolKeyStroke } from './tool-keys';
 import { MAP_FOCUS_ONLY_COMMANDS, focusIsOnMap, refusesKeyRepeat } from './map-focus-scope';
 import {
@@ -200,7 +200,7 @@ export function useShortcuts(options: UseShortcutsOptions): void {
         const historyField =
           id === COMMAND_ID.EditUndo || id === COMMAND_ID.EditRedo ? textFieldOf(e.target) : null;
         if (historyField !== null) {
-          if (isImeComposingKey(e, false)) return;
+          if (isImeComposingKey(e, isComposingIn(historyField))) return;
           if (stepTextHistory(historyField, id === COMMAND_ID.EditUndo ? 'undo' : 'redo')) {
             e.preventDefault();
             return;

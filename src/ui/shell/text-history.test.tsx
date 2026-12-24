@@ -291,6 +291,9 @@ describe('全部の欄（B507）', () => {
     type(name, 'B日本語の', 'insertCompositionText', true);
     expect(press('z', name, { isComposing: true })).toEqual(BLOCKED);
     expect(name).toHaveValue('B日本語の');
+    // 打鍵に変換中の印が載らない環境でも触らない。
+    expect(press('z', name)).toEqual(BLOCKED);
+    expect(name).toHaveValue('B日本語の');
     type(name, 'B日本語', 'insertCompositionText', true);
     fireEvent.compositionEnd(name);
 
