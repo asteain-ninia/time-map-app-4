@@ -1034,9 +1034,17 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
     expect(planar('A', 3000)).toBeCloseTo(348.8, 6);
   });
 
-  it('先に中点を2度後の年へ動かしてから面を足す: 優先面の形を変えずに各年の切り口を共有する', () => {
+  // 画面の「頂点」の道具は、動かした頂点に新しい番号を付け、書き置きを残す。中点を後の年の番号で引き直せないと、隙間が残る。
+  for (const renamed of [false, true]) it(`先に中点を2度後の年へ動かしてから面を足す: 優先面の形を変えずに各年の切り口を共有する（動かした頂点の番号を${renamed ? '付け替える' : '替えない'}）`, () => {
     const before = project([history('Q', 0, Q)]);
-    const moved = move(move(before, Q, 3000, [v('qm', 23, 10)]), Q, 4000, [v('qm', 24, 10)]);
+    const moveMiddle = (root: DomainRoot, year: number, from: string, to: string, lon: number): DomainRoot => {
+      if (!renamed) return move(root, Q, year, [v('qm', lon, 10)]);
+      const feature = featuresAt(root, timePointYear(year)).find((f) => f.id === asFeatureId('Q'))!;
+      return applyEditProposal(root, createEditProposal(feature.id, timePointYear(year), {
+        feature, vertices: [v(to, lon, 10)], movedVertexRenames: new Map([[asVertexId(from), asVertexId(to)]]),
+      }), calendar);
+    };
+    const moved = moveMiddle(moveMiddle(before, 3000, 'qm', 'qm2', 23), 4000, 'qm2', 'qm3', 24);
     const after = committed(addAndTrim(moved, A).result).state;
     const planar = (id: string, at: number) => {
       const t = timePointYear(at);

@@ -42,6 +42,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore, forEachHeldVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { vertexNamesOver, type SnapMark } from '../snap-mark';
 import { breaksRingHierarchy, ringHierarchyBreakingEntries } from './edge-insert-guards';
 import { repointThroughRemap } from './vertex-repoint';
 import { BoxBuilder, REWRITE_BREAK, newBreakWithin, type Box, type RewriteBreak, type RewrittenSpan } from './rewrite-breaks';
@@ -293,8 +294,8 @@ export type AcceptedAnchors = readonly (readonly boolean[])[];
  */
 export function closeOverTime(
   histories: readonly FeatureHistory[],
-  related: (snapshot: AnchorSnapshot) => boolean,
-  localOk: (snapshot: AnchorSnapshot) => boolean,
+  related: (snapshot: AnchorSnapshot, start: TimePoint) => boolean,
+  localOk: (snapshot: AnchorSnapshot, start: TimePoint) => boolean,
   calendar: Calendar,
 ): AcceptedAnchors {
   const accepted: boolean[][] = histories.map((history) => history.series.entries.map(() => false));
@@ -304,9 +305,9 @@ export function closeOverTime(
     const entries = history.series.entries;
     entries.forEach((entry, e) => {
       const snap = entry.anchor.snapshot;
-      if (!related(snap)) return;
+      if (!related(snap, entry.start)) return;
       const ref = { h, e, start: entry.start, end: effectiveEnd(entries, e, calendar) };
-      if (localOk(snap)) candidates.push(ref);
+      if (localOk(snap, entry.start)) candidates.push(ref);
       else refused.push(ref);
     });
   });
@@ -348,6 +349,33 @@ function withoutOverlapping(
 export interface CollinearEdge {
   readonly a: ReadonlySet<VertexId>;
   readonly b: ReadonlySet<VertexId>;
+}
+
+/** 辺 a–b の両端の id を、錨の始まる年ごとに答える（{@link edgeOverTime}）。同じ組なら同じ値を返す。 */
+export type EdgeOverTime = (start: TimePoint) => CollinearEdge;
+
+/**
+ * `at` の年の辺 `edge` の両端を、書き置き `marks` でほかの年の呼び名に読み替える（`snap-mark.ts` の
+ * {@link vertexNamesOver}）。錨ごとに、その錨の始まる年の呼び名で辺を探すために使う。純関数。
+ */
+export function edgeOverTime(
+  marks: readonly SnapMark[] | undefined,
+  edge: CollinearEdge,
+  at: TimePoint,
+  calendar: Calendar,
+): EdgeOverTime {
+  const namesOfA = vertexNamesOver(marks, edge.a, at, calendar);
+  const namesOfB = vertexNamesOver(marks, edge.b, at, calendar);
+  const made: CollinearEdge[] = [edge];
+  return (start) => {
+    const a = namesOfA(start);
+    const b = namesOfB(start);
+    const known = made.find((e) => e.a === a && e.b === b);
+    if (known !== undefined) return known;
+    const next = { a, b };
+    made.push(next);
+    return next;
+  };
 }
 
 /** 候補が尽きて、T の時点の辺にも入れられなかった頂点が残ったか。 */
@@ -471,7 +499,7 @@ export function alignVertexNotation(
  */
 export function insertCollinearVertex(
   histories: readonly FeatureHistory[],
-  edge: CollinearEdge,
+  edge: CollinearEdge | EdgeOverTime,
   vertices: readonly Vertex[],
   at: TimePoint,
   calendar: Calendar,
@@ -480,24 +508,32 @@ export function insertCollinearVertex(
 ): ShapeNeutralResult {
   if (vertices.length === 0) return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover: LEFTOVER.None };
   const notApplied = (why: NotApplied): ShapeNeutralResult => ({ histories, applied: false, notApplied: why, leftover: LEFTOVER.None });
-  const ends = edgeEndsAt(histories, edge, at, calendar);
+  const edgeFrom: EdgeOverTime = typeof edge === 'function' ? edge : () => edge;
+  const ends = edgeEndsAt(histories, edgeFrom(at), at, calendar);
   if (ends === undefined) return notApplied(NOT_APPLIED.Unverifiable);
   if (!vertices.every((v) => liesMidEdge(v.coordinate, ends.a, ends.b))) return notApplied(NOT_APPLIED.OffEdge);
   const insertedIds: ReadonlySet<VertexId> = new Set(vertices.map((v) => v.id));
 
   // 錨の中の、辺 a–b を引く入れ物の辺（両端の id）。`takes` の地物だけ。頂点ごと・判定ごとに引くので覚えておく。
   type HeldEdge = readonly [VertexId, VertexId, readonly VertexId[]];
-  const heldMemo = new WeakMap<AnchorSnapshot, readonly HeldEdge[]>();
-  const heldEdges = (snap: AnchorSnapshot): readonly HeldEdge[] => {
-    const memo = heldMemo.get(snap);
-    if (memo !== undefined) return memo;
+  // 同じ写しを始まりの違う錨が持つことがあるので、写しと端の組で覚える。
+  const heldMemo = new WeakMap<AnchorSnapshot, Map<CollinearEdge, readonly HeldEdge[]>>();
+  const heldEdges = (snap: AnchorSnapshot, start: TimePoint): readonly HeldEdge[] => {
+    const here = edgeFrom(start);
+    let memo = heldMemo.get(snap);
+    if (memo === undefined) {
+      memo = new Map();
+      heldMemo.set(snap, memo);
+    }
+    const known = memo.get(here);
+    if (known !== undefined) return known;
     const out: HeldEdge[] = [];
-    heldMemo.set(snap, out);
-    if (!storeHoldsAny(snap.vertices, edge.a) || !storeHoldsAny(snap.vertices, edge.b)) return out;
+    memo.set(here, out);
+    if (!storeHoldsAny(snap.vertices, here.a) || !storeHoldsAny(snap.vertices, here.b)) return out;
     for (const f of snap.features) {
       if (!takes(f)) continue;
       for (const { ids, closed } of vertexIdLists(f)) {
-        const i = edgeIndexFor(ids, edge.a, edge.b, insertedIds, closed);
+        const i = edgeIndexFor(ids, here.a, here.b, insertedIds, closed);
         if (i >= 0) out.push([ids[i]!, ids[(i + 1) % ids.length]!, ids]);
       }
     }
@@ -515,11 +551,12 @@ export function insertCollinearVertex(
   // その錨が、v を途中に乗せる辺 a–b を引くか。引かない錨（v が辺の上に乗らない）は、その年は v の乗る辺を引いて
   // いないので関係に数えない。入れる先にも、ほかの錨を外す種にもしない（端の id を組で渡したとき、付け替える前の
   // id の端だけが動いた錨が、付け替えた後の id の辺を引く錨を外さない。S0・S1 の審査の §2.6）。
-  const carries = (snap: AnchorSnapshot, v: Vertex): boolean => heldEdges(snap).some((held) => carriesAt(held, snap, v));
+  const carries = (snap: AnchorSnapshot, start: TimePoint, v: Vertex): boolean =>
+    heldEdges(snap, start).some((held) => carriesAt(held, snap, v));
   // その錨で頂点 v を入れてよいか（局所の条件）。
-  const takesHere = (snap: AnchorSnapshot, v: Vertex): boolean => {
+  const takesHere = (snap: AnchorSnapshot, start: TimePoint, v: Vertex): boolean => {
     if (heldBodyDiffers(snap.vertices, v)) return false;
-    return heldEdges(snap).every((held) => {
+    return heldEdges(snap, start).every((held) => {
       if (held[2].includes(v.id)) return false; // 同じ輪に 2 度引かせない。
       return carriesAt(held, snap, v);
     });
@@ -528,17 +565,18 @@ export function insertCollinearVertex(
   const endsMovedLater = (entry: AnchorEntry): boolean => {
     if (compare(entry.start, at, calendar) <= 0) return false;
     const snap = entry.anchor.snapshot;
-    return heldEdges(snap).some(([p, q]) =>
+    const here = edgeFrom(entry.start);
+    return heldEdges(snap, entry.start).some(([p, q]) =>
       [p, q].some((id) => {
         const body = getVertex(snap.vertices, id);
-        return body !== undefined && !samePointAcrossSeam(body.coordinate, edge.a.has(id) ? ends.a : ends.b);
+        return body !== undefined && !samePointAcrossSeam(body.coordinate, here.a.has(id) ? ends.a : ends.b);
       }),
     );
   };
   const laterEntry = (entry: AnchorEntry): boolean =>
     scope === 'laterMovedEdges' ? endsMovedLater(entry) : compare(entry.start, at, calendar) > 0;
   if (scope !== 'all' && !histories.some(({ series }) =>
-    series.entries.some((entry) => laterEntry(entry) && heldEdges(entry.anchor.snapshot).length > 0),
+    series.entries.some((entry) => laterEntry(entry) && heldEdges(entry.anchor.snapshot, entry.start).length > 0),
   )) {
     return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover: LEFTOVER.None };
   }
@@ -550,8 +588,8 @@ export function insertCollinearVertex(
   const perVertex = vertices.map((v) =>
     closeOverTime(
       aligned,
-      (snap) => carries(snap, v) || heldBodyDiffers(snap.vertices, v),
-      (snap) => carries(snap, v) && takesHere(snap, v),
+      (snap, start) => carries(snap, start, v) || heldBodyDiffers(snap.vertices, v),
+      (snap, start) => carries(snap, start, v) && takesHere(snap, start, v),
       calendar,
     ),
   );
@@ -572,18 +610,18 @@ export function insertCollinearVertex(
         // 入れる先から外した錨（端が動いた後の錨・領土リングを壊す錨。B383）も、
         // 操作した年に効いていれば T 字が残るものとして数える。
         const missed = vertices.some(
-          (v, k) => carries(snap, v) && (perVertex[k]![h]![e] !== true || !into(entry)),
+          (v, k) => carries(snap, entry.start, v) && (perVertex[k]![h]![e] !== true || !into(entry)),
         );
         if (missed && effectiveAt(history.series.entries, e, at, calendar)) leftover = LEFTOVER.TJunction;
         if (accepted.length === 0 || !into(entry)) return entry;
         const seams = accepted.map((v) => ({ vertex: v, coordinate: v.coordinate }));
-        const rewritten = insertSeamsIntoSnapshot(snap, edge, insertedIds, seams, takes);
+        const rewritten = insertSeamsIntoSnapshot(snap, edgeFrom(entry.start), insertedIds, seams, takes);
         if (rewritten === snap) return entry;
         touched = true;
         const out = withEntrySnapshot(entry, rewritten);
         // 頂点が辺の線にちょうど乗る（外積が 0）なら、その錨の形は少しも変わらないので、前の年の重なりを調べない。
-        if (!accepted.every((v) => heldEdges(snap).every((held) => exactlyOnLine(snap, held, v)))) bent.add(out);
-        for (const [p, q] of heldEdges(snap)) {
+        if (!accepted.every((v) => heldEdges(snap, entry.start).every((held) => exactlyOnLine(snap, held, v)))) bent.add(out);
+        for (const [p, q] of heldEdges(snap, entry.start)) {
           region.add(getVertex(snap.vertices, p)?.coordinate);
           region.add(getVertex(snap.vertices, q)?.coordinate);
         }

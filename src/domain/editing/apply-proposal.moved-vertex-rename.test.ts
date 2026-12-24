@@ -19,7 +19,7 @@ import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { createMergeVertexReuseCheck, createVertexReuseCheck } from '../vertex-reuse';
-import { vertexNameAliases } from '../snap-mark';
+import { vertexNamesOver } from '../snap-mark';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
 import { createAnchorEntry, resolveAt } from '../anchor-series';
@@ -27,7 +27,9 @@ import { createAnchor } from '../anchor';
 import type { AddSnapshot } from '../add/proposal';
 import type { DomainProject } from '../persistence/serialize';
 import { checkVertexCoordinateInvariant } from '../vertex-coordinate-invariant';
-import { applySplitProposal } from './apply-carve-proposal';
+import { applyDrillProposal, applySplitProposal } from './apply-carve-proposal';
+import { DRILL_STATUS, drillRegion } from '../drill/drill';
+import { toEditProposal as drillToEdit } from '../drill/proposal';
 import { createCoordinate } from '../coordinate';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
@@ -231,16 +233,13 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
   };
 
   /**
-   * `year` 年に面を結合する（確定と同じ材料で提案を作る）。番号の口は続けて結ぶときに使い回す。`reuse` に
-   * `createVertexReuseCheck` を渡すと、後ろの錨に出てくる角の番号を作り直す（体が目盛りの外にある角・同じ点に別の番号が
-   * 重なる角で、画面の結合でも起きる付け替え）。
+   * `year` 年に面を結合する（画面の確定と同じ材料・同じ使い回しの判定で提案を作る）。番号の口は続けて結ぶときに使い回す。
    */
   const mergeFaces = (
     root: DomainProject,
     targets: readonly string[],
     year: number,
     ids = makeIdPorts(),
-    reuse: typeof createMergeVertexReuseCheck = createMergeVertexReuseCheck,
   ): { root: DomainProject; resultId: string } => {
     const features = [];
     const vertices: Vertex[] = [];
@@ -257,7 +256,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: createBasicAttributes('結果', 0, 9999), color }),
       ids,
-      reusable: reuse(root.histories, timePointYear(year), calendar),
+      reusable: createMergeVertexReuseCheck(root.histories, timePointYear(year), calendar),
     });
     if (built.status !== MERGE_STATUS.Proposal) throw new Error('結合の提案が断られた');
     return {
@@ -265,7 +264,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
       resultId: String(built.proposal.resultFeatureId),
     };
   };
-  /** `year` 年に面の名前を変えて、角の番号を引く歴史の錨を立てる（その前の年の結合は角の番号を作り直す）。 */
+  /** `year` 年に面の名前を変えて、角の番号を引く歴史の錨を立てる。 */
   const renameFace = (root: DomainProject, id: string, year: number): DomainProject => {
     const feature = withAttributes(featureAt(root, id, year), createBasicAttributes(`${id}改`, 0, 9999));
     return applyEditProposal(
@@ -274,8 +273,32 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
       calendar,
     );
   };
-  const east = (): DomainProject =>
-    addFace(world(), face('f-d', [['b1', 60, 0], ['d1', 90, 0], ['d2', 90, 30], ['b2', 60, 30]]), 1000);
+  const D_FACE: readonly Corner[] = [['b1', 60, 0], ['d1', 90, 0], ['d2', 90, 30], ['b2', 60, 30]];
+  const east = (): DomainProject => addFace(world(), face('f-d', D_FACE), 1000);
+  /** 角を共有していない a・b（境の角は同じ点の別の番号。a は a1・c、b は p1・p2）と、b の東の d、離れた x。 */
+  const unshared = (): DomainProject => {
+    let root = emptyProject();
+    root = addFace(root, face('f-a', [['a0', 0, 0], ['a1', 30, 0], ['c', 30, 30], ['a3', 0, 30]]), 1000);
+    root = addFace(root, face('f-b', [['p1', 30, 0], ['b1', 60, 0], ['b2', 60, 30], ['p2', 30, 30]]), 1000);
+    root = addFace(root, face('f-d', D_FACE), 1000);
+    return addFace(root, face('f-x', [['x0', 0, 45], ['x1', 30, 45], ['x2', 30, 65], ['x3', 0, 65]]), 1000);
+  };
+  /**
+   * {@link unshared} の境の角を、3000 年に a は (30,20) へ動かし、b はその角へ吸着した記録。2 つの角は一緒に動く。a が
+   * 1500 年にも角を引くので、1000 年の a と b の結合は、同じ点の 2 つの角を新しい番号にする。
+   */
+  const unsharedMovedTogether = (): DomainProject => {
+    const moved = moveCorner(renameFace(unshared(), 'f-a', 1500));
+    return applyEditProposal(
+      moved,
+      createEditProposal(asFeatureId('f-b'), timePointYear(3000), {
+        feature: featureAt(moved, 'f-b', 3000),
+        vertices: [createVertex(asVertexId('p2'), { lon: 30, lat: 20 })],
+        sharePair: { dragged: asVertexId('p2'), target: asVertexId('c2') },
+      }),
+      calendar,
+    );
+  };
 
   it('吸着: 3000年に角を動かした後で1500年に x の角をその角へ吸着すると、3000年の x も動いた先に居て共有する', () => {
     const moved = moveCorner(world());
@@ -396,10 +419,9 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
 
   it('結合を重ねる: 3000年に角を動かした後で1000年に2回続けて結合すると、結果の角は3000年に動いた先に居る（B461）', () => {
     const ids = makeIdPorts();
-    const moved = moveCorner(renameFace(east(), 'f-a', 1500));
-    const first = mergeFaces(moved, ['f-a', 'f-b'], 1000, ids, createVertexReuseCheck);
-    expect(cited(first.root, first.resultId, 1000)).not.toContain('c@30,30');
-    const second = mergeFaces(first.root, [first.resultId, 'f-d'], 1000, ids, createVertexReuseCheck);
+    const first = mergeFaces(unsharedMovedTogether(), ['f-a', 'f-b'], 1000, ids);
+    for (const old of ['c', 'p2']) expect(cited(first.root, first.resultId, 1000)).not.toContain(`${old}@30,30`);
+    const second = mergeFaces(first.root, [first.resultId, 'f-d'], 1000, ids);
     expect(cited(second.root, second.resultId, 1000)).toContainEqual(expect.stringMatching(/@30,30$/));
     expect(cited(second.root, second.resultId, 3000)).toContain('c2@30,20');
     expect(cited(second.root, second.resultId, 3000)).not.toContainEqual(expect.stringMatching(/@30,30$/));
@@ -407,9 +429,9 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
   });
 
   it('結合の後の吸着: 1000年の結合が作り直した角へ x を吸着すると、3000年の x も動いた先に居て共有する（B461）', () => {
-    const moved = moveCorner(renameFace(world(), 'f-a', 1500));
-    const { root: merged, resultId } = mergeFaces(moved, ['f-a', 'f-b'], 1000, makeIdPorts(), createVertexReuseCheck);
+    const { root: merged, resultId } = mergeFaces(unsharedMovedTogether(), ['f-a', 'f-b'], 1000);
     const corner = cited(merged, resultId, 1000).find((x) => x.endsWith('@30,30'))!.split('@')[0]!;
+    expect(['c', 'p2']).not.toContain(corner);
     const snapshot: FeatureSnapshot = {
       feature: featureAt(merged, 'f-x', 1000),
       vertices: [createVertex(asVertexId('x1'), { lon: 30, lat: 30 })],
@@ -443,21 +465,147 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     expect(checkVertexCoordinateInvariant(second.root.histories).divergences).toEqual([]);
   });
 
-  it('同じ点の2つの角を1つにした結合を重ねても、元の2つの番号の書き置きがどちらも残る', () => {
-    let root = emptyProject();
-    root = addFace(root, face('f-a', [['a0', 0, 0], ['a1', 30, 0], ['c', 30, 30], ['a3', 0, 30]]), 500);
-    root = addFace(root, face('f-b', [['p1', 30, 0], ['b1', 60, 0], ['b2', 60, 30], ['p2', 30, 30]]), 500);
-    root = addFace(root, face('f-d', [['b1', 60, 0], ['d1', 90, 0], ['d2', 90, 30], ['b2', 60, 30]]), 500);
-    root = renameFace(renameFace(root, 'f-a', 1500), 'f-b', 1500);
-    root = addFace(root, face('f-n', [['c', 30, 30], ['n1', 40, 50], ['n2', 20, 50]]), 500);
+  it('同じ点の2つの角を1つにした結合: 片方が2500年に番号を変えずに動く記録では、後から追加した面もその動きに付いて行く', () => {
+    // 辺の追加と同時の移動などでは、角は番号を変えずに動く（技術方針 §6.13 の例外）。2500 年の n は結合の後も c を引く。
+    const base = addFace(unshared(), face('f-n', [['c', 30, 30], ['n1', 25, 50], ['n2', 10, 50]]), 1000);
+    const moved = applyEditProposal(
+      base,
+      createEditProposal(asFeatureId('f-n'), timePointYear(2500), {
+        feature: featureAt(base, 'f-n', 2500),
+        vertices: [createVertex(asVertexId('c'), { lon: 28, lat: 34 })],
+      }),
+      calendar,
+    );
+    const merged = mergeFaces(moved, ['f-a', 'f-b'], 1200).root;
+    expect(cited(merged, 'f-n', 2500)).toContain('c@28,34');
+    const added = addFace(merged, face('f-y', [['c', 30, 30], ['y1', 45, 40], ['y2', 45, 45]]), 1000);
+    expect(cited(added, 'f-y', 2500)).toContain('c@28,34');
+    // c は組んだ記録で初めから 2 つの座標を持つ。追加が、ほかの番号に食い違いを増やさない。
+    const diverging = (at: DomainProject) => checkVertexCoordinateInvariant(at.histories).divergences.map((d) => d.vertexId);
+    expect(diverging(added)).toEqual(diverging(merged));
+  });
+
+  it('同じ点の2つの角を1つにした結合を同じ年に重ねても、元の番号の書き置きがどれも残る', () => {
+    // 1 回目の結合が作った角の番号を、同じ点に別の角 q を持つ e との 2 回目の結合が作り直す。
+    let root = addFace(unshared(), face('f-n', [['c', 30, 30], ['n1', 25, 50], ['n2', 10, 50]]), 1000);
+    root = addFace(root, face('f-e', [['q', 30, 30], ['b2', 60, 30], ['e2', 60, 60], ['e3', 30, 60]]), 1000);
     root = renameFace(root, 'f-n', 1500);
     const ids = makeIdPorts();
+    const cornerOf = ({ root: at, resultId }: { root: DomainProject; resultId: string }): VertexId =>
+      asVertexId(cited(at, resultId, 1000).find((x) => x.endsWith('@30,30'))!.split('@')[0]!);
     const first = mergeFaces(root, ['f-a', 'f-b'], 1000, ids);
-    const second = mergeFaces(first.root, [first.resultId, 'f-d'], 1000, ids);
-    const corner = cited(second.root, second.resultId, 1000).find((x) => x.endsWith('@30,30'))!.split('@')[0]!;
-    for (const old of ['c', 'p2']) {
-      expect([...vertexNameAliases(second.root.snapMarks, asVertexId(old))].map(String)).toContain(corner);
+    const second = mergeFaces(first.root, [first.resultId, 'f-e'], 1000, ids);
+    expect(cornerOf(second)).not.toBe(cornerOf(first));
+    const before = timePointYear(500);
+    const names = vertexNamesOver(second.root.snapMarks, new Set([cornerOf(second)]), timePointYear(1000), calendar)(before);
+    expect([...names]).toEqual(expect.arrayContaining(['c', 'p2', 'q']));
+  });
+
+  for (const renamed of [true, false]) {
+    it(`2つの角を1つにした3000年の結合の後で1000年に同じ2面を結合しても、同じ書き置きを2つ残さない（角の番号を${renamed ? '作り直す' : '使い回す'}）`, () => {
+      let root = addFace(unshared(), face('f-n', [['c', 30, 30], ['n1', 25, 50], ['n2', 10, 50]]), 1000);
+      if (renamed) root = renameFace(root, 'f-n', 1500);
+      root = renameFace(root, 'f-n', 3500);
+      const ids = makeIdPorts();
+      const later = mergeFaces(root, ['f-a', 'f-b'], 3000, ids);
+      const both = mergeFaces(later.root, ['f-a', 'f-b'], 1000, ids);
+      const corner = cited(both.root, both.resultId, 1000).find((x) => x.endsWith('@30,30'))!.split('@')[0]!;
+      expect(corner === 'c').toBe(!renamed);
+      const marks = both.root.snapMarks!.map((m) => JSON.stringify(m));
+      expect(marks.filter((m) => m.includes(corner)).length).toBeGreaterThan(1);
+      expect(new Set(marks).size).toBe(marks.length);
+    });
+  }
+
+  // 書き置きは「1 つになった年から同じ角」と読む。向きや年を見ずにたどると、1 つになる前の別の角へ、頂点や切り口が入る。
+  describe('同じ点の2つの角を2000年の結合が1つにしても、1000年にはまだ別の角のまま', () => {
+    const midpoint = (root: DomainProject, id: string, edge: readonly [string, string], at: readonly [number, number]): DomainProject => {
+      const base = featureAt(root, id, 1000);
+      const m = asVertexId('m');
+      const ring = base.shape.rings[0]!.vertexIds.flatMap((v) => (v === asVertexId(edge[0]) ? [v, m] : [v]));
+      return applyEditProposal(
+        root,
+        createEditProposal(asFeatureId(id), timePointYear(1000), {
+          feature: createLeafFeature(base.id, base.attributes, base.color, createShape([createTerritoryRing(asRingId(`r-${id}`), ring)])),
+          vertices: [createVertex(m, { lon: at[0], lat: at[1] })],
+          edgeInsert: { startVertexId: asVertexId(edge[0]), endVertexId: asVertexId(edge[1]), vertexId: m },
+        }),
+        calendar,
+      );
+    };
+    const historyOf = (root: DomainProject, id: string) => root.histories.find((h) => h.featureId === asFeatureId(id));
+
+    // 2000 年の結合は、同じ点の角のうち a の番号を使い回す（書き置きは p1 → a1・p2 → c）。改名の歴史の錨は、1 つになる
+    // 前の年に始まる記録も見るため。
+    for (const [who, other, edge] of [
+      ['f-a', 'f-b', ['a1', 'c']],
+      ['f-b', 'f-a', ['p2', 'p1']],
+    ] as const) {
+      it(`${who} の境の辺から頂点を引き出しても、${other} の記録は同じ値のまま`, () => {
+        const base = renameFace(renameFace(unshared(), 'f-a', 1500), 'f-b', 1500);
+        const merged = mergeFaces(base, ['f-a', 'f-b'], 2000).root;
+        const inserted = midpoint(merged, who, edge, [28, 15]);
+        expect(cited(inserted, who, 1500)).toContain('m@28,15');
+        expect(historyOf(inserted, other)).toBe(historyOf(merged, other));
+      });
     }
+
+    it('2000年より前に隣へ動いてきた離れた面へも、頂点は入らない', () => {
+      let root = addFace(emptyProject(), face('f-a', [['a0', 0, 0], ['a1', 30, 0], ['c', 30, 30], ['a3', 0, 30]]), 1000);
+      root = addFace(root, face('f-b', [['p1', 80, 0], ['b1', 110, 0], ['b2', 110, 30], ['p2', 80, 30]]), 1000);
+      const renames = new Map(['p1', 'b1', 'b2', 'p2'].map((x) => [asVertexId(x), asVertexId(`${x}-w`)] as const));
+      const at: readonly (readonly [string, number, number])[] = [['p1-w', 30, 0], ['b1-w', 60, 0], ['b2-w', 60, 30], ['p2-w', 30, 30]];
+      root = applyEditProposal(
+        root,
+        createEditProposal(asFeatureId('f-b'), timePointYear(1500), {
+          feature: featureAt(root, 'f-b', 1500),
+          vertices: at.map(([id, lon, lat]) => createVertex(asVertexId(id), { lon, lat })),
+          movedVertexRenames: renames,
+        }),
+        calendar,
+      );
+      const merged = mergeFaces(root, ['f-a', 'f-b'], 2000).root;
+      const inserted = midpoint(merged, 'f-a', ['a1', 'c'], [28, 15]);
+      expect(historyOf(inserted, 'f-b')).toBe(historyOf(merged, 'f-b'));
+    });
+
+    it('a を分割しても、切り口は b の辺に入らず、b の記録は同じ値のまま', () => {
+      const merged = mergeFaces(unshared(), ['f-a', 'f-b'], 2000).root;
+      const store = createVertexStore([...snapshotAt(merged, 'f-a', 1200).vertices.byId.values()]);
+      const target = featureAt(merged, 'f-a', 1200);
+      const line = createOpenKnifeLine([createCoordinate(-5, 15), createCoordinate(35, 15)]);
+      const result = executeSplit(target, store, line)!;
+      const proposal = assembleSplitProposal({
+        target,
+        store: store.byId,
+        result,
+        choice: createInheritanceChoiceAt(0),
+        nonInherited: { attributes: createBasicAttributes('new', 1200, 9999), color },
+        ids: freshIdPorts(),
+        reusable: createVertexReuseCheck(merged.histories, timePointYear(1200), calendar, merged.snapMarks),
+      });
+      const split = applySplitProposal(merged, toEditProposal(proposal, timePointYear(1200)), calendar);
+      expect(cited(split, 'f-a', 1200)).toContainEqual(expect.stringMatching(/@30,15$/));
+      expect(historyOf(split, 'f-b')).toBe(historyOf(merged, 'f-b'));
+    });
+
+    it('a の境の辺に接する穴をあけても、切り口は b の辺に入らず、b の記録は同じ値のまま', () => {
+      const merged = mergeFaces(unshared(), ['f-a', 'f-b'], 2000).root;
+      const at = timePointYear(1200);
+      const drilled = drillRegion({
+        target: featureAt(merged, 'f-a', 1200),
+        store: createVertexStore([...snapshotAt(merged, 'f-a', 1200).vertices.byId.values()]),
+        region: [createCoordinate(20, 15), createCoordinate(30, 10), createCoordinate(30, 20)],
+        editBaseTime: at,
+        newProperties: { attributes: createBasicAttributes('穴', 1200, 9999), color },
+        ids: freshIdPorts(),
+        reusable: createVertexReuseCheck(merged.histories, at, calendar, merged.snapMarks),
+      });
+      if (drilled.status !== DRILL_STATUS.Drilled) throw new Error(`穴があかない: ${drilled.status}`);
+      const after = applyDrillProposal(merged, drillToEdit(drilled.proposal, at), calendar);
+      expect(cited(after, 'f-a', 1200)).toContainEqual(expect.stringMatching(/@30,10$/));
+      expect(historyOf(after, 'f-b')).toBe(historyOf(merged, 'f-b'));
+    });
   });
 
   it('後の年に結合してから前の年に結合しても、隣の面と共有する角は後の年から2つに分かれない（B319）', () => {
@@ -484,8 +632,10 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
   });
 
   it('結合の後の辺への追加: 1500年の結合が角の番号を替えても、1000年に辺へ足した頂点は1500年の辺にも居る（B461）', () => {
-    const { root: merged } = mergeFaces(moveCorner(east()), ['f-b', 'f-d'], 1500, makeIdPorts(), createVertexReuseCheck);
-    expect(cited(merged, 'f-a', 1500)).not.toContain('a1@30,0');
+    // 北の面 e は、b の角 c と同じ点に別の角 q を持つ。a が 3000 年にも c を引くので、b と e の結合は 2 つを新しい番号にする。
+    const north = face('f-e', [['q', 30, 30], ['b2', 60, 30], ['e2', 60, 60], ['e3', 30, 60]]);
+    const { root: merged } = mergeFaces(renameFace(addFace(world(), north, 1000), 'f-a', 3000), ['f-b', 'f-e'], 1500);
+    expect(cited(merged, 'f-a', 1500)).not.toContain('c@30,30');
     const base = featureAt(merged, 'f-a', 1000);
     const snapshot: FeatureSnapshot = {
       feature: createLeafFeature(base.id, base.attributes, base.color, createShape([
@@ -499,7 +649,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
       createEditProposal(asFeatureId('f-a'), timePointYear(1000), snapshot),
       calendar,
     );
-    expect(cited(inserted, 'f-a', 1500)).toContain('m@28,15');
+    for (const year of [1500, 3000]) expect(cited(inserted, 'f-a', year)).toContain('m@28,15');
     expect(checkVertexCoordinateInvariant(inserted.histories).divergences).toEqual([]);
   });
 
