@@ -883,6 +883,53 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     expect(checkVertexCoordinateInvariant(split.histories).divergences).toEqual([]);
   });
 
+  it('分割: 切り口を古い年の辺へ入れられない形でも、番号の替わった 3000 年の隣の辺には入る', () => {
+    // a の北の辺を、1500 年までは別の番号の角で接する e が、1500 年からは同じ番号を引く s が使う。1000 年の a の辺へ
+    // 切り口 (5,10) を入れると e とだけ食い違うので、切り口は分割した 2000 年から先の錨にだけ入る。
+    let root = emptyProject();
+    root = addFace(root, face('f-a', [['a0', 0, 0], ['a1', 10, 0], ['a2', 10, 10], ['a3', 0, 10]]), 1000);
+    root = addFace(root, face('f-e', [['e0', 0, 10], ['e1', 10, 10], ['e2', 10, 20], ['e3', 0, 20]]), 1000);
+    root = addFace(root, face('f-s', [['a3', 0, 10], ['a2', 10, 10], ['s2', 10, 20], ['s3', 0, 20]]), 1500);
+    root = {
+      ...root,
+      histories: root.histories.map((h) =>
+        h.featureId === asFeatureId('f-e')
+          ? { ...h, series: { entries: h.series.entries.map((e) => createAnchorEntry(e.anchor, e.start, timePointYear(1500))) } }
+          : h,
+      ),
+    };
+    // 3000 年に角 a3 を辺の線に沿って (-2,10) へ動かす（番号は a3m になる）。
+    const moved = applyEditProposal(
+      root,
+      createEditProposal(asFeatureId('f-a'), timePointYear(3000), {
+        feature: featureAt(root, 'f-a', 3000),
+        vertices: [createVertex(asVertexId('a3m'), { lon: -2, lat: 10 })],
+        movedVertexRenames: new Map([[asVertexId('a3'), asVertexId('a3m')]]),
+      } satisfies FeatureSnapshot),
+      calendar,
+    );
+    const store = snapshotAt(moved, 'f-a', 2000).vertices;
+    const target = featureAt(moved, 'f-a', 2000);
+    const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(5, -1), createCoordinate(5, 11)]));
+    if (result === undefined) throw new Error('分けられない線');
+    const proposal = assembleSplitProposal({
+      target,
+      store: store.byId,
+      result,
+      choice: createInheritanceChoiceAt(largestPieceIndex(result, createGeoParams(40075, 0))),
+      nonInherited: { attributes: createBasicAttributes('new', 2000, 9999), color },
+      ids: freshIdPorts(),
+      reusable: createVertexReuseCheck(moved.histories, timePointYear(2000), calendar, moved.snapMarks),
+    });
+    const split = applySplitProposal(moved, toEditProposal(proposal, timePointYear(2000)), calendar);
+    const cut = cited(split, 'f-s', 2000).find((x) => x.endsWith('@5,10'));
+    expect(cut).toBeDefined();
+    expect(cited(split, 'f-s', 1500).some((x) => x.endsWith('@5,10'))).toBe(false);
+    expect(cited(split, 'f-s', 3000)).toContain('a3m@-2,10');
+    expect(cited(split, 'f-s', 3000)).toContain(cut);
+    expect(checkVertexCoordinateInvariant(split.histories).divergences).toEqual([]);
+  });
+
   it('分割: 新しい年に面を丸ごと動かしてから古い年に分割すると、新しい片の角は元の面に付いて行かない（止める指摘2）', () => {
     // A (0,0)(10,0)(10,10)(0,10) と東の B が角 a1・a2 を共有。3000 年に A を
     // (-1,+1) 丸ごと動かし、1500 年に x=5 で分割する。新しい片の角が旧番号を

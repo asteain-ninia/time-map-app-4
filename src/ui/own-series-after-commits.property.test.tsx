@@ -46,7 +46,7 @@ import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
 import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
-import { MERGE_LATER_ANCHORS, propertyInherit } from '../domain/merge/decision';
+import { propertyInherit } from '../domain/merge/decision';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../domain/merge/proposal';
 import { checkConsistency, detectRecordsOutsideOwnSeries } from '../domain/persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
@@ -358,7 +358,6 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
         parentDecision,
         propertyDecision: propertyInherit(first.id),
         ids,
-        laterAnchors: Math.floor(op.c / 9) % 2 === 0 ? MERGE_LATER_ANCHORS.EndAtMerge : MERGE_LATER_ANCHORS.Reappear,
       });
       if (r.status !== MERGE_STATUS.Proposal) return null;
       return applyMergeProposal(root, toMergeEditProposal(r.proposal, at), CAL);
