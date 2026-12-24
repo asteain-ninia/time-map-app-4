@@ -410,8 +410,7 @@ export function* detectTerminalOverlapSteps(
         continue;
       }
       if (options.onlyPair?.(a.id, b.id) === false) continue;
-      // Cheap reject: bbox must actually intersect (search is inclusive; this also
-      // mirrors the touch boundary, but the real decision is the area test below).
+      // Cheap reject: bbox must actually intersect (search is inclusive).
       if (!bboxesIntersect(a.bbox, b.bbox)) continue;
 
       // Sound early-reject BEFORE the costly polygon-clipping kernel: A∩B ⊆ the shared
@@ -419,6 +418,9 @@ export function* detectTerminalOverlapSteps(
       // provably empty (see shapeReachesRect). Skipping such a pair cannot change the
       // detector's output — only avoid an empty-result kernel call (完全不変).
       const overlapBox = bboxOverlapRect(a.bbox, b.bbox);
+      // B227: 共通部分を囲む矩形が線か点なら、積に正の面積は無い。目盛りによるしきい値は設けず、
+      // 幅も高さも正なら、どんなに細くても従来どおり U06 に判断を任せる。
+      if (overlapBox.minX >= overlapBox.maxX || overlapBox.minY >= overlapBox.maxY) continue;
       const aShape = placedShape(a);
       const bShape = placedShape(b);
       if (!shapeReachesRect(aShape, overlapBox) || !shapeReachesRect(bShape, overlapBox)) {
