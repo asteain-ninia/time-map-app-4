@@ -81,6 +81,7 @@ import {
 import { placeSquareScene, fitHalf } from './scene-layout';
 
 import { commitExplorationFace, type ExplorationFaceOptions } from './explore-add-flow';
+import { gridCellAtScreen, prepareExplorationGrid } from './explore-grid-flow';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
@@ -406,9 +407,10 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       });
       let half = nestHalf;
       let level = 0;
+      let previousNestId = "";
       for (; level < DEPTH; level += 1) {
         const res = await commitFace(page, nest.cx, nest.cy, half, {
-          chooseLastParent: level > 0,
+          parentId: level === 0 ? "" : previousNestId,
           name: `nest-L${level}`,
         });
         if (res === 'conflict') {
@@ -420,11 +422,13 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
           record('nest-rejected', `level ${level} (half=${half}) rejected — nesting chain stopped`);
           break;
         }
-        await activeFeature(page);
+        previousNestId = await activeFeature(page);
         await checkCamera(page, `nest-L${level}`);
         const list = await checkParity(page, `nest-L${level}`);
-        if (list !== countBeforeNest + level + 1) {
-          record('nest-count', `after level ${level} expected ${countBeforeNest + level + 1} features, got ${list}`);
+        // 厳密な入れ子なら最初の面の後、各段で子と分け残しの直轄領が1件ずつ増える。
+        const expectedNestCount = countBeforeNest + 2 * level + 1;
+        if (list !== expectedNestCount) {
+          record('nest-count', `after level ${level} expected ${expectedNestCount} features, got ${list}`);
         }
         half = Math.round(half * 0.72);
       }
@@ -858,19 +862,19 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       // =====================================================================
       const countBeforeGrid = await checkParity(page, 'before-grid');
 
-      const HALF = 16;
-      const STEP = 54;
       const COLS = 8;
       const ROWS = 5;
-      const gx0 = cx - ((COLS - 1) * STEP) / 2;
-      const gy0 = b.y + 70;
+      const grid = await prepareExplorationGrid(page, record, {
+        cols: COLS, rows: ROWS, half: 16, stepX: 54, stepY: 54,
+      });
       let placed = 0;
       let gridConflicts = 0;
       for (let r = 0; r < ROWS; r += 1) {
         for (let c = 0; c < COLS; c += 1) {
-          const gxc = gx0 + c * STEP;
-          const gyc = gy0 + r * STEP;
-          const res = await commitFace(page, gxc, gyc, HALF, { name: `grid-${r}-${c}` });
+          // カメラが変わっても、同じ世界座標のセルを画面に写す。
+          const cell = grid[r]![c]!;
+          const { cx: gxc, cy: gyc, half: gh } = await gridCellAtScreen(page, cell);
+          const res = await commitFace(page, gxc, gyc, gh, { name: `grid-${r}-${c}`, parentId: "", fixedCell: cell });
           if (res === 'committed') placed += 1;
           else if (res === 'conflict') {
             gridConflicts += 1;
@@ -881,11 +885,14 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       }
       await shot(page, 'grid-placed');
       record('grid-placed', `placed ${placed}/${COLS * ROWS} grid faces (${gridConflicts} conflicts)`);
+      expect(placed, '性能検査の格子をすべて実際に確定する').toBe(COLS * ROWS);
+      expect(gridConflicts).toBe(0);
 
       const countAfterGrid = await checkParity(page, 'after-grid');
       if (countAfterGrid !== countBeforeGrid + placed) {
         record('grid-count', `expected ${countBeforeGrid}+${placed}=${countBeforeGrid + placed}, got ${countAfterGrid}`);
       }
+      expect(countAfterGrid, '別の世界領域に追加した独立の面の件数').toBe(countBeforeGrid + COLS * ROWS);
       record('total-feature-count', `total features now ${countAfterGrid}`);
 
       // --- PERF: pan + zoom burst over the dense scene; time each leg. ----------
