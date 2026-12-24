@@ -144,7 +144,7 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
     expect(redo).not.toHaveBeenCalled();
   });
 
-  it('does NOT preventDefault Ctrl+Z on a focused input (native undo passes through)', () => {
+  it('打っていない欄の Ctrl+Z の打鍵そのものは止めない（ブラウザの取り消しは `text-history.ts` が止める）', () => {
     const input = document.createElement('input');
     input.type = 'text';
     mountFocused(input);
@@ -463,91 +463,6 @@ describe('止めている間の断り（B141）', () => {
     // 受けていない打鍵は今までどおり断る。
     fireEvent.keyDown(row, { key: 'Delete' });
     expect(refusal).toHaveBeenCalledWith(COMMAND_ID.EditDelete, expect.objectContaining({ key: expect.any(String) }));
-  });
-
-  it('断りの文が出た Ctrl+Z は既定の動きも止める（別の欄の文字の取り消しを防ぐ）', () => {
-    const onSuspendedRefusal = vi.fn(() => true);
-    renderHook(() =>
-      useShortcuts({
-        keymap: buildDefaultKeymap(),
-        registry: new CommandRegistry(),
-        mode: EDIT_MODE.Edit,
-        suspended: true,
-        onSuspendedRefusal,
-      }),
-    );
-    const ev = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true });
-    document.body.dispatchEvent(ev);
-    expect(onSuspendedRefusal).toHaveBeenCalled();
-    expect(ev.defaultPrevented).toBe(true);
-  });
-
-  it('道具が自分で受ける Ctrl+Z（断りの文が出ない）は既定の動きを止めない', () => {
-    const onSuspendedRefusal = vi.fn(() => false);
-    renderHook(() =>
-      useShortcuts({
-        keymap: buildDefaultKeymap(),
-        registry: new CommandRegistry(),
-        mode: EDIT_MODE.Edit,
-        suspended: true,
-        onSuspendedRefusal,
-      }),
-    );
-    const ev = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true });
-    document.body.dispatchEvent(ev);
-    expect(ev.defaultPrevented).toBe(false);
-  });
-
-  it('断りの文が出た Ctrl+Z の押しっぱなしでも、既定の動きは止め続ける（年の欄だけ戻らない）', () => {
-    const onSuspendedRefusal = vi.fn(() => true);
-    renderHook(() =>
-      useShortcuts({
-        keymap: buildDefaultKeymap(),
-        registry: new CommandRegistry(),
-        mode: EDIT_MODE.Edit,
-        suspended: true,
-        onSuspendedRefusal,
-      }),
-    );
-    const first = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true });
-    document.body.dispatchEvent(first);
-    expect(first.defaultPrevented).toBe(true);
-    const repeat = new KeyboardEvent('keydown', {
-      key: 'z',
-      ctrlKey: true,
-      repeat: true,
-      bubbles: true,
-      cancelable: true,
-    });
-    document.body.dispatchEvent(repeat);
-    // 断りの文は書き直さないが、文字の取り消しは繰り返しでも止める。
-    expect(onSuspendedRefusal).toHaveBeenCalledTimes(1);
-    expect(repeat.defaultPrevented).toBe(true);
-  });
-
-  it('道具が受ける Ctrl+Z の押しっぱなしでは既定の動きを止めない', () => {
-    const onSuspendedRefusal = vi.fn(() => false);
-    renderHook(() =>
-      useShortcuts({
-        keymap: buildDefaultKeymap(),
-        registry: new CommandRegistry(),
-        mode: EDIT_MODE.Edit,
-        suspended: true,
-        onSuspendedRefusal,
-      }),
-    );
-    document.body.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }),
-    );
-    const repeat = new KeyboardEvent('keydown', {
-      key: 'z',
-      ctrlKey: true,
-      repeat: true,
-      bubbles: true,
-      cancelable: true,
-    });
-    document.body.dispatchEvent(repeat);
-    expect(repeat.defaultPrevented).toBe(false);
   });
 
   it('押しっぱなしの繰り返しでは断りを書き直さない', () => {

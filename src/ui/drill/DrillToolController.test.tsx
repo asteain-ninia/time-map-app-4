@@ -43,6 +43,7 @@ import type { DrillEditProposal } from '../../domain/drill/index';
 
 import { AddDraftForm } from '../add/AddPropertyForm';
 import { AddDraftStore } from '../add/add-draft-store';
+import { ADD_STRINGS } from '../add/strings';
 import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';
@@ -525,6 +526,28 @@ describe('DrillToolController — 断りと対象欄はオプションバーが�
     expect(h.store.getState().activeTool).toBe(TOOL_ID.EditDrill);
 
     act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    expect(screen.queryByTestId('drill-draft-discard-confirm')).toBeNull();
+    expect(screen.getByTestId('drill-tool')).toHaveAttribute('data-flow', DRILL_FLOW.DrawingRegion);
+    expect(screen.getByTestId('drill-vertex-count')).toHaveTextContent('3');
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    expect(screen.getByTestId('add-name')).toHaveValue('穴の面');
+    h.unmount();
+  });
+
+  it('B508: 断られた画面の［戻って直す］は、Esc と同じく点も名前も残して形の描き直しへ戻る', () => {
+    const h = mountDrill(rejectedResult);
+    activateDrill(h.store);
+    selectAndDrawRegion();
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    // 名前を入れている間は、まだ断られていないので出さない。
+    expect(screen.queryByTestId('drill-rejected-back')).toBeNull();
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '穴の面' } });
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+
+    const back = screen.getByTestId('drill-rejected-back');
+    expect(back).toHaveTextContent(ADD_STRINGS.backToDrawing);
+    fireEvent.click(back);
+    expect(screen.queryByTestId('drill-rejected-back')).toBeNull();
     expect(screen.queryByTestId('drill-draft-discard-confirm')).toBeNull();
     expect(screen.getByTestId('drill-tool')).toHaveAttribute('data-flow', DRILL_FLOW.DrawingRegion);
     expect(screen.getByTestId('drill-vertex-count')).toHaveTextContent('3');

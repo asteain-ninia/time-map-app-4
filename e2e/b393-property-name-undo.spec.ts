@@ -51,7 +51,6 @@ for (const mode of ['untouched', 'feature', 'month'] as const) {
         await name.pressSequentially('x');
         await name.press('Backspace');
         await expect(name).toHaveValue('B');
-        await expect(name).toHaveAttribute('data-text-history', 'native');
         if (mode === 'feature') {
           await page.mouse.click(a.cx, a.cy);
           await expect(active).toHaveText(a.faceId);
@@ -68,7 +67,6 @@ for (const mode of ['untouched', 'feature', 'month'] as const) {
         }
       }
       await name.focus();
-      await expect(name).not.toHaveAttribute('data-text-history', 'native');
       await page.keyboard.press('Control+z');
       await expect(redo).toHaveText('1');
     } finally {
@@ -97,9 +95,6 @@ for (const label of [PROPERTY_STRINGS.kindLabelLabel, PROPERTY_STRINGS.reference
       await field.press('Backspace');
       await expect(field).toHaveValue(saved);
       await expect(field).toHaveAttribute('data-pristine', 'true');
-      for (const sibling of [PROPERTY_STRINGS.nameLabel, PROPERTY_STRINGS.kindLabelLabel, PROPERTY_STRINGS.referenceNameLabel].filter(value => value !== label)) {
-        await expect(info.getByRole('textbox', { name: sibling, exact: true })).not.toHaveAttribute('data-text-history', 'native');
-      }
       await field.press('Control+z');
       expect.soft(await redo.textContent()).toBe('0');
       await expect(active).toHaveText(b);
@@ -111,7 +106,6 @@ for (const label of [PROPERTY_STRINGS.kindLabelLabel, PROPERTY_STRINGS.reference
       await page.mouse.click(a.cx, a.cy);
       await expect(active).toHaveText(a.faceId);
       await field.focus();
-      await expect(field).not.toHaveAttribute('data-text-history', 'native');
       await field.press('Control+z');
       await expect(redo).toHaveText('1');
     } finally {
