@@ -5,8 +5,10 @@
 // 走らせるたびに印を作り、印が替わった計算の結果は受け取らない。
 
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import type { ProcessProgress, ProcessResult } from '../../domain/consistency';
+import { rejectionOfThrow } from '../rejection-of-throw';
 import type { ProgressRequest } from './process-progress';
 
 export interface ProcessRunView {
@@ -31,7 +33,12 @@ export class ProcessRun<S> {
 
   /**
    * 計算を始める。走っている間に呼んでも 2 本目は始めない。`onFinished` は 1 度だけ呼ぶ。`isCurrent` が偽に
-   * なっていたら結果を渡さず `undefined` を渡す。{@link cancel} した計算では呼ばない。
+   * なっていたら結果を渡さず `undefined` を渡す。{@link cancel} した計算では呼ばない。`begin` が投げたら、
+   * 内部エラーの断りを渡す。
+   *
+   * **画面へ譲った計算の結果は、渡した実行の中で画面まで描く**。予約した実行の中の変化を React が描くのは次の
+   * 実行で、その前に届いた入力は、計算が終わったのに前の画面のまま受けることになる（重なりで止まった後の
+   * Ctrl+Z が 1 手前を戻す、記録した後の Esc が「記録していません」と言う）。
    */
   start(
     begin: (request: ProgressRequest<S>) => void,
@@ -44,24 +51,31 @@ export class ProcessRun<S> {
     const token = {};
     this.token = token;
     this.onChange({ busy: true, progress: null });
+    let yielded = false;
     const isCurrent = (): boolean => this.token === token && options.isCurrent();
     const finish = (result: ProcessResult<S> | undefined): void => {
       if (this.token !== token) return;
       const current = isCurrent();
-      this.cancel();
-      options.onFinished(current ? result : undefined);
+      const deliver = (): void => {
+        this.cancel();
+        options.onFinished(current ? result : undefined);
+      };
+      if (yielded) flushSync(deliver);
+      else deliver();
     };
     try {
       begin({
         isCurrent,
         onProgress: (progress) => {
-          if (isCurrent()) this.onChange({ busy: true, progress });
+          yielded = true;
+          this.onChange({ busy: true, progress });
         },
         onFinished: finish,
       });
     } catch (error) {
-      finish(undefined);
-      throw error;
+      // 結果を渡した後の例外は、受け手のもの。
+      if (this.token !== token) throw error;
+      finish(rejectionOfThrow(error));
     }
   }
 

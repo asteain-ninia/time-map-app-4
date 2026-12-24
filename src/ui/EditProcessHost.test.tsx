@@ -1,10 +1,11 @@
 // B490: 面と頂点の移動・頂点の削除の、最初の確定の計算。すぐ終わる計算では何も出さず、長い計算では Esc で取りやめられ、
 // 計算の間のほかの操作は断り、前提が変われば古い結果を渡さない。
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { PROCESS_STATUS, createEditProposal, type ProcessResult, type ProcessSteps } from '../domain/consistency';
+import { MSG_INTERNAL_ERROR, PROCESS_STATUS, REJECTION_KIND, createEditProposal, type ProcessResult, type ProcessSteps } from '../domain/consistency';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { buildSnapshot } from '../domain/editing';
 import type { DomainProject } from '../domain/persistence';
@@ -47,12 +48,12 @@ function setup(stepMs: number, strict = false) {
   }
   const host = <EditProcessHost store={store} statusMessageStore={status} startRef={startRef} />;
   const view = render(<><button type="button" data-testid="elsewhere">外</button>{strict ? <StrictMode>{host}</StrictMode> : host}</>);
-  const start = (): void => act(() => startRef.current!(
-    { startProcessWithProgress: (_proposal, request) => runProcessSteps(steps(), {
+  const start = (onFinished = finished, begin?: () => never): void => act(() => startRef.current!(
+    { startProcessWithProgress: begin ?? ((_proposal, request) => runProcessSteps(steps(), {
       ...request, now: () => time, schedule: (run) => { queued.push(run); }, onError: (e) => { throw e; },
-    }) },
+    })) },
     createEditProposal(fid('A'), timePointYear(1000), buildSnapshot({ vertices: [], deletedFeatureId: fid('A') })),
-    finished,
+    onFinished,
   ));
   const drain = (): void => { while (queued.length > 0) act(() => queued.shift()!()); };
   return { store, status, queued, finished, view, start, drain, ran: () => ran };
@@ -140,6 +141,62 @@ describe('EditProcessHost', () => {
     dialog.remove();
     expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(false);
     expect(t.finished.mock.calls).toEqual([[undefined]]);
+  });
+
+  it('計算の間に出た確認の画面が閉じるまで、終わった計算の結果を渡さない', () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup(130);
+      t.start();
+      const dialog = document.createElement('div');
+      dialog.setAttribute('aria-modal', 'true');
+      document.body.appendChild(dialog);
+      t.drain();
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(t.finished).not.toHaveBeenCalled();
+      expect(readCalculatingEdit(t.store)).not.toBeNull();
+      dialog.remove();
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(t.finished.mock.calls).toEqual([[RESULT]]);
+      expect(readCalculatingEdit(t.store)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('計算の間の 2 本目は始めずに断り、1 本目の結果は届く', () => {
+    const t = setup(130);
+    t.start();
+    const second = vi.fn();
+    t.start(second);
+    expect(second.mock.calls).toEqual([[undefined]]);
+    expect(text(t.status)).toBe(PROCESS_PROGRESS_STRINGS.busyEdit);
+    t.drain();
+    expect(t.finished.mock.calls).toEqual([[RESULT]]);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(fireEvent.keyDown(document.body, { key: 'z' })).toBe(true);
+  });
+
+  it('計算を始められなかったら内部エラーの断りを渡し、状態が変わったとは言わず、次の計算は始められる', async () => {
+    const t = setup(130);
+    t.start(t.finished, () => { throw new Error('始めの例外'); });
+    await act(async () => { await Promise.resolve(); });
+    expect(t.finished.mock.calls).toEqual([
+      [{ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.Internal, message: MSG_INTERNAL_ERROR, detail: '始めの例外' }],
+    ]);
+    expect(t.status.get()).toBeNull();
+    t.start();
+    t.drain();
+    expect(t.finished).toHaveBeenLastCalledWith(RESULT);
+  });
+
+  it('［キャンセル］をマウスで押しても、焦点は操作の前の所から動かない', async () => {
+    const t = setup(130);
+    screen.getByTestId('elsewhere').focus();
+    t.start();
+    await userEvent.setup().click(screen.getByTestId('edit-process-cancel'));
+    expect(t.finished.mock.calls).toEqual([[undefined]]);
+    expect(document.activeElement).toBe(screen.getByTestId('elsewhere'));
   });
 
   it('計算の間は年を動かさず、理由を言う。設定の補正で動いたら古い結果を渡さない', () => {

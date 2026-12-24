@@ -11,6 +11,7 @@ import type { DomainProject } from '../domain/persistence';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { pressRaw, runScheduled } from './fixtures-raw-input';
 import type { StepRunnerOptions } from './shell/process-progress';
 import type { SessionStore } from './state/store';
 
@@ -55,16 +56,22 @@ async function drain(app: AppBench): Promise<void> {
 
 const phase = (): string | null => screen.queryByTestId('add-tool')?.getAttribute('data-phase') ?? null;
 const vertexCount = (): string | null => screen.queryByTestId('add-vertex-count')?.textContent ?? null;
-/** A国に重なる面を描き、名前を入れて［保存］し、重なりの解決の画面が出る所まで進める。 */
-async function toConflictDialog(): Promise<AppBench> {
+/** 面を描き、名前を入れて［保存］を押し、計算の途中で返す。`lon` が -20 ならA国に重なる。 */
+async function saveArea(lon: number): Promise<AppBench> {
   const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project());
   await app.moveTo(1200);
   await app.click('mode-view');
   await app.click('tool-add.area');
-  for (const [x, y] of [[-20, 5], [40, 5], [40, 15], [-20, 15]] as const) await app.tap('add-input-layer', x, y);
+  for (const [x, y] of [[lon, 5], [lon + 60, 5], [lon + 60, 15], [lon, 15]] as const) await app.tap('add-input-layer', x, y);
   await app.click('add-complete');
   fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新しい面' } });
   await app.click('add-save');
+  return app;
+}
+
+/** A国に重なる面を保存し、重なりの解決の画面が出る所まで進める。 */
+async function toConflictDialog(): Promise<AppBench> {
+  const app = await saveArea(-20);
   await drain(app);
   expect(app.has('conflict-dialog')).toBe(true);
   return app;
@@ -122,5 +129,37 @@ describe('B490: ［適用］の計算が進んでいる間も取りやめられ�
     expect(JSON.stringify(app.store.getState().domain.histories)).toContain('新しい面');
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });
     expect(app.store.getState().domain).toBe(before);
+  });
+});
+
+/** 結果が出た実行の直後、React が次の実行で描く前に入力が届く形（`fixtures-raw-input.ts`）。 */
+describe('B490: 追加の［保存］の計算が終わった実行の直後に届いた入力', () => {
+  it.each([
+    ['Esc', { key: 'Escape', code: 'Escape' }],
+    ['Ctrl+Z', { key: 'z', code: 'KeyZ', ctrlKey: true }],
+  ])('重なりで止まった直後の %s は、描いた形を捨てず、記録も変えない', async (_label, init) => {
+    const app = await saveArea(-20);
+    const before = app.store.getState().domain;
+    expect(harness.queued).toHaveLength(1);
+    runScheduled(harness.queued);
+    expect(app.has('conflict-dialog')).toBe(true);
+    pressRaw(init);
+    await app.flush();
+    if (app.has('conflict-dialog')) await app.click('conflict-cancel');
+    expect(app.store.getState().domain).toBe(before);
+    expect([phase(), vertexCount()]).toEqual(['drawing', '4']);
+  });
+
+  it('保存できた直後の Esc は、保存した面を捨てたと言わない', async () => {
+    const app = await saveArea(60);
+    const before = app.store.getState().domain;
+    runScheduled(harness.queued);
+    expect(app.store.getState().domain).not.toBe(before);
+    expect(app.has('add-property-form')).toBe(false);
+    const said = app.text('statusbar-result');
+    pressRaw({ key: 'Escape', code: 'Escape' });
+    await app.flush();
+    expect(app.text('statusbar-result')).toBe(said);
+    expect(app.text('app-can-undo')).toBe('1');
   });
 });

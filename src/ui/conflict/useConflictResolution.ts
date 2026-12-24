@@ -380,7 +380,6 @@ export function useConflictResolution<S>(
     run.start((request) => applyResolutionsWithProgress(resolutions, request), {
       isCurrent: () => pendingRef.current === pending && (capturedCurrent?.() ?? true),
       onFinished: (result) => {
-        if (pendingRef.current !== pending) return;
         if (result !== undefined) {
           accept(result);
           return;

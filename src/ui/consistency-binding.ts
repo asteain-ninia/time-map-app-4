@@ -364,6 +364,10 @@ function runStepped(
 /**
  * {@link createAccumulatingApply} を区切って進める形。どの操作の重なりの解決も、［適用］はこの 1 本で進む。
  * 途中で止まった回の方針は覚えない。`format` は断りの文の仕上げ（束ねごとの違い）。
+ *
+ * 作った時点の根を基準に持ち、［適用］で根が違えば結果を渡さない。どの操作も、重なりで止まった結果を受けた実行の中で
+ * ここを呼ぶので、基準は重なりを調べた根になる。別の根へ同じ提案を当てると、無い頂点を引く記録ができても手続きは
+ * 気付かない。
  */
 export function createAccumulatingApplyWithProgress<Snapshot>(
   access: DomainRootAccess,
@@ -375,7 +379,12 @@ export function createAccumulatingApplyWithProgress<Snapshot>(
   format: (result: ProcessResult<DomainRoot>) => ProcessResult<DomainRoot>,
 ): (resolutions: readonly Resolution[], request: ProgressRequest<DomainRoot>) => void {
   const accumulated = new Map<string, Resolution>();
+  const examined = access.getRoot();
   return (resolutions, request) => {
+    if (access.getRoot() !== examined) {
+      request.onFinished(undefined);
+      return;
+    }
     const proposed = new Map(accumulated);
     for (const r of resolutions) proposed.set(r.conflictId, r);
     runStepped(access, (root) => applyResolutionSteps(

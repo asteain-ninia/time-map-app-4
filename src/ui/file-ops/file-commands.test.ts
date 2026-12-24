@@ -46,7 +46,7 @@ import {
   type FileCommandPorts,
   type SaveOutcome,
 } from './file-commands';
-import { REPAIR_STRINGS } from './strings';
+import { REPAIR_STRINGS, UNSAVED_STRINGS } from './strings';
 import { UNSAVED_CHOICE } from './unsaved-guard';
 import type { LoadTransport } from './load-flow';
 
@@ -411,6 +411,23 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
     expect(promptUnsaved).toHaveBeenLastCalledWith(
       expect.objectContaining({ dirty: false, drawing: false, [kind]: true, purpose: 'replacement' }),
     );
+  });
+
+  it('確認に答えている間に計算中の変更が別の物に替わったら、答えを使わず中止して言う', async () => {
+    let calculatingEdit: object | null = {};
+    const notify = vi.fn();
+    const ok = await quitGuard(makePorts({
+      guard: {
+        isDirty: () => false,
+        promptUnsaved: () => { calculatingEdit = null; return Promise.resolve(UNSAVED_CHOICE.Discard); },
+        save: () => Promise.resolve(true),
+        settleSaves: () => Promise.resolve(),
+      },
+      readReplacement: () => snapshotWith({ calculatingEdit })(),
+      notify,
+    }));
+    expect(ok).toBe(false);
+    expect(notify).toHaveBeenCalledWith(UNSAVED_STRINGS.staleQuit);
   });
 
   it('quit guard: 未保存あり＋右の欄あり → 確認に両方入り、保存成功で閉じる', async () => {

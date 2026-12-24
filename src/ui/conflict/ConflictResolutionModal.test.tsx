@@ -97,7 +97,7 @@ function renderModal(
         command: {} as never,
       }),
     );
-  render(
+  const { unmount } = render(
     <ConflictResolutionModal<unknown>
       pending={pendingOf(conflicts)}
       applyResolutions={applyResolutions}
@@ -111,7 +111,7 @@ function renderModal(
       repair={opts.repair}
     />,
   );
-  return { applyResolutions };
+  return { applyResolutions, unmount };
 }
 
 describe('表示と確定の一時停止 (受け入れ基準 1)', () => {
@@ -709,7 +709,19 @@ describe('B4 progress: conflict modal', () => {
     act(() => request!.onFinished({ status: PROCESS_STATUS.Committed, state: {}, command: {} as never }));
     expect(commit).not.toHaveBeenCalled();
   });
-  it('stale or unmounted modal does not apply the late result', () => {
+  it('画面が外れたら計算をやめ、遅れて届いた結果を渡さない', () => {
+    let request: ProgressRequest<unknown> | undefined;
+    const commit = vi.fn();
+    const { unmount } = renderModal([conflict('c1', FA, FB)], { captureCurrent: () => () => true, onCommitted: commit,
+      applyResolutionsWithProgress: (_r, req) => { request = req; req.onProgress({ stage: 'detect' }); } });
+    fireEvent.click(screen.getByTestId('policy-c1-a'));
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    unmount();
+    expect(request!.isCurrent()).toBe(false);
+    request!.onFinished({ status: PROCESS_STATUS.Committed, state: {}, command: {} as never });
+    expect(commit).not.toHaveBeenCalled();
+  });
+  it('stale modal does not apply the late result', () => {
     let request: ProgressRequest<unknown> | undefined;
     let current = true;
     const commit = vi.fn();

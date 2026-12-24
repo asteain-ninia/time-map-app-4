@@ -6,7 +6,7 @@
 //
 // **計算が画面へ譲った後の入力は、窓の捕捉段で受ける**。選択の道具は離した時点で鍵盤を持っていないので、描画を待って
 // から覆うと、その前に届いた Ctrl+Z や押下が通る。受けなかった入力は状態行で言う。焦点は動かさない（計算が終われば、
-// 離した直後と同じ所に焦点がある）。
+// 離した直後と同じ所に焦点がある。［キャンセル］を押しても、消えるボタンへは移さない）。
 
 import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 import { useStore } from 'zustand';
@@ -105,17 +105,15 @@ export function EditProcessHost({ store, statusMessageStore, startRef }: EditPro
               releaseInput ??= holdInput(() => panelRef.current, cancel, refuse);
               request.onProgress(stage);
             },
+            onFinished: (result) => {
+              if (releaseInput === null) request.onFinished(result);
+              else afterDialogs(() => request.onFinished(result));
+            },
           }),
-        {
-          isCurrent: live.isCurrent,
-          onFinished: (result) => {
-            live.end(result);
-            if (result === undefined) sayStale();
-          },
-        },
+        { isCurrent: live.isCurrent, onFinished: live.end },
       );
     },
-    [run, store, statusMessageStore, cancel, refuse, sayStale],
+    [run, store, statusMessageStore, cancel, refuse],
   );
   useLayoutEffect(() => {
     startRef.current = start;
@@ -168,7 +166,12 @@ export function EditProcessHost({ store, statusMessageStore, startRef }: EditPro
   return (
     <div className="edit-process" data-testid="edit-process" ref={panelRef}>
       <span role="status" data-testid="edit-process-progress">{processProgressText(progress)}</span>
-      <button type="button" data-testid="edit-process-cancel" onClick={cancel}>
+      <button
+        type="button"
+        data-testid="edit-process-cancel"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={cancel}
+      >
         {ACTION_STRINGS.cancel}
       </button>
     </div>
@@ -177,7 +180,18 @@ export function EditProcessHost({ store, statusMessageStore, startRef }: EditPro
 
 const POINTER_EVENTS = ['pointerdown', 'mousedown', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel'] as const;
 const OPEN_DIALOG = '[aria-modal="true"]';
+const DIALOG_POLL_MS = 50;
 const MODIFIER_KEYS: ReadonlySet<string> = new Set(['Control', 'Shift', 'Alt', 'Meta']);
+
+/**
+ * 計算の間に手前へ出た確認（終了・書類の入れ替え）が閉じてから渡す。出ている間に渡すと、「計算が終わっていない
+ * 変更は失われます」と聞いたまま記録が済み、重なりで止まれば画面が 2 枚になる。答えの続き（終了・入れ替え）が
+ * 先に進むよう、閉じたかは次の実行で見る。入れ替わって捨てた計算の結果は、渡しても `ProcessRun` が受けない。
+ */
+function afterDialogs(deliver: () => void): void {
+  if (document.querySelector(OPEN_DIALOG) === null) deliver();
+  else setTimeout(() => afterDialogs(deliver), DIALOG_POLL_MS);
+}
 
 /**
  * 計算の間の打鍵と押下を、進みの表示の外では受けない。戻り値は外す関数。窓を閉じようとして出た確認のように、計算の

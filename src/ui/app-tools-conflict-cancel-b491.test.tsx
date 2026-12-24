@@ -12,12 +12,15 @@ import type { ProcessSteps } from '../domain/consistency';
 import { createCoordinate } from '../domain/coordinate';
 import { asRingId, asVertexId } from '../domain/ids';
 import { serialize, type DomainProject } from '../domain/persistence';
+import { checkConsistency } from '../domain/persistence/consistency';
 import { createShape, createTerritoryRing } from '../domain/ring';
+import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex } from '../domain/vertex';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { pressRaw, runScheduled } from './fixtures-raw-input';
 import type { StepRunnerOptions } from './shell/process-progress';
 import { readProjectDrawing } from './shell/project-drawing';
 import { PROCESS_PROGRESS_STRINGS } from './shell/strings';
@@ -998,16 +1001,28 @@ describe('B490: 面の移動・頂点の移動・頂点の削除の、重なり�
     expect(app.store.getState().domain).toBe(before);
   });
 
-  it.each(FIRST)('%s: 終了を頼むと、計算の終わっていない変更があると聞く。やめれば計算は続く', async (_n, c) => {
-    const { app } = await calculating(c);
+  it.each(FIRST)('%s: 終了を頼むと、計算の終わっていない変更があると聞く。聞いている間に終わった計算は、やめてから進む', async (_n, c) => {
+    const { app, before } = await calculating(c);
     let closed: boolean | undefined;
     act(() => { void harness.close!().then((v) => { closed = v; }); });
     await app.flush();
+    await drain(app);
     expect(app.text('unsaved-body')).toContain('計算が終わっていない変更');
+    expect(app.has('conflict-dialog')).toBe(false);
+    expect(app.store.getState().domain).toBe(before);
     await app.click('unsaved-cancel');
     expect(closed).toBe(false);
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+  });
+
+  it('終了の確認の間に計算が終わっても、破棄を選べばそのまま終了する', async () => {
+    const { app } = await calculating(FIRST[0]![1]);
+    let closed: boolean | undefined;
+    act(() => { void harness.close!().then((v) => { closed = v; }); });
+    await app.flush();
     await drain(app);
-    expect(app.has('conflict-dialog')).toBe(true);
+    await app.click('unsaved-discard');
+    expect(closed).toBe(true);
   });
 
   it.each(FIRST)('%s: 年が動く・書類が入れ替わると、古い結果で画面を開かず、やり直すよう言う', async (_n, c) => {
@@ -1027,5 +1042,53 @@ describe('B490: 面の移動・頂点の移動・頂点の削除の、重なり�
       cleanup();
       harness.sliced = false;
     }
+  });
+});
+
+/** 結果が出た実行の直後、React が次の実行で描く前に入力が届く形（`fixtures-raw-input.ts`）。 */
+describe('B490: 計算が終わった実行の直後に届いた入力', () => {
+  const ESC = { key: 'Escape', code: 'Escape' };
+  const UNDO = { key: 'z', code: 'KeyZ', ctrlKey: true };
+
+  it.each(EDITS.filter(([name]) => name !== '存続期間の編集'))(
+    '%s: 重なりで止まった直後の Ctrl+Z は 1 手前を戻さず、終了を頼むと聞き、［適用］した記録は整っている',
+    async (_n, c) => {
+      const app = await mount(c.world());
+      act(() => app.store.getState().setActiveFeature(fid('far')));
+      await app.flush();
+      await app.click('tool-edit.move');
+      await app.drag([65, 45], [80, 50]);
+      await c.arm(app);
+      const before = app.store.getState().domain;
+      harness.sliced = true;
+      await c.run(app);
+      runScheduled(harness.queued);
+      pressRaw(UNDO);
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.has('conflict-dialog')).toBe(true);
+      void harness.close!();
+      await app.flush();
+      expect(app.text('unsaved-body')).toContain('重なりの解決を待っている変更');
+      await app.click('unsaved-cancel');
+      harness.sliced = false;
+      await applyConflict(app);
+      const { domain } = app.store.getState();
+      expect(checkConsistency(domain, getCalendar('gregorian')).inconsistencies).toEqual([]);
+      await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+      expect(app.store.getState().domain).toBe(before);
+    },
+  );
+
+  it.each(PAUSED)('%s: ［適用］が確定した直後の Esc で、記録したのに「やめた」と言わない', async (_n, c) => {
+    const app = await c.stop();
+    const before = app.store.getState().domain;
+    await applySliced(app, 0);
+    runScheduled(harness.queued);
+    pressRaw(ESC);
+    await app.flush();
+    expect(app.store.getState().domain).not.toBe(before);
+    expect(app.has('conflict-dialog')).toBe(false);
+    expect(app.text('statusbar-result')).not.toContain(c.cancelledText);
+    expect(app.text('app-can-undo')).toBe('1');
   });
 });

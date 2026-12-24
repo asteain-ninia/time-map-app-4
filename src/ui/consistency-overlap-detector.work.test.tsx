@@ -161,6 +161,32 @@ describe('検出を止めているあいだに、同じ形の覚えをほかの�
   });
 });
 
+describe('確定済みの重なりとの比べ', () => {
+  beforeEach(() => clearLiveLookupCache());
+
+  it('結果で重なっている組だけを比べ、境を接するだけの隣の数では仕事が増えない', () => {
+    // hot の右の角を動かして near に重ねる。下の辺に接する隣 n 個は、動かした後も接するだけ。
+    const count = (neighbours: number): number => {
+      const base = world(0, 0, false);
+      const touching = Array.from({ length: neighbours }, (_, i) => leafTile(`t${String(i)}`, i, -5, 1, 5));
+      const root: DomainRoot = { ...base, histories: [...base.histories, ...touching.map(({ feature, vertices }) => ({
+        featureId: feature.id, series: { entries: [createAnchorEntry(anchorOf(`a-${String(feature.id)}`, [feature], vertices), T, null)] },
+      }))] };
+      const { feature } = hotTile();
+      const binding = createLiveShapeEditBinding({ getRoot: () => root, nextVertexId: () => asVertexId('n'), nextRingId: () => asRingId('n') },
+        UI_COMMAND_LABEL.Edit);
+      work.intersections = 0;
+      const result = binding.startProcess(createEditProposal(feature.id, T, {
+        feature, vertices: [createVertex(feature.shape.rings[0]!.vertexIds[2]!, { lon: 7, lat: 5 })],
+      }));
+      expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
+      return work.intersections;
+    };
+    // 隣 1 個につき、結果の形で 1 回だけ。確定済みの形では調べない。
+    expect(count(5) - count(0)).toBe(5);
+  });
+});
+
 describe('後の年の歴史の錨が多い面を古い年で動かす確定の仕事の量', () => {
   beforeEach(() => clearLiveLookupCache());
 

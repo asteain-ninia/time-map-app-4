@@ -22,6 +22,7 @@ import { timePointYearMonthDay } from '../../domain/time/time-point';
 
 import { ADD_PHASE, useAddTool, type StartAddProcess, type UseAddToolOptions } from './useAddTool';
 import type { AddProposal } from '../../domain/add/index';
+import type { ProgressRequest } from '../shell/process-progress';
 
 const C = (lon: number, lat: number) => ({ lon, lat });
 const attrs = createBasicAttributes('Newland', 1500, 1600);
@@ -699,6 +700,32 @@ describe('B4 progressive save lifetime', () => {
     expect(result.current.draft).toBe(draft);
     expect(result.current.saving).toBe(false);
     expect(result.current.progress).toBeNull();
+  });
+
+  it.each([
+    ['取りやめ', (tool: ReturnType<typeof useAddTool<S>>) => tool.cancel()],
+    ['描き直し', (tool: ReturnType<typeof useAddTool<S>>) => tool.start(ADD_TOOL_KIND.Point)],
+  ])('%sで前の保存の計算をその場でやめ、次の図形をすぐ保存できる', (_label, leave) => {
+    const commit = vi.fn();
+    const requests: ProgressRequest<S>[] = [];
+    const { result } = renderHook(() => useAddTool({
+      ...makeOptions(() => committed, commit),
+      startProcessWithProgress: (_proposal, request) => {
+        requests.push(request);
+        request.onProgress({ stage: 'detect' });
+      },
+    }));
+    point(result, 10);
+    act(() => result.current.save(props));
+    act(() => leave(result.current));
+    expect(result.current.saving).toBe(false);
+    point(result, 40);
+    act(() => result.current.save(props));
+    expect(requests).toHaveLength(2);
+    act(() => requests[0]!.onFinished(committed));
+    expect(commit).not.toHaveBeenCalled();
+    act(() => requests[1]!.onFinished(committed));
+    expect(commit).toHaveBeenCalledTimes(1);
   });
 
   it('discarding an old session and drawing a new one invalidates the old callback', () => {
