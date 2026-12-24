@@ -4,7 +4,7 @@
 // preview build, and the centralised Japanese strings. ui → domain / render only
 // (lint-enforced); domain truth stays in U13's supplied data + U16's store
 // (技術方針 2.5 / 2.13). The host wires the modal to a U13
-// `ConflictsPendingResult`, a `applyResolutions` adapter, and a per-conflict
+// `ConflictsPendingResult`, an `applyResolutionsWithProgress` adapter, and a per-conflict
 // shapes lookup.
 
 export {
@@ -21,7 +21,6 @@ export {
   type UseConflictResolutionOptions,
   type ConflictResolutionState,
   type ConflictResolutionActions,
-  type ApplyResolutions,
   MODAL_PHASE,
   type ModalPhase,
 } from './useConflictResolution';

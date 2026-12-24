@@ -209,7 +209,7 @@ function* trimSteps<S, Snapshot>(
   }
 }
 
-/** 同期の呼び手も、同じ段の列を最後まで走らせる。 */
+/** 段の列を、譲らずに最後まで走らせる。 */
 export function finishProcessSteps<T>(steps: Generator<unknown, T, void>): T {
   for (;;) {
     const step = steps.next();
@@ -268,16 +268,6 @@ export function* startProcessSteps<S, Snapshot>(
  * that introduces new overlaps loops up to the round cap, then rejects with a
  * convergence failure (受け入れ基準7).
  */
-export function applyResolutions<S, Snapshot>(
-  current: S,
-  proposal: EditProposal<Snapshot>,
-  resolutions: readonly Resolution[],
-  ports: ConsistencyPorts<S, Snapshot>,
-  options: ProcessOptions = {},
-): ProcessResult<S> {
-  return finishProcessSteps(applyResolutionSteps(current, proposal, resolutions, ports, options));
-}
-
 export function* applyResolutionSteps<S, Snapshot>(
   current: S,
   proposal: EditProposal<Snapshot>,

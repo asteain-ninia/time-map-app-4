@@ -86,8 +86,8 @@ it('B368: 以前の角の年が終わっている場合は直接命令も通る'
 it('B368: 競合解決の再試行も確定時点の同じ理由で断る', () => {
   let root = project([ownerHistory]);
   const binding = createVertexDeleteBinding({getRoot:()=>root});
-  const retry = applyToEnd(binding, proposal);
   root = before;
+  const retry = applyToEnd(binding, proposal);
   expect(retry([])).toMatchObject({status:PROCESS_STATUS.Rejected,kind:REJECTION_KIND.ConstraintViolation,message:APP_STRINGS.vertexDeleteRefusedJunction('2000年')});
   expect(root).toBe(before);
 });

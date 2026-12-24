@@ -143,20 +143,22 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
       showGuide={false}
       shapesFor={conflictShapesFor}
       onCancel={() => setSubtracting(false)}
-      applyResolutions={(resolutions) => {
+      applyResolutionsWithProgress={(resolutions, request) => {
         let next = choices;
         for (const r of resolutions) next = setRepairChoice(next, Number(r.conflictId), { adjust: r.adjustFeatureId });
         const tested = applyChosenRepairs(context.project, rows, next, context.calendar);
         if (tested.outcome === REPAIR_OUTCOME.Incomplete) {
-          return { status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: REPAIR_DIALOG_TEXT.subtractRejected };
+          request.onFinished({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: REPAIR_DIALOG_TEXT.subtractRejected });
+          return;
         }
         if (tested.outcome === REPAIR_OUTCOME.Unresolved && tested.subtractionRejected !== undefined) {
           const messages: Record<SubtractRejection | 'new-inconsistency', string> = REPAIR_DIALOG_TEXT.subtractRejectedByReason;
-          return { status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: messages[tested.subtractionRejected] };
+          request.onFinished({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: messages[tested.subtractionRejected] });
+          return;
         }
         selectedChoices.current = next;
-        return { status: PROCESS_STATUS.Committed, state: tested.project,
-          command: createStateSwapCommand(defineCommandKind('repair-overlap-preview'), REPAIR_DIALOG_TEXT.subtract, context.project, tested.project, createCommandResult({})) };
+        request.onFinished({ status: PROCESS_STATUS.Committed, state: tested.project,
+          command: createStateSwapCommand(defineCommandKind('repair-overlap-preview'), REPAIR_DIALOG_TEXT.subtract, context.project, tested.project, createCommandResult({})) });
       }}
       onCommitted={() => { if (selectedChoices.current !== null) onResolve(selectedChoices.current); }}
     />;

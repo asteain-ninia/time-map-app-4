@@ -34,8 +34,7 @@ import {
   buildSetEndIntent,
   type AnchorIntervalEditIntent,
 } from './property/index';
-import type { StepRunnerOptions } from './shell/process-progress';
-import { applyToEnd } from '../test-support/apply-to-end';
+import type { ProgressRequest, StepRunnerOptions } from './shell/process-progress';
 
 /** 区切りのたびに譲った続き。検査が順に回す。 */
 const queued = vi.hoisted(() => [] as (() => void)[]);
@@ -242,15 +241,13 @@ const issueKeys = (root: DomainProject): ReadonlySet<string> =>
   new Set(checkConsistency(root, CAL).inconsistencies.map((i) => `${i.kind}:${String(i.detail)}:${i.featureIds.join(',')}`));
 
 type LiveInterval = ReturnType<typeof createLiveIntervalBinding>;
-/** 最初の計算を、区切りのたびに譲って進めた結果と、譲った回数。 */
-function sliced(binding: LiveInterval, proposal: Parameters<LiveInterval['startProcessWithProgress']>[0]): {
+/** 計算（最初の計算・［適用］）を、区切りのたびに譲って進めた結果と、譲った回数。 */
+function sliced(begin: (request: ProgressRequest<DomainProject>) => void): {
   readonly result: ProcessResult<DomainProject> | undefined;
   readonly yields: number;
 } {
   let result: ProcessResult<DomainProject> | undefined;
-  binding.startProcessWithProgress(proposal, {
-    isCurrent: () => true, onProgress: () => {}, onFinished: (r) => { result = r; },
-  });
+  begin({ isCurrent: () => true, onProgress: () => {}, onFinished: (r) => { result = r; } });
   let yields = 0;
   for (; queued.length > 0; yields += 1) queued.shift()!();
   return { result, yields };
@@ -282,7 +279,9 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
           let slicedN = n;
           const slicedBinding = bind(() => (slicedN += 1));
           const prepared = slicedBinding.prepare([intent]);
-          const stepped = prepared.ok ? sliced(slicedBinding, prepared.proposal) : undefined;
+          const stepped = prepared.ok
+            ? sliced((request) => { slicedBinding.startProcessWithProgress(prepared.proposal, request); })
+            : undefined;
           const binding = bind(() => (n += 1));
           const begun = binding.start(intent);
           expect(prepared.ok).toBe(begun.ok);
@@ -294,11 +293,14 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
           const touched = new Set([intent.featureId]);
           const resolved = result.status === PROCESS_STATUS.ConflictsPending;
           for (let round = 0; result.status === PROCESS_STATUS.ConflictsPending && round < 4; round += 1) {
-            result = applyToEnd(binding, begun.proposal)(result.conflicts.map((c) => {
+            const choices = result.conflicts.map((c) => {
               const [kept, cut] = edit.keepFirst ? [c.a, c.b] : [c.b, c.a];
               touched.add(kept.featureId).add(cut.featureId);
               return { conflictId: c.id, priorityFeatureId: kept.featureId, adjustFeatureId: cut.featureId };
-            }));
+            });
+            const applied = sliced((request) => { binding.applyResolutionsWithProgressFor(begun.proposal)(choices, request); }).result;
+            if (applied === undefined) throw new Error('［適用］の結果が返らない');
+            result = applied;
           }
           if (result.status !== PROCESS_STATUS.Committed) continue;
           const after = result.state;

@@ -32,7 +32,6 @@ import type {
 } from '../../domain/consistency/index';
 
 import {
-  type ApplyResolutions,
   type ApplyResolutionsWithProgress,
   MODAL_PHASE,
   useConflictResolution,
@@ -68,8 +67,7 @@ export interface ConflictResolutionModalProps<S> {
   readonly initialDrafts?: ResolutionDrafts | undefined;
   readonly repair?: boolean | undefined;
   /** The U13 apply-and-reevaluate adapter (一括適用, 受け入れ基準 5). */
-  readonly applyResolutions: ApplyResolutions<S>;
-  readonly applyResolutionsWithProgress?: ApplyResolutionsWithProgress<S> | undefined;
+  readonly applyResolutionsWithProgress: ApplyResolutionsWithProgress<S>;
   readonly captureCurrent?: (() => () => boolean) | undefined;
   /** Host lookup for the two terminal shapes of a conflict (for the preview). */
   readonly shapesFor: ConflictShapesLookup<S>;
@@ -102,7 +100,7 @@ export function ConflictResolutionModal<S>(
 ): JSX.Element {
   const {
     pending,
-    applyResolutions,
+    applyResolutionsWithProgress,
     shapesFor,
     showGuide,
     onSuppressGuide,
@@ -117,8 +115,7 @@ export function ConflictResolutionModal<S>(
     pending,
     initialDrafts: props.initialDrafts,
     allowRetryAlternatives: !props.repair,
-    applyResolutions,
-    applyResolutionsWithProgress: props.applyResolutionsWithProgress,
+    applyResolutionsWithProgress,
     captureCurrent: props.captureCurrent,
     onCancel,
     onCommitted,
