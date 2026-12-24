@@ -49,6 +49,7 @@ import {
   ringZeroLengthEdgeCount,
 } from '../domain/geometry/index';
 import { stringTupleKey, type FeatureId, type RingId, type VertexId } from '../domain/ids';
+import { sliceVertexStore } from '../domain/hierarchy/existence';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import { isZeroLengthVertexEdge } from '../domain/shared-vertex';
 import { RING_KIND, type Shape } from '../domain/ring';
@@ -61,7 +62,7 @@ import type { TimePoint } from '../domain/time/time-point';
 import { getVertex, type VertexStore } from '../domain/vertex';
 
 import { createdAtOf, participantDisplayName } from './conflict/participant-name';
-import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
+import { featureByIdAt, featuresAt, sliceAt, verticesAt } from './live-lookup';
 import { formatTimePoint } from './timeline/time-display';
 import { CONSISTENCY_BINDING_TEXT, RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { isVertexDivergence } from './vertex-divergence-gate';
@@ -223,12 +224,14 @@ export function ringHierarchyViolationsIntroduced(
     if (candidates.length === 0) continue;
     const at = entry.start;
     // 頂点は系列をまたいで共有されうるので、その年に効いている頂点全体で引く
-    // （地図に描くのと同じ引き方。教訓 5.29）。
+    // （地図に描くのと同じ引き方。教訓 5.29）。表は、調べる面が引く分だけを組む。
     const effective = new Map(featuresAt(after, at).map((f) => [f.id, f]));
-    const store = verticesAt(after, at);
-    for (const candidate of candidates) {
+    const checked = candidates.map((candidate) => {
       const live = effective.get(candidate.id);
-      const leaf = live !== undefined && isLeaf(live) ? live : candidate;
+      return { candidate, leaf: live !== undefined && isLeaf(live) ? live : candidate };
+    });
+    const store = sliceVertexStore(sliceAt(after, at), checked.map(({ leaf }) => leaf));
+    for (const { candidate, leaf } of checked) {
       const result = validateCandidate(leaf.shape, store);
       if (result.valid) continue;
       const priorLeaf = featureByIdAt(before, at, candidate.id);

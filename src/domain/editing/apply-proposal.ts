@@ -175,10 +175,11 @@ export function applyEditProposal(
   const vertexCarries = limitCarriesAcrossHistories(
     root.histories.map((h) => h.series),
     anchorTime,
-    movedVertexCarries(
+    proposalVertexCarries(
       movedVertices,
       beforeBodiesOf(beforeStore, movedVertices, movedRenames),
       movedRenames,
+      landing,
     ),
     calendar,
   );
@@ -305,8 +306,8 @@ export function applyEditProposal(
       ? h // 対象の履歴は上で引き継ぎ済み。
       : carryVertexForwardIn(h, anchorTime, vertexCarries, calendar),
   );
-  // **吸着の付け替えを、同じ頂点を引く隣の面にも掛ける**（B100 / FR-30 / 教訓 5.103）。上の 2 本は
-  // 頂点の体を配るだけで id は変えない。付け替えが掴んだ面の中で終わると、隣は古い id を
+  // **吸着の付け替えを、同じ頂点を引く隣の面にも掛ける**（B100 / FR-30 / 教訓 5.103）。上の 2 本だけでは
+  // 確定年の隣の面の id の付け替えが終わらない。付け替えが掴んだ面の中で終わると、隣は古い id を
   // 引き続け、共有が黙って切れる。T の時点は分割と同じ 1 本で、T より後ろは同じ歩き方で。
   // 吸着先そのものが後の年に動く・別の頂点へ吸着し直されるなら、吸着した頂点も **その年から先は吸着先と
   // 一緒に動く・付け替え先を引く**（所有者の裁定 2026-11-08。G1・B154）。付け替えと辺に足した頂点の共有は
@@ -790,6 +791,27 @@ function beforeBodiesOf(
 }
 
 /**
+ * 吸着では座標だけを後年へ配らない。番号の付け替えと同時に行う（B459）。
+ * 座標が変わらない吸着でも引用が変わるので、予告と確定が同じ材料を使う。
+ */
+function proposalVertexCarries(
+  movedVertices: readonly Vertex[],
+  beforeBodies: ReadonlyMap<VertexId, WorldCoordinate>,
+  renames: ReadonlyMap<VertexId, VertexId>,
+  landing: ReturnType<typeof resolveShareLanding>,
+): readonly MovedVertexCarry[] {
+  const carries = movedVertexCarries(movedVertices, beforeBodies, renames);
+  if (landing === undefined) return carries;
+  const id = landing.pair.dragged;
+  const before = beforeBodies.get(id);
+  if (before === undefined) return carries;
+  return [
+    ...carries.filter((c) => c.id !== id),
+    { id, before, after: landing.targetBody.coordinate, snapTo: landing.targetBody },
+  ];
+}
+
+/**
  * その編集が **いま見ている年より後ろの記録を何本書き換えるか**（増分 3 の手直し A1）。
  * 状態行の「直前の結果」に「0 年の頂点の移動を 1500 年以降の記録にも反映しました」と
  * 添えるための材料で、**判定は {@link applyEditProposal} と同じ 1 本**（`vertexCarryForwardTargets`）
@@ -809,17 +831,18 @@ export function reportVertexCarryForward(
   // 判定は確定と同じ 1 本: 使える付け替え対応だけを材料にする（集約地物の
   // 移動も同じ。旧値は下位領域ごとに別の系列にあるので全部の系列から引く）。
   const aggregate = isAggregateMove(snapshot);
+  const landing = aggregate ? undefined : resolveShareLanding(root, snapshot, anchorTime, calendar);
   const { renames, movedVertices } = effectiveMovedRenames(
     root,
     snapshot,
-    snapshot.vertices,
+    landing?.movedVertices ?? snapshot.vertices,
     anchorTime,
     calendar,
   );
   const carries = limitCarriesAcrossHistories(
     root.histories.map((h) => h.series),
     anchorTime,
-    movedVertexCarries(
+    proposalVertexCarries(
       movedVertices,
       aggregate
         ? beforeBodiesAcrossHistories(root.histories, movedVertices, anchorTime, calendar, renames)
@@ -829,6 +852,7 @@ export function reportVertexCarryForward(
             renames,
           ),
       renames,
+      landing,
     ),
     calendar,
   );

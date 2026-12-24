@@ -119,7 +119,7 @@ describe('B234: 「終わったことにする」の入口から状態行まで�
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(app.store.getState().domain).toBe(before);
 
-    await app.click('draft-discard-drop');
+    await app.click('draft-discard-confirm-confirm');
     const after = app.store.getState().domain;
     expect(featureByIdAt(after, timePointYear(169), fid('a'))?.parentId).toBe(fid('P'));
     expect(featureByIdAt(after, timePointYear(170), fid('a'))).toBeUndefined();
@@ -144,7 +144,7 @@ describe('B234: 「終わったことにする」の入口から状態行まで�
     expect(app.has('draft-discard-confirm')).toBe(false);
     await app.click('end-here-impact-confirm');
     expect(app.has('draft-discard-confirm')).toBe(true);
-    await app.click('draft-discard-keep');
+    await app.click('draft-discard-confirm-cancel');
 
     expect(app.has('end-here-impact')).toBe(false);
     expect(app.store.getState().domain).toBe(before);

@@ -24,7 +24,7 @@ import { endHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 // SAME store.setActiveFeature path every selection uses (no second selection
 // source); the property panel then re-resolves to it automatically.
 
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -176,12 +176,6 @@ export interface SidebarContentDeps<S> {
   readonly onParentClear?: (featureId: FeatureId) => void;
   readonly onEndHere?: (featureId: FeatureId) => void;
   readonly resolveDeleteImpact?: (featureId: FeatureId) => DeleteImpactView;
-  /**
-   * 素性欄の「打ちかけを捨てますか」の確認（N-04）が開閉したことを合成ルートへ伝える。
-   * 合成ルートはこれを `shortcutsSuspended` に OR して、確認が出ているあいだ
-   * Ctrl+K・Delete などの大域ショートカットを止める（増分 2 の手直し A4 (c)）。
-   */
-  readonly onDraftConfirmChange?: (open: boolean) => void;
   /** 素性欄の中の板が出ていると名乗る口（司令塔の決定 (13)）。 */
   readonly onPropertyModalChange?: (open: boolean) => void;
   /** 時刻レールの右クリック「この錨の開始年を変える」の要求の口（項目 6）。 */
@@ -272,7 +266,6 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     onParentClear,
     onEndHere,
     resolveDeleteImpact,
-    onDraftConfirmChange,
     onPropertyModalChange,
     anchorStartEdit,
     draftStatus: hostDraftStatus,
@@ -311,8 +304,6 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
 
   // 素性欄（選んでいる地物の姿）。**組み立て方は 1 か所だけ**にする ―― 2 か所へ書き写すと、
   // あとで受け渡すものを増やしたときに片方だけ直し忘れる（教訓 5.44 の型）。
-  // 要素そのものは下の生成関数で作る。「捨てる前に聞く」確認の開閉を受ける口だけを
-  // 差し替えられるようにするためである（{@link AddDraftPropertiesContent}）。
   /**
    * 一覧のその場編集（名前・種別）。**素性欄の保存とまったく同じ 1 本**を通す
    * （教訓 5.29 / 5.30: 保存の行き先を決める規則を 2 つ持たない）。行き先は
@@ -355,9 +346,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     }
   };
 
-  const renderPropertyPanel = (
-    draftConfirmChange: ((open: boolean) => void) | undefined,
-  ): JSX.Element => (
+  const propertyPanel = (
     <PropertyPanelHost<S>
       store={store}
       getRoot={getRoot}
@@ -375,7 +364,6 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       {...(onParentClear ? { onParentClear } : {})}
       {...(onEndHere ? { onEndHere } : {})}
       {...(resolveDeleteImpact ? { resolveDeleteImpact } : {})}
-      {...(draftConfirmChange ? { onDraftConfirmChange: draftConfirmChange } : {})}
       {...(onPropertyModalChange ? { onPropertyModalChange } : {})}
       {...(anchorStartEdit ? { anchorStartEdit } : {})}
       {...(statusMessages ? { statusMessages } : {})}
@@ -408,29 +396,18 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
         askBeforeRowSelect={(featureId, proceed, validate) => {
           const dirtyFeature = draftStatus.get();
           if (dirtyFeature === null || dirtyFeature === featureId) return false;
-          // B429: 右の欄が断る選択のために、道具の下書きを捨てさせない。
-          const blocked = draftStatus.readChangeBlocker(dirtyFeature);
-          if (blocked !== undefined) {
-            blocked();
-            return true;
-          }
           const before = store.getState();
           let sameTurn = true;
           let stopped = true;
           // B385: 道具で続けるなら、素性欄の打ちかけには触らない。
           before.runAfterDraftSettled(() => {
             if (sameTurn) {
-              stopped = draftStatus.askBeforeChange(dirtyFeature, proceed, undefined, validate);
+              stopped = draftStatus.askBeforeChange(dirtyFeature, proceed, { validateBeforeDiscard: validate });
               return;
             }
-            const now = store.getState();
-            const onChanged = () => onRefusal?.(DEFERRED_INTENT_CHANGED);
-            if (!deferredIntentStillCurrent(before, now, { kind: 'edit', calendar, onChanged })) return;
-            if (draftStatus.get() !== dirtyFeature) {
-              onChanged();
-              return;
-            }
-            if (!draftStatus.askBeforeChange(dirtyFeature, proceed, undefined, validate)) proceed();
+            if (!deferredIntentStillCurrent(before, store.getState(),
+              () => onRefusal?.(DEFERRED_INTENT_CHANGED), calendar)) return;
+            if (!draftStatus.askBeforeChange(dirtyFeature, proceed, { validateBeforeDiscard: validate })) proceed();
           }, true, 'select');
           sameTurn = false;
           return stopped;
@@ -455,57 +432,17 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     // 地図の真ん中に浮くフォームをやめたので、**いま描いた形を覆わない**（N-15）。
     propertiesContent:
       addDraft === undefined ? (
-        renderPropertyPanel(onDraftConfirmChange)
+        propertyPanel
       ) : (
-        <AddDraftPropertiesContent
+        <AddDraftForm
           store={addDraft}
           autoColorDefault={() => store.getState().projectSettings.newAreaAutoColorDefault}
-          renderPropertyPanel={renderPropertyPanel}
-          {...(onDraftConfirmChange ? { onDraftConfirmChange } : {})}
-        />
+        >
+          {propertyPanel}
+        </AddDraftForm>
       ),
     ...(focusStore !== undefined ? { focusStore } : {}),
   };
-}
-
-/**
- * 名前の入力（新規の姿）と普段の素性欄を同じ場所に出す小部品。
- *
- * 名前の入力の間、素性欄は外されず隠れているだけである（B415）。その間に
- * 素性欄で「捨てる前に聞く」確認が立つと（編集→選択解除など）、隠れた器の
- * 中で開いてボタンに届かない。そこで確認の開閉をここで横取りして状態に持ち、
- * 開いている間だけ {@link AddDraftForm} に右の欄を見せさせる。元の
- * コールバック（合成ルートのショートカット停止）へもそのまま伝える。
- *
- * 素性欄の要素は生成関数で受け取る。確認の開閉でこの部品が描き直されても、
- * 同じ位置・同じ型の要素なので素性欄の打ちかけは作り直されない。
- */
-function AddDraftPropertiesContent(props: {
-  readonly store: AddDraftStore;
-  readonly autoColorDefault: () => boolean;
-  readonly renderPropertyPanel: (
-    onDraftConfirmChange: (open: boolean) => void,
-  ) => ReactNode;
-  readonly onDraftConfirmChange?: (open: boolean) => void;
-}): JSX.Element {
-  const [draftConfirmOpen, setDraftConfirmOpen] = useState(false);
-  const { onDraftConfirmChange } = props;
-  const handleDraftConfirmChange = useCallback(
-    (open: boolean) => {
-      setDraftConfirmOpen(open);
-      onDraftConfirmChange?.(open);
-    },
-    [onDraftConfirmChange],
-  );
-  return (
-    <AddDraftForm
-      store={props.store}
-      autoColorDefault={props.autoColorDefault}
-      revealChildren={draftConfirmOpen}
-    >
-      {props.renderPropertyPanel(handleDraftConfirmChange)}
-    </AddDraftForm>
-  );
 }
 
 /**
@@ -596,7 +533,6 @@ function PropertyPanelHost<S>(props: {
   readonly onParentClear?: (featureId: FeatureId) => void;
   readonly onEndHere?: (featureId: FeatureId) => void;
   readonly resolveDeleteImpact?: (featureId: FeatureId) => DeleteImpactView;
-  readonly onDraftConfirmChange?: (open: boolean) => void;
   /** 素性欄の中の板が出ていると名乗る口（司令塔の決定 (13)）。 */
   readonly onPropertyModalChange?: (open: boolean) => void;
   readonly anchorStartEdit?: AnchorStartEditStore;
@@ -758,9 +694,6 @@ function PropertyPanelHost<S>(props: {
       {...(props.onParentClear ? { onParentClear: props.onParentClear } : {})}
       {...(props.onEndHere ? { onEndHere: props.onEndHere } : {})}
       {...(props.resolveDeleteImpact ? { resolveDeleteImpact: props.resolveDeleteImpact } : {})}
-      {...(props.onDraftConfirmChange
-        ? { onDraftConfirmChange: props.onDraftConfirmChange }
-        : {})}
       {...(props.onPropertyModalChange
         ? { onModalChange: props.onPropertyModalChange }
         : {})}

@@ -35,7 +35,8 @@
 //   | 取り消し／やり直し                          | 黙って捨てる     | 出さない（ドメインの巻き戻しのほうが強い） |
 //   | 鍵を「読むだけ」にする                      | 捨てる前に聞く   | 入口で出す（B414） |
 //   | プロジェクトを開く／新規                    | 捨てる前に聞く   | 出す（下の注記） |
-//   | 形を確定して名前の入力へ進む                | 隠して残す       | 出さない（B415。確認が立てば右の欄を見せる） |
+//   | 設定の保存で年が範囲へ寄る・姿が変わる      | 捨てる前に聞く   | 設定の画面の中で、保存する前に出す（B400・B492） |
+//   | 形を確定して名前の入力へ進む                | 隠して残す       | 出さない（B415。確認は右の欄の外に出るので、立っても隠したまま） |
 //
 // **注記（プロジェクトの読み込み）**: 読み込みは選択を消すので、この画面からは
 // 「編集対象が変わった」と見分けが付かない。素性欄へ「いま読み込んだ」を伝える合図が
@@ -43,9 +44,8 @@
 // ［元の場所へ戻る］は新しいプロジェクトに居ない地物を選び直すので、
 // 「選択された地物が見つかりません」になる。合図を通すのは増分 6（現状.md に申し送り）。
 //
-// 確認が出ているあいだは **背後の編集経路をすべて止める**: 保存ボタン・存続期間の操作・
-// 地物の削除はこのパネルの中で、Ctrl+K / Delete などの鍵盤は `onDraftConfirmChange` で
-// ホストの `shortcutsSuspended` に載せて止める（教訓 5.14）。
+// 確認は画面全体を覆う（器はほかの確認と同じ `ImpactConfirmDialog`。出すのは
+// `PropertyDraftConfirm`）。答えるまで、地図・一覧・時間軸・設定・鍵盤のどれも背後へ届かない。
 //
 // The panel holds NO map-draw state in React (技術方針 2.3); it reads the store.
 
@@ -66,7 +66,6 @@ import type { Calendar } from '../../domain/time/calendar';
 import { compare as compareNormalizedTime } from '../../domain/time/normalized';
 import { carriedAttributesOf, carryForwardTargets, nextDivergingEntry } from '../../domain/editing/carry-forward';
 
-import { sameDeferredIntentTime } from '../shell/deferred-intent';
 import { canEdit } from '../shell/permissions';
 import type { StatusMessageStore } from '../shell/status-message';
 import type { SessionStore } from '../state/store';
@@ -111,7 +110,7 @@ import {
   type EditPlan,
 } from './edit-plan';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, detailDocumentTooLongMessage, featureKindJaLabel } from './messages';
-import type { DeselectApproval, DraftChangeBlocker, DraftChangeGuard, PropertyDraftStatusStore, SettingsDraftProbe } from './draft-status';
+import type { DeselectApproval, DraftChangeGuard, PropertyDraftStatusStore, SettingsDraftProbe } from './draft-status';
 import type { NameFieldFocusStore } from './name-focus';
 import {
   DISPLAY_KIND,
@@ -195,14 +194,6 @@ export interface PropertyPanelProps<S> {
    */
   readonly resolveLengthKm?: (featureId: FeatureId) => number | undefined;
   /**
-   * 打ちかけを捨てるかどうかの確認（N-04）が開いた／閉じたことをホストへ伝える
-   * （増分 2 の手直し A4 (c)）。ホストはこれを `shortcutsSuspended` に OR して、
-   * 確認が出ているあいだ Ctrl+K・Delete・Ctrl+Z などの大域ショートカットを止める。
-   * 右クリックメニューの `onOpenChange` と同じ形（教訓 5.14: 重なる UI は入力を
-   * 受ける層も同時に設計する）。未配線でも確認そのものは動く（honest stub）。
-   */
-  readonly onDraftConfirmChange?: (open: boolean) => void;
-  /**
    * 素性欄の中で「本物の板」が出ている間、そう名乗る口（司令塔の決定 (13)）。
    * いまは錨の削除の確認が使う。名乗らないと背後で Ctrl+Z / Delete が走る。
    */
@@ -244,17 +235,17 @@ function shownName(feature: Feature): string {
 
 /** 打ちかけの下書きが捨てられそうになったときに握っておく文脈（N-04）。 */
 interface DraftOrigin {
-  readonly deselectApproval?: (DeselectApproval & { readonly requestedAt: TimePoint }) | undefined;
+  /** 選択を外す前に聞いた確認。選択も年もまだ動いていないので、［元の場所へ戻る］は閉じるだけ。 */
+  readonly deselectApproval?: DeselectApproval | undefined;
   readonly featureId: FeatureId;
   readonly anchorId: AnchorId | null;
   readonly time: TimePoint;
   readonly featureName: string;
   /** 記録を変える操作の途中で止めたとき、［入力中の内容を捨てる］のあとに続ける手（B156）。 */
   readonly then?: (() => boolean | void) | undefined;
-  readonly onApprovalBlocked?: (() => void) | undefined;
-  /** この確認が開いている間に来た操作を断るときの知らせ（B423）。 */
-  readonly onBlockedByOpenConfirm?: (() => void) | undefined;
-  /** 返事の時点で確認する。別の確認が開いているかの判定には使わない。 */
+  /** 真なら、続ける手が通ったときだけ入力を捨てる（断られたら入力を残す。B423）。 */
+  readonly keepDraftIfRefused?: boolean | undefined;
+  /** 返事の時点で確認する。偽なら入力を残し、続ける手も走らせない。 */
   readonly validateBeforeDiscard?: (() => boolean) | undefined;
 }
 
@@ -632,7 +623,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   );
   // 選択を外して出した確認では対象が空になるが、打ちかけは元の地物のものとして
   // 残っている。対象の空をそのまま渡すと「打ちかけ無し」と読まれ、確認の間に
-  // 終了・新規・開くをしても聞かずに入力が消えた。
+  // 窓を閉じると（確認が覆っていても届く）、聞かずに入力が消える。
   const draftOwnerId = pendingDiscard?.featureId ?? targetFeatureId;
   useLayoutEffect(() => {
     draftStatus?.set(dirty ? draftOwnerId : null, replacementDraft);
@@ -641,25 +632,38 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   // 同じ編集先の確定値だけが動くとき、下の黙って追従する枝が打ちかけを作り直す。
   // 設定の確定前にも、実際の種と錨の選び方で同じ問いを読めるようにする。
+  //
+  // 確認が開いている間に設定を開くことは無い（確認が画面を覆う）。逆に、設定が開いたまま確認が
+  // 立つ形は 2 つ残る。
+  // - 追加の保存が進んでいる間に設定を開き、保存が終わって新しい地物へ選択が移ったとき。
+  // - 錨の無い年で配色を保存して新しい錨ができ、世代数の確認や書き込みの失敗で設定が閉じないとき。
+  // その間の配色の保存は、戻り先（`pendingReturn`）の姿を変えて、［元の場所へ戻る］の後に
+  // 打ちかけを黙って作り直させるので、戻り先でも同じ問いを読めるようにする。
   const settingsDraftProbe = useMemo<SettingsDraftProbe | null>(() => {
     const owner = pendingDiscard?.featureId ?? targetFeatureId;
     if (!dirty || !canEdit(mode) || owner === null) return null;
     const pinned = owner === targetFeatureId ? selectedAnchorId : null;
+    const keyAt = (series: AnchorSeries | null, time: TimePoint): string => propertyEditorKey(
+      owner, propertyEditorAnchorId(series, pinned, time, calendar), time.year,
+    );
     return {
       featureId: owner,
       revision: replacementDraft,
-      pendingReturn: pendingDiscard?.deselectApproval?.requestedAt ?? pendingDiscard?.time ?? null,
+      pendingReturn: pendingDiscard?.time ?? null,
       wouldReset: (feature, series, time) => (
-        seed.key === propertyEditorKey(
-          owner, propertyEditorAnchorId(series, pinned, time, calendar), time.year,
-        ) ||
+        seed.key === keyAt(series, time) ||
         // 確認が開いている間は、錨の無い年に新しい錨ができて編集対象の錨だけが
-        // 差し替わる形も数える。数えないと配色の保存が通り、記録が変わったことで
-        // 確認の照合が古くなり、［入力中の内容を捨てる］が1回断られて2回押す形になる。
-        // 確認が開いていない形は今までどおり（保存後に確認が出て打ちかけを守る）。
+        // 差し替わる形も数える。
         (pendingDiscard !== null && seed.origin?.featureId === owner &&
           seed.origin.time.year === time.year)
       ) && !propertyValuesEqual(seed.baseline, feature === null ? EMPTY_VALUES : valuesFromFeature(feature)),
+      wouldLeaveTarget: (series, time) => seed.key !== keyAt(series, time),
+      // 種の値へ戻すだけでよい。編集対象か確定値が動いた次の描画で、下の枝が今の姿へ作り直す。
+      discard: () => {
+        setDraft(seed.baseline);
+        setAutoColorWentManual(false);
+        setSavedValues(null);
+      },
     };
   }, [dirty, mode, targetFeatureId, pendingDiscard, seed, selectedAnchorId, calendar, replacementDraft]);
   useLayoutEffect(() => {
@@ -781,21 +785,6 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     [onModalChange],
   );
 
-  const { onDraftConfirmChange } = props;
-  const draftConfirmOpen = pendingDiscard !== null;
-  const draftConfirmOpenRef = useRef(draftConfirmOpen);
-  draftConfirmOpenRef.current = draftConfirmOpen;
-  useEffect(() => {
-    onDraftConfirmChange?.(draftConfirmOpen);
-  }, [onDraftConfirmChange, draftConfirmOpen]);
-  useEffect(
-    () => () => {
-      // 素性欄が外れるときは必ず解除する（教訓 5.2: 一時状態は全経路で捨てる）。
-      onDraftConfirmChange?.(false);
-    },
-    [onDraftConfirmChange],
-  );
-
   // 下書きが採用している地物・錨・確定値と、実際に打った時点にだけ従う。
   // 聞いている途中なら手元の覚えは残し、移動が確定したら同じ年内でも捨てる。
   const fieldHistoryHere = fieldHistory !== null && fieldHistory.seed === seed &&
@@ -839,88 +828,44 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     const then = pendingDiscard?.then;
     setPendingDiscard(null);
     // B423: 古くなった削除を断ったら、素性の入力もそのままにする。
-    if (pendingDiscard?.onApprovalBlocked !== undefined && then?.() !== true) return;
+    if (pendingDiscard?.keepDraftIfRefused === true && then?.() !== true) return;
     setSeed({ key: editTargetKey, baseline, origin });
     setDraft(baseline);
     setAutoColorWentManual(false); // 増分 8E の再手直し: 覚えも下書きと一緒に作り直す
     setSavedValues(null);
     // 判断用のメッセージは残す（教訓 5.12: 3 つの契機に「対象の変更」は入らない）。
     // 記録を変える操作の途中で止めていたなら、捨てたあとに続ける（B156）。
-    if (pendingDiscard?.onApprovalBlocked === undefined) then?.();
+    if (pendingDiscard?.keepDraftIfRefused !== true) then?.();
   }, [editTargetKey, baseline, origin, pendingDiscard]);
 
   // 記録を変える操作（時刻レール・地図の右クリックの「終わったことにする」など）を、打ちかけがあれば
-  // この板で止める（B156）。手は毎描画で最新を指すので、預けるのは 1 回でよい。
+  // この確認で止める（B156）。手は毎描画で最新を指すので、預けるのは 1 回でよい。
+  //
+  // 確認は画面全体を覆うので、開いている間に利用者の次の操作は来ない。それでも開いている間に
+  // 手が届いたら（先に出ていた別の確認の続きなど）、開いている確認を書き替えず、届いた手も進めない。
+  // 続きの側は、裏で書類・記録が替わったことを自分で見て先に断る（`deferred-intent.ts`）。
   const askBeforeChangeRef = useRef<DraftChangeGuard>(() => false);
-  const readChangeBlockerRef = useRef<DraftChangeBlocker>(() => undefined);
-  // B423: 先に開いている確認に断られる操作へ、「状況が変わった」ではなく
-  // 確認が開いていることを理由として告げる。知らせの手は、来た操作・先の確認の順で引く。
-  const changeBlocker = (
-    incoming?: () => void,
-    incomingOpenConfirm?: () => void,
-  ): (() => void) | undefined => {
-    if (pendingDiscard === null) return undefined;
-    const cannotCohabit = pendingDiscard.deselectApproval !== undefined ||
-      pendingDiscard.onApprovalBlocked !== undefined || incoming !== undefined;
-    if (!cannotCohabit) return undefined;
-    return incomingOpenConfirm ?? pendingDiscard.onBlockedByOpenConfirm ??
-      pendingDiscard.deselectApproval?.onBlockedByOpenConfirm ??
-      pendingDiscard.deselectApproval?.onBlocked ?? incoming ??
-      pendingDiscard.onApprovalBlocked;
-  };
-  // 比べる相手は打ちかけの持ち主（draftOwnerId）に揃える。確認が出ている間に
-  // 選び直すと、いま選んでいる地物と持ち主が食い違う。呼び出し側は持ち主で
-  // 聞いてくるので、いま選んでいる地物と比べると、選び直した先への削除・
-  // 終了・記録作成が確認に答える前に確定してしまう。
-  readChangeBlockerRef.current = (featureId) =>
-    dirty && featureId === draftOwnerId && seed.origin !== null ? changeBlocker() : undefined;
-  askBeforeChangeRef.current = (featureId, proceed, onApprovalBlocked, validateBeforeDiscard, onBlockedByOpenConfirm) => {
+  askBeforeChangeRef.current = (featureId, proceed, options) => {
     if (!dirty || featureId !== draftOwnerId || seed.origin === null) return false;
-    const blocked = changeBlocker(onApprovalBlocked, onBlockedByOpenConfirm);
-    if (blocked !== undefined) {
-      blocked();
-      return true;
-    }
-    // 別の板がすでに出ているときは、その板への答えに操作を続けて預ける（黙って消さない）。
     if (pendingDiscard === null) {
-      setPendingDiscard({ ...seed.origin, then: proceed, onApprovalBlocked, validateBeforeDiscard, onBlockedByOpenConfirm });
-    } else {
-      const earlier = pendingDiscard.then;
-      if (earlier === proceed) return true; // 一覧の選択は最後の要求だけを再開する。
-      // 同じ返事を待つ手を重ねても、先にすべてを照合してから続ける。
-      const validateEarlier = pendingDiscard.validateBeforeDiscard;
       setPendingDiscard({
-        ...pendingDiscard,
-        validateBeforeDiscard: validateEarlier === undefined ? validateBeforeDiscard :
-          validateBeforeDiscard === undefined ? validateEarlier : () => validateEarlier() && validateBeforeDiscard(),
-        then: () => {
-          earlier?.();
-          proceed();
-        },
+        ...seed.origin,
+        then: proceed,
+        keepDraftIfRefused: options?.keepDraftIfRefused,
+        validateBeforeDiscard: options?.validateBeforeDiscard,
       });
     }
     return true;
   };
   useEffect(() => {
     if (draftStatus === undefined) return;
-    return draftStatus.setGuard(
-      (...args) => askBeforeChangeRef.current(...args),
-      (featureId) => readChangeBlockerRef.current(featureId),
-      () => draftConfirmOpenRef.current,
-    );
+    return draftStatus.setGuard((...args) => askBeforeChangeRef.current(...args));
   }, [draftStatus]);
 
   const askBeforeDeselectRef = useRef<(featureId: FeatureId, approval: DeselectApproval) => boolean>(() => false);
   askBeforeDeselectRef.current = (featureId, approval) => {
     if (!dirty || featureId !== draftOwnerId || seed.origin === null) return false;
-    if (pendingDiscard !== null) {
-      (approval.onBlockedByOpenConfirm ?? approval.onBlocked)();
-      return true;
-    }
-    setPendingDiscard({
-      ...seed.origin,
-      deselectApproval: { ...approval, requestedAt: store.getState().currentTime },
-    });
+    if (pendingDiscard === null) setPendingDiscard({ ...seed.origin, deselectApproval: approval });
     return true;
   };
   useEffect(() => draftStatus?.setDeselectGuard((featureId, approval) =>
@@ -932,8 +877,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    * （バグ狩り 1-5）。押せなくして理由を言う。捨てる手は残す。
    */
   // 戻り先の時点を引ける口があれば、別の時点でも判定する（B156）。無ければ同じ時点だけ。
-  const deselectRequestedAt = pendingDiscard?.deselectApproval?.requestedAt;
-  const returnTime = deselectRequestedAt ?? pendingDiscard?.time;
+  const returnTime = pendingDiscard?.time;
   const keepUnavailable =
     pendingDiscard === null || returnTime === undefined
       ? false
@@ -944,9 +888,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           compareNormalizedTime(returnTime, currentTime, calendar) === 0;
   const originOutsideTimeline = returnTime !== undefined &&
     clampToRange(returnTime, timelineMin, timelineMax, calendar) !== returnTime;
-  // 戻るボタンのためだけに比較する。選択解除の承認は元のコールバックが確かめる。
-  const keepInPlace = deselectRequestedAt !== undefined &&
-    sameDeferredIntentTime(deselectRequestedAt, currentTime, calendar);
+  const keepInPlace = pendingDiscard?.deselectApproval !== undefined;
   const keepUnavailableReason = keepInPlace ? null : keepUnavailable
     ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
     : originOutsideTimeline ? PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline : null;
@@ -955,13 +897,28 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const returnToDraftOrigin = useCallback(() => {
     const origin = pendingDiscard;
     setPendingDiscard(null);
-    if (origin === null || returnTime === undefined) return;
-    if (origin.deselectApproval !== undefined &&
-        sameDeferredIntentTime(origin.deselectApproval.requestedAt, store.getState().currentTime, calendar)) return;
+    if (origin === null || returnTime === undefined || origin.deselectApproval !== undefined) return;
     store.getState().setCurrentTime(returnTime, TIME_CHANGE_SOURCE.AnchorSync, () => {
       if (origin.featureId !== targetFeatureId) store.getState().setActiveFeature(origin.featureId);
     });
-  }, [pendingDiscard, store, targetFeatureId, calendar, returnTime]);
+  }, [pendingDiscard, store, targetFeatureId, returnTime]);
+
+  // 確認は、地物が解決できないときにも出す（選択が外れた・その年に地物が居なくなった経路でも
+  // 打ちかけは失われうる）。答えの手は毎描画で最新を指す。
+  const draftConfirmAnswers = useRef({ keep: returnToDraftOrigin, drop: discardDraft });
+  draftConfirmAnswers.current = { keep: returnToDraftOrigin, drop: discardDraft };
+  const draftConfirmMessage = pendingDiscard === null ? null : PROPERTY_STRINGS.draftDiscardBody(
+    PROPERTY_STRINGS.draftOrigin(pendingDiscard.featureName, formatTimePoint(pendingDiscard.time)),
+  );
+  useLayoutEffect(() => {
+    draftStatus?.setDiscardConfirm(draftConfirmMessage === null ? null : {
+      message: draftConfirmMessage,
+      keepBlockedReason: keepUnavailableReason,
+      keep: () => draftConfirmAnswers.current.keep(),
+      drop: () => draftConfirmAnswers.current.drop(),
+    });
+  }, [draftStatus, draftConfirmMessage, keepUnavailableReason]);
+  useLayoutEffect(() => () => { draftStatus?.setDiscardConfirm(null); }, [draftStatus]);
 
   // --- 保存 ------------------------------------------------------------------
   const handleSave = useCallback((): boolean => {
@@ -1057,10 +1014,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const editable = decision.editable && editingAllowed;
 
   // 存続期間の編集は **自分の系列** があるときだけ。
-  // 確認が出ているあいだは **背後の編集をすべて止める**（A4 (c) / GPT#2。教訓 5.14:
-  // 重なる UI は入力を受ける層も同時に設計する）。存続期間の操作・地物の削除・保存の
-  // 3 つはこの枝で、Ctrl+K と Delete などの鍵盤は下の `onDraftConfirmChange` で
-  // ホストの shortcutsSuspended に載せる。
+  // 確認が出ている間、この欄は「前の対象の入力」と「今の対象」を持ったままになる。確認は画面を
+  // 覆って焦点も取るが、焦点を置くのは開いたときの 1 回で、その後に名前欄へ焦点を入れる要求
+  // （束の送り・追加の確定）が届けば鍵盤はこの欄へ戻る。前の入力を今の対象へ書かないよう、
+  // 保存・存続期間の操作・削除はこの欄の中でも止める。
   const intervalEditable =
     anchorIntervalDispatch !== undefined &&
     editable &&
@@ -1242,43 +1199,6 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   return (
     <div className="property-panel" data-testid="property-panel" ref={rootRef}>
-      {/* N-04 の確認は **素性欄の枝の外**に描く。選択が外れた／その年に地物が居なく
-          なった経路でも打ちかけは失われうるのに、旧版は feature !== null の枝の中に
-          あったので確認そのものが出なかった（反証 F3）。 */}
-      {pendingDiscard !== null && (
-        <div
-          className="property-panel__draft-confirm"
-          role="alertdialog"
-          aria-label={PROPERTY_STRINGS.draftDiscardTitle}
-          data-testid="draft-discard-confirm"
-        >
-          <p>
-            {PROPERTY_STRINGS.draftDiscardBody(
-              PROPERTY_STRINGS.draftOrigin(
-                pendingDiscard.featureName,
-                formatTimePoint(pendingDiscard.time),
-              ),
-            )}
-          </p>
-          {keepUnavailableReason !== null && (
-            <p data-testid="draft-discard-keep-reason">{keepUnavailableReason}</p>
-          )}
-          <div className="property-panel__draft-confirm-buttons">
-            <button
-              type="button"
-              data-testid="draft-discard-keep"
-              disabled={keepUnavailableReason !== null}
-              title={keepUnavailableReason ?? undefined}
-              onClick={returnToDraftOrigin}
-            >
-              {PROPERTY_STRINGS.draftDiscardKeep}
-            </button>
-            <button type="button" data-testid="draft-discard-drop" onClick={discardDraft}>
-              {PROPERTY_STRINGS.draftDiscardDrop}
-            </button>
-          </div>
-        </div>
-      )}
       {feature === null && absentName !== null && absentState !== null ? (
         // **選択は保ったまま、居ない理由を名前で言う**（司令塔の決定 (12)）。終わらせた年
         // （以後）に「選択された地物が見つかりません。」と出すと、押した操作が失敗した
@@ -1413,7 +1333,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                   onConfirm={onDeleteFeature}
                   refuseOpen={() => store.getState().refuseEditDuringLoad()}
                   editable={editable && pendingDiscard === null}
-                  featureName={feature.attributes.name}
+                  featureName={shownName(feature)}
                   {...(props.resolveDeleteImpact === undefined
                     ? {}
                     : { resolveImpact: () => resolveDeleteImpactRef(feature.id) })}

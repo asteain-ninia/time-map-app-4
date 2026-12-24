@@ -22,7 +22,7 @@ import { enterEditMode, jumpToYear, launchApp, loadProject } from './helpers';
  * 集約地物 s は最上位で、下位領域 a が離れる 1500〜1800 年は存在しない。w は s の行き先になる別の
  * 集約地物。
  */
-function writeProject(): string {
+function writeProject(parentEnd?: number): string {
   const inside = leafTile('a', -40, -20, 30, 40, 's');
   const alone = leafTile('a', -40, -20, 30, 40);
   const e = leafTile('e', 10, -20, 30, 40, 'w');
@@ -42,8 +42,8 @@ function writeProject(): string {
           { year: 1500, end: 1800, features: [alone.feature], vertices: alone.vertices },
           { year: 1800, features: [inside.feature], vertices: inside.vertices },
         ]),
-        history('w', [{ year: 1000, features: [aggregate('w', ['e'])], vertices: [] }]),
-        history('e', [{ year: 1000, features: [e.feature], vertices: e.vertices }]),
+        history('w', [{ year: 1000, ...(parentEnd === undefined ? {} : { end: parentEnd }), features: [aggregate('w', ['e'])], vertices: [] }]),
+        history('e', [{ year: 1000, ...(parentEnd === undefined ? {} : { end: parentEnd }), features: [e.feature], vertices: e.vertices }]),
       ],
     }),
     baseMapImage: new Uint8Array(),
@@ -51,9 +51,10 @@ function writeProject(): string {
   return path;
 }
 
-for (const choice of ['stop', 'carry'] as const) {
-  test(`B389: 存在しない期間の後の所属をマウスで選び、後の年の所属が選んだとおりになる（${choice}）`, async () => {
-    const path = writeProject();
+for (const { parentEnds, choice } of [false, true].flatMap((parentEnds) =>
+  (['stop', 'carry'] as const).map((choice) => ({ parentEnds, choice })))) {
+  test(`${parentEnds ? 'B561: 親の不在予告も選択に従う' : 'B389: 存在しない期間の後の所属をマウスで選び、後の年の所属が選んだとおりになる'}（${choice}）`, async () => {
+    const path = writeProject(parentEnds ? 2000 : undefined);
     const { app, page } = await launchApp();
     try {
       expect(await loadProject(page, path)).toBe('loaded');
@@ -78,13 +79,17 @@ for (const choice of ['stop', 'carry'] as const) {
       const stop = page.getByTestId('reparent-absence-stop');
       const carry = page.getByTestId('reparent-absence-carry');
       await expect(stop).toBeChecked();
+      const preview = page.getByTestId('reparent-preview');
+      if (parentEnds) await expect(preview).not.toContainText('2000年に終わるので');
       await carry.click();
       await expect(carry).toBeChecked();
       await expect(stop).not.toBeChecked();
+      if (parentEnds) await expect(preview).toContainText('2000年に終わるので');
       if (choice === 'stop') {
         await stop.click();
         await expect(stop).toBeChecked();
         await expect(carry).not.toBeChecked();
+        if (parentEnds) await expect(preview).not.toContainText('2000年に終わるので');
       }
       await page.getByTestId('reparent-options-confirm').click();
       await expect(dialog).toHaveCount(0);
@@ -96,7 +101,7 @@ for (const choice of ['stop', 'carry'] as const) {
         [1200, 'agg-w'],
         [1499, 'agg-w'],
         [1800, after],
-        [2500, after],
+        [parentEnds ? 1999 : 2500, after],
       ] as const) {
         await jumpToYear(page, year);
         await expect(parent, `${String(year)}年の上位領域`).toHaveText(expected);

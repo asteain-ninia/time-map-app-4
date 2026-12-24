@@ -67,7 +67,7 @@ import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { useLiveRevision } from '../shell/useLiveRevision';
 
-import type { AddDraftPrompt, AddDraftStore } from '../add/add-draft-store';
+import { initialFieldsOf, type AddDraftPrompt, type AddDraftStore } from '../add/add-draft-store';
 import { ADD_TOOL_KIND, type ParentCandidate } from '../../domain/add/index';
 
 import { DRILL_STRINGS } from './strings';
@@ -124,7 +124,7 @@ export interface DrillToolControllerProps<S> {
     | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<DrillEditProposal>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<DrillEditProposal>, resume: () => void) => void)
     | undefined;
   /**
    * Report whether a drill session is in progress (教訓 c1e5534). The host raises the
@@ -345,9 +345,8 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
 
   // --- Keyboard: Escape→cancel, Ctrl+Z→undo vertex (FR-78). Active while a session runs,
   // EXCEPT while the U35 conflict modal owns the screen (ConflictPaused): there the MODAL
-  // owns Esc, and a tool-side cancel would release `activeTool` under the open modal so the
-  // host's later `reArmActiveTool` had nothing to restore (W3-AB レビュー LOW; mirrors knife
-  // and merge's FR-52 dialog exclusion).
+  // owns Esc, and a tool-side cancel would release `activeTool` under the open modal, leaving
+  // nothing to step back to (W3-AB レビュー LOW; mirrors knife and merge).
   const onDrawingChange = props.onDrawingChange;
   useToolKeydown({
     active: drill.flow !== DRILL_FLOW.Idle && drill.flow !== DRILL_FLOW.ConflictPaused,
@@ -496,6 +495,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   const enteringYear = anchorTime().year;
   const drillSave = drill.save;
   const drillCancel = drill.cancel;
+  const drillCarriedFields = drill.carriedFields;
   // 読み込みの間は素性の欄に留まる（確定の手続きで断ると、やめるしかない断りの画面へ移り、囲んだ頂点と
   // 名前を捨てることになる。追加の道具の `runSave` と同じ）。
   const runDrillSave = useCallback(
@@ -524,6 +524,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       defaultParentId: null,
       currentYear: enteringYear,
       showParent: false,
+      ...initialFieldsOf(drillCarriedFields),
       onChooseParent: NOOP_CHOOSE_PARENT,
       // **戻り値は丸ごと渡す**（種別ラベルを黙って落とさない ―― 過去に同じ取りこぼしが
       // あった）。`NewFeatureProperties` は `drill.save` が受ける形と同じ 3 つ組である。
@@ -536,7 +537,15 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     return () => {
       if (addDraft.get() === mine) addDraft.set(null);
     };
-  }, [addDraft, drillEntering, enteringYear, runDrillSave, drillCancel, onPropertiesDirtyChange]);
+  }, [
+    addDraft,
+    drillEntering,
+    enteringYear,
+    drillCarriedFields,
+    runDrillSave,
+    drillCancel,
+    onPropertiesDirtyChange,
+  ]);
 
   // **モーダルは別に報せる**（増分 5 の手直し A4）。新地物の素性入力は、Escape / Tab しか
   // 自分では受けない本物のモーダルである。

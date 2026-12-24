@@ -33,7 +33,7 @@ import {
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, pointFeature } from '../../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
-import { timePointYear, type TimePoint } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
 
 import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
@@ -59,7 +59,9 @@ describe('intervalRejectionMessage (FR-70)', () => {
     { code: 'anchorNotFound', id: asAnchorId('x') },
     { code: 'endNotAfterStart' },
     { code: 'endBeyondNextEnd' },
-    { code: 'startNotBeforeEnd' },
+    { code: 'startCrossesAnchor', side: 'older', anchorStart: timePointYear(1000) },
+    { code: 'startCrossesAnchor', side: 'newer', anchorStart: timePointYear(1500) },
+    { code: 'startNotBeforeEnd', runEnd: timePointYear(2000) },
     { code: 'invalidTime', error: 'month-out-of-range' },
     { code: 'aggregateWithoutChildren', from: timePointYear(-50) },
     { code: 'parentBelowSelf', at: timePointYear(2500), parentId: asFeatureId('b'), parentName: '乙国' },
@@ -80,9 +82,15 @@ describe('intervalRejectionMessage (FR-70)', () => {
     expect(end).not.toContain('終了年');
     expect(end).toContain('終了は開始より後');
 
-    const start = intervalRejectionMessage({ code: 'startNotBeforeEnd' });
+    const start = intervalRejectionMessage({ code: 'startNotBeforeEnd', runEnd: timePointYearMonthDay(1700, 3, 5) });
     expect(start).not.toContain('終了年');
-    expect(start).toContain('開始はこの錨の終了より前');
+    expect(start).toContain('開始は1700年3月5日より古くしてください');
+
+    const crosses = intervalRejectionMessage({
+      code: 'startCrossesAnchor', side: 'newer', anchorStart: timePointYearMonthDay(1500, 6, 1),
+    });
+    expect(crosses).not.toContain('開始年');
+    expect(crosses).toContain('開始は1500年6月1日より古くしてください');
 
     const beyond = intervalRejectionMessage({ code: 'endBeyondNextEnd' });
     expect(beyond).toContain('終了は次の錨の開始より前');

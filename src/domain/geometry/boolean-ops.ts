@@ -672,6 +672,190 @@ export function intersection(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpR
   return runBooleanOp(BOOLEAN_OP.Intersection, a, b);
 }
 
+/**
+ * {@link settle} の組み直しの上限。乱数ではほぼ全部が 3 回以内に収まる。共通部分が半分まで組み直しても収まらないとき
+ * だけ、太さが 1 目盛りに満たない片を落とす（{@link dropThinPieces}）。
+ */
+const SETTLE_LIMIT = 16;
+
+/**
+ * 共通部分（A ∩ B）を、{@link intersection} が断る形でも求める。重なりの検出のように「共通の土地があるか・どこか」を
+ * 答えなければならない呼び手が使う（B457）。`intersection` が答えた形では、その答えをそのまま返す。
+ *
+ * `intersection` が断るのは、共通の土地が無いからではなく、交点を目盛りへ丸めた後の形が検査に落ちるため:
+ *   - 大きな共通部分の横に出た目盛り以下の細片が、丸めで 2 点に潰れる（面積が無いので捨てる）。
+ *   - 細く尖った先で、丸めた辺どうしが交わる（丸めた形をもう一度カーネルに通して、交わらない輪に組み直す。
+ *     その前に辺を近くの頂点へ通す。{@link bendThroughNearVertices}）。
+ *   - カーネルが、桁の大きい度の座標でほぼ同じ所を通る辺を追えずに例外を投げる（重なる範囲の近くを原点にした
+ *     目盛りの整数で計算する。差と積の丸めが小さくなり、同じ形が解ける）。
+ * `intersection` より境が動くのは、組み直すときに半目盛り以内の頂点へ辺を寄せる分と、いつまでも収まらない形で太さ
+ * 1 目盛り未満の片を落とす分だけ。それより大きな共通の土地を、無いとは答えない。
+ *
+ * 組み直しは丸めた辺の交点に新しい頂点を作る。面を作る演算（分割・穴あけ）が使うと、対になる差分の側に無い頂点が
+ * できるので、`intersection` の出口には入れない。
+ */
+export function settledIntersection(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
+  const direct = intersection(a, b);
+  return isOk(direct) ? direct : settle(BOOLEAN_OP.Intersection, a, b);
+}
+
+/**
+ * 差（A − B）を、目盛りの整数で計算し直す。{@link difference} が断るか、答えが面積の検算に合わないときに、重なりを
+ * 削る演算だけが使う（{@link settledIntersection} が見つけた重なりは、同じ丸めで差も失敗することが多い。カーネルは
+ * 断らずに「何も引かない」答えを返すこともある。B457）。呼び手は答えの面積を必ず検算する。
+ */
+export function settledDifference(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
+  return settle(BOOLEAN_OP.Difference, a, b);
+}
+
+/** {@link settledIntersection}・{@link settledDifference} の本体。目盛りの整数で計算し、丸めた形が検査を通るまで組み直す。 */
+function settle(
+  op: typeof BOOLEAN_OP.Intersection | typeof BOOLEAN_OP.Difference,
+  a: GeoMultiPolygon,
+  b: GeoMultiPolygon,
+): BooleanOpResult {
+  let violations: readonly InvariantViolation[] = [];
+  try {
+    const subject = quantizeMultiPolygon(a).filter((poly) => (poly[0]?.length ?? 0) > 0);
+    const clip = quantizeMultiPolygon(b).filter((poly) => (poly[0]?.length ?? 0) > 0);
+    const origin = centerOfSharedBox(subject, clip);
+    let raw = runKernel(op, toCells(subject, origin), toCells(clip, origin));
+    for (let i = 0; i < SETTLE_LIMIT; i += 1) {
+      const rounded = dropCollinearRings(dropCollapsedRings(quantizeMultiPolygon(fromCells(raw, origin))));
+      // とげ落としは、通る形を通らない形へ変えることがある（finalizeOk と同じ）。落とす前の形も見て、続きもそこから組む。
+      const trimmed = dropCollinearRings(dropSubGridFoldBacks(op, rounded));
+      for (const result of [trimmed, rounded]) {
+        violations = checkMultiPolygonInvariants(result);
+        if (violations.length === 0) return { status: BOOLEAN_OP_STATUS.Ok, result };
+      }
+      raw = normalizeUnion(bendThroughNearVertices(toCells(rounded, origin)));
+      if (op === BOOLEAN_OP.Intersection && i >= SETTLE_LIMIT / 2) raw = dropThinPieces(raw);
+    }
+  } catch {
+    // 数でない座標・桁あふれ・カーネルの例外。下で断る。
+  }
+  return { status: BOOLEAN_OP_STATUS.Rejected, op, violations };
+}
+
+/** 目盛りの整数の点。 */
+interface Cell {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** 2 つの形の外接矩形が重なる範囲の真ん中（目盛りの整数）。 */
+function centerOfSharedBox(a: GeoMultiPolygon, b: GeoMultiPolygon): Cell {
+  const boxes = [a, b].map((mp) => {
+    const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+    for (const poly of mp) {
+      for (const c of poly[0] ?? []) {
+        const x = toCell(c.lon);
+        const y = toCell(c.lat);
+        box.minX = Math.min(box.minX, x);
+        box.minY = Math.min(box.minY, y);
+        box.maxX = Math.max(box.maxX, x);
+        box.maxY = Math.max(box.maxY, y);
+      }
+    }
+    return box;
+  });
+  const [p, q] = boxes as [(typeof boxes)[number], (typeof boxes)[number]];
+  return {
+    x: Math.round((Math.max(p.minX, q.minX) + Math.min(p.maxX, q.maxX)) / 2),
+    y: Math.round((Math.max(p.minY, q.minY) + Math.min(p.maxY, q.maxY)) / 2),
+  };
+}
+
+/** 度の座標を、`origin` からの目盛りの数へ直す。 */
+function toCells(mp: GeoMultiPolygon, origin: Cell): LibMultiPolygon {
+  return mp.map((poly) =>
+    poly.map((ring) => ring.map((c) => [toCell(c.lon) - origin.x, toCell(c.lat) - origin.y] as LibPair)),
+  );
+}
+
+/** {@link toCells} の逆。目盛りの間の交点は、ここで目盛りへ丸める。 */
+function fromCells(mp: LibMultiPolygon, origin: Cell): GeoMultiPolygon {
+  return libMultiPolygonToGeo(
+    mp.map((poly) =>
+      poly.map((ring) =>
+        ring.map(([x, y]) => [
+          (Math.round(x) + origin.x) / QUANTIZE_SCALE,
+          (Math.round(y) + origin.y) / QUANTIZE_SCALE,
+        ] as LibPair),
+      ),
+    ),
+  );
+}
+
+/**
+ * 辺が、自分の端でない頂点の目盛り（半目盛り以内）を通るなら、その頂点を通るように折る。丸めで交わった辺を組み直す
+ * 前に通す。通さずに組み直すと、ほぼ平行な 2 辺の交点が毎回 1 目盛り隣へ丸まって、交わりが辺に沿って 1 目盛りずつ
+ * 進み、いつまでも終わらない形がある（{@link dropThinPieces} でも終わるが、進んだ跡の頂点が残り、削りがそれを
+ * 境に持ち込んで重なりの解決が収まらなくなる例があった）。
+ */
+function bendThroughNearVertices(mp: LibMultiPolygon): LibMultiPolygon {
+  const vertices = mp.flat(2).sort((p, q) => p[0] - q[0]);
+  const firstFrom = (x: number): number => {
+    let lo = 0;
+    let hi = vertices.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (vertices[mid]![0] < x) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  return mp.map((poly) =>
+    poly.map((ring) =>
+      ring.flatMap((a, i) => {
+        const b = ring[(i + 1) % ring.length]!;
+        const dx = b[0] - a[0];
+        const dy = b[1] - a[1];
+        const main = Math.abs(dx) >= Math.abs(dy) ? 0 : 1; // 長く進む軸。ずれは、もう一方の軸で測る。
+        const run = main === 0 ? dx : dy;
+        const slope = (main === 0 ? dy : dx) / run;
+        const maxX = Math.max(a[0], b[0]);
+        const through = new Map<number, LibPair>();
+        for (let k = firstFrom(Math.min(a[0], b[0])); k < vertices.length && vertices[k]![0] <= maxX; k += 1) {
+          const v = vertices[k]!;
+          const along = v[main] - a[main];
+          if (along / run <= 0 || along / run >= 1) continue;
+          if (Math.abs(a[1 - main]! + slope * along - v[1 - main]!) <= 0.5) through.set(along, v);
+        }
+        return [a, ...[...through].sort(([p], [q]) => (p - q) * Math.sign(run)).map(([, v]) => v)];
+      }),
+    ),
+  );
+}
+
+/**
+ * 太さ（倍面積 ÷ 最も長い辺）が 1 目盛りに満たない片を落とす。カーネルが、ほぼ平行な細片どうしを交わったまま返し
+ * 続けて組み直しが止まる形で、残りの大きな土地まで答えられなくなるのを防ぐ（B457 の乱数で 60 万組に 1 件）。
+ * 組み直しで収まる形には使わない（細くても実在する重なりを見えなくしない）。差にも使わない（落ちるのが、削った後に
+ * 残る土地になる。面積の検算は細い片が消えたことに気づかない）。
+ */
+function dropThinPieces(mp: LibMultiPolygon): LibMultiPolygon {
+  return mp.filter((poly) => {
+    const ring = poly[0]!;
+    const [ox, oy] = ring[0]!;
+    let area2 = 0;
+    let longest = 0;
+    ring.forEach((a, i) => {
+      const b = ring[(i + 1) % ring.length]!;
+      area2 += (a[0] - ox) * (b[1] - oy) - (a[1] - oy) * (b[0] - ox);
+      longest = Math.max(longest, Math.hypot(b[0] - a[0], b[1] - a[1]));
+    });
+    return Math.abs(area2) >= longest;
+  });
+}
+
+/** 丸めで 3 点に満たなくなった輪（面積が無い）を落とす。外周が潰れた片は片ごと落とす。 */
+function dropCollapsedRings(mp: GeoMultiPolygon): GeoMultiPolygon {
+  return mp
+    .filter((poly) => (poly[0]?.length ?? 0) >= 3)
+    .map((poly) => poly.filter((ring) => ring.length >= 3));
+}
+
 /** 閉じた刃で使う 2 片。境界の元頂点を戻してから通常の量子化・検査を通す。 */
 export function cutWithBoundary(
   subject: GeoMultiPolygon, clip: GeoMultiPolygon,

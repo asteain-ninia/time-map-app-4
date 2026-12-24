@@ -4,7 +4,7 @@
 //   - 重なる飛び地・重なりを生む穴の削除は、確定せずに重なり解決の板で止まる
 //   - 適用の直後に「捨てますか」の板が出ない。別の道具を押せる。状態行の結果が残る
 //   - Ctrl+Z 1 回で、輪郭の編集と解決の差し引きがまるごと戻る
-//   - 板をやめたら下書きは捨てて構え直す（追加・分ける・穴あけと同じ）
+//   - 重なりの解決をやめたら、打った点を残したまま確定を押す前へ戻る（B491。追加の道具と同じ考え）
 //   - 重なりが増えない操作（普通の穴・空の所の飛び地・穴や飛び地の削除）では止めない
 //   - 実データのコピーでも、普通の穴あけは止まらない
 //
@@ -230,7 +230,7 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
     }
   });
 
-  test('板をやめると何も記録せず、下書きを捨てて構え直す（「捨てました」とは言わない）', async () => {
+  test('重なりの解決をやめると何も記録せず、打った点を残したまま確定を押す前へ戻る（B491）', async () => {
     const { app, page } = await launchApp();
     try {
       const { cx, cy, crossing } = await twoFaces(page);
@@ -250,11 +250,8 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       await expect(result).toContainText('重なりの解決をやめました');
       await expect(result).not.toContainText('捨てました');
 
-      await expect(page.getByTestId('ring-edit-tool')).toHaveAttribute(
-        'data-flow',
-        'selecting-target',
-      );
-      await expect(page.getByTestId('ring-edit-vertex-count')).toHaveText('0');
+      await expect(page.getByTestId('ring-edit-tool')).toHaveAttribute('data-flow', 'drafting');
+      await expect(page.getByTestId('ring-edit-vertex-count')).toHaveText(String(crossing.length));
       expect(await drawnShapes(page)).toEqual(before);
       expect(await projectStats(page)).toEqual(statsBefore);
     } finally {

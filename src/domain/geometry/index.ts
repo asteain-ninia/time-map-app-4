@@ -63,6 +63,8 @@ export {
   differenceWithClipBoundary,
   differenceWithCollapsedTrimTriangle,
   intersection,
+  settledDifference,
+  settledIntersection,
   multiPolygonFromRing,
   multiPolygonFromPolygon,
 } from './boolean-ops';

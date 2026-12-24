@@ -148,10 +148,22 @@ export class BasemapAspectPromptStore {
     readonly question: BasemapAspectQuestion;
     readonly resolve: (choice: BasemapAspectChoice) => void;
   } | null = null;
+  private closeRefused = false;
   private readonly listeners = new Set<() => void>();
 
   /** いま出している問い（無ければ null）。 */
   get = (): BasemapAspectQuestion | null => this.pending?.question ?? null;
+
+  /** いまの問いに答える前に、窓を閉じる操作を断ったか（板が理由を出す。B473）。 */
+  wasCloseRefused = (): boolean => this.closeRefused;
+
+  /** 窓を閉じる操作を断ったことを板に伝える。問いが出ていなければ何もせず偽を返す。 */
+  refuseClose = (): boolean => {
+    if (this.pending === null) return false;
+    this.closeRefused = true;
+    this.emit();
+    return true;
+  };
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -165,6 +177,7 @@ export class BasemapAspectPromptStore {
     this.pending?.resolve(BASEMAP_ASPECT_CHOICE.Cancel);
     return new Promise<BasemapAspectChoice>((resolve) => {
       this.pending = { question, resolve };
+      this.closeRefused = false;
       this.emit();
     });
   };

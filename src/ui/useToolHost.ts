@@ -182,9 +182,10 @@ export function useToolHost({
       createReparentBootstrap(
         () => store.getState().domain,
         () => store.getState().currentTime,
+        sharedMint,
         isToolTargetVisible,
       ),
-    [store, isToolTargetVisible],
+    [store, sharedMint, isToolTargetVisible],
   );
 
   // U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) bootstrap mirrors the

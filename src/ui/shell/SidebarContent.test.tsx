@@ -65,6 +65,7 @@ import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 import { formatAreaKm2 } from '../property/messages';
 import { AddDraftStore } from '../add/add-draft-store';
 import { PropertyDraftStatusStore } from '../property/draft-status';
+import { PropertyDraftConfirm } from '../property/PropertyDraftConfirm';
 import { Sidebar } from './Sidebar';
 import { buildSidebarContent } from './SidebarContent';
 
@@ -851,10 +852,10 @@ describe('SidebarContent — 面積 resolve is not recomputed per frame (FR-20 p
 
 // B415: 名前の入力の間、右の欄は隠れているだけである。その間に右の欄で
 // 「捨てる前に聞く」確認が立つと、隠れた器の中で開いてボタンに届かなかった。
-// 確認が開いている間だけ右の欄を見せ、名前の入力を隠す（外さない）ことを、
+// 確認は右の欄の外で画面全体を覆って出るので、右の欄が隠れていても見えて押せる。
 // 選択解除の入口（askBeforeDeselect）から通して固定する。
 describe('SidebarContent — 名前の入力中に立った捨てる確認（B415）', () => {
-  it('確認が見えるようになり、答えれば名前の入力へ打ちかけごと戻る', async () => {
+  it('右の欄が隠れていても確認は見え、答えても名前の入力と打ちかけは両方残る', async () => {
     const user = userEvent.setup();
     const featureName = '織田領';
     const a = squareLeaf('f-a', featureName);
@@ -865,7 +866,6 @@ describe('SidebarContent — 名前の入力中に立った捨てる確認（B41
     });
     const addDraft = new AddDraftStore();
     const draftStatus = new PropertyDraftStatusStore();
-    const onDraftConfirmChange = vi.fn();
     const sidebar = buildSidebarContent<DomainRoot>({
       store,
       getRoot: () => store.getState().domain,
@@ -873,9 +873,13 @@ describe('SidebarContent — 名前の入力中に立った捨てる確認（B41
       calendar,
       addDraft,
       draftStatus,
-      onDraftConfirmChange,
     });
-    render(<Sidebar {...sidebar} />);
+    render(
+      <>
+        <Sidebar {...sidebar} />
+        <PropertyDraftConfirm draftStatus={draftStatus} />
+      </>,
+    );
     fireEvent.click(screen.getByTestId('feature-list-item-f-a'));
     const panel = screen.getByTestId('sidebar-panel-properties');
     const propertyName = within(panel).getByDisplayValue(featureName);
@@ -901,25 +905,23 @@ describe('SidebarContent — 名前の入力中に立った捨てる確認（B41
     const proceed = vi.fn(() => true);
     act(() => {
       expect(
-        draftStatus.askBeforeDeselect(a.feature.id, { proceed, onBlocked: vi.fn() }),
+        draftStatus.askBeforeDeselect(a.feature.id, { proceed }),
       ).toBe(true);
     });
-    // 確認は見える場所に開き、名前の入力は隠れるだけ。合成ルートへも伝わる。
+    // 確認は見える場所に開く。名前の入力も、隠れた右の欄も、そのまま。
     expect(screen.getByTestId('draft-discard-confirm')).toBeVisible();
-    expect(screen.getByTestId('draft-discard-keep')).toBeVisible();
-    expect(propertyName).toBeVisible();
-    expect(propertyName).toHaveValue('右の欄の打ちかけ');
-    expect(addName).not.toBeVisible();
+    expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeVisible();
+    expect(addName).toBeVisible();
     expect(addName).toHaveValue('新しい名前');
-    expect(onDraftConfirmChange).toHaveBeenCalledWith(true);
+    expect(propertyName).not.toBeVisible();
+    expect(propertyName).toHaveValue('右の欄の打ちかけ');
 
-    fireEvent.click(screen.getByTestId('draft-discard-keep'));
+    fireEvent.click(screen.getByTestId('draft-discard-confirm-cancel'));
     expect(proceed).not.toHaveBeenCalled();
     expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
     expect(addName).toBeVisible();
     expect(addName).toHaveValue('新しい名前');
     expect(propertyName).not.toBeVisible();
     expect(propertyName).toHaveValue('右の欄の打ちかけ');
-    expect(onDraftConfirmChange).toHaveBeenCalledWith(false);
   });
 });

@@ -42,7 +42,7 @@ import type { StatusMessageStore } from '../shell/status-message';
 import { DEFERRED_INTENT_CHANGED } from '../shell/strings';
 
 import { useImeComposition } from '../ime-composition';
-import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
+import { featuresAt, verticesAt } from '../live-lookup';
 import { resolveDisplayFor } from '../map/display-resolution-cache';
 import { hiddenReasonsUnderFilter } from '../map/filtered-display';
 import { isTextEntryElement } from '../shell/focus-guard';
@@ -66,6 +66,7 @@ import {
   nextUnfinishedIndex,
   stepIndex,
   unavailableMemberCount,
+  unfinishedAbsentCount,
   type Bundle,
   type BundleCurrent,
   type BundleSource,
@@ -163,6 +164,16 @@ type EyeAction =
   | { readonly kind: 'showIndividual' }
   | { readonly kind: 'showKindLabel'; readonly label: string }
   | { readonly kind: 'refuse'; readonly reason: string };
+
+/** 送りで選べる未処理が無いときの知らせ。いまの年に居ないだけの残りがあれば、そう言う（B494）。 */
+function noUnfinishedNotice(
+  bundle: Bundle,
+  done: ReadonlySet<FeatureId>,
+  available: (featureId: FeatureId) => boolean,
+): string {
+  const absent = unfinishedAbsentCount(bundle, done, available);
+  return absent === 0 ? LEDGER_STRINGS.bundleAllDone : LEDGER_STRINGS.bundleRestAbsent(absent);
+}
 
 /** 「済」の説明（何を直したか。設計書 §H.1 の第一表記をここに置く）。 */
 function doneTitleOf(change: DoneChange | null): string {
@@ -908,52 +919,20 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     selectFeatureRef.current = selectFeature;
   }, [selectFeature]);
 
-  // 確認には同じ関数を預け、行を押し直したら中身だけを差し替える。
-  const pendingRow = useRef<{ readonly proceed: () => void; readonly validate: () => boolean } | null>(null);
-  const validateRow = useCallback((): boolean => pendingRow.current?.validate() ?? false, []);
-  const resumeRow = useCallback((): void => {
-    const pending = pendingRow.current;
-    pendingRow.current = null;
-    if (pending?.validate()) pending.proceed();
-  }, []);
-  // 確認中に年・道具・記録が変わっても、答えに対し理由を伝えられるまで控えを保つ。
-  useEffect(() => () => { pendingRow.current = null; }, [store]);
-
   // 行・束の送り・束を作った直後の選択は、どれも同じ確認を通す（B385）。
   // 束だけ素通りすると、右の欄や道具の打ちかけが聞かれずに消える。
   // 確認の間は選択も束のカーソルも動かさず、答えの後にまとめて動かす。
   const selectWithGate = useCallback(
-    (
-      featureId: FeatureId,
-      proceedSelection?: () => void,
-      stillCurrent?: () => boolean,
-    ): void => {
+    (featureId: FeatureId, proceedSelection?: () => void): void => {
       const before = store.getState();
-      const onChanged = () => onRefusal?.(DEFERRED_INTENT_CHANGED);
       const proceed = proceedSelection ?? (() => selectFeatureRef.current(featureId));
-      pendingRow.current = {
-        validate: () => {
-          if (!deferredIntentStillCurrent(before, store.getState(), {
-            kind: 'edit', calendar: getCalendar(getRoot().settings.calendarId), onChanged,
-          })) return false;
-          if (featureByIdAt(getRoot(), getTime(), featureId) === undefined) {
-            onChanged();
-            return false;
-          }
-          if (stillCurrent !== undefined && !stillCurrent()) {
-            onChanged();
-            return false;
-          }
-          return true;
-        },
-        proceed,
-      };
-      if (!askBeforeRowSelect?.(featureId, resumeRow, validateRow)) {
-        pendingRow.current = null;
-        proceed();
-      }
+      const validate = (): boolean => deferredIntentStillCurrent(
+        before, store.getState(), () => onRefusal?.(DEFERRED_INTENT_CHANGED),
+        getCalendar(getRoot().settings.calendarId),
+      );
+      if (!askBeforeRowSelect?.(featureId, proceed, validate)) proceed();
     },
-    [askBeforeRowSelect, store, getRoot, getTime, resumeRow, validateRow, onRefusal],
+    [askBeforeRowSelect, store, getRoot, onRefusal],
   );
 
   const selectRow = useCallback(
@@ -977,7 +956,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           if (notice !== undefined) setNotice(notice);
           onFocusNameField?.();
         },
-        () => store.getState().ledger.bundle?.members === b.members,
       );
     },
     [store, selectWithGate, onFocusNameField],
@@ -1115,7 +1093,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     const done = doneIdsOf(built2.bundle, currentOf);
     const first = firstUnfinishedIndex(built2.bundle, done, memberAvailable);
     if (first === null) {
-      setNotice(LEDGER_STRINGS.bundleAllDone);
+      setNotice(noUnfinishedNotice(built2.bundle, done, memberAvailable));
       return;
     }
     const member = built2.bundle.members[first];
@@ -1127,7 +1105,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         selectFeatureRef.current(member.featureId);
         onFocusNameField?.();
       },
-      () => store.getState().ledger.bundle?.members === built2.bundle.members,
     );
   }, [
     presetId,
@@ -1201,7 +1178,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       let notice: string | null = null;
       if (delta > 0) {
         const unfinished = nextUnfinishedIndex(b, doneIds, b.cursor, memberAvailable);
-        if (unfinished === null) notice = LEDGER_STRINGS.bundleAllDone;
+        if (unfinished === null) notice = noUnfinishedNotice(b, doneIds, memberAvailable);
         else if (unfinished <= b.cursor) notice = LEDGER_STRINGS.bundleWrapped;
       }
       const at = stepIndex(b, doneIds, delta, memberAvailable);

@@ -16,6 +16,7 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { createSeriesResolver, type AnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
 import { existenceIntervals, type ExistenceIndex } from '../../domain/hierarchy/existence';
+import { visibleFeatureName } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { Calendar } from '../../domain/time/calendar';
@@ -144,9 +145,10 @@ export function useAnchorLane<S>(
     }
     const entries = governing.series.entries;
     // 名前は選択が変わったときに 1 回だけ引く（表示範囲の変化＝再集計の契機には乗せない）。
-    const names = entries.map(
-      (e) => e.anchor.snapshot.features.find((f) => f.id === activeFeature)?.attributes.name ?? '',
-    );
+    const names = entries.map((e) => {
+      const feature = e.anchor.snapshot.features.find((f) => f.id === activeFeature);
+      return feature === undefined ? '' : (visibleFeatureName(feature) ?? '');
+    });
     // 存在の帯は、その地物が存在する区間（地図・一覧と同じ読み取り）。歴史の錨の印は記録のまま全部出す。
     const source = laneSourceOf(
       entries.map((e) => e.start),

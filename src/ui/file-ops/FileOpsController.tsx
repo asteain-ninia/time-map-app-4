@@ -96,13 +96,14 @@ import { OverwriteConfirmDialog } from './OverwriteConfirmDialog';
 import { PreSaveConfirmDialog } from './PreSaveConfirmDialog';
 import { RepairDialog } from './RepairDialog';
 import { BackupListDialog } from './BackupListDialog';
-import { FILE_DROP_STRINGS, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
+import { CLOSE_REFUSED_STRINGS, FILE_DROP_STRINGS, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import type { RepairChoices, TriedRepair } from './repair-flow';
 import { buildRepairNamer, type RepairNamer } from './repair-names';
-import { readProjectDrawing } from '../shell/project-drawing';
+import { readPausedChange, readProjectDrawing } from '../shell/project-drawing';
 import type { AddDraftStore } from '../add/add-draft-store';
 import type { PropertyDraftStatusStore } from '../property/draft-status';
 import type { LedgerDraftStatusStore } from '../discovery/ledger-draft-status';
+import type { SettingsDraftStatusStore } from '../settings/settings-draft-status';
 import type { ReplacementPrompt, UnsavedChoice } from './unsaved-guard';
 
 /** Supply the camera clamp range to U17 (the renderer host). */
@@ -162,6 +163,8 @@ export interface FileOpsControllerProps {
   readonly ledgerDraftStatus?: Pick<
     LedgerDraftStatusStore, 'readReplacementDraft' | 'hold' | 'discardForReplacement'
   >;
+  /** 設定の画面で変えて［保存］していない値（B447）。終了の確認が数える。 */
+  readonly settingsDraftStatus?: Pick<SettingsDraftStatusStore, 'readDraft'>;
   /** The U20 command registry the ファイル menu / shortcuts dispatch through. */
   readonly registry: CommandRegistry;
   /** U15 typed IPC. Defaults to `window.timeMapApi` (the only file-I/O path). */
@@ -355,7 +358,7 @@ function sameWrittenSnapshot(a: WrittenSnapshot, b: WrittenSnapshot): boolean {
 
 export function FileOpsController(props: FileOpsControllerProps): JSX.Element | null {
   const { store, registry, calendar, supplyZoomRange, registerWindowClose, registerDropTarget,
-    addDraftStore, propertyDraftStatus, ledgerDraftStatus } = props;
+    addDraftStore, propertyDraftStatus, ledgerDraftStatus, settingsDraftStatus } = props;
   const api = useMemo(() => liveApi(props.api), [props.api]);
 
   // The file-operation SAVE CONTEXT (spec §D): one value swapped wholesale on new
@@ -1176,16 +1179,19 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         const snapshot = currentSnapshot(state, loadedAssetsRef.current);
         return {
           drawing: readProjectDrawing(store),
+          pausedChange: readPausedChange(store),
           drawingFields: addDraftStore?.readReplacementFields() ?? null,
           propertyDraft: propertyDraftStatus?.readReplacementDraft() ?? null,
           ledgerDraft: ledgerDraftStatus?.readReplacementDraft() ?? null,
+          // 選んで［保存］を待つ背景地図の画像も、設定の画面の保存していない値である。
+          settingsDraft: settingsDraftStatus?.readDraft() ?? staging.peek(),
           nonce: state.projectLoadNonce,
           matchesCurrentContents: () =>
             sameWrittenSnapshot(snapshot, currentSnapshot(store.getState(), loadedAssetsRef.current)),
         };
       },
     }),
-    [host, addDraftStore, propertyDraftStatus, ledgerDraftStatus, store],
+    [host, addDraftStore, propertyDraftStatus, ledgerDraftStatus, settingsDraftStatus, staging, store],
   );
 
   // --- 上書き保存の前に行き先を見せる（設計書 §H.6 / 実装計画 増分 1 の中身 3）------
@@ -1532,6 +1538,19 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     });
   }, [api, ports, store, autoSaveArmed, publishSaveStatus]);
 
+  // 増分 8E（G-10）: 縦横比を聞く板と差し替えの手続きをつなぐ置き場（React の外）。
+  const aspectPromptRef = useRef<BasemapAspectPromptStore | null>(null);
+  aspectPromptRef.current ??= new BasemapAspectPromptStore();
+  const aspectPrompt = aspectPromptRef.current;
+  const modalOpen =
+    pendingUnsaved !== null ||
+    pendingRepair !== null ||
+    pendingOverwrite !== null ||
+    pendingBackupList !== null ||
+    pendingPreSave !== null;
+  const modalOpenRef = useRef(modalOpen);
+  modalOpenRef.current = modalOpen;
+
   // --- window-close interception with the SAME quit guard (FR-107) ----------
   useEffect(() => {
     if (ports === null || registerWindowClose === undefined) return undefined;
@@ -1541,11 +1560,21 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     // mid-flight (a dialog is open), refuse the close (return false) rather than open a
     // SECOND 未保存警告 over the first — which would orphan the first resolver. The user
     // resolves the open dialog first, then the close request works.
-    const cleanup = registerWindowClose(
-      async () => (await runExclusive(() => quitGuard(ports))) ?? false,
-    );
+    // 断ったら理由を出す（B473）。黙ると、窓を閉じる操作が効かなかったようにしか見えない。縦横比を
+    // 聞く画面は自分の中に出し、ほかは状態行に出す。
+    const cleanup = registerWindowClose(async () => {
+      const verdict = await runExclusive(() => quitGuard(ports));
+      if (verdict !== undefined) return verdict;
+      if (aspectPrompt.refuseClose()) return false;
+      statusMessagesRef.current?.failure(
+        modalOpenRef.current
+          ? CLOSE_REFUSED_STRINGS.blockedByDialog
+          : CLOSE_REFUSED_STRINGS.blockedByFileOperation,
+      );
+      return false;
+    });
     return typeof cleanup === 'function' ? cleanup : undefined;
-  }, [ports, registerWindowClose, runExclusive]);
+  }, [ports, registerWindowClose, runExclusive, aspectPrompt]);
 
   // --- FR-04 base-map差し替え runner registration ---------------------------
   //
@@ -1566,10 +1595,6 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // save/display bytes(R) — 資産とドメインの取り違え, next save writing R into B. A replace
   // that lands while the latch is held is dropped (no-op; the button re-dispatches).
   const registerBasemapReplace = props.registerBasemapReplace;
-  // 増分 8E（G-10）: 縦横比を聞く板と差し替えの手続きをつなぐ置き場（React の外）。
-  const aspectPromptRef = useRef<BasemapAspectPromptStore | null>(null);
-  aspectPromptRef.current ??= new BasemapAspectPromptStore();
-  const aspectPrompt = aspectPromptRef.current;
   useEffect(() => {
     if (api === null || registerBasemapReplace === undefined) return undefined;
     const run = (): Promise<void> => {
@@ -1688,12 +1713,6 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // pending* state here is the single truth; we only reflect it (no duplicate flag).
   // Cleared on unmount so a torn-down controller never leaves the dispatcher suspended.
   const onModalOpenChange = props.onModalOpenChange;
-  const modalOpen =
-    pendingUnsaved !== null ||
-    pendingRepair !== null ||
-    pendingOverwrite !== null ||
-    pendingBackupList !== null ||
-    pendingPreSave !== null;
   useEffect(() => {
     if (onModalOpenChange === undefined) return undefined;
     onModalOpenChange(modalOpen);

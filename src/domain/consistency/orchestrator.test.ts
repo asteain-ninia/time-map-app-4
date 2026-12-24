@@ -15,6 +15,7 @@ import {
   type Command,
 } from '../command/index';
 import {
+  orderByPriority,
   CONFLICT_KIND,
   PROCESS_STATUS,
   REJECTION_KIND,
@@ -647,5 +648,24 @@ describe('入力不変 (教訓5.22): 確定まで・拒否時に現在状態を�
     const ports = makePorts({ calls: [] }, { checkTime: () => ({ ok: false, reason: null }) });
     startProcess(current, proposalFor(FA, 'a'), ports);
     expect(current.applied).toEqual(['existing']);
+  });
+});
+
+describe('orderByPriority: 残す側の面がまだ削られるなら、その行を先に当てる（B481）', () => {
+  const rows = (...pairs: readonly (readonly [keep: FeatureId, trim: FeatureId])[]) =>
+    pairs.map(([keep, trim], i) => resolutionFor(conflict(`c${String(i)}`, keep, trim), keep, trim));
+  const orderOf = (list: readonly Resolution[]) => {
+    const { order, cyclic } = orderByPriority(list, (r) => r);
+    return { ids: order.map((r) => String(r.conflictId)), cyclic };
+  };
+
+  it('B を残して A を削る行は、C を残して B を削る行の後へ回る。関わりの無い行の順は変えない', () => {
+    expect(orderOf(rows([FB, FA], [FC, FB]))).toEqual({ ids: ['c1', 'c0'], cyclic: false });
+    expect(orderOf(rows([FC, FB], [FB, FA]))).toEqual({ ids: ['c0', 'c1'], cyclic: false });
+    expect(orderOf(rows([FC, FA], [FC, FB]))).toEqual({ ids: ['c0', 'c1'], cyclic: false });
+  });
+
+  it('優先が輪になるときは残りの先頭から当て、輪だと知らせる。行は落とさない', () => {
+    expect(orderOf(rows([FA, FB], [FB, FC], [FC, FA]))).toEqual({ ids: ['c0', 'c1', 'c2'], cyclic: true });
   });
 });

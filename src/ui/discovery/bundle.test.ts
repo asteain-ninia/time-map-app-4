@@ -25,6 +25,7 @@ import {
   fromSavedBundle,
   toSavedBundle,
   unavailableMemberCount,
+  unfinishedAbsentCount,
   withCursor,
   type BundleSource,
 } from './bundle';
@@ -314,5 +315,12 @@ describe('束 — 送り', () => {
     expect(stepIndex(withCursor(bundle, 2), new Set(), -1, available)).toBe(0);
     // 先頭の未処理も居るものから選ぶ
     expect(firstUnfinishedIndex(bundle, new Set([id('a')]), available)).toBe(2);
+  });
+
+  it('居ないメンバーのうち、済んでいないものだけを数える（B494）', () => {
+    const available = (featureId: FeatureId): boolean => featureId === id('a');
+    expect(unfinishedAbsentCount(bundle, new Set([id('a')]), available)).toBe(2);
+    expect(unfinishedAbsentCount(bundle, new Set([id('a'), id('b')]), available)).toBe(1);
+    expect(unfinishedAbsentCount(bundle, new Set([id('b'), id('c')]), available)).toBe(0);
   });
 });
