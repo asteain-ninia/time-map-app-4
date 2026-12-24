@@ -112,9 +112,6 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
   const busy = props.busy === true || busyLabel !== null;
   const [name, setName] = useState(props.initialName ?? '');
   const [kindLabel, setKindLabel] = useState(props.initialKindLabel ?? '');
-  // 空に戻した欄の文字履歴も残る。他の欄の入力も地物の取り消しから守る（B393）。
-  const [nameEdited, setNameEdited] = useState(false);
-  const [kindEdited, setKindEdited] = useState(false);
   // 打ちかけ（名前か種別に何か打たれている）の有無を、変わったときだけ押し込む側へ知らせる
   // （増分 8B の手直し / 反証 2-2）。1 文字ごとには知らせない。
   const dirty = name.length > 0 || kindLabel.length > 0;
@@ -161,6 +158,8 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     <form
       className="add-property-form"
       data-testid="add-property-form"
+      // どちらかの欄に打った文字が残っている間は、もう片方の空の欄の Ctrl+Z も地図の取り消しへ通さない（B393）。
+      data-text-history-group=""
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -191,12 +190,8 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
             data-testid="add-name"
             readOnly={busy}
             value={name}
-            data-pristine={name.length === 0 ? 'true' : 'false'}
-            data-text-history={nameEdited ? 'native' : dirty || kindEdited ? 'blocked' : undefined}
-            onChange={(e) => {
-              setNameEdited(true);
-              setName(e.target.value);
-            }}
+            data-pristine={dirty ? 'false' : 'true'}
+            onChange={(e) => setName(e.target.value)}
             autoFocus
           />
         </label>
@@ -209,12 +204,8 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
             data-testid="add-kind-label"
             readOnly={busy}
             value={kindLabel}
-            data-pristine={kindLabel.length === 0 ? 'true' : 'false'}
-            data-text-history={kindEdited ? 'native' : dirty || nameEdited ? 'blocked' : undefined}
-            onChange={(e) => {
-              setKindEdited(true);
-              setKindLabel(e.target.value);
-            }}
+            data-pristine={dirty ? 'false' : 'true'}
+            onChange={(e) => setKindLabel(e.target.value)}
             placeholder={ADD_STRINGS.fieldKindLabelHint}
           />
         </label>

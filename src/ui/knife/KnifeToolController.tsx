@@ -91,6 +91,7 @@ import type { DraftLostHandler } from '../shell/useDraftTimeGate';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
 
 import { initialFieldsOf, type AddDraftPrompt, type AddDraftStore } from '../add/add-draft-store';
+import { ADD_STRINGS } from '../add/strings';
 import { ADD_TOOL_KIND, type ParentCandidate } from '../../domain/add/index';
 
 import { InheritorModal } from './InheritorModal';
@@ -945,8 +946,19 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
           // 取りやめる手が Escape だけになる ―― その Escape も右パネルの名前欄に焦点が
           // あるあいだは焦点の守り（`isEditableTarget`）に阻まれて道具へ届かない。
           // **保存は右パネルの［保存］が持つ**ので、帯には［やめる］だけを出す。
+          // 断られた局面では、その左に［戻って直す］を出す。押すと Esc と同じく、点と名前を残して引き直しへ戻る。
           rejected || enteringProperties
           ? [
+              ...(rejected
+                ? [
+                    {
+                      id: 'back',
+                      testId: 'knife-rejected-back',
+                      label: ADD_STRINGS.backToDrawing,
+                      onClick: () => knife.resumeFromRejected(),
+                    },
+                  ]
+                : []),
               {
                 id: 'cancel',
                 testId: 'knife-cancel',
@@ -970,6 +982,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       cutTooShort,
       saveBusy,
       knife.cancel,
+      knife.resumeFromRejected,
     ],
   );
   const knifeExtras = useMemo(
@@ -1262,7 +1275,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
       {/* **断りの板は地図から消した**（増分 5 の手直し B3 / GPT #11 / バグ狩り #4）。
           旧版はここに `pointer-events: auto` の板を出しており、**断りが出ているあいだ
           地図のクリックが奪われて**いた（設計書 §B.5 の K-2 と正面から衝突する）。
-          断り文は帯の「次の一手」が、［やめる］は帯の確定欄が出す。ここに残るのは
+          断り文は帯の「次の一手」が、［戻って直す］［やめる］は帯の確定欄が出す。ここに残るのは
           観測のミラーだけである（testid は役割のまま＝T-1）。 */}
       {knife.flow === KNIFE_FLOW.Rejected && knife.message !== null && (
         <span data-testid="knife-rejected" hidden>

@@ -29,7 +29,6 @@
 
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
-import { useBoardTextHistory } from './board-text-history';
 import { useDismissable } from './use-dismissable';
 
 /** 画面の端からの余白（増分 3 の `SnapOptions` と同じ値）。 */
@@ -89,6 +88,8 @@ export function OptionPopover(props: OptionPopoverProps): JSX.Element {
   } = props;
 
   const [open, setOpen] = useState(false);
+  /** 開け閉めの回数。開き直した板の欄で、前に開いたときに打った文字を戻さないための印にする。 */
+  const [toggles, setToggles] = useState(0);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -107,9 +108,6 @@ export function OptionPopover(props: OptionPopoverProps): JSX.Element {
     onOpenChange,
     onEscape: () => anchorRef.current?.focus(),
   });
-
-  // 板の中の欄の Ctrl+Z・Ctrl+Y が、板の外の欄の文字を戻さないようにする（B499）。
-  useBoardTextHistory(panelRef, open);
 
   // 開いた直後に、アンカーの矩形と実寸から置き場所を決める（作法 1）。
   useLayoutEffect(() => {
@@ -141,7 +139,10 @@ export function OptionPopover(props: OptionPopoverProps): JSX.Element {
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={panelId}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          setOpen((v) => !v);
+          setToggles((n) => n + 1);
+        }}
       >
         {label} ▾
       </button>
@@ -153,6 +154,7 @@ export function OptionPopover(props: OptionPopoverProps): JSX.Element {
         role="dialog"
         aria-label={ariaLabel}
         hidden={!open}
+        data-text-history-key={toggles}
         style={position === null ? undefined : { left: position.left, top: position.top }}
       >
         {children({ open, close })}
