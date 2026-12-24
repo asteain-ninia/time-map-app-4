@@ -243,6 +243,22 @@ export interface UseAddToolState {
   readonly canComplete: boolean;
   readonly saving: boolean;
   readonly progress: ProcessProgress | null;
+  /**
+   * 点を打つ局面へ戻ったときに持ち越している、前に打った名前・種別・上位領域（B491）。もう一度確定して
+   * 名前の欄が開いたら入れ直す。持ち越していなければ null。
+   */
+  readonly carriedFields: AddCarriedFields | null;
+}
+
+/**
+ * 保存が重なりで止まった・断られた後に、点を打つ局面へ戻るとき持ち越す入力（B491）。名前の欄は
+ * 局面が変わると外れるので、保存に渡された値をここで覚える。描きかけを捨てたら一緒に捨てる。
+ */
+export interface AddCarriedFields {
+  readonly name: string;
+  readonly kindLabel: string;
+  /** 保存のときに選ばれていた上位領域（選んでいなければ未選択のまま）。 */
+  readonly parent: ParentSelection;
 }
 
 export interface UseAddToolActions {
@@ -275,8 +291,11 @@ export interface UseAddToolActions {
   cancel(): void;
   /** Toggle grid snap on/off (FR-78). */
   toggleGridSnap(on: boolean): void;
-  /** Set the face parent selection (FR-77). */
-  chooseParent(parent: ParentSelection): void;
+  /**
+   * Set the face parent selection (FR-77). `byUser` は、利用者が名前の欄で選んだか（既定を入れただけなら偽）。
+   * 点を打つ局面へ戻るときに持ち越すのは、利用者が選んだ分だけ（B491。形を直すと既定は変わりうる）。
+   */
+  chooseParent(parent: ParentSelection, byUser?: boolean): void;
   /**
    * Re-validate the chosen parent against a fresh candidate set after a time
    * change (教訓 5.5); clears an ineligible parent back to unset.
@@ -288,6 +307,12 @@ export interface UseAddToolActions {
   save(properties: NewFeatureProperties): void;
   /** Run the reset契約 on an external tool/mode switch (教訓 5.2 (d)/(e)). */
   resetForSwitch(): void;
+  /**
+   * **保存が重なりで止まった・断られた局面から、点を打つ局面へ戻る**（B491。所有者の裁定 2026-12-23）。
+   * 置いた頂点はそのまま残り、点を足す・最後の点を戻す・確定し直すができる。保存に渡した名前・種別・
+   * 上位領域は {@link UseAddToolState.carriedFields} へ持ち越す。ほかの局面では何もしない。
+   */
+  resumeDrawing(): void;
 }
 
 export type UseAddTool = UseAddToolState & UseAddToolActions;
@@ -316,6 +341,11 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState<ProcessProgress | null>(null);
+  const [carriedFields, setCarriedFields] = useState<AddCarriedFields | null>(null);
+  // 止まった・断られた保存に渡されていた入力（{@link resumeDrawing} が持ち越す元）。
+  const pausedFieldsRef = useRef<AddCarriedFields | null>(null);
+  // いまの上位領域の選択は、利用者が名前の欄で選んだものか（{@link chooseParent}）。
+  const parentChosenByUserRef = useRef(false);
   // Each save owns one token, including when the component is reset or unmounted.
   const saveToken = useRef<object | null>(null);
   const draftRef = useRef(draft);
@@ -358,6 +388,9 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     sessionRef.current = null;
     draftRef.current = null;
     phaseRef.current = ADD_PHASE.Idle;
+    pausedFieldsRef.current = null;
+    parentChosenByUserRef.current = false;
+    setCarriedFields(null);
     setSession(resetSession()); // null
     setDraft(null);
     setMessage(null);
@@ -379,6 +412,10 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       sessionRef.current = fresh;
       draftRef.current = null;
       phaseRef.current = ADD_PHASE.Drawing;
+      // 別の図形を描き始めたら、前の図形の入力は持ち越さない（B491）。
+      pausedFieldsRef.current = null;
+      parentChosenByUserRef.current = false;
+      setCarriedFields(null);
       setDraft(null);
       setMessage(null);
       setMessageSticky(false);
@@ -546,6 +583,12 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       discard();
       return;
     }
+    // 点を全部戻したら、その図形はもう無い。次に描くのは別の図形なので、前の入力は持ち越さない（B491）。
+    if (result.session.vertices.length === 0) {
+      pausedFieldsRef.current = null;
+      parentChosenByUserRef.current = false;
+      setCarriedFields(null);
+    }
     setSession(result.session);
     setMessage(null);
     setMessageSticky(false);
@@ -559,7 +602,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     setSession((current) => (current === null ? current : setGridSnap(current, on)));
   }, []);
 
-  const chooseParent = useCallback((parent: ParentSelection) => {
+  const chooseParent = useCallback((parent: ParentSelection, byUser = false) => {
+    parentChosenByUserRef.current = byUser;
     setSession((current) => (current === null ? current : setParentSelection(current, parent)));
   }, []);
 
@@ -613,6 +657,12 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         ids,
         nextRingId,
       });
+      // 止まった・断られたときに点を打つ局面へ戻れるよう、渡された入力を覚える（B491）。
+      const typed: AddCarriedFields = {
+        name: properties.attributes.name,
+        kindLabel: properties.kindLabel ?? '',
+        parent: parentChosenByUserRef.current ? current.parent : PARENT_UNSET,
+      };
       const accept = (result: ProcessResult<S>): void => {
         switch (result.status) {
           case PROCESS_STATUS.Committed:
@@ -626,8 +676,10 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
           case PROCESS_STATUS.ConflictsPending:
             // FR-62: pause confirmation; the host opens the conflict flow. The
             // session/draft are kept (the edit is paused, not abandoned) until the
-            // conflict flow commits or cancels (which calls back into cancel()).
+            // conflict flow commits (the host re-arms the tool) or cancels (the host
+            // calls {@link resumeDrawing}).
             setMessage(null);
+            pausedFieldsRef.current = typed;
             phaseRef.current = ADD_PHASE.ConflictPaused;
             setPhase(ADD_PHASE.ConflictPaused);
             onConflicts?.(result, proposal);
@@ -638,6 +690,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
               result.kind === 'internal-error' ? withReportHint(result.message) : result.message,
             );
             setMessageSticky(true);
+            pausedFieldsRef.current = typed;
             phaseRef.current = ADD_PHASE.Rejected;
             setPhase(ADD_PHASE.Rejected);
             break;
@@ -698,6 +751,27 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     discard();
   }, [discard]);
 
+  const resumeDrawing = useCallback(() => {
+    const from = phaseRef.current;
+    if (from !== ADD_PHASE.ConflictPaused && from !== ADD_PHASE.Rejected) return;
+    // 確定した形（`draft`）は捨て、置いた頂点（`session`）で作図へ戻る。もう一度確定すれば形は作り直す。
+    draftRef.current = null;
+    phaseRef.current = ADD_PHASE.Drawing;
+    setDraft(null);
+    setCarriedFields(pausedFieldsRef.current);
+    // 上位領域の選択は持ち越しの側だけに残し、描きかけからは外す。形を直すと既定の上位領域は変わりうる。
+    // 残したままだと、次に開いた欄が「最上位」を見せているのに、前の既定の面を上位領域にして保存する。
+    parentChosenByUserRef.current = false;
+    setSession((current) => (current === null ? current : setParentSelection(current, PARENT_UNSET)));
+    // 断られた理由は、直す手がかりなので次の操作まで残す（確定を断った理由と同じ扱い。K-7）。
+    // 重なりで止まった側は文を持っていない。
+    if (from === ADD_PHASE.ConflictPaused) {
+      setMessage(null);
+      setMessageSticky(false);
+    }
+    setPhase(ADD_PHASE.Drawing);
+  }, []);
+
   const canComplete = useMemo(
     () => (session === null ? false : canConfirm(session)),
     [session],
@@ -711,6 +785,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     canComplete,
     saving,
     progress,
+    carriedFields,
     start,
     placeAt,
     preview,
@@ -724,6 +799,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     completeShape,
     save,
     resetForSwitch,
+    resumeDrawing,
   };
 }
 

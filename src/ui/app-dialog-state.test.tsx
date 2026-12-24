@@ -4371,6 +4371,8 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     await app.tap('reparent-input-layer', 64, 4);
     await app.click('reparent-confirm');
     expect(app.has('reparent-options-dialog')).toBe(true);
+    // B466: 試しの計算が終わったボタンを人が押す。計算中の押下は確定しない。
+    await waitFor(() => expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
     await app.click('reparent-options-confirm');
     await waitFor(() => expect(app.has('reparent-options-dialog')).toBe(false));
     const changed = app.store.getState().domain;

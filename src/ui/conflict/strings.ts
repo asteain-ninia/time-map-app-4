@@ -65,6 +65,18 @@ export const RESOLVED_STRINGS = {
    * （何が起きたか → どうなったか）。成功でも失敗でもないので中立の色で出す。
    */
   cancelled: '重なりの解決をやめました。止まっていた編集は記録していません。',
+  /**
+   * 追加の道具（面・線・点）の保存が止まっていたとき（B491）。点を打っている途中へ戻るので、
+   * 何が残っていて次に何ができるかまで言う。
+   */
+  /**
+   * 輪郭の道具の確定が止まっていたとき（B491）。穴・飛び地の点を打っている途中か、消す相手を選んだ所へ
+   * 戻る。道具によって残るものが違うので、点とは言わない。
+   */
+  cancelledBackToTool:
+    '重なりの解決をやめました。記録はしていません。道具は確定を押す前の状態に戻っています。',
+  cancelledBackToDrawing:
+    '重なりの解決をやめました。記録はしていません。描いた点は残っています。点を足すか、最後の点を戻して形を直せます。',
 } as const;
 
 /** Resolution-policy control labels (FR-63: choose the priority feature). */
@@ -102,7 +114,10 @@ export const PREVIEW_STRINGS = {
 export const ACTION_STRINGS = {
   /** Apply (confirm) button. Disabled until every conflict has a policy. */
   apply: '適用',
-  /** Cancel button: abandons the paused edit, discards all draft state. */
+  /**
+   * Cancel button: abandons the paused confirmation (nothing is recorded). 追加の道具は点を打つ局面へ
+   * 戻り、描いた点は残る（B491）。ほかの道具は構え直され、描きかけは残らない。
+   */
   cancel: 'キャンセル',
   /** Title shown on the disabled apply button explaining why. */
   applyDisabledHint: 'すべての重なりに方針を指定すると適用できます。',
