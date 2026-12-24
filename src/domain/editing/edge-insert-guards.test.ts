@@ -207,3 +207,39 @@ describe('過去に動かした頂点（B357 の前者）: 動いた後の年の
     expect(divergencesOf(inserted)).toEqual([]);
   });
 });
+
+describe('applyEdgeInsertToHistories: 分割の後に、元の地物の側だけが元の番号へ戻って動いた切り口', () => {
+  // 1500 年の分割が a・b を n・m に替え、3000 年に元の地物 O の側だけが a・b へ戻って d・e へ動く。片 F は n・m のまま。
+  const mark = (year: number, from: string, to: string, before: number | null) => ({
+    at: timePointYear(year), from: vid(from), to: vid(to), trackedBefore: before === null ? null : timePointYear(before),
+  });
+  const marks = [
+    mark(1500, 'a', 'n', null), mark(1500, 'b', 'm', null),
+    mark(3000, 'n', 'a', 1500), mark(3000, 'm', 'b', 1500),
+    mark(3000, 'a', 'd', null), mark(3000, 'b', 'e', null),
+  ];
+  const run = (d: Vertex, e: Vertex): readonly FeatureHistory[] => {
+    const right = [v('o1', 10, 10), v('o0', 10, 0)];
+    const before = history('O', [{ year: 1500, vertices: [v('n', 0, 0), v('m', 0, 10), ...right] }], leaf('O', ['n', 'm', 'o1', 'o0']));
+    const after = history('O', [{ year: 3000, vertices: [d, e, ...right] }], leaf('O', ['d', 'e', 'o1', 'o0']));
+    const histories = [
+      history('F', [{ year: 1500, vertices: [v('n', 0, 0), v('m', 0, 10), v('f1', -10, 10), v('f0', -10, 0)] }], leaf('F', ['n', 'm', 'f1', 'f0'])),
+      { ...before, series: normalizeSeries([...before.series.entries, ...after.series.entries], CAL) },
+    ];
+    return applyEdgeInsertToHistories(
+      histories, { startVertexId: vid('n'), endVertexId: vid('m'), vertexId: vid('p') }, undefined,
+      [v('p', 0, 5)], timePointYear(2000), CAL, { extendAlongMovedEdges: true, marks },
+    );
+  };
+
+  it('2000年に切り口へ足した頂点は、3000年の動いた辺の途中に乗るなら、元の地物のその錨にも入る', () => {
+    const inserted = run(v('d', 0, -2), v('e', 0, 12));
+    expect(idsAt(inserted, 'F', 3000)).toEqual(['n', 'p', 'm', 'f1', 'f0']);
+    expect(idsAt(inserted, 'O', 2000)).toEqual(['n', 'p', 'm', 'o1', 'o0']);
+    expect(idsAt(inserted, 'O', 3000)).toEqual(['d', 'p', 'e', 'o1', 'o0']);
+  });
+
+  it('3000年の辺が離れていれば、元の地物のその錨は変わらない', () => {
+    expect(idsAt(run(v('d', 2, 0), v('e', 2, 10)), 'O', 3000)).toEqual(['d', 'e', 'o1', 'o0']);
+  });
+});
