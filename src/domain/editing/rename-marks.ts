@@ -93,16 +93,16 @@ export function withVertexRenameMarks(
       const rename = renameByOldId.get(id);
       return rename === undefined || inRevertedSpan(rename, at) ? id : rename.to;
     };
-    // 結合で 2 つの番号が 1 つに畳まれると、揃えた書き置きが同じになることがある。1 つだけ残す。
-    const alignedByFrom = new Map<VertexId, SnapMark[]>();
+    // 結合が 2 つの番号を 1 つにすると、揃えた書き置きが、ほかの揃えた書き置きや、揃える前から同じ番号を指していた
+    // 書き置き（結合が片方の番号を使い回したとき）と同じになることがある。1 つだけ残す。
+    const laterByFrom = new Map<VertexId, SnapMark[]>();
     existing = existing.flatMap((mark) => {
       if (compareTime(mark.at, anchorTime, calendar) <= 0) return [mark];
       const from = alignedId(mark.from, mark.at);
       const to = alignedId(mark.to, mark.at);
-      if (from === mark.from && to === mark.to) return [mark];
-      const next: SnapMark = { ...mark, from, to };
-      const known = alignedByFrom.get(from);
-      if (known === undefined) alignedByFrom.set(from, [next]);
+      const next: SnapMark = from === mark.from && to === mark.to ? mark : { ...mark, from, to };
+      const known = laterByFrom.get(from);
+      if (known === undefined) laterByFrom.set(from, [next]);
       else if (known.some((m) => sameSnapMark(m, next, calendar))) return [];
       else known.push(next);
       return [next];
