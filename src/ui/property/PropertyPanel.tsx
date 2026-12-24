@@ -110,7 +110,7 @@ import type {
   PropertyEditValues,
 } from './contracts';
 import { DETAIL_DOCUMENT_PLAN, planDetailDocumentEdit } from './detail-document';
-import { buildEditIntent, isNoOpEdit, valuesFromFeature } from './edit-intent';
+import { buildEditIntent, isNoOpEdit, propertyValuesEqual, valuesFromFeature } from './edit-intent';
 import {
   intervalDraftOf,
   intervalDraftsEqual,
@@ -712,11 +712,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     setAutoColorWentManual(false); // 増分 8E の再手直し: 覚えも下書きと一緒に作り直す
   };
   /** 入力した項目だけを残して、下書きをいまの編集対象の確定済みの姿の上へ移す。 */
-  const carryDraftOver = (): void => {
+  const carryDraftOver = (keepsTextHistory: boolean): void => {
     const next: DraftSeed = { key: editTargetKey, baseline, origin };
     setSeed(next);
     setDraft(rebasePropertyDraft(draft, seed.baseline, baseline, calendar));
-    setTextHistory((previous) => (previous.seed === seed ? { ...previous, seed: next } : previous));
+    if (keepsTextHistory) {
+      setTextHistory((previous) => (previous.seed === seed ? { ...previous, seed: next } : previous));
+    }
   };
 
   // **打ちかけの相手を外へ知らせる**（増分 4 の手直し B11）。一覧のその場編集は
@@ -805,7 +807,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     if (!discardedForLock && (feature !== null || resuming.absent) && resuming.featureId === targetFeatureId &&
         compareNormalizedTime(resuming.time, currentTime, calendar) === 0 &&
         (seed.key !== editTargetKey || !propertyDraftsEqual(seed.baseline, baseline, calendar))) {
-      carryDraftOver();
+      carryDraftOver(true);
     }
   } else if (!discardedForLock && pendingDiscard === null && seed.key !== editTargetKey) {
     // 編集対象そのものが変わった（別の地物・別の錨・別の年・地物が解決できなくなった）。
@@ -826,7 +828,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     // 同じ編集対象のまま、確定済みの姿だけが変わった（取り消し・やり直し・ほかの歴史の錨の削除など）。入力した
     // 項目だけを残し、触っていない項目は今の確定値に合わせる。合わせないと、取り消したはずの名前が保存で復活する。
     // 残した入力が新しい記録と合わなければ、欄の下の断りと保存の断りがそのまま言う。
-    if (dirty) carryDraftOver();
+    // 名前などの確定値が変わったら、欄の文字の履歴は前の確定値のものなので捨てる。
+    if (dirty) carryDraftOver(propertyValuesEqual(seed.baseline.values, baseline.values));
     else startOver();
   }
 

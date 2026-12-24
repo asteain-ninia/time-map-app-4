@@ -9,6 +9,7 @@ import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
 import { timePointYear } from '../domain/time/time-point';
 import type { LoadResponse } from '../shell/ipc/contract';
+import { pressHistoryKey, typeInto } from '../test-support/text-typing';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt } from './live-lookup';
@@ -164,6 +165,24 @@ describe('編集対象は同じまま確定値だけが変わったら、入力�
     expect([nameValue(), kind().value]).toEqual(['A', '国']);
     await app.click('save-button');
     expect(nameAt(app, 100)).toBe('A');
+  });
+
+  it('種別の保存を元に戻したら、名前の欄の文字の履歴は捨てる', async () => {
+    const app = await editing(A_AND_B, 100);
+    act(() => {
+      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.kindLabelLabel), { target: { value: '国' } });
+    });
+    await app.click('save-button');
+    const name = screen.getByLabelText<HTMLInputElement>(PROPERTY_STRINGS.nameLabel);
+    act(() => name.focus());
+    typeInto(name, 'Ax');
+    typeInto(name, 'A', 'deleteContentBackward');
+    type(`${start(0)}-year`, '50');
+    await press(app, 'z');
+    expect(valueOf(`${start(0)}-year`)).toBe('50');
+    act(() => name.focus());
+    pressHistoryKey('z', name);
+    expect(nameValue()).toBe('A');
   });
 });
 
