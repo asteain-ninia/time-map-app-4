@@ -207,7 +207,7 @@ export interface ReparentToolControllerProps<S> {
    * 確定と同じなので、ホストが根から作って渡す（板は根を持たない）。
    */
   readonly parentAbsenceNotice?:
-    | ((parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null)
+    | ((parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => string | null)
     | undefined;
   /**
    * 移す地物の後の記録への引き継ぎの予告の文（B160）。年の計算は確定と同じなので、ホストが根から

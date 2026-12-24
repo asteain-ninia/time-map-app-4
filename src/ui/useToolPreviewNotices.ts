@@ -30,7 +30,7 @@ import { featureDisplayNameIn, latestRecordedNames } from '../domain/editing/con
 import { idToString } from '../domain/ids';
 
 export interface ToolPreviewNotices {
-  readonly parentAbsenceNoticeOf: (parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null;
+  readonly parentAbsenceNoticeOf: (parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => string | null;
   readonly mergeParentAbsenceNoticeOf: (parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null;
   readonly mergeDirectDomainPreviewOf: (
     targetIds: readonly FeatureId[],
@@ -102,7 +102,7 @@ export function useToolPreviewNotices(
    * （`parentAbsenceNotice`）、結ぶの板は、結果地物が居る区間（`mergeParentAbsenceNotice`）で数える。
    */
   const absenceNoticeWith = useCallback(
-    (notice: typeof parentAbsenceNotice, parentId: FeatureId, targetIds: readonly FeatureId[]): string | null => {
+    (notice: typeof parentAbsenceNotice, parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence): string | null => {
       const s = store.getState();
       const name = absenceParentName(
         s.domain.histories,
@@ -119,13 +119,14 @@ export function useToolPreviewNotices(
         targetIds,
         calendar,
         liveExistenceIndex(s.domain, calendar),
+        ...(carryAcrossAbsence === undefined ? [] : [carryAcrossAbsence] as const),
       );
     },
     [store, calendar, latestOf],
   );
   const parentAbsenceNoticeOf = useCallback(
-    (parentId: FeatureId, targetIds: readonly FeatureId[]): string | null =>
-      absenceNoticeWith(parentAbsenceNotice, parentId, targetIds),
+    (parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence): string | null =>
+      absenceNoticeWith(parentAbsenceNotice, parentId, targetIds, carryAcrossAbsence),
     [absenceNoticeWith],
   );
   const mergeParentAbsenceNoticeOf = useCallback(
