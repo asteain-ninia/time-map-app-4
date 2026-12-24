@@ -295,6 +295,31 @@ describe('表示 ▾ — 深さの強調（G-6 / R8）', () => {
     expect(store.getState().filter.emphasizedDepth).toBe(2);
   });
 
+  it('深さの欄を空にしても 0 へ落とさず、打ち直せる', () => {
+    const store = setup();
+    open();
+    fireEvent.click(screen.getByTestId('display-filter-emphasize-depth-toggle'));
+    fireEvent.change(screen.getByTestId('display-filter-emphasize-depth'), {
+      target: { value: '3' },
+    });
+    expect(store.getState().filter.emphasizedDepth).toBe(3);
+    const input = screen.getByTestId('display-filter-emphasize-depth');
+    fireEvent.change(input, { target: { value: '' } });
+    expect(store.getState().filter.emphasizedDepth).toBe(3);
+    expect(input).toHaveValue(null);
+    fireEvent.change(input, { target: { value: '12' } });
+    expect(store.getState().filter.emphasizedDepth).toBe(12);
+    // 階層深度で隠す側も同じ作法。
+    fireEvent.click(screen.getByTestId('display-filter-depth-toggle'));
+    fireEvent.change(screen.getByTestId('display-filter-depth'), { target: { value: '4' } });
+    const depthInput = screen.getByTestId('display-filter-depth');
+    fireEvent.change(depthInput, { target: { value: '' } });
+    expect(store.getState().filter.depthThreshold).toBe(4);
+    expect(depthInput).toHaveValue(null);
+    fireEvent.blur(depthInput);
+    expect(depthInput).toHaveValue(4);
+  });
+
   it('切ると解除される（null へ戻る）', () => {
     const store = setup();
     open();

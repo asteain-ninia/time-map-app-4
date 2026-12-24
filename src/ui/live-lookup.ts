@@ -29,6 +29,7 @@ import {
   recordedSliceAt,
   sliceVertexStore,
   type ExistenceIndex,
+  type Slice,
 } from '../domain/hierarchy/existence';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { alignMultiPolygon, LONGITUDE_PERIOD } from '../domain/geo/seam';
@@ -382,7 +383,12 @@ function leavesNear(
  * existence-port calls into one build; never stale). The result is READ-ONLY.
  */
 export function featuresAt(root: DomainProject, time: TimePoint): readonly Feature[] {
-  return sliceMemo.lookup(root, time).features;
+  return sliceAt(root, time).features;
+}
+
+/** その年に存在する地物の断面（{@link featuresAt} と {@link verticesAt} の元）。同じ覚えに乗る。 */
+export function sliceAt(root: DomainProject, time: TimePoint): Slice {
+  return sliceMemo.lookup(root, time);
 }
 
 /**

@@ -1317,7 +1317,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                   onConfirm={onDeleteFeature}
                   refuseOpen={() => store.getState().refuseEditDuringLoad()}
                   editable={editable && pendingDiscard === null}
-                  featureName={feature.attributes.name}
+                  featureName={shownName(feature)}
                   {...(props.resolveDeleteImpact === undefined
                     ? {}
                     : { resolveImpact: () => resolveDeleteImpactRef(feature.id) })}

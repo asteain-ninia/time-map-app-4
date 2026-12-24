@@ -218,6 +218,15 @@ describe('対象の名前を引く', () => {
     expect(soleTouchedFeatureName(new Set([A]), root, root, Y0)).toBeNull();
   });
 
+  it('空白・見えない文字・内部 id だけの名前は言わない。前後の空白は落として言う', () => {
+    for (const name of ['   ', '\u200b\ufeff', 'a']) {
+      const root = project(['a', name]);
+      expect(soleTouchedFeatureName(new Set([A]), root, root, Y0)).toBeNull();
+    }
+    const padded = project(['a', '  南ケナ州  ']);
+    expect(soleTouchedFeatureName(new Set([A]), padded, padded, Y0)).toBe('南ケナ州');
+  });
+
   it('触ったものが無ければ言わない', () => {
     const root = project(['a', '南ケナ州']);
     expect(soleTouchedFeatureName(new Set(), root, root, Y0)).toBeNull();
