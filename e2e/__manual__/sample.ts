@@ -12,7 +12,7 @@
 //     比べる。
 //   - 書き出し: `publish: (files) => publishSampleFiles(files, id)` で、通った回だけ、その回の始まりの
 //     ファイルを `manual/out/<id>.gimoza` に、保存した後のファイルを `manual/out/<id>-after.gimoza` に写す
-//     （サイトの見本のページの「前後のファイル」がここから取る）。
+//     （サイトの見本のページの「操作前後のファイル」がここから取る）。
 //   - 上位領域は `effectiveParentId` で読む（終わった上位領域を記録の所属が指したまま残ることがある。B191）。
 
 import { execFileSync } from 'node:child_process';

@@ -89,8 +89,8 @@ export const FONT_SWITCH = `      <div class="font-switch switch-buttons" role="
       </div>`;
 
 function stampText(stamp: BuildStamp): string {
-  const dirty = stamp.dirty ? '（コミットしていない変更を含む）' : '';
-  return `録画と組み立ての版: <code>${escapeHtml(stamp.commit)}</code>${dirty}\u3000組み立てた日: ${escapeHtml(stamp.builtAt)}`;
+  const dirty = stamp.dirty ? '（未コミットの変更を含む）' : '';
+  return `録画と作成の版: <code>${escapeHtml(stamp.commit)}</code>${dirty}\u3000作成日: ${escapeHtml(stamp.builtAt)}`;
 }
 
 export function renderLayout(input: LayoutInput): string {
