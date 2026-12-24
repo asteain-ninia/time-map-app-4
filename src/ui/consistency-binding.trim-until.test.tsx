@@ -15,6 +15,8 @@ import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import {
   PROCESS_STATUS,
   createEditProposal,
+  CONFLICT_KIND,
+  conflictIdFor,
   type Conflict,
   type EditProposal,
   type ProcessResult,
@@ -41,6 +43,7 @@ import { createVertex, createVertexStore, getVertex, type Vertex } from '../doma
 import { createLiveAddBinding, createLiveShapeEditBinding } from './consistency-binding';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
+import { applyResolutionAt } from './consistency-resolution';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from './property/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
@@ -58,7 +61,7 @@ const box = (west: number, east: number, south = 0, north = 10): readonly Corner
 ];
 const bodies = (p: string, corners: readonly Corner[]): readonly Vertex[] =>
   corners.map(([lon, lat], i) => createVertex(asVertexId(`${p}${String(i)}`), { lon, lat }));
-const leaf = (id: string, parent?: string): LeafFeature =>
+const leaf = (id: string, parent?: string, corner = id.toLowerCase()): LeafFeature =>
   createLeafFeature(
     asFeatureId(id),
     createBasicAttributes(`${id}の名`, 0, 9999),
@@ -66,12 +69,14 @@ const leaf = (id: string, parent?: string): LeafFeature =>
     createShape([
       createTerritoryRing(
         asRingId(`r-${id}`),
-        [0, 1, 2, 3].map((i) => asVertexId(`${id.toLowerCase()}${String(i)}`)),
+        [0, 1, 2, 3].map((i) => asVertexId(`${corner}${String(i)}`)),
       ),
     ]),
     parent === undefined ? {} : { parentId: asFeatureId(parent) },
   );
 interface EntrySpec {
+  /** 角の名前の頭。省けば地物の名前（どの年も同じ角）。 */
+  readonly corner?: string;
   readonly year: number;
   readonly end?: number;
   /** 経度の幅 [西, 東]（緯度は 0〜10）。 */
@@ -85,8 +90,8 @@ const history = (owner: string, entries: readonly EntrySpec[]): FeatureHistory =
     entries: entries.map((e) =>
       createAnchorEntry(
         createAnchor(asAnchorId(`a-${owner}-${String(e.year)}`), {
-          features: [leaf(owner)] as readonly Feature[],
-          vertices: createVertexStore(bodies(owner.toLowerCase(), box(e.lon[0], e.lon[1], e.lat?.[0], e.lat?.[1]))),
+          features: [leaf(owner, undefined, e.corner)] as readonly Feature[],
+          vertices: createVertexStore(bodies(e.corner ?? owner.toLowerCase(), box(e.lon[0], e.lon[1], e.lat?.[0], e.lat?.[1]))),
         }),
         timePointYear(e.year),
         e.end === undefined ? null : timePointYear(e.end),
@@ -386,3 +391,100 @@ describe('面の移動: 削った面は、重なりの終わる年で元の形�
   });
 });
 
+describe('板の 2 行をまとめて当てる: 残す側の面が別の行で削られるなら、先にその行を当てる（B481）', () => {
+  /** その年のその地物の輪ごとの経度の幅（`西,東`。西から順）。 */
+  const spansAt = (root: DomainRoot, id: string, year: number): readonly string[] => {
+    const f = featuresAt(root, timePointYear(year)).find((x) => x.id === asFeatureId(id));
+    if (f?.kind !== 'leaf') return [];
+    const store = verticesAt(root, timePointYear(year));
+    return f.shape.rings
+      .map((ring) => ring.vertexIds.map((v) => getVertex(store, v)!.coordinate.lon))
+      .map((lons): readonly [number, number] => [Math.min(...lons), Math.max(...lons)])
+      .sort((a, b) => a[0] - b[0])
+      .map(([west, east]) => `${String(west)},${String(east)}`);
+  };
+  const adding = (root: DomainRoot) => {
+    const z = leaf('Z');
+    const proposal = createEditProposal(z.id, timePointYear(1500), {
+      feature: z,
+      vertices: bodies('z', box(5, 20)),
+      sharedCandidateIds: new Map<never, never>(),
+    });
+    const binding = createLiveAddBinding(access(root));
+    const first = binding.startProcess(proposal);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
+    /** 組ごとに削る側の名前を選ぶ。 */
+    return (adjustOf: (partner: string) => string): DomainRoot =>
+      checkedCommit(
+        root,
+        binding.applyResolutionsFor(proposal)(
+          first.conflicts.map((c) => {
+            const ids = [String(c.a.featureId), String(c.b.featureId)];
+            const adjust = adjustOf(ids.find((id) => id !== 'Z')!);
+            return {
+              conflictId: c.id,
+              adjustFeatureId: asFeatureId(adjust),
+              priorityFeatureId: asFeatureId(ids.find((id) => id !== adjust)!),
+            };
+          }),
+        ),
+      );
+  };
+
+  // 西の面と東の面の境は 1000 年に経度 10、3000 年からは別の角で書いた 15。1500 年に、両方に重なる Z（5〜20）を描く。
+  // 西の面とは Z を残し、東の面とは東の面を残す。組は id の順に並ぶので、名前を入れ替えて両方の順を見る。
+  it.each([
+    ['A', 'B'],
+    ['B', 'A'],
+  ])('西の %s を Z で削り、Z を東の %s で削る: 3000 年に境が動いても、どの面のものでもない土地ができない', (west, east) => {
+    const root = project([
+      history(west, [{ year: 1000, end: 3000, lon: [0, 10] }, { year: 3000, lon: [0, 15], corner: 'west-late' }]),
+      history(east, [{ year: 1000, end: 3000, lon: [10, 20] }, { year: 3000, lon: [15, 20], corner: 'east-late' }]),
+    ]);
+    expect(loadIssues(root)).toEqual([]);
+    const after = adding(root)((partner) => (partner === west ? west : 'Z'));
+    expect(spansAt(after, west, 1500)).toEqual(['0,5']);
+    expect(spansAt(after, 'Z', 1500)).toEqual(['5,10']);
+    expect(spansAt(after, east, 1500)).toEqual(['10,20']);
+    // 直す前は、西の面が「東の面に削られる前の Z」の形で削られ、10〜15 が空いた。
+    const covered = [west, 'Z', east].flatMap((id) => spansAt(after, id, 3000)).map((s) => s.split(',').map(Number));
+    covered.sort((a, b) => a[0]! - b[0]!);
+    expect(covered[0]![0]).toBe(0);
+    expect(covered.at(-1)![1]).toBe(20);
+    for (let i = 1; i < covered.length; i += 1) expect(covered[i]![0]).toBe(covered[i - 1]![1]);
+  });
+
+  it('1 つの年だけの行で、重なるかどうかを計算で決められないときは、重なったまま飛ばさずに断る', () => {
+    const shaped = (id: string, rings: readonly (readonly Corner[])[]): FeatureHistory => {
+      const names = rings.map((_, i) => `${id.toLowerCase()}${String(i)}-`);
+      const feature = createLeafFeature(
+        asFeatureId(id),
+        createBasicAttributes(`${id}の名`, 0, 9999),
+        COLOR,
+        createShape(rings.map((corners, i) =>
+          createTerritoryRing(asRingId(`r-${id}${String(i)}`), bodies(names[i]!, corners).map((v) => v.id)))),
+      );
+      const vertices = createVertexStore(rings.flatMap((corners, i) => bodies(names[i]!, corners)));
+      return {
+        featureId: feature.id,
+        series: { entries: [createAnchorEntry(createAnchor(asAnchorId(`a-${id}`), { features: [feature], vertices }), T, null)] },
+      };
+    };
+    // A の西の片は B の中にある。A の 2 つの片は B の辺の上の 1 点で触れ合い、交わりの計算がそこで断る。
+    const crossing = 7.1428571;
+    const root = project([
+      shaped('A', [[[5, 0], [6, -2], [crossing, 0]], [[crossing, 0], [10, 0], [10, 5]]]),
+      shaped('B', [[[6, -2], [10, 5], [10, 10], [0, 10], [5, 0]]]),
+    ]);
+    const conflict: Conflict = {
+      id: conflictIdFor(asFeatureId('A'), asFeatureId('B')),
+      kind: CONFLICT_KIND.TerminalOverlap,
+      a: { featureId: asFeatureId('A'), displayName: 'Aの名' },
+      b: { featureId: asFeatureId('B'), displayName: 'Bの名' },
+      time: { kind: 'point', at: T },
+      overlap: [],
+    };
+    const resolution = { conflictId: conflict.id, adjustFeatureId: asFeatureId('B'), priorityFeatureId: asFeatureId('A') };
+    expect(applyResolutionAt(access(root), T)(root, conflict, resolution)).toBeUndefined();
+  });
+});

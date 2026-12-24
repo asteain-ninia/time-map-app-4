@@ -43,6 +43,7 @@ export {
   applyResolutions,
   startProcessSteps,
   applyResolutionSteps,
+  orderByPriority,
   finishProcessSteps,
 } from './orchestrator';
 
