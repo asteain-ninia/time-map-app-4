@@ -5,13 +5,14 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
+import { createColorInfo } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
 import { timePointYear } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt } from './live-lookup';
-import { PROPERTY_STRINGS, PROPERTY_TEXT } from './property/messages';
+import { PROPERTY_STRINGS, PROPERTY_TEXT, STYLE_STRINGS } from './property/messages';
 import type { SessionStore } from './state/store';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
 
@@ -201,6 +202,48 @@ describe('B29: 名前などと存続期間を 1 回の［保存］で確定す�
     expect(neighbour!.series.entries.map((e) => e.start.year)).not.toContain(1300);
   });
 
+  // d は b の隣に 1000 年まで居て、b と同じ自動の色。b の開始を 900 年へ動かすと、b の自動の色が変わる。
+  it.each([
+    ['そのまま確定する', false],
+    ['重なりの解決を通る', true],
+  ])('「自動配色を許可」を切って開始も変えると、切ったときに見えていた色が手動の色として残る: %s', async (_case, overlaps) => {
+    const seen = '#4e79a7';
+    const tile = (id: string, x: number, width: number, near: readonly ReturnType<typeof leafTile>[] = []) => {
+      const { feature, vertices } = leafTile(id, x, 0, width, 10, undefined, near);
+      return { features: [{ ...feature, color: createColorInfo(true, seen, '#405060', '#708090') }], vertices };
+    };
+    const b = leafTile('b', 10, 0, 10, 10);
+    const app = await editing({
+      ...buildEmptyProject(),
+      histories: [
+        history('b', [{ year: 1000, end: 1150, ...tile('b', 10, 10) }]),
+        history('d', [{ year: 800, end: 1000, ...tile('d', 0, 10, [b]) }]),
+        ...(overlaps ? [history('c', [{ year: 1200, ...tile('c', 12, 18) }])] : []),
+      ],
+    }, 1100);
+    const fill = (): string => (screen.getByLabelText(STYLE_STRINGS.fillColorLabel) as HTMLInputElement).value;
+    act(() => {
+      fireEvent.click(screen.getByLabelText(STYLE_STRINGS.autoColorLabel));
+    });
+    expect(fill()).toBe(seen);
+    type(`${START}-year`, '900');
+    if (overlaps) type(`${END}-year`, '1300');
+    await app.click('save-button');
+    expect(app.has('conflict-dialog')).toBe(overlaps);
+    if (overlaps) {
+      act(() => {
+        fireEvent.click(document.querySelector('[data-testid^="policy-"]')!);
+      });
+      await app.click('conflict-apply');
+    }
+    const colorAt = (year: number) => featureByIdAt(app.store.getState().domain, timePointYear(year), fid('b'))!.color;
+    expect(colorAt(950).autoColorEnabled).toBe(true);
+    expect(colorAt(950).fillColor).not.toBe(seen);
+    expect(colorAt(1100)).toMatchObject({ autoColorEnabled: false, fillColor: seen });
+    expect(fill()).toBe(seen);
+    expect(app.text('app-can-undo')).toBe('1');
+  });
+
   it('終了を延ばしたせいで食い違うときは、開始も一緒に変えていても、開始の移動のせいとは言わない', async () => {
     const b = leafTile('b', 10, 0, 10, 10);
     const app = await editing(diverging(
@@ -279,6 +322,26 @@ describe('B29: 名前などと存続期間を 1 回の［保存］で確定す�
     expect(app.text('save-message')).toContain('1050年');
     expect(app.store.getState().domain).toBe(before);
     expect(nameValue()).toBe(NEW_NAME);
+  });
+});
+
+describe('B29: 名前と一緒でも、置き換えになる開始は確認してから確定する', () => {
+  it('［キャンセル］で入力が残り、答えれば名前も存続期間も 1 回で確定する', async () => {
+    const app = await editing(twoAnchors(), 1150);
+    const before = app.store.getState().domain;
+    typeName();
+    type('anchor-interval-start-anchor-b-1-year', '1000');
+    await app.click('save-button');
+    expect(app.has('anchor-replace-impact')).toBe(true);
+    await app.click('anchor-replace-impact-cancel');
+    expect(app.store.getState().domain).toBe(before);
+    expect(nameValue()).toBe(NEW_NAME);
+    await app.click('save-button');
+    await app.click('anchor-replace-impact-confirm');
+    expect(app.has('anchor-replace-impact')).toBe(false);
+    expect(nameAt(app, 1050)).toBe('ビー改');
+    expect(nameAt(app, 1150)).toBe(NEW_NAME);
+    expect(app.text('app-can-undo')).toBe('1');
   });
 });
 
@@ -431,6 +494,35 @@ describe('B29: 選んだ歴史の錨と、見ている年に効いている歴�
     await replacing.click('save-button');
     expect(replacing.has('anchor-replace-impact')).toBe(false);
     expect(replacing.text('save-message')).toContain('共有している頂点の位置が食い違う');
+  });
+
+  it.each([
+    ['見ている年が、開始を動かす歴史の錨の開始年', 1, '900'],
+    ['見ている年に効いているのとは別の歴史の錨を選んでいる', 0, '1150'],
+  ])('開始と終了を一緒に変えて終了が断られるなら、片方ずつ保存できるとは言わない: %s', async (_case, index, start) => {
+    const b = leafTile('b', 10, 0, 10, 10);
+    const app = await editing({
+      ...buildEmptyProject(),
+      histories: [history('b', [{ year: 1000 }, { year: 1100 }, { year: 1300, end: 1500 }].map((spec) => ({
+        ...spec, features: [withName(b.feature, `ビー${String(spec.year)}`)], vertices: b.vertices,
+      })))],
+    }, 1050);
+    const anchor = `anchor-b-${String(index)}`;
+    await app.click(`anchor-row-${anchor}`);
+    await app.moveTo(1100);
+    const before = app.store.getState().domain;
+    typeName();
+    type(`anchor-interval-start-${anchor}-year`, start);
+    await app.click(`anchor-interval-end-${anchor}-specify`);
+    type(`anchor-interval-end-${anchor}-year`, '1600');
+    await app.click('save-button');
+    expect(app.text('save-message')).toContain(
+      `${PROPERTY_STRINGS.intervalEditFailedPrefix}${PROPERTY_TEXT.intervalEndBeyondNextEnd}`,
+    );
+    expect(app.text('save-message')).not.toContain('もう一方を保存できます');
+    expect(app.store.getState().domain).toBe(before);
+    expect(nameValue()).toBe(NEW_NAME);
+    expect(valueOf(`anchor-interval-end-${anchor}-year`)).toBe('1600');
   });
 
   it('見ている年を越えた先で置き換えになる開始も、置き換えの確認を出さずに断る', async () => {
