@@ -37,7 +37,7 @@ import { checkBeforeSave } from '../persistence/pre-save';
 import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-time';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
-import { createVertexReuseCheck } from '../vertex-reuse';
+import { createMergeVertexReuseCheck } from '../vertex-reuse';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 
@@ -92,7 +92,7 @@ function merge(
     parentDecision: parentNone,
     propertyDecision: propertyNew({ attributes: createBasicAttributes('結んだ国', 0, 3000), color }),
     ids: makeIdPorts(),
-    reusable: createVertexReuseCheck(root.histories, Y(year), CAL),
+    reusable: createMergeVertexReuseCheck(root.histories, Y(year), CAL),
     laterAnchors,
   });
   if (built.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(built).slice(0, 200));

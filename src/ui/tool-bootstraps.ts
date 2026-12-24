@@ -54,7 +54,7 @@ import type {
   StartSplitProcess,
 } from './knife/index';
 import type { SplitEditProposal } from '../domain/knife/index';
-import { createVertexReuseCheck, type VertexReuseCheck } from '../domain/vertex-reuse';
+import { createMergeVertexReuseCheck, createVertexReuseCheck, type VertexReuseCheck } from '../domain/vertex-reuse';
 import type {
   ResolveCurrent as RingResolveCurrent,
   StartRingEditProcess,
@@ -586,10 +586,10 @@ export function createMergeBootstrap(
   // のに使う（問 2）。
   const resolveRecordedFeatures: ResolveRecordedFeatures = () => recordedFeaturesAt(getRoot(), getTime());
   const resolveStore: ResolveVertexStore = () => verticesAt(getRoot(), getTime());
-  // 後ろの錨に出てくる頂点は結んだ国に使い回さない（B136 の直しへの GPT の指摘）。
+  // 結んだ国は主体の角の id を使い回す（後ろの錨に出てくる角も。判定と例外は `createMergeVertexReuseCheck`）。
   const reusableVertex = (): VertexReuseCheck => {
     const root = getRoot();
-    return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
+    return createMergeVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
   };
   // HB3-16: 結合の対象探索は INDIVIDUAL LEAF を拾う `leafAtPoint`. 結合は末端 leaf のみを
   // たたみ込む操作なので、集約表示中(N=0)に集約体の下に隠れた子 leaf も直接ターゲットに

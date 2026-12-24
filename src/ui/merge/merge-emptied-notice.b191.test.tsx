@@ -20,7 +20,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import { CAL } from '../../domain/persistence/fixtures';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
-import { createVertexReuseCheck } from '../../domain/vertex-reuse';
+import { createMergeVertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { mergeEmptiedNotice } from './merge-emptied-notice';
 import { REPARENT_STRINGS } from '../reparent/strings';
@@ -58,7 +58,7 @@ function planAndApply(root: DomainProject, laterAnchors: (typeof MERGE_LATER_ANC
     parentDecision: parentNone,
     propertyDecision: propertyInherit(B191_CHILD),
     ids: makeIdPorts('b191'),
-    reusable: createVertexReuseCheck(root.histories, at, CAL),
+    reusable: createMergeVertexReuseCheck(root.histories, at, CAL),
     laterAnchors,
   });
   expect(proposal.status).toBe(MERGE_STATUS.Proposal);

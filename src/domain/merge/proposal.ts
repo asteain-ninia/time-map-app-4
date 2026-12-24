@@ -246,7 +246,7 @@ function buildExistingSeed(
   leafIds: readonly FeatureId[],
   reusable: VertexReuseCheck,
 ): VertexSeed {
-  // 使い回すのは後ろの錨に一度も出てこない頂点で、体が量子化の目盛りの上にあるものだけ（`vertex-reuse.ts`）。同じ座標の古い頂点の組は、
+  // 使い回すのは `reusable` が認める頂点で、体が量子化の目盛りの上にあるものだけ（`vertex-reuse.ts`）。同じ座標の古い頂点の組は、
   // 全部が使い回せるときだけ先の 1 つを種にする（分割の `seedFromGroups` と同じ規則）。
   const byKey = new Map<string, Vertex[]>();
   const seen = new Set<VertexId>();
@@ -377,8 +377,8 @@ export interface BuildMergeProposalInput {
   readonly propertyDecision: PropertyDecision;
   readonly ids: ShapeToolIdPorts;
   /**
-   * 元の頂点を結んだ国が使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる
-   * id は使い回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
+   * 元の頂点を結んだ国が使い回してよいかの判定（`createMergeVertexReuseCheck`）。省略時は常に
+   * 使い回す（後の錨が無い場面・テスト用）。
    */
   readonly reusable?: VertexReuseCheck;
   /** 結合で消える地物の後の年の錨の扱い（B218）。省略時は「結合した年で終わらせる」。 */
@@ -537,8 +537,8 @@ function assembleLeafOnly(
   if (countLongEdgesInMultiPolygon(unioned.area) > 0 || ringRevisitsCoordinate(unioned.area)) {
     return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
   }
-  // 座標の変わらない元の頂点は id と体をそのまま使う（B136。分割・穴あけと同じ作法）。ただし後ろの
-  // 錨に出てくるものは除く（GPT の審査の指摘。`reusable`）。輪は分割・穴あけと同じ 1 本で組む（§5.44）。
+  // 座標の変わらない元の頂点は id と体をそのまま使う（B136。分割・穴あけと同じ作法。使い回せないものは
+  // `reusable` が除く）。輪は分割・穴あけと同じ 1 本で組む（§5.44）。
   // 入れ子は和の出力のままの連続の座標で見て、寄せ直さない（B106。和の出力の輪はもともと 1 つの連続の枠に
   // ある。輪を 1 本ずつ寄せ直すと、外周と穴が境の両側に分かれて穴が 1 周ずれる）。
   const pool = createVertexPool();
