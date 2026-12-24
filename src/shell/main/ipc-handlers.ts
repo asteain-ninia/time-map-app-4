@@ -376,7 +376,18 @@ async function runSave(
   // 保存先を聞くのもこの後にするのは、番号を控える前に待ちが入る形を後から
   // 作れないようにするため。
   const documentAtStart = deps.loadCommitCounter.get();
-  const target = knownTarget ?? (await askSaveTarget(deps));
+  // 保存先の窓自体の失敗も、下の書き込みと同じく write-failed で返す。例外のまま返すと
+  // 画面側の手動保存は失敗の知らせを出さずに終わっていた（自動保存だけ受け止めていた）。
+  let target: string | undefined;
+  try {
+    target = knownTarget ?? (await askSaveTarget(deps));
+  } catch (error) {
+    return {
+      ok: false,
+      reason: 'write-failed',
+      message: SHELL_MAIN_STRINGS.saveFailed(error instanceof Error ? error.message : String(error)),
+    };
+  }
   if (target === undefined) return { ok: false, reason: 'cancelled' };
   // Runtime boundary validation (Codex MED): never hand untrusted renderer bytes /
   // manifest straight to the atomic writer. Rejecting BEFORE the write means the

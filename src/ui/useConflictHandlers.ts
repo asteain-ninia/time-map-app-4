@@ -126,7 +126,7 @@ export interface ConflictPending {
 
 /**
  * 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。
- * 追加の道具と、面・頂点の移動（ドラッグ）の入口で共通に使う（B468:
+ * 追加・分割・穴あけ・結合・所属変更・輪郭の道具と、面・頂点の移動（ドラッグ）の入口で共通に使う（B468:
  * 移動の入口にこの口が無いと、断られた選び方を覚える案内が出ない）。
  */
 export function captureCurrentFor(
@@ -369,6 +369,8 @@ export function useConflictHandlers({
       setConflictState({
         pending: result,
         applyResolutions: knifeBootstrap.applyResolutionsFor(proposal),
+        applyResolutionsWithProgress: knifeBootstrap.applyResolutionsWithProgressFor(proposal),
+        captureCurrent: captureCurrentFor(store),
         pausedTool: true,
         drawnShape: true,
         anchorTime: proposal.anchorTime,
@@ -376,7 +378,7 @@ export function useConflictHandlers({
         resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToDrawing },
       });
     },
-    [knifeBootstrap],
+    [knifeBootstrap, store],
   );
 
   const onMergeConflicts = useCallback(
@@ -387,6 +389,8 @@ export function useConflictHandlers({
       setConflictState({
         pending: result,
         applyResolutions: mergeBootstrap.applyResolutionsFor(proposal),
+        applyResolutionsWithProgress: mergeBootstrap.applyResolutionsWithProgressFor(proposal),
+        captureCurrent: captureCurrentFor(store),
         pausedTool: true,
         drawnShape: false,
         spendsMarks: true,
@@ -395,7 +399,7 @@ export function useConflictHandlers({
         resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToTool },
       });
     },
-    [mergeBootstrap],
+    [mergeBootstrap, store],
   );
 
   const onReparentConflicts = useCallback(
@@ -412,6 +416,8 @@ export function useConflictHandlers({
       setConflictState({
         pending: result,
         applyResolutions: reparentBootstrap.applyResolutionsFor(proposal),
+        applyResolutionsWithProgress: reparentBootstrap.applyResolutionsWithProgressFor(proposal),
+        captureCurrent: captureCurrentFor(store),
         pausedTool: true,
         drawnShape: false,
         // 印を対象にした確定だけが印を消費する（B385。右の欄の 1 件では残す）。
@@ -421,7 +427,7 @@ export function useConflictHandlers({
         resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToTool },
       });
     },
-    [reparentBootstrap],
+    [reparentBootstrap, store],
   );
 
   const onRingEditConflicts = useCallback(
@@ -439,6 +445,8 @@ export function useConflictHandlers({
       setConflictState({
         pending: result,
         applyResolutions: ringEditBootstrap.applyResolutionsFor(proposal),
+        applyResolutionsWithProgress: ringEditBootstrap.applyResolutionsWithProgressFor(proposal),
+        captureCurrent: captureCurrentFor(store),
         pausedTool: true,
         // 穴・飛び地の追加は輪郭を描く。削除は何も描かない。
         drawnShape,
@@ -450,7 +458,7 @@ export function useConflictHandlers({
           : {}),
       });
     },
-    [ringEditBootstrap],
+    [ringEditBootstrap, store],
   );
 
   const onDrillConflicts = useCallback(
@@ -461,6 +469,8 @@ export function useConflictHandlers({
       setConflictState({
         pending: result,
         applyResolutions: drillBootstrap.applyResolutionsFor(proposal),
+        applyResolutionsWithProgress: drillBootstrap.applyResolutionsWithProgressFor(proposal),
+        captureCurrent: captureCurrentFor(store),
         pausedTool: true,
         drawnShape: true,
         anchorTime: proposal.anchorTime,
@@ -468,7 +478,7 @@ export function useConflictHandlers({
         resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToDrawing },
       });
     },
-    [drillBootstrap],
+    [drillBootstrap, store],
   );
 
   const onConflictCommitted = useCallback(

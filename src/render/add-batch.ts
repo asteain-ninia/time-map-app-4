@@ -31,6 +31,7 @@ import {
   type PlacedVertex,
 } from '../domain/add/index';
 import type { WorldCoordinate } from '../domain/coordinate';
+import { placedShortWay } from '../domain/geo/long-edge';
 
 import type { DrawPrimitive } from './map-renderer';
 import type { WorldPoint } from './vtransform';
@@ -148,23 +149,24 @@ function previewPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[
   if (session.tool === ADD_TOOL_KIND.Point) return [];
   if (session.preview === null) return [];
   const last = session.vertices[session.vertices.length - 1];
+  const at = placedShortWay(last?.coordinate, session.preview);
   const out: DrawPrimitive[] = [];
   if (last !== undefined) {
     // N-51: **打つ前から赤くする。** 打ってから赤くなるのでは「途中に点を打ってください」
     // の案内が手遅れになる（一度戻す手間が要る）。判定はドメインの 1 本を使う
     // （確定の関門と同じ規則 ―― 教訓 5.29）。
     const tooLong =
-      longEdgeStartIndexes([last.coordinate, session.preview], false).length > 0;
+      longEdgeStartIndexes([last.coordinate, at], false).length > 0;
     out.push({
       kind: 'line',
-      points: [toWorldPoint(last.coordinate), toWorldPoint(session.preview)],
+      points: [toWorldPoint(last.coordinate), toWorldPoint(at)],
       widthPx: tooLong ? style.longEdgeWidthPx : style.previewWidthPx,
       stroke: tooLong ? style.longEdgeStroke : style.edgeStroke,
     });
   }
   out.push({
     kind: 'point',
-    at: toWorldPoint(session.preview),
+    at: toWorldPoint(at),
     radiusPx: style.markerRadiusPx,
     fill: style.previewMarkerFill,
   });
@@ -206,7 +208,9 @@ function closingPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[
 function draftFillPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[] {
   if (session.tool !== ADD_TOOL_KIND.Face) return [];
   const ring = placedToWorldPoints(session.vertices);
-  if (session.preview !== null) ring.push(toWorldPoint(session.preview));
+  if (session.preview !== null) {
+    ring.push(toWorldPoint(placedShortWay(session.vertices.at(-1)?.coordinate, session.preview)));
+  }
   if (ring.length < 3) return [];
   return [{ kind: 'polygon', ring, fill: style.draftFill }];
 }

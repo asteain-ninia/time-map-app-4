@@ -155,16 +155,16 @@ describe('buildAddPrimitives — 描いている最中に見えるもの（増�
     expect(buildAddPrimitives(s).filter((p) => p.kind === 'handle')).toHaveLength(0);
   });
 
-  it('N-51: 1 辺で経度 180 度以上を渡る辺は赤く描き直される', () => {
+  it('N-51: ちょうど 180 度の辺は赤く描き直される', () => {
     let s = startSession(ADD_TOOL_KIND.Line);
-    s = placeVertex(s, C(-100, 0));
-    s = placeVertex(s, C(100, 0));
+    s = placeVertex(s, C(-90, 0));
+    s = placeVertex(s, C(90, 0));
     const red = buildAddPrimitives(s).filter(
       (p) => p.kind === 'line' && p.stroke === DEFAULT_ADD_STYLE.longEdgeStroke,
     );
     expect(red).toHaveLength(1);
     if (red[0]?.kind === 'line') {
-      expect(red[0].points).toEqual([{ lon: -100, lat: 0 }, { lon: 100, lat: 0 }]);
+      expect(red[0].points).toEqual([{ lon: -90, lat: 0 }, { lon: 90, lat: 0 }]);
     }
   });
 
@@ -180,6 +180,19 @@ describe('buildAddPrimitives — 描いている最中に見えるもの（増�
     if (red[0]?.kind === 'line') {
       expect(red[0].points).toEqual([{ lon: 181, lat: 10 }, { lon: 0, lat: 0 }]);
     }
+  });
+
+  it('カーソルを追う辺と塗りは、最後の点から短いほうに描き、赤くしない（FR-07）', () => {
+    let s = startSession(ADD_TOOL_KIND.Face);
+    s = placeVertex(s, C(165, 0));
+    s = placeVertex(s, C(170, 0));
+    s = updatePreview(s, C(-170, 3));
+    const prims = buildAddPrimitives(s);
+    const at = { lon: 190, lat: 3 };
+    const lines = prims.filter((p) => p.kind === 'line');
+    expect(lines.map((p) => p.points)).toContainEqual([{ lon: 170, lat: 0 }, at]);
+    expect(lines.filter((p) => p.stroke === DEFAULT_ADD_STYLE.longEdgeStroke)).toHaveLength(0);
+    expect(prims.filter((p) => p.kind === 'polygon').map((p) => p.ring.at(-1))).toEqual([at]);
   });
 
   it('N-51: 短い辺だけなら赤い辺は 1 本も出ない', () => {

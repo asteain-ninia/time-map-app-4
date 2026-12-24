@@ -25,8 +25,10 @@
 
 import { createAnchor, createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import {
+  continuousRunOf,
   createAnchorEntry,
   effectiveEnd,
+  hasGapAfter,
   normalizeSeries,
   resolveAt,
   withEntrySnapshot,
@@ -467,37 +469,7 @@ export function syncAggregateChildIds(
 }
 
 // --- 記録の続き（途切れ）と、区間を指定して居なくする --------------------------------
-//
-// **途切れの定義**（増分 7 の手直し 3 回目。相談役との合議の締め A）: 錨 i と i+1 の間に途切れがある
-// ⇔ 錨 i が明示の終わり E を持ち、かつ i+1 の始まりが E より後。終わりの無い錨のあとに別の錨が
-// 続くのは「途切れずに続いている」。帳簿のために割られた錨（B76 の終わりの引き継ぎ・子の並びを
-// 揃える直しで割られたもの）はこの定義で「続いている」側に入り、利用者がわざと作った「復活」は
-// 途切れの後にしか作れない。
-
-/** 錨 i と i+1 の間に途切れがあるか（締め A）。 */
-export function hasGapAfter(
-  entries: readonly AnchorEntry[],
-  i: number,
-  calendar: Calendar,
-): boolean {
-  const entry = entries[i];
-  const next = entries[i + 1];
-  if (entry === undefined || next === undefined) return false;
-  return entry.end !== null && compare(next.start, entry.end, calendar) > 0;
-}
-
-/** 錨 i を含む、途切れずに続いている記録の範囲 [first, last]（錨の番号）。 */
-export function continuousRunOf(
-  entries: readonly AnchorEntry[],
-  i: number,
-  calendar: Calendar,
-): { readonly first: number; readonly last: number } {
-  let first = i;
-  while (first > 0 && !hasGapAfter(entries, first - 1, calendar)) first -= 1;
-  let last = i;
-  while (last + 1 < entries.length && !hasGapAfter(entries, last, calendar)) last += 1;
-  return { first, last };
-}
+// （途切れの定義と、続きの範囲を求める 2 本は `anchor-series.ts` の `hasGapAfter`・`continuousRunOf`）
 
 /**
  * 系列の `cuts` の区間で、その地物を居なくする（錨を区間の境目で割り、区間の中の部分は落とす）。
@@ -1551,7 +1523,7 @@ function coreEdit(
       [
         ...ownListReplacedIntervals(own.series, run.series, featureId, calendar),
         ...reloadedAsAggregate,
-        // 開始年をずらすと開いた錨が以前の終わりを越えることもある（B388）。
+        // 開始年を前へ動かした錨が、別の年に書かれた一覧のまま新しい年を覆うこともある（B388）。
         // 下位領域が実際に居る期間だけ揃え、居ない期間は B74 の変換に任せる。
         ...gainedWithChildren,
       ],

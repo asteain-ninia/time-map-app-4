@@ -381,17 +381,17 @@ export function confirmRelease<S>(input: ReleaseInput<S>): ReleaseOutcome<S> {
     return { kind: RELEASE_OUTCOME.NoOp };
   }
 
+  const featureId = input.snapshot.deletedFeatureId ?? input.snapshot.feature?.id;
+  if (featureId === undefined) {
+    // 空の写し: 編集の相手が見つからないか、動かした頂点が全部元の場所にある（B544）。確定するものが無いので、
+    // 断りの判定より先に見る（何も変わらない引きへ「半周以上」などの文を出さない。教訓5.18）。
+    return { kind: RELEASE_OUTCOME.NoOp };
+  }
+
   // 確定の関門（A5 / A6）。**記録する前**に見る（教訓 5.22 確定までの非破壊）。
   const refusal = refusalFor(input.session, input.snapshot, input.movingRings);
   if (refusal !== null) {
     return { kind: RELEASE_OUTCOME.Refused, reason: refusal };
-  }
-
-  const featureId = input.snapshot.deletedFeatureId ?? input.snapshot.feature?.id;
-  if (featureId === undefined) {
-    // A snapshot with neither a surviving feature nor a deletion id is malformed;
-    // refuse to assemble a proposal rather than confirm an empty edit (教訓5.18).
-    return { kind: RELEASE_OUTCOME.NoOp };
   }
 
   const proposal = createEditProposal(featureId, input.anchorTime, input.snapshot);

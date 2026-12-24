@@ -44,6 +44,7 @@ import { typedFieldsOf, type TypedFields } from '../add/add-draft-store';
 // 世界の外の断りは追加の道具と同じ文（画面の言い方を道具ごとに割らない。B143）。
 import { ADD_STRINGS } from '../add/strings';
 import { isWorldLatitude } from '../../domain/geo/latitude';
+import { placedShortWay } from '../../domain/geo/long-edge';
 
 import type { ResolveFeature, ResolveVertexStore, ResolveAnchorTime } from '../shell/tool-ports';
 
@@ -297,7 +298,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
           setMessage(ADD_STRINGS.outsideWorldRefused);
           return;
         }
-        setRegion((r) => [...r, point]);
+        setRegion((r) => [...r, placedShortWay(r.at(-1), point)]);
         setMessage(null);
         return;
       }

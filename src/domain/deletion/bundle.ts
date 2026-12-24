@@ -22,7 +22,7 @@
 
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
 import { createSeriesResolver, effectiveEnd, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import { cutSeries, syncAggregateChildIds, type TimeInterval } from '../affiliation/interval-edit';
+import { cutSeries, mergeIntervals, syncAggregateChildIds, type TimeInterval } from '../affiliation/interval-edit';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { settleParentsAfterVanish } from '../editing/parent-settle';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
@@ -445,6 +445,111 @@ function listsChildAt(
   });
 }
 
+/** 親子組ごとに、掃除で新しく一覧が食い違った区間だけを取り出す。前からの食い違いは残す。 */
+function newlyMismatchedIntervals(
+  before: ReadonlyMap<FeatureId, FeatureHistory>,
+  after: ReadonlyMap<FeatureId, FeatureHistory>,
+  parentId: FeatureId,
+  childId: FeatureId,
+  calendar: Calendar,
+): readonly TimeInterval[] {
+  const oldParent = before.get(parentId);
+  const oldChild = before.get(childId);
+  const newParent = after.get(parentId);
+  const newChild = after.get(childId);
+  if (newParent === undefined) return [];
+  const boundaries: TimePoint[] = [];
+  for (const h of [oldParent, oldChild, newParent, newChild]) {
+    for (const e of h?.series.entries ?? []) {
+      boundaries.push(e.start);
+      if (e.end !== null) boundaries.push(e.end);
+    }
+  }
+  boundaries.sort((a, b) => compare(a, b, calendar));
+  const times = boundaries.filter((t, i) => i === 0 || compare(boundaries[i - 1]!, t, calendar) !== 0);
+  const recordAt = (h: FeatureHistory | undefined, id: FeatureId, t: TimePoint): Feature | undefined => {
+    if (h === undefined) return undefined;
+    const r = resolveAt(h.series, t, calendar);
+    return r.kind === 'present' ? r.entry.anchor.snapshot.features.find((f) => f.id === id) : undefined;
+  };
+  const mismatches = (p: FeatureHistory | undefined, c: FeatureHistory | undefined, t: TimePoint): boolean => {
+    const parent = recordAt(p, parentId, t);
+    if (parent?.kind !== FEATURE_KIND.Aggregate) return false;
+    return parent.childIds.includes(childId) !== (recordAt(c, childId, t)?.parentId === parentId);
+  };
+  return mergeIntervals(times.flatMap((start, i) =>
+    !mismatches(oldParent, oldChild, start) && mismatches(newParent, newChild, start)
+      ? [{ start, end: times[i + 1] ?? null }]
+      : [],
+  ), calendar);
+}
+
+/**
+ * 掃除で記録の変わった集約地物の上位領域の一覧も、記録に書かれた所属に揃える（B360）。
+ * 途中の年に下位領域が居ない集約地物の錨は残ることがある。錨の始まりの束では居ない扱いに
+ * なって上位領域の一覧から外れても、記録同士の所属は揃える（B239・B258）。区間を落とさない。
+ * 書き換えた集約地物から上位領域をたどり、関係のない子の一覧を揃えない。
+ */
+function syncChangedAggregateParents(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  vanished: readonly PartlyVanished[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const oldByOwner = new Map(firstOwnerHistories(before).map((h) => [h.featureId, h]));
+  const newByOwner = new Map(firstOwnerHistories(after).map((h) => [h.featureId, h]));
+  const changed = new Set(vanished.map((v) => v.featureId));
+  const parents = new Map<FeatureId, Set<FeatureId>>();
+  for (const h of newByOwner.values()) {
+    const old = oldByOwner.get(h.featureId);
+    let oldEntries: Map<AnchorEntry['anchor']['id'], AnchorEntry> | undefined;
+    for (const e of h.series.entries) {
+      for (const f of e.anchor.snapshot.features) {
+        if (f.kind !== FEATURE_KIND.Aggregate) continue;
+        if (f.parentId !== undefined) {
+          const ids = parents.get(f.id) ?? new Set<FeatureId>();
+          ids.add(f.parentId);
+          parents.set(f.id, ids);
+        }
+        if (old === h) continue;
+        oldEntries ??= new Map(old?.series.entries.map((entry) => [entry.anchor.id, entry]));
+        const previous = oldEntries.get(e.anchor.id);
+        const was = previous?.anchor.snapshot.features.find((v) => v.id === f.id);
+        if (
+          was?.kind !== FEATURE_KIND.Aggregate ||
+          was.parentId !== f.parentId ||
+          was.childIds.length !== f.childIds.length ||
+          was.childIds.some((id, i) => id !== f.childIds[i])
+        ) {
+          changed.add(f.id);
+        }
+      }
+    }
+  }
+
+  // 中間の集約地物の一覧が既に揃っていても、その年に存在するかは子によって変わる。
+  // そのまた上の一覧が掃除で外れていることがあるので、記録にある上位領域を順にたどる。
+  // 一覧を揃えても所属（親の id）は変わらず、循環のある壊れた記録でも処理は終わる。
+  const only = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[]>>();
+  const seen = new Set<FeatureId>();
+  const pending = [...changed];
+  for (let i = 0; i < pending.length; i += 1) {
+    const child = pending[i]!;
+    if (seen.has(child)) continue;
+    seen.add(child);
+    for (const parent of parents.get(child) ?? []) {
+      const intervals = newlyMismatchedIntervals(oldByOwner, newByOwner, parent, child, calendar);
+      if (intervals.length > 0) {
+        const children = only.get(parent) ?? new Map<FeatureId, readonly TimeInterval[]>();
+        children.set(child, intervals);
+        only.set(parent, children);
+      }
+      pending.push(parent);
+    }
+  }
+  return syncAggregateChildIds(after, only.keys(), calendar, only);
+}
+
 /**
  * 掃除の後の系列 `swept` で、一部の年の記録からだけ外れた集約地物（{@link partlyVanished}）の上位領域を、形を無くした
  * 地物と同じ 1 本（`settleParentsAfterVanish`）で後始末する（バグ狩り hunt7a の F4。B285。教訓 §5.44）。掃除の書き戻しは
@@ -461,7 +566,8 @@ export function settlePartlyVanished(
 ): readonly FeatureHistory[] {
   let out = swept;
   const listed = new Map<FeatureId, Map<FeatureId, null>>();
-  for (const { featureId, parentId, at } of partlyVanished(prepared, swept, targetId)) {
+  const vanished = partlyVanished(prepared, swept, targetId);
+  for (const { featureId, parentId, at } of vanished) {
     const children = listed.get(parentId) ?? new Map<FeatureId, null>();
     listed.set(parentId, children.set(featureId, null));
     // 上位領域の記録が同じ年に始まっていれば、掃除が同じ束で一覧から外し、下位領域を全て失う上位領域も剪定して
@@ -469,7 +575,7 @@ export function settlePartlyVanished(
     if (!listsChildAt(out, parentId, featureId, at, calendar)) continue;
     out = settleParentsAfterVanish(prepared, out, featureId, parentId, at, calendar);
   }
-  return syncAggregateChildIds(out, listed.keys(), calendar, listed);
+  return syncChangedAggregateParents(prepared, syncAggregateChildIds(out, listed.keys(), calendar, listed), vanished, calendar);
 }
 
 /**

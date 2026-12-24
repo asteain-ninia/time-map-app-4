@@ -6,10 +6,13 @@ import { serialize } from '../src/domain/persistence/index';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
-import { committedVertices, enterEditMode, jumpToYear, launchApp, loadProject, projectStats, worldToClient } from './helpers';
+import {
+  committedVertices, enterEditMode, expectCoveredByDraftConfirm, jumpToYear, launchApp, loadProject, projectStats,
+  worldToClient,
+} from './helpers';
 
-for (const mode of ['grows', 'one-point', 'no-drawing', 'unheld-knife', 'unheld-select', 'unheld-stays-empty', 'unheld-row-then-grows', 'unheld-row-stays-empty'] as const) {
-  test(`B430: 分断線が右側の確認中に確定可能になるか ${mode}`, async () => {
+for (const mode of ['one-point', 'no-drawing', 'unheld-knife', 'unheld-select'] as const) {
+  test(`B430: 右側の確認の間は分断線を描き足せず、答えると削除が進む ${mode}`, async () => {
     const face = leafTile('b', -20, -20, 40, 40);
     const other = leafTile('a', 28, -10, 20, 20);
     const path = test.info().outputPath('delete-growing-draft.gimoza');
@@ -63,51 +66,20 @@ for (const mode of ['grows', 'one-point', 'no-drawing', 'unheld-knife', 'unheld-
       await page.getByTestId('delete-impact-confirm').click();
       await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
       await expect(page.getByTestId('knife-draft-discard-confirm')).toHaveCount(0);
-      const afterRow = mode === 'unheld-row-then-grows' || mode === 'unheld-row-stays-empty';
-      if (afterRow) {
-        await page.getByTestId('feature-list-item-a').click();
-        await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
-        await expect(page.getByTestId('knife-draft-discard-confirm')).toHaveCount(0);
-        await expect(selected).toHaveText('b');
-        await expect(page.getByTestId('knife-confirm-cut')).toHaveCount(0);
-      }
-      const growsFromUnheld = mode === 'unheld-knife' || mode === 'unheld-select' || mode === 'unheld-row-then-grows';
-      if (growsFromUnheld) {
-        if (mode === 'unheld-select') await page.getByTestId('tool-edit.knife').click();
-        await click(0, 0);
-        await expect(page.getByTestId('knife-confirm-cut')).toBeDisabled();
-        await click(-14, -10);
-        await click(14, 10);
-        await expect(count).toHaveText('2');
-        await expect(page.getByTestId('knife-confirm-cut')).toBeEnabled();
-        await expect(name).toHaveValue('未確定の素性');
-        await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
-      } else if (mode === 'grows') {
-        await click(14, 10);
-        await expect(count).toHaveText('2');
-        await expect(page.getByTestId('knife-confirm-cut')).toBeEnabled();
-      }
-      await page.getByTestId('draft-discard-drop').click();
+      // 確認は画面を覆うので、答えるまで分断線を描き足すことも、一覧の別の行を押すこともできない。
+      await expectCoveredByDraftConfirm(page, mode === 'unheld-select' ? 'map-input-layer' : 'knife-input-layer');
+      await expectCoveredByDraftConfirm(page, 'feature-list-item-a');
+      await expect(selected).toHaveText('b');
+      expect(await projectStats(page)).toEqual(before);
+      await page.getByTestId('draft-discard-confirm-confirm').click();
       await expect(page.getByTestId('draft-discard-confirm')).toHaveCount(0);
-      if (mode === 'grows' || growsFromUnheld) {
-        await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.draftDiscardChangedContext);
-        await expect(selected).toHaveText('b');
-        await expect(count).toHaveText('2');
-        await expect(name).toHaveValue('未確定の素性');
+      await expect.poll(() => committedVertices(page, 'b')).toEqual(new Map());
+      await expect(undo).toHaveText('1');
+      if (mode === 'unheld-knife') {
+        await page.getByTestId('statusbar').click();
+        await page.keyboard.press('Control+z');
+        await expect.poll(() => committedVertices(page, 'b')).toEqual(vertices);
         await expect(undo).toHaveText('0');
-        expect(await projectStats(page)).toEqual(before);
-        expect(await committedVertices(page, 'b')).toEqual(vertices);
-      } else {
-        await expect.poll(() => committedVertices(page, 'b')).toEqual(new Map());
-        await expect(undo).toHaveText('1');
-        // B400 の削除で選択が外れると、後から預けた一覧の選択は古いまま走らない。
-        if (mode === 'unheld-row-stays-empty') await expect(selected).toHaveText('');
-        if (mode === 'unheld-stays-empty' || mode === 'unheld-row-stays-empty') {
-          await page.getByTestId('statusbar').click();
-          await page.keyboard.press('Control+z');
-          await expect.poll(() => committedVertices(page, 'b')).toEqual(vertices);
-          await expect(undo).toHaveText('0');
-        }
       }
     } finally {
       await app.close();
