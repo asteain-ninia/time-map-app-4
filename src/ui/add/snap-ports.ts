@@ -178,8 +178,7 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
       // **押した位置と同じ周回へ寄せて返す。** 当たり判定は ±360 度の複製まで見て
       // 「見えているものは掴める」を成り立たせているが、保存されている座標は 1 つの周回に
       // しかない。そのまま返すと、地図を日付変更線の向こうへパンして描いているときに
-      // 下書きの中で 360 度ちょうどの飛びが生まれ、**利用者から見れば小さな形なのに
-      // N-51 が「世界を半周以上します」と断る**（案内どおり途中に点を打っても直らない）。
+      // 吸着の印と下書きの点が、押した所から 1 周離れた所に置かれる。
       coordinate: createCoordinate(
         vertex.coordinate.lon +
           LONGITUDE_PERIOD * Math.round((raw.lon - vertex.coordinate.lon) / LONGITUDE_PERIOD),

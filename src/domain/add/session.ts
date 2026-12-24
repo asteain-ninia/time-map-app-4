@@ -21,6 +21,7 @@
 // with a falsy short-circuit. Callers test `vertices.length` / the parent kind.
 
 import type { WorldCoordinate } from '../coordinate';
+import { placedShortWay } from '../geo/long-edge';
 import type { FeatureId, VertexId } from '../ids';
 
 // --- Add-tool kind (型・定数・ファクトリ経由; 教訓 5.19) ----------------------
@@ -313,6 +314,9 @@ export function resetSession(): null {
  * click order. `sharedCandidateId` (optional) records a snap onto an existing
  * vertex (FR-30〜33). Placing also clears any stale preview at that position is
  * unnecessary — the preview is updated independently by {@link updatePreview}.
+ *
+ * 線・面の点は、直前の点から短いほうでつながる周へ置く（{@link placedShortWay}）。吸着先の体
+ * （`sharedVertexCoordinate`）は保存されている座標のまま運ぶ。
  */
 export function placeVertex(
   session: AddSession,
@@ -323,8 +327,9 @@ export function placeVertex(
   sharedVertexCoordinate?: WorldCoordinate | null,
   boundaryTerminalId?: FeatureId | null,
 ): AddSession {
+  const previous = session.tool === ADD_TOOL_KIND.Point ? undefined : session.vertices.at(-1)?.coordinate;
   const v = placedVertex(
-    coordinate,
+    placedShortWay(previous, coordinate),
     sharedCandidateId,
     sharedVertexId,
     insideTerminalId,
