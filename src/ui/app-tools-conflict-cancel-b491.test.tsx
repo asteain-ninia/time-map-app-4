@@ -71,9 +71,10 @@ function shrinkingWorld(): DomainProject {
 
 /**
  * c は 1300 年から b の場所まで広がり、b と重なっている（開くときの修復で「重なりを残す」）。a と b の合体は、できた
- * 国が 1300 年から c と重なる。a と d の合体は重ならない。
+ * 国が 1300 年から c と重なる。a と d の合体は重ならない。`bEnds` が真なら、b は 1200 年で終わり、c と重ならない
+ * （b の終わりを外すと 1300 年から重なる）。
  */
-function mergeWorld(): DomainProject {
+function mergeWorld(bEnds = false): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10);
   const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
   const c = leafTile('c', 20, 0, 10, 10, undefined, [b]);
@@ -82,7 +83,7 @@ function mergeWorld(): DomainProject {
   const far = leafTile('far', 60, 40, 10, 10);
   return { ...buildEmptyProject(), histories: [
     history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
-    history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
+    history('b', [{ year: 1000, ...(bEnds ? { end: 1200 } : {}), features: [b.feature], vertices: b.vertices }]),
     history('c', [
       { year: 1000, features: [c.feature], vertices: c.vertices },
       { year: 1300, features: [wide.feature], vertices: wide.vertices },
@@ -219,7 +220,7 @@ const TOOLS: Record<'分割' | '穴あけ' | '結合' | '所属変更', ToolCase
   },
   結合: {
     tool: 'edit.merge',
-    world: mergeWorld,
+    world: () => mergeWorld(),
     draw: async (app) => {
       await app.click('tool-edit.merge');
       await app.tap('merge-input-layer', 5, 5);
@@ -737,7 +738,7 @@ const EDITS: readonly (readonly [string, EditCase])[] = [
     await app.key('Delete', { code: 'Delete' });
     await app.click('vertex-delete-impact-confirm');
   })],
-  ['存続期間の編集', editCase('edit.select', mergeWorld, { feature: 'b' },
+  ['存続期間の編集', editCase('edit.select', () => mergeWorld(true), { feature: 'b' },
     (app) => app.click('anchor-interval-end-anchor-b-0-clear'))],
 ];
 
