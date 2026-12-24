@@ -49,6 +49,7 @@ import {
   ringZeroLengthEdgeCount,
 } from '../domain/geometry/index';
 import { stringTupleKey, type FeatureId, type RingId, type VertexId } from '../domain/ids';
+import { sliceVertexStore } from '../domain/hierarchy/existence';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import { isZeroLengthVertexEdge } from '../domain/shared-vertex';
 import { RING_KIND, type Shape } from '../domain/ring';
@@ -61,7 +62,7 @@ import type { TimePoint } from '../domain/time/time-point';
 import { getVertex, type VertexStore } from '../domain/vertex';
 
 import { createdAtOf, participantDisplayName } from './conflict/participant-name';
-import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
+import { featureByIdAt, featuresAt, sliceAt, verticesAt } from './live-lookup';
 import { formatTimePoint } from './timeline/time-display';
 import { CONSISTENCY_BINDING_TEXT, RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { isVertexDivergence } from './vertex-divergence-gate';
@@ -223,12 +224,14 @@ export function ringHierarchyViolationsIntroduced(
     if (candidates.length === 0) continue;
     const at = entry.start;
     // 頂点は系列をまたいで共有されうるので、その年に効いている頂点全体で引く
-    // （地図に描くのと同じ引き方。教訓 5.29）。
+    // （地図に描くのと同じ引き方。教訓 5.29）。表は、調べる面が引く分だけを組む。
     const effective = new Map(featuresAt(after, at).map((f) => [f.id, f]));
-    const store = verticesAt(after, at);
-    for (const candidate of candidates) {
+    const checked = candidates.map((candidate) => {
       const live = effective.get(candidate.id);
-      const leaf = live !== undefined && isLeaf(live) ? live : candidate;
+      return { candidate, leaf: live !== undefined && isLeaf(live) ? live : candidate };
+    });
+    const store = sliceVertexStore(sliceAt(after, at), checked.map(({ leaf }) => leaf));
+    for (const { candidate, leaf } of checked) {
       const result = validateCandidate(leaf.shape, store);
       if (result.valid) continue;
       const priorLeaf = featureByIdAt(before, at, candidate.id);
@@ -693,6 +696,23 @@ export function tagRejectionOperation(
       isGateViolation(v) ? { ...v, operation, ...(vertexCount === undefined ? {} : { vertexCount }) } : v,
     ),
   };
+}
+
+/**
+ * 重なりの解決の画面で適用が断られたときに出す文（B468）。この関門で断ったなら、壊れ方と面と年に続けて
+ * 「残す地物の選び方を変えるか、キャンセルして形を直す」と言う。道具ごとの結び（「交わらない位置まで動かして
+ * ください」など）は、選び方を変えれば確定できる場面で次の手を狭く言ってしまう。ほかの断りは
+ * {@link editRejectionMessage} と同じ文。
+ */
+export function resolutionRejectionMessage(rejected: RejectedResult): string {
+  const first = Array.isArray(rejected.detail) ? rejected.detail.find(isGateViolation) : undefined;
+  if (first === undefined || typeof first.featureName !== 'string' || typeof first.atLabel !== 'string') {
+    return editRejectionMessage(rejected);
+  }
+  return RING_HIERARCHY_GATE_STRINGS.refusedInResolution(
+    BREAK_PHRASE[first.breaks] ?? BREAK_PHRASE[RING_BREAK.Other],
+    RING_HIERARCHY_GATE_STRINGS.where(first.featureName, first.atLabel),
+  );
 }
 
 /**

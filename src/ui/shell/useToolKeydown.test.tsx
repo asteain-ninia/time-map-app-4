@@ -1,48 +1,88 @@
-// 道具の打鍵の入口（7 道具共通）: 押しっぱなしの Escape の繰り返しでは段を下りず（B491）、Enter の繰り返しでは確定しない。輪郭・追加・測る道具も
-// この 1 か所を通る。4 つの道具の画面での動きは `app-tools-conflict-cancel-b491.test.tsx` が見る。
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useToolKeydown } from './useToolKeydown';
+import { fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { describe,expect,it,vi } from 'vitest';
+import { useToolKeydown, type UseToolKeydownOptions } from './useToolKeydown';
 
-afterEach(cleanup);
-
-function Tool({ onEscape, onOtherKey }: { readonly onEscape: () => void; readonly onOtherKey: () => void }) {
-  useToolKeydown({ active: true, confirmOpen: () => false, escapeInEditable: true, onEscape, onOtherKey, deps: [] });
-  return <input data-testid="name" />;
+function key(target: Element | Node | Window | Document, name:string, init:KeyboardEventInit={}):KeyboardEvent {
+  const event=new KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true,...init});
+  fireEvent(target,event);
+  return event;
 }
-
-describe('B491: 押しっぱなしの Escape と Enter', () => {
-  it.each([
-    ['地図の上', () => document.body],
-    ['文字の欄の中', () => screen.getByTestId('name')],
-  ] as const)('%s: 最初の 1 打だけ段を下り、繰り返しは止めて大域へも渡さない。離して押し直せばまた 1 段下りる', (_label, target) => {
-    const onEscape = vi.fn();
-    render(<Tool onEscape={onEscape} onOtherKey={vi.fn()} />);
-    fireEvent.keyDown(target(), { key: 'Escape' });
-    expect(onEscape).toHaveBeenCalledTimes(1);
-    // `fireEvent` は、既定の動きが止められると false を返す。
-    expect(fireEvent.keyDown(target(), { key: 'Escape', repeat: true })).toBe(false);
-    expect(fireEvent.keyDown(target(), { key: 'Escape', repeat: true })).toBe(false);
-    expect(onEscape).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(target(), { key: 'Escape' });
-    expect(onEscape).toHaveBeenCalledTimes(2);
+describe('B453: useToolKeydown',()=>{
+  it('付ける局面だけ登録し、繰り返しの描画・受け手の交換・解除で二重に動かない',()=>{
+    const first=vi.fn(),second=vi.fn(),other=vi.fn();
+    const h=renderHook(({active,onEscape}:{active:boolean;onEscape:UseToolKeydownOptions['onEscape']})=>
+      useToolKeydown({active,confirmOpen:null,escapeInEditable:false,onEscape,onOtherKey:other,deps:[active,onEscape,other]}),
+      {initialProps:{active:false,onEscape:first}});
+    key(window,'Escape');
+    expect(first).not.toHaveBeenCalled();
+    h.rerender({active:true,onEscape:first});
+    const e=key(window,'Escape');
+    expect(first).toHaveBeenCalledWith(e,{inEditable:false,target:expect.objectContaining({tagName:'BODY',isContentEditable:false})});
+    expect(e.defaultPrevented).toBe(false);
+    h.rerender({active:true,onEscape:first});
+    key(window,'Enter');
+    expect(other).toHaveBeenCalledOnce();
+    h.rerender({active:true,onEscape:second});
+    key(window,'Escape');
+    expect(first).toHaveBeenCalledOnce();
+    expect(second).toHaveBeenCalledOnce();
+    h.unmount();
+    key(window,'Escape');
+    expect(second).toHaveBeenCalledOnce();
   });
-
-  it('押しっぱなしの Enter は道具へ渡さず、焦点のあるボタンも押させない。最初の 1 打と、文字の欄の中は変えない', () => {
-    const onOtherKey = vi.fn();
-    render(<Tool onEscape={vi.fn()} onOtherKey={onOtherKey} />);
-    expect(fireEvent.keyDown(document.body, { key: 'Enter', repeat: true })).toBe(false);
-    expect(onOtherKey).not.toHaveBeenCalled();
-    fireEvent.keyDown(document.body, { key: 'Enter' });
-    expect(onOtherKey).toHaveBeenCalledTimes(1);
-    expect(fireEvent.keyDown(screen.getByTestId('name'), { key: 'Enter', repeat: true })).toBe(true);
-    expect(onOtherKey).toHaveBeenCalledTimes(1);
+  it('その他の打鍵を持たない道具では未処理の打鍵を止めず、段だけが既定の動きを止められる',()=>{
+    const escape=vi.fn((e:KeyboardEvent)=>e.preventDefault());
+    renderHook(()=>useToolKeydown({active:true,confirmOpen:null,escapeInEditable:false,onEscape:escape,deps:[]}));
+    expect(key(window,'Enter').defaultPrevented).toBe(false);
+    expect(key(window,'Escape').defaultPrevented).toBe(true);
+    expect(escape).toHaveBeenCalledOnce();
   });
-
-  it('ほかの打鍵の繰り返しは、今までどおり道具へ渡す', () => {
-    const onOtherKey = vi.fn();
-    render(<Tool onEscape={vi.fn()} onOtherKey={onOtherKey} />);
-    expect(fireEvent.keyDown(document.body, { key: 'Backspace', repeat: true })).toBe(true);
-    expect(onOtherKey).toHaveBeenCalledTimes(1);
+  it.each([false,true])('文字入力中のEscapeは指定した道具だけ（%s）、その他のキーは文字の欄に残す',allow=>{
+    const escape=vi.fn(),other=vi.fn();
+    render(<><input data-testid="text" data-pristine="true"/><input data-testid="range" type="range"/></>);
+    renderHook(()=>useToolKeydown({active:true,confirmOpen:()=>false,escapeInEditable:allow,onEscape:escape,onOtherKey:other,deps:[]}));
+    const input=screen.getByTestId('text');
+    key(input,'Enter');
+    key(input,'z',{ctrlKey:true});
+    expect(other).not.toHaveBeenCalled();
+    key(input,'Escape');
+    if(allow)expect(escape).toHaveBeenCalledWith(expect.any(KeyboardEvent),{inEditable:true,target:expect.objectContaining({tagName:'INPUT',pristine:true})});
+    else expect(escape).not.toHaveBeenCalled();
+    // 文字入力でない control はここで止めず、道具の局面条件に委ねる。
+    key(screen.getByTestId('range'),'Enter');
+    expect(other).toHaveBeenCalledOnce();
+  });
+  it('自分の確認を毎回読み、他の板/メニュー/IME は関門ありなら落とす。nullとは別',()=>{
+    let open=false;
+    const escape=vi.fn(),other=vi.fn();
+    const h=renderHook(({gated}:{gated:boolean})=>useToolKeydown({active:true,confirmOpen:gated?()=>open:null,
+      escapeInEditable:true,onEscape:escape,onOtherKey:other,deps:[gated]}),{initialProps:{gated:true}});
+    key(window,'Enter');
+    open=true;
+    key(window,'Enter');
+    key(window,'Escape');
+    expect(other).toHaveBeenCalledOnce();
+    expect(escape).toHaveBeenCalledOnce();
+    open=false;
+    const panel=render(<div data-testid="parent" hidden><div role="dialog">板</div></div>);
+    key(window,'Enter'); // hidden の祖先の板は開いていない
+    expect(other).toHaveBeenCalledTimes(2);
+    panel.rerender(<div role="menu">メニュー</div>);
+    key(window,'Escape');
+    key(window,'Enter');
+    expect(escape).toHaveBeenCalledOnce();
+    expect(other).toHaveBeenCalledTimes(2);
+    panel.unmount();
+    key(window,'Escape',{isComposing:true});
+    key(window,'Enter',{isComposing:true});
+    expect(escape).toHaveBeenCalledOnce();
+    expect(other).toHaveBeenCalledTimes(2);
+    h.rerender({gated:false});
+    const menu=render(<div role="dialog">板</div>);
+    key(window,'Escape',{isComposing:true});
+    key(window,'Enter');
+    expect(escape).toHaveBeenCalledTimes(2);
+    expect(other).toHaveBeenCalledTimes(3);
+    menu.unmount();
   });
 });

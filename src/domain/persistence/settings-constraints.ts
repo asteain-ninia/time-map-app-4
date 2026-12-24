@@ -4,12 +4,12 @@
 // WHY THIS EXISTS (bug-hunt fix): the Zod schema (`./schema`) validates most
 // numeric settings as a bare finite number with NO range or ordering refinement.
 // The UI's settings form DID enforce these rules (zoom 0.1×..10000× + min ≤ max,
-// flattening ∈ [0,1), timelineMinYear < timelineMaxYear, gridOpacity ∈ [0,1],
+// flattening ∈ [0,0.99], timelineMinYear < timelineMaxYear, gridOpacity ∈ [0,1],
 // renderFps ∈ [1,60], snapDistance ≥ 0, …), but only on the UI confirm path —
 // a crafted / corrupted manifest loaded straight through the parse boundary
 // (`parseManifest` → Zod) bypassed every one of them. The result was a
 // structurally "valid" project carrying timelineMinYear > timelineMaxYear,
-// renderFps = 0, zoomMin > zoomMax, flattening ≥ 1 (degenerate geodesy),
+// renderFps = 0, zoomMin > zoomMax, flattening > 0.99 (degenerate geodesy near 1),
 // gridOpacity outside [0,1], snapDistance ≤ 0, etc. — values that break timeline
 // derivation / rendering / area math, and which the domain consistency layer
 // (`./consistency`, feature-graph semantics) does not cover.
@@ -59,13 +59,11 @@ export const MIN_RENDER_FPS = 1;
 export const MAX_RENDER_FPS = 60;
 
 /**
- * Flattening f is dimensionless and must lie in [0, 1): f = 0 is a true sphere;
- * f → 1 collapses the latitude scale to 0 (degenerate geodesy — every meridian
- * length / latitude-aware area becomes 0), and f ≥ 1 inverts it. Spec §4.3 / U04.
+ * 扁平率は 0（球）以上 0.99 以下（FR-109。所有者の裁定 2026-12-24、B442）。1 では極半径が 0 になり、
+ * 1 のひとつ手前では測地の式が倍精度で距離・面積を保てない。上限ちょうども入れられる。
  */
 export const FLATTENING_MIN = 0;
-/** Exclusive upper bound: flattening must be strictly < 1. */
-export const FLATTENING_MAX_EXCLUSIVE = 1;
+export const FLATTENING_MAX = 0.99;
 
 /** FR-10 user-settable zoom-limit boundary: [0.1×, 10000×]. */
 export const ZOOM_LIMIT_FLOOR = 0.1;
@@ -82,12 +80,12 @@ export function isValidEquatorKm(equatorKm: number): boolean {
   return isFiniteNumber(equatorKm) && equatorKm > 0;
 }
 
-/** Flattening must be finite and in [0, 1) (true sphere .. just-shy-of-degenerate). */
+/** Flattening must be finite and in [0, 0.99]. */
 export function isValidFlattening(flattening: number): boolean {
   return (
     isFiniteNumber(flattening) &&
     flattening >= FLATTENING_MIN &&
-    flattening < FLATTENING_MAX_EXCLUSIVE
+    flattening <= FLATTENING_MAX
   );
 }
 

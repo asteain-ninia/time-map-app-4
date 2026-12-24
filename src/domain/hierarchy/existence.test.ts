@@ -8,7 +8,14 @@ import { resolveAt, type AnchorSeries } from '../anchor-series';
 import { editFeatureInterval, endRunAt, type TimeInterval } from '../affiliation/interval-edit';
 import { createColorInfo, createBasicAttributes } from '../attributes';
 import { aggregate, anchorOf, fid, leafTile, randomHistories } from '../deletion/fixtures';
-import { createLeafFeature, createPointFeature, FEATURE_KIND, type Feature } from '../feature';
+import {
+  createLeafFeature,
+  createLineFeature,
+  createPointFeature,
+  FEATURE_KIND,
+  referencedVertexIds,
+  type Feature,
+} from '../feature';
 import { asVertexId } from '../ids';
 import { generateSyntheticProject } from '../perf/synthetic';
 import { distinctAnchorTimes } from '../persistence/consistency';
@@ -17,7 +24,7 @@ import { getCalendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { createCoordinate } from '../coordinate';
-import { createVertex, type Vertex } from '../vertex';
+import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import {
   absentAggregates,
@@ -29,9 +36,12 @@ import {
   existingFeatures,
   existingSlice,
   existingSliceAt,
+  featuresWithOtherVertices,
   recordedAbsenceCauseAt,
   recordedSliceAt,
   sliceVertexStore,
+  type Slice,
+  type SliceEntry,
 } from './existence';
 
 const calendar = getCalendar('gregorian');
@@ -530,5 +540,91 @@ describe('速さ（5,000 件 × 錨 10 本）', () => {
     expect(coldCost, JSON.stringify(cold)).toBeLessThan(60);
     // 合成データは下位領域の無い集約地物を持たないので、読み取りは記録と同じ配列を返す。
     for (const s of slices) expect(existingFeatures(s)).toBe(s);
+  });
+});
+
+describe('断面どうしの差から、引く頂点の体が違うかもしれない地物を出す', () => {
+  // 同じ id の体を 2 つずつ用意し、どの錨がどちらの体を持つか・地物がどの id を引くか（自分の錨に無い id も）を乱数で選ぶ。
+  const POOL = 6;
+  const bodies = Array.from({ length: POOL }, (_, i) =>
+    [0, 1].map((side) => createVertex(asVertexId(`v${String(i)}`), createCoordinate(i, side))),
+  );
+  const store = (picks: readonly number[]) =>
+    createVertexStore(picks.flatMap((side, i) => (side === 2 ? [] : [bodies[i]![side]!])));
+  const lines = Array.from({ length: 8 }, (_, i) =>
+    createLineFeature(fid(`f${String(i)}`), createBasicAttributes('線', 0, 1), COLOR, [
+      asVertexId(`v${String(i % POOL)}`),
+      asVertexId(`v${String((i * 2 + 1) % POOL)}`),
+    ]),
+  );
+  const entries = (owner: number): fc.Arbitrary<readonly SliceEntry[]> =>
+    fc
+      .record({
+        picks: fc.array(fc.integer({ min: 0, max: 2 }), { minLength: POOL, maxLength: POOL }),
+        features: fc.subarray(lines, { maxLength: 3 }),
+        at: fc.integer({ min: 0, max: POOL - 1 }),
+        side: fc.integer({ min: 0, max: 2 }),
+      })
+      .map(({ picks, features, at, side }) => {
+        const ownerId = fid(`o${String(owner)}`);
+        return [
+          { ownerId, features, vertices: store(picks) },
+          // 同じ系列の別の錨: 頂点 1 つの体だけが違う（消えた・現れた・動いた）。
+          { ownerId, features, vertices: store(picks.map((p, i) => (i === at ? side : p))) },
+        ];
+      });
+  const OWNERS = [0, 1, 2, 3];
+  const sliceOf = (entries: readonly SliceEntry[]): Slice => ({ entries, features: entries.flatMap((e) => e.features) });
+  /** 2 つの断面。系列ごとに、片方だけに居る・両方で同じ錨・両方で別の錨のどれか。 */
+  const pair = fc
+    .tuple(...OWNERS.map((o) => fc.tuple(entries(o), fc.constantFrom('same', 'same', 'other', 'from', 'to'))))
+    .map((rows) => {
+      const from = rows.flatMap(([[a], how]) => (how === 'to' ? [] : [a!]));
+      const to = rows.flatMap(([[a, b], how]) => (how === 'from' ? [] : [how === 'same' ? a! : b!]));
+      return { from: sliceOf(from), to: sliceOf(to) };
+    });
+
+  it('違う体を引く地物を 1 つも漏らさない。同じ断面なら何も返さない', () => {
+    let missedNothing = 0;
+    fc.assert(
+      fc.property(pair, ({ from, to }) => {
+        const got = featuresWithOtherVertices(from, to)!;
+        const [a, b] = [sliceVertexStore(from), sliceVertexStore(to)];
+        for (const f of to.features) {
+          const differs = referencedVertexIds(f).some((id) => a.byId.get(id) !== b.byId.get(id));
+          if (differs) expect(got.has(f)).toBe(true);
+          else if (!got.has(f)) missedNothing += 1;
+        }
+        expect(featuresWithOtherVertices(to, to)!.size).toBe(0);
+      }),
+      { numRuns: 500 },
+    );
+    // 全部を返すだけの実装ではないこと。
+    expect(missedNothing).toBeGreaterThan(0);
+  });
+
+  it('後ろの系列の錨から頂点が消えて、前の系列の体が出てくる地物も入れる', () => {
+    const own: SliceEntry = { ownerId: fid('o0'), features: [lines[0]!], vertices: store([0, 0, 2, 2, 2, 2]) };
+    const later = (picks: readonly number[]): SliceEntry => ({ ownerId: fid('o1'), features: [], vertices: store(picks) });
+    const [from, to] = [sliceOf([own, later([1, 2, 2, 2, 2, 2])]), sliceOf([own, later([2, 2, 2, 2, 2, 2])])];
+    expect(featuresWithOtherVertices(from, to)).toEqual(new Set([lines[0]]));
+  });
+
+  it('系列の順が 2 つの断面で違えば決めない（後勝ちの相手が替わる）', () => {
+    const one: SliceEntry = { ownerId: fid('o0'), features: [lines[0]!], vertices: store([0, 0, 0, 0, 0, 0]) };
+    const two: SliceEntry = { ownerId: fid('o1'), features: [], vertices: store([1, 1, 1, 1, 1, 1]) };
+    expect(featuresWithOtherVertices(sliceOf([one, two]), sliceOf([two, one]))).toBeUndefined();
+    expect(featuresWithOtherVertices(sliceOf([one, one]), sliceOf([one]))).toBeUndefined();
+  });
+
+  it('地物を絞った頂点の表は、その地物が引く頂点について全部の表と同じ体を引き、ほかは載せない', () => {
+    fc.assert(
+      fc.property(pair, fc.subarray(lines), ({ to }, only) => {
+        const [all, some] = [sliceVertexStore(to), sliceVertexStore(to, only)];
+        const wanted = new Set(only.flatMap((f) => referencedVertexIds(f)));
+        for (const id of wanted) expect(some.byId.get(id)).toBe(all.byId.get(id));
+        for (const id of some.byId.keys()) expect(wanted.has(id)).toBe(true);
+      }),
+    );
   });
 });

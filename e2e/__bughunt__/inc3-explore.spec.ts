@@ -119,7 +119,7 @@ test.describe('増分 3 の探索 — 東西の地図端で分断された大陸
       );
 
       // ---------------------------------------------------------------------
-      // ① 地図の東端と西端をまたぐ 1 辺（N-51 の地雷そのもの）
+      // ① 世界を一周する三角形。東端から西端へ閉じる辺が 180 度を超える（N-51 の地雷そのもの）
       // ---------------------------------------------------------------------
       await armAddAreaTool(page);
       const b = await addInputLayerBox(page);
@@ -130,11 +130,11 @@ test.describe('増分 3 の探索 — 東西の地図端で分断された大陸
 
       await placeVertices(page, [
         [west, top],
+        [b.x + b.width / 2, bottom],
         [east, top],
-        [east, bottom],
       ]);
       const placed = (await page.getByTestId('add-vertex-count').textContent()) ?? '';
-      rec(`[観察] 東西の端をまたぐ三角形: 置けた頂点 ${placed} 個`);
+      rec(`[観察] 世界を一周する三角形: 置けた頂点 ${placed} 個`);
 
       if (placed === '3') {
         await page.getByTestId('add-complete').click();
