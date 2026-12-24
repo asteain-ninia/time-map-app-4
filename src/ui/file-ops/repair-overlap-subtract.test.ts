@@ -23,14 +23,14 @@ vi.mock(import('../../domain/geometry/boolean-ops'), async (importOriginal) => {
   const hasLongRing = (shape: GeoMultiPolygon) => shape.some((poly) => poly.some((ring) => ring.length > 3));
   return {
     ...geometry,
-    intersection: (...args: Parameters<typeof geometry.intersection>) => {
+    settledIntersection: (...args: Parameters<typeof geometry.settledIntersection>) => {
       const [a, b] = args;
       // 1100年のA（角が経度5・緯度-3）と、辺の途中に頂点が増えたBの組だけ計算できない。
       if (degenerate.intersection &&
           ((hasVertex(a, 5, -3) && hasLongRing(b)) || (hasVertex(b, 5, -3) && hasLongRing(a)))) {
         return { status: geometry.BOOLEAN_OP_STATUS.Rejected, op: geometry.BOOLEAN_OP.Intersection, violations: [] };
       }
-      return geometry.intersection(...args);
+      return geometry.settledIntersection(...args);
     },
     difference: (...args: Parameters<typeof geometry.difference>) => {
       const [a, b] = args;

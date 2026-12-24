@@ -245,7 +245,6 @@ export function applyResolutionAt(
     state: DomainRoot,
     time: TimePoint,
     resolution: Resolution,
-    onlyIfStillOverlapping: boolean,
     /** 期間の途中の錨を削るとき（下の注記）。どちらかがその年に面として居なければ、何もしない。 */
     optional = false,
     /** 戻さない優先した面の頂点（下の B310 の注記）。 */
@@ -278,17 +277,12 @@ export function applyResolutionAt(
     const priorityArea = resolveLeafShape(priority.shape, vertices);
     if (adjustArea === undefined || priorityArea === undefined) return undefined;
     // 前の年の解決で削った形がこの年まで続いている、または板の別の行で優先した面が先に削られた（B481）なら、
-    // もう重なっていない（錨を増やさない）。1 つの年だけの行では、重なるかどうかを計算で決められなかったときは
-    // 飛ばさずに削る。飛ばすと、重なったままの 2 つの面を確定してしまう（削れなければ下で断る）。
-    let undecided = false;
-    const overlapping = detectTerminalOverlaps(
-      [
-        { id: adjustId, shape: adjustArea },
-        { id: priority.id, shape: priorityArea },
-      ],
-      { onUndecided: () => { undecided = true; } },
-    ).length > 0;
-    if (!overlapping && (onlyIfStillOverlapping || !undecided)) return state;
+    // もう重なっていない（錨を増やさない）。
+    const overlapping = detectTerminalOverlaps([
+      { id: adjustId, shape: adjustArea },
+      { id: priority.id, shape: priorityArea },
+    ]).length > 0;
+    if (!overlapping) return state;
 
     // 面の全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105）。処理は
     // 分け残しと同じ 1 本（開発ガイド §5.44）。引いた結果を整列し直さない（1 つの連続の枠にある）。
@@ -432,11 +426,11 @@ export function applyResolutionAt(
       // 重なりの検出が切れ目として挙げた後の年だけ、失った共通の角による隙間を調べる。
       const unbroken = times.length > 1 ? sourceForBrokenRings(state, work, adjustId, time) : undefined;
       let source = unbroken ?? (inside ? work : sourceForGapRetrim(state, work, resolution, time, cutCorners) ?? work);
-      let next = trimAt(source, time, resolution, inside || times.length > 1, inside, withheld, sliding, stopAt(adjustId, time));
+      let next = trimAt(source, time, resolution, inside, withheld, sliding, stopAt(adjustId, time));
       // 壊れた輪を戻した形は、もう優先した面と重ならなくても採る。削り直せなければ、壊れた形へは戻さずに断る。
       if (unbroken === undefined && source !== work && (next === undefined || next === source)) {
         source = work;
-        next = trimAt(work, time, resolution, inside || times.length > 1, inside, withheld, sliding, stopAt(adjustId, time));
+        next = trimAt(work, time, resolution, inside, withheld, sliding, stopAt(adjustId, time));
       }
       if (next === undefined) return undefined;
       // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。
