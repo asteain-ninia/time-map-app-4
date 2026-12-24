@@ -998,6 +998,13 @@ export function App(): JSX.Element {
     },
     [statusMessageStore],
   );
+  /** 出した結果の後ろに文を続ける口（{@link announceResult} の直後に使う）。 */
+  const announceAfterResult = useCallback(
+    (text: string): void => {
+      statusMessageStore.noticeAfter(text);
+    },
+    [statusMessageStore],
+  );
 
   /**
    * **拒否理由の共通枠**（増分 4 の中身 10 / G-20・G-23 の 87 件の出口。設計書 §H.5）。
@@ -1583,6 +1590,7 @@ export function App(): JSX.Element {
   } = useEditHistory({
     store,
     announceResult,
+    announceAfterResult,
     basemapStaging,
     keepRangeClampNotice,
     propertyDraftStatus,

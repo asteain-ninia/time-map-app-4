@@ -13,11 +13,13 @@
 // 現れるなら、その年も渡す（子が最上位なのはその年まで）。純粋なので単体で固定できる。
 
 import { LEAF_PERIOD_SOURCE, type LeafPeriod } from '../../domain/affiliation/aggregate-leaf-period';
-import type { CascadedEnd } from '../../domain/affiliation/interval-edit';
-import type { FeatureId } from '../../domain/ids';
+import { aggregatesGoneBetween, type CascadedEnd } from '../../domain/affiliation/interval-edit';
+import { featureDisplayNameIn } from '../../domain/editing/containing-history';
+import { idToString, type FeatureId } from '../../domain/ids';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
+import type { DomainRoot } from '../consistency-context';
 import type { ImpactGroup } from '../shell/ImpactConfirmDialog';
 import { formatTimePoint } from '../timeline/time-display';
 
@@ -56,6 +58,22 @@ export function cascadedImpactsFrom(
     existsNowhere: c.existsNowhere,
     ...(c.returnsAt === null ? {} : { returnsAt: c.returnsAt, returnsAsLeaf: c.returnsAsLeaf }),
   }));
+}
+
+/**
+ * 一緒に終わる集約地物に名前と年を付ける（B78）。「この年に終わったことにする」の板・錨を消す板・
+ * 重なりの解決の後の知らせがここを通る（教訓 5.44）。名前は仮決定 74 の 1 本
+ * （{@link featureDisplayNameIn}。その年に居て名前が無ければ id、居なければ記録から引く）。
+ */
+export function cascadedImpactsOf(
+  root: DomainRoot,
+  cascaded: readonly CascadedEnd[],
+  calendar: Calendar,
+): readonly CascadedImpact[] {
+  return cascadedImpactsFrom(
+    cascaded,
+    (featureId, at) => featureDisplayNameIn(root.histories, featureId, at, calendar) ?? idToString(featureId),
+  );
 }
 
 /**
@@ -140,6 +158,21 @@ export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar
       : PROPERTY_STRINGS.endHereDoneCascadedReturns(join(g.names), g.year),
   );
   return [...ends, ...whole, ...recordKept, ...returns].join('');
+}
+
+/**
+ * 確定した後の画面の一番下の行に続ける、どの年にも存在しなくなった集約地物の文（無ければ空文字。B572〜B575）。確定の前の記録 `before` と後の記録 `after` を比べて数えるので、道具によらない。`mergedAway` は、合体（結合）の
+ * 対象に選ばれて 1 つになった地物（下位領域を失ったのではないので言わない）。
+ */
+export function goneAggregatesStatus(
+  before: DomainRoot,
+  after: DomainRoot,
+  mergedAway: readonly FeatureId[],
+  calendar: Calendar,
+): string {
+  const gone = aggregatesGoneBetween(before.histories, after.histories, null, calendar)
+    .filter((c) => !mergedAway.includes(c.featureId));
+  return cascadedDoneStatus(cascadedImpactsOf(before, gone, calendar), calendar);
 }
 
 /**
