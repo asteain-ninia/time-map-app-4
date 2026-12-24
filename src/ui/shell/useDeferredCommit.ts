@@ -24,8 +24,20 @@ export type CommitScheduler = (run: () => void) => void;
 /**
  * 既定の遅らせ方: 1 枚描かせてから始める。`requestAnimationFrame` が無い環境
  * （古い jsdom・Node）では `setTimeout` だけに落ちる。
+ *
+ * 窓が隠れている（最小化した）間は、描くものが無く、`setTimeout` は約 1 秒に 1 回まで絞られる。区切って進む計算は
+ * 区切りごとにここを通るので、数秒の計算が何分にもなる。そのあいだは絞られない `MessageChannel` で続ける（B535）。
  */
 export const defaultCommitScheduler: CommitScheduler = (run) => {
+  if (typeof document !== 'undefined' && document.hidden) {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      run();
+    };
+    channel.port2.postMessage(null);
+    return;
+  }
   let started = false;
   const start = (): void => {
     if (started) return;
@@ -34,7 +46,7 @@ export const defaultCommitScheduler: CommitScheduler = (run) => {
   };
   if (typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(start);
-    // 隠れたウィンドウでは requestAnimationFrame が来ないことがある。
+    // 待っている間に窓が隠れると requestAnimationFrame が来ない。
     // そのままでは保存・確定が永久に終わらないので、時間切れで進める。
     setTimeout(start, 100);
     return;

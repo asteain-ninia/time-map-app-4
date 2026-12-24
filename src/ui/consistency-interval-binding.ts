@@ -60,6 +60,7 @@ import {
   type TimeInterval,
 } from '../domain/affiliation/interval-edit';
 import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
+import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import { existenceIntervals } from '../domain/hierarchy/existence';
 import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
@@ -242,7 +243,7 @@ function editIntervalState(
     const series = root.histories.find((h) => h.featureId === intent.featureId)?.series;
     if (series !== undefined) {
       const refusal = endHereSurvivalRefusal(
-        series, intent.featureId, intent.at, calendar, () => liveExistenceIndex(root, calendar), root.histories, intent.anchorId,
+        series, intent.featureId, intent.at, calendar, () => liveExistenceIndex(root, calendar), intent.anchorId,
       );
       if (refusal === 'endHereNoSurvivingPeriod') return { ok: false, reason: { code: refusal } };
     }
@@ -962,6 +963,12 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
   /** 重なりの解決の［適用］の口。一気に進む形も区切って進む形も、同じ口で確定する。 */
   const resolvePortsFor = (proposal: EditProposal<IntervalSnapshot>): ConsistencyPorts<DomainRoot, IntervalSnapshot> => ({
     ...portsFor(proposal),
+    // 解決で面の全域を失うと、その上位領域がどの年にも存在しなくなることがある。編集そのものと同じ片付けを、確定の前の
+    // 記録と比べて当てる（B374。試しの記録と比べると、確定の前から存在しない記録まで片付ける）。
+    settleBeforeCommit: (baseline, finalState) => {
+      const histories = settleVacatedAggregates(baseline.histories, finalState.histories, calendar);
+      return histories === finalState.histories ? finalState : { ...finalState, histories };
+    },
     // B322: 元の記録からそのまま運んだ形だけは、期間を動かした直後と比べる。
     // 期間の編集で作った形には、従来どおり編集の前から傷が増えていないかも問う。
     checkBeforeCommit: (finalState, trialState) =>

@@ -1,12 +1,13 @@
 // 右サイドバーのプロパティの編集を確定へ結ぶ hook 2 つ。素性・色・資料の保存と「この年に歴史の錨を作る」
 // （usePropertyEditDispatch）、存続期間の編集（useAnchorIntervalDispatch）。組み立て（App.tsx）が呼ぶ。
 
-import { visibleRestoredChildren } from '../../domain/affiliation/interval-edit';
+import { aggregatesGoneBetween, visibleRestoredChildren } from '../../domain/affiliation/interval-edit';
 import {
   type AnchorIntervalEditDispatch,
   type ImmediateIntervalIntent,
   type IntervalBoundaryIntent,
   type PropertySaveStep,
+  cascadedImpactLines,
   cascadedImpactsFrom,
   type CascadedImpact,
   EDIT_PLAN_STRINGS,
@@ -86,6 +87,26 @@ export function cascadedImpactsOf(
     cascaded,
     (featureId, at) => featureDisplayNameIn(root.histories, featureId, at, calendar) ?? idToString(featureId),
   );
+}
+
+/**
+ * 存続期間の編集で一緒に終わる、編集した地物 `featureId` 以外の集約地物。どの年にも存在しなくなるものは、操作の列と
+ * 重なりの解決が全部済んだ記録 `after` から数える（途中の姿では残っていた・消えていた上位領域を言い違えない）。
+ * ［保存］の前の確認と、確定した後の状態行が通す。
+ */
+function cascadedOthers(
+  root: DomainRoot,
+  after: DomainRoot,
+  cascaded: readonly CascadedEnd[],
+  featureId: FeatureId,
+  calendar: Calendar,
+): readonly CascadedEnd[] {
+  const gone = aggregatesGoneBetween(root.histories, after.histories, featureId, calendar);
+  const goneIds = new Set(gone.map((c) => c.featureId));
+  return [
+    ...cascaded.filter((c) => c.featureId !== featureId && !c.existsNowhere && !goneIds.has(c.featureId)),
+    ...gone,
+  ];
 }
 
 /**
@@ -652,15 +673,12 @@ export function useAnchorIntervalDispatch({
                 .join('');
         // 末端地物にした区間（B74）・ほかの集約地物が一緒に終わった文を、
         // 決まった順に続ける（`intervalDoneStatus`）。ほかの集約地物は、押す前のダイアログと同じ材料から言う（終わる年・
-        // 記録ごと無くなるか・再び現れる年。バグ狩り hunt6 の F4 の審査）。
+        // どの年にも存在しなくなるか・再び現れる年。バグ狩り hunt6 の F4 の審査）。
         return intervalDoneStatus(
           {
             restoredStatus,
             leafPeriods,
-            others: cascadedImpactsFrom(
-              cascaded.filter((c) => c.featureId !== featureId),
-              nameAt,
-            ),
+            others: cascadedImpactsFrom(cascadedOthers(root, live, cascaded, featureId, calendar), nameAt),
           },
           calendar,
         );
@@ -763,15 +781,11 @@ export function useAnchorIntervalDispatch({
           commitSteps(steps);
           return;
         }
-        // 確認が要る操作は、その操作の手前まで当てた根で材料を作り、1 枚ずつ聞く。答えを持たせて同じ保存を
-        // 最初からやり直すので、途中で取りやめれば何も確定しない。
-        for (const [k, original] of steps.entries()) {
-          if (!('op' in original)) continue;
-          const root = rootBeforeStep(before.domain, steps, k);
-          const step = stepOnAnchorAt(root, steps, k);
-          if (!('op' in step) || step.op !== ANCHOR_INTERVAL_OP.SetEnd) continue;
-          const question = unendQuestion(root, step, calendar);
-          if (question === null) continue;
+        /** 確認を 1 枚出し、答えたら（記録も入力も変わっていなければ）`proceed` へ進む。取りやめれば何も確定しない。 */
+        const ask = (
+          view: Omit<ImpactConfirmDialogProps, 'onModalChange' | 'onConfirm' | 'onCancel'>,
+          proceed: (choice?: string) => void,
+        ): void => {
           if (before.refuseEditDuringLoad() || !canEdit(before.mode) || askingRef.current) return;
           const propertyDraft = propertyDraftStatus.readReplacementDraft();
           let answered = false;
@@ -782,7 +796,7 @@ export function useAnchorIntervalDispatch({
           };
           askingRef.current = true;
           setIntervalConfirmation({
-            ...question.view,
+            ...view,
             onCancel: close,
             onConfirm: (choice) => {
               if (answered) return;
@@ -794,15 +808,56 @@ export function useAnchorIntervalDispatch({
                 return;
               }
               try {
-                anchorIntervalDispatchRef.current?.dispatchPropertySave(
-                  steps.map((s, i) => (i === k ? question.approve(choice) : s)),
-                  onCommitted,
-                );
+                proceed(choice);
               } catch (err) {
                 statusMessageStore.failure(err instanceof Error ? err.message : String(err));
               }
             },
           });
+        };
+        // 確認が要る操作は、その操作の手前まで当てた根で材料を作り、1 枚ずつ聞く。答えを持たせて同じ保存を
+        // 最初からやり直すので、途中で取りやめれば何も確定しない。
+        for (const [k, original] of steps.entries()) {
+          if (!('op' in original)) continue;
+          const root = rootBeforeStep(before.domain, steps, k);
+          const step = stepOnAnchorAt(root, steps, k);
+          if (!('op' in step) || step.op !== ANCHOR_INTERVAL_OP.SetEnd) continue;
+          const question = unendQuestion(root, step, calendar);
+          if (question === null) continue;
+          ask(question.view, (choice) => {
+            anchorIntervalDispatchRef.current?.dispatchPropertySave(
+              steps.map((s, i) => (i === k ? question.approve(choice) : s)),
+              onCommitted,
+            );
+          });
+          return;
+        }
+        // ほかの集約地物がどの年にも存在しなくなるなら、確定の前に名前つきで言う（B374）。断られる保存は確定が理由を言う。
+        const others = whole.ok && steps.some((s) => 'op' in s)
+          ? cascadedOthers(before.domain, whole.finalState, whole.cascaded, steps[0]!.featureId, calendar)
+          : [];
+        if (others.some((c) => c.existsNowhere)) {
+          const { featureId } = steps[0]!;
+          const target = featureByIdAt(before.domain, before.currentTime, featureId);
+          ask(
+            {
+              testIdPrefix: 'interval-save-impact',
+              title: PROPERTY_STRINGS.intervalSaveTitle(
+                target === undefined ? idToString(featureId) : featureDisplayName(target),
+              ),
+              groups: [
+                {
+                  testId: 'cascaded',
+                  heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded,
+                  lines: cascadedImpactLines(cascadedImpactsOf(before.domain, others, calendar)),
+                },
+              ],
+              confirmLabel: PROPERTY_STRINGS.intervalSaveConfirm,
+              cancelLabel: PROPERTY_STRINGS.impactCancel,
+              note: PROPERTY_STRINGS.impactUndoNote,
+            },
+            () => { commitSteps(steps, onCommitted); },
+          );
           return;
         }
         commitSteps(steps, onCommitted);

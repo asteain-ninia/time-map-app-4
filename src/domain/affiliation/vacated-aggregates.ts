@@ -1,0 +1,115 @@
+// 確定で下位領域を全て失い、**どの年にも存在しなくなった上位領域** の、残った空の記録を片付ける 1 本。
+// 所属変更・合体（結合）・存続期間の編集（「この年に終わったことにする」・歴史の錨の削除を含む）と、存続期間の
+// 編集の重なりの解決の後が通る（B374・B381・B496）。純粋。
+
+import { FEATURE_KIND, isDirectDomainLeaf } from '../feature';
+import { effectiveEnd } from '../anchor-series';
+import { existenceDiff, existenceIndexOf, existenceIntervals, type ExistenceIndex } from '../hierarchy/existence';
+import type { FeatureId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import type { Calendar } from '../time/calendar';
+
+import { changedHistoryIds, intersectIntervals, type TimeInterval } from './interval-edit';
+import { scrubReferencesToVanished } from './vanished-references';
+
+/** `ids` と、記録 `index` のどこかの年にその上位領域だった地物（上へたどれる全部）。 */
+export function withAncestors(index: ExistenceIndex, ids: Iterable<FeatureId>): ReadonlySet<FeatureId> {
+  const out = new Set(ids);
+  for (const id of out) {
+    for (const { parentId } of index.spansOf.get(id) ?? []) if (parentId !== undefined) out.add(parentId);
+  }
+  return out;
+}
+
+/**
+ * 確定の前の記録 `before` と後の記録 `after` を比べ、書き換えた地物とその上位領域のうち、どの年にも存在しなく
+ * なったものの記録を {@link dropVacatedAggregates} で落とし、それを指す所属と下位領域の一覧の載りを外す。
+ */
+export function settleVacatedAggregates(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  if (before === after) return after;
+  const candidates = withAncestors(existenceIndexOf(before, calendar), changedHistoryIds(before, after));
+  return scrubReferencesToVanished(before, dropVacatedAggregates(before, after, candidates, calendar));
+}
+
+/**
+ * 居ない区間を切った後に、**下位領域の無い自分の記録だけが残って、どの年にも存在しなくなった上位領域** を
+ * 系列ごと落とす。
+ *
+ * - 見るのは `candidates`（この確定で下位領域を失いうる上位領域）だけで、`before` のどこかの年に存在していたものに
+ *   限る。前からどの年にも存在しない記録は触らない。
+ * - 下位領域の一覧にまだ載っているのが、もう記録の無い地物・この片付けで一緒に消える上位領域・載っている年には存在せず
+ *   ほかの年に存在する地物だけなら、空と数える。
+ *   消えた地物の一覧からの掃除（`scrubReferencesToVanished`）は後に走るので、数えないと、国が消えた連合が空のまま残る。
+ * - 重複した持ち主・別の系列に載る記録は修復の仕事なので触らない。直轄領の記録がなお指す国も残す。国の記録を
+ *   消して参照と印を外すと、存在しなかった直轄領がふつうの面として現れるため。
+ *
+ * 純粋。
+ */
+export function dropVacatedAggregates(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  candidates: Iterable<FeatureId>,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const emptied = new Set(candidates);
+  if (emptied.size === 0) return after;
+  /** 自分の空の記録だけの系列の、下位領域の一覧に残っている id と、載っている区間。 */
+  const listed = new Map<FeatureId, Map<FeatureId, TimeInterval[]>>();
+  for (const { featureId, series } of after) {
+    if (!emptied.has(featureId) || series.entries.length === 0) continue;
+    const children = new Map<FeatureId, TimeInterval[]>();
+    const own = series.entries.every(({ anchor, start }, i) => {
+      const [self] = anchor.snapshot.features;
+      if (anchor.snapshot.features.length !== 1 || anchor.snapshot.vertices.byId.size > 0) return false;
+      if (self?.id !== featureId || self.kind !== FEATURE_KIND.Aggregate) return false;
+      const interval = { start, end: effectiveEnd(series.entries, i, calendar) };
+      for (const id of self.childIds) children.set(id, [...(children.get(id) ?? []), interval]);
+      return true;
+    });
+    if (own) listed.set(featureId, children);
+  }
+  if (listed.size === 0) return after;
+  for (const histories of [before, after]) {
+    const seen = new Set<FeatureId>();
+    for (const history of histories) {
+      if (seen.has(history.featureId)) listed.delete(history.featureId);
+      seen.add(history.featureId);
+      for (const entry of history.series.entries) {
+        for (const feature of entry.anchor.snapshot.features) {
+          if (feature.id !== history.featureId) listed.delete(feature.id);
+          if (histories === after && isDirectDomainLeaf(feature) && feature.parentId !== undefined) {
+            listed.delete(feature.parentId);
+          }
+        }
+      }
+      if (listed.size === 0) return after;
+    }
+  }
+  const final = existenceIndexOf(after, calendar);
+  const removed = new Set(
+    existenceDiff(existenceIndexOf(before, calendar), final, listed.keys())
+      .filter((change) => change.whole)
+      .map((change) => change.featureId),
+  );
+  const remaining = new Set(after.map((history) => history.featureId).filter((id) => !removed.has(id)));
+  /** 残る地物 `child` がほかの年に存在し、一覧に載っている年にはどこにも存在しない（途中の年だけ居なくなった国の空の記録）。 */
+  const absentWhileListed = (child: FeatureId, spans: readonly TimeInterval[]): boolean => {
+    const exists = existenceIntervals(final, child);
+    return exists.length > 0 && intersectIntervals(exists, spans, calendar).length === 0;
+  };
+  // 残る地物を一覧に持つ上位領域は落とさない。落とさないと決めた上位領域を持つ、その上も同じ。
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const id of removed) {
+      if (![...listed.get(id)!].some(([child, spans]) => remaining.has(child) && !absentWhileListed(child, spans))) continue;
+      removed.delete(id);
+      remaining.add(id);
+      changed = true;
+    }
+  }
+  return removed.size === 0 ? after : after.filter((history) => !removed.has(history.featureId));
+}
