@@ -455,6 +455,12 @@ function violationsOf(seed: number): readonly string[] | null {
 }
 
 describe('合体（結合）: 消える地物を上位領域に指す記録は、その地物が居なくなる区間の中だけ結果地物を指す（B262・B77 の州 P）', () => {
+  // 7721: 主体 S の州が、後に戻る別の主体 M の下へ移る年に、結果地物が終わる。19474: 下位領域として続く末端地物が、結果地物の
+  // 下のほかの地物の下へ移ってから終わる。
+  it.each([7721, 19474])('予告が外れやすい例（種 %i）', (seed) => {
+    expect(violationsOf(seed)).toEqual([]);
+  });
+
   it('でたらめな操作の列の後の合体で、決まりから外れる所が無い', () => {
     let checked = 0;
     fc.assert(

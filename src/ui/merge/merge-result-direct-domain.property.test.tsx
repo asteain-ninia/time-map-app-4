@@ -193,6 +193,14 @@ function check(seed: number): void {
 }
 
 describe('集約地物を含む合体（結合）の結果地物の直轄領', () => {
+  // 888563885: 結果地物から外れて戻った主体が、もう一度終わる（2 回目は言わない）。755854804: 主体の終わりと同じ年に、残る主体の
+  // 直轄領の形も変わる。
+  it.each([888563885, 755854804])('予告が外れやすい例（種 %i）', (seed) => {
+    const { merged } = seen;
+    check(seed);
+    expect(seen.merged).toBe(merged + 1);
+  });
+
   it('どの年も 1 つ以下で、主体の土地を合わせた形になり、州と隣は変わらない', () => {
     fc.assert(fc.property(fc.integer({ min: 1, max: 2_000_000_000 }), check), { numRuns: Number(process.env['DD_RUNS'] ?? 120) });
     // 見たい形が、どれも実際に出ている。
