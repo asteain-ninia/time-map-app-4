@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { createColorInfo, withName, type ColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, fid } from '../../domain/deletion/fixtures';
@@ -53,9 +54,15 @@ const fillAt = (root: DomainProject, id: string, year: number): string | undefin
     .find((line) => line.startsWith(`${String(year)}:`))
     ?.split(':')[1];
 
-/** `targets` を `at` 年に合体し（プロパティは `inherit` から）、塗り直しを付けた命令と、確定した後の記録。 */
-function mergeWithRecolor(root: DomainProject, at: number, targets: readonly string[], inherit: string) {
-  const result = tryMerge(root, at, targets, 'RES', undefined, inherit);
+/** `targets` を `at` 年に合体し（プロパティは `inherit` から。置き場は `parent`）、塗り直しを付けた命令と、確定した後の記録。 */
+function mergeWithRecolor(
+  root: DomainProject,
+  at: number,
+  targets: readonly string[],
+  inherit: string,
+  parent: ParentDecision = parentNone,
+) {
+  const result = tryMerge(root, at, targets, 'RES', parent, inherit);
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${result.status}`);
   const command = maybeComposeAutoRecolor(result.command, root, timeOf(at));
   return { command, after: command.execute(root).state };
@@ -103,7 +110,25 @@ describe('合体（結合）でできた地物の色は、合体が作った後�
     const { after } = mergeWithRecolor(root, 100, ['A', 'B'], 'A');
     expect(fillAt(after, 'RES1', 100)).not.toBe(ORANGE);
     expect(fillAt(after, 'RES1', 300)).toBe(fillAt(after, 'RES1', 100));
-    expect(fillAt(after, resultDirectDomainId(after, 300), 300)).toBe(fillAt(after, 'RES1', 100));
+    expect(fillAt(after, directDomainIdUnder(after, 300), 300)).toBe(fillAt(after, 'RES1', 100));
+    expect(problems(after)).toEqual([]);
+  });
+
+  it('末端地物の置き場へ合体すると置き場にできる直轄領も、置き場が改名した年からも、合体した年に決まった色のまま', () => {
+    // P は A・B・C の北に並ぶ 1 枚の面。300 年に改名する。A と B を合体して P の下に置くと、P は集約地物と直轄領になる。
+    const p = tint(box('P', 0, 30, 10), GREEN);
+    const root = project([
+      hist('P', [[0, p], [300, renamed(p, '改名 P')]]),
+      hist('A', [[0, tint(box('A', 0), ORANGE)]]),
+      hist('B', [[0, tint(box('B', 10), BLUE)]]),
+      hist('C', [[0, tint(box('C', 20), ORANGE)]]),
+    ]);
+    expect(problems(root)).toEqual([]);
+    const { after } = mergeWithRecolor(root, 100, ['A', 'B'], 'A', parentExisting(fid('P')));
+    const id = directDomainIdUnder(after, 100, 'P');
+    expect(fills(after, id).map((line) => line.split(':')[0])).toEqual(['100', '300']);
+    expect(fillAt(after, id, 100)).not.toBe(GREEN);
+    expect(fillAt(after, id, 300)).toBe(fillAt(after, id, 100));
     expect(problems(after)).toEqual([]);
   });
 
@@ -137,9 +162,9 @@ const countryWorld = (ad300: Drawn): DomainProject =>
     hist('Bs', [[0, tint(under(box('Bs', 10, 10, 10), 'B'), ORANGE)]]),
     hist('Bd', [[0, tint(direct(box('Bd', 10), 'B'), BLUE)]]),
   ]);
-/** `year` 年の、結果地物の直轄領の番号。 */
-function resultDirectDomainId(root: DomainProject, year: number): string {
-  const found = effectiveStateAt(root, timeOf(year), calendar).features.filter((f) => isDirectDomainLeaf(f) && f.parentId === fid('RES1'));
+/** `year` 年の、`parent`（既定は結果地物）の直轄領の番号。 */
+function directDomainIdUnder(root: DomainProject, year: number, parent = 'RES1'): string {
+  const found = effectiveStateAt(root, timeOf(year), calendar).features.filter((f) => isDirectDomainLeaf(f) && f.parentId === fid(parent));
   expect(found).toHaveLength(1);
   return String(found[0]!.id);
 }
@@ -149,7 +174,7 @@ describe('集約地物どうしの合体（結合）でできた直轄領の色'
     const root = countryWorld(tint(direct(AD300, 'A'), GREEN));
     expect(problems(root)).toEqual([]);
     const { after } = mergeWithRecolor(root, 100, ['A', 'B'], 'A');
-    const id = resultDirectDomainId(after, 100);
+    const id = directDomainIdUnder(after, 100);
     expect(['Ad', 'Bd']).not.toContain(id);
     expect(fills(after, id).map((line) => line.split(':')[0])).toEqual(['100', '300']);
     // 合体した年の色は、結果地物の色（A の色）から塗り直されている。
@@ -162,7 +187,7 @@ describe('集約地物どうしの合体（結合）でできた直轄領の色'
     const root = countryWorld(painted(direct(AD300, 'A', { directDomainColorByUser: true }), MANUAL));
     expect(problems(root)).toEqual([]);
     const { after } = mergeWithRecolor(root, 100, ['A', 'B'], 'A');
-    const id = resultDirectDomainId(after, 100);
+    const id = directDomainIdUnder(after, 100);
     expect(fillAt(after, id, 100)).not.toBe(GREEN);
     expect(fillAt(after, id, 300)).toBe(MANUAL.fillColor);
   });
