@@ -174,7 +174,7 @@ export function readIntervalDraft(
   if (end !== null && compare(start, end, calendar) >= 0) {
     // 触った欄の下に出す（両方触ったなら終了の欄）。
     if (endChanged) endError = PROPERTY_TEXT.intervalEndNotAfterStart;
-    else startError = PROPERTY_TEXT.intervalStartNotBeforeEnd;
+    else startError = PROPERTY_TEXT.intervalStartNotBeforeOwnEnd;
     refusal = `${PROPERTY_STRINGS.intervalEditFailedPrefix}${endError ?? startError ?? ''}`;
     return { ...NO_INTERVAL_CHANGE, changed: true, startError, endError, refusal };
   }

@@ -726,7 +726,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
   it.each([
     ['読めない年', 'anchor-interval-start-a1-year', '', '年を入力してください。'],
     ['暦に無い月', 'anchor-interval-start-a1-month', '13', '月は1〜12の範囲で入力してください。'],
-    ['開始が終了より後', 'anchor-interval-start-a1-year', '1600', PROPERTY_TEXT.intervalStartNotBeforeEnd],
+    ['開始が終了より後', 'anchor-interval-start-a1-year', '1600', PROPERTY_TEXT.intervalStartNotBeforeOwnEnd],
     ['終了が開始より前', 'anchor-interval-end-a1-year', '1500', PROPERTY_TEXT.intervalEndNotAfterStart],
   ])('%s は欄の下に出し、名前と一緒に［保存］しても全体を断って入力を残す', (_name, field, value, said) => {
     const spy = intervalSpy();

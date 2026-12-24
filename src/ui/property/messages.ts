@@ -751,6 +751,10 @@ export const PROPERTY_TEXT = {
   intervalLeafPeriodFormerChildrenPresent:
     '延ばした期間には下位領域が無いので、直前の年の下位領域を合わせた形を写した末端地物にしますが、その期間にはこの上位領域の元の下位領域が、ほかの上位領域の下や最上位の地物としてまだ存在し、写した形と重なります。延ばした期間もこの上位領域の下位領域とするなら、その地物を所属変更でこの上位領域の下へ戻してください。',
   intervalEndNotAfterStart: '終了は開始より後にしてください。',
+  /** 欄に見えている終了より後の開始を打った。 */
+  intervalStartNotBeforeOwnEnd: '開始は終了より前にしてください。',
   intervalEndBeyondNextEnd: '終了は次の錨の開始より前にしてください。',
-  intervalStartNotBeforeEnd: '開始はこの錨の終了より前にしてください。',
+  /** `end` は、動かそうとした歴史の錨から途切れずに続く期間が終わる時点の表記（年、あれば月日も）。 */
+  intervalStartNotBeforeEnd: (end: string): string =>
+    `この錨から途切れずに続く期間は${end}に終わります。開始は${end}より前にしてください。`,
 } as const;

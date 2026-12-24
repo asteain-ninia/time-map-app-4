@@ -283,7 +283,8 @@ function editIntervalState(
   // 集約地物の、下位領域の一覧だけが 1 つ前と違う歴史の錨（所属変更が一覧を変えるために作った歴史の錨）を消すと、
   // 1 つ前の歴史の錨が延びるが、その年からの一覧を実際の所属に揃える（B255）ので、同じ年に同じ中身の歴史の錨が
   // またでき、記録は消す前と同じになる。押す前の空打ちも確定もこの 1 本を通るので、予告と確定が同じ答えを出す。
-  if (sameRecords(root, edited.histories)) {
+  const endsAsRead = intent.op === ANCHOR_INTERVAL_OP.ChangeStart || intent.op === ANCHOR_INTERVAL_OP.Delete;
+  if (sameRecords(root, edited.histories, endsAsRead)) {
     if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) {
       return { ok: false, reason: { code: 'startLeavesRecordsUnchanged' } };
     }
@@ -313,8 +314,12 @@ function editIntervalState(
  *   歴史の錨が、利用者が作って後から一覧だけ変わったものだったとき）。
  * - **下位領域の一覧の並び**: 一覧は下位領域の側の所属の写しで、揃え直しは 1 つ前の歴史の錨の並びに足りない下位領域を
  *   後ろへ足して作る。所属変更が書いた並び（移ってきた下位領域が先頭）とは順が違うことがある。
+ *
+ * `endsAsRead` なら、終わりを実際に効く終わりで比べる（開始年の移動と歴史の錨の削除）。どちらも 1 つ前の歴史の錨の終わりを
+ * 書き直すので、次の歴史の錨の始まりと同じ年を終わりに書いてあるかどうかだけが変わることがある。終わりの編集では、その
+ * 書き方そのものが編集の対象なので、書かれたとおりに比べる。
  */
-function sameRecords(root: DomainRoot, after: readonly FeatureHistory[]): boolean {
+function sameRecords(root: DomainRoot, after: readonly FeatureHistory[], endsAsRead: boolean): boolean {
   const before = root.histories;
   if (before.length !== after.length) return false;
   /** 比べるための形: 歴史の錨の id は `ids` の同じ位置のもの、集約地物の下位領域の一覧は並べ直したもの。 */
@@ -323,6 +328,7 @@ function sameRecords(root: DomainRoot, after: readonly FeatureHistory[]): boolea
     series: {
       entries: history.series.entries.map((entry, k) => ({
         ...entry,
+        end: endsAsRead ? effectiveEnd(history.series.entries, k, calendar) : entry.end,
         anchor: createAnchor(
           ids.series.entries[k]!.anchor.id,
           createAnchorSnapshot(
@@ -786,12 +792,34 @@ function newlyEffectiveSpans(before: FeatureHistory | undefined, after: FeatureH
 }
 
 /**
- * 存続期間の編集の断りを、状態行に出す文にする。座標の食い違いならどの地物のどの年かを言い、それ以外は
- * ほかの確定と同じ文（`editRejectionMessage`）。
+ * 開始年の移動で食い違う `at` に地物がもともと存在していたなら、その年が移動でどちらの形になるか。`previous` は動かした跡に
+ * 続く 1 つ前の記録の形、`own` は動かした歴史の錨の形。もともと存在しない年へ広げたのなら null。
+ * ほかの操作でも null。
  */
-export function intervalRejectionText(
+function startMoveShapeAt(
+  base: DomainRoot,
+  intent: AnchorIntervalEditIntent | undefined,
+  at: TimePoint,
+): { readonly shape: 'previous' | 'own'; readonly oldStart: TimePoint; readonly newStart: TimePoint } | null {
+  if (intent?.op !== ANCHOR_INTERVAL_OP.ChangeStart) return null;
+  const series = base.histories.find((h) => h.featureId === intent.featureId)?.series;
+  const target = series?.entries.find((e) => e.anchor.id === intent.anchorId);
+  if (series === undefined || target === undefined || featureByIdAt(base, at, intent.featureId) === undefined) return null;
+  const moved = changeStart(series, intent.anchorId, intent.newStart, calendar);
+  if (!moved.ok) return null;
+  const now = resolveAt(moved.series, at, calendar);
+  const own = now.kind === 'present' && now.entry.anchor.id === intent.anchorId;
+  return { shape: own ? 'own' : 'previous', oldStart: target.start, newStart: intent.newStart };
+}
+
+/**
+ * 存続期間の編集の断りを、状態行に出す文にする。座標の食い違いならどの地物のどの年かを言い、それ以外は
+ * ほかの確定と同じ文（`editRejectionMessage`）。`base` は編集の前の根。
+ */
+function intervalRejectionText(
   rejected: RejectedResult,
-  op?: AnchorIntervalEditIntent['op'],
+  intent: AnchorIntervalEditIntent | undefined,
+  base: DomainRoot,
 ): string {
   const detail = rejected.detail;
   const divergence = Array.isArray(detail) ? detail.find(isVertexDivergence) : undefined;
@@ -799,7 +827,7 @@ export function intervalRejectionText(
   const year = formatTimePoint(divergence.at);
   // 錨を消すのを断るときは、存在する年を変えたときの文（「○年にも存在するようにすると」）と言い分ける
   // （バグ狩り 2026-11-08 の 2 回目 1-4）。
-  if (op === ANCHOR_INTERVAL_OP.Delete) {
+  if (intent?.op === ANCHOR_INTERVAL_OP.Delete) {
     return divergence.partName === null
       ? CONSISTENCY_BINDING_TEXT.anchorDeleteVertexDivergence(divergence.featureName, divergence.otherName, year)
       : CONSISTENCY_BINDING_TEXT.anchorDeleteVertexDivergenceOfPart(
@@ -807,6 +835,17 @@ export function intervalRejectionText(
           divergence.partName,
           divergence.otherName,
           year,
+        );
+  }
+  // 開始年の移動で、もともと存在していた年の形が替わって食い違うなら、「○年にも存在するようにすると」は事実と違う。
+  const change = startMoveShapeAt(base, intent, divergence.at);
+  if (change !== null) {
+    const { featureName, partName, otherName } = divergence;
+    const newStart = formatTimePoint(change.newStart);
+    return change.shape === 'previous'
+      ? CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence(featureName, partName, otherName, year, newStart)
+      : CONSISTENCY_BINDING_TEXT.startMoveOwnShapeDivergence(
+          featureName, partName, otherName, year, newStart, formatTimePoint(change.oldStart),
         );
   }
   return divergence.partName === null
@@ -821,13 +860,13 @@ export function intervalRejectionText(
 
 function withIntervalText(
   result: ProcessResult<DomainRoot>,
-  steps: readonly RecordEditStep[],
+  { steps, base, edited }: IntervalSnapshot,
 ): ProcessResult<DomainRoot> {
-  const [first] = steps;
-  const op = first !== undefined && 'op' in first ? first.op : undefined;
-  return result.status === PROCESS_STATUS.Rejected
-    ? { ...result, message: intervalRejectionText(result, op) }
-    : result;
+  if (result.status !== PROCESS_STATUS.Rejected) return result;
+  // 終了と一緒に保存したときも、開始年の移動の文は、開始を動かす直前の根から決める（`moved` は存続期間の操作と同じ並び）。
+  const intents = steps.filter((s) => 'op' in s);
+  const k = Math.max(0, intents.findIndex((s) => s.op === ANCHOR_INTERVAL_OP.ChangeStart));
+  return { ...result, message: intervalRejectionText(result, intents[k], edited.moved[k]?.before ?? base) };
 }
 
 /**
@@ -927,7 +966,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       );
       return {
         ok: true,
-        result: withIntervalText(result, steps),
+        result: withIntervalText(result, proposal.snapshot),
         proposal,
         cascaded: edited.cascaded,
         restored: edited.restored,
@@ -942,12 +981,12 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         access, resolvePortsFor(proposal), proposal, spatialCache, detector, stopFor(proposal),
       );
       return (resolutions) =>
-        staleApproval(proposal) ?? withIntervalText(apply(resolutions), proposal.snapshot.steps);
+        staleApproval(proposal) ?? withIntervalText(apply(resolutions), proposal.snapshot);
     },
     applyResolutionsWithProgressFor: (proposal) => {
       const apply = createAccumulatingApplyWithProgress(
         access, resolvePortsFor(proposal), proposal, spatialCache, detector, stopFor(proposal),
-        (result) => withIntervalText(result, proposal.snapshot.steps),
+        (result) => withIntervalText(result, proposal.snapshot),
       );
       return (resolutions, request) => {
         const stale = staleApproval(proposal);

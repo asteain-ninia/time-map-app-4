@@ -153,7 +153,7 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
       case 'endBeyondNextEnd':
         return PROPERTY_TEXT.intervalEndBeyondNextEnd;
       case 'startNotBeforeEnd':
-        return PROPERTY_TEXT.intervalStartNotBeforeEnd;
+        return PROPERTY_TEXT.intervalStartNotBeforeEnd(formatTimePoint(reason.runEnd));
       case 'leafPeriodShapeUnresolved':
         return PROPERTY_TEXT.intervalLeafPeriodShapeUnresolved;
       case 'leafPeriodChildrenPresent':
