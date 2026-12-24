@@ -306,10 +306,8 @@ export function usePropertyEditDispatch({
           statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereViewOnly);
           return false;
         }
-        if (!deferredIntentStillCurrent(before, live, {
-          kind: 'anchor', calendar,
-          onChanged: () => statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereChangedContext),
-        })) return false;
+        if (!deferredIntentStillCurrent(before, live,
+          () => statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereChangedContext), calendar)) return false;
         const reason = createAnchorRefusalFor(featureId, at);
         if (reason === null) return true;
         statusMessageStore.failure(reason);
@@ -608,7 +606,7 @@ export function useAnchorIntervalDispatch({
                   if (answered) return;
                   close();
                   const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
-                  if (!deferredIntentStillCurrent(before, store.getState(), { kind: 'edit', calendar, onChanged })) return;
+                  if (!deferredIntentStillCurrent(before, store.getState(), onChanged, calendar)) return;
                   if (propertyDraftStatus.readReplacementDraft() !== propertyDraft) {
                     onChanged();
                     return;

@@ -143,7 +143,9 @@ export function useModalKeydown(
         // 板が開いているあいだ打鍵を持つのは板だけ、という規約を **共有の 1 本**で
         // 守る（板ごとに書くと、次に板を足した人が必ず 1 つ落とす）。
         e.stopPropagation();
-        onClose();
+        // 押しっぱなしの繰り返しは答えにしない。板を開いた打鍵（選択を外す Esc など）が
+        // 押されたまま届くと、開いた板をそのまま閉じてしまう。
+        if (!e.repeat) onClose();
         return;
       }
       if (e.key !== 'Tab') return;

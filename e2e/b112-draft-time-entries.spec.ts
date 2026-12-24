@@ -17,15 +17,11 @@ import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { DRAFT_DISCARD_STRINGS, APP_STRINGS } from '../src/ui/shell/strings';
 import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
 
 import {
-  addInputLayerBox,
-  armAddAreaTool,
   commitOneFace,
-  commitSquareFace,
   jumpToYear,
   launchApp,
   leaveViewMode,
@@ -220,43 +216,6 @@ test.describe('B112 の入口 — 続きは年と一緒に走る', () => {
       expect(text).toContain(RAIL_STRINGS.movedTo(''));
       expect(text).toContain(`。${DRAFT_DISCARD_STRINGS.trailer(DRAFT_DISCARD_STRINGS.discarded(3))}`);
       expect(text).not.toMatch(/ました[^。]/);
-    } finally {
-      await app.close();
-    }
-  });
-
-  test('打っていた場所へ戻る: ［続ける］で年も選択も動かず、［捨てる］で両方動く', async () => {
-    const { app, page } = await launchApp();
-    try {
-      await jumpToYear(page, 1500);
-      const a = await commitOneFace(page);
-      await armAddAreaTool(page);
-      const b = await addInputLayerBox(page);
-      const bx = b.x + b.width / 2 + 260;
-      const by = b.y + b.height / 2;
-      const bId = await commitSquareFace(page, bx, by, 60);
-      await page.getByTestId('tool-edit.select').click();
-      await page.mouse.click(a.cx, a.cy);
-      await expect(page.getByTestId('app-active-feature')).toHaveText(a.faceId);
-      await page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel).fill('typed-on-a');
-      await jumpToYear(page, 1600);
-      await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
-
-      // 別の面（b）を 1600 年で掴んで下書きを打つ。素性欄の確認は残っている。
-      await page.getByTestId(`tool-${RING}`).click();
-      await page.mouse.click(bx, by);
-      await expect(page.getByTestId('app-active-feature')).toHaveText(bId);
-      for (const [dx, dy] of FULL) await page.mouse.click(bx + dx / 2, by + dy / 2);
-      await expect(page.getByTestId(COUNT)).toHaveText('3');
-      await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
-
-      await page.getByTestId('draft-discard-keep').click();
-      await expect(page.getByTestId(ASK)).toBeVisible();
-      await page.getByTestId(KEEP).click();
-      await expect(page.getByTestId(ASK)).toBeHidden();
-      await page.waitForTimeout(200);
-      await expect(page.getByTestId(YEAR)).toHaveText('1600年');
-      await expect(page.getByTestId('app-active-feature')).toHaveText(bId);
     } finally {
       await app.close();
     }

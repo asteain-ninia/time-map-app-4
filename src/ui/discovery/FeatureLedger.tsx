@@ -41,7 +41,7 @@ import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import { DEFERRED_INTENT_CHANGED } from '../shell/strings';
 
 import { useImeComposition } from '../ime-composition';
-import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
+import { featuresAt, verticesAt } from '../live-lookup';
 import { resolveDisplayFor } from '../map/display-resolution-cache';
 import { hiddenReasonsUnderFilter } from '../map/filtered-display';
 import { isTextEntryElement } from '../shell/focus-guard';
@@ -905,52 +905,20 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     selectFeatureRef.current = selectFeature;
   }, [selectFeature]);
 
-  // 確認には同じ関数を預け、行を押し直したら中身だけを差し替える。
-  const pendingRow = useRef<{ readonly proceed: () => void; readonly validate: () => boolean } | null>(null);
-  const validateRow = useCallback((): boolean => pendingRow.current?.validate() ?? false, []);
-  const resumeRow = useCallback((): void => {
-    const pending = pendingRow.current;
-    pendingRow.current = null;
-    if (pending?.validate()) pending.proceed();
-  }, []);
-  // 確認中に年・道具・記録が変わっても、答えに対し理由を伝えられるまで控えを保つ。
-  useEffect(() => () => { pendingRow.current = null; }, [store]);
-
   // 行・束の送り・束を作った直後の選択は、どれも同じ確認を通す（B385）。
   // 束だけ素通りすると、右の欄や道具の打ちかけが聞かれずに消える。
   // 確認の間は選択も束のカーソルも動かさず、答えの後にまとめて動かす。
   const selectWithGate = useCallback(
-    (
-      featureId: FeatureId,
-      proceedSelection?: () => void,
-      stillCurrent?: () => boolean,
-    ): void => {
+    (featureId: FeatureId, proceedSelection?: () => void): void => {
       const before = store.getState();
-      const onChanged = () => onRefusal?.(DEFERRED_INTENT_CHANGED);
       const proceed = proceedSelection ?? (() => selectFeatureRef.current(featureId));
-      pendingRow.current = {
-        validate: () => {
-          if (!deferredIntentStillCurrent(before, store.getState(), {
-            kind: 'edit', calendar: getCalendar(getRoot().settings.calendarId), onChanged,
-          })) return false;
-          if (featureByIdAt(getRoot(), getTime(), featureId) === undefined) {
-            onChanged();
-            return false;
-          }
-          if (stillCurrent !== undefined && !stillCurrent()) {
-            onChanged();
-            return false;
-          }
-          return true;
-        },
-        proceed,
-      };
-      if (!askBeforeRowSelect?.(featureId, resumeRow, validateRow)) {
-        pendingRow.current = null;
-        proceed();
-      }
+      const validate = (): boolean => deferredIntentStillCurrent(
+        before, store.getState(), () => onRefusal?.(DEFERRED_INTENT_CHANGED),
+        getCalendar(getRoot().settings.calendarId),
+      );
+      if (!askBeforeRowSelect?.(featureId, proceed, validate)) proceed();
     },
-    [askBeforeRowSelect, store, getRoot, getTime, resumeRow, validateRow, onRefusal],
+    [askBeforeRowSelect, store, getRoot, onRefusal],
   );
 
   const selectRow = useCallback(
@@ -974,7 +942,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           if (notice !== undefined) setNotice(notice);
           onFocusNameField?.();
         },
-        () => store.getState().ledger.bundle?.members === b.members,
       );
     },
     [store, selectWithGate, onFocusNameField],
@@ -1124,7 +1091,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         selectFeatureRef.current(member.featureId);
         onFocusNameField?.();
       },
-      () => store.getState().ledger.bundle?.members === built2.bundle.members,
     );
   }, [
     presetId,
