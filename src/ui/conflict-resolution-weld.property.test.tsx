@@ -49,6 +49,7 @@ import { getCalendar } from '../domain/time/calendar';
 import { resolveAt } from '../domain/anchor-series';
 import { timePointYear } from '../domain/time/time-point';
 import type { AddSnapshot } from '../domain/add/index';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const NUM_RUNS = 120;
 const T = timePointYear(1000);
@@ -153,7 +154,7 @@ function runScenario(adjust: {
   // (LOW-3): an undo that failed to restore the exact pre-resolution project — or a
   // resolution that mutated the baseline in place — is now observable.
   const baseline = structuredClone(root);
-  const committed = binding.applyResolutionsFor(proposal)(
+  const committed = applyToEnd(binding, proposal)(
     pending.conflicts.map((conflict) => ({
       conflictId: conflict.id,
       priorityFeatureId: p.feature.id,

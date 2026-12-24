@@ -19,6 +19,7 @@ import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 import { createLiveEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 type Pt = readonly [number, number];
@@ -103,7 +104,7 @@ function runEdit(
     label,
   );
   let result = binding.startProcess(proposal);
-  const apply = binding.applyResolutionsFor(proposal);
+  const apply = applyToEnd(binding, proposal);
   for (let round = 0; round < 8 && result.status === PROCESS_STATUS.ConflictsPending; round += 1) {
     result = apply(
       result.conflicts.map((c) => {

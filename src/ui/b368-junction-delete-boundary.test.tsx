@@ -12,6 +12,7 @@ import { createVertexDeleteBinding, createLiveEditBinding } from './consistency-
 import { Y, VanishApp, calendar, hist, issues, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
 import { featuresAt } from './live-lookup';
 import { APP_STRINGS } from './shell/strings';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const D = asFeatureId('D');
 const mid = asVertexId('m');
@@ -85,7 +86,7 @@ it('B368: 以前の角の年が終わっている場合は直接命令も通る'
 it('B368: 競合解決の再試行も確定時点の同じ理由で断る', () => {
   let root = project([ownerHistory]);
   const binding = createVertexDeleteBinding({getRoot:()=>root});
-  const retry = binding.applyResolutionsFor(proposal);
+  const retry = applyToEnd(binding, proposal);
   root = before;
   expect(retry([])).toMatchObject({status:PROCESS_STATUS.Rejected,kind:REJECTION_KIND.ConstraintViolation,message:APP_STRINGS.vertexDeleteRefusedJunction('2000年')});
   expect(root).toBe(before);

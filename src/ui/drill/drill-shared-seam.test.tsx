@@ -40,6 +40,7 @@ import { createLiveDrillBinding, createLiveShapeEditBinding } from '../consisten
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
+import { applyToEnd, type ApplyingBinding } from '../../test-support/apply-to-end';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const Y = timePointYear;
@@ -123,8 +124,6 @@ const renamed = (face: Face, name: string): Face => ({
   vertices: face.vertices,
 });
 
-type Resolution = { conflictId: string; priorityFeatureId: FeatureId; adjustFeatureId: FeatureId };
-
 /** 画面の真似: 確定済みの根を 1 つ持ち、id を通しで振る。競合解決のダイアログが出たら編集した側を優先して解く。 */
 class Session {
   root: DomainRoot;
@@ -145,7 +144,7 @@ class Session {
   private commit<P>(
     binding: {
       startProcess: (p: P) => ProcessResult<DomainRoot>;
-      applyResolutionsFor: (p: P) => (r: Resolution[]) => ProcessResult<DomainRoot>;
+      applyResolutionsWithProgressFor: ApplyingBinding<P>['applyResolutionsWithProgressFor'];
     },
     proposal: P,
     edited: readonly FeatureId[],
@@ -158,7 +157,7 @@ class Session {
         ? res.conflicts.map((conflict) => [String(conflict.a.featureId), String(conflict.b.featureId)].sort().join('×')).sort()
         : [];
     if (res.status === PROCESS_STATUS.ConflictsPending) {
-      res = binding.applyResolutionsFor(proposal)(
+      res = applyToEnd(binding, proposal)(
         res.conflicts.map((conflict) => {
           const aMine = edited.includes(conflict.a.featureId);
           return {

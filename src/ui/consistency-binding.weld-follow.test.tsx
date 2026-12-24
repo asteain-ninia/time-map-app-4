@@ -57,6 +57,7 @@ import { preSave } from './fixtures-vanish-shape';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 import { RING_BREAK, ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -137,7 +138,7 @@ function addAndTrim(root: DomainRoot, piece: Piece): {
   const binding = bindingFor(root);
   const first = binding.startProcess(proposal);
   if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
-  const result = binding.applyResolutionsFor(proposal)(
+  const result = applyToEnd(binding, proposal)(
     first.conflicts.map((c) => {
       const other = [c.a, c.b].find((p) => p.featureId !== piece.feature.id);
       if (other === undefined) throw new Error('相手が居ない');
@@ -153,7 +154,7 @@ function addAndTrimOthers(root: DomainRoot, piece: Piece, year: number): Process
   const binding = bindingFor(root, `new-${String(piece.feature.id)}`);
   const first = binding.startProcess(proposal);
   if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
-  return binding.applyResolutionsFor(proposal)(
+  return applyToEnd(binding, proposal)(
     first.conflicts.map((c) => {
       const other = [c.a, c.b].find((p) => p.featureId !== piece.feature.id);
       if (other === undefined) throw new Error('相手が居ない');
@@ -446,7 +447,7 @@ describe('前から居る面を板で削っても、元から共有していた�
       const first = binding.startProcess(proposal);
       if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
       return committed(
-        binding.applyResolutionsFor(proposal)(
+        applyToEnd(binding, proposal)(
           first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('K'), adjustFeatureId: F2.feature.id })),
         ),
       ).state;
@@ -553,7 +554,7 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     const binding = bindingFor(moved, 'pf');
     const first = binding.startProcess(proposal);
     if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
-    const again = binding.applyResolutionsFor(proposal)(
+    const again = applyToEnd(binding, proposal)(
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: B.feature.id, adjustFeatureId: asFeatureId('A') })),
     );
     expect(again.status).toBe(PROCESS_STATUS.ConflictsPending);
@@ -916,7 +917,7 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     if (!begun.ok) throw new Error('組み立てが断った');
     if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${begun.result.status}`);
     const after = committed(
-      binding.applyResolutionsFor(begun.proposal)(
+      applyToEnd(binding, begun.proposal)(
         begun.result.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('P'), adjustFeatureId: asFeatureId('A') })),
       ),
     ).state;
@@ -1164,7 +1165,7 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
     const begun = binding.start(buildSetEndIntent(asFeatureId('A'), asAnchorId('a-A-0'), null));
     if (!begun.ok) throw new Error('組み立てが断った');
     if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${begun.result.status}`);
-    const result = binding.applyResolutionsFor(begun.proposal)(
+    const result = applyToEnd(binding, begun.proposal)(
       begun.result.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('Q'), adjustFeatureId: asFeatureId('A') })),
     );
     return { before, result };
@@ -1314,7 +1315,7 @@ describe('B322 の残り: 削りで溶接した角の後追いで面積 0 にな
     const binding = bindingFor(root);
     const first = binding.startProcess(proposal);
     if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
-    return binding.applyResolutionsFor(proposal)(
+    return applyToEnd(binding, proposal)(
       first.conflicts.map((c) => {
         const other = [c.a, c.b].find((p) => p.featureId !== piece.feature.id);
         if (other === undefined) throw new Error('相手が居ない');

@@ -53,6 +53,7 @@ import type { DomainRoot } from './consistency-context';
 import { verticesAt } from './live-lookup';
 import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { formatTimePoint } from './timeline/time-display';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -289,7 +290,7 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     expect(first.conflicts.map((c) => (c.slices ?? []).map((t) => t.year))).toEqual([[3000]]);
     expect(first.conflicts[0]!.id).toBe('O__W');
     const result = committed(
-      binding.applyResolutionsFor(proposal)(
+      applyToEnd(binding, proposal)(
         first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('W'), adjustFeatureId: O.feature.id })),
       ),
     );
@@ -434,7 +435,7 @@ describe('分けるの新しい片が使い回した角が、後の年に動く�
     const first = binding.startProcess(proposal);
     if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
     const result = committed(
-      binding.applyResolutionsFor(proposal)(
+      applyToEnd(binding, proposal)(
         first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: piece, adjustFeatureId: A.feature.id })),
       ),
     );
@@ -569,7 +570,7 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
     const first = binding.startProcess(proposal);
     if (first.status !== PROCESS_STATUS.ConflictsPending) return committed(first).state;
     return committed(
-      binding.applyResolutionsFor(proposal)(
+      applyToEnd(binding, proposal)(
         first.conflicts.map((conflict) => ({
           conflictId: conflict.id,
           priorityFeatureId: split.newFeature.id,
@@ -753,17 +754,17 @@ describe('B4 progress live binding: same domain decisions with cooperative steps
   const overlap = face('new-X', [['x0',5,2],['x1',15,2],['x2',15,6],['x3',5,6]]);
   const proposal = addProposal(overlap.feature, overlap.vertices, []);
 
-  it('actual add and resolution over multiple year slices equal the synchronous trial and final domain', async () => {
+  it('追加と重なりの解決は、区切りのたびに画面へ譲っても、譲らずに進めたときと同じ試しの記録・確定した記録になる', async () => {
     const root = kMovesAt3000();
-    const sync = bindingFor(root);
-    const first = sync.startProcess(proposal);
+    const unyielding = bindingFor(root);
+    const first = unyielding.startProcess(proposal);
     expect(first.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error('no conflict');
     const policies = first.conflicts.map(c => ({
       conflictId:c.id, priorityFeatureId:K.feature.id,
       adjustFeatureId:overlap.feature.id,
     }));
-    const expected = sync.applyResolutionsFor(proposal)(policies);
+    const expected = applyToEnd(unyielding, proposal)(policies);
     expect(expected.status).toBe(PROCESS_STATUS.Committed);
     if (expected.status !== PROCESS_STATUS.Committed) throw new Error('not resolved');
     const serial = serialize(root);

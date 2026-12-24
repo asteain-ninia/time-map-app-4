@@ -69,6 +69,7 @@ import { createVertexStore, withVertexCoordinate } from '../domain/vertex';
 import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { editRejectionMessage, ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
 import { formatTimePoint } from './timeline/time-display';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
@@ -396,7 +397,7 @@ describe('createLiveAddBinding', () => {
   });
 });
 
-describe('applyResolutionsFor (U35 proposal-bound adapter)', () => {
+describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
   it('commits an overlapping add once a priority/adjust policy is supplied', () => {
     // Seed f-a, then propose an OVERLAPPING f-b → ConflictsPending; resolving with
     // f-a priority / f-b adjust must commit (U06 trims f-b, U10 re-detects clean).
@@ -429,7 +430,7 @@ describe('applyResolutionsFor (U35 proposal-bound adapter)', () => {
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
 
     const conflict = pending.conflicts[0]!;
-    const apply = binding.applyResolutionsFor(proposal);
+    const apply = applyToEnd(binding, proposal);
     const committed = apply([
       {
         conflictId: conflict.id,
@@ -514,7 +515,7 @@ describe('applyResolutionsFor (U35 proposal-bound adapter)', () => {
         conflict.a.featureId === nFeature.id ? conflict.b.featureId : conflict.a.featureId;
       return { conflictId: conflict.id, priorityFeatureId, adjustFeatureId: nFeature.id };
     };
-    const committed = binding.applyResolutionsFor(proposal)(pending.conflicts.map(policyFor));
+    const committed = applyToEnd(binding, proposal)(pending.conflicts.map(policyFor));
     expect(committed.status).toBe(PROCESS_STATUS.Committed);
     if (committed.status !== PROCESS_STATUS.Committed) return;
 
@@ -600,7 +601,7 @@ describe('applyResolutionsFor (U35 proposal-bound adapter)', () => {
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
 
-    const committed = binding.applyResolutionsFor(proposal)(
+    const committed = applyToEnd(binding, proposal)(
       pending.conflicts.map((conflict) => ({
         conflictId: conflict.id,
         priorityFeatureId:
@@ -642,7 +643,7 @@ describe('applyResolutionsFor (U35 proposal-bound adapter)', () => {
       addSnapshot(b.feature, b.vertices),
     );
     binding.startProcess(proposal);
-    const again = binding.applyResolutionsFor(proposal)([]);
+    const again = applyToEnd(binding, proposal)([]);
     expect(again.status).toBe(PROCESS_STATUS.ConflictsPending);
   });
 
@@ -700,7 +701,7 @@ describe('applyResolutionsFor (U35 proposal-bound adapter)', () => {
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
     expect(pending.conflicts.length).toBe(2);
 
-    const apply = binding.applyResolutionsFor(proposal);
+    const apply = applyToEnd(binding, proposal);
     const [c1, c2] = pending.conflicts;
 
     // f-n is always the adjust side; the OTHER participant keeps priority.
@@ -1903,7 +1904,7 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
 
     const conflict = pending.conflicts[0]!;
-    const committed = binding.applyResolutionsFor(proposal)([
+    const committed = applyToEnd(binding, proposal)([
       { conflictId: conflict.id, priorityFeatureId: a.feature.id, adjustFeatureId: b.feature.id },
     ]);
     expect(committed.status).toBe(PROCESS_STATUS.Committed);
@@ -2044,7 +2045,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     // below is a genuine DEEP comparison and not the tautology of comparing the
     // command's own captured baseline to itself (LOW-3).
     const baseline = structuredClone(root);
-    const committed = binding.applyResolutionsFor(proposal)([
+    const committed = applyToEnd(binding, proposal)([
       { conflictId: conflict.id, priorityFeatureId: a.feature.id, adjustFeatureId: b.feature.id },
     ]);
     expect(committed.status).toBe(PROCESS_STATUS.Committed);
@@ -2109,7 +2110,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
-    const committed = binding.applyResolutionsFor(proposal)([
+    const committed = applyToEnd(binding, proposal)([
       {
         conflictId: pending.conflicts[0]!.id,
         priorityFeatureId: a.feature.id,
@@ -2157,7 +2158,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
-    const committed = binding.applyResolutionsFor(proposal)([
+    const committed = applyToEnd(binding, proposal)([
       {
         conflictId: pending.conflicts[0]!.id,
         priorityFeatureId: p.feature.id,
@@ -2199,7 +2200,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
-    const committed = binding.applyResolutionsFor(proposal)([
+    const committed = applyToEnd(binding, proposal)([
       {
         conflictId: pending.conflicts[0]!.id,
         priorityFeatureId: a.feature.id,
@@ -2240,7 +2241,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
     // f-a is the PRIORITY, f-b the ADJUST — the write-back INSERTS a new anchor in
     // f-b's series at year 1000 (applyPastEdit), leaving the year-500 anchor alone.
-    const committed = binding.applyResolutionsFor(proposal)([
+    const committed = applyToEnd(binding, proposal)([
       {
         conflictId: pending.conflicts[0]!.id,
         priorityFeatureId: a.feature.id,
@@ -2291,7 +2292,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
     expect(pending.conflicts.length).toBe(2);
-    const committed = binding.applyResolutionsFor(proposal)(
+    const committed = applyToEnd(binding, proposal)(
       pending.conflicts.map((conflict) => ({
         conflictId: conflict.id,
         priorityFeatureId:
@@ -2347,7 +2348,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
     // ONLY the priority overlaps the adjust; the bystander's edge touch is not a conflict.
     expect(pending.conflicts.length).toBe(1);
-    const committed = binding.applyResolutionsFor(proposal)([
+    const committed = applyToEnd(binding, proposal)([
       {
         conflictId: pending.conflicts[0]!.id,
         priorityFeatureId: p.feature.id,
@@ -2436,7 +2437,7 @@ describe('createLiveEditBinding — conflict resolution needs the id minters (U4
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
 
     const conflict = pending.conflicts[0]!;
-    const outcome = binding.applyResolutionsFor(proposal)([
+    const outcome = applyToEnd(binding, proposal)([
       {
         conflictId: conflict.id,
         priorityFeatureId: a.feature.id,
@@ -2464,7 +2465,7 @@ describe('createLiveEditBinding — conflict resolution needs the id minters (U4
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
 
     const conflict = pending.conflicts[0]!;
-    const outcome = binding.applyResolutionsFor(proposal)([
+    const outcome = applyToEnd(binding, proposal)([
       {
         conflictId: conflict.id,
         priorityFeatureId: a.feature.id,
@@ -2481,7 +2482,7 @@ describe('createLiveEditBinding — conflict resolution needs the id minters (U4
 // priority は連続フレームで ~360° 離れて評価され、difference が何も削らない → 書き戻し後の
 // 再検出で同じ重複 → maxRounds 到達で失敗、が毎回成立していた。整列 (alignMultiPolygon /
 // referenceLonForMultiPolygon の単一真実源、D35 の残り1経路) を挟んだことで解決が適用できる。
-describe('applyResolutionsFor — シーム跨ぎ重複の解決が収束する (U4 review 根治)', () => {
+describe('applyResolutionsWithProgressFor — シーム跨ぎ重複の解決が収束する (U4 review 根治)', () => {
   const T = timePointYear(1000);
 
   /** A 2°×2° leaf from explicit representative corner lons. */
@@ -2536,7 +2537,7 @@ describe('applyResolutionsFor — シーム跨ぎ重複の解決が収束する 
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
 
     const conflict = pending.conflicts[0]!;
-    const outcome = binding.applyResolutionsFor(proposal)([
+    const outcome = applyToEnd(binding, proposal)([
       {
         conflictId: conflict.id,
         priorityFeatureId: a.feature.id,
@@ -2566,7 +2567,7 @@ describe('applyResolutionsFor — シーム跨ぎ重複の解決が収束する 
 // GPT-5.6 Sol レビュー #3 — 多成分 adjust のシーム競合: 参照経度を第1片から取る方式だと
 // (第1片の平均が 0 付近のとき) ±180 窓の両端がシームを挟む operand を ~360° 離れたまま
 // にし、検出済み競合が again 解決不能になる。per-piece 参照で根治したことをロックする。
-describe('applyResolutionsFor — 多成分 adjust のシーム跨ぎ片も解決できる (Sol review #3)', () => {
+describe('applyResolutionsWithProgressFor — 多成分 adjust のシーム跨ぎ片も解決できる (Sol review #3)', () => {
   const T = timePointYear(1000);
 
   it('第1片が経度0付近+第2片がシーム跨ぎ(東起点) × 西起点 priority の競合が Committed になる', () => {
@@ -2629,7 +2630,7 @@ describe('applyResolutionsFor — 多成分 adjust のシーム跨ぎ片も解�
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
 
     const conflict = pending.conflicts[0]!;
-    const outcome = binding.applyResolutionsFor(proposal)([
+    const outcome = applyToEnd(binding, proposal)([
       {
         conflictId: conflict.id,
         priorityFeatureId: aFeature.id,
@@ -2729,7 +2730,7 @@ describe('createLiveShapeEditBinding — 形の変わった面の、増えた重
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
     expect(pending.conflicts.map((x) => x.id)).toEqual(['f-b__f-c']);
-    const outcome = binding.applyResolutionsFor(proposal)([
+    const outcome = applyToEnd(binding, proposal)([
       {
         conflictId: pending.conflicts[0]!.id,
         priorityFeatureId: b.feature.id,
@@ -3105,7 +3106,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
       const { binding, proposal, root, face, neighbour } = crossingNeighbour();
       const paused = binding.startProcess(proposal);
       if (paused.status !== PROCESS_STATUS.ConflictsPending) throw new Error('板が出ない');
-      const result = binding.applyResolutionsFor(proposal)(
+      const result = applyToEnd(binding, proposal)(
         paused.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: face.id, adjustFeatureId: neighbour.id })),
       );
       expect(result.status).toBe(PROCESS_STATUS.Committed);
@@ -3117,7 +3118,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
       const { binding, proposal, root, face, neighbour } = crossingNeighbour();
       const paused = binding.startProcess(proposal);
       if (paused.status !== PROCESS_STATUS.ConflictsPending) throw new Error('板が出ない');
-      const result = binding.applyResolutionsFor(proposal)(
+      const result = applyToEnd(binding, proposal)(
         paused.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: neighbour.id, adjustFeatureId: face.id })),
       );
       expect(result.status).toBe(PROCESS_STATUS.Rejected);

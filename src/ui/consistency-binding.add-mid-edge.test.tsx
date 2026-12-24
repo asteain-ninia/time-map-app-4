@@ -26,6 +26,7 @@ import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -241,7 +242,7 @@ describe('吸着して足した面の辺の途中に乗る隣の頂点を、足�
     const first = binding.startProcess(proposal);
     if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
     expect(first.conflicts.map((c) => c.id)).toEqual(['M__T']);
-    const result = binding.applyResolutionsFor(proposal)(
+    const result = applyToEnd(binding, proposal)(
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('T'), adjustFeatureId: asFeatureId('M') })),
     );
     if (result.status !== PROCESS_STATUS.Committed) {

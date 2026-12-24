@@ -15,6 +15,7 @@ import { createVertex } from '../domain/vertex';
 
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 vi.mock('../domain/geo/long-edge', async (importOriginal) => {
   const real = await importOriginal<typeof import('../domain/geo/long-edge')>();
@@ -73,7 +74,7 @@ describe('打ち直しが効かないとき', () => {
     const proposal = createEditProposal(child.feature.id, T, child);
     const pending = binding.startProcess(proposal);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) throw new Error(pending.status);
-    const applied = binding.applyResolutionsFor(proposal)(
+    const applied = applyToEnd(binding, proposal)(
       pending.conflicts.map((k) => ({
         conflictId: k.id,
         priorityFeatureId: child.feature.id,

@@ -35,6 +35,7 @@ import {
   type AnchorIntervalEditIntent,
 } from './property/index';
 import type { StepRunnerOptions } from './shell/process-progress';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 /** 区切りのたびに譲った続き。検査が順に回す。 */
 const queued = vi.hoisted(() => [] as (() => void)[]);
@@ -293,7 +294,7 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
           const touched = new Set([intent.featureId]);
           const resolved = result.status === PROCESS_STATUS.ConflictsPending;
           for (let round = 0; result.status === PROCESS_STATUS.ConflictsPending && round < 4; round += 1) {
-            result = binding.applyResolutionsFor(begun.proposal)(result.conflicts.map((c) => {
+            result = applyToEnd(binding, begun.proposal)(result.conflicts.map((c) => {
               const [kept, cut] = edit.keepFirst ? [c.a, c.b] : [c.b, c.a];
               touched.add(kept.featureId).add(cut.featureId);
               return { conflictId: c.id, priorityFeatureId: kept.featureId, adjustFeatureId: cut.featureId };

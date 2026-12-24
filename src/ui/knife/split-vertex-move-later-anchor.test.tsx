@@ -32,6 +32,7 @@ import { createLiveKnifeBinding, createLiveShapeEditBinding } from '../consisten
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
+import { applyToEnd, type ApplyingBinding } from '../../test-support/apply-to-end';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const Y = timePointYear;
@@ -108,18 +109,14 @@ class Session {
   private commit<P>(
     binding: {
       startProcess: (p: P) => ProcessResult<DomainRoot>;
-      applyResolutionsFor: (
-        p: P,
-      ) => (
-        r: { conflictId: string; priorityFeatureId: FeatureId; adjustFeatureId: FeatureId }[],
-      ) => ProcessResult<DomainRoot>;
+      applyResolutionsWithProgressFor: ApplyingBinding<P>['applyResolutionsWithProgressFor'];
     },
     proposal: P,
     edited: readonly FeatureId[],
   ): void {
     let res = binding.startProcess(proposal);
     if (res.status === PROCESS_STATUS.ConflictsPending) {
-      res = binding.applyResolutionsFor(proposal)(
+      res = applyToEnd(binding, proposal)(
         res.conflicts.map((c) => {
           const aMine = edited.includes(c.a.featureId);
           return {

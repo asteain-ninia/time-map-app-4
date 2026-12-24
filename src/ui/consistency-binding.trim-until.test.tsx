@@ -50,6 +50,7 @@ import { applyResolutionAt } from './consistency-resolution';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from './property/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
+import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -141,7 +142,7 @@ const anchorYears = (root: DomainRoot, owner: string): readonly number[] =>
 
 interface Binding<S> {
   readonly startProcess: (p: EditProposal<S>) => ProcessResult<DomainRoot>;
-  readonly applyResolutionsFor: (p: EditProposal<S>) => (r: readonly Resolution[]) => ProcessResult<DomainRoot>;
+  readonly applyResolutionsWithProgressFor: ApplyingBinding<EditProposal<S>>['applyResolutionsWithProgressFor'];
 }
 
 /** 全部の組で `adjust` を削り、相手を残す方針。 */
@@ -161,7 +162,7 @@ function resolveTrimming<S>(
 ): DomainRoot {
   const first = binding.startProcess(proposal);
   if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
-  return checkedCommit(root, binding.applyResolutionsFor(proposal)(trimming(first.conflicts, adjust)));
+  return checkedCommit(root, applyToEnd(binding, proposal)(trimming(first.conflicts, adjust)));
 }
 function checkedCommit(root: DomainRoot, done: ProcessResult<DomainRoot>): DomainRoot {
   if (done.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${done.status}`);
@@ -177,7 +178,7 @@ function resolveInterval(root: DomainRoot, intent: AnchorIntervalEditIntent, adj
   const begun = binding.start(intent);
   if (!begun.ok) throw new Error('組み立てが断った');
   if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${begun.result.status}`);
-  return checkedCommit(root, binding.applyResolutionsFor(begun.proposal)(trimming(begun.result.conflicts, adjust)));
+  return checkedCommit(root, applyToEnd(binding, begun.proposal)(trimming(begun.result.conflicts, adjust)));
 }
 
 function moveFace(root: DomainRoot, id: string, dLon: number) {
@@ -420,7 +421,7 @@ describe('板の 2 行をまとめて当てる: 残す側の面が別の行で�
     return (adjustOf: (partner: string) => string): DomainRoot =>
       checkedCommit(
         root,
-        binding.applyResolutionsFor(proposal)(
+        applyToEnd(binding, proposal)(
           first.conflicts.map((c) => {
             const ids = [String(c.a.featureId), String(c.b.featureId)];
             const adjust = adjustOf(ids.find((id) => id !== 'Z')!);

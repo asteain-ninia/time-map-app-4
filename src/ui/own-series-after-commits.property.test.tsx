@@ -12,7 +12,7 @@
 // - 辺に頂点を追加（`edgeInsert`）・集約地物の移動・吸着の共有（`sharePair`）・重なりの解決の付け替え
 //   （`applyWeldSnap`）
 // - 画面と同じ確定の束ねを通るもの: 重なる面を追加して既存の面を削る側にする解決（削りの書き戻し。
-//   `createLiveAddBinding` の `applyResolutionsFor`）と、種別の一括の変更（`createBulkKindLabelCommandForRoot`）
+//   `createLiveAddBinding` の `applyResolutionsWithProgressFor`）と、種別の一括の変更（`createBulkKindLabelCommandForRoot`）
 // 束ねを通るもの以外は、画面の関門（時刻・制約・重なり）を通さずに当てるので、画面が断る形も混ざる（調べる範囲は広い側）。
 // 提案の組み立てが断った操作は飛ばし、確定が投げた操作（画面では「内部エラー」の断り）も飛ばして数える。
 //
@@ -70,6 +70,7 @@ import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
 import { createLiveAddBinding } from './consistency-binding';
 import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
 import { screenReaderMismatches } from './fixtures-screen-existence';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const GEO = createGeoParams(40075, 0);
@@ -474,7 +475,7 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
       const pending = binding.startProcess(proposal);
       if (pending.status === PROCESS_STATUS.Committed) return pending.command.execute(root).state;
       if (pending.status !== PROCESS_STATUS.ConflictsPending) return null;
-      const committed = binding.applyResolutionsFor(proposal)(
+      const committed = applyToEnd(binding, proposal)(
         pending.conflicts.map((conflict) => ({
           conflictId: conflict.id,
           priorityFeatureId: featureId,
