@@ -19,7 +19,7 @@ import {
   rebasePropertyDraft,
   type IntervalDraft,
 } from './interval-draft';
-import { PROPERTY_TEXT } from './messages';
+import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
 
 const cal = getCalendar('gregorian');
 const fid = asFeatureId('F');
@@ -78,18 +78,27 @@ describe('readIntervalDraft', () => {
     expect(read(entry, { end: year(400) }).endError).not.toBeNull();
   });
 
-  it('開始の限りは途切れずに続く期間の終わり。終わりが書いてあってもなくても同じに読む', () => {
+  it('開始の限りは確定と同じ。1 つ新しい歴史の錨の開始年からは断り、終わりが書いてあってもなくても同じに読む', () => {
     const { ChangeStart, SetEnd } = ANCHOR_INTERVAL_OP;
+    const older = entryOf(200, 300, 'a0');
     const next = entryOf(900, 1500, 'a2');
     const readings = [900, null].map((end) => {
       const entry = entryOf(500, end);
-      return (patch: Partial<IntervalDraft>) => readIntervalDraft(fid, draftOf(entry, patch), entry, [entry, next], cal);
+      return (patch: Partial<IntervalDraft>) =>
+        readIntervalDraft(fid, draftOf(entry, patch), entry, [older, entry, next], cal);
     });
     for (const of of readings) {
-      expect(of({ start: year(1000) })).toMatchObject({ startError: null, intents: [{ op: ChangeStart }] });
-      expect(of({ start: year(1500) }).startError).toBe(PROPERTY_TEXT.intervalStartNotBeforeEnd('1500年'));
-      // 続く期間の途中の終わりは地図に効かないので、終わりを後ろへ動かしても開始が先。
-      expect(of({ start: year(1000), end: year(1200) }).intents.map((i) => i.op)).toEqual([ChangeStart, SetEnd]);
+      expect(of({ start: year(800) })).toMatchObject({ startError: null, intents: [{ op: ChangeStart }] });
+      for (const y of [900, 1000, 1500]) {
+        expect(of({ start: year(y) })).toMatchObject({
+          startError: PROPERTY_TEXT.intervalStartCrossesNewer('900年'),
+          refusal: `${PROPERTY_STRINGS.intervalEditFailedPrefix}${PROPERTY_TEXT.intervalStartCrossesNewer('900年')}`,
+          intents: [],
+        });
+      }
+      expect(of({ start: year(200) }).startError).toBe(PROPERTY_TEXT.intervalStartCrossesOlder('200年'));
+      // 続く期間の途中の終わりは地図に効かないので、終わりを一緒に変えても開始が先。
+      expect(of({ start: year(600), end: year(800) }).intents.map((i) => i.op)).toEqual([ChangeStart, SetEnd]);
     }
     // 途切れの前の歴史の錨は、自分の終わりまで。
     const entry = entryOf(500, 800);

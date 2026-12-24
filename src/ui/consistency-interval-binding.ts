@@ -4,7 +4,6 @@
 import { pruneSelectionRenames } from '../domain/selection/selection-renames';
 import {
   PROCESS_STATUS,
-  REJECTION_KIND,
   type ConsistencyPorts,
   type EditProposal,
   type ProcessResult,
@@ -23,13 +22,11 @@ import { sameStringList, type AnchorId, type DomainId, type FeatureId } from '..
 import type { FeatureHistory } from '../domain/persistence/index';
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import {
-  anchorStartReplacement as anchorStartReplacementInSeries,
   changeStart,
   setEnd,
   deleteAnchor,
   effectiveEnd,
   type AnchorSeries,
-  type AnchorEntry,
   type SeriesResult,
   normalizeSeries,
   resolveAt,
@@ -44,7 +41,6 @@ import type {
 import {
   ANCHOR_INTERVAL_OP,
   featureWithEditValues,
-  PROPERTY_STRINGS,
   rebasePropertyValues,
   refusesSavingTogether,
   RESTORE_PARENT_CHOICE,
@@ -226,17 +222,6 @@ export function previewAnchorIntervalForRoot(
   return editIntervalState(root, intent);
 }
 
-/** 移動元のほかに、移動先ちょうどにある自分の錨（B411。畳む規則は記録の側の `changeStart` から導く）。 */
-export function anchorStartReplacement(
-  root: DomainRoot,
-  intent: Extract<AnchorIntervalEditIntent, { op: typeof ANCHOR_INTERVAL_OP.ChangeStart }>,
-): { readonly source: AnchorEntry; readonly destination: AnchorEntry } | null {
-  const series = root.histories.find((h) => h.featureId === intent.featureId)?.series;
-  return series === undefined
-    ? null
-    : anchorStartReplacementInSeries(series, intent.anchorId, intent.newStart, calendar);
-}
-
 /** 存続期間の編集を当てた根（記録はしない）。組み立てと確定の手続きが同じ 1 本を通る。 */
 function editIntervalState(
   root: DomainRoot,
@@ -261,14 +246,6 @@ function editIntervalState(
         series, intent.featureId, intent.at, calendar, () => liveExistenceIndex(root, calendar), root.histories, intent.anchorId,
       );
       if (refusal === 'endHereNoSurvivingPeriod') return { ok: false, reason: { code: refusal } };
-    }
-  }
-  // 置き換えの確認の答えは、確認した置き換え先にだけ効く（別の記録・別の錨へ付け替えない）。
-  // 中身の違う置き換えで記録が変わることは記録の側が自分で見る（B411 の残り）ので、ここでは渡さない。
-  if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart && intent.approvedReplacement !== undefined) {
-    const replacement = anchorStartReplacement(root, intent);
-    if (replacement === null || replacement.destination.anchor.id !== intent.approvedReplacement) {
-      return { ok: false, reason: { code: 'anchorNotFound', id: intent.approvedReplacement } };
     }
   }
   const edited = editFeatureInterval(
@@ -624,9 +601,9 @@ interface EditedSteps {
 type ChangeStartIntent = Extract<AnchorIntervalEditIntent, { op: typeof ANCHOR_INTERVAL_OP.ChangeStart }>;
 
 /**
- * `steps[k]` を、その直前の根 `before` に当てる形にしたもの。手前で開始を動かした歴史の錨が `before` に無ければ
- * （すぐ前の歴史の錨と同じ中身になったので、前の歴史の錨がその期間も受け持つ）、動かした先の時点に効いている
- * 歴史の錨へ当てる。どちらの書き方でも、地物の姿と居る年は同じになる。
+ * `steps[k]` を、その直前の根 `before` に当てる形にしたもの。手前で開始を動かした歴史の錨が `before` に無ければ、
+ * 動かした先の時点に効いている歴史の錨へ当てる。無くなるのは、下位領域の一覧がそろっていない集約地物で、動かした後に
+ * 一覧をそろえると、1 つ古い歴史の錨と同じ中身になってまとまるとき。
  */
 export function stepOnAnchorAt(
   before: DomainRoot,
@@ -665,24 +642,6 @@ function mixedAnchorRefusal(root: DomainRoot, steps: readonly RecordEditStep[]):
     }
   }
   return null;
-}
-
-/**
- * 開始を動かした後、`at` に別の歴史の錨が効くか。開始が `at` より新しい年になるか、`at` までに始まる別の歴史の錨を
- * 飛び越えて古い年になると、そうなる。集約地物は開始を動かすと歴史の錨の番号が付け替わることがあるので、
- * 動かした後の番号ではなく、動かす前の並びで見る。
- */
-function startLeaves(
-  root: DomainRoot,
-  { featureId, anchorId, newStart }: ChangeStartIntent,
-  at: TimePoint,
-): boolean {
-  if (compareTime(newStart, at, calendar) > 0) return true;
-  const entries = root.histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
-  return entries.some(
-    ({ anchor, start }) =>
-      anchor.id !== anchorId && compareTime(newStart, start, calendar) < 0 && compareTime(start, at, calendar) <= 0,
-  );
 }
 
 /**
@@ -736,8 +695,9 @@ export function editRecordSteps(
     } else {
       const feature = featureByIdAt(before, step.editTime, step.featureId);
       if (feature === undefined) return { ok: false, reason: { code: 'absentAtSaveTime', at: step.editTime } };
-      // 名前などを先に当てる並び（見ている年の歴史の錨の上書き）でも、開始を動かせば、書いた歴史の錨ごと見ている年から外れる。
-      if (intervals.some((s) => s.op === ANCHOR_INTERVAL_OP.ChangeStart && startLeaves(root, s, step.editTime))) {
+      // 名前などを先に当てる並び（見ている年の歴史の錨の上書き）でも、開始を見ている年より
+      // 新しい年へ動かせば、書いた歴史の錨ごと見ている年から外れる。
+      if (intervals.some((s) => s.op === ANCHOR_INTERVAL_OP.ChangeStart && compareTime(s.newStart, step.editTime, calendar) > 0)) {
         return { ok: false, reason: { code: 'startPassesSaveTime', at: step.editTime } };
       }
       // 手前の操作の自動配色で色が変わっていれば、触っていない項目はその値に合わせる（1 つずつ保存すれば、欄が
@@ -963,11 +923,10 @@ function intervalRejectionText(
   if (change !== null) {
     const { featureName, partName, otherName } = divergence;
     const newStart = formatTimePoint(change.newStart);
+    const oldStart = formatTimePoint(change.oldStart);
     return change.shape === 'previous'
-      ? CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence(featureName, partName, otherName, year, newStart)
-      : CONSISTENCY_BINDING_TEXT.startMoveOwnShapeDivergence(
-          featureName, partName, otherName, year, newStart, formatTimePoint(change.oldStart),
-        );
+      ? CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence(featureName, partName, otherName, year, newStart, oldStart)
+      : CONSISTENCY_BINDING_TEXT.startMoveOwnShapeDivergence(featureName, partName, otherName, year, newStart, oldStart);
   }
   return divergence.partName === null
     ? CONSISTENCY_BINDING_TEXT.intervalVertexDivergence(divergence.featureName, divergence.otherName, year)
@@ -1061,16 +1020,6 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         ...violation, operation: EDIT_OPERATION.ResolveInterval,
       })),
   });
-  /** 置き換えの承認は、確認した記録にだけ効く。重なりの板からも、別の根に組み直して進めない。 */
-  const staleApproval = ({ snapshot: { steps, base } }: EditProposal<IntervalSnapshot>): RejectedResult | null =>
-    steps.some((s) => 'op' in s && s.op === ANCHOR_INTERVAL_OP.ChangeStart && s.approvedReplacement !== undefined) &&
-    access.getRoot() !== base
-      ? {
-          status: PROCESS_STATUS.Rejected,
-          kind: REJECTION_KIND.ConstraintViolation,
-          message: PROPERTY_STRINGS.draftDiscardChangedContext,
-        }
-      : null;
   /** 重なりを解いた後の形で途中の自動配色を合わせ直した提案。色が変わらない（合わせ直しが要らない）なら null。 */
   const recoloredProposal = (
     proposal: EditProposal<IntervalSnapshot>,
@@ -1132,8 +1081,6 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       const apply = applyFor(proposal);
       const chosen = new Map<string, Resolution>();
       return (resolutions) => {
-        const stale = staleApproval(proposal);
-        if (stale !== null) return stale;
         for (const r of resolutions) chosen.set(r.conflictId, r);
         const result = apply(resolutions);
         const again = recoloredProposal(proposal, result);
@@ -1144,11 +1091,6 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       const apply = steppedApplyFor(proposal);
       const chosen = new Map<string, Resolution>();
       return (resolutions, request) => {
-        const stale = staleApproval(proposal);
-        if (stale !== null) {
-          request.onFinished(stale);
-          return;
-        }
         const proposed = new Map(chosen);
         for (const r of resolutions) proposed.set(r.conflictId, r);
         apply(resolutions, {

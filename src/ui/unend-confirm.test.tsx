@@ -3,7 +3,7 @@
 // 違えば延ばした期間の所属を選ばせ、選んだ所属になる。材料が無ければ板は出ない。
 // 下位領域・直轄領の材料と、割って所属を書き換える確定は空打ち・組み立てで直接見る。
 
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -180,28 +180,6 @@ function laterUnmarkedTopLevelWorld(): DomainProject {
 }
 
 describe('終わりを外す前の確認（復活裁定 3・4）', () => {
-  it('一緒に動かした開始で歴史の錨がすぐ前と同じ中身になって消えても、期間を受け持つ歴史の錨の終わりを外す前に聞く', async () => {
-    const world = parentAbsentWorld();
-    const a = leafTile('a', 0, 0, 10, 10, 'p');
-    const app = await mount({
-      ...world,
-      histories: world.histories.map((h) => (h.featureId !== fid('a') ? h : history('a', [
-        { year: 1000, end: 1300, features: [withName(a.feature, 'エー')], vertices: a.vertices },
-        { year: 1300, end: 1500, features: [withName(a.feature, 'エー')], vertices: a.vertices },
-      ]))),
-    });
-    await startEditing(app, 1100, 'a');
-    act(() => {
-      fireEvent.change(screen.getByTestId('anchor-interval-start-anchor-a-0-year'), { target: { value: '1350' } });
-    });
-    await app.click('anchor-interval-end-anchor-a-0-clear');
-    await app.click('save-button');
-    expect(app.text('anchor-unend-impact')).toContain('上位領域「ピー」は1500年から先に存在しない');
-    await app.click('anchor-unend-impact-confirm');
-    const own = app.store.getState().domain.histories.find((h) => h.featureId === fid('a'))!;
-    expect(own.series.entries.map((e) => [e.start.year, e.end])).toEqual([[1300, null]]);
-  });
-
   it('戻らない上位領域があると板が出て、やめれば変わらず、確定すれば延びる', async () => {
     const app = await mount(parentAbsentWorld());
     await startEditing(app, 1100, 'a');

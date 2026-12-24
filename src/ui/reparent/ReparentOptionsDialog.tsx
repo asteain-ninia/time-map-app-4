@@ -466,15 +466,29 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     // 元の上位領域を持つ対象が 1 件も無ければ「元の上位領域」を言わない（バグ狩り 2-5）。元の上位領域は
     // その年の実効の上位領域で数える（その年に存在しない上位領域には記録が増えない。B191）。
     const present = new Set<FeatureId>(features.map((f) => f.id));
-    const withOrigin = movedIds.some((id) => {
+    const originIds = movedIds.flatMap((id) => {
       const feature = features.find((f) => f.id === id);
-      return feature !== undefined && effectiveParentId(feature, present) !== undefined;
+      const origin = feature === undefined ? undefined : effectiveParentId(feature, present);
+      return origin === undefined ? [] : [origin];
     });
+    const withOrigin = originIds.length > 0;
+    // 新しく作る上位領域を既存の下に置くなら、置き場の記録も増える（B485）。名前を打つ前は
+    // 決定がまだ無いので、置き場は選んだ状態から直接引く。置き場が元の上位領域そのものだけなら、
+    // 同じ地物を「元の上位領域」と「置き場の「X」」で2回並べない。
+    const placementId =
+      choice === REPARENT_CHOICE.Create && !terminalTop ? terminalParentId : null;
+    const placementName = placementId === null ? null : nameOf(placementId);
+    const placementIsSoleOrigin =
+      placementId !== null && withOrigin && originIds.every((id) => id === placementId);
     lines.push(
       choice === REPARENT_CHOICE.None
         ? REPARENT_STRINGS.previewAnchorsNone(yearLabel, withOrigin)
         : choice === REPARENT_CHOICE.Create
-          ? REPARENT_STRINGS.previewAnchorsCreate(yearLabel, withOrigin)
+          ? REPARENT_STRINGS.previewAnchorsCreate(
+              yearLabel,
+              withOrigin && !placementIsSoleOrigin,
+              placementName,
+            )
           : REPARENT_STRINGS.previewAnchorsInto(yearLabel, withOrigin),
     );
     // 移す地物の後の記録にも新しい所属を入れる範囲と、止まる年を言う（B160。素性の欄の予告と同じ作法）。
@@ -505,6 +519,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     absentIds,
     refusalLine,
     carryLines,
+    terminalTop,
+    terminalParentId,
     props.parentAbsenceNotice,
   ]);
 

@@ -4,17 +4,16 @@
 // 欄の下の断り・保存の列の 1 行・保存に渡す操作は、全部 {@link readIntervalDraft} の同じ結果を使う
 // （別々に読むと、画面が言うことと保存の結果が食い違う）。
 
-import { continuousRunOf, effectiveEnd, hasGapAfter, type AnchorEntry } from '../../domain/anchor-series';
+import { changeStart, hasGapAfter, type AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
-import { formatTimePoint } from '../timeline/time-display';
 import { draftFromTimePoint, parseYmdDraft, ymdErrorMessage, type YmdDraft } from '../timeline/ymd-draft';
 
 import type { IntervalBoundaryIntent, PropertyEditIntent, PropertyEditValues, PropertySaveStep } from './contracts';
 import { propertyValuesEqual, rebasePropertyValues } from './edit-intent';
-import { buildChangeStartIntent, buildSetEndIntent } from './interval-edit';
+import { buildChangeStartIntent, buildSetEndIntent, intervalRejectionMessage } from './interval-edit';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
 
 /** 存続期間の欄に打った内容。`end` の null は「継続中」。 */
@@ -137,8 +136,8 @@ export const NO_INTERVAL_CHANGE: IntervalReading = {
 /**
  * 欄の内容を、確定済みの歴史の錨 `entry` と比べて読む。変わった欄だけを操作にする。
  *
- * `entries` は `entry` の並ぶ系列。次の歴史の錨へ途切れずに続くなら、`entry` に書いてある終わりは地図に効かない
- * （書いてなくても次の歴史の錨の始まりまで）。だから開始の限りは、確定と同じく、途切れずに続く期間の終わりで見る。
+ * `entries` は `entry` の並ぶ系列。開始だけを変えるときの限り（ほかの歴史の錨をまたがない・続く期間の終わりより古い）は、
+ * 確定と同じ `changeStart` に聞く。欄の下と確定で断りの文が食い違わない（FR-58）。
  *
  * 開始と終了を両方変えたときの順は、続く期間の最後の歴史の錨で終わりを後ろへ動かす（外す）なら終了が先、そうでなければ
  * 開始が先。逆だと、最後の姿は正しいのに途中の姿で開始が終了を追い越して断られる。
@@ -173,12 +172,13 @@ export function readIntervalDraft(
   const start = parsedStart?.ok === true ? parsedStart.point : entry.start;
   const end = !endChanged ? entry.end : parsedEnd?.ok === true ? parsedEnd.point : null;
   const index = entries.indexOf(entry);
-  const runEnd = index < 0 ? entry.end : effectiveEnd(entries, continuousRunOf(entries, index, calendar).last, calendar);
-  const limit = endChanged ? end : runEnd;
-  if (limit !== null && compare(start, limit, calendar) >= 0) {
-    // 触った欄の下に出す（両方触ったなら終了の欄）。
-    if (endChanged) endError = PROPERTY_TEXT.intervalEndNotAfterStart;
-    else startError = PROPERTY_TEXT.intervalStartNotBeforeEnd(formatTimePoint(limit));
+  if (endChanged) {
+    if (end !== null && compare(start, end, calendar) >= 0) endError = PROPERTY_TEXT.intervalEndNotAfterStart;
+  } else if (index >= 0) {
+    const moved = changeStart({ entries }, draft.anchorId, start, calendar);
+    if (!moved.ok) startError = intervalRejectionMessage(moved.reason).slice(PROPERTY_STRINGS.intervalEditFailedPrefix.length);
+  }
+  if (startError !== null || endError !== null) {
     refusal = `${PROPERTY_STRINGS.intervalEditFailedPrefix}${endError ?? startError ?? ''}`;
     return { ...NO_INTERVAL_CHANGE, changed: true, startError, endError, refusal };
   }

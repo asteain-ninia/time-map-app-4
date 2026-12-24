@@ -854,7 +854,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           ),
     [targetFeatureId, draft.interval, displaySeries, effectiveAnchorId, calendar],
   );
-  // 打った年でなく保存の結果を言う（隣の歴史の錨を越えて動かすと、打った終わりまでは続かない）。
+  // 打った年でなく保存の結果を言う（続く期間の途中の終わりを継続中にしても、効く期間は変わらないなど）。
   const intervalEffect = useMemo(() => {
     const change = intervalReading.intents.length === 0
       ? null

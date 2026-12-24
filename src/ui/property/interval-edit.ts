@@ -152,6 +152,10 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
         return PROPERTY_TEXT.intervalEndNotAfterStart;
       case 'endBeyondNextEnd':
         return PROPERTY_TEXT.intervalEndBeyondNextEnd;
+      case 'startCrossesAnchor':
+        return reason.side === 'older'
+          ? PROPERTY_TEXT.intervalStartCrossesOlder(formatTimePoint(reason.anchorStart))
+          : PROPERTY_TEXT.intervalStartCrossesNewer(formatTimePoint(reason.anchorStart));
       case 'startNotBeforeEnd':
         return PROPERTY_TEXT.intervalStartNotBeforeEnd(formatTimePoint(reason.runEnd));
       case 'leafPeriodShapeUnresolved':
@@ -175,7 +179,7 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
   return `${PROPERTY_STRINGS.intervalEditFailedPrefix}${body}`;
 }
 
-/** 一緒に保存する名前などが理由の断りか。置き換えなどの確認に答えても変わらないので、確認を出す前に断る。 */
+/** 一緒に保存する名前などが理由の断りか。終わりを延ばすなどの確認に答えても変わらないので、確認を出す前に断る。 */
 export function refusesSavingTogether(reason: IntervalRejectReason): boolean {
   return reason.code === 'absentAtSaveTime' ||
     reason.code === 'intervalOfOtherAnchor' ||

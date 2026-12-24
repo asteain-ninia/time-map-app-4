@@ -255,17 +255,17 @@ describe('B29: 名前などと存続期間を 1 回の［保存］で確定す�
     expect(app.text('save-message')).toContain(CONSISTENCY_BINDING_TEXT.intervalVertexDivergence('ビー', 'シー', '1300年'));
   });
 
-  it('終了を延ばしてから隣を越えて開始を動かし、前の記録の形が続いて食い違うときは、開始の移動の文を言う', async () => {
+  it('終了を延ばしてから開始を新しい年へ動かし、前の記録の形が続いて食い違うときは、開始の移動の文を言う', async () => {
     const b = leafTile('b', 10, 0, 10, 10);
     const app = await editing(diverging(history('b', [
       { year: 1000, features: [withName(b.feature, 'ビー')], vertices: b.vertices },
       { year: 1100, end: 1200, features: [withName(b.feature, 'ビー改')], vertices: b.vertices },
     ])), 1150);
-    type('anchor-interval-start-anchor-b-1-year', '900');
+    type('anchor-interval-start-anchor-b-1-year', '1350');
     type('anchor-interval-end-anchor-b-1-year', '1400');
     await app.click('save-button');
     expect(app.text('save-message')).toContain(
-      CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence('ビー', null, 'シー', '1300年', '900年'),
+      CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence('ビー', null, 'シー', '1300年', '1350年', '1100年'),
     );
   });
 
@@ -312,35 +312,55 @@ describe('B29: 名前などと存続期間を 1 回の［保存］で確定す�
     expect(app.has('draft-discard-confirm')).toBe(false);
   });
 
-  it('承認しても名前の保存が必ず断られる形は、置き換えの確認を出さずに断る', async () => {
-    const app = await editing(twoAnchors(), 1050);
-    const before = app.store.getState().domain;
-    typeName();
-    type(`${START}-year`, '1100');
-    await app.click('save-button');
-    expect(app.has('anchor-replace-impact')).toBe(false);
-    expect(app.text('save-message')).toContain('1050年');
-    expect(app.store.getState().domain).toBe(before);
-    expect(nameValue()).toBe(NEW_NAME);
-  });
 });
 
-describe('B29: 名前と一緒でも、置き換えになる開始は確認してから確定する', () => {
-  it('［キャンセル］で入力が残り、答えれば名前も存続期間も 1 回で確定する', async () => {
-    const app = await editing(twoAnchors(), 1150);
+/** またぐ移動を断る文（頭の「存続期間を変更できません: 」まで）。 */
+const crossesOlder = (year: string): string =>
+  `${PROPERTY_STRINGS.intervalEditFailedPrefix}${PROPERTY_TEXT.intervalStartCrossesOlder(year)}`;
+const crossesNewer = (year: string): string =>
+  `${PROPERTY_STRINGS.intervalEditFailedPrefix}${PROPERTY_TEXT.intervalStartCrossesNewer(year)}`;
+
+describe('B29: 名前と一緒でも、開始はほかの歴史の錨をまたげない', () => {
+  // 名前と一緒に終了も変えると、断りは欄の読み取りでなく確定の側（editRecordSteps）が出す。
+  it.each([
+    ['名前と開始', false, 1150], ['名前と開始と終了', true, 1150], ['名前と開始（開始年を見ている）', false, 1100],
+    ['名前と開始と終了（開始年を見ている）', true, 1100],
+  ])('%s: ぶつかる歴史の錨の年を言って全部断り、入力を残す。またがない年に直せば全部が 1 回で入る', async (_case, withEnd, at) => {
+    const b = leafTile('b', 10, 0, 10, 10);
+    const app = await editing({
+      ...buildEmptyProject(),
+      histories: [history('b', [1000, 1100, 1300].map((year) => (
+        { year, features: [withName(b.feature, `ビー${String(year)}`)], vertices: b.vertices })))],
+    }, at);
     const before = app.store.getState().domain;
+    const start = 'anchor-interval-start-anchor-b-1-year';
+    const end = 'anchor-interval-end-anchor-b-1-year';
     typeName();
-    type('anchor-interval-start-anchor-b-1-year', '1000');
+    if (withEnd) {
+      await app.click('anchor-interval-end-anchor-b-1-specify');
+      type(end, '1250');
+    }
+    const cases = [
+      ['1000', crossesOlder('1000年')], ['900', crossesOlder('1000年')],
+      // 終了より新しい開始は、終了の欄の断りが先（1300 年より新しい年は、終了を変えないときだけ見る）。
+      ...(withEnd ? [] : [['1300', crossesNewer('1300年')], ['1400', crossesNewer('1300年')]] as const),
+    ] as const;
+    for (const [year, message] of cases) {
+      type(start, year);
+      await app.click('save-button');
+      expect(app.text('save-message')).toContain(message);
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.text('app-can-undo')).toBe('0');
+      expect(nameValue()).toBe(NEW_NAME);
+      expect(valueOf(start)).toBe(year);
+      if (withEnd) expect(valueOf(end)).toBe('1250');
+    }
+    type(start, '1050');
     await app.click('save-button');
-    expect(app.has('anchor-replace-impact')).toBe(true);
-    await app.click('anchor-replace-impact-cancel');
-    expect(app.store.getState().domain).toBe(before);
-    expect(nameValue()).toBe(NEW_NAME);
-    await app.click('save-button');
-    await app.click('anchor-replace-impact-confirm');
-    expect(app.has('anchor-replace-impact')).toBe(false);
-    expect(nameAt(app, 1050)).toBe('ビー改');
+    expect(nameAt(app, 1040)).toBe('ビー1000');
     expect(nameAt(app, 1150)).toBe(NEW_NAME);
+    expect(nameAt(app, 1260)).toBe(withEnd ? undefined : NEW_NAME);
     expect(app.text('app-can-undo')).toBe('1');
   });
 });
@@ -363,15 +383,14 @@ describe('B29: 選んだ歴史の錨と、見ている年に効いている歴�
 
   // [選ぶ歴史の錨, その開始, 見ている年, 打つ開始, 見ている年の名前]
   it.each([
-    ['古い方を選んで新しい方の年を見ている', 'anchor-b-0', 1000, 1100, '1100', 'ビー改'],
+    ['古い方を選んで新しい方の年を見ている', 'anchor-b-0', 1000, 1100, '1050', 'ビー改'],
     ['新しい方を選んで古い方が効く年を見ている', 'anchor-b-1', 1100, 1050, '1050', 'ビー'],
-  ])('%s: 一緒の保存は確認を出さずに断り、入力を残す。片方を戻せば、もう片方を保存できる', async (
+  ])('%s: 一緒の保存は断り、入力を残す。片方を戻せば、もう片方を保存できる', async (
     _case, anchor, anchorYear, year, start, shown,
   ) => {
     const app = await armed(anchor, year, start);
     const before = app.store.getState().domain;
     await app.click('save-button');
-    expect(app.has('anchor-replace-impact')).toBe(false);
     expect(app.text('save-message')).toContain(
       PROPERTY_STRINGS.saveTouchesOtherAnchor(`${String(year)}年`, `${String(anchorYear)}年`),
     );
@@ -389,11 +408,10 @@ describe('B29: 選んだ歴史の錨と、見ている年に効いている歴�
     expect(app.store.getState().domain).toEqual(before);
     cleanup();
 
-    // 名前を戻せば、存続期間だけを保存できる（置き換えになるなら、ここで確認が出る）。
+    // 名前を戻せば、存続期間だけを保存できる。
     const again = await armed(anchor, year, start);
     restoreName(shown);
     await again.click('save-button');
-    if (again.has('anchor-replace-impact')) await again.click('anchor-replace-impact-confirm');
     const entries = again.store.getState().domain.histories[0]!.series.entries;
     expect(entries.find((e) => e.anchor.id === anchor)?.start.year).toBe(Number(start));
   });
@@ -413,19 +431,8 @@ describe('B29: 選んだ歴史の錨と、見ている年に効いている歴�
     expect(nameAt(app, 1200)).toBe('ビー改');
   });
 
-  it('開始を隣の歴史の錨より古い年へ動かしても、見ている年に別の歴史の錨が効くので、一緒の保存は断る', async () => {
-    const app = await editing(twoAnchors(), 1150);
-    const before = app.store.getState().domain;
-    typeName();
-    type('anchor-interval-start-anchor-b-1-year', '900');
-    await app.click('save-button');
-    expect(app.text('save-message')).toContain(PROPERTY_STRINGS.saveStartPassesYear('1150年'));
-    expect(app.store.getState().domain).toBe(before);
-    expect(nameValue()).toBe(NEW_NAME);
-    expect(valueOf('anchor-interval-start-anchor-b-1-year')).toBe('900');
-  });
-
-  it.each(['1200', '900'])('歴史の錨の始まる年を見ていて開始を%s年へ動かすときも、一緒の保存は断る', async (start) => {
+  it('歴史の錨の始まる年を見ていて開始をより新しい年へ動かすときも、一緒の保存は断る', async () => {
+    const start = '1200';
     const app = await editing(twoAnchors(), 1100);
     const before = app.store.getState().domain;
     typeName();
@@ -451,7 +458,7 @@ describe('B29: 選んだ歴史の錨と、見ている年に効いている歴�
   });
 
   it('存続期間だけでも断られるなら、片方ずつ保存できるとは言わず、その理由を言う', async () => {
-    // b の終わりを延ばすと c と重なる頂点の位置が食い違う。開始は隣を飛び越える。
+    // b の終わりを延ばすと c と重なる頂点の位置が食い違う。
     const b = leafTile('b', 10, 0, 10, 10);
     const app = await editing(diverging(history('b', [
       { year: 1000, features: [withName(b.feature, 'ビー')], vertices: b.vertices },
@@ -475,30 +482,29 @@ describe('B29: 選んだ歴史の錨と、見ている年に効いている歴�
       })))],
     }, 1150);
     typeName();
-    type('anchor-interval-start-anchor-b-1-year', '900');
+    type('anchor-interval-start-anchor-b-1-year', '1050');
     type('anchor-interval-end-anchor-b-1-year', '1600');
     await again.click('save-button');
     expect(again.text('save-message')).toContain(PROPERTY_TEXT.intervalEndBeyondNextEnd);
     cleanup();
 
-    // 置き換えの確認が要る開始でも、確認を出さずに同じ理由を言う。
-    const replacing = await editing(diverging(history('b', [
+    // 選んでいる歴史の錨と見ている年に効く歴史の錨が別でも、またぐ開始なら、その理由を言う。
+    const crossing = await editing(diverging(history('b', [
       { year: 1000, features: [withName(b.feature, 'ビー')], vertices: b.vertices },
       { year: 1100, end: 1200, features: [withName(b.feature, 'ビー改')], vertices: b.vertices },
     ])), 1150);
-    await replacing.click('anchor-row-anchor-b-1');
-    await replacing.moveTo(1050);
+    await crossing.click('anchor-row-anchor-b-1');
+    await crossing.moveTo(1050);
     typeName();
     type('anchor-interval-start-anchor-b-1-year', '1000');
     type('anchor-interval-end-anchor-b-1-year', '1400');
-    await replacing.click('save-button');
-    expect(replacing.has('anchor-replace-impact')).toBe(false);
-    expect(replacing.text('save-message')).toContain('共有している頂点の位置が食い違う');
+    await crossing.click('save-button');
+    expect(crossing.text('save-message')).toContain(crossesOlder('1000年'));
   });
 
   it.each([
-    ['見ている年が、開始を動かす歴史の錨の開始年', 1, '900'],
-    ['見ている年に効いているのとは別の歴史の錨を選んでいる', 0, '1150'],
+    ['見ている年が、開始を動かす歴史の錨の開始年', 1, '1050'],
+    ['見ている年に効いているのとは別の歴史の錨を選んでいる', 0, '1050'],
   ])('開始と終了を一緒に変えて終了が断られるなら、片方ずつ保存できるとは言わない: %s', async (_case, index, start) => {
     const b = leafTile('b', 10, 0, 10, 10);
     const app = await editing({
@@ -525,28 +531,9 @@ describe('B29: 選んだ歴史の錨と、見ている年に効いている歴�
     expect(valueOf(`anchor-interval-end-${anchor}-year`)).toBe('1600');
   });
 
-  it('見ている年を越えた先で置き換えになる開始も、置き換えの確認を出さずに断る', async () => {
-    const world = twoAnchors();
-    const own = leafTile('b', 10, 0, 10, 10);
-    const app = await editing({
-      ...world,
-      histories: [
-        history('b', [1000, 1100, 1300].map((year) => ({ year, features: [own.feature], vertices: own.vertices }))),
-        ...world.histories.slice(1),
-      ],
-    }, 1150);
-    const before = app.store.getState().domain;
-    typeName();
-    type('anchor-interval-start-anchor-b-1-year', '1300');
-    await app.click('save-button');
-    expect(app.has('anchor-replace-impact')).toBe(false);
-    expect(app.text('save-message')).toContain(PROPERTY_STRINGS.saveStartPassesYear('1150年'));
-    expect(app.store.getState().domain).toBe(before);
-    expect(nameValue()).toBe(NEW_NAME);
-  });
 });
 
-describe('B29: 途切れずに続く歴史の錨を越えて開始を動かす', () => {
+describe('B29: 途切れずに続く歴史の錨の開始を動かす', () => {
   const b = leafTile('b', 10, 0, 10, 10);
   const run = (firstEnd: number | null, names: readonly [string, string]): DomainProject => ({
     ...buildEmptyProject(),
@@ -560,48 +547,32 @@ describe('B29: 途切れずに続く歴史の錨を越えて開始を動かす',
       .map((e) => `${String(e.start.year)}〜${String(e.end?.year ?? '')}${e.anchor.snapshot.features[0]!.attributes.name}`).join(' ');
 
   it.each([
-    ['終わりが書いてある', 1500],
-    ['終わりが書いてない', null],
-  ])('%s: 開始だけでも終了と一緒でも同じ結果になり、［保存］の横の行は結果の期間を言う', async (_case, firstEnd) => {
-    const app = await editing(run(firstEnd, ['A', 'B']), 1200);
-    type(`${START}-year`, '2000');
-    expect(app.text(`${START}-error`)).toContain(PROPERTY_TEXT.intervalStartNotBeforeEnd('2000年'));
-    type(`${START}-year`, '1600');
-    expect(app.text('save-effect-interval')).toBe(PROPERTY_STRINGS.saveIntervalEffect('1000年 → 1500年', '1600年 → 2000年'));
+    ['終わりが書いてある', 1500, '1000〜1600A'],
+    ['終わりが書いてない', null, '1000〜A'],
+  ])('1 つ古い歴史の錨に%s: 開始だけでも終了と一緒でも同じ結果になり、［保存］の横の行は結果の期間を言う', async (_case, firstEnd, older) => {
+    const start = 'anchor-interval-start-anchor-b-1';
+    const app = await editing(run(firstEnd, ['A', 'B']), 1700);
+    type(`${start}-year`, '2000');
+    expect(app.text(`${start}-error`)).toContain(PROPERTY_TEXT.intervalStartNotBeforeEnd('2000年'));
+    type(`${start}-year`, '1000');
+    expect(app.text(`${start}-error`)).toContain(PROPERTY_TEXT.intervalStartCrossesOlder('1000年'));
+    type(`${start}-year`, '1600');
+    expect(app.text('save-effect-interval')).toBe(PROPERTY_STRINGS.saveIntervalEffect('1500年 → 2000年', '1600年 → 2000年'));
     await app.click('save-button');
-    expect(spans(app)).toBe('1500〜1600B 1600〜2000A');
+    expect(spans(app)).toBe(`${older} 1600〜2000B`);
     cleanup();
 
-    const both = await editing(run(firstEnd, ['A', 'B']), 1200);
-    if (firstEnd === null) await both.click(`${END}-specify`);
-    type(`${START}-year`, '1600');
-    type(`${END}-year`, '1800');
+    const both = await editing(run(firstEnd, ['A', 'B']), 1700);
+    type(`${start}-year`, '1600');
+    type('anchor-interval-end-anchor-b-1-year', '1800');
     await both.click('save-button');
-    expect(spans(both)).toBe('1500〜1600B 1600〜1800A');
-  });
-
-  it('隣の歴史の錨を越えて古い年へ動かすと、行は、打っていない終わりが変わることも言う', async () => {
-    const app = await editing(run(1500, ['A', 'B']), 1600);
-    type('anchor-interval-start-anchor-b-1-year', '800');
-    expect(app.text('save-effect-interval')).toBe(PROPERTY_STRINGS.saveIntervalEffect('1500年 → 2000年', '800年 → 1000年'));
-    await app.click('save-button');
-    expect(spans(app)).toBe('800〜1000B 1000〜2000A');
+    expect(spans(both)).toBe(`${older} 1600〜1800B`);
   });
 
   it('続きの途中の歴史の錨の終わりを［継続中にする］でも効く期間は変わらないので、行を出さない', async () => {
     const app = await editing(run(1500, ['A', 'B']), 1200);
     await app.click(`${END}-clear`);
     expect(app.has('save-effect-interval')).toBe(false);
-  });
-
-  it('動かした歴史の錨がすぐ前と同じ中身になって消えても、一緒に打った終了は効く', async () => {
-    const app = await editing(run(1500, ['A', 'A']), 1200);
-    type(`${START}-year`, '1600');
-    type(`${END}-year`, '1800');
-    expect(app.text('save-effect-interval')).toBe(PROPERTY_STRINGS.saveIntervalEffect('1000年 → 1500年', '1500年 → 1800年'));
-    await app.click('save-button');
-    expect(spans(app)).toBe('1500〜1800A');
-    expect(app.text('app-can-undo')).toBe('1');
   });
 });
 
