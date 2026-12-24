@@ -651,6 +651,12 @@ export interface SessionStoreActions<S> {
    */
   setProjectTimelineRangeYears(minYear: number, maxYear: number): void;
   /**
+   * 時間軸の範囲をこの 2 つの年にしたら、いまの年が範囲の外へ出て補正されるか（B492）。設定を確定する
+   * **前に**聞くための読み口で、何も書かない。補正そのもの（`deriveTimelineState`）と同じ計算を通す。
+   * 範囲として成り立たない値（最小 ≧ 最大、数でない）は偽 ―― 確定の検証が先に断る。
+   */
+  timeRangeMovesCurrentTime(minYear: number, maxYear: number): boolean;
+  /**
    * 利用者がアプリ全体設定を 1 つ変える（設定の板・ガイドの「今後表示しない」）。**プロジェクトは
    * 未保存にならない**（1-3。置き場はアプリ側の設定ファイルで、書くのは `app-settings-sync`）。
    * `lastSettingsChange` を立てるので、書き手はこれを見て書く。
@@ -2277,6 +2283,13 @@ export function createSessionStore<S>(
         lastSettingsChange: { scope, key },
         ...(timelinePatch ?? {}),
       });
+    },
+
+    timeRangeMovesCurrentTime(minYear, maxYear) {
+      if (!Number.isFinite(minYear) || !Number.isFinite(maxYear) || minYear >= maxYear) return false;
+      const now = get().currentTime;
+      const clamped = clampToRange(now, timePointYear(minYear), timePointYear(maxYear), calendar);
+      return timePointKey(clamped) !== timePointKey(now);
     },
 
     setProjectTimelineRangeYears(minYear, maxYear) {

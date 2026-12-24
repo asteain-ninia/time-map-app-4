@@ -41,6 +41,7 @@ import {
   SHORTCUTS_STRINGS,
   formatTimestamp,
 } from '../shell/index';
+import { readProjectDrawing } from '../shell/project-drawing';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { DRAFT_LOSS_CAUSE, type DraftLostHandler } from '../shell/useDraftTimeGate';
 import { SettingsDialog, type SettingsDialogProps } from '../settings/index';
@@ -249,6 +250,12 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
           onClose={close}
           backupPort={backupPort}
           draftStatus={props.settingsDraftStatus}
+          // 保存でいまの年が範囲の外へ出て、道具が聞く価値のある描きかけを持っているなら、保存の前に聞く
+          // （B492）。描きかけの有無は、終了の確認が数えるのと同じ口（追加・分ける・輪郭・穴あけの 4 つ）。
+          drawingLostBySaving={(next) =>
+            readProjectDrawing(store) !== null &&
+            store.getState().timeRangeMovesCurrentTime(next.timelineMinYear, next.timelineMaxYear)
+          }
           {...(props.onRequestBasemapReplace !== undefined
             ? { onRequestBasemapReplace: props.onRequestBasemapReplace }
             : {})}
