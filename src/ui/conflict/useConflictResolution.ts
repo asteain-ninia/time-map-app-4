@@ -196,6 +196,9 @@ export function useConflictResolution<S>(
   );
 
   const cancel = useCallback(() => {
+    // 確定した後はやめる道は無い（宿主が閉じる）。確定と取消しが両方届くと、
+    // 確定した編集を宿主が捨てる形になりうる。
+    if (phaseRef.current === MODAL_PHASE.Committed) return;
     // 計算が進んでいる間も取りやめられる（B490）。照合の印を外すと、計算は次の区切りで止まり、
     // 結果は受け取られない（`apply` の `current` と `finish`）ので、途中の結果は記録に残らない。
     tokenRef.current = null;
@@ -206,6 +209,7 @@ export function useConflictResolution<S>(
     setRetrySuggestion(null);
     retryHistory.current = null;
     setRejectionMessage(null);
+    phaseRef.current = MODAL_PHASE.Resolving;
     setPhase(MODAL_PHASE.Resolving);
     onCancel?.();
   }, [onCancel]);

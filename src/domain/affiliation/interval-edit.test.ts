@@ -1167,17 +1167,6 @@ describe('editFeatureInterval — 形を無くした年の記録が覆う年に�
     expect(allIssues(result.histories)).toEqual([]);
   });
 
-  it('形を無くした記録の開始年を、集約地物になった年へ動かしても、直轄領は残らない', () => {
-    const base = vanishedThenBorn(1200, 3000);
-    const anchorId = anchorStartingAt(base, 'B', 1200);
-    const result = editFeatureInterval(base, fid('B'), (s) => changeStart(s, anchorId, y(3000), calendar), calendar);
-    if (!result.ok) throw new Error('rejected');
-    expect(parentAt(result.histories, 'B', 3000)).toBeUndefined();
-    expect(parentAt(result.histories, 'D', 3000)).toBeUndefined();
-    expect(directDomainIssues(result.histories)).toEqual([]);
-    expect(allIssues(result.histories)).toEqual([]);
-  });
-
   it('集約地物の開始年を後ろへ動かすと、形を無くした記録が延びて覆う年だけ直轄領が居なくなる（その後の年は残る）', () => {
     const base = vanishedThenBorn(1500, 2500);
     const anchorId = anchorStartingAt(base, 'B', 2500);
@@ -1186,18 +1175,6 @@ describe('editFeatureInterval — 形を無くした年の記録が覆う年に�
     expect(parentAt(result.histories, 'B', 2600)).toBeUndefined();
     expect(parentAt(result.histories, 'D', 2600)).toBeUndefined();
     expect(parentAt(result.histories, 'D', 3000)).toBe('B');
-    expect(directDomainIssues(result.histories)).toEqual([]);
-    expect(allIssues(result.histories)).toEqual([]);
-  });
-
-  it('形を無くした記録の開始年を、集約地物の期間の途中へ動かすと、その年から直轄領も居なくなる（前の年は残る）', () => {
-    const base = vanishedThenBorn(1500, 2500);
-    const anchorId = anchorStartingAt(base, 'B', 1500);
-    const result = editFeatureInterval(base, fid('B'), (s) => changeStart(s, anchorId, y(3000), calendar), calendar);
-    if (!result.ok) throw new Error('rejected');
-    expect(parentAt(result.histories, 'D', 2900)).toBe('B');
-    expect(parentAt(result.histories, 'B', 3000)).toBeUndefined();
-    expect(parentAt(result.histories, 'D', 3000)).toBeUndefined();
     expect(directDomainIssues(result.histories)).toEqual([]);
     expect(allIssues(result.histories)).toEqual([]);
   });
@@ -1215,10 +1192,10 @@ describe('editFeatureInterval — 形を無くした年の記録が覆う年に�
     expect(allIssues(result.histories)).toEqual([]);
   });
 
-  it('集約地物の開始年を形を無くした年より前へ動かすのは、下位領域の居ない年ができるので断る（B74 の直し残し 6-d）', () => {
+  it('集約地物の開始年を、下位領域が最上位で居る年（形を無くした年の記録の途中）へ動かすのは、下位領域の居ない年ができるので断る（B74 の直し残し 6-d）', () => {
     const base = vanishedThenBorn(1500, 2500);
     const anchorId = anchorStartingAt(base, 'B', 2500);
-    const result = editFeatureInterval(base, fid('B'), (s) => changeStart(s, anchorId, y(1200), calendar), calendar);
+    const result = editFeatureInterval(base, fid('B'), (s) => changeStart(s, anchorId, y(2000), calendar), calendar);
     expect(result.ok ? 'ok' : result.reason?.code).toBe('aggregateWithoutChildren');
   });
 
@@ -1268,44 +1245,20 @@ describe('editFeatureInterval — 集約地物が再び載る年に、切った�
     expect(back.restored).toEqual([]);
   });
 
-  it('B355(6): 集約地物の開始年を形を無くした記録の後ろへ動かして戻しても、下位領域の一覧は食い違わない', () => {
-    // 2500 年から集約地物（下位領域は A と直轄領 D）で 3000 年に形を無くす B の、
-    // 2500 年の錨の開始年を 3600 年へ動かすと、2500〜3000 年は下位領域を持つ末端地物の
-    // 状態（B252）になるはずだったが、作り替えで集約地物に戻る（§6.23）。
-    // 2500 年へ戻す手で一覧から直轄領が外れる形（B355(6)）は、そのため起きない。
+  it('症状の出る入力（例 2）: 集約地物の期間の途中へ動かした、形を無くした記録の歴史の錨を削除すると、直轄領の終わりが外れる', () => {
     const base = bornThenVanished();
-    const moved = editFeatureInterval(base, fid('B'), (s) => changeStart(s, anchorStartingAt(base, 'B', 2500), y(3600), calendar), calendar);
+    const moved = editFeatureInterval(base, fid('B'), (s) => changeStart(s, anchorStartingAt(base, 'B', 3000), y(2700), calendar), calendar);
     if (!moved.ok) throw new Error('rejected');
-    expect(childIdsAt(moved.histories, 'B', 2500)).toEqual(['A', 'D']);
-    expect(childIdsAt(moved.histories, 'B', 3600)).toEqual(['A']);
-    expect(parentAt(moved.histories, 'D', 2600)).toBe('B');
-    expect(allIssues(moved.histories)).toEqual([]);
-    const back = editFeatureInterval(
-      moved.histories,
-      fid('B'),
-      (s) => changeStart(s, anchorStartingAt(moved.histories, 'B', 3600), y(2500), calendar),
-      calendar,
-    );
-    if (!back.ok) throw new Error('rejected');
-    expect(childIdsAt(back.histories, 'B', 2500)).toEqual(['A', 'D']);
-    expect(allIssues(back.histories)).toEqual([]);
-    expect(back.histories).toEqual(base);
-  });
-
-  it('症状の出る入力（例 2）: 形を無くした記録の開始年を後ろへ動かしてからその歴史の錨を削除すると、直轄領の終わりが外れる', () => {
-    const base = vanishedThenBorn(1500, 2500);
-    const moved = editFeatureInterval(base, fid('B'), (s) => changeStart(s, anchorStartingAt(base, 'B', 1500), y(3000), calendar), calendar);
-    if (!moved.ok) throw new Error('rejected');
-    expect(parentAt(moved.histories, 'D', 3000)).toBeUndefined();
+    expect(parentAt(moved.histories, 'D', 2700)).toBeUndefined();
     const deleted = editFeatureInterval(
       moved.histories,
       fid('B'),
-      (s) => deleteAnchor(s, anchorStartingAt(moved.histories, 'B', 3000), calendar),
+      (s) => deleteAnchor(s, anchorStartingAt(moved.histories, 'B', 2700), calendar),
       calendar,
     );
     if (!deleted.ok) throw new Error('rejected');
     expect(parentAt(deleted.histories, 'B', 3500)).toBeNull();
-    expect(parentAt(deleted.histories, 'D', 2900)).toBe('B');
+    expect(parentAt(deleted.histories, 'D', 2600)).toBe('B');
     expect(parentAt(deleted.histories, 'D', 3500)).toBe('B');
     expect(parentAt(deleted.histories, 'A', 3500)).toBe('B');
     expect(childIdsAt(deleted.histories, 'B', 3500)).toEqual(['A', 'D']);
@@ -1416,10 +1369,9 @@ describe('editFeatureInterval — 集約地物が再び載る年に、切った�
     expect(allIssues(result.histories)).toEqual([]);
   });
 
-  it('B355(8)・B518: 終わりのある形を無くした記録の開始年を前へ動かすと、直轄領はその終わりの年まで戻る', () => {
+  it('B355(8): 終わりのある形を無くした記録の歴史の錨を削除すると、直轄領はその終わりの年まで戻る', () => {
     // B は 600 年から集約地物（下位領域は A と直轄領 D）、1200〜2100 年は形を無くした記録。
-    // その開始年を 0 年へ動かすと、集約地物の錨が跡を埋めて 2100 年まで効く（続いている記録の全体の終わりは
-    // 変わらない）。再び載る区間（1200〜2100 年）には直轄領も戻る。形を無くした記録を削除したとき（下）と同じ。
+    // 削除すると、終わりは 1 つ古い歴史の錨が引き継ぐ（B175）ので、B も直轄領も 2100 年で終わる（終わりの先へは広がらない）。
     const leafB = leafTile('B', 0, 0, 20, 10);
     const topA = leafTile('A', 20, 0, 10, 10, undefined, [leafB]);
     const d = leafTile('D', 0, 0, 20, 10, 'B');
@@ -1447,27 +1399,19 @@ describe('editFeatureInterval — 集約地物が再び載る年に、切った�
       { featureId: fid('D'), series: { entries: [entryOf('D', 600, [dd], d.vertices, 1200)] } },
     ];
     expect(allIssues(base)).toEqual([]);
-    const result = editFeatureInterval(base, fid('B'), (s) => changeStart(s, anchorStartingAt(base, 'B', 1200), y(0), calendar), calendar);
-    if (!result.ok) throw new Error('rejected');
-    expect(parentAt(result.histories, 'D', 1500)).toBe('B');
-    expect(parentAt(result.histories, 'D', 2200)).toBeUndefined();
-    expect(childIdsAt(result.histories, 'B', 1500)).toEqual(['A', 'D']);
-    expect(anchorSpansOf(result.histories, 'B')).toEqual(['0..', '600..2100']);
-    expect(anchorSpansOf(result.histories, 'D')).toEqual(['600..2100']);
-    expect(allIssues(result.histories)).toEqual([]);
-    // 形を無くした記録を削除する形では、終わりは 1 つ前の錨が引き継ぐ（B175）ので
-    // B も直轄領も 2100 年で終わる（終わりの先へは広がらない）。
     const deleted = editFeatureInterval(base, fid('B'), (s) => deleteAnchor(s, anchorStartingAt(base, 'B', 1200), calendar), calendar);
     if (!deleted.ok) throw new Error('rejected');
     expect(parentAt(deleted.histories, 'D', 1500)).toBe('B');
     expect(parentAt(deleted.histories, 'D', 2200)).toBeUndefined();
     expect(childIdsAt(deleted.histories, 'B', 1500)).toEqual(['A', 'D']);
+    expect(anchorSpansOf(deleted.histories, 'B')).toEqual(['0..', '600..2100']);
+    expect(anchorSpansOf(deleted.histories, 'D')).toEqual(['600..2100']);
     expect(allIssues(deleted.histories)).toEqual([]);
   });
 
   it('B355(8): 再び載る年に接して、時間的飛び地だった年にも集約地物が居るようになるなら、直轄領はそこまで戻る', () => {
-    // B は 1000〜1200 年が形を無くした記録、1200〜1500 年が時間的飛び地。1500 年の歴史の錨の開始年を 1000 年へ動かすと、
-    // 1000〜1200 年は再び載る年、1200〜1500 年は新しく居る年になる。
+    // B は 1000〜1200 年が形を無くした記録、1200〜1500 年が時間的飛び地。1500 年の歴史の錨の開始年を 1100 年へ動かすと、
+    // 1100〜1200 年は再び載る年、1200〜1500 年は新しく居る年になる。
     const d = leafTile('D', 0, 0, 20, 10, 'B');
     const a = leafTile('A', 20, 0, 10, 10, 'B', [d]);
     if (d.feature.kind !== 'leaf') throw new Error('leaf');
@@ -1480,32 +1424,12 @@ describe('editFeatureInterval — 集約地物が再び載る年に、切った�
       { featureId: fid('D'), series: { entries: [entryOf('D', 600, [dd], d.vertices, 1000), entryOf('D', 1500, [dd], d.vertices)] } },
     ];
     expect(allIssues(base)).toEqual([]);
-    const result = editFeatureInterval(base, fid('B'), (s) => changeStart(s, anchorStartingAt(base, 'B', 1500), y(1000), calendar), calendar);
+    const result = editFeatureInterval(base, fid('B'), (s) => changeStart(s, anchorStartingAt(base, 'B', 1500), y(1100), calendar), calendar);
     if (!result.ok) throw new Error(JSON.stringify(result.reason));
-    expect([700, 1100, 1300, 1600].map((year) => childIdsAt(result.histories, 'B', year))).toEqual(Array(4).fill(['A', 'D']));
-    expect([700, 1100, 1300, 1600].map((year) => parentAt(result.histories, 'D', year))).toEqual(Array(4).fill('B'));
+    expect([700, 1150, 1300, 1600].map((year) => childIdsAt(result.histories, 'B', year))).toEqual(Array(4).fill(['A', 'D']));
+    expect([700, 1150, 1300, 1600].map((year) => parentAt(result.histories, 'D', year))).toEqual(Array(4).fill('B'));
+    expect(parentAt(result.histories, 'D', 1050)).toBeUndefined();
     expect(allIssues(result.histories)).toEqual([]);
-  });
-
-  it('症状の出ない入力: 再び載る年に下位領域が居なければ、前と同じ理由で断る（B74 の直し残し 6-d）', () => {
-    const base = vanishedThenBorn(1500, 2500);
-    const moved = editFeatureInterval(base, fid('B'), (s) => changeStart(s, anchorStartingAt(base, 'B', 2500), y(3000), calendar), calendar);
-    if (!moved.ok) throw new Error('rejected');
-    // 下位領域 A が B の下に入る年を 2800 年へ動かす（2500〜2800 年の A は最上位。2800〜3000 年は B が居ないので所属が外れる）。
-    const later = editFeatureInterval(
-      moved.histories,
-      fid('A'),
-      (s) => changeStart(s, anchorStartingAt(moved.histories, 'A', 2500), y(2800), calendar),
-      calendar,
-    );
-    if (!later.ok) throw new Error('rejected');
-    const back = editFeatureInterval(
-      later.histories,
-      fid('B'),
-      (s) => changeStart(s, anchorStartingAt(later.histories, 'B', 3000), y(2500), calendar),
-      calendar,
-    );
-    expect(back.ok ? 'ok' : back.reason?.code).toBe('aggregateWithoutChildren');
   });
 
   it('終わりを打った後の年へ開始年を戻す形（歴史の錨が覆う年が増える形）は、下位領域が指したままなので戻る', () => {
@@ -1573,7 +1497,7 @@ it('B518: 集約地物の先頭の歴史の錨の開始年を動かしても、�
   }
   const before = move(move(move(initial, '5', null, 1050), '4', 'A', 1800), '1', 'C', 1200);
   const anchor = anchorStartingAt(before, 'C', 1000);
-  const changed = editFeatureInterval(before, fid('C'), (s) => changeStart(s, anchor, y(1650), calendar), calendar);
+  const changed = editFeatureInterval(before, fid('C'), (s) => changeStart(s, anchor, y(1040), calendar), calendar);
   if (!changed.ok) throw new Error('interval edit rejected');
   expect(anchorSpansOf(before, 'C').at(-1)).toBe('1200..1800');
   expect(anchorSpansOf(changed.histories, 'C').at(-1)).toBe('1200..1800');

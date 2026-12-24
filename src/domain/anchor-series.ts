@@ -126,6 +126,16 @@ export type RejectReason =
    */
   | { readonly code: 'endBeyondNextEnd' }
   /**
+   * 開始を、同じ系列のほかの錨の開始と同じ時点か、それをまたいだ所へ動かそうとした（FR-58）。通すと、錨の順が入れ替わる
+   * か、ほかの錨を置き換えて消す。`anchorStart` はぶつかる隣の錨の開始、`side` はその錨が 1 つ古い（older）か 1 つ
+   * 新しい（newer）か。
+   */
+  | {
+      readonly code: 'startCrossesAnchor';
+      readonly side: 'older' | 'newer';
+      readonly anchorStart: TimePoint;
+    }
+  /**
    * 開始を、その錨から途切れずに続いている記録の全体の終わり以降へ動かそうとした。通すと、終わるはずの地物が
    * 終わりの後に再び現れるので断る（INV-3・FR-56）。`runEnd` は、その全体の終わり。
    */
@@ -450,7 +460,7 @@ export function hasGapAfter(
   const entry = entries[i];
   const next = entries[i + 1];
   if (entry === undefined || next === undefined) return false;
-  return entry.end !== null && compare(next.start, entry.end, calendar) > 0;
+  return !continuesTo(entry, next, calendar);
 }
 
 /** 錨 i を含む、途切れずに続いている記録の範囲 [first, last]（錨の番号）。 */
@@ -705,21 +715,18 @@ export function withUniqueAnchorId(
   }
 }
 
-// --- §5.6 start-time change (auto-reorganization) ---------------------------
+// --- §5.6 start-time change --------------------------------------------------
 
 /**
- * 歴史の錨 `id` の開始を `newStart` へ動かす（§5.6）。**錨を外して、動かした先に書き直したのと同じ結果にする**
- * （原則 3。書かれた終わりが、利用者が打ったものか正規化が次の錨の始まりを書いただけかで結果を変えない）。
- *   - 外した跡は、途切れずに続いていた 1 つ前の錨が埋める（{@link withoutEntry}。錨を消すときと同じ 1 本）。
- *   - 動かした先で効いている錨を割り、その終わりを引き継ぐ（{@link applyPastEdit} と同じ）。だから続いている
- *     記録の全体の終わりは、その中でどの錨を動かしても変わらない。
- *   - 動かした先に地物が居ない（いちばん古い錨より前・時間的飛び地の中）なら、自分の終わりか次の錨の始まりまで効く。
- *   - 続きの先頭の錨を、時間的飛び地を越えて前の続きの中へ動かしたときも、自分の終わりを保つ。先頭の錨の跡を埋める錨は
- *     無いので、前の続きの終わりを引き継ぐと、動かした錨が覆っていた年が消える。
- * 続いている記録の全体の終わり以降へは動かせない（`startNotBeforeEnd`。INV-3・FR-56）。動かした先ちょうどに別の錨が
- * あれば、動かした錨が置き換える（正規化は後ろの錨を残すので、最後に足す）。
+ * 歴史の錨 `id` の開始を `newStart` へ動かす（§5.6）。動かせるのは、1 つ古い錨の開始より新しく、1 つ新しい錨の開始より
+ * 古い所だけで、同じ時点も断る（`startCrossesAnchor`）。だから錨の順・数・ほかの錨の開始は変わらない。
+ *   - 1 つ古い錨から途切れずに続いていたなら、その錨が新しい開始まで続く（空いた所も埋める）。錨を消すとき（
+ *     {@link withoutEntry}）と同じく動かす錨の終わりを渡し、正規化が新しい開始で切る。
+ *   - 時間的飛び地の後の錨を、1 つ古い錨の終わりより古い所へ動かすと、1 つ古い錨は新しい開始で終わり、つながる。
+ *   - 自分の終わり以降へは動かせない（`startNotBeforeEnd`。INV-3・FR-56）。1 つ新しい錨へ続いているなら、その錨の開始で
+ *     先に断るので、ここで断るのは、自分の終わりが続いている記録の全体の終わりでもあるときだけ。
  *
- * 終わりの書かれていなかった錨には、続きの途中で終わりを書き込まない（原則 1）。{@link withoutOwnEndBeforeNext} が戻す。
+ * 終わりの書かれていなかった錨には終わりを書き込まない（原則 1。次の錨の始まりまで効くので、書かなくても同じ）。
  */
 export function changeStart(
   series: AnchorSeries,
@@ -736,62 +743,25 @@ export function changeStart(
   if (index < 0) return reject({ code: 'anchorNotFound', id });
 
   const target = series.entries[index]!;
-  const sorted = [...series.entries].sort((a, b) => compare(a.start, b.start, calendar));
-  const run = continuousRunOf(sorted, sorted.indexOf(target), calendar);
-  const runEnd = effectiveEnd(sorted, run.last, calendar);
-  if (runEnd !== null && compare(newStart, runEnd, calendar) >= 0) {
-    return reject({ code: 'startNotBeforeEnd', runEnd });
+  const olderIndex = olderNeighborIndex(series.entries, target, calendar);
+  const older = series.entries[olderIndex];
+  if (older !== undefined && compare(newStart, older.start, calendar) <= 0) {
+    return reject({ code: 'startCrossesAnchor', side: 'older', anchorStart: older.start });
+  }
+  const newer = findNextFuture(series, target, calendar);
+  if (newer !== undefined && compare(newStart, newer.start, calendar) >= 0) {
+    return reject({ code: 'startCrossesAnchor', side: 'newer', anchorStart: newer.start });
+  }
+  if (target.end !== null && compare(newStart, target.end, calendar) >= 0) {
+    return reject({ code: 'startNotBeforeEnd', runEnd: target.end });
   }
 
-  const rest = normalizeSeries(withoutEntry(series.entries, index, calendar), calendar);
-  const landing = resolveAt(rest, newStart, calendar);
-  const wasRunHead = sorted[run.first] === target;
-  const inheritsEnd =
-    landing.kind === 'present' && !(wasRunHead && compare(newStart, target.start, calendar) < 0);
-  const moved = withEntryEnd(withEntryStart(target, newStart), inheritsEnd ? landing.entry.end : target.end);
-  const next = normalizeSeries([...rest.entries, moved], calendar);
-  const openIds = new Set(series.entries.filter((e) => e.end === null).map((e) => e.anchor.id));
-  return ok(withoutOwnEndBeforeNext(next, openIds, calendar));
-}
-
-/**
- * `ids` の錨のうち、終わりが次の錨の始まりと同じ年のものを、終わりなしにした系列。どちらの書き方でも次の錨の始まりまで
- * 効くので、地図は変わらない。続きの最後の錨の終わりは、地物がいつ終わるかを決めるのでそのまま残す。
- */
-function withoutOwnEndBeforeNext(
-  series: AnchorSeries,
-  ids: ReadonlySet<AnchorId>,
-  calendar: Calendar,
-): AnchorSeries {
-  return {
-    entries: series.entries.map((e, i) => {
-      const following = series.entries[i + 1];
-      if (e.end === null || following === undefined || !ids.has(e.anchor.id)) return e;
-      return compare(e.end, following.start, calendar) === 0 ? withEntryEnd(e, null) : e;
-    }),
-  };
-}
-
-/**
- * 開始年を `newStart` へ動かすと、同じ開始年の別の歴史の錨と入れ替わる（畳まれて消える）なら、その組（B411）。
- * 畳む規則は {@link changeStart} の 1 本だけが持ち、ここではその結果から消える錨を引く（規則を別の所で
- * 言い当て直さない）。動かせない・入れ替わる錨が無い・自分の開始年へ動かすだけなら null。純粋。
- */
-export function anchorStartReplacement(
-  series: AnchorSeries,
-  id: AnchorId,
-  newStart: TimePoint,
-  calendar: Calendar,
-): { readonly source: AnchorEntry; readonly destination: AnchorEntry } | null {
-  const source = series.entries.find((entry) => entry.anchor.id === id);
-  if (source === undefined || compare(source.start, newStart, calendar) === 0) return null;
-  const moved = changeStart(series, id, newStart, calendar);
-  if (!moved.ok) return null;
-  const surviving = new Set(moved.series.entries.map((entry) => entry.anchor.id));
-  const destination = series.entries.find((entry) =>
-    entry.anchor.id !== id && !surviving.has(entry.anchor.id) &&
-    compare(entry.start, newStart, calendar) === 0);
-  return destination === undefined ? null : { source, destination };
+  const others = series.entries.flatMap((e, i) => {
+    if (i === index) return [];
+    const follows = i === olderIndex && e.end !== null && continuesTo(e, target, calendar);
+    return [follows ? withEntryEnd(e, target.end) : e];
+  });
+  return ok(normalizeSeries([...others, withEntryStart(target, newStart)], calendar));
 }
 
 // --- §4.5 / §5.6 end-time set / change / clear ------------------------------
@@ -869,6 +839,25 @@ export function setEnd(
   return ok(next);
 }
 
+/** `entry` より始まりが古い錨のうち、いちばん新しいものの番号。無ければ -1。 */
+function olderNeighborIndex(
+  entries: readonly AnchorEntry[],
+  entry: AnchorEntry,
+  calendar: Calendar,
+): number {
+  let best = -1;
+  entries.forEach((e, i) => {
+    if (compare(e.start, entry.start, calendar) >= 0) return;
+    if (best < 0 || compare(e.start, entries[best]!.start, calendar) > 0) best = i;
+  });
+  return best;
+}
+
+/** 1 つ古い錨 `older` から `entry` まで、途切れずに続いているか（途切れの定義は {@link hasGapAfter} の節）。 */
+function continuesTo(older: AnchorEntry, entry: AnchorEntry, calendar: Calendar): boolean {
+  return older.end === null || compare(older.end, entry.start, calendar) >= 0;
+}
+
 /** The entry with the smallest start strictly greater than `entry`'s start. */
 function findNextFuture(
   series: AnchorSeries,
@@ -917,16 +906,10 @@ function withoutEntry(
   calendar: Calendar,
 ): readonly AnchorEntry[] {
   const target = entries[index]!;
-  let prevIndex = -1;
-  entries.forEach((e, i) => {
-    if (i === index || compare(e.start, target.start, calendar) >= 0) return;
-    if (prevIndex < 0 || compare(e.start, entries[prevIndex]!.start, calendar) > 0) prevIndex = i;
-  });
-  const prev = prevIndex >= 0 ? entries[prevIndex] : undefined;
-  const contiguous = prev !== undefined && (prev.end === null || compare(prev.end, target.start, calendar) >= 0);
+  const olderIndex = olderNeighborIndex(entries, target, calendar);
   return entries.flatMap((e, i) => {
     if (i === index) return [];
-    if (i === prevIndex && contiguous) return [withEntryEnd(e, target.end)];
+    if (i === olderIndex && continuesTo(e, target, calendar)) return [withEntryEnd(e, target.end)];
     return [e];
   });
 }

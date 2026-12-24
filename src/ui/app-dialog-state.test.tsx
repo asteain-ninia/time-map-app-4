@@ -2574,42 +2574,6 @@ describe('B35: 文書の入れ替えと分断線', () => {
   });
 });
 
-it('B268: 中身の無い錨の開始年を唯一の中身のある錨へ動かす確認は、どの年にも存在しなくなることを言う', async () => {
-  const a = leafTile('a', 0, 0, 10, 10);
-  const root: DomainProject = {
-    ...buildEmptyProject(),
-    histories: [
-      history('a', [
-        { year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices },
-        { year: 1200, features: [], vertices: [] },
-      ]),
-    ],
-  };
-  const app = await mount(root);
-  await startEditing(app, 1100, 'a');
-  const before = app.store.getState().domain;
-  const emptyAnchor = root.histories[0]!.series.entries[1]!.anchor.id;
-  await app.click(`anchor-row-${emptyAnchor}`);
-  // 空の錨の年へ移っても、錨表と存続期間の欄は残る（不在の理由と一緒に読める）。
-  expect(app.has('property-absent')).toBe(true);
-  await app.click(`anchor-interval-summary-${emptyAnchor}`);
-  act(() => {
-    fireEvent.change(screen.getByTestId(`anchor-interval-start-${emptyAnchor}-year`), {
-      target: { value: '1000' },
-    });
-  });
-  await app.click('save-button');
-  expect(app.has('anchor-replace-impact')).toBe(true);
-  expect(app.text('anchor-replace-impact')).toContain('どの年にも存在しなくなります');
-  // やめれば記録は変わらない。
-  await app.click('anchor-replace-impact-cancel');
-  expect(app.store.getState().domain).toBe(before);
-  // 置き換えると、どの年にも存在しなくなる（予告どおり）。
-  await app.click('save-button');
-  await app.click('anchor-replace-impact-confirm');
-  expect(featureByIdAt(app.store.getState().domain, timePointYear(1100), fid('a'))).toBeUndefined();
-});
-
 it.each([
   ['tool-edit.knife', 'knife', 'knife-point-count', [[44, 41], [44, 29]]],
   ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]]],
@@ -4721,58 +4685,52 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
 });
 
 
-it.each(['stale', 'source', 'draft'] as const)('B411: 確認中の文脈と素性の入力を守る (%s)', async (mode) => {
-  const { b411Project } = await import('./fixtures-anchor-replacement');
-  const app = await mount(b411Project());
-  // 古い方の歴史の錨と置き換えるので、見ている年には動かした歴史の錨が効いたままで、名前と一緒に保存できる。
-  await startEditing(app, 2500, 'B');
-  await draftName(app);
-  const before = app.store.getState().domain;
-  const source = before.histories.find(h => h.featureId === fid('B'))!.series.entries.find(e => e.start.year === 2500)!.anchor.id;
-  await app.click('anchor-section-summary');
-  await app.click(`anchor-interval-summary-${source}`);
-  act(() => {
-    fireEvent.change(screen.getByTestId(`anchor-interval-start-${source}-year`), { target: { value: '1500' } });
-  });
-  await app.click('save-button');
-  expect(app.has('anchor-replace-impact')).toBe(true);
-  if (mode === 'stale') {
-    // 外から時刻が動いた場合をモデル化する。板は通常のポインタ・打鍵を止める。
-    act(() => app.store.setState({ currentTime: timePointYear(2501) }));
-    await app.flush();
-  }
-  if (mode === 'draft') {
-    // 確認が開いている間に右の欄の入力が変わったら、確認したときの入力ではないので進めない。
-    act(() => {
-      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '確認中に変更' } });
-    });
-    await app.flush();
-  }
-  await app.click('anchor-replace-impact-confirm');
-  if (mode === 'draft') {
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.text('app-can-undo')).toBe('0');
-    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('確認中に変更');
-    return;
-  }
-  if (mode === 'stale') {
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.text('app-can-undo')).toBe('0');
-    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
-  } else {
-    expect(app.store.getState().domain).not.toBe(before);
-    expect(featureByIdAt(app.store.getState().domain, timePointYear(1500), fid('B'))?.parentId).toBe(fid('E'));
-    // 名前の入力も同じ保存で一緒に確定するので、捨てるかは聞かない。元に戻すのも 1 回（B29）。
-    expect(featureByIdAt(app.store.getState().domain, timePointYear(2500), fid('B'))?.attributes.name).toBe('編集中');
-    expect(app.has('draft-discard-confirm')).toBe(false);
-    act(() => (document.activeElement as HTMLElement | null)?.blur());
-    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
-    expect(app.store.getState().domain).toEqual(before);
-    return;
-  }
-  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-});
+it.each(['sidebar', 'timeline'] as const)(
+  '開始年をほかの歴史の錨をまたぐ年・同じ年へ動かすと、どの入口からもぶつかる歴史の錨の年を言って断り、記録を変えない（%s）',
+  async (route) => {
+    const g = leafTile('g', 0, 0, 10, 10);
+    const app = await mount({ ...buildEmptyProject(), histories: [
+      history('g', [1000, 1200, 1400].map((year) => (
+        { year, features: [withName(g.feature, `${String(year)}年の名`)], vertices: g.vertices }
+      ))),
+    ] });
+    await startEditing(app, 1250, 'g');
+    const before = app.store.getState().domain;
+    const anchor = before.histories[0]!.series.entries[1]!.anchor.id;
+    if (route === 'sidebar') {
+      await app.click('anchor-section-summary');
+      await app.click(`anchor-interval-summary-${anchor}`);
+    } else {
+      const { readRailObservation } = await import('./e2e/rail-observation');
+      const lane = screen.getByTestId('anchor-lane');
+      const marks = readRailObservation()?.getAnchorMarkPositions();
+      act(() => { fireEvent.contextMenu(lane, { clientX: lane.getBoundingClientRect().left + marks![1]! }); });
+      await app.flush();
+      act(() => { fireEvent.click(document.querySelector('[data-rail-item="changeAnchorStart"]')!); });
+      await app.flush();
+      expect(screen.getByTestId(`anchor-interval-start-${anchor}-year`)).toHaveFocus();
+    }
+    const submit = async (year: number): Promise<void> => {
+      act(() => {
+        fireEvent.change(screen.getByTestId(`anchor-interval-start-${anchor}-year`), { target: { value: String(year) } });
+      });
+      await app.click('save-button');
+    };
+    const older = '存続期間を変更できません: この地物には、1 つ古い歴史の錨が1000年にあります。開始は1000年より新しくしてください。';
+    const newer = '存続期間を変更できません: この地物には、1 つ新しい歴史の錨が1400年にあります。開始は1400年より古くしてください。';
+    for (const [year, message] of [[1500, newer], [1400, newer], [900, older], [1000, older]] as const) {
+      await submit(year);
+      expect(app.text('save-message')).toContain(message);
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.text('app-can-undo')).toBe('0');
+    }
+    // またがない年へなら、同じ欄から動かせる。
+    await submit(1100);
+    expect(app.store.getState().domain.histories[0]!.series.entries.map((e) => e.start.year)).toEqual([1000, 1100, 1400]);
+    expect(app.text('app-can-undo')).toBe('1');
+  },
+);
 
 // 第6便 B385: 地図のメニューは確認を重ねず、プロパティ編集の選択は道具から聞く。
 describe('B385 第6便・右クリックのプロパティ編集', () => {

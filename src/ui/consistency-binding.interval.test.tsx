@@ -40,7 +40,6 @@ import { createVertex, createVertexStore, getVertex, type Vertex } from '../doma
 import { createLiveShapeEditBinding } from './consistency-binding';
 import {
   createAnchorIntervalCommandForRoot,
-  anchorStartReplacement,
   createLiveIntervalBinding,
   previewAnchorIntervalForRoot,
   type RecordEditStep,
@@ -49,8 +48,6 @@ import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import {
-  ANCHOR_INTERVAL_OP,
-  PROPERTY_STRINGS,
   buildChangeStartIntent,
   buildDeleteAnchorIntent,
   buildEndHereIntent,
@@ -325,47 +322,6 @@ describe('存続期間の編集は、後の年の重なりで板を出す（B131
       expect(yearsOf(result.conflicts[0]!.slices)).toEqual(form.years);
     });
   }
-
-  it('B411: 重なりを解く前に置き換え先が同じ ID のまま変わったら拒み、元の根なら審査を続ける', () => {
-    const makeRoot = (width: number): DomainRoot => project([
-      history('A', [
-        { year: 1100, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, width, 0, 10)) },
-        { year: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) },
-      ]),
-      history('B', [{ year: 1100, end: 1400, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
-    ]);
-    const root = makeRoot(4);
-    expect(loadIssues(root)).toEqual([]);
-    let live = root;
-    const binding = createLiveIntervalBinding({ getRoot: () => live });
-    const begun = binding.start({
-      op: ANCHOR_INTERVAL_OP.ChangeStart,
-      featureId: asFeatureId('A'),
-      anchorId: anchorOf('A', 1500),
-      newStart: timePointYear(1100),
-      approvedReplacement: anchorOf('A', 1100),
-    });
-    if (!begun.ok || begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error('板が出ない');
-    expect(binding.applyResolutionsFor(begun.proposal)([])).toMatchObject({
-      status: PROCESS_STATUS.ConflictsPending, conflicts: begun.result.conflicts,
-    });
-
-    const changed = makeRoot(3);
-    expect(loadIssues(changed)).toEqual([]);
-    const apply = binding.applyResolutionsFor(begun.proposal);
-    live = changed;
-    expect(apply([])).toMatchObject({
-      status: PROCESS_STATUS.Rejected, message: PROPERTY_STRINGS.draftDiscardChangedContext,
-    });
-    let stepped: ProcessResult<DomainRoot> | undefined;
-    binding.applyResolutionsWithProgressFor(begun.proposal)([], {
-      isCurrent: () => true, onProgress: () => {}, onFinished: (r) => { stepped = r; },
-    });
-    expect(stepped).toMatchObject({
-      status: PROCESS_STATUS.Rejected, message: PROPERTY_STRINGS.draftDiscardChangedContext,
-    });
-    expect(live).toBe(changed);
-  });
 
   /** 板で優先を選んで確定し、保存して開き直しても検査が何も言わず、取り消し 1 回で戻ることを見る。 */
   const resolveAndCheck = (
@@ -736,11 +692,7 @@ describe('開始年の移動が共有頂点の食い違いで断られるとき�
     return result.state;
   };
   const moveStart = (from: DomainRoot, newStart: number) => {
-    const intent = {
-      op: ANCHOR_INTERVAL_OP.ChangeStart, featureId: asFeatureId('L'), anchorId: anchorOf('L', 1500), newStart: timePointYear(newStart),
-    } as const;
-    const replaced = anchorStartReplacement(from, intent);
-    return started(from, replaced === null ? intent : { ...intent, approvedReplacement: replaced.destination.anchor.id }).result;
+    return started(from, buildChangeStartIntent(asFeatureId('L'), anchorOf('L', 1500), timePointYear(newStart))).result;
   };
   const lonOfP = (from: DomainRoot, owner: string, year: number): number | undefined => {
     const r = resolveAt(from.histories.find((h) => h.featureId === asFeatureId(owner))!.series, timePointYear(year), calendar);
@@ -757,7 +709,7 @@ describe('開始年の移動が共有頂点の食い違いで断られるとき�
     const refused = moveStart(root, 1600);
     expect(refused).toMatchObject({
       status: PROCESS_STATUS.Rejected,
-      message: CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence('Lの名', null, 'Mの名', '1500年', '1600年'),
+      message: CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence('Lの名', null, 'Mの名', '1500年', '1600年', '1500年'),
     });
     const moved = finished(moveStart(dragP(root, 1500, 10), 1600));
     const after = dragP(moved, 1600, 12);
@@ -771,9 +723,47 @@ describe('開始年の移動が共有頂点の食い違いで断られるとき�
       status: PROCESS_STATUS.Rejected,
       message: CONSISTENCY_BINDING_TEXT.startMoveOwnShapeDivergence('Lの名', null, 'Mの名', '1300年', '1300年', '1500年'),
     });
-    const after = finished(moveStart(dragP(root, 1300, 12), 1300));
+    const after = dragP(finished(moveStart(dragP(root, 1500, 10), 1300)), 1300, 12);
+    expect(loadIssues(reopened(after))).toEqual([]);
     for (const owner of ['L', 'M']) expect([1000, 1299, 1300, 1999].map((y) => lonOfP(after, owner, y))).toEqual([10, 10, 12, 12]);
     expect(after.histories[0]!.series.entries.map((e) => e.start.year)).toEqual([1000, 1300]);
+  });
+
+  // 食い違う年が、動かす歴史の錨のいまの開始と違う形。食い違う年に頂点を動かすと、その年に新しい歴史の錨ができて、
+  // もう一度の移動がまたぐ移動になる（FR-58）。案内はいまの開始でそろえることを言う。
+  it('M が 1550 年から居るとき、1600 年へ動かすと 1550 年の食い違いを言い、1500 年でそろえれば動かせる', () => {
+    const later = project([
+      root.histories[0]!,
+      history('M', [{ year: 1550, end: 2000, features: [leaf('M', M_IDS)], vertices: bodies('m', [[12, 0], [20, 0], [20, 10], [10, 10]], M_IDS) }]),
+    ]);
+    expect(loadIssues(later)).toEqual([]);
+    expect(moveStart(later, 1600)).toMatchObject({
+      status: PROCESS_STATUS.Rejected,
+      message: CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence('Lの名', null, 'Mの名', '1550年', '1600年', '1500年'),
+    });
+    const after = dragP(finished(moveStart(dragP(later, 1500, 10), 1600)), 1600, 12);
+    expect(loadIssues(reopened(after))).toEqual([]);
+    expect([1000, 1599, 1600].map((y) => lonOfP(after, 'L', y))).toEqual([10, 10, 12]);
+    expect([1550, 1599, 1600].map((y) => lonOfP(after, 'M', y))).toEqual([10, 10, 12]);
+  });
+
+  it('M が 1400 年から居るとき、1300 年へ動かすと 1400 年の食い違いを言い、1500 年でそろえれば動かせる', () => {
+    const later = project([
+      root.histories[0]!,
+      history('M', [
+        { year: 1400, end: 1500, features: [leaf('M', M_IDS)], vertices: bodies('m', box(10, 20, 0, 10), M_IDS) },
+        { year: 1500, end: 2000, features: [leaf('M', M_IDS)], vertices: bodies('m', [[12, 0], [20, 0], [20, 10], [10, 10]], M_IDS) },
+      ]),
+    ]);
+    expect(loadIssues(later)).toEqual([]);
+    expect(moveStart(later, 1300)).toMatchObject({
+      status: PROCESS_STATUS.Rejected,
+      message: CONSISTENCY_BINDING_TEXT.startMoveOwnShapeDivergence('Lの名', null, 'Mの名', '1400年', '1300年', '1500年'),
+    });
+    const after = dragP(finished(moveStart(dragP(later, 1500, 10), 1300)), 1300, 12);
+    expect(loadIssues(reopened(after))).toEqual([]);
+    expect([1000, 1299, 1300, 1999].map((y) => lonOfP(after, 'L', y))).toEqual([10, 10, 12, 12]);
+    expect([1400, 1500, 1999].map((y) => lonOfP(after, 'M', y))).toEqual([12, 12, 12]);
   });
 
   it('居なかった年へ広げて食い違うときは、「○年にも存在するようにすると」の文のまま', () => {
@@ -1025,6 +1015,35 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     expect(command.undo(after).state).toBe(mid);
   });
 
+  it('一覧がそろっていない集約地物で、開始を動かした歴史の錨がまとまって消えても、一緒に打った終了は 1 つずつの確定と同じに効く', () => {
+    const p = asFeatureId('P');
+    const tile = (id: string, west: number, year: number, parent?: string) => {
+      const { feature, vertices } = leafTile(id, west, 0, 10, 10, parent);
+      return { year, features: [feature], vertices };
+    };
+    // z は 900〜1300 年だけ最上位なのに、P の一覧には 900 年の区切りが無い。y は 1300 年から P に入る。
+    const root = project([
+      history('P', [
+        { year: 500, features: [aggregate('P', ['z'])], vertices: [] },
+        { year: 1300, features: [aggregate('P', ['y', 'z'])], vertices: [] },
+      ]),
+      history('y', [tile('y', 20, 500), tile('y', 20, 1300, 'P')]),
+      history('z', [tile('z', 0, 500, 'P'), tile('z', 0, 900), tile('z', 0, 1300, 'P')]),
+    ]);
+    const move = buildChangeStartIntent(p, anchorOf('P', 1300), timePointYear(700));
+    const setEnd = (anchorId: typeof move.anchorId) => buildSetEndIntent(p, anchorId, timePointYear(800));
+    const moved = recorded(root, [move]).state;
+    const series = moved.histories.find((h) => h.featureId === p)!.series;
+    expect(series.entries.some((e) => e.anchor.id === move.anchorId)).toBe(false);
+    const now = resolveAt(series, timePointYear(700), calendar);
+    if (now.kind !== 'present') throw new Error('700 年に P が居ない');
+    const together = recorded(root, [move, setEnd(move.anchorId)]);
+    const oneByOne = recorded(moved, [setEnd(now.entry.anchor.id)]).state;
+    expect(projectsEqual(together.state, oneByOne)).toBe(true);
+    expect(featureByIdAt(together.state, timePointYear(750), p) !== undefined).toBe(true);
+    expect(featureByIdAt(together.state, timePointYear(850), p) !== undefined).toBe(false);
+  });
+
   // 隣り合う b・c。b の操作で、b と c の自動配色が合わせ直される。
   const besideC = (b: { readonly end?: number; readonly manual?: boolean }): DomainRoot => {
     const [tb, tc] = [leafTile('b', 10, 0, 10, 10), leafTile('c', 20, 0, 10, 10, undefined, [leafTile('b', 10, 0, 10, 10)])];
@@ -1101,7 +1120,7 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
   };
   it.each([
     ['開始を早めた年にだけ居る隣と重なる', 1100, 1050, 1150],
-    ['もともと隣り合う面が同じ色', 900, 1450, null],
+    ['もともと隣り合う面が同じ色', 1400, 1450, null],
   ] as const)('重なりを解いて確定しても、自動配色は 1 つずつ確定したのと同じになる: %s', (name, anchorYear, from, until) => {
     const root = overlapping[name];
     const anchor = anchorOf('b', anchorYear);
