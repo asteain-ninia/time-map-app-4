@@ -380,7 +380,8 @@ test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', () => {
           for (const row of seen.rows) {
             expect(row.hit, `${where}: 項目の中心に当たる`).toBe(true);
             // 行は器の幅いっぱいで、箱の地を持たない（幅 41〜174px の白い箱の積み重ねにしない）
-            expect(row.w, `${where}: 項目の幅`).toBe(seen.inner);
+            // 文の長さで決まる幅は端数の丸めが揃わないので、0.05px までの差は許す。
+            expect(row.w, `${where}: 項目の幅`).toBeCloseTo(seen.inner, 1);
             expect(row.fillsRow, `${where}: 項目の左右の縁`).toBe(true);
             expect(row.bg, `${where}: 項目の地`).toBe('rgba(0, 0, 0, 0)');
           }

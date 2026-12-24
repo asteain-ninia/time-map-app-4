@@ -192,6 +192,60 @@ export function leafShapePieces(shape: Shape): readonly (readonly Ring[])[] | un
   return pieces;
 }
 
+// --- 前の回の和の使い回し ----------------------------------------------------
+
+/** 2 つの面を足した 1 回分の、入力と結果。 */
+interface UnionStep {
+  readonly a: GeoMultiPolygon;
+  readonly b: GeoMultiPolygon;
+  readonly result: GeoMultiPolygon;
+}
+
+/** 1 つの地物の形を作ったときの和の全部。`steps[段][その段の何組目か]`。 */
+interface UnionTree {
+  /** 経度を一周する集まりだったか。真偽で足し方が違うので、違えば使い回さない。 */
+  readonly wraps: boolean;
+  readonly steps: UnionStep[][];
+}
+
+/**
+ * 下位領域を合わせる途中の結果を、次に同じ地物の形を作るときまで取っておく入れ物。{@link resolveFeatureArea} に
+ * 渡すと、下位領域が 1 つ変わったときに、その下位領域を含む組だけを足し直す。
+ *
+ * 足し算は入力の座標と順序だけで結果が決まるので、同じ段の同じ組の入力が、点の順序まで含めて 1 点も違わない
+ * ときだけ前の結果を返す。結果は渡さないときと同じになる。入力の配列は形を作るたびに新しくなるので、配列の
+ * 参照では比べない。断られた和は取っておかず、毎回やり直す。
+ *
+ * 地物ごとに直近の 1 回分しか持たない。元に戻す履歴が持つ記録にはぶら下げない（ぶら下げると、履歴の数だけ
+ * 古い途中結果が残る）。居なくなった地物の分は、持ち主が消す。
+ */
+export type AreaUnionMemo = Map<FeatureId, UnionTree>;
+
+/** 片・輪・点の順序まで含めて、2 つの面の座標がすべて同じか。 */
+function sameArea(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
+  if (a === b) return true;
+  return (
+    a.length === b.length &&
+    a.every((piece, i) => {
+      const otherPiece = b[i]!;
+      return (
+        piece.length === otherPiece.length &&
+        piece.every((ring, r) => sameRing(ring, otherPiece[r]!))
+      );
+    })
+  );
+}
+
+function sameRing(a: GeoRing, b: GeoRing): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const p = a[i]!;
+    const q = b[i]!;
+    if (p !== q && !(Object.is(p.lon, q.lon) && Object.is(p.lat, q.lat))) return false;
+  }
+  return true;
+}
+
 // --- the single resolution entry point (教訓5.29) ---------------------------
 
 /**
@@ -226,18 +280,31 @@ export function leafShapePieces(shape: Shape): readonly (readonly Ring[])[] | un
  *
  * EMPTY operands are dropped first: `x ∪ ∅ = x`, so they only cost ops. A single
  * operand is returned as resolved, without moving it into a frame.
+ *
+ * `memo` を渡すと、前の回と入力が同じ組は足し直さない（{@link AreaUnionMemo}）。
  */
 function unionAreasPairwise(
   areas: readonly GeoMultiPolygon[],
   featureId: FeatureId,
+  memo: AreaUnionMemo | undefined,
 ): ShapeResolution {
+  const previous = memo?.get(featureId);
+  memo?.delete(featureId);
   const operands: GeoMultiPolygon[] = areas.filter((a) => a.length > 0);
   if (operands.length === 0) return ok(EMPTY_MULTI_POLYGON);
   if (operands.length === 1) return ok(operands[0]!);
   const frame = commonLonFrame(operands);
   const placed = frame.wraps ? operands : placeInLonFrame(operands, frame);
+  const reusable = previous?.wraps === frame.wraps ? previous.steps : undefined;
+  const steps: UnionStep[][] = [];
+  memo?.set(featureId, { wraps: frame.wraps, steps });
   let rejected: ShapeResolutionFailure | undefined;
-  const merged = mergePairwise(placed, (a, b) => {
+  const merged = mergePairwise(placed, (a, b, level, pair) => {
+    const prior = reusable?.[level]?.[pair];
+    if (prior !== undefined && sameArea(prior.a, a) && sameArea(prior.b, b)) {
+      (steps[level] ??= []).push(prior);
+      return prior.result;
+    }
     const result = frame.wraps ? unionPairAcrossSeam(a, b) : unionInFrame(a, b);
     if (result.status === BOOLEAN_OP_STATUS.Rejected) {
       rejected = {
@@ -247,6 +314,7 @@ function unionAreasPairwise(
       };
       return undefined;
     }
+    if (memo !== undefined) (steps[level] ??= []).push({ a, b, result: result.result });
     return result.result;
   });
   if (rejected !== undefined) return failed(rejected);
@@ -285,17 +353,17 @@ export function unionPairAcrossSeam(a: GeoMultiPolygon, b: GeoMultiPolygon): Boo
 /**
  * 並びを 2 つずつ組にして `merge` で 1 つにまとめる（釣り合った木の形）。奇数の余りは次の段へ
  * そのまま送る。`merge` が undefined を返したら、そこで止めて undefined を返す。並びが空なら
- * undefined、1 つならそれをそのまま返す（`merge` は呼ばない）。
+ * undefined、1 つならそれをそのまま返す（`merge` は呼ばない）。`merge` には、何段目の何組目か（どちらも 0 から）も渡す。
  *
  * 面の和を「それまでの和へ 1 つずつ足す」形で作ると、足すたびに和の全体を集合演算に通すので、
  * 数の 2 乗で重くなる。派生の形の解決（上）と、集約地物の形の検査（`validate.ts`）が同じこれを使う。
  */
 export function mergePairwise<T>(
   items: readonly T[],
-  merge: (a: T, b: T) => T | undefined,
+  merge: (a: T, b: T, depth: number, pair: number) => T | undefined,
 ): T | undefined {
   let level: readonly T[] = items;
-  while (level.length > 1) {
+  for (let depth = 0; level.length > 1; depth += 1) {
     const next: T[] = [];
     for (let i = 0; i < level.length; i += 2) {
       const a = level[i]!;
@@ -304,7 +372,7 @@ export function mergePairwise<T>(
         next.push(a);
         continue;
       }
-      const merged = merge(a, level[i + 1]!);
+      const merged = merge(a, level[i + 1]!, depth, i / 2);
       if (merged === undefined) return undefined;
       next.push(merged);
     }
@@ -328,11 +396,14 @@ export function mergePairwise<T>(
  * territory on the map / in hit-test (one resolution drives both — 教訓5.29; pieces
  * intact — 教訓5.1). A pure aggregate (kind === Aggregate, no shape field — FR-35)
  * has no own area, so its derived area stays exactly the union of children.
+ *
+ * `memo` を渡すと、前の回と同じ組の和を使い回す（{@link AreaUnionMemo}）。返す形も失敗の中身も、渡さないときと同じ。
  */
 export function resolveFeatureArea(
   forest: Forest,
   store: VertexStore,
   featureId: FeatureId,
+  memo?: AreaUnionMemo,
 ): ShapeResolution {
   // EXPLICIT-STACK post-order traversal (children first, then union at the
   // parent), so resolution depth is bounded by the heap, NOT the call stack: a
@@ -392,7 +463,7 @@ export function resolveFeatureArea(
     if (frame.childIndex >= frame.childIds.length) {
       // All children collected: union them as a balanced tree and hand the result up.
       stack.pop();
-      const merged = unionAreasPairwise(frame.parts, frame.featureId);
+      const merged = unionAreasPairwise(frame.parts, frame.featureId, memo);
       if (merged.status === 'failed') return merged;
       completedArea = merged.area;
       continue;
