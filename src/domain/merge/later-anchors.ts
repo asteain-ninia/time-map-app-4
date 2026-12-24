@@ -57,6 +57,8 @@ export interface MergeTargetFate {
   readonly featureId: FeatureId;
   /** 後の年の錨の始まり（結合した年より後、途切れずに続く記録の中にあるもの。古い順）。ダイアログが一覧に出す。 */
   readonly laterAnchorStarts: readonly TimePoint[];
+  /** {@link laterAnchorStarts} のうち、形のほかの中身（名前・作業メモ・所属など）も変わる錨の始まり。 */
+  readonly laterStartsBesidesShape: readonly TimePoint[];
   /** 結合で居なくなる区間（結合した年から）。 */
   readonly gone: TimeInterval;
 }
@@ -80,12 +82,16 @@ export function planMergeTargetFates(
     const gone = mergeRunAt(histories, featureId, at, calendar);
     if (gone === undefined) return [];
     const changes = recordChangeFlags(entries, featureId, histories, calendar);
+    const besidesShape = recordChangeFlags(entries, featureId, histories, calendar, true);
     const laterAnchorStarts: TimePoint[] = [];
+    const laterStartsBesidesShape: TimePoint[] = [];
     for (let i = index + 1; i < entries.length; i += 1) {
       const { start } = entries[i]!;
-      if (changes[i] === true && insideAny(start, [gone], calendar)) laterAnchorStarts.push(start);
+      if (changes[i] !== true || !insideAny(start, [gone], calendar)) continue;
+      laterAnchorStarts.push(start);
+      if (besidesShape[i] === true) laterStartsBesidesShape.push(start);
     }
-    return [{ featureId, laterAnchorStarts, gone }];
+    return [{ featureId, laterAnchorStarts, laterStartsBesidesShape, gone }];
   });
 }
 

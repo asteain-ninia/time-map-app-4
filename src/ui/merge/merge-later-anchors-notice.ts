@@ -4,7 +4,8 @@
 //   また現れる主体。確定と同じ計画（`domain/merge/result-series.ts`）から言う（教訓 5.26 / 5.29）。
 // - 結合で消える地物の後の年の錨: 消える地物は結合した年で終わるので、一緒に無くなる錨の年。数え方は確定と同じ（消える地物は
 //   `mergeEndingTargets`、後の年の錨は `planMergeTargetFates` を確定の前の記録に当てる。アプリが帳簿のために割っただけの錨は
-//   入らない）。結果地物が形の変化を引き継ぐ年は、上の行が言うのでここでは言わない（名前だけを変えた年などが残る）。
+//   入らない）。結果地物が形の変化を引き継ぐ年は、形だけが変わるなら上の行が言うのでここでは言わない。同じ錨で名前・
+//   作業メモ・所属なども変わるなら、形の変化のほかは引き継がないことを言う（名前だけを変えた年などは、無くなる錨として残る）。
 // - 結合できない断り: 合わせた形を作れない年があるとき（集約地物を含む結合では、結果地物の直轄領の形。
 //   `domain/merge/result-direct-domain.ts`）。確定の断りと同じ文で、上の 2 つの行は出さない。
 //
@@ -32,7 +33,10 @@ export interface MergeLaterNotice {
   readonly refusal?: string;
   /** 結果地物が引き継ぐ変化（同じ時点は 1 行）。 */
   readonly inheritedLines: readonly string[];
-  /** 結合で消える地物の、一緒に無くなる後の年の錨（「「国 N」には、3500年からの錨があります。」）。 */
+  /**
+   * 結合で消える地物の、一緒に無くなる後の年の錨（「「国 N」には、3500年からの錨があります。」）と、形の変化だけを
+   * 引き継ぐ後の年の錨（「「国 N」の3500年からの錨は、形の変化のほかは引き継ぎません。」）。
+   */
   readonly laterAnchorLines: readonly string[];
 }
 
@@ -85,13 +89,18 @@ export function mergeLaterNotice(
   }
   const steps = plan?.kind === 'ok' ? plan.steps : [];
   const fates = planMergeTargetFates(histories, endingIds, at, calendar);
+  const yearsOf = (starts: readonly TimePoint[]): string => starts.map(formatTimePoint).join(MERGE_OPTIONS_TEXT.yearSeparator);
   const laterAnchorLines = fates.flatMap((fate) => {
-    const starts = fate.laterAnchorStarts.filter(
-      (t) => !steps.some((step) => step.changed.includes(fate.featureId) && compare(step.at, t, calendar) === 0),
-    );
-    if (starts.length === 0 || !features.some((f) => f.id === fate.featureId)) return [];
-    const years = starts.map(formatTimePoint).join(MERGE_OPTIONS_TEXT.yearSeparator);
-    return [MERGE_OPTIONS_STRINGS.laterAnchorsLine(nameOf(fate.featureId), years)];
+    if (!features.some((f) => f.id === fate.featureId)) return [];
+    const shapeInherited = (t: TimePoint): boolean =>
+      steps.some((step) => step.changed.includes(fate.featureId) && compare(step.at, t, calendar) === 0);
+    const lost = fate.laterAnchorStarts.filter((t) => !shapeInherited(t));
+    const shapeOnly = fate.laterStartsBesidesShape.filter(shapeInherited);
+    const name = nameOf(fate.featureId);
+    return [
+      ...(lost.length === 0 ? [] : [MERGE_OPTIONS_STRINGS.laterAnchorsLine(name, yearsOf(lost))]),
+      ...(shapeOnly.length === 0 ? [] : [MERGE_OPTIONS_STRINGS.laterAnchorsShapeOnlyLine(name, yearsOf(shapeOnly))]),
+    ];
   });
   if (plan?.kind !== 'ok') return { inheritedLines: [], laterAnchorLines };
   const returns = mergeTargetReturns(histories, targetIds, at, calendar).map((back) =>

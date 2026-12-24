@@ -1961,8 +1961,14 @@ export interface EndingPlan {
  * いない頂点の体が錨のあいだで書き方だけ違う形になる。それを中身の違いと読むと、帳簿のために割っただけの錨を
  * 利用者の記録に数える。
  * 所属は `parentId` を渡す（{@link recordChangeFlags} が、上位領域が居ないので外れただけの所属を前の所属に読み替える）。
+ * `besidesShape` が真なら、形（面の輪・線と点の頂点）を入れない。
  */
-function recordContentKey(entry: AnchorEntry, featureId: FeatureId, parentId: FeatureId | undefined): string {
+function recordContentKey(
+  entry: AnchorEntry,
+  featureId: FeatureId,
+  parentId: FeatureId | undefined,
+  besidesShape: boolean,
+): string {
   const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
   if (self === undefined) return '';
   const coordOf = (value: unknown): string => {
@@ -1972,6 +1978,7 @@ function recordContentKey(entry: AnchorEntry, featureId: FeatureId, parentId: Fe
   // 所属は地物の欄から外して先頭に置く（読み替えた所属と、欄の並びの違いで食い違わないように）。
   return JSON.stringify([parentId ?? null, self], (key, value: unknown) => {
     if (key === 'childIds' || key === 'parentId') return undefined;
+    if (besidesShape && (key === 'shape' || key === 'vertexIds' || key === 'vertexId')) return undefined;
     if (key === 'vertexIds' && Array.isArray(value)) return value.map(coordOf);
     if (key === 'vertexId') return coordOf(value);
     return value;
@@ -1994,12 +2001,17 @@ function recordContentKey(entry: AnchorEntry, featureId: FeatureId, parentId: Fe
  *
  * 「この年に終わったことにする」の押す前の予告（{@link planEnding} の `trimmedLaterRecords`）と、結合のダイアログの
  * 後の年の錨の一覧・確定（`merge/later-anchors.ts`）が同じ 1 本で見分ける（教訓 §5.44）。純粋。
+ *
+ * `besidesShape` が真なら、**形のほかの中身**（名前・種別・色・作業メモ・所属など）が変わる記録だけを真にする。形だけが
+ * 前の錨と違う錨は偽。合体（結合）の結果地物は主体の形の変化だけを引き継ぐので、ダイアログが、形と一緒に無くなる中身の
+ * ある年を見分けるのに使う。
  */
 export function recordChangeFlags(
   entries: readonly AnchorEntry[],
   featureId: FeatureId,
   histories: readonly FeatureHistory[],
   calendar: Calendar,
+  besidesShape = false,
 ): readonly boolean[] {
   const presenceCache = new Map<FeatureId, readonly TimeInterval[]>();
   const presenceOfParent = (id: FeatureId): readonly TimeInterval[] => {
@@ -2027,7 +2039,7 @@ export function recordChangeFlags(
     ) {
       parentId = previousParent;
     }
-    const key = recordContentKey(entry, featureId, parentId);
+    const key = recordContentKey(entry, featureId, parentId, besidesShape);
     const changed = self !== undefined && (i === 0 || afterGap || key !== previousKey);
     previousParent = parentId;
     previousKey = key;

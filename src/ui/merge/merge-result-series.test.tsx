@@ -35,6 +35,7 @@ import {
   unsharedPoints,
   vertexAt,
   type Corner,
+  type Drawn,
 } from './fixtures-merge-result-series';
 import { mergeLaterNotice } from './merge-later-anchors-notice';
 
@@ -521,6 +522,28 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
       ],
       laterAnchorLines: ['「B」には、1880年からの錨があります。'],
     });
+  });
+
+  it('形と一緒に名前・作業メモも変わる年は、形の変化のほかは引き継がないことを言う。形だけの年は言わず、名前だけの年は無くなる錨として言う', () => {
+    const a = (y: number, name: string, memo?: string): Drawn => {
+      const drawn = area('A', [[['p0_0', 0, 0], ['p10_0', 10, 0], ['p10_10', 10, 10], [`p0_${String(y)}`, 0, y]]], [], name);
+      return memo === undefined ? drawn : { ...drawn, feature: { ...drawn.feature, detailDocument: memo } };
+    };
+    // A は 1880 年に名前だけ、1900 年に形と名前と作業メモ、1950 年に形だけが変わる。
+    const root = project([
+      hist('A', [[1800, a(10, 'A')], [1880, a(10, 'A 改')], [1900, a(13, 'A 新', 'メモ')], [1950, a(15, 'A 新', 'メモ')]]),
+      hist('B', [[1800, box('B', 10)]]),
+    ]);
+    expect(problems(root)).toEqual([]);
+    expect(noticeOf(root, 1867, ['A', 'B'])).toEqual({
+      inheritedLines: ['1900年: 「A」の形の変化を引き継ぎます。', '1950年: 「A」の形の変化を引き継ぎます。'],
+      laterAnchorLines: ['「A」には、1880年からの錨があります。', '「A」の1900年からの錨は、形の変化のほかは引き継ぎません。'],
+    });
+    // 確定した結果地物は、形だけを引き継ぐ（名前と作業メモは合体した年のまま）。
+    const next = merge(root, 1867, ['A', 'B']);
+    expect(outlines(next, 'RES1').map((line) => line.split(' ')[0])).toEqual(['1867→1900', '1900→1950', '1950→∞']);
+    expect(recordAt(next, 'RES1', 1900)?.feature.attributes.name).toBe(recordAt(next, 'RES1', 1867)?.feature.attributes.name);
+    expect(recordAt(next, 'RES1', 1900)?.feature.detailDocument).toBeUndefined();
   });
 
   describe('頂点の番号だけが替わった年', () => {
