@@ -27,6 +27,12 @@ export const RING_HIERARCHY_GATE_STRINGS = {
     `この形を確定しませんでした。${phrase}形になるためです${where}。その年に引いている頂点の位置を確かめて、形を変えてください。`,
   refusedInterval: (phrase: string, where: string): string =>
     `存続期間を変更しませんでした。${phrase}形になるためです${where}。競合する面の形を確かめてから、もう一度試してください。`,
+  /**
+   * 重なりの解決の画面で、選んだ残し方を当てた後の形が壊れているとき（B468）。残す地物の選び方を変えれば
+   * 確定できることがあるので、「動かしてください」だけを言わない。
+   */
+  refusedInResolution: (phrase: string, where: string): string =>
+    `この選び方では確定しませんでした。${phrase}形になるためです${where}。残す地物の選び方を変えるか、キャンセルして形を直してください。`,
 } as const;
 
 /** 輪郭の壊れ方ごとの言い方（「〜形になるためです」「〜ので」の〜の部分。`ring-hierarchy-gate.ts`）。 */

@@ -699,6 +699,23 @@ export function tagRejectionOperation(
 }
 
 /**
+ * 重なりの解決の画面で適用が断られたときに出す文（B468）。この関門で断ったなら、壊れ方と面と年に続けて
+ * 「残す地物の選び方を変えるか、キャンセルして形を直す」と言う。道具ごとの結び（「交わらない位置まで動かして
+ * ください」など）は、選び方を変えれば確定できる場面で次の手を狭く言ってしまう。ほかの断りは
+ * {@link editRejectionMessage} と同じ文。
+ */
+export function resolutionRejectionMessage(rejected: RejectedResult): string {
+  const first = Array.isArray(rejected.detail) ? rejected.detail.find(isGateViolation) : undefined;
+  if (first === undefined || typeof first.featureName !== 'string' || typeof first.atLabel !== 'string') {
+    return editRejectionMessage(rejected);
+  }
+  return RING_HIERARCHY_GATE_STRINGS.refusedInResolution(
+    BREAK_PHRASE[first.breaks] ?? BREAK_PHRASE[RING_BREAK.Other],
+    RING_HIERARCHY_GATE_STRINGS.where(first.featureName, first.atLabel),
+  );
+}
+
+/**
  * 編集が断られたときに状態行へ出す文。この関門で断ったなら、壊れ方と **どの面のどの年の
  * 形か** を添えた具体的な理由を、そうでなければ確定の手続きの文をそのまま出す。
  */
