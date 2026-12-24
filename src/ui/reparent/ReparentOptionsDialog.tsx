@@ -440,12 +440,16 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     if(previewPending)return [REPARENT_STRINGS.previewRecordsChecking];
     const presentation=previewResult?.presentation;
     if(presentation===undefined || presentation===null)return [REPARENT_STRINGS.previewRecordsUnavailable];
-    const lines=typeof presentation==='function' ? presentation(shownDecision,{
+    const lines='records' in presentation ? presentation.records(shownDecision,{
       ...directDomainNameOverrideOf(directDomainName),
       ...(carryForPreview===undefined ? {} : {carryAcrossAbsence:carryForPreview}),
     }) : presentation;
     return lines??[REPARENT_STRINGS.previewRecordsUnavailable];
   },[previewRequest,previewPending,previewResult,decision,decisionShape,directDomainName,carryForPreview]);
+
+  /** 試した確定で実際に起きること（B469）。試しが済むまでと、試せないときは null で、記録の前の見込みを言う。 */
+  const presented=previewPending ? null : previewResult?.presentation ?? null;
+  const outcome=previewRequest!==null && presented!==null && 'outcome' in presented ? presented.outcome : null;
 
   // 木と後の年の不在の説明も、名前だけを直した描画では数え直さない。
   const previewForest=useMemo(()=>buildForest(features),[features]);
@@ -453,11 +457,11 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     [features,decisionFeatures,previewForest]);
   const parentAbsenceNotice=props.parentAbsenceNotice;
   const parentAbsenceLine=useMemo(()=>
-    choice===REPARENT_CHOICE.Existing && existingParentId!==null && refusalLine===null && movedIds.length>0
+    gainingId!==undefined && refusalLine===null && movedIds.length>0
       ? (carryForPreview===undefined
-        ? parentAbsenceNotice?.(existingParentId,movedIds)
-        : parentAbsenceNotice?.(existingParentId,movedIds,carryForPreview))??null : null,
-    [choice,existingParentId,refusalLine,parentAbsenceNotice,movedIds,features,props.recordPreviewRevision,carryForPreview]);
+        ? parentAbsenceNotice?.(gainingId,movedIds)
+        : parentAbsenceNotice?.(gainingId,movedIds,carryForPreview))??null : null,
+    [gainingId,refusalLine,parentAbsenceNotice,movedIds,features,props.recordPreviewRevision,carryForPreview]);
 
   /** 予告文（設計書 §E.1 の V6・V7・V8。反証 2-3〜2-5 / Fable #2 で実際の増え方へ合わせた）。 */
   const previewLines = useMemo<readonly string[]>(() => {
@@ -471,6 +475,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
           : msgAffiliationAlreadyUnder(names, nameOf(existingParentId) ?? ''),
       );
     }
+    // 移せない行き先では何も起きない。理由は `refusalLine` が本文の下で言う。
+    if (refusalLine !== null) return lines;
     const count = movedIds.length;
     const nothingMoves = count === 0 && alreadyThereIds.length > 0;
     if (nothingMoves) {
@@ -491,7 +497,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     }
     // 直轄領を元の国の下から出す場合だけ、元の土地が減る（B254）。
     // 同じ国の中で別の上位領域の下に置くと、印は外れてもその国には土地が残る。
-    if (decisionShape !== null && refusalLine === null) {
+    if (decisionShape !== null) {
       const origins = movedIds.flatMap((id) => {
         const feature = forest.byId.get(id);
         if (feature === undefined || !isDirectDomainLeaf(feature)) return [];
@@ -536,19 +542,27 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     }
     // 分け残し（直轄領）が生まれる枝（反証 2-5）。
     if (directDomain !== null) {
-      lines.push(REPARENT_STRINGS.affiliationRemainderPreview(
-        directDomain.ownerName, directDomainName.trim() || directDomain.defaultName, directDomain.reused,
-      ));
+      const name = directDomainName.trim() || directDomain.defaultName;
+      const { ownerId, ownerName, reused } = directDomain;
+      lines.push(
+        outcome === null
+          ? REPARENT_STRINGS.affiliationRemainderPreview(ownerName, name, reused)
+          : outcome.directDomainOwners.has(ownerId)
+            ? REPARENT_STRINGS.affiliationRemainderExists(ownerName, name, reused)
+            : REPARENT_STRINGS.affiliationRemainderNone(ownerName),
+      );
     }
     // 行き先（新しく作る枝なら、その置き場）がその年に存在しない集約地物なら、確定でその年から存在することを言う。
-    if (gainingId !== undefined && absentIds.has(gainingId) && refusalLine === null) {
+    // 試しが済めば、上の存在しない集約地物や後の年の変化も含めて、記録の差から言う。
+    if (outcome !== null) lines.push(...outcome.lines);
+    else if (gainingId !== undefined && absentIds.has(gainingId)) {
       lines.push(REPARENT_STRINGS.previewAbsentDestination(nameOf(gainingId) ?? ''));
     }
     // 新しい記録・消える記録・既存の変更は、確定を試した記録の差分そのものから言う。
     lines.push(...recordLines);
     // 移す地物の後の記録にも新しい所属を入れる範囲と、止まる年を言う（B160。素性の欄の予告と同じ作法）。
     lines.push(...carryLines);
-    // 選んだ既存の上位領域が後の年に居なくなるなら、確定すると最上位になることを先に言う（B146）。
+    // 行き先（新しく作る枝なら、その置き場）が後の年に居なくなるなら、確定すると最上位になることを先に言う（B146）。
     if (parentAbsenceLine !== null) lines.push(parentAbsenceLine);
     lines.push(REPARENT_STRINGS.previewUndo);
     return lines;
@@ -564,6 +578,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     decisionShape,
     nameOf,
     recordLines,
+    outcome,
     autoRemoved,
     directDomain,
     directDomainName,

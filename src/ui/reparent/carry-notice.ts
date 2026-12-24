@@ -18,6 +18,7 @@ import {
   CARRY_DESTINATION,
   type CarryAcrossAbsence,
   type CarryDestination,
+  type ParentCarryPlan,
 } from '../../domain/affiliation/parent-carry';
 import { subtractIntervals } from '../../domain/affiliation/interval-edit';
 import { msgAffiliationParentCycle } from '../../domain/affiliation/messages';
@@ -81,26 +82,34 @@ export function reparentCarryNotice(
   const emptied = aggregatesEmptiedByMove(features, targetIds, gaining);
   const emptiedPlans = planEmptiedParents(histories, emptied, plans, destination, at, calendar);
   const lines: string[] = [];
-  const carried = yearLabels(
-    plans.flatMap((p) => {
-      // 移す地物自身が後の年に自動で消える区間を持つとき、その区間は確定で記録から切られるので、引き継ぐ記録の
-      // 始まりは切った後の始まりになる（B241。3400 年の記録が 3400〜3500 年の居ない区間で切られて 3500 年から
-      // 始まる形）。記録の区間（次の記録・止まる記録の手前まで）から居ない区間を引いた残りの始まりを言う。
-      const lost = emptiedPlans.find((e) => e.featureId === p.targetId)?.lost ?? [];
-      if (lost.length === 0) return p.carried;
-      return p.carried.flatMap((start, i) =>
-        subtractIntervals([{ start, end: p.carried[i + 1] ?? p.stopsAt }], lost, calendar).map((iv) => iv.start),
-      );
-    }),
-    calendar,
-  );
-  if (carried.length > 0) lines.push(REPARENT_STRINGS.previewCarryLater(carried));
-  const stops = yearLabels(
-    plans.flatMap((p) => (p.stopsAt === null ? [] : [p.stopsAt])),
-    calendar,
-  );
-  // 素性の欄の「この姿は○年まで続きます」と同じく、効く範囲の終わりは引き継ぎが無くても言う。
-  if (stops.length > 0) lines.push(REPARENT_STRINGS.previewCarryStops(stops));
+  const carriedOf = (p: ParentCarryPlan): readonly TimePoint[] => {
+    // 移す地物自身が後の年に自動で消える区間を持つとき、その区間は確定で記録から切られるので、引き継ぐ記録の
+    // 始まりは切った後の始まりになる（B241。3400 年の記録が 3400〜3500 年の居ない区間で切られて 3500 年から
+    // 始まる形）。記録の区間（次の記録・止まる記録の手前まで）から居ない区間を引いた残りの始まりを言う。
+    const lost = emptiedPlans.find((e) => e.featureId === p.targetId)?.lost ?? [];
+    if (lost.length === 0) return p.carried;
+    return p.carried.flatMap((start, i) =>
+      subtractIntervals([{ start, end: p.carried[i + 1] ?? p.stopsAt }], lost, calendar).map((iv) => iv.start),
+    );
+  };
+  // 引き継ぐ年と止まる年が同じ地物をまとめる。地物によって違えば、どの地物の話かを名前で言う
+  // （まとめて言うと、同じ年に「適用する」と「維持する」が並ぶ。B469）。
+  const ranges = new Map<string, { carried: string[]; stops: string[]; names: string[] }>();
+  for (const p of plans) {
+    const carried = yearLabels(carriedOf(p), calendar);
+    const stops = p.stopsAt === null ? [] : [formatTimePoint(p.stopsAt)];
+    const key = JSON.stringify([carried, stops]);
+    const range = ranges.get(key) ?? { carried, stops, names: [] };
+    ranges.set(key, range);
+    const feature = features.find((f) => f.id === p.targetId);
+    range.names.push(feature === undefined ? idToString(p.targetId) : featureDisplayName(feature));
+  }
+  for (const { carried, stops, names } of ranges.values()) {
+    const who = ranges.size === 1 ? undefined : names;
+    if (carried.length > 0) lines.push(REPARENT_STRINGS.previewCarryLater(carried, who));
+    // 素性の欄の「この姿は○年まで続きます」と同じく、効く範囲の終わりは引き継ぎが無くても言う。
+    if (stops.length > 0) lines.push(REPARENT_STRINGS.previewCarryStops(stops, who));
+  }
   if (destination.kind === CARRY_DESTINATION.Created) {
     const end = createdAggregateEndsAt(plans, calendar);
     if (end !== null) lines.push(REPARENT_STRINGS.previewCreatedEnds(formatTimePoint(end)));
