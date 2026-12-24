@@ -130,6 +130,32 @@ describe('useKeepFocusInModal（焦点の引き戻し）', () => {
     expect(document.activeElement).toBe(screen.getByTestId('lower-dialog'));
   });
 
+  // 欄から欄へ焦点が移る途中は、焦点がどこにも無い。その間の描き直しで根へ入れると、ブラウザは次の欄へ
+  // 焦点を入れない。
+  it('焦点がどこにも無い瞬間の描き直しでは戻さず、一拍置いてもどこにも無ければ戻す', () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(<KeepFocusHarness tick={0} />);
+      const root = screen.getByTestId('lower-dialog');
+      const button = screen.getByTestId('lower-button');
+
+      button.focus();
+      button.blur();
+      rerender(<KeepFocusHarness tick={1} />);
+      expect(document.activeElement).toBe(document.body);
+      button.focus(); // 移り先へ入った。
+      vi.runAllTimers();
+      expect(document.activeElement).toBe(button);
+
+      button.blur();
+      rerender(<KeepFocusHarness tick={2} />);
+      vi.runAllTimers();
+      expect(document.activeElement).toBe(root);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // 終了・入れ替えの確認が重なりの画面の上に出ている間、描き直しのたびに
   // 重なりの画面が焦点を引き戻すと、確認のボタンへ鍵盤で届かなくなる。
   it('上に出ている別の確認に焦点がある間は引き戻さない', () => {
