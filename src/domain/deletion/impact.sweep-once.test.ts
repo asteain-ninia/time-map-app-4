@@ -25,6 +25,7 @@ import {
 import { describeDeletionImpact } from './impact';
 import type { DeletionState } from './state';
 import { getCalendar } from '../time/calendar';
+import { timePointYear } from '../time/time-point';
 
 const sweeps = vi.hoisted(() => ({ calls: 0 }));
 
@@ -69,7 +70,7 @@ describe('削除の影響の一覧が掃除を走らせるのは、判定の中�
     const state = stateOf(
       anchorOf('an-0', [aggregate('agg', ['a', 'b']), a.feature, b.feature], [...a.vertices, ...b.vertices]),
     );
-    const impact = describeDeletionImpact(state, fid('agg'), [0]);
+    const impact = describeDeletionImpact(state, fid('agg'), [timePointYear(0)]);
     expect(impact.verdict.kind).toBe(DELETE_VERDICT.Allowed);
     expect(sweeps.calls).toBe(1);
   });

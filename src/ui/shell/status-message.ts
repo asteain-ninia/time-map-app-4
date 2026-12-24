@@ -92,7 +92,10 @@ export class StatusMessageStore {
    * 上書きされて読めなかった。ここへ控えておき、移動の知らせが 1 つの文にまとめて出す。
    * 鍵はその時刻（別の時刻への知らせには付けない）。
    */
-  private trailers: { readonly key: string; readonly text: string }[] = [];
+  private trailers: { readonly key: string; readonly text: string; readonly stillTrue: () => boolean }[] = [];
+
+  /** 移動の続きを走らせている間の、その時刻の鍵（{@link runMoveContinuation}）。 */
+  private continuingMoveKey: string | null = null;
 
   get(): StatusMessage | null {
     return this.message;
@@ -107,6 +110,7 @@ export class StatusMessageStore {
 
   /** 成功を出す。 */
   success(text: string): void {
+    if (this.stageDuringMoveContinuation(text)) return;
     this.set(text, STATUS_TONE.Success);
   }
 
@@ -136,6 +140,7 @@ export class StatusMessageStore {
 
   /** 中立の結末を出す（やめた・何も変わらなかった）。 */
   notice(text: string): void {
+    if (this.stageDuringMoveContinuation(text)) return;
     this.set(text, STATUS_TONE.Neutral);
   }
 
@@ -157,10 +162,32 @@ export class StatusMessageStore {
     this.set(`${head}${text}`, current.tone);
   }
 
-  /** 時刻 `key` への移動の知らせに続ける文を控える。 */
-  stageMoveTrailer(key: string, text: string): void {
+  /**
+   * 時刻 `key` への移動の知らせに続ける文を控える。移動の続きで成り立たなくなることのある文は、取り出すときに
+   * まだ本当かを `stillTrue` で確かめる（例: 選んでいる地物が居ないと控えた後で、別の地物を選び直した）。
+   */
+  stageMoveTrailer(key: string, text: string, stillTrue: () => boolean = () => true): void {
     if (text === '') return;
-    this.trailers.push({ key, text });
+    this.trailers.push({ key, text, stillTrue });
+  }
+
+  /**
+   * 時刻 `key` への移動の続き `run` を走らせる。その間に出た成功・中立の文は、移動の知らせに上書きされないよう、
+   * 続ける文として控える（例: 地物一覧の年表の行で選んだ地物が、いまの表示では枠線だけで描かれる）。
+   */
+  runMoveContinuation(key: string, run: () => void): void {
+    this.continuingMoveKey = key;
+    try {
+      run();
+    } finally {
+      this.continuingMoveKey = null;
+    }
+  }
+
+  private stageDuringMoveContinuation(text: string): boolean {
+    if (this.continuingMoveKey === null) return false;
+    this.stageMoveTrailer(this.continuingMoveKey, text);
+    return true;
   }
 
   /** 控えを全部捨てる（時刻が動くたびに、前の時刻の控えを残さない）。 */
@@ -174,7 +201,7 @@ export class StatusMessageStore {
    */
   takeMoveTrailers(key: string): string {
     const text = this.trailers
-      .filter((t) => t.key === key)
+      .filter((t) => t.key === key && t.stillTrue())
       .map((t) => (t.text.endsWith(SENTENCE_END) ? t.text : `${t.text}${SENTENCE_END}`))
       .join('');
     this.trailers = [];

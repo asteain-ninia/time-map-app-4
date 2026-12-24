@@ -154,6 +154,12 @@ export const TIME_CHANGE_SOURCE = {
 export type TimeChangeSource =
   (typeof TIME_CHANGE_SOURCE)[keyof typeof TIME_CHANGE_SOURCE];
 
+/**
+ * 利用者の操作で年を移る口（B541）。形は {@link SessionStore.setCurrentTime} と同じ。合成ルートが渡す実体は時刻レールの
+ * 1 本（`Timeline` の `moveTimeRef`）で、移ったことを状態行へ言う。渡されていない部品は店の `setCurrentTime` を直接呼ぶ。
+ */
+export type MoveTime = (time: TimePoint, source: TimeChangeSource, andThen?: () => void) => void;
+
 // --- Settings-change notification (FR-109 / FR-110, 教訓 5.35) ---------------
 
 /**

@@ -17,8 +17,10 @@
 // （React の state）に閉じている。ここへ入れると 1 文字打つたびに購読者が再レンダーする。
 
 import type { AddToolKind, ParentCandidate } from '../../domain/add/index';
+import { timePointKey } from '../../domain/anchor-id';
 import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
+import type { TimePoint } from '../../domain/time/time-point';
 
 /**
  * 名前の欄に打った名前・種別（B491）。確定が重なりで止まり、点を打つ局面へ戻るときに道具が持ち越す。名前の欄は
@@ -57,12 +59,12 @@ export interface AddDraftPrompt {
    */
   readonly defaultParentId: FeatureId | null;
   /**
-   * 年代の既定に使う「いま見ている年」（G-8 / 設計書 §C.2 の 27）。
+   * 年代の既定に使う「いま見ている時点」（G-8 / 設計書 §C.2 の 27）。
    * これまでは `DEFAULT_START_YEAR = 0` の固定で、5080 年で追加しても 0 年になり、
    * **毎回あとから開始年・終了年を打ち直す後始末（実測 17.2 秒＝作業全体の 44%）**が
    * 発生していた。
    */
-  readonly currentYear: number;
+  readonly currentTime: TimePoint;
   /**
    * **上位領域の欄を出すか**（増分 5 の手直し / 司令塔の決定 (5)）。省略すると
    * 道具の種類から決める（面のときだけ出す＝`parentSelectableFor`）。
@@ -145,7 +147,7 @@ function samePrompt(a: AddDraftPrompt | null, b: AddDraftPrompt | null): boolean
   if (a === null || b === null) return a === b;
   return (
     a.tool === b.tool &&
-    a.currentYear === b.currentYear &&
+    timePointKey(a.currentTime) === timePointKey(b.currentTime) &&
     a.defaultParentId === b.defaultParentId &&
     (a.initialName ?? '') === (b.initialName ?? '') &&
     (a.initialKindLabel ?? '') === (b.initialKindLabel ?? '') &&

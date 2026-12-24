@@ -30,7 +30,7 @@ import {
   type AnchorEntry,
   type AnchorSeries,
 } from '../anchor-series';
-import { colorInfoEqual, withName, type ColorInfo } from '../attributes';
+import { colorInfoEqual, withName, withSelectedColor, type ColorInfo } from '../attributes';
 import { recordInSeriesAt } from '../editing/containing-history';
 import {
   isDirectDomainLeaf,
@@ -239,8 +239,8 @@ export function directDomainParentsIn(series: AnchorSeries, id: FeatureId): Feat
 /** 直轄領の記録の、利用者の印を決める 1 つの側（名前か色）。 */
 interface MarkAspect {
   readonly differs: (a: Feature, b: Feature) => boolean;
-  /** 上位領域の名前・色と違う（＝利用者が付けた）か。 */
-  readonly ownChoice: (own: Feature, look: ParentLook) => boolean;
+  /** 上位領域の名前・色と違う（＝利用者が付けた）か。`before` は保存の前の同じ年の記録（無ければ undefined）。 */
+  readonly ownChoice: (own: Feature, look: ParentLook, before: Feature | undefined) => boolean;
   readonly marked: (f: Feature) => boolean;
   readonly mark: (f: Feature, on: boolean) => Feature;
   /** `from` の記録の値を写す。 */
@@ -255,9 +255,23 @@ const NAME_ASPECT: MarkAspect = {
   copy: (to, from) => withAttributes(to, withName(to.attributes, from.attributes.name)),
 };
 
+/**
+ * 保存した直轄領の色 `own` から、自動配色が残した選択表示色を除いた色（除く分は上位領域の値にする。B539）。
+ *
+ * 自動配色は選択表示色も書き、許可を外すとその値が残る。保存の前の記録が自動配色で、選択表示色がそのままなら、利用者が
+ * 選んだ値ではない（自動配色の間は選択表示色を直せない）。保存の前から手動の色なら、残った値か利用者が直した値かを
+ * 記録から見分けられないので、直した値として扱う。
+ */
+function colorWithoutAutoLeftover(own: ColorInfo, look: ColorInfo, before: ColorInfo | undefined): ColorInfo {
+  return before?.autoColorEnabled === true && before.selectedColor === own.selectedColor
+    ? withSelectedColor(own, look.selectedColor)
+    : own;
+}
+
 const COLOR_ASPECT: MarkAspect = {
   differs: (a, b) => !colorInfoEqual(a.color, b.color),
-  ownChoice: (own, look) => !colorInfoEqual(own.color, look.color),
+  ownChoice: (own, look, before) =>
+    !colorInfoEqual(colorWithoutAutoLeftover(own.color, look.color, before?.color), look.color),
   marked: (f) => f.directDomainColorByUser === true,
   mark: (f, on) => withDirectDomainColorByUser(f, on),
   copy: (to, from) => withColor(to, from.color),
@@ -297,7 +311,7 @@ export function markDirectDomainEdits(
       if (prevOwn === undefined || aspect.differs(prevOwn, own)) {
         if (decided === undefined) {
           const look = parentLookAt(histories, own.parentId, entry.start, calendar);
-          decided = look === undefined || aspect.ownChoice(own, look);
+          decided = look === undefined || aspect.ownChoice(own, look, prevOwn);
         }
         next = aspect.mark(own, decided);
         if (carried === undefined && aspect.marked(next)) {
