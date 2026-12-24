@@ -38,6 +38,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
 import { getCalendar } from '../../domain/time/calendar';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
+import type { StatusMessageStore } from '../shell/status-message';
 import { DEFERRED_INTENT_CHANGED } from '../shell/strings';
 
 import { useImeComposition } from '../ime-composition';
@@ -48,8 +49,9 @@ import { isTextEntryElement } from '../shell/focus-guard';
 import type { OptionBarAction } from '../shell/option-bar';
 import { canEdit } from '../shell/permissions';
 import { EDIT_MODE } from '../state/session';
-import { type SessionStore, TIME_CHANGE_SOURCE } from '../state/store';
+import type { SessionStore } from '../state/store';
 import { formatTimePoint } from '../timeline/time-display';
+import { useRowTimeMove } from '../timeline/useRowTimeMove';
 
 import {
   BUNDLE_KIND,
@@ -152,6 +154,8 @@ export interface FeatureLedgerProps<S> {
    * 2026-12-20）。合成ルートが持ち、ファイル操作の側と共有する。
    */
   readonly draftStatus?: LedgerDraftStatusStore;
+  /** 状態行。通史の行から年を動かせなかった理由を出す。 */
+  readonly statusMessages?: StatusMessageStore;
 }
 
 /** 行の 👁 が押されたときに何をするか（手直し B1）。 */
@@ -519,6 +523,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     commands,
     onRowContextMenu,
     draftStatus,
+    statusMessages,
   } = props;
 
   // 購読するのは、行の中身が変わりうる入力だけ（教訓 5.6: 根と年は fresh に読む）。
@@ -831,6 +836,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     setScrollTop(0);
     setNotice(null);
     setEditing(null);
+    // 作業のまとまりの式と種類の打ちかけも、前の書類のもの（B534）。
+    setPresetId(BUNDLE_PRESETS[0]?.id ?? '');
+    setExpressionDraft(BUNDLE_PRESETS[0]?.expression ?? '');
   }, [projectLoadNonce]);
 
   // B170: 通史の矢印は **焦点だけ** を動かす。年と選択を変えるのは既存のボタン操作だけ。
@@ -897,6 +905,12 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       onFocusFeatureCamera?.(featureId);
     },
     [store, onFocusFeatureCamera],
+  );
+
+  const moveToHistoryRow = useRowTimeMove(
+    store,
+    getCalendar(getRoot().settings.calendarId),
+    statusMessages,
   );
 
   // 道具を捨てると視点を合わせる可否が変わる。確認を終えた時点の関数を使う。
@@ -1711,13 +1725,12 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                         // **年を先に動かす**（手直し G3）。いま存在しない地物でも、
                         // その錨の年へ移れば居るので選べる。選択と視点は移動の続きとして
                         // 渡す ―― 下書きの板で年が止まったら、どちらも動かない（B112）。
-                        store.getState().setCurrentTime(
+                        // 時間軸の範囲の外の年なら動かさず、選ぶだけにする。範囲の外だけに存在する地物は
+                        // ここからしか選べず、選べないと存続期間を直せない（B533）。
+                        moveToHistoryRow(
                           row.start,
-                          TIME_CHANGE_SOURCE.AnchorSync,
-                          () => {
-                            store.getState().setActiveFeature(row.featureId);
-                            onFocusFeatureCamera?.(row.featureId);
-                          },
+                          () => selectFeature(row.featureId),
+                          () => store.getState().setActiveFeature(row.featureId),
                         );
                       }}
                     >
