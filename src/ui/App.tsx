@@ -2850,6 +2850,7 @@ export function App(): JSX.Element {
         onRefusal: announceRefusal,
         // 増分 4 の 2 回目の手直し: やり直して通ったことを状態行へ出す口（古い断りの上書き）。
         onResult: announceResult,
+        statusMessages: statusMessageStore,
         // 増分 4 / E-6: Ctrl+F（「地物を検索」）の行き先。
         filterFocus: ledgerFilterFocusStore,
         // 増分 4 の手直し B8: Alt+↑ / Alt+↓ / F2 の行き先。
@@ -2889,6 +2890,7 @@ export function App(): JSX.Element {
       anchorStartEditStore,
       propertyDraftStatus,
       ledgerDraftStatus,
+      statusMessageStore,
     ],
   );
 

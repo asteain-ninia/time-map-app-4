@@ -551,7 +551,12 @@ function detectTerminalOverlapPairs(
 ): OverlapPair[] {
   const forest = buildForest(features);
   const shapes = extractTerminalShapes(forest, vertices, cache);
-  return detectTerminalOverlaps(shapes);
+  return countedOverlaps(detectTerminalOverlaps(shapes));
+}
+
+/** 座標の目盛りより細い重なり（削っても丸めで残る。`OverlapPair.belowGrid`）を除いた、検査が挙げる重なり。 */
+function countedOverlaps(pairs: readonly OverlapPair[]): OverlapPair[] {
+  return pairs.filter((pair) => pair.belowGrid !== true);
 }
 
 function terminalExclusionsFrom(
@@ -1022,7 +1027,7 @@ function computeSliceBasis(
   const terminalIds = new Set(terminals.map((t) => t.id));
   let overlaps: readonly OverlapPair[];
   if (base === undefined) {
-    overlaps = detectTerminalOverlaps(terminals);
+    overlaps = countedOverlaps(detectTerminalOverlaps(terminals));
   } else {
     const involved = new Set<FeatureId>();
     for (const id of terminalIds) {
@@ -1031,7 +1036,8 @@ function computeSliceBasis(
     const kept = base.geometry.overlaps.filter(
       (p) => terminalIds.has(p.a) && terminalIds.has(p.b) && !involved.has(p.a) && !involved.has(p.b),
     );
-    const fresh = involved.size === 0 ? [] : detectTerminalOverlaps(terminals, { onlyInvolving: involved });
+    const fresh =
+      involved.size === 0 ? [] : countedOverlaps(detectTerminalOverlaps(terminals, { onlyInvolving: involved }));
     overlaps = [...kept, ...fresh];
   }
 
@@ -1245,7 +1251,9 @@ export function createSpatialOverlapProbe(
   return (a, b) => {
     const first = resolve(a);
     const second = resolve(b);
-    return first !== undefined && second !== undefined && detectTerminalOverlaps([first, second]).length > 0;
+    return (
+      first !== undefined && second !== undefined && countedOverlaps(detectTerminalOverlaps([first, second])).length > 0
+    );
   };
 }
 
