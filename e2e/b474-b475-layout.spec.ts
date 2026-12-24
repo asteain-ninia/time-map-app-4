@@ -20,7 +20,7 @@ function writeProject(): string {
   mkdirSync(dirname(path), { recursive: true });
   const histories = ['a', 'b', 'c'].map((id, index) => {
     const face = leafTile(id, -60 + index * 40, -20, 20, 20);
-    const feature = { ...face.feature, attributes: { ...face.feature.attributes, name: id === 'b' ? longName : id } };
+    const feature = { ...face.feature, attributes: { ...face.feature.attributes, name: id === 'b' ? longName : `国${id}` } };
     return history(id, [{ year: 1000, features: [feature], vertices: face.vertices }]);
   });
   writeFileSync(path, buildTmap({
@@ -72,7 +72,7 @@ test('B474: 短い名前と長い名前で所属変更の画面の幅は変わ�
   }
 });
 
-for (const [id, name] of [['a', 'a'], ['b', longName]] as const) {
+for (const [id, name] of [['a', '国a'], ['b', longName]] as const) {
   test(`B475: 右欄の確認の2ボタンが欄内に収まる（${id}）`, async () => {
     const path = writeProject();
     const { app, page } = await launchApp();

@@ -21,13 +21,13 @@ async function setContentSize(
     },
     { width, height },
   );
-  // 窓管理側の丸めで innerHeight が 1px ずれることがあるので、正確な高さ
-  // でなく「その高さ以下に収まった」ことだけを待つ。境界の正確さは
+  // 窓管理側の丸めで innerHeight が 2px ずれることがあるので、正確な高さ
+  // でなく「指定高さの ±2px に収まった」ことだけを待つ。境界の正確さは
   // shell-layout.test.ts が CSS の数値で固定する。
   await expect
     .poll(() => page.evaluate(() => window.innerHeight))
-    .toBeLessThanOrEqual(height + 1);
-  await expect.poll(() => page.evaluate(() => window.innerHeight)).toBeGreaterThanOrEqual(height - 1);
+    .toBeLessThanOrEqual(height + 2);
+  await expect.poll(() => page.evaluate(() => window.innerHeight)).toBeGreaterThanOrEqual(height - 2);
 }
 
 async function railMetrics(page: Page): Promise<{
@@ -55,7 +55,7 @@ test('B56/B476: 690〜702px では道具が収まり、689px 以下は送れる'
     expect(tall.buttonHeight).toBe(36);
     expect(tall.scrollable).toBe(false);
 
-    // 正確な境界では実際の innerHeight から期待値を決める（窓管理側の 1px の丸め）。
+    // 正確な境界では実際の innerHeight から期待値を決める（窓管理側の 2px の丸め）。
     for (const height of [702, 701, 700, 699, 695, 694, 693, 691, 690, 689, 688, 600]) {
       await setContentSize(app, page, 1280, height);
       await expect.poll(async () => {

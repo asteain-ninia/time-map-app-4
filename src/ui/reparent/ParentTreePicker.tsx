@@ -155,6 +155,10 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
               {visible.map((row) => {
                 const reason = eligibility(row.featureId);
                 const selectable = reason === null;
+                // 子要素の札がボタンの札に優先する。断る理由を先頭にして、
+                // 選べない行では省略前の名前・識別・種別を理由と同じ札にまとめる。
+                const disabledTitle = selectable ? undefined :
+                  [reason, row.name, row.qualifier, row.kindLabel].filter(Boolean).join('\n');
                 const isOpen = row.expanded;
                 return (
                   <div
@@ -183,19 +187,19 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
                       aria-selected={value === row.featureId}
                       aria-disabled={!selectable}
                       disabled={!selectable}
-                      title={reason ?? undefined}
+                      title={disabledTitle}
                       onClick={() => onChange(row.featureId)}
                     >
                       <span
                         className="parent-tree__indent"
                         style={{ width: `${String(row.indent * 12)}px` }}
                       />
-                      <span className="parent-tree__name" title={row.name}>{row.name}</span>
+                      <span className="parent-tree__name" title={selectable ? row.name : undefined}>{row.name}</span>
                       {row.qualifier !== null && (
-                        <span className="parent-tree__qualifier" title={row.qualifier}>{row.qualifier}</span>
+                        <span className="parent-tree__qualifier" title={selectable ? row.qualifier : undefined}>{row.qualifier}</span>
                       )}
                       {row.kindLabel !== '' && (
-                        <span className="parent-tree__kind" title={row.kindLabel}>{row.kindLabel}</span>
+                        <span className="parent-tree__kind" title={selectable ? row.kindLabel : undefined}>{row.kindLabel}</span>
                       )}
                       {absentIds.has(row.featureId) && (
                         <span
