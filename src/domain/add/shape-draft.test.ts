@@ -215,8 +215,8 @@ describe('longEdgeStartIndexes（N-51 / 技術方針 §6.8）', () => {
 });
 
 describe('confirmShape（N-51 の関門）', () => {
-  it('線: 1 辺で 180 度以上を渡ると確定を断る', () => {
-    const r = confirmShape(withVertices(ADD_TOOL_KIND.Line, [[-100, 0], [100, 0]]));
+  it('線: ちょうど 180 度の辺は、短いほうが決まらないので断る', () => {
+    const r = confirmShape(withVertices(ADD_TOOL_KIND.Line, [[-90, 0], [90, 0]]));
     expect(r.status).toBe(CONFIRM_STATUS.Rejected);
     if (r.status === CONFIRM_STATUS.Rejected) {
       expect(r.rejection.kind).toBe(SHAPE_REJECT.LongEdge);
@@ -226,14 +226,28 @@ describe('confirmShape（N-51 の関門）', () => {
 
   it('線: 途中に点を打てば同じ形が通る（直し方が実際に効く）', () => {
     const r = confirmShape(
-      withVertices(ADD_TOOL_KIND.Line, [[-100, 0], [0, 0], [100, 0]]),
+      withVertices(ADD_TOOL_KIND.Line, [[-90, 0], [0, 0], [90, 0]]),
     );
     expect(r.status).toBe(CONFIRM_STATUS.Ok);
   });
 
-  it('面: 幅 199 度の四角は断る（実測 N-51 の形。上下 2 辺が引っかかる）', () => {
+  it.each([
+    ['線', ADD_TOOL_KIND.Line, [[-100, 0], [100, 0]], [-100, -260]],
+    ['面', ADD_TOOL_KIND.Face, [[0, 0], [199, 0], [199, 20], [0, 20]], [0, -161, -161, 0]],
+  ] as const)('%s: 180 度を超えて離れた点は短いほうへ置き、確定できる', (_name, tool, points, lons) => {
+    const session = withVertices(tool, points);
+    expect(session.vertices.map((v) => v.coordinate.lon)).toEqual(lons);
+    expect(confirmShape(session).status).toBe(CONFIRM_STATUS.Ok);
+  });
+
+  it('点は、直前の点を置き直すだけなので動かさない', () => {
+    const session = withVertices(ADD_TOOL_KIND.Point, [[-100, 0], [100, 0]]);
+    expect(session.vertices.map((v) => v.coordinate.lon)).toEqual([100]);
+  });
+
+  it('面: 幅がちょうど 180 度の四角は断る（上下 2 辺が引っかかる）', () => {
     const r = confirmShape(
-      withVertices(ADD_TOOL_KIND.Face, [[0, 0], [199, 0], [199, 20], [0, 20]]),
+      withVertices(ADD_TOOL_KIND.Face, [[0, 0], [180, 0], [180, 20], [0, 20]]),
     );
     expect(r.status).toBe(CONFIRM_STATUS.Rejected);
     if (r.status === CONFIRM_STATUS.Rejected) {

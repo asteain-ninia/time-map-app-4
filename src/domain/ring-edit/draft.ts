@@ -20,6 +20,7 @@
 // `=== null`.
 
 import type { WorldCoordinate } from '../coordinate';
+import { placedShortWay } from '../geo/long-edge';
 import type { FeatureId } from '../ids';
 import { RING_ADD_MODE, type RingAddMode } from './auto-mode';
 
@@ -90,7 +91,8 @@ export function placeFirstVertex(
 }
 
 /**
- * Place a subsequent vertex (the 2nd click onward). Appends in click order. The
+ * Place a subsequent vertex (the 2nd click onward). Appends in click order, on the turn
+ * that joins the previous vertex the short way ({@link placedShortWay}). The
  * mode must already be decided (the first vertex set it); if it is somehow still
  * null this is treated as the first placement defaulting to enclave so no click is
  * dropped (教訓 5.7 完了/開始トリガーを欠かさない) — but the normal path is that
@@ -100,7 +102,7 @@ export function placeVertex(draft: RingAddDraft, coordinate: WorldCoordinate): R
   if (draft.vertices.length === 0) {
     return placeFirstVertex(draft, coordinate, draft.mode ?? RING_ADD_MODE.Enclave);
   }
-  return { ...draft, vertices: [...draft.vertices, coordinate] };
+  return { ...draft, vertices: [...draft.vertices, placedShortWay(draft.vertices.at(-1), coordinate)] };
 }
 
 /**
