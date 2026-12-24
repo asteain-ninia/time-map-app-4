@@ -223,8 +223,14 @@ test.describe('増分 7 — 複数対象（V8 / 中身 2b）', () => {
 
       await page.getByTestId('reparent-confirm').click();
       await page.getByTestId('reparent-parent-create').check();
-      await page.getByTestId('reparent-parent-create-name').fill('エテ連邦');
-      await page.getByTestId('reparent-parent-create-kind').fill('連邦');
+      // 欄を押して文字を入力する。`fill` は焦点を直に置くので、押しても次の欄に入れない不具合を見逃す。
+      for (const [field, text] of [['name', 'エテ連邦'], ['kind', '連邦']] as const) {
+        const input = page.getByTestId(`reparent-parent-create-${field}`);
+        await input.click();
+        await expect(input).toBeFocused();
+        await page.keyboard.type(text);
+        await expect(input).toHaveValue(text);
+      }
       // 予告文が件数と行き先を言う（V8）。
       await expect(page.getByTestId('reparent-preview')).toContainText('3 件');
       await expect(page.getByTestId('reparent-preview')).toContainText('エテ連邦');
