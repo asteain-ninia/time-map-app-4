@@ -20,9 +20,11 @@ import type { DomainProject } from '../domain/persistence/index';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import { timePointYear } from '../domain/time/time-point';
+import { getVertex } from '../domain/vertex';
 import { expect } from '../test-support/fast-expect';
 
 import { createLiveIntervalBinding } from './consistency-interval-binding';
+import { featureByIdAt, verticesAt } from './live-lookup';
 import { buildEmptyProject } from './file-ops/save-context';
 import {
   buildChangeStartIntent,
@@ -143,6 +145,14 @@ function worldOf(plan: Plan): DomainProject {
   return { ...buildEmptyProject(), histories };
 }
 
+/** `id` の、区切りごとの角の座標。 */
+const outlinesOf = (root: DomainProject, id: FeatureId) => EPOCHS.map((year) => {
+  const found = featureByIdAt(root, timePointYear(year), id);
+  if (found?.kind !== FEATURE_KIND.Leaf) return null;
+  const store = verticesAt(root, timePointYear(year));
+  return found.shape.rings.map((r) => r.vertexIds.map((v) => getVertex(store, v)?.coordinate));
+});
+
 const OPS = ['endHere', 'changeStart', 'setEnd', 'clearEnd', 'deleteAnchor'] as const;
 interface Edit {
   readonly op: (typeof OPS)[number];
@@ -220,7 +230,7 @@ const issueKeys = (root: DomainProject): ReadonlySet<string> =>
 
 describe('B374: 存続期間の編集を重ねても、どの年にも存在しない集約地物の記録を新しく作らない（性質）', () => {
   it('確定のたびに、空の記録・関わらない地物・保存前の検査・確認の材料が合っている', { timeout: 120_000 }, () => {
-    const counts = { committed: 0, resolved: 0, dropped: 0, droppedByResolution: 0, kept: 0 };
+    const counts = { committed: 0, resolved: 0, dropped: 0, droppedByResolution: 0, kept: 0, neighbours: 0 };
     /** 集約地物の記録が落ちた確定の回数（操作ごと）。 */
     const byOp = new Map<string, number>();
     fc.assert(
@@ -274,6 +284,16 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
 
           // 残した記録は、今までどおり指摘される。d は上位領域の記録の無い年にだけ書いた直轄領なので、数えない。
           const excused = [...kept, fid('d')];
+          // 末端地物の編集なら、同じ国にいるほかの末端地物も、存在する区間と形が変わらない（所属は変わりうる）。
+          if (LEAVES.some((id) => intent.featureId === fid(id))) {
+            for (const id of LEAVES.map(fid)) {
+              if (touched.has(id) || !before.histories.some((h) => h.featureId === id)) continue;
+              expect(existenceIntervals(afterIndex, id)).toEqual(existenceIntervals(beforeIndex, id));
+              expect(outlinesOf(after, id)).toEqual(outlinesOf(before, id));
+              counts.neighbours += 1;
+            }
+          }
+
           const known = problemKeys(before);
           expect([...problemKeys(after)].filter((k) => !known.has(k) && !excused.some((id) => k.endsWith(`:${id}`)))).toEqual([]);
           const issues = issueKeys(before);
