@@ -46,7 +46,7 @@ for (const size of [2, 1]) {
       await deselect();
       const draft=page.getByTestId('draft-discard-confirm');
       await expect(draft).toBeVisible();
-      await page.getByTestId('draft-discard-keep').click();
+      await page.getByTestId('draft-discard-confirm-cancel').click();
       await expect(draft).toHaveCount(0);
       await expect(page.getByTestId('knife-draft-discard-confirm')).toHaveCount(0);
       await expect(selected).toHaveText('b');
@@ -57,7 +57,7 @@ for (const size of [2, 1]) {
       await expect(page.getByTestId('timeline-current')).toHaveText('1150年');
       await deselect();
       await expect(draft).toBeVisible();
-      await page.getByTestId('draft-discard-drop').click();
+      await page.getByTestId('draft-discard-confirm-confirm').click();
       await expect(draft).toHaveCount(0);
       await expect(selected).toHaveText('');
       expect(await projectStats(page)).toEqual(before);

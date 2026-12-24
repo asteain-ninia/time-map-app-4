@@ -45,6 +45,20 @@ describe('useModalKeydown (shared modal a11y)', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('押したままの Esc の繰り返しは板を閉じず、背後へも漏らさない', () => {
+    const onClose = vi.fn();
+    const behind = vi.fn();
+    window.addEventListener('keydown', behind);
+    try {
+      render(<Harness onClose={onClose} />);
+      fireEvent.keyDown(screen.getByTestId('dialog'), { key: 'Escape', repeat: true });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(behind).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('keydown', behind);
+    }
+  });
+
   it('Tab on the last focusable wraps to the first', () => {
     render(<Harness onClose={() => {}} />);
     const last = screen.getByTestId('last');
