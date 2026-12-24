@@ -150,3 +150,37 @@ describe('usePlayback — 端で理由を言う（4 回目の 1-10）', () => {
     });
   });
 });
+
+describe('usePlayback — 別の書類を開いたら止める（B534）', () => {
+  it('読み込みの反映で止まり、新しい書類の年を 1 コマも進めない', () => {
+    const s = store();
+    const { result } = renderHook(() => usePlayback(s, cal));
+    act(() => {
+      result.current.setSpeed(10);
+      result.current.play();
+    });
+    tick(Math.round(1000 / PLAYBACK_TICK_MS));
+    expect(s.getState().currentTime.year).toBeGreaterThan(0);
+    act(() => {
+      s.getState().reflectLoadedProject(null, {});
+      // 描画の前に次のコマが来ても進まない（店の書き込みの中で止める）。
+      vi.advanceTimersByTime(3000);
+    });
+    expect(result.current.isPlaying).toBe(false);
+    expect(s.getState().currentTime).toEqual(s.getState().timelineMin);
+  });
+
+  it('読み込みを始めただけ（取りやめ・失敗）では止めない', () => {
+    const s = store();
+    const { result } = renderHook(() => usePlayback(s, cal));
+    act(() => {
+      result.current.play();
+      s.getState().setDocumentLoadActive(true);
+      s.getState().setDocumentLoadActive(false);
+    });
+    expect(result.current.isPlaying).toBe(true);
+    act(() => {
+      result.current.pause();
+    });
+  });
+});

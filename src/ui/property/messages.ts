@@ -252,6 +252,9 @@ export const PROPERTY_STRINGS = {
     '入力していた地物は、入力していた時点には存在しないので、元の場所へ戻って続けることはできません。入力中の内容を捨ててください。',
   draftDiscardKeepOutsideTimeline:
     '入力していた時点は時間軸の範囲外です。入力中の内容を捨ててください。',
+  /** 打ちかけの間にプロジェクトを開き直したとき、［元の場所へ戻る］を押せなくする理由（B32）。 */
+  draftDiscardKeepProjectLoaded:
+    'プロジェクトが切り替わったので、入力していた場所へ戻って続けることはできません。入力中の内容を捨ててください。',
   draftDiscardDrop: '入力中の内容を捨てる',
   /** 打ちかけの発生場所の言い方（地物名＋年）。 */
   draftOrigin: (featureName: string, year: string): string => `${featureName}（${year}）`,
