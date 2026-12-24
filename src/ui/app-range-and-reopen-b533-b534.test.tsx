@@ -152,6 +152,37 @@ describe('B533: 時間軸の範囲の外にある歴史の錨', () => {
     expect(intervalStart()?.value).toBe('1000');
   });
 
+  it('右サイドバーの行: 存続期間の入力があれば、範囲の外の行へ印を移す前に聞く。戻れば印も入力も残り、捨てれば移った行を年を動かさず保存できる', async () => {
+    const app = await mount();
+    await jump(app, 1450);
+    await app.click('mode-view');
+    await app.click('feature-list-item-a');
+    await narrow(app, 'タイムライン最小年', 1250);
+    const typeStart = (value: string): void => {
+      act(() => { fireEvent.change(intervalStart()!, { target: { value } }); });
+    };
+    await clickRow(app, 1);
+    await jump(app, 1450);
+    typeStart('1410');
+
+    await clickRow(app, 0);
+    expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+    await app.click('draft-discard-confirm-cancel');
+    expect([yearOf(app), marked(1), intervalStart()?.value]).toEqual([1450, true, '1410']);
+
+    await clickRow(app, 0);
+    await app.click('draft-discard-confirm-confirm');
+    expect([yearOf(app), marked(0), intervalStart()?.value]).toEqual([1450, true, '1000']);
+
+    typeStart('900');
+    await app.click('save-button');
+    expect(yearOf(app)).toBe(1450);
+    expect(app.store.getState().domain.histories.find((h) => h.featureId === 'a')?.series.entries.map((e) => e.start.year))
+      .toEqual([900, 1400]);
+    expect(screen.queryByTestId('draft-discard-confirm')).toBeNull();
+    expect([marked(0), intervalStart()?.value]).toEqual([true, '900']);
+  });
+
   it('通史の行: 年を動かさず理由を言う。範囲の外だけに存在する地物も選べて、存続期間を直す道が残る', async () => {
     const app = await mount();
     await jump(app, 1450);

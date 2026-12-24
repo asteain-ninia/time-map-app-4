@@ -74,6 +74,10 @@ export interface ConflictPending {
   readonly spendsMarks?: true;
   /** 解決して確定したときに、解決の文の前に添える文（確定した根から作る）。 */
   readonly resolvedNote?: (after: DomainRoot) => string;
+  /** 確定した命令がもう自動配色を含むか（右サイドバーの［保存］。記録するときに合わせ直さない）。 */
+  readonly recolored?: boolean;
+  /** 解決して確定したときだけ呼ぶ（右サイドバーの［保存］が、入力を確定済みとして扱い始める。B29）。 */
+  readonly onCommitted?: () => void;
   /**
    * 追加の保存の進み具合の間に頼まれて、行わなかった操作（B489）。ダイアログが閉じたら、適用でも
    * キャンセルでも、結果の文の後ろへ続けて言う。
@@ -503,13 +507,14 @@ export function useConflictHandlers({
       if (addedId !== undefined) {
         addNote = recordAddCommit(result, addedId, conflictState?.preference, conflictAt);
       } else {
-        recordCommit(result, conflictState?.preference, conflictAt);
+        recordCommit(result, conflictState?.preference, conflictAt, conflictState?.recolored);
       }
       // 元に戻す枠は、利用者が最後に答えた「重なりの解消」を言う（設計書 §E.1 の V13）。
       // 履歴の先頭が変わったときだけ。断られたときの先頭は別の操作である。
       const topAfter = historyRef.current.undoStack.at(-1);
       if (topAfter !== undefined && topAfter !== topBefore) {
         undoFrameLabelsRef.current.rename(topAfter, RESOLVED_STRINGS.undoLabel);
+        conflictState?.onCommitted?.();
       }
       // Survive vertex-delete (bughunt5 HOLE-1): the deleted vertex ids linger in the
       // selection because reresolve cannot prune them (makeCommand reports deletion at

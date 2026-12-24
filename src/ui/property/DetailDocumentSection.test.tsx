@@ -132,7 +132,7 @@ describe('作業メモのセクションは保存の責任を持たない（N-46
     ).toBeNull();
     // 代わりに、どこで確定するのかを書いておく（黙って消さない）。
     expect(screen.getByTestId('detail-doc-save-hint')).toHaveTextContent(
-      PROPERTY_STRINGS.detailDocSaveHint,
+      PROPERTY_STRINGS.savedTogetherHint,
     );
   });
 

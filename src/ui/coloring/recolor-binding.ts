@@ -173,18 +173,21 @@ function hasAutoColorTargetAt(root: DomainRoot, time: TimePoint): boolean {
  * The short-circuit here keys on the POST root having any auto target: an OFF→ON /
  * palette-change commit makes `postRoot` carry a target, so it is not skipped; only
  * an all-manual project (every DERLE feature autoColorEnabled=false) is skipped.
+ *
+ * @param outlines  隣り合いを見る形への読み替え（省略すれば記録のまま）。色はどちらでも記録の側へ書く。
  */
 export function maybeComposeAutoRecolor(
   command: Command<DomainRoot>,
   baseline: DomainRoot,
   time: TimePoint,
+  outlines: (features: readonly Feature[]) => readonly Feature[] = (features) => features,
 ): Command<DomainRoot> {
   const postRoot = command.execute(baseline).state;
   if (!hasAutoColorTargetAt(postRoot, time)) return command;
 
   const calendar = getCalendar(baseline.settings.calendarId);
-  const previousFeatures = featuresAt(baseline, time);
-  const currentFeatures = featuresAt(postRoot, time);
+  const previousFeatures = outlines(featuresAt(baseline, time));
+  const currentFeatures = outlines(featuresAt(postRoot, time));
   const current = buildAdjacencyFromLeaves(currentFeatures);
   const transition: AdjacencyTransition = {
     // 他の入力が等しいときだけ、前の隣り合いを差分で確かめる（B177）。

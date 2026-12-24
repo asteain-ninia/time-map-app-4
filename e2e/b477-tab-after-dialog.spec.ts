@@ -166,10 +166,16 @@ test('B477: 存続期間の重なりの解決・適用の後、Tab は押した�
     const panel = page.getByTestId('sidebar-panel-properties');
     await panel.locator('[data-testid^="anchor-interval-summary-"]').first().click();
     await panel.locator('[data-testid^="anchor-interval-end-"][data-testid$="-clear"]').first().click();
+    await page.getByTestId('save-button').click();
     await answerConflict(page, 'apply');
     await expect(page.locator('body')).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(page.getByTestId('anchor-section').locator(':focus')).toHaveCount(1);
+    // 押したのは［保存］。書類の先頭でなく、その後ろの部品へ進む。
+    expect(await page.getByTestId('save-button').evaluate((button) => {
+      const next = document.activeElement;
+      return next !== null && next !== document.body &&
+        (button.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    })).toBe(true);
     await page.locator(':focus').evaluate((el: HTMLElement) => { el.blur(); });
     await page.keyboard.press('Control+z');
     await expect(page.getByTestId('app-can-undo')).toHaveText('0');

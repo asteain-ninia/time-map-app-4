@@ -64,6 +64,7 @@ import type {
   EditDispatch,
   FeatureLookup,
   PropertyEditIntent,
+  PropertySaveStep,
 } from './contracts';
 import { ANCHOR_INTERVAL_OP } from './contracts';
 import { existenceIndexOfSeries } from './fixtures-existence-lookup';
@@ -553,12 +554,9 @@ describe('PropertyPanel — detail open (FR-99後段)', () => {
   });
 });
 
-// HB3-12: the存続期間編集 control wires the anchor list's per-anchor 開始/終了/削除
-// buttons to the host's AnchorIntervalEditDispatch (the SAME single-dispatch discipline
-// the attribute save uses, 教訓 5.6). These prove the UI ASSEMBLES + DISPATCHES the
-// correct typed intent (the command-base then runs the U09 op — covered by
-// consistency-binding.test.tsx). The editor is gated on editable mode + a wired dispatch
-// (no dead control, 教訓 5.7 / 5.13).
+// 存続期間の欄は右サイドバーの下書きへ入り、［保存］で名前などと一緒に送る（B29）。歴史の錨の削除だけは、確認の
+// 後に 1 回で送る。ここでは送る中身と入力の扱いを見る。当てた結果は consistency-binding の検査が見る。
+// 欄は、編集できるときに、口が配線されている場合だけ出る（教訓 5.7 / 5.13）。
 /**
  * 存続期間エディタを見るための描画。
  *
@@ -589,86 +587,215 @@ function renderPanelWithInterval(
   return view;
 }
 
-describe('PropertyPanel — 存続期間編集 wiring (HB3-12 / FR-70, 教訓 5.7)', () => {
-  it('反映 on 開始 dispatches a changeStart intent for that anchor', () => {
-    const intents: AnchorIntervalEditIntent[] = [];
-    const store = makeStore({ active: true });
-    renderPanelWithInterval(store, { dispatchAnchorInterval: (i) => intents.push(i) });
+/** 口が受け取ったもの。`saves` は［保存］、`immediate` は 1 回で確定する操作（削除）。 */
+interface IntervalSpy {
+  readonly dispatch: AnchorIntervalEditDispatch;
+  readonly immediate: AnchorIntervalEditIntent[];
+  readonly saves: (readonly PropertySaveStep[])[];
+}
 
-    // seriesFor() anchor a1 starts 1560年1月1日; edit the year to 1500 and 反映.
-    fireEvent.change(screen.getByTestId('anchor-interval-start-a1-year'), {
-      target: { value: '1500' },
-    });
-    fireEvent.click(screen.getByTestId('anchor-interval-start-a1-confirm'));
+function intervalSpy(extra: Partial<AnchorIntervalEditDispatch> = {}): IntervalSpy {
+  const immediate: AnchorIntervalEditIntent[] = [];
+  const saves: (readonly PropertySaveStep[])[] = [];
+  return {
+    immediate,
+    saves,
+    dispatch: {
+      dispatchAnchorInterval: (intent) => immediate.push(intent),
+      dispatchPropertySave: (steps, onCommitted) => {
+        saves.push(steps);
+        onCommitted();
+      },
+      ...extra,
+    },
+  };
+}
 
-    expect(intents).toHaveLength(1);
-    const intent = intents[0]!;
-    expect(intent.op).toBe(ANCHOR_INTERVAL_OP.ChangeStart);
-    expect(intent.featureId).toBe(fA);
-    expect(intent.anchorId).toBe('a1');
-    if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) {
-      expect(intent.newStart.year).toBe(1500);
-    }
+const typeInto = (testId: string, value: string): void => {
+  fireEvent.change(screen.getByTestId(testId), { target: { value } });
+};
+const typeName = (value: string): void => {
+  fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value } });
+};
+const pressSave = (): void => {
+  fireEvent.click(screen.getByTestId('save-button'));
+};
+
+describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / HB3-12 / FR-70）', () => {
+  it('開始の年を打っただけでは何も送らず、［保存］で送る', () => {
+    const describeIntervalChange = vi.fn(() => ({
+      before: { start: timePointYear(1560), end: null },
+      after: { start: timePointYear(1500), end: timePointYear(1520) },
+    }));
+    const spy = intervalSpy({ describeIntervalChange });
+    renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
+    typeInto('anchor-interval-start-a1-year', '1500');
+    expect(spy.saves).toHaveLength(0);
+    // 保存の列が、存続期間がどう変わるかを押す前に言う（打った年でなく、空打ちの結果）。
+    expect(screen.getByTestId('save-effect-interval')).toHaveTextContent(
+      PROPERTY_STRINGS.saveIntervalEffect('1560年 → 継続中', '1500年 → 1520年'),
+    );
+    // 空打ちは存続期間の欄が変わったときだけ走る。名前の打鍵では走らない。
+    const runs = describeIntervalChange.mock.calls.length;
+    const shownName = (screen.getByLabelText(PROPERTY_STRINGS.nameLabel) as HTMLInputElement).value;
+    typeName(`${shownName}改`);
+    typeName(shownName);
+    expect(describeIntervalChange).toHaveBeenCalledTimes(runs);
+    pressSave();
+    expect(spy.saves).toEqual([
+      [
+        {
+          op: ANCHOR_INTERVAL_OP.ChangeStart,
+          featureId: fA,
+          anchorId: 'a1',
+          newStart: timePointYearMonthDay(1500, 1, 1),
+        },
+      ],
+    ]);
   });
 
-  it('FR-70: editing the 開始 day dispatches a yearMonthDay start (月日粒度が届く)', () => {
-    const intents: AnchorIntervalEditIntent[] = [];
-    const store = makeStore({ active: true });
-    renderPanelWithInterval(store, { dispatchAnchorInterval: (i) => intents.push(i) });
-
-    // a1 seeds as 1560年1月1日 (month/day already 指定); change the day to 15.
-    fireEvent.change(screen.getByTestId('anchor-interval-start-a1-day'), {
-      target: { value: '15' },
-    });
-    fireEvent.click(screen.getByTestId('anchor-interval-start-a1-confirm'));
-
-    expect(intents).toHaveLength(1);
-    const intent = intents[0]!;
-    if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) {
-      expect(intent.newStart.granularity).toBe('yearMonthDay');
-      expect(intent.newStart).toEqual(timePointYearMonthDay(1560, 1, 15));
-    }
-  });
-
-  it('FR-70: turning 月 未指定 dispatches a year-granularity start (後方互換)', () => {
-    const intents: AnchorIntervalEditIntent[] = [];
-    const store = makeStore({ active: true });
-    renderPanelWithInterval(store, { dispatchAnchorInterval: (i) => intents.push(i) });
-
-    // a1 seeds yearMonthDay(1560,1,1); 月を未指定に戻す (日も未指定になる) → 年粒度.
+  it('FR-70: 日を直すと年月日の開始が、月を未指定にすると年だけの開始が届く', () => {
+    const spy = intervalSpy();
+    renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
+    typeInto('anchor-interval-start-a1-day', '15');
+    pressSave();
     fireEvent.click(screen.getByTestId('anchor-interval-start-a1-month-toggle'));
-    fireEvent.click(screen.getByTestId('anchor-interval-start-a1-confirm'));
-
-    expect(intents).toHaveLength(1);
-    const intent = intents[0]!;
-    if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) {
-      expect(intent.newStart.granularity).toBe('year');
-      expect(intent.newStart).toEqual(timePointYear(1560));
-    }
+    pressSave();
+    expect(spy.saves.flat()).toEqual([
+      expect.objectContaining({ newStart: timePointYearMonthDay(1560, 1, 15) }),
+      expect.objectContaining({ newStart: timePointYear(1560) }),
+    ]);
   });
 
-  it('反映 on 終了 dispatches a setEnd intent; 継続中にする clears it (null)', () => {
-    const intents: AnchorIntervalEditIntent[] = [];
-    const store = makeStore({ active: true });
-    renderPanelWithInterval(store, { dispatchAnchorInterval: (i) => intents.push(i) });
-
-    fireEvent.change(screen.getByTestId('anchor-interval-end-a1-year'), {
-      target: { value: '1570' },
-    });
-    fireEvent.click(screen.getByTestId('anchor-interval-end-a1-confirm'));
+  it('終了の年と［継続中にする］も［保存］で送る', () => {
+    const spy = intervalSpy();
+    renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
+    typeInto('anchor-interval-end-a1-year', '1570');
+    pressSave();
     fireEvent.click(screen.getByTestId('anchor-interval-end-a1-clear'));
+    expect(spy.saves).toHaveLength(1);
+    pressSave();
+    expect(spy.saves.flat()).toEqual([
+      expect.objectContaining({ op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: timePointYearMonthDay(1570, 1, 1) }),
+      expect.objectContaining({ op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: null }),
+    ]);
+  });
 
-    expect(intents).toHaveLength(2);
-    const setEndIntent = intents[0]!;
-    expect(setEndIntent.op).toBe(ANCHOR_INTERVAL_OP.SetEnd);
-    if (setEndIntent.op === ANCHOR_INTERVAL_OP.SetEnd) {
-      expect(setEndIntent.newEnd?.year).toBe(1570);
-    }
-    const clearIntent = intents[1]!;
-    expect(clearIntent.op).toBe(ANCHOR_INTERVAL_OP.SetEnd);
-    if (clearIntent.op === ANCHOR_INTERVAL_OP.SetEnd) {
-      expect(clearIntent.newEnd).toBeNull();
-    }
+  it('名前と存続期間を両方変えると、1 回の［保存］でまとめて送る（名前だけの口は通らない）', () => {
+    const spy = intervalSpy();
+    const store = makeStore({ active: true });
+    const dispatchEdit = vi.fn();
+    render(
+      <PropertyPanel
+        store={store}
+        featureLookup={featureLookup}
+        anchorLookup={anchorLookup}
+        editDispatch={{ dispatchEdit }}
+        anchorIntervalDispatch={spy.dispatch}
+        calendar={cal}
+        ownerLookup={ownerLookup}
+      />,
+    );
+    act(() => store.getState().setCurrentTime(timePointYear(1560), TIME_CHANGE_SOURCE.NumericJump));
+    typeName('羽柴領');
+    typeInto('anchor-interval-end-a1-year', '1570');
+    pressSave();
+    expect(dispatchEdit).not.toHaveBeenCalled();
+    expect(spy.saves).toHaveLength(1);
+    expect(spy.saves[0]).toHaveLength(2);
+    expect(spy.saves[0]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ attributes: expect.objectContaining({ name: '羽柴領' }) }),
+        expect.objectContaining({ op: ANCHOR_INTERVAL_OP.SetEnd }),
+      ]),
+    );
+  });
+
+  it('F2: 継続中の歴史の錨で名前だけを保存しても、終わりは送らない', () => {
+    const spy = intervalSpy();
+    const names: PropertyEditIntent[] = [];
+    const store = makeStore({ active: true });
+    render(
+      <PropertyPanel
+        store={store}
+        featureLookup={featureLookup}
+        anchorLookup={anchorLookup}
+        editDispatch={{ dispatchEdit: (i) => names.push(i) }}
+        anchorIntervalDispatch={spy.dispatch}
+        calendar={cal}
+        ownerLookup={ownerLookup}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('anchor-row-a2'));
+    // ［終了を指定］を押して何も打たないのも、まだ継続中のまま。
+    fireEvent.click(screen.getByTestId('anchor-interval-end-a2-specify'));
+    typeName('羽柴領');
+    pressSave();
+    expect(names).toHaveLength(1);
+    expect(spy.saves).toHaveLength(0);
+  });
+
+  it.each([
+    ['読めない年', 'anchor-interval-start-a1-year', '', '年を入力してください。'],
+    ['暦に無い月', 'anchor-interval-start-a1-month', '13', '月は1〜12の範囲で入力してください。'],
+    ['終了が開始より前（開始も変えた）', 'anchor-interval-end-a1-year', '1400', PROPERTY_TEXT.intervalEndNotAfterStart],
+    ['終了が開始より前', 'anchor-interval-end-a1-year', '1500', PROPERTY_TEXT.intervalEndNotAfterStart],
+  ])('%s は欄の下に出し、名前と一緒に［保存］しても全体を断って入力を残す', (_name, field, value, said) => {
+    const spy = intervalSpy();
+    renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
+    typeName('羽柴領');
+    typeInto(field, value);
+    expect(screen.getByTestId(`${field.replace(/-(year|month)$/, '')}-error`)).toHaveTextContent(said);
+    pressSave();
+    expect(spy.saves).toHaveLength(0);
+    expect(screen.getByTestId('save-message')).toHaveTextContent(said);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('羽柴領');
+    expect((screen.getByTestId(field) as HTMLInputElement).value).toBe(value);
+  });
+
+  it('［保存］が断られたら、理由を保存の列に出し、名前も存続期間も入力を残す（教訓 5.26）', () => {
+    const spy = intervalSpy({
+      dispatchPropertySave: () => {
+        throw new Error('存続期間を変更できません: テスト拒否');
+      },
+    });
+    renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
+    typeInto('anchor-interval-start-a1-year', '1500');
+    pressSave();
+    expect(screen.getByTestId('save-message')).toHaveTextContent('テスト拒否');
+    expect((screen.getByTestId('anchor-interval-start-a1-year') as HTMLInputElement).value).toBe('1500');
+  });
+
+  it('打った後に別の地物を選ぶと、捨てる前に聞く。［元の場所へ戻る］で選んでいた歴史の錨と入力が残る', () => {
+    const store = makeStore({ active: true });
+    renderPanelWithInterval(store, intervalSpy().dispatch, 'a2');
+    fireEvent.click(screen.getByTestId('anchor-interval-end-a2-specify'));
+    typeInto('anchor-interval-end-a2-year', '1600');
+    act(() => store.getState().setActiveFeature(fB));
+    expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('draft-discard-confirm-cancel'));
+    expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
+    expect((screen.getByTestId('anchor-interval-end-a2-year') as HTMLInputElement).value).toBe('1600');
+  });
+
+  it('打った後に年を動かすと、名前と同じく聞く。捨てると確定済みの値へ戻る', () => {
+    const store = makeStore({ active: true });
+    renderPanelWithInterval(store, intervalSpy().dispatch);
+    typeInto('anchor-interval-end-a1-year', '1570');
+    act(() => store.getState().setCurrentTime(timePointYear(1565), TIME_CHANGE_SOURCE.NumericJump));
+    expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
+    expect((screen.getByTestId('anchor-interval-end-a1-year') as HTMLInputElement).value).toBe('1573');
+  });
+
+  it('元の値へ打ち直せば未確定ではなくなり、別の地物を選んでも聞かない', () => {
+    const store = makeStore({ active: true });
+    renderPanelWithInterval(store, intervalSpy().dispatch);
+    typeInto('anchor-interval-start-a1-year', '1500');
+    typeInto('anchor-interval-start-a1-year', '01560');
+    expect(screen.queryByTestId('save-effect-interval')).not.toBeInTheDocument();
+    act(() => store.getState().setActiveFeature(fB));
+    expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
   });
 
   it('B78: 押した瞬間に一緒に無くなる集約地物を尋ね、板がそれを言う', () => {
@@ -676,13 +803,12 @@ describe('PropertyPanel — 存続期間編集 wiring (HB3-12 / FR-70, 教訓 5.
     const store = makeStore({ active: true });
     renderPanelWithInterval(
       store,
-      {
-        dispatchAnchorInterval: () => {},
+      intervalSpy({
         describeAnchorDelete: (intent) => {
           asked.push(intent);
           return { cascaded: [{ name: '連邦 G', yearLabel: '1200年', whole: true }], outcome: null };
         },
-      },
+      }).dispatch,
       'a2',
     );
     expect(asked).toHaveLength(0);
@@ -692,30 +818,29 @@ describe('PropertyPanel — 存続期間編集 wiring (HB3-12 / FR-70, 教訓 5.
   });
 
   it('B255 の残り: 予告が「消しても記録が変わらない」と断ったら、板を開かずにその文をこの欄で言い、確定へ進めない', () => {
-    const intents: AnchorIntervalEditIntent[] = [];
+    const spy = intervalSpy({
+      describeAnchorDelete: () => ({
+        cascaded: [],
+        outcome: null,
+        refusal: intervalRejectionMessage({ code: 'deleteChangesNothing' }),
+      }),
+    });
     const store = makeStore({ active: true });
     renderPanelWithInterval(
       store,
-      {
-        dispatchAnchorInterval: (i) => intents.push(i),
-        describeAnchorDelete: () => ({
-          cascaded: [],
-          outcome: null,
-          refusal: intervalRejectionMessage({ code: 'deleteChangesNothing' }),
-        }),
-      },
+      spy.dispatch,
       'a2',
     );
     fireEvent.click(screen.getByTestId('anchor-interval-delete-a2'));
     expect(screen.queryByTestId('anchor-delete-impact')).not.toBeInTheDocument();
     expect(screen.getByTestId('anchor-interval-message-a2')).toHaveTextContent(PROPERTY_TEXT.intervalDeleteChangesNothing);
-    expect(intents).toHaveLength(0);
+    expect(spy.immediate).toHaveLength(0);
   });
 
   it('この錨を削除 dispatches a delete intent (series has >1 anchor so the button is enabled)', () => {
-    const intents: AnchorIntervalEditIntent[] = [];
+    const { dispatch, immediate: intents } = intervalSpy();
     const store = makeStore({ active: true });
-    renderPanelWithInterval(store, { dispatchAnchorInterval: (i) => intents.push(i) }, 'a2');
+    renderPanelWithInterval(store, dispatch, 'a2');
 
     const del = screen.getByTestId('anchor-interval-delete-a2');
     expect(del).toBeEnabled(); // 2-anchor series: not the sole anchor.
@@ -732,17 +857,16 @@ describe('PropertyPanel — 存続期間編集 wiring (HB3-12 / FR-70, 教訓 5.
     expect(intents[0]!.anchorId).toBe('a2');
   });
 
-  it('surfaces the dispatch rejection message inline (honest failure, 教訓 5.26)', () => {
-    const store = makeStore({ active: true });
-    renderPanelWithInterval(store, {
+  it('削除が断られたら、その理由を歴史の錨の欄に出す（教訓 5.26）', () => {
+    const spy = intervalSpy({
       dispatchAnchorInterval: () => {
-        throw new Error('存続期間を変更できません: テスト拒否');
+        throw new Error('歴史の錨を削除できません: テスト拒否');
       },
     });
-    fireEvent.click(screen.getByTestId('anchor-interval-start-a1-confirm'));
-    expect(screen.getByTestId('anchor-interval-message-a1')).toHaveTextContent(
-      'テスト拒否',
-    );
+    renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
+    fireEvent.click(screen.getByTestId('anchor-interval-delete-a1'));
+    fireEvent.click(screen.getByTestId('anchor-delete-impact-confirm'));
+    expect(screen.getByTestId('anchor-interval-message-a1')).toHaveTextContent('テスト拒否');
   });
 
   it('does NOT render the存続期間 editor without a wired dispatch (no dead control, 教訓 5.7)', () => {
@@ -751,9 +875,7 @@ describe('PropertyPanel — 存続期間編集 wiring (HB3-12 / FR-70, 教訓 5.
   });
 
   it('does NOT render the存続期間 editor in view mode (whole-form gate, 教訓 5.13)', () => {
-    renderPanelWithInterval(makeStore({ active: true, mode: 'view' }), {
-      dispatchAnchorInterval: () => {},
-    });
+    renderPanelWithInterval(makeStore({ active: true, mode: 'view' }), intervalSpy().dispatch);
     expect(screen.queryByTestId('anchor-interval-a1')).not.toBeInTheDocument();
   });
 });
@@ -1097,16 +1219,9 @@ describe('PropertyPanel — 飾りの開始年／終了年は読み取り専用�
   });
 });
 
-// F1 (FR-70 Codex 敵対レビュー, HIGH — 存続期間データ安全): after a 存続期間 edit the panel
-// must RE-DERIVE the shown series. Production memoizes the anchorLookup with a STABLE
-// identity (SidebarContent.anchorLookupOf(getRoot) is built ONCE in buildSidebarContent,
-// whose useMemo deps EXCLUDE the domain) and the host (PropertyPanelHost) re-renders the
-// panel on every committed-domain swap. Keying the panel's `series` memo only to
-// [anchorLookup, targetFeatureId] therefore FROZE it at the pre-edit series: a「継続中に
-// する」that stored end=null still displayed the old bounded end, and re-「反映」re-closed
-// it (data corruption). This harness mirrors production: a STABLE live-store anchorLookup
-// + a host subscribed to the domain, driving a REAL setEnd through the store swap. It can
-// NOT be caught by the AnchorList-only harness (which feeds the series via React state).
+// F1: 本番の `anchorLookup` は同じ参照のまま中身だけが替わる。系列の覚えを記録の差し替えで作り直さないと、
+// ［継続中にする］を保存した後も古い終了年を出し続け、次の保存がその年で閉じ直した。ここは本番と同じく、
+// 参照の変わらない `anchorLookup` と、記録を購読する親を組んで、本物の `setEnd` を通す。
 describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH — production wiring)', () => {
   const fF = asFeatureId('F');
   const vF = asVertexId('F-v1');
@@ -1169,8 +1284,10 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
     );
     const anchorIntervalDispatch = useMemo<AnchorIntervalEditDispatch>(
       () => ({
-        dispatchAnchorInterval: (intent) => {
-          if (intent.op !== ANCHOR_INTERVAL_OP.SetEnd) return;
+        dispatchAnchorInterval: () => {},
+        dispatchPropertySave: (steps, onCommitted) => {
+          const intent = steps[0];
+          if (intent === undefined || !('op' in intent) || intent.op !== ANCHOR_INTERVAL_OP.SetEnd) return;
           const root = store.getState().domain;
           const history = root.histories.find((h) => h.featureId === intent.featureId);
           if (history === undefined) return;
@@ -1186,6 +1303,7 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
             },
             createCommandResult({ survived: [intent.featureId] }),
           );
+          onCommitted();
         },
       }),
       [store],
@@ -1204,51 +1322,35 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
     );
   }
 
-  it('継続中にしたあと、錨の行と「続く」行の両方が作り直される（古い終了年で凍らない）', () => {
+  it('継続中にして保存したあと、錨の行・「続く」の行・欄が作り直される（古い終了年で凍らない）', () => {
     const store = makeLiveStore();
     render(<LiveHost store={store} />);
-
-    // The a1 row initially shows its bounded end (…2000年).
-    const rowBefore = screen.getByTestId('anchor-row-a1');
-    expect(rowBefore).toHaveTextContent('2000');
-    // 本物の存続期間の行（増分 2 で初期表示へ出したもの。裁定 §N-5）も終わりを言っている。
+    expect(screen.getByTestId('anchor-row-a1')).toHaveTextContent('2000');
     expect(screen.getByTestId('existence-value')).toHaveTextContent('2000');
 
-    // 継続中にする through the wired dispatch → the domain now stores end=null.
-    act(() => {
-      fireEvent.click(screen.getByTestId('anchor-interval-end-a1-clear'));
-    });
+    fireEvent.click(screen.getByTestId('anchor-interval-end-a1-clear'));
+    // 保存するまでは、一覧も「続く」の行も保存済みの姿のまま。
+    expect(screen.getByTestId('anchor-row-a1')).toHaveTextContent('2000');
+    expect(screen.getByTestId('existence-value')).toHaveTextContent('2000');
+    pressSave();
 
-    // The store IS updated…
     expect(store.getState().domain.histories[0]!.series.entries[0]!.end).toBeNull();
-    // …and the panel's series memo RE-DERIVED. 錨の行は終了年を言わなくなり、
-    // 「続く」行が継続中になる。**同じ系列から導く 2 つの表示が食い違わない**ことを見る。
+    // **同じ系列から導く 2 つの表示が食い違わない**ことを見る。
     expect(screen.getByTestId('anchor-row-a1')).not.toHaveTextContent('2000');
-    expect(screen.getByTestId('existence-value')).toHaveTextContent(
-      PROPERTY_STRINGS.existenceOpenEnd,
-    );
+    expect(screen.getByTestId('existence-value')).toHaveTextContent(PROPERTY_STRINGS.existenceOpenEnd);
+    expect(screen.getByTestId('anchor-interval-end-a1-open')).toBeInTheDocument();
+    // もう変わったところは無い（もう一度［保存］しても、終わりを付け直さない。F1+F2）。
+    expect(screen.queryByTestId('save-effect-interval')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
   });
 
-  it('re-「反映」on the end after 継続中にする does NOT re-close the interval (round-trip safe, F1+F2)', () => {
+  it('終わりの年を直して保存すると、欄は直した後の値を映す', () => {
     const store = makeLiveStore();
     render(<LiveHost store={store} />);
-
-    // Make the anchor 継続中.
-    act(() => {
-      fireEvent.click(screen.getByTestId('anchor-interval-end-a1-clear'));
-    });
-    expect(store.getState().domain.histories[0]!.series.entries[0]!.end).toBeNull();
-
-    // The re-seeded end editor now models 継続中 directly (F2): 反映 is disabled, and
-    // clicking it dispatches NO concrete setEnd — the open interval stays open. Before the
-    // fixes the panel showed the frozen bounded end (F1), so 反映 re-dispatched setEnd and
-    // silently re-closed the interval (存続期間データ破損).
-    const confirm = screen.getByTestId('anchor-interval-end-a1-confirm');
-    expect(confirm).toBeDisabled();
-    act(() => {
-      fireEvent.click(confirm);
-    });
-    expect(store.getState().domain.histories[0]!.series.entries[0]!.end).toBeNull();
+    typeInto('anchor-interval-end-a1-year', '01700');
+    pressSave();
+    expect((screen.getByTestId('anchor-interval-end-a1-year') as HTMLInputElement).value).toBe('1700');
+    expect(screen.getByTestId('anchor-row-a1')).toHaveTextContent('1700');
   });
 });
 
@@ -1766,7 +1868,7 @@ describe('下位領域の右の欄は、下位領域の歴史の錨を出す（�
         anchorLookup={anchorLookup}
         editDispatch={{ dispatchEdit: () => {} }}
         {...(options.withIntervalEditor === true
-          ? { anchorIntervalDispatch: { dispatchAnchorInterval: () => {} } }
+          ? { anchorIntervalDispatch: intervalSpy().dispatch }
           : {})}
         calendar={cal}
         ownerLookup={ownerLookupFromMap(new Map([[vChild, fChild]]))}
@@ -1944,7 +2046,7 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
         featureLookup={featureLookup}
         anchorLookup={anchorLookup}
         editDispatch={{ dispatchEdit: () => {} }}
-        anchorIntervalDispatch={{ dispatchAnchorInterval: () => {} }}
+        anchorIntervalDispatch={intervalSpy().dispatch}
         calendar={cal}
         ownerLookup={ownerLookup}
         onDeleteFeature={() => {}}

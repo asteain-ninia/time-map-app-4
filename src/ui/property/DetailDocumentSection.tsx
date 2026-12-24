@@ -64,7 +64,7 @@ export function DetailDocumentSection(props: DetailDocumentSectionProps): JSX.El
             onChange={(e) => onDraftChange(e.target.value)}
           />
           <p className="detail-document__hint" data-testid="detail-doc-save-hint">
-            {PROPERTY_STRINGS.detailDocSaveHint}
+            {PROPERTY_STRINGS.savedTogetherHint}
           </p>
         </>
       ) : baseline.length > 0 ? (

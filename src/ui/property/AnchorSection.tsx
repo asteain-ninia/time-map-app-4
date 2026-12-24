@@ -20,7 +20,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import type { AnchorRow } from './anchor-diff';
-import { AnchorList } from './AnchorList';
+import { AnchorList, type IntervalEditing } from './AnchorList';
 import type { AnchorDeleteDescription, AnchorIntervalEditIntent } from './contracts';
 import { PROPERTY_STRINGS } from './messages';
 
@@ -37,14 +37,8 @@ export interface AnchorSectionProps {
   readonly calendar: Calendar;
   readonly selectedAnchorId: AnchorId | null;
   readonly onSelectAnchor: (entry: AnchorEntry) => void;
-  /**
-   * HB3-12: the target feature id (routing for存続期間 intents). Present only when the
-   * host wired the存続期間 dispatch AND the form is editable; its presence (with
-   * {@link onEditInterval}) switches the LIST view from read-only to editable.
-   */
-  readonly featureId?: FeatureId;
-  /** HB3-12: dispatch a存続期間 edit; returns an error message to show, or null. */
-  readonly onEditInterval?: (intent: AnchorIntervalEditIntent) => string | null;
+  /** 選んでいる歴史の錨の存続期間を直す口。直せるとき（鍵が開いていて、口が繋がっている）だけ渡す。 */
+  readonly intervalEditing?: IntervalEditing;
   /** 錨を消す前の板の中身を尋ねる口（一緒に終わる集約地物 B78、消した後のこの地物 1-3）。 */
   readonly describeAnchorDelete?: (
     intent: AnchorIntervalEditIntent,
@@ -75,8 +69,6 @@ export function AnchorSection(props: AnchorSectionProps): JSX.Element {
     calendar,
     selectedAnchorId,
     onSelectAnchor,
-    featureId,
-    onEditInterval,
   } = props;
 
   // 合図が来たら節を開く（初期は畳んである）。
@@ -102,9 +94,7 @@ export function AnchorSection(props: AnchorSectionProps): JSX.Element {
         calendar={calendar}
         selectedAnchorId={selectedAnchorId}
         onSelectAnchor={onSelectAnchor}
-        {...(featureId !== undefined && onEditInterval !== undefined
-          ? { featureId, onEditInterval }
-          : {})}
+        {...(props.intervalEditing ? { intervalEditing: props.intervalEditing } : {})}
         {...(props.describeAnchorDelete
           ? { describeAnchorDelete: props.describeAnchorDelete }
           : {})}

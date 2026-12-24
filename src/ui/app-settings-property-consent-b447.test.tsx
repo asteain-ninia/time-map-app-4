@@ -435,7 +435,7 @@ describe('［元の場所へ戻る］を選ぶと、入力した項目が残る'
     expect(nameInput()).toHaveValue(TYPED);
   });
 
-  it('戻った後の「元に戻す」は、今までどおり聞かずに確定済みの姿へ合わせる', async () => {
+  it('戻った後の「元に戻す」は、聞かずに、入力した名前を残して、触っていない色だけを確定済みの色へ合わせる', async () => {
     const app = await mount(timePointYear(1000));
     const old = colorOf(app, 1000);
     await typeName(app);
@@ -444,7 +444,8 @@ describe('［元の場所へ戻る］を選ぶと、入力した項目が残る'
     await runCommand(app, 'edit', COMMAND_ID.EditUndo);
     expect(colorOf(app, 1000)).toBe(old);
     expect(app.has('draft-discard-confirm')).toBe(false);
-    expect(nameInput()).toHaveValue('エー');
+    expect(nameInput()).toHaveValue(TYPED);
+    expect(screen.getByLabelText(STYLE_STRINGS.fillColorLabel)).toHaveValue(old);
   });
 });
 

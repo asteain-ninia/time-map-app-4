@@ -118,7 +118,9 @@ export const EDITS: readonly {
       await openPropertySection(page, 'anchor-section');
       const clear = page.getByTestId('anchor-interval-end-anchor-a-0-clear');
       if (!(await clear.isVisible())) await page.getByTestId('sidebar-panel-properties').locator('details.anchor-interval > summary').first().click();
-      await clear.click();
+      // 取りやめた後は「継続中」の入力が残っているので、もう一度［保存］を押すだけでよい（B29）。
+      if (await clear.isEnabled()) await clear.click();
+      await page.getByTestId('save-button').click();
     },
   },
 ];
