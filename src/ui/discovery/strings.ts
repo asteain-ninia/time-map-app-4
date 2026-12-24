@@ -238,7 +238,8 @@ export const LEDGER_STRINGS = {
    *
    * 行には印だけを出し、**何を編集したかは説明に書く**（設計書 §H.1。増分 4 の手直し F3）。
    */
-  doneMark: '編集済み',
+  // 行の幅が狭く、4 文字にすると地物の名前が 1 文字しか見えない。何を編集したかは説明に出る。
+  doneMark: '済',
   doneTitleName: '名前を編集しました（作成時の名前と異なります）。',
   doneTitleKindLabel: '種別を編集しました（作成時の種別と異なります）。',
   doneTitleBoth: '名前と種別を編集しました（作成時と異なります）。',
@@ -346,11 +347,12 @@ export const BUNDLE_STRINGS = {
   selectAria: '作業リストを選択',
   expressionAria: '作業リストの絞り込み式',
   expressionPlaceholder: '絞り込み式（例: 付近の領域[0-9]+$）',
-  makeLabel: 'この結果を作業リストにする',
+  makeLabel: '作業リストにする',
   /** 束を作れたときの知らせ（2026-09-06。古い断りを上書きする）。 */
   made: (n: number): string => `${String(n)} 件の作業リストを作成しました。`,
   makeTitle: '現在の絞り込み結果を、並び順と当時の名前を含めて固定します。',
-  clearLabel: '作業リストを終了',
+  clearLabel: '終了',
+  clearTitle: '作業リストを終了します（編集した内容は残ります）。',
   prevLabel: '◀ 前へ',
   nextLabel: '次へ ▶',
   /** 「3 / 220」。 */
