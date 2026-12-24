@@ -383,7 +383,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
           <p role="alert" data-testid="settings-property-consent-notice">{propertyConsentNotice}</p>
         )}
         {drawingConsent && (
-          <div role="group" aria-label={DRAFT_DISCARD_STRINGS.title} data-testid="settings-drawing-consent">
+          <div role="group" aria-label={DRAFT_DISCARD_STRINGS.title} data-testid="settings-drawing-consent" data-press-screen>
             <p role="alert">{SETTINGS_STRINGS.drawingConsentBody}</p>
             <button type="button" ref={keepDrawingRef} data-testid="settings-drawing-keep"
               onClick={keepEditingSettings}>
@@ -396,7 +396,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
           </div>
         )}
         {propertyConsent !== null && (
-          <div role="group" aria-label={PROPERTY_STRINGS.draftDiscardTitle} data-testid="settings-property-consent">
+          <div role="group" aria-label={PROPERTY_STRINGS.draftDiscardTitle} data-testid="settings-property-consent" data-press-screen>
             <p role="alert">{SETTINGS_STRINGS.propertyConsentBody}</p>
             <button type="button" ref={keepSettingsRef} data-testid="settings-property-keep"
               onClick={keepEditingSettings}>
@@ -963,7 +963,7 @@ function BackupTab(props: {
         </p>
       )}
       {backup.pendingShrink !== null && (
-        <div className="settings-backup__confirm" role="alert" data-testid="settings-backup-shrink-confirm">
+        <div className="settings-backup__confirm" role="alert" data-testid="settings-backup-shrink-confirm" data-press-screen>
           <p>
             {backup.pendingShrink.known === null
               ? BACKUP_SETTINGS_STRINGS.shrinkConfirmGeneric(backup.pendingShrink.keep)
