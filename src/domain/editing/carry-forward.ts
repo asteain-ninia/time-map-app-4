@@ -49,7 +49,7 @@ import {
 } from '../feature';
 import type { FeatureId } from '../ids';
 import type { Calendar } from '../time/calendar';
-import { compare } from '../time/normalized';
+import { compare, compareNormalized, normalize, type Normalized } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 /**
@@ -194,6 +194,109 @@ export function carryForwardTargets(
   return out;
 }
 
+// B59: 右の欄が入力の無い姿を予告するたび、同じ不変の系列を最後まで読んでいた。
+// 全属性（保存の対象）のどれかが変わる境目だけを覚える。空の錨も一つの姿とする。
+// 長い系列だけを対象にし、記録の全件が安全な整数の時刻で厳密に昇順であることを
+// 実際に確認する。並びを保証できない読み込み直後などの記録には従来の歩き方を使う。
+// 錨・写し・地物は不変の値。系列の編集や Undo/Redo は新しい配列（または元の配列）を
+// 渡す。resolveAt と同様、配列を凍結して書き換えによる古い答えを防ぐ。
+const DIVERGENCE_INDEX_MIN_ENTRIES = 128;
+interface DivergenceIndex {
+  readonly boundaries: readonly number[];
+}
+const divergenceIndexes = new WeakMap<
+  readonly AnchorEntry[],
+  WeakMap<Calendar, Map<FeatureId, DivergenceIndex | null>>
+>();
+
+function buildDivergenceIndex(
+  entries: readonly AnchorEntry[],
+  featureId: FeatureId,
+  calendar: Calendar,
+): DivergenceIndex | null {
+  const boundaries: number[] = [];
+  let previousStart: Normalized | undefined;
+  let previous: CarriedAttributes | null = null;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    let start: Normalized;
+    try {
+      start = normalize(entry.start, calendar);
+    } catch {
+      // 従来は途中で答えが出れば、その後ろの壊れた時刻を読まなかった。
+      return null;
+    }
+    if (!Number.isSafeInteger(start) ||
+      (previousStart !== undefined && compareNormalized(previousStart, start) >= 0)) return null;
+    previousStart = start;
+    const feature = featureIn(entry.anchor.snapshot, featureId);
+    const current = feature === null ? null : carriedAttributesOf(feature);
+    if (i > 0 && (current === null || previous === null
+      ? current !== previous
+      : ALL_KEYS.some((key) => differs(key, current, previous!)))) {
+      boundaries.push(i);
+    }
+    previous = current;
+  }
+  return { boundaries };
+}
+
+/** undefined は索引を使えないという印。null は「後ろに異なる錨が無い」という答え。 */
+function indexedDivergingEntry(
+  entries: readonly AnchorEntry[],
+  baseTime: TimePoint,
+  featureId: FeatureId,
+  after: CarriedAttributes,
+  calendar: Calendar,
+): AnchorEntry | null | undefined {
+  if (entries.length < DIVERGENCE_INDEX_MIN_ENTRIES) return undefined;
+  const time = normalize(baseTime, calendar);
+  if (!Number.isSafeInteger(time)) return undefined;
+  let perCalendar = divergenceIndexes.get(entries);
+  if (perCalendar === undefined) {
+    perCalendar = new WeakMap();
+    divergenceIndexes.set(entries, perCalendar);
+  }
+  let perFeature = perCalendar.get(calendar);
+  if (perFeature === undefined) {
+    perFeature = new Map();
+    perCalendar.set(calendar, perFeature);
+  }
+  let index = perFeature.get(featureId);
+  if (index === undefined) {
+    if (!Object.isFrozen(entries)) Object.freeze(entries);
+    index = buildDivergenceIndex(entries, featureId, calendar);
+    perFeature.set(featureId, index);
+  }
+  if (index === null) return undefined;
+
+  // T ちょうどは保存そのものの対象。まず T より後ろの最初の錨を見つける。
+  // 予告の基準値がその錨の姿と異なる（または地物が居ない）なら、その錨が答え。
+  let low = 0;
+  let high = entries.length;
+  while (low < high) {
+    const mid = low + Math.floor((high - low) / 2);
+    if (compareNormalized(normalize(entries[mid]!.start, calendar), time) <= 0) low = mid + 1;
+    else high = mid;
+  }
+  const first = entries[low];
+  if (first === undefined) return null;
+  const feature = featureIn(first.anchor.snapshot, featureId);
+  if (feature === null || changedCarriedAttributes(carriedAttributesOf(feature), after).length > 0) return first;
+
+  // 最初の錨と基準値は同じなので、最初の錨より後ろの最初の境目が旧走査の答え。
+  const firstIndex = low;
+  low = 0;
+  high = index.boundaries.length;
+  while (low < high) {
+    const mid = low + Math.floor((high - low) / 2);
+    if (index.boundaries[mid]! <= firstIndex) low = mid + 1;
+    else high = mid;
+  }
+  const boundary = index.boundaries[low];
+  return boundary === undefined ? null : entries[boundary]!;
+}
+
 /**
  * その保存の後、**この姿が続かなくなる最初の錨**（＝引き継ぎが止まった先で、実際に
  * 何かが変わる錨）。無ければ null（＝この先ずっと同じ姿）。画面の「この姿は 1500 年まで」
@@ -206,10 +309,16 @@ export function nextDivergingEntry(
   before: CarriedAttributes,
   after: CarriedAttributes,
   calendar: Calendar,
+  allowUnchangedIndex = false,
 ): AnchorEntry | null {
   // **引き継ぎが済んだあとの姿**で見る。引き継ぎで新値になる錨は「姿が変わる」に
   // 数えない（数えると、保存の直後に「この姿は 2000 年まで」と嘘をつく）。
   const carrying = new Set<CarriedAttributeKey>(changedCarriedAttributes(before, after));
+  // 呼び手が下書き無しと確認した場合でも、実際に属性が同じことをここで確認する。
+  if (allowUnchangedIndex && carrying.size === 0) {
+    const indexed = indexedDivergingEntry(entries, baseTime, featureId, after, calendar);
+    if (indexed !== undefined) return indexed;
+  }
   for (const entry of entries) {
     if (compare(entry.start, baseTime, calendar) <= 0) continue;
     const feature = featureIn(entry.anchor.snapshot, featureId);

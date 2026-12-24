@@ -850,9 +850,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         before,
         draft.values,
         calendar,
+        !dirty,
       ),
     };
-  }, [feature, governing, editPlan.editTime, draft.values, calendar]);
+  }, [feature, governing, editPlan.editTime, draft.values, calendar, dirty]);
 
   const saveEffect = useMemo(
     () =>
