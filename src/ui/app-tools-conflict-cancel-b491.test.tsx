@@ -984,6 +984,20 @@ describe('B490: 面の移動・頂点の移動・頂点の削除の、重なり�
     expect(app.has('conflict-dialog')).toBe(true);
   });
 
+  it.each(FIRST)('%s: 計算中にファイルを落として破棄を選ぶと、計算を捨ててそのファイルが開く', async (_n, c) => {
+    const { app } = await calculating(c);
+    const { projectLoadNonce } = app.store.getState();
+    await app.drop(c.world());
+    await app.click('unsaved-discard');
+    expect(app.store.getState().projectLoadNonce).toBe(projectLoadNonce + 1);
+    expect(app.has('edit-process')).toBe(false);
+    expect(app.text('statusbar-result')).toContain(PROCESS_PROGRESS_STRINGS.staleEdit);
+    const loaded = app.store.getState().domain;
+    await drain(app);
+    expect(app.has('conflict-dialog')).toBe(false);
+    expect(app.store.getState().domain).toBe(loaded);
+  });
+
   it.each(FIRST)('%s: Esc で取りやめると操作の前へ戻り、残りの計算が回っても何も出ない。やり直すと 1 手で記録される', async (_n, c) => {
     const { app, before } = await calculating(c);
     await app.key('Escape');

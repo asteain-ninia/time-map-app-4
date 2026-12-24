@@ -348,7 +348,11 @@ async function authorizeReplacement(
       current?.drawing === before?.drawing &&
       current?.drawingFields === before?.drawingFields &&
       current?.pausedChange === before?.pausedChange &&
-      current?.calculatingEdit === before?.calculatingEdit &&
+      // 計算は、読み込みが始まると取りやめになる（EditProcessHost）。確認で捨てると答えた
+      // 計算が消えただけなら「変わった」と数えない。記録まで済んだ・重なりで止まった場合は、
+      // 書類の中身と pausedChange の照合が中止する。
+      (current?.calculatingEdit === before?.calculatingEdit ||
+        (before?.calculatingEdit != null && current?.calculatingEdit === null)) &&
       current?.propertyDraft === before?.propertyDraft &&
       // 一覧の打ちかけは、OS の窓で焦点を失うと消える（FeatureLedger の
       // onBlurAwayEdit）。確認で答えた打ちかけが消えただけなら「変わった」と

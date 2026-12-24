@@ -413,21 +413,26 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
     );
   });
 
-  it('確認に答えている間に計算中の変更が別の物に替わったら、答えを使わず中止して言う', async () => {
-    let calculatingEdit: object | null = {};
+  it.each([
+    ['消えただけなら、答えどおり進む', { calculatingEdit: null }, true],
+    ['別の計算に替わったら、答えを使わず中止して言う', { calculatingEdit: {} }, false],
+    ['重なりで止まったら、答えを使わず中止して言う', { calculatingEdit: null, pausedChange: {} }, false],
+  ] as const)('確認に答えている間に計算中の変更が%s', async (_name, after, expected) => {
+    let drafts: Parameters<typeof snapshotWith>[0] = { calculatingEdit: {} };
     const notify = vi.fn();
     const ok = await quitGuard(makePorts({
       guard: {
         isDirty: () => false,
-        promptUnsaved: () => { calculatingEdit = null; return Promise.resolve(UNSAVED_CHOICE.Discard); },
+        promptUnsaved: () => { drafts = after; return Promise.resolve(UNSAVED_CHOICE.Discard); },
         save: () => Promise.resolve(true),
         settleSaves: () => Promise.resolve(),
       },
-      readReplacement: () => snapshotWith({ calculatingEdit })(),
+      readReplacement: () => snapshotWith(drafts)(),
       notify,
     }));
-    expect(ok).toBe(false);
-    expect(notify).toHaveBeenCalledWith(UNSAVED_STRINGS.staleQuit);
+    expect(ok).toBe(expected);
+    if (expected) expect(notify).not.toHaveBeenCalled();
+    else expect(notify).toHaveBeenCalledWith(UNSAVED_STRINGS.staleQuit);
   });
 
   it('quit guard: 未保存あり＋右の欄あり → 確認に両方入り、保存成功で閉じる', async () => {
