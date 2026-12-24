@@ -196,8 +196,13 @@ export function useConflictResolution<S>(
   );
 
   const cancel = useCallback(() => {
-    // 計算が進んでいる間も取りやめられる（B490）。照合の印を外すと、計算は次の区切りで止まり、
-    // 結果は受け取られない（`apply` の `current` と `finish`）ので、途中の結果は記録に残らない。
+    // 確定した後はやめる道は無い（宿主が閉じる）。確定と取消しが両方届くと、
+    // 確定した編集を宿主が捨てる形になりうる。
+    if (phaseRef.current === MODAL_PHASE.Committed) return;
+    // 適用が進んでいる間もやめられる（B490）。進行中の印を外すと、計算の側の
+    // `isCurrent()` が偽になり次の区切りで止まり、遅れて届いた結果は
+    // `finish` の印の照合で捨てられる。確定は結果を受け取る側でしか起きないので、
+    // ここでやめても記録は変わらない。
     tokenRef.current = null;
     setBusy(false);
     setProgress(null);
@@ -206,6 +211,7 @@ export function useConflictResolution<S>(
     setRetrySuggestion(null);
     retryHistory.current = null;
     setRejectionMessage(null);
+    phaseRef.current = MODAL_PHASE.Resolving;
     setPhase(MODAL_PHASE.Resolving);
     onCancel?.();
   }, [onCancel]);

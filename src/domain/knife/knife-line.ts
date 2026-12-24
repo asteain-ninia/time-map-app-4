@@ -13,6 +13,7 @@
 // value and the closed-via-fixed-circle decision (FR-92) as pure helpers.
 
 import type { WorldCoordinate } from '../coordinate';
+import { placedShortWay } from '../geo/long-edge';
 
 export const KNIFE_LINE_KIND = {
   /** An open polyline (must cross the target boundary to split it). */
@@ -77,7 +78,7 @@ export function withoutLastPoint(line: KnifeLine): KnifeLine {
   return { kind: line.kind, points: line.points.slice(0, -1) };
 }
 
-/** Append a placed point (クリックで頂点を順に置く; FR-90). */
+/** Append a placed point (クリックで頂点を順に置く; FR-90). 直前の点から短いほうでつながる周へ置く。 */
 export function withAppendedPoint(line: KnifeLine, point: WorldCoordinate): KnifeLine {
-  return { kind: line.kind, points: [...line.points, point] };
+  return { kind: line.kind, points: [...line.points, placedShortWay(line.points.at(-1), point)] };
 }

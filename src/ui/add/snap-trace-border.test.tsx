@@ -92,10 +92,10 @@ const SEAM: readonly (readonly [string, number, number])[] = [
   ['s-5', 179.321987, 11.246802],
 ];
 
-function leaf(name: string, corners: readonly (readonly [string, number, number])[]) {
+function leaf(name: string, corners: readonly (readonly [string, number, number])[], displayName: string = name) {
   const feature = createLeafFeature(
     asFeatureId(name),
-    createBasicAttributes(name, 1900, 9999),
+    createBasicAttributes(displayName, 1900, 9999),
     COLOR,
     createShape([createTerritoryRing(asRingId(`r-${name}`), corners.map(([id]) => asVertexId(id)))]),
   );
@@ -289,10 +289,10 @@ describe('隣の境を頂点から頂点へなぞって面を描く', () => {
   });
 
   it('境をなぞらずにチェコの内側を押すと、今までどおり断る', () => {
-    const { hook } = drawingHook(project(leaf('czech', CZECH)));
+    const { hook } = drawingHook(project(leaf('czech', CZECH, 'チェコ')));
     act(() => hook.result.current.placeAt({ lon: 14.95, lat: 48.5 }));
     act(() => hook.result.current.placeAt({ lon: 15.5, lat: 49.5 }));
-    expect(hook.result.current.message).toBe(ADD_STRINGS.insideTerminalRefused(ADD_TEXT.quotedName('czech')));
+    expect(hook.result.current.message).toBe(ADD_STRINGS.insideTerminalRefused(ADD_TEXT.quotedName('チェコ')));
     expect(hook.result.current.session!.vertices).toHaveLength(1);
   });
 });

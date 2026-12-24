@@ -9,10 +9,10 @@
 // simply is not in the input list.
 //
 // Single source of truth (教訓5.30): "positive-area overlap vs boundary contact"
-// is decided by U06's boolean `intersection` (the same defense-pipeline kernel
-// that every other unit shares), NOT by a second predicate implemented here. An
-// intersection that is a non-empty multi-polygon = overlap; an empty result
-// (disjoint, or edge/vertex touch which has zero area) = no overlap.
+// is decided by U06's boolean `settledIntersection` (the same defense-pipeline kernel
+// that every other unit shares, re-settled when grid rounding breaks the result),
+// NOT by a second predicate implemented here. An intersection that is a non-empty
+// multi-polygon = overlap; an empty result (disjoint, or edge/vertex touch which has zero area) = no overlap.
 //
 // World seam (技術方針 R3 / spec §世界端ラップ対応): longitude is a continuous
 // scalar. Two terminals stored near the +180 / −180 ends can be neighbours on
@@ -29,8 +29,8 @@
 import type { WorldCoordinate } from '../coordinate';
 import type { FeatureId } from '../ids';
 import { idToString } from '../ids';
-import { alignMultiPolygon, worldWrapReplicas, type WrapReplica } from '../geo/seam';
-import { intersection, isOk } from '../geometry/boolean-ops';
+import { alignMultiPolygon, LONGITUDE_PERIOD, worldWrapReplicas, type WrapReplica } from '../geo/seam';
+import { isOk, settledIntersection } from '../geometry/boolean-ops';
 import { pointInPolygon, POINT_LOCATION } from '../geometry/index';
 import {
   EMPTY_MULTI_POLYGON,
@@ -83,11 +83,50 @@ export interface DetectOptions {
    * 変わらないので調べなくてよい（実データの全組は 1 回 1 秒かかる）。空の集合なら何も調べない。
    */
   readonly onlyInvolving?: ReadonlySet<FeatureId>;
-  /**
-   * 交わりの計算が断られて、重なるかどうかを決められなかった組ごとに呼ぶ。結果には「重なり無し」と同じく載らない
-   * ので、「重なっていない」と言い切る必要のある呼び手（B481 の削りの省略）は、これで見分ける。
-   */
-  readonly onUndecided?: () => void;
+  /** 前に調べた組の積の覚え（{@link createOverlapRecall}）。同じ座標の組は集合演算を呼び直さない。 */
+  readonly recall?: OverlapRecall;
+}
+
+/**
+ * 組ごとの、最後に計算した積の覚え。年の切れ目を続けて調べる 1 回の検出のあいだだけ持つ（同じ面の名前だけが違う記録や、
+ * 確定済みと結果の同じ形は、別のオブジェクトでも座標が同じ）。積は 2 つの形の座標だけで決まるので、輪の並びと座標が
+ * 全部同じなら前の積がそのまま答えになる。
+ */
+export interface OverlapRecall {
+  readonly last: Map<string, RecalledOverlap>;
+}
+
+interface RecalledOverlap {
+  readonly a: GeoMultiPolygon;
+  readonly b: GeoMultiPolygon;
+  readonly piece: GeoMultiPolygon | undefined;
+}
+
+export function createOverlapRecall(): OverlapRecall {
+  return { last: new Map() };
+}
+
+function sameGeometry(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
+  if (a === b) return true;
+  return (
+    a.length === b.length &&
+    a.every((poly, i) => {
+      const otherPoly = b[i]!;
+      return (
+        poly.length === otherPoly.length &&
+        poly.every((ring, j) => {
+          const otherRing = otherPoly[j]!;
+          return (
+            ring.length === otherRing.length &&
+            ring.every((c, k) => {
+              const d = otherRing[k]!;
+              return c === d || (Object.is(c.lon, d.lon) && Object.is(c.lat, d.lat));
+            })
+          );
+        })
+      );
+    })
+  );
 }
 
 const DEFAULT_SEAM_TURNS: readonly number[] = [-1, 0, 1];
@@ -109,10 +148,27 @@ const DEFAULT_SEAM_TURNS: readonly number[] = [-1, 0, 1];
  * true ~2°-wide continuous self and a hole on the opposite seam side does not land
  * a world-turn away. For an already-continuous single-branch shape this is the
  * identity. Pure; the input is never mutated.
+ *
+ * 形のオブジェクトごとに 1 回だけ作って覚える。形は書き換えない値で、末端の形の覚え（`TerminalShapeCache`）が
+ * 触っていない面へ同じオブジェクトを返すので、後の年の切れ目を続けて調べるときに、動いていない面をそろえ直さない。
+ * 鍵は弱い参照なので、形を引くものが無くなれば覚えも回収される。返す値は読むだけ。
  */
-function seamContinuousShape(shape: GeoMultiPolygon): GeoMultiPolygon {
-  return alignMultiPolygon(shape) as GeoMultiPolygon;
+export function seamContinuousShape(shape: GeoMultiPolygon): SeamContinuousShape {
+  const known = continuousShapes.get(shape);
+  if (known !== undefined) return known;
+  const aligned = alignMultiPolygon(shape) as GeoMultiPolygon;
+  const made: SeamContinuousShape = { shape: aligned, bbox: multiPolygonBBox(aligned) };
+  continuousShapes.set(shape, made);
+  return made;
 }
+
+/** 連続の経度に開いた形と、それを囲む矩形（頂点が 1 つも無い形なら undefined）。 */
+export interface SeamContinuousShape {
+  readonly shape: GeoMultiPolygon;
+  readonly bbox: BBox | undefined;
+}
+
+const continuousShapes = new WeakMap<GeoMultiPolygon, SeamContinuousShape>();
 
 /** Shift every ring of a multi-polygon by `turns` world turns (via U05 per ring). */
 function replicateShape(shape: GeoMultiPolygon, turns: number): GeoMultiPolygon {
@@ -131,8 +187,26 @@ function replicateShape(shape: GeoMultiPolygon, turns: number): GeoMultiPolygon 
 interface Placement {
   readonly id: FeatureId;
   readonly turns: number;
-  readonly shape: GeoMultiPolygon;
+  /** The unshifted seam-continuous shape. */
+  readonly base: GeoMultiPolygon;
   readonly bbox: BBox;
+  /** `base` moved by `turns`, built by {@link placedShape} when a candidate first needs it. */
+  shape: GeoMultiPolygon | undefined;
+}
+
+function placedShape(p: Placement): GeoMultiPolygon {
+  p.shape ??= replicateShape(p.base, p.turns);
+  return p.shape;
+}
+
+/**
+ * The bbox of {@link replicateShape}`(shape, turns)` without building the replica. Bit-identical to
+ * folding the replica's coordinates: adding one constant and rounding never reverses an order, so the
+ * smallest / largest longitude stays the smallest / largest after the shift.
+ */
+function shiftedBBox(box: BBox, turns: number): BBox {
+  const delta = turns * LONGITUDE_PERIOD;
+  return { minX: box.minX + delta, minY: box.minY, maxX: box.maxX + delta, maxY: box.maxY };
 }
 
 // --- candidate early-reject: does a placement REACH the shared overlap box? ----
@@ -238,16 +312,12 @@ export function detectTerminalOverlaps(
   for (const t of terminals) {
     // Seam-continuous the raw representative shape FIRST (M6): the bbox and every
     // ±360° replica are then derived from a ring that never folds backwards.
-    const shape = seamContinuousShape(t.shape);
-    const baseBox = multiPolygonBBox(shape);
-    if (baseBox === undefined) continue; // empty shape: cannot overlap anything.
-    placements.push({ id: t.id, turns: 0, shape, bbox: baseBox });
+    const { shape, bbox } = seamContinuousShape(t.shape);
+    if (bbox === undefined) continue; // empty shape: cannot overlap anything.
+    placements.push({ id: t.id, turns: 0, base: shape, bbox, shape });
     for (const turns of seamTurns) {
       if (turns === 0) continue;
-      const shifted = replicateShape(shape, turns);
-      const box = multiPolygonBBox(shifted);
-      if (box === undefined) continue;
-      placements.push({ id: t.id, turns, shape: shifted, bbox: box });
+      placements.push({ id: t.id, turns, base: shape, bbox: shiftedBBox(bbox, turns), shape: undefined });
     }
   }
 
@@ -314,12 +384,21 @@ export function detectTerminalOverlaps(
       // provably empty (see shapeReachesRect). Skipping such a pair cannot change the
       // detector's output — only avoid an empty-result kernel call (完全不変).
       const overlapBox = bboxOverlapRect(a.bbox, b.bbox);
-      if (!shapeReachesRect(a.shape, overlapBox) || !shapeReachesRect(b.shape, overlapBox)) {
+      const aShape = placedShape(a);
+      const bShape = placedShape(b);
+      if (!shapeReachesRect(aShape, overlapBox) || !shapeReachesRect(bShape, overlapBox)) {
         continue;
       }
 
-      if (counter !== undefined) counter.count += 1;
-      const piece = overlapArea(a.shape, b.shape, options.onUndecided);
+      const recalled = options.recall?.last.get(placementKey(a, b));
+      let piece: GeoMultiPolygon | undefined;
+      if (recalled !== undefined && sameGeometry(recalled.a, aShape) && sameGeometry(recalled.b, bShape)) {
+        piece = recalled.piece;
+      } else {
+        if (counter !== undefined) counter.count += 1;
+        piece = overlapArea(aShape, bShape);
+        options.recall?.last.set(placementKey(a, b), { a: aShape, b: bShape, piece });
+      }
       if (piece === undefined) continue; // boundary contact / disjoint: not overlap.
 
       // Accumulate this placement's piece into the pair's running overlap. Each
@@ -340,23 +419,15 @@ export function detectTerminalOverlaps(
 
 /**
  * The positive-area intersection of two shapes, or undefined when they do not
- * overlap (disjoint, or only touch at edges/vertices → zero area). Delegates to
- * U06's `intersection` so the overlap/contact distinction is the SINGLE shared
- * one (教訓5.30). A rejected boolean op (degenerate input) is treated as "no
- * decidable overlap" → undefined, matching U06's no-silent-empty contract: the
- * caller asked only "do they overlap?", and a defense-layer rejection is not a
- * positive overlap.
+ * overlap (disjoint, or only touch at edges/vertices → zero area).
+ *
+ * `intersection` でなく `settledIntersection` を呼ぶ（B457）。`intersection` は、交点を目盛りへ丸めた形が検査に
+ * 落ちると断る。断りを「重ならない」と読むと、100 平方度を超える重なりでも、横に目盛り以下の細片が出るだけで
+ * 見逃す。`settledIntersection` も断りうるのは、数でない座標と、組み直しの上限まで収まらない形（乱数では 0 件）。
  */
-function overlapArea(
-  a: GeoMultiPolygon,
-  b: GeoMultiPolygon,
-  onUndecided?: () => void,
-): GeoMultiPolygon | undefined {
-  const res = intersection(a, b);
-  if (!isOk(res)) {
-    onUndecided?.();
-    return undefined;
-  }
+function overlapArea(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | undefined {
+  const res = settledIntersection(a, b);
+  if (!isOk(res)) return undefined;
   if (isMultiPolygonEmpty(res.result)) return undefined;
   return res.result;
 }
@@ -374,6 +445,11 @@ function pairKey(x: FeatureId, y: FeatureId): string {
   const sy = idToString(y);
   const [lo, hi] = sx <= sy ? [sx, sy] : [sy, sx];
   return `${String(lo.length)}:${lo}\u0000${hi}`;
+}
+
+/** 組と、相手をずらした周の数（写しごとに積が違う）。 */
+function placementKey(a: Placement, b: Placement): string {
+  return `${String(b.turns)}:${pairKey(a.id, b.id)}`;
 }
 
 /** Build a pair in normalised (min id, max id) order. */
@@ -404,13 +480,13 @@ export function detectTerminalOverlapsNaive(
     if (a === undefined) continue;
     // Same seam-continuity normalization as the indexed detector (M6) so the two
     // detectors test identical geometry (narrowing-correctness invariant).
-    const aShape = seamContinuousShape(a.shape);
-    if (multiPolygonBBox(aShape) === undefined) continue;
+    const { shape: aShape, bbox: aBox } = seamContinuousShape(a.shape);
+    if (aBox === undefined) continue;
     for (let j = i + 1; j < terminals.length; j += 1) {
       const b = terminals[j];
       if (b === undefined) continue;
-      const bShape = seamContinuousShape(b.shape);
-      if (multiPolygonBBox(bShape) === undefined) continue;
+      const { shape: bShape, bbox: bBox } = seamContinuousShape(b.shape);
+      if (bBox === undefined) continue;
       if (a.id === b.id) continue;
 
       // Test the identity A against every ±360° replica of B (and identity).

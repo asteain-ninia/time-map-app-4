@@ -62,17 +62,18 @@ import { useLiveRevision } from '../shell/useLiveRevision';
 import { TOOL_ID } from '../shell/tools';
 import { useToolKeydown } from '../shell/useToolKeydown';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
-import { formatTimePoint } from '../timeline/time-display';
 
 import { REPARENT_CHOICE, ReparentOptionsDialog, type ReparentChoice } from './ReparentOptionsDialog';
 
 import { REPARENT_STRINGS } from './strings';
+import type { RecordPreviewPresentation, ReparentCommitOptions } from './preview-decision';
 import {
   REPARENT_FLOW,
   REPARENT_TARGET_SOURCE,
   useReparentTool,
   type ResolveReservedIds,
   type ReparentTargetSource,
+  type ReparentPreviewTrial,
   type StartAffiliationProcess,
 } from './useReparentTool';
 
@@ -206,7 +207,7 @@ export interface ReparentToolControllerProps<S> {
    * 確定と同じなので、ホストが根から作って渡す（板は根を持たない）。
    */
   readonly parentAbsenceNotice?:
-    | ((parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null)
+    | ((parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => string | null)
     | undefined;
   /**
    * 移す地物の後の記録への引き継ぎの予告の文（B160）。年の計算は確定と同じなので、ホストが根から
@@ -220,6 +221,8 @@ export interface ReparentToolControllerProps<S> {
         carryAcrossAbsence?: CarryAcrossAbsence,
       ) => readonly string[])
     | undefined;
+  /** B466: 確定の試しを通った前後の根の記録を比較する口。 */
+  readonly recordPreview?: ((before: S, trial: ReparentPreviewTrial<S>) => RecordPreviewPresentation | null) | undefined;
   /** 形だけ無い期間を越える所の知らせ（B389。ホストが根から作って渡す）。 */
   readonly absenceCrossingNotice?:
     | ((
@@ -243,6 +246,7 @@ export interface ReparentToolControllerProps<S> {
   readonly reusedDirectDomainName?:
     | ((ownerId: FeatureId, targetIds: readonly FeatureId[]) => string | undefined)
     | undefined;
+  readonly reusedDirectDomainNames?: ((ownerId: FeatureId, targetIds: readonly FeatureId[]) => ReadonlySet<string>) | undefined;
   /** その年の候補に居ない地物の名前を記録から引く（B432。ホストが根から作って渡す）。 */
   readonly recordedNameOf?: ((featureId: FeatureId) => string | undefined) | undefined;
 }
@@ -281,6 +285,8 @@ export function ReparentToolController<S>(
   const activeTool = useStore(store, (s) => s.activeTool);
   // 掴んだ対象・行き先の名前・地図の強調・洗い直しを、年と記録が動くたびに取り直す。
   const liveRevision = useLiveRevision(store);
+  const documentLoadActive = useStore(store,s=>s.documentLoadActive);
+  const previewRevision=useMemo(()=>({liveRevision,documentLoadActive}),[liveRevision,documentLoadActive]);
 
   // W3-AB — CANCEL = leave the tool (Escape / キャンセル). Reparent was one of the two tools
   // W3-B's「cancel → 同一ボタン再アーム」対称化 never reached: its cancel only reset the
@@ -304,8 +310,10 @@ export function ReparentToolController<S>(
     store.getState().setActiveTool(null);
   }, [store]);
 
+  const readPreviewRoot = useCallback(() => store.getState().domain,[store]);
   const reparent = useReparentTool<S>({
     refuseCommit: () => store.getState().refuseEditDuringLoad(),
+    ...(props.recordPreview ? {readPreviewRoot} : {}),
     resolveFeatures,
     resolveRecordedFeatures,
     resolveReservedIds,
@@ -476,8 +484,32 @@ export function ReparentToolController<S>(
     [optionsForest, candidateForest, reparent.plan],
   );
 
+  const discardPreview = reparent.discardPreview;
+  useEffect(() => {
+    if (optionsChoice === null || documentLoadActive) discardPreview();
+  }, [optionsChoice, documentLoadActive, discardPreview]);
+  const recordPreview = props.recordPreview;
+  const trialForPreview = reparent.previewTrialWith;
+  const previewRecordChanges = useCallback((
+    decision: ParentDecision,
+    options: ReparentCommitOptions,
+  ): RecordPreviewPresentation | null => {
+    if (recordPreview === undefined || store.getState().documentLoadActive) {
+      discardPreview();
+      return null;
+    }
+    const before=store.getState().domain;
+    const trial=trialForPreview(decision,options);
+    try {
+      return trial===null ? null : recordPreview(before,trial);
+    } catch {
+      discardPreview();
+      return null;
+    }
+  }, [recordPreview, store, trialForPreview, discardPreview]);
+
   const confirmFromDialog = useCallback(
-    (decision: ParentDecision, options: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence }): void => {
+    (decision: ParentDecision, options: ReparentCommitOptions): void => {
       deferred.run(() => {
         // **断られたら板を閉じない**（反証 2-12）。閉じると、入力した名前も選んだ
         // 行き先も一緒に消えて、理由を読んだあと最初からやり直しになる。
@@ -814,9 +846,11 @@ export function ReparentToolController<S>(
           {...(onModalChange ? { onModalChange } : {})}
           {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}
           {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
+          {...(recordPreview ? { recordPreview: previewRecordChanges, recordPreviewRevision: previewRevision } : {})}
           {...(props.absenceCrossingNotice ? { absenceCrossingNotice: props.absenceCrossingNotice } : {})}
           {...(props.cycleNotice ? { cycleNotice: props.cycleNotice } : {})}
           {...(props.reusedDirectDomainName ? { reusedDirectDomainName: props.reusedDirectDomainName } : {})}
+          {...(props.reusedDirectDomainNames ? { reusedDirectDomainNames: props.reusedDirectDomainNames } : {})}
           {...(props.recordedNameOf ? { recordedNameOf: props.recordedNameOf } : {})}
           features={resolveFeatures()}
           recordedFeatures={resolveRecordedFeatures?.()}
@@ -825,7 +859,6 @@ export function ReparentToolController<S>(
           initialParentId={reparent.newParentId}
           carried={reparent.carriedChoice}
           eligibility={eligibility}
-          yearLabel={formatTimePoint(anchorTime())}
           message={reparent.message}
           committing={deferred.busy}
           onConfirm={confirmFromDialog}

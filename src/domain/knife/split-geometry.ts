@@ -27,9 +27,11 @@ import {
   alignMultiPolygon,
   anchorLonToRef,
   referenceLonForMultiPolygon,
+  ringLonExtentCenter,
   unwrapRing,
+  wholeTurnsOver,
 } from '../geo/index';
-import { countLongEdgesInMultiPolygon, restoreDroppedPointsAcross } from '../geo/long-edge';
+import { countLongEdgesInMultiPolygon, hasLongEdge, restoreDroppedPointsAcross } from '../geo/long-edge';
 import {
   checkMultiPolygonInvariants,
   cutWithBoundary,
@@ -49,6 +51,7 @@ import {
   segmentsIntersect,
   SEGMENT_RELATION,
   type GeoMultiPolygon,
+  type GeoPolygon,
   type GeoRing,
 } from '../geometry/index';
 import { multiPolygonAreaKm2 } from '../geo/geodesy';
@@ -114,6 +117,11 @@ export const SPLIT_REJECT = {
    * (増分 3 の手直し A5 / 教訓 5.29 単一真実源)。
    */
   LongEdge: 'long-edge',
+  /**
+   * 引いた分断線に、保存できない長さの辺がある。点は打つたびに短いほうへ置かれる (`placedShortWay`) ので、
+   * 当たるのはちょうど 180 度の辺と、世界を一周する閉じた線の閉じる辺である。
+   */
+  DrawnLongEdge: 'drawn-long-edge',
 } as const;
 
 export type SplitRejectKind = (typeof SPLIT_REJECT)[keyof typeof SPLIT_REJECT];
@@ -131,10 +139,8 @@ export const SPLIT_REJECT_MESSAGE: Readonly<Record<SplitRejectKind, string>> = {
     SPLIT_REJECT_TEXT.chordOutsidePieces,
   [SPLIT_REJECT.ChordEmptiesSide]:
     SPLIT_REJECT_TEXT.chordEmptiesSide,
-  // 利用者はナイフでは頂点を打たないので「途中に点を打つ」とは言えない。この道具で実際に
-  // 取れる次の手は「別の場所で切る」なので、そう書く (追加の道具の文言と同じ趣旨)。
-  [SPLIT_REJECT.LongEdge]:
-    SPLIT_REJECT_TEXT.longEdge,
+  [SPLIT_REJECT.LongEdge]: SPLIT_REJECT_TEXT.longEdge,
+  [SPLIT_REJECT.DrawnLongEdge]: SPLIT_REJECT_TEXT.drawnLongEdge,
 };
 
 /** The minimum vertex count for a valid terminal polygon outer ring (FR-44). */
@@ -385,6 +391,55 @@ function segmentMeetsFace(a: WorldCoordinate, b: WorldCoordinate, mp: GeoMultiPo
     }
   }
   return false;
+}
+
+/** 辺が縁に触れるか、1 本も触れずに丸ごと面の中にあるか。 */
+function edgeMeetsFace(from: WorldCoordinate, to: WorldCoordinate, mp: GeoMultiPolygon): boolean {
+  return segmentMeetsFace(from, to, mp) || locatePointInMultiPolygon(from, mp) === POINT_LOCATION.Inside;
+}
+
+/** 閉じた線の中に、片の外周の頂点が入るか。 */
+function loopHoldsPieceVertex(loop: readonly WorldCoordinate[], mp: GeoMultiPolygon): boolean {
+  return mp.some(([outer]) => outer?.some((p) => locatePointInMultiPolygon(p, [[[...loop]]]) === POINT_LOCATION.Inside));
+}
+
+/**
+ * 面を、描いた線や範囲と同じ周へ揃える (B551)。`drawn` は描いた列を面の基準の経度（先頭の片の中央）の周へ置いた
+ * 連続の列、`usual` は `mp` を同じ基準へ揃えた面。
+ *
+ * ふだんは `usual` を使う。離れた片を持つ面では、基準から 180 度前後離れた片が、`drawn` と 1 周ずれた所に置かれる
+ * ことがある。`drawn` の経度の範囲の中央へ揃え直すと、`drawn` に触れる片が増え、いま触れている片を 1 つも失わない
+ * ときだけ、そちらを使う。触れない片の置き場は、開いた線の延長のどちら側に入るかを決めるので、理由なく動かさない。
+ */
+export function alignFaceToDrawing(
+  mp: GeoMultiPolygon,
+  usual: GeoMultiPolygon,
+  drawn: readonly WorldCoordinate[],
+  closed: boolean,
+): GeoMultiPolygon {
+  if (mp.length < 2) return usual;
+  const near = alignMultiPolygon(mp, ringLonExtentCenter(drawn));
+  const meets = (piece: GeoPolygon): boolean => drawingMeetsPiece(drawn, closed, piece);
+  let gains = false;
+  for (const [i, piece] of usual.entries()) {
+    const other = near[i]!;
+    const from = piece[0]?.[0], to = other[0]?.[0];
+    // 壊れた記録の、外周に頂点の無い片は、どちらの周でも触れない。
+    if (from === undefined || to === undefined) continue;
+    if (Math.abs(from.lon - to.lon) < 180 || meets(piece) === meets(other)) continue;
+    if (meets(piece)) return usual;
+    gains = true;
+  }
+  return gains ? near : usual;
+}
+
+/** 線や範囲が片に触れるか: 辺が縁に触れる・片の中にある・（閉じた形なら）片を囲む。 */
+function drawingMeetsPiece(drawn: readonly WorldCoordinate[], closed: boolean, piece: GeoPolygon): boolean {
+  const lons = drawn.map((p) => p.lon);
+  const box = multiPolygonBBox([piece]);
+  if (box === undefined || Math.max(...lons) < box.minX || Math.min(...lons) > box.maxX) return false;
+  const ends = closed ? [...drawn.slice(1), drawn[0]!] : drawn.slice(1);
+  return ends.some((to, i) => edgeMeetsFace(drawn[i]!, to, [piece])) || (closed && loopHoldsPieceVertex(drawn, [piece]));
 }
 
 /** A non-zero direction for the polyline as a whole (chord, else bbox diagonal). */
@@ -1019,7 +1074,7 @@ export function checkSplittable(
   // be ~360° apart and the boolean ops would see no overlap. Anchoring removes that
   // mismatch; for single-branch (non-seam) inputs it is the identity.
   const refLon = referenceLonForMultiPolygon(resolvedMp);
-  const targetMp = alignMultiPolygon(resolvedMp, refLon);
+  const usualMp = alignMultiPolygon(resolvedMp, refLon);
 
   // Seam-unwrap the cut line into a single continuous run before geometry (R3),
   // then SNAP every cut vertex onto the same integer grid U06 quantizes to
@@ -1048,6 +1103,16 @@ export function checkSplittable(
   if (linePts.length < minPoints) {
     return rejection(SPLIT_REJECT.DegenerateLine);
   }
+  if (hasLongEdge(linePts, line.kind === KNIFE_LINE_KIND.Closed)) {
+    return rejection(SPLIT_REJECT.DrawnLongEdge);
+  }
+
+  const targetMp = alignFaceToDrawing(
+    resolvedMp,
+    usualMp,
+    linePts,
+    line.kind === KNIFE_LINE_KIND.Closed,
+  );
 
   // HB3-5/19 n-way split scope: the chord path is taken for an OPEN cut on a face of ONE
   // polygon whose outer ring is simple (holes allowed — see below); a cut crossing the
@@ -1362,8 +1427,10 @@ function pieceBoundaryVertexKeys(pieces: readonly GeoMultiPolygon[]): Set<string
  * Every candidate is assigned to its NEAREST original edge only (a point near a corner is
  * not inserted into both edges). Coordinates are in the seam-anchored system the pieces
  * use (R3): each original vertex is anchored to `refLon`, the edge end to its start, then
- * both are quantized onto the U06 grid. For each recorded cut we store the ring id, the
- * edge's start index, the two edge vertex ids and the piece vertex's coordinate. Pure.
+ * both are quantized onto the U06 grid. A piece far from `refLon` may sit a whole turn away from
+ * its edges, so a vertex that meets nothing on its own turn is tried on the others (B551).
+ * For each recorded cut we store the ring id, the edge's start index, the two edge vertex ids
+ * and the piece vertex's coordinate. Pure.
  *
  * 穴あけも同じ 1 本を使う（`drill/drill-geometry.ts`。片は、穴のあいた元の地物と、新しくできる地物の 2 枚）。穴の
  * 縁の辺は 2 枚が引くので候補にならず、範囲が元の外周に内側から接する点だけが切り口になる。
@@ -1407,32 +1474,56 @@ export function computeEdgeCuts(
   const seen = new Set<string>();
   const onBoundary = pieceBoundaryVertexKeys(pieces);
   const tol2 = RING_SPOT_TOLERANCE * RING_SPOT_TOLERANCE;
+  /** `p`（元の頂点と違う点）が途中に乗る、いちばん近い元の辺。 */
+  const nearestEdge = (p: WorldCoordinate): Edge | undefined => {
+    let best: Edge | undefined;
+    let bestD2 = Number.POSITIVE_INFINITY;
+    for (const e of edges) {
+      if (
+        p.lon < Math.min(e.start.lon, e.end.lon) - RING_SPOT_TOLERANCE ||
+        p.lon > Math.max(e.start.lon, e.end.lon) + RING_SPOT_TOLERANCE ||
+        p.lat < Math.min(e.start.lat, e.end.lat) - RING_SPOT_TOLERANCE ||
+        p.lat > Math.max(e.start.lat, e.end.lat) + RING_SPOT_TOLERANCE
+      ) {
+        continue;
+      }
+      const { d2, t } = pointSegmentDistance2(p, e.start, e.end);
+      if (t <= 0 || t >= 1) continue; // at or beyond an end → not mid-edge
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = e;
+      }
+    }
+    return bestD2 <= tol2 ? best : undefined;
+  };
+  let west = Number.POSITIVE_INFINITY;
+  let east = Number.NEGATIVE_INFINITY;
+  for (const { start, end } of edges) {
+    west = Math.min(west, start.lon, end.lon);
+    east = Math.max(east, start.lon, end.lon);
+  }
+  /** 切り口の点が切った元の辺。元の頂点そのもの・どの辺にも乗らない点は undefined。 */
+  const cutEdge = (p: WorldCoordinate): Edge | undefined => {
+    const turns = wholeTurnsOver(p.lon, p.lon, west - RING_SPOT_TOLERANCE, east + RING_SPOT_TOLERANCE).map((dx) =>
+      dx === 0 ? p : quantizeCoordinate(createCoordinate(p.lon + dx, p.lat)),
+    );
+    // 元の頂点かは全部の周で先に見る。片どうしが接する所では、別の周にある元の頂点が、自分の周の辺にも乗る。
+    if (turns.some((q) => original.has(continuousCoordKey(q)))) return undefined;
+    for (const q of turns) {
+      const edge = nearestEdge(q);
+      if (edge !== undefined) return edge;
+    }
+    return undefined;
+  };
   for (const piece of pieces) {
     for (const poly of piece) {
       for (const ring of poly) {
         for (const raw of ring) {
           const p = quantizeCoordinate(raw);
           const key = continuousCoordKey(p);
-          if (original.has(key) || seen.has(key) || !onBoundary.has(key)) continue;
-          let best: Edge | undefined;
-          let bestD2 = Number.POSITIVE_INFINITY;
-          for (const e of edges) {
-            if (
-              p.lon < Math.min(e.start.lon, e.end.lon) - RING_SPOT_TOLERANCE ||
-              p.lon > Math.max(e.start.lon, e.end.lon) + RING_SPOT_TOLERANCE ||
-              p.lat < Math.min(e.start.lat, e.end.lat) - RING_SPOT_TOLERANCE ||
-              p.lat > Math.max(e.start.lat, e.end.lat) + RING_SPOT_TOLERANCE
-            ) {
-              continue;
-            }
-            const { d2, t } = pointSegmentDistance2(p, e.start, e.end);
-            if (t <= 0 || t >= 1) continue; // at or beyond an end → not mid-edge
-            if (d2 < bestD2) {
-              bestD2 = d2;
-              best = e;
-            }
-          }
-          if (best === undefined || bestD2 > tol2) continue;
+          if (seen.has(key) || !onBoundary.has(key)) continue;
+          const best = cutEdge(p);
+          if (best === undefined) continue;
           seen.add(key);
           cuts.push({
             ringId: best.ringId,

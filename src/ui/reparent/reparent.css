@@ -66,13 +66,8 @@
   color: var(--c-text-muted);
   font-size: 12px;
 }
-/* fieldset は既定で `min-inline-size: min-content` を持ち、中のいちばん長い名前の幅まで広がって板の外へ
-   出る（B474）。0 にすると板の幅に収まり、上位領域の候補の名前は行の中で省略される。 */
-.reparent-options-dialog__section,
-.reparent-options-dialog__terminal {
-  min-inline-size: 0;
-}
 .reparent-options-dialog__section {
+  min-inline-size: 0;
   margin: 0 0 12px;
   padding: 8px 10px;
   border: 1px solid var(--c-border);
@@ -97,6 +92,7 @@
   margin: 4px 0 8px var(--choice-indent);
 }
 .reparent-options-dialog__terminal {
+  min-inline-size: 0;
   margin: 0;
   padding: 6px 8px;
   border: 1px solid var(--c-border);
@@ -202,6 +198,7 @@
   flex: 0 0 auto;
 }
 .parent-tree__name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -212,4 +209,14 @@
   flex: 0 0 auto;
   color: var(--c-text-muted);
   font-size: var(--font-size-small);
+}
+
+/* 同名の見分けの親名や、利用者が付けた種別も長くなりうる。同じ行の中で縮め、全文は札で読める。 */
+.parent-tree__qualifier,
+.parent-tree__kind {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
