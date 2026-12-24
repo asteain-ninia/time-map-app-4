@@ -17,6 +17,11 @@ import type { VertexRemap } from '../shared-vertex';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
 
+import { memoizeRecordUnion } from './record-union-memo';
+
+// 予告の仮番号や後ろの錨の扱いは確定と違いうる。座標だけから決まる和以外は毎回作る。
+const recordUnion = memoizeRecordUnion((areas, keepPoints) => periodicUnion(areas, keepPoints, 'record'));
+
 /** {@link uniteLeafShapes} の結果。作れなければ、止まった段。 */
 export type LeafUnion =
   | {
@@ -77,7 +82,7 @@ function unionAreas(
     if (area === undefined) return { kind: 'rejected' };
     areas.push(area);
   }
-  return periodicUnion(areas, keepPoints, 'record');
+  return recordUnion(areas, keepPoints);
 }
 
 /**

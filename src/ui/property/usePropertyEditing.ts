@@ -4,6 +4,7 @@
 import { aggregatesGoneBetween, visibleRestoredChildren } from '../../domain/affiliation/interval-edit';
 import {
   type AnchorIntervalEditDispatch,
+  type IntervalCommitHandlers,
   type ImmediateIntervalIntent,
   type IntervalBoundaryIntent,
   type PropertySaveStep,
@@ -42,7 +43,7 @@ import { createLiveEditBinding } from '../consistency-binding';
 import { type TimePoint, toYearPoint } from '../../domain/time/time-point';
 import { absentSelectionAt, type SharedIdMint } from '../tool-bootstraps';
 import type { FeatureSnapshot } from '../../domain/editing/index';
-import { createEditProposal, PROCESS_STATUS } from '../../domain/consistency/index';
+import { createEditProposal, PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { formatTimePoint, formatYear } from '../timeline/time-display';
 import { type CommandRefusal, COMMAND_REFUSAL, COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { canEdit } from '../shell/permissions';
@@ -72,6 +73,7 @@ import type { StatusMessageStore } from '../shell/status-message';
 import type { PropertyDraftStatusStore } from './draft-status';
 import { captureCurrentFor, type ConflictPending } from '../useConflictHandlers';
 import type { RecordCommand, RecordCommit } from '../commit-ports';
+import type { StartEditProcess } from '../EditProcessHost';
 
 /**
  * 存続期間の編集で一緒に終わる、編集した地物 `featureId` 以外の集約地物。どの年にも存在しなくなるものは、操作の列と
@@ -93,14 +95,21 @@ function cascadedOthers(
   ];
 }
 
+/** {@link IntervalCommitHandlers} に、重なりの解決を通らずに記録したときの受け口を足したもの。 */
+export interface HostIntervalCommitHandlers extends IntervalCommitHandlers {
+  /**
+   * 重なりの解決で止まらずに記録した。`onCommitted` の後に呼ぶ。重なりの解決で確定したときの文はその画面の側が
+   * 出すので、「この年で終了する」は自分の成功の文をここでだけ出す。
+   */
+  readonly onRecorded?: () => void;
+}
+
 /**
- * 合成ルートが持つ存続期間の編集の口（B131）。断ったら理由の文で投げ、確定したら真、後の年の重なりや
- * 終わりを延ばす前の確認で板を出して止まったら偽を返す。板の確定は板の側が文を出すので、
- * 「この年で終了する」は偽なら成功の文を出さない。素性欄へは戻り値を見ない
- * {@link AnchorIntervalEditDispatch} として渡す。
+ * 合成ルートが持つ存続期間の編集の口（B131）。戻り値は、呼んだ実行の中で記録まで済んだか。断り・計算の途中・
+ * 重なりの解決や確認で止まったときは偽で、結果は受け口へ届く。
  */
 export interface HostAnchorIntervalDispatch extends AnchorIntervalEditDispatch {
-  dispatchAnchorInterval(intent: ImmediateIntervalIntent): boolean;
+  dispatchAnchorInterval(intent: ImmediateIntervalIntent, handlers: HostIntervalCommitHandlers): boolean;
   readonly intervalConfirmation?: Omit<ImpactConfirmDialogProps, 'onModalChange'> | null;
 }
 
@@ -438,6 +447,8 @@ export interface AnchorIntervalDispatchDeps {
   readonly propertyDraftStatus: PropertyDraftStatusStore;
   readonly setConflictState: Dispatch<SetStateAction<ConflictPending | null>>;
   readonly recordCommand: RecordCommand;
+  /** 確定の計算を始める口。長い計算は区切って進み、結果はあとから届く（B490）。 */
+  readonly startEditProcess: StartEditProcess;
   readonly anchorIntervalDispatchRef: MutableRefObject<HostAnchorIntervalDispatch | null>;
 }
 
@@ -545,16 +556,23 @@ function unendQuestion(
   };
 }
 
-/** `steps[k]` を当てる直前の根。手前の操作が断られるなら、その理由の文を投げる。 */
+/** `steps[k]` を当てる直前の根。手前の操作が断られるなら、その理由。 */
 function rootBeforeStep(
   root: DomainRoot,
   steps: Parameters<typeof editRecordSteps>[1],
   k: number,
-): DomainRoot {
-  if (k === 0) return root;
-  const prior = rootAfterSteps(root, steps.slice(0, k));
-  if (!prior.ok) throw new Error(intervalRejectionMessage(prior.reason));
-  return prior.root;
+): ReturnType<typeof rootAfterSteps> {
+  return k === 0 ? { ok: true, root } : rootAfterSteps(root, steps.slice(0, k));
+}
+
+/** `run` を走らせる。想定外の例外は、断りと同じ受け口へ理由を渡し、`undefined` を返す。 */
+function refusingOnThrow<T>(onRefused: IntervalCommitHandlers['onRefused'], run: () => T): T | undefined {
+  try {
+    return run();
+  } catch (err) {
+    onRefused(err instanceof Error ? err.message : String(err));
+    return undefined;
+  }
 }
 
 /** 歴史の錨を消すと、入力している地物 `owner` が、見ている年 `at` に存在しなくなるか（戻る先が無くなる）。 */
@@ -572,6 +590,7 @@ export function useAnchorIntervalDispatch({
   propertyDraftStatus,
   setConflictState,
   recordCommand,
+  startEditProcess,
   anchorIntervalDispatchRef,
 }: AnchorIntervalDispatchDeps): HostAnchorIntervalDispatch {
   const [intervalConfirmation, setIntervalConfirmation] = useState<Exclude<HostAnchorIntervalDispatch['intervalConfirmation'], undefined>>(null);
@@ -603,18 +622,36 @@ export function useAnchorIntervalDispatch({
     [store, sharedMint],
   );
   /**
-   * 操作を順に当てて、1 つの取り消し単位として確定する。断ったら理由の文で投げ、確定したら真、重なりの解決で
-   * 止まったら偽（その画面の確定が文を出し、`onCommitted` を呼ぶ）。
+   * 操作を順に当てて、1 つの取り消し単位として確定する。長い計算は区切って進み、結果はあとから受け口へ届く。
+   * 呼んだ実行の中で記録まで済めば真を返す。重なりの解決で止まったら、その画面の確定が文を出し、`onCommitted` を呼ぶ。
+   * `edited` は、いまの根に同じ操作を当てた結果が手元にあるときに渡す。
    */
   const commitSteps = useCallback(
-    (steps: readonly (ImmediateIntervalIntent | PropertySaveStep)[], onCommitted?: () => void): boolean => {
+    (
+      steps: readonly (ImmediateIntervalIntent | PropertySaveStep)[],
+      handlers: HostIntervalCommitHandlers,
+      edited?: ReturnType<typeof editRecordSteps>,
+    ): boolean => refusingOnThrow(handlers.onRefused, () => {
+      const { onCommitted, onRecorded, onRefused } = handlers;
       const root = store.getState().domain;
       const [{ featureId }] = steps as [(typeof steps)[number]];
-      const begun = intervalBinding.start(...steps);
-      if (!begun.ok) {
-        throw new Error(intervalRejectionMessage(begun.reason));
+      // 手続きの断り: 読み込みの間（B120）と、共有頂点の座標の食い違い（B131）。状態行でも言う。
+      const refuse = (message: string): void => {
+        statusMessageStore.failure(message);
+        onRefused(message);
+      };
+      const prepared = intervalBinding.prepare(steps, edited);
+      if (!prepared.ok) {
+        const { reason, alone } = prepared;
+        if (alone === undefined) onRefused(intervalRejectionMessage(reason));
+        else startEditProcess(intervalBinding, alone, (result) => {
+          if (result === undefined) return;
+          if (result.status === PROCESS_STATUS.Rejected) refuse(result.message);
+          else onRefused(intervalRejectionMessage(reason));
+        });
+        return false;
       }
-      const { result, proposal, cascaded, restored, leafPeriods, recolored, recolorAt, undoLabelAt } = begun;
+      const { proposal, cascaded, restored, leafPeriods, recolored, recolorAt, undoLabelAt } = prepared;
       // **黙らない**（手直し 3 回目 / 締め D）: 存続期間の欄の編集で、下位領域を全て失った
       // 集約地物が一緒に終わったら、名前と年を状態行に出す。「この年で終了する」は
       // 呼び手（`commitEndHere`）が同じことを自分の文に含めるので、ここでは言わない。
@@ -675,59 +712,68 @@ export function useAnchorIntervalDispatch({
       // 名前などを一緒に保存したときの、保存の文（その年に錨ができたか。B172）の材料。
       const savedAt = steps.findIndex((s) => !('op' in s));
       const saved = steps[savedAt];
-      const savedInput = (live: DomainRoot) =>
-        saved !== undefined && 'editTime' in saved
-          ? { before: rootBeforeStep(root, steps, savedAt), after: live, featureId, at: saved.editTime, calendar }
-          : null;
-      if (result.status === PROCESS_STATUS.Rejected) {
-        // 読み込みの間の断り（B120）と、共有頂点の座標の食い違い（B131）。理由を状態行で言い、投げて
-        // 欄に入力を残す（呼び手は成功の文を出さない）。
-        statusMessageStore.failure(result.message);
-        throw new Error(result.message);
-      }
-      if (result.status === PROCESS_STATUS.ConflictsPending) {
-        // 後の年で重なる（B131）。ほかの編集と同じ板で止める。確定の文は板の確定が出す。
-        setConflictState({
-          pending: result,
-          applyResolutions: intervalBinding.applyResolutionsFor(proposal),
-          applyResolutionsWithProgress: intervalBinding.applyResolutionsWithProgressFor(proposal),
-          captureCurrent: captureCurrentFor(store),
-          pausedTool: false,
-          drawnShape: false,
-          anchorTime: recolorAt,
-          preference: { featureId },
-          recolored,
-          resolvedNote: (after) => {
-            const input = savedInput(after);
-            const created = input === null ? null : anchorCreatedText(input);
-            return `${created === null ? '' : `${created}${SENTENCE_END}`}${cascadeStatus(after, true) ?? ''}`;
-          },
-          ...(onCommitted === undefined ? {} : { onCommitted }),
-        });
-        return false;
-      }
-      const recorded = recordCommand(
-        result.command, { featureId }, recolorAt, undoLabelAt, recolored ? result.command : undefined,
-      );
-      // 断られた（読み込みの間）。投げれば、欄は理由を出して入力を残し、呼び手は成功の文を出さない。
-      if (!recorded) throw new Error(APP_STRINGS.editRefusedDuringLoad);
-      const live = store.getState().domain;
-      // 名前などを一緒に保存したら、保存の文に、存続期間の側の文を続ける。
-      const input = savedInput(live);
-      const status = [
-        input === null ? null : propertySaveResultText({ ...input, label: result.command.label }),
-        cascadeStatus(live),
-      ].filter((text) => text !== null).join(SENTENCE_END);
-      if (status !== '') statusMessageStore.success(status);
-      onCommitted?.();
-      return true;
-    },
-    [store, recordCommand, statusMessageStore, intervalBinding, calendar, setConflictState],
+      const savedInput = (live: DomainRoot) => {
+        if (saved === undefined || !('editTime' in saved)) return null;
+        const prior = rootBeforeStep(root, steps, savedAt);
+        return prior.ok ? { before: prior.root, after: live, featureId, at: saved.editTime, calendar } : null;
+      };
+      const settle = (result: ProcessResult<DomainRoot>): boolean => {
+        if (result.status === PROCESS_STATUS.Rejected) {
+          refuse(result.message);
+          return false;
+        }
+        if (result.status === PROCESS_STATUS.ConflictsPending) {
+          // 後の年で重なる（B131）。ほかの編集と同じ板で止める。確定の文は板の確定が出す。
+          setConflictState({
+            pending: result,
+            applyResolutions: intervalBinding.applyResolutionsFor(proposal),
+            applyResolutionsWithProgress: intervalBinding.applyResolutionsWithProgressFor(proposal),
+            captureCurrent: captureCurrentFor(store),
+            pausedTool: false,
+            drawnShape: false,
+            anchorTime: recolorAt,
+            preference: { featureId },
+            recolored,
+            resolvedNote: (after) => {
+              const input = savedInput(after);
+              const created = input === null ? null : anchorCreatedText(input);
+              return `${created === null ? '' : `${created}${SENTENCE_END}`}${cascadeStatus(after, true) ?? ''}`;
+            },
+            ...(onCommitted === undefined ? {} : { onCommitted }),
+          });
+          return false;
+        }
+        const recorded = recordCommand(
+          result.command, { featureId }, recolorAt, undoLabelAt, recolored ? result.command : undefined,
+        );
+        if (!recorded) {
+          onRefused(APP_STRINGS.editRefusedDuringLoad);
+          return false;
+        }
+        const live = store.getState().domain;
+        // 名前などを一緒に保存したら、保存の文に、存続期間の側の文を続ける。
+        const input = savedInput(live);
+        const status = [
+          input === null ? null : propertySaveResultText({ ...input, label: result.command.label }),
+          cascadeStatus(live),
+        ].filter((text) => text !== null).join(SENTENCE_END);
+        if (status !== '') statusMessageStore.success(status);
+        onCommitted?.();
+        onRecorded?.();
+        return true;
+      };
+      let recorded = false;
+      startEditProcess(intervalBinding, proposal, (result) => {
+        if (result !== undefined) recorded = refusingOnThrow(onRefused, () => settle(result)) === true;
+      });
+      return recorded;
+    }) === true,
+    [store, recordCommand, statusMessageStore, intervalBinding, calendar, setConflictState, startEditProcess],
   );
   const anchorIntervalDispatch = useMemo<HostAnchorIntervalDispatch>(
     () => ({
       intervalConfirmation,
-      dispatchAnchorInterval: (intent) => {
+      dispatchAnchorInterval: (intent, handlers) => {
         // 消す歴史の錨の存続期間に入力があるか、消すと見ている年に地物が存在しなくなるなら、後では入力の続きが
         // できないので、捨ててよいかを先に聞く。影響の確認が先で、これは承認の後（B385 の順）。それ以外は、確定した
         // 後に編集対象の歴史の錨が替わったときに右サイドバーが聞き、戻れば入力が残る。
@@ -738,14 +784,10 @@ export function useAnchorIntervalDispatch({
               deleteLosesDraft(before.domain, intent, draftOwner, before.currentTime))) {
           const asked = propertyDraftStatus.askBeforeChange(
             draftOwner,
-            (discard) => {
-              try {
-                return commitSteps([intent], discard);
-              } catch (err) {
-                statusMessageStore.failure(err instanceof Error ? err.message : String(err));
-                return false;
-              }
-            },
+            (discard) => commitSteps([intent], {
+              onCommitted: discard,
+              onRefused: (message) => statusMessageStore.failure(message),
+            }),
             {
               keepDraftIfRefused: true,
               validateBeforeDiscard: () =>
@@ -759,17 +801,22 @@ export function useAnchorIntervalDispatch({
           );
           if (asked) return false;
         }
-        return commitSteps([intent]);
+        return commitSteps([intent], handlers);
       },
-      dispatchPropertySave: (steps, onCommitted) => {
+      dispatchPropertySave: (steps, handlers) => refusingOnThrow(handlers.onRefused, () => {
         const before = store.getState();
         // 名前などと一緒には保存できない形は、確認に答えても変わらないので、聞く前に断る。断りの文は確定が選ぶ
         // （存続期間だけでも断られるなら、その理由を言う）。下のループは途中の操作までしか当てないので、選べない。
         const whole = editRecordSteps(before.domain, steps);
         if (!whole.ok && refusesSavingTogether(whole.reason)) {
-          commitSteps(steps);
+          commitSteps(steps, handlers, whole);
           return;
         }
+        // 確認に答えた後の断りは、右サイドバーの欄でなく状態行で言う。
+        const afterAsking: IntervalCommitHandlers = {
+          ...handlers,
+          onRefused: (message) => statusMessageStore.failure(message),
+        };
         /** 確認を 1 枚出し、答えたら（記録も入力も変わっていなければ）`proceed` へ進む。取りやめれば何も確定しない。 */
         const ask = (
           view: Omit<ImpactConfirmDialogProps, 'onModalChange' | 'onConfirm' | 'onCancel'>,
@@ -796,11 +843,7 @@ export function useAnchorIntervalDispatch({
                 onChanged();
                 return;
               }
-              try {
-                proceed(choice);
-              } catch (err) {
-                statusMessageStore.failure(err instanceof Error ? err.message : String(err));
-              }
+              proceed(choice);
             },
           });
         };
@@ -808,7 +851,12 @@ export function useAnchorIntervalDispatch({
         // 最初からやり直すので、途中で取りやめれば何も確定しない。
         for (const [k, original] of steps.entries()) {
           if (!('op' in original)) continue;
-          const root = rootBeforeStep(before.domain, steps, k);
+          const prior = rootBeforeStep(before.domain, steps, k);
+          if (!prior.ok) {
+            handlers.onRefused(intervalRejectionMessage(prior.reason));
+            return;
+          }
+          const { root } = prior;
           const step = stepOnAnchorAt(root, steps, k);
           if (!('op' in step) || step.op !== ANCHOR_INTERVAL_OP.SetEnd) continue;
           const question = unendQuestion(root, step, calendar);
@@ -816,7 +864,7 @@ export function useAnchorIntervalDispatch({
           ask(question.view, (choice) => {
             anchorIntervalDispatchRef.current?.dispatchPropertySave(
               steps.map((s, i) => (i === k ? question.approve(choice) : s)),
-              onCommitted,
+              afterAsking,
             );
           });
           return;
@@ -845,12 +893,12 @@ export function useAnchorIntervalDispatch({
               cancelLabel: PROPERTY_STRINGS.impactCancel,
               note: PROPERTY_STRINGS.impactUndoNote,
             },
-            () => { commitSteps(steps, onCommitted); },
+            () => { commitSteps(steps, afterAsking, whole); },
           );
           return;
         }
-        commitSteps(steps, onCommitted);
-      },
+        commitSteps(steps, handlers, whole);
+      }),
       describeIntervalChange: (intents) => intervalChangeOf(store.getState().domain, intents),
       // 押す前の板のための空打ち（B78・1-3）。確定と同じ組み立てを通して、記録はしない。消した後に
       // 消した錨の年でこの地物がどうなるか（最初の錨なら次の錨まで存在しない）も、同じ空打ちの結果から決める。

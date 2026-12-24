@@ -952,9 +952,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     }
     const then = pendingDiscard?.then;
     setPendingDiscard(null);
-    // 続ける手が重なりの解決で止まったら、確定したときに、保存した直後と同じく黙って作り直す。
+    // 続ける手が長い計算か重なりの解決で止まったら、確定したときに、保存した直後と同じく黙って作り直す。
+    // 見ている年の編集対象が変わらない操作（別の年で終わらせたなど）でも、捨てると答えた入力を残さない。
     const discardLater = (): void => {
       savedRef.current = { seed, draft };
+      setDraft((live) => (live === draft ? seed.baseline : live));
     };
     // B423: 古くなった削除を断ったら、素性の入力もそのままにする。
     if (pendingDiscard?.keepDraftIfRefused === true && then?.(discardLater) !== true) return;
@@ -1109,23 +1111,20 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       forgetTextHistory();
       andThen?.();
     };
-    try {
-      if (intervalReading.intents.length > 0 && anchorIntervalDispatch !== undefined) {
-        setMessage(null);
-        anchorIntervalDispatch.dispatchPropertySave(
-          propertySaveSteps(intervalReading.intents, attributes, editPlan.kind === EDIT_PLAN_KIND.Overwrite),
-          committed,
-        );
-      } else if (attributes !== null) {
-        editDispatch.dispatchEdit(attributes);
-        committed();
-      }
-    } catch (err) {
-      setMessage(
-        intervalReading.changed
-          ? err instanceof Error ? err.message : String(err)
-          : `${PROPERTY_STRINGS.saveFailedPrefix}${String(err)}`,
+    if (intervalReading.intents.length > 0 && anchorIntervalDispatch !== undefined) {
+      setMessage(null);
+      anchorIntervalDispatch.dispatchPropertySave(
+        propertySaveSteps(intervalReading.intents, attributes, editPlan.kind === EDIT_PLAN_KIND.Overwrite),
+        { onCommitted: committed, onRefused: setMessage },
       );
+      return;
+    }
+    if (attributes === null) return;
+    try {
+      editDispatch.dispatchEdit(attributes);
+      committed();
+    } catch (err) {
+      setMessage(`${PROPERTY_STRINGS.saveFailedPrefix}${String(err)}`);
     }
   }, [
     feature, editPlan, draft, seed, valuesChanged, intervalOnly, intervalReading,
@@ -1160,16 +1159,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     (onMoveTime ?? store.getState().setCurrentTime)(rounded, TIME_CHANGE_SOURCE.NumericJump);
   }, [editPlan.roundedTime, store, onMoveTime]);
 
-  /** 影響の確認の後の、歴史の錨の削除。断られたら理由の文を返す。 */
+  /** 影響の確認の後の、歴史の錨の削除。断られたら理由の文を `onRefused` へ渡す。 */
   const handleDeleteAnchor = useCallback(
-    (intent: ImmediateIntervalIntent): string | null => {
-      if (anchorIntervalDispatch === undefined) return null;
-      try {
-        anchorIntervalDispatch.dispatchAnchorInterval(intent);
-        return null;
-      } catch (err) {
-        return err instanceof Error ? err.message : String(err);
-      }
+    (intent: ImmediateIntervalIntent, onRefused: (message: string) => void): void => {
+      anchorIntervalDispatch?.dispatchAnchorInterval(intent, { onRefused });
     },
     [anchorIntervalDispatch],
   );

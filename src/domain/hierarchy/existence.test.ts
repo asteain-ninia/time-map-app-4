@@ -463,6 +463,12 @@ describe('入れ替わった系列だけを見る判定（keepsRecordedPresence�
     ]) expect(keepsRecordedPresence(base, after, calendar)).toBe(false);
   });
 
+  it('元の系列を残したまま、同じ地物の系列を 1 つ足した記録は偽', () => {
+    const again = leaf(entryOf('A', 1600, [moved.feature], moved.vertices));
+    expect(keepsRecordedPresence(base, [...base, again], calendar)).toBe(false);
+    expect(keepsRecordedPresence(base, [again, ...base], calendar)).toBe(false);
+  });
+
   it('存在しなくなる地物の無い確定では、片付けも数え上げも、触っていない系列を 1 つも読まない', () => {
     const untouched: FeatureHistory = {
       featureId: fid('Z'),

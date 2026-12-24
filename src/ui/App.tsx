@@ -1129,7 +1129,7 @@ export function App(): JSX.Element {
   // 板を開く口。束ね（`createLiveShapeEditBinding`）は地図のマウント側が持つので、止まった結果と
   // その提案に結んだ適用の口をここへ渡してもらう。上と同じく ref に置く。
   const openEditConflictRef = useRef<OpenEditConflict | null>(null);
-  // 面と頂点の移動・頂点の削除の、最初の確定の計算を始める口（`EditProcessHost` が入れる）。
+  // 面と頂点の移動・頂点の削除・存続期間の編集の、最初の確定の計算を始める口（`EditProcessHost` が入れる）。
   const startEditProcessRef = useRef<StartEditProcess | null>(null);
   const startEditProcess = useCallback<StartEditProcess>((binding, proposal, onFinished) => {
     if (startEditProcessRef.current === null) onFinished(undefined);
@@ -2819,6 +2819,7 @@ export function App(): JSX.Element {
     propertyDraftStatus,
     setConflictState,
     recordCommand,
+    startEditProcess,
     anchorIntervalDispatchRef,
   });
 

@@ -426,6 +426,39 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
     expect(linesOf(emptied, ['A', 'N']).inheritedLines).toEqual([`300年: ${partOf('N')}`]);
     expect(recordAt(merge(emptied, 100, ['A', 'N']), 'N', 500)?.feature.parentId).toBe(fid('RES1'));
   });
+
+  it('戻る年の下位領域を下までたどると一緒に合体した地物しか無い主体は、再び現れるとは言わない', () => {
+    // A は 600 年に戻るが、下位領域は連合 C だけで、C の下位領域は一緒に合体した B だけ。
+    const root = project([
+      hist('A', [[0, country('A', ['AS']), 400], [600, country('A', ['C'])]]),
+      hist('AS', [[0, as, 400]]),
+      hist('C', [[600, under(country('C', ['B']), 'A')]]),
+      hist('B', [[0, country('B', ['BS'])], [600, under(country('B', ['BS']), 'C')]]),
+      hist('BS', [[0, bs]]),
+    ]);
+    expect(problems(root)).toEqual([]);
+    const next = merge(root, 100, ['A', 'B']);
+    expect([recordAt(next, 'A', 600), recordAt(next, 'C', 600)]).toEqual([undefined, undefined]);
+    expect(linesOf(root).inheritedLines).toEqual([`400年: ${partOf('A')}`]);
+  });
+
+  it('下位領域として続く末端地物が、外で現れた後に結果地物の下へ入ってまた終わっても、最初に外で現れる年を言う', () => {
+    const inA = under(n, 'A');
+    const root = project([
+      hist('A', [[0, country('A', ['AS'])], [900, country('A', ['AS', 'N'])], [1100, country('A', ['AS'])]]),
+      hist('AS', [[0, as]]),
+      hist('N', [[0, n, 300], [500, n, 700], [900, inA, 1100], [1300, n]]),
+    ]);
+    expect(problems(root)).toEqual([]);
+    const next = merge(root, 100, ['A', 'N']);
+    expect(recordAt(next, 'N', 500)?.feature.parentId).toBeUndefined();
+    expect(recordAt(next, 'N', 1000)?.feature.parentId).toBe(fid('RES1'));
+    expect(linesOf(root, ['A', 'N']).inheritedLines).toEqual([
+      `300年: ${partOf('N')}`,
+      `1100年: ${partOf('N')}`,
+      back('N', '500年'),
+    ]);
+  });
 });
 
 describe('主体が後の年に 1 枚の面へ戻る（B358）', () => {

@@ -1,4 +1,4 @@
-// B490: 面の移動・頂点の移動・頂点の削除の最初の計算は区切って進み、その間も画面が応える。
+// B490: 面の移動・頂点の移動・頂点の削除・存続期間の編集の最初の計算は区切って進み、その間も画面が応える。
 // 計算が長いときだけ進みの表示が出て、Esc で動かす前へ戻る。すぐ終わる計算では何も出ない。
 // 計算が終わった直後の入力は、前の画面のまま受けない。
 
@@ -10,8 +10,6 @@ import { PROCESS_PROGRESS_STRINGS } from '../src/ui/shell/strings';
 import { jumpToYear, launchApp, loadProject, worldToClient } from './helpers';
 import { EDITS, drag, selectA, writeProject } from './many-anchors';
 import { FRESH_LAUNCH } from './shared-launch';
-
-const DIRECT_EDITS = EDITS.filter((edit) => edit.name !== '存続期間の編集');
 
 /** 計算の間に Ctrl+Z と Esc の両方を届ける長さになる、歴史の錨の数。 */
 const LONG = 8000;
@@ -27,7 +25,7 @@ async function watchProcess(page: Page): Promise<() => Promise<boolean>> {
   return async () => (await page.locator('body').getAttribute('data-process-seen')) === 'true';
 }
 
-for (const edit of DIRECT_EDITS) {
+for (const edit of EDITS) {
   test(`B490: ${edit.name}の計算中は、ほかの操作を受けずに断り、Esc で取りやめると記録されない`, async () => {
     const path = writeProject(edit.other(), LONG);
     const { app, page } = await launchApp();
@@ -149,7 +147,7 @@ async function holdPaintAfterFinish(page: Page): Promise<{
   };
 }
 
-for (const [edit, corner] of [[DIRECT_EDITS[0]!, [-100, -10]], [DIRECT_EDITS[1]!, [-100, 0]], [DIRECT_EDITS[2]!, [-100, -50]]] as const) {
+for (const [edit, corner] of [[EDITS[0]!, [-100, -10]], [EDITS[1]!, [-100, 0]], [EDITS[2]!, [-100, -50]]] as const) {
   test(`B490: ${edit.name}の計算が重なりで止まった直後の Ctrl+Z は、1 手前を戻さない`, async () => {
     const path = writeProject(edit.other());
     const { app, page } = await launchApp();
@@ -187,7 +185,7 @@ for (const [edit, corner] of [[DIRECT_EDITS[0]!, [-100, -10]], [DIRECT_EDITS[1]!
 }
 
 test('B490: 重なりの解決の［適用］が記録した直後の Esc で、「やめました」と言わない', async () => {
-  const edit = DIRECT_EDITS[0]!;
+  const edit = EDITS[0]!;
   const path = writeProject(edit.other());
   const { app, page } = await launchApp();
   try {
@@ -213,7 +211,7 @@ test('B490: 重なりの解決の［適用］が記録した直後の Esc で、
 });
 
 test('B490: 計算が重なりで止まった直後に窓を閉じようとすると、閉じずに聞く', { annotation: FRESH_LAUNCH }, async () => {
-  const edit = DIRECT_EDITS[0]!;
+  const edit = EDITS[0]!;
   const path = writeProject(edit.other());
   const { app, page } = await launchApp();
   try {

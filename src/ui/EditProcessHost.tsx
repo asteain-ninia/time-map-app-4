@@ -1,4 +1,4 @@
-// UI layer: **面と頂点の移動・頂点の削除の、最初の確定の計算を進める**（B490）。
+// UI layer: **面と頂点の移動・頂点の削除・存続期間の編集の、最初の確定の計算を進める**（B490）。
 //
 // 離した（押した）直後の計算は、後の年に歴史の錨が多い面や大きな面では数秒かかる。追加の［保存］と同じ口
 // （`startProcessWithProgress` と `ProcessRun`）で区切って進め、画面を止めない。すぐ終わる計算は離した実行の中で
@@ -12,7 +12,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject 
 import { useStore } from 'zustand';
 
 import type { EditProposal, ProcessResult } from '../domain/consistency/index';
-import type { FeatureSnapshot } from '../domain/editing/index';
 import { timePointKey } from '../domain/anchor-id';
 import { ACTION_STRINGS } from './conflict/strings';
 import type { LiveConsistencyBinding } from './consistency-binding';
@@ -29,9 +28,9 @@ import { captureCurrentFor } from './useConflictHandlers';
  * 組んだ提案の確定の計算を始める。結果は 1 度だけ `onFinished` へ渡す。すぐ終われば呼んだ実行の中で渡す。
  * 取りやめた・計算の間に前提が変わったときは `undefined` を渡し、その理由は状態行で言ってある。
  */
-export type StartEditProcess = (
-  binding: Pick<LiveConsistencyBinding<FeatureSnapshot>, 'startProcessWithProgress'>,
-  proposal: EditProposal<FeatureSnapshot>,
+export type StartEditProcess = <Snapshot>(
+  binding: Pick<LiveConsistencyBinding<Snapshot>, 'startProcessWithProgress'>,
+  proposal: EditProposal<Snapshot>,
   onFinished: (result: ProcessResult<DomainRoot> | undefined) => void,
 ) => void;
 

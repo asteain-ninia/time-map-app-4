@@ -341,7 +341,7 @@ export function createAccumulatingApply<Snapshot>(
  * 確定の手続きを、区切りごとに画面へ譲りながら進める（{@link runProcessSteps}）。途中で根が入れ替わるか読み込みが
  * 始まったら、結果を渡さずに止まる。想定外の例外は {@link runGuarded} と同じく内部の断りにする。
  */
-function runStepped(
+export function runStepped(
   access: DomainRootAccess,
   steps: (root: DomainRoot) => ProcessSteps<ProcessResult<DomainRoot>>,
   request: ProgressRequest<DomainRoot>,

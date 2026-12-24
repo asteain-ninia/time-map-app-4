@@ -942,9 +942,7 @@ describe('B490: 描きかけを持たない操作の計算が進んでいる間�
   });
 });
 
-describe('B490: 面の移動・頂点の移動・頂点の削除の、重なりの解決の画面が出る前の計算', () => {
-  const FIRST = EDITS.filter(([name]) => name !== '存続期間の編集');
-
+describe('B490: 描きかけを持たない操作の、重なりの解決の画面が出る前の計算', () => {
   /** far を 1 手動かしてから操作を行い、最初の計算の途中で返す。 */
   async function calculating(c: EditCase): Promise<{ readonly app: AppBench; readonly before: DomainProject }> {
     const app = await mount(c.world());
@@ -961,7 +959,7 @@ describe('B490: 面の移動・頂点の移動・頂点の削除の、重なり�
     return { app, before };
   }
 
-  it.each(FIRST)('%s: 計算中の取り消し・削除・道具は効かず、ファイルを落とすと先に聞き、計算が終われば解決の画面が出る', async (_n, c) => {
+  it.each(EDITS)('%s: 計算中の取り消し・削除・道具は効かず、ファイルを落とすと先に聞き、計算が終われば解決の画面が出る', async (_n, c) => {
     const { app, before } = await calculating(c);
     const { projectLoadNonce } = app.store.getState();
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });
@@ -984,7 +982,7 @@ describe('B490: 面の移動・頂点の移動・頂点の削除の、重なり�
     expect(app.has('conflict-dialog')).toBe(true);
   });
 
-  it.each(FIRST)('%s: 計算中にファイルを落として破棄を選ぶと、計算を捨ててそのファイルが開く', async (_n, c) => {
+  it.each(EDITS)('%s: 計算中にファイルを落として破棄を選ぶと、計算を捨ててそのファイルが開く', async (_n, c) => {
     const { app } = await calculating(c);
     const { projectLoadNonce } = app.store.getState();
     await app.drop(c.world());
@@ -998,7 +996,7 @@ describe('B490: 面の移動・頂点の移動・頂点の削除の、重なり�
     expect(app.store.getState().domain).toBe(loaded);
   });
 
-  it.each(FIRST)('%s: Esc で取りやめると操作の前へ戻り、残りの計算が回っても何も出ない。やり直すと 1 手で記録される', async (_n, c) => {
+  it.each(EDITS)('%s: Esc で取りやめると操作の前へ戻り、残りの計算が回っても何も出ない。やり直すと 1 手で記録される', async (_n, c) => {
     const { app, before } = await calculating(c);
     await app.key('Escape');
     const untouched = (): void => {
@@ -1021,7 +1019,7 @@ describe('B490: 面の移動・頂点の移動・頂点の削除の、重なり�
     expect(app.store.getState().domain).toBe(before);
   });
 
-  it.each(FIRST)('%s: 終了を頼むと、計算の終わっていない変更があると聞く。聞いている間に終わった計算は、やめてから進む', async (_n, c) => {
+  it.each(EDITS)('%s: 終了を頼むと、計算の終わっていない変更があると聞く。聞いている間に終わった計算は、やめてから進む', async (_n, c) => {
     const { app, before } = await calculating(c);
     let closed: boolean | undefined;
     act(() => { void harness.close!().then((v) => { closed = v; }); });
@@ -1036,7 +1034,7 @@ describe('B490: 面の移動・頂点の移動・頂点の削除の、重なり�
   });
 
   it('終了の確認の間に計算が終わっても、破棄を選べばそのまま終了する', async () => {
-    const { app } = await calculating(FIRST[0]![1]);
+    const { app } = await calculating(EDITS[0]![1]);
     let closed: boolean | undefined;
     act(() => { void harness.close!().then((v) => { closed = v; }); });
     await app.flush();
@@ -1045,7 +1043,7 @@ describe('B490: 面の移動・頂点の移動・頂点の削除の、重なり�
     expect(closed).toBe(true);
   });
 
-  it.each(FIRST)('%s: 年が動く・書類が入れ替わると、古い結果で画面を開かず、やり直すよう言う', async (_n, c) => {
+  it.each(EDITS)('%s: 年が動く・書類が入れ替わると、古い結果で画面を開かず、やり直すよう言う', async (_n, c) => {
     for (const change of ['年', '書類'] as const) {
       const { app } = await calculating(c);
       act(() => {
@@ -1070,7 +1068,7 @@ describe('B490: 計算が終わった実行の直後に届いた入力', () => {
   const ESC = { key: 'Escape', code: 'Escape' };
   const UNDO = { key: 'z', code: 'KeyZ', ctrlKey: true };
 
-  it.each(EDITS.filter(([name]) => name !== '存続期間の編集'))(
+  it.each(EDITS)(
     '%s: 重なりで止まった直後の Ctrl+Z は 1 手前を戻さず、終了を頼むと聞き、［適用］した記録は整っている',
     async (_n, c) => {
       const app = await mount(c.world());

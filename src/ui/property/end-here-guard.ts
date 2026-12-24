@@ -5,10 +5,11 @@ import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
 export interface EndHereGuardDeps {
-  readonly askBeforeChange: (featureId: FeatureId, proceed: () => void) => boolean;
+  /** 板を出したら真。`proceed` は記録まで済めば真を返し、後から記録したら `discard` を呼ぶ（`draft-status.ts` の `DraftChangeGuard`）。 */
+  readonly askBeforeChange: (featureId: FeatureId, proceed: (discard: () => void) => boolean) => boolean;
   /** 押した時点に地物が居るか（板に答えた時点の最新で引く）。 */
   readonly existsAt: (featureId: FeatureId, at: TimePoint) => boolean;
-  readonly run: (featureId: FeatureId, at: TimePoint) => void;
+  readonly run: (featureId: FeatureId, at: TimePoint, discard: () => void) => boolean;
   readonly refuse: (at: TimePoint) => void;
 }
 
@@ -19,12 +20,12 @@ export function runEndHereGuarded(
   at: TimePoint,
   runNow: () => void,
 ): void {
-  const stopped = deps.askBeforeChange(featureId, () => {
+  const stopped = deps.askBeforeChange(featureId, (discard) => {
     if (!deps.existsAt(featureId, at)) {
       deps.refuse(at);
-      return;
+      return false;
     }
-    deps.run(featureId, at);
+    return deps.run(featureId, at, discard);
   });
   if (!stopped) runNow();
 }

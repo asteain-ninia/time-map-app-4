@@ -398,21 +398,22 @@ function pressEndHere(
   const done: DomainProject[] = [];
   const at = timePointYear(year);
   // commitEndHere: 自分の錨を引き、確定と同じ存続期間のコマンドで終わりを打つ。
-  const commit = (id: FeatureId, t: TimePoint): void => {
+  const commit = (id: FeatureId, t: TimePoint): boolean => {
     const target = endHereTargetOf(root, id, t, greg);
     if (target.kind === 'refused') {
       status.push(target.message);
-      return;
+      return false;
     }
     const built = createAnchorIntervalCommandForRoot(root, buildEndHereIntent(id, target.entry.anchor.id, t));
     if (!built.ok) throw new Error(JSON.stringify(built.reason));
     done.push(built.command.execute(root).state);
+    return true;
   };
   runEndHereGuarded(
     {
       askBeforeChange: (_id, proceed) => {
         if (draft === 'no-draft') return false;
-        proceed();
+        proceed(() => {});
         return true;
       },
       existsAt,

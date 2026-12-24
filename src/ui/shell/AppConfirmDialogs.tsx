@@ -190,13 +190,10 @@ export function AppConfirmDialogs({
           onConfirm={() => {
             const target = pendingRailAnchorDelete;
             setPendingRailAnchorDelete(null);
-            try {
-              anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
-                buildDeleteAnchorIntent(target.featureId, target.entry.anchor.id),
-              );
-            } catch (e) {
-              statusMessageStore.failure(e instanceof Error ? e.message : String(e));
-            }
+            anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
+              buildDeleteAnchorIntent(target.featureId, target.entry.anchor.id),
+              { onRefused: (message) => statusMessageStore.failure(message) },
+            );
           }}
           onCancel={() => setPendingRailAnchorDelete(null)}
           onModalChange={toolModalChange('rail-anchor-delete-impact')}

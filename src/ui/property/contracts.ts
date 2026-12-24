@@ -101,13 +101,12 @@ export interface EditDispatch {
  */
 export interface AnchorIntervalEditDispatch {
   /** 1 回で確定する操作（確認の後の歴史の錨の削除・「この年で終了する」）。 */
-  dispatchAnchorInterval(intent: ImmediateIntervalIntent): void;
+  dispatchAnchorInterval(intent: ImmediateIntervalIntent, handlers: IntervalCommitHandlers): void;
   /**
    * 右サイドバーの［保存］（B29）。並んだ操作を順に当てて **1 つの取り消し単位** にする。どれか 1 つでも断られれば
-   * 全体を断り、理由の文を投げる。確認や重なりの解決で待つことがあるので、確定したときだけ `onCommitted` を呼ぶ
-   * （取りやめなら呼ばない。呼び手は入力を残す）。
+   * 全体を断る。
    */
-  dispatchPropertySave(steps: readonly PropertySaveStep[], onCommitted: () => void): void;
+  dispatchPropertySave(steps: readonly PropertySaveStep[], handlers: IntervalCommitHandlers): void;
   /**
    * 錨を消す前の板の中身を、確定と同じ組み立ての空打ちで数える（押した瞬間に 1 度だけ呼ぶ）:
    * 一緒に終わる集約地物（B78）と、消した後に消した錨の年でこの地物がどうなるか（バグ狩り 2026-11-08 の
@@ -121,6 +120,17 @@ export interface AnchorIntervalEditDispatch {
   describeIntervalChange?(
     intents: readonly IntervalBoundaryIntent[],
   ): { readonly before: TimeInterval; readonly after: TimeInterval } | null;
+}
+
+/**
+ * 存続期間の編集の結果の受け口。確認・長い計算（B490）・重なりの解決で待つことがあるので、結果は戻り値や例外でなく
+ * ここへ渡す。取りやめたときと、計算の間に記録や年が変わったときは、どれも呼ばない（呼び手は入力を残す）。
+ */
+export interface IntervalCommitHandlers {
+  /** 記録した。重なりの解決の画面で確定したときも呼ぶ。 */
+  readonly onCommitted?: () => void;
+  /** 断った。何も記録していない。`message` は理由の文。 */
+  readonly onRefused: (message: string) => void;
 }
 
 /** {@link AnchorIntervalEditDispatch.describeAnchorDelete} の結果。 */

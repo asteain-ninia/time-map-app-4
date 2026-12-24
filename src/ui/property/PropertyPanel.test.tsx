@@ -602,9 +602,9 @@ function intervalSpy(extra: Partial<AnchorIntervalEditDispatch> = {}): IntervalS
     saves,
     dispatch: {
       dispatchAnchorInterval: (intent) => immediate.push(intent),
-      dispatchPropertySave: (steps, onCommitted) => {
+      dispatchPropertySave: (steps, { onCommitted }) => {
         saves.push(steps);
-        onCommitted();
+        onCommitted?.();
       },
       ...extra,
     },
@@ -755,9 +755,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
 
   it('［保存］が断られたら、理由を保存の列に出し、名前も存続期間も入力を残す（教訓 5.26）', () => {
     const spy = intervalSpy({
-      dispatchPropertySave: () => {
-        throw new Error('存続期間を変更できません: テスト拒否');
-      },
+      dispatchPropertySave: (_steps, { onRefused }) => onRefused('存続期間を変更できません: テスト拒否'),
     });
     renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
     typeInto('anchor-interval-start-a1-year', '1500');
@@ -859,9 +857,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
 
   it('削除が断られたら、その理由を歴史の錨の欄に出す（教訓 5.26）', () => {
     const spy = intervalSpy({
-      dispatchAnchorInterval: () => {
-        throw new Error('歴史の錨を削除できません: テスト拒否');
-      },
+      dispatchAnchorInterval: (_intent, { onRefused }) => onRefused('歴史の錨を削除できません: テスト拒否'),
     });
     renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
     fireEvent.click(screen.getByTestId('anchor-interval-delete-a1'));
@@ -1285,7 +1281,7 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
     const anchorIntervalDispatch = useMemo<AnchorIntervalEditDispatch>(
       () => ({
         dispatchAnchorInterval: () => {},
-        dispatchPropertySave: (steps, onCommitted) => {
+        dispatchPropertySave: (steps, { onCommitted }) => {
           const intent = steps[0];
           if (intent === undefined || !('op' in intent) || intent.op !== ANCHOR_INTERVAL_OP.SetEnd) return;
           const root = store.getState().domain;
@@ -1303,7 +1299,7 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
             },
             createCommandResult({ survived: [intent.featureId] }),
           );
-          onCommitted();
+          onCommitted?.();
         },
       }),
       [store],
