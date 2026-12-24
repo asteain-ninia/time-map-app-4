@@ -111,6 +111,7 @@ export interface ReparentOptionsDialogProps {
   readonly parentAbsenceNotice?: (
     parentId: FeatureId,
     targetIds: readonly FeatureId[],
+    carryAcrossAbsence?: CarryAcrossAbsence,
   ) => string | null;
   /**
    * 移す地物の後の記録への引き継ぎの予告の文（B160。無ければ空）。年の計算は確定と同じ
@@ -438,8 +439,10 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const parentAbsenceNotice=props.parentAbsenceNotice;
   const parentAbsenceLine=useMemo(()=>
     choice===REPARENT_CHOICE.Existing && existingParentId!==null && refusalLine===null && movedIds.length>0
-      ? parentAbsenceNotice?.(existingParentId,movedIds)??null : null,
-    [choice,existingParentId,refusalLine,parentAbsenceNotice,movedIds,features,props.recordPreviewRevision]);
+      ? (carryForPreview===undefined
+        ? parentAbsenceNotice?.(existingParentId,movedIds)
+        : parentAbsenceNotice?.(existingParentId,movedIds,carryForPreview))??null : null,
+    [choice,existingParentId,refusalLine,parentAbsenceNotice,movedIds,features,props.recordPreviewRevision,carryForPreview]);
 
   /** 予告文（設計書 §E.1 の V6・V7・V8。反証 2-3〜2-5 / Fable #2 で実際の増え方へ合わせた）。 */
   const previewLines = useMemo<readonly string[]>(() => {
