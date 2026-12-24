@@ -35,7 +35,7 @@ import type { Vertex } from '../domain/vertex';
 import { createLiveAffiliationBinding, createLiveKnifeBinding, createLiveMergeBinding } from './consistency-binding';
 import { createAnchorIntervalCommandForRoot } from './consistency-interval-binding';
 import { featuresAt, verticesAt } from './live-lookup';
-import { buildChangeStartIntent } from './property/index';
+import { buildChangeStartIntent, buildDeleteAnchorIntent } from './property/index';
 import { applyResolutionAt } from './consistency-resolution';
 import { INCONSISTENCY } from '../domain/persistence/index';
 import { SUBTRACT_REJECTION, subtractRepairPeriods } from './file-ops/repair-overlap-subtract';
@@ -204,12 +204,15 @@ describe('B191: 上位領域がどの年からも消える操作で、記録が�
     expectSavable({ ...root, histories: out.histories });
   });
 
-  it('3: P が居ない 1550 年に C を分割し、C の開始年を 1600 年へ動かす（P が丸ごと消える）', () => {
+  it('3: P が居ない 1550 年に C を分割し、C の 1100 年の歴史の錨を削除する（P が丸ごと消える）', () => {
     const { state, piece } = split(world([[1100, 1500]]), 'C', 1550, 5);
-    const moved = changeStart(state, 'C', 1600);
-    expect(featureIdsInAnyAnchor(moved.histories).has(fid('P'))).toBe(false);
-    expect(rawParentAt(moved, piece, 1550)).toBeUndefined();
-    expectSavable(moved);
+    const own = state.histories.find((h) => h.featureId === fid('C'))!;
+    const built = createAnchorIntervalCommandForRoot(state, buildDeleteAnchorIntent(fid('C'), own.series.entries[0]!.anchor.id));
+    if (!built.ok) throw new Error(JSON.stringify(built.reason));
+    const deleted = built.command.execute(state).state;
+    expect(featureIdsInAnyAnchor(deleted.histories).has(fid('P'))).toBe(false);
+    expect(rawParentAt(deleted, piece, 1550)).toBeUndefined();
+    expectSavable(deleted);
   });
 
   it('4: P が 1600 年に戻る形で、1550 年に C を Q の下へ移す（計画の D6: P が戻っても Q の下のまま）', () => {

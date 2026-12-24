@@ -50,6 +50,7 @@ import {
   probeTimeArb,
   richAnchorSeriesArb,
   richCommandsArb,
+  readSeries,
   viewSeries,
 } from './time-anchor-history-undo-redo.arbitraries';
 
@@ -271,7 +272,7 @@ describe('time-anchor + history undo/redo — seed 34002 mixed-granularity bound
           // We verify that precondition directly against each hop's result, then
           // assert the full 3-hop round-trip restores the exact original series.
           if (othersAfter1 && othersAfter2) {
-            expect(viewSeries(hop3.series)).toEqual(viewSeries(initial));
+            expect(readSeries(hop3.series)).toEqual(readSeries(initial));
           }
         },
       ),

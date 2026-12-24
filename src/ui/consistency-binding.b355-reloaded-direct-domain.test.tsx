@@ -74,7 +74,12 @@ function material(): DomainRoot {
     nextRingId: () => asRingId(`ar-${String((n += 1))}`),
   }).startProcess(toAffiliationEditProposal(built.proposal, t));
   if (moved.status !== PROCESS_STATUS.Committed) throw new Error(`所属変更が確定しなかった: ${JSON.stringify(moved)}`);
-  return applyEditProposal(moved.state, createEditProposal(fid('B'), Y(1500), { vertices: [], deletedFeatureId: fid('B') }), calendar);
+  return vanishedAt(moved.state, 1500);
+}
+
+/** B の形を `year` 年に無くした記録。 */
+function vanishedAt(root: DomainRoot, year: number): DomainRoot {
+  return applyEditProposal(root, createEditProposal(fid('B'), Y(year), { vertices: [], deletedFeatureId: fid('B') }), calendar);
 }
 
 /** B の直轄領の id（3000 年の記録から引く）。 */
@@ -170,16 +175,17 @@ describe('B355: 集約地物が再び載る年に、切った直轄領を戻す�
     expect(projectsEqual(back, root)).toBe(true);
   });
 
-  it('例 2: 形を無くした記録の開始年を 3000 年へ動かしてからその歴史の錨を削除すると、直轄領は 3000 年より後も居る', () => {
-    const root = material();
+  it('例 2: 形を無くした記録（3000 年）の開始年を 2700 年へ動かしてからその歴史の錨を削除すると、直轄領は 2700 年からも 3000 年からも居る', () => {
+    const root = vanishedAt(material(), 3000);
     const dd = directDomainIdOf(root, 2500);
-    const moved = commitInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 1500), Y(3000)));
+    expectQuiet(root);
+    const moved = commitInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 3000), Y(2700)));
     expectQuiet(moved);
-    expect(listAt(moved, 'B', 3000)).toBeNull();
-    expect(featuresAt(moved, Y(3000)).some((f) => f.id === dd)).toBe(false);
-    const deleted = commitInterval(moved, buildDeleteAnchorIntent(fid('B'), anchorIdOf(moved, 'B', 3000)));
+    expect(listAt(moved, 'B', 2700)).toBeNull();
+    expect(featuresAt(moved, Y(2700)).some((f) => f.id === dd)).toBe(false);
+    const deleted = commitInterval(moved, buildDeleteAnchorIntent(fid('B'), anchorIdOf(moved, 'B', 2700)));
     expectQuiet(deleted);
-    for (const year of [2500, 2999, 3000, 3500]) {
+    for (const year of [2500, 2699, 2700, 3000, 3500]) {
       expect([year, listAt(deleted, 'B', year)]).toEqual([year, ['A', String(dd)].sort()]);
       expect([year, actualAt(deleted, 'B', year)]).toEqual([year, ['A', String(dd)].sort()]);
     }
