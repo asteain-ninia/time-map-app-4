@@ -9,6 +9,7 @@
 // （経路ごとに渡すと、渡し忘れた経路だけ黙って名前が出なくなる）。
 
 import type { Command, History } from '../../domain/command/index';
+import { visibleFeatureName } from '../../domain/feature';
 import type { DomainId, FeatureId } from '../../domain/ids';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/serialize';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -30,11 +31,11 @@ export function soleTouchedFeatureName(
   // `touched` は頂点などの id も含みうる（「共有を外す」では 200 個近くになる）。
   // id ごとに断面を探すと触った数×地物数になるので、断面を 1 回ずつ走査して
   // 触った地物だけを拾う。同じ id が断面に複数あれば先のものを採る（先頭一致）。
-  const found = new Map<FeatureId, string>();
+  const found = new Map<FeatureId, string | null>();
   const collect = (root: DomainProject): void => {
     for (const feature of featuresAt(root, at)) {
       if (touched.has(feature.id) && !found.has(feature.id)) {
-        found.set(feature.id, feature.attributes.name);
+        found.set(feature.id, visibleFeatureName(feature));
         if (found.size > 1) return;
       }
     }
@@ -44,7 +45,7 @@ export function soleTouchedFeatureName(
   if (found.size <= 1 && before !== after) collect(before);
   if (found.size !== 1) return null;
   const [namedId, name] = [...found.entries()][0]!;
-  if (name === '') return null;
+  if (name === null) return null;
   if (touched.size > 1) {
     // 境の年では、編集で触った地物でも確定前後のどちらにもいないことがある（B392）。
     // 名前を言えそうで、他にも id があるときだけ確かめる。別の年から名前は引かない。
