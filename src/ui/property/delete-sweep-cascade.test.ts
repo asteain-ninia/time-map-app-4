@@ -43,7 +43,7 @@ import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
-import { createVertexReuseCheck } from '../../domain/vertex-reuse';
+import { createMergeVertexReuseCheck } from '../../domain/vertex-reuse';
 import {
   createLiveAffiliationBinding,
   createLiveEditBinding,
@@ -187,7 +187,7 @@ function merge(root: DomainProject, year: number, targets: readonly string[], la
     parentDecision: parentNone,
     propertyDecision: { kind: PROPERTY_DECISION.New, properties: { attributes: createBasicAttributes(`${p}R`, 0, 1), color: features[0]!.color } },
     ids,
-    reusable: createVertexReuseCheck(root.histories, t, calendar),
+    reusable: createMergeVertexReuseCheck(root.histories, t, calendar),
     laterAnchors: later === 'reappear' ? MERGE_LATER_ANCHORS.Reappear : MERGE_LATER_ANCHORS.EndAtMerge,
   });
   if (m.status !== MERGE_STATUS.Proposal) throw new Error(`合体の提案が断られた: ${JSON.stringify(m).slice(0, 300)}`);

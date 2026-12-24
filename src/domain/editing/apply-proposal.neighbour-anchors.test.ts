@@ -126,6 +126,11 @@ function splitAt(root: DomainProject, targetId: string, year: number, line: read
   return { proposal, after: applySplitProposal(root, toEditProposal(proposal, timePointYear(year)), CAL) };
 }
 
+/**
+ * 結合の判定には、角の id を作り直す側（分割と同じ判定）を渡す。画面の結合は、体の動かない角の id を使い回すが
+ * （`createMergeVertexReuseCheck`）、体が目盛りの外にある角・同じ点に別の id が重なる角は今も作り直すので、付け替えの
+ * 引き継ぎはここで固定する。
+ */
 function mergeAt(root: DomainProject, targetIds: readonly string[], year: number, laterAnchors?: MergeLaterAnchors) {
   const world = at(root, year);
   const built = buildMergeProposal({

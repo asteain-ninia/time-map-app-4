@@ -42,7 +42,7 @@ import {
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../domain/vertex';
-import { createVertexReuseCheck } from '../domain/vertex-reuse';
+import { createMergeVertexReuseCheck, createVertexReuseCheck } from '../domain/vertex-reuse';
 import { autoRepairOnLoad } from '../domain/persistence/repair';
 import { loadTmapBytes } from '../shell/io/load';
 import { createGeoParams } from '../domain/geo/geo-params';
@@ -201,7 +201,7 @@ describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで�
       parentDecision: parentNone,
       propertyDecision: propertyInherit(ete.id),
       ids,
-      reusable: createVertexReuseCheck(afterSplit.histories, timePointYear(3200), calendar),
+      reusable: createMergeVertexReuseCheck(afterSplit.histories, timePointYear(3200), calendar),
     });
     if (built.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(built).slice(0, 200));
     expect(built.proposal.vertexRemap.size).toBe(0);

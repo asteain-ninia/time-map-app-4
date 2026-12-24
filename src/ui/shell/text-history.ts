@@ -68,6 +68,11 @@ function historyOf(field: TextField): FieldHistory {
   return fresh;
 }
 
+/** この欄が日本語の変換の途中か。打鍵に変換中の印が載らない環境でも分かるように、自分で覚えた値で答える。 */
+export function isComposingIn(field: TextField): boolean {
+  return historyOf(field).composing;
+}
+
 /** この欄（印のある組の中なら、組のどれかの欄）に、戻すかやり直す文字が残っているか。 */
 export function hasTextHistory(field: TextField): boolean {
   const group = field.closest(`[${GROUP_ATTRIBUTE}]`);
@@ -134,7 +139,7 @@ export function attachTextHistory(doc: Document): () => void {
       // Ctrl+Z・Ctrl+Y は `useShortcuts` が先に受ける。ここへ来るのは Alt+Backspace などの別の打鍵と、
       // 焦点が文字の欄に無いときである。
       e.preventDefault();
-      if (field !== null && !historyOf(field).composing) stepTextHistory(field, e.inputType === 'historyUndo' ? 'undo' : 'redo');
+      if (field !== null && !isComposingIn(field)) stepTextHistory(field, e.inputType === 'historyUndo' ? 'undo' : 'redo');
       return;
     }
     if (field === null) return;
