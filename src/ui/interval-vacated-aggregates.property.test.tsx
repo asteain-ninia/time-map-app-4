@@ -5,11 +5,12 @@
 //   2. 編集に関わらない地物は、存在する区間も、どの年の記録も変わらない。
 //   3. 保存前の整合の検査が、新しい不整合を言わない（1 で残した記録のほかは）。
 //   4. 確認の文の材料（`cascaded`）の「記録も落ちる」「どの年にも存在しなくなる」が、確定した記録と一致する。
+// 最初の計算は、毎回の区切りで画面へ譲って進めても、譲らずに進めたときと同じ結果になる（B490）。
 
 import fc from 'fast-check';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 
-import { PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
+import { PROCESS_STATUS, type ProcessResult, type ProcessSteps } from '../domain/consistency/index';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { createLeafFeature, FEATURE_KIND, isDirectDomainLeaf } from '../domain/feature';
 import { existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
@@ -33,6 +34,17 @@ import {
   buildSetEndIntent,
   type AnchorIntervalEditIntent,
 } from './property/index';
+import type { StepRunnerOptions } from './shell/process-progress';
+
+/** 区切りのたびに譲った続き。検査が順に回す。 */
+const queued = vi.hoisted(() => [] as (() => void)[]);
+vi.mock('./shell/process-progress', async (importActual) => {
+  const actual = await importActual<typeof import('./shell/process-progress')>();
+  return { ...actual, runProcessSteps: <T,>(steps: ProcessSteps<T>, options: StepRunnerOptions<T>) => {
+    let time = 0;
+    actual.runProcessSteps(steps, { ...options, now: () => (time += 130), schedule: (run) => { queued.push(run); } });
+  } };
+});
 
 const EPOCHS = [1000, 1100, 1200, 1300, 1400] as const;
 const LEAVES = ['a', 'b', 'c', 'e'] as const;
@@ -228,9 +240,29 @@ const problemKeys = (root: DomainProject): ReadonlySet<string> =>
 const issueKeys = (root: DomainProject): ReadonlySet<string> =>
   new Set(checkConsistency(root, CAL).inconsistencies.map((i) => `${i.kind}:${String(i.detail)}:${i.featureIds.join(',')}`));
 
+type LiveInterval = ReturnType<typeof createLiveIntervalBinding>;
+/** 最初の計算を、区切りのたびに譲って進めた結果と、譲った回数。 */
+function sliced(binding: LiveInterval, proposal: Parameters<LiveInterval['startProcessWithProgress']>[0]): {
+  readonly result: ProcessResult<DomainProject> | undefined;
+  readonly yields: number;
+} {
+  let result: ProcessResult<DomainProject> | undefined;
+  binding.startProcessWithProgress(proposal, {
+    isCurrent: () => true, onProgress: () => {}, onFinished: (r) => { result = r; },
+  });
+  let yields = 0;
+  for (; queued.length > 0; yields += 1) queued.shift()!();
+  return { result, yields };
+}
+/** 結果のうち、画面と記録に出るもの。 */
+const shown = (result: ProcessResult<DomainProject> | undefined): unknown =>
+  result?.status === PROCESS_STATUS.Committed ? { status: result.status, state: result.state, label: result.command.label }
+    : result?.status === PROCESS_STATUS.ConflictsPending ? { status: result.status, conflicts: result.conflicts }
+    : { status: result?.status, message: result?.message };
+
 describe('B374: 存続期間の編集を重ねても、どの年にも存在しない集約地物の記録を新しく作らない（性質）', () => {
   it('確定のたびに、空の記録・関わらない地物・保存前の検査・確認の材料が合っている', { timeout: 120_000 }, () => {
-    const counts = { committed: 0, resolved: 0, dropped: 0, droppedByResolution: 0, kept: 0, neighbours: 0 };
+    const counts = { committed: 0, resolved: 0, dropped: 0, droppedByResolution: 0, kept: 0, neighbours: 0, yields: 0, slicedConflicts: 0 };
     /** 集約地物の記録が落ちた確定の回数（操作ごと）。 */
     const byOp = new Map<string, number>();
     fc.assert(
@@ -241,13 +273,22 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
           const intent = intentOf(root, edit);
           if (intent === null) continue;
           const before = root;
-          const binding = createLiveIntervalBinding({
+          const bind = (mint: () => number): LiveInterval => createLiveIntervalBinding({
             getRoot: () => before,
-            nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
-            nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
+            nextVertexId: () => asVertexId(`new-v-${String(mint())}`),
+            nextRingId: () => asRingId(`new-r-${String(mint())}`),
           });
+          let slicedN = n;
+          const slicedBinding = bind(() => (slicedN += 1));
+          const prepared = slicedBinding.prepare([intent]);
+          const stepped = prepared.ok ? sliced(slicedBinding, prepared.proposal) : undefined;
+          const binding = bind(() => (n += 1));
           const begun = binding.start(intent);
+          expect(prepared.ok).toBe(begun.ok);
           if (!begun.ok) continue;
+          expect(shown(stepped?.result)).toEqual(shown(begun.result));
+          counts.yields += stepped?.yields ?? 0;
+          if (begun.result.status === PROCESS_STATUS.ConflictsPending) counts.slicedConflicts += 1;
           let result: ProcessResult<DomainProject> = begun.result;
           const touched = new Set([intent.featureId]);
           const resolved = result.status === PROCESS_STATUS.ConflictsPending;
