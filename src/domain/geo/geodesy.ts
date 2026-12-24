@@ -172,10 +172,12 @@ function meridianRadius(body: GeoBody, sinLat: number, cosLat: number): number {
 
 // B442: 極の山がラジアンの刻みより細くなる領域では、極からの距離を
 // 積分の変数にする。1 - t や π/2 - φ では、山の幅を丸めで失う。
-// 離心率の二乗が丸まるより前から極付近の角度の桁落ちが出るので、余裕を取る。
-const POLAR_CHART_RATIO = 1e-6;
-function needsPolarChart(body: GeoBody): boolean {
-  return body.polarRatio < POLAR_CHART_RATIO;
+const POLAR_CHART_LAT = 89;
+const POLAR_CHART_COS = Math.sin((90 - POLAR_CHART_LAT) * DEG_TO_RAD);
+// B442: 扁平率だけでなく極までの余角で選ぶ。球は式で出し、楕円体の
+// 極に近い形は共通の余角の計算で測る（極半径比1e-6で分岐しない）。
+function needsPolarLatitudeChart(body: GeoBody, lat: number): boolean {
+  return body.eccentricitySquared !== 0 && Math.abs(lat) >= POLAR_CHART_LAT;
 }
 
 /** 極を原点とする余緯度の区間を積分する。区間の向きは長さに影響しない。 */
@@ -209,15 +211,13 @@ function flatStraightLineKm(
   const speed = (x: number): number => {
     const s = Math.cos(x);
     const c = Math.sin(x);
-    const east = primeVerticalRadius(body, s, c) * c * slope;
-    const north = meridianRadius(body, s, c);
-    return Math.hypot(east, north);
+    return Math.hypot(primeVerticalRadius(body, s, c) * c * slope, meridianRadius(body, s, c));
   };
   const segment = (p: number, q: number): number => {
-    if (Math.max(Math.abs(p), Math.abs(q)) < 60) {
+    if (Math.max(Math.abs(p), Math.abs(q)) < POLAR_CHART_LAT) {
       const span = Math.abs(q - p) * DEG_TO_RAD;
       const eastAngle = dLon * (span / dLat);
-      return integrate((t) => {
+      const segmentSpeed = (t: number): number => {
         const lat = (p + (q - p) * t) * DEG_TO_RAD;
         const sin = Math.sin(lat);
         const cos = Math.cos(lat);
@@ -225,12 +225,25 @@ function flatStraightLineKm(
           primeVerticalRadius(body, sin, cos) * cos * eastAngle,
           meridianRadius(body, sin, cos) * span,
         );
-      }, 0, 1, body.equatorialRadiusKm * (span + eastAngle));
+      };
+      const scale = Math.min(body.equatorialRadiusKm * (span + eastAngle),
+        2 * Math.max(segmentSpeed(0), segmentSpeed(1)));
+      return integrate(segmentSpeed, 0, 1, scale);
     }
     const x1 = (90 - Math.abs(p)) * DEG_TO_RAD;
     const x2 = (90 - Math.abs(q)) * DEG_TO_RAD;
-    return integratePolarChart(speed, x1, x2, body,
-      body.equatorialRadiusKm * (Math.abs(x2-x1) * (1 + slope)));
+    const span = Math.abs(q - p) * DEG_TO_RAD;
+    if (span < Math.min(x1, x2) / 100) {
+      const start = Math.min(x1, x2);
+      return integrate((t) => speed(start + span * t), 0, 1, 2 * Math.max(speed(x1), speed(x2))) * span;
+    }
+    // 東西・南北の各成分は余緯度に対し単調。両端の速度の大きい方の
+    // 2 倍で全区間を覆える。短い区間では積分の大きさに許容誤差を合わせる。
+    const scale = Math.min(
+      body.equatorialRadiusKm * span * (1 + slope),
+      2 * span * Math.max(speed(x1), speed(x2)),
+    );
+    return integratePolarChart(speed, x1, x2, body, scale);
   };
   return lat1 * lat2 < 0 ? segment(lat1, 0) + segment(0, lat2) : segment(lat1, lat2);
 }
@@ -295,10 +308,11 @@ export function equirectangularDistanceKm(
   b: WorldCoordinate,
   geoParams: GeoParams,
 ): number {
-  if (1 - geoParams.flattening < POLAR_CHART_RATIO) {
-    return flatStraightLineKm(a.lat, b.lat, shortestLonDeltaDeg(a.lon, b.lon), deriveBody(geoParams));
+  const body = deriveBody(geoParams);
+  if (needsPolarLatitudeChart(body, Math.max(Math.abs(a.lat), Math.abs(b.lat)))) {
+    return flatStraightLineKm(a.lat, b.lat, shortestLonDeltaDeg(a.lon, b.lon), body);
   }
-  return straightLineKm(a.lat, b.lat - a.lat, shortestLonDeltaDeg(a.lon, b.lon), deriveBody(geoParams));
+  return straightLineKm(a.lat, b.lat - a.lat, shortestLonDeltaDeg(a.lon, b.lon), body);
 }
 
 // --- 2. 大円距離 --------------------------------------------------------------
@@ -317,8 +331,9 @@ function centralAngleRad(a: WorldCoordinate, b: WorldCoordinate): number {
 }
 
 /**
- * 弧が 1 本に決まらないとみなす sin(中心角)。中心角が π に近ければ両端が反対側、0 に近ければ
- * 両端がほぼ同じ点（緯度 ±90 の行の上で経度だけ違う 2 点は、同じ極の 1 点）。
+ * 通常の外積から弧の向きを安定して出せないとみなす sin(中心角)。
+ * 0 または π に近ければ、球上で近くても楕円体での長さは同じとは限らないので、
+ * 緯度差・和と経度の半角で弧の向きを出す経路を使う。
  */
 const DEGENERATE_ARC_SIN_TOLERANCE = 1e-9;
 
@@ -331,7 +346,7 @@ function unitVector(c: WorldCoordinate): [number, number, number] {
 
 /** 楕円体の子午線の、南極から北極までの長さ（km）。 */
 function halfMeridianKm(body: GeoBody): number {
-  return needsPolarChart(body) ? flatStraightLineKm(-90, 90, 0, body) : straightLineKm(-90, 180, 0, body);
+  return polePeakIsNarrow(body) ? flatStraightLineKm(-90, 90, 0, body) : straightLineKm(-90, 180, 0, body);
 }
 
 /**
@@ -347,7 +362,7 @@ function meridianArcKm(latDeg: number, geoParams: GeoParams, body: GeoBody): num
   }
   const cached = cache.get(latDeg);
   if (cached !== undefined) return cached;
-  const arc = Math.sign(latDeg) * (needsPolarChart(body)
+  const arc = Math.sign(latDeg) * (polePeakIsNarrow(body)
     ? flatStraightLineKm(0, Math.abs(latDeg), 0, body)
     : straightLineKm(0, Math.abs(latDeg), 0, body));
   if (cache.size >= 8192) cache.clear();
@@ -397,11 +412,14 @@ function ellipsoidGreatCircleKm(
   ];
   const sinOmega = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
   if (sinOmega < DEGENERATE_ARC_SIN_TOLERANCE) {
-    // 反対側の 2 点を結ぶ大円は無数にある。楕円体では極を通る子午線の半分が最短。
-    if (omega > Math.PI / 2) return halfMeridianKm(body);
-    // ほぼ同じ 2 点（1e-9 ラジアン、地球で 1 cm 未満）。向きで半径が変わる差は扁平率の程度で、
-    // この長さでは測れない大きさなので、赤道半径で測る。
-    return body.equatorialRadiusKm * omega;
+    // 球の上で同じ点・反対側に近いというだけでは楕円体の距離は決まらない。
+    // ほぼ同じ 2 点でも、球上の中心角が小さいことは楕円体で短いことを保証しない。
+    // 極の近くでは曲率半径が極半径比の逆数に比例する（B442）。実際の弧を数える。
+    return flatGreatCircleKm(a, b, geoParams, body);
+  }
+  if (Math.abs(n[2]) <= sinOmega * POLAR_CHART_COS) {
+    // 大円が極の近くを通る形では、扁平率が切替の境目の両側でも余角の積分を使う。
+    return flatGreatCircleKm(a, b, geoParams, body);
   }
   // 弧の上の点 p(t) = cos(tω)·p1 + sin(tω)·u（u は p1 に直交する単位ベクトル）。
   // n × p1 は p2 の p1 に直交する成分で、長さは |n|。長さ 1 にそろえて u にする。
@@ -453,6 +471,31 @@ function ellipsoidGreatCircleKm(
   return nearAntipode ? Math.min(arc, viaPoleKm(a, b, geoParams, body)) : arc;
 }
 
+/** 極へ近い短い道は赤道からの大きな弧長どうしを引かず、極から直接積む。 */
+function chartViaPoleKm(a: WorldCoordinate, b: WorldCoordinate, geoParams: GeoParams, body: GeoBody): number {
+  if (a.lat * b.lat > 0 && Math.min(Math.abs(a.lat), Math.abs(b.lat)) >= POLAR_CHART_LAT) {
+    const pole = Math.sign(a.lat) * 90;
+    return flatStraightLineKm(a.lat, pole, 0, body) + flatStraightLineKm(b.lat, pole, 0, body);
+  }
+  return viaPoleKm(a, b, geoParams, body);
+}
+
+function limitChartArcByPole(
+  arc: number,
+  omega: number,
+  a: WorldCoordinate,
+  b: WorldCoordinate,
+  geoParams: GeoParams,
+  body: GeoBody,
+): number {
+  // 既存の大円距離と同じ上限。極経由が短くなり得ない小さな弧では
+  // 子午線を積分しない（通常の扁平率の測量の速さを保つ）。
+  const f = geoParams.flattening;
+  return Math.PI - omega < (2 * Math.PI * f) / ((1 - f) * (1 - f))
+    ? Math.min(arc, chartViaPoleKm(a, b, geoParams, body))
+    : arc;
+}
+
 /**
  * 極の近くの大円を、その大円上で極に最も近い点を原点とする座標で積分する。
  * 平面の法線の鉛直成分 k は最小の cos(緯度)。弧の角度 x に対して
@@ -468,10 +511,10 @@ function flatGreatCircleKm(
   if (Math.abs(a.lat) === 90 || Math.abs(b.lat) === 90 || deltaLon === 0) {
     return flatStraightLineKm(a.lat, b.lat, 0, body);
   }
-  if (Math.abs(deltaLon) === 180) return viaPoleKm(a, b, geoParams, body);
+  if (Math.abs(deltaLon) === 180) return chartViaPoleKm(a, b, geoParams, body);
   if (a.lat === 0 && b.lat === 0) {
-    return Math.min(body.equatorialRadiusKm * Math.abs(deltaLon) * DEG_TO_RAD,
-      viaPoleKm(a, b, geoParams, body));
+    const omega = Math.abs(deltaLon) * DEG_TO_RAD;
+    return limitChartArcByPole(body.equatorialRadiusKm * omega, omega, a, b, geoParams, body);
   }
   // 始点の経度を 0 として外積を求める。反対側までの小さな経度差は余角で出す。
   const lon = deltaLon * DEG_TO_RAD;
@@ -497,7 +540,13 @@ function flatGreatCircleKm(
   const nz = p1[0] * p2[1];
   const horizontal = Math.hypot(nx, ny);
   const norm = Math.hypot(horizontal, nz);
-  if (norm === 0 || horizontal === 0) return ellipsoidGreatCircleKm(a, b, centralAngleRad(a, b), geoParams, body);
+  if (norm === 0) {
+    return centralAngleRad(a, b) > Math.PI / 2 ? halfMeridianKm(body) : 0;
+  }
+  if (horizontal === 0) {
+    // 水平面の弧は赤道。極経由の道と比べる。
+    return limitChartArcByPole(body.equatorialRadiusKm * Math.abs(lon), Math.abs(lon), a, b, geoParams, body);
+  }
   const h = horizontal / norm;
   const k = nz / norm;
   const tx = ny / horizontal;
@@ -531,7 +580,7 @@ function flatGreatCircleKm(
     // 短い弧で近い 2 つの角の差を取らない。極から離れていれば山はない。
     const start = Math.min(first.angle, last.angle);
     arc = integrate(t => speed(start + t * omega), 0, 1, body.equatorialRadiusKm) * omega;
-    return Math.min(arc, viaPoleKm(a, b, geoParams, body));
+    return limitChartArcByPole(arc, omega, a, b, geoParams, body);
   }
   for (let i = 0; i <= count; i += 1) {
     const q = (first.quadrant + i) % 4;
@@ -540,7 +589,7 @@ function flatGreatCircleKm(
     arc += integratePolarChart(speed, from, to, body,
       body.equatorialRadiusKm * Math.abs(to - from));
   }
-  return Math.min(arc, viaPoleKm(a, b, geoParams, body));
+  return limitChartArcByPole(arc, omega, a, b, geoParams, body);
 }
 
 /**
@@ -552,9 +601,6 @@ export function greatCircleDistanceKm(
   b: WorldCoordinate,
   geoParams: GeoParams,
 ): number {
-  if (1 - geoParams.flattening < POLAR_CHART_RATIO) {
-    return flatGreatCircleKm(a, b, geoParams, deriveBody(geoParams));
-  }
   const body = deriveBody(geoParams);
   const omega = centralAngleRad(a, b);
   if (body.eccentricitySquared === 0) return body.equatorialRadiusKm * omega;
@@ -637,49 +683,123 @@ function zoneAreaFunction(body: GeoBody, refLat: number): (lat: number) => numbe
   return (lat) => zone(lat) - ref;
 }
 
-/** B442: 帯の面積を極からの余緯度で評価する。極で cos(π/2) を使わない。 */
-function flatZoneArea(body: GeoBody, sine: number, cosine: number): number {
-  const w = ellipsoidDenominator(body, sine, cosine);
-  const e = Math.sqrt(1 - body.polarRatio ** 2);
-  const atanh = Math.abs(sine) < 0.5
-    ? Math.atanh(e * sine)
-    : Math.sign(sine) * Math.log((1 + e * Math.abs(sine)) ** 2 / w) / 2;
-  return body.polarRadiusKm ** 2 / 2 * (sine / w + atanh / e);
+function flatZoneE2(body: GeoBody): number {
+  // 球に近い形では 1-δ² の差し引きが離心率を失う。
+  return body.polarRatio < 0.5 ? 1 - body.polarRatio ** 2 : body.eccentricitySquared;
 }
 
-function flatZoneAtLatitude(body: GeoBody, lat: number): number {
-  return flatZoneArea(body, Math.sin(lat * DEG_TO_RAD), cosLatDeg(lat));
+/** B442: 帯の関数の atanh(e sinφ)。極で引き算から分母を作らない。 */
+function flatZoneAtanh(e: number, sine: number, w: number): number {
+  return e < 0.5 || Math.abs(sine) < 0.5
+    ? Math.atanh(e * sine)
+    : Math.sign(sine) * Math.log((1 + e * Math.abs(sine)) ** 2 / w) / 2;
+}
+
+interface ZoneReference {
+  readonly lat: number;
+  readonly sine: number;
+  readonly cosine: number;
+  readonly colat: number;
+  readonly w: number;
+  readonly atanh: number;
+  readonly zone: number;
+}
+
+function flatZoneReference(body: GeoBody, lat: number): ZoneReference {
+  const sine = Math.sin(lat * DEG_TO_RAD);
+  const cosine = cosLatDeg(lat);
+  const w = ellipsoidDenominator(body, sine, cosine);
+  const e = Math.sqrt(flatZoneE2(body));
+  const atanh = flatZoneAtanh(e, sine, w);
+  return {
+    lat, sine, cosine, colat: (90 - Math.abs(lat)) * DEG_TO_RAD, w, atanh,
+    zone: body.polarRadiusKm ** 2 / 2 * (sine / w + atanh / e),
+  };
+}
+
+/**
+ * 2 つの帯の差を直接出す。s=sinφ, r=sinφ₀, w=1-e²s²。
+ * s/w-r/w₀ = (s-r)(1+e²sr)/(w w₀)。
+ * 近い極の s と r がともに 1 へ丸まっても、s-r 自体は余角の半角で出す。
+ * atanh の差も引き算せず、差の公式の分母 1-e²sr を
+ * (cos²φ+cos²φ₀+(s-r)²)/2+δ²sr にして極で桁を失わない。
+ */
+function flatZoneDifference(
+  body: GeoBody,
+  sine: number,
+  cosine: number,
+  sinDiff: number,
+  reference: ZoneReference,
+): number {
+  if (sinDiff === 0) return 0;
+  const delta2 = body.polarRatio ** 2;
+  const e2 = flatZoneE2(body);
+  const e = Math.sqrt(e2);
+  const w = ellipsoidDenominator(body, sine, cosine);
+  const sr = sine * reference.sine;
+  // 反対の極どうしでは 1+e²sr も 0 に丸まる。1+sr を余弦と和から作る。
+  const numeratorFactor = sr >= 0 ? 1 + e2 * sr
+    : (cosine ** 2 + reference.cosine ** 2 + (sine + reference.sine) ** 2) / 2 - delta2 * sr;
+  const rationalDiff = sinDiff * numeratorFactor / (w * reference.w);
+  const denominator = (cosine ** 2 + reference.cosine ** 2 + sinDiff ** 2) / 2 + delta2 * sr;
+  const ratio = e * sinDiff / denominator;
+  const atanhOverE = Math.abs(ratio) < 1e-8
+    ? sinDiff / denominator
+    : (Math.abs(ratio) < 0.5 ? Math.atanh(ratio) : flatZoneAtanh(e, sine, w) - reference.atanh) / e;
+  return body.polarRadiusKm ** 2 / 2 * (rationalDiff + atanhOverE);
+}
+
+function flatZoneDifferenceAtLatitude(body: GeoBody, lat: number, ref: ZoneReference): number {
+  // sinφ - sinφ₀ = 2cos((φ+φ₀)/2)sin((φ-φ₀)/2)。
+  // 同じ極の近くでは、cos の余角も各緯度の余緯度から積む。
+  const cosMid = lat * ref.lat > 0
+    ? Math.sin(((90 - Math.abs(lat)) + (90 - Math.abs(ref.lat))) * DEG_TO_RAD / 2)
+    : Math.cos((lat + ref.lat) * DEG_TO_RAD / 2);
+  const diff = 2 * cosMid * Math.sin((lat - ref.lat) * DEG_TO_RAD / 2);
+  return flatZoneDifference(body, Math.sin(lat * DEG_TO_RAD), cosLatDeg(lat), diff, ref);
 }
 
 /** B442: 斜めの辺も極に近い側から積分する。左右の半球は別に積む。 */
 function flatMeanZoneAlongEdge(
   lat1: number,
   lat2: number,
-  reference: number,
+  reference: ZoneReference,
   body: GeoBody,
 ): number {
-  if (lat1 === lat2) return flatZoneAtLatitude(body, lat1) - reference;
+  const span = Math.abs(lat2 - lat1) * DEG_TO_RAD;
+  if (span === 0) return flatZoneDifferenceAtLatitude(body, lat1, reference);
   const segment = (a: number, b: number) => {
     const hemisphere = a + b < 0 ? -1 : 1;
-    // 帯は単調なので両端の差は被積分関数の大きさの上限。極の山の積分は
-    // a²・極半径比の程度になるので、山を跨ぐときの許容誤差もその量に合わせる。
-    const maxDifference = Math.max(Math.abs(flatZoneAtLatitude(body, a) - reference),
-      Math.abs(flatZoneAtLatitude(body, b) - reference));
-    // 赤道近くでは逆に緯度をそのまま使う。90 - 緯度では小さな差を失う。
-    if (Math.max(Math.abs(a), Math.abs(b)) < 60) {
-      return integrate(t => flatZoneAtLatitude(body, a + (b - a) * t) - reference,
+    // 帯は単調なので両端の差は被積分関数の大きさの上限。
+    const maxDifference = Math.max(Math.abs(flatZoneDifferenceAtLatitude(body, a, reference)),
+      Math.abs(flatZoneDifferenceAtLatitude(body, b, reference)));
+    if (Math.max(Math.abs(a), Math.abs(b)) < POLAR_CHART_LAT) {
+      return integrate(t => flatZoneDifferenceAtLatitude(body, a + (b - a) * t, reference),
         0, 1, maxDifference) * Math.abs(b - a) * DEG_TO_RAD;
     }
     const x1 = (90 - Math.abs(a)) * DEG_TO_RAD;
     const x2 = (90 - Math.abs(b)) * DEG_TO_RAD;
-    const span = Math.abs(x2 - x1);
+    const span = Math.abs(b - a) * DEG_TO_RAD;
+    const value = (x: number) => {
+      const sine = hemisphere * Math.cos(x);
+      const cosine = Math.sin(x);
+      const diff = hemisphere * reference.lat > 0
+        ? -2 * hemisphere * Math.sin((x + reference.colat) / 2) * Math.sin((x - reference.colat) / 2)
+        : sine - reference.sine;
+      return flatZoneDifference(body, sine, cosine, diff, reference);
+    };
+    // 狭い帯では余角どうしの差を幅にしない。山から離れた区間を
+    // 小さい幅で直接積む（両端の余角を引くと、面積の有効数字が減る）。
+    if (span < Math.min(x1, x2) / 100) {
+      const start = Math.min(x1, x2);
+      return integrate((t) => value(start + span * t), 0, 1, maxDifference) * span;
+    }
     const scale = Math.min(maxDifference * span,
-      body.equatorialRadiusKm ** 2 * body.polarRatio + Math.abs(reference) * span);
-    return integratePolarChart(x => flatZoneArea(body, hemisphere * Math.cos(x), Math.sin(x)) - reference,
-      x1, x2, body, scale);
+      body.equatorialRadiusKm ** 2 * body.polarRatio + Math.abs(reference.zone) * span);
+    return integratePolarChart(value, x1, x2, body, scale);
   };
   const total = lat1 * lat2 < 0 ? segment(lat1, 0) + segment(0, lat2) : segment(lat1, lat2);
-  return total / (Math.abs(lat2 - lat1) * DEG_TO_RAD);
+  return total / span;
 }
 
 /** sin(x) / x（x = 0 で 1）。 */
@@ -735,7 +855,7 @@ function flatRingAreaKm2(
     Math.abs(vertex.lat) < Math.abs(best) ||
     (Math.abs(vertex.lat) === Math.abs(best) && vertex.lat < best)
       ? vertex.lat : best, vertices[0]?.lat ?? 0);
-  const reference = flatZoneAtLatitude(body, refLat);
+  const reference = flatZoneReference(body, refLat);
   let signed = 0;
   for (let i = 0; i < vertices.length; i += 1) {
     const j = (i + 1) % vertices.length;
@@ -768,8 +888,18 @@ export function ringAreaKm2(
   }
   const body = deriveBody(geoParams);
   const lons = unwrapLonSequence(vertices.map((v) => v.lon));
-  if (needsPolarChart(body)) return flatRingAreaKm2(vertices, lons, body);
-  const refLat = (vertices[0]?.lat ?? 0) * DEG_TO_RAD;
+  const firstLat = vertices[0]?.lat ?? 0;
+  // 極の帯、狭い緯度帯、または δ² が小さく従来の積分の許容誤差に比べて
+  // 帯の値が桁落ちしやすい形だけ差を直接積む。通常の輪は従来の速い経路。
+  // 極に触れる面は扁平率によらず同じ経路なので、比 1e-6 の跳びはない。
+  if (body.eccentricitySquared !== 0 && (
+    body.polarRatio ** 2 < Math.sqrt(QUADRATURE_RELATIVE_TOLERANCE) ||
+    vertices.some((vertex) => Math.abs(vertex.lat) >= POLAR_CHART_LAT) ||
+    vertices.every((vertex) => Math.abs(vertex.lat - firstLat) <= 1e-5)
+  )) {
+    return flatRingAreaKm2(vertices, lons, body);
+  }
+  const refLat = firstLat * DEG_TO_RAD;
   const zone = zoneAreaFunction(body, refLat);
   const n = vertices.length;
   let signed = 0;
