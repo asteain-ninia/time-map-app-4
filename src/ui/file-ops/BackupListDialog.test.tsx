@@ -1,6 +1,6 @@
-// 「以前の保存から開く」の世代の一覧（増分 8D / 設計書 §E.1 の V14 の手順 (a)）。
+// 「バックアップから開く」の世代の一覧（増分 8D / 設計書 §E.1 の V14 の手順 (a)）。
 // 行は日時・大きさ・地物数を出し、押すとその id を返す。やめる・Esc は null。
-// 増分 8D の手直し: 基準が無いときは「無い」と言わず［元のファイルを選ぶ…］を出す。地物数は
+// 増分 8D の手直し: 基準が無いときは「無い」と言わず［元のファイルを選択…］を出す。地物数は
 // 後から埋まる（数えている間は「…」）。
 
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -85,7 +85,7 @@ describe('BackupListDialog', () => {
     ]);
   });
 
-  it('行を押すとその id、［やめる］と Esc は null', () => {
+  it('行を押すとその id、［キャンセル］と Esc は null', () => {
     const onChoose = vi.fn();
     render(<BackupListDialog listing={listingOf(ENTRIES)} onChoose={onChoose} />);
     fireEvent.click(screen.getAllByTestId('backup-row')[1]!);
@@ -120,7 +120,7 @@ describe('BackupListDialog', () => {
     expect(onPickSource).toHaveBeenCalledTimes(1);
   });
 
-  it('一覧が出ていても［別のファイルを選ぶ…］で選び直せる（再手直し・司令塔の決定 2-4）', () => {
+  it('一覧が出ていても［別のファイルを選択…］で選び直せる（再手直し・司令塔の決定 2-4）', () => {
     const onPickSource = vi.fn();
     const view = render(
       <BackupListDialog listing={listingOf([])} onChoose={() => undefined} onPickSource={onPickSource} />,

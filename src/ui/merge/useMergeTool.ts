@@ -93,7 +93,7 @@ export interface UseMergeToolOptions<S> {
   readonly onCommitted?: (result: ProcessResult<S>, snapshot: MergeProposal) => void;
   /**
    * Host conflict handler (FR-62): open the conflict-resolution flow. `resume` は、重なりの解決を
-   * やめたときに宿主が呼ぶ口（B491）。結合のダイアログの［やめる］（{@link UseMergeToolActions.cancelChoose}）
+   * やめたときに宿主が呼ぶ口（B491）。結合のダイアログの［キャンセル］（{@link UseMergeToolActions.cancelChoose}）
    * と同じ所、つまり対象を選んだままダイアログを開く前へ戻る。
    */
   readonly onConflicts?: (

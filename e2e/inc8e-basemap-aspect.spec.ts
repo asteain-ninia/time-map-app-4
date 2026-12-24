@@ -53,16 +53,16 @@ test.describe('増分 8E — G-10: 背景地図の縦横比', () => {
       const dialog = page.getByTestId('basemap-aspect-dialog');
       await expect(dialog).toBeVisible();
       await expect(page.getByTestId('basemap-aspect-question')).toHaveText(
-        'この画像は 3:2 です。2:1 に補正しますか、このまま使いますか。',
+        'この画像の縦横比は 3:2 です。2:1 に補正しますか、このまま使用しますか。',
       );
       await expect(page.getByTestId('basemap-aspect-keep')).toBeVisible();
       // 補正すると地図の上で絵がずれることを言う（増分 8E の手直し。反証 2-4）。
       await expect(page.getByTestId('basemap-aspect-shift')).toHaveText(
-        '余白を足すので、絵は横方向に縮んで見え、地図の端の地物と合わなくなることがあります。',
+        '余白を追加するため、画像は横方向に縮んで見え、地図の端の地物と位置が合わなくなることがあります。',
       );
       await page.getByTestId('basemap-aspect-correct').click();
       await expect(dialog).toHaveCount(0);
-      await expect(page.getByTestId('statusbar-result')).toContainText('2:1 に補正しました');
+      await expect(page.getByTestId('statusbar-result')).toContainText('2:1 に補正済み');
 
       // 保存したファイルの背景地図は 400×200（縦はそのまま、横に余白を足して 2:1）。
       // 選んだ画像は設定の［保存］で差し替わる（バグ狩り 2026-11-08-4 の 1-4）。
@@ -113,7 +113,7 @@ test.describe('増分 8E — G-10: 背景地図の縦横比', () => {
     }
   });
 
-  test('［やめる］なら地図は変わらず、やめたことが状態行に出る', async () => {
+  test('［キャンセル］なら地図は変わらず、やめたことが状態行に出る', async () => {
     const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-basemap-aspect-'));
     const { app, page } = await launchApp();
     try {
@@ -125,7 +125,7 @@ test.describe('増分 8E — G-10: 背景地図の縦横比', () => {
       await page.getByTestId('basemap-aspect-cancel').click();
       await expect(page.getByTestId('basemap-aspect-dialog')).toHaveCount(0);
       await expect(page.getByTestId('statusbar-result')).toContainText(
-        '背景地図の差し替えをやめました',
+        'ベースマップの差し替えを中止しました',
       );
       // 未保存の印は立っていない（何も変えていない）。
       await expect(identity).toHaveText(before ?? '');
@@ -163,11 +163,11 @@ test.describe('増分 8E — G-10: 背景地図の縦横比', () => {
     try {
       await stubImagePicker(app, await writePng(page, workDir, 400, 200));
       await openSettingsAndReplace(page);
-      await expect(page.getByTestId('statusbar-result')).toHaveText(/背景地図の画像を選びました。/);
+      await expect(page.getByTestId('statusbar-result')).toHaveText(/ベースマップの画像を選択しました。/);
       await expect(page.getByTestId('basemap-aspect-dialog')).toHaveCount(0);
       await page.getByTestId('settings-save').click();
       await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
-      await expect(page.getByTestId('statusbar-result')).toContainText('背景地図の差し替え');
+      await expect(page.getByTestId('statusbar-result')).toContainText('ベースマップの差し替え');
 
       await page.keyboard.press('Control+s');
       await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
@@ -195,7 +195,7 @@ test.describe('増分 8E — G-10: 背景地図の縦横比', () => {
       const identity = page.getByTestId('app-identity');
       const before = await identity.textContent();
       await openSettingsAndReplace(page);
-      await expect(page.getByTestId('statusbar-result')).toHaveText(/背景地図の画像を選びました。/);
+      await expect(page.getByTestId('statusbar-result')).toHaveText(/ベースマップの画像を選択しました。/);
       await page.getByTestId('settings-cancel').click();
       await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
       await expect(identity).toHaveText(before ?? '');

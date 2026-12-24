@@ -1169,7 +1169,7 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
   });
 
   // B210 (1) の GPT の審査: 中身がファイルと同じでも未保存の印が立っていることがある（作業のまとまりを作って
-  // ［やめる］で解いた）。書かないだけで印を残すと、未保存の確認の［保存して続行］が同じ確認を出し続けた。
+  // ［キャンセル］で解いた）。書かないだけで印を残すと、未保存の確認の［保存して続行］が同じ確認を出し続けた。
   const bundleOn = (store: StoreApi<SessionStore<DomainProject>>): void => {
     store.getState().setBundle({
       presetId: 'kana-area',
@@ -2272,9 +2272,9 @@ describe('E2E 専用の投入口 window.__E2E__.loadProject（E2E_TEST=1 のと�
   });
 });
 
-// --- 増分 8D: 以前の保存から開く（設計書 §E.1 の V14・§J.4 の #9）-------------------
+// --- 増分 8D: バックアップから開く（設計書 §E.1 の V14・§J.4 の #9）-------------------
 
-describe('増分 8D: 以前の保存から開く — 世代は保存先にならない', () => {
+describe('増分 8D: バックアップから開く — 世代は保存先にならない', () => {
   const ENTRY: BackupEntry = {
     id: 'b-1',
     savedAtMs: Date.UTC(2026, 9, 3, 5, 3, 0),
@@ -2421,7 +2421,7 @@ describe('増分 8D: 以前の保存から開く — 世代は保存先になら
     );
   });
 
-  it('世代が無ければ空の案内を出し、［やめる］で閉じる。板が出ている間は鍵盤の持ち主を名乗る', async () => {
+  it('世代が無ければ空の案内を出し、［キャンセル］で閉じる。板が出ている間は鍵盤の持ち主を名乗る', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
     const onBackupListModalChange = vi.fn();
@@ -2616,9 +2616,9 @@ function askingDomain(): DomainProject {
 
 // 統合ブランチの継ぎ目の検証 1-1: 保存の前の確認の板（台帳 #27）が答えを待っている間に来た自動保存の
 // ティックは落とす。板を待つ手動の保存は排他の鍵を取らないので、以前はティックが保存の列の後ろへ並び、
-// 利用者が［やめる］を選んだ直後に聞かずに書いていた（状態行は「やめました」のまま）。
+// 利用者が［キャンセル］を選んだ直後に聞かずに書いていた（状態行は「やめました」のまま）。
 describe('保存の前の確認の板が出ている間の自動保存', () => {
-  it('板で［やめる］を選んでも、板が出ている間に来たティックはあとから書かない', async () => {
+  it('板で［キャンセル］を選んでも、板が出ている間に来たティックはあとから書かない', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
     let fireTick: (() => void) | null = null;
@@ -2641,7 +2641,7 @@ describe('保存の前の確認の板が出ている間の自動保存', () => {
 
     // 板が出ている間にティックが来る。
     await act(async () => { fireTick!(); });
-    // ［やめる］→ 手動の保存はやめる。並んだ自動保存が後から書いてはいけない。
+    // ［キャンセル］→ 手動の保存はやめる。並んだ自動保存が後から書いてはいけない。
     await act(async () => { fireEvent.click(screen.getByTestId('pre-save-cancel')); });
     await waitFor(() => expect(screen.queryByTestId('pre-save-dialog')).not.toBeInTheDocument());
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
@@ -2920,7 +2920,7 @@ describe('B197 / B210: 保存の前の確認の板を出している間に落と
     expect(api.save).toHaveBeenCalledTimes(2);
   });
 
-  it('A の板 → B を落とす → 板で［やめる］: 何も書かず、B は開かない', async () => {
+  it('A の板 → B を落とす → 板で［キャンセル］: 何も書かず、B は開かない', async () => {
     const { store, api } = await dropWhilePreSave();
 
     await act(async () => { fireEvent.click(screen.getByTestId('pre-save-cancel')); });

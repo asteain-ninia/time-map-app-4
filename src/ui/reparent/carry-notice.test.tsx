@@ -161,7 +161,7 @@ describe('reparentCarryNotice', () => {
       reparentCarryNotice(histories, existingAt(histories, 3200), [fid('P'), fid('R')], { kind: CARRY_DESTINATION.Existing, parentId: fid('D') }, y(3200), calendar),
     ).toEqual([
       REPARENT_STRINGS.previewCarryLater(['3500年']),
-      '「leaf-P」は下位領域を全て失うので、3400年から自動で消えます。',
+      '「leaf-P」は下位領域をすべて失うため、3400年から存在しなくなります。',
       REPARENT_STRINGS.previewEmptiedReturns('agg-A・leaf-P', '3500年'),
     ]);
   });
@@ -192,7 +192,7 @@ describe('reparentCarryNotice', () => {
       reparentCarryNotice(histories, existingAt(histories, 2500), [fid('B')], { kind: CARRY_DESTINATION.Existing, parentId: fid('D') }, y(2500), calendar),
     ).toEqual([
       REPARENT_STRINGS.previewEmptiedReturns('agg-P', '2501年'),
-      '「agg-P」は再び下位領域を全て失うので、3500年から自動で消えます。',
+      '「agg-P」は再び下位領域をすべて失うため、3500年から存在しなくなります。',
     ]);
   });
 

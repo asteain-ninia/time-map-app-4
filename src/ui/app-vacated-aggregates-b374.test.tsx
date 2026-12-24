@@ -1,4 +1,4 @@
-// B374: 「この年に終わったことにする」・歴史の錨の削除・右サイドバーの［保存］で、下位領域を全て失ってどの年にも存在しなく
+// B374: 「この年で終了する」・歴史の錨の削除・右サイドバーの［保存］で、下位領域を全て失ってどの年にも存在しなく
 // なった上位領域は、操作の前の確認で名前つきで言い、確定で記録も一緒に片付ける。ほかの地物の存在を変える形は記録を残す。
 // App を丸ごと描いて画面の操作から確かめ、同じ操作を確定の命令へ直接渡した結果とも比べる。
 
@@ -246,7 +246,7 @@ const deleteAnchor = async (app: AppBench, id: string, index: number): Promise<v
   expect(app.has('anchor-delete-impact')).toBe(true);
 };
 
-describe('この年に終わったことにする', () => {
+describe('この年で終了する', () => {
   it.each([
     ['下位領域を持つ p', 'aggregate', 'none', ['q']],
     ['末端地物の p', 'leaf', 'none', ['q']],
@@ -274,7 +274,7 @@ describe('この年に終わったことにする', () => {
       expect(hasRecord(after, id)).toBe(false);
       expect(app.text('statusbar-result')).toContain(`国 ${id}`);
     }
-    expect(app.text('statusbar-result')).toContain('記録も一緒に削除しました');
+    expect(app.text('statusbar-result')).toContain('記録も同時に削除しました');
     expect(existsAt(after, 'p', 1050)).toBe(true);
     expect(existsAt(after, 'p', 1100)).toBe(false);
     expect(recordOf(after, 'w')).toEqual(recordOf(before, 'w'));
@@ -307,7 +307,7 @@ describe('この年に終わったことにする', () => {
     await app.click('end-here');
     const asked = app.text('end-here-impact-cascaded');
     expect(asked).toContain(PROPERTY_STRINGS.endHereImpactCascadedRecordKept('国 q'));
-    expect(asked).not.toContain('記録も一緒に削除');
+    expect(asked).not.toContain('記録も同時に削除');
     await app.click('end-here-impact-confirm');
     const after = rootOf(app);
     expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedRecordKept('国 q'));
@@ -356,7 +356,7 @@ describe('歴史の錨の削除', () => {
       const bench = await opened(gapWorld(gap), 1500, 'A');
       const { app } = bench;
       await deleteAnchor(app, 'A', 1);
-      expect(document.body.textContent).not.toContain('記録も一緒に削除');
+      expect(document.body.textContent).not.toContain('記録も同時に削除');
       await app.click('anchor-delete-impact-confirm');
       const middle = rootOf(app);
       expect([existsAt(middle, 'N', 1500), existsAt(middle, 'N', 2500)]).toEqual([false, true]);

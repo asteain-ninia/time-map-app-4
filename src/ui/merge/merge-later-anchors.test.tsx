@@ -321,7 +321,7 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
   it('結合のダイアログの一覧の行: 消える地物ごとに、後の年の錨の年を言う', () => {
     const root = nWithLaterAnchors();
     expect(mergeLaterNotice(root.histories, featuresAt(root, 3200), [fid('N'), fid('R')], Y(3200), calendar).laterAnchorLines).toEqual([
-      '「agg-N」には、3500年からの錨があります。',
+      '「agg-N」には、3500年からの歴史の錨があります。',
     ]);
     expect(mergeLaterNotice(root.histories, featuresAt(root, 3600), [fid('N'), fid('R')], Y(3600), calendar).laterAnchorLines).toEqual([]);
   });

@@ -122,7 +122,7 @@ describe('保存の行き先 — 設計書 §D.3 の 4 状態', () => {
     expect(p.savable).toBe(true);
     expect(p.saveLabel).toBe('1200年の錨を上書き保存');
     expect(p.badgeTime).toBe('1200年');
-    expect(p.badgeNote).toContain('1200年の錨を直します');
+    expect(p.badgeNote).toContain('1200年の歴史の錨を編集します');
     expect(p.reason).toBeNull();
   });
 
@@ -130,8 +130,8 @@ describe('保存の行き先 — 設計書 §D.3 の 4 状態', () => {
     const p = plan({ time: timePointYear(1200), series: seriesAt(0) });
     expect(p.kind).toBe(EDIT_PLAN_KIND.NewAnchor);
     expect(p.savable).toBe(true);
-    expect(p.saveLabel).toBe('1200年に錨を作って保存');
-    expect(p.badgeNote).toContain('錨を新しく作ります');
+    expect(p.saveLabel).toBe('1200年に錨を作成して保存');
+    expect(p.badgeNote).toContain('歴史の錨を新しく作成します');
     expect(p.reason).toBeNull();
   });
 
@@ -329,18 +329,18 @@ describe('保存の「効く範囲」を押す前に見せる（A1 / 反証 F1�
 
   it('引き継ぐ先が 2 件までなら、その年をそのまま並べる', () => {
     const e = saveEffectOf(overwrite, ['2000年', '3000年'], null);
-    expect(e.saveLabel).toBe('1000年の錨を上書き保存（2000年・3000年の記録にも同じ値を入れます）');
+    expect(e.saveLabel).toBe('1000年の錨を上書き保存（2000年・3000年の記録にも同じ値を反映します）');
   });
 
   it('引き継ぐ先が多いときは先頭 2 件と残りの本数にする（文言が窓からはみ出さない）', () => {
     const e = saveEffectOf(overwrite, ['2000年', '3000年', '4000年', '5000年'], null);
     expect(e.saveLabel).toBe(
-      '1000年の錨を上書き保存（2000年・3000年ほか 2 件の記録にも同じ値を入れます）',
+      '1000年の錨を上書き保存（2000年・3000年ほか 2 件の記録にも同じ値を反映します）',
     );
   });
 
   it('「この姿がいつまで続くか」は、具体的な年で言えるときだけ出す', () => {
-    expect(saveEffectOf(overwrite, [], '5000年').effectRange).toBe('この姿は5000年まで続きます。');
+    expect(saveEffectOf(overwrite, [], '5000年').effectRange).toBe('この状態は5000年まで続きます。');
     // この先ずっと続くなら出さない（いつも同じことを言う行で保存列を太らせない）。
     expect(saveEffectOf(overwrite, [], null).effectRange).toBeNull();
   });

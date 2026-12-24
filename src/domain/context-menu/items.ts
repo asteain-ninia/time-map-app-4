@@ -22,7 +22,7 @@ export const MENU_ITEM_KIND = {
   /** 共通: プロパティ編集 → open property editor. */
   EditProperties: 'editProperties',
   /**
-   * 共通: この年に錨を作る → `edit.createAnchorHere`（FR-57 / 設計書 §D.3・§I.3）。
+   * 共通: この年に歴史の錨を作成 → `edit.createAnchorHere`（FR-57 / 設計書 §D.3・§I.3）。
    * いま見ている年に、姿を変えずに歴史の錨を 1 本足す。素性欄の保存ボタンは値が同じなら
    * 何もしないので、右クリックにもこの専用の入口を置く（実装計画 増分 2 の中身 3）。
    */
@@ -62,9 +62,9 @@ export const MENU_ITEM_KIND = {
   MarkSubtree: 'markSubtree',
   /** 印が 1 件以上あるとき: 選んだ n 件の所属をまとめて変える（増分 7 の中身 2b）。 */
   ReparentMarked: 'reparentMarked',
-  /** 印が 1 件以上あるとき: 選んだ n 件へまとめて種別を付ける（増分 7 の中身 8）。 */
+  /** 印が 1 件以上あるとき: 選んだ n 件へ種別ラベルを一括設定（増分 7 の中身 8）。 */
   BulkKindLabel: 'bulkKindLabel',
-  /** この年に終わったことにする（設計書 §A.3 の削除の入口 A / 増分 7 の中身 5）。 */
+  /** この年で終了する（設計書 §A.3 の削除の入口 A / 増分 7 の中身 5）。 */
   EndHere: 'endHere',
 } as const;
 
@@ -98,7 +98,7 @@ export const ITEM_FLOW: Readonly<Record<MenuItemKind, FlowKind>> = {
 
 /** Japanese user-facing label per item kind (FR-115). */
 export const MENU_ITEM_LABEL: Readonly<Record<MenuItemKind, string>> = {
-  // 素性欄のボタン（「この地物を全部の年から消す」）と **同じことを言う**（用語の統一）。
+  // 素性欄のボタン（「この地物をすべての年から削除」）と **同じことを言う**（用語の統一）。
   // 右クリックの「削除」だけが何をどこまで消すのか言っていなかった。
   [MENU_ITEM_KIND.Delete]: CONTEXT_MENU_ITEM_MESSAGES.delete,
   [MENU_ITEM_KIND.DeleteVertex]: CONTEXT_MENU_ITEM_MESSAGES.deleteVertex,
@@ -141,7 +141,7 @@ export const DISABLE_REASON = {
   EmphasisFromOtherAxis: 'emphasisFromOtherAxis',
   /**
    * いま見ている年には既に錨がある（FR-57 / 設計書 §D.3）。もう 1 本足しても増えないので、
-   * 「この年に錨を作る」は出したまま無効にして理由を見せる（黙って消すと「なぜ出ないのか」が
+   * 「この年に歴史の錨を作成」は出したまま無効にして理由を見せる（黙って消すと「なぜ出ないのか」が
    * 分からず、有効のまま出すと「押しても何も起きない」になる — 出す=起きる, 教訓 5.6）。
    */
   AnchorAlreadyAtThisYear: 'anchorAlreadyAtThisYear',

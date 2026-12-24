@@ -4,7 +4,7 @@ import { OptionBarStore, type OptionBarCommitButton } from './option-bar';
 import { useOptionBarEpoch, useToolBarChrome, useToolBarTarget } from './useToolBarChrome';
 
 const confirm: readonly OptionBarCommitButton[]=[{id:'commit',label:'確定',onClick:vi.fn()}];
-const cancel: readonly OptionBarCommitButton[]=[{id:'cancel',label:'やめる',onClick:vi.fn(),disabled:true}];
+const cancel: readonly OptionBarCommitButton[]=[{id:'cancel',label:'キャンセル',onClick:vi.fn(),disabled:true}];
 describe('B453: useToolBarChrome / useToolBarTarget',()=>{
   it('帯なし／構えていないときは押し込まず、構えた後の値と解除を読む',()=>{
     const bar=new OptionBarStore();

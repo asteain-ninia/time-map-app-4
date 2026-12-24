@@ -10,8 +10,8 @@
 //   ② 一覧で複数に印を付け、まとめて新しい上位領域の下に入れ、Ctrl+Z 1 回で戻る（V8）
 //   ③ 印を付けた地物が **対象色**で地図に同時に描かれる（結合点 #4）
 //   ④ 素性欄の親欄の 3 ボタンが所属変更の手順へ入る（中身 3b）
-//   ⑤「この年に終わったことにする」が既定の入口から 2 手（中身 5）
-//   ⑥ 全部の年から消す前に、影響の一覧が出る（中身 6）
+//   ⑤「この年で終了する」が既定の入口から 2 手（中身 5）
+//   ⑥ すべての年から削除前に、影響の一覧が出る（中身 6）
 //   ⑦ まとめて種別を付けたものが Ctrl+Z 1 回で戻る（中身 8）
 //   ⑧ 輪郭（穴を追加する・削除する）と穴あけが最後まで通る（3 道具の網）
 //
@@ -121,7 +121,7 @@ test.describe('増分 7 — 所属変更の 3 択（V6 / V7 / 中身 1・2・4�
       await page.mouse.click(target!.cx, target!.cy);
       await expect(page.getByTestId('reparent-target')).toHaveText(target!.id);
 
-      // ［所属を変える］は **対象さえ掴んでいれば押せる**（増分 7 の中身 1）。
+      // ［所属を変更］は **対象さえ掴んでいれば押せる**（増分 7 の中身 1）。
       const confirm = page.getByTestId('reparent-confirm');
       await expect(confirm).toBeEnabled();
       await confirm.click();
@@ -185,7 +185,7 @@ test.describe('増分 7 — 所属変更の 3 択（V6 / V7 / 中身 1・2・4�
       await expect(page.getByTestId('reparent-options-dialog')).toBeVisible();
       await expect(page.getByTestId('reparent-parent-none')).toBeChecked();
       await expect(page.getByTestId('reparent-detach-confirm')).toContainText(
-        'どこにも所属しなくなります',
+        'どの上位領域にも所属しなくなります',
       );
       await page.getByTestId('reparent-options-confirm').click();
 
@@ -257,7 +257,7 @@ test.describe('増分 7 — 複数対象（V8 / 中身 2b）', () => {
 });
 
 test.describe('増分 7 — 削除の 2 経路（中身 5・6）', () => {
-  test('「この年に終わったことにする」は素性欄から 2 手で届く', async () => {
+  test('「この年で終了する」は素性欄から 2 手で届く', async () => {
     const { app, page } = await launchApp();
     try {
       const faces = await placeFaces(page, 1, ['滅ぶ国']);
@@ -268,18 +268,18 @@ test.describe('増分 7 — 削除の 2 経路（中身 5・6）', () => {
       // 1 手目: 目立つ位置のボタン（畳んだ節の中ではない）。年が文言に入っている。
       const endHere = page.getByTestId('end-here');
       await expect(endHere).toBeVisible();
-      await expect(endHere).toContainText('1500年に終わったことにする');
+      await expect(endHere).toContainText('1500年で終了する');
       // 2 手目: 押す。
       await endHere.click();
 
       // 状態行に結果が出る（消えない形＝設計書 §H.5）。
-      await expect(page.getByTestId('statusbar-result')).toContainText('1500年で終わった');
+      await expect(page.getByTestId('statusbar-result')).toContainText('1500年で終了しました');
     } finally {
       await app.close();
     }
   });
 
-  test('全部の年から消す前に、影響の一覧が出る（畳んだ節の中にある）', async () => {
+  test('すべての年から削除前に、影響の一覧が出る（畳んだ節の中にある）', async () => {
     const { app, page } = await launchApp();
     try {
       const faces = await placeFaces(page, 2, ['子の面', '親の面']);
@@ -303,7 +303,7 @@ test.describe('増分 7 — 削除の 2 経路（中身 5・6）', () => {
       await expect(impact).toBeVisible();
       await expect(page.getByTestId('delete-impact-gone')).toContainText('錨');
       await expect(page.getByTestId('delete-impact-referenced')).toContainText(
-        'すべての年で最上位へ移ります',
+        'すべての年で最上位になります',
       );
       await expect(page.getByTestId('delete-impact-note')).toContainText('Ctrl+Z');
 
@@ -316,14 +316,14 @@ test.describe('増分 7 — 削除の 2 経路（中身 5・6）', () => {
   });
 });
 
-test.describe('増分 7 — まとめて種別を付ける（中身 8）', () => {
+test.describe('増分 7 — 種別ラベルを一括設定（中身 8）', () => {
   test('印を付けた 3 件へまとめて種別を付け、Ctrl+Z 1 回で戻る', async () => {
     const { app, page } = await launchApp();
     try {
       const faces = await placeFaces(page, 3, ['甲', '乙', '丙']);
       for (const f of faces) await markInLedger(page, f.id);
 
-      // 一覧の行を右クリック → まとめて種別を付ける（設計書 §I.3 の「台帳の行」）。
+      // 一覧の行を右クリック → 種別ラベルを一括設定（設計書 §I.3 の「台帳の行」）。
       await page.getByTestId(`feature-list-item-${faces[0]!.id}`).click({ button: 'right' });
       await expect(page.getByTestId('context-menu')).toBeVisible();
       await page.locator('[data-item-kind="bulkKindLabel"]').click();
@@ -331,7 +331,7 @@ test.describe('増分 7 — まとめて種別を付ける（中身 8）', () =>
       await page.getByTestId('bulk-kind-input').fill('州');
       await page.getByTestId('bulk-kind-confirm').click();
       await expect(page.getByTestId('bulk-kind-dialog')).toHaveCount(0);
-      await expect(page.getByTestId('statusbar-result')).toContainText('3 件へ種別「州」');
+      await expect(page.getByTestId('statusbar-result')).toContainText('3 件に種別「州」');
 
       // 行の種別の欄に出ている。
       for (const f of faces) {

@@ -659,7 +659,7 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
       mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, undefined, Y(3200), calendar),
     ).toEqual([
       REPARENT_STRINGS.previewAutoRemoved('agg-X'),
-      '「agg-P」は下位領域を全て失うので、3300年から自動で消えます。',
+      '「agg-P」は下位領域をすべて失うため、3300年から存在しなくなります。',
       REPARENT_STRINGS.previewEmptiedReturns('agg-X・agg-P', '3500年'),
     ]);
   });

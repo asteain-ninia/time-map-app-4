@@ -159,7 +159,7 @@ test.describe('増分 3 の手直し — 実アプリで固定する', () => {
 
       // **理由が出る**（無反応にしない）。まずここを見る ―― ハンドルの位置は
       // 「最後に描いた frame」の写しなので、離した直後はまだ引きずり中の姿が残っている。
-      await expect(page.getByTestId('statusbar-result')).toContainText('半周以上');
+      await expect(page.getByTestId('statusbar-result')).toContainText('経度 180 度以上');
       // **記録されない**（描き直したあとの頂点は元の場所に戻っている）。
       const sortKey = (h: HandlePos): string => `${h.lon.toFixed(6)},${h.lat.toFixed(6)}`;
       const expected = [...before].map(sortKey).sort();
@@ -274,7 +274,7 @@ test.describe('増分 3 の手直し — 実アプリで固定する', () => {
       await requestYear(page, 1500);
       const confirm = page.getByTestId('add-draft-discard-confirm');
       await expect(confirm).toBeVisible();
-      await expect(confirm).toContainText('年を動かす');
+      await expect(confirm).toContainText('表示中の年を変更する');
       // **板が出ているあいだ、年は 0 のまま。**
       await expect(page.getByTestId('timeline-current')).toHaveText('0年');
       // **状態行も「移動しました」と言わない**（2026-09-07 の最終手直し）。旧版は

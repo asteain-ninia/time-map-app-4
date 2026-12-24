@@ -261,7 +261,7 @@ export function ReparentToolController<S>(
   const resolveReservedIds = props.resolveReservedIds;
   const mapCameraInput = props.mapCameraInput ?? NOOP_MAP_CAMERA_INPUT;
   // 右の欄から入っているあいだに見た印の組み合わせ。対象を離した（Escape・
-  // ［選択を外す］）あと、出所が右欄でなくなったことをきっかけに同じ印を
+  // ［選択を解除］）あと、出所が右欄でなくなったことをきっかけに同じ印を
   // 対象へ引き継ぎ直すと、対象が印の地物へ黙って替わる。印の組み合わせが
   // 変わるか、道具を構え直すまでは引き継がない。
   const markedKeySeenFromPropertyRef = useRef<string | null>(null);
@@ -297,7 +297,7 @@ export function ReparentToolController<S>(
   // state ONE truth (教訓 5.2 全経路で破棄 + 単一の真実源). Same規約 as knife / drill /
   // ring-edit / merge.
   //
-  // **これは［やめる］を押されたときの経路だけである**（増分 5 の手直し B1）――
+  // **これは［キャンセル］を押されたときの経路だけである**（増分 5 の手直し B1）――
   // ボタンとして「やめる」を押したのは「この作業をやめる」という意思表示だから道具ごと
   // 降りてよい。**Escape はここを通らない**: Escape は 1 回で 1 段だけ戻る階段で、道具を
   // 降りるのは大域の `shell/escape-ladder.ts` の持ち場である（設計書 §D.4）。
@@ -380,8 +380,8 @@ export function ReparentToolController<S>(
   // ボタンの置き場と `data-testid` は変えていない（T-1）。
   //
   // **増分 7 で 3 択の板に育てた**（中身 1）。器は 1 つ（`ReparentOptionsDialog`）で、
-  // どのボタンから入ったかを「最初に開く枝」として渡す ―― ［所属を変える］は
-  // 既存から選ぶ枝、［新しく作る］は作る枝、［最上位へ］は独立の枝。**押した部品と、
+  // どのボタンから入ったかを「最初に開く枝」として渡す ―― ［所属を変更］は
+  // 既存から選ぶ枝、［新規作成］は作る枝、［最上位へ］は独立の枝。**押した部品と、
   // 出る板の枝と、起きることが 1 本の線でつながる**（増分 5 の手直し B4 の理由をそのまま
   // 3 択へ広げた）。`data-testid="reparent-detach-confirm"` は独立の枝の警告文として
   // 役割ごと残してある（T-1: 役割で維持する）。
@@ -389,7 +389,7 @@ export function ReparentToolController<S>(
   const optionsOpen = optionsChoice !== null;
 
   // 対象が消えたら板も畳む（教訓 5.2: 一時的な UI は全経路で捨てる）。対象を離す
-  // Escape・［選択を外す］・道具を降りる・確定 ―― どれも対象が空になる。
+  // Escape・［選択を解除］・道具を降りる・確定 ―― どれも対象が空になる。
   const reparentTargetCount = reparent.targetIds.length;
   useEffect(() => {
     if (reparentTargetCount === 0) setOptionsChoice(null);
@@ -568,7 +568,7 @@ export function ReparentToolController<S>(
         // **印から来た対象は道具側で離さない**（バグ狩り #9 / 司令塔の決定 (6)）。
         // 離すと帯は「選んでいません」になるのに一覧は「対象 3 件」のままで、
         // どちらが本当かが読めなくなる。印がある限り対象は印から引く 1 つの源に
-        // する ―― 外すのは一覧の［対象を全部外す］である。この局面では道具は鍵盤を
+        // する ―― 外すのは一覧の［対象のチェックをすべて解除］である。この局面では道具は鍵盤を
         // 名乗っていないので（上の `onDrawingChange`）、Escape は大域の階段が受ける。
         if (reparent.targetSource === REPARENT_TARGET_SOURCE.Marked) return;
         e.preventDefault();
@@ -616,7 +616,7 @@ export function ReparentToolController<S>(
   // **なぜこの道具が自分で押し込むのか**: 所属変更は `targetId` という自前の選択を持ち、
   // セッションストアの `activeFeature` を書かない。だから帯を持っている `ToolOptionBar`
   // からは「いま何を相手にしているか」が見えず、実機では「所属」を構えているあいだ対象欄が
-  // 「（選んでいません）」のままだった。`ToolOptionBar` はこの道具（と「結ぶ」）については
+  // 「（未選択）」のままだった。`ToolOptionBar` はこの道具（と「結ぶ」）については
   // 対象を押し込まない約束なので、ここが唯一の押し込み手である。
   //
   // **`claim` はしない**。帯の持ち主は `ToolOptionBar` のままで、道具名「⇄ 所属」も
@@ -701,7 +701,7 @@ export function ReparentToolController<S>(
   // runs.
   // --- 案内・断り・確定の列をオプションバーへ（増分 5d / 設計書 §C.4 / E-2 / N-27）---
   //
-  // 確定欄は 176px ＝ U-8 の下限（幅 60px）で 2 つが限度なので、［確定］［やめる］だけを
+  // 確定欄は 176px ＝ U-8 の下限（幅 60px）で 2 つが限度なので、［確定］［キャンセル］だけを
   // 置き、残りは設定欄へ差し込む（増分 3 の `add-undo` と同じ形）。**testid は 1 つも
   // 変えていない**（T-1: 役割で維持する。置き場が移っただけ）。
   // 重なりの解決をやめて戻った後は、前に選んでいた枝で開く（B491）。地図で行き先を選び直していたら既存から選ぶ枝。
@@ -838,7 +838,7 @@ export function ReparentToolController<S>(
       )}
 
       {/* **3 択の作業ダイアログ**（増分 7 の中身 1・2・4・9・11）。押した部品が
-          「最初に開く枝」を決める ―― ［所属を変える］は既存から選ぶ枝、［新しく作る］は
+          「最初に開く枝」を決める ―― ［所属を変更］は既存から選ぶ枝、［新規作成］は
           作る枝、［最上位へ］は独立の枝。器は 1 つで、確認・予告・分け残しの名前・
           進行表示もここが持つ（設計書 §B.5「作業ダイアログは器 1 種類」）。 */}
       {optionsChoice !== null && (

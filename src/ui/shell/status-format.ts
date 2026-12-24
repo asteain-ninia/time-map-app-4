@@ -23,7 +23,7 @@ export const UNSAVED_NEW_PROJECT = SHELL_TEXT.unsavedNewProject;
 
 /**
  * 読み込みは成功したのに保存先の確定に失敗したときに、ファイル名の代わりに出す文字。
- * 「（未保存の新規）」と区別する（読み込んだファイルが無かったことにされて見えるため）。
+ * 「（新規・未保存）」と区別する（読み込んだファイルが無かったことにされて見えるため）。
  */
 export const DESTINATION_UNDETERMINED = SHELL_TEXT.destinationUndetermined;
 
@@ -53,7 +53,7 @@ export function restoredFileLabel(restored: RestoredFromLabel): string {
 export interface WindowTitleInput {
   /** 世界名（プロジェクト名）。空なら段ごと出さない。 */
   readonly worldName: string;
-  /** 保存先のファイル名（拡張子込み）。null なら「（未保存の新規）」。 */
+  /** 保存先のファイル名（拡張子込み）。null なら「（新規・未保存）」。 */
   readonly fileName: string | null;
   readonly dirty: boolean;
   /** 保存先を取り下げた状態か（読み込みは成功したが宛先の確定に失敗した）。 */
@@ -84,7 +84,7 @@ export function fileSlotText(input: {
  * ```
  * gimoza — デーレ界 — derle-world-2026-08-16.gimoza ●
  * 未保存でないとき: gimoza — デーレ界 — derle-world-2026-08-16.gimoza
- * ファイル未確定:   gimoza — デーレ界 —（未保存の新規）
+ * ファイル未確定:   gimoza — デーレ界 —（新規・未保存）
  * ```
  *
  * 世界名が空のときはその段を落とす（空の「—  —」を出さない）。§7.4-2 が非目標としているのは

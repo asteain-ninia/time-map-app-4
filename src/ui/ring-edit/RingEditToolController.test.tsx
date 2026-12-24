@@ -466,7 +466,7 @@ describe('RingEditToolController — ring delete (FR-24)', () => {
     h.unmount();
   });
 
-  it('輪郭の削除は［やめる］で何も起きない（確定までドメインを壊さない＝教訓 5.22）', () => {
+  it('輪郭の削除は［キャンセル］で何も起きない（確定までドメインを壊さない＝教訓 5.22）', () => {
     const h = mountRing();
     activateRing(h.store);
     fireEvent.click(screen.getByTestId('ring-edit-submode'));
@@ -510,7 +510,7 @@ describe('RingEditToolController — 保存できない長さの辺は画面で�
     fireEvent.click(screen.getByTestId('ring-edit-confirm'));
     expect(h.startProcess).not.toHaveBeenCalled();
     expect(screen.getByTestId('ring-edit-message').textContent).toContain('世界を半周以上');
-    expect(screen.getByTestId('ring-edit-message').textContent).toContain('途中に点を打って');
+    expect(screen.getByTestId('ring-edit-message').textContent).toContain('途中に頂点を配置して');
     h.unmount();
   });
 });

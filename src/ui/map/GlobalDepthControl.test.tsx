@@ -85,7 +85,7 @@ describe('GlobalDepthControl — 個別フォーカス (FR-43, 常設・disabled
     expect(screen.getByTestId('depth-focus')).toBeInTheDocument();
     const apply = screen.getByTestId('depth-focus-apply');
     expect(apply).toBeDisabled();
-    expect(apply).toHaveTextContent('地物を選ぶと使えます');
+    expect(apply).toHaveTextContent('地物を選択すると使用できます');
     expect(screen.getByTestId('depth-focus-depth')).toBeDisabled();
     expect(screen.getByTestId('depth-focus-emphasize')).toBeDisabled();
     expect(screen.getByTestId('depth-focus-clear')).toBeDisabled();
@@ -99,7 +99,7 @@ describe('GlobalDepthControl — 個別フォーカス (FR-43, 常設・disabled
     renderControl({ activeFeatureLabel: null, activeFeatureAbsent: true });
     const apply = screen.getByTestId('depth-focus-apply');
     expect(apply).toBeDisabled();
-    expect(apply).toHaveTextContent('選んだ地物はこの年に存在しません');
+    expect(apply).toHaveTextContent('選択中の地物はこの年に存在しません');
     expect(apply.textContent).not.toMatch(/area-/);
   });
 

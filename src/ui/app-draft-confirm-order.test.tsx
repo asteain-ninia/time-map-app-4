@@ -1,5 +1,5 @@
 // 道具の描きかけと右サイドバーの入力が両方あるときの確認の順と、保存が断られた画面の描きかけの扱い。
-// 道具の確認が先で、［続ける］なら点も入力も残る。［捨てる］の後に、まだ要るときだけ
+// 道具の確認が先で、［続ける］なら点も入力も残る。［破棄する］の後に、まだ要るときだけ
 // 右サイドバーの確認を出す。2 枚は重ならない。実際の App で見る（差し替えるのは店の控えだけ）。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -164,7 +164,7 @@ describe('やり直しで選択が動いたとき、道具の確認が先に 1 �
     });
 
   it.each(Object.entries(DRAWINGS))(
-    '%s: ［捨てる］の後に右サイドバーの確認が出て、［元の場所へ戻る］で入力へ戻れる', async (_name, c) => {
+    '%s: ［破棄する］の後に右サイドバーの確認が出て、［元の場所に戻る］で入力へ戻れる', async (_name, c) => {
       const app = await withTypedName();
       await c.draw(app);
       await c.redo(app);
@@ -244,7 +244,7 @@ async function toRejected(): Promise<AppBench> {
   return app;
 }
 
-/** 断られた画面のまま、［戻って直す］で点と名前が戻る。 */
+/** 断られた画面のまま、［戻って編集］で点と名前が戻る。 */
 async function expectStillHeld(app: AppBench): Promise<void> {
   expect(phase()).toBe('rejected');
   await app.click('add-rejected-back');
@@ -258,11 +258,11 @@ describe('追加の保存が断られた画面も、ほかの描きかけと同�
     ['道具を「選択」へ替える', (app) => app.click('tool-edit.select')],
     ['線の追加へ替える', (app) => app.click('tool-add.line')],
     ['鍵を「読むだけ」にする', (app) => app.click('mode-view')],
-    ['編集メニューの［選択を外す］', (app) => runCommand(app, 'edit', COMMAND_ID.EditDeselect)],
+    ['編集メニューの［選択を解除］', (app) => runCommand(app, 'edit', COMMAND_ID.EditDeselect)],
     ['年を動かす', (app) => app.moveTo(1600)],
   ];
 
-  it.each(leaving)('%s: ［続ける］なら何も失わず、［捨てる］なら捨てたものを言う', async (_name, leave) => {
+  it.each(leaving)('%s: ［続ける］なら何も失わず、［破棄する］なら捨てたものを言う', async (_name, leave) => {
     const app = await toRejected();
     await leave(app);
     expect(app.has('add-draft-discard-confirm')).toBe(true);
@@ -275,7 +275,7 @@ describe('追加の保存が断られた画面も、ほかの描きかけと同�
     expect(app.text('statusbar-result')).toContain(DRAFT_DISCARD_STRINGS.discardedShapeAndTyped);
   });
 
-  it.each(leaving)('%s: ［続ける］の後に［戻って直す］で点と名前が戻る', async (_name, leave) => {
+  it.each(leaving)('%s: ［続ける］の後に［戻って編集］で点と名前が戻る', async (_name, leave) => {
     const app = await toRejected();
     await leave(app);
     await app.click('add-draft-discard-no');
@@ -296,7 +296,7 @@ describe('追加の保存が断られた画面も、ほかの描きかけと同�
     await expectStillHeld(app);
   });
 
-  it('Esc は［戻って直す］と同じで、確認を出さず点を打つ局面へ戻る。名前も残る', async () => {
+  it('Esc は［戻って編集］と同じで、確認を出さず点を打つ局面へ戻る。名前も残る', async () => {
     const app = await toRejected();
     await app.key('Escape');
     expect(phase()).toBe('drawing');

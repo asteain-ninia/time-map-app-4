@@ -19,6 +19,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { BasicInfoForm } from './BasicInfoForm';
 import type { PropertyEditValues } from './contracts';
 import { valuesFromFeature } from './edit-intent';
+import { STYLE_STRINGS } from './messages';
 
 afterEach(cleanup);
 
@@ -75,7 +76,7 @@ const autoBox = (): HTMLInputElement =>
 const fillPicker = (): HTMLInputElement =>
   within(section()).getByLabelText('通常表示色', { exact: true }) as HTMLInputElement;
 const fillOpacity = (): HTMLInputElement =>
-  within(section()).getByLabelText('通常表示色透過', { exact: true }) as HTMLInputElement;
+  within(section()).getByLabelText(`${STYLE_STRINGS.fillColorLabel}${STYLE_STRINGS.opacityLabel}`, { exact: true }) as HTMLInputElement;
 
 describe('自動配色の往復（G-15）— 覚えは下書きと同じ場所に持つ', () => {
   it('保存済みが ON: OFF → 色と透過を打つ → 欄が外れて付き直る → ON → OFF でも、打った値が残る', () => {

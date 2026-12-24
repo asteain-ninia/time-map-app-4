@@ -193,7 +193,7 @@ const EDITING_MENU_ITEMS: ReadonlySet<string> = new Set<string>([
   MENU_ITEM_KIND.Delete,
   MENU_ITEM_KIND.DeleteVertex,
   MENU_ITEM_KIND.EditProperties,
-  // FR-57「この年に錨を作る」も保存形式を書き換えるので編集項目に数える。
+  // FR-57「この年に歴史の錨を作成」も保存形式を書き換えるので編集項目に数える。
   MENU_ITEM_KIND.CreateAnchorHere,
   MENU_ITEM_KIND.Unshare,
   MENU_ITEM_KIND.Split,
@@ -403,7 +403,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     },
   },
   {
-    name: '⑫ 背景地図の差し替え（設定ダイアログの差し替えボタン）',
+    name: '⑫ ベースマップの差し替え（設定ダイアログの差し替えボタン）',
     canChange: (mode) => {
       // 差し替えの実処理は U39 側にあるので、ここでは「起動要求が飛ぶか」を見る。
       // 飛ばなければ差し替えは絶対に起きない（要求以外の入口が無いことは実装で確認済み）。
@@ -416,7 +416,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     },
   },
   {
-    name: '⑬ タイムライン範囲（設定ダイアログのタイムライン最大年）',
+    name: '⑬ 時間軸の範囲（設定ダイアログの時間軸の最大年）',
     canChange: (mode) => {
       const store = openSettingsDialog(mode);
       const input = screen.getByLabelText(
@@ -430,19 +430,19 @@ const CHANGE_PATHS: readonly ChangePath[] = [
   },
   {
     // **この行と次の行もまだ純関数だけを見ている**（GPT #13。増分 5 の手直しでは
-    // 直していない）。「どこへでも移動」を実際に開いて `>` を打つ形へ寄せるのは、
-    // その部品の道具立てを作るところからになる。**次に「どこへでも移動」を触る増分で。**
+    // 直していない）。「検索して移動」を実際に開いて `>` を打つ形へ寄せるのは、
+    // その部品の道具立てを作るところからになる。**次に「検索して移動」を触る増分で。**
     //
-    // 増分 4 の手直し C1。「どこへでも移動」（Ctrl+P）の `>` はコマンドを直に
+    // 増分 4 の手直し C1。「検索して移動」（Ctrl+P）の `>` はコマンドを直に
     // `registry.dispatch` へ渡していたので、**権限の軸を素通り**していた
     // （読むだけでも `>削除` `>面を描く` が走る）。可否も実行も
     // `resolveCommandEnabled` の 1 本を通す形にしたので、ここで経路として固定する。
-    name: '⑭ どこへでも移動（Ctrl+P）の「> 削除」',
+    name: '⑭ 検索して移動（Ctrl+P）の「> 削除」',
     canChange: (mode) =>
       resolveCommandEnabled(COMMAND_ID.EditDelete, { runnable: true, mode }),
   },
   {
-    name: '⑮ どこへでも移動（Ctrl+P）の「> 面を描く」',
+    name: '⑮ 検索して移動（Ctrl+P）の「> 面を描く」',
     canChange: (mode) =>
       resolveCommandEnabled(COMMAND_ID.ToolsAddFace, { runnable: true, mode }),
   },

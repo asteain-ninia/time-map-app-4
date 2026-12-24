@@ -69,14 +69,14 @@ describe('parentAbsenceNotice', () => {
     const text = parentAbsenceNotice(histories([[3400, 3600]]), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar);
     expect(text).toBe(PARENT_ABSENCE_STRINGS.parentEnds('北州', '3600年', null));
     expect(text).toContain('「北州」');
-    expect(text).toContain('その年もこの上位領域を指す地物は、最上位になります');
-    expect(text).not.toContain('再び現れ');
+    expect(text).toContain('その年も所属先にこの上位領域を指定している地物は最上位になります');
+    expect(text).not.toContain('再び存在');
   });
 
   it('途切れて再び現れる親: 再び現れる年と、その年も所属が続く場合の読み方を言う', () => {
     const text = parentAbsenceNotice(histories([[3400, 3600], [3700, null]]), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar);
-    expect(text).toContain('3700年に上位領域が再び現れます');
-    expect(text).toContain('その年もこの上位領域を指す地物は、その下位領域になります');
+    expect(text).toContain('3700年に上位領域が再び存在するため');
+    expect(text).toContain('その年も所属先にこの上位領域を指定している地物はその下位領域になります');
   });
 
   it('引き継ぎが止まる年に親が再び現れる形でも、再び現れる年を言う（B395）', () => {
@@ -103,7 +103,7 @@ describe('parentAbsenceNotice', () => {
 describe('mergeParentAbsenceNotice', () => {
   it('所属変更と同じく、親を指す地物に限って最上位になると言う（B395）', () => {
     const text = mergeParentAbsenceNotice(histories([[3400, 3600]]), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar);
-    expect(text).toContain('その年もこの上位領域を指す地物は、最上位になります');
+    expect(text).toContain('その年も所属先にこの上位領域を指定している地物は最上位になります');
     expect(text).not.toContain('その年から最上位になります');
   });
 });

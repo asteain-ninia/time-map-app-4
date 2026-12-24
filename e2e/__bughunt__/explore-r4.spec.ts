@@ -469,7 +469,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
               if ((await page.getByTestId('knife-rejected').count()) > 0) {
                 const m = ((await page.getByTestId('knife-rejected').textContent()) ?? '').trim();
                 record('knife-rejected', `split rejected: ${m}`);
-                // **［やめる］はオプションバーの確定欄へ移った**（増分 5 の手直し B3）。
+                // **［キャンセル］はオプションバーの確定欄へ移った**（増分 5 の手直し B3）。
                 // 地図側に残っているのは `hidden` の観測ミラーだけなので、旧い
                 // `knife-rejected-dismiss` を押しても永久に空振りする。
                 await page.getByTestId('knife-cancel').click().catch(() => undefined);
@@ -615,7 +615,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
         // feature edited at different times grows its anchor series; the rows must
         // stay ascending + non-overlapping (錨列の昇順・非重複).
         await leaveViewMode(page);
-        const fwd = page.getByRole('button', { name: '1年次へ進む' });
+        const fwd = page.getByRole('button', { name: '1年後へ進む' });
         for (let i = 0; i < 4; i += 1) {
           await fwd.click().catch(() => undefined);
           await page.waitForTimeout(60);
@@ -634,7 +634,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
       // DEEP METAMORPHIC: time forward∘back identity + undo/op∘redo identity.
       // =========================================================================
       await goView(page);
-      const fwd2 = page.getByRole('button', { name: '1年次へ進む' });
+      const fwd2 = page.getByRole('button', { name: '1年後へ進む' });
       const back2 = page.getByRole('button', { name: '1年前へ戻る' });
       const cur = page.getByTestId('timeline-current');
       const t0 = ((await cur.textContent()) ?? '').trim();

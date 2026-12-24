@@ -208,7 +208,7 @@ export function dispatchMenuItem(
       };
     }
     case MENU_ITEM_KIND.CreateAnchorHere: {
-      // FR-57 / 設計書 §D.3「この年に錨を作る」— プロパティ編集と同じ対象解決（対象地物 1 件）。
+      // FR-57 / 設計書 §D.3「この年に歴史の錨を作成」— プロパティ編集と同じ対象解決（対象地物 1 件）。
       // 意図が運ぶのは相手の id だけで、「いま見ている年」も「錨があるか」も shell 側が
       // 生きた値から決める（純粋な dispatch は時刻を知らない）。
       if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
@@ -291,7 +291,7 @@ export function dispatchMenuItem(
       return { kind: FLOW_KIND.BulkKindLabel, featureIds: marked };
     }
     case MENU_ITEM_KIND.EndHere: {
-      // 「この年に終わったことにする」（設計書 §A.3 の入口 A）。削除ではなく錨の
+      // 「この年で終了する」（設計書 §A.3 の入口 A）。削除ではなく錨の
       // 存続期間に終了を打つので、意図が運ぶのは相手の id だけ（年は shell が生きた
       // 値から決める＝純粋な dispatch は時刻を知らない）。
       if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);

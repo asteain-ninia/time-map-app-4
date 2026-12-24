@@ -230,18 +230,18 @@ describe('launchMenuItem — FR-113 Phase 2 強調 (SetFeatureEmphasis, 個別�
   });
 });
 
-// FR-57 / 設計書 §D.3 — 右クリックの「この年に錨を作る」。App 側は「対象を選んでから既存の
+// FR-57 / 設計書 §D.3 — 右クリックの「この年に歴史の錨を作成」。App 側は「対象を選んでから既存の
 // コマンド 1 本を投げる」だけなので、この継ぎ目の仕事は「対象の id をポートへ渡す」ことに尽きる。
 // 押せるかどうか（その年に錨があるか・年ちょうどか・読むだけでないか）は 1 か所（コマンドの
 // canRun と権限の関門）が決めるので、ここでは 2 つ目の判定をしない（教訓 5.13）。
-describe('launchMenuItem — FR-57 この年に錨を作る (CreateAnchorHere)', () => {
-  /** modelForA に「この年に錨を作る」を足したもの（メニューを開いた時点で凍る）。 */
+describe('launchMenuItem — FR-57 この年に歴史の錨を作成 (CreateAnchorHere)', () => {
+  /** modelForA に「この年に歴史の錨を作成」を足したもの（メニューを開いた時点で凍る）。 */
   const modelWithCreateAnchor = (): ContextMenuModel => {
     const base = modelForA();
     return { ...base, items: [...base.items, enabledItem(MENU_ITEM_KIND.CreateAnchorHere)] };
   };
 
-  it('この年に錨を作る → createAnchorHere ポートを対象の id で呼ぶ', () => {
+  it('この年に歴史の錨を作成 → createAnchorHere ポートを対象の id で呼ぶ', () => {
     const { ports, calls } = makePorts(rootWithA(true));
     launchMenuItem(MENU_ITEM_KIND.CreateAnchorHere, modelWithCreateAnchor(), ports);
     expect(calls['createAnchorHere']).toEqual([[A]]);

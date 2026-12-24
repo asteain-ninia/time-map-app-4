@@ -102,7 +102,7 @@ describe('RepairDialog (FR-106 一覧表示 + 動的選択肢, 受け入れ基�
     for (const label of ['0年1月', '0年12月', '0年3月4日', '0年3月5日', '9年']) {
       expect(screen.getByText(`${REPAIR_STRINGS.fieldTime}: ${label}`)).toBeInTheDocument();
     }
-    for (const range of ['紀元前2年4月から紀元前2年5月6日まで（終点を含む）', '1年7月8日から先（終わりなし）']) {
+    for (const range of ['紀元前2年4月から紀元前2年5月6日まで（終点を含む）', '1年7月8日以降（終了年なし）']) {
       expect(screen.getByText(`${REPAIR_STRINGS.fieldRange}: ${range}`)).toBeInTheDocument();
     }
   });
@@ -265,10 +265,10 @@ describe('RepairDialog — 増分 8D（N-22）', () => {
       '存在しない頂点を 2 個参照しています。',
     );
     expect(describeInconsistencyDetail({ ...base, detail: 'count:3' })).toBe(
-      '同じ地物の歴史が 3 本あります。',
+      '同じ地物の歴史が 3 件あります。',
     );
     expect(describeInconsistencyDetail({ ...base, detail: 'point-line-parent' })).toBe(
-      '点情報か線情報を上位領域にしています（上位領域にできるのは面情報だけです）。',
+      '点情報または線情報が上位領域に指定されています。上位領域にできるのは面情報のみです。',
     );
     expect(describeInconsistencyDetail({ ...base, detail: 'INV-1' })).toBeNull();
     expect(describeInconsistencyDetail(base)).toBeNull();
@@ -283,7 +283,7 @@ describe('RepairDialog — 増分 8D（N-22）', () => {
     expect(describeInconsistency(inc)).not.toContain('f-9-1');
     // 増分 8D の手直し: 報告しか無いときは「名前が無い」とは言わない（名前があっても欄に ID が
     // 入ってくる種類なので、分からないだけ）。
-    expect(describeInconsistency(inc)).toContain('名前の分からない地物 1 件');
+    expect(describeInconsistency(inc)).toContain('名称不明の地物 1 件');
     expect(describeInconsistency(inc)).not.toContain('名前のない地物');
   });
 

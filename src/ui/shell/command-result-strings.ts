@@ -19,7 +19,7 @@ export const COMMAND_LABEL_TEXT = {
   palette: '配色の変更',
   // 設定の板の［保存］でプロジェクト設定を変えた（バグ狩り 2026-11-08-3 の 1-4。パレットだけなら palette）。
   settings: '設定の変更',
-  baseMapReplace: '背景地図の差し替え',
+  baseMapReplace: 'ベースマップの差し替え',
   unshare: '頂点の共有解除',
   // 「◯◯を行いました」に繋いだときに日本語として読める名詞句にする（増分 4 の手直し F3）。
   editName: '名前の変更',
@@ -27,11 +27,11 @@ export const COMMAND_LABEL_TEXT = {
   editReference: '参照名の変更',
   editColor: '色の変更',
   editNote: '作業メモの変更',
-  createAnchor: 'この年に錨を作る記録',
+  createAnchor: '歴史の錨の追加',
   // 輪郭の道具（増分 5 の手直し E3）。「リング」は内部語なので §H.1 の第一表記「穴・飛び地」で言う。
   ringAdd: '穴・飛び地の追加',
   ringDelete: '穴・飛び地の削除',
-  bulkKindLabel: 'まとめての種別付け',
+  bulkKindLabel: '種別ラベルの一括設定',
   // 地図の上で形を直す操作（B138。以前は全部「素性の変更」と言っていた）。
   vertexMove: '頂点の移動',
   featureMove: '地物の移動',
@@ -53,13 +53,13 @@ export const RESULT_STRINGS = {
    */
   done: (labelJa: string, targetName?: string | null): string =>
     targetName === null || targetName === undefined || targetName === ''
-      ? `${labelJa}を行いました`
-      : `${targetName}: ${labelJa}を行いました`,
+      ? `${labelJa}を実行しました`
+      : `${targetName}: ${labelJa}を実行しました`,
   /**
    * 右の欄の［保存］で、その年に錨が無かったので新しく作ったとき、結果の文の後ろに続ける文（B172）。
    * 取り消し・やり直しの文には付けない（操作名は変えた欄の名前のまま）。
    */
-  anchorCreatedHere: 'この年に錨を作りました',
+  anchorCreatedHere: 'この年に歴史の錨を作成しました',
   /** 元に戻す枠と取り消しの文で言う「何の操作か」（「南ケナ州の素性の変更」）。名前が無ければ操作名だけ。 */
   undoTarget: (labelJa: string, targetName: string | null): string =>
     targetName === null ? labelJa : `${targetName}の${labelJa}`,

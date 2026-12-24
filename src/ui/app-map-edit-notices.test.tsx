@@ -112,7 +112,7 @@ it('合体で作った最上位の地物を同じ年に最上位へ指定して�
   await waitFor(() => expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
   const preview=app.text('reparent-preview');
   expect(preview).not.toContain(REPARENT_STRINGS.previewRecordsUnavailable);
-  expect(preview).not.toContain('新しく作ります');
+  expect(preview).not.toContain('の記録を作成します');
   expect(app.store.getState().domain).toBe(before);
   await app.click('reparent-options-confirm');
   await waitFor(() => expect(app.has('reparent-options-dialog'), app.text('reparent-options-message')).toBe(false));
@@ -138,8 +138,8 @@ it.each([1000,1200])('B466: 所属変更の年%iで新設・変更・除去の�
   await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
   const preview=app.text('reparent-preview');
   expect(preview).not.toContain(REPARENT_STRINGS.previewRecordsUnavailable);
-  if(start===1000) expect(preview).toContain('新しく作ります');
-  else expect(preview).not.toContain('新しく作ります');
+  if(start===1000) expect(preview).toContain('の記録を作成します');
+  else expect(preview).not.toContain('の記録を作成します');
   expect(app.store.getState().domain).toBe(before);
   await app.click('reparent-options-confirm');
   await waitFor(()=>expect(app.has('reparent-options-dialog')).toBe(false));
@@ -147,7 +147,7 @@ it.each([1000,1200])('B466: 所属変更の年%iで新設・変更・除去の�
   const actual=affiliationRecordPreview(before,after,CAL);
   expect(actual).not.toBeNull();
   for(const line of actual ?? []) expect(preview).toContain(line);
-  if(start===1200) expect(preview).toContain('から取り除きます');
+  if(start===1200) expect(preview).toContain('の記録を削除します');
   expect(checkConsistency(after,CAL).inconsistencies).toEqual([]);
   await app.click('menu-edit');
   const undo=screen.getAllByRole('menuitem').find(item=>item.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]));
@@ -185,7 +185,7 @@ it('Q25: 自動配色の追加記録も所属変更の確認に含める',async(
   expect(added.map(h=>h.featureId).sort()).toEqual(['a','b','c','d','p']);
   for(const name of ['甲','乙','丙','丁','親']){
     expect(preview).toContain(`「${name}」`);
-    expect(previewLines.filter(line=>line.startsWith('自動配色で、') && line.includes('1200年の記録を直します。')).some(line=>line.includes(`「${name}」`))).toBe(false);
+    expect(previewLines.filter(line=>line.startsWith('自動配色で、') && line.includes('1200年の記録を変更します。')).some(line=>line.includes(`「${name}」`))).toBe(false);
   }
   expect(checkConsistency(after,CAL).inconsistencies).toEqual([]);
 });
@@ -226,7 +226,7 @@ it('Q25: 実Appで入力・未保存の印・読み込みの旗を変えても�
   await waitFor(()=>expect(spy).toHaveBeenCalledTimes(2));
   await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
   const preview=app.text('reparent-preview');
-  const recordLines=Array.from(screen.getByTestId('reparent-preview').querySelectorAll('li'), e=>e.textContent??'').filter(line=>line.includes('1200年の記録を') && line.endsWith('に新しく作ります。'));
+  const recordLines=Array.from(screen.getByTestId('reparent-preview').querySelectorAll('li'), e=>e.textContent??'').filter(line=>line.endsWith('に1200年の記録を作成します。'));
   expect(recordLines.some(line=>line.includes('「新国名」'))).toBe(true);
   expect(recordLines.join('')).not.toContain('__B466_PREVIEW_AGGREGATE__');
   await app.click('reparent-options-confirm');
@@ -238,7 +238,7 @@ it('Q25: 実Appで入力・未保存の印・読み込みの旗を変えても�
   const added=affiliationRecordChanges(before,after,CAL)?.filter(c=>c.kind==='added')??[];
   expect(added.map(c=>c.name).sort()).toEqual(['leaf-a','leaf-b','新国名'].sort());
   for(const change of added)expect(preview).toContain(`「${change.name}」`);
-  expect(preview).toContain('自動配色で、1200年の記録を「leaf-b」に新しく作ります');
+  expect(preview).toContain('自動配色で、「leaf-b」に1200年の記録を作成します');
   expect(checkConsistency(after,CAL).inconsistencies).toEqual([]);
 });
 
@@ -287,10 +287,10 @@ describe('地図の経度中心を切り替えても穴を追加・削除でき�
 
 describe('B466: 直轄領の記録の本数は名前の扱いに従う', () => {
   it.each([
-    { label: 'A 空欄・後年改名', rename: true, first: undefined, final: '', missing: '1500年の記録を「新国 直轄領」に新しく作ります。' },
-    { label: 'A 既定名・後年改名', rename: true, first: undefined, final: '旧国 直轄領', missing: '1500年の記録を「新国 直轄領」に新しく作ります。' },
-    { label: 'B 空欄・後年統合', rename: false, first: '', final: '', missing: '1800年の記録を「甲国 直轄領」から取り除きます。' },
-    { label: 'C 同じ利用者名・後年統合', rename: false, first: '直', final: '直', missing: '1800年の記録を「直」から取り除きます。' },
+    { label: 'A 空欄・後年改名', rename: true, first: undefined, final: '', missing: '「新国 直轄領」に1500年の記録を作成します。' },
+    { label: 'A 既定名・後年改名', rename: true, first: undefined, final: '旧国 直轄領', missing: '「新国 直轄領」に1500年の記録を作成します。' },
+    { label: 'B 空欄・後年統合', rename: false, first: '', final: '', missing: '「甲国 直轄領」から1800年の記録を削除します。' },
+    { label: 'C 同じ利用者名・後年統合', rename: false, first: '直', final: '直', missing: '「直」から1800年の記録を削除します。' },
     { label: '新しい利用者名・後年改名', rename: true, first: undefined, final: '新しい直轄領', missing: undefined },
   ])('$label', async ({rename, first, final, missing}) => {
     const a = leafTile('a', 0, 0, 10, 10);

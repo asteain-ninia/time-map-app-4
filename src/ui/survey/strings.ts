@@ -13,62 +13,62 @@ export const SURVEY_STRINGS = {
    * なった）ので、モードを名乗るのはもう嘘である。ほかの 11 個の道具と同じ「絵文字 ＋
    * 動詞」の形に揃える。
    */
-  modeLabel: '📏 測る',
+  modeLabel: '📏 測量',
   /** レールの「測る」の吹き出し（BH1-18）。ほかの道具と同じ操作ガイドの形。 */
-  modeTooltip: '地図の 2 点を指定して、距離を測ります',
+  modeTooltip: '地図上の 2 点をクリックして距離を測ります',
   /**
    * オプションバーの道具名の区画（112px）に出す名前。レールと同じ語にする ――
    * 押したボタンと帯の名前が違うと、いま何を持っているのかが分からない（§C.4）。
    */
-  toolName: '📏 測る',
-  /** 確定欄（176px）の［測量を終える］（設計書 §C.4 の「確定」の列）。 */
-  finishLabel: '測量を終える',
+  toolName: '📏 測量',
+  /** 確定欄（176px）の［測量を終了］（設計書 §C.4 の「確定」の列）。 */
+  finishLabel: '測量を終了',
   /** 対象欄に出す「まだ 1 点も押していない」。 */
-  targetNone: '（まだ測っていません）',
+  targetNone: '（未計測）',
   /** 対象欄に出す「始点だけ押した」。 */
-  targetStartOnly: '始点だけ指定',
+  targetStartOnly: '始点のみ指定',
   /** 対象欄に出す確定した線の本数。 */
-  targetLines: (n: number): string => `測った線 ${String(n)} 本`,
+  targetLines: (n: number): string => `測量線 ${String(n)} 本`,
   /**
    * 次の一手（測量を始めた直後）。
    *
    * 地図の左クリックは測量に使う。測った線から外れた右クリックでは地物を選べるため、
    * 地物を選べないとは一律に言わない（B68 / N-54 / 設計書 §C.4）。
    */
-  nextStepIdle: '左クリックで 2 点を指定すると、距離が出ます。',
+  nextStepIdle: '左クリックで 2 点を指定すると、距離を表示します。',
   /**
    * 右クリックで当たった測量の線が **1 本だけ**のときの項目（増分 8C / 設計書 §E.1 V15）。
    * 消えるのは正距円筒の線と大円の線の 2 本セット。
    */
-  removeThisLine: 'この線を消す',
+  removeThisLine: 'この線を削除',
   /**
    * 当たった線が **2 本以上**（交差・重なり）のときの項目。測量ごとに 1 項目ずつ並べ、
    * どの線かを大円の距離で言い分ける（「1,234km の線を消す」。設計書 §E.1 V15 の 3）。
    */
-  removeLineOfKm: (km: string): string => `${km} の線を消す`,
+  removeLineOfKm: (km: string): string => `${km} の線を削除`,
   /**
    * 距離の文が **ほかの候補と同じになったとき** だけ添える端点（増分 8C の手直し / GPT #1）。
    * 「1,234km の線を消す（北緯 10.0° 東経 20.0° → 北緯 10.0° 東経 40.0°）」。
    */
-  removeLineOfKmWithEnds: (km: string, ends: string): string => `${km} の線を消す（${ends}）`,
+  removeLineOfKmWithEnds: (km: string, ends: string): string => `${km} の線を削除（${ends}）`,
   /** 端点まで同じ線（同じ 2 点を 2 回測った）に添える、測った順。 */
   endsWithOrder: (ends: string, order: number): string => `${ends}・測った順で ${String(order)} 本目`,
   /** 右クリックで線を消したあとの状態行（増分 8C の手直し / 反証 #2）。［戻す］を添える。 */
-  lineRemoved: '測量の線を消しました',
+  lineRemoved: '測量の線を削除しました',
   /** 状態行の［戻す］ボタンの文字。 */
   restoreLineAction: '戻す',
   /** 読むだけで Ctrl+Z が止まり、状態行のボタンでなら線を戻せるとき。 */
-  restoreLineViewOnly: '測量の線は、横の［戻す］で戻せます。',
-  restoreLineHiddenViewOnly: '鍵を開けても、消した測量の線は戻りません。',
-  restoreLineUnavailable: '消した測量の線は、もう戻せません。',
+  restoreLineViewOnly: '測量の線は、横の［戻す］で元に戻せます。',
+  restoreLineHiddenViewOnly: '編集ロックを解除しても、削除した測量の線は戻りません。',
+  restoreLineUnavailable: '削除した測量の線は、もう元に戻せません。',
   /** ［戻す］・消した直後の Ctrl+Z で線を戻したあとの状態行。 */
-  lineRestored: '測量の線を戻しました',
+  lineRestored: '測量の線を元に戻しました',
   /**
    * 読み取りの色見本に添える説明（増分 8C / N-52）。見本は地図の線と同じ色・同じ線種で、
    * 正距円筒は実線、大円は破線。画面に出すのは見本の `title`（指を載せると読める）。
    */
-  legendEquirectangular: '地図の上のまっすぐな線（実線）',
-  legendGreatCircle: '地球の上の最短の道すじ（破線）',
+  legendEquirectangular: '地図上の直線（実線）',
+  legendGreatCircle: '地球上の最短経路（破線）',
   /** The clear-all button label (FR-15). */
   clearLabel: '測量結果をクリア',
   /** Panel heading for the measurement readout. */
@@ -97,13 +97,10 @@ export const SURVEY_STRINGS = {
   /**
    * 始点だけ押したあとの「次の一手」。
    *
-   * **「キャンセル」とは言わない**（増分 5 の手直し 2 回目 / Grok N6）。確定欄と 5 道具の
-   * 案内は全部「やめる」に揃えたのに、ここだけ「（Escでキャンセル）」が残っていた ――
-   * 同じ働きに 2 つの名前があると、どちらが何なのかを利用者が覚え直すことになる
-   * （§H.1 の用語集に「キャンセル」は無い）。打鍵の案内も設計書 §C.4 の測るの行に
-   * 揃えた言い方にする。
+   * 打鍵の案内は設計書 §C.4 の測るの行に揃える。Esc の働きは文中なので「中止します」と
+   * 言う（ボタンの名前は「キャンセル」。開発ガイド §2.12）。
    */
-  guideAwaitingEnd: 'もう一度クリックして終点を指定してください（Esc で測るのをやめます）。',
+  guideAwaitingEnd: 'もう一度クリックして終点を指定してください（Esc で中止します）。',
   /** Shown for an internal inconsistency (FR-117). */
   internalError: '内部エラーが発生しました。開発者へ報告してください。',
   /** Coordinate display-format group label (FR-16 切替, U37). */

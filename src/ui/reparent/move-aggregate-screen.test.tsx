@@ -168,7 +168,7 @@ describe('国を選んで所属を変えると、予告も確定も「国を残�
     expect(h.title).toBe(REPARENT_STRINGS.optionsTitleWithCount(1));
     expect(h.preview).toContain(REPARENT_STRINGS.previewInto(1, U));
     expect(h.preview).toContain(REPARENT_STRINGS.previewMovesWhole(A, 3));
-    expect(h.preview).not.toContain('自動で消えます');
+    expect(h.preview).not.toContain('存在しなくなります');
     expect(h.preview).not.toContain(REPARENT_STRINGS.previewDirectDomainLandLoss);
     const s = h.confirm();
     expect(['A', 'P', 'Q', 'D'].map((id) => parentAt(s, id, 1500))).toEqual(['U', 'A', 'A', 'A']);
@@ -216,7 +216,7 @@ describe('国を選んで所属を変えると、予告も確定も「国を残�
 
   it('その国の州を行き先にすると、理由を言って、押せない', () => {
     const h = open(ROOT, 1500, ['A'], REPARENT_CHOICE.Existing, 'P');
-    expect(screen.getByTestId('reparent-options-ineligible').textContent).toContain('対象の下位領域を新しい上位領域に指定することはできません');
+    expect(screen.getByTestId('reparent-options-ineligible').textContent).toContain('対象の下位領域を、新しい上位領域に指定することはできません');
     expect(h.confirmButton).toBeDisabled();
   });
 
@@ -225,7 +225,7 @@ describe('国を選んで所属を変えると、予告も確定も「国を残�
     const before = moved(moved(ROOT, ['W'], parentExisting(fid('P')), 0), ['U'], parentExisting(fid('P')), 2000);
     const h = open(before, 1500, ['A'], REPARENT_CHOICE.Existing, 'U');
     expect(screen.getByTestId('reparent-options-ineligible').textContent).toBe(
-      `2000年から「${U}」は「${A}」の下に入るので、「${A}」を「${U}」の下へは移せません。別の上位領域を選んでください。`,
+      `2000年から「${U}」が「${A}」の下位領域になるため、「${A}」を「${U}」の下位領域にはできません。別の上位領域を選んでください。`,
     );
     expect(h.confirmButton).toBeDisabled();
   });

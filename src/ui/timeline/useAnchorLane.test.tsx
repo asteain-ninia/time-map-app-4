@@ -3,7 +3,7 @@
 //
 // - B60: 年を大きく動かしても、時間軸と右の欄の錨の一覧が同じ系列を見る。下位領域 C が上位領域 P から Q へ
 //   移っても、C の記録は C の系列にあるので、時間軸は年に関わらず C の系列を描き、素材を作り直さない。
-// - B58・B31: 下位領域を選んで「この年に錨を作る」（Ctrl+K）を押すと、時間軸に印が 1 本増える。
+// - B58・B31: 下位領域を選んで「この年に歴史の錨を作成」（Ctrl+K）を押すと、時間軸に印が 1 本増える。
 
 import { act, render, renderHook, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -130,7 +130,7 @@ describe('useAnchorLane — 下位領域の時間軸は自分の系列を描く'
     );
   });
 
-  it('B58・B31: 下位領域で「この年に錨を作る」を押すと、時間軸に印が 1 本増える', () => {
+  it('B58・B31: 下位領域で「この年に歴史の錨を作成」を押すと、時間軸に印が 1 本増える', () => {
     const root = project();
     const { store, result } = renderLane(root, 1500);
     expect(result.current.source.starts).toHaveLength(2);

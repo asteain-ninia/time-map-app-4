@@ -294,7 +294,7 @@ describe('形', () => {
       hist('BS', [[0, under(box('BS', 20, 10, 30), 'B')]]),
     ]);
     expect(problems(root)).toEqual([]);
-    const refusal = '2000年の「A」と「B」を合わせた形を作れないため、結合できません。';
+    const refusal = '2000年の「A」と「B」を合わせた形を作成できないため、結合できません。';
     const result = tryMerge(root, 1000, ['A', 'B']);
     expect(result.status === PROCESS_STATUS.Rejected && result.message).toBe(refusal);
     const { features } = effectiveStateAt(root, timeOf(1000), calendar);
@@ -312,8 +312,8 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
     return mergeLaterNotice(root.histories, effectiveStateAt(root, at, calendar).features, targets.map(fid), at, calendar);
   };
   const wideAd = area('AD', [[['p0_0', 0, 0], ['p10_0', 10, 0], ['p10_10', 10, 10], ['p0_10', 0, 10], ['u', -4, 5]]]);
-  const partOf = (name: string): string => `「${name}」が終わり、結果地物から「${name}」の部分が外れます。`;
-  const back = (name: string, time: string): string => `「${name}」は${time}の記録で再び現れます（結果地物には入りません）。`;
+  const partOf = (name: string): string => `「${name}」が終了し、結合後の地物から「${name}」の部分が外れます。`;
+  const back = (name: string, time: string): string => `「${name}」は${time}の記録から再び存在します（結合後の地物には含まれません）。`;
   /** 国 A（直轄領の形が 300 年に変わる）と国 B（400 年に終わり、600 年に再び現れる）。 */
   const example = (withDirectDomain: boolean, times: readonly [When, When, When] = [300, 400, 600]): DomainProject => {
     const b = country('B', withDirectDomain ? ['BD', 'BS'] : ['BS']);
@@ -365,7 +365,7 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
     ]);
     expect(linesOf(root).inheritedLines).toEqual([
       `400年: 「A」の直轄領の形の変化を引き継ぎます。${partOf('B')}`,
-      '700年: 結果地物が終わります。',
+      '700年: 結合後の地物が終了します。',
     ]);
     expect(recordAt(merge(root, 100, ['A', 'B']), 'RES1', 700)).toBeUndefined();
   });
@@ -402,7 +402,7 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
       hist('BD', [[0, direct(bd, 'B')]]),
     ]);
     expect(problems(root)).toEqual([]);
-    expect(linesOf(root).inheritedLines).toEqual(['300年: 「A」の形を、結果地物の直轄領が引き継ぎます。']);
+    expect(linesOf(root).inheritedLines).toEqual(['300年: 「A」の形を、結合後の地物の直轄領が引き継ぎます。']);
   });
 
   it('直轄領の形と同じ年に、主体の名前も変わるなら、形の変化のほかは引き継がないと言う', () => {
@@ -413,7 +413,7 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
     ]);
     expect(linesOf(root)).toEqual({
       inheritedLines: ['300年: 「A」の直轄領の形の変化を引き継ぎます。'],
-      laterAnchorLines: ['「A」には、200年からの錨があります。', '「A」の300年からの錨は、形の変化のほかは引き継ぎません。'],
+      laterAnchorLines: ['「A」には、200年からの歴史の錨があります。', '「A」の300年からの歴史の錨のうち、引き継がれるのは形の変化だけです。'],
     });
   });
 

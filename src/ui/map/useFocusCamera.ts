@@ -46,7 +46,7 @@ export function useFocusCamera({
   /**
    * 地物へ視点を合わせる本体（下書きの関門より後ろ）。一覧の行（{@link focusCameraOnFeature}）と、
    * 下書きを片付けた道具の呼び直し（{@link focusCameraOnSelection}）が同じ 1 本を通るので、
-   * ［捨てる］のあとも一覧で選んだときと同じに、隠れていれば視点を合わせて「隠している」と言う
+   * ［破棄する］のあとも一覧で選んだときと同じに、隠れていれば視点を合わせて「隠している」と言う
    * （B118 (1) の残り。前は片付けた道具の呼び直しだけが表示条件の門で黙って止まっていた）。
    */
   const focusCameraOnFeatureNow = useCallback(

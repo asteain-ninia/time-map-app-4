@@ -74,7 +74,7 @@ test.describe('A9 — 取り消しで素性欄がドメインへ追従する', (
       // から、値が変わっていない保存は押せない**（旧版は押せて黙って何もしなかった）。
       // 以前はここで RENAMED が書き戻されていた。
       await expect(page.getByTestId('save-button')).toBeDisabled();
-      await expect(page.getByTestId('save-no-change-note')).toContainText('値が変わっていません');
+      await expect(page.getByTestId('save-no-change-note')).toContainText('値が変更されていません');
       await expect(page.getByTestId('save-message')).toHaveCount(0);
       await expect(nameAfterUndo).toHaveValue(ORIGINAL);
 

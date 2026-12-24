@@ -21,5 +21,5 @@ export const SHELL_IO_STRINGS = {
   // --- 設定のファイル（app-prefs.ts） ---
   prefsWriteFailedDetail: (message: string): string => `（${message}）`,
   prefsWriteFailed: (detail: string): string =>
-    `設定をファイルに書き込めませんでした${detail}。値は変えていません。`,
+    `設定をファイルに書き込めませんでした${detail}。値は変更していません。`,
 } as const;

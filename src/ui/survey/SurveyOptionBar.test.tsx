@@ -55,7 +55,7 @@ describe('SurveyOptionBar — 測るがオプションバーを使う（司令�
     expect(state.commit[0]?.label).toBe(SURVEY_STRINGS.finishLabel);
   });
 
-  it('確定欄の［測量を終える］が測量を止める（押して何が起きるかまで見る）', () => {
+  it('確定欄の［測量を終了］が測量を止める（押して何が起きるかまで見る）', () => {
     const store = makeStore();
     const optionBar = new OptionBarStore();
     render(<SurveyOptionBar<Record<string, never>> store={store} optionBar={optionBar} />);

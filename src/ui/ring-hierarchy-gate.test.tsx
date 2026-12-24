@@ -381,22 +381,22 @@ describe('editRejectionMessage', () => {
 
   it('動かした形を断ったなら、壊れ方と、どの面のどの年の形かを言う', () => {
     expect(editRejectionMessage(rejected([gate]))).toBe(
-      '動かした形を確定しませんでした。穴と穴が交わる形になるためです（「セクエンロ狭海」の1500年の形）。交わらない位置まで動かしてください。',
+      '穴と穴が交わるため、変更を確定しませんでした（「セクエンロ狭海」の1500年の形）。交わらない位置まで移動してください。',
     );
   });
 
   it('頂点の削除を断ったなら、「この頂点を消すと…ので消せません」と言う', () => {
     const tagged = tagRejectionOperation(rejected([gate]), EDIT_OPERATION.DeleteVertex, 1);
     expect(editRejectionMessage(tagged)).toBe(
-      'この頂点を消すと穴と穴が交わるので消せません（「セクエンロ狭海」の1500年の形）。頂点は消していません。',
+      'この頂点を削除すると穴と穴が交わるため、削除できません（「セクエンロ狭海」の1500年の形）。頂点は削除されていません。',
     );
     const many = tagRejectionOperation(rejected([gate]), EDIT_OPERATION.DeleteVertex, 3);
-    expect(editRejectionMessage(many)).toContain('選んだ頂点を消すと');
+    expect(editRejectionMessage(many)).toContain('選択した頂点を削除すると');
   });
 
   it('壊れ方ごとに言い方を替える（穴が外周からはみ出す）', () => {
     expect(editRejectionMessage(rejected([{ ...gate, breaks: RING_BREAK.HoleLeavesOuter }]))).toContain(
-      '穴が外周からはみ出す形になるため',
+      '穴が外周からはみ出すため',
     );
   });
 
@@ -615,7 +615,7 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
     expect(found.map((v) => v.breaks)).toEqual([RING_BREAK.NoArea]);
     const tagged = tagRejectionOperation(rejected(found), EDIT_OPERATION.DeleteVertex, 1);
     expect(editRejectionMessage(tagged)).toContain(RING_BREAK_PHRASE_TEXT.noArea);
-    expect(editRejectionMessage(tagged)).toContain('この頂点を消すと');
+    expect(editRejectionMessage(tagged)).toContain('この頂点を削除すると');
   });
 
   it('B409: 三角形の頂点を目盛りの上で一直線の位置へ動かす形を、面積が無いとして止める', () => {
@@ -858,6 +858,6 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
     const found = ringShapeViolationsIntroduced(project(faceOf(SQUARE)), project(faceOf(BOWTIE), 'a-2'));
     const tagged = tagRejectionOperation(rejected(found), EDIT_OPERATION.DeleteVertex, 1);
     expect(editRejectionMessage(tagged)).toContain(RING_BREAK_PHRASE_TEXT.selfCross);
-    expect(editRejectionMessage(tagged)).toContain('この頂点を消すと');
+    expect(editRejectionMessage(tagged)).toContain('この頂点を削除すると');
   });
 });

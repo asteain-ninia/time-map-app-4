@@ -201,7 +201,7 @@ export const RAW_PARENT_ID_READ_FILES = {
     '上位領域の欄。名前はその年の地物で引き直し（featureAt）、居なければ最上位と出す',
   'src/ui/property/anchor-diff.ts': '錨と錨の差分。記録どうしの比較なので生の値が正しい',
   'src/ui/property/useEndHere.ts':
-    '「終わったことにする」の断りの親の名前はその年で引き直す（featureByIdAt。居なければ記録の持ち主へ落ちる）。後の記録の所属（laterAffiliations）は、その記録の年で名前を引く',
+    '「この年で終了する」の断りの親の名前はその年で引き直す（featureByIdAt。居なければ記録の持ち主へ落ちる）。後の記録の所属（laterAffiliations）は、その記録の年で名前を引く',
   'src/ui/merge/MergeOptionsDialog.tsx':
     '地物の記録ではなく、ダイアログで選んだまとめ方（MergeCarriedChoice）の値。その年の候補に居なければ既定へ戻す',
   'src/ui/reparent/useReparentTool.ts':
@@ -351,7 +351,7 @@ export const RAW_RESOLVE_AT_FILES = {
   'src/ui/file-ops/FileOpsController.tsx': '保存の前の確認の文に出す名前を、その年の記録から引く（記録の食い違いを言う文）',
   'src/ui/property/PropertyPanel.tsx': '右の欄の歴史の錨の一覧で、その年に効いている錨に印を付ける（記録そのものを見せる）',
   'src/ui/property/interval-edit.ts':
-    '［○年に終わったことにする］で終わりを書く錨を引く（書く側）。押せるかは、その年に存在するか（featureByIdAt）で決める',
+    '［○年で終了する］で終わりを書く錨を引く（書く側）。押せるかは、その年に存在するか（featureByIdAt）で決める',
   'src/ui/ring-hierarchy-gate.ts': '編集の前のその年の面を、編集した地物の自分の歴史の錨から引く（記録どうしの比べ）',
   'src/ui/time/governing-series.ts': 'その年に効いている錨の地物と頂点の数（記録そのものを見せる）',
 };
@@ -385,7 +385,7 @@ export const CAST_NOTE = 'キャストの例外:';
  */
 export const VIOLATION_LIMITS = {
   /** §5.64 テストの中で、要素を探す言葉に日本語を直書きしている所。 */
-  textQueryLiterals: 215,
+  textQueryLiterals: 204,
   /** §5.39 オブジェクトリテラルをドメイン型へキャストしている所。 */
   domainLiteralCasts: 39,
 };

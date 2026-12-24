@@ -226,7 +226,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // `activeTool` here keeps the toolbar's pressed state and the session's armed state ONE
   // truth (教訓 5.2 全経路で破棄 + 単一の真実源). Same規約 as knife / drill / ring-edit.
   //
-  // **これは［やめる］を押されたときの経路だけである**（増分 5 の手直し B1）――
+  // **これは［キャンセル］を押されたときの経路だけである**（増分 5 の手直し B1）――
   // ボタンとして「やめる」を押したのは「この作業をやめる」という意思表示だから道具ごと
   // 降りてよい。**Escape はここを通らない**: Escape は 1 回で 1 段だけ戻る階段で、道具を
   // 降りるのは大域の `shell/escape-ladder.ts` の持ち場である（設計書 §D.4）。
@@ -365,7 +365,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // **なぜこの道具が自分で押し込むのか**: 結合は `targetIds` という自前の選択（複数）を
   // 持ち、セッションストアの `activeFeature` を書かない。だから帯を持っている
   // `ToolOptionBar` からは「いま何を相手にしているか」が見えず、実機では「結ぶ」を
-  // 構えているあいだ対象欄が「（選んでいません）」のままだった。`ToolOptionBar` は
+  // 構えているあいだ対象欄が「（未選択）」のままだった。`ToolOptionBar` は
   // この道具（と「所属」）については対象を押し込まない約束なので、ここが唯一の押し込み手。
   //
   // **`claim` はしない**。帯の持ち主は `ToolOptionBar` のままで、道具名「∪ 結ぶ」も
@@ -416,7 +416,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // layer sits above the map and forwards here only while a merge session runs.
   // --- 案内・断り・確定の列をオプションバーへ（増分 5d / 設計書 §C.4 / E-2 / N-27）---
   //
-  // 確定欄は 176px ＝ U-8 の下限（幅 60px）で 2 つが限度なので、［確定］［やめる］だけを
+  // 確定欄は 176px ＝ U-8 の下限（幅 60px）で 2 つが限度なので、［確定］［キャンセル］だけを
   // 置き、残りは設定欄へ差し込む（増分 3 の `add-undo` と同じ形）。**testid は 1 つも
   // 変えていない**（T-1: 役割で維持する。置き場が移っただけ）。
   const mergeCommit = useMemo(
@@ -579,7 +579,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
  * 1 か所に置き、道具ごとに写像表を作り直さない（教訓 5.29）。
  *
  * 0 件、または 1 件目がその年に居なくて引けないときは null（内部 id は画面に出さない、
- * U-1。器が「（選んでいません）」を出す）。
+ * U-1。器が「（未選択）」を出す）。
  */
 function describeMergeTargets(
   features: readonly Feature[],

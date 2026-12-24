@@ -400,10 +400,10 @@ describe('dispatchMenuItem — 共有解除は選択全体でなく共有部分�
   });
 });
 
-// FR-57 / 設計書 §D.3 — 「この年に錨を作る」の行き先。プロパティ編集と同じ対象解決
+// FR-57 / 設計書 §D.3 — 「この年に歴史の錨を作成」の行き先。プロパティ編集と同じ対象解決
 // (対象地物 1 件) を使い、専用の流れ (CreateAnchorHere) へだけ流す。
-describe('dispatchMenuItem — FR-57 この年に錨を作る (CreateAnchorHere)', () => {
-  it('この年に錨を作る → CreateAnchorHere 意図 (対象 feature id)', () => {
+describe('dispatchMenuItem — FR-57 この年に歴史の錨を作成 (CreateAnchorHere)', () => {
+  it('この年に歴史の錨を作成 → CreateAnchorHere 意図 (対象 feature id)', () => {
     const model = leafModel({ items: [enabledItem(MENU_ITEM_KIND.CreateAnchorHere)] });
     const r = dispatchMenuItem(MENU_ITEM_KIND.CreateAnchorHere, model);
     expect(r).toEqual({ kind: FLOW_KIND.CreateAnchorHere, featureId: fid('a') });

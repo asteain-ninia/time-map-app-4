@@ -1,7 +1,7 @@
-// ［表示］を押して開く板の［種別ごとの見え方］は、板の幅の中に収まる。
+// ［表示］を押して開く板の［種別ごとの表示］は、板の幅の中に収まる。
 //
 // 見つけた所: マニュアルの係争地の見本（20・21・22）の録画。窓 1280×800 で［表示］を開くと、
-// 板の幅 346px に対して種別の行が 869px あり、［隠す］［薄くする］［目立たせる］が板の右の
+// 板の幅 346px に対して種別の行が 869px あり、［非表示］［薄く表示］［強調］が板の右の
 // 外に出た。横に送ってボタンを出すと、今度は行の頭の種別の名前が左に隠れた。
 //
 // 根は 2 つあった:
@@ -40,7 +40,7 @@ test('［表示］の板で、種別の行の名前とボタンが板の幅の�
       .toEqual([1280, 800]);
     await loadSyntheticProject(page, 10);
     await leaveViewMode(page);
-    // 1 件に長い種別を付ける（右クリック →［まとめて種別を付ける］）。
+    // 1 件に長い種別を付ける（右クリック →［種別ラベルを一括設定］）。
     await page.getByTestId('ledger-mark-syn-0001').check();
     await page.getByTestId('feature-list-item-syn-0001').click({ button: 'right' });
     await page.locator('[data-item-kind="bulkKindLabel"]').click();

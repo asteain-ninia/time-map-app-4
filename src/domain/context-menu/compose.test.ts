@@ -50,7 +50,7 @@ interface BuildOpts {
   readonly emphasized?: ReadonlySet<FeatureId>;
   /** FR-113 Phase 2: features the 種別/深度軸 already emphasizes (the disabled-item axis). */
   readonly emphasizedByAxis?: ReadonlySet<FeatureId>;
-  /** FR-57: いま見ている年に錨があるか (「この年に錨を作る」の有効/無効だけを決める任意の入力)。 */
+  /** FR-57: いま見ている年に錨があるか (「この年に歴史の錨を作成」の有効/無効だけを決める任意の入力)。 */
   readonly hasAnchorAtCurrentTime?: boolean;
   /** 対象の印（増分 7）。 */
   readonly marked?: ReadonlySet<FeatureId>;
@@ -124,8 +124,8 @@ describe('composeContextMenu — 受け入れ基準 2: オブジェクト種類�
         build({ activeFeature: fid('p'), kinds: new Map([[fid('p'), FEATURE_KIND.Point]]) }),
       ),
     );
-    // 削除の入口 A（この年に終わったことにする）+ 共通 (削除・プロパティ編集・
-    // この年に錨を作る) + 対象の印 + 表示制御 (個別非表示・強調, 常に末尾)。
+    // 削除の入口 A（この年で終了する）+ 共通 (削除・プロパティ編集・
+    // この年に歴史の錨を作成) + 対象の印 + 表示制御 (個別非表示・強調, 常に末尾)。
     // **入口 A は削除より上**（設計書 §A.3。注記と実装が逆だったのを直した＝Fable #10）。
     // 面情報項目 (分割等) は出ない。
     expect(itemKinds(menu)).toEqual([
@@ -565,12 +565,12 @@ describe('resolveMenuTarget / compose — 受け入れ基準 8: UI 文脈優先�
   });
 });
 
-// FR-57 / 設計書 §D.3・§I.3 — 右クリックの「この年に錨を作る」。
+// FR-57 / 設計書 §D.3・§I.3 — 右クリックの「この年に歴史の錨を作成」。
 //
 // いま見ている年に、姿を変えずに歴史の錨を 1 本足す入口。素性欄の保存ボタンは「値が同じなら
 // 何もしない」ので、値を変えずに「1500 年から同じ姿が続く」を記録するにはこの専用の入口が要る。
 // 出す条件はプロパティ編集と同じ（対象の地物が 1 つに定まるとき）で、位置はその直後。
-describe('composeContextMenu — FR-57: この年に錨を作る', () => {
+describe('composeContextMenu — FR-57: この年に歴史の錨を作成', () => {
   const KINDS = [
     ['面情報(末端)', FEATURE_KIND.Leaf],
     ['点情報', FEATURE_KIND.Point],

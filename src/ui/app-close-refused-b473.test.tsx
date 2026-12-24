@@ -75,7 +75,7 @@ async function askClose(app: AppBench): Promise<boolean | undefined> {
 }
 
 describe('B473: 窓を閉じる操作を断ったら理由を出す', () => {
-  it('背景地図の縦横比の画面: 閉じずに理由を出し、画面はそのまま。［やめる］の後は閉じられる', async () => {
+  it('背景地図の縦横比の画面: 閉じずに理由を出し、画面はそのまま。［キャンセル］の後は閉じられる', async () => {
     const app = await replaceBasemap(async () => png3to2());
     expect(app.has('basemap-aspect-dialog')).toBe(true);
 

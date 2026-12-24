@@ -1,4 +1,4 @@
-// B490: 存続期間の編集（右サイドバーの［保存］・「この年に終わったことにする」・歴史の錨の削除）の確定の計算は、長ければ
+// B490: 存続期間の編集（右サイドバーの［保存］・「この年で終了する」・歴史の錨の削除）の確定の計算は、長ければ
 // 区切って進む。結果があとから届いても、記録・画面に残る入力・文は、止まらずに計算したときと同じになる。取りやめと
 // 断りでは、右サイドバーの未確定変更が残り、もう一度そのまま確定できる。
 // 重なりの解決で止まる道は `app-tools-conflict-cancel-b491.test.tsx` の「存続期間の編集」が見る。
@@ -167,8 +167,8 @@ const COMMITS: readonly (readonly [string, Case])[] = [
       await app.click('anchor-unend-impact-confirm');
     },
   }],
-  ['「この年に終わったことにする」', { world: twoAnchors, run: (app) => app.click('end-here') }],
-  ['「この年に終わったことにする」: 入力を捨てると答えた後', {
+  ['「この年で終了する」', { world: twoAnchors, run: (app) => app.click('end-here') }],
+  ['「この年で終了する」: 入力を捨てると答えた後', {
     world: twoAnchors,
     input: async () => { typeName(); },
     run: async (app) => {
@@ -177,7 +177,7 @@ const COMMITS: readonly (readonly [string, Case])[] = [
     },
   }],
   // 1050 年を見たまま 1200 年で終わらせるので、右サイドバーの編集対象も確定済みの内容も変わらない。
-  ['「この年に終わったことにする」: 時間軸の別の年で、入力を捨てると答えた後', {
+  ['「この年で終了する」: 時間軸の別の年で、入力を捨てると答えた後', {
     world: gapped,
     year: 1050,
     input: async () => { typeName(); },
@@ -321,7 +321,7 @@ describe('B490: 存続期間の編集の計算を区切って進める', () => {
 
   it.each(REFUSALS)('%s: 計算の後の断りも、止まらずに計算したときと同じ所で言い、入力が残る', async (_n, c) => {
     const expected = await whole(c);
-    expect(expected).toMatchObject({ undo: '0', message: expect.stringContaining('共有している頂点の位置が食い違う') as string });
+    expect(expected).toMatchObject({ undo: '0', message: expect.stringContaining('共有頂点の位置が一致しなくなる') as string });
     const { app, before, typed } = await calculating(c);
     await drain(app);
     expect(app.store.getState().domain).toBe(before);

@@ -70,7 +70,7 @@ export function SurveyControls<S>(props: SurveyControlsProps<S>): JSX.Element {
             store.getState().surveyDisable();
           } else {
             // 測量を始めると道具が外れる。描きかけ・素性の入力があれば
-            // 先に聞き、［捨てる］と答えられて初めて始める（B406）。
+            // 先に聞き、［破棄する］と答えられて初めて始める（B406）。
             store.getState().runAfterDraftSettled(() => store.getState().surveyEnable(), false, 'action');
           }
         }}

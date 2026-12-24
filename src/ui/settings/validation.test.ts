@@ -303,8 +303,8 @@ describe('空の欄は、どの欄でも「空です」と言って断る（1-12
   }
 
   it('空の文は欄の名前を言う（どの欄か分かる）', () => {
-    expect(REJECTION.empty('timelineMaxYear')).toContain('タイムライン最大年');
-    expect(REJECTION.empty('snapDistancePx')).toContain('共有頂点スナップ距離');
+    expect(REJECTION.empty('timelineMaxYear')).toContain('時間軸の最大年');
+    expect(REJECTION.empty('snapDistancePx')).toContain('吸着の許容範囲');
   });
 
   it('プロジェクト名は空でも通す（新規の既定が空のため）', () => {

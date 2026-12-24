@@ -218,7 +218,7 @@ it.each([
     mergeParentAbsenceNotice(root.histories, F('R'), 'Rの名', viewedYear, targets, calendar, liveExistenceIndex(root));
   expect(notice([F('A'), F('B')])).toBeNull();
   // 終わらない地物 S も結ぶなら、結果は R より長く続くので言う。
-  expect(notice([F('A'), F('S')])).toContain('2800年に終わる');
+  expect(notice([F('A'), F('S')])).toContain('2800年で終了して');
 });
 
 it('確定、取り消し、やり直し、年の移動と別のファイルで地物と頂点と存在する期間をその都度読み直す', () => {
@@ -302,7 +302,7 @@ function drawAndEditMaterial() {
       const f = featuresAt(root, Y(year)).find((feature) => feature.id === F(id));
       if (f === undefined) throw new Error('地物が無い');
       const result = makeAnchor.startProcess(createEditProposal(F(id), Y(year), { feature: f, vertices: [] }));
-      expect(result.status, 'この年に錨を作る ' + id + ':' + String(year)).toBe(PROCESS_STATUS.Committed);
+      expect(result.status, 'この年に歴史の錨を作成 ' + id + ':' + String(year)).toBe(PROCESS_STATUS.Committed);
       if (result.status === PROCESS_STATUS.Committed) root = result.state;
     }
   }

@@ -154,7 +154,7 @@ describe('切っていない記録でも、画面の読み手は地図と同じ�
     expect(existenceStatusAt(whole.existenceIndex, whole.featureId, y(1600)).kind).toBe('present');
   });
 
-  it('［○年に終わったことにする］: 存在しない年の U は断り、存在する年は U 自身の歴史の錨へ終わりを打つ', () => {
+  it('［○年で終了する］: 存在しない年の U は断り、存在する年は U 自身の歴史の錨へ終わりを打つ', () => {
     const root = chain(1500);
     expect(endHereTargetOf(root, U, y(1600), calendar)).toEqual({
       kind: 'refused',

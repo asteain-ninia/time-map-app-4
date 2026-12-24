@@ -184,9 +184,9 @@ test.describe('K-6 — 「読むだけ」では削除に手が届かない (N-03
       await page.mouse.click(cx, cy);
       await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
 
-      // **増分 7 の中身 5**: 削除の入口は 2 本になり、「全部の年から消す」ほうは
+      // **増分 7 の中身 5**: 削除の入口は 2 本になり、「すべての年から削除」ほうは
       // 畳んだ節「取り返しのつかないこと」の中にある（目立つ位置に立つのは
-      // 「この年に終わったことにする」）。節を開いてからボタンを見る。
+      // 「この年で終了する」）。節を開いてからボタンを見る。
       await page.getByTestId('sidebar-tab-properties').click();
       await openPropertySection(page, 'danger-zone');
       const deleteButton = page.getByTestId('delete-feature').getByRole('button');

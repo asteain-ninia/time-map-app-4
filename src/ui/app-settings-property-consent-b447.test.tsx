@@ -1,6 +1,6 @@
 // 設定で時間軸の範囲を狭めて、いま見ている年が範囲の外へ出るとき、右サイドバーに確定していない入力があれば、
 // 設定を保存する前に設定の画面の中で聞く（B492 と同じ考え）。保存した後では範囲も年も決まっていて、
-// ［元の場所へ戻る］を選べない。実際の App で見る。差し替えるのは、追加の保存を途中で止めるための時計だけ。
+// ［元の場所に戻る］を選べない。実際の App で見る。差し替えるのは、追加の保存を途中で止めるための時計だけ。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
@@ -364,7 +364,7 @@ describe('設定を開いている間に確認が立ったら、設定の上に�
   });
 });
 
-describe('［元の場所へ戻る］を選ぶと、入力した項目が残る', () => {
+describe('［元の場所に戻る］を選ぶと、入力した項目が残る', () => {
   const colorOf = (app: AppBench, year: number): string | undefined =>
     featureByIdAt(app.store.getState().domain, timePointYear(year), asFeatureId('a'))?.color.fillColor;
 
@@ -449,7 +449,7 @@ describe('［元の場所へ戻る］を選ぶと、入力した項目が残る'
   });
 });
 
-describe('［元の場所へ戻る］を選べない理由を言う場面', () => {
+describe('［元の場所に戻る］を選べない理由を言う場面', () => {
   /** 確認が戻れない理由を言い、捨てるだけを選べて、捨てれば閉じる。 */
   async function expectOnlyDiscard(app: AppBench, reason: string): Promise<void> {
     expect(app.has('draft-discard-confirm')).toBe(true);

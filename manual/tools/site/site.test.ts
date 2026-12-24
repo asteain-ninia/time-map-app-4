@@ -115,9 +115,9 @@ describe('画面の名前の突き合わせ', () => {
       entry({
         kind: 'function',
         evaluation: 'markers',
-        text: '〔年〕に錨を作って保存',
-        pattern: [{ param: 0, label: '年' }, 'に錨を作って保存'],
-        samples: ['1200年に錨を作って保存'],
+        text: '〔年〕に錨を作成して保存',
+        pattern: [{ param: 0, label: '年' }, 'に錨を作成して保存'],
+        samples: ['1200年に錨を作成して保存'],
       }),
       // 決まった文字の無い型は何にでも当たるので使わない
       entry({ kind: 'function', evaluation: 'markers', text: '「〔名前〕」', pattern: ['「', { param: 0, label: '名前' }, '」'] }),
@@ -133,8 +133,8 @@ describe('画面の名前の突き合わせ', () => {
   });
 
   it('埋め込みのある文は型で当てる。札だけの型は使わない', () => {
-    expect(isKnownScreenName('1500年に錨を作って保存', index)).toBe(true);
-    expect(isKnownScreenName('1500年に錨を作って保存する', index)).toBe(false);
+    expect(isKnownScreenName('1500年に錨を作成して保存', index)).toBe(true);
+    expect(isKnownScreenName('1500年に錨を作成して保存する', index)).toBe(false);
     expect(isKnownScreenName('「なんでも」', index)).toBe(false);
   });
 

@@ -71,7 +71,7 @@ function check(seed: number): void {
   const result = tryMerge(root, at, targets);
   if (result.status !== PROCESS_STATUS.Committed) {
     // 断るのは、合わせた形を作れない年があるときだけ。
-    expect(result.status === PROCESS_STATUS.Rejected && result.message).toContain('合わせた形を作れない');
+    expect(result.status === PROCESS_STATUS.Rejected && result.message).toContain('合わせた形を作成できない');
     seen.refused += 1;
     return;
   }

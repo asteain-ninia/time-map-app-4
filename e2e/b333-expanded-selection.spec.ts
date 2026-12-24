@@ -55,7 +55,7 @@ test('B333: status distinguishes an expanded outline from a folded fill', async 
     await expect.poll(async () => (await fills(page))[SYNTHETIC_NEST_PARENT_ID]).toBe(invisibleFill);
     expect((await fills(page))[childId]).toBeDefined();
     expect((await fills(page))[childId]).not.toBe(invisibleFill);
-    expect.soft(await status.textContent()).toContain('枠線だけ');
+    expect.soft(await status.textContent()).toContain('枠線のみ');
 
     // 背景を押して選択を外せば、足した枠線だけが消え、子は残る。
     const map = (await page.getByTestId('map-input-layer').boundingBox())!;

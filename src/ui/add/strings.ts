@@ -24,9 +24,9 @@ export const ADD_STRINGS = {
   completeLine: '線を確定',
   completeFace: '閉じて確定',
   completePoint: '点を確定',
-  cancel: 'やめる',
+  cancel: 'キャンセル',
   /** 保存が断られた画面から、点を打つ局面へ戻るボタン（B491）。分割・穴あけも同じ文を使う（B508）。 */
-  backToDrawing: '戻って直す',
+  backToDrawing: '戻って編集',
   undoVertex: '1 つ戻す',
   // property form
   formTitle: '新しい地物',
@@ -47,13 +47,13 @@ export const ADD_STRINGS = {
   saveNavigationNotApplied: (kind: SaveNavigationKind): string => {
     switch (kind) {
       case 'tool':
-        return '保存中に頼まれた道具の持ち替えは行いませんでした。もう一度持ち替えてください。';
+        return '保存中のため、ツールの切り替えは行いませんでした。保存が終わってから、もう一度切り替えてください。';
       case 'time':
-        return '保存中に頼まれた年の移動は行いませんでした。もう一度移動してください。';
+        return '保存中のため、年の移動は行いませんでした。もう一度移動してください。';
       case 'lock':
-        return '保存中に頼まれた「読むだけ」への切り替えは行いませんでした。もう一度切り替えてください。';
+        return '保存中のため、「閲覧のみ」への切り替えは行いませんでした。もう一度切り替えてください。';
       case 'other':
-        return '保存中に頼まれた操作は行いませんでした。もう一度行ってください。';
+        return '保存中のため、操作は実行されませんでした。もう一度行ってください。';
     }
   },
   // FR-62 の一時停止。「空間的な競合」は内部語なので、起きたことをそのまま言う。
@@ -63,24 +63,24 @@ export const ADD_STRINGS = {
   // --- 増分 3（吸着・拒否理由・N-51）。オプションバーの「次の一手」欄へ出す文 ---
 
   /** 面を描いている間の案内（設計書 §C.4 の表）。 */
-  nextStepFace: 'もう 1 点打つか、Enter で閉じて確定します',
+  nextStepFace: 'もう 1 点配置するか、Enter キーで閉じて確定します',
   /** 面を描き始める前（頂点 0 個）の案内。 */
-  nextStepFaceEmpty: '地図をクリックすると頂点を置きます',
+  nextStepFaceEmpty: '地図をクリックして頂点を配置します',
   /** 面がまだ閉じられない（頂点 1〜2 個）ときの案内。`n` は足りない数。 */
   nextStepFaceMore: (n: number): string => `あと ${String(n)} 点で閉じられます`,
-  nextStepLine: 'Enter で確定します',
-  nextStepLineEmpty: '地図をクリックすると頂点を置きます',
-  nextStepPoint: '地図をクリックすると点を置きます',
+  nextStepLine: 'Enter キーで確定します',
+  nextStepLineEmpty: '地図をクリックして頂点を配置します',
+  nextStepPoint: '地図をクリックして点を配置します',
   /** 道具名（オプションバーの 112px の区画）。 */
   toolNameFace: '▱ 面を描く',
   toolNameLine: '╱ 線を描く',
-  toolNamePoint: '· 点を置く',
+  toolNamePoint: '· 点を配置',
   /** 対象欄（240px）。`n` は打った頂点の数。 */
   targetVertices: (n: number): string => `頂点 ${n} 個（未確定）`,
   /** 対象欄（240px）。形を確定したあと（素性を入力している局面）。 */
   targetVerticesConfirmed: (n: number): string => `頂点 ${n} 個（確定済み）`,
   /** 素性を入力している局面の「次の一手」（設計 S3-4）。 */
-  nextStepPropertyForm: '名前を入れて［保存］を押してください',
+  nextStepPropertyForm: '名前を入力して［保存］を押してください',
   /**
    * D1: 打ちかけを捨てる前の確認。**何が起きて聞いているか**で文を変える（設計書 §D.4.1）。
    * 「捨てますか？」だけでは、利用者は自分が何をしたせいか分からない。
@@ -105,38 +105,38 @@ export const ADD_STRINGS = {
    * **他の面の内側には面の頂点を置けない**。名前が分かるときは名前を出す。
    */
   insideTerminalRefused: (where: string): string =>
-    `ここは${where}の内側です。面の頂点は他の面の内側には置けません。外側を押すか、その面を分割する道具を使ってください。`,
+    `ここは${where}の内側です。面の頂点は他の面の内側に配置できません。外側をクリックするか、分割ツールを使用してください。`,
   insideTerminalRefusedUnnamed:
-    'ここは既存の面の内側です。面の頂点は他の面の内側には置けません。外側を押すか、その面を分割する道具を使ってください。',
+    'ここは既存の面の内側です。面の頂点は他の面の内側に配置できません。外側をクリックするか、分割ツールを使用してください。',
 
   /** 同じ頂点へ 2 回続けて吸着しようとしたとき（長さ 0 の辺を作らない）。 */
-  snapAlreadyUsed: 'その頂点はもう使っています。別の場所を押してください。',
+  snapAlreadyUsed: 'その頂点はすでに使用しています。別の場所をクリックしてください。',
 
   /**
    * 緯度 ±90 度の外（増分 3 の手直し A6。バグ狩り #3）。北極の上にも南極の下にも場所は無い。
    * 状態行が同じ場所で座標を「—」と出しているのに、クリックだけ通っていた。
    */
   outsideWorldRefused:
-    'そこは世界の外です（北緯 90 度より上・南緯 90 度より下には置けません）。地図の中を押してください。',
+    '世界の外には配置できません（北緯 90 度より上、南緯 90 度より下）。地図内をクリックしてください。',
 
   /**
    * 入れ子（親の中に子を描く）だと分かったときの案内。カーソルを乗せている間に
    * 「次の一手」へ出して、**次の一手を予告する**（増分 3 の手直し B3）。
    */
   insideTerminalNesting: (name: string): string =>
-    `ここは「${name}」の内側です。このまま全部内側に打つと、「${name}」の中の領域になります。`,
+    `ここは「${name}」の内側です。すべての頂点を内側に配置すると、「${name}」内の領域になります。`,
   insideTerminalNestingUnnamed:
-    'ここは既存の面の内側です。このまま全部内側に打つと、その面の中の領域になります。',
+    'ここは既存の面の内側です。すべての頂点を内側に配置すると、その面内の領域になります。',
 
   /**
    * 面積が無い形（増分 3 の手直し D7。バグ狩り #11）。一直線に並んだ 3 点で
    * 「自己交差しています」と案内されると、何を直せばよいのか分からない。
    */
-  noAreaRefused: '面積がありません（3 点が一直線です）。どれか 1 点をずらしてください。',
+  noAreaRefused: '面積がありません（3 点が一直線上にあります）。いずれか 1 点を移動してください。',
 
   /** N-51: 1 辺で経度 180 度以上を渡る辺（技術方針 §6.8）。 */
   longEdgeRefused:
-    'この辺は世界を半周以上します。途中に点を打ってください（1 辺で経度 180 度以上は保存できません）。',
+    'この辺は世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。途中に頂点を配置してください。',
 
   /** 吸着したことの予告（設計書 §E.1 の V2「◯◯の頂点に合わせます」）。 */
   snapPreview: (name: string): string => `「${name}」の頂点に合わせます`,
@@ -148,13 +148,13 @@ export const ADD_STRINGS = {
   snapVertex: '頂点',
   snapEdge: '辺',
   snapIntersection: '交点',
-  snapNotYet: 'まだ使えません',
-  snapTolerance: '許容',
+  snapNotYet: '現在は使用できません',
+  snapTolerance: '許容範囲',
   snapToleranceUnit: 'px',
   gridSnapLabel: 'グリッド',
 
   /** G-8: 年代は「いま見ている年」を継ぐ。何年に記録されるかを押す前に見せる。 */
-  eraFromCurrent: (year: string): string => `年代: ${year}（いま見ている年を継ぎます）`,
+  eraFromCurrent: (year: string): string => `年代: ${year}（表示中の年から存在する地物として記録します）`,
 } as const;
 
 /**
@@ -172,7 +172,7 @@ export function shapeRejectionMessage(rejection: ShapeRejection): string {
     case SHAPE_REJECT.NoArea:
       return ADD_STRINGS.noAreaRefused;
     case SHAPE_REJECT.RepeatedSharedLineVertex:
-      return '線情報の隣り合う頂点が同じ点にあります。最後に置いた点を取り消すなどして直してください。';
+      return '線情報の隣り合う頂点が同じ位置にあります。最後に配置した点を取り消すなどして修正してください。';
     case SHAPE_REJECT.LongEdge:
       return ADD_STRINGS.longEdgeRefused;
   }

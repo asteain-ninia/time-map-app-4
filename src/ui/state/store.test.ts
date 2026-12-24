@@ -2347,7 +2347,7 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
   },
   setDraftConfirmOpen: {
     group: 'invariant',
-    why: '道具の「描きかけを捨てますか」が開いているかの印だけ。道具・鍵には触らない。',
+    why: '道具の「未確定の変更を破棄しますか」が開いているかの印だけ。道具・鍵には触らない。',
     run: (s) => {
       s.getState().setDraftConfirmOpen(true);
       s.getState().setDraftConfirmOpen(false);

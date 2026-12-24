@@ -1,7 +1,7 @@
-// 終わりを外す・延ばす前の確認を、マウスで通す（確定と［やめる］、所属の選択）。
+// 終わりを外す・延ばす前の確認を、マウスで通す（確定と［キャンセル］、所属の選択）。
 //
 // 確認が出る条件と文の材料は `src/ui/unend-confirm.test.tsx`、選択ごとの記録は同じ単体が見る。ここで
-// 見るのは、確認が前に出てマウスで押せること、［やめる］で何も変わらないこと、確定した後の年である。
+// 見るのは、確認が前に出てマウスで押せること、［キャンセル］で何も変わらないこと、確定した後の年である。
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -90,8 +90,8 @@ async function expectListedAt(page: Page, year: number, listed: boolean): Promis
 }
 
 for (const route of ['clear', 'extend'] as const) {
-  const title = route === 'clear' ? '終わりを外す' : '終わりを延ばす';
-  test(`${title}確認: ［やめる］で変わらず、確定で延びる`, async () => {
+  const title = route === 'clear' ? '終わりを外す' : '存続期間を延長';
+  test(`${title}確認: ［キャンセル］で変わらず、確定で延びる`, async () => {
     const { app, page } = await launchApp();
     try {
       await openIntervalOfA(page, parentAbsentWorld());

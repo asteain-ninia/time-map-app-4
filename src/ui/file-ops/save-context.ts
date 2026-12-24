@@ -63,7 +63,7 @@ export interface SaveContext {
    *
    * 読み込みは成功してドメインは差し替わったのに、保存先を main へ確定する通信に失敗した
    * ときだけ真になる。`savePath` は null だが、**これは「新規プロジェクト」ではない**
-   * ——画面に「（未保存の新規）」と出すと、読み込んだはずのファイルが無かったことに
+   * ——画面に「（新規・未保存）」と出すと、読み込んだはずのファイルが無かったことに
    * されたように見える。「保存先: 未確定」と出し分けるための印である。
    */
   readonly destinationRetracted: boolean;
@@ -107,7 +107,7 @@ export interface SaveStatus {
   readonly autoSaveArmed: boolean;
   /**
    * 保存先を取り下げた状態か（読み込みは成功したが、保存先の確定に失敗した）。
-   * 画面は「（未保存の新規）」ではなく「保存先: 未確定」と出す。
+   * 画面は「（新規・未保存）」ではなく「保存先: 未確定」と出す。
    */
   readonly destinationRetracted: boolean;
   /** 世代から開いて、まだどこにも保存していないとき（増分 8D）。null = そうではない。 */

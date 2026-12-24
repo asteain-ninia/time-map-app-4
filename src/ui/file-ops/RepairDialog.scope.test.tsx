@@ -54,7 +54,7 @@ it.each([REPAIR_OPTION.DropTopologyFeature, REPAIR_OPTION.DetachToTopLevel])(
     render(<RepairDialog report={report} onResolve={(next) => { choices = next; }} />);
     expect(screen.getByTestId('repair-row-0')).toHaveTextContent('1500年');
     const radio = screen.getByTestId(`repair-option-0-${option}`);
-    expect(radio).toHaveAccessibleName(/全部の年/);
+    expect(radio).toHaveAccessibleName(/すべての年/);
     fireEvent.click(radio);
     fireEvent.click(screen.getByTestId('repair-apply'));
     expect(choices).toEqual(new Map([[0, option]]));
@@ -97,7 +97,7 @@ it('1500年に頂点が欠けた地物を除外すると、正常な過去の記
   let choices: RepairChoices | null = null;
   render(<RepairDialog report={report} onResolve={(next) => { choices = next; }} />);
   expect(screen.getByTestId('repair-row-0')).toHaveTextContent('1500年');
-  expect(screen.getByTestId('repair-fix-0')).toHaveTextContent('全部の年の記録ごと');
+  expect(screen.getByTestId('repair-fix-0')).toHaveTextContent('すべての年の記録ごと');
   fireEvent.click(screen.getByTestId('repair-apply'));
   expect(choices).toEqual(new Map([[0, REPAIR_OPTION.DropFeatureWithMissingVertex]]));
 

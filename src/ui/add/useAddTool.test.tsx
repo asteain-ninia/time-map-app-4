@@ -93,7 +93,7 @@ describe('B409: 面の追加で目盛りの上の一直線を断る', () => {
     for (const point of points) act(() => result.current.placeAt(point));
     act(() => result.current.completeShape());
 
-    expect(result.current.message).toBe('面積がありません（3 点が一直線です）。どれか 1 点をずらしてください。');
+    expect(result.current.message).toBe('面積がありません（3 点が一直線上にあります）。いずれか 1 点を移動してください。');
     expect(result.current.phase).toBe(ADD_PHASE.Drawing);
     expect(result.current.draft).toBeNull();
     expect(sp).not.toHaveBeenCalled();
@@ -432,7 +432,7 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
     // **2 点目をもう一度**押しても増えない（長さ 0 の辺になるので断る）。
     act(() => result.current.placeAt(C(1, 1)));
     expect(result.current.session?.vertices).toHaveLength(2);
-    expect(result.current.message).toContain('もう使っています');
+    expect(result.current.message).toContain('すでに使用しています');
     // **始点**へ戻るのは通す（閉じた線は正しい形）。
     target = v1;
     act(() => result.current.placeAt(C(0, 0)));
@@ -576,7 +576,7 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
     act(() => result.current.placeAt(C(0, 0)));
     hit = { featureId: baaka, name: 'バアカ', where: '「バアカ」' };
     act(() => result.current.preview(C(1, 1)));
-    expect(result.current.message).toContain('内側には置けません');
+    expect(result.current.message).toContain('内側に配置できません');
 
     // 面の外へ戻ると予告は消える。
     hit = null;
@@ -591,7 +591,7 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
     );
     act(() => result.current.start(ADD_TOOL_KIND.Face));
     act(() => result.current.preview(C(1, 1)));
-    expect(result.current.message).toContain('中の領域になります');
+    expect(result.current.message).toContain('内の領域になります');
   });
 
   it('A6: 緯度 ±90 度の外には置けない（理由が文字で出る）', () => {
@@ -650,7 +650,7 @@ describe('世界の外には置かない（B143）', () => {
       act(() => result.current.start(tool));
       act(() => result.current.placeAt(C(10, 120)));
       expect(result.current.session?.vertices ?? []).toEqual([]);
-      expect(result.current.message).toMatch(/世界の外です/);
+      expect(result.current.message).toMatch(/世界の外には配置できません/);
       act(() => result.current.placeAt(C(10, -95)));
       expect(result.current.session?.vertices ?? []).toEqual([]);
       act(() => result.current.placeAt(C(10, 90)));

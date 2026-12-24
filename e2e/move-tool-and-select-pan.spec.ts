@@ -544,7 +544,7 @@ test.describe('裁定 2026-11-01: 「選択」の面の内側からのドラッ�
 
   for (const [name, open, opened] of [
     ['Delete の確認の板', 'Delete', 'delete-impact'],
-    ['Ctrl+P の「どこへでも移動」', 'Control+p', 'jump-palette'],
+    ['Ctrl+P の「検索して移動」', 'Control+p', 'jump-palette'],
   ] as const) {
     test(`面の内側を押したまま${name}を開いて閉じると、その押下は働かない。次の押下は動く`, async () => {
       const { app, page } = await launchApp();

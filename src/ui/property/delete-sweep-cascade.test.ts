@@ -243,7 +243,7 @@ function deleteAnchor(root: DomainProject, owner: string, startYear: number): Do
   return live(root, buildDeleteAnchorIntent(fid(owner), entry.anchor.id));
 }
 
-/** 「この年に終わったことにする」。 */
+/** 「この年で終了する」。 */
 function endHere(root: DomainProject, id: string, year: number): DomainProject {
   const target = endHereTargetOf(root, fid(id), Y(year), calendar);
   if (target.kind === 'refused') throw new Error(target.message);

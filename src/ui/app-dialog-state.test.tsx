@@ -378,7 +378,7 @@ describe('右サイドバーの入力を捨てる前の確認は画面全体を�
     expect(app.store.getState().domain).toBe(before.domain);
     expect(app.store.getState().activeFeature).toBe(fid('g'));
     expect(app.has('draft-discard-confirm')).toBe(true);
-    // 押したままの Esc の繰り返しは答えにしない。押し直した Esc は［元の場所へ戻る］。
+    // 押したままの Esc の繰り返しは答えにしない。押し直した Esc は［元の場所に戻る］。
     await app.key('Escape', { repeat: true });
     expect(app.has('draft-discard-confirm')).toBe(true);
     await app.key('Escape');
@@ -455,7 +455,7 @@ describe('B370: 下位領域の一覧だけの錨の開始を動かす', () => {
         expect(screen.getByTestId('save-button')).toHaveProperty('disabled', true);
         expect(app.has('save-message')).toBe(false);
       } else {
-        expect(app.text('save-message')).toContain('開始を動かしても、各時点の記録は変わりません。開始は動かしませんでした。');
+        expect(app.text('save-message')).toContain('開始年を変更しても各時点の記録は変わらないため、開始年を変更しませんでした。');
       }
     },
   );
@@ -753,7 +753,7 @@ describe('確認のダイアログと、別のファイルを開くこと', () =
     expect(app.text('app-focus-owner')).toBe('map');
   });
 
-  it('全部の年から消すのダイアログを閉じるまでは別のファイルを落としても開かない', async () => {
+  it('すべての年から削除のダイアログを閉じるまでは別のファイルを落としても開かない', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1250, 'a');
     await app.key('Delete', { code: 'Delete' });
@@ -1099,7 +1099,7 @@ describe('B400: ほかの入口で入力が失われる前に聞く', () => {
     await app.click('ledger-mark-b');
     act(() => { fireEvent.contextMenu(screen.getByTestId(answer === 'other' ? 'ledger-row-b' : 'ledger-row-a')); });
     await app.flush();
-    const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent?.includes('まとめて種別を付ける'))!;
+    const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent?.includes('種別ラベルを一括設定'))!;
     expect(item).toBeDefined();
     act(() => { fireEvent.click(item); });
     await app.flush();
@@ -1463,7 +1463,7 @@ describe('道具が描きかけを持っているときの右クリック', () =
     await app.flush();
   };
 
-  it('一覧の行: 選択を動かさず、「描きかけを捨てますか」も出さない。［やめる］の後も打鍵が効く', async () => {
+  it('一覧の行: 選択を動かさず、「描きかけを捨てますか」も出さない。［キャンセル］の後も打鍵が効く', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150);
     await app.click('tool-edit.ring');
@@ -1482,7 +1482,7 @@ describe('道具が描きかけを持っているときの右クリック', () =
     expect(app.text('app-active-tool')).toBe('');
   });
 
-  it('一覧の行の「全部の年から消す」は、道具の対象ではなく、押した行の地物を相手にする', async () => {
+  it('一覧の行の「すべての年から削除」は、道具の対象ではなく、押した行の地物を相手にする', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150);
     await app.click('tool-edit.knife');
@@ -1493,7 +1493,7 @@ describe('道具が描きかけを持っているときの右クリック', () =
     });
     await app.flush();
     await choose(app, CONTEXT_MENU_ITEM_MESSAGES.delete);
-    expect(app.text('delete-impact')).toContain('「シー」を全部の年から消します');
+    expect(app.text('delete-impact')).toContain('「シー」をすべての年から削除します');
   });
 });
 
@@ -1553,7 +1553,7 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
     };
     await open();
     const text = app.text('end-here-impact-promoted');
-    expect(text).toContain('1600年の記録で再び現れます');
+    expect(text).toContain('1600年の記録から再び存在します');
     if (returns) expect(text).toContain(PROPERTY_STRINGS.endHereImpactChildrenReturn(1));
     else expect(text).not.toContain('元の所属に戻ります');
     await app.click('end-here-impact-cancel');
@@ -1624,7 +1624,7 @@ describe('B266: 一緒に終わる国がほかの年に存在するかで、終�
       expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('国 D', '3000年'));
       expect(group).not.toContain('2600年');
     } else {
-      expect(group).not.toContain('再び現れます');
+      expect(group).not.toContain('再び存在します');
     }
     await app.click('end-here-impact-confirm');
     const after = app.store.getState().domain;
@@ -1640,7 +1640,7 @@ describe('B266: 一緒に終わる国がほかの年に存在するかで、終�
       expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedReturns('国 D', '3000年'));
       expect(status).not.toContain('2600年');
     } else {
-      expect(status).not.toContain('再び現れます');
+      expect(status).not.toContain('再び存在します');
     }
     const own = after.histories.find(h => h.featureId === fid('d'));
     expect(own?.series.entries.map(entry => entry.start.year)).toEqual(
@@ -1674,7 +1674,7 @@ describe('B266: 一緒に終わる国がほかの年に存在するかで、終�
 });
 
 describe('道具が描きかけを持っているときの、地図の右クリック', () => {
-  it('「この年に終わったことにする」は、道具の対象ではなく、押した地物を終わらせる', async () => {
+  it('「この年で終了する」は、道具の対象ではなく、押した地物を終わらせる', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1250);
     await app.click('tool-edit.knife');
@@ -1902,7 +1902,7 @@ describe('B336: 空の錨は再び現れる時点に数えない', () => {
     act(() => app.store.getState().setCurrentTime(cutoff, TIME_CHANGE_SOURCE.NumericJump));
     await app.flush();
     const before = app.store.getState().domain;
-    const returnText = '再び現れます';
+    const returnText = '再び存在します';
     await app.click('end-here');
     if (mode === 'leaf-empty') {
       expect(app.has('end-here-impact')).toBe(false);
@@ -2019,7 +2019,7 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
   it.each([
     ['分割', CONTEXT_MENU_ITEM_MESSAGES.split, 'edit.knife'],
     ['所属変更', CONTEXT_MENU_ITEM_MESSAGES.changeAffiliation, 'edit.reparent'],
-  ] as const)('面の追加の途中で一覧のシーから%s: ［捨てる］の後に、シーを選んで道具を替える', async (_name, label, tool) => {
+  ] as const)('面の追加の途中で一覧のシーから%s: ［破棄する］の後に、シーを選んで道具を替える', async (_name, label, tool) => {
     const app = await drawArea(3);
     await openRowMenu(app, 'c');
     expect(app.store.getState().activeFeature).toBe(fid('a'));
@@ -2056,12 +2056,12 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     const { domain, currentTime } = app.store.getState();
     expect(featuresAt(domain, currentTime).map((f) => f.id)).not.toContain(fid('c'));
     const result = app.text('statusbar-result');
-    expect(result).toContain('「シー」は');
-    expect(result).toContain('終わったことにしました');
+    expect(result).toContain('「シー」を');
+    expect(result).toContain('で終了しました');
     if (points > 0) {
-      expect(result).toContain(`描きかけの頂点 ${points} 個を捨てました`);
+      expect(result).toContain(`作成中の頂点 ${points} 個を破棄しました`);
     } else {
-      expect(result).not.toContain('捨てました');
+      expect(result).not.toContain('破棄しました');
     }
   });
 
@@ -2069,13 +2069,13 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     const app = await drawArea(0);
     await openRowMenu(app, 'c');
     await choose(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
-    expect(app.text('statusbar-result')).toContain('終わったことにしました');
+    expect(app.text('statusbar-result')).toContain('で終了しました');
 
     await app.tap('add-input-layer', 30, 15);
     act(() => app.store.getState().setActiveFeature(fid('a')));
     const result = app.text('statusbar-result');
-    expect(result).toContain('描きかけの頂点 1 個を捨てました');
-    expect(result).not.toContain('終わったことにしました');
+    expect(result).toContain('作成中の頂点 1 個を破棄しました');
+    expect(result).not.toContain('で終了しました');
   });
 
   it('確定できない点数の描きかけなら、聞かずにシーを選んで道具を替える（視点は動かさない）', async () => {
@@ -2108,7 +2108,7 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     expect(app.store.getState().activeFeature).toBe(fid('c'));
   });
 
-  it('分断線の途中で、地図のシーから所属変更: 一覧と同じく、［捨てる］の後にシーを選ぶ', async () => {
+  it('分断線の途中で、地図のシーから所属変更: 一覧と同じく、［破棄する］の後にシーを選ぶ', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1250, 'a');
     await app.click('tool-edit.knife');
@@ -2156,15 +2156,15 @@ describe('対象を選んだまま年を動かした道具', () => {
     await app.click('tool-edit.reparent');
     await app.tap('reparent-input-layer', 5, 5);
     await app.tap('reparent-input-layer', 45, 35);
-    expect(app.text('option-bar-target')).toContain('エー（末端地物） → 親: ジー');
+    expect(app.text('option-bar-target')).toContain('エー（末端地物） → 上位領域: ジー');
     expect(await highlights()).toBe(2);
 
     await app.moveTo(1250);
-    expect(app.text('option-bar-target')).toContain('エー改（末端地物） → 親: ジー');
+    expect(app.text('option-bar-target')).toContain('エー改（末端地物） → 上位領域: ジー');
 
     // 1400 年に終わった行き先は、まだ選んでいないのと同じに扱う。
     await app.moveTo(1450);
-    expect(app.text('option-bar-target')).toContain('エー改（末端地物） → 親: ?');
+    expect(app.text('option-bar-target')).toContain('エー改（末端地物） → 上位領域: ?');
     expect(await highlights()).toBe(1);
     await app.click('reparent-confirm');
     expect(app.has('reparent-options-ineligible')).toBe(false);
@@ -2279,7 +2279,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
       if (route === 'backup') await menu(app, COMMAND_ID.FileOpenBackup);
       if (route === 'drop') await app.drop(buildEmptyProject());
       expect(app.has('unsaved-dialog')).toBe(true);
-      expect.soft(app.text('unsaved-body')).toContain('道具の描きかけと右の欄の確定していない入力');
+      expect.soft(app.text('unsaved-body')).toContain('ツールで作成中の形と右サイドバーの未確定の変更');
       expect(app.has('unsaved-save')).toBe(false);
       expect(app.store.getState().domain).toBe(before);
       expect(name().value).toBe(expectedDraft);
@@ -2338,7 +2338,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     expect(app.has('knife-point-count')).toBe(false);
     expect(app.has('knife-draft-discard-confirm')).toBe(false);
     expect(app.has('unsaved-dialog')).toBe(false);
-    expect(app.text('statusbar-result')).toContain('描きかけの頂点 2 個を捨てました');
+    expect(app.text('statusbar-result')).toContain('作成中の頂点 2 個を破棄しました');
   });
 
   it('右の欄だけに入力があるときも、最初の一度だけ聞く', async () => {
@@ -2351,7 +2351,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     await menu(app, COMMAND_ID.FileOpen);
     expect(pick).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: UNSAVED_STRINGS.replacementTitle({ dirty: false, drawing: false, property: true, ledger: false }) })).toBeInTheDocument();
-    expect(app.text('unsaved-body')).toBe('新しい文書に切り替わると、右の欄の確定していない入力は失われます。');
+    expect(app.text('unsaved-body')).toBe('新しいプロジェクトに切り替わると、右サイドバーの未確定の変更は失われます。');
     expect(app.has('unsaved-save')).toBe(false);
     await app.click('unsaved-discard');
     expect(pick).toHaveBeenCalledOnce();
@@ -2391,7 +2391,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
         if (route === 'drop') await app.drop(buildEmptyProject());
         expect(screen.getByRole('dialog', { name: UNSAVED_STRINGS.replacementTitle({ dirty: false, drawing: false, property: false, ledger: true }) })).toBeInTheDocument();
         expect(app.text('unsaved-body')).toBe(
-          '新しい文書に切り替わると、一覧で入力中の内容は失われます。',
+          '新しいプロジェクトに切り替わると、一覧で入力中の内容は失われます。',
         );
         expect(app.has('unsaved-save')).toBe(false);
         expect(app.store.getState().domain).toBe(before);
@@ -2479,7 +2479,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     app.api.next = pick;
     await menu(app, COMMAND_ID.FileOpen);
     expect(screen.getByRole('dialog', { name: UNSAVED_STRINGS.replacementTitle({ dirty: true, drawing: true, property: true, ledger: false }) })).toBeInTheDocument();
-    expect(app.text('unsaved-body')).toBe('保存するのは確定済みの変更だけです。新しい文書に切り替わると、道具の描きかけと右の欄の確定していない入力は失われます。');
+    expect(app.text('unsaved-body')).toBe('保存するのは確定済みの変更だけです。新しいプロジェクトに切り替わると、ツールで作成中の形と右サイドバーの未確定の変更は失われます。');
     await app.click('unsaved-save');
     expect(pick).not.toHaveBeenCalled();
     await app.click('overwrite-confirm');
@@ -3362,7 +3362,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       expect(app.has(`${layer}-draft-discard-confirm`)).toBe(true);
       if (entry === 'menu') {
         expect.soft(app.text(`${layer}-draft-discard-confirm`)).toContain(
-          'この操作を行うには、描きかけを捨てる必要があります。捨てますか？',
+          'この操作を行うには、未確定の変更を破棄する必要があります。破棄しますか？',
         );
       }
       await app.click(`${layer}-draft-discard-yes`);
@@ -3614,7 +3614,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     expect(item).toBeDefined();
     act(() => { fireEvent.click(item!); });
     await app.flush();
-    expect(app.text('delete-impact')).toContain('「シー」を全部の年から消します');
+    expect(app.text('delete-impact')).toContain('「シー」をすべての年から削除します');
     expect(app.store.getState().domain).toBe(before);
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
   });
@@ -3987,7 +3987,7 @@ describe('B58: 前の修復で解けた重なりから地物を消さない', ()
       const text = option.closest('li')?.textContent;
       // B91: 重なりの行は期間で言う。live では 100 年から終わりなし。
       return text?.includes('アルファ') && text.includes('ベータ') &&
-        text.includes(live ? '100年から先' : '150年');
+        text.includes(live ? '100年以降' : '150年');
     });
     expect(overlap).toBeDefined();
     act(() => { fireEvent.click(overlap!); });
@@ -4321,7 +4321,7 @@ describe('B322: 競合解決後の存続期間の編集', () => {
     if (mode === 'broken') {
       expect(app.text('conflict-rejection')).toContain('輪郭が自分自身と交わる');
       expect(app.text('conflict-rejection')).toContain('「aの名」の3000年の形');
-      expect(app.text('conflict-rejection')).not.toContain('動かした形');
+      expect(app.text('conflict-rejection')).not.toContain('変更を確定しませんでした');
       expect(app.store.getState().domain).toBe(before);
       expect(screen.getByTestId('statusbar-undo').getAttribute('title')).toBe(undoTitle);
       expect(saved).toEqual([]);
@@ -4530,7 +4530,7 @@ describe('B413: 輪郭の道具を持ったまま切り替える', () => {
     await app.click(button);
     expect.soft(app.text('ring-edit-draft-discard-confirm')).toContain(
       entry === 'delete'
-        ? 'この操作を行うには、描きかけを捨てる必要があります。捨てますか？'
+        ? 'この操作を行うには、未確定の変更を破棄する必要があります。破棄しますか？'
         : DRAFT_DISCARD_STRINGS.message(3, 'tool'),
     );
     await app.click('ring-edit-draft-discard-no');
@@ -4574,7 +4574,7 @@ describe('B413: 道具の持ち替えで捨てた点を知らせる', () => {
     if (count > 0) {
       expect(app.text('statusbar-result')).toBe(DRAFT_DISCARD_STRINGS.discarded(count) + '×');
     } else {
-      expect(app.text('statusbar-result')).not.toContain('捨てました');
+      expect(app.text('statusbar-result')).not.toContain('破棄しました');
     }
   });
 });
@@ -4906,8 +4906,8 @@ it.each(['sidebar', 'timeline'] as const)(
       });
       await app.click('save-button');
     };
-    const older = '存続期間を変更できません: この地物には、1 つ古い歴史の錨が1000年にあります。開始は1000年より新しくしてください。';
-    const newer = '存続期間を変更できません: この地物には、1 つ新しい歴史の錨が1400年にあります。開始は1400年より古くしてください。';
+    const older = '存続期間を変更できません: 1 つ古い歴史の錨が1000年にあるため、開始は1000年より新しくしてください。';
+    const newer = '存続期間を変更できません: 1 つ新しい歴史の錨が1400年にあるため、開始は1400年より古くしてください。';
     for (const [year, message] of [[1500, newer], [1400, newer], [900, older], [1000, older]] as const) {
       await submit(year);
       expect(app.text('save-message')).toContain(message);

@@ -154,14 +154,14 @@ export interface SidebarContentDeps<S> {
   /** FR-85: delete the given feature (the property-panel「地物を削除」button's confirm). */
   readonly onDeleteFeature?: (featureId: FeatureId) => void;
   /**
-   * 「この年に錨を作る」（Ctrl+K, 増分 2 の中身 3）の素性欄側の入口。
+   * 「この年に歴史の錨を作成」（Ctrl+K, 増分 2 の中身 3）の素性欄側の入口。
    * 合成ルートが同じコマンド 1 本へ繋ぐ（教訓 5.30）。
    */
   readonly onCreateAnchorHere?: (featureId: FeatureId) => void;
   /**
    * 増分 7（設計書 §A.3 / §C.6 / G-3）。素性欄から所属変更へ入る 3 つの口、
-   * 「この年に終わったことにする」（削除の入口 A）、その断りの理由、
-   * そして「全部の年から消す」の前に見せる影響の一覧。合成ルートが繋ぐ。
+   * 「この年で終了する」（削除の入口 A）、その断りの理由、
+   * そして「すべての年から削除」の前に見せる影響の一覧。合成ルートが繋ぐ。
    */
   readonly onParentPick?: (featureId: FeatureId) => void;
   readonly onParentCreate?: (featureId: FeatureId) => void;
@@ -522,8 +522,8 @@ function PropertyPanelHost<S>(props: {
   readonly onCreateAnchorHere?: (featureId: FeatureId) => void;
   /**
    * 増分 7（設計書 §A.3 / §C.6 / G-3）。素性欄から所属変更へ入る 3 つの口、
-   * 「この年に終わったことにする」（削除の入口 A）、その断りの理由、
-   * そして「全部の年から消す」の前に見せる影響の一覧。合成ルートが繋ぐ。
+   * 「この年で終了する」（削除の入口 A）、その断りの理由、
+   * そして「すべての年から削除」の前に見せる影響の一覧。合成ルートが繋ぐ。
    */
   readonly onParentPick?: (featureId: FeatureId) => void;
   readonly onParentCreate?: (featureId: FeatureId) => void;

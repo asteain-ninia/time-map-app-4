@@ -46,7 +46,7 @@ export async function jumpYear(ctx: ScenarioContext, year: number, options?: Ste
   await expect(ctx.page.getByTestId('timeline-current')).toHaveText(yearText(year));
 }
 
-/** 右上の鍵（［🔒 読むだけ］）を押して「直せる」にする。 */
+/** 右上の鍵（［🔒 閲覧のみ］）を押して「直せる」にする。 */
 export async function unlockEditing(ctx: ScenarioContext, options?: StepOptions): Promise<void> {
   const lock = ctx.page.getByTestId('mode-view');
   await expect(lock).toHaveText(LOCK_LABELS.locked);

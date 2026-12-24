@@ -168,7 +168,7 @@ recordScenario(SAMPLE_ID, {
     await expect(options).toBeVisible();
     await expect(page.getByTestId('reparent-parent-none')).toBeChecked();
     await ctx.pause(2500);
-    await ctx.click(page.getByTestId('reparent-options-confirm'), { label: '所属を変える' });
+    await ctx.click(page.getByTestId('reparent-options-confirm'), { label: '所属を変更' });
     await expect(options).toHaveCount(0);
     await ctx.pause(800);
 
@@ -184,12 +184,12 @@ recordScenario(SAMPLE_ID, {
     await ctx.press('Escape');
 
     // 7. 測る: 西の端と東の端を押して、大円距離を見せる。
-    await ctx.click(page.getByTestId('survey-toggle'), { label: '測る' });
+    await ctx.click(page.getByTestId('survey-toggle'), { label: '測量' });
     await ctx.click(await ctx.mapPoint({ lon: WEST[0], lat: WEST[1] }), { label: '西の端を押す' });
     await ctx.click(await ctx.mapPoint({ lon: EAST[0], lat: EAST[1] }), { label: '東の端を押す' });
     await expect(page.getByTestId('survey-gc-distance')).toBeVisible();
     await ctx.pause(3500);
-    await ctx.click(page.getByTestId('option-bar-commit-finish'), { label: '測量を終える' });
+    await ctx.click(page.getByTestId('option-bar-commit-finish'), { label: '測量を終了' });
     await ctx.pause(800);
 
     // 8. 1933 年へ跳び、1934 年へ進む。ローマ県は 1934 年に終わるが、穴あけでできたバチカン市国は続く。

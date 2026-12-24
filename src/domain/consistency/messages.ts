@@ -11,7 +11,7 @@ import type { TimeRejectionReason } from './types';
 
 /** Message shown when temporal-consistency validation (U09) fails. */
 export const MSG_TIME_VALIDATION_FAILED =
-  '錨の時間整合性に問題があるため、確定できません。錨の順序・期間を確認してください。';
+  '歴史の錨の時間整合性に問題があるため、確定できません。錨の順序・期間を確認してください。';
 
 /** Message shown when an editing constraint (self-intersection / overlap / hierarchy / forbidden) fails. */
 export const MSG_CONSTRAINT_VIOLATION =

@@ -158,7 +158,7 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
     });
 
     expect(api.save).not.toHaveBeenCalled();
-    expect(statusMessages.get()?.text).toContain('ファイルは変わっていません');
+    expect(statusMessages.get()?.text).toContain('ファイルは変更されていません');
   });
 
   it('「上書き保存する」で保存され、2 回目からは聞かない（確認は初回だけ）', async () => {
@@ -414,7 +414,7 @@ describe('保存の素性と結果をホストへ上げる（V12 の ①②③�
     });
 
     await waitFor(() => expect(statusMessages.get()?.tone).toBe('neutral'));
-    expect(statusMessages.get()?.text).toContain('ファイルは変わっていません');
+    expect(statusMessages.get()?.text).toContain('ファイルは変更されていません');
   });
 
   it('プロジェクトを開き直すと直前の結果は消える（設計書 §H.5 の消える契機③）', async () => {

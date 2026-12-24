@@ -52,7 +52,7 @@ describe('AppIdentity（設計書 §H.6）', () => {
     expect(screen.getByTestId('app-identity-dirty-slot')).toHaveAttribute('data-dirty', 'true');
   });
 
-  it('保存先が決まっていない新規は「（未保存の新規）」と出す（空欄にしない）', () => {
+  it('保存先が決まっていない新規は「（新規・未保存）」と出す（空欄にしない）', () => {
     render(<AppIdentity worldName="デーレ界" fileName={null} dirty />);
     expect(screen.getByTestId('app-identity-file')).toHaveTextContent(
       APP_IDENTITY_STRINGS.unsavedNew,

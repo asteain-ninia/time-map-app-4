@@ -203,7 +203,7 @@ function moveEnd(histories: readonly FeatureHistory[], id: string, atYear: numbe
   );
 }
 
-/** 「この年に終わったことにする」。 */
+/** 「この年で終了する」。 */
 function endHere(histories: readonly FeatureHistory[], id: string, year: number): readonly FeatureHistory[] {
   const series = histories.find((h) => h.featureId === asFeatureId(id))!.series;
   const r = resolveAt(series, Y(year), calendar);

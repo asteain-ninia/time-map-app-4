@@ -60,9 +60,9 @@ test('B427: 上位領域を延ばした後、下位領域が実際に戻る年�
     await page.getByTestId('anchor-interval-end-anchor-g-0-year').fill('2600');
     await page.getByTestId('save-button').click();
     const result = page.getByTestId('statusbar-result');
-    await expect(result).toContainText('（leaf-x）は、1000年から');
-    await expect(result).toContainText('（agg-n）は、2000年から', { timeout: 3500 });
-    await expect(result).not.toContainText('（agg-n）は、1500年から');
+    await expect(result).toContainText('（leaf-x）が、1000年から');
+    await expect(result).toContainText('（agg-n）が、2000年から', { timeout: 3500 });
+    await expect(result).not.toContainText('（agg-n）が、1500年から');
     await page.getByTestId('sidebar-tab-list').click();
     await page.getByTestId('unified-list-filter').fill('agg-n');
     await jumpToYear(page, 1999);

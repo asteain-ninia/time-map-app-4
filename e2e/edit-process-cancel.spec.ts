@@ -227,7 +227,7 @@ test('B490: 計算が重なりで止まった直後に窓を閉じようとす�
     await new Promise<void>((done) => { setTimeout(done, 1000); });
     expect(closed, '聞かずに窓が閉じた').toBe(false);
     await paint.release();
-    await expect(page.getByTestId('unsaved-body')).toContainText('重なりの解決を待っている変更');
+    await expect(page.getByTestId('unsaved-body')).toContainText('重なりの解決待ちの変更');
     await page.getByTestId('unsaved-cancel').click();
     await expect(page.getByTestId('conflict-dialog')).toBeVisible();
   } finally {

@@ -72,7 +72,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       // 1200 年へ移る。**保存ボタンの文字が「作って保存」に変わる**（押す前に読める）。
       await jumpToYear(page, 1200);
       await showProperties(page);
-      await expect(page.getByTestId('save-button')).toHaveText('1200年に錨を作って保存');
+      await expect(page.getByTestId('save-button')).toHaveText('1200年に錨を作成して保存');
 
       await nameInput.fill('あたらしい国');
       await page.getByTestId('save-button').click();
@@ -220,12 +220,12 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       // **保存ボタンは押せない**（値が同じなので何も起きない、教訓 5.24）。旧版は押せる
       // のに黙って何もしなかった（A6 / GPT#6）。いまは押せなくして、代わりの一手を出す。
       await expect(page.getByTestId('save-button')).toBeDisabled();
-      await expect(page.getByTestId('save-no-change-note')).toContainText('値が変わっていません');
-      await expect(page.getByTestId('save-no-change-note')).toContainText('1500年に錨を作る');
+      await expect(page.getByTestId('save-no-change-note')).toContainText('値が変更されていません');
+      await expect(page.getByTestId('save-no-change-note')).toContainText('1500年に錨を作成');
       expect(await anchorRowCount(page)).toBe(1);
 
       // 素性欄の入口が出ている（現在時刻に錨が無いときだけ）。
-      await expect(page.getByTestId('create-anchor-here')).toHaveText('1500年に錨を作る');
+      await expect(page.getByTestId('create-anchor-here')).toHaveText('1500年に錨を作成');
 
       // Ctrl+K は専用のコマンドなので、値が同じでも錨が 1 本増える。
       // 名前欄にフォーカスが残っていると打鍵が入力欄へ食われるので、**押しても何も
@@ -236,7 +236,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       await expect(page.getByTestId('app-active-feature')).toHaveText(activeBefore ?? '');
       await page.keyboard.press('Control+k');
       await expect.poll(async () => anchorRowCount(page), { timeout: 10_000 }).toBe(2);
-      await expect(page.getByTestId('statusbar-result')).toContainText('この年に錨を作る記録');
+      await expect(page.getByTestId('statusbar-result')).toContainText('歴史の錨の追加');
 
       // 錨ができたので入口は消える（同じ年に 2 本は作れない）。
       await showProperties(page);
@@ -321,7 +321,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       await expect(page.getByTestId('app-active-feature')).toHaveText(activeBefore ?? '');
       await page.keyboard.press('Control+k');
       // 旧版は鍵盤経路だけ黙って終わっていた（右クリックと素性欄は理由を出していた）。
-      await expect(page.getByTestId('statusbar-result')).toContainText('すでに錨があります');
+      await expect(page.getByTestId('statusbar-result')).toContainText('すでに歴史の錨があります');
       await showProperties(page);
       expect(await anchorRowCount(page)).toBe(1);
     } finally {
@@ -341,7 +341,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
         await jumpToYear(page, year);
         await showProperties(page);
         await page.getByTestId('create-anchor-here').click();
-        await expect(page.getByTestId('statusbar-result')).toContainText('この年に錨を作る記録');
+        await expect(page.getByTestId('statusbar-result')).toContainText('歴史の錨の追加');
       }
       await expect.poll(async () => anchorRowCount(page), { timeout: 10_000 }).toBe(3);
 
@@ -350,7 +350,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       await showProperties(page);
       await nameInput.fill('あたらしい国');
       const label = page.getByTestId('save-button');
-      await expect(label).toContainText('1000年に錨を作って保存');
+      await expect(label).toContainText('1000年に錨を作成して保存');
       await expect(label).toContainText('2000年');
       await expect(label).toContainText('3000年');
       // この先ずっと同じ姿になるので、「いつまで続くか」の行は出ない（出すのは

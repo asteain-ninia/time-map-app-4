@@ -244,7 +244,7 @@ test.describe('BUGHUNT R1 — user-like exploration of the live composite', () =
       const current = page.getByTestId('timeline-current');
       await expect(current).toBeVisible();
       const t0 = (await current.textContent())?.trim() ?? '';
-      const fwd = page.getByRole('button', { name: '1年次へ進む' });
+      const fwd = page.getByRole('button', { name: '1年後へ進む' });
       await fwd.click();
       const t1 = (await current.textContent())?.trim() ?? '';
       if (t1 === t0) record('time-step-noop', `forward step did not change time (${t0})`);

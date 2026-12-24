@@ -189,7 +189,7 @@ describe('preSaveConfirmLines — 次に開いたときの直し方を、実際�
     const problems = checkBeforeSave(lonely, calendar);
     expect(problems.map((p) => p.kind)).toEqual([PRE_SAVE_PROBLEM.NeverExists]);
     const [line] = preSaveConfirmLines(problems, () => '孤立した連邦', (at) => `${String(at.year)}年`);
-    expect(line).toContain('どうするかを聞かれます');
+    expect(line).toContain('対処方法を確認します');
     expect(line).not.toContain('無くします');
     // 開き直しの既定は「そのまま残す」で、除外は選択肢に無い（所有者の裁定 2026-11-03）。
     expect(line).toContain('そのまま残します');

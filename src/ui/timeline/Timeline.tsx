@@ -106,7 +106,7 @@ export interface TimelineProps<S> {
   readonly onRequestAnchorStartEdit?: (entry: AnchorEntry) => void;
   /**
    * 右クリック「○年に終わったことにする」（B66）: その錨の年で、素性欄のボタンと同じ
-   * 「この年に終わったことにする」の経路（影響の板・確定・取り消し 1 回）を合成ルートが通す。
+   * 「この年で終了する」の経路（影響の板・確定・取り消し 1 回）を合成ルートが通す。
    */
   readonly onRequestEndAtAnchor?: (entry: AnchorEntry) => void;
   /**
@@ -294,7 +294,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     pending.say(statusMessages?.takeMoveTrailers(moveTrailerKey(pending.point)) ?? '');
   }, [t.currentTime, t.calendar, store, statusMessages]);
 
-  /** 年を動かし、動いたら言う。`andThen` は移動の続き（止められたら走らず、［捨てる］で走る。B112）。 */
+  /** 年を動かし、動いたら言う。`andThen` は移動の続き（止められたら走らず、［破棄する］で走る。B112）。 */
   const moveAnnounced = useCallback(
     (point: TimePoint, andThen?: () => void, source?: TimeChangeSource): void => {
       t.jumpToTime(point, source, () => {
@@ -331,7 +331,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
 
   // --- 時刻を動かす（すべて `useTimeline` の 1 本を通る） ---------------------
   const jumpTo = useCallback(
-    // `andThen` は移動の続き。下書きの板で止まったら走らず、［捨てる］で走る（B112）。
+    // `andThen` は移動の続き。下書きの板で止まったら走らず、［破棄する］で走る（B112）。
     (point: TimePoint, andThen?: () => void) => {
       const message = t.outOfRangeMessage(point);
       if (message !== null) {

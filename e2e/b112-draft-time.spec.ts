@@ -537,7 +537,7 @@ test.describe('B112 の指摘 — 追加の道具', () => {
     }
   });
 
-  test('素性の局面の［捨てる］: 打った内容も捨てたと言う', async () => {
+  test('素性の局面の［破棄する］: 打った内容も捨てたと言う', async () => {
     const { app, page } = await launchApp();
     try {
       await jumpToYear(page, 1500);
@@ -584,7 +584,7 @@ test.describe('B112 の指摘 — 追加の道具', () => {
   });
 });
 
-test.describe('B112 の指摘 — 素性の局面の［捨てる］', () => {
+test.describe('B112 の指摘 — 素性の局面の［破棄する］', () => {
   const PHASES = [
     {
       name: '分ける・素性（打った内容あり）',

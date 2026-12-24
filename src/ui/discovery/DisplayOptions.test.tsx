@@ -6,7 +6,7 @@
 //
 // 増分 4 で足した主張:
 //   - **種別（FR-40 の札）ごとに 1 行 × 3 トグル**（隠す・薄くする・目立たせる）
-//   - **［薄くする］は不透明度 0.25 固定・もう一度押すと解除**（設計書 §E.1 の V5(b)）
+//   - **［薄く表示］は不透明度 0.25 固定・もう一度押すと解除**（設計書 §E.1 の V5(b)）
 //   - **深さの強調**（G-6 / R8。`filter-state.ts` に在るのに呼び出し元が 1 つも無かった軸）
 //   - **閉じているあいだはパネルが入力を奪わない**（教訓 5.56 の `[hidden]` 打ち消し）
 
@@ -238,7 +238,7 @@ describe('表示 ▾ — 種別（FR-40 の札）ごとの 3 トグル（増分 
     expect(screen.queryByTestId('display-filter-label-row-')).not.toBeInTheDocument();
   });
 
-  it('［隠す］はその札の地物を表示から外す', () => {
+  it('［非表示］はその札の地物を表示から外す', () => {
     const store = setup(projectWithKindLabels());
     open();
     fireEvent.click(screen.getByTestId('display-filter-label-hide-島国'));
@@ -249,7 +249,7 @@ describe('表示 ▾ — 種別（FR-40 の札）ごとの 3 トグル（増分 
     );
   });
 
-  it('［薄くする］は 0.25 固定・確定不要・もう一度押すと解除', () => {
+  it('［薄く表示］は 0.25 固定・確定不要・もう一度押すと解除', () => {
     const store = setup(projectWithKindLabels());
     open();
     fireEvent.click(screen.getByTestId('display-filter-label-dim-島国'));
@@ -261,7 +261,7 @@ describe('表示 ▾ — 種別（FR-40 の札）ごとの 3 トグル（増分 
     expect(store.getState().filter.dimmedKindLabels.has('島国')).toBe(false);
   });
 
-  it('［目立たせる］は強調の軸に入る（脱出口で消える）', () => {
+  it('［強調］は強調の軸に入る（脱出口で消える）', () => {
     const store = setup(projectWithKindLabels());
     open();
     fireEvent.click(screen.getByTestId('display-filter-label-emphasize-島国'));

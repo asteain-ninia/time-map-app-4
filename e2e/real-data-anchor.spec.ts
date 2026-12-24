@@ -81,7 +81,7 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
       // ② 1200 年へ移ると、保存ボタンが「作って保存」に変わる（押す前に読める）。
       await jumpToYear(page, 1200);
       await page.getByTestId('sidebar-tab-properties').click();
-      await expect(page.getByTestId('save-button')).toHaveText('1200年に錨を作って保存');
+      await expect(page.getByTestId('save-button')).toHaveText('1200年に錨を作成して保存');
       // 新しい錨で増える保存量の概算が出る（設計書 §A.3 の「費用」）。
       await expect(page.getByTestId('edit-time-badge-note')).toContainText('ファイルが');
 
@@ -201,7 +201,7 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
         await jumpToYear(page, year);
         await page.getByTestId('sidebar-tab-properties').click();
         await page.getByTestId('create-anchor-here').click();
-        await expect(page.getByTestId('statusbar-result')).toContainText('この年に錨を作る記録');
+        await expect(page.getByTestId('statusbar-result')).toContainText('歴史の錨の追加');
       }
       await expect.poll(async () => anchorRowCount(page), { timeout: 10_000 }).toBe(3);
 
@@ -212,7 +212,7 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
       await expect(nameInput).toHaveValue(CHILD_NAME);
       await nameInput.fill('北アアウェン州');
       const save = page.getByTestId('save-button');
-      await expect(save).toContainText('1000年に錨を作って保存');
+      await expect(save).toContainText('1000年に錨を作成して保存');
       await expect(save).toContainText('2000年');
       await expect(save).toContainText('3000年');
       await save.click();

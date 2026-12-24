@@ -103,7 +103,7 @@ describe('B492: 描きかけを捨てることになる設定の保存は、保�
     expect(app.text('add-vertex-count')).toBe('3');
   });
 
-  it('［描きかけを捨てて設定を保存］なら設定を確定し、年が範囲へ寄り、捨てたことを今までどおり言う', async () => {
+  it('［作成中の形を破棄して設定を保存］なら設定を確定し、年が範囲へ寄り、捨てたことを今までどおり言う', async () => {
     const app = await mount();
     await drawFacePoints(app, 3);
     await saveMaxYear(app, 1100);

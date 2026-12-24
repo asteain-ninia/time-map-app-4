@@ -71,9 +71,9 @@ test('1-3: 最初の錨を消す板は、次の錨の年から始まると言い
     await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').first());
     await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-delete-"]:not([data-testid*="reason"])').first());
     const gone = page.getByTestId('anchor-delete-impact-gone');
-    await expect(gone).toContainText('これは最初の記録');
-    await expect(gone).toContainText('2000年から始まる');
-    await expect(gone).not.toContainText('1 つ前の記録の姿がそのまま続く');
+    await expect(gone).toContainText('最初の記録のため');
+    await expect(gone).toContainText('2000年から始まり');
+    await expect(gone).not.toContainText('1 つ前の記録の状態が継続します');
     await page.getByTestId('anchor-delete-impact-confirm').click();
     await expect(page.getByTestId('anchor-delete-impact')).toHaveCount(0);
 
@@ -108,8 +108,8 @@ test('1-3: 2 本目の錨を消す板は、今までどおり 1 つ前の姿が�
     await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').last());
     await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-delete-"]:not([data-testid*="reason"])').last());
     const gone = page.getByTestId('anchor-delete-impact-gone');
-    await expect(gone).toContainText('1 つ前の記録の姿がそのまま続く');
-    await expect(gone).not.toContainText('これは最初の記録');
+    await expect(gone).toContainText('1 つ前の記録の状態が継続します');
+    await expect(gone).not.toContainText('最初の記録のため');
     await page.getByTestId('anchor-delete-impact-cancel').click();
   } finally {
     await app.close();
@@ -162,8 +162,8 @@ test('1-8: 線を 2 点未満にする板は、後の年の錨で再び現れる
       const dlg = page.getByTestId('vertex-delete-impact');
       await expect(dlg).toBeVisible();
       if (i === 1) {
-        await expect(dlg).toContainText('この年からこの地物そのものが消えます');
-        await expect(dlg).toContainText('2000年の記録で再び現れます');
+        await expect(dlg).toContainText('この年からこの地物は存在しなくなります');
+        await expect(dlg).toContainText('2000年の記録から再び存在します');
       } else {
         await expect(dlg).toContainText('この地物は残ります');
       }

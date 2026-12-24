@@ -262,7 +262,7 @@ describe('灰色の直値（B103）', () => {
 });
 
 describe('板の器（N-19 / N-20）', () => {
-  /** 変数の定義そのものと、板でない小さな吹き出し（どこへでも移動の候補）は外す。 */
+  /** 変数の定義そのものと、板でない小さな吹き出し（検索して移動の候補）は外す。 */
   const isBoard = (selector: string): boolean => /-dialog$/.test(selector) || selector === '.draggable-panel';
 
   it('板の角丸と影は変数から引く（角丸 8px の板と 12px の板を作らない）', () => {

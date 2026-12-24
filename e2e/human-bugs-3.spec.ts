@@ -187,7 +187,7 @@ test.describe('メタモルフィック — 地物の削除∘取消は恒等（
       await expect(activeFeature).toHaveText(faceId);
 
       // Delete it: 畳んだ節「取り返しのつかないこと」→ ボタン → 影響の一覧 → 確定
-      // （FR-85 / 増分 7 の中身 5・6。目立つ位置に立つのは「この年に終わったことにする」）。
+      // （FR-85 / 増分 7 の中身 5・6。目立つ位置に立つのは「この年で終了する」）。
       await page.getByTestId('sidebar-tab-properties').click();
       await openPropertySection(page, 'danger-zone');
       await page.getByTestId('delete-feature').getByRole('button').click();

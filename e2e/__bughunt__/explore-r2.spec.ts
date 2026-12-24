@@ -325,7 +325,7 @@ test.describe('BUGHUNT R2 — deeper user-like exploration of the live composite
       const current = page.getByTestId('timeline-current');
       await expect(current).toBeVisible();
       const t0 = (await current.textContent())?.trim() ?? '';
-      const fwd = page.getByRole('button', { name: '1年次へ進む' });
+      const fwd = page.getByRole('button', { name: '1年後へ進む' });
       const back = page.getByRole('button', { name: '1年前へ戻る' });
       // Step far forward, then far back; record any NaN / non-finite camera.
       for (let i = 0; i < 12; i += 1) {

@@ -121,7 +121,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.click(page.getByTestId('reparent-parent-create'), { label: '新しい上位領域を作る' });
     await ctx.type(page.getByTestId('reparent-parent-create-name'), FEDERATION_NAME, { label: '名前を打つ' });
     await ctx.type(page.getByTestId('reparent-parent-create-kind'), FEDERATION_KIND, { label: '種別を打つ' });
-    await ctx.click(page.getByTestId('reparent-create-terminal-under'), { label: '既存の上位領域の下に置く' });
+    await ctx.click(page.getByTestId('reparent-create-terminal-under'), { label: '既存の上位領域の配下にする' });
     const terminalPick = page.getByTestId(`reparent-create-terminal-pick-item-${COMMUNAUTE}`);
     await ctx.scrollUntilVisible(terminalPick, dialog);
     await ctx.click(terminalPick, { label: 'フランス共同体を選ぶ' });
@@ -178,7 +178,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(800);
     await typeIntoProperty(ctx, 'name', MALI_NAME, { label: 'スーダンの名前を打つ' });
     await typeIntoProperty(ctx, 'kindLabel', REPUBLIC, { label: 'スーダンの種別を打つ' });
-    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(Y1960)), '行いました', {
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(Y1960)), '実行しました', {
       label: 'スーダンの名前と種別を保存',
     });
     await expect(row(SUDAN)).toContainText(MALI_NAME);

@@ -133,7 +133,7 @@ describe('B493: 保存が重なりで止まったら、待っていた「描き�
     expect(app.has('add-draft-discard-confirm')).toBe(false);
   });
 
-  it('重ならない保存では今までどおり: 進み具合の間の Esc で確認が出て、［捨てる］で保存をやめられる', async () => {
+  it('重ならない保存では今までどおり: 進み具合の間の Esc で確認が出て、［破棄する］で保存をやめられる', async () => {
     const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, buildEmptyProject());
     await app.moveTo(1200);
     await app.click('mode-view');

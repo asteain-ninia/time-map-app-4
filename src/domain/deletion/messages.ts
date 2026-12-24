@@ -13,7 +13,7 @@ export const MSG_DELETE_CONFIRM_TITLE = '地物の削除';
 
 /** Confirmation-dialog body (FR-85): the action records one undo unit. */
 export const MSG_DELETE_CONFIRM_BODY =
-  'この地物を削除します。下位領域を失う集約地物は同時に消滅します。よろしいですか？';
+  'この地物を削除します。下位領域を失う集約地物も同時に削除されます。よろしいですか？';
 
 const REJECT_MESSAGES: Readonly<Record<DeleteRejectKind, string>> = {
   [DELETE_REJECT.NotFound]: '削除対象の地物が見つかりません。',
@@ -41,7 +41,7 @@ export function deleteRejectMessage(reason: DeleteRejectKind): string {
 const CAUTION_MESSAGES: Readonly<Record<DeleteRejectKind, string>> = {
   [DELETE_REJECT.NotFound]: '削除対象の地物が見つかりません。',
   [DELETE_REJECT.ReorganizationImpossible]:
-    '消せますが、階層に無理が出ます: 消したあとの上位領域の形が、下位領域の和と一致しなくなります。',
+    '削除できますが、階層の整合性が崩れます。削除後の上位領域の形が、下位領域の和と一致しなくなります。',
 };
 
 export function deleteCautionMessage(reason: DeleteRejectKind): string {

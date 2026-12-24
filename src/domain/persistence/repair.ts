@@ -314,7 +314,7 @@ function mapSnapshotFeatures(
  * check `detectOrphanHistories` flags. Both must be removed atomically so a repair
  * cannot manufacture a new inconsistency (受け入れ基準5 適用後に新たな不整合を作らない).
  *
- * 消す地物を親にしていた地物は、下の参照の掃除で最上位になる（孫は親を保つ。右の欄の「全部の年から消す」と
+ * 消す地物を親にしていた地物は、下の参照の掃除で最上位になる（孫は親を保つ。右の欄の「すべての年から削除」と
  * 同じ扱い）。
  *
  * **消す地物の歴史の錨には、持ち主のほかの地物は載っていない前提で捨てる**（B58。記録の置き場は自分の歴史の錨

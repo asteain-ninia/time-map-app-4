@@ -527,7 +527,7 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳・作業のまと�
       await page.getByTestId('feature-list-item-syn-0000').dblclick();
       // 入力欄は開かない。理由が状態行と次の一手に出る。
       await expect(page.getByTestId('ledger-name-input-syn-0000')).toHaveCount(0);
-      await expect(page.getByTestId('option-bar-next-step')).toContainText('読むだけ');
+      await expect(page.getByTestId('option-bar-next-step')).toContainText('閲覧のみ');
       const unlock = page.getByTestId('option-bar-next-action-ledger-unlock');
       await expect(unlock).toBeVisible();
       await unlock.click();
@@ -573,7 +573,7 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳・作業のまと�
       await expect(page.getByTestId('display-filter-label-row-合成の州')).toBeVisible();
       await page.getByTestId('display-filter-label-hide-合成の州').click();
       // **「隠す」でも一覧の行は消えない**（手直し B1 / 決定 (2)）。件数は 10 件のまま
-      // で、その札の 5 件に 🚫 が付く。行の 🚫 を押すとその札の［隠す］が外れる
+      // で、その札の 5 件に 🚫 が付く。行の 🚫 を押すとその札の［非表示］が外れる
       // （設計書 §C.5「設定も解除もこの 1 か所」）。
       await expect(page.getByTestId('unified-list-count')).toHaveText('10件');
       await expect(page.getByTestId('ledger-row-syn-0000')).toHaveAttribute(
@@ -806,7 +806,7 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳・作業のまと�
       await page.getByTestId('ledger-eye-syn-0000').click();
       await expect(page.getByTestId('ledger-footer')).toContainText('（うち 1 件は非表示）');
 
-      // **選ぶのは「どこへでも移動」から**（2026-09-06）。一覧は仮想スクロールなので、
+      // **選ぶのは「検索して移動」から**（2026-09-06）。一覧は仮想スクロールなので、
       // 隠した直後は行が組み直されて DOM から外れたり戻ったりする ―― 行を押しにいくと
       // 「押そうとしたら要素が消えた」で落ちる（実測）。ここで見たいのは「隠れた地物を
       // 選んだときに視点と状態行がどうなるか」なので、選び方は安定した経路を使う
@@ -821,9 +821,9 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳・作業のまと�
       await expect
         .poll(async () => readCamera(page), { message: '隠れた行を選んでも視点が動かない' })
         .not.toBe(before);
-      await expect(page.getByTestId('statusbar-result')).toContainText('表示条件で隠れています');
+      await expect(page.getByTestId('statusbar-result')).toContainText('現在の表示条件で非表示になっています');
       await expect(page.getByTestId('statusbar-result')).toContainText(
-        '選んでいるあいだだけ地図に描いています',
+        '選択中のみ地図に表示しています',
       );
     } finally {
       await app.close();

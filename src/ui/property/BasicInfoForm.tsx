@@ -112,7 +112,7 @@ export interface BasicInfoFormProps {
   readonly onParentCreate?: () => void;
   readonly onParentClear?: () => void;
   /**
-   * **この年に終わったことにする**（設計書 §A.3 の削除の入口 A。増分 7 の中身 5）。
+   * **この年で終了する**（設計書 §A.3 の削除の入口 A。増分 7 の中身 5）。
    * 存続期間の行の隣・目立つ位置に置く。渡さない呼び出し側ではボタンを出さない。
    */
   readonly onEndHere?: () => void;

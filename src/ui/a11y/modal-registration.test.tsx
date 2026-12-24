@@ -27,7 +27,7 @@ const MODAL_COMPONENTS = [
   'DeleteConfirmDialog',
   // 項目 6: 時刻レールの右クリック（開いているあいだ鍵盤の持ち主は `modal`）。
   'RailContextMenu',
-  // 増分 8D: 以前の保存から開く（世代の一覧）。
+  // 増分 8D: バックアップから開く（世代の一覧）。
   'BackupListDialog',
   // 増分 8E（G-10）: 背景地図の縦横比を聞く板。
   'BasemapAspectDialog',
@@ -129,7 +129,7 @@ describe('板の登録 — 部品は出ている間だけ名乗る', () => {
         title="試し"
         groups={[]}
         confirmLabel="消す"
-        cancelLabel="やめる"
+        cancelLabel="キャンセル"
         onConfirm={() => undefined}
         onCancel={() => undefined}
         onModalChange={onModalChange}
@@ -191,7 +191,7 @@ describe('板の登録 — 部品は出ている間だけ名乗る', () => {
           title="試し"
           groups={[]}
           confirmLabel="消す"
-          cancelLabel="やめる"
+          cancelLabel="キャンセル"
           onConfirm={() => undefined}
           onCancel={() => undefined}
         />,

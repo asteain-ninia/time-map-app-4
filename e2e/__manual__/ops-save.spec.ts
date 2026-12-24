@@ -58,7 +58,7 @@ recordScenario('ops-save', {
     await ctx.type(kind, NEW_KIND, { label: '種別を打ち替える' });
     const save = page.getByTestId('save-button');
     await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(OPS_YEAR)));
-    await ctx.click(save, { label: `${String(OPS_YEAR)}年に錨を作って保存` });
+    await ctx.click(save, { label: `${String(OPS_YEAR)}年に錨を作成して保存` });
     await expect(save).toBeDisabled();
     await expect(dirty).toBeVisible();
     ctx.mark('未保存の印');

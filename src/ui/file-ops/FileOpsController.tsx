@@ -192,7 +192,7 @@ export interface FileOpsControllerProps {
    */
   readonly onModalOpenChange?: (open: boolean) => void;
   /**
-   * 「以前の保存から開く」の世代の一覧が出ている間、鍵盤の持ち主を名乗る口（増分 8D）。
+   * 「バックアップから開く」の世代の一覧が出ている間、鍵盤の持ち主を名乗る口（増分 8D）。
    * 板の部品が自分で `useModalRegistration` に渡す（司令塔の決定 (13)）。App は
    * `toolModalChange('backup-list')` を配線する。
    */
@@ -444,7 +444,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     [publishSaveStatus],
   );
 
-  // 初回のマウントで一度知らせる（保存先未確定の新規 = タイトルは「（未保存の新規）」）。
+  // 初回のマウントで一度知らせる（保存先未確定の新規 = タイトルは「（新規・未保存）」）。
   useEffect(() => {
     publishSaveStatus();
   }, [publishSaveStatus]);
@@ -751,7 +751,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   const [pendingPreSave, setPendingPreSave] = useState<PendingPreSave | null>(null);
   // 保存の前の確認の板が答えを待っている間は、自動保存のティックを落とす（統合ブランチの継ぎ目の
   // 検証 1-1）。板を待つ手動の保存は排他の鍵を取らないので、その間のティックは保存の列の後ろへ
-  // 並び、利用者が［やめる］を選んだ直後に聞かずに書いていた（状態行は「やめました」のまま）。
+  // 並び、利用者が［キャンセル］を選んだ直後に聞かずに書いていた（状態行は「やめました」のまま）。
   const preSaveWaitingRef = useRef(false);
   const [repairUnresolved, setRepairUnresolved] = useState(false);
 
@@ -1278,7 +1278,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   );
 
   /**
-   * 基準が無いときの［元のファイルを選ぶ…］（増分 8D の手直し）。主プロセスの「開く」ダイアログで
+   * 基準が無いときの［元のファイルを選択…］（増分 8D の手直し）。主プロセスの「開く」ダイアログで
    * 元のファイルを選ばせ、その隣の世代で板を差し替える（保存先は変えない）。やめたらそのまま。
    */
   const pickBackupSource = useCallback(async (): Promise<void> => {
@@ -1435,7 +1435,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     registry.register(COMMAND_ID.FileOpen, {
       run: () => void runExclusive(() => openCommand(ports)),
     });
-    // 増分 8D: 以前の保存から開く。一覧 → 行を選ぶ → 未保存の確認 → 開く を **1 つの
+    // 増分 8D: バックアップから開く。一覧 → 行を選ぶ → 未保存の確認 → 開く を **1 つの
     // ラッチの中で**走らせる（開く・新規・D&D・自動保存のティックと交わらない）。
     registry.register(COMMAND_ID.FileOpenBackup, {
       run: () => void runExclusive(() => openBackupCommand(ports, promptBackupList)),

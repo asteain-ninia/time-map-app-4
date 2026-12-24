@@ -528,7 +528,7 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
     );
     expect(seen).toHaveLength(1);
     expect(editRejectionMessage(seen[0]!)).toBe(
-      'この頂点を消すと穴と穴が交わるので消せません（「穴のある面」の1200年の形）。頂点は消していません。',
+      'この頂点を削除すると穴と穴が交わるため、削除できません（「穴のある面」の1200年の形）。頂点は削除されていません。',
     );
   });
 

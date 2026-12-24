@@ -14,7 +14,7 @@ export const SENTENCE_END = '。';
 
 /** B39: 上位領域をその場で整えられなかった追加の 1 文（直接の確定と、板を通った確定で同じ文）。 */
 const ADD_PARENT_NOT_SETTLED =
-  '地物を追加しました。上位領域の形をこの場で整えられなかったので、上位領域は形を持ったまま下位領域を持っています（次に開くときに直し方を聞かれます）';
+  '地物を追加しました。上位領域の形を更新できなかったため、上位領域に形が残ったまま下位領域が存在しています。次にファイルを開くときに、修復方法を確認します。';
 
 /**
  * App-level / window title strings. アプリの正式名称は **gimoza**（`time-map-app-4` は
@@ -42,7 +42,7 @@ export const APP_STRINGS = {
    * 「地物を追加した」だけでは、**境界がつながったのかどうか**が読み取れない。
    */
   addedWithSharedVertices: (count: number): string =>
-    `地物を追加しました（既存の頂点 ${String(count)} 個を共有し、境界がつながりました）`,
+    `地物を追加しました（既存の頂点 ${String(count)} 個を共有し、境界を接続しました）`,
   /**
    * 増分 3 の手直し A1: 共有した頂点を動かすと、**次にその頂点が本当に動く記録まで**
    * 前へ引き継ぐ。何年の記録に効いたかを言わないと、利用者は「この年しか直っていない」と
@@ -55,43 +55,43 @@ export const APP_STRINGS = {
    * 追加の道具が断るのと同じ規則を、編集にも効かせたときの文。
    */
   editRefusedLongDrag:
-    'この移動は世界を半周以上します。もっと小さく動かしてください（1 辺で経度 180 度以上は保存できません）。',
+    '1 辺が経度 180 度以上になる移動は保存できません。移動距離を小さくしてください。',
   /** 増分 3 の手直し A6: 緯度 ±90 度の外（北極の上・南極の下）には場所が無い。 */
   editRefusedOutsideWorld:
-    'そこは世界の外です（北緯 90 度より上・南緯 90 度より下には置けません）。地図の中へ動かしてください。',
+    '世界の外には配置できません（北緯 90 度より上、南緯 90 度より下）。地図内に移動してください。',
   /**
    * 辺の中点を引いて離したのに、頂点が足されなかった（離した位置が押した位置と同じ）とき（バグ狩り
    * 2026-11-08 の 2 回目 1-7）。共有していない隣の辺に阻まれると押した位置へ戻されるので、黙らずに言う
    * （共有している辺は隣の側へも引き出せる。B71）。
    */
   edgeAddNotPlaced:
-    '辺に頂点を足しませんでした。離した位置が押した位置と同じです。共有していない隣の地物の中へは引けないので、引く向きを変えてください。',
+    '離した位置が押した位置と同じため、辺に頂点を追加しませんでした。共有していない隣接する地物の内側へはドラッグできないため、方向を変えてください。',
   /**
    * 同じく、辺の持ち主が線のとき（B174）。線は面と重なってよく（FR-29）、「隣の地物の中へは引けない」の
    * 話が無いので、理由だけを言う。上の面用の文の「足す」は文言の総点検で扱う。
    */
-  edgeAddNotPlacedLine: '辺に頂点を追加しませんでした。離した位置が押した位置と同じです。',
+  edgeAddNotPlacedLine: '離した位置が押した位置と同じため、辺に頂点を追加しませんでした。',
   shortcutBusy: (label: string): string =>
-    `「${label}」はいま使えません。確認に答えてから、もう一度押してください。`,
+    `「${label}」は現在使用できません。表示中の確認画面に回答してから、もう一度実行してください。`,
   /**
    * 「◯◯ ▾」の板が開いているあいだの断り（増分 5 の手直し A4）。
    * **止めている理由が違えば、次の一手も違う** ―― 確認は「答える」、板は「閉じる」である。
    */
   shortcutBusyPopover: (label: string): string =>
-    `「${label}」はいま使えません。開いている板を閉じてから（Esc）、もう一度押してください。`,
+    `「${label}」は現在使用できません。開いているメニューやパネルを Esc キーで閉じてから、もう一度実行してください。`,
   /**
    * 道具の作業中（点を打っている・対象を掴んでいる）の断り（B141）。道具が自分で受けない打鍵
    * （分けるの線を引いている最中の U など）は、以前は黙って止まっていた。
    */
   shortcutBusyTool: (label: string): string =>
-    `「${label}」はいま使えません。道具の作業中です。確定するか Esc でやめてから、もう一度押してください。`,
+    `「${label}」は現在使用できません。ツールの作業中です。確定するか Esc キーで中止してから、もう一度実行してください。`,
   /**
    * つまみに焦点があるあいだの断り（B404 の残り）。止めるのは決まりどおりで、
    * 出口は Escape で焦点を外すこと（つまみからは Escape で抜けられる）。
    */
   shortcutBusySlider: (label: string): string =>
-    `「${label}」はいま使えません。つまみに焦点があります。Esc で焦点を外してから、もう一度押してください。`,
-  mapAriaLabel: 'メインマップ領域',
+    `「${label}」は現在使用できません。スライダーを操作中です。Esc キーで操作を終えてから、もう一度実行してください。`,
+  mapAriaLabel: '地図領域',
   /**
    * 「必ず描く」が働いたときの知らせ（増分 4 / 設計書 §D.6 の規則 2・§H.5）。
    * **黙って特別扱いしない** ―― 旧版は「一覧から選ぶとカメラは飛ぶのに地図には
@@ -99,11 +99,11 @@ export const APP_STRINGS = {
    */
   forcedDraw: (name: string, depth: number | null): string =>
     depth === null
-      ? `${name}はいまの表示条件では描かれないので、選んでいるあいだだけ地図に描いています。`
-      : `${name}は深さ ${String(depth)} にあります。深さを変えずに見えるよう、選んでいるあいだだけ地図に描いています。`,
+      ? `${name}は現在の表示条件の対象外ですが、選択中のみ地図に表示しています。`
+      : `${name}は深さ ${String(depth)} にあります。深さを変更せずに確認できるよう、選択中のみ地図に表示しています。`,
   /** 深さで開いている集約地物を選んだときの知らせ（B333）。 */
   forcedOutline: (name: string): string =>
-    `${name}は下位領域を表示しているため、選んでいるあいだは枠線だけを表示します。`,
+    `${name}は下位領域を表示中のため、選択中は枠線のみ表示します。`,
   /**
    * **表示条件で隠している**地物を一覧などから選んだときの知らせ（2026-09-06、2 回目の
    * 手直し。R1d の D-6）。
@@ -114,93 +114,93 @@ export const APP_STRINGS = {
    * 別の文にする。
    */
   hiddenButDrawn: (name: string): string =>
-    `${name}は表示条件で隠れています。選んでいるあいだだけ地図に描いています。`,
-  sidebarAriaLabel: 'サイドバー',
+    `${name}は現在の表示条件で非表示になっていますが、選択中のみ地図に表示しています。`,
+  sidebarAriaLabel: '右サイドバー',
   /** 右パネルの 2 区画の仕切り（増分 4。掴んで上下に動かせる）。 */
-  sidebarSplitterAriaLabel: '地物一覧と選んだ地物の仕切り',
+  sidebarSplitterAriaLabel: '地物一覧と「選んだ地物」の境界',
   toolbarAriaLabel: 'ツールバー',
   menubarAriaLabel: 'メニューバー',
   statusbarAriaLabel: 'ステータスバー',
   /** 集約地物の下に下位領域が 1 つも無かった（増分 7 の中身 3）。 */
-  markSubtreeEmpty: 'この地物には、いまの年に下位領域がありません。',
+  markSubtreeEmpty: 'この地物には、表示中の年に下位領域が存在しません。',
   /** 集約地物の全下位領域へ印を付けた（増分 7 の中身 3）。 */
-  markSubtreeDone: (count: number): string => `下位領域 ${String(count)} 件を対象にしました。`,
+  markSubtreeDone: (count: number): string => `下位領域 ${String(count)} 件にチェックを入れました。`,
   /** 印を付けた／外した（増分 7 / 設計書 §D.5）。 */
   markCount: (count: number): string =>
-    count === 0 ? '対象の印を全部外しました。' : `対象 ${String(count)} 件`,
+    count === 0 ? '対象のチェックをすべて解除しました。' : `対象 ${String(count)} 件`,
   /** 時刻を動かしてその年に居なくなった印を外した（Fable #5 / 決定 (10)）。 */
   /** ［動かす］で集約地物を引いたのに、その年に下位領域が 1 つも居ないとき。 */
-  moveAggregateNoLeaves: 'この集約地物には、いまの年に動かせる下位領域がありません。何も記録していません。',
+  moveAggregateNoLeaves: 'この集約地物には、表示中の年に移動できる下位領域が存在しないため、変更は記録されていません。',
   /** ［動かす］で集約地物を引いたのに、下位領域の頂点が全部、外の地物と共有しているとき。 */
   moveAggregateAllFixed:
-    'この集約地物の頂点は全部、外の地物と共有しているので動かせません。何も記録していません。',
+    'この集約地物の頂点はすべてこの集約地物の外にある地物と共有しているため、移動できません。変更は記録されていません。',
   /** ［動かす］で集約地物を動かしたとき（動かした数と、動かさなかった共有頂点の数）。 */
   moveAggregateDone: (leafCount: number, fixedCount: number): string =>
-    `下位領域 ${String(leafCount)} 件を動かしました。外の地物と共有している頂点 ${String(fixedCount)} 個は動かしていません。`,
+    `下位領域 ${String(leafCount)} 件を移動しました。この集約地物の外にある地物と共有している頂点 ${String(fixedCount)} 個は移動していません。`,
   /** 集約地物を動かした確定で、重なりの解決が下位領域を削ったとき。 */
   moveAggregateTrimmed: (leafCount: number): string =>
-    `下位領域 ${String(leafCount)} 件は重なりの解決で削りました。`,
+    `重なりの解決により、下位領域 ${String(leafCount)} 件の重なった部分を取り除きました。`,
   /** 文の続きに置く形（{@link vertexCarriedForward} に句点を足す）。 */
   vertexCarriedForwardSentence: (from: string, to: string, count: number): string =>
     `${from}の頂点の移動を、${to}以降の記録 ${String(count)} 件にも反映しました。`,
   /** 頂点や面を引いている最中に、年を動かす操作が来たとき（押した年に記録するので効かない）。 */
-  dragHoldsTime: '引いている間は年を動かせません。離してから動かしてください。',
+  dragHoldsTime: 'ドラッグ中は年を移動できません。操作を終えてから年を移動してください。',
   /** 再生中に頂点や面を引き始めたとき。 */
-  dragStoppedPlayback: '再生を止めました。引いている間は年を動かしません。',
+  dragStoppedPlayback: 'ドラッグ操作のため、再生を停止しました。',
   /** 引いている最中に、設定の表示年の範囲で年が補正されたとき。 */
   dragCancelledByRange: (year: string): string =>
-    `表示年の範囲に合わせて ${year} へ移動したので、引いていたものを取り消しました。何も記録していません。`,
+    `表示年の範囲に合わせて ${year} へ移動したため、ドラッグ操作をキャンセルしました。変更は記録されていません。`,
   /** 引いている最中に、ファイルを開いた・新規にしたとき。 */
-  dragCancelledByProject: '前の書類を閉じたので、引いていたものを取り消しました。何も記録していません。',
+  dragCancelledByProject: '前のプロジェクトを閉じたため、ドラッグ操作をキャンセルしました。変更は記録されていません。',
   /** 引いている最中に、ファイルの読み込みを始めたとき。 */
-  dragCancelledByLoadStart: 'ファイルを開くので、引いていたものを取り消しました。何も記録していません。',
+  dragCancelledByLoadStart: 'ファイルを開くため、ドラッグ操作をキャンセルしました。変更は記録されていません。',
   /** ファイルの読み込みが動いている間に、書類を変える操作が来たとき（反映で消えるので断る）。 */
   editRefusedDuringLoad:
-    'ファイルを読み込んでいる最中なので、変更できません。何も記録していません。読み込みが終わってからやり直してください。',
+    'ファイルの読み込み中のため、変更できません。変更は記録されていません。読み込み完了後にやり直してください。',
   /** 引いている最中に、取り消しなどで書類の中身が変わったとき。 */
-  dragCancelledByDocument: '書類の中身が変わったので、引いていたものを取り消しました。何も記録していません。',
+  dragCancelledByDocument: 'プロジェクトの内容が変更されたため、ドラッグ操作をキャンセルしました。変更は記録されていません。',
   /** 引いている最中に、確認の板・設定の板・メニューが開いたとき（覆いの裏で離されても記録しない）。 */
-  dragCancelledByBoard: '板やメニューが開いたので、引いていたものを取り消しました。何も記録していません。',
+  dragCancelledByBoard: 'パネルやメニューが開いたため、ドラッグ操作をキャンセルしました。変更は記録されていません。',
   /** 引いている最中に、窓の焦点が外れた・窓が隠れたとき。 */
-  dragCancelledByWindowLeft: '窓を離れたので、引いていたものを取り消しました。何も記録していません。',
+  dragCancelledByWindowLeft: 'ウィンドウからフォーカスが外れたため、ドラッグ操作をキャンセルしました。変更は記録されていません。',
   /** ボタンを離した知らせが届かないまま、離したあとの移動や次の押下が来たとき。 */
   dragCancelledByLostRelease:
-    'ボタンを離した知らせが届かなかったので、引いていたものを取り消しました。何も記録していません。',
+    'マウスボタンを離した操作を検出できなかったため、ドラッグ操作をキャンセルしました。変更は記録されていません。',
   /** 道具が掴んでいた面がいまの年に居なくなり、手放したとき（B112）。 */
-  toolTargetGoneByTime: '掴んでいた面はこの年にありません。対象から外しました。',
+  toolTargetGoneByTime: '対象にしていた面は表示中の年に存在しないため、対象から外しました。',
   /** 道具が掴んでいた面が隠れて描かれなくなり、手放したとき（面は居る。B134）。 */
-  toolTargetReleasedHidden: '掴んでいた面は隠れたので、対象から外しました。',
+  toolTargetReleasedHidden: '対象にしていた面は非表示になったため、対象から外しました。',
   markDroppedByTime: (count: number): string =>
-    `この年に存在しない ${String(count)} 件の印を外しました。`,
+    `表示中の年に存在しない ${String(count)} 件のチェックを解除しました。`,
   /**
    * 年を動かして、選んでいる地物がその年に存在しない（B26。選択は保つ）。地物には「居る／居ない」を
    * 使わず「存在しません」と言う（所有者の指摘）。移動の知らせの後ろへ続ける。
    */
   selectionAbsentAtYear: (name: string | null, year: string): string =>
     name === null
-      ? `選んでいる地物は${year}には存在しません（選んだままです）。`
-      : `選んでいる「${name}」は${year}には存在しません（選んだままです）。`,
+      ? `選択中の地物は${year}には存在しません（選択状態は維持しています）。`
+      : `選択中の「${name}」は${year}には存在しません（選択状態は維持しています）。`,
   /** 選んだまま存在しない年で削除を押したとき（B26）。 */
   deleteRefusedAbsent: (name: string | null, year: string): string =>
     name === null
-      ? `選んでいる地物は${year}には存在しないので、削除できません。存在する年へ移ってから削除してください。`
-      : `「${name}」は${year}には存在しないので、削除できません。存在する年へ移ってから削除してください。`,
+      ? `選択中の地物は${year}には存在しないため、削除できません。存在する年へ移動してから削除してください。`
+      : `「${name}」は${year}には存在しないため、削除できません。存在する年へ移動してから削除してください。`,
   /**
    * 3 つ以上の面情報が集まる点の頂点の削除を断る（B-2 の仮決定 28）。選んだ面情報には辺の途中の点でも、ほかの面情報には角。
    */
   vertexDeleteRefusedJunction: (year: string): string =>
-    `選んだ頂点は、${year}にほかの面情報の角にもなっているので、削除できません。この面情報からだけ消すと、境が共有頂点でつながらなくなります。`,
+    `選択した頂点は、${year}にほかの面情報の角にもなっているため、削除できません。この面情報からだけ削除すると、境界が共有頂点でつながらなくなります。`,
   /** B483 / FR-32: 共有する2頂点を同じ輪・線が引いているときの断り。 */
   vertexShareRefusedSameRing: (name: string | null): string =>
-    `${FEATURE_NAME_TEXT.quoted(name ?? '')}の同じ輪の2つの角が同じ頂点になるため、吸着できません。別の位置へ動かしてください。`,
+    `${FEATURE_NAME_TEXT.quoted(name ?? '')}の同じリング内の2点が同じ頂点になるため、吸着できません。別の位置へ移動してください。`,
   vertexShareRefusedSameLine: (name: string | null): string =>
-    `${FEATURE_NAME_TEXT.quoted(name ?? '')}の同じ線の2つの頂点が同じ頂点になるため、吸着できません。別の位置へ動かしてください。`,
+    `${FEATURE_NAME_TEXT.quoted(name ?? '')}の同じ線上の2点が同じ頂点になるため、吸着できません。別の位置へ移動してください。`,
   /**
    * Escape で道具を降りても、一覧の印は残る（司令塔の決定 (6)。印は一覧のもの）。残って
    * いることと外し方を言う（設計適合 指摘 1）。
    */
   marksStayAfterEscape: (count: number): string =>
-    `対象の印 ${String(count)} 件は一覧に残っています。外すときは一覧の［対象を全部外す］を押してください。`,
+    `対象のチェック ${String(count)} 件は一覧に残っています。解除するには、一覧の［対象のチェックをすべて解除］を押してください。`,
 } as const;
 
 /** Top-level menu titles (ファイル・編集・表示・ツール・ヘルプ, FR-111). */
@@ -216,51 +216,51 @@ export const MENU_TITLES = {
 export const MENU_ITEM_LABELS = {
   'file.new': '新規作成',
   'file.open': '開く',
-  'file.openBackup': '以前の保存から開く',
+  'file.openBackup': 'バックアップから開く',
   'file.save': '保存',
   'file.saveAs': '名前を付けて保存',
   'edit.undo': '元に戻す',
   'edit.redo': 'やり直し',
   'edit.delete': '削除',
   'edit.deselect': '選択解除',
-  'edit.createAnchorHere': 'この年に錨を作る',
+  'edit.createAnchorHere': 'この年に歴史の錨を作成',
   // 増分 5 の手直し E1: モードの 3 ボタンが鍵 1 個になったので、**同じ働きの 3 つの
   // 名前を 1 つにする**（鍵のボタン・メニュー・右クリック）。右クリックの
   // `map/MapContextMenu.tsx` は元からこの写像表を引いているので、置き場は 1 本のまま。
-  'view.toggleViewMode': '読むだけ ⇄ 直せる',
+  'view.toggleViewMode': '閲覧のみ ⇄ 編集可能',
   'view.zoomIn': '拡大',
   'view.zoomOut': '縮小',
   'view.fitAll': '全体表示',
   // 時間の 11 コマンド（増分 6 / 設計書 §I.2 の「時間」の群）。
   'time.stepBack1': '1年前へ',
-  'time.stepForward1': '1年次へ',
+  'time.stepForward1': '1年後へ',
   'time.stepBack10': '10年前へ',
-  'time.stepForward10': '10年次へ',
+  'time.stepForward10': '10年後へ',
   'time.stepBack100': '100年前へ',
-  'time.stepForward100': '100年次へ',
-  'time.prevAnchor': '前の錨へ',
-  'time.nextAnchor': '次の錨へ',
+  'time.stepForward100': '100年後へ',
+  'time.prevAnchor': '前の歴史の錨へ',
+  'time.nextAnchor': '次の歴史の錨へ',
   'time.focusYear': '年を入力して移動',
   'time.togglePlay': '再生／一時停止',
-  'time.back': '直前にいた年へ戻る',
+  'time.back': '直前に表示していた年へ戻る',
   'tools.select': '選択',
   'tools.vertex': '頂点',
   'tools.addFace': '面を描く',
   'tools.addLine': '線を描く',
-  'tools.addPoint': '点を置く',
+  'tools.addPoint': '点を配置',
   'tools.ring': '穴・飛び地',
-  'tools.knife': '分ける',
+  'tools.knife': '分割',
   'tools.drill': '穴あけ',
-  'tools.reparent': '所属を変える',
-  'tools.merge': '結ぶ',
-  'tools.survey': '測る',
+  'tools.reparent': '所属を変更',
+  'tools.merge': '結合',
+  'tools.survey': '測量',
   'tools.settings': '設定',
   // 増分 4 の手直し F3: 行き先が「一覧の絞り込み欄」になったので、名前も実態に合わせる。
   'tools.search': '一覧で絞り込む',
-  'tools.jump': 'どこへでも移動',
-  'list.bundlePrev': '前のまとまりの地物へ',
-  'list.bundleNext': '次のまとまりの地物へ',
-  'list.rename': '一覧で名前を直す',
+  'tools.jump': '検索して移動',
+  'list.bundlePrev': '作業リストの前の地物へ',
+  'list.bundleNext': '作業リストの次の地物へ',
+  'list.rename': '一覧で名前を変更',
   'help.about': 'バージョン情報',
   'help.shortcuts': 'ショートカット一覧',
   'help.diagnostics': '診断情報',
@@ -272,7 +272,7 @@ export const MENU_ITEM_LABELS = {
 // 人が「まだそういうボタンがある」と読んでしまう（`docs/現状.md` B38）。
 
 /**
- * 鍵（読むだけ ⇄ 直せる）の文言（増分 5b / 設計書 §C.1 の 4 / §H.1）。
+ * 編集ロック（閲覧のみ ⇄ 編集可能）の文言（増分 5b / 設計書 §C.1 の 4 / §H.1）。
  *
  * **2 状態とも同じ字数**にしてある ―― 押すたびに幅が変われば、その隣の道具の位置が
  * ずれる（K-3 が守りたいのと同じ話が、レールの中でも起きる）。
@@ -280,17 +280,17 @@ export const MENU_ITEM_LABELS = {
  */
 export const LOCK_LABELS = {
   /** 鍵が閉じている（＝読むだけ）ときにボタンへ出る文字。押すと開く。 */
-  locked: '🔒 読むだけ',
+  locked: '🔒 閲覧のみ',
   /** 鍵が開いている（＝直せる）ときにボタンへ出る文字。押すと閉じる。 */
-  unlocked: '🔓 直せる',
+  unlocked: '🔓 編集可能',
   /**
    * **画面には出さない。** 鍵にはツールチップも `title` も付けない（設計書 §H.2 /
    * HB-16: ホバーの泡が押下を邪魔していた＝ユーザー決定 2026-06-21）。この 2 つは
    * **メニューの吹き出しの言い方を揃えるための元**として残してある（`TOOLTIPS` の
    * 「読むだけ ⇄ 直せる」がここを引く）。使い先が無くなったら消すこと。
    */
-  lockedHint: 'いまは読むだけです。押すと直せるようになります。',
-  unlockedHint: 'いまは直せます。押すと読むだけになります。',
+  lockedHint: '現在は閲覧のみです。押すと編集可能になります。',
+  unlockedHint: '現在は編集可能です。押すと閲覧のみになります。',
 } as const;
 
 /**
@@ -309,10 +309,10 @@ export const TOOL_LABELS = {
   // 選ぶ・形を変える・関係を変える
   'edit.select': '✦ 選択',
   'edit.vertex': '◇ 頂点',
-  'edit.move': '✥ 動かす',
+  'edit.move': '✥ 移動',
   'edit.knife': '✂ 分割',
   'edit.reparent': '⇄ 所属',
-  'edit.merge': '∪ 結ぶ',
+  'edit.merge': '∪ 結合',
   'edit.ring': '◎ 穴・飛び地',
   'edit.drill': '⊙ 穴あけ',
 } as const;
@@ -338,20 +338,20 @@ export const STATUS_STRINGS = {
   /** 地図の外にカーソルがあるとき（設計書 §H.6 の表）。 */
   coordsAway: '—',
   /** 直前の結果がまだ無いとき。 */
-  noResult: '（まだ何もしていません）',
+  noResult: '（操作なし）',
   dismissResult: 'この結果を閉じる',
   /** 元に戻す枠。操作名が取れるときは「元に戻せます: ◯◯（Ctrl+Z）」まで出す。 */
   undoUnavailable: '元に戻す: 不可',
-  undoLocked: '元に戻す: 読むだけ',
-  historyViewOnly: 'いまは「読むだけ」です。元に戻す・やり直すには鍵を開けてください。',
+  undoLocked: '元に戻す: 閲覧のみ',
+  historyViewOnly: '現在は「閲覧のみ」です。元に戻す・やり直すには編集ロックを解除してください。',
   /** 読むだけでも、戻す物・やり直す物が無ければ鍵の案内はしない（B407 の残り）。 */
   undoNothing: '元に戻せる操作はありません。',
   redoNothing: 'やり直せる操作はありません。',
   /** 測量の線の［戻す］が見えている間のやり直し。［戻す］と取り違えないよう分けて言う。 */
   redoViewOnlyWithSurveyRestore:
-    'やり直しには鍵を開けてください。測量の線は横の［戻す］で戻せます。',
+    'やり直すには編集ロックを解除してください。測量の線だけは、横の［戻す］で戻せます。',
   /** 読むだけのときに編集の打鍵（Delete・F2・Shift+F など）を断る文（B407 の残り）。 */
-  viewOnlyRefusal: 'いまは「読むだけ」です。直すには鍵を開けてください。',
+  viewOnlyRefusal: '現在は「閲覧のみ」です。編集するには編集ロックを解除してください。',
   undoAvailable: '元に戻す: 可 Ctrl+Z',
   undoAvailablePrefix: '元に戻せます: ',
   undoShortcutSuffix: '（Ctrl+Z）',
@@ -364,7 +364,7 @@ export const STATUS_STRINGS = {
    * いるはず」という誤解のまま作業が進むので、短く出す（詳しい説明は title 属性）。
    */
   autoSaveHold: '（自動保存は待機中）',
-  autoSaveHoldDetail: '自動保存は、上書きする先を一度確認してから始まります。',
+  autoSaveHoldDetail: '自動保存は、上書き先のファイルを確認した後に開始されます。',
   /**
    * 最終保存枠の断り書き（B201）。直前の自動保存が書けなかった。理由の文は title 属性に添える。
    * 次に書けたときに消える。
@@ -378,11 +378,11 @@ export const STATUS_STRINGS = {
  * 「保存したつもりが別のファイルだった」型の事故を構造的に減らす。
  */
 export const APP_IDENTITY_STRINGS = {
-  ariaLabel: '開いている世界とファイル',
+  ariaLabel: '開いているプロジェクトとファイル',
   /** 保存先が決まっていない新規。 */
-  unsavedNew: '（未保存の新規）',
+  unsavedNew: '（新規・未保存）',
   /**
-   * 読み込みは成功したのに、保存先を確定する通信に失敗したとき。**「（未保存の新規）」と
+   * 読み込みは成功したのに、保存先を確定する通信に失敗したとき。**「（新規・未保存）」と
    * 出してはいけない** — 読み込んだはずのファイルが無かったことにされたように見える。
    * 次の 保存 は「名前を付けて保存」になる（行き先を改めて聞く）。
    */
@@ -393,23 +393,23 @@ export const APP_IDENTITY_STRINGS = {
 
 /**
  * オプションバー（設計書 §C.4）の既定文言。道具が何も押し込んでいないときに出る。
- * 「（選んでいません）」は対象欄 240px が 0 件でも枠を保つための文字（K-3）。確定欄は
+ * 「（未選択）」は対象欄 240px が 0 件でも枠を保つための文字（K-3）。確定欄は
  * 文字を置かず、空の 176px として残す（設計書 §B.4）。
  */
 export const OPTION_BAR_STRINGS = {
   ariaLabel: 'オプションバー',
   defaultToolName: '✦ 選択',
-  noTarget: '（選んでいません）',
+  noTarget: '（未選択）',
   // 「台帳」は内部語。画面の第一表記は「地物一覧」（設計書 §H.1）。
-  defaultNextStep: '地図か地物一覧から選ぶ',
+  defaultNextStep: '地図または地物一覧から選択',
   noSettings: '（設定なし）',
   /**
    * 設定欄の「入り切らないぶん」の畳み（設計書 §B.4。増分 5 の手直し D2）。
    * **記号は §B.4 の表記そのまま**で、記号だけでは読み上げられないので読み上げ名を別に持つ。
    */
   overflowLabel: '≫',
-  overflowAriaLabel: '入り切らない設定',
-  overflowPanelAriaLabel: '入り切らない設定',
+  overflowAriaLabel: 'その他の設定',
+  overflowPanelAriaLabel: 'その他の設定',
 } as const;
 
 /**
@@ -421,10 +421,10 @@ export const OPTION_BAR_STRINGS = {
  * 割れた」と同じ形）。`ui/add/strings.ts` の `discardConfirm*` はここを参照している。
  *
  * `reason` は **何が起きて聞いているか**。§D.4.1 の 4 が言うとおり、Escape の答え方も
- * ここで分かれる（外で起きたことなら「このままにする」、利用者自身の Escape なら「捨てる」）。
+ * ここで分かれる（外で起きたことなら「このままにする」、利用者自身の Escape なら「破棄する」）。
  */
 export const DRAFT_DISCARD_STRINGS = {
-  title: '描きかけを捨てますか',
+  title: '未確定の変更を破棄しますか',
   /**
    * 板の本文。`n` は打ちかけの頂点の数。
    *
@@ -437,42 +437,42 @@ export const DRAFT_DISCARD_STRINGS = {
     reason: 'escape' | 'time' | 'select' | 'tool' | 'action' | 'lock',
   ): string => {
     const head =
-      n > 0 ? `描きかけの頂点が ${String(n)} 個あります。` : '打ちかけの入力があります。';
+      n > 0 ? `作成中の頂点が ${String(n)} 個あります。` : '入力中の内容があります。';
     switch (reason) {
       case 'time':
-        return `${head}年を動かすと捨てることになります（打った頂点はいまの年のものです）。捨てますか？`;
+        return `${head}表示中の年を変更すると破棄されます（配置した頂点は表示中の年のものです）。破棄しますか？`;
       case 'select':
-        return `${head}一覧で別の地物を選ぶと捨てることになります。捨てますか？`;
+        return `${head}一覧で別の地物を選択すると破棄されます。破棄しますか？`;
       case 'tool':
-        return `${head}別の道具に持ち替えると捨てることになります。捨てますか？`;
+        return `${head}別のツールに切り替えると破棄されます。破棄しますか？`;
       case 'action':
-        return `${head}この操作を行うには、描きかけを捨てる必要があります。捨てますか？`;
+        return `${head}この操作を行うには、未確定の変更を破棄する必要があります。破棄しますか？`;
       case 'lock':
-        return `${head}鍵を「読むだけ」にすると捨てることになります。捨てますか？`;
+        return `${head}編集ロックをかけて「閲覧のみ」にすると破棄されます。破棄しますか？`;
       case 'escape':
-        return `${head}捨てますか？`;
+        return `${head}破棄しますか？`;
     }
   },
-  yes: '捨てる',
+  yes: '破棄する',
   no: '続ける',
   /** 捨てたことの報せ（状態行の「直前の結果」）。 */
-  discarded: (n: number): string => `描きかけの頂点 ${String(n)} 個を捨てました`,
+  discarded: (n: number): string => `作成中の頂点 ${String(n)} 個を破棄しました`,
   /** 移動の知らせの後ろへ続けるときの形（次の文と続けて読めるよう句点で閉じる）。 */
   trailer: (what: string): string => `${what}。`,
   /** 確定のあとの局面で捨てたものの報せ（頂点の数では言えない。B112）。 */
-  discardedCut: '切った線を捨てました',
-  discardedCutAndTyped: '切った線と打った内容を捨てました',
-  discardedRegion: 'くり抜く形を捨てました',
-  discardedRegionAndTyped: 'くり抜く形と打った内容を捨てました',
-  discardedShape: '描いた形を捨てました',
-  discardedShapeAndTyped: '描いた形と打った内容を捨てました',
+  discardedCut: '作成中の分断線を破棄しました',
+  discardedCutAndTyped: '作成中の分断線と入力中の内容を破棄しました',
+  discardedRegion: 'くり抜く形を破棄しました',
+  discardedRegionAndTyped: 'くり抜く形と入力中の内容を破棄しました',
+  discardedShape: '作成中の形を破棄しました',
+  discardedShapeAndTyped: '作成中の形と入力中の内容を破棄しました',
   /** 設定で表示年の範囲を変えて、いまの年が範囲の外へ出たとき（聞かずに捨てる。B112）。 */
   rangeClampedDiscarded: (year: string, what: string): string =>
-    `表示年の範囲に合わせて ${year} へ移動したので、${what}。`,
+    `表示年の範囲に合わせて ${year} へ移動したため、${what}。`,
   /** ファイルを開いた・新規にしたとき（聞かずに捨てる。B112）。 */
-  projectSwitchedDiscarded: (what: string): string => `前の書類を閉じたので、${what}。`,
+  projectSwitchedDiscarded: (what: string): string => `前のプロジェクトを閉じたため、${what}。`,
   /** 設定を開いたまま書類が替わり、プロジェクト設定の打ちかけを捨てたとき（B215。上の文の `what`）。 */
-  discardedSettings: '設定の画面で打ちかけていたプロジェクト設定を捨てました',
+  discardedSettings: '設定画面で入力中だったプロジェクト設定を破棄しました',
 } as const;
 
 /**
@@ -496,10 +496,10 @@ export const EDIT_TOOL_STRINGS = {
    */
   select: OPTION_BAR_STRINGS.defaultToolName,
   vertex: '◇ 頂点',
-  move: '✥ 動かす',
+  move: '✥ 移動',
   knife: '✂ 分割',
   reparent: '⇄ 所属',
-  merge: '∪ 結ぶ',
+  merge: '∪ 結合',
   ring: '◎ 穴・飛び地',
   drill: '⊙ 穴あけ',
 
@@ -512,7 +512,7 @@ export const EDIT_TOOL_STRINGS = {
   target: (name: string, kind: string): string => `${name}（${kind}）`,
   /**
    * 選んだまま、その年には存在しない地物の対象欄（B26 / バグ狩り 1-4）。状態行・右の欄が
-   * 「選んだままです」と言っているのに、ここだけ「（選んでいません）」と言わない。
+   * 「選んだままです」と言っているのに、ここだけ「（未選択）」と言わない。
    */
   targetAbsent: (name: string | null): string =>
     name === null ? '（この年には存在しません）' : `${name}（この年には存在しません）`,
@@ -545,7 +545,7 @@ export const EDIT_TOOL_STRINGS = {
  */
 export const SIDEBAR_CONTENT_STRINGS = {
   /** 一覧のその場編集が対象を解決できないとき（G-23 の共通枠へ出す）。 */
-  quickEditNoTarget: 'この年にはその地物は存在しないので直せません。',
+  quickEditNoTarget: 'この年にはその地物が存在しないため編集できません。存在する年へ移動してください。',
   /** 一覧のその場編集が、その年には保存できないとき。 */
   quickEditNotSavable: 'この年には保存できません。',
 } as const;
@@ -557,35 +557,35 @@ export const SIDEBAR_CONTENT_STRINGS = {
 export const DISPLAY_CONTROL_STRINGS = {
   /** Section title for the depth-focus controls in the sidebar/view menu. */
   // 用語は設計書 §H.1 に合わせる（2026-09-05、増分 4 の手直し F3）:
-  // 階層深度 → 深さ／個別フォーカス・深掘り → この地物の上下だけ見る／
+  // 階層深度 → 深さ／個別フォーカス・深掘り → 上位領域と下位領域だけを表示／
   // 縦方向領域 → 出さない。**内部語をそのまま画面へ出さない**（U-1 / N-30）。
   sectionTitle: '深さの表示',
   /** Global depth slider label (FR-42). */
   globalDepthLabel: '深さ',
   /** Hint shown beside the global depth slider. */
-  globalDepthHint: '指定した深さまでを実際の形で表示し、それより下は親にまとめて表示します',
+  globalDepthHint: '指定した深さまでを個別に表示し、それより下位は上位領域にまとめて表示します',
   /** Individual focus toggle / section label (FR-43). */
-  focusLabel: 'この地物の上下だけ見る',
+  focusLabel: '上位・下位領域のみ表示',
   /** Per-focus depth slider label (FR-43). */
   focusDepthLabel: 'この地物の深さ',
   /** Emphasis toggle label (FR-43 / FR-82). */
-  emphasizeLabel: '目立たせる',
+  emphasizeLabel: '強調',
   /** Clear-focus action label (教訓 5.2). */
-  clearFocusLabel: 'やめる',
-  /** 「やめる」の吹き出し（BH1-18）。何をやめるのかを言う。 */
-  clearFocusHint: 'この地物の上下だけを見るのをやめ、全体の深さの表示に戻します',
+  clearFocusLabel: '解除',
+  /** 「解除」の吹き出し（BH1-18）。何をやめるのかを言う。 */
+  clearFocusHint: '上位領域と下位領域のみの表示を解除し、全体の深さ表示に戻します',
   /**
    * 深掘り button placeholder while NOTHING is selected (第6工程 B2). The focus group
    * is ALWAYS rendered at a constant width — controls disable, never disappear — so
    * the 上部バー's occupied width cannot depend on the selection (a selection-driven
    * re-wrap of the menu-bar row used to shift the whole map cell 28px).
    */
-  focusNoTargetLabel: '地物を選ぶと使えます',
+  focusNoTargetLabel: '地物を選択すると使用できます',
   /** Title/hint for the disabled 深掘り button (why it is disabled). */
-  focusNoTargetHint: '地物を選ぶと、その地物の上下だけを別の深さで見られます',
+  focusNoTargetHint: '地物を選択すると、その上位領域と下位領域だけを別の深さで表示できます',
   /** 選んだ地物が、いま見ている年に存在しないとき（名前の代わりに言う。1-9）。 */
-  focusAbsentLabel: '選んだ地物はこの年に存在しません',
-  focusAbsentHint: '選んでいる地物がこの年に存在しないので、深掘りできません。地物が存在する年へ動かしてください',
+  focusAbsentLabel: '選択中の地物はこの年に存在しません',
+  focusAbsentHint: '選択中の地物はこの年に存在しないため、上位領域と下位領域のみの表示はできません。地物が存在する年へ移動してください',
   /** 深さの ＋ / − ボタンの読み上げ名（画面には記号しか出ない）。 */
   globalDepthDownLabel: '深さを下げる',
   globalDepthUpLabel: '深さを上げる',
@@ -600,7 +600,7 @@ export const DISPLAY_CONTROL_STRINGS = {
 export const TOOLTIPS: Readonly<Record<string, string>> = {
   'file.new': '新しいプロジェクトを作成します',
   'file.open': 'プロジェクトファイルを開きます',
-  'file.openBackup': '保存のたびに残る世代から選んで開きます（元のファイルは上書きしません）',
+  'file.openBackup': '保存のたびに残るバックアップから選択して開きます（元のファイルは上書きしません）',
   'file.save': '現在のプロジェクトを保存します',
   'file.saveAs': '名前を付けて保存します',
   'edit.undo': '直前の操作を取り消します',
@@ -611,66 +611,66 @@ export const TOOLTIPS: Readonly<Record<string, string>> = {
   // `lockedHint` / `unlockedHint` と同じ言い方に揃える（メニューは押す前の静的な説明なので、
   // 2 状態のどちらか一方ではなく、鍵が何を分けているかを言う）。
   'view.toggleViewMode':
-    '読むだけと直せるを切り替えます（読むだけでは国境を動かせません。読む・選ぶ・年を動かすことはできます）',
+    '閲覧のみと編集可能を切り替えます（閲覧のみの間は、地物やプロジェクトの設定を変更できません。閲覧・選択・年の移動はできます）',
   'view.zoomIn': '地図を拡大します',
   'view.zoomOut': '地図を縮小します',
-  'view.fitAll': '現在の年に存在する全地物が収まる視点に戻します',
+  'view.fitAll': '表示中の年に存在するすべての地物が収まる範囲を表示します',
   // 時間の 11 コマンド（増分 6）。**ラベルの写しにしない** ―― 何が起きるかを言う。
-  'time.stepBack1': '見ている年を 1 年ぶん前へ動かします',
-  'time.stepForward1': '見ている年を 1 年ぶん先へ動かします',
-  'time.stepBack10': '見ている年を 10 年ぶん前へ動かします',
-  'time.stepForward10': '見ている年を 10 年ぶん先へ動かします',
-  'time.stepBack100': '見ている年を 100 年ぶん前へ動かします',
-  'time.stepForward100': '見ている年を 100 年ぶん先へ動かします',
-  'time.prevAnchor': '選んでいる地物の、いまより前の記録がある年へ移ります',
-  'time.nextAnchor': '選んでいる地物の、いまより後の記録がある年へ移ります',
-  'time.focusYear': '時間軸の年の欄に焦点を入れます（数字を打って Enter で移動）',
-  'time.togglePlay': '時間の自動進行を始めます／止めます',
-  'time.back': 'ひとつ前に見ていた年へ戻します',
+  'time.stepBack1': '表示中の年を 1 年前へ移動します',
+  'time.stepForward1': '表示中の年を 1 年後へ移動します',
+  'time.stepBack10': '表示中の年を 10 年前へ移動します',
+  'time.stepForward10': '表示中の年を 10 年後へ移動します',
+  'time.stepBack100': '表示中の年を 100 年前へ移動します',
+  'time.stepForward100': '表示中の年を 100 年後へ移動します',
+  'time.prevAnchor': '選択中の地物について、表示中の年より古い歴史の錨がある年へ移動します',
+  'time.nextAnchor': '選択中の地物について、表示中の年より新しい歴史の錨がある年へ移動します',
+  'time.focusYear': '時間軸の年入力欄にフォーカスします（年を数字で入力して Enter キーで移動）',
+  'time.togglePlay': '時間軸の自動再生を開始／一時停止します',
+  'time.back': '直前に表示していた年へ戻ります',
   'tools.settings': 'プロジェクト設定を開きます',
   'tools.search': '地物一覧の絞り込み欄へ移動します（名前・種別で絞り込めます）',
   // **説明文の無かった項目**（2026-09-06、2 回目の手直し）。`MenuBar` は
   // `TOOLTIPS[id] ?? it.label` なので、無い項目はラベルがそのまま吹き出しになり、
   // 「説明が無い」ことに気づけない（見た目は破綻しない）。増分 2〜4 で足した 6 件。
-  'tools.jump': '地物名・年・コマンドを 1 つの入力欄から探して飛びます',
+  'tools.jump': '地物名・年・コマンドを 1 つの入力欄から検索して移動します',
   'list.bundlePrev':
-    '作業のまとまりの中で、1 つ前の地物を選びます（済んだものは飛ばします）',
+    '作業リストの中で、1 つ前の地物を選択します（編集済みのものはスキップします）',
   'list.bundleNext':
-    '作業のまとまりの中で、次の地物を選びます（済んだものは飛ばします）',
-  'list.rename': '選んでいる地物の名前を、地物一覧の行の中で直します',
-  'tools.select': '地物を選ぶ道具を構えます（地図を押して選びます）',
-  'tools.vertex': '頂点と辺を選んで動かす道具を構えます（足す・消すもできます）',
-  'tools.addFace': '面を描く道具を構えます（地図を押して輪郭を打ちます）',
-  'tools.addLine': '線を描く道具を構えます（地図を押して線を打ちます）',
-  'tools.addPoint': '点を置く道具を構えます（地図を押して点を置きます）',
-  'tools.ring': '面に穴・飛び地を追加したり、削除したりする道具を構えます',
-  'tools.knife': '地物を分ける道具を構えます（分断線を引きます）',
-  'tools.drill': '末端地物に穴をあけて、そこを新しい地物にする道具を構えます',
-  'tools.reparent': '地物の所属（上位領域）を変える道具を構えます',
-  'tools.merge': '複数の地物を 1 つに結ぶ道具を構えます',
+    '作業リストの中で、次の地物を選択します（編集済みのものはスキップします）',
+  'list.rename': '選択中の地物の名前を、地物一覧の行内で変更します',
+  'tools.select': '選択ツールに切り替えます（地図をクリックして地物を選択します）',
+  'tools.vertex': '頂点ツールに切り替えます（頂点や辺を選択して移動します。頂点の追加・削除もできます）',
+  'tools.addFace': '面ツールに切り替えます（地図をクリックして頂点を配置します）',
+  'tools.addLine': '線ツールに切り替えます（地図をクリックして頂点を配置します）',
+  'tools.addPoint': '点ツールに切り替えます（地図をクリックして点を配置します）',
+  'tools.ring': '穴・飛び地ツールに切り替えます（面に穴や飛び地を追加・削除します）',
+  'tools.knife': '分割ツールに切り替えます（分断線を描いて地物を分割します）',
+  'tools.drill': '末端地物に穴をあけ、その領域を新しい地物にするツールに切り替えます',
+  'tools.reparent': '地物の所属（上位領域）を変更するツールに切り替えます',
+  'tools.merge': '複数の地物を 1 つに結合するツールに切り替えます',
   'tools.survey':
-    '距離を測ります（地図で 2 点を押します）。もう一度押すと測るのを終えます。読むだけでも使えます',
+    '距離を測ります（地図上で 2 点をクリックします）。もう一度押すと測量を終了します。閲覧のみの状態でも使えます',
   'edit.createAnchorHere':
-    'いま見ている年に、選んでいる地物の歴史の錨を作ります（この年から形や名前を変えられます）',
+    '表示中の年に、選択中の地物の歴史の錨を作成します（この年から形や名前を変更できます）',
   'help.about': 'アプリの情報を表示します',
   'help.shortcuts': 'キーボードショートカットの一覧を表示します',
-  'help.diagnostics': 'エラーログとアプリ概況の診断情報を表示します',
+  'help.diagnostics': 'エラーログとアプリ概要の診断情報を表示します',
   // 道具の吹き出しは **レールのラベル（{@link TOOL_LABELS}）と語幹を揃える**
   // （増分 5 の手直し E2）。旧版はレールが「分ける」「結ぶ」「穴あけ」なのに吹き出しが
   // 「分割します」「結合します」「くり抜いて」で、同じ道具が 2 通りの名前で呼ばれていた。
   // 「領土リング」は §H.1 の第一表記「穴・飛び地」へ。**「末端地物」は別件（`docs/現状.md`
   // B54）で増分 8E 送りなので、ここでは触らない**。
-  'add.point': '地図を押して点を置きます',
-  'add.line': '地図を押して線を描きます',
-  'add.area': '地図を押して面を描きます',
-  'edit.select': '地物を選びます（動かすには［動かす］を使います）',
-  'edit.vertex': '頂点と辺を選んで動かします（足す・消すもできます）',
-  'edit.move': '地物をまるごと動かします',
-  'edit.knife': '地物を分割します（分断線を引きます）',
-  'edit.reparent': '地物の所属（上位領域）を変えます',
-  'edit.merge': '複数の地物を 1 つに結びます',
-  'edit.ring': '面に穴・飛び地を追加したり、削除したりします',
-  'edit.drill': '末端地物に穴をあけて、そこを新しい地物にします',
+  'add.point': '地図をクリックして点を配置します',
+  'add.line': '地図をクリックして線を描きます',
+  'add.area': '地図をクリックして面を描きます',
+  'edit.select': '地物を選択します（移動するには［移動］を使います）',
+  'edit.vertex': '頂点と辺を選択して移動します（追加・削除もできます）',
+  'edit.move': '地物全体を移動します',
+  'edit.knife': '地物を分割します（分断線を描きます）',
+  'edit.reparent': '地物の所属（上位領域）を変更します',
+  'edit.merge': '複数の地物を 1 つに結合します',
+  'edit.ring': '面に穴や飛び地を追加・削除します',
+  'edit.drill': '末端地物に穴をあけ、その領域を新しい地物にします',
   // HB-16: the mode-toggle tooltips (mode.add / mode.edit) were removed — the
   // left toolbar's mode buttons no longer render a Tooltip (ユーザー決定 2026-06-21).
 } as const;
@@ -714,10 +714,10 @@ export const SHORTCUTS_STRINGS = {
 export const FIRST_RUN_GUIDE = {
   heading: 'この画面の使い方',
   steps: [
-    'これは、年を動かして国境の歴史を書く道具です。下の時間の軸で年を動かします。',
-    '「読むだけ」では読めます。「直せる」にすると国境を動かせます（右上の鍵）。「直せる」にして間違えたら、下の帯の「元に戻す」か Ctrl+Z です。',
-    '右の上で探し、右の下で直します。保存は右の下のいちばん下です。',
-    '「歴史の錨」は、名前や形が変わった年の記録です。時間の軸の印を押すとその年へ行きます。自分で印を置くしおりではありません。印が濃く高いところは、そのあたりの年に記録がたくさんあります。押すとそこを広げて見られます。[ と ] で前後の記録へ飛べます。',
+    '年を移動しながら国境の歴史を作成するアプリです。画面下の時間軸で年を変更します。',
+    '「閲覧のみ」では記録を変更できません（閲覧や年の移動はできます）。右上の編集ロックを「編集可能」にすると編集できます。操作を誤った場合は、ステータスバーの［元に戻す］または Ctrl+Z で取り消せます。',
+    '右サイドバーの上段で地物を探し、下段の「選んだ地物」で編集します。［保存］は下段のいちばん下にあります。',
+    '「歴史の錨」は、名前や形が変わった年の記録です（任意の目印を置くしおりではありません）。時間軸の歴史の錨の印を押すとその年に移動します。印が濃く高い箇所には複数の記録が集まっており、押すと拡大して表示されます。[ と ] で前後の記録へ移動できます。',
   ] as readonly string[],
   dismiss: '今後表示しない',
   close: '閉じる',
@@ -730,41 +730,41 @@ export const SHELL_TEXT = {
   toolSelectAriaLabel: 'ツール選択',
   inspectGroupAriaLabel: '調べる',
   /** 道具のまとまりの名前（`tools.ts` の `TOOL_GROUPS`）。 */
-  toolGroupSelect: '選ぶ',
-  toolGroupDraw: '描く',
-  toolGroupShape: '形を変える',
-  toolGroupRelate: '関係を変える',
+  toolGroupSelect: '選択',
+  toolGroupDraw: '描画',
+  toolGroupShape: '形の編集',
+  toolGroupRelate: '関係の変更',
   /** 道具ボタンの吹き出しに打鍵を併記する形（設計書 §I.2）。 */
   toolKeyHint: (tip: string, keyLabel: string): string => `${tip}（${keyLabel}）`,
   /** ファイル名の代わりに出す文字（`status-format.ts`）。 */
-  unsavedNewProject: '（未保存の新規）',
+  unsavedNewProject: '（新規・未保存）',
   destinationUndetermined: '保存先: 未確定',
   restoredFileLabel: (sourceName: string, savedAt: string): string =>
     `${sourceName}（${savedAt} の世代から復旧・保存先は未確定）`,
 } as const;
 
 /** 確認中に編集の状況が変わり、保留した操作を取り消した。 */
-export const DEFERRED_INTENT_CHANGED = '確認を待つ間に編集の状況が変わったため、操作しませんでした。';
+export const DEFERRED_INTENT_CHANGED = '確認中に編集状態が変わったため、操作を実行しませんでした。もう一度やり直してください。';
 
 /** 確定処理の段の表示。分母があるのは実際に列挙できる区間又は解消する重なりだけ。 */
 export const PROCESS_PROGRESS_STRINGS = {
-  prepare: '編集案を組み立てています…',
+  prepare: '編集内容を作成しています…',
   time: '記録の年代を確認しています…',
   constraints: '編集の制約を確認しています…',
-  scope: '調べる地物を絞っています',
-  shapes: '地物の形を組み立てています',
-  compare: '確定済みの重なりと比べています',
-  overlaps: '重なりを調べています',
+  scope: '対象の地物を絞り込んでいます',
+  shapes: '地物の形を生成しています',
+  compare: '確定済みの重なりと比較しています',
+  overlaps: '重なりを確認しています',
   detect: (action: string): string => `${action}…`,
   slice: (action: string, current: number, total: number): string => `${action}（断面 ${current}/${total}）…`,
   trim: (round: number, current: number, total: number): string => `重なりを解消しています（${round}巡目 ${current}/${total}件）…`,
   finalCheck: '確定する形の整合性を確認しています…',
   command: '記録の準備をしています…',
-  staleSave: '保存中に状態が変わったため、保存しませんでした。もう一度保存してください。',
-  staleEdit: '計算の間に状態が変わったため、記録しませんでした。操作をやり直してください。',
+  staleSave: '保存中に編集内容などが変わったため、保存しませんでした。もう一度保存してください。',
+  staleEdit: '変更を計算している間に編集内容などが変わったため、記録しませんでした。もう一度やり直してください。',
   /** 面と頂点の移動・頂点の削除・存続期間の編集の計算を Esc か［キャンセル］でやめたとき。 */
-  cancelledEdit: '計算を取りやめました。何も記録していません。',
+  cancelledEdit: '計算を中止しました。変更は記録されていません。',
   /** 面と頂点の移動・頂点の削除・存続期間の編集の計算の間に、ほかの操作が来たとき。 */
-  busyEdit: '変更を計算している間は操作できません。終わるのを待つか、Esc で取りやめてください。',
-  staleResolve: '途中で状態が変わったため、記録しませんでした。［キャンセル］で閉じて、操作をやり直してください。',
+  busyEdit: '変更の計算中は操作できません。計算が終わるまで待つか、Esc キーで中止してください。',
+  staleResolve: '途中で編集内容などが変わったため、記録しませんでした。［キャンセル］で閉じてから、もう一度やり直してください。',
 } as const;

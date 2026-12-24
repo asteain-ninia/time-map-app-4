@@ -417,7 +417,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         // 気づかないまま次のクリックが「新しい対象」として読まれていた。
         //
         // **もう外さない。** 対象はそのままにして「同じ地物です」と言う。外す手は
-        // ［選択を外す］と Escape（Esc の階段の 2 段目）に既にある ―― 取り返しの
+        // ［選択を解除］と Escape（Esc の階段の 2 段目）に既にある ―― 取り返しの
         // つく操作の入口を 3 つ持つ必要は無く、黙って消える経路だけを塞ぐ。
         setMessage(REPARENT_STRINGS.samePickNotice);
         return f;

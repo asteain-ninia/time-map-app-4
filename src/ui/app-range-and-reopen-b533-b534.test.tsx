@@ -75,7 +75,7 @@ async function menu(app: AppBench, top: string, label: string): Promise<void> {
 }
 
 /** 設定の画面から時間軸の範囲を狭める（設定を保存できるのは鍵が開いているときだけ）。 */
-async function narrow(app: AppBench, label: 'タイムライン最小年' | 'タイムライン最大年', year: number): Promise<void> {
+async function narrow(app: AppBench, label: '時間軸の最小年' | '時間軸の最大年', year: number): Promise<void> {
   await menu(app, 'menu-tools', '設定');
   act(() => { fireEvent.change(screen.getByLabelText(label), { target: { value: String(year) } }); });
   await app.click('settings-save');
@@ -123,7 +123,7 @@ describe('B533: 時間軸の範囲の外にある歴史の錨', () => {
     const app = await mount();
     await jump(app, 1450);
     await app.click('mode-view');
-    await narrow(app, 'タイムライン最小年', 1250);
+    await narrow(app, '時間軸の最小年', 1250);
     await app.click('mode-view');
     expect(app.store.getState().mode).toBe('view');
     await app.click('feature-list-item-a');
@@ -145,7 +145,7 @@ describe('B533: 時間軸の範囲の外にある歴史の錨', () => {
     await jump(app, 1450);
     await app.click('mode-view');
     await app.click('feature-list-item-a');
-    await narrow(app, 'タイムライン最小年', 1250);
+    await narrow(app, '時間軸の最小年', 1250);
     await clickRow(app, 0);
     expect(yearOf(app)).toBe(1450);
     expect(statusOf(app)).toContain(NOT_MOVED(1000, 1250, 10000));
@@ -157,7 +157,7 @@ describe('B533: 時間軸の範囲の外にある歴史の錨', () => {
     await jump(app, 1450);
     await app.click('mode-view');
     await app.click('feature-list-item-a');
-    await narrow(app, 'タイムライン最小年', 1250);
+    await narrow(app, '時間軸の最小年', 1250);
     const typeStart = (value: string): void => {
       act(() => { fireEvent.change(intervalStart()!, { target: { value } }); });
     };
@@ -187,7 +187,7 @@ describe('B533: 時間軸の範囲の外にある歴史の錨', () => {
     const app = await mount();
     await jump(app, 1450);
     await app.click('mode-view');
-    await narrow(app, 'タイムライン最小年', 1250);
+    await narrow(app, '時間軸の最小年', 1250);
     await app.click('list-mode-history');
     act(() => { fireEvent.click(historyRow('ジー')); });
     await app.flush();
@@ -205,7 +205,7 @@ describe('B533: 時間軸の範囲の外にある歴史の錨', () => {
     await jump(app, 1500);
     await jump(app, 1200);
     await app.click('mode-view');
-    await narrow(app, 'タイムライン最大年', 1400);
+    await narrow(app, '時間軸の最大年', 1400);
     await back(app);
     expect(yearOf(app)).toBe(1200);
     expect(statusOf(app)).toContain(NOT_MOVED(1500, 0, 1400));

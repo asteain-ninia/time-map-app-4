@@ -19,7 +19,7 @@
 //
 // 一覧の行は「年を動かして選ぶ」、錨の行は「年を動かして印を動かす」。続きを呼ぶ側に残すと、
 // 年だけ止まって続きが走る（選択だけ動く）。続きは `setCurrentTime` の第 3 引数で渡し、止めた
-// 移動と一緒にここが預かる。［捨てる］で年と一緒に走り、［続ける］では走らない。
+// 移動と一緒にここが預かる。［破棄する］で年と一緒に走り、［続ける］では走らない。
 //
 // --- 聞かない 1 つの例外 ---------------------------------------------------------
 //
@@ -38,7 +38,7 @@ import { timePointKey } from '../../domain/anchor-id';
 import type { TimePoint } from '../../domain/time/time-point';
 import { TIME_CHANGE_SOURCE, type SessionStore, type TimeChangeSource } from '../state/store';
 
-/** 下書きを聞かずに捨てた理由、または［捨てる］のあとの年の移動（状態行の言い方が変わる）。 */
+/** 下書きを聞かずに捨てた理由、または［破棄する］のあとの年の移動（状態行の言い方が変わる）。 */
 export const DRAFT_LOSS_CAUSE = {
   /** 年を動かした（移動の知らせの後ろへ続ける）。 */
   TimeMoved: 'time-moved',

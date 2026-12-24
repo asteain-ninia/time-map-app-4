@@ -50,7 +50,7 @@ export async function saveTmap(
   contents: TmapContents,
   maxGenerations: number,
   /**
-   * 間引いてはいけない世代の **絶対パス**（増分 8D の手直し）。「以前の保存から開く」の
+   * 間引いてはいけない世代の **絶対パス**（増分 8D の手直し）。「バックアップから開く」の
    * 一覧に出している世代を、その確認の「保存」が消さないようにする。
    */
   protectedPaths: ReadonlySet<string> = new Set(),

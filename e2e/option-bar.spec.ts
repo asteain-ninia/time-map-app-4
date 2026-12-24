@@ -68,8 +68,8 @@ test.describe('オプションバーの枠（設計書 §C.4）', () => {
     const { app, page } = await launchApp();
     try {
       await expect(page.getByTestId('option-bar-tool')).toHaveText('✦ 選択');
-      await expect(page.getByTestId('option-bar-target')).toHaveText('（選んでいません）');
-      await expect(page.getByTestId('option-bar-next-step')).toHaveText('地図か地物一覧から選ぶ');
+      await expect(page.getByTestId('option-bar-target')).toHaveText('（未選択）');
+      await expect(page.getByTestId('option-bar-next-step')).toHaveText('地図または地物一覧から選択');
       // 増分 4: 設定欄には **「表示 ▾」が常設** で載る（道具に属さない部品なので、
       // 道具を持っていなくても・読むだけでも使える）。だから「（設定なし）」はもう出ない。
       const settings = page.getByTestId('option-bar-settings');
@@ -152,7 +152,7 @@ test.describe('K-3 の機械検査 — 地図セルの矩形は選択・道具�
       const nameText = target.locator('.option-bar__target-name');
       await expect(nameText).toBeVisible();
       await expect(nameText).toContainText(name);
-      await expect(nameText).toContainText('→ 親: ?');
+      await expect(nameText).toContainText('→ 上位領域: ?');
       const nameWidths = await nameText.evaluate((el) => ({
         text: el.scrollWidth, box: el.clientWidth,
       }));

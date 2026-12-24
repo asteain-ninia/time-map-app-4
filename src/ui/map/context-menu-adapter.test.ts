@@ -289,12 +289,12 @@ describe('toMenuToolKind — tool class mapping (教訓 5.19)', () => {
   });
 });
 
-// 増分 2 の手直し A5 / GPT#9 — 「この年に錨を作る」の出し分け。
+// 増分 2 の手直し A5 / GPT#9 — 「この年に歴史の錨を作成」の出し分け。
 //
 // 旧: 組み立ては純粋で錨の系列を知らないので、既に錨がある年でも項目が有効で出て、
 // 押したあとに「すでにこの年に錨があります」と拒否されていた（BH2-02。完了報告は
 // 「配線できない」と書いていたが、対象の解決を取り出せば渡せるので事実誤認だった）。
-describe('この年に錨を作る — 既に錨がある年は出したまま灰色にする（A5 / GPT#9）', () => {
+describe('この年に歴史の錨を作成 — 既に錨がある年は出したまま灰色にする（A5 / GPT#9）', () => {
   it('渡さなければ今までどおり有効で出る（honest stub）', () => {
     const root = borderShareProject();
     const model = compose(root, withActiveFeature(EMPTY_SELECTION, A));

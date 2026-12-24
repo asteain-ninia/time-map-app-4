@@ -19,12 +19,12 @@ import { APP_IDENTITY_STRINGS } from './strings';
 export interface AppIdentityProps {
   /** 世界名（プロジェクト名）。空なら段ごと出さない。 */
   readonly worldName: string;
-  /** 保存先のファイル名（拡張子込み）。null なら「（未保存の新規）」。 */
+  /** 保存先のファイル名（拡張子込み）。null なら「（新規・未保存）」。 */
   readonly fileName: string | null;
   readonly dirty: boolean;
   /**
    * 保存先を **取り下げた** 状態か。読み込みは成功したのに保存先の確定に失敗したときだけ
-   * 真になる。このとき「（未保存の新規）」と出すと、読み込んだはずのファイルが無かった
+   * 真になる。このとき「（新規・未保存）」と出すと、読み込んだはずのファイルが無かった
    * ことにされたように見えるので、「保存先: 未確定」と出す。
    */
   readonly destinationRetracted?: boolean;

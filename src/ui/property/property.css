@@ -181,7 +181,7 @@
   text-align: center;
 }
 
-/* 「この年に錨を作る」（Ctrl+K）。保存とは別の操作なので、目立ち方を変える。 */
+/* 「この年に歴史の錨を作成」（Ctrl+K）。保存とは別の操作なので、目立ち方を変える。 */
 .property-panel__create-anchor {
   align-self: stretch;
   font: inherit;

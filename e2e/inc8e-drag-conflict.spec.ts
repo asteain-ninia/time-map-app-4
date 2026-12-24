@@ -147,7 +147,7 @@ async function addRing(
   for (const [x, y] of corners) await page.mouse.click(x, y);
   await expect(page.getByTestId('ring-edit-vertex-count')).toHaveText(String(corners.length));
   await page.getByTestId('ring-edit-confirm').click();
-  await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を行いました');
+  await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を実行しました');
   await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
   await page.getByTestId('tool-edit.select').click();
 }
@@ -256,7 +256,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       // やめる → 何も記録せず、形も選択もそのまま。
       await page.getByTestId('conflict-cancel').click();
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
-      await expect(page.getByTestId('statusbar-result')).toContainText('重なりの解決をやめました');
+      await expect(page.getByTestId('statusbar-result')).toContainText('重なりの解決を中止しました');
       expect(await drawnShapes(page)).toEqual(before);
       expect(await projectStats(page)).toEqual(statsBefore);
       await expect(page.getByTestId('app-active-feature')).toHaveText(capeId);
@@ -612,14 +612,14 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       await expect(dialog).toHaveCount(0);
       // 確定の文は何をしたかを言う（B138。以前は「素性の変更を行いました」）。
       const result = page.getByTestId('statusbar-result');
-      await expect(result).toContainText('頂点の移動を行いました');
+      await expect(result).toContainText('頂点の移動を実行しました');
 
       const moved = await drawnShapes(page);
       await page.getByTestId('tool-edit.move').click();
       await drag(page, cx - 220, cy, cx - 220, cy + 120);
       await expect.poll(async () => drawnShapes(page)).not.toEqual(moved);
       await expect(dialog).toHaveCount(0);
-      await expect(result).toContainText('地物の移動を行いました');
+      await expect(result).toContainText('地物の移動を実行しました');
       // 取り消しとやり直しの文も同じ名前で言う（B138）。
       await page.keyboard.press('Control+z');
       await expect(result).toContainText('元に戻しました');

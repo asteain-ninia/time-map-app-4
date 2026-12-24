@@ -105,7 +105,7 @@ describe('OptionBar — 5 区画の器（K-3）', () => {
     expect(screen.getByTestId('option-bar-commit')).toBeEmptyDOMElement();
   });
 
-  it('既定の文言が出る（「選択」／「（選んでいません）」／案内文／「（設定なし）」）', () => {
+  it('既定の文言が出る（「選択」／「（未選択）」／案内文／「（設定なし）」）', () => {
     render(<OptionBar store={new OptionBarStore()} />);
     expect(screen.getByTestId('option-bar-tool')).toHaveTextContent(
       OPTION_BAR_STRINGS.defaultToolName,
@@ -124,9 +124,9 @@ describe('OptionBar — 5 区画の器（K-3）', () => {
     render(<OptionBar store={store} />);
     expect(screen.queryByTestId('option-bar-stage')).not.toBeInTheDocument();
 
-    act(() => store.setTarget('手順 2/3', '南ケナ州 → 親: ?'));
+    act(() => store.setTarget('手順 2/3', '南ケナ州 → 上位領域: ?'));
     expect(screen.getByTestId('option-bar-stage')).toHaveTextContent('手順 2/3');
-    expect(screen.getByTestId('option-bar-target')).toHaveTextContent('南ケナ州 → 親: ?');
+    expect(screen.getByTestId('option-bar-target')).toHaveTextContent('南ケナ州 → 上位領域: ?');
   });
 });
 
@@ -141,7 +141,7 @@ describe('OptionBar — 道具が押し込んだ内容が出る', () => {
       store.setNextStep('もう 1 点打つか、Enter で閉じます');
       store.setCommit([
         { id: 'commit', label: '閉じて確定', onClick: () => undefined },
-        { id: 'cancel', label: 'やめる', onClick: () => undefined },
+        { id: 'cancel', label: 'キャンセル', onClick: () => undefined },
       ]);
     });
 
@@ -151,7 +151,7 @@ describe('OptionBar — 道具が押し込んだ内容が出る', () => {
       'もう 1 点打つか、Enter で閉じます',
     );
     expect(screen.getByTestId('option-bar-commit-commit')).toHaveTextContent('閉じて確定');
-    expect(screen.getByTestId('option-bar-commit-cancel')).toHaveTextContent('やめる');
+    expect(screen.getByTestId('option-bar-commit-cancel')).toHaveTextContent('キャンセル');
   });
 
   it('次の一手の全文が title にもある（縮んで「…」で切れても指を載せれば読める。増分 8C）', () => {

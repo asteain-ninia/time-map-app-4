@@ -227,7 +227,7 @@ export function RingEditToolController<S>(
   const { promoteTargetSelection, unpromoteOwnTarget, forgetOwnPromotion } =
     useTargetPromotion(store);
 
-  // CANCEL = leave the tool. **これは［やめる］を押されたときの経路だけである** ――
+  // CANCEL = leave the tool. **これは［キャンセル］を押されたときの経路だけである** ――
   // ボタンとして「やめる」を押したのは「この作業をやめる」という意思表示だから、道具ごと
   // 降りてよい。**Escape はここを通らない**（増分 5 の手直し B1 / 設計書 §D.4）: Escape は
   // 1 回で 1 段だけ戻る階段で、道具を降りるのは大域の `shell/escape-ladder.ts` の持ち場。
@@ -285,7 +285,7 @@ export function RingEditToolController<S>(
       ring.releaseTarget();
       unpromoteOwnTarget();
     },
-    // 年の移動の［捨てる］は頂点列だけ。対象を掴んだまま（居ない年なら下の見張りが手放す）。
+    // 年の移動の［破棄する］は頂点列だけ。対象を掴んだまま（居ない年なら下の見張りが手放す）。
     onDiscardForTimeMove: ring.discardDraftVertices,
     onDraftDiscarded: props.onDraftDiscarded,
     onDraftLost: props.onDraftLost,
@@ -457,7 +457,7 @@ export function RingEditToolController<S>(
   // (教訓 5.14); the hook drives the state machine.
   // --- 案内・断り・確定の列をオプションバーへ（増分 5d / 設計書 §C.4 / E-2 / N-27）---
   //
-  // 確定欄は 176px ＝ U-8 の下限（幅 60px）で 2 つが限度なので、［確定］［やめる］だけを
+  // 確定欄は 176px ＝ U-8 の下限（幅 60px）で 2 つが限度なので、［確定］［キャンセル］だけを
   // 置き、残りは設定欄へ差し込む。**testid は 1 つも変えていない**（T-1）。
   const optionBar = props.optionBar;
   const ringAdding = ring.subMode === RING_EDIT_SUBMODE.Add;

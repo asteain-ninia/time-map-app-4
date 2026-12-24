@@ -34,7 +34,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const PAUSED = '重なりの解決を待っている変更';
+const PAUSED = '重なりの解決待ちの変更';
 
 /**
  * b は 1200 年で終わり、c は 1300 年から b の場所まで広がる（b の終わりを外すと重なる）。
@@ -120,8 +120,8 @@ describe('B456: 重なりの画面で止まっている変更と終了の確認'
     await app.click('save-button');
     const first = await askClose(app);
     expect(first.body).toContain(PAUSED);
-    expect(first.body).not.toContain('描きかけ');
-    expect(first.discard).not.toContain('描きかけ');
+    expect(first.body).not.toContain('作成中の形');
+    expect(first.discard).not.toContain('作成中の形');
     await app.click('unsaved-cancel');
     expect(first.result()).toBe(false);
     expect(app.has('conflict-dialog')).toBe(true);
@@ -139,7 +139,7 @@ describe('B456: 重なりの画面で止まっている変更と終了の確認'
     await app.click('anchor-interval-end-anchor-b-0-clear');
     await app.click('save-button');
     const asked = await askClose(app);
-    expect(asked.body).toContain('描きかけ');
+    expect(asked.body).toContain('作成中の形');
     expect(asked.body).toContain(PAUSED);
   });
 
@@ -151,7 +151,7 @@ describe('B456: 重なりの画面で止まっている変更と終了の確認'
     await app.click('merge-options-confirm');
     const asked = await askClose(app);
     expect(asked.body).toContain(PAUSED);
-    expect(asked.body).not.toContain('描きかけ');
+    expect(asked.body).not.toContain('作成中の形');
   });
 
   it('穴を消して止まっているときも、描きかけと言わない', async () => {
@@ -163,6 +163,6 @@ describe('B456: 重なりの画面で止まっている変更と終了の確認'
     await app.click('ring-delete-impact-confirm');
     const asked = await askClose(app);
     expect(asked.body).toContain(PAUSED);
-    expect(asked.body).not.toContain('描きかけ');
+    expect(asked.body).not.toContain('作成中の形');
   });
 });

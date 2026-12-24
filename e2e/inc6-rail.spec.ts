@@ -116,7 +116,7 @@ test.describe('増分 6 — 時刻レールの寸法（設計書 §C.7 / §B.4�
           `窓幅 ${String(width)}px で操作列からこぼれた`,
         ).toEqual([]);
         // **±1 の送り・年入力・再生はどの段でも残る**（§B.4）。
-        await expect(page.getByRole('button', { name: '1年次へ進む' })).toBeVisible();
+        await expect(page.getByRole('button', { name: '1年後へ進む' })).toBeVisible();
         await expect(page.getByLabel('直接ジャンプ 年', { exact: true })).toBeVisible();
         await expect(page.getByTestId('timeline-playback')).toBeVisible();
       }
@@ -555,7 +555,7 @@ test.describe('増分 6 — 初回起動のガイド（FR-118 / 設計書 §H.3�
         .locator('[data-command="tools.settings"]')
         .click();
       await expect(page.getByTestId('settings-dialog')).toBeVisible();
-      await expect(page.getByLabel('起動時にこの画面の使い方を表示する')).toBeChecked();
+      await expect(page.getByLabel('起動時に使い方の案内を表示する')).toBeChecked();
     } finally {
       await app.close();
     }
@@ -620,7 +620,7 @@ test.describe('増分 6 — 初回起動のガイド（FR-118 / 設計書 §H.3�
         .click();
       await expect(second.page.getByTestId('settings-dialog')).toBeVisible();
       await second.page.getByTestId('settings-tab-app').click();
-      const box = second.page.getByLabel('起動時にこの画面の使い方を表示する');
+      const box = second.page.getByLabel('起動時に使い方の案内を表示する');
       await expect(box).not.toBeChecked();
       // **入口として生きている**: 入れ直すと、また出るようになる。
       // （ここで戻しておかないと、同じワーカーの後続のテストにも出なくなる。）
@@ -744,7 +744,7 @@ test.describe('増分 6 — 時刻を動かした 1 コマ（設計書 §F.2 の
        */
       const measure = async (): Promise<number> =>
         page.evaluate(async () => {
-          const button = document.querySelector<HTMLElement>('[aria-label="1年次へ進む"]');
+          const button = document.querySelector<HTMLElement>('[aria-label="1年後へ進む"]');
           const readout = document.querySelector<HTMLElement>(
             '[data-testid="timeline-current"]',
           );
