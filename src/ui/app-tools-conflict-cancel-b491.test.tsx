@@ -135,8 +135,6 @@ interface ToolCase {
   /** 描きかけ・対象を手放して、重ならない別の相手でもう一度進める。 */
   readonly another: (app: AppBench) => Promise<void>;
   readonly hasDiscardConfirm: string | null;
-  /** 重なりの画面の［適用］が通るか。所属変更は、削った形の番号を採る口が渡っておらず、いつも断られる。 */
-  readonly applies: boolean;
 }
 
 const PROPERTIES = {
@@ -181,7 +179,6 @@ const TOOLS: Record<'分割' | '穴あけ' | '結合' | '所属変更', ToolCase
       await app.tap('knife-input-layer', 70, 35);
     },
     hasDiscardConfirm: 'knife-draft-discard',
-    applies: true,
   },
   穴あけ: {
     ...PROPERTIES,
@@ -204,7 +201,6 @@ const TOOLS: Record<'分割' | '穴あけ' | '結合' | '所属変更', ToolCase
       for (const [x, y] of [[65, 45], [75, 45], [70, 55]] as const) await app.tap('drill-input-layer', x, y);
     },
     hasDiscardConfirm: 'drill-draft-discard',
-    applies: true,
   },
   結合: {
     tool: 'edit.merge',
@@ -242,7 +238,6 @@ const TOOLS: Record<'分割' | '穴あけ' | '結合' | '所属変更', ToolCase
       await app.tap('merge-input-layer', -5, 5);
     },
     hasDiscardConfirm: null,
-    applies: true,
   },
   所属変更: {
     tool: 'edit.reparent',
@@ -267,7 +262,6 @@ const TOOLS: Record<'分割' | '穴あけ' | '結合' | '所属変更', ToolCase
       await app.tap('reparent-input-layer', 65, 45);
     },
     hasDiscardConfirm: null,
-    applies: true,
   },
 };
 
@@ -284,6 +278,8 @@ const CLOSERS = [
 const ALL_CLOSERS = ALL.flatMap(([name, c]) => CLOSERS.map(([label, close]) => [name, label, c, close] as const));
 
 async function commit(app: AppBench, c: ToolCase): Promise<void> {
+  // 所属変更は、記録の予告の試しが終わるまで確定を押せない（B466）。
+  await waitFor(() => expect(screen.getByTestId(c.commit)).not.toBeDisabled());
   await app.click(c.commit);
   await app.flush();
 }
@@ -367,7 +363,6 @@ describe('B491: 重なりの解決の画面を閉じたら、確定を押す前�
       await commit(app, c);
       await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
     }
-    if (!c.applies) return;
     await applyConflict(app);
     expect(app.store.getState().domain).not.toBe(before);
     expect(app.store.getState().activeTool).toBe(c.tool);
@@ -430,7 +425,7 @@ describe('B491: 重なりの解決の画面を閉じたら、確定を押す前�
     expect(c.entered()).toEqual(c.empty);
   });
 
-  it.each(ALL.filter(([, c]) => c.applies))('%s: 適用で確定した後の次の 1 件に、前の名前・選択は入らない', async (_n, c) => {
+  it.each(ALL)('%s: 適用で確定した後の次の 1 件に、前の名前・選択は入らない', async (_n, c) => {
     const app = await toConflict(c);
     await app.click('conflict-cancel');
     await c.open(app);

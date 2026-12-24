@@ -16,6 +16,7 @@
 // (教訓 5.18) — so the overlay self-clears on every reset path with no clearing code.
 
 import type { WorldCoordinate } from '../domain/coordinate';
+import { placedShortWay } from '../domain/geo/long-edge';
 
 import type { DrawPrimitive } from './map-renderer';
 import type { WorldPoint } from './vtransform';
@@ -94,18 +95,19 @@ function placedEdgePrimitives(draft: DrillDraft, style: DrillStyle): DrawPrimiti
 function previewPrimitives(draft: DrillDraft, style: DrillStyle): DrawPrimitive[] {
   if (draft.preview === null) return [];
   const last = draft.region[draft.region.length - 1];
+  const at = placedShortWay(last, draft.preview);
   const out: DrawPrimitive[] = [];
   if (last !== undefined) {
     out.push({
       kind: 'line',
-      points: [toWorldPoint(last), toWorldPoint(draft.preview)],
+      points: [toWorldPoint(last), toWorldPoint(at)],
       widthPx: style.previewWidthPx,
       stroke: style.regionStroke,
     });
   }
   out.push({
     kind: 'point',
-    at: toWorldPoint(draft.preview),
+    at: toWorldPoint(at),
     radiusPx: style.markerRadiusPx,
     fill: style.previewMarkerFill,
   });

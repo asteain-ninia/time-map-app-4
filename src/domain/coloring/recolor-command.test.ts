@@ -147,6 +147,37 @@ describe('composeWithRecolor — single undo unit (FR-94 / AC6)', () => {
     expect(redo.state.colors.get('B')!.fillColor).toBe(exec.state.colors.get('B')!.fillColor);
   });
 
+  it('B478: undo と redo は配色を伴う確定前後の根そのものを返し、通知も対称', () => {
+    const base = baselineState();
+    const structural = structuralCommand();
+    const created = asFeatureId('created');
+    const deleted = asFeatureId('deleted');
+    const structuralForward = createCommandResult({created:[created],deleted:[deleted],survived:[A]});
+    const structuralBackward = createCommandResult({created:[deleted],deleted:[created],survived:[A]});
+    const withIdChanges: Command<TestState> = {
+      ...structural,
+      execute: (state) => ({state:structural.execute(state).state,result:structuralForward}),
+      redo: (state) => ({state:structural.redo(state).state,result:structuralForward}),
+      undo: (state) => ({state:structural.undo(state).state,result:structuralBackward}),
+    };
+    const cmd = composeWithRecolor(withIdChanges, base, adjacent, samePalette, port);
+    const exec = cmd.execute(base);
+    expect(isCompositeCommand(cmd)).toBe(true);
+    expect(cmd.label).toBe(structural.label);
+    expect(exec.result.created).toEqual(new Set([created]));
+    expect(exec.result.deleted).toEqual(new Set([deleted]));
+    expect(exec.result.survived).toEqual(new Set([A,B]));
+    const undo = cmd.undo(exec.state);
+    expect(undo.state).toBe(base);
+    expect(undo.result.created).toEqual(exec.result.deleted);
+    expect(undo.result.deleted).toEqual(exec.result.created);
+    expect(undo.result.survived).toEqual(exec.result.survived);
+    expect(undo.result.touched).toEqual(exec.result.touched);
+    const redo = cmd.redo(undo.state);
+    expect(redo.state).toBe(exec.state);
+    expect(redo.result).toEqual(exec.result);
+  });
+
   it('the composite touched set covers the recolored features (教訓 5.23)', () => {
     const base = baselineState();
     const cmd = composeWithRecolor(structuralCommand(), base, adjacent, samePalette, port);
@@ -492,7 +523,7 @@ describe('composeWithRecolor — まとめて書ける口はまとめて書く�
     return { port: batchPort, calls };
   }
 
-  it('確定・取り消し・やり直しのそれぞれで 1 度だけまとめて書き、1 件ずつの口は呼ばない', () => {
+  it('組み立て時に1度だけまとめて書き、確定・取り消し・やり直しでは書き直さない', () => {
     const base = baselineState();
     const { port: batchPort, calls } = countingBatchPort();
     const cmd = composeWithRecolor(structuralCommand(), base, adjacent, samePalette, batchPort);
@@ -500,8 +531,8 @@ describe('composeWithRecolor — まとめて書ける口はまとめて書く�
     const exec = cmd.execute(base);
     const undo = cmd.undo(exec.state);
     cmd.redo(undo.state);
-    expect(calls.batch).toBe(3);
-    expect(calls.written).toBe(6); // A・B の 2 件 × 3 回
+    expect(calls.batch).toBe(1);
+    expect(calls.written).toBe(2); // A・B の 2 件 × 1 回
     expect(calls.single).toBe(0);
   });
 
