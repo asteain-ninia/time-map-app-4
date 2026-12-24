@@ -491,6 +491,67 @@ const ORDER_PROOF_MIN_ENTRIES = 128;
 const startOrders = new WeakMap<readonly AnchorEntry[], WeakMap<Calendar, boolean>>();
 interface StartOrderProof { ordered: boolean }
 
+/** 覚えを付ける長い配列を凍らせ、`proofs` に答えを書く（凍らせる理由は上の B59 の注記）。 */
+function remember(
+  proofs: WeakMap<readonly AnchorEntry[], WeakMap<Calendar, boolean>>,
+  entries: readonly AnchorEntry[],
+  calendar: Calendar,
+  answer: boolean,
+): void {
+  if (!Object.isFrozen(entries)) Object.freeze(entries);
+  let perCalendar = proofs.get(entries);
+  if (perCalendar === undefined) proofs.set(entries, (perCalendar = new WeakMap()));
+  perCalendar.set(calendar, answer);
+}
+
+// B490: 長い系列が「正規化しても何も変わらない」と確かめられたかの覚え（始まりが安全な整数で真に昇順・id が一意・
+// 自分の終わりが始まりより後で次の始まりを越えない）。`startOrders` より強い条件で、同じ始まりが並ぶ系列は入らない。
+// 後の年ごとに 1 本ずつ書く所（重なりの解決）で、書くたびに全部の錨を並べ直さずに済ませる。持つのは真偽だけ。
+const normalProofs = new WeakMap<readonly AnchorEntry[], WeakMap<Calendar, boolean>>();
+
+/** {@link normalizeSeries} を通しても何も変わらない、長い系列か。短い系列は確かめずに偽を返す。 */
+function isProvenNormal(entries: readonly AnchorEntry[], calendar: Calendar): boolean {
+  if (entries.length < ORDER_PROOF_MIN_ENTRIES) return false;
+  const known = normalProofs.get(entries)?.get(calendar);
+  if (known !== undefined) return known;
+  const starts = entries.map((e) => normalize(e.start, calendar));
+  const normal =
+    new Set(entries.map((e) => e.anchor.id)).size === entries.length &&
+    entries.every(({ end }, i) => {
+      const start = starts[i]!;
+      const next = starts[i + 1];
+      if (!Number.isSafeInteger(start) || (next !== undefined && compareNormalized(start, next) >= 0)) return false;
+      if (end === null) return true;
+      const e = normalize(end, calendar);
+      return (
+        Number.isSafeInteger(e) &&
+        compareNormalized(start, e) < 0 &&
+        (next === undefined || compareNormalized(e, next) <= 0)
+      );
+    });
+  remember(normalProofs, entries, calendar, normal);
+  if (normal) remember(startOrders, entries, calendar, true);
+  return normal;
+}
+
+/** 始まりが `t` 以前で最も新しい錨の番号（無ければ -1）。始まりが昇順と分かっている並びだけに使う。 */
+function lastStartAtOrBefore(
+  startAt: (index: number) => Normalized,
+  length: number,
+  t: Normalized,
+): number {
+  // Upper bound: first start strictly later than t. The immediately previous
+  // entry is therefore the greatest start <= t and the last of any ties.
+  let low = 0;
+  let high = length;
+  while (low < high) {
+    const mid = low + Math.floor((high - low) / 2);
+    if (compareNormalized(startAt(mid), t) <= 0) low = mid + 1;
+    else high = mid;
+  }
+  return low - 1;
+}
+
 function orderedStarts(starts: readonly Normalized[]): boolean {
   return starts.every((start, i) =>
     Number.isSafeInteger(start) &&
@@ -513,20 +574,22 @@ export function resolveAt(
   const entries = series.entries;
   const t = normalize(time, calendar);
   if (entries.length < ORDER_PROOF_MIN_ENTRIES) return effectiveEntry(entries, undefined, t, calendar);
-  if (!Object.isFrozen(entries)) Object.freeze(entries);
-
-  let perCalendar = startOrders.get(entries);
-  if (perCalendar === undefined) {
-    perCalendar = new WeakMap();
-    startOrders.set(entries, perCalendar);
-  }
-  const known = perCalendar.get(calendar);
+  const known = startOrders.get(entries)?.get(calendar);
   // The first read still needs the raw scan, and can prove order during that
   // same pass without allocating a normalized array for every historical state.
   const proof = known === undefined ? { ordered: true } : undefined;
   const result = effectiveEntry(entries, undefined, t, calendar, known === true, proof);
-  if (proof !== undefined) perCalendar.set(calendar, proof.ordered);
+  if (proof !== undefined) remember(startOrders, entries, calendar, proof.ordered);
   return result;
+}
+
+/**
+ * `time` より後に始まる最初の錨の番号（無ければ錨の数）。正規化しても変わらないと確かめられた長い系列だけに答え、短い系列・
+ * 並びの壊れた系列は undefined（呼び手が全部の錨を見る）。
+ */
+export function positionAfter({ entries }: AnchorSeries, time: TimePoint, calendar: Calendar): number | undefined {
+  if (!isProvenNormal(entries, calendar)) return undefined;
+  return lastStartAtOrBefore((i) => normalize(entries[i]!.start, calendar), entries.length, normalize(time, calendar)) + 1;
 }
 
 /**
@@ -572,17 +635,11 @@ function effectiveEntry(
   // the original comparator-driven scan (NaN, for instance, compares as a tie).
   let idx = -1;
   if (ordered && Number.isSafeInteger(t)) {
-    // Upper bound: first start strictly later than t. The immediately previous
-    // entry is therefore the greatest start <= t and the last of any ties.
-    let low = 0;
-    let high = entries.length;
-    while (low < high) {
-      const mid = low + Math.floor((high - low) / 2);
-      const start = starts === undefined ? normalize(entries[mid]!.start, calendar) : starts[mid]!;
-      if (compareNormalized(start, t) <= 0) low = mid + 1;
-      else high = mid;
-    }
-    idx = low - 1;
+    idx = lastStartAtOrBefore(
+      (i) => (starts === undefined ? normalize(entries[i]!.start, calendar) : starts[i]!),
+      entries.length,
+      t,
+    );
   } else {
     let best: Normalized | null = null;
     let previous: Normalized | null = null;
@@ -657,6 +714,8 @@ export function applyPastEdit(
     throw new RangeError(`applyPastEdit: invalid baseTime (${timeCheck.error})`);
   }
 
+  if (isProvenNormal(series.entries, calendar)) return editNormalSeries(series.entries, baseTime, makeAnchor, calendar);
+
   // 同じ年に始まる錨が 2 つある壊れた系列（INV-1 の破れ。開くときの検査が「時間の矛盾」にする）では、**後ろの**錨を
   // 書き換える。その年に見えている錨（resolveAt の `effectiveEntry`）と、修復で残る錨（normalizeSeries の keep-last）が
   // 後ろの錨なので、前の錨を土台にすると、見えていない形を書き換え、その年の地物が前の錨に無ければ呼び手が投げる。
@@ -698,6 +757,36 @@ export function applyPastEdit(
 }
 
 /**
+ * {@link applyPastEdit} の、正規化しても変わらないと分かっている長い系列の書き方。替わるのは `baseTime` の錨 1 本
+ * （と、挿したときに終わりが切られる 1 つ前の錨）だけなので、並べ直さずに配列の写しへ書く。答えは、書いた後に
+ * {@link normalizeSeries} を通したものと同じで、書いた後の系列も正規化しても変わらない。
+ */
+function editNormalSeries(
+  entries: readonly AnchorEntry[],
+  baseTime: TimePoint,
+  makeAnchor: (effective: Resolution) => Anchor,
+  calendar: Calendar,
+): AnchorSeries {
+  const t = normalize(baseTime, calendar);
+  const index = lastStartAtOrBefore((i) => normalize(entries[i]!.start, calendar), entries.length, t);
+  const older = entries[index];
+  const next = [...entries];
+  if (older !== undefined && compare(older.start, baseTime, calendar) === 0) {
+    next[index] = withEntrySnapshot(older, makeAnchor({ kind: 'present', entry: older }).snapshot);
+  } else {
+    const olderEnds = older === undefined ? null : older.end;
+    const present = older !== undefined && (olderEnds === null || compare(baseTime, olderEnds, calendar) < 0);
+    const anchor = withUniqueAnchorId(entries, makeAnchor(present ? { kind: 'present', entry: older } : ABSENT));
+    // 効いている錨の終わりを引き継ぎ、その錨は書く年で切る（終わりの無い錨には終わりを書き込まない）。
+    next.splice(index + 1, 0, createAnchorEntry(anchor, baseTime, present ? olderEnds : null));
+    if (present && olderEnds !== null) next[index] = withEntryEnd(older, baseTime);
+  }
+  remember(normalProofs, next, calendar, true);
+  remember(startOrders, next, calendar, true);
+  return { entries: next };
+}
+
+/**
  * 系列の中で一意な錨 ID を持つ {@link Anchor} を返す（INV-6）。既存の id と衝突する
  * ときだけ `#2`, `#3` … を足す。**決定的**（入力の系列が同じなら結果も同じ）なので、
  * redo は同じ id を再生する（教訓 5.20）。衝突しなければ入力をそのまま返す。
@@ -706,9 +795,9 @@ export function withUniqueAnchorId(
   entries: readonly AnchorEntry[],
   anchor: Anchor,
 ): Anchor {
+  if (!entries.some((e) => e.anchor.id === anchor.id)) return anchor;
   const used = new Set<string>(entries.map((e) => idToString(e.anchor.id)));
   const base = idToString(anchor.id);
-  if (!used.has(base)) return anchor;
   for (let n = 2; ; n += 1) {
     const candidate = `${base}#${String(n)}`;
     if (!used.has(candidate)) return createAnchor(asAnchorId(candidate), anchor.snapshot);

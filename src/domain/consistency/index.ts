@@ -40,7 +40,6 @@ export {
   DEFAULT_MAX_CONVERGENCE_ROUNDS,
   type ProcessOptions,
   startProcess,
-  applyResolutions,
   startProcessSteps,
   applyResolutionSteps,
   orderByPriority,

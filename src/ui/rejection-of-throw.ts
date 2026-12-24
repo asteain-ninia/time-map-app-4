@@ -26,7 +26,7 @@ import { ShareLandingCollapseError } from '../domain/editing/share-landing-refus
 import { APP_STRINGS } from './shell/strings';
 
 /**
- * 確定の口が投げた例外を断りに変える（{@link runGuarded} と {@link runResolutionsGuarded} の 2 か所が
+ * 確定の口が投げた例外を断りに変える（`consistency-binding.ts` の `runGuarded` と `runStepped` が
  * 同じ 1 本を使う。片方だけ直すと、競合を解決したあとの確定だけ別の文になる）。
  *
  * 所属変更が後の年の形から直轄領を作れないとき・結合の結果地物の置き場から直轄領を作れないとき

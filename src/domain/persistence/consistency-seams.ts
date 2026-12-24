@@ -238,7 +238,8 @@ const CELLS_AROUND = Math.round(360 / CELL_DEG);
 const CELL_MARGIN_DEG = 1e-6;
 
 interface Edge {
-  readonly item: Item;
+  /** この辺を引く錨の面情報（どれも同じ地物）。`near` を渡したときだけ 2 つ以上になる。 */
+  readonly items: Item[];
   readonly a: WorldCoordinate;
   readonly b: WorldCoordinate;
   /** 外接の箱（経度は a の周。CELL_MARGIN_DEG だけ広げてある）。`liesMidEdge` の前のふるい。 */
@@ -256,12 +257,17 @@ function cellOf(cx: number, cy: number): number {
 /** T 字 1 つ: `item` の頂点（座標の鍵 `key`）が、`other` の辺の途中に乗る。同じ年に効くかは見ていない。 */
 type OnTJunction = (item: Item, key: string, other: Item) => void;
 
-/** `near` を渡すと、その範囲に掛かる頂点と辺だけを調べる。 */
+/**
+ * `near` を渡すと、その範囲に掛かる頂点と辺だけを調べる。そのときは、同じ地物の錨が同じ座標で引く辺を 1 本にまとめ、
+ * 升目へ入れるのも頂点と比べるのも 1 度で済ませる（歴史の錨の多い面情報は、動いていない辺を錨の数だけ持つ）。見つける
+ * 組は同じだが、`found` を呼ぶ順は変わる。順で答えの変わる呼び手（{@link detectUnsharedSeams}）は `near` を渡さない。
+ */
 function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: SeamArea): void {
   const areas = items.filter((i) => i.group === 'area');
   // 升目 → 面情報ごとの辺。歴史の錨の多い面情報は、同じ升目に自分の辺を錨の数だけ持つ。自分の辺とは比べないので、
   // 面情報ごとに分けておき、まとめて飛ばす（1 本ずつ飛ばすと、錨の数の 2 乗の手間になる）。
   const grid = new Map<number, Map<FeatureId, Edge[]>>();
+  const sameEdges = new Map<FeatureId, Map<string, Edge>>();
   for (const item of areas) {
     for (const list of vertexLists(item.feature)) {
       const n = list.length;
@@ -269,11 +275,23 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: Sea
         const a = item.store.byId.get(list[k]!)?.coordinate;
         const b = item.store.byId.get(list[(k + 1) % n]!)?.coordinate;
         if (a === undefined || b === undefined) continue;
-        if (near !== undefined && !near.edge(a, b)) continue;
+        let same: Map<string, Edge> | undefined;
+        let position = '';
+        if (near !== undefined) {
+          if (!near.edge(a, b)) continue;
+          same = sameEdges.get(item.feature.id);
+          if (same === undefined) sameEdges.set(item.feature.id, (same = new Map()));
+          position = `${String(a.lon)},${String(a.lat)},${String(b.lon)},${String(b.lat)}`;
+          const known = same.get(position);
+          if (known !== undefined) {
+            known.items.push(item);
+            continue;
+          }
+        }
         // 辺は短い側を通る（`liesMidEdge` と同じ）。経度は a の周へ寄せた b で範囲を取る。
         const bLon = anchorLonToRef(b.lon, a.lon);
         const edge: Edge = {
-          item,
+          items: [item],
           a,
           b,
           lonMin: Math.min(a.lon, bLon) - CELL_MARGIN_DEG,
@@ -281,6 +299,7 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: Sea
           latMin: Math.min(a.lat, b.lat) - CELL_MARGIN_DEG,
           latMax: Math.max(a.lat, b.lat) + CELL_MARGIN_DEG,
         };
+        same?.set(position, edge);
         const x0 = Math.floor(edge.lonMin / CELL_DEG);
         const x1 = Math.floor(edge.lonMax / CELL_DEG);
         const y0 = Math.floor(edge.latMin / CELL_DEG);
@@ -313,7 +332,6 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: Sea
         if (p.lat < edge.latMin || p.lat > edge.latMax) continue;
         const lon = anchorLonToRef(p.lon, edge.a.lon);
         if (lon < edge.lonMin || lon > edge.lonMax) continue;
-        const other = edge.item;
         // 同じ id を引いている（共有頂点）・同じ位置に頂点がある（1 の担当）なら T 字ではない。
         // 範囲を絞るときは、相手の引く頂点の表を作らずに済むよう、辺の端にあるか（＝相手がその位置に頂点を持つ）と辺に
         // 乗るかを先に見る（どちらを先に見ても答えは同じ）。
@@ -323,9 +341,11 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: Sea
           if (!liesMidEdge(p, edge.a, edge.b)) continue;
         }
         key ??= vertexCoordKey(p);
-        if (other.cited().ids.has(id) || other.cited().keys.has(key)) continue;
-        if (near === undefined && !liesMidEdge(p, edge.a, edge.b)) continue;
-        found(item, key, other);
+        for (const other of edge.items) {
+          if (other.cited().ids.has(id) || other.cited().keys.has(key)) continue;
+          if (near === undefined && !liesMidEdge(p, edge.a, edge.b)) continue;
+          found(item, key, other);
+        }
       }
     }
   }
@@ -366,9 +386,17 @@ export function tJunctionKeys(
 ): ReadonlySet<string> {
   const keys = new Set<string>();
   if (times.length === 0) return keys;
+  // 長く効く錨 1 つが、短く効く錨の数だけ相手になることがあるので、短いほうの年だけを歩く。
+  const sliceSets = new Map<Item['slices'], ReadonlySet<number>>();
+  const setOf = (slices: Item['slices']): ReadonlySet<number> => {
+    let known = sliceSets.get(slices);
+    if (known === undefined) sliceSets.set(slices, (known = new Set(slices)));
+    return known;
+  };
   detectTJunctions(collectItems(histories, slicesByEntry(histories, times, calendar)), (item, key, other) => {
-    const during = new Set(other.slices);
-    for (const slice of item.slices) {
+    const [few, many] = item.slices.length <= other.slices.length ? [item.slices, other.slices] : [other.slices, item.slices];
+    const during = setOf(many);
+    for (const slice of few) {
       if (during.has(slice)) keys.add(JSON.stringify([slice, key, item.feature.id, other.feature.id]));
     }
   }, near);

@@ -3,8 +3,8 @@
 // Holds the TRANSIENT draft state (per-conflict priority choice) and drives the
 // three exit paths — apply / cancel / re-構成 — discarding the draft on every one
 // (教訓 5.2 全経路で破棄). The DOMAIN work (difference / re-detect / single-undo
-// commit) is delegated to an injected U13 adapter (`ApplyResolutions`): this hook
-// never mutates shared domain state nor splits the apply (教訓 5.22 / 受け入れ基準 5).
+// commit) is delegated to an injected U13 adapter (`ApplyResolutionsWithProgress`):
+// this hook never mutates shared domain state nor splits the apply (教訓 5.22 / 受け入れ基準 5).
 //
 // The input that opens the modal is ONLY the U13 process result (a
 // `ConflictsPendingResult`); the UI never re-scans a data source to invent
@@ -46,14 +46,11 @@ import { useProcessRun } from '../shell/useProcessRun';
 /**
  * Apply ALL resolutions in one request and re-evaluate (U13「方針適用と再評価」).
  * Generic over the opaque domain state `S`: U35 never inspects `S`. The host
- * binds this to U13's `applyResolutions(current, proposal, resolutions, ports)`
+ * binds this to U13's `applyResolutionSteps(current, proposal, resolutions, ports)`
  * via a thin closure; U35 depends only on this signature, fixed by both-side
- * tests when wired (spec §依存: 未確定時はアダプタ越し).
+ * tests when wired (spec §依存: 未確定時はアダプタ越し). The result goes to
+ * `request.onFinished`, once, possibly after yielding to the screen.
  */
-export type ApplyResolutions<S> = (
-  resolutions: readonly Resolution[],
-) => ProcessResult<S>;
-
 export type ApplyResolutionsWithProgress<S> = (
   resolutions: readonly Resolution[], request: ProgressRequest<S>,
 ) => void;
@@ -141,8 +138,7 @@ export interface UseConflictResolutionOptions<S> {
   /** 読み込み時の修復は、選ぶ規則が異なるので探索に含めない。 */
   readonly allowRetryAlternatives?: boolean | undefined;
   /** The U13 apply-and-reevaluate adapter. */
-  readonly applyResolutions: ApplyResolutions<S>;
-  readonly applyResolutionsWithProgress?: ApplyResolutionsWithProgress<S> | undefined;
+  readonly applyResolutionsWithProgress: ApplyResolutionsWithProgress<S>;
   /** 適用を押した時点で基準を捕捉する口。返った判定が偽なら結果を渡さない。 */
   readonly captureCurrent?: (() => () => boolean) | undefined;
   /** Called when the user cancels (host abandons the paused edit). */
@@ -199,7 +195,7 @@ function suggestAfterRejection(
 export function useConflictResolution<S>(
   options: UseConflictResolutionOptions<S>,
 ): UseConflictResolution<S> {
-  const { pending, applyResolutions, applyResolutionsWithProgress, captureCurrent, onCancel, onCommitted } = options;
+  const { pending, applyResolutionsWithProgress, captureCurrent, onCancel, onCommitted } = options;
 
   const [phase, setPhase] = useState<ModalPhase>(MODAL_PHASE.Resolving);
   const [conflicts, setConflicts] = useState<readonly Conflict[]>(pending.conflicts);
@@ -343,7 +339,7 @@ export function useConflictResolution<S>(
           // dropped (it cannot leak), but a STILL-PRESENT conflict keeps its chosen
           // priority so the user only picks policies for the genuinely-new conflicts.
           // This matches the live adapter, which ACCUMULATES policies by conflict id
-          // across rounds (consistency-binding.createAccumulatingApply): discarding a
+          // across rounds (consistency-binding.createAccumulatingApplyWithProgress): discarding a
           // surviving choice here would force a needless re-pick and could oscillate.
           conflictsRef.current = result.conflicts;
           setConflicts(result.conflicts);
@@ -377,10 +373,6 @@ export function useConflictResolution<S>(
         }
       }
     };
-    if (applyResolutionsWithProgress === undefined) {
-      accept(applyResolutions(resolutions));
-      return;
-    }
     run.start((request) => applyResolutionsWithProgress(resolutions, request), {
       isCurrent: () => pendingRef.current === pending && (capturedCurrent?.() ?? true),
       onFinished: (result) => {
@@ -397,7 +389,7 @@ export function useConflictResolution<S>(
         setPhase(MODAL_PHASE.Rejected);
       },
     });
-  }, [phase, conflicts, drafts, applyResolutions, applyResolutionsWithProgress, pending, captureCurrent, onCommitted, options.allowRetryAlternatives, run]);
+  }, [phase, conflicts, drafts, applyResolutionsWithProgress, pending, captureCurrent, onCommitted, options.allowRetryAlternatives, run]);
 
   const listVM = useMemo(() => buildConflictListVM(conflicts, drafts), [conflicts, drafts]);
   const suggestedChanges = useMemo((): ReadonlySet<string> => {

@@ -17,7 +17,6 @@
 
 import {
   startProcess as orchestratorStart,
-  applyResolutions as orchestratorApplyResolutions,
   startProcessSteps,
   applyResolutionSteps,
   type ProcessSteps,
@@ -74,22 +73,19 @@ export interface LiveConsistencyBinding<Snapshot> {
   readonly ports: ConsistencyPorts<DomainRoot, Snapshot>;
   readonly startProcess: (proposal: EditProposal<Snapshot>) => ProcessResult<DomainRoot>;
   readonly startProcessWithProgress: (proposal: EditProposal<Snapshot>, request: ProgressRequest<DomainRoot>) => void;
+  /**
+   * Build the U35 apply adapter for ONE paused proposal (FR-62 / 受け入れ基準 5).
+   * The conflict-resolution modal collects policies and calls the returned closure
+   * ONCE with all of them; it re-runs U13's fixed-order pipeline + U06 differences
+   * over the LIVE root, bound to the SAME per-process ports `startProcess` uses
+   * (detectSpatial / applyResolution rebound to the proposal time), so the public
+   * no-op ports are never exercised. The {@link ProcessResult} goes to
+   * `request.onFinished`; it never writes the store (the modal's onCommitted owns
+   * the single write).
+   */
   readonly applyResolutionsWithProgressFor: (
     proposal: EditProposal<Snapshot>,
   ) => (resolutions: readonly Resolution[], request: ProgressRequest<DomainRoot>) => void;
-  /**
-   * Build the U35 `applyResolutions` adapter for ONE paused proposal (FR-62 /
-   * 受け入れ基準 5). The conflict-resolution modal collects policies and calls the
-   * returned closure ONCE with all of them; it re-runs U13's fixed-order pipeline
-   * + U06 differences over the LIVE root (read at call time, never a stale
-   * capture — 教訓 5.6) bound to the SAME per-process ports `startProcess` uses
-   * (detectSpatial / applyResolution rebound to the proposal time), so the public
-   * no-op ports are never exercised. Returns a {@link ProcessResult}; it never
-   * writes the store (the modal's onCommitted owns the single write).
-   */
-  readonly applyResolutionsFor: (
-    proposal: EditProposal<Snapshot>,
-  ) => (resolutions: readonly Resolution[]) => ProcessResult<DomainRoot>;
 }
 
 export type CreateLiveAddBinding = (
@@ -242,7 +238,7 @@ function checkConstraints(resultState: DomainRoot): readonly unknown[] {
  * Rebind the base ports to ONE proposal: detectSpatial / applyResolution need the
  * proposal's anchor time, which the orchestrator does not thread through (it only
  * passes the result state). Every confirm path (startProcess) AND every resolution
- * path (applyResolutionsFor) uses the SAME bound set so a confirm and a later
+ * path (applyResolutionsWithProgressFor) uses the SAME bound set so a confirm and a later
  * apply-resolutions over the same proposal see identical spatial detection (no
  * 二重真実源). The public `applyResolution` no-op is thus never reached.
  *
@@ -270,70 +266,6 @@ export function bindPortsToProposal<Snapshot>(
       const histories = settleVacatedAggregates(baseline.histories, finalState.histories, calendar);
       return histories === finalState.histories ? finalState : { ...finalState, histories };
     },
-  };
-}
-
-/**
- * Run U13's `applyResolutions` over the live root + the proposal-bound ports,
- * converting an unexpected port throw into a typed internal-error rejection
- * (same guard discipline as {@link runGuarded}; 教訓 5.26).
- */
-function runResolutionsGuarded<Snapshot>(
-  access: DomainRootAccess,
-  base: ConsistencyPorts<DomainRoot, Snapshot>,
-  proposal: EditProposal<Snapshot>,
-  resolutions: readonly Resolution[],
-  spatialCache?: TerminalShapeCache,
-  detector?: SpatialDetectorFor,
-  stopOf?: StopOf,
-): ProcessResult<DomainRoot> {
-  try {
-    return orchestratorApplyResolutions(
-      access.getRoot(),
-      proposal,
-      resolutions,
-      bindPortsToProposal(access, base, proposal, spatialCache, detector, stopOf),
-    );
-  } catch (error) {
-    return rejectionOfThrow(error);
-  }
-}
-
-/**
- * Build the per-proposal `applyResolutions` closure that ACCUMULATES policies by
- * conflict id across successive modal rounds (the stopping-property fix, 教訓 5.2 /
- * 5.5 / 受け入れ基準 7).
- *
- * WHY (re-競合 oscillation): the U13 orchestrator re-runs the WHOLE fixed-order
- * pipeline from the LIVE baseline on every `applyResolutions` call (nothing is
- * committed mid-flow — 教訓 5.22). If resolving c1 introduces a new conflict c2,
- * the modal's next apply sends ONLY c2's policy; the orchestrator re-applies the
- * proposal to the baseline, re-detects c1 (unchanged baseline geometry), and —
- * with no policy for c1 — returns c1 as still-unresolved AGAIN. The two rounds
- * would then oscillate (c1 ⇄ c2) without ever converging.
- *
- * The fix is to remember every policy the user has chosen for THIS paused
- * proposal and pass the CUMULATIVE set on each retry, so an earlier-resolved
- * conflict stays resolved while the new round adds the fresh policy. A later
- * choice for the same conflict id replaces the earlier one (選び直し, FR-63). The
- * accumulator is private to one paused proposal and is dropped with the closure
- * when the modal commits / cancels (no cross-edit leak).
- */
-export function createAccumulatingApply<Snapshot>(
-  access: DomainRootAccess,
-  ports: ConsistencyPorts<DomainRoot, Snapshot>,
-  proposal: EditProposal<Snapshot>,
-  spatialCache?: TerminalShapeCache,
-  detector?: SpatialDetectorFor,
-  stopOf?: StopOf,
-): (resolutions: readonly Resolution[]) => ProcessResult<DomainRoot> {
-  const accumulated = new Map<string, Resolution>();
-  return (resolutions) => {
-    for (const r of resolutions) accumulated.set(r.conflictId, r);
-    const all = [...accumulated.values()];
-    const result = runResolutionsGuarded(access, ports, proposal, all, spatialCache, detector, stopOf);
-    // 板の中で断られたときも、どの面のどの年の形かを言う（板は `message` をそのまま出す）。
-    return result.status === PROCESS_STATUS.Rejected ? { ...result, message: editRejectionMessage(result) } : result;
   };
 }
 
@@ -371,8 +303,26 @@ export function runStepped(
 }
 
 /**
- * {@link createAccumulatingApply} を区切って進める形。どの操作の重なりの解決も、［適用］はこの 1 本で進む。
+ * 重なりの解決の［適用］。どの操作もこの 1 本で、区切りごとに画面へ譲りながら進む。
  * 途中で止まった回の方針は覚えない。`format` は断りの文の仕上げ（束ねごとの違い）。
+ *
+ * It ACCUMULATES policies by conflict id across successive modal rounds (the
+ * stopping-property fix, 教訓 5.2 / 5.5 / 受け入れ基準 7).
+ *
+ * WHY (re-競合 oscillation): the U13 orchestrator re-runs the WHOLE fixed-order
+ * pipeline from the LIVE baseline on every apply (nothing is committed mid-flow —
+ * 教訓 5.22). If resolving c1 introduces a new conflict c2, the modal's next apply
+ * sends ONLY c2's policy; the orchestrator re-applies the proposal to the baseline,
+ * re-detects c1 (unchanged baseline geometry), and — with no policy for c1 —
+ * returns c1 as still-unresolved AGAIN. The two rounds would then oscillate
+ * (c1 ⇄ c2) without ever converging.
+ *
+ * The fix is to remember every policy the user has chosen for THIS paused
+ * proposal and pass the CUMULATIVE set on each retry, so an earlier-resolved
+ * conflict stays resolved while the new round adds the fresh policy. A later
+ * choice for the same conflict id replaces the earlier one (選び直し, FR-63). The
+ * accumulator is private to one paused proposal and is dropped with the closure
+ * when the modal commits / cancels (no cross-edit leak).
  *
  * 作った時点の根を基準に持ち、［適用］で根が違えば結果を渡さない。どの操作も、重なりで止まった結果を受けた実行の中で
  * ここを呼ぶので、基準は重なりを調べた根になる。別の根へ同じ提案を当てると、無い頂点を引く記録ができても手続きは
@@ -408,6 +358,7 @@ export function createAccumulatingApplyWithProgress<Snapshot>(
         }
         request.onFinished(result);
       },
+    // 板の中で断られたときも、どの面のどの年の形かを言う（板は `message` をそのまま出す）。
     }, (result) => format(result.status === PROCESS_STATUS.Rejected
       ? { ...result, message: editRejectionMessage(result) }
       : result));
@@ -436,7 +387,7 @@ interface LiveBindingOptions<Snapshot> {
 /**
  * 道具ごとの束ねの組み立て（追加・編集・形を変える編集・分割・穴あけ・結合・所属変更の 7 つが同じ手順で使う）。
  * 確定（`startProcess`）は確定の時点の根を読み（教訓 5.6）、提案に結び付けた口で U13 を走らせる。解決
- * （`applyResolutionsFor`）は同じ口・同じ検出で方針を積み重ねる（{@link createAccumulatingApply}）。
+ * （`applyResolutionsWithProgressFor`）は同じ口・同じ検出で方針を積み重ねる（{@link createAccumulatingApplyWithProgress}）。
  *
  * 覚え（`createTerminalShapeCache()`）は束ねを作るたびに作る。確定済みの形の覚えと試しの形の覚えは分ける
  * （{@link introducedOverlapsDetector}。1 つを使い回すと毎回入れ替わって効かない）。bughunt3: 1 つの束ねの確定と
@@ -490,10 +441,6 @@ function assembleLiveBinding<Snapshot>(
           bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
         ),
       ),
-    applyResolutionsFor: (proposal) => {
-      const apply = createAccumulatingApply(access, portsFor(proposal), proposal, spatialCache, detector);
-      return (resolutions) => forResolutionScreen(apply(resolutions));
-    },
   };
 }
 

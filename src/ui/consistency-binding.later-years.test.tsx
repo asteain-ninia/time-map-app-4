@@ -32,6 +32,7 @@ import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { formatConflictTime } from './conflict/model';
 import { featuresAt, verticesAt } from './live-lookup';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -121,7 +122,7 @@ function resolveKeeping(
 ): ProcessResult<DomainRoot> {
   const binding = bindingOf(root);
   const first = paused(binding.startProcess(proposal));
-  return binding.applyResolutionsFor(proposal)(
+  return applyToEnd(binding, proposal)(
     first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: priority, adjustFeatureId: adjust })),
   );
 }

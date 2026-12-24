@@ -15,6 +15,7 @@ import { createLiveAddBinding, createLiveEditBinding } from './consistency-bindi
 import { Y, calendar, hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { featuresAt, leafShapeAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 type Corner = readonly [string, number, number];
 // 面 A の角の 1 つから 1 目盛りの所に先を置いた、幅 35 目盛りほどの針の形の面 B を足す（座標は目盛りの整数 ÷ 1e7）。
@@ -49,7 +50,7 @@ describe('B457 の残り: 目盛りより細い重なりが残る解決も確定
       if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(first.status);
       expect(first.conflicts).toHaveLength(1);
 
-      const done = binding.applyResolutionsFor(proposal)([
+      const done = applyToEnd(binding, proposal)([
         { conflictId: first.conflicts[0]!.id, priorityFeatureId: keep, adjustFeatureId: keep === OLD ? ADDED : OLD },
       ]);
       if (done.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(done).slice(0, 300));
@@ -75,7 +76,7 @@ describe('B457 の残り: 目盛りより細い重なりが残る解決も確定
     const add = createLiveAddBinding(access);
     const first = add.startProcess(proposal);
     if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(first.status);
-    const done = add.applyResolutionsFor(proposal)([
+    const done = applyToEnd(add, proposal)([
       { conflictId: first.conflicts[0]!.id, priorityFeatureId: ADDED, adjustFeatureId: OLD },
     ]);
     if (done.status !== PROCESS_STATUS.Committed) throw new Error(done.status);

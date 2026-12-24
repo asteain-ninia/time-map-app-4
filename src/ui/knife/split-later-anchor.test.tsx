@@ -30,6 +30,7 @@ import { createVertexReuseCheck } from '../../domain/vertex-reuse';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { applyToEnd } from '../../test-support/apply-to-end';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
@@ -113,7 +114,7 @@ function splitP(root: DomainRoot): { state: DomainRoot; piece: string; conflicte
   let res = binding.startProcess(edit);
   const conflicted = res.status === PROCESS_STATUS.ConflictsPending;
   if (res.status === PROCESS_STATUS.ConflictsPending) {
-    res = binding.applyResolutionsFor(edit)(
+    res = applyToEnd(binding, edit)(
       res.conflicts.map((c) => ({
         conflictId: c.id,
         priorityFeatureId: proposal.newFeature.id,

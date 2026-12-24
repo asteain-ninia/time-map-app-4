@@ -726,7 +726,6 @@ export function useAnchorIntervalDispatch({
           // 後の年で重なる（B131）。ほかの編集と同じ板で止める。確定の文は板の確定が出す。
           setConflictState({
             pending: result,
-            applyResolutions: intervalBinding.applyResolutionsFor(proposal),
             applyResolutionsWithProgress: intervalBinding.applyResolutionsWithProgressFor(proposal),
             captureCurrent: captureCurrentFor(store),
             pausedTool: false,

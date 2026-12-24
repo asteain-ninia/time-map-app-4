@@ -29,6 +29,7 @@ import type { DomainRoot } from './consistency-context';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, buildSetEndIntent, intervalRejectionMessage } from './property/index';
 import { PROPERTY_STRINGS } from './property/messages';
 import { formatTimePoint } from './timeline/time-display';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -206,7 +207,7 @@ describe('末端地物にした区間がほかの末端地物と重なると、�
     if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error('板が出ない');
     expect(begun.result.conflicts.map((c) => c.id)).toEqual(['F__x']);
     expect(begun.leafPeriods.map((p) => p.interval.start.year)).toEqual([-100]);
-    const done = binding.applyResolutionsFor(begun.proposal)(
+    const done = applyToEnd(binding, begun.proposal)(
       begun.result.conflicts.map((c) => ({
         conflictId: c.id,
         priorityFeatureId: asFeatureId(priority),
@@ -323,7 +324,7 @@ it('V3: 終了を延ばすと、新しくできた末端地物の期間の中だ
   expect(begun.leafPeriods.map((p) => [p.interval.start.year, p.interval.end?.year])).toEqual([[500, 700]]);
   // Cancel (do not apply): the pending proposal alone cannot modify the loaded state.
   expect(projectsEqual(root, before)).toBe(true);
-  const done = binding.applyResolutionsFor(begun.proposal)([{
+  const done = applyToEnd(binding, begun.proposal)([{
     conflictId: begun.result.conflicts[0]!.id,
     priorityFeatureId: asFeatureId('F'),
     adjustFeatureId: asFeatureId('x'),

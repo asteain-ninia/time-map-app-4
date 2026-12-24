@@ -22,7 +22,7 @@ import {
   PROCESS_STATUS,
   REJECTION_KIND,
   UNTRIMMABLE_CONFLICT_KIND,
-  applyResolutions as runResolutions, createEditProposal, startProcess,
+  applyResolutionSteps, createEditProposal, finishProcessSteps, startProcess,
   type ConsistencyPorts,
   type Conflict,
   type ConflictsPendingResult,
@@ -74,10 +74,14 @@ const shapesFor = (c: Conflict): ConflictShapes => ({
   bShape: TRI,
 });
 
+/** 結果をその場で返す［適用］の口。 */
+const immediately =
+  (apply: (r: readonly Resolution[]) => ProcessResult<unknown>): ApplyResolutionsWithProgress<unknown> =>
+  (resolutions, request) => { request.onFinished(apply(resolutions)); };
+
 function renderModal(
   conflicts: Conflict[],
   opts: {
-    applyResolutions?: (r: readonly Resolution[]) => ProcessResult<unknown>;
     applyResolutionsWithProgress?: ApplyResolutionsWithProgress<unknown>;
     captureCurrent?: () => () => boolean;
     showGuide?: boolean;
@@ -87,21 +91,18 @@ function renderModal(
     repair?: boolean;
   } = {},
 ) {
-  const applyResolutions =
-    opts.applyResolutions ??
-    vi.fn(
-      (): ProcessResult<unknown> => ({
-        status: PROCESS_STATUS.Committed,
-        state: {},
-        // The command is opaque to U35; a stub is sufficient here.
-        command: {} as never,
-      }),
-    );
+  const applyResolutionsWithProgress =
+    opts.applyResolutionsWithProgress ??
+    immediately(() => ({
+      status: PROCESS_STATUS.Committed,
+      state: {},
+      // The command is opaque to U35; a stub is sufficient here.
+      command: {} as never,
+    }));
   const { unmount } = render(
     <ConflictResolutionModal<unknown>
       pending={pendingOf(conflicts)}
-      applyResolutions={applyResolutions}
-      applyResolutionsWithProgress={opts.applyResolutionsWithProgress}
+      applyResolutionsWithProgress={applyResolutionsWithProgress}
       captureCurrent={opts.captureCurrent}
       shapesFor={shapesFor}
       showGuide={opts.showGuide ?? false}
@@ -111,7 +112,7 @@ function renderModal(
       repair={opts.repair}
     />,
   );
-  return { applyResolutions, unmount };
+  return { unmount };
 }
 
 describe('表示と確定の一時停止 (受け入れ基準 1)', () => {
@@ -180,7 +181,7 @@ describe('方針選択と確定抑止 (受け入れ基準 4 / 5)', () => {
       }),
     );
     renderModal([conflict('c1', FA, FB), conflict('c2', FC, FD)], {
-      applyResolutions: apply,
+      applyResolutionsWithProgress: immediately(apply),
     });
     await user.click(screen.getByTestId(`policy-c1-${String(FB)}`));
     await user.click(screen.getByTestId(`policy-c2-${String(FC)}`));
@@ -204,7 +205,7 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
         trialState: {},
       }),
     );
-    renderModal([conflict('c1', FA, FB)], { applyResolutions: apply });
+    renderModal([conflict('c1', FA, FB)], { applyResolutionsWithProgress: immediately(apply) });
     await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
     await user.click(screen.getByTestId('conflict-apply'));
     // Re-構成: the new conflict appears, the old one is gone, apply re-disabled.
@@ -222,7 +223,7 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
         message: '内部処理で想定外の問題が発生しました。',
       }),
     );
-    renderModal([conflict('c1', FA, FB)], { applyResolutions: apply });
+    renderModal([conflict('c1', FA, FB)], { applyResolutionsWithProgress: immediately(apply) });
     await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
     await user.click(screen.getByTestId('conflict-apply'));
     const banner = screen.getByTestId('conflict-rejection');
@@ -234,12 +235,12 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
     const user = userEvent.setup();
     const c = conflict('c1', FA, FB);
     renderModal([c], {
-      applyResolutions: () => ({
+      applyResolutionsWithProgress: immediately(() => ({
         status: PROCESS_STATUS.Rejected,
         kind: REJECTION_KIND.ConstraintViolation,
         message: MSG_CONSTRAINT_VIOLATION,
         detail: { kind: UNTRIMMABLE_CONFLICT_KIND, conflict: c, adjustFeatureId: FB },
-      }),
+      })),
     });
     await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
     await user.click(screen.getByTestId('conflict-apply'));
@@ -255,12 +256,12 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
     const c1 = conflict('c1', FA, FB);
     const c2 = conflict('c2', FC, FD);
     renderModal([c1, c2], {
-      applyResolutions: () => ({
+      applyResolutionsWithProgress: immediately(() => ({
         status: PROCESS_STATUS.Rejected,
         kind: REJECTION_KIND.ConstraintViolation,
         message: MSG_CONSTRAINT_VIOLATION,
         detail: { kind: UNTRIMMABLE_CONFLICT_KIND, conflict: c1, adjustFeatureId: FB },
-      }),
+      })),
     });
     await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
     await user.click(screen.getByTestId(`policy-c2-${String(FC)}`));
@@ -279,7 +280,7 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
         message: '内部処理で想定外の問題が発生しました。',
       }),
     );
-    renderModal([conflict('c1', FA, FB)], { applyResolutions: apply });
+    renderModal([conflict('c1', FA, FB)], { applyResolutionsWithProgress: immediately(apply) });
     await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
     await user.click(screen.getByTestId('conflict-apply'));
     expect(apply).toHaveBeenCalledTimes(1);
@@ -325,7 +326,7 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
           unresolvedConflictIds: ['c1'],
           trialState: openingTrial,
         }}
-        applyResolutions={apply}
+        applyResolutionsWithProgress={immediately(apply)}
         shapesFor={recordingShapesFor}
         showGuide={false}
       />,
@@ -356,7 +357,7 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
         trialState: {},
       }),
     );
-    renderModal([conflict('c1', FA, FB)], { applyResolutions: apply });
+    renderModal([conflict('c1', FA, FB)], { applyResolutionsWithProgress: immediately(apply) });
     await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
     await user.click(screen.getByTestId('conflict-apply'));
     // c1 still present AND its earlier choice is retained (pruned, not discarded),
@@ -385,7 +386,7 @@ describe('拒否フェーズの行き止まり解消 (FR-115 / 教訓 5.2)', () 
     const onCancel = vi.fn();
     const onCommitted = vi.fn();
     renderModal([conflict('c1', FA, FB)], {
-      applyResolutions: apply,
+      applyResolutionsWithProgress: immediately(apply),
       onCancel,
       onCommitted,
     });
@@ -427,7 +428,7 @@ describe('拒否フェーズの行き止まり解消 (FR-115 / 教訓 5.2)', () 
         message: '内部処理で想定外の問題が発生しました。',
       }),
     );
-    renderModal([conflict('c1', FA, FB)], { applyResolutions: apply });
+    renderModal([conflict('c1', FA, FB)], { applyResolutionsWithProgress: immediately(apply) });
     await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
     await user.click(screen.getByTestId('conflict-apply'));
     // Retry then immediately try to apply — must NOT re-fire with stale drafts.
@@ -446,7 +447,7 @@ describe('キャンセルと一時状態の破棄 (受け入れ基準 7, 教訓 
     const apply = vi.fn();
     renderModal([conflict('c1', FA, FB)], {
       onCancel,
-      applyResolutions: apply as never,
+      applyResolutionsWithProgress: immediately(apply),
     });
     await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
     await user.click(screen.getByTestId('conflict-cancel'));
@@ -486,10 +487,10 @@ describe('確定後の onCommitted 再生成でも二重確定しない (回帰:
   // phase!==Resolving で硬くゲートし、onCommitted を呼ぶ前に Committed へ遷移する
   // ので、再生成された apply は二度と確定できない。ここではモーダルを実際に確定
   // させた後、新しい onCommitted 参照で再レンダーし、apply ボタンが無効のままで
-  // applyResolutions も onCommitted も一度しか呼ばれないことを固定する。
+  // apply も onCommitted も一度しか呼ばれないことを固定する。
   it('確定後に onCommitted を差し替えて再レンダーしても再確定できない', async () => {
     const user = userEvent.setup();
-    const applyResolutions = vi.fn<(r: readonly Resolution[]) => ProcessResult<unknown>>(
+    const apply = vi.fn<(r: readonly Resolution[]) => ProcessResult<unknown>>(
       () => ({
         status: PROCESS_STATUS.Committed,
         state: {},
@@ -501,7 +502,7 @@ describe('確定後の onCommitted 再生成でも二重確定しない (回帰:
 
     const props = {
       pending: pendingOf([conflict('c1', FA, FB)]),
-      applyResolutions,
+      applyResolutionsWithProgress: immediately(apply),
       shapesFor,
       showGuide: false as boolean,
     };
@@ -514,7 +515,7 @@ describe('確定後の onCommitted 再生成でも二重確定しない (回帰:
     await user.click(screen.getByTestId('conflict-apply'));
 
     // 一度だけ確定した。
-    expect(applyResolutions).toHaveBeenCalledTimes(1);
+    expect(apply).toHaveBeenCalledTimes(1);
     expect(onCommittedA).toHaveBeenCalledTimes(1);
 
     // App 側で conflictState が変わり onCommitted が再生成される状況を再現:
@@ -530,8 +531,8 @@ describe('確定後の onCommitted 再生成でも二重確定しない (回帰:
     expect(applyBtn).toBeDisabled();
     await user.click(applyBtn);
 
-    // 二重確定なし: applyResolutions は依然 1 回、いずれの onCommitted も再発火しない。
-    expect(applyResolutions).toHaveBeenCalledTimes(1);
+    // 二重確定なし: apply は依然 1 回、いずれの onCommitted も再発火しない。
+    expect(apply).toHaveBeenCalledTimes(1);
     expect(onCommittedA).toHaveBeenCalledTimes(1);
     expect(onCommittedB).not.toHaveBeenCalled();
   });
@@ -583,7 +584,7 @@ describe('色見本と冒頭の言い換え（増分 8E / N-17・V13）', () => 
     render(
       <ConflictResolutionModal<unknown>
         pending={pendingOf([conflict('c1', FA, FB)])}
-        applyResolutions={vi.fn()}
+        applyResolutionsWithProgress={vi.fn()}
         shapesFor={shapesFor}
         colorFor={(_c, fid) => colors[String(fid)]}
         showGuide={false}
@@ -647,7 +648,7 @@ describe('色見本と冒頭の言い換え（増分 8E / N-17・V13）', () => 
     render(
       <ConflictResolutionModal<unknown>
         pending={pendingOf([conflict('c1', FA, FB)])}
-        applyResolutions={vi.fn()}
+        applyResolutionsWithProgress={vi.fn()}
         shapesFor={shapesFor}
         showGuide={false}
       />,
@@ -843,9 +844,9 @@ describe('一つの行だけを反転しても解けない重なり', () => {
     };
     const initial = startProcess(root, proposal, ports);
     expect(initial.status).toBe(PROCESS_STATUS.ConflictsPending);
-    const apply = vi.fn((r: readonly Resolution[]) => runResolutions(root, proposal, r, ports));
+    const apply = vi.fn((r: readonly Resolution[]) => finishProcessSteps(applyResolutionSteps(root, proposal, r, ports)));
     const onCommitted = vi.fn();
-    renderModal(rows, { applyResolutions: apply, onCommitted, captureCurrent: () => () => true });
+    renderModal(rows, { applyResolutionsWithProgress: immediately(apply), onCommitted, captureCurrent: () => () => true });
     await user.click(screen.getByTestId(`policy-c1-${FA}`));
     await user.click(screen.getByTestId(`policy-c2-${FA}`));
     await user.click(screen.getByTestId('conflict-apply'));
@@ -890,7 +891,7 @@ describe('選び直し案は同じ試行に限る', () => {
     const apply = vi.fn()
       .mockReturnValueOnce(pendingOf([b]))
       .mockReturnValueOnce(reject(b));
-    renderModal([a], { applyResolutions: apply, captureCurrent: () => () => true });
+    renderModal([a], { applyResolutionsWithProgress: immediately(apply), captureCurrent: () => () => true });
     fireEvent.click(screen.getByTestId('policy-first-a'));
     fireEvent.click(screen.getByTestId('conflict-apply'));
     fireEvent.click(screen.getByTestId('policy-later-a'));
@@ -902,7 +903,7 @@ describe('選び直し案は同じ試行に限る', () => {
   it('記録が変わったら案だけを選んでも以前の選択を置かない', () => {
     let current = true;
     const apply = vi.fn(() => reject(a));
-    renderModal([a], { applyResolutions: apply, captureCurrent: () => () => current });
+    renderModal([a], { applyResolutionsWithProgress: immediately(apply), captureCurrent: () => () => current });
     fireEvent.click(screen.getByTestId('policy-first-a'));
     fireEvent.click(screen.getByTestId('conflict-apply'));
     expect(screen.getByTestId('conflict-retry-untried')).toBeInTheDocument();
@@ -921,7 +922,7 @@ describe('選び直し案は同じ試行に限る', () => {
         message: MSG_INTERNAL_ERROR,
       })
       .mockReturnValueOnce(reject(a));
-    renderModal([a], { applyResolutions: apply, captureCurrent: () => () => true });
+    renderModal([a], { applyResolutionsWithProgress: immediately(apply), captureCurrent: () => () => true });
     fireEvent.click(screen.getByTestId('policy-first-a'));
     fireEvent.click(screen.getByTestId('conflict-apply'));
     // 内部エラーになった a 側は試した分に入り、案は b 側だけを置く。
@@ -936,7 +937,7 @@ describe('選び直し案は同じ試行に限る', () => {
   it('1 行の両方が断られたら、未試行案があると言わず、もう断られた選び方も勧めない', () => {
     const apply = vi.fn((r: readonly Resolution[]) =>
       reject(a, r[0]!.priorityFeatureId === a.a.featureId ? a.b.featureId : a.a.featureId));
-    renderModal([a], { applyResolutions: apply, captureCurrent: () => () => true });
+    renderModal([a], { applyResolutionsWithProgress: immediately(apply), captureCurrent: () => () => true });
     fireEvent.click(screen.getByTestId('policy-first-a'));
     fireEvent.click(screen.getByTestId('conflict-apply'));
     // 1 回目: 何が起きたかと、まだ試していない選び方で変わる行を言う。
@@ -958,12 +959,12 @@ describe('選び直し案は同じ試行に限る', () => {
 it('同じ根を確認する口の無い経路では、未試行と断言しない', () => {
   const c = conflict('single', FA, FB);
   renderModal([c], {
-    applyResolutions: () => ({
+    applyResolutionsWithProgress: immediately(() => ({
       status: PROCESS_STATUS.Rejected,
       kind: REJECTION_KIND.ConstraintViolation,
       message: MSG_CONSTRAINT_VIOLATION,
       detail: { kind: UNTRIMMABLE_CONFLICT_KIND, conflict: c, adjustFeatureId: FB },
-    }),
+    })),
   });
   fireEvent.click(screen.getByTestId('policy-single-a'));
   fireEvent.click(screen.getByTestId('conflict-apply'));
@@ -990,7 +991,7 @@ describe('断られた後の次の手（B468）', () => {
   it('断りの文に続けて、選び方を変える手と、案が変える行を言う。案を置いただけでは確定しない', () => {
     const apply = alwaysRefuse();
     const onCommitted = vi.fn();
-    renderModal([r1, r2, r3], { applyResolutions: apply, onCommitted, captureCurrent: () => () => true });
+    renderModal([r1, r2, r3], { applyResolutionsWithProgress: immediately(apply), onCommitted, captureCurrent: () => () => true });
     chooseAndApply(['policy-r1-a', 'policy-r2-c', 'policy-r3-a']);
     const banner = screen.getByTestId('conflict-rejection');
     expect(banner).toHaveTextContent(gate.message);
@@ -1009,7 +1010,7 @@ describe('断られた後の次の手（B468）', () => {
   });
 
   it('案を重ねても、変えるのは自分で選んだ残し方から 1 行ずつ（前の案の変更を持ち越さない）', () => {
-    renderModal([r1, r2, r3], { applyResolutions: alwaysRefuse(), captureCurrent: () => () => true });
+    renderModal([r1, r2, r3], { applyResolutionsWithProgress: immediately(alwaysRefuse()), captureCurrent: () => () => true });
     chooseAndApply(['policy-r1-a', 'policy-r2-c', 'policy-r3-a']);
     fireEvent.click(screen.getByTestId('conflict-retry-untried'));
     fireEvent.click(screen.getByTestId('conflict-apply'));
@@ -1024,7 +1025,7 @@ describe('断られた後の次の手（B468）', () => {
   });
 
   it('置いた案を利用者が選び直して［適用］したら、その選び方が次の案の基準になる。選び直した行の印は消える', () => {
-    renderModal([r1, r2, r3], { applyResolutions: alwaysRefuse(), captureCurrent: () => () => true });
+    renderModal([r1, r2, r3], { applyResolutionsWithProgress: immediately(alwaysRefuse()), captureCurrent: () => () => true });
     chooseAndApply(['policy-r1-a', 'policy-r2-c', 'policy-r3-a']);
     fireEvent.click(screen.getByTestId('conflict-retry-untried'));
     // 案（a・c・d）の 1 行目を b に選び直しても、3 行目の印は残る。3 行目を選び直すと消える。
@@ -1043,7 +1044,7 @@ describe('断られた後の次の手（B468）', () => {
   it('行が 8 行より多くても案を示す', () => {
     const many = Array.from({ length: 12 }, (_, n) => conflict(`m${String(n)}`, FA, asFeatureId(`x${String(n)}`)));
     const last = many[many.length - 1]!;
-    renderModal(many, { applyResolutions: alwaysRefuse(), captureCurrent: () => () => true });
+    renderModal(many, { applyResolutionsWithProgress: immediately(alwaysRefuse()), captureCurrent: () => () => true });
     chooseAndApply(many.map((c) => `policy-${c.id}-${String(c.b.featureId)}`));
     expect(screen.getByTestId('conflict-retry-guide')).toHaveTextContent(
       ACTION_STRINGS.retryNext([`名前-a／名前-${String(last.b.featureId)}`]),

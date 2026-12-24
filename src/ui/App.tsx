@@ -1738,7 +1738,6 @@ export function App(): JSX.Element {
     const vertexRenames = vertexRenamesOfSnapshot(proposal.snapshot);
     setConflictState(editConflictPending({
       pending,
-      applyResolutions: binding.applyResolutionsFor(proposal),
       applyResolutionsWithProgress: binding.applyResolutionsWithProgressFor(proposal),
       // 追加の道具と同じ照合の口を渡す。これが無いと断られた選び方を
       // 覚える案内（まだ試していない選び方）が移動の場面で出ない（B468）。
@@ -2013,7 +2012,6 @@ export function App(): JSX.Element {
           if (result.status !== PROCESS_STATUS.ConflictsPending) return;
           setConflictState({
             pending: result,
-            applyResolutions: vertexDeleteBinding.applyResolutionsFor(proposal),
             applyResolutionsWithProgress: vertexDeleteBinding.applyResolutionsWithProgressFor(proposal),
             captureCurrent: captureCurrentFor(store),
             pausedTool: false,
@@ -2546,7 +2544,7 @@ export function App(): JSX.Element {
       historyRef.current = createHistory(s.domain, s.appSettings.undoStackSize);
       refreshUndoRedoEnabled();
       // 教訓 5.2 全経路で破棄: an EXTERNAL whole-state swap (load / new / drag-drop)
-      // invalidates any paused-conflict modal — its pending result + applyResolutions
+      // invalidates any paused-conflict modal — its pending result + applyResolutionsWithProgress
       // are bound to the OLD proposal AND the OLD root, so a 確定/取消 against the new
       // project would replay a foreign baseline (mismatched feature/vertex ids) into
       // recordCommit/reArmActiveTool. Atomically dismiss the modal on the same swap that
@@ -2607,7 +2605,7 @@ export function App(): JSX.Element {
 
   // U35 — the conflict-resolution modal seam. When add / knife confirmation pauses
   // (ConflictsPending) the controller's onConflicts hands us the pending result +
-  // the proposal-bound applyResolutions adapter + a shapes lookup; we hold them in
+  // the proposal-bound applyResolutionsWithProgress adapter + a shapes lookup; we hold them in
   // state and mount {@link ConflictResolutionModal}. On commit we record ONE undo
   // unit and re-arm the paused tool; on cancel the paused tool steps back to where it was
   // before 確定, with its points / targets kept (B491).
@@ -3604,12 +3602,11 @@ export function App(): JSX.Element {
             <EditProcessHost store={store} statusMessageStore={statusMessageStore} startRef={startEditProcessRef} />
             {/* U35 — conflict-resolution modal (FR-62 / FR-63). Mounted only while a
                 confirmation is paused; it sits ABOVE the tool input layers and takes
-                input first (教訓 5.14). Its applyResolutions is proposal-bound to the
-                paused edit; commit records ONE undo unit (U12). */}
+                input first (教訓 5.14). Its applyResolutionsWithProgress is proposal-bound
+                to the paused edit; commit records ONE undo unit (U12). */}
             {conflictState !== null && (
               <ConflictResolutionModal<DomainRoot>
                 pending={conflictState.pending}
-                applyResolutions={conflictState.applyResolutions}
                 applyResolutionsWithProgress={conflictState.applyResolutionsWithProgress}
                 captureCurrent={conflictState.captureCurrent}
                 shapesFor={shapesFor}
