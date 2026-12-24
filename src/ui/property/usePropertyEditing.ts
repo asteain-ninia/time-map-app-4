@@ -9,7 +9,7 @@ import {
   type PropertySaveStep,
   cascadedImpactLines,
   cascadedImpactsFrom,
-  type CascadedImpact,
+  cascadedImpactsOf,
   EDIT_PLAN_STRINGS,
   isYearAligned,
   type EditDispatch,
@@ -72,22 +72,6 @@ import type { StatusMessageStore } from '../shell/status-message';
 import type { PropertyDraftStatusStore } from './draft-status';
 import { captureCurrentFor, type ConflictPending } from '../useConflictHandlers';
 import type { RecordCommand, RecordCommit } from '../commit-ports';
-
-/**
- * 一緒に終わる集約地物に名前と年を付ける（B78）。「この年に終わったことにする」の板と錨を消す
- * 板の両方がここを通る（教訓 5.44）。名前は仮決定 74 の 1 本
- * （{@link featureDisplayNameIn}。その年に居て名前が無ければ id、居なければ記録から引く）。
- */
-export function cascadedImpactsOf(
-  root: DomainRoot,
-  cascaded: readonly CascadedEnd[],
-  calendar: Calendar,
-): readonly CascadedImpact[] {
-  return cascadedImpactsFrom(
-    cascaded,
-    (featureId, at) => featureDisplayNameIn(root.histories, featureId, at, calendar) ?? idToString(featureId),
-  );
-}
 
 /**
  * 存続期間の編集で一緒に終わる、編集した地物 `featureId` 以外の集約地物。どの年にも存在しなくなるものは、操作の列と
@@ -634,7 +618,9 @@ export function useAnchorIntervalDispatch({
       // **黙らない**（手直し 3 回目 / 締め D）: 存続期間の欄の編集で、下位領域を全て失った
       // 集約地物が一緒に終わったら、名前と年を状態行に出す。「この年に終わったことにする」は
       // 呼び手（`commitEndHere`）が同じことを自分の文に含めるので、ここでは言わない。
-      const cascadeStatus = (live: DomainRoot): string | null => {
+      // 重なりの解決で確定したとき（`resolved`）は、どの年にも存在しなくなった集約地物を、どの道具とも同じ所
+      // （`useConflictHandlers.ts` の `onConflictCommitted`）が言うので、ここでは言わない。
+      const cascadeStatus = (live: DomainRoot, resolved = false): string | null => {
         if (steps.some((s) => 'op' in s && s.op === ANCHOR_INTERVAL_OP.EndHere)) return null;
         // 名前は、終わった年には居ないこともある（延ばした期間の途中で下位領域が全部終わり、編集した
         // 上位領域自身がその年で終わる形。5 回目の 1-1）ので、その年で引けなければ記録のどこかから引く。
@@ -678,7 +664,10 @@ export function useAnchorIntervalDispatch({
           {
             restoredStatus,
             leafPeriods,
-            others: cascadedImpactsFrom(cascadedOthers(root, live, cascaded, featureId, calendar), nameAt),
+            others: cascadedImpactsFrom(
+              cascadedOthers(root, live, cascaded, featureId, calendar).filter((c) => !resolved || !c.existsNowhere),
+              nameAt,
+            ),
           },
           calendar,
         );
@@ -711,7 +700,7 @@ export function useAnchorIntervalDispatch({
           resolvedNote: (after) => {
             const input = savedInput(after);
             const created = input === null ? null : anchorCreatedText(input);
-            return `${created === null ? '' : `${created}${SENTENCE_END}`}${cascadeStatus(after) ?? ''}`;
+            return `${created === null ? '' : `${created}${SENTENCE_END}`}${cascadeStatus(after, true) ?? ''}`;
           },
           ...(onCommitted === undefined ? {} : { onCommitted }),
         });

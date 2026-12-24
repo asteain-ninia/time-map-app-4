@@ -37,6 +37,8 @@ import type { DrillEditProposal } from '../domain/drill/index';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { conflictResolvedMessage } from './conflict/resolved-message';
 import { addCommitStatusText } from './add-settle-note';
+import { goneAggregatesStatus } from './property/end-here-impact';
+import { getCalendar } from '../domain/time/calendar';
 import { ADD_STRINGS, type SaveNavigationKind } from './add/strings';
 import type {
   AddBootstrap,
@@ -72,6 +74,11 @@ export interface ConflictPending {
   readonly drawnShape: boolean;
   /** 一覧の印を対象にした確定（所属変更・合体）。確定したら、直接の確定と同じく印を捨てる。 */
   readonly spendsMarks?: true;
+  /**
+   * 合体（結合）の対象に選ばれて 1 つになった地物。確定した後の、どの年にも存在しなくなった集約地物の文
+   * （{@link goneAggregatesStatus}）で数えない。
+   */
+  readonly mergedAwayIds?: readonly FeatureId[];
   /** 解決して確定したときに、解決の文の前に添える文（確定した根から作る）。 */
   readonly resolvedNote?: (after: DomainRoot) => string;
   /** 確定した命令がもう自動配色を含むか（右サイドバーの［保存］。記録するときに合わせ直さない）。 */
@@ -402,6 +409,7 @@ export function useConflictHandlers({
         spendsMarks: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.resultFeatureId },
+        mergedAwayIds: proposal.snapshot.deletedIds,
         resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToTool },
       });
     },
@@ -502,6 +510,7 @@ export function useConflictHandlers({
         const s = store.getState();
         s.getUnshareSuppression().rename(s, movedRenames);
       }
+      const before = store.getState().domain;
       const topBefore = historyRef.current.undoStack.at(-1);
       let addNote: string | null = null;
       if (addedId !== undefined) {
@@ -539,6 +548,11 @@ export function useConflictHandlers({
         // （組み立ては `add-settle-note.ts`。単体で固定）。
         const text = addCommitStatusText(resolved, addNote);
         if (text !== null) statusMessageStoreRef.current?.success(text);
+        // どの操作の［適用］もここを通るので、無くなった上位領域はここだけで言う（B572・B573）。
+        const gone = goneAggregatesStatus(
+          before, result.state, conflictState.mergedAwayIds ?? [], getCalendar(before.settings.calendarId),
+        );
+        if (gone !== '') statusMessageStoreRef.current?.noticeAfter(gone);
       }
       announceUnperformedRequest(conflictState);
       // 直接の確定（`onMergeCommitted`・`onReparentCommitted`）と同じく、確定したら印を捨てる。構え直しより先に

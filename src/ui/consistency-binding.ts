@@ -30,6 +30,7 @@ import {
   type TimeCheckResult,
 } from '../domain/consistency/index';
 import type { FeatureId } from '../domain/ids';
+import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitEditProposal } from '../domain/knife/index';
 import type { DrillEditProposal } from '../domain/drill/index';
@@ -265,6 +266,24 @@ export function bindPortsToProposal<Snapshot>(
 }
 
 /**
+ * 重なりの解決の［適用］の口。{@link bindPortsToProposal} に、確定の直前の片付けを足す: 解決で面の全域を失って上位領域が
+ * どの年にも存在しなくなったら、残った空の記録も落とす（B374・B572）。比べるのは確定の前の記録（試しの記録と比べると、
+ * 確定の前から存在しない記録まで落とす）。一気に進む形も区切って進む形も、存続期間の編集も含めたどの束ねも、［適用］は
+ * ここを通るので、束ねの側では何も渡さない。重なりの無い確定は通らない。
+ */
+function bindPortsToResolution<Snapshot>(
+  ...args: Parameters<typeof bindPortsToProposal<Snapshot>>
+): ConsistencyPorts<DomainRoot, Snapshot> {
+  return {
+    ...bindPortsToProposal(...args),
+    settleBeforeCommit: (baseline, finalState) => {
+      const histories = settleVacatedAggregates(baseline.histories, finalState.histories, calendar);
+      return histories === finalState.histories ? finalState : { ...finalState, histories };
+    },
+  };
+}
+
+/**
  * Run U13's `applyResolutions` over the live root + the proposal-bound ports,
  * converting an unexpected port throw into a typed internal-error rejection
  * (same guard discipline as {@link runGuarded}; 教訓 5.26).
@@ -283,7 +302,7 @@ function runResolutionsGuarded<Snapshot>(
       access.getRoot(),
       proposal,
       resolutions,
-      bindPortsToProposal(access, base, proposal, spatialCache, detector, stopOf),
+      bindPortsToResolution(access, base, proposal, spatialCache, detector, stopOf),
     );
   } catch (error) {
     return rejectionOfThrow(error);
@@ -389,7 +408,7 @@ export function createAccumulatingApplyWithProgress<Snapshot>(
     for (const r of resolutions) proposed.set(r.conflictId, r);
     runStepped(access, (root) => applyResolutionSteps(
       root, proposal, [...proposed.values()],
-      bindPortsToProposal(access, ports, proposal, spatialCache, detector, stopOf),
+      bindPortsToResolution(access, ports, proposal, spatialCache, detector, stopOf),
     ), {
       ...request,
       onFinished: (result) => {
