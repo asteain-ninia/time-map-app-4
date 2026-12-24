@@ -158,7 +158,7 @@ export interface MountHitTestOptions {
   readonly announceAggregateMovedRef?: MutableRefObject<
     | ((
         plan: AggregateMovePlan,
-        carried: { readonly fromYear: number; readonly toYear: number; readonly anchorCount: number } | null,
+        carried: { readonly from: TimePoint; readonly to: TimePoint; readonly anchorCount: number } | null,
       ) => void)
     | null
   >;
@@ -169,7 +169,7 @@ export interface MountHitTestOptions {
    * 思い込むままだった（現状分析 C1 と同じ「実体はあるが呼ばれない」型の欠陥）。
    */
   readonly announceCarryForwardRef?: MutableRefObject<
-    ((fromYear: number, toYear: number, anchorCount: number) => void) | null
+    ((from: TimePoint, to: TimePoint, anchorCount: number) => void) | null
   >;
   /**
    * 確定の手続き（U13）が編集を **断った** ときに理由を画面へ出す口（増分 8E / G-14）。
@@ -630,10 +630,10 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       if (aggregateMove !== undefined) {
         options.announceAggregateMovedRef?.current?.(
           aggregateMove.plan,
-          carried.anchorCount > 0 && carried.firstYear !== null
+          carried.anchorCount > 0 && carried.firstStart !== null
             ? {
-                fromYear: outcome.proposal.anchorTime.year,
-                toYear: carried.firstYear,
+                from: outcome.proposal.anchorTime,
+                to: carried.firstStart,
                 anchorCount: carried.anchorCount,
               }
             : null,
@@ -642,10 +642,10 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       }
       // 記録のあとに上書きする（「頂点の移動を行いました」より、こちらのほうが
       // 何が起きたかを言っている）。0 本なら何も足さない ―― 起きなかったことは言わない。
-      if (carried.anchorCount > 0 && carried.firstYear !== null) {
+      if (carried.anchorCount > 0 && carried.firstStart !== null) {
         options.announceCarryForwardRef?.current?.(
-          outcome.proposal.anchorTime.year,
-          carried.firstYear,
+          outcome.proposal.anchorTime,
+          carried.firstStart,
           carried.anchorCount,
         );
       }

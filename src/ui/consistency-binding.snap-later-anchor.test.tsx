@@ -97,7 +97,7 @@ describe('B459: 後の年の輪・線で畳めない吸着は、旧番号の体�
       expect(state(applied, 2100).entry).toBe(state(root, 2100).entry);
     }
     expect(checkVertexCoordinateInvariant(applied.histories).divergences).toEqual([]);
-    expect(reportVertexCarryForward(root, proposal, cal)).toEqual({ anchorCount: 0, firstYear: null });
+    expect(reportVertexCarryForward(root, proposal, cal)).toEqual({ anchorCount: 0, firstStart: null });
 
     const result = createLiveShapeEditBinding({ getRoot: () => root }, UI_COMMAND_LABEL.VertexMove).startProcess(proposal);
     expect(result.status).toBe(PROCESS_STATUS.Committed);
@@ -127,7 +127,7 @@ describe('B459: 後の年の輪・線で畳めない吸着は、旧番号の体�
     expect(state(applied, 1600).ids).toEqual(['d', 'a1', 'a2']);
     expect(state(applied, 1600).s).toBeUndefined();
     expect(state(applied, 1600).d).toEqual({ lon: 4, lat: 0 });
-    expect(reportVertexCarryForward(root, proposal, cal)).toEqual({ anchorCount: 1, firstYear: 1500 });
+    expect(reportVertexCarryForward(root, proposal, cal)).toEqual({ anchorCount: 1, firstStart: { granularity: 'year', year: 1500 } });
     expect(checkVertexCoordinateInvariant(applied.histories).divergences).toEqual([]);
   });
 
@@ -137,7 +137,7 @@ describe('B459: 後の年の輪・線で畳めない吸着は、旧番号の体�
     expect(state(applied, 1600).ids).toEqual(['d', 'a1', 'a2']);
     expect(state(applied, 1600).s).toBeUndefined();
     expect(state(applied, 1600).d).toEqual({ lon: 0, lat: 0 });
-    expect(reportVertexCarryForward(root, proposal, cal)).toEqual({ anchorCount: 1, firstYear: 1500 });
+    expect(reportVertexCarryForward(root, proposal, cal)).toEqual({ anchorCount: 1, firstStart: { granularity: 'year', year: 1500 } });
     expect(applied.snapMarks).toEqual([{ at: T, from: asVertexId('s'), to: asVertexId('d') }]);
     expect(checkVertexCoordinateInvariant(applied.histories).divergences).toEqual([]);
   });
@@ -146,7 +146,7 @@ describe('B459: 後の年の輪・線で畳めない吸着は、旧番号の体�
     const { root, proposal } = make('ring-moved');
     const applied = applyEditProposal(root, proposal, cal);
     expect(state(applied, 1600).entry).toBe(state(root, 1600).entry);
-    expect(reportVertexCarryForward(root, proposal, cal)).toEqual({ anchorCount: 0, firstYear: null });
+    expect(reportVertexCarryForward(root, proposal, cal)).toEqual({ anchorCount: 0, firstStart: null });
     expect(checkVertexCoordinateInvariant(applied.histories).divergences).toEqual([]);
   });
 
@@ -158,6 +158,6 @@ describe('B459: 後の年の輪・線で畳めない吸着は、旧番号の体�
     expect(state(applied, 1600, 'C').ids).toEqual(['d', 'c1', 'c2']);
     expect(state(applied, 1600, 'C').s).toBeUndefined();
     expect(checkVertexCoordinateInvariant(applied.histories).divergences).toEqual([]);
-    expect(reportVertexCarryForward(root, proposal, cal)).toEqual({ anchorCount: 1, firstYear: 1500 });
+    expect(reportVertexCarryForward(root, proposal, cal)).toEqual({ anchorCount: 1, firstStart: { granularity: 'year', year: 1500 } });
   });
 });

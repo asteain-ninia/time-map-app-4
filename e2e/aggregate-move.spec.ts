@@ -247,7 +247,7 @@ test.describe('［動かす］で集約地物を引く', () => {
       // そのまま後の年へ続く）。
       await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.moveAggregateDone(3, 3));
       await expect(page.getByTestId(STATUS)).toContainText(
-        APP_STRINGS.vertexCarriedForward(1200, 1500, 1),
+        APP_STRINGS.vertexCarriedForward('1200年', '1500年', 1),
       );
 
       await jumpToYear(page, 1000);
@@ -422,7 +422,7 @@ test.describe('［動かす］で集約地物を引く', () => {
         `${APP_STRINGS.moveAggregateDone(2, 3)}${APP_STRINGS.moveAggregateTrimmed(1)}`,
       );
       // 1500 年に錨を持つのは州 C だけ（州 B は削られたので、引き継ぐのは州 C の 1500 年の錨 1 本）。
-      await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.vertexCarriedForward(1000, 1500, 1));
+      await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.vertexCarriedForward('1000年', '1500年', 1));
       expect(await shapes(page)).not.toEqual(before);
       await page.getByTestId(STATUS).click();
       await page.keyboard.press('Control+z');

@@ -75,7 +75,7 @@ import { carriedAttributesOf, carryForwardTargets, nextDivergingEntry } from '..
 
 import { canEdit } from '../shell/permissions';
 import type { StatusMessageStore } from '../shell/status-message';
-import type { SessionStore } from '../state/store';
+import type { MoveTime, SessionStore } from '../state/store';
 import { TIME_CHANGE_SOURCE } from '../state/store';
 import { clampToRange, formatTimePoint, formatYear } from '../timeline/time-display';
 import { useRowTimeMove } from '../timeline/useRowTimeMove';
@@ -231,6 +231,8 @@ export interface PropertyPanelProps<S> {
    * 増分 7 の手直し 項目 6）。名前欄の口と同じ形。
    */
   readonly anchorStartEdit?: AnchorStartEditStore;
+  /** 年を移る口（B541）。省略すると店の `setCurrentTime` を直接呼ぶ。 */
+  readonly onMoveTime?: MoveTime;
   /**
    * 「いま打ちかけを抱えている地物」を外へ知らせる口（増分 4 の手直し B11）。
    * 一覧のその場編集がこれを見て、打ちかけを黙って上書きしないようにする。
@@ -547,7 +549,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 時間軸の範囲の外の行では、年を動かさずに理由を言う（B533）。存続期間を編集できるときだけは印を
   // 移す ―― 存続期間の欄は印の付いた歴史の錨にしか出ないので、移さないと、範囲の外の歴史の錨の
   // 開始・終了を直す手と削除する手が無くなる。
-  const moveToAnchorRow = useRowTimeMove(store, calendar, props.statusMessages);
+  const onMoveTime = props.onMoveTime;
+  const moveToAnchorRow = useRowTimeMove(store, calendar, props.statusMessages, onMoveTime);
   const intervalEditableRef = useRef(false);
   const handleSelectAnchor = useCallback(
     (entry: AnchorEntry, andThen?: () => void) => {
@@ -1031,13 +1034,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     if (origin === null || origin.projectLoadNonce !== projectLoadNonce) return;
     setResuming(origin);
     if (returnTime === undefined || origin.deselectApproval !== undefined) return;
-    store.getState().setCurrentTime(returnTime, TIME_CHANGE_SOURCE.AnchorSync, () => {
+    (onMoveTime ?? store.getState().setCurrentTime)(returnTime, TIME_CHANGE_SOURCE.AnchorSync, () => {
       if (origin.featureId !== targetFeatureId) store.getState().setActiveFeature(origin.featureId);
       // 選んでいた歴史の錨も戻す。戻さないと、存続期間の入力の相手が別の錨になって捨てるしかなくなる。
       setAnchorKey(origin.featureId);
       setSelectedAnchorId(origin.selectedAnchorId);
     });
-  }, [pendingDiscard, store, targetFeatureId, returnTime, projectLoadNonce]);
+  }, [pendingDiscard, store, targetFeatureId, returnTime, projectLoadNonce, onMoveTime]);
 
   // 確認は、地物が解決できないときにも出す（選択が外れた・その年に地物が居なくなった経路でも
   // 打ちかけは失われうる）。答えの手は毎描画で最新を指す。
@@ -1154,8 +1157,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const handleRoundToYear = useCallback(() => {
     const rounded = editPlan.roundedTime;
     if (rounded === null) return;
-    store.getState().setCurrentTime(rounded, TIME_CHANGE_SOURCE.NumericJump);
-  }, [editPlan.roundedTime, store]);
+    (onMoveTime ?? store.getState().setCurrentTime)(rounded, TIME_CHANGE_SOURCE.NumericJump);
+  }, [editPlan.roundedTime, store, onMoveTime]);
 
   /** 影響の確認の後の、歴史の錨の削除。断られたら理由の文を返す。 */
   const handleDeleteAnchor = useCallback(
