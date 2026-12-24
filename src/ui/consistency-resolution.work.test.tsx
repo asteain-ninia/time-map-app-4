@@ -1,7 +1,7 @@
-// 後の年に歴史の錨が多い面との重なりの解決で、［適用］の計算が 1 区切りの間に行う量。時間ではなく数で見る。
+// 後の年に歴史の錨が多い面との重なりの解決で、［適用］の計算が 1 区切りの間に行う量と、全部で行う量。時間ではなく数で見る。
 //
 // 画面へ譲るのは区切りの所だけなので、1 区切りの仕事が「錨の数 × 錨の数」になると、錨の多い書類で画面が止まる。
-// 錨を 2 倍にしたとき、いちばん重い区切りの仕事も 2 倍ほどで済むことを固定する。
+// 錨を 2 倍にしたとき、いちばん重い区切りの仕事も、全部の仕事も 2 倍ほどで済むことを固定する。
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -45,8 +45,8 @@ import { UI_COMMAND_LABEL } from './shell/command-result';
 
 const T = timePointYear(1000);
 
-/** a の右上の角を、歴史の錨が `anchors` 本ある b の中へ動かし、`keep` を残して解決する。区切りごとの仕事を返す。 */
-async function resolve(anchors: number, keep: 'a' | 'b'): Promise<{ times: number; longitudes: number; trims: number }> {
+/** a の右上の角を、歴史の錨が `anchors` 本ある b の中へ動かし、`keep` を残して解決する。いちばん重い区切りの仕事と、年を比べた数の合計を返す。 */
+async function resolve(anchors: number, keep: 'a' | 'b'): Promise<{ times: number; longitudes: number; trims: number; allTimes: number }> {
   clearLiveLookupCache();
   const a = leafTile('a', -100, 0, 40, 30);
   const root: DomainRoot = {
@@ -72,8 +72,9 @@ async function resolve(anchors: number, keep: 'a' | 'b'): Promise<{ times: numbe
   }));
   const first = binding.startProcess(proposal);
   if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(first.status);
-  const most = { times: 0, longitudes: 0, trims: 0 };
+  const most = { times: 0, longitudes: 0, trims: 0, allTimes: 0 };
   const closeStep = (): void => {
+    most.allTimes += work.times;
     most.times = Math.max(most.times, work.times);
     most.longitudes = Math.max(most.longitudes, work.longitudes);
     work.times = 0;
@@ -111,7 +112,7 @@ describe('後の年に歴史の錨が多い面との重なりの解決', () => {
     vi.restoreAllMocks();
   });
 
-  it.each(['a', 'b'] as const)('%s を残すとき、いちばん重い区切りの仕事は、錨の数の 2 乗にならない', async (keep) => {
+  it.each(['a', 'b'] as const)('%s を残すとき、いちばん重い区切りの仕事も全部の仕事も、錨の数の 2 乗にならない', async (keep) => {
     // 錨の少ない系列は引き方が違う（`anchor-series.ts` の `ORDER_PROOF_MIN_ENTRIES`）ので、それより多い本数で比べる。
     const few = await resolve(200, keep);
     const many = await resolve(400, keep);
@@ -119,6 +120,7 @@ describe('後の年に歴史の錨が多い面との重なりの解決', () => {
     expect(few.longitudes).toBeGreaterThan(0);
     expect(many.times / few.times).toBeLessThan(2.6);
     expect(many.longitudes / few.longitudes).toBeLessThan(2.6);
+    expect(many.allTimes / few.allTimes).toBeLessThan(2.6);
   });
 
   it('錨の多い面を削るときは、削る年ごとに区切る', async () => {

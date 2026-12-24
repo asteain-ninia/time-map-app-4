@@ -6,6 +6,7 @@ import { finishProcessSteps, type Conflict, type Resolution } from '../domain/co
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { findHistoryContaining, reshapeInOwnHistory } from '../domain/editing/anchor-write';
+import { LaterBodies } from '../domain/editing/later-bodies';
 import { followCitedVerticesAt } from '../domain/editing/vertex-track-follow';
 import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
 import { insertVertexIntoAreaEdge, tryInsertAreaVerticesTogether } from '../domain/editing/shared-edge-insert';
@@ -250,6 +251,7 @@ export function applyResolutionAt(
 } {
   const nextVertexId = access.nextVertexId;
   const nextRingId = access.nextRingId;
+  const later = new LaterBodies(calendar);
   const trimAt = (
     state: DomainRoot,
     time: TimePoint,
@@ -390,7 +392,7 @@ export function applyResolutionAt(
     if (histories === undefined) return undefined;
     // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
     const written: DomainRoot = { ...state, histories };
-    const followed = followCitedVerticesAt(state, written, adjustId, time, calendar);
+    const followed = followCitedVerticesAt(state, written, adjustId, time, calendar, later);
     const pairs = weldedCorners(adjust, vertices, trimmed, built.vertices, priority);
     // 後追いが後の年の錨を書いていなければ、戻した頂点は後の年に動かない（速さのため、まずこれだけを見る）。
     if (sliding !== undefined && followed !== written) {

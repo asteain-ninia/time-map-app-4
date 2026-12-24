@@ -30,6 +30,7 @@ import { quantizedEqual } from '../geometry/index';
 import { storeHoldsAny, vertexIdLists, type EdgeBearingList } from './shape-neutral-vertex';
 import { repointThroughRemap } from './vertex-repoint';
 import { recordInSeriesAt } from './containing-history';
+import type { LaterBodies } from './later-bodies';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
   followsOverwrittenSnap,
@@ -67,9 +68,10 @@ export function followReusedVertices(
   marks: readonly SnapMark[],
   anchorTime: TimePoint,
   calendar: Calendar,
+  later?: LaterBodies,
 ): AnchorSeries {
   if (candidates.size === 0) return series;
-  const tracks = vertexTracksAfter(others, marks, candidates, anchorTime, calendar);
+  const tracks = vertexTracksAfter(others, marks, candidates, anchorTime, calendar, later);
   return followVertexTracksIn(series, featureId, tracks, anchorTime, calendar);
 }
 
@@ -130,7 +132,7 @@ export function citedBodiesOf(anchor: Anchor): ReadonlyMap<VertexId, WorldCoordi
  * 元から引いていた頂点は、それを動かす・付け替える確定がその時にこの地物の記録にも配っているので、追わない。
  * 動きの列は **書き換える前の** `before` の全部の記録から採る（{@link vertexTracksAfter} の約束。書き換える前の
  * その地物自身の記録も入れる）。T に居なければ何もしない。一緒に動いた結果の重なり・自己交差は、呼ぶ側の確定の
- * 検査（重なりの板のやり直し・形の関門）が見る。純粋。
+ * 検査（重なりの板のやり直し・形の関門）が見る。純粋。`later` は {@link vertexTracksAfter} へ渡す。
  */
 export function followCitedVerticesAt(
   before: DomainProject,
@@ -138,6 +140,7 @@ export function followCitedVerticesAt(
   featureId: FeatureId,
   anchorTime: TimePoint,
   calendar: Calendar,
+  later?: LaterBodies,
 ): DomainProject {
   const found = findHistoryContaining(after, featureId, anchorTime, calendar);
   if (found === undefined) return after;
@@ -161,6 +164,7 @@ export function followCitedVerticesAt(
     before.snapMarks ?? [],
     anchorTime,
     calendar,
+    later,
   );
   if (series === history.series) return after;
   return withHistories(
@@ -215,6 +219,9 @@ interface VertexState {
  * 1 度ずつ見るだけで済む）。整った記録では、同じ年に同じ id を持つ履歴はどれも同じ座標を持つ（読み込みの検査が
  * 食い違いを断る）ので、年ごとに 1 つの座標に決まる。渡すのは **確定の前の** 履歴（確定で付け替えた錨は吸着した
  * 時の座標を持つので、変化点を汚す）。
+ *
+ * 続けて多くの年を引く呼び手は `later`（1 回の確定の計算で使い回す索引）を渡す。追う頂点がどの錨でも動かず、離れる書き置きも
+ * 無いと言い切れるときに、錨を集めずに答える（答えは渡さないときと同じ）。
  */
 export function vertexTracksAfter(
   histories: readonly FeatureHistory[],
@@ -222,22 +229,30 @@ export function vertexTracksAfter(
   targets: ReadonlyMap<VertexId, WorldCoordinate>,
   anchorTime: TimePoint,
   calendar: Calendar,
+  later?: LaterBodies,
 ): Map<VertexId, VertexTrack> {
   const out = new Map<VertexId, VertexTrack>();
   if (targets.size === 0) return out;
+  if (
+    later !== undefined &&
+    !marks.some((m) => targets.has(m.from) && compareTime(m.at, anchorTime, calendar) > 0) &&
+    later.allStayAfter(histories, targets, anchorTime)
+  ) {
+    return out;
+  }
   // T より後ろの錨と書き置きを集め、年の昇順に並べる（同じ年は、錨は履歴の順、書き置きは確定の順。書き置きは
   // 年の昇順で持っているが、読み込んだファイルの並びは確かめていないので、ここでも安定に並べ直す）。
-  const later: AnchorEntry[] = [];
+  const laterEntries: AnchorEntry[] = [];
   for (const history of histories) {
     for (const entry of history.series.entries) {
-      if (compareTime(entry.start, anchorTime, calendar) > 0) later.push(entry);
+      if (compareTime(entry.start, anchorTime, calendar) > 0) laterEntries.push(entry);
     }
   }
   const laterMarks = marks
     .filter((m) => compareTime(m.at, anchorTime, calendar) > 0)
     .sort((a, b) => compareTime(a.at, b.at, calendar));
-  if (later.length === 0 && laterMarks.length === 0) return out;
-  later.sort((a, b) => compareTime(a.start, b.start, calendar));
+  if (laterEntries.length === 0 && laterMarks.length === 0) return out;
+  laterEntries.sort((a, b) => compareTime(a.start, b.start, calendar));
 
   // 追っている頂点の今の姿（T の id → 今の id と座標）と、その逆引き（今の id → T の id の列。吸着し直しで 2 つの
   // 追っている頂点が同じ id に合流することがある）。
@@ -321,8 +336,8 @@ export function vertexTracksAfter(
 
   let i = 0;
   let k = 0;
-  while (i < later.length || k < laterMarks.length) {
-    const nextEntry = later[i]?.start;
+  while (i < laterEntries.length || k < laterMarks.length) {
+    const nextEntry = laterEntries[i]?.start;
     const nextMark = laterMarks[k]?.at;
     const year =
       nextEntry === undefined
@@ -333,9 +348,9 @@ export function vertexTracksAfter(
     // 1. 同じ id の座標の変化。変化点の書き方は、その変化が載る錨の開始の書き方にする。等しい歴上点に
     //    月日つきの錨と年だけの書き置きが並ぶとき、合流した側の書き方を採ると、後から足した地物の錨の
     //    書き方（と錨の id）が、先に足した場合と操作順で食い違う。
-    while (i < later.length && compareTime(later[i]!.start, year, calendar) === 0) {
-      const entryStart = later[i]!.start;
-      const store = later[i]!.anchor.snapshot.vertices;
+    while (i < laterEntries.length && compareTime(laterEntries[i]!.start, year, calendar) === 0) {
+      const entryStart = laterEntries[i]!.start;
+      const store = laterEntries[i]!.anchor.snapshot.vertices;
       i += 1;
       for (const [origin, id] of heldIn(store)) {
         const now = current.get(origin)!;
