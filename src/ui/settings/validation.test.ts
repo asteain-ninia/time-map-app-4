@@ -128,9 +128,12 @@ describe('validateProjectSettings (FR-109, 受け入れ基準 7 / 8)', () => {
     expect(validateProjectSettings(projectOf({ equatorLengthKm: 1 })).ok).toBe(true);
   });
 
-  it('rejects flattening < 0 and >= 1, accepts [0,1)', () => {
+  it('扁平率は 0 以上 0.99 以下だけを受け付ける（B442）', () => {
     expect(errorFields(validateProjectSettings(projectOf({ flattening: -0.01 })))).toContain('flattening');
     expect(errorFields(validateProjectSettings(projectOf({ flattening: 1 })))).toContain('flattening');
+    const over = validateProjectSettings(projectOf({ flattening: 0.9900001 }));
+    expect(over).toMatchObject({ errors: [{ field: 'flattening', message: '扁平率は 0 以上 0.99 以下の値を入力してください。' }] });
+    expect(validateProjectSettings(projectOf({ flattening: 0.99 })).ok).toBe(true);
     expect(validateProjectSettings(projectOf({ flattening: 0 })).ok).toBe(true);
     expect(validateProjectSettings(projectOf({ flattening: 0.5 })).ok).toBe(true);
   });

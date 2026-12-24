@@ -46,3 +46,9 @@
   gap: 8px;
   justify-content: flex-end;
 }
+
+.basemap-aspect-dialog__refusal {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: #b00020;
+}

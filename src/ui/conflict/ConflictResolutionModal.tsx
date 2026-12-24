@@ -231,7 +231,14 @@ export function ConflictResolutionModal<S>(
             </button>
             {retrySuggestion !== null && (
               <>
-                <p>{ACTION_STRINGS.retryCount(retrySuggestion.tried, retrySuggestion.total)}</p>
+                {/* 断られた後の次の手（B468）。どの行が変わるかを、置く前に言う。 */}
+                <p data-testid="conflict-retry-guide">
+                  {retrySuggestion.drafts === null
+                    ? ACTION_STRINGS.retryNone(2 ** conflicts.length)
+                    : ACTION_STRINGS.retryNext(
+                        conflicts.filter((c) => retrySuggestion.changed.includes(c.id)).map(rowNameOf),
+                      )}
+                </p>
                 {retrySuggestion.drafts !== null && (
                   <button
                     type="button"
@@ -313,6 +320,12 @@ export function ConflictResolutionModal<S>(
                     {/* Policy choice (FR-63): pick the priority feature. */}
                     <fieldset className="conflict-row__policy" disabled={busy}>
                       <legend>{POLICY_STRINGS.prompt}</legend>
+                      {/* 案が、利用者が自分で選んだ残し方から残す地物を変えた行（B468）。 */}
+                      {resolution.suggestedChanges.has(row.conflictId) && (
+                        <p className="conflict-row__changed" data-testid="conflict-row-changed">
+                          {CONFLICT_ROW_TEXT.changedFromOwnChoice}
+                        </p>
+                      )}
                       <PolicyChoice
                         conflict={conflict}
                         colorOf={(fid) => colorFor?.(conflict, fid, trialState)}
@@ -387,7 +400,6 @@ export function ConflictResolutionModal<S>(
               type="button"
               className="conflict-dialog__cancel"
               data-testid="conflict-cancel"
-              disabled={busy}
               onClick={() => resolution.cancel()}
             >
               {ACTION_STRINGS.cancel}
@@ -408,6 +420,11 @@ export function ConflictResolutionModal<S>(
       </div>
     </div>
   );
+}
+
+/** 案内の文で行を呼ぶ名前（「地物／地物」）。行に出ている 2 件の呼び名と同じ。 */
+function rowNameOf(conflict: Conflict): string {
+  return ACTION_STRINGS.retryRowName(conflict.a.displayName, conflict.b.displayName);
 }
 
 /**

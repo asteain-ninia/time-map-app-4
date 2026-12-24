@@ -31,6 +31,7 @@ import {
   type SaveOutcome,
 } from './file-commands';
 import type { RepairChoices, TriedRepair } from './repair-flow';
+import { OVERWRITE_STRINGS } from './strings';
 import type { UnsavedGuardPorts } from './unsaved-guard';
 import { zoomRangeOf, type ZoomRangeValue } from './zoom-limit';
 import type { ProjectSettings as UiProjectSettings } from '../state/settings';
@@ -262,6 +263,18 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     savesPending += 1;
     const result = saveChain
       .then(() => performSave(intent, origin, documentAtRequest))
+      // 保存の途中の例外（保存先の窓の失敗、主プロセスへの頼みが例外で返る、など）は
+      // ここで WriteFailed に変える。例外のまま返すと手動保存・名前を付けて保存は
+      // 失敗の知らせを出さずに終わり、自動保存だけが受け止める形になっていた。
+      .catch(
+        (error: unknown): SaveOutcome => ({
+          kind: SAVE_OUTCOME.WriteFailed,
+          message:
+            error instanceof Error && error.message !== ''
+              ? error.message
+              : OVERWRITE_STRINGS.failedUnknownReason,
+        }),
+      )
       .finally(() => {
         savesPending -= 1;
       });

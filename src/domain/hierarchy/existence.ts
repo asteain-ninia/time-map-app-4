@@ -31,13 +31,13 @@ import {
   subtractIntervals,
   type TimeInterval,
 } from '../affiliation/interval-edit';
-import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
-import type { FeatureId } from '../ids';
+import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } from '../feature';
+import type { FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare, isWithin } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
+import { createVertexStore, forEachHeldVertex, hasVertex, type Vertex, type VertexStore } from '../vertex';
 
 // --- 断面の形 -------------------------------------------------------------------
 
@@ -106,11 +106,80 @@ export function existingSlice(recorded: Slice): Slice {
   return { entries, features: kept };
 }
 
-/** 断面の頂点の表（錨の頂点を系列の順に重ね、同じ id は後勝ち）。 */
-export function sliceVertexStore(slice: Slice): VertexStore {
+/**
+ * 断面の頂点の表（錨の頂点を系列の順に重ね、同じ id は後勝ち）。`only` を渡すと、その地物が引く頂点だけの表を作る
+ * （その頂点については全部の表と同じ体を引き、ほかの頂点は載っていない）。
+ */
+export function sliceVertexStore(slice: Slice, only?: Iterable<Feature>): VertexStore {
   const all: Vertex[] = [];
-  for (const e of slice.entries) for (const v of e.vertices.byId.values()) all.push(v);
+  if (only === undefined) {
+    for (const e of slice.entries) for (const v of e.vertices.byId.values()) all.push(v);
+    return createVertexStore(all);
+  }
+  const wanted = new Map<VertexId, true>();
+  for (const f of only) for (const id of referencedVertexIds(f)) wanted.set(id, true);
+  if (wanted.size > 0) for (const e of slice.entries) forEachHeldVertex(e.vertices, wanted, (_, v) => all.push(v));
   return createVertexStore(all);
+}
+
+/**
+ * 断面 `to` の地物のうち、引く頂点の体が断面 `from` と違うかもしれないもの（違わないものを入れることはあるが、違う
+ * ものを漏らさない）。2 つの断面の同じ系列の順が違って決められなければ undefined（呼び手は全部を違うと読む）。
+ *
+ * 頂点の体は、その id を持つ錨のうち系列の順で最後のものから引く（{@link sliceVertexStore}）。両方の断面で系列の順が
+ * 同じなら、どの系列の錨でも体が同じ（または、どちらの断面でも載っていない）id は、最後に持つ錨も体も同じになる。残りの
+ * id を引きうるのは、その id を持つ錨に載っている地物と、自分の錨に無い頂点を引く地物だけ。
+ */
+export function featuresWithOtherVertices(from: Slice, to: Slice): ReadonlySet<Feature> | undefined {
+  const order = new Map<FeatureId, number>();
+  from.entries.forEach((e, i) => order.set(e.ownerId, i));
+  if (order.size !== from.entries.length) return undefined;
+
+  const other = new Map<VertexId, true>();
+  const collect = (store: VertexStore, against: VertexStore | undefined): void => {
+    for (const v of store.byId.values()) if (against?.byId.get(v.id) !== v) other.set(v.id, true);
+  };
+  let last = -1;
+  const seen = new Set<FeatureId>();
+  for (const e of to.entries) {
+    if (seen.has(e.ownerId)) return undefined;
+    seen.add(e.ownerId);
+    const i = order.get(e.ownerId);
+    if (i === undefined) {
+      collect(e.vertices, undefined);
+      continue;
+    }
+    if (i < last) return undefined;
+    last = i;
+    const was = from.entries[i]!.vertices;
+    if (was === e.vertices) continue;
+    collect(e.vertices, was);
+    collect(was, e.vertices);
+  }
+  for (const e of from.entries) if (!seen.has(e.ownerId)) collect(e.vertices, undefined);
+
+  const out = new Set<Feature>();
+  if (other.size === 0) return out;
+  for (const e of to.entries) {
+    let holds = false;
+    forEachHeldVertex(e.vertices, other, () => {
+      holds = true;
+    });
+    for (const f of e.features) if (holds || !holdsOwnVertices(e.vertices, f)) out.add(f);
+  }
+  return out;
+}
+
+/** 引く頂点の体を全部自分の錨に持つと確かめた地物の覚え（どちらも書き換えない物なので、答えは変わらない）。 */
+const selfHeld = new WeakMap<VertexStore, WeakSet<Feature>>();
+
+function holdsOwnVertices(store: VertexStore, feature: Feature): boolean {
+  let known = selfHeld.get(store);
+  if (known?.has(feature) === true) return true;
+  if (!referencedVertexIds(feature).every((id) => hasVertex(store, id))) return false;
+  if (known === undefined) selfHeld.set(store, (known = new WeakSet()));
+  known.add(feature);
+  return true;
 }
 
 /** 所属の指す地物（自分自身を指す記録は所属なしと読む）。 */

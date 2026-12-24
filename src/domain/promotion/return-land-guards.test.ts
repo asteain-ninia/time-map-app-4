@@ -4,6 +4,7 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { aggregate, fid, leafTile } from '../deletion/fixtures';
 import { FEATURE_KIND, withLeafShape, type Feature } from '../feature';
+import { alignMultiPolygon } from '../geo/index';
 import { asAnchorId, asRingId } from '../ids';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { CAL } from '../persistence/fixtures';
@@ -12,7 +13,7 @@ import { createHoleRing, createShape } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertexStore, type Vertex } from '../vertex';
 import { carveLandFromParents, returnLandToParents } from './return-land';
-import { mergeAcrossSeam, subtractAcrossSeam, uniteAcrossSeam } from './subtract-across-seam';
+import { mergeAcrossSeam, netLonLatArea, subtractAcrossSeam, uniteAcrossSeam } from './subtract-across-seam';
 
 type Entry = { readonly start: number; readonly feature: Feature; readonly vertices: readonly Vertex[]; readonly end?: number };
 function history(id: string, entries: readonly Entry[]): FeatureHistory {
@@ -55,11 +56,26 @@ const land = (f: Feature, vs: readonly Vertex[]) => {
   if(resolved===undefined)throw new Error('shape missing');
   return resolved;
 };
+/** `year` 年に記録がある末端地物の面積の合計（国の全域 30×10=300 と比べて、穴が残るかを見る）。 */
+function leafAreaAt(histories: readonly FeatureHistory[], year: number): number {
+  let total = 0;
+  for (const h of histories) {
+    const entry = h.series.entries.find((e, i) => e.start.year <= year
+      && (h.series.entries[i + 1]?.start.year ?? Infinity) > year && (e.end?.year ?? Infinity) > year);
+    const f = entry?.anchor.snapshot.features.find(x => x.id === h.featureId);
+    if (entry !== undefined && f?.kind === FEATURE_KIND.Leaf) {
+      total += netLonLatArea(alignMultiPolygon(land(f, [...entry.anchor.snapshot.vertices.byId.values()])));
+    }
+  }
+  return total;
+}
 
 describe('B380: 直轄領を一つに決められない片',()=>{
   it('直轄領が二つなら返す側も引く側も無変更。直轄領一つなら書く対照',()=>{
     const two = material({second:true});
     expect(returnLandToParents(two.before,two.after,CAL)).toBe(two.after);
+    // 150 年は C（10×10）の所が空いたまま（D1 100 + D2 30 + X 40 = 170 < 300）。
+    expect(leafAreaAt(two.after,150)).toBe(170);
     const twoCarve=material({second:true,carving:true});
     expect(carveLandFromParents(twoCarve.after,twoCarve.before,CAL)).toBe(twoCarve.before);
     const one=material({second:false});
@@ -70,6 +86,7 @@ describe('B380: 直轄領を一つに決められない片',()=>{
   it('基準の一枚の面が無く他の州が残るなら返さない',()=>{
     const input=material({second:false,noBase:true});
     expect(returnLandToParents(input.before,input.after,CAL)).toBe(input.after);
+    expect(leafAreaAt(input.after,150)).toBe(140);
   });
   it('直轄領が無く他の州が残るなら、基準の面があっても返さず引かない', () => {
     const input = material({ second: false, noDirect: true });
@@ -84,6 +101,7 @@ describe('B380: 実集合演算が断る時の書換え停止（壊れた記録�
     const input=material({second:false,badChild:true});
     expect(uniteAcrossSeam([land(emptyHole(input.c.feature),input.c.vertices)],0)).toBeUndefined();
     expect(returnLandToParents(input.before,input.after,CAL)).toBe(input.after);
+    expect(leafAreaAt(input.after,150)).toBe(140);
     const carving=material({second:false,badChild:true,carving:true});
     expect(carveLandFromParents(carving.after,carving.before,CAL)).toBe(carving.before);
   });
@@ -96,5 +114,65 @@ describe('B380: 実集合演算が断る時の書換え停止（壊れた記録�
     const carving=material({second:false,badDirect:true,carving:true});
     expect(subtractAcrossSeam(land(carving.d1.feature,carving.d1.vertices),land(carving.c.feature,carving.c.vertices),[]).kind).toBe('rejected');
     expect(carveLandFromParents(carving.after,carving.before,CAL)).toBe(carving.before);
+  });
+});
+
+describe('B380: 経度 180 度の継ぎ目をまたぐ国で、直轄領から州の所を引く側', () => {
+  // 国は 170 度から -170 度まで（幅 20 度・高さ 10 度）。直轄領が初めは全域を持ち、
+  // 州 C の開始年を 200 年から 100 年へ前へ動かすと、100〜200 年の直轄領から C の所を引く。
+  const wrap = (t: ReturnType<typeof leafTile>) => ({
+    ...t,
+    vertices: t.vertices.map(v => ({
+      ...v,
+      coordinate: { lon: v.coordinate.lon > 180 ? v.coordinate.lon - 360 : v.coordinate.lon, lat: v.coordinate.lat },
+    })),
+  });
+  function seamMaterial(childWest: number, childWidth: number) {
+    const dd = wrap(direct('D1', 170, 20));
+    const c = wrap(leafTile('C', childWest, 0, childWidth, 10, 'P'));
+    const parent = (childStart: number) => history('P', [
+      ...(childStart === 200 ? [{ start: 100, end: 200, feature: aggregate('P', ['D1']), vertices: [] }] : []),
+      { start: childStart, feature: aggregate('P', ['D1', 'C']), vertices: [] },
+    ]);
+    const rest = [history('D1', [{ start: 100, feature: dd.feature, vertices: dd.vertices }])];
+    return {
+      before: [parent(200), history('C', [{ start: 200, feature: c.feature, vertices: c.vertices }]), ...rest],
+      after: [parent(100), history('C', [{ start: 100, feature: c.feature, vertices: c.vertices }]), ...rest],
+    };
+  }
+  /** 直轄領の記録（始まる年と、その年の面積）。 */
+  function directDomainAreas(histories: readonly FeatureHistory[]): [number, number][] {
+    const dd = histories.find(h => String(h.featureId) === 'D1');
+    return (dd?.series.entries ?? []).map(e => {
+      const f = e.anchor.snapshot.features[0]!;
+      return [e.start.year, netLonLatArea(alignMultiPolygon(land(f, [...e.anchor.snapshot.vertices.byId.values()])))] as [number, number];
+    });
+  }
+
+  it('州が継ぎ目をまたいで東の端まで占めると、直轄領は西の細い所だけ残る', () => {
+    const m = seamMaterial(175, 15);
+    const out = carveLandFromParents(m.before, m.after, CAL);
+    expect(directDomainAreas(out)).toEqual([[100, 50], [200, 200]]);
+  });
+
+  it('州が継ぎ目をまたいで真ん中を占めると、直轄領は継ぎ目の両側の 2 片になる', () => {
+    const m = seamMaterial(175, 10);
+    const out = carveLandFromParents(m.before, m.after, CAL);
+    expect(directDomainAreas(out)).toEqual([[100, 100], [200, 200]]);
+    const dd = out.find(h => String(h.featureId) === 'D1')!;
+    const f = dd.series.entries[0]!.anchor.snapshot.features[0]!;
+    expect(land(f, [...dd.series.entries[0]!.anchor.snapshot.vertices.byId.values()])).toHaveLength(2);
+  });
+
+  it('州が直轄領の全域を覆う年は、直轄領のその年の記録が落ちる', () => {
+    const m = seamMaterial(170, 20);
+    const out = carveLandFromParents(m.before, m.after, CAL);
+    expect(directDomainAreas(out)).toEqual([[200, 200]]);
+  });
+
+  it('州が国の西の外からはみ出して継ぎ目にかかっても、国の分だけ引く', () => {
+    const m = seamMaterial(165, 10);
+    const out = carveLandFromParents(m.before, m.after, CAL);
+    expect(directDomainAreas(out)).toEqual([[100, 150], [200, 200]]);
   });
 });

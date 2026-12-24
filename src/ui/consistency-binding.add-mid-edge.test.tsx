@@ -42,7 +42,7 @@ function face(id: string, corners: readonly Corner[], from: number): Face {
   const vertices = corners.map(([vid, lon, lat]) => createVertex(asVertexId(vid), { lon, lat }));
   const feature = createLeafFeature(
     asFeatureId(id),
-    createBasicAttributes(id, from, 9999),
+    createBasicAttributes(`${id}国`, from, 9999),
     COLOR,
     createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
   );
@@ -178,7 +178,7 @@ describe('吸着して足した面の辺の途中に乗る隣の頂点を、足�
     const root = project([history('N', [{ year: 0, face: N }])]);
     const done = add(root, face('T', T_CORNERS, 1000), 1000);
     expect(citedAt(done, 'T', 1000)).toEqual(['p@10,10', 'y@15,5', 'q@10,0']);
-    expect(seams(done)).toEqual(['t-junction:N|T@1000']);
+    expect(seams(done)).toEqual(['t-junction:N国|T国@1000']);
   });
 
   it('入れた v が後の年に動くなら、足した面もその年から一緒に動く（所有者の裁定 2026-11-08）', () => {
@@ -211,7 +211,7 @@ describe('吸着して足した面の辺の途中に乗る隣の頂点を、足�
     const done = add(root, face('T', T_CORNERS, 1000), 1000);
     expect(citedAt(done, 'T', 1000)).toEqual(['p@10,10', 'y@15,5', 'q@10,0']);
     expect(citedAt(done, 'T', 2000)).toEqual(['p@10,10', 'y@15,5', 'q@10,0']);
-    expect(seams(done)).toEqual(['t-junction:N|T@2000']);
+    expect(seams(done)).toEqual(['t-junction:N国|T国@2000']);
   });
 
   it('隣が後の年に v を落としても、足した面は v を引き続ける（その年から継ぎ目の行が出る。進め役の判断待ち）', () => {
@@ -222,7 +222,7 @@ describe('吸着して足した面の辺の途中に乗る隣の頂点を、足�
     const root = project([history('N', [{ year: 0, face: face('N', N_CORNERS, 0) }, { year: 2000, face: straight }])]);
     const done = add(root, face('T', T_CORNERS, 1000), 1000);
     expect(citedAt(done, 'T', 2000)).toEqual(['p@10,10', 'y@15,5', 'q@10,0', 'v@10,5']);
-    expect(seams(done)).toEqual(['t-junction:N|T@2000']);
+    expect(seams(done)).toEqual(['t-junction:N国|T国@2000']);
   });
 
   it('両側の隣が辺の途中に同じ座標の別の頂点を持つなら、その座標には 1 つだけ入れる（長さ 0 の辺を作らない）', () => {

@@ -36,7 +36,7 @@ for (const tool of ['area', 'line'] as const) {
       await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
       await expect(active).toHaveText(other);
       expect(await panX(page)).toBe(before);
-      await page.getByTestId('draft-discard-drop').click();
+      await page.getByTestId('draft-discard-confirm-confirm').click();
       await expect(active).toHaveText(target);
       // 選択も視点も、両方を捨てるまで変えない。選んだ隠し地物の通知もそのときに出す。
       await expect.poll(async () => (await panX(page)) - before).toBeLessThan(-1);
