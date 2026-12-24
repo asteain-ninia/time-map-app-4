@@ -1,5 +1,6 @@
 // B474: 所属を変える画面の枠（fieldset）が、候補の一覧のいちばん長い名前の幅まで広がり、画面の外へ出て
 // 横の送り棒が出ていた。行き先の選び方ごとに、中身が画面の幅に収まることを実寸で見る。
+// B502: 行の中で省略した候補の名前は、一覧の行と同じく `title` で全文を出し、選ぶと予告の文にも全文が出る。
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -86,7 +87,14 @@ for (const [label, name] of Object.entries(NAMES)) {
       const choices: Readonly<Record<string, () => Promise<void>>> = {
         既存の集約地物: async () => {
           await page.getByTestId('reparent-parent-existing').click();
+          for (const id of ['s', 'w', 'f']) {
+            // 選べる行は名前に、選べない行は理由と一緒にボタンに、全文の札が付く。
+            const item = page.getByTestId(`reparent-parent-existing-pick-item-${id}`);
+            const titled = (await item.isDisabled()) ? item : item.locator('.parent-tree__name');
+            await expect(titled).toHaveAttribute('title', new RegExp(`(^|\\n)${name}${id}(\\n|$)`));
+          }
           await page.getByTestId('reparent-parent-existing-pick-item-w').click();
+          await expect(page.getByTestId('reparent-preview')).toContainText(`${name}w`);
         },
         '既存の末端地物（分け残しができる）': async () => {
           await page.getByTestId('reparent-parent-existing-pick-item-f').click();

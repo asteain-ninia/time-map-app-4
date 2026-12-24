@@ -20,12 +20,8 @@ import type { TimePoint } from '../../domain/time/time-point';
 export interface SettingsDraftProbe {
   readonly featureId: FeatureId;
   readonly revision: object;
-  /** 捨てる前の確認が開いているときの戻り先（開いていなければ null）。 */
-  readonly pendingReturn: TimePoint | null;
-  /** 編集対象が同じまま、確定済みの姿だけが変わって、入力が作り直されるか。 */
-  readonly wouldReset: (feature: Feature | null, series: AnchorSeries | null, time: TimePoint) => boolean;
-  /** この時点へ移ると編集対象（地物・錨・年）が替わり、入力を捨てる確認が要るか。 */
-  readonly wouldLeaveTarget: (series: AnchorSeries | null, time: TimePoint) => boolean;
+  /** 記録と時点がこうなると入力が失われるか（編集対象の地物・錨・年が替わる、または確定済みの姿が変わる）。 */
+  readonly wouldLose: (feature: Feature | null, series: AnchorSeries | null, time: TimePoint) => boolean;
   /**
    * 設定の画面で捨てると答えた入力を捨てる。記録が通った直後に、同じ操作の中で呼ぶ（描き直しが
    * 先に走ると、寄った年でもう一度聞く）。

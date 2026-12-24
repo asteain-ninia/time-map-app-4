@@ -22,6 +22,12 @@ import {
   VERTEX_CANDIDATE_MAX_HEIGHT,
   VERTEX_CANDIDATE_WIDTH,
 } from '../map/VertexCandidateList';
+import {
+  SIDEBAR_LIST_MIN_HEIGHT,
+  SIDEBAR_PROPERTIES_MIN_HEIGHT,
+  SIDEBAR_PROPERTIES_MIN_RATIO,
+  SIDEBAR_SPLITTER_HEIGHT,
+} from './Sidebar';
 import { ALL_TOOLS, TOOL_GROUPS } from './tools';
 
 // 改行は `readSourceText` が LF に揃える。この作業ツリーは CRLF と LF が混ざり、しかも
@@ -741,5 +747,20 @@ describe('右パネルの幅は全部の窓で 280px（B140 で広げたもの�
     expect(decl(ruleBody('.app-shell'), '--shell-sidebar-w')).toBe('280px');
     expect(shellCss).not.toMatch(/--shell-sidebar-w:\s*340px/);
     expect(shellCss).not.toMatch(/@media \(min-width: 1500px\)/);
+  });
+});
+
+describe('右サイドバーの 2 区画と仕切りの寸法（B501）', () => {
+  it('仕切りの枠線は高さの内側にあり、CSS と仕切りの可動域の計算が同じ寸法を使う', () => {
+    const splitter = ruleBody('.sidebar__splitter');
+    expect(decl(splitter, 'box-sizing')).toBe('border-box');
+    expect(decl(splitter, 'height')).toBe(`${String(SIDEBAR_SPLITTER_HEIGHT)}px`);
+    expect(decl(splitter, 'flex')).toBe(`0 0 ${String(SIDEBAR_SPLITTER_HEIGHT)}px`);
+    expect(ruleBody(".sidebar__panel[data-testid='sidebar-panel-list']")).toContain(
+      `min-height: ${String(SIDEBAR_LIST_MIN_HEIGHT)}px;`,
+    );
+    expect(ruleBody(".sidebar__panel[data-testid='sidebar-panel-properties']")).toContain(
+      `min-height: min(${String(SIDEBAR_PROPERTIES_MIN_HEIGHT)}px, ${String(Math.round(SIDEBAR_PROPERTIES_MIN_RATIO * 100))}%);`,
+    );
   });
 });

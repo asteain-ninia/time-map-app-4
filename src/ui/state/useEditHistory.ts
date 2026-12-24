@@ -19,8 +19,6 @@ import {
   type UndoFrameLabels,
 } from './undo-frame-label';
 import type { Command } from '../../domain/command/index';
-import type { AnchorSeries } from '../../domain/anchor-series';
-import type { FeatureId } from '../../domain/ids';
 import type { NextTargetPreference } from '../../domain/selection';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 import { getCalendar } from '../../domain/time/calendar';
@@ -29,7 +27,6 @@ import { featureByIdAt } from '../live-lookup';
 import { resolveGoverningSeries } from '../time/governing-series';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import type { PropertyDraftStatusStore } from '../property/draft-status';
-import { propertyValuesEqual, valuesFromFeature } from '../property/edit-intent';
 import { maybeComposeAutoRecolor } from '../coloring/recolor-binding';
 import { RESULT_STRINGS, commandLabelJa } from '../shell/command-result';
 import { type ProcessResult, PROCESS_STATUS } from '../../domain/consistency/index';
@@ -213,41 +210,25 @@ export function useEditHistory({
       const time = clampToRange(
         before.currentTime, timePointYear(next.timelineMinYear), timePointYear(next.timelineMaxYear), calendar,
       );
-      const pendingReturn = draft?.pendingReturn ?? null;
+      // 保存すると右サイドバーの入力が失われるか（年が範囲へ寄る・自動配色で姿が変わるか錨ができる）。
       // 自動配色が動かなければ、設定の変更は地物に触らない。
-      const projected = draft === null || prepared === command
-        ? before.domain : prepared.execute(before.domain).state;
-      const seriesAt = (id: FeatureId, at: TimePoint): AnchorSeries | null =>
-        resolveGoverningSeries(projected, id, at, calendar)?.series ??
-          projected.histories.find((entry) => entry.featureId === id)?.series ?? null;
-      const changesDraftAt = (at: TimePoint): boolean => {
-        if (draft === null || projected === before.domain) return false;
-        const oldFeature = featureByIdAt(before.domain, at, draft.featureId);
-        const newFeature = featureByIdAt(projected, at, draft.featureId);
-        if (oldFeature === undefined || newFeature === undefined ||
-            propertyValuesEqual(valuesFromFeature(oldFeature), valuesFromFeature(newFeature))) return false;
-        return draft.wouldReset(newFeature, seriesAt(draft.featureId, at), at);
+      const losesDraft = (): boolean => {
+        if (draft === null) return false;
+        const projected = prepared === command ? before.domain : prepared.execute(before.domain).state;
+        return draft.wouldLose(
+          featureByIdAt(projected, time, draft.featureId) ?? null,
+          resolveGoverningSeries(projected, draft.featureId, time, calendar)?.series ??
+            projected.histories.find((entry) => entry.featureId === draft.featureId)?.series ?? null,
+          time,
+        );
       };
-      // 範囲が狭まって年が寄ると、右サイドバーの編集対象も替わる。確定した後では範囲も年も決まって
-      // いて戻れないので、描きかけ（B492）と同じく先に聞く。同じ年の中で寄り、編集対象も確定値も
-      // 同じなら入力は残るので聞かない。
-      const lostByClamp = draft !== null && time !== before.currentTime && (
-        draft.wouldLeaveTarget(seriesAt(draft.featureId, time), time) ||
-        draft.wouldReset(
-          featureByIdAt(projected, time, draft.featureId) ?? null, seriesAt(draft.featureId, time), time,
-        )
-      );
-      // 今は範囲外でも、後で範囲を広げれば同じ下書きへ戻る。その時点の配色も先に変えない。
-      const blockedByPropertyConsent = pendingReturn !== null &&
-        (changesDraftAt(time) || changesDraftAt(pendingReturn));
-      const needsPropertyConsent = pendingReturn === null && (lostByClamp || changesDraftAt(time));
+      const needsPropertyConsent = losesDraft();
       let used = false;
       return {
         needsPropertyConsent,
-        blockedByPropertyConsent,
         commit: () => {
           const live = store.getState();
-          if (used || blockedByPropertyConsent || historyRef.current !== history || history.state !== before.domain ||
+          if (used || historyRef.current !== history || history.state !== before.domain ||
               basemapStaging.readSaveRevision() !== stageRevision ||
               live.projectSettings !== before.projectSettings || live.appSettings !== before.appSettings ||
               propertyDraftStatus.readSettingsDraftProbe() !== draft ||
