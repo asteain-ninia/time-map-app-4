@@ -5,7 +5,8 @@
 // - 結合で消える地物の後の年の錨: 消える地物は結合した年で終わるので、一緒に無くなる錨の年。数え方は確定と同じ（消える地物は
 //   `mergeEndingTargets`、後の年の錨は `planMergeTargetFates` を確定の前の記録に当てる。アプリが帳簿のために割っただけの錨は
 //   入らない）。結果地物が形の変化を引き継ぐ年は、上の行が言うのでここでは言わない（名前だけを変えた年などが残る）。
-// - 結合できない断り: 合わせた形を作れない年があるとき。確定の断りと同じ文で、上の 2 つの行は出さない。
+// - 結合できない断り: 合わせた形を作れない年があるとき（集約地物を含む結合では、結果地物の直轄領の形。
+//   `domain/merge/result-direct-domain.ts`）。確定の断りと同じ文で、上の 2 つの行は出さない。
 //
 // ここは文にするだけ。純粋。
 
@@ -15,6 +16,7 @@ import type { FeatureId } from '../../domain/ids';
 import { planMergeTargetFates } from '../../domain/merge/later-anchors';
 import { msgMergeLaterShape } from '../../domain/merge/messages';
 import { classifyMerge, mergeEndingTargets, MERGE_KIND } from '../../domain/merge/proposal';
+import { mergeDirectDomainRefusal } from '../../domain/merge/result-direct-domain';
 import { mergeTargetReturns } from '../../domain/merge/result-period';
 import { previewMergeResultSeries, type MergeSeriesStep } from '../../domain/merge/result-series';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
@@ -69,15 +71,20 @@ export function mergeLaterNotice(
     const feature = features.find((f) => f.id === id);
     return feature === undefined ? String(id) : featureDisplayName(feature);
   };
-  const plan =
-    classifyMerge(buildForest(features), targetIds) === MERGE_KIND.LeafOnly
-      ? previewMergeResultSeries(histories, targetIds, at, calendar)
-      : undefined;
-  if (plan?.kind === 'refused') {
-    return { ...NO_MERGE_LATER_NOTICE, refusal: msgMergeLaterShape(formatTimePoint(plan.at), plan.featureIds.map(nameOf)) };
+  const endingIds = mergeEndingTargets(features, targetIds);
+  const leafOnly = classifyMerge(buildForest(features), targetIds) === MERGE_KIND.LeafOnly;
+  const plan = leafOnly ? previewMergeResultSeries(histories, targetIds, at, calendar) : undefined;
+  const refused = leafOnly
+    ? plan
+    : mergeDirectDomainRefusal(histories, endingIds.flatMap((id) => features.find((f) => f.id === id) ?? []), at, calendar);
+  if (refused?.kind === 'refused') {
+    return {
+      ...NO_MERGE_LATER_NOTICE,
+      refusal: msgMergeLaterShape(formatTimePoint(refused.at), refused.featureIds.map(nameOf)),
+    };
   }
-  const steps = plan?.steps ?? [];
-  const fates = planMergeTargetFates(histories, mergeEndingTargets(features, targetIds), at, calendar);
+  const steps = plan?.kind === 'ok' ? plan.steps : [];
+  const fates = planMergeTargetFates(histories, endingIds, at, calendar);
   const laterAnchorLines = fates.flatMap((fate) => {
     const starts = fate.laterAnchorStarts.filter(
       (t) => !steps.some((step) => step.changed.includes(fate.featureId) && compare(step.at, t, calendar) === 0),
@@ -86,7 +93,7 @@ export function mergeLaterNotice(
     const years = starts.map(formatTimePoint).join(MERGE_OPTIONS_TEXT.yearSeparator);
     return [MERGE_OPTIONS_STRINGS.laterAnchorsLine(nameOf(fate.featureId), years)];
   });
-  if (plan === undefined) return { inheritedLines: [], laterAnchorLines };
+  if (plan?.kind !== 'ok') return { inheritedLines: [], laterAnchorLines };
   const returns = mergeTargetReturns(histories, targetIds, at, calendar).map((back) =>
     MERGE_OPTIONS_STRINGS.inheritedTargetReturns(nameOf(back.featureId), formatTimePoint(back.at)),
   );

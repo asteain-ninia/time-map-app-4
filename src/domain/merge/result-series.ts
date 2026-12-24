@@ -1,4 +1,6 @@
 // 合体（結合）の結果地物が末端地物のときの、**合体した年より新しい年の形**を、主体の記録から時点ごとに決める 1 本。
+// 時点ごとに合わせて番号を揃える所（{@link walkMergedLand}）は、結果地物が集約地物のときの直轄領の形
+// （`result-direct-domain.ts`）も通る。
 // 確定（`editing/apply-merge-proposal.ts` の `applyMergeProposal`）が結果地物の歴史の錨を作るのと、結合のダイアログの
 // 予告（`ui/merge/merge-later-anchors-notice.ts`）が、確定の前の記録に当てて数える（教訓 5.26）。純粋（id の採番は渡された口に
 // 任せる）。
@@ -217,7 +219,7 @@ function createNaming(): {
 }
 
 /** 主体 1 件の、ある時点の自分の土地。 */
-interface TargetLand {
+export interface TargetLand {
   readonly featureId: FeatureId;
   /** 自分の土地（末端地物ならそれ自身、集約地物なら直轄領）。 */
   readonly leaves: readonly LeafRecord[];
@@ -231,10 +233,26 @@ interface TargetLand {
 const landOutline = ({ leaves, childOnly }: TargetLand): string =>
   [...leaves, ...childOnly].map((l) => outlineKey(l.feature.shape, l.store)).sort().join('/');
 
-/** 記録 `histories` から、主体のその時点の土地を読む口。 */
-function createLandReader(
+/** `featureId` を上位領域に指す直轄領の記録を、どれかの年に持つ歴史（記録の並び）。 */
+export function directDomainHistoriesOf(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+): readonly FeatureHistory[] {
+  return histories.filter((h) =>
+    h.series.entries.some((e) =>
+      e.anchor.snapshot.features.some((f) => f.id === h.featureId && isDirectDomainLeaf(f) && f.parentId === featureId),
+    ),
+  );
+}
+
+/**
+ * 記録 `histories` から、主体のその時点の土地を読む口。`childFallback` が真なら、自分の土地が無い集約地物の下位領域 1 つを
+ * `childOnly` に入れる（先頭の決まり）。偽なら空。
+ */
+export function createLandReader(
   histories: readonly FeatureHistory[],
   calendar: Calendar,
+  childFallback: boolean,
 ): (featureId: FeatureId, at: TimePoint) => TargetLand {
   const owners = firstOwnerHistories(histories);
   const seriesOf = new Map(owners.map((h) => [h.featureId, h.series]));
@@ -244,19 +262,33 @@ function createLandReader(
     const series = seriesOf.get(featureId);
     return series === undefined ? undefined : recordInSeriesAt(series, featureId, at, calendar);
   };
+  const directDomainIds = new Map<FeatureId, readonly FeatureId[]>();
+  const directDomainIdsOf = (featureId: FeatureId): readonly FeatureId[] => {
+    let ids = directDomainIds.get(featureId);
+    if (ids === undefined) {
+      ids = directDomainHistoriesOf(owners, featureId).map((h) => h.featureId);
+      directDomainIds.set(featureId, ids);
+    }
+    return ids;
+  };
+  const leafAt = (id: FeatureId, at: TimePoint): LeafRecord[] => {
+    const record = recordOf(id, at);
+    return leafRecord(record?.feature, record?.entry.anchor.snapshot.vertices);
+  };
   return (featureId, at) => {
     const own = recordOf(featureId, at);
-    const under =
-      own?.feature.kind === FEATURE_KIND.Aggregate
-        ? leafDescendantIds(buildForest(recordedSliceAt(owners, at, calendar).features), featureId).flatMap((id) => {
-            const record = recordOf(id, at);
-            return leafRecord(record?.feature, record?.entry.anchor.snapshot.vertices);
-          })
-        : undefined;
-    const leaves =
-      under?.filter(({ feature }) => isDirectDomainLeaf(feature) && feature.parentId === featureId) ??
-      leafRecord(own?.feature, own?.entry.anchor.snapshot.vertices);
-    const childOnly = leaves.length === 0 ? (under ?? []).slice(0, 1) : [];
+    const aggregate = own?.feature.kind === FEATURE_KIND.Aggregate;
+    const leaves = aggregate
+      ? directDomainIdsOf(featureId)
+          .flatMap((id) => leafAt(id, at))
+          .filter(({ feature }) => isDirectDomainLeaf(feature) && feature.parentId === featureId)
+      : leafRecord(own?.feature, own?.entry.anchor.snapshot.vertices);
+    const childOnly =
+      childFallback && aggregate && leaves.length === 0
+        ? leafDescendantIds(buildForest(recordedSliceAt(owners, at, calendar).features), featureId)
+            .flatMap((id) => leafAt(id, at))
+            .slice(0, 1)
+        : [];
     return { featureId, leaves, childOnly, key: [...leaves, ...childOnly].map((l) => shapeKey(l.feature.shape, l.store)).sort().join('/') };
   };
 }
@@ -291,25 +323,36 @@ function candidateTimes(
  * その番号が後の年に別の座標で現れても食い違わない。作り直すのは、同じ点に別々の番号の頂点が重なっていて、どれかが後の
  * 錨に出てくるとき（1 つへ畳むと、別々に動く片方の番号だけが残る。`createMergeVertexReuseCheck` と同じ理由）。
  */
-function reusableAt(histories: readonly FeatureHistory[], t: TimePoint, calendar: Calendar): VertexReuseCheck {
+export function reusableAt(histories: readonly FeatureHistory[], t: TimePoint, calendar: Calendar): VertexReuseCheck {
   const notInLater = createVertexReuseCheck(histories, t, calendar);
   return (vertex, alone) => alone || notInLater(vertex);
 }
 
-/** 末端地物どうしを `at` に合体した結果地物の、より新しい年の計画（先頭の決まり）。 */
-export function planMergeResultSeries(input: MergeSeriesInput): MergeSeriesPlan {
-  const { histories, at, calendar, first } = input;
-  const end = mergeResultEndAt(histories, input.targetIds, at, calendar);
-  const runs = [...new Set(input.targetIds)].flatMap((featureId) => {
-    const run = mergeRunAt(histories, featureId, at, calendar);
-    return run === undefined ? [] : [{ featureId, run }];
-  });
-  const landOf = createLandReader(histories, calendar);
-  const landsAt = (t: TimePoint): readonly TargetLand[] =>
-    runs.filter(({ run }) => insideAny(t, [run], calendar)).map(({ featureId }) => landOf(featureId, t));
+/** {@link walkMergedLand} に渡すもの。 */
+export interface MergedLandInput {
+  /** 見る時点（古い順）。 */
+  readonly times: readonly TimePoint[];
+  /** その時点に合わせる土地。 */
+  readonly landsAt: (t: TimePoint) => readonly TargetLand[];
+  /** `t` の和で、主体の記録の頂点をそのまま使ってよいか。 */
+  readonly reusable: (t: TimePoint) => VertexReuseCheck;
+  /** `times` より古い時点に決まっている形と、その和が出した付け替え。無ければ、最初の時点から作る。 */
+  readonly start?: MergeSeriesLand & { readonly remap: VertexRemap; readonly lands: readonly TargetLand[] };
+  /** `start` が無いとき、最初の形が輪の番号を引き継ぐ形（{@link keepRingIds}）。 */
+  readonly ringsOf?: Shape;
+  readonly ids: () => PieceIdPorts;
+}
 
+/**
+ * 時点ごとの土地を合わせ、形（頂点の番号と座標）が前の時点と違う時点だけを返す。頂点の番号の決まりは先頭。作れない時点が
+ * あれば、その最初の 1 つで止める。
+ */
+export function walkMergedLand(input: MergedLandInput):
+  | { readonly kind: 'ok'; readonly steps: readonly MergeSeriesStep[]; readonly remaps: readonly MergeSeriesRemap[] }
+  | Extract<MergeSeriesPlan, { readonly kind: 'refused' }> {
+  const { landsAt, start } = input;
   const naming = createNaming();
-  naming.add(first.remap, first.vertices);
+  if (start !== undefined) naming.add(start.remap, start.vertices);
   let ports: PieceIdPorts | undefined;
   const ids: PieceIdPorts = {
     nextVertexId: () => (ports ??= input.ids()).nextVertexId(),
@@ -318,12 +361,11 @@ export function planMergeResultSeries(input: MergeSeriesInput): MergeSeriesPlan 
 
   const steps: MergeSeriesStep[] = [];
   const remaps: MergeSeriesRemap[] = [];
-  let previous = landsAt(at);
-  let shape = first.shape;
-  let key: string | undefined = shapeKey(shape, createVertexStore(first.vertices));
-  let outline: string | undefined = outlineKey(shape, createVertexStore(first.vertices));
-  for (const t of candidateTimes(histories, runs, at, calendar)) {
-    if (end !== null && compare(t, end, calendar) >= 0) break;
+  let previous = start?.lands ?? [];
+  let shape = start?.shape ?? input.ringsOf;
+  let key = start === undefined ? undefined : shapeKey(start.shape, createVertexStore(start.vertices));
+  let outline = start === undefined ? undefined : outlineKey(start.shape, createVertexStore(start.vertices));
+  for (const t of input.times) {
     const lands = landsAt(t);
     const before = previous;
     previous = lands;
@@ -360,7 +402,7 @@ export function planMergeResultSeries(input: MergeSeriesInput): MergeSeriesPlan 
         leaves.map((l) => l.feature),
         createVertexStore(leaves.flatMap((l) => [...l.store.byId.values()])),
         ids,
-        reusableAt(histories, t, calendar),
+        input.reusable(t),
       );
       if (united.kind !== 'ok') return { kind: 'refused', at: t, featureIds: lands.map((l) => l.featureId) };
       land = united;
@@ -374,15 +416,36 @@ export function planMergeResultSeries(input: MergeSeriesInput): MergeSeriesPlan 
     const nextKey = shapeKey(land.shape, landStore);
     if (nextKey === key) continue;
     key = nextKey;
-    shape = keepRingIds(shape, land.shape);
+    shape = shape === undefined ? land.shape : keepRingIds(shape, land.shape);
     const changed = changedInto(outlineKey(land.shape, landStore));
     steps.push({ at: t, land: { shape, vertices: land.vertices }, changed, ended });
   }
-  return { kind: 'ok', steps, remaps, end };
+  return { kind: 'ok', steps, remaps };
+}
+
+/** 末端地物どうしを `at` に合体した結果地物の、より新しい年の計画（先頭の決まり）。 */
+export function planMergeResultSeries(input: MergeSeriesInput): MergeSeriesPlan {
+  const { histories, at, calendar, first } = input;
+  const end = mergeResultEndAt(histories, input.targetIds, at, calendar);
+  const runs = [...new Set(input.targetIds)].flatMap((featureId) => {
+    const run = mergeRunAt(histories, featureId, at, calendar);
+    return run === undefined ? [] : [{ featureId, run }];
+  });
+  const landOf = createLandReader(histories, calendar, true);
+  const landsAt = (t: TimePoint): readonly TargetLand[] =>
+    runs.filter(({ run }) => insideAny(t, [run], calendar)).map(({ featureId }) => landOf(featureId, t));
+  const walked = walkMergedLand({
+    times: candidateTimes(histories, runs, at, calendar).filter((t) => end === null || compare(t, end, calendar) < 0),
+    landsAt,
+    reusable: (t) => reusableAt(histories, t, calendar),
+    start: { ...first, lands: landsAt(at) },
+    ids: input.ids,
+  });
+  return walked.kind === 'ok' ? { ...walked, end } : walked;
 }
 
 /** 予告で使う仮の番号の口（記録へは書かない）。 */
-function previewIds(): PieceIdPorts {
+export function previewIds(): PieceIdPorts {
   let n = 0;
   return {
     nextVertexId: () => asVertexId(`merge-preview-v-${String((n += 1))}`),
@@ -400,7 +463,7 @@ export function previewMergeResultSeries(
   at: TimePoint,
   calendar: Calendar,
 ): MergeSeriesPlan | undefined {
-  const landOf = createLandReader(histories, calendar);
+  const landOf = createLandReader(histories, calendar, true);
   const leaves = targetIds.flatMap((id) => landOf(id, at).leaves);
   // 合体した年の和が出した仮の番号と、より新しい時点の番号が重ならないように、口は 1 つを使い続ける。
   const ids = previewIds();
