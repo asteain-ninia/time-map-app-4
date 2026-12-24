@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { measureSynchronous, averageSynchronousCost } from '../../test-support/synchronous-timing';
 
 import { resolveAt, type AnchorSeries } from '../anchor-series';
-import { editFeatureInterval, endRunAt, type TimeInterval } from '../affiliation/interval-edit';
+import { aggregatesGoneBetween, editFeatureInterval, endRunAt, type TimeInterval } from '../affiliation/interval-edit';
+import { settleVacatedAggregates } from '../affiliation/vacated-aggregates';
 import { createColorInfo, createBasicAttributes } from '../attributes';
 import { aggregate, anchorOf, fid, leafTile, randomHistories } from '../deletion/fixtures';
 import {
@@ -37,6 +38,7 @@ import {
   existingSlice,
   existingSliceAt,
   featuresWithOtherVertices,
+  keepsRecordedPresence,
   recordedAbsenceCauseAt,
   recordedSliceAt,
   sliceVertexStore,
@@ -429,6 +431,74 @@ describe('断面の形と区間の形の一致（性質）', () => {
   });
 });
 
+describe('入れ替わった系列だけを見る判定（keepsRecordedPresence。B574）', () => {
+  const replace = (histories: readonly FeatureHistory[], next: FeatureHistory): FeatureHistory[] =>
+    histories.map((h) => (h.featureId === next.featureId ? next : h));
+  const a = leafTile('A', 0, 0, 10, 10, 'P');
+  const leaf = (...entries: FeatureHistory['series']['entries']): FeatureHistory => ({ featureId: fid('A'), series: { entries } });
+  const base: FeatureHistory[] = [
+    leaf(entryOf('A', 1000, [a.feature], a.vertices, 1500)),
+    { featureId: fid('P'), series: { entries: [entryOf('P', 1000, [aggregate('P', ['A'])], [])] } },
+  ];
+  const moved = leafTile('A', 50, 0, 10, 10, 'P');
+
+  it('形の変更・歴史の錨の割り足し・地物の追加は真', () => {
+    expect(keepsRecordedPresence(base, base, calendar)).toBe(true);
+    const split = replace(base, leaf(
+      entryOf('A', 1000, [a.feature], a.vertices, 1200), entryOf('A', 1200, [moved.feature], moved.vertices, 1500),
+    ));
+    expect(keepsRecordedPresence(base, split, calendar)).toBe(true);
+    const b = leafTile('B', 20, 0, 5, 5);
+    expect(keepsRecordedPresence(base, [...split, { featureId: fid('B'), series: { entries: [entryOf('B', 1100, [b.feature], b.vertices)] } }], calendar)).toBe(true);
+  });
+
+  it('系列の削除・形の無い歴史の錨・期間の短縮・所属の変更・種類の変更は偽', () => {
+    const other = leafTile('A', 0, 0, 10, 10, 'Q');
+    for (const after of [
+      base.slice(1),
+      replace(base, leaf(entryOf('A', 1000, [a.feature], a.vertices, 1200), entryOf('A', 1200, [], [], 1500))),
+      replace(base, leaf(entryOf('A', 1000, [a.feature], a.vertices, 1400))),
+      replace(base, leaf(entryOf('A', 1000, [a.feature], a.vertices, 1200), entryOf('A', 1200, [other.feature], other.vertices, 1500))),
+      replace(base, leaf(entryOf('A', 1000, [aggregate('A', [], 'P')], [], 1500))),
+    ]) expect(keepsRecordedPresence(base, after, calendar)).toBe(false);
+  });
+
+  it('存在しなくなる地物の無い確定では、片付けも数え上げも、触っていない系列を 1 つも読まない', () => {
+    const untouched: FeatureHistory = {
+      featureId: fid('Z'),
+      get series(): FeatureHistory['series'] { throw new Error('触っていない系列を読んだ'); },
+    };
+    const before = [...base, untouched];
+    const after = replace(before, leaf(entryOf('A', 1000, [moved.feature], moved.vertices, 1500)));
+    expect(settleVacatedAggregates(before, after, calendar)).toBe(after);
+    expect(aggregatesGoneBetween(before, after, null, calendar)).toEqual([]);
+  });
+
+  it('真なら、前から存在した地物はどの年でも存在したまま（性質）', () => {
+    let kept = 0;
+    fc.assert(
+      fc.property(worldArb, fc.nat(IDS.length - 1), fc.array(entryArb, { maxLength: 2 }), fc.boolean(), (plans, k, plan, cut) => {
+        const before = buildWorld(plans);
+        // 1 つの系列を、別の中身か、最初の歴史の錨を途中で割っただけの同じ中身に替え、新しい地物を 1 つ足す。
+        const [first, ...rest] = plans[k]!;
+        const halves = first === undefined || first.length < 2 || !first.ended
+          ? plans[k]!
+          : [{ ...first, length: 1 }, { ...first, start: first.start + 1, length: first.length - 1 }, ...rest];
+        const changed = buildWorld(plans.map((p, i) => (i === k ? (cut ? halves : plan) : p)))[k]!;
+        const extra = leafTile('new', 0, 0, 1, 1, IDS[k]);
+        const after = [...before.map((h, i) => (i === k ? changed : h)),
+          { featureId: fid('new'), series: { entries: [entryOf('new', 0, [extra.feature], [])] } }];
+        if (!keepsRecordedPresence(before, after, calendar)) return;
+        kept += 1;
+        const diff = existenceDiff(existenceIndexOf(before, calendar), existenceIndexOf(after, calendar), IDS.map(fid));
+        expect(diff.filter((d) => d.lost.length > 0)).toEqual([]);
+      }),
+      { numRuns: 600, seed: 20261225 },
+    );
+    expect(kept).toBeGreaterThan(100);
+  });
+});
+
 // --- 速さ（探針 4。5,000 系列・錨 50,001 本） -----------------------------------------------
 
 describe('区間の索引の覚え', () => {
@@ -511,8 +581,10 @@ describe('単独で存在する地物の区間の覚え（B373）', () => {
   });
 });
 
-describe('速さ（5,000 件 × 錨 10 本）', () => {
-  it('断面の絞り込みは 1 年あたり 2 ms 以内。区間の索引と全部の地物の区間は 60 ms 以内', () => {
+// 時間の上限は変更しない。通常の全件では機械に依らない仕事量検査（existence.work.test.ts）を実行し、
+// 管理された同じ機械での実時間の確認は GIMOZA_B373_TIMING=1 を指定して単独で実行する。
+describe('速さ（5,000 件 × 錨 10 本、実時間の測定）', () => {
+  it.runIf(process.env.GIMOZA_B373_TIMING === '1')('断面の絞り込みは 1 年あたり 2 ms 以内。区間の索引と全部の地物の区間は 60 ms 以内', () => {
     const project = generateSyntheticProject();
     const years = [0, 500, 1000, 1500, 2000];
     const slices = years.map((yr) => recordedSliceAt(project.histories, y(yr), calendar).features);

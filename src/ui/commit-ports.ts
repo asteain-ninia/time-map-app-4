@@ -17,18 +17,33 @@ export type RecordCommand = (
   preparedCommand?: Command<DomainRoot>,
 ) => boolean;
 
-/** 確定の手続きの結果を 1 手として記録する。`recolored` は、命令がもう自動配色を含むか（真なら合わせ直さない）。 */
+/** {@link RecordCommit} の任意の入力。 */
+export interface RecordCommitOptions {
+  /** 命令がもう自動配色を含むか（真なら合わせ直さない）。 */
+  readonly recolored?: boolean | undefined;
+  /** 合体（結合）の対象に選ばれて 1 つになった地物。どの年にも存在しなくなった集約地物の文で数えない。 */
+  readonly mergedAwayIds?: readonly FeatureId[] | undefined;
+}
+
+/**
+ * 確定の手続きの結果を 1 手として記録し、画面下の結果で言う。確定で上位領域がどの年にも存在しなくなったら、その文
+ * （`goneAggregatesStatus`）を結果の後ろに続け、同じ文を返す（無ければ空文字）。結果の文を自分の文で上書きする
+ * 呼び手は、返った文を後ろに続ける。
+ */
 export type RecordCommit = (
   result: ProcessResult<DomainRoot>,
   preference: NextTargetPreference | undefined,
   anchorTime: TimePoint,
-  recolored?: boolean,
-) => void;
+  options?: RecordCommitOptions,
+) => string;
 
-/** 追加の確定を記録し、上位領域が末端のまま残ったときの添え書きを返す。 */
+/**
+ * 追加の確定を記録し、上位領域が末端のまま残ったときの添え書き `parentNote` と、{@link RecordCommit} の返す文 `gone` を
+ * 返す。
+ */
 export type RecordAddCommit = (
   result: ProcessResult<DomainRoot>,
   newFeatureId: FeatureId,
   preference: NextTargetPreference | undefined,
   at: TimePoint,
-) => string | null;
+) => { readonly parentNote: string | null; readonly gone: string };

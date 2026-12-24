@@ -422,6 +422,40 @@ describe('直轄領の色は、上位領域の色に付いて行く（所有者�
     expect(issues(recolored)).toEqual([]);
   });
 
+  describe('自動配色を許可した直轄領の許可を外し、通常表示色を上位領域と同じ色に戻す（B539）', () => {
+    // 自動配色が付けた色。選択表示色も自動配色が書く。
+    const AUTO = createColorInfo(true, '#f28e2b', '#ffbc7a', RED.borderColor);
+    const colored = (selectedColor: string): ColorInfo =>
+      createColorInfo(false, RED.fillColor, selectedColor, RED.borderColor);
+    /** 上位領域が赤で、直轄領が自動配色の記録（許可を入れた保存で印が立っている）。 */
+    const autoColored = (): { readonly root: DomainRoot; readonly dd: FeatureId } => {
+      const red = recolorAt(reparent(PLAIN, 1000), P, 1000, RED);
+      const dd = ddIdOf(red, 1000);
+      return { root: recolorAt(red, dd, 1000, AUTO), dd };
+    };
+
+    it('自動配色が残した選択表示色が違っていても、戻した後は上位領域の色に付いて行く', () => {
+      const { root, dd } = autoColored();
+      const back = recolorAt(root, dd, 1000, colored(AUTO.selectedColor));
+      expect(ddColor(back, 1000)).toEqual(RED);
+      expect(ddColor(recolorAt(back, P, 1000, BLUE), 1000)).toEqual(BLUE);
+    });
+
+    it('同じ保存で選択表示色も自分で直したなら、直した色を守る', () => {
+      const { root, dd } = autoColored();
+      const own = colored('#123456');
+      const saved = recolorAt(root, dd, 1000, own);
+      expect(ddColor(recolorAt(saved, P, 1000, BLUE), 1000)).toEqual(own);
+    });
+
+    it('前の保存で直した選択表示色は、通常表示色だけを上位領域と同じ色に戻しても守る', () => {
+      const { root, dd } = autoColored();
+      const violet = recolorAt(root, dd, 1000, createColorInfo(false, '#00ff00', '#123456', RED.borderColor));
+      const saved = recolorAt(violet, dd, 1000, colored('#123456'));
+      expect(ddColor(recolorAt(saved, P, 1000, BLUE), 1000)).toEqual(colored('#123456'));
+    });
+  });
+
   it('直轄領の名前を直しても、色は上位領域に付いて行く（名前と色の印は別）', () => {
     const s0 = reparent(PLAIN, 1000);
     const named = committed(renameAt(s0, ddIdOf(s0, 1000), 1000, '王領'));

@@ -12,7 +12,7 @@ import type { DomainProject, FeatureHistory } from '../../domain/persistence/ser
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
-import { cascadedImpactsOf } from './usePropertyEditing';
+import { cascadedImpactsOf } from './end-here-impact';
 
 const Y = timePointYear;
 

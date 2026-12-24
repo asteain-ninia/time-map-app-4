@@ -20,6 +20,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DECORATIVE_OPEN_END_YEAR } from '../../domain/attributes';
 
 import { ADD_TOOL_KIND } from '../../domain/add/index';
+import { timePointYear } from '../../domain/time/time-point';
 
 import { buildDefaultKeymap } from '../shell/default-keymap';
 import { COMMAND_ID, CommandRegistry } from '../shell/commands';
@@ -37,7 +38,7 @@ describe('AddPropertyForm（出たらすぐ名前を打ち始められる）', (
         showParent={false}
         parentCandidates={[]}
         defaultParentId={null}
-        currentYear={1200}
+        currentTime={timePointYear(1200)}
         onChooseParent={vi.fn()}
         onSave={vi.fn()}
         onCancel={vi.fn()}
@@ -68,7 +69,7 @@ describe('AddPropertyForm（出たらすぐ名前を打ち始められる）', (
           showParent={false}
           parentCandidates={[]}
           defaultParentId={null}
-          currentYear={1200}
+          currentTime={timePointYear(1200)}
           onChooseParent={vi.fn()}
           onSave={vi.fn()}
           onCancel={vi.fn()}
@@ -104,7 +105,7 @@ describe('AddPropertyForm（新規面の自動配色の既定を設定から読�
         showParent={false}
         parentCandidates={[]}
         defaultParentId={null}
-        currentYear={1200}
+        currentTime={timePointYear(1200)}
         onChooseParent={vi.fn()}
         onSave={onSave}
         onCancel={vi.fn()}
@@ -144,7 +145,7 @@ describe('AddPropertyForm（新規面の自動配色の既定を設定から読�
         tool,
         parentCandidates: [],
         defaultParentId: null,
-        currentYear: 1200,
+        currentTime: timePointYear(1200),
         ...(showParent !== undefined ? { showParent } : {}),
         onChooseParent: vi.fn(),
         onSave: vi.fn(),
@@ -167,7 +168,7 @@ describe('AddPropertyForm（飾りの終了年は「継続中」。5 回目の 1
         showParent={false}
         parentCandidates={[]}
         defaultParentId={null}
-        currentYear={500}
+        currentTime={timePointYear(500)}
         onChooseParent={vi.fn()}
         onSave={onSave}
         onCancel={vi.fn()}
@@ -215,7 +216,7 @@ describe('AddDraftForm（名前の入力の間も右の欄を外さない。B415
         showParent: false,
         parentCandidates: [],
         defaultParentId: null,
-        currentYear: 1200,
+        currentTime: timePointYear(1200),
         onChooseParent: vi.fn(),
         onSave: vi.fn(),
         onCancel: vi.fn(),
@@ -246,7 +247,7 @@ describe('AddPropertyForm（B362: その年に存在しない集約地物の候�
           { featureId: 'gone' as never, displayName: '消えた国', absent: true },
         ]}
         defaultParentId={null}
-        currentYear={1200}
+        currentTime={timePointYear(1200)}
         onChooseParent={onChooseParent}
         onSave={vi.fn()}
         onCancel={vi.fn()}

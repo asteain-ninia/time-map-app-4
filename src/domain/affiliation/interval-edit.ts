@@ -50,7 +50,7 @@ import {
 import { featureRecordAtIn } from '../editing/containing-history';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
 import { samePointKey } from '../geo/seam';
-import { aggregateRecordIntervals, existingChildIntervals, existenceIndexOf, existenceIntervals, firstOwnerHistories, type ExistenceIndex } from '../hierarchy/existence';
+import { aggregateRecordIntervals, existingChildIntervals, existenceIndexOf, existenceIntervals, firstOwnerHistories, keepsRecordedPresence, type ExistenceIndex } from '../hierarchy/existence';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -1809,7 +1809,7 @@ function cascadedFromFinal(
   final: readonly FeatureHistory[],
   cutParents: ReadonlySet<FeatureId>,
   touchedParents: readonly FeatureId[],
-  targetId: FeatureId,
+  targetId: FeatureId | null,
   calendar: Calendar,
 ): readonly CascadedEnd[] {
   const cut = [...cutParents, ...touchedParents].filter((id) => id !== targetId);
@@ -1818,7 +1818,7 @@ function cascadedFromFinal(
   // 下の領域だけ記録が変わっても、上の集約地物が実際には消えることがある（B398）。
   // 変更前の所属を上へたどる。時期ごとの消滅は下で絞り、候補の集まりは記録に影響させない。
   const ids = new Set(withAncestors(beforeIndex, cut));
-  ids.delete(targetId);
+  if (targetId !== null) ids.delete(targetId);
   let endedIndex: ExistenceIndex | undefined;
   let finalIndex: ExistenceIndex | undefined;
   return [...ids].flatMap((id) => {
@@ -1860,15 +1860,16 @@ function cascadedFromFinal(
 }
 
 /**
- * 確定の前後の記録を比べて、どの年にも存在しなくなった集約地物（`targetId` は除く）。重なりの解決で初めて消えた
- * 上位領域も数える。
+ * 確定の前後の記録を比べて、どの年にも存在しなくなった集約地物（`targetId` があれば除く）。重なりの解決で
+ * 初めて消えた上位領域も数える。
  */
 export function aggregatesGoneBetween(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
-  targetId: FeatureId,
+  targetId: FeatureId | null,
   calendar: Calendar,
 ): readonly CascadedEnd[] {
+  if (keepsRecordedPresence(before, after, calendar)) return [];
   return cascadedFromFinal(before, after, after, new Set(), changedHistoryIds(before, after), targetId, calendar)
     .filter((c) => c.existsNowhere);
 }

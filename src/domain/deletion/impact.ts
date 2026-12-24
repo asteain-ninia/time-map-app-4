@@ -20,6 +20,7 @@
 import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
+import type { TimePoint } from '../time/time-point';
 
 import { judgeDeletion, referencesInAnchor, type DeleteVerdict } from './eligibility';
 import type { DeletionState } from './state';
@@ -30,11 +31,11 @@ import type { DeletionState } from './state';
 export interface DeletionImpact {
   readonly targetId: FeatureId;
   /**
-   * 対象自身の系列の錨が始まる年（昇順・重複なし）。**集約地物の下位領域（自分の履歴を持たない
+   * 対象自身の系列の錨が始まる時点（系列の並びのまま。古い順）。**集約地物の下位領域（自分の履歴を持たない
    * 地物）では空**になる —— そのときは「歴史は親が持っています」と画面が言う。
    * 呼び出し側が対象の系列の開始時刻を渡す（U31 は系列の並びを持たない）。
    */
-  readonly ownAnchorYears: readonly number[];
+  readonly ownAnchorStarts: readonly TimePoint[];
   /** 対象が自分の形として参照している頂点の数（全錨を通した相異なる頂点 ID の数）。 */
   readonly vertexCount: number;
   /**
@@ -57,7 +58,7 @@ export interface DeletionImpact {
 /**
  * `targetId` を全部の年から消したときに何が起きるかを数える（純粋）。
  *
- * - 錨: 対象自身の系列の開始年（`ownAnchorYears` は呼び出し側が渡す）。
+ * - 錨: 対象自身の系列の始まり（`ownAnchorStarts` は呼び出し側が渡す）。
  * - 頂点: 全錨を通して対象が参照している相異なる頂点の数。
  * - 昇格する下位領域: どこかの年で対象を親としている地物の和。
  * - 判定: {@link judgeDeletion} をそのまま持つ（同じサービスを確定前にも使う＝教訓 5.26）。
@@ -65,7 +66,7 @@ export interface DeletionImpact {
 export function describeDeletionImpact(
   state: DeletionState,
   targetId: FeatureId,
-  ownAnchorYears: readonly number[] = [],
+  ownAnchorStarts: readonly TimePoint[] = [],
 ): DeletionImpact {
   const promoted = new Set<FeatureId>();
   const vertexIds = new Set<VertexId>();
@@ -91,7 +92,7 @@ export function describeDeletionImpact(
 
   return {
     targetId,
-    ownAnchorYears: [...ownAnchorYears].sort((a, b) => a - b),
+    ownAnchorStarts,
     vertexCount: vertexIds.size,
     soleVertexCount: [...vertexIds].filter((v) => !otherVertexIds.has(v)).length,
     ownsShape,

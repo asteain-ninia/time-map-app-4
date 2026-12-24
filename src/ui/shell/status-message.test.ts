@@ -183,6 +183,27 @@ describe('時刻の移動の知らせに続ける文（増分 7 の手直し 2 �
     expect(store.takeMoveTrailers(key)).toBe('記録を行いました。頂点を捨てました。');
   });
 
+  it('控えたときに本当でも、取り出すときに本当でなくなった文は出さない', () => {
+    const store = new StatusMessageStore();
+    const key = moveTrailerKey(timePointYear(1500));
+    let absent = true;
+    store.stageMoveTrailer(key, 'エーは存在しません。', () => absent);
+    store.stageMoveTrailer(key, '記録を作りました。');
+    absent = false;
+    expect(store.takeMoveTrailers(key)).toBe('記録を作りました。');
+  });
+
+  it('移動の続きの間に出た文は、直前と同じ文でも続ける文に回る。続きが終われば、いつもどおり出る', () => {
+    const store = new StatusMessageStore();
+    const key = moveTrailerKey(timePointYear(1500));
+    store.success('枠線だけを表示します。');
+    store.runMoveContinuation(key, () => store.success('枠線だけを表示します。'));
+    expect(store.takeMoveTrailers(key)).toBe('枠線だけを表示します。');
+    expect(() => store.runMoveContinuation(key, () => { throw new Error('x'); })).toThrow('x');
+    store.notice('次の結果');
+    expect(store.get()?.text).toBe('次の結果');
+  });
+
   it('時刻が動いたら控えを捨てられる', () => {
     const store = new StatusMessageStore();
     store.stageMoveTrailer(moveTrailerKey(timePointYear(1500)), 'x');

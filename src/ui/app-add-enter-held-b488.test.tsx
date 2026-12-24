@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import type { DomainProject } from '../domain/persistence';
+import { timePointYear } from '../domain/time/time-point';
 import { AddPropertyForm } from './add/AddPropertyForm';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
@@ -95,7 +96,7 @@ describe('B488: Enter を押しっぱなしにしても、名前を入れる前�
         showParent={false}
         parentCandidates={[]}
         defaultParentId={null}
-        currentYear={1200}
+        currentTime={timePointYear(1200)}
         onChooseParent={vi.fn()}
         onSave={onSave}
         onCancel={vi.fn()}
