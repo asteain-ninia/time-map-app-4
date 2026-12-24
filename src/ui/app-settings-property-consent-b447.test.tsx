@@ -13,7 +13,9 @@ import { timePointYear, timePointYearMonth, type TimePoint } from '../domain/tim
 import type { LoadResponse } from '../shell/ipc/contract';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench, type AppBenchApi } from './fixtures-app-bench';
+import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
+import { STYLE_STRINGS } from './property/style-section';
 import { PROJECT_FIELD_STRINGS, SETTINGS_STRINGS } from './settings/strings';
 import { COMMAND_ID } from './shell/commands';
 import type { StepRunnerOptions } from './shell/process-progress';
@@ -289,40 +291,161 @@ describe('保存が断られたときは、右サイドバーの入力を捨て�
     await app.click('settings-drawing-discard');
     expect(app.has('settings-property-consent')).toBe(true);
     await finishAddSave(app);
+    // 新しい面へ選択が移ったので、入力を捨てるかの確認が設定の上に出る。先に答える。
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    await app.click('draft-discard-confirm-cancel');
     await app.click('settings-property-discard');
     expect(app.text('settings-property-consent-notice')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
     expect(maxYear(app)).toBe(FULL_MAX);
-    // 新しい面へ選択が移ったので、入力を捨てるかの確認が別に出ている。
-    expect(app.has('draft-discard-confirm')).toBe(true);
     expect(nameInput()).toHaveValue(TYPED);
   });
 });
 
-// 設定が開いたまま、その後ろに全画面の確認が立つ形。確認が先に出ていれば設定は開けない。
-it('B400: 設定を開いている間に追加の保存が終わって確認が立ったら、戻り先の姿を変える配色の保存を断る', async () => {
-  const app = await mount(timePointYear(1500));
-  await typeName(app);
-  await holdAddSave(app);
-  await openSettings(app);
-  await finishAddSave(app);
-  expect(app.has('settings-dialog')).toBe(true);
-  expect(app.has('draft-discard-confirm')).toBe(true);
-  const before = app.store.getState().domain;
+describe('設定を開いている間に確認が立ったら、設定の上に出て先に答えてもらう', () => {
+  /** 追加の保存の途中で設定を開き、`meanwhile` のあと保存を終わらせて、確認を立てる。 */
+  async function confirmOverSettings(meanwhile: (app: AppBench) => Promise<void> = async () => {}): Promise<AppBench> {
+    const app = await mount(timePointYear(1500));
+    await typeName(app);
+    await holdAddSave(app);
+    await openSettings(app);
+    act(() => screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMaxYear).focus());
+    await meanwhile(app);
+    await finishAddSave(app);
+    expect(app.has('settings-dialog')).toBe(true);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    return app;
+  }
 
-  await app.click('settings-palette-add');
-  await app.click('settings-save');
-  expect(app.has('settings-dialog')).toBe(true);
-  expect(app.text('settings-property-consent-notice'))
-    .toContain(SETTINGS_STRINGS.finishPropertyConfirmationBeforePaletteSave);
-  expect(app.store.getState().domain).toBe(before);
+  it('確認は設定より後ろに置かれ（同じ重なりの順では後が上）、焦点を受け取る', async () => {
+    await confirmOverSettings();
+    const confirm = screen.getByTestId('draft-discard-confirm');
+    expect(screen.getByTestId('settings-dialog').compareDocumentPosition(confirm)
+      & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(confirm.contains(document.activeElement)).toBe(true);
+  });
 
-  expect(nameInput()).toHaveValue(TYPED);
+  it.each(['button', 'escape', 'discard'] as const)('答えると確認だけが閉じ、焦点は設定に戻る（%s）', async (answer) => {
+    const app = await confirmOverSettings();
+    if (answer === 'escape') await app.key('Escape');
+    else await app.click(`draft-discard-confirm-${answer === 'button' ? 'cancel' : 'confirm'}`);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(app.has('settings-dialog')).toBe(true);
+    expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMaxYear)).toHaveFocus();
+    if (answer !== 'discard') {
+      expect(app.store.getState().activeFeature).toBe(asFeatureId('a'));
+      expect(nameInput()).toHaveValue(TYPED);
+    }
+    await app.key('Escape');
+    expect(app.has('settings-dialog')).toBe(false);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+  });
 
-  // 断りの文が勧めるとおり、設定を閉じれば確認に答えられる。
-  await app.click('settings-cancel');
-  expect(app.has('settings-dialog')).toBe(false);
-  await app.click('draft-discard-confirm-confirm');
-  expect(app.has('draft-discard-confirm')).toBe(false);
+  it('設定の中で聞いている間に立っても、Esc は上の確認だけに効き、設定の問いは残る', async () => {
+    const app = await confirmOverSettings(async (bench) => {
+      typeMaxYear(1100);
+      await bench.click('settings-save');
+      await bench.click('settings-drawing-discard');
+      expect(bench.has('settings-property-consent')).toBe(true);
+    });
+    await app.key('Escape');
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(app.has('settings-property-consent')).toBe(true);
+    expect(nameInput()).toHaveValue(TYPED);
+  });
+
+  it('戻ると答えた後に配色を保存すると、設定の画面の中で聞く', async () => {
+    const app = await confirmOverSettings();
+    await app.click('draft-discard-confirm-cancel');
+    const before = app.store.getState().domain;
+    await app.click('settings-palette-add');
+    await app.click('settings-save');
+    expect(app.has('settings-property-consent')).toBe(true);
+    expect(app.store.getState().domain).toBe(before);
+  });
+});
+
+describe('［元の場所へ戻る］を選ぶと、入力した項目が残る', () => {
+  const colorOf = (app: AppBench, year: number): string | undefined =>
+    featureByIdAt(app.store.getState().domain, timePointYear(year), asFeatureId('a'))?.color.fillColor;
+
+  async function addFace(app: AppBench): Promise<void> {
+    await drawFace(app);
+    await app.click('add-complete');
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新しい面' } });
+    await app.click('add-save');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+  }
+
+  it.each([
+    ['歴史の錨がある年', 1000, undefined],
+    ['歴史の錨が無い年', 1500, undefined],
+    ['月の付いた歴史の錨がある年', 1500, timePointYearMonth(1500, 3)],
+  ] as const)('面を追加した後（%s）。触っていない色は新しい値になり、保存しても古い色へ戻らない', async (_, year, later) => {
+    const at = later === undefined ? timePointYear(year) : timePointYearMonth(year, 6);
+    const app = await mount(at, later === undefined ? {} : { later });
+    const old = featureByIdAt(app.store.getState().domain, at, asFeatureId('a'))?.color.fillColor;
+    await typeName(app);
+    await addFace(app);
+    const now = featureByIdAt(app.store.getState().domain, at, asFeatureId('a'))?.color.fillColor;
+    expect(now).not.toBe(old);
+
+    await app.click('draft-discard-confirm-cancel');
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(app.store.getState().activeFeature).toBe(asFeatureId('a'));
+    expect(app.store.getState().currentTime).toEqual(at);
+    expect(nameInput()).toHaveValue(TYPED);
+    expect(screen.getByLabelText(STYLE_STRINGS.fillColorLabel)).toHaveValue(now);
+
+    await app.click('save-button');
+    const saved = featureByIdAt(app.store.getState().domain, at, asFeatureId('a'));
+    expect(saved?.color.fillColor).toBe(now);
+    expect(nameInput()).toHaveValue(TYPED);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+  });
+
+  it('別の年の歴史の錨を選んで入力していても、戻れて、保存の行き先は変わらない', async () => {
+    const app = await mount(timePointYear(1500));
+    await app.click('anchor-section-summary');
+    await app.click('anchor-row-anchor-a-0');
+    await moveTo(app, timePointYear(1500));
+    expect(screen.getByTestId('anchor-row-anchor-a-0')).toHaveAttribute('aria-selected', 'true');
+    await typeName(app);
+    const target = app.text('save-button');
+    act(() => app.store.getState().setActiveFeature(null));
+    await app.flush();
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    await app.click('draft-discard-confirm-cancel');
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(nameInput()).toHaveValue(TYPED);
+    expect(app.text('save-button')).toBe(target);
+    await app.click('save-button');
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(1500), asFeatureId('a'))?.attributes.name).toBe(TYPED);
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(1000), asFeatureId('a'))?.attributes.name).toBe('エー');
+  });
+
+  it('戻った後に別の年へ移ると、また聞く', async () => {
+    const app = await mount(timePointYear(1500));
+    await typeName(app);
+    await addFace(app);
+    await app.click('draft-discard-confirm-cancel');
+    await moveTo(app, timePointYear(1600));
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    await app.click('draft-discard-confirm-cancel');
+    expect(app.store.getState().currentTime).toEqual(timePointYear(1500));
+    expect(nameInput()).toHaveValue(TYPED);
+  });
+
+  it('戻った後の「元に戻す」は、今までどおり聞かずに確定済みの姿へ合わせる', async () => {
+    const app = await mount(timePointYear(1000));
+    const old = colorOf(app, 1000);
+    await typeName(app);
+    await addFace(app);
+    await app.click('draft-discard-confirm-cancel');
+    await runCommand(app, 'edit', COMMAND_ID.EditUndo);
+    expect(colorOf(app, 1000)).toBe(old);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(nameInput()).toHaveValue('エー');
+  });
 });
 
 describe('［元の場所へ戻る］を選べない理由を言う場面', () => {

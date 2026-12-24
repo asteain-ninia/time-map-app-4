@@ -10,6 +10,7 @@ import { timePointYearMonthDay } from '../../domain/time/time-point';
 import {
   buildEditIntent,
   isNoOpEdit,
+  rebasePropertyValues,
   valuesFromFeature,
 } from './edit-intent';
 
@@ -22,6 +23,16 @@ const feature = createPointFeature(
 );
 
 describe('edit-intent (教訓 5.24 / 5.15)', () => {
+  it('rebasePropertyValues は、変えた項目だけを残し、ほかは新しい確定値に合わせる', () => {
+    const from = valuesFromFeature(feature);
+    const to = { ...from, name: '織田', fillColor: '#444444', borderColor: '#555555', kindLabel: '国' };
+    const draft = { ...from, name: '入力中', fillOpacity: 0.5, borderColor: '#666666' };
+    expect(rebasePropertyValues(draft, from, to)).toEqual({
+      ...to, name: '入力中', fillOpacity: 0.5, borderColor: '#666666',
+    });
+    expect(rebasePropertyValues(from, from, to)).toEqual(to);
+  });
+
   it('valuesFromFeature projects every basic + color field', () => {
     const v = valuesFromFeature(feature);
     expect(v).toEqual({

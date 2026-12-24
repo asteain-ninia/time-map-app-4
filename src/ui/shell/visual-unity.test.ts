@@ -221,11 +221,12 @@ describe('B474: 所属変更の長い名前が板の幅を広げない', () => {
   const css = allCss.find(({ path }) => path.endsWith('reparent.css'))?.css ?? '';
 
   it('板の外寸を制限し、空白のない長い文も折り返す', () => {
-    const dialog = ruleBody('.reparent-options-dialog', css);
-    expect(decl(dialog, 'width')).toBe('440px');
-    expect(decl(dialog, 'max-width')).toBe('92vw');
-    expect(decl(dialog, 'box-sizing')).toBe('border-box');
-    expect(decl(dialog, 'overflow-wrap')).toBe('anywhere');
+    // 幅と折り返しは、確認やダイアログに共通の規則（`shell.css` の `--dialog-w`）が持つ。ここで別の幅を書かない。
+    expect(decl(ruleBody('.reparent-options-dialog', css), 'width')).toBeUndefined();
+    const shared = allRules().find(({ body }) => decl(body, 'width') === 'var(--dialog-w)');
+    expect(shared?.selector).toContain('.reparent-options-dialog');
+    expect(decl(shared?.body ?? '', 'max-width')).toBe('92vw');
+    expect(decl(shared?.body ?? '', 'overflow-wrap')).toBe('anywhere');
     for (const name of ['section', 'terminal']) {
       expect(decl(ruleBody(`.reparent-options-dialog__${name}`, css), 'min-inline-size')).toBe('0');
     }

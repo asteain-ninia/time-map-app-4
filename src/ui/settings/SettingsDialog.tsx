@@ -207,10 +207,6 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
       return;
     }
     const result = dialog.confirm(approval?.prepared);
-    if (result.status === 'property-consent-blocked') {
-      setPropertyConsentNotice(SETTINGS_STRINGS.finishPropertyConfirmationBeforePaletteSave);
-      return;
-    }
     if (result.status === 'property-consent' && result.prepared !== undefined) {
       if (backup.pendingShrink !== null) {
         setTab(SETTINGS_TAB.Backup);

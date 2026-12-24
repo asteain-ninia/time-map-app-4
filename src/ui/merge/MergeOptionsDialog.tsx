@@ -326,6 +326,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
               className="merge-options-dialog__select"
               data-testid="merge-parent-existing-pick"
               aria-label={MERGE_OPTIONS_STRINGS.parentExistingPickLabel}
+              title={parentCandidates.find((c) => c.featureId === existingParentId)?.displayName}
               value={existingParentId ?? ''}
               disabled={parentCandidates.length === 0}
               onChange={(e) => setExistingParentId(e.target.value as FeatureId)}
@@ -422,6 +423,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
               className="merge-options-dialog__select"
               data-testid="merge-property-inherit-pick"
               aria-label={MERGE_OPTIONS_STRINGS.propertyInheritPickLabel}
+              title={propertyCandidates.find((c) => c.featureId === inheritSourceId)?.displayName}
               value={inheritSourceId ?? ''}
               onChange={(e) => setInheritSourceId(e.target.value as FeatureId)}
             >
