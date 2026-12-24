@@ -69,10 +69,6 @@
 .merge-options-dialog {
   position: relative;
   z-index: 1;
-  min-width: 360px;
-  max-width: 90vw;
-  max-height: 85vh;
-  overflow: auto;
   padding: var(--dialog-pad);
   background: var(--c-surface);
   border-radius: var(--radius-dialog);
@@ -113,16 +109,6 @@
   border: 1px solid var(--c-border);
   border-radius: 6px;
   font-size: 13px;
-}
-.merge-options-dialog__message {
-  margin: 0 0 8px;
-  color: #a33;
-  font-size: 12px;
-}
-.merge-options-dialog__footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
 }
 .merge-options-dialog__confirm {
   background: var(--c-accent);

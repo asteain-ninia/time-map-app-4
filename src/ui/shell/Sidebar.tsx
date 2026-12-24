@@ -63,7 +63,7 @@ export const SIDEBAR_PROPERTIES_MIN_HEIGHT = 300;
 /** 下段の下限が窓に追随するときの割合（列の高さの 55%）。CSS の `min(300px, 55%)` と同値。 */
 export const SIDEBAR_PROPERTIES_MIN_RATIO = 0.55;
 
-/** 仕切りの高さ（px）。CSS の `.sidebar__splitter` と同値。 */
+/** 仕切りの高さ（px、上下の枠線を含む）。CSS の `.sidebar__splitter` と同値。 */
 export const SIDEBAR_SPLITTER_HEIGHT = 6;
 
 /** 鍵盤で仕切りを動かす 1 回ぶん（px）。 */
@@ -106,7 +106,7 @@ export function Sidebar(props: SidebarProps): JSX.Element {
 
   // 「いまどちらを見ればよいか」の印。**区画の表示/非表示ではない**（両方いつも見えている）。
   const [focused, setFocused] = useState<SidebarSection>(initialSection);
-  /** 上段の高さ（px）。null なら既定の割合で決める。 */
+  /** 仕切りで決めた上段の高さ（px）。窓が低い間は CSS がここから縮める。null なら既定の割合で決める。 */
   const [topHeight, setTopHeight] = useState<number | null>(null);
 
   const sectionsRef = useRef<HTMLDivElement | null>(null);
@@ -148,23 +148,21 @@ export function Sidebar(props: SidebarProps): JSX.Element {
     return Math.min(Math.max(next, SIDEBAR_LIST_MIN_HEIGHT), max);
   }, []);
 
-  /** いまの上段の高さ（px）。鍵盤の操作と ARIA の現在値がここを読む。 */
+  /** いま描かれている上段の高さ（px）。窓が低い間は `topHeight` より小さい。 */
   const currentTopHeight = useCallback((): number => {
-    if (topHeight !== null) return topHeight;
     const list = bodyRefs.current[SIDEBAR_SECTION.List]?.parentElement;
     return list?.getBoundingClientRect().height ?? 0;
-  }, [topHeight]);
+  }, []);
 
   const onSplitterPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      const list = bodyRefs.current[SIDEBAR_SECTION.List]?.parentElement;
-      const startHeight = list?.getBoundingClientRect().height ?? 0;
+      const startHeight = currentTopHeight();
       if (startHeight <= 0) return;
       dragRef.current = { startY: e.clientY, startHeight };
       e.currentTarget.setPointerCapture(e.pointerId);
       e.preventDefault();
     },
-    [],
+    [currentTopHeight],
   );
 
   const onSplitterPointerMove = useCallback(
@@ -183,14 +181,6 @@ export function Sidebar(props: SidebarProps): JSX.Element {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
   }, []);
-
-  // 窓が縮んで上段が入らなくなったら、その場で詰める（教訓 5.5: 依存する状態は変化時に
-  // 再検証する）。既定（null）のままなら割合で決まるので何もしない。
-  useLayoutEffect(() => {
-    if (topHeight === null) return;
-    const clamped = clampTop(topHeight);
-    if (clamped !== topHeight) setTopHeight(clamped);
-  }, [topHeight, clampTop]);
 
   // --- 仕切りの鍵盤操作と ARIA の現在値 ---------------------------------------
   //
@@ -310,7 +300,8 @@ function ContiguousSection(props: {
       style={
         fixedHeight === undefined
           ? undefined
-          : { flex: `0 0 ${String(fixedHeight)}px` }
+          : // 窓が縮んで入らなくなったら、下限（CSS の `min-height`）まで縮む。固定にすると下段が枠の外へ出る。
+            { flex: `0 1 ${String(fixedHeight)}px` }
       }
     >
       <div className="sidebar__panel-head">

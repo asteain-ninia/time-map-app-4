@@ -51,6 +51,33 @@ export function propertyValuesEqual(a: PropertyEditValues, b: PropertyEditValues
 }
 
 /**
+ * 打ちかけの値を、新しい確定値の上へ移す。元にした値（`from`）から変えた項目だけを残し、変えていない項目は
+ * 新しい確定値（`to`）に合わせる。変えていない項目まで残すと、保存したときに自動配色などの変更を古い値で
+ * 上書きする。
+ */
+export function rebasePropertyValues(
+  draft: PropertyEditValues,
+  from: PropertyEditValues,
+  to: PropertyEditValues,
+): PropertyEditValues {
+  const pick = <K extends keyof PropertyEditValues>(key: K): PropertyEditValues[K] =>
+    draft[key] === from[key] ? to[key] : draft[key];
+  return {
+    name: pick('name'),
+    kindLabel: pick('kindLabel'),
+    referenceName: pick('referenceName'),
+    detailDocument: pick('detailDocument'),
+    autoColorEnabled: pick('autoColorEnabled'),
+    fillColor: pick('fillColor'),
+    fillOpacity: pick('fillOpacity'),
+    selectedColor: pick('selectedColor'),
+    selectedOpacity: pick('selectedOpacity'),
+    borderColor: pick('borderColor'),
+    paletteTheme: pick('paletteTheme'),
+  };
+}
+
+/**
  * Project a feature's basic attributes + color into the editable form values
  * (FR-97). This is the SINGLE source both the form's initial sync and the no-op
  * baseline read from, so the baseline can never drift from what the form shows
