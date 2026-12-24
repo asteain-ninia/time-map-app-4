@@ -294,7 +294,7 @@ export function screenNamesIn(texts: readonly string[]): string[] {
 export function renderVideoFigure(src: string, recordingHref: string): string {
   return `<figure class="video-box">
 <video controls preload="metadata" width="1280" height="800" src="${escapeHtml(src)}"></video>
-<figcaption>本物のアプリを実際のマウスとキーで操作して録りました（<a href="${escapeHtml(recordingHref)}">録画について</a>）。手順の時刻を押すと、その場面へ移ります。</figcaption>
+<figcaption>実際のアプリをマウスとキーボードで操作して録画しました（<a href="${escapeHtml(recordingHref)}">録画について</a>）。手順の時刻を押すと、その場面へ移動します。</figcaption>
 </figure>`;
 }
 
@@ -322,7 +322,7 @@ export function renderOperations(
   const sections = ops.sections
     .map((s) => {
       const parts = [`<section id="${escapeHtml(s.id)}">`, `<h2>${escapeHtml(s.title)}</h2>`, paragraphs(s.lead)];
-      if (s.start !== undefined) parts.push('<h3>始まりの状態</h3>', paragraphs(s.start));
+      if (s.start !== undefined) parts.push('<h3>開始時の状態</h3>', paragraphs(s.start));
       if (s.video !== undefined) parts.push('<h3>動画</h3>', renderVideoFigure(`videos/${s.video}.webm`, recordingHref));
       if (s.noVideo !== undefined) parts.push('<h3>動画</h3>', `<p>${escapeHtml(s.noVideo)}</p>`);
       if (s.still !== undefined) {
@@ -332,7 +332,7 @@ export function renderOperations(
       }
       const timed = steps.get(s.id);
       if (timed !== undefined) parts.push('<h3>操作の手順</h3>', renderStepList(timed));
-      if (s.notes !== undefined) parts.push('<h3>気をつけること</h3>', paragraphs(s.notes));
+      if (s.notes !== undefined) parts.push('<h3>注意点</h3>', paragraphs(s.notes));
       parts.push('</section>');
       return parts.join('\n');
     })
@@ -367,7 +367,7 @@ export function renderSampleBody(
 ${paragraphs(page.summary)}
 </section>
 <section>
-<h2>始まりの状態</h2>
+<h2>開始時の状態</h2>
 ${paragraphs(page.start)}
 </section>
 <section>
@@ -379,7 +379,7 @@ ${renderVideoFigure(`../videos/${page.video}.webm`, recordingHref)}
 ${renderStepList(steps)}
 </section>
 <section>
-<h2>前後のファイル</h2>
+<h2>操作前後のファイル</h2>
 ${files}
 </section>
 <section>
@@ -389,7 +389,7 @@ ${sources}
 </ul>
 </section>
 <section>
-<h2>この見本で使う画面の名前</h2>
+<h2>この見本で使う画面上の名称</h2>
 ${nameList}
 </section>`;
 }
