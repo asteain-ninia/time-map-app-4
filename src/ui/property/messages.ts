@@ -165,7 +165,6 @@ export const PROPERTY_STRINGS = {
   /** 最後の 1 本の錨は消せない（消すと地物がどの年にも居なくなる。INV-5）。 */
   intervalDeleteSoleReason:
     '最後の錨は消せません。これを消すと、この地物はどの年にも存在しなくなります。全部の年から消すときは、右の欄の「取り返しのつかないこと」を開いた中の「この地物を全部の年から消す」を使ってください。',
-  /** Title for the per-anchor存続期間 editor disclosure. */
   /** 存続期間の［保存］で、ほかの集約地物がどの年にも存在しなくなるときの確認（B374）。 */
   intervalSaveTitle: (name: string): string => `${FEATURE_NAME_TEXT.quoted(name)}の存続期間を変えます`,
   intervalSaveConfirm: '保存',
