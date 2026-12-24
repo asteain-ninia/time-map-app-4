@@ -31,7 +31,7 @@ import { decideEditPlan, EDIT_PLAN_STRINGS } from '../property/edit-plan';
 import { absenceKindOf, existenceStatusAt } from '../property/existence-status';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { moveTrailerKey, stageDraftDiscardMoveTrailer, type StatusMessageStore } from '../shell/status-message';
-import type { SessionStore } from '../state/store';
+import { TIME_CHANGE_SOURCE, type MoveTime, type SessionStore, type TimeChangeSource } from '../state/store';
 import { nextAnchorIndex, previousAnchorIndex, type LaneLabel } from '../time/anchor-lane';
 import { railFoldOf, type RailFoldLevel } from '../time/rail-fold';
 import { viewMaxTime, viewMinTime, viewSpanDays } from '../time/timebar';
@@ -46,7 +46,7 @@ import { RAIL_MENU_ITEM, composeRailMenu, type RailMenuItemId } from './rail-men
 import { RailControls } from './RailControls';
 import { RailTicks } from './RailTicks';
 import { RAIL_STRINGS, railSpanNote } from './rail-strings';
-import { formatTimePoint, formatYear, granularityNote } from './time-display';
+import { clampToRange, formatTimePoint, formatYear, granularityNote } from './time-display';
 import { STEP_UNIT, stepTimePoint, type StepDirection, type StepUnit } from './step';
 import { useAnchorLane } from './useAnchorLane';
 import { useRailView } from './useRailView';
@@ -90,6 +90,11 @@ export interface TimelineProps<S> {
    */
   readonly stopPlaybackRef?: MutableRefObject<(() => boolean) | null>;
   /**
+   * レールの外（Ctrl+P・右サイドバー・地物一覧）から年を移る口の置き場（ここへ入れる。B541）。レールの移動と同じ
+   * 1 本を通り、移ったことを同じ文で言う。
+   */
+  readonly moveTimeRef?: MutableRefObject<MoveTime | null>;
+  /**
    * レールの右クリックメニューの開閉を名乗る口（決定 (13)。開いているあいだ鍵盤の持ち主は
    * `modal`）。合成ルートでは、ファイルのドロップを止めるダイアログとは分けて持つ。
    */
@@ -121,6 +126,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     getRoot,
     modalOpen = false,
     stopPlaybackRef,
+    moveTimeRef,
     onMenuOpenChange,
     onRequestCreateAnchor,
     onRequestAnchorDelete,
@@ -290,14 +296,38 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
 
   /** 年を動かし、動いたら言う。`andThen` は移動の続き（止められたら走らず、［捨てる］で走る。B112）。 */
   const moveAnnounced = useCallback(
-    (point: TimePoint, andThen?: () => void): void => {
-      t.jumpToTime(point, undefined, () => {
+    (point: TimePoint, andThen?: () => void, source?: TimeChangeSource): void => {
+      t.jumpToTime(point, source, () => {
         andThen?.();
         announceMove(point);
       });
     },
     [t, announceMove],
   );
+
+  // レールの外から年を移る口（B541）。
+  useEffect(() => {
+    if (moveTimeRef === undefined) return;
+    moveTimeRef.current = (time, source, andThen) => {
+      // 時間軸の範囲の外の記録の行は、店と同じく端へ寄せる。言うのは実際に着く時点。
+      const target = clampToRange(time, t.timelineMin, t.timelineMax, t.calendar);
+      // 記録の行を選んだだけで年が動かないときは、直前の結果の文を消さない（教訓 5.12）。
+      if (source === TIME_CHANGE_SOURCE.AnchorSync && compare(store.getState().currentTime, target, t.calendar) === 0) {
+        t.jumpToTime(target, source, andThen);
+        return;
+      }
+      moveAnnounced(
+        target,
+        andThen === undefined || statusMessages === undefined
+          ? andThen
+          : () => statusMessages.runMoveContinuation(moveTrailerKey(target), andThen),
+        source,
+      );
+    };
+    return () => {
+      moveTimeRef.current = null;
+    };
+  }, [moveTimeRef, moveAnnounced, statusMessages, store, t]);
 
   // --- 時刻を動かす（すべて `useTimeline` の 1 本を通る） ---------------------
   const jumpTo = useCallback(

@@ -61,7 +61,7 @@ import type { LedgerCommandStore } from '../discovery/ledger-commands';
 import type { LedgerFilterFocusStore } from '../discovery/ledger-focus';
 import { resolveDisplayFor } from '../map/display-resolution-cache';
 import { vertexOwnersUnderFilter } from '../map/filtered-display';
-import type { SessionStore } from '../state/store';
+import type { MoveTime, SessionStore } from '../state/store';
 import {
   PropertyPanel,
   PROPERTY_STRINGS,
@@ -183,6 +183,8 @@ export interface SidebarContentDeps<S> {
   readonly onDraftConfirmChange?: (open: boolean) => void;
   /** 素性欄の中の板が出ていると名乗る口（司令塔の決定 (13)）。 */
   readonly onPropertyModalChange?: (open: boolean) => void;
+  /** 年を移る口（B541）。右の欄と地物一覧が使う。 */
+  readonly onMoveTime?: MoveTime;
   /** 時刻レールの右クリック「この錨の開始年を変える」の要求の口（項目 6）。 */
   readonly anchorStartEdit?: AnchorStartEditStore;
   /** 素性欄の打ちかけの口。記録を変える操作が板を出させるために、ホストが持って渡す（B156）。 */
@@ -271,6 +273,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     resolveDeleteImpact,
     onDraftConfirmChange,
     onPropertyModalChange,
+    onMoveTime,
     anchorStartEdit,
     draftStatus: hostDraftStatus,
     onFocusFeatureCamera,
@@ -373,6 +376,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       {...(resolveDeleteImpact ? { resolveDeleteImpact } : {})}
       {...(draftConfirmChange ? { onDraftConfirmChange: draftConfirmChange } : {})}
       {...(onPropertyModalChange ? { onPropertyModalChange } : {})}
+      {...(onMoveTime ? { onMoveTime } : {})}
       {...(anchorStartEdit ? { anchorStartEdit } : {})}
       nameFieldFocus={nameFieldFocus}
       draftStatus={draftStatus}
@@ -431,6 +435,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
           return stopped;
         }}
         {...(onFocusFeatureCamera ? { onFocusFeatureCamera } : {})}
+        {...(onMoveTime ? { onMoveTime } : {})}
         {...(quickEdit !== undefined ? { onQuickEdit: quickEdit } : {})}
         {...(onRefusal ? { onRefusal } : {})}
         {...(onResult ? { onResult } : {})}
@@ -593,6 +598,7 @@ function PropertyPanelHost<S>(props: {
   readonly onDraftConfirmChange?: (open: boolean) => void;
   /** 素性欄の中の板が出ていると名乗る口（司令塔の決定 (13)）。 */
   readonly onPropertyModalChange?: (open: boolean) => void;
+  readonly onMoveTime?: MoveTime;
   readonly anchorStartEdit?: AnchorStartEditStore;
   readonly nameFieldFocus?: NameFieldFocusStore;
   readonly draftStatus?: PropertyDraftStatusStore;
@@ -758,6 +764,7 @@ function PropertyPanelHost<S>(props: {
         ? { onModalChange: props.onPropertyModalChange }
         : {})}
       {...(props.nameFieldFocus ? { nameFieldFocus: props.nameFieldFocus } : {})}
+      {...(props.onMoveTime ? { onMoveTime: props.onMoveTime } : {})}
       {...(props.anchorStartEdit ? { anchorStartEdit: props.anchorStartEdit } : {})}
       {...(props.draftStatus ? { draftStatus: props.draftStatus } : {})}
       {...(props.onAdvanceBundle ? { onAdvanceBundle: props.onAdvanceBundle } : {})}

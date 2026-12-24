@@ -68,7 +68,7 @@ import { carriedAttributesOf, carryForwardTargets, nextDivergingEntry } from '..
 
 import { sameDeferredIntentTime } from '../shell/deferred-intent';
 import { canEdit } from '../shell/permissions';
-import type { SessionStore } from '../state/store';
+import type { MoveTime, SessionStore } from '../state/store';
 import { TIME_CHANGE_SOURCE } from '../state/store';
 import { clampToRange, formatTimePoint, formatYear } from '../timeline/time-display';
 
@@ -216,6 +216,8 @@ export interface PropertyPanelProps<S> {
    * 増分 7 の手直し 項目 6）。名前欄の口と同じ形。
    */
   readonly anchorStartEdit?: AnchorStartEditStore;
+  /** 年を移る口（B541）。省略すると店の `setCurrentTime` を直接呼ぶ。 */
+  readonly onMoveTime?: MoveTime;
   /**
    * 「いま打ちかけを抱えている地物」を外へ知らせる口（増分 4 の手直し B11）。
    * 一覧のその場編集がこれを見て、打ちかけを黙って上書きしないようにする。
@@ -497,14 +499,15 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 教訓 5.6 / 5.15: anchor selection syncs the session current time to the
   // anchor START via the SAME setCurrentTime action every time path uses.
   // 印は移動の続きとして渡す ―― 下書きの板で年が止まったら、印も動かない（B112）。
+  const onMoveTime = props.onMoveTime;
   const handleSelectAnchor = useCallback(
     (entry: AnchorEntry, andThen?: () => void) => {
-      store.getState().setCurrentTime(entry.start, TIME_CHANGE_SOURCE.AnchorSync, () => {
+      (onMoveTime ?? store.getState().setCurrentTime)(entry.start, TIME_CHANGE_SOURCE.AnchorSync, () => {
         setSelectedAnchorId(entry.anchor.id);
         andThen?.();
       });
     },
-    [store],
+    [store, onMoveTime],
   );
 
   // 時刻レールの右クリック「この錨の開始年を変える」（項目 6）。錨表の行を選んだのと
@@ -943,10 +946,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     if (origin === null || returnTime === undefined) return;
     if (origin.deselectApproval !== undefined &&
         sameDeferredIntentTime(origin.deselectApproval.requestedAt, store.getState().currentTime, calendar)) return;
-    store.getState().setCurrentTime(returnTime, TIME_CHANGE_SOURCE.AnchorSync, () => {
+    (onMoveTime ?? store.getState().setCurrentTime)(returnTime, TIME_CHANGE_SOURCE.AnchorSync, () => {
       if (origin.featureId !== targetFeatureId) store.getState().setActiveFeature(origin.featureId);
     });
-  }, [pendingDiscard, store, targetFeatureId, calendar, returnTime]);
+  }, [pendingDiscard, store, targetFeatureId, calendar, returnTime, onMoveTime]);
 
   // --- 保存 ------------------------------------------------------------------
   const handleSave = useCallback((): boolean => {
@@ -1020,8 +1023,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const handleRoundToYear = useCallback(() => {
     const rounded = editPlan.roundedTime;
     if (rounded === null) return;
-    store.getState().setCurrentTime(rounded, TIME_CHANGE_SOURCE.NumericJump);
-  }, [editPlan.roundedTime, store]);
+    (onMoveTime ?? store.getState().setCurrentTime)(rounded, TIME_CHANGE_SOURCE.NumericJump);
+  }, [editPlan.roundedTime, store, onMoveTime]);
 
   // HB3-12: dispatch a存続期間編集 intent through the host's command bridge.
   const handleEditInterval = useCallback(

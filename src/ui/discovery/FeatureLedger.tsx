@@ -48,7 +48,7 @@ import { isTextEntryElement } from '../shell/focus-guard';
 import type { OptionBarAction } from '../shell/option-bar';
 import { canEdit } from '../shell/permissions';
 import { EDIT_MODE } from '../state/session';
-import { type SessionStore, TIME_CHANGE_SOURCE } from '../state/store';
+import { type MoveTime, type SessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 import { formatTimePoint } from '../timeline/time-display';
 
 import {
@@ -104,6 +104,8 @@ export interface FeatureLedgerProps<S> {
   readonly getTime: () => TimePoint;
   /** 行を選んだら視点を合わせる（U-4）。 */
   readonly onFocusFeatureCamera?: (featureId: FeatureId) => void;
+  /** 年を移る口（B541）。省略すると店の `setCurrentTime` を直接呼ぶ。 */
+  readonly onMoveTime?: MoveTime;
   /** 別の行を選ぶ前に、右の欄の打ちかけへの返事を待つ（B385）。 */
   readonly askBeforeRowSelect?: (featureId: FeatureId, proceed: () => void, validate: () => boolean) => boolean;
   /** その場編集（名前・種別）。合成ルートが `recordCommand` の 1 本へ繋ぐ。 */
@@ -499,6 +501,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     getRoot,
     getTime,
     onFocusFeatureCamera,
+    onMoveTime,
     askBeforeRowSelect,
     onQuickEdit,
     onRefusal,
@@ -1734,7 +1737,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                         // **年を先に動かす**（手直し G3）。いま存在しない地物でも、
                         // その錨の年へ移れば居るので選べる。選択と視点は移動の続きとして
                         // 渡す ―― 下書きの板で年が止まったら、どちらも動かない（B112）。
-                        store.getState().setCurrentTime(
+                        (onMoveTime ?? store.getState().setCurrentTime)(
                           row.start,
                           TIME_CHANGE_SOURCE.AnchorSync,
                           () => {

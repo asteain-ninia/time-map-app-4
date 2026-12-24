@@ -27,7 +27,7 @@ import { hiddenReasonsUnderFilter } from '../map/filtered-display';
 import { COMMAND_REFUSAL, type CommandRegistry, type CommandId } from '../shell/commands';
 import { isViewOnlyRefusal, resolveCommandEnabled } from '../shell/permissions';
 import { MENU_ITEM_LABELS } from '../shell/strings';
-import { TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';
+import { TIME_CHANGE_SOURCE, type MoveTime, type SessionStore } from '../state/store';
 import { formatYear } from '../timeline/time-display';
 
 import { buildQualifiers } from './ledger';
@@ -50,6 +50,8 @@ export interface JumpPaletteProps<S> {
   readonly onClose: () => void;
   /** 地物へ飛んだときに視点を合わせる（一覧の行と同じ 1 本）。 */
   readonly onFocusFeatureCamera?: (featureId: FeatureId) => void;
+  /** 年を移る口（B541）。省略すると店の `setCurrentTime` を直接呼ぶ。 */
+  readonly onMoveTime?: MoveTime;
   /**
    * 「ほかに n 件」を選んだときの行き先（手直し C3）。打った語を一覧の絞り込み欄へ
    * 入れて、その区画へ焦点を移す。**DOM を名前で探さない**ための細い口である。
@@ -66,6 +68,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     open,
     onClose,
     onFocusFeatureCamera,
+    onMoveTime,
     onShowInList,
   } = props;
   const domain = useStore(store, (s) => s.domain);
@@ -221,7 +224,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
         case JUMP_CANDIDATE_KIND.Year:
           // 範囲外の年は押せない候補なので、鍵盤の Enter でも動かさない（2026-09-06）。
           if (candidate.outOfTimeline) break;
-          s.setCurrentTime(timePointYear(candidate.year), TIME_CHANGE_SOURCE.NumericJump);
+          (onMoveTime ?? s.setCurrentTime)(timePointYear(candidate.year), TIME_CHANGE_SOURCE.NumericJump);
           break;
         case JUMP_CANDIDATE_KIND.Feature:
           // 選択とカメラは **一覧の行とまったく同じ 1 本**を通す（教訓 5.29）。
@@ -253,7 +256,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
       }
       onClose();
     },
-    [store, registry, mode, onClose, onFocusFeatureCamera, onShowInList, publishOpener],
+    [store, registry, mode, onClose, onFocusFeatureCamera, onMoveTime, onShowInList, publishOpener],
   );
 
   if (!open) return null;

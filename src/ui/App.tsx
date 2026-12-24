@@ -21,7 +21,7 @@ import { readAddDrawingSelectionBaseline, readProjectDrawing, useProjectDrawing 
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
 import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingDiscardedWhileWaiting, drawingReplacedWhileWaiting, planDrawingApproval, selectionDisplacesDrawing, type HeldDrawingTarget } from './shell/draft-selection';
 
-import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { createSessionStore, TIME_CHANGE_SOURCE, type MoveTime, type SessionStore } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
 import { TOOL_ID, TOOL_KEY_COMMANDS, isAddTool, isSelectTool } from './shell/tools';
 import {
@@ -593,6 +593,12 @@ export function App(): JSX.Element {
   // 引いている最中の年（`map/drag-year.ts`）。地図の押下の層が呼び、ここが再生と状態行へつなぐ。
   const dragYearHostRef = useRef<DragYearHost | null>(null);
   const stopPlaybackRef = useRef<(() => boolean) | null>(null);
+  // レールの外から年を移る口（B541）。実体は時刻レールが入れ、移ったことを状態行へ言う。
+  const moveTimeRef = useRef<MoveTime | null>(null);
+  const moveTime = useCallback<MoveTime>(
+    (time, source, andThen) => (moveTimeRef.current ?? store.getState().setCurrentTime)(time, source, andThen),
+    [store],
+  );
   // 読み込みを始めた瞬間に呼ぶ、地図の入力の口（地図が載っているあいだだけ入っている）。
   const loadStartedRef = useRef<(() => void) | null>(null);
   /**
@@ -1462,6 +1468,8 @@ export function App(): JSX.Element {
           statusMessageStore.stageMoveTrailer(
             moveTrailerKey(s.currentTime),
             APP_STRINGS.selectionAbsentAtYear(absent.name, formatTimePoint(s.currentTime)),
+            // 移動の続きで別の地物を選び直したら、もう本当ではない（地物一覧の年表の行など）。
+            () => store.getState().activeFeature === s.activeFeature,
           );
         }
       }
@@ -2917,6 +2925,7 @@ export function App(): JSX.Element {
         draftStatus: propertyDraftStatus,
         ledgerDraftStatus,
         onFocusFeatureCamera: focusCameraOnFeature,
+        onMoveTime: moveTime,
         // 増分 3 / N-15: 追加を確定したあとの素性入力を **素性欄の位置**に出す。
         addDraft: addDraftStore,
         // 増分 4 / 結合点 #3: 右クリックと追加の確定が「選んだ地物」の区画へ寄せる口。
@@ -2951,6 +2960,7 @@ export function App(): JSX.Element {
       anchorIntervalDispatch,
       propertyDeleteFeature,
       focusCameraOnFeature,
+      moveTime,
       addDraftStore,
       sidebarFocusStore,
       announceRefusal,
@@ -3083,6 +3093,7 @@ export function App(): JSX.Element {
                Space でも止められない）。閉じても自動では再開しない。 */
             modalOpen={modalOwnsKeyboard}
             stopPlaybackRef={stopPlaybackRef}
+            moveTimeRef={moveTimeRef}
             // 項目 6（設計書 §I.3）: レールの右クリック。開閉は鍵盤の持ち主へ名乗り、
             // 中身は既存の経路（錨表と同じ影響の板・存続期間の欄）へ渡すだけ。
             onMenuOpenChange={setRailMenuOpen}
@@ -3458,6 +3469,7 @@ export function App(): JSX.Element {
               open={jumpOpen}
               onClose={() => setJumpOpen(false)}
               onFocusFeatureCamera={focusCameraOnFeature}
+              onMoveTime={moveTime}
               // 手直し C3:「ほかに n 件」＝ 打った語で一覧を絞り込み、一覧へ寄せる。
               onShowInList={(q) => {
                 store.getState().setLedgerQuery(q);
