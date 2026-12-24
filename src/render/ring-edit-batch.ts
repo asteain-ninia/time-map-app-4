@@ -17,6 +17,7 @@
 // every reset path with no clearing code.
 
 import type { WorldCoordinate } from '../domain/coordinate';
+import { placedShortWay } from '../domain/geo/long-edge';
 import {
   RING_ADD_MODE,
   canConfirm,
@@ -114,18 +115,19 @@ function placedEdgePrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPr
 function previewPrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimitive[] {
   if (draft.preview === null) return [];
   const last = draft.vertices[draft.vertices.length - 1];
+  const at = placedShortWay(last, draft.preview);
   const out: DrawPrimitive[] = [];
   if (last !== undefined) {
     out.push({
       kind: 'line',
-      points: [toWorldPoint(last), toWorldPoint(draft.preview)],
+      points: [toWorldPoint(last), toWorldPoint(at)],
       widthPx: style.previewWidthPx,
       stroke: accentStroke(draft.mode, style),
     });
   }
   out.push({
     kind: 'point',
-    at: toWorldPoint(draft.preview),
+    at: toWorldPoint(at),
     radiusPx: style.markerRadiusPx,
     fill: style.previewMarkerFill,
   });

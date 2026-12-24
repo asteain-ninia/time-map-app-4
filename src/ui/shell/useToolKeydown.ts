@@ -13,7 +13,7 @@
 //      輪郭は受けないので、確認の板への Escape の答えも欄の中では届かない。
 // この違いは均さず、引数に写してある。均すなら仕様の裁定が先である。
 //
-// 入口では、押しっぱなしの Escape の繰り返しのほかは `preventDefault` しない。
+// 入口では、押しっぱなしの Escape と Enter の繰り返しのほかは `preventDefault` しない。
 // 止めるのは段が実際に動いたときだけで、何も無い Escape は大域の階段へ譲る。
 
 import { useEffect, type DependencyList } from 'react';
@@ -79,6 +79,12 @@ export function useToolKeydown(options: UseToolKeydownOptions): void {
           return;
         }
         onEscape(e, { inEditable, target });
+        return;
+      }
+      // **押しっぱなしの Enter でも確定しない。** 重なりの解決の［キャンセル］の上で押した Enter の繰り返しが、
+      // 戻ってきた描きかけをもう一度確定する。焦点が確定のボタンへ戻る道具でも、ボタンが押されないように止める。
+      if (e.key === 'Enter' && e.repeat) {
+        e.preventDefault();
         return;
       }
       onOtherKey?.(e);

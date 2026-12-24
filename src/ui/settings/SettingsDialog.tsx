@@ -158,7 +158,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
     readonly revision: typeof revision;
   } | null>(null);
   const [propertyConsentNotice, setPropertyConsentNotice] = useState<string | null>(null);
-  // 道具の描きかけを捨ててよいかを聞いている最中か（B492）。右の欄の確認より先に聞く（道具の確認が先、
+  // 道具の描きかけを捨ててよいかを聞いている最中か（B492）。右サイドバーの入力の確認より先に聞く（道具の確認が先、
   // という既にある順に合わせる）。
   const [drawingConsent, setDrawingConsent] = useState(false);
   const keepDrawingRef = useRef<HTMLButtonElement>(null);
@@ -199,7 +199,8 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
     }
     // **描きかけを捨てることになる保存は、確定する前に聞く**（B492）。確定した後では範囲も年も決まって
     // いて、聞いても答えが 1 つしか無い。［設定に戻る］なら何も確定せず、描きかけも設定の入力も残る。
-    // 右の欄の確認まで進んだ後（`approval`）は、ここはもう答え済み。
+    // 右サイドバーの入力の確認（下の `property-consent`）はこの後に聞く。そこまで進んだ後（`approval`）は、
+    // ここはもう答え済み。
     if (canEdit && approval === undefined && !discardDrawing &&
         props.drawingLostBySaving?.(dialog.projectDraft) === true) {
       setDrawingConsent(true);

@@ -42,6 +42,7 @@ export function BasemapAspectDialog(props: BasemapAspectDialogProps): JSX.Elemen
 function AspectPanel(props: { readonly store: BasemapAspectPromptStore }): JSX.Element | null {
   const { store } = props;
   const question = useSyncExternalStore(store.subscribe, store.get, store.get);
+  const closeRefused = useSyncExternalStore(store.subscribe, store.wasCloseRefused, store.wasCloseRefused);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const cancel = useCallback(() => store.answer(BASEMAP_ASPECT_CHOICE.Cancel), [store]);
   const onKeyDown = useModalKeydown(rootRef, cancel);
@@ -107,6 +108,12 @@ function AspectPanel(props: { readonly store: BasemapAspectPromptStore }): JSX.E
             {BASEMAP_ASPECT_STRINGS.cancel}
           </button>
         </div>
+        {/* 状態行は設定の画面とこの画面の 2 枚の覆いの後ろで読めないので、理由はここに出す（B473）。 */}
+        {closeRefused && (
+          <p className="basemap-aspect-dialog__refusal" role="alert" data-testid="basemap-aspect-close-refused">
+            {BASEMAP_ASPECT_STRINGS.closeRefused}
+          </p>
+        )}
       </div>
     </div>
   );
