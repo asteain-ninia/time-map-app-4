@@ -38,11 +38,6 @@ export const YMD_INPUT_TEXT = {
   dayUnsetLabel: (title: string): string => `${title} 日 未指定`,
   specified: '指定',
   unspecified: '未指定',
-  /** 呼ぶ側が文言を渡さなかったときの既定。 */
-  openStateDefault: '継続中',
-  confirmDefault: '反映',
-  specifyDefault: '終了を指定',
-  clearDefault: '未設定',
   /** 継続中を表示している間は［継続中にする］を押せない（押しても何も変わらない。1-2）。 */
   alreadyOpenReason: 'すでに継続中です。',
 } as const;

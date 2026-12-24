@@ -39,14 +39,11 @@ import { formatTimePoint } from '../timeline/time-display';
 import { YearMonthDayInput } from '../timeline/YearMonthDayInput';
 
 import { diffSentence, featureInSnapshot, type AnchorRow } from './anchor-diff';
-import type { AnchorDeleteDescription, AnchorIntervalEditIntent } from './contracts';
+import type { AnchorDeleteDescription, AnchorIntervalEditIntent, ImmediateIntervalIntent } from './contracts';
 import { cascadedImpactLines, type CascadedImpact } from './end-here-impact';
 import type { AnchorDeleteOutcome } from './existence-status';
-import {
-  buildChangeStartIntent,
-  buildDeleteAnchorIntent,
-  buildSetEndIntent,
-} from './interval-edit';
+import type { IntervalDraft, IntervalReading } from './interval-draft';
+import { buildDeleteAnchorIntent } from './interval-edit';
 import { PROPERTY_STRINGS } from './messages';
 
 /** 行の高さ（px）。CSS の `.anchor-list__row` と**同じ値**を 1 か所で持つ。 */
@@ -102,6 +99,18 @@ export function visibleRange(
   return { start: Math.min(first, Math.max(0, end - (visibleRows + overscan * 2))), end };
 }
 
+/** 選んでいる歴史の錨の存続期間を直す口（B29）。打った内容は右サイドバーの下書きが持ち、［保存］で確定する。 */
+export interface IntervalEditing {
+  readonly featureId: FeatureId;
+  readonly draft: IntervalDraft;
+  readonly reading: IntervalReading;
+  readonly onDraftChange: (next: IntervalDraft) => void;
+  /** 確認の後に錨を消す。断られたら理由の文を返す。 */
+  readonly onDeleteAnchor: (intent: ImmediateIntervalIntent) => string | null;
+  /** 開始・終了の欄に入力した文字の履歴の印。変わったら履歴を捨てる（名前などの欄の印とは別の値）。 */
+  readonly textHistoryKey: string;
+}
+
 export interface AnchorListProps {
   /**
    * 出す行（錨とその「前の錨」の組）。**「前の錨」は呼び出し側の {@link anchorRowsOf} が
@@ -120,14 +129,8 @@ export interface AnchorListProps {
   readonly selectedAnchorId: AnchorId | null;
   /** Select an anchor as the edit target (syncs current time to its start). */
   readonly onSelectAnchor: (entry: AnchorEntry) => void;
-  /**
-   * HB3-12: the target feature id (routing for存続期間 intents). Present (with
-   * {@link onEditInterval}) only when the host wired the dispatch AND the form is
-   * editable; its presence shows the存続期間 editor for the selected anchor.
-   */
-  readonly featureId?: FeatureId;
-  /** HB3-12: dispatch a存続期間 edit; returns an error message to show, or null. */
-  readonly onEditInterval?: (intent: AnchorIntervalEditIntent) => string | null;
+  /** 選んでいる歴史の錨の存続期間を直す口。渡されたときだけ編集の欄を出す。 */
+  readonly intervalEditing?: IntervalEditing;
   /** 錨を消す前の板の中身を尋ねる口（一緒に終わる集約地物 B78、消した後のこの地物 1-3）。 */
   readonly describeAnchorDelete?: (
     intent: AnchorIntervalEditIntent,
@@ -159,8 +162,7 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
     calendar,
     selectedAnchorId,
     onSelectAnchor,
-    featureId,
-    onEditInterval,
+    intervalEditing,
     resolveParentName,
   } = props;
 
@@ -304,7 +306,6 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
     );
   }
 
-  const editable = featureId !== undefined && onEditInterval !== undefined;
   const soleAnchor = all.length <= 1;
   const selectedEntry =
     selectedAnchorId === null
@@ -434,18 +435,14 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
         />
       </ul>
 
-      {editable && selectedEntry !== null && featureId !== undefined && onEditInterval !== undefined && (
-        // 選ばれている錨 1 本ぶんだけ。エディタは開始/終了が変わったら作り直す（下書きを
-        // 保存後の値へ種まきし直す — granularity まで見る鍵）。
+      {intervalEditing !== undefined && selectedEntry !== null && intervalEditing.draft.anchorId === selectedEntry.anchor.id && (
+        // 選ばれている錨 1 本ぶんだけ。欄の値は右サイドバーの下書きが持つので、保存で年が変わっても作り直さない
+        // （開いた欄と焦点が残る）。
         <AnchorIntervalEditor
-          key={`${selectedEntry.anchor.id}-${timePointKey(selectedEntry.start)}-${
-            selectedEntry.end === null ? 'open' : timePointKey(selectedEntry.end)
-          }`}
+          key={selectedEntry.anchor.id}
           entry={selectedEntry}
-          calendar={calendar}
-          featureId={featureId}
+          editing={intervalEditing}
           soleAnchor={soleAnchor}
-          onEditInterval={onEditInterval}
           {...(props.describeAnchorDelete
             ? { describeAnchorDelete: props.describeAnchorDelete }
             : {})}
@@ -577,35 +574,25 @@ function parentNameIn(
     : fromRoot;
 }
 
-/** A granularity-aware key fragment for a TimePoint (remount/re-seed after an edit). */
-function timePointKey(point: TimePoint): string {
-  switch (point.granularity) {
-    case 'year':
-      return `y${String(point.year)}`;
-    case 'yearMonth':
-      return `ym${String(point.year)}-${String(point.month)}`;
-    case 'yearMonthDay':
-      return `ymd${String(point.year)}-${String(point.month)}-${String(point.day)}`;
+/** 畳んだ欄を、外側の節（「歴史の錨」）ごと開く。畳んだ <details> の中身は焦点を持てない。 */
+function openWithAncestors(details: HTMLDetailsElement): void {
+  for (
+    let el: HTMLDetailsElement | null = details;
+    el !== null;
+    el = el.parentElement?.closest('details') ?? null
+  ) {
+    el.open = true;
   }
 }
 
 /**
- * Per-anchor存続期間 editor (HB3-12 / FR-70). Edits the anchor's 開始 (U09 changeStart)
- * and 終了 (U09 setEnd, with 継続中にする to clear it), and offers この錨を削除 (U09
- * deleteAnchor — disabled for the sole anchor so the feature stays resolvable, INV-5).
- * Each control assembles the typed intent and hands it to `onEditInterval`; the U09 op
- * runs in the command base (single truth source). A rejection message is held inline.
- *
- * 開始/終了 both use the SHARED {@link YearMonthDayInput} (the SAME component + pure
- * parse/validate core the timeline direct-jump uses, 教訓 5.30) so年月日粒度が選べる
- * (FR-70). The end field's onClear dispatches setEnd(null) = 継続中 (open-ended).
+ * 選んでいる歴史の錨の存続期間の欄（HB3-12 / FR-70）。開始と終了（継続中にもできる）は［保存］で確定する。
+ * ［この錨を削除］だけは、影響の確認の後にその場で確定する（最後の 1 本は消せない。INV-5）。
  */
 function AnchorIntervalEditor(props: {
   readonly entry: AnchorEntry;
-  readonly calendar: Calendar;
-  readonly featureId: FeatureId;
+  readonly editing: IntervalEditing;
   readonly soleAnchor: boolean;
-  readonly onEditInterval: (intent: AnchorIntervalEditIntent) => string | null;
   readonly describeAnchorDelete?: (
     intent: AnchorIntervalEditIntent,
     deletedStart: TimePoint,
@@ -614,7 +601,8 @@ function AnchorIntervalEditor(props: {
   /** 0 でなければ、変わるたびに欄を開いて開始の欄へ焦点を置く（時刻レールの右クリック）。 */
   readonly openStartSignal?: number;
 }): JSX.Element {
-  const { entry, calendar, featureId, soleAnchor, onEditInterval, onModalChange } = props;
+  const { entry, editing, soleAnchor, onModalChange } = props;
+  const { featureId, draft, reading, onDraftChange } = editing;
   const anchorId = entry.anchor.id;
 
   // 「この錨の開始年を変える」（設計書 §I.3 の時刻レールの右クリック）。欄を開いて、
@@ -629,13 +617,7 @@ function AnchorIntervalEditor(props: {
     // **外側の節（「歴史の錨」）も開く**。子の effect は親より先に走るので、外側の節を
     // 開くのを `AnchorSection` の effect に任せると、ここで焦点を置く時点ではまだ畳まれて
     // いて入力が焦点を受け取れない（畳んだ <details> の中身は焦点を持てない）。
-    for (
-      let el: HTMLDetailsElement | null = details;
-      el !== null;
-      el = el.parentElement?.closest('details') ?? null
-    ) {
-      el.open = true;
-    }
+    openWithAncestors(details);
     // 錨 id は CSS の選択子に使えない文字を含みうるので、属性の値で突き合わせる。
     const wanted = `anchor-interval-start-${String(anchorId)}-year`;
     const field = [...details.querySelectorAll<HTMLInputElement>('input')].find(
@@ -644,6 +626,12 @@ function AnchorIntervalEditor(props: {
     field?.focus();
     field?.select();
   }, [openStartSignal, anchorId]);
+
+  // 未確定の入力があるまま欄が作り直された（別の年へ動いてから、入力していた所へ戻った）ときは、開いて見せる。
+  const changedAtMount = useRef(reading.changed).current;
+  useEffect(() => {
+    if (changedAtMount && intervalRef.current !== null) openWithAncestors(intervalRef.current);
+  }, [changedAtMount]);
 
   const [message, setMessage] = useState<string | null>(null);
   /**
@@ -656,10 +644,6 @@ function AnchorIntervalEditor(props: {
    */
   const [confirmingDelete, setConfirmingDelete] = useState<AnchorDeleteDescription | null>(null);
 
-  const run = (intent: AnchorIntervalEditIntent): void => {
-    setMessage(onEditInterval(intent));
-  };
-
   return (
     <details
       className="anchor-interval"
@@ -671,34 +655,31 @@ function AnchorIntervalEditor(props: {
       </summary>
 
       <p className="anchor-interval__hint">{PROPERTY_STRINGS.intervalGranularityHint}</p>
-      {/* N-46: 同じ画面に「押さないと保存されない」ものと「押した瞬間に効く」ものが
-          同居していた。素性の保存の対象は下端の保存列に揃えたので、ここが唯一の即時確定に
-          なる。**即時であることを書いておく**（取り消しは Ctrl+Z 1 手）。 */}
-      <p className="anchor-interval__hint">{PROPERTY_STRINGS.intervalImmediateHint}</p>
+      <p className="anchor-interval__hint">{PROPERTY_STRINGS.savedTogetherHint}</p>
 
-      <YearMonthDayInput
-        title={PROPERTY_STRINGS.intervalStartTitle}
-        calendar={calendar}
-        initialValue={entry.start}
-        confirmLabel={PROPERTY_STRINGS.intervalApplyLabel}
-        testId={`anchor-interval-start-${anchorId}`}
-        onConfirm={(point) => run(buildChangeStartIntent(featureId, anchorId, point))}
-      />
+      <div data-text-history-key={editing.textHistoryKey}>
+        <YearMonthDayInput
+          title={PROPERTY_STRINGS.intervalStartTitle}
+          value={draft.start}
+          error={reading.startError}
+          testId={`anchor-interval-start-${anchorId}`}
+          // 開始の欄に「継続中」は無いので、null は来ない。
+          onChange={(start) => start !== null && onDraftChange({ ...draft, start })}
+        />
 
-      <YearMonthDayInput
-        title={PROPERTY_STRINGS.intervalEndTitle}
-        calendar={calendar}
-        // F2: pass the entry's ACTUAL end — `null` (継続中) is modeled directly by the
-        // shared input (empty/disabled fields + 継続中 indicator, no fabricated date).
-        initialValue={entry.end}
-        confirmLabel={PROPERTY_STRINGS.intervalApplyLabel}
-        clearLabel={PROPERTY_STRINGS.intervalClearEndLabel}
-        specifyLabel={PROPERTY_STRINGS.intervalSpecifyEndLabel}
-        openStateLabel={PROPERTY_STRINGS.openEndLabel}
-        testId={`anchor-interval-end-${anchorId}`}
-        onConfirm={(point) => run(buildSetEndIntent(featureId, anchorId, point))}
-        onClear={() => run(buildSetEndIntent(featureId, anchorId, null))}
-      />
+        <YearMonthDayInput
+          title={PROPERTY_STRINGS.intervalEndTitle}
+          value={draft.end}
+          error={reading.endError}
+          openEnded={{
+            state: PROPERTY_STRINGS.openEndLabel,
+            specify: PROPERTY_STRINGS.intervalSpecifyEndLabel,
+            clear: PROPERTY_STRINGS.intervalClearEndLabel,
+          }}
+          testId={`anchor-interval-end-${anchorId}`}
+          onChange={(end) => onDraftChange({ ...draft, end })}
+        />
+      </div>
 
       <button
         type="button"
@@ -736,7 +717,7 @@ function AnchorIntervalEditor(props: {
           {...anchorDeleteImpactView(entry.start, confirmingDelete.cascaded, confirmingDelete.outcome)}
           onConfirm={() => {
             setConfirmingDelete(null);
-            run(buildDeleteAnchorIntent(featureId, anchorId));
+            setMessage(editing.onDeleteAnchor(buildDeleteAnchorIntent(featureId, anchorId)));
           }}
           onCancel={() => setConfirmingDelete(null)}
           {...(onModalChange ? { onModalChange } : {})}

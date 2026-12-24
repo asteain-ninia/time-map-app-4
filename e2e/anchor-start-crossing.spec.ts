@@ -30,8 +30,11 @@ test('FR-58: 開始年はほかの歴史の錨をまたげず、同じ年にも�
     await page.getByTestId('anchor-section-summary').click();
     await page.getByTestId(`anchor-interval-summary-${moving!}`).click();
     const year = page.getByTestId(`anchor-interval-start-${moving!}-year`);
-    const submit = page.getByTestId(`anchor-interval-start-${moving!}-confirm`);
-    const message = page.getByTestId(`anchor-interval-message-${moving!}`);
+    const submit = page.getByTestId('save-button');
+    const message = page.getByTestId('save-message');
+    const name = page.getByLabel(PROPERTY_STRINGS.nameLabel, { exact: true });
+    const oldName = await name.inputValue();
+    await name.fill('改名した面');
     const before = await projectStats(page);
 
     for (const [to, reason] of [
@@ -42,12 +45,14 @@ test('FR-58: 開始年はほかの歴史の錨をまたげず、同じ年にも�
     ] as const) {
       await year.fill(to);
       await submit.click();
-      await expect(message).toHaveText(`${PROPERTY_STRINGS.intervalEditFailedPrefix}${reason}`);
+      await expect(message).toContainText(`${PROPERTY_STRINGS.intervalEditFailedPrefix}${reason}`);
       await expect(year).toHaveValue(to);
+      await expect(name).toHaveValue('改名した面');
       expect(await projectStats(page)).toEqual(before);
       await expect(page.getByTestId('app-can-undo')).toHaveText('0');
     }
 
+    // 名前と開始年を一緒に直しても、取り消しは 1 回。
     await year.fill('1200');
     await submit.click();
     await expect(page.getByTestId(`anchor-row-${moving!}`)).toContainText('1200年');
@@ -57,6 +62,7 @@ test('FR-58: 開始年はほかの歴史の錨をまたげず、同じ年にも�
     await page.keyboard.press('Control+z');
     await expect(page.getByTestId(`anchor-row-${moving!}`)).toContainText('1500年');
     await expect(page.getByTestId('app-can-undo')).toHaveText('0');
+    await expect(name).toHaveValue(oldName);
     expect(await projectStats(page)).toEqual(before);
   } finally {
     await app.close();

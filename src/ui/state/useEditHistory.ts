@@ -179,9 +179,10 @@ export function useEditHistory({
       result: ProcessResult<DomainRoot>,
       preference: NextTargetPreference | undefined,
       anchorTime: TimePoint,
+      recolored = false,
     ): void => {
       if (result.status !== PROCESS_STATUS.Committed) return;
-      recordCommand(result.command, preference, anchorTime);
+      recordCommand(result.command, preference, anchorTime, anchorTime, recolored ? result.command : undefined);
     },
     [recordCommand],
   );

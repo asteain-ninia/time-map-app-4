@@ -667,6 +667,30 @@ describe('色見本と冒頭の言い換え（増分 8E / N-17・V13）', () => 
 });
 
 describe('B4 progress: conflict modal', () => {
+  it('only the final result reaches the host; while busy the choices and apply are locked', () => {
+    let request: ProgressRequest<unknown> | undefined;
+    const commit = vi.fn();
+    const cancel = vi.fn();
+    const apply = vi.fn<ApplyResolutionsWithProgress<unknown>>((_r, req) => {
+      request = req;
+      req.onProgress({ stage: 'trim', round: 1, current: 1, total: 2 });
+    });
+    renderModal([conflict('c1', FA, FB)], { applyResolutionsWithProgress: apply, onCommitted: commit, onCancel: cancel });
+    fireEvent.click(screen.getByTestId('policy-c1-a'));
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    expect(screen.getByTestId('conflict-progress')).toHaveTextContent('1巡目 1/2');
+    expect(screen.getByTestId('conflict-cancel')).toBeEnabled();
+    expect(screen.getByTestId('policy-c1-b')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(cancel).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+    act(() => request!.onProgress({ stage: 'detect', slice: { current: 2, total: 4 } }));
+    expect(screen.getByTestId('conflict-progress')).toHaveTextContent('断面 2/4');
+    act(() => request!.onFinished({ status: PROCESS_STATUS.Committed, state: {}, command: {} as never }));
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('conflict-progress')).not.toBeInTheDocument();
+  });
   it('B490: 適用が進んでいる間も Esc でやめられ、遅れて届いた結果は確定しない', () => {
     let request: ProgressRequest<unknown> | undefined;
     const commit = vi.fn();

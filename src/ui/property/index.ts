@@ -47,7 +47,10 @@ export type {
   AnchorIntervalEditDispatch,
   AnchorDeleteDescription,
   AnchorIntervalEditIntent,
+  ImmediateIntervalIntent,
+  IntervalBoundaryIntent,
   IntervalRejectReason,
+  PropertySaveStep,
   GoverningAnchorSeries,
   RestoreParentChoice,
 } from './contracts';
@@ -102,7 +105,10 @@ export {
   isNoOpEdit,
   buildEditIntent,
   propertyValuesEqual,
+  featureWithEditValues,
+  rebasePropertyValues,
 } from './edit-intent';
+export { sameTimePoint } from './interval-draft';
 
 // Pure logic: 保存の行き先 4 状態（設計書 §D.3 / 増分 2 の中身 2）
 export {
@@ -143,6 +149,7 @@ export {
   endHereTargetOf,
   anchorDeleteRefusalMessage,
   intervalRejectionMessage,
+  refusesSavingTogether,
 } from './interval-edit';
 
 // Strings + 種別の日本語表示ラベル (表示層の単一写像, 要件定義書 §4)

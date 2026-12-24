@@ -125,15 +125,24 @@ export const PROPERTY_STRINGS = {
    * （U-1 違反）。出口 1 か所でこれに落とす（教訓 5.51）。
    */
   unnamedFeature: FEATURE_NAME_TEXT.unnamedFeature,
-  /** 存続期間の操作は押した瞬間に効くことを明記する（N-46 を揃えた残り）。 */
-  intervalImmediateHint:
-    'ここの操作は押した瞬間に効きます（Ctrl+Z で元に戻せます）。',
+  /** 存続期間の欄の断りを、保存の列で言うとき。どちらの欄かを頭に付ける。 */
+  intervalFieldError: (title: string, error: string): string => `${title}: ${error}`,
+  /** ［保存］で存続期間がどう変わるか（保存の列。押すまでは一覧も時間軸も元のまま）。 */
+  saveIntervalEffect: (before: string, after: string): string =>
+    `歴史の錨の存続期間を「${before}」から「${after}」に変えます。`,
+  /** 存続期間を変えると、名前などを書く年に地物が存在しなくなる（一緒に保存できない）。 */
+  intervalLeavesSaveYear: (year: string): string =>
+    `この存続期間にすると、${year}にはこの地物が存在しなくなり、一緒に保存するほかの変更を記録できません。`,
+  /** 名前などの効く歴史の錨と、存続期間の効く歴史の錨が別（一緒に保存できない）。 */
+  saveTouchesOtherAnchor: (savedYear: string, anchorYear: string): string =>
+    `名前などの変更は${savedYear}に、存続期間の変更は${anchorYear}の錨に効くため、一緒には保存できません。` +
+    'どちらか一方の入力を元の値に戻すと、もう一方を保存できます。',
+  /** 開始を見ている年より新しい年へ動かすと、名前などを書く相手が別の歴史の錨になる（一緒に保存できない）。 */
+  saveStartPassesYear: (year: string): string =>
+    `この開始にすると、${year}はこの錨の期間から外れるため、名前などと存続期間を一緒には保存できません。` +
+    'どちらか一方の入力を元の値に戻すと、もう一方を保存できます。',
 
   // -- 存続期間編集 (HB3-12, FR-54〜FR-59) ------------------------------------
-  /** Edit the anchor's appear-year (U09 changeStart). */
-  startYearEditLabel: '開始年',
-  /** Edit the anchor's disappear-year (U09 setEnd). */
-  endYearEditLabel: '終了年',
   /** Title of the 開始 year/month/day input (FR-70 — shared YearMonthDayInput). */
   intervalStartTitle: '開始',
   /** Title of the 終了 year/month/day input (FR-70 — shared YearMonthDayInput). */
@@ -143,14 +152,12 @@ export const PROPERTY_STRINGS = {
    * coarser granularity (年のみ / 年月まで) — 空欄=未指定を明示 (FR-70, 教訓 5.18).
    */
   intervalGranularityHint: '月・日は「未指定」で省略できます（年のみ／年月まで）。',
-  /** Apply the existence-period edit. */
-  intervalApplyLabel: '反映',
   /** Clear the end (open-ended / 継続中, U09 setEnd null). */
   intervalClearEndLabel: '継続中にする',
   /**
    * FR-70 (F2): switch an open-ended (継続中) end into concrete date entry. Required
    * before a non-null end TimePoint can be dispatched, so a 継続中 anchor is never
-   * silently closed by an untouched「反映」(存続期間データ保護).
+   * silently closed by a save that did not touch it (存続期間データ保護).
    */
   intervalSpecifyEndLabel: '終了を指定',
   /** Delete this anchor (U09 deleteAnchor). */
@@ -201,8 +208,8 @@ export const PROPERTY_STRINGS = {
   detailDocTextareaLabel: '作業メモ',
   /** Shown when the作業メモ has no content yet. */
   detailDocEmpty: '作業メモはまだありません。',
-  /** 作業メモに専用の保存ボタンが無いことを言う（N-46 を揃えた結果）。 */
-  detailDocSaveHint: '名前や見た目と一緒に、下の保存ボタンで確定します。',
+  /** 作業メモと存続期間に専用の保存ボタンが無いことを言う（N-46 を揃えた結果）。 */
+  savedTogetherHint: '名前や見た目と一緒に、下の保存ボタンで確定します。',
 
   // -- 地物種別 (種別) の日本語表示ラベル (要件定義書 §4) --------------------
   // 詳細パネル等の「種別」行に出るドメイン kind の日本語名。ドメインの
@@ -255,6 +262,9 @@ export const PROPERTY_STRINGS = {
   /** 打ちかけの間にプロジェクトを開き直したとき、［元の場所へ戻る］を押せなくする理由（B32）。 */
   draftDiscardKeepProjectLoaded:
     'プロジェクトが切り替わったので、入力していた場所へ戻って続けることはできません。入力中の内容を捨ててください。',
+  /** ［元の場所へ戻る］を選んでも残せない存続期間の入力があるとき、確認の文に続ける。 */
+  draftDiscardIntervalLost: (fields: readonly string[]): string =>
+    `歴史の錨が変わったため、［元の場所へ戻る］を選んでも、存続期間の${fields.join('と')}に入力した内容は残りません。`,
   draftDiscardDrop: '入力中の内容を捨てる',
   /** 打ちかけの発生場所の言い方（地物名＋年）。 */
   draftOrigin: (featureName: string, year: string): string => `${featureName}（${year}）`,

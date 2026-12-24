@@ -139,6 +139,7 @@ export function useShortcuts(options: UseShortcutsOptions): void {
   const onSuspendedRefusal = options.onSuspendedRefusal;
   const onSliderRefusal = options.onSliderRefusal;
 
+  // 欄の履歴は画面全体で 1 つだけ付ける。このフックを 2 か所で使うと、打鍵が二重に積まれる。
   useEffect(() => attachTextHistory(document), []);
 
   useEffect(() => {

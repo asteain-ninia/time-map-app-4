@@ -42,7 +42,9 @@ import {
   createAnchorIntervalCommandForRoot,
   createLiveIntervalBinding,
   previewAnchorIntervalForRoot,
+  type RecordEditStep,
 } from './consistency-interval-binding';
+import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import {
@@ -52,7 +54,10 @@ import {
   buildSetEndIntent,
   intervalRejectionMessage,
   type AnchorIntervalEditIntent,
+  type PropertyEditValues,
 } from './property/index';
+import { valuesFromFeature } from './property/edit-intent';
+import { featureByIdAt } from './live-lookup';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
 
 const calendar = getCalendar('gregorian');
@@ -902,7 +907,7 @@ describe('同じ値を置き直す編集は 1 手として積まない（バグ�
     expect(other.result.status).toBe(PROCESS_STATUS.Committed);
   });
 
-  it('開始を同じ年へ「反映」→ 断る。終わりのある錨で「継続中にする」は通る（終わりが外れる）', () => {
+  it('開始を同じ年へ置き直す → 断る。終わりのある錨で「継続中にする」は通る（終わりが外れる）', () => {
     const root = project([
       history('A', [{ year: 1000, end: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
     ]);
@@ -915,6 +920,16 @@ describe('同じ値を置き直す編集は 1 手として積まない（バグ�
     expect(cleared.result.status).toBe(PROCESS_STATUS.Committed);
   });
 });
+
+/** 画面と同じく自動配色まで合わせて記録する命令と、その後の根。 */
+function recorded(root: DomainRoot, steps: readonly RecordEditStep[]) {
+  const begun = bindingOf(root).start(...steps);
+  if (!begun.ok || begun.result.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
+  const command = begun.recolored
+    ? begun.result.command
+    : maybeComposeAutoRecolor(begun.result.command, root, begun.recolorAt);
+  return { command, state: command.execute(root).state };
+}
 
 describe('終わらせた上位領域の終わりを外す・後ろへ延ばす（5 回目の 1-1）— 確定の手続きで、下位領域を戻す', () => {
   // 上位領域 P と下位領域 A・B が、それぞれ自分の歴史の錨を持つ形。B の西の辺の 2 頂点は A の a1・a2 を共有する。
@@ -969,6 +984,167 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     expect(projectsEqual(reopened(after), after)).toBe(true);
     // 取り消し 1 回で、終わらせた直後（A・B が最上位）へ戻る。
     expect(un.result.command.undo(after).state).toBe(mid);
+  });
+
+  // B29: 右サイドバーの［保存］は、存続期間と名前などを 1 つの取り消し単位で確定する。
+  it('終わりを外す・開始を早める・改名を 1 回で確定すると、1 つずつ確定したのと同じ記録になり、下位領域も戻る。取り消しは 1 回', () => {
+    const p = asFeatureId('P');
+    const ended = started(nestedRoot(), buildEndHereIntent(p, anchorOf('P', 1000), timePointYear(1500)));
+    if (ended.result.status !== PROCESS_STATUS.Committed) throw new Error('終わらせられなかった');
+    const mid = ended.result.state;
+    const values = valuesFromFeature(featureByIdAt(mid, timePointYear(1200), p)!);
+    const steps = [
+      buildSetEndIntent(p, anchorOf('P', 1000), null),
+      buildChangeStartIntent(p, anchorOf('P', 1000), timePointYear(900)),
+      { featureId: p, editTime: timePointYear(1200), attributes: { ...values, name: '改名した P' } },
+    ] as const;
+    const { command, state: after } = recorded(mid, steps);
+    let oneByOne = mid;
+    for (const step of steps) oneByOne = recorded(oneByOne, [step]).state;
+    // 名前の保存で作った歴史の錨の番号は、作るたびに違う。
+    const plain = (r: DomainRoot): unknown =>
+      r.histories.map((h) => ({
+        id: h.featureId,
+        entries: h.series.entries.map((e) => ({ start: e.start, end: e.end, snapshot: e.anchor.snapshot })),
+      }));
+    expect(plain(after)).toEqual(plain(oneByOne));
+    expect(parentAt(after, 'A', 1600)).toBe('P');
+    expect(featureByIdAt(after, timePointYear(1100), p)?.attributes.name).toBe('Pの名');
+    expect(featureByIdAt(after, timePointYear(1600), p)?.attributes.name).toBe('改名した P');
+    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(command.undo(after).state).toBe(mid);
+  });
+
+  it('一覧がそろっていない集約地物で、開始を動かした歴史の錨がまとまって消えても、一緒に打った終了は 1 つずつの確定と同じに効く', () => {
+    const p = asFeatureId('P');
+    const tile = (id: string, west: number, year: number, parent?: string) => {
+      const { feature, vertices } = leafTile(id, west, 0, 10, 10, parent);
+      return { year, features: [feature], vertices };
+    };
+    // z は 900〜1300 年だけ最上位なのに、P の一覧には 900 年の区切りが無い。y は 1300 年から P に入る。
+    const root = project([
+      history('P', [
+        { year: 500, features: [aggregate('P', ['z'])], vertices: [] },
+        { year: 1300, features: [aggregate('P', ['y', 'z'])], vertices: [] },
+      ]),
+      history('y', [tile('y', 20, 500), tile('y', 20, 1300, 'P')]),
+      history('z', [tile('z', 0, 500, 'P'), tile('z', 0, 900), tile('z', 0, 1300, 'P')]),
+    ]);
+    const move = buildChangeStartIntent(p, anchorOf('P', 1300), timePointYear(700));
+    const setEnd = (anchorId: typeof move.anchorId) => buildSetEndIntent(p, anchorId, timePointYear(800));
+    const moved = recorded(root, [move]).state;
+    const series = moved.histories.find((h) => h.featureId === p)!.series;
+    expect(series.entries.some((e) => e.anchor.id === move.anchorId)).toBe(false);
+    const now = resolveAt(series, timePointYear(700), calendar);
+    if (now.kind !== 'present') throw new Error('700 年に P が居ない');
+    const together = recorded(root, [move, setEnd(move.anchorId)]);
+    const oneByOne = recorded(moved, [setEnd(now.entry.anchor.id)]).state;
+    expect(projectsEqual(together.state, oneByOne)).toBe(true);
+    expect(featureByIdAt(together.state, timePointYear(750), p) !== undefined).toBe(true);
+    expect(featureByIdAt(together.state, timePointYear(850), p) !== undefined).toBe(false);
+  });
+
+  // 隣り合う b・c。b の操作で、b と c の自動配色が合わせ直される。
+  const besideC = (b: { readonly end?: number; readonly manual?: boolean }): DomainRoot => {
+    const [tb, tc] = [leafTile('b', 10, 0, 10, 10), leafTile('c', 20, 0, 10, 10, undefined, [leafTile('b', 10, 0, 10, 10)])];
+    const fb = b.manual === true
+      ? { ...tb.feature, color: createColorInfo(false, '#aa0000', '#405060', '#708090') }
+      : tb.feature;
+    return project([
+      history('b', [{ year: 1000, ...(b.end === undefined ? {} : { end: b.end }), features: [fb], vertices: tb.vertices }]),
+      history('c', [{ year: 900, features: [tc.feature], vertices: tc.vertices }]),
+    ]);
+  };
+  const b = asFeatureId('b');
+  const start = (year: number) => buildChangeStartIntent(b, anchorOf('b', 1000), timePointYear(year));
+  const save = (root: DomainRoot, year: number, patch: Partial<PropertyEditValues>) => ({
+    featureId: b,
+    editTime: timePointYear(year),
+    attributes: { ...valuesFromFeature(featureByIdAt(root, timePointYear(year), b)!), ...patch },
+  });
+  it.each<readonly [string, DomainRoot, (root: DomainRoot) => readonly RecordEditStep[], number]>([
+    ['自動配色を許可してから開始を早める（同じ中身の歴史の錨を増やさない）', besideC({ manual: true }),
+      (root) => [save(root, 1000, { autoColorEnabled: true }), start(950)], 1],
+    ['終わりを延ばしてから、元の終わりより新しい年へ開始を動かす', besideC({ end: 1200 }),
+      () => [buildSetEndIntent(b, anchorOf('b', 1000), timePointYear(1500)), start(1300)], 1],
+    ['開始を早めてから名前を変える（触っていない色は、開始の操作で合わせ直した色のまま）', besideC({}),
+      (root) => [start(950), save(root, 1100, { name: '改名' })], 2],
+  ])('自動配色も、1 つずつ確定したのと同じになる: %s', (_name, root, stepsOf, count) => {
+    const steps = stepsOf(root);
+    const together = recorded(root, steps);
+    let oneByOne = root;
+    for (const step of steps) {
+      // 画面では、手前の保存で変わった色が欄に出てから次を保存する。
+      const next = 'op' in step
+        ? step
+        : save(oneByOne, step.editTime.year, step.attributes.name === '改名' ? { name: '改名' } : { autoColorEnabled: true });
+      oneByOne = recorded(oneByOne, [next]).state;
+    }
+    expect(projectsEqual(together.state, oneByOne)).toBe(true);
+    expect(together.state.histories.find((h) => h.featureId === b)?.series.entries).toHaveLength(count);
+    expect(together.command.undo(together.state).state).toBe(root);
+    expect(together.command.redo(root).state).toEqual(together.state);
+  });
+
+  // 重なりの解決（いつも b を残す）を通って確定した後の根。
+  const resolvedRecording = (root: DomainRoot, steps: readonly RecordEditStep[]): DomainRoot => {
+    const binding = bindingOf(root);
+    const begun = binding.start(...steps);
+    if (!begun.ok) throw new Error(begun.reason.code);
+    const result = begun.result.status !== PROCESS_STATUS.ConflictsPending
+      ? begun.result
+      : binding.applyResolutionsFor(begun.proposal)(begun.result.conflicts.map((c) => ({
+          conflictId: c.id,
+          priorityFeatureId: b,
+          adjustFeatureId: c.a.featureId === b ? c.b.featureId : c.a.featureId,
+        })));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const command = begun.recolored ? result.command : maybeComposeAutoRecolor(result.command, root, begun.recolorAt);
+    return command.execute(root).state;
+  };
+  const wideB = leafTile('b', 7, 0, 13, 10);
+  const plainA = leafTile('a', 0, 0, 10, 10);
+  const plainB = leafTile('b', 10, 0, 10, 10, undefined, [plainA]);
+  const overlapping = {
+    '開始を早めた年にだけ居る隣と重なる': project([
+      history('a', [{ year: 900, end: 1100, features: [plainA.feature], vertices: plainA.vertices }]),
+      history('b', [{ year: 1000, end: 1100, features: [plainB.feature], vertices: plainB.vertices },
+        { year: 1100, features: [wideB.feature], vertices: wideB.vertices }]),
+    ]),
+    // もともと隣り合って同じ色のままの記録は、1 つずつの保存でも合わせ直さない。
+    'もともと隣り合う面が同じ色': project([
+      history('a', [{ year: 1400, features: [plainA.feature], vertices: plainA.vertices }]),
+      history('b', [{ year: 900, end: 1400, features: [wideB.feature], vertices: wideB.vertices },
+        { year: 1400, end: 1550, features: [plainB.feature], vertices: plainB.vertices }]),
+    ]),
+  };
+  it.each([
+    ['開始を早めた年にだけ居る隣と重なる', 1100, 1050, 1150],
+    ['もともと隣り合う面が同じ色', 1400, 1450, null],
+  ] as const)('重なりを解いて確定しても、自動配色は 1 つずつ確定したのと同じになる: %s', (name, anchorYear, from, until) => {
+    const root = overlapping[name];
+    const anchor = anchorOf('b', anchorYear);
+    const steps = [
+      buildChangeStartIntent(b, anchor, timePointYear(from)),
+      buildSetEndIntent(b, anchor, until === null ? null : timePointYear(until)),
+    ];
+    const together = resolvedRecording(root, steps);
+    let oneByOne = root;
+    for (const step of steps) oneByOne = resolvedRecording(oneByOne, [step]);
+    const colorsIn = (r: DomainRoot): unknown => ['a', 'b'].map((id) => [1050, 1120, 1200, 1420, 1450, 1500, 1600].map((year) =>
+      featureByIdAt(r, timePointYear(year), asFeatureId(id))?.color.fillColor));
+    expect(colorsIn(together)).toEqual(colorsIn(oneByOne));
+  });
+
+  it('並べた操作のどれかが断られたら、全体を断る', () => {
+    const root = nestedRoot();
+    const p = asFeatureId('P');
+    const values = valuesFromFeature(featureByIdAt(root, timePointYear(1200), p)!);
+    const begun = bindingOf(root).start(
+      buildSetEndIntent(p, anchorOf('P', 1000), timePointYear(1100)),
+      { featureId: p, editTime: timePointYear(1200), attributes: { ...values, name: '改名した P' } },
+    );
+    expect(begun).toEqual({ ok: false, reason: { code: 'absentAtSaveTime', at: timePointYear(1200) } });
   });
 
   it('延ばした期間に戻せる下位領域が居なければ、延ばした期間は直前の年の下位領域を合わせた形の末端地物になる（B74）。取り消し 1 回で戻る', () => {
