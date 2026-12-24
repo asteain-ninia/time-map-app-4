@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
+import { RESOLVED_STRINGS } from '../src/ui/conflict/strings';
 import {
   addInputLayerBox,
   armAddAreaTool,
@@ -306,11 +307,12 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
     }
   });
 
-  test('隣の中にすっぽり入る飛び地: 隣を残すと飛び地が消え、飛び地を残すと隣に穴が開く', async () => {
+  test('隣の中にすっぽり入る飛び地: 隣を残すと何も変わらないので確定せず、飛び地を残すと隣に穴が開く', async () => {
     const { app, page } = await launchApp();
     try {
       const { cx, cy, arlakId, baakaId } = await twoFaces(page);
       const before = await drawnShapes(page);
+      const undo = (await page.getByTestId('app-can-undo').textContent()) ?? '';
       const inside = rect(cx + 100, cy, 15, 15);
 
       // 隣（バアカ）を残す。
@@ -324,17 +326,14 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       await page.getByTestId('conflict-apply').click();
       await expect(dialog).toHaveCount(0);
       await expectNoDiscardBoard(page);
-      await expect(page.getByTestId('statusbar-result')).toContainText('の重なりを解消しました（1200年）');
-      // 飛び地は全部差し引かれて消える。バアカも元の面の 1 片も変わらない。
-      expect((await drawnShapes(page))[baakaId]).toEqual(before[baakaId]);
-      expect((await drawnShapes(page))[arlakId]!.length).toBe(1);
-      await page.keyboard.press('Control+z');
-      await expect.poll(async () => drawnShapes(page)).toEqual(before);
+      // 飛び地は全部差し引かれて消え、記録は元と同じ。確定せずにそう言い、打った点は残る（B519）。
+      await expect(page.getByTestId('statusbar-result')).toContainText(RESOLVED_STRINGS.unchangedBackToTool);
+      expect(await drawnShapes(page)).toEqual(before);
+      await expect(page.getByTestId('app-can-undo')).toHaveText(undo);
+      await expect(page.getByTestId('ring-edit-vertex-count')).toHaveText(String(inside.length));
 
-      // 飛び地（アルラーク国）を残す。
-      await page.getByTestId('tool-edit.select').click();
-      await armRingOn(page, cx - 220, cy);
-      await drawRingAndConfirm(page, inside);
+      // もう一度確定して、飛び地（アルラーク国）を残す。
+      await page.getByTestId('ring-edit-confirm').click();
       await expect(dialog).toBeVisible();
       await keepFace(row, 'アルラーク国');
       await page.getByTestId('conflict-apply').click();
