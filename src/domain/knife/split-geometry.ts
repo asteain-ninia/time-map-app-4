@@ -423,7 +423,10 @@ export function alignFaceToDrawing(
   let gains = false;
   for (const [i, piece] of usual.entries()) {
     const other = near[i]!;
-    if (Math.abs(piece[0]![0]!.lon - other[0]![0]!.lon) < 180 || meets(piece) === meets(other)) continue;
+    const from = piece[0]?.[0], to = other[0]?.[0];
+    // 壊れた記録の、外周に頂点の無い片は、どちらの周でも触れない。
+    if (from === undefined || to === undefined) continue;
+    if (Math.abs(from.lon - to.lon) < 180 || meets(piece) === meets(other)) continue;
     if (meets(piece)) return usual;
     gains = true;
   }

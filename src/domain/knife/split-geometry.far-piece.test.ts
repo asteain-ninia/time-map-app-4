@@ -109,6 +109,12 @@ describe('先頭の片から半周離れた片の分割と穴あけ', () => {
     expect(split(country(far, upper, lower), 'open', line)?.cuts).toEqual(expected);
   });
 
+  it('外周に頂点の無い壊れた片が混じっていても、分割と穴あけの判定が例外で止まらない', () => {
+    const broken = country(['島', ISLAND], ['空', []], ['本土', MAINLAND]);
+    expect(() => split(broken, 'open', [[165, 0], [195, 0]])).not.toThrow();
+    expect(() => drill(broken, [[172, -5], [178, -5], [178, 5], [172, 5]])).not.toThrow();
+  });
+
   it('いま線が触れている広い片から離れる向きには、面を揃え直さない', () => {
     // 線の始まり（-104 度）は広い片（70〜270 度）の中なので、切れない線（FR-90）。線の側の周へ揃えると、広い片の
     // 端が線から外れ、始まりが外に見えて島だけが切れる。
