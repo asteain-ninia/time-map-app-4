@@ -1,0 +1,244 @@
+// 集約地物を含む合体（結合）で、**合体した年より新しい年に起きること**を、結合のダイアログが確定の前に言うための 1 本。
+// 確定（`editing/apply-merge-proposal.ts` の `applyMergeProposal`）と同じ計画（結果地物の直轄領の形は `result-direct-domain.ts`、
+// 主体と下位領域の行く末は `later-anchors.ts` の `planMergeLater`）を、確定の前の記録に当てて読む（教訓 5.26 / 5.44）。純粋。
+// 確定は、主体の終わりで外れる土地・結果地物の終わり・主体の戻りを計画に持たず、切った後の記録から決める（下位領域の居ない年を
+// 切る所）。ここでは、計画の区間に記録の所属を重ねて読む。確定した記録と同じになることは、性質テスト
+// （`later-anchors.adoption.property.test.ts`・`ui/merge/merge-result-direct-domain.property.test.tsx`）が確かめる。
+//
+// **決まり**
+// - 形: 結果地物の直轄領の形（座標）が変わる年と、その変化の元の主体。
+// - 終わり: 主体が結果地物の中に存在しなくなる年。主体の記録が終わる年のほか、記録は続いていても下位領域が全部居なくなって
+//   存在しないと読む年（`hierarchy/existence.ts`）も入る。混在の合体（結合）で下位領域として続く末端地物が終わる年も同じ。
+//   その年に主体の下に居た土地が、どれも結果地物から外れないなら言わない（州がその年からほかの主体の下へ移る形）。
+// - 結果地物の終わり: どの主体も結果地物の中に存在しなくなる年。その年の主体の終わりは言わない（末端地物どうしと同じ）。
+// - 戻り: 時間的飛び地の後に、主体が元の地物としてまた存在する最初の年。確定は、戻る年の下位領域が一緒に合体した地物だけなら
+//   主体を戻さないので、それも除く。
+
+import { insideAny, intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from '../affiliation/interval-edit';
+import { FEATURE_KIND } from '../feature';
+import {
+  aggregateRecordIntervals,
+  existenceIndexOf,
+  existenceIntervals,
+  existingChildIntervals,
+  type ExistenceIndex,
+} from '../hierarchy/existence';
+import type { FeatureId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import type { Calendar } from '../time/calendar';
+import { compare, isWithin } from '../time/normalized';
+import type { TimePoint } from '../time/time-point';
+
+import { planMergeLater, type MergeTargetFate } from './later-anchors';
+import { previewMergeDirectDomain, type DirectDomainChange, type MergeDirectDomainPlan } from './result-direct-domain';
+import { mergeResultEndAt } from './result-period';
+
+/** 合体した年より新しい 1 つの時点に起きること。 */
+export interface MergeLaterEvent {
+  readonly at: TimePoint;
+  /** 結果地物の直轄領の形の変化の元の主体。 */
+  readonly changed: readonly DirectDomainChange[];
+  /** 終わって、結果地物からその部分が外れる主体。 */
+  readonly ended: readonly FeatureId[];
+}
+
+export type MergeLaterEvents =
+  | {
+      readonly kind: 'ok';
+      /** 古い順。結果地物の終わりは入らない。 */
+      readonly events: readonly MergeLaterEvent[];
+      /** 結果地物の終わり（null は終わり無し）。 */
+      readonly end: TimePoint | null;
+      /** 元の地物としてまた現れる主体と、その最初の時点。 */
+      readonly returns: readonly { readonly featureId: FeatureId; readonly at: TimePoint }[];
+      /** 結合で消える地物の行く末。 */
+      readonly fates: readonly MergeTargetFate[];
+    }
+  | Extract<MergeDirectDomainPlan, { readonly kind: 'refused' }>;
+
+/** 結果地物の中の、主体と下位領域の居場所を記録から読む口。`memberIn` は、主体ごとの、結果地物に入っている区間。 */
+function createResultReader(
+  index: ExistenceIndex,
+  memberIn: ReadonlyMap<FeatureId, readonly TimeInterval[]>,
+  endingIds: ReadonlySet<FeatureId>,
+) {
+  const { calendar } = index;
+  const holdsAt = ({ start, end }: TimeInterval, t: TimePoint): boolean => isWithin(t, start, end, calendar);
+  /** 区間が `t` の直前まで続いているか。 */
+  const justBefore = ({ start, end }: TimeInterval, t: TimePoint): boolean =>
+    compare(start, t, calendar) < 0 && (end === null || compare(end, t, calendar) >= 0);
+
+  /** 地物 `id` が、`t`（`holds` が {@link justBefore} なら、その直前）に結果地物の中（主体そのもの・主体の下）に居るか。 */
+  const inResult = (id: FeatureId, t: TimePoint, holds: (iv: TimeInterval, t: TimePoint) => boolean): boolean => {
+    const walked = new Set<FeatureId>();
+    let current: FeatureId | undefined = id;
+    while (current !== undefined && !walked.has(current)) {
+      walked.add(current);
+      const spans: readonly { readonly interval: TimeInterval; readonly parentId: FeatureId | undefined }[] =
+        index.spansOf.get(current) ?? [];
+      const span = spans.find((s) => holds(s.interval, t));
+      if (span === undefined) return false;
+      if ((memberIn.get(current) ?? []).some((iv) => holds(iv, t))) return true;
+      current = span.parentId;
+    }
+    return false;
+  };
+
+  /**
+   * `t` の直前に主体 `targetId` の下に居た土地。`ownLand` は、結果地物の直轄領に合わさる自分の土地（直轄領か、1 枚の面）が
+   * あったか。`children` は、ほかの地物（途中に別の主体を挟むものは、その主体の分）。
+   */
+  const landsBefore = (targetId: FeatureId, t: TimePoint): { readonly ownLand: boolean; readonly children: readonly FeatureId[] } => {
+    const ending = endingIds.has(targetId);
+    const children: FeatureId[] = [];
+    let ownLand = false;
+    if (index.spansOf.get(targetId)?.some((s) => s.kind !== FEATURE_KIND.Aggregate && justBefore(s.interval, t)) === true) {
+      if (ending) ownLand = true;
+      else children.push(targetId);
+    }
+    const walked = new Set<FeatureId>([targetId]);
+    const queue: FeatureId[] = [targetId];
+    for (let parentId = queue.pop(); parentId !== undefined; parentId = queue.pop()) {
+      for (const { childId, span } of index.pointingAt.get(parentId) ?? []) {
+        if (walked.has(childId) || !justBefore(span.interval, t)) continue;
+        if ((memberIn.get(childId) ?? []).some((iv) => justBefore(iv, t))) continue;
+        walked.add(childId);
+        if (ending && span.directDomainOf === targetId) ownLand = true;
+        else if (span.kind === FEATURE_KIND.Aggregate) queue.push(childId);
+        else children.push(childId);
+      }
+    }
+    return { ownLand, children };
+  };
+  return {
+    landsBefore,
+    inResultAt: (id: FeatureId, t: TimePoint): boolean => inResult(id, t, holdsAt),
+    inResultBefore: (id: FeatureId, t: TimePoint): boolean => inResult(id, t, justBefore),
+  };
+}
+
+/**
+ * 地物の記録が、合体の後も数えられる中身（自分の面か、存在する下位領域）を持つ区間を読む口。下位領域が主体なら、`inside`（結果地物に
+ * 入っている間の主体を読むとき。その中身は結果地物の下へ移る）では、その主体も結果地物に入っている間だけ数える。そうでなければ、
+ * 入っていない間だけ数える（入っている間は、書かれた上位領域の下に居ない）。間に挟まる集約地物も、同じ決まりで下まで
+ * たどる（下位領域が一緒に合体した地物だけなら、確定でその集約地物も居なくなる）。
+ */
+function createOccupiedReader(
+  index: ExistenceIndex,
+  memberIn: ReadonlyMap<FeatureId, readonly TimeInterval[]>,
+  endingIds: ReadonlySet<FeatureId>,
+  inside: boolean,
+): (id: FeatureId) => readonly TimeInterval[] {
+  const { calendar } = index;
+  const known = new Map<FeatureId, readonly TimeInterval[]>();
+  const walking = new Set<FeatureId>();
+  const occupied = (id: FeatureId): readonly TimeInterval[] => {
+    const done = known.get(id);
+    if (done !== undefined) return done;
+    // 所属が輪になった壊れた記録でも止まるように、たどっている地物を覚える（教訓 5.28）。
+    if (walking.has(id)) return [];
+    walking.add(id);
+    const asOneLand = (index.spansOf.get(id) ?? []).filter((s) => s.kind !== FEATURE_KIND.Aggregate).map((s) => s.interval);
+    const withChildren = existingChildIntervals(index, id).flatMap(({ childId, interval }) => {
+      const counted = intersectIntervals([interval], occupied(childId), calendar);
+      const member = memberIn.get(childId);
+      if (member === undefined || (inside && !endingIds.has(childId))) return counted;
+      return (inside ? intersectIntervals : subtractIntervals)(counted, member, calendar);
+    });
+    walking.delete(id);
+    const out = mergeIntervals(
+      [...asOneLand, ...intersectIntervals(mergeIntervals(withChildren, calendar), aggregateRecordIntervals(index, id), calendar)],
+      calendar,
+    );
+    known.set(id, out);
+    return out;
+  };
+  return occupied;
+}
+
+/**
+ * 集約地物を含む `targetIds` を `at` に合体（結合）するとき、より新しい年に起きること（先頭の決まり）。`endingIds` は、結合で
+ * 消える主体（`mergeEndingTargets`）。結果地物の直轄領の形を作れない年があれば、その断りを返す。
+ */
+export function planMergeLaterEvents(
+  histories: readonly FeatureHistory[],
+  targetIds: readonly FeatureId[],
+  endingIds: readonly FeatureId[],
+  at: TimePoint,
+  calendar: Calendar,
+): MergeLaterEvents {
+  const directDomain = previewMergeDirectDomain(histories, endingIds, at, calendar);
+  if (directDomain.kind === 'refused') return directDomain;
+
+  const index = existenceIndexOf(histories, calendar);
+  const targets = [...new Set(targetIds)];
+  const ending = new Set<FeatureId>(endingIds);
+  const later = planMergeLater(histories, targets, endingIds, undefined, at, calendar);
+  const reader = createResultReader(index, later.leaving, ending);
+
+  const existsAt = (id: FeatureId, t: TimePoint): boolean => insideAny(t, existenceIntervals(index, id), calendar);
+  const occupiedInside = createOccupiedReader(index, later.leaving, ending, true);
+  const occupiedOutside = createOccupiedReader(index, later.leaving, ending, false);
+  // 主体ごとの、結果地物の中に存在する区間の終わり。
+  const stays = targets.map((featureId) => ({
+    featureId,
+    ends: intersectIntervals(
+      (ending.has(featureId) ? occupiedInside : occupiedOutside)(featureId),
+      later.leaving.get(featureId) ?? [],
+      calendar,
+    ).map((iv) => iv.end),
+  }));
+  // 下位領域として続く末端地物の、結果地物の中で終わる時点（結果地物の下の、ほかの地物の下へ移ってから終わることもある）。
+  const endsBelow = (featureId: FeatureId): readonly TimePoint[] =>
+    occupiedOutside(featureId).flatMap(({ end: t }) =>
+      t !== null && compare(t, at, calendar) > 0 && reader.inResultBefore(featureId, t) ? [t] : [],
+    );
+  let end = mergeResultEndAt(histories, targets, at, calendar);
+  const lastEnds = stays.map(({ ends }) => ends.at(-1) ?? null);
+  if (lastEnds.every((t) => t !== null)) {
+    const last = lastEnds.reduce((a, b) => (compare(a, b, calendar) >= 0 ? a : b));
+    if (end === null || compare(last, end, calendar) < 0) end = last;
+  }
+
+  const events: { at: TimePoint; changed: readonly DirectDomainChange[]; ended: FeatureId[] }[] = [];
+  const eventAt = (t: TimePoint) => {
+    let event = events.find((e) => compare(e.at, t, calendar) === 0);
+    if (event === undefined) events.push((event = { at: t, changed: [], ended: [] }));
+    return event;
+  };
+  for (const step of directDomain.steps) {
+    eventAt(step.at).changed = step.changed.filter(({ featureId }) => existsAt(featureId, step.at));
+  }
+  for (const { featureId, ends } of stays) {
+    for (const t of ending.has(featureId) ? ends : endsBelow(featureId)) {
+      if (t === null || existsAt(featureId, t)) continue;
+      const { ownLand, children } = reader.landsBefore(featureId, t);
+      const landChanges = directDomain.steps.some((step) => compare(step.at, t, calendar) === 0);
+      if ((ownLand && landChanges) || children.some((id) => !reader.inResultAt(id, t))) eventAt(t).ended.push(featureId);
+    }
+  }
+
+  const returns = targets.flatMap((featureId) => {
+    const stints = occupiedOutside(featureId);
+    if (!ending.has(featureId)) {
+      // 下位領域として続く末端地物は、結果地物の中で終わった後の、外で現れる最初の年。結果地物の下に戻る年は言わない（B558）。
+      const [firstEnd] = endsBelow(featureId);
+      if (firstEnd === undefined) return [];
+      const back = stints.find((iv) => compare(iv.start, firstEnd, calendar) >= 0 && !reader.inResultAt(featureId, iv.start));
+      return back === undefined ? [] : [{ featureId, at: back.start }];
+    }
+    const leftAt = later.leaving.get(featureId)?.at(-1)?.end;
+    if (leftAt === undefined || leftAt === null) return [];
+    const [back] = intersectIntervals(stints, [{ start: leftAt, end: null }], calendar);
+    return back === undefined ? [] : [{ featureId, at: back.start }];
+  });
+  return {
+    kind: 'ok',
+    events: events
+      .filter((e) => (e.changed.length > 0 || e.ended.length > 0) && (end === null || compare(e.at, end, calendar) < 0))
+      .sort((a, b) => compare(a.at, b.at, calendar)),
+    end,
+    returns,
+    fates: later.fates,
+  };
+}
