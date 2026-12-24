@@ -190,12 +190,12 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
                         className="parent-tree__indent"
                         style={{ width: `${String(row.indent * 12)}px` }}
                       />
-                      <span className="parent-tree__name">{row.name}</span>
+                      <span className="parent-tree__name" title={row.name}>{row.name}</span>
                       {row.qualifier !== null && (
-                        <span className="parent-tree__qualifier">{row.qualifier}</span>
+                        <span className="parent-tree__qualifier" title={row.qualifier}>{row.qualifier}</span>
                       )}
                       {row.kindLabel !== '' && (
-                        <span className="parent-tree__kind">{row.kindLabel}</span>
+                        <span className="parent-tree__kind" title={row.kindLabel}>{row.kindLabel}</span>
                       )}
                       {absentIds.has(row.featureId) && (
                         <span

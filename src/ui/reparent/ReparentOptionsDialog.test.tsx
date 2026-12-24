@@ -111,6 +111,42 @@ describe('ReparentOptionsDialog — 台帳と同じツリーから親を選ぶ�
     expect(screen.getByTestId('reparent-parent-existing-pick-expand-agg')).toBeInTheDocument();
   });
 
+  it('B474: 省略される長い親候補名も全文を確認できる', () => {
+    const name = 'VeryLongUnbrokenParentName'.repeat(20);
+    mount({
+      features: world().map((feature) =>
+        feature.id === asFeatureId('agg')
+          ? { ...feature, attributes: { ...feature.attributes, name } }
+          : feature,
+      ),
+    });
+    const row = screen.getByTestId('reparent-parent-existing-pick-item-agg');
+    expect(row).toHaveTextContent(name);
+    expect(row.querySelector('.parent-tree__name')).toHaveAttribute('title', name);
+  });
+
+  it('B474: 同名を見分ける長い親名と種別も全文を確認できる', () => {
+    const parentName = 'LongParentName'.repeat(30);
+    const kindLabel = 'LongKind'.repeat(30);
+    mount({
+      features: world().map((feature) => {
+        if (feature.id === asFeatureId('agg')) {
+          return { ...feature, attributes: { ...feature.attributes, name: parentName } };
+        }
+        if (feature.id === asFeatureId('a') || feature.id === asFeatureId('lone')) {
+          return { ...feature, attributes: { ...feature.attributes, name: '同名' }, kindLabel };
+        }
+        return feature;
+      }),
+    });
+    fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-expand-agg'));
+    const row = screen.getByTestId('reparent-parent-existing-pick-item-a');
+    const qualifier = row.querySelector('.parent-tree__qualifier');
+    expect(qualifier).toHaveTextContent(parentName);
+    expect(qualifier).toHaveAttribute('title', qualifier?.textContent);
+    expect(row.querySelector('.parent-tree__kind')).toHaveAttribute('title', kindLabel);
+  });
+
   it('絞り込みの欄がある（773 件から名前で探せる）', () => {
     mount();
     const filter = screen.getByTestId('reparent-parent-existing-pick-filter');
