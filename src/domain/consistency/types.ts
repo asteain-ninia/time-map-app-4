@@ -325,6 +325,12 @@ export interface ConsistencyPorts<S, Snapshot> {
     conflict: Conflict,
     resolution: Resolution,
   ) => S | undefined;
+  /** 同じ削りを、年ごとに区切りながら走らせる口。純粋、無指定なら同期の削りを使う。 */
+  readonly applyResolutionSteps?: (
+    state: S,
+    conflict: Conflict,
+    resolution: Resolution,
+  ) => Generator<void, S | undefined, void>;
 
   /**
    * U12 — wrap the net change (current → finalState) as ONE indivisible command

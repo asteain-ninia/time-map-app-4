@@ -37,6 +37,7 @@ import {
   type Conflict,
   type ConflictsPendingResult,
   type EditProposal,
+  type ProcessProgress,
   type ProcessResult,
   type ProcessSteps,
   type SpatialCheckResult,
@@ -191,8 +192,25 @@ function* detectSteps<S, Snapshot>(ports: ConsistencyPorts<S, Snapshot>, state: 
     : yield* ports.detectSpatialSteps(state);
 }
 
+/** 削り自身の区切りがあれば、区切りごとに今の行の進み `progress` を返す。 */
+function* trimSteps<S, Snapshot>(
+  ports: ConsistencyPorts<S, Snapshot>,
+  state: S,
+  conflict: Conflict,
+  resolution: Resolution,
+  progress: ProcessProgress,
+): ProcessSteps<S | undefined> {
+  if (ports.applyResolutionSteps === undefined) return ports.applyResolution(state, conflict, resolution);
+  const steps = ports.applyResolutionSteps(state, conflict, resolution);
+  for (;;) {
+    const step = steps.next();
+    if (step.done === true) return step.value;
+    yield progress;
+  }
+}
+
 /** 同期の呼び手も、同じ段の列を最後まで走らせる。 */
-export function finishProcessSteps<T>(steps: ProcessSteps<T>): T {
+export function finishProcessSteps<T>(steps: Generator<unknown, T, void>): T {
   for (;;) {
     const step = steps.next();
     if (step.done) return step.value;
@@ -318,7 +336,8 @@ export function* applyResolutionSteps<S, Snapshot>(
       ? orderByPriority(conflicts, (c) => byConflict.get(c.id)).order
       : conflicts;
     for (let i = 0; i < trimOrder.length; i += 1) {
-      yield { stage: 'trim', round: round + 1, current: i + 1, total: trimOrder.length };
+      const progress = { stage: 'trim', round: round + 1, current: i + 1, total: trimOrder.length } as const;
+      yield progress;
       const conflict = trimOrder[i]!;
       const resolution = byConflict.get(conflict.id);
       if (resolution === undefined) {
@@ -326,7 +345,7 @@ export function* applyResolutionSteps<S, Snapshot>(
         // missing policy here as an internal inconsistency rather than committing.
         return reject(REJECTION_KIND.Internal, MSG_INTERNAL_ERROR, { conflictId: conflict.id });
       }
-      const next = ports.applyResolution(workState, conflict, resolution);
+      const next = yield* trimSteps(ports, workState, conflict, resolution, progress);
       if (next === undefined) {
         // U06 rejected the difference (degenerate shape): refuse, never commit a
         // broken result (教訓5.22 + R2 defense).

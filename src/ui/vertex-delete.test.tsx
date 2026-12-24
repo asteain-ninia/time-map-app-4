@@ -385,7 +385,7 @@ function makePorts(
   const ports: EditDeletePorts<DomainProject> = {
     getRoot: () => project,
     getTime: () => T,
-    startProcess: (proposal) => binding.startProcess(proposal),
+    startProcess: (proposal, onFinished) => onFinished(binding.startProcess(proposal)),
     recordCommit: (_result, preference) => {
       spy.recordCommit.count += 1;
       spy.recordCommit.last = preference;
@@ -483,7 +483,7 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
   it('a Rejected result keeps selection and records nothing (honest failure, not silent corruption)', () => {
     const { feature, vertices } = lineFixture(4);
     const { ports, spy } = makePorts(projectWith(feature, vertices), {
-      startProcess: () => ({
+      startProcess: (_proposal, onFinished) => onFinished({
         status: PROCESS_STATUS.Rejected,
         kind: 'constraint-violation',
         message: 'rejected for the test',
@@ -514,7 +514,7 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
       },
     ];
     const { ports } = makePorts(projectWith(feature, vertices), {
-      startProcess: () => ({
+      startProcess: (_proposal, onFinished) => onFinished({
         status: PROCESS_STATUS.Rejected,
         kind: 'constraint-violation',
         message: 'rejected for the test',
@@ -535,7 +535,7 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
   it('a ConflictsPending result opens the conflict modal (honest failure), no commit', () => {
     const { feature, vertices } = lineFixture(4);
     const { ports, spy } = makePorts(projectWith(feature, vertices), {
-      startProcess: () => ({
+      startProcess: (_proposal, onFinished) => onFinished({
         status: PROCESS_STATUS.ConflictsPending,
         conflicts: [],
         unresolvedConflictIds: ['x'],
@@ -560,7 +560,7 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
   it('a SURVIVE conflict carries the feature preference AND the vertex-owner to clear (HOLE-1)', () => {
     const { feature, vertices } = lineFixture(4);
     const { ports, spy } = makePorts(projectWith(feature, vertices), {
-      startProcess: () => ({
+      startProcess: (_proposal, onFinished) => onFinished({
         status: PROCESS_STATUS.ConflictsPending,
         conflicts: [],
         unresolvedConflictIds: ['x'],
@@ -580,7 +580,7 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
     // 2-vertex line, delete one → below threshold → delete-feature plan.
     const { feature, vertices } = lineFixture(2);
     const { ports, spy } = makePorts(projectWith(feature, vertices), {
-      startProcess: () => ({
+      startProcess: (_proposal, onFinished) => onFinished({
         status: PROCESS_STATUS.ConflictsPending,
         conflicts: [],
         unresolvedConflictIds: ['x'],

@@ -226,6 +226,24 @@ export function isWithin(
 }
 
 /**
+ * 時刻が `intervals`（半開区間。終わりの null は「ずっと先まで」）のどれかに入るかを答える関数を作る。区間は 1 度だけ
+ * 正規化する。多くの時刻を多くの区間と比べる所（歴史の錨の数だけ、どちらもある）は、これで引く。
+ */
+export function intervalsTest(
+  intervals: readonly { readonly start: TimePoint; readonly end: TimePoint | null }[],
+  calendar: Calendar,
+): (point: TimePoint) => boolean {
+  const spans = intervals.map(({ start, end }) => ({
+    start: normalize(start, calendar),
+    end: end === null ? null : normalize(end, calendar),
+  }));
+  return (point) => {
+    const at = normalize(point, calendar);
+    return spans.some((span) => isWithinNormalized(at, span.start, span.end));
+  };
+}
+
+/**
  * 半開区間 [aStart, aEnd) と [bStart, bEnd) が重なるか（終わりの null は「ずっと先まで」）。端が接するだけ
  * （`aEnd` と `bStart` が同じ時刻）は重ならない。
  */

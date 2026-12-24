@@ -94,5 +94,7 @@ export {
   vertexRenamesOfSnapshot,
   isFeatureUnchanged,
   confirmRelease,
+  prepareRelease,
+  runReleaseProcess,
   buildSnapshot,
 } from './edit-flow';

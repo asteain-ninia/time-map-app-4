@@ -99,7 +99,7 @@ import { BackupListDialog } from './BackupListDialog';
 import { CLOSE_REFUSED_STRINGS, FILE_DROP_STRINGS, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import type { RepairChoices, TriedRepair } from './repair-flow';
 import { buildRepairNamer, type RepairNamer } from './repair-names';
-import { readPausedChange, readProjectDrawing } from '../shell/project-drawing';
+import { readCalculatingEdit, readPausedChange, readProjectDrawing } from '../shell/project-drawing';
 import type { AddDraftStore } from '../add/add-draft-store';
 import type { PropertyDraftStatusStore } from '../property/draft-status';
 import type { LedgerDraftStatusStore } from '../discovery/ledger-draft-status';
@@ -1180,6 +1180,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         return {
           drawing: readProjectDrawing(store),
           pausedChange: readPausedChange(store),
+          calculatingEdit: readCalculatingEdit(store),
           drawingFields: addDraftStore?.readReplacementFields() ?? null,
           propertyDraft: propertyDraftStatus?.readReplacementDraft() ?? null,
           ledgerDraft: ledgerDraftStatus?.readReplacementDraft() ?? null,

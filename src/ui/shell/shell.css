@@ -3925,6 +3925,31 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   text-align: right;
 }
 
+/* 面と頂点の移動・頂点の削除の計算の進み（EditProcessHost）。出てすぐ消えるとちらつくので、少し待ってから現す。
+ * 現れるまでは押せないが、Esc と入力の止めは表示の前から効く。 */
+.edit-process {
+  position: fixed;
+  z-index: 1000;
+  left: 50%;
+  bottom: 96px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 92vw;
+  padding: 8px 12px;
+  transform: translateX(-50%);
+  background: var(--c-surface);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-dialog);
+  animation: edit-process-appear 120ms ease-out 400ms both;
+}
+@keyframes edit-process-appear {
+  from {
+    visibility: hidden;
+    opacity: 0;
+  }
+}
+
 /* 対象の印（`markedFeatures`。増分 7 / 設計書 §D.5・§C.5）。行の升目と、件数の帯。 */
 .ledger__mark {
   flex: 0 0 auto;
