@@ -180,37 +180,32 @@ describe('やり直しで選択が動いたとき、道具の確認が先に 1 �
     });
 
   // 1 つだけ追加した面をやり直すと、「エー」の 1500 年に自動配色の新しい歴史の錨ができる。
-  it('［続ける］の後、入力した終了は残り、残せない開始があるときだけ右サイドバーの確認が出て先に言う', async () => {
-    const field = (part: string): HTMLInputElement =>
-      document.querySelector<HTMLInputElement>(`[data-testid^="anchor-interval-${part}-"][data-testid$="-year"]`)!;
-    const typeEnd = async (app: AppBench): Promise<void> => {
-      act(() => { fireEvent.click(document.querySelector('[data-testid^="anchor-interval-end-"][data-testid$="-specify"]')!); });
-      act(() => { fireEvent.change(field('end'), { target: { value: '1800' } }); });
-      await app.flush();
-    };
+  it('［続ける］の後、残せない終了の入力があれば右サイドバーの確認が出て先に言い、無ければ聞かない', async () => {
+    const endField = (): HTMLInputElement | null =>
+      document.querySelector<HTMLInputElement>('[data-testid^="anchor-interval-end-"][data-testid$="-year"]');
     const app = await withTypedName([-60]);
-    await typeEnd(app);
     await drawFace(app);
     await redoFromMenu(app);
     await app.click('add-draft-discard-no');
     expect(modals()).toBe(0);
     expect(nameInput()).toHaveValue(TYPED);
-    expect([field('start').value, field('end').value]).toEqual(['1500', '1800']);
     cleanup();
 
     const again = await withTypedName([-60]);
-    await typeEnd(again);
-    act(() => { fireEvent.change(field('start'), { target: { value: '900' } }); });
+    act(() => { fireEvent.click(document.querySelector('[data-testid^="anchor-interval-end-"][data-testid$="-specify"]')!); });
+    act(() => { fireEvent.change(endField()!, { target: { value: '1800' } }); });
+    await again.flush();
     await drawFace(again);
     await redoFromMenu(again);
     await again.click('add-draft-discard-no');
     expect(again.text('draft-discard-confirm')).toContain(
-      PROPERTY_STRINGS.draftDiscardIntervalLost([PROPERTY_STRINGS.intervalStartTitle]));
+      PROPERTY_STRINGS.draftDiscardIntervalLost([PROPERTY_STRINGS.intervalEndTitle]));
     expect(modals()).toBe(1);
     await again.click('draft-discard-confirm-cancel');
     expect(modals()).toBe(0);
     expect(nameInput()).toHaveValue(TYPED);
-    expect(field('end').value).toBe('1800');
+    expect(endField()).toBeDisabled();
+    expect(endField()?.value).toBe('');
     expect(again.text('add-vertex-count')).toBe('3');
   });
 

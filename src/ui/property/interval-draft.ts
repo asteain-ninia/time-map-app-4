@@ -4,7 +4,7 @@
 // 欄の下の断り・保存の列の 1 行・保存に渡す操作は、全部 {@link readIntervalDraft} の同じ結果を使う
 // （別々に読むと、画面が言うことと保存の結果が食い違う）。
 
-import { changeStart, hasGapAfter, resolveAt, type AnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
+import { changeStart, hasGapAfter, type AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
@@ -29,11 +29,6 @@ export interface PropertyDraft {
   readonly values: PropertyEditValues;
   /** 編集する歴史の錨が決まらないときは null。 */
   readonly interval: IntervalDraft | null;
-}
-
-/** 確定済みの姿。`series` は、そのときの歴史の錨の並び。 */
-export interface ConfirmedDraft extends PropertyDraft {
-  readonly series: AnchorSeries | null;
 }
 
 /** 確定済みの歴史の錨から、欄の初めの値を作る。 */
@@ -92,70 +87,39 @@ export function propertyDraftsEqual(a: PropertyDraft, b: PropertyDraft, calendar
   return propertyValuesEqual(a.values, b.values) && intervalDraftsEqual(a.interval, b.interval, calendar);
 }
 
-/** {@link rebaseIntervalDraft} の答え。 */
-export interface RebasedInterval {
-  readonly interval: IntervalDraft | null;
-  /** 変えたのに移せなかった欄。 */
-  readonly lostStart: boolean;
-  readonly lostEnd: boolean;
-  /** 変えた終了を、別の歴史の錨へ持ち越したか。 */
-  readonly endMoved: boolean;
-}
-
-/**
- * `to` に出ている歴史の錨が、`from` の歴史の錨の期間を途中で分けてできた新しいもので、同じ終わりを受け継いでいるか。
- * 前からある歴史の錨は、終わりが同じでも当てはまらない（触っていない錨の年を変えない）。
- */
-function inheritsEnd(from: ConfirmedDraft, to: ConfirmedDraft, calendar: Calendar): boolean {
-  const entryIn = (draft: ConfirmedDraft, id: AnchorId | undefined): AnchorEntry | undefined =>
-    draft.series?.entries.find((entry) => entry.anchor.id === id);
-  const older = entryIn(from, from.interval?.anchorId);
-  const newer = entryIn(to, to.interval?.anchorId);
-  if (from.series === null || older === undefined || newer === undefined) return false;
-  if (entryIn(from, newer.anchor.id) !== undefined) return false;
-  const covering = resolveAt(from.series, newer.start, calendar);
-  return covering.kind === 'present' && covering.entry === older && sameTimePoint(older.end, newer.end);
-}
-
-/**
- * 存続期間の入力を、新しい確定値の上へ移す。同じ歴史の錨なら、変えた欄だけを残す。編集していた期間が途中で分かれて、
- * 新しい歴史の錨が終わりを受け継いだときは、変えた終了だけを持ち越す（開始は歴史の錨ごとに違う）。
- * ほかの歴史の錨へは移さず、移せなかった欄を答える。
- */
-export function rebaseIntervalDraft(
+/** 確定値から変えた存続期間の欄の名前。 */
+export function changedIntervalFields(
   draft: IntervalDraft | null,
-  from: ConfirmedDraft,
-  to: ConfirmedDraft,
+  confirmed: IntervalDraft | null,
   calendar: Calendar,
-): RebasedInterval {
-  const [f, t] = [from.interval, to.interval];
-  const kept = { interval: t, lostStart: false, lostEnd: false, endMoved: false };
-  if (draft === null || f === null) return kept;
-  const startChanged = !sameField(draft.start, f.start, calendar);
-  const endChanged = !sameField(draft.end, f.end, calendar);
-  if (t === null) return { ...kept, lostStart: startChanged, lostEnd: endChanged };
-  const sameAnchor = draft.anchorId === t.anchorId;
-  const endMoved = !sameAnchor && endChanged && inheritsEnd(from, to, calendar);
-  const start = startChanged && sameAnchor ? draft.start : t.start;
-  const end = endChanged && (sameAnchor || endMoved) ? draft.end : t.end;
-  return {
-    interval: { anchorId: t.anchorId, start, end },
-    lostStart: startChanged && !sameField(draft.start, start, calendar),
-    lostEnd: endChanged && !sameField(draft.end, end, calendar),
-    endMoved,
-  };
+): readonly string[] {
+  if (draft === null || confirmed === null) return [];
+  return [
+    ...(sameField(draft.start, confirmed.start, calendar) ? [] : [PROPERTY_STRINGS.intervalStartTitle]),
+    ...(sameField(draft.end, confirmed.end, calendar) ? [] : [PROPERTY_STRINGS.intervalEndTitle]),
+  ];
 }
 
-/** 未確定の変更を、新しい確定値の上へ移す（元にした値から変えた項目だけを残す）。 */
+/**
+ * 未確定の変更を、新しい確定値の上へ移す（元にした値から変えた項目だけを残す）。存続期間の入力は、入力したその歴史の錨に
+ * だけ残す。別の歴史の錨へ移すと、触っていない歴史の錨の年が変わる。
+ */
 export function rebasePropertyDraft(
   draft: PropertyDraft,
-  from: ConfirmedDraft,
-  to: ConfirmedDraft,
+  from: PropertyDraft,
+  to: PropertyDraft,
   calendar: Calendar,
 ): PropertyDraft {
+  const values = rebasePropertyValues(draft.values, from.values, to.values);
+  const [d, f, t] = [draft.interval, from.interval, to.interval];
+  if (d === null || f === null || t === null || d.anchorId !== t.anchorId) return { values, interval: t };
   return {
-    values: rebasePropertyValues(draft.values, from.values, to.values),
-    interval: rebaseIntervalDraft(draft.interval, from, to, calendar).interval,
+    values,
+    interval: {
+      anchorId: t.anchorId,
+      start: sameField(d.start, f.start, calendar) ? t.start : d.start,
+      end: sameField(d.end, f.end, calendar) ? t.end : d.end,
+    },
   };
 }
 

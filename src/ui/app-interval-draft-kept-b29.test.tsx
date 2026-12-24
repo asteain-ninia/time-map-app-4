@@ -184,6 +184,24 @@ describe('編集対象は同じまま確定値だけが変わったら、入力�
     pressHistoryKey('z', name);
     expect(nameValue()).toBe('A');
   });
+
+  it('色の確定値だけが変わったときは、名前の欄の文字の履歴を残す', async () => {
+    const app = await editing([{ year: 1000, end: 1200, name: 'A' }], 1100);
+    const fill = (): string | undefined =>
+      featureByIdAt(app.store.getState().domain, timePointYear(1100), fid('b'))?.color.fillColor;
+    type(`${start(0)}-year`, '900');
+    await app.click('save-button');
+    const saved = fill();
+    const name = screen.getByLabelText<HTMLInputElement>(PROPERTY_STRINGS.nameLabel);
+    act(() => name.focus());
+    typeInto(name, 'Ax');
+    await press(app, 'z');
+    expect(fill()).not.toBe(saved);
+    expect(nameValue()).toBe('Ax');
+    act(() => name.focus());
+    pressHistoryKey('z', name);
+    expect(nameValue()).toBe('A');
+  });
 });
 
 describe('編集している歴史の錨の途中に新しい歴史の錨ができたとき', () => {
@@ -199,50 +217,40 @@ describe('編集している歴史の錨の途中に新しい歴史の錨がで�
   const lost = (...fields: string[]): string => PROPERTY_STRINGS.draftDiscardIntervalLost(fields);
 
   it.each([
-    ['行を選んでいない', false],
-    ['行を選んでいる', true],
-  ])('名前と終了: ［元の場所へ戻る］で両方残り、［保存］で新しい歴史の錨の終わりになる（%s）', async (_case, row) => {
+    ['終了', () => { type(`${end(0)}-year`, '1300'); }, [PROPERTY_STRINGS.intervalEndTitle]],
+    ['継続中', (app: AppBench) => app.click(`${end(0)}-clear`), [PROPERTY_STRINGS.intervalEndTitle]],
+    ['開始と終了', () => {
+      type(`${start(0)}-year`, '900');
+      type(`${end(0)}-year`, '1300');
+    }, [PROPERTY_STRINGS.intervalStartTitle, PROPERTY_STRINGS.intervalEndTitle]],
+  ] as const)('%s: 残らないと確認の文で先に言う。戻ると名前だけが残り、［保存］しても存続期間は変わらない', async (_case, enter, fields) => {
     const app = await editing([{ year: 1000, end: 1200, name: 'A' }], 1050);
-    if (row) {
-      await app.click('anchor-row-anchor-b-0');
-      await app.moveTo(1050);
-    }
     typeName();
+    await enter(app);
+    await dragCorner(app);
+    expect(app.text('draft-discard-confirm')).toContain(lost(...fields));
+    await app.click('draft-discard-confirm-cancel');
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect([nameValue(), valueOf(`anchor-interval-start-${NEW_ID(app)}-year`), valueOf(`anchor-interval-end-${NEW_ID(app)}-year`)])
+      .toEqual([NEW_NAME, '1050', '1200']);
+    await app.click('save-button');
+    expect(spansOf(app)).toEqual(['1000〜1050', '1050〜1200']);
+    expect(nameAt(app, 1100)).toBe(NEW_NAME);
+  });
+
+  it('歴史の錨の行を選んでいれば、戻っても入力した歴史の錨のままで、終了も残る', async () => {
+    const app = await editing([{ year: 1000, end: 1200, name: 'A' }], 1050);
+    await app.click('anchor-row-anchor-b-0');
+    await app.moveTo(1050);
     type(`${end(0)}-year`, '1300');
     await dragCorner(app);
     expect(app.text('draft-discard-confirm')).not.toContain('残りません');
     await app.click('draft-discard-confirm-cancel');
-    expect(app.has('draft-discard-confirm')).toBe(false);
-    expect(nameValue()).toBe(NEW_NAME);
-    expect(valueOf(`anchor-interval-end-${NEW_ID(app)}-year`)).toBe('1300');
-    expect(valueOf(`anchor-interval-start-${NEW_ID(app)}-year`)).toBe('1050');
+    expect(valueOf(`${end(0)}-year`)).toBe('1300');
     await app.click('save-button');
-    expect(spansOf(app)).toEqual(['1000〜1050', '1050〜1300']);
-    expect(nameAt(app, 1250)).toBe(NEW_NAME);
-    expect(nameAt(app, 1040)).toBe('A');
-  });
-
-  it('［継続中にする］の入力も残る', async () => {
-    const app = await editing([{ year: 1000, end: 1200, name: 'A' }], 1050);
-    await app.click(`${end(0)}-clear`);
-    await dragCorner(app);
-    await app.click('draft-discard-confirm-cancel');
-    expect(app.has(`anchor-interval-end-${NEW_ID(app)}-open`)).toBe(true);
-    await app.click('save-button');
-    expect(nameAt(app, 5000)).toBe('A');
-  });
-
-  it('開始は残せないので、確認の文で先に言う。戻ると名前と終了は残る', async () => {
-    const app = await editing([{ year: 1000, end: 1200, name: 'A' }], 1050);
-    typeName();
-    type(`${start(0)}-year`, '900');
-    type(`${end(0)}-year`, '1300');
-    await dragCorner(app);
-    expect(app.text('draft-discard-confirm')).toContain(lost(PROPERTY_STRINGS.intervalStartTitle));
-    await app.click('draft-discard-confirm-cancel');
-    expect(nameValue()).toBe(NEW_NAME);
-    expect(valueOf(`anchor-interval-start-${NEW_ID(app)}-year`)).toBe('1050');
-    expect(valueOf(`anchor-interval-end-${NEW_ID(app)}-year`)).toBe('1300');
+    expect(app.text('save-message')).toContain(PROPERTY_STRINGS.intervalEditFailedPrefix);
+    expect(spansOf(app)).toEqual(['1000〜1050', '1050〜1200']);
+    expect(valueOf(`${end(0)}-year`)).toBe('1300');
   });
 
   it('歴史の錨を作った操作を元に戻して、編集していた歴史の錨が消えるときも、残せない欄を先に言う', async () => {
@@ -259,6 +267,66 @@ describe('編集している歴史の錨の途中に新しい歴史の錨がで�
     );
     await app.click('draft-discard-confirm-cancel');
     expect([nameValue(), valueOf(`${start(0)}-year`), valueOf(`${end(0)}-year`)]).toEqual([NEW_NAME, '1000', '1200']);
+  });
+});
+
+describe('元に戻す・やり直すで、見ている年の歴史の錨が前からある別の歴史の錨に替わったとき', () => {
+  it('削除した歴史の錨が戻ってきても、入力した終了も開始もそちらへは移さず、［保存］してもその歴史の錨は変わらない', async () => {
+    const app = await editing([{ year: 100, name: 'A' }, { year: 1000, end: 1800, name: 'B' }], 1200);
+    await railDelete(app, 1);
+    type(`${start(0)}-year`, '50');
+    type(`${end(0)}-year`, '1900');
+    typeName();
+    await press(app, 'z');
+    expect(app.text('draft-discard-confirm')).toContain(
+      PROPERTY_STRINGS.draftDiscardIntervalLost([PROPERTY_STRINGS.intervalStartTitle, PROPERTY_STRINGS.intervalEndTitle]));
+    await app.click('draft-discard-confirm-cancel');
+    expect([nameValue(), valueOf(`${start(1)}-year`), valueOf(`${end(1)}-year`)]).toEqual([NEW_NAME, '1000', '1800']);
+    await app.click('save-button');
+    expect(spansOf(app).at(-1)).toMatch(/〜1800$/);
+    expect(nameAt(app, 1850)).toBeUndefined();
+    expect(nameAt(app, 60)).toBeUndefined();
+  });
+
+  it('開始の変更をやり直して、別の歴史の錨が見ている年に来ても、入力した終了はそちらへ移さない', async () => {
+    const app = await editing([{ year: 1000, name: 'A' }], 1500);
+    await app.click('tool-edit.vertex');
+    await app.drag([20, 10], [24, 14]);
+    await app.click('tool-edit.select');
+    const newer = String(app.store.getState().domain.histories[0]!.series.entries[1]!.anchor.id);
+    type(`anchor-interval-start-${newer}-year`, '1100');
+    await app.click('save-button');
+    await press(app, 'z');
+    await press(app, 'z');
+    await app.moveTo(1150);
+    act(() => app.store.getState().setActiveFeature(fid('b')));
+    await app.flush();
+    await press(app, 'y');
+    await app.click(`${end(0)}-specify`);
+    type(`${end(0)}-year`, '1400');
+    await press(app, 'y');
+    expect(spansOf(app)).toEqual(['1000〜', '1100〜']);
+    expect(app.text('draft-discard-confirm')).toContain(
+      PROPERTY_STRINGS.draftDiscardIntervalLost([PROPERTY_STRINGS.intervalEndTitle]));
+    await app.click('draft-discard-confirm-cancel');
+    expect(app.has(`anchor-interval-end-${newer}-open`)).toBe(true);
+    expect(screen.getByTestId('save-button')).toBeDisabled();
+    expect(spansOf(app)).toEqual(['1000〜', '1100〜']);
+  });
+
+  it('名前の保存を元に戻してから［元の場所へ戻る］を選んだら、元に戻した名前は Ctrl+Z でも復活しない', async () => {
+    const app = await editing([{ year: 1000, end: 1200, name: 'A' }], 1050);
+    typeName('B');
+    await app.click('save-button');
+    const name = (): HTMLInputElement => screen.getByLabelText<HTMLInputElement>(PROPERTY_STRINGS.nameLabel);
+    act(() => name().focus());
+    typeInto(name(), 'Bx');
+    await press(app, 'z');
+    await app.click('draft-discard-confirm-cancel');
+    expect(nameValue()).toBe('Bx');
+    act(() => name().focus());
+    pressHistoryKey('z', name());
+    expect(nameValue()).toBe('Bx');
   });
 });
 

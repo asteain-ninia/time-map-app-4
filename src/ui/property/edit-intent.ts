@@ -45,10 +45,7 @@ import type { PropertyEditIntent, PropertyEditValues } from './contracts';
  */
 export function propertyValuesEqual(a: PropertyEditValues, b: PropertyEditValues): boolean {
   return (
-    a.name === b.name &&
-    a.kindLabel === b.kindLabel &&
-    a.referenceName === b.referenceName &&
-    a.detailDocument === b.detailDocument &&
+    sameTextValues(a, b) &&
     a.autoColorEnabled === b.autoColorEnabled &&
     a.fillColor === b.fillColor &&
     a.fillOpacity === b.fillOpacity &&
@@ -56,6 +53,16 @@ export function propertyValuesEqual(a: PropertyEditValues, b: PropertyEditValues
     a.selectedOpacity === b.selectedOpacity &&
     a.borderColor === b.borderColor &&
     a.paletteTheme === b.paletteTheme
+  );
+}
+
+/** 文字を入力する項目（名前・種別ラベル・参照名・作業メモ）が全部同じか。 */
+export function sameTextValues(a: PropertyEditValues, b: PropertyEditValues): boolean {
+  return (
+    a.name === b.name &&
+    a.kindLabel === b.kindLabel &&
+    a.referenceName === b.referenceName &&
+    a.detailDocument === b.detailDocument
   );
 }
 
