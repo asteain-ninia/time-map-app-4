@@ -44,12 +44,24 @@ export function resyncChildLists(slice: readonly Feature[], next: readonly Featu
     }
     const derived = directChildIds(forest, f.id);
     const wanted = withUnseenChildren(f.childIds, derived, known);
-    const written = sameStringList(f.childIds, wanted) ? f : withAggregateChildIds(f, wanted);
+    // B557: 並びだけが違う一覧を記録し直すと、合体に関わらない上位領域にも歴史の錨を足してしまう。
+    const written = sameChildMembership(f.childIds, wanted) ? f : withAggregateChildIds(f, wanted);
     if (written !== f) changedIds.add(f.id);
     features.push(written);
     inSlice.push(sameStringList(written.childIds, derived) ? written : withAggregateChildIds(written, derived));
   }
   return { features, inSlice, changedIds };
+}
+
+/**
+ * 下位領域の出入りが無ければ、記録に書かれた並びを保つ。順が同じ場合は近道。
+ * 同じ数でも重複による不足や入れ替わりは、同じ一覧とは扱わない。
+ */
+function sameChildMembership(declared: readonly FeatureId[], wanted: readonly FeatureId[]): boolean {
+  if (sameStringList(declared, wanted)) return true;
+  if (declared.length !== wanted.length) return false;
+  const remaining = new Set(wanted);
+  return remaining.size === wanted.length && declared.every((id) => remaining.delete(id));
 }
 
 /**
