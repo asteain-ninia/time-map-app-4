@@ -364,7 +364,7 @@ function DynamicContextMenu(props: DynamicContextMenuProps): JSX.Element {
   const placed = useMenuInWindow(request.clientX, request.clientY);
   // 開いたら焦点をメニューへ移し、閉じたら開いた所へ戻す（バグ狩り 3 回目 1-7 / 1-8 の作法。
   // 行の Shift+F10 で開いたとき、焦点が一覧に残ると矢印で裏の一覧が動く）。
-  useRestoreFocusOnClose(request.returnFocusToOpener === true, placed.ref);
+  const { publishOpener } = useRestoreFocusOnClose(request.returnFocusToOpener === true, placed.ref);
   useEffect(() => {
     placed.ref.current?.focus();
   }, [placed.ref]);
@@ -402,6 +402,18 @@ function DynamicContextMenu(props: DynamicContextMenuProps): JSX.Element {
       clearTimeout(t);
     };
   }, [onClose]);
+
+  /**
+   * 項目を選んだときの 1 本。項目が確認の画面を開くと、画面が開く更新でこのメニューは同時に消え、画面が閉じても
+   * 戻る先が無い。消える前に開き元を預けて、画面を閉じたら一覧へ戻るようにする（B477）。預けたものは 1 秒で
+   * 効かなくなるので、項目の処理（消える数の数え上げなど）が済んでから預ける。地図の右クリックは開き元を
+   * 覚えないので、預けるものは無く、地図の単一キーは今までどおり効く。
+   */
+  const choose = (run: () => void): void => {
+    run();
+    publishOpener();
+    onClose();
+  };
 
   /**
    * **いつ右クリックしても押せる「見る」側の項目**（増分 5 の手直し E3 / バグ狩り #20。
@@ -477,8 +489,7 @@ function DynamicContextMenu(props: DynamicContextMenuProps): JSX.Element {
             data-survey-line-id={item.lineId}
             onClick={(e) => {
               swallowSecondClickOf(e);
-              onRemoveSurveyLine?.(item.lineId);
-              onClose();
+              choose(() => onRemoveSurveyLine?.(item.lineId));
             }}
           >
             {item.label}
@@ -500,8 +511,7 @@ function DynamicContextMenu(props: DynamicContextMenuProps): JSX.Element {
             onClick={(e) => {
               swallowSecondClickOf(e);
               if (button.disabled === true) return;
-              button.onClick();
-              onClose();
+              choose(button.onClick);
             }}
           >
             {button.label}
@@ -524,8 +534,7 @@ function DynamicContextMenu(props: DynamicContextMenuProps): JSX.Element {
               onClick={(e) => {
               swallowSecondClickOf(e);
                 if (!item.enabled || model === null) return;
-                onSelectItem?.(item.kind, model);
-                onClose();
+                choose(() => onSelectItem?.(item.kind, model));
               }}
             >
               {item.label}
@@ -552,8 +561,7 @@ function DynamicContextMenu(props: DynamicContextMenuProps): JSX.Element {
               onClick={(e) => {
               swallowSecondClickOf(e);
                 if (!enabled) return;
-                registry.dispatch(commandId);
-                onClose();
+                choose(() => registry.dispatch(commandId));
               }}
             >
               {MENU_ITEM_LABELS[commandId]}

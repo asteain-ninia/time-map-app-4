@@ -734,6 +734,24 @@ describe('B4 progress: conflict modal', () => {
     fireEvent.click(screen.getByTestId('conflict-cancel'));
     expect(cancel).not.toHaveBeenCalled();
   });
+  it.each([
+    ['button', () => fireEvent.click(screen.getByTestId('conflict-cancel'))],
+    ['Esc', () => fireEvent.keyDown(screen.getByTestId('conflict-dialog'), { key: 'Escape' })],
+  ] as const)('while busy, cancel (%s) abandons the run and its late result never reaches the host (B490)', (_label, close) => {
+    let request: ProgressRequest<unknown> | undefined;
+    const commit = vi.fn();
+    const cancel = vi.fn();
+    renderModal([conflict('c1', FA, FB)], { onCommitted: commit, onCancel: cancel,
+      applyResolutionsWithProgress: (_r, req) => { request = req; req.onProgress({ stage: 'detect' }); } });
+    fireEvent.click(screen.getByTestId('policy-c1-a'));
+    fireEvent.click(screen.getByTestId('conflict-apply'));
+    expect(request!.isCurrent()).toBe(true);
+    close();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(request!.isCurrent()).toBe(false);
+    act(() => request!.onFinished({ status: PROCESS_STATUS.Committed, state: {}, command: {} as never }));
+    expect(commit).not.toHaveBeenCalled();
+  });
   it('stale or unmounted modal does not apply the late result', () => {
     let request: ProgressRequest<unknown> | undefined;
     let current = true;
