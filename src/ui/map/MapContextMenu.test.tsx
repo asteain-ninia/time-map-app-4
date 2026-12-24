@@ -237,8 +237,8 @@ describe('MapContextMenu — 閉じたあとの焦点', () => {
 
 describe('MapContextMenu — 測量の線の項目（増分 8C）', () => {
   const ITEMS = [
-    { lineId: 4, label: '1,234km の線を消す' },
-    { lineId: 2, label: '1,201km の線を消す' },
+    { lineId: 4, label: '1,234km の線を削除' },
+    { lineId: 2, label: '1,201km の線を削除' },
   ];
 
   it('要求が線の id を持てば、測量ごとに 1 項目ずつ先頭に並ぶ（どれか 1 つに決めない）', () => {
@@ -339,7 +339,7 @@ describe('MapContextMenu — 項目の二重クリックの 2 回目を地図へ
     try {
       const onRemoveSurveyLine = vi.fn();
       renderAndOpen(
-        { composeFor: () => leafModel, onSelectItem: vi.fn(), surveyItemsFor: () => [{ lineId: 4, label: 'この線を消す' }], onRemoveSurveyLine },
+        { composeFor: () => leafModel, onSelectItem: vi.fn(), surveyItemsFor: () => [{ lineId: 4, label: 'この線を削除' }], onRemoveSurveyLine },
         { ...REQUEST, surveyLineIds: [4] },
       );
       press(screen.getByTestId('context-menu').querySelector('[data-survey-line-id="4"]')!, 1);

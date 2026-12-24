@@ -86,7 +86,7 @@ describe('useDraftTimeGate', () => {
     expect(onAsk).not.toHaveBeenCalled();
   });
 
-  it('板のあいだに元の年へ戻す要求が来たら、行き先を差し替える（［捨てる］で途中の年へ行かない。指摘 3）', () => {
+  it('板のあいだに元の年へ戻す要求が来たら、行き先を差し替える（［破棄する］で途中の年へ行かない。指摘 3）', () => {
     const store = makeStore();
     const here = store.getState().currentTime.year;
     let open = false;

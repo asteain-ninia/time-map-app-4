@@ -123,7 +123,7 @@ export const IPC_CHANNEL = {
    */
   CountBackupFeatures: 'tmap:count-backup-features',
   /**
-   * 「以前の保存から開く」の 1 回が **終わった**ことを主プロセスへ伝える（増分 8D の手直し）。
+   * 「バックアップから開く」の 1 回が **終わった**ことを主プロセスへ伝える（増分 8D の手直し）。
    * 一覧に出している世代は、その間だけ保存の間引きから外している（確認の「保存」が、選んだ
    * 世代を消さないように）。やめた・開き終えた、のどちらでも呼ぶ。
    */
@@ -516,7 +516,7 @@ export interface TimeMapApi {
   readonly openBackup: (id: string) => Promise<LoadResponse>;
   /** 一覧の 1 行の地物数（増分 8D の手直し）。読めなければ null。 */
   readonly countBackupFeatures: (id: string) => Promise<number | null>;
-  /** 「以前の保存から開く」の 1 回が終わった（一覧の世代を間引きから外すのをやめる）。 */
+  /** 「バックアップから開く」の 1 回が終わった（一覧の世代を間引きから外すのをやめる）。 */
   readonly endBackupChoice: () => Promise<void>;
   /** いまの保存先の世代の数だけ（中身を読まない。設定の「いまの世代の数」）。 */
   readonly countBackups: () => Promise<BackupCount>;

@@ -914,7 +914,7 @@ describe('B490: 描きかけを持たない操作の計算が進んでいる間�
     let closed: boolean | undefined;
     act(() => { void harness.close!().then((v) => { closed = v; }); });
     await app.flush();
-    expect(app.text('unsaved-body')).toContain('重なりの解決を待っている変更');
+    expect(app.text('unsaved-body')).toContain('重なりの解決待ちの変更');
     await app.click('unsaved-cancel');
     expect(closed).toBe(false);
     expect(app.store.getState().domain).toBe(before);
@@ -1088,7 +1088,7 @@ describe('B490: 計算が終わった実行の直後に届いた入力', () => {
       expect(app.has('conflict-dialog')).toBe(true);
       void harness.close!();
       await app.flush();
-      expect(app.text('unsaved-body')).toContain('重なりの解決を待っている変更');
+      expect(app.text('unsaved-body')).toContain('重なりの解決待ちの変更');
       await app.click('unsaved-cancel');
       harness.sliced = false;
       await applyConflict(app);

@@ -8,34 +8,34 @@
 // ない）。両者の一字一句の一致は `ui/discovery/strings.test.ts` が見ている。
 
 export const CONTEXT_MENU_ITEM_MESSAGES = {
-  // 素性欄のボタン（「この地物を全部の年から消す」）と **同じことを言う**（用語の統一）。
-  delete: '全部の年から消す',
+  // 素性欄のボタン（「この地物をすべての年から削除」）と **同じことを言う**（用語の統一）。
+  delete: 'すべての年から削除',
   deleteVertex: '頂点を削除',
   editProperties: 'プロパティ編集',
-  createAnchorHere: 'この年に錨を作る',
+  createAnchorHere: 'この年に歴史の錨を作成',
   unshare: '共有解除',
   split: '分割',
   // 用語集 §H.1 の第一表記は「所属を変える」（「所属変更」は説明文の中の名詞としてだけ使う）。
-  changeAffiliation: '所属を変える',
+  changeAffiliation: '所属を変更',
   merge: '結合',
   hideFeature: 'この地物を非表示',
   emphasizeFeature: 'この地物を強調',
   unemphasizeFeature: '強調を解除',
-  markTarget: '対象に加える',
-  unmarkTarget: '対象から外す',
-  markSubtree: 'その全下位領域を対象にする',
-  reparentMarked: '選んだものの所属をまとめて変える',
-  bulkKindLabel: 'まとめて種別を付ける',
-  endHere: 'この年に終わったことにする',
+  markTarget: '対象に追加',
+  unmarkTarget: '対象から除外',
+  markSubtree: 'すべての下位領域を対象に追加',
+  reparentMarked: '選択した地物の所属を一括変更',
+  bulkKindLabel: '種別ラベルを一括設定',
+  endHere: 'この年で終了する',
 
-  disabledEndHereNoSurvivingPeriod: 'この時点で終わらせると、存在する期間が一つも残りません。',
-  disabledEndHereAtRunStart: '存続期間の開始より後の時点で終わらせられます。',
+  disabledEndHereNoSurvivingPeriod: 'この時点で終了すると、存在する期間が残りません。',
+  disabledEndHereAtRunStart: '終了できるのは、存続期間の開始より後の時点のみです。',
   disabledMergeNeedsMoreTargets:
-    '結合には2つ以上の対象が必要です。結合する相手を追加してください。',
+    '結合には 2 つ以上の対象が必要です。結合する地物を追加してください。',
   disabledMergeTargetNotMarked:
-    'この地物は対象に入っていません。「対象に加える」で加えると結合できます。',
+    'この地物は対象に含まれていません。「対象に追加」で追加すると結合できます。',
   disabledEmphasisFromOtherAxis:
-    'この地物は種別または深さの強調で既に目立たせているため、個別の強調/解除では見た目が変わりません。表示 ▾ の「強調をすべて解除」で解除してください。',
+    'この地物は種別または深さの強調によって既に強調されているため、個別の強調・解除では表示が変わりません。［表示 ▾］の［強調をすべて解除］で解除してください。',
   disabledAnchorAlreadyAtThisYear:
-    'すでにこの年に錨があります。いまの年の姿はその錨が記録しているので、新しく作る必要はありません。',
+    'すでにこの年には歴史の錨があります。表示中の年の状態はこの錨に記録されているため、新しく作成する必要はありません。',
 } as const;

@@ -11,7 +11,7 @@
 export function railSpanNote(days: number, pixelLength: number): string {
   if (days <= 0 || pixelLength <= 0) return '';
   const perPx = days / pixelLength;
-  return `いま画面いっぱいで${spanText(days)}ぶん（1px ≒ ${perPixelText(perPx)}）`;
+  return `現在の表示幅は${spanText(days)}（1px ≒ ${perPixelText(perPx)}）`;
 }
 
 /** 1 年の日数のならし（`rail-ticks.ts` と同じ値）。 */
@@ -46,21 +46,21 @@ function perPixelText(daysPerPx: number): string {
 export const RAIL_STRINGS = {
   /** レール全体の読み上げ名（§H.1 の第一表記）。 */
   railLabel: '時間軸',
-  /** 錨レーンの読み上げ名。§H.1 の第一表記は **歴史の帯**。 */
-  laneLabel: '選んでいる地物の歴史の帯',
+  /** 錨レーンの読み上げ名。 */
+  laneLabel: '選択中の地物の歴史の錨',
   /** 空状態その 1（何も選んでいない。設計書 §B.4「淡い 1 行」）。 */
-  laneEmptyNoSelection: '地物を選ぶと、その歴史がここに出ます',
+  laneEmptyNoSelection: '地物を選択すると、歴史の錨がここに表示されます',
   /**
    * 空状態その 2（設計書 §H.4。**実データがまさにこれ**）。選んではいるが、
    * 歴史の節目が時間軸の左端にしか無い。
    */
   laneEmptyOnlyOrigin:
-    'まだ歴史の節目が 0 年にしかありません。年を動かしてから直すと、その年の記録がここに印で増えます。',
+    '現在は 0 年から始まる歴史の錨が 1 つだけです。年を移動して編集すると、その年の歴史の錨がここに表示されます。',
   /**
    * 空状態その 3（2026-09-07 の手直し）。選んでいるのに **記録が 1 本も無い**
    * （その地物の歴史の錨＝自分の系列が無いとき）。
    */
-  laneEmptyNoAnchors: 'この地物の記録はまだありません',
+  laneEmptyNoAnchors: 'この地物の歴史の錨はまだありません',
 
   /** 目盛りの単位（U-27。**消さない**）。 */
   ticksUnit: '単位: 年',
@@ -74,7 +74,7 @@ export const RAIL_STRINGS = {
   stepBackLabel: (amount: number, unitLabel: string): string =>
     `${String(amount)}${unitLabel}前へ戻る`,
   stepForwardLabel: (amount: number, unitLabel: string): string =>
-    `${String(amount)}${unitLabel}次へ進む`,
+    `${String(amount)}${unitLabel}後へ進む`,
   jumpLabel: 'ジャンプ',
   jumpFieldTitle: '直接ジャンプ',
   zoomInLabel: '時間軸を拡大',
@@ -84,7 +84,7 @@ export const RAIL_STRINGS = {
   prevAnchorLabel: '前の歴史の錨へ',
   nextAnchorLabel: '次の歴史の錨へ',
   overflowLabel: '≫',
-  overflowAriaLabel: '入りきらない時間の操作',
+  overflowAriaLabel: 'その他の時間軸の操作',
   /** 錨ジャンプのボタンの `title`（読み上げ名に、押すキーを添える）。 */
   prevAnchorTitle: (label: string): string => `${label}（[）`,
   nextAnchorTitle: (label: string): string => `${label}（]）`,
@@ -102,7 +102,7 @@ export const RAIL_STRINGS = {
   unitDay: '日',
   unitCaption: 'ステップ単位',
   unitAriaLabel: 'ステップ単位',
-  unitTitle: '前へ/次へ で動かす時間の単位',
+  unitTitle: '［前へ］/［次へ］で移動する時間の単位',
   /** ±1 の送りの文字。**現行のまま**（HB-13 が固定している）。 */
   stepBackText: '前へ',
   stepForwardText: '次へ',
@@ -125,48 +125,48 @@ export const RAIL_STRINGS = {
   /** 再生。**可視テキスト「再生」と読み上げ名「再生」を残す**（HB-13）。 */
   playLabel: '再生',
   pauseLabel: '一時停止',
-  playTitle: '時間を自動で進めます（Space）',
-  pauseTitle: '自動進行を一時停止します（Space）',
+  playTitle: '時間軸を自動再生します（Space）',
+  pauseTitle: '自動再生を一時停止します（Space）',
   speedCaption: '再生速度',
   speedAriaLabel: '再生速度',
-  speedTitle: '自動進行の速さ(1倍 = 1年/秒)',
+  speedTitle: '再生速度（1倍 = 1年/秒）',
   /** 速度の選択肢の数のうしろ（「2倍」の「倍」）。 */
   speedTimesSuffix: '倍',
 
   // --- 状態行へ出す断り（中身 6・7。§H.5「何が起きたか → なぜか → 次に何をするか」） ---
   /** 範囲外の年を打ったとき（**丸めない**）。 */
   outOfRange: (year: string, min: string, max: string): string =>
-    `${year}へは移動していません。時間軸の範囲は${min}〜${max}です。範囲を広げるか、範囲の中の年を入れてください。`,
+    `${year}は時間軸の範囲（${min}〜${max}）外のため、移動できません。範囲を広げるか、範囲内の年を入力してください。`,
   /**
    * 送りが端を越えたとき（決定 (4)、2026-09-07）。**端まで動かして、そう言う。**
    * 直接打った年（意図が明確）は動かさずに断るが、送りは「その向きへ進む」意図なので
    * 端で止めるほうが素直である。
    */
   stepClampedTo: (edge: string): string =>
-    `時間軸の端の${edge}へ移動しました。これより先はありません。範囲を広げるには設定を開いてください。`,
+    `時間軸の端（${edge}）へ移動しました。これより先へは移動できません。範囲を広げるには設定を開いてください。`,
   /**
    * **すでに端に居るとき**（2026-09-07 の最終手直し）。旧版はここでも「端の 0 年へ
    * 移動しました」と言っていたが、**1 年も動いていない**ので画面が嘘をつく
    * （教訓 5.18: 値を偽らない）。
    */
   alreadyAtEdge: (edge: string): string =>
-    `すでに時間軸の端の${edge}です。これより先はありません。範囲を広げるには設定を開いてください。`,
+    `すでに時間軸の端（${edge}）です。これより先へは移動できません。範囲を広げるには設定を開いてください。`,
   /**
    * 再生が端に着いて止まったとき（バグ狩り 2026-11-08-4 の 1-10）。**1 年も動かなかった場合は
    * {@link RAIL_STRINGS.alreadyAtEdge}** を使う。こちらは動いてきて端で止まった場合。
    */
   playbackReachedEnd: (edge: string): string =>
-    `時間軸の端の${edge}で再生を止めました。これより先はありません。範囲を広げるには設定を開いてください。`,
+    `時間軸の端（${edge}）に達したため、再生を停止しました。範囲を広げるには設定を開いてください。`,
   /** 前後の錨が無いとき（`[` `]` が端で止まる）。 */
   noPreviousAnchor:
     'これより前に歴史の錨はありません。次の錨へは ] で移動できます。',
   noNextAnchor: 'これより後に歴史の錨はありません。前の錨へは [ で移動できます。',
   /** 地物を選んでいないのに錨ジャンプを押したとき。 */
-  noSelectionForAnchorJump: '地物を選ぶと、その歴史の錨のあいだを移動できます。',
+  noSelectionForAnchorJump: '地物を選択すると、その地物の歴史の錨の間を移動できます。',
   /** 戻れる年が無いとき（Alt+←）。 */
-  noBackHistory: '戻れる年がありません。年を動かすと、ここへ戻れるようになります。',
+  noBackHistory: '戻る履歴がありません。年を移動すると、元の年へ戻れるようになります。',
   /** 年の欄が空のとき。 */
-  emptyYear: '年が空です。移動する年を数字で入れてください。',
+  emptyYear: '年が入力されていません。移動先の年を数値で入力してください。',
   /**
    * 移動できたときの知らせ（2026-09-07 の手直し）。**断りを引っ込めるために出す** ――
    * 状態行は時間では消えないので、断りのあとに成功しても断りが残り続けていた。
@@ -177,27 +177,27 @@ export const RAIL_STRINGS = {
   /** 「1200年付近・12 件」。 */
   bundleTitle: (year: string, count: number): string =>
     `${year}付近・${String(count)} 件`,
-  bundleOpenList: 'この範囲の錨を一覧で見る',
+  bundleOpenList: 'この範囲の歴史の錨を一覧表示',
   bundleClose: '閉じる',
 
   // --- 右クリック（設計書 §I.3 の「時刻レールの錨の印」「時刻レールの空白」） ---
   menuJumpToAnchor: 'この錨へ移動',
-  menuChangeAnchorStart: 'この錨の開始年を変える',
-  menuDeleteAnchor: 'この錨を消す',
+  menuChangeAnchorStart: 'この錨の開始年を変更',
+  menuDeleteAnchor: 'この錨を削除',
   menuJumpHere: 'この年へ移動',
-  menuCreateAnchorHere: 'この年に錨を作る',
+  menuCreateAnchorHere: 'この年に歴史の錨を作成',
   menuMakeLeftEdge: 'ここを表示範囲の左端にする',
   menuFitAll: '全体表示',
-  menuReasonSoleAnchor: '最後の 1 本の錨は消せません（地物が年表から消えてしまうため）。',
-  menuReasonViewOnly: '読むだけのあいだは直せません。鍵を開けてください。',
+  menuReasonSoleAnchor: '最後の 1 つの歴史の錨は削除できません（地物の記録がすべて失われるため）。',
+  menuReasonViewOnly: '閲覧のみのときは編集できません。編集ロックを解除してください。',
   /** その錨の年に地物が現れたばかりで、そこで終わらせると何も残らない（既存の経路が断る形）。 */
   menuReasonEndAtRunStart:
-    'この地物はこの錨の年に現れるので、同じ年に終わったことにはできません。',
+    'この地物はこの錨の年から存在するため、同じ年で終了することはできません。',
   /**
    * その錨の年に地物が存在しない（歴史の錨はあるが、下位領域が 1 つも存在しない年の集約地物など。問 2 の段 Q2-2）。
    * 押しても、確定が「その年にはもう存在しない」と断る形。
    */
-  menuReasonEndAtAbsent: 'この地物はこの錨の年には存在しないので、この年に終わったことにはできません。',
-  menuReasonNoSelection: '地物を選ぶと、その年に錨を作れます。',
-  menuReasonAnchorExists: 'すでにこの年に錨があります。',
+  menuReasonEndAtAbsent: 'この地物はこの錨の年には存在しないため、この年で終了することはできません。',
+  menuReasonNoSelection: '地物を選択すると、その年に歴史の錨を作成できます。',
+  menuReasonAnchorExists: 'すでにこの年に歴史の錨があります。',
 } as const;

@@ -469,7 +469,7 @@ describe('B29: 選んだ歴史の錨と、見ている年に効いている歴�
     type('anchor-interval-start-anchor-b-1-year', '1200');
     type('anchor-interval-end-anchor-b-1-year', '1400');
     await app.click('save-button');
-    expect(app.text('save-message')).toContain('共有している頂点の位置が食い違う');
+    expect(app.text('save-message')).toContain('共有頂点の位置が一致しなくなる');
     expect(app.text('save-message')).not.toContain('もう一方を保存できます');
     expect(app.store.getState().domain).toBe(before);
     cleanup();
@@ -630,7 +630,7 @@ describe('B29: 重なりの解決', () => {
     await app.click('conflict-apply');
     expect(app.has('conflict-dialog')).toBe(false);
     expect(app.has('draft-discard-confirm')).toBe(false);
-    expect(app.text('statusbar-result')).toMatch(/^この年に錨を作りました。改名したビーとシーの重なりを解消しました/);
+    expect(app.text('statusbar-result')).toMatch(/^この年に歴史の錨を作成しました。改名したビーとシーの重なりを解消しました/);
     expect(nameAt(app, 1350)).toBe(NEW_NAME);
     expect(app.text('app-can-undo')).toBe('1');
     act(() => app.store.getState().setActiveFeature(fid('c')));

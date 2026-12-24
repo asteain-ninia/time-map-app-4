@@ -283,9 +283,9 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     );
     const field = screen.getByTestId('reparent-direct-domain-name');
     expect(field).toHaveAttribute('placeholder', '王領');
-    expect(screen.getByTestId('reparent-direct-domain')).toHaveTextContent('分け残しができる場合');
+    expect(screen.getByTestId('reparent-direct-domain')).toHaveTextContent('残りの領域が生じる場合');
     fireEvent.change(field, { target: { value: input } });
-    expect(screen.getByTestId('reparent-preview')).toHaveTextContent('分け残しができる場合');
+    expect(screen.getByTestId('reparent-preview')).toHaveTextContent('残りの領域が生じる場合');
     await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
     const preview=screen.getByTestId('reparent-preview').textContent ?? '';
     expect(committed).toBeUndefined();

@@ -135,7 +135,7 @@ export interface FileCommandPorts {
   /** 一覧の id で世代を開く（増分 8D）。保存先は確定しない。 */
   readonly openBackup: (id: string) => Promise<LoadTransport>;
   /**
-   * 「以前の保存から開く」の 1 回が終わった（増分 8D の手直し）。主プロセスは一覧に出していた
+   * 「バックアップから開く」の 1 回が終わった（増分 8D の手直し）。主プロセスは一覧に出していた
    * 世代を保存の間引きから外すのをやめる。やめた・開き終えた・失敗した、のどれでも呼ぶ。
    */
   readonly endBackupChoice: () => void;
@@ -395,7 +395,7 @@ export async function dropLoadCommand(ports: FileCommandPorts, droppedPath: stri
 }
 
 /**
- * 「以前の保存から開く」（増分 8D / 設計書 §E.1 の V14 の手順 (a)・§J.4 の #9）。
+ * 「バックアップから開く」（増分 8D / 設計書 §E.1 の V14 の手順 (a)・§J.4 の #9）。
  *
  * 順序は設計書のとおり: 世代の一覧を出す → 行を選ぶ → **①未保存の確認**（「開く」と同じ
  * 器）→ **②`openBackup` で読む** → 修復が要れば修復 → reflect（**③取り消し履歴はプロジェクト

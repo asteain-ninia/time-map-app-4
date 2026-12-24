@@ -86,7 +86,7 @@ describe('右サイドバーの入力を捨てる前の確認', () => {
     expect(dropButton).toHaveFocus();
   });
 
-  it('Esc は［元の場所へ戻る］。押したままの繰り返しは答えにしない', () => {
+  it('Esc は［元の場所に戻る］。押したままの繰り返しは答えにしない', () => {
     const { open, keep, drop } = mount();
     open();
     const dialog = screen.getByTestId('draft-discard-confirm');
@@ -98,7 +98,7 @@ describe('右サイドバーの入力を捨てる前の確認', () => {
     expect(drop).not.toHaveBeenCalled();
   });
 
-  it('戻り先が無いときは［元の場所へ戻る］を押せず、Esc も答えにしない。捨てるは選べる', () => {
+  it('戻り先が無いときは［元の場所に戻る］を押せず、Esc も答えにしない。捨てるは選べる', () => {
     const { open, keep, drop } = mount({ keepBlockedReason: PROPERTY_STRINGS.draftDiscardKeepUnavailable });
     open();
     const keepButton = screen.getByTestId('draft-discard-confirm-cancel');

@@ -123,7 +123,7 @@ function editInterval(root: DomainProject, intent: AnchorIntervalEditIntent): Do
   return built.command.execute(root).state;
 }
 
-/** 「この年に終わったことにする」。 */
+/** 「この年で終了する」。 */
 const endHere = (root: DomainProject, id: string, year: number): DomainProject =>
   editInterval(root, buildEndHereIntent(fid(id), ownAnchorAt(root, id, year), Y(year)));
 
@@ -264,7 +264,7 @@ describe('末端地物どうしの合体: 結果地物は、結合の主体の�
     expectSettled(done, [1300, 1500, 1799, 1800]);
   });
 
-  it('終わりを存続期間の欄と「この年に終わったことにする」で入れた形でも同じ', () => {
+  it('終わりを存続期間の欄と「この年で終了する」で入れた形でも同じ', () => {
     let root = project([leafHist('A', 0, [[0, null]]), leafHist('B', 10, [[0, null]])]);
     root = setEnd(root, 'A', 0, 1500);
     root = endHere(root, 'B', 1800);
@@ -347,7 +347,7 @@ describe('時間的飛び地を持つ主体の合体（B77）', () => {
 
 describe('集約地物を含む合体: 結果地物の終わりと、下位領域・上位領域の一覧（B77）', () => {
   /**
-   * 国 N（州 P）と国 R（州 S）。どれも自分の歴史を持つ。`nEnd`・`rEnd` 年に国を「この年に終わったことにする」で
+   * 国 N（州 P）と国 R（州 S）。どれも自分の歴史を持つ。`nEnd`・`rEnd` 年に国を「この年で終了する」で
    * 終わらせる（州はその年から最上位で続く。B139）。
    *
    * 合体すると、州は、元の国が合体で居なくなる区間（合体した年から、国が終わる年まで）だけ結果地物の下に入る。国が

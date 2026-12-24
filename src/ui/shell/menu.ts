@@ -75,7 +75,7 @@ export const STANDARD_MENUS: readonly MenuDef[] = [
     items: [
       item(COMMAND_ID.FileNew, { key: 'n', ctrlOrMeta: true }),
       item(COMMAND_ID.FileOpen, { key: 'o', ctrlOrMeta: true }),
-      // 増分 8D: 以前の保存から開く（V14 の手順 (a)）。打鍵は割り当てない（稀な操作）。
+      // 増分 8D: バックアップから開く（V14 の手順 (a)）。打鍵は割り当てない（稀な操作）。
       item(COMMAND_ID.FileOpenBackup),
       item(COMMAND_ID.FileSave, { key: 's', ctrlOrMeta: true }),
       item(COMMAND_ID.FileSaveAs, { key: 's', ctrlOrMeta: true, shift: true }),
@@ -94,7 +94,7 @@ export const STANDARD_MENUS: readonly MenuDef[] = [
         [{ key: 'z', ctrlOrMeta: true, shift: true }],
       ),
       item(COMMAND_ID.EditDelete, { key: 'Delete' }),
-      // 増分 2 の中身 3: 「この年に錨を作る」。現在時刻に錨が無いときだけ
+      // 増分 2 の中身 3: 「この年に歴史の錨を作成」。現在時刻に錨が無いときだけ
       // 押せる（canRun が決める）。値を変えずに錨だけを 1 本増やす専用の経路。
       item(COMMAND_ID.EditCreateAnchorHere, { key: 'k', ctrlOrMeta: true }),
       // HB5-4: 選択解除. Escape clears the active-feature + vertex selection through
@@ -177,7 +177,7 @@ export const STANDARD_MENUS: readonly MenuDef[] = [
       item(COMMAND_ID.ToolsSettings),
       // U41 (FR-113): feature search, registered through the same基盤 (教訓 5.30).
       item(COMMAND_ID.ToolsSearch, { key: 'f', ctrlOrMeta: true }),
-      // 増分 4 / 設計書 §C.2 の 26: どこへでも移動（地物名・年・コマンドを 1 本で）。
+      // 増分 4 / 設計書 §C.2 の 26: 検索して移動（地物名・年・コマンドを 1 本で）。
       // メニューと keymap の両方へ届くよう、ここ 1 か所で宣言する（結合点 #10）。
       item(COMMAND_ID.ToolsJump, { key: 'p', ctrlOrMeta: true }),
       // 増分 4 の手直し B8: 一覧の送りと改名を鍵盤から届かせる（設計書 §I.2）。

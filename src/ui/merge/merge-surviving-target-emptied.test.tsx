@@ -4,7 +4,7 @@
 // 全部見る相手から外していたので、T も X も計画に載らず、X はどの年にも存在しない記録として残った（保存の前の確認が
 // 聞き、開き直すと修復を聞かれる。ダイアログの予告も何も言わなかった）。
 //
-// 見本は画面と同じ道で作る: 所属変更は `createLiveAffiliationBinding`、「この年に終わったことにする」は
+// 見本は画面と同じ道で作る: 所属変更は `createLiveAffiliationBinding`、「この年で終了する」は
 // `endHereTargetOf` → `createLiveIntervalBinding`、合体（結合）は `createLiveMergeBinding`。
 //
 //   npx vitest run src/ui/merge/merge-surviving-target-emptied.test.tsx
@@ -111,7 +111,7 @@ function expectClean(root: DomainRoot): void {
   expect(projectsEqual(manifestToProject(parsed.manifest), root)).toBe(true);
 }
 
-type DirectDomainFate = '終わったことにする' | '最上位へ移す' | '残す';
+type DirectDomainFate = '終わったことにする' | '最上位へ移動' | '残す';
 
 /**
  * 0 年から末端地物 T、国 R（下位領域 a）。2000 年に R を T の下へ移し（T は集約地物と直轄領になる）、2500 年に T を
@@ -135,13 +135,13 @@ function world(fate: DirectDomainFate): { readonly root: DomainRoot; readonly xI
   const directDomainId = featuresAt(root, Y(2500)).find((f) => isDirectDomainLeaf(f) && f.parentId === fid('T'))?.id;
   if (xId === undefined || directDomainId === undefined) throw new Error('見本が組めない');
   if (fate === '終わったことにする') root = endHere(root, directDomainId, 2500);
-  if (fate === '最上位へ移す') root = reparent(root, 2500, directDomainId, parentNone);
+  if (fate === '最上位へ移動') root = reparent(root, 2500, directDomainId, parentNone);
   expectClean(root);
   return { root, xId };
 }
 
 describe('混在の合体（結合）で続く結ぶ対象が、後の年に、結合で消える結ぶ対象だけを下位領域に持つ', () => {
-  it.each<DirectDomainFate>(['終わったことにする', '最上位へ移す'])(
+  it.each<DirectDomainFate>(['終わったことにする', '最上位へ移動'])(
     '続く結ぶ対象とその上位領域は、下位領域が居なくなる年から居なくなり、どの年にも存在しない記録を残さない（直轄領を%s）',
     (fate) => {
       const { root, xId } = world(fate);
@@ -158,7 +158,7 @@ describe('混在の合体（結合）で続く結ぶ対象が、後の年に、�
     },
   );
 
-  it.each<DirectDomainFate>(['終わったことにする', '最上位へ移す'])(
+  it.each<DirectDomainFate>(['終わったことにする', '最上位へ移動'])(
     'ダイアログの予告は、確定と同じ年と地物を言う（直轄領を%s）',
     (fate) => {
       const { root } = world(fate);

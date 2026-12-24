@@ -76,7 +76,7 @@ describe('右の欄の保存の結果の文（B172）', () => {
     expect(after.histories[0]?.series.entries).toHaveLength(2);
     expect(
       propertySaveResultText({ before, after, featureId: fid('f'), at, calendar, label: command.label }),
-    ).toBe('名前の変更を行いました。この年に錨を作りました');
+    ).toBe('名前の変更を実行しました。この年に歴史の錨を作成しました');
   });
 
   it('錨のある年に保存して錨が増えなければ、続けない', () => {
@@ -86,7 +86,7 @@ describe('右の欄の保存の結果の文（B172）', () => {
     expect(after.histories[0]?.series.entries).toHaveLength(1);
     expect(
       propertySaveResultText({ before, after, featureId: fid('f'), at, calendar, label: command.label }),
-    ).toBe('名前の変更を行いました');
+    ).toBe('名前の変更を実行しました');
   });
 
   it('2 欄を変えたときも「基本情報の変更を行いました。」の後ろに続ける', () => {
@@ -97,7 +97,7 @@ describe('右の欄の保存の結果の文（B172）', () => {
     );
     expect(
       propertySaveResultText({ before, after, featureId: fid('f'), at, calendar, label: command.label }),
-    ).toBe('基本情報の変更を行いました。この年に錨を作りました');
+    ).toBe('基本情報の変更を実行しました。この年に歴史の錨を作成しました');
   });
 
   it('下位領域の保存で、下位領域の歴史の錨に錨が増えたときも続ける（上位領域の歴史の錨は増えない）', () => {
@@ -125,7 +125,7 @@ describe('右の欄の保存の結果の文（B172）', () => {
     ]);
     expect(
       propertySaveResultText({ before, after, featureId: fid('a'), at, calendar, label: command.label }),
-    ).toBe('名前の変更を行いました。この年に錨を作りました');
+    ).toBe('名前の変更を実行しました。この年に歴史の錨を作成しました');
   });
 
   it('取り消しとやり直しの文は錨が増えても変わらない（「元に戻しました: 名前の変更」のまま）', () => {

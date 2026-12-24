@@ -116,7 +116,7 @@ describe('修復で捨てた記録の件数は、buildFileCommandPorts を通っ
     expect(order).toEqual(['reflect:a.gimoza:true', 'discards:1']);
   });
 
-  it('「以前の保存から開く」で壊れた世代を開いても同じく知らせる', async () => {
+  it('「バックアップから開く」で壊れた世代を開いても同じく知らせる', async () => {
     const { host, order, reportRepairDiscards } = makeHost();
     await openBackupCommand(buildFileCommandPorts(host), async () => 'g1');
     expect(reportRepairDiscards).toHaveBeenCalledWith(1);

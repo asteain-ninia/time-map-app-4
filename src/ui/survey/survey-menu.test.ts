@@ -25,7 +25,7 @@ describe('surveyLineMenuItems', () => {
     expect(surveyLineMenuItems(lines, [2], GEO)).toEqual([
       { lineId: 2, label: SURVEY_STRINGS.removeThisLine },
     ]);
-    expect(SURVEY_STRINGS.removeThisLine).toBe('この線を消す');
+    expect(SURVEY_STRINGS.removeThisLine).toBe('この線を削除');
   });
 
   it('2 本以上なら測量ごとに 1 項目ずつ、大円の距離で言い分ける（並びは受け取った順）', () => {
@@ -35,7 +35,7 @@ describe('surveyLineMenuItems', () => {
     const km1 = measureSurveyPair(l1.start, l1.end, GEO).greatCircleKm;
     expect(items[0]!.label).toBe(SURVEY_STRINGS.removeLineOfKm(formatMenuKm(km2)));
     expect(items[1]!.label).toBe(SURVEY_STRINGS.removeLineOfKm(formatMenuKm(km1)));
-    expect(items[0]!.label).toBe('2,226km の線を消す');
+    expect(items[0]!.label).toBe('2,226km の線を削除');
   });
 
   it('いまの線に無い id は飛ばす（残りが 1 本なら「この線を消す」）', () => {

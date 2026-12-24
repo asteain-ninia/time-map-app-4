@@ -562,7 +562,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     // On a processed release, record the committed edit as ONE U12 undo unit and
     // re-resolve selection to the edited feature (教訓5.11). A NoOp (zero-move / no
     // change) records nothing. 断られたら理由を出し、重なりで止まったら板を開く（B98）。
-    // 止まった編集はここでは記録しない ―― 板の［適用］が記録し、［やめる］は何も残さない。
+    // 止まった編集はここでは記録しない ―― 板の［適用］が記録し、［キャンセル］は何も残さない。
     onReleased: (outcome, tool, session) => {
       // 断られたら理由を出す（A5 / A6）。何も記録されていないので、利用者から見ると
       // 「離したのに何も起きない」になる ―― 理由を出さないと原因が分からない。

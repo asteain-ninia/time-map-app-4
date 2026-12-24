@@ -272,7 +272,7 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
     for (const seg of segments) {
       ctx.fillRect(seg.startPx, midY - 1, Math.max(1, seg.endPx - seg.startPx), 2);
     }
-    // ①-b 終端の印（司令塔の決定 (12)）。「この年に終わったことにする」を押したあと、
+    // ①-b 終端の印（司令塔の決定 (12)）。「この年で終了する」を押したあと、
     // **どこで終わったのか**がレーンで読めるようにする。錨の菱形とは形を変えて
     // （縦の太い棒）区別できるようにしてある。
     for (const seg of segments) {

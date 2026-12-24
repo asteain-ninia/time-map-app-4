@@ -216,7 +216,7 @@ describe('diffSentence — 行に添える日本語', () => {
     const before = entryAt(0, [pointNamed('A')]);
     const after = entryAt(1200, [pointNamed('A')]);
     expect(diffSentence(before, after, child, nameOf)).toBe(ANCHOR_DIFF_STRINGS.noChange);
-    expect(ANCHOR_DIFF_STRINGS.noChange).toContain('同じ姿が続く');
+    expect(ANCHOR_DIFF_STRINGS.noChange).toContain('同じ状態が継続する');
   });
 
   it('複数の変化は 1 行に並べる', () => {
@@ -226,9 +226,9 @@ describe('diffSentence — 行に添える日本語', () => {
       parentFeature(),
     ]);
     const sentence = diffSentence(before, after, child, nameOf);
-    expect(sentence).toContain('名前が変わった');
-    expect(sentence).toContain('種別が変わった');
-    expect(sentence).toContain('親が変わった');
+    expect(sentence).toContain('名前の変更');
+    expect(sentence).toContain('種別の変更');
+    expect(sentence).toContain('上位領域の変更');
     expect(sentence).toContain(ANCHOR_DIFF_STRINGS.separator);
   });
 

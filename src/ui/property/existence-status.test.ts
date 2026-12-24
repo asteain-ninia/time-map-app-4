@@ -293,7 +293,7 @@ describe('anchorDeleteOutcomeAcross（錨を消した後、消した錨の年に
     });
     const lines = view.groups.find((g) => g.testId === 'gone')?.lines ?? [];
     expect(lines).not.toContain(PROPERTY_STRINGS.anchorDeleteLineFallback);
-    expect(lines.join('\n')).toContain('2000年から始まる');
+    expect(lines.join('\n')).toContain('2000年から始まり');
     // 結果が分からないときは、続くとも消えるとも言わない（既定の文へ落とさない。GPT の審査 1）。
     expect(anchorDeleteImpactView(timePointYear(0)).groups[0]!.lines).not.toContain(
       PROPERTY_STRINGS.anchorDeleteLineFallback,

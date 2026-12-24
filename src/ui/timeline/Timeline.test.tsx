@@ -352,7 +352,7 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     });
     render(<Timeline store={s} statusMessages={messageStore} />);
     // 1280px の窓では 100 年送りは「≫」の中なので、行に出ている 10 年送りで見る。
-    const forward = screen.getByRole('button', { name: '10年次へ進む' });
+    const forward = screen.getByRole('button', { name: '10年後へ進む' });
     fireEvent.pointerDown(forward);
     fireEvent.pointerUp(forward);
     expect(s.getState().currentTime.year).toBe(10000);
@@ -427,7 +427,7 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     expect(messageStore.takeMoveTrailers(key)).toContain('trailer');
   });
 
-  it('板で預かった端の送りは、［捨てる］にあたる続きで動いたときに端の文を言う。［続ける］なら残らない', () => {
+  it('板で預かった端の送りは、［破棄する］にあたる続きで動いたときに端の文を言う。［続ける］なら残らない', () => {
     const s = store();
     const messageStore = new StatusMessageStore();
     act(() => {
@@ -496,7 +496,7 @@ describe('錨レーンの空状態（§B.4 / §H.4）', () => {
 describe('U-8 / HB-13 — ±1 の送りと再生の文字と読み上げ名は据え置く', () => {
   it('可視テキスト「前へ」「次へ」「再生」と読み上げ名が残っている', () => {
     render(<Timeline store={store()} />);
-    const forward = screen.getByRole('button', { name: '1年次へ進む' });
+    const forward = screen.getByRole('button', { name: '1年後へ進む' });
     expect(forward.textContent).toContain('次へ');
     expect(screen.getByRole('button', { name: '1年前へ戻る' }).textContent).toContain('前へ');
     expect(screen.getByRole('button', { name: '再生' }).textContent).toContain('再生');
@@ -508,11 +508,11 @@ describe('U-8 / HB-13 — ±1 の送りと再生の文字と読み上げ名は�
     // 単位を「月」にしたのに読み上げ名が「10年次へ進む」のままだと、**画面が嘘をつく**。
     const s = store();
     render(<Timeline store={s} />);
-    expect(screen.getByRole('button', { name: '10年次へ進む' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '10年後へ進む' })).toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox', { name: 'ステップ単位' }), {
       target: { value: 'month' },
     });
-    expect(screen.getByRole('button', { name: '10月次へ進む' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '10月後へ進む' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '1月前へ戻る' })).toBeInTheDocument();
   });
 

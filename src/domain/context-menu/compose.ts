@@ -9,7 +9,7 @@
 // 実源, drift防止).
 //
 // 出し分け規約 (FR-96):
-//   共通 (点/線/面いずれでも): 削除・プロパティ編集・この年に錨を作る
+//   共通 (点/線/面いずれでも): 削除・プロパティ編集・この年に歴史の錨を作成
 //   共有頂点を1つ以上含む    : 共有解除
 //   面情報(末端=leaf)        : 分割・所属変更・結合
 //
@@ -112,7 +112,7 @@ export interface ComposeInput {
    */
   readonly axisEmphasisLookup: AxisEmphasisLookup;
   /**
-   * いま見ている年に、対象の地物の錨が既にあるか（FR-57 / 設計書 §D.3）。「この年に錨を作る」
+   * いま見ている年に、対象の地物の錨が既にあるか（FR-57 / 設計書 §D.3）。「この年に歴史の錨を作成」
    * の有効・無効だけを決める、任意の入力である。
    *
    * なぜ任意（省略可）なのか。この関数は純粋で、錨の系列（履歴）を知らない。錨があるかどうかは
@@ -135,7 +135,7 @@ export interface ComposeInput {
    * これが決めるのは 4 つ。①「対象に加える」と「対象から外す」のどちらを出すか
    * （強調のペアと同じ形で、**ラベルが必ず起きることを言う**）。②「選んだものの所属を
    * まとめて変える」を出すか（1 件以上のときだけ。0 件で出すと押しても何も起きない）。
-   * ③「まとめて種別を付ける」を出すか（同上）。④「結合」を押せるか（押した地物を含む
+   * ③「種別ラベルを一括設定」を出すか（同上）。④「結合」を押せるか（押した地物を含む
    * 2 件以上のときだけ。B479）。
    */
   readonly markedFeatureIds?: ReadonlySet<FeatureId> | undefined;
@@ -356,7 +356,7 @@ function deleteItemFor(hasVertexSelection: boolean): ContextMenuItem {
 }
 
 /**
- * 「この年に錨を作る」の項目（FR-57 / 設計書 §D.3・§I.3）。対象の地物が 1 つに定まるとき、
+ * 「この年に歴史の錨を作成」の項目（FR-57 / 設計書 §D.3・§I.3）。対象の地物が 1 つに定まるとき、
  * つまりプロパティ編集を出すのと同じ条件で、その直後に置く。
  *
  * 出す・出さないの判定に「その年に錨があるか」は使わない。この関数は純粋で、錨の系列を知らない
@@ -409,7 +409,7 @@ function displayControlFeatureId(target: MenuTarget): FeatureId | null {
  * ops, not edits, so they are offered even in View mode for any resolvable single-feature
  * target — the items that survive the view-only gate (ユーザー裁定: View モードでも可).
  *
- * Order: common (削除・プロパティ編集・この年に錨を作る) → 面情報 (分割・所属変更・結合, leaf only)
+ * Order: common (削除・プロパティ編集・この年に歴史の錨を作成) → 面情報 (分割・所属変更・結合, leaf only)
  * → 共有解除 (when shared vertices present) → 表示制御 (個別非表示 → 強調/強調解除, last). The tool kind
  * is part of the input (FR-96): the knife tool, already in a split session, omits the
  * redundant 分割 item (受け入れ基準 4: 項目集合がツール種類で変わる).
@@ -428,7 +428,7 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
   if (input.canEdit) {
     switch (target.kind) {
       case MENU_TARGET_KIND.Feature: {
-        // 「この年に終わったことにする」（設計書 §A.3 の削除の入口 A）。**削除より上**に
+        // 「この年で終了する」（設計書 §A.3 の削除の入口 A）。**削除より上**に
         // 置く ―― 「消す」と言われる操作の実体はたいてい終了であり、既定の入口は
         // こちらである（注記と実装が逆になっていた＝Fable #10）。
         // 下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、どの地物にも出し、存続期間の初めだけ無効にする。押したときの
@@ -439,7 +439,7 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
         // 共通項目 (点/線/面いずれでも): 削除 vs 頂点を削除 by whether vertices are selected.
         items.push(deleteItemFor(target.vertexIds.size > 0));
         items.push(enabledItem(MENU_ITEM_KIND.EditProperties));
-        // FR-57 / 設計書 §D.3: プロパティ編集の直後に「この年に錨を作る」。
+        // FR-57 / 設計書 §D.3: プロパティ編集の直後に「この年に歴史の錨を作成」。
         items.push(createAnchorHereItem(input.hasAnchorAtCurrentTime));
         // 面情報項目: leaf(末端) ONLY (教訓 5.25). Aggregate gets NO 分割; its
         // affiliation/merge出し分けは U28/U30 契約に委ねるため、ここでは leaf に限
@@ -467,7 +467,7 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
         if (target.ownerFeatureId !== null && target.ownerFeatureKind !== null) {
           items.push(enabledItem(MENU_ITEM_KIND.DeleteVertex));
           items.push(enabledItem(MENU_ITEM_KIND.EditProperties));
-          // FR-57 / 設計書 §D.3: プロパティ編集の直後に「この年に錨を作る」。対象が 1 つに
+          // FR-57 / 設計書 §D.3: プロパティ編集の直後に「この年に歴史の錨を作成」。対象が 1 つに
           // 定まっているここでは、プロパティ編集と同じ相手（単一の所有地物）に錨を足せる。
           items.push(createAnchorHereItem(input.hasAnchorAtCurrentTime));
           if (target.ownerFeatureKind === FEATURE_KIND.Leaf) {

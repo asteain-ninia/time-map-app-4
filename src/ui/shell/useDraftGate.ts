@@ -1,4 +1,4 @@
-// UI layer (U20 / shell): 道具の持ち替えと一緒に選択も動かす処理（右クリックの［分割］［所属を変える］）を、打ちかけの
+// UI layer (U20 / shell): 道具の持ち替えと一緒に選択も動かす処理（右クリックの［分割］［所属を変更］）を、打ちかけの
 // 下書きの確認が済むまで預かる関門（B386）。追加の道具と `useDraftSwitchGuard` の 3 道具が通る。
 
 import { useEffect, useRef } from 'react';

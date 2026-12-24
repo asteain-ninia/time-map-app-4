@@ -81,8 +81,8 @@ describe('B4 App real add+conflict path', () => {
     expect(readProjectDrawing(app.store)).not.toBeNull();
     const quitWhilePaused = await askClose();
     expect(app.has('unsaved-dialog')).toBe(true);
-    expect(app.text('unsaved-body')).toContain('描きかけ');
-    expect(app.text('unsaved-discard')).toContain('描きかけを破棄して終了');
+    expect(app.text('unsaved-body')).toContain('作成中の形');
+    expect(app.text('unsaved-discard')).toContain('作成中の形を破棄して終了');
     await app.click('unsaved-cancel');
     expect(quitWhilePaused()).toBe(false);
     expect(app.has('conflict-dialog')).toBe(true);

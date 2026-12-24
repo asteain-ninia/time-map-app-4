@@ -11,7 +11,7 @@
 // 守ったまま、位置だけ地図の下端中央から移す。**地図に重ならないので K-2 の事故が
 // 構造的に起こり得ない。**
 //
-// **確定欄は 2 つで満杯**（176px ÷ U-8 の下限 60px）なので、［確定］［やめる］以外は
+// **確定欄は 2 つで満杯**（176px ÷ U-8 の下限 60px）なので、［確定］［キャンセル］以外は
 // 設定欄へ差し込む（増分 3 が［1 つ戻す］でやったのと同じ形）。
 //
 // **押し込みは持ち主を見ない**（`option-bar.ts` の `claim` 注記 3）。帯の持ち主は
@@ -57,7 +57,7 @@ export interface ToolBarChromeOptions {
    * その文がそのまま次の一手に置き換わる）。呼び出し側で解いてから渡す。
    */
   readonly nextStep: string | null;
-  /** 確定欄（176px）。［○○を確定］［やめる］の 2 つまで。 */
+  /** 確定欄（176px）。［○○を確定］［キャンセル］の 2 つまで。 */
   readonly commit: readonly OptionBarCommitButton[];
   /** 設定欄へ差し込む残りの操作（［1 つ戻す］［クリア］など）。無ければ null。 */
   readonly extras: ReactNode;
@@ -94,7 +94,7 @@ export function useToolBarChrome(options: ToolBarChromeOptions): void {
   // `active` が偽になるのは **次のコミット**である。その 1 コミットのあいだに、同じ
   // 持ち替えで次の持ち主（`ToolOptionBar` / `SurveyOptionBar`）が帯を持ち直して押し込みを
   // 済ませているため、遅れて走った後片付けが **次の持ち主の押し込みを踏み消す**
-  // （実測: 5 道具 → 選ぶ／頂点／動かす／測る の 20 通りで、対象欄が「（選んでいません）」で
+  // （実測: 5 道具 → 選ぶ／頂点／動かす／測る の 20 通りで、対象欄が「（未選択）」で
   // 固まった）。器の側の「代」（`option-bar.ts` の `epoch()`）が変わっていたら、
   // それは誰かが帯を持ち直した ＝ 中身はもう空にされている、ということなので何もしない。
   useEffect(() => {
@@ -148,7 +148,7 @@ export function useToolBarTarget(options: {
   readonly active: boolean;
   /** 段階表示（「手順 n/総数」）。無ければ null。 */
   readonly stage: string | null;
-  /** 対象の名前。掴んでいなければ null（器が「（選んでいません）」を出す）。 */
+  /** 対象の名前。掴んでいなければ null（器が「（未選択）」を出す）。 */
   readonly targetName: string | null;
 }): void {
   const { optionBar, active, stage, targetName } = options;

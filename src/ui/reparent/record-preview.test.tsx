@@ -32,15 +32,15 @@ describe('B466: 確定前後の記録の同一性と文',()=>{
     const e=one.series.entries[0]!;
     const next={...one,series:{entries:[{...e,anchor:{...e.anchor,id:asAnchorId('different')}}]}};
     expect(affiliationRecordChanges(root([one]),root([next]),calendar)?.map(c=>c.kind)).toEqual(['changed']);
-    expect(affiliationRecordPreview(root([one]),root([next]),calendar)).toEqual(['「leaf-a」の1000年の記録を直します。']);
+    expect(affiliationRecordPreview(root([one]),root([next]),calendar)).toEqual(['「leaf-a」の1000年の記録を変更します。']);
     const precision={...one,series:{entries:[{...e,start:timePointYearMonthDay(1000,1,1)}]}};
     expect(affiliationRecordChanges(root([one]),root([precision]),calendar)?.map(c=>c.kind)).toEqual(['changed']);
   });
   it('増える年と、なくなる年をそれぞれ区別する',()=>{
     expect(affiliationRecordChanges(root([one]),root([two]),calendar)?.map(c=>[c.kind,c.at.year])).toContainEqual(['added',1200]);
     // 所有者裁定 2026-12-23: 記録を、の読点は入れない。新設と除去の文を固定する。
-    expect(affiliationRecordPreview(root([one]),root([two]),calendar)).toContain('1200年の記録を「leaf-a」に新しく作ります。');
-    expect(affiliationRecordPreview(root([two]),root([one]),calendar)).toContain('1200年の記録を「leaf-a」から取り除きます。');
+    expect(affiliationRecordPreview(root([one]),root([two]),calendar)).toContain('「leaf-a」に1200年の記録を作成します。');
+    expect(affiliationRecordPreview(root([two]),root([one]),calendar)).toContain('「leaf-a」から1200年の記録を削除します。');
     expect(affiliationRecordChanges(root([two]),root([one]),calendar)?.map(c=>[c.kind,c.at.year])).toContainEqual(['removed',1200]);
     expect(affiliationRecordChanges(root([one]),root([]),calendar)?.map(c=>[c.kind,c.owner,c.at.year])).toEqual([['removed',fid('a'),1000]]);
   });
@@ -51,7 +51,7 @@ describe('B466: 確定前後の記録の同一性と文',()=>{
       {year:3200,end:3400,features:[{...a.feature,attributes:withName(a.feature.attributes,'新しい姿')}],vertices:a.vertices},
     ]);
     expect(affiliationRecordChanges(root([prior]),root([next]),calendar)?.map(c=>[c.kind,c.at.year])).toEqual([['added',3200]]);
-    expect(affiliationRecordPreview(root([prior]),root([next]),calendar)).toEqual(['3200年の記録を「新しい姿」に新しく作ります。']);
+    expect(affiliationRecordPreview(root([prior]),root([next]),calendar)).toEqual(['「新しい姿」に3200年の記録を作成します。']);
     // 実在する期間を短くする、後半に空白ができる、前半の内容も変わる場合は古い年の変更を残す。
     const shorter=history('a',[{year:0,end:3200,features:[a.feature],vertices:a.vertices}]);
     const gap=history('a',[
@@ -112,7 +112,7 @@ describe('B466: 確定前後の記録の同一性と文',()=>{
     const newA=history('a',[{year:2000,features:[{...a.feature,attributes:withName(a.feature.attributes,'改名')}],vertices:a.vertices}]);
     const addedB=history('b',[{year:1000,features:[b.feature],vertices:b.vertices},{year:1500,features:[b.feature],vertices:b.vertices}]);
     const lines=affiliationRecordPreview(root([oldA]),root([newA,addedB]),calendar)!;
-    expect(lines.map(line=>line.slice(0,5))).toEqual(['1000年','1500年','2000年']);
+    expect(lines.map(line=>line.match(/\d+年/)?.[0])).toEqual(['1000年','1500年','2000年']);
   });
   it('曖昧な重複系列・同時点錨は新設か変更かを断定しない',()=>{
     expect(affiliationRecordPreview(root([one,one]),root([one]),calendar)).toBeNull();

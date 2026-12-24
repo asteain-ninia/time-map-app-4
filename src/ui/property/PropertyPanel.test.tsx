@@ -291,8 +291,8 @@ describe('PropertyPanel — view-only mode (FR-99前段, 教訓 5.13)', () => {
         onDeleteFeature={onDeleteFeature}
       />,
     );
-    // **増分 7 の中身 5**: 削除の入口が 2 本になり、この節は「全部の年から消す」側になった
-    // （目立つ位置には「この年に終わったことにする」が立つ）。ラベルは画面と同じ 1 本
+    // **増分 7 の中身 5**: 削除の入口が 2 本になり、この節は「すべての年から削除」側になった
+    // （目立つ位置には「この年で終了する」が立つ）。ラベルは画面と同じ 1 本
     // （`PROPERTY_STRINGS.deleteAllYearsLabel`）から取る（開発ガイド §5.64）。
     const button = within(screen.getByTestId('delete-feature')).getByRole('button', {
       name: PROPERTY_STRINGS.deleteAllYearsLabel,
@@ -766,7 +766,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     expect((screen.getByTestId('anchor-interval-start-a1-year') as HTMLInputElement).value).toBe('1500');
   });
 
-  it('打った後に別の地物を選ぶと、捨てる前に聞く。［元の場所へ戻る］で選んでいた歴史の錨と入力が残る', () => {
+  it('打った後に別の地物を選ぶと、捨てる前に聞く。［元の場所に戻る］で選んでいた歴史の錨と入力が残る', () => {
     const store = makeStore({ active: true });
     renderPanelWithInterval(store, intervalSpy().dispatch, 'a2');
     fireEvent.click(screen.getByTestId('anchor-interval-end-a2-specify'));
@@ -814,7 +814,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     expect(asked).toHaveLength(0);
     fireEvent.click(screen.getByTestId('anchor-interval-delete-a2'));
     expect(asked.map((i) => i.op)).toEqual([ANCHOR_INTERVAL_OP.Delete]);
-    expect(screen.getByTestId('anchor-delete-impact-cascaded').textContent).toContain('記録も一緒に削除されます');
+    expect(screen.getByTestId('anchor-delete-impact-cascaded').textContent).toContain('記録も同時に削除されます');
   });
 
   it('B255 の残り: 予告が「消しても記録が変わらない」と断ったら、板を開かずにその文をこの欄で言い、確定へ進めない', () => {
@@ -1443,9 +1443,9 @@ describe('増分 2 — 編集時刻バッジと保存ボタンの文言が 4 通
 
   it('②その年に錨が無い ⇒ 新しく作ると書いてある', () => {
     renderPanel(storeAt(timePointYear(1200)));
-    expect(screen.getByTestId('save-button')).toHaveTextContent('1200年に錨を作って保存');
+    expect(screen.getByTestId('save-button')).toHaveTextContent('1200年に錨を作成して保存');
     expect(screen.getByTestId('edit-time-badge')).toHaveAttribute('data-plan', 'newAnchor');
-    expect(screen.getByTestId('edit-time-badge-note')).toHaveTextContent('錨を新しく作ります');
+    expect(screen.getByTestId('edit-time-badge-note')).toHaveTextContent('歴史の錨を新しく作成します');
   });
 
   it('③年ちょうどでない ⇒ 押せない。理由と「年に丸める」が出る', () => {
@@ -1535,7 +1535,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('織田領');
   });
 
-  it('同じ年のまま地物が居なくなったときは、［元の場所へ戻る］を押せなくして理由を言う（バグ狩り 1-5）', () => {
+  it('同じ年のまま地物が居なくなったときは、［元の場所に戻る］を押せなくして理由を言う（バグ狩り 1-5）', () => {
     // 月の付いた年で名前を打ちかけ、時間軸の右クリックで同じ年に終わらせた形。戻る先が
     // 「いまの年」そのものなので、押しても何も起きず板だけが残っていた。
     const store = storeAt(timePointYearMonth(1600, 5));
@@ -1575,7 +1575,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     expect(screen.getByTestId('draft-discard-confirm-confirm')).toBeEnabled();
   });
 
-  it('別の時点で打っていて、その時点に地物が居ないときも、［元の場所へ戻る］を押せなくして理由を言う（B156）', () => {
+  it('別の時点で打っていて、その時点に地物が居ないときも、［元の場所に戻る］を押せなくして理由を言う（B156）', () => {
     // 1200 年で打ちかけ、1500 年へ動いた。いまの 1500 年には地物が居るが、戻り先の 1200 年には居ない
     // （戻っても板が出直すだけ）。
     const store = storeAt(timePointYear(1200));
@@ -1607,7 +1607,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     expect(screen.getByTestId('draft-discard-confirm-confirm')).toBeEnabled();
   });
 
-  it('プロジェクトを開き直した後は、同じ id の地物が居ても［元の場所へ戻る］を押せなくする（B32）', () => {
+  it('プロジェクトを開き直した後は、同じ id の地物が居ても［元の場所に戻る］を押せなくする（B32）', () => {
     // 読み込みは選択を消し、読み込み回数を進める。新しいプロジェクトに同じ id の
     // 地物が居ても、それは打っていた地物ではないので、戻って続きを打たせない。
     const store = storeAt(timePointYear(1200));
@@ -1668,7 +1668,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
         expect(draftStatus.askBeforeDeselect(fA, { proceed })).toBe(true);
       });
       ask();
-      // 選択も年もまだ動いていないので、［元の場所へ戻る］は押せて、閉じるだけ。
+      // 選択も年もまだ動いていないので、［元の場所に戻る］は押せて、閉じるだけ。
       expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeEnabled();
       fireEvent.click(screen.getByTestId('draft-discard-confirm-cancel'));
       expect(proceed).not.toHaveBeenCalled();
@@ -1747,7 +1747,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
     });
 
-    it('打ちかけがあれば板を出して止め、［捨てる］を選んだときだけ操作が走る', () => {
+    it('打ちかけがあれば板を出して止め、［破棄する］を選んだときだけ操作が走る', () => {
       const { draftStatus } = mountWithStatus();
       fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
         target: { value: '打ちかけ' },
@@ -1781,7 +1781,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('武田領');
     });
 
-    it('［元の場所へ戻る］を選ぶと操作は走らず、打ちかけは残る', () => {
+    it('［元の場所に戻る］を選ぶと操作は走らず、打ちかけは残る', () => {
       const { draftStatus } = mountWithStatus();
       fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
         target: { value: '打ちかけ' },
@@ -1886,7 +1886,7 @@ describe('下位領域の右の欄は、下位領域の歴史の錨を出す（�
 
   it('行に差分の文が出る（N-45）', () => {
     renderChildPanel(timePointYear(1200));
-    expect(screen.getByTestId('anchor-diff-p1200')).toHaveTextContent('名前が変わった');
+    expect(screen.getByTestId('anchor-diff-p1200')).toHaveTextContent('名前の変更');
   });
 
   it('保存の行き先は下位領域の歴史の錨で判定する', () => {
@@ -1909,7 +1909,7 @@ describe('下位領域の右の欄は、下位領域の歴史の錨を出す（�
     expect(screen.getByTestId('anchor-interval-p1200')).toBeInTheDocument();
   });
 
-  it('B58・B31: 下位領域で「この年に錨を作る」を押すと、錨の一覧に行が 1 つ増える', () => {
+  it('B58・B31: 下位領域で「この年に歴史の錨を作成」を押すと、錨の一覧に行が 1 つ増える', () => {
     const store = renderChildPanel(timePointYear(1500));
     expect(screen.getAllByTestId(/^anchor-row-/)).toHaveLength(2);
     // Ctrl+K と同じ確定（その年の姿をそのまま新しい錨にする編集案）。
@@ -1992,7 +1992,7 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
       target: { value: '新名' },
     });
     const label = screen.getByTestId('save-button').textContent ?? '';
-    expect(label).toContain('1000年に錨を作って保存');
+    expect(label).toContain('1000年に錨を作成して保存');
     expect(label).toContain('2000年');
     expect(label).toContain('3000年');
     // 本当に別の名前になっている 4000 年は書き換えない。
@@ -2018,15 +2018,15 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
   it('値を変えていないときは保存を押せず、代わりの一手を出す（A6 / GPT#6）', () => {
     renderCarry(1000);
     expect(screen.getByTestId('save-button')).toBeDisabled();
-    expect(screen.getByTestId('save-no-change-note')).toHaveTextContent('値が変わっていません');
-    expect(screen.getByTestId('save-no-change-note')).toHaveTextContent('1000年に錨を作る');
+    expect(screen.getByTestId('save-no-change-note')).toHaveTextContent('値が変更されていません');
+    expect(screen.getByTestId('save-no-change-note')).toHaveTextContent('1000年に錨を作成');
   });
 
   it('上書きになる年では、代わりの一手に「錨を作る」を出さない（起きないことを言わない）', () => {
     renderCarry(2000);
     expect(screen.getByTestId('save-button')).toBeDisabled();
-    expect(screen.getByTestId('save-no-change-note')).toHaveTextContent('値が変わっていません。');
-    expect(screen.getByTestId('save-no-change-note')).not.toHaveTextContent('錨を作る');
+    expect(screen.getByTestId('save-no-change-note')).toHaveTextContent('値が変更されていません。');
+    expect(screen.getByTestId('save-no-change-note')).not.toHaveTextContent('錨を作成');
   });
 });
 

@@ -240,7 +240,7 @@ describe('合体（結合）: 連合の下に居る、その年に存在しな�
 
   it.each([
     ['存在しない国 R の下に置く', ['A', 'B'], parentExisting(fid('R')), ['Q', 'R', 'S', 'S2', 'S3']],
-    ['最上位に置く', ['A', 'B'], parentNone, ['Q', 'R', 'S', 'S2', 'S3']],
+    ['最上位に配置', ['A', 'B'], parentNone, ['Q', 'R', 'S', 'S2', 'S3']],
     ['連合 P の下に置く', ['A', 'B'], parentExisting(fid('P')), ['Q', 'R', 'RES', 'S', 'S2', 'S3']],
     ['P の州どうしを結んで R の下に置く', ['S', 'S2'], parentExisting(fid('R')), ['Q', 'R', 'S3']],
     ['P の州どうしを結んで最上位に置く', ['S', 'S2'], parentNone, ['Q', 'R', 'S3']],
@@ -293,7 +293,7 @@ describe('合体（結合）: 置き場が後の年に終わる予告は、結�
   ] as const)('%s', (_label, parentEnd, bEnd, said) => {
     const root = ending(parentEnd, bEnd);
     if (said === null) expect(noticeOf(root)).toBeNull();
-    else expect(noticeOf(root)).toContain(`${String(said)}年に終わる`);
+    else expect(noticeOf(root)).toContain(`${String(said)}年で終了して`);
 
     // 確定した後の記録で、結果地物が最上位になる年と同じ。
     const tool = mountTool(root, 2100);
@@ -334,8 +334,8 @@ describe('合体（結合）: 置き場が後の年に終わる予告は、結�
       entry('Q', aggregate('Q', ['B']), [], 1000, null),
     ]);
     const notice = mergeParentAbsenceNotice(root.histories, fid('R'), 'R の名', Y(2100), [fid('A'), fid('B')], calendar);
-    expect(notice).toContain('2350年に終わる');
-    expect(notice).toContain('その年もこの上位領域を指す地物は、最上位になります');
+    expect(notice).toContain('2350年で終了して');
+    expect(notice).toContain('その年も所属先にこの上位領域を指定している地物は最上位になります');
     expect(notice).not.toContain('その年から最上位になります');
 
     const tool = mountTool(root, 2100);

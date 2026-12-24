@@ -223,7 +223,7 @@ export {
   stepIndex,
 } from './bundle';
 
-// どこへでも移動（Ctrl+P。設計書 §C.2 の 26）
+// 検索して移動（Ctrl+P。設計書 §C.2 の 26）
 export {
   JUMP_CANDIDATE_KIND,
   type JumpCandidate,

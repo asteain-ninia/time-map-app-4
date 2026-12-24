@@ -20,20 +20,20 @@ function recordNameList(names: readonly string[]): string {
 
 export const REPARENT_STRINGS = {
   /** Guide before a target is chosen (the first click). */
-  guidePickTarget: '所属を変更する地物をクリックで選択してください。',
+  guidePickTarget: '所属を変更する地物をクリックして選択してください。',
   /** Guide once a target is chosen (pick the new上位領域). */
-  guidePickParent: '新しい上位領域とする地物をクリックで選択してください。',
+  guidePickParent: '新しい上位領域とする地物をクリックして選択してください。',
   /** Confirm button label. */
   confirm: '所属変更を確定',
   /** Confirm-detach (最上位化 / make-top-level, parentNone) button label (FR-46 独立). */
-  confirmNone: '最上位へ (所属を外す)',
+  confirmNone: '最上位へ移動（所属を解除）',
   /** Clear-selection button label。「クリア」は §H.1 に無い語（増分 5 の手直し E2）。 */
-  clear: '選択を外す',
+  clear: '選択を解除',
   /**
-   * Cancel button label。確定欄（176px）の語は **5 道具とも「やめる」**に揃える
+   * Cancel button label。確定欄（176px）の語は **5 道具とも「キャンセル」**に揃える
    * （増分 5 の手直し E2。`ui/add/strings.ts` の `ADD_STRINGS.cancel` が先例）。
    */
-  cancel: 'やめる',
+  cancel: 'キャンセル',
   /**
    * 対象欄（240px）の頭に出す段階表示（設計書 §C.4 / バグ狩り #9）。**「手順」の 2 文字を
    * 必ず前に付ける** ―― 「2/3」だけだと「3 件中 2 件」と読み違えられる（§O の B-23）。
@@ -47,7 +47,7 @@ export const REPARENT_STRINGS = {
    * 旧版は対象の名前しか出しておらず、どこへ移そうとしているのかが画面のどこにも出て
    * いなかった（次の一手は「新しい上位領域を選んでください」と言うだけ）。
    */
-  targetWithParent: (target: string, parent: string): string => `${target} → 親: ${parent}`,
+  targetWithParent: (target: string, parent: string): string => `${target} → 上位領域: ${parent}`,
   /** まだ移し先を選んでいないときの「親」の欄（§C.4 の例そのまま）。 */
   parentUnset: '?',
   /** 最上位化（所属を外す）を選んだときの「親」の欄。 */
@@ -55,17 +55,17 @@ export const REPARENT_STRINGS = {
 
   // --- 最上位化の確認（増分 5 の手直し B4 / バグ狩り B-1 / E4）------------------
   /** 確認の板の見出し。 */
-  detachConfirmTitle: '所属を外しますか？',
+  detachConfirmTitle: '所属を解除しますか？',
   /**
    * 確認の板の本文。**何が起きるかを言う**（「よろしいですか？」だけにしない）――
    * 削除の確認と同じ作法で、押した結果を見せてから確定する。
    */
   detachConfirmBody:
-    'この地物はどこにも所属しなくなります（上位領域が無くなります）。よろしいですか？',
+    'この地物はどの上位領域にも所属しなくなります。よろしいですか？',
   /** 確認の板の「はい」。何をするかを言い切る（「OK」にしない）。 */
-  detachConfirmYes: '最上位へ移す',
+  detachConfirmYes: '最上位へ移動',
   /** 確認の板の「いいえ」。確定欄の語と揃える。 */
-  detachConfirmNo: 'やめる',
+  detachConfirmNo: 'キャンセル',
 
   // --- 増分 7: N-12 / 洗い直し -------------------------------------------------
   /**
@@ -73,15 +73,15 @@ export const REPARENT_STRINGS = {
    * 対象を外していたので、外れたことに気づかないまま次のクリックが「新しい対象」と
    * して読まれていた。**外さずに、そう言う。**
    */
-  samePickNotice: '同じ地物です。対象はそのままにしました（外すときは［選択を外す］か Esc）。',
+  samePickNotice: '同じ地物が選択されました。対象は変更していません（解除する場合は［選択を解除］または Esc）。',
   /** 確定の直前に洗い直したら 1 件も残らなかった。 */
-  noTargetsLeft: 'いまの年に、所属を変えられる地物がありません。',
+  noTargetsLeft: '表示中の年には、所属を変更できる地物が存在しません。',
 
   // --- 増分 7: 3 択の板（中身 1・2・4・11）--------------------------------------
   /** 板の見出し。 */
-  optionsTitle: '所属の変え方を選ぶ',
+  optionsTitle: '所属の変更方法を選択',
   /** 板の説明（見出しの下）。 */
-  optionsHint: '選んだ地物を、どこの下に入れるかを決めます。',
+  optionsHint: '選択した地物の新しい上位領域を決めます。',
   /** 上位領域の 3 択の枠見出し。 */
   parentHeading: '新しい上位領域',
   /**
@@ -89,177 +89,177 @@ export const REPARENT_STRINGS = {
    * 中身 11）。ボタンのラベルにはしない ―― 画面の第一表記は平たい言葉で、内部の
    * 分類名は説明として添える。
    */
-  parentExisting: '既存の上位領域から選ぶ（割譲・帰属・直轄化）',
+  parentExisting: '既存の上位領域から選択（割譲・帰属・直轄化）',
   /** 3 択の 2 つ目。 */
-  parentCreate: '新しい上位領域を作る（連邦化・自治化）',
+  parentCreate: '新しい上位領域を作成（連邦化・自治化）',
   /** 3 択の 3 つ目。 */
   parentNone: '最上位へ（独立）',
   /** 用語集の 7 つ目（解体）の行き先を書いておく。3 択には入らない操作である（B139: 実際の入口の名前で書く）。 */
   parentDismantleNote:
-    '解体（集約地物をやめて下位領域を全部最上位にする）は、集約地物を選び、右の欄「選んだ地物」の「○年に終わったことにする」（その年から）か、右クリックの「全部の年から消す」（すべての年）から行います。',
+    '解体（集約地物を廃止し、下位領域をすべて最上位に移動する）は、集約地物を選択し、右サイドバー下段「選んだ地物」の「○年で終了する」（その年から）か、右クリックメニューの「すべての年から削除」（すべての年）から行います。',
   /** 既存から選ぶときの木の読み上げ名。 */
   parentExistingPickLabel: '上位領域にする地物',
   /** 木の絞り込み欄。 */
-  parentExistingFilterLabel: '名前で絞り込む',
+  parentExistingFilterLabel: '名前で絞り込み',
   /** 候補が 1 件も無いとき。 */
-  parentExistingEmpty: '選べる上位領域がありません。',
+  parentExistingEmpty: '選択できる上位領域がありません。',
   /**
    * 行き先の候補のうち、その年に存在しない集約地物（記録はあるが下位領域が居ない）に付ける添え書き（所有者の答え
    * 2026-12-11「地図に居ないことが分かる添え書きを付ける」）。所属変更の候補の木の行と、合体（結合）の置き場の選択肢に出す。
    * 画面の文では「居る／居ない」を使わず「存在する／存在しない」と言う（所有者の裁定 2026-11-03）。
    */
-  absentDestinationNote: 'この年は存在しません',
+  absentDestinationNote: 'この地物は、この年には存在しません',
   /** 新しく作るときの名前欄。 */
   parentCreateNameLabel: '新しい上位領域の名前',
   /** 新しく作るときの種別欄（FR-40。表示専用のラベル）。 */
   parentCreateKindLabel: '種別（例: 連邦）',
   /** 新しく作るものを、さらにどこへ置くか。 */
-  parentCreateTerminalHeading: '作った上位領域の置き場所',
+  parentCreateTerminalHeading: '作成した上位領域の所属先',
   /** 新しく作るものを最上位に置く（連邦化のルート）。 */
-  parentCreateTerminalTop: '最上位に置く',
+  parentCreateTerminalTop: '最上位に配置',
   /** 新しく作るものを既存の上位領域の下に置く（自治化・帰属）。 */
-  parentCreateTerminalUnder: '既存の上位領域の下に置く',
+  parentCreateTerminalUnder: '既存の上位領域の配下にする',
 
   // --- 直轄領の名前（G-4 / FR-37 must）-----------------------------------------
   /** 分け残しの名前欄の見出し。 */
-  directDomainHeading: '分け残し（直轄領）の名前',
+  directDomainHeading: '残りの領域（直轄領）の名前',
   /** 分け残しが増えることの予告（設計書 §E.1 の V7）。 */
   directDomainNotice: (ownerName: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(ownerName)}は自分の形を持っているので、子に分けなかった残りの領域が 1 件増えます。名前は今なら変えられます。`,
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は自身の形を持っているため、下位領域に含めなかった残りの領域が 1 件追加されます。名前はここで変更できます。`,
   /**
    * 行き先がほかの年に持つ直轄領を使い回すときの予告（B219。所有者の答え 2026-11-22: 直轄領を 1 つに保ち、
    * 付けた名前はその年からの改名にする）。
    */
   directDomainReuseNotice: (ownerName: string, directDomainName: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(ownerName)}は自分の形を持っているので、子に分けなかった残りの領域は、ほかの年にもある直轄領「${directDomainName}」になります。名前を変えると、この年からの改名として記録します。`,
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は自身の形を持っているため、下位領域に含めなかった残りの領域は、ほかの年にも存在する直轄領「${directDomainName}」になります。名前を変更すると、この年からの改名として記録されます。`,
   /** 所属変更では分け残しが空になることもある（B236）。計算は確定に任せ、名前は先に聞く。 */
-  affiliationRemainderNotice: '分け残しができる場合に備え、直轄領の名前を指定できます。',
+  affiliationRemainderNotice: '残りの領域が生じる場合に備え、直轄領の名前を指定できます。',
   affiliationRemainderPreview: (ownerName: string, name: string, reused: boolean): string =>
-    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変わります。分け残しができる場合は、${reused ? 'ほかの年の直轄領を使い、' : '新しい直轄領を作り、'}名前は「${name}」になります。`,
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更されます。残りの領域が生じる場合は、${reused ? 'ほかの年の直轄領を引き継ぎ、' : '新しい直轄領を作成し、'}名前は「${name}」になります。`,
   /** 分け残しの名前欄の読み上げ名。 */
-  directDomainNameLabel: '分け残しの名前',
+  directDomainNameLabel: '残りの領域の名前',
 
   // --- 予告文（設計書 §C.6 / §E.1）---------------------------------------------
   /** 何件をどこへ入れるか（3 択の下に出す）。 */
   previewInto: (count: number, parentName: string): string =>
-    `${String(count)} 件をまとめて「${parentName}」の下に入れます。`,
+    `${String(count)} 件をまとめて「${parentName}」の配下に移動します。`,
   /** 新しく作る枝の予告。 */
   previewCreate: (count: number, newName: string): string =>
-    `新しい上位領域「${newName}」を作り、${String(count)} 件をその下に入れます。`,
+    `新しい上位領域「${newName}」を作成し、${String(count)} 件をその配下に移動します。`,
   /** 最上位へ（独立）の予告。 */
   previewNone: (count: number): string =>
     `${String(count)} 件をどこにも所属しない状態（最上位）にします。`,
   /** B466：試しの確定で実際に変わる錨を、年ごとに数えた文。 */
   previewRecordsAdded: (year: string,names: readonly string[]): string =>
-    `${year}の記録を${recordNameList(names)}に新しく作ります。`,
+    `${recordNameList(names)}に${year}の記録を作成します。`,
   previewRecordsRemoved: (year: string,names: readonly string[]): string =>
-    `${year}の記録を${recordNameList(names)}から取り除きます。`,
+    `${recordNameList(names)}から${year}の記録を削除します。`,
   previewRecordsChanged: (year: string,names: readonly string[]): string =>
-    `${recordNameList(names)}の${year}の記録を直します。`,
+    `${recordNameList(names)}の${year}の記録を変更します。`,
   previewRecordRename: (year: string,oldName: string,name: string): string =>
-    `${year}の記録の名前を「${oldName}」から「${name}」に変えます。`,
+    `${year}の記録の名前を「${oldName}」から「${name}」に変更します。`,
   previewRecolorRecord: (line:string):string => `自動配色で、${line}`,
-  previewRecordsUnchanged: '増える、減る、内容が変わる記録はありません。',
-  previewRecordsChecking: '確定前後の記録の差を調べています。',
-  previewRecordsStale: '記録か選んだ内容が変わりました。新しい確認の文を確かめてください。',
-  previewRecordsUnavailable: '記録の差を確かめられませんでした。確定の際に理由を確認します。',
+  previewRecordsUnchanged: '追加・削除・変更される記録はありません。',
+  previewRecordsChecking: '確定前後の記録の差分を確認しています。',
+  previewRecordsStale: '記録または選択内容が変更されました。新しい確認内容を確認してください。',
+  previewRecordsUnavailable: '記録の差分を確認できませんでした。確定時に理由を確認します。',
   /**
    * **移す地物の後の記録にも新しい所属を入れる**（B160）。素性の欄の「（○年の記録にも同じ値を
    * 入れます）」と同じ作法で、年は 2 つまで並べ、それより多ければ件数で言う。
    */
   previewCarryLater: (years: readonly string[]): string =>
-    `移す地物の後の記録（${yearList(years)}）でも、所属を同じように変えます。`,
+    `移動する地物の、より新しい記録（${yearList(years)}）でも、同様に変更後の所属を適用します。`,
   /**
    * 引き継ぎが止まる記録（後の記録で所属が別に決まっている・途切れの後に再び現れる、B160）。
    * そこから先は記録どおり。
    */
   previewCarryStops: (years: readonly string[]): string =>
-    `${yearList(years)}の記録から先は、記録にある所属のままにします。`,
+    `${yearList(years)}の記録以降は、既存の所属を維持します。`,
   /** 形だけ無い期間を越える引き継ぎを選ばせる見出し（B389）。 */
   absenceCrossingHeading: '存在しない期間の後の所属',
   /** 移す地物が存在しなくなり、再び現れる年の知らせ（B389）。 */
   absenceCrossingLine: (name: string, absentFrom: string, reappearsAt: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(name)}は${absentFrom}から存在しなくなり、${reappearsAt}に再び現れます。再び現れた後の所属を選んでください。`,
+    `${FEATURE_NAME_TEXT.quoted(name)}は${absentFrom}から存在しなくなり、${reappearsAt}に再び現れます。再び現れた後の所属を選択してください。`,
   /** 再び現れる年で止める選択（B389。既定）。 */
-  absenceCrossingStop: '再び現れた後は、記録にある所属のままにする',
+  absenceCrossingStop: '再び現れた後は、既存の所属を維持する',
   /** 再び現れた後も新しい所属にする選択（B389）。 */
   absenceCrossingCarry: '再び現れた後も、新しい所属にする',
   /** 新しく作る上位領域が、後の年に下位領域を全部失って終わる（B160）。 */
   previewCreatedEnds: (year: string): string =>
-    `新しく作る上位領域は、下位領域がなくなる${year}に終わります。`,
+    `新しく作成する上位領域は、下位領域がなくなる${year}で終了します。`,
   /**
    * その年に存在しない集約地物を行き先（新しく作る上位領域の置き場も）に選んだときの予告。確定すると下位領域を得るので、
    * その年から存在する。合体（結合）のダイアログも同じ文を出す。
    */
   previewAbsentDestination: (name: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(name)}は下位領域を持たないので、この年は存在しません。確定すると、この年から存在します。`,
+    `${FEATURE_NAME_TEXT.quoted(name)}は下位領域を持たないため、この年は存在しません。確定すると、この年から存在するようになります。`,
   /** 取り消しの一言（どの枝でも最後に出す）。 */
-  previewUndo: '取り消しは Ctrl+Z 1 回です。',
+  previewUndo: '元に戻す場合は Ctrl+Z を 1 回押してください。',
   /** 子を全部失って自動で消える集約地物（解体の主経路。反証 2-4）。 */
   previewAutoRemoved: (names: string): string =>
-    `「${names}」は下位領域を全て失うので、この年から自動で消えます。`,
+    `「${names}」は下位領域をすべて失うため、この年から存在しなくなります。`,
   /**
    * もともと下位領域を持たない集約地物（壊れた記録）は、所属変更の確定で一緒に消える。「下位領域を全て失う」
    * のではないので、文を分ける（B229 の審査）。
    */
   previewAlreadyEmptyRemoved: (names: string): string =>
-    `「${names}」は下位領域を持たないので、この年から自動で消えます。`,
+    `「${names}」は下位領域を持たないため、この年から存在しなくなります。`,
   /**
    * 自動で消える集約地物が、下位領域が戻る後の年に再び現れる（B229。所有者の答え 2026-11-22「下位領域が
    * 戻る年に、消えた上位領域も戻す」）。年ごとに 1 文。
    */
   previewEmptiedReturns: (names: string, year: string): string =>
-    `自動で消える「${names}」は、${year}から再び現れます。`,
+    `存在しなくなる「${names}」は、${year}から再び存在します。`,
   /**
    * 確定の年には消えず、後の年に下位領域を全て失って自動で消える集約地物（B242）。確定の年の「自動で消えます」と
    * 同じ言い方で、消える年を言う。年ごとに 1 文。
    */
   previewEmptiedLater: (names: string, year: string): string =>
-    `「${names}」は下位領域を全て失うので、${year}から自動で消えます。`,
+    `「${names}」は下位領域をすべて失うため、${year}から存在しなくなります。`,
   /** 一度戻った集約地物が、後の年にまた下位領域を全て失って自動で消える（B339）。年ごとに 1 文。 */
   previewEmptiedAgain: (names: string, year: string): string =>
-    `「${names}」は再び下位領域を全て失うので、${year}から自動で消えます。`,
+    `「${names}」は再び下位領域をすべて失うため、${year}から存在しなくなります。`,
   /** 直轄領が元の上位領域の下を離れるときの予告（B254）。 */
-  previewDirectDomainLandLoss: '直轄領を移すため、元の上位領域の土地が減ります。',
+  previewDirectDomainLandLoss: '直轄領を移動するため、元の上位領域の領域が減ります。',
   /** 分け残しが生まれる枝の予告（反証 2-5）。 */
   previewDirectDomain: (ownerName: string, directDomainName: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変わり、いまの形は新しい末端「${directDomainName}」へ移ります。`,
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更され、現在の形は新しい末端地物「${directDomainName}」へ移動します。`,
   /** 行き先のほかの年の直轄領を使い回す枝の予告（B219）。名前を変えないとき。 */
   previewDirectDomainReuse: (ownerName: string, directDomainName: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変わり、いまの形はほかの年にもある直轄領「${directDomainName}」へ移ります。`,
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更され、現在の形はほかの年にも存在する直轄領「${directDomainName}」へ移動します。`,
   /** 行き先のほかの年の直轄領を使い回す枝の予告（B219）。名前を変えるとき。 */
   previewDirectDomainReuseRename: (ownerName: string, directDomainName: string, newName: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変わり、いまの形はほかの年にもある直轄領「${directDomainName}」へ移ります。直轄領の名前は、この年から「${newName}」に変わります。`,
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更され、現在の形はほかの年にも存在する直轄領「${directDomainName}」へ移動します。直轄領の名前は、この年から「${newName}」に変更されます。`,
   /** 断られた理由を板の本文に出す（Fable #6）。 */
   previewIneligible: (parentName: string, reason: string): string =>
-    `「${parentName}」は行き先にできません: ${reason}`,
+    `「${parentName}」は移動先に指定できません: ${reason}`,
   /** 集約地物を移すとき、下位領域が一緒に移ることを言う（FR-48）。 */
   previewMovesWhole: (aggregateName: string, count: number): string =>
-    `「${aggregateName}」は、下位領域 ${String(count)} 件ごと移ります。`,
+    `「${aggregateName}」は、下位領域 ${String(count)} 件ごと移動します。`,
   /**
    * 選んだ地物が、一緒に選んだ地物の下に居るので、それと一緒に移る（`name` は先頭の 1 件、`count` はその数、`aboveName` は
    * 上の地物）。
    */
   previewMovesAlong: (name: string, count: number, aboveName: string): string =>
-    `「${name}」${count > 1 ? `ほか ${String(count - 1)} 件` : ''}は、一緒に選んだ「${aboveName}」の下位領域なので、「${aboveName}」と一緒に移ります。`,
+    `「${name}」${count > 1 ? `ほか ${String(count - 1)} 件` : ''}は、同時に選択した「${aboveName}」の下位領域のため、「${aboveName}」と一緒に移動します。`,
   /** 洗い直しで外したもの（その年に居ない）。 */
   previewDroppedMissing: (count: number): string =>
-    `${String(count)} 件は、いまの年に存在しないので対象から外しました。`,
+    `${String(count)} 件は、表示中の年に存在しないため対象から除外しました。`,
   /** 洗い直しで外したもの（空の集約地物）。 */
   previewDroppedEmpty: (count: number): string =>
-    `${String(count)} 件は、下位領域を 1 つも持たない集約地物なので対象から外しました。`,
+    `${String(count)} 件は、下位領域を 1 つも持たない集約地物のため対象から除外しました。`,
   /** 板の見出しに件数を出す（Fable #16: 何件を相手にしているのかが題で読める）。 */
   /** 帯の対象欄で複数を名乗る（反証 2-2）。 */
   targetWithRest: (head: string, rest: number): string => `${head} ほか ${String(rest)} 件`,
-  optionsTitleWithCount: (count: number): string => `所属を変える（対象 ${String(count)} 件）`,
+  optionsTitleWithCount: (count: number): string => `所属を変更（対象 ${String(count)} 件）`,
   /** 板の確定ボタン。確定欄の語と揃える。 */
-  optionsConfirm: '所属を変える',
-  /** 板の取りやめ。**「やめる」ではない** ―― 選んだ地物は保ったまま板だけ閉じる。 */
+  optionsConfirm: '所属を変更',
+  /** 板の取りやめ。**「キャンセル」ではない** ―― 選んだ地物は保ったまま板だけ閉じる。 */
   optionsCancel: '選び直す',
 
   // --- 進行表示（中身 9）--------------------------------------------------------
   /** 確定に時間がかかるあいだ出す文。 */
-  committing: '所属を変えています…',
+  committing: '所属を変更しています…',
 } as const;
 
 /**
@@ -270,11 +270,11 @@ export const REPARENT_STEP_COUNT = 3;
 
 /** 所属を変える板の部品の中の文（`ParentTreePicker.tsx` / `ReparentOptionsDialog.tsx`）。 */
 export const REPARENT_TEXT = {
-  collapseAriaLabel: '畳む',
-  expandAriaLabel: '開く',
+  collapseAriaLabel: '折りたたむ',
+  expandAriaLabel: '展開する',
   /** 新しい上位領域の名前がまだ空のとき、予告の文に入れる言葉。 */
   newNameMissing: '（名前未入力）',
-  newAggregateWithoutName: '新しく作る上位領域',
+  newAggregateWithoutName: '新しい上位領域',
   /** 名前を並べるときの区切り。 */
   nameSeparator: '・',
 } as const;

@@ -91,7 +91,7 @@ describe('B479: 右クリックの［結合］', () => {
     await app.click('ledger-mark-b');
     const item = await openMenuOn(app, 'c');
     expect(item.disabled).toBe(true);
-    expect(item.title).toContain('この地物は対象に入っていません');
+    expect(item.title).toContain('この地物は対象に含まれていません');
   });
 
   it('対象が 1 件だけなら、今までどおり押せず、相手が要ると言う', async () => {
@@ -99,6 +99,6 @@ describe('B479: 右クリックの［結合］', () => {
     await app.click('ledger-mark-a');
     const item = await openMenuOn(app, 'a');
     expect(item.disabled).toBe(true);
-    expect(item.title).toContain('2つ以上の対象が必要');
+    expect(item.title).toContain('2 つ以上の対象が必要');
   });
 });

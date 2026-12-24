@@ -34,7 +34,7 @@ import type { AnchorDeleteOutcome } from './existence-status';
 export interface FeatureLookup {
   featureAt(featureId: FeatureId): Feature | null;
   /**
-   * 別の時点の姿を引く（任意）。打ちかけの板の［元の場所へ戻る］が、戻り先の時点に地物が居るかを
+   * 別の時点の姿を引く（任意）。打ちかけの板の［元の場所に戻る］が、戻り先の時点に地物が居るかを
    * 先に確かめるために使う（B156）。渡さなければ、板は同じ時点で居なくなった場合だけ判定する。
    */
   featureAtTime?(featureId: FeatureId, time: TimePoint): Feature | null;
@@ -100,7 +100,7 @@ export interface EditDispatch {
  * mirroring 全錨 delete) and tests assert the intent that was dispatched.
  */
 export interface AnchorIntervalEditDispatch {
-  /** 1 回で確定する操作（確認の後の歴史の錨の削除・「この年に終わったことにする」）。 */
+  /** 1 回で確定する操作（確認の後の歴史の錨の削除・「この年で終了する」）。 */
   dispatchAnchorInterval(intent: ImmediateIntervalIntent): void;
   /**
    * 右サイドバーの［保存］（B29）。並んだ操作を順に当てて **1 つの取り消し単位** にする。どれか 1 つでも断られれば
@@ -143,7 +143,7 @@ export const ANCHOR_INTERVAL_OP = {
   /** Remove this anchor entirely (U09 deleteAnchor; refused for the sole anchor). */
   Delete: 'delete',
   /**
-   * 「この年に終わったことにする」（増分 7 の手直し 3 回目）: その年から先の、**途切れずに
+   * 「この年で終了する」（増分 7 の手直し 3 回目）: その年から先の、**途切れずに
    * 続いている記録をまとめて**終わらせる（`domain/affiliation/interval-edit.ts` の `endRunAt`）。
    * 存続期間の欄の「終わり」（`SetEnd`）は錨 1 本の終わりを打つ操作のまま。
    */

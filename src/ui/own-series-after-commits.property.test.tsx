@@ -5,7 +5,7 @@
 // 重ねた。ここでは形を持つ材料（隣り合う四角の面。境は共有頂点でつなぐ）の上で、次の確定を乱数で重ねる。
 // - 所属変更（`applyAffiliationProposal`）・合体（結合）（`applyMergeProposal`）・分割（`applySplitProposal`）・
 //   穴あけ（`applyDrillProposal`）
-// - 存続期間の編集の 5 つ（「この年に終わったことにする」・開始年を動かす・終わりを打つ／外す・錨を消す。
+// - 存続期間の編集の 5 つ（「この年で終了する」・開始年を動かす・終わりを打つ／外す・錨を消す。
 //   `editFeatureInterval`）と、全部の年から削除（`deleteFeatureFromHistories`）
 // - 面の追加（`applyAddProposal` と、画面と同じ後始末 `settleParentAfterAdd`。面の中に描く形も）・形を無くす
 //   （`applyEditProposal` の削除の写し）・頂点の移動（`applyEditProposal`）

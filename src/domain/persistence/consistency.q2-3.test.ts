@@ -195,7 +195,7 @@ describe('どの年にも存在しない記録は、年を持たない 1 行で�
     expect(problems).toEqual([{ kind: PRE_SAVE_PROBLEM.NeverExists, featureId: asFeatureId('Q') }]);
     expect(problems.some(isBlockingPreSaveProblem)).toBe(false);
     expect(preSaveConfirmLines(problems, () => '連合', (at) => `${String(at.year)}年`)).toEqual([
-      '集約地物「連合」には、どの年にも下位領域がありません → 次に開くと、どうするかを聞かれます（既定は、そのまま残します）',
+      '集約地物「連合」には、どの年にも下位領域がありません → 次回開くときに、対処方法を確認します（既定ではそのまま残します）',
     ]);
   });
 
@@ -222,7 +222,7 @@ describe('どの年にも存在しない記録は、年を持たない 1 行で�
     expect(
       preSaveConfirmLines(problems, (id) => (id === asFeatureId('P') ? '王国' : '王国 直轄領'), (at) => `${String(at.year)}年`),
     ).toEqual([
-      '「王国 直轄領」は「王国」の直轄領ですが、「王国」が下位領域を持つ年に記録がありません → 次に開くと、どうするかを聞かれます（既定は、そのまま残します）',
+      '「王国 直轄領」は「王国」の直轄領ですが、「王国」が下位領域を持つ年には、この直轄領の記録がありません → 次回開くときに、対処方法を確認します（既定ではそのまま残します）',
     ]);
   });
 
@@ -301,7 +301,7 @@ describe('保存の前の確認は、下位領域を持つ末端地物も聞く�
     expect(problems.map((q) => [q.kind, String(q.featureId), q.atTime?.year])).toEqual([[PRE_SAVE_PROBLEM.LeafWithChildren, 'P', 1100]]);
     expect(problems.some(isBlockingPreSaveProblem)).toBe(false);
     expect(preSaveConfirmLines(problems, () => '王国', (at) => `${String(at.year)}年`)).toEqual([
-      '「王国」は、1100年に 1 枚の面のまま下位領域を持っています → 次に開くと、直し方を聞かれます（既定は、直轄領を作って下位領域と直轄領を束ねる地物にします）',
+      '「王国」は、1100年に単独の面のまま下位領域を持っています → 次回開くときに、修復方法を確認します（既定では直轄領を作成し、下位領域と直轄領を集約する地物にします）',
     ]);
   });
 
@@ -313,7 +313,7 @@ describe('保存の前の確認は、下位領域を持つ末端地物も聞く�
     const inc = checkConsistency(root, calendar).inconsistencies.find((i) => i.detail === 'leaf-with-children')!;
     expect(repairOptionsInContext(inc, root, calendar).options[0]?.id).toBe(REPAIR_OPTION.KeepLeafWithChildren);
     expect(preSaveConfirmLines(checkBeforeSave(root, calendar), () => '王国', (at) => `${String(at.year)}年`)).toEqual([
-      '「王国」は、1100年に 1 枚の面のまま下位領域を持っています → 次に開くと、直し方を聞かれます（直轄領を自動では作れない形なので、既定は、そのまま残します）',
+      '「王国」は、1100年に単独の面のまま下位領域を持っています → 次回開くときに、修復方法を確認します（直轄領を自動生成できない形のため、既定ではそのまま残します）',
     ]);
   });
 });

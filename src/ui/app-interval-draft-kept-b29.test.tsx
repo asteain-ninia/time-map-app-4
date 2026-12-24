@@ -334,7 +334,7 @@ describe('元に戻す・やり直すで、見ている年の歴史の錨が前�
     expect(spansOf(app)).toEqual(['1000〜', '1100〜']);
   });
 
-  it('名前の保存を元に戻してから［元の場所へ戻る］を選んだら、元に戻した名前は Ctrl+Z でも復活しない', async () => {
+  it('名前の保存を元に戻してから［元の場所に戻る］を選んだら、元に戻した名前は Ctrl+Z でも復活しない', async () => {
     const app = await editing([{ year: 1000, end: 1200, name: 'A' }], 1050);
     typeName('B');
     await app.click('save-button');

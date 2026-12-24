@@ -55,7 +55,7 @@ describe('修復の板: 上位領域にかかわる行', () => {
 
   it('どの年にも存在しない上位領域を指す行: 理由の文がそう言う', () => {
     expect(describeInconsistencyDetail(row('dangling-parent'))).toBe(REPAIR_DETAIL_TEXT.danglingParent);
-    expect(REPAIR_DETAIL_TEXT.danglingParent).toBe('上位領域として指している地物が、どの年にも存在しません。');
+    expect(REPAIR_DETAIL_TEXT.danglingParent).toBe('上位領域に指定された地物が、どの年にも存在しません。');
   });
 
   it('どの年にも存在しない直轄領の行を既定のまま押すと、記録を変えずに開き、「そのまま残した」に数える', () => {

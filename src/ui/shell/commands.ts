@@ -15,7 +15,7 @@ export const COMMAND_ID = {
   FileNew: 'file.new',
   FileOpen: 'file.open',
   /**
-   * 以前の保存から開く（増分 8D / 設計書 §E.1 の V14 の手順 (a)）。保存のたびに残る世代を
+   * バックアップから開く（増分 8D / 設計書 §E.1 の V14 の手順 (a)）。保存のたびに残る世代を
    * 一覧し、選んだ世代を **保存先を確定させずに** 開く。未保存の確認は「開く」と同じ器。
    */
   FileOpenBackup: 'file.openBackup',
@@ -27,7 +27,7 @@ export const COMMAND_ID = {
   /** HB5-4: clear the active-feature + vertex selection (U22 clearSelection). */
   EditDeselect: 'edit.deselect',
   /**
-   * 「この年に錨を作る」（増分 2 の中身 3 / 設計書 §D.3）。
+   * 「この年に歴史の錨を作成」（増分 2 の中身 3 / 設計書 §D.3）。
    *
    * 保存ボタンとは **別のコマンド** である。素性欄の保存は「値が同じなら
    * dispatch しない」関門を持つので（教訓 5.24）、「1500 年から同じ姿が続くことを
@@ -115,7 +115,7 @@ export const COMMAND_ID = {
    */
   ToolsSearch: 'tools.search',
   /**
-   * どこへでも移動（Ctrl+P。設計書 §C.2 の 26 / §I.2）。地物名・年・コマンドを
+   * 検索して移動（Ctrl+P。設計書 §C.2 の 26 / §I.2）。地物名・年・コマンドを
    * 1 本の入力で探して飛ぶ、全機能への保険の経路。
    */
   ToolsJump: 'tools.jump',

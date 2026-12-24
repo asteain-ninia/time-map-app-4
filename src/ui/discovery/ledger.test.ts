@@ -165,13 +165,13 @@ describe('台帳の行 — 階層のたたみ込み', () => {
   });
 });
 
-describe('台帳の行 — ［平］の並びは階層の木の順（B299）', () => {
+describe('台帳の行 — ［一覧］の並びは階層の木の順（B299）', () => {
   it('記録の中で下位領域が先に書かれていても、上位領域・その下位領域の順に並べる', () => {
     const features = [lf('c1', '東の州', 'p'), lf('q', '隣の国', null), lf('p', '国', null), lf('c2', '西の州', 'p')];
     const flat = build(features, { tree: false });
     expect(flat.rows.map((r) => r.name)).toEqual(['隣の国', '国', '東の州', '西の州']);
     expect(flat.rows.map((r) => r.indent)).toEqual([0, 0, 0, 0]);
-    // ［木］で全部開いたときと同じ順。
+    // ［階層］で全部開いたときと同じ順。
     const tree = build(features, { expanded: new Set([id('p'), id('q')]) });
     expect(flat.rows.map((r) => r.featureId)).toEqual(tree.rows.map((r) => r.featureId));
   });

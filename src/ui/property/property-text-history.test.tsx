@@ -164,7 +164,7 @@ describe('右サイドバーの名前の欄の文字の履歴', () => {
     expect(name()).toHaveValue('国');
   });
 
-  it('月へ移った後に別の年へ動かし、［元の場所へ戻る］を選んでも残る', () => {
+  it('月へ移った後に別の年へ動かし、［元の場所に戻る］を選んでも残る', () => {
     const { goTo } = mount();
     typeInto(name(), '国x');
     goTo(timePointYearMonth(1500, 2));

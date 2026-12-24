@@ -495,7 +495,7 @@ describe('MergeOptionsDialog — 親が後の年に居なくなる予告（B146�
   ] as const;
 
   it('既存の上位領域を選んだときだけ、予告が出る', () => {
-    const notice = vi.fn((id: FeatureId) => (id === asFeatureId('leaf-a') ? '上位領域「leaf-a」は1600年に終わるので、その年もこの上位領域を指す地物は、最上位になります' : null));
+    const notice = vi.fn((id: FeatureId) => (id === asFeatureId('leaf-a') ? '上位領域「leaf-a」は1600年で終了して存在しなくなるため、その年も所属先にこの上位領域を指定している地物は最上位になります' : null));
     render(
       <MergeOptionsDialog
         parentCandidates={CANDIDATES}
@@ -508,7 +508,7 @@ describe('MergeOptionsDialog — 親が後の年に居なくなる予告（B146�
     );
     expect(screen.queryByTestId('merge-parent-absence-notice')).toBeNull();
     fireEvent.click(screen.getByTestId('merge-parent-existing'));
-    expect(screen.getByTestId('merge-parent-absence-notice').textContent).toContain('その年もこの上位領域を指す地物は、最上位になります');
+    expect(screen.getByTestId('merge-parent-absence-notice').textContent).toContain('その年も所属先にこの上位領域を指定している地物は最上位になります');
     fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'leaf-b' } });
     expect(screen.queryByTestId('merge-parent-absence-notice')).toBeNull();
   });
@@ -608,7 +608,7 @@ describe('MergeOptionsDialog — 自動で消える上位領域の予告', () =>
 
   it('結果の地物を得る地物を渡して数え直し、返った文を全部出す（新しく作る上位領域の名前を打っても数え直さない）', () => {
     const notice = vi.fn((gaining: FeatureId | undefined) =>
-      gaining === asFeatureId('leaf-b') ? [] : ['「X」は下位領域を全て失うので、この年から自動で消えます。', '自動で消える「X」は、3400年から再び現れます。'],
+      gaining === asFeatureId('leaf-b') ? [] : ['「X」は下位領域をすべて失うため、この年から存在しなくなります。', '存在しなくなる「X」は、3400年から再び存在します。'],
     );
     render(
       <MergeOptionsDialog
@@ -623,8 +623,8 @@ describe('MergeOptionsDialog — 自動で消える上位領域の予告', () =>
     // 既定は最上位（結果の地物を得る地物は無い）。
     expect(notice).toHaveBeenLastCalledWith(undefined);
     expect(screen.getAllByTestId('merge-emptied-notice').map((p) => p.textContent)).toEqual([
-      '「X」は下位領域を全て失うので、この年から自動で消えます。',
-      '自動で消える「X」は、3400年から再び現れます。',
+      '「X」は下位領域をすべて失うため、この年から存在しなくなります。',
+      '存在しなくなる「X」は、3400年から再び存在します。',
     ]);
     fireEvent.click(screen.getByTestId('merge-parent-existing'));
     expect(notice).toHaveBeenLastCalledWith(asFeatureId('leaf-a'));
@@ -651,17 +651,17 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
         buildNewProperties={buildNew}
-        laterAnchorLines={['「国 N」には、3500年からの錨があります。']}
+        laterAnchorLines={['「国 N」には、3500年からの歴史の錨があります。']}
         onConfirm={vi.fn()}
         onCancel={vi.fn()}
       />,
     );
-    expect(screen.getByTestId('merge-options-later-anchors')).toHaveTextContent('結合で消える地物の後の年の錨');
+    expect(screen.getByTestId('merge-options-later-anchors')).toHaveTextContent('結合で終了する地物の、後の年の歴史の錨');
     expect(screen.getAllByTestId('merge-later-anchors-line').map((p) => p.textContent)).toEqual([
-      '「国 N」には、3500年からの錨があります。',
+      '「国 N」には、3500年からの歴史の錨があります。',
     ]);
     expect(screen.getByTestId('merge-later-anchors-ending').textContent).toBe(
-      '結合で消える地物は、結合した年で終わります（下位領域の後の年の錨は、上位領域を結果地物に変えます）。',
+      '一覧の地物は、結合した年で終了します（下位領域の後の年の錨では、上位領域を結合後の地物に変更します）。',
     );
     expect(within(screen.getByTestId('merge-options-later-anchors')).queryAllByRole('radio')).toEqual([]);
   });
@@ -672,20 +672,20 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
         buildNewProperties={buildNew}
-        inheritedLines={['1900年: 「B」の形の変化を引き継ぎます。', '1946年: 結果地物が終わります。']}
+        inheritedLines={['1900年: 「B」の形の変化を引き継ぎます。', '1946年: 結合後の地物が終了します。']}
         laterAnchorLines={laterAnchorLines}
         onConfirm={vi.fn()}
         onCancel={vi.fn()}
       />
     );
     const { rerender } = render(dialog([]));
-    expect(screen.getByTestId('merge-options-inherited')).toHaveTextContent('結果地物が引き継ぐ変化');
+    expect(screen.getByTestId('merge-options-inherited')).toHaveTextContent('結合後の地物が引き継ぐ変化');
     expect(screen.getAllByTestId('merge-inherited-line').map((p) => p.textContent)).toEqual([
       '1900年: 「B」の形の変化を引き継ぎます。',
-      '1946年: 結果地物が終わります。',
+      '1946年: 結合後の地物が終了します。',
     ]);
     expect(within(screen.getByTestId('merge-options-inherited')).getAllByTestId('merge-later-anchors-ending')).toHaveLength(1);
-    rerender(dialog(['「A」には、1880年からの錨があります。']));
+    rerender(dialog(['「A」には、1880年からの歴史の錨があります。']));
     expect(screen.getAllByTestId('merge-later-anchors-ending')).toHaveLength(1);
     expect(within(screen.getByTestId('merge-options-later-anchors')).getAllByTestId('merge-later-anchors-ending')).toHaveLength(1);
   });
@@ -731,23 +731,23 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
 describe('MergeToolController — 結合で消える地物の後の年の錨の一覧（B218）', () => {
   it('選んだ対象をホストへ渡し、返る一覧を出す', () => {
     const notice = vi.fn((targetIds: readonly FeatureId[]): MergeLaterNotice => ({
-      inheritedLines: targetIds.length === 2 ? ['1600年: 結果地物が終わります。'] : [],
-      laterAnchorLines: targetIds.length === 2 ? ['「leaf-a」には、1500年からの錨があります。'] : [],
+      inheritedLines: targetIds.length === 2 ? ['1600年: 結合後の地物が終了します。'] : [],
+      laterAnchorLines: targetIds.length === 2 ? ['「leaf-a」には、1500年からの歴史の錨があります。'] : [],
     }));
     const { store, unmount } = mountMerge(notice);
     openDialog(store);
     expect(notice).toHaveBeenLastCalledWith([asFeatureId('leaf-a'), asFeatureId('leaf-b')]);
     expect(screen.getAllByTestId('merge-later-anchors-line').map((p) => p.textContent)).toEqual([
-      '「leaf-a」には、1500年からの錨があります。',
+      '「leaf-a」には、1500年からの歴史の錨があります。',
     ]);
-    expect(screen.getAllByTestId('merge-inherited-line').map((p) => p.textContent)).toEqual(['1600年: 結果地物が終わります。']);
+    expect(screen.getAllByTestId('merge-inherited-line').map((p) => p.textContent)).toEqual(['1600年: 結合後の地物が終了します。']);
     expect(screen.queryByTestId('merge-options-refusal')).toBeNull();
     expect(screen.getByTestId('merge-options-confirm')).toBeEnabled();
     unmount();
   });
 
   it('より新しい年の形を作れない合体は、断りを板の本文に出し、［結合を実行］を押せなくする', () => {
-    const refusal = '1900年の「leaf-a」と「leaf-b」を合わせた形を作れないため、結合できません。';
+    const refusal = '1900年の「leaf-a」と「leaf-b」を合わせた形を作成できないため、結合できません。';
     const { store, lastProposal, unmount } = mountMerge(() => ({ refusal, inheritedLines: [], laterAnchorLines: [] }));
     openDialog(store);
     expect(screen.getByRole('alert')).toBe(screen.getByTestId('merge-options-refusal'));

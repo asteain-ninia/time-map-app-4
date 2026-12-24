@@ -100,9 +100,9 @@ describe('UnsavedWarningDialog 終了の確認（B35 の残り）', () => {
         replacement={{ dirty: false, drawing: true, property: false, ledger: false, purpose: GUARD_PURPOSE.Quit }}
       />,
     );
-    expect(screen.getByTestId('unsaved-body')).toHaveTextContent('終了すると、描きかけは失われます。');
+    expect(screen.getByTestId('unsaved-body')).toHaveTextContent('終了すると、作成中の形は失われます。');
     expect(screen.queryByTestId('unsaved-save')).not.toBeInTheDocument();
-    expect(screen.getByTestId('unsaved-discard')).toHaveTextContent('描きかけを破棄して終了');
+    expect(screen.getByTestId('unsaved-discard')).toHaveTextContent('作成中の形を破棄して終了');
   });
 
   it('未保存あり＋右の欄あり: 保存・破棄とも終了の文', () => {
@@ -113,7 +113,7 @@ describe('UnsavedWarningDialog 終了の確認（B35 の残り）', () => {
       />,
     );
     expect(screen.getByTestId('unsaved-body')).toHaveTextContent(
-      '保存するのは確定済みの変更だけです。終了すると、右の欄の確定していない入力は失われます。',
+      '保存するのは確定済みの変更だけです。終了すると、右サイドバーの未確定の変更は失われます。',
     );
     expect(screen.getByTestId('unsaved-save')).toHaveTextContent('保存して終了');
     expect(screen.getByTestId('unsaved-discard')).toHaveTextContent('保存せずに終了');
@@ -121,7 +121,7 @@ describe('UnsavedWarningDialog 終了の確認（B35 の残り）', () => {
 
   // 重なりの画面（conflict.css、z-index 1000）が開いている間に終了・入れ替えの
   // 確認が出ても、同じ高さでは後に描かれる重なりの画面が当たり判定を受けて
-  // ［描きかけを破棄して終了］も［キャンセル］も押せなかった。続く上書き・
+  // ［作成中の形を破棄して終了］も［キャンセル］も押せなかった。続く上書き・
   // 保存前の確認も含め、重なりの画面（1000）と背景地図の縦横比の確認（1100）
   // より上に出す。
   it('終了・入れ替えの確認と上書き・保存前の確認は重なりの画面より上に出る', () => {

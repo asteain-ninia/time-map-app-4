@@ -194,7 +194,7 @@ describe('背景地図の差し替えも取り消しの 1 手（4 回目の 1-4�
     expect(command).not.toBeNull();
     f.commit(command);
     expect(f.store.getState().domain.baseMap).toBe(NEXT_MAP);
-    expect(f.labels).toEqual(['背景地図の差し替え']);
+    expect(f.labels).toEqual(['ベースマップの差し替え']);
     expect(f.store.getState().projectDirty).toBe(true);
 
     f.undo();

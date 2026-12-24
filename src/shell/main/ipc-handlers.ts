@@ -412,7 +412,7 @@ async function runSave(
         baseMapImage: req.baseMapImage,
       },
       deps.maxGenerations ?? DEFAULT_MAX_GENERATIONS,
-      // 増分 8D の手直し: 「以前の保存から開く」の一覧に出している世代は間引かない。未保存の
+      // 増分 8D の手直し: 「バックアップから開く」の一覧に出している世代は間引かない。未保存の
       // 確認で「保存」を選んだとき、その保存がいま選んだ世代を消していた（重 3）。
       protectedBackupPaths(deps),
     );
@@ -463,7 +463,7 @@ async function readAndParse(
   const asBackup = restore ?? backupFromFileName(deps, path);
   if (restore === undefined) {
     // 開こうとしたファイルを、一覧の基準の候補として覚える（壊れて開けなかったときに、
-    // 「以前の保存から開く」がそのファイルの世代を出せるように）。確定すれば消える。
+    // 「バックアップから開く」がそのファイルの世代を出せるように）。確定すれば消える。
     deps.sourceCandidate.set(asBackup?.sourcePath ?? path);
   }
   let bytes: Uint8Array;
@@ -633,7 +633,7 @@ export async function handleCountBackupFeatures(
 }
 
 /**
- * 「以前の保存から開く」の 1 回が終わった（増分 8D の手直し）。一覧の表を空にして、
+ * 「バックアップから開く」の 1 回が終わった（増分 8D の手直し）。一覧の表を空にして、
  * 世代を保存の間引きから外すのをやめる。やめた・開き終えた、のどちらでも呼ばれる。
  */
 export function handleEndBackupChoice(deps: IpcDeps): void {

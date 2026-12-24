@@ -48,7 +48,7 @@ it.each([
   render(<RepairDialog report={report} context={context} namer={buildRepairNamer(raw)} onResolve={selected} />);
   const drop = screen.getByTestId(`repair-option-${String(row.index)}-${REPAIR_OPTION.DropOverlappingFeature}`);
   expect(drop).not.toBeChecked();
-  expect(drop).toHaveAccessibleName(`対象の1番目（${expected}）を、全部の年の記録ごと読み込みから除外します。`);
+  expect(drop).toHaveAccessibleName(`対象の1番目（${expected}）を、すべての年の記録ごと読み込みから除外します。`);
   fireEvent.click(drop);
   fireEvent.click(screen.getByRole('button', { name: REPAIR_STRINGS.apply }));
   const choices = selected.mock.calls[0]?.[0];

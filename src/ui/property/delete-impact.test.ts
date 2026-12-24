@@ -83,7 +83,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
       nameOf,
     });
     expect(view.title).toContain('デーレ共和国');
-    expect(view.title).toContain('全部の年から消します');
+    expect(view.title).toContain('すべての年から削除します');
   });
 
   it('集約地物では「頂点 0 個（自分の形を持ちません）」と言う', () => {
@@ -93,7 +93,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
       nameOf,
     });
     const vertices = view.groups.find((g) => g.testId === 'vertices');
-    expect(vertices?.lines.some((l) => l.includes('自分の形を持ちません'))).toBe(true);
+    expect(vertices?.lines.some((l) => l.includes('独自の形を持ちません'))).toBe(true);
   });
 
   it('形を持つ地物では「一緒に消える頂点」を別の群に出す（決定 (5)・B40）', () => {
@@ -107,7 +107,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
     expect(gone?.lines.some((l) => l.includes('601'))).toBe(false);
     const vertices = view.groups.find((g) => g.testId === 'vertices');
     expect(vertices?.lines.some((l) => l.includes('601'))).toBe(true);
-    expect(vertices?.lines.some((l) => l.includes('一緒に消えます'))).toBe(true);
+    expect(vertices?.lines.some((l) => l.includes('同時に削除されます'))).toBe(true);
     // 消えると言いながら「残ります」と言わない（B40 の直しの前の文）。
     expect(vertices?.lines.some((l) => l.includes('残ります'))).toBe(false);
   });
@@ -140,7 +140,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
       nameOf,
     });
     const gone = view.groups.find((g) => g.testId === 'gone');
-    expect(gone?.lines[0]).toContain('上位領域の記録の中にあります');
+    expect(gone?.lines[0]).toContain('上位領域の記録に含まれています');
   });
 
   it('最上位へ移る下位領域を、件数と名前で出す（設計書 §A.3 の 60 州の文）', () => {
@@ -154,7 +154,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
     const ref = view.groups.find((g) => g.testId === 'referenced');
     expect(ref?.lines[0]).toContain('3 件');
     expect(ref?.lines[0]).toContain('アアウェン州・南ケナ州 ほか 1 件');
-    expect(ref?.lines[0]).toContain('すべての年で最上位へ移ります');
+    expect(ref?.lines[0]).toContain('すべての年で最上位になります');
   });
 
   it('下位領域が居なければ、その群は行を持たない（器が空の見出しを出さない）', () => {
@@ -196,7 +196,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
     });
     const auto = view.groups.find((g) => g.testId === 'auto');
     expect(auto?.lines).toEqual([
-      '1 件（デーレ共和国）は、下位領域を全て失う年から消えます（それより古い年の記録は残ります）',
+      '1 件（デーレ共和国）は、下位領域がすべてなくなる年から存在しなくなります（それより古い年の記録は残ります）',
     ]);
   });
 
@@ -209,10 +209,10 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
         nameOf,
       }).groups.find((g) => g.testId === 'auto')?.lines.join('\n');
     expect(lineFor(REMAINING_SIDE.Newer)).toBe(
-      '1 件（デーレ共和国）は、下位領域を全て失う年だけ消えます（それより新しい年の記録は残ります）',
+      '1 件（デーレ共和国）は、下位領域がすべてなくなる年だけ存在しなくなります（それより新しい年の記録は残ります）',
     );
     expect(lineFor(REMAINING_SIDE.Both)).toBe(
-      '1 件（デーレ共和国）は、下位領域を全て失う年だけ消えます（ほかの年の記録は残ります）',
+      '1 件（デーレ共和国）は、下位領域がすべてなくなる年だけ存在しなくなります（ほかの年の記録は残ります）',
     );
   });
 
@@ -231,9 +231,9 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
       nameOf,
     });
     expect(view.groups.find((g) => g.testId === 'auto')?.lines).toEqual([
-      '1 件（デーレ共和国）は、下位領域を全て失う年から消えます（それより古い年の記録は残ります）',
-      '2 件（アアウェン州・南ケナ州）は、下位領域を全て失う年だけ消えます（それより新しい年の記録は残ります）',
-      '1 件（第三の州）は、下位領域を全て失う年だけ消えます（ほかの年の記録は残ります）',
+      '1 件（デーレ共和国）は、下位領域がすべてなくなる年から存在しなくなります（それより古い年の記録は残ります）',
+      '2 件（アアウェン州・南ケナ州）は、下位領域がすべてなくなる年だけ存在しなくなります（それより新しい年の記録は残ります）',
+      '1 件（第三の州）は、下位領域がすべてなくなる年だけ存在しなくなります（ほかの年の記録は残ります）',
     ]);
   });
 
@@ -253,7 +253,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
     // 判定は警告として出すが、ボタンは押せる。
     expect(view.blockedReason).toBeNull();
     // 止めない判定は「消せますが、…」と言い切る（司令塔の決定 (7)）。
-    expect(view.groups.find((g) => g.testId === 'caution')?.lines[0]).toContain('消せますが');
+    expect(view.groups.find((g) => g.testId === 'caution')?.lines[0]).toContain('削除できますが');
   });
 
   it('消せるときは「気をつけること」の行が無い（空の見出しを出さない）', () => {
@@ -297,13 +297,13 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
 describe('名前のない地物の見出し（B142）', () => {
   it('名前が空なら「「」を…」にせず、「名前のない地物を全部の年から消します」と言う', () => {
     const view = viewOf({ impact: impactOf({}), targetName: '', nameOf });
-    expect(view.title).toBe('名前のない地物を全部の年から消します');
+    expect(view.title).toBe('名前のない地物をすべての年から削除します');
     expect(view.title).not.toContain('「」');
   });
 
   it('空白だけの名前も名前のない地物として呼ぶ', () => {
     const view = viewOf({ impact: impactOf({}), targetName: '  ', nameOf });
-    expect(view.title).toBe('名前のない地物を全部の年から消します');
+    expect(view.title).toBe('名前のない地物をすべての年から削除します');
   });
 });
 

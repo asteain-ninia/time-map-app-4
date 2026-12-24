@@ -103,7 +103,7 @@ export function selectBackupsToDelete(
   const cap = Math.max(0, Math.trunc(maxGenerations));
   const keepExisting = Math.max(0, cap - 1); // room for the incoming new backup
   const deleteCount = Math.max(0, backups.length - keepExisting);
-  // 増分 8D の手直し: `keep` に載っている世代（「以前の保存から開く」の一覧で利用者に見せて
+  // 増分 8D の手直し: `keep` に載っている世代（「バックアップから開く」の一覧で利用者に見せて
   // いる世代）は **消さずに飛ばす**。代わりに新しい世代を消すことはしない ―― 上限を一時的に
   // 超えるだけにする（利用者が選ぼうとしている世代を、その確認の保存が消さないように）。
   return backups.slice(0, deleteCount).filter((name) => !keep.has(name));

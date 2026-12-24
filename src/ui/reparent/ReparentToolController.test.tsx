@@ -328,7 +328,7 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     clickInput(1, 1);
     expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
     expect(screen.getByTestId('reparent-guide').textContent).toContain('新しい上位領域');
-    // **増分 7**: ［所属を変える］は対象さえ掴んでいれば押せる（押すと 3 択の板が開く）。
+    // **増分 7**: ［所属を変更］は対象さえ掴んでいれば押せる（押すと 3 択の板が開く）。
     // 旧版は「新しい上位領域を地図でクリック済み」までを条件にしていたので、地図に
     // 描かれていない集約地物を親にしたい人はここへ辿り着けなかった。
     expect(screen.getByTestId('reparent-confirm')).not.toBeDisabled();
@@ -506,7 +506,7 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     // **黙って外さない**。旧版はここで対象が消え、次のクリックが「新しい対象」として
     // 読まれていた（N-05 と並ぶ「黙って消える」経路）。
     expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
-    expect(screen.getByTestId('reparent-message').textContent).toContain('同じ地物です');
+    expect(screen.getByTestId('reparent-message').textContent).toContain('同じ地物が選択されました');
     h.unmount();
   });
 
@@ -608,14 +608,14 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     // **何が起きるか**を言う（「よろしいですか」だけにしない）。
     expect(screen.getByTestId('reparent-detach-confirm').textContent).toContain(
-      'どこにも所属しなくなります',
+      'どの上位領域にも所属しなくなります',
     );
     // 独立の枝が選ばれた状態で開く（押した部品と枝が 1 本の線でつながる）。
     expect(screen.getByTestId('reparent-parent-none')).toBeChecked();
     h.unmount();
   });
 
-  it('確認の［やめる］を押すと何も起きず、対象は掛んだまま', () => {
+  it('確認の［キャンセル］を押すと何も起きず、対象は掛んだまま', () => {
     const h = mountReparent();
     activateReparent(h.store);
     clickInput(1, 1);
@@ -688,9 +688,9 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
 // aria-pressed=true)でセッションだけ消え、同じボタンをもう一度押すとストアの press-toggle が
 // tool→null を走らせて「何も起きない」。knife/drill で潰したのと同一の dead-button バグ。
 describe('ReparentToolController — キャンセルはツール選択も解除して再アームできる (W3-AB)', () => {
-  // **増分 5 の手直し B1: 道具を降りるのは［やめる］ボタンだけになった。** Escape は
+  // **増分 5 の手直し B1: 道具を降りるのは［キャンセル］ボタンだけになった。** Escape は
   // 1 回で 1 段戻る階段で、道具を降りるのは大域の階段のいちばん下（設計書 §D.4）。
-  it('キャンセル（［やめる］）で activeTool が null になり、同じツールの再選択で復活する', () => {
+  it('キャンセル（［キャンセル］）で activeTool が null になり、同じツールの再選択で復活する', () => {
     const h = mountReparent();
     activateReparent(h.store);
     clickInput(1, 1);
@@ -905,7 +905,7 @@ describe('ReparentToolController — バグハント第11波 (#6): focus guard o
 
   // **元からの選択を巻き添えにしない**（GPT #8）。この道具は選択を昇格させていないので、
   // 道具の外で選んだ地物は階段のどの段でも消えてはいけない（旧版は clearSelection していた）。
-  it('道具の外で選んだ地物は、Escape でも［やめる］でも消えない', () => {
+  it('道具の外で選んだ地物は、Escape でも［キャンセル］でも消えない', () => {
     const h = mountReparent();
     activateReparent(h.store);
     act(() => h.store.getState().setActiveFeature(asFeatureId('leaf-b')));
@@ -922,7 +922,7 @@ describe('ReparentToolController — バグハント第11波 (#6): focus guard o
 });
 
 // 実機の欠陥（増分 4）: 「所属」を構えると、地物を選んでもオプションバーの対象欄が
-// 「（選んでいません）」のままだった。この道具は自前の選択（`targetId`）を持ち、セッションの
+// 「（未選択）」のままだった。この道具は自前の選択（`targetId`）を持ち、セッションの
 // `activeFeature` を書かないので、帯を持っている `ToolOptionBar` からは見えない。だから
 // **この道具が自分で対象欄へ押し込む**。ここで釘を打つのは 3 つ:
 //   1. 対象を選ぶと、その地物の名前と種類が対象欄に出る（`describeOptionBarTarget` の書式）;
@@ -939,7 +939,7 @@ describe('ReparentToolController — オプションバーの対象欄（設計�
   it('対象を選ぶと帯の対象欄にその名前が出る', () => {
     const h = mountReparent();
     activateReparent(h.store);
-    // 構えただけでは何も選んでいない（器が「（選んでいません）」を出す）。
+    // 構えただけでは何も選んでいない（器が「（未選択）」を出す）。
     expect(h.optionBar.get().target.name).toBeNull();
 
     clickInput(1, 1); // leaf-a を対象に選ぶ

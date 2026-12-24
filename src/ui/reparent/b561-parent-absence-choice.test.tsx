@@ -102,7 +102,7 @@ function mount(root: DomainProject) {
 }
 
 describe('B561: 親の不在予告は形のない期間を越える選択と一致する', () => {
-  const notice = '2350年に終わるので';
+  const notice = '2350年で終了して存在しなくなるため';
   it('止める→越える→止めると予告も切り替わり、止める確定と一致する', () => {
     const h = mount(fixture());
     expect(screen.getByTestId('reparent-absence-stop')).toBeChecked();
@@ -131,7 +131,7 @@ describe('B561: 親の不在予告は形のない期間を越える選択と一�
   it('止まる前に親が終わる場合は、止めるを選んでも予告を残す', () => {
     const h = mount(fixture(2125));
     expect(screen.getByTestId('reparent-absence-stop')).toBeChecked();
-    expect(h.preview()).toContain('2125年に終わるので');
+    expect(h.preview()).toContain('2125年で終了して存在しなくなるため');
     const after = h.confirm();
     expect(rawParent(after, 2130)).toBe(fid('P'));
     expect(rawParent(after, 2400)).toBeUndefined();

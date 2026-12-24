@@ -164,7 +164,7 @@ const rows: readonly Row[] = [
     },
   },
   {
-    site: 'applyEditProposal（この年に錨を作る＝値を変えない錨）',
+    site: 'applyEditProposal（この年に歴史の錨を作成＝値を変えない錨）',
     run: () => {
       const a = square('a', ['a0', 'a1', 'a2', 'a3'], 0, 0);
       const root = projectOf([boundedHistory('a', [a.feature], a.vertices)]);

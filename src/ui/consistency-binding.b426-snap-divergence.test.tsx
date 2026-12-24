@@ -122,7 +122,7 @@ describe('B426: 年の逆の順の吸着で生まれる共有頂点の食い違�
     const message = editRejectionMessage(result);
     expect(message).toContain('2500年');
     expect(message).toContain('「P」');
-    expect(message).toContain('共有している頂点の位置が食い違う');
+    expect(message).toContain('共有頂点の位置が一致しなくなる');
     // 道具は `message` をそのまま出す（追加・分割・穴あけ・結合・所属変更の最初の確定も
     // 同じ束ねの出口を通る）ので、束ねが返す `message` 自体に、どの地物のどの年かを入れる。
     expect(result.message).toBe(message);

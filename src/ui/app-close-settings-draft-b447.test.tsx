@@ -99,7 +99,7 @@ describe('B447: 設定の画面で変えた値を終了の確認に数える', (
 
     const kept = await askClose(app);
     expect(app.has('unsaved-dialog')).toBe(true);
-    expect(app.text('unsaved-body')).toBe('終了すると、設定の画面で保存していない内容は失われます。');
+    expect(app.text('unsaved-body')).toBe('終了すると、設定の画面の未確定の変更は失われます。');
     expect(app.text('unsaved-discard')).toBe(UNSAVED_STRINGS.discardDraftsQuit);
     expect(app.has('unsaved-save')).toBe(false);
     await app.click('unsaved-cancel');
@@ -151,7 +151,7 @@ describe('B447: 設定の画面で変えた値を終了の確認に数える', (
     Object.assign(app.api.api, { openImage: async () => png });
     await app.click('settings-basemap-replace');
     await askClose(app);
-    expect(app.text('unsaved-body')).toBe('終了すると、設定の画面で保存していない内容は失われます。');
+    expect(app.text('unsaved-body')).toBe('終了すると、設定の画面の未確定の変更は失われます。');
     await app.click('unsaved-cancel');
     await app.click('settings-cancel');
     expect((await askClose(app))()).toBe(true);

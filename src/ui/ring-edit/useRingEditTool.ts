@@ -368,7 +368,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
 
   // --- Esc の階段（設計書 §D.4 / §D.4.1。増分 5 の手直し B1）--------------------
   //
-  // **`cancel` との違い**: `cancel` は［やめる］ボタンを押されたときの経路で「この作業を
+  // **`cancel` との違い**: `cancel` は［キャンセル］ボタンを押されたときの経路で「この作業を
   // やめる」という意思表示だから道具ごと降りてよい。下の 2 つは **Escape の経路**で、
   // 1 回押すごとに 1 段だけ戻る（頂点列 → 対象の面 → あとは大域の階段へ譲る）。
 

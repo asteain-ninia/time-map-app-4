@@ -297,7 +297,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     expect(sliceDeleteEmptiedNotice(app.root, F('B'), Y(2500), calendar)).toEqual([
       REPARENT_STRINGS.previewAutoRemoved('Pの名'),
       REPARENT_STRINGS.previewEmptiedReturns('Pの名', formatTimePoint(Y(2501))),
-      '「Pの名」は再び下位領域を全て失うので、3500年から自動で消えます。',
+      '「Pの名」は再び下位領域をすべて失うため、3500年から存在しなくなります。',
     ]);
   });
 
