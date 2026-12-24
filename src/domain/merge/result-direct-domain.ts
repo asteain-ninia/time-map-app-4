@@ -1,5 +1,5 @@
 // 集約地物を含む合体（結合）で、**結果地物の直轄領をどの年でも 1 つにまとめる** 1 本。確定（`editing/apply-merge-proposal.ts` の
-// `applyMergeProposal`）が直轄領の歴史を作るのと、結合のダイアログが作れない年を先に断るの（`ui/merge/merge-later-anchors-notice.ts`）が、
+// `applyMergeProposal`）が直轄領の歴史を作るのと、結合のダイアログが作れない年を先に断り、形の変わる年を言うの（`later-events.ts`）が、
 // 確定の前の記録に当てて数える（教訓 5.26）。純粋（id の採番は渡された口に任せる）。
 //
 // **決まり**
@@ -39,7 +39,7 @@ import type { Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare, sortUniqueTimes } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import type { Vertex } from '../vertex';
+import { createVertexStore, type Vertex } from '../vertex';
 import { createMergeVertexReuseCheck } from '../vertex-reuse';
 
 import { isLaterDirectDomainOf } from './later-anchors';
@@ -47,9 +47,11 @@ import { mergeRunAt } from './result-period';
 import {
   createLandReader,
   directDomainHistoriesOf,
+  outlineKey,
   previewIds,
   reusableAt,
   walkMergedLand,
+  type MergeSeriesLand,
   type MergeSeriesRemap,
   type TargetLand,
 } from './result-series';
@@ -194,10 +196,27 @@ function busyElsewhere(
   return intersectIntervals(kept, life, calendar).length > 0;
 }
 
-/** 結果地物の直轄領の計画（先頭の決まり）。作り直さなくてよければ undefined。 */
-export function planMergeDirectDomain(input: MergeDirectDomainInput): MergeDirectDomainPlan | undefined {
-  const { histories, result, at, calendar } = input;
-  const runs = [...new Set(input.endingIds)].flatMap((featureId): TargetRun[] => {
+/** 主体の自分の土地を、合体した年から時点ごとにたどる口。 */
+interface OwnLands {
+  readonly runs: readonly TargetRun[];
+  readonly records: readonly DirectDomainRecord[];
+  /** 自分の土地が変わりうる時点（合体した年から、古い順）。 */
+  readonly times: readonly TimePoint[];
+  readonly foldedIds: readonly FeatureId[];
+  readonly landsAt: (t: TimePoint) => readonly TargetLand[];
+  /** 作り直さず、主体の直轄領がそのまま結果地物の下へ移るか（先頭の決まり）。 */
+  readonly movesAsIs: () => boolean;
+  /** 時点ごとに合わせた形。 */
+  readonly walk: (ids: () => PieceIdPorts) => ReturnType<typeof walkMergedLand>;
+}
+
+function ownLandsOf(
+  histories: readonly FeatureHistory[],
+  endingIds: readonly FeatureId[],
+  at: TimePoint,
+  calendar: Calendar,
+): OwnLands {
+  const runs = [...new Set(endingIds)].flatMap((featureId): TargetRun[] => {
     const run = mergeRunAt(histories, featureId, at, calendar);
     return run === undefined ? [] : [{ featureId, run }];
   });
@@ -213,21 +232,39 @@ export function planMergeDirectDomain(input: MergeDirectDomainInput): MergeDirec
     }
     return lands;
   };
-  const movesAsIs = (land: TargetLand): boolean =>
+  const landMovesAsIs = (land: TargetLand): boolean =>
     land.leaves.every(
       ({ feature }) =>
         feature.id !== land.featureId && !isLaterDirectDomainOf(histories, feature.id, land.featureId, at, calendar),
     );
-  if (times.every((t) => landsAt(t).flatMap((l) => l.leaves).length <= 1 && landsAt(t).every(movesAsIs))) return undefined;
-
-  const walked = walkMergedLand({
+  return {
+    runs,
+    records,
     times,
+    foldedIds,
     landsAt,
-    reusable: (t) =>
-      compare(t, at, calendar) === 0 ? createMergeVertexReuseCheck(histories, at, calendar) : reusableAt(histories, t, calendar),
-    ...(foldedIds.length === 1 && records[0] !== undefined ? { ringsOf: records[0].feature.shape } : {}),
-    ids: input.ids,
-  });
+    movesAsIs: () => times.every((t) => landsAt(t).flatMap((l) => l.leaves).length <= 1 && landsAt(t).every(landMovesAsIs)),
+    walk: (ids) =>
+      walkMergedLand({
+        times,
+        landsAt,
+        reusable: (t) =>
+          compare(t, at, calendar) === 0
+            ? createMergeVertexReuseCheck(histories, at, calendar)
+            : reusableAt(histories, t, calendar),
+        ...(foldedIds.length === 1 && records[0] !== undefined ? { ringsOf: records[0].feature.shape } : {}),
+        ids,
+      }),
+  };
+}
+
+/** 結果地物の直轄領の計画（先頭の決まり）。作り直さなくてよければ undefined。 */
+export function planMergeDirectDomain(input: MergeDirectDomainInput): MergeDirectDomainPlan | undefined {
+  const { histories, result, at, calendar } = input;
+  const own = ownLandsOf(histories, input.endingIds, at, calendar);
+  if (own.movesAsIs()) return undefined;
+  const { runs, records, times, foldedIds } = own;
+  const walked = own.walk(input.ids);
   if (walked.kind !== 'ok') return walked;
 
   const { steps, remaps } = walked;
@@ -264,28 +301,44 @@ export function planMergeDirectDomain(input: MergeDirectDomainInput): MergeDirec
   return { kind: 'ok', id, pieces, remaps, foldedIds };
 }
 
+/** 結果地物の直轄領の形の変化の、元の主体 1 つ。 */
+export interface DirectDomainChange {
+  readonly featureId: FeatureId;
+  /** 主体がその時点に 1 枚の面（末端地物）か（偽なら、変わったのは主体の直轄領）。 */
+  readonly asLeaf: boolean;
+}
+
+/** 結果地物の直轄領の形（座標）が変わる時点 1 つ。 */
+export interface DirectDomainStep {
+  readonly at: TimePoint;
+  /** 土地の形が変わった主体。主体が終わっただけの時点では空。 */
+  readonly changed: readonly DirectDomainChange[];
+}
+
 /**
- * 集約地物を含む合体（結合）を `at` に確定する前に、結果地物の直轄領の形を作れない時点があるかを見る（結合のダイアログ）。
- * 作れれば undefined。番号・名前・色は仮のもの。
+ * 集約地物を含む合体（結合）を `at` に確定する前の下見（結合のダイアログ）: 結果地物の直轄領の形が変わる、`at` より新しい時点
+ * （古い順）。形を作れない時点があれば、その断り。主体の直轄領がそのまま移るときも、確定と同じ土地をたどって読む。
  */
-export function mergeDirectDomainRefusal(
+export function previewMergeDirectDomain(
   histories: readonly FeatureHistory[],
-  endingTargets: readonly Feature[],
+  endingIds: readonly FeatureId[],
   at: TimePoint,
   calendar: Calendar,
-): Extract<MergeDirectDomainPlan, { readonly kind: 'refused' }> | undefined {
-  const [result] = endingTargets;
-  if (result === undefined) return undefined;
+): { readonly kind: 'ok'; readonly steps: readonly DirectDomainStep[] } | Extract<MergeDirectDomainPlan, { readonly kind: 'refused' }> {
+  const own = ownLandsOf(histories, endingIds, at, calendar);
   const ids = previewIds();
-  const plan = planMergeDirectDomain({
-    histories,
-    endingIds: endingTargets.map((f) => f.id),
-    propertySourceId: undefined,
-    result,
-    at,
-    calendar,
-    ids: () => ids,
-    nextFeatureId: () => result.id,
+  const walked = own.walk(() => ids);
+  if (walked.kind !== 'ok') return walked;
+  const outlineOf = (land: MergeSeriesLand | undefined): string | undefined =>
+    land === undefined ? undefined : outlineKey(land.shape, createVertexStore(land.vertices));
+  const steps = walked.steps.flatMap((step, i): DirectDomainStep[] => {
+    if (compare(step.at, at, calendar) <= 0) return [];
+    // 番号だけが替わった時点は、`changed` が空で、輪郭も同じ。
+    if (step.changed.length === 0 && outlineOf(step.land) === outlineOf(walked.steps[i - 1]?.land)) return [];
+    const lands = own.landsAt(step.at);
+    const asLeaf = (id: FeatureId): boolean =>
+      lands.some((l) => l.featureId === id && l.leaves.some(({ feature }) => feature.id === id));
+    return [{ at: step.at, changed: step.changed.map((featureId) => ({ featureId, asLeaf: asLeaf(featureId) })) }];
   });
-  return plan?.kind === 'refused' ? plan : undefined;
+  return { kind: 'ok', steps };
 }

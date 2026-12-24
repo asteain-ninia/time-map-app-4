@@ -7,6 +7,8 @@
 // 3. 合体の前に同じ番号の角を引いていた 2 つの土地は、合体の後も同じ番号を引く。
 // 4. 合体した年より古い年と、結ばない地物の土地は変わらない。
 // 5. 直轄領に、前と中身の同じ歴史の錨ができない。データ整合性チェックが新しく何も言わない。元に戻すと元の記録になる。
+// 6. 結合のダイアログの予告が、確定した記録に起きたこと（直轄領の形の変化・主体の終わり・結果地物の終わり・主体の戻り）と、
+//    ちょうど同じ年・同じ主体を言う。
 //
 //   npx vitest run src/ui/merge/merge-result-direct-domain.property.test.tsx
 
@@ -14,20 +16,25 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { PROCESS_STATUS } from '../../domain/consistency/index';
-import { isDirectDomainLeaf, type Feature, type LeafFeature } from '../../domain/feature';
+import { featureDisplayName, isDirectDomainLeaf, type Feature, type LeafFeature } from '../../domain/feature';
 import { alignMultiPolygon, referenceLonForMultiPolygon } from '../../domain/geo/index';
 import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
+import { recordedLaterEvents } from '../../domain/merge/fixtures-later-events';
 import { shapeKey } from '../../domain/merge/result-series';
 import type { DomainProject } from '../../domain/persistence/index';
 import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { periodicUnion } from '../../domain/promotion/periodic-union';
 import { netLonLatArea, sameLandAcrossSeam } from '../../domain/promotion/subtract-across-seam';
 import type { VertexStore } from '../../domain/vertex';
+import { fid } from '../../domain/deletion/fixtures';
 import { directDomainWorld, TILE_AREA } from './fixtures-merge-direct-domain';
 import { calendar, problems, timeOf, tryMerge } from './fixtures-merge-result-series';
+import { mergeLaterNotice } from './merge-later-anchors-notice';
+import { MERGE_OPTIONS_STRINGS } from './strings';
 
 const RESULT = 'RES1';
 const seen = { merged: 0, united: 0, leafYears: 0, kept: 0, returned: 0, refused: 0 };
+const told = { changedRebuilt: 0, changedKept: 0, asLeaf: 0, ended: 0, end: 0, returns: 0 };
 
 interface Slice {
   readonly byId: ReadonlyMap<string, Feature>;
@@ -147,13 +154,58 @@ function check(seed: number): void {
   });
   expect(fresh).toEqual([]);
   expect(result.command.undo(after).state).toBe(root);
+
+  // 6. 予告。
+  const recorded = recordedLaterEvents(root.histories, after.histories, at, targets, ending, RESULT, calendar);
+  const { features } = effectiveStateAt(root, timeOf(at), calendar);
+  const nameOf = (id: string): string => featureDisplayName(features.find((f) => String(f.id) === id)!);
+  const lineAt = (year: number, changes: readonly string[]): string => MERGE_OPTIONS_STRINGS.inheritedAt(`${String(year)}年`, changes);
+  const lines = [
+    ...recorded.events.map(({ year, changed, ended }) =>
+      lineAt(year, [
+        ...changed.map((c) =>
+          c.endsWith('~')
+            ? MERGE_OPTIONS_STRINGS.inheritedLeafIntoDirectDomain(nameOf(c.slice(0, -1)))
+            : MERGE_OPTIONS_STRINGS.inheritedDirectDomainChange(nameOf(c)),
+        ),
+        ...ended.map((id) => MERGE_OPTIONS_STRINGS.inheritedPartEnds(nameOf(id))),
+      ]),
+    ),
+    ...(recorded.end === null ? [] : [lineAt(recorded.end, [MERGE_OPTIONS_STRINGS.inheritedResultEnds])]),
+    ...recorded.returns.map((back) => {
+      const [id, year] = back.split('@') as [string, string];
+      return MERGE_OPTIONS_STRINGS.inheritedTargetReturns(nameOf(id), `${year}年`);
+    }),
+  ];
+  expect(mergeLaterNotice(root.histories, features, targets.map(fid), timeOf(at), calendar).inheritedLines).toEqual(lines);
+  const changed = recorded.events.flatMap((e) => e.changed);
+  // 主体の直轄領が、番号のまま結果地物の下に続いたか。
+  const kept = root.histories.some(({ featureId }) =>
+    after.histories
+      .find((h) => h.featureId === featureId)
+      ?.series.entries.some(({ anchor }) => anchor.snapshot.features.some((f) => isDirectDomainLeaf(f) && String(f.parentId) === RESULT)),
+  );
+  if (changed.some((c) => !c.endsWith('~'))) told[kept ? 'changedKept' : 'changedRebuilt'] += 1;
+  if (changed.some((c) => c.endsWith('~'))) told.asLeaf += 1;
+  if (recorded.events.some((e) => e.ended.length > 0)) told.ended += 1;
+  if (recorded.end !== null) told.end += 1;
+  if (recorded.returns.length > 0) told.returns += 1;
 }
 
 describe('集約地物を含む合体（結合）の結果地物の直轄領', () => {
+  // 888563885: 結果地物から外れて戻った主体が、もう一度終わる（2 回目は言わない）。755854804: 主体の終わりと同じ年に、残る主体の
+  // 直轄領の形も変わる。
+  it.each([888563885, 755854804])('予告が外れやすい例（種 %i）', (seed) => {
+    const { merged } = seen;
+    check(seed);
+    expect(seen.merged).toBe(merged + 1);
+  });
+
   it('どの年も 1 つ以下で、主体の土地を合わせた形になり、州と隣は変わらない', () => {
     fc.assert(fc.property(fc.integer({ min: 1, max: 2_000_000_000 }), check), { numRuns: Number(process.env['DD_RUNS'] ?? 120) });
     // 見たい形が、どれも実際に出ている。
-    if (process.env['DD_RUNS'] !== undefined) console.log(JSON.stringify(seen));
+    if (process.env['DD_RUNS'] !== undefined) console.log(JSON.stringify({ seen, told }));
     for (const count of [seen.merged, seen.united, seen.leafYears, seen.kept, seen.returned]) expect(count).toBeGreaterThan(10);
+    for (const count of Object.values(told)) expect(count).toBeGreaterThan(0);
   });
 });
