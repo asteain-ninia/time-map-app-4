@@ -3,6 +3,7 @@
 // ブラウザの文字の取り消しは画面全体で 1 本なので、いまの欄に戻す文字が無いと、前に書き替えた別の欄（年の欄）の値を
 // 戻す。欄に文字が残っているかはブラウザに訊けないので、板の欄だけは打った文字の履歴をここで持ち、ブラウザの
 // 取り消しを使わない。履歴は欄ごとに、板を閉じるまで持つ。矢印キーで変えた値は打った文字ではないので、履歴に数えない。
+// 欄を離れている間に、ほかの部品（強調の入り切りなど）が欄の値を変えたら、履歴は前の値のものなので捨てる。
 
 import { useEffect, type RefObject } from 'react';
 
@@ -16,6 +17,8 @@ interface BoardField {
   typing: boolean;
   /** 打つ直前の値（`beforeinput` で控える）。 */
   before: string;
+  /** 欄を離れて表示が整った後の値。整うまでと、欄にいる間は null。 */
+  left: string | null;
 }
 
 /** いま焦点のある、板の中の欄。 */
@@ -62,12 +65,21 @@ export function useBoardTextHistory(panelRef: RefObject<HTMLElement>, open: bool
         current = null;
         return;
       }
-      current = fields.get(input) ?? { input, undo: [], redo: [], typing: false, before: input.value };
+      const known = fields.get(input);
+      const stale = known === undefined || (known.left !== null && known.left !== input.value);
+      current = stale ? { input, undo: [], redo: [], typing: false, before: input.value, left: null } : known;
       current.typing = false;
+      current.left = null;
       fields.set(input, current);
     };
     const release = (): void => {
-      if (current !== null && panel.contains(current.input)) current = null;
+      if (current === null || !panel.contains(current.input)) return;
+      const field = current;
+      current = null;
+      // 欄は離れたときに自分で表示を整える（空欄を元の値へ戻すなど）ので、その後の値を控える。
+      setTimeout(() => {
+        if (current !== field) field.left = field.input.value;
+      }, 0);
     };
     const onBeforeInput = (e: Event): void => {
       if (isBoardTextField(e.target) && current !== null) current.before = current.input.value;

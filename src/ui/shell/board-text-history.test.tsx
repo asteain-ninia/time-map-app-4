@@ -34,6 +34,7 @@ function Host(): JSX.Element {
         )}
       </OptionPopover>
       <input type="text" data-testid="outside" defaultValue="" />
+      <button type="button" data-testid="reset" onClick={() => setDepth(0)} />
     </>
   );
 }
@@ -50,6 +51,8 @@ function spinTo(value: string): void {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), value);
   fireEvent(field(), new Event('input', { bubbles: true }));
 }
+/** 欄を離れた後の表示が整うのを待つ。 */
+const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 /** 打鍵を送り、ブラウザの既定の動きが止まったかを返す。 */
 function press(key: 'z' | 'y', on: HTMLElement = field()): boolean {
   const e = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true });
@@ -121,6 +124,29 @@ describe('板の中の欄の Ctrl+Z・Ctrl+Y（B499）', () => {
     expect(press('z')).toBe(true);
     expect(field()).toHaveValue(24);
     expect(refusal).toHaveBeenCalledTimes(1);
+  });
+
+  it('欄を離れている間に外から値が変わったら、前の値の履歴で書き戻さない', async () => {
+    typeTo('45');
+    press('z');
+    screen.getByTestId('open').focus();
+    await settled();
+    fireEvent.click(screen.getByTestId('reset'));
+    expect(field()).toHaveValue(0);
+    field().focus();
+    expect(press('y')).toBe(true);
+    expect(field()).toHaveValue(0);
+    expect(refusal).toHaveBeenCalledTimes(1);
+  });
+
+  it('離れたときに欄が自分で表示を整えても、打った文字は戻せる', async () => {
+    typeTo('045');
+    screen.getByTestId('open').focus();
+    await settled();
+    field().focus();
+    expect(press('z')).toBe(true);
+    expect(field()).toHaveValue(2);
+    expect(refusal).not.toHaveBeenCalled();
   });
 
   it('板の外の欄の Ctrl+Z は、今までどおりその欄の文字の取り消しに任せる', () => {
