@@ -136,16 +136,3 @@ describe('錨表の行は 28px 固定で、仮想スクロールが成り立つ�
     expect(decl(diff, 'white-space')).toBe('nowrap');
   });
 });
-
-
-describe('B475: 素性欄の入力破棄の確認', () => {
-  it('長い名前もボタンの長い文も欄からはみ出さず、必要なら次の行へ送る', () => {
-    expect(decl(ruleBody('.property-panel__draft-confirm'), 'overflow-wrap')).toBe('anywhere');
-    const row = ruleBody('.property-panel__draft-confirm-buttons');
-    expect(decl(row, 'flex-wrap')).toBe('wrap');
-    const button = ruleBody('.property-panel__draft-confirm-buttons button');
-    expect(decl(button, 'min-width')).toBe('0');
-    expect(decl(button, 'max-width')).toBe('100%');
-    expect(decl(button, 'white-space')).toBe('normal');
-  });
-});

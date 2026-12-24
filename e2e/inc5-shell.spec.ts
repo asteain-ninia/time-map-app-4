@@ -23,6 +23,8 @@ import { join } from 'node:path';
 
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 
+import { PROPERTY_STRINGS } from '../src/ui/property/messages';
+
 import { openSettingsAndReplace, stubImagePicker, writePng } from './basemap-image-helpers';
 import {
   armVertexTool,
@@ -954,6 +956,23 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
         await page.getByTestId('settings-cancel').click();
         await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
       },
+    },
+    // 右サイドバーの入力を捨てる前の確認（#31）。削除や終了の確認と同じ器で、答えるまで地図へ届かない。
+    {
+      ledger: '#31 右サイドバーの入力を捨てる前の確認',
+      backdrop: 'draft-discard-confirm-backdrop',
+      dialog: 'draft-discard-confirm',
+      open: async (page) => {
+        const { faceId } = await commitOneFace(page);
+        await enterEditMode(page);
+        await page.getByTestId('sidebar-tab-list').click();
+        await page.getByTestId(`feature-list-item-${faceId}`).click();
+        await page.getByTestId('sidebar-tab-properties').click();
+        await page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel).fill('入力中');
+        await page.getByTestId('menu-edit').click();
+        await page.getByTestId('menu-items-edit').locator('[data-command="edit.deselect"]').click();
+      },
+      close: (page) => page.getByTestId('draft-discard-confirm-cancel').click(),
     },
   ];
 
