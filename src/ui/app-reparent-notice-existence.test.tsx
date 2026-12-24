@@ -63,14 +63,15 @@ const aggregateRecords = (
     vertices: [],
   })));
 
-/** 1200 年で、`marks` を移す地物にして所属変更のダイアログを開く。 */
-async function open(histories: readonly History[], marks: readonly string[]): Promise<AppBench> {
+/** 1200 年で、`marks` を移す地物にして所属変更のダイアログを開く。一覧で `expanded` の下位領域を開いてから選ぶ。 */
+async function open(histories: readonly History[], marks: readonly string[], expanded?: string): Promise<AppBench> {
   const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
     ...buildEmptyProject(),
     histories: [...histories],
   });
   await app.moveTo(1200);
   await app.click('mode-view');
+  if (expanded !== undefined) await app.click(`ledger-expand-${expanded}`);
   for (const id of marks) await app.click(`ledger-mark-${id}`);
   await app.click('tool-edit.reparent');
   await app.click('reparent-confirm');
@@ -144,7 +145,7 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
       aggregateRecords('p', '国', [[1000, 2000, ['c']], [2000, NONE, []]]),
     ], ['x']);
     await create(app, 'p');
-    expect(await preview()).toContain('「国」は、確定すると、2000年から存在するようになります。');
+    expect(await preview()).toContain('「国」は、確定すると、2000年以降も存在し続けます。');
     expect(periods(await confirm(app), '国')).toEqual([[1000, null]]);
   });
 
@@ -184,7 +185,7 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
       ]),
     ], ['x']);
     await under(app);
-    expect(await preview()).toContain('「国」は、より新しい記録（1500年）でも、形を持たない集約地物に変更されます。');
+    expect(await preview()).toContain('「国」は、より新しい記録（1500年）で、形を持たない集約地物に変更されます。');
     expect(nameAndKind(await confirm(app), 1500)).toEqual(expect.arrayContaining(['国:aggregate', '国 直轄領:leaf']));
   });
 
@@ -197,11 +198,60 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
     expect(nameAndKind(await confirm(app), 1200)).toEqual(expect.arrayContaining(['国:aggregate', '国 直轄領:leaf']));
   });
 
+  it('直轄領を最上位へ移すと、元の上位領域の領域が減ると言い、その年の下位領域から外れる', async () => {
+    const app = await open([
+      history('x', [{ year: 1000, features: [{ ...withName(withParentId(X.feature, fid('p')), '国 直轄領'), directDomain: true }], vertices: X.vertices }]),
+      leafRecords(C, '丙', [[1000, NONE, 'p']]),
+      aggregateRecords('p', '国', [[1000, NONE, ['x', 'c']]]),
+    ], ['x'], 'p');
+    await app.click('reparent-parent-none');
+    const lines = await preview();
+    expect(lines).toContain('直轄領を移動するため、元の上位領域の領域が減ります。');
+    expect(lines.join('')).not.toContain('存在しなくなります');
+    const after = featuresAt(await confirm(app), timePointYear(1200));
+    expect(after.map((f) => `${String(f.id)}/${String(f.parentId)}`).sort()).toEqual(['c/p', 'p/undefined', 'x/undefined']);
+  });
+
+  it('2 件とも最上位へ移すと、件数と、下位領域がなくなる元の上位領域が存在しなくなることを言う', async () => {
+    const app = await open([
+      leafRecords(X, '甲', [[1000, NONE, 'p']]),
+      leafRecords(Y, '乙', [[1000, NONE, 'p']]),
+      aggregateRecords('p', '国', [[1000, NONE, ['x', 'y']]]),
+    ], ['x', 'y'], 'p');
+    await app.click('reparent-parent-none');
+    const lines = await preview();
+    expect(lines).toContain('2 件をどこにも所属しない状態（最上位）にします。');
+    expect(lines).toContain('「国」は下位領域をすべて失うため、この年から存在しなくなります。');
+    expect(app.text('reparent-detach-confirm')).toContain('選択した地物はどの上位領域にも所属しなくなります。');
+    const after = await confirm(app);
+    expect(periods(after, '国')).toEqual([[1000, 1200]]);
+    expect(featuresAt(after, timePointYear(1200)).map((f) => f.parentId)).toEqual([undefined, undefined]);
+  });
+
+  it('移す地物の所属が置き場の終わりより前に戻るなら、置き場が終わるとは言わない', async () => {
+    const app = await open([
+      leafRecords(X, '甲', [[1000, 1500], [1500, NONE, 'r']]),
+      aggregateRecords('r', '別', [[1500, NONE, ['x']]]),
+      leafRecords(C, '丙', [[1000, 2000, 'p']]),
+      aggregateRecords('p', '国', [[1000, 2000, ['c']]]),
+    ], ['x']);
+    await create(app, 'p');
+    const lines = await preview();
+    expect(lines).toContain('新しく作成する上位領域は、下位領域がなくなる1500年で終了します。');
+    expect(lines.join('')).not.toContain('上位領域「国」は');
+    const after = await confirm(app);
+    expect(periods(after, '新国')).toEqual([[1200, 1500]]);
+    expect(periods(after, '国')).toEqual([[1000, 2000]]);
+  });
+
   it('移す地物ごとに所属の変わる範囲が違えば、どの地物の話かを言う', async () => {
     const app = await open([
       leafRecords(X, '甲', [[1000, 1500], [1500, NONE, 'r']]),
       aggregateRecords('r', '別', [[1500, NONE, ['x']]]),
-      leafRecords(Y, '乙', [[1000, 1500], [1500, NONE]]),
+      history('y', [
+        { year: 1000, end: 1500, features: [withName(Y.feature, '乙')], vertices: Y.vertices },
+        { year: 1500, features: [withName(Y.feature, '新乙')], vertices: Y.vertices },
+      ]),
       leafRecords(C, '丙', [[1000, NONE, 'p']]),
       aggregateRecords('p', '国', [[1000, NONE, ['c']]]),
     ], ['x', 'y']);
@@ -209,6 +259,7 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
     const lines = await preview();
     expect(lines).toContain('「甲」は、1500年の記録以降は、既存の所属を維持します。');
     expect(lines).toContain('「乙」の、より新しい記録（1500年）でも、同様に変更後の所属を適用します。');
+    expect(lines.join('')).not.toContain('「乙」から1500年の記録を削除');
     const later = featuresAt(await confirm(app), timePointYear(1600));
     expect(later.find((f) => f.id === fid('x'))?.parentId).toBe(fid('r'));
     expect(later.find((f) => f.id === fid('y'))?.parentId).toBe(fid('p'));

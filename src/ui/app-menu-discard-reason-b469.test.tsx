@@ -104,6 +104,15 @@ describe('B469: 右クリックの項目を押したときの、破棄の確認�
     expect(app.store.getState().activeFeature).toBe(fid('b'));
   });
 
+  it.each(['地図', '一覧'] as const)('［分割］もツールを切り替えると言う: %s', async (from) => {
+    const app = await drawing('ring-edit', true);
+    await pressOnB(app, 'ring-edit', from, CONTEXT_MENU_ITEM_MESSAGES.split);
+    expect(app.text('ring-edit-draft-discard-confirm')).toContain(DRAFT_DISCARD_STRINGS.message(3, 'tool'));
+    await app.click('ring-edit-draft-discard-yes');
+    await app.click('draft-discard-confirm-confirm');
+    expect(app.store.getState().activeTool).toBe('edit.knife');
+  });
+
   it.each(cases)('［プロパティを編集］は別の地物を選択すると言い、一覧とは言わない: %s・右サイドバーの入力 %s・%s', async (layer, typed, from) => {
     const app = await drawing(layer, typed);
     const { activeTool } = app.store.getState();

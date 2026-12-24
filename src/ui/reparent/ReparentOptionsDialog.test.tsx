@@ -329,7 +329,7 @@ describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B2
     });
     await waitFor(() =>
       expect(screen.getByTestId('reparent-preview').textContent).toContain(
-        '「leaf-lone」は形を持たない集約地物に変更されます。残りの領域は生じません。',
+        '「leaf-lone」は形を持たない集約地物に変更されます。この年には、残りの領域は生じません。',
       ),
     );
     expect(screen.getByTestId('reparent-preview').textContent).not.toContain('直轄領になり');

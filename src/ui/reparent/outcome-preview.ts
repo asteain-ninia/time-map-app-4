@@ -4,7 +4,7 @@
 // さらに上位の集約地物も存在し始める、といった所は、操作の種類からは決まらない。
 // 下位領域を失って存在しなくなる集約地物は `carry-notice.ts` が言うので、ここでは言わない。
 
-import { featureDisplayNameIn, latestRecordedNames, recordInSeriesAt } from '../../domain/editing/containing-history';
+import { featureDisplayNameIn, latestRecordedNames } from '../../domain/editing/containing-history';
 import { FEATURE_KIND, isDirectDomainLeaf } from '../../domain/feature';
 import {
   existenceDiff,
@@ -12,11 +12,13 @@ import {
   existenceIntervals,
   recordedAbsenceCauseAt,
 } from '../../domain/hierarchy/existence';
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { idToString, type FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare, isWithin } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
+import { featuresAt } from '../live-lookup';
 import { formatTimePoint } from '../timeline/time-display';
 
 import type { ReparentOutcome } from './preview-decision';
@@ -37,12 +39,11 @@ export function reparentOutcome(
     featureDisplayNameIn(before.histories, id, at, calendar, () =>
       (latest ??= latestRecordedNames(before.histories, calendar))) ?? idToString(id);
 
+  const afterAt = new Map(featuresAt(after, at).map((f) => [f.id, f]));
   const directDomainOwners = new Set<FeatureId>();
-  for (const history of after.histories) {
-    const record = recordInSeriesAt(history.series, history.featureId, at, calendar)?.feature;
-    if (record !== undefined && isDirectDomainLeaf(record) && record.parentId !== undefined) {
-      directDomainOwners.add(record.parentId);
-    }
+  for (const feature of afterAt.values()) {
+    const owner = isDirectDomainLeaf(feature) ? effectiveParentId(feature, afterAt) : undefined;
+    if (owner !== undefined) directDomainOwners.add(owner);
   }
 
   const lines: string[] = [];
@@ -52,8 +53,12 @@ export function reparentOutcome(
   // 移す地物から上へたどり、最初に会う既存の地物が行き先。
   const created = new Set(snapshot.createdIds);
   const nextById = new Map(snapshot.nextFeatures.map((f) => [f.id, f]));
-  let gaining = nextById.get(snapshot.targetIds[0]!)?.parentId;
-  while (gaining !== undefined && created.has(gaining)) gaining = nextById.get(gaining)?.parentId;
+  const parentOf = (id: FeatureId): FeatureId | undefined => {
+    const feature = nextById.get(id);
+    return feature === undefined ? undefined : effectiveParentId(feature, nextById);
+  };
+  let gaining = parentOf(snapshot.targetIds[0]!);
+  while (gaining !== undefined && created.has(gaining)) gaining = parentOf(gaining);
 
   // 存在し始める、既存の集約地物。
   const aggregates = before.histories.flatMap((h) =>
@@ -61,14 +66,18 @@ export function reparentOutcome(
   );
   for (const change of existenceDiff(was, now, aggregates)) {
     const name = nameOf(change.featureId);
+    const intervals = existenceIntervals(now, change.featureId);
     for (const { start, end } of change.gained) {
+      const goesOn = intervals.some((iv) => compare(iv.start, start, calendar) < 0 && isWithin(start, iv.start, iv.end, calendar));
       lines.push(
         same(start, at)
           ? REPARENT_STRINGS.previewAbsentDestination(name)
-          : REPARENT_STRINGS.previewExistsLater(name, formatTimePoint(start)),
+          : goesOn
+            ? REPARENT_STRINGS.previewExistsOn(name, formatTimePoint(start))
+            : REPARENT_STRINGS.previewExistsLater(name, formatTimePoint(start)),
       );
       if (end === null) continue;
-      const continues = existenceIntervals(now, change.featureId).some((iv) => isWithin(end, iv.start, iv.end, calendar));
+      const continues = intervals.some((iv) => isWithin(end, iv.start, iv.end, calendar));
       // 行き先の記録そのものが終わる年は、上位領域が終了する予告（`parentAbsenceNotice`）が言う。
       const saidElsewhere =
         change.featureId === gaining && recordedAbsenceCauseAt(now, change.featureId, end) !== 'no-children';
@@ -98,7 +107,9 @@ export function reparentOutcome(
       if (compare(entry.start, at, calendar) <= 0) return [];
       const old = entry.anchor.snapshot.features.find((f) => f.id === history.featureId);
       if (old?.kind !== FEATURE_KIND.Leaf) return [];
-      return recordInSeriesAt(next.series, next.featureId, entry.start, calendar)?.feature.kind === FEATURE_KIND.Aggregate
+      return (now.spansOf.get(history.featureId) ?? []).some(
+        (s) => s.kind === FEATURE_KIND.Aggregate && isWithin(entry.start, s.interval.start, s.interval.end, calendar),
+      )
         ? [formatTimePoint(entry.start)]
         : [];
     });
