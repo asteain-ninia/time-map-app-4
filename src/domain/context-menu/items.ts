@@ -128,8 +128,10 @@ export const MENU_ITEM_LABEL: Readonly<Record<MenuItemKind, string>> = {
 // the spec fixes in acceptance (e.g. merge needs ≥2 targets, FR-52).
 
 export const DISABLE_REASON = {
-  /** 結合は2つ以上の対象が必要 (FR-52). Seeded with one → disabled with this reason. */
+  /** 結合は2つ以上の対象が必要 (FR-52). 印が 2 件に足りないときの理由。 */
   MergeNeedsMoreTargets: 'mergeNeedsMoreTargets',
+  /** 2 件以上の印はあるが、押した地物がその中に無い（B479）。 */
+  MergeTargetNotMarked: 'mergeTargetNotMarked',
   /**
    * FR-113 Phase 2: the target is ALREADY emphasized by the 種別/深度 axis, so toggling its
    * per-feature 強調 membership would change nothing on screen (出す≠起きる). The item is
@@ -154,6 +156,7 @@ export type DisableReason =
 export const DISABLE_REASON_MESSAGE: Readonly<Record<DisableReason, string>> = {
   [DISABLE_REASON.MergeNeedsMoreTargets]:
     CONTEXT_MENU_ITEM_MESSAGES.disabledMergeNeedsMoreTargets,
+  [DISABLE_REASON.MergeTargetNotMarked]: CONTEXT_MENU_ITEM_MESSAGES.disabledMergeTargetNotMarked,
   [DISABLE_REASON.EmphasisFromOtherAxis]:
     CONTEXT_MENU_ITEM_MESSAGES.disabledEmphasisFromOtherAxis,
   [DISABLE_REASON.EndHereNoSurvivingPeriod]: CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod,
