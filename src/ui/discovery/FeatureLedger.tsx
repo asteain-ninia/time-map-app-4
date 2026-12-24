@@ -64,6 +64,7 @@ import {
   nextUnfinishedIndex,
   stepIndex,
   unavailableMemberCount,
+  unfinishedAbsentCount,
   type Bundle,
   type BundleCurrent,
   type BundleSource,
@@ -159,6 +160,16 @@ type EyeAction =
   | { readonly kind: 'showIndividual' }
   | { readonly kind: 'showKindLabel'; readonly label: string }
   | { readonly kind: 'refuse'; readonly reason: string };
+
+/** 送りで選べる未処理が無いときの知らせ。いまの年に居ないだけの残りがあれば、そう言う（B494）。 */
+function noUnfinishedNotice(
+  bundle: Bundle,
+  done: ReadonlySet<FeatureId>,
+  available: (featureId: FeatureId) => boolean,
+): string {
+  const absent = unfinishedAbsentCount(bundle, done, available);
+  return absent === 0 ? LEDGER_STRINGS.bundleAllDone : LEDGER_STRINGS.bundleRestAbsent(absent);
+}
 
 /** 「済」の説明（何を直したか。設計書 §H.1 の第一表記をここに置く）。 */
 function doneTitleOf(change: DoneChange | null): string {
@@ -1101,7 +1112,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     const done = doneIdsOf(built2.bundle, currentOf);
     const first = firstUnfinishedIndex(built2.bundle, done, memberAvailable);
     if (first === null) {
-      setNotice(LEDGER_STRINGS.bundleAllDone);
+      setNotice(noUnfinishedNotice(built2.bundle, done, memberAvailable));
       return;
     }
     const member = built2.bundle.members[first];
@@ -1187,7 +1198,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       let notice: string | null = null;
       if (delta > 0) {
         const unfinished = nextUnfinishedIndex(b, doneIds, b.cursor, memberAvailable);
-        if (unfinished === null) notice = LEDGER_STRINGS.bundleAllDone;
+        if (unfinished === null) notice = noUnfinishedNotice(b, doneIds, memberAvailable);
         else if (unfinished <= b.cursor) notice = LEDGER_STRINGS.bundleWrapped;
       }
       const at = stepIndex(b, doneIds, delta, memberAvailable);
