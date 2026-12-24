@@ -48,7 +48,7 @@ import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { isOnQuantizeGrid } from '../geometry/quantize';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { hasUnsavableLongEdge, territoryHoldingDrawing } from '../ring-edit/commands';
-import { computeEdgeCuts, everyOuterRingHasMinVertices, type EdgeCutPoint } from '../knife/split-geometry';
+import { alignFaceToDrawing, computeEdgeCuts, everyOuterRingHasMinVertices, type EdgeCutPoint } from '../knife/split-geometry';
 import { type VertexStore } from '../vertex';
 
 // ---------------------------------------------------------------------------
@@ -227,12 +227,11 @@ export function checkDrillable(
   // of truth, then run every predicate / op in that continuous frame. For
   // single-branch (non-seam) inputs the alignment is the identity.
   const refLon = referenceLonForMultiPolygon(rawTargetMp);
-  const targetMp = alignMultiPolygon(rawTargetMp, refLon);
-
   // Seam-unwrap the region into a single continuous run anchored to the SAME branch
   // as the target before geometry (R3); we pass continuous scalars through and never
   // re-wrap ourselves (spec §無限横スクロール).
   const regionPts = unwrapRingAnchored([...region], refLon);
+  const targetMp = alignFaceToDrawing(rawTargetMp, alignMultiPolygon(rawTargetMp, refLon), region, regionPts, true);
   // **一直線を先に見分ける** (B409 の残り)。一直線に並んだ点は自己交差ではないし、
   // 内部に収まっていないのでもない。判定は面の追加の関門と同じ `ringIsCollinear` の
   // 1 本で、目盛りの上の点は目盛りの整数で、目盛りの外の点を含む組は倍精度の値で見る。
