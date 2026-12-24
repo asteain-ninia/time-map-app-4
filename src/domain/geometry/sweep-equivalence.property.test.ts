@@ -5,11 +5,29 @@
 // 実用時間で完走する性能スモークを置く (「10万頂点で固まる」の再発ロック)。
 
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { ringSelfIntersects, segmentsIntersect, SEGMENT_RELATION } from './predicates';
+import {
+  POINT_LOCATION,
+  pointInPolygon,
+  ringLiesWithinRing,
+  ringSelfIntersects,
+  segmentsIntersect,
+  SEGMENT_RELATION,
+  type PointLocation,
+} from './predicates';
 import { checkMultiPolygonInvariants, ringsBoundaryCoincidentSameSide } from './invariants';
 import type { GeoRing } from './types';
+
+/** 向きの計算（`orient2d`）の回数。 */
+const orient = vi.hoisted(() => ({ calls: 0 }));
+vi.mock('robust-predicates', async (importActual) => {
+  const actual = await importActual<typeof import('robust-predicates')>();
+  return { ...actual, orient2d: (...args: Parameters<typeof actual.orient2d>) => {
+    orient.calls += 1;
+    return actual.orient2d(...args);
+  } };
+});
 
 // --- reference (the pre-sweep naive scans, kept verbatim for comparison) -----
 
@@ -98,6 +116,75 @@ describe('sort-and-sweep enumeration is result-equivalent to the naive all-pairs
       }),
       { numRuns: 300 },
     );
+  });
+});
+
+/** 辺を 1 本も飛ばさない点の内外の判定（小さい整数と、その二等分の座標なので、向きの式は丸めなしで計算できる）。 */
+function naiveLocate(p: GeoRing[number], ring: GeoRing): PointLocation {
+  let inside = false;
+  for (let i = 0; i < ring.length; i += 1) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    const side = (b.lon - a.lon) * (p.lat - a.lat) - (b.lat - a.lat) * (p.lon - a.lon);
+    const inBox = (p.lon - a.lon) * (p.lon - b.lon) <= 0 && (p.lat - a.lat) * (p.lat - b.lat) <= 0;
+    if (side === 0 && inBox) return POINT_LOCATION.Boundary;
+    if (a.lat > p.lat !== b.lat > p.lat && (b.lat > a.lat ? side > 0 : side < 0)) inside = !inside;
+  }
+  return inside ? POINT_LOCATION.Inside : POINT_LOCATION.Outside;
+}
+
+describe('B490: 離れた辺を飛ばしても、点の内外と、輪が輪の中に収まるかの答えは変わらない', () => {
+  const halfArb = fc.record({
+    lon: fc.integer({ min: -14, max: 14 }).map((n) => n / 2),
+    lat: fc.integer({ min: -14, max: 14 }).map((n) => n / 2),
+  }) as fc.Arbitrary<GeoRing[number]>;
+
+  it('点の内外は、全部の辺を調べた答えと同じ', () => {
+    fc.assert(fc.property(ringArb, halfArb, (ring, p) => {
+      expect(pointInPolygon(p, [ring])).toBe(naiveLocate(p, ring));
+    }), { numRuns: 3000 });
+  });
+
+  it('輪が輪の中に収まるかは、全部の辺の組を調べた答えと同じ', () => {
+    const seen = { true: 0, false: 0 };
+    const naive = (outer: GeoRing, inner: GeoRing): boolean => {
+      if (inner.some((v) => pointInPolygon(v, [outer]) === POINT_LOCATION.Outside)) return false;
+      return inner.every((h1, i) => {
+        const h2 = inner[(i + 1) % inner.length]!;
+        const along = (p: GeoRing[number]): number => (Math.abs(h2.lon - h1.lon) >= Math.abs(h2.lat - h1.lat)
+          ? (p.lon - h1.lon) / (h2.lon - h1.lon) : (p.lat - h1.lat) / (h2.lat - h1.lat));
+        const ts = [0, 1, ...outer.flatMap((o1, j) => {
+          const met = segmentsIntersect(h1, h2, o1, outer[(j + 1) % outer.length]!).point;
+          return met === undefined ? [] : [along(met)];
+        })].filter((t) => t >= 0 && t <= 1).sort((a, b) => a - b);
+        return ts.slice(1).every((hi, k) => {
+          const t = (ts[k]! + hi) / 2;
+          const mid = { lon: h1.lon + t * (h2.lon - h1.lon), lat: h1.lat + t * (h2.lat - h1.lat) } as GeoRing[number];
+          return hi - ts[k]! < 1e-9 || pointInPolygon(mid, [outer]) !== POINT_LOCATION.Outside;
+        });
+      });
+    };
+    const innerArb = fc.array(fc.record({ lon: fc.integer({ min: -3, max: 3 }), lat: fc.integer({ min: -3, max: 3 }) }),
+      { minLength: 3, maxLength: 5 }) as fc.Arbitrary<GeoRing>;
+    fc.assert(fc.property(ringArb, innerArb, (outer, inner) => {
+      const expected = naive(outer, inner);
+      seen[expected ? 'true' : 'false'] += 1;
+      expect(ringLiesWithinRing(outer, inner)).toBe(expected);
+    }), { numRuns: 5000 });
+    expect(Math.min(seen.true, seen.false)).toBeGreaterThan(50);
+  });
+
+  it('向きの計算の回数は、辺の組の数に比例しない', () => {
+    const circle = (n: number, radius: number): GeoRing => Array.from({ length: n }, (_, i) => {
+      const t = (2 * Math.PI * (i + 0.5)) / n;
+      return { lon: radius * Math.cos(t), lat: radius * Math.sin(t) };
+    }) as unknown as GeoRing;
+    const count = (n: number): number => {
+      orient.calls = 0;
+      expect(ringLiesWithinRing(circle(n, 60), circle(n, 40))).toBe(true);
+      return orient.calls;
+    };
+    expect(count(400)).toBeLessThan(count(200) * 2.5);
   });
 });
 
