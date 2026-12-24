@@ -36,7 +36,8 @@ import { toPersistedUiSettings } from '../file-ops/ui-settings-bridge';
 import { createSessionStore } from './store';
 import type { DomainRoot } from '../consistency-context';
 import type { BasemapStaging } from '../file-ops/basemap-staging';
-import type { RecordCommand, RecordCommit } from '../commit-ports';
+import type { RecordCommand, RecordCommit, RecordCommitOptions } from '../commit-ports';
+import { goneAggregatesStatus } from '../property/end-here-impact';
 import {
   type CommandRefusal,
   COMMAND_REFUSAL,
@@ -51,6 +52,8 @@ import type { StatusAction, StatusMessageStore } from '../shell/status-message';
 export interface EditHistoryDeps {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
   readonly announceResult: (text: string) => void;
+  /** 出したばかりの結果の後ろに文を続ける。 */
+  readonly announceAfterResult: (text: string) => void;
   readonly basemapStaging: BasemapStaging;
   readonly keepRangeClampNotice: (commit: () => void) => void;
   readonly propertyDraftStatus: PropertyDraftStatusStore;
@@ -70,6 +73,7 @@ export interface EditHistory {
 export function useEditHistory({
   store,
   announceResult,
+  announceAfterResult,
   basemapStaging,
   keepRangeClampNotice,
   propertyDraftStatus,
@@ -179,12 +183,17 @@ export function useEditHistory({
       result: ProcessResult<DomainRoot>,
       preference: NextTargetPreference | undefined,
       anchorTime: TimePoint,
-      recolored = false,
-    ): void => {
-      if (result.status !== PROCESS_STATUS.Committed) return;
-      recordCommand(result.command, preference, anchorTime, anchorTime, recolored ? result.command : undefined);
+      { recolored = false, mergedAwayIds = [] }: RecordCommitOptions = {},
+    ): string => {
+      if (result.status !== PROCESS_STATUS.Committed) return '';
+      const before = historyRef.current.state;
+      if (!recordCommand(result.command, preference, anchorTime, anchorTime, recolored ? result.command : undefined)) return '';
+      // 確定の手続きを通る操作は、重なりの有無によらず全部ここで記録するので、無くなった上位領域はここで言う（B573・B575）。
+      const gone = goneAggregatesStatus(before, result.state, mergedAwayIds, getCalendar(before.settings.calendarId));
+      if (gone !== '') announceAfterResult(gone);
+      return gone;
     },
-    [recordCommand],
+    [recordCommand, announceAfterResult],
   );
 
   // 設定の板の［保存］で変わったプロジェクト設定を、ほかの編集と同じ recordCommand の漏斗に通して

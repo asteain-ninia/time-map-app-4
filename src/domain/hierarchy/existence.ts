@@ -26,6 +26,7 @@
 
 import { effectiveEnd, resolveAt } from '../anchor-series';
 import {
+  changedHistories,
   intersectIntervals,
   mergeIntervals,
   subtractIntervals,
@@ -309,6 +310,51 @@ function historySpans(h: FeatureHistory, calendar: Calendar): HistorySpans {
   const made: HistorySpans = { calendar, records };
   spansByHistory.set(h, made);
   return made;
+}
+
+/** 系列の記録を、地物・種類・所属・直轄領の印ごとの効いている区間にまとめる（続く歴史の錨は 1 つの区間になる）。 */
+function recordedPresence(h: FeatureHistory, calendar: Calendar): ReadonlyMap<string, readonly TimeInterval[]> {
+  const out = new Map<string, TimeInterval[]>();
+  for (const { featureId, span } of historySpans(h, calendar).records) {
+    const key = JSON.stringify([featureId, span.kind, span.parentId ?? null, span.directDomainOf ?? null]);
+    const intervals = out.get(key);
+    if (intervals === undefined) out.set(key, [span.interval]);
+    else intervals.push(span.interval);
+  }
+  return new Map([...out].map(([key, intervals]) => [key, mergeIntervals(intervals, calendar)]));
+}
+
+/**
+ * 確定の前の記録 `before` から後の記録 `after` への書き換えで、存在しなくなる地物が無いと、入れ替わった系列だけを見て
+ * 言えるか。前からある系列が全部、同じ地物・種類・所属を同じ区間に持っていれば真（形の変更・歴史の錨の割り足し・
+ * 地物の追加）。偽は「無くなったかもしれない」で、索引を作って確かめる。ふつうの移動の確定が、全部の系列を歩かずに抜ける
+ * ための判定。
+ */
+export function keepsRecordedPresence(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  calendar: Calendar,
+): boolean {
+  const existed = new Set(before);
+  const [was, now] = [new Map<FeatureId, FeatureHistory>(), new Map<FeatureId, FeatureHistory>()];
+  for (const h of changedHistories(before, after)) {
+    const side = existed.has(h) ? was : now;
+    if (side.has(h.featureId)) return false; // 同じ地物の系列が 2 つある記録は、索引で確かめる。
+    side.set(h.featureId, h);
+  }
+  const same = (a: TimePoint | null, b: TimePoint | null): boolean =>
+    a === b || (a !== null && b !== null && compare(a, b, calendar) === 0);
+  return [...was].every(([id, h]) => {
+    const next = now.get(id);
+    if (next === undefined) return false;
+    const kept = recordedPresence(next, calendar);
+    const old = recordedPresence(h, calendar);
+    return old.size === kept.size && [...old].every(([key, spans]) => {
+      const spansNow = kept.get(key);
+      return spansNow?.length === spans.length &&
+        spans.every((iv, i) => same(iv.start, spansNow[i]!.start) && same(iv.end, spansNow[i]!.end));
+    });
+  });
 }
 
 /**

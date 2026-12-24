@@ -15,6 +15,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 import {
   endHereTargetOf,
   cascadedDoneStatus,
+  cascadedImpactsOf,
   buildEndHereIntent,
   PROPERTY_STRINGS,
   AnchorStartEditStore,
@@ -26,7 +27,7 @@ import {
 import { planEnding } from '../../domain/affiliation/interval-edit';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureByIdAt } from '../live-lookup';
-import { cascadedImpactsOf, type HostAnchorIntervalDispatch } from './usePropertyEditing';
+import type { HostAnchorIntervalDispatch } from './usePropertyEditing';
 import { formatTimePoint } from '../timeline/time-display';
 import { PROPERTY_TEXT } from './messages';
 import type { AnchorEntry } from '../../domain/anchor-series';
