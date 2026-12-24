@@ -177,3 +177,64 @@ test('B421 unshare then drag the original partner side', async () => {
     expect(await committedVertices(page, 'a')).toEqual(detachedA);
   } finally { await app.close(); }
 });
+
+test('B478: 共有解除した角の短い引きを取り消し・やり直ししてから引いても吸着し直さない', async () => {
+  const a = leafTile('a', -20, -12, 20, 24);
+  const b = leafTile('b', 0, -12, 20, 24, undefined, [a]);
+  const path = test.info().outputPath('adjacent-history.gimoza');
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, buildTmap({
+    manifest: serialize({
+      ...buildEmptyProject(),
+      histories: [a, b].map(t => history(String(t.feature.id), [{ year: 1000, features: [t.feature], vertices: t.vertices }])),
+    }),
+    baseMapImage: new Uint8Array(),
+  }));
+  const { app, page } = await launchApp();
+  try {
+    expect(await loadProject(page, path)).toBe('loaded');
+    await jumpToYear(page, 1150);
+    await enterEditMode(page);
+    await page.getByTestId('tool-edit.select').click();
+    const body = await worldToClient(page, { lon: -10, lat: 0 });
+    await page.mouse.click(body.x, body.y);
+    await expect(page.getByTestId('app-active-feature')).toHaveText('a');
+    await armVertexTool(page);
+    const point = { lon: 0, lat: 12 };
+    const pos = await worldToClient(page, point);
+    const partner = await committedVertices(page, 'b');
+    const old = [...partner].find(([, p]) => p.lon === 0 && p.lat === 12)?.[0];
+    expect(old).toBeDefined();
+    await page.mouse.click(pos.x, pos.y, { button: 'right' });
+    await page.getByTestId('context-menu').locator('[data-item-kind="unshare"]').click();
+    await expect(page.getByTestId('context-menu')).toHaveCount(0);
+    const detached = await committedVertices(page, 'a');
+    expect(detached.has(old!)).toBe(false);
+
+    async function dragShort(): Promise<ReadonlyMap<string, WorldPos>> {
+      await page.mouse.move(pos.x, pos.y);
+      await page.mouse.down();
+      await page.mouse.move(pos.x - 8, pos.y - 2, { steps: 4 });
+      await page.mouse.up();
+      const moved = await committedVertices(page, 'a');
+      expect(moved.has(old!)).toBe(false);
+      expect(movedCoord(detached, moved)).toBeDefined();
+      expect(await committedVertices(page, 'b')).toEqual(partner);
+      return moved;
+    }
+
+    const moved = await dragShort();
+    for (let i = 0; i < 2; i += 1) {
+      await page.getByTestId('statusbar').click();
+      await page.keyboard.press('Control+z');
+      await expect.poll(() => committedVertices(page, 'a')).toEqual(detached);
+      await page.keyboard.press('Control+y');
+      await expect.poll(() => committedVertices(page, 'a')).toEqual(moved);
+    }
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => committedVertices(page, 'a')).toEqual(detached);
+    expect(coordList(await dragShort())).toEqual(coordList(moved));
+  } finally {
+    await app.close();
+  }
+});

@@ -96,7 +96,7 @@ import { OverwriteConfirmDialog } from './OverwriteConfirmDialog';
 import { PreSaveConfirmDialog } from './PreSaveConfirmDialog';
 import { RepairDialog } from './RepairDialog';
 import { BackupListDialog } from './BackupListDialog';
-import { FILE_DROP_STRINGS, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
+import { CLOSE_REFUSED_STRINGS, FILE_DROP_STRINGS, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import type { RepairChoices, TriedRepair } from './repair-flow';
 import { buildRepairNamer, type RepairNamer } from './repair-names';
 import { readPausedChange, readProjectDrawing } from '../shell/project-drawing';
@@ -1538,6 +1538,19 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     });
   }, [api, ports, store, autoSaveArmed, publishSaveStatus]);
 
+  // 増分 8E（G-10）: 縦横比を聞く板と差し替えの手続きをつなぐ置き場（React の外）。
+  const aspectPromptRef = useRef<BasemapAspectPromptStore | null>(null);
+  aspectPromptRef.current ??= new BasemapAspectPromptStore();
+  const aspectPrompt = aspectPromptRef.current;
+  const modalOpen =
+    pendingUnsaved !== null ||
+    pendingRepair !== null ||
+    pendingOverwrite !== null ||
+    pendingBackupList !== null ||
+    pendingPreSave !== null;
+  const modalOpenRef = useRef(modalOpen);
+  modalOpenRef.current = modalOpen;
+
   // --- window-close interception with the SAME quit guard (FR-107) ----------
   useEffect(() => {
     if (ports === null || registerWindowClose === undefined) return undefined;
@@ -1547,11 +1560,21 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     // mid-flight (a dialog is open), refuse the close (return false) rather than open a
     // SECOND 未保存警告 over the first — which would orphan the first resolver. The user
     // resolves the open dialog first, then the close request works.
-    const cleanup = registerWindowClose(
-      async () => (await runExclusive(() => quitGuard(ports))) ?? false,
-    );
+    // 断ったら理由を出す（B473）。黙ると、窓を閉じる操作が効かなかったようにしか見えない。縦横比を
+    // 聞く画面は自分の中に出し、ほかは状態行に出す。
+    const cleanup = registerWindowClose(async () => {
+      const verdict = await runExclusive(() => quitGuard(ports));
+      if (verdict !== undefined) return verdict;
+      if (aspectPrompt.refuseClose()) return false;
+      statusMessagesRef.current?.failure(
+        modalOpenRef.current
+          ? CLOSE_REFUSED_STRINGS.blockedByDialog
+          : CLOSE_REFUSED_STRINGS.blockedByFileOperation,
+      );
+      return false;
+    });
     return typeof cleanup === 'function' ? cleanup : undefined;
-  }, [ports, registerWindowClose, runExclusive]);
+  }, [ports, registerWindowClose, runExclusive, aspectPrompt]);
 
   // --- FR-04 base-map差し替え runner registration ---------------------------
   //
@@ -1572,10 +1595,6 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // save/display bytes(R) — 資産とドメインの取り違え, next save writing R into B. A replace
   // that lands while the latch is held is dropped (no-op; the button re-dispatches).
   const registerBasemapReplace = props.registerBasemapReplace;
-  // 増分 8E（G-10）: 縦横比を聞く板と差し替えの手続きをつなぐ置き場（React の外）。
-  const aspectPromptRef = useRef<BasemapAspectPromptStore | null>(null);
-  aspectPromptRef.current ??= new BasemapAspectPromptStore();
-  const aspectPrompt = aspectPromptRef.current;
   useEffect(() => {
     if (api === null || registerBasemapReplace === undefined) return undefined;
     const run = (): Promise<void> => {
@@ -1694,12 +1713,6 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // pending* state here is the single truth; we only reflect it (no duplicate flag).
   // Cleared on unmount so a torn-down controller never leaves the dispatcher suspended.
   const onModalOpenChange = props.onModalOpenChange;
-  const modalOpen =
-    pendingUnsaved !== null ||
-    pendingRepair !== null ||
-    pendingOverwrite !== null ||
-    pendingBackupList !== null ||
-    pendingPreSave !== null;
   useEffect(() => {
     if (onModalOpenChange === undefined) return undefined;
     onModalOpenChange(modalOpen);

@@ -14,6 +14,7 @@ import {
   createLiveShapeEditBinding,
   createLiveMergeBinding,
   setConsistencyProcessGate,
+  rejectionOfThrow,
 } from './consistency-binding';
 import {
   createAnchorIntervalCommandForRoot,
@@ -25,6 +26,7 @@ import type { DomainRoot } from './consistency-context';
 import { createUndoFrameLabels, soleTouchedFeatureName } from './state/undo-frame-label';
 import { createHistory, execute, redo, undo } from '../domain/command/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { APP_STRINGS } from './shell/strings';
 import {
   createEditProposal,
   PROCESS_STATUS,
@@ -50,7 +52,7 @@ import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createLeafFeature, createLineFeature, referencedVertexIds, type LeafFeature, type LineFeature } from '../domain/feature';
 import { resolveAt } from '../domain/anchor-series';
 import { getCalendar } from '../domain/time/calendar';
-import { createShape, createTerritoryRing } from '../domain/ring';
+import { createShape, createTerritoryRing, createHoleRing } from '../domain/ring';
 import { createVertex, type Vertex } from '../domain/vertex';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import type { AddSnapshot } from '../domain/add/index';
@@ -2763,6 +2765,28 @@ describe('createLiveShapeEditBinding — 形の変わった面の、増えた重
     return { root, a, b };
   }
 
+  it.each([
+    ['相手の輪', 'vb-3'],
+    ['動かす面の輪', 'va-1'],
+  ] as const)('B483: %sの別頂点に共有角を吸着させると、理由を言って断る', (_case, target) => {
+    const { root, a } = adjacentLeaves();
+    const id = asVertexId('va-2');
+    const targetId = asVertexId(target);
+    const at = verticesAt(root, T).byId.get(targetId)!.coordinate;
+    expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
+    const proposal = createEditProposal(a.feature.id, T, {
+      feature: a.feature,
+      vertices: [createVertex(id, at)],
+      sharePair: { dragged: id, target: targetId },
+    });
+    const result = bindingOver(root).startProcess(proposal);
+    expect(result).toMatchObject({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation });
+    if (result.status !== PROCESS_STATUS.Rejected) throw new Error('同じ輪の吸着を通した');
+    expect(result.message).toBe(APP_STRINGS.vertexShareRefusedSameRing(null));
+    expect(result.detail).toContain('collapses a ring');
+    expect(result.detail).toContain(target === 'vb-3' ? 'f-b' : 'f-a');
+  });
+
   it('B387: 共有頂点の座標だけが変わる隣の面も確定・取り消し・やり直しで数える', () => {
     const { root, a, b } = adjacentLeaves();
     const id = asVertexId('va-2');
@@ -2874,6 +2898,144 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
     if (result.status !== PROCESS_STATUS.Rejected) return;
     expect(result.kind).toBe(REJECTION_KIND.ConstraintViolation);
     expect(editRejectionMessage(result)).toContain(RING_BREAK_PHRASE_TEXT.selfCross);
+  });
+
+  it('B483: 相手の穴の輪が両頂点を引く場合も内部エラーではなく断る', () => {
+    const corners = [
+      ['o0', 0, 0], ['o1', 20, 0], ['o2', 20, 20], ['o3', 0, 20],
+      ['s', 4, 4], ['t', 16, 4], ['h2', 16, 16], ['h3', 4, 16],
+      ['a1', 8, 6], ['a2', 7, 8],
+    ] as const;
+    const vertices = corners.map(([id, lon, lat]) => createVertex(asVertexId(id), { lon, lat }));
+    const outer = asRingId('outer');
+    const parent = createLeafFeature(asFeatureId('with-hole'), createBasicAttributes('穴のある面', 0, 9999), color, createShape([
+      createTerritoryRing(outer, ['o0','o1','o2','o3'].map(asVertexId)),
+      createHoleRing(asRingId('hole'), ['s','h3','h2','t'].map(asVertexId), outer),
+    ]));
+    const inside = createLeafFeature(asFeatureId('inside'), createBasicAttributes('内側', 0, 9999), color,
+      createShape([createTerritoryRing(asRingId('inside-ring'), ['s','a1','a2'].map(asVertexId))]));
+    const root = {
+      ...emptyProject(),
+      histories: [
+        historyOf([parent], vertices.slice(0, 8)),
+        historyOf([inside], [vertices[4]!, ...vertices.slice(8)]),
+      ],
+    };
+    expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
+    const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
+      createEditProposal(inside.id, YEAR, {
+        feature: inside,
+        vertices: [createVertex(asVertexId('s'), { lon: 16, lat: 4 })],
+        sharePair: { dragged: asVertexId('s'), target: asVertexId('t') },
+      }),
+    );
+    expect(result).toMatchObject({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation });
+    if (result.status !== PROCESS_STATUS.Rejected) throw new Error('同じ穴の輪の吸着を通した');
+    expect(result.message).toBe(APP_STRINGS.vertexShareRefusedSameRing('穴のある面'));
+
+    // 穴の別の角を既に引いていない面なら、角だけ接する吸着は可能。
+    const unsharedId = asVertexId('inner-start');
+    const freeInside = createLeafFeature(inside.id, inside.attributes, color,
+      createShape([createTerritoryRing(asRingId('inside-ring'), [unsharedId, asVertexId('a1'), asVertexId('a2')])]));
+    const freeRoot = { ...root, histories: [
+      root.histories[0]!,
+      historyOf([freeInside], [createVertex(unsharedId, { lon: 6, lat: 6 }), ...vertices.slice(8)]),
+    ] };
+    const allowed = createLiveShapeEditBinding(access(freeRoot), UI_COMMAND_LABEL.FeatureMove).startProcess(
+      createEditProposal(freeInside.id, YEAR, {
+        feature: freeInside,
+        vertices: [createVertex(unsharedId, { lon: 4, lat: 4 })],
+        sharePair: { dragged: unsharedId, target: asVertexId('s') },
+      }),
+    );
+    expect(allowed.status, allowed.status === PROCESS_STATUS.Rejected ? editRejectionMessage(allowed) : undefined).toBe(PROCESS_STATUS.Committed);
+    if (allowed.status !== PROCESS_STATUS.Committed) throw new Error('別の面から穴の角への吸着を断った');
+    const next = allowed.command.execute(freeRoot).state;
+    expect(referencedVertexIds(featureByIdAt(next, YEAR, freeInside.id)!)).toContain(asVertexId('s'));
+    expect(checkConsistency(next, getCalendar('gregorian')).inconsistencies).toEqual([]);
+
+  });
+
+  it('B483: 共有角を第3の面の角へ移すことはでき、両方の持ち主が新しい番号を引く', () => {
+    const shared = body('s', 0, 0);
+    const target = body('t', 0, 4);
+    const a = leafOf('a', ['s','a1','a2']);
+    const b = leafOf('b', ['s','b1','b2']);
+    const c = leafOf('c', ['t','c1','c2']);
+    const root = {
+      ...emptyProject(),
+      histories: [
+        historyOf([a], [shared, body('a1', -12, -12), body('a2', -2, -12)]),
+        historyOf([b], [shared, body('b1', 2, -12), body('b2', 12, -12)]),
+        historyOf([c], [target, body('c1', 2, 8), body('c2', -2, 8)]),
+      ],
+    };
+    expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
+    const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
+      createEditProposal(a.id, YEAR, {
+        feature: a, vertices: [body('s', 0.1, 3.9)],
+        sharePair: { dragged: shared.id, target: target.id },
+      }),
+    );
+    expect(result.status, result.status === PROCESS_STATUS.Rejected ? editRejectionMessage(result) : undefined).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error('第3の角への吸着を断った');
+    const next = result.command.execute(root).state;
+    for (const feature of [a, b, c]) {
+      const ids = referencedVertexIds(featureByIdAt(next, YEAR, feature.id)!);
+      expect(ids).toContain(target.id);
+      expect(ids).not.toContain(shared.id);
+    }
+    expect(checkConsistency(next, getCalendar('gregorian')).inconsistencies).toEqual([]);
+  });
+
+  it('B483: 同じ文を持つ想定外の例外は内部エラーのまま', () => {
+    expect(rejectionOfThrow(new Error('share pair collapses a ring: unknown'))).toMatchObject({
+      status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.Internal,
+    });
+  });
+
+  it('B483: 同じ線の2頂点を1つにする吸着には線の理由を返す', () => {
+    const vs = [body('a', 0, 0), body('b', 5, 0), body('c', 8, 2)];
+    const line = createLineFeature(asFeatureId('line'), createBasicAttributes('国境線', 0, 9999), color, vs.map((v) => v.id));
+    const root = { ...emptyProject(), histories: [historyOf([line], vs)] };
+    const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
+      createEditProposal(line.id, YEAR, {
+        feature: line, vertices: [body('a', 5, 0)],
+        sharePair: { dragged: asVertexId('a'), target: asVertexId('b') },
+      }),
+    );
+    expect(result).toMatchObject({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation });
+    if (result.status !== PROCESS_STATUS.Rejected) throw new Error('同じ線の吸着を通した');
+    expect(result.message).toBe(APP_STRINGS.vertexShareRefusedSameLine('国境線'));
+  });
+
+  it('B483: 同じ面の別の輪なら同じ頂点を両方が引ける（1本の輪に2回は並ばない）', () => {
+    const vertices = [
+      body('a', 0, 0), body('b', 10, 0), body('c', 5, 10),
+      body('d', 12, 0), body('e', 20, 0), body('f', 16, 8),
+    ];
+    const face = createLeafFeature(asFeatureId('islands'), createBasicAttributes('両島', 0, 9999), color,
+      createShape([
+        createTerritoryRing(asRingId('left-ring'), ['a','b','c'].map(asVertexId)),
+        createTerritoryRing(asRingId('right-ring'), ['d','e','f'].map(asVertexId)),
+      ]));
+    const root = { ...emptyProject(), histories: [historyOf([face], vertices)] };
+    expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
+    const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
+      createEditProposal(face.id, YEAR, {
+        feature: face, vertices: [body('d', 10, 0)],
+        sharePair: { dragged: asVertexId('d'), target: asVertexId('b') },
+      }),
+    );
+    expect(result.status, result.status === PROCESS_STATUS.Rejected ? editRejectionMessage(result) : undefined).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error('別の輪への吸着を断った');
+    const next = result.command.execute(root).state;
+    const changed = featureByIdAt(next, YEAR, face.id);
+    if (changed?.kind !== 'leaf') throw new Error('面がない');
+    expect(changed.shape.rings.map(r => r.vertexIds)).toEqual([
+      ['a','b','c'].map(asVertexId), ['b','e','f'].map(asVertexId),
+    ]);
+    expect(checkConsistency(next, getCalendar('gregorian')).inconsistencies).toEqual([]);
   });
 
   it('動かせる量なら通る', () => {

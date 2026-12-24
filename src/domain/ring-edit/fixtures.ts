@@ -5,6 +5,7 @@
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { createLeafFeature, type LeafFeature } from '../feature';
+import { placedShortWay } from '../geo/long-edge';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
 import { createVertex, createVertexStore, setVertex, type Vertex, type VertexStore } from '../vertex';
@@ -13,6 +14,13 @@ export const fid = (s: string): FeatureId => asFeatureId(s);
 export const vid = (s: string): VertexId => asVertexId(s);
 export const rid = (s: string): RingId => asRingId(s);
 export const coord = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
+
+/** 点を順に打った下書きの列（道具と同じく、直前の点から短いほうに置く）。 */
+export function drawn(points: readonly (readonly [number, number])[]): readonly WorldCoordinate[] {
+  const out: WorldCoordinate[] = [];
+  for (const [lon, lat] of points) out.push(placedShortWay(out.at(-1), coord(lon, lat)));
+  return out;
+}
 
 const ATTRS = createBasicAttributes('テスト面', 0, 100);
 const COLOR = createColorInfo(true, '#111', '#222', '#333');
