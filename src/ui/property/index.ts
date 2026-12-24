@@ -171,6 +171,7 @@ export {
   type EndHereImpactView,
   buildEndHereImpactView,
   cascadedDoneStatus,
+  cascadedImpactLines,
   cascadedImpactsFrom,
   intervalDoneStatus,
 } from './end-here-impact';

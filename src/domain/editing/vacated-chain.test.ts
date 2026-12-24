@@ -1,11 +1,11 @@
 // B496: 所属変更・合体（結合）で下位領域を失って消える上位領域の、そのまた上位領域にも、下位領域の無い歴史の錨だけを
-// 残さない。片付けは `parent-settle.ts` の `dropVacatedAggregates` 1 本。
+// 残さない。片付けは `affiliation/vacated-aggregates.ts` の `dropVacatedAggregates` 1 本。
 
 import { describe, expect, it } from 'vitest';
 
-import type { EmptiedParentPlan } from '../affiliation/emptied-parents';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
+import { dropVacatedAggregates } from '../affiliation/vacated-aggregates';
 import { aggregate, fid, history, leafTile } from '../deletion/fixtures';
 import type { Feature } from '../feature';
 import { existenceIndexOf, existenceIntervals, existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
@@ -20,7 +20,6 @@ import { collectRawIds } from '../promotion/materialize-over-time';
 import { timePointYear } from '../time/time-point';
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
-import { dropVacatedAggregates } from './parent-settle';
 
 const Y = timePointYear;
 const t = (parent?: string) => leafTile('t', 0, 0, 8, 8, parent);
@@ -145,8 +144,7 @@ describe('B496 消える上位領域の、そのまた上位領域', () => {
     const extra = duplicated ? [twin] : [];
     const before = [agg('P', [{ year: 2000, f: aggregate('P', ['t']) }]), leaf('t', [{ year: 2000, tile: t('P') }]), ...extra];
     const after = [agg('P', [{ year: 2000, f: aggregate('P', []) }]), leaf('t', [{ year: 2000, tile: t() }]), ...extra];
-    const plans: readonly EmptiedParentPlan[] = [{ featureId: fid('P'), lost: [{ start: Y(2000), end: null }], emptiedAtStart: true, returns: [] }];
-    const kept = dropVacatedAggregates(before, after, plans, CAL).filter((h) => h.featureId === fid('P'));
+    const kept = dropVacatedAggregates(before, after, [fid('P')], CAL).filter((h) => h.featureId === fid('P'));
     expect(kept).toHaveLength(duplicated ? 2 : 0);
   });
 });
