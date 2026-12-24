@@ -16,21 +16,25 @@ export const UNSAVED_STRINGS = {
   saveCommittedOnly: '保存するのは確定済みの変更だけです。',
   /**
    * 文書の入れ替え前の 1 枚の確認の題と本文。失うもの（未保存の変更・道具の
-   * 描きかけ・右の欄の入力・一覧の入力）の組み合わせで文を作る。組み合わせ
-   * ごとに文を書き分けると、一覧の入力が増えた時点で 16 通りになるため、
-   * 部品から組む（所有者の決まり 2026-12-20 で一覧の入力が加わった）。
+   * 描きかけ・右の欄の入力・一覧の入力・設定の入力・重なりの解決を待つ変更）の組み合わせで文を作る。
+   * 組み合わせごとに文を書き分けると種類が増えるたびに倍になるため、部品から
+   * 組む（所有者の決まり 2026-12-20 で一覧の入力、B447 で設定の入力が加わった）。
    */
   replacementTitle: (lost: {
     readonly dirty: boolean;
     readonly drawing: boolean;
     readonly property: boolean;
     readonly ledger: boolean;
+    readonly settings?: boolean;
+    readonly pausedChange?: boolean;
   }): string => {
     const items = [
       ...(lost.dirty ? ['未保存の変更'] : []),
       ...(lost.drawing ? ['描きかけ'] : []),
       ...(lost.property ? ['右の欄の入力'] : []),
       ...(lost.ledger ? ['一覧の入力'] : []),
+      ...(lost.settings ? ['設定の入力'] : []),
+      ...(lost.pausedChange ? ['解決していない重なり'] : []),
     ];
     const joined = items.length <= 2 ? items.join('と') : items.join('・');
     return `${joined}があります`;
@@ -40,11 +44,15 @@ export const UNSAVED_STRINGS = {
     readonly drawing: boolean;
     readonly property: boolean;
     readonly ledger: boolean;
+    readonly settings?: boolean;
+    readonly pausedChange?: boolean;
   }, quit = false): string => {
     const drafts = [
-      ...(lost.drawing ? [lost.property || lost.ledger ? '道具の描きかけ' : '描きかけ'] : []),
+      ...(lost.drawing ? [lost.property || lost.ledger || lost.settings || lost.pausedChange ? '道具の描きかけ' : '描きかけ'] : []),
       ...(lost.property ? ['右の欄の確定していない入力'] : []),
       ...(lost.ledger ? ['一覧で入力中の内容'] : []),
+      ...(lost.settings ? ['設定の画面で保存していない内容'] : []),
+      ...(lost.pausedChange ? ['重なりの解決を待っている変更'] : []),
     ];
     const prefix = lost.dirty ? '保存するのは確定済みの変更だけです。' : '';
     return quit
