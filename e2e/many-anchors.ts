@@ -70,7 +70,7 @@ export async function drag(page: Page, from: readonly [number, number], to: read
 }
 
 /** a を選び、道具を構える。 */
-async function selectA(page: Page, at: readonly [number, number], tool: string): Promise<void> {
+export async function selectA(page: Page, at: readonly [number, number], tool: string): Promise<void> {
   await enterEditMode(page);
   await page.getByTestId('tool-edit.select').click();
   const p = await clientOf(page, ...at);
