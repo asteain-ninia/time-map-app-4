@@ -77,6 +77,11 @@ export function vertexIdLists(feature: Feature): readonly EdgeBearingList[] {
   }
 }
 
+/** 同じ輪・線が付け替え元と先を両方引く（付け替えると同じ頂点が 2 度並ぶ。FR-32）。 */
+export function collapsesOnRepoint(feature: Feature, from: VertexId, to: VertexId): boolean {
+  return vertexIdLists(feature).some(({ ids }) => ids.includes(from) && ids.includes(to));
+}
+
 /**
  * 両端が (start,end) の id の組に向きを問わず合い、まだ切り口の入っていない辺の番号 i（辺は i → i+1。輪は最後→最初
  * も辺）。開いた線には最後→最初の辺が無いので、`closed = false` なら n-1 本だけを見る（無い辺に頂点を入れない）。

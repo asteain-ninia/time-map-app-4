@@ -669,3 +669,90 @@ describe('orderByPriority: 残す側の面がまだ削られるなら、その�
     expect(orderOf(rows([FA, FB], [FB, FC], [FC, FA]))).toEqual({ ids: ['c0', 'c1', 'c2'], cyclic: true });
   });
 });
+
+// --- B457 の残り: 座標の目盛りより細い重なり --------------------------------
+
+describe('座標の目盛りより細い重なり（Conflict.belowGrid）', () => {
+  const thin = (c: Conflict): Conflict => ({ ...c, belowGrid: true });
+
+  it('確定の検査が見つけた目盛りより細い重なりは、太い重なりと同じに聞く', () => {
+    const thick = conflict(conflictIdFor(FA, FB), FA, FB);
+    const narrow = thin(conflict(conflictIdFor(FA, FC), FA, FC));
+    const log: SpyLog = { calls: [] };
+    const ports = makePorts(log, { detectSpatial: () => [thick, narrow] });
+    const result = startProcess(EMPTY_STATE, proposalFor(FA, 'a'), ports);
+    if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(result.status);
+    expect(result.conflicts).toEqual([thick, narrow]);
+  });
+
+  it('解決を選んだ行に目盛りより細い重なりが残るあいだは削り続け、消えたら確定する', () => {
+    const c = conflict(conflictIdFor(FA, FB), FA, FB);
+    let detectCalls = 0;
+    const log: SpyLog = { calls: [] };
+    const ports = makePorts(log, {
+      detectSpatial() {
+        detectCalls += 1;
+        // 1 回目は太い重なり、削った後の 1 回目は細い重なりが残り、もう 1 周削ると消える。
+        return detectCalls === 1 ? [c] : detectCalls === 2 ? [thin(c)] : [];
+      },
+    });
+    const result = applyResolutions(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports);
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(result.state).toEqual({ applied: ['proposal:a', `adjust:${FB}`, `adjust:${FB}`] });
+  });
+
+  it('上限まで削っても残るのが目盛りより細い重なりだけなら、断らずに確定する', () => {
+    const c = conflict(conflictIdFor(FA, FB), FA, FB);
+    let detectCalls = 0;
+    const log: SpyLog = { calls: [] };
+    const ports = makePorts(log, {
+      detectSpatial() {
+        detectCalls += 1;
+        return detectCalls === 1 ? [c] : [thin(c)];
+      },
+    });
+    const result = applyResolutions(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports, {
+      maxRounds: 3,
+    });
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(result.state).toEqual({ applied: ['proposal:a', `adjust:${FB}`, `adjust:${FB}`, `adjust:${FB}`] });
+  });
+
+  it('上限まで削って太い重なりも残っていれば、今までどおり断る', () => {
+    const c = conflict(conflictIdFor(FA, FB), FA, FB);
+    const other = conflict(conflictIdFor(FA, FC), FA, FC);
+    let detectCalls = 0;
+    const log: SpyLog = { calls: [] };
+    const ports = makePorts(log, {
+      detectSpatial() {
+        detectCalls += 1;
+        return detectCalls === 1 ? [c, other] : [thin(c), other];
+      },
+    });
+    const result = applyResolutions(
+      EMPTY_STATE,
+      proposalFor(FA, 'a'),
+      [resolutionFor(c, FA, FB), resolutionFor(other, FA, FC)],
+      ports,
+      { maxRounds: 3 },
+    );
+    if (result.status !== PROCESS_STATUS.Rejected) throw new Error(result.status);
+    expect(result.kind).toBe(REJECTION_KIND.ConvergenceFailure);
+  });
+
+  it('削った後に、選んでいない組へ新しく出た目盛りより細い重なりは、今までどおり聞く', () => {
+    const c = conflict(conflictIdFor(FA, FB), FA, FB);
+    const fresh = thin(conflict(conflictIdFor(FB, FC), FB, FC));
+    let detectCalls = 0;
+    const log: SpyLog = { calls: [] };
+    const ports = makePorts(log, {
+      detectSpatial() {
+        detectCalls += 1;
+        return detectCalls === 1 ? [c] : [fresh];
+      },
+    });
+    const result = applyResolutions(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports);
+    if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(result.status);
+    expect(result.unresolvedConflictIds).toEqual([fresh.id]);
+  });
+});

@@ -8,6 +8,12 @@ export const FILE_DROP_STRINGS = {
   blockedByDialog: 'ダイアログが開いているため、落としたファイルを開きませんでした。',
 } as const;
 
+/** 窓を閉じる操作を受けられなかった理由（B473）。 */
+export const CLOSE_REFUSED_STRINGS = {
+  blockedByDialog: 'ダイアログが開いているため、終了しませんでした。',
+  blockedByFileOperation: 'ファイルの処理が終わっていないため、終了しませんでした。',
+} as const;
+
 /** The unsaved-changes warning dialog (FR-107, 3 択). */
 export const UNSAVED_STRINGS = {
   title: '未保存の変更があります',
@@ -116,6 +122,8 @@ export const OVERWRITE_STRINGS = {
    */
   failedWith: (reason: string): string =>
     `保存できませんでした: ${reason} 書き込み先が使えるか確かめてください。`,
+  /** 保存の途中で例外になり、理由の文が取れなかったときの理由の代わり。 */
+  failedUnknownReason: '理由が分かりませんでした',
   /**
    * 状態行に出す結果（確認の間に保存先が変わったので中止した = A2）。**確認した先と
    * 別のファイルへ書くくらいなら、何もしないほうがよい。**
@@ -354,6 +362,8 @@ export const BASEMAP_ASPECT_STRINGS = {
   correct: '2:1 に補正する',
   keep: 'このまま使う',
   cancel: 'やめる',
+  /** 答える前に窓を閉じようとしたとき、この画面の中に出す理由（B473）。 */
+  closeRefused: '終了しませんでした。上のどれかを選んでから、もう一度終了してください。',
   /** 状態行（何が起きたか）。 */
   // 選んだ画像は、設定を開いているあいだだけ地図に出る（B180）。設定の［保存］で差し替わり（取り消しで
   // 戻る）、［キャンセル］で元の画像に戻る（バグ狩り 2026-11-08-4 の 1-4）。

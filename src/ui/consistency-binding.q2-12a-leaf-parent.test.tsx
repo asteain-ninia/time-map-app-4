@@ -312,19 +312,16 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
     expect(complaints(after)).toEqual([]);
   });
 
-  it('B252 の続き: 内部エラーになった手順で、1 枚の面の B が F を持つ形はできず、続く所属変更も内部エラーで断らない', () => {
+  it('B252 の続き: 内部エラーになった手順の開始年の移動は、2500 年の歴史の錨と同じ年なので断り、続く所属変更も内部エラーで断らない', () => {
     // 2500 年に B を E の下へ、1500 年に F を B の下へ移す → B の 1500 年の歴史の錨の開始年を 2500 年へ動かす（断る）
     // → 3000 年に F を D の下へ、1500 年に F を C の下へ移す。
     let root = tiles(['A', 'B', 'C', 'D', 'E', 'F']);
     root = reparent(root, 'B', 'E', 2500);
     root = reparent(root, 'F', 'B', 1500);
-    // B の 1500 年の歴史の錨の開始年を 2500 年へ動かす。1500〜2500 年の B は F を持つので集約地物のままになり、
-    // 2500 年の元の記録（E の下の 1 枚の面）とは中身が違う置き換えなので、確認の答えを渡さない記録の側の判定でも
-    // 確定する（B411 の残り。確認を出すかどうかは画面の側の決まりで、記録の側は置き換えを自分で見る）。
-    root = commitInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 1500), Y(2500)));
-    expect(featuresAt(root, Y(2500)).find((f) => f.id === fid('B'))?.parentId).toBeUndefined();
-    expect(lookAt(root, 'B', 1700).kind).toBe(FEATURE_KIND.Aggregate);
-    expect(complaints(root)).toEqual([]);
+    const intent = buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 1500), Y(2500));
+    const refused = { ok: false, reason: { code: 'startCrossesAnchor', side: 'newer', anchorStart: Y(2500) } };
+    expect(startInterval(root, intent)).toEqual(refused);
+    expect(previewAnchorIntervalForRoot(root, intent)).toEqual(refused);
     root = reparent(root, 'F', 'D', 3000);
     root = reparent(root, 'F', 'C', 1500);
     expect(complaints(root)).toEqual([]);
@@ -367,13 +364,12 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
       expect(complaints(after)).toEqual([]);
     });
 
-    it('1 枚の面の歴史の錨の開始年を、下位領域の居る年へ動かしても、その年は集約地物のまま', () => {
+    it('1 枚の面の歴史の錨の開始年は、下位領域の居る年（1 つ新しい歴史の錨の開始の年から）へは動かせない', () => {
       const root = widened();
-      const after = commitInterval(root, buildChangeStartIntent(fid('F'), anchorIdOf(root, 'F', -100), Y(50)));
-      const look = lookAt(after, 'F', 80);
-      expect(look.kind).toBe(FEATURE_KIND.Aggregate);
-      expect(look.children).toEqual(['a', 'b']);
-      expect(complaints(after)).toEqual([]);
+      for (const year of [0, 50]) {
+        const started = startInterval(root, buildChangeStartIntent(fid('F'), anchorIdOf(root, 'F', -100), Y(year)));
+        expect(started.ok ? 'committed' : started.reason).toEqual({ code: 'startCrossesAnchor', side: 'newer', anchorStart: Y(0) });
+      }
     });
   });
 
@@ -438,45 +434,3 @@ function renameAt(root: DomainRoot, id: string, year: number, name: string): Dom
     ),
   };
 }
-
-it('B411: 置き換え承認後も、所属の整合性を守る', () => {
-  let root = reparent(reparent(tiles(['A', 'B', 'C', 'D', 'E', 'F']), 'B', 'E', 2500), 'F', 'B', 1500);
-  const moving = anchorIdOf(root, 'B', 1500);
-  const occupied = anchorIdOf(root, 'B', 2500);
-  const intent = { ...buildChangeStartIntent(fid('B'), moving, Y(2500)), approvedReplacement: occupied };
-  const before = root;
-  root = commitInterval(root, intent);
-  expect(featuresAt(root, Y(2500)).find((f) => f.id === fid('B'))?.parentId).toBeUndefined();
-  expect(lookAt(root, 'B', 1700).kind).toBe(FEATURE_KIND.Aggregate);
-  expect(root.histories.find((h) => h.featureId === fid('B'))?.series.entries.some(e => e.anchor.id === occupied)).toBe(false);
-  expect(complaints(root)).toEqual([]);
-  const live = createLiveIntervalBinding(access(before)).start(intent);
-  if (!live.ok || live.result.status !== PROCESS_STATUS.Committed) throw new Error('not committed');
-  expect(projectsEqual(live.result.command.undo(live.result.state).state, before)).toBe(true);
-  root = reparent(root, 'F', 'D', 3000);
-  root = reparent(root, 'F', 'C', 1500);
-  expect(complaints(root)).toEqual([]);
-});
-
-it('B411: 移す元と移す先の中身が同じ置き換えは、確認の答えがあっても記録が変わらないので断る', () => {
-  const base = reparent(reparent(tiles(['A', 'B', 'C', 'D', 'E', 'F']), 'B', 'E', 2500), 'F', 'B', 1500);
-  const entries = base.histories.find((h) => h.featureId === fid('B'))!.series.entries;
-  const source = entries.find((e) => e.start.year === 1500)!;
-  const destination = entries.find((e) => e.start.year === 2500)!;
-  // 2500 年の記録の中身を、1500 年の記録とまったく同じにする（置き換えても記録が変わらない形）。
-  const root: DomainRoot = {
-    ...base,
-    histories: base.histories.map((h) => h.featureId !== fid('B') ? h : {
-      featureId: h.featureId,
-      series: { entries: h.series.entries.map((e) => e.anchor.id !== destination.anchor.id ? e : {
-        ...e,
-        anchor: createAnchor(e.anchor.id, createAnchorSnapshot(
-          source.anchor.snapshot.features, source.anchor.snapshot.vertices)),
-      }) },
-    }),
-  };
-  const intent = { ...buildChangeStartIntent(fid('B'), source.anchor.id, Y(2500)),
-    approvedReplacement: destination.anchor.id };
-  const refused = startInterval(root, intent);
-  expect(refused.ok ? 'committed' : refused.reason.code).toBe('startChangesNothing');
-});

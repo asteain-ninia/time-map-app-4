@@ -7,6 +7,11 @@
 // **なぜ hook が要るか**: `document.activeElement` は React の状態ではないので、
 // 焦点が動いても再レンダーは起きない。`focusin` / `focusout` を文書全体で 1 回だけ
 // 聞いて、変わったときだけ真偽値を更新する。
+//
+// **窓が前に戻ったときも読み直す**（B450）。窓が後ろにある間は、焦点のある欄が消えても
+// ブラウザは `focusout` を出さない（Electron の実機で確認）。名前の欄で Enter を押して保存が
+// 終わる前に別の窓へ移ると、欄は無いのに「文字の欄に居る」が残り、描いている途中の Delete が
+// 止まらずに地物の削除へ届いていた。
 
 import { useEffect, useState } from 'react';
 
@@ -36,10 +41,12 @@ export function useTextFocused(): boolean {
     };
     document.addEventListener('focusin', update, true);
     document.addEventListener('focusout', onFocusOut, true);
+    window.addEventListener('focus', update);
     update();
     return () => {
       document.removeEventListener('focusin', update, true);
       document.removeEventListener('focusout', onFocusOut, true);
+      window.removeEventListener('focus', update);
     };
   }, []);
 

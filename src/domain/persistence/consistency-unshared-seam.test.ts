@@ -99,6 +99,14 @@ describe('読み込みの検査: 座標が同じで id が違う頂点', () => {
     expect(seams(root)).toEqual([`${D.SameCoordinate}:A,B:甲国,乙国:${Y(0)}`]);
   });
 
+  it('名前が空白・見えない文字・内部 id だけなら、報告の名前は空にする', () => {
+    const root = project([
+      standing('A', area('A', ' \u200b ', A), A),
+      standing('B', area('B', 'B', B_OWN_IDS), B_OWN_IDS),
+    ]);
+    expect(detectUnsharedSeamInconsistencies(root.histories, CAL)[0]?.featureNames).toEqual(['', '']);
+  });
+
   it('その位置で同じ id を 1 つでも引いていれば、別の id の頂点が重なっていても言わない', () => {
     // 乙は a1 を引きつつ、同じ位置に自分の b9 も持つ（2 本目の輪の角）。甲とは a1 でつながっている。
     const extra: readonly Corner[] = [['b9', 10, 0], ['c1', 15, -5], ['c2', 5, -5]];

@@ -123,7 +123,6 @@ function Screen(props: {
         }
         return null;
       }}
-      yearLabel={`${String(year)}年`}
       message={tool.message}
       committing={false}
       carryNotice={(destination, ids, features) => reparentCarryNotice(root.histories, features, ids, destination, at, calendar)}

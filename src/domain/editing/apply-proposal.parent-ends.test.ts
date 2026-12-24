@@ -456,6 +456,141 @@ describe('親が後の年に居なくなる予告（B146）', () => {
     ).toBe(PARENT_END);
   });
 
+  it('引き継ぎが止まった後の記録が行き先を指していても、その記録の年から親が居ないとは言わない（B438）', () => {
+    const root = project();
+    const a = square('A', 0);
+    const aQ = square('A', 0, 'Q');
+    const aP = square('A', 0, 'P');
+    const entryOf = (tag: string, made: ReturnType<typeof square>, year: number) =>
+      createAnchorEntry(
+        createAnchor(asAnchorId(tag), createAnchorSnapshot([made.feature], createVertexStore(made.vertices))),
+        timePointYear(year),
+        null,
+      );
+    const histories = root.histories.map((h) =>
+      h.featureId === asFeatureId('A')
+        ? {
+            featureId: h.featureId,
+            series: {
+              entries: [
+                entryOf('A-anc-first', a, 3000),
+                // 3550 年の記録で所属が Q に変わるので、3500 年の変更の引き継ぎはここで止まる。
+                entryOf('A-anc-q', aQ, 3550),
+                // 3650 年の記録は元から P を指すが、P は 3600 年で終わっている。
+                // この記録は今回の確定で触らないので、3650 年から最上位になるとは言わない。
+                entryOf('A-anc-p', aP, 3650),
+              ],
+            },
+          }
+        : h,
+    );
+    expect(
+      upcomingParentAbsence(histories, asFeatureId('P'), timePointYear(AT), [asFeatureId('A')], calendar),
+    ).toBeNull();
+  });
+
+  it('親が居ない区間が引き継ぎの止まる年より前に始まるなら、再び現れる年は止まった後でも言う（B438）', () => {
+    const root = projectWithNestedParent();
+    const a = square('A', 0);
+    const aP = square('A', 0, 'P');
+    const entryOf = (tag: string, made: ReturnType<typeof square>, year: number) =>
+      createAnchorEntry(
+        createAnchor(asAnchorId(tag), createAnchorSnapshot([made.feature], createVertexStore(made.vertices))),
+        timePointYear(year),
+        null,
+      );
+    const histories = root.histories.map((h) =>
+      h.featureId === asFeatureId('A')
+        ? {
+            featureId: h.featureId,
+            series: {
+              entries: [
+                entryOf('A-anc-first', a, 3000),
+                // 3650 年の記録は元から P を指す。3500 年の変更の引き継ぎはここで止まるが、
+                // P が居ない区間（3600〜3700 年）は止まる年より前に始まっている。
+                entryOf('A-anc-p', aP, 3650),
+              ],
+            },
+          }
+        : h,
+    );
+    const absence = upcomingParentAbsence(
+      histories, asFeatureId('P'), timePointYear(AT), [asFeatureId('A')], calendar,
+    );
+    expect(absence?.from.year).toBe(PARENT_END);
+    expect(absence?.reappearsAt?.year).toBe(REAPPEAR);
+  });
+
+  it('親が居ない区間が引き継ぎの止まる年ちょうどに始まるなら言わない（B438）', () => {
+    const root = project();
+    const a = square('A', 0);
+    const aP = square('A', 0, 'P');
+    const entryOf = (tag: string, made: ReturnType<typeof square>, year: number) =>
+      createAnchorEntry(
+        createAnchor(asAnchorId(tag), createAnchorSnapshot([made.feature], createVertexStore(made.vertices))),
+        timePointYear(year),
+        null,
+      );
+    const histories = root.histories.map((h) =>
+      h.featureId === asFeatureId('A')
+        ? {
+            featureId: h.featureId,
+            series: {
+              entries: [
+                entryOf('A-anc-first', a, 3000),
+                // P が終わる 3600 年の記録が元から P を指す。3500 年の変更の
+                // 引き継ぎはこの記録で止まるので、3600 年から最上位になるとは言わない。
+                entryOf('A-anc-p', aP, PARENT_END),
+              ],
+            },
+          }
+        : h,
+    );
+    expect(
+      upcomingParentAbsence(histories, asFeatureId('P'), timePointYear(AT), [asFeatureId('A')], calendar),
+    ).toBeNull();
+  });
+
+  it('止まった後の記録で始まる居ない区間の終わりを、再び現れる年とは言わない（B438）', () => {
+    const root = projectWithNestedParent();
+    const a = square('A', 0);
+    const aQ = square('A', 0, 'Q');
+    const aP = square('A', 0, 'P');
+    const b = square('B', 10);
+    const entryOf = (tag: string, made: ReturnType<typeof square>, year: number) =>
+      createAnchorEntry(
+        createAnchor(asAnchorId(tag), createAnchorSnapshot([made.feature], createVertexStore(made.vertices))),
+        timePointYear(year),
+        null,
+      );
+    const histories = root.histories.map((h) => {
+      if (h.featureId === asFeatureId('A')) {
+        return {
+          featureId: h.featureId,
+          series: {
+            entries: [
+              entryOf('A-anc-first', a, 3000),
+              // 3550 年の記録で引き継ぎが止まり、3650 年の記録が元から P を指す。
+              // P は 3600〜3700 年に居ないので、A は 3650〜3700 年に最上位と読むが、
+              // その区間は確定で触らない記録のものである。
+              entryOf('A-anc-q', aQ, 3550),
+              entryOf('A-anc-p', aP, 3650),
+            ],
+          },
+        };
+      }
+      // B は 3650 年で終わる。3500 年に A・B を P の下へ移すと、B の側で
+      // 「P は 3600 年から居なくなる」だけが出て、再び現れる年は出ない。
+      if (h.featureId === asFeatureId('B')) return history('B', [b.feature], b.vertices, 3000, 3650);
+      return h;
+    });
+    const absence = upcomingParentAbsence(
+      histories, asFeatureId('P'), timePointYear(AT), [asFeatureId('A'), asFeatureId('B')], calendar,
+    );
+    expect(absence?.from.year).toBe(PARENT_END);
+    expect(absence?.reappearsAt).toBeNull();
+  });
+
   it('親がずっと居るなら null', () => {
     const root = project();
     expect(

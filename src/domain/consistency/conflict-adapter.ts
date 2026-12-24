@@ -47,11 +47,15 @@ function escapeIdPart(s: string): string {
  * Build a structured {@link Conflict} from one U10 overlap pair. The pair is
  * already in normalised (min id, max id) order, so the conflict id is stable.
  * Every overlap piece is preserved (教訓5.1).
+ *
+ * `belowGrid` は、重なりが座標の目盛りより細い片だけか（{@link Conflict.belowGrid}）。省略すればこの組の印
+ * （`OverlapPair.belowGrid`）のまま。年ごとに重なりの形が違う行を作る呼び手は、全部の年を見た答えを渡す。
  */
 export function conflictFromOverlapPair(
   pair: OverlapPair,
   names: DisplayNameLookup,
   time: ConflictTimeLookup,
+  belowGrid: boolean = pair.belowGrid === true,
 ): Conflict {
   return {
     id: conflictIdFor(pair.a, pair.b),
@@ -60,6 +64,7 @@ export function conflictFromOverlapPair(
     a: { featureId: pair.a, displayName: names(pair.a) },
     b: { featureId: pair.b, displayName: names(pair.b) },
     overlap: pair.overlap,
+    ...(belowGrid ? { belowGrid: true as const } : {}),
   };
 }
 
