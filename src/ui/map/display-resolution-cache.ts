@@ -352,4 +352,5 @@ export function clearDisplayResolutionCache(): void {
   geometryCache.entries = new Map();
   geometryCache.forest = undefined;
   geometryCache.store = undefined;
+  geometryCache.unions.clear();
 }
