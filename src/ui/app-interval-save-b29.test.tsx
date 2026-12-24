@@ -11,8 +11,9 @@ import { timePointYear } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt } from './live-lookup';
-import { PROPERTY_STRINGS } from './property/messages';
+import { PROPERTY_STRINGS, PROPERTY_TEXT } from './property/messages';
 import type { SessionStore } from './state/store';
+import { CONSISTENCY_BINDING_TEXT } from './strings';
 
 const captured = vi.hoisted(() => ({
   stores: [] as unknown[],
@@ -51,6 +52,26 @@ function world(): DomainProject {
       history('c', [
         { year: 1000, features: [withName(c.feature, 'シー')], vertices: c.vertices },
         { year: 1300, features: [withName(wide.feature, 'シー')], vertices: wide.vertices },
+      ]),
+    ],
+  };
+}
+
+/** `own` と、b と共有する頂点を 1300 年に動かした c。b が 1300 年にも居ると位置が食い違う。 */
+function diverging(own: DomainProject['histories'][number]): DomainProject {
+  const b = leafTile('b', 10, 0, 10, 10);
+  const c = leafTile('c', 20, 0, 10, 10, undefined, [b]);
+  const shared = b.vertices.find((v) => c.vertices.some((w) => w.id === v.id))!;
+  const moved = c.vertices.map((v) =>
+    v.id === shared.id ? { ...v, coordinate: { ...v.coordinate, lon: v.coordinate.lon + 2 } } : v,
+  );
+  return {
+    ...buildEmptyProject(),
+    histories: [
+      own,
+      history('c', [
+        { year: 1000, features: [withName(c.feature, 'シー')], vertices: c.vertices },
+        { year: 1300, features: [withName(c.feature, 'シー')], vertices: moved },
       ]),
     ],
   };
@@ -178,6 +199,31 @@ describe('B29: 名前などと存続期間を 1 回の［保存］で確定す�
     const [own, neighbour] = app.store.getState().domain.histories;
     expect(own!.series.entries[0]!.start.year).toBe(1300);
     expect(neighbour!.series.entries.map((e) => e.start.year)).not.toContain(1300);
+  });
+
+  it('終了を延ばしたせいで食い違うときは、開始も一緒に変えていても、開始の移動のせいとは言わない', async () => {
+    const b = leafTile('b', 10, 0, 10, 10);
+    const app = await editing(diverging(
+      history('b', [{ year: 1000, end: 1200, features: [withName(b.feature, 'ビー')], vertices: b.vertices }]),
+    ), 1100);
+    type(`${START}-year`, '1050');
+    type(`${END}-year`, '1400');
+    await app.click('save-button');
+    expect(app.text('save-message')).toContain(CONSISTENCY_BINDING_TEXT.intervalVertexDivergence('ビー', 'シー', '1300年'));
+  });
+
+  it('終了を延ばしてから隣を越えて開始を動かし、前の記録の形が続いて食い違うときは、開始の移動の文を言う', async () => {
+    const b = leafTile('b', 10, 0, 10, 10);
+    const app = await editing(diverging(history('b', [
+      { year: 1000, features: [withName(b.feature, 'ビー')], vertices: b.vertices },
+      { year: 1100, end: 1200, features: [withName(b.feature, 'ビー改')], vertices: b.vertices },
+    ])), 1150);
+    type('anchor-interval-start-anchor-b-1-year', '900');
+    type('anchor-interval-end-anchor-b-1-year', '1400');
+    await app.click('save-button');
+    expect(app.text('save-message')).toContain(
+      CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence('ビー', null, 'シー', '1300年', '900年'),
+    );
   });
 
   it('確定の手続きが断ったら、理由を言い、名前も存続期間も入力を残す', async () => {
@@ -316,6 +362,77 @@ describe('B29: 選んだ歴史の錨と、見ている年に効いている歴�
     expect(valueOf('anchor-interval-start-anchor-b-1-year')).toBe('900');
   });
 
+  it.each(['1200', '900'])('歴史の錨の始まる年を見ていて開始を%s年へ動かすときも、一緒の保存は断る', async (start) => {
+    const app = await editing(twoAnchors(), 1100);
+    const before = app.store.getState().domain;
+    typeName();
+    type('anchor-interval-start-anchor-b-1-year', start);
+    await app.click('save-button');
+    expect(app.text('save-message')).toContain(PROPERTY_STRINGS.saveStartPassesYear('1100年'));
+    expect(app.store.getState().domain).toBe(before);
+    expect(nameValue()).toBe(NEW_NAME);
+    expect(valueOf('anchor-interval-start-anchor-b-1-year')).toBe(start);
+  });
+
+  it('歴史の錨の始まる年を見ていて、開始も終了もその年以前にすると、名前が見ている年に入らないので断る', async () => {
+    const app = await editing(twoAnchors(), 1100);
+    const before = app.store.getState().domain;
+    typeName();
+    type('anchor-interval-start-anchor-b-1-year', '1050');
+    if (!app.has('anchor-interval-end-anchor-b-1-year')) await app.click('anchor-interval-end-anchor-b-1-specify');
+    type('anchor-interval-end-anchor-b-1-year', '1100');
+    await app.click('save-button');
+    expect(app.text('save-message')).toContain(PROPERTY_STRINGS.intervalLeavesSaveYear('1100年'));
+    expect(app.store.getState().domain).toBe(before);
+    expect(nameValue()).toBe(NEW_NAME);
+  });
+
+  it('存続期間だけでも断られるなら、片方ずつ保存できるとは言わず、その理由を言う', async () => {
+    // b の終わりを延ばすと c と重なる頂点の位置が食い違う。開始は隣を飛び越える。
+    const b = leafTile('b', 10, 0, 10, 10);
+    const app = await editing(diverging(history('b', [
+      { year: 1000, features: [withName(b.feature, 'ビー')], vertices: b.vertices },
+      { year: 1100, end: 1200, features: [withName(b.feature, 'ビー改')], vertices: b.vertices },
+    ])), 1150);
+    const before = app.store.getState().domain;
+    typeName();
+    type('anchor-interval-start-anchor-b-1-year', '1200');
+    type('anchor-interval-end-anchor-b-1-year', '1400');
+    await app.click('save-button');
+    expect(app.text('save-message')).toContain('共有している頂点の位置が食い違う');
+    expect(app.text('save-message')).not.toContain('もう一方を保存できます');
+    expect(app.store.getState().domain).toBe(before);
+    cleanup();
+
+    // 組み立ての段で断られる形（終わりが次の歴史の錨の終わりを越える）。
+    const again = await editing({
+      ...buildEmptyProject(),
+      histories: [history('b', [{ year: 1000 }, { year: 1100, end: 1200 }, { year: 1300, end: 1500 }].map((spec) => ({
+        ...spec, features: [withName(b.feature, `ビー${String(spec.year)}`)], vertices: b.vertices,
+      })))],
+    }, 1150);
+    typeName();
+    type('anchor-interval-start-anchor-b-1-year', '900');
+    type('anchor-interval-end-anchor-b-1-year', '1600');
+    await again.click('save-button');
+    expect(again.text('save-message')).toContain(PROPERTY_TEXT.intervalEndBeyondNextEnd);
+    cleanup();
+
+    // 置き換えの確認が要る開始でも、確認を出さずに同じ理由を言う。
+    const replacing = await editing(diverging(history('b', [
+      { year: 1000, features: [withName(b.feature, 'ビー')], vertices: b.vertices },
+      { year: 1100, end: 1200, features: [withName(b.feature, 'ビー改')], vertices: b.vertices },
+    ])), 1150);
+    await replacing.click('anchor-row-anchor-b-1');
+    await replacing.moveTo(1050);
+    typeName();
+    type('anchor-interval-start-anchor-b-1-year', '1000');
+    type('anchor-interval-end-anchor-b-1-year', '1400');
+    await replacing.click('save-button');
+    expect(replacing.has('anchor-replace-impact')).toBe(false);
+    expect(replacing.text('save-message')).toContain('共有している頂点の位置が食い違う');
+  });
+
   it('見ている年を越えた先で置き換えになる開始も、置き換えの確認を出さずに断る', async () => {
     const world = twoAnchors();
     const own = leafTile('b', 10, 0, 10, 10);
@@ -337,7 +454,96 @@ describe('B29: 選んだ歴史の錨と、見ている年に効いている歴�
   });
 });
 
+describe('B29: 途切れずに続く歴史の錨を越えて開始を動かす', () => {
+  const b = leafTile('b', 10, 0, 10, 10);
+  const run = (firstEnd: number | null, names: readonly [string, string]): DomainProject => ({
+    ...buildEmptyProject(),
+    histories: [history('b', [
+      { year: 1000, ...(firstEnd === null ? {} : { end: firstEnd }), features: [withName(b.feature, names[0])], vertices: b.vertices },
+      { year: 1500, end: 2000, features: [withName(b.feature, names[1])], vertices: b.vertices },
+    ])],
+  });
+  const spans = (app: AppBench): string =>
+    app.store.getState().domain.histories[0]!.series.entries
+      .map((e) => `${String(e.start.year)}〜${String(e.end?.year ?? '')}${e.anchor.snapshot.features[0]!.attributes.name}`).join(' ');
+
+  it.each([
+    ['終わりが書いてある', 1500],
+    ['終わりが書いてない', null],
+  ])('%s: 開始だけでも終了と一緒でも同じ結果になり、［保存］の横の行は結果の期間を言う', async (_case, firstEnd) => {
+    const app = await editing(run(firstEnd, ['A', 'B']), 1200);
+    type(`${START}-year`, '2000');
+    expect(app.text(`${START}-error`)).toContain(PROPERTY_TEXT.intervalStartNotBeforeEnd('2000年'));
+    type(`${START}-year`, '1600');
+    expect(app.text('save-effect-interval')).toBe(PROPERTY_STRINGS.saveIntervalEffect('1000年 → 1500年', '1600年 → 2000年'));
+    await app.click('save-button');
+    expect(spans(app)).toBe('1500〜1600B 1600〜2000A');
+    cleanup();
+
+    const both = await editing(run(firstEnd, ['A', 'B']), 1200);
+    if (firstEnd === null) await both.click(`${END}-specify`);
+    type(`${START}-year`, '1600');
+    type(`${END}-year`, '1800');
+    await both.click('save-button');
+    expect(spans(both)).toBe('1500〜1600B 1600〜1800A');
+  });
+
+  it('隣の歴史の錨を越えて古い年へ動かすと、行は、打っていない終わりが変わることも言う', async () => {
+    const app = await editing(run(1500, ['A', 'B']), 1600);
+    type('anchor-interval-start-anchor-b-1-year', '800');
+    expect(app.text('save-effect-interval')).toBe(PROPERTY_STRINGS.saveIntervalEffect('1500年 → 2000年', '800年 → 1000年'));
+    await app.click('save-button');
+    expect(spans(app)).toBe('800〜1000B 1000〜2000A');
+  });
+
+  it('続きの途中の歴史の錨の終わりを［継続中にする］でも効く期間は変わらないので、行を出さない', async () => {
+    const app = await editing(run(1500, ['A', 'B']), 1200);
+    await app.click(`${END}-clear`);
+    expect(app.has('save-effect-interval')).toBe(false);
+  });
+
+  it('動かした歴史の錨がすぐ前と同じ中身になって消えても、一緒に打った終了は効く', async () => {
+    const app = await editing(run(1500, ['A', 'A']), 1200);
+    type(`${START}-year`, '1600');
+    type(`${END}-year`, '1800');
+    expect(app.text('save-effect-interval')).toBe(PROPERTY_STRINGS.saveIntervalEffect('1000年 → 1500年', '1500年 → 1800年'));
+    await app.click('save-button');
+    expect(spans(app)).toBe('1500〜1800A');
+    expect(app.text('app-can-undo')).toBe('1');
+  });
+});
+
 describe('B29: 重なりの解決', () => {
+  it('開始と終了を一緒に動かしても、動かした先の自動配色は、重なりを解いた後の形で合わせる', async () => {
+    const b = leafTile('b', 10, 0, 10, 10);
+    const c = leafTile('c', 12, 0, 18, 10);
+    const app = await editing({
+      ...buildEmptyProject(),
+      histories: [
+        history('b', [{ year: 1100, features: [b.feature], vertices: b.vertices }]),
+        history('c', [{ year: 900, end: 1100, features: [c.feature], vertices: c.vertices }]),
+      ],
+    }, 1120);
+    const before = app.store.getState().domain;
+    type(`${START}-year`, '1000');
+    await app.click(`${END}-specify`);
+    type(`${END}-year`, '1150');
+    await app.click('save-button');
+    act(() => {
+      fireEvent.click(document.querySelector('[data-testid^="policy-"]')!);
+    });
+    await app.click('conflict-apply');
+    expect(app.has('conflict-dialog')).toBe(false);
+    const after = app.store.getState().domain;
+    const colorOf = (id: string): string | undefined => featureByIdAt(after, timePointYear(1000), fid(id))?.color.fillColor;
+    expect(colorOf('b')).toBeDefined();
+    expect(colorOf('b')).not.toBe(colorOf('c'));
+    expect(app.text('app-can-undo')).toBe('1');
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.store.getState().domain).toEqual(before);
+  });
+
   it('［キャンセル］で入力が残り、もう一度［保存］して適用すると確定して、元に戻す 1 回で戻る', async () => {
     const app = await editing(world(), 1100);
     const before = app.store.getState().domain;

@@ -30,6 +30,7 @@
 //   | 経路                                        | 下書き           | 確認 |
 //   | ------------------------------------------- | ---------------- | ---- |
 //   | 編集対象が変わる（別の地物・別の錨・別の年）| 捨てる前に聞く   | 出す |
+//   | 同じ年の中で、効いている錨が替わる月日へ移る（一覧で錨を選んでいても） | 捨てる前に聞く | 出す（B538） |
 //   | 対象が解決できなくなった（選択解除・不在年）| 捨てる前に聞く   | 出す |
 //   | 自分の保存が成功した直後                    | 黙って追従       | 出さない（失われるものが無い、教訓 5.53） |
 //   | 確認で［元の場所へ戻る］を選んだ            | 入力した項目だけ残す | 出さない（ほかの項目は今の確定値に合わせる） |
@@ -276,19 +277,34 @@ function propertyEditorAnchorId(
   return resolved.kind === 'present' ? resolved.entry.anchor.id : null;
 }
 
-function propertyEditorKey(featureId: FeatureId | null, anchorId: AnchorId | null, year: number): string {
+/**
+ * 編集対象の鍵: 地物 × 欄に出している錨 × その時点の姿を決めている錨 × 年。
+ *
+ * - 年を入れるのは、錨が 1 本しか無い地物でも、年が違えば保存の行き先が変わるから（N-04）。
+ * - 一覧で選んだ錨は時点が動いても替わらないので、効いている錨も入れる。入れないと、同じ年の中の月日の移動で
+ *   名前などの元の値が替わっても同じ編集対象に見え、入力を黙って差し替える（B538）。
+ * - `feature` はその時点の姿。集約地物は、自分の錨が続いていても下位領域が居なくなると存在しないので、
+ *   錨だけでは見分けられない。
+ */
+function propertyEditorKey(
+  featureId: FeatureId | null, feature: Feature | null, series: AnchorSeries | null,
+  selected: AnchorId | null, time: TimePoint, calendar: Calendar,
+): string {
+  const shown = propertyEditorAnchorId(series, selected, time, calendar);
+  const inEffect = feature === null ? null : propertyEditorAnchorId(series, null, time, calendar);
   // id は任意の文字列を許すので、区切りでつなぐと別の編集対象が同じ鍵になりうる（B308）。
   // id が無い場合（null）と空文字の id も区別する。
   return stringTupleKey([
     featureId === null ? null : String(featureId),
-    anchorId === null ? null : String(anchorId),
-    year,
+    shown === null ? null : String(shown),
+    inEffect === null ? null : String(inEffect),
+    time.year,
   ]);
 }
 
 /** 下書きの種（作り直しの判定に使う）。 */
 interface DraftSeed {
-  /** 種を作ったときの編集対象（地物 × 錨 × 年）。 */
+  /** 種を作ったときの編集対象（{@link propertyEditorKey}）。 */
   readonly key: string;
   /** 種になった値（＝そのときの確定済みの姿）。 */
   readonly baseline: PropertyDraft;
@@ -585,9 +601,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       absent: feature === null,
     };
   }, [targetFeatureId, feature, baseline.interval, absentName, selectedAnchorId, currentTime]);
-  // 編集対象の同一性: 地物 × 錨 × **年**。年を鍵に入れるのは、錨が 1 本しか無い地物でも
-  // 「1200 年で打って 1500 年へ移った」ら保存の行き先が変わるからである（N-04）。
-  const editTargetKey = propertyEditorKey(targetFeatureId, effectiveAnchorId, currentTime.year);
+  const editTargetKey = useMemo(
+    () => propertyEditorKey(targetFeatureId, feature, displaySeries, selectedAnchorId, currentTime, calendar),
+    [targetFeatureId, feature, displaySeries, selectedAnchorId, currentTime, calendar],
+  );
 
   // 初回の種も **打っている場所を覚える**。null のままにしていたときは、選んでから
   // 一度も対象が変わっていない状態で打ちかけを捨てていた（N-04 が効かない）。
@@ -621,7 +638,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const [waitingForTool, setWaitingForTool] = useState(false);
   /**
    * **自分が保存した直後の値**（教訓 5.53 の例外はこれと、捨てると答えた値だけ）。保存が成功すると
-   * 錨が 1 本増えて編集対象（地物×錨×年）が変わるので、素の「種と違う」判定では
+   * 錨が 1 本増えて編集対象が変わるので、素の「種と違う」判定では
    * 自分で保存した直後に「入力中の内容が失われます」と聞かれる。
    *
    * 旧: 「いまの確定済みの姿とも違う」を条件に足していた。しかしそれだと
@@ -678,7 +695,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       revision: replacementDraft,
       wouldLose: (feature, series, time) => {
         const anchorId = propertyEditorAnchorId(series, selectedAnchorId, time, calendar);
-        return seed.key !== propertyEditorKey(targetFeatureId, anchorId, time.year) ||
+        return seed.key !== propertyEditorKey(targetFeatureId, feature, series, selectedAnchorId, time, calendar) ||
           !propertyDraftsEqual(seed.baseline, confirmedDraft(feature, series, anchorId), calendar);
       },
       // 種の値へ戻すだけでよい。編集対象か確定値が動いた次の描画で、下の枝が今の姿へ作り直す。
@@ -832,10 +849,20 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
             targetFeatureId,
             draft.interval,
             displaySeries?.entries.find((entry) => entry.anchor.id === effectiveAnchorId) ?? null,
+            displaySeries?.entries ?? [],
             calendar,
           ),
     [targetFeatureId, draft.interval, displaySeries, effectiveAnchorId, calendar],
   );
+  // 打った年でなく保存の結果を言う（隣の歴史の錨を越えて動かすと、打った終わりまでは続かない）。
+  const intervalEffect = useMemo(() => {
+    const change = intervalReading.intents.length === 0
+      ? null
+      : (anchorIntervalDispatch?.describeIntervalChange?.(intervalReading.intents) ?? null);
+    return change === null
+      ? null
+      : PROPERTY_STRINGS.saveIntervalEffect(existenceLabelOf([change.before]) ?? '', existenceLabelOf([change.after]) ?? '');
+  }, [intervalReading.intents, anchorIntervalDispatch]);
   // 存続期間だけの保存は見ている年に何も書かないので、月日つきの時点や地物の存在しない年でもできる。
   const intervalOnly = intervalReading.changed && !valuesChanged;
   const savable = editPlan.savable || intervalOnly;
@@ -1038,7 +1065,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     }
     const committed = (): void => {
       setMessage(null);
-      // 教訓 5.53: 保存が成功すると編集対象（地物×錨×年）が変わる。**いま保存した値**
+      // 教訓 5.53: 保存が成功すると編集対象が変わる。**いま保存した値**
       // だけを例外として覚えておき、次に対象が変わったときに黙って追従させる。
       savedRef.current = { seed, draft };
       forgetTextHistory();
@@ -1332,9 +1359,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         </p>
       )}
       {/* 押すまでは一覧も時間軸も元のままなので、存続期間がどう変わるかをここで言う（B29）。 */}
-      {intervalReading.effect !== null && (
+      {intervalEffect !== null && (
         <p className="property-panel__save-effect" data-testid="save-effect-interval">
-          {intervalReading.effect}
+          {intervalEffect}
         </p>
       )}
 
@@ -1519,7 +1546,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
             {anchorSection}
 
             <DetailDocumentSection
-              // 下書きの作り直しは編集対象（地物×錨×年）が変わったときだけ。パネルが
+              // 下書きの作り直しは編集対象（`propertyEditorKey`）が変わったときだけ。パネルが
               // 下書きを持つので、ここは key で閲覧/編集の一時状態だけ捨てる（教訓 5.2）。
               key={`${String(targetFeatureId ?? 'none')}-${String(effectiveAnchorId ?? '')}`}
               feature={feature}

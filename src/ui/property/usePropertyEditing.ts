@@ -60,6 +60,8 @@ import {
   editRecordSteps,
   previewAnchorIntervalForRoot,
   rootAfterSteps,
+  intervalChangeOf,
+  stepOnAnchorAt,
 } from '../consistency-interval-binding';
 import { APP_STRINGS, SENTENCE_END } from '../shell/strings';
 import { cascadedImpactLines } from './end-here-impact';
@@ -821,18 +823,23 @@ export function useAnchorIntervalDispatch({
         const before = store.getState();
         // 確認が要る操作は、その操作の手前まで当てた根で材料を作り、1 枚ずつ聞く。答えを持たせて同じ保存を
         // 最初からやり直すので、途中で取りやめれば何も確定しない。
-        for (const [k, step] of steps.entries()) {
-          if (!('op' in step)) continue;
+        for (const [k, original] of steps.entries()) {
+          if (!('op' in original)) continue;
           const root = rootBeforeStep(before.domain, steps, k);
+          const step = stepOnAnchorAt(root, steps, k);
+          if (!('op' in step) || (step.op !== ANCHOR_INTERVAL_OP.ChangeStart && step.op !== ANCHOR_INTERVAL_OP.SetEnd)) continue;
           const question = step.op === ANCHOR_INTERVAL_OP.ChangeStart
             ? replacementQuestion(root, step, calendar)
             : unendQuestion(root, step, calendar);
           if (question === null) continue;
           if (before.refuseEditDuringLoad() || !canEdit(before.mode) || askingRef.current) return;
-          // 承認しても必ず断られる形（名前などと一緒には保存できない）は、聞く前に断る。
-          const approved = editRecordSteps(before.domain, steps.map((s, i) => (i === k ? question.approve() : s)));
+          const answeredSteps = (choice?: string): readonly PropertySaveStep[] =>
+            steps.map((s, i) => (i === k ? question.approve(choice) : s));
+          // 承認しても必ず断られる形（名前などと一緒には保存できない）は、聞く前に、確定と同じ理由で断る。
+          const approved = editRecordSteps(before.domain, answeredSteps());
           if (!approved.ok && refusesSavingTogether(approved.reason)) {
-            throw new Error(intervalRejectionMessage(approved.reason));
+            commitSteps(answeredSteps());
+            return;
           }
           const propertyDraft = propertyDraftStatus.readReplacementDraft();
           let answered = false;
@@ -856,7 +863,7 @@ export function useAnchorIntervalDispatch({
               }
               try {
                 anchorIntervalDispatchRef.current?.dispatchPropertySave(
-                  steps.map((s, i) => (i === k ? question.approve(choice) : s)),
+                  answeredSteps(choice),
                   onCommitted,
                 );
               } catch (err) {
@@ -868,6 +875,7 @@ export function useAnchorIntervalDispatch({
         }
         commitSteps(steps, onCommitted);
       },
+      describeIntervalChange: (intents) => intervalChangeOf(store.getState().domain, intents),
       // 押す前の板のための空打ち（B78・1-3）。確定と同じ組み立てを通して、記録はしない。消した後に
       // 消した錨の年でこの地物がどうなるか（最初の錨なら次の錨まで存在しない）も、同じ空打ちの結果から決める。
       describeAnchorDelete: (intent, deletedStart) => {

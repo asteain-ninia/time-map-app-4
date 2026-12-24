@@ -19,7 +19,7 @@ import {
   type Command,
 } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
-import type { AnchorId, DomainId, FeatureId } from '../domain/ids';
+import { sameStringList, type AnchorId, type DomainId, type FeatureId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import {
@@ -35,12 +35,18 @@ import {
   resolveAt,
   withEntrySnapshot,
 } from '../domain/anchor-series';
-import type { AnchorIntervalEditIntent, IntervalRejectReason, PropertySaveStep } from './property/index';
+import type {
+  AnchorIntervalEditIntent,
+  IntervalBoundaryIntent,
+  IntervalRejectReason,
+  PropertySaveStep,
+} from './property/index';
 import {
   ANCHOR_INTERVAL_OP,
   featureWithEditValues,
   PROPERTY_STRINGS,
   rebasePropertyValues,
+  refusesSavingTogether,
   RESTORE_PARENT_CHOICE,
   sameTimePoint,
   valuesFromFeature,
@@ -59,7 +65,7 @@ import {
 } from '../domain/affiliation/interval-edit';
 import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
 import { existenceIntervals } from '../domain/hierarchy/existence';
-import { featureByIdAt, liveExistenceIndex } from './live-lookup';
+import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { createTerminalShapeCache } from '../domain/spatial/index';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
@@ -69,6 +75,7 @@ import {
   withAggregateChildIds,
   withChosenParentId,
   withoutDirectDomainMark,
+  type Feature,
 } from '../domain/feature';
 import { compare as compareTime } from '../domain/time/normalized';
 import { timePointYear, type TimePoint } from '../domain/time/time-point';
@@ -283,7 +290,8 @@ function editIntervalState(
   // 集約地物の、下位領域の一覧だけが 1 つ前と違う歴史の錨（所属変更が一覧を変えるために作った歴史の錨）を消すと、
   // 1 つ前の歴史の錨が延びるが、その年からの一覧を実際の所属に揃える（B255）ので、同じ年に同じ中身の歴史の錨が
   // またでき、記録は消す前と同じになる。押す前の空打ちも確定もこの 1 本を通るので、予告と確定が同じ答えを出す。
-  if (sameRecords(root, edited.histories)) {
+  const endsAsRead = intent.op === ANCHOR_INTERVAL_OP.ChangeStart || intent.op === ANCHOR_INTERVAL_OP.Delete;
+  if (sameRecords(root, edited.histories, endsAsRead)) {
     if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) {
       return { ok: false, reason: { code: 'startLeavesRecordsUnchanged' } };
     }
@@ -313,8 +321,12 @@ function editIntervalState(
  *   歴史の錨が、利用者が作って後から一覧だけ変わったものだったとき）。
  * - **下位領域の一覧の並び**: 一覧は下位領域の側の所属の写しで、揃え直しは 1 つ前の歴史の錨の並びに足りない下位領域を
  *   後ろへ足して作る。所属変更が書いた並び（移ってきた下位領域が先頭）とは順が違うことがある。
+ *
+ * `endsAsRead` なら、終わりを実際に効く終わりで比べる（開始年の移動と歴史の錨の削除）。どちらも 1 つ前の歴史の錨の終わりを
+ * 書き直すので、次の歴史の錨の始まりと同じ年を終わりに書いてあるかどうかだけが変わることがある。終わりの編集では、その
+ * 書き方そのものが編集の対象なので、書かれたとおりに比べる。
  */
-function sameRecords(root: DomainRoot, after: readonly FeatureHistory[]): boolean {
+function sameRecords(root: DomainRoot, after: readonly FeatureHistory[], endsAsRead: boolean): boolean {
   const before = root.histories;
   if (before.length !== after.length) return false;
   /** 比べるための形: 歴史の錨の id は `ids` の同じ位置のもの、集約地物の下位領域の一覧は並べ直したもの。 */
@@ -323,6 +335,7 @@ function sameRecords(root: DomainRoot, after: readonly FeatureHistory[]): boolea
     series: {
       entries: history.series.entries.map((entry, k) => ({
         ...entry,
+        end: endsAsRead ? effectiveEnd(history.series.entries, k, calendar) : entry.end,
         anchor: createAnchor(
           ids.series.entries[k]!.anchor.id,
           createAnchorSnapshot(
@@ -602,7 +615,33 @@ interface EditedSteps {
   readonly effectAt: TimePoint;
   /** 最後の操作の自動配色を合わせる時点。 */
   readonly recolorAt: TimePoint;
+  /** 最後以外の操作ごとの、自動配色を合わせた時点と、合わせた後の根。 */
+  readonly settled: readonly { readonly at: TimePoint; readonly root: DomainRoot }[];
   readonly undoLabelAt: TimePoint;
+}
+
+/** 開始を動かす操作。 */
+type ChangeStartIntent = Extract<AnchorIntervalEditIntent, { op: typeof ANCHOR_INTERVAL_OP.ChangeStart }>;
+
+/**
+ * `steps[k]` を、その直前の根 `before` に当てる形にしたもの。手前で開始を動かした歴史の錨が `before` に無ければ
+ * （すぐ前の歴史の錨と同じ中身になったので、前の歴史の錨がその期間も受け持つ）、動かした先の時点に効いている
+ * 歴史の錨へ当てる。どちらの書き方でも、地物の姿と居る年は同じになる。
+ */
+export function stepOnAnchorAt(
+  before: DomainRoot,
+  steps: readonly RecordEditStep[],
+  k: number,
+): RecordEditStep {
+  const step = steps[k]!;
+  if (!('op' in step)) return step;
+  const series = before.histories.find((h) => h.featureId === step.featureId)?.series;
+  if (series === undefined || series.entries.some((e) => e.anchor.id === step.anchorId)) return step;
+  const moved = steps.slice(0, k).find(
+    (s): s is ChangeStartIntent => 'op' in s && s.op === ANCHOR_INTERVAL_OP.ChangeStart && s.anchorId === step.anchorId,
+  );
+  const now = moved === undefined ? undefined : resolveAt(series, moved.newStart, calendar);
+  return now?.kind === 'present' ? { ...step, anchorId: now.entry.anchor.id } : step;
 }
 
 /**
@@ -635,7 +674,7 @@ function mixedAnchorRefusal(root: DomainRoot, steps: readonly RecordEditStep[]):
  */
 function startLeaves(
   root: DomainRoot,
-  { featureId, anchorId, newStart }: Extract<AnchorIntervalEditIntent, { op: typeof ANCHOR_INTERVAL_OP.ChangeStart }>,
+  { featureId, anchorId, newStart }: ChangeStartIntent,
   at: TimePoint,
 ): boolean {
   if (compareTime(newStart, at, calendar) > 0) return true;
@@ -650,11 +689,15 @@ function startLeaves(
  * 操作を順に当てた結果（記録はしない）。次の操作は、前の操作を自動配色まで合わせた根の上に当てるので、1 つずつ
  * 確定したのと同じ記録になる。開始と終了を 1 つの編集に混ぜて当てると、延ばした期間で下位領域を元の所属へ戻す
  * 判定（同じ開始の錨だけを見る）が効かない。どれかが断られたら、そこで全体を断る。
+ *
+ * `outlinesAt` は、途中の自動配色で隣り合いを見る形（{@link resolvedOutlines}）。
  */
 export function editRecordSteps(
   root: DomainRoot,
   steps: readonly RecordEditStep[],
+  outlinesAt?: OutlinesAt,
 ): (EditedSteps & { readonly ok: true }) | { readonly ok: false; readonly reason: IntervalRejectReason } {
+  const intervals = steps.filter((s) => 'op' in s);
   const mixed = mixedAnchorRefusal(root, steps);
   if (mixed !== null) return { ok: false, reason: mixed };
   let state = root;
@@ -666,13 +709,15 @@ export function editRecordSteps(
   const leafPeriods: LeafPeriod[] = [];
   const moved: MovedInterval[] = [];
   const effects: TimePoint[] = [];
+  const settled: { at: TimePoint; root: DomainRoot }[] = [];
   let recolorAt = timePointYear(0);
   let savedAt: TimePoint | undefined;
   let extendedAt: TimePoint | undefined;
   let startedAt: TimePoint | undefined;
-  for (const [i, step] of steps.entries()) {
+  for (const i of steps.keys()) {
     const before = state;
     beforeLast = before;
+    const step = stepOnAnchorAt(before, steps, i);
     let changed: readonly FeatureId[] = [step.featureId];
     if ('op' in step) {
       const edited = editIntervalState(before, step);
@@ -691,7 +736,8 @@ export function editRecordSteps(
     } else {
       const feature = featureByIdAt(before, step.editTime, step.featureId);
       if (feature === undefined) return { ok: false, reason: { code: 'absentAtSaveTime', at: step.editTime } };
-      if (steps.slice(0, i).some((s) => 'op' in s && s.op === ANCHOR_INTERVAL_OP.ChangeStart && startLeaves(root, s, step.editTime))) {
+      // 名前などを先に当てる並び（見ている年の歴史の錨の上書き）でも、開始を動かせば、書いた歴史の錨ごと見ている年から外れる。
+      if (intervals.some((s) => s.op === ANCHOR_INTERVAL_OP.ChangeStart && startLeaves(root, s, step.editTime))) {
         return { ok: false, reason: { code: 'startPassesSaveTime', at: step.editTime } };
       }
       // 手前の操作の自動配色で色が変わっていれば、触っていない項目はその値に合わせる（1 つずつ保存すれば、欄が
@@ -714,10 +760,17 @@ export function editRecordSteps(
     }
     for (const id of changed) touched.add(id);
     if (i < steps.length - 1) {
-      const settled = maybeComposeAutoRecolor(intervalSwapCommand(before, state, changed), before, recolorAt);
-      earlier.push(settled);
-      state = settled.execute(before).state;
+      const command = maybeComposeAutoRecolor(
+        intervalSwapCommand(before, state, changed), before, recolorAt, outlinesAt?.(recolorAt),
+      );
+      earlier.push(command);
+      state = command.execute(before).state;
+      settled.push({ at: recolorAt, root: state });
     }
+  }
+  // 名前などを先に当てた並びで、開始をより古い年へ動かし、終了を見ている年以前にした形。
+  if (savedAt !== undefined && featureByIdAt(state, savedAt, steps[0]!.featureId) === undefined) {
+    return { ok: false, reason: { code: 'absentAtSaveTime', at: savedAt } };
   }
   return {
     ok: true,
@@ -731,8 +784,49 @@ export function editRecordSteps(
     moved,
     effectAt: effects.reduce((a, b) => (compareTime(a, b, calendar) <= 0 ? a : b)),
     recolorAt,
+    settled,
     undoLabelAt: savedAt ?? extendedAt ?? startedAt ?? recolorAt,
   };
+}
+
+/** ある時点で、自動配色の隣り合いを見る形へ読み替える口。 */
+type OutlinesAt = (at: TimePoint) => (features: readonly Feature[]) => readonly Feature[];
+
+/**
+ * 重なりの解決（`trial` から `final` へ）で変わった形を、操作の途中の記録に当てて読む口。途中の自動配色は重なったままの
+ * 形で合わせるので、解決の後に隣り合う面どうしが同じ色のまま残りうる。1 つずつ保存すれば、重なりを解いてから色を
+ * 合わせる。`featureId` が最後の姿と同じ形で居る記録だけを読み替える（居なければ、まだ重なっていない）。
+ */
+function resolvedOutlines(trial: DomainRoot, final: DomainRoot, featureId: FeatureId): OutlinesAt {
+  const ringsOf = (f: Feature | undefined) => (f?.kind === FEATURE_KIND.Leaf ? f.shape.rings : undefined);
+  const sameRings = (a: Feature | undefined, b: Feature | undefined): boolean => {
+    const [x, y] = [ringsOf(a), ringsOf(b)];
+    if (x === undefined || y === undefined) return a?.kind === b?.kind;
+    return x === y || (x.length === y.length && x.every((r, i) => sameStringList(r.vertexIds, y[i]!.vertexIds)));
+  };
+  return (at) => {
+    const was = new Map(featuresAt(trial, at).map((f) => [f.id, f]));
+    const now = new Map(featuresAt(final, at).map((f) => [f.id, f]));
+    return (features) =>
+      !sameRings(features.find((f) => f.id === featureId), was.get(featureId))
+        ? features
+        : features.flatMap((f) => {
+            const before = was.get(f.id);
+            const after = now.get(f.id);
+            if (f.kind !== FEATURE_KIND.Leaf || before === undefined || !sameRings(f, before)) return [f];
+            if (after === undefined) return [];
+            return after.kind === FEATURE_KIND.Leaf ? [{ ...f, shape: after.shape }] : [f];
+          });
+  };
+}
+
+/** 2 つの組み立てで、途中の自動配色が同じ色になったか。 */
+function sameSettledColors(a: EditedSteps, b: EditedSteps): boolean {
+  return a.settled.every(({ at, root }, i) => {
+    const colors = new Map(featuresAt(root, at).map((f) => [f.id, f.color]));
+    const others = featuresAt(b.settled[i]!.root, at);
+    return others.length === colors.size && others.every((f) => colors.get(f.id)?.fillColor === f.color.fillColor);
+  });
 }
 
 /**
@@ -742,15 +836,40 @@ export function editRecordSteps(
  * 解決で形が変わっていればその後の根。
  */
 function recordStepsCommand(
-  { earlier, beforeLast, touched, recolorAt }: EditedSteps,
+  { earlier, beforeLast, finalState: trial, touched, recolorAt }: EditedSteps,
   finalState: DomainRoot,
+  featureId: FeatureId,
   label: UiCommandLabel,
   alsoTouched: readonly DomainId[] = [],
 ): Command<DomainRoot> {
   const last = intervalSwapCommand(beforeLast, finalState, [...touched, ...alsoTouched], label);
-  return earlier.length === 0
-    ? last
-    : createCompositeCommand(label, [...earlier, maybeComposeAutoRecolor(last, beforeLast, recolorAt)]);
+  if (earlier.length === 0) return last;
+  const outlines = finalState === trial ? undefined : resolvedOutlines(trial, finalState, featureId)(recolorAt);
+  return createCompositeCommand(label, [...earlier, maybeComposeAutoRecolor(last, beforeLast, recolorAt, outlines)]);
+}
+
+/**
+ * 右サイドバーの［保存］で、選んでいる歴史の錨の効く期間がどう変わるか（［保存］の横の 1 行）。確定と同じ組み立ての
+ * 空打ちから読む。断られるとき・効く期間が変わらないときは null。
+ */
+export function intervalChangeOf(
+  root: DomainRoot,
+  intents: readonly IntervalBoundaryIntent[],
+): { readonly before: TimeInterval; readonly after: TimeInterval } | null {
+  const [first] = intents;
+  const edited = first === undefined ? null : editRecordSteps(root, intents);
+  if (first === undefined || edited === null || !edited.ok) return null;
+  const spanIn = (state: DomainRoot, anchorId: AnchorId): TimeInterval | null => {
+    const entries = state.histories.find((h) => h.featureId === first.featureId)?.series.entries ?? [];
+    const i = entries.findIndex((e) => e.anchor.id === anchorId);
+    return i < 0 ? null : { start: entries[i]!.start, end: effectiveEnd(entries, i, calendar) };
+  };
+  const before = spanIn(root, first.anchorId);
+  // 動かした歴史の錨が残っていなければ、その期間を受け持つ歴史の錨を読む（{@link stepOnAnchorAt}）。
+  const probe = stepOnAnchorAt(edited.finalState, [...intents, first], intents.length);
+  const after = 'op' in probe ? spanIn(edited.finalState, probe.anchorId) : null;
+  if (before === null || after === null) return null;
+  return sameTimePoint(before.start, after.start) && sameTimePoint(before.end, after.end) ? null : { before, after };
 }
 
 /** 操作を順に確定した後の根（自動配色まで。記録はしない）。 */
@@ -786,12 +905,36 @@ function newlyEffectiveSpans(before: FeatureHistory | undefined, after: FeatureH
 }
 
 /**
- * 存続期間の編集の断りを、状態行に出す文にする。座標の食い違いならどの地物のどの年かを言い、それ以外は
- * ほかの確定と同じ文（`editRejectionMessage`）。
+ * 開始年の移動で食い違う `at` に地物がもともと存在していたなら、その年が移動でどちらの形になるか。`previous` は動かした跡に
+ * 続く 1 つ前の記録の形、`own` は動かした歴史の錨の形。もともと存在しない年へ広げたのなら null。移動で形が替わらない年
+ * （食い違いは、一緒に延ばした終了のせい）と、ほかの操作でも null。
  */
-export function intervalRejectionText(
+function startMoveShapeAt(
+  base: DomainRoot,
+  intent: AnchorIntervalEditIntent | undefined,
+  at: TimePoint,
+): { readonly shape: 'previous' | 'own'; readonly oldStart: TimePoint; readonly newStart: TimePoint } | null {
+  if (intent?.op !== ANCHOR_INTERVAL_OP.ChangeStart) return null;
+  const series = base.histories.find((h) => h.featureId === intent.featureId)?.series;
+  const target = series?.entries.find((e) => e.anchor.id === intent.anchorId);
+  if (series === undefined || target === undefined || featureByIdAt(base, at, intent.featureId) === undefined) return null;
+  const moved = changeStart(series, intent.anchorId, intent.newStart, calendar);
+  if (!moved.ok) return null;
+  const was = resolveAt(series, at, calendar);
+  const now = resolveAt(moved.series, at, calendar);
+  if (was.kind === 'present' && now.kind === 'present' && was.entry.anchor.id === now.entry.anchor.id) return null;
+  const own = now.kind === 'present' && now.entry.anchor.id === intent.anchorId;
+  return { shape: own ? 'own' : 'previous', oldStart: target.start, newStart: intent.newStart };
+}
+
+/**
+ * 存続期間の編集の断りを、状態行に出す文にする。座標の食い違いならどの地物のどの年かを言い、それ以外は
+ * ほかの確定と同じ文（`editRejectionMessage`）。`base` は編集の前の根。
+ */
+function intervalRejectionText(
   rejected: RejectedResult,
-  op?: AnchorIntervalEditIntent['op'],
+  intent: AnchorIntervalEditIntent | undefined,
+  base: DomainRoot,
 ): string {
   const detail = rejected.detail;
   const divergence = Array.isArray(detail) ? detail.find(isVertexDivergence) : undefined;
@@ -799,7 +942,7 @@ export function intervalRejectionText(
   const year = formatTimePoint(divergence.at);
   // 錨を消すのを断るときは、存在する年を変えたときの文（「○年にも存在するようにすると」）と言い分ける
   // （バグ狩り 2026-11-08 の 2 回目 1-4）。
-  if (op === ANCHOR_INTERVAL_OP.Delete) {
+  if (intent?.op === ANCHOR_INTERVAL_OP.Delete) {
     return divergence.partName === null
       ? CONSISTENCY_BINDING_TEXT.anchorDeleteVertexDivergence(divergence.featureName, divergence.otherName, year)
       : CONSISTENCY_BINDING_TEXT.anchorDeleteVertexDivergenceOfPart(
@@ -807,6 +950,17 @@ export function intervalRejectionText(
           divergence.partName,
           divergence.otherName,
           year,
+        );
+  }
+  // 開始年の移動で、もともと存在していた年の形が替わって食い違うなら、「○年にも存在するようにすると」は事実と違う。
+  const change = startMoveShapeAt(base, intent, divergence.at);
+  if (change !== null) {
+    const { featureName, partName, otherName } = divergence;
+    const newStart = formatTimePoint(change.newStart);
+    return change.shape === 'previous'
+      ? CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence(featureName, partName, otherName, year, newStart)
+      : CONSISTENCY_BINDING_TEXT.startMoveOwnShapeDivergence(
+          featureName, partName, otherName, year, newStart, formatTimePoint(change.oldStart),
         );
   }
   return divergence.partName === null
@@ -821,13 +975,13 @@ export function intervalRejectionText(
 
 function withIntervalText(
   result: ProcessResult<DomainRoot>,
-  steps: readonly RecordEditStep[],
+  { steps, base, edited }: IntervalSnapshot,
 ): ProcessResult<DomainRoot> {
-  const [first] = steps;
-  const op = first !== undefined && 'op' in first ? first.op : undefined;
-  return result.status === PROCESS_STATUS.Rejected
-    ? { ...result, message: intervalRejectionText(result, op) }
-    : result;
+  if (result.status !== PROCESS_STATUS.Rejected) return result;
+  // 終了と一緒に保存したときも、開始年の移動の文は、開始を動かす直前の根から決める（`moved` は存続期間の操作と同じ並び）。
+  const intents = steps.filter((s) => 'op' in s);
+  const k = Math.max(0, intents.findIndex((s) => s.op === ANCHOR_INTERVAL_OP.ChangeStart));
+  return { ...result, message: intervalRejectionText(result, intents[k], edited.moved[k]?.before ?? base) };
 }
 
 /**
@@ -856,7 +1010,8 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
     applyResolution: () => undefined,
     makeCommand: (baseline, finalState, touched) =>
       recordStepsCommand(
-        editedFrom(baseline, proposal.snapshot), finalState, commandLabelOf(proposal.snapshot.steps), touched,
+        editedFrom(baseline, proposal.snapshot), finalState, proposal.featureId,
+        commandLabelOf(proposal.snapshot.steps), touched,
       ),
   });
   const spatialCache = createTerminalShapeCache();
@@ -910,11 +1065,31 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
           message: PROPERTY_STRINGS.draftDiscardChangedContext,
         }
       : null;
-  return {
-    start: (...steps) => {
+  /** 重なりを解いた後の形で途中の自動配色を合わせ直した提案。色が変わらない（合わせ直しが要らない）なら null。 */
+  const recoloredProposal = (
+    proposal: EditProposal<IntervalSnapshot>,
+    result: ProcessResult<DomainRoot>,
+  ): EditProposal<IntervalSnapshot> | null => {
+    if (result.status !== PROCESS_STATUS.Committed) return null;
+    const { featureId, anchorTime, snapshot } = proposal;
+    const root = access.getRoot();
+    const edited = editedFrom(root, snapshot);
+    if (edited.earlier.length === 0) return null;
+    const again = editRecordSteps(
+      root, snapshot.steps, resolvedOutlines(edited.finalState, result.state, featureId),
+    );
+    if (!again.ok || sameSettledColors(edited, again)) return null;
+    return createEditProposal(featureId, anchorTime, { steps: snapshot.steps, base: root, edited: again });
+  };
+  const start = (...steps: readonly RecordEditStep[]): IntervalProcessStart => {
       const root = access.getRoot();
       const edited = editRecordSteps(root, steps);
-      if (!edited.ok) return edited;
+      if (!edited.ok) {
+        // 一緒には保存できないと断る文は「片方ずつなら保存できる」と言うので、存続期間だけでも断られるなら、その理由を言う。
+        const intervals = steps.filter((s) => 'op' in s);
+        const alone = intervals.length > 0 && refusesSavingTogether(edited.reason) ? start(...intervals) : edited;
+        return alone.ok && alone.result.status !== PROCESS_STATUS.Rejected ? edited : alone;
+      }
       const proposal = createEditProposal<IntervalSnapshot>(steps[0]!.featureId, edited.effectAt, {
         steps,
         base: root,
@@ -927,7 +1102,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       );
       return {
         ok: true,
-        result: withIntervalText(result, steps),
+        result: withIntervalText(result, proposal.snapshot),
         proposal,
         cascaded: edited.cascaded,
         restored: edited.restored,
@@ -936,23 +1111,49 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         recolorAt: edited.recolorAt,
         undoLabelAt: edited.undoLabelAt,
       };
-    },
+  };
+  const applyFor = (proposal: EditProposal<IntervalSnapshot>) =>
+    createAccumulatingApply(access, resolvePortsFor(proposal), proposal, spatialCache, detector, stopFor(proposal));
+  const steppedApplyFor = (proposal: EditProposal<IntervalSnapshot>) =>
+    createAccumulatingApplyWithProgress(
+      access, resolvePortsFor(proposal), proposal, spatialCache, detector, stopFor(proposal),
+      (result) => withIntervalText(result, proposal.snapshot),
+    );
+  return {
+    start,
+    // 重なりを解いた形で途中の自動配色が変わるなら、合わせ直した提案に同じ答えを当て直して、それを確定する。
     applyResolutionsFor: (proposal) => {
-      const apply = createAccumulatingApply(
-        access, resolvePortsFor(proposal), proposal, spatialCache, detector, stopFor(proposal),
-      );
-      return (resolutions) =>
-        staleApproval(proposal) ?? withIntervalText(apply(resolutions), proposal.snapshot.steps);
+      const apply = applyFor(proposal);
+      const chosen = new Map<string, Resolution>();
+      return (resolutions) => {
+        const stale = staleApproval(proposal);
+        if (stale !== null) return stale;
+        for (const r of resolutions) chosen.set(r.conflictId, r);
+        const result = apply(resolutions);
+        const again = recoloredProposal(proposal, result);
+        return withIntervalText(again === null ? result : applyFor(again)([...chosen.values()]), proposal.snapshot);
+      };
     },
     applyResolutionsWithProgressFor: (proposal) => {
-      const apply = createAccumulatingApplyWithProgress(
-        access, resolvePortsFor(proposal), proposal, spatialCache, detector, stopFor(proposal),
-        (result) => withIntervalText(result, proposal.snapshot.steps),
-      );
+      const apply = steppedApplyFor(proposal);
+      const chosen = new Map<string, Resolution>();
       return (resolutions, request) => {
         const stale = staleApproval(proposal);
-        if (stale !== null) request.onFinished(stale);
-        else apply(resolutions, request);
+        if (stale !== null) {
+          request.onFinished(stale);
+          return;
+        }
+        const proposed = new Map(chosen);
+        for (const r of resolutions) proposed.set(r.conflictId, r);
+        apply(resolutions, {
+          ...request,
+          onFinished: (result) => {
+            if (result !== undefined) for (const [id, r] of proposed) chosen.set(id, r);
+            const again = result === undefined ? null : recoloredProposal(proposal, result);
+            if (again === null) request.onFinished(result);
+            else steppedApplyFor(again)([...proposed.values()], request);
+          },
+        });
       };
     },
   };

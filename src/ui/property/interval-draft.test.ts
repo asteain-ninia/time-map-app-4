@@ -19,6 +19,7 @@ import {
   rebasePropertyDraft,
   type IntervalDraft,
 } from './interval-draft';
+import { PROPERTY_TEXT } from './messages';
 
 const cal = getCalendar('gregorian');
 const fid = asFeatureId('F');
@@ -34,7 +35,7 @@ const draftOf = (entry: AnchorEntry, patch: Partial<IntervalDraft> = {}): Interv
   ...patch,
 });
 const read = (entry: AnchorEntry, patch: Partial<IntervalDraft>) =>
-  readIntervalDraft(fid, draftOf(entry, patch), entry, cal);
+  readIntervalDraft(fid, draftOf(entry, patch), entry, [entry], cal);
 const opsOf = (entry: AnchorEntry, patch: Partial<IntervalDraft>) => read(entry, patch).intents.map((i) => i.op);
 
 describe('readIntervalDraft', () => {
@@ -77,8 +78,27 @@ describe('readIntervalDraft', () => {
     expect(read(entry, { end: year(400) }).endError).not.toBeNull();
   });
 
+  it('開始の限りは途切れずに続く期間の終わり。終わりが書いてあってもなくても同じに読む', () => {
+    const { ChangeStart, SetEnd } = ANCHOR_INTERVAL_OP;
+    const next = entryOf(900, 1500, 'a2');
+    const readings = [900, null].map((end) => {
+      const entry = entryOf(500, end);
+      return (patch: Partial<IntervalDraft>) => readIntervalDraft(fid, draftOf(entry, patch), entry, [entry, next], cal);
+    });
+    for (const of of readings) {
+      expect(of({ start: year(1000) })).toMatchObject({ startError: null, intents: [{ op: ChangeStart }] });
+      expect(of({ start: year(1500) }).startError).toBe(PROPERTY_TEXT.intervalStartNotBeforeEnd('1500年'));
+      // 続く期間の途中の終わりは地図に効かないので、終わりを後ろへ動かしても開始が先。
+      expect(of({ start: year(1000), end: year(1200) }).intents.map((i) => i.op)).toEqual([ChangeStart, SetEnd]);
+    }
+    // 途切れの前の歴史の錨は、自分の終わりまで。
+    const entry = entryOf(500, 800);
+    expect(readIntervalDraft(fid, draftOf(entry, { start: year(850) }), entry, [entry, next], cal).startError)
+      .toBe(PROPERTY_TEXT.intervalStartNotBeforeEnd('800年'));
+  });
+
   it('別の歴史の錨の下書きは読まない', () => {
-    expect(readIntervalDraft(fid, draftOf(entryOf(1, 2, 'other')), entryOf(500, 900), cal).changed).toBe(false);
+    expect(readIntervalDraft(fid, draftOf(entryOf(1, 2, 'other')), entryOf(500, 900), [], cal).changed).toBe(false);
   });
 });
 

@@ -4724,21 +4724,21 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
 it.each(['stale', 'source', 'draft'] as const)('B411: 確認中の文脈と素性の入力を守る (%s)', async (mode) => {
   const { b411Project } = await import('./fixtures-anchor-replacement');
   const app = await mount(b411Project());
-  // 動かす歴史の錨の年を見ているので、名前と開始を一緒に保存できる。
-  await startEditing(app, 1500, 'B');
+  // 古い方の歴史の錨と置き換えるので、見ている年には動かした歴史の錨が効いたままで、名前と一緒に保存できる。
+  await startEditing(app, 2500, 'B');
   await draftName(app);
   const before = app.store.getState().domain;
-  const source = before.histories.find(h => h.featureId === fid('B'))!.series.entries.find(e => e.start.year === 1500)!.anchor.id;
+  const source = before.histories.find(h => h.featureId === fid('B'))!.series.entries.find(e => e.start.year === 2500)!.anchor.id;
   await app.click('anchor-section-summary');
   await app.click(`anchor-interval-summary-${source}`);
   act(() => {
-    fireEvent.change(screen.getByTestId(`anchor-interval-start-${source}-year`), { target: { value: '2500' } });
+    fireEvent.change(screen.getByTestId(`anchor-interval-start-${source}-year`), { target: { value: '1500' } });
   });
   await app.click('save-button');
   expect(app.has('anchor-replace-impact')).toBe(true);
   if (mode === 'stale') {
     // 外から時刻が動いた場合をモデル化する。板は通常のポインタ・打鍵を止める。
-    act(() => app.store.setState({ currentTime: timePointYear(1601) }));
+    act(() => app.store.setState({ currentTime: timePointYear(2501) }));
     await app.flush();
   }
   if (mode === 'draft') {
@@ -4762,7 +4762,7 @@ it.each(['stale', 'source', 'draft'] as const)('B411: 確認中の文脈と素�
     expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
   } else {
     expect(app.store.getState().domain).not.toBe(before);
-    expect(featureByIdAt(app.store.getState().domain, timePointYear(2500), fid('B'))?.parentId).toBeUndefined();
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(1500), fid('B'))?.parentId).toBe(fid('E'));
     // 名前の入力も同じ保存で一緒に確定するので、捨てるかは聞かない。元に戻すのも 1 回（B29）。
     expect(featureByIdAt(app.store.getState().domain, timePointYear(2500), fid('B'))?.attributes.name).toBe('編集中');
     expect(app.has('draft-discard-confirm')).toBe(false);
