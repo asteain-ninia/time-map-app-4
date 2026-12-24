@@ -132,7 +132,7 @@ export interface RingEditToolControllerProps<S> {
     | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<FeatureSnapshot>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<FeatureSnapshot>, drawnShape: boolean) => void)
     | undefined;
   /**
    * Report whether a ring-edit session is in progress (教訓 c1e5534). The host raises

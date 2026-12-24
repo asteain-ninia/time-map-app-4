@@ -111,6 +111,78 @@ describe('ReparentOptionsDialog — 台帳と同じツリーから親を選ぶ�
     expect(screen.getByTestId('reparent-parent-existing-pick-expand-agg')).toBeInTheDocument();
   });
 
+  it('B474: 省略される長い親候補名も全文を確認できる', () => {
+    const name = 'VeryLongUnbrokenParentName'.repeat(20);
+    mount({
+      features: world().map((feature) =>
+        feature.id === asFeatureId('agg')
+          ? { ...feature, attributes: { ...feature.attributes, name } }
+          : feature,
+      ),
+    });
+    const row = screen.getByTestId('reparent-parent-existing-pick-item-agg');
+    expect(row).toHaveTextContent(name);
+    expect(row.querySelector('.parent-tree__name')).toHaveAttribute('title', name);
+  });
+
+  it('B474: 同名を見分ける長い親名と種別も全文を確認できる', () => {
+    const parentName = 'LongParentName'.repeat(30);
+    const kindLabel = 'LongKind'.repeat(30);
+    mount({
+      features: world().map((feature) => {
+        if (feature.id === asFeatureId('agg')) {
+          return { ...feature, attributes: { ...feature.attributes, name: parentName } };
+        }
+        if (feature.id === asFeatureId('a') || feature.id === asFeatureId('lone')) {
+          return { ...feature, attributes: { ...feature.attributes, name: '同名' }, kindLabel };
+        }
+        return feature;
+      }),
+    });
+    fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-expand-agg'));
+    const row = screen.getByTestId('reparent-parent-existing-pick-item-a');
+    const qualifier = row.querySelector('.parent-tree__qualifier');
+    expect(qualifier).toHaveTextContent(parentName);
+    expect(qualifier).toHaveAttribute('title', qualifier?.textContent);
+    expect(row.querySelector('.parent-tree__kind')).toHaveAttribute('title', kindLabel);
+  });
+
+  it('B474: 選べない同名候補は名前・識別・種別の上でも断る理由を読める', () => {
+    const name = '長い同名の候補'.repeat(20);
+    const parentName = '長い上位領域'.repeat(20);
+    const kindLabel = '長い種別'.repeat(20);
+    const reason = '循環します';
+    mount({
+      features: world().map((feature) => {
+        if (feature.id === asFeatureId('agg')) {
+          return { ...feature, attributes: { ...feature.attributes, name: parentName } };
+        }
+        if (feature.id === asFeatureId('a') || feature.id === asFeatureId('lone')) {
+          return { ...feature, attributes: { ...feature.attributes, name }, kindLabel };
+        }
+        return feature;
+      }),
+      eligibility: (id) => (id === asFeatureId('a') ? reason : null),
+    });
+    fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-expand-agg'));
+    const row = screen.getByTestId('reparent-parent-existing-pick-item-a');
+    expect(row).toBeDisabled();
+    const qualifier = row.querySelector('.parent-tree__qualifier');
+    expect(qualifier).toHaveTextContent(parentName);
+    // 子の title があると祖先の title が隠れる。理由と省略前の全情報を同じ札に載せる。
+    expect(row).toHaveAttribute('title', [reason, name, qualifier?.textContent, kindLabel].join('\n'));
+    for (const part of ['name', 'qualifier', 'kind']) {
+      const span = row.querySelector('.parent-tree__' + part);
+      expect(span).toBeInTheDocument();
+      expect(span).not.toHaveAttribute('title');
+    }
+    const selectable = screen.getByTestId('reparent-parent-existing-pick-item-lone');
+    expect(selectable).not.toBeDisabled();
+    expect(selectable.querySelector('.parent-tree__name')).toHaveAttribute('title', name);
+    expect(selectable.querySelector('.parent-tree__kind')).toHaveAttribute('title', kindLabel);
+    expect(selectable).not.toHaveAttribute('title');
+  });
+
   it('絞り込みの欄がある（773 件から名前で探せる）', () => {
     mount();
     const filter = screen.getByTestId('reparent-parent-existing-pick-filter');
@@ -123,7 +195,7 @@ describe('ReparentOptionsDialog — 台帳と同じツリーから親を選ぶ�
     mount({ eligibility: (id: FeatureId) => (id === asFeatureId('agg') ? '循環します' : null) });
     const agg = screen.getByTestId('reparent-parent-existing-pick-item-agg');
     expect(agg).toBeDisabled();
-    expect(agg).toHaveAttribute('title', '循環します');
+    expect(agg).toHaveAttribute('title', expect.stringContaining('循環します\nagg-agg'));
     expect(screen.getByTestId('reparent-parent-existing-pick-item-lone')).not.toBeDisabled();
   });
 
@@ -597,9 +669,10 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
     fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
     expect(screen.getByTestId('reparent-create-terminal-pick-absent-gone')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-gone'));
-    expect(screen.getByTestId('reparent-preview').textContent).toContain(
-      REPARENT_STRINGS.previewAbsentDestination('agg-gone'),
-    );
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).toContain(REPARENT_STRINGS.previewAbsentDestination('agg-gone'));
+    // 置き場の記録が増えることも言う（B485）。
+    expect(preview).toContain('置き場の「agg-gone」');
   });
 
   it('候補として選べない存在しない集約地物は、理由の行を出して確定させない', () => {
@@ -616,6 +689,88 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
     );
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(h.onConfirm).not.toHaveBeenCalled();
+  });
+});
+
+// B485: 「新しい上位領域を作る」で既存の上位領域を置き場に選ぶと、置き場の下位領域の一覧に
+// 新しく作る上位領域が入るので、置き場のその年の記録も増える。予告の記録の行がそれを言わないと、
+// 確定後に置き場へ増えた記録が予告に無かったことになる。
+describe('ReparentOptionsDialog — 新しく作る上位領域の置き場の記録（B485）', () => {
+  it('置き場を選ぶと、置き場の記録も増えることを予告が言う', () => {
+    mount({ initialChoice: REPARENT_CHOICE.Create });
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), {
+      target: { value: '南部州' },
+    });
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-agg'));
+    expect(screen.getByTestId('reparent-preview').textContent).toContain(
+      '1200年の記録が移す地物と置き場の「agg-agg」に増え、新しく作る上位領域には 1 本目の記録が生まれます。',
+    );
+  });
+
+  it('元の上位領域があるときも、置き場を並べて言う', () => {
+    mount({
+      initialChoice: REPARENT_CHOICE.Create,
+      plan: { movedIds: [asFeatureId('a')], dropped: [] },
+    });
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), {
+      target: { value: '南部州' },
+    });
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-lone'));
+    expect(screen.getByTestId('reparent-preview').textContent).toContain(
+      '1200年の記録が、移す地物・元の上位領域・置き場の「leaf-lone」に増え、新しく作る上位領域には 1 本目の記録が生まれます。',
+    );
+  });
+
+  it('置き場が元の上位領域そのものなら、同じ地物を2回並べない', () => {
+    mount({
+      initialChoice: REPARENT_CHOICE.Create,
+      plan: { movedIds: [asFeatureId('a')], dropped: [] },
+    });
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), {
+      target: { value: '南部州' },
+    });
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-agg'));
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).toContain(
+      '1200年の記録が移す地物と置き場の「agg-agg」に増え、新しく作る上位領域には 1 本目の記録が生まれます。',
+    );
+    expect(preview).not.toContain('元の上位領域');
+  });
+
+  it('置き場を選んだあと最上位に戻すと、予告から置き場が消える', () => {
+    mount({ initialChoice: REPARENT_CHOICE.Create });
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), {
+      target: { value: '南部州' },
+    });
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-agg'));
+    expect(screen.getByTestId('reparent-preview').textContent).toContain('置き場の「agg-agg」');
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-top'));
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).not.toContain('置き場の「');
+    expect(preview).toContain(
+      '1200年の記録が移す地物に増え、新しく作る上位領域には 1 本目の記録が生まれます。',
+    );
+  });
+
+  it('名前を打つ前でも置き場を言う。最上位に置くときは置き場を言わない', () => {
+    const h = mount({ initialChoice: REPARENT_CHOICE.Create });
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-agg'));
+    expect(screen.getByTestId('reparent-preview').textContent).toContain('置き場の「agg-agg」');
+    h.unmount();
+    mount({ initialChoice: REPARENT_CHOICE.Create });
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), {
+      target: { value: '南部州' },
+    });
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).toContain(
+      '1200年の記録が移す地物に増え、新しく作る上位領域には 1 本目の記録が生まれます。',
+    );
+    expect(preview).not.toContain('置き場の「');
   });
 });
 
