@@ -81,8 +81,10 @@ function hotHistory(later: number, moving: boolean): FeatureHistory {
 }
 
 /** 錨の多い面・そのすぐ隣の面（右の辺に接する）・`others` 個の触っていない面。 */
-function world(later: number, others: number, moving: boolean): DomainRoot {
-  const still = [leafTile('near', 5, 0, 5, 5), ...Array.from({ length: others }, (_, i) => leafTile(`o${String(i)}`, -170 + i * 6, -40, 5, 5))];
+function world(later: number, others: number, moving: boolean, insideHole = false): DomainRoot {
+  // 積の覚えを試すときは、外接矩形が正の面積で交わるが実際には穴の中の面を置く。
+  const near = insideHole ? leafTile('near', 1.25, 1.25, 0.5, 0.5) : leafTile('near', 5, 0, 5, 5);
+  const still = [near, ...Array.from({ length: others }, (_, i) => leafTile(`o${String(i)}`, -170 + i * 6, -40, 5, 5))];
   return {
     histories: [
       hotHistory(later, moving),
@@ -97,8 +99,8 @@ function world(later: number, others: number, moving: boolean): DomainRoot {
 }
 
 /** 1000 年に左下の角を動かして確定し、そのあいだの仕事の数を返す。 */
-function commit(later: number, others: number, moving = true): typeof work {
-  const root = world(later, others, moving);
+function commit(later: number, others: number, moving = true, insideHole = false): typeof work {
+  const root = world(later, others, moving, insideHole);
   let n = 0;
   const binding = createLiveShapeEditBinding(
     {
@@ -179,8 +181,11 @@ describe('後の年の歴史の錨が多い面を古い年で動かす確定の�
   });
 
   it('名前だけが違う後の年では、積を計算し直さない', () => {
-    const { intersections } = commit(2, 5, false);
+    const { intersections } = commit(2, 5, false, true);
     expect(intersections).toBeGreaterThan(0);
-    expect(commit(12, 5, false).intersections).toBe(intersections);
+    expect(commit(12, 5, false, true).intersections).toBe(intersections);
+    // B227: 辺で接するだけなら、積の覚え以前に計算そのものが不要。
+    expect(commit(2, 5, false).intersections).toBe(0);
+    expect(commit(12, 5, false).intersections).toBe(0);
   });
 });
