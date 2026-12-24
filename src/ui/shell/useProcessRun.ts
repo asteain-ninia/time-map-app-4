@@ -67,6 +67,8 @@ export class ProcessRun<S> {
       begin({
         isCurrent,
         onProgress: (progress) => {
+          // 取りやめた後に遅れて届いた進みで、もう無い計算を「進行中」と見せない。
+          if (this.token !== token) return;
           yielded = true;
           this.onChange({ busy: true, progress });
         },
