@@ -67,6 +67,7 @@ import {
   richAnchorSeriesArb,
   seriesViewEqual,
   viewPair,
+  readSeries,
   viewSeries,
 } from './time-anchor-history-undo-redo.arbitraries';
 
@@ -271,7 +272,7 @@ describe('time-anchor + history undo/redo — seed 4002 expansion', () => {
           if (othersUnchanged) {
             // Target untouched elsewhere ⇒ moving it back must restore the
             // exact original series (full reversibility on the temporal axis).
-            expect(viewSeries(back.series)).toEqual(viewSeries(initial));
+            expect(readSeries(back.series)).toEqual(readSeries(initial));
           }
         },
       ),

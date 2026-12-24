@@ -433,8 +433,8 @@ export function applyResolutionAt(
       const unbroken = times.length > 1 ? sourceForBrokenRings(state, work, adjustId, time) : undefined;
       let source = unbroken ?? (inside ? work : sourceForGapRetrim(state, work, resolution, time, cutCorners) ?? work);
       let next = trimAt(source, time, resolution, inside || times.length > 1, inside, withheld, sliding, stopAt(adjustId, time));
-      // 壊れた輪を戻した形は、もう優先した面と重ならなくても採る（戻す前は壊れている）。
-      if (source !== work && (next === undefined || (next === source && unbroken === undefined))) {
+      // 壊れた輪を戻した形は、もう優先した面と重ならなくても採る。削り直せなければ、壊れた形へは戻さずに断る。
+      if (unbroken === undefined && source !== work && (next === undefined || next === source)) {
         source = work;
         next = trimAt(work, time, resolution, inside || times.length > 1, inside, withheld, sliding, stopAt(adjustId, time));
       }

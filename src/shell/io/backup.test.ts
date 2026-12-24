@@ -84,6 +84,27 @@ describe('prune selection keeps at most maxGenerations (受け入れ基準3)', (
     const existing = [BASE, 'readme.txt', backupName(BASE, 1, 0)];
     expect(selectBackupsToDelete(BASE, existing, 10)).toEqual([]);
   });
+
+  it('利用者が付けた似た名前は世代として数えず、消さない', () => {
+    // アプリが書く形（時刻16桁・連番4桁）でない名前は、parseBackupFileName と同じく
+    // 世代と見なさない。数えると、上限の枠を食って正規の古い世代が早く消えたり、
+    // 並びで古い側に来た利用者のファイル自体が消えたりする。
+    const userNamed = [
+      `${BASE}.bak.2024-10`,
+      `${BASE}.bak.メモ-1`,
+      `${BASE}.bak.0000-0`,
+      `${BASE}.bak.abc-def`,
+    ];
+    const existing = [
+      ...Array.from({ length: 10 }, (_, i) => backupName(BASE, 1000 + i, 0)),
+      ...userNamed,
+    ];
+    expect(selectBackupsToDelete(BASE, existing, 10)).toEqual([backupName(BASE, 1000, 0)]);
+    for (const name of userNamed) {
+      expect(backupKeyOf(BASE, name)).toBeUndefined();
+    }
+    expect(listBackupGenerations(BASE, existing)).toHaveLength(10);
+  });
 });
 
 // --- runBackup: create-then-prune, copies from the finalized canonical file ---
@@ -161,7 +182,7 @@ describe('runBackup (受け入れ基準3 / 教訓5.22 create-then-prune)', () =>
 // --- 増分 8D: 世代の一覧（設計書 §E.1 の V14）-------------------------------------
 
 describe('listBackupGenerations / describeBackups（増分 8D）', () => {
-  it('その保存ファイルの世代だけを新しい順に並べ、名前の時刻を読む（桁数は決め打ちしない）', () => {
+  it('その保存ファイルの世代だけを新しい順に並べ、名前の時刻を読む', () => {
     const names = [
       backupName(BASE, 1000, 0),
       backupName(BASE, 3000, 0),
