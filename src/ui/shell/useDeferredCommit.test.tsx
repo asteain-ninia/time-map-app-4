@@ -113,10 +113,30 @@ describe('useDeferredCommit — 進行表示と二重クリックの関門（増
 });
 
 describe('defaultCommitScheduler — 隠れたウィンドウでも終わる', () => {
-  it('requestAnimationFrame が来なくても時間切れで1回だけ進む', () => {
+  // 隠れた窓の setTimeout は約 1 秒に 1 回へ絞られる。区切りごとに待つと、数秒の計算が何分にもなる（B535）。
+  it('隠れている間は、タイマーも描画の合図も待たずに、別の実行で 1 回だけ進む', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const timer = vi.spyOn(globalThis, 'setTimeout');
+    const frame = vi.spyOn(globalThis, 'requestAnimationFrame');
+    try {
+      const run = vi.fn();
+      const ran = new Promise<void>((resolve) => { run.mockImplementation(resolve); });
+      defaultCommitScheduler(run);
+      expect(run).not.toHaveBeenCalled();
+      await ran;
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(timer).not.toHaveBeenCalled();
+      expect(frame).not.toHaveBeenCalled();
+    } finally {
+      hidden.mockRestore();
+      timer.mockRestore();
+      frame.mockRestore();
+    }
+  });
+
+  it('待っている間に隠れて requestAnimationFrame が来なくても時間切れで1回だけ進む', () => {
     vi.useFakeTimers();
     const original = globalThis.requestAnimationFrame;
-    // 隠れたウィンドウでは描画の合図が来ない。
     globalThis.requestAnimationFrame = (() => 0) as typeof requestAnimationFrame;
     try {
       const run = vi.fn();
