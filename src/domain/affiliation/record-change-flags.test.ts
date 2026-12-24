@@ -50,6 +50,20 @@ describe('recordChangeFlags: 中身の変わる記録だけを真にする', () 
     expect(recordChangeFlags(es, fid('X'), [parentHistory('U', 0, null)], calendar)).toEqual([true, false, true]);
   });
 
+  it('形のほかの中身だけを見る読み方: 形だけが違う錨は偽、形と名前が違う錨・所属が違う錨は真', () => {
+    const wide = leafTile('X', 0, 0, 20, 10, 'U');
+    const wider = leafTile('X', 0, 0, 30, 10, 'U');
+    const es = entries('X', [
+      [0, null, x.feature, x.vertices],
+      [3300, null, wide.feature, wide.vertices],
+      [3500, null, renamed(wider.feature, '後の X'), wider.vertices],
+      [3700, null, withChosenParentId(renamed(wider.feature, '後の X'), undefined), wider.vertices],
+    ]);
+    const units = [parentHistory('U', 0, null)];
+    expect(recordChangeFlags(es, fid('X'), units, calendar)).toEqual([true, true, true, true]);
+    expect(recordChangeFlags(es, fid('X'), units, calendar, true)).toEqual([true, false, true, true]);
+  });
+
   it('集約地物の子の並びだけが違う錨は偽（子の並びは下位領域の所属の写し）', () => {
     const es = entries('N', [
       [0, null, aggregate('N', ['P', 'Q']), []],

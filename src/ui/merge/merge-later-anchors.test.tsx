@@ -460,7 +460,7 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
     expect(directDomain?.kind === 'leaf' && directDomain.directDomain === true).toBe(true);
   });
 
-  it('消える地物が途中の年だけ末端地物に戻る形: 結果地物は、下位領域が 1 つも居ない間だけ居なくなり、下位領域が加わる年に戻る（B262）', () => {
+  it('消える地物が途中の年だけ末端地物に戻る形: その年の土地は、結果地物の直轄領として続く（B358）', () => {
     // 郡 L は 3100 年に郡 D を下位領域に得て集約地物と直轄領（LD）になり、3300 年に D が離れて末端地物に戻り、3500 年に
     // 郡 D2 を得てまた集約地物と直轄領になる。国 R（州 S）は 3250 年に終わる。3200 年に L と R を合体する。
     const l = leafTile('L', 0, 0, 10, 10);
@@ -492,11 +492,15 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
     expect(presentAt(next, 3200, ['L', 'R'])).toEqual([]);
     expect(childIdsAt(next, 'RES1', 3200)).toEqual(['D', 'LD', 'S']);
     expect(childIdsAt(next, 'RES1', 3250)).toEqual(['D', 'LD']);
-    // 3300〜3500 年は、L の下位領域が 1 つも居なかった（L は末端地物）ので、結果地物も居ない。
-    expect(presentAt(next, 3300, ['RES1', 'L', 'LD'])).toEqual([]);
-    expect(presentAt(next, 3499, ['RES1'])).toEqual([]);
+    // 3300〜3500 年は、L が 1 枚の面だった。その土地は L の直轄領 LD として、結果地物の下に続く。
+    for (const year of [3300, 3499]) {
+      expect(presentAt(next, year, ['RES1', 'L', 'LD'])).toEqual(['RES1', 'LD']);
+      expect(childIdsAt(next, 'RES1', year)).toEqual(['LD']);
+      const land = byIdAt(next, year).get('LD');
+      expect(land?.kind === 'leaf' && land.shape.rings.map((r) => r.vertexIds)).toEqual([l.vertices.map((v) => v.id)]);
+    }
     expect(rawParentAt(next, 3300, 'D')).toBeUndefined();
-    // 3500 年に D2 が加わる年から、結果地物は D2 と直轄領を下位領域にして戻る。
+    // 3500 年に D2 が加わる年から、結果地物は D2 と直轄領を下位領域に持つ。
     expect(childIdsAt(next, 'RES1', 3500)).toEqual(['D2', 'LD']);
     expect(rawParentAt(next, 3500, 'D2')).toBe('RES1');
   });

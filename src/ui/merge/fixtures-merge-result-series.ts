@@ -227,13 +227,17 @@ function ports(prefix: string): ShapeToolIdPorts {
   };
 }
 
-/** `targets` を合体した結果（画面と同じ束ね）。結果地物の id は `${prefix}1`。 */
+/**
+ * `targets` を合体した結果（画面と同じ束ね）。結果地物の id は `${prefix}1`。プロパティは `inheritFrom` から引き継ぐ
+ * （無ければ名前 `prefix` を新しく入力する）。
+ */
 export function tryMerge(
   root: DomainProject,
   when: When,
   targets: readonly string[],
   prefix = 'RES',
   decision: ParentDecision = parentNone,
+  inheritFrom?: string,
 ): ProcessResult<DomainProject> {
   const at = timeOf(when);
   const { features, store } = effectiveStateAt(root, at, calendar);
@@ -243,10 +247,13 @@ export function tryMerge(
     vertices: store,
     targetIds: targets.map(fid),
     parentDecision: decision,
-    propertyDecision: {
-      kind: PROPERTY_DECISION.New,
-      properties: { attributes: createBasicAttributes(prefix, 0, 1), color: leafTile('z', 0, 0, 1, 1).feature.color },
-    },
+    propertyDecision:
+      inheritFrom === undefined
+        ? {
+            kind: PROPERTY_DECISION.New,
+            properties: { attributes: createBasicAttributes(prefix, 0, 1), color: leafTile('z', 0, 0, 1, 1).feature.color },
+          }
+        : { kind: PROPERTY_DECISION.Inherit, sourceId: fid(inheritFrom) },
     ids,
     reusable: createMergeVertexReuseCheck(root.histories, at, calendar),
   });
