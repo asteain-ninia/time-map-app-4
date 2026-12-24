@@ -117,6 +117,8 @@ export function RailControls(props: RailControlsProps): JSX.Element {
   const [draft, setDraft] = useState<YmdDraft>(() => draftFromTimePoint(currentTime));
   const [dirty, setDirty] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  /** 年を確定した回数。確定した後の Ctrl+Z は、打った文字でなく地図の操作を戻す。 */
+  const [jumps, setJumps] = useState(0);
   /**
    * **この打ちかけで、どの欄を触ったか**（決定 (5)、2026-09-07 の手直し / 2026-11-03 の
    * 所有者の裁定）。打ちかけを現在時刻から作り直すたびに両方とも下ろす。
@@ -197,7 +199,10 @@ export function RailControls(props: RailControlsProps): JSX.Element {
     }
     const message = onJumpTime(parsed.point);
     setRefusal(message);
-    if (message === null) setDirty(false);
+    if (message === null) {
+      setDirty(false);
+      setJumps((n) => n + 1);
+    }
   };
 
   // --- まとまりごとの描画（行にも「≫」の中にも同じものを出す） ---------------
@@ -446,6 +451,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
           aria-invalid={refusal !== null}
           title={refusal ?? RAIL_STRINGS.jumpFieldTitle}
           data-pristine={dirty ? 'false' : 'true'}
+          data-text-history-key={jumps}
           value={draft.yearText}
           onChange={(e) => patch({ yearText: e.target.value })}
           {...ime.handlers}

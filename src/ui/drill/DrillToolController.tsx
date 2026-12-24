@@ -68,6 +68,7 @@ import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTarg
 import { useLiveRevision } from '../shell/useLiveRevision';
 
 import { initialFieldsOf, type AddDraftPrompt, type AddDraftStore } from '../add/add-draft-store';
+import { ADD_STRINGS } from '../add/strings';
 import { ADD_TOOL_KIND, type ParentCandidate } from '../../domain/add/index';
 
 import { DRILL_STRINGS } from './strings';
@@ -585,11 +586,23 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // 押した側で結果が変わる余地が生まれる。逆に［やめる］は残す: 空にすると名前を打って
   // いる途中で取りやめる手が Escape だけになり、その Escape も右パネルの名前欄に焦点が
   // あるあいだは焦点の守り（`isEditableTarget`）に阻まれて道具へ届かない。
+  //
+  // 断られた局面では［やめる］の左に［戻って直す］を出す。押すと Esc と同じく、点と名前を残して描き直しへ戻る。
   const drillRejected = drill.flow === DRILL_FLOW.Rejected;
   const drillCommit = useMemo(
     () =>
       drillRejected || drillEntering
         ? [
+            ...(drillRejected
+              ? [
+                  {
+                    id: 'back',
+                    testId: 'drill-rejected-back',
+                    label: ADD_STRINGS.backToDrawing,
+                    onClick: () => drill.resumeFromRejected(),
+                  },
+                ]
+              : []),
             {
               id: 'cancel',
               testId: 'drill-cancel',
@@ -615,7 +628,14 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     // **同一性を安定させる**（増分 5 の手直し B3 の注記 7）。依存に道具の戻り値を
     // 丸ごと入れると **毎レンダー新しい配列と新しい関数**になり、帯への押し込みが
     // 毎回走る（`setCommit` は `onClick` を同一性で見るので常に「違う」になる）。
-    [drillRejected, drillEntering, drill.canConfirm, drill.confirmRegion, drill.cancel],
+    [
+      drillRejected,
+      drillEntering,
+      drill.canConfirm,
+      drill.confirmRegion,
+      drill.cancel,
+      drill.resumeFromRejected,
+    ],
   );
   // **素性入力に入ったら［1 つ戻す］も引っ込める**（司令塔の決定 (5)）。押せてしまうと
   // **確定済みのくり抜く形から頂点が 1 つ黙って減り、戻したはずの頂点を含まない形が
@@ -800,7 +820,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       {/* **断りの板は地図から消した**（増分 5 の手直し B3 / GPT #11 / バグ狩り #13）。
           旧版はここに［やめる］ボタンを出していたが、親の `.drill-tool` が
           `pointer-events: none` なので **出ているのに押せないボタン**だった。断り文は
-          帯の「次の一手」が、［やめる］は帯の確定欄が出す。ここに残るのは観測のミラー
+          帯の「次の一手」が、［戻って直す］［やめる］は帯の確定欄が出す。ここに残るのは観測のミラー
           だけである（testid は役割のまま＝T-1）。 */}
       {drill.flow === DRILL_FLOW.Rejected && drill.message !== null && (
         <span data-testid="drill-rejected" hidden>

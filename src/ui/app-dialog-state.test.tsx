@@ -1279,8 +1279,9 @@ describe('プロパティを入れている間の、編集メニューの「元�
         const kind = screen.getByTestId('add-kind-label');
         if (mode === 'sibling-cleared') {
           act(() => {
-            fireEvent.change(name,{target:{value:'入力'}});
-            fireEvent.change(name,{target:{value:''}});
+            // 打った文字の履歴は、種類の付いた入力だけを数える（`shell/text-history.ts`）。
+            fireEvent.input(name,{target:{value:'入力'},inputType:'insertText'});
+            fireEvent.input(name,{target:{value:''},inputType:'deleteContentBackward'});
             kind.focus();
           });
           await app.key('z',{ctrlKey:true,code:'KeyZ'});

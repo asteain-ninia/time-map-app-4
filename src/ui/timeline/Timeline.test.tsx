@@ -14,11 +14,15 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { timePointYear } from '../../domain/time/time-point';
+import { BLOCKED, pressHistoryKey, typeInto } from '../../test-support/text-typing';
 import { COMMAND_ID, CommandRegistry } from '../shell/commands';
+import { buildDefaultKeymap } from '../shell/default-keymap';
 import { moveTrailerKey, StatusMessageStore } from '../shell/status-message';
+import { useShortcuts } from '../shell/useShortcuts';
+import { EDIT_MODE } from '../state/session';
 import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 
 import { Timeline } from './Timeline';
@@ -66,6 +70,33 @@ describe('年の欄は現在時刻に追従する（打ちかけが無いあい�
       s.getState().setCurrentTime(timePointYear(7777), TIME_CHANGE_SOURCE.Playback);
     });
     expect(yearInput().value).toBe('7777');
+  });
+});
+
+describe('年の欄の Ctrl+Z（B507）', () => {
+  it('打っている間は打った文字を戻し、年を確定した後は地図の操作を戻す', () => {
+    const mapUndo = vi.fn();
+    const registry = new CommandRegistry();
+    registry.register(COMMAND_ID.EditUndo, { run: mapUndo });
+    const keymap = buildDefaultKeymap();
+    const s = store();
+    function Host(): JSX.Element {
+      useShortcuts({ keymap, registry, mode: EDIT_MODE.Edit });
+      return <Timeline store={s} />;
+    }
+    render(<Host />);
+    yearInput().focus();
+    typeInto(yearInput(), '2000');
+    pressHistoryKey('z', yearInput());
+    expect(yearInput()).toHaveValue('1000');
+    expect(mapUndo).not.toHaveBeenCalled();
+
+    typeInto(yearInput(), '2000');
+    fireEvent.click(screen.getByRole('button', { name: RAIL_STRINGS.jumpLabel }));
+    yearInput().focus();
+    expect(pressHistoryKey('z', yearInput())).toEqual(BLOCKED);
+    expect(yearInput()).toHaveValue('2000');
+    expect(mapUndo).toHaveBeenCalledTimes(1);
   });
 });
 
