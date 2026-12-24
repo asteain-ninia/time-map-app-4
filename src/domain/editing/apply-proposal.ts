@@ -72,8 +72,7 @@ import {
   applySharePair,
 } from './vertex-remap-snap';
 import { settleParentsAfterVanish } from './parent-settle';
-import { appendSnapMarks, type SnapMark } from '../snap-mark';
-import { compare as compareTime } from '../time/normalized';
+import { withVertexRenameMarks, type VertexRename } from './rename-marks';
 
 // --- edit slice (U24 FeatureSnapshot → in-place anchor rewrite / deletion) ---
 
@@ -556,14 +555,8 @@ function applyAggregateMove(
 }
 
 /**
- * 動かした頂点を新しい番号へ付け替えた確定の書き置きを残した根を返す（`domain/snap-mark.ts`）。
- * 付け替えごとに、確定の年に旧番号から新しい番号へ（同じ角の呼び名の変更なので `trackedBefore: null`）。
- * 引き継ぎが本当に動く記録で止まる年（`until`）には新しい番号から旧番号へ、再開する年（`resumeAt`）には
- * 旧番号から新しい番号へも残す。その年から先は記録の呼び名がそう戻る・進むので、前の年でこの角へ
- * 吸着・追加・結合した面の後追い（`vertexTracksAfter`）が同じ呼び名と座標を読む。
- * 残さないと、後の年に動かした角へ前の年でつないだ面が取り残され、操作の順で記録が変わる。
- * 付け替えが何千件もある集約地物の移動でも遅くならないよう、まとめて足す口（`appendSnapMarks`）を使う。
- * 付け替えの無い確定では根をそのまま返す。純粋。
+ * 動かした頂点を新しい番号へ付け替えた確定の書き置きを残した根を返す（`rename-marks.ts` の
+ * {@link withVertexRenameMarks}）。付け替えの無い確定では根をそのまま返す。純粋。
  */
 function withMovedRenameMarks(
   root: DomainProject,
@@ -572,163 +565,11 @@ function withMovedRenameMarks(
   calendar: Calendar,
   historiesAfter: readonly FeatureHistory[],
 ): DomainProject {
-  const marks: SnapMark[] = [];
-  // 確定の年より新しい書き置きが旧番号を指しているなら、新しい番号へ揃える
-  // （先読み審査・止める指摘1）。新しい年を先に動かしてから古い年を動かすと、
-  // 書き置きが [1000 旧→新1] [3000 旧→新2] になって鎖が切れ、間の年で新1へ
-  // つないだ面が 3000 年の動きに付いて行かない。揃えると [3000 新1→新2] になる。
-  // 引き継ぎが止まる年（until）から再開する年（resumeAt）までの区間は呼び名が
-  // 旧番号へ戻っているので、その区間の書き置きは揃えない。再開が無ければ
-  // 止まる年から先は全部その区間として扱う。
-  // 揃えは、旧番号→付け替えの表を先に作って書き置きの列を 1 回だけ回す。付け替え
-  // 1 件ごとに列を全部回すと、大きな面を 2 回目以降に動かす確定が付け替え件数×
-  // 書き置き件数で遅くなる。旧番号が重なる・付け替え先が別の旧番号と重なる形
-  // （新しい番号の採番では起きない）では、1 件ずつ順に当てる従来の回し方に落とす
-  // （先の付け替えで生まれた番号へ次の付け替えが当たる順序を保つため）。
-  interface Rename {
-    readonly to: VertexId;
-    readonly until: TimePoint | undefined;
-    readonly resumeAt: TimePoint | undefined;
+  const renames: VertexRename[] = [];
+  for (const { id, repointTo, until, resumeAt } of carries) {
+    if (repointTo !== undefined) renames.push({ from: id, to: repointTo.id, until, resumeAt });
   }
-  const renameByOldId = new Map<VertexId, Rename>();
-  let sequential = false;
-  for (const carry of carries) {
-    if (carry.repointTo === undefined) continue;
-    const rename = carry.repointTo.id;
-    if (renameByOldId.has(carry.id)) sequential = true;
-    renameByOldId.set(carry.id, { to: rename, until: carry.until, resumeAt: carry.resumeAt });
-    marks.push({ at: anchorTime, from: carry.id, to: rename, trackedBefore: null });
-    if (carry.until !== undefined) {
-      marks.push({ at: carry.until, from: rename, to: carry.id, trackedBefore: null });
-    }
-    if (carry.resumeAt !== undefined) {
-      marks.push({ at: carry.resumeAt, from: carry.id, to: rename, trackedBefore: null });
-    }
-  }
-  if (marks.length === 0) return root;
-  if (!sequential) {
-    for (const rename of renameByOldId.values()) {
-      if (renameByOldId.has(rename.to)) {
-        sequential = true;
-        break;
-      }
-    }
-  }
-  // 止まる年から再開する年までの区間（呼び名が旧番号へ戻っている区間）では揃えない。
-  const inRevertedSpan = (rename: Rename, at: TimePoint): boolean =>
-    rename.until !== undefined &&
-    compareTime(at, rename.until, calendar) >= 0 &&
-    (rename.resumeAt === undefined || compareTime(at, rename.resumeAt, calendar) < 0);
-  let existing: readonly SnapMark[] = root.snapMarks ?? [];
-  if (existing.length > 0 && sequential) {
-    for (const carry of carries) {
-      if (carry.repointTo === undefined) continue;
-      const rename: Rename = { to: carry.repointTo.id, until: carry.until, resumeAt: carry.resumeAt };
-      existing = existing.map((mark) => {
-        if (compareTime(mark.at, anchorTime, calendar) <= 0) return mark;
-        if (mark.from !== carry.id && mark.to !== carry.id) return mark;
-        if (inRevertedSpan(rename, mark.at)) return mark;
-        return {
-          ...mark,
-          from: mark.from === carry.id ? rename.to : mark.from,
-          to: mark.to === carry.id ? rename.to : mark.to,
-        };
-      });
-    }
-  } else if (existing.length > 0) {
-    const alignedId = (id: VertexId, at: TimePoint): VertexId => {
-      const rename = renameByOldId.get(id);
-      return rename === undefined || inRevertedSpan(rename, at) ? id : rename.to;
-    };
-    existing = existing.map((mark) => {
-      if (compareTime(mark.at, anchorTime, calendar) <= 0) return mark;
-      const from = alignedId(mark.from, mark.at);
-      const to = alignedId(mark.to, mark.at);
-      return from === mark.from && to === mark.to ? mark : { ...mark, from, to };
-    });
-  }
-  return { ...root, snapMarks: foldSameYearRenameChains(appendSnapMarks(existing, marks, calendar), historiesAfter, calendar) };
-}
-
-/**
- * 同じ年の呼び名の変更 a→b→c で、b をどの錨の地物も引いていなければ a→c に畳む
- * （先読み審査・止める指摘5）。畳まないと、同じ年に何度も動かすたびに書き置きが
- * 頂点数ぶん増え続け、保存ファイルが膨らむ。b を指すほかの書き置き（止まる年・
- * 再開する年の分を含む）は、その年から先の分を a へ揃える。a と c が同じなら
- * 両方とも落とす。畳める鎖が無くなれば渡された列をそのまま返す。純粋。
- */
-function foldSameYearRenameChains(
-  marks: readonly SnapMark[],
-  historiesAfter: readonly FeatureHistory[],
-  calendar: Calendar,
-): readonly SnapMark[] {
-  // 同じ確定の何千件もが同じ年を参照する。年の文字列を頂点ごと・辿るたびに
-  // 作らず、年ごとの索引に番号だけを入れる。年の同一性は従来のJSON表現のまま。
-  type YearMarks = { readonly from: Map<VertexId, SnapMark>; readonly to: Map<VertexId, SnapMark> };
-  const byYear = new Map<string, YearMarks>();
-  const byPoint = new Map<TimePoint, YearMarks>();
-  const yearOf = (at: TimePoint): YearMarks => {
-    const held = byPoint.get(at);
-    if (held !== undefined) return held;
-    const key = JSON.stringify(at);
-    let group = byYear.get(key);
-    if (group === undefined) {
-      group = { from: new Map(), to: new Map() };
-      byYear.set(key, group);
-    }
-    byPoint.set(at, group);
-    return group;
-  };
-  for (const mark of marks) {
-    if (mark.trackedBefore !== null) continue;
-    const group = yearOf(mark.at);
-    group.from.set(mark.from, mark);
-    group.to.set(mark.to, mark);
-  }
-  const candidates = new Set<VertexId>();
-  for (const mark of marks) {
-    if (mark.trackedBefore === null && yearOf(mark.at).from.has(mark.to)) candidates.add(mark.to);
-  }
-  if (candidates.size === 0) return marks;
-  const cited = new Set<VertexId>();
-  for (const history of historiesAfter) {
-    for (const entry of history.series.entries) {
-      for (const feature of entry.anchor.snapshot.features) {
-        for (const id of referencedVertexIds(feature)) {
-          if (candidates.has(id)) cited.add(id);
-        }
-      }
-    }
-  }
-  // 畳める中間の番号 → 鎖の始まりの番号と、鎖の年。
-  const middles = new Map<VertexId, { readonly origin: VertexId; readonly at: TimePoint }>();
-  for (const mark of marks) {
-    if (mark.trackedBefore !== null || cited.has(mark.to)) continue;
-    const group = yearOf(mark.at);
-    if (!group.from.has(mark.to)) continue;
-    let origin = mark.from;
-    let cursor: SnapMark = mark;
-    for (;;) {
-      const prev = group.to.get(cursor.from);
-      if (prev === undefined || cited.has(cursor.from)) break;
-      origin = prev.from;
-      cursor = prev;
-    }
-    middles.set(mark.to, { origin, at: mark.at });
-  }
-  if (middles.size === 0) return marks;
-  const out: SnapMark[] = [];
-  for (const mark of marks) {
-    if (mark.trackedBefore === null && middles.has(mark.to)) continue;
-    const fromMiddle = middles.get(mark.from);
-    const toMiddle = middles.get(mark.to);
-    const from =
-      fromMiddle !== undefined && (mark.at === fromMiddle.at || compareTime(mark.at, fromMiddle.at, calendar) >= 0) ? fromMiddle.origin : mark.from;
-    const to = toMiddle !== undefined && (mark.at === toMiddle.at || compareTime(mark.at, toMiddle.at, calendar) >= 0) ? toMiddle.origin : mark.to;
-    if (mark.trackedBefore === null && from === to) continue;
-    out.push(from === mark.from && to === mark.to ? mark : { ...mark, from, to });
-  }
-  return out;
+  return withVertexRenameMarks(root, renames, anchorTime, calendar, historiesAfter);
 }
 
 /**

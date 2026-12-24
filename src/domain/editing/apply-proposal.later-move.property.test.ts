@@ -45,7 +45,7 @@ import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
-import { createVertexReuseCheck } from '../vertex-reuse';
+import { createMergeVertexReuseCheck, createVertexReuseCheck } from '../vertex-reuse';
 import { createEditProposal } from '../consistency/types';
 import { applyEditProposal } from './apply-proposal';
 import { applySplitProposal } from './apply-carve-proposal';
@@ -580,7 +580,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
           parentDecision: parentNone,
           propertyDecision: propertyNew({ attributes: createBasicAttributes('結', 0, 3000), color: COLOR }),
           ids: makeIdPorts(),
-          reusable: createVertexReuseCheck(root.histories, timePointYear(t), CAL),
+          reusable: createMergeVertexReuseCheck(root.histories, timePointYear(t), CAL),
         });
         if (built.status !== MERGE_STATUS.Proposal) throw new Error('結べない');
         const after = applyMergeProposal(root, toMergeEditProposal(built.proposal, timePointYear(t)), CAL);
@@ -607,7 +607,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
           parentDecision: parentNone,
           propertyDecision: propertyNew({ attributes: createBasicAttributes('結', 0, 3000), color: COLOR }),
           ids: makeIdPorts(),
-          reusable: createVertexReuseCheck(root.histories, timePointYear(t), CAL),
+          reusable: createMergeVertexReuseCheck(root.histories, timePointYear(t), CAL),
           laterAnchors: MERGE_LATER_ANCHORS.Reappear,
         });
         if (built.status !== MERGE_STATUS.Proposal) throw new Error('結べない');
