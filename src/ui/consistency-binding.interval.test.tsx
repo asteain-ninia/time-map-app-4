@@ -1067,6 +1067,56 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     expect(together.command.redo(root).state).toEqual(together.state);
   });
 
+  // 重なりの解決（いつも b を残す）を通って確定した後の根。
+  const resolvedRecording = (root: DomainRoot, steps: readonly RecordEditStep[]): DomainRoot => {
+    const binding = bindingOf(root);
+    const begun = binding.start(...steps);
+    if (!begun.ok) throw new Error(begun.reason.code);
+    const result = begun.result.status !== PROCESS_STATUS.ConflictsPending
+      ? begun.result
+      : binding.applyResolutionsFor(begun.proposal)(begun.result.conflicts.map((c) => ({
+          conflictId: c.id,
+          priorityFeatureId: b,
+          adjustFeatureId: c.a.featureId === b ? c.b.featureId : c.a.featureId,
+        })));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const command = begun.recolored ? result.command : maybeComposeAutoRecolor(result.command, root, begun.recolorAt);
+    return command.execute(root).state;
+  };
+  const wideB = leafTile('b', 7, 0, 13, 10);
+  const plainA = leafTile('a', 0, 0, 10, 10);
+  const plainB = leafTile('b', 10, 0, 10, 10, undefined, [plainA]);
+  const overlapping = {
+    '開始を早めた年にだけ居る隣と重なる': project([
+      history('a', [{ year: 900, end: 1100, features: [plainA.feature], vertices: plainA.vertices }]),
+      history('b', [{ year: 1000, end: 1100, features: [plainB.feature], vertices: plainB.vertices },
+        { year: 1100, features: [wideB.feature], vertices: wideB.vertices }]),
+    ]),
+    // もともと隣り合って同じ色のままの記録は、1 つずつの保存でも合わせ直さない。
+    'もともと隣り合う面が同じ色': project([
+      history('a', [{ year: 1400, features: [plainA.feature], vertices: plainA.vertices }]),
+      history('b', [{ year: 900, end: 1400, features: [wideB.feature], vertices: wideB.vertices },
+        { year: 1400, end: 1550, features: [plainB.feature], vertices: plainB.vertices }]),
+    ]),
+  };
+  it.each([
+    ['開始を早めた年にだけ居る隣と重なる', 1100, 1050, 1150],
+    ['もともと隣り合う面が同じ色', 900, 1450, null],
+  ] as const)('重なりを解いて確定しても、自動配色は 1 つずつ確定したのと同じになる: %s', (name, anchorYear, from, until) => {
+    const root = overlapping[name];
+    const anchor = anchorOf('b', anchorYear);
+    const steps = [
+      buildChangeStartIntent(b, anchor, timePointYear(from)),
+      buildSetEndIntent(b, anchor, until === null ? null : timePointYear(until)),
+    ];
+    const together = resolvedRecording(root, steps);
+    let oneByOne = root;
+    for (const step of steps) oneByOne = resolvedRecording(oneByOne, [step]);
+    const colorsIn = (r: DomainRoot): unknown => ['a', 'b'].map((id) => [1050, 1120, 1200, 1420, 1450, 1500, 1600].map((year) =>
+      featureByIdAt(r, timePointYear(year), asFeatureId(id))?.color.fillColor));
+    expect(colorsIn(together)).toEqual(colorsIn(oneByOne));
+  });
+
   it('並べた操作のどれかが断られたら、全体を断る', () => {
     const root = nestedRoot();
     const p = asFeatureId('P');

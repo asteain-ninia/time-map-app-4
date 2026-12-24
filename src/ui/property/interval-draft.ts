@@ -4,16 +4,16 @@
 // 欄の下の断り・保存の列の 1 行・保存に渡す操作は、全部 {@link readIntervalDraft} の同じ結果を使う
 // （別々に読むと、画面が言うことと保存の結果が食い違う）。
 
-import type { AnchorEntry } from '../../domain/anchor-series';
+import { continuousRunOf, effectiveEnd, hasGapAfter, type AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
+import { formatTimePoint } from '../timeline/time-display';
 import { draftFromTimePoint, parseYmdDraft, ymdErrorMessage, type YmdDraft } from '../timeline/ymd-draft';
 
 import type { IntervalBoundaryIntent, PropertyEditIntent, PropertyEditValues, PropertySaveStep } from './contracts';
 import { propertyValuesEqual, rebasePropertyValues } from './edit-intent';
-import { existenceLabelOf } from './existence-label';
 import { buildChangeStartIntent, buildSetEndIntent } from './interval-edit';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
 
@@ -124,8 +124,6 @@ export interface IntervalReading {
   readonly refusal: string | null;
   /** 保存で当てる操作（当てる順）。断るとき・変わっていないときは空。 */
   readonly intents: readonly IntervalBoundaryIntent[];
-  /** ［保存］で存続期間がどう変わるかの 1 行。 */
-  readonly effect: string | null;
 }
 
 export const NO_INTERVAL_CHANGE: IntervalReading = {
@@ -134,19 +132,22 @@ export const NO_INTERVAL_CHANGE: IntervalReading = {
   endError: null,
   refusal: null,
   intents: [],
-  effect: null,
 };
 
 /**
  * 欄の内容を、確定済みの歴史の錨 `entry` と比べて読む。変わった欄だけを操作にする。
  *
- * 開始と終了を両方変えたときの順は、終わりを後ろへ動かす（外す）なら終了が先、そうでなければ開始が先。
- * 逆だと、最後の姿は正しいのに途中の姿で開始が終了を追い越して断られる。
+ * `entries` は `entry` の並ぶ系列。次の歴史の錨へ途切れずに続くなら、`entry` に書いてある終わりは地図に効かない
+ * （書いてなくても次の歴史の錨の始まりまで）。だから開始の限りは、確定と同じく、途切れずに続く期間の終わりで見る。
+ *
+ * 開始と終了を両方変えたときの順は、続く期間の最後の歴史の錨で終わりを後ろへ動かす（外す）なら終了が先、そうでなければ
+ * 開始が先。逆だと、最後の姿は正しいのに途中の姿で開始が終了を追い越して断られる。
  */
 export function readIntervalDraft(
   featureId: FeatureId,
   draft: IntervalDraft | null,
   entry: AnchorEntry | null,
+  entries: readonly AnchorEntry[],
   calendar: Calendar,
 ): IntervalReading {
   const stored = intervalDraftOf(entry);
@@ -171,25 +172,25 @@ export function readIntervalDraft(
 
   const start = parsedStart?.ok === true ? parsedStart.point : entry.start;
   const end = !endChanged ? entry.end : parsedEnd?.ok === true ? parsedEnd.point : null;
-  if (end !== null && compare(start, end, calendar) >= 0) {
+  const index = entries.indexOf(entry);
+  const runEnd = index < 0 ? entry.end : effectiveEnd(entries, continuousRunOf(entries, index, calendar).last, calendar);
+  const limit = endChanged ? end : runEnd;
+  if (limit !== null && compare(start, limit, calendar) >= 0) {
     // 触った欄の下に出す（両方触ったなら終了の欄）。
     if (endChanged) endError = PROPERTY_TEXT.intervalEndNotAfterStart;
-    else startError = PROPERTY_TEXT.intervalStartNotBeforeOwnEnd;
+    else startError = PROPERTY_TEXT.intervalStartNotBeforeEnd(formatTimePoint(limit));
     refusal = `${PROPERTY_STRINGS.intervalEditFailedPrefix}${endError ?? startError ?? ''}`;
     return { ...NO_INTERVAL_CHANGE, changed: true, startError, endError, refusal };
   }
 
   const startIntent = startChanged ? [buildChangeStartIntent(featureId, draft.anchorId, start)] : [];
   const endIntent = endChanged ? [buildSetEndIntent(featureId, draft.anchorId, end)] : [];
-  const endMovesLater = entry.end !== null && (end === null || compare(end, entry.end, calendar) > 0);
+  const continues = index >= 0 && index < entries.length - 1 && !hasGapAfter(entries, index, calendar);
+  const endMovesLater = !continues && entry.end !== null && (end === null || compare(end, entry.end, calendar) > 0);
   return {
     ...NO_INTERVAL_CHANGE,
     changed: true,
     intents: endMovesLater ? [...endIntent, ...startIntent] : [...startIntent, ...endIntent],
-    effect: PROPERTY_STRINGS.saveIntervalEffect(
-      existenceLabelOf([{ start: entry.start, end: entry.end }]) ?? '',
-      existenceLabelOf([{ start, end }]) ?? '',
-    ),
   };
 }
 

@@ -90,7 +90,7 @@ function renderEditor(selected: AnchorId): () => readonly IntervalBoundaryIntent
   function Host(): JSX.Element {
     const [draft, setDraft] = useState(intervalDraftOf(entry));
     if (draft === null) throw new Error('選ぶ錨が見つからない');
-    const reading = readIntervalDraft(fid, draft, entry, cal);
+    const reading = readIntervalDraft(fid, draft, entry, entries, cal);
     latest = reading.intents;
     return (
       <AnchorList

@@ -623,12 +623,24 @@ const pressSave = (): void => {
 
 describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / HB3-12 / FR-70）', () => {
   it('開始の年を打っただけでは何も送らず、［保存］で送る', () => {
-    const spy = intervalSpy();
+    const describeIntervalChange = vi.fn(() => ({
+      before: { start: timePointYear(1560), end: null },
+      after: { start: timePointYear(1500), end: timePointYear(1520) },
+    }));
+    const spy = intervalSpy({ describeIntervalChange });
     renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
     typeInto('anchor-interval-start-a1-year', '1500');
     expect(spy.saves).toHaveLength(0);
-    // 保存の列が、存続期間がどう変わるかを押す前に言う。
-    expect(screen.getByTestId('save-effect-interval')).toHaveTextContent('1500年1月1日');
+    // 保存の列が、存続期間がどう変わるかを押す前に言う（打った年でなく、空打ちの結果）。
+    expect(screen.getByTestId('save-effect-interval')).toHaveTextContent(
+      PROPERTY_STRINGS.saveIntervalEffect('1560年 → 継続中', '1500年 → 1520年'),
+    );
+    // 空打ちは存続期間の欄が変わったときだけ走る。名前の打鍵では走らない。
+    const runs = describeIntervalChange.mock.calls.length;
+    const shownName = (screen.getByLabelText(PROPERTY_STRINGS.nameLabel) as HTMLInputElement).value;
+    typeName(`${shownName}改`);
+    typeName(shownName);
+    expect(describeIntervalChange).toHaveBeenCalledTimes(runs);
     pressSave();
     expect(spy.saves).toEqual([
       [
@@ -726,7 +738,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
   it.each([
     ['読めない年', 'anchor-interval-start-a1-year', '', '年を入力してください。'],
     ['暦に無い月', 'anchor-interval-start-a1-month', '13', '月は1〜12の範囲で入力してください。'],
-    ['開始が終了より後', 'anchor-interval-start-a1-year', '1600', PROPERTY_TEXT.intervalStartNotBeforeOwnEnd],
+    ['終了が開始より前（開始も変えた）', 'anchor-interval-end-a1-year', '1400', PROPERTY_TEXT.intervalEndNotAfterStart],
     ['終了が開始より前', 'anchor-interval-end-a1-year', '1500', PROPERTY_TEXT.intervalEndNotAfterStart],
   ])('%s は欄の下に出し、名前と一緒に［保存］しても全体を断って入力を残す', (_name, field, value, said) => {
     const spy = intervalSpy();

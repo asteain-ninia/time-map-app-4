@@ -1,4 +1,4 @@
-import type { EndHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
+import type { EndHereSurvivalRefusal, TimeInterval } from '../../domain/affiliation/interval-edit';
 // UI layer (U32 / property panel): the layer-crossing contracts this unit
 // CONSUMES from its dependencies (教訓 5.33 / 5.34: fix cross-layer contracts
 // in the type system, both sides test against them).
@@ -116,6 +116,13 @@ export interface AnchorIntervalEditDispatch {
    * 4 回目 1-3。最初の錨を消すと次の錨の年まで存在しなくなる）。`deletedStart` は消す錨の開始。
    */
   describeAnchorDelete?(intent: AnchorIntervalEditIntent, deletedStart: TimePoint): AnchorDeleteDescription;
+  /**
+   * ［保存］で、選んでいる歴史の錨の効く期間がどう変わるか。確定と同じ組み立ての空打ちから読む。断られるとき・
+   * 効く期間が変わらないときは null。
+   */
+  describeIntervalChange?(
+    intents: readonly IntervalBoundaryIntent[],
+  ): { readonly before: TimeInterval; readonly after: TimeInterval } | null;
 }
 
 /** {@link AnchorIntervalEditDispatch.describeAnchorDelete} の結果。 */

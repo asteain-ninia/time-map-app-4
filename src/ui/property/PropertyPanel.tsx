@@ -832,10 +832,20 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
             targetFeatureId,
             draft.interval,
             displaySeries?.entries.find((entry) => entry.anchor.id === effectiveAnchorId) ?? null,
+            displaySeries?.entries ?? [],
             calendar,
           ),
     [targetFeatureId, draft.interval, displaySeries, effectiveAnchorId, calendar],
   );
+  // 打った年でなく保存の結果を言う（隣の歴史の錨を越えて動かすと、打った終わりまでは続かない）。
+  const intervalEffect = useMemo(() => {
+    const change = intervalReading.intents.length === 0
+      ? null
+      : (anchorIntervalDispatch?.describeIntervalChange?.(intervalReading.intents) ?? null);
+    return change === null
+      ? null
+      : PROPERTY_STRINGS.saveIntervalEffect(existenceLabelOf([change.before]) ?? '', existenceLabelOf([change.after]) ?? '');
+  }, [intervalReading.intents, anchorIntervalDispatch]);
   // 存続期間だけの保存は見ている年に何も書かないので、月日つきの時点や地物の存在しない年でもできる。
   const intervalOnly = intervalReading.changed && !valuesChanged;
   const savable = editPlan.savable || intervalOnly;
@@ -1332,9 +1342,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         </p>
       )}
       {/* 押すまでは一覧も時間軸も元のままなので、存続期間がどう変わるかをここで言う（B29）。 */}
-      {intervalReading.effect !== null && (
+      {intervalEffect !== null && (
         <p className="property-panel__save-effect" data-testid="save-effect-interval">
-          {intervalReading.effect}
+          {intervalEffect}
         </p>
       )}
 
