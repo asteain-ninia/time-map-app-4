@@ -1,7 +1,8 @@
 // 記録の比較と文への変換。所属変更と配色の確定前後を同じ基準で比べる。
-import type { AnchorEntry } from '../../domain/anchor-series';
+import { effectiveEnd, type AnchorEntry } from '../../domain/anchor-series';
 import { featureDisplayName, withDirectDomainNamedByUser, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
+import { existenceDiff, existenceIndexOf } from '../../domain/hierarchy/existence';
 import { featuresEqual, type DomainProject, type FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
 import { normalize, type Normalized } from '../../domain/time/normalized';
@@ -53,9 +54,9 @@ function sameVertices(a: AnchorEntry,b: AnchorEntry): boolean {
   return true;
 }
 
-function sameEntryOtherThanOwnerName(a: AnchorEntry,b: AnchorEntry,calendar: Calendar, owner: FeatureId): boolean {
+function sameEntryOtherThanOwnerName(a: AnchorEntry,b: AnchorEntry,calendar: Calendar, owner: FeatureId, ignoreEnd = false): boolean {
   if (a===b) return true;
-  if (a.anchor.id!==b.anchor.id || !sameTime(a.start,b.start,calendar) || !sameTime(a.end,b.end,calendar)) return false;
+  if (a.anchor.id!==b.anchor.id || !sameTime(a.start,b.start,calendar) || (!ignoreEnd && !sameTime(a.end,b.end,calendar))) return false;
   const x=a.anchor.snapshot.features,y=b.anchor.snapshot.features;
   return x.length===y.length && x.every((f,i)=>{
     const next=y[i]!;
@@ -84,11 +85,36 @@ function historiesOf(root: DomainProject): Map<FeatureId,FeatureHistory> | null 
   return result;
 }
 
+/** 前半の終わりを縮めて新しい錨で同じ区間を隙間なく分けただけか。元からある次の錨を
+ * 使って穴を埋めたとはみなさない。実効の終わりまでの新設錨をたどる。 */
+function splitOnlyEnd(old: AnchorEntry, now: AnchorEntry, prior: FeatureHistory, next: FeatureHistory,
+  left: ReadonlyMap<Normalized,AnchorEntry>, right: ReadonlyMap<Normalized,AnchorEntry>, calendar: Calendar): boolean {
+  if (now.end===null || sameTime(old.end,now.end,calendar)) return false;
+  const oldEnd=effectiveEnd(prior.series.entries,prior.series.entries.indexOf(old),calendar);
+  const finish=oldEnd===null?null:normalize(oldEnd,calendar);
+  let cut: Normalized | null=normalize(now.end,calendar);
+  if(cut<=normalize(now.start,calendar) || (finish!==null && cut>=finish)) return false;
+  if(effectiveEnd(next.series.entries,next.series.entries.indexOf(now),calendar)!==now.end) return false;
+  while(cut!==null && cut!==finish){
+    const added=right.get(cut);
+    if(added===undefined || left.has(cut))return false;
+    const end=effectiveEnd(next.series.entries,next.series.entries.indexOf(added),calendar);
+    const n=end===null?null:normalize(end,calendar);
+    if(n!==null && (n<=cut || (finish!==null && n>finish))) return false;
+    if(n===null && finish!==null)return false;
+    cut=n;
+  }
+  return cut===finish;
+}
+
 /** 同じ持ち主・暦上同じ始まりを対にする。名前と印以外の比較は一度だけ行う。 */
 export function collectDeltas(before: DomainProject, after: DomainProject, calendar: Calendar): readonly Delta[] | null {
   const left=historiesOf(before),right=historiesOf(after);
   if(left===null || right===null) return null;
   const result: Delta[]=[];
+  // 終わりの変化だけを候補にしたときに限り、集約地物も含む実在の区間を調べる。
+  let oldIndex: ReturnType<typeof existenceIndexOf> | undefined;
+  let newIndex: ReturnType<typeof existenceIndexOf> | undefined;
   for(const owner of new Set([...left.keys(),...right.keys()])) {
     const prior=left.get(owner),next=right.get(owner);
     if(prior===next) continue;
@@ -102,7 +128,14 @@ export function collectDeltas(before: DomainProject, after: DomainProject, calen
       if(old===undefined && now!==undefined)result.push({kind:'added',owner,at:now.start,newFeature,otherChanged:true});
       else if(now===undefined && old!==undefined)result.push({kind:'removed',owner,at:old.start,oldFeature,otherChanged:true});
       else if(old!==undefined && now!==undefined){
-        const otherChanged=!sameEntryOtherThanOwnerName(old,now,calendar,owner);
+        let otherChanged=!sameEntryOtherThanOwnerName(old,now,calendar,owner);
+        if(otherChanged && prior!==undefined && next!==undefined &&
+           splitOnlyEnd(old,now,prior,next,a,b,calendar) &&
+           sameEntryOtherThanOwnerName(old,now,calendar,owner,true)){
+          oldIndex??=existenceIndexOf(before.histories,calendar);
+          newIndex??=existenceIndexOf(after.histories,calendar);
+          otherChanged=existenceDiff(oldIndex,newIndex,[owner]).length!==0;
+        }
         result.push({kind:'paired',owner,at:now.start,oldFeature,newFeature,otherChanged});
       }
     }

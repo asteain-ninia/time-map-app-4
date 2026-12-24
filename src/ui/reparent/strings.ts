@@ -274,6 +274,7 @@ export const REPARENT_TEXT = {
   expandAriaLabel: '開く',
   /** 新しい上位領域の名前がまだ空のとき、予告の文に入れる言葉。 */
   newNameMissing: '（名前未入力）',
+  newAggregateWithoutName: '新しく作る上位領域',
   /** 名前を並べるときの区切り。 */
   nameSeparator: '・',
 } as const;

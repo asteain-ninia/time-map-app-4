@@ -1,5 +1,5 @@
 import { describe,expect,it } from 'vitest';
-import { parentNone } from '../../domain/affiliation/decision';
+import { parentExisting,parentNone } from '../../domain/affiliation/decision';
 import { AFFILIATION_STATUS,buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { PROCESS_STATUS } from '../../domain/consistency';
@@ -8,7 +8,7 @@ import { B191_ABSENT_YEAR,B191_CHILD,B191_PARENT,B191_RETURNED_YEAR,b191Root } f
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import { featuresAt,verticesAt } from '../live-lookup';
-import { fid,history,leafTile } from '../../domain/deletion/fixtures';
+import { aggregate,fid,history,leafTile } from '../../domain/deletion/fixtures';
 import { withName } from '../../domain/attributes';
 import { asAnchorId } from '../../domain/ids';
 import type { DomainProject,FeatureHistory } from '../../domain/persistence/serialize';
@@ -44,6 +44,55 @@ describe('B466: 確定前後の記録の同一性と文',()=>{
     expect(affiliationRecordChanges(root([two]),root([one]),calendar)?.map(c=>[c.kind,c.at.year])).toContainEqual(['removed',1200]);
     expect(affiliationRecordChanges(root([one]),root([]),calendar)?.map(c=>[c.kind,c.owner,c.at.year])).toEqual([['removed',fid('a'),1000]]);
   });
+  it('B466: 終わりのある記録を途中で分けても前半の中身が同じなら古い年を直すとは言わない',()=>{
+    const prior=history('a',[{year:0,end:3400,features:[a.feature],vertices:a.vertices}]);
+    const next=history('a',[
+      {year:0,end:3200,features:[a.feature],vertices:a.vertices},
+      {year:3200,end:3400,features:[{...a.feature,attributes:withName(a.feature.attributes,'新しい姿')}],vertices:a.vertices},
+    ]);
+    expect(affiliationRecordChanges(root([prior]),root([next]),calendar)?.map(c=>[c.kind,c.at.year])).toEqual([['added',3200]]);
+    expect(affiliationRecordPreview(root([prior]),root([next]),calendar)).toEqual(['3200年の記録を「新しい姿」に新しく作ります。']);
+    // 実在する期間を短くする、後半に空白ができる、前半の内容も変わる場合は古い年の変更を残す。
+    const shorter=history('a',[{year:0,end:3200,features:[a.feature],vertices:a.vertices}]);
+    const gap=history('a',[
+      {year:0,end:3100,features:[a.feature],vertices:a.vertices},
+      {year:3200,end:3400,features:[a.feature],vertices:a.vertices},
+    ]);
+    const altered=history('a',[
+      {year:0,end:3200,features:[{...a.feature,kindLabel:'別種'}],vertices:a.vertices},
+      {year:3200,end:3400,features:[a.feature],vertices:a.vertices},
+    ]);
+    for(const after of [shorter,gap,altered]){
+      expect(affiliationRecordChanges(root([prior]),root([after]),calendar)?.map(c=>[c.kind,c.at.year])).toContainEqual(['changed',0]);
+    }
+    // 終わりの表記そのものの変更を、分割が無いのに黙って除かない。
+    const entry=prior.series.entries[0]!;
+    const precision={...prior,series:{entries:[{...entry,end:timePointYearMonthDay(3400,1,1)}]}};
+    expect(affiliationRecordChanges(root([prior]),root([precision]),calendar)?.map(c=>[c.kind,c.at.year])).toEqual([['changed',0]]);
+  });
+  it('B466: 連続する複数の新しい錨、実効の終わり、集約が存在しなくなる反例',()=>{
+    const seq=(ends:readonly {year:number;end?:number}[])=>history('a',ends.map(spec=>({...spec,features:[a.feature],vertices:a.vertices})));
+    const prior=seq([{year:0},{year:3400}]);
+    const next=seq([{year:0,end:3000},{year:3000,end:3200},{year:3200},{year:3400}]);
+    // もとの3400年の錨は別のIDにせず保つ。
+    const after={...next,series:{entries:[...next.series.entries.slice(0,3),prior.series.entries[1]!]}};
+    expect(affiliationRecordChanges(root([prior]),root([after]),calendar)?.map(c=>[c.kind,c.at.year])).toEqual([['added',3000],['added',3200]]);
+    const child=leafTile('child',0,0,10,10,'parent');
+    const children=history('child',[{year:0,end:3400,features:[child.feature],vertices:child.vertices}]);
+    const parent=aggregate('parent',['child']);
+    const oldParent=history('parent',[{year:0,end:3400,features:[parent],vertices:[]}]);
+    const newParent=history('parent',[
+      {year:0,end:3200,features:[parent],vertices:[]},
+      {year:3200,end:3400,features:[aggregate('parent',[])],vertices:[]},
+    ]);
+    const detached=leafTile('child',0,0,10,10);
+    const moved=history('child',[
+      {year:0,end:3200,features:[child.feature],vertices:child.vertices},
+      {year:3200,end:3400,features:[detached.feature],vertices:detached.vertices},
+    ]);
+    // 記録の区間がつながっていても、後半に下位領域が居なければ集約地物の実在は短くなる。
+    expect(affiliationRecordChanges(root([oldParent,children]),root([newParent,moved]),calendar)?.map(c=>[c.kind,c.owner,c.at.year])).toContainEqual(['changed',fid('parent'),0]);
+  });
   it('名前だけ変わる記録は新設・除去・別の内容変更と混同しない',()=>{
     const e=one.series.entries[0]!;
     const f=e.anchor.snapshot.features[0]!;
@@ -72,6 +121,28 @@ describe('B466: 確定前後の記録の同一性と文',()=>{
   });
 });
 
+it('B466/H1: 実際の所属変更で終わる国の前半が無変更なら0年の行を出さない',()=>{
+  const x=leafTile('x',0,0,10,10,'origin'),y=leafTile('y',20,0,10,10,'origin');
+  const z=leafTile('z',40,0,10,10,'destination');
+  const before=root([
+    history('origin',[{year:0,end:3400,features:[aggregate('origin',['x','y'])],vertices:[]}]),
+    history('destination',[{year:0,features:[aggregate('destination',['z'])],vertices:[]}]),
+    history('x',[{year:0,features:[x.feature],vertices:x.vertices}]),
+    history('y',[{year:0,features:[y.feature],vertices:y.vertices}]),
+    history('z',[{year:0,features:[z.feature],vertices:z.vertices}]),
+  ]);
+  const at=timePointYear(3200), built=buildAffiliationProposalForTargets(featuresAt(before,at),[fid('x')],parentExisting(fid('destination')),{
+    idState:createIdGeneratorState(),now:()=>1,reservedIds:collectRawIds(before),vertexStore:verticesAt(before,at),
+  });
+  if(built.status===AFFILIATION_STATUS.Rejected)throw new Error(built.message);
+  const result=createLiveAffiliationBinding({getRoot:()=>before}).startProcess(toAffiliationEditProposal(built.proposal,at));
+  if(result.status!==PROCESS_STATUS.Committed)throw new Error(result.status);
+  const changes=affiliationRecordChanges(before,result.state,calendar);
+  expect(changes).not.toBeNull();
+  expect(changes?.some(c=>c.owner===fid('origin')&&c.at.year===0)).toBe(false);
+  expect(changes?.some(c=>c.owner===fid('origin')&&c.at.year===3200)).toBe(true);
+  expect(featuresAt(result.state,timePointYear(3400)).find(f=>f.id===fid('x'))?.parentId).toBe(fid('destination'));
+});
 it.each([B191_ABSENT_YEAR,B191_RETURNED_YEAR])('B191/B466: P が存在するかに依らず試した錨の差を取る (%i)',year=>{
   const before=b191Root(), at=timePointYear(year);
   const built=buildAffiliationProposalForTargets(featuresAt(before,at),[B191_CHILD],parentNone,{

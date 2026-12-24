@@ -415,16 +415,21 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   },[previewRequest]);
   const previewPending=previewRequest!==null && previewResult?.request!==previewRequest;
   const recordLines=useMemo<readonly string[]>(()=>{
-    if(previewRequest===null || decision===null)return [];
+    if(previewRequest===null)return [];
+    // 名前を入れる前でも試しの差分はある。確定用の decision は null のまま、
+    // 表示にだけ「新しく作る上位領域」を当てる（B485）。仮の内部名は表示しない。
+    const shownDecision=decision??(decisionShape?.kind==='create'
+      ? {...decisionShape,spec:{name:REPARENT_TEXT.newAggregateWithoutName}}:null);
+    if(shownDecision===null)return [];
     if(previewPending)return [REPARENT_STRINGS.previewRecordsChecking];
     const presentation=previewResult?.presentation;
     if(presentation===undefined || presentation===null)return [REPARENT_STRINGS.previewRecordsUnavailable];
-    const lines=typeof presentation==='function' ? presentation(decision,{
+    const lines=typeof presentation==='function' ? presentation(shownDecision,{
       ...directDomainNameOverrideOf(directDomainName),
       ...(carryForPreview===undefined ? {} : {carryAcrossAbsence:carryForPreview}),
     }) : presentation;
     return lines??[REPARENT_STRINGS.previewRecordsUnavailable];
-  },[previewRequest,previewPending,previewResult,decision,directDomainName,carryForPreview]);
+  },[previewRequest,previewPending,previewResult,decision,decisionShape,directDomainName,carryForPreview]);
 
   // 木と後の年の不在の説明も、名前だけを直した描画では数え直さない。
   const previewForest=useMemo(()=>buildForest(features),[features]);
