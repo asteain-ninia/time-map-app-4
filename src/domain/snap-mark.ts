@@ -12,6 +12,7 @@
 // 後の年に動かした角へ前の年で吸着・追加・結合した面が、動きを「同じ番号で座標が違う錨」として読めず取り残される
 // （要件定義書「吸着してから動かしても、逆の順でも、同じ記録になる」）。付け替えの引き継ぎが本当に動く記録で
 // 止まる年には新しい番号から旧番号へ、再開する年には旧番号から新しい番号へも残し、その年から先の呼び名を揃える。
+// 結合が角の番号を作り直す確定も、同じ形で残す（足し方は `editing/rename-marks.ts` の 1 本）。
 //
 // 置き場はプロジェクトの欄（`DomainProject.snapMarks`）である。吸着の付け替えはその年の全部の記録に及ぶので、
 // どの錨にも属さない。錨や履歴は多くの確定が中身から組み直すので、そこに置くと黙って落ちる。プロジェクトは
@@ -41,34 +42,57 @@ export interface SnapMark {
   readonly trackedBefore?: TimePoint | null;
 }
 
+/** 年ごとの呼び名を答える。同じ組なら同じ集合の値を返す。 */
+export type VertexNamesAt = (when: TimePoint) => ReadonlySet<VertexId>;
+
 /**
- * 同じ角の呼び名の変更（`trackedBefore: null` の書き置き）でつながる id の全部（`id` 自身を含む）。
- * 頂点を動かして新しい番号へ付け替えた角は、年によって旧番号でも新しい番号でも引かれる。
- * 辺の両端を番号で突き合わせる所（辺に足した頂点・分割の切り口をほかの年の錨へ入れる所）は、
- * 両端をこの組で探さないと、付け替えの後の年の辺を見つけられず、操作の順で記録が変わる。
- * 別の頂点への吸着（`trackedBefore` 省略）は同じ角ではないので数えない。純粋。
+ * `at` の年に `ids` と呼ばれる角が、ほかの年に持つ呼び名（`ids` 自身を含む）。頂点を動かして新しい番号へ付け替えた角・
+ * 合体（結合）や分割で番号を作り直した角は、年によって旧番号でも新しい番号でも引かれる。辺の両端を番号で突き合わせる所
+ * （辺に足した頂点・分割の切り口をほかの年の錨へ入れる所）は、その錨の始まる年の呼び名で探す。
+ *
+ * - `at` より新しい書き置きは `from` → `to` に、その書き置きの年から足す。`at` までの書き置きは `to` → `from` に、その
+ *   書き置きの年より前だけに足す。途中で向きを変えない。
+ * - 向きと年を見ないと、別の角が同じ角になる。同じ点の 2 つの角 b・c を 2000 年の結合が 1 つにすると、書き置きは
+ *   「2000 年に c → b」（b を使い回さなければ b → v と c → v）になる。b と c が同じ角なのは 2000 年からで、1000 年の b は
+ *   c でなく、1000 年の c から見ても、b がその角なのは 2000 年からである。
+ * - 別の頂点への吸着（`trackedBefore` 省略）は同じ角ではないので数えない。
+ * - 分割の後に元の地物の側だけが元の番号へ戻る書き置き（`trackedBefore` に年がある）は、期限（{@link snapMarkApplies}）を見ずに
+ *   たどる。`at` の年の切り口は片と元の地物が同じ番号で共有しているので、番号だけではどちらの側かを決められない。ここで止めると、
+ *   切り口に足した頂点が、元の地物のより新しい年の錨に入らず T 字が残る。入れてよい錨かは、呼び手が辺の位置で決める。
+ *
+ * `marks` は年の昇順（{@link appendSnapMarks} の約束）。純粋。
  */
-export function vertexNameAliases(
+export function vertexNamesOver(
   marks: readonly SnapMark[] | undefined,
-  id: VertexId,
-): ReadonlySet<VertexId> {
-  const aliases = new Set<VertexId>([id]);
-  if (marks === undefined) return aliases;
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const mark of marks) {
-      if (mark.trackedBefore !== null) continue;
-      if (aliases.has(mark.from) && !aliases.has(mark.to)) {
-        aliases.add(mark.to);
-        grew = true;
-      } else if (aliases.has(mark.to) && !aliases.has(mark.from)) {
-        aliases.add(mark.from);
-        grew = true;
-      }
-    }
+  ids: ReadonlySet<VertexId>,
+  at: TimePoint,
+  calendar: Calendar,
+): VertexNamesAt {
+  // その年の名前の組が変わる年と、変わった後（`at` より前へは、変わる前）の組。`at` から遠ざかる順。
+  type Step = { readonly year: TimePoint; readonly names: ReadonlySet<VertexId> };
+  const later: Step[] = [];
+  const earlier: Step[] = [];
+  const list = marks ?? [];
+  let names = ids;
+  for (const mark of list) {
+    if (mark.trackedBefore === undefined || !names.has(mark.from) || names.has(mark.to)) continue;
+    if (compareTime(mark.at, at, calendar) <= 0) continue;
+    names = new Set([...names, mark.to]);
+    later.push({ year: mark.at, names });
   }
-  return aliases;
+  names = ids;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const mark = list[i]!;
+    if (mark.trackedBefore === undefined || !names.has(mark.to) || names.has(mark.from)) continue;
+    if (compareTime(mark.at, at, calendar) > 0) continue;
+    names = new Set([...names, mark.from]);
+    earlier.push({ year: mark.at, names });
+  }
+  if (later.length === 0 && earlier.length === 0) return () => ids;
+  return (when) =>
+    later.filter((step) => compareTime(step.year, when, calendar) <= 0).at(-1)?.names ??
+    earlier.filter((step) => compareTime(when, step.year, calendar) < 0).at(-1)?.names ??
+    ids;
 }
 
 /** 2 つの書き置きが同じか（同じ年に、同じ頂点を同じ頂点へ、同じ範囲で）。列に同じ書き置きを 2 つ置かないための判定。純粋。 */

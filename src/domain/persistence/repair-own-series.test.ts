@@ -72,6 +72,33 @@ describe('記録の置き場の検出（B58）', () => {
     expect(found[0]!.featureNames).toEqual(['agg-A', 'A0-1200', 'leaf-A1', 'leaf-A2']);
   });
 
+  it('名前が空白・見えない文字・内部 id だけなら、報告の名前は空にする', () => {
+    const project = nestedProject();
+    const first = project.histories[0]!;
+    const entries = first.series.entries.map((entry) => ({
+      ...entry,
+      anchor: {
+        ...entry.anchor,
+        snapshot: {
+          ...entry.anchor.snapshot,
+          features: entry.anchor.snapshot.features.map((feature) => {
+            if (String(feature.id) === 'A1') {
+              return withAttributes(feature, createBasicAttributes(' \u200b ', 0, 1));
+            }
+            if (String(feature.id) === 'A2') {
+              return withAttributes(feature, createBasicAttributes('A2', 0, 1));
+            }
+            return feature;
+          }),
+        },
+      },
+    }));
+    const histories = [{ ...first, series: { entries } }, ...project.histories.slice(1)];
+    expect(detectRecordsOutsideOwnSeries(histories)[0]?.featureNames).toEqual([
+      'agg-A', 'A0-1200', '', '',
+    ]);
+  });
+
   it('読み込みの検査も同じ 3 件を言い、ほかは言わない', () => {
     const project = nestedProject();
     expect(checkConsistency(project, CAL).inconsistencies).toEqual(detectRecordsOutsideOwnSeries(project.histories));

@@ -741,39 +741,35 @@ describe('startProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', (
   });
 });
 
-describe('B421・B478: 共有解除の抑えへ伝える引きの終わり', () => {
+describe('B421: 共有解除の抑えの引きの始まりと終わり', () => {
   function setupSuppression() {
     const events: string[] = [];
     const { dispatcher } = setup(vertexHit(asFeatureId('L'), asVertexId('v0')), {
-      settleSnapSuppression: () => events.push('settle'),
-      onReleased: () => events.push('released'),
+      snapSuppressionDrag: {
+        begin: () => events.push('begin'),
+        settle: (committed) => events.push(`settle:${committed}`),
+      },
     });
-    const press = (): void => {
-      dispatcher.pointerDown(ptr(1, 10, 10));
-      events.length = 0;
-    };
-    return { dispatcher, events, press };
+    return { dispatcher, events };
   }
 
-  it('確定した引きでは、抑えを新しい番号へ写す確定の処理の後に伝える', () => {
-    const { dispatcher, events, press } = setupSuppression();
-    press();
-    dispatcher.pointerMove(ptr(1, 40, 40));
-    dispatcher.pointerUp(ptr(1, 40, 40));
-    expect(events).toEqual(['released', 'settle']);
-  });
+  it('確定した引きでは解けた抑えをそのままにし、取り消しとクリックでは戻す', () => {
+    const committed = setupSuppression();
+    committed.dispatcher.pointerDown(ptr(1, 10, 10));
+    committed.dispatcher.pointerMove(ptr(1, 40, 40));
+    committed.dispatcher.pointerUp(ptr(1, 40, 40));
+    expect(committed.events).toEqual(['begin', 'settle:true']);
 
-  it('取り消しとクリックでも伝える', () => {
     const cancelled = setupSuppression();
-    cancelled.press();
+    cancelled.dispatcher.pointerDown(ptr(1, 10, 10));
     cancelled.dispatcher.pointerMove(ptr(1, 40, 40));
     expect(cancelled.dispatcher.cancelSelectEdit()).toBe(true);
-    expect(cancelled.events).toEqual(['settle']);
+    expect(cancelled.events).toEqual(['begin', 'settle:false']);
 
     const clicked = setupSuppression();
-    clicked.press();
+    clicked.dispatcher.pointerDown(ptr(1, 10, 10));
     clicked.dispatcher.pointerUp(ptr(1, 10, 10));
-    expect(clicked.events).toEqual(['settle']);
+    expect(clicked.events).toEqual(['begin', 'settle:false']);
   });
 });
 
@@ -849,7 +845,7 @@ describe('startProcessFor: 計算の結果があとから届く', () => {
       buildSnapshot: () => buildSnapshot({ feature: FEATURE, vertices: [] }),
       onReleased: () => log.push('結果'),
       onPreview: (session) => log.push(session === null ? '下書きなし' : `下書き ${session.preview.lon}`),
-      settleSnapSuppression: () => log.push('締め'),
+      snapSuppressionDrag: { begin: () => {}, settle: (committed) => log.push(`締め:${committed}`) },
     });
     const hit = vertexHit(asFeatureId('L'), asVertexId('v0'));
     port.begin(hit, { x: 10, y: 10 }, NO_MODIFIERS);
@@ -863,7 +859,7 @@ describe('startProcessFor: 計算の結果があとから届く', () => {
     const t = setup();
     expect(t.log).toEqual(['計算', HELD]);
     t.deliver(RESULT);
-    expect(t.log.slice(2)).toEqual(['下書きなし', '結果', '締め']);
+    expect(t.log.slice(2)).toEqual(['締め:false', '下書きなし', '結果']);
   });
 
   it('計算の間の次の押下・移動・離しは受けず、下書きも変えない', () => {
@@ -879,13 +875,13 @@ describe('startProcessFor: 計算の結果があとから届く', () => {
   it('結果が無ければ（取りやめた・前提が変わった）、何も渡さず引く前へ戻す', () => {
     const t = setup();
     t.deliver(undefined);
-    expect(t.log.slice(2)).toEqual(['下書きなし', '締め']);
+    expect(t.log.slice(2)).toEqual(['締め:false', '下書きなし']);
   });
 
   it('計算の間に引きを取り消したら、あとから届いた結果は受け取らない', () => {
     const t = setup();
     t.port.cancel();
     t.deliver(RESULT);
-    expect(t.log.slice(2)).toEqual(['下書きなし', '締め']);
+    expect(t.log.slice(2)).toEqual(['締め:false', '下書きなし']);
   });
 });

@@ -27,7 +27,7 @@ import {
 } from '../vertex';
 import type { WorldCoordinate } from '../coordinate';
 import { quantizedEqual } from '../geometry/index';
-import { vertexIdLists, type EdgeBearingList } from './shape-neutral-vertex';
+import { storeHoldsAny, vertexIdLists, type EdgeBearingList } from './shape-neutral-vertex';
 import { repointThroughRemap } from './vertex-repoint';
 import { recordInSeriesAt } from './containing-history';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
@@ -377,18 +377,25 @@ export function vertexTracksAfter(
     return held;
   };
   /**
-   * `at` の年に `id` を引く記録の、その頂点の座標（その年に効いている錨の、地物が引いている体）。無ければ
-   * undefined。書き置きが追っている頂点に当たったときだけ呼ぶ。
+   * `at` の年に `ids` を引く記録の、その頂点の座標（その年に効いている錨の、地物が引いている体。先の履歴を採る）。引く記録の
+   * 無い頂点は入れない。大きな面の付け替えでは何千件も当たるので、1 件ずつ全部の履歴を探さず、1 回でまとめて引く。
    */
-  const citedBodyAt = (at: TimePoint, id: VertexId): WorldCoordinate | undefined => {
+  const citedBodiesAt = (at: TimePoint, ids: ReadonlySet<VertexId>): ReadonlyMap<VertexId, WorldCoordinate> => {
+    const found = new Map<VertexId, WorldCoordinate>();
+    if (ids.size === 0) return found;
     for (const h of histories) {
       const r = resolveAt(h.series, at, calendar);
-      if (r.kind !== 'present') continue;
+      if (r.kind !== 'present' || !storeHoldsAny(r.entry.anchor.snapshot.vertices, ids)) continue;
       const { features, vertices } = r.entry.anchor.snapshot;
-      const body = getVertex(vertices, id);
-      if (body !== undefined && features.some((f) => referencedVertexIds(f).includes(id))) return body.coordinate;
+      for (const f of features) {
+        for (const id of referencedVertexIds(f)) {
+          if (!ids.has(id) || found.has(id)) continue;
+          const body = getVertex(vertices, id);
+          if (body !== undefined) found.set(id, body.coordinate);
+        }
+      }
     }
-    return undefined;
+    return found;
   };
   /** `year` の直前まで効いている錨の地物が `id` を引いているか。 */
   const citedJustBefore = (year: TimePoint, id: VertexId): boolean =>
@@ -477,6 +484,9 @@ export function vertexTracksAfter(
         });
       }
     }
+    const arrived = new Set<VertexId>();
+    for (const [origin, { id }] of reached) if (id !== current.get(origin)!.id) arrived.add(id);
+    const bodies = citedBodiesAt(year, arrived);
     for (const [origin, { id, name, at }] of reached) {
       // 行き着いた先が今と同じ id なら、同じ角を持ち続けているので年は変えず、途中の呼び名だけを足す（どちらの側の角かを読む）。
       if (id === current.get(origin)!.id) {
@@ -484,7 +494,7 @@ export function vertexTracksAfter(
         names.set(origin, { ...name, since: held.since, former: new Set([...held.former, ...name.former]) });
         continue;
       }
-      const coordinate = citedBodyAt(year, id);
+      const coordinate = bodies.get(id);
       if (coordinate === undefined) continue;
       note(origin, { start: at ?? year, id, coordinate });
       names.set(origin, name);

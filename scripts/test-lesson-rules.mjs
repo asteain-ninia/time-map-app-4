@@ -207,6 +207,7 @@ export const RAW_PARENT_ID_READ_FILES = {
   'src/ui/reparent/useReparentTool.ts':
     '地物の記録ではなく、確定へ渡した行き先の選択（ParentDecision）の値。重なりの画面をやめたとき、選んでいた行き先へ戻す',
   'src/ui/reparent/ParentTreePicker.tsx': '親選びの木の材料へ記録の所属を写す。木は森（buildForest）で組む',
+  'src/ui/reparent/record-preview.ts': '試した提案で新設する段のIDをたどり、差分の直轄領の記録が指す上位領域の記録名を parentLookAt で読む。実効の親子や存在の断面は判定しない',
   'src/ui/property/unend-confirm.ts':
     '終わりを外す・延ばす前の確認の材料。記録どうしの所属の比較（後の記録・下位領域がこの地物を指すか・直轄領が指すか）と、指す上位領域が延ばした期間に存在するかの区間計算（existenceIntervals）で、年の断面の上位領域そのものは読まない。所属の言い方は記録の所属で引く（存在しない期間は「戻らない上位領域」の行で別に言う）',
   'src/ui/consistency-resolution.ts':
@@ -252,6 +253,8 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
   'src/domain/vertex.ts': '頂点の値どうしの等しさ（id と体のビット）',
   'src/domain/vertex-coordinate-invariant.ts':
     '同じ番号の体の表記の割れ（同じ点だが表記が違う）を数える検査。同じ点かは samePointKey で先に分け、表記まで揃っているかだけを coordinatesEqual で問う',
+  'src/domain/vertex-reuse.ts':
+    '結合の結果地物が元の頂点の番号を使い回してよいかを、同じ id の体の記録が後ろの錨でも表記まで同じかで決める。表記が違うまま使い回すと、同じ年に同じ id の体の記録が割れる（B515）',
   'src/ui/map/edit-session-snapshot.ts':
     '動いた頂点に新しい番号を与えるか問う所。保存する体が動かす前の記録と表記まで同じなら旧番号を保つ。記録の経度が [-180, 180) の外にある頂点は、別に samePointAcrossSeam で同じ場所かを問う（頂点不変化）',
   'src/ui/consistency-command.ts':

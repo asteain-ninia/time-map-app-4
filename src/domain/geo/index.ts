@@ -51,6 +51,7 @@ export {
   rewrapReplicas,
   ringsShareVertexAcrossSeam,
   anchorLonToRef,
+  wholeTurnsOver,
   unwrapRingAnchored,
   ringLonExtentCenter,
   referenceLonForMultiPolygon,

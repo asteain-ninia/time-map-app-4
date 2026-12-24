@@ -188,6 +188,20 @@ describe('B440: 2 つの面の境をまたいで重ねた面を優先すると�
   });
 });
 
+/** 修復で、`cut` が関わる重なりは全部 `cut` から差し引く。 */
+function repairBySubtractingFrom(root: DomainRoot, cut: Face): DomainRoot {
+  const rows = buildRepairRows(checkConsistency(root, CAL), { project: root, calendar: CAL });
+  let choices = defaultRepairChoices(rows);
+  for (const row of rows) {
+    if (row.inconsistency.featureIds.includes(cut.feature.id)) {
+      choices = setRepairChoice(choices, row.index, { adjust: cut.feature.id });
+    }
+  }
+  const out = applyChosenRepairs(root, rows, choices, CAL);
+  if (out.outcome !== REPAIR_OUTCOME.Applied) throw new Error(`修復が当たらない: ${out.outcome}`);
+  return out.project;
+}
+
 describe('B448: 修復の差し引きで片方だけ削っても、削った面の新しい角は隣と共有頂点になる', () => {
   // 西と東は境 (10,0)–(10,10) を共有頂点でつないでいる。客は 1000〜1200 年に両方へ重なる（ファイルに元からある重なり）。
   // 修復で、西×客は西から差し引き、東×客は残す。西の新しい角 (10,5) は、西と東が共有していた境の途中にできる。
@@ -196,18 +210,7 @@ describe('B448: 修復の差し引きで片方だけ削っても、削った面�
   const guest = face('客', [[5, 5], [15, 5], [15, 15], [5, 15]]);
   const before = rootOf([history(west, 900), history(east, 900), history(guest, 1000, 1200)]);
 
-  function subtractFromWestOnly(): DomainRoot {
-    const rows = buildRepairRows(checkConsistency(before, CAL), { project: before, calendar: CAL });
-    let choices = defaultRepairChoices(rows);
-    for (const row of rows) {
-      if (row.inconsistency.featureIds.includes(west.feature.id)) {
-        choices = setRepairChoice(choices, row.index, { adjust: west.feature.id });
-      }
-    }
-    const out = applyChosenRepairs(before, rows, choices, CAL);
-    if (out.outcome !== REPAIR_OUTCOME.Applied) throw new Error(`修復が当たらない: ${out.outcome}`);
-    return out.project;
-  }
+  const subtractFromWestOnly = (): DomainRoot => repairBySubtractingFrom(before, west);
 
   it('東にも同じ頂点が入り、西と東の境に T 字が残らない', () => {
     const after = subtractFromWestOnly();
@@ -225,5 +228,23 @@ describe('B448: 修復の差し引きで片方だけ削っても、削った面�
     // 客が居なくなった年は、西も元の形へ戻る。
     expect(areaAt(after, '西', 1100)).toBe(75);
     expect(areaAt(after, '西', 1300)).toBe(100);
+  });
+});
+
+describe('B448: 残す面の角が、削る面と隣の境の上にちょうど乗っていても、3 つの面が頂点を共有する', () => {
+  // 左と右は境 (6,0)–(6,10) を共有頂点でつないでいる。中は右に重なり、左の辺が (6,4)–(6,6) で境に接する。
+  const left = face('左', [[0, 0], [6, 0, 'p'], [6, 10, 'q'], [0, 10]]);
+  const middle = face('中', [[6, 4], [9, 4], [9, 6], [6, 6]]);
+  const right = face('右', [[6, 0, 'p'], [13, 0], [13, 10], [6, 10, 'q']]);
+
+  it('修復で右から差し引くと、中の角 (6,4) と (6,6) が左にも右にも入る', () => {
+    const after = repairBySubtractingFrom(rootOf([history(left, 1000), history(middle, 1000), history(right, 1000)]), right);
+    for (const lat of [4, 6]) {
+      const corner = idAt(after, '中', 1000, 6, lat);
+      expect(corner).toBeDefined();
+      expect([idAt(after, '左', 1000, 6, lat), idAt(after, '右', 1000, 6, lat)]).toEqual([corner, corner]);
+    }
+    expect(tJunctions(after)).toEqual([]);
+    expect([areaAt(after, '左', 1000), areaAt(after, '右', 1000)]).toEqual([60, 64]);
   });
 });

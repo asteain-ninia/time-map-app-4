@@ -59,7 +59,7 @@ export interface OverlapPair {
    */
   readonly overlap: GeoMultiPolygon;
   /**
-   * 重なりが、太さが座標の 1 目盛りに満たない片だけ（`geometry/boolean-ops.ts` の `overlapIsBelowGrid`。B457 の残り）。
+   * 重なりが、全部の所が座標の目盛りより細い片だけ（`geometry/boolean-ops.ts` の `overlapIsBelowGrid`。B457 の残り）。
    * 座標は目盛りより細かく表せないので、こういう重なりは、どちらの面を削っても丸めで残ることがある。
    *
    * 検出はこの重なりも返す。削れば消える形が多いので、重なりの解決は、残っているあいだ削り続ける。数えない所が
@@ -69,7 +69,8 @@ export interface OverlapPair {
    *   - 形を変えない編集の確定の検査（`ui/consistency-overlap-detector.ts` の `detectAllOverlaps`）: 前から在る
    *     重なりとして聞かない。
    *   - 読み込みの修復の差し引き（`ui/file-ops/repair-overlap-subtract.ts`）: 削った後に残っていても断らない。
-   * 太さが 1 目盛り以上の片が 1 つでもあれば付かない（細長くても重なりと数える）。
+   * 目盛りより太い所が 1 か所でもあれば付かない。幅 1 目盛りの細長い重なりも、長い細片の端に付いた小さな土地も、
+   * 重なりと数える。
    */
   readonly belowGrid?: true;
 }

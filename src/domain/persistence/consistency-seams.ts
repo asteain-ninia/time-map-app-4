@@ -24,7 +24,7 @@
 import type { AnchorEntry } from '../anchor-series';
 import { resolveAt } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
-import { FEATURE_KIND, type Feature } from '../feature';
+import { FEATURE_KIND, visibleFeatureName, type Feature } from '../feature';
 import { anchorLonToRef, normalizeCoordinate } from '../geo/seam';
 import type { FeatureId, VertexId } from '../ids';
 import { idToString, stringTupleKey } from '../ids';
@@ -174,7 +174,7 @@ class FindingSink {
       finding: {
         detail,
         featureIds: [a.feature.id, b.feature.id],
-        featureNames: [a.feature.attributes.name, b.feature.attributes.name],
+        featureNames: [visibleFeatureName(a.feature) ?? '', visibleFeatureName(b.feature) ?? ''],
         atTime: this.times[slice]!,
       },
     });

@@ -26,6 +26,7 @@ import {
   quantizeCoordinate,
   type GeoPolygon,
   type GeoRing,
+  type PointLocation,
 } from '../geometry/index';
 import { childrenOf } from '../ring-hierarchy';
 import { RING_KIND, type Ring, type Shape } from '../ring';
@@ -77,8 +78,12 @@ export function onBranchOfRing(point: WorldCoordinate, ring: GeoRing): WorldCoor
  * ambiguous hole (consistent with U06's boundary-contact convention).
  */
 export function strictlyInsideRing(point: WorldCoordinate, ring: GeoRing): boolean {
+  return locateOnBranch(point, ring) === POINT_LOCATION.Inside;
+}
+
+function locateOnBranch(point: WorldCoordinate, ring: GeoRing): PointLocation {
   const poly: GeoPolygon = [ring];
-  return pointInPolygon(quantizeCoordinate(onBranchOfRing(point, ring)), poly) === POINT_LOCATION.Inside;
+  return pointInPolygon(quantizeCoordinate(onBranchOfRing(point, ring)), poly);
 }
 
 /**

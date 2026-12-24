@@ -113,6 +113,8 @@ import {
   ReparentToolController,
   type ReparentChoice,
 } from './reparent/index';
+import { affiliationRecordPresentation } from './reparent/record-preview';
+import type { ReparentPreviewTrial } from './reparent/useReparentTool';
 import './reparent/reparent.css';
 import {
   SurveyToolController,
@@ -2174,6 +2176,11 @@ export function App(): JSX.Element {
     [store, statusMessageStore],
   );
 
+  const reparentRecordPreviewOf = useCallback(
+    (before: DomainRoot, trial: ReparentPreviewTrial<DomainRoot>) => affiliationRecordPresentation(before,trial,calendar),
+    [calendar],
+  );
+  const reparentAnchorTime=useCallback(()=>store.getState().currentTime,[store]);
   const {
     parentAbsenceNoticeOf,
     mergeParentAbsenceNoticeOf,
@@ -2184,6 +2191,7 @@ export function App(): JSX.Element {
     reparentAbsenceCrossingNoticeOf,
     reparentCycleNoticeOf,
     reusedDirectDomainNameOf,
+    reusedDirectDomainNamesOf,
     recordedNameOf,
   } = useToolPreviewNotices(store, calendar);
 
@@ -2850,6 +2858,7 @@ export function App(): JSX.Element {
         onRefusal: announceRefusal,
         // 増分 4 の 2 回目の手直し: やり直して通ったことを状態行へ出す口（古い断りの上書き）。
         onResult: announceResult,
+        statusMessages: statusMessageStore,
         // 増分 4 / E-6: Ctrl+F（「地物を検索」）の行き先。
         filterFocus: ledgerFilterFocusStore,
         // 増分 4 の手直し B8: Alt+↑ / Alt+↓ / F2 の行き先。
@@ -2889,6 +2898,7 @@ export function App(): JSX.Element {
       anchorStartEditStore,
       propertyDraftStatus,
       ledgerDraftStatus,
+      statusMessageStore,
     ],
   );
 
@@ -3233,7 +3243,7 @@ export function App(): JSX.Element {
               describeAbsent={describeAbsentTarget}
               resolveStore={reparentBootstrap.resolveStore}
               resolveReservedIds={reparentBootstrap.resolveReservedIds}
-              anchorTime={() => store.getState().currentTime}
+              anchorTime={reparentAnchorTime}
               screenToWorld={screenToWorld}
               featureAtPoint={reparentBootstrap.featureAtPoint}
               resolveShapes={reparentBootstrap.resolveShapes}
@@ -3248,9 +3258,11 @@ export function App(): JSX.Element {
               openOptionsRequest={reparentOpenRequest}
               parentAbsenceNotice={parentAbsenceNoticeOf}
               carryNotice={reparentCarryNoticeOf}
+              recordPreview={reparentRecordPreviewOf}
               absenceCrossingNotice={reparentAbsenceCrossingNoticeOf}
               cycleNotice={reparentCycleNoticeOf}
               reusedDirectDomainName={reusedDirectDomainNameOf}
+              reusedDirectDomainNames={reusedDirectDomainNamesOf}
               recordedNameOf={recordedNameOf}
             />
             {/* U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) controller,

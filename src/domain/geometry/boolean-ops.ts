@@ -28,6 +28,7 @@
 import polygonClipping from 'polygon-clipping';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import {
   checkMultiPolygonInvariants,
   type InvariantViolation,
@@ -41,6 +42,7 @@ import {
 } from './predicates';
 import { QUANTIZE_SCALE, quantizeMultiPolygon, toCell } from './quantize';
 import { restoreCutBoundary } from './restore-cut-boundary';
+import { isSliverPolygon } from './sliver';
 import {
   EMPTY_MULTI_POLYGON,
   type GeoMultiPolygon,
@@ -674,7 +676,8 @@ export function intersection(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpR
 
 /**
  * {@link settle} の組み直しの上限。乱数ではほぼ全部が 3 回以内に収まる。共通部分が半分まで組み直しても収まらないとき
- * だけ、太さが 1 目盛りに満たない片を落とす（{@link dropThinPieces}）。
+ * だけ、全部の所が目盛りより細い片を落とす（{@link dropThinPieces}）。4 分の 3 まで組み直しても収まらなければ、
+ * いちばん小さい片も落とす（{@link dropSmallestPiece}）。
  */
 const SETTLE_LIMIT = 16;
 
@@ -688,8 +691,9 @@ const SETTLE_LIMIT = 16;
  *     その前に辺を近くの頂点へ通す。{@link bendThroughNearVertices}）。
  *   - カーネルが、桁の大きい度の座標でほぼ同じ所を通る辺を追えずに例外を投げる（重なる範囲の近くを原点にした
  *     目盛りの整数で計算する。差と積の丸めが小さくなり、同じ形が解ける。それでも投げたら原点を替える）。
- * `intersection` より境が動くのは、組み直すときに半目盛り以内の頂点へ辺を寄せる分と、いつまでも収まらない形で太さ
- * 1 目盛り未満の片を落とす分だけ。それより大きな共通の土地を、無いとは答えない。
+ * `intersection` より境が動くのは、組み直すときに半目盛り以内の頂点へ辺を寄せる分と、いつまでも収まらない形で片を
+ * 落とす分だけ。落とすのは、全部の所が目盛りより細い片と、それでも収まらないときの小さい片で、大きな
+ * 共通の土地が残っているのに無いとは答えない。
  *
  * 組み直しは丸めた辺の交点に新しい頂点を作る。面を作る演算（分割・穴あけ）が使うと、対になる差分の側に無い頂点が
  * できるので、`intersection` の出口には入れない。
@@ -758,6 +762,7 @@ function settleAround(
     }
     raw = normalizeUnion(bendThroughNearVertices(toCells(rounded, origin)));
     if (op === BOOLEAN_OP.Intersection && i >= SETTLE_LIMIT / 2) raw = dropThinPieces(raw);
+    if (op === BOOLEAN_OP.Intersection && i >= (SETTLE_LIMIT * 3) / 4) raw = dropSmallestPiece(raw);
   }
   return { status: BOOLEAN_OP_STATUS.Rejected, op, violations };
 }
@@ -866,31 +871,37 @@ function bendThroughNearVertices(mp: LibMultiPolygon): LibMultiPolygon {
 }
 
 /**
- * 輪の太さ（倍面積 ÷ 最も長い辺）が 1 目盛りに満たないか。`ring` は目盛りを単位にした点（原点はどこでもよい）。
- * 座標は目盛りより細かく表せないので、この太さの土地は、削っても丸めで元の形へ戻る。
+ * 座標の目盛りより細い片の幅の上限（目盛り。{@link isSliverPolygon} の測り方）。帯なら幅 0.5 目盛り、細長い三角なら
+ * 高さ 1 目盛りまで。座標は目盛りより細かく表せないので、この細さの土地は、削っても丸めで元の形へ戻る。
  */
-function thinnerThanGrid(ring: readonly LibPair[]): boolean {
-  const first = ring[0];
-  if (first === undefined) return false;
-  const [ox, oy] = first;
-  let area2 = 0;
-  let longest = 0;
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    area2 += (a[0] - ox) * (b[1] - oy) - (a[1] - oy) * (b[0] - ox);
-    longest = Math.max(longest, Math.hypot(b[0] - a[0], b[1] - a[1]));
-  });
-  return Math.abs(area2) < longest;
-}
+const BELOW_GRID_WIDTH = 0.5;
 
 /**
- * 太さが 1 目盛りに満たない片（{@link thinnerThanGrid}）を落とす。カーネルが、ほぼ平行な細片どうしを交わったまま返し
+ * 頂点を目盛りへ丸めた形で見るときの上限。丸めで頂点が動くので、丸める前は {@link BELOW_GRID_WIDTH} に収まる片が、
+ * 途中の頂点の所で少し太くなる。丸めた形を切った台形は高さが 1 目盛り以上あるので、この上限なら、頂点が密に
+ * 並んでいても、横に 3 目盛りより広い所を必ず見つける（1 にすると見落とす）。
+ */
+const BELOW_GRID_WIDTH_ROUNDED = 0.75;
+
+/**
+ * 全部の所が目盛りより細い片（{@link BELOW_GRID_WIDTH_ROUNDED}）を落とす。カーネルが、ほぼ平行な細片どうしを交わったまま返し
  * 続けて組み直しが止まる形で、残りの大きな土地まで答えられなくなるのを防ぐ（B457 の乱数で 60 万組に 1 件）。
  * 組み直しで収まる形には使わない（面積の検算に渡す答えを変えない）。差にも使わない（落ちるのが、削った後に
  * 残る土地になる。面積の検算は細い片が消えたことに気づかない）。
  */
 function dropThinPieces(mp: LibMultiPolygon): LibMultiPolygon {
-  return mp.filter((poly) => !thinnerThanGrid(poly[0]!));
+  return mp.filter((poly) => !isSliverPolygon(poly, BELOW_GRID_WIDTH_ROUNDED));
+}
+
+/**
+ * 片が 2 つ以上あるとき、いちばん小さい片を落とす。小さな土地の付いた細片が、大きな片と交わったまま組み直しが止まる
+ * 形で使う。断ると、重なりの検出が大きな重なりまで「無い」と読む。落とした土地は、大きな片を削った後の検出で見つかる。
+ */
+function dropSmallestPiece(mp: LibMultiPolygon): LibMultiPolygon {
+  if (mp.length < 2) return mp;
+  const areas = mp.map((poly) => Math.abs(planarRingSignedAreaX2(poly[0]!.map(([lon, lat]) => ({ lon, lat })))));
+  const smallest = areas.indexOf(Math.min(...areas));
+  return mp.filter((_, i) => i !== smallest);
 }
 
 /**
@@ -898,14 +909,13 @@ function dropThinPieces(mp: LibMultiPolygon): LibMultiPolygon {
  * 見つけた重なりに印を付けるのに使う。目盛りより細い共通部分は、どちらの面を削っても丸めで残り、重なりの解決が
  * 終わらない。
  *
- * 丸めた答えと、丸める前のカーネルの答えの両方で、どの片の外周も太さが 1 目盛りに満たないときだけ真
- * （{@link thinnerThanGrid}）。丸めた答えだけで決めると、丸める前は太さ 2 目盛りほどある細片を、丸めで細く見える
- * だけで「目盛りより細い」と読む。丸める前の答えを計算できなければ偽（重なりとして数える）。
+ * 丸めた答えと、丸める前のカーネルの答えの両方で、どの片も全部の所が目盛りより細いときだけ真
+ * （{@link isSliverPolygon}）。長い細片の端に付いた小さな土地も、重なりとして数える。丸めた答えだけで決めると、
+ * 丸める前は高さ 2 目盛りほどある細片を、丸めで細く見えるだけで「目盛りより細い」と読む。丸める前の答えを
+ * 計算できなければ偽（重なりとして数える）。
  */
 export function overlapIsBelowGrid(a: GeoMultiPolygon, b: GeoMultiPolygon, overlap: GeoMultiPolygon): boolean {
-  if (!overlap.every((poly) => thinnerThanGrid((poly[0] ?? []).map((c) => [toCell(c.lon), toCell(c.lat)])))) {
-    return false;
-  }
+  if (!toCells(overlap, { x: 0, y: 0 }).every((poly) => isSliverPolygon(poly, BELOW_GRID_WIDTH_ROUNDED))) return false;
   let subject: GeoMultiPolygon;
   let clip: GeoMultiPolygon;
   try {
@@ -917,7 +927,7 @@ export function overlapIsBelowGrid(a: GeoMultiPolygon, b: GeoMultiPolygon, overl
   for (const origin of settleOrigins(subject, clip)) {
     try {
       const raw = runKernel(BOOLEAN_OP.Intersection, toCells(subject, origin), toCells(clip, origin));
-      return raw.every((poly) => thinnerThanGrid(poly[0]!));
+      return raw.every((poly) => isSliverPolygon(poly, BELOW_GRID_WIDTH));
     } catch {
       // カーネルの例外。次の原点で計算する。
     }

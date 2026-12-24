@@ -109,7 +109,7 @@ export interface Conflict {
    */
   readonly overlap: GeoMultiPolygon;
   /**
-   * 重なりが、どの年でも、太さが座標の 1 目盛りに満たない片だけ（`spatial/overlap.ts` の `OverlapPair.belowGrid`）。
+   * 重なりが、どの年でも、全部の所が座標の目盛りより細い片だけ（`spatial/overlap.ts` の `OverlapPair.belowGrid`）。
    * 太い重なりと同じに聞き、削る。重なりの解決で上限まで削っても残るのがこの行だけなら、確定を断らない
    * （`orchestrator.ts`）。
    */

@@ -83,8 +83,8 @@ export interface UseMergeToolOptions<S> {
   readonly liveRevision?: unknown;
   readonly ids: ShapeToolIdPorts;
   /**
-   * 元の頂点を結んだ国が使い回してよいかの判定を、確定の時点で作って返す（後ろの錨に出てくる
-   * id は使い回さない。`createVertexReuseCheck`）。省略時は常に使い回す。
+   * 元の頂点を結んだ国が使い回してよいかの判定を、確定の時点で作って返す（`createMergeVertexReuseCheck`）。
+   * 省略時は常に使い回す。
    */
   readonly reusableVertex?: () => VertexReuseCheck;
   readonly startProcess: StartMergeProcess<S>;

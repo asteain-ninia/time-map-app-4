@@ -7,6 +7,8 @@
 // these constants by key; no component hardcodes a literal string inline
 // (教訓 5.19: 分岐識別子・表示文言は定数を経由する).
 
+import { FEATURE_NAME_TEXT } from '../strings';
+
 /** 文の終わりの句点（状態行で文を続けるときに、連結する 1 か所で揃える）。 */
 export const SENTENCE_END = '。';
 
@@ -188,9 +190,11 @@ export const APP_STRINGS = {
    */
   vertexDeleteRefusedJunction: (year: string): string =>
     `選んだ頂点は、${year}にほかの面情報の角にもなっているので、削除できません。この面情報からだけ消すと、境が共有頂点でつながらなくなります。`,
-  /** 動かした頂点と吸着先を、同じ地物の同じ輪・線が両方使っているときの断り（FR-32。B483）。 */
-  snapRefusedSameShape: (name: string): string =>
-    `「${name}」は、動かした頂点と吸着先の頂点を両方使っているので、1 つの共有頂点にできません。吸着しない位置で離してください。`,
+  /** B483 / FR-32: 共有する2頂点を同じ輪・線が引いているときの断り。 */
+  vertexShareRefusedSameRing: (name: string | null): string =>
+    `${FEATURE_NAME_TEXT.quoted(name ?? '')}の同じ輪の2つの角が同じ頂点になるため、吸着できません。別の位置へ動かしてください。`,
+  vertexShareRefusedSameLine: (name: string | null): string =>
+    `${FEATURE_NAME_TEXT.quoted(name ?? '')}の同じ線の2つの頂点が同じ頂点になるため、吸着できません。別の位置へ動かしてください。`,
   /**
    * Escape で道具を降りても、一覧の印は残る（司令塔の決定 (6)。印は一覧のもの）。残って
    * いることと外し方を言う（設計適合 指摘 1）。

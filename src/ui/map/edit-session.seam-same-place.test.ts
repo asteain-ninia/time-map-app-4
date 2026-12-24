@@ -1,22 +1,20 @@
-// B460: 経度 180 で記録された頂点を引いて元の場所で離すと、保存する体は -180 に畳まれるが、同じ場所なので動いて
-// いない。番号・書き置き・ほかの地物の歴史の錨が、継ぎ目から離れた同じ形で離したときと同じになること。
+// B460・B544: 経度 180 で記録された頂点を引いて元の場所で離すと、保存する体は -180 に畳まれるが、同じ場所なので
+// 動いていない。継ぎ目から離れた同じ形で離したときと同じく、記録は 1 つも変わらないこと。
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency';
 import { createCoordinate } from '../../domain/coordinate';
 import { RELEASE_OUTCOME } from '../../domain/editing';
-import { createLeafFeature, referencedVertexIds } from '../../domain/feature';
+import { createLeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { checkConsistency } from '../../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { EMPTY_SELECTION, vertexHit } from '../../domain/selection';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
 import { createLiveShapeEditBinding } from '../consistency-binding';
-import { featureByIdAt, verticesAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { createEditSessionPort } from './edit-session-adapter';
 import { buildEditSnapshot } from './edit-session-snapshot';
@@ -64,6 +62,7 @@ function dragB(initial: DomainProject, toLon: number, toLat: number, year = 1000
     ports: binding.ports,
     buildSnapshot: (session) => buildEditSnapshot(ctx, session),
     onReleased: (outcome) => {
+      if (outcome.kind === RELEASE_OUTCOME.NoOp) return;
       if (outcome.kind !== RELEASE_OUTCOME.Processed || outcome.result.status !== PROCESS_STATUS.Committed) {
         throw new Error('確定しない');
       }
@@ -77,47 +76,12 @@ function dragB(initial: DomainProject, toLon: number, toLat: number, year = 1000
   return root;
 }
 
-/** 書き置きと、履歴ごとの錨の始まり・引いている番号・b の経度。 */
-function summary(root: DomainProject): unknown {
-  return {
-    marks: root.snapMarks ?? [],
-    anchors: root.histories.map((h) =>
-      h.series.entries.map((e) => ({
-        start: e.start,
-        ids: e.anchor.snapshot.features.flatMap(referencedVertexIds),
-        heldB: getVertex(e.anchor.snapshot.vertices, asVertexId('b'))?.coordinate.lon,
-      })),
-    ),
-  };
-}
-
 describe('B460: 頂点を元の場所で離したら、経度の表記が変わっても動いていない', () => {
-  it.each([180, -180])('経度 180 の頂点を、地図の %i 度の端で押して離す: 番号も書き置きも体も変わらない', (toLon) => {
-    const root = dragB(loaded(180, -170), toLon, 10);
-    expect(checkConsistency(root, CAL).inconsistencies).toEqual([]);
-    expect(root.snapMarks ?? []).toEqual([]);
-    // 継ぎ目から離れた同じ形で同じ手をしたときと、体の経度のほかは同じ記録になる。
-    const away = dragB(loaded(100, 110), 100, 10);
-    const relabel = (x: unknown): unknown => JSON.parse(JSON.stringify(x).replaceAll('"heldB":100', '"heldB":180'));
-    expect(summary(root)).toEqual(relabel(summary(away)));
-  });
-
-  it('元の場所で離した年の記録は、その後の前の年の移動に付いて来る（継ぎ目から離れた形と同じ）', () => {
-    const lonsAt1500 = (border: number, east: number): unknown => {
-      const root = dragB(dragB(loaded(border, east), border, 10, 1500), border - 2, 10);
-      expect(checkConsistency(root, CAL).inconsistencies).toEqual([]);
-      return ['W', 'E'].map((id) => {
-        const feature = featureByIdAt(root, timePointYear(1500), asFeatureId(id));
-        return feature === undefined
-          ? undefined
-          : referencedVertexIds(feature).map((v) => {
-              const lon = getVertex(verticesAt(root, timePointYear(1500)), v)?.coordinate.lon ?? NaN;
-              return ((lon - border + 540) % 360) - 180;
-            });
-      });
-    };
-    expect(lonsAt1500(180, -170)).toEqual([[-10, 0, -2, -10], [0, 10, 10, -2]]);
-    expect(lonsAt1500(180, -170)).toEqual(lonsAt1500(100, 110));
+  it.each([180, -180])('経度 180 の頂点を、地図の %i 度の端で押して離す: 記録は 1 つも変わらない', (toLon) => {
+    const before = loaded(180, -170);
+    expect(dragB(before, toLon, 10)).toBe(before);
+    const away = loaded(100, 110);
+    expect(dragB(away, 100, 10)).toBe(away);
   });
 
   it('経度 180 の頂点を本当に動かせば、新しい番号になり、-180 側へ畳んで記録する', () => {

@@ -44,7 +44,7 @@ import { liesMidEdge } from '../domain/knife/split-geometry';
 import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
-import { vertexNameAliases } from '../domain/snap-mark';
+import { vertexNamesOver } from '../domain/snap-mark';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 
 // --- U06 difference write-back (applyResolution) ----------------------------
@@ -143,13 +143,14 @@ function sourceForGapRetrim(
   const adjustIds = new Set(referencedVertexIds(adjust));
   // 角も辺の途中の頂点も、後の年で新しい番号へ付け替わっていることがある（頂点を動かした確定）。
   // 番号そのもので引くと、付け替えに付いて行った面同士でも「共有を失った」と読めず、隙間が残る。
-  // 同じ角の呼び名の組（書き置き）で引く。
+  // 同じ角の、その年の呼び名の組（書き置き）で引く。
   const lostCorner = [...cutCorners].some(([corner, track]) => {
-    const cornerNames = vertexNameAliases(original.snapMarks, corner);
+    const namesNow = (id: VertexId) => vertexNamesOver(original.snapMarks, new Set([id]), track.time, calendar)(time);
+    const cornerNames = namesNow(corner);
     if ([...cornerNames].some((id) => priorityIds.has(id))) return false;
     if (![...cornerNames].some((id) => adjustIds.has(id))) return false;
     if (compareTime(track.time, time, calendar) >= 0) return false;
-    const middleNames = vertexNameAliases(original.snapMarks, track.middle);
+    const middleNames = namesNow(track.middle);
     if (![...middleNames].some((id) => priorityIds.has(id))) return false;
     if (![...middleNames].some((id) => adjustIds.has(id))) return false;
     const beforeMiddle = getVertex(verticesAt(original, track.time), track.middle);
@@ -436,8 +437,8 @@ export function applyResolutionAt(
       const unbroken = times.length > 1 ? sourceForBrokenRings(state, work, adjustId, time) : undefined;
       let source = unbroken ?? (inside ? work : sourceForGapRetrim(state, work, resolution, time, cutCorners) ?? work);
       let next = trimAt(source, time, resolution, inside, withheld, sliding, stopAt(adjustId, time));
-      // 壊れた輪を戻した形は、もう優先した面と重ならなくても採る（戻す前は壊れている）。
-      if (source !== work && (next === undefined || (next === source && unbroken === undefined))) {
+      // 壊れた輪を戻した形は、もう優先した面と重ならなくても採る。削り直せなければ、壊れた形へは戻さずに断る。
+      if (unbroken === undefined && source !== work && (next === undefined || next === source)) {
         source = work;
         next = trimAt(work, time, resolution, inside, withheld, sliding, stopAt(adjustId, time));
       }

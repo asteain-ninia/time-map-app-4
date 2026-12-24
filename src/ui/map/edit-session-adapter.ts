@@ -69,7 +69,7 @@ import {
   type SelectionState,
 } from '../../domain/selection';
 import type { WorldCoordinate } from '../../domain/coordinate';
-import type { EditProposal, ProcessResult } from '../../domain/consistency';
+import { PROCESS_STATUS, type EditProposal, type ProcessResult } from '../../domain/consistency';
 import type { TimePoint } from '../../domain/time';
 import type { FeatureId, RingId, VertexId } from '../../domain/ids';
 import type { ScreenPoint } from '../../render';
@@ -249,10 +249,14 @@ export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByToo
   readonly snapDistancePx?: () => number;
   readonly suppressedSnapTargets?: (id: VertexId, position: WorldCoordinate, radius: number, project: WorldToScreen) => readonly VertexId[];
   /**
-   * 共有解除直後の吸着の抑え（B421）へ伝える、引きの終わり。確定・取り消し・クリック・拒否の
-   * どれでも呼ぶ。確定した引きでは、抑えを新しい番号へ写す {@link onReleased} の後に呼ぶ。
+   * 共有解除直後の吸着の抑え（B421）の引きの始まりと終わり。引いている最中に
+   * 吸着の距離の外へ出て解けた抑えは、引きが確定したときだけ解けたままにし、
+   * 取り消し・クリック・拒否など確定しなかった引きでは戻す。
    */
-  readonly settleSnapSuppression?: () => void;
+  readonly snapSuppressionDrag?: {
+    readonly begin: () => void;
+    readonly settle: (committed: boolean) => void;
+  };
   /**
    * Query U10's spatial index for the near-candidate edge / terminal / vertex sets
    * around the current preview world position (the slide & snap inputs for one
@@ -288,6 +292,17 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
   let session: DragSession | null = null;
   // 離して、確定の計算を待っている引き。待っている間は `session` と同じ物。
   let confirming: DragSession | null = null;
+  // 抑えの引きが始まっているか（begin で立て、終わりの全経路で 1 回だけ締める）。
+  let suppressionDragActive = false;
+  function settleSuppression(committed: boolean): void {
+    if (!suppressionDragActive) return;
+    suppressionDragActive = false;
+    deps.snapSuppressionDrag?.settle(committed);
+  }
+  function outcomeCommitted(outcome: ReleaseOutcome<S> | undefined): boolean {
+    return outcome?.kind === RELEASE_OUTCOME.Processed &&
+      outcome.result.status === PROCESS_STATUS.Committed;
+  }
 
   // HB3-4: notify the host of the live session on every transition so it can draw the
   // dragged geometry at its preview position (follows the cursor) and clear it on
@@ -423,10 +438,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
    * RESIDUAL RISK, recorded rather than hidden: a moving vertex whose COMMITTED position
    * already violates FR-28/FR-89 (corrupt or repaired data) ABSTAINS from the intersection
    * instead of vetoing the gesture — freezing every drag of a damaged feature would be the
-   * HB4-2 押下点固着 failure all over again. And the ±360° seam hole in the neighbour
-   * query's PRIMARY path (edges/candidates are emitted in their stored longitude frame) is
-   * pre-existing and untouched here; the companion path added by N725-9 does align to the
-   * queried vertex's branch.
+   * HB4-2 押下点固着 failure all over again.
    */
   function applyMove(live: DragSession, preview: WorldCoordinate): DragSession {
     const canSlideSnap =
@@ -537,10 +549,14 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
     });
   }
 
-  /** 引きを捨てて、下書きの表示を消す（どの出口もここを通る。教訓 5.2）。 */
-  function endSession(): void {
+  /**
+   * 引きを捨てて、下書きの表示を消す（どの出口もここを通る。教訓 5.2）。確定しなかった引きで解けた吸着の抑えは
+   * 戻す（B421）。
+   */
+  function endSession(committed: boolean): void {
     session = discardDrag();
     confirming = null;
+    settleSuppression(committed);
     notifyPreview();
   }
 
@@ -554,9 +570,8 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
     session = released;
     const settle = (outcome: ReleaseOutcome<S> | undefined): void => {
       if (session !== released) return; // 計算の間に取り消された引きの結果は受け取らない。
-      endSession();
+      endSession(outcomeCommitted(outcome));
       if (outcome !== undefined) deps.onReleased(outcome, tool, released);
-      deps.settleSnapSuppression?.();
     };
     const rings = deps.movingRings?.(released);
     const { proposal, settled } = prepareRelease({
@@ -580,13 +595,17 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
   return {
     begin(hit: HitResult, point: ScreenPoint): boolean {
       if (confirming !== null) return false; // 前の引きを確定する計算が終わっていない。
-      deps.settleSnapSuppression?.(); // 前の引きが残っていたら、確定しなかったものとして締める。
+      settleSuppression(false); // 前の引きが残っていたら、確定しなかったものとして締める。
       const target = targetFromHit(hit);
       if (target === null) {
         session = null;
         return false;
       }
       session = beginDrag(target, deps.screenToWorld(point));
+      if (session.draggedVertexId !== undefined && deps.snapSuppressionDrag !== undefined) {
+        deps.snapSuppressionDrag.begin();
+        suppressionDragActive = true;
+      }
       notifyPreview(); // HB3-4: open the transient preview at the press position.
       return true;
     },
@@ -616,8 +635,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
           confirm(updateDrag(session, { preview: at }), true);
           return;
         }
-        endSession(); // 全経路破棄 (教訓5.2) — クリックでは何も確定しない。
-        deps.settleSnapSuppression?.(); // 解けた抑えは戻す。
+        endSession(false); // 全経路破棄 (教訓5.2) — クリックでは何も確定しない。
         return;
       }
       // Land the final sample on the slide/snap light path, then run THE completion
@@ -627,8 +645,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
     },
 
     cancel(): void {
-      endSession(); // drop the transient, run no confirm (教訓5.2 / HB3-4).
-      deps.settleSnapSuppression?.(); // 取り消した引きで解けた抑えは戻す（B421）。
+      endSession(false); // drop the transient, run no confirm (教訓5.2 / HB3-4).
     },
   };
 }

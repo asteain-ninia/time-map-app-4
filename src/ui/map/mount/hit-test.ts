@@ -549,9 +549,15 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       return state.getUnshareSuppression().targets(state, id, position, radius, project,
         (former) => verticesAt(state.domain, state.currentTime).byId.get(former)?.coordinate);
     },
-    settleSnapSuppression: () => {
-      const state = store.getState();
-      state.getUnshareSuppression().settleDrag(state);
+    snapSuppressionDrag: {
+      begin: () => {
+        const state = store.getState();
+        state.getUnshareSuppression().beginDrag(state);
+      },
+      settle: (committed) => {
+        const state = store.getState();
+        state.getUnshareSuppression().settleDrag(state, committed);
+      },
     },
     // On a processed release, record the committed edit as ONE U12 undo unit and
     // re-resolve selection to the edited feature (教訓5.11). A NoOp (zero-move / no
@@ -606,7 +612,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
         featureId !== undefined
           ? { featureId, ...(vertexRenames !== undefined ? { vertexRenames } : {}) }
           : undefined;
-      // 共有解除の吸着の抑えも新しい番号へ写す（次の引きで元の相手へ
+      // 共有解除の吸着の抑えも新しい番号へ付け替える（次の引きで元の相手へ
       // すぐ吸着し直さないため）。吸着で共有になった分は含めない。
       const movedRenames = outcome.proposal.snapshot.movedVertexRenames;
       if (movedRenames !== undefined && movedRenames.size > 0) {

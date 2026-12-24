@@ -247,13 +247,17 @@ export function useConflictResolution<S>(
   );
 
   const cancel = useCallback(() => {
-    // 計算が進んでいる間も取りやめられる（B490）。
+    // 確定した後はやめる道は無い（宿主が閉じる）。確定と取消しが両方届くと、
+    // 確定した編集を宿主が捨てる形になりうる。
+    if (phaseRef.current === MODAL_PHASE.Committed) return;
+    // 適用が進んでいる間もやめられる（B490）。遅れて届いた結果は受け取らない。
     run.cancel();
     // Discard ALL transient state (教訓 5.2). No domain change (受け入れ基準 7).
     setDrafts(EMPTY_DRAFTS);
     setRetrySuggestion(null);
     retryHistory.current = null;
     setRejectionMessage(null);
+    phaseRef.current = MODAL_PHASE.Resolving;
     setPhase(MODAL_PHASE.Resolving);
     onCancel?.();
   }, [onCancel, run]);

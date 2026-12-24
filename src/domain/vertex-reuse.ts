@@ -16,6 +16,7 @@ import type { WorldCoordinate } from './coordinate';
 import { referencedVertexIds } from './feature';
 import { storedCoordinate, storedCoordinateOnBranchOf } from './geo/seam';
 import { isOnQuantizeGrid } from './geometry/quantize';
+import { quantizedEqual } from './geometry/index';
 import type { VertexId } from './ids';
 import type { Calendar } from './time/calendar';
 import { compare as compareTime } from './time/normalized';
@@ -23,11 +24,14 @@ import type { TimePoint } from './time/time-point';
 import type { Vertex } from './vertex';
 import type { SnapMark } from './snap-mark';
 
-/** 元の頂点（id と体）を新しい持ち主が使い回してよければ真。 */
-export type VertexReuseCheck = (vertex: Vertex) => boolean;
+/**
+ * 元の頂点（id と体）を新しい持ち主が使い回してよければ真。`alone` は、同じ座標に別の id の頂点が重なっていない
+ * （使い回しても、ほかの id を畳まない）とき真（{@link createMergeVertexReuseCheck} だけが見る）。
+ */
+export type VertexReuseCheck = (vertex: Vertex, alone: boolean) => boolean;
 
 /** 後の錨を見ない判定（後の錨が無いと分かっている場面・テスト用）。 */
-export const REUSE_ALWAYS: VertexReuseCheck = () => true;
+export const REUSE_ALWAYS: (vertex: Vertex) => boolean = () => true;
 
 /** 分割・結合が形を組み立てるときの種（{@link seedFromGroups}）。 */
 export interface VertexSeed {
@@ -57,7 +61,7 @@ export function seedFromGroups(
     // 保存されていた。そういう体を使い回すと、分けた片が「角は目盛りの外、切り口は目盛りの上」の混ざった形に
     // なり、切り口の辺の中点に頂点を足したとき 2 片の間に細い重なりが検出された（探索 explore-r1）。
     // B148 の直しのあとも残す: 直す前に保存したファイルの頂点（読み込みは揃えない）は目盛りの外にある。
-    if (vertices.every((v) => reusable(v) && isOnQuantizeGrid(v.coordinate))) seed.set(key, vertices[0]!);
+    if (vertices.every((v) => reusable(v, vertices.length === 1) && isOnQuantizeGrid(v.coordinate))) seed.set(key, vertices[0]!);
   }
   return { reuse: seed, originals: byKey };
 }
@@ -83,7 +87,7 @@ export function createVertexReuseCheck(
   anchorTime: TimePoint,
   calendar: Calendar,
   snapMarks?: readonly SnapMark[],
-): VertexReuseCheck {
+): (vertex: Vertex) => boolean {
   let laterIds: Set<VertexId> | null = null;
   const collect = (): Set<VertexId> => {
     const out = new Set<VertexId>();
@@ -127,4 +131,60 @@ export function createVertexReuseCheck(
     laterIds ??= collect();
     return !laterIds.has(vertex.id);
   };
+}
+
+/**
+ * 結合の結果地物が元の頂点を使い回してよいかの判定。分割・穴あけの {@link createVertexReuseCheck} と違い、
+ * **後ろの錨に出てくる id も、体がどの錨でも同じ座標なら使い回す**（B515）。頂点は不変で、動かした角は新しい id に
+ * なる（技術方針 §6.13）ので、同じ id の体が後ろの年に 2 つ並ぶことは無い。結果地物は主体の後の年の動きに付いて行く
+ * （原則 5）ので、分割のように id を分けて動きから切り離す必要も無い。作り直すと、結合した年から先の記録が
+ * 主体と別の id になり、前の年に主体を動かしたときの引き継ぎ（`editing/vertex-carry-forward.ts`）が届かず、
+ * 使い回した角だけが動いて輪郭が崩れる。
+ *
+ * 次の 2 つは作り直す。
+ * - 後ろの錨が同じ id を別の座標で持つ（不変の例外。技術方針 §6.13）。使い回すと後ろの年で体が食い違う。
+ * - 同じ座標に別の id の頂点が重なっていて（`alone` が偽）、どれかが後ろの錨に出てくる。別々に動きうる 2 つの角を
+ *   片方の id へ畳むと、結果地物がその片方の動きだけに付いて行く（B513）。
+ */
+export function createMergeVertexReuseCheck(
+  histories: readonly { readonly series: AnchorSeries }[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): VertexReuseCheck {
+  const notInLater = createVertexReuseCheck(histories, anchorTime, calendar);
+  let later: LaterBodies | null = null;
+  return (vertex, alone) => {
+    if (notInLater(vertex)) return true;
+    if (!alone) return false;
+    later ??= collectLaterBodies(histories, anchorTime, calendar);
+    const held = later.body.get(vertex.id);
+    return !later.moving.has(vertex.id) && (held === undefined || quantizedEqual(held, vertex.coordinate));
+  };
+}
+
+/** 後ろの錨が持つ頂点の体。`moving` は、2 つ以上の座標で現れる id。 */
+interface LaterBodies {
+  readonly body: ReadonlyMap<VertexId, WorldCoordinate>;
+  readonly moving: ReadonlySet<VertexId>;
+}
+
+/** `anchorTime` より後ろに始まる錨の頂点表を 1 回だけ走査して、id ごとの体の座標を集める。 */
+function collectLaterBodies(
+  histories: readonly { readonly series: AnchorSeries }[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): LaterBodies {
+  const body = new Map<VertexId, WorldCoordinate>();
+  const moving = new Set<VertexId>();
+  for (const { series } of histories) {
+    for (const entry of series.entries) {
+      if (compareTime(entry.start, anchorTime, calendar) <= 0) continue;
+      for (const { id, coordinate } of entry.anchor.snapshot.vertices.byId.values()) {
+        const known = body.get(id);
+        if (known === undefined) body.set(id, coordinate);
+        else if (!quantizedEqual(known, coordinate)) moving.add(id);
+      }
+    }
+  }
+  return { body, moving };
 }

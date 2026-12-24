@@ -36,6 +36,7 @@ import {
   type FeatureHistory,
 } from '../../domain/persistence/index';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
+import { recordsLeftWithoutExistence } from '../../domain/hierarchy/fixtures-existence';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -45,7 +46,7 @@ import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 
 import { cascadedDoneStatus, cascadedImpactLines, cascadedImpactsFrom } from './end-here-impact';
-import { buildChangeStartIntent, buildEndHereIntent, buildSetEndIntent, endHereTargetOf } from './interval-edit';
+import { buildDeleteAnchorIntent, buildEndHereIntent, buildSetEndIntent, endHereTargetOf } from './interval-edit';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -225,6 +226,9 @@ function expectSound(
   years: readonly number[],
 ): void {
   expect(incons(done.state)).toEqual([]);
+  // 読み込みの検査は、下位領域の居ない年の集約地物と上位領域の居ない年の直轄領の記録を
+  // 言わない（B372）。確定がその年の記録を切ったことは、記録を直接見て確かめる。
+  expect(recordsLeftWithoutExistence(done.state.histories, calendar)).toEqual([]);
   expect(JSON.stringify(serialize(done.undo))).toBe(JSON.stringify(serialize(before)));
   expect(JSON.stringify(serialize(done.redo))).toBe(JSON.stringify(serialize(done.state)));
   const re = reopen(done.state);
@@ -418,7 +422,7 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
 // --- F4 の審査（GPT の 1 回目）: 一緒に終わるものの一覧を、全部の処理が終わった後の記録から組む --------------
 
 describe('F4 の審査: 一緒に終わる上位領域の一覧と文は、確定の後の記録と合う', () => {
-  it('指摘 1: U ＞ N ＞ A（A は 1000 年から）。2000 年に A を U の直下へ移し、A の 1000 年の錨の開始を 2000 年にする。U は「記録ごと無くなる」だけを言い、「再び現れる」は言わない', () => {
+  it('指摘 1: U ＞ N ＞ A（A は 1000 年から）。2000 年に A を U の直下へ移し、A の 1000 年の錨を削除する。N は「記録ごと無くなる」、U は 2000 年に再び現れると言う', () => {
     const a = leafTile('A', 0, 0, 10, 10);
     let s = project([own('A', [[1000, [a.feature], a.vertices]])]);
     s = reparent(s, 1000, ['A'], parentCreate({ name: 'N' }, parentCreate({ name: 'U' }, parentNone)));
@@ -429,13 +433,10 @@ describe('F4 の審査: 一緒に終わる上位領域の一覧と文は、確�
     const entry = s.histories.find((h) => h.featureId === fid('A'))?.series.entries.find((e) => e.start.year === 1000);
     if (entry === undefined) throw new Error('A の 1000 年の錨が無い');
 
-    const done = live(s, buildChangeStartIntent(fid('A'), entry.anchor.id, Y(2000)));
+    const done = live(s, buildDeleteAnchorIntent(fid('A'), entry.anchor.id));
     expectSound(s, done, [1000, 2000]);
-    expect(parentAt(done.state, u, 2000)).toBeUndefined();
-    expect(cascadedOf(done).sort()).toEqual([`${n}@1000(whole)`, `${u}@1000(whole)`].sort());
-    const { lines, status } = noticeOf(s, done.cascaded);
-    expect(lines.some((l) => l.includes('再び現れます'))).toBe(false);
-    expect(status).not.toContain('再び現れます');
+    expect([1000, 2000].map((year) => parentAt(done.state, u, year))).toEqual([undefined, null]);
+    expect(cascadedOf(done).sort()).toEqual([`${n}@1000(whole)`, `${u}@1000→2000`].sort());
   });
 
   it('指摘 2: N に A・B。B は 1700 年に終わり、C が 1800 年に入る。A を 1500 年で終わらせると、N が終わる年は 1700 年と言う', () => {
