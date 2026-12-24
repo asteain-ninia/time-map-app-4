@@ -18,7 +18,7 @@ import { FEATURE_KIND } from '../../domain/feature';
 import { existingSliceAt, existenceIndexOf, existenceIntervals, sliceVertexStore } from '../../domain/hierarchy/existence';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
-import { MERGE_LATER_ANCHORS, propertyInherit, type MergeLaterAnchors } from '../../domain/merge/decision';
+import { propertyInherit } from '../../domain/merge/decision';
 import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
 import { neverExistingRecords } from '../../domain/persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
@@ -115,7 +115,7 @@ function prepare(live: boolean) {
   return { root, n };
 }
 
-function merge(root: DomainProject, live: boolean, laterAnchors: MergeLaterAnchors): DomainProject {
+function merge(root: DomainProject, live: boolean): DomainProject {
   const at = Y(500);
   const { features, store } = worldAt(root, at, live);
   const ids = ports();
@@ -126,7 +126,6 @@ function merge(root: DomainProject, live: boolean, laterAnchors: MergeLaterAncho
     parentDecision: parentExisting(fid('F')),
     propertyDecision: propertyInherit(fid('D')),
     ids,
-    laterAnchors,
   });
   if (built.status !== MERGE_STATUS.Proposal) throw new Error('結合の提案が断られた');
   const proposal = toMergeEditProposal(built.proposal, at);
@@ -174,14 +173,14 @@ describe('B381 結合の後、どの年にも存在しない上位領域を残�
   it.each([false, true])('B271後は元の手の列で18日の空の錨が生まれない（確定の束ね %s）', (live) => {
     const { root, n } = prepare(live);
     expect(root.histories.find((h) => h.featureId === n)?.series.entries.map((e) => e.start)).toEqual([day(17), day(19)]);
-    expectGone(merge(root, live, MERGE_LATER_ANCHORS.EndAtMerge), n);
+    expectGone(merge(root, live), n);
   });
 
   it.each([false, true])('途中だけ空の錨を持つ正しく開ける記録から結合できる（確定の束ね %s）', (live) => {
     const { root, n } = prepare(live);
     const before = reopened(withGapShell(root, n));
     expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
-    const after = merge(before, live, MERGE_LATER_ANCHORS.EndAtMerge);
+    const after = merge(before, live);
     expectGone(after, n);
     expectGone(reopened(after), n);
   });
@@ -216,7 +215,6 @@ describe('B381 結合の後、どの年にも存在しない上位領域を残�
     act(() => { fireEvent.change(select, { target: { value: 'F' } }); });
     await app.flush();
     expect(select).toHaveValue('F');
-    await app.click('merge-later-anchors-end-at-merge');
     await app.click('merge-options-confirm');
     expect(app.has('merge-options-dialog')).toBe(false);
     const after = app.store.getState().domain;
@@ -252,9 +250,19 @@ describe('B381 結合の後、どの年にも存在しない上位領域を残�
 });
 
 describe('B381 結合の後始末はこれまでの形を守る', () => {
-  it('再び現れる選択で後の年に子が居る国は消さない（競合を解く前の記録）', () => {
+  it('時間的飛び地の後に戻る子が後の年に居る国は消さない（競合を解く前の記録）', () => {
     const { root, n } = prepare(false);
-    const after = merge(withGapShell(root, n), false, MERGE_LATER_ANCHORS.Reappear);
+    // D・E は合体した 500 年より後の 501 年に一度終わり、次の歴史の錨（N の下へ入る日）から戻る。
+    const base = withGapShell(root, n);
+    const gapped: DomainProject = {
+      ...base,
+      histories: base.histories.map((h) =>
+        h.featureId === fid('D') || h.featureId === fid('E')
+          ? { ...h, series: { entries: h.series.entries.map((e, i) => (i === 0 ? { ...e, end: Y(501) } : e)) } }
+          : h,
+      ),
+    };
+    const after = merge(gapped, false);
     expect(after.histories.some((h) => h.featureId === n)).toBe(true);
     expect(existenceIntervals(existenceIndexOf(after.histories, CAL), n)).toHaveLength(2);
     expect(neverExistingRecords(after.histories, CAL).map((r) => r.featureId)).not.toContain(n);
@@ -291,7 +299,7 @@ describe('B381 結合の後始末はこれまでの形を守る', () => {
     });
     const input = { ...base, histories: [...histories, zHistory] };
     expect(checkConsistency(input, CAL).inconsistencies).toEqual([]);
-    const after = merge(input, true, MERGE_LATER_ANCHORS.EndAtMerge);
+    const after = merge(input, true);
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
     expect(existenceIntervals(existenceIndexOf(after.histories, CAL), n)).toEqual([{ start: day(19), end: null }]);
     expect(existingSliceAt(after.histories, day(19), CAL).features.find((f) => f.id === fid('Z'))?.parentId).toBe(n);
@@ -303,7 +311,7 @@ describe('B381 結合の後始末はこれまでの形を守る', () => {
     const base = withGapShell(root, n);
     const input = { ...base, histories: [...base.histories, old] };
     expect(neverExistingRecords(input.histories, CAL).map((r) => r.featureId)).toEqual([fid('U')]);
-    const after = merge(input, false, MERGE_LATER_ANCHORS.EndAtMerge);
+    const after = merge(input, false);
     expect(after.histories.find((h) => h.featureId === fid('U'))).toBe(old);
     expect(neverExistingRecords(after.histories, CAL).map((r) => r.featureId)).toEqual([fid('U')]);
     expect(after.histories.some((h) => h.featureId === n)).toBe(false);
@@ -317,7 +325,7 @@ describe('B381 結合の後始末はこれまでの形を守る', () => {
     const input = { ...base, histories: [...base.histories, ref] };
     expect(checkConsistency(input, CAL).inconsistencies).toEqual([]);
     expect(existingSliceAt(input.histories, Y(50), CAL).features.map((f) => f.id)).toContain(fid('Z'));
-    const after = merge(input, true, MERGE_LATER_ANCHORS.EndAtMerge);
+    const after = merge(input, true);
     expectGone(after, n);
     const visible = existingSliceAt(after.histories, Y(50), CAL).features.find((f) => f.id === fid('Z'));
     expect(visible?.parentId).toBeUndefined();
@@ -343,7 +351,7 @@ describe('B381 結合の後始末はこれまでの形を守る', () => {
     const input = { ...base, histories: [...base.histories, zHistory] };
     expect(checkConsistency(input, CAL).inconsistencies).toEqual([]);
     expect(existingSliceAt(input.histories, day(16), CAL).features.map((f) => f.id)).not.toContain(fid('Z'));
-    const after = merge(input, false, MERGE_LATER_ANCHORS.EndAtMerge);
+    const after = merge(input, false);
     expect(after.histories.some((h) => h.featureId === n)).toBe(true);
     expect(after.histories.find((h) => h.featureId === fid('Z'))).toBe(zHistory);
     expect(existingSliceAt(after.histories, day(16), CAL).features.map((f) => f.id)).not.toContain(fid('Z'));

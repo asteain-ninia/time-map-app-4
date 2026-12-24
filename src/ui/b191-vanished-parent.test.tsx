@@ -23,7 +23,7 @@ import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { PROPERTY_DECISION } from '../domain/merge/decision';
-import { buildMergeProposal, MERGE_LATER_ANCHORS, MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
+import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
 import { executeSplit } from '../domain/knife/split-geometry';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
 import { checkBeforeSave, isBlockingPreSaveProblem } from '../domain/persistence/pre-save';
@@ -143,7 +143,7 @@ function changeStart(root: DomainProject, id: string, year: number): DomainProje
   return built.command.execute(root).state;
 }
 
-/** `year` 年に `targetIds` を結ぶ（上位領域なし・新しい素性。結ぶ地物の後の年の錨は結んだ年で終わらせる）。 */
+/** `year` 年に `targetIds` を結ぶ（上位領域なし・新しい素性）。 */
 function merge(root: DomainProject, year: number, targetIds: readonly string[]): DomainProject {
   const t = Y(year);
   const p = `m${String((seq += 1))}`;
@@ -160,7 +160,6 @@ function merge(root: DomainProject, year: number, targetIds: readonly string[]):
     parentDecision: parentNone,
     propertyDecision: { kind: PROPERTY_DECISION.New, properties: { attributes: createBasicAttributes(`${p}結合`, year, year), color: COLOR } },
     ids,
-    laterAnchors: MERGE_LATER_ANCHORS.EndAtMerge,
   });
   if (r.status !== MERGE_STATUS.Proposal) throw new Error(`proposal:${r.status}`);
   const res = createLiveMergeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId }).startProcess(
