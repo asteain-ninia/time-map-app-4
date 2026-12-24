@@ -481,12 +481,15 @@ describe('B464・B465: 地図の角選択・履歴・共有解除の配線', () 
 });
 
 describe('B478: 共有解除後の吸着の抑えを履歴と一緒に戻す', () => {
-  async function setup() {
+  async function setup(singleSharedCorner = false, autoColor = true) {
     const a = leafTile('a', -20, -12, 20, 24);
-    const b = leafTile('b', 0, -12, 20, 24, undefined, [a]);
+    // 一つの角だけを共有する場合、その解除で隣接関係が消えて自動配色が走る。
+    const b = leafTile('b', 0, singleSharedCorner ? 12 : -12, 20, 24, undefined, [a]);
     const c = leafTile('c', 40, 30, 20, 24);
     const app = await mount({ ...buildEmptyProject(), histories: [a, b, c].map((tile) =>
-      history(String(tile.feature.id), [{ year: 1000, features: [tile.feature], vertices: tile.vertices }])) });
+      history(String(tile.feature.id), [{ year: 1000,
+        features: [{ ...tile.feature, color: withAutoColorEnabled(tile.feature.color, autoColor) }],
+        vertices: tile.vertices }])) });
     await startEditing(app, 1150, 'a');
     await app.click('tool-edit.vertex');
     const time = app.store.getState().currentTime;
@@ -558,6 +561,28 @@ describe('B478: 共有解除後の吸着の抑えを履歴と一緒に戻す', (
     expect(h.root()).toBe(h.detached);
     expect(h.ids('a')).not.toContain(h.old);
     await h.checkDragged([0, 12], [-4, 10]);
+  });
+
+  it.each([true, false])('B478: 一つの共有角の解除とUndo/Redo後も短く引ける（自動配色 %s）', async (auto) => {
+    const h = await setup(true, auto);
+    const colors = (root: DomainProject) => ['a','b','c'].map(id =>
+      featureByIdAt(root, timePointYear(1150), fid(id))!.color);
+    const beforeColors = colors(h.beforeUnshare);
+    const detachedColors = colors(h.detached);
+    // 色の変わらない材料ではこの不具合を踏めない。自動配色だけ切った対照も置く。
+    if (auto) expect(detachedColors).not.toEqual(beforeColors);
+    else expect(detachedColors).toEqual(beforeColors);
+    await h.undo();
+    expect(h.root()).toBe(h.beforeUnshare);
+    expect(colors(h.root())).toEqual(beforeColors);
+    expect(h.ids('a')).toContain(h.old);
+    await h.redo();
+    expect(colors(h.root())).toEqual(detachedColors);
+    expect(h.ids('a')).not.toContain(h.old);
+    // 先に画面からの症状を固定する。根の同一性だけで済ませない。
+    const redoRoot = h.root();
+    await h.checkDragged([0, 12], [-4, 10]);
+    expect(redoRoot).toBe(h.detached);
   });
 
   it('半径の外へ引いた確定の取り消しでは抑えを戻し、やり直し後は普通に吸着できる', async () => {
