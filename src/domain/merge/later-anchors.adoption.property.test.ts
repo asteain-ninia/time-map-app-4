@@ -420,7 +420,10 @@ function violationsOf(seed: number): readonly string[] | null {
       if (deleted.has(parent ?? '') && inGone(parent, year)) {
         if (isDirectDomainLeaf(was)) {
           if (now !== undefined && parentOf(now) === parent) out.push(`${String(year)} 年に、消える地物 ${String(parent)} の直轄領 ${id} が残った`);
-          const heirs = [...post.values()].filter((f) => isDirectDomainLeaf(f) && parentOf(f) === resultId).length;
+          // 主体に選んだ直轄領は、印を持ったまま結果地物の下に残る。扱いを決めていない（B254 の残り）ので数えない。
+          const heirs = [...post.values()].filter(
+            (f) => isDirectDomainLeaf(f) && parentOf(f) === resultId && !targets.has(String(f.id)),
+          ).length;
           if (atMerge.get(parent ?? '')?.kind === FEATURE_KIND.Aggregate && heirs !== 1) {
             out.push(`${String(year)} 年に、結果地物の直轄領が ${String(heirs)} 件（${id} の土地が入るはず）`);
           }
@@ -459,6 +462,10 @@ describe('合体（結合）: 消える地物を上位領域に指す記録は�
   // 下のほかの地物の下へ移ってから終わる。
   it.each([7721, 19474])('予告が外れやすい例（種 %i）', (seed) => {
     expect(violationsOf(seed)).toEqual([]);
+  });
+
+  it('主体に選んだ直轄領（種 117055。B254 の残り）は、結果地物の直轄領の数に入れない', () => {
+    expect(violationsOf(117055)).toEqual([]);
   });
 
   it('でたらめな操作の列の後の合体で、決まりから外れる所が無い', () => {
