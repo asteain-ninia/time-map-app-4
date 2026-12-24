@@ -30,7 +30,7 @@
 
 import { type WorldCoordinate } from '../coordinate';
 import { alignMultiPolygon, referenceLonForMultiPolygon, unwrapRingAnchored } from '../geo/index';
-import { countLongEdgesInMultiPolygon, restoreDroppedPoints, restoreDroppedPointsAcross } from '../geo/long-edge';
+import { countLongEdgesInMultiPolygon, hasLongEdge, restoreDroppedPoints, restoreDroppedPointsAcross } from '../geo/long-edge';
 import {
   difference,
   intersection,
@@ -47,7 +47,6 @@ import {
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { isOnQuantizeGrid } from '../geometry/quantize';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
-import { hasUnsavableLongEdge, territoryHoldingDrawing } from '../ring-edit/commands';
 import { alignFaceToDrawing, computeEdgeCuts, everyOuterRingHasMinVertices, type EdgeCutPoint } from '../knife/split-geometry';
 import { type VertexStore } from '../vertex';
 
@@ -90,10 +89,13 @@ export const DRILL_REJECT = {
    * ない外周が「1 本の長い辺」に化けることがある。追加の道具では同じ形を断っているので、
    * ここで素通りさせると「追加では作れない形が穴あけでは作れる」という食い違いになる
    * (増分 3 の手直し A5 / 教訓 5.29 単一真実源)。
-   *
-   * 打った範囲の辺が 180 度以上を渡るときも、同じ理由で断る (B542)。
    */
   LongEdge: 'long-edge',
+  /**
+   * 打った範囲に、保存できない長さの辺がある。点は打つたびに短いほうへ置かれる (`placedShortWay`) ので、
+   * 当たるのはちょうど 180 度の辺と、世界を一周する範囲の閉じる辺である。
+   */
+  DrawnLongEdge: 'drawn-long-edge',
 } as const;
 
 export type DrillRejectKind = (typeof DRILL_REJECT)[keyof typeof DRILL_REJECT];
@@ -210,13 +212,6 @@ export function checkDrillable(
     return rejection(DRILL_REJECT.Unresolvable);
   }
 
-  // 打った範囲の辺を、短い向きへつなぎ直す**前**に見る (B542)。下の `unwrapRingAnchored` は 180 度以上を渡る辺を
-  // 反対回りに読むので、つなぎ直した後では長い辺が消え、描いた側と反対側の土地に穴をあけてしまう。決まりは
-  // 輪郭の道具の穴と同じ 1 本。
-  if (hasUnsavableLongEdge(region, territoryHoldingDrawing(leaf.shape, store, region))) {
-    return rejection(DRILL_REJECT.LongEdge);
-  }
-
   // R3 seam alignment (audit root cause A): the target is resolved from RAW stored
   // representatives (resolveLeafShape does zero seam handling), while the region is
   // unwrapped on its own first vertex. A seam-crossing target (e.g. an outer ring
@@ -231,7 +226,10 @@ export function checkDrillable(
   // as the target before geometry (R3); we pass continuous scalars through and never
   // re-wrap ourselves (spec §無限横スクロール).
   const regionPts = unwrapRingAnchored([...region], refLon);
-  const targetMp = alignFaceToDrawing(rawTargetMp, alignMultiPolygon(rawTargetMp, refLon), region, regionPts, true);
+  if (hasLongEdge(regionPts, true)) {
+    return rejection(DRILL_REJECT.DrawnLongEdge);
+  }
+  const targetMp = alignFaceToDrawing(rawTargetMp, alignMultiPolygon(rawTargetMp, refLon), regionPts, true);
   // **一直線を先に見分ける** (B409 の残り)。一直線に並んだ点は自己交差ではないし、
   // 内部に収まっていないのでもない。判定は面の追加の関門と同じ `ringIsCollinear` の
   // 1 本で、目盛りの上の点は目盛りの整数で、目盛りの外の点を含む組は倍精度の値で見る。

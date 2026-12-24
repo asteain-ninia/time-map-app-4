@@ -1,9 +1,9 @@
-// 分断線の辺が経度 180 度以上を渡るとき、短い向きへつなぎ直して、描いていない側を切らないこと（B542）。
-// 日付変更線をまたぐ狭い面を［0度中心］の地図の左右の端に分けて打った分断線は、今までどおり切れる。
+// 打った 2 点の経度の差が 180 度を超える分断線は、面の幅によらず、短いほうへ続けて打ったときと同じに切れること
+// （FR-07）。ちょうど 180 度の辺と、世界を一周して閉じる線は断る。
 import { describe, expect, it } from 'vitest';
 
 import type { LeafFeature } from '../feature';
-import { coord, leaf, store, territory } from '../ring-edit/fixtures';
+import { drawn, leaf, store, territory } from '../ring-edit/fixtures';
 import type { VertexStore } from '../vertex';
 import { createClosedKnifeLine, createOpenKnifeLine } from './knife-line';
 import { checkSplittable, SPLIT_CHECK_STATUS, SPLIT_REJECT, type SplitCheckResult } from './split-geometry';
@@ -13,11 +13,10 @@ interface Target {
   readonly feature: LeafFeature;
   readonly vertices: VertexStore;
 }
-const at = (points: readonly Point[]) => points.map(([lon, lat]) => coord(lon, lat));
 const open = (t: Target, line: readonly Point[]): SplitCheckResult =>
-  checkSplittable(t.feature, t.vertices, createOpenKnifeLine(at(line)));
+  checkSplittable(t.feature, t.vertices, createOpenKnifeLine(drawn(line)));
 const closed = (t: Target, line: readonly Point[]): SplitCheckResult =>
-  checkSplittable(t.feature, t.vertices, createClosedKnifeLine(at(line)));
+  checkSplittable(t.feature, t.vertices, createClosedKnifeLine(drawn(line)));
 const splitAtMapEdges = (points: readonly Point[]): readonly Point[] =>
   points.map(([lon, lat]) => [lon > 180 ? lon - 360 : lon, lat]);
 
@@ -42,15 +41,28 @@ const boxLeaf = (west: number, east: number): Target => ({
   feature: leaf('F', [territory('T', ['a', 'b', 'c', 'd'])]),
 });
 
-const LONG_EDGE = { status: SPLIT_CHECK_STATUS.NotSplittable, reason: SPLIT_REJECT.LongEdge };
+const LONG_EDGE = { status: SPLIT_CHECK_STATUS.NotSplittable, reason: SPLIT_REJECT.DrawnLongEdge };
 
-describe('分断線の辺が世界を半周以上する分割', () => {
+describe('打った 2 点の経度の差が 180 度を超える分断線', () => {
+  it.each<[string, (line: readonly Point[]) => SplitCheckResult, readonly Point[], readonly Point[]]>([
+    ['広い面・閉じた線', (l) => closed(wideLeaf(), l), [[291, 3], [79, 3], [79, 15], [291, 15]], [[291, 3], [439, 3], [439, 15], [291, 15]]],
+    ['広い面・開いた線', (l) => open(wideLeaf(), l), [[290, 30], [290, 0], [475, 0]], [[290, 30], [290, 0], [115, 0]]],
+    ['世界をほぼ一周する面・閉じた線', (l) => closed(beltLeaf(), l), [[-100, -5], [100, -5], [100, 5], [-100, 5]], [[-100, -5], [-260, -5], [-260, 5], [-100, 5]]],
+  ])('短いほうへ続けて打ったときと同じに切れる: %s', (_name, check, apart, continuous) => {
+    const split = check(apart);
+    expect(split.status).toBe(SPLIT_CHECK_STATUS.Splittable);
+    expect(split).toEqual(check(continuous));
+  });
+
+  it('短いほうが面を通らない線は、貫いていないと断る', () => {
+    expect(open(boxLeaf(0, 20), [[-100, 0], [100, 0]])).toMatchObject({ reason: SPLIT_REJECT.DoesNotPierce });
+  });
+
   it.each<[string, () => SplitCheckResult]>([
-    ['広い面・閉じた線', () => closed(wideLeaf(), [[291, 3], [79, 3], [79, 15], [291, 15]])],
-    ['広い面・開いた線（東へ引いた辺を西へ読むと、描いていない 162〜290 度が切れる）', () => open(wideLeaf(), [[290, 30], [290, 0], [475, 0]])],
-    ['狭い面・面を横に貫いて世界を半周する開いた線', () => open(boxLeaf(0, 20), [[-100, 0], [100, 0]])],
-    ['世界をほぼ一周する面・面の中に収まる閉じた線', () => closed(beltLeaf(), [[-100, -5], [100, -5], [100, 5], [-100, 5]])],
-  ])('描いていない側を切らずに断る: %s', (_name, check) => {
+    ['開いた線のちょうど 180 度の辺', () => open(boxLeaf(0, 20), [[-90, 0], [90, 0]])],
+    ['閉じた線のちょうど 180 度の辺', () => closed(boxLeaf(0, 20), [[-90, -5], [90, -5], [90, 5], [-90, 5]])],
+    ['世界を一周して閉じる線', () => closed(boxLeaf(0, 20), [[-100, -5], [0, 5], [100, -5]])],
+  ])('短いほうが決まらない辺があれば、途中に点を打つよう断る: %s', (_name, check) => {
     expect(check()).toMatchObject(LONG_EDGE);
   });
 
@@ -95,15 +107,19 @@ describe('分断線の辺が世界を半周以上する分割', () => {
       });
     });
 
-    const LINE = splitAtMapEdges([[176, -5], [184, -5], [184, 5], [176, 5]]);
-    it.each<[string, () => SplitCheckResult]>([
-      ['描いたとおりの辺が島を通る', () => closed(country(MAINLAND, box(-10, -2, -8, 0)), LINE)],
-      ['世界を一周して閉じる線', () => closed(country(MAINLAND, NORTH_ISLAND), [[176, -5], [184, -5], [260, -8], [360, -8], [460, -8], [535, 5]])],
-      ['描いたとおりの範囲が島を丸ごと囲む', () => closed(country(MAINLAND, box(-10, -2, -3, 3)), LINE)],
-      ['本土の中から、180 度以上離れた別の片の中へ引いた線', () => open(country(box(0, 20, -20, 20), box(195, 205, -20, 20)), [[10, 30], [10, 0], [200, 0], [200, 30]])],
-      ['本土の中から、面の外の遠くへ引いた線', () => open(country(box(0, 20, -20, 20), box(100, 110, 40, 50), box(200, 210, 40, 50)), [[10, 30], [10, 0], [200, 0]])],
-    ])('描いていない側を切らずに断る: %s', (_name, check) => {
-      expect(check()).toMatchObject(LONG_EDGE);
+    const LINE = [[176, -5], [184, -5], [184, 5], [176, 5]] as const;
+    it.each<[string, Target]>([
+      ['広いほうの辺が島を通る', country(MAINLAND, box(-10, -2, -8, 0))],
+      ['広いほうの範囲が島を丸ごと囲む', country(MAINLAND, box(-10, -2, -3, 3))],
+    ])('短いほうだけを切る: %s', (_name, target) => {
+      const split = closed(target, splitAtMapEdges(LINE));
+      expect(split.status).toBe(SPLIT_CHECK_STATUS.Splittable);
+      expect(split).toEqual(closed(target, LINE));
+    });
+
+    it('世界を一周して閉じる線は断る', () => {
+      const line: readonly Point[] = [[176, -5], [184, -5], [260, -8], [360, -8], [460, -8], [535, 5]];
+      expect(closed(country(MAINLAND, NORTH_ISLAND), line)).toMatchObject(LONG_EDGE);
     });
   });
 });

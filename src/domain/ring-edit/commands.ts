@@ -25,10 +25,9 @@
 // 穴・飛び地の頂点の移動・辺への追加・削除はここに無い。外周の頂点と同じ編集のドラッグと削除の経路を通り、
 // 確定の前に `ui/ring-hierarchy-gate.ts` が同じ {@link validateCandidate} で止める（FR-25 / FR-87 / FR-88）。
 
-import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import type { WorldCoordinate } from '../coordinate';
 import { hasLongEdge } from '../geo/long-edge';
 import { storedCoordinate } from '../geo/seam';
-import type { GeoRing } from '../geometry/index';
 import {
   withLeafShape,
   type LeafFeature,
@@ -53,9 +52,6 @@ import { createVertex, setVertex, type Vertex, type VertexStore } from '../verte
 import {
   classifyFirstClick,
   isPointInSolidFill,
-  onBranchOfRing,
-  resolveRing,
-  strictlyOutsideRing,
   RING_ADD_MODE,
   type RingAddMode,
 } from './auto-mode';
@@ -103,6 +99,9 @@ export const RING_REJECT = {
    * 保存形式の恒久的な表現限界なので、**書く側で止める以外に手が無い**。追加の道具では
    * 同じ形を断っているので、ここで素通りさせると「追加では作れない形が穴 / 飛び地では
    * 作れる」という食い違いになる (増分 3 の手直し A5 / 教訓 5.29 単一真実源)。
+   *
+   * 下書きの点は打つたびに短いほうへ置かれる (`placedShortWay`) ので、残るのはちょうど 180 度の辺と、
+   * 世界を一周する輪の閉じる辺だけである。
    */
   LongEdge: 'long-edge',
 } as const;
@@ -153,43 +152,6 @@ export function validateCandidate(shape: Shape, store: VertexStore): RingValidat
   return validateRingHierarchy(shape, store);
 }
 
-/**
- * 描かれたリングに「1 辺で経度 180 度以上を渡る辺」があるか (N-51 / 技術方針 §6.8)。
- *
- * 渡ってくる `vertices` は下書き (draft.vertices) が持つ **画面由来の連続経度** の列なので、
- * そのまま述語へ掛けてよい。代表値 ([-180,180) へ畳んだ値) の列に掛けると、正常な日付
- * 変更線またぎ (179° → −179°) が 358° と出て誤爆する。リングは必ず閉じるので閉じる辺
- * (最後 → 先頭) も見る。判定そのものは `domain/geo/long-edge.ts` の 1 本だけを呼ぶ
- * (教訓 5.29 単一真実源) — 穴と飛び地の双方が同じ 1 本を通る。
- *
- * `container` は、新しい輪が内側に収まらなければならない輪（穴なら領土、穴の中の飛び地なら穴）の連続の座標。
- * その幅が経度 180 度未満なら、内側に長い辺は引けず、内側の点の居場所は画面の周によらず 1 つに決まる。だから
- * 画面の列に長い辺があっても、その輪と同じ周へ寄せた列に無ければ断らない（［0度中心］で日付変更線をまたぐ輪を
- * 地図の左右の端に分けて打った形。［180度中心］で打った形と同じ記録になる）。最上位の飛び地（収まる先が無い）と、
- * 幅が 180 度以上の輪の中では、描いたとおりの広い輪と、日付変更線をまたぐ狭い輪を見分けられない。寄せて通すと、
- * 描いた側と反対側の土地を黙って記録しうるので、画面の列だけで見る。
- *
- * 穴あけの範囲と分割の分断線も同じ 1 本で見る（B542。分断線は開いた列なので `closed` が偽になり、`container` には
- * 面の全部の点を渡す）。
- */
-export function hasUnsavableLongEdge(
-  vertices: readonly WorldCoordinate[],
-  container: GeoRing | undefined,
-  closed = true,
-): boolean {
-  if (!hasLongEdge(vertices, closed)) return false;
-  if (container === undefined) return true;
-  const lons = container.map((c) => c.lon);
-  const width = [createCoordinate(Math.min(...lons), 0), createCoordinate(Math.max(...lons), 0)];
-  if (hasLongEdge(width, false)) return true;
-  return hasLongEdge(vertices.map((c) => onBranchOfRing(c, container)), closed);
-}
-
-/** 輪の連続の座標。輪が無い・解けないときは undefined。 */
-function loopOf(ring: Ring | undefined, store: VertexStore): GeoRing | undefined {
-  return ring === undefined ? undefined : resolveRing(store, ring);
-}
-
 /** Apply the candidate shape to the leaf only if it passes U07 validation. */
 function commitIfValid(
   feature: LeafFeature,
@@ -225,26 +187,6 @@ function enclosingTerritoryFor(
   return deepestRingContaining(shape, RING_KIND.Territory, (ring) =>
     isPointInSolidFill(createShape([toTopLevel(ring), ...directHolesOf(shape, ring.id)]), store, point),
   );
-}
-
-/**
- * 穴あけの範囲が収まる領土の連続の座標（{@link hasUnsavableLongEdge} の `container`）。点のどれかが中身の
- * 内側にある領土を、打った順に探す。どの点も内側に無ければ（辺から辺へ渡した範囲）、全部の点が縁に乗る領土。
- */
-export function territoryHoldingDrawing(
-  shape: Shape,
-  store: VertexStore,
-  vertices: readonly WorldCoordinate[],
-): GeoRing | undefined {
-  for (const point of vertices) {
-    const territory = enclosingTerritoryFor(shape, store, point);
-    if (territory !== undefined) return loopOf(territory, store);
-  }
-  const touched = deepestRingContaining(shape, RING_KIND.Territory, (ring) => {
-    const geo = resolveRing(store, ring);
-    return geo !== undefined && vertices.every((point) => !strictlyOutsideRing(point, geo));
-  });
-  return loopOf(touched, store);
 }
 
 /**
@@ -290,12 +232,6 @@ function enclosingHoleFor(
   point: WorldCoordinate,
 ): Ring | undefined {
   return deepestRingContaining(shape, RING_KIND.Hole, (ring) => ringContainsPoint(ring, store, point));
-}
-
-/** 点のどれかが縁より内側にある、最も深い輪（穴を先に見る）。縁に触れるだけの輪は数えない。 */
-function ringHoldingAnyOf(shape: Shape, store: VertexStore, vertices: readonly WorldCoordinate[]): Ring | undefined {
-  const holdsAny = (ring: Ring): boolean => vertices.some((point) => ringContainsPoint(ring, store, point));
-  return deepestRingContaining(shape, RING_KIND.Hole, holdsAny) ?? deepestRingContaining(shape, RING_KIND.Territory, holdsAny);
 }
 
 /** A copy of `ring` re-rooted as top-level, for single-territory containment probes. */
@@ -345,7 +281,7 @@ export function addHole(
   if (first === undefined) return reject(RING_REJECT.TooFewVertices);
   const parent = enclosingTerritoryFor(feature.shape, store, first);
   // N-51 / 技術方針 §6.8: 保存できない形は頂点を採番する前に断る (教訓 5.22 確定までの非破壊)。
-  if (hasUnsavableLongEdge(vertices, loopOf(parent, store))) return reject(RING_REJECT.LongEdge);
+  if (hasLongEdge(vertices, true)) return reject(RING_REJECT.LongEdge);
   if (parent === undefined) return reject(RING_REJECT.NoEnclosingTerritory);
 
   const built = mintRingVertices(vertices, ids);
@@ -384,10 +320,7 @@ export function addEnclave(
   if (first === undefined) return reject(RING_REJECT.TooFewVertices);
   const parentHole = enclosingHoleFor(feature.shape, store, first);
   // N-51 / 技術方針 §6.8: 穴と同じ関門を飛び地にも通す (対概念を漏らさない — 教訓 2.10)。
-  // 最初の点が縁の真上なら `parentHole` は無いが、ほかの点が内側にある輪があれば、描いた所はその輪で決まる
-  // （その形は下の検査が階層の不正として断る。地図の左右の端に分けて打っても、続けて打っても同じ理由になる）。
-  const container = parentHole ?? ringHoldingAnyOf(feature.shape, store, vertices);
-  if (hasUnsavableLongEdge(vertices, loopOf(container, store))) return reject(RING_REJECT.LongEdge);
+  if (hasLongEdge(vertices, true)) return reject(RING_REJECT.LongEdge);
   const built = mintRingVertices(vertices, ids);
   const enclaveRing =
     parentHole === undefined

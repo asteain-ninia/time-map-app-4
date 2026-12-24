@@ -493,18 +493,18 @@ describe('RingEditToolController — ring delete (FR-24)', () => {
   });
 });
 
-// --- 1 辺で経度 180 度以上を渡るリング (N-51 / 技術方針 §6.8) -----------------
+// --- 世界を一周するリング (N-51 / 技術方針 §6.8) -----------------
 
 describe('RingEditToolController — 保存できない長さの辺は画面で断る (N-51)', () => {
-  it('1 辺で経度 180 度以上を渡るリングを確定すると、断りの理由が日本語で出る', () => {
+  it('世界を一周するリングを確定すると、断りの理由が日本語で出る', () => {
     const h = mountRing();
     activateRing(h.store);
     selectTargetFace();
-    // 面の外から描き始めるので飛び地。1 本目の辺が −170° → 170° の 340 度になる ――
-    // 保存して読み直すと必ず別の形になるので、確定させずに理由を出す。
+    // 面の外から描き始めるので飛び地。打った辺はどれも短いが、閉じる辺が 340 度になる ――
+    // 短いほうへつなぐ点が無く、保存できないので、確定させずに理由を出す。
     clickInput(-170, 50);
-    clickInput(170, 50);
     clickInput(0, 70);
+    clickInput(170, 50);
     fireEvent.click(screen.getByTestId('ring-edit-confirm'));
     expect(h.startProcess).not.toHaveBeenCalled();
     expect(screen.getByTestId('ring-edit-message').textContent).toContain('世界を半周以上');

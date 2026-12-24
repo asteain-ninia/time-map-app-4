@@ -31,7 +31,7 @@ import {
   unwrapRing,
   wholeTurnsOver,
 } from '../geo/index';
-import { countLongEdgesInMultiPolygon, longEdgeStartIndexes, restoreDroppedPointsAcross } from '../geo/long-edge';
+import { countLongEdgesInMultiPolygon, hasLongEdge, restoreDroppedPointsAcross } from '../geo/long-edge';
 import {
   checkMultiPolygonInvariants,
   cutWithBoundary,
@@ -60,8 +60,6 @@ import type { GeoParams } from '../geo/geo-params';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import type { RingId, VertexId } from '../ids';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
-import { strictlyOutsideRing } from '../ring-edit/auto-mode';
-import { hasUnsavableLongEdge } from '../ring-edit/commands';
 import { getVertex, type VertexStore } from '../vertex';
 import { multiPolygonBBox, type BBox } from '../spatial/bbox';
 import {
@@ -117,10 +115,13 @@ export const SPLIT_REJECT = {
    * ない外周が「1 本の長い辺」に化けることがある。追加の道具では同じ形を断っているので、
    * ここで素通りさせると「追加では作れない形がナイフでは作れる」という食い違いになる
    * (増分 3 の手直し A5 / 教訓 5.29 単一真実源)。
-   *
-   * 引いた分断線の辺が 180 度以上を渡り、その途中で面を通るときも断る (B542。{@link longWayCutsFace})。
    */
   LongEdge: 'long-edge',
+  /**
+   * 引いた分断線に、保存できない長さの辺がある。点は打つたびに短いほうへ置かれる (`placedShortWay`) ので、
+   * 当たるのはちょうど 180 度の辺と、世界を一周する閉じた線の閉じる辺である。
+   */
+  DrawnLongEdge: 'drawn-long-edge',
 } as const;
 
 export type SplitRejectKind = (typeof SPLIT_REJECT)[keyof typeof SPLIT_REJECT];
@@ -138,10 +139,8 @@ export const SPLIT_REJECT_MESSAGE: Readonly<Record<SplitRejectKind, string>> = {
     SPLIT_REJECT_TEXT.chordOutsidePieces,
   [SPLIT_REJECT.ChordEmptiesSide]:
     SPLIT_REJECT_TEXT.chordEmptiesSide,
-  // 利用者はナイフでは頂点を打たないので「途中に点を打つ」とは言えない。この道具で実際に
-  // 取れる次の手は「別の場所で切る」なので、そう書く (追加の道具の文言と同じ趣旨)。
-  [SPLIT_REJECT.LongEdge]:
-    SPLIT_REJECT_TEXT.longEdge,
+  [SPLIT_REJECT.LongEdge]: SPLIT_REJECT_TEXT.longEdge,
+  [SPLIT_REJECT.DrawnLongEdge]: SPLIT_REJECT_TEXT.drawnLongEdge,
 };
 
 /** The minimum vertex count for a valid terminal polygon outer ring (FR-44). */
@@ -394,52 +393,6 @@ function segmentMeetsFace(a: WorldCoordinate, b: WorldCoordinate, mp: GeoMultiPo
   return false;
 }
 
-/**
- * 引いた分断線に、経度 180 度以上を渡り、**描いたとおりの経路で面に触れる**辺があるか (B542)。
- *
- * 分断線は短い向きへつなぎ直して使う（{@link unwrapAnchoredRing}）。長い辺が描いたとおりに面を通るなら、つなぎ直すと
- * 描いていない側を切る。描いたとおりでは面に触れない辺（［0度中心］で、日付変更線をまたぐ面の外の両側を打った線）は、
- * 短い向きに読むほかに切り方が無いので通す。面の幅が 180 度未満なら、穴・穴あけの範囲と同じ決まりで、面と同じ周へ
- * 寄せて長い辺が残らなければ通す（{@link hasUnsavableLongEdge}。左右の端に分けて、面の中にも点を打った線）。
- *
- * 離れた片を持つ面は、狭い片どうしでも全体の幅が 180 度以上になる。長い辺の両端が同じ狭い片にあれば
- * （{@link narrowPieceHolding}）、その辺は短い向きにしか読めないので、ほかの片だけを見る。ほかの片は、描いたとおりの
- * 辺が触れるときと、描いたとおりの閉じた範囲に頂点が入るときに断る。片方の端でも片の外にある辺は、描いたとおりの
- * 向きと見分けられないので、この緩めをしない。短い向きに読むと世界を一周して閉じない閉じた線でも、しない。
- *
- * `targetMp` は連続の経度に揃えた面。線は画面の経度のまま渡し、面の全部の周の写しと比べる。
- */
-function longWayCutsFace(line: KnifeLine, targetMp: GeoMultiPolygon): boolean {
-  const closed = line.kind === KNIFE_LINE_KIND.Closed;
-  return (
-    hasUnsavableLongEdge(line.points, targetMp.flat(2), closed) &&
-    longEdgesMeetFace(line.points, closed, targetMp)
-  );
-}
-
-/**
- * 経度 180 度以上を渡る辺が、描いたとおりの経路で面に触れるか（{@link longWayCutsFace} の後半）。長い辺が無ければ偽。
- */
-function longEdgesMeetFace(points: readonly WorldCoordinate[], closed: boolean, targetMp: GeoMultiPolygon): boolean {
-  const box = multiPolygonBBox(targetMp);
-  if (box === undefined) return false;
-  /** `drawn`（描いたとおりの辺か範囲）を、面の経度の範囲にかかる周ごとに `meets` で見る。 */
-  const meetsOnSomeTurn = (drawn: GeoRing, meets: (placed: GeoRing) => boolean): boolean => {
-    const lons = drawn.map((p) => p.lon);
-    return wholeTurnsOver(Math.min(...lons), Math.max(...lons), box.minX, box.maxX).some((dx) =>
-      meets(drawn.map((p) => quantizeCoordinate(createCoordinate(p.lon + dx, p.lat)))),
-    );
-  };
-  const closesTheShortWay = !closed || longEdgeStartIndexes(unwrapRing(points), true).length === 0;
-  return longEdges(points, closed).some((edge) => {
-    const holder = closesTheShortWay ? narrowPieceHolding(edge, targetMp) : undefined;
-    const pieces = holder === undefined ? targetMp : targetMp.filter((piece) => piece !== holder);
-    const touches = meetsOnSomeTurn(edge, ([from, to]) => edgeMeetsFace(from!, to!, pieces));
-    if (touches || holder === undefined || !closed) return touches;
-    return meetsOnSomeTurn(points, (loop) => loopHoldsPieceVertex(loop, pieces));
-  });
-}
-
 /** 辺が縁に触れるか、1 本も触れずに丸ごと面の中にあるか。 */
 function edgeMeetsFace(from: WorldCoordinate, to: WorldCoordinate, mp: GeoMultiPolygon): boolean {
   return segmentMeetsFace(from, to, mp) || locatePointInMultiPolygon(from, mp) === POINT_LOCATION.Inside;
@@ -450,34 +403,17 @@ function loopHoldsPieceVertex(loop: readonly WorldCoordinate[], mp: GeoMultiPoly
   return mp.some(([outer]) => outer?.some((p) => locatePointInMultiPolygon(p, [[[...loop]]]) === POINT_LOCATION.Inside));
 }
 
-/** 経度 180 度以上を渡る辺の両端。 */
-function longEdges(points: readonly WorldCoordinate[], closed: boolean): readonly GeoRing[] {
-  return longEdgeStartIndexes(points, closed).map((i) => [points[i]!, points[(i + 1) % points.length]!]);
-}
-
-/** 長い辺の両端が中か縁にあり、辺を短い向きに読める幅（{@link hasUnsavableLongEdge}）の片。無ければ undefined。 */
-function narrowPieceHolding(edge: readonly WorldCoordinate[], targetMp: GeoMultiPolygon): GeoPolygon | undefined {
-  return targetMp.find(
-    ([outer]) =>
-      outer !== undefined && edge.every((p) => !strictlyOutsideRing(p, outer)) && !hasUnsavableLongEdge(edge, outer, false),
-  );
-}
-
 /**
- * 面を、描いた線や範囲と同じ周へ揃える (B551)。`points` は画面の経度のままの列、`drawn` はそれを面の基準の経度
- * （先頭の片の中央）の周へ置いた連続の列、`usual` は `mp` を同じ基準へ揃えた面。
+ * 面を、描いた線や範囲と同じ周へ揃える (B551)。`drawn` は描いた列を面の基準の経度（先頭の片の中央）の周へ置いた
+ * 連続の列、`usual` は `mp` を同じ基準へ揃えた面。
  *
  * ふだんは `usual` を使う。離れた片を持つ面では、基準から 180 度前後離れた片が、`drawn` と 1 周ずれた所に置かれる
  * ことがある。`drawn` の経度の範囲の中央へ揃え直すと、`drawn` に触れる片が増え、いま触れている片を 1 つも失わない
  * ときだけ、そちらを使う。触れない片の置き場は、開いた線の延長のどちら側に入るかを決めるので、理由なく動かさない。
- *
- * 180 度以上を渡る辺があると、短い向きに読んだ `drawn` が描いたものと違いうる。揃え直すと描いていない所を切るので、
- * 長い辺の全部が、両端を同じ狭い片に収めていて短い向きにしか読めないときだけ揃え直す（B542・B547）。
  */
 export function alignFaceToDrawing(
   mp: GeoMultiPolygon,
   usual: GeoMultiPolygon,
-  points: readonly WorldCoordinate[],
   drawn: readonly WorldCoordinate[],
   closed: boolean,
 ): GeoMultiPolygon {
@@ -491,11 +427,7 @@ export function alignFaceToDrawing(
     if (meets(piece)) return usual;
     gains = true;
   }
-  if (!gains) return usual;
-  const readsOneWay =
-    longEdges(points, closed).every((edge) => narrowPieceHolding(edge, usual) !== undefined) &&
-    !longEdgesMeetFace(points, closed, usual);
-  return readsOneWay ? near : usual;
+  return gains ? near : usual;
 }
 
 /** 線や範囲が片に触れるか: 辺が縁に触れる・片の中にある・（閉じた形なら）片を囲む。 */
@@ -1140,9 +1072,6 @@ export function checkSplittable(
   // mismatch; for single-branch (non-seam) inputs it is the identity.
   const refLon = referenceLonForMultiPolygon(resolvedMp);
   const usualMp = alignMultiPolygon(resolvedMp, refLon);
-  if (longWayCutsFace(line, usualMp)) {
-    return rejection(SPLIT_REJECT.LongEdge);
-  }
 
   // Seam-unwrap the cut line into a single continuous run before geometry (R3),
   // then SNAP every cut vertex onto the same integer grid U06 quantizes to
@@ -1171,11 +1100,13 @@ export function checkSplittable(
   if (linePts.length < minPoints) {
     return rejection(SPLIT_REJECT.DegenerateLine);
   }
+  if (hasLongEdge(linePts, line.kind === KNIFE_LINE_KIND.Closed)) {
+    return rejection(SPLIT_REJECT.DrawnLongEdge);
+  }
 
   const targetMp = alignFaceToDrawing(
     resolvedMp,
     usualMp,
-    line.points,
     linePts,
     line.kind === KNIFE_LINE_KIND.Closed,
   );

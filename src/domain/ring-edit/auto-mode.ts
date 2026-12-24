@@ -81,11 +81,6 @@ export function strictlyInsideRing(point: WorldCoordinate, ring: GeoRing): boole
   return locateOnBranch(point, ring) === POINT_LOCATION.Inside;
 }
 
-/** `point` が輪の外にあるか（縁の上は外に数えない）。{@link strictlyInsideRing} の対。 */
-export function strictlyOutsideRing(point: WorldCoordinate, ring: GeoRing): boolean {
-  return locateOnBranch(point, ring) === POINT_LOCATION.Outside;
-}
-
 function locateOnBranch(point: WorldCoordinate, ring: GeoRing): PointLocation {
   const poly: GeoPolygon = [ring];
   return pointInPolygon(quantizeCoordinate(onBranchOfRing(point, ring)), poly);

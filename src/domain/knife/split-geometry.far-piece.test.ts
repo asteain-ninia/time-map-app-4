@@ -1,17 +1,15 @@
 // 形の先頭の片から経度で 180 度前後離れた片も、分割・穴あけができること（B551）。線や範囲と 1 周ずれた所に片が置かれて
-// 「貫通していません」「内部に収まっていません」と断られ、隣の面情報の辺へ渡す切り口も落ちていた。経度 180 度以上を
-// 渡る辺がある線は、両端が同じ狭い片の中にあるときだけ通す（描いていない所を切らないため）。
+// 「貫通していません」「内部に収まっていません」と断られ、隣の面情報の辺へ渡す切り口も落ちていた。
 import { describe, expect, it } from 'vitest';
 
 import { checkDrillable, DRILL_CHECK_STATUS } from '../drill/drill-geometry';
 import { storedCoordinate } from '../geo/seam';
 import type { GeoMultiPolygon } from '../geometry/index';
-import { coord, leaf, store, territory } from '../ring-edit/fixtures';
+import { coord, drawn, leaf, store, territory } from '../ring-edit/fixtures';
 import { createClosedKnifeLine, createOpenKnifeLine } from './knife-line';
-import { checkSplittable, executeSplit, SPLIT_CHECK_STATUS, SPLIT_REJECT, type EdgeCutPoint } from './split-geometry';
+import { checkSplittable, executeSplit, SPLIT_REJECT, type EdgeCutPoint } from './split-geometry';
 
 type Point = readonly [number, number];
-const at = (points: readonly Point[]) => points.map(([lon, lat]) => coord(lon, lat));
 const box = (west: number, east: number, south: number, north: number): readonly Point[] =>
   [[west, south], [east, south], [east, north], [west, north]];
 /** 日付変更線をまたぐ本土。頂点は保存の形（-180〜180 度）で持つ。 */
@@ -38,12 +36,12 @@ const cutsOf = (cuts: readonly EdgeCutPoint[]): readonly string[] =>
   cuts.map((cut) => `${cut.edgeStartVertexId}-${cut.edgeEndVertexId} ${stored(cut.coordinate)}`).sort();
 
 const split = (c: Country, kind: 'open' | 'closed', line: readonly Point[]) => {
-  const knife = kind === 'open' ? createOpenKnifeLine(at(line)) : createClosedKnifeLine(at(line));
+  const knife = kind === 'open' ? createOpenKnifeLine(drawn(line)) : createClosedKnifeLine(drawn(line));
   const result = executeSplit(c.feature, c.vertices, knife);
   return result && { pieces: (result.pieces ?? []).map((p) => areaOf(p.area)).sort(), cuts: cutsOf(result.edgeCuts) };
 };
 const drill = (c: Country, region: readonly Point[]) => {
-  const check = checkDrillable(c.feature, c.vertices, at(region));
+  const check = checkDrillable(c.feature, c.vertices, drawn(region));
   if (check.status !== DRILL_CHECK_STATUS.Drillable) return check;
   return { holed: areaOf(check.holedOriginal), region: areaOf(check.newRegion), cuts: cutsOf(check.edgeCuts) };
 };
@@ -57,6 +55,8 @@ describe('先頭の片から半周離れた片の分割と穴あけ', () => {
 
   it.each<[string, 'open' | 'closed', readonly Point[]]>([
     ['左右の端に分けて打った線', 'open', [[165, 0], [175, 3], [-175, 3], [-165, 0]]],
+    ['本土の外どうしを 2 点で結ぶ線', 'open', [[165, 0], [-165, 0]]],
+    ['片方の端だけが本土の中にある長い辺', 'open', [[165, 0], [175, 3], [-165, 0]]],
     ['西側の画面で打った線', 'open', [[-195, 0], [-165, 0]]],
     ['縁をまたぐ閉じた線', 'closed', [[165, -5], [175, -5], [175, 5], [165, 5]]],
   ])('本土が先でも島が先でも同じに切れる: %s', (_name, kind, line) => {
@@ -86,27 +86,17 @@ describe('先頭の片から半周離れた片の分割と穴あけ', () => {
     ['日付変更線をまたぐ範囲', box(172, 184, -5, 5), 0],
   ])('本土が先でも島が先でも同じに穴があく: %s', (_name, region, cuts) => {
     const expected = drill(MAINLAND_FIRST, region);
-    expect(expected).toMatchObject({ region: areaOf([[at(region)]]) });
+    expect(expected).toMatchObject({ region: areaOf([[drawn(region)]]) });
     expect(expected).toHaveProperty('cuts.length', cuts);
     expect(drill(ISLAND_FIRST, region)).toEqual(expected);
   });
 
-  it('描いたとおりの長い辺が片に触れる線は、短い向きに読んで切らない', () => {
-    // -165 度から東へ 315 度引いた辺は、2 つの片の両方を通る。短い向きに読むと、奥の片だけを切る。
+  it('片の外の 180 度を超えて離れた 2 点は、短いほうへ続けて打ったときと同じに切れる', () => {
+    // -165 度から 150 度へは、西へ 45 度が短い。同じ高さにある手前の片も、線の両端の延長が切る。
     const target = country(['手前', box(0, 10, -20, 20)], ['奥', box(160, 170, -20, 20)]);
-    const line = createOpenKnifeLine(at([[-165, 0], [150, 0]]));
-    expect(checkSplittable(target.feature, target.vertices, line)).toMatchObject({
-      status: SPLIT_CHECK_STATUS.NotSplittable,
-      reason: SPLIT_REJECT.DoesNotPierce,
-    });
-  });
-
-  it('本土の外どうしを結ぶ長い辺が 2 本ある線は、逆回りに読んで切らない', () => {
-    // 2 本目は -156 度から東へ 200 度引いている。短い向きに読むと、本土を西へもう一度切る。
-    const line = createOpenKnifeLine(at([[155, -10], [-156, 8], [44, 26]]));
-    expect(checkSplittable(ISLAND_FIRST.feature, ISLAND_FIRST.vertices, line)).toMatchObject({
-      reason: SPLIT_REJECT.DoesNotPierce,
-    });
+    const result = split(target, 'open', [[-165, 0], [150, 0]]);
+    expect(result?.cuts).toEqual(expect.arrayContaining(['奥1-奥2 170,0', '奥3-奥0 160,0']));
+    expect(result).toEqual(split(target, 'open', [[-165, 0], [-210, 0]]));
   });
 
   it('同じ国の片どうしが接する所の元の頂点を、切り口に数えない', () => {
@@ -124,15 +114,15 @@ describe('先頭の片から半周離れた片の分割と穴あけ', () => {
     // 端が線から外れ、始まりが外に見えて島だけが切れる。
     const wide: readonly Point[] = [[70, -10], [130, -10], [-160, -10], [-90, -10], [-90, 28], [-160, 28], [130, 28], [70, 28]];
     const target = country(['島', box(-64, -55, 10, 40)], ['広', wide]);
-    const line = createOpenKnifeLine(at([[-104, 25], [-77, 25], [-50, 32], [-22, 26], [143, -45]]));
+    const line = createOpenKnifeLine(drawn([[-104, 25], [-77, 25], [-50, 32], [-22, 26], [143, -45]]));
     expect(checkSplittable(target.feature, target.vertices, line)).toMatchObject({
       reason: SPLIT_REJECT.DoesNotPierce,
     });
   });
 
-  it('短い辺で西の片を切ってから東へ 200 度引いた線は、東の片を逆回りに切らない', () => {
+  it('西の片を切ってから 200 度東の点を打った線は、短いほう（西回り）で続く', () => {
     const target = country(['中', box(-78, -74, 0, 6)], ['東', box(74, 84, -20, 20)], ['西', box(-139, -135, 0, 6)]);
     const result = split(target, 'open', [[-141, 4], [-133, 2], [67, -17]]);
-    expect(result?.cuts.filter((cut) => cut.startsWith('東'))).toEqual([]);
+    expect(result).toEqual(split(target, 'open', [[-141, 4], [-133, 2], [-293, -17]]));
   });
 });
