@@ -92,6 +92,9 @@ export const MERGE_OPTIONS_STRINGS = {
    */
   laterAnchorsHeading: '結合で消える地物の後の年の錨',
   laterAnchorsLine: (name: string, years: string): string => `「${name}」には、${years}からの錨があります。`,
+  /** 結果地物が形の変化を引き継ぐ年のうち、同じ錨で名前・作業メモ・所属なども変わる年の 1 行。 */
+  laterAnchorsShapeOnlyLine: (name: string, years: string): string =>
+    `「${name}」の${years}からの錨は、形の変化のほかは引き継ぎません。`,
   /** 一覧の下の 1 文。一覧の錨が消える地物と一緒に無くなることを、確定の前に言う。 */
   laterAnchorsEnding: '結合で消える地物は、結合した年で終わります（下位領域の後の年の錨は、上位領域を結果地物に変えます）。',
 

@@ -6,11 +6,18 @@
 
 import { pruneSelectionRenames } from '../selection/selection-renames';
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
-import { createAnchorEntry, effectiveEnd, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import {
+  createAnchorEntry,
+  effectiveEnd,
+  normalizeSeries,
+  withUniqueAnchorId,
+  type AnchorEntry,
+  type AnchorSeries,
+} from '../anchor-series';
 import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
-import { asRingId, asVertexId, idToString, type FeatureId, type VertexId } from '../ids';
+import { asFeatureId, asRingId, asVertexId, idToString, type FeatureId, type VertexId } from '../ids';
 import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, pruneVertexStore, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import { createVertexStore, getVertex, type Vertex } from '../vertex';
 import type { EditProposal } from '../consistency/types';
@@ -18,6 +25,7 @@ import { MSG_MERGE_OPERATION_NAME } from '../merge/messages';
 import { MergeParentCycleError } from '../merge/parent-cycle-refusal';
 import type { MergeProposal } from '../merge/proposal';
 import { MergeLaterShapeError } from '../merge/later-shape-refusal';
+import { planMergeDirectDomain, type MergeDirectDomainPlan } from '../merge/result-direct-domain';
 import { planMergeResultSeries, shapeKey, type MergeSeriesPlan, type MergeSeriesRemap } from '../merge/result-series';
 import { planMergeLater, type MergeTargetFate } from '../merge/later-anchors';
 import { mergeResultEndAt } from '../merge/result-period';
@@ -29,6 +37,7 @@ import {
 } from '../affiliation/emptied-parents';
 import {
   cutDirectDomainsOf,
+  cutDirectDomainWithin,
   cutSeries,
   editFeatureInterval,
   emptyAggregateIntervals,
@@ -107,10 +116,23 @@ function carryMergeRemapIntoLaterAnchors(
   });
 }
 
+/** 主体の土地を合わせた形を作れない時点の断り。年と、主体の名前（合体した年の表示名）を持たせて投げる。 */
+function refuseLaterShape(
+  root: DomainProject,
+  refused: Extract<MergeSeriesPlan, { readonly kind: 'refused' }>,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): never {
+  throw new MergeLaterShapeError(
+    refused.at,
+    refused.featureIds.map((id) => featureDisplayNameIn(root.histories, id, anchorTime, calendar) ?? idToString(id)),
+  );
+}
+
 /**
- * 結果地物（末端地物）の、合体した年より新しい年の計画（`merge/result-series.ts`）。合わせた形を作れない時点があれば、その
- * 年と主体の名前（合体した年の表示名）を持たせて投げる。新しい番号は、記録と提案にある番号を避けて決定的に採番する
- * （確定の試し当てが何度呼ばれても同じ番号になる。`materialize-over-time.ts` と同じ口）。
+ * 結果地物（末端地物）の、合体した年より新しい年の計画（`merge/result-series.ts`）。合わせた形を作れない時点があれば断る。
+ * 新しい番号は、記録と提案にある番号を避けて決定的に採番する（確定の試し当てが何度呼ばれても同じ番号になる。
+ * `materialize-over-time.ts` と同じ口）。
  */
 function planResultSeries(
   root: DomainProject,
@@ -135,11 +157,59 @@ function planResultSeries(
       return { nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) };
     },
   });
-  if (plan.kind === 'ok') return plan;
-  throw new MergeLaterShapeError(
-    plan.at,
-    plan.featureIds.map((id) => featureDisplayNameIn(root.histories, id, anchorTime, calendar) ?? idToString(id)),
-  );
+  return plan.kind === 'ok' ? plan : refuseLaterShape(root, plan, anchorTime, calendar);
+}
+
+/**
+ * 結果地物（集約地物）の直轄領を 1 つにまとめる計画（`merge/result-direct-domain.ts`）。まとめなくてよければ undefined。
+ * 作れない時点の断りと番号の採番は {@link planResultSeries} と同じ。
+ */
+function planResultDirectDomain(
+  root: DomainProject,
+  snapshot: MergeProposal,
+  result: Feature,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): Extract<MergeDirectDomainPlan, { readonly kind: 'ok' }> | undefined {
+  let minted: ((prefix: string) => string) | undefined;
+  const mint = (prefix: string): string =>
+    (minted ??= deterministicMint(root, new Set(snapshot.createdIds.map(idToString))))(prefix);
+  const plan = planMergeDirectDomain({
+    histories: root.histories,
+    endingIds: snapshot.deletedIds,
+    propertySourceId: snapshot.propertySourceId,
+    result,
+    at: anchorTime,
+    calendar,
+    ids: () => ({ nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) }),
+    nextFeatureId: () => asFeatureId(mint('f')),
+  });
+  return plan?.kind === 'refused' ? refuseLaterShape(root, plan, anchorTime, calendar) : plan;
+}
+
+/**
+ * 主体の直轄領の、結果地物の下に居る間の記録を、計画の 1 つの直轄領に替えた記録。番号が続く直轄領は、残る記録
+ * （合体した年より前と、時間的飛び地の後）と同じ歴史に入れる。
+ */
+function writeResultDirectDomain(
+  histories: readonly FeatureHistory[],
+  plan: Extract<MergeDirectDomainPlan, { readonly kind: 'ok' }>,
+  resultId: FeatureId,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  let out = histories;
+  for (const id of plan.foldedIds) {
+    out = cutDirectDomainWithin(out, id, resultId, [{ start: anchorTime, end: null }], calendar);
+  }
+  const index = out.findIndex((h) => h.featureId === plan.id);
+  const entries: AnchorEntry[] = [...(out[index]?.series.entries ?? [])];
+  for (const { start, end, feature, vertices } of plan.pieces) {
+    const store = pruneVertexStore(createVertexStore(vertices), [feature]);
+    entries.push(createAnchorEntry(withUniqueAnchorId(entries, anchorFor([feature], store, plan.id, start)), start, end));
+  }
+  const history: FeatureHistory = { featureId: plan.id, series: normalizeSeries(entries, calendar) };
+  return index < 0 ? [...out, history] : out.map((h, i) => (i === index ? history : h));
 }
 
 /** 計画の時点ごとに結果地物 `created` の歴史の錨を作った系列（名前・色・所属は合体した年のまま。形だけが変わる）。 */
@@ -326,8 +396,11 @@ export function applyMergeProposal(
   // 全て失えば、手順 7b でその年から自動で消える）。
   // **末端地物の結果地物は、主体のより新しい年の形の変化と終わりを引き継ぐ**（`merge/result-series.ts`）。その時点に続いて
   // いる主体の形を合わせた形で、歴史の錨を作る。計画は確定の前の記録から作る（主体の後の年の錨は手順 1 で切ってある）。
+  // **集約地物の結果地物の直轄領は 1 つ**（所有者の答え 2026-12-24。`merge/result-direct-domain.ts`）。主体が末端地物へ戻って
+  // いる年の土地もここに入る（同 2026-12-23。B358）。主体の直轄領は、手順 0c・2 で結果地物の下へ移っているか、手順 2c で
+  // 切ってあるので、移った分をここで置き換える。
   const resultEnd = mergeResultEndAt(root.histories, snapshot.targetIds, anchorTime, calendar);
-  // 頂点の番号の付け替え（合体した年と、より新しい時点の和が出したもの。古い順。手順 4・5 と書き置きで使う）。
+  // 頂点の番号の付け替え（結果地物の形・結果地物の直轄領の和が出したもの。古い順。手順 4・5 と書き置きで使う）。
   let laterRemaps: readonly MergeSeriesRemap[] = [];
   for (const createdId of snapshot.createdIds) {
     const created = afterById.get(createdId);
@@ -354,6 +427,13 @@ export function applyMergeProposal(
       existing >= 0
         ? histories.map((h, i) => (i === existing ? newHistory : h))
         : [...histories, newHistory];
+    if (createdId === snapshot.resultFeatureId && created.kind === FEATURE_KIND.Aggregate) {
+      const plan = planResultDirectDomain(root, snapshot, created, anchorTime, calendar);
+      if (plan !== undefined) {
+        histories = writeResultDirectDomain(histories, plan, createdId, anchorTime, calendar);
+        laterRemaps = plan.remaps;
+      }
+    }
   }
 
   // 4. 共有頂点継続 (FR-95): 末端のみ結合は union 境界を NEW な
@@ -457,7 +537,7 @@ export function applyMergeProposal(
   // 7b. **下位領域が 1 つも居なくなった年から、結果地物（と新しく作った上位領域）は自動で消える**（B244。所属変更で
   // 新しく作った上位領域と同じ `endEmptiedTails`。結果地物の上位領域も、それで空になればその年から消える）。
   // 後の年に消える地物の下へ加わる下位領域も結果地物の下へ移る（手順 0c）ので、途中の年だけ下位領域が 1 つも居ない
-  // こともある（消える地物が途中の年だけ末端地物に戻り、後の年にまた下位領域を得る形）。その間は、存続期間の編集と
+  // こともある（消える地物の下位領域が途中の年だけ全部終わる形）。その間は、存続期間の編集と
   // 同じ 1 本（`editFeatureInterval`。下位領域が居ない間だけ居なくなる上位領域も一緒に切る）で居なくし、下位領域が
   // 加わる年に戻す（所有者の答え 2026-11-22「下位領域が戻る年に、消えた上位領域も戻す」と同じ向き）。
   const cutChildlessYears = (featureId: FeatureId, gaps: readonly TimeInterval[]): void => {

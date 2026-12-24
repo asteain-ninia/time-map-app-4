@@ -20,7 +20,8 @@
 //     前の記録のまま残る。結果地物がその後も続いていても、その下へは入れない（B77 の州 P）。
 //   - 消える地物が後に戻る年（時間的飛び地の後）は、記録のとおり消える地物の下に戻る。
 // 書き換えないもの: 結合で消える地物自身の記録（時間的飛び地の後に戻った結合の主体が、別の結合の主体を上位領域に指す年。その年は
-// 読む側で最上位と読む）と、結合した年より後にできた直轄領（消える地物と一緒に無くす。B345）。
+// 読む側で最上位と読む）と、結合した年より後にできた直轄領（消える地物と一緒に無くす。B345）。無くした直轄領の土地は、
+// 結果地物が末端地物ならその形に（`result-series.ts`）、集約地物なら結果地物の直轄領に（`result-direct-domain.ts`）入る。
 // 混在の結合で結果地物の下位領域として続く末端の結ぶ対象は、所属変更の引き継ぎと同じ決まりで、後の年の錨の上位領域も
 // 結果地物に変える（`affiliation/parent-carry.ts`）。{@link planMergeLater} がまとめて数える。
 //
@@ -56,6 +57,8 @@ export interface MergeTargetFate {
   readonly featureId: FeatureId;
   /** 後の年の錨の始まり（結合した年より後、途切れずに続く記録の中にあるもの。古い順）。ダイアログが一覧に出す。 */
   readonly laterAnchorStarts: readonly TimePoint[];
+  /** {@link laterAnchorStarts} のうち、形のほかの中身（名前・作業メモ・所属など）も変わる錨の始まり。 */
+  readonly laterStartsBesidesShape: readonly TimePoint[];
   /** 結合で居なくなる区間（結合した年から）。 */
   readonly gone: TimeInterval;
 }
@@ -79,12 +82,16 @@ export function planMergeTargetFates(
     const gone = mergeRunAt(histories, featureId, at, calendar);
     if (gone === undefined) return [];
     const changes = recordChangeFlags(entries, featureId, histories, calendar);
+    const besidesShape = recordChangeFlags(entries, featureId, histories, calendar, true);
     const laterAnchorStarts: TimePoint[] = [];
+    const laterStartsBesidesShape: TimePoint[] = [];
     for (let i = index + 1; i < entries.length; i += 1) {
       const { start } = entries[i]!;
-      if (changes[i] === true && insideAny(start, [gone], calendar)) laterAnchorStarts.push(start);
+      if (changes[i] !== true || !insideAny(start, [gone], calendar)) continue;
+      laterAnchorStarts.push(start);
+      if (besidesShape[i] === true) laterStartsBesidesShape.push(start);
     }
-    return [{ featureId, laterAnchorStarts, gone }];
+    return [{ featureId, laterAnchorStarts, laterStartsBesidesShape, gone }];
   });
 }
 
@@ -122,7 +129,7 @@ export interface MergeAdoption {
  * どれも直轄領の印を持つ）。結合で消える地物と一緒に無くすので、結果地物の下へは移さない（B345）。直轄領を分割・穴あけ
  * してできた片は印を持たないので、ふつうの下位領域として結果地物の下へ移る。
  */
-function isLaterDirectDomainOf(
+export function isLaterDirectDomainOf(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
   parentId: FeatureId,

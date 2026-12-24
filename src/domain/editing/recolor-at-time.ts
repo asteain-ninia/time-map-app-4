@@ -1,15 +1,22 @@
 // 見ている年からの色だけの書き換え（自動の配色。FR-100 / FR-101）。1 件を書く `rewriteFeatureColorAtTime` と、多数を
 // 全部の系列を 1 度だけ見て書く `rewriteFeatureColorsAtTime`。確定のファイルのうち、読み込むのは土台（`anchor-write.ts`）だけ。純粋。
+//
+// 書くのは見ている年の歴史の錨だけ（`docs/技術方針.md` §6.9）。例外は、
+// 呼び手が `intoLaterAnchors` に挙げた地物（同じ確定が後の年の歴史の錨まで作った地物）で、後の年の歴史の錨のうち、
+// 見ている年の書き込む前の色と同じ色のものにも同じ色を書く。その地物が後の年に直轄領を持つなら、直轄領の色も、ほかの
+// 確定と同じ 1 本（`promotion/direct-domain-follow.ts` の `syncDirectDomainLooks`）で上位領域の色に揃える。
 
-import type { Anchor } from '../anchor';
-import { applyPastEdit, type AnchorSeries } from '../anchor-series';
+import { createAnchorSnapshot, type Anchor } from '../anchor';
+import { applyPastEdit, withEntrySnapshot, type AnchorSeries } from '../anchor-series';
 import type { Calendar } from '../time/calendar';
+import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId } from '../ids';
 import { pruneVertexStore, withColor } from '../feature';
-import type { ColorInfo } from '../attributes';
+import { colorInfoEqual, type ColorInfo } from '../attributes';
 import type { FeatureHistory } from '../persistence/serialize';
-import { snapshotAtTimeContains } from './containing-history';
+import { syncDirectDomainLooks } from '../promotion/direct-domain-follow';
+import { recordInSeriesAt, snapshotAtTimeContains } from './containing-history';
 import { anchorFor, snapshotOrEmpty } from './anchor-write';
 
 /**
@@ -29,8 +36,9 @@ export function rewriteFeatureColorAtTime(
   color: ColorInfo,
   anchorTime: TimePoint,
   calendar: Calendar,
+  intoLaterAnchors?: ReadonlySet<FeatureId>,
 ): readonly FeatureHistory[] {
-  return rewriteFeatureColorsAtTime(histories, [{ featureId, color }], anchorTime, calendar);
+  return rewriteFeatureColorsAtTime(histories, [{ featureId, color }], anchorTime, calendar, intoLaterAnchors);
 }
 
 /** {@link rewriteFeatureColorsAtTime} に渡す 1 件の色の書き込み。 */
@@ -51,28 +59,68 @@ export interface FeatureColorWrite {
  * 「どの系列に書くか」（持ち主の歴史のうち、その年に地物を載せている最初の 1 本）は、先の書き込みの
  * 前でも後でも同じ系列になる。探すのは元の系列の並びで 1 度だけ行い、同じ系列への書き込みは
  * 並びの順に重ねる（後の書き込みは先の書き込みが作った錨を書き替える ―― 1 件ずつと同じ）。
+ *
+ * `intoLaterAnchors` の地物は、後の年の歴史の錨にも書く（先頭の注記）。
  */
 export function rewriteFeatureColorsAtTime(
   histories: readonly FeatureHistory[],
   writes: readonly FeatureColorWrite[],
   anchorTime: TimePoint,
   calendar: Calendar,
+  intoLaterAnchors: ReadonlySet<FeatureId> = NO_FEATURES,
 ): readonly FeatureHistory[] {
   if (writes.length === 0) return histories;
   const locate = createHistoryLocator(histories, anchorTime, calendar);
   let next: FeatureHistory[] | null = null;
+  // 後の年の歴史の錨の色が変わった地物（その年の直轄領を揃える）。
+  const recoloredLater: FeatureId[] = [];
   for (const { featureId, color } of writes) {
     const index = locate(featureId);
     if (index === undefined) continue;
     next ??= [...histories];
     const history = next[index];
     if (history === undefined) continue;
-    next[index] = {
-      featureId: history.featureId,
-      series: recolorSeriesAt(history, featureId, color, anchorTime, calendar),
-    };
+    // 書き込む前の色（後の年の歴史の錨へも書く地物だけ引く）。
+    const from = intoLaterAnchors.has(featureId)
+      ? recordInSeriesAt(history.series, featureId, anchorTime, calendar)?.feature.color
+      : undefined;
+    const atTime = recolorSeriesAt(history, featureId, color, anchorTime, calendar);
+    const series = recolorLaterAnchors(atTime, featureId, from, color, anchorTime, calendar);
+    if (series !== atTime) recoloredLater.push(featureId);
+    next[index] = { featureId: history.featureId, series };
   }
-  return next ?? histories;
+  if (next === null) return histories;
+  return recoloredLater.length === 0 ? next : syncDirectDomainLooks(next, recoloredLater, histories, calendar);
+}
+
+const NO_FEATURES: ReadonlySet<FeatureId> = new Set();
+
+/**
+ * `anchorTime` より後に始まる歴史の錨のうち、`featureId` の色が `from`（見ている年の書き込む前の色）と同じものを `to` に
+ * する（純粋）。色が違う錨は、手本の直轄領の後の年の色や、利用者が決めた色を写したものなので変えない。`from` が無ければ
+ * 何も変えない。
+ */
+function recolorLaterAnchors(
+  series: AnchorSeries,
+  featureId: FeatureId,
+  from: ColorInfo | undefined,
+  to: ColorInfo,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): AnchorSeries {
+  if (from === undefined) return series;
+  let changed = false;
+  const entries = series.entries.map((entry) => {
+    if (compare(entry.start, anchorTime, calendar) <= 0) return entry;
+    const { features, vertices } = entry.anchor.snapshot;
+    if (!features.some((f) => f.id === featureId && colorInfoEqual(f.color, from))) return entry;
+    changed = true;
+    return withEntrySnapshot(
+      entry,
+      createAnchorSnapshot(features.map((f) => (f.id === featureId ? withColor(f, to) : f)), vertices),
+    );
+  });
+  return changed ? { entries } : series;
 }
 
 /**

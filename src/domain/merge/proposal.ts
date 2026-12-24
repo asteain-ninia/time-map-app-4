@@ -9,7 +9,9 @@
 //      - 末端のみ: 各末端の形状の論理和 (U06 委譲) を取り 1 末端を新規生成。非隣接は
 //        全片を採用して飛び地を持つ単一末端にする (教訓 5.1 全片採用)。
 //      - 集約のみ: 各集約の直接下位領域を平坦化統合し、それらを下位に持つ 1 集約を
-//        新規生成。下位の同一性は保ち上位参照だけ付け替える。元集約は同一性終了。
+//        新規生成。下位の同一性は保ち上位参照だけ付け替える。元集約は同一性終了。元集約の
+//        直轄領を結果集約の 1 つにまとめるのは、後の年の記録も要るので確定がする
+//        (`result-direct-domain.ts`)。編集案には元の直轄領がそのまま並ぶ。
 //      - 混在: 集約の下位領域に末端を加えた 1 集約を新規生成。末端は同一性を保ち下位
 //        として継続。元集約は同一性終了。
 //   3. 共通フロー (FR-52): 上位領域決定 (U28 同型サブフロー再利用) とプロパティ決定を
@@ -134,6 +136,8 @@ export interface MergeProposal {
    * B249。所有者の答え 2026-12-10。所属変更の `AffiliationProposal.directDomainNameOverride` と同じ）。無ければ既定の名前。
    */
   readonly directDomainNameOverride?: string;
+  /** プロパティの引き継ぎ元に選んだ結合対象（新しく入力したなら無い）。結果地物の直轄領の手本を選ぶのに使う（`result-direct-domain.ts`）。 */
+  readonly propertySourceId?: FeatureId;
 }
 
 export interface MergeRejected {
@@ -380,6 +384,7 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
     proposal: {
       ...assembled.proposal,
       ...(nameOverride === '' ? {} : { directDomainNameOverride: nameOverride }),
+      ...(propertyDecision.kind === PROPERTY_DECISION.Inherit ? { propertySourceId: propertyDecision.sourceId } : {}),
     },
   };
 }
