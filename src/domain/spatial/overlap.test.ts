@@ -8,6 +8,7 @@ import fc from 'fast-check';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { asFeatureId, type FeatureId } from '../ids';
 import { checkMultiPolygonInvariants } from '../geometry/invariants';
+import { isSliverPolygon } from '../geometry/sliver';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../geometry/types';
 import { netLonLatArea } from '../promotion/subtract-across-seam';
 import {
@@ -962,5 +963,111 @@ describe('共通部分の丸めが壊れる形の重なり（B457）', () => {
       [156.7494702, 62.6133577], [155.1470415, 64.5094706], [155.039661, 64.6365311], [164.3823817, 54.8287736],
     );
     expect(detectTerminalOverlaps([term('a', a), term('b', b)], NO_SEAM)).toEqual([]);
+  });
+});
+
+describe('座標の目盛りより細い重なりの見分け（B457 の残り）', () => {
+  // 全部の所が目盛りより細い片は、削っても丸めで元へ戻ることがある。
+  // 検出はこの重なりも返し、印（`belowGrid`）を付ける。数えない所がこの印で見分ける。
+  const cells = (...points: readonly (readonly [number, number])[]): GeoMultiPolygon => [
+    [points.map(([x, y]) => createCoordinate(x / 1e7, y / 1e7))],
+  ];
+  // 針の形の面 B を残して A を削った後の 2 つの面。A の片の角が B の辺から 1 目盛り以内に丸まり、
+  // 長さ約 0.24 度・太さ約 0.18 目盛りの三角が共通部分に残る。
+  const thinA: GeoMultiPolygon = [
+    ...cells([1054349329, 90658407], [1069737720, 78588699], [1067323034, 102597880]),
+    ...cells(
+      [1067323037, 102597883], [1069737720, 78588699], [1083741740, 90876807], [1093322534, 105288226],
+      [1082307491, 116387813],
+    ),
+  ];
+  const thinB = cells(
+    [1069737720, 78588698], [1067323034, 102597880], [1064791558, 127768312], [1064791568, 127768277],
+    [1067323037, 102597883],
+  );
+
+  it('削った後に残る、太さが 1 目盛りに満たない三角だけの共通部分は、目盛りより細い重なりと見分ける', () => {
+    const pairs = detectTerminalOverlaps([term('a', thinA), term('b', thinB)], NO_SEAM);
+    expect(pairKeys(pairs)).toEqual(new Set(['a|b']));
+    expect(pairs[0]!.belowGrid).toBe(true);
+  });
+
+  it.each([1, 2])('幅 %d 目盛りの細長い重なりは、目盛りより細い重なりにしない', (width) => {
+    const a = cells([0, 0], [10000000, 0], [10000000, 10000000], [0, 10000000]);
+    const b = cells([10000000 - width, 2000000], [20000000, 2000000], [20000000, 8000000], [10000000 - width, 8000000]);
+    const pairs = detectTerminalOverlaps([term('a', a), term('b', b)], NO_SEAM);
+    expect(pairKeys(pairs)).toEqual(new Set(['a|b']));
+    expect(netLonLatArea(pairs[0]!.overlap) * 1e14).toBeCloseTo(width * 6000000, 0);
+    expect('belowGrid' in pairs[0]!).toBe(false);
+  });
+
+  it('太い片と細い片に分かれる重なりは、目盛りより細い重なりにしない', () => {
+    // 上の 2 つの面のそれぞれに、遠くの四角を足す。四角どうしは幅 3 目盛りの帯で重なる。
+    const pairs = detectTerminalOverlaps(
+      [
+        term('a', [...thinA, ...cells([0, 0], [10000000, 0], [10000000, 10000000], [0, 10000000])]),
+        term('b', [...thinB, ...cells([9999997, 2000000], [20000000, 2000000], [20000000, 8000000], [9999997, 8000000])]),
+      ],
+      NO_SEAM,
+    );
+    expect(pairKeys(pairs)).toEqual(new Set(['a|b']));
+    expect('belowGrid' in pairs[0]!).toBe(false);
+  });
+
+  it('長く細い重なりの端に小さな土地が付いていれば、目盛りより細い重なりにしない', () => {
+    // 長さ約 21 度・太さ 1 目盛り未満の細片の端に、一辺約 6,000 目盛り（約 60 m）の四角が付いている。
+    const a = cells([0, 0], [164212337, 138412123], [35315431, 291335593], [-128896906, 152923470]);
+    const b = cells(
+      [128896906, -152923470], [293109243, -14511347], [164212337, 138412123], [164211657, 138404149],
+      [164204363, 138412803], [164200036, 138409156], [164203683, 138404829], [50051190, 42187400], [0, 0],
+    );
+    const pairs = detectTerminalOverlaps([term('a', a), term('b', b)], NO_SEAM);
+    expect(pairKeys(pairs)).toEqual(new Set(['a|b']));
+    expect('belowGrid' in pairs[0]!).toBe(false);
+  });
+
+  it('途中の頂点が丸めで動いて少し太くなった細片は、目盛りより細い重なりのままにする', () => {
+    // 丸める前はどこも幅 0.5 目盛りに満たず、丸めると途中が幅約 0.68 目盛りになる。
+    const a: GeoMultiPolygon = [
+      ...cells(
+        [-1418021349, -321197890], [-1407928583, -333025653], [-1386727485, -349088820], [-1386252961, -343560431],
+        [-1362998848, -336414415], [-1363878933, -323559067], [-1379687733, -319088496], [-1381209813, -317542034],
+        [-1388743096, -309888073], [-1389153207, -309471393], [-1390945511, -307650377], [-1390946958, -307648906],
+        [-1390962831, -307632779], [-1391041692, -307552655], [-1391497456, -307089590], [-1406716505, -311665316],
+      ),
+      ...cells(
+        [-1391497455, -307089590], [-1390946958, -307648906], [-1380048706, -318721740], [-1379687733, -319088496],
+        [-1378988346, -303328628],
+      ),
+    ];
+    const b = cells(
+      [-1379687731, -319088498], [-1380048706, -318721740], [-1390946958, -307648906], [-1390962831, -307632779],
+      [-1391041692, -307552655], [-1391497455, -307089590], [-1391497456, -307089590], [-1398944377, -299523373],
+      [-1398944391, -299523361],
+    );
+    const pairs = detectTerminalOverlaps([term('a', a), term('b', b)], NO_SEAM);
+    expect(pairKeys(pairs)).toEqual(new Set(['a|b']));
+    expect(pairs[0]!.belowGrid).toBe(true);
+  });
+
+  it('丸めた共通部分が細く見えても、丸める前の太さが 1 目盛り以上なら、目盛りより細い重なりにしない', () => {
+    // 針の形の面 B の先が A の角から 1 目盛りの所にある。丸める前の共通部分は太さ約 1.5 目盛りの三角で、
+    // 丸めた答えは太さ 1 目盛りに満たない。
+    const a = cells(
+      [-1327657088, 688872963], [-1327447186, 682978044], [-1329521728, 682310889], [-1327845566, 680734621],
+      [-1327356227, 679776002], [-1324526263, 680713621], [-1322737821, 676244071], [-1321848342, 676530007],
+    );
+    const b = cells([-1324526264, 680713620], [-1313853023, 679574101], [-1313853008, 679574121]);
+    const pairs = detectTerminalOverlaps([term('a', a), term('b', b)], NO_SEAM);
+    expect(pairKeys(pairs)).toEqual(new Set(['a|b']));
+    const rounded = pairs[0]!.overlap.map((poly) => poly.map((ring) => ring.map((c) => [c.lon * 1e7, c.lat * 1e7] as const)));
+    expect(rounded.every((poly) => isSliverPolygon(poly, 0.75))).toBe(true);
+    expect('belowGrid' in pairs[0]!).toBe(false);
+  });
+
+  it('総当たりの検出も同じ印を付ける', () => {
+    expect(detectTerminalOverlapsNaive([term('a', thinA), term('b', thinB)], NO_SEAM)).toEqual(
+      detectTerminalOverlaps([term('a', thinA), term('b', thinB)], NO_SEAM),
+    );
   });
 });

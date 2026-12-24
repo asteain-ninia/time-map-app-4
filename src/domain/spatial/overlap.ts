@@ -30,7 +30,7 @@ import type { WorldCoordinate } from '../coordinate';
 import type { FeatureId } from '../ids';
 import { idToString } from '../ids';
 import { alignMultiPolygon, LONGITUDE_PERIOD, worldWrapReplicas, type WrapReplica } from '../geo/seam';
-import { isOk, settledIntersection } from '../geometry/boolean-ops';
+import { isOk, overlapIsBelowGrid, settledIntersection } from '../geometry/boolean-ops';
 import { pointInPolygon, POINT_LOCATION } from '../geometry/index';
 import {
   EMPTY_MULTI_POLYGON,
@@ -58,6 +58,21 @@ export interface OverlapPair {
    * reported pair.
    */
   readonly overlap: GeoMultiPolygon;
+  /**
+   * 重なりが、全部の所が座標の目盛りより細い片だけ（`geometry/boolean-ops.ts` の `overlapIsBelowGrid`。B457 の残り）。
+   * 座標は目盛りより細かく表せないので、こういう重なりは、どちらの面を削っても丸めで残ることがある。
+   *
+   * 検出はこの重なりも返す。削れば消える形が多いので、重なりの解決は、残っているあいだ削り続ける。数えない所が
+   * この印で見分ける:
+   *   - 確定の手続き（`consistency/orchestrator.ts`）: 上限まで削って残っても確定を断らない。
+   *   - 読み込みの検査（`persistence/consistency.ts`）: 開いた書類の重なりとして挙げない。
+   *   - 形を変えない編集の確定の検査（`ui/consistency-overlap-detector.ts` の `detectAllOverlaps`）: 前から在る
+   *     重なりとして聞かない。
+   *   - 読み込みの修復の差し引き（`ui/file-ops/repair-overlap-subtract.ts`）: 削った後に残っていても断らない。
+   * 目盛りより太い所が 1 か所でもあれば付かない。幅 1 目盛りの細長い重なりも、長い細片の端に付いた小さな土地も、
+   * 重なりと数える。
+   */
+  readonly belowGrid?: true;
 }
 
 /**
@@ -100,6 +115,8 @@ interface RecalledOverlap {
   readonly a: GeoMultiPolygon;
   readonly b: GeoMultiPolygon;
   readonly piece: GeoMultiPolygon | undefined;
+  /** `piece` が座標の目盛りより細い片だけか（{@link OverlapPair.belowGrid}）。 */
+  readonly belowGrid: boolean;
 }
 
 export function createOverlapRecall(): OverlapRecall {
@@ -392,12 +409,14 @@ export function detectTerminalOverlaps(
 
       const recalled = options.recall?.last.get(placementKey(a, b));
       let piece: GeoMultiPolygon | undefined;
+      let belowGrid: boolean;
       if (recalled !== undefined && sameGeometry(recalled.a, aShape) && sameGeometry(recalled.b, bShape)) {
-        piece = recalled.piece;
+        ({ piece, belowGrid } = recalled);
       } else {
         if (counter !== undefined) counter.count += 1;
         piece = overlapArea(aShape, bShape);
-        options.recall?.last.set(placementKey(a, b), { a: aShape, b: bShape, piece });
+        belowGrid = piece !== undefined && overlapIsBelowGrid(aShape, bShape, piece);
+        options.recall?.last.set(placementKey(a, b), { a: aShape, b: bShape, piece, belowGrid });
       }
       if (piece === undefined) continue; // boundary contact / disjoint: not overlap.
 
@@ -406,11 +425,12 @@ export function detectTerminalOverlaps(
       // none is dropped (full overlap area per 受け入れ基準3).
       const key = pairKey(a.id, b.id);
       const prior = accumulated.get(key);
-      if (prior === undefined) {
-        accumulated.set(key, makePair(a.id, b.id, piece));
-      } else {
-        accumulated.set(key, { ...prior, overlap: [...prior.overlap, ...piece] });
-      }
+      accumulated.set(
+        key,
+        prior === undefined
+          ? makePair(a.id, b.id, piece, belowGrid)
+          : makePair(prior.a, prior.b, [...prior.overlap, ...piece], prior.belowGrid === true && belowGrid),
+      );
     }
   }
 
@@ -423,7 +443,8 @@ export function detectTerminalOverlaps(
  *
  * `intersection` でなく `settledIntersection` を呼ぶ（B457）。`intersection` は、交点を目盛りへ丸めた形が検査に
  * 落ちると断る。断りを「重ならない」と読むと、100 平方度を超える重なりでも、横に目盛り以下の細片が出るだけで
- * 見逃す。`settledIntersection` も断りうるのは、数でない座標と、組み直しの上限まで収まらない形（乱数では 0 件）。
+ * 見逃す。`settledIntersection` も断りうるのは、数でない座標、組み直しの上限まで収まらない形、原点を替えても
+ * カーネルが例外を投げる形（`intersection` が断る乱数の 10,936 組では、どれも 0 件）。
  */
 function overlapArea(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | undefined {
   const res = settledIntersection(a, b);
@@ -453,10 +474,11 @@ function placementKey(a: Placement, b: Placement): string {
 }
 
 /** Build a pair in normalised (min id, max id) order. */
-function makePair(x: FeatureId, y: FeatureId, overlap: GeoMultiPolygon): OverlapPair {
+function makePair(x: FeatureId, y: FeatureId, overlap: GeoMultiPolygon, belowGrid: boolean): OverlapPair {
   const sx = idToString(x);
   const sy = idToString(y);
-  return sx <= sy ? { a: x, b: y, overlap } : { a: y, b: x, overlap };
+  const [a, b] = sx <= sy ? [x, y] : [y, x];
+  return { a, b, overlap, ...(belowGrid ? { belowGrid: true as const } : {}) };
 }
 
 // --- reference implementation (for narrowing-correctness tests) -------------
@@ -491,6 +513,7 @@ export function detectTerminalOverlapsNaive(
 
       // Test the identity A against every ±360° replica of B (and identity).
       let overlap: GeoMultiPolygon = EMPTY_MULTI_POLYGON;
+      let belowGrid = true;
       for (const turns of seamTurns) {
         const shiftedB = turns === 0 ? bShape : replicateShape(bShape, turns);
         if (counter !== undefined) counter.count += 1;
@@ -498,10 +521,11 @@ export function detectTerminalOverlapsNaive(
         if (piece !== undefined) {
           // Accumulate all pieces across replicas (片落とし禁止, 教訓5.1).
           overlap = [...overlap, ...piece];
+          belowGrid &&= overlapIsBelowGrid(aShape, shiftedB, piece);
         }
       }
       if (!isMultiPolygonEmpty(overlap)) {
-        reported.set(pairKey(a.id, b.id), makePair(a.id, b.id, overlap));
+        reported.set(pairKey(a.id, b.id), makePair(a.id, b.id, overlap, belowGrid));
       }
     }
   }

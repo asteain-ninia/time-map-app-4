@@ -1505,6 +1505,39 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     expect(screen.getByTestId('draft-discard-confirm-confirm')).toBeEnabled();
   });
 
+  it('プロジェクトを開き直した後は、同じ id の地物が居ても［元の場所へ戻る］を押せなくする（B32）', () => {
+    // 読み込みは選択を消し、読み込み回数を進める。新しいプロジェクトに同じ id の
+    // 地物が居ても、それは打っていた地物ではないので、戻って続きを打たせない。
+    const store = storeAt(timePointYear(1200));
+    render(
+      <PropertyPanel
+        store={store}
+        featureLookup={{ featureAt: () => featureA(), featureAtTime: () => featureA() }}
+        anchorLookup={anchorLookup}
+        editDispatch={{ dispatchEdit: () => {} }}
+        calendar={cal}
+        ownerLookup={ownerLookup}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
+      target: { value: '打ちかけ' },
+    });
+    // 読み込み回数と選択解除が別の描画に分かれても、出所の回数は打ちかけ時点のまま。
+    act(() => {
+      store.setState({ projectLoadNonce: store.getState().projectLoadNonce + 1 });
+    });
+    act(() => {
+      store.getState().setActiveFeature(null);
+    });
+
+    expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+    expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeDisabled();
+    expect(screen.getByTestId('draft-discard-confirm-cancel-blocked')).toHaveTextContent(
+      PROPERTY_STRINGS.draftDiscardKeepProjectLoaded,
+    );
+    expect(screen.getByTestId('draft-discard-confirm-confirm')).toBeEnabled();
+  });
+
   describe('記録を変える操作は、打ちかけがあれば先に板で聞く（B156）', () => {
     function mountWithStatus() {
       const store = storeAt(timePointYear(1200));

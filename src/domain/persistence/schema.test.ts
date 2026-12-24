@@ -433,6 +433,15 @@ describe('ui settings — semantic range/order enforcement (bug-hunt regression)
     }
   });
 
+  it('扁平率は 0 以上 0.99 以下だけを読み込む（B442）', () => {
+    for (const [flattening, ok] of [[0, true], [0.99, true], [0.9900001, false], [1, false], [-0.01, false]] as const) {
+      const manifest = manifestWithUi((ui) => {
+        ui.project.flattening = flattening;
+      });
+      expect([flattening, manifestSchema.safeParse(manifest).success]).toEqual([flattening, ok]);
+    }
+  });
+
   it('rejects non-positive equator length and off-list grid spacing', () => {
     const equator = manifestWithUi((ui) => {
       ui.project.equatorLengthKm = 0;
