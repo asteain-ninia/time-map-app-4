@@ -189,7 +189,7 @@ for (const edit of EDITS) {
       await page.getByRole('radio', { name: /leaf-b/ }).first().check();
       const cancel = (await page.getByTestId('conflict-cancel').boundingBox())!;
       await page.getByTestId('conflict-apply').click();
-      await page.getByTestId('conflict-progress').waitFor({ state: 'visible', timeout: 5_000 });
+      // 進み具合の表示は 0.2 秒ほどで消えるので待たない。計算が先に終わっていれば、下の「取りやめた」の知らせが出ずに落ちる。
       await page.mouse.click(cancel.x + cancel.width / 2, cancel.y + cancel.height / 2);
       await expect(dialog).toHaveCount(0);
       await expect(page.getByTestId('statusbar-result')).toContainText(RESOLVED_STRINGS.cancelled);
