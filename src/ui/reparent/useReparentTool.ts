@@ -18,17 +18,17 @@
 // commit / tool switch / mode switch / Escape) so the transient selection never leaks
 // (教訓 5.2).
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 
 import {
   PROCESS_STATUS,
   type EditProposal,
   type ProcessResult,
+  type CommittedResult,
 } from '../../domain/consistency/index';
 import { buildForest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import { createIdGeneratorState, type IdReservation } from '../../domain/id-generator';
-import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import {
   AFFILIATION_STATUS,
   buildAffiliationProposalForTargets,
@@ -49,6 +49,7 @@ import {
 } from '../../domain/editing/apply-affiliation-proposal';
 
 import { REPARENT_STRINGS } from './strings';
+import { structuralKey, type ReparentCommitOptions } from './preview-decision';
 
 import type {
   ResolveFeatures,
@@ -71,6 +72,10 @@ export type StartAffiliationProcess<S> = (
   proposal: EditProposal<AffiliationSnapshot>,
 ) => ProcessResult<S>;
 
+export interface ReparentPreviewTrial<S> {
+  readonly proposal: EditProposal<AffiliationSnapshot>;
+  readonly result: CommittedResult<S>;
+}
 export interface UseReparentToolOptions<S> {
   readonly resolveFeatures: ResolveFeatures;
   /**
@@ -90,6 +95,8 @@ export interface UseReparentToolOptions<S> {
   /** プロジェクトの全部の年の id → 新しく作る上位領域・直轄領の採番で避ける（B209）。 */
   readonly resolveReservedIds: ResolveReservedIds;
   readonly startProcess: StartAffiliationProcess<S>;
+  /** 根と時刻が同一のときだけ、試しの命令を押された後に使うための読み取り口。 */
+  readonly readPreviewRoot?: (() => S) | undefined;
   /** 確定を局面ごと断るなら真を返す（読み込みの間。理由は呼ばれた側が状態行へ出す）。 */
   readonly refuseCommit?: () => boolean;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection to the target. */
@@ -190,7 +197,7 @@ export interface UseReparentToolState {
   readonly canConfirmNone: boolean;
 }
 
-export interface UseReparentToolActions {
+export interface UseReparentToolActions<S> {
   /** Arm the tool (idempotent; clears any stale transient, 教訓 5.2). */
   readonly start: () => void;
   /**
@@ -241,11 +248,13 @@ export interface UseReparentToolActions {
    */
   readonly confirmWith: (
     decision: ParentDecision,
-    options?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
+    options?: ReparentCommitOptions,
   ) => boolean;
+  readonly previewTrialWith: (decision: ParentDecision, options?: ReparentCommitOptions) => ReparentPreviewTrial<S> | null;
+  readonly discardPreview: () => void;
 }
 
-export type UseReparentTool = UseReparentToolState & UseReparentToolActions;
+export type UseReparentTool<S> = UseReparentToolState & UseReparentToolActions<S>;
 
 /** 対象が 0 件のときの共有の空配列（同一性を保って再レンダーを増やさない）。 */
 const EMPTY_TARGETS: readonly FeatureId[] = [];
@@ -255,15 +264,27 @@ function rejectionMessage(rejection: AffiliationRejected): string {
   return rejection.message;
 }
 
-export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseReparentTool {
+export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseReparentTool<S> {
   const { resolveFeatures, resolveReservedIds, anchorTime, startProcess, refuseCommit } = options;
   const resolveStore = options.resolveStore;
+  const readPreviewRoot = options.readPreviewRoot;
   const resolveRecordedFeatures = options.resolveRecordedFeatures;
   const liveRevision = options.liveRevision;
   const onCommitted = options.onCommitted;
   const onConflicts = options.onConflicts;
   const onCancelled = options.onCancelled;
 
+  const previewTrial = useRef<{
+    root: S;
+    time: ReturnType<ResolveAnchorTime>;
+    key: string;
+    structuralKey: string;
+    mintTime: number;
+    proposal: EditProposal<AffiliationSnapshot>;
+    result: CommittedResult<S>;
+  } | null>(null);
+  // 同じ対象の同じ押下を二度実行しない（再描画で対象が空になる前も）。
+  const consumedTargets = useRef<readonly FeatureId[] | null>(null);
   const [flow, setFlow] = useState<ReparentFlow>(REPARENT_FLOW.Idle);
   const [targetIds, setTargetIds] = useState<readonly FeatureId[]>(EMPTY_TARGETS);
   const [targetSource, setTargetSource] = useState<ReparentTargetSource>(
@@ -281,6 +302,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   }, [pickedParentId, resolveFeatures, resolveRecordedFeatures, liveRevision]);
 
   const reset = useCallback((next: ReparentFlow): void => {
+    previewTrial.current = null;
     setFlow(next);
     setTargetIds(EMPTY_TARGETS);
     setTargetSource(REPARENT_TARGET_SOURCE.Map);
@@ -432,25 +454,19 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   // 中身 2b）。1 件ずつ回すと「3 件ぶんの新しい上位領域」が 3 つ生まれ、取り消しも 3 手に
   // なる ―― ドメインの `create` は **新規集約を 1 度だけ生成**して全対象を再親付けする
   // 契約なので、まとめて渡すことがそのまま「1 つの取り消し単位」になる。
-  const driveProposal = useCallback(
-    (
-      targets: readonly FeatureId[],
-      source: ReparentTargetSource,
-      decision: ParentDecision,
-      commitOptions?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
-    ): boolean => {
-      // 読み込みの間は局面を変えない（確定の手続きで断ると断りの画面へ移り、対象を捨てることになる）。
-      // 偽を返すので板も閉じない。
-      if (refuseCommit?.() === true) return false;
+  const prepareProposal = useCallback((
+    targets: readonly FeatureId[],
+    decision: ParentDecision,
+    commitOptions?: ReparentCommitOptions,
+    mintTime: number = Date.now(),
+  ): EditProposal<AffiliationSnapshot> | string => {
       const features = resolveFeatures();
       const at = anchorTime();
       // **確定の直前にもう 1 度洗い直す**（増分 7 の中身 2b）。印を付けてから年を動かす・
       // 別の編集で消える、が起こりうるので、押した瞬間の実物で決める（教訓 5.6）。
       const fresh = planMovedTargets(features, targets, null);
       if (fresh.movedIds.length === 0) {
-        setMessage(REPARENT_STRINGS.noTargetsLeft);
-        setFlow(REPARENT_FLOW.Rejected);
-        return false;
+        return REPARENT_STRINGS.noTargetsLeft;
       }
       const override = commitOptions?.directDomainNameOverride;
       // 行き先がその年に存在しない集約地物なら、提案が読む地物に、その行き先と上の存在しない集約地物を足す
@@ -460,7 +476,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         recorded === undefined ? features : featuresWithDestination(features, recorded, gainingParentId(decision));
       const result = buildAffiliationProposalForTargets(proposalFeatures, fresh.movedIds, decision, {
         idState: createIdGeneratorState(),
-        now: () => Date.now(),
+        now: () => mintTime,
         reservedIds: resolveReservedIds(),
         ...(resolveStore ? { vertexStore: resolveStore() } : {}),
         ...(override !== undefined && override !== '' ? { directDomainNameOverride: override } : {}),
@@ -469,20 +485,48 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
           : { carryAcrossAbsence: commitOptions.carryAcrossAbsence }),
       });
       if (result.status === AFFILIATION_STATUS.Rejected) {
-        setMessage(rejectionMessage(result));
-        setFlow(REPARENT_FLOW.Rejected);
-        return false;
+        return rejectionMessage(result);
       }
 
       const proposal: AffiliationProposal = result.proposal;
-      const editProposal = toAffiliationEditProposal(proposal, at);
-      const processResult = startProcess(editProposal);
+      return toAffiliationEditProposal(proposal, at);
+  }, [resolveFeatures, anchorTime, resolveRecordedFeatures, resolveReservedIds, resolveStore]);
+
+  const driveProposal = useCallback((
+      targets: readonly FeatureId[],
+      source: ReparentTargetSource,
+      decision: ParentDecision,
+      commitOptions?: ReparentCommitOptions,
+    ): boolean => {
+      if (refuseCommit?.() === true || consumedTargets.current === targets) return false;
+      // 根・時刻・構造上の決定が変わったら試しを採らない。名前・種別だけが変わった
+      // ときは新しい値で作り直す。同じ入力なら以前の試した命令そのものを使える。
+      const trial = previewTrial.current;
+      const valid = trial !== null && readPreviewRoot !== undefined &&
+        trial.root === readPreviewRoot() && trial.time === anchorTime() &&
+        trial.structuralKey === JSON.stringify([targets,structuralKey(decision,commitOptions)]);
+      if (trial !== null && !valid) {
+        setMessage(REPARENT_STRINGS.previewRecordsStale);
+        return false;
+      }
+      const exact = valid && trial.key === JSON.stringify([targets,decision,commitOptions ?? {}]);
+      previewTrial.current = null;
+      const editProposal = exact ? trial.proposal
+        : prepareProposal(targets, decision, commitOptions, valid ? trial.mintTime : undefined);
+      if (typeof editProposal === 'string') {
+        setMessage(editProposal);
+        setFlow(REPARENT_FLOW.Rejected);
+        return false;
+      }
+      const processResult = exact ? trial.result : startProcess(editProposal);
       switch (processResult.status) {
         case PROCESS_STATUS.Committed:
+          consumedTargets.current = targets;
           onCommitted?.(processResult, editProposal.snapshot, source);
           reset(REPARENT_FLOW.PickTarget); // re-arm fresh for another reparent (教訓 5.2).
           return true;
         case PROCESS_STATUS.ConflictsPending:
+          consumedTargets.current = targets;
           setFlow(REPARENT_FLOW.ConflictPaused);
           onConflicts?.(processResult, editProposal, source);
           // 競合の板が次の一手を持つので、3 択の板は畳んでよい。
@@ -494,11 +538,9 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       }
     },
     [
-      resolveFeatures,
-      resolveRecordedFeatures,
-      resolveReservedIds,
+      prepareProposal,
+      readPreviewRoot,
       anchorTime,
-      resolveStore,
       startProcess,
       onCommitted,
       onConflicts,
@@ -511,10 +553,36 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
    * **3 択のどれでも確定する 1 本**（増分 7 の中身 1）。`existing` / `create` / `none` を
    * 同じ経路へ流すので、直轄領の生成も確定後の選択も 3 択で同じ形になる。
    */
+  const discardPreview = useCallback(() => { previewTrial.current = null; }, []);
+  const previewTrialWith = useCallback((
+    decision: ParentDecision,
+    commitOptions?: ReparentCommitOptions,
+  ): ReparentPreviewTrial<S> | null => {
+    previewTrial.current = null;
+    if (targetIds.length === 0) return null;
+    const root = readPreviewRoot?.();
+    const time = anchorTime();
+    const mintTime = Date.now();
+    // 例外であっても古い命令は復活させない。板の既存の「確かめられない」表示へ。
+    try {
+      const proposal = prepareProposal(targetIds,decision,commitOptions,mintTime);
+      if (typeof proposal === 'string') return null;
+      const result = startProcess(proposal);
+      if (result.status !== PROCESS_STATUS.Committed) return null;
+      if (readPreviewRoot !== undefined && root !== undefined) {
+        if (readPreviewRoot() !== root || anchorTime() !== time) return null;
+        previewTrial.current = { root,time,mintTime,key:JSON.stringify([targetIds,decision,commitOptions ?? {}]),
+          structuralKey:JSON.stringify([targetIds,structuralKey(decision,commitOptions)]),proposal,result };
+      }
+      return {proposal,result};
+    } catch {
+      return null;
+    }
+  }, [targetIds,prepareProposal,startProcess,readPreviewRoot,anchorTime]);
   const confirmWith = useCallback(
     (
       decision: ParentDecision,
-      commitOptions?: { readonly directDomainNameOverride?: string; readonly carryAcrossAbsence?: CarryAcrossAbsence },
+      commitOptions?: ReparentCommitOptions,
     ): boolean => {
       if (targetIds.length === 0) return false;
       return driveProposal(targetIds, targetSource, decision, commitOptions);
@@ -566,5 +634,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     confirm,
     confirmNone,
     confirmWith,
+    previewTrialWith,
+    discardPreview,
   };
 }
