@@ -20,7 +20,7 @@ import {
 import { createCommandResult, type CommandResult } from '../domain/command/result';
 import { sameStringList, type AnchorId, type DomainId, type FeatureId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
-import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
+import { createAnchorSnapshot } from '../domain/anchor';
 import {
   changeStart,
   setEnd,
@@ -68,7 +68,6 @@ import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import {
   FEATURE_KIND,
   isDirectDomainLeaf,
-  withAggregateChildIds,
   withChosenParentId,
   withoutDirectDomainMark,
   type Feature,
@@ -76,7 +75,6 @@ import {
 import { compare as compareTime } from '../domain/time/normalized';
 import { timePointYear, type TimePoint } from '../domain/time/time-point';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
-import { projectsEqual } from '../domain/persistence/serialize';
 import { EDIT_OPERATION, editRejectionMessage, ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
 import { formatTimePoint } from './timeline/time-display';
@@ -91,6 +89,7 @@ import {
   createAccumulatingApplyWithProgress,
 } from './consistency-binding';
 import type { ProgressRequest } from './shell/process-progress';
+import { sameRecords } from './same-records';
 import { isVertexDivergence, vertexDivergencesIntroduced } from './vertex-divergence-gate';
 
 const INTERVAL_COMMIT_KIND = defineCommandKind('u44-interval-commit');
@@ -268,7 +267,7 @@ function editIntervalState(
   // 1 つ前の歴史の錨が延びるが、その年からの一覧を実際の所属に揃える（B255）ので、同じ年に同じ中身の歴史の錨が
   // またでき、記録は消す前と同じになる。押す前の空打ちも確定もこの 1 本を通るので、予告と確定が同じ答えを出す。
   const endsAsRead = intent.op === ANCHOR_INTERVAL_OP.ChangeStart || intent.op === ANCHOR_INTERVAL_OP.Delete;
-  if (sameRecords(root, edited.histories, endsAsRead)) {
+  if (sameRecords(root, { ...root, histories: edited.histories }, endsAsRead)) {
     if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) {
       return { ok: false, reason: { code: 'startLeavesRecordsUnchanged' } };
     }
@@ -288,56 +287,6 @@ function editIntervalState(
     restored: edited.restored,
     leafPeriods: edited.leafPeriods,
   };
-}
-
-/**
- * 存続期間の編集の前後の記録が同じか（{@link editIntervalState} の「何も変わらない」の関門）。編集が触らなかった歴史は
- * 同じ参照のまま返るので、参照の違う歴史だけを中身で比べる（実データでも、触った数本だけを比べる）。次の 2 つの違いは
- * 「変わった」と数えない（どちらも画面に出ない。画面に出るのは年と中身）。
- * - **歴史の錨の id**: 消した歴史の錨と同じ年に揃え直しでできる歴史の錨は、中身が同じでも id が違うことがある（消した
- *   歴史の錨が、利用者が作って後から一覧だけ変わったものだったとき）。
- * - **下位領域の一覧の並び**: 一覧は下位領域の側の所属の写しで、揃え直しは 1 つ前の歴史の錨の並びに足りない下位領域を
- *   後ろへ足して作る。所属変更が書いた並び（移ってきた下位領域が先頭）とは順が違うことがある。
- *
- * `endsAsRead` なら、終わりを実際に効く終わりで比べる（開始年の移動と歴史の錨の削除）。どちらも 1 つ前の歴史の錨の終わりを
- * 書き直すので、次の歴史の錨の始まりと同じ年を終わりに書いてあるかどうかだけが変わることがある。終わりの編集では、その
- * 書き方そのものが編集の対象なので、書かれたとおりに比べる。
- */
-function sameRecords(root: DomainRoot, after: readonly FeatureHistory[], endsAsRead: boolean): boolean {
-  const before = root.histories;
-  if (before.length !== after.length) return false;
-  /** 比べるための形: 歴史の錨の id は `ids` の同じ位置のもの、集約地物の下位領域の一覧は並べ直したもの。 */
-  const comparable = (history: FeatureHistory, ids: FeatureHistory): FeatureHistory => ({
-    featureId: history.featureId,
-    series: {
-      entries: history.series.entries.map((entry, k) => ({
-        ...entry,
-        end: endsAsRead ? effectiveEnd(history.series.entries, k, calendar) : entry.end,
-        anchor: createAnchor(
-          ids.series.entries[k]!.anchor.id,
-          createAnchorSnapshot(
-            entry.anchor.snapshot.features.map((f) =>
-              f.kind === FEATURE_KIND.Aggregate ? withAggregateChildIds(f, [...f.childIds].sort()) : f,
-            ),
-            entry.anchor.snapshot.vertices,
-          ),
-        ),
-      })),
-    },
-  });
-  const was: FeatureHistory[] = [];
-  const now: FeatureHistory[] = [];
-  for (let i = 0; i < after.length; i += 1) {
-    const a = before[i]!;
-    const b = after[i]!;
-    if (a === b) continue;
-    if (a.featureId !== b.featureId || a.series.entries.length !== b.series.entries.length) return false;
-    was.push(comparable(a, a));
-    now.push(comparable(b, a));
-  }
-  if (was.length === 0) return true;
-  const shell = (histories: readonly FeatureHistory[]): DomainRoot => ({ ...root, histories });
-  return projectsEqual(shell(was), shell(now));
 }
 
 /**
