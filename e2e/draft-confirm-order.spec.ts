@@ -110,7 +110,7 @@ test('メニューの［やり直し］で出る確認は 1 枚で、［続け�
   await expect(nameInput()).toHaveValue('打った名前');
 });
 
-test('空の名前の欄の Ctrl+Y でも確認は 1 枚ずつ出て、［捨てる］の後に右サイドバーの入力へ戻れる', async () => {
+test('空の名前の欄の Ctrl+Y でも確認は 1 枚ずつ出て、［破棄する］の後に右サイドバーの入力へ戻れる', async () => {
   await typedNameAndThreePoints();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('add-name')).toBeFocused();

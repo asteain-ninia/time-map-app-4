@@ -248,8 +248,8 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       await expectNoDiscardBoard(page);
 
       const result = page.getByTestId('statusbar-result');
-      await expect(result).toContainText('重なりの解決をやめました');
-      await expect(result).not.toContainText('捨てました');
+      await expect(result).toContainText('重なりの解決を中止しました');
+      await expect(result).not.toContainText('破棄しました');
 
       await expect(page.getByTestId('ring-edit-tool')).toHaveAttribute('data-flow', 'drafting');
       await expect(page.getByTestId('ring-edit-vertex-count')).toHaveText(String(crossing.length));
@@ -272,7 +272,7 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       // 穴を開ける。
       await armRingOn(page, cx + 150, cy + 110);
       await drawRingAndConfirm(page, rect(cx, cy, 80, 60));
-      await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を行いました');
+      await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を実行しました');
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
       await page.getByTestId('tool-edit.select').click();
       // 穴の空洞に島を描く（頂点はどれも湾の内側ではない）。
@@ -358,7 +358,7 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       const outerId = await face(page, rect(cx, cy, 170, 130), '湾');
       await armRingOn(page, cx + 150, cy + 110);
       await drawRingAndConfirm(page, rect(cx, cy, 80, 60));
-      await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を行いました');
+      await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を実行しました');
       await page.getByTestId('tool-edit.select').click();
       const islandId = await face(page, rect(cx, cy, 30, 25), '島');
       const before = await drawnShapes(page);
@@ -408,7 +408,7 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       // 穴を開ける。
       await armRingOn(page, cx - 280, cy);
       await drawRingAndConfirm(page, rect(cx - 220, cy, 25, 15));
-      await expect(result).toContainText('穴・飛び地の追加を行いました');
+      await expect(result).toContainText('穴・飛び地の追加を実行しました');
       await expect(dialog).toHaveCount(0);
       await page.getByTestId('tool-edit.select').click();
 
@@ -424,7 +424,7 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
 
       // 飛び地を消す。
       await deleteRingAt(page, cx - 280, cy, cx - 100, cy - 130);
-      await expect(result).toContainText('穴・飛び地の削除を行いました');
+      await expect(result).toContainText('穴・飛び地の削除を実行しました');
       await expect(dialog).toHaveCount(0);
       await expect
         .poll(async () => (await drawnShapes(page))[arlakId]!.length)
@@ -501,7 +501,7 @@ test.describe('B97 — 実データのコピーで', () => {
       for (const [x, y] of rect(ix, iy, 4, 3)) await page.mouse.click(x, y);
       const started = Date.now();
       await page.getByTestId('ring-edit-confirm').click();
-      await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を行いました');
+      await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を実行しました');
       const elapsed = Date.now() - started;
       console.log(`[B97] 実データの穴あけの確定 ${String(elapsed)}ms`);
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);

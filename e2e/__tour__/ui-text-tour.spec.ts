@@ -220,12 +220,12 @@ test.describe('画面の文言の巡回（project: tour）', () => {
         await openMenuCommand(page, 'help', 'help.diagnostics');
         await expect(page.getByTestId('diagnostics-unsaved')).toBeVisible();
       });
-      await scene(page, 'A16-jump', 'どこへでも移動', async () => {
+      await scene(page, 'A16-jump', '検索して移動', async () => {
         await openMenuCommand(page, 'tools', 'tools.jump');
         await expect(page.getByTestId('jump-palette')).toBeVisible();
       });
       await leaveViewMode(page);
-      await scene(page, 'A17-tooltip', '道具の吹き出し（所属を変える）', async () => {
+      await scene(page, 'A17-tooltip', 'ツールの吹き出し（所属を変更）', async () => {
         await page.getByTestId('tool-edit.reparent').hover();
         // 吹き出しは道具ごとに DOM に居て、hidden で隠れている。いま出ている 1 つだけを見る
         await expect(page.locator('[data-testid="tooltip-bubble"]:not([hidden])')).toBeVisible();
@@ -317,13 +317,13 @@ test.describe('画面の文言の巡回（project: tour）', () => {
         await page.getByTestId('sidebar-tab-properties').click();
       });
       for (const [i, tool, label] of [
-        [7, 'edit.reparent', '所属を変える'],
+        [7, 'edit.reparent', '所属を変更'],
         [8, 'edit.merge', '結合'],
         [9, 'edit.knife', '分割'],
         [10, 'edit.drill', '穴あけ'],
         [11, 'edit.ring', '穴・飛び地'],
         [12, 'edit.vertex', '頂点'],
-        [13, 'edit.move', '動かす'],
+        [13, 'edit.move', '移動'],
       ] as const) {
         await scene(page, `B${String(i).padStart(2, '0')}-tool-${tool}`, `選んだまま道具「${label}」を構えた`, async () => {
           await page.getByTestId(`tool-${tool}`).click();
@@ -340,7 +340,7 @@ test.describe('画面の文言の巡回（project: tour）', () => {
       await scene(page, 'B16-rail-overflow', '時刻レールの ≫', async () => {
         await page.getByTestId('rail-overflow-button').click();
       });
-      await scene(page, 'B17-backups', '以前の保存から開く', async () => {
+      await scene(page, 'B17-backups', 'バックアップから開く', async () => {
         await openMenuCommand(page, 'file', 'file.openBackup');
         await expect(page.getByTestId('backup-dialog')).toBeVisible();
       });
@@ -359,7 +359,7 @@ test.describe('画面の文言の巡回（project: tour）', () => {
         await page.mouse.click(cx, cy, { button: 'right' });
         await expect(page.getByTestId('context-menu')).toBeVisible();
       });
-      // 削除の影響の板は右クリックの「全部の年から消す」から出す（実データの素性欄からは、選んだ
+      // 削除の影響の板は右クリックの「すべての年から削除」から出す（実データの素性欄からは、選んだ
       // 地物によって削除のボタンが窓の外や無効になり、場面が安定しなかった）
       await scene(page, 'C04-delete-impact', '削除の確認の板（右クリックから）', async () => {
         await page.mouse.click(cx, cy, { button: 'right' });
@@ -391,10 +391,10 @@ test.describe('画面の文言の巡回（project: tour）', () => {
     }
   });
 
-  test('E. 保存の前の確認の板', async () => {
+  test('E. 保存前の確認の画面', async () => {
     const { app, page } = await launchSized(() => launchApp());
     try {
-      await scene(page, 'E01-pre-save', '保存の前の確認の板', async () => {
+      await scene(page, 'E01-pre-save', '保存前の確認の画面', async () => {
         await openPreSaveBoard(page);
       });
     } finally {

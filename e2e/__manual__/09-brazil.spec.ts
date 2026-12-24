@@ -224,7 +224,7 @@ recordScenario(SAMPLE_ID, {
     // 2. 1960 年: 首都の点をブラジリアへ動かす。
     await jumpYear(ctx, CAPITAL_MOVED, { label: `${yearText(CAPITAL_MOVED)}へ` });
     await ctx.pause(800);
-    // 選んでいない点は［✥ 動かす］で引いても動かない（2026-12-10 に確かめた）。先に地図で押して選ぶ。
+    // 選んでいない点は［✥ 移動］で引いても動かない（2026-12-10 に確かめた）。先に地図で押して選ぶ。
     await ctx.click(await ctx.mapPoint(RIO), { label: '地図で首都の点を選ぶ' });
     await expect(page.getByTestId('app-active-feature')).toHaveText(CAPITAL);
     await ctx.pause(800);

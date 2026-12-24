@@ -138,7 +138,7 @@ test.describe('増分 8C — 測量の線を 1 本だけ消す（V15）', () => 
       await page.mouse.click(cx, cy, { button: 'right' });
       await expect(page.getByTestId('context-menu')).toBeVisible();
       await expect(surveyItems(page)).toHaveCount(1);
-      await expect(surveyItems(page).first()).toHaveText('この線を消す');
+      await expect(surveyItems(page).first()).toHaveText('この線を削除');
       await surveyItems(page).first().click();
 
       await expect(page.getByTestId('context-menu')).toHaveCount(0);
@@ -185,7 +185,7 @@ test.describe('増分 8C — 測量の線を 1 本だけ消す（V15）', () => 
       // 2 つの項目は距離で言い分けられている（同じ文にならない）。
       const labels = await surveyItems(page).allTextContents();
       expect(labels[0]).not.toBe(labels[1]);
-      for (const label of labels) expect(label).toMatch(/km の線を消す$/);
+      for (const label of labels) expect(label).toMatch(/km の線を削除$/);
 
       // 2 つ目の項目を選ぶ ―― 選んだほうだけが消える。
       const chosen = ids[1]!;
@@ -197,7 +197,7 @@ test.describe('増分 8C — 測量の線を 1 本だけ消す（V15）', () => 
       await page.mouse.click(cx, cy, { button: 'right' });
       await expect(surveyItems(page)).toHaveCount(1);
       await expect(surveyItems(page).first()).toHaveAttribute('data-survey-line-id', ids[0]!);
-      await expect(surveyItems(page).first()).toHaveText('この線を消す');
+      await expect(surveyItems(page).first()).toHaveText('この線を削除');
       await surveyItems(page).first().click();
       await expect(page.getByTestId('survey-line-count')).toHaveText('0');
     } finally {
@@ -316,7 +316,7 @@ test.describe('増分 8C の手直し — 線の上の右クリックの相手�
       await enableSurvey(page);
       const next = page.getByTestId('option-bar-next-step').locator('.option-bar__next-text');
       await expect(next).toBeVisible();
-      const idle = '左クリックで 2 点を指定すると、距離が出ます。';
+      const idle = '左クリックで 2 点を指定すると、距離を表示します。';
       expect.soft(await next.textContent()).toBe(idle);
       expect.soft(await next.getAttribute('title')).toBe(idle);
       // A の中を横切る線を 1 本測る。
@@ -412,14 +412,14 @@ test.describe('増分 8C の手直し — 消した線を戻す（反証 #2）',
       await page.mouse.click(f.aX, y, { button: 'right' });
       await surveyItems(page).first().click();
       await expect(page.getByTestId('survey-line-count')).toHaveText('0');
-      await expect(page.getByTestId('statusbar-result')).toContainText('測量の線を消しました');
+      await expect(page.getByTestId('statusbar-result')).toContainText('測量の線を削除しました');
       await expect(page.getByTestId('statusbar-result-action')).toHaveText('戻す');
 
       // 反射の Ctrl+Z → 線が戻る。地物は 2 件のまま。
       await page.keyboard.press('Control+z');
       await expect(page.getByTestId('survey-line-count')).toHaveText('1');
       expect(await listedFeatureCount(page)).toBe(2);
-      await expect(page.getByTestId('statusbar-result')).toContainText('測量の線を戻しました');
+      await expect(page.getByTestId('statusbar-result')).toContainText('測量の線を元に戻しました');
       await expect(page.getByTestId('statusbar-result-action')).toHaveCount(0);
       await expect.poll(async () => (await frameCounts(page)).line).toBe(2);
 
@@ -530,7 +530,7 @@ test.describe('増分 8C の手直し — 消した線を戻す（反証 #2）',
       await page.mouse.click(f.bX + 50, y);
       await expect(page.getByTestId('survey-line-count')).toHaveText('1');
       await expect(page.getByTestId('statusbar-result-action')).toHaveCount(0);
-      await expect(page.getByTestId('statusbar-result')).toContainText('測量の線を消しました');
+      await expect(page.getByTestId('statusbar-result')).toContainText('測量の線を削除しました');
 
       // Ctrl+Z は地物の取り消し（直前の面の追加）。消した線は戻らない。
       await page.keyboard.press('Control+z');

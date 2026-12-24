@@ -598,7 +598,7 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       const timeBefore = (await diagFields(page)).time;
       const unitSelect = page.getByRole('combobox', { name: 'ステップ単位' });
       const back = page.getByRole('button', { name: /前へ戻る/ });
-      const fwd = page.getByRole('button', { name: /次へ進む/ });
+      const fwd = page.getByRole('button', { name: /後へ進む/ });
 
       for (const unit of ['月', '日'] as const) {
         if (await unitSelect.isVisible().catch(() => false)) {

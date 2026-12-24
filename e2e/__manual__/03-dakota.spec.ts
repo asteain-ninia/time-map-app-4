@@ -14,7 +14,7 @@
 //         （ダコタ準州とまわりの 3 州）に寄せ、鍵を開け、一覧を縮める。
 //   録画: ［深さ ▾］で深さを 1 にして 4 つの州を分けて見せる → 地図でダコタ準州を選び 1888 年の値を見せる
 //         → ［次へ ▶］で 1889 年 → ［✂ 分割］→ ダコタ準州 → モンタナの中とミネソタの中の 2 点 →
-//         ［分断線を確定］→ 板で南の片が引き継ぐのを見せて［継承先を確定］→ 新しい北の片に
+//         ［分断線を確定］→ 板で南の片が引き継ぐのを見せて［引き継ぎ先を確定］→ 新しい北の片に
 //         名前「ノースダコタ」・種別「州」で［保存］→ ［✦ 選択］で南の片 → 名前「サウスダコタ」・種別「州」
 //         →［1889年の錨を上書き保存］→ 1888 年と 1889 年を行き来 → ファイル → 名前を付けて保存。
 //   検査（録画の後）: 保存したファイルを読み直し、筋書きの「保存したファイルで確かめること」の 8 つ
@@ -195,7 +195,7 @@ recordScenario(SAMPLE_ID, {
       KNIFE_STRINGS.inheritSentence(southLabel.trim(), DAKOTA_NAME, 1),
     );
     await ctx.pause(4000);
-    await ctx.click(page.getByTestId('knife-confirm-inheritor'), { label: '継承先を確定' });
+    await ctx.click(page.getByTestId('knife-confirm-inheritor'), { label: '引き継ぎ先を確定' });
     await expect(inheritor).toHaveCount(0);
     // 新しい北の片の名前と種別を入れて［保存］。
     const form = page.getByTestId('add-property-form');

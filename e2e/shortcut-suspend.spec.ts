@@ -127,13 +127,13 @@ test.describe('bughunt3 — グローバルショートカットはモーダル�
       // 測る道具には入らず、下書きも残る。状態行は「測る」が使えない理由と次の一手を言う。
       await expect(page.getByTestId('survey-toggle')).toHaveAttribute('aria-pressed', 'false');
       await expect(page.getByTestId('add-vertex-count')).toHaveText('2');
-      await expect(page.getByTestId('statusbar-result')).toContainText('「測る」はいま使えません');
+      await expect(page.getByTestId('statusbar-result')).toContainText('「測量」は現在使用できません');
       await expect(page.getByTestId('statusbar-result')).toContainText('Esc');
 
       // 道具が自分で受ける Ctrl+Z には断りを出さない（実際に点が 1 つ戻る）。
       await page.keyboard.press('Control+z');
       await expect(page.getByTestId('add-vertex-count')).toHaveText('1');
-      await expect(page.getByTestId('statusbar-result')).not.toContainText('「元に戻す」はいま使えません');
+      await expect(page.getByTestId('statusbar-result')).not.toContainText('「元に戻す」は現在使用できません');
     } finally {
       await app.close();
     }

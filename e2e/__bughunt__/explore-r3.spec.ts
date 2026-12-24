@@ -437,7 +437,7 @@ test.describe('BUGHUNT R3 — cross-view invariants + settings clamp + search', 
 
       // --- Aggressive interleave: time + pan + zoom + undo/redo -----------------
       await goView(page);
-      const fwd = page.getByRole('button', { name: '1年次へ進む' });
+      const fwd = page.getByRole('button', { name: '1年後へ進む' });
       const back = page.getByRole('button', { name: '1年前へ戻る' });
       for (let i = 0; i < 6; i += 1) {
         await fwd.click();

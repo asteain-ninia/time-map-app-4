@@ -146,11 +146,11 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
           const rowsAfter = await page.locator('[data-testid^="anchor-row-"]').count();
           const anchorsAfter = (await projectStats(page)).anchorCount;
 
-          const saidCreate = label.includes('作って保存');
+          const saidCreate = label.includes('作成して保存');
           const expectedAnchors = saidCreate ? anchorsBefore + 1 : anchorsBefore;
           if (anchorsAfter !== expectedAnchors) {
             observations.push(
-              `[異常] ${original} ${String(year)}年: 「${saidCreate ? '作って保存' : '上書き保存'}」と書いてあったのに錨の総数が ${String(anchorsBefore)} → ${String(anchorsAfter)}`,
+              `[異常] ${original} ${String(year)}年: 「${saidCreate ? '作成して保存' : '上書き保存'}」と書いてあったのに錨の総数が ${String(anchorsBefore)} → ${String(anchorsAfter)}`,
             );
           }
           // その年はこの子にとって「変化の年」になるので、錨表の行は必ず 1 増える。
@@ -177,7 +177,7 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
         `[観察] 錨の総数 ${String(before.anchorCount)} → ${String(after.anchorCount)}（3 件 × 3 年の改名後）`,
       );
 
-      // ④ 集約地物の下位領域で「この年に錨を作る」を押したとき、画面のどこが変わるか。
+      // ④ 集約地物の下位領域で「この年に歴史の錨を作成」を押したとき、画面のどこが変わるか。
       // 開くときに揃えた（B58）ので、記録はその下位領域自身の歴史の錨に増え、錨表に 1 行増える。
       await selectByName(page, renamed.get(targets[0]!) ?? targets[0]!);
       await jumpToYear(page, 4000);

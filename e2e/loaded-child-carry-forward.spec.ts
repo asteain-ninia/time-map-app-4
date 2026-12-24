@@ -68,7 +68,7 @@ test('読み込み時に独立した下位領域の名前を、後ろの本人�
       await at(year);
       await expect(name).toHaveValue('leaf-a');
       await kind.fill(value);
-      await expect(save).toContainText(`${year}年に錨を作って保存`);
+      await expect(save).toContainText(`${year}年に錨を作成して保存`);
       await clickClearOfStickyBars(save);
       const ownRow = rows.filter({ hasText: formatYear(year) });
       await expect(ownRow).toHaveCount(1);
@@ -86,7 +86,7 @@ test('読み込み時に独立した下位領域の名前を、後ろの本人�
     await at(1000);
     await expect(name).toHaveValue('leaf-a');
     await name.fill('改名した下位領域');
-    await expect(save).toContainText('1000年に錨を作って保存');
+    await expect(save).toContainText('1000年に錨を作成して保存');
     await expect(save).toContainText('2000年');
     await expect(save).toContainText('3000年');
     await clickClearOfStickyBars(save);

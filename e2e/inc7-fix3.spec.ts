@@ -257,7 +257,7 @@ test.describe('#2 帳簿のために割られた記録のせいで、終わら�
       await selectByName(page, FED);
       await page.getByTestId('sidebar-tab-properties').click();
       await page.getByTestId('end-here').click();
-      await expect(page.getByTestId('end-here-impact-promoted')).not.toContainText('再び現れます');
+      await expect(page.getByTestId('end-here-impact-promoted')).not.toContainText('再び存在します');
       await page.getByTestId('end-here-impact-confirm').click();
       await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
 
@@ -330,7 +330,7 @@ test.describe('4 回目 #1 — 連邦を作った年のうちに州を全部終�
       await page.getByTestId('sidebar-tab-properties').click();
       await page.getByTestId('end-here').click();
       await expect(page.getByTestId('end-here-impact-cascaded')).toContainText(FED);
-      await expect(page.getByTestId('end-here-impact-cascaded')).toContainText('記録も一緒に削除されます');
+      await expect(page.getByTestId('end-here-impact-cascaded')).toContainText('記録も同時に削除されます');
       await page.getByTestId('end-here-impact-confirm').click();
       await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
       expect(await countListed(page, 1300, FED)).toBe(0);
@@ -370,7 +370,7 @@ test.describe('4 回目 #1・#2 — 1 人だけの連邦の州を、連邦入り
       // 末端を終わらせるだけでも、別の地物（連邦）の下位領域が変わるので板が出る（締め D / 4 回目 #2）。
       await expect(page.getByTestId('end-here-impact-ends')).toContainText(FED);
       await expect(page.getByTestId('end-here-impact-ends')).toContainText('1700年');
-      await expect(page.getByTestId('end-here-impact-cascaded')).toContainText('記録も一緒に削除されます');
+      await expect(page.getByTestId('end-here-impact-cascaded')).toContainText('記録も同時に削除されます');
       await page.getByTestId('end-here-impact-confirm').click();
       await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
       await expect(page.getByTestId('statusbar-result')).toContainText(FED);

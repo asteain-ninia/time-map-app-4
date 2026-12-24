@@ -120,7 +120,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(1000);
     await typeIntoProperty(ctx, 'kindLabel', COMMISSION, { label: '種別を委員会統治に' });
     await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y1934)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editKind), {
-      label: '1934 年に錨を作って保存',
+      label: '1934 年に錨を作成して保存',
     });
     await ctx.pause(1800);
 
@@ -157,7 +157,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(1000);
     await typeIntoProperty(ctx, 'name', NEW_NAME, { label: '名前を打つ' });
     await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y2001)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editName), {
-      label: '2001 年に錨を作って保存',
+      label: '2001 年に錨を作成して保存',
     });
     await ctx.pause(2000);
     await ctx.press('Escape', { label: '選びを外す' });

@@ -274,7 +274,7 @@ test.describe('増分 3 の手直し — 実アプリで固定する', () => {
       await requestYear(page, 1500);
       const confirm = page.getByTestId('add-draft-discard-confirm');
       await expect(confirm).toBeVisible();
-      await expect(confirm).toContainText('年を動かす');
+      await expect(confirm).toContainText('表示中の年を変更する');
       // **板が出ているあいだ、年は 0 のまま。**
       await expect(page.getByTestId('timeline-current')).toHaveText('0年');
       // **状態行も「移動しました」と言わない**（2026-09-07 の最終手直し）。旧版は

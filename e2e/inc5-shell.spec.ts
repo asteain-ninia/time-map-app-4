@@ -498,7 +498,7 @@ test.describe('増分 5c — 選択を捨てない・鍵盤の持ち主・Esc �
       const confirm = page.getByTestId('reparent-confirm');
       await expect(confirm).toBeEnabled();
       await confirm.click();
-      // **増分 7**: ［所属を変える］は 3 択の板を開く。地図で拾った親（B）が
+      // **増分 7**: ［所属を変更］は 3 択の板を開く。地図で拾った親（B）が
       // 「既存から選ぶ」枝の初期値になっているので、そのまま確定できる。
       await expect(page.getByTestId('reparent-options-dialog')).toBeVisible();
       await page.getByTestId('reparent-options-confirm').click();
@@ -901,7 +901,7 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
       close: (page) => page.getByTestId('vertex-delete-impact-cancel').click(),
     },
     {
-      ledger: '#25 まとめて種別を付ける',
+      ledger: '#25 種別ラベルを一括設定',
       backdrop: 'bulk-kind-backdrop',
       dialog: 'bulk-kind-dialog',
       open: async (page) => {
@@ -1476,7 +1476,7 @@ test.describe('増分 5 の手直し B3 — 案内・断り・対象欄はオプ
       // 対象を掴むと、対象欄に「手順 2/3」と名前が出る（バグ狩り #9 / 設計書 §C.4）。
       await page.mouse.click(cx, cy);
       await expect(page.getByTestId('option-bar-stage')).toHaveText('手順 2/3');
-      await expect(page.getByTestId('option-bar-target')).toContainText('→ 親: ?');
+      await expect(page.getByTestId('option-bar-target')).toContainText('→ 上位領域: ?');
     } finally {
       await app.close();
     }
@@ -1500,12 +1500,12 @@ test.describe('増分 5 の手直し B3 — 案内・断り・対象欄はオプ
       // 選択は残る（増分 5c の裁定）が、**道具の対象ではない**ので対象欄は空である。
       await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
       await expect(page.getByTestId('option-bar-stage')).toHaveText('手順 1/4');
-      await expect(page.getByTestId('option-bar-target')).toContainText('選んでいません');
+      await expect(page.getByTestId('option-bar-target')).toContainText('未選択');
 
       // 押したら初めて名前が出る。
       await page.mouse.click(cx, cy);
       await expect(page.getByTestId('option-bar-stage')).toHaveText('手順 2/4');
-      await expect(page.getByTestId('option-bar-target')).not.toContainText('選んでいません');
+      await expect(page.getByTestId('option-bar-target')).not.toContainText('未選択');
     } finally {
       await app.close();
     }
@@ -1540,7 +1540,7 @@ test.describe('増分 5 の手直し B4 — 最上位へは、何が起きるか
       await expect(dialog).toHaveAttribute('aria-modal', 'true');
       await expect(page.getByTestId('reparent-parent-none')).toBeChecked();
       await expect(page.getByTestId('reparent-detach-confirm')).toContainText(
-        'どこにも所属しなくなります',
+        'どの上位領域にも所属しなくなります',
       );
       // 板が出ているあいだは鍵盤の持ち主が「板」（＝背後で保存や削除が走らない）。
       await expect(page.getByTestId('app-focus-owner')).toHaveText('modal');
@@ -1633,7 +1633,7 @@ test.describe('司令塔の決定 (5) — 切った側・穴あけの新地物�
       // 上位領域はドメインが元の面から継ぐ（FR-44）ので、その欄は出さない
       // ―― 出すと「選んだのに反映されない欄」になる。
       await expect(page.getByTestId('add-parent')).toHaveCount(0);
-      // 帯の確定欄は［やめる］だけ（保存は右パネルの［保存］が持つ）。
+      // 帯の確定欄は［キャンセル］だけ（保存は右パネルの［保存］が持つ）。
       await expect(page.getByTestId('knife-cancel')).toBeVisible();
 
       // (3) ［保存］で確定できる ―― 確定すると入力待ちは閉じ、道具は次の対象待ちへ戻る。
@@ -1656,7 +1656,7 @@ test.describe('司令塔の決定 (5) — 切った側・穴あけの新地物�
     //   - 消した `NewFeatureForm`（地図の中央の板）を戻すと、地図セルの中に**見える**
     //     `drill-props` が現れて「板が出ていない」で赤くなる。
     //   - `drillCommit` の `drillRejected || drillEntering` から `drillEntering` を抜くと、
-    //     素性入力中も［確定］が帯に残って「［やめる］だけ」で赤くなる。
+    //     素性入力中も［確定］が帯に残って「［キャンセル］だけ」で赤くなる。
     const { app, page } = await launchApp();
     try {
       const { cx, cy } = await commitOneFace(page);
@@ -1678,7 +1678,7 @@ test.describe('司令塔の決定 (5) — 切った側・穴あけの新地物�
       await expect(form).toBeVisible();
       // 上位領域はドメインが元の末端地物から継ぐ（FR-45）ので、その欄は出さない。
       await expect(page.getByTestId('add-parent')).toHaveCount(0);
-      // 帯の確定欄は［やめる］だけ。［1 つ戻す］も引っ込む（押せると確定済みの形から
+      // 帯の確定欄は［キャンセル］だけ。［1 つ戻す］も引っ込む（押せると確定済みの形から
       // 頂点が黙って 1 つ減る）。
       await expect(page.getByTestId('drill-cancel')).toBeVisible();
       await expect(page.getByTestId('drill-confirm')).toHaveCount(0);
@@ -1779,7 +1779,7 @@ test.describe('手直し 2 回目 (1) — 捨てる前の確認は本物のモ�
       await expect(page.getByTestId('app-active-tool')).toHaveText('add.area');
       await expect(page.getByTestId('add-vertex-count')).toHaveText('4');
 
-      // ---- (5) ［捨てる］と答えて初めて切替先が構えられる。
+      // ---- (5) ［破棄する］と答えて初めて切替先が構えられる。
       await page.getByTestId('tool-edit.knife').click();
       await expect(confirm).toBeVisible();
       await page.getByTestId('add-draft-discard-yes').click();
@@ -1939,7 +1939,7 @@ test.describe('手直し 2 回目 (3) — 手順のある道具から降りて�
     // 畳む（`resetForSwitch()` → `setState`）ので、`setTarget(null, null)` などの後片付けが
     // **1 コミット遅れて**走り、同じ持ち替えで先に押し込んだ `ToolOptionBar` の対象名や
     // `SurveyOptionBar` の帯を踏み消した。地物は選ばれたままなのに対象欄が
-    // 「（選んでいません）」で固まる。
+    // 「（未選択）」で固まる。
     //
     // **わざと壊すなら**: `option-bar.ts` の `epoch()` を常に 0 を返す形にする（または
     // 5 道具と `useToolBarChrome` の後片付けから代の照合を外す）と、20 通りのうち
@@ -1972,15 +1972,15 @@ test.describe('手直し 2 回目 (3) — 手順のある道具から降りて�
             await expect(
               page.getByTestId('option-bar-tool'),
               `${from} → 測る で道具名が踏み消された`,
-            ).toHaveText('📏 測る');
+            ).toHaveText('📏 測量');
             await expect(
               page.getByTestId('option-bar-target'),
               `${from} → 測る で対象欄が踏み消された`,
-            ).not.toHaveText('（選んでいません）');
+            ).not.toHaveText('（未選択）');
             await expect(
               page.getByTestId('option-bar-commit'),
               `${from} → 測る で確定欄が踏み消された`,
-            ).toContainText('測量を終える');
+            ).toContainText('測量を終了');
             await page.getByTestId('survey-toggle').click();
           } else {
             await page.getByTestId(`tool-${to}`).click();
@@ -1989,8 +1989,8 @@ test.describe('手直し 2 回目 (3) — 手順のある道具から降りて�
             await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
             await expect(
               page.getByTestId('option-bar-target'),
-              `${from} → ${to} で対象欄が「（選んでいません）」で固まった`,
-            ).not.toHaveText('（選んでいません）');
+              `${from} → ${to} で対象欄が「（未選択）」で固まった`,
+            ).not.toHaveText('（未選択）');
           }
         }
       }
@@ -2274,7 +2274,7 @@ test.describe('手直し 3 回目 (2) — ［続ける］の後も板の中も�
     // **旧版の壊れ方**: 板を出すときに元の道具へ戻しても、そのあいだに次の持ち主
     // （`ToolOptionBar`）が帯を持ち直して中身を空へ戻していた。元の道具は自分の状態が
     // 変わっていないので押し直さず、**道具も点も残っているのに対象欄が
-    // 「（選んでいません）」のまま固まった**（1.5 秒後も、1 点足しても戻らない）。
+    // 「（未選択）」のまま固まった**（1.5 秒後も、1 点足しても戻らない）。
     //
     // **わざと壊すなら**: `option-bar.ts` の `subscribeOwner` の報せを止めるか、
     // 押し込みの effect の依存から `optionBarEpoch` を外す。
@@ -2294,7 +2294,7 @@ test.describe('手直し 3 回目 (2) — ［続ける］の後も板の中も�
           const beforeTarget = (await target.textContent()) ?? '';
           const beforeNext = (await nextStep.textContent()) ?? '';
           const beforeCommit = (await commit.textContent()) ?? '';
-          expect(beforeTarget, `${tool} の対象欄が最初から空`).not.toBe('（選んでいません）');
+          expect(beforeTarget, `${tool} の対象欄が最初から空`).not.toBe('（未選択）');
 
           if (reason === 'tool') await page.getByTestId('tool-edit.select').click();
           else await page.getByTestId('mode-view').click();
@@ -2333,7 +2333,7 @@ test.describe('手直し 3 回目 (2) — ［続ける］の後も板の中も�
 test.describe('手直し 3 回目 (3)(4) — 素性入力の局面は、聞き方も文も道具で揃う', () => {
   test('穴あけも素性入力中の持ち替えで聞く（ナイフと同じ。B406）', async () => {
     // B406 の裁定: 形を確定して名前を打っている局面で道具を持ち替えると、名前が空でも
-    // 確定した形を失うので捨てる前に聞く。［続ける］では形も入力も残り、［捨てる］で
+    // 確定した形を失うので捨てる前に聞く。［続ける］では形も入力も残り、［破棄する］で
     // 初めて持ち替わる。分ける・穴あけの両方で同じ。
     const { app, page } = await launchApp();
     try {
@@ -2369,7 +2369,7 @@ test.describe('手直し 3 回目 (3)(4) — 素性入力の局面は、聞き�
         await expect(page.getByTestId(`${prefix}-confirm`)).toHaveCount(0);
         await expect(page.getByTestId('add-name')).toBeVisible();
         await expect(page.getByTestId('app-active-tool')).toHaveText(tool);
-        // もう一度持ち替えて［捨てる］と答えて、初めて畳んで持ち替わる。
+        // もう一度持ち替えて［破棄する］と答えて、初めて畳んで持ち替わる。
         await page.getByTestId('tool-edit.select').click();
         await expect(page.getByTestId(`${prefix}-confirm`)).toBeVisible();
         await page.getByTestId(`${prefix}-yes`).click();
@@ -2414,7 +2414,7 @@ test.describe('手直し 3 回目 (3)(4) — 素性入力の局面は、聞き�
         await expect(confirm).toHaveCount(0);
       }
       expect(messages[0], '素性入力の板の文が道具で違う').toBe(messages[1]);
-      expect(messages[0]).toContain('打ちかけの入力があります');
+      expect(messages[0]).toContain('入力中の内容があります');
     } finally {
       await app.close();
     }

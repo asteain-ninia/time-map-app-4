@@ -77,7 +77,7 @@ async function openMergeDialog(page: Page, face: CommittedFace): Promise<void> {
 }
 
 const CASES: Readonly<Record<string, FieldCase>> = {
-  '設定の数値（タイムライン最小年）': { open: settings('project', PROJECT_FIELD_STRINGS.timelineMinYear), text: '7' },
+  '設定の数値（時間軸の最小年）': { open: settings('project', PROJECT_FIELD_STRINGS.timelineMinYear), text: '7' },
   '設定の文字（プロジェクト名）': { open: settings('project', PROJECT_FIELD_STRINGS.projectName), text: 'x' },
   '設定の複数行の欄（説明）': { open: settings('project', PROJECT_FIELD_STRINGS.projectDescription), text: 'x' },
   '設定のアプリ全体の数値（吸着の距離）': { open: settings('app', APP_FIELD_STRINGS.snapDistancePx), text: '7' },
@@ -150,7 +150,7 @@ const CASES: Readonly<Record<string, FieldCase>> = {
     },
     text: 'x',
   },
-  '所属を変える画面の新しい名前': {
+  '所属を変更する画面の新しい名前': {
     open: async (page) => {
       await openParentDialog(page);
       await page.getByTestId('reparent-parent-create').check();

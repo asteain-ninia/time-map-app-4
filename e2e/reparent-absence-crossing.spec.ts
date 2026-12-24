@@ -80,16 +80,16 @@ for (const { parentEnds, choice } of [false, true].flatMap((parentEnds) =>
       const carry = page.getByTestId('reparent-absence-carry');
       await expect(stop).toBeChecked();
       const preview = page.getByTestId('reparent-preview');
-      if (parentEnds) await expect(preview).not.toContainText('2000年に終わるので');
+      if (parentEnds) await expect(preview).not.toContainText('2000年で終了して存在しなくなるため');
       await carry.click();
       await expect(carry).toBeChecked();
       await expect(stop).not.toBeChecked();
-      if (parentEnds) await expect(preview).toContainText('2000年に終わるので');
+      if (parentEnds) await expect(preview).toContainText('2000年で終了して存在しなくなるため');
       if (choice === 'stop') {
         await stop.click();
         await expect(stop).toBeChecked();
         await expect(carry).not.toBeChecked();
-        if (parentEnds) await expect(preview).not.toContainText('2000年に終わるので');
+        if (parentEnds) await expect(preview).not.toContainText('2000年で終了して存在しなくなるため');
       }
       await page.getByTestId('reparent-options-confirm').click();
       await expect(dialog).toHaveCount(0);

@@ -38,7 +38,7 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
       // 縮尺: 「1:◯◯」の形（分母は赤道長とズームから導く）。
       await expect(page.getByTestId('statusbar-scale')).toHaveText(/^1:[\d,]+$/);
       // 直前の結果: まだ何もしていない。
-      await expect(page.getByTestId('statusbar-result')).toHaveText('（まだ何もしていません）');
+      await expect(page.getByTestId('statusbar-result')).toHaveText('（操作なし）');
       // 元に戻す: 起動直後は鍵が閉じている。
       await expect(page.getByTestId('statusbar-undo')).toHaveText(STATUS_STRINGS.undoLocked);
       // 最終保存: このセッションではまだ保存していない。保存先も未確定なので、
@@ -52,13 +52,13 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
       expect(Math.round(statusBox.height)).toBe(28);
 
       // --- アプリバーの素性 --------------------------------------------------
-      // 保存先が決まっていない新規なので「（未保存の新規）」。世界名は空なので出ない。
-      await expect(page.getByTestId('app-identity-file')).toHaveText('（未保存の新規）');
+      // 保存先が決まっていない新規なので「（新規・未保存）」。世界名は空なので出ない。
+      await expect(page.getByTestId('app-identity-file')).toHaveText('（新規・未保存）');
       await expect(page.getByTestId('app-identity-world')).toHaveCount(0);
       await expect(page.getByTestId('app-identity-dirty')).toHaveCount(0);
 
       // --- ウィンドウタイトル ------------------------------------------------
-      expect(await page.title()).toBe('gimoza — （未保存の新規）');
+      expect(await page.title()).toBe('gimoza — （新規・未保存）');
     } finally {
       await app.close();
     }
@@ -229,7 +229,7 @@ test.describe('実データのコピーを開いてから上書き保存する�
       await expect(page.getByTestId('overwrite-path')).toContainText(workingCopy);
       await page.getByTestId('overwrite-cancel').click();
       await expect(page.getByTestId('overwrite-dialog')).toHaveCount(0);
-      await expect(page.getByTestId('statusbar-result')).toContainText('ファイルは変わっていません');
+      await expect(page.getByTestId('statusbar-result')).toContainText('ファイルは変更されていません');
       expect(statSync(workingCopy).mtimeMs).toBe(copyBefore.mtimeMs);
       await expect(page.getByTestId('app-identity-dirty')).toHaveCount(0);
 
@@ -238,7 +238,7 @@ test.describe('実データのコピーを開いてから上書き保存する�
       // 設定の変更が状態行を書き替えたこと（上の「やめる」の文が残ったままだと、下の「やめる」の文の検査が
       // 前の文で通ってしまい、何も見分けない）。
       await expect(page.getByTestId('statusbar-result')).not.toContainText(
-        'ファイルは変わっていません',
+        'ファイルは変更されていません',
       );
 
       // --- 初回の上書きは確認される（Ctrl+S が黙って上書きしない）------------
@@ -253,7 +253,7 @@ test.describe('実データのコピーを開いてから上書き保存する�
       await page.getByTestId('overwrite-cancel').click();
       await expect(dialog).toHaveCount(0);
       await expect(page.getByTestId('statusbar-result')).toContainText(
-        'ファイルは変わっていません',
+        'ファイルは変更されていません',
       );
       expect(statSync(workingCopy).mtimeMs).toBe(copyBefore.mtimeMs);
 

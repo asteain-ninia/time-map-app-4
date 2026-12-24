@@ -259,7 +259,7 @@ test.describe('HB-11 / HB-12 / HB-13 — タイムライン可読性 (labels + v
     const { app, page } = await launchApp();
     try {
       // Visible text labels (not icon-only) on the step + playback buttons.
-      const forward = page.getByRole('button', { name: '1年次へ進む' });
+      const forward = page.getByRole('button', { name: '1年後へ進む' });
       await expect(forward).toBeVisible();
       await expect(forward).toContainText('次へ');
       await expect(page.getByRole('button', { name: '1年前へ戻る' })).toContainText('前へ');

@@ -215,7 +215,7 @@ async function moveInto(
     await expect(page.getByTestId('reparent-create-terminal-top')).toBeChecked();
     await confirmReparent(ctx, [REPARENT_STRINGS.previewCreate(1, target.name)], { label: '下見を読んで確定', readMs: 2000 });
   } else {
-    await ctx.click(page.getByTestId('reparent-parent-existing'), { label: '既存の上位領域から選ぶ' });
+    await ctx.click(page.getByTestId('reparent-parent-existing'), { label: '既存の上位領域から選択' });
     const pick = page.getByTestId(`reparent-parent-existing-pick-item-${how.parentId}`);
     await ctx.scrollUntilVisible(pick, page.getByTestId('reparent-options-dialog'));
     await ctx.click(pick, { label: `${target.name}を選ぶ` });

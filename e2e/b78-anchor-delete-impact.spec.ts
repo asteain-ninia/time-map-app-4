@@ -57,7 +57,7 @@ test.describe('B78 — 錨を消す前の板が、どの年にも存在しなく
       await clickClearOfStickyBars(del);
       const cascaded = page.getByTestId('anchor-delete-impact-cascaded');
       await expect(cascaded).toContainText(FED);
-      await expect(cascaded).toContainText('記録も一緒に削除されます');
+      await expect(cascaded).toContainText('記録も同時に削除されます');
 
       await page.getByTestId('anchor-delete-impact-cancel').click();
       await expect(page.getByTestId('anchor-delete-impact')).toHaveCount(0);
@@ -68,7 +68,7 @@ test.describe('B78 — 錨を消す前の板が、どの年にも存在しなく
       await page.getByTestId('anchor-delete-impact-confirm').click();
       await expect(page.getByTestId('anchor-delete-impact')).toHaveCount(0);
       await expect(page.locator('[role="status"]')).toContainText(
-        `存続期間を変えました。下位領域を全て失った「${FED}」は、どの年にも存在しなくなったので、記録も一緒に削除しました。`,
+        `存続期間を変更しました。下位領域がすべてなくなった「${FED}」は、どの年にも存在しなくなったため、記録も同時に削除しました。`,
       );
       expect(await countListed(page, FED)).toBe(0);
 
@@ -94,7 +94,7 @@ test.describe('B78 — 錨を消す前の板が、どの年にも存在しなく
       await page.getByTestId('context-menu').locator('[data-rail-item="deleteAnchor"]').click();
       const cascaded = page.getByTestId('anchor-delete-impact-cascaded');
       await expect(cascaded).toContainText(FED);
-      await expect(cascaded).toContainText('記録も一緒に削除されます');
+      await expect(cascaded).toContainText('記録も同時に削除されます');
       await page.getByTestId('anchor-delete-impact-cancel').click();
     } finally {
       await app.close();

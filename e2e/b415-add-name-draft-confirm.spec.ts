@@ -71,7 +71,7 @@ test('B415: 名前の入力中に立った捨てる確認が見える位置に�
     await expect(propertyName).toHaveValue('右の欄の打ちかけ');
     await expect(addName).toHaveValue('新しい名前');
 
-    // ［元の場所へ戻る］で名前の入力へ打ちかけごと戻る。選択も動かない。
+    // ［元の場所に戻る］で名前の入力へ打ちかけごと戻る。選択も動かない。
     await keep.click();
     await expect(confirm).toHaveCount(0);
     await expect(addName).toBeVisible();

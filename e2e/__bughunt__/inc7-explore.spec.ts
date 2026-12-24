@@ -215,7 +215,7 @@ test.describe('増分 7 の探索 — 実データのコピーで 60 州を組�
       let promised = Number.NaN;
       if ((await page.getByTestId('delete-impact-referenced').count()) === 0) {
         findings.push({
-          tag: '[異常] 集約地物を消す板に「他から参照されているところ」が出ない',
+          tag: '[異常] 集約地物を消す板に「他からの参照」が出ない',
           detail: (await impact.textContent()) ?? '',
         });
       } else {
@@ -263,7 +263,7 @@ test.describe('増分 7 の探索 — 実データのコピーで 60 州を組�
       let markedCount = subtree.count;
       if (!Number.isFinite(markedCount) || markedCount < 2) {
         findings.push({
-          tag: '[観察] 集約地物の行の右クリックに「その全下位領域を対象にする」が出ない',
+          tag: '[観察] 集約地物の行の右クリックに「すべての下位領域を対象に追加」が出ない',
           detail: `出ていた項目: ${subtree.itemKinds.join(', ')}`,
         });
         // 探索は止めない ―― 窓に出ている行へ印を付けて先へ進む。

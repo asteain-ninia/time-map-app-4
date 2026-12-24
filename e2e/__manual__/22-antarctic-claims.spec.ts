@@ -147,7 +147,7 @@ recordScenario(SAMPLE_ID, {
       await appendToMemo(ctx, TREATY_ADDITION, { label: `${who}の作業メモに書き足す` });
       await ctx.pause(600);
       await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y1961)));
-      await ctx.click(save, { label: `${who}の線を 1961 年に錨を作って保存` });
+      await ctx.click(save, { label: `${who}の線を 1961 年に錨を作成して保存` });
       await expect(save).toBeDisabled();
       await ctx.pause(1200);
       await ctx.press('Escape');
