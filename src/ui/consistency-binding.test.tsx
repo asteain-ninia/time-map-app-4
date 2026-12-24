@@ -4,7 +4,7 @@
 // swaps state. This closes the namespace-vs-default gap the prior type骨格 left:
 // it asserts applyProposal / detectSpatial / makeCommand actually execute.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   createLiveAddBinding,
@@ -3136,6 +3136,22 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
       expect(root.histories).toHaveLength(2);
     });
 
+    it('重なりを調べた後に根が替わっていたら、進み具合つきの適用は計算せず、結果を渡さない', () => {
+      const { root: examined, proposal, face, neighbour } = crossingNeighbour();
+      let root = examined;
+      const binding = createLiveShapeEditBinding({ ...access(root), getRoot: () => root }, UI_COMMAND_LABEL.FeatureMove);
+      const paused = binding.startProcess(proposal);
+      if (paused.status !== PROCESS_STATUS.ConflictsPending) throw new Error('板が出ない');
+      const apply = binding.applyResolutionsWithProgressFor(proposal);
+      root = { ...root };
+      const finished = vi.fn();
+      apply(
+        paused.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: face.id, adjustFeatureId: neighbour.id })),
+        { isCurrent: () => true, onProgress: () => undefined, onFinished: finished },
+      );
+      expect(finished.mock.calls).toEqual([[undefined]]);
+    });
+
     it('進み具合つきの適用でも、同じ文で断る（追加の道具の画面が通る道）', async () => {
       const { binding, proposal, face, neighbour } = crossingNeighbour();
       const paused = binding.startProcess(proposal);
@@ -3313,7 +3329,7 @@ describe('ドラッグ中の拘束は予告で、確定の守りは重なりの�
       featureMoveAllowed: () => false,
       anchorTime: () => time,
       currentState: () => root,
-      runProcessFor: () => (proposal) => editBinding.startProcess(proposal),
+      startProcessFor: () => (proposal, onFinished) => onFinished(editBinding.startProcess(proposal)),
       buildSnapshot: (session) => buildEditSnapshot(ctx, session),
       onReleased: (outcome) => {
         if (outcome.kind !== RELEASE_OUTCOME.Processed) return;

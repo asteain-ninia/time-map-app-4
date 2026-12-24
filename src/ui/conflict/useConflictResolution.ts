@@ -10,7 +10,7 @@
 // `ConflictsPendingResult`); the UI never re-scans a data source to invent
 // conflicts (教訓 5.3 / 5.6 / 受け入れ基準 1).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 
 import type { FeatureId } from '../../domain/ids';
 import type {
@@ -39,6 +39,7 @@ import { choicesKey, draftsOfChoices, nearestUntried, rowChoices, type RowChoice
 import { withReportHint } from '../strings';
 import type { ProgressRequest } from '../shell/process-progress';
 import { PROCESS_PROGRESS_STRINGS } from '../shell/strings';
+import { useProcessRun } from '../shell/useProcessRun';
 
 // --- the U13 apply adapter (the layer-crossing contract, 教訓 5.33) ----------
 
@@ -227,38 +228,30 @@ export function useConflictResolution<S>(
   } | null>(null);
   // 選択欄に置いた案。案が変えた行の印は、その行がまだ案のとおりに選ばれている間だけ出す（下の `suggestedChanges`）。
   const [placedSuggestion, setPlacedSuggestion] = useState<RetrySuggestion | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<ProcessProgress | null>(null);
-  const tokenRef = useRef<object | null>(null);
+  const { busy, progress, run } = useProcessRun<S>();
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const conflictsRef = useRef(conflicts);
   conflictsRef.current = conflicts;
-  useEffect(() => () => { tokenRef.current = null; }, []);
 
   const choosePriority = useCallback(
     (conflictId: string, priorityFeatureId: FeatureId) => {
-      if (tokenRef.current !== null) return;
+      if (run.current !== null) return;
       setDrafts((d) => setDraftPriority(d, conflictId, priorityFeatureId));
       // 利用者が 1 行でも選び直したら、次の［適用］は利用者の選び方として扱う。
       if (retryHistory.current !== null) retryHistory.current.suggestionPlaced = false;
     },
-    [],
+    [run],
   );
 
   const cancel = useCallback(() => {
     // 確定した後はやめる道は無い（宿主が閉じる）。確定と取消しが両方届くと、
     // 確定した編集を宿主が捨てる形になりうる。
     if (phaseRef.current === MODAL_PHASE.Committed) return;
-    // 適用が進んでいる間もやめられる（B490）。進行中の印を外すと、計算の側の
-    // `isCurrent()` が偽になり次の区切りで止まり、遅れて届いた結果は
-    // `finish` の印の照合で捨てられる。確定は結果を受け取る側でしか起きないので、
-    // ここでやめても記録は変わらない。
-    tokenRef.current = null;
-    setBusy(false);
-    setProgress(null);
+    // 適用が進んでいる間もやめられる（B490）。遅れて届いた結果は受け取らない。
+    run.cancel();
     // Discard ALL transient state (教訓 5.2). No domain change (受け入れ基準 7).
     setDrafts(EMPTY_DRAFTS);
     setRetrySuggestion(null);
@@ -267,10 +260,10 @@ export function useConflictResolution<S>(
     phaseRef.current = MODAL_PHASE.Resolving;
     setPhase(MODAL_PHASE.Resolving);
     onCancel?.();
-  }, [onCancel]);
+  }, [onCancel, run]);
 
   const resetToResolving = useCallback(() => {
-    if (tokenRef.current !== null) return;
+    if (run.current !== null) return;
     // Re-arm the resolving phase from Rejected (FR-115 行き止まり解消). ONLY the
     // Rejected phase has a path here: never re-open a Committed modal, and a
     // no-op while already Resolving (型経由の分岐, 教訓 5.19). The drafts were
@@ -284,10 +277,10 @@ export function useConflictResolution<S>(
       setRetrySuggestion(null);
       return MODAL_PHASE.Resolving;
     });
-  }, []);
+  }, [run]);
 
   const chooseUntried = useCallback(() => {
-    if (tokenRef.current !== null || phaseRef.current !== MODAL_PHASE.Rejected) return;
+    if (run.current !== null || phaseRef.current !== MODAL_PHASE.Rejected) return;
     const history = retryHistory.current;
     if (retrySuggestion === null || retrySuggestion.drafts === null) return;
     if (history === null || !history.available || history.pending !== pending || !history.isCurrent()) {
@@ -302,14 +295,14 @@ export function useConflictResolution<S>(
     setRejectionMessage(null);
     phaseRef.current = MODAL_PHASE.Resolving;
     setPhase(MODAL_PHASE.Resolving);
-  }, [retrySuggestion, pending]);
+  }, [retrySuggestion, pending, run]);
 
   const apply = useCallback(() => {
     // Hard gate: never split the apply; only fire while RESOLVING and when全件
     // resolved (受け入れ基準 5). Gating on phase stops a re-apply after the modal has
     // already committed / been rejected (the drafts are spent — 教訓 5.2).
     if (phase !== MODAL_PHASE.Resolving || phaseRef.current !== MODAL_PHASE.Resolving ||
-      conflictsRef.current !== conflicts || tokenRef.current !== null) return;
+      conflictsRef.current !== conflicts || run.current !== null) return;
     if (!allConflictsResolved(conflicts, drafts) || conflicts.length === 0) return;
     const resolutions = toResolutions(conflicts, drafts);
     const capturedCurrent = captureCurrent?.();
@@ -388,20 +381,13 @@ export function useConflictResolution<S>(
       accept(applyResolutions(resolutions));
       return;
     }
-    const token = {};
-    tokenRef.current = token;
-    setBusy(true);
-    const current = (): boolean =>
-      tokenRef.current === token && pendingRef.current === pending && (capturedCurrent?.() ?? true);
-    const finish = (result: ProcessResult<S> | undefined): void => {
-      if (tokenRef.current !== token) return;
-      const stillCurrent = current();
-      tokenRef.current = null;
-      setBusy(false);
-      setProgress(null);
-      if (pendingRef.current !== pending) return;
-      if (stillCurrent && result !== undefined) accept(result);
-      else {
+    run.start((request) => applyResolutionsWithProgress(resolutions, request), {
+      isCurrent: () => pendingRef.current === pending && (capturedCurrent?.() ?? true),
+      onFinished: (result) => {
+        if (result !== undefined) {
+          accept(result);
+          return;
+        }
         // A stale result is not a resolution rejection. Keep the choices and trial
         // intact; leave the user in control of abandoning the paused edit.
         history.available = false;
@@ -409,19 +395,9 @@ export function useConflictResolution<S>(
         setRejectionMessage(PROCESS_PROGRESS_STRINGS.staleResolve);
         phaseRef.current = MODAL_PHASE.Rejected;
         setPhase(MODAL_PHASE.Rejected);
-      }
-    };
-    try {
-      applyResolutionsWithProgress(resolutions, {
-        isCurrent: current,
-        onProgress: (stage) => { if (current()) setProgress(stage); },
-        onFinished: finish,
-      });
-    } catch (error) {
-      finish(undefined);
-      throw error;
-    }
-  }, [phase, conflicts, drafts, applyResolutions, applyResolutionsWithProgress, pending, captureCurrent, onCommitted, options.allowRetryAlternatives]);
+      },
+    });
+  }, [phase, conflicts, drafts, applyResolutions, applyResolutionsWithProgress, pending, captureCurrent, onCommitted, options.allowRetryAlternatives, run]);
 
   const listVM = useMemo(() => buildConflictListVM(conflicts, drafts), [conflicts, drafts]);
   const suggestedChanges = useMemo((): ReadonlySet<string> => {

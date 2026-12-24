@@ -98,6 +98,8 @@ export interface DetectOptions {
    * 変わらないので調べなくてよい（実データの全組は 1 回 1 秒かかる）。空の集合なら何も調べない。
    */
   readonly onlyInvolving?: ReadonlySet<FeatureId>;
+  /** 偽を返す組は調べない。`a`・`b` は返す組（{@link OverlapPair}）と同じ並び。 */
+  readonly onlyPair?: (a: FeatureId, b: FeatureId) => boolean;
   /** 前に調べた組の積の覚え（{@link createOverlapRecall}）。同じ座標の組は集合演算を呼び直さない。 */
   readonly recall?: OverlapRecall;
 }
@@ -318,6 +320,21 @@ export function detectTerminalOverlaps(
   terminals: readonly TerminalShape[],
   options: DetectOptions = {},
 ): OverlapPair[] {
+  const steps = detectTerminalOverlapSteps(terminals, options);
+  for (;;) {
+    const step = steps.next();
+    if (step.done === true) return step.value;
+  }
+}
+
+/**
+ * {@link detectTerminalOverlaps} を、集合演算 1 回ごとに区切って進める形。大きな面では 1 つの切れ目だけで画面が
+ * 止まって見えるので、確定の手続きはこの区切りで画面へ譲る。
+ */
+export function* detectTerminalOverlapSteps(
+  terminals: readonly TerminalShape[],
+  options: DetectOptions = {},
+): Generator<void, OverlapPair[], void> {
   const seamTurns = options.seamTurns ?? DEFAULT_SEAM_TURNS;
   const counter = options.counter;
   const onlyInvolving = options.onlyInvolving;
@@ -392,6 +409,7 @@ export function detectTerminalOverlaps(
       if (onlyInvolving !== undefined && !onlyInvolving.has(a.id) && !onlyInvolving.has(b.id)) {
         continue;
       }
+      if (options.onlyPair?.(a.id, b.id) === false) continue;
       // Cheap reject: bbox must actually intersect (search is inclusive).
       if (!bboxesIntersect(a.bbox, b.bbox)) continue;
 
@@ -415,6 +433,7 @@ export function detectTerminalOverlaps(
       if (recalled !== undefined && sameGeometry(recalled.a, aShape) && sameGeometry(recalled.b, bShape)) {
         ({ piece, belowGrid } = recalled);
       } else {
+        yield;
         if (counter !== undefined) counter.count += 1;
         piece = overlapArea(aShape, bShape);
         belowGrid = piece !== undefined && overlapIsBelowGrid(aShape, bShape, piece);

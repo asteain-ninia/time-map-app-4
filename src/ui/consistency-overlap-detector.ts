@@ -4,6 +4,7 @@
 import {
   type EditProposal,
   type SpatialCheckResult,
+  type ProcessProgress,
   type ProcessSteps,
   finishProcessSteps,
   conflictFromOverlapPair,
@@ -16,7 +17,7 @@ import type { FeatureHistory } from '../domain/persistence/index';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
 import type { Anchor } from '../domain/anchor';
 import { effectiveEnd, resolveAt } from '../domain/anchor-series';
-import { insideAny, type TimeInterval } from '../domain/affiliation/interval-edit';
+import { type TimeInterval } from '../domain/affiliation/interval-edit';
 import { featuresAt, sliceAt, verticesAt } from './live-lookup';
 import { featuresWithOtherVertices, sliceVertexStore, type Slice } from '../domain/hierarchy/existence';
 import { buildForest } from '../domain/hierarchy/forest';
@@ -30,6 +31,7 @@ import {
 import {
   createOverlapRecall,
   detectTerminalOverlaps,
+  detectTerminalOverlapSteps,
   seamContinuousShape,
   type OverlapPair,
   type OverlapRecall,
@@ -44,7 +46,7 @@ import {
   type LeafFeature,
 } from '../domain/feature';
 import { createVertexStore, getVertex, type VertexStore } from '../domain/vertex';
-import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
+import { compare as compareTime, intervalsTest, normalize as normalizeTime } from '../domain/time/normalized';
 import type { BBox } from '../domain/spatial/index';
 import type { TimePoint } from '../domain/time/time-point';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
@@ -246,11 +248,12 @@ function laterSlices(
     for (const [anchor, span] of priorSpans) if (!kept.has(anchor)) reach.push(span);
   }
   if (reach.length === 0) return [];
+  const reached = intervalsTest(reach, calendar);
   const resultById = new Map(result.histories.map((h) => [h.featureId, h]));
   const rewrittenPriors = committed.histories.filter((h) => resultById.get(h.featureId) !== h);
   return distinctAnchorTimes([...result.histories, ...rewrittenPriors], calendar)
     .filter((t) => compareTime(t, time, calendar) > 0)
-    .map((at) => ({ at, reached: insideAny(at, reach, calendar) }));
+    .map((at) => ({ at, reached: reached(at) }));
 }
 
 function sameSpan(a: TimeInterval, b: TimeInterval): boolean {
@@ -315,7 +318,9 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
         yield { stage: 'detect', slice: sliceProgress, part: 'shapes' };
         const terminals = resultTerminals(time);
         yield { stage: 'detect', slice: sliceProgress, part: 'overlaps' };
-        const slice = overlapsAtSlice(terminals, involved, previous, recall);
+        const slice = yield* reportEach(overlapsAtSlice(terminals, involved, previous, recall), {
+          stage: 'detect', slice: sliceProgress, part: 'overlaps',
+        });
         previous = slice;
         // ふつうは重なりが無い。そのときは確定済みの形を調べない。
         if (slice.pairs.length === 0) {
@@ -323,11 +328,23 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
           continue;
         }
         yield { stage: 'detect', slice: sliceProgress, part: 'compare' };
-        const before = detectTerminalOverlaps(committedTerminals(time), { onlyInvolving: involved, recall });
+        // 比べるのは結果で重なっている組だけ。境を接するだけの隣の面は調べない。
+        const now = new Map<FeatureId, Set<FeatureId>>();
+        for (const pair of slice.pairs) now.set(pair.a, (now.get(pair.a) ?? new Set()).add(pair.b));
+        const prior = committedTerminals(time);
+        yield { stage: 'detect', slice: sliceProgress, part: 'compare' };
+        const before = yield* reportEach(
+          detectTerminalOverlapSteps(prior, {
+            onlyInvolving: involved,
+            onlyPair: (a, b) => now.get(a)?.has(b) === true,
+            recall,
+          }),
+          { stage: 'detect', slice: sliceProgress, part: 'compare' },
+        );
         const introduced = slice.pairs.filter((pair) => {
-          const prior = before.find((p) => p.a === pair.a && p.b === pair.b);
-          if (prior === undefined) return true;
-          const grown = difference(pair.overlap, prior.overlap);
+          const was = before.find((p) => p.a === pair.a && p.b === pair.b);
+          if (was === undefined) return true;
+          const grown = difference(pair.overlap, was.overlap);
           // 比べられないなら止める側へ倒す（重なりを黙って通さない）。
           return !isOk(grown) || !isMultiPolygonEmpty(grown.result);
         });
@@ -365,6 +382,15 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
   };
 }
 
+/** 名前の無い区切りの列を、進みの段 `progress` の列として進める。 */
+function* reportEach<T>(steps: Generator<void, T, void>, progress: ProcessProgress): ProcessSteps<T> {
+  for (;;) {
+    const step = steps.next();
+    if (step.done === true) return step.value;
+    yield progress;
+  }
+}
+
 /** 検出の途中の、組ごとの覚え。最初の年の重なりと名前を板に見せる。 */
 interface FoundOverlap {
   readonly pair: OverlapPair;
@@ -397,12 +423,12 @@ function sameIds(a: ReadonlySet<FeatureId>, b: ReadonlySet<FeatureId>): boolean 
  * 切れ目 1 つの重なり（形の変わった面 `involved` を含む組）。形は覚え（`TerminalShapeCache`）から同じ
  * オブジェクトで返るので、前の切れ目と同一なら形も同じ。どちらの形も変わっていない組は前の結果を使う。
  */
-function overlapsAtSlice(
+function* overlapsAtSlice(
   terminals: readonly TerminalShape[],
   involved: ReadonlySet<FeatureId>,
   previous: SliceOverlaps | undefined,
   recall: OverlapRecall,
-): SliceOverlaps {
+): Generator<void, SliceOverlaps, void> {
   const shapes = new Map(terminals.map((t) => [t.id, t.shape]));
   const changed = new Set<FeatureId>();
   if (previous !== undefined) {
@@ -428,7 +454,7 @@ function overlapsAtSlice(
   const movedShapeChanged = [...involved].some((id) => changed.has(id));
   const reusable =
     previous !== undefined && !movedShapeChanged && sameIds(involved, previous.involved);
-  const checked = detectTerminalOverlaps(
+  const checked = yield* detectTerminalOverlapSteps(
     reusable ? terminals.filter((t) => involved.has(t.id) || changed.has(t.id)) : terminals,
     { onlyInvolving: involved, recall },
   );
