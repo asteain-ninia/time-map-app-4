@@ -18,7 +18,7 @@
 // Drill is structurally the KNIFE flow (target末端 → geometry input → 新地物プロパティ →
 // 2 地物 1 undo 確定) with the ring-edit face-select+vertex-input bridge.
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { WorldCoordinate } from '../../domain/coordinate';
 import {
@@ -40,6 +40,7 @@ import {
 
 import { DRILL_STRINGS } from './strings';
 import { withReportHint } from '../strings';
+import { typedFieldsOf, type TypedFields } from '../add/add-draft-store';
 // 世界の外の断りは追加の道具と同じ文（画面の言い方を道具ごとに割らない。B143）。
 import { ADD_STRINGS } from '../add/strings';
 import { isWorldLatitude } from '../../domain/geo/latitude';
@@ -73,9 +74,12 @@ export interface UseDrillToolOptions<S> {
   readonly startProcess: StartDrillProcess<S>;
   /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
   readonly onCommitted: (result: ProcessResult<S>, snapshot: DrillEditProposal) => void;
-  /** Conflict handler (FR-62): host opens the conflict-resolution flow. */
+  /**
+   * Conflict handler (FR-62): host opens the conflict-resolution flow. `resume` は、重なりの解決を
+   * やめたときに宿主が呼ぶ口（B491）。くり抜く形の点を打っている途中へ戻る。
+   */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<DrillEditProposal>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<DrillEditProposal>, resume: () => void) => void)
     | undefined;
   /**
    * Promote the chosen target末端 into the host selection so it is highlighted while
@@ -119,6 +123,11 @@ export interface UseDrillToolState {
   readonly message: string | null;
   /** Whether the region draft can confirm (≥3 vertices). */
   readonly canConfirm: boolean;
+  /**
+   * 重なりの解決をやめて点を打つ局面へ戻ったときに持ち越している、前に打った名前・種別（B491）。点が無くなったら
+   * 捨てる。持ち越していなければ null。
+   */
+  readonly carriedFields: TypedFields | null;
 }
 
 export interface UseDrillToolActions {
@@ -192,6 +201,12 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   const [message, setMessage] = useState<string | null>(null);
   const [conflictPaused, setConflictPaused] = useState(false);
   const [rejected, setRejected] = useState(false);
+  const [carriedFields, setCarriedFields] = useState<TypedFields | null>(null);
+  // 囲んだ形が無くなったら（全部戻した・捨てた・対象を離した・確定した）、その形に付けた名前も捨てる。
+  const regionGone = region.length === 0;
+  useEffect(() => {
+    if (regionGone) setCarriedFields(null);
+  }, [regionGone]);
 
   // The SINGLE reset契約 every exit path funnels through (教訓 5.2). Drops the target,
   // the region draft, the preview, the message and any U13 outcome flag together;
@@ -374,8 +389,13 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
           return;
         case PROCESS_STATUS.ConflictsPending:
           // FR-62: pause; the host opens the conflict flow. Keep the session (paused,
-          // not abandoned) until the conflict flow commits / cancels.
-          onConflicts?.(outcome, edit);
+          // not abandoned) until the conflict flow commits (the host re-arms the tool) or
+          // cancels (the host calls the resume below, B491).
+          onConflicts?.(outcome, edit, () => {
+            setConflictPaused(false);
+            setEntering(false);
+            setCarriedFields(typedFieldsOf(props));
+          });
           setConflictPaused(true);
           setMessage(null);
           return;
@@ -429,6 +449,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     preview,
     guide,
     message,
+    carriedFields,
     canConfirm,
     start,
     resetForSwitch,

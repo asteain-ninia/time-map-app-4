@@ -329,6 +329,19 @@ async function setTimelineMax(page: Page, year: number): Promise<void> {
   await max.fill(String(year));
   await expect(max).toHaveValue(String(year));
   await page.getByTestId('settings-save').click();
+}
+
+/** 設定を保存する前の「描きかけを捨てますか」に、［設定に戻る］では何も変わらないことを見てから、捨てると答える（B492）。 */
+async function answerSettingsDrawingConsent(page: Page, count: string, points: number): Promise<void> {
+  const consent = page.getByTestId('settings-drawing-consent');
+  await expect(consent).toBeVisible();
+  await page.getByTestId('settings-drawing-keep').click();
+  await expect(consent).toHaveCount(0);
+  await expect(page.getByTestId('settings-dialog')).toBeVisible();
+  await expect(page.getByTestId('timeline-current')).toHaveText('1500年');
+  await expect(page.getByTestId(count)).toHaveText(String(points));
+  await page.getByTestId('settings-save').click();
+  await page.getByTestId('settings-drawing-discard').click();
   await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
 }
 
@@ -384,12 +397,13 @@ for (const c of CASES) {
       }
     });
 
-    test('設定の補正: 聞かずに捨てて状態行で言い、対象が居れば掴んだまま', async () => {
+    test('設定の補正: 保存の前に聞き、捨てると答えたら状態行で言い、対象が居れば掴んだまま', async () => {
       const { app, page } = await launchApp();
       try {
         const f = await draftAt(page, c, 1300, 1500);
         const stats = await projectStats(page);
         await setTimelineMax(page, 1400);
+        await answerSettingsDrawingConsent(page, c.count, c.full.length);
         await expect(page.getByTestId('timeline-current')).toHaveText('1400年');
         await expectNoBoard(page);
         await expect(page.getByTestId(c.count)).toHaveText('0');
@@ -412,6 +426,7 @@ for (const c of CASES) {
       try {
         await draftOnFace(page, c, c.full);
         await setTimelineMax(page, 1400);
+        await answerSettingsDrawingConsent(page, c.count, c.full.length);
         await expect(page.getByTestId('timeline-current')).toHaveText('1400年');
         await expectNoBoard(page);
         await expect(page.getByTestId(c.root)).toHaveAttribute('data-flow', c.released);
@@ -497,7 +512,7 @@ test.describe('B112 の指摘 — 追加の道具', () => {
     }
   });
 
-  test('設定の補正: 聞かずに捨てて言い、形は記録されない', async () => {
+  test('設定の補正: 保存の前に聞き、捨てると答えたら言い、形は記録されない', async () => {
     const { app, page } = await launchApp();
     try {
       await jumpToYear(page, 1500);
@@ -507,6 +522,7 @@ test.describe('B112 の指摘 — 追加の道具', () => {
       await expect(page.getByTestId('add-vertex-count')).toHaveText('4');
       const stats = await projectStats(page);
       await setTimelineMax(page, 1400);
+      await answerSettingsDrawingConsent(page, 'add-vertex-count', 4);
       await expect(page.getByTestId('timeline-current')).toHaveText('1400年');
       await expectNoBoard(page);
       await expect(page.getByTestId('statusbar-result')).toContainText(

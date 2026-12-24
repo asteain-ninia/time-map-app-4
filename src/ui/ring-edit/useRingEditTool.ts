@@ -136,9 +136,18 @@ export interface UseRingEditToolOptions<S> {
   readonly startProcess: StartRingEditProcess<S>;
   /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
   readonly onCommitted: (result: ProcessResult<S>, snapshot: FeatureSnapshot) => void;
-  /** Conflict handler (FR-62): host opens the conflict-resolution flow. */
+  /**
+   * Conflict handler (FR-62): host opens the conflict-resolution flow. `resume` は、重なりの解決を
+   * やめたときに宿主が呼ぶ口（B491）。止まった印だけを下ろすので、打った点（または消す相手）は
+   * そのままで、確定を押す前の局面へ戻る。
+   */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<FeatureSnapshot>) => void)
+    | ((
+        result: ProcessResult<S>,
+        proposal: EditProposal<FeatureSnapshot>,
+        drawnShape: boolean,
+        resume: () => void,
+      ) => void)
     | undefined;
   /**
    * Promote the chosen target face into the host selection so it is highlighted while
@@ -401,7 +410,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
 
   // --- Drive U24/U13 for an assembled snapshot (add + delete share this, 教訓 5.7) --
   const runConfirm = useCallback(
-    (snapshot: FeatureSnapshot) => {
+    (snapshot: FeatureSnapshot, drawnShape: boolean) => {
       const outcome = startProcess(snapshot, anchorTime(), current());
       if (outcome.kind === RELEASE_OUTCOME.Refused) {
         // **断られた理由を出す**（増分 3 の手直し 2 回目）。以前はここも `discard()` へ
@@ -432,7 +441,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           clearPreview();
           setMessage(null);
           setConflictPaused(true);
-          onConflicts?.(outcome.result, outcome.proposal);
+          onConflicts?.(outcome.result, outcome.proposal, drawnShape, () => setConflictPaused(false));
           return;
         case PROCESS_STATUS.Rejected:
           setMessage(outcome.result.message);
@@ -530,7 +539,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     const pending = pendingDelete;
     if (pending === null) return;
     setPendingDelete(null);
-    runConfirm(pending.snapshot);
+    runConfirm(pending.snapshot, false);
   }, [pendingDelete, runConfirm]);
 
   /** 確認をやめた ―― 何も起きない（教訓 5.22 確定までドメインを壊さない）。 */
@@ -674,7 +683,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       setMessage(rejectMessage(result.reason));
       return;
     }
-    runConfirm(snapshotForLeaf(result.feature, result.vertices));
+    runConfirm(snapshotForLeaf(result.feature, result.vertices), true);
   }, [draft, conflictPaused, resolveTargetLeaf, resolveStore, ids, runConfirm]);
 
   // --- Derived view -------------------------------------------------------

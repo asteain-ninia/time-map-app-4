@@ -90,7 +90,7 @@ import { useDraftSwitchGuard, type DraftSwitchGuard } from '../shell/useDraftSwi
 import type { DraftLostHandler } from '../shell/useDraftTimeGate';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
 
-import type { AddDraftPrompt, AddDraftStore } from '../add/add-draft-store';
+import { initialFieldsOf, type AddDraftPrompt, type AddDraftStore } from '../add/add-draft-store';
 import { ADD_TOOL_KIND, type ParentCandidate } from '../../domain/add/index';
 
 import { InheritorModal } from './InheritorModal';
@@ -154,7 +154,7 @@ export interface KnifeToolControllerProps<S> {
   readonly onCommitted?: ((result: ProcessResult<S>, snapshot: SplitEditProposal) => void) | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<SplitEditProposal>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<SplitEditProposal>, resume: () => void) => void)
     | undefined;
   /**
    * Report whether a knife session is in progress (bughunt3). The host raises the
@@ -529,12 +529,10 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
 
   // --- Keyboard: Escape→cancel, Ctrl+Z→undo (FR-78). Active while a session runs, EXCEPT
   // while the U35 conflict modal owns the screen (ConflictPaused): there the MODAL owns Esc
-  // (its own `useModalKeydown` → onConflictCancel → the host's `reArmActiveTool`). Leaving
-  // this listener live let an Escape that missed the dialog's React handler run
-  // `knife.cancel()` → `setActiveTool(null)` while the modal stayed open; the later
-  // `reArmActiveTool` then read `activeTool === null` and toggled null→null, so the tool did
-  // NOT come back after the conflict was resolved (W3-AB レビュー LOW). Same規約 as merge,
-  // which already skips Esc while its FR-52 dialog is open.
+  // (its own `useModalKeydown` → onConflictCancel → the tool steps back to the cut line, B491).
+  // Leaving this listener live let an Escape that missed the dialog's React handler run
+  // `knife.cancel()` → `setActiveTool(null)` while the modal stayed open, so the tool did NOT
+  // come back after the conflict was resolved (W3-AB レビュー LOW). Same規約 as merge.
   useToolKeydown({
     active: knife.flow !== KNIFE_FLOW.Idle && knife.flow !== KNIFE_FLOW.ConflictPaused,
     confirmOpen: () => knifeGuard.pending !== null,
@@ -722,6 +720,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   const enteringYear = anchorTime().year;
   const knifeSave = knife.save;
   const knifeCancel = knife.cancel;
+  const knifeCarriedFields = knife.carriedFields;
   /**
    * **分割の本当の確定（＝右パネルの［保存］）に進行表示を掛ける**（実装計画 8B の中身 3 /
    * 増分 7 の §3 の 1 の宿題）。分割は 4 段の手順で、時間がかかるのは最後の［保存］
@@ -779,6 +778,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       defaultParentId: null,
       currentYear: enteringYear,
       showParent: false,
+      ...initialFieldsOf(knifeCarriedFields),
       onChooseParent: NOOP_CHOOSE_PARENT,
       // **戻り値は丸ごと渡す**（種別ラベルを黙って落とさない ―― 過去に同じ取りこぼしが
       // あった）。`NewFeatureProperties` は `knife.save` が受ける形と同じ 3 つ組である。
@@ -796,6 +796,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     addDraft,
     enteringProperties,
     enteringYear,
+    knifeCarriedFields,
     runKnifeSave,
     knifeCancel,
     saveBusy,

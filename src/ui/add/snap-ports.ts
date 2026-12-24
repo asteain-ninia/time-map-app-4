@@ -27,7 +27,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import type { FeatureId, VertexId } from '../../domain/ids';
 import { snapRadiusPx } from '../../domain/editing/index';
 import { ADD_TOOL_KIND, type AddToolKind } from '../../domain/add/index';
-import { FEATURE_KIND, type FeatureKind } from '../../domain/feature';
+import { FEATURE_KIND, visibleFeatureName, type FeatureKind } from '../../domain/feature';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { HIT_KIND } from '../../domain/selection/index';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -220,8 +220,7 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     const ctx = readContext();
     const feature = featureByIdAt(ctx.root, ctx.time, featureId);
     if (feature === undefined) return null;
-    const name = feature.attributes.name;
-    return name === '' ? null : name;
+    return visibleFeatureName(feature);
   };
 
   /**

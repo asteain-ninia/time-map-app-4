@@ -29,6 +29,8 @@ import { useKeepFocusInModal, useModalKeydown } from '../a11y/index';
 import {
   CREATE_TERMINAL,
   MERGE_LATER_ANCHORS,
+  PARENT_DECISION,
+  PROPERTY_DECISION,
   mergeGainingParentId,
   parentCreateWithTerminal,
   parentExisting,
@@ -53,6 +55,7 @@ import {
 import { REPARENT_STRINGS } from '../reparent/strings';
 
 import { MERGE_OPTIONS_STRINGS } from './strings';
+import type { MergeCarriedChoice } from './useMergeTool';
 
 /** The three parent choices the dialog offers (FR-52, 3 択). */
 const PARENT_CHOICE = {
@@ -113,8 +116,48 @@ export interface MergeOptionsDialogProps {
    * 結合で消える地物の後の年の錨の一覧の行（B218。`mergeLaterAnchorLines`）。空なら欄ごと出さない。
    */
   readonly laterAnchorLines?: readonly string[];
+  /** 重なりの解決をやめて戻ったとき、前に確定した選択を入れ直す（B491）。無ければ既定のまま。 */
+  readonly carried?: MergeCarriedChoice | null;
   /** Close the dialog without merging (Esc / cancel button) → back to selecting. */
   readonly onCancel: () => void;
+}
+
+/** ダイアログを開いたときの欄の中身。持ち越した選択が、いまの候補に居ない地物を指していたら既定に戻す。 */
+function initialChoicesOf(
+  carried: MergeCarriedChoice | null,
+  parentCandidates: readonly MergeParentCandidate[],
+  propertyCandidates: readonly MergeCandidate[],
+): {
+  readonly parentChoice: ParentChoice;
+  readonly existingParentId: FeatureId | null;
+  readonly newParentName: string;
+  readonly propertyChoice: PropertyChoice;
+  readonly inheritSourceId: FeatureId | null;
+  readonly newPropertyName: string;
+} {
+  const parent = carried?.parentDecision;
+  const property = carried?.propertyDecision;
+  const parentId =
+    parent?.kind === PARENT_DECISION.Existing && parentCandidates.some((c) => c.featureId === parent.parentId)
+      ? parent.parentId
+      : null;
+  const sourceId =
+    property?.kind === PROPERTY_DECISION.Inherit && propertyCandidates.some((c) => c.featureId === property.sourceId)
+      ? property.sourceId
+      : null;
+  return {
+    parentChoice:
+      parentId !== null
+        ? PARENT_CHOICE.Existing
+        : parent?.kind === PARENT_DECISION.Create
+          ? PARENT_CHOICE.Create
+          : PARENT_CHOICE.None,
+    existingParentId: parentId ?? parentCandidates[0]?.featureId ?? null,
+    newParentName: parent?.kind === PARENT_DECISION.Create ? parent.spec.name : '',
+    propertyChoice: property?.kind === PROPERTY_DECISION.New ? PROPERTY_CHOICE.New : PROPERTY_CHOICE.Inherit,
+    inheritSourceId: sourceId ?? propertyCandidates[0]?.featureId ?? null,
+    newPropertyName: property?.kind === PROPERTY_DECISION.New ? property.properties.attributes.name : '',
+  };
 }
 
 export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element {
@@ -123,23 +166,22 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   // Seeded defaults (FR-52 既定値): 親なし + 引き継ぎ (first target) — the prior behaviour.
-  const [parentChoice, setParentChoice] = useState<ParentChoice>(PARENT_CHOICE.None);
-  const [existingParentId, setExistingParentId] = useState<FeatureId | null>(
-    parentCandidates[0]?.featureId ?? null,
-  );
-  const [newParentName, setNewParentName] = useState<string>('');
+  // 重なりの解決をやめて戻ってきたときは、前に確定した選択（B491）。
+  const carried = props.carried ?? null;
+  const [initial] = useState(() => initialChoicesOf(carried, parentCandidates, propertyCandidates));
+  const [parentChoice, setParentChoice] = useState<ParentChoice>(initial.parentChoice);
+  const [existingParentId, setExistingParentId] = useState<FeatureId | null>(initial.existingParentId);
+  const [newParentName, setNewParentName] = useState<string>(initial.newParentName);
 
-  const [propertyChoice, setPropertyChoice] = useState<PropertyChoice>(
-    PROPERTY_CHOICE.Inherit,
-  );
-  const [inheritSourceId, setInheritSourceId] = useState<FeatureId | null>(
-    propertyCandidates[0]?.featureId ?? null,
-  );
-  const [newPropertyName, setNewPropertyName] = useState<string>('');
+  const [propertyChoice, setPropertyChoice] = useState<PropertyChoice>(initial.propertyChoice);
+  const [inheritSourceId, setInheritSourceId] = useState<FeatureId | null>(initial.inheritSourceId);
+  const [newPropertyName, setNewPropertyName] = useState<string>(initial.newPropertyName);
 
   // 結合で消える地物の後の年の錨の扱い（B218）。既定は「結合した年で終わらせる」（進め役の決定。所有者の裁定では
   // ない）。一覧が出ないとき（後の年の錨が無い）は、どちらでも結果は同じ。
-  const [laterAnchors, setLaterAnchors] = useState<MergeLaterAnchors>(MERGE_LATER_ANCHORS.EndAtMerge);
+  const [laterAnchors, setLaterAnchors] = useState<MergeLaterAnchors>(
+    carried?.laterAnchors ?? MERGE_LATER_ANCHORS.EndAtMerge,
+  );
   const laterAnchorLines = props.laterAnchorLines ?? [];
 
   // Esc cancels and Tab / Shift+Tab cycle inside the dialog (背面へ抜けない) — the
@@ -210,7 +252,12 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
     [directDomainPreviewOf, gainingParentId],
   );
   /** 分け残しの名前の上書き（空＝既定の名前を使う。所属変更の板と同じ。置き場を選び直すと空に戻る）。 */
-  const [directDomainName, setDirectDomainName] = useDirectDomainName(directDomain);
+  const [directDomainName, setDirectDomainName] = useDirectDomainName(
+    directDomain,
+    carried === null
+      ? undefined
+      : { ownerId: mergeGainingParentId(carried.parentDecision), value: carried.directDomainNameOverride },
+  );
 
   const confirm = useCallback(() => {
     if (!canConfirm || propertyDecision === null) return;

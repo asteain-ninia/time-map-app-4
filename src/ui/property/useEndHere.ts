@@ -31,7 +31,7 @@ import { formatTimePoint } from '../timeline/time-display';
 import { PROPERTY_TEXT } from './messages';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
-import { activeHeldDrawingTarget, planDrawingApproval, selectionDisplacesDrawing } from '../shell/draft-selection';
+import { activeHeldDrawingTarget, selectionDisplacesDrawing } from '../shell/draft-selection';
 import { readAddDrawingSelectionBaseline, readProjectDrawing } from '../shell/project-drawing';
 import { isAddTool } from '../shell/tools';
 import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
@@ -296,7 +296,6 @@ export function useEndHere({
       }
       // 控えは影響を承認した時点で取り直す（板の間に描き足した分も捨てる確認で聞く）。
       const before = store.getState();
-      const owner = propertyDraftStatus.get();
       const willLoseDrawing = (live: typeof before): boolean => {
         // B424 の残り: 追加の描きかけでは、見張りの基準（最後に選んでいた地物）へ選択が
         // 戻るだけなら押しのけと読まない。基準が空なら従来どおり押しのけになる。
@@ -319,90 +318,45 @@ export function useEndHere({
           heldTarget,
         );
       };
-      // B433: 道具に聞くかは右の欄の入力の有無と無関係に決める。判定は削除と共通の
-      // planDrawingApproval 1 本で、確定できる描きかけがありこの終了で失うときだけ
-      // 道具の確認を先に出す。B430の残り: 確認を待つ間に描き足した・描き直した、
-      // 承認のない描きかけをこの終了で失うなら、答えの時点で断って全部残す
-      // （頼んだ時点の掴み方によらない）。
-      const plan = planDrawingApproval({
-        targetHeldAtStart:
-          activeHeldDrawingTarget(endHereDrawingTarget.current, before.activeTool)?.id === featureId,
-        drawingAtStart: readProjectDrawing(store),
-        wouldLoseAtStart: willLoseDrawing(before),
-        readDrawing: () => readProjectDrawing(store),
-        wouldLoseNow: () => willLoseDrawing(store.getState()),
-        onChanged,
-      });
+      // B433: 道具に聞くかは右の欄の入力の有無と無関係に決める。確定できる描きかけがあり、
+      // この終了で失うときだけ道具の確認を先に出す。
+      const askToolFirst = readProjectDrawing(store) !== null && willLoseDrawing(before);
       // 右の欄の捨てる確認の答えの時点でも記録を見直す。変わっていれば入力を
-      // 捨てる前に断り、入力を残す（validateBeforeDiscard の既存の守りに乗る）。
-      const validateDrawing = (): boolean => {
-        if (!recordsStillCurrent()) {
-          onChanged();
-          return false;
-        }
-        return plan.validate();
+      // 捨てる前に断り、入力を残す。
+      const validateRecords = (): boolean => {
+        if (recordsStillCurrent()) return true;
+        onChanged();
+        return false;
       };
       const askProperty = (discardedDraft?: string): void => {
-        // 確定直前の最後の関門（捨てる確認が無い形・相乗りした形もここを通る）。
-        const commitIfCurrent = (): void => {
-          if (!recordsStillCurrent()) {
-            onChanged();
-            return;
-          }
-          commitEndHere(featureId, at, name, discardedDraft);
-        };
+        const commit = (): void => commitEndHere(featureId, at, name, discardedDraft);
         runEndHereGuarded(
           {
             // 一覧で別の行のメニューを開いても、入力を持つのは元の地物。終わらせる対象は変えない。
-            askBeforeChange: (id, proceed) => {
-              const draftOwner = propertyDraftStatus.get() ?? id;
-              // 届け方は削除と同じ2本立て。対象を掴んでいた形は、右の欄の入力を捨てる前に
-              // 手の中で見直し、先に開いている確認へは相乗りしない。対象そのものを掴んでいなかった形は
-              // 答えの最初の照合で見直し、相乗りできる（落ちると先の操作も走らない）。
-              if (plan.placement === 'in-hand') {
-                return propertyDraftStatus.askBeforeChange(draftOwner, () => {
-                  if (!validateDrawing()) return false;
-                  proceed();
-                  return true;
-                }, onChanged, undefined,
-                () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen));
-              }
-              return propertyDraftStatus.askBeforeChange(draftOwner, proceed, undefined, validateDrawing);
-            },
+            askBeforeChange: (id, proceed) => propertyDraftStatus.askBeforeChange(
+              propertyDraftStatus.get() ?? id, proceed, { validateBeforeDiscard: validateRecords }),
             existsAt: (id, t) => featureByIdAt(store.getState().domain, t, id) !== undefined,
-            run: commitIfCurrent,
-            // 記録が変わって対象が消えた形は、消えた理由でなく B400文で言う。
-            refuse: (t) => {
-              if (!recordsStillCurrent()) {
-                onChanged();
-                return;
-              }
-              statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t)));
-            },
+            run: commit,
+            refuse: (t) =>
+              statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t))),
           },
           featureId,
           at,
-          commitIfCurrent,
+          commit,
         );
       };
-      if (!plan.askToolFirst) {
+      if (!askToolFirst) {
         askProperty();
         return;
       }
       // B385: 両方に打ちかけがあるなら道具から聞く。「続ける」なら右の欄には触れない。
-      // B423 と同じく、対象を掴んでいる形では承認後も描きかけを確定まで残し、同一性を控えて
-      // 描き足しを見分ける。対象そのものを掴んでいない形（別地物・面/線の追加）で残すと、確定で選択が移って同じ描きかけを
-      // もう一度聞くので、そちらは答えた時点で捨てる（描き直しは同一性で見分ける）。
+      // B423 と同じく、対象を掴んでいる形では承認後も描きかけを確定まで残す。対象そのものを
+      // 掴んでいない形（別地物・面/線の追加）で残すと、確定で選択が移って同じ描きかけを
+      // もう一度聞くので、そちらは答えた時点で捨てる。
       before.runAfterDraftSettled((discardedDraft) => {
-        plan.noteApproved();
-        const live = store.getState();
-        if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return;
-        if (propertyDraftStatus.get() !== owner) {
-          onChanged();
-          return;
-        }
-        askProperty(discardedDraft);
-      }, true, 'action', plan.keepDrawingAfterApproval);
+        if (deferredIntentStillCurrent(before, store.getState(), onChanged, calendar)) askProperty(discardedDraft);
+      }, true, 'action',
+      activeHeldDrawingTarget(endHereDrawingTarget.current, before.activeTool)?.id === featureId);
       };
       if (view !== null) {
         // 影響の板が既に出ている間は、続きを上書きしない。

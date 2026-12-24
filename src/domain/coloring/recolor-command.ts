@@ -10,26 +10,27 @@
 //   features + the before/after adjacency through the port, decides whether to
 //   recolor by RESULT STATE (`recolorSignature`, never a call-path flag — 教訓 5.6),
 //   computes the deterministic plan (`computeColorPlan`), writes it back via
-//   `applyAutoColors`, and packages BOTH steps as one `createCompositeCommand`
+//   `applyAutoColors`, and packages BOTH steps as one `createStateSwapCommand`
 //   (U12). The boundary is fixed by both-side contract tests.
 //
-// SINGLE UNDO UNIT (FR-94): the returned command is a composite — one execute
-// applies structure then recolor; one undo reverts recolor then structure; the
+// SINGLE UNDO UNIT (FR-94): the returned command is a composite — structure and
+// recolor are evaluated on the baseline before capture; undo/redo restore the exact roots; the
 // color change can never be undone independently of the structure that caused it
 // ("配色だけが別アンドゥ単位にならない", AC6). When adjacency did NOT change the
 // composite degrades to the structural command alone (no spurious recolor unit).
 //
-// PURITY (受け入れ基準6): the recolor sub-command captures before/after color
-// snapshots at build time and replays them deterministically in execute/undo/redo,
+// PURITY (受け入れ基準6): the composed command captures the immutable before/after
+// roots at build time and replays them deterministically in execute/undo/redo,
 // matching the U26/U30 commands' "record then replay, never re-mint" discipline.
 
 import {
   type Command,
   type CommandOutcome,
-  createCompositeCommand,
+  COMPOSITE_COMMAND_KIND,
+  createStateSwapCommand,
   defineCommandKind,
 } from '../command/command';
-import { createCommandResult, type CommandResult } from '../command/result';
+import { createCommandResult, mergeCommandResults, type CommandResult } from '../command/result';
 import type { ColorInfo } from '../attributes';
 import { applyAutoColors } from './style-permission';
 import { asFeatureId, type DomainId, type FeatureId } from '../ids';
@@ -310,7 +311,8 @@ export function composeWithRecolor<S>(
   // Determine the post-structure state to plan the recolor against. Building the
   // changes here (at compose time) keeps execute/undo/redo a pure replay; the
   // structural command is pure so executing it once to inspect is safe.
-  const afterStructure = structural.execute(baseline).state;
+  const structuralOutcome = structural.execute(baseline);
+  const afterStructure = structuralOutcome.state;
 
   if (!recolorInputChanged(transition, palettes, port, baseline, afterStructure)) {
     // No recolor input changed → no recolor → no extra undo unit (教訓 5.6 / 5.25).
@@ -333,5 +335,10 @@ export function composeWithRecolor<S>(
     return structural;
   }
   const recolor = createColorChangeCommand(port, changes);
-  return createCompositeCommand(label ?? structural.label, [structural, recolor]);
+  // B478: 色の書き込みは同じ値でも新しい根を返す。取り消し／やり直しで
+  // その根を作り直すと、根を鍵にした共有解除の控えを失う。試した構造と色の
+  // 結果を一度だけ確定用に覚え、命令履歴は同じ不変の根に戻す。
+  const painted = recolor.execute(afterStructure);
+  const forward = mergeCommandResults([structuralOutcome.result, painted.result]);
+  return createStateSwapCommand(COMPOSITE_COMMAND_KIND, label ?? structural.label, baseline, painted.state, forward);
 }

@@ -4,7 +4,7 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { PropertyDraftStatusStore } from './draft-status';
 import { useStore } from 'zustand';
@@ -75,7 +75,20 @@ import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixt
 import type { DomainProject } from '../../domain/persistence/index';
 import { featuresAt } from '../live-lookup';
 import { resolveGoverningSeries } from '../time/governing-series';
-import { PropertyPanel } from './PropertyPanel';
+import { PropertyDraftConfirm } from './PropertyDraftConfirm';
+import { PropertyPanel as BarePropertyPanel, type PropertyPanelProps } from './PropertyPanel';
+
+/** 捨てる前の確認は素性欄の外（`PropertyDraftConfirm`）が出すので、検査では並べて出す。 */
+function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
+  const [fallback] = useState(() => new PropertyDraftStatusStore());
+  const draftStatus = props.draftStatus ?? fallback;
+  return (
+    <>
+      <BarePropertyPanel {...props} draftStatus={draftStatus} />
+      <PropertyDraftConfirm draftStatus={draftStatus} />
+    </>
+  );
+}
 import { intervalRejectionMessage } from './interval-edit';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, formatAreaKm2 } from './messages';
 import { STYLE_STRINGS } from './style-section';
@@ -367,7 +380,7 @@ describe('PropertyPanel — decision message persistence (教訓 5.12)', () => {
     expect(screen.getByTestId('save-message')).toBeInTheDocument();
 
     // 捨てると別の地物の姿へ切り替わる。文言はそれでも消えない。
-    fireEvent.click(screen.getByTestId('draft-discard-drop'));
+    fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('武田領');
     expect(screen.getByTestId('save-message')).toBeInTheDocument();
   });
@@ -1399,7 +1412,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.Slider);
     });
 
-    fireEvent.click(screen.getByTestId('draft-discard-keep'));
+    fireEvent.click(screen.getByTestId('draft-discard-confirm-cancel'));
     expect(store.getState().currentTime).toEqual(timePointYear(1200));
     expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('打ちかけ');
@@ -1415,7 +1428,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.Slider);
     });
 
-    fireEvent.click(screen.getByTestId('draft-discard-drop'));
+    fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
     expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('織田領');
   });
@@ -1452,12 +1465,12 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     rerender(panel(false));
 
     expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
-    expect(screen.getByTestId('draft-discard-keep')).toBeDisabled();
-    expect(screen.getByTestId('draft-discard-keep-reason')).toHaveTextContent(
+    expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeDisabled();
+    expect(screen.getByTestId('draft-discard-confirm-cancel-blocked')).toHaveTextContent(
       PROPERTY_STRINGS.draftDiscardKeepUnavailable,
     );
     // 捨てる手は残る。
-    expect(screen.getByTestId('draft-discard-drop')).toBeEnabled();
+    expect(screen.getByTestId('draft-discard-confirm-confirm')).toBeEnabled();
   });
 
   it('別の時点で打っていて、その時点に地物が居ないときも、［元の場所へ戻る］を押せなくして理由を言う（B156）', () => {
@@ -1485,11 +1498,11 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     });
 
     expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
-    expect(screen.getByTestId('draft-discard-keep')).toBeDisabled();
-    expect(screen.getByTestId('draft-discard-keep-reason')).toHaveTextContent(
+    expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeDisabled();
+    expect(screen.getByTestId('draft-discard-confirm-cancel-blocked')).toHaveTextContent(
       PROPERTY_STRINGS.draftDiscardKeepUnavailable,
     );
-    expect(screen.getByTestId('draft-discard-drop')).toBeEnabled();
+    expect(screen.getByTestId('draft-discard-confirm-confirm')).toBeEnabled();
   });
 
   describe('記録を変える操作は、打ちかけがあれば先に板で聞く（B156）', () => {
@@ -1510,206 +1523,86 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       return { store, draftStatus };
     }
 
-    it('B431: 同年内でも選択解除を頼んだ月へ一度で戻る', () => {
-      const { store, draftStatus } = mountWithStatus();
-      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '打ちかけ' } });
-      const june = timePointYearMonth(1200, 6);
-      const september = timePointYearMonth(1200, 9);
-      act(() => store.getState().setCurrentTime(june, TIME_CHANGE_SOURCE.Slider));
-      const proceed = vi.fn(() => true);
-      act(() => {
-        expect(draftStatus.askBeforeDeselect(fA, { proceed, onBlocked: vi.fn() })).toBe(true);
-      });
-      act(() => store.getState().setCurrentTime(september, TIME_CHANGE_SOURCE.Slider));
-      expect(store.getState().currentTime).toEqual(september);
-      fireEvent.click(screen.getByTestId('draft-discard-keep'));
-      expect(store.getState().currentTime).toEqual(june);
-      expect(store.getState().activeFeature).toBe(fA);
-      expect(proceed).not.toHaveBeenCalled();
-      expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
-      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('打ちかけ');
-    });
-
     it('B422: 取りやめや古くなった選択解除では、素性と現在時点を変えない', () => {
       const { store, draftStatus } = mountWithStatus();
       const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
       fireEvent.change(input, { target: { value: '打ちかけ' } });
       const before = store.getState();
       const proceed = vi.fn(() => false);
-      const onBlocked = vi.fn();
       const ask = () => act(() => {
-        expect(draftStatus.askBeforeDeselect(fA, { proceed, onBlocked })).toBe(true);
+        expect(draftStatus.askBeforeDeselect(fA, { proceed })).toBe(true);
       });
       ask();
-      fireEvent.click(screen.getByTestId('draft-discard-keep'));
+      // 選択も年もまだ動いていないので、［元の場所へ戻る］は押せて、閉じるだけ。
+      expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeEnabled();
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-cancel'));
       expect(proceed).not.toHaveBeenCalled();
       expect(store.getState()).toBe(before);
       expect(input).toHaveValue('打ちかけ');
 
       ask();
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
       expect(proceed).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
       expect(store.getState()).toBe(before);
       expect(input).toHaveValue('打ちかけ');
     });
 
-    it.each([false, true])('B431: 時刻を動かしても、答えるときに元の選択解除を確かめる (戻った: %s)', (returns) => {
-      const { store, draftStatus } = mountWithStatus();
-      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
-      fireEvent.change(input, { target: { value: '打ちかけ' } });
-      const onBlocked = vi.fn();
-      const proceed = vi.fn(() => {
-        if (store.getState().currentTime.year === 1200) return true;
-        onBlocked();
-        return false;
-      });
-      act(() => {
-        expect(draftStatus.askBeforeDeselect(fA, { proceed, onBlocked })).toBe(true);
-      });
-      act(() => store.setState({ currentTime: timePointYear(1201) }));
-      if (returns) act(() => store.setState({ currentTime: timePointYear(1200) }));
-      expect(onBlocked).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
-      expect(proceed).toHaveBeenCalledTimes(1);
-      expect(onBlocked).toHaveBeenCalledTimes(returns ? 0 : 1);
-      if (!returns) expect(input).toHaveValue('打ちかけ');
-    });
-
-    it('B422: 既に素性確認があれば知らせて、先の確認だけを残す', () => {
-      const { draftStatus } = mountWithStatus();
-      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '打ちかけ' } });
-      const original = vi.fn();
-      const proceed = vi.fn(() => true);
-      const onBlocked = vi.fn();
-      act(() => {
-        expect(draftStatus.askBeforeChange(fA, original)).toBe(true);
-      });
-      act(() => {
-        expect(draftStatus.askBeforeDeselect(fA, { proceed, onBlocked })).toBe(true);
-      });
-      expect(onBlocked).toHaveBeenCalledTimes(1);
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
-      expect(original).toHaveBeenCalledTimes(1);
-      expect(proceed).not.toHaveBeenCalled();
-    });
-
-    it.each(['deselect', 'delete', 'ordinary'] as const)('B429: 先の確認の断りだけを読む (%s)', (operation) => {
-      const { store, draftStatus } = mountWithStatus();
-      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
-      fireEvent.change(input, { target: { value: '打ちかけ' } });
-      const before = store.getState();
-      const original = vi.fn(() => true);
-      const onBlocked = vi.fn();
-      expect(draftStatus.readChangeBlocker(fA)).toBeUndefined();
-      act(() => {
-        if (operation === 'deselect') {
-          expect(draftStatus.askBeforeDeselect(fA, { proceed: original, onBlocked })).toBe(true);
-        } else {
-          expect(draftStatus.askBeforeChange(fA, original, operation === 'delete' ? onBlocked : undefined)).toBe(true);
-        }
-      });
-      const blocker = draftStatus.readChangeBlocker(fA);
-      expect(blocker).toBe(operation === 'ordinary' ? undefined : onBlocked);
-      expect(draftStatus.readChangeBlocker(fB)).toBeUndefined();
-      expect(onBlocked).not.toHaveBeenCalled();
-      expect(original).not.toHaveBeenCalled();
-      expect(store.getState()).toBe(before);
-      expect(input).toHaveValue('打ちかけ');
-
-      blocker?.();
-      expect(onBlocked).toHaveBeenCalledTimes(operation === 'ordinary' ? 0 : 1);
-      expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
-      expect(original).toHaveBeenCalledTimes(1);
-      expect(draftStatus.readChangeBlocker(fA)).toBeUndefined();
-    });
-
-    it('B423: 削除の確認が先に開いている間は、開いている確認が断る理由になる', () => {
+    // 確認は画面全体を覆うので、開いている間に利用者の次の操作は来ない。先に出ていた別の確認の
+    // 続きが届いた形だけを見る: 開いている確認を書き替えず、届いた手も進めない。
+    it.each(['change', 'deselect'] as const)('確認が開いている間に届いた手は進めず、先の確認もそのまま (%s)', (late) => {
       const { draftStatus } = mountWithStatus();
       const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
       fireEvent.change(input, { target: { value: '打ちかけ' } });
-      const deletion = vi.fn(() => true);
-      const onApprovalBlocked = vi.fn();
-      const onBlockedByOpenConfirm = vi.fn();
+      const first = vi.fn();
+      const second = vi.fn(() => true);
       act(() => {
-        expect(draftStatus.askBeforeChange(
-          fA, deletion, onApprovalBlocked, undefined, onBlockedByOpenConfirm,
-        )).toBe(true);
+        expect(draftStatus.askBeforeChange(fA, first)).toBe(true);
       });
-      // 行の選択など、理由の手を持たない操作は先の確認の知らせで断られる。
-      const blocker = draftStatus.readChangeBlocker(fA);
-      expect(blocker).toBe(onBlockedByOpenConfirm);
-      blocker?.();
-      expect(onBlockedByOpenConfirm).toHaveBeenCalledTimes(1);
-      expect(onApprovalBlocked).not.toHaveBeenCalled();
-      // 錨を作る等の通常の操作も同じ理由で断られ、先の削除は残る。
-      const ordinary = vi.fn();
       act(() => {
-        expect(draftStatus.askBeforeChange(fA, ordinary)).toBe(true);
+        if (late === 'change') expect(draftStatus.askBeforeChange(fA, second)).toBe(true);
+        else expect(draftStatus.askBeforeDeselect(fA, { proceed: second })).toBe(true);
       });
-      expect(onBlockedByOpenConfirm).toHaveBeenCalledTimes(2);
-      expect(ordinary).not.toHaveBeenCalled();
-      expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
-      // もう一度の削除は、自分の知らせで断られる。
-      const againBlocked = vi.fn();
-      const againOpen = vi.fn();
-      act(() => {
-        expect(draftStatus.askBeforeChange(
-          fA, vi.fn(), againBlocked, undefined, againOpen,
-        )).toBe(true);
-      });
-      expect(againOpen).toHaveBeenCalledTimes(1);
-      expect(againBlocked).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
-      expect(deletion).toHaveBeenCalledTimes(1);
-      expect(ordinary).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ['ordinary-first', false],
-      ['delete-first', false],
-      ['ordinary-first', true],
-      ['delete-first', true],
-    ] as const)('B430: 二つの操作を預けた確認は答えるときに先に照合する (%s, %s)', (order, canDiscard) => {
-      const { draftStatus } = mountWithStatus();
-      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
-      fireEvent.change(input, { target: { value: '打ちかけ' } });
-      const calls: string[] = [];
-      let allowDiscard = true;
-      const ordinary = vi.fn(() => { calls.push('ordinary'); return false; });
-      const deletion = vi.fn(() => { calls.push('delete'); return true; });
-      const validate = vi.fn(() => { calls.push('validate'); return allowDiscard; });
-      const askOrdinary = () => expect(draftStatus.askBeforeChange(fA, ordinary)).toBe(true);
-      const askDelete = () => expect(draftStatus.askBeforeChange(fA, deletion, undefined, validate)).toBe(true);
-      if (order === 'ordinary-first') {
-        act(askOrdinary);
-        act(askDelete);
-      } else {
-        act(askDelete);
-        act(askOrdinary);
-      }
-      expect(draftStatus.readChangeBlocker(fA)).toBeUndefined();
-      expect(validate).not.toHaveBeenCalled();
       expect(screen.getAllByTestId('draft-discard-confirm')).toHaveLength(1);
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(second).not.toHaveBeenCalled();
+    });
 
-      allowDiscard = canDiscard;
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
-      expect(calls).toEqual(canDiscard
-        ? order === 'ordinary-first' ? ['validate', 'ordinary', 'delete'] : ['validate', 'delete', 'ordinary']
-        : ['validate']);
+    it.each([false, true])('答えの時点の照合に落ちたら、入力を残して続きも走らせない (通る: %s)', (passes) => {
+      const { draftStatus } = mountWithStatus();
+      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
+      fireEvent.change(input, { target: { value: '打ちかけ' } });
+      const proceed = vi.fn();
+      const validate = vi.fn(() => passes);
+      act(() => {
+        expect(draftStatus.askBeforeChange(fA, proceed, { validateBeforeDiscard: validate })).toBe(true);
+      });
+      expect(validate).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
       expect(validate).toHaveBeenCalledOnce();
+      expect(proceed).toHaveBeenCalledTimes(passes ? 1 : 0);
       expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
-      if (!canDiscard) {
+      if (passes) expect(input).not.toHaveValue('打ちかけ');
+      else {
         expect(input).toHaveValue('打ちかけ');
         expect(draftStatus.get()).toBe(fA);
-        act(() => { askOrdinary(); });
-        fireEvent.click(screen.getByTestId('draft-discard-drop'));
-        expect(calls).toEqual(['validate', 'ordinary']);
-        expect(deletion).not.toHaveBeenCalled();
-      } else {
-        expect(input).not.toHaveValue('打ちかけ');
       }
+    });
+
+    it.each([false, true])('B423: 続ける手が断られたら入力を残す (通る: %s)', (passes) => {
+      const { draftStatus } = mountWithStatus();
+      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
+      fireEvent.change(input, { target: { value: '打ちかけ' } });
+      const proceed = vi.fn(() => passes);
+      act(() => {
+        expect(draftStatus.askBeforeChange(fA, proceed, { keepDraftIfRefused: true })).toBe(true);
+      });
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
+      expect(proceed).toHaveBeenCalledOnce();
+      expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
+      if (passes) expect(input).not.toHaveValue('打ちかけ');
+      else expect(input).toHaveValue('打ちかけ');
     });
 
     it('打ちかけが無ければ止めない', () => {
@@ -1733,31 +1626,12 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       expect(proceed).not.toHaveBeenCalled();
       expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
 
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
       expect(proceed).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
     });
 
-    it('板がすでに出ているあいだに預けた操作も消えず、［捨てる］のあとに続く', () => {
-      const { draftStatus } = mountWithStatus();
-      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-        target: { value: '打ちかけ' },
-      });
-      const first = vi.fn();
-      const second = vi.fn();
-      act(() => {
-        draftStatus.askBeforeChange(fA, first);
-      });
-      act(() => {
-        expect(draftStatus.askBeforeChange(fA, second)).toBe(true);
-      });
-      expect(second).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
-      expect(first).toHaveBeenCalledTimes(1);
-      expect(second).toHaveBeenCalledTimes(1);
-    });
-
-    it('確認中に選び直した先への操作も、答えるまで止める', () => {
+    it('確認が出ている間も、打ちかけの持ち主は元の地物のまま（終了の確認が数える）', () => {
       const { store, draftStatus } = mountWithStatus();
       fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
         target: { value: '打ちかけ' },
@@ -1766,42 +1640,9 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
         store.getState().setActiveFeature(fB);
       });
       expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
-      // 打ちかけの持ち主は元の地物のまま。呼び出し側はこの持ち主で聞いてくる。
       expect(draftStatus.get()).toBe(fA);
-
-      // 選択解除の頼みは、先に開いている確認の理由で断られる。
-      const deselectProceed = vi.fn(() => true);
-      const deselectBlocked = vi.fn();
-      act(() => {
-        expect(draftStatus.askBeforeDeselect(fA, {
-          proceed: deselectProceed,
-          onBlocked: deselectBlocked,
-        })).toBe(true);
-      });
-      expect(deselectBlocked).toHaveBeenCalledTimes(1);
-      expect(deselectProceed).not.toHaveBeenCalled();
-
-      // 削除のように同居できない操作は、確認が開いていることを知らせて断られる。
-      const deletion = vi.fn(() => true);
-      const deleteBlocked = vi.fn();
-      act(() => {
-        expect(draftStatus.askBeforeChange(fA, deletion, deleteBlocked)).toBe(true);
-      });
-      expect(deleteBlocked).toHaveBeenCalledTimes(1);
-      expect(deletion).not.toHaveBeenCalled();
-
-      // 終了・記録作成のような通常の操作は預けられ、［捨てる］のあとに続く。
-      const ordinary = vi.fn();
-      act(() => {
-        expect(draftStatus.askBeforeChange(fA, ordinary)).toBe(true);
-      });
-      expect(ordinary).not.toHaveBeenCalled();
-      expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
-
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
-      expect(ordinary).toHaveBeenCalledTimes(1);
-      expect(deletion).not.toHaveBeenCalled();
-      expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
+      expect(draftStatus.get()).toBeNull();
       expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('武田領');
     });
 
@@ -1814,7 +1655,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       act(() => {
         draftStatus.askBeforeChange(fA, proceed);
       });
-      fireEvent.click(screen.getByTestId('draft-discard-keep'));
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-cancel'));
       expect(proceed).not.toHaveBeenCalled();
       expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('打ちかけ');
     });
@@ -2062,7 +1903,7 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
 //       移動先の確定値がたまたま打ちかけと同じだと、確認なしで意図が消えた。
 //   (c) 確認が出ているあいだ、背後の編集（存続期間・削除・保存）が止まっていなかった。
 describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
-  function renderWithDraft(extra?: { onDraftConfirmChange?: (open: boolean) => void }) {
+  function renderWithDraft() {
     const store = makeStore({ active: true });
     render(
       <PropertyPanel
@@ -2074,9 +1915,6 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
         calendar={cal}
         ownerLookup={ownerLookup}
         onDeleteFeature={() => {}}
-        {...(extra?.onDraftConfirmChange
-          ? { onDraftConfirmChange: extra.onDraftConfirmChange }
-          : {})}
       />,
     );
     fireEvent.click(screen.getByTestId('anchor-row-a1'));
@@ -2152,16 +1990,19 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
     expect(within(screen.getByTestId('delete-feature')).getByRole('button')).toBeDisabled();
   });
 
-  it('(c) 確認の開閉をホストへ伝える（鍵盤の大域ショートカットを止めるため）', () => {
-    const seen: boolean[] = [];
-    const store = renderWithDraft({ onDraftConfirmChange: (open) => seen.push(open) });
-    expect(seen.at(-1)).toBe(false);
+  it('(c) 確認は素性欄の外に、画面全体を覆う確認として出て、焦点を中に持つ', () => {
+    const store = renderWithDraft();
     act(() => {
       store.getState().setCurrentTime(timePointYear(1590), TIME_CHANGE_SOURCE.NumericJump);
     });
-    expect(seen.at(-1)).toBe(true);
-    fireEvent.click(screen.getByTestId('draft-discard-drop'));
-    expect(seen.at(-1)).toBe(false);
+    const dialog = screen.getByTestId('draft-discard-confirm');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(screen.getByTestId('draft-discard-confirm-backdrop')).toBeInTheDocument();
+    expect(dialog).toHaveFocus();
+    // 素性欄が隠れても（名前の入力の間など）確認は隠れない。
+    expect(screen.getByTestId('property-panel')).not.toContainElement(dialog);
+    fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
+    expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
   });
 
   it('鍵を「読むだけ」にすると、打ちかけは黙って捨てられる（K-5）', () => {

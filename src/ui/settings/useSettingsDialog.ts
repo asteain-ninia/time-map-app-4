@@ -147,6 +147,8 @@ export interface SettingsDialogState {
    * field edits (教訓 5.12: judgement messages survive unrelated interactions).
    */
   readonly errors: readonly SettingsValidationError[];
+  /** 変えたのに確定していない欄があるか（プロジェクト設定・アプリ全体設定。B447）。 */
+  readonly hasDraft: boolean;
 }
 
 export interface SettingsDialogActions {
@@ -192,12 +194,12 @@ export function useSettingsDialog(
   // （保存とバックアップの確認待ちで、確定したあとも板が開いたままになる）。アプリ全体設定の下書きと
   // その断りの理由はプロジェクトに属さない（1-3）ので残し、それ以外の理由（捨てた下書きへの理由・
   // 読み込みの間の断り）は消す。
-  const seedRef = useRef({ nonce: store.projectLoadNonce, settings: store.projectSettings });
+  const seedRef = useRef({ nonce: store.projectLoadNonce, settings: store.projectSettings, app: store.appSettings });
   useEffect(() => {
     const seed = seedRef.current;
     if (seed.nonce === store.projectLoadNonce) return;
     const typed = changedProjectKeys(seed.settings, projectDraft).length > 0;
-    seedRef.current = { nonce: store.projectLoadNonce, settings: store.projectSettings };
+    seedRef.current = { ...seed, nonce: store.projectLoadNonce, settings: store.projectSettings };
     setProjectDraft(store.projectSettings);
     setErrors((prev) => prev.filter(isAppSettingError));
     if (typed) store.reportProjectDraftDiscarded?.();
@@ -257,6 +259,7 @@ export function useSettingsDialog(
       for (const key of changedAppOnly) {
         writeApp(store, appOnlyV.value, key);
       }
+      seedRef.current = { ...seedRef.current, app: appDraft };
       setErrors([]);
       return {
         status:
@@ -336,7 +339,7 @@ export function useSettingsDialog(
     }
     // 確定した下書きは、このあとプロジェクトが替わっても打ちかけではない（B215）。比べるのは
     // 下書きそのもの（検査で整えた値と比べると、整えただけの欄を打ちかけと読む）。
-    seedRef.current = { nonce: seedRef.current.nonce, settings: projectDraft };
+    seedRef.current = { nonce: seedRef.current.nonce, settings: projectDraft, app: appDraft };
 
     setErrors([]); // A successful confirm clears the reason (教訓 5.12).
     const status =
@@ -350,14 +353,20 @@ export function useSettingsDialog(
     // Discard the transient draft on the cancel path (教訓 5.2). Re-seed from the
     // committed baseline; clear the rejection reason (explicit close契機, 教訓 5.12).
     setProjectDraft(store.projectSettings);
-    seedRef.current = { nonce: store.projectLoadNonce, settings: store.projectSettings };
+    seedRef.current = { nonce: store.projectLoadNonce, settings: store.projectSettings, app: store.appSettings };
     setAppDraft(store.appSettings);
     setErrors([]);
     // 選んだだけで［保存］していない背景地図の画像も捨てる（1-4）。
     store.discardStagedBaseMap?.();
   }, [store]);
 
-  return { projectDraft, appDraft, errors, setProjectField, setAppField, confirm, cancel };
+  // 比べる相手は、作ったとき・最後に確定したときの値。確定したあとも画面が開いたままの間
+  // （世代数の確認待ち）に、書き終えた値を数えない。確定・取りやめは必ず `setErrors` で描き直す。
+  const hasDraft =
+    changedProjectKeys(seedRef.current.settings, projectDraft).length > 0 ||
+    changedAppKeys(seedRef.current.app, appDraft).length > 0;
+
+  return { projectDraft, appDraft, errors, hasDraft, setProjectField, setAppField, confirm, cancel };
 }
 
 /** 読み込みの間に確定を断ったときに板へ出す理由。 */

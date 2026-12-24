@@ -17,9 +17,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import { readAddDrawingSelectionBaseline, readProjectDrawing, useProjectDrawing } from './shell/project-drawing';
+import { readAddDrawingSelectionBaseline, readProjectDrawing, usePausedChange, useProjectDrawing } from './shell/project-drawing';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
-import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingDiscardedWhileWaiting, drawingReplacedWhileWaiting, planDrawingApproval, selectionDisplacesDrawing, type HeldDrawingTarget } from './shell/draft-selection';
+import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingReplacedWhileWaiting, selectionDisplacesDrawing, type HeldDrawingTarget } from './shell/draft-selection';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
@@ -112,6 +112,8 @@ import {
   ReparentToolController,
   type ReparentChoice,
 } from './reparent/index';
+import { affiliationRecordPresentation } from './reparent/record-preview';
+import type { ReparentPreviewTrial } from './reparent/useReparentTool';
 import './reparent/reparent.css';
 import {
   SurveyToolController,
@@ -221,6 +223,7 @@ import {
 } from './property/index';
 import { PropertyDraftStatusStore } from './property/draft-status';
 import { LedgerDraftStatusStore } from './discovery/ledger-draft-status';
+import { SettingsDraftStatusStore } from './settings/settings-draft-status';
 import {
   MapContextMenu,
   type ContextMenuOpener,
@@ -1320,6 +1323,10 @@ export function App(): JSX.Element {
   const ledgerDraftStatusRef = useRef<LedgerDraftStatusStore | null>(null);
   ledgerDraftStatusRef.current ??= new LedgerDraftStatusStore();
   const ledgerDraftStatus = ledgerDraftStatusRef.current;
+  // 設定の画面で変えて［保存］していない値も、終了の確認に入れる（B447）。
+  const settingsDraftStatusRef = useRef<SettingsDraftStatusStore | null>(null);
+  settingsDraftStatusRef.current ??= new SettingsDraftStatusStore();
+  const settingsDraftStatus = settingsDraftStatusRef.current;
 
   /**
    * **一覧の行の右クリック**（設計書 §I.3 の「台帳の行」。増分 5 からの送り）。
@@ -1748,23 +1755,15 @@ export function App(): JSX.Element {
 
   const requestShellLock = useCallback((locked: boolean): void => {
     const owner = propertyDraftStatus.get();
-    const draft = propertyDraftStatus.readReplacementDraft();
-    const drawing = readProjectDrawing(store);
     const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
-    const onOpen = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
     setShellLocked(store, locked, {
-      refusesClose: () => {
-        if (!propertyDraftStatus.isDiscardConfirmOpen()) return false;
-        onOpen();
-        return true;
-      },
       onChanged,
-      isCurrent: () => propertyDraftStatus.get() === owner &&
-        propertyDraftStatus.readReplacementDraft() === draft && readProjectDrawing(store) === drawing,
       askBeforeClose: (proceed, validate) => {
         if (owner === null) { proceed(); return; }
         // 打ちかけがあると報告されたのに確認できない場合も、黙って閉じない。
-        if (!propertyDraftStatus.askBeforeChange(owner, proceed, onChanged, validate, onOpen)) onChanged();
+        if (!propertyDraftStatus.askBeforeChange(owner, proceed, {
+          keepDraftIfRefused: true, validateBeforeDiscard: validate,
+        })) onChanged();
       },
     });
   }, [store, propertyDraftStatus, statusMessageStore]);
@@ -1885,29 +1884,18 @@ export function App(): JSX.Element {
     at: TimePoint,
     onCommitted: () => void,
     closeBeforeAsking?: () => void,
-    deleteApproval?: {
-      readonly validateCommit?: () => boolean;
-      readonly validateBeforeDiscard?: () => boolean;
-    },
   ): void => {
     const before = store.getState();
     if (before.refuseEditDuringLoad()) return;
     const owner = propertyDraftStatus.get();
-    const draft = propertyDraftStatus.readReplacementDraft();
     let prepared: Command<DomainRoot> | undefined;
     let ran = false;
     const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
     const commit = (): boolean => {
       if (ran) return false;
       ran = true;
-      if (deleteApproval?.validateCommit?.() === false) return false;
-      const live = store.getState();
-      if (!deferredIntentStillCurrent(before, live, { kind: 'property-command', calendar, onChanged })) return false;
-      if ((closeBeforeAsking !== undefined && live.ledger.marked !== before.ledger.marked) ||
-          propertyDraftStatus.readReplacementDraft() !== draft) {
-        onChanged();
-        return false;
-      }
+      // 用意した命令は確認を開いた時点の記録に対するもの。裏で記録が替わっていたら当てない。
+      if (!deferredIntentStillCurrent(before, store.getState(), onChanged, calendar)) return false;
       if (!recordCommand(command, undefined, at, at, prepared)) return false;
       onCommitted();
       if (command.allYearsDeleteTarget !== undefined) {
@@ -1931,13 +1919,8 @@ export function App(): JSX.Element {
           resolveGoverningSeries(root, owner, before.currentTime, calendar)?.recordedAnchorId ?? null;
         if (next === undefined || !propertyValuesEqual(valuesFromFeature(existing), valuesFromFeature(next)) ||
             anchorAt(before.domain) !== anchorAt(after)) {
-          if (propertyDraftStatus.askBeforeChange(
-            owner, commit,
-            deleteApproval?.validateCommit === undefined ? undefined : onChanged,
-            deleteApproval?.validateBeforeDiscard,
-            deleteApproval?.validateCommit === undefined ? undefined :
-              () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen),
-          )) {
+          // 断られた確定のために入力を捨てさせない。
+          if (propertyDraftStatus.askBeforeChange(owner, commit, { keepDraftIfRefused: true })) {
             closeBeforeAsking?.();
             return;
           }
@@ -1965,64 +1948,21 @@ export function App(): JSX.Element {
         return;
       }
       const command = built.command;
-      const held = endHereDrawingTarget.current;
-      const drawing = readProjectDrawing(store);
-      const draft = propertyDraftStatus.readReplacementDraft();
-      const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
-      // 道具に聞くか・承認後も残すか・見直しの届け方は、終了と共通の判定 1 本
-      // （planDrawingApproval）。削除だけの同一性照合（描きかけが替わった・消えた、
-      // 掴んでいる対象が替わった、右の欄の入力が替わった、状況が変わった）は
-      // strictValidate として渡し、落とさない。
-      // B430: 対象をまだ掴んでいないか点が少なくて道具に聞かなかったときも、素性欄の返事までに描ける。
-      // その削除で失う承認のない作図ができたら、素性欄の入力を捨てる前に断る。
-      const plan = planDrawingApproval({
-        targetHeldAtStart: activeHeldDrawingTarget(held, before.activeTool)?.id === featureId,
-        drawingAtStart: drawing,
-        wouldLoseAtStart: deleteWouldLoseHeldDrawing(before, featureId, command, held, drawing),
-        readDrawing: () => readProjectDrawing(store),
-        wouldLoseNow: () => {
-          const live = store.getState();
-          // 根が変わった場合は共通の確定前検査で断る。古い命令を別の根へ適用しない。
-          return live.domain === before.domain &&
-            deleteWouldLoseHeldDrawing(live, featureId, command, endHereDrawingTarget.current, readProjectDrawing(store));
-        },
-        onChanged,
-        strictValidate: () => {
-          const live = store.getState();
-          const nowDrawing = readProjectDrawing(store);
-          // B423: 確認の間に描きかけを自分で捨てただけなら削除を進める。道具を
-          // 持ち替えて捨てた形も同じで、その場合は道具の同一性だけを外して比べる
-          // （書類・時点・記録・選択・素性の入力は今までどおり比べる）。
-          const discarded = drawingDiscardedWhileWaiting(drawing, nowDrawing);
-          if (!deferredIntentStillCurrent(before, live, {
-            kind: discarded ? 'property-command' : 'edit', calendar, onChanged,
-          })) return false;
-          if (drawingReplacedWhileWaiting(drawing, nowDrawing) ||
-              propertyDraftStatus.readReplacementDraft() !== draft ||
-              (!discarded && (endHereDrawingTarget.current?.id !== held?.id ||
-                endHereDrawingTarget.current?.tool !== held?.tool))) {
-            onChanged();
-            return false;
-          }
-          return true;
-        },
-      });
       const proceed = (): void => {
-        if (plan.askToolFirst && !plan.validate()) return;
         commitWithPropertyDraftCheck(command, before.currentTime, () => {
           statusMessageStore.success(RESULT_STRINGS.deleted(name));
-        }, undefined, plan.placement === 'in-hand' ? { validateCommit: plan.validate } :
-          { validateBeforeDiscard: plan.validate });
+        });
       };
       // B423: 削除する地物を掴んだ道具だけに聞く。承認後も下書きは確定まで残す。
-      if (plan.askToolFirst) {
+      if (deleteWouldLoseHeldDrawing(before, featureId, command, endHereDrawingTarget.current, readProjectDrawing(store))) {
         before.runAfterDraftSettled(() => {
-          plan.noteApproved();
-          proceed();
-        }, true, 'action', plan.keepDrawingAfterApproval);
+          // 命令は頼んだ時点の記録に対するもの。道具の確認を待つ間に裏で記録が替わっていたら当てない。
+          if (deferredIntentStillCurrent(before, store.getState(),
+            () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext), calendar)) proceed();
+        }, true, 'action', true);
       } else proceed();
     },
-    [store, calendar, propertyDraftStatus, commitWithPropertyDraftCheck, featureNameOf, statusMessageStore],
+    [store, calendar, commitWithPropertyDraftCheck, featureNameOf, statusMessageStore],
   );
 
   /**
@@ -2051,6 +1991,7 @@ export function App(): JSX.Element {
             pending: result,
             applyResolutions: apply,
             pausedTool: false,
+            drawnShape: false,
             // fr100: stash the paused proposal's anchor time (= currentTime at this
             // synchronous pause) so the eventual modal commit recolors at the SAME
             // time the proposal anchored at, not whatever the clock shows later.
@@ -2086,12 +2027,8 @@ export function App(): JSX.Element {
               commitFeatureDelete(featureId);
               return;
             }
-            const nowDrawing = readProjectDrawing(store);
-            const discarded = drawingDiscardedWhileWaiting(drawing, nowDrawing);
-            if (!deferredIntentStillCurrent(before, store.getState(), {
-              kind: discarded ? 'property-command' : 'edit', calendar, onChanged,
-            })) return;
-            if (drawingReplacedWhileWaiting(drawing, nowDrawing) ||
+            if (!deferredIntentStillCurrent(before, store.getState(), onChanged, calendar)) return;
+            if (drawingReplacedWhileWaiting(drawing, readProjectDrawing(store)) ||
                 propertyDraftStatus.readReplacementDraft() !== draft) {
               onChanged();
               return;
@@ -2229,6 +2166,11 @@ export function App(): JSX.Element {
     [store, statusMessageStore],
   );
 
+  const reparentRecordPreviewOf = useCallback(
+    (before: DomainRoot, trial: ReparentPreviewTrial<DomainRoot>) => affiliationRecordPresentation(before,trial,calendar),
+    [calendar],
+  );
+  const reparentAnchorTime=useCallback(()=>store.getState().currentTime,[store]);
   const {
     parentAbsenceNoticeOf,
     mergeParentAbsenceNoticeOf,
@@ -2239,6 +2181,7 @@ export function App(): JSX.Element {
     reparentAbsenceCrossingNoticeOf,
     reparentCycleNoticeOf,
     reusedDirectDomainNameOf,
+    reusedDirectDomainNamesOf,
     recordedNameOf,
   } = useToolPreviewNotices(store, calendar);
 
@@ -2373,22 +2316,14 @@ export function App(): JSX.Element {
       select();
       return;
     }
-    const blocker = propertyDraftStatus.readChangeBlocker(dirtyFeature);
-    if (blocker !== undefined) { blocker(); return; }
-    const draft = propertyDraftStatus.readReplacementDraft();
     const drawing = readProjectDrawing(store);
     const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
     const held = activeHeldDrawingTarget(endHereDrawingTarget.current, before.activeTool)?.id;
     const baseline = isAddTool(before.activeTool) ? readAddDrawingSelectionBaseline(store) : undefined;
     const losesDrawing = drawing !== null && (tool !== undefined ||
       selectionDisplacesDrawing(baseline ?? before.activeFeature, featureId, held));
-    const validate = (): boolean => {
-      const live = store.getState();
-      if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return false;
-      if (propertyDraftStatus.readReplacementDraft() !== draft || readProjectDrawing(store) !== drawing ||
-          featureByIdAt(live.domain, live.currentTime, featureId) === undefined) { onChanged(); return false; }
-      return true;
-    };
+    const validate = (): boolean =>
+      deferredIntentStillCurrent(before, store.getState(), onChanged, calendar);
     // 道具の関門が介入せず同期で続いた場合は、捨てる確認が要らない形だったということ。
     // そのときは承認が無いことを理由に断らない。
     let synchronous = false;
@@ -2402,8 +2337,7 @@ export function App(): JSX.Element {
         select(losesDrawing);
         return true;
       };
-      if (!propertyDraftStatus.askBeforeChange(dirtyFeature, commit, onChanged, undefined,
-        () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen))) commit();
+      if (!propertyDraftStatus.askBeforeChange(dirtyFeature, commit, { keepDraftIfRefused: true })) commit();
     };
     if (losesDrawing) {
       synchronous = true;
@@ -2539,23 +2473,14 @@ export function App(): JSX.Element {
             const drawingTool = isAddTool(s.activeTool) || s.activeTool === TOOL_ID.EditKnife ||
               s.activeTool === TOOL_ID.EditRing || s.activeTool === TOOL_ID.EditDrill;
             if (active !== null && drawingTool && toolDraftRef.current && propertyDraftStatus.get() === active) {
-              const draft = propertyDraftStatus.readReplacementDraft();
-              const onBlocked = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
               const proceed = (): boolean => {
                 const live = store.getState();
-                if (!deferredIntentStillCurrent(s, live, { kind: 'deselect', onChanged: onBlocked })) return false;
-                if (propertyDraftStatus.readReplacementDraft() !== draft) {
-                  onBlocked();
-                  return false;
-                }
+                if (!deferredIntentStillCurrent(s, live,
+                  () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext))) return false;
                 live.clearSelection();
                 return true;
               };
-              if (propertyDraftStatus.askBeforeDeselect(active, {
-                proceed, onBlocked,
-                onBlockedByOpenConfirm: () =>
-                  statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen),
-              })) return;
+              if (propertyDraftStatus.askBeforeDeselect(active, { proceed })) return;
             }
             s.clearSelection();
             return;
@@ -2658,20 +2583,22 @@ export function App(): JSX.Element {
   // (ConflictsPending) the controller's onConflicts hands us the pending result +
   // the proposal-bound applyResolutions adapter + a shapes lookup; we hold them in
   // state and mount {@link ConflictResolutionModal}. On commit we record ONE undo
-  // unit and re-arm the paused tool; on cancel we discard the tool draft (教訓 5.2).
+  // unit and re-arm the paused tool; on cancel the paused tool steps back to where it was
+  // before 確定, with its points / targets kept (B491).
   const [conflictState, setConflictState] = useState<ConflictPending | null>(null);
   // 範囲6・止める3: 重なり画面で止まっている確定（適用中を含む）は、文書が保存済みでも
   // 終了・入れ替えの確認で数える。道具側の asksOnToolSwitch 等へ足すと、適用直後の
   // 選択移動・構え直しで捨てる確認や「捨てました」が再発するので、終了・入れ替えだけが
-  // 読む描きかけの口へ中央で登録する。同一性は pending そのもので、再競合でも変わらない。
-  useProjectDrawing(store, () => conflictState?.pending ?? null);
+  // 読む口へ中央で登録する。同一性は pending そのもので、再競合でも変わらない。
+  // 描いた形の無い変更は「描きかけ」と言わない（B456）。
+  useProjectDrawing(store, () => conflictState?.drawnShape === true ? conflictState.pending : null);
+  usePausedChange(store, () => conflictState?.drawnShape === false ? conflictState.pending : null);
 
   const {
     popoverOpenChange,
     helpModalOpen,
     fileModalOpen,
     openToolModals,
-    draftConfirmOpen,
     contextMenuOpen,
     addDrawing,
     knifeDrawing,
@@ -2685,7 +2612,6 @@ export function App(): JSX.Element {
     ringHasUndoPoint,
     drillHasUndoPoint,
     toolHoldsDraftRef,
-    setDraftConfirmOpen,
     toolModalChange,
     setAddDrawing,
     onKnifeDrawingChange,
@@ -2746,7 +2672,6 @@ export function App(): JSX.Element {
     helpModalOpen,
     fileModalOpen,
     openToolModals,
-    draftConfirmOpen,
     contextMenuOpen,
     jumpOpen,
     addDrawing,
@@ -2908,8 +2833,6 @@ export function App(): JSX.Element {
         // その地物を選び直す（素性欄が出している地物と選択は同じはずだが、
         // 頃合いの差で食い違うのを防ぐ）。
         onCreateAnchorHere: requestCreateAnchorHere,
-        // A4 (c): 打ちかけの確認が出ているあいだ、大域ショートカットを止める。
-        onDraftConfirmChange: setDraftConfirmOpen,
         // 素性欄の中の板（錨の削除の確認）も鍵盤の持ち主として名乗る（決定 (13)）。
         onPropertyModalChange: toolModalChange('anchor-delete-impact'),
         // 項目 6: 時刻レールの右クリック「この錨の開始年を変える」の受け口。
@@ -3308,7 +3231,7 @@ export function App(): JSX.Element {
               describeAbsent={describeAbsentTarget}
               resolveStore={reparentBootstrap.resolveStore}
               resolveReservedIds={reparentBootstrap.resolveReservedIds}
-              anchorTime={() => store.getState().currentTime}
+              anchorTime={reparentAnchorTime}
               screenToWorld={screenToWorld}
               featureAtPoint={reparentBootstrap.featureAtPoint}
               resolveShapes={reparentBootstrap.resolveShapes}
@@ -3323,9 +3246,11 @@ export function App(): JSX.Element {
               openOptionsRequest={reparentOpenRequest}
               parentAbsenceNotice={parentAbsenceNoticeOf}
               carryNotice={reparentCarryNoticeOf}
+              recordPreview={reparentRecordPreviewOf}
               absenceCrossingNotice={reparentAbsenceCrossingNoticeOf}
               cycleNotice={reparentCycleNoticeOf}
               reusedDirectDomainName={reusedDirectDomainNameOf}
+              reusedDirectDomainNames={reusedDirectDomainNamesOf}
               recordedNameOf={recordedNameOf}
             />
             {/* U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) controller,
@@ -3569,12 +3494,14 @@ export function App(): JSX.Element {
               setPendingEndHere={setPendingEndHere}
               bulkKindTargets={bulkKindTargets}
               commitBulkKindLabel={commitBulkKindLabel}
+              propertyDraftStatus={propertyDraftStatus}
               setBulkKindTargets={setBulkKindTargets}
             />
             <FileOpsController
               store={store}
               propertyDraftStatus={propertyDraftStatus}
               ledgerDraftStatus={ledgerDraftStatus}
+              settingsDraftStatus={settingsDraftStatus}
               addDraftStore={addDraftStore}
               onLoadActivity={onLoadActivity}
               registry={registry}
@@ -3613,6 +3540,7 @@ export function App(): JSX.Element {
               onPrepareProjectSettingsChange={prepareProjectSettingsChange}
               basemapStaging={basemapStaging}
               onDraftLost={onToolDraftLost}
+              settingsDraftStatus={settingsDraftStatus}
               onModalOpenChange={setHelpModalOpen}
             />
             {/* 第6工程 NOTE: the six TOOL controllers (add / knife / merge / reparent /

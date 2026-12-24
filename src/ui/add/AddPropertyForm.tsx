@@ -82,6 +82,9 @@ export interface AddPropertyFormProps {
   /** 打ちかけの有無が変わったら呼ぶ（`AddDraftPrompt.onDirtyChange`）。 */
   readonly onDirtyChange?: (dirty: boolean) => void;
   readonly onFieldsChange?: () => void;
+  /** 名前・種別の欄の最初の中身（`AddDraftPrompt.initialName`。省略時は空）。開いた後は変えても追わない。 */
+  readonly initialName?: string;
+  readonly initialKindLabel?: string;
   /**
    * 設定の「新規面の自動配色を既定で有効にする」を、保存の瞬間に読む口（4 回目の 1-5）。省略時は
    * 「有効」（従来）。値を持たず口にするのは、板が開いている間に設定が変わっても保存の時点の値を
@@ -107,8 +110,8 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
   } = props;
   const busyLabel = props.busyLabel ?? null;
   const busy = props.busy === true || busyLabel !== null;
-  const [name, setName] = useState('');
-  const [kindLabel, setKindLabel] = useState('');
+  const [name, setName] = useState(props.initialName ?? '');
+  const [kindLabel, setKindLabel] = useState(props.initialKindLabel ?? '');
   // 空に戻した欄の文字履歴も残る。他の欄の入力も地物の取り消しから守る（B393）。
   const [nameEdited, setNameEdited] = useState(false);
   const [kindEdited, setKindEdited] = useState(false);
@@ -292,46 +295,32 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
  * `children` が作り直されて打ちかけが消えるためである。高さは器が受け継ぐ
  * （素性欄は器の高さいっぱいに広がる作り。`shell.css` の `.add-draft-keep`）。
  *
- * **右の欄の中で「捨てる前に聞く」確認が立ったら、見え方を入れ替える**
- * （`revealChildren`）。隠したままにすると確認も隠れた器の中で開き、ボタンに
- * 届かない。確認が開いている間だけ右の欄を見せ、新規の姿のほうを器に入れて
- * 隠す。こちらも外さないので、打ちかけた名前・種別は残り、確認に答えて
- * 閉じればそのまま戻る。両方を同時に見せないのは、高さ 100% の素性欄と
- * 名前の入力が縦に積み上がって確認が画面の外へ押し出されうるためである。
- * 焦点は戻らない（確認が開く契機では名前欄から焦点が離れていることが多く、
- * 閉じて名前の入力が戻っても焦点は戻らない）。
+ * 隠れている間に右の欄の「捨てる前に聞く」確認が立っても、確認は右の欄の外で画面全体を
+ * 覆って出る（`PropertyDraftConfirm`）ので、隠したままでよい。
  */
 export function AddDraftForm(props: {
   readonly store: AddDraftStore;
   readonly children?: ReactNode;
   /** 設定の「新規面の自動配色を既定で有効にする」を読む口（4 回目の 1-5）。 */
   readonly autoColorDefault?: () => boolean;
-  /**
-   * 入力待ちの間でも `children`（右の欄）を見せ、新規の姿を隠す。右の欄の
-   * 「捨てる前に聞く」確認が開いている間だけ真にする（上の注記）。
-   */
-  readonly revealChildren?: boolean;
 }): JSX.Element {
   const prompt = useSyncExternalStore(
     (onChange) => props.store.subscribe(onChange),
     () => props.store.get(),
     () => props.store.get(),
   );
-  const revealChildren = prompt !== null && props.revealChildren === true;
   return (
     <>
       {prompt !== null && (
-        <div className="add-draft-form-keep" hidden={revealChildren}>
-          <AddPropertyForm
-            {...addPromptToFormProps(prompt)}
-            onFieldsChange={props.store.fieldsChanged}
-            {...(props.autoColorDefault !== undefined
-              ? { autoColorDefault: props.autoColorDefault }
-              : {})}
-          />
-        </div>
+        <AddPropertyForm
+          {...addPromptToFormProps(prompt)}
+          onFieldsChange={props.store.fieldsChanged}
+          {...(props.autoColorDefault !== undefined
+            ? { autoColorDefault: props.autoColorDefault }
+            : {})}
+        />
       )}
-      <div className="add-draft-keep" hidden={prompt !== null && !revealChildren}>
+      <div className="add-draft-keep" hidden={prompt !== null}>
         {props.children ?? null}
       </div>
     </>
@@ -362,5 +351,7 @@ export function addPromptToFormProps(prompt: AddDraftPrompt): AddPropertyFormPro
     busyLabel: prompt.busyLabel ?? null,
     busy: prompt.busy ?? false,
     ...(prompt.onDirtyChange !== undefined ? { onDirtyChange: prompt.onDirtyChange } : {}),
+    ...(prompt.initialName !== undefined ? { initialName: prompt.initialName } : {}),
+    ...(prompt.initialKindLabel !== undefined ? { initialKindLabel: prompt.initialKindLabel } : {}),
   };
 }
