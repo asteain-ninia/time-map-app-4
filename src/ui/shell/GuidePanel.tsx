@@ -37,7 +37,7 @@ export interface GuidePanelProps {
 export function GuidePanel(props: GuidePanelProps): JSX.Element {
   const { content, className, testId, onClose, onSuppress, children } = props;
   return (
-    <section className={className} data-testid={testId} aria-label={content.heading}>
+    <section className={className} data-testid={testId} aria-label={content.heading} data-press-screen>
       <h3>{content.heading}</h3>
       <ol>
         {content.steps.map((s, i) => (
