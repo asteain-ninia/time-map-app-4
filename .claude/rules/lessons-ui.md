@@ -181,7 +181,7 @@ paths:
 
 ### 5.81 `preventDefault` が要るホイールは、自分で `{ passive: false }` を付けて張る
 - 正しい道: `useEffect` の中で `el.addEventListener('wheel', handler, { passive: false })` を登録し、後片付けで解除する。アプリ内で機能している登録方法に揃える（`src/ui/timeline/Timeline.tsx` の `onWheelNative`、`src/ui/map/mount/input.ts` の `onWheel`）。
-- 誤った道の兆候: React の `onWheel` の中で `e.preventDefault()` を呼んでいる（React 17 以降は root へ passive で登録されるため無視される）。ズームは反映されるのにページも一緒にスクロールし、コンソールに「Unable to preventDefault inside passive event listener invocation.」が 1 回の実行で 96 件出力される。
+- 誤った道の兆候: React の `onWheel` の中で `e.preventDefault()` を呼んでいる（React 17 以降は root へ passive で登録されるため無視される）。ズームは動作するのにページも一緒にスクロールし、コンソールに「Unable to preventDefault inside passive event listener invocation.」が 1 回の実行で 96 件出力される。
 - 確かめ方: `eslint.config.js` の `no-restricted-syntax`（条件は `scripts/test-lesson-rules.mjs` の `reactWheelRestrictedSyntax`）が、本体のコードの `onWheel=` をエラーにする。実機は `e2e/inc6-rail.spec.ts` の「レールのホイールで passive のエラーが出ない」（コンソールの `error` を集めて passive を数える。レールだけを確認する）。
 
 ### 5.84 `flex-basis` は `min-width: auto` に負ける ―― 予算を嵌めたつもりで嵌まっていない
@@ -251,7 +251,7 @@ paths:
 - 確かめ方: `e2e/helpers.ts` の `readControlMetrics`（地の透明度と祖先の `opacity` を重ねた比）と `readControlMetricsAllDisabled`（全部を無効にして測る）、`src/ui/shell/visual-unity.test.ts`「部品の無効の規則は、地を透明にするだけ」。
 
 ### 5.111 印を消す変更では、印があったから見えていた選択の持ち越しが、見えないまま残る
-- 正しい道: 「表示を出さない局面」を増やすときは、その表示に対応する状態を「局面を見て持たない」形にし、ストアへ書き込む出口 1 か所で守る（`src/ui/state/store.ts` の `keepVertexRule`。印を描く・ドラッグできる条件と同じ述語 `toolShowsVertexHandles` を読み、持ち替え先の道具だけで決める）。出口で守る前に、その状態を読む側（道具のコントローラ）が実際に使っていないことを検索で確かめる。
+- 正しい道: 「表示を出さない局面」を増やすときは、その表示に対応する状態を「局面を見て持たない」形にし、ストアへ書き込む出口 1 か所で守る（`src/ui/state/store.ts` の `keepVertexRule`。印を描く・つかめる条件と同じ述語 `toolShowsVertexHandles` を読み、持ち替え先の道具だけで決める）。出口で守る前に、その状態を読む側（道具のコントローラ）が実際に使っていないことを検索で確かめる。
 - 誤った道の兆候: 「直前の道具が何だったか」で捨てている。既定の経路でだけ捨て、選択を明示で渡す経路（`armEditTool`）を素通りしている。「同じ述語だから構造的に起きない」と注記だけある。印があった間は持ち越しが画面に見えていて問題にならず、印を非表示にした途端に、選択中の頂点 1・印 0、Delete で見えない頂点が削除される、Escape に空振りの段が残る、という状態になった。非表示にした表示の種類を確かめるのに「印が無い」ことだけを確認する検査（消えていれば必ず通る）。
 - 確かめ方: 全部の道具（`null` を含む）× 明示の選択あり・なしの総当たりと、状態を書く口の総当たりで確認する（`src/ui/state/store.test.ts` の A7）。E2E は状態を持つ道具から経路ごとに抜けて、Delete が別の板を出さないこと・Escape の段が増えないことを確認する（`e2e/b114-select-tool.spec.ts`「見えない頂点が残らない」）。
 

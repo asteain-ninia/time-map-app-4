@@ -25,7 +25,7 @@ paths:
 
 ### 5.52 作業ディレクトリのドライブ文字の大小で、テストの実行環境（jsdom / node）が静かに外れる
 - 正しい道: `vitest.config.ts` の `test.dir` がドライブ文字を大文字に揃える。vitest は `environmentMatchGlobs` の glob のドライブ文字を必ず大文字にするが、集めたファイルのパスは cwd の綴りのまま保持するので、起点を揃えると小文字の cwd でも一致する。環境割り当てを持つ設定（`environmentMatchGlobs`・`poolMatchGlobs`・`include`）は、有効になっているかを示す観測値を先に確認してから中身を疑う。
-- 誤った道の兆候: `document is not defined` が大量に出る（`.test.tsx` が node で実行される。76 本中 62 本が失敗した）。締めくくりの行が `environment 0ms` になる（有効であれば数百 ms）。`--environment jsdom` で 1 本だけ通して済ませる（症状を隠すだけで全件には反映されない）。`root` を大文字にする（読み込み済みの vitest 本体が別物として読まれ、全部の検査が「Vitest failed to find the current suite」で失敗する）。
+- 誤った道の兆候: `document is not defined` が大量に出る（`.test.tsx` が node で実行される。76 本中 62 本が失敗した）。締めくくりの行が `environment 0ms` になる（有効であれば数百 ms）。`--environment jsdom` で 1 本だけ通して済ませる（症状を隠すだけで全件の実行には効果が無い）。`root` を大文字にする（読み込み済みの vitest 本体が別物として読まれ、全部の検査が「Vitest failed to find the current suite」で失敗する）。
 - 確かめ方: `src/test-support/vitest-environment.test.tsx` が、`.test.tsx` で `document` が無いと原因を表示して失敗する。小文字の cwd の再現は `spawnSync('npx vitest run', { cwd: 'e:\\…', shell: true })` で行う（シェルの `cd` は大文字へ直るので再現にならない）。`src/test-support/vitest-include.test.ts` は include の取りこぼしを検査する。
 
 ### 5.54 E2E で入力欄のフォーカスを外すために、選択を変える場所を押さない
