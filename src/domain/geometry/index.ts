@@ -63,8 +63,12 @@ export {
   differenceWithClipBoundary,
   differenceWithCollapsedTrimTriangle,
   intersection,
+  settledDifference,
+  settledIntersection,
   multiPolygonFromRing,
   multiPolygonFromPolygon,
 } from './boolean-ops';
+
+export { isSliverPolygon } from './sliver';
 
 export { insertBoundaryVertices } from './insert-boundary-vertices';

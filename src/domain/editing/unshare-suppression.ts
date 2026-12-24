@@ -11,10 +11,17 @@ interface Epoch {
   readonly undoRedoNonce: number;
 }
 
+function sameSession(a: Epoch, b: Epoch): boolean {
+  return a.currentTime === b.currentTime && a.projectLoadNonce === b.projectLoadNonce;
+}
+
 function sameEpoch(a: Epoch, b: Epoch): boolean {
-  return a.currentTime === b.currentTime &&
-    a.projectLoadNonce === b.projectLoadNonce &&
-    a.undoRedoNonce === b.undoRedoNonce;
+  return sameSession(a, b) && a.undoRedoNonce === b.undoRedoNonce;
+}
+
+type PairSnapshot = ReadonlyMap<VertexId, ReadonlySet<VertexId>>;
+function isRoot(root: unknown): root is object {
+  return typeof root === 'object' && root !== null;
 }
 
 /** 一つの編集セッションだけが持つメモ。文書に書かず、変更を描画へ通知しない。 */
@@ -24,30 +31,78 @@ export function createUnshareSuppression() {
   // 別々に解除した頂点どうしの組も持つ（同じ位置にあるので、放っておくと互いに
   // すぐ吸着し直す。B421）。
   const pairs = new Map<VertexId, Set<VertexId>>();
+  // 取り消しで戻るのは確定済みの不変の根（U12 の state swap）。頂点番号もその根の時点へ
+  // 戻るので、その根で効いていた組だけ戻す。履歴から捨てた根をメモが保持することはない。
+  let rootSnapshots = new WeakMap<object, PairSnapshot>();
+  // 組に変化がない普通の命令のたびに同じ内容を複製しない。
+  let cachedSnapshot: PairSnapshot | undefined;
+  const snapshot = (): PairSnapshot => {
+    cachedSnapshot ??= new Map([...pairs].map(([id, set]) => [id, new Set(set)]));
+    return cachedSnapshot;
+  };
   // 引いている最中に吸着の距離の外へ出て解けた組。引きが確定しなかったら戻す
   // （Esc でやめた引きで解けたままになると、次の引きで元の相手へすぐ吸着し直す）。
   let dragEpoch: Epoch | undefined;
   let liftedInDrag: [VertexId, VertexId][] = [];
   const alignEpoch = (epoch: Epoch): void => {
     if (previous !== undefined && sameEpoch(previous, epoch)) return;
+    if (previous !== undefined && !sameSession(previous, epoch)) {
+      rootSnapshots = new WeakMap();
+    }
     const { currentTime, projectLoadNonce, undoRedoNonce } = epoch;
     previous = { currentTime, projectLoadNonce, undoRedoNonce };
     pairs.clear();
+    cachedSnapshot = undefined;
     liftedInDrag = [];
   };
   const link = (a: VertexId, b: VertexId): void => {
     if (a === b) return;
     for (const [x, y] of [[a, b], [b, a]] as const) {
       const set = pairs.get(x);
-      if (set === undefined) pairs.set(x, new Set([y]));
-      else set.add(y);
+      if (set === undefined) {
+        pairs.set(x, new Set([y]));
+        cachedSnapshot = undefined;
+      } else if (!set.has(y)) {
+        set.add(y);
+        cachedSnapshot = undefined;
+      }
     }
   };
   const unlink = (a: VertexId, b: VertexId): void => {
-    pairs.get(a)?.delete(b);
-    pairs.get(b)?.delete(a);
+    for (const [x, y] of [[a, b], [b, a]] as const) {
+      const set = pairs.get(x);
+      if (set === undefined || !set.delete(y)) continue;
+      cachedSnapshot = undefined;
+      if (set.size === 0) pairs.delete(x);
+    }
   };
   return {
+    /** 年・書類の変更では、同じ根へ戻っても前のセッションの覚えを復活させない。 */
+    reset(): void {
+      previous = undefined;
+      rootSnapshots = new WeakMap();
+      cachedSnapshot = undefined;
+      pairs.clear();
+      liftedInDrag = [];
+      dragEpoch = undefined;
+    },
+    /** 確定された新しい根の組を控える。共有解除の記録は onDetached の後にも控える。
+     * 引いている間に解けた組や、確定直前の番号の付け替えを古い根の控えには混ぜない。 */
+    checkpoint(epoch: Epoch, root: unknown): void {
+      alignEpoch(epoch);
+      if (!isRoot(root)) return;
+      rootSnapshots.set(root, snapshot());
+    },
+    /** 取り消し／やり直しで実際に戻った根に限り、その時点の組を戻す。 */
+    restoreForRoot(epoch: Epoch, root: unknown): void {
+      alignEpoch(epoch);
+      const saved = isRoot(root) ? rootSnapshots.get(root) : undefined;
+      pairs.clear();
+      for (const [id, set] of saved ?? []) pairs.set(id, new Set(set));
+      cachedSnapshot = saved;
+      liftedInDrag = [];
+      dragEpoch = undefined;
+    },
     remember(epoch: Epoch, detachedPairs: readonly { readonly from: VertexId; readonly detached: VertexId }[]): void {
       alignEpoch(epoch);
       for (const { from, detached } of detachedPairs) {
@@ -78,6 +133,7 @@ export function createUnshareSuppression() {
       }
       pairs.clear();
       for (const [id, counterparts] of next) pairs.set(id, counterparts);
+      cachedSnapshot = undefined;
       liftedInDrag = liftedInDrag.map(([a, b]) => [renamed(a), renamed(b)]);
     },
     /** 頂点を引く操作の始まり。最中に解けた組を覚えて、確定しなかったら戻せるようにする。 */
