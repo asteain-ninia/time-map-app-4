@@ -413,6 +413,14 @@ function recordInEffectAt(
   return found;
 }
 
+/** 予告の名前を、作り替えのときと同じ区間の型で読む。形の計算は繰り返さない。 */
+export function directDomainTemplateAt(
+  history: FeatureHistory | undefined, ddId: FeatureId, targetId: FeatureId,
+  time: TimePoint, calendar: Calendar,
+): LeafFeature | undefined {
+  return recordInEffectAt(directDomainRecordsOf(history,ddId,targetId,calendar),time,calendar);
+}
+
 /**
  * 使い回す直轄領 `history`（{@link directDomainToReuse}）の、`atTime` から始まる区間に入る記録（名前・色などの型）。
  * 作り替えが新しい区間に入れるものと同じ。所属変更の板が、空欄のときの名前として見せる。

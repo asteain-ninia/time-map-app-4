@@ -97,6 +97,8 @@
   z-index: 1;
   width: 440px;
   max-width: 92vw;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   /* 800x600 の窓でも板が画面からはみ出さない（Fable #15）。vh だけだと縦の余白を
      考えないので、実際の窓の高さから 32px 引いた値と小さいほうを採る。 */
   max-height: min(86vh, calc(100vh - 32px));
@@ -115,6 +117,7 @@
   font-size: 12px;
 }
 .reparent-options-dialog__section {
+  min-inline-size: 0;
   margin: 0 0 12px;
   padding: 8px 10px;
   border: 1px solid var(--c-border);
@@ -139,6 +142,7 @@
   margin: 4px 0 8px var(--choice-indent);
 }
 .reparent-options-dialog__terminal {
+  min-inline-size: 0;
   margin: 0;
   padding: 6px 8px;
   border: 1px solid var(--c-border);
@@ -260,6 +264,7 @@
   flex: 0 0 auto;
 }
 .parent-tree__name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -270,4 +275,14 @@
   flex: 0 0 auto;
   color: var(--c-text-muted);
   font-size: var(--font-size-small);
+}
+
+/* 同名の見分けの親名や、利用者が付けた種別も長くなりうる。同じ行の中で縮め、全文は札で読める。 */
+.parent-tree__qualifier,
+.parent-tree__kind {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

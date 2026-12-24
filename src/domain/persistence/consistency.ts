@@ -44,7 +44,7 @@
 //
 // Pure & framework-free.
 
-import { FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
+import { FEATURE_KIND, referencedVertexIds, visibleFeatureName, type Feature, type LeafFeature } from '../feature';
 import { assertNever } from '../assert-never';
 import type { Calendar } from '../time/calendar';
 import { compare, normalize } from '../time/normalized';
@@ -193,7 +193,12 @@ export interface ConsistencyReport {
 /** Resolve display names for a set of feature ids from a snapshot's features. */
 function namesOf(features: readonly Feature[], ids: readonly FeatureId[]): string[] {
   const byId = new Map<FeatureId, Feature>(features.map((f) => [f.id, f]));
-  return ids.map((id) => byId.get(id)?.attributes.name ?? idToString(id));
+  return ids.map((id) => {
+    const feature = byId.get(id);
+    // 居る地物に名前が無ければ空（修復の画面が「名前のない地物」と言う）。
+    // その断面に居なければ id（画面側が「名前が分からない地物」と言う）。
+    return feature === undefined ? idToString(id) : (visibleFeatureName(feature) ?? '');
+  });
 }
 
 // --- (a) missing vertex reference -------------------------------------------

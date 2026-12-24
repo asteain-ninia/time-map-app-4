@@ -45,7 +45,15 @@ interface BackupKey {
   readonly seq: string;
 }
 
-/** Extract the (ts, seq) key from a backup filename, or undefined if it is not one. */
+/**
+ * Extract the (ts, seq) key from a backup filename, or undefined if it is not one.
+ *
+ * 時刻と連番は **アプリが書く桁数**（{@link backupName} の 16 桁以上・4 桁以上の数字）の
+ * ときだけ世代と見なす（{@link parseBackupFileName} と同じ判定）。桁数を見ないと、
+ * 利用者が付けた `world.gimoza.bak.2024-10` のような名前まで世代として数え、上限の枠を
+ * 食って正規の古い世代が早く消えたり、並びで古い側に来た利用者のファイル自体が
+ * 間引きで消えたりする。
+ */
 export function backupKeyOf(baseName: string, fileName: string): BackupKey | undefined {
   const prefix = `${baseName}${BACKUP_INFIX}`;
   if (!fileName.startsWith(prefix)) return undefined;
@@ -54,7 +62,7 @@ export function backupKeyOf(baseName: string, fileName: string): BackupKey | und
   if (dash <= 0) return undefined;
   const ts = rest.slice(0, dash);
   const seq = rest.slice(dash + 1);
-  if (ts.length === 0 || seq.length === 0) return undefined;
+  if (!/^\d{16,}$/.test(ts) || !/^\d{4,}$/.test(seq)) return undefined;
   return { ts, seq };
 }
 
@@ -170,8 +178,8 @@ export interface BackupGeneration {
 /**
  * ディレクトリの中の名前から、`baseName` の世代だけを **新しい順** に取り出す（純粋）。
  *
- * 時刻の桁数は決め打ちしない（{@link backupName} は 16 桁で書く。設計書の `<ts13>` は
- * 書いた当時の見込み）。数字以外が混ざった名前は世代とみなさない。
+ * 世代かどうかの判定は {@link backupKeyOf} 1 か所（アプリが書く桁数の数字だけ）。
+ * 利用者が付けた似た名前は一覧にも出さない。
  */
 export function listBackupGenerations(
   baseName: string,
@@ -181,7 +189,6 @@ export function listBackupGenerations(
   for (const fileName of names) {
     const key = backupKeyOf(baseName, fileName);
     if (key === undefined) continue;
-    if (!/^\d+$/.test(key.ts) || !/^\d+$/.test(key.seq)) continue;
     const savedAtMs = Number.parseInt(key.ts, 10);
     if (!Number.isFinite(savedAtMs)) continue;
     generations.push({ fileName, savedAtMs });

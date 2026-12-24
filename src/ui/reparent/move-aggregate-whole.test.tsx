@@ -283,7 +283,6 @@ describe('国を移した後の年: 州の出入りは記録どおりで、国�
         initialChoice={REPARENT_CHOICE.Existing}
         initialParentId={fid('E')}
         eligibility={() => null}
-        yearLabel={formatTimePoint(time)}
         committing={false}
         message={null}
         carryNotice={(destination, targetIds, features) =>
