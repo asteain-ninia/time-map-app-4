@@ -18,9 +18,11 @@ import { createEditProposal, type EditProposal } from '../consistency/types';
 import { absorbRepeatedAnchorsAfterEdit } from '../affiliation/absorb-repeated-anchors';
 import type { AffiliationProposal } from '../affiliation/proposal';
 import {
+  emptiedIdsOf,
   parentsToResyncAfterCut,
   planEmptiedParents,
 } from '../affiliation/emptied-parents';
+import { dropVacatedAggregates } from '../affiliation/vacated-aggregates';
 import {
   endEmptiedTails,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
@@ -43,7 +45,7 @@ import { collectRawIds } from '../promotion/materialize-over-time';
 import { featureDisplayNameIn, featureRecordAtIn } from './containing-history';
 import { releaseMovedDirectDomains } from '../promotion/direct-domain-follow';
 import { anchorFor, withHistories, rewriteFeatureSnapshotAtTime } from './anchor-write';
-import { cutEmptiedParents, dropVacatedAggregates, materializeDestinationDirectDomain } from './parent-settle';
+import { cutEmptiedParents, materializeDestinationDirectDomain } from './parent-settle';
 
 // --- affiliation slice (U28 所属変更 → reparent + auto-prune over histories) --
 
@@ -399,7 +401,7 @@ export function applyAffiliationProposal(
   // 答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。戻る年の記録の子の並びは、
   // 上の揃え（全部の年を実際の所属から作り直す）で載る。
   // 空になってどの年からも消えた上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
-  histories = dropVacatedAggregates(root.histories, histories, emptiedParents, calendar);
+  histories = dropVacatedAggregates(root.histories, histories, emptiedIdsOf(emptiedParents), calendar);
   const settled = scrubReferencesToVanished(root.histories, histories);
   // **書き換えた上位領域・直轄領・移した地物の、すぐ前と中身が同じになった歴史の錨を消す**（B370。存続期間の編集と同じ 1 本）。
   // 前の年に同じ所属変更を重ねると、後の年の記録が、この確定の書いた記録と同じ中身になる。

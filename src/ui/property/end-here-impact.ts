@@ -24,11 +24,13 @@ import { formatTimePoint } from '../timeline/time-display';
 import { summarizeNames } from './delete-impact';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
 
-/** 一緒に終わる集約地物 1 件（名前と年。`whole` は記録ごと無くなるもの）。 */
+/** 一緒に終わる集約地物 1 件（名前と年。`whole` はどの年にも存在しなくなり、記録も落ちるもの）。 */
 export interface CascadedImpact {
   readonly name: string;
   readonly yearLabel: string;
   readonly whole?: boolean;
+  /** どの年にも存在しなくなるもの。`whole` でなければ、ほかの地物に影響が出るので記録は残る（B374）。 */
+  readonly existsNowhere?: boolean;
   /**
    * 下位領域が戻るので再び現れる年（途中の年だけ居なくなる形。F4）。後ろ側が全部切れるなら省く。文には
    * `formatTimePoint` で書き、画面の一番下の行は、これで古い順に並べる（F4 の再審査）。
@@ -51,6 +53,7 @@ export function cascadedImpactsFrom(
     name: nameAt(c.featureId, c.at),
     yearLabel: formatTimePoint(c.at),
     whole: c.whole,
+    existsNowhere: c.existsNowhere,
     ...(c.returnsAt === null ? {} : { returnsAt: c.returnsAt, returnsAsLeaf: c.returnsAsLeaf }),
   }));
 }
@@ -66,7 +69,9 @@ export function cascadedImpactLines(cascaded: readonly CascadedImpact[]): readon
       cascaded.flatMap((c) =>
         c.whole === true
           ? [PROPERTY_STRINGS.endHereImpactCascadedWhole(c.name)]
-          : [
+          : c.existsNowhere === true
+            ? [PROPERTY_STRINGS.endHereImpactCascadedRecordKept(c.name)]
+            : [
               PROPERTY_STRINGS.endHereImpactCascaded(c.name, c.yearLabel),
               ...(c.returnsAt === undefined
                 ? []
@@ -96,22 +101,26 @@ function namesBy<T>(items: readonly T[], key: (item: T) => string | null, name: 
 }
 
 /**
- * 確定した後の画面の一番下の行に続ける、一緒に終わった集約地物の文（終わる年ごと・記録ごと無くなるもの・
+ * 確定した後の画面の一番下の行に続ける、一緒に終わった集約地物の文（終わる年ごと・記録も落ちるもの・
  * 再び現れる年と現れ方ごと）。押す前のダイアログと同じ材料（{@link cascadedImpactsFrom}）から作る。名前の引けないものは
  * 言わない。無ければ空文字（F4 の審査 2・3）。再び現れる文は、入力の順と現れ方によらず戻る年の古い順（同じ年なら
  * 集約地物として現れる文が先。F4 の再審査）。
  */
 export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar: Calendar): string {
   const join = (names: readonly string[]): string => names.join(PROPERTY_TEXT.nameSeparator);
-  const ends = namesBy(cascaded, (c) => (c.whole === true ? null : c.yearLabel), (c) => c.name).map(([year, names]) =>
+  const gone = (c: CascadedImpact): boolean => c.whole === true || c.existsNowhere === true;
+  const ends = namesBy(cascaded, (c) => (gone(c) ? null : c.yearLabel), (c) => c.name).map(([year, names]) =>
     PROPERTY_STRINGS.endHereDoneCascaded(join(names), year),
   );
   const whole = namesBy(cascaded, (c) => (c.whole === true ? '' : null), (c) => c.name).map(([, names]) =>
     PROPERTY_STRINGS.endHereDoneCascadedWhole(join(names)),
   );
+  const recordKept = namesBy(cascaded, (c) => (gone(c) && c.whole !== true ? '' : null), (c) => c.name).map(([, names]) =>
+    PROPERTY_STRINGS.endHereDoneCascadedRecordKept(join(names)),
+  );
   const returning = cascaded
     .flatMap((c) =>
-      c.whole !== true && c.returnsAt !== undefined
+      !gone(c) && c.returnsAt !== undefined
         ? [{ name: c.name, at: c.returnsAt, asLeaf: c.returnsAsLeaf === true }]
         : [],
     )
@@ -130,7 +139,7 @@ export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar
       ? PROPERTY_STRINGS.endHereDoneCascadedReturnsAsLeaf(join(g.names), g.year)
       : PROPERTY_STRINGS.endHereDoneCascadedReturns(join(g.names), g.year),
   );
-  return [...ends, ...whole, ...returns].join('');
+  return [...ends, ...whole, ...recordKept, ...returns].join('');
 }
 
 /**
@@ -203,7 +212,7 @@ export function buildEndHereImpactView(input: {
   readonly trimmedCount?: number;
   /**
    * 下位領域を全て失って一緒に終わる集約地物（名前と年。手直し 3 回目 1-1）。`whole` はどの年にも
-   * 下位領域が居なくなって記録ごと無くなるもの（4 回目 #1）。
+   * 下位領域が居なくなって記録も落ちるもの（4 回目 #1）。
    */
   readonly cascaded?: readonly CascadedImpact[];
   /** 一緒に終わる後ろの記録の中の、別の上位領域への所属（名前と年。4 回目 #2）。 */

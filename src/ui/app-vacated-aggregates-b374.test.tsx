@@ -1,0 +1,472 @@
+// B374: 「この年に終わったことにする」・歴史の錨の削除・右サイドバーの［保存］で、下位領域を全て失ってどの年にも存在しなく
+// なった上位領域は、操作の前の確認で名前つきで言い、確定で記録も一緒に片付ける。ほかの地物の存在を変える形は記録を残す。
+// App を丸ごと描いて画面の操作から確かめ、同じ操作を確定の命令へ直接渡した結果とも比べる。
+
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { StoreApi } from 'zustand/vanilla';
+
+import { withAutoColorEnabled } from '../domain/attributes';
+import { PROCESS_STATUS } from '../domain/consistency/index';
+import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
+import { createLeafFeature, FEATURE_KIND, type Feature } from '../domain/feature';
+import { asRingId, asVertexId } from '../domain/ids';
+import { checkConsistency, neverExistingRecords } from '../domain/persistence/consistency';
+import { CAL } from '../domain/persistence/fixtures';
+import { serialize, type DomainProject } from '../domain/persistence/index';
+import { checkBeforeSave } from '../domain/persistence/pre-save';
+import { timePointYear } from '../domain/time/time-point';
+
+import { createLiveIntervalBinding } from './consistency-interval-binding';
+import { buildEmptyProject } from './file-ops/save-context';
+import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { featureByIdAt, featuresAt } from './live-lookup';
+import { buildDeleteAnchorIntent, buildEndHereIntent, type AnchorIntervalEditIntent } from './property/index';
+import { PROPERTY_STRINGS } from './property/messages';
+import type { SessionStore } from './state/store';
+
+const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
+vi.mock('./state/store', async (importActual) => {
+  const actual = await importActual<typeof import('./state/store')>();
+  return {
+    ...actual,
+    createSessionStore: (options: never) => {
+      const store: unknown = actual.createSessionStore(options);
+      captured.stores.push(store);
+      return store;
+    },
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const y = timePointYear;
+const under = (feature: Feature, parent: string): Feature => ({ ...feature, parentId: fid(parent) });
+const country = (id: string, children: readonly string[], parent?: string): Feature =>
+  withName(aggregate(id, children, parent), `国 ${id}`);
+
+/** 遠くにいて、どの操作にも関わらない地物。 */
+const bystander = () => {
+  const w = leafTile('w', 100, 0, 8, 8);
+  return history('w', [{ year: 900, features: [w.feature], vertices: w.vertices }]);
+};
+/** 自動配色は、編集と関わりの無い地物の色も書き換える。記録をそのまま比べるために切っておく。 */
+const project = (...histories: DomainProject['histories'][number][]): DomainProject => ({
+  ...buildEmptyProject(),
+  histories: [...histories, bystander()].map((h) => ({
+    ...h,
+    series: {
+      entries: h.series.entries.map((e) => ({
+        ...e,
+        anchor: {
+          ...e.anchor,
+          snapshot: {
+            ...e.anchor.snapshot,
+            features: e.anchor.snapshot.features.map((f) => ({ ...f, color: withAutoColorEnabled(f.color, false) })),
+          },
+        },
+      })),
+    },
+  })),
+});
+
+/**
+ * p は 1000 年に単独で始まり、1100 年に q の下へ入る。q は 1050〜1100 年が空の記録で、1100 年から p を持つ。
+ * `above` は、q を持つ連合 r を重ねる。`survives` は、q が 900〜1000 年に j を持っていた対照。
+ */
+function endingWorld(kind: 'aggregate' | 'leaf', extra: 'none' | 'above' | 'survives' | 'domain' | 'empty' = 'none'): DomainProject {
+  const t = leafTile('t', 0, 0, 8, 8, 'p');
+  const shape = leafTile('p', 0, 0, 8, 8);
+  const j = leafTile('j', 20, 0, 8, 8, 'q');
+  const p = kind === 'aggregate' ? country('p', ['t']) : withName(shape.feature, '国 p');
+  const vertices = kind === 'aggregate' ? [] : shape.vertices;
+  const top = extra === 'above' ? 'r' : undefined;
+  return project(
+    history('p', [
+      { year: 1000, features: [p], vertices },
+      { year: 1100, features: [under(p, 'q')], vertices },
+    ]),
+    history('q', [
+      ...(extra === 'survives' ? [{ year: 900, end: 1000, features: [country('q', ['j'])], vertices: [] }] : []),
+      { year: 1050, features: [country('q', [], top)], vertices: [] },
+      { year: 1100, features: [country('q', ['p'], top)], vertices: [] },
+    ]),
+    ...(kind === 'aggregate' ? [history('t', [{ year: 1000, features: [t.feature], vertices: t.vertices }])] : []),
+    ...(extra === 'above' ? [history('r', [{ year: 1050, features: [country('r', ['q'])], vertices: [] }])] : []),
+    ...(extra === 'survives' ? [history('j', [{ year: 900, end: 1000, features: [j.feature], vertices: j.vertices }])] : []),
+    ...(extra === 'empty' ? [history('n', [{ year: 900, features: [country('n', [])], vertices: [] }])] : []),
+    ...(extra === 'domain' ? [hiddenDomain('q', 1000, 1050)] : []),
+  );
+}
+
+/** 上位領域 `parent` の記録が始まる前の年に、その直轄領の記録だけがある d（d はどの年にも存在しない）。 */
+function hiddenDomain(parent: string, start: number, end: number): DomainProject['histories'][number] {
+  const d = leafTile('d', 40, 0, 8, 8);
+  if (d.feature.kind !== FEATURE_KIND.Leaf) throw new Error('末端地物でない');
+  const { id, attributes, color, shape } = d.feature;
+  const domain = createLeafFeature(id, attributes, color, shape, { parentId: fid(parent), directDomain: true });
+  return history('d', [{ year: start, end, features: [domain], vertices: d.vertices }]);
+}
+
+/** A は 900 年から。1000 年に N の下へ入る。C は 2500 年に N の下へ入る（`gap` なら 2000〜2500 年は存在しない）。 */
+function gapWorld(gap: boolean): DomainProject {
+  const a = leafTile('A', 0, 0, 8, 8);
+  const c = leafTile('C', 20, 0, 8, 8);
+  return project(
+    history('A', [
+      { year: 900, features: [a.feature], vertices: a.vertices },
+      { year: 1000, features: [under(a.feature, 'N')], vertices: a.vertices },
+    ]),
+    history('C', [
+      { year: 1000, ...(gap ? { end: 2000 } : {}), features: [c.feature], vertices: c.vertices },
+      { year: 2500, features: [under(c.feature, 'N')], vertices: c.vertices },
+    ]),
+    history('N', [
+      { year: 1000, features: [country('N', ['A'])], vertices: [] },
+      { year: 2500, features: [country('N', ['A', 'C'])], vertices: [] },
+    ]),
+  );
+}
+
+/**
+ * A は 1200 年に別の面へ移り、B が A の元の面を占める。N は 1050〜1200 年が空で、1200 年から B を持つ。A の 1200 年の歴史の
+ * 錨を消すと、A の元の面が続いて B と重なる。`domain` は、N の記録が始まる前の年に、N の直轄領の記録がある形。
+ */
+function overlapWorld(extra: 'none' | 'domain' = 'none'): DomainProject {
+  const a = leafTile('A', 0, 0, 8, 8);
+  const moved = leafTile('A', 30, 0, 8, 8);
+  const b = leafTile('B', 0, 0, 8, 8, 'N');
+  return project(
+    history('A', [
+      { year: 1000, features: [a.feature], vertices: a.vertices },
+      { year: 1200, features: [moved.feature], vertices: moved.vertices },
+    ]),
+    history('B', [{ year: 1200, features: [b.feature], vertices: b.vertices }]),
+    history('N', [
+      { year: 1050, features: [country('N', [])], vertices: [] },
+      { year: 1200, features: [country('N', ['B'])], vertices: [] },
+    ]),
+    ...(extra === 'domain' ? [hiddenDomain('N', 1000, 1050)] : []),
+  );
+}
+
+interface Opened {
+  readonly app: AppBench;
+  readonly saved: ReturnType<typeof serialize>[];
+}
+async function opened(fixture: DomainProject, year: number, selected: string): Promise<Opened> {
+  const saved: ReturnType<typeof serialize>[] = [];
+  const app = await mountApp(
+    () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+    fixture,
+    ({ api }) => {
+      const save: typeof api.save = async ({ manifest }) => {
+        saved.push(manifest);
+        return { ok: true, path: '/tmp/bench.gimoza' };
+      };
+      Object.assign(api, { save, saveAs: save });
+    },
+  );
+  if (app.has('repair-dialog')) await app.click('repair-apply'); // 既定の「そのまま残す」。
+  await app.moveTo(year);
+  await app.click('mode-view');
+  await select(app, selected);
+  return { app, saved };
+}
+async function select(app: AppBench, id: string): Promise<void> {
+  act(() => app.store.getState().setActiveFeature(fid(id)));
+  await app.flush();
+}
+const rootOf = (app: AppBench): DomainProject => app.store.getState().domain;
+const hasRecord = (root: DomainProject, id: string): boolean => root.histories.some((h) => h.featureId === fid(id));
+const existsAt = (root: DomainProject, id: string, year: number): boolean => featureByIdAt(root, y(year), fid(id)) !== undefined;
+const never = (root: DomainProject): readonly string[] =>
+  neverExistingRecords(root.histories, CAL).map((r) => String(r.featureId));
+const recordOf = (root: DomainProject, id: string) => root.histories.find((h) => h.featureId === fid(id));
+
+async function undoRedo(app: AppBench, before: DomainProject): Promise<void> {
+  const after = rootOf(app);
+  expect(app.text('app-can-undo')).toBe('1');
+  act(() => (document.activeElement as HTMLElement | null)?.blur());
+  await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+  expect(serialize(rootOf(app))).toEqual(serialize(before));
+  expect(app.text('app-can-undo')).toBe('0');
+  await app.key('y', { ctrlKey: true, code: 'KeyY' });
+  expect(serialize(rootOf(app))).toEqual(serialize(after));
+}
+
+/** 保存しても何も聞かれず、開き直しても修復を聞かれず、同じ記録になる。 */
+async function saveAndReopen({ app, saved }: Opened): Promise<void> {
+  const after = rootOf(app);
+  await app.key('s', { ctrlKey: true, code: 'KeyS' });
+  await waitFor(() =>
+    expect(app.has('pre-save-dialog') || app.has('overwrite-confirm') || saved.length > 0).toBe(true));
+  expect(app.has('pre-save-dialog')).toBe(false);
+  if (app.has('overwrite-confirm')) await app.click('overwrite-confirm');
+  await waitFor(() => expect(saved).toEqual([serialize(after)]));
+  app.api.next = async () => ({ ...loadedResponse(after), manifest: saved[0]! });
+  await app.key('o', { ctrlKey: true, code: 'KeyO' });
+  expect(app.has('repair-dialog')).toBe(false);
+  expect(serialize(rootOf(app))).toEqual(serialize(after));
+}
+
+/** 確定の命令へ直接渡した結果。重なりが出たら `keep` を優先する。 */
+function byCommand(root: DomainProject, intent: AnchorIntervalEditIntent, keep?: string): DomainProject {
+  let n = 0;
+  const binding = createLiveIntervalBinding({
+    getRoot: () => root,
+    nextVertexId: () => asVertexId(`cmd-v-${String((n += 1))}`),
+    nextRingId: () => asRingId(`cmd-r-${String((n += 1))}`),
+  });
+  const begun = binding.start(intent);
+  if (!begun.ok) throw new Error(begun.reason.code);
+  let result = begun.result;
+  if (keep !== undefined) {
+    if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error('重なりが出ない');
+    result = binding.applyResolutionsFor(begun.proposal)(
+      result.conflicts.map((c) => {
+        const [kept, cut] = c.a.featureId === fid(keep) ? [c.a, c.b] : [c.b, c.a];
+        return { conflictId: c.id, priorityFeatureId: kept.featureId, adjustFeatureId: cut.featureId };
+      }),
+    );
+  }
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+  const { state, command } = result;
+  expect(serialize(command.execute(root).state)).toEqual(serialize(state));
+  return state;
+}
+const endHereIntentOf = (root: DomainProject, id: string, entry: number, year: number): AnchorIntervalEditIntent =>
+  buildEndHereIntent(fid(id), recordOf(root, id)!.series.entries[entry]!.anchor.id, y(year));
+
+const deleteAnchor = async (app: AppBench, id: string, index: number): Promise<void> => {
+  await app.click(`anchor-interval-delete-anchor-${id}-${String(index)}`);
+  expect(app.has('anchor-delete-impact')).toBe(true);
+};
+
+describe('この年に終わったことにする', () => {
+  it.each([
+    ['下位領域を持つ p', 'aggregate', 'none', ['q']],
+    ['末端地物の p', 'leaf', 'none', ['q']],
+    ['連合 r の下の q', 'aggregate', 'above', ['q', 'r']],
+    ['末端地物の p と、連合 r の下の q', 'leaf', 'above', ['q', 'r']],
+  ] as const)('%s: 無くなる上位領域を確認で言い、記録も一緒に片付ける', async (_name, kind, extra, gone) => {
+    const bench = await opened(endingWorld(kind, extra), 1100, 'p');
+    const { app } = bench;
+    const before = rootOf(app);
+    expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
+
+    await app.click('end-here');
+    const asked = app.text('end-here-impact-cascaded');
+    for (const id of gone) {
+      expect(asked).toContain(PROPERTY_STRINGS.endHereImpactCascadedWhole(`国 ${id}`));
+      expect(asked).not.toContain(PROPERTY_STRINGS.endHereImpactCascaded(`国 ${id}`, '1100年'));
+    }
+    await app.click('end-here-impact-cancel');
+    expect(rootOf(app)).toBe(before);
+
+    await app.click('end-here');
+    await app.click('end-here-impact-confirm');
+    const after = rootOf(app);
+    for (const id of gone) {
+      expect(hasRecord(after, id)).toBe(false);
+      expect(app.text('statusbar-result')).toContain(`国 ${id}`);
+    }
+    expect(app.text('statusbar-result')).toContain('記録も一緒に削除しました');
+    expect(existsAt(after, 'p', 1050)).toBe(true);
+    expect(existsAt(after, 'p', 1100)).toBe(false);
+    expect(recordOf(after, 'w')).toEqual(recordOf(before, 'w'));
+    expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+    expect(checkBeforeSave(after, CAL)).toEqual([]);
+    expect(serialize(after)).toEqual(serialize(byCommand(before, endHereIntentOf(before, 'p', 1, 1100))));
+    await undoRedo(app, before);
+    await saveAndReopen(bench);
+  });
+
+  it('ほかの年に存在する上位領域は、今までどおり終わる年を言い、記録を残す', async () => {
+    const { app } = await opened(endingWorld('aggregate', 'survives'), 1100, 'p');
+    const before = rootOf(app);
+    await app.click('end-here');
+    const asked = app.text('end-here-impact-cascaded');
+    expect(asked).toContain(PROPERTY_STRINGS.endHereImpactCascaded('国 q', '1100年'));
+    expect(asked).not.toContain('どの年にも存在しなくな');
+    await app.click('end-here-impact-confirm');
+    const after = rootOf(app);
+    expect([existsAt(after, 'q', 950), existsAt(after, 'q', 1100)]).toEqual([true, false]);
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascaded('国 q', '1100年'));
+    expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+    await undoRedo(app, before);
+  });
+
+  it('存在しない年の直轄領の記録に指されている q は、記録を残すと言って残し、直轄領を現れさせない', async () => {
+    const { app } = await opened(endingWorld('aggregate', 'domain'), 1100, 'p');
+    const before = rootOf(app);
+    expect(existsAt(before, 'd', 1025)).toBe(false);
+    await app.click('end-here');
+    const asked = app.text('end-here-impact-cascaded');
+    expect(asked).toContain(PROPERTY_STRINGS.endHereImpactCascadedRecordKept('国 q'));
+    expect(asked).not.toContain('記録も一緒に削除');
+    await app.click('end-here-impact-confirm');
+    const after = rootOf(app);
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedRecordKept('国 q'));
+    expect(hasRecord(after, 'q')).toBe(true);
+    expect([1000, 1025, 1100].map((year) => existsAt(after, 'd', year))).toEqual([false, false, false]);
+    expect(recordOf(after, 'd')).toEqual(recordOf(before, 'd'));
+    expect(serialize(after)).toEqual(serialize(byCommand(before, endHereIntentOf(before, 'p', 1, 1100))));
+    await undoRedo(app, before);
+  });
+
+  it('操作の前からどの年にも存在しない、関わりの無い上位領域の記録には触らない', async () => {
+    const { app } = await opened(endingWorld('leaf', 'empty'), 1100, 'p');
+    const before = rootOf(app);
+    expect(never(before)).toEqual(['n']);
+    await app.click('end-here');
+    expect(app.text('end-here-impact-cascaded')).not.toContain('国 n');
+    await app.click('end-here-impact-confirm');
+    const after = rootOf(app);
+    expect(hasRecord(after, 'q')).toBe(false);
+    expect(recordOf(after, 'n')).toBe(recordOf(before, 'n'));
+    expect(never(after)).toEqual(['n']);
+  });
+
+  it('片付けた上位領域に付いていた印は外れ、一覧・選択・時間軸はもう指さない', async () => {
+    const { app } = await opened(endingWorld('leaf'), 1100, 'p');
+    act(() => app.store.getState().setFeatureMarks([fid('q'), fid('w')]));
+    await app.flush();
+    await app.click('end-here');
+    await app.click('end-here-impact-confirm');
+    await app.flush();
+    expect(app.store.getState().activeFeature).not.toBe(fid('q'));
+    expect([...app.store.getState().ledger.marked]).toEqual([fid('w')]);
+    expect(screen.queryByTestId('ledger-row-q')).toBeNull();
+    for (const year of [1000, 1060, 1100, 1500]) {
+      await app.moveTo(year);
+      expect(featuresAt(rootOf(app), y(year)).map((f) => f.id)).not.toContain(fid('q'));
+      expect(screen.queryByTestId('ledger-row-q')).toBeNull();
+    }
+  });
+});
+
+describe('歴史の錨の削除', () => {
+  it.each([['途切れの後の C', true], ['途切れの無い C', false]] as const)(
+    '%s: A に続けて C の歴史の錨を消すと N は無くなり、確認で言って記録も片付ける',
+    async (_name, gap) => {
+      const bench = await opened(gapWorld(gap), 1500, 'A');
+      const { app } = bench;
+      await deleteAnchor(app, 'A', 1);
+      expect(document.body.textContent).not.toContain('記録も一緒に削除');
+      await app.click('anchor-delete-impact-confirm');
+      const middle = rootOf(app);
+      expect([existsAt(middle, 'N', 1500), existsAt(middle, 'N', 2500)]).toEqual([false, true]);
+      expect(checkConsistency(middle, CAL).inconsistencies).toEqual([]);
+
+      await app.moveTo(2500);
+      await select(app, 'C');
+      await deleteAnchor(app, 'C', 1);
+      expect(app.text('anchor-delete-impact-cascaded')).toContain(PROPERTY_STRINGS.endHereImpactCascadedWhole('国 N'));
+      await app.click('anchor-delete-impact-confirm');
+      const after = rootOf(app);
+      expect(hasRecord(after, 'N')).toBe(false);
+      expect(existsAt(after, 'C', 2600)).toBe(!gap);
+      expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedWhole('国 N'));
+      expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+      expect(serialize(after)).toEqual(
+        serialize(byCommand(middle, buildDeleteAnchorIntent(fid('C'), recordOf(middle, 'C')!.series.entries[1]!.anchor.id))),
+      );
+      await saveAndReopen(bench);
+    },
+  );
+
+  it.each([
+    ['A を優先すると B と N は無くなり、確定の後の知らせで言う', 'A', 'none'],
+    ['B を優先すると N は残る', 'B', 'none'],
+    ['A を優先しても、直轄領の記録に指されている N は残す', 'A', 'domain'],
+  ] as const)('重なりの解決: %s', async (_name, keep, extra) => {
+    const bench = await opened(overlapWorld(extra), 1200, 'A');
+    const { app } = bench;
+    const before = rootOf(app);
+    await deleteAnchor(app, 'A', 1);
+    expect(document.body.textContent).not.toContain('どの年にも存在しなくな');
+    await app.click('anchor-delete-impact-confirm');
+    expect(app.has('conflict-dialog')).toBe(true);
+    const policy = document.querySelector(`[data-testid="conflict-dialog"] [data-testid^="policy-"][data-testid$="-${keep}"]`);
+    act(() => { fireEvent.click(policy!); });
+    await app.flush();
+    await app.click('conflict-apply');
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(false));
+    const after = rootOf(app);
+    const status = app.text('statusbar-result');
+    if (keep === 'B') {
+      expect([existsAt(after, 'B', 1300), existsAt(after, 'N', 1300)]).toEqual([true, true]);
+      expect(status).not.toContain('国 N');
+    } else {
+      expect(hasRecord(after, 'B')).toBe(false);
+      expect(hasRecord(after, 'N')).toBe(extra === 'domain');
+      expect(status).toContain(
+        extra === 'domain'
+          ? PROPERTY_STRINGS.endHereDoneCascadedRecordKept('国 N')
+          : PROPERTY_STRINGS.endHereDoneCascadedWhole('国 N'),
+      );
+    }
+    expect(existsAt(after, 'd', 1025)).toBe(false);
+    expect(never(after).filter((id) => !never(before).includes(id))).toEqual(extra === 'domain' ? ['N'] : []);
+    const direct = byCommand(before, buildDeleteAnchorIntent(fid('A'), recordOf(before, 'A')!.series.entries[1]!.anchor.id), keep);
+    expect(direct.histories.map((h) => h.featureId)).toEqual(after.histories.map((h) => h.featureId));
+    expect(never(direct)).toEqual(never(after));
+    await undoRedo(app, before);
+    if (extra === 'none') await saveAndReopen(bench);
+  });
+});
+
+describe('右サイドバーの［保存］', () => {
+  /** c は 1000 年に q の下、1200 年から r の下にいる。q の記録は 1100〜1200 年だけ（`survives` なら 1050 年から）。 */
+  const savingWorld = (survives: boolean): DomainProject => {
+    const [inQ, inR] = [leafTile('c', 0, 0, 8, 8, 'q'), leafTile('c', 0, 0, 8, 8, 'r')];
+    return project(
+      history('c', [
+        { year: 1000, features: [withName(inQ.feature, '州 c')], vertices: inQ.vertices },
+        { year: 1200, features: [withName(inR.feature, '州 c')], vertices: inR.vertices },
+      ]),
+      history('q', [{ year: survives ? 1050 : 1100, end: 1200, features: [country('q', ['c'])], vertices: [] }]),
+      history('r', [{ year: 1200, features: [country('r', ['c'])], vertices: [] }]),
+    );
+  };
+  const moveStart = async (app: AppBench): Promise<void> => {
+    act(() => {
+      fireEvent.change(screen.getByTestId('anchor-interval-start-anchor-c-1-year'), { target: { value: '1100' } });
+    });
+    await app.click('save-button');
+  };
+
+  it('国がどの年にも存在しなくなるなら、確定の前に名前つきで言い、［保存］で片付ける', async () => {
+    const { app } = await opened(savingWorld(false), 1200, 'c');
+    const before = rootOf(app);
+    expect([existsAt(before, 'q', 1050), existsAt(before, 'q', 1150)]).toEqual([false, true]);
+    await moveStart(app);
+    expect(rootOf(app)).toBe(before);
+    expect(app.text('interval-save-impact')).toContain(PROPERTY_STRINGS.intervalSaveTitle('州 c'));
+    expect(app.text('interval-save-impact-cascaded')).toContain(PROPERTY_STRINGS.endHereImpactCascadedWhole('国 q'));
+    await app.click('interval-save-impact-cancel');
+    expect(rootOf(app)).toBe(before);
+    expect((screen.getByTestId('anchor-interval-start-anchor-c-1-year') as HTMLInputElement).value).toBe('1100');
+
+    await app.click('save-button');
+    await app.click('interval-save-impact-confirm');
+    expect(app.has('interval-save-impact')).toBe(false);
+    const after = rootOf(app);
+    expect(hasRecord(after, 'q')).toBe(false);
+    expect(featureByIdAt(after, y(1150), fid('c'))?.parentId).toBe(fid('r'));
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedWhole('国 q'));
+    await undoRedo(app, before);
+  });
+
+  it('国がほかの年に存在するなら、確認を出さずに保存する', async () => {
+    const { app } = await opened(savingWorld(true), 1200, 'c');
+    await moveStart(app);
+    expect(app.has('interval-save-impact')).toBe(false);
+    const after = rootOf(app);
+    expect([existsAt(after, 'q', 1075), existsAt(after, 'q', 1150)]).toEqual([true, false]);
+  });
+});

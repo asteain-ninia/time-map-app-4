@@ -20,7 +20,7 @@ const y = timePointYear;
 const calendar = getCalendar('gregorian');
 
 describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨を消す板が同じ 1 本を使う）', () => {
-  it('記録ごと無くなるものと、その年から終わるものを言い分け、同じ行を繰り返さない', () => {
+  it('記録も落ちるものと、その年から終わるものを言い分け、同じ行を繰り返さない', () => {
     expect(
       cascadedImpactLines([
         { name: '連邦 G', yearLabel: '1200年', whole: true },
@@ -28,7 +28,7 @@ describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨�
         { name: '王国 H', yearLabel: '1500年', whole: false },
       ]),
     ).toEqual([
-      '集約地物「連邦 G」はどの年にも下位領域がなくなるので、記録ごと無くなります（所属を変えて下位領域を全て失ったときと同じ）',
+      '集約地物「連邦 G」は下位領域を全て失うので、どの年にも存在しなくなり、記録も一緒に削除されます',
       '集約地物「王国 H」は下位領域を全て失うので、1500年から終わります',
     ]);
   });
@@ -55,7 +55,7 @@ describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨�
     ]);
   });
 
-  it('画面の一番下の行: 終わる年ごと・記録ごと無くなるもの・再び現れる年ごとに 1 文。名前の引けないものは言わない（F4 の審査 2）', () => {
+  it('画面の一番下の行: 終わる年ごと・記録も落ちるもの・再び現れる年ごとに 1 文。名前の引けないものは言わない（F4 の審査 2）', () => {
     expect(
       cascadedDoneStatus([
         { name: '国 N', yearLabel: '1700年', whole: false, returnsAt: y(1800) },
@@ -66,10 +66,20 @@ describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨�
       ], calendar),
     ).toBe(
       '下位領域を全て失った「国 N・連合 U」も、1700年から終わりました。下位領域を全て失った「国 M」も、1500年から終わりました。' +
-        'どの年にも下位領域がなくなった「連邦 G」は、記録ごと無くなりました。' +
+        '下位領域を全て失った「連邦 G」は、どの年にも存在しなくなったので、記録も一緒に削除しました。' +
         '一緒に終わった「国 N」は、1800年から再び現れます。一緒に終わった「連合 U」は、2000年から末端地物として再び現れます。',
     );
     expect(cascadedDoneStatus([], calendar)).toBe('');
+  });
+
+  it('どの年にも存在しなくなるが記録は残るものは、記録が残ると言い、終わる年を言わない（B374）', () => {
+    const kept = { name: '国 N', yearLabel: '1700年', whole: false, existsNowhere: true };
+    expect(cascadedImpactLines([kept])).toEqual([
+      '集約地物「国 N」は下位領域を全て失うので、どの年にも存在しなくなります（削除するとほかの地物に影響が出るので、記録は残ります）',
+    ]);
+    expect(cascadedDoneStatus([kept], calendar)).toBe(
+      '下位領域を全て失った「国 N」は、どの年にも存在しなくなりました（削除するとほかの地物に影響が出るので、記録は残しました）。',
+    );
   });
 
   it('画面の一番下の行: 再び現れる文は、入力の順と戻り方によらず戻る年の古い順（F4 の再審査）', () => {
@@ -92,7 +102,7 @@ describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨�
     const gone = anchorDeleteImpactView(start, [{ name: '連邦 G', yearLabel: '1200年', whole: true }]);
     const group = gone.groups.find((g) => g.testId === 'cascaded');
     expect(group?.heading).toBe('一緒に終わるもの');
-    expect(group?.lines[0]).toContain('記録ごと無くなります');
+    expect(group?.lines[0]).toContain('記録も一緒に削除されます');
     expect(anchorDeleteImpactView(start).groups.find((g) => g.testId === 'cascaded')?.lines).toEqual([]);
   });
 });
@@ -100,9 +110,9 @@ describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨�
 describe('存続期間の編集のあとの状態行の文（B78）', () => {
   const othersOnly = (others: Parameters<typeof intervalDoneStatus>[0]['others']) =>
     intervalDoneStatus({ restoredStatus: null, leafPeriods: [], others }, calendar);
-  it('記録ごと無くなるものだけ', () => {
+  it('記録も落ちるものだけ', () => {
     expect(othersOnly([{ name: '連邦 G', yearLabel: '1200年', whole: true }])).toBe(
-      '存続期間を変えました。どの年にも下位領域がなくなった「連邦 G」は、記録ごと無くなりました。',
+      '存続期間を変えました。下位領域を全て失った「連邦 G」は、どの年にも存在しなくなったので、記録も一緒に削除しました。',
     );
   });
   it('その年から終わるものと両方（終わる年を言う）', () => {
@@ -112,7 +122,7 @@ describe('存続期間の編集のあとの状態行の文（B78）', () => {
         { name: '連邦 G', yearLabel: '1200年', whole: true },
       ]),
     ).toBe(
-      '存続期間を変えました。下位領域を全て失った「王国 H」も、1500年から終わりました。どの年にも下位領域がなくなった「連邦 G」は、記録ごと無くなりました。',
+      '存続期間を変えました。下位領域を全て失った「王国 H」も、1500年から終わりました。下位領域を全て失った「連邦 G」は、どの年にも存在しなくなったので、記録も一緒に削除しました。',
     );
   });
   it('名前が 1 つも無ければ何も言わない', () => {
@@ -235,7 +245,7 @@ describe('buildEndHereImpactView — 集約地物を終わらせる前の影響�
     ]);
   });
 
-  it('別の上位領域への後の所属が一緒に終わる・集約地物が記録ごと無くなるときは、その行を出す（4 回目 #1・#2）', () => {
+  it('別の上位領域への後の所属が一緒に終わる・集約地物が記録も落ちるときは、その行を出す（4 回目 #1・#2）', () => {
     const view = buildEndHereImpactView({
       targetName: '州 a',
       yearLabel: '1400年',
@@ -248,7 +258,7 @@ describe('buildEndHereImpactView — 集約地物を終わらせる前の影響�
       '1700年からの「連邦 G」への所属も一緒に終わります（「連邦 G」の下位領域から外れます）',
     );
     expect(view.groups.find((g) => g.testId === 'cascaded')?.lines).toEqual([
-      '集約地物「連邦 G」はどの年にも下位領域がなくなるので、記録ごと無くなります（所属を変えて下位領域を全て失ったときと同じ）',
+      '集約地物「連邦 G」は下位領域を全て失うので、どの年にも存在しなくなり、記録も一緒に削除されます',
     ]);
   });
 });

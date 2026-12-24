@@ -1239,11 +1239,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     // 年の解決結果（`existence`）から決める。終わった後の年の表示は下の `ended` の欄。
     // 終了年が無いまま、下位領域が存在しなくなって先の年に存在しなくなるときは、その理由を言う（`upcomingEndText`）。
     const endStateText = upcomingEndText(existence);
-    const refusal = anchorLookup.endHereRefusal !== undefined
-      ? anchorLookup.endHereRefusal(id, currentTime)
-      : ownSeries === null ? null : endHereSurvivalRefusal(
-        ownSeries, id, currentTime, calendar, () => anchorLookup.existenceIndex(), [],
-      );
+    const refusal = ownSeries === null
+      ? null
+      : endHereSurvivalRefusal(ownSeries, id, currentTime, calendar, () => anchorLookup.existenceIndex());
     return {
       onEndHere: () => onEndHere(id),
       endHereDisabledReason: refusal === 'endHereNoSurvivingPeriod'
