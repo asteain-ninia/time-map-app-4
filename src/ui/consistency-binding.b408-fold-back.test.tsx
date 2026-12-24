@@ -21,6 +21,7 @@ import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -109,7 +110,7 @@ function runMaterial(
     });
     let result = binding.startProcess(proposal);
     // 再競合も同じ提案の確定口を使う。作り直すと、初回の選択を忘れて初回の行に戻る（B443）。
-    const apply = binding.applyResolutionsFor(proposal);
+    const apply = applyToEnd(binding, proposal);
     for (let round = 0; round < 8 && result.status === PROCESS_STATUS.ConflictsPending; round += 1) {
       const resolutions = result.conflicts.map((c) => {
         const a = String(c.a.featureId);

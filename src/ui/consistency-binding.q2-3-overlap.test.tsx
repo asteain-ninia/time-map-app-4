@@ -22,6 +22,7 @@ import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -105,7 +106,7 @@ describe('上位領域が末端地物の年の直轄領の記録と重なる面�
     const first = paused(binding.startProcess(proposal));
     // 確定が相手にするのは、存在する P だけ。
     expect(first.conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort().join(','))).toEqual(['N,P']);
-    const result = binding.applyResolutionsFor(proposal)(
+    const result = applyToEnd(binding, proposal)(
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: N, adjustFeatureId: c.a.featureId === N ? c.b.featureId : c.a.featureId })),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);

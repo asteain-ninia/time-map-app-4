@@ -5,7 +5,6 @@ import { resolveGoverningSeries } from './time/governing-series';
 import { featureSnapshotNear } from './property/existence-status';
 import { getCalendar, type Calendar } from '../domain/time/calendar';
 import type { DomainProject } from '../domain/persistence/index';
-import type { ApplyResolutions } from './conflict/index';
 import {
   featureByIdAt,
   featuresAt,
@@ -140,11 +139,8 @@ export interface AddBootstrap<S> {
   readonly nextRingId: () => ReturnType<typeof asRingId>;
   readonly startProcess: StartAddProcess<S>;
   readonly startProcessWithProgress: StartAddProcessWithProgress<S>;
+  /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgressFor: (proposal: EditProposal<AddSnapshot>) => ApplyResolutionsWithProgress<S>;
-  /** Build the U35 apply-resolutions adapter bound to ONE paused add proposal. */
-  readonly applyResolutionsFor: (
-    proposal: EditProposal<AddSnapshot>,
-  ) => ApplyResolutions<S>;
 }
 
 export function createAddBootstrap<S>(getRoot: () => S, mint: SharedIdMint): AddBootstrap<S> {
@@ -171,11 +167,9 @@ export function createAddBootstrap<S>(getRoot: () => S, mint: SharedIdMint): Add
     nextRingId,
   });
   const startProcess = live.startProcess as unknown as StartAddProcess<S>;
-  const applyResolutionsFor = (proposal: EditProposal<AddSnapshot>): ApplyResolutions<S> =>
-    live.applyResolutionsFor(proposal) as unknown as ApplyResolutions<S>;
 
   return {
-    ids, nextRingId, startProcess, applyResolutionsFor,
+    ids, nextRingId, startProcess,
     startProcessWithProgress: live.startProcessWithProgress as unknown as StartAddProcessWithProgress<S>,
     applyResolutionsWithProgressFor: (proposal) =>
       live.applyResolutionsWithProgressFor(proposal) as unknown as ApplyResolutionsWithProgress<S>,
@@ -214,11 +208,7 @@ export interface KnifeBootstrap<S> {
   /** Resolve a target id → its leaf shape at the current time (W3-A 対象面強調). */
   readonly resolveLeafShape: ResolveLeafShape;
   readonly startProcess: StartSplitProcess<S>;
-  /** Build the U35 apply-resolutions adapter bound to ONE paused split proposal. */
-  readonly applyResolutionsFor: (
-    proposal: EditProposal<SplitEditProposal>,
-  ) => ApplyResolutions<S>;
-  /** 同じ提案を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgressFor: (
     proposal: EditProposal<SplitEditProposal>,
   ) => ApplyResolutionsWithProgress<S>;
@@ -303,9 +293,6 @@ export function createKnifeBootstrap(
     nextRingId: ids.nextRingId,
   });
   const startProcess = live.startProcess;
-  const applyResolutionsFor = (
-    proposal: EditProposal<SplitEditProposal>,
-  ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
   const applyResolutionsWithProgressFor = (
     proposal: EditProposal<SplitEditProposal>,
   ): ApplyResolutionsWithProgress<DomainRoot> => live.applyResolutionsWithProgressFor(proposal);
@@ -318,7 +305,6 @@ export function createKnifeBootstrap(
     featureAtPoint,
     resolveLeafShape,
     startProcess,
-    applyResolutionsFor,
     applyResolutionsWithProgressFor,
   };
 }
@@ -332,11 +318,7 @@ export interface RingEditBootstrap<S> {
   readonly current: RingResolveCurrent<S>;
   readonly featureAtPoint: FeatureAtPoint;
   readonly startProcess: StartRingEditProcess<S>;
-  /** Build the U35 apply-resolutions adapter bound to ONE paused ring-edit proposal. */
-  readonly applyResolutionsFor: (
-    proposal: EditProposal<RingFeatureSnapshot>,
-  ) => ApplyResolutions<S>;
-  /** 同じ提案を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgressFor: (
     proposal: EditProposal<RingFeatureSnapshot>,
   ) => ApplyResolutionsWithProgress<S>;
@@ -428,9 +410,6 @@ export function createRingEditBootstrap(
       runProcess: (proposal) => bindingFor(snapshot).startProcess(proposal),
       changed: true,
     });
-  const applyResolutionsFor = (
-    proposal: EditProposal<RingFeatureSnapshot>,
-  ): ApplyResolutions<DomainRoot> => bindingFor(proposal.snapshot).applyResolutionsFor(proposal);
   const applyResolutionsWithProgressFor = (
     proposal: EditProposal<RingFeatureSnapshot>,
   ): ApplyResolutionsWithProgress<DomainRoot> => bindingFor(proposal.snapshot).applyResolutionsWithProgressFor(proposal);
@@ -442,7 +421,6 @@ export function createRingEditBootstrap(
     current: () => getRoot(),
     featureAtPoint,
     startProcess,
-    applyResolutionsFor,
     applyResolutionsWithProgressFor,
   };
 }
@@ -456,11 +434,7 @@ export interface DrillBootstrap<S> {
   readonly reusableVertex: () => VertexReuseCheck;
   readonly featureAtPoint: FeatureAtPoint;
   readonly startProcess: StartDrillProcess<S>;
-  /** Build the U35 apply-resolutions adapter bound to ONE paused drill proposal. */
-  readonly applyResolutionsFor: (
-    proposal: EditProposal<DrillEditProposal>,
-  ) => ApplyResolutions<S>;
-  /** 同じ提案を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgressFor: (
     proposal: EditProposal<DrillEditProposal>,
   ) => ApplyResolutionsWithProgress<S>;
@@ -517,9 +491,6 @@ export function createDrillBootstrap(
     nextRingId: ids.nextRingId,
   });
   const startProcess = live.startProcess;
-  const applyResolutionsFor = (
-    proposal: EditProposal<DrillEditProposal>,
-  ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
   const applyResolutionsWithProgressFor = (
     proposal: EditProposal<DrillEditProposal>,
   ): ApplyResolutionsWithProgress<DomainRoot> => live.applyResolutionsWithProgressFor(proposal);
@@ -531,7 +502,6 @@ export function createDrillBootstrap(
     reusableVertex,
     featureAtPoint,
     startProcess,
-    applyResolutionsFor,
     applyResolutionsWithProgressFor,
   };
 }
@@ -550,11 +520,7 @@ export interface MergeBootstrap<S> {
   /** Resolve a target id → its leaf shape at the current time (HB3-15(c) highlight). */
   readonly resolveLeafShape: ResolveLeafShape;
   readonly startProcess: StartMergeProcess<S>;
-  /** Build the U35 apply-resolutions adapter bound to ONE paused merge proposal. */
-  readonly applyResolutionsFor: (
-    proposal: EditProposal<MergeProposal>,
-  ) => ApplyResolutions<S>;
-  /** 同じ提案を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgressFor: (
     proposal: EditProposal<MergeProposal>,
   ) => ApplyResolutionsWithProgress<S>;
@@ -618,9 +584,6 @@ export function createMergeBootstrap(
     nextRingId: ids.nextRingId,
   });
   const startProcess = live.startProcess;
-  const applyResolutionsFor = (
-    proposal: EditProposal<MergeProposal>,
-  ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
   const applyResolutionsWithProgressFor = (
     proposal: EditProposal<MergeProposal>,
   ): ApplyResolutionsWithProgress<DomainRoot> => live.applyResolutionsWithProgressFor(proposal);
@@ -634,7 +597,6 @@ export function createMergeBootstrap(
     featureAtPoint,
     resolveLeafShape,
     startProcess,
-    applyResolutionsFor,
     applyResolutionsWithProgressFor,
   };
 }
@@ -653,11 +615,7 @@ export interface ReparentBootstrap<S> {
   /** 対象・行き先の、いまの年の面の形（集約地物なら、その下の末端地物それぞれの形。HB3-15(c)）。 */
   readonly resolveShapes: (featureId: FeatureId) => readonly GeoMultiPolygon[];
   readonly startProcess: StartAffiliationProcess<S>;
-  /** Build the U35 apply-resolutions adapter bound to ONE paused reparent proposal. */
-  readonly applyResolutionsFor: (
-    proposal: EditProposal<AffiliationSnapshot>,
-  ) => ApplyResolutions<S>;
-  /** 同じ提案を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgressFor: (
     proposal: EditProposal<AffiliationSnapshot>,
   ) => ApplyResolutionsWithProgress<S>;
@@ -715,9 +673,6 @@ export function createReparentBootstrap(
     nextRingId: () => asRingId(mint('r')),
   });
   const startProcess = live.startProcess;
-  const applyResolutionsFor = (
-    proposal: EditProposal<AffiliationSnapshot>,
-  ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
   const applyResolutionsWithProgressFor = (
     proposal: EditProposal<AffiliationSnapshot>,
   ): ApplyResolutionsWithProgress<DomainRoot> => live.applyResolutionsWithProgressFor(proposal);
@@ -730,7 +685,6 @@ export function createReparentBootstrap(
     featureAtPoint,
     resolveShapes,
     startProcess,
-    applyResolutionsFor,
     applyResolutionsWithProgressFor,
   };
 }

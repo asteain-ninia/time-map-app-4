@@ -3,7 +3,7 @@
 import { expect, it } from 'vitest';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 import {
-  applyResolutions, createEditProposal, PROCESS_STATUS, startProcess, untrimmableConflictOf,
+  applyResolutionSteps, createEditProposal, finishProcessSteps, PROCESS_STATUS, startProcess, untrimmableConflictOf,
   type Conflict, type ConsistencyPorts,
 } from '../../domain/consistency/index';
 import { checkMultiPolygonInvariants, intersection, isOk, type GeoMultiPolygon } from '../../domain/geometry/index';
@@ -83,7 +83,7 @@ it('両方向の差分が断られる行でも、先の行の選択を変える�
   while (choices !== null && committed === undefined) {
     const drafts = draftsOfChoices(conflicts, choices);
     expect(rowChoices(conflicts, drafts)).toEqual(choices);
-    const result = applyResolutions(root, proposal, toResolutions(conflicts, drafts), ports);
+    const result = finishProcessSteps(applyResolutionSteps(root, proposal, toResolutions(conflicts, drafts), ports));
     if (result.status === PROCESS_STATUS.Committed) {
       committed = result.state;
       break;

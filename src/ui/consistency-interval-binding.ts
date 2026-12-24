@@ -87,7 +87,6 @@ import {
   runStepped,
   checkTimeOver,
   bindPortsToProposal,
-  createAccumulatingApply,
   createAccumulatingApplyWithProgress,
 } from './consistency-binding';
 import type { ProgressRequest } from './shell/process-progress';
@@ -495,10 +494,7 @@ export interface LiveIntervalBinding {
   ) => void;
   /** 組み立てと手続きを、譲らずに最後まで進める。 */
   readonly start: (...steps: RecordEditStep[]) => IntervalProcessStart;
-  readonly applyResolutionsFor: (
-    proposal: EditProposal<IntervalSnapshot>,
-  ) => (resolutions: readonly Resolution[]) => ProcessResult<DomainRoot>;
-  /** 同じ提案を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgressFor: (
     proposal: EditProposal<IntervalSnapshot>,
   ) => (resolutions: readonly Resolution[], request: ProgressRequest<DomainRoot>) => void;
@@ -982,7 +978,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         (sp) => compareTime(sp.start, time, calendar) <= 0 && (sp.end === null || compareTime(time, sp.end, calendar) < 0),
       )?.end ?? null;
   };
-  /** 重なりの解決の［適用］の口。一気に進む形も区切って進む形も、同じ口で確定する。 */
+  /** 重なりの解決の［適用］が確定に使う口。 */
   const resolvePortsFor = (proposal: EditProposal<IntervalSnapshot>): ConsistencyPorts<DomainRoot, IntervalSnapshot> => ({
     ...portsFor(proposal),
     // B322: 元の記録からそのまま運んだ形だけは、期間を動かした直後と比べる。
@@ -1041,8 +1037,6 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       : { ok: false, reason: prepared.reason };
   };
   const applyFor = (proposal: EditProposal<IntervalSnapshot>) =>
-    createAccumulatingApply(access, resolvePortsFor(proposal), proposal, spatialCache, detector, stopFor(proposal));
-  const steppedApplyFor = (proposal: EditProposal<IntervalSnapshot>) =>
     createAccumulatingApplyWithProgress(
       access, resolvePortsFor(proposal), proposal, spatialCache, detector, stopFor(proposal),
       (result) => withIntervalText(result, proposal.snapshot),
@@ -1054,18 +1048,8 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         (result) => withIntervalText(result, proposal.snapshot)),
     start,
     // 重なりを解いた形で途中の自動配色が変わるなら、合わせ直した提案に同じ答えを当て直して、それを確定する。
-    applyResolutionsFor: (proposal) => {
-      const apply = applyFor(proposal);
-      const chosen = new Map<string, Resolution>();
-      return (resolutions) => {
-        for (const r of resolutions) chosen.set(r.conflictId, r);
-        const result = apply(resolutions);
-        const again = recoloredProposal(proposal, result);
-        return withIntervalText(again === null ? result : applyFor(again)([...chosen.values()]), proposal.snapshot);
-      };
-    },
     applyResolutionsWithProgressFor: (proposal) => {
-      const apply = steppedApplyFor(proposal);
+      const apply = applyFor(proposal);
       const chosen = new Map<string, Resolution>();
       return (resolutions, request) => {
         const proposed = new Map(chosen);
@@ -1076,7 +1060,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
             if (result !== undefined) for (const [id, r] of proposed) chosen.set(id, r);
             const again = result === undefined ? null : recoloredProposal(proposal, result);
             if (again === null) request.onFinished(result);
-            else steppedApplyFor(again)([...proposed.values()], request);
+            else applyFor(again)([...proposed.values()], request);
           },
         });
       };

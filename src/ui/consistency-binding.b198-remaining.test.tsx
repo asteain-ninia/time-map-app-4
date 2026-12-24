@@ -20,6 +20,7 @@ import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { insertCollinearVertex } from '../domain/editing/shape-neutral-vertex';
 import { breaksRingHierarchy } from '../domain/editing/edge-insert-guards';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const CAL=getCalendar('gregorian'), T=timePointYear(1000);
 const color=createColorInfo(true,'#111111','#222222','#333333');
@@ -59,13 +60,13 @@ function move(root:DomainRoot,id:FeatureId,vertex:Vertex):DomainRoot{
  const proposal=createEditProposal(id,T,buildSnapshot({feature:featureAt(root,id),vertices:[vertex]}));
  const first=binding.startProcess(proposal);
  if(first.status===PROCESS_STATUS.Committed)return first.state;
- return finish(first,binding.applyResolutionsFor(proposal));
+ return finish(first,applyToEnd(binding, proposal));
 }
 function add(root:DomainRoot,x:Face,year=1000):DomainRoot{
  const binding=createLiveAddBinding(access(root));const proposal=createEditProposal(x.feature.id,timePointYear(year),{...x,sharedCandidateIds:new Map()});
  const first=binding.startProcess(proposal);
  if(first.status===PROCESS_STATUS.Committed)return first.state;
- return finish(first,binding.applyResolutionsFor(proposal));
+ return finish(first,applyToEnd(binding, proposal));
 }
 const square=()=>face('K',[['k0',0,0],['k1',20,0],['k2',20,20],['k3',0,20]]);
 
@@ -173,7 +174,7 @@ describe('B198 角の共有が差分を壊すときは、その角だけ見送�
    priorityFeatureId:x.feature.id,
    adjustFeatureId:String(c.a.featureId)===String(x.feature.id)?c.b.featureId:c.a.featureId,
   }));
-  const next=binding.applyResolutionsFor(proposal)(policies);
+  const next=applyToEnd(binding, proposal)(policies);
   if(next.status!==PROCESS_STATUS.Committed)throw Error(JSON.stringify(next));
   return next.state;
  }

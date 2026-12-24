@@ -72,6 +72,7 @@ import {
 import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const timePointYearOf = (t: TimePoint): number => t.year;
@@ -175,7 +176,7 @@ function paused(result: ProcessResult<DomainRoot>): ConflictsPendingResult<Domai
 function resolveKeeping(root: DomainRoot, proposal: Proposal, priority: FeatureId, adjust: FeatureId): DomainRoot {
   const binding = bindingOf(root);
   const first = paused(binding.startProcess(proposal));
-  const result = binding.applyResolutionsFor(proposal)(
+  const result = applyToEnd(binding, proposal)(
     first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: priority, adjustFeatureId: adjust })),
   );
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
@@ -498,7 +499,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
     const binding = createLiveAddBinding(access(root));
     const first = paused(binding.startProcess(proposal));
     expect(first.conflicts[0]!.slices).toEqual([timePointYear(1500)]);
-    const result = binding.applyResolutionsFor(proposal)(
+    const result = applyToEnd(binding, proposal)(
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('X'), adjustFeatureId: a.id })),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);

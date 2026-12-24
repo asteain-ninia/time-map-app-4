@@ -24,6 +24,7 @@ import { featureByIdAt, featuresAt } from './live-lookup';
 import { buildDeleteAnchorIntent, buildEndHereIntent, type AnchorIntervalEditIntent } from './property/index';
 import { PROPERTY_STRINGS } from './property/messages';
 import type { SessionStore } from './state/store';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('./state/store', async (importActual) => {
@@ -226,7 +227,7 @@ function byCommand(root: DomainProject, intent: AnchorIntervalEditIntent, keep?:
   let result = begun.result;
   if (keep !== undefined) {
     if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error('重なりが出ない');
-    result = binding.applyResolutionsFor(begun.proposal)(
+    result = applyToEnd(binding, begun.proposal)(
       result.conflicts.map((c) => {
         const [kept, cut] = c.a.featureId === fid(keep) ? [c.a, c.b] : [c.b, c.a];
         return { conflictId: c.id, priorityFeatureId: kept.featureId, adjustFeatureId: cut.featureId };

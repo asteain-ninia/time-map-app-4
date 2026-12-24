@@ -47,6 +47,7 @@ import { featuresAt, verticesAt } from '../live-lookup';
 
 import { cascadedDoneStatus, cascadedImpactLines, cascadedImpactsFrom } from './end-here-impact';
 import { buildDeleteAnchorIntent, buildEndHereIntent, buildSetEndIntent, endHereTargetOf } from './interval-edit';
+import { applyToEnd } from '../../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -634,7 +635,7 @@ describe('B284 終わりを外すと、一緒に終わった直轄領も戻る',
     expect(conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort())).toEqual([[db, 'X'].sort()]);
 
     const done = undoRedo(
-      binding.applyResolutionsFor(begun.proposal)(
+      applyToEnd(binding, begun.proposal)(
         conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: fid('X'), adjustFeatureId: fid(db) })),
       ) as Parameters<typeof undoRedo>[0],
     );

@@ -26,6 +26,7 @@ import { createVertex, type Vertex } from '../domain/vertex';
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { featureByIdAt, verticesAt } from './live-lookup';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const T = timePointYear(1000);
 const CAL = getCalendar('gregorian');
@@ -135,7 +136,7 @@ function trim(adjust: Built, priority: Built): { root: DomainRoot; committed: bo
   const proposal = createEditProposal(priority.feature.id, T, addSnapshot(priority));
   const pending = binding.startProcess(proposal);
   if (pending.status !== PROCESS_STATUS.ConflictsPending) throw new Error(pending.status);
-  const applied = binding.applyResolutionsFor(proposal)(
+  const applied = applyToEnd(binding, proposal)(
     pending.conflicts.map((k) => ({
       conflictId: k.id,
       priorityFeatureId: priority.feature.id,

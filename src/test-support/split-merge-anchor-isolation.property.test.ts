@@ -23,6 +23,7 @@ import { createShape, RING_KIND, withRingVertexIds } from '../domain/ring';
 import { createMergeVertexReuseCheck, createVertexReuseCheck } from '../domain/vertex-reuse';
 import { createLiveKnifeBinding, createLiveMergeBinding } from '../ui/consistency-binding';
 import { featuresAt, verticesAt } from '../ui/live-lookup';
+import { applyToEnd } from './apply-to-end';
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(false, '#123456', '#345678', '#56789a');
 const years = [1000, 1200, 1400] as const;
@@ -320,7 +321,7 @@ function split(root: Root, id: FeatureId, year: number, step: number, horizontal
   });
   const edit = toEditProposal(proposal, y(year));
   const binding = createLiveKnifeBinding(ids);
-  return settle(binding.startProcess(edit), binding.applyResolutionsFor(edit), proposal.newFeatures.map(f => f.id), policy);
+  return settle(binding.startProcess(edit), applyToEnd(binding, edit), proposal.newFeatures.map(f => f.id), policy);
 }
 function merge(root: Root, targets: readonly FeatureId[], year: number, step: number, policy: Policy): Done | undefined {
   const ids = idsFor(root, step);
@@ -333,7 +334,7 @@ function merge(root: Root, targets: readonly FeatureId[], year: number, step: nu
   if (result.status !== MERGE_STATUS.Proposal) return undefined;
   const edit = toMergeEditProposal(result.proposal, y(year));
   const binding = createLiveMergeBinding(ids);
-  return settle(binding.startProcess(edit), binding.applyResolutionsFor(edit), [result.proposal.resultFeatureId], policy);
+  return settle(binding.startProcess(edit), applyToEnd(binding, edit), [result.proposal.resultFeatureId], policy);
 }
 function confirm(root: Root, done: Done | undefined, year: number, untouched: ReadonlySet<FeatureId>): Root | undefined {
   if (!done) return undefined;

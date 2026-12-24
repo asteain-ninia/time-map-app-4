@@ -42,6 +42,7 @@ import { createRedoPreferenceRegistry } from './state/redo-preference';
 import { EDIT_MODE } from './state/session';
 import { TOOL_ID } from './shell/tools';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const cal = getCalendar('gregorian');
 const color = createColorInfo(true, '#101010', '#202020', '#303030');
@@ -406,7 +407,7 @@ describe('B463〜B465の原因と対照', () => {
             const [p,a] = (mask & (1 << i)) === 0 ? [conflict.a,conflict.b] : [conflict.b,conflict.a];
             choices.set(String(conflict.id), { conflictId: conflict.id, priorityFeatureId:p.featureId, adjustFeatureId:a.featureId });
           }
-          result = b.applyResolutionsFor(proposal)([...choices.values()]);
+          result = applyToEnd(b, proposal)([...choices.values()]);
         }
         trace.push(result.status + (result.status === PROCESS_STATUS.Rejected ? ':' + result.message + JSON.stringify(result.detail) : ''));
         if (result.status !== PROCESS_STATUS.Committed) break;
@@ -570,7 +571,7 @@ describe('動かしてから同年の吸着を行った角の古い年での分�
           const [p,a] = c.a.featureId===priority ? [c.a,c.b] : [c.b,c.a];
           policies.set(String(c.id),{conflictId:c.id,priorityFeatureId:p.featureId,adjustFeatureId:a.featureId});
         }
-        check = live.applyResolutionsFor(edit)([...policies.values()]);
+        check = applyToEnd(live, edit)([...policies.values()]);
       }
       if (process.env.DOT_Q11_DIAGNOSTICS === '1') console.log('split final',mode,check.status,check.status===PROCESS_STATUS.Rejected ? check.detail : '');
       expect(check.status).toBe(PROCESS_STATUS.Committed);

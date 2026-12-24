@@ -60,6 +60,7 @@ import { createLiveAddBinding, createLiveEditBinding } from './consistency-bindi
 import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -302,7 +303,7 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     expect(first.conflicts).toHaveLength(1);
     const ids = [first.conflicts[0]!.a.featureId, first.conflicts[0]!.b.featureId].map(String).sort();
     expect(ids).toEqual(['C1', 'C2']);
-    const result = binding.applyResolutionsFor(proposal)(
+    const result = applyToEnd(binding, proposal)(
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('C1'), adjustFeatureId: c2.feature.id })),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
@@ -996,7 +997,7 @@ describe('B198 — 2 人目が 1 人目に重なり、板で 2 人目を削っ�
     const proposal = proposalOf(c2, 1000);
     const binding = createLiveAddBinding(access(one));
     const first = paused(binding.startProcess(proposal));
-    const result = binding.applyResolutionsFor(proposal)(
+    const result = applyToEnd(binding, proposal)(
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: priority, adjustFeatureId: adjust })),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
@@ -1099,7 +1100,7 @@ describe('B198 — 2 人目が 1 人目に重なり、板で 2 人目を削っ�
     const proposal = proposalOf(c2, 100);
     const binding = createLiveAddBinding(access(one));
     const first = paused(binding.startProcess(proposal));
-    const result = binding.applyResolutionsFor(proposal)(
+    const result = applyToEnd(binding, proposal)(
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: C1, adjustFeatureId: C2 })),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
@@ -1139,7 +1140,7 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
     const proposal = proposalOf(c2, 1000);
     const binding = createLiveAddBinding(access(one));
     const first = paused(binding.startProcess(proposal));
-    const result = binding.applyResolutionsFor(proposal)(
+    const result = applyToEnd(binding, proposal)(
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: priority, adjustFeatureId: adjust })),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
@@ -1213,7 +1214,7 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
     const proposal = proposalOf(c2, 100);
     const binding = createLiveAddBinding(access(one));
     const first = paused(binding.startProcess(proposal));
-    const result = binding.applyResolutionsFor(proposal)(
+    const result = applyToEnd(binding, proposal)(
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: C1, adjustFeatureId: C2 })),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
@@ -1243,7 +1244,7 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
     const proposal = proposalOf(c2, 1000);
     const binding = createLiveAddBinding(access(one));
     const first = paused(binding.startProcess(proposal));
-    const result = binding.applyResolutionsFor(proposal)(
+    const result = applyToEnd(binding, proposal)(
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: C1, adjustFeatureId: C2 })),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
@@ -1271,7 +1272,7 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
     const proposal = proposalOf(c2, 1000);
     const binding = createLiveAddBinding(access(one));
     const first = paused(binding.startProcess(proposal));
-    const result = binding.applyResolutionsFor(proposal)(
+    const result = applyToEnd(binding, proposal)(
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: C1, adjustFeatureId: C2 })),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
@@ -1305,7 +1306,7 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
     const proposal = proposalOf(c2, 1000);
     const binding = createLiveAddBinding(access(one));
     const first = paused(binding.startProcess(proposal));
-    const result = binding.applyResolutionsFor(proposal)(
+    const result = applyToEnd(binding, proposal)(
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: C1, adjustFeatureId: C2 })),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);

@@ -24,6 +24,7 @@ import { featuresAt, verticesAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { APP_STRINGS } from '../shell/strings';
 import { aggregateMoveTrial, directAggregateMoveResult, editCommitNote, resolvedAggregateMoveResult } from './aggregate-move';
+import { applyToEnd } from '../../test-support/apply-to-end';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const T = timePointYear(1000);
@@ -234,7 +235,7 @@ describe('E2E の合成データで、画面と同じ確定の束ねを通す', 
       const keep = pair.includes(asFeatureId(IDS.stateC)) ? asFeatureId(IDS.stateC) : asFeatureId(IDS.neighbour);
       return { conflictId: c.id, priorityFeatureId: keep, adjustFeatureId: pair.find((id) => id !== keep)! };
     });
-    const result = binding.applyResolutionsFor(proposal)(resolutions);
+    const result = applyToEnd(binding, proposal)(resolutions);
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
 
     // 前提: 州 C の輪は、元の 4 頂点の間に共有頂点が入った形（B198）。
@@ -308,7 +309,7 @@ describe('重なりの解決が、前の年の錨の角も相手の角へ付け�
     const first = binding.startProcess(proposal);
     if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`ダイアログが出ない: ${first.status}`);
     const outsiders = new Set([asFeatureId('X'), asFeatureId('O')]);
-    const result = binding.applyResolutionsFor(proposal)(
+    const result = applyToEnd(binding, proposal)(
       first.conflicts.map((conflict) => {
         const [keep, trim] = outsiders.has(conflict.a.featureId)
           ? [conflict.a.featureId, conflict.b.featureId]
@@ -376,7 +377,7 @@ describe('削りでできた角が、引く前の頂点の座標にたまたま�
     );
     const first = binding.startProcess(proposal);
     if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
-    const result = binding.applyResolutionsFor(proposal)(
+    const result = applyToEnd(binding, proposal)(
       first.conflicts.map((cf) => ({ conflictId: cf.id, priorityFeatureId: asFeatureId('B'), adjustFeatureId: asFeatureId('A') })),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);

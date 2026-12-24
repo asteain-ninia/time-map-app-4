@@ -34,6 +34,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
 import { createLiveAddBinding, createLiveAffiliationBinding, createLiveEditBinding } from '../consistency-binding';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
+import { applyToEnd } from '../../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -151,7 +152,7 @@ function drawAndTrim(root: DomainProject, x: Face): DomainProject | string {
   const binding = createLiveAddBinding(access(root));
   const first = binding.startProcess(proposal);
   if (first.status !== PROCESS_STATUS.ConflictsPending) return `ダイアログが出ない: ${first.status}`;
-  const result = binding.applyResolutionsFor(proposal)(
+  const result = applyToEnd(binding, proposal)(
     first.conflicts.map((c) => ({
       conflictId: c.id,
       priorityFeatureId: c.a.featureId === X ? c.b.featureId : c.a.featureId,
@@ -306,7 +307,7 @@ describe('B198 の残り — 後の年に動く角は、優先した面に入れ
     const binding = createLiveEditBinding(access(root), UI_COMMAND_LABEL.VertexMove);
     const first = binding.startProcess(proposal);
     if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`ダイアログが出ない: ${first.status}`);
-    const result = binding.applyResolutionsFor(proposal)(
+    const result = applyToEnd(binding, proposal)(
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('P'), adjustFeatureId: asFeatureId('C1') })),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
@@ -359,7 +360,7 @@ describe('B198 の残り — 削りでできた角だけを、優先した面の
     const binding = createLiveEditBinding(access(root), UI_COMMAND_LABEL.VertexMove);
     const first = binding.startProcess(proposal);
     if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`ダイアログが出ない: ${first.status}`);
-    const result = binding.applyResolutionsFor(proposal)(
+    const result = applyToEnd(binding, proposal)(
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: K, adjustFeatureId: X })),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
