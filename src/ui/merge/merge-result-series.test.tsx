@@ -29,6 +29,7 @@ import {
   project,
   recordAt,
   reparent,
+  snap,
   timeOf,
   tryMerge,
   unsharedPoints,
@@ -231,6 +232,20 @@ describe('同じ点に別々の頂点で接する主体と、隣の番号', () =
   });
 });
 
+describe('合体の後に、結果地物の辺へ足した頂点', () => {
+  it('より新しい年に初めて 1 つにまとめた角の辺でも、その年の歴史の錨に入る', () => {
+    // A は B から離れていて、1900 年に東の境が B の西の角と同じ点まで動く。合わせた形の角は、1900 年から 1 つの番号になる。
+    const root = move(one(box('A', 0), box('B', 13, 10, 0, 'b')), 'A', 1900, [[[10, 0], [13, 0]], [[10, 10], [13, 10]]]);
+    const next = insertVertex(merge(root, 1867, ['A', 'B']), 'RES1', 1880, [13, 0], [23, 0], [18, -1]);
+    expect(outlines(next, 'RES1')).toEqual([
+      '1867→1880 [0,0 0,10 10,10 10,0][13,0 13,10 23,10 23,0]',
+      '1880→1900 [0,0 0,10 10,10 10,0][13,0 13,10 23,10 23,0 18,-1]',
+      '1900→∞ [0,0 0,10 13,10 23,10 23,0 18,-1 13,0]',
+    ]);
+    expect(problems(next)).toEqual([]);
+  });
+});
+
 describe('同じ点の別々の角の片方だけが、より新しい年に動く主体（B513 に似た形）', () => {
   for (const [id, to, moved] of [
     ['A', 9, '[0,0 0,10 10,10 9,0][10,0 10,10 20,10 30,10 30,0 20,0]'],
@@ -244,9 +259,60 @@ describe('同じ点の別々の角の片方だけが、より新しい年に動�
       expect(problems(next)).toEqual([]);
     });
   }
+
+  // A と B は同じ点 (10,0) に別々の角を持ち、1900 年に片方だけが動く。N は離れていて、合体の後に (10,0) へ吸着する。
+  // A の 1880 年の名前の錨は、動く前の角の番号を合体より新しい年にも残し、まとめた角を新しい番号にする。
+  for (const [id, to] of [['B', 11], ['A', 9]] as const) {
+    it(`${id} の角だけが動く形: 1 つにまとめた角へ合体の後に吸着した地物は、動く側に付いて行かない`, () => {
+      const n: readonly Corner[] = [['n1', 8, -10], ['n2', 12, -10], ['n3', 10, -5]];
+      const start = project([
+        hist('A', [[1800, box('A', 0)], [1880, box('A', 0, 10, 0, '', 'A 改')]]),
+        hist('B', [[1800, box('B', 10, 10, 0, 'b')]]),
+        hist('N', [[1800, area('N', [n])]]),
+      ]);
+      const root = move(start, id, 1900, [[[10, 0], [to, 0]]]);
+      const next = snap(merge(root, 1867, ['A', 'B']), 'N', 1870, [10, -5], 'RES1', [10, 0]);
+      expect(outlines(next, 'N')).toEqual(['1800→1870 [10,-5 12,-10 8,-10]', '1870→∞ [10,0 12,-10 8,-10]']);
+      expect(problems(next)).toEqual([]);
+    });
+  }
+
+  it('より新しい年に初めて 1 つにまとめる角は、さらに新しい年の記録が同じ番号を別の座標で持つなら、新しい番号にする', () => {
+    // B は 1880 年に A の角と同じ点に接する。その B の角 c1 は、1950 年の記録が番号を替えずに (11,0) に持つ。c1 を合わせた形に
+    // 使い回すと、1950 年に同じ番号の角が 2 つの座標を持ち、B の変化が結果地物から消える。
+    const touching = (lon: number): readonly Corner[] => [['c1', lon, 0], ['bp22_0', 22, 0], ['bp22_10', 22, 10], ['c2', 10, 10]];
+    const root = project([
+      hist('A', [[1800, box('A', 0)]]),
+      hist('B', [[1800, box('B', 12, 10, 0, 'b')], [1880, area('B', [touching(10)])], [1950, area('B', [touching(11)])]]),
+    ]);
+    expect(problems(root)).toEqual([]);
+    const next = merge(root, 1867, ['B', 'A']);
+    expect(outlines(next, 'RES1')).toEqual([
+      '1867→1880 [0,0 0,10 10,10 10,0][12,0 12,10 22,10 22,0]',
+      '1880→1950 [0,0 0,10 10,10 22,10 22,0 10,0]',
+      '1950→∞ [0,0 0,10 10,10 10,0][10,10 11,0 22,0 22,10]',
+    ]);
+    expect(problems(next)).toEqual([]);
+  });
 });
 
 describe('穴・飛び地・経度 180 度をまたぐ主体', () => {
+  it('主体が 1 つになった後の輪も、1 つの形の中で輪の番号が重ならない', () => {
+    // A は 1918 年に終わる。B は同じ年に離れた領土 i を、1930 年にもう 1 つ j を得る。1930 年の B の記録では、輪の番号が
+    // i と j で入れ替わっている（輪の番号は並び順に付くので、1918 年の i と 1930 年の j が同じ番号）。
+    const main: readonly Corner[] = [['p10_0', 10, 0], ['p20_0', 20, 0], ['p20_10', 20, 10], ['p10_10', 10, 10]];
+    const isle = (n: string, x: number): readonly Corner[] => [[`${n}1`, x, 0], [`${n}2`, x + 5, 0], [`${n}3`, x + 5, 5], [`${n}4`, x, 5]];
+    const root = project([
+      hist('A', [[1800, box('A', 0), 1918]]),
+      hist('B', [[1800, area('B', [main])], [1918, area('B', [main, isle('i', 40)])], [1930, area('B', [main, isle('j', 60), isle('i', 40)])]]),
+    ]);
+    const next = merge(root, 1867, ['A', 'B']);
+    const feature = recordAt(next, 'RES1', 1930)?.feature;
+    const ids = feature?.kind === 'leaf' ? feature.shape.rings.map((r) => r.id) : [];
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(3);
+  });
+
   it('穴と離れた領土を持つ主体の変化を引き継ぎ、主体が 1 つになった後も穴と離れた領土が残る', () => {
     const hole: readonly Corner[] = [['h1', 13, 3], ['h2', 17, 3], ['h3', 17, 7], ['h4', 13, 7]];
     const main: readonly Corner[] = [['p10_0', 10, 0], ['p20_0', 20, 0], ['p20_10', 20, 10], ['p10_10', 10, 10]];
@@ -340,6 +406,31 @@ describe('続きの中で集約地物になる主体（仮決定 33）', () => {
     }
   });
 
+  it('直轄領を持たない集約地物になった主体に下位領域が居ない間は、結果地物も居ない', () => {
+    // C は 2000 年から下位領域 X だけを持つ。X は 2100 年に一度終わり、2200 年に戻る。D は 1950 年に終わる。
+    const x = box('X', 40);
+    const under = { ...x, feature: { ...x.feature, parentId: fid('C') } };
+    const { attributes, color } = box('C', 0).feature;
+    const country = (children: readonly string[]) => ({
+      feature: createAggregateFeature(fid('C'), attributes, color, children.map(fid)),
+      vertices: [],
+    });
+    const root = project([
+      hist('C', [[1800, box('C', 0)], [2000, country(['X'])], [2100, country([])], [2200, country(['X'])]]),
+      hist('D', [[1800, box('D', 10), 1950]]),
+      hist('X', [[2000, under, 2100], [2200, under]]),
+    ]);
+    expect(problems(root)).toEqual([]);
+    const next = merge(root, 1867, ['C', 'D']);
+    expect(problems(next)).toEqual([]);
+    expect(outlines(next, 'RES1')).toEqual([
+      '1867→1950 [0,0 0,10 10,10 20,10 20,0 10,0]',
+      '1950→2000 [0,0 0,10 10,10 10,0]',
+      '2000→2100 aggregate',
+      '2200→∞ aggregate',
+    ]);
+  });
+
   it('集約地物の間に下位領域が縮んでも、縮んだ所は直轄領に入らない', () => {
     const start = reparent(one(box('C', 0), box('D', 10), box('X', 40)), 2000, ['X'], 'C');
     const next = merge(move(start, 'X', 2300, [[[50, 0], [45, 0]], [[50, 10], [45, 10]]]), 1867, ['C', 'D']);
@@ -431,6 +522,39 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
       laterAnchorLines: ['「B」には、1880年からの錨があります。'],
     });
   });
+
+  describe('頂点の番号だけが替わった年', () => {
+    /** X と Y は同じ点に別々の番号の角で接する。Z は Y の北の隣で Y と角を共有し、W は Z の東の隣。1900 年の X と Y の合体で、Z の角の番号だけが替わる。 */
+    const renumbered = (start: DomainProject): DomainProject => {
+      const root = merge(start, 1900, ['X', 'Y']);
+      expect(vertexAt(root, 'Z', 1900, 10, 10)).not.toBe(vertexAt(root, 'Z', 1899, 10, 10));
+      return root;
+    };
+    const start = one(box('X', 0), box('Y', 10, 10, 0, 'y'), box('Z', 10, 10, 10, 'y'), box('W', 20, 10, 10, 'y'));
+    const SAME_SHAPE_TWICE = ['1850→1900', '1900→∞'];
+
+    it('歴史の錨は作るが、画面は何も言わない', () => {
+      const root = renumbered(start);
+      expect(noticeOf(root, 1850, ['Z', 'W'])).toEqual({ inheritedLines: [], laterAnchorLines: [] });
+      expect(outlines(merge(root, 1850, ['Z', 'W'], 'M'), 'M1').map((line) => line.split(' ')[0])).toEqual(SAME_SHAPE_TWICE);
+    });
+
+    it('主体どうしの境の中が同じ年に変わっていても、合わせた形が同じなら、引き継ぐ変化とは言わず、無くなる錨として言う', () => {
+      const root = renumbered(insertVertex(start, 'Z', 1900, [20, 10], [20, 20], [22, 15]));
+      const [first, second] = outlines(merge(root, 1850, ['Z', 'W'], 'M'), 'M1');
+      expect(second?.split(' [')[1]).toBe(first?.split(' [')[1]);
+      expect(noticeOf(root, 1850, ['Z', 'W'])).toEqual({
+        inheritedLines: [],
+        laterAnchorLines: ['「Z」には、1900年からの錨があります。', '「W」には、1900年からの錨があります。'],
+      });
+    });
+
+    it('同じ年に主体が終わるなら、終わりだけを言う', () => {
+      expect(noticeOf(renumbered(endAt(start, 'W', 1900)), 1850, ['Z', 'W']).inheritedLines).toEqual([
+        '1900年: 「W」が終わり、結果地物から「W」の部分が外れます。',
+      ]);
+    });
+  });
 });
 
 describe('合わせた形を作れない時点', () => {
@@ -445,8 +569,12 @@ describe('合わせた形を作れない時点', () => {
     const result = tryMerge(root, 1867, ['A', 'B']);
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     expect(result.status === PROCESS_STATUS.Rejected ? result.message : '').toBe(REFUSED);
-    // ダイアログも、確定する前に同じ文を出す。
+    // ダイアログも、確定する前に同じ文を断りとして出し、進む前提の行は出さない。
     const { features } = effectiveStateAt(root, timeOf(1867), calendar);
-    expect(mergeLaterNotice(root.histories, features, [fid('A'), fid('B')], timeOf(1867), calendar).inheritedLines).toEqual([REFUSED]);
+    expect(mergeLaterNotice(root.histories, features, [fid('A'), fid('B')], timeOf(1867), calendar)).toEqual({
+      refusal: REFUSED,
+      inheritedLines: [],
+      laterAnchorLines: [],
+    });
   });
 });

@@ -208,7 +208,9 @@ function joinRepeatedResultEntries(
  * after-state effective set (`nextFeatures` / `nextVertices`) plus the lifecycle ID
  * partitions the domain already computed:
  *   - `createdIds`: the new result feature (+ any new上位領域) — born here, get a
- *     fresh single-entry {@link FeatureHistory} anchored at `anchorTime`;
+ *     fresh {@link FeatureHistory} starting at `anchorTime`: one entry, except that a
+ *     末端地物 result also gets one entry per later time its shape changes
+ *     ({@link planResultSeries});
  *   - `deletedIds`: the targets whose identity ended (folded into the result) — removed
  *     from their containing anchor snapshot at `anchorTime` (their own history dropped
  *     when emptied, 片落とし禁止);
@@ -314,8 +316,8 @@ export function applyMergeProposal(
   // 居なくなる区間の外（時間的飛び地を挟んで戻る年）の直轄領は残る。
   histories = cutDirectDomainsOfMergeEndingTargets(histories, later.fates, calendar);
 
-  // 3. Created features (result feature + any new上位領域): a fresh single-entry
-  // history each, anchored at the anchor time (replacing defensively if the id exists).
+  // 3. Created features (result feature + any new上位領域): a fresh history each, starting
+  // at the anchor time (replacing defensively if the id exists).
   // **結果地物は、結合の主体のうち最も遅い終わりで終わる**（B77。`merge/result-period.ts`。確定の前の記録で、確定の
   // 年から途切れずに居続ける期間の終わりを数える）。新しく作る上位領域には終わりを書かない（結果地物が終わって下位領域を
   // 全て失えば、手順 7b でその年から自動で消える）。

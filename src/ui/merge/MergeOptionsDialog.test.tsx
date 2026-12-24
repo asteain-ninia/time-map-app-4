@@ -690,6 +690,29 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
     expect(within(screen.getByTestId('merge-options-later-anchors')).getAllByTestId('merge-later-anchors-ending')).toHaveLength(1);
   });
 
+  it('断りがあるときは、上位領域を選んでも、確定した後のことを言う文と直轄領の名前の欄を出さない', () => {
+    const dialog = (refusal: string | undefined) => (
+      <MergeOptionsDialog
+        parentCandidates={[{ featureId: asFeatureId('p'), displayName: '国 P', absent: true }]}
+        propertyCandidates={CANDIDATES}
+        buildNewProperties={buildNew}
+        parentAbsenceNotice={() => '居なくなる'}
+        emptiedNotice={() => ['自動で消える']}
+        directDomainPreview={() => ({ ownerId: asFeatureId('p'), ownerName: '国 P', defaultName: '国 P 直轄領', reused: false })}
+        refusal={refusal}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    );
+    const PREMISES = ['merge-parent-absent-notice', 'merge-parent-absence-notice', 'merge-emptied-notice', 'merge-direct-domain-notice', 'merge-direct-domain'];
+    const { rerender } = render(dialog(undefined));
+    fireEvent.click(screen.getByTestId('merge-parent-existing'));
+    for (const id of PREMISES) expect(screen.getByTestId(id)).toBeInTheDocument();
+    rerender(dialog('作れない'));
+    for (const id of PREMISES) expect(screen.queryByTestId(id)).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('作れない');
+  });
+
   it('後の年の錨が無ければ、欄ごと出さない', () => {
     render(
       <MergeOptionsDialog
@@ -718,6 +741,25 @@ describe('MergeToolController — 結合で消える地物の後の年の錨の�
       '「leaf-a」には、1500年からの錨があります。',
     ]);
     expect(screen.getAllByTestId('merge-inherited-line').map((p) => p.textContent)).toEqual(['1600年: 結果地物が終わります。']);
+    expect(screen.queryByTestId('merge-options-refusal')).toBeNull();
+    expect(screen.getByTestId('merge-options-confirm')).toBeEnabled();
+    unmount();
+  });
+
+  it('より新しい年の形を作れない合体は、断りを板の本文に出し、［結合を実行］を押せなくする', () => {
+    const refusal = '1900年の「leaf-a」と「leaf-b」を合わせた形を作れないため、結合できません。';
+    const { store, lastProposal, unmount } = mountMerge(() => ({ refusal, inheritedLines: [], laterAnchorLines: [] }));
+    openDialog(store);
+    expect(screen.getByRole('alert')).toBe(screen.getByTestId('merge-options-refusal'));
+    expect(screen.getByRole('alert')).toHaveTextContent(refusal);
+    expect(screen.queryByTestId('merge-options-inherited')).toBeNull();
+    expect(screen.queryByTestId('merge-later-anchors-ending')).toBeNull();
+    expect(screen.getByTestId('merge-options-confirm')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('merge-options-confirm'));
+    expect(lastProposal()).toBeNull();
+    // 選び直すことはできる。
+    fireEvent.click(screen.getByTestId('merge-options-cancel'));
+    expect(screen.queryByTestId('merge-options-dialog')).toBeNull();
     unmount();
   });
 });

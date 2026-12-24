@@ -3,10 +3,14 @@
 // 形: 四角を 2 段 × 3 列に並べ（上の段 A・B・C、下の段 P・Q・R。隣と角を共有する。B は無作為に、A・C とは共有せず下の Q とだけ
 // 共有する別の番号の角を持つ）、離れた所に Z を置く。どれかの地物に時間的飛び地を入れ、無作為な年に、角の移動・辺に頂点を足す・
 // この年に終わったことにする・所属変更（別の地物を下位領域に入れる）の本物の確定を重ねてから、無作為な年に 2 つか 3 つを
-// 画面と同じ束ねで合体する。
+// 画面と同じ束ねで合体する。主体の、合体した年より新しい年には、次の形を混ぜる。
+// - 終わる主体と、終わった後に時間的飛び地を挟んで戻る主体。
+// - 離れていた B が A の角と同じ点まで動いて、別々の番号の角が初めて重なる（より新しい年の番号の付け替え）。
+// - A が直轄領の無い集約地物になり、その下位領域 K が居ない間がある（ほかの主体は先に終わる。結果地物に土地の無い区間）。
 //
 // 確かめる性質（どの時点でも）:
 // 1. 結果地物の土地は、確定の前の記録でその時点に続いている主体の土地を合わせたものに等しい（続いている主体が無ければ居ない）。
+//    時間的飛び地の後に戻った主体の土地は入らない。
 // 2. 主体と同じ番号の角を引いていた地物は、確定の後、結果地物の側と同じ番号を引く。
 // 3. 主体・結果地物と、番号の付け替えを受けた地物のほかは、記録が 1 つも変わらない。付け替えを受けた地物も形は変わらない。
 // 4. 重なりが生まれない（競合解決に入らず確定し、データ整合性チェックが新しく何も言わない）。
@@ -17,8 +21,9 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { PROCESS_STATUS } from '../../domain/consistency/index';
-import { isDirectDomainLeaf, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
+import { createAggregateFeature, isDirectDomainLeaf, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
 import { asFeatureId } from '../../domain/ids';
+import { mergeTargetReturns } from '../../domain/merge/result-period';
 import { previewMergeResultSeries } from '../../domain/merge/result-series';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { buildForest, leafDescendantIds } from '../../domain/hierarchy/forest';
@@ -27,6 +32,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { periodicUnion } from '../../domain/promotion/periodic-union';
 import { sameLandAcrossSeam } from '../../domain/promotion/subtract-across-seam';
+import { ringShapeViolationsIntroduced } from '../ring-hierarchy-gate';
 import {
   area,
   box,
@@ -42,6 +48,7 @@ import {
   timeOf,
   tryMerge,
   type Corner,
+  type Record1,
 } from './fixtures-merge-result-series';
 
 const IDS = ['A', 'B', 'C', 'P', 'Q', 'R', 'Z'] as const;
@@ -68,34 +75,86 @@ const opArb: fc.Arbitrary<Op> = fc.record({
   dx: fc.integer({ min: -4, max: 4 }),
   dy: fc.integer({ min: -4, max: 4 }),
 });
+/** 主体の、合体した年より新しい年の終わり方。 */
+const fateArb = fc.record({
+  kind: fc.constantFrom('stays', 'stays', 'ends', 'returns'),
+  /** 終わる年（合体した年より新しい {@link YEARS} の何番目か）。 */
+  nth: fc.nat(5),
+  /** 終わりを、中身の無い歴史の錨で書くか。 */
+  empty: fc.boolean(),
+});
 const worldArb = fc.record({
+  form: fc.constantFrom('plain', 'plain', 'apart', 'hollow'),
+  fates: fc.tuple(fateArb, fateArb, fateArb),
   ownCorners: fc.boolean(),
   gap: fc.option(fc.record({ id: fc.constantFrom(...IDS), end: yearArb, back: yearArb, empty: fc.boolean() }), { nil: undefined }),
   ops: fc.array(opArb, { minLength: 1, maxLength: 5 }),
   targets: fc.constantFrom<readonly Id[]>(['A', 'B'], ['B', 'C'], ['A', 'B', 'C'], ['B', 'Q'], ['A', 'C'], ['A', 'Q'], ['P', 'Q', 'Z']),
   at: fc.constantFrom(50, 150, 200, 250, 350, 400),
 });
+type World = typeof worldArb extends fc.Arbitrary<infer T> ? T : never;
 
-function build(w: { readonly ownCorners: boolean; readonly gap: { id: Id; end: number; back: number; empty: boolean } | undefined }): DomainProject {
+/** その形で合体する主体（`apart` と `hollow` は A を含む組に替える）。 */
+function targetsOf(w: World): readonly Id[] {
+  if (w.form === 'apart') return w.targets.length === 3 ? ['A', 'B', 'C'] : ['A', 'B'];
+  return w.form === 'hollow' && !w.targets.includes('A') ? ['A', 'B'] : w.targets;
+}
+
+/** 合体した年より新しい {@link YEARS} の `nth` 番目（足りなければ頭へ戻る）。 */
+function laterYear(at: number, nth: number): number {
+  const later = YEARS.filter((y) => y > at);
+  return later[nth % later.length]!;
+}
+
+function build(w: World): DomainProject {
+  const targets = targetsOf(w);
   // 別の番号の角を持つ B は、上の辺で A・C と、下の辺で Q と接する。Q は下の辺の角を B の番号で引く。
-  const b = (n: string, lon: number, lat: number): Corner => [`${w.ownCorners ? 'b' : ''}${n}`, lon, lat];
+  const b = (n: string, lon: number, lat: number): Corner => [`${w.ownCorners || w.form === 'apart' ? 'b' : ''}${n}`, lon, lat];
+  // 離れている B の西の辺（下で、合体した年より新しい年に A の角と同じ点へ動かす）。
+  const west = w.form === 'apart' ? 12 : 10;
   const drawn = {
     A: box('A', 0),
-    B: area('B', [[b('p10_0', 10, 0), b('p20_0', 20, 0), b('p20_10', 20, 10), b('p10_10', 10, 10)]]),
+    B: area('B', [[b('p10_0', west, 0), b('p20_0', 20, 0), b('p20_10', 20, 10), b('p10_10', west, 10)]]),
     C: box('C', 20),
     P: box('P', 0, 10, -10),
-    Q: area('Q', [[['p10_-10', 10, -10], ['p20_-10', 20, -10], b('p20_0', 20, 0), b('p10_0', 10, 0)]]),
+    Q: area('Q', [[['p10_-10', 10, -10], ['p20_-10', 20, -10], b('p20_0', 20, 0), b('p10_0', west, 0)]]),
     R: box('R', 20, 10, -10),
     Z: box('Z', 60),
   };
-  return project(
-    IDS.map((id) => {
-      if (w.gap?.id !== id || w.gap.end >= w.gap.back) return hist(id, [[0, drawn[id]]]);
-      return w.gap.empty
-        ? hist(id, [[0, drawn[id]], [w.gap.end, null], [w.gap.back, drawn[id]]])
-        : hist(id, [[0, drawn[id], w.gap.end], [w.gap.back, drawn[id]]]);
-    }),
-  );
+  const hollowFrom = laterYear(w.at, 0);
+  const records = (id: Id): readonly Record1[] => {
+    const own = drawn[id];
+    const target = targets.indexOf(id);
+    if (w.form === 'hollow' && target >= 0) {
+      if (id !== 'A') return [[0, own, hollowFrom - 10 * target]];
+      const country = (children: readonly string[]) => ({
+        feature: createAggregateFeature(own.feature.id, own.feature.attributes, own.feature.color, children.map((c) => asFeatureId(c))),
+        vertices: [],
+      });
+      return [[0, own], [hollowFrom, country(['K'])], [hollowFrom + 30, country([])], [hollowFrom + 60, country(['K'])]];
+    }
+    const fate = target < 0 ? undefined : w.fates[target];
+    const absent =
+      fate !== undefined && fate.kind !== 'stays'
+        ? { end: laterYear(w.at, fate.nth), back: fate.kind === 'returns' ? laterYear(w.at, fate.nth) + 50 : undefined, empty: fate.empty }
+        : w.gap?.id === id && w.gap.end < w.gap.back
+          ? w.gap
+          : undefined;
+    if (absent === undefined) return [[0, own]];
+    const again: readonly Record1[] = absent.back === undefined ? [] : [[absent.back, own]];
+    return absent.empty ? [[0, own], [absent.end, null], ...again] : [[0, own, absent.end], ...again];
+  };
+  const k = box('K', 100);
+  const under = { ...k, feature: { ...k.feature, parentId: asFeatureId('A') } };
+  const root = project([
+    ...IDS.map((id) => hist(id, records(id))),
+    ...(w.form === 'hollow' ? [hist('K', [[hollowFrom, under, hollowFrom + 30], [hollowFrom + 60, under]])] : []),
+  ]);
+  expect(problems(root)).toEqual([]);
+  const touchYear = laterYear(w.at, w.fates[2].nth);
+  if (w.form !== 'apart' || recordAt(root, 'B', touchYear) === undefined) return root;
+  const touched = move(root, 'B', touchYear, [[[12, 0], [10, 0]], [[12, 10], [10, 10]]]);
+  return problems(touched).length === 0 ? touched : root;
 }
 
 /** 操作を 1 つ重ねる。その年に居ない・形が崩れる・重なる操作は捨てる。 */
@@ -122,7 +181,8 @@ function apply(root: DomainProject, op: Op): DomainProject {
   } catch {
     return root; // 確定の関門が断る操作（その年に直轄領を作れない所属変更など）。
   }
-  return problems(out).length === 0 ? out : root;
+  // ここの確定は画面の関門を通らないので、関門が断る形（自分と交わる・長さ 0 の辺）もここで捨てる。
+  return problems(out).length === 0 && ringShapeViolationsIntroduced(root, out).length === 0 ? out : root;
 }
 
 /** 記録にある時点の全部（錨の始まりと書かれた終わり）と、`at`。 */
@@ -146,6 +206,18 @@ function leavesAt(root: DomainProject, id: string, year: number): readonly LeafF
   return features.filter((f): f is LeafFeature => f.kind === 'leaf' && ids.includes(f.id));
 }
 
+/**
+ * 続いている主体 `going` の、その年の土地を作る末端地物。時間的飛び地の後に戻った主体は、続いている主体の下位領域に
+ * なる年も結果地物の下へ移らない（`domain/merge/later-anchors.ts` の先頭の決まり）ので、その土地は入れない。
+ */
+function subjectLeavesAt(root: DomainProject, targets: readonly Id[], going: ReadonlySet<string>, year: number): readonly LeafFeature[] {
+  const { features } = effectiveStateAt(root, timeOf(year), calendar);
+  const parentOf = new Map(features.map((f) => [String(f.id), f.parentId === undefined ? undefined : String(f.parentId)]));
+  const nearestTarget = (id: string | undefined): string | undefined =>
+    id === undefined || targets.some((t) => t === id) ? id : nearestTarget(parentOf.get(id));
+  return features.filter((f): f is LeafFeature => f.kind === 'leaf' && going.has(nearestTarget(String(f.id)) ?? ''));
+}
+
 function landOf(root: DomainProject, leaves: readonly LeafFeature[], year: number): GeoMultiPolygon {
   const { store } = effectiveStateAt(root, timeOf(year), calendar);
   const joined = periodicUnion(leaves.map((f) => resolveLeafShape(f.shape, store)!), [], 'record');
@@ -155,26 +227,37 @@ function landOf(root: DomainProject, leaves: readonly LeafFeature[], year: numbe
 
 const idsOf = (features: readonly Feature[]): ReadonlySet<string> => new Set(features.flatMap((f) => referencedVertexIds(f).map(String)));
 
-/** 1 つの例を確かめる。合体まで進めば真。 */
-function check(w: { readonly targets: readonly Id[]; readonly at: number; readonly before: DomainProject }): 'checked' | 'skipped' {
+/** 例の中で実際に通った、より新しい年の形。 */
+type Seen = 'checked' | 'change' | 'later-remap' | 'return' | 'end' | 'no-land';
+
+/** 1 つの例を確かめ、通った形を返す（合体まで進まなければ空）。 */
+function check(w: { readonly targets: readonly Id[]; readonly at: number; readonly before: DomainProject }): readonly Seen[] {
   const { targets, at, before } = w;
-  if (targets.some((id) => recordAt(before, id, at)?.feature.kind !== 'leaf')) return 'skipped';
+  if (targets.some((id) => recordAt(before, id, at)?.feature.kind !== 'leaf')) return [];
   const result = tryMerge(before, at, targets);
   expect(result.status).toBe(PROCESS_STATUS.Committed);
-  if (result.status !== PROCESS_STATUS.Committed) return 'skipped';
+  if (result.status !== PROCESS_STATUS.Committed) return [];
   const after = result.state;
   expect(problems(after)).toEqual([]);
   // 確定できる合体を、ダイアログの予告が「作れない」と言わない。
-  expect(previewMergeResultSeries(before.histories, targets.map((id) => asFeatureId(id)), timeOf(at), calendar)?.kind).toBe('ok');
+  const targetIds = targets.map((id) => asFeatureId(id));
+  const plan = previewMergeResultSeries(before.histories, targetIds, timeOf(at), calendar);
+  if (plan?.kind !== 'ok') throw new Error('確定できる合体の予告が、合わせた形を作れない');
+  const seen: Seen[] = ['checked'];
+  if (plan.steps.some((s) => s.changed.length > 0)) seen.push('change');
+  if (plan.remaps.length > 0) seen.push('later-remap');
+  if (mergeTargetReturns(before.histories, targetIds, timeOf(at), calendar).length > 0) seen.push('return');
+  if (plan.end !== null) seen.push('end');
 
   const years = yearsOf(before, at);
   const going = new Set<string>(targets);
   for (const year of years) {
     for (const id of [...going]) if (recordAt(before, id, year) === undefined) going.delete(id);
-    const subject = [...new Map([...going].flatMap((id) => leavesAt(before, id, year)).map((f) => [f.id, f])).values()];
+    const subject = subjectLeavesAt(before, targets, going, year);
     // 主体の後の年の下位領域は結果地物の下へ移るので、結果地物の土地はその下位領域と直轄領を合わせたもの。
     const own = leavesAt(after, 'RES1', year);
     expect(own.length > 0).toBe(subject.length > 0);
+    if (subject.length === 0 && going.size > 0 && !seen.includes('no-land')) seen.push('no-land');
     if (subject.length > 0) expect(sameLandAcrossSeam(landOf(after, own, year), landOf(before, subject, year))).toBe(true);
 
     const { features: wasAll, store: wasStore } = effectiveStateAt(before, timeOf(year), calendar);
@@ -211,7 +294,7 @@ function check(w: { readonly targets: readonly Id[]; readonly at: number; readon
     const joined = records.some((f) => f.kind === 'aggregate' || f.parentId !== undefined);
     if (!joined && ![...idsOf(records)].some((v) => targetVertices.has(v))) expect(now).toBe(history);
   }
-  return 'checked';
+  return seen;
 }
 
 const featuresOfAll = (root: DomainProject, ids: readonly string[]): readonly Feature[] =>
@@ -224,15 +307,16 @@ function pointOf(store: ReturnType<typeof effectiveStateAt>['store'], id: string
 
 describe('合体の結果地物の、より新しい年の形（性質）', () => {
   it('どの時点でも主体の土地の和に等しく、隣と同じ番号を引き、ほかの記録を変えず、重ならない', () => {
-    let checked = 0;
+    const counts: Record<Seen, number> = { checked: 0, change: 0, 'later-remap': 0, return: 0, end: 0, 'no-land': 0 };
     fc.assert(
       fc.property(worldArb, (w) => {
         const before = w.ops.reduce(apply, build(w));
-        if (check({ targets: w.targets, at: w.at, before }) === 'checked') checked += 1;
+        for (const seen of check({ targets: targetsOf(w), at: w.at, before })) counts[seen] += 1;
       }),
-      { numRuns: 60, seed: 20261224 },
+      { numRuns: 100, seed: 20261224 },
     );
-    // 捨てた例ばかりで通っていないこと。
-    expect(checked).toBeGreaterThan(30);
+    // 捨てた例ばかりで通っていないこと。より新しい年の形が、どれも実際に通っていること。
+    const atLeast: Record<Seen, number> = { checked: 60, change: 30, 'later-remap': 5, return: 10, end: 8, 'no-land': 10 };
+    for (const seen of Object.keys(atLeast) as Seen[]) expect(counts[seen], seen).toBeGreaterThanOrEqual(atLeast[seen]);
   }, 60_000);
 });

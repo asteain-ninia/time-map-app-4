@@ -27,7 +27,7 @@ import { firstOwnerHistories, recordedSliceAt } from '../hierarchy/existence';
 import { buildForest, leafDescendantIds } from '../hierarchy/forest';
 import { asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
-import type { PieceIdPorts } from '../piece-vertices';
+import { pieceCoordKey, type PieceIdPorts } from '../piece-vertices';
 import { childBoundaryCandidates } from '../promotion/materialize-over-time';
 import { createShape, RING_KIND, createHoleRing, createTerritoryRing, type Ring, type Shape } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
@@ -52,7 +52,10 @@ export interface MergeSeriesStep {
   readonly at: TimePoint;
   /** その時点からの形（続いている主体のどれも土地を持たなければ undefined。結果地物はその間居ない）。 */
   readonly land: MergeSeriesLand | undefined;
-  /** その時点に形が変わった主体。 */
+  /**
+   * その時点の形の変化を結果地物が引き継ぐ主体。形は座標で比べる: ほかの合体（結合）などで頂点の番号だけが替わった主体は
+   * 入らない。結果地物の座標が前と同じ（番号だけを替えるために歴史の錨を作る）時点では、空。
+   */
   readonly changed: readonly FeatureId[];
   /** その時点に終わった主体。 */
   readonly ended: readonly FeatureId[];
@@ -106,12 +109,25 @@ interface LeafRecord {
 
 /** 形の鍵（輪ごとの、頂点の番号と座標の並び）。輪の番号・始点・向き・並び順の違いは同じ形と読む。 */
 export function shapeKey(shape: Shape, store: VertexStore): string {
+  return ringsKey(shape, (id) => {
+    const c = getVertex(store, id)?.coordinate;
+    return `${id}@${String(c?.lon)},${String(c?.lat)}`;
+  });
+}
+
+/** 土地の輪郭の鍵（{@link shapeKey} から頂点の番号を除いたもの。経度 180 と -180 は同じ点と読む）。 */
+function outlineKey(shape: Shape, store: VertexStore): string {
+  return ringsKey(shape, (id) => {
+    const vertex = getVertex(store, id);
+    return vertex === undefined ? String(id) : pieceCoordKey(vertex.coordinate);
+  });
+}
+
+/** 輪ごとの、頂点の文字列 `pointOf` の並び（始点・向き・並び順を揃える）。 */
+function ringsKey(shape: Shape, pointOf: (id: VertexId) => string): string {
   return shape.rings
     .map((ring) => {
-      const points = ring.vertexIds.map((id) => {
-        const c = getVertex(store, id)?.coordinate;
-        return `${id}@${String(c?.lon)},${String(c?.lat)}`;
-      });
+      const points = ring.vertexIds.map(pointOf);
       let from = 0;
       for (let i = 1; i < points.length; i += 1) if (points[i]! < points[from]!) from = i;
       const forward = [...points.slice(from), ...points.slice(0, from)];
@@ -207,9 +223,13 @@ interface TargetLand {
   readonly leaves: readonly LeafRecord[];
   /** 自分の土地が無い集約地物の、下位領域 1 つ（先頭の決まり）。 */
   readonly childOnly: readonly LeafRecord[];
-  /** 土地の鍵（変わったかを見る）。 */
+  /** 土地の鍵（頂点の番号込み。変わったかを見る）。 */
   readonly key: string;
 }
+
+/** 主体の土地の輪郭の鍵（番号だけが替わったかを見る）。 */
+const landOutline = ({ leaves, childOnly }: TargetLand): string =>
+  [...leaves, ...childOnly].map((l) => outlineKey(l.feature.shape, l.store)).sort().join('/');
 
 /** 記録 `histories` から、主体のその時点の土地を読む口。 */
 function createLandReader(
@@ -301,19 +321,32 @@ export function planMergeResultSeries(input: MergeSeriesInput): MergeSeriesPlan 
   let previous = landsAt(at);
   let shape = first.shape;
   let key: string | undefined = shapeKey(shape, createVertexStore(first.vertices));
+  let outline: string | undefined = outlineKey(shape, createVertexStore(first.vertices));
   for (const t of candidateTimes(histories, runs, at, calendar)) {
     if (end !== null && compare(t, end, calendar) >= 0) break;
     const lands = landsAt(t);
     const before = previous;
     previous = lands;
-    const changed = lands.filter((l) => before.find((b) => b.featureId === l.featureId)?.key !== l.key).map((l) => l.featureId);
+    const beforeOf = (l: TargetLand): TargetLand | undefined => before.find((b) => b.featureId === l.featureId);
+    const touched = lands.filter((l) => beforeOf(l)?.key !== l.key);
     const ended = before.filter((b) => !lands.some((l) => l.featureId === b.featureId)).map((b) => b.featureId);
-    if (changed.length === 0 && ended.length === 0) continue;
+    if (touched.length === 0 && ended.length === 0) continue;
+    // 前の時点から、結果地物の輪郭が `next`（土地が無ければ undefined）に変わるときの、形の変わった主体。
+    const changedInto = (next: string | undefined): readonly FeatureId[] => {
+      if (next === outline) return [];
+      outline = next;
+      return touched
+        .filter((l) => {
+          const was = beforeOf(l);
+          return was === undefined || landOutline(was) !== landOutline(l);
+        })
+        .map((l) => l.featureId);
+    };
 
     const own = lands.flatMap((l) => l.leaves);
     const leaves = (own.length > 0 ? own : lands.flatMap((l) => l.childOnly).slice(0, 1)).map(naming.rename);
     if (leaves.length === 0) {
-      if (key !== undefined) steps.push({ at: t, land: undefined, changed, ended });
+      if (key !== undefined) steps.push({ at: t, land: undefined, changed: changedInto(undefined), ended });
       key = undefined;
       continue;
     }
@@ -337,10 +370,12 @@ export function planMergeResultSeries(input: MergeSeriesInput): MergeSeriesPlan 
       remaps.push({ at: t, remap, vertices: land.vertices });
       naming.add(remap, land.vertices);
     }
-    const nextKey = shapeKey(land.shape, createVertexStore(land.vertices));
+    const landStore = createVertexStore(land.vertices);
+    const nextKey = shapeKey(land.shape, landStore);
     if (nextKey === key) continue;
     key = nextKey;
     shape = keepRingIds(shape, land.shape);
+    const changed = changedInto(outlineKey(land.shape, landStore));
     steps.push({ at: t, land: { shape, vertices: land.vertices }, changed, ended });
   }
   return { kind: 'ok', steps, remaps, end };

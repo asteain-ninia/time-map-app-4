@@ -138,6 +138,27 @@ export function move(
   return applyEditProposal(root, createEditProposal(fid(id), timeOf(when), { feature, vertices, movedVertexRenames: renames }), calendar);
 }
 
+/** `id` の角 `from` を、`other` の角 `to` へ吸着する確定（`to` の頂点を共有する）。 */
+export function snap(
+  root: DomainProject,
+  id: string,
+  when: When,
+  from: readonly [number, number],
+  other: string,
+  to: readonly [number, number],
+): DomainProject {
+  const dragged = mustVertex(root, id, when, from[0], from[1]);
+  return applyEditProposal(
+    root,
+    createEditProposal(fid(id), timeOf(when), {
+      feature: mustRecord(root, id, when).feature,
+      vertices: [createVertex(dragged, createCoordinate(to[0], to[1]))],
+      sharePair: { dragged, target: mustVertex(root, other, when, to[0], to[1]) },
+    }),
+    calendar,
+  );
+}
+
 /** 辺 `a`→`b` の途中に頂点 `at` を足す確定（共有の辺なら、隣にも入る）。 */
 export function insertVertex(
   root: DomainProject,

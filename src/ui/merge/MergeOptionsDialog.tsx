@@ -107,6 +107,11 @@ export interface MergeOptionsDialogProps {
    * null でなければ、予告の文と直轄領の名前の欄を出す。
    */
   readonly directDomainPreview?: (gainingParentId: FeatureId) => DirectDomainPreview | null;
+  /**
+   * 結合できないと分かっているときの断りの文（`mergeLaterNotice`。結合できるなら無い）。あれば［結合を実行］を押せず、確定した
+   * 後のことを言う文と直轄領の名前の欄は出さない。
+   */
+  readonly refusal?: string | undefined;
   /** 結果地物が引き継ぐ変化の行（`mergeLaterNotice`）。空なら欄ごと出さない。 */
   readonly inheritedLines?: readonly string[];
   /**
@@ -174,6 +179,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const [inheritSourceId, setInheritSourceId] = useState<FeatureId | null>(initial.inheritSourceId);
   const [newPropertyName, setNewPropertyName] = useState<string>(initial.newPropertyName);
 
+  const refusal = props.refusal;
   const inheritedLines = props.inheritedLines ?? [];
   const laterAnchorLines = props.laterAnchorLines ?? [];
   // 消える地物が結合した年で終わることを言う 1 文。下の 2 つの欄のうち、後に出るほうに 1 回だけ出す。
@@ -216,18 +222,19 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
     return inheritSourceId !== null ? propertyInherit(inheritSourceId) : null;
   }, [propertyChoice, inheritSourceId, newPropertyName, buildNewProperties]);
 
-  // Confirm is blocked only when a chosen mode is missing its required input: an
-  // 既存 parent with no candidate selected, a 新規 parent with a blank name, or an
-  // 引き継ぎ with no source. None / a valid inherit always allows confirm.
+  // Confirm is blocked when the merge is known to be refused ({@link refusal}), or when a
+  // chosen mode is missing its required input: an 既存 parent with no candidate selected,
+  // a 新規 parent with a blank name, or an 引き継ぎ with no source.
   const canConfirm = useMemo<boolean>(() => {
+    if (refusal !== undefined) return false;
     if (parentChoice === PARENT_CHOICE.Existing && existingParentId === null) return false;
     if (parentChoice === PARENT_CHOICE.Create && newParentName.trim() === '') return false;
     if (propertyDecision === null) return false;
     return true;
-  }, [parentChoice, existingParentId, newParentName, propertyDecision]);
+  }, [refusal, parentChoice, existingParentId, newParentName, propertyDecision]);
 
   const absenceNotice =
-    parentChoice === PARENT_CHOICE.Existing && existingParentId !== null
+    refusal === undefined && parentChoice === PARENT_CHOICE.Existing && existingParentId !== null
       ? (props.parentAbsenceNotice?.(existingParentId) ?? null)
       : null;
 
@@ -235,20 +242,21 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const gainingParentId = mergeGainingParentId(parentDecision);
   const emptiedNotice = props.emptiedNotice;
   const emptiedLines = useMemo<readonly string[]>(
-    () => emptiedNotice?.(gainingParentId) ?? [],
-    [emptiedNotice, gainingParentId],
+    () => (refusal === undefined ? (emptiedNotice?.(gainingParentId) ?? []) : []),
+    [refusal, emptiedNotice, gainingParentId],
   );
 
   /** 選んだ置き場がその年に存在しない集約地物なら、その候補（確定すると、合体した年から存在する）。 */
   const absentParent =
-    parentChoice === PARENT_CHOICE.Existing
+    refusal === undefined && parentChoice === PARENT_CHOICE.Existing
       ? (parentCandidates.find((c) => c.absent && c.featureId === existingParentId) ?? null)
       : null;
 
   const directDomainPreviewOf = props.directDomainPreview;
   const directDomain = useMemo<DirectDomainPreview | null>(
-    () => (gainingParentId === undefined ? null : (directDomainPreviewOf?.(gainingParentId) ?? null)),
-    [directDomainPreviewOf, gainingParentId],
+    () =>
+      refusal !== undefined || gainingParentId === undefined ? null : (directDomainPreviewOf?.(gainingParentId) ?? null),
+    [refusal, directDomainPreviewOf, gainingParentId],
   );
   /** 分け残しの名前の上書き（空＝既定の名前を使う。所属変更の板と同じ。置き場を選び直すと空に戻る）。 */
   const [directDomainName, setDirectDomainName] = useDirectDomainName(
@@ -482,6 +490,13 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
             ))}
             {laterEnding}
           </fieldset>
+        )}
+
+        {/* 結合できない理由（所属変更の板と同じく、板の本文の下、ボタンの上）。 */}
+        {refusal !== undefined && (
+          <p className="merge-options-dialog__message" role="alert" data-testid="merge-options-refusal">
+            {refusal}
+          </p>
         )}
 
         <footer className="merge-options-dialog__footer">

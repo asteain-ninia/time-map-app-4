@@ -115,8 +115,8 @@ export interface MergeToolControllerProps<S> {
     | ((targetIds: readonly FeatureId[], gainingParentId: FeatureId) => DirectDomainPreview | null)
     | undefined;
   /**
-   * 結合した年より新しい年についての行（結果地物が引き継ぐ変化と、結合で消える地物の後の年の錨。B218）。数え方は確定と
-   * 同じ（ホストが渡す）。
+   * 結合した年より新しい年についての行（結果地物が引き継ぐ変化と、結合で消える地物の後の年の錨。B218）と、その年に合わせた
+   * 形を作れないときの断り。数え方は確定と同じ（ホストが渡す）。
    */
   readonly laterNotice?: ((targetIds: readonly FeatureId[]) => MergeLaterNotice) | undefined;
   /** U13 process-start adapter (host-bound; createLiveMergeBinding). */
@@ -500,7 +500,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // 一覧は対象が決まった後（ダイアログを開いている間）だけ数える。
   const hostLaterNotice = props.laterNotice;
   const choosing = merge.flow === MERGE_FLOW.Choosing;
-  const { inheritedLines, laterAnchorLines } = useMemo<MergeLaterNotice>(
+  const { refusal, inheritedLines, laterAnchorLines } = useMemo<MergeLaterNotice>(
     () => (choosing && hostLaterNotice !== undefined ? hostLaterNotice(merge.targetIds) : NO_MERGE_LATER_NOTICE),
     [choosing, hostLaterNotice, merge.targetIds],
   );
@@ -539,6 +539,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
             : {})}
           {...(emptiedNotice === undefined ? {} : { emptiedNotice })}
           {...(directDomainPreview === undefined ? {} : { directDomainPreview })}
+          refusal={refusal}
           inheritedLines={inheritedLines}
           laterAnchorLines={laterAnchorLines}
           carried={merge.carriedChoice}

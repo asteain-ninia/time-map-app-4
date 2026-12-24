@@ -114,6 +114,11 @@
   border-radius: 6px;
   font-size: 13px;
 }
+.merge-options-dialog__message {
+  margin: 0 0 8px;
+  color: #a33;
+  font-size: 12px;
+}
 .merge-options-dialog__footer {
   display: flex;
   justify-content: flex-end;
