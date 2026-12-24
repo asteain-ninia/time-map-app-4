@@ -22,6 +22,7 @@ import {
   SNAP_DISTANCE_MIN as DOMAIN_SNAP_DISTANCE_MIN,
   UNDO_STACK_SIZE_MIN as DOMAIN_UNDO_STACK_SIZE_MIN,
   VERTEX_MARKER_CAP_MIN as DOMAIN_VERTEX_MARKER_CAP_MIN,
+  isValidFlattening,
 } from '../../domain/persistence/settings-constraints';
 import {
   type AppSettings,
@@ -215,7 +216,7 @@ export function validateProjectSettings(
     // 空（上で言った）。
   } else if (!isFiniteNumber(draft.flattening)) {
     errors.push({ field: 'flattening', message: REJECTION.notANumber });
-  } else if (draft.flattening < 0 || draft.flattening >= 1) {
+  } else if (!isValidFlattening(draft.flattening)) {
     errors.push({ field: 'flattening', message: REJECTION.flatteningRange });
   }
 

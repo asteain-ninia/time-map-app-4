@@ -95,6 +95,9 @@ async function reparentMarked(page: Page, targets: readonly Target[], to: Destin
     await page.getByTestId('reparent-parent-create').check();
     await page.getByTestId('reparent-parent-create-name').fill(to.name);
   }
+  // 予告の試しが終わるまで待ち、その決定の差分を読む。
+  await expect(page.getByTestId('reparent-options-confirm')).toBeEnabled();
+  await expect(page.getByTestId('reparent-preview')).not.toContainText('確定前後の記録の差を調べています。');
   const preview = (await page.getByTestId('reparent-preview').textContent()) ?? '';
   await page.getByTestId('reparent-options-confirm').click();
   await expect(dialog).toHaveCount(0);
@@ -183,9 +186,9 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
       await jumpToYear(page, 3200);
       await selectRow(page, PERESSA);
       const preview = await reparentMarked(page, [PERESSA], { kind: 'existing', id: DERE.id, name: DERE.name });
-      // 押す前の板が、後の記録にも同じ所属を入れることを言う。
-      expect(preview).toContain('3400年');
-      expect(preview).toContain('所属を同じように変えます');
+      // 上位領域を終わらせても下位領域の3400年の錨は増えない（B191）。
+      // 実際の所属の結果を以下で見る。後の錨がある形はH6で確かめる。
+      expect(preview).not.toContain('「正統ノル王国」の0年の記録を直します。');
       expect(await parentAt(page, PERESSA, 3400)).toBe(DERE.name);
       await saveWithoutPreSave(page);
       expect(await reopenWithoutBoards(page, copy)).toBe('loaded');

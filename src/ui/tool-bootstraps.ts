@@ -218,6 +218,10 @@ export interface KnifeBootstrap<S> {
   readonly applyResolutionsFor: (
     proposal: EditProposal<SplitEditProposal>,
   ) => ApplyResolutions<S>;
+  /** 同じ提案を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  readonly applyResolutionsWithProgressFor: (
+    proposal: EditProposal<SplitEditProposal>,
+  ) => ApplyResolutionsWithProgress<S>;
 }
 
 export function createKnifeBootstrap(
@@ -302,6 +306,9 @@ export function createKnifeBootstrap(
   const applyResolutionsFor = (
     proposal: EditProposal<SplitEditProposal>,
   ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
+  const applyResolutionsWithProgressFor = (
+    proposal: EditProposal<SplitEditProposal>,
+  ): ApplyResolutionsWithProgress<DomainRoot> => live.applyResolutionsWithProgressFor(proposal);
 
   return {
     ids,
@@ -312,6 +319,7 @@ export function createKnifeBootstrap(
     resolveLeafShape,
     startProcess,
     applyResolutionsFor,
+    applyResolutionsWithProgressFor,
   };
 }
 
@@ -328,6 +336,10 @@ export interface RingEditBootstrap<S> {
   readonly applyResolutionsFor: (
     proposal: EditProposal<RingFeatureSnapshot>,
   ) => ApplyResolutions<S>;
+  /** 同じ提案を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  readonly applyResolutionsWithProgressFor: (
+    proposal: EditProposal<RingFeatureSnapshot>,
+  ) => ApplyResolutionsWithProgress<S>;
 }
 
 export function createRingEditBootstrap(
@@ -419,6 +431,9 @@ export function createRingEditBootstrap(
   const applyResolutionsFor = (
     proposal: EditProposal<RingFeatureSnapshot>,
   ): ApplyResolutions<DomainRoot> => bindingFor(proposal.snapshot).applyResolutionsFor(proposal);
+  const applyResolutionsWithProgressFor = (
+    proposal: EditProposal<RingFeatureSnapshot>,
+  ): ApplyResolutionsWithProgress<DomainRoot> => bindingFor(proposal.snapshot).applyResolutionsWithProgressFor(proposal);
 
   return {
     ids,
@@ -428,6 +443,7 @@ export function createRingEditBootstrap(
     featureAtPoint,
     startProcess,
     applyResolutionsFor,
+    applyResolutionsWithProgressFor,
   };
 }
 
@@ -444,6 +460,10 @@ export interface DrillBootstrap<S> {
   readonly applyResolutionsFor: (
     proposal: EditProposal<DrillEditProposal>,
   ) => ApplyResolutions<S>;
+  /** 同じ提案を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  readonly applyResolutionsWithProgressFor: (
+    proposal: EditProposal<DrillEditProposal>,
+  ) => ApplyResolutionsWithProgress<S>;
 }
 
 export function createDrillBootstrap(
@@ -500,6 +520,9 @@ export function createDrillBootstrap(
   const applyResolutionsFor = (
     proposal: EditProposal<DrillEditProposal>,
   ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
+  const applyResolutionsWithProgressFor = (
+    proposal: EditProposal<DrillEditProposal>,
+  ): ApplyResolutionsWithProgress<DomainRoot> => live.applyResolutionsWithProgressFor(proposal);
 
   return {
     ids,
@@ -509,6 +532,7 @@ export function createDrillBootstrap(
     featureAtPoint,
     startProcess,
     applyResolutionsFor,
+    applyResolutionsWithProgressFor,
   };
 }
 
@@ -530,6 +554,10 @@ export interface MergeBootstrap<S> {
   readonly applyResolutionsFor: (
     proposal: EditProposal<MergeProposal>,
   ) => ApplyResolutions<S>;
+  /** 同じ提案を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  readonly applyResolutionsWithProgressFor: (
+    proposal: EditProposal<MergeProposal>,
+  ) => ApplyResolutionsWithProgress<S>;
 }
 
 export function createMergeBootstrap(
@@ -593,6 +621,9 @@ export function createMergeBootstrap(
   const applyResolutionsFor = (
     proposal: EditProposal<MergeProposal>,
   ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
+  const applyResolutionsWithProgressFor = (
+    proposal: EditProposal<MergeProposal>,
+  ): ApplyResolutionsWithProgress<DomainRoot> => live.applyResolutionsWithProgressFor(proposal);
 
   return {
     ids,
@@ -604,6 +635,7 @@ export function createMergeBootstrap(
     resolveLeafShape,
     startProcess,
     applyResolutionsFor,
+    applyResolutionsWithProgressFor,
   };
 }
 
@@ -625,6 +657,10 @@ export interface ReparentBootstrap<S> {
   readonly applyResolutionsFor: (
     proposal: EditProposal<AffiliationSnapshot>,
   ) => ApplyResolutions<S>;
+  /** 同じ提案を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  readonly applyResolutionsWithProgressFor: (
+    proposal: EditProposal<AffiliationSnapshot>,
+  ) => ApplyResolutionsWithProgress<S>;
 }
 
 export function createReparentBootstrap(
@@ -682,6 +718,9 @@ export function createReparentBootstrap(
   const applyResolutionsFor = (
     proposal: EditProposal<AffiliationSnapshot>,
   ): ApplyResolutions<DomainRoot> => live.applyResolutionsFor(proposal);
+  const applyResolutionsWithProgressFor = (
+    proposal: EditProposal<AffiliationSnapshot>,
+  ): ApplyResolutionsWithProgress<DomainRoot> => live.applyResolutionsWithProgressFor(proposal);
 
   return {
     resolveFeatures,
@@ -692,5 +731,6 @@ export function createReparentBootstrap(
     resolveShapes,
     startProcess,
     applyResolutionsFor,
+    applyResolutionsWithProgressFor,
   };
 }

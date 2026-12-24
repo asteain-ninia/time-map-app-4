@@ -246,6 +246,8 @@ export function applyMergeProposal(
   // **結ぶ対象を失って下位領域を全て失う上位領域**（`snapshot.emptiedIds`）と、消える地物の元の上位領域（B243）は、
   // 所属変更と同じく、下位領域が居ない間だけ居なくする（`affiliation/emptied-parents.ts`）。居ない区間は押す前の
   // 板の予告と同じ計画から取る。結果の地物は確定の年からずっと行き先の下に居る。
+  // 結合の後も続く結ぶ対象（混在の結合の末端）が、後の年に、結合で消える地物だけを下位領域に持つ年も同じに居なくする
+  // （それだけを下位領域に持つ上位領域も）。計画から外すのは、手順 1 が自分で区間を切る、結合で消える地物だけ。
   const createdSet = new Set<FeatureId>(snapshot.createdIds);
   let gainingId = afterById.get(snapshot.resultFeatureId)?.parentId;
   // 結果地物と、新しく作る上位領域のうち、いちばん上のもの（既にある上位領域 `gainingId` のすぐ下。手順 8）。
@@ -272,6 +274,7 @@ export function applyMergeProposal(
     root.histories,
     snapshot.emptiedIds,
     snapshot.targetIds,
+    snapshot.deletedIds,
     gainingId,
     anchorTime,
     calendar,
@@ -417,7 +420,13 @@ export function applyMergeProposal(
       if (range.length === 0) return;
     }
     const children = partial.get(parentId) ?? new Map<FeatureId, readonly TimeInterval[] | null>();
-    children.set(childId, range);
+    // 結合の後も続く結ぶ対象は、下位領域を全て失って切られる下位領域（全部の年を揃える）としても、結ぶ対象（元の上位領域の
+    // 下に居なくなる区間を揃える）としても来る。範囲は合わせる。後から来た狭い範囲で置き換えると、切った年の一覧に残る。
+    const known = children.get(childId);
+    children.set(
+      childId,
+      range === null || known === null ? null : known === undefined ? range : mergeIntervals([...known, ...range], calendar),
+    );
     partial.set(parentId, children);
   };
   for (const [parentId, children] of childrenToResyncAfterCut(root.histories, emptiedParents, calendar)) {

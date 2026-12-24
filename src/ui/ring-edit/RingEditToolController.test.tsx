@@ -495,18 +495,18 @@ describe('RingEditToolController — ring delete (FR-24)', () => {
   });
 });
 
-// --- 1 辺で経度 180 度以上を渡るリング (N-51 / 技術方針 §6.8) -----------------
+// --- 世界を一周するリング (N-51 / 技術方針 §6.8) -----------------
 
 describe('RingEditToolController — 保存できない長さの辺は画面で断る (N-51)', () => {
-  it('1 辺で経度 180 度以上を渡るリングを確定すると、断りの理由が日本語で出る', () => {
+  it('世界を一周するリングを確定すると、断りの理由が日本語で出る', () => {
     const h = mountRing();
     activateRing(h.store);
     selectTargetFace();
-    // 面の外から描き始めるので飛び地。1 本目の辺が −170° → 170° の 340 度になる ――
-    // 保存して読み直すと必ず別の形になるので、確定させずに理由を出す。
+    // 面の外から描き始めるので飛び地。打った辺はどれも短いが、閉じる辺が 340 度になる ――
+    // 短いほうへつなぐ点が無く、保存できないので、確定させずに理由を出す。
     clickInput(-170, 50);
-    clickInput(170, 50);
     clickInput(0, 70);
+    clickInput(170, 50);
     fireEvent.click(screen.getByTestId('ring-edit-confirm'));
     expect(h.startProcess).not.toHaveBeenCalled();
     expect(screen.getByTestId('ring-edit-message').textContent).toContain('世界を半周以上');
@@ -930,6 +930,39 @@ describe('RingEditToolController — 重なりで止まっている間 (B97 / �
       fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
     });
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('3');
+    h.unmount();
+  });
+
+  it('B491: 解決の画面を閉じた Esc・Enter を押しっぱなしにしても、戻った点を捨てず、確定し直しもしない', () => {
+    let resume: (() => void) | undefined;
+    const onConflicts = vi.fn((_result: unknown, _proposal: unknown, _drawnShape: boolean, back: () => void) => {
+      resume = back;
+    });
+    const h = mountRing(conflictsPendingOutcome, undefined, undefined, onConflicts);
+    activateRing(h.store);
+    selectTargetFace();
+    clickInput(1, 1);
+    clickInput(3, 1);
+    clickInput(3, 3);
+    clickInput(1, 3);
+    fireEvent.click(screen.getByTestId('ring-edit-confirm'));
+    act(() => resume!());
+    for (const key of ['Escape', 'Escape', 'Escape', 'Enter', 'Enter']) {
+      act(() => {
+        fireEvent.keyDown(document.body, { key, repeat: true });
+      });
+    }
+    expect(screen.queryByTestId('ring-edit-draft-discard-confirm')).toBeNull();
+    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('4');
+    expect(onConflicts).toHaveBeenCalledTimes(1);
+    // 離して押し直した Esc は、今までどおり描きかけを捨てる段へ進む。
+    act(() => {
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+    });
+    expect(
+      screen.queryByTestId('ring-edit-draft-discard-confirm') !== null ||
+        screen.getByTestId('ring-edit-vertex-count').textContent === '0',
+    ).toBe(true);
     h.unmount();
   });
 

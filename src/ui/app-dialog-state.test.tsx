@@ -6,10 +6,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { withAutoColorEnabled } from '../domain/attributes';
+import { MSG_INTERNAL_ERROR } from '../domain/consistency/index';
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { planEnding } from '../domain/affiliation/interval-edit';
 import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/deletion/fixtures';
-import { FEATURE_KIND, createLeafFeature, createLineFeature } from '../domain/feature';
+import { FEATURE_KIND, createLeafFeature, createLineFeature, referencedVertexIds } from '../domain/feature';
 import { effectiveParentId } from '../domain/hierarchy/effective-parent';
 import { asAnchorId, asVertexId } from '../domain/ids';
 import { checkConsistency, NEVER_EXISTS_DETAIL, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
@@ -23,6 +24,7 @@ import { buildEmptyProject } from './file-ops/save-context';
 import { REPAIR_STRINGS, UNSAVED_STRINGS } from './file-ops/strings';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
+import { RING_BREAK_PHRASE_TEXT } from './strings';
 import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { KNIFE_TOOL_TEXT } from './knife/strings';
 import { RING_EDIT_STRINGS } from './ring-edit/strings';
@@ -283,7 +285,7 @@ it.each([
   expect(app.store.getState().mode).toBe(before.mode);
   expect(app.text(count)).toBe(String(points.length));
   expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-  await app.click('draft-discard-keep');
+  await app.click('draft-discard-confirm-cancel');
   expect(app.store.getState().mode).toBe(before.mode);
   expect(app.store.getState().activeTool).toBe(before.activeTool);
   expect(app.text(count)).toBe(String(points.length));
@@ -291,7 +293,7 @@ it.each([
   await requestLock();
   await app.click(layer + '-draft-discard-yes');
   expect(app.has('draft-discard-confirm')).toBe(true);
-  await app.click('draft-discard-drop');
+  await app.click('draft-discard-confirm-confirm');
   expect(app.store.getState().mode).toBe(EDIT_MODE.View);
   expect(app.store.getState().activeTool).toBeNull();
   expect(app.store.getState().activeFeature).toBe(fid('g'));
@@ -318,11 +320,11 @@ it.each(['button', 'menu'] as const)('B414: 右欄の打ちかけだけでも、
   await lock();
   expect(app.store.getState().mode).toBe(before.mode);
   expect(app.has('draft-discard-confirm')).toBe(true);
-  await app.click('draft-discard-keep');
+  await app.click('draft-discard-confirm-cancel');
   expect(app.store.getState().mode).toBe(before.mode);
   expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
   await lock();
-  await app.click('draft-discard-drop');
+  await app.click('draft-discard-confirm-confirm');
   expect(app.store.getState().mode).toBe(EDIT_MODE.View);
   expect(app.has('draft-discard-confirm')).toBe(false);
   await app.click('mode-view');
@@ -354,25 +356,52 @@ it('B414: 道具の描きかけだけなら先の確認だけで鍵を閉じる'
   expect(app.has('draft-discard-confirm')).toBe(false);
 });
 
-it('B414: 確認の間に別の入力へ替わっていたら古い承認で鍵を閉じない', async () => {
-  const app = await mount(quietWorld());
-  await startEditing(app, 1150, 'g');
-  await draftName(app);
-  const before = app.store.getState();
-  await app.click('mode-view');
-  expect(app.has('draft-discard-confirm')).toBe(true);
-  // jsdomでは覆いの裏にもイベントを出せる。古い承認を受ける関門の反証。
-  act(() => {
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '別の入力' } });
-  });
-  await app.flush();
-  await app.click('draft-discard-drop');
-  expect(app.store.getState().mode).toBe(before.mode);
-  expect(app.store.getState().domain).toBe(before.domain);
-  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('別の入力');
-  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
-});
 
+describe('右サイドバーの入力を捨てる前の確認は画面全体を覆う', () => {
+  // 覆い越しの押下が届かないことは jsdom では測れない（E2E の走査が見る）。ここでは、確認が
+  // 鍵盤を持ち、背後の打鍵が記録にも選択にも届かないことと、Esc・焦点の決まりを見る。
+  it('出ている間は鍵盤の持ち主が確認で、背後の打鍵は届かず、Esc で元の場所へ戻る', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await draftName(app);
+    await app.click('feature-list-item-c');
+    const dialog = screen.getByTestId('draft-discard-confirm');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(app.has('draft-discard-confirm-backdrop')).toBe(true);
+    expect(dialog).toHaveFocus();
+    expect(app.text('app-focus-owner')).toBe('modal');
+    const before = app.store.getState();
+    await app.key('Delete');
+    await app.key('k', { ctrlKey: true, code: 'KeyK' });
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.has('delete-impact')).toBe(false);
+    expect(app.store.getState().domain).toBe(before.domain);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    // 押したままの Esc の繰り返しは答えにしない。押し直した Esc は［元の場所へ戻る］。
+    await app.key('Escape', { repeat: true });
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    await app.key('Escape');
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    expect(app.text('app-focus-owner')).not.toBe('modal');
+  });
+
+  it('年を動かして出た確認でも同じ覆いで出て、捨てると動いた先の年に残る', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await draftName(app);
+    await app.moveTo(1151);
+    const dialog = screen.getByTestId('draft-discard-confirm');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(app.text('app-focus-owner')).toBe('modal');
+    await app.click('draft-discard-confirm-confirm');
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(app.store.getState().currentTime.year).toBe(1151);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).not.toHaveValue('編集中');
+  });
+});
 
 describe('B370: 下位領域の一覧だけの錨の開始を動かす', () => {
   const priorYear = timePointYear(1000);
@@ -478,6 +507,190 @@ describe('B464・B465: 地図の角選択・履歴・共有解除の配線', () 
       await app.moveTo(year);
       expect([...app.store.getState().selection.vertexIds]).toEqual([year<1150?asVertexId('a1'):mark?.to]);
     }
+  });
+});
+
+describe('B478: 共有解除後の吸着の抑えを履歴と一緒に戻す', () => {
+  async function setup(singleSharedCorner = false, autoColor = true) {
+    const a = leafTile('a', -20, -12, 20, 24);
+    // 一つの角だけを共有する場合、その解除で隣接関係が消えて自動配色が走る。
+    const b = leafTile('b', 0, singleSharedCorner ? 12 : -12, 20, 24, undefined, [a]);
+    const c = leafTile('c', 40, 30, 20, 24);
+    const app = await mount({ ...buildEmptyProject(), histories: [a, b, c].map((tile) =>
+      history(String(tile.feature.id), [{ year: 1000,
+        features: [{ ...tile.feature, color: withAutoColorEnabled(tile.feature.color, autoColor) }],
+        vertices: tile.vertices }])) });
+    await startEditing(app, 1150, 'a');
+    await app.click('tool-edit.vertex');
+    const time = app.store.getState().currentTime;
+    const old = b.vertices.find((v) => v.coordinate.lon === 0 && v.coordinate.lat === 12)!.id;
+    const root = () => app.store.getState().domain;
+    const ids = (name: string) => referencedVertexIds(featureByIdAt(root(), time, fid(name))!);
+    const beforeUnshare = root();
+    expect(ids('a')).toContain(old);
+    await app.rightClick('map-input-layer', 0, 12);
+    const unshare = screen.getByTestId('context-menu').querySelector('[data-item-kind="unshare"]');
+    expect(unshare).not.toBeNull();
+    act(() => fireEvent.click(unshare!));
+    await app.flush();
+    const detached = root();
+    expect(ids('a')).not.toContain(old);
+    const checkDragged = async (
+      from: readonly [number, number],
+      to: readonly [number, number],
+    ) => {
+      const before = root();
+      await app.drag(from, to);
+      const after = root();
+      expect(after).not.toBe(before);
+      expect(ids('a')).not.toContain(old);
+      expect(leafShapeAt(after, time, fid('a'))![0]![0]).toContainEqual({ lon: to[0], lat: to[1] });
+      expect(ids('b')).toContain(old);
+      expect(checkConsistency(after, CAL).ok).toBe(true);
+    };
+    const undo = async () => { await app.key('z', { ctrlKey: true }); };
+    const redo = async () => {
+      await app.click('menu-edit');
+      const item = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditRedo]));
+      expect(item).toBeDefined();
+      act(() => fireEvent.click(item!));
+      await app.flush();
+    };
+    return { app, beforeUnshare, detached, root, old, ids, checkDragged, undo, redo };
+  }
+
+  it('短い引きの取り消し後、同じ角を短く引いても元の相手へ吸着し直さない', async () => {
+    const h = await setup();
+    await h.checkDragged([0, 12], [-4, 10]);
+    await h.undo();
+    expect(h.root()).toBe(h.detached);
+    expect(h.ids('a')).not.toContain(h.old);
+    await h.checkDragged([0, 12], [-4, 10]);
+  });
+
+  it('取り消し・やり直しを複数回繰り返した根でも新しい番号の角への抑えが残る', async () => {
+    const h = await setup();
+    await h.checkDragged([0, 12], [-4, 10]);
+    const moved = h.root();
+    for (let i = 0; i < 3; i += 1) {
+      await h.undo();
+      expect(h.root()).toBe(h.detached);
+      await h.redo();
+      expect(h.root()).toBe(moved);
+    }
+    // 動かした頂点は違う番号。やり直し後のその番号の角を引いても抑えが効く。
+    await h.checkDragged([-4, 10], [-2, 11]);
+  });
+
+  it('共有解除そのものを取り消すと元の共有が戻り、やり直した根でだけ抑えが戻る', async () => {
+    const h = await setup();
+    await h.undo();
+    expect(h.root()).toBe(h.beforeUnshare);
+    expect(h.ids('a')).toContain(h.old);
+    await h.redo();
+    expect(h.root()).toBe(h.detached);
+    expect(h.ids('a')).not.toContain(h.old);
+    await h.checkDragged([0, 12], [-4, 10]);
+  });
+
+  it.each([true, false])('B478: 一つの共有角の解除とUndo/Redo後も短く引ける（自動配色 %s）', async (auto) => {
+    const h = await setup(true, auto);
+    const colors = (root: DomainProject) => ['a','b','c'].map(id =>
+      featureByIdAt(root, timePointYear(1150), fid(id))!.color);
+    const beforeColors = colors(h.beforeUnshare);
+    const detachedColors = colors(h.detached);
+    // 色の変わらない材料ではこの不具合を踏めない。自動配色だけ切った対照も置く。
+    if (auto) expect(detachedColors).not.toEqual(beforeColors);
+    else expect(detachedColors).toEqual(beforeColors);
+    await h.undo();
+    expect(h.root()).toBe(h.beforeUnshare);
+    expect(colors(h.root())).toEqual(beforeColors);
+    expect(h.ids('a')).toContain(h.old);
+    await h.redo();
+    expect(colors(h.root())).toEqual(detachedColors);
+    expect(h.ids('a')).not.toContain(h.old);
+    // 先に画面からの症状を固定する。根の同一性だけで済ませない。
+    const redoRoot = h.root();
+    await h.checkDragged([0, 12], [-4, 10]);
+    expect(redoRoot).toBe(h.detached);
+  });
+
+  it('半径の外へ引いた確定の取り消しでは抑えを戻し、やり直し後は普通に吸着できる', async () => {
+    const h = await setup();
+    await h.checkDragged([0, 12], [-10, 6]);
+    const outside = h.root();
+    await h.undo();
+    expect(h.root()).toBe(h.detached);
+    await h.checkDragged([0, 12], [-4, 10]);
+    // 別の分岐で、半径外への確定をやり直すと、解けた状態に戻る。
+    await h.undo();
+    await h.checkDragged([0, 12], [-10, 6]);
+    const newOutside = h.root();
+    expect(newOutside).not.toBe(outside);
+    await h.undo();
+    await h.redo();
+    expect(h.root()).toBe(newOutside);
+    await h.app.drag([-10, 6], [-4, 10]);
+    expect(h.ids('a')).toContain(h.old);
+    expect(checkConsistency(h.root(), CAL).ok).toBe(true);
+  });
+
+  it('別の地物を選んでも無関係な頂点には抑えが及ばず、元の相手側を引く抑えは残る', async () => {
+    const h = await setup();
+    const state = h.app.store.getState();
+    const tracker = state.getUnshareSuppression();
+    const unrelated = h.ids('c')[0]!;
+    act(() => state.setActiveFeature(fid('c')));
+    await h.app.flush();
+    expect(tracker.targets(h.app.store.getState(), unrelated, { lon: 40, lat: 30 }, 7.3,
+      (p) => ({ x: p.lon, y: p.lat }), () => ({ lon: 0, lat: 12 }))).toEqual([]);
+    const detachedId = h.ids('a').find((id) =>
+      verticesAt(h.root(), state.currentTime).byId.get(id)?.coordinate.lon === 0 &&
+      verticesAt(h.root(), state.currentTime).byId.get(id)?.coordinate.lat === 12)!;
+    expect(detachedId).not.toBe(h.old);
+    act(() => state.setActiveFeature(fid('b')));
+    await h.app.flush();
+    const before = h.root();
+    await h.app.drag([0, 12], [4, 10]);
+    expect(h.root()).not.toBe(before);
+    expect(h.ids('a')).toContain(detachedId);
+    expect(h.ids('b')).not.toContain(detachedId);
+    expect(leafShapeAt(h.root(), state.currentTime, fid('b'))![0]![0]).toContainEqual({ lon: 4, lat: 10 });
+    expect(checkConsistency(h.root(), CAL).ok).toBe(true);
+  });
+
+  it('年を行き来して同じ根へ戻っても前の年の抑えを復活させない', async () => {
+    const h = await setup();
+    await h.app.moveTo(1200);
+    await h.app.moveTo(1150);
+    expect(h.root()).toBe(h.detached);
+    await h.app.drag([0, 12], [-4, 10]);
+    expect(h.ids('a')).toContain(h.old);
+  });
+});
+
+describe('B483: 相手の同じ輪の角へ共有角を引く', () => {
+  it('地図の道具から、相手の輪の別の角に向けて引いても内部エラーにしない', async () => {
+    const a = leafTile('a', -20, -12, 20, 24);
+    const b = leafTile('b', 0, -12, 4, 24, undefined, [a]);
+    const app = await mount({ ...buildEmptyProject(), histories: [a, b].map((tile) =>
+      history(String(tile.feature.id), [{ year: 1000, features: [tile.feature], vertices: tile.vertices }])) });
+    await startEditing(app, 1150, 'a');
+    await app.click('tool-edit.vertex');
+    const before = app.store.getState().domain;
+    const time = app.store.getState().currentTime;
+    const target = b.vertices.find(v => v.coordinate.lon === 4 && v.coordinate.lat === 12)!.id;
+    expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
+    await app.drag([0, 12], [4, 12]);
+    const after = app.store.getState().domain;
+    // 候補の段で吸着を外す通常の経路は旧版でもこの形を断っていた。
+    // 引かずに終わる空振りでなく、隣の輪に長さ0の辺が生じるための断りである。
+    expect(after).toBe(before);
+    expect(app.text('statusbar-result')).toContain(RING_BREAK_PHRASE_TEXT.zeroLengthEdge);
+    expect(app.text('statusbar-result')).toContain('leaf-b');
+    expect(app.text('statusbar-result')).not.toContain(MSG_INTERNAL_ERROR);
+    expect(referencedVertexIds(featureByIdAt(after, time, fid('a'))!)).not.toContain(target);
+    expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
   });
 });
 
@@ -923,7 +1136,7 @@ describe('B400: ほかの入口で入力が失われる前に聞く', () => {
       expect(app.has('draft-discard-confirm')).toBe(true);
       expect(field()).toHaveValue('編集中');
 
-      await app.click('draft-discard-drop');
+      await app.click('draft-discard-confirm-confirm');
       const after = app.store.getState();
       expect(after.domain).toBe(undone.domain);
       expect(after.ledger.marked).toBe(marks);
@@ -931,7 +1144,7 @@ describe('B400: ほかの入口で入力が失われる前に聞く', () => {
       expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
       return;
     }
-    await app.click(answer === 'keep' ? 'draft-discard-keep' : 'draft-discard-drop');
+    await app.click(answer === 'keep' ? 'draft-discard-confirm-cancel' : 'draft-discard-confirm-confirm');
     expect(app.has('draft-discard-confirm')).toBe(false);
     if (answer === 'keep' || answer === 'stale') {
       expect(app.store.getState().domain).toBe(before);
@@ -986,7 +1199,7 @@ describe('B400: ほかの入口で入力が失われる前に聞く', () => {
     if (answer !== 'palette') {
       expect(app.store.getState().domain).toBe(before);
       expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-      await app.click(answer === 'drop' ? 'draft-discard-drop' : 'draft-discard-keep');
+      await app.click(answer === 'drop' ? 'draft-discard-confirm-confirm' : 'draft-discard-confirm-cancel');
       expect(app.has('draft-discard-confirm')).toBe(false);
     }
     const after = app.store.getState().domain;
@@ -1104,7 +1317,7 @@ describe('プロパティを入れている間の、編集メニューの「元�
     await undoFromMenu(app);
     expect(featureByIdAt(app.store.getState().domain, currentTime, east.id)).toBeUndefined();
     const afterUndo = app.store.getState().activeFeature;
-    await app.click('draft-discard-drop');
+    await app.click('draft-discard-confirm-confirm');
     expect(app.store.getState().activeFeature).toBe(afterUndo);
   });
 
@@ -1756,7 +1969,7 @@ describe('B233: 終了の操作は表示中の日付を保つ', () => {
     await app.flush();
     if (route === 'draft') {
       expect(app.has('draft-discard-confirm')).toBe(true);
-      await app.click('draft-discard-drop');
+      await app.click('draft-discard-confirm-confirm');
     }
     if (route === 'confirm') {
       expect(app.text('end-here-impact')).toContain(label);
@@ -2083,7 +2296,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
       expect(name().value).toBe(expectedDraft);
       await app.click('backup-row');
     }
-    expect(app.has('draft-discard-drop')).toBe(false);
+    expect(app.has('draft-discard-confirm-confirm')).toBe(false);
     expect(app.has('unsaved-dialog')).toBe(false);
     expect(app.store.getState().domain).not.toBe(before);
     expect(app.has('knife-point-count')).toBe(false);
@@ -2138,7 +2351,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     await app.click('unsaved-discard');
     expect(pick).toHaveBeenCalledOnce();
     expect(app.store.getState().domain).not.toBe(before);
-    expect(app.has('draft-discard-drop')).toBe(false);
+    expect(app.has('draft-discard-confirm-confirm')).toBe(false);
     expect(app.has('unsaved-dialog')).toBe(false);
   });
 
@@ -2274,7 +2487,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
       expect(app.store.getState().domain).not.toBe(before);
       expect(screen.queryByDisplayValue(propertyDraft)).not.toBeInTheDocument();
       expect(app.has('knife-point-count')).toBe(false);
-      expect(app.has('draft-discard-drop')).toBe(false);
+      expect(app.has('draft-discard-confirm-confirm')).toBe(false);
     } else {
       expect(app.store.getState().domain).toBe(before);
       expect(input).toHaveValue(propertyDraft);
@@ -2544,144 +2757,6 @@ describe('B35: 文書の入れ替えと分断線', () => {
   });
 });
 
-it.each([0, 1])('B430: 終了の素性確認中に分断線を %i 点から描き足すと、両方の入力を残す', async (initial) => {
-  const app = await mount(quietWorld());
-  await startEditing(app, 1150, 'g');
-  await app.click('tool-edit.knife');
-  await app.tap('knife-input-layer', 45, 35);
-  const points = [[44, 41], [44, 29]] as const;
-  if (initial === 1) await app.tap('knife-input-layer', ...points[0]);
-  await draftName(app);
-  const before = app.store.getState().domain;
-  await app.click('end-here');
-  expect(app.has('draft-discard-confirm')).toBe(true);
-  expect(app.has('knife-draft-discard-confirm')).toBe(false);
-  for (const [lon, lat] of points.slice(initial)) await app.tap('knife-input-layer', lon, lat);
-  expect(app.text('knife-point-count')).toBe('2');
-  await app.click('draft-discard-drop');
-  expect(app.has('draft-discard-confirm')).toBe(false);
-  expect(app.store.getState().domain).toBe(before);
-  expect(app.text('app-can-undo')).toBe('0');
-  expect(app.text('knife-point-count')).toBe('2');
-  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
-});
-
-it.each([
-  'knife-ready', 'selection', 'bulk-first-grows', 'bulk-first-stable', 'free-add',
-] as const)('B430: 全年削除の素性確認が開いたあとに面を掴んで描く: %s', async (initial) => {
-  const app = await mount(quietWorld());
-  await startEditing(app, 1150, 'g');
-  await app.click(initial === 'selection' ? 'tool-edit.select' : 'tool-edit.knife');
-  expect(app.has('knife-confirm-cut')).toBe(false);
-  await draftName(app);
-  const { domain: before, currentTime: at } = app.store.getState();
-  if (initial === 'bulk-first-grows' || initial === 'bulk-first-stable') {
-    await app.click('ledger-mark-g');
-    await app.click('ledger-mark-c');
-    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
-    await app.flush();
-    const bulk = screen.getAllByTestId('context-menu-item').find((e) => e.textContent?.includes('まとめて種別を付ける'));
-    expect(bulk).toBeDefined();
-    act(() => { fireEvent.click(bulk!); });
-    await app.flush();
-    act(() => { fireEvent.change(screen.getByTestId('bulk-kind-input'), { target: { value: '州' } }); });
-    await app.click('bulk-kind-confirm');
-    await waitFor(() => expect(app.has('bulk-kind-dialog')).toBe(false));
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(app.store.getState().domain).toBe(before);
-  }
-
-  await app.click('menu-edit');
-  const remove = screen.getByTestId('menu-items-edit').querySelector('[data-command="edit.delete"]');
-  expect(remove).not.toBeNull();
-  act(() => { fireEvent.click(remove!); });
-  await app.flush();
-  await app.click('delete-impact-confirm');
-  expect(app.has('draft-discard-confirm')).toBe(true);
-  expect(app.has('knife-draft-discard-confirm')).toBe(false);
-  expect(app.store.getState().domain).toBe(before);
-  if (initial === 'bulk-first-stable') {
-    await app.click('draft-discard-drop');
-    const updated = app.store.getState().domain;
-    expect(featureByIdAt(updated, at, fid('g'))?.kindLabel).toBe('州');
-    expect(featureByIdAt(updated, at, fid('c'))?.kindLabel).toBe('州');
-    expect(app.text('app-can-undo')).toBe('1');
-    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
-    expect(app.store.getState().domain).toEqual(before);
-    expect(app.text('app-can-undo')).toBe('0');
-    return;
-  }
-
-  if (initial === 'free-add') {
-    await app.click('tool-add.area');
-    for (const [lon, lat] of [[76, -4], [70, 10], [90, 10]] as const) await app.tap('add-input-layer', lon, lat);
-    expect(app.text('add-vertex-count')).toBe('3');
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    await app.click('draft-discard-drop');
-    // 追加の点はこの削除が失う作図ではない。従来の文脈照合の断り方を変えない。
-    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.store.getState().activeFeature).toBe(fid('g'));
-    expect(app.text('add-vertex-count')).toBe('3');
-    expect(app.text('app-can-undo')).toBe('0');
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('ジー');
-    return;
-  }
-  if (initial === 'selection') await app.click('tool-edit.knife');
-  for (const [lon, lat] of [[45, 35], [44, 41], [44, 29]] as const) await app.tap('knife-input-layer', lon, lat);
-  expect(app.text('knife-point-count')).toBe('2');
-  expect(screen.getByTestId('knife-confirm-cut')).toBeEnabled();
-  expect(app.store.getState().activeFeature).toBe(fid('g'));
-  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-
-  await app.click('draft-discard-drop');
-  expect(app.has('draft-discard-confirm')).toBe(false);
-  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
-  expect(app.store.getState().domain).toBe(before);
-  expect(featureByIdAt(app.store.getState().domain, at, fid('g'))).toBeDefined();
-  expect(app.store.getState().activeFeature).toBe(fid('g'));
-  expect(app.text('app-can-undo')).toBe('0');
-  expect(app.text('knife-point-count')).toBe('2');
-  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-});
-
-it('B268: 中身の無い錨の開始年を唯一の中身のある錨へ動かす確認は、どの年にも存在しなくなることを言う', async () => {
-  const a = leafTile('a', 0, 0, 10, 10);
-  const root: DomainProject = {
-    ...buildEmptyProject(),
-    histories: [
-      history('a', [
-        { year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices },
-        { year: 1200, features: [], vertices: [] },
-      ]),
-    ],
-  };
-  const app = await mount(root);
-  await startEditing(app, 1100, 'a');
-  const before = app.store.getState().domain;
-  const emptyAnchor = root.histories[0]!.series.entries[1]!.anchor.id;
-  await app.click(`anchor-row-${emptyAnchor}`);
-  // 空の錨の年へ移っても、錨表と存続期間の欄は残る（不在の理由と一緒に読める）。
-  expect(app.has('property-absent')).toBe(true);
-  await app.click(`anchor-interval-summary-${emptyAnchor}`);
-  act(() => {
-    fireEvent.change(screen.getByTestId(`anchor-interval-start-${emptyAnchor}-year`), {
-      target: { value: '1000' },
-    });
-  });
-  await app.click(`anchor-interval-start-${emptyAnchor}-confirm`);
-  expect(app.has('anchor-replace-impact')).toBe(true);
-  expect(app.text('anchor-replace-impact')).toContain('どの年にも存在しなくなります');
-  // やめれば記録は変わらない。
-  await app.click('anchor-replace-impact-cancel');
-  expect(app.store.getState().domain).toBe(before);
-  // 置き換えると、どの年にも存在しなくなる（予告どおり）。
-  await app.click(`anchor-interval-start-${emptyAnchor}-confirm`);
-  await app.click('anchor-replace-impact-confirm');
-  expect(featureByIdAt(app.store.getState().domain, timePointYear(1100), fid('a'))).toBeUndefined();
-});
-
 it.each([
   ['tool-edit.knife', 'knife', 'knife-point-count', [[44, 41], [44, 29]]],
   ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]]],
@@ -2711,28 +2786,7 @@ it.each([
   expect(app.store.getState().domain).toEqual(before);
 });
 
-it('B430の残り: 終了を頼んだ時点で面を掴んでいなくても、右の欄の確認の間に描いたら断る', async () => {
-  const app = await mount(quietWorld());
-  await startEditing(app, 1150, 'g');
-  await app.click('tool-edit.knife');
-  await draftName(app);
-  const before = app.store.getState().domain;
-  await app.click('end-here');
-  expect(app.has('draft-discard-confirm')).toBe(true);
-  expect(app.has('knife-draft-discard-confirm')).toBe(false);
-  for (const [lon, lat] of [[45, 35], [44, 41], [44, 29]] as const) {
-    await app.tap('knife-input-layer', lon, lat);
-  }
-  expect(app.text('knife-point-count')).toBe('2');
-  await app.click('draft-discard-drop');
-  expect(app.has('draft-discard-confirm')).toBe(false);
-  expect(app.store.getState().domain).toBe(before);
-  expect(app.text('knife-point-count')).toBe('2');
-  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
-});
-
-it('B430の残り: 道具に捨てると答えた後に描き足したら、右の欄の答えで断る', async () => {
+it('B430: 道具に捨てると答えた描きかけは右の欄の確認が終わるまで残り、答えると終わる', async () => {
   const app = await mount(quietWorld());
   await startEditing(app, 1150, 'g');
   await app.click('tool-edit.knife');
@@ -2747,49 +2801,10 @@ it('B430の残り: 道具に捨てると答えた後に描き足したら、右�
   // 承認した描きかけは、右の欄の確認が終わるまで残る（削除と同じ）。
   expect(app.text('knife-point-count')).toBe('2');
   expect(app.has('draft-discard-confirm')).toBe(true);
-  await app.tap('knife-input-layer', 47, 32);
-  expect(app.text('knife-point-count')).toBe('3');
-  await app.click('draft-discard-drop');
   expect(app.store.getState().domain).toBe(before);
-  expect(app.text('knife-point-count')).toBe('3');
-  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
-
-  // 対照: 承認した描きかけに触れなければ、そのまま終わる。
-  await app.click('end-here');
-  await app.click('knife-draft-discard-yes');
-  expect(app.text('knife-point-count')).toBe('3');
-  await app.click('draft-discard-drop');
+  await app.click('draft-discard-confirm-confirm');
   expect(featureByIdAt(app.store.getState().domain, at, fid('g'))).toBeUndefined();
   expect(app.text('knife-point-count')).toBe('0');
-});
-
-it('B430の残り: 先に預けた操作へ相乗りした終了は、描き足すと先の操作も走らない', async () => {
-  const app = await mount(quietWorld());
-  await startEditing(app, 1150, 'g');
-  await draftName(app);
-  const { domain: before, currentTime: at } = app.store.getState();
-  act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
-  await app.flush();
-  const anchor = screen.getAllByTestId('context-menu-item').find(
-    (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere,
-  );
-  expect(anchor).toBeDefined();
-  act(() => { fireEvent.click(anchor!); });
-  await app.flush();
-  expect(app.has('draft-discard-confirm')).toBe(true);
-  await app.click('end-here');
-  await app.click('tool-edit.knife');
-  for (const [lon, lat] of [[45, 35], [44, 41], [44, 29]] as const) {
-    await app.tap('knife-input-layer', lon, lat);
-  }
-  expect(app.text('knife-point-count')).toBe('2');
-  await app.click('draft-discard-drop');
-  expect(app.store.getState().domain).toBe(before);
-  expect(anchorStartsAt(app.store.getState().domain, fid('g'), at, CAL)).toBe(false);
-  expect(app.text('knife-point-count')).toBe('2');
-  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
 });
 
 // 影響の確認の板は全画面の覆いで地図への入力を止めるので、画面からはこの描き足しに届かない。
@@ -2832,7 +2847,7 @@ it('B430の残り: 影響の確認の間に描き足した分も、承認後の�
   await app.click('end-here');
   await app.click('end-here-impact-confirm');
   await app.click('knife-draft-discard-yes');
-  await app.click('draft-discard-drop');
+  await app.click('draft-discard-confirm-confirm');
   expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeUndefined();
   expect(app.text('knife-point-count')).toBe('0');
 });
@@ -2880,12 +2895,12 @@ it('B385: 影響の確認が道具・右の欄より先で、取り消せば全�
   await app.click('end-here-impact-confirm');
   await app.click('knife-draft-discard-yes');
   expect(app.has('draft-discard-confirm')).toBe(true);
-  await app.click('draft-discard-keep');
+  await app.click('draft-discard-confirm-cancel');
   intact();
   await app.click('end-here');
   await app.click('end-here-impact-confirm');
   await app.click('knife-draft-discard-yes');
-  await app.click('draft-discard-drop');
+  await app.click('draft-discard-confirm-confirm');
   expect(app.has('end-here-impact')).toBe(false);
   expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeUndefined();
 });
@@ -2961,80 +2976,12 @@ it('範囲5止める1: 捨てる確認の間に記録が変わったら、入力
   expect(app.has('draft-discard-confirm')).toBe(true);
   await undoViaMenu(app);
   expect(app.store.getState().domain).toBe(original);
-  await app.click('draft-discard-drop');
+  await app.click('draft-discard-confirm-confirm');
   expect(app.store.getState().domain).toBe(original);
   expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeDefined();
   expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
   expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
   expect(app.text('app-can-undo')).toBe('0');
-});
-
-// 別地物の行を終わらせる形は、master では確定の後に道具が聞き、［続ける］なら描きかけが
-// 残っていた（何も失っていない）。この直しで新しく断る形であり、失う形の直しではない。
-it('B430の残り: 別地物を掴んだ描きかけを捨てた後に描き直したら、右の欄の答えで断る', async () => {
-  const app = await mount(quietWorld());
-  await startEditing(app, 1150, 'g');
-  await app.click('tool-edit.ring');
-  for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
-    await app.tap('ring-edit-input-layer', lon, lat);
-  }
-  await draftName(app);
-  const { domain: before, currentTime: at } = app.store.getState();
-  act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
-  await app.flush();
-  const item = screen.getAllByTestId('context-menu-item').find(
-    (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
-  );
-  expect(item).toBeDefined();
-  act(() => { fireEvent.click(item!); });
-  await app.flush();
-  expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
-  await app.click('ring-edit-draft-discard-yes');
-  expect(app.text('ring-edit-vertex-count')).not.toBe('3');
-  expect(app.has('draft-discard-confirm')).toBe(true);
-  // 対象は掴んだままなので、中心を押さずに描き直す。
-  for (const [lon, lat] of [[42, 32], [44, 32], [44, 34]] as const) {
-    await app.tap('ring-edit-input-layer', lon, lat);
-  }
-  expect(app.text('ring-edit-vertex-count')).toBe('3');
-  await app.click('draft-discard-drop');
-  expect(app.store.getState().domain).toBe(before);
-  expect(featureByIdAt(app.store.getState().domain, at, fid('c'))).toBeDefined();
-  expect(app.text('ring-edit-vertex-count')).toBe('3');
-  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-});
-
-it('B430の残り: 対象を掴んだ終了は先に開いている右の欄の確認へ相乗りしない', async () => {
-  const app = await mount(quietWorld());
-  await startEditing(app, 1150, 'g');
-  await draftName(app);
-  const { domain: before, currentTime: at } = app.store.getState();
-  act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
-  await app.flush();
-  const anchor = screen.getAllByTestId('context-menu-item').find(
-    (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere,
-  );
-  expect(anchor).toBeDefined();
-  act(() => { fireEvent.click(anchor!); });
-  await app.flush();
-  expect(app.has('draft-discard-confirm')).toBe(true);
-  await app.click('tool-edit.knife');
-  for (const [lon, lat] of [[45, 35], [44, 41], [44, 29]] as const) {
-    await app.tap('knife-input-layer', lon, lat);
-  }
-  await app.click('end-here');
-  expect(app.has('knife-draft-discard-confirm')).toBe(true);
-  await app.click('knife-draft-discard-yes');
-  expect(app.store.getState().domain).toBe(before);
-  expect(app.text('knife-point-count')).toBe('2');
-  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-  // B423: 先の確認が開いていることが理由で、「状況が変わった」とは言わない。
-  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
-  // 先の操作は残っていて、答えればそちらだけが走る。
-  await app.click('draft-discard-drop');
-  expect(anchorStartsAt(app.store.getState().domain, fid('g'), at, CAL)).toBe(true);
-  expect(featureByIdAt(app.store.getState().domain, at, fid('g'))).toBeDefined();
-  expect(app.text('knife-point-count')).toBe('2');
 });
 
 describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () => {
@@ -3102,7 +3049,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       await app.click(`${layer}-draft-discard-yes`);
       expect(app.has('draft-discard-confirm')).toBe(true);
       expect(app.store.getState().domain).toBe(before);
-      await app.click('draft-discard-drop');
+      await app.click('draft-discard-confirm-confirm');
       expect(app.has(`${layer}-draft-discard-confirm`)).toBe(false);
       expect(app.text(count)).toBe('0');
       expect(app.store.getState().activeFeature).toBe(fid('c'));
@@ -3112,7 +3059,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(app.has(`${layer}-draft-discard-confirm`)).toBe(false);
     expect(app.store.getState().domain).toBe(before);
-    await app.click('draft-discard-drop');
+    await app.click('draft-discard-confirm-confirm');
     const live = app.store.getState();
     expect(live.domain).not.toBe(before);
     expect(app.text(count)).toBe('3');
@@ -3197,7 +3144,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       expect(app.has('ring-edit-draft-discard-confirm')).toBe(false);
       expect(app.has('draft-discard-confirm')).toBe(true);
       expect(app.store.getState().domain).toBe(before);
-      await app.click(answer === 'keep-name' ? 'draft-discard-keep' : 'draft-discard-drop');
+      await app.click(answer === 'keep-name' ? 'draft-discard-confirm-cancel' : 'draft-discard-confirm-confirm');
     }
 
     const live = app.store.getState();
@@ -3232,18 +3179,6 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await chooseAnchor(app);
   };
 
-  it('右の欄の確認中に道具を持ち替えても同じ年に錨を作る', async () => {
-    const app = await mount(quietWorld());
-    await startEditing(app, 1150, 'g');
-    await draftName(app);
-    await rowAnchor(app, 'g');
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    await app.click('tool-add.area');
-    expect(app.store.getState().activeTool).toBe(TOOL_ID.AddArea);
-    await app.click('draft-discard-drop');
-    expect(anchorStartsAt(app.store.getState().domain, fid('g'), timePointYear(1150), CAL)).toBe(true);
-  });
-
 
   it.each(['menu', 'shortcut'] as const)('%s から錨を作る前にも素性の打ちかけを聞く', async (entry) => {
     const app = await mount(quietWorld());
@@ -3267,14 +3202,14 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await request();
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(app.store.getState().domain).toBe(before);
-    await app.click('draft-discard-keep');
+    await app.click('draft-discard-confirm-cancel');
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
     await request();
-    await app.click('draft-discard-drop');
+    await app.click('draft-discard-confirm-confirm');
     expect(anchorStartsAt(app.store.getState().domain, fid('g'), at, CAL)).toBe(true);
   });
 
-  it.each(['keep', 'drop', 'stale'] as const)('レールから錨を作る前に時刻を動かさない: %s', async (answer) => {
+  it.each(['keep', 'drop'] as const)('レールから錨を作る前に時刻を動かさない: %s', async (answer) => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
     await draftName(app);
@@ -3285,11 +3220,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(app.store.getState().currentTime).toEqual(at);
     expect(app.store.getState().domain).toBe(before);
-    if (answer === 'stale') {
-      act(() => { app.store.getState().setActiveFeature(fid('c')); });
-      await app.flush();
-    }
-    await app.click(answer === 'keep' ? 'draft-discard-keep' : 'draft-discard-drop');
+    await app.click(answer === 'keep' ? 'draft-discard-confirm-cancel' : 'draft-discard-confirm-confirm');
     if (answer === 'drop') {
       const live = app.store.getState();
       expect(live.currentTime.year).toBe(1249);
@@ -3297,7 +3228,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     } else {
       expect(app.store.getState().domain).toBe(before);
       expect(app.store.getState().currentTime).toEqual(at);
-      if (answer === 'keep') expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
     }
   });
 
@@ -3375,7 +3306,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     expect(app.store.getState().domain).toBe(before);
     expect(app.store.getState().currentTime).toEqual(at);
     if (answer === 'keep-then-drop') {
-      await app.click('draft-discard-keep');
+      await app.click('draft-discard-confirm-cancel');
       expect(app.store.getState().domain).toBe(before);
       expect(app.store.getState().currentTime).toEqual(at);
       expect(resultText()).not.toContain(RAIL_STRINGS.movedTo(formatTimePoint(timePointYear(1249))));
@@ -3385,7 +3316,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       expect(app.has('ring-edit-draft-discard-confirm')).toBe(false);
       expect(app.has('draft-discard-confirm')).toBe(true);
     }
-    await app.click('draft-discard-drop');
+    await app.click('draft-discard-confirm-confirm');
     const live = app.store.getState();
     expect(live.currentTime.year).toBe(1249);
     expect(live.activeFeature).toBe(fid('g'));
@@ -3501,7 +3432,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       await app.click(`${layer}-draft-discard-yes`);
       expect(app.has('draft-discard-confirm')).toBe(true);
       if (answer === 'cancel') {
-        await app.click('draft-discard-keep');
+        await app.click('draft-discard-confirm-cancel');
         expect(app.store.getState().domain).toBe(before);
         expect(app.store.getState().activeFeature).toBe(fid('g'));
         expect(app.store.getState().activeTool).toBe(activeTool);
@@ -3511,7 +3442,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
         await draw();
         return;
       }
-      await app.click('draft-discard-drop');
+      await app.click('draft-discard-confirm-confirm');
       const live = app.store.getState();
       expect(live.activeFeature).toBe(fid(target));
       expect(live.activeTool).toBeNull();
@@ -3562,7 +3493,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     expect(name).toHaveValue('編集中');
     expect(pointCount()).toBe('0');
 
-    await app.click('draft-discard-drop');
+    await app.click('draft-discard-confirm-confirm');
     expect(confirmations(app)).toEqual([]);
     expect(app.store.getState().activeFeature).toBe(fid('b'));
     expect(app.store.getState().domain).toBe(before);
@@ -3620,11 +3551,11 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       // 画面が切り替わる直前に、すでに出ていた確認に答える。
       act(() => {
         app.store.getState().setMode(EDIT_MODE.View);
-        fireEvent.click(screen.getByTestId('draft-discard-drop'));
+        fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
       });
       await app.flush();
     } else {
-      await app.click((answer === 'keep' || answer === 'same') ? 'draft-discard-keep' : 'draft-discard-drop');
+      await app.click((answer === 'keep' || answer === 'same') ? 'draft-discard-confirm-cancel' : 'draft-discard-confirm-confirm');
     }
     expect(confirmations(app)).toEqual([]);
     const { domain, activeFeature } = app.store.getState();
@@ -3661,7 +3592,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(app.store.getState().activeFeature).toBe(fid('g'));
     expect(app.store.getState().domain).toBe(domain);
-    await app.click('draft-discard-drop');
+    await app.click('draft-discard-confirm-confirm');
     expect(anchorStartsAt(app.store.getState().domain, fid('a'), currentTime, CAL)).toBe(true);
   });
 
@@ -3683,28 +3614,9 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
   });
 
-  it('関係のない錨を取り消しても、確認中の錨は同じ年・地物なら作れる', async () => {
-    const app = await mount(quietWorld());
-    await startEditing(app, 1150, 'g');
-    await rowAnchor(app, 'c');
-    const at = app.store.getState().currentTime;
-    expect(anchorStartsAt(app.store.getState().domain, fid('c'), at, CAL)).toBe(true);
-    act(() => app.store.getState().setActiveFeature(fid('g')));
-    await app.flush();
-    await draftName(app);
-    await rowAnchor(app, 'a');
-    await app.click('menu-edit');
-    const undo = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]));
-    expect(undo).toBeDefined();
-    act(() => { fireEvent.click(undo!); });
-    await app.flush();
-    expect(anchorStartsAt(app.store.getState().domain, fid('c'), at, CAL)).toBe(false);
-    expect(app.store.getState().activeFeature).toBe(fid('g'));
-    await app.click('draft-discard-drop');
-    expect(anchorStartsAt(app.store.getState().domain, fid('a'), at, CAL)).toBe(true);
-  });
-
-  it.each(['time', 'selection', 'reload'] as const)('確認が古くなったら錨を作らない: %s', async (change) => {
+  // 確認は画面を覆うので、待つ間に利用者が選択を変えることは無い。裏で読み込みが終わる形と、
+  // 押したままの時間軸のつまみで年が動く形だけを見る。
+  it.each(['time', 'reload'] as const)('確認が古くなったら錨を作らない: %s', async (change) => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
     await draftName(app);
@@ -3712,9 +3624,8 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const at = app.store.getState().currentTime;
     act(() => {
       if (change === 'time') app.store.setState({ currentTime: { ...at, year: 1160 } });
-      else if (change === 'selection') app.store.getState().setActiveFeature(fid('c'));
       else app.store.setState({ projectLoadNonce: app.store.getState().projectLoadNonce + 1 });
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
     });
     await app.flush();
     const live = app.store.getState();
@@ -3736,37 +3647,11 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await app.flush();
     expect(confirmations(app)).toEqual(['draft-discard-confirm']);
     expect(app.store.getState().domain).toBe(before);
-    await app.click('draft-discard-keep');
+    await app.click('draft-discard-confirm-cancel');
     expect(confirmations(app)).toEqual([]);
     expect(app.store.getState().domain).toBe(before);
     expect(app.store.getState().activeFeature).toBe(fid('g'));
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-  });
-
-  it('確認中に別の経路から選んだ地物を古い要求で上書きしない', async () => {
-    const app = await mount(quietWorld());
-    await startEditing(app, 1150, 'g');
-    await draftName(app);
-    await app.click('feature-list-item-a');
-    act(() => app.store.getState().setActiveFeature(fid('c')));
-    await app.flush();
-    await app.click('draft-discard-drop');
-    expect(app.store.getState().activeFeature).toBe(fid('c'));
-  });
-
-  it('確認中に続けて行を押しても最後の選択だけを実行する', async () => {
-    const app = await mount(quietWorld());
-    await startEditing(app, 1150, 'g');
-    await draftName(app);
-    const seen: unknown[] = [];
-    const stop = app.store.subscribe((now, prev) => {
-      if (now.activeFeature !== prev.activeFeature) seen.push(now.activeFeature);
-    });
-    await app.click('feature-list-item-a');
-    await app.click('feature-list-item-b');
-    await app.click('draft-discard-drop');
-    stop();
-    expect(seen).toEqual([fid('b')]);
   });
 
   it('B385: 束を作る・束を送る選択も右の欄の確認を通る', async () => {
@@ -3787,14 +3672,14 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(app.store.getState().activeFeature).toBe(fid('g'));
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-    await app.click('draft-discard-keep');
+    await app.click('draft-discard-confirm-cancel');
     expect(app.store.getState().activeFeature).toBe(fid('g'));
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
     // 束の送りも同じ確認を通り、捨てると答えて初めて次の地物へ移る。
     await app.click('bundle-next');
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(app.store.getState().activeFeature).toBe(fid('g'));
-    await app.click('draft-discard-drop');
+    await app.click('draft-discard-confirm-confirm');
     expect(app.store.getState().activeFeature).toBe(fid('b'));
   });
 });
@@ -4189,6 +4074,8 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     await app.tap('reparent-input-layer', 64, 4);
     await app.click('reparent-confirm');
     expect(app.has('reparent-options-dialog')).toBe(true);
+    // B466: 試しの計算が終わったボタンを人が押す。計算中の押下は確定しない。
+    await waitFor(() => expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
     await app.click('reparent-options-confirm');
     await waitFor(() => expect(app.has('reparent-options-dialog')).toBe(false));
     const changed = app.store.getState().domain;
@@ -4834,80 +4721,6 @@ it.each(['exact', 'pinned', 'unpinned', 'non-color', 'clean', 'stale'] as const)
   },
 );
 
-it('B400: 錨の無い年でも右の欄の確認を開いたままの配色保存は断り、捨てるは1回で通る', async () => {
-  const { SETTINGS_STRINGS } = await import('./settings/strings');
-  const app = await mount(quietWorld());
-  // ジーの錨は1100年だけ。1150年は錨の無い年。
-  await startEditing(app, 1150, 'g');
-  await draftName(app);
-  const before = app.store.getState().domain;
-  await app.click('feature-list-item-c');
-  expect(app.has('draft-discard-confirm')).toBe(true);
-  expect(app.store.getState().activeFeature).toBe(fid('g'));
-
-  await app.click('menu-tools');
-  const settings = screen.getByTestId('menu-items-tools').querySelector('[data-command="tools.settings"]');
-  expect(settings).not.toBeNull();
-  act(() => { fireEvent.click(settings!); });
-  await app.flush();
-  await app.click('settings-tab-project');
-  await app.click('settings-palette-add');
-  await app.click('settings-save');
-  // 確認が開いている間は配色を保存しない（錨のある年と同じ）。保存が通ると
-  // 1150年に新しい錨ができ、確認の照合が古くなって［捨てる］が1回断られる。
-  expect(app.has('settings-dialog')).toBe(true);
-  expect(app.text('settings-property-consent-notice'))
-    .toContain(SETTINGS_STRINGS.finishPropertyConfirmationBeforePaletteSave);
-  expect(app.store.getState().domain).toBe(before);
-  expect(app.has('draft-discard-confirm')).toBe(true);
-  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-
-  await app.click('settings-cancel');
-  await app.click('draft-discard-drop');
-  expect(app.has('draft-discard-confirm')).toBe(false);
-  expect(app.store.getState().activeFeature).toBe(fid('c'));
-});
-
-it.each(['widen', 'discard'] as const)('B417: 設定で打ちかけの時点が範囲から外れる: %s', async (resolution) => {
-  const { PROJECT_FIELD_STRINGS } = await import('./settings/strings');
-  const app = await mount(quietWorld());
-  await startEditing(app, 1150, 'g');
-  await draftName(app);
-  const setMax = async (year: number): Promise<void> => {
-    await app.click('menu-tools');
-    const command = screen.getByTestId('menu-items-tools').querySelector('[data-command="tools.settings"]');
-    expect(command).not.toBeNull();
-    act(() => { fireEvent.click(command!); });
-    await app.flush();
-    await app.click('settings-tab-project');
-    act(() => { fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMaxYear),
-      { target: { value: String(year) } }); });
-    await app.click('settings-save');
-  };
-
-  const boundary = 1100;
-  await setMax(boundary);
-  const afterClamp = app.store.getState().domain;
-  expect(app.store.getState().currentTime).toEqual(timePointYear(boundary));
-  expect(app.has('draft-discard-confirm')).toBe(true);
-  expect(screen.getByTestId('draft-discard-keep')).toBeDisabled();
-  expect(app.text('draft-discard-keep-reason')).toBe(PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline);
-  if (resolution === 'widen') {
-    await setMax(1150);
-    expect(screen.getByTestId('draft-discard-keep')).toBeEnabled();
-    expect(app.has('draft-discard-keep-reason')).toBe(false);
-    await app.click('draft-discard-keep');
-    expect(app.store.getState().currentTime).toEqual(timePointYear(1150));
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-  } else {
-    await app.click('draft-discard-drop');
-    expect(app.store.getState().currentTime).toEqual(timePointYear(boundary));
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).not.toHaveValue('編集中');
-  }
-  expect(app.has('draft-discard-confirm')).toBe(false);
-  expect(app.store.getState().domain.histories).toBe(afterClamp.histories);
-});
-
 it('B355(5): 下位領域のない錨ではなく、地物が地図に戻る年を知らせる', async () => {
   const a = leafTile('a', 0, 0, 8, 8, 'n');
   const d = leafTile('d', 20, 0, 8, 8, 'n');
@@ -4950,7 +4763,7 @@ it('B355(5): 下位領域のない錨ではなく、地物が地図に戻る年�
 });
 
 describe('B423: 全年削除の確認中は作図と素性の入力を残す', () => {
-  it.each(['bulk-first', 'delete-first'] as const)('素性の確認が競合したら理由を出して先の確認だけ残す (%s)', async (order) => {
+  it('削除の右の欄の確認が開いている間は行のメニューが開かず、戻れば入力も描きかけも残る', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
     await app.click('tool-edit.ring');
@@ -4958,67 +4771,27 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
       await app.tap('ring-edit-input-layer', lon, lat);
     }
     await draftName(app);
-    await app.click('ledger-mark-g');
-    await app.click('ledger-mark-c');
-    const beginBulk = async () => {
-      act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
-      await app.flush();
-      const bulk = screen.getAllByTestId('context-menu-item').find((e) => e.textContent?.includes('まとめて種別を付ける'))!;
-      act(() => { fireEvent.click(bulk); });
-      await app.flush();
-      act(() => { fireEvent.change(screen.getByTestId('bulk-kind-input'), { target: { value: '州' } }); });
-      await app.click('bulk-kind-confirm');
-      await waitFor(() => expect(app.has('bulk-kind-dialog')).toBe(false));
-    };
-    const beginDelete = async () => {
-      await app.click('menu-edit');
-      const remove = screen.getAllByRole('menuitem').find((e) => e.getAttribute('data-command') === COMMAND_ID.EditDelete);
-      expect(remove).toBeDefined();
-      act(() => { fireEvent.click(remove!); });
-      await app.flush();
-      await app.click('delete-impact-confirm');
-      expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
-      await app.click('ring-edit-draft-discard-yes');
-    };
     const before = app.store.getState();
-    const undoBefore = app.text('app-can-undo');
-    if (order === 'delete-first') {
-      await beginDelete();
-      expect(app.has('draft-discard-confirm')).toBe(true);
-      act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
-      await app.flush();
-      expect(app.has('context-menu')).toBe(false);
-      expect(app.has('draft-discard-confirm')).toBe(true);
-      expect(app.store.getState().domain).toBe(before.domain);
-      expect(app.text('ring-edit-vertex-count')).toBe('3');
-      await app.click('draft-discard-keep');
-      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-      return;
-    }
-    await beginBulk();
+    await app.click('menu-edit');
+    const remove = screen.getAllByRole('menuitem').find((e) => e.getAttribute('data-command') === COMMAND_ID.EditDelete);
+    expect(remove).toBeDefined();
+    act(() => { fireEvent.click(remove!); });
+    await app.flush();
+    await app.click('delete-impact-confirm');
+    expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
+    await app.click('ring-edit-draft-discard-yes');
     expect(app.has('draft-discard-confirm')).toBe(true);
-    await beginDelete();
-
-    expect(app.has('ring-edit-draft-discard-confirm')).toBe(false);
+    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
+    await app.flush();
+    expect(app.has('context-menu')).toBe(false);
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(app.store.getState().domain).toBe(before.domain);
-    expect(app.store.getState().ledger.marked).toBe(before.ledger.marked);
-    expect(app.store.getState().undoRedoNonce).toBe(before.undoRedoNonce);
-    expect(app.text('app-can-undo')).toBe(undoBefore);
     expect(app.text('ring-edit-vertex-count')).toBe('3');
+    await app.click('draft-discard-confirm-cancel');
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-    // B423: 先の確認が開いていることが理由で、「状況が変わった」とは言わない。
-    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
-    // 先の種別変更だけを続けても、断った削除をひそかに再開しない。
-    await app.click('draft-discard-drop');
-    const after = app.store.getState();
-    expect(after.domain).not.toBe(before.domain);
-    const feature = featureByIdAt(after.domain, after.currentTime, fid('g'));
-    expect(feature?.kindLabel).toBe('州');
-    expect(app.text('ring-edit-vertex-count')).toBe('3');
   });
 
-  it.each(['changed-draft', 'tool-only', 'unrelated'] as const)('%s', async (mode) => {
+  it.each(['tool-only', 'unrelated'] as const)('%s', async (mode) => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
     await app.click('tool-edit.ring');
@@ -5026,8 +4799,6 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
       await app.tap('ring-edit-input-layer', lon, lat);
     }
     expect(app.text('ring-edit-vertex-count')).toBe('3');
-    if (mode === 'changed-draft') await draftName(app);
-    const before = app.store.getState().domain;
     const target = mode === 'unrelated' ? 'c' : 'g';
     act(() => { fireEvent.contextMenu(screen.getByTestId(`ledger-row-${target}`)); });
     await app.flush();
@@ -5043,27 +4814,13 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
     }
     expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
     await app.click('ring-edit-draft-discard-yes');
-    if (mode === 'changed-draft') {
-      expect(app.has('draft-discard-confirm')).toBe(true);
-      expect(app.store.getState().domain).toBe(before);
-      expect(app.text('ring-edit-vertex-count')).toBe('3');
-      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
-      // 保留した確認に答える前に、同じ地物の素性を別の入力で差し替える。
-      act(() => { fireEvent.change(input, { target: { value: '新しい入力' } }); });
-      await app.flush();
-      await app.click('draft-discard-drop');
-      expect(app.store.getState().domain).toBe(before);
-      expect(app.text('ring-edit-vertex-count')).toBe('3');
-      expect(input).toHaveValue('新しい入力');
-      return;
-    }
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(featureByIdAt(app.store.getState().domain, timePointYear(1150), fid('g'))).toBeUndefined();
   });
 
   // B423 の残り: 確認を待つ間に描きかけを自分で捨てただけなら、削除は進む。
   // 別の描きかけに替わっていたら、今までどおり断って全部残す。
-  async function ringDrawingOnG(withDraft: boolean): Promise<AppBench> {
+  async function ringDrawingOnG(): Promise<AppBench> {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
     await app.click('tool-edit.ring');
@@ -5071,7 +4828,6 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
       await app.tap('ring-edit-input-layer', lon, lat);
     }
     expect(app.text('ring-edit-vertex-count')).toBe('3');
-    if (withDraft) await draftName(app);
     return app;
   }
 
@@ -5084,43 +4840,10 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
     await app.flush();
   }
 
-  it.each(['cancel', 'tool-switch', 'redrawn'] as const)(
-    '素性の確認の間に描きかけを%sしたら、捨てた場合だけ削除が進む',
-    async (mode) => {
-      const app = await ringDrawingOnG(true);
-      const before = app.store.getState().domain;
-      await beginDeleteG(app);
-      await app.click('delete-impact-confirm');
-      expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
-      await app.click('ring-edit-draft-discard-yes');
-      expect(app.has('draft-discard-confirm')).toBe(true);
-      if (mode === 'cancel') {
-        await app.click('ring-edit-cancel');
-        expect(app.text('ring-edit-vertex-count')).not.toBe('3');
-      } else if (mode === 'tool-switch') {
-        await app.click('tool-edit.vertex');
-        if (app.has('ring-edit-draft-discard-confirm')) {
-          await app.click('ring-edit-draft-discard-yes');
-        }
-      } else {
-        await app.tap('ring-edit-input-layer', 43, 33);
-      }
-      await app.click('draft-discard-drop');
-      if (mode === 'redrawn') {
-        expect(app.store.getState().domain).toBe(before);
-        expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
-        expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-      } else {
-        expect(featureByIdAt(app.store.getState().domain, timePointYear(1150), fid('g')))
-          .toBeUndefined();
-      }
-    },
-  );
-
   it.each(['tool-switch', 'redrawn'] as const)(
     '影響の確認の間に描きかけを%sしたら、捨てた場合だけ削除が進む',
     async (mode) => {
-      const app = await ringDrawingOnG(false);
+      const app = await ringDrawingOnG();
       const before = app.store.getState().domain;
       await beginDeleteG(app);
       expect(app.has('delete-impact-confirm')).toBe(true);
@@ -5143,67 +4866,55 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
     },
   );
 
-  it('削除の確認が開いている間に別の行を選ぶと、開いている確認が理由になる', async () => {
-    const app = await ringDrawingOnG(true);
+});
+
+
+it.each(['sidebar', 'timeline'] as const)(
+  '開始年をほかの歴史の錨をまたぐ年・同じ年へ動かすと、どの入口からもぶつかる歴史の錨の年を言って断り、記録を変えない（%s）',
+  async (route) => {
+    const g = leafTile('g', 0, 0, 10, 10);
+    const app = await mount({ ...buildEmptyProject(), histories: [
+      history('g', [1000, 1200, 1400].map((year) => (
+        { year, features: [withName(g.feature, `${String(year)}年の名`)], vertices: g.vertices }
+      ))),
+    ] });
+    await startEditing(app, 1250, 'g');
     const before = app.store.getState().domain;
-    await beginDeleteG(app);
-    await app.click('delete-impact-confirm');
-    await app.click('ring-edit-draft-discard-yes');
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    await app.click('feature-list-item-c');
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
-    expect(app.text('statusbar-result')).not.toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
-  });
-});
-
-
-it.each(['stale', 'source', 'draft'] as const)('B411: 確認中の文脈と素性の入力を守る (%s)', async (mode) => {
-  const { b411Project } = await import('./fixtures-anchor-replacement');
-  const app = await mount(b411Project());
-  await startEditing(app, 1600, 'B');
-  await draftName(app);
-  const before = app.store.getState().domain;
-  const source = before.histories.find(h => h.featureId === fid('B'))!.series.entries.find(e => e.start.year === 1500)!.anchor.id;
-  await app.click('anchor-section-summary');
-  await app.click(`anchor-interval-summary-${source}`);
-  act(() => {
-    fireEvent.change(screen.getByTestId(`anchor-interval-start-${source}-year`), { target: { value: '2500' } });
-  });
-  await app.click(`anchor-interval-start-${source}-confirm`);
-  expect(app.has('anchor-replace-impact')).toBe(true);
-  if (mode === 'stale') {
-    // 外から時刻が動いた場合をモデル化する。板は通常のポインタ・打鍵を止める。
-    act(() => app.store.setState({ currentTime: timePointYear(1601) }));
-    await app.flush();
-  }
-  if (mode === 'draft') {
-    // 確認が開いている間に右の欄の入力が変わったら、確認したときの入力ではないので進めない。
-    act(() => {
-      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '確認中に変更' } });
-    });
-    await app.flush();
-  }
-  await app.click('anchor-replace-impact-confirm');
-  if (mode === 'draft') {
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.text('app-can-undo')).toBe('0');
-    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('確認中に変更');
-    return;
-  }
-  if (mode === 'stale') {
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.text('app-can-undo')).toBe('0');
-    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
-  } else {
-    expect(app.store.getState().domain).not.toBe(before);
-    expect(featureByIdAt(app.store.getState().domain, timePointYear(2500), fid('B'))?.parentId).toBeUndefined();
-    expect(app.has('draft-discard-confirm')).toBe(true);
-  }
-  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-});
+    const anchor = before.histories[0]!.series.entries[1]!.anchor.id;
+    if (route === 'sidebar') {
+      await app.click('anchor-section-summary');
+      await app.click(`anchor-interval-summary-${anchor}`);
+    } else {
+      const { readRailObservation } = await import('./e2e/rail-observation');
+      const lane = screen.getByTestId('anchor-lane');
+      const marks = readRailObservation()?.getAnchorMarkPositions();
+      act(() => { fireEvent.contextMenu(lane, { clientX: lane.getBoundingClientRect().left + marks![1]! }); });
+      await app.flush();
+      act(() => { fireEvent.click(document.querySelector('[data-rail-item="changeAnchorStart"]')!); });
+      await app.flush();
+      expect(screen.getByTestId(`anchor-interval-start-${anchor}-year`)).toHaveFocus();
+    }
+    const submit = async (year: number): Promise<void> => {
+      act(() => {
+        fireEvent.change(screen.getByTestId(`anchor-interval-start-${anchor}-year`), { target: { value: String(year) } });
+      });
+      await app.click(`anchor-interval-start-${anchor}-confirm`);
+    };
+    const older = '存続期間を変更できません: この地物には、1 つ古い歴史の錨が1000年にあります。開始は1000年より新しくしてください。';
+    const newer = '存続期間を変更できません: この地物には、1 つ新しい歴史の錨が1400年にあります。開始は1400年より古くしてください。';
+    for (const [year, message] of [[1500, newer], [1400, newer], [900, older], [1000, older]] as const) {
+      await submit(year);
+      expect(app.text(`anchor-interval-message-${anchor}`)).toBe(message);
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.text('app-can-undo')).toBe('0');
+    }
+    // またがない年へなら、同じ欄から動かせる。
+    await submit(1100);
+    expect(app.store.getState().domain.histories[0]!.series.entries.map((e) => e.start.year)).toEqual([1000, 1100, 1400]);
+    expect(app.text('app-can-undo')).toBe('1');
+  },
+);
 
 // 第6便 B385: 地図のメニューは確認を重ねず、プロパティ編集の選択は道具から聞く。
 describe('B385 第6便・右クリックのプロパティ編集', () => {
@@ -5257,7 +4968,7 @@ describe('B385 第6便・右クリックのプロパティ編集', () => {
     expect(app.store.getState().activeFeature).toBe(fid('g'));
     expect(app.text('knife-point-count')).toBe('2');
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-    await app.click(`draft-discard-${answer}`);
+    await app.click(`draft-discard-confirm-${answer === 'keep' ? 'cancel' : 'confirm'}`);
     expect(app.store.getState().domain).toBe(before);
     expect(app.has('knife-draft-discard-confirm')).toBe(false);
     expect(app.has('draft-discard-confirm')).toBe(false);
@@ -5279,7 +4990,7 @@ describe('B385 第6便・右クリックのプロパティ編集', () => {
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(app.text('add-vertex-count')).toBe('3');
     expect(app.store.getState().activeFeature).toBe(fid('g'));
-    await app.click(`draft-discard-${answer}`);
+    await app.click(`draft-discard-confirm-${answer === 'keep' ? 'cancel' : 'confirm'}`);
     expect(app.store.getState().domain).toBe(before);
     expect(app.has('add-draft-discard-confirm')).toBe(false);
     expect(app.has('draft-discard-confirm')).toBe(false);
@@ -5305,42 +5016,12 @@ describe('B385 第6便・右クリックのプロパティ編集', () => {
     expect(app.text('app-active-tool')).toBe('add.area');
     expect(app.text('add-vertex-count')).toBe('3');
     expect(app.store.getState().activeFeature).toBe(fid('g'));
-    await app.click(`draft-discard-${answer}`);
+    await app.click(`draft-discard-confirm-${answer === 'keep' ? 'cancel' : 'confirm'}`);
     expect(app.text('app-active-tool')).toBe(answer==='keep'?'add.area':'edit.knife');
     expect(app.store.getState().activeFeature).toBe(fid(answer==='keep'?'g':'c'));
     expect(app.has('add-draft-discard-confirm')).toBe(false);
     expect(app.has('draft-discard-confirm')).toBe(false);
     if(answer==='keep') expect(app.text('add-vertex-count')).toBe('3');
-  });
-  it('承認した作図を右欄の返事の前に描き替えたときは、両方残して理由を告げる', async () => {
-    const app = await mount(quietWorld());
-    await startEditing(app,1150,'g');
-    await app.click('tool-edit.knife');
-    for (const [lon,lat] of [[45,35],[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
-    await draftName(app);
-    await openRowProperties(app,'c');
-    await app.click('knife-draft-discard-yes');
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    await app.tap('knife-input-layer',47,32);
-    expect(app.text('knife-point-count')).toBe('3');
-    await app.click('draft-discard-drop');
-    expect(app.store.getState().activeFeature).toBe(fid('g'));
-    expect(app.text('knife-point-count')).toBe('3');
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
-  });
-  it('右欄の確認中に年月を動かして古くなった行選択を受け付けないなら理由を知らせる', async () => {
-    const app = await mount(quietWorld());
-    await startEditing(app,1150,'g');
-    await draftName(app);
-    await app.click('feature-list-item-c');
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    await app.moveTo(1151);
-    if (!app.has('draft-discard-confirm')) throw new Error('pending row confirmation disappeared');
-    await app.click('draft-discard-drop');
-    expect(app.store.getState().activeFeature).toBe(fid('g'));
-    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
   });
 });
 
@@ -5397,78 +5078,6 @@ it('B245: 旧いFの錨に書かれた子を読み込みの揃えで移し、終
   expect(checkConsistency(result,CAL).inconsistencies).toEqual([]);
   await app.key('z',{ctrlKey:true});
   expect(app.store.getState().domain).toEqual(normalized);
-});
-
-describe('B385: 右欄の確認中に鍵を閉じる', () => {
-  async function tryLock(app: AppBench, entry: 'button' | 'menu'): Promise<void> {
-    if (entry === 'button') {
-      await app.click('mode-view');
-      return;
-    }
-    await app.click('menu-view');
-    const item = screen.getByTestId('menu-items-view')
-      .querySelector(`[data-command="${COMMAND_ID.ViewToggleViewMode}"]`)!;
-    act(() => { fireEvent.click(item); });
-    await app.flush();
-  }
-  it.each(['button', 'menu'] as const)('右欄だけが聞いているときは鍵を閉じず理由を言い、元の返事を待つ: %s', async entry => {
-    const app = await mount(quietWorld());
-    await startEditing(app, 1150, 'g');
-    await draftName(app);
-    const before = app.store.getState();
-    await app.click('feature-list-item-c');
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    await tryLock(app, entry);
-    expect(app.store.getState().mode).toBe(before.mode);
-    expect(app.store.getState().domain).toBe(before.domain);
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
-    await app.click('draft-discard-keep');
-    expect(app.store.getState().activeFeature).toBe(fid('g'));
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-    await tryLock(app, entry);
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(app.store.getState().mode).toBe(before.mode);
-    await app.click('draft-discard-drop');
-    expect(app.store.getState().mode).toBe(EDIT_MODE.View);
-    expect(app.has('draft-discard-confirm')).toBe(false);
-  });
-  it.each([['knife', 'keep'], ['knife', 'drop'], ['add', 'keep'], ['add', 'drop']] as const)(
-    '道具→右欄の返事を待つ間に鍵を閉じても、2枚目の道具の確認は出ない: %s / %s', async (tool, answer) => {
-    const app = await mount(quietWorld());
-    await startEditing(app, 1150, 'g');
-    const isAdd = tool === 'add';
-    const count = isAdd ? 'add-vertex-count' : 'knife-point-count';
-    const points = isAdd ? [[76, -4], [70, 10], [90, 10]] as const : [[45,35],[44,41],[44,29]] as const;
-    await app.click(isAdd ? 'tool-add.area' : 'tool-edit.knife');
-    for (const [lon,lat] of points) await app.tap(`${tool}-input-layer`, lon, lat);
-    await draftName(app);
-    act(()=>fireEvent.contextMenu(screen.getByTestId('ledger-row-c')));
-    await app.flush();
-    const item = screen.getAllByTestId('context-menu-item').find(e=>e.textContent===CONTEXT_MENU_ITEM_MESSAGES.editProperties)!;
-    act(()=>fireEvent.click(item));
-    await app.flush();
-    expect(app.has(`${tool}-draft-discard-confirm`)).toBe(true);
-    await app.click(`${tool}-draft-discard-yes`);
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    const before = app.store.getState();
-    await tryLock(app, isAdd ? 'menu' : 'button');
-    expect(app.store.getState().mode).toBe(before.mode);
-    expect(app.has(`${tool}-draft-discard-confirm`)).toBe(false);
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(app.text(count)).toBe(isAdd ? '3' : '2');
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-    expect(app.store.getState().domain).toBe(before.domain);
-    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardConfirmAlreadyOpen);
-    await app.click(`draft-discard-${answer}`);
-    expect(app.store.getState().mode).toBe(before.mode);
-    expect(app.store.getState().activeFeature).toBe(fid(answer === 'keep' ? 'g' : 'c'));
-    if (answer === 'keep') {
-      expect(app.text(count)).toBe(isAdd ? '3' : '2');
-      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-    }
-  });
 });
 
 describe('B198 (ア): 先に優先面の中点を後の年に動かしてから削る', () => {

@@ -31,8 +31,8 @@ function renderControl(overrides: Partial<GlobalDepthControlProps> = {}) {
     onClearFocus: vi.fn(),
     ...overrides,
   };
-  render(<GlobalDepthControl {...props} />);
-  return props;
+  const result = render(<GlobalDepthControl {...props} />);
+  return Object.assign(props, { rerender: result.rerender });
 }
 
 describe('GlobalDepthControl — グローバル階層深度スライダー (FR-42)', () => {
@@ -130,5 +130,58 @@ describe('GlobalDepthControl — 個別フォーカス (FR-43, 常設・disabled
 
     fireEvent.click(screen.getByTestId('depth-focus-clear'));
     expect(props.onClearFocus).toHaveBeenCalledTimes(1);
+  });
+
+  it('深さの欄を空にしても 0 へ落とさず、打ち直せる', () => {
+    const props = renderControl({ activeFeatureLabel: '辺境州', focusActive: true, focusDepth: 2 });
+    const input = screen.getByTestId('depth-focus-depth');
+    fireEvent.change(input, { target: { value: '' } });
+    expect(props.onFocusDepth).not.toHaveBeenCalled();
+    expect(input).toHaveValue(null);
+    fireEvent.change(input, { target: { value: '12' } });
+    expect(props.onFocusDepth).toHaveBeenCalledWith(12);
+  });
+
+  it('欄から離れたときは小数・負の数を丸めて渡し、大きすぎる整数は渡さない', () => {
+    const props = renderControl({ activeFeatureLabel: '辺境州', focusActive: true, focusDepth: 2 });
+    const input = screen.getByTestId('depth-focus-depth');
+    fireEvent.change(input, { target: { value: '2.6' } });
+    expect(props.onFocusDepth).not.toHaveBeenCalled();
+    fireEvent.blur(input);
+    expect(props.onFocusDepth).toHaveBeenCalledWith(3);
+    fireEvent.change(input, { target: { value: '-1' } });
+    fireEvent.blur(input);
+    expect(props.onFocusDepth).toHaveBeenCalledWith(0);
+    fireEvent.change(input, { target: { value: '1e20' } });
+    fireEvent.blur(input);
+    expect(props.onFocusDepth).toHaveBeenCalledTimes(2);
+    expect(input).toHaveValue(2);
+  });
+
+  it('打ちかけのまま切られたり外から値が変わったりしたら下書きを捨てる', () => {
+    const props = renderControl({ activeFeatureLabel: '辺境州', focusActive: true, focusDepth: 2 });
+    const input = screen.getByTestId('depth-focus-depth');
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input).toHaveValue(null);
+    props.rerender(<GlobalDepthControl {...props} focusActive={false} />);
+    expect(input).toBeDisabled();
+    expect(input).toHaveValue(2);
+    props.rerender(<GlobalDepthControl {...props} focusActive focusDepth={5} />);
+    expect(input).toHaveValue(5);
+    // 自分が渡した値への変化では打ちかけを消さない（先行ゼロを保つ）。
+    fireEvent.change(input, { target: { value: '07' } });
+    expect(props.onFocusDepth).toHaveBeenCalledWith(7);
+    props.rerender(<GlobalDepthControl {...props} focusActive focusDepth={7} />);
+    expect(input).toHaveValue(7);
+    expect((input as HTMLInputElement).value).toBe('07');
+  });
+
+  it('深さの欄に大きすぎる数を入れても無限大を渡さない', () => {
+    const props = renderControl({ activeFeatureLabel: '辺境州', focusActive: true, focusDepth: 2 });
+    const input = screen.getByTestId('depth-focus-depth');
+    fireEvent.change(input, { target: { value: '1e999' } });
+    fireEvent.blur(input);
+    expect(props.onFocusDepth).not.toHaveBeenCalled();
+    expect(input).toHaveValue(2);
   });
 });

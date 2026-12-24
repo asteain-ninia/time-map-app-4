@@ -28,6 +28,7 @@
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { QUANTIZE_SCALE, quantizeCoordinate, quantizeScalar } from '../geometry/quantize';
+import { LONGITUDE_PERIOD } from '../geo/seam';
 import { rigidMoveDelta } from './rigid-delta';
 import {
   pointInPolygon,
@@ -1133,6 +1134,10 @@ const QUANTIZED_RETRY_RUNGS = 4;
  * whole-turn semantics are preserved. The order is FIXED — take the shortest delta, THEN
  * scale; never re-derive a shortest delta from an already-scaled vector.
  *
+ * 主の頂点の周: 障害物と、返す位置は、押した点（`input.start`）の周にある。記録の座標は [-180, 180) に畳んで
+ * あるので、［180度中心］の西経の頂点や、何周か送った地図では周が違う。主の頂点を障害物と比べるときと、
+ * 引き戻した位置を作るときは、記録の座標を押した点の周へ寄せて使う。
+ *
  * Pure. 技術方針 R2「判定後に不変条件を再チェック」 is honoured at the end: the committed
  * delta is re-validated for EVERY moving vertex, with a halving ladder down to zero.
  */
@@ -1141,6 +1146,10 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
   const { companions, primaryFrom } = input;
   const measured = rigidMoveDelta(primaryFrom, base.position);
   const asDelta = { dLon: measured.dLon, dLat: measured.dLat };
+  const pressShift = Math.round((input.start.lon - primaryFrom.lon) / LONGITUDE_PERIOD) * LONGITUDE_PERIOD;
+  const onPress = (c: WorldCoordinate): WorldCoordinate =>
+    pressShift === 0 ? c : quantizeCoordinate(createCoordinate(c.lon + pressShift, c.lat));
+  const primaryOnPress = onPress(primaryFrom);
 
   // Single-vertex drag (and the degenerate zero-motion frame): today's answer, verbatim.
   if (companions.length === 0) {
@@ -1181,7 +1190,7 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
   // p0 → p0 + s*d is not the path the primary actually took, so it can cut a corner.
   if (scale < 1) {
     const primaryLimit = admissibleScale(
-      primaryFrom,
+      primaryOnPress,
       d,
       scale,
       input.edges,
@@ -1213,6 +1222,8 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
     // LOW#2: quantize the pullback frame's primary position ONTO the world grid (not merely
     // its per-component delta), so the committed primary sits on the same grid the
     // point-in-polygon predicate and `constrainSlide` classify against (格子保証).
+    // 移動量は記録の周で出す。360 度を足した位置との差で出すと浮動小数の端数が混じり、壁にちょうど接する頂点が
+    // 中に入ったと読まれて、引き戻しが半分になる。確定で記録する座標は目盛りに揃うので、端数は残らない。
     const position = quantizeCoordinate(
       createCoordinate(
         primaryFrom.lon + quantizeScalar(d.lon * s),
@@ -1220,13 +1231,13 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
       ),
     );
     const applied = rigidMoveDelta(primaryFrom, position);
-    return { position, delta: { dLon: applied.dLon, dLat: applied.dLat } };
+    return { position: onPress(position), delta: { dLon: applied.dLon, dLat: applied.dLat } };
   };
   // Premise flags for every moving vertex, decided ONCE at their committed positions, so the
   // R2 re-check enforces exactly the invariants phase 2 enforced (必須1-a): a companion whose
   // committed data is genuinely broken (outside its own committed parent) stays abstained here
   // too rather than being frozen at delta 0.
-  const primaryPremises = premisesOf(primaryFrom, input.candidates, input.containment);
+  const primaryPremises = premisesOf(primaryOnPress, input.candidates, input.containment);
   const companionPremises = companions.map((c) => premisesOf(c.from, c.candidates, c.containment));
   // True iff `position` (primary) and every companion at `from + delta` are legal, each judged
   // on its OWN s-consistent parent region at the applied offset (必須1-c) so the re-check never
@@ -1275,7 +1286,7 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
     rungScale /= 2;
   }
   const finalDelta = committed?.delta ?? { dLon: 0, dLat: 0 };
-  const position = committed?.position ?? createCoordinate(primaryFrom.lon, primaryFrom.lat);
+  const position = committed?.position ?? primaryOnPress;
 
   // BOUNDARY/COLLISION CONSISTENCY, the set-level restatement of the single-vertex rule
   // (「滑ったと報告するなら実際に変位していること」): a zero delta leaves EVERY moving

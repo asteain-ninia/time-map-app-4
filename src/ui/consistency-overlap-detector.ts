@@ -17,11 +17,23 @@ import { sameOutline } from '../domain/editing/rewrite-breaks';
 import type { Anchor } from '../domain/anchor';
 import { effectiveEnd, resolveAt } from '../domain/anchor-series';
 import { insideAny, type TimeInterval } from '../domain/affiliation/interval-edit';
-import { featuresAt, verticesAt } from './live-lookup';
+import { featuresAt, sliceAt, verticesAt } from './live-lookup';
+import { featuresWithOtherVertices, sliceVertexStore, type Slice } from '../domain/hierarchy/existence';
 import { buildForest } from '../domain/hierarchy/forest';
-import { extractTerminalShapes, type TerminalShape, type TerminalShapeCache } from '../domain/spatial/index';
-import { detectTerminalOverlaps, type OverlapPair } from '../domain/spatial/index';
-import { alignMultiPolygon } from '../domain/geo/seam';
+import {
+  createTerminalShapeCache,
+  extractTerminalShapes,
+  extractTerminalShapesSince,
+  type TerminalShape,
+  type TerminalShapeCache,
+} from '../domain/spatial/index';
+import {
+  createOverlapRecall,
+  detectTerminalOverlaps,
+  seamContinuousShape,
+  type OverlapPair,
+  type OverlapRecall,
+} from '../domain/spatial/index';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { difference, isOk } from '../domain/geometry/index';
 import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../domain/geometry/types';
@@ -33,7 +45,7 @@ import {
 } from '../domain/feature';
 import { createVertexStore, getVertex, type VertexStore } from '../domain/vertex';
 import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
-import { multiPolygonBBox, type BBox } from '../domain/spatial/bbox';
+import type { BBox } from '../domain/spatial/index';
 import type { TimePoint } from '../domain/time/time-point';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
 import { PARTICIPANT_NAME_STRINGS, createdAtOf, participantDisplayName } from './conflict/participant-name';
@@ -83,7 +95,10 @@ function detectSpatialAt<Snapshot>(
     // ONLY the touched terminal(s); the other 5,000-scale terminals reuse their prior
     // shape (immutable features/vertices ⇒ reference identity proves no change).
     const terminals = extractTerminalShapes(forest, vertices, cache);
-    const pairs = detectTerminalOverlaps(terminals);
+    // 座標の目盛りより細い重なり（`OverlapPair.belowGrid`）は挙げない（B457 の残り）。この検出を使うのは形を変えない
+    // 編集（右サイドバーの保存）だけで、挙がるのは前から在る重なり。読み込みの検査が挙げない重なりをここで聞くと、
+    // 削り切れずに確定した組を、関係の無い保存のたびに聞くことになる。
+    const pairs = detectTerminalOverlaps(terminals).filter((pair) => pair.belowGrid !== true);
     const names = displayNamesAt(resultState, time);
     return conflictsFromOverlapPairs(pairs, names, () => ({ kind: 'point', at: time }));
   };
@@ -114,6 +129,9 @@ export const detectAllOverlaps: SpatialDetectorFor = (_access, proposal, cache) 
  *
  * 経路（どの道具が何を掴んだか）ではなく結果の状態から決める（教訓 5.6）: 共有頂点を動かせば
  * 掴んでいない隣の面も入り、面を消す提案なら何も入らない。子が全部去って末端に戻った面も入る。
+ *
+ * 記録が同じ物で、引く頂点の体も違いえない地物（{@link featuresWithOtherVertices} に入らない地物）は、頂点を引かずに
+ * 「変わっていない」と読む。頂点の表は、残りの地物が引く分だけを組む。
  */
 function changedFeatureIdsAt(
   before: DomainRoot,
@@ -122,8 +140,20 @@ function changedFeatureIdsAt(
 ): ReadonlySet<FeatureId> {
   const beforeById = new Map<FeatureId, Feature>();
   for (const f of featuresAt(before, time)) beforeById.set(f.id, f);
-  const beforeStore = verticesAt(before, time);
-  const afterStore = verticesAt(after, time);
+  const beforeSlice = sliceAt(before, time);
+  const afterSlice = sliceAt(after, time);
+  const otherVertices = featuresWithOtherVertices(beforeSlice, afterSlice);
+  const mayDiffer = (feature: Feature): boolean =>
+    otherVertices === undefined || otherVertices.has(feature) || beforeById.get(feature.id) !== feature;
+  const looked: Feature[] = [];
+  for (const feature of afterSlice.features) {
+    if (!mayDiffer(feature)) continue;
+    looked.push(feature);
+    const was = beforeById.get(feature.id);
+    if (was !== undefined && was !== feature) looked.push(was);
+  }
+  const beforeStore = sliceVertexStore(beforeSlice, looked);
+  const afterStore = sliceVertexStore(afterSlice, looked);
   const parentsOf = (features: readonly Feature[]): ReadonlySet<FeatureId | undefined> =>
     new Set(features.map((f) => f.parentId));
   const parentsBefore = parentsOf(featuresAt(before, time));
@@ -141,6 +171,7 @@ function changedFeatureIdsAt(
       changed.add(feature.id);
       continue;
     }
+    if (!mayDiffer(feature)) continue;
     for (const vid of referencedVertexIds(feature)) {
       if (getVertex(beforeStore, vid) !== getVertex(afterStore, vid)) {
         changed.add(feature.id);
@@ -149,6 +180,27 @@ function changedFeatureIdsAt(
     }
   }
   return changed;
+}
+
+/**
+ * `root` の末端の形を、切れ目を順に進みながら引く口。最初の 1 回は全部の末端を確かめ、2 回目からは、前に引いた断面から
+ * 記録か頂点の体が変わったかもしれない末端だけを確かめ直す（頂点の表もその分だけ）。`cache` が途中でほかの根に使われて
+ * いたら（検出を止めているあいだに同じ束ねが別の確定を始めた形）、覚えの根拠が無くなるので全部を確かめ直す。
+ */
+function terminalWalk(root: DomainRoot, cache: TerminalShapeCache): (time: TimePoint) => readonly TerminalShape[] {
+  let last: { readonly slice: Slice; readonly entries: TerminalShapeCache['entries'] } | undefined;
+  return (time) => {
+    const slice = sliceAt(root, time);
+    const otherVertices =
+      last !== undefined && last.entries === cache.entries ? featuresWithOtherVertices(last.slice, slice) : undefined;
+    const forest = buildForest(slice.features);
+    const terminals =
+      otherVertices === undefined
+        ? extractTerminalShapes(forest, verticesAt(root, time), cache)
+        : extractTerminalShapesSince(forest, otherVertices, (features) => sliceVertexStore(slice, features), cache);
+    last = { slice, entries: cache.entries };
+    return terminals;
+  };
 }
 
 /**
@@ -241,6 +293,9 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
       const later = laterSlices(committed, resultState, anchor);
       const quiet = later.length === 0 ? undefined : quietSliceTest(committed, resultState);
       const slices = [{ at: anchor, reached: true }, ...later];
+      const resultTerminals = terminalWalk(resultState, cache ?? createTerminalShapeCache());
+      const committedTerminals = terminalWalk(committed, committedCache);
+      const recall = createOverlapRecall();
       for (let i = 0; i < slices.length; i += 1) {
         const sliceProgress = { current: i + 1, total: slices.length };
         yield { stage: 'detect', slice: sliceProgress, part: 'scope' };
@@ -258,13 +313,9 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
         previousTime = time;
         const involved = changedFeatureIdsAt(committed, resultState, time);
         yield { stage: 'detect', slice: sliceProgress, part: 'shapes' };
-        const terminals = extractTerminalShapes(
-          buildForest(featuresAt(resultState, time)),
-          verticesAt(resultState, time),
-          cache,
-        );
+        const terminals = resultTerminals(time);
         yield { stage: 'detect', slice: sliceProgress, part: 'overlaps' };
-        const slice = overlapsAtSlice(terminals, involved, previous);
+        const slice = overlapsAtSlice(terminals, involved, previous, recall);
         previous = slice;
         // ふつうは重なりが無い。そのときは確定済みの形を調べない。
         if (slice.pairs.length === 0) {
@@ -272,10 +323,7 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
           continue;
         }
         yield { stage: 'detect', slice: sliceProgress, part: 'compare' };
-        const before = detectTerminalOverlaps(
-          extractTerminalShapes(buildForest(featuresAt(committed, time)), verticesAt(committed, time), committedCache),
-          { onlyInvolving: involved },
-        );
+        const before = detectTerminalOverlaps(committedTerminals(time), { onlyInvolving: involved, recall });
         const introduced = slice.pairs.filter((pair) => {
           const prior = before.find((p) => p.a === pair.a && p.b === pair.b);
           if (prior === undefined) return true;
@@ -287,15 +335,18 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
         for (const pair of introduced) {
           const id = conflictIdFor(pair.a, pair.b);
           const known = found.get(id);
+          const belowGrid = pair.belowGrid === true;
           if (known === undefined) {
             found.set(id, {
               pair,
               names: displayNamesAt(resultState, time),
               spans: [{ from: time, until: null }],
               slices: [time],
+              belowGrid,
             });
             continue;
           }
+          known.belowGrid &&= belowGrid;
           if (known.spans[known.spans.length - 1]!.until !== null) {
             // いったん終わった重なりがまた始まった。
             known.spans.push({ from: time, until: null });
@@ -305,8 +356,8 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
           }
         }
       }
-      return [...found.values()].map(({ pair, names, spans, slices }) => ({
-        ...conflictFromOverlapPair(pair, names, () => ({ kind: 'range', from: spans[0]!.from, spans })),
+      return [...found.values()].map(({ pair, names, spans, slices, belowGrid }) => ({
+        ...conflictFromOverlapPair(pair, names, () => ({ kind: 'range', from: spans[0]!.from, spans }), belowGrid),
         slices,
       }));
     }
@@ -321,6 +372,8 @@ interface FoundOverlap {
   /** 重なりが増えている期間（途切れたら次の期間）。`until` はその年から重ならない。 */
   readonly spans: { readonly from: TimePoint; until: TimePoint | null }[];
   readonly slices: TimePoint[];
+  /** 増えた重なりが、どの切れ目でも座標の目盛りより細い片だけか（`板` に見せるのは最初の年の重なりなので、別に持つ）。 */
+  belowGrid: boolean;
 }
 
 /** 1 つの切れ目の末端の形と、形の変わった面の重なり。 */
@@ -348,6 +401,7 @@ function overlapsAtSlice(
   terminals: readonly TerminalShape[],
   involved: ReadonlySet<FeatureId>,
   previous: SliceOverlaps | undefined,
+  recall: OverlapRecall,
 ): SliceOverlaps {
   const shapes = new Map(terminals.map((t) => [t.id, t.shape]));
   const changed = new Set<FeatureId>();
@@ -376,7 +430,7 @@ function overlapsAtSlice(
     previous !== undefined && !movedShapeChanged && sameIds(involved, previous.involved);
   const checked = detectTerminalOverlaps(
     reusable ? terminals.filter((t) => involved.has(t.id) || changed.has(t.id)) : terminals,
-    { onlyInvolving: involved },
+    { onlyInvolving: involved, recall },
   );
   const fresh = new Set(checked.map((p) => conflictIdFor(p.a, p.b)));
   const kept = reusable
@@ -395,12 +449,12 @@ function boxesMayTouch(a: BBox, b: BBox): boolean {
 }
 
 /**
- * 形を囲む矩形。重なりの検出（`spatial/overlap.ts`）と同じ {@link alignMultiPolygon} で連続の経度に開いて
+ * 形を囲む矩形。重なりの検出（`spatial/overlap.ts`）と同じ {@link seamContinuousShape} で連続の経度に開いて
  * から囲む（§5.107）。保存の座標をそのまま囲むと、継ぎ目をまたぐ面は反対側の半周を囲んでしまい、
  * その面の本当の場所を「遠い」と読む。
  */
 function continuousBox(shape: GeoMultiPolygon): BBox | undefined {
-  return multiPolygonBBox(alignMultiPolygon(shape));
+  return seamContinuousShape(shape).bbox;
 }
 
 /** 面の形を囲む矩形（解決できなければ undefined。解決できない面は末端の形にならない）。 */

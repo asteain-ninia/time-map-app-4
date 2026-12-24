@@ -1,9 +1,12 @@
-// 確認の板 5 枚（地物の削除・頂点の削除・時刻レールの錨の削除・この年に終わったことにする・まとめて種別を付ける）を
-// 出す部品。板を開くかどうかと確定の口は組み立て（App.tsx）が持ち、ここは描くだけ。hook を持たない。
+// 確認の板 6 枚（地物の削除・頂点の削除・時刻レールの錨の削除・この年に終わったことにする・まとめて種別を付ける・
+// 右サイドバーの入力を捨てる前の確認）を出す部品。板を開くかどうかと確定の口は組み立て（App.tsx）と素性欄が持ち、
+// ここは描くだけ。hook を持たない。
 
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { ImpactConfirmDialog } from './ImpactConfirmDialog';
 import { BulkKindLabelDialog } from '../property/BulkKindLabelDialog';
+import { PropertyDraftConfirm } from '../property/PropertyDraftConfirm';
+import type { PropertyDraftStatusStore } from '../property/draft-status';
 import {
   PROPERTY_STRINGS,
   anchorDeleteImpactView,
@@ -70,6 +73,7 @@ export interface AppConfirmDialogsProps {
   readonly bulkKindTargets: readonly FeatureId[] | null;
   readonly commitBulkKindLabel: (kindLabel: string) => void;
   readonly setBulkKindTargets: Dispatch<SetStateAction<readonly FeatureId[] | null>>;
+  readonly propertyDraftStatus: PropertyDraftStatusStore;
 }
 
 export function AppConfirmDialogs({
@@ -88,6 +92,7 @@ export function AppConfirmDialogs({
   bulkKindTargets,
   commitBulkKindLabel,
   setBulkKindTargets,
+  propertyDraftStatus,
 }: AppConfirmDialogsProps): JSX.Element {
   return (
     <>
@@ -230,6 +235,13 @@ export function AppConfirmDialogs({
           onModalChange={toolModalChange('bulk-kind')}
         />
       )}
+
+      {/* 右サイドバーの入力を捨てる前の確認。ほかの確認に答えた後に続けて出ることがある
+          （道具の確認・影響の確認が先）ので、最後に置いて上に重ねる。 */}
+      <PropertyDraftConfirm
+        draftStatus={propertyDraftStatus}
+        onModalChange={toolModalChange('draft-discard-confirm')}
+      />
     </>
   );
 }

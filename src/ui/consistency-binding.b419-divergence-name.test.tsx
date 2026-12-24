@@ -15,7 +15,7 @@ import type { FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
-import { createLiveIntervalBinding, intervalRejectionText } from './consistency-interval-binding';
+import { createLiveIntervalBinding } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { buildChangeStartIntent } from './property/index';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
@@ -109,7 +109,7 @@ describe('食い違いの断りの文の呼び名（B419）', () => {
     if (!started.ok) throw new Error(`組み立てが断った: ${started.reason.code}`);
     expect(started.result.status).toBe(PROCESS_STATUS.Rejected);
     if (started.result.status !== PROCESS_STATUS.Rejected) return;
-    expect(intervalRejectionText(started.result)).toBe(
+    expect(started.result.message).toBe(
       CONSISTENCY_BINDING_TEXT.intervalVertexDivergence('Sの名', 'Dの名', '1500年'),
     );
   });
@@ -151,7 +151,7 @@ describe('食い違いの断りの文の呼び名（B419）', () => {
     if (!started.ok) throw new Error(`組み立てが断った: ${started.reason.code}`);
     expect(started.result.status).toBe(PROCESS_STATUS.Rejected);
     if (started.result.status !== PROCESS_STATUS.Rejected) return;
-    expect(intervalRejectionText(started.result)).toBe(
+    expect(started.result.message).toBe(
       CONSISTENCY_BINDING_TEXT.intervalVertexDivergence('S', 'D', '1500年'),
     );
   });

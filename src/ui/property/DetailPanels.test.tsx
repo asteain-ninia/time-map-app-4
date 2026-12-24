@@ -77,6 +77,20 @@ describe('DetailPanels — 複数同時 / 個別ドラッグ / 個別閉じ (FR-
     expect(screen.queryByText('aggregate')).toBeNull();
   });
 
+  it('名前が内部 id と同じ地物は、見出しと名前の行に内部 id を出さない', () => {
+    const lookup: FeatureLookup = { featureAt: (id) => (id === fA ? feat(fA, 'A') : null) };
+    render(
+      <DetailPanels
+        state={openPanel({ panels: [] }, fA, { x: 40, y: 40 })}
+        featureLookup={lookup}
+        detailDocumentOf={() => ''}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByTestId(`panel-${panelIdFor(fA)}`)).toHaveTextContent(PROPERTY_STRINGS.unnamedFeature);
+    expect(screen.getByTestId(`panel-header-${panelIdFor(fA)}`)).not.toHaveTextContent('詳細: A');
+  });
+
   it('drags one panel by its header without moving the other (教訓 5.8)', () => {
     render(
       <DetailPanels

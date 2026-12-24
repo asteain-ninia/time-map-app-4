@@ -47,6 +47,7 @@ export function mergeEmptiedNotice(
         return feature === undefined ? [] : [featureDisplayName(feature)];
       })
       .join(REPARENT_TEXT.nameSeparator);
+  const endingIds = mergeEndingTargets(features, targetIds);
   const losing = emptied.filter((id) => !alreadyEmpty.has(id));
   const hollow = emptied.filter((id) => alreadyEmpty.has(id));
   return [
@@ -58,17 +59,11 @@ export function mergeEmptiedNotice(
         histories,
         emptied,
         targetIds,
+        endingIds,
         gainingParentId,
         at,
         calendar,
-        planMergeLater(
-          histories,
-          targetIds,
-          mergeEndingTargets(features, targetIds),
-          gainingParentId,
-          at,
-          calendar,
-        ).leaving,
+        planMergeLater(histories, targetIds, endingIds, gainingParentId, at, calendar).leaving,
       ),
       features,
       at,

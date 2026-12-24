@@ -22,8 +22,7 @@ import { msgMergeLaterShape, msgMergeParentCycle } from '../domain/merge/message
 import { MergeParentCycleError } from '../domain/merge/parent-cycle-refusal';
 import { formatTimePoint } from './timeline/time-display';
 import { JunctionVertexDeleteError } from '../domain/editing/junction-delete-refusal';
-import { ShareCollapseError } from '../domain/editing/share-collapse-refusal';
-import { participantDisplayName } from './conflict/participant-name';
+import { ShareLandingCollapseError } from '../domain/editing/share-landing-refusal';
 import { APP_STRINGS } from './shell/strings';
 
 /**
@@ -38,22 +37,25 @@ import { APP_STRINGS } from './shell/strings';
  * 直せる入力の問題なので、年と地物の名前を入れた文で「制約に反する」断りにする。直轄領を作れない原因が、
  * 面情報の頂点が別の面情報の辺の途中に乗っている形（B198）なら、その 2 つの名前と直し方を言う。作れなかった年が
  * 確定の年（画面に出ている年）なら、どちらの文も年を言わず「○年へ行って」とも言わない（B198 の (2)。確定の年かは
- * 投げる側が持たせる `atCommitYear`）。ほかは想定外なので、今までどおり「内部エラー」の断り（開発者へ報告の案内）にする。
+ * 投げる側が持たせる `atCommitYear`）。同じ輪・線の2頂点を吸着で1つにする形（B483）も対象の地物が分かる制約の断りにする。
+ * ほかは想定外なので、今までどおり「内部エラー」の断り（開発者へ報告の案内）にする。
  */
 export function rejectionOfThrow(error: unknown): RejectedResult {
+  if (error instanceof ShareLandingCollapseError) {
+    return {
+      status: PROCESS_STATUS.Rejected,
+      kind: REJECTION_KIND.ConstraintViolation,
+      message: error.container === 'line'
+        ? APP_STRINGS.vertexShareRefusedSameLine(error.featureName)
+        : APP_STRINGS.vertexShareRefusedSameRing(error.featureName),
+      detail: error.message,
+    };
+  }
   if (error instanceof JunctionVertexDeleteError) {
     return {
       status: PROCESS_STATUS.Rejected,
       kind: REJECTION_KIND.ConstraintViolation,
       message: APP_STRINGS.vertexDeleteRefusedJunction(formatTimePoint(error.at)),
-      detail: error.message,
-    };
-  }
-  if (error instanceof ShareCollapseError) {
-    return {
-      status: PROCESS_STATUS.Rejected,
-      kind: REJECTION_KIND.ConstraintViolation,
-      message: APP_STRINGS.snapRefusedSameShape(participantDisplayName(error.holder, undefined)),
       detail: error.message,
     };
   }
