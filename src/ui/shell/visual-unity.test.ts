@@ -217,6 +217,29 @@ describe('押せる高さ', () => {
   });
 });
 
+describe('B474: 所属変更の長い名前が板の幅を広げない', () => {
+  const css = allCss.find(({ path }) => path.endsWith('reparent.css'))?.css ?? '';
+
+  it('板の外寸を制限し、空白のない長い文も折り返す', () => {
+    const dialog = ruleBody('.reparent-options-dialog', css);
+    expect(decl(dialog, 'width')).toBe('440px');
+    expect(decl(dialog, 'max-width')).toBe('92vw');
+    expect(decl(dialog, 'box-sizing')).toBe('border-box');
+    expect(decl(dialog, 'overflow-wrap')).toBe('anywhere');
+    for (const name of ['section', 'terminal']) {
+      expect(decl(ruleBody(`.reparent-options-dialog__${name}`, css), 'min-inline-size')).toBe('0');
+    }
+  });
+
+  it('同名の識別に使う長い親名・種別も縮める', () => {
+    const row = ruleBody('.parent-tree__qualifier,\n.parent-tree__kind', css);
+    expect(decl(row, 'flex')).toBe('0 1 auto');
+    expect(decl(row, 'min-width')).toBe('0');
+    expect(decl(row, 'text-overflow')).toBe('ellipsis');
+    expect(decl(row, 'overflow')).toBe('hidden');
+  });
+});
+
 describe('灰色の直値（B103）', () => {
   // 地図の下にある `map/zoom-limit-note.css` は別の担当の範囲なので、まだ代わりの値を持つ（docs/現状.md の B103）。
   const GREYS = /#(?:555|666|777|444|333|1a1a1a|222|888|999|ddd|eee|ccc|e3e3e3|cfd8dc|fafafa|f7f7f7|5b6573)\b/i;

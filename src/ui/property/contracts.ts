@@ -162,7 +162,6 @@ export type AnchorIntervalEditIntent =
       readonly op: typeof ANCHOR_INTERVAL_OP.ChangeStart;
       /** The new start time the anchor should appear at (U09 changeStart). */
       readonly newStart: TimePoint;
-      readonly approvedReplacement?: AnchorId;
     }
   | {
       readonly featureId: FeatureId;

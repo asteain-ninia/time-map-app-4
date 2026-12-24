@@ -259,9 +259,7 @@ function promoteParentWithin(
 /**
  * 上位領域 `parentId` の歴史の錨のうち、この編集で開始年が動いたもの（`before` と同じ id で始まりが違う）が、作り替えで
  * アプリが割った直前の歴史の錨（作り替えの前の記録 `after` に無い id）と途切れずに続き、中身が同じなら、その開始年。
- * 無ければ undefined。ただし、動かした先の年に前からあった別の歴史の錨と中身の違う置き換えなら、記録は変わるので
- * 数えない（B411。置き換えかどうかは `before` から自分で見る。確認を出すかどうかは画面の側の決まりで、ここへは
- * 渡さない。中身が同じ置き換えは記録が変わらないので、従来どおり数える）。
+ * 無ければ undefined。
  */
 function movedAnchorDuplicatingSplit(
   before: readonly FeatureHistory[],
@@ -281,11 +279,6 @@ function movedAnchorDuplicatingSplit(
     const prev = entries[i - 1]!;
     const was = byIdBefore.get(entry.anchor.id);
     if (was === undefined || compare(was.start, entry.start, calendar) === 0) continue;
-    // 動かした先の年に前からあった別の錨がこの編集で消え、中身が動かした錨と違うなら、置き換えで記録が変わる。
-    const replaced = entriesBefore.find((e) =>
-      e.anchor.id !== entry.anchor.id && compare(e.start, entry.start, calendar) === 0 &&
-      !idsBeforeSettle.has(e.anchor.id));
-    if (replaced !== undefined && anchorRecordKey(replaced) !== anchorRecordKey(was)) continue;
     if (idsBeforeSettle.has(prev.anchor.id)) continue;
     const prevEnd = effectiveEnd(entries, i - 1, calendar);
     if (prevEnd === null || compare(prevEnd, entry.start, calendar) !== 0) continue;
