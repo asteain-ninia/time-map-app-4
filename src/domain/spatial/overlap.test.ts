@@ -8,6 +8,7 @@ import fc from 'fast-check';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { asFeatureId, type FeatureId } from '../ids';
 import { checkMultiPolygonInvariants } from '../geometry/invariants';
+import { isSliverPolygon } from '../geometry/sliver';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../geometry/types';
 import { netLonLatArea } from '../promotion/subtract-across-seam';
 import {
@@ -1059,6 +1060,8 @@ describe('座標の目盛りより細い重なりの見分け（B457 の残り�
     const b = cells([-1324526264, 680713620], [-1313853023, 679574101], [-1313853008, 679574121]);
     const pairs = detectTerminalOverlaps([term('a', a), term('b', b)], NO_SEAM);
     expect(pairKeys(pairs)).toEqual(new Set(['a|b']));
+    const rounded = pairs[0]!.overlap.map((poly) => poly.map((ring) => ring.map((c) => [c.lon * 1e7, c.lat * 1e7] as const)));
+    expect(rounded.every((poly) => isSliverPolygon(poly, 0.75))).toBe(true);
     expect('belowGrid' in pairs[0]!).toBe(false);
   });
 

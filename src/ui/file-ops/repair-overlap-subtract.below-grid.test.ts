@@ -7,8 +7,10 @@ import { expect, it } from 'vitest';
 
 import { asFeatureId } from '../../domain/ids';
 import { checkConsistency, INCONSISTENCY } from '../../domain/persistence/consistency';
+import { detectTerminalOverlaps } from '../../domain/spatial/overlap';
 
-import { calendar, hist, leafOf, project, verts } from '../fixtures-vanish-shape';
+import { Y, calendar, hist, leafOf, project, verts } from '../fixtures-vanish-shape';
+import { leafShapeAt } from '../live-lookup';
 import { buildRepairRows } from './repair-flow';
 import { subtractRepairPeriods } from './repair-overlap-subtract';
 
@@ -33,6 +35,10 @@ it('針の形の面を残して削った後に、目盛りより細い重なり�
 
   const result = subtractRepairPeriods(root, [{ inconsistency: overlaps[0]!, choice: { adjust: asFeatureId('A') } }], calendar);
   if (result.kind !== 'ok') throw new Error(JSON.stringify(result));
+  const left = detectTerminalOverlaps(
+    ['A', 'B'].map(asFeatureId).map((id) => ({ id, shape: leafShapeAt(result.project, Y(1000), id)! })),
+  );
+  expect(left.map((pair) => pair.belowGrid)).toEqual([true]);
   expect(checkConsistency(result.project, calendar).inconsistencies).toEqual([]);
 });
 

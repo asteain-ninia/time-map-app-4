@@ -107,8 +107,8 @@ export interface IntervalEditing {
   readonly onDraftChange: (next: IntervalDraft) => void;
   /** 確認の後に錨を消す。断られたら理由の文を返す。 */
   readonly onDeleteAnchor: (intent: ImmediateIntervalIntent) => string | null;
-  /** 欄に打った文字の取り消しの履歴の印（名前などの欄と同じ値）。 */
-  readonly textHistoryKey: number;
+  /** 開始・終了の欄に入力した文字の履歴の印。変わったら履歴を捨てる（名前などの欄の印とは別の値）。 */
+  readonly textHistoryKey: string;
 }
 
 export interface AnchorListProps {
