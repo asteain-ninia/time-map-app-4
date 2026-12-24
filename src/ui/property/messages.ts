@@ -166,6 +166,9 @@ export const PROPERTY_STRINGS = {
   intervalDeleteSoleReason:
     '最後の錨は消せません。これを消すと、この地物はどの年にも存在しなくなります。全部の年から消すときは、右の欄の「取り返しのつかないこと」を開いた中の「この地物を全部の年から消す」を使ってください。',
   /** Title for the per-anchor存続期間 editor disclosure. */
+  /** 存続期間の［保存］で、ほかの集約地物がどの年にも存在しなくなるときの確認（B374）。 */
+  intervalSaveTitle: (name: string): string => `${FEATURE_NAME_TEXT.quoted(name)}の存続期間を変えます`,
+  intervalSaveConfirm: '保存',
   // 終わりを外す・延ばす前の確認（復活裁定 3・4）。戻らないもの・戻る直轄領・後の記録の
   // 所属との違いがあるときだけ出す。範囲は `anchorDeleteRange`（「○年から△年まで」）。
   unendTitleClear: '終わりを外して継続中にしますか',
@@ -360,12 +363,12 @@ export const PROPERTY_STRINGS = {
   /** 同じく、戻る年に形を持つ末端地物として現れる（F4 の審査 3）。 */
   endHereImpactCascadedReturnsAsLeaf: (name: string, year: string): string =>
     `一緒に終わる${aggregateName(name)}は、${year}から末端地物として再び現れます`,
-  /**
-   * どの年にも下位領域が居なくなる集約地物（4 回目 #1）。所属変更で下位領域を全て失った集約地物と
-   * 同じく、記録ごと無くなる。
-   */
+  /** 下位領域を全て失ってどの年にも存在しなくなり、記録も一緒に落ちる集約地物（B374）。 */
   endHereImpactCascadedWhole: (name: string): string =>
-    `${aggregateName(name)}はどの年にも下位領域がなくなるので、記録ごと無くなります（所属を変えて下位領域を全て失ったときと同じ）`,
+    `${aggregateName(name)}は下位領域を全て失うので、どの年にも存在しなくなり、記録も一緒に削除されます`,
+  /** 同じく、直轄領の記録から指されているなど、記録を落とすとほかの地物に影響が出るので記録が残る集約地物（B374）。 */
+  endHereImpactCascadedRecordKept: (name: string): string =>
+    `${aggregateName(name)}は下位領域を全て失うので、どの年にも存在しなくなります（削除するとほかの地物に影響が出るので、記録は残ります）`,
   /** 一緒に終わる後ろの記録の中の、別の上位領域への所属（4 回目 #2）。 */
   endHereImpactLaterAffiliation: (name: string, year: string): string =>
     `${year}からの${FEATURE_NAME_TEXT.quoted(name)}への所属も一緒に終わります（${FEATURE_NAME_TEXT.quoted(name)}の下位領域から外れます）`,
@@ -435,9 +438,12 @@ export const PROPERTY_STRINGS = {
   /** 同じく、戻る年に形を持つ末端地物として現れる（F4 の審査 3）。 */
   endHereDoneCascadedReturnsAsLeaf: (names: string, year: string): string =>
     `一緒に終わった「${names}」は、${year}から末端地物として再び現れます。`,
-  /** 状態行: どの年にも下位領域が居なくなって記録ごと無くなった集約地物（4 回目 #1）。 */
+  /** 状態行: どの年にも存在しなくなり、記録も一緒に落ちた集約地物（B374）。 */
   endHereDoneCascadedWhole: (names: string): string =>
-    `どの年にも下位領域がなくなった「${names}」は、記録ごと無くなりました。`,
+    `下位領域を全て失った「${names}」は、どの年にも存在しなくなったので、記録も一緒に削除しました。`,
+  /** 状態行: どの年にも存在しなくなったが、記録は残った集約地物（B374）。 */
+  endHereDoneCascadedRecordKept: (names: string): string =>
+    `下位領域を全て失った「${names}」は、どの年にも存在しなくなりました（削除するとほかの地物に影響が出るので、記録は残しました）。`,
   /** 状態行: 一緒に終わった別の上位領域への所属（4 回目 #2）。 */
   endHereDoneLaterAffiliation: (names: string): string =>
     `「${names}」への後の年の所属も一緒に終わりました。`,

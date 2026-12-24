@@ -18,7 +18,7 @@ const FED = '第一連邦';
 const CHILD_ID = 'syn-nest-child-0';
 const CHILD_NAME = '合成州 01';
 
-/** 州 1 件だけの連邦を 1200 年に作り、その州を選ぶ。1200 年の錨を消すと連邦は記録ごと無くなる。 */
+/** 州 1 件だけの連邦を 1200 年に作り、その州を選ぶ。1200 年の錨を消すと連邦はどの年にも存在しなくなり、記録も落ちる。 */
 async function loneFederation(page: Page): Promise<void> {
   await loadSyntheticNested(page, 3, [1000]);
   await enterEditMode(page);
@@ -44,7 +44,7 @@ async function countListed(page: Page, name: string): Promise<number> {
   return listedFeatureCount(page);
 }
 
-test.describe('B78 — 錨を消す前の板が、記録ごと無くなる集約地物を言う', () => {
+test.describe('B78 — 錨を消す前の板が、どの年にも存在しなくなる集約地物を言う', () => {
   test('素性欄の錨表: 板が言い、やめれば何も起きず、確定すると状態行も言い、取り消しで戻る', async () => {
     const { app, page } = await launchApp();
     try {
@@ -57,7 +57,7 @@ test.describe('B78 — 錨を消す前の板が、記録ごと無くなる集約
       await clickClearOfStickyBars(del);
       const cascaded = page.getByTestId('anchor-delete-impact-cascaded');
       await expect(cascaded).toContainText(FED);
-      await expect(cascaded).toContainText('記録ごと無くなります');
+      await expect(cascaded).toContainText('記録も一緒に削除されます');
 
       await page.getByTestId('anchor-delete-impact-cancel').click();
       await expect(page.getByTestId('anchor-delete-impact')).toHaveCount(0);
@@ -68,7 +68,7 @@ test.describe('B78 — 錨を消す前の板が、記録ごと無くなる集約
       await page.getByTestId('anchor-delete-impact-confirm').click();
       await expect(page.getByTestId('anchor-delete-impact')).toHaveCount(0);
       await expect(page.locator('[role="status"]')).toContainText(
-        `存続期間を変えました。どの年にも下位領域がなくなった「${FED}」は、記録ごと無くなりました。`,
+        `存続期間を変えました。下位領域を全て失った「${FED}」は、どの年にも存在しなくなったので、記録も一緒に削除しました。`,
       );
       expect(await countListed(page, FED)).toBe(0);
 
@@ -94,7 +94,7 @@ test.describe('B78 — 錨を消す前の板が、記録ごと無くなる集約
       await page.getByTestId('context-menu').locator('[data-rail-item="deleteAnchor"]').click();
       const cascaded = page.getByTestId('anchor-delete-impact-cascaded');
       await expect(cascaded).toContainText(FED);
-      await expect(cascaded).toContainText('記録ごと無くなります');
+      await expect(cascaded).toContainText('記録も一緒に削除されます');
       await page.getByTestId('anchor-delete-impact-cancel').click();
     } finally {
       await app.close();

@@ -814,7 +814,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     expect(asked).toHaveLength(0);
     fireEvent.click(screen.getByTestId('anchor-interval-delete-a2'));
     expect(asked.map((i) => i.op)).toEqual([ANCHOR_INTERVAL_OP.Delete]);
-    expect(screen.getByTestId('anchor-delete-impact-cascaded').textContent).toContain('記録ごと無くなります');
+    expect(screen.getByTestId('anchor-delete-impact-cascaded').textContent).toContain('記録も一緒に削除されます');
   });
 
   it('B255 の残り: 予告が「消しても記録が変わらない」と断ったら、板を開かずにその文をこの欄で言い、確定へ進めない', () => {
