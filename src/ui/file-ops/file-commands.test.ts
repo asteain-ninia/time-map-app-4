@@ -339,7 +339,7 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
   });
 
   // B35 の残り: 終了の確認も下書き（描きかけ・右の欄・一覧の打ちかけ）を数える。
-  const snapshotWith = (over: Partial<{ drawing: object | null; propertyDraft: object | null; ledgerDraft: object | null }> = {}) => () => ({
+  const snapshotWith = (over: Partial<{ drawing: object | null; propertyDraft: object | null; ledgerDraft: object | null; settingsDraft: object | null; pausedChange: object | null }> = {}) => () => ({
     drawing: null,
     drawingFields: null,
     propertyDraft: null,
@@ -374,6 +374,39 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
     expect(ok).toBe(true);
     expect(promptUnsaved).toHaveBeenCalledWith(
       expect.objectContaining({ dirty: false, ledger: true, purpose: 'quit' }),
+    );
+  });
+
+  it('quit guard: 設定の画面の保存していない値を数える。書類の入れ替えでは数えない（B447・B215）', async () => {
+    const promptUnsaved = vi.fn(() => Promise.resolve(UNSAVED_CHOICE.Cancel));
+    const ports = makePorts({
+      guard: { isDirty: () => false, promptUnsaved, save: () => Promise.resolve(true), settleSaves: () => Promise.resolve() },
+      readReplacement: snapshotWith({ settingsDraft: {} }),
+    });
+    expect(await quitGuard(ports)).toBe(false);
+    expect(promptUnsaved).toHaveBeenCalledWith(
+      expect.objectContaining({ dirty: false, settings: true, purpose: 'quit' }),
+    );
+    promptUnsaved.mockClear();
+    const initialise = vi.fn();
+    await newProjectCommand(ports, initialise);
+    expect(promptUnsaved).not.toHaveBeenCalled();
+    expect(initialise).toHaveBeenCalledOnce();
+  });
+
+  it('重なりの画面で止まっている変更は、終了でも書類の入れ替えでも数える（B456）', async () => {
+    const promptUnsaved = vi.fn(() => Promise.resolve(UNSAVED_CHOICE.Cancel));
+    const ports = makePorts({
+      guard: { isDirty: () => false, promptUnsaved, save: () => Promise.resolve(true), settleSaves: () => Promise.resolve() },
+      readReplacement: snapshotWith({ pausedChange: {} }),
+    });
+    expect(await quitGuard(ports)).toBe(false);
+    const initialise = vi.fn();
+    await newProjectCommand(ports, initialise);
+    expect(initialise).not.toHaveBeenCalled();
+    expect(promptUnsaved).toHaveBeenCalledTimes(2);
+    expect(promptUnsaved).toHaveBeenLastCalledWith(
+      expect.objectContaining({ dirty: false, drawing: false, pausedChange: true, purpose: 'replacement' }),
     );
   });
 
