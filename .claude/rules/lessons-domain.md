@@ -40,7 +40,7 @@ paths:
 - 確かめ方: 新識別子を追加・改名したら、作成・表示・編集・保存・検索の全経路で同じ値を使うテストを置く。`src/ui/discovery/axes.test.ts`、`src/ui/map/context-menu-adapter.test.ts`、`src/ui/map/dispatch.test.ts`。
 
 ### 5.20 元に戻す情報は依存データも含めて過不足なく保存する
-- 正しい道: 元に戻すのに必要な情報は依存データ（頂点の本体など）も含めて特定し、コマンドが構造共有の不変な値として保持する（技術方針 2.6 は Immer の作法を指すが、本番コードは `immer` を読み込まず、テストだけが使う）。状態全体を履歴の項目ごとに深いコピーしない（`history.ts`）。ID を生成するコマンドは、redo で採番し直さず初回生成 ID を復元する。
+- 正しい道: 元に戻すのに必要な情報は依存データ（頂点の本体など）も含めて特定し、コマンドが構造共有の不変な値として保持する（技術方針 §2.6。`immer` を読み込むのは単体テストだけである）。状態全体を履歴の項目ごとに深いコピーしない（`history.ts`）。ID を生成するコマンドは、redo で採番し直さず初回生成 ID を復元する。
 - 誤った道の兆候: redo のたびに ID が変わる。取り消した後に、形が引く頂点の本体が履歴の写しに無く、地物が丸ごと見えなくなる。
 - 確かめ方: `src/domain/command/command.test.ts`（redo で同じ ID）、`src/domain/__bughunt__/time-anchor-history-undo-redo.property.test.ts`、`src/ui/conflict-resolution-weld.property.test.tsx`（履歴の写しに宙吊りの参照が無い）。
 
