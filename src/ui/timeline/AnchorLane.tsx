@@ -427,6 +427,7 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
           } as CSSProperties}
           role="group"
           aria-label={RAIL_STRINGS.bundleTitle(bundle.nearLabel, bundle.count)}
+          data-press-screen
         >
           <div className="rail__bundle-head" data-testid="anchor-bundle-title">
             {RAIL_STRINGS.bundleTitle(bundle.nearLabel, bundle.count)}
