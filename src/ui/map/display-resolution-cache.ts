@@ -31,7 +31,7 @@
 // which also depends on `selectedId`) stays in committed-features — only the shared,
 // selection-independent resolution is cached. A cache MISS recomputes identically,
 // so a caller that passes a fresh `displayControl` object (e.g. the live-hit-test
-// DEFAULT fallback constant, or a unit test) simply pays the full cost as before.
+// DEFAULT fallback constant, or a unit test) recomputes the control-dependent result.
 //
 // PURITY: the cached bundle is built from pure helpers; inputs are never mutated.
 // The module holds a tiny bounded memo (process-local), which is a pure-function
@@ -79,10 +79,10 @@ export interface DisplayResolution {
    * `areaFeatures` indexed by `FeatureId`, for the draw path's by-id presentation lookup
    * (committed-features `buildAreas` resolves each resolved shape's `featureId` back to its
    * source feature for style / label). This map is SELECTION-INDEPENDENT — it depends only
-   * on `(root, time, displayControl)` — so building it ONCE here and reusing it lets a
+   * on the immutable ordered feature slice — so building it ONCE here and reusing it lets a
    * selection toggle (which misses the selection-keyed output memo and re-runs the draw
    * presentation) skip re-allocating an O(n) Map over all area features every toggle
-   * (bughunt3). Built once per resolution generation, shared read-only with the draw path.
+   * (bughunt3). Built once per feature array, shared read-only with the draw path.
    */
   readonly areaFeaturesById: ReadonlyMap<FeatureId, Feature>;
   /** The vertex store effective at `time` (U09), the SAME `verticesAt` both paths used. */
@@ -151,6 +151,26 @@ const cache: CacheEntry[] = [];
 // It is a pure-function memo (same inputs ⇒ same value), so it never changes the result.
 const geometryCache: DisplayShapeCache = createDisplayShapeCache();
 
+// B490: featuresAt returns a read-only ordered slice, shared for the same
+// (root, time). The area filter, its index and the forest depend on that slice
+// alone, not on the display control or vertex store. Re-use them by array
+// identity, never by a subset of IDs or by feature order-insensitive comparison.
+// A new slice builds a new forest; weak keys do not keep older slices alive.
+type AreaStructure = Pick<DisplayResolution, 'areaFeatures' | 'areaFeaturesById' | 'forest'>;
+let areaStructures = new WeakMap<readonly Feature[], AreaStructure>();
+
+function areaStructureFor(features: readonly Feature[]): AreaStructure {
+  const known = areaStructures.get(features);
+  if (known !== undefined) return known;
+  const areaFeatures = features.filter(
+    (f) => f.kind === FEATURE_KIND.Leaf || f.kind === FEATURE_KIND.Aggregate,
+  );
+  const areaFeaturesById = new Map<FeatureId, Feature>(areaFeatures.map((f) => [f.id, f]));
+  const value = { areaFeatures, areaFeaturesById, forest: buildForest(areaFeatures) };
+  areaStructures.set(features, value);
+  return value;
+}
+
 /** Identity match across all three immutable keys (a value match, since none mutate). */
 function matches(
   entry: CacheEntry,
@@ -171,8 +191,8 @@ function matches(
  * The three keys are matched by IDENTITY. They are all swapped wholesale by the U16
  * store (`domain` / `currentTime` / `displayControl`), never mutated in place, so an
  * identity match is a value match. A caller that constructs a fresh `control` object
- * each call (e.g. the hit-test DEFAULT fallback or a test) simply always misses and
- * pays the full cost — never a stale or wrong result.
+ * each call (e.g. the hit-test DEFAULT fallback or a test) always misses this outer
+ * memo and recomputes the control-dependent result — never a stale or wrong result.
  */
 export function resolveDisplayFor(
   root: DomainProject,
@@ -211,16 +231,10 @@ export function computeDisplayResolution(
 ): DisplayResolution {
   const features = featuresAt(root, time);
   const vertices = verticesAt(root, time);
-  const areaFeatures = features.filter(
-    (f) => f.kind === FEATURE_KIND.Leaf || f.kind === FEATURE_KIND.Aggregate,
-  );
-  const areaFeaturesById = new Map<FeatureId, Feature>(
-    areaFeatures.map((f) => [f.id, f]),
-  );
-  const forest = buildForest(areaFeatures);
-  // The incremental geometry cache makes a control-only re-run (slider tick) reuse the
-  // prior run's union geometry by subtree reference identity instead of re-deriving the
-  // whole tree from the leaves (bughunt3). Correctness-safe: it is a pure-function memo.
+  const { areaFeatures, areaFeaturesById, forest } = areaStructureFor(features);
+  // With the same forest and vertex store, geometry entries already validated
+  // for that pair can also skip their subtree/vertex snapshot walk. A newly
+  // displayed or previously unvalidated entry still goes through validation.
   const resolved = resolveDisplayControl(forest, vertices, control, geometryCache);
   const grabbable = buildGrabbable(features, resolved);
   const owners = vertexOwners(features, grabbable, vertices);
@@ -345,6 +359,7 @@ export function vertexOwners(
  */
 export function clearDisplayResolutionCache(): void {
   cache.length = 0;
+  areaStructures = new WeakMap();
   // Also drop the incremental geometry entries so a test asserting un-cached
   // recomputation / union counts starts from a clean slate. Reset the recorded
   // forest / store too, so the whole-cache fast path cannot match a stale generation
@@ -352,5 +367,6 @@ export function clearDisplayResolutionCache(): void {
   geometryCache.entries = new Map();
   geometryCache.forest = undefined;
   geometryCache.store = undefined;
+  geometryCache.validated = new WeakSet();
   geometryCache.unions.clear();
 }
