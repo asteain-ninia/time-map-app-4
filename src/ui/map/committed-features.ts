@@ -27,7 +27,7 @@
 //     hit-test (live-lookup) uses, so what is drawn and what is hit cannot disagree.
 //   - "a feature's resolved area" is U08's `resolveFeatureArea`, via U34's pipeline.
 //   - the per-feature COLOR is the feature's own persisted `ColorInfo` (FR-100/101),
-//     mapped to U19's `FeatureStyle`; the NAME label is `attributes.name` (FR-40 /
+//     mapped to U19's `FeatureStyle`; the NAME label is `visibleFeatureName` (FR-40 /
 //     FR-86), never the FR-40 `kindLabel` (種別) which is usually unset.
 //
 // PURITY: builds fresh arrays; inputs are never mutated.
@@ -35,6 +35,7 @@
 import {
   FEATURE_KIND,
   isDrawableLineVertexCount,
+  visibleFeatureName,
   type Feature,
 } from '../../domain/feature';
 import type { ColorInfo } from '../../domain/attributes';
@@ -101,7 +102,7 @@ function styleOf(color: ColorInfo, filterOpacity = 1): FeatureStyle {
 
 /** The display label for a feature: its name (FR-40 / FR-86), or empty. */
 function labelOf(feature: Feature): string {
-  return feature.attributes.name;
+  return visibleFeatureName(feature) ?? '';
 }
 
 /**
