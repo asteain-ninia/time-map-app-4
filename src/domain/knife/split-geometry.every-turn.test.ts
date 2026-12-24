@@ -198,6 +198,16 @@ describe('幅の広い国の両端にかかる線（B552）', () => {
     expectCutAsSeen(rings, 'open', line, result.pieces!);
   });
 
+  it.each<[string, readonly Ring[]]>([
+    ['片 1 つの国', WIDE],
+    ['離れた島のある国', [...WIDE, { points: box(0, 10, 40, 50) }]],
+  ])('片方の端が国の中に残る線は、どちら向きに打っても断る（FR-90）: %s', (_name, rings) => {
+    // 東の端の中から始まり、西の端の角を横切る。
+    const line: readonly Point[] = [[135, 10], [230, 10], [230, -5]];
+    expect(split(rings, 'open', line).reason).toBe(SPLIT_REJECT.DoesNotPierce);
+    expect(split(rings, 'open', [...line].reverse()).reason).toBe(SPLIT_REJECT.DoesNotPierce);
+  });
+
   it('地図を 1 周する線は、2 周目も切る。国の中で自分と交わるなら断る', () => {
     const around: readonly Point[] = [[100, -5], [120, 25], [200, 40], [300, 40], [400, 40]];
     const twice: readonly Point[] = [...around, [420, 25], [440, -5]];

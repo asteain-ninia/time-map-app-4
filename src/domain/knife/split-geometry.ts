@@ -975,6 +975,7 @@ function unwrapAnchoredRing(ring: readonly WorldCoordinate[], ref: number): Worl
 
 /**
  * Decide whether the OPEN cut polyline pierces the target face — i.e. whether it
+ * (`line`, one of its `turns` from {@link drawingOnEveryTurn})
  * truly transits FROM outside the face, THROUGH its interior, BACK to outside,
  * which is the only way an open polyline can divide a single face into two pieces
  * (FR-90「外から外へ抜けて初めて 2 分割しうる」).
@@ -998,16 +999,18 @@ function unwrapAnchoredRing(ring: readonly WorldCoordinate[], ref: number): Worl
  * outside→through→outside transit FR-90 mandates. The post-op sideA/sideB
  * non-empty check remains as defense-in-depth, but is no longer the sole gate.
  */
-function linePiercesFace(line: readonly WorldCoordinate[], mp: GeoMultiPolygon): boolean {
-  const first = line[0];
-  const last = line[line.length - 1];
-  if (first === undefined || last === undefined) return false;
+function linePiercesFace(
+  line: readonly WorldCoordinate[],
+  turns: readonly (readonly WorldCoordinate[])[],
+  mp: GeoMultiPolygon,
+): boolean {
   // (1) Both endpoints strictly OUTSIDE the face — a true outside→outside cut (FR-90 外から外へ): outside every
   //     piece's filled region AND not lying on any ring boundary. 教訓5.1: every piece is considered.
-  // 1 点の判定: 線の端の点が面の外にあるかを見る（輪の包含ではない）。
-  if (locatePointInMultiPolygon(first, mp) !== POINT_LOCATION.Outside || locatePointInMultiPolygon(last, mp) !== POINT_LOCATION.Outside) {
-    return false;
-  }
+  // 1 点の判定: 線の端の点が面の外にあるかを見る（輪の包含ではない）。端は、線が切る周だけでなく全部の周で見る。
+  // 切る周だけで見ると、地図の上では国の中にある端が、国のどこを横切ったかによって外と読まれる。
+  const outside = (p: WorldCoordinate | undefined): boolean =>
+    p !== undefined && locatePointInMultiPolygon(p, mp) === POINT_LOCATION.Outside;
+  if (!turns.every((turn) => outside(turn[0]) && outside(turn[turn.length - 1]))) return false;
   // (2) ≥2 distinct boundary transits (Proper OR through-vertex): the line spans
   //     the boundary, entering and leaving the interior.
   return countBoundaryTransits(line, mp) >= 2;
@@ -1111,7 +1114,7 @@ function cutByFarFrame(linePts: readonly WorldCoordinate[], mp: GeoMultiPolygon)
     // with the correct message. NOT a Proper-only parity check — a cut entering or
     // exiting through an existing polygon vertex (FR-77 grid-snap) must still pass
     // here; the authoritative 2-piece test is the caller's non-empty gate.
-    if (!linePiercesFace(line, mp)) return { ok: false, reason: SPLIT_REJECT.DoesNotPierce };
+    if (!linePiercesFace(line, turns, mp)) return { ok: false, reason: SPLIT_REJECT.DoesNotPierce };
     const blade = openLineToClip(line, box);
     // Reject a degenerate clip (bug-hunt2): even with the chord guard, a polyline
     // with no spatial extent at all (every snapped vertex on one grid node) yields a
@@ -1286,7 +1289,7 @@ export function checkSplittable(
     // One chord keeps the 2-way gate's meaning: the line must run outside → through →
     // outside (FR-90). A line that dangles inside stays 貫通せず, as before. The gate looks
     // at the WHOLE face: a line end inside a hole is outside the face.
-    if (chords.length === 1 && !linePiercesFace(chordsByTurn[0]!.turn, targetMp)) {
+    if (chords.length === 1 && !linePiercesFace(chordsByTurn[0]!.turn, turns, targetMp)) {
       return rejection(SPLIT_REJECT.DoesNotPierce);
     }
     const collected = collectOpenPieces(chords, quantizedOuter);
