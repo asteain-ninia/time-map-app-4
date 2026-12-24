@@ -9,10 +9,10 @@
 // simply is not in the input list.
 //
 // Single source of truth (教訓5.30): "positive-area overlap vs boundary contact"
-// is decided by U06's boolean `intersection` (the same defense-pipeline kernel
-// that every other unit shares), NOT by a second predicate implemented here. An
-// intersection that is a non-empty multi-polygon = overlap; an empty result
-// (disjoint, or edge/vertex touch which has zero area) = no overlap.
+// is decided by U06's boolean `settledIntersection` (the same defense-pipeline kernel
+// that every other unit shares, re-settled when grid rounding breaks the result),
+// NOT by a second predicate implemented here. An intersection that is a non-empty
+// multi-polygon = overlap; an empty result (disjoint, or edge/vertex touch which has zero area) = no overlap.
 //
 // World seam (技術方針 R3 / spec §世界端ラップ対応): longitude is a continuous
 // scalar. Two terminals stored near the +180 / −180 ends can be neighbours on
@@ -30,7 +30,7 @@ import type { WorldCoordinate } from '../coordinate';
 import type { FeatureId } from '../ids';
 import { idToString } from '../ids';
 import { alignMultiPolygon, LONGITUDE_PERIOD, worldWrapReplicas, type WrapReplica } from '../geo/seam';
-import { intersection, isOk } from '../geometry/boolean-ops';
+import { isOk, settledIntersection } from '../geometry/boolean-ops';
 import { pointInPolygon, POINT_LOCATION } from '../geometry/index';
 import {
   EMPTY_MULTI_POLYGON,
@@ -83,11 +83,6 @@ export interface DetectOptions {
    * 変わらないので調べなくてよい（実データの全組は 1 回 1 秒かかる）。空の集合なら何も調べない。
    */
   readonly onlyInvolving?: ReadonlySet<FeatureId>;
-  /**
-   * 交わりの計算が断られて、重なるかどうかを決められなかった組ごとに呼ぶ。結果には「重なり無し」と同じく載らない
-   * ので、「重なっていない」と言い切る必要のある呼び手（B481 の削りの省略）は、これで見分ける。
-   */
-  readonly onUndecided?: () => void;
   /** 前に調べた組の積の覚え（{@link createOverlapRecall}）。同じ座標の組は集合演算を呼び直さない。 */
   readonly recall?: OverlapRecall;
 }
@@ -105,8 +100,6 @@ interface RecalledOverlap {
   readonly a: GeoMultiPolygon;
   readonly b: GeoMultiPolygon;
   readonly piece: GeoMultiPolygon | undefined;
-  /** 計算が断られて重なるかどうかを決められなかった組。使い回すときも {@link DetectOptions.onUndecided} を呼ぶ。 */
-  readonly undecided: boolean;
 }
 
 export function createOverlapRecall(): OverlapRecall {
@@ -399,15 +392,13 @@ export function detectTerminalOverlaps(
 
       const recalled = options.recall?.last.get(placementKey(a, b));
       let piece: GeoMultiPolygon | undefined;
-      let undecided = false;
       if (recalled !== undefined && sameGeometry(recalled.a, aShape) && sameGeometry(recalled.b, bShape)) {
-        ({ piece, undecided } = recalled);
+        piece = recalled.piece;
       } else {
         if (counter !== undefined) counter.count += 1;
-        piece = overlapArea(aShape, bShape, () => { undecided = true; });
-        options.recall?.last.set(placementKey(a, b), { a: aShape, b: bShape, piece, undecided });
+        piece = overlapArea(aShape, bShape);
+        options.recall?.last.set(placementKey(a, b), { a: aShape, b: bShape, piece });
       }
-      if (undecided) options.onUndecided?.();
       if (piece === undefined) continue; // boundary contact / disjoint: not overlap.
 
       // Accumulate this placement's piece into the pair's running overlap. Each
@@ -428,23 +419,15 @@ export function detectTerminalOverlaps(
 
 /**
  * The positive-area intersection of two shapes, or undefined when they do not
- * overlap (disjoint, or only touch at edges/vertices → zero area). Delegates to
- * U06's `intersection` so the overlap/contact distinction is the SINGLE shared
- * one (教訓5.30). A rejected boolean op (degenerate input) is treated as "no
- * decidable overlap" → undefined, matching U06's no-silent-empty contract: the
- * caller asked only "do they overlap?", and a defense-layer rejection is not a
- * positive overlap.
+ * overlap (disjoint, or only touch at edges/vertices → zero area).
+ *
+ * `intersection` でなく `settledIntersection` を呼ぶ（B457）。`intersection` は、交点を目盛りへ丸めた形が検査に
+ * 落ちると断る。断りを「重ならない」と読むと、100 平方度を超える重なりでも、横に目盛り以下の細片が出るだけで
+ * 見逃す。`settledIntersection` も断りうるのは、数でない座標と、組み直しの上限まで収まらない形（乱数では 0 件）。
  */
-function overlapArea(
-  a: GeoMultiPolygon,
-  b: GeoMultiPolygon,
-  onUndecided?: () => void,
-): GeoMultiPolygon | undefined {
-  const res = intersection(a, b);
-  if (!isOk(res)) {
-    onUndecided?.();
-    return undefined;
-  }
+function overlapArea(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | undefined {
+  const res = settledIntersection(a, b);
+  if (!isOk(res)) return undefined;
   if (isMultiPolygonEmpty(res.result)) return undefined;
   return res.result;
 }
