@@ -153,7 +153,7 @@ export interface UseKnifeToolState {
    */
   readonly inheritChosenByUser: boolean;
   /**
-   * 重なりの解決をやめて分断線へ戻ったときに持ち越している、前に打った名前・種別（B491）。線の点が無くなるか、
+   * 重なりの解決をやめた・保存が断られた後に分断線へ戻るとき持ち越す、前に打った名前・種別（B491）。線の点が無くなるか、
    * 対象を離したら捨てる。持ち越していなければ null。
    */
   readonly carriedFields: TypedFields | null;
@@ -207,6 +207,8 @@ export interface UseKnifeToolActions {
    * 確定すると今の面の一部が消える（編集メニューの「元に戻す」は、プロパティを入れている間も押せる）。
    */
   recheckCut(): void;
+  /** 保存が断られた局面から、点を残したまま分断線の引き直しへ戻る。打った名前・種別は持ち越す。 */
+  resumeFromRejected(): void;
   /** 年の移動の［捨てる］。どの局面からでも、対象を掴んだまま空の分断線へ戻す（B112）。 */
   discardForTimeMove(): void;
   /**
@@ -476,6 +478,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
             // a stale inheritor) carries the「開発者へ報告」hint, matching add/conflict
             // — never surface the raw internal message without the guidance.
             setRejected(true);
+            setCarriedFields(typedFieldsOf(props));
             setMessage(
               outcome.kind === REJECTION_KIND.Internal
                 ? withReportHint(outcome.message)
@@ -560,8 +563,16 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
         ? s
         : selectTargetTx(startKnife(), s.targetId),
     );
+    setRejected(false);
     setMessage(null);
   }, []);
+
+  // 断られた理由の文は、直す手がかりなので残す。
+  const resumeFromRejected = useCallback(() => {
+    if (!rejected) return;
+    setState(backToDrawing);
+    setRejected(false);
+  }, [rejected]);
 
   /** 2 段目: 対象だけを離して対象選択へ戻す（道具は持ったまま・断りは出さない）。 */
   const releaseTarget = useCallback(() => {
@@ -625,6 +636,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     dropTarget,
     recheckCut,
     discardCutLine,
+    resumeFromRejected,
     discardForTimeMove,
     releaseTarget,
     cancel,

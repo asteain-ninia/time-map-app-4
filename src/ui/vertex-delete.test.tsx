@@ -386,12 +386,11 @@ function makePorts(
     getRoot: () => project,
     getTime: () => T,
     startProcess: (proposal) => binding.startProcess(proposal),
-    applyResolutionsFor: (proposal) => binding.applyResolutionsFor(proposal),
     recordCommit: (_result, preference) => {
       spy.recordCommit.count += 1;
       spy.recordCommit.last = preference;
     },
-    openConflict: (_result, _apply, preference, clearVertexOwner) => {
+    openConflict: (_result, _proposal, preference, clearVertexOwner) => {
       spy.conflicts += 1;
       spy.lastConflict = {
         ...(preference !== undefined ? { preference } : {}),
