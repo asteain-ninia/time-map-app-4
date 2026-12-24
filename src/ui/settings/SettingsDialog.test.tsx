@@ -73,14 +73,14 @@ describe('SettingsDialog rendering (FR-109 / FR-110, 受け入れ基準 3)', () 
       '説明',
       '赤道長 (km)',
       '扁平率',
-      'タイムライン最小年',
-      'タイムライン最大年',
+      '時間軸の最小年',
+      '時間軸の最大年',
       'グリッドを表示',
       'グリッド間隔',
       'グリッド色',
       'グリッド不透明度',
-      '面情報ラベル表示閾値（画面占有率）',
-      '既定パレットテーマ',
+      '面情報ラベルの表示閾値（画面占有率）',
+      '既定のパレットテーマ',
     ]) {
       expect(screen.getByLabelText(label)).toBeInTheDocument();
     }
@@ -92,7 +92,7 @@ describe('SettingsDialog rendering (FR-109 / FR-110, 受け入れ基準 3)', () 
     const store = makeStore();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
     fireEvent.click(screen.getByTestId('settings-tab-app'));
-    expect(screen.getByLabelText('共有頂点スナップ距離 (px)')).toBeInTheDocument();
+    expect(screen.getByLabelText('吸着の許容範囲 (px)')).toBeInTheDocument();
     expect(screen.getByLabelText('描画更新頻度 (FPS)')).toBeInTheDocument();
     expect(screen.getByLabelText('全頂点マーカー表示上限')).toBeInTheDocument();
   });
@@ -187,7 +187,7 @@ describe('confirm routes to the correct scope (受け入れ基準 3 / 教訓 5.3
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
 
     fireEvent.click(screen.getByTestId('settings-tab-app'));
-    fireEvent.change(screen.getByLabelText('共有頂点スナップ距離 (px)'), { target: { value: '80' } });
+    fireEvent.change(screen.getByLabelText('吸着の許容範囲 (px)'), { target: { value: '80' } });
     fireEvent.click(screen.getByTestId('settings-save'));
 
     const s = store.getState();
@@ -230,8 +230,8 @@ describe('immediate reflection through the store subscription (FR-109 / FR-110)'
 
     fireEvent.change(screen.getByLabelText('赤道長 (km)'), { target: { value: '12345' } });
     // Shift the whole window forward: both bounds valid (20000 < 30000).
-    fireEvent.change(screen.getByLabelText('タイムライン最小年'), { target: { value: '20000' } });
-    fireEvent.change(screen.getByLabelText('タイムライン最大年'), { target: { value: '30000' } });
+    fireEvent.change(screen.getByLabelText('時間軸の最小年'), { target: { value: '20000' } });
+    fireEvent.change(screen.getByLabelText('時間軸の最大年'), { target: { value: '30000' } });
 
     // Pre-fix this click threw an uncaught error escaping the handler; it must not now.
     expect(() => fireEvent.click(screen.getByTestId('settings-save'))).not.toThrow();
@@ -296,8 +296,8 @@ describe('validation + rejection (FR-115, 教訓 5.12 / 5.26, 受け入れ基準
   it('rejects min >= max year (FR-66) with the Japanese reason', () => {
     const store = makeStore();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
-    fireEvent.change(screen.getByLabelText('タイムライン最小年'), { target: { value: '100' } });
-    fireEvent.change(screen.getByLabelText('タイムライン最大年'), { target: { value: '50' } });
+    fireEvent.change(screen.getByLabelText('時間軸の最小年'), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText('時間軸の最大年'), { target: { value: '50' } });
     fireEvent.click(screen.getByTestId('settings-save'));
     expect(screen.getByTestId('settings-errors')).toHaveTextContent(REJECTION.timelineOrder);
   });
@@ -684,17 +684,17 @@ describe('K-6「読むだけ」ではプロジェクト設定に触れない（�
     '説明',
     '赤道長 (km)',
     '扁平率',
-    'タイムライン最小年',
-    'タイムライン最大年',
+    '時間軸の最小年',
+    '時間軸の最大年',
     '最小ズーム倍率',
     '最大ズーム倍率',
     'グリッドを表示',
     'グリッド間隔',
     'グリッド色',
     'グリッド不透明度',
-    '面情報ラベル表示閾値（画面占有率）',
-    '新規面の自動配色を既定で有効にする',
-    '既定パレットテーマ',
+    '面情報ラベルの表示閾値（画面占有率）',
+    '新規の面の自動配色を既定で有効にする',
+    '既定のパレットテーマ',
   ];
 
   it('プロジェクト設定の入力がすべて無効になり、理由が画面に出る', () => {
@@ -739,11 +739,11 @@ describe('K-6「読むだけ」ではプロジェクト設定に触れない（�
     render(<SettingsDialog store={portFrom(store)} canEdit={false} onClose={() => {}} />);
     fireEvent.click(screen.getByTestId('settings-tab-app'));
     for (const label of [
-      '共有頂点スナップ距離 (px)',
+      '吸着の許容範囲 (px)',
       '描画更新頻度 (FPS)',
       '全頂点マーカー表示上限',
-      'アンドゥ履歴の上限',
-      '重なり解決画面の使い方を表示する',
+      '「元に戻す」の履歴上限',
+      '重なりの解決画面の使い方を表示する',
     ]) {
       expect(screen.getByLabelText(label)).toBeEnabled();
     }
@@ -853,7 +853,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     expect(screen.getByTestId('settings-backup-generations')).toHaveValue(10);
     await waitFor(() =>
       expect(screen.getByTestId('settings-backup-generation-count')).toHaveTextContent(
-        'w.gimoza の世代はいま 2 個あります',
+        'w.gimoza の世代は現在 2 個あります',
       ),
     );
   });
@@ -1036,7 +1036,7 @@ describe('保存とバックアップ（増分 8D）', () => {
   // --- 手直し: 書き込みの失敗と、応答の競合 ------------------------------------------------
 
   it('書けなかったら理由を出し、入力は残す。［保存］なら閉じない', async () => {
-    const message = '設定をファイルに書き込めませんでした（EACCES）。値は変えていません。';
+    const message = '設定をファイルに書き込めませんでした（EACCES）。値は変更していません。';
     const port = fakePort({
       writeAppPrefs: vi.fn(async () => ({ ok: false as const, prefs: DEFAULT_APP_PREFS, message })),
     });

@@ -207,7 +207,7 @@ function hiddenTitleOf(reason: HiddenReason, kindLabel: string): string {
  * 🚫 を押したときの行き先。
  *
  * **「設定も解除もこの 1 か所」**（設計書 §C.5）。個別に隠したものはそのまま戻し、
- * 種別（札）で隠れているものは **その札の［隠す］を外す**（行のボタンからしか
+ * 種別（札）で隠れているものは **その札の［非表示］を外す**（行のボタンからしか
  * 辿れない利用者が、隠したことを取り消せなくならないように）。点線面・深さは
  * 1 件だけ戻すという意味が無い軸なので、断って「表示 ▾」へ案内する。
  */
@@ -1937,6 +1937,7 @@ function BundleBar(props: {
             type="button"
             className="ledger__bundle-step"
             data-testid="bundle-clear"
+            title={BUNDLE_STRINGS.clearTitle}
             onClick={onClear}
           >
             {BUNDLE_STRINGS.clearLabel}

@@ -116,20 +116,20 @@ describe('直前の結果（設計書 §H.5 / 教訓 5.12）', () => {
     const { messageStore } = renderStatus();
     const run = vi.fn();
     const action = { label: '戻す', run };
-    act(() => messageStore.set('測量の線を消しました', 'success', action));
+    act(() => messageStore.set('測量の線を削除しました', 'success', action));
     const button = screen.getByTestId('statusbar-result-action');
     expect(button).toHaveTextContent('戻す');
     fireEvent.click(button);
     expect(run).toHaveBeenCalledTimes(1);
     act(() => messageStore.dropAction(action));
     expect(screen.queryByTestId('statusbar-result-action')).toBeNull();
-    expect(screen.getByTestId('statusbar-result')).toHaveTextContent('測量の線を消しました');
+    expect(screen.getByTestId('statusbar-result')).toHaveTextContent('測量の線を削除しました');
   });
 
   // 増分 8C の再手直し（再検証 #3）: 焦点が状態行に残ると、地図に焦点があるときだけ効く打鍵が効かない。
   it('ボタンを押したら焦点を手放す（本文へ戻る）', () => {
     const { messageStore } = renderStatus();
-    act(() => messageStore.set('測量の線を消しました', 'success', { label: '戻す', run: () => undefined }));
+    act(() => messageStore.set('測量の線を削除しました', 'success', { label: '戻す', run: () => undefined }));
     const button = screen.getByTestId('statusbar-result-action');
     button.focus();
     expect(document.activeElement).toBe(button);

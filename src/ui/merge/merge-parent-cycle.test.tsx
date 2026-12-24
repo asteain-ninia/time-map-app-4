@@ -184,7 +184,7 @@ describe('結合: 結果地物を置くと後の年に所属が輪になる上�
     expectCycleRefusal(result, 3400, 'agg-D');
     // 画面の文は用語集の語だけで言う（「輪」「循環参照」は使わない）。
     expect(result.status === PROCESS_STATUS.Rejected ? result.message : null).toBe(
-      '結合の結果地物を「agg-D」の下に置くと、3400年に「agg-D」が結果地物の下位領域の下に入るため置けません。別の上位領域を選んでください。',
+      '結合後の地物を「agg-D」の下位領域にすると、3400年に「agg-D」が結合後の地物の下位領域の下に入るため設定できません。別の上位領域を選んでください。',
     );
   });
 
@@ -354,7 +354,7 @@ describe('B301: 末端地物を行き先にする結合', () => {
     const withFutureCycle = stopAtAreaMismatch(terminalWorld('Y'));
     expect(onlyGeometry).toMatchObject({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation });
     if (onlyGeometry.status !== PROCESS_STATUS.Rejected) return;
-    expect(onlyGeometry.message).toContain('3300年の「leaf-D」の形');
+    expect(onlyGeometry.message).toContain('3300年の「leaf-D」から下位領域の分を除いた直轄領を作成できなかった');
     expect(withFutureCycle).toEqual(onlyGeometry);
   });
 
@@ -425,7 +425,7 @@ describe('B301: 末端地物を行き先にする結合', () => {
     const laterCycle = mergeAG(terminalWorld('Y', true), 3200, parentExisting(fid('D')));
     expect(geometry).toMatchObject({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation });
     if (geometry.status !== PROCESS_STATUS.Rejected) return;
-    expect(geometry.message).toContain('3300年の「leaf-D」の形');
+    expect(geometry.message).toContain('3300年の「leaf-D」から下位領域の分を除いた直轄領を作成できなかった');
     expect(laterCycle).toEqual(geometry);
   });
 });

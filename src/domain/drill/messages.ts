@@ -15,13 +15,13 @@ export const MSG_DRILL_OPERATION_NAME = '穴あけ';
 /** Japanese rejection messages (FR-115). Keyed by the machine-readable kind. */
 export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
   [DRILL_REJECT.NotTerminal]:
-    '集約地物には穴あけできません。末端地物を選んでください。',
+    '集約地物には穴をあけられません。末端地物を選択してください。',
   [DRILL_REJECT.DegenerateRegion]:
     '指定領域の頂点が足りません。3 頂点以上で領域を指定してください。',
   // 面の追加の「面積がありません（3 点が一直線です）。どれか 1 点をずらしてください。」
   // と同じ趣旨。穴あけの指定領域は 4 点以上でも一直線になりうるので、点の数は言わない。
   [DRILL_REJECT.NoArea]:
-    '指定領域の面積がありません（点が一直線です）。どれか 1 点をずらして指定し直してください。',
+    '指定領域の面積がありません（頂点が一直線上に並んでいます）。いずれかの頂点を移動して指定し直してください。',
   [DRILL_REJECT.SelfIntersecting]:
     '指定領域が自己交差しています。交差しないように指定し直してください。',
   [DRILL_REJECT.NotContained]:
@@ -34,9 +34,9 @@ export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
     '内部エラーが発生しました。開発者へ報告してください。',
   // 長いのは穴あけ後の形の辺で、指定領域の途中に点を打っても直らない。取れる次の手は「別の場所に穴をあける」。
   [DRILL_REJECT.LongEdge]:
-    '穴あけ後の形が世界を半周以上します。別の場所に穴をあけてください（1 辺で経度 180 度以上は保存できません）。',
+    '穴あけ後の形が世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。別の場所に穴をあけてください。',
   [DRILL_REJECT.DrawnLongEdge]:
-    '指定領域の辺が世界を半周以上します。途中に点を打ってください（1 辺で経度 180 度以上は保存できません）。',
+    '指定領域の辺が世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。途中に頂点を配置してください。',
 };
 
 /** Resolve the Japanese message for a rejection kind (FR-115). */

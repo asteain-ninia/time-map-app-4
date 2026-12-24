@@ -56,16 +56,16 @@ recordScenario('ops-anchor', {
     const save = page.getByTestId('save-button');
     await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(CHANGED)));
     await ctx.pause(800);
-    await ctx.click(save, { label: `${String(CHANGED)}年に錨を作って保存` });
+    await ctx.click(save, { label: `${String(CHANGED)}年に錨を作成して保存` });
     await expect(save).toBeDisabled();
     await ctx.pause(2500);
 
     // 時間軸の［◀錨］［錨▶］で、錨から錨へ移る。
-    await ctx.click(page.getByTestId('rail-prev-anchor'), { label: '前の錨へ' });
+    await ctx.click(page.getByTestId('rail-prev-anchor'), { label: '前の歴史の錨へ' });
     await expect(current).toHaveText(yearText(FIRST));
     await expect(name).toHaveValue(OLD_NAME);
     await ctx.pause(2500);
-    await ctx.click(page.getByTestId('rail-next-anchor'), { label: '次の錨へ' });
+    await ctx.click(page.getByTestId('rail-next-anchor'), { label: '次の歴史の錨へ' });
     await expect(current).toHaveText(yearText(CHANGED));
     await expect(name).toHaveValue(NEW_NAME);
     await ctx.pause(2500);

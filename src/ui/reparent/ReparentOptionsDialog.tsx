@@ -365,7 +365,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     if (cycleNotice === undefined || carryDestinationKey === null) return null;
     return cycleNotice(JSON.parse(carryDestinationKey) as CarryDestination, movedIds, decisionFeatures);
   }, [cycleNotice, carryDestinationKey, movedIds, decisionFeatures]);
-  /** 選んでいる行き先へ移せない理由（あれば［所属を変える］を押せない）。 */
+  /** 選んでいる行き先へ移せない理由（あれば［所属を変更］を押せない）。 */
   const refusalLine = ineligibleLine ?? cycleLine;
   const carryLines = useMemo<readonly string[]>(() => {
     if (carryNotice === undefined || carryDestinationKey === null || cycleLine !== null) return [];

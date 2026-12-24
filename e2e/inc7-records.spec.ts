@@ -1,7 +1,7 @@
 // 増分 7 の手直し A —「記録の置き場」を実アプリで押す（司令塔の決定 (1)(2)(3)）。
 //
 // **これが守るもの**: 地物の記録は自分の歴史の錨に置く（下位領域も。技術方針 §6.15）。**集約地物の下位領域で
-// なくなる操作**（別の親へ移す／最上位へ昇格／集約地物を全部の年から消す／集約地物をその年で終わらせる）でも、
+// なくなる操作**（別の親へ移す／最上位へ昇格／集約地物をすべての年から削除／集約地物をその年で終わらせる）でも、
 // 下位領域の記録は自分の歴史の錨に残り、集約地物と一緒に消えない。
 //
 // これを怠ると実データで何が起きたか（検証 5 本の一致した指摘）:
@@ -65,7 +65,7 @@ async function markInLedger(page: Page, name: string, featureId: string): Promis
   await page.getByTestId(`ledger-mark-${featureId}`).check();
 }
 
-/** 素性欄の「取り返しのつかないこと」を開いて、全部の年から消す。 */
+/** 素性欄の「取り返しのつかないこと」を開いて、すべての年から削除。 */
 async function deleteAllYears(page: Page): Promise<void> {
   await page.getByTestId('sidebar-tab-properties').click();
   await openPropertySection(page, 'danger-zone');
@@ -186,7 +186,7 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       await page.getByTestId('reparent-options-confirm').click();
       await expect(page.getByTestId('reparent-options-dialog')).toHaveCount(0);
 
-      // 元の集約地物を全部の年から消す。
+      // 元の集約地物をすべての年から削除。
       await selectInLedger(page, PARENT_NAME, PARENT_ID);
       await deleteAllYears(page);
 

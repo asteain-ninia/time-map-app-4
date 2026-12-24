@@ -40,7 +40,7 @@ export interface MenuLaunchPorts {
   readonly getRoot: () => DomainProject;
   readonly getTime: () => TimePoint;
   /**
-   * 地物を全部の年から消す（影響のダイアログから）。**メニューが出した地物**の id を渡す ―― 道具が描きかけを
+   * 地物をすべての年から削除（影響のダイアログから）。**メニューが出した地物**の id を渡す ―― 道具が描きかけを
    * 持っているあいだの右クリックは選択を動かさないので、いまの選択を消すと、押していない地物が相手になる。
    */
   readonly deleteFeature: (featureId: FeatureId) => void;
@@ -52,7 +52,7 @@ export interface MenuLaunchPorts {
   /** Promote the target + focus the プロパティ tab (called ONLY for a live target). */
   readonly openProperties: (featureId: FeatureId) => void;
   /**
-   * FR-57「この年に錨を作る」（設計書 §D.3, 増分 2 の中身 3）— いま見ている年に、姿を変えずに
+   * FR-57「この年に歴史の錨を作成」（設計書 §D.3, 増分 2 の中身 3）— いま見ている年に、姿を変えずに
    * 歴史の錨を 1 本足す。App 側は対象を選んでから既存のコマンド 1 本
    * (`COMMAND_ID.EditCreateAnchorHere`) を投げるだけにするので、押せるかどうか（錨が既にある年か、
    * 年ちょうどか、読むだけでないか）の判定はそのコマンドの `canRun` と権限の関門 1 か所に集まる
@@ -97,9 +97,9 @@ export interface MenuLaunchPorts {
   readonly markSubtree?: ((featureId: FeatureId) => void) | undefined;
   /** 印を付けた地物の所属をまとめて変える（増分 7 の中身 2b / V8）。 */
   readonly reparentMarked?: ((featureIds: ReadonlySet<FeatureId>) => void) | undefined;
-  /** 印を付けた地物へまとめて種別を付ける（増分 7 の中身 8）。 */
+  /** 印を付けた地物へ種別ラベルを一括設定（増分 7 の中身 8）。 */
   readonly bulkKindLabel?: ((featureIds: ReadonlySet<FeatureId>) => void) | undefined;
-  /** 「この年に終わったことにする」（設計書 §A.3 の削除の入口 A / 増分 7 の中身 5）。 */
+  /** 「この年で終了する」（設計書 §A.3 の削除の入口 A / 増分 7 の中身 5）。 */
   readonly endHere?: ((featureId: FeatureId) => void) | undefined;
 }
 
@@ -135,7 +135,7 @@ export function launchMenuItem(
       return;
     }
     case FLOW_KIND.CreateAnchorHere:
-      // FR-57「この年に錨を作る」— 生きた対象かどうかの検査はここでは行わない。App 側は
+      // FR-57「この年に歴史の錨を作成」— 生きた対象かどうかの検査はここでは行わない。App 側は
       // 対象を選んでから既存コマンドを投げ、そのコマンドの `canRun`（現在時刻に錨が無いか／
       // 年ちょうどか）と権限の関門が 1 か所で決める（教訓 5.13）。消えた対象は
       // createAnchorHere の中で「その時刻に居ない」ため何も起きない（幽霊の取り消しを作らない、

@@ -67,7 +67,7 @@ test.describe('隣と共有している辺の中点を引く（バグ狩り 2026
 
       // 隣の側へ引いても足される（B71。共有辺は隣でも曲がる）。
       expect(await dragMidpoint(25), '隣の側へ 25px').toBe(1);
-      await expect(page.getByTestId('statusbar-result')).not.toContainText('辺に頂点を足しませんでした');
+      await expect(page.getByTestId('statusbar-result')).not.toContainText('辺に頂点を追加しませんでした');
     } finally {
       await app.close();
     }

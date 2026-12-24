@@ -390,7 +390,7 @@ describe('重なりの解決で、国 N の最後の下位領域 b が消える'
     expect(app.has('conflict-dialog')).toBe(false);
     const after = rootOf(app);
     for (const id of ['b', 'N', 'O', 'w']) expect(recordOf(after, id)).toBe(recordOf(before, id));
-    expect(statusOf(app)).not.toContain('下位領域を全て失った');
+    expect(statusOf(app)).not.toMatch(/下位領域が(すべて)?なくなった/);
   });
 });
 
@@ -465,7 +465,7 @@ describe('重なりの無い確定で、国 N が最後の下位領域 b を失�
       expect(app.has('conflict-dialog')).toBe(false);
       const after = rootOf(app);
       expect(recordOf(after, 'N') !== undefined).toBe(shell === 'domain');
-      expect(statusOf(app)).toMatch(/を行いました。下位領域/);
+      expect(statusOf(app)).toMatch(/を実行しました。下位領域/);
       expect(statusOf(app)).toContain(shell === 'domain' ? kept('国 N') : whole('国 N'));
       expect(statusOf(app).split('国 N')).toHaveLength(2);
       expect(never(after)).toEqual(shell === 'domain' ? never(before).concat('N').sort() : never(before));
@@ -507,7 +507,7 @@ describe('国 N の下位領域そのものを、重なり無しで編集する'
       await c.run(app);
       await waitFor(() => expect(rootOf(app)).not.toBe(before));
       expect(recordOf(rootOf(app), 'N')).toBeDefined();
-      expect(statusOf(app)).not.toContain('下位領域を全て失った');
+      expect(statusOf(app)).not.toMatch(/下位領域が(すべて)?なくなった/);
       expect(never(rootOf(app))).toEqual(never(before));
     },
   );
@@ -643,8 +643,8 @@ describe('言い方と範囲', () => {
     await confirmWhenReady(app, 'merge-options-confirm');
     await waitFor(() => expect(recordOf(rootOf(app), 'Q')).toBeUndefined());
     expect(recordOf(rootOf(app), 'P')).toBeUndefined();
-    expect(statusOf(app)).toContain('結合を行いました');
-    expect(statusOf(app)).not.toContain('下位領域を全て失った');
+    expect(statusOf(app)).toContain('結合を実行しました');
+    expect(statusOf(app)).not.toMatch(/下位領域が(すべて)?なくなった/);
   });
 
   it('一気に進む［適用］の口でも、区切って進む口と同じ記録になる', () => {

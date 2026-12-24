@@ -335,7 +335,7 @@ describe('KnifeToolController — target select → cut → confirm (受け入�
     fireEvent.click(screen.getByTestId('knife-confirm-cut'));
     // No modal; a rejection message is shown (FR-90 / FR-115).
     expect(screen.queryByTestId('knife-inheritor-dialog')).not.toBeInTheDocument();
-    expect(screen.getByTestId('knife-message').textContent).toContain('貫く');
+    expect(screen.getByTestId('knife-message').textContent).toContain('面を横切るように');
     h.unmount();
   });
 });
@@ -542,12 +542,12 @@ describe('KnifeToolController — 非継承側の素性は右パネルで受け�
     h.unmount();
   });
 
-  it('素性入力中の確定欄は［やめる］だけ、次の一手は右パネルへ誘導する', () => {
+  it('素性入力中の確定欄は［キャンセル］だけ、次の一手は右パネルへ誘導する', () => {
     const h = mountKnife();
     enterProperties(h);
 
     // 保存は右パネルの［保存］が持つので、帯に［確定］は出さない（同じ働きのボタンを
-    // 2 か所に置かない）。［やめる］は残す ―― 空にすると名前を打っている途中で取りやめる
+    // 2 か所に置かない）。［キャンセル］は残す ―― 空にすると名前を打っている途中で取りやめる
     // 手が Escape だけになり、その Escape も名前欄に焦点があるあいだは届かない。
     expect(screen.getByTestId('knife-cancel')).toBeInTheDocument();
     expect(screen.queryByTestId('knife-confirm-cut')).not.toBeInTheDocument();
@@ -559,7 +559,7 @@ describe('KnifeToolController — 非継承側の素性は右パネルで受け�
     h.unmount();
   });
 
-  it('［やめる］で入力待ちは片付く（次に素性欄を開いた人が前の道具のフォームを見ない）', () => {
+  it('［キャンセル］で入力待ちは片付く（次に素性欄を開いた人が前の道具のフォームを見ない）', () => {
     const h = mountKnife();
     enterProperties(h);
     expect(h.addDraft.get()).not.toBeNull();
@@ -653,7 +653,7 @@ describe('KnifeToolController — 確定したあとも道具を持ったまま 
 // --- 増分 5 の手直し B3: 断り・対象欄・段階表示はオプションバーへ ---------------
 
 describe('KnifeToolController — 断りと対象欄はオプションバーが出す (増分 5 の手直し B3)', () => {
-  it('断られたら、地図には押せる板を出さず、帯の「次の一手」に理由と［やめる］が出る', () => {
+  it('断られたら、地図には押せる板を出さず、帯の「次の一手」に理由と［キャンセル］が出る', () => {
     const h = mountKnife(rejectedResult);
     activateKnife(h.store);
     clickInput(5, 5);
@@ -667,7 +667,7 @@ describe('KnifeToolController — 断りと対象欄はオプションバーが�
     // あって、断りが出ているあいだ地図のクリックを奪っていた＝K-2）。
     const mirror = screen.getByTestId('knife-rejected');
     expect(mirror).not.toBeVisible();
-    // 押せる［やめる］は帯の確定欄にある（地図の上には無い）。
+    // 押せる［キャンセル］は帯の確定欄にある（地図の上には無い）。
     expect(screen.queryByTestId('knife-rejected-dismiss')).not.toBeInTheDocument();
     expect(screen.getByTestId('knife-cancel')).toBeInTheDocument();
     // 断りの本文は帯の「次の一手」に出る。
@@ -704,7 +704,7 @@ describe('KnifeToolController — 断りと対象欄はオプションバーが�
     h.unmount();
   });
 
-  it('B508: 断られた画面の［戻って直す］は、Esc と同じく点も名前も残して線の引き直しへ戻る', () => {
+  it('B508: 断られた画面の［戻って編集］は、Esc と同じく点も名前も残して線の引き直しへ戻る', () => {
     const h = mountKnife(rejectedResult);
     activateKnife(h.store);
     clickInput(5, 5);
@@ -730,7 +730,7 @@ describe('KnifeToolController — 断りと対象欄はオプションバーが�
     h.unmount();
   });
 
-  it('断られた後に年を動かすと聞き、［捨てる］なら対象を掴んだまま空の線へ戻る', () => {
+  it('断られた後に年を動かすと聞き、［破棄する］なら対象を掴んだまま空の線へ戻る', () => {
     const h = mountKnife(rejectedResult);
     activateKnife(h.store);
     clickInput(5, 5);
@@ -943,7 +943,7 @@ describe('KnifeToolController — 一時状態全経路破棄 (受け入れ基�
     expect(h.store.getState().activeTool).toBe(TOOL_ID.EditKnife);
     expect(screen.getByTestId('knife-cut-count').textContent).toBe('2');
 
-    // ［捨てる］＝ 下書きを捨ててから、頼まれていた持ち替えをここで初めて実行する。
+    // ［破棄する］＝ 下書きを捨ててから、頼まれていた持ち替えをここで初めて実行する。
     act(() => {
       h.store.getState().setActiveTool(TOOL_ID.EditSelect);
     });
@@ -1012,18 +1012,18 @@ describe('KnifeToolController — 一時状態全経路破棄 (受け入れ基�
 // する (教訓 5.2 全経路で破棄 + 単一の真実源)。ring-edit と同じ規約。
 
 describe('KnifeToolController — キャンセルはツール選択も解除して再アームできる (W3-B)', () => {
-  // **増分 5 の手直し B1: 道具を降りるのは［やめる］ボタンだけになった。** Escape は
+  // **増分 5 の手直し B1: 道具を降りるのは［キャンセル］ボタンだけになった。** Escape は
   // 1 段ずつ戻る階段で、道具を降りるのは大域の階段のいちばん下（設計書 §D.4）。ここが
   // 固定したいのは「取りやめたあと同じボタンをもう一度押せば構え直せる」ことなので、
-  // 打鍵を［やめる］の押下に置き換えて残す。
-  it('キャンセル（［やめる］）で activeTool が null になり、同じツールの再選択で復活する', () => {
+  // 打鍵を［キャンセル］の押下に置き換えて残す。
+  it('キャンセル（［キャンセル］）で activeTool が null になり、同じツールの再選択で復活する', () => {
     const h = mountKnife();
     activateKnife(h.store);
     clickInput(5, 5);
     expect(screen.getByTestId('knife-tool')).toBeInTheDocument();
 
     act(() => {
-      clickInput(5, -5); // 分断線を 1 点打つ（確定欄に［やめる］が出る局面）
+      clickInput(5, -5); // 分断線を 1 点打つ（確定欄に［キャンセル］が出る局面）
       fireEvent.click(screen.getByTestId('knife-cancel'));
     });
     expect(screen.queryByTestId('knife-tool')).not.toBeInTheDocument();
@@ -1513,7 +1513,7 @@ describe('増分 8B — 分断線を引いている間（N-10）', () => {
     });
     activateKnife(h.store);
     clickInput(1, 1);
-    expect(nextStepText()).not.toContain('2 つにしか分かれません');
+    expect(nextStepText()).not.toContain('2 つにしか分割されません');
     clickInput(5, -5);
     clickInput(5, 15);
     fireEvent.click(screen.getByTestId('knife-confirm-cut'));
@@ -1541,7 +1541,7 @@ describe('増分 8B — 分断線を引いている間（N-10）', () => {
     });
     activateKnife(h.store);
     clickInput(5, 5);
-    expect(nextStepText()).not.toContain('2 つにしか分かれません');
+    expect(nextStepText()).not.toContain('2 つにしか分割されません');
     expect(nextStepText().startsWith(KNIFE_STRINGS.cutNeedsPoints(0))).toBe(
       true,
     );

@@ -1316,7 +1316,7 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
 
   // --- 手直し: 元のファイルが壊れていると、世代へ辿れず「無い」と言う ------------------
 
-  it('開けなかったファイルの世代を「以前の保存から開く」が一覧する（基準の候補）。確定したら候補は消える', async () => {
+  it('開けなかったファイルの世代を「バックアップから開く」が一覧する（基準の候補）。確定したら候補は消える', async () => {
     const { deps, disk } = makeDiskDeps();
     await saveTimes(deps, 2);
     deps.currentPath.set(undefined); // 新しく起動した状態
@@ -1420,7 +1420,7 @@ describe('増分 8D: 自動保存の間隔・世代数はアプリ側の設定�
       writeAppPrefs: vi.fn(async () => ({
         ok: false as const,
         prefs: DEFAULT_APP_PREFS,
-        message: '設定をファイルに書き込めませんでした。値は変えていません。',
+        message: '設定をファイルに書き込めませんでした。値は変更していません。',
       })),
     });
     const result = await handleWriteAppPrefs(deps, { backupGenerations: 50 });

@@ -60,7 +60,7 @@ describe('correctShiftAxis', () => {
     const q = basemapAspectQuestion({ widthPx: 300, heightPx: 200 })!;
     expect(correctShiftAxis(q)).toBe('横');
     expect(BASEMAP_ASPECT_STRINGS.explainCorrectShift(correctShiftAxis(q))).toBe(
-      '余白を足すので、絵は横方向に縮んで見え、地図の端の地物と合わなくなることがあります。',
+      '余白を追加するため、画像は横方向に縮んで見え、地図の端の地物と位置が合わなくなることがあります。',
     );
   });
   it('横長すぎる画像（5:2）は縦に余白を足すので、縦方向に縮んで見える', () => {

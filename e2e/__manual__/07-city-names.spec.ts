@@ -125,7 +125,7 @@ recordScenario(SAMPLE_ID, {
       await ctx.pause(600);
       await ctx.type(name, step.name, { label: `${step.name}と打つ` });
       await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(step.year)));
-      await ctx.click(save, { label: `${String(step.year)}年に錨を作って保存` });
+      await ctx.click(save, { label: `${String(step.year)}年に錨を作成して保存` });
       await expect(save).toBeDisabled();
       await expect(name).toHaveValue(step.name);
       await ctx.pause(1200);

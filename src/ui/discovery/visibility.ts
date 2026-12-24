@@ -191,7 +191,7 @@ export function resolveFeatureDisplay(
 export const HIDDEN_REASON = {
   /** 👁 で個別に隠した。 */
   Individual: 'individual',
-  /** 種別（FR-40 の札）の［隠す］。 */
+  /** 種別（FR-40 の札）の［非表示］。 */
   KindLabel: 'kindLabel',
   /** 点 / 線 / 面 の軸。 */
   Kind: 'kind',

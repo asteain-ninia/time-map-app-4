@@ -27,16 +27,16 @@ describe('名前のない地物を差し込む文（B142）', () => {
   });
 
   it('名前があれば今までどおりカギ括弧で囲む', () => {
-    expect(PROPERTY_STRINGS.impactTitle('南ケナ州')).toBe('「南ケナ州」を全部の年から消します');
+    expect(PROPERTY_STRINGS.impactTitle('南ケナ州')).toBe('「南ケナ州」をすべての年から削除します');
     expect(PROPERTY_STRINGS.endHereImpactCascaded('北州', '1500年')).toBe(
-      '集約地物「北州」は下位領域を全て失うので、1500年から終わります',
+      '集約地物「北州」は下位領域がなくなるため、1500年で終了します',
     );
   });
 
   it('素性欄の見出しの呼び方と同じ語を使う', () => {
     expect(FEATURE_NAME_TEXT.unnamedFeature).toBe(PROPERTY_STRINGS.unnamedFeature);
     expect(PROPERTY_STRINGS.endHereImpactCascaded('', '1500年')).toBe(
-      '名前のない集約地物は下位領域を全て失うので、1500年から終わります',
+      '名前のない集約地物は下位領域がなくなるため、1500年で終了します',
     );
   });
 });

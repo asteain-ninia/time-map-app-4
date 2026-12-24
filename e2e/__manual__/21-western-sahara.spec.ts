@@ -172,7 +172,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(800);
     const save = page.getByTestId('save-button');
     await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(BREAKDOWN)));
-    await ctx.click(save, { label: '2020 年に錨を作って保存' });
+    await ctx.click(save, { label: '2020 年に錨を作成して保存' });
     await expect(save).toBeDisabled();
     await ctx.pause(1500);
     await ctx.press('Escape', { label: '選びを外す' });

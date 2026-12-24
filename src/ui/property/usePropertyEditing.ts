@@ -99,7 +99,7 @@ function cascadedOthers(
 export interface HostIntervalCommitHandlers extends IntervalCommitHandlers {
   /**
    * 重なりの解決で止まらずに記録した。`onCommitted` の後に呼ぶ。重なりの解決で確定したときの文はその画面の側が
-   * 出すので、「この年に終わったことにする」は自分の成功の文をここでだけ出す。
+   * 出すので、「この年で終了する」は自分の成功の文をここでだけ出す。
    */
   readonly onRecorded?: () => void;
 }
@@ -184,7 +184,7 @@ export function usePropertyEditDispatch({
     };
   }, [store, sharedMint]);
   /**
-   * 「この年に錨を作る」を **鍵盤・メニュー・右クリック・素性欄の 4 経路から同じ 1 本へ
+   * 「この年に歴史の錨を作成」を **鍵盤・メニュー・右クリック・素性欄の 4 経路から同じ 1 本へ
    * 流す**入口（増分 2 の中身 3。教訓 5.13 / 5.30）。
    *
    * **押せない理由を決めるのはこの 1 つの関数だけ**であり、コマンドの `canRun`、鍵盤から
@@ -201,7 +201,7 @@ export function usePropertyEditDispatch({
   );
 
   /**
-   * 「この年に錨を作る」（Ctrl+K, 実装計画 増分 2 の中身 3 / 設計書 §D.3）。
+   * 「この年に歴史の錨を作成」（Ctrl+K, 実装計画 増分 2 の中身 3 / 設計書 §D.3）。
    *
    * **保存ボタンとは別のコマンドである。** 素性欄の保存は `isNoOpEdit` の関門を持ち、
    * 値が同じなら dispatch しない（教訓 5.24: 幽霊の取り消しを作らない）。だから
@@ -261,7 +261,7 @@ export function usePropertyEditDispatch({
     [store, statusMessageStore, createAnchorRefusalFor],
   );
 
-  // 道具の［捨てる］は点列を消しても、その描画が反映されるまでは時刻移動の関門が
+  // 道具の［破棄する］は点列を消しても、その描画が反映されるまでは時刻移動の関門が
   // 確認中のまま。レールからの移動は描画の反映後に、一度だけ既存の関門へ通す。
   const [pendingAnchorMove, setPendingAnchorMove] = useState<(() => void) | null>(null);
   useEffect(() => {
@@ -406,7 +406,7 @@ export function usePropertyEditDispatch({
   // absent target builds no command (no幽霊 entry, 教訓 5.24). Undo restores it.
   // 素性欄のボタンは自分で確認ダイアログを出してから呼ぶので、ここは合流点だけを呼ぶ
   // （3 経路とも同じ `DeleteConfirmDialog` と同じ結果の文言を通る = A8）。
-  // 増分 2 の中身 3 — 「この年に錨を作る」（Ctrl+K）の登録。保存ボタンとは別の
+  // 増分 2 の中身 3 — 「この年に歴史の錨を作成」（Ctrl+K）の登録。保存ボタンとは別の
   // コマンドで、**値を変えていなくても錨を 1 本増やす**（素性欄の `isNoOpEdit` に飲まれない）。
   // 押せるのは「地物を選んでいて」かつ「現在時刻にまだ錨が無い」ときだけで、既にある年で
   // 押しても何も増えない（幽霊の取り消しを作らない、教訓 5.24）。年ちょうどでない時刻でも
@@ -610,7 +610,7 @@ export function useAnchorIntervalDispatch({
   // the domain's own testable reason so the panel surfaces it honestly (no silent no-op,
   // HB-3 honest-failure discipline) and pushes NO command (no幽霊 undo entry, 教訓 5.24).
   // B131: 記録する前に、ほかの編集と同じ確定の手続き（後の年の重なり・共有頂点の座標の食い違い）を通す。
-  // 束ねは 1 本で、素性欄の存続期間の欄・「この年に終わったことにする」・時刻レールの右クリックが全部ここを通る。
+  // 束ねは 1 本で、素性欄の存続期間の欄・「この年で終了する」・時刻レールの右クリックが全部ここを通る。
   const intervalBinding = useMemo(
     () =>
       createLiveIntervalBinding({
@@ -653,7 +653,7 @@ export function useAnchorIntervalDispatch({
       }
       const { proposal, cascaded, restored, leafPeriods, recolored, recolorAt, undoLabelAt } = prepared;
       // **黙らない**（手直し 3 回目 / 締め D）: 存続期間の欄の編集で、下位領域を全て失った
-      // 集約地物が一緒に終わったら、名前と年を状態行に出す。「この年に終わったことにする」は
+      // 集約地物が一緒に終わったら、名前と年を状態行に出す。「この年で終了する」は
       // 呼び手（`commitEndHere`）が同じことを自分の文に含めるので、ここでは言わない。
       // 重なりの解決で確定したとき（`resolved`）は、どの年にも存在しなくなった集約地物を、どの道具とも同じ所
       // （`useConflictHandlers.ts` の `onConflictCommitted`）が言うので、ここでは言わない。
@@ -926,7 +926,7 @@ export function useAnchorIntervalDispatch({
     }),
     [store, commitSteps, statusMessageStore, calendar, intervalConfirmation, anchorIntervalDispatchRef, propertyDraftStatus],
   );
-  // 「この年に終わったことにする」が使う口を late-bind する（写しを作らない＝教訓 5.44）。
+  // 「この年で終了する」が使う口を late-bind する（写しを作らない＝教訓 5.44）。
   anchorIntervalDispatchRef.current = anchorIntervalDispatch;
   return anchorIntervalDispatch;
 }

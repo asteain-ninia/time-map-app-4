@@ -279,7 +279,7 @@ for (const c of CASES) {
       }
     });
 
-    test('下書きのまま一覧で隠れた地物を選んで［捨てる］: 視点が合い、隠していると言う（B118 (1) の残り）', async () => {
+    test('下書きのまま一覧で隠れた地物を選んで［破棄する］: 視点が合い、隠していると言う（B118 (1) の残り）', async () => {
       const { app, page } = await launchApp();
       try {
         await jumpToYear(page, 1500);
@@ -312,7 +312,7 @@ for (const c of CASES) {
       }
     });
 
-    test('見えている面は、［捨てる］のあとも掴んだまま（受け入れた決定）', async () => {
+    test('見えている面は、［破棄する］のあとも掴んだまま（受け入れた決定）', async () => {
       const { app, page } = await launchApp();
       try {
         const { other } = await draftBesideOther(page, c, c.full);
@@ -395,7 +395,7 @@ test.describe('B118 — 下書きと選択', () => {
     }
   });
 
-  test('隠して掴んだ面: 素性を入れている局面で［捨てる］と、対象を離して隠れたからと言う', async () => {
+  test('隠して掴んだ面: 素性を入れている局面で［破棄する］と、対象を離して隠れたからと言う', async () => {
     const { app, page } = await launchApp();
     try {
       const drill = CASES[1]!;

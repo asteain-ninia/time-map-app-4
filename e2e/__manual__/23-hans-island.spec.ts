@@ -17,7 +17,7 @@
 //   準備（録画の外）: 始まりのファイルを作って開き（定義の zoomMax で「最大ズーム倍率」は 10000）、1999 年を表示し、
 //         地図を島に寄せ、鍵を開ける。
 //   録画: 縮小して海峡を見せ、島まで寄り直す → 地図で島を選び、名前・種別・上位領域・作業メモ → 2022 年へ →
-//         ［✂ 分割］で島を選び、5 点で切って［分断線を確定］→ 東の片が引き継ぐのを見せて［継承先を確定］→ 西の片の
+//         ［✂ 分割］で島を選び、5 点で切って［分断線を確定］→ 東の片が引き継ぐのを見せて［引き継ぎ先を確定］→ 西の片の
 //         名前と種別を入れて［保存］→ 西の片に印を付け、［⇄ 所属］で所属変更、カナダの下へ → 東の片に印を付け、
 //         デンマーク王国の下へ → ［✦ 選択］で東の片の名前と種別を書き換えて保存 → 2021 年と 2022 年を見比べる
 //         → ファイル → 名前を付けて保存。
@@ -213,7 +213,7 @@ recordScenario(SAMPLE_ID, {
     await expect(choices.and(page.locator('[aria-pressed="true"]'))).toContainText('東');
     await expect(choices.and(page.locator('[aria-pressed="false"]'))).toContainText('西');
     await ctx.pause(4000);
-    await ctx.click(page.getByTestId('knife-confirm-inheritor'), { label: '継承先を確定' });
+    await ctx.click(page.getByTestId('knife-confirm-inheritor'), { label: '引き継ぎ先を確定' });
     await expect(inheritor).toHaveCount(0);
     // 新しい西の片の名前と種別を入れて［保存］。
     const form = page.getByTestId('add-property-form');

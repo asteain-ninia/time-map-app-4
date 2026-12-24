@@ -33,7 +33,7 @@ export type DraftStatusListener = (featureId: FeatureId | null) => void;
 
 /**
  * 記録を変える操作を、打ちかけの板で止める口（B156）。素性欄が `featureId` の打ちかけを抱えていれば、
- * 板を出して `true` を返す（`proceed` は［入力中の内容を捨てる］を選んだときだけ走る）。抱えていなければ
+ * 板を出して `true` を返す（`proceed` は［入力中の内容を破棄］を選んだときだけ走る）。抱えていなければ
  * 何もせず `false` を返す（呼び出し側がそのまま続ける）。`proceed` が長い計算か重なりの解決で止まるなら偽を返し、後で確定した
  * ときに `discard` を呼ぶ（捨てると答えた入力について、もう一度聞かない）。
  */
@@ -57,7 +57,7 @@ export type DeselectApproval = {
 export interface DraftDiscardConfirmView {
   /** どの地物のどの年の入力か、の文。 */
   readonly message: string;
-  /** ［元の場所へ戻る］を選べない理由（選べるなら null）。 */
+  /** ［元の場所に戻る］を選べない理由（選べるなら null）。 */
   readonly keepBlockedReason: string | null;
   readonly keep: () => void;
   readonly drop: () => void;

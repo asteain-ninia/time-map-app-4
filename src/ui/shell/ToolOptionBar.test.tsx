@@ -175,7 +175,7 @@ describe('ToolOptionBar — 対象欄（240px）', () => {
     expect(optionBar.get().target.name).toBe('正統ノル王国（集約地物）');
   });
 
-  it('選んでいなければ押し込まない（器が「（選んでいません）」を出す）', () => {
+  it('選んでいなければ押し込まない（器が「（未選択）」を出す）', () => {
     const store = makeStore({ mode: EDIT_MODE.Edit, activeTool: TOOL_ID.EditSelect });
     const optionBar = mount(store);
 
@@ -212,7 +212,7 @@ describe('ToolOptionBar — 対象欄（240px）', () => {
 describe('ToolOptionBar — 道具を構えていなくても帯を持つ（穴 A）', () => {
   it('編集モードで道具を構えていなくても、地物を選ぶと対象欄に出る', () => {
     // 実機の欠陥そのもの: 編集モードに入った直後（道具は null）に地図や一覧から地物を
-    // 選んでも、対象欄が「（選んでいません）」のままだった。
+    // 選んでも、対象欄が「（未選択）」のままだった。
     const store = makeStore({ mode: EDIT_MODE.Edit, activeTool: null });
     const optionBar = mount(store);
 
@@ -353,7 +353,7 @@ describe('ToolOptionBar — 追加の道具と喧嘩しない', () => {
   it('**読むだけでも選んでいる地物の名前を対象欄に出す**（増分 5 の手直し C2 / バグ狩り #5）', () => {
     // 所有者の裁定は「読むだけでも **選べる・読める**・直せない」。旧版は帯を持つ
     // 条件が「編集モードであること」だったので、鍵を閉じたまま地図や一覧で選んでも
-    // **対象欄は「（選んでいません）」のまま**だった ―― 選んだものの名前がどこにも
+    // **対象欄は「（未選択）」のまま**だった ―― 選んだものの名前がどこにも
     // 出ないのは裁定の前半に反する。
     const store = makeStore({ mode: EDIT_MODE.View, activeFeature: AAWEN.id });
     const optionBar = mount(store);
@@ -397,7 +397,7 @@ describe('ToolOptionBar — 合成ルートの繋ぎ方（App.tsx が渡す形�
     );
 
     expect(optionBar.get().toolName).toBe(EDIT_TOOL_STRINGS.reparent);
-    // 地物が 1 件も居ない根なので、対象欄は空のまま（器が「（選んでいません）」を出す）。
+    // 地物が 1 件も居ない根なので、対象欄は空のまま（器が「（未選択）」を出す）。
     expect(optionBar.get().target.name).toBeNull();
   });
 });
@@ -480,7 +480,7 @@ describe('ToolOptionBar — 選んだまま存在しない年（B26 / バグ狩�
     return optionBar;
   }
 
-  it('名前の分かる地物は「（選んでいません）」でなく、存在しないことを言う', () => {
+  it('名前の分かる地物は「（未選択）」でなく、存在しないことを言う', () => {
     const optionBar = mountAbsent(() => ({ name: 'アアウェン州' }));
     expect(optionBar.get().target.name).toBe(EDIT_TOOL_STRINGS.targetAbsent('アアウェン州'));
     expect(optionBar.get().target.name).toContain('存在しません');

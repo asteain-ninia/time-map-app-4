@@ -81,7 +81,7 @@ test.describe('B79 — 修復の板の既定に効かない方法を出さない
       expect(await loading).toBe('loaded');
       await expect(board).toBeHidden();
       await expect(page.getByTestId('repair-unresolved')).toHaveCount(0);
-      await expect(page.getByTestId('statusbar-result')).toContainText('そのまま残した');
+      await expect(page.getByTestId('statusbar-result')).toContainText('変更せずに残した');
     } finally {
       await app.close();
       rmSync(workDir, { recursive: true, force: true });

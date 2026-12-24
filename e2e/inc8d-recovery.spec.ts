@@ -1,6 +1,6 @@
 // 増分 8D「復旧と設定」— V14（壊れたときに戻す）と V12 の④（自動保存を設定する）を実アプリで固定する。
 //
-// - V14 (a) 世代から戻す: ファイル →「以前の保存から開く」→ 一覧（日時・大きさ・地物数）→
+// - V14 (a) 世代から戻す: ファイル →「バックアップから開く」→ 一覧（日時・大きさ・地物数）→
 //   行を押す → 未保存の確認 → 開く。**選んだ世代の中身が戻り**（世代ごとに違うプロジェクト名で
 //   比べる）、開いた直後の Ctrl+S は「名前を付けて保存」に落ち、世代そのものも元のファイルも
 //   1 バイトも書き換わらない（設計書 §E.1 の V14 の規則 ①②）。保存して開き直しても中身は残る。
@@ -15,7 +15,7 @@
 //   選んだ世代は消えずに開ける（重 3）。
 // - **元のファイルが壊れて開けない**ときも、新しく起動したところから世代へ戻せる（重 3）。
 //   開けなかったファイルの世代はそのまま一覧に出る。新規のあとは「開いているファイルが
-//   ありません」と［元のファイルを選ぶ…］が出て、選ぶとその世代が並ぶ。
+//   ありません」と［元のファイルを選択…］が出て、選ぶとその世代が並ぶ。
 // - 世代のファイル（.bak）を D&D と「開く」で直接開いても、保存先にならない。
 //
 // 実データは使わない（新規プロジェクトに面を描いて保存したものを、一時ディレクトリで使う）。
@@ -131,7 +131,7 @@ async function applyBackupSettings(page: Page, interval: string, generations: st
   await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
 }
 
-/** ファイル メニューから「以前の保存から開く」を押す（設計書 V14 の手順 (a) の 1 手目）。 */
+/** ファイル メニューから「バックアップから開く」を押す（設計書 V14 の手順 (a) の 1 手目）。 */
 async function openBackupFromMenu(page: Page): Promise<void> {
   await page.getByTestId('menu-file').click();
   const item = page.getByTestId('menu-items-file').locator('[data-command="file.openBackup"]');
@@ -331,7 +331,7 @@ test.describe('増分 8D: 復旧と設定（V14・V12 の④）', () => {
         await expect(page.getByTestId('backup-no-basis')).toContainText('開いているファイルがありません');
         await expect(page.getByTestId('backup-dialog')).not.toContainText('戻せる世代はまだありません');
 
-        // ［元のファイルを選ぶ…］→（主プロセスの「開く」ダイアログで元のファイル）→ 世代が並ぶ。
+        // ［元のファイルを選択…］→（主プロセスの「開く」ダイアログで元のファイル）→ 世代が並ぶ。
         await page.getByTestId('backup-pick-source').click();
         const rows = page.getByTestId('backup-row');
         await expect(rows).toHaveCount(2);
@@ -429,12 +429,12 @@ test.describe('増分 8D: 復旧と設定（V14・V12 の④）', () => {
         await expect(dialog).toBeVisible();
         // 何が壊れていて何をするかが 1 行ずつ読める。直し方が 1 つの行（同じ地物の歴史の
         // 重複 → 先頭だけ残す）にラジオは無い。
-        await expect(page.getByTestId('repair-fix-0')).toContainText('こう直します');
+        await expect(page.getByTestId('repair-fix-0')).toContainText('修復内容');
         await expect(page.getByTestId('repair-row-0').getByRole('radio')).toHaveCount(0);
         // 手直し: 対象はどの地物の歴史かを言う（ID を名前の代わりに入れてくる種類でも、
         // 「名前の分からない」とは言わない）。
         await expect(page.getByTestId('repair-row-0')).toContainText('の歴史');
-        await expect(dialog).not.toContainText('名前の分からない');
+        await expect(dialog).not.toContainText('名称不明');
         // 直し方が 2 つ以上ある行（重複のせいで連鎖して出る行）は、最初の方法が選ばれた
         // 状態で始まる ―― 選び直さなくても押せる。
         const groups = dialog.locator('fieldset.repair-row__options');
@@ -477,7 +477,7 @@ test.describe('増分 8D: 復旧と設定（V14・V12 の④）', () => {
           await page.getByTestId('settings-backup-apply').click();
           // 下げたので、開いているファイルが無くても確認が出る（司令塔の決定 2-3）。
           await expect(page.getByTestId('settings-backup-shrink-confirm')).toContainText(
-            '次に保存したファイルの古い世代が',
+            '次に保存したファイルで、新しい上限',
           );
           await page.getByTestId('settings-backup-shrink-yes').click();
           await expect(page.getByTestId('settings-backup-applied')).toBeVisible();

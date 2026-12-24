@@ -49,7 +49,7 @@ export function buildSetEndIntent(
 }
 
 /**
- * 「この年に終わったことにする」の intent（増分 7 の手直し 3 回目）。`anchorId` はその年に効いて
+ * 「この年で終了する」の intent（増分 7 の手直し 3 回目）。`anchorId` はその年に効いて
  * いる錨。その年から先の途切れずに続いている記録をまとめて終わらせる。
  */
 export function buildEndHereIntent(
@@ -66,7 +66,7 @@ export type EndHereTarget =
   | { readonly kind: 'refused'; readonly message: string };
 
 /**
- * 「この年に終わったことにする」が `at` に終わりを打つ、地物 `featureId` 自身の歴史の錨。
+ * 「この年で終了する」が `at` に終わりを打つ、地物 `featureId` 自身の歴史の錨。
  *
  * **押せるかは、その年に地物が存在するかで決める**（地図・一覧・右の欄と同じ、その年の断面 `featureByIdAt`）。
  * 歴史の錨が年を覆っていても、下位領域が 1 つも存在しない年の集約地物は存在しないので、終わりを打たずに断る

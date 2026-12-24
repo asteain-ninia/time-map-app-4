@@ -187,7 +187,7 @@ describe('終わりを外す前の確認（復活裁定 3・4）', () => {
     await app.click('anchor-interval-end-anchor-a-0-clear');
     await app.click('save-button');
     expect(app.has('anchor-unend-impact')).toBe(true);
-    expect(app.text('anchor-unend-impact')).toContain('上位領域「ピー」は1500年から先に存在しない');
+    expect(app.text('anchor-unend-impact')).toContain('上位領域「ピー」は1500年以降存在しない');
     expect(app.text('anchor-unend-impact')).toContain('最上位として扱われます');
     // やめれば記録は変わらない。
     await app.click('anchor-unend-impact-cancel');
@@ -210,7 +210,7 @@ describe('終わりを外す前の確認（復活裁定 3・4）', () => {
     await app.click('anchor-interval-end-anchor-a-0-clear');
     await app.click('save-button');
     expect(app.has('anchor-unend-impact')).toBe(true);
-    expect(app.text('anchor-unend-impact')).toContain('2000年からの記録では');
+    expect(app.text('anchor-unend-impact')).toContain('2000年以降の記録では');
     expect(app.has('anchor-unend-impact-choice-original')).toBe(true);
     expect(app.has('anchor-unend-impact-choice-later')).toBe(true);
     await app.click('anchor-unend-impact-cancel');
@@ -246,16 +246,16 @@ describe('終わりを外す前の確認（復活裁定 3・4）', () => {
     expect(app.has('anchor-unend-impact')).toBe(true);
     // 既定（元の所属）ではピーの不在区間が出る。
     expect(app.text('anchor-unend-impact')).toContain(
-      '上位領域「ピー」は1700年から2000年までに存在しないので、その期間、この地物は最上位として扱われます',
+      '上位領域「ピー」は1700年から2000年まで存在しないため、この期間中は最上位として扱われます',
     );
     // 後の所属（キュー。延ばした期間ずっと居る）を選ぶとその行は消え、後の記録の行は残る。
     await app.click('anchor-unend-impact-choice-later');
     expect(app.text('anchor-unend-impact')).not.toContain('上位領域「ピー」は1700年から2000年まで');
-    expect(app.text('anchor-unend-impact')).toContain('2000年からの記録では');
+    expect(app.text('anchor-unend-impact')).toContain('2000年以降の記録では');
     // 元の所属に戻すと行も戻る。
     await app.click('anchor-unend-impact-choice-original');
     expect(app.text('anchor-unend-impact')).toContain(
-      '上位領域「ピー」は1700年から2000年までに存在しない',
+      '上位領域「ピー」は1700年から2000年まで存在しない',
     );
     // 後の所属で確定すると 1600 年のエーの所属はキュー（板の文と確定が合う）。
     await app.click('anchor-unend-impact-choice-later');
@@ -271,11 +271,11 @@ describe('終わりを外す前の確認（復活裁定 3・4）', () => {
     await app.click('save-button');
     expect(app.has('anchor-unend-impact')).toBe(true);
     // 既定（元の所属ピー。ずっと居る）では不在の行は無い。
-    expect(app.text('anchor-unend-impact')).not.toContain('存在しないので、その期間、この地物は最上位として扱われます');
+    expect(app.text('anchor-unend-impact')).not.toContain('存在しないため、この期間中は最上位として扱われます');
     // 後の所属（キュー。2000 年に始まる）を選ぶと不在の行が出る。
     await app.click('anchor-unend-impact-choice-later');
     expect(app.text('anchor-unend-impact')).toContain(
-      '上位領域「キュー」は1500年から2000年までに存在しないので、その期間、この地物は最上位として扱われます',
+      '上位領域「キュー」は1500年から2000年まで存在しないため、この期間中は最上位として扱われます',
     );
     await app.click('anchor-unend-impact-confirm');
     const after = app.store.getState().domain;
@@ -359,8 +359,8 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
     };
     const material = materialOf(root, 'p');
     const lines = material?.groups.flatMap((g) => g.lines) ?? [];
-    expect(lines.some((line) => line.includes('下位領域「エー」は1600年から先'))).toBe(true);
-    expect(lines.some((line) => line.includes('上位領域「キュー」の下にある'))).toBe(true);
+    expect(lines.some((line) => line.includes('下位領域「エー」は1600年以降'))).toBe(true);
+    expect(lines.some((line) => line.includes('上位領域「キュー」の配下にある'))).toBe(true);
     expect(material?.choices).toBeUndefined();
   });
 
@@ -380,8 +380,8 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
     };
     const material = materialOf(root, 'p');
     const lines = material?.groups.flatMap((g) => g.lines) ?? [];
-    expect(lines.some((line) => line.includes('直轄領「ピー直轄領」も1500年から先'))).toBe(true);
-    expect(lines.some((line) => line.includes('先に直轄領だけ終わらせていた場合も戻ります'))).toBe(true);
+    expect(lines.some((line) => line.includes('直轄領「ピー直轄領」も1500年以降'))).toBe(true);
+    expect(lines.some((line) => line.includes('先に直轄領だけを終了していた場合も元に戻ります'))).toBe(true);
   });
 
   it('割る処理: later を選ぶと元の終わりで割れて、後ろ側だけ後の所属になる（空打ちと確定が同じ）', () => {
@@ -424,13 +424,13 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
       materialOf(root, 'a', choice)?.groups.find((g) => g.testId === 'unend-parent')?.lines ?? [];
     // 元の上位領域が途中で終わる形: 既定ではピーの不在、後の所属では行なし。
     expect(parentLinesOf(originalParentEndsWorld()).join()).toContain(
-      '上位領域「ピー」は1700年から2000年までに存在しない',
+      '上位領域「ピー」は1700年から2000年まで存在しない',
     );
     expect(parentLinesOf(originalParentEndsWorld(), RESTORE_PARENT_CHOICE.Later)).toEqual([]);
     // 逆形: 既定では行なし、後の所属ではキューの不在。
     expect(parentLinesOf(laterParentAbsentWorld())).toEqual([]);
     expect(parentLinesOf(laterParentAbsentWorld(), RESTORE_PARENT_CHOICE.Later).join()).toContain(
-      '上位領域「キュー」は1500年から2000年までに存在しない',
+      '上位領域「キュー」は1500年から2000年まで存在しない',
     );
   });
 
@@ -460,7 +460,7 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
     const lines = material?.groups.flatMap((g) => g.lines) ?? [];
     expect(
       lines.some(
-        (line) => line.includes('下位領域「エー」は') && line.includes('最上位にあるので、この地物の下には戻りません'),
+        (line) => line.includes('下位領域「エー」は') && line.includes('最上位にあるため、この地物の配下には戻りません'),
       ),
     ).toBe(true);
     const pOwn = after.histories.find((h) => h.featureId === fid('p'))!;

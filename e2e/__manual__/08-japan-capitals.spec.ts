@@ -82,7 +82,7 @@ recordScenario(SAMPLE_ID, {
     await expect(row('fujiwara')).toBeVisible();
     await ctx.pause(1500);
 
-    // 2. 745 年へ。鍵を開け、平城京を選んで、この年に錨を作る。
+    // 2. 745 年へ。鍵を開け、平城京を選んで、この年に歴史の錨を作成。
     await jumpYear(ctx, RETURN, { label: `${yearText(RETURN)}へ` });
     await ctx.pause(1000);
     await unlockEditing(ctx, { label: '鍵を開ける' });
@@ -90,8 +90,8 @@ recordScenario(SAMPLE_ID, {
     await selectOnMap(HEIJO, '地図で平城京を選ぶ');
     await ctx.pause(800);
     const createAnchor = page.getByTestId('create-anchor-here');
-    await expect(createAnchor).toHaveText(`${yearText(RETURN)}に錨を作る`);
-    await ctx.click(createAnchor, { label: `${yearText(RETURN)}に錨を作る` });
+    await expect(createAnchor).toHaveText(`${yearText(RETURN)}に錨を作成`);
+    await ctx.click(createAnchor, { label: `${yearText(RETURN)}に錨を作成` });
     await expect(page.getByTestId('ledger-anchors-heijo')).toHaveText('2本');
     await ctx.pause(1200);
 
@@ -134,7 +134,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.scrollUntilVisible(endHere, panelBody);
     await expect(endHere).toHaveText(PROPERTY_STRINGS.endHereLabel(yearText(HEIJO_END)));
     await ctx.pause(600);
-    await ctx.click(endHere, { label: `${yearText(HEIJO_END)}に終わったことにする` });
+    await ctx.click(endHere, { label: `${yearText(HEIJO_END)}で終了する` });
     await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.endHereDone(HEIJO.name, yearText(HEIJO_END)));
     await expect(row(HEIJO.id)).toHaveCount(0);
     await ctx.pause(1800);
@@ -173,7 +173,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.scrollUntilVisible(endHere, panelBody);
     await expect(endHere).toHaveText(PROPERTY_STRINGS.endHereLabel(yearText(TOKYO_YEAR)));
     await ctx.pause(600);
-    await ctx.click(endHere, { label: `${yearText(TOKYO_YEAR)}に終わったことにする（平安京）` });
+    await ctx.click(endHere, { label: `${yearText(TOKYO_YEAR)}で終了する（平安京）` });
     await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.endHereDone(HEIAN.name, yearText(TOKYO_YEAR)));
     await ctx.pause(1500);
     await ctx.press('Escape');

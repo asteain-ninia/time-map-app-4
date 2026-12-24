@@ -701,12 +701,12 @@ export function App(): JSX.Element {
   ledgerCommandStoreRef.current ??= new LedgerCommandStore();
   const ledgerCommandStore = ledgerCommandStoreRef.current;
 
-  /** 「どこへでも移動」（Ctrl+P）が開いているか（設計書 §C.2 の 26）。 */
+  /** 「検索して移動」（Ctrl+P）が開いているか（設計書 §C.2 の 26）。 */
   const [jumpOpen, setJumpOpen] = useState(false);
 
   /**
    * いまの根と年を読む口。**参照を固定する**（`useCallback`）のが要点で、描画のたびに
-   * 新しい関数を作ると、これを依存に持つ部品（表示 ▾ の常設スロット・どこへでも移動）が
+   * 新しい関数を作ると、これを依存に持つ部品（表示 ▾ の常設スロット・検索して移動）が
    * 毎回作り直されて **開いていたポップオーバーが閉じる**（教訓 5.2 の裏面: 捨ててよい
    * 一時状態と、捨ててはいけない一時状態を取り違える）。
    */
@@ -728,7 +728,7 @@ export function App(): JSX.Element {
   const statusMessageStore = statusMessageStoreRef.current;
   // E2E 専用の合成データ投入口。状態行を消してから反映するため、状態行の置き場と一緒に渡す（B223）。
   useAppE2eHarness(store, statusMessageStore);
-  // 読むだけで止めた編集の打鍵の断り（B407 の残り）。元に戻す・この年に錨を作るは
+  // 読むだけで止めた編集の打鍵の断り（B407 の残り）。元に戻す・この年に歴史の錨を作成は
   // それぞれの文を持つので、文を持たない Delete・F2・Shift+F がこの共通の文を使う。
   // 止めた打鍵は何も変えていないので、直前の結果のボタンは残す。
   // 鍵を開けたら、読むだけの断りの文は役目を終えるので残さない（B407 の残り。
@@ -1060,7 +1060,7 @@ export function App(): JSX.Element {
    */
   const markedFeatures = useStore(store, (s) => s.ledger.marked);
   /**
-   * 存続期間コマンドの遅延束縛（増分 7）。「この年に終わったことにする」は右クリックからも
+   * 存続期間コマンドの遅延束縛（増分 7）。「この年で終了する」は右クリックからも
    * 素性欄からも来るが、その口（`anchorIntervalDispatch`）は下のほうで組み立てられる。
    * **写しを作らずに 1 本を共有する**ため、`recordCommitRef` と同じ形で ref に late-bind する
    * （教訓 5.44: 共通ロジックの写しを残さない）。
@@ -1358,7 +1358,7 @@ export function App(): JSX.Element {
    * 選択へ引き上げるのは地図の右クリックと同じ規約で、押した相手がコマンドの相手になる
    * （教訓 5.11）。**道具が描きかけを持っているあいだは引き上げない**のも、ダイアログが出ているあいだは開かない
    * のも同じ（`createLiveContextMenuPort`）。引き上げると「描きかけを捨てますか」がメニューと一緒に出て、
-   * メニューの［やめる］で道具を降りると、答える相手の居ない確認だけが残り、以後の打鍵と道具が全部止まった。
+   * メニューの［キャンセル］で道具を降りると、答える相手の居ない確認だけが残り、以後の打鍵と道具が全部止まった。
    */
   const openLedgerRowMenu = useCallback(
     (featureId: FeatureId, clientX: number, clientY: number): void => {
@@ -2080,7 +2080,7 @@ export function App(): JSX.Element {
       if (store.getState().refuseEditDuringLoad()) return;
       // **選んだまま存在しない年では消さない**（B26）。年を動かしても選択は保つので、その年に
       // 存在しない地物を選んでいることがある。素性欄も削除の欄を出さないので、ここも理由を言って
-      // 止める（全部の年から消すのは、存在する年へ移ってから）。頂点の選択はその年に存在するものに
+      // 止める（すべての年から削除のは、存在する年へ移ってから）。頂点の選択はその年に存在するものに
       // 限られる（年を動かすと外れる）ので、頂点の削除は通す。
       const noVertices = selection.vertexIds.size === 0 || selection.vertexOwner === null;
       if (noVertices) {
@@ -2224,7 +2224,7 @@ export function App(): JSX.Element {
   );
 
   /**
-   * まとめて種別を付ける板を開く（増分 7 の中身 8）。確定は 1 つの複合コマンドになるので、
+   * 種別ラベルを一括設定板を開く（増分 7 の中身 8）。確定は 1 つの複合コマンドになるので、
    * 335 件でも Ctrl+Z 1 回で戻る。
    */
   const [bulkKindTargets, setBulkKindTargets] = useState<readonly FeatureId[] | null>(null);
@@ -2305,7 +2305,7 @@ export function App(): JSX.Element {
   );
 
   /**
-   * 「全部の年から消す」の前に見せる影響の一覧（設計書 §A.3 / 増分 7 の中身 6）。
+   * 「すべての年から削除」の前に見せる影響の一覧（設計書 §A.3 / 増分 7 の中身 6）。
    * 確定と同じ命令の結果から数えた件数と ID（`forecastDeleteForRoot`）を文にする。
    * **押した瞬間に 1 度だけ**呼ばれる（全錨の走査なので、画面に居るあいだ回さない）。
    */
@@ -2382,7 +2382,7 @@ export function App(): JSX.Element {
         deleteVertices: (ownerFeatureId, vertexIds) =>
           requestDelete({ activeFeature: null, vertexOwner: ownerFeatureId, vertexIds }),
         openProperties: (featureId) => selectMenuFeature(featureId),
-        // 増分 2 の中身 3「この年に錨を作る」(FR-57 / 設計書 §D.3): 右クリックからも
+        // 増分 2 の中身 3「この年に歴史の錨を作成」(FR-57 / 設計書 §D.3): 右クリックからも
         // **既存のコマンド 1 本**を投げるだけにする。まず対象を選び (zustand の set は同期なので、
         // 次の行の dispatch は必ずこの選択を見る)、そのうえで COMMAND_ID.EditCreateAnchorHere を
         // 投げる。「その年に錨が無いときだけ効く」「年ちょうどのときだけ効く」の判定は
@@ -2495,7 +2495,7 @@ export function App(): JSX.Element {
           case ESCAPE_STEP.ClearFeature: {
             const active = s.selection.activeFeature;
             // B422: 道具の打ちかけを持ったまま選択を外すときは、右の欄の既存の確認を先に通す。
-            // ［元の場所へ戻る］ではまだ何も動いていないので、選択・年月とも動かさない。
+            // ［元の場所に戻る］ではまだ何も動いていないので、選択・年月とも動かさない。
             const drawingTool = isAddTool(s.activeTool) || s.activeTool === TOOL_ID.EditKnife ||
               s.activeTool === TOOL_ID.EditRing || s.activeTool === TOOL_ID.EditDrill;
             if (active !== null && drawingTool && toolDraftRef.current && propertyDraftStatus.get() === active) {
@@ -2764,7 +2764,7 @@ export function App(): JSX.Element {
     registry,
   });
 
-  // --- 増分 4: 探す口を 1 本にする（E-6）と「どこへでも移動」（設計書 §C.2 の 26）---
+  // --- 増分 4: 探す口を 1 本にする（E-6）と「検索して移動」（設計書 §C.2 の 26）---
   //
   // **「地物を検索」（Ctrl+F）の行き先を変えた。** 旧: 独立した検索モーダル。母集団が
   // 一覧と別に組まれ（N-41）、年を属性の検索対象に入れていたので数字 1 文字でほぼ全件が
@@ -2854,7 +2854,7 @@ export function App(): JSX.Element {
         editDispatch: propertyEditDispatch,
         anchorIntervalDispatch,
         onDeleteFeature: propertyDeleteFeature,
-        // 増分 2 の中身 3: 素性欄の「この年に錨を作る」を、メニューと Ctrl+K と
+        // 増分 2 の中身 3: 素性欄の「この年に歴史の錨を作成」を、メニューと Ctrl+K と
         // **同じコマンド 1 本**へ繋ぐ（権限の関門も可否の判定もそこで 1 回だけ
         // 行われる、教訓 5.13 / 5.30）。選ばれている地物に対して動くので、押す前に
         // その地物を選び直す（素性欄が出している地物と選択は同じはずだが、
@@ -3011,7 +3011,7 @@ export function App(): JSX.Element {
         onSetLocked={requestShellLock}
         onMapMount={onMapMount}
         /* 設計書 §C.4 のオプションバー。この増分では器と API だけで、中身は各道具が
-           後の増分で押し込む（既定は「選ぶ／（選んでいません）／地図か地物一覧から
+           後の増分で押し込む（既定は「選ぶ／（未選択）／地図か地物一覧から
            選ぶ／（設定なし）／空の確定欄」）。 */
         optionBar={
           <OptionBar
@@ -3404,7 +3404,7 @@ export function App(): JSX.Element {
                 inheritor stays selected after a split (教訓 5.11). Hidden; it holds
                 NO truth — it只 reflects the store (技術方針 2.5). */}
             <ActiveFeatureMarker store={store} />
-            {/* 増分 4 / 設計書 §C.2 の 26: どこへでも移動（Ctrl+P）。母集団は一覧と
+            {/* 増分 4 / 設計書 §C.2 の 26: 検索して移動（Ctrl+P）。母集団は一覧と
                 同じ 1 本で、**数字だけなら年の候補しか出さない**（C10 の罠を作り直さない）。
                 地図に重なる層ではなくシェルの前面層なので、K-2 の事故は起きない。 */}
             <JumpPalette<DomainRoot>

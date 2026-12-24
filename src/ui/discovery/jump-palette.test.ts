@@ -1,4 +1,4 @@
-// 「どこへでも移動」（Ctrl+P。設計書 §C.2 の 26）の 5 規則。
+// 「検索して移動」（Ctrl+P。設計書 §C.2 の 26）の 5 規則。
 //
 // **いちばん大事なのは規則 1** である。現状の「地物を検索」は年を属性の検索対象に
 // 入れているので、**数字 1 文字でほぼ全件が一致する**（C10。`HelpToolsController` が
@@ -48,8 +48,8 @@ function runWithTimeline(query: string, timelineYears: { min: number; max: numbe
     yearLabel: (year) => `${String(year)}年 へ移動`,
     timelineYears,
     outOfTimelineLabel: (year, min, max) =>
-      `${String(year)}年（時間軸の範囲外。いまの時間軸は ${String(min)}年〜${String(max)}年）`,
-    moreLabel: (n) => `ほかに ${String(n)} 件（Enter で一覧に出す）`,
+      `${String(year)}年（時間軸の範囲外。現在の時間軸は ${String(min)}年〜${String(max)}年）`,
+    moreLabel: (n) => `ほかに ${String(n)} 件（Enter で一覧を表示）`,
   });
 }
 
@@ -57,7 +57,7 @@ function run(query: string) {
   return runWithTimeline(query, WIDE_TIMELINE);
 }
 
-describe('どこへでも移動 — 規則 1（数字だけなら年）', () => {
+describe('検索して移動 — 規則 1（数字だけなら年）', () => {
   it('「1」と打つと **年の候補だけ** が出る（775 件が全部出ない＝C10 の罠を作らない）', () => {
     const result = run('1');
     expect(result.candidates).toHaveLength(1);
@@ -90,7 +90,7 @@ describe('どこへでも移動 — 規則 1（数字だけなら年）', () => 
   });
 });
 
-describe('どこへでも移動 — 規則 2（地物名だけ・前方一致 → 部分一致）', () => {
+describe('検索して移動 — 規則 2（地物名だけ・前方一致 → 部分一致）', () => {
   it('前方一致が先、部分一致が後', () => {
     const result = run('アアウェン');
     expect(
@@ -130,7 +130,7 @@ describe('どこへでも移動 — 規則 2（地物名だけ・前方一致 �
   });
 });
 
-describe('どこへでも移動 — 規則 3（同名は台帳と同じ規則で区別）', () => {
+describe('検索して移動 — 規則 3（同名は台帳と同じ規則で区別）', () => {
   it('台帳が作った見分けをそのまま運ぶ', () => {
     const result = run('???');
     const hit = result.candidates[0];
@@ -140,7 +140,7 @@ describe('どこへでも移動 — 規則 3（同名は台帳と同じ規則で
   });
 });
 
-describe('どこへでも移動 — 規則 4（コマンドは > のときだけ）', () => {
+describe('検索して移動 — 規則 4（コマンドは > のときだけ）', () => {
   it('先頭が > のときだけコマンドが候補に出る', () => {
     const result = run('>保存');
     expect(result.candidates).toEqual([
@@ -161,7 +161,7 @@ describe('どこへでも移動 — 規則 4（コマンドは > のときだけ
   });
 });
 
-describe('どこへでも移動 — 規則 5（12 件で打ち切る）', () => {
+describe('検索して移動 — 規則 5（12 件で打ち切る）', () => {
   it('12 件を超えたら切り捨て、あふれた件数を返す', () => {
     const many = Array.from({ length: 30 }, (_, i) => ({
       id: id(`f${String(i)}`),
@@ -175,7 +175,7 @@ describe('どこへでも移動 — 規則 5（12 件で打ち切る）', () => 
       yearLabel: (y) => String(y),
       timelineYears: WIDE_TIMELINE,
       outOfTimelineLabel: (y) => String(y),
-      moreLabel: (n) => `ほかに ${String(n)} 件（Enter で一覧に出す）`,
+      moreLabel: (n) => `ほかに ${String(n)} 件（Enter で一覧を表示）`,
     });
     // **「ほかに n 件」は本物の候補である**（手直し C3）。12 件＋最終行の 13 件で、
     // 最終行は打った語を持っている（Enter で一覧の絞り込みへ渡すため）。
@@ -195,7 +195,7 @@ describe('どこへでも移動 — 規則 5（12 件で打ち切る）', () => 
   });
 });
 
-describe('どこへでも移動 — 時間軸の範囲外の年（2026-09-06、2 回目の手直し）', () => {
+describe('検索して移動 — 時間軸の範囲外の年（2026-09-06、2 回目の手直し）', () => {
   // 旧版は「保存できる年」でありさえすれば普通の候補にしていたので、いまの企画の
   // 時間軸が 0〜1000 年でも「1500年 へ移動」を出し、押すと `setCurrentTime` が
   // **黙って 1000 年へ丸めて**いた（表示と行き先が違う）。
@@ -214,7 +214,7 @@ describe('どこへでも移動 — 時間軸の範囲外の年（2026-09-06、2
     expect(result.candidates[0]).toEqual({
       kind: JUMP_CANDIDATE_KIND.Year,
       year: 1500,
-      label: '1500年（時間軸の範囲外。いまの時間軸は 0年〜1000年）',
+      label: '1500年（時間軸の範囲外。現在の時間軸は 0年〜1000年）',
       outOfTimeline: true,
     });
   });
@@ -233,7 +233,7 @@ describe('どこへでも移動 — 時間軸の範囲外の年（2026-09-06、2
   });
 });
 
-describe('どこへでも移動 — 空の入力', () => {
+describe('検索して移動 — 空の入力', () => {
   it('空なら候補を出さない', () => {
     expect(run('').candidates).toHaveLength(0);
     expect(run('   ').candidates).toHaveLength(0);

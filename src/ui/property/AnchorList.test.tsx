@@ -256,12 +256,12 @@ describe('錨の行には「その年に何が変わったか」が出る（現�
     );
 
     expect(screen.getByTestId('anchor-diff-n1')).toHaveTextContent(
-      'ここから記録が始まります: アアウェン州',
+      '記録の開始: アアウェン州',
     );
     // ここが「0年 → 継続中」しか言わない行だったので、錨が並んでも何が起きたのか
     // 読み取れなかった。
     expect(screen.getByTestId('anchor-diff-n2')).toHaveTextContent(
-      '名前が変わった: アアウェン州 → 北アアウェン州',
+      '名前の変更: アアウェン州 → 北アアウェン州',
     );
   });
 });
@@ -478,7 +478,7 @@ describe('錨表の操作性（C1）', () => {
     // 広がる前は「近くだけ」なので［全部見る］が出ている。
     expect(screen.getByTestId('anchor-list-expand')).toBeInTheDocument();
     fireEvent.keyDown(list, { key: 'Home' });
-    // 広がったので［近くだけ見る］へ入れ替わる（＝母数が全件になった印。この部品は
+    // 広がったので［近くのみ表示］へ入れ替わる（＝母数が全件になった印。この部品は
     // 選択を親から受け取る「制御される部品」なので、跳んだ先が DOM に載るかは
     // 親が選択を書き換えたあとの話であり、ここでは母数が広がったことだけを見る）。
     expect(screen.getByTestId('anchor-list-collapse')).toBeInTheDocument();

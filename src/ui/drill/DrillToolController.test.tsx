@@ -446,7 +446,7 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
     h.unmount();
   });
 
-  it('素性入力中の確定欄は［やめる］だけ、［1 つ戻す］も引っ込む', () => {
+  it('素性入力中の確定欄は［キャンセル］だけ、［1 つ戻す］も引っ込む', () => {
     const h = mountDrill();
     activateDrill(h.store);
     enterProperties();
@@ -464,7 +464,7 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
     h.unmount();
   });
 
-  it('［やめる］で入力待ちは片付く（次に素性欄を開いた人が前の道具のフォームを見ない）', () => {
+  it('［キャンセル］で入力待ちは片付く（次に素性欄を開いた人が前の道具のフォームを見ない）', () => {
     const h = mountDrill();
     activateDrill(h.store);
     enterProperties();
@@ -491,10 +491,10 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
 // --- 増分 5 の手直し B3: 断り・対象欄・段階表示はオプションバーへ ---------------
 
 describe('DrillToolController — 断りと対象欄はオプションバーが出す (増分 5 の手直し B3)', () => {
-  it('断られたら、地図に押せないボタンを出さず、帯の「次の一手」に理由と［やめる］が出る', () => {
+  it('断られたら、地図に押せないボタンを出さず、帯の「次の一手」に理由と［キャンセル］が出る', () => {
     // **旧版は「出ているのに押せないボタン」だった**（バグ狩り #13）―― 断りの板は
     // `.drill-tool`（`pointer-events: none`）の子で、drill.css には板を押せるようにする
-    // 規則が無かった。板ごと消し、［やめる］は帯の確定欄へ移した。
+    // 規則が無かった。板ごと消し、［キャンセル］は帯の確定欄へ移した。
     const h = mountDrill(rejectedResult);
     activateDrill(h.store);
     selectAndDrawRegion();
@@ -504,7 +504,7 @@ describe('DrillToolController — 断りと対象欄はオプションバーが�
     const mirror = screen.getByTestId('drill-rejected');
     expect(mirror).not.toBeVisible();
     expect(screen.queryByTestId('drill-rejected-dismiss')).not.toBeInTheDocument();
-    // 断られた局面では［確定］を出さず、［やめる］だけを確定欄に置く。
+    // 断られた局面では［確定］を出さず、［キャンセル］だけを確定欄に置く。
     expect(screen.queryByTestId('drill-confirm')).not.toBeInTheDocument();
     expect(screen.getByTestId('drill-cancel')).toBeInTheDocument();
     expect(h.optionBar.get().nextStep).toContain('受け付けられません');
@@ -534,7 +534,7 @@ describe('DrillToolController — 断りと対象欄はオプションバーが�
     h.unmount();
   });
 
-  it('B508: 断られた画面の［戻って直す］は、Esc と同じく点も名前も残して形の描き直しへ戻る', () => {
+  it('B508: 断られた画面の［戻って編集］は、Esc と同じく点も名前も残して形の描き直しへ戻る', () => {
     const h = mountDrill(rejectedResult);
     activateDrill(h.store);
     selectAndDrawRegion();
@@ -556,7 +556,7 @@ describe('DrillToolController — 断りと対象欄はオプションバーが�
     h.unmount();
   });
 
-  it('断られた後に年を動かすと聞き、［捨てる］なら対象を掴んだまま空の形へ戻る', () => {
+  it('断られた後に年を動かすと聞き、［破棄する］なら対象を掴んだまま空の形へ戻る', () => {
     const h = mountDrill(rejectedResult);
     activateDrill(h.store);
     selectAndDrawRegion();
@@ -771,11 +771,11 @@ describe('DrillToolController — transient state discarded on every exit path',
 // する (教訓 5.2 全経路で破棄 + 単一の真実源)。
 
 describe('DrillToolController — キャンセルはツール選択も解除して再アームできる (W3-B)', () => {
-  // **増分 5 の手直し B1: 道具を降りるのは［やめる］ボタンだけになった。** Escape は
+  // **増分 5 の手直し B1: 道具を降りるのは［キャンセル］ボタンだけになった。** Escape は
   // 1 段ずつ戻る階段で、道具を降りるのは大域の階段のいちばん下（設計書 §D.4）。ここが
   // 固定したいのは「取りやめたあと同じボタンをもう一度押せば構え直せる」ことなので、
-  // 打鍵を［やめる］の押下に置き換えて残す。
-  it('キャンセル（［やめる］）で activeTool が null になり、同じツールの再選択で復活する', () => {
+  // 打鍵を［キャンセル］の押下に置き換えて残す。
+  it('キャンセル（［キャンセル］）で activeTool が null になり、同じツールの再選択で復活する', () => {
     const h = mountDrill();
     activateDrill(h.store);
     clickInput(2, 2);

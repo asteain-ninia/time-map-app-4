@@ -812,7 +812,7 @@ describe('国を 1 枚の面に戻す年の形を、その年の隣の頂点に�
 });
 
 describe('すぐ前と中身が同じになった歴史の錨を消す（所有者の答え 2026-12-13。仮決定 64）', () => {
-  /** ［この年に錨を作る］（中身を変えない素性の保存）。 */
+  /** ［この年に歴史の錨を作成］（中身を変えない素性の保存）。 */
   function createAnchorHere(root: DomainRoot, id: string, year: number): DomainRoot {
     const feature = featuresAt(root, Y(year)).find((f) => f.id === fid(id));
     if (feature === undefined) throw new Error(`${String(year)} 年に ${id} が居ない`);

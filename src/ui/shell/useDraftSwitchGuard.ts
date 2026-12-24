@@ -32,7 +32,7 @@
 // 捨てて状態行で言う。板を出すと、新しい書類の上で前の点列を確定できてしまう。
 //
 // **同じ年の別の地物を一覧で選んだときも同じ 2 択**（B118。追加の道具と同じ形）。選択は年と違って
-// 入口で止めないので、動いたのを見て聞き、［続ける］で戻す。［捨てる］は年の移動と同じく下書きだけを
+// 入口で止めないので、動いたのを見て聞き、［続ける］で戻す。［破棄する］は年の移動と同じく下書きだけを
 // 捨てて対象は掴んだまま（通史の行で別の年の地物を選んだときと同じ結果になる）。
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -105,7 +105,7 @@ export interface DraftSwitchGuardOptions<S> {
    */
   readonly onDiscardPoints: () => void;
   /**
-   * 年の移動の［捨てる］（B112）。Escape の 1 段戻りとは別の処理で、**どの局面からでも対象を掴んだ
+   * 年の移動の［破棄する］（B112）。Escape の 1 段戻りとは別の処理で、**どの局面からでも対象を掴んだ
    * まま描き直せる局面へ戻す**。省略すると {@link onDiscardPoints}（局面が点列だけの道具）。
    */
   readonly onDiscardForTimeMove?: (() => void) | undefined;
@@ -143,7 +143,7 @@ export interface DraftSwitchGuard {
   readonly askOnEscape: () => void;
   /** ［続ける］。切替先はもう戻してあるので、板を閉じるだけ。 */
   readonly keep: () => void;
-  /** ［捨てる］。下書きを捨て、切替先があればそこで初めて構える。 */
+  /** ［破棄する］。下書きを捨て、切替先があればそこで初めて構える。 */
   readonly discard: () => void;
 }
 
@@ -217,7 +217,7 @@ export function useDraftSwitchGuard<S>(
     }
     if (armed === prev) return;
     if (pendingRef.current !== null && !draftRef.current.has && !asksRef.current) {
-      // 板が出ているあいだに、道具が自分で下書きを捨てて降りた（［やめる］）。答える相手はもう無いので板も閉じる。
+      // 板が出ているあいだに、道具が自分で下書きを捨てて降りた（［キャンセル］）。答える相手はもう無いので板も閉じる。
       // 閉じないと、下の枝が道具を戻し続け、描かれない板が鍵盤を持ったままになる。
       intentRef.current = null;
       pendingRef.current = null;

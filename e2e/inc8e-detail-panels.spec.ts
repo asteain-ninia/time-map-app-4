@@ -127,7 +127,7 @@ test.describe('増分 8E — 結合点 #12: 詳細パネルが 3 つの契機で
       await page.getByTestId('sidebar-tab-properties').click();
       await page.getByTestId('basic-info').getByLabel('名前').fill('名前を直した州');
       await page.getByTestId('save-button').click();
-      await expect(page.getByTestId('statusbar-result')).toContainText('行いました');
+      await expect(page.getByTestId('statusbar-result')).toContainText('実行しました');
       await page.waitForTimeout(300);
       await expect(page.getByTestId(`detail-panel-${CHILD_0}`)).toBeVisible();
     } finally {
@@ -193,7 +193,7 @@ test.describe('4 回目の 1-9 / 1-7 — 詳細のパネル', () => {
       const memo = Array.from({ length: 120 }, (_, i) => `メモの ${String(i + 1)} 行目`).join('\n');
       await page.getByTestId('detail-doc-textarea').fill(memo);
       await page.getByTestId('save-button').click();
-      await expect(page.getByTestId('statusbar-result')).toContainText('行いました');
+      await expect(page.getByTestId('statusbar-result')).toContainText('実行しました');
       await page.getByTestId('open-detail-button').click();
 
       const panel = page.getByTestId(`panel-detail-${faceId}`);

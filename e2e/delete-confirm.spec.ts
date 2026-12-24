@@ -69,10 +69,10 @@ test.describe('A8 — 地物の削除は 3 経路とも同じ確認を通る', (
       // 何を消すのかが分からない確認は確認の体をなさない。名前が見出しまで届く。
       await expect(page.getByTestId(`${IMPACT}-title`)).toContainText(FACE_NAME);
       // **増分 7**: 何が一緒に消えるかも出る（設計書 §A.3 の「一緒に消えるもの」）。
-      await expect(page.getByTestId(`${IMPACT}-gone`)).toContainText('記録（錨）');
+      await expect(page.getByTestId(`${IMPACT}-gone`)).toContainText('歴史の錨');
       // 頂点は記録とは別の群で言う（司令塔の決定 (5)）。この地物だけが使っていた頂点は
       // 表からも消えるので、そのとおりに言う（B40）。
-      await expect(page.getByTestId(`${IMPACT}-vertices`)).toContainText('一緒に消えます');
+      await expect(page.getByTestId(`${IMPACT}-vertices`)).toContainText('同時に削除されます');
 
       // やめたら 1 件も消えない（教訓 5.22 確定までドメインを壊さない）。
       await page.getByTestId(`${IMPACT}-cancel`).click();
@@ -105,7 +105,7 @@ test.describe('A8 — 地物の削除は 3 経路とも同じ確認を通る', (
       const deleteItem = page
         .getByTestId('context-menu-item')
         // 右クリックの文言は素性欄と揃えた（増分 7 の手直し G の用語の統一）。
-        .filter({ hasText: /^全部の年から消す$/ })
+        .filter({ hasText: /^すべての年から削除$/ })
         .first();
       await expect(deleteItem).toBeVisible();
       await deleteItem.click();
@@ -130,8 +130,8 @@ test.describe('A8 — 地物の削除は 3 経路とも同じ確認を通る', (
       await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
 
       await page.getByTestId('sidebar-tab-properties').click();
-      // **増分 7**: 全部の年から消すほうは畳んだ節「取り返しのつかないこと」の中にある
-      // （目立つ位置に立つのは「この年に終わったことにする」）。
+      // **増分 7**: すべての年から削除ほうは畳んだ節「取り返しのつかないこと」の中にある
+      // （目立つ位置に立つのは「この年で終了する」）。
       await openPropertySection(page, 'danger-zone');
       await page.getByTestId('delete-feature').getByRole('button').click();
       await expect(page.getByTestId(IMPACT)).toBeVisible();

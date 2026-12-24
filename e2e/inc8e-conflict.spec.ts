@@ -226,9 +226,9 @@ test.describe('増分 8E — 重なりを解消する（V13 の 7 手）', () =>
       // 言わない ―― 保存を押した時点でもう描きかけではない）。
       await page.getByTestId('conflict-cancel').click();
       await expect(dialog).toHaveCount(0);
-      await expect(page.getByTestId('statusbar-result')).toContainText('重なりの解決をやめました');
+      await expect(page.getByTestId('statusbar-result')).toContainText('重なりの解決を中止しました');
       await page.waitForTimeout(300);
-      await expect(page.getByTestId('statusbar-result')).not.toContainText('捨てました');
+      await expect(page.getByTestId('statusbar-result')).not.toContainText('破棄しました');
     } finally {
       await app.close();
     }

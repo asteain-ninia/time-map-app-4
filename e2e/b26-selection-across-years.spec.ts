@@ -1,7 +1,7 @@
 // B26（2026-11-03 の所有者の裁定）: 年を動かして、選んでいる地物がその年に存在しなくなっても
 // **選択を保つ**。その年に存在しないことは素性欄と状態行が言う（「存在しません」。地物に
 // 「居る／居ない」を使わない）。存在する年へ戻れば、そのまま選んだ状態で続く。選んだまま
-// 存在しない年では、削除と「この年に錨を作る」は理由を言って断る。
+// 存在しない年では、削除と「この年に歴史の錨を作成」は理由を言って断る。
 //
 // 旧版は年を動かすと選択が外れ、存在する年へ戻しても選び直す必要があった。
 //
@@ -63,7 +63,7 @@ test.describe('B26 — 年を動かしても選択を保つ', () => {
         APP_STRINGS.deleteRefusedAbsent(OUTSIDER_NAME, '500年'),
       );
       await expect(page.getByTestId('delete-confirm')).toHaveCount(0);
-      // 「この年に錨を作る」も理由を言って断る（旧版は何も言わずに終わっていた）。
+      // 「この年に歴史の錨を作成」も理由を言って断る（旧版は何も言わずに終わっていた）。
       await page.keyboard.press('Control+k');
       await expect(page.getByTestId('statusbar-result')).toContainText(
         EDIT_PLAN_STRINGS.createAnchorHereAbsent('500年'),

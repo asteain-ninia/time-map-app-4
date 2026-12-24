@@ -337,18 +337,18 @@ describe('後の年に行き先が国の下へ入る記録があるとき', () =
     const before = grandchild(S1);
     expect(anchorsOf(before, 'A')).toEqual([0]);
     expect(tryMove(before, ['A'], parentExisting(fid('E')), 1000).refused).toBe(
-      '2000年から「E」は「A」の下に入るので、「A」を「E」の下へは移せません。別の上位領域を選んでください。',
+      '2000年から「E」が「A」の下位領域になるため、「A」を「E」の下位領域にはできません。別の上位領域を選んでください。',
     );
   });
 
   it('行き先が 1 枚の面でも同じ理由を言う（直轄領を作れない断りより先に見る）', () => {
-    expect(tryMove(grandchild(S0), ['A'], parentExisting(fid('E')), 1000).refused).toContain('2000年から「E」は「A」の下に入る');
+    expect(tryMove(grandchild(S0), ['A'], parentExisting(fid('E')), 1000).refused).toContain('2000年から「E」が「A」の下位領域になる');
   });
 
   it('新しく作る上位領域を E の下に置くときも、置き場の E で同じように断る', () => {
     expect(
       tryMove(grandchild(S1), ['A'], parentCreate({ name: '連邦' }, parentExisting(fid('E'))), 1000).refused,
-    ).toContain('2000年から「E」は「A」の下に入る');
+    ).toContain('2000年から「E」が「A」の下位領域になる');
   });
 
   it('行き先が国の下へ入った後の年（別の国の下）や、国と関係の無い行き先は断らない', () => {

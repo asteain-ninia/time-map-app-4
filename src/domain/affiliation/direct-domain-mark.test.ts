@@ -138,7 +138,7 @@ describe('分け残し（直轄領）はデータの印で見分ける（所有�
 
   it('断りの文は名前の付け替えを勧めない（印の話に合わせる）', () => {
     expect(MSG_AFFILIATION_DIRECT_DOMAIN).not.toContain('名前から');
-    expect(MSG_AFFILIATION_DIRECT_DOMAIN).toContain('分け残し');
+    expect(MSG_AFFILIATION_DIRECT_DOMAIN).toContain('直轄領');
   });
 
   it('印は保存→読み込みを往復する', () => {

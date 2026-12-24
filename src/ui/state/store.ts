@@ -196,7 +196,7 @@ export type TimeChangeGate = (
 export type DraftContinuation = (discardedDraft?: string, approvedDiscard?: () => void) => void;
 
 /**
- * 操作の前に、道具の打ちかけを聞く関門。真を返すと `proceed` を預かる（［捨てる］で呼び、［続ける］
+ * 操作の前に、道具の打ちかけを聞く関門。真を返すと `proceed` を預かる（［破棄する］で呼び、［続ける］
  * では呼ばない）。聞くまでもなければ偽。
  */
 type DraftGateReason = 'select' | 'action' | 'lock';
@@ -471,7 +471,7 @@ export interface SessionStoreActions<S> {
   // time (every path goes through setCurrentTime -> re-validation)
   /**
    * `andThen` は「年を動かして、続きをする」の続き（教訓 5.71）。年が動いたあと（同じ年なら
-   * そのまま）に走る。関門に止められたら走らず、関門が預かって［捨てる］と一緒に走らせる。
+   * そのまま）に走る。関門に止められたら走らず、関門が預かって［破棄する］と一緒に走らせる。
    * 呼ぶ側は**続きをこの外へ書かない**（年だけ止まって続きが走る）。
    */
   setCurrentTime(time: TimePoint, source: TimeChangeSource, andThen?: () => void): void;
@@ -484,7 +484,7 @@ export interface SessionStoreActions<S> {
   addTimeChangeGate(gate: TimeChangeGate): () => void;
   /**
    * 「別の地物を選んで、道具を替える」のように、道具の持ち替えと一緒にほかの状態も動かす処理を通す（B386）。
-   * 聞く価値のある下書きがあれば［捨てる］と答えられてから、無ければその場で走る。先に動かして戻す形では、
+   * 聞く価値のある下書きがあれば［破棄する］と答えられてから、無ければその場で走る。先に動かして戻す形では、
    * 選択まで戻しきれない。
    */
   runAfterDraftSettled(proceed: DraftContinuation, retainTool?: boolean, reason?: DraftGateReason, approvalOnly?: boolean): void;

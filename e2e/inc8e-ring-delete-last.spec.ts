@@ -53,12 +53,12 @@ test.describe('B99 — 最後の外周を消すと面ごと消え、状態行は
       const impact = page.getByTestId('ring-delete-impact');
       await expect(impact).toBeVisible();
       // 面ごと消えることを事前に言う（設計書 §A.3）。
-      await expect(impact).toContainText('消え');
+      await expect(impact).toContainText('存在しなくなります');
       await page.getByTestId('ring-delete-impact-confirm').click();
       await expect(impact).toHaveCount(0);
 
       const result = page.getByTestId('statusbar-result');
-      await expect(result).toContainText('穴・飛び地の削除を行いました');
+      await expect(result).toContainText('穴・飛び地の削除を実行しました');
       await expect(result).not.toContainText('追加');
       await expect.poll(async () => (await drawnShapes(page))[islandId]).toBeUndefined();
 

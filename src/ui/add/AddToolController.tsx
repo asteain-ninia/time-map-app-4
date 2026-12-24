@@ -578,7 +578,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 打ちかけありと読むと、**適用した直後に「描きかけを捨てますか」の板が出て**、地図も道具も
   // 押せなくなっていた（実機の E2E で確認）。止まっている頂点の行き先を決めるのは重なり解決の
   // 板であって、この見張りではない。
-  // 保存が断られた局面は数える。点と打った内容はまだ道具が持っていて、［戻って直す］で続けられる。
+  // 保存が断られた局面は数える。点と打った内容はまだ道具が持っていて、［戻って編集］で続けられる。
   const hasDraftNow =
     add.phase !== ADD_PHASE.ConflictPaused &&
     ((add.session?.vertices.length ?? 0) > 0 || shapeConfirmed);
@@ -748,7 +748,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       // 名前を打つ局面だけは道具の欄が右の欄にあるので、欄の中でも受ける（A2）。
       if (inEditable && add.phase !== ADD_PHASE.PropertyForm) return;
       e.preventDefault();
-      // 断られた画面の Escape は［戻って直す］と同じ。重なりの解決をやめたときと揃える（B491）。
+      // 断られた画面の Escape は［戻って編集］と同じ。重なりの解決をやめたときと揃える（B491）。
       if (add.phase === ADD_PHASE.Rejected) {
         add.resumeDrawing();
         return;
@@ -1034,12 +1034,12 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // `phase === Drawing` の中に置いてあった関門。帯へ移すときに落とさない）。
     // 素性入力中に［1 つ戻す］を押せると、確定済みの下書き（`draft`）は据え置きのまま
     // セッションの頂点だけが減り、**取り消したはずの頂点を含む形が保存される**。
-    // 競合停止中に［やめる］を押せると、道具は畳まれるのにホストの競合ダイアログが
+    // 競合停止中に［キャンセル］を押せると、道具は畳まれるのにホストの競合ダイアログが
     // 開いたまま残る（状態が割れる）。
     // **素性入力中も確定欄を空にしない**（C2 / S3-4）。空にすると「やめる」経路が
     // 画面から消え、名前を打っている途中で下書きを捨てる手が Escape だけになる
     // （その Escape も素性欄に焦点があると届かない）。保存は素性欄の［保存］が持つので、
-    // 帯には［やめる］だけを出す ―― 同じ働きのボタンを 2 か所に置くと、押した側で
+    // 帯には［キャンセル］だけを出す ―― 同じ働きのボタンを 2 か所に置くと、押した側で
     // 結果が変わる余地が生まれる。
     optionBar.setCommit(
       drawing
@@ -1088,7 +1088,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     );
   }, [optionBar, optionBarEpoch, activeKind, currentTime]);
 
-  // ［1 つ戻す］は設定欄へ置く（設計書 §C.4 の確定欄は［確定］［やめる］の 2 つで
+  // ［1 つ戻す］は設定欄へ置く（設計書 §C.4 の確定欄は［確定］［キャンセル］の 2 つで
   // 176px に収まる形なので、3 つ目を押し込むと文字が切れる）。打鍵 Ctrl+Z と同じ動作。
   useEffect(() => {
     if (optionBar === undefined || activeKind === null || !drawing) return;

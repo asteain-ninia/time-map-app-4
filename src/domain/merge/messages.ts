@@ -41,7 +41,7 @@ export const MSG_MERGE_UNION_REJECTED =
  * 取れる次の手は「別の組み合わせで結合する」なので、そう書く (追加の道具と同じ趣旨)。
  */
 export const MSG_MERGE_LONG_EDGE =
-  '結合した形が世界を半周以上します。別の組み合わせで結合してください（1 辺で経度 180 度以上は保存できません）。';
+  '結合後の形が世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。別の組み合わせで結合してください。';
 
 /** プロパティ引き継ぎ元の指定が不正。 */
 export const MSG_MERGE_INHERIT_SOURCE =
@@ -73,7 +73,7 @@ export function mergeRejectMessage(kind: MergeRejectKind): string {
  * 置くときも、結果地物はその置き場の下に入るので同じ文で言える。
  */
 export function msgMergeParentCycle(year: string, name: string): string {
-  return `結合の結果地物を「${name}」の下に置くと、${year}に「${name}」が結果地物の下位領域の下に入るため置けません。別の上位領域を選んでください。`;
+  return `結合後の地物を「${name}」の下位領域にすると、${year}に「${name}」が結合後の地物の下位領域の下に入るため設定できません。別の上位領域を選んでください。`;
 }
 
 /**
@@ -81,5 +81,5 @@ export function msgMergeParentCycle(year: string, name: string): string {
  * （`later-shape-refusal.ts`。経度をちょうど一周する形・1 辺で経度 180 度以上を渡る形など、保存できない形になる）。
  */
 export function msgMergeLaterShape(year: string, names: readonly string[]): string {
-  return `${year}の${names.map((name) => `「${name}」`).join('と')}を合わせた形を作れないため、結合できません。`;
+  return `${year}の${names.map((name) => `「${name}」`).join('と')}を合わせた形を作成できないため、結合できません。`;
 }

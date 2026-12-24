@@ -1,5 +1,5 @@
 // 単体の部品: 合体（結合）の結果地物の歴史を確かめる単体（`merge-result-series.test.tsx` と、その性質テスト）が使う、
-// 記録の組み立て・本物の確定（移動、辺に頂点を足す、この年に終わったことにする、所属変更、合体）・見比べる形。
+// 記録の組み立て・本物の確定（移動、辺に頂点を足す、この年で終了する、所属変更、合体）・見比べる形。
 // 合体は画面と同じ束ね（関門と重なりの検出）を通す。
 
 import { parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
@@ -192,7 +192,7 @@ export function insertVertex(
   );
 }
 
-/** 「この年に終わったことにする」。 */
+/** 「この年で終了する」。 */
 export function endAt(root: DomainProject, id: string, when: When): DomainProject {
   const { entry } = mustRecord(root, id, when);
   const ended = editFeatureInterval(

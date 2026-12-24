@@ -193,7 +193,7 @@ recordScenario(SAMPLE_ID, {
     // 5. ［表示 ▾］で係争地を目立たせ、戻す。次に各側の主張の線を交互に隠して、各側の見方を見せる。
     await openDisplayMenu(ctx, { label: '表示を開く' });
     await ctx.pause(800);
-    await toggleKindLabel(ctx, DISPUTED_KIND, 'emphasize', true, { label: '係争地を目立たせる' });
+    await toggleKindLabel(ctx, DISPUTED_KIND, 'emphasize', true, { label: '係争地を強調する' });
     await ctx.pause(3000);
     await toggleKindLabel(ctx, DISPUTED_KIND, 'emphasize', false, { label: '目立たせるのを戻す' });
     await ctx.pause(1200);
@@ -224,7 +224,7 @@ recordScenario(SAMPLE_ID, {
     await appendToMemo(ctx, LINE_MEMO_ADDITION, { label: '作業メモに書き足す（1972 年）' });
     await ctx.pause(800);
     await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y1972)));
-    await ctx.click(save, { label: '1972 年に錨を作って保存' });
+    await ctx.click(save, { label: '1972 年に錨を作成して保存' });
     await expect(save).toBeDisabled();
     await ctx.pause(1500);
     await ctx.press('Escape', { label: '選びを外す' });
@@ -243,7 +243,7 @@ recordScenario(SAMPLE_ID, {
     await appendToMemo(ctx, SIACHEN_MEMO_ADDITION, { label: '作業メモに書き足す（1984 年）', delayMs: 35 });
     await ctx.pause(800);
     await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y1984)));
-    await ctx.click(save, { label: '1984 年に錨を作って保存' });
+    await ctx.click(save, { label: '1984 年に錨を作成して保存' });
     await expect(save).toBeDisabled();
     await ctx.pause(1200);
     await ctx.scrollUntilVisible(page.getByTestId('parent-row'), panelBody, { label: '上位領域は最上位のまま' });

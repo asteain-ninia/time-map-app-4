@@ -49,7 +49,7 @@ describe('OptionBarStore — 4 本の API（設計書 §C.4）', () => {
     expect(state.commit[0]?.label).toBe('閉じて確定');
   });
 
-  it('対象を 0 件へ戻せる（枠は残るので UI 側で「（選んでいません）」になる）', () => {
+  it('対象を 0 件へ戻せる（枠は残るので UI 側で「（未選択）」になる）', () => {
     const store = new OptionBarStore();
     store.setTarget(null, 'アアウェン州');
     store.setTarget(null, null);
@@ -111,7 +111,7 @@ describe('OptionBarStore — スナップショットの同一性（useSyncExter
     const listener = vi.fn();
     const off = store.subscribe(listener);
     off();
-    store.setToolName('📏 測る');
+    store.setToolName('📏 測量');
     expect(listener).not.toHaveBeenCalled();
   });
 });
@@ -218,7 +218,7 @@ describe('OptionBarStore.claim — 帯は 1 つの道具だけが持つ', () => 
   it('持った瞬間に中身が空へ戻る（前の道具の残りが持ち越されない）', () => {
     const store = new OptionBarStore();
     store.setToolName('▱ 面を描く');
-    store.setNextStep('もう 1 点打つか、Enter で閉じて確定します');
+    store.setNextStep('もう 1 点配置するか、Enter キーで閉じて確定します');
 
     const owner = Symbol('別の道具');
     store.claim(owner as unknown as object);
@@ -448,9 +448,9 @@ describe('OptionBarStore — 書いた人の印（手直し 3 回目）', () => 
     store.setNextStep('分断線を引いてください', [], tool);
     store.setCommit([{ id: 'c', label: '確定', onClick: () => undefined }], tool);
     // 別の人が書いたら、前の人の後片付けは空振りする。
-    store.setNextStep('地図か地物一覧から選ぶ');
+    store.setNextStep('地図または地物一覧から選択');
     store.clearChromeIfMine(tool);
-    expect(store.get().nextStep).toBe('地図か地物一覧から選ぶ');
+    expect(store.get().nextStep).toBe('地図または地物一覧から選択');
   });
 
   it('reset は印も捨てる（遅れて走った後片付けが「自分のもの」と誤判定しない）', () => {

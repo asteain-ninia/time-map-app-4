@@ -9,14 +9,14 @@
 /** Modal chrome: title, paused-confirmation banner, list/section headings. */
 export const CONFLICT_STRINGS = {
   /** Modal title. */
-  title: '空間的な重なりの解決',
+  title: '重なりの解決',
   /**
    * The paused-confirmation banner (FR-62): tells the user the edit is held
    * because terminal features overlap, so they know confirmation is suspended.
    */
   pausedBanner:
     '末端地物どうしの重なりが見つかったため、編集の確定を一時停止しています。各重なりで残す地物を選んでから適用してください。',
-  repairBanner: '読み込む記録の重なり分を差し引きます。表示された期間ごとに残す地物を選んでから適用してください。',
+  repairBanner: '読み込む記録の重なった部分を取り除きます。表示された期間ごとに、残す地物を選んでから適用してください。',
   /** List section heading. */
   listHeading: '重なりの一覧',
   /** Column header: in-story time. */
@@ -45,7 +45,7 @@ export const CONFLICT_STRINGS = {
    * ので、用語集の説明文をそのまま添える。
    */
   pausedBannerParaphrase:
-    '末端地物は「国境を持つ面」のことです。実際に形を持ち、隣と重なれない面なので、重なった部分をどちらに付けるかを決めてください。',
+    '末端地物は「国境を持つ面」のことです。実際に形を持ち、隣と重なることができない面のため、重なった部分をどちらに残すかを選んでください。',
 } as const;
 
 /**
@@ -64,28 +64,28 @@ export const RESOLVED_STRINGS = {
    * 板の［キャンセル］で重なりの解決をやめたとき。止まっていた編集は記録されない
    * （何が起きたか → どうなったか）。成功でも失敗でもないので中立の色で出す。
    */
-  cancelled: '重なりの解決をやめました。止まっていた編集は記録していません。',
+  cancelled: '重なりの解決を中止しました。一時停止していた編集は記録されていません。',
   /**
    * 輪郭・結合・所属変更の確定が止まっていたとき（B491）。穴・飛び地の点を打っている途中か、対象を選んだ所へ
    * 戻る。道具によって残るものが違うので、点とは言わない。
    */
   cancelledBackToTool:
-    '重なりの解決をやめました。記録はしていません。道具は確定を押す前の状態に戻っています。',
+    '重なりの解決を中止しました。編集は記録されていません。ツールは確定を押す前の状態に戻っています。',
   /**
    * 追加（面・線・点）・分割・穴あけの保存が止まっていたとき（B491）。点を打っている途中へ戻るので、
    * 何が残っていて次に何ができるかまで言う。
    */
   cancelledBackToDrawing:
-    '重なりの解決をやめました。記録はしていません。描いた点は残っています。点を足すか、最後の点を戻して形を直せます。',
+    '重なりの解決を中止しました。編集は記録されていません。配置した頂点は残っています。頂点を追加するか、最後の頂点を取り消して形を修正できます。',
   /**
    * 解決した結果が元の記録と同じだったとき（B519。開始年の変更の断りと同じ言い方）。記録も取り消しの 1 回も増えない。
    * 道具は［キャンセル］と同じ所へ戻るので、残っているものの言い分けも同じ。
    */
-  unchanged: '重なりを解決すると、各時点の記録は元と変わりません。編集は記録しませんでした。',
+  unchanged: '重なりを解決しても各時点の記録は元と変わらないため、編集は記録されていません。',
   unchangedBackToTool:
-    '重なりを解決すると、各時点の記録は元と変わりません。編集は記録しませんでした。道具は確定を押す前の状態に戻っています。',
+    '重なりを解決しても各時点の記録は元と変わらないため、編集は記録されていません。ツールは確定を押す前の状態に戻っています。',
   unchangedBackToDrawing:
-    '重なりを解決すると、各時点の記録は元と変わりません。編集は記録しませんでした。描いた点は残っています。点を足すか、最後の点を戻して形を直せます。',
+    '重なりを解決しても各時点の記録は元と変わらないため、編集は記録されていません。配置した頂点は残っています。頂点を追加するか、最後の頂点を取り消して形を修正できます。',
 } as const;
 
 /** 記録せずに画面を閉じて、止まっていた道具を確定を押す前へ戻したときの文の組（描いた点が残るか、道具の対象が残るか）。 */
@@ -101,9 +101,9 @@ export const POLICY_STRINGS = {
   /** Radio/label prefix for the priority (kept-whole) feature. */
   priorityPrefix: '優先',
   /** Description of what happens to the non-priority feature. */
-  adjustNote: 'もう一方は重なり分が差し引かれます。全て重なっている年は、その年から存在しなくなります。',
+  adjustNote: 'もう一方は重なった部分が取り除かれます。すべて重なっている年は、その年から存在しなくなります。',
   /** 修復のとき（B91）: 形が残らない差し引きは断るので、存在しなくなる年は作らない。 */
-  adjustNoteRepair: 'もう一方は重なり分が差し引かれます。差し引くと形が残らない場合は、残す地物を選び直してください。',
+  adjustNoteRepair: 'もう一方は重なった部分が取り除かれます。取り除くと形が残らない場合は、残す地物を選び直してください。',
 } as const;
 
 /** Minimap preview labels and region descriptions (FR-63 描き分け). */
@@ -115,9 +115,9 @@ export const PREVIEW_STRINGS = {
   /** Legend: the adjusted (trimmed) feature's remaining area. */
   legendRemaining: '調整後に残る領域',
   /** Legend: the overlap area that is removed from the adjusted feature. */
-  legendOverlap: '重なり（削られる領域）',
+  legendOverlap: '重なり（取り除かれる領域）',
   /** Shown before a priority is chosen. */
-  chooseFirst: '残す地物を選ぶと、削られる領域が表示されます。',
+  chooseFirst: '残す地物を選ぶと、取り除かれる領域が表示されます。',
   /**
    * 凡例: 残す側を選ぶ前の灰色（増分 8E / N-17）。選ぶ前のミニマップは両方の面を同じ灰色で
    * 描くので、その色が何なのかを凡例に足す（選んだあとは出さない）。
@@ -155,11 +155,11 @@ export const ACTION_STRINGS = {
   retryNext: (changedRows: readonly string[]): string => {
     const shown = changedRows.slice(0, RETRY_ROWS_SHOWN).map((row) => `「${row}」`).join('');
     const rest = changedRows.length - RETRY_ROWS_SHOWN;
-    return `残す地物の選び方を変えると、確定できる場合があります。まだ試していない選び方を表示できます（確定できるかは未確認です）。自分で選んだ残し方から変わる行: ${shown}${rest > 0 ? `ほか${String(rest)}行` : ''}`;
+    return `残す地物の選び方を変更すると、確定できる場合があります。まだ試していない選び方を表示できます（確定できるかは未確認です）。自分で選んだ残し方から変更される行: ${shown}${rest > 0 ? `ほか${String(rest)}行` : ''}`;
   },
   /** 全部の選び方が断られたとき。 */
   retryNone: (total: number): string =>
-    `この${String(total)}通りはすべて確定できませんでした。キャンセルして形を直してください。`,
+    `試した ${String(total)} 通りはすべて確定できませんでした。キャンセルして形を修正してください。`,
   /** 行を「地物／地物」で呼ぶ（{@link ACTION_STRINGS.retryNext} ほか）。 */
   retryRowName: (a: string, b: string): string => `${a}／${b}`,
 } as const;
@@ -179,8 +179,8 @@ export const GUIDE_STRINGS = {
   steps: [
     '重なりが見つかったため、確定を保留しています。',
     '各重なりで、残す側の末端地物を選びます。',
-    'もう一方は、重なり分が自動で削られます。',
-    'すべての重なりを選ぶと「適用」できます。',
+    'もう一方は、重なった部分が自動で取り除かれます。',
+    'すべての重なりで残す地物を選ぶと［適用］できます。',
     'ミニマップで、どこがどれだけ重なっているかを確認できます。',
   ] as readonly string[],
   /** Dismiss-and-suppress button. */
@@ -197,7 +197,7 @@ export const GUIDE_STRINGS = {
  * 残す側に選ぶか」は、その選び方がもう断られた後では合わない（B468）。
  */
 const untrimmableFact = (kept: string, trimmed: string): string =>
-  `${kept}を残す選び方では、${trimmed}を削った形を安全に作れませんでした。`;
+  `${kept}を残す選び方では、${trimmed}の重なった部分を取り除いた形を安全に作成できませんでした。`;
 
 /** 適用が断られたときの、理由を言い分ける文（言い分けない理由は確定の手続きの文のまま出す）。 */
 export const REJECTION_TEXT = {
@@ -208,8 +208,8 @@ export const REJECTION_TEXT = {
    */
   untrimmable: (kept: string, trimmed: string, rowCount = 1): string =>
     rowCount <= 1
-      ? `${untrimmableFact(kept, trimmed)}${trimmed}を残す側に選ぶか、キャンセルして形を直してください。`
-      : `${untrimmableFact(kept, trimmed)}ほかの行の選択も影響する場合があります。選び直すか、キャンセルして形を直してください。`,
+      ? `${untrimmableFact(kept, trimmed)}${trimmed}を残す側に選ぶか、キャンセルして形を修正してください。`
+      : `${untrimmableFact(kept, trimmed)}ほかの行の選択も影響する場合があります。選び直すか、キャンセルして形を修正してください。`,
   untrimmableFact,
 } as const;
 

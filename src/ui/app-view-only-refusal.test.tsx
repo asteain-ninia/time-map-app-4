@@ -1,5 +1,5 @@
 // B407 の残り: 読むだけのとき、Delete・F2・Shift+F が黙って止まらないこと。
-// 元に戻す（Ctrl+Z）・この年に錨を作る（Ctrl+K）は理由を出していたが、この 3 つは
+// 元に戻す（Ctrl+Z）・この年に歴史の錨を作成（Ctrl+K）は理由を出していたが、この 3 つは
 // コマンドの持ち主が断りの口（onRefused）を出していなかったので無言だった。
 
 import { act, cleanup } from '@testing-library/react';

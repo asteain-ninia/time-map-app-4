@@ -36,7 +36,7 @@ const cases=[
   {label:'その年に存在しない集約',world:absent,year:1200,target:fid('lone'),placement:fid('gone'),name:'agg-gone'},
 ];
 const recordLines=(): string[]=>Array.from(screen.getByTestId('reparent-preview').querySelectorAll('li'),li=>li.textContent??'')
-  .filter(line=>/記録を.*新しく作ります|の記録を直します/.test(line));
+  .filter(line=>/年の記録を(作成|変更)します/.test(line));
 
 describe('B485: 確定の試しから作る名前入力前の置き場の予告',()=>{
   it.each(cases)('$label',async({world,year,target,placement,name})=>{
@@ -65,14 +65,14 @@ describe('B485: 確定の試しから作る名前入力前の置き場の予告'
     await waitFor(()=>expect(recordLines().join('\n')).toContain(`「${name}」`));
     const before=recordLines().filter(line=>line.includes(`${year}年`)).join('\n');
     expect(before.split(`「${name}」`).length-1).toBe(1);
-    expect(before).toContain('新しく作る上位領域');
+    expect(before).toContain('新しい上位領域');
     expect(screen.getByTestId('reparent-preview')).not.toHaveTextContent('__B466_PREVIEW_');
     expect(screen.getByTestId('reparent-options-confirm')).toBeDisabled();
     fireEvent.change(screen.getByTestId('reparent-parent-create-name'),{target:{value:'南部州'}});
     await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
     expect(recordLines().join('\n')).toContain('「南部州」');
     expect(recordLines().join('\n')).toContain(`「${name}」`);
-    expect(recordLines().join('\n')).not.toContain('新しく作る上位領域');
+    expect(recordLines().join('\n')).not.toContain('新しい上位領域');
     fireEvent.click(screen.getByTestId('reparent-create-terminal-top'));
     await waitFor(()=>expect(screen.getByTestId('reparent-preview')).not.toHaveTextContent(REPARENT_STRINGS.previewRecordsChecking));
     // 元の上位領域自身なら最上位への移動で変わるので、単に置き場を選んだ場合だけ消える。

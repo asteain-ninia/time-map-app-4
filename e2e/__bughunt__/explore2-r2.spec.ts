@@ -374,7 +374,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
             const msg = ((await page.getByTestId('knife-message').textContent().catch(() => '')) ?? '').trim();
             if (!noModal) {
               record('knife-nonpiercing-advanced', 'non-piercing cut advanced to inheritor modal');
-            } else if (!/貫く|貫通|分割/.test(msg)) {
+            } else if (!/横切る|分割/.test(msg)) {
               record('knife-nonpiercing-msg', `non-piercing cut: unexpected message "${msg}"`);
             }
             await shot(page, 'knife-nonpiercing-reject');
@@ -563,7 +563,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       await checkCamera(page, 'after-time-edges');
 
       // Step unit forward∘back = identity using the live ◀/▶ controls.
-      const fwd = page.getByRole('button', { name: /次へ進む$/ });
+      const fwd = page.getByRole('button', { name: /後へ進む$/ });
       const back = page.getByRole('button', { name: /前へ戻る$/ });
       if (await fwd.isVisible().catch(() => false)) {
         const tA = ((await cur.textContent()) ?? '').trim();

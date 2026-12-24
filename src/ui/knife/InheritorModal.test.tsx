@@ -194,7 +194,7 @@ describe('InheritorModal — 増分 8B（V10 / N-09）', () => {
       '2（東・2.00 km²）',
     );
     expect(screen.getByTestId('knife-inherit-sentence').textContent).toBe(
-      '2（東・2.00 km²） が「アルラーク国」として残り、名前・色・年表を引き継ぎます。ほかの 1 片は新しい地物になります。',
+      '2（東・2.00 km²） が「アルラーク国」として残り、名前・色・歴史の錨を引き継ぎます。残りの 1 片は新しい地物になります。',
     );
     expect(screen.getByTestId('knife-two-pieces-note').textContent).toBe(
       '注記',

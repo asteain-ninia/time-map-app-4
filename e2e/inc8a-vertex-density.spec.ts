@@ -241,7 +241,7 @@ test.describe('増分 8A — 頂点の候補一覧・理由と［拡大］・矩
       await setVertexMarkerCap(page, 3);
       try {
         const next = page.getByTestId('option-bar-next-step');
-        await expect(next).toContainText('頂点が 4 あり、上限 3 のため印を出していません。拡大すると出ます');
+        await expect(next).toContainText('頂点が 4 あり、上限 3 のため頂点の印を表示していません。拡大すると表示されます。');
         await expect.poll(async () => (await primitiveCounts(page)).handle).toBe(0);
         const zoom = page.getByTestId('option-bar-next-action-handle-cap-zoom');
         await expect(zoom).toHaveText('拡大');
@@ -515,12 +515,12 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
           await page.waitForTimeout(50);
         }
         const next = page.getByTestId('option-bar-next-step');
-        await expect(next).toContainText('頂点が 4 あり、上限 3 のため印を出していません。これ以上は拡大できません。');
-        await expect(next).not.toContainText('拡大すると出ます');
+        await expect(next).toContainText('頂点が 4 あり、上限 3 のため頂点の印を表示していません。これ以上は拡大できません。');
+        await expect(next).not.toContainText('拡大すると表示されます');
         await expect(page.getByTestId('option-bar-next-action-handle-cap-zoom')).toHaveCount(0);
         // 縮小すると、まだ寄れるので［拡大］が出る（この四角だけの「全体表示」は上限まで寄るので使わない）。
         await page.keyboard.press('Control+-');
-        await expect(next).toContainText('拡大すると出ます');
+        await expect(next).toContainText('拡大すると表示されます');
         await expect(page.getByTestId('option-bar-next-action-handle-cap-zoom')).toBeVisible();
       } finally {
         await setVertexMarkerCap(page, 2000);
@@ -537,11 +537,11 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
       const featureId = await activeFeatureId(page);
       const before = await committedVertices(page, featureId);
       await page.keyboard.press('Delete');
-      await expect(page.getByTestId('statusbar-result')).toContainText('「削除」はいま使えません');
+      await expect(page.getByTestId('statusbar-result')).toContainText('「削除」は現在使用できません');
       await expect(page.getByTestId('statusbar-result')).toContainText('閉じてから');
       expect(changedVertexIds(before, await committedVertices(page, featureId))).toEqual([]);
       await page.keyboard.press('Control+z');
-      await expect(page.getByTestId('statusbar-result')).toContainText('「元に戻す」はいま使えません');
+      await expect(page.getByTestId('statusbar-result')).toContainText('「元に戻す」は現在使用できません');
       await expect(page.getByTestId('vertex-candidates')).toBeVisible();
     } finally {
       await app.close();
@@ -711,7 +711,7 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
       await selectByName(page, 'ヴィオニア大陸付近の領域01');
       await page.getByTestId('map-fit-all').click();
       const next = page.getByTestId('option-bar-next-step');
-      await expect(next).toContainText('頂点が 2,230 あり、上限 2,000 のため印を出していません。拡大すると出ます');
+      await expect(next).toContainText('頂点が 2,230 あり、上限 2,000 のため頂点の印を表示していません。拡大すると表示されます。');
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(0);
       await page.getByTestId('option-bar-next-action-handle-cap-zoom').click();
       await expect.poll(async () => (await vertexHandlePositions(page)).length, {

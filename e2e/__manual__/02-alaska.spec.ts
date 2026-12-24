@@ -14,7 +14,7 @@
 //   準備（録画の外）: 始まりのファイルを作って一時の置き場で開き、1866 年を表示し、鍵を開け、一覧を縮める。
 //         地図は開いたときのまま（中心経度 0 度で世界全体。アラスカは左の端、アリューシャン列島の西の島は右の端）。
 //   録画: ［180度中心］→ アラスカの上で拡大 → 地図でアラスカを選び 1866 年の値を見せる → ［次へ ▶］で 1867 年
-//         → 一覧で印 → ［⇄ 所属］→［所属変更を確定］→ 板でアメリカ合衆国を選んで［所属を変える］
+//         → 一覧で印 → ［⇄ 所属］→［所属変更を確定］→ 板でアメリカ合衆国を選んで［所属を変更］
 //         → ［✦ 選択］で地図のアラスカ → 名前「アラスカ」・種別「管区」→［1867年の錨を上書き保存］
 //         → 1884 年「地区」・1912 年「準州」・1959 年「州」を、年の欄で動かして［〜年に錨を作って保存］
 //         → ファイル → 名前を付けて保存。
@@ -161,7 +161,7 @@ recordScenario(SAMPLE_ID, {
     await expect(parentValue).toHaveText(PROPERTY_STRINGS.parentNone);
     await ctx.pause(1800);
 
-    // 3. 1867 年: 一覧で印を付け、［⇄ 所属］→［所属変更を確定］→ 板でアメリカ合衆国を選んで［所属を変える］。
+    // 3. 1867 年: 一覧で印を付け、［⇄ 所属］→［所属変更を確定］→ 板でアメリカ合衆国を選んで［所属を変更］。
     await stepYear(ctx, 1, SOLD, { label: '1867 年へ' });
     await ctx.pause(1200);
     await ctx.click(page.getByTestId(`ledger-mark-${ALASKA}`), { label: '一覧で印を付ける' });
@@ -174,7 +174,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.click(page.getByTestId(`reparent-parent-existing-pick-item-${USA}`), { label: '板でアメリカ合衆国を選ぶ' });
     await expect(page.getByTestId('reparent-preview')).toContainText(REPARENT_STRINGS.previewInto(1, USA_NAME));
     await ctx.pause(3000);
-    await ctx.click(page.getByTestId('reparent-options-confirm'), { label: '所属を変える' });
+    await ctx.click(page.getByTestId('reparent-options-confirm'), { label: '所属を変更' });
     await expect(dialog).toHaveCount(0);
     // 所属を変えると、一覧の印はアプリが外す（筋書きの「印を外す」は要らない）。
     await expect(page.getByTestId('ledger-marked-count')).toHaveCount(0);
@@ -204,7 +204,7 @@ recordScenario(SAMPLE_ID, {
       await typeIntoProperty(ctx, 'kindLabel', kind, { label: `種別を${kind}に` });
       await expect(saveButton).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(year)));
       await ctx.pause(600);
-      await ctx.click(saveButton, { label: `${String(year)} 年に錨を作って保存` });
+      await ctx.click(saveButton, { label: `${String(year)} 年に錨を作成して保存` });
       await expect(page.getByTestId('save-no-change-note')).toBeVisible();
       await ctx.pause(1500);
     }

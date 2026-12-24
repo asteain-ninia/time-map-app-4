@@ -4,7 +4,7 @@
 //
 // 次の見本の班へ（手本は `04-mali-federation.spec.ts` と `05-newfoundland.spec.ts`）:
 //   - 所属変更は、一覧の印 `markInLedger` → 道具 `pickTool(ctx, 'edit.reparent')` → `openReparentOptions`
-//     （［所属変更を確定］で板を開く）→ 板の中の枝を選んで `confirmReparent`（［所属を変える］）。確定すると
+//     （［所属変更を確定］で板を開く）→ 板の中の枝を選んで `confirmReparent`（［所属を変更］）。確定すると
 //     一覧の印は自動で外れ、移した地物が選ばれたままになる（2026-12-10 の実測）。
 //   - 属性の書き換えは `typeIntoProperty`（右の欄を巻いて欄を見せてから打つ）→ `saveProperty`（保存の
 //     ボタンの文を確かめてから押す）。
@@ -90,7 +90,7 @@ export async function openReparentOptions(ctx: ScenarioContext, options?: StepOp
 }
 
 /**
- * 板の下見の文（`expectedPreview`）を、板をホイールで送って見せてから、［所属を変える］を押す。
+ * 板の下見の文（`expectedPreview`）を、板をホイールで送って見せてから、［所属を変更］を押す。
  * 板が閉じて、状態行に結果が出るまで確かめる。
  */
 export async function confirmReparent(
@@ -194,7 +194,7 @@ export interface SplitFaceOptions {
 
 /**
  * 分割: 道具の［✂ 分割］を押し、面を選び、分断線の点を打って［分断線を確定］を押す。板「継承先を選択」で
- * `keep` の方角の片を押して［継承先を確定］を押し、新しい片に名前と種別を入れて保存する。
+ * `keep` の方角の片を押して［引き継ぎ先を確定］を押し、新しい片に名前と種別を入れて保存する。
  * 板は 2 片に分かれたこと（選ぶ札が 2 つ）を確かめる。
  */
 export async function splitFace(ctx: ScenarioContext, options: SplitFaceOptions): Promise<void> {
@@ -239,7 +239,7 @@ export async function splitFace(ctx: ScenarioContext, options: SplitFaceOptions)
     await expect(page.getByTestId('knife-inherit-sentence')).toContainText(KNIFE_STRINGS.pieceLabel(0, direction, null).slice(1, -1));
   }
   await ctx.pause(1500);
-  await ctx.click(page.getByTestId('knife-confirm-inheritor'), { label: '継承先を確定' });
+  await ctx.click(page.getByTestId('knife-confirm-inheritor'), { label: '引き継ぎ先を確定' });
   await expect(dialog).toHaveCount(0);
   await nameNewFeature(ctx, options.value);
 }
@@ -301,7 +301,7 @@ export interface MergeOnMapOptions {
 }
 
 /**
- * 結合: 道具の［∪ 結ぶ］を押し、地図で対象を順に押して［結合を確定］を押す。板「結合結果の上位領域とプロパティを
+ * 結合: 道具の［∪ 結合］を押し、地図で対象を順に押して［結合を確定］を押す。板「結合結果の上位領域とプロパティを
  * 選択」で、上位領域「最上位（上位領域を持たない）」と、引き継ぎ元が最初に押した地物であることを見せてから
  * ［結合を実行］を押す。板の選び直しが要る見本は、この部品を使わずに spec の中で書く。
  */

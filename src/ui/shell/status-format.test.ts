@@ -53,7 +53,7 @@ describe('buildWindowTitle（設計書 §H.6）', () => {
     ).toBe(`${APP_NAME} — デーレ界 — a.gimoza`);
   });
 
-  it('保存先が未確定なら「（未保存の新規）」', () => {
+  it('保存先が未確定なら「（新規・未保存）」', () => {
     expect(buildWindowTitle({ worldName: 'デーレ界', fileName: null, dirty: false })).toBe(
       `${APP_NAME} — デーレ界 — ${UNSAVED_NEW_PROJECT}`,
     );

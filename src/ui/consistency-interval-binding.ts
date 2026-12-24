@@ -922,7 +922,7 @@ function withIntervalText(
 }
 
 /**
- * 存続期間の編集の確定の手続き（B131）。素性欄の存続期間の欄・「この年に終わったことにする」・時刻レールの
+ * 存続期間の編集の確定の手続き（B131）。素性欄の存続期間の欄・「この年で終了する」・時刻レールの
  * 右クリック（終わらせる・錨を消す）が、記録する前に全部これを通る。組み立ては
  * {@link createAnchorIntervalCommandForRoot} と同じ 1 本（`editIntervalState`）。右サイドバーの［保存］は、開始・
  * 終了と名前などを順に当てて 1 つの取り消し単位にする（{@link editRecordSteps}）。

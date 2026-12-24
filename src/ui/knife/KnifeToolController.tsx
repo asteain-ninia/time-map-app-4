@@ -269,8 +269,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   const { promoteTargetSelection, unpromoteOwnTarget } = useTargetPromotion(store);
 
   // W3-B — CANCEL = leave the tool. **これは「やめる」と言われたときの経路だけである**
-  // （［やめる］ボタン・拒否の dismiss・継承先の板や素性入力の板の取消）。ボタンとして
-  // ［やめる］を押したのは「この作業をやめる」という意思表示だから、道具ごと降りてよい。
+  // （［キャンセル］ボタン・拒否の dismiss・継承先の板や素性入力の板の取消）。ボタンとして
+  // ［キャンセル］を押したのは「この作業をやめる」という意思表示だから、道具ごと降りてよい。
   //
   // **Escape はここを通らない**（増分 5 の手直し B1 / 設計書 §D.4）。Escape は 1 回で
   // 1 段だけ戻る階段で、道具を降りるのは階段のいちばん下 ―― そこは大域の
@@ -468,7 +468,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       knife.releaseTarget();
       unpromoteOwnTarget();
     },
-    // 年の移動の［捨てる］は下書きだけ。対象を掴んだまま（居ない年なら下の見張りが手放す）。
+    // 年の移動の［破棄する］は下書きだけ。対象を掴んだまま（居ない年なら下の見張りが手放す）。
     onDiscardForTimeMove: knife.discardForTimeMove,
     describeDraft: () => {
       if (cutHoldsProperties) {
@@ -896,10 +896,10 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // 差し込む（増分 3 の `add-undo` と同じ形）。testid は 1 つも変えていない（T-1）――
   // 役割は「分断線を確定する」「1 点戻す」「やめる」のままで、置き場だけが移った。
   const drawingCut = knife.state.phase === KNIFE_PHASE.DrawingCut;
-  // **断られた局面でも［やめる］を確定欄に出す**（増分 5 の手直し B3 / GPT #11）。
-  // 旧版は断り文と［やめる］を **地図の中央の板**に出していて、その板が
+  // **断られた局面でも［キャンセル］を確定欄に出す**（増分 5 の手直し B3 / GPT #11）。
+  // 旧版は断り文と［キャンセル］を **地図の中央の板**に出していて、その板が
   // `pointer-events: auto` で地図のクリックを奪っていた（K-2 の当事者）。板は消し、
-  // 断り文は「次の一手」へ、［やめる］はここへ移す。
+  // 断り文は「次の一手」へ、［キャンセル］はここへ移す。
   const rejected = knife.flow === KNIFE_FLOW.Rejected;
   /**
    * **分割の確定にも進行表示と二重クリックの関門を掛ける**（増分 7 の中身 9 の
@@ -948,8 +948,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
           // 注記）。空にすると「やめる」経路が画面から消え、名前を打っている途中で
           // 取りやめる手が Escape だけになる ―― その Escape も右パネルの名前欄に焦点が
           // あるあいだは焦点の守り（`isEditableTarget`）に阻まれて道具へ届かない。
-          // **保存は右パネルの［保存］が持つ**ので、帯には［やめる］だけを出す。
-          // 断られた局面では、その左に［戻って直す］を出す。押すと Esc と同じく、点と名前を残して引き直しへ戻る。
+          // **保存は右パネルの［保存］が持つ**ので、帯には［キャンセル］だけを出す。
+          // 断られた局面では、その左に［戻って編集］を出す。押すと Esc と同じく、点と名前を残して引き直しへ戻る。
           rejected || enteringProperties
           ? [
               ...(rejected
@@ -1077,7 +1077,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // 一覧で選んだ地物の名前が出て**、次の一手の「切る面を押してください」と矛盾していた。
   //
   // 名前の作り方は `describeOptionBarTarget` をそのまま使う（写像表を増やさない＝教訓 5.29）。
-  // 掴んでいなければ null を押し込む ―― 器が「（選んでいません）」を出す。
+  // 掴んでいなければ null を押し込む ―― 器が「（未選択）」を出す。
   //
   // 段階表示は「手順 n/4」（設計書 §C.4 / バグ狩り #9）。「4 件中 2 件」と誤読されないよう
   // 「手順」の 2 文字を含む形は `KNIFE_STRINGS.stage` が持つ。
@@ -1278,7 +1278,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
       {/* **断りの板は地図から消した**（増分 5 の手直し B3 / GPT #11 / バグ狩り #4）。
           旧版はここに `pointer-events: auto` の板を出しており、**断りが出ているあいだ
           地図のクリックが奪われて**いた（設計書 §B.5 の K-2 と正面から衝突する）。
-          断り文は帯の「次の一手」が、［戻って直す］［やめる］は帯の確定欄が出す。ここに残るのは
+          断り文は帯の「次の一手」が、［戻って編集］［キャンセル］は帯の確定欄が出す。ここに残るのは
           観測のミラーだけである（testid は役割のまま＝T-1）。 */}
       {knife.flow === KNIFE_FLOW.Rejected && knife.message !== null && (
         <span data-testid="knife-rejected" hidden>

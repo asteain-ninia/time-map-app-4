@@ -93,7 +93,7 @@ describe('intervalRejectionMessage (FR-70)', () => {
     expect(crosses).toContain('開始は1500年6月1日より古くしてください');
 
     const beyond = intervalRejectionMessage({ code: 'endBeyondNextEnd' });
-    expect(beyond).toContain('終了は次の錨の開始より前');
+    expect(beyond).toContain('終了は次の歴史の錨の開始より前');
   });
 
   it('invalidTime delegates to ymdErrorMessage (単一真実源: 月日範囲メッセージ)', () => {
@@ -147,7 +147,7 @@ describe('anchorDeleteRefusalMessage（歴史の錨を消す前の板を開か�
   });
 });
 
-// --- 「この年に終わったことにする」が終わりを打つ錨（教訓 §5.44） -----------------------------
+// --- 「この年で終了する」が終わりを打つ錨（教訓 §5.44） -----------------------------
 //
 // 確定（useEndHere.ts の commitEndHere）は、押す前の板と状態行が数える `planEnding` と同じ錨へ終わりを
 // 打たなければならない。`planEnding` は `resolveAt` で引く。確定の側が自分で配列を後ろから探して
@@ -304,7 +304,7 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
   });
 });
 
-// --- 下位領域の「この年に終わったことにする」（B58） ----------------------------------------------
+// --- 下位領域の「この年で終了する」（B58） ----------------------------------------------
 //
 // 上位領域 P の歴史の錨の中に下位領域が書かれた形（取り込みの道具が作る形）も、自分の歴史の錨とほかの地物の
 // 歴史の錨に分かれた形（B232）も、開く流れ（`autoRepairOnLoad`）が地物ごとの歴史の錨へ揃える。揃えた後は、
@@ -435,7 +435,7 @@ function childIdsAt(root: DomainProject, year: number, id: string): readonly Fea
   return f?.kind === FEATURE_KIND.Aggregate ? f.childIds : undefined;
 }
 
-describe('下位領域の「この年に終わったことにする」（B58: 開くときに地物ごとの歴史の錨へ揃える）', () => {
+describe('下位領域の「この年で終了する」（B58: 開くときに地物ごとの歴史の錨へ揃える）', () => {
   it('揃えた後は下位領域で押せて、下位領域だけが終わる。上位領域と兄弟は続く', () => {
     const root = opened(nestedFile());
     // 兄弟が残るので、押す前の影響の板は出ない（App は板を出さずに確定へ進む）。

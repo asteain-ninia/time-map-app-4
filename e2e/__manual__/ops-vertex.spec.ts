@@ -7,7 +7,7 @@
 // 筋書き:
 //   準備（録画の外）: ops-base を開き、1950 年を表示し、地図をチェコの西の端に寄せる。
 //   録画: 鍵を開ける → 地図でチェコを選ぶ → ［◇ 頂点］→ 西の頂点を引いて動かす → 南西の辺の中点を引いて
-//         頂点を足す → 別の頂点を押して選び、Delete キー → 確認の板で［この頂点を消す］→ 選びを外す。
+//         頂点を足す → 別の頂点を押して選び、Delete キー → 確認の板で［この頂点を削除］→ 選びを外す。
 //   検査（録画の後）: 名前を付けて保存して読み直し、1950 年のチェコの形で、引いた頂点が西へ動き、辺の間に頂点が
 //         1 つ増え、押した頂点が無くなっていて、データ整合性チェックの食い違いが 0。
 
@@ -72,7 +72,7 @@ recordScenario('ops-vertex', {
     const board = page.getByTestId('vertex-delete-impact');
     await expect(board).toBeVisible();
     await ctx.pause(3000);
-    await ctx.click(page.getByTestId('vertex-delete-impact-confirm'), { label: 'この頂点を消す' });
+    await ctx.click(page.getByTestId('vertex-delete-impact-confirm'), { label: 'この頂点を削除' });
     await expect(board).toHaveCount(0);
     await ctx.pause(1500);
 

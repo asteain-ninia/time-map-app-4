@@ -46,7 +46,7 @@ const SAVE_WHILE_TOOL_OWNS_KEYBOARD: ReadonlySet<CommandId> = new Set<CommandId>
   // ファイル側が別に持っている。
   COMMAND_ID.FileNew,
   COMMAND_ID.FileOpen,
-  // 増分 8D: 「以前の保存から開く」も「開く」と同じ外側の操作（未保存の確認はファイル側）。
+  // 増分 8D: 「バックアップから開く」も「開く」と同じ外側の操作（未保存の確認はファイル側）。
   COMMAND_ID.FileOpenBackup,
 ]);
 
@@ -379,7 +379,7 @@ export function useKeyboardOwnership({
     // 追加の「捨てますか」）。増分 5 の手直し A4。
     openToolModals.size > 0;
   const modalOwnsKeyboard = blockingDialogOpen || contextMenuOpen || menuBarOpen || railMenuOpen ||
-    // 増分 4: 「どこへでも移動」（Ctrl+P）が開いている間は、打鍵はその入力欄のもの。
+    // 増分 4: 「検索して移動」（Ctrl+P）が開いている間は、打鍵はその入力欄のもの。
     // 開いたまま Ctrl+Z が背後へ抜けると、打っている最中に世界が巻き戻る（教訓 5.14）。
     jumpOpen;
     // NOTE（司令塔の決定 (13)）: 板ごとの真偽値をここへ書き足すのはやめた。増分 7 で

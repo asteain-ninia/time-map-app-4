@@ -414,7 +414,7 @@ describe('存続期間の編集は、後の年の重なりで板を出す（B131
     expect(started(root, extendIntent).result.status).toBe(PROCESS_STATUS.Committed);
   });
 
-  it('終わらせる（「この年に終わったことにする」）は、重なりを増やさないので板を出さない', () => {
+  it('終わらせる（「この年で終了する」）は、重なりを増やさないので板を出さない', () => {
     const root = deleteLaterRoot();
     const intent = buildEndHereIntent(asFeatureId('A'), anchorOf('A', 1000), timePointYear(1200));
     const { result } = started(root, intent);
@@ -522,7 +522,7 @@ describe('存続期間の編集は、共有頂点の座標の食い違いを作�
     expect(result.message).toBe(
       CONSISTENCY_BINDING_TEXT.anchorDeleteVertexDivergence('Lの名', 'Mの名', '1500年'),
     );
-    expect(result.message).not.toContain('存在するように');
+    expect(result.message).not.toContain('存在させると');
   });
 
   it('錨を消すのを断られたら、案内どおり共有の頂点を前の記録の位置へそろえれば消せる（GPT の審査 3）', () => {
@@ -888,7 +888,7 @@ describe('同じ値を置き直す編集は 1 手として積まない（バグ�
     expect(begun.ok).toBe(false);
     if (begun.ok) return;
     expect(begun.reason.code).toBe('noChange');
-    expect(intervalRejectionMessage(begun.reason)).toBe('値が変わっていません。存続期間はそのままです。');
+    expect(intervalRejectionMessage(begun.reason)).toBe('値が変更されていないため、存続期間は変わりません。');
   });
 
   it('終わりのある錨に同じ終わりを置き直す → 断る。別の年なら通る', () => {
@@ -1151,7 +1151,7 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     const root = nestedRoot();
     const ended = started(root, buildEndHereIntent(asFeatureId('P'), anchorOf('P', 1000), timePointYear(1500)));
     if (ended.result.status !== PROCESS_STATUS.Committed) throw new Error('終わらせられなかった');
-    // 下位領域を 1500 年で両方とも終わらせる（最上位になった後の自分の系列で「この年に終わったことにする」）。
+    // 下位領域を 1500 年で両方とも終わらせる（最上位になった後の自分の系列で「この年で終了する」）。
     let mid = ended.result.state;
     for (const id of ['A', 'B']) {
       const own = mid.histories.find((h) => h.featureId === asFeatureId(id));

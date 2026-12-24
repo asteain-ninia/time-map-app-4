@@ -410,7 +410,7 @@ test.describe('B114 の検証: 押している最中の入力', () => {
 
   for (const [name, open, opened] of [
     ['Delete の確認の板', 'Delete', 'delete-impact'],
-    ['Ctrl+P の「どこへでも移動」', 'Control+p', 'jump-palette'],
+    ['Ctrl+P の「検索して移動」', 'Control+p', 'jump-palette'],
   ] as const) {
     test(`何もないところを押したまま${name}を開いて閉じ、動かさず離しても選択は外れない`, async () => {
       const { app, page } = await launchApp();

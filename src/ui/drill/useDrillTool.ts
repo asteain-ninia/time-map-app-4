@@ -166,7 +166,7 @@ export interface UseDrillToolActions {
   discardRegion(): void;
   /** 保存が断られた局面から、点を残したままくり抜く形の描き直しへ戻る。打った名前・種別は持ち越す。 */
   resumeFromRejected(): void;
-  /** 年の移動の［捨てる］。どの局面からでも、対象を掴んだまま空の形へ戻す（B112）。 */
+  /** 年の移動の［破棄する］。どの局面からでも、対象を掴んだまま空の形へ戻す（B112）。 */
   discardForTimeMove(): void;
   /**
    * **Esc の階段 2 段目**（設計書 §D.4）: 掴んでいる対象だけを離して対象選びへ戻す。
@@ -242,7 +242,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
 
   // --- Esc の階段（設計書 §D.4 / §D.4.1。増分 5 の手直し B1）--------------------
   //
-  // **`cancel` との違い**: `cancel` は［やめる］ボタン・拒否の dismiss・素性入力の板の
+  // **`cancel` との違い**: `cancel` は［キャンセル］ボタン・拒否の dismiss・素性入力の板の
   // 取消 ―― 利用者が「この作業をやめる」と言った経路なので道具ごと降りてよい。下の 2 つは
   // **Escape の経路**で、1 回押すごとに 1 段だけ戻る。
 
@@ -254,7 +254,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   }, []);
 
   /**
-   * 年の移動の［捨てる］（B112）。どの局面からでも、対象を掴んだまま空の形へ戻す。Escape の
+   * 年の移動の［破棄する］（B112）。どの局面からでも、対象を掴んだまま空の形へ戻す。Escape の
    * 1 段戻りとは別の処理である ―― 素性の局面の Escape は対象を離す段まで戻る。対象がその年に
    * 居なければ、手放すのは宿主の見張りの持ち場。
    */

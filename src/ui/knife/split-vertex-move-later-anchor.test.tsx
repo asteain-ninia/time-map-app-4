@@ -1,5 +1,5 @@
 // B354: 分割が作り直した角を分けた年に動かすと、後の年に歴史の錨を持つ隣の面で、その角だけが元の位置に残っていた。
-// 画面の「頂点」の道具と［分ける］と同じ確定の束ねで確かめる。引き継ぎの比べそのものの検査は
+// 画面の「頂点」の道具と［分割］と同じ確定の束ねで確かめる。引き継ぎの比べそのものの検査は
 // `src/domain/editing/vertex-carry-forward.test.ts` の「B354」。
 //
 // 形: 10 度角の 6 面（南の段が西から A・B・C、北の段が D・E・F）。角の頂点は隣どうしで同じ id を引く。
@@ -143,7 +143,7 @@ class Session {
       [feature.id],
     );
   }
-  /** ［分ける］で、`year` 年に `owner` を経度 `lon` の南北の線で分ける。`inheritor` の側の片が `owner` を継ぐ。 */
+  /** ［分割］で、`year` 年に `owner` を経度 `lon` の南北の線で分ける。`inheritor` の側の片が `owner` を継ぐ。 */
   split(year: number, owner: string, lon: number, inheritor: 'east' | 'west'): void {
     const t = Y(year);
     const target = featuresAt(this.root, t).find((f) => f.id === asFeatureId(owner));

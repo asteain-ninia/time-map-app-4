@@ -179,7 +179,7 @@ describe('useDraftSwitchGuard — 一覧で別の地物を選んだ', () => {
     expect(h.calls.discardForTime).not.toHaveBeenCalled();
   });
 
-  it('年の移動の［捨てる］: 年の移動の続きが走る前に「もう持っていない」と知らせる（通史の行の視点）', () => {
+  it('年の移動の［破棄する］: 年の移動の続きが走る前に「もう持っていない」と知らせる（通史の行の視点）', () => {
     const h = setup(COMMITTABLE);
     const heldAtMove: unknown[] = [];
     const unsubscribe = h.store.subscribe(() => {
@@ -212,7 +212,7 @@ describe('useDraftSwitchGuard — B406: 素性を入れている局面で道具�
     committable: true,
     count: 0,
     asksOnTimeMove: true,
-    describe: '切った線と打った内容を捨てました',
+    describe: '作成中の分断線と入力中の内容を破棄しました',
   };
 
   it('別の道具へ持ち替えようとしたら聞く。続けるで何も変わらず、捨てるで持ち替わり、打った内容まで言う', () => {
@@ -233,7 +233,7 @@ describe('useDraftSwitchGuard — B406: 素性を入れている局面で道具�
     expect(h.calls.discarded).not.toHaveBeenCalled();
     expect(h.calls.lost).toHaveBeenCalledTimes(1);
     expect(h.calls.lost).toHaveBeenCalledWith(
-      '切った線と打った内容を捨てました',
+      '作成中の分断線と入力中の内容を破棄しました',
       DRAFT_LOSS_CAUSE.ToolSwitched,
       h.store.getState().currentTime,
     );
@@ -248,7 +248,7 @@ describe('useDraftSwitchGuard — B406: 素性を入れている局面で道具�
     act(() => h.current().discard());
     expect(h.store.getState().mode).toBe(EDIT_MODE.View);
     expect(h.calls.lost).toHaveBeenCalledWith(
-      '切った線と打った内容を捨てました',
+      '作成中の分断線と入力中の内容を破棄しました',
       DRAFT_LOSS_CAUSE.ToolSwitched,
       h.store.getState().currentTime,
     );
@@ -266,7 +266,7 @@ describe('useDraftSwitchGuard — B406: 素性を入れている局面で道具�
     act(() => h.current().discard());
     expect(proceed).toHaveBeenCalledTimes(1);
     expect(h.calls.lost).toHaveBeenCalledWith(
-      '切った線と打った内容を捨てました',
+      '作成中の分断線と入力中の内容を破棄しました',
       DRAFT_LOSS_CAUSE.ToolSwitched,
       h.store.getState().currentTime,
     );

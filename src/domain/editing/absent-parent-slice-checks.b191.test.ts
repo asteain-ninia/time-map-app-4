@@ -62,7 +62,7 @@ function entry(tag: string, features: readonly Feature[], vertices: readonly Ver
 }
 
 /**
- * A・B は 3000 年から無期限（B は 3650 年に「この年に錨を作る」で錨を足した形）。P は子 C を持ち 3400〜3600 年
+ * A・B は 3000 年から無期限（B は 3650 年に「この年に歴史の錨を作成」で錨を足した形）。P は子 C を持ち 3400〜3600 年
  * （P・C はそれぞれ自分の歴史の錨を持つ）。
  */
 function project(extraAnchor = true): DomainProject {

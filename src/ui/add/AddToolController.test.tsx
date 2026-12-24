@@ -397,7 +397,7 @@ describe('U23 integration: 全経路で破棄 (受け入れ基準 6, 教訓 5.2)
     // まだ捨てていない ―― 板が出て、打った 3 点はそのまま。
     expect(confirmShown()).toBe(true);
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
-    // ［捨てる］で初めて消える。捨てたあとは **待機**（道具は線を構えたまま、
+    // ［破棄する］で初めて消える。捨てたあとは **待機**（道具は線を構えたまま、
     // 頂点 0 個）なので、次の 1 点で線の作図が始まる（D3 と同じ形）。
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-yes')));
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
@@ -471,7 +471,7 @@ describe('U23 integration: U13 rejection surfaces a Japanese message (FR-115)', 
     expect(h.store.getState().domain).toEqual({ tag: 'initial' });
   });
 
-  it('B491: 断られても［戻って直す］で点を打つ局面へ戻れる。点も理由の文も残り、確定し直すと打った名前・種別が入っている', () => {
+  it('B491: 断られても［戻って編集］で点を打つ局面へ戻れる。点も理由の文も残り、確定し直すと打った名前・種別が入っている', () => {
     let result: ProcessResult<S> = {
       status: PROCESS_STATUS.Rejected,
       kind: REJECTION_KIND.TimeViolation,
@@ -507,7 +507,7 @@ describe('U23 integration: U13 rejection surfaces a Japanese message (FR-115)', 
     expect(h.proposals.at(-1)?.snapshot.feature.attributes.name).toBe('断られた面');
   });
 
-  it('B491: 断られた画面の［やめる］は今までどおり全部捨てる。次に描く図形へ前の名前は入らない', () => {
+  it('B491: 断られた画面の［キャンセル］は今までどおり全部捨てる。次に描く図形へ前の名前は入らない', () => {
     const rejected: ProcessResult<S> = {
       status: PROCESS_STATUS.Rejected,
       kind: REJECTION_KIND.TimeViolation,
@@ -734,7 +734,7 @@ describe('U23 integration: 道具の帯（設計書 §C.4 / 増分 3）', () => 
     expect(screen.getByTestId('snap-vertex')).toBeEnabled();
     expect(screen.getByTestId('snap-edge')).toBeDisabled();
     expect(screen.getByTestId('snap-intersection')).toBeDisabled();
-    expect(screen.getByTestId('option-snap-panel')).toHaveTextContent('まだ使えません');
+    expect(screen.getByTestId('option-snap-panel')).toHaveTextContent('現在は使用できません');
   });
 
   it('許容 px を変えるとセッションの設定が変わる（保存ファイルは汚さない）', () => {
@@ -821,11 +821,11 @@ describe('U23 手直し: 局面に応じた帯（C2 / C3）', () => {
     // 確定後は局面が変わる（もう頂点は打てないし、確定は済んでいる）。
     expect(screen.getByTestId('option-bar-target')).toHaveTextContent('頂点 3 個（確定済み）');
     expect(screen.getByTestId('option-bar-next-step')).toHaveTextContent(
-      '名前を入れて［保存］を押してください',
+      '名前を入力して［保存］を押してください',
     );
   });
 
-  it('素性を入力している間も確定欄に［やめる］が残る（下書きを捨てる手が画面から消えない）', () => {
+  it('素性を入力している間も確定欄に［キャンセル］が残る（下書きを捨てる手が画面から消えない）', () => {
     mountApp();
     selectTool('tool-add.area');
     clickMap(0, 0);
@@ -1175,7 +1175,7 @@ describe('U23 手直し D1: 打ちかけの下書きを黙って消さない', (
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
     expect(screen.queryByTestId('add-draft-discard-confirm')).toBeNull();
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
-    // ［捨てる］で初めて消える。
+    // ［破棄する］で初めて消える。
     act(() => {
       fireEvent.keyDown(window, { key: 'Escape' });
     });
@@ -1331,7 +1331,7 @@ describe('U23 手直し 2 回目 D1: 年が動いたときの下書き', () => {
       h.store.getState().setCurrentTime(timePointYearMonthDay(1800, 1, 1), 'numericJump');
     });
     expect(screen.getByTestId('add-draft-discard-confirm')).toBeInTheDocument();
-    expect(screen.getByTestId('add-draft-discard-confirm').textContent).toContain('年を動かす');
+    expect(screen.getByTestId('add-draft-discard-confirm').textContent).toContain('表示中の年を変更する');
     // 「続ける」＝下書きを残し、**年も元へ戻す**（打った頂点はいまの年のものだから）。
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
@@ -1678,7 +1678,7 @@ describe('U23 手直し A2: 素性を入力している局面でも Escape が�
     // 素性の局面で捨てたものは頂点の数ではなく、形と打った内容で言う（B406）。
     expect(discarded).not.toHaveBeenCalled();
     expect(lost).toHaveBeenCalledTimes(1);
-    expect(lost.mock.calls[0]?.[0]).toBe('描いた形と打った内容を捨てました');
+    expect(lost.mock.calls[0]?.[0]).toBe('作成中の形と入力中の内容を破棄しました');
     expect(app.proposals).toHaveLength(0);
   });
 
@@ -1817,7 +1817,7 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
   });
 
-  it('道具の板で［捨てる］を選べば、捨てた数を報せる', () => {
+  it('道具の板で［破棄する］を選べば、捨てた数を報せる', () => {
     const discarded: number[] = [];
     mountApp(undefined, { onDraftDiscarded: (n) => discarded.push(n) });
     drawCompletableFace();
@@ -1856,7 +1856,7 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
     expect(confirmShown()).toBe(true);
     expect(h.store.getState().mode).toBe(EDIT_MODE.Add); // まだ「読むだけ」ではない
     expect(screen.getByTestId('add-draft-discard-confirm-backdrop')).toBeInTheDocument();
-    // ［捨てる］と答えて初めて鍵が閉じる。
+    // ［破棄する］と答えて初めて鍵が閉じる。
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-yes')));
     expect(h.store.getState().mode).toBe(EDIT_MODE.View);
     expect(screen.queryByTestId('add-input-layer')).toBeNull();
@@ -1898,7 +1898,7 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-yes')));
     expect(screen.queryByTestId('add-property-form')).toBeNull();
     expect(discarded).toEqual([]);
-    expect(lost).toEqual(['描いた形と打った内容を捨てました']);
+    expect(lost).toEqual(['作成中の形と入力中の内容を破棄しました']);
   });
 
   it('B406: 名前を打っていない局面でも鍵を閉じようとしたら聞く。捨てるで描いた形を捨てたと言う', () => {
@@ -1916,7 +1916,7 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-yes')));
     expect(h.store.getState().mode).toBe(EDIT_MODE.View);
     expect(discarded).toEqual([]);
-    expect(lost).toEqual(['描いた形を捨てました']);
+    expect(lost).toEqual(['作成中の形を破棄しました']);
   });
 
   it('確定に届かない量なら、道具の持ち替えでも鍵でも聞かずに捨てる（押し直せば済む）', () => {
@@ -1947,7 +1947,7 @@ describe('U23 手直し A4: 確認の板が出ているあいだは「ダイア�
     expect(modal.at(-1)).toBe(false);
   });
 
-  it('［捨てる］で閉じたときも false を報せる（閉じ方で報せ漏れが出ない）', () => {
+  it('［破棄する］で閉じたときも false を報せる（閉じ方で報せ漏れが出ない）', () => {
     const modal: boolean[] = [];
     mountApp(undefined, { onModalChange: (open) => modal.push(open) });
     drawCompletableFace();

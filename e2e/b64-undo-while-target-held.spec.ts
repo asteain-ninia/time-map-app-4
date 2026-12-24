@@ -38,7 +38,7 @@ const TOOLS = [
   { label: '分割', tool: 'tool-edit.knife', promotes: true },
   { label: '穴あけ', tool: 'tool-edit.drill', promotes: true },
   // 結ぶは掴んだ面を選択へ引き上げない（選択は直前に足した面のままで、取り消しで外れる）。
-  { label: '結ぶ', tool: 'tool-edit.merge', promotes: false },
+  { label: '結合', tool: 'tool-edit.merge', promotes: false },
 ] as const;
 
 test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+Y', () => {

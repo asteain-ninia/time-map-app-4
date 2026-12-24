@@ -475,7 +475,7 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
       }),
     );
     expect(ok).toBe(false);
-    expect(notify).toHaveBeenCalledWith('確認のあとに文書や描きかけが変わったので、終了を中止しました。');
+    expect(notify).toHaveBeenCalledWith('確認後にプロジェクトや未確定の変更が更新されたため、終了を中止しました。');
     expect(notify).toHaveBeenCalledOnce();
   });
 
@@ -592,7 +592,7 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
 });
 
 
-// --- 増分 8D: 以前の保存から開く（設計書 §E.1 の V14 の手順 (a)・§J.4 の #9）---------
+// --- 増分 8D: バックアップから開く（設計書 §E.1 の V14 の手順 (a)・§J.4 の #9）---------
 
 describe('openBackupCommand — 一覧 → 行を選ぶ → 未保存の確認 → 開く の順', () => {
   const ENTRY = {

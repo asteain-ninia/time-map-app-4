@@ -224,7 +224,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // re-arms. `setActiveTool(null)` runs the store's own selection reset契約, which subsumes
   // the target un-promotion. Same規約 as ring-edit (8950639) / knife.
   //
-  // **これは［やめる］を押されたときの経路だけである**（増分 5 の手直し B1）――
+  // **これは［キャンセル］を押されたときの経路だけである**（増分 5 の手直し B1）――
   // ボタンとして「やめる」を押したのは「この作業をやめる」という意思表示だから道具ごと
   // 降りてよい。**Escape はここを通らない**: Escape は 1 回で 1 段だけ戻る階段で、道具を
   // 降りるのは大域の `shell/escape-ladder.ts` の持ち場である（設計書 §D.4）。
@@ -289,7 +289,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       drill.releaseTarget();
       unpromoteOwnTarget();
     },
-    // 年の移動の［捨てる］は下書きだけ。対象を掴んだまま（居ない年なら下の見張りが手放す）。
+    // 年の移動の［破棄する］は下書きだけ。対象を掴んだまま（居ない年なら下の見張りが手放す）。
     onDiscardForTimeMove: drill.discardForTimeMove,
     describeDraft: () => {
       if (drillHoldsProperties) {
@@ -576,21 +576,21 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // (教訓 5.14); the hook drives the state machine.
   // --- 案内・断り・確定の列をオプションバーへ（増分 5d / 設計書 §C.4 / E-2 / N-27）---
   //
-  // 確定欄は 176px ＝ U-8 の下限（幅 60px）で 2 つが限度なので、［確定］［やめる］だけを
+  // 確定欄は 176px ＝ U-8 の下限（幅 60px）で 2 つが限度なので、［確定］［キャンセル］だけを
   // 置き、残りは設定欄へ差し込む。**testid は 1 つも変えていない**（T-1）。
   const optionBar = props.optionBar;
   // **断られた局面では［確定］を出さない**（増分 5 の手直し B3 / バグ狩り #13）。
-  // 旧版は断り文と［やめる］を **地図の中央の板**に出していたが、その板の親は
+  // 旧版は断り文と［キャンセル］を **地図の中央の板**に出していたが、その板の親は
   // `pointer-events: none` なので **出ているのに押せないボタン**だった。板は消し、
-  // 断り文は帯の「次の一手」へ、［やめる］は確定欄へ移す。
+  // 断り文は帯の「次の一手」へ、［キャンセル］は確定欄へ移す。
   //
   // **素性入力の局面でも［確定］は出さない**（司令塔の決定 (5)）。くり抜く形はもう確定
   // 済みで、次の確定は右パネルの［保存］が持つ ―― 同じ働きのボタンを 2 か所に置くと、
-  // 押した側で結果が変わる余地が生まれる。逆に［やめる］は残す: 空にすると名前を打って
+  // 押した側で結果が変わる余地が生まれる。逆に［キャンセル］は残す: 空にすると名前を打って
   // いる途中で取りやめる手が Escape だけになり、その Escape も右パネルの名前欄に焦点が
   // あるあいだは焦点の守り（`isEditableTarget`）に阻まれて道具へ届かない。
   //
-  // 断られた局面では［やめる］の左に［戻って直す］を出す。押すと Esc と同じく、点と名前を残して描き直しへ戻る。
+  // 断られた局面では［キャンセル］の左に［戻って編集］を出す。押すと Esc と同じく、点と名前を残して描き直しへ戻る。
   const drillRejected = drill.flow === DRILL_FLOW.Rejected;
   const drillCommit = useMemo(
     () =>
@@ -821,9 +821,9 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       )}
 
       {/* **断りの板は地図から消した**（増分 5 の手直し B3 / GPT #11 / バグ狩り #13）。
-          旧版はここに［やめる］ボタンを出していたが、親の `.drill-tool` が
+          旧版はここに［キャンセル］ボタンを出していたが、親の `.drill-tool` が
           `pointer-events: none` なので **出ているのに押せないボタン**だった。断り文は
-          帯の「次の一手」が、［戻って直す］［やめる］は帯の確定欄が出す。ここに残るのは観測のミラー
+          帯の「次の一手」が、［戻って編集］［キャンセル］は帯の確定欄が出す。ここに残るのは観測のミラー
           だけである（testid は役割のまま＝T-1）。 */}
       {drill.flow === DRILL_FLOW.Rejected && drill.message !== null && (
         <span data-testid="drill-rejected" hidden>

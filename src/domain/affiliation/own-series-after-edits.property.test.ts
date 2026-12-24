@@ -6,7 +6,7 @@
 // 数えない）の 2 つで見る。
 //
 // 材料は `own-series.arbitraries.ts` の居候の形を、開くときと同じ揃える関数（`liftRecordsToOwnSeries`）で揃えたもの。
-// 操作は、存続期間の編集の 4 つ（「この年に終わったことにする」・開始年を動かす・終わりを打つ／外す・錨を消す。
+// 操作は、存続期間の編集の 4 つ（「この年で終了する」・開始年を動かす・終わりを打つ／外す・錨を消す。
 // `editFeatureInterval`）と、全部の年から削除（`deleteFeatureFromHistories`）。断られた操作は飛ばす。
 
 import fc from 'fast-check';

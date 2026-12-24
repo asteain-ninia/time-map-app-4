@@ -18,11 +18,11 @@ export const MSG_AFFILIATION_SAME =
 
 /** 候補が対象の下位領域 — 循環参照になる。 */
 export const MSG_AFFILIATION_CYCLE =
-  '対象の下位領域を新しい上位領域に指定することはできません（循環参照になります）。';
+  '対象の下位領域を、新しい上位領域に指定することはできません（互いに属し合う関係になります）。';
 
 /** 行き先がその年の地物に居ない。 */
 export const MSG_AFFILIATION_PARENT_MISSING =
-  '行き先の面情報が見つからないため、所属変更できません。';
+  '移動先の面情報が見つからないため、所属変更できません。';
 
 /** 対象が対象時刻に存在しない。 */
 export const MSG_AFFILIATION_TARGET_MISSING =
@@ -47,7 +47,7 @@ export function msgAffiliationAlreadyTop(names: readonly string[]): string {
  * 分ける歴史の錨が `target` に無い（`parent-cycle-refusal.ts`）。`year` は下に入る最初の年、名前はどちらも確定の年のもの。
  */
 export function msgAffiliationParentCycle(year: string, target: string, destination: string): string {
-  return `${year}から「${destination}」は「${target}」の下に入るので、「${target}」を「${destination}」の下へは移せません。別の上位領域を選んでください。`;
+  return `${year}から「${destination}」が「${target}」の下位領域になるため、「${target}」を「${destination}」の下位領域にはできません。別の上位領域を選んでください。`;
 }
 
 /** 断りの文に並べる名前の数（残りは件数で言う）。 */
@@ -70,18 +70,18 @@ export const MSG_AFFILIATION_PARENT_KIND =
  * 親にできる」とは言わない。名前を変えても分け残しであることは変わらない。
  */
 export const MSG_AFFILIATION_DIRECT_DOMAIN =
-  'この地物は分け残し（直轄領）なので、新しい上位領域に指定できません。指定すると分け残しがもう 1 枚作られ、入れ子が深くなっていきます（名前を変えても分け残しであることは変わりません）。別の面情報を選んでください。';
+  'この地物は直轄領のため、新しい上位領域に指定できません。指定するとさらに直轄領が作られ、階層が深くなります（名前を変更しても直轄領であることは変わりません）。別の面情報を選んでください。';
 
 /** 確定後の階層整合性検証に違反。 */
 export const MSG_AFFILIATION_HIERARCHY =
-  '階層の整合性に違反するため、所属変更を確定できません。';
+  '上位領域と下位領域の関係に矛盾が生じるため、所属変更を確定できません。';
 
 /**
  * 上位領域の分け残しを、保存できる形に作れなかった（B105）。1 辺で経度 180 度以上の形は保存して
  * 読み直すと別の形になる（技術方針 §6.8）。点を打ち直しても長い辺が残ったときだけ出る。
  */
 export const MSG_AFFILIATION_LONG_EDGE =
-  '上位領域の残りの部分が世界を半周以上する形になり、保存できる形に直せませんでした。別の上位領域を選ぶか、上位領域の形を分けてからやり直してください。';
+  '上位領域の残りの部分が世界を半周以上する形になり、保存できる形に修正できませんでした。別の上位領域を選ぶか、上位領域を分割してからやり直してください。';
 
 /**
  * 上位領域から下位領域のぶんを引いた残りの面積が合わない（B110）。面 = 差分 + 共通部分 の検算が
@@ -89,14 +89,14 @@ export const MSG_AFFILIATION_LONG_EDGE =
  * 長い辺の文は使わない。
  */
 export const MSG_AFFILIATION_REMAINDER_MISMATCH =
-  '上位領域の残りの部分の面積が合わず、形が変わってしまうので確定しませんでした。別の上位領域を選ぶか、上位領域の形を分けてからやり直してください。';
+  '上位領域の残りの部分の面積が合わず、形が変わってしまうため確定しませんでした。別の上位領域を選ぶか、上位領域を分割してからやり直してください。';
 
 /**
  * 上位領域から下位領域のぶんを引く集合演算そのものが断った（残りの形を計算できない）。面積の話では
  * ないので上の文とは分ける。利用者が取れる手は同じ。
  */
 export const MSG_AFFILIATION_DIFF_FAILED =
-  '上位領域から下位領域のぶんを引いた残りの形を計算できなかったので確定しませんでした。別の上位領域を選ぶか、上位領域の形を分けてからやり直してください。';
+  '上位領域から下位領域の分を除いた残りの形を計算できなかったため、確定しませんでした。別の上位領域を選ぶか、上位領域を分割してからやり直してください。';
 
 /**
  * 確定の年ではなく **後の年** の形から直轄領を作れない（`direct-domain-refusal.ts`）。行き先は、
@@ -131,14 +131,14 @@ export function msgAffiliationCommitYearDirectDomain(
  * `year` はその形が始まる年、`name` は上位領域のその年の名前、`operation` は確定しなかった操作の名前。
  */
 export function msgNewFeatureStaysDirectDomain(year: string, name: string, operation: string): string {
-  return `${year}の「${name}」の形から、下位領域のぶんを引いた直轄領を作れなかったので、${operation}を確定しませんでした。${operation}で新しくできる地物は、${year}にも「${name}」の下位領域として残ります。${year}へ行って、「${name}」とその下位領域の形を直してから、やり直してください。`;
+  return `${year}の「${name}」から下位領域の分を除いた直轄領を作成できなかったため、${operation}を確定しませんでした。${operation}で新しくできる地物は、${year}にも「${name}」の下位領域として残ります。${year}に移動し、「${name}」とその下位領域の形を修正してからやり直してください。`;
 }
 
 /** 上の 2 つの文の 1 本の型。`year` が無ければ確定の年の文（年と「○年へ行って」を言わない）。 */
 function directDomainRefusal(year: string | undefined, name: string, operation: string): string {
   const where = year === undefined ? '' : `${year}の`;
-  const go = year === undefined ? '' : `${year}へ行って、`;
-  return `${where}「${name}」の形から、下位領域のぶんを引いた直轄領を作れなかったので、${operation}を確定しませんでした。${go}「${name}」とその下位領域にする地物の形を直すか、別の上位領域を選んでから、やり直してください。`;
+  const go = year === undefined ? '' : `${year}に移動し、`;
+  return `${where}「${name}」から下位領域の分を除いた直轄領を作成できなかったため、${operation}を確定しませんでした。${go}「${name}」とその下位領域にする地物の形を修正するか、別の上位領域を選んでからやり直してください。`;
 }
 
 /**
@@ -156,8 +156,8 @@ export function msgAffiliationMidEdgeVertex(
   operation: string = MSG_AFFILIATION_OPERATION_NAME,
 ): string {
   const where = year === undefined ? '' : `${year}の`;
-  const go = year === undefined ? '' : `${year}へ行って、`;
-  return `${where}「${vertexOwner}」の頂点が「${edgeOwner}」の頂点と頂点の間に乗っているため、直轄領を作れず、${operation}を確定しませんでした。${go}「${edgeOwner}」のその位置に頂点を足して「${vertexOwner}」の頂点に吸着させ、共有頂点にしてから、もう一度${operation}してください。`;
+  const go = year === undefined ? '' : `${year}に移動し、`;
+  return `${where}「${vertexOwner}」の頂点が「${edgeOwner}」の辺上（頂点と頂点の間）にあるため、直轄領を作成できず、${operation}を確定しませんでした。${go}「${edgeOwner}」のその位置に頂点を追加して「${vertexOwner}」の頂点に吸着させ、共有頂点にしてからもう一度${operation}してください。`;
 }
 
 /** 想定外の内部不整合 (開発者向け)。 */

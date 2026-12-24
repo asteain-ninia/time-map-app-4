@@ -20,7 +20,7 @@ import { jumpYear, unlockEditing, yearText } from './steps';
 
 /** スロバキアの内側（バンスカー・ビストリツァの辺り）。 */
 const IN_SLOVAKIA = { lon: 19.2, lat: 48.7 } as const;
-/** 前の年（削除は全部の年から消すことを見せる）。 */
+/** 前の年（削除はすべての年から削除ことを見せる）。 */
 const EARLIER = 1920;
 
 recordScenario('ops-delete', {

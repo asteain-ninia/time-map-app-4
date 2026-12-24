@@ -604,7 +604,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       // 4. TIME-MOVE + UNDO 連打 (rapid) — gate time + undo identity.
       // =====================================================================
       await goView(page);
-      const fwd = page.getByRole('button', { name: '1年次へ進む' });
+      const fwd = page.getByRole('button', { name: '1年後へ進む' });
       const back = page.getByRole('button', { name: '1年前へ戻る' });
       const cur = page.getByTestId('timeline-current');
       const t0 = ((await cur.textContent()) ?? '').trim();

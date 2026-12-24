@@ -107,6 +107,6 @@ describe('入れ子の合成データで、集約地物だけを前の年から�
     const lines = preSaveConfirmLines(problems, (id) => names.get(id), formatTimePoint);
     expect(lines[0]).toContain(SYNTHETIC_NEST_PARENT_NAME);
     expect(lines[0]).toContain('900年');
-    expect(lines[0]).toContain('次に開くと');
+    expect(lines[0]).toContain('次回開くとき');
   });
 });

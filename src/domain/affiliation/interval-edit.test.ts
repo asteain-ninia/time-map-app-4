@@ -141,7 +141,7 @@ function childIdsAt(histories: readonly FeatureHistory[], aggId: string, year: n
   return undefined;
 }
 
-/** 「この年に終わったことにする」と同じ: その年から先の途切れずに続く記録をまとめて終わらせる。 */
+/** 「この年で終了する」と同じ: その年から先の途切れずに続く記録をまとめて終わらせる。 */
 function endHereAt(histories: readonly FeatureHistory[], id: string, year: number) {
   const own = histories.find((h) => h.featureId === fid(id))!;
   const r = resolveAt(own.series, y(year), calendar);
@@ -1199,7 +1199,7 @@ describe('editFeatureInterval — 形を無くした年の記録が覆う年に�
     expect(result.ok ? 'ok' : result.reason?.code).toBe('aggregateWithoutChildren');
   });
 
-  it('症状の出ない入力: 終わりを打つ・この年に終わったことにする・終わりを外す（B284）', () => {
+  it('症状の出ない入力: 終わりを打つ・この年で終了する・終わりを外す（B284）', () => {
     const base = vanishedThenBorn(1500, 2500);
     const ended = setEndAt(base, 'B', 2500, 3000);
     if (!ended.ok) throw new Error('rejected');

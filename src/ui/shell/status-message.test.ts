@@ -78,9 +78,9 @@ describe('StatusMessageStore（設計書 §H.5）', () => {
 describe('StatusMessageStore — 同じ出来事の結果の後ろへ続ける（B215）', () => {
   it('何も出ていなければ、そのまま中立の結末として出す', () => {
     const store = new StatusMessageStore();
-    store.noticeAfter('前の書類を閉じたので、打ちかけを捨てました。');
+    store.noticeAfter('前のプロジェクトを閉じたため、打ちかけを捨てました。');
     expect(store.get()).toEqual({
-      text: '前の書類を閉じたので、打ちかけを捨てました。',
+      text: '前のプロジェクトを閉じたため、打ちかけを捨てました。',
       tone: STATUS_TONE.Neutral,
     });
   });
@@ -103,31 +103,31 @@ describe('StatusMessageStore — 結果に添えるボタン（増分 8C の手�
     const store = new StatusMessageStore();
     const listener = vi.fn();
     store.subscribe(listener);
-    store.set('測量の線を消しました', STATUS_TONE.Success, action);
+    store.set('測量の線を削除しました', STATUS_TONE.Success, action);
     const first = store.get();
     expect(first?.action).toBe(action);
-    store.set('測量の線を消しました', STATUS_TONE.Success, action);
+    store.set('測量の線を削除しました', STATUS_TONE.Success, action);
     expect(store.get()).toBe(first);
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
   it('同じ文でもボタンの無い結果が来たら、ボタンの無い結果に置き換わる', () => {
     const store = new StatusMessageStore();
-    store.set('測量の線を消しました', STATUS_TONE.Success, action);
-    store.success('測量の線を消しました');
+    store.set('測量の線を削除しました', STATUS_TONE.Success, action);
+    store.success('測量の線を削除しました');
     expect(store.get()?.action).toBeUndefined();
   });
 
   it('dropAction はそのボタンを持つ結果のボタンだけを外し、文と色味は残す', () => {
     const store = new StatusMessageStore();
-    store.set('測量の線を消しました', STATUS_TONE.Success, action);
+    store.set('測量の線を削除しました', STATUS_TONE.Success, action);
     store.dropAction(action);
-    expect(store.get()).toEqual({ text: '測量の線を消しました', tone: STATUS_TONE.Success });
+    expect(store.get()).toEqual({ text: '測量の線を削除しました', tone: STATUS_TONE.Success });
   });
 
   it('dropAction は別の結果に置き換わっていれば何もしない（新しい結果を消さない）', () => {
     const store = new StatusMessageStore();
-    store.set('測量の線を消しました', STATUS_TONE.Success, action);
+    store.set('測量の線を削除しました', STATUS_TONE.Success, action);
     store.failure('保存できませんでした。');
     const current = store.get();
     store.dropAction(action);
@@ -140,7 +140,7 @@ describe('StatusMessageStore — 止めた打鍵の理由はボタンを残す�
 
   it('refusalKeepingAction は文と色味を断りに置き換え、直前の結果のボタンは残す', () => {
     const store = new StatusMessageStore();
-    store.set('測量の線を消しました', STATUS_TONE.Success, action);
+    store.set('測量の線を削除しました', STATUS_TONE.Success, action);
     store.refusalKeepingAction('「元に戻す」はいま使えません。');
     expect(store.get()).toEqual({
       text: '「元に戻す」はいま使えません。',
@@ -178,9 +178,9 @@ describe('時刻の移動の知らせに続ける文（増分 7 の手直し 2 �
   it('続ける文の句点を連結の 1 か所で揃える（指摘 5）', () => {
     const store = new StatusMessageStore();
     const key = moveTrailerKey(timePointYear(1500));
-    store.stageMoveTrailer(key, '記録を行いました');
+    store.stageMoveTrailer(key, '記録を実行しました');
     store.stageMoveTrailer(key, '頂点を捨てました。');
-    expect(store.takeMoveTrailers(key)).toBe('記録を行いました。頂点を捨てました。');
+    expect(store.takeMoveTrailers(key)).toBe('記録を実行しました。頂点を捨てました。');
   });
 
   it('控えたときに本当でも、取り出すときに本当でなくなった文は出さない', () => {

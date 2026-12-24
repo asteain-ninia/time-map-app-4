@@ -11,7 +11,7 @@
 //   B-8  時刻の移動で外した印の件数が、「○○年へ移動しました」と 1 つの文で読める。
 //   B-9  まとめて種別を付けて確定したら印が外れる。
 //   B-10 終わらせた年に、選択を保ったまま「○○年で終わっています」と読める（見出しも「もう」）。
-//   D5   集約地物の下位領域でレールの「この年に錨を作る」を押すと、下位領域自身の歴史の錨に記録が増える（B58）。
+//   D5   集約地物の下位領域でレールの「この年に歴史の錨を作成」を押すと、下位領域自身の歴史の錨に記録が増える（B58）。
 //
 // **画面の言葉は直書きしない**（教訓 5.64）。件数・年・名前のように意味のある部分だけを読む。
 
@@ -191,7 +191,7 @@ test.describe('A-1 — 集約地物を終わらせても、子が後の年に移
       await expect(page.getByTestId('end-here-impact-ends')).toHaveText(
         `${PROPERTY_STRINGS.endHereImpactHeadingEnds}${PROPERTY_STRINGS.endHereImpactLineEnds('1500年')}`,
       );
-      await expect(page.getByTestId('end-here-impact-promoted')).not.toContainText('再び現れます');
+      await expect(page.getByTestId('end-here-impact-promoted')).not.toContainText('再び存在します');
       await page.getByTestId('end-here-impact-confirm').click();
       await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
       const done = page.getByTestId('statusbar-result');
@@ -326,7 +326,7 @@ test.describe('B-8 / B-9 — 印の寿命', () => {
       await jumpToYear(page, 1400);
       const result = page.getByTestId('statusbar-result');
       await expect(result).toContainText('1400年');
-      await expect(result).toContainText('1 件の印');
+      await expect(result).toContainText('1 件のチェック');
     } finally {
       await app.close();
     }
@@ -365,15 +365,15 @@ test.describe('B-10 — 終わらせた年に、選択を保ったまま「○�
       await expect(page.getByTestId('property-title-name')).toHaveText(OUTSIDER_NAME);
       await expect(page.getByTestId('end-here-state')).toContainText('1500年');
       await expect(page.getByTestId('property-guidance')).toHaveCount(0);
-      // 見出しは「まだ」ではなく「もう」。
-      await expect(page.getByTestId('rail-edit-time-badge')).toContainText('もう');
+      // 見出しは「まだ」ではなく、終わっていると言う。
+      await expect(page.getByTestId('rail-edit-time-badge')).toContainText('終了');
       // 0 年にしか節目が無い案内文は、終わりのある系列には出さない（終端の印を隠さない）。
       await expect(page.locator('[data-testid="anchor-lane-empty"][data-kind="only-origin"]')).toHaveCount(0);
 
       // 前の年では居て、「1500年で終わります」と言う。
       await jumpToYear(page, 1400);
       await expect(page.getByTestId('end-here-state')).toContainText('1500年');
-      await expect(page.getByTestId('end-here-state')).toContainText('終わります');
+      await expect(page.getByTestId('end-here-state')).toContainText('終了します');
     } finally {
       await app.close();
     }
@@ -381,10 +381,10 @@ test.describe('B-10 — 終わらせた年に、選択を保ったまま「○�
 });
 
 // ---------------------------------------------------------------------------
-// D5: 集約地物の下位領域でレールの「この年に錨を作る」
+// D5: 集約地物の下位領域でレールの「この年に歴史の錨を作成」
 // ---------------------------------------------------------------------------
 
-test.describe('D5 — 集約地物の下位領域でレールの「この年に錨を作る」を押すと、下位領域の歴史の錨に増える（B58）', () => {
+test.describe('D5 — 集約地物の下位領域でレールの「この年に歴史の錨を作成」を押すと、下位領域の歴史の錨に増える（B58）', () => {
   test('下位領域のレールに印が 1 本増え（全体でも 1 本だけ増える）、状態行は移動と合わせて言う', async () => {
     const { app, page } = await launchApp();
     try {
@@ -440,7 +440,7 @@ test.describe('A-4 — 年をまたぐ所属の食い違いは、保存を止め
       const line = page.getByTestId('pre-save-line').first();
       await expect(line).toContainText(PARENT_NAME);
       await expect(line).toContainText('900年');
-      await expect(line).toContainText('次に開くと');
+      await expect(line).toContainText('次回開くとき');
 
       // やめる → 書かない。
       await page.getByTestId('pre-save-cancel').click();

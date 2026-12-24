@@ -7,18 +7,18 @@ import { REPARENT_STRINGS } from '../reparent/strings';
 
 export const MERGE_STRINGS = {
   /** Guide while collecting targets (fewer than 2 chosen). */
-  guideSelect: '結合する地物を 2 つ以上クリックで選択してください。',
+  guideSelect: '結合する地物を 2 つ以上クリックして選択してください。',
   /** Guide once 2+ targets are chosen (confirm is enabled). */
-  guideReady: '「結合を確定」で選択した地物を 1 つに結合します。',
+  guideReady: '［結合を確定］を押すと、選択した地物を 1 つに結合します。',
   /** Confirm button label (opens the options dialog, FR-52). */
   confirm: '結合を確定',
   /** Clear-selection button label。「クリア」は §H.1 に無い語（増分 5 の手直し E2）。 */
-  clear: '選択を外す',
+  clear: '選択を解除',
   /**
-   * Cancel button label。確定欄（176px）の語は **5 道具とも「やめる」**に揃える
+   * Cancel button label。確定欄（176px）の語は **5 道具とも「キャンセル」**に揃える
    * （増分 5 の手直し E2。`ui/add/strings.ts` の `ADD_STRINGS.cancel` が先例）。
    */
-  cancel: 'やめる',
+  cancel: 'キャンセル',
   /**
    * 対象欄（240px）の頭に出す段階表示（設計書 §C.4 / バグ狩り #9）。**「手順」の 2 文字を
    * 必ず前に付ける** ―― 「1/2」だけだと「2 件中 1 件」と読み違えられる（§O の B-23）。
@@ -41,20 +41,20 @@ export const MERGE_OPTIONS_STRINGS = {
   /** Dialog title (FR-52 共通フロー). */
   title: '結合結果の上位領域とプロパティを選択',
   /** Dialog hint under the title. */
-  hint: '結合してできる地物の上位領域と、引き継ぐプロパティを選んでください。',
+  hint: '結合後の地物の上位領域と、引き継ぐプロパティを選択してください。',
 
   /** 上位領域 (parent) section heading. */
   parentHeading: '上位領域',
   /** Parent = 最上位 (上位領域を持たない) radio label (the seeded default). */
   parentNone: '最上位（上位領域を持たない）',
   /** Parent = 既存の面情報から選ぶ radio label. */
-  parentExisting: '既存の上位領域から選ぶ',
+  parentExisting: '既存の上位領域から選択',
   /** Parent = 新規上位領域を作成する radio label. */
-  parentCreate: '新規上位領域を作成する',
+  parentCreate: '新規上位領域を作成',
   /** aria-label / placeholder for the existing-parent picker. */
   parentExistingPickLabel: '上位領域にする面情報',
   /** Placeholder shown when there are no eligible existing parents. */
-  parentExistingEmpty: '選べる既存上位領域がありません',
+  parentExistingEmpty: '選択できる既存の上位領域がありません',
   /**
    * その年に存在しない集約地物（記録はあるが下位領域が居ない）の選択肢。名前の後ろに、所属変更の候補の木と同じ添え書きを
    * 付ける（所有者の答え 2026-12-11「地図に居ないことが分かる添え書きを付ける」）。
@@ -78,38 +78,37 @@ export const MERGE_OPTIONS_STRINGS = {
    * 結果地物が引き継ぐ変化の欄。結果地物（集約地物なら、その直轄領）の形が変わる年・主体が終わる年・結果地物が終わる年と、
    * 終わった後にまた現れる地物の行。同じ時点の変化は 1 行にまとめる。
    */
-  inheritedHeading: '結果地物が引き継ぐ変化',
+  inheritedHeading: '結合後の地物が引き継ぐ変化',
   inheritedAt: (time: string, changes: readonly string[]): string => `${time}: ${changes.join('')}`,
   inheritedShapeChange: (name: string): string => `「${name}」の形の変化を引き継ぎます。`,
   /** 集約地物を含む結合で、主体の直轄領の形が変わる年。 */
   inheritedDirectDomainChange: (name: string): string => `「${name}」の直轄領の形の変化を引き継ぎます。`,
   /** 集約地物を含む結合で、1 枚の面になっている主体の土地を、結果地物の直轄領に合わせる年。 */
-  inheritedLeafIntoDirectDomain: (name: string): string => `「${name}」の形を、結果地物の直轄領が引き継ぎます。`,
-  inheritedPartEnds: (name: string): string => `「${name}」が終わり、結果地物から「${name}」の部分が外れます。`,
-  inheritedResultEnds: '結果地物が終わります。',
+  inheritedLeafIntoDirectDomain: (name: string): string => `「${name}」の形を、結合後の地物の直轄領が引き継ぎます。`,
+  inheritedPartEnds: (name: string): string => `「${name}」が終了し、結合後の地物から「${name}」の部分が外れます。`,
+  inheritedResultEnds: '結合後の地物が終了します。',
   inheritedTargetReturns: (name: string, time: string): string =>
-    `「${name}」は${time}の記録で再び現れます（結果地物には入りません）。`,
+    `「${name}」は${time}の記録から再び存在します（結合後の地物には含まれません）。`,
 
   /**
    * 結合で消える地物の後の年の錨の欄（B218）。消える地物自身に後の年の錨があるときだけ
    * 出す。見出しと、地物ごとの 1 行（年は古い順に {@link MERGE_OPTIONS_TEXT.yearSeparator} でつなぐ）。
    */
-  laterAnchorsHeading: '結合で消える地物の後の年の錨',
-  laterAnchorsLine: (name: string, years: string): string => `「${name}」には、${years}からの錨があります。`,
+  laterAnchorsHeading: '結合で終了する地物の、後の年の歴史の錨',
+  laterAnchorsLine: (name: string, years: string): string => `「${name}」には、${years}からの歴史の錨があります。`,
   /** 結果地物が形の変化を引き継ぐ年のうち、同じ錨で名前・作業メモ・所属なども変わる年の 1 行。 */
   laterAnchorsShapeOnlyLine: (name: string, years: string): string =>
-    `「${name}」の${years}からの錨は、形の変化のほかは引き継ぎません。`,
+    `「${name}」の${years}からの歴史の錨のうち、引き継がれるのは形の変化だけです。`,
   /** 一覧の下の 1 文。一覧の錨が消える地物と一緒に無くなることを、確定の前に言う。 */
-  laterAnchorsEnding: '結合で消える地物は、結合した年で終わります（下位領域の後の年の錨は、上位領域を結果地物に変えます）。',
+  laterAnchorsEnding: '一覧の地物は、結合した年で終了します（下位領域の後の年の錨では、上位領域を結合後の地物に変更します）。',
 
   /** Confirm (apply the chosen decisions + run the merge) button label. */
   confirm: '結合を実行',
   /** Cancel (back to selecting) button label. */
   /**
-   * まとめ方の板の取消（増分 5 の手直し E1）。**「やめる」ではない** ―― この板の取消は
-   * 「結ぶのをやめる」ではなく **選んだ地物を保ったまま選び直しへ戻る**ことなので、
-   * 確定欄の［やめる］（作業ごとやめる）と同じ語にすると意味が食い違う。
-   * §H.1 に無い「キャンセル」というカタカナは使わない。
+   * まとめ方の板の取消（増分 5 の手直し E1）。**「キャンセル」ではない** ―― この板の取消は
+   * 結合をやめることではなく **選んだ地物を保ったまま選び直しへ戻る**ことなので、
+   * 確定欄の［キャンセル］（作業ごとやめる）と同じ語にすると意味が食い違う。
    */
   cancel: '選び直す',
 } as const;

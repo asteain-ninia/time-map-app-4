@@ -149,7 +149,7 @@ export function useContextMenuActions({
 
   /**
    * 右クリックした地物を選んで、道具を替える（分割 / 所属変更 / 結合。地図と一覧の共通の 1 本）。聞く価値の
-   * ある描きかけがあれば、［捨てる］と答えられるまで選択も道具も動かさない（B386）。既にその道具を構えているときは、
+   * ある描きかけがあれば、［破棄する］と答えられるまで選択も道具も動かさない（B386）。既にその道具を構えているときは、
    * 掴んでいる前の対象を離すために、`reArmActiveTool` と同じくいったん外して構え直す。
    */
   const armEditToolOn = useCallback(
@@ -231,7 +231,7 @@ export function useContextMenuActions({
           isEmphasizedByOtherAxis: (fid) =>
             isEmphasizedByOtherAxisUnderFilter(resolution, s.filter, fid),
         },
-        // 「この年に錨を作る」の出し分け（増分 2 の手直し A5 / GPT#9）。組み立ては純粋で
+        // 「この年に歴史の錨を作成」の出し分け（増分 2 の手直し A5 / GPT#9）。組み立ては純粋で
         // 錨の系列を知らないので、**対象の地物を組み立てと同じ判定で解いてから**ここで
         // ドメインを引く。既に錨がある年では出したまま灰色にして理由を見せる
         // （「押せる項目を押したら拒否される」をなくす、出す=起きる, 教訓 5.6）。

@@ -5,6 +5,7 @@
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
+import { STYLE_STRINGS } from '../src/ui/property/messages';
 import { commitOneFace, jumpToYear, launchApp, openPropertySection, requestYear } from './helpers';
 
 /** その地物が地図で実際に塗られている色（描画と同じ解決を通る観測口）。 */
@@ -29,8 +30,8 @@ test.describe('増分 8E — G-15: 自動配色を OFF にしても、いまの�
 
       await openPropertySection(page, 'style-section');
       const section = page.getByTestId('style-section');
-      const auto = section.getByLabel('自動配色を許可');
-      const fillPicker = section.getByLabel('通常表示色', { exact: true });
+      const auto = section.getByLabel(STYLE_STRINGS.autoColorLabel);
+      const fillPicker = section.getByLabel(STYLE_STRINGS.fillColorLabel, { exact: true });
       // 新しい面は自動配色で塗られている（色の欄は閲覧のみ）。
       await expect(auto).toBeChecked();
       await expect(fillPicker).toBeDisabled();
@@ -61,11 +62,11 @@ test.describe('増分 8E — G-15: 自動配色を OFF にしても、いまの�
       await page.getByTestId('tool-edit.select').click();
       await openPropertySection(page, 'style-section');
       const section = page.getByTestId('style-section');
-      const auto = section.getByLabel('自動配色を許可');
-      const fillPicker = section.getByLabel('通常表示色', { exact: true });
-      const fillOpacity = section.getByLabel('通常表示色透過', { exact: true });
-      const selectedPicker = section.getByLabel('選択表示色', { exact: true });
-      const selectedOpacity = section.getByLabel('選択表示色透過', { exact: true });
+      const auto = section.getByLabel(STYLE_STRINGS.autoColorLabel);
+      const fillPicker = section.getByLabel(STYLE_STRINGS.fillColorLabel, { exact: true });
+      const fillOpacity = section.getByLabel(`${STYLE_STRINGS.fillColorLabel}${STYLE_STRINGS.opacityLabel}`, { exact: true });
+      const selectedPicker = section.getByLabel(STYLE_STRINGS.selectedColorLabel, { exact: true });
+      const selectedOpacity = section.getByLabel(`${STYLE_STRINGS.selectedColorLabel}${STYLE_STRINGS.opacityLabel}`, { exact: true });
 
       await auto.uncheck();
       await expect(fillPicker).toBeEnabled();
@@ -112,9 +113,9 @@ test.describe('増分 8E — G-15: 欄が外れて付き直ったあとの往復
         await page.getByTestId('tool-edit.select').click();
         await openPropertySection(page, 'style-section');
         const section = page.getByTestId('style-section');
-        const auto = section.getByLabel('自動配色を許可');
-        const fillPicker = section.getByLabel('通常表示色', { exact: true });
-        const fillOpacity = section.getByLabel('通常表示色透過', { exact: true });
+        const auto = section.getByLabel(STYLE_STRINGS.autoColorLabel);
+        const fillPicker = section.getByLabel(STYLE_STRINGS.fillColorLabel, { exact: true });
+        const fillOpacity = section.getByLabel(`${STYLE_STRINGS.fillColorLabel}${STYLE_STRINGS.opacityLabel}`, { exact: true });
         await auto.uncheck();
         await fillPicker.fill('#123456');
         await setRange(fillOpacity, '0.3');

@@ -519,7 +519,7 @@ function editInterval(root: DomainProject, intent: AnchorIntervalEditIntent): Do
   return built.command.execute(root).state;
 }
 
-/** 「この年に終わったことにする」。 */
+/** 「この年で終了する」。 */
 const endHere = (root: DomainProject, id: string, year: number): DomainProject =>
   editInterval(root, buildEndHereIntent(fid(id), ownAnchorAt(root, id, year), Y(year)));
 
@@ -558,7 +558,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       expectSettled(done, [1300, 1499, 1500, 2000]);
     });
 
-    it(`${label}: 「この年に終わったことにする」で 1500 年に終わらせた面を 1300 年に${label}しても、新しくできた地物は終わらない`, () => {
+    it(`${label}: 「この年で終了する」で 1500 年に終わらせた面を 1300 年に${label}しても、新しくできた地物は終わらない`, () => {
       const s = endHere(flat(), 'A', 1500);
       const done = operate(s, 'A', 1300);
       expect(spans(done.state, 'A')).toEqual(['0-1500']);

@@ -85,7 +85,7 @@ export type BasemapReplaceOutcome =
     }
   | {
       readonly status: typeof BASEMAP_REPLACE_OUTCOME.Cancelled;
-      /** 縦横比の板で［やめる］を選んだ（増分 8E）。画像の選択を閉じただけなら付かない。 */
+      /** 縦横比の板で［キャンセル］を選んだ（増分 8E）。画像の選択を閉じただけなら付かない。 */
       readonly atAspect?: true;
     }
   | {

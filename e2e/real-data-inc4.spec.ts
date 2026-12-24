@@ -132,7 +132,7 @@ test.describe('増分 4 — 実データ（デーレ界）', () => {
           await page.waitForTimeout(200);
         }
         doneBefore = (await page.getByTestId('ledger-footer').textContent())?.trim() ?? '';
-        expect(doneBefore).toContain('済 3 件');
+        expect(doneBefore).toContain('編集済み 3 件');
         // カーソルも保存の対象（どこまで進んだかが残る）。
         positionBefore = (await page.getByTestId('bundle-position').textContent())?.trim() ?? '';
         expect(positionBefore).toBe('4 / 220');
@@ -161,7 +161,7 @@ test.describe('増分 4 — 実データ（デーレ界）', () => {
         await expect(page.getByTestId('bundle-position')).toHaveText(positionBefore);
         // 済 3 件も戻る（済は保存していない ―― 作った時点の名前といまの名前の違いから
         // 毎回導いている。だから「基準の写し」が保存されていることの証拠になる）。
-        await expect(page.getByTestId('ledger-footer')).toContainText('済 3 件');
+        await expect(page.getByTestId('ledger-footer')).toContainText('編集済み 3 件');
       } finally {
         await app.close();
         rmSync(workDir, { recursive: true, force: true });

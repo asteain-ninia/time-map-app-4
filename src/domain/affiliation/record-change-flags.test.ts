@@ -1,6 +1,6 @@
 // 錨が「中身の変わる記録」か、アプリが帳簿のために割っただけの錨か（`recordChangeFlags`。B218・B246）。
 //
-// 結合のダイアログの後の年の錨の一覧と確定（`merge/later-anchors.ts`）、「この年に終わったことにする」の予告が
+// 結合のダイアログの後の年の錨の一覧と確定（`merge/later-anchors.ts`）、「この年で終了する」の予告が
 // 同じ見分け方を使う。取り違えると、一覧と予告が誰も書いていない年を言う。
 //
 //   npx vitest run src/domain/affiliation/record-change-flags.test.ts

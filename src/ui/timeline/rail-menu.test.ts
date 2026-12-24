@@ -123,7 +123,7 @@ describe('composeRailMenu — 空白', () => {
     [{ editable: false, hasSelection: true, anchorAtYear: false }, RAIL_STRINGS.menuReasonViewOnly],
     [{ editable: true, hasSelection: false, anchorAtYear: false }, RAIL_STRINGS.menuReasonNoSelection],
     [{ editable: true, hasSelection: true, anchorAtYear: true }, RAIL_STRINGS.menuReasonAnchorExists],
-  ])('「この年に錨を作る」が押せない局面は理由を言う（%o）', (facts, reason) => {
+  ])('「この年に歴史の錨を作成」が押せない局面は理由を言う（%o）', (facts, reason) => {
     const items = composeRailMenu({ kind: 'empty', ...facts });
     const create = items.find((i) => i.id === RAIL_MENU_ITEM.CreateAnchorHere)!;
     expect(create.enabled).toBe(false);

@@ -53,7 +53,7 @@ async function faceWithHoles(
     await page.mouse.click(cx + HALF * 0.85, cy + HALF * 0.85);
     for (const [dx, dy] of hole) await page.mouse.click(cx + dx, cy + dy);
     await page.getByTestId('ring-edit-confirm').click();
-    await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を行いました');
+    await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を実行しました');
     await page.getByTestId('tool-edit.select').click();
   }
   await page.keyboard.press('Escape');
@@ -99,7 +99,7 @@ test.describe('増分 8E — G-14: 穴の頂点の編集は確定前の検査を
 
       // 壊れ方と、どの面のどの年の形かを言う（増分 8E の手直し。反証 2-2）。
       await expect(page.getByTestId('statusbar-result')).toContainText(
-        '動かした形を確定しませんでした。穴と穴が交わる形になるためです（「穴のある面」の',
+        '穴と穴が交わるため、変更を確定しませんでした（「穴のある面」の',
       );
       // 形は元のまま（記録されていない）。
       await expect.poll(async () => handlePositions(page)).toEqual(before);
@@ -138,7 +138,7 @@ test.describe('増分 8E — G-14: 穴の頂点の編集は確定前の検査を
       await expect(page.getByTestId('vertex-delete-impact')).toHaveCount(0);
 
       await expect(page.getByTestId('statusbar-result')).toContainText(
-        'この頂点を消すと穴と穴が交わるので消せません（「穴のある面」の',
+        'この頂点を削除すると穴と穴が交わるため、削除できません（「穴のある面」の',
       );
       // 形は元のまま（消えていない）。
       await page.waitForTimeout(300);

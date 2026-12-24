@@ -67,7 +67,7 @@ export function absentStateText(status: ExistenceStatus): string | null {
 }
 
 /**
- * 存在する年に、いま居る区間がいつ終わるかの文（［○年に終わったことにする］の隣）。終わりが無ければ null。
+ * 存在する年に、いま居る区間がいつ終わるかの文（［○年で終了する］の隣）。終わりが無ければ null。
  * 終了年で終わるなら「○年で終わります」、終了年が無いまま読み取りで存在しなくなるなら理由を言う。
  */
 export function upcomingEndText(status: ExistenceStatus): string | null {

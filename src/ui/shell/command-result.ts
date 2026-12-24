@@ -68,7 +68,7 @@ export const UI_COMMAND_LABEL = {
   EditReference: 'editReference',
   EditColor: 'editColor',
   EditNote: 'editNote',
-  /** 値を変えずに「この年に錨を作る」（Ctrl+K, 増分 2 の中身 3）。 */
+  /** 値を変えずに「この年に歴史の錨を作成」（Ctrl+K, 増分 2 の中身 3）。 */
   CreateAnchor: 'createAnchor',
   /**
    * 輪郭の道具で **穴・飛び地を足した**とき（増分 5 の手直し E3）。

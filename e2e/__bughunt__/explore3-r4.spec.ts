@@ -601,7 +601,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
         record('reparent-confirm-state', `confirm visible=${confirmVisible} enabled=${confirmEnabled} target="${tgtMarker}" parent="${parMarker}"`);
         if (confirmEnabled) {
           await confirm.click().catch(() => undefined);
-          // **増分 7**: ［所属を変える］は 3 択の板を開く。地図で拾った上位領域は
+          // **増分 7**: ［所属を変更］は 3 択の板を開く。地図で拾った上位領域は
           // 「既存から選ぶ」枝の初期値なので、そのまま確定すれば従来と同じ結果になる。
           await confirmReparentDialogIfOpen(page);
           await page.waitForTimeout(160);
@@ -846,7 +846,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
         if (/NaN|Infinity|undefined/.test(after)) record('timeline-current-malformed', `post-pause="${after}"`);
 
         // --- STEP STORM through the REAL forward/back BUTTONS (pointer events).
-        const stepFwd = page.getByRole('button', { name: /次へ進む/ }).first();
+        const stepFwd = page.getByRole('button', { name: /後へ進む/ }).first();
         const stepBack = page.getByRole('button', { name: /前へ戻る/ }).first();
         const fwdVisible = await stepFwd.isVisible().catch(() => false);
         const backVisible = await stepBack.isVisible().catch(() => false);

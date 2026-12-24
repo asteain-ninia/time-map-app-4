@@ -274,7 +274,7 @@ async function splitAlruk(
   await page.getByTestId('knife-confirm-inheritor').click();
   // 名前が何片に付くかを、次の一手の先頭で言う（新しい片が 2 つ以上のとき）。
   await expect(page.getByTestId('option-bar-next-step')).toContainText(
-    `この名前と種別は ${String(pieceCount - 1)} 片すべてに付きます`,
+    `この名前と種別は ${String(pieceCount - 1)} 片すべてに適用されます`,
   );
   const newName = `${label}の新しい片`;
   const { tSave, busySeen } = await saveNewPieces(page, newName);
@@ -407,7 +407,7 @@ test.describe('増分 8B — V10 実データのアルラーク国を分割す�
       // 既定の継承先（いちばん大きい片）のまま確定する。
       await page.getByTestId('knife-confirm-inheritor').click();
       await expect(page.getByTestId('add-property-form')).toBeVisible();
-      await expect(page.getByTestId('option-bar-next-step')).not.toContainText('片すべてに付きます');
+      await expect(page.getByTestId('option-bar-next-step')).not.toContainText('片すべてに適用されます');
       const newName = '湾の切れ端';
       await saveNewPieces(page, newName);
 

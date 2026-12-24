@@ -284,7 +284,7 @@ const SCREENS: readonly {
     },
   },
   {
-    name: 'まとめて種別を付ける［キャンセル］', press: 'bulk-kind-cancel',
+    name: '種別ラベルを一括設定［キャンセル］', press: 'bulk-kind-cancel',
     open: async () => {
       const { faceId } = await commitOneFace(page);
       await enterEditMode(page);
@@ -295,7 +295,7 @@ const SCREENS: readonly {
     },
   },
   ...(['no', 'yes'] as const).map((answer) => ({
-    name: `描きかけを捨てる確認（${answer}）`, press: `add-draft-discard-${answer}`,
+    name: `作成中の形を破棄する確認（${answer}）`, press: `add-draft-discard-${answer}`,
     open: async () => {
       const { cx, cy } = await commitOneFace(page);
       await drawThreePoints(cx + 150, cy);
@@ -328,14 +328,14 @@ const SCREENS: readonly {
     name: '上書きの確認［キャンセル］', press: 'overwrite-cancel',
     open: async () => { await renameB(); await page.keyboard.press('Control+s'); },
   },
-  { name: '保存の前の確認［キャンセル］', press: 'pre-save-cancel', open: () => openPreSaveBoard(page) },
+  { name: '保存前の確認［キャンセル］', press: 'pre-save-cancel', open: () => openPreSaveBoard(page) },
   { name: '以前の保存の一覧［キャンセル］', press: 'backup-cancel', open: () => menu('file', 'file.openBackup') },
   {
     name: '修復［読み込みをやめる］', press: 'repair-abort',
     open: async () => { void loadProject(page, writeProject(true)).catch(() => undefined); },
   },
   {
-    name: '背景地図の縦横比［やめる］（下に設定の画面が残る）', press: 'basemap-aspect-cancel', leaves: 1,
+    name: 'ベースマップの縦横比［キャンセル］（下に設定の画面が残る）', press: 'basemap-aspect-cancel', leaves: 1,
     open: async () => {
       await stubImagePicker(app, await writePng(page, mkdtempSync(join(tmpdir(), 'tmap-e2e-b511-')), 300, 200));
       await openSettingsAndReplace(page);
@@ -499,7 +499,7 @@ test('B511: 閉じずに残る画面の中の連打は、2 回とも効く', asy
   await expect(removes).toHaveCount(before + 2);
 });
 
-test('B511: 描きかけを捨てる確認の［捨てる］の 2 回目は、続けて出る右サイドバーの確認の答えにならない', async () => {
+test('B511: 作成中の形を破棄する確認の［破棄する］の 2 回目は、続けて出る右サイドバーの確認の答えにならない', async () => {
   const { faceId, cx, cy } = await commitOneFace(page);
   await drawSecondFaceAndUndo(cx + 220, cy);
   await typeName(faceId);
@@ -511,7 +511,7 @@ test('B511: 描きかけを捨てる確認の［捨てる］の 2 回目は、�
   await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
 });
 
-test('B511: 設定の画面の中で問いが入れ替わっても、［捨てる］の 2 回目は次の問いの答えにならない', async () => {
+test('B511: 設定の画面の中で問いが入れ替わっても、［破棄する］の 2 回目は次の問いの答えにならない', async () => {
   await jumpToYear(page, 1500);
   const { faceId, cx, cy } = await commitOneFace(page);
   await typeName(faceId);
