@@ -11,16 +11,16 @@ import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId, VertexId } from '../ids';
-import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
+import { FEATURE_KIND, visibleFeatureName, referencedVertexIds, type Feature } from '../feature';
 import { createVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { VertexRemap } from '../shared-vertex';
 import { samePointAcrossSeam } from '../geo/seam';
 import type { FeatureSnapshot } from './edit-flow';
+import { ShareLandingCollapseError } from './share-landing-refusal';
 import {
   renameVertexAtSamePoint,
   vertexIdLists,
 } from './shape-neutral-vertex';
-import { ShareCollapseError } from './share-collapse-refusal';
 import { repointThroughRemap } from './vertex-repoint';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { appendSnapMark, renameInSnapMarks } from '../snap-mark';
@@ -319,7 +319,7 @@ interface ShareLanding {
  *
  * **同じ輪・線が掴んだ頂点と吸着先を両方引いているなら投げる**（FR-32）。付け替えると同じ頂点が
  * 2 度並び、長さ 0 の辺ができる。候補の側（`slide-snap-neighbours.ts`）で外してあるので
- * ふつうは来ない。投げれば束ねが、両方を引く地物の名前を言う文で確定を断る（B483。教訓 5.94。壊れた輪を記録しない）。
+ * ふつうは来ない。投げれば束ねが確定を断る（教訓 5.94。壊れた輪を記録しない）。
  */
 export function resolveShareLanding(
   root: DomainProject,
@@ -334,7 +334,9 @@ export function resolveShareLanding(
   let draggedExisted = false;
   const assertKeepsContainers = (feature: Feature): void => {
     if (collapsesOnRepoint(feature, dragged, target)) {
-      throw new ShareCollapseError(dragged, target, feature);
+      throw new ShareLandingCollapseError(
+        feature.id, visibleFeatureName(feature), feature.kind === FEATURE_KIND.Line ? 'line' : 'ring', dragged, target,
+      );
     }
   };
   if (snapshot.feature !== undefined) assertKeepsContainers(snapshot.feature);

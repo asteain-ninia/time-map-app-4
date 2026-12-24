@@ -223,6 +223,7 @@
 
 /* N-04: 打ちかけの内容を捨てる前の確認。 */
 .property-panel__draft-confirm {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -239,10 +240,14 @@
 
 .property-panel__draft-confirm-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .property-panel__draft-confirm-buttons button {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
   font: inherit;
   font-size: var(--font-size-body);
   padding: 4px 10px;

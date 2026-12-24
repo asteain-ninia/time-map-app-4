@@ -711,13 +711,6 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     confirmOpen: () => pendingRef.current !== null,
     escapeInEditable: true,
     onEscape: (e, { inEditable, target }) => {
-      // **押しっぱなしの繰り返しでは、聞きも捨てもしない**（B491）。重なりの解決の画面を Esc で閉じて
-      // 点を打つ局面へ戻った直後、同じ Esc の繰り返しが「捨てますか」を開き、次の繰り返しがそれに
-      // 「捨てる」と答えて、戻したばかりの描きかけを消していた。離して押し直した Esc は今までどおり。
-      if (e.repeat) {
-        e.preventDefault();
-        return;
-      }
       // **確認の板が開いていたら、まずそれに答える**（設計書 §D.4「Esc の階段」）。
       //
       // 答え方は **なぜ聞いているか**で変わる。年や選択が動いたから聞いている板は、
