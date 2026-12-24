@@ -231,6 +231,60 @@ describe('criterion 2: positive-area overlap vs boundary contact (FR-26)', () =>
   });
 });
 
+// B227 案 C: 面積を持たない外接矩形の共通部分だけを、積より前に除く。
+describe('B227: 外接矩形が線・点で接する組は集合演算を呼ばない', () => {
+  it.each([
+    ['縦の辺', square(2, 0, 2)],
+    ['横の辺', square(0, 2, 2)],
+    ['角', square(2, 2, 2)],
+  ] as const)('%s', (_name, b) => {
+    const terminals = [term('a', square(0, 0, 2)), term('b', b)];
+    const counter = { count: 0 };
+    expect(detectTerminalOverlaps(terminals, { ...NO_SEAM, counter })).toEqual([]);
+    expect(detectTerminalOverlapsNaive(terminals, NO_SEAM)).toEqual([]);
+    expect(counter.count).toBe(0);
+  });
+
+  it('経度の写しの間で接しても集合演算を呼ばない', () => {
+    const terminals = [term('a', rect(178, 0, 180, 2)), term('b', rect(-180, 0, -178, 2))];
+    const counter = { count: 0 };
+    expect(detectTerminalOverlaps(terminals, { counter })).toEqual([]);
+    expect(detectTerminalOverlapsNaive(terminals)).toEqual([]);
+    expect(counter.count).toBe(0);
+  });
+
+  it.each([1e-7, 3e-8])('正の幅 %s は目盛りにかかわらず集合演算へ渡す', (width) => {
+    const terminals = [
+      term('a', rect(0, 0, 1, 1)),
+      term('b', rect(1 - width, 0.2, 2, 0.8)),
+    ];
+    const counter = { count: 0 };
+    const pairs = detectTerminalOverlaps(terminals, { ...NO_SEAM, counter });
+    expect(pairs).toEqual(detectTerminalOverlapsNaive(terminals, NO_SEAM));
+    expect(counter.count).toBe(1);
+    // 1目盛りと、丸めて接する3/10目盛りを区別するのは引き続きU06。
+    expect(pairs).toHaveLength(width === 1e-7 ? 1 : 0);
+  });
+
+  it('年を前後して正の重なりから接触に替わっても、覚えの無い積と同じ答えになる', () => {
+    const world = (x: number) => [term('a', square(0, 0, 2)), term('b', square(x, 0, 2))];
+    const recall = createOverlapRecall();
+    const counter = { count: 0 };
+    const first = detectTerminalOverlaps(world(1), { ...NO_SEAM, recall, counter });
+    expect(first).toEqual(detectTerminalOverlapsNaive(world(1), NO_SEAM));
+    expect(first).toHaveLength(1);
+    expect(counter.count).toBe(1);
+    expect(detectTerminalOverlaps(world(2), { ...NO_SEAM, recall, counter })).toEqual([]);
+    expect(counter.count).toBe(1);
+    expect(detectTerminalOverlaps(world(1), { ...NO_SEAM, recall, counter })).toEqual(first);
+    expect(counter.count).toBe(1);
+    const moved = detectTerminalOverlaps(world(1.5), { ...NO_SEAM, recall, counter });
+    expect(moved).toEqual(detectTerminalOverlapsNaive(world(1.5), NO_SEAM));
+    expect(moved).not.toEqual(first);
+    expect(counter.count).toBe(2);
+  });
+});
+
 // --- criterion 3: O(n²) avoided / narrowing is lossless ---------------------
 
 describe('criterion 3: candidate narrowing avoids O(n^2) and loses nothing', () => {
@@ -1066,10 +1120,20 @@ describe('座標の目盛りより細い重なりの見分け（B457 の残り�
     expect('belowGrid' in pairs[0]!).toBe(false);
   });
 
-  it('総当たりの検出も同じ印を付ける', () => {
-    expect(detectTerminalOverlapsNaive([term('a', thinA), term('b', thinB)], NO_SEAM)).toEqual(
-      detectTerminalOverlaps([term('a', thinA), term('b', thinB)], NO_SEAM),
-    );
+  it('総当たり・積の覚えがある検出も同じ印を付ける', () => {
+    const world = [term('a', thinA), term('b', thinB)];
+    const expected = detectTerminalOverlapsNaive(world, NO_SEAM);
+    expect(expected[0]?.belowGrid).toBe(true);
+    const recall = createOverlapRecall();
+    const counter = { count: 0 };
+    expect(detectTerminalOverlaps(world, { ...NO_SEAM, recall, counter })).toEqual(expected);
+    expect(counter.count).toBe(1);
+    // 別年で積のある組が接触だけになっても、前の印を誤って返さない。
+    const touch = [term('a', square(0, 0, 2)), term('b', square(2, 0, 2))];
+    expect(detectTerminalOverlaps(touch, { ...NO_SEAM, recall, counter })).toEqual([]);
+    expect(counter.count).toBe(1);
+    expect(detectTerminalOverlaps(structuredClone(world), { ...NO_SEAM, recall, counter })).toEqual(expected);
+    expect(counter.count).toBe(1);
   });
 });
 

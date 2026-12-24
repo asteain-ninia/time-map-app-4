@@ -8,3 +8,4 @@ export { useModalKeydown, useKeepFocusInModal, useRestoreFocusOnClose } from './
 export { useModalRegistration } from './useModalRegistration';
 export { useModalChannels, type ModalChannels } from './useModalChannels';
 export { nextTabForArrow } from './tablist';
+export { installClosedScreenPressGuard } from './closed-screen-press';

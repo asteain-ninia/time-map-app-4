@@ -67,3 +67,46 @@ it('B58: pair differential matches full slices, including seam, changing parent,
     expect(createSpatialOverlapProbe(histories.filter((h)=>h.featureId!==fid('donor')),CAL,timePointYear(100))(fid('c'),fid('d'))).toBe(false);
   }
 });
+
+it('B227: 接する組を除いても、年ごとの報告の順・地物・細目が変わらない', () => {
+  const a = leafTile('a', 0, 0, 10, 10);
+  const b = leafTile('b', 5, 0, 10, 10);
+  const c = leafTile('c', 10, 0, 10, 10, undefined, [a]);
+  const moved = leafTile('b', 20, 0, 10, 10, undefined, [c]);
+  const x = leafTile('x', 178, 20, 4, 4);
+  const y = leafTile('y', -179, 21, 4, 4);
+  const z = leafTile('z', -175, 21, 4, 4, undefined, [y]);
+  // 並びは id 順ではない。b が一度離れて c に接し、元の場所に戻る。
+  // x と y は経度の継ぎ目を越えて重なり続け、y と z の共有境は接触だけ。
+  const histories = [
+    history('c', [{year:0, features:[c.feature], vertices:c.vertices}]),
+    history('b', [
+      {year:0, features:[b.feature], vertices:b.vertices},
+      {year:100, features:[moved.feature], vertices:moved.vertices},
+      {year:200, features:[b.feature], vertices:b.vertices},
+    ]),
+    history('a', [{year:0, features:[a.feature], vertices:a.vertices}]),
+    history('z', [{year:0, features:[z.feature], vertices:z.vertices}]),
+    history('y', [{year:0, features:[y.feature], vertices:y.vertices}]),
+    history('x', [{year:0, features:[x.feature], vertices:x.vertices}]),
+  ];
+  // 枝の元版で得た完全な報告。集合やソート済みの一覧ではなく、各断面の順も固定する。
+  const rows = (year: number, pairs: readonly (readonly [string, string])[]) => [
+    ...pairs.map(ids => ({
+      kind: INCONSISTENCY.TerminalExclusion, featureIds: ids.map(fid),
+      featureNames: ids.map(id => `leaf-${id}`), atTime: timePointYear(year), detail: 'positive-area-overlap',
+    })),
+    ...pairs.map(ids => ({
+      kind: INCONSISTENCY.AnchorSpatialOverlap, featureIds: ids.map(fid),
+      featureNames: ids.map(id => `leaf-${id}`), atTime: timePointYear(year), detail: 'same-time-spatial-conflict',
+    })),
+  ];
+  expect(checkConsistency({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP }, CAL)).toEqual({
+    ok: false,
+    inconsistencies: [
+      ...rows(0, [['b','c'], ['a','b'], ['x','y']]),
+      ...rows(100, [['x','y']]),
+      ...rows(200, [['b','c'], ['a','b'], ['x','y']]),
+    ],
+  });
+});

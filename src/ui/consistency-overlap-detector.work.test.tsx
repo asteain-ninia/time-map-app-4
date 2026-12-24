@@ -81,8 +81,10 @@ function hotHistory(later: number, moving: boolean): FeatureHistory {
 }
 
 /** 錨の多い面・そのすぐ隣の面（右の辺に接する）・`others` 個の触っていない面。 */
-function world(later: number, others: number, moving: boolean): DomainRoot {
-  const still = [leafTile('near', 5, 0, 5, 5), ...Array.from({ length: others }, (_, i) => leafTile(`o${String(i)}`, -170 + i * 6, -40, 5, 5))];
+function world(later: number, others: number, moving: boolean, insideHole = false): DomainRoot {
+  // 積の覚えを試すときは、外接矩形が正の面積で交わるが実際には穴の中の面を置く。
+  const near = insideHole ? leafTile('near', 1.25, 1.25, 0.5, 0.5) : leafTile('near', 5, 0, 5, 5);
+  const still = [near, ...Array.from({ length: others }, (_, i) => leafTile(`o${String(i)}`, -170 + i * 6, -40, 5, 5))];
   return {
     histories: [
       hotHistory(later, moving),
@@ -97,8 +99,8 @@ function world(later: number, others: number, moving: boolean): DomainRoot {
 }
 
 /** 1000 年に左下の角を動かして確定し、そのあいだの仕事の数を返す。 */
-function commit(later: number, others: number, moving = true): typeof work {
-  const root = world(later, others, moving);
+function commit(later: number, others: number, moving = true, insideHole = false): typeof work {
+  const root = world(later, others, moving, insideHole);
   let n = 0;
   const binding = createLiveShapeEditBinding(
     {
@@ -164,12 +166,12 @@ describe('検出を止めているあいだに、同じ形の覚えをほかの�
 describe('確定済みの重なりとの比べ', () => {
   beforeEach(() => clearLiveLookupCache());
 
-  it('結果で重なっている組だけを比べ、境を接するだけの隣の数では仕事が増えない', () => {
-    // hot の右の角を動かして near に重ねる。下の辺に接する隣 n 個は、動かした後も接するだけ。
-    const count = (neighbours: number): number => {
+  it('結果で重なっている組だけを比べ、重なっていない面の数では仕事が増えない', () => {
+    // hot の右の角を動かして near に重ねる。穴の中の面 n 個は、外接矩形だけが交わり、動かした後も重ならない。
+    const count = (inside: number): number => {
       const base = world(0, 0, false);
-      const touching = Array.from({ length: neighbours }, (_, i) => leafTile(`t${String(i)}`, i, -5, 1, 5));
-      const root: DomainRoot = { ...base, histories: [...base.histories, ...touching.map(({ feature, vertices }) => ({
+      const apart = Array.from({ length: inside }, (_, i) => leafTile(`t${String(i)}`, 1.25 + i * 0.1, 1.25, 0.05, 0.5));
+      const root: DomainRoot = { ...base, histories: [...base.histories, ...apart.map(({ feature, vertices }) => ({
         featureId: feature.id, series: { entries: [createAnchorEntry(anchorOf(`a-${String(feature.id)}`, [feature], vertices), T, null)] },
       }))] };
       const { feature } = hotTile();
@@ -182,7 +184,7 @@ describe('確定済みの重なりとの比べ', () => {
       expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
       return work.intersections;
     };
-    // 隣 1 個につき、結果の形で 1 回だけ。確定済みの形では調べない。
+    // 穴の中の面 1 個につき、結果の形で 1 回だけ。確定済みの形では調べない。
     expect(count(5) - count(0)).toBe(5);
   });
 });
@@ -205,8 +207,11 @@ describe('後の年の歴史の錨が多い面を古い年で動かす確定の�
   });
 
   it('名前だけが違う後の年では、積を計算し直さない', () => {
-    const { intersections } = commit(2, 5, false);
+    const { intersections } = commit(2, 5, false, true);
     expect(intersections).toBeGreaterThan(0);
-    expect(commit(12, 5, false).intersections).toBe(intersections);
+    expect(commit(12, 5, false, true).intersections).toBe(intersections);
+    // B227: 辺で接するだけなら、積の覚え以前に計算そのものが不要。
+    expect(commit(2, 5, false).intersections).toBe(0);
+    expect(commit(12, 5, false).intersections).toBe(0);
   });
 });
