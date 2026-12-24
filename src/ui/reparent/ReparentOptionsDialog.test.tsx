@@ -768,7 +768,7 @@ describe('ReparentOptionsDialog — 居ない期間の後の所属の選択（B3
   it('越える所があるときだけ選択を出し、既定は止める側で、選んだ値を確定へ渡す', () => {
     const h = mount({
       initialParentId: asFeatureId('agg'),
-      absenceCrossingNotice: () => ['「lone」は2100年から居なくなり、2300年に再び現れます。'],
+      absenceCrossingNotice: () => ['「lone」は2100年から居なくなり、2300年から再び存在します。'],
     });
     expect(screen.getByTestId('reparent-absence-crossing')).toBeInTheDocument();
     expect(screen.getByTestId('reparent-absence-stop')).toBeChecked();

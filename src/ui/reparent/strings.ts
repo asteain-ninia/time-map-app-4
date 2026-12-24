@@ -179,11 +179,11 @@ export const REPARENT_STRINGS = {
   absenceCrossingHeading: '存在しない期間の後の所属',
   /** 移す地物が存在しなくなり、再び現れる年の知らせ（B389）。 */
   absenceCrossingLine: (name: string, absentFrom: string, reappearsAt: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(name)}は${absentFrom}から存在しなくなり、${reappearsAt}に再び現れます。再び現れた後の所属を選択してください。`,
+    `${FEATURE_NAME_TEXT.quoted(name)}は${absentFrom}から存在しなくなり、${reappearsAt}から再び存在します。その年からの所属を選択してください。`,
   /** 再び現れる年で止める選択（B389。既定）。 */
-  absenceCrossingStop: '再び現れた後は、既存の所属を維持する',
+  absenceCrossingStop: '再び存在する年からは、既存の所属を維持する',
   /** 再び現れた後も新しい所属にする選択（B389）。 */
-  absenceCrossingCarry: '再び現れた後も、新しい所属にする',
+  absenceCrossingCarry: '再び存在する年からも、新しい所属にする',
   /** 新しく作る上位領域が、後の年に下位領域を全部失って終わる（B160）。 */
   previewCreatedEnds: (year: string): string =>
     `新しく作成する上位領域は、下位領域がなくなる${year}で終了します。`,
