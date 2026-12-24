@@ -18,13 +18,14 @@
 // 封鎖にしない: 確定 (`useSettingsDialog(store, canEdit)` の confirm) と、ベースマップ
 // 差し替えの押下ハンドラの**両方**で同じ `canEdit` をもう一度確かめる。
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { DEFAULT_PALETTE_THEME } from '../../domain/coloring/palette';
 import { GRID_SPACINGS_DEG, coerceGridSpacing } from '../../domain/basemap/grid';
 import { useModalKeydown, nextTabForArrow } from '../a11y/index';
 import { PROPERTY_STRINGS } from '../property/messages';
 import type { PreparedProjectSettingsChange } from './settings-command';
+import type { SettingsDraftStatusStore } from './settings-draft-status';
 import type { ProjectSettingKey } from '../state/settings';
 import {
   AUTO_SAVE_INTERVAL_MINUTES_RANGE,
@@ -107,13 +108,26 @@ export interface SettingsDialogProps {
    * `readAppPrefs` / `writeAppPrefs` / `listBackups`。無ければ節は読み取り不能の案内を出す。
    */
   readonly backupPort?: BackupSettingsPort | undefined;
+  /** 変えたのに［保存］していない値があることを、終了の確認へ知らせる口（B447）。 */
+  readonly draftStatus?: Pick<SettingsDraftStatusStore, 'set'> | undefined;
 }
 
 export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
-  const { store, onClose, canEdit, onRequestBasemapReplace, backupPort } = props;
+  const { store, onClose, canEdit, onRequestBasemapReplace, backupPort, draftStatus } = props;
   const dialog = useSettingsDialog(store, canEdit);
   const backup = useBackupSettings(backupPort);
   const [tab, setTab] = useState<SettingsTab>(SETTINGS_TAB.Project);
+
+  // B447: 値が変わるたびに同一性を作り直す（確認のあとに変わったら答えを使い回せない）。
+  const hasDraft = dialog.hasDraft || backup.dirty;
+  const draft = useMemo(
+    () => (hasDraft ? {} : null),
+    [hasDraft, dialog.projectDraft, dialog.appDraft, backup.intervalDraft, backup.generationsDraft],
+  );
+  useLayoutEffect(() => {
+    draftStatus?.set(draft);
+  }, [draftStatus, draft]);
+  useLayoutEffect(() => () => { draftStatus?.set(null); }, [draftStatus]);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   // Cancel = discard the draft (教訓 5.2) then close.

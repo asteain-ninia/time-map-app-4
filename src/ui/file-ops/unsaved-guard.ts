@@ -110,13 +110,22 @@ export interface ReplacementPrompt {
   readonly property: boolean;
   /** 一覧のその場編集（F2）の打ちかけ（所有者の決まり 2026-12-20）。 */
   readonly ledger: boolean;
+  /** 設定の画面で変えて［保存］していない値（B447。終了のときだけ数える）。 */
+  readonly settings?: boolean;
+  /** 重なりの画面で止まっている、描いた形の無い変更（B456）。 */
+  readonly pausedChange?: boolean;
   readonly purpose: GuardPurpose;
 }
 
-interface ReplacementGuard {
-  readonly drawing: boolean;
-  readonly property: boolean;
-  readonly ledger: boolean;
+/** 確認で数える、確定していない入力の種類。 */
+type DraftKinds = Pick<ReplacementPrompt, 'drawing' | 'property' | 'ledger' | 'settings' | 'pausedChange'>;
+
+/** 確定していない入力が 1 つでもあるか（判定・画面・照合が同じ 1 本を見る）。 */
+export function hasAnyDraft(drafts: DraftKinds): boolean {
+  return drafts.drawing || drafts.property || drafts.ledger || drafts.settings === true || drafts.pausedChange === true;
+}
+
+interface ReplacementGuard extends DraftKinds {
   readonly purpose: GuardPurpose;
   /** 読んだ同じ文書・下書きか。変わったら呼び出し側が理由を出し、中止する。 */
   readonly isCurrent: () => boolean;
@@ -156,14 +165,14 @@ export interface UnsavedGuardPorts {
  *                          未保存でなければ true (continue).
  */
 export async function runUnsavedGuard(ports: UnsavedGuardPorts, replacement?: ReplacementGuard): Promise<boolean> {
-  const hasDraft = replacement !== undefined && (replacement.drawing || replacement.property || replacement.ledger);
+  const hasDraft = replacement !== undefined && hasAnyDraft(replacement);
   for (;;) {
     await ports.settleSaves();
     if (replacement !== undefined && !replacement.isCurrent()) return false;
     const dirty = ports.isDirty();
     if (!dirty && !hasDraft) return true;
     const choice = hasDraft || replacement?.purpose === GUARD_PURPOSE.Quit
-      ? await ports.promptUnsaved({ dirty, drawing: replacement.drawing, property: replacement.property, ledger: replacement.ledger, purpose: replacement.purpose })
+      ? await ports.promptUnsaved({ dirty, drawing: replacement.drawing, property: replacement.property, ledger: replacement.ledger, settings: replacement.settings === true, pausedChange: replacement.pausedChange === true, purpose: replacement.purpose })
       : await ports.promptUnsaved();
     const action = decideUnsavedGuard(true, choice);
     if (action === GUARD_ACTION.Abort) return false;
