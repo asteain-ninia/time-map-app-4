@@ -960,6 +960,8 @@ describe('B490: 面の移動・頂点の移動・頂点の削除の、重なり�
     expect(app.text('statusbar-result')).toContain(PROCESS_PROGRESS_STRINGS.busyEdit);
     await app.key('Delete', { code: 'Delete' });
     await app.key('v', { code: 'KeyV' });
+    // 離した直後の次の引きも始まらない。
+    await app.drag([85, 55], [95, 60]);
     // ファイルを落とすと、失うものを先に聞く。やめれば計算は続く。
     await app.drop(c.world());
     expect(app.text('unsaved-body')).toContain('計算が終わっていない変更');
@@ -967,6 +969,7 @@ describe('B490: 面の移動・頂点の移動・頂点の削除の、重なり�
     expect(app.store.getState().domain).toBe(before);
     expect(app.store.getState().projectLoadNonce).toBe(projectLoadNonce);
     expect(app.store.getState().activeTool).toBe(c.tool);
+    expect(c.draft(app)).toEqual(c.drawn);
     expect(app.has('edit-process')).toBe(true);
     await drain(app);
     expect(app.has('edit-process')).toBe(false);

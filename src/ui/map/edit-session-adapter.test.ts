@@ -25,7 +25,7 @@ import {
 } from '../../domain/selection';
 import { EDIT_TOOL, type DragSession } from '../../domain/editing';
 import { buildSnapshot, type FeatureSnapshot, type ReleaseOutcome } from '../../domain/editing';
-import { PROCESS_STATUS, type ConsistencyPorts } from '../../domain/consistency';
+import { PROCESS_STATUS, type ConsistencyPorts, type ProcessResult } from '../../domain/consistency';
 import { defineCommandKind, createCommandResult, type Command } from '../../domain/command';
 import { timePointYear } from '../../domain/time';
 import { asFeatureId, asVertexId } from '../../domain/ids';
@@ -836,7 +836,7 @@ describe('startProcessFor: 計算の結果があとから届く', () => {
   } as const;
   function setup() {
     const log: string[] = [];
-    let deliver: ((result: typeof RESULT | undefined) => void) | undefined;
+    let deliver: ((result: ProcessResult<FakeState> | undefined) => void) | undefined;
     const port = createEditSessionPort<FakeState>({
       screenToWorld,
       anchorTime: () => timePointYear(1200),
@@ -851,7 +851,7 @@ describe('startProcessFor: 計算の結果があとから届く', () => {
     port.begin(hit, { x: 10, y: 10 }, NO_MODIFIERS);
     port.release({ x: 40, y: 40 }, true);
     log.splice(0, log.indexOf('計算'));
-    return { port, hit, log, deliver: (r: typeof RESULT | undefined) => deliver!(r) };
+    return { port, hit, log, deliver: (r: ProcessResult<FakeState> | undefined) => deliver!(r) };
   }
   const HELD = `下書き ${screenToWorld({ x: 40, y: 40 }).lon}`;
 
@@ -876,6 +876,13 @@ describe('startProcessFor: 計算の結果があとから届く', () => {
     const t = setup();
     t.deliver(undefined);
     expect(t.log.slice(2)).toEqual(['締め:false', '下書きなし']);
+  });
+
+  it('あとから届いた結果が確定なら、解けた吸着の抑えを戻さない。結果が届くまでは引きを締めない', () => {
+    const t = setup();
+    expect(t.log).not.toContain('締め:true');
+    t.deliver({ status: PROCESS_STATUS.Committed, state: { applied: 1 }, command: {} as never });
+    expect(t.log.slice(2)).toEqual(['締め:true', '下書きなし', '結果']);
   });
 
   it('計算の間に引きを取り消したら、あとから届いた結果は受け取らない', () => {
