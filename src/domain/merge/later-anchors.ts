@@ -35,9 +35,8 @@
 // ダイアログの一覧・予告と確定は、同じ {@link planMergeLater} を確定の前の記録に当てて数える（教訓 5.26 / 5.29）。
 // 純粋。
 
-import { effectiveEnd, resolveAt } from '../anchor-series';
+import { continuousRunOf, effectiveEnd, resolveAt } from '../anchor-series';
 import {
-  continuousRunOf,
   directChildrenWithin,
   featurePresence,
   recordChangeFlags,

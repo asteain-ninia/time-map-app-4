@@ -150,6 +150,14 @@ function portsFor(
   });
 }
 
+describe('createAddSnapPorts — 地物の名前', () => {
+  it('名前の欄が内部 id と同じなら、名前が無いものとして返す', () => {
+    const root = commit(emptyProject(), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
+    expect(ports.featureNameOf(asFeatureId('f-a'))).toBeNull();
+  });
+});
+
 describe('createAddSnapPorts — 吸着（FR-31）', () => {
   it('許容内の既存の頂点に当たると、その頂点と持ち主を返す', () => {
     const leaf = squareLeaf('f-a', 'v-a', 0, 0, 4);
@@ -324,7 +332,8 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     const hit = ports.terminalAt({ lon: 2, lat: 2 });
     expect(hit?.featureId).toBe(asFeatureId('f-a'));
-    expect(hit?.name).toBe('f-a');
+    // 材料の名前の欄は内部 id と同じなので、名前が無いものとして返す。
+    expect(hit?.name).toBeNull();
     expect(hit?.onBoundary).toBe(false);
   });
 
