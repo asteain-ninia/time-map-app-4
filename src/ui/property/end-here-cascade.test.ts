@@ -36,6 +36,7 @@ import {
   type FeatureHistory,
 } from '../../domain/persistence/index';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
+import { recordsLeftWithoutExistence } from '../../domain/hierarchy/fixtures-existence';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -225,6 +226,9 @@ function expectSound(
   years: readonly number[],
 ): void {
   expect(incons(done.state)).toEqual([]);
+  // 読み込みの検査は、下位領域の居ない年の集約地物と上位領域の居ない年の直轄領の記録を
+  // 言わない（B372）。確定がその年の記録を切ったことは、記録を直接見て確かめる。
+  expect(recordsLeftWithoutExistence(done.state.histories, calendar)).toEqual([]);
   expect(JSON.stringify(serialize(done.undo))).toBe(JSON.stringify(serialize(before)));
   expect(JSON.stringify(serialize(done.redo))).toBe(JSON.stringify(serialize(done.state)));
   const re = reopen(done.state);
