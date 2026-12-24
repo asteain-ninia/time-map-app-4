@@ -9,7 +9,7 @@
 // same `editable` judgment as the sidebar (教訓 5.13) — here, view-only renders
 // the document read-only; the edit form lives in the sidebar panel.
 
-import type { Feature } from '../../domain/feature';
+import { visibleFeatureName, type Feature } from '../../domain/feature';
 
 import { DraggablePanel } from '../shell/DraggablePanel';
 import type { Point } from '../shell/drag';
@@ -43,11 +43,12 @@ export function DetailPanel(props: DetailPanelProps): JSX.Element {
     onFocusPanel,
     onClose,
   } = props;
+  const shownName = visibleFeatureName(feature) ?? PROPERTY_STRINGS.unnamedFeature;
 
   return (
     <DraggablePanel
       id={id}
-      title={`${PROPERTY_STRINGS.detailPanelTitlePrefix}${feature.attributes.name}`}
+      title={`${PROPERTY_STRINGS.detailPanelTitlePrefix}${shownName}`}
       initialPosition={initialPosition}
       zIndex={zIndex}
       {...(onFocusPanel ? { onFocusPanel } : {})}
@@ -59,7 +60,7 @@ export function DetailPanel(props: DetailPanelProps): JSX.Element {
           <dl>
             <dt>{PROPERTY_STRINGS.nameLabel}</dt>
             <dd>
-              {feature.attributes.name}{' '}
+              {shownName}{' '}
               {/* 地物の形（点・線・末端地物・集約地物）。「種別」は利用者が付けた種別ラベルなので別に出す。 */}
               <span className="detail-panel__structure" data-testid="detail-panel-structure">
                 {featureKindJaLabel(feature.kind)}
