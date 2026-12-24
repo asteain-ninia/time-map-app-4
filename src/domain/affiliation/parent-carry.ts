@@ -695,7 +695,8 @@ export interface ParentAbsence {
  * 再び現れる年が止まった後でも、その区間の終わりとして言う。
  * 居なくならなければ null。移す地物が数えられない年（下位領域の無い集約地物を
  * 移すときの、その地物が存在しない年）は、最上位になる相手が居ないので予告しない。
- * `index` は確定の前の記録の索引（画面は記録 1 式ごとに覚えたものを渡す）。純粋。
+ * `index` は確定の前の記録の索引（画面は記録 1 式ごとに覚えたものを渡す）。
+ * `carryAcrossAbsence` は板で選んだ止め方（B561）。指定しなければ確定と同じ従来の既定値。純粋。
  */
 export function upcomingParentAbsence(
   histories: readonly FeatureHistory[],
@@ -704,6 +705,7 @@ export function upcomingParentAbsence(
   targetIds: readonly FeatureId[],
   calendar: Calendar,
   index: ExistenceIndex = existenceIndexOf(histories, calendar),
+  carryAcrossAbsence?: CarryAcrossAbsence,
 ): ParentAbsence | null {
   const plans = planParentCarry(
     histories,
@@ -712,6 +714,7 @@ export function upcomingParentAbsence(
     at,
     calendar,
     index,
+    carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence },
   );
   const gainingDuring = gainingDuringOf(index, plans);
   let from: TimePoint | null = null;
