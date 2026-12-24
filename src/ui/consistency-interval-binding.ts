@@ -743,9 +743,15 @@ export function editRecordSteps(
       // 手前の操作の自動配色で色が変わっていれば、触っていない項目はその値に合わせる（1 つずつ保存すれば、欄が
       // 新しい色を出した後の保存になる）。
       const shown = featureByIdAt(root, step.editTime, step.featureId);
-      const attributes = shown === undefined
+      const rebased = shown === undefined
         ? step.attributes
         : rebasePropertyValues(step.attributes, valuesFromFeature(shown), valuesFromFeature(feature));
+      // 自動配色の許可を切った保存では、切ったときに見えていた色を残す（FR-100）。見えていた色は保存の前の自動の色と
+      // 同じ値なので、触っていない項目と区別できず、付け替えると、手前の操作で塗り直された色が手動の色になる。
+      const { fillColor, fillOpacity, selectedColor, selectedOpacity } = step.attributes;
+      const attributes = shown?.color.autoColorEnabled === true && !step.attributes.autoColorEnabled
+        ? { ...rebased, fillColor, fillOpacity, selectedColor, selectedOpacity }
+        : rebased;
       state = applyEditProposal(
         before,
         createEditProposal(step.featureId, step.editTime, {

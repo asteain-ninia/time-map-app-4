@@ -821,6 +821,13 @@ export function useAnchorIntervalDispatch({
       },
       dispatchPropertySave: (steps, onCommitted) => {
         const before = store.getState();
+        // 名前などと一緒には保存できない形は、確認に答えても変わらないので、聞く前に断る。断りの文は確定が選ぶ
+        // （存続期間だけでも断られるなら、その理由を言う）。下のループは途中の操作までしか当てないので、選べない。
+        const whole = editRecordSteps(before.domain, steps);
+        if (!whole.ok && refusesSavingTogether(whole.reason)) {
+          commitSteps(steps);
+          return;
+        }
         // 確認が要る操作は、その操作の手前まで当てた根で材料を作り、1 枚ずつ聞く。答えを持たせて同じ保存を
         // 最初からやり直すので、途中で取りやめれば何も確定しない。
         for (const [k, original] of steps.entries()) {
@@ -833,14 +840,6 @@ export function useAnchorIntervalDispatch({
             : unendQuestion(root, step, calendar);
           if (question === null) continue;
           if (before.refuseEditDuringLoad() || !canEdit(before.mode) || askingRef.current) return;
-          const answeredSteps = (choice?: string): readonly PropertySaveStep[] =>
-            steps.map((s, i) => (i === k ? question.approve(choice) : s));
-          // 承認しても必ず断られる形（名前などと一緒には保存できない）は、聞く前に、確定と同じ理由で断る。
-          const approved = editRecordSteps(before.domain, answeredSteps());
-          if (!approved.ok && refusesSavingTogether(approved.reason)) {
-            commitSteps(answeredSteps());
-            return;
-          }
           const propertyDraft = propertyDraftStatus.readReplacementDraft();
           let answered = false;
           const close = (): void => {
@@ -863,7 +862,7 @@ export function useAnchorIntervalDispatch({
               }
               try {
                 anchorIntervalDispatchRef.current?.dispatchPropertySave(
-                  answeredSteps(choice),
+                  steps.map((s, i) => (i === k ? question.approve(choice) : s)),
                   onCommitted,
                 );
               } catch (err) {
