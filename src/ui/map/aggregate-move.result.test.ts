@@ -198,10 +198,10 @@ describe('集約地物を動かした確定の文', () => {
   });
 
   it('後の年へ引き継いだら両方の経路で同じ文を添える', () => {
-    const note = editCommitNote(directAggregateMoveResult(plan), { fromYear: 1000, toYear: 1500, anchorCount: 2 });
-    expect(note).toContain(APP_STRINGS.vertexCarriedForward(1000, 1500, 2));
-    expect(editCommitNote(null, { fromYear: 1000, toYear: 1500, anchorCount: 2 })).toBe(
-      APP_STRINGS.vertexCarriedForwardSentence(1000, 1500, 2),
+    const note = editCommitNote(directAggregateMoveResult(plan), { from: timePointYear(1000), to: timePointYear(1500), anchorCount: 2 });
+    expect(note).toContain(APP_STRINGS.vertexCarriedForward('1000年', '1500年', 2));
+    expect(editCommitNote(null, { from: timePointYear(1000), to: timePointYear(1500), anchorCount: 2 })).toBe(
+      APP_STRINGS.vertexCarriedForwardSentence('1000年', '1500年', 2),
     );
   });
 });

@@ -22,7 +22,7 @@ import {
 } from './vertex-carry-forward';
 import { createEditProposal } from '../consistency/types';
 import { getCalendar } from '../time/calendar';
-import { timePointYear } from '../time/time-point';
+import { timePointYear, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createLeafFeature, type LeafFeature } from '../feature';
 import { createShape, createTerritoryRing } from '../ring';
@@ -79,9 +79,9 @@ function sharedTriangle(
 function seedAdd(
   root: DomainProject,
   leaf: ReturnType<typeof sharedTriangle>,
-  year: number,
+  at: number | TimePoint,
 ): DomainProject {
-  const proposal = createEditProposal(leaf.feature.id, timePointYear(year), {
+  const proposal = createEditProposal(leaf.feature.id, typeof at === 'number' ? timePointYear(at) : at, {
     feature: leaf.feature,
     vertices: leaf.vertices,
     sharedCandidateIds: new Map(),
@@ -226,11 +226,24 @@ describe('A1: 年をまたいで共有した頂点が後の年で元に戻らな
 
     const report = reportVertexCarryForward(project, proposal, calendar);
     expect(report.anchorCount).toBe(1);
-    expect(report.firstYear).toBe(1500);
+    expect(report.firstStart).toEqual(timePointYear(1500));
 
     // 予告した本数と、実際に新座標へ変わった錨の本数が一致する。
     const applied = applyEditProposal(project, proposal, calendar);
     expect(sharedCoordIn(applied, 'f-b', 1500)).toEqual(NEW);
+  });
+
+  it('同じ年に始まる記録が 2 件あるときは、月日の古い方を最初の時点として言う（B540）', () => {
+    const july = timePointYearMonthDay(1500, 7, 15);
+    const march = timePointYearMonthDay(1500, 3, 1);
+    let project = seedAdd(emptyProject(), sharedTriangle('f-a', 'va-1', 'va-2', 0), 0);
+    project = seedAdd(project, sharedTriangle('f-b', 'vb-1', 'vb-2', 5), july);
+    project = seedAdd(project, sharedTriangle('f-c', 'vc-1', 'vc-2', 10), march);
+    const proposal = createEditProposal(asFeatureId('f-a'), timePointYear(0), {
+      feature: featureIn(project, 'f-a', 0),
+      vertices: [createVertex(SHARED, NEW)],
+    } satisfies FeatureSnapshot);
+    expect(reportVertexCarryForward(project, proposal, calendar)).toEqual({ anchorCount: 2, firstStart: march });
   });
 
   it('後ろに錨が無ければ何も予告しない', () => {
@@ -241,7 +254,7 @@ describe('A1: 年をまたいで共有した頂点が後の年で元に戻らな
     } satisfies FeatureSnapshot);
     expect(reportVertexCarryForward(project, proposal, calendar)).toEqual({
       anchorCount: 0,
-      firstYear: null,
+      firstStart: null,
     });
   });
 });

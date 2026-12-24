@@ -49,7 +49,7 @@ import { isTextEntryElement } from '../shell/focus-guard';
 import type { OptionBarAction } from '../shell/option-bar';
 import { canEdit } from '../shell/permissions';
 import { EDIT_MODE } from '../state/session';
-import type { SessionStore } from '../state/store';
+import { type MoveTime, type SessionStore } from '../state/store';
 import { formatTimePoint } from '../timeline/time-display';
 import { useRowTimeMove } from '../timeline/useRowTimeMove';
 
@@ -107,6 +107,8 @@ export interface FeatureLedgerProps<S> {
   readonly getTime: () => TimePoint;
   /** 行を選んだら視点を合わせる（U-4）。 */
   readonly onFocusFeatureCamera?: (featureId: FeatureId) => void;
+  /** 年を移る口（B541）。省略すると店の `setCurrentTime` を直接呼ぶ。 */
+  readonly onMoveTime?: MoveTime;
   /** 別の行を選ぶ前に、右の欄の打ちかけへの返事を待つ（B385）。 */
   readonly askBeforeRowSelect?: (featureId: FeatureId, proceed: () => void, validate: () => boolean) => boolean;
   /** その場編集（名前・種別）。合成ルートが `recordCommand` の 1 本へ繋ぐ。 */
@@ -514,6 +516,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     getRoot,
     getTime,
     onFocusFeatureCamera,
+    onMoveTime,
     askBeforeRowSelect,
     onQuickEdit,
     onRefusal,
@@ -911,6 +914,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     store,
     getCalendar(getRoot().settings.calendarId),
     statusMessages,
+    onMoveTime,
   );
 
   // 道具を捨てると視点を合わせる可否が変わる。確認を終えた時点の関数を使う。

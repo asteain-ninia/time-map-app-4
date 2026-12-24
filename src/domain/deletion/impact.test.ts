@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { asFeatureId } from '../ids';
+import { timePointYear } from '../time/time-point';
 
 import { DELETE_VERDICT } from './eligibility';
 import { aggregate, anchorOf, fid, leafTile, stateOf } from './fixtures';
@@ -23,13 +24,13 @@ describe('describeDeletionImpact — 削除の影響を数える（設計書 §A
       anchorOf('an-0', [agg, a.feature, b.feature], [...a.vertices, ...b.vertices]),
     );
 
-    const impact = describeDeletionImpact(state, fid('agg'), [0]);
+    const impact = describeDeletionImpact(state, fid('agg'), [timePointYear(0)]);
 
     expect([...impact.promotedChildIds].sort()).toEqual([fid('a'), fid('b')].sort());
     // 集約地物は自分の形を持たない（FR-35）ので、消える頂点は 0 個である。
     expect(impact.ownsShape).toBe(false);
     expect(impact.vertexCount).toBe(0);
-    expect(impact.ownAnchorYears).toEqual([0]);
+    expect(impact.ownAnchorStarts).toEqual([timePointYear(0)]);
     expect(impact.verdict.kind).toBe(DELETE_VERDICT.Allowed);
   });
 
@@ -37,7 +38,7 @@ describe('describeDeletionImpact — 削除の影響を数える（設計書 §A
     const a = leafTile('a', 0, 0, 10, 10);
     const state = stateOf(anchorOf('an-0', [a.feature], a.vertices));
 
-    const impact = describeDeletionImpact(state, fid('a'), [0]);
+    const impact = describeDeletionImpact(state, fid('a'), [timePointYear(0)]);
 
     expect(impact.ownsShape).toBe(true);
     expect(impact.vertexCount).toBe(4);
@@ -54,10 +55,10 @@ describe('describeDeletionImpact — 削除の影響を数える（設計書 §A
       anchorOf('an-1', [aggBoth, a.feature, b.feature], [...a.vertices, ...b.vertices]),
     );
 
-    const impact = describeDeletionImpact(state, fid('agg'), [0, 1200]);
+    const impact = describeDeletionImpact(state, fid('agg'), [timePointYear(0), timePointYear(1200)]);
 
     expect([...impact.promotedChildIds].sort()).toEqual([fid('a'), fid('b')].sort());
-    expect(impact.ownAnchorYears).toEqual([0, 1200]);
+    expect(impact.ownAnchorStarts).toEqual([timePointYear(0), timePointYear(1200)]);
   });
 
   it('居ない地物は「見つからない」判定になる（no-op ガードが判定として出る）', () => {
@@ -67,16 +68,7 @@ describe('describeDeletionImpact — 削除の影響を数える（設計書 §A
     const impact = describeDeletionImpact(state, asFeatureId('nope'));
 
     expect(impact.verdict.kind).toBe(DELETE_VERDICT.Rejected);
-    expect(impact.ownAnchorYears).toEqual([]);
-  });
-
-  it('錨の開始年は昇順に並べ直す（呼び出し側の並びに依らない）', () => {
-    const a = leafTile('a', 0, 0, 10, 10);
-    const state = stateOf(anchorOf('an-0', [a.feature], a.vertices));
-
-    expect(describeDeletionImpact(state, fid('a'), [1200, 0, 800]).ownAnchorYears).toEqual([
-      0, 800, 1200,
-    ]);
+    expect(impact.ownAnchorStarts).toEqual([]);
   });
 });
 

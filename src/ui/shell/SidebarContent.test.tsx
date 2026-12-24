@@ -891,7 +891,7 @@ describe('SidebarContent — 名前の入力中に立った捨てる確認（B41
         showParent: false,
         parentCandidates: [],
         defaultParentId: null,
-        currentYear: 1000,
+        currentTime: timePointYear(1000),
         onChooseParent: vi.fn(),
         onSave: vi.fn(),
         onCancel: vi.fn(),

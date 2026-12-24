@@ -48,8 +48,8 @@ export const APP_STRINGS = {
    * 前へ引き継ぐ。何年の記録に効いたかを言わないと、利用者は「この年しか直っていない」と
    * 思い込む（設計書 §H.5 は結果を過去形で言い切り、副次的な結果を丸括弧で添える書式）。
    */
-  vertexCarriedForward: (fromYear: number, toYear: number, count: number): string =>
-    `${String(fromYear)}年の頂点の移動を、${String(toYear)}年以降の記録 ${String(count)} 件にも反映しました`,
+  vertexCarriedForward: (from: string, to: string, count: number): string =>
+    `${from}の頂点の移動を、${to}以降の記録 ${String(count)} 件にも反映しました`,
   /**
    * 増分 3 の手直し A5: 1 回の移動で経度を半周以上動かした（技術方針 §6.8 / N-51）。
    * 追加の道具が断るのと同じ規則を、編集にも効かせたときの文。
@@ -141,8 +141,8 @@ export const APP_STRINGS = {
   moveAggregateTrimmed: (leafCount: number): string =>
     `下位領域 ${String(leafCount)} 件は重なりの解決で削りました。`,
   /** 文の続きに置く形（{@link vertexCarriedForward} に句点を足す）。 */
-  vertexCarriedForwardSentence: (fromYear: number, toYear: number, count: number): string =>
-    `${String(fromYear)}年の頂点の移動を、${String(toYear)}年以降の記録 ${String(count)} 件にも反映しました。`,
+  vertexCarriedForwardSentence: (from: string, to: string, count: number): string =>
+    `${from}の頂点の移動を、${to}以降の記録 ${String(count)} 件にも反映しました。`,
   /** 頂点や面を引いている最中に、年を動かす操作が来たとき（押した年に記録するので効かない）。 */
   dragHoldsTime: '引いている間は年を動かせません。離してから動かしてください。',
   /** 再生中に頂点や面を引き始めたとき。 */

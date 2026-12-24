@@ -8,9 +8,10 @@ import { useCallback, useRef } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { Calendar } from '../../domain/time/calendar';
+import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { StatusMessageStore } from '../shell/status-message';
-import { TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';
+import { TIME_CHANGE_SOURCE, type MoveTime, type SessionStore } from '../state/store';
 
 import { RAIL_STRINGS } from './rail-strings';
 import { formatTimePoint } from './time-display';
@@ -22,13 +23,16 @@ import { outOfRangeMessageFor } from './useTimeline';
  *
  * 断りは時間軸の断りと同じく状態行だけに出す。画面上部の「次の一手」にも出すと、ほかの入口で年を動かした
  * 後も残り、構えている道具の案内も隠れる。
+ *
+ * `moveTime` は年を移ったことを言う口（B541）。省略すると店の `setCurrentTime` を直接呼ぶ。
  */
 export function useRowTimeMove<S>(
   store: StoreApi<SessionStore<S>>,
   calendar: Calendar,
   statusMessages: StatusMessageStore | undefined,
+  moveTime?: MoveTime,
 ): (point: TimePoint, onArrived: () => void, onStayed?: () => void) => void {
-  // ここで出した断りの文。状態行の文は自分では消えないので、まだ出ていれば、動いた事実で置き換える。
+  // ここで出した断りの文。状態行の文は自分では消えないので、まだ出ていれば、着いた時点で置き換える。
   const refusedRef = useRef<string | null>(null);
   return useCallback(
     (point, onArrived, onStayed) => {
@@ -40,14 +44,16 @@ export function useRowTimeMove<S>(
         statusMessages?.failure(message);
         return;
       }
-      s.setCurrentTime(point, TIME_CHANGE_SOURCE.AnchorSync, () => {
+      // 移ったことを口が言うなら、同じ文を重ねない。もうその時点に居るときは、口は何も言わない。
+      const announced = moveTime !== undefined && compare(s.currentTime, point, calendar) !== 0;
+      (moveTime ?? s.setCurrentTime)(point, TIME_CHANGE_SOURCE.AnchorSync, () => {
         onArrived();
         const refused = refusedRef.current;
         refusedRef.current = null;
-        if (refused === null || statusMessages?.get()?.text !== refused) return;
+        if (announced || refused === null || statusMessages?.get()?.text !== refused) return;
         statusMessages.notice(RAIL_STRINGS.movedTo(formatTimePoint(point)));
       });
     },
-    [store, calendar, statusMessages],
+    [store, calendar, statusMessages, moveTime],
   );
 }

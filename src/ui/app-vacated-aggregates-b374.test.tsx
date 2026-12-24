@@ -409,6 +409,7 @@ describe('歴史の錨の削除', () => {
           ? PROPERTY_STRINGS.endHereDoneCascadedRecordKept('国 N')
           : PROPERTY_STRINGS.endHereDoneCascadedWhole('国 N'),
       );
+      expect(status.split('国 N')).toHaveLength(2);
     }
     expect(existsAt(after, 'd', 1025)).toBe(false);
     expect(never(after).filter((id) => !never(before).includes(id))).toEqual(extra === 'domain' ? ['N'] : []);
