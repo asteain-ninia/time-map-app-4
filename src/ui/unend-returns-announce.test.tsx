@@ -23,7 +23,7 @@ import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-p
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { PROPERTY_DECISION } from '../domain/merge/decision';
-import { buildMergeProposal, MERGE_LATER_ANCHORS, MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
+import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { timePointYear } from '../domain/time/time-point';
@@ -84,7 +84,7 @@ function reparent(root: DomainProject, year: number, targets: readonly string[],
   return res.state;
 }
 
-/** `year` 年に `targetIds` を合体（結合）する（新しい素性。結ぶ地物の後の年の錨は「再び現れる」）。結果地物の id も返す。 */
+/** `year` 年に `targetIds` を合体（結合）する（新しい素性）。結果地物の id も返す。 */
 function merge(
   root: DomainProject,
   year: number,
@@ -100,7 +100,6 @@ function merge(
     parentDecision: decision,
     propertyDecision: { kind: PROPERTY_DECISION.New, properties: { attributes: createBasicAttributes(`結合${String(year)}`, year, year), color: COLOR } },
     ids: { nextFeatureId: m.feature, nextVertexId: m.vertex, nextRingId: m.ring },
-    laterAnchors: MERGE_LATER_ANCHORS.Reappear,
   });
   if (r.status !== MERGE_STATUS.Proposal) throw new Error(`proposal:${r.status}`);
   const res = createLiveMergeBinding({ getRoot: () => root, nextVertexId: m.vertex, nextRingId: m.ring }).startProcess(

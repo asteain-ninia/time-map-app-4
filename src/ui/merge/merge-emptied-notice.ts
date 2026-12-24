@@ -14,7 +14,6 @@ import {
 } from '../../domain/affiliation/emptied-parents';
 import { featureDisplayName, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
-import type { MergeLaterAnchors } from '../../domain/merge/decision';
 import { planMergeLater } from '../../domain/merge/later-anchors';
 import { mergeEndingTargets } from '../../domain/merge/proposal';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
@@ -28,15 +27,13 @@ import { REPARENT_STRINGS, REPARENT_TEXT } from '../reparent/strings';
  * 下に置くときの予告の文（無ければ空）。1. 下位領域を全て失って自動で消える上位領域、2. もともと下位領域を
  * 持たないので一緒に消える集約地物、3. 後の年に消える・再び現れる年（確定の年に消えるものが無くても、後の年に
  * だけ消える上位領域があれば言う。B242）。`features` は結ぶの提案に渡すのと
- * 同じ、`at` の年の地物（`live-lookup.ts` の `featuresAt`）。`laterAnchors` はダイアログで選んだ、結合で消える
- * 地物の後の年の錨の扱い（再び現れる年が変わる）。
+ * 同じ、`at` の年の地物（`live-lookup.ts` の `featuresAt`）。
  */
 export function mergeEmptiedNotice(
   histories: readonly FeatureHistory[],
   features: readonly Feature[],
   targetIds: readonly FeatureId[],
   gainingParentId: FeatureId | undefined,
-  laterAnchors: MergeLaterAnchors,
   at: TimePoint,
   calendar: Calendar,
 ): readonly string[] {
@@ -66,7 +63,7 @@ export function mergeEmptiedNotice(
         gainingParentId,
         at,
         calendar,
-        planMergeLater(histories, targetIds, endingIds, gainingParentId, at, laterAnchors, calendar).leaving,
+        planMergeLater(histories, targetIds, endingIds, gainingParentId, at, calendar).leaving,
       ),
       features,
       at,

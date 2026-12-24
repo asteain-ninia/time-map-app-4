@@ -1,0 +1,85 @@
+// 色の書き込み（`recolor-at-time.ts`）は、見ている年の歴史の錨だけに書く。`intoLaterAnchors` に挙げた地物だけは、より新しい
+// 年の歴史の錨のうち、見ている年の書き込む前の色と同じ色のものにも同じ色を書く。まとめ書きと 1 件ずつの両方の入口で確かめる。
+//
+//   npx vitest run src/domain/editing/recolor-at-time.later-anchors.test.ts
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchor, createAnchorSnapshot } from '../anchor';
+import { createAnchorEntry, type AnchorEntry } from '../anchor-series';
+import { createBasicAttributes, createColorInfo, type ColorInfo } from '../attributes';
+import { createLeafFeature, referencedVertexIds, type Feature } from '../feature';
+import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import { createShape, createTerritoryRing } from '../ring';
+import { getCalendar } from '../time/calendar';
+import { timePointYear } from '../time/time-point';
+import { createVertex, createVertexStore } from '../vertex';
+
+import { rewriteFeatureColorAtTime, rewriteFeatureColorsAtTime } from './recolor-at-time';
+
+const calendar = getCalendar('gregorian');
+const auto = (fill: string): ColorInfo => createColorInfo(true, fill, fill, '#0d0d0d');
+const BLUE = auto('#90caf9');
+const RED = auto('#ff0000');
+/** 利用者が決めた色（自動配色は無効）。 */
+const MANUAL = createColorInfo(false, '#123456', '#123456', '#0d0d0d');
+
+function leaf(id: string, color: ColorInfo): Feature {
+  const vids = [0, 1, 2].map((k) => asVertexId(`${id}-v${String(k)}`));
+  return createLeafFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), color, createShape([createTerritoryRing(asRingId(`${id}-r`), vids)]));
+}
+
+function entry(id: string, color: ColorInfo, start: number): AnchorEntry {
+  const feature = leaf(id, color);
+  const store = createVertexStore(referencedVertexIds(feature).map((v, i) => createVertex(v, { lon: i, lat: 0 })));
+  return createAnchorEntry(createAnchor(asAnchorId(`${id}@${String(start)}`), createAnchorSnapshot([feature], store)), timePointYear(start), null);
+}
+
+const history = (id: string, records: readonly (readonly [number, ColorInfo])[]): FeatureHistory => ({
+  featureId: asFeatureId(id),
+  series: { entries: records.map(([start, color]) => entry(id, color, start)) },
+});
+
+/** 地物 `id` の歴史の錨ごとの塗りの色（「年:色」）。 */
+const fills = (histories: readonly FeatureHistory[], id: string): readonly string[] =>
+  (histories.find((h) => h.featureId === asFeatureId(id))?.series.entries ?? []).map(
+    (e) => `${String(e.start.year)}:${e.anchor.snapshot.features.find((f) => f.id === asFeatureId(id))?.color.fillColor ?? '-'}`,
+  );
+
+// X は 0・100・200・300 年に、Y は 0・100 年に歴史の錨を持つ。X の 200 年だけは利用者が決めた色。
+const base: readonly FeatureHistory[] = [
+  history('X', [[0, BLUE], [100, BLUE], [200, MANUAL], [300, BLUE]]),
+  history('Y', [[0, BLUE], [100, BLUE]]),
+];
+const AT = timePointYear(50);
+const writes = [
+  { featureId: asFeatureId('X'), color: RED },
+  { featureId: asFeatureId('Y'), color: RED },
+];
+
+describe('色の書き込みが、後の年の歴史の錨へ色を付ける地物', () => {
+  it('挙げた地物は、書き込む前と同じ色の後の年の歴史の錨にも色が付く。違う色の錨と、挙げていない地物の錨は変わらない', () => {
+    const next = rewriteFeatureColorsAtTime(base, writes, AT, calendar, new Set<FeatureId>([asFeatureId('X')]));
+    expect(fills(next, 'X')).toEqual(['0:#90caf9', '50:#ff0000', '100:#ff0000', '200:#123456', '300:#ff0000']);
+    expect(fills(next, 'Y')).toEqual(['0:#90caf9', '50:#ff0000', '100:#90caf9']);
+    // 色のほか（歴史の錨の番号・始まり・頂点）は変えない。
+    const before = base[0]!.series.entries[1]!;
+    const after = next[0]!.series.entries[2]!;
+    expect(after.anchor.id).toBe(before.anchor.id);
+    expect(after.start).toEqual(before.start);
+    expect(after.anchor.snapshot.vertices).toBe(before.anchor.snapshot.vertices);
+  });
+
+  it('挙げなければ、見ている年の歴史の錨だけに書く', () => {
+    const next = rewriteFeatureColorsAtTime(base, writes, AT, calendar);
+    expect(fills(next, 'X')).toEqual(['0:#90caf9', '50:#ff0000', '100:#90caf9', '200:#123456', '300:#90caf9']);
+  });
+
+  it('1 件ずつ書いても、まとめて書いたのと同じ記録になる', () => {
+    const later = new Set<FeatureId>([asFeatureId('X')]);
+    let one = base;
+    for (const w of writes) one = rewriteFeatureColorAtTime(one, w.featureId, w.color, AT, calendar, later);
+    expect(one).toEqual(rewriteFeatureColorsAtTime(base, writes, AT, calendar, later));
+  });
+});

@@ -36,7 +36,6 @@ import { executeSplit } from '../domain/knife/split-geometry';
 import { makeIdPorts } from '../domain/merge/fixtures';
 import {
   buildMergeProposal,
-  MERGE_LATER_ANCHORS,
   MERGE_STATUS,
   parentNone,
   propertyNew,
@@ -113,6 +112,7 @@ const history = (
   owner: string,
   entries: ReadonlyArray<{
     readonly year: number;
+    readonly end?: number;
     readonly features: readonly Feature[];
     readonly vertices: readonly Vertex[];
   }>,
@@ -126,6 +126,7 @@ const history = (
           vertices: createVertexStore(e.vertices),
         }),
         timePointYear(e.year),
+        e.end === undefined ? undefined : timePointYear(e.end),
       ),
     ),
   },
@@ -561,7 +562,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
     expect(loadIssues(result.state)).toEqual([]);
   });
 
-  it('結合: 相手が後の錨を持っても、結合した年で終わらせるので、結果の面はその錨に重ならない（B218）', () => {
+  it('結合: 相手が後の錨を持っても、相手は結合した年で終わるので、結果の面はその錨に重ならない（B218）', () => {
     const a = leaf('A');
     // B の西の辺の 2 頂点は、A の a1・a2 を共有する（隣と共有頂点でつなぐ）。
     const bBodies = shareCorners(bodies('b', box(10, 20, 0, 10)), [{ vertices: bodies('a', box(0, 10, 0, 10)) }]);
@@ -588,7 +589,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
     expect(loadIssues(result.state)).toEqual([]);
   });
 
-  it('結合: 相手が後の錨を持ち、その年から再び現れるなら、結果の面がその錨に重なる（競合解決で決める）', () => {
+  it('結合: 相手が時間的飛び地の後に戻るなら、相手が終わる年に結果地物からその部分が外れ、戻った相手と重ならない', () => {
     const a = leaf('A');
     // B の西の辺の 2 頂点は、A の a1・a2 を共有する（隣と共有頂点でつなぐ）。
     const bBodies = shareCorners(bodies('b', box(10, 20, 0, 10)), [{ vertices: bodies('a', box(0, 10, 0, 10)) }]);
@@ -597,7 +598,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
     const root = project([
       history('A', [{ year: 1000, features: [a], vertices: bodies('a', box(0, 10, 0, 10)) }]),
       history('B', [
-        { year: 1000, features: [b], vertices: bBodies },
+        { year: 1000, end: 1300, features: [b], vertices: bBodies },
         { year: 1500, features: [bLater], vertices: bBodies },
       ]),
     ]);
@@ -609,19 +610,15 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: attrs, color: COLOR }),
       ids: makeIdPorts(),
-      laterAnchors: MERGE_LATER_ANCHORS.Reappear,
     });
     if (built.status !== MERGE_STATUS.Proposal) throw new Error(built.status);
-    const proposal = toMergeEditProposal(built.proposal, T);
-    const binding = createLiveMergeBinding(access(root));
-    const first = paused(binding.startProcess(proposal));
-    expect(first.conflicts[0]!.slices).toEqual([timePointYear(1500)]);
-    const merged = first.conflicts[0]!.a.featureId === b.id ? first.conflicts[0]!.b.featureId : first.conflicts[0]!.a.featureId;
-    const result = binding.applyResolutionsFor(proposal)(
-      first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: b.id, adjustFeatureId: merged })),
-    );
+    const result = createLiveMergeBinding(access(root)).startProcess(toMergeEditProposal(built.proposal, T));
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     expect(loadIssues(result.state)).toEqual([]);
+    const startsOf = (id: FeatureId): number[] =>
+      result.state.histories.find((h) => h.featureId === id)!.series.entries.map((e) => e.start.year);
+    expect(startsOf(built.proposal.resultFeatureId)).toEqual([T.year, 1300]);
+    expect(startsOf(b.id)).toContain(1500);
   });
 
   describe('所属変更: 子が全部去って親の面が末端に戻る', () => {

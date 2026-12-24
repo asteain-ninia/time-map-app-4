@@ -36,8 +36,11 @@ afterEach(() => {
 
 const PAUSED = '重なりの解決を待っている変更';
 
-/** b は 1200 年で終わり、c は 1300 年から b の場所まで広がる（b の終わりを外すと重なる）。 */
-function laterOverlapWorld(): DomainProject {
+/**
+ * b は 1200 年で終わり、c は 1300 年から b の場所まで広がる（b の終わりを外すと重なる）。
+ * `bEnds` が偽なら、b は終わらず、1300 年から初めから重なっている。
+ */
+function laterOverlapWorld(bEnds = true): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10);
   const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
   const c = leafTile('c', 20, 0, 10, 10, undefined, [b]);
@@ -46,7 +49,7 @@ function laterOverlapWorld(): DomainProject {
     ...buildEmptyProject(),
     histories: [
       history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
-      history('b', [{ year: 1000, end: 1200, features: [b.feature], vertices: b.vertices }]),
+      history('b', [{ year: 1000, ...(bEnds ? { end: 1200 } : {}), features: [b.feature], vertices: b.vertices }]),
       history('c', [
         { year: 1000, features: [c.feature], vertices: c.vertices },
         { year: 1300, features: [wide.feature], vertices: wide.vertices },
@@ -90,6 +93,7 @@ async function mountEditing(world: DomainProject, selected?: string): Promise<Ap
       });
     },
   );
+  if (app.has('repair-dialog')) await app.click('repair-apply'); // 重なりを残す。
   await app.moveTo(1150);
   await app.click('mode-view');
   if (selected !== undefined) {
@@ -140,7 +144,7 @@ describe('B456: 重なりの画面で止まっている変更と終了の確認'
   });
 
   it('結合で止まっているときも、描きかけと言わない', async () => {
-    const app = await mountEditing(laterOverlapWorld());
+    const app = await mountEditing(laterOverlapWorld(false));
     act(() => app.store.getState().setFeatureMarks([fid('a'), fid('b')]));
     await app.click('tool-edit.merge');
     await app.click('merge-confirm');

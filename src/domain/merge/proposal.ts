@@ -9,7 +9,9 @@
 //      - 末端のみ: 各末端の形状の論理和 (U06 委譲) を取り 1 末端を新規生成。非隣接は
 //        全片を採用して飛び地を持つ単一末端にする (教訓 5.1 全片採用)。
 //      - 集約のみ: 各集約の直接下位領域を平坦化統合し、それらを下位に持つ 1 集約を
-//        新規生成。下位の同一性は保ち上位参照だけ付け替える。元集約は同一性終了。
+//        新規生成。下位の同一性は保ち上位参照だけ付け替える。元集約は同一性終了。元集約の
+//        直轄領を結果集約の 1 つにまとめるのは、後の年の記録も要るので確定がする
+//        (`result-direct-domain.ts`)。編集案には元の直轄領がそのまま並ぶ。
 //      - 混在: 集約の下位領域に末端を加えた 1 集約を新規生成。末端は同一性を保ち下位
 //        として継続。元集約は同一性終了。
 //   3. 共通フロー (FR-52): 上位領域決定 (U28 同型サブフロー再利用) とプロパティ決定を
@@ -26,10 +28,6 @@
 // 検証用の作業集合を組み、違反時は何も適用せず操作前状態相当の拒否を返す。
 
 import { createBasicAttributes, envelopeOfPeriods, type ColorInfo } from '../attributes';
-import { countLongEdgesInMultiPolygon } from '../geo/long-edge';
-import { periodicUnion, type PeriodicUnion } from '../promotion/periodic-union';
-import { netLonLatArea, sameLandAcrossSeam, shapeKeepsArea } from '../promotion/subtract-across-seam';
-import type { GeoMultiPolygon } from '../geometry/types';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -42,31 +40,18 @@ import {
 } from '../feature';
 import { resyncChildLists } from '../hierarchy/child-lists';
 import { buildForest, directChildIds, hasChildren, type Forest } from '../hierarchy/forest';
-import { resolveLeafShape } from '../hierarchy/resolve-shape';
-import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId, type ShapeToolIdPorts } from '../ids';
-import { isAlternationValid } from '../ring';
-import { buildPieceShape, buildRemap, createVertexPool, pieceCoordKey } from '../piece-vertices';
-import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { asFeatureId, asRingId, asVertexId, type FeatureId, type ShapeToolIdPorts } from '../ids';
+import type { Vertex, VertexStore } from '../vertex';
 import type { VertexRemap } from '../shared-vertex';
-import {
-  REUSE_ALWAYS,
-  seedFromGroups,
-  type VertexReuseCheck,
-  type VertexSeed,
-} from '../vertex-reuse';
-import { type WorldCoordinate } from '../coordinate';
+import { REUSE_ALWAYS, type VertexReuseCheck } from '../vertex-reuse';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import type { TimePoint } from '../time/time-point';
 import { PARENT_DECISION, type ParentDecision } from '../affiliation/decision';
 import { affiliationRejectMessage } from '../affiliation/messages';
 import { aggregatesEmptiedByMove } from '../affiliation/emptied-parents';
 import { mergeParentVerdict } from './candidates';
-import {
-  MERGE_LATER_ANCHORS,
-  PROPERTY_DECISION,
-  type MergeLaterAnchors,
-  type PropertyDecision,
-} from './decision';
+import { PROPERTY_DECISION, type PropertyDecision } from './decision';
+import { uniteLeafShapes } from './leaf-union';
 import {
   MERGE_REJECT,
   validateMergePreconditions,
@@ -146,13 +131,13 @@ export interface MergeProposal {
   readonly survivedTouchedIds: readonly FeatureId[];
   /** 旧→新頂点対応写像 (FR-95) — 結合の確定が隣の引用の付け替えに使う。末端のみ結合で非空。 */
   readonly vertexRemap: VertexRemap;
-  /** 結合で消える地物（`deletedIds`）の後の年の錨の扱い（B218。`decision.ts` の {@link MERGE_LATER_ANCHORS}）。 */
-  readonly laterAnchors: MergeLaterAnchors;
   /**
    * 結果地物の置き場（形を持つ末端）を集約地物 ＋ 直轄領に作り替えるときの、直轄領の名前（ダイアログの欄で付けた名前。
    * B249。所有者の答え 2026-12-10。所属変更の `AffiliationProposal.directDomainNameOverride` と同じ）。無ければ既定の名前。
    */
   readonly directDomainNameOverride?: string;
+  /** プロパティの引き継ぎ元に選んだ結合対象（新しく入力したなら無い）。結果地物の直轄領の手本を選ぶのに使う（`result-direct-domain.ts`）。 */
+  readonly propertySourceId?: FeatureId;
 }
 
 export interface MergeRejected {
@@ -189,95 +174,6 @@ function reject(
   return detail === undefined
     ? { status: MERGE_STATUS.Rejected, kind, message }
     : { status: MERGE_STATUS.Rejected, kind, message, detail };
-}
-
-// --- 末端のみ結合の形状論理和 (FR-51 / 教訓 5.1) ----------------------------
-
-/**
- * 和のどれかの輪が、頂点の組み立て（{@link buildPieceShape}）と同じ座標の鍵に畳んだとき、同じ鍵を
- * 2 回持つか。組み立ては同じ鍵に同じ頂点を当てるので、そのまま組み立てると 1 つの輪が同じ頂点 id を 2 回引く
- * （FR-32 に反する）。経度をちょうど一周する帯（−120〜240° の帯の両端）がこの形になる（GPT の審査）。
- * 経度の幅では決めない。幅が 360 度に届いても、両端の緯度が違えば鍵は重ならず、保存して読み直せる。
- */
-function ringRevisitsCoordinate(mp: GeoMultiPolygon): boolean {
-  for (const polygon of mp) {
-    for (const ring of polygon) {
-      const seen = new Set<string>();
-      for (const c of ring) {
-        const key = pieceCoordKey(c);
-        if (seen.has(key)) return true;
-        seen.add(key);
-      }
-    }
-  }
-  return false;
-}
-
-/** 末端対象群の形状を U06 の和で畳む。退化拒否は呼び出し側へ伝播。 */
-function unionLeafShapes(
-  forest: Forest,
-  store: VertexStore,
-  leafIds: readonly FeatureId[],
-): PeriodicUnion {
-  const keepPoints: WorldCoordinate[] = [];
-  for (const vid of collectLeafVertexIds(forest, leafIds)) {
-    const vertex = getVertex(store, vid);
-    if (vertex !== undefined) keepPoints.push(vertex.coordinate);
-  }
-  const areas: GeoMultiPolygon[] = [];
-  for (const id of leafIds) {
-    const f = forest.byId.get(id);
-    if (f === undefined || f.kind !== 'leaf') return { kind: 'rejected' };
-    const area = resolveLeafShape(f.shape, store);
-    if (area === undefined) return { kind: 'rejected' };
-    areas.push(area);
-  }
-  return periodicUnion(areas, keepPoints, 'record');
-}
-
-/**
- * 結合対象の末端が引いている頂点を、量子化した座標の鍵 → 元の頂点（id と体）で引ける表にする
- * （B136。分割・穴あけの `buildExistingSeed` と同じ作法）。和の輪に同じ座標が出てきたら、新しい
- * id を採番せずにこの頂点をそのまま使う。先に出た id が勝つ。
- */
-function buildExistingSeed(
-  forest: Forest,
-  store: VertexStore,
-  leafIds: readonly FeatureId[],
-  reusable: VertexReuseCheck,
-): VertexSeed {
-  // 使い回すのは `reusable` が認める頂点で、体が量子化の目盛りの上にあるものだけ（`vertex-reuse.ts`）。同じ座標の古い頂点の組は、
-  // 全部が使い回せるときだけ先の 1 つを種にする（分割の `seedFromGroups` と同じ規則）。
-  const byKey = new Map<string, Vertex[]>();
-  const seen = new Set<VertexId>();
-  for (const id of leafIds) {
-    const f = forest.byId.get(id);
-    if (f === undefined || f.kind !== 'leaf') continue;
-    for (const ring of f.shape.rings) {
-      for (const vid of ring.vertexIds) {
-        if (seen.has(vid)) continue;
-        seen.add(vid);
-        const vertex = getVertex(store, vid);
-        if (vertex === undefined) continue;
-        const key = pieceCoordKey(vertex.coordinate);
-        const list = byKey.get(key);
-        if (list === undefined) byKey.set(key, [vertex]);
-        else list.push(vertex);
-      }
-    }
-  }
-  return seedFromGroups(byKey, reusable);
-}
-
-/** 末端地物群が参照する全頂点 ID。 */
-function collectLeafVertexIds(forest: Forest, leafIds: readonly FeatureId[]): ReadonlySet<VertexId> {
-  const set = new Set<VertexId>();
-  for (const id of leafIds) {
-    const f = forest.byId.get(id);
-    if (f === undefined || f.kind !== 'leaf') continue;
-    for (const ring of f.shape.rings) for (const vid of ring.vertexIds) set.add(vid);
-  }
-  return set;
 }
 
 // --- プロパティ決定の実体化 (FR-52) -----------------------------------------
@@ -381,8 +277,6 @@ export interface BuildMergeProposalInput {
    * 使い回す（後の錨が無い場面・テスト用）。
    */
   readonly reusable?: VertexReuseCheck;
-  /** 結合で消える地物の後の年の錨の扱い（B218）。省略時は「結合した年で終わらせる」。 */
-  readonly laterAnchors?: MergeLaterAnchors;
   /** 置き場の直轄領の名前（{@link MergeProposal.directDomainNameOverride}）。空文字は「指定なし」。 */
   readonly directDomainNameOverride?: string;
 }
@@ -489,8 +383,8 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
     status: MERGE_STATUS.Proposal,
     proposal: {
       ...assembled.proposal,
-      ...(input.laterAnchors === undefined ? {} : { laterAnchors: input.laterAnchors }),
       ...(nameOverride === '' ? {} : { directDomainNameOverride: nameOverride }),
+      ...(propertyDecision.kind === PROPERTY_DECISION.Inherit ? { propertySourceId: propertyDecision.sourceId } : {}),
     },
   };
 }
@@ -519,41 +413,14 @@ function assembleLeafOnly(
   ids: ShapeToolIdPorts,
   reusable: VertexReuseCheck,
 ): MergeProposalResult {
-  const unioned = unionLeafShapes(forest, vertices, targetIds);
-  if (unioned.kind === 'unrepresentable') return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
-  if (unioned.kind !== 'ok') {
+  // 形を持たない対象（下位領域の無い集約地物）は合わせられない。
+  const leaves = targetIds.map((id) => forest.byId.get(id)).filter((f): f is LeafFeature => f?.kind === 'leaf');
+  if (leaves.length !== targetIds.length) return reject('union-rejected', MSG_MERGE_UNION_REJECTED, { targetIds });
+  const united = uniteLeafShapes(leaves, vertices, ids, reusable);
+  if (united.kind !== 'ok') {
+    if (united.kind === 'long-edge') return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
+    if (united.kind === 'hierarchy') return reject('hierarchy', MSG_MERGE_INTERNAL, { resultFeatureId });
     return reject('union-rejected', MSG_MERGE_UNION_REJECTED, { targetIds });
-  }
-  // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に
-  // なるので、頂点を採番する前にここで断る。和が一直線上の頂点を消してできた長い辺は
-  // `unionLeafShapes` が元の頂点を挿し直して消す（B265）ので、ここに届くのは、挿し直しても
-  // 残る長い辺（格子の上でちょうど一直線ではない点を和が消した場合など）。`unioned.area` は
-  // `unionLeafShapes` が 1 本の枝へ寄せた後の **連続経度** の値であり、代表値へ畳むのは
-  // buildPieceShape の中である。代表値の列に掛けると正常な日付変更線またぎ
-  // (179° → −179°) が 358° と出て誤爆するので、必ず畳む前のこの位置で見る。述語は
-  // `domain/geo/long-edge.ts` の 1 本だけを呼ぶ (教訓 5.29 単一真実源)。
-  // 経度をちょうど一周する帯（−120〜240° など）も同じ理由・同じ文で断る。どの辺も短いが、畳むと両端が同じ
-  // 座標になり、外周が同じ頂点を 2 回引く（GPT の審査）。戻す前は 360 度の長い辺として断られていた形である。
-  if (countLongEdgesInMultiPolygon(unioned.area) > 0 || ringRevisitsCoordinate(unioned.area)) {
-    return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
-  }
-  // 座標の変わらない元の頂点は id と体をそのまま使う（B136。分割・穴あけと同じ作法。使い回せないものは
-  // `reusable` が除く）。輪は分割・穴あけと同じ 1 本で組む（§5.44）。
-  // 入れ子は和の出力のままの連続の座標で見て、寄せ直さない（B106。和の出力の輪はもともと 1 つの連続の枠に
-  // ある。輪を 1 本ずつ寄せ直すと、外周と穴が境の両側に分かれて穴が 1 周ずれる）。
-  const pool = createVertexPool();
-  const built = buildPieceShape(
-    unioned.area,
-    ids,
-    pool,
-    buildExistingSeed(forest, vertices, targetIds, reusable),
-  );
-  const recordedArea = resolveLeafShape(built.shape, createVertexStore(pool.vertices));
-  if (recordedArea === undefined || !shapeKeepsArea(built.shape, pool.vertices, netLonLatArea(unioned.area)) || !sameLandAcrossSeam(recordedArea, unioned.area)) {
-    return reject('union-rejected', MSG_MERGE_UNION_REJECTED, { targetIds });
-  }
-  if (!isAlternationValid(built.shape)) {
-    return reject('hierarchy', MSG_MERGE_INTERNAL, { resultFeatureId });
   }
 
   // 結果末端地物の生成 (新規 ID; 形状=論理和; 飛び地は複数領土リングで表現)。
@@ -562,14 +429,9 @@ function assembleLeafOnly(
     resultFeatureId,
     props.attributes,
     props.color,
-    built.shape,
+    united.shape,
     optional,
   );
-
-  // 旧→新頂点対応写像 (FR-95)。結合対象の各頂点の座標が、和の輪の点に当たれば対応づける。和で消えた頂点は
-  // 対応なし。座標の変わらない頂点は id をそのまま使う（{@link buildExistingSeed}）ので、普通の結合では空になる。
-  const targetVertexIds = collectLeafVertexIds(forest, targetIds);
-  const vertexRemap = buildRemap(vertices.byId, targetVertexIds, [built.byCoord]);
 
   // 同一性終了: 末端のみ結合では対象全件が消える (FR-50)。
   const deleted = new Set<FeatureId>(targetIds);
@@ -592,7 +454,7 @@ function assembleLeafOnly(
   // を誘発する (第7波 データ整合)。真に共有される頂点 (union 境界・集約の子境界) は結果地物が
   // 参照するため残り、無関係頂点だけが落ちる。写像の先の新頂点 body も
   // 結果末端が参照するため保持される。
-  const nextVertices = pruneVertexStore(addVertices(vertices, pool.vertices), synced.features);
+  const nextVertices = pruneVertexStore(addVertices(vertices, united.vertices), synced.features);
 
   const createdIds = [...realizedParent.createdIds, resultFeatureId];
   // 既存集約 (existing) の childIds を変更した場合のみ存続変更として報告する。新規 create
@@ -609,8 +471,7 @@ function assembleLeafOnly(
     deletedIds: [...deleted],
     emptiedIds: [...emptied],
     survivedTouchedIds,
-    vertexRemap,
-    laterAnchors: MERGE_LATER_ANCHORS.EndAtMerge,
+    vertexRemap: united.remap,
   };
   return { status: MERGE_STATUS.Proposal, proposal };
 }
@@ -682,7 +543,6 @@ function assembleAggregateResult(
     emptiedIds: [...emptied],
     survivedTouchedIds: [...new Set<FeatureId>([...continuingChildren, ...synced.changedIds])],
     vertexRemap: new Map(),
-    laterAnchors: MERGE_LATER_ANCHORS.EndAtMerge,
   };
   return { status: MERGE_STATUS.Proposal, proposal };
 }

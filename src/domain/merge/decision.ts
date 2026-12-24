@@ -50,17 +50,3 @@ export function propertyInherit(sourceId: FeatureId): PropertyDecision {
 export function propertyNew(properties: NewFeatureProperties): PropertyDecision {
   return { kind: PROPERTY_DECISION.New, properties };
 }
-
-// --- 結合で消える地物の後の年の錨の扱い (FR-50, B218) ---------------------------
-//
-// 所有者の答え（2026-11-23・2026-12-10）: 結合のダイアログで、結合で消える地物自身の後の年の錨を一覧で見せ、
-// まとめて選んでもらう。既定は「結合した年で終わらせる」（進め役の決定。所有者の裁定ではない）。
-
-export const MERGE_LATER_ANCHORS = {
-  /** (ア) 結合した年で終わらせる。下位領域の後の年の錨の上位領域は結果地物に変える。 */
-  EndAtMerge: 'end-at-merge',
-  /** (イ) 後の年の錨の年から、同じ地物として再び現れる（その間は時間的飛び地）。 */
-  Reappear: 'reappear',
-} as const;
-
-export type MergeLaterAnchors = (typeof MERGE_LATER_ANCHORS)[keyof typeof MERGE_LATER_ANCHORS];

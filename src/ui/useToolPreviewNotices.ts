@@ -17,10 +17,9 @@ import {
 } from '../domain/affiliation/index';
 import type { CarryAcrossAbsence, CarryDestination } from '../domain/affiliation/parent-carry';
 import { mergeParentAbsenceNotice, parentAbsenceNotice } from './shell/parent-absence-notice';
-import type { MergeLaterAnchors } from '../domain/merge/decision';
 import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
-import { mergeLaterAnchorLines } from './merge/merge-later-anchors-notice';
+import { mergeLaterNotice, type MergeLaterNotice } from './merge/merge-later-anchors-notice';
 import {
   reparentAbsenceCrossingLines,
   reparentCarryNotice,
@@ -39,9 +38,8 @@ export interface ToolPreviewNotices {
   readonly mergeEmptiedNoticeOf: (
     targetIds: readonly FeatureId[],
     gainingParentId: FeatureId | undefined,
-    laterAnchors: MergeLaterAnchors,
   ) => readonly string[];
-  readonly mergeLaterAnchorsNoticeOf: (targetIds: readonly FeatureId[]) => readonly string[];
+  readonly mergeLaterNoticeOf: (targetIds: readonly FeatureId[]) => MergeLaterNotice;
   readonly reparentCarryNoticeOf: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
@@ -161,11 +159,7 @@ export function useToolPreviewNotices(
   );
 
   const mergeEmptiedNoticeOf = useCallback(
-    (
-      targetIds: readonly FeatureId[],
-      gainingParentId: FeatureId | undefined,
-      laterAnchors: MergeLaterAnchors,
-    ): readonly string[] => {
+    (targetIds: readonly FeatureId[], gainingParentId: FeatureId | undefined): readonly string[] => {
       const s = store.getState();
       return mergeEmptiedNotice(
         s.domain.histories,
@@ -176,7 +170,6 @@ export function useToolPreviewNotices(
         ),
         targetIds,
         gainingParentId,
-        laterAnchors,
         s.currentTime,
         calendar,
       );
@@ -185,13 +178,13 @@ export function useToolPreviewNotices(
   );
 
   /**
-   * 結合で消える地物の後の年の錨の一覧の行（B218。結合のダイアログが使う）。数え方は確定と同じ `planMergeTargetFates`
-   * を、確定と同じく確定の前の記録に当てる。
+   * 結合した年より新しい年についての行（結果地物が引き継ぐ変化と、結合で消える地物の後の年の錨。B218。結合のダイアログが
+   * 使う）。確定と同じ計画を、確定と同じく確定の前の記録に当てる。
    */
-  const mergeLaterAnchorsNoticeOf = useCallback(
-    (targetIds: readonly FeatureId[]): readonly string[] => {
+  const mergeLaterNoticeOf = useCallback(
+    (targetIds: readonly FeatureId[]): MergeLaterNotice => {
       const s = store.getState();
-      return mergeLaterAnchorLines(
+      return mergeLaterNotice(
         s.domain.histories,
         featuresAt(s.domain, s.currentTime),
         targetIds,
@@ -299,7 +292,7 @@ export function useToolPreviewNotices(
     mergeParentAbsenceNoticeOf,
     mergeDirectDomainPreviewOf,
     mergeEmptiedNoticeOf,
-    mergeLaterAnchorsNoticeOf,
+    mergeLaterNoticeOf,
     reparentCarryNoticeOf,
     reparentAbsenceCrossingNoticeOf,
     reparentCycleNoticeOf,
