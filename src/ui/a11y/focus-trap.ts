@@ -228,14 +228,31 @@ export function useModalKeydown(
  * 焦点が別のモーダル（`aria-modal="true"`）の中にあるのは「落ちた」のではなく
  * 「上の確認が持っている」ので、そのままにする。上の確認が閉じれば、焦点の戻し
  * （`useRestoreFocus`）か、この引き戻しで自分の板へ返る。
+ *
+ * **焦点がどこにも無いときは、一拍置いて見直してから戻す**。部品から部品へ焦点が移る途中も、`document.activeElement`
+ * は `body` になる。文字を入力した欄から次の欄を押すと、その途中に `change` の知らせで画面が描き直されるので、
+ * すぐ根へ入れると、次の欄へ入るはずの焦点が打ち消される。`change` は `focusout` より早く届くので、
+ * `focusout` の行き先を見て途中かどうかを見分けることはできない。
  */
 export function useKeepFocusInModal(rootRef: RefObject<HTMLElement>): void {
+  const shownRootRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    const root = rootRef.current;
-    if (root === null) return;
-    const active = document.activeElement;
-    if (root.contains(active)) return;
-    if (active instanceof HTMLElement && active.closest('[aria-modal="true"]') !== null) return;
-    root.focus();
+    const keep = (): void => {
+      const root = rootRef.current;
+      if (root === null) return;
+      const active = document.activeElement;
+      if (root.contains(active)) return;
+      if (active instanceof HTMLElement && active.closest('[aria-modal="true"]') !== null) return;
+      root.focus();
+    };
+    // 開いた直後は、板の中に移る途中の焦点は無いので、すぐ入れる。
+    const opened = shownRootRef.current !== rootRef.current;
+    shownRootRef.current = rootRef.current;
+    if (opened || (document.activeElement !== null && document.activeElement !== document.body)) {
+      keep();
+      return undefined;
+    }
+    const timer = window.setTimeout(keep, 0);
+    return () => window.clearTimeout(timer);
   });
 }

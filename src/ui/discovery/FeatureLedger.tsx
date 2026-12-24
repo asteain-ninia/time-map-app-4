@@ -1937,6 +1937,7 @@ function BundleBar(props: {
             type="button"
             className="ledger__bundle-step"
             data-testid="bundle-clear"
+            title={BUNDLE_STRINGS.clearTitle}
             onClick={onClear}
           >
             {BUNDLE_STRINGS.clearLabel}
