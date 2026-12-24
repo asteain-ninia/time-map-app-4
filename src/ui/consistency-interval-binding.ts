@@ -10,6 +10,7 @@ import {
   type RejectedResult,
   type Resolution,
   createEditProposal,
+  startProcessSteps,
 } from '../domain/consistency/index';
 import {
   createCompositeCommand,
@@ -83,6 +84,7 @@ import { introducedOverlapsDetector } from './consistency-overlap-detector';
 import type { StopOf } from './consistency-resolution';
 import {
   runGuarded,
+  runStepped,
   checkTimeOver,
   bindPortsToProposal,
   createAccumulatingApply,
@@ -445,14 +447,20 @@ export interface IntervalSnapshot {
   readonly edited: EditedSteps;
 }
 
-/** 存続期間の編集を確定の手続きに掛けた結果。組み立てが断ったら U09 の理由をそのまま返す。 */
-export type IntervalProcessStart =
-  | { readonly ok: false; readonly reason: IntervalRejectReason }
+/** 確定の手続きに掛ける前の組み立て。組み立てが断ったら U09 の理由をそのまま返す。 */
+export type IntervalPreparation =
+  | {
+      readonly ok: false;
+      readonly reason: IntervalRejectReason;
+      /**
+       * 名前などと一緒には保存できないと断るときの、存続期間だけの提案。断りの文は「片方ずつなら保存できる」と言うので、
+       * 呼び手はこれを手続きに掛け、断られたら `reason` でなくその断りを言う。
+       */
+      readonly alone?: EditProposal<IntervalSnapshot>;
+    }
   | {
       readonly ok: true;
-      /** 確定した・板で止まった・断った（断りの `message` はそのまま状態行へ出せる文）。 */
-      readonly result: ProcessResult<DomainRoot>;
-      /** 止まったときに、板の適用の口（{@link LiveIntervalBinding.applyResolutionsFor}）へ渡す提案。 */
+      /** 手続き（{@link LiveIntervalBinding.startProcessWithProgress}）と、止まったときの板の適用の口へ渡す提案。 */
       readonly proposal: EditProposal<IntervalSnapshot>;
       readonly cascaded: readonly CascadedEnd[];
       /** 終わりを外す・後ろへ延ばした期間で元の所属へ戻した下位領域（5 回目の 1-1）。 */
@@ -469,8 +477,23 @@ export type IntervalProcessStart =
       readonly undoLabelAt: TimePoint;
     };
 
+/** 存続期間の編集を確定の手続きに掛けた結果（断りの `message` はそのまま状態行へ出せる文）。 */
+export type IntervalProcessStart =
+  | { readonly ok: false; readonly reason: IntervalRejectReason }
+  | (Extract<IntervalPreparation, { readonly ok: true }> & { readonly result: ProcessResult<DomainRoot> });
+
 export interface LiveIntervalBinding {
-  /** 操作を順に当てて、1 つの取り消し単位として確定の手続きに掛ける。どれか 1 つでも断られれば全体を断る。 */
+  /**
+   * 操作を順に当てて、1 つの取り消し単位の提案にする。どれか 1 つでも断られれば全体を断る。`edited` は、いまの根に
+   * 同じ操作を当てた結果が手元にあるときに渡す（大きな地図では 1 回に約 0.1 秒かかる）。
+   */
+  readonly prepare: (steps: readonly RecordEditStep[], edited?: ReturnType<typeof editRecordSteps>) => IntervalPreparation;
+  /** 組み立てた提案を、画面へ譲りながら確定の手続きに掛ける（B490）。画面からの確定はこれで進む。 */
+  readonly startProcessWithProgress: (
+    proposal: EditProposal<IntervalSnapshot>,
+    request: ProgressRequest<DomainRoot>,
+  ) => void;
+  /** 組み立てと手続きを、譲らずに最後まで進める。 */
   readonly start: (...steps: RecordEditStep[]) => IntervalProcessStart;
   readonly applyResolutionsFor: (
     proposal: EditProposal<IntervalSnapshot>,
@@ -985,36 +1008,37 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
     if (!again.ok || sameSettledColors(edited, again)) return null;
     return createEditProposal(featureId, anchorTime, { steps: snapshot.steps, base: root, edited: again });
   };
+  const prepare: LiveIntervalBinding['prepare'] = (steps, known) => {
+    const root = access.getRoot();
+    const edited = known ?? editRecordSteps(root, steps);
+    if (!edited.ok) {
+      const intervals = steps.filter((s) => 'op' in s);
+      if (intervals.length === 0 || !refusesSavingTogether(edited.reason)) return edited;
+      const alone = prepare(intervals);
+      return alone.ok ? { ...edited, alone: alone.proposal } : alone;
+    }
+    return {
+      ok: true,
+      proposal: createEditProposal<IntervalSnapshot>(steps[0]!.featureId, edited.effectAt, { steps, base: root, edited }),
+      cascaded: edited.cascaded,
+      restored: edited.restored,
+      leafPeriods: edited.leafPeriods,
+      recolored: edited.earlier.length > 0,
+      recolorAt: edited.recolorAt,
+      undoLabelAt: edited.undoLabelAt,
+    };
+  };
+  const startPortsFor = (proposal: EditProposal<IntervalSnapshot>): ConsistencyPorts<DomainRoot, IntervalSnapshot> =>
+    bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopFor(proposal));
+  const startProcess = (proposal: EditProposal<IntervalSnapshot>): ProcessResult<DomainRoot> =>
+    withIntervalText(runGuarded(access.getRoot(), proposal, startPortsFor(proposal)), proposal.snapshot);
   const start = (...steps: readonly RecordEditStep[]): IntervalProcessStart => {
-      const root = access.getRoot();
-      const edited = editRecordSteps(root, steps);
-      if (!edited.ok) {
-        // 一緒には保存できないと断る文は「片方ずつなら保存できる」と言うので、存続期間だけでも断られるなら、その理由を言う。
-        const intervals = steps.filter((s) => 'op' in s);
-        const alone = intervals.length > 0 && refusesSavingTogether(edited.reason) ? start(...intervals) : edited;
-        return alone.ok && alone.result.status !== PROCESS_STATUS.Rejected ? edited : alone;
-      }
-      const proposal = createEditProposal<IntervalSnapshot>(steps[0]!.featureId, edited.effectAt, {
-        steps,
-        base: root,
-        edited,
-      });
-      const result = runGuarded(
-        root,
-        proposal,
-        bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopFor(proposal)),
-      );
-      return {
-        ok: true,
-        result: withIntervalText(result, proposal.snapshot),
-        proposal,
-        cascaded: edited.cascaded,
-        restored: edited.restored,
-        leafPeriods: edited.leafPeriods,
-        recolored: edited.earlier.length > 0,
-        recolorAt: edited.recolorAt,
-        undoLabelAt: edited.undoLabelAt,
-      };
+    const prepared = prepare(steps);
+    if (prepared.ok) return { ...prepared, result: startProcess(prepared.proposal) };
+    const alone = prepared.alone === undefined ? undefined : start(...prepared.alone.snapshot.steps);
+    return alone?.ok === true && alone.result.status === PROCESS_STATUS.Rejected
+      ? alone
+      : { ok: false, reason: prepared.reason };
   };
   const applyFor = (proposal: EditProposal<IntervalSnapshot>) =>
     createAccumulatingApply(access, resolvePortsFor(proposal), proposal, spatialCache, detector, stopFor(proposal));
@@ -1024,6 +1048,10 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       (result) => withIntervalText(result, proposal.snapshot),
     );
   return {
+    prepare,
+    startProcessWithProgress: (proposal, request) =>
+      runStepped(access, (root) => startProcessSteps(root, proposal, startPortsFor(proposal)), request,
+        (result) => withIntervalText(result, proposal.snapshot)),
     start,
     // 重なりを解いた形で途中の自動配色が変わるなら、合わせ直した提案に同じ答えを当て直して、それを確定する。
     applyResolutionsFor: (proposal) => {

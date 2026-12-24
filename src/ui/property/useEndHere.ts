@@ -62,7 +62,6 @@ export interface EndHereDeps {
 }
 
 export interface EndHereHost {
-  readonly commitEndHere: (featureId: FeatureId, at: TimePoint, name: string, discardedDraft?: string) => void;
   readonly anchorStartEditStore: AnchorStartEditStore;
   readonly requestRailAnchorStartEdit: (entry: AnchorEntry) => void;
   readonly pendingRailAnchorDelete: {
@@ -106,9 +105,10 @@ export function useEndHere({
    *
    * ここは終わりを打つ本体（板を通った後も、板を出さない地物も、ここ 1 本を通る）。
    * `at` は **押した瞬間の年**（板が出ているあいだに年が動くことは無いが、控えた値で打つ）。
+   * `onCommitted` は記録したときだけ呼ぶ。戻り値は、呼んだ実行の中で記録まで済んだか。
    */
   const commitEndHere = useCallback(
-    (featureId: FeatureId, at: TimePoint, name: string, discardedDraft?: string): void => {
+    (featureId: FeatureId, at: TimePoint, name: string, discardedDraft?: string, onCommitted?: () => void): boolean => {
       const s = store.getState();
       // いまの年に効いている、この地物自身の錨。押す前の板（`planEnding`）と同じ `resolveAt` で引く
       // （教訓 §5.44）。下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、終わりはこの地物の
@@ -117,7 +117,7 @@ export function useEndHere({
       const target = endHereTargetOf(s.domain, featureId, at, calendar);
       if (target.kind === 'refused') {
         statusMessageStore.failure(target.message);
-        return;
+        return false;
       }
       const entry = target.entry;
       // **黙らない**（手直し 3 回目 / 締め D）: 後ろの続いていた記録が一緒に終わる・下位領域を
@@ -131,13 +131,7 @@ export function useEndHere({
       // 一緒に終わった集約地物（終わる年・どの年にも存在しなくなるか・再び現れる年）は、押す前のダイアログと同じ材料から
       // 言う（バグ狩り hunt6 の F4 の審査）。
       const cascadedText = cascadedDoneStatus(cascadedImpactsOf(s.domain, plan?.cascaded ?? [], calendar), calendar);
-      try {
-        // その年から先の、途切れずに続いている記録をまとめて終わらせる（手直し 3 回目 2）。
-        const committed = anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
-          buildEndHereIntent(featureId, entry.anchor.id, at),
-        );
-        // 板で止まった（B131。終わらせるだけでは重なりは増えないので、普通は起きない）。板の確定が文を出す。
-        if (committed === false) return;
+      const onRecorded = (): void => {
         // **終わらせても選択は保つ**（司令塔の決定 (12)）。確定後の選択の洗い直しは
         // 「その年に居ない地物」を外すので、押した瞬間に素性欄もレーンも空になり、
         // **終端が見えないまま**になっていた。ここで選び直せば、レーンに終端の印が
@@ -153,9 +147,17 @@ export function useEndHere({
         if (discardedDraft !== undefined && discardedDraft !== '') statusMessageStore.noticeAfter(discardedDraft);
         // 同じ対象の終了でも、確定後の描画で道具が面を手放すことがある。
         endHereResultRef.current = statusMessageStore.get();
-      } catch (e) {
-        statusMessageStore.failure(e instanceof Error ? e.message : String(e));
-      }
+      };
+      // その年から先の、途切れずに続いている記録をまとめて終わらせる（手直し 3 回目 2）。重なりの解決で止まったら
+      // （B131。終わらせるだけでは重なりは増えないので、普通は起きない）、その画面の確定が文を出す。
+      return anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
+        buildEndHereIntent(featureId, entry.anchor.id, at),
+        {
+          ...(onCommitted === undefined ? {} : { onCommitted }),
+          onRecorded,
+          onRefused: (message) => statusMessageStore.failure(message),
+        },
+      ) ?? false;
     },
     [store, calendar, statusMessageStore],
   );
@@ -330,14 +332,16 @@ export function useEndHere({
         return false;
       };
       const askProperty = (discardedDraft?: string): void => {
-        const commit = (): void => commitEndHere(featureId, at, name, discardedDraft);
+        const commit = (discard?: () => void): boolean => commitEndHere(featureId, at, name, discardedDraft, discard);
         runEndHereGuarded(
           {
             // 一覧で別の行のメニューを開いても、入力を持つのは元の地物。終わらせる対象は変えない。
+            // 入力は記録したときに捨てる。長い計算を取りやめたとき・断られたときに残すため（B490）。
             askBeforeChange: (id, proceed) => propertyDraftStatus.askBeforeChange(
-              propertyDraftStatus.get() ?? id, proceed, { validateBeforeDiscard: validateRecords }),
+              propertyDraftStatus.get() ?? id, proceed,
+              { keepDraftIfRefused: true, validateBeforeDiscard: validateRecords }),
             existsAt: (id, t) => featureByIdAt(store.getState().domain, t, id) !== undefined,
-            run: commit,
+            run: (_id, _at, discard) => commit(discard),
             refuse: (t) =>
               statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t))),
           },
@@ -402,7 +406,6 @@ export function useEndHere({
     [store, calendar],
   );
   return {
-    commitEndHere,
     anchorStartEditStore,
     requestRailAnchorStartEdit,
     pendingRailAnchorDelete,

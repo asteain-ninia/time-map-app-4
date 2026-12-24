@@ -342,6 +342,9 @@ export function keepsRecordedPresence(
     if (side.has(h.featureId)) return false; // 同じ地物の系列が 2 つある記録は、索引で確かめる。
     side.set(h.featureId, h);
   }
+  // 元の系列を残したまま同じ地物の系列を足した記録も同じ。前の記録を見に行くのは、足した系列があるときだけ。
+  const added = new Set([...now.keys()].filter((id) => !was.has(id)));
+  if (added.size > 0 && before.some((h) => added.has(h.featureId))) return false;
   const same = (a: TimePoint | null, b: TimePoint | null): boolean =>
     a === b || (a !== null && b !== null && compare(a, b, calendar) === 0);
   return [...was].every(([id, h]) => {

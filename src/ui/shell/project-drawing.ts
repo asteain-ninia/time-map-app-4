@@ -50,7 +50,7 @@ export function readPausedChange(store: object): object | null {
   return readFirst(pausedChangeReaders, store);
 }
 
-/** 面と頂点の移動・頂点の削除の、確定の計算が終わっていない変更（B490）。終了と文書の入れ替えの確認だけが読む。 */
+/** 面と頂点の移動・頂点の削除・存続期間の編集の、確定の計算が終わっていない変更（B490）。終了と文書の入れ替えの確認だけが読む。 */
 export function useCalculatingEdit(store: object, read: () => object | null): void {
   useReader(calculatingEditReaders, store, read);
 }

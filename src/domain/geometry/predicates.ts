@@ -107,6 +107,8 @@ function locateInRing(point: WorldCoordinate, ring: GeoRing): PointLocation {
     const a = ring[i];
     const b = ring[j];
     if (a === undefined || b === undefined) continue;
+    // 点の緯度に掛からない辺は、点を載せも、またぎもしない。向きの計算は重いので先に飛ばす（B490）。
+    if ((a.lat > point.lat && b.lat > point.lat) || (a.lat < point.lat && b.lat < point.lat)) continue;
     const side = cross(a, b, point);
     if (side === 0 && onSegmentBox(point, a, b)) {
       return POINT_LOCATION.Boundary;
@@ -692,8 +694,9 @@ function innerHasInteriorInsideOuter(inner: GeoRing, outerPoly: GeoPolygon): boo
  * split point). We sample each sub-interval at its midpoint: any midpoint strictly
  * Outside means that stretch of the inner boundary leaves the outer ring.
  *
- * O(innerEdges × outerEdges), exact, reusing {@link segmentsIntersect}. Both
- * rings are implicitly closed.
+ * O(innerEdges × outerEdges), exact, reusing {@link segmentsIntersect} for the
+ * pairs whose boxes touch (a pair with separate boxes has no meeting point, B490).
+ * Both rings are implicitly closed.
  */
 function innerEdgeExitsOuter(inner: GeoRing, outer: GeoRing, outerPoly: GeoPolygon): boolean {
   const hn = inner.length;
@@ -703,10 +706,16 @@ function innerEdgeExitsOuter(inner: GeoRing, outer: GeoRing, outerPoly: GeoPolyg
     const h2 = inner[(i + 1) % hn];
     if (h1 === undefined || h2 === undefined) continue;
     const ts: number[] = [0, 1];
+    const west = Math.min(h1.lon, h2.lon);
+    const east = Math.max(h1.lon, h2.lon);
+    const south = Math.min(h1.lat, h2.lat);
+    const north = Math.max(h1.lat, h2.lat);
     for (let j = 0; j < on; j += 1) {
       const o1 = outer[j];
       const o2 = outer[(j + 1) % on];
       if (o1 === undefined || o2 === undefined) continue;
+      if ((o1.lat > north && o2.lat > north) || (o1.lat < south && o2.lat < south)) continue;
+      if ((o1.lon > east && o2.lon > east) || (o1.lon < west && o2.lon < west)) continue;
       const rel = segmentsIntersect(h1, h2, o1, o2);
       if (rel.point !== undefined) {
         const t = paramOnSegment(h1, h2, rel.point);

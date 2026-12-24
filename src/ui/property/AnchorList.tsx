@@ -105,8 +105,8 @@ export interface IntervalEditing {
   readonly draft: IntervalDraft;
   readonly reading: IntervalReading;
   readonly onDraftChange: (next: IntervalDraft) => void;
-  /** 確認の後に錨を消す。断られたら理由の文を返す。 */
-  readonly onDeleteAnchor: (intent: ImmediateIntervalIntent) => string | null;
+  /** 確認の後に錨を消す。断られたら理由の文を `onRefused` へ渡す（長い計算では後から届く）。 */
+  readonly onDeleteAnchor: (intent: ImmediateIntervalIntent, onRefused: (message: string) => void) => void;
   /** 開始・終了の欄に入力した文字の履歴の印。変わったら履歴を捨てる（名前などの欄の印とは別の値）。 */
   readonly textHistoryKey: string;
 }
@@ -717,7 +717,8 @@ function AnchorIntervalEditor(props: {
           {...anchorDeleteImpactView(entry.start, confirmingDelete.cascaded, confirmingDelete.outcome)}
           onConfirm={() => {
             setConfirmingDelete(null);
-            setMessage(editing.onDeleteAnchor(buildDeleteAnchorIntent(featureId, anchorId)));
+            setMessage(null);
+            editing.onDeleteAnchor(buildDeleteAnchorIntent(featureId, anchorId), setMessage);
           }}
           onCancel={() => setConfirmingDelete(null)}
           {...(onModalChange ? { onModalChange } : {})}
