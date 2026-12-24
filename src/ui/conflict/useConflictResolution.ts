@@ -196,12 +196,22 @@ export function useConflictResolution<S>(
   );
 
   const cancel = useCallback(() => {
-    if (tokenRef.current !== null) return;
+    // 確定した後はやめる道は無い（宿主が閉じる）。確定と取消しが両方届くと、
+    // 確定した編集を宿主が捨てる形になりうる。
+    if (phaseRef.current === MODAL_PHASE.Committed) return;
+    // 適用が進んでいる間もやめられる（B490）。進行中の印を外すと、計算の側の
+    // `isCurrent()` が偽になり次の区切りで止まり、遅れて届いた結果は
+    // `finish` の印の照合で捨てられる。確定は結果を受け取る側でしか起きないので、
+    // ここでやめても記録は変わらない。
+    tokenRef.current = null;
+    setBusy(false);
+    setProgress(null);
     // Discard ALL transient state (教訓 5.2). No domain change (受け入れ基準 7).
     setDrafts(EMPTY_DRAFTS);
     setRetrySuggestion(null);
     retryHistory.current = null;
     setRejectionMessage(null);
+    phaseRef.current = MODAL_PHASE.Resolving;
     setPhase(MODAL_PHASE.Resolving);
     onCancel?.();
   }, [onCancel]);

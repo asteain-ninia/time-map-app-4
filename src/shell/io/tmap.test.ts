@@ -2,7 +2,7 @@
 // 往復できる。エントリパス規約が単一の真実源であること。添付画像の領域は持たない
 // （FR-98 の改定〔2026-11-03〕で地物の資料の本文は本アプリの外が正本になった）。
 
-import { unzipSync, zipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { serialize } from '../../domain/persistence/serialize';
@@ -80,6 +80,23 @@ describe('readTmap rejects corrupt / incomplete inputs (受け入れ基準5)', (
     expect(read.reason).toBe('missing-entry');
     if (read.reason !== 'missing-entry') return;
     expect(read.entry).toBe(BASEMAP_ENTRY);
+  });
+
+  // B495: 画面にそのまま出る理由なので、部品の英語（invalid zip data / Unexpected token …）を混ぜない。
+  it.each([
+    ['ZIP でない', () => new Uint8Array([0, 1, 2, 3, 4])],
+    ['途中で切れた ZIP', () => {
+      const zip = buildTmap({ manifest: { a: 1 }, baseMapImage: new Uint8Array(64) });
+      return zip.slice(0, zip.length - 30);
+    }],
+    ['中身の JSON が壊れている', () =>
+      zipSync({ [MANIFEST_ENTRY]: strToU8('{ not json'), [BASEMAP_ENTRY]: new Uint8Array([1]) })],
+  ] as const)('%s: 理由は日本語だけで言う', (_name, bytes) => {
+    const read = readTmap(bytes());
+    if (read.ok) throw new Error('expected a rejection');
+    expect(read.reason).toBe('corrupt');
+    expect(read.message).toMatch(/[ぁ-ん]/);
+    expect(read.message).not.toMatch(/[A-Za-z]/);
   });
 
   it('returns corrupt when the manifest JSON is malformed', () => {

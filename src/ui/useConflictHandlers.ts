@@ -64,6 +64,11 @@ export interface ConflictPending {
    * この確定と関係が無く、構え直すと黙って消えるか、持ち替えていないのに「捨てますか」と聞くことになる。
    */
   readonly pausedTool: boolean;
+  /**
+   * 止まっている確定が、道具で描いた形（図形・分断線・輪郭）から作られたか。終了と文書の
+   * 入れ替えの確認が、これで「描きかけ」と「重なりの解決を待っている変更」を言い分ける（B456）。
+   */
+  readonly drawnShape: boolean;
   /** 一覧の印を対象にした確定（所属変更・合体）。確定したら、直接の確定と同じく印を捨てる。 */
   readonly spendsMarks?: true;
   /** 解決して確定したときに、解決の文の前に添える文（確定した根から作る）。 */
@@ -151,6 +156,7 @@ export function editConflictPending(args: EditConflictArgs): ConflictPending {
     applyResolutions,
     captureCurrent,
     pausedTool: false,
+    drawnShape: false,
     anchorTime,
     // 確定したら共有解除の吸着の抑えも付け替える（直接の確定と同じ）。
     ...(movedVertexRenames !== undefined ? { movedVertexRenames } : {}),
@@ -216,6 +222,7 @@ export interface ConflictHandlers {
   readonly onRingEditConflicts: (
     result: ProcessResult<DomainRoot>,
     proposal: EditProposal<RingFeatureSnapshot>,
+    drawnShape: boolean,
   ) => void;
   readonly onDrillConflicts: (result: ProcessResult<DomainRoot>, proposal: EditProposal<DrillEditProposal>) => void;
   readonly shapesFor: (conflict: Conflict, trialState: DomainRoot) => ConflictShapes;
@@ -308,6 +315,7 @@ export function useConflictHandlers({
         applyResolutionsWithProgress: hostBootstrap.applyResolutionsWithProgressFor(proposal),
         captureCurrent,
         pausedTool: true,
+        drawnShape: true,
         // fr100: the paused PROPOSAL's own anchor time — the modal commit recolors at
         // the time the edit anchors at, not whatever the view shows later.
         anchorTime: proposal.anchorTime,
@@ -332,6 +340,7 @@ export function useConflictHandlers({
         pending: result,
         applyResolutions: knifeBootstrap.applyResolutionsFor(proposal),
         pausedTool: true,
+        drawnShape: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: inheritorId },
       });
@@ -348,6 +357,7 @@ export function useConflictHandlers({
         pending: result,
         applyResolutions: mergeBootstrap.applyResolutionsFor(proposal),
         pausedTool: true,
+        drawnShape: false,
         spendsMarks: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.resultFeatureId },
@@ -370,6 +380,7 @@ export function useConflictHandlers({
         pending: result,
         applyResolutions: reparentBootstrap.applyResolutionsFor(proposal),
         pausedTool: true,
+        drawnShape: false,
         // 印を対象にした確定だけが印を消費する（B385。右の欄の 1 件では残す）。
         ...(source === REPARENT_TARGET_SOURCE.Marked ? { spendsMarks: true as const } : {}),
         anchorTime: proposal.anchorTime,
@@ -380,7 +391,11 @@ export function useConflictHandlers({
   );
 
   const onRingEditConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<RingFeatureSnapshot>) => {
+    (
+      result: ProcessResult<DomainRoot>,
+      proposal: EditProposal<RingFeatureSnapshot>,
+      drawnShape: boolean,
+    ) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the edited leaf on commit, the SAME preference a direct ring-edit commit
       // uses (教訓 5.11). A FeatureDeleted delete carries no surviving feature, so no
@@ -390,6 +405,8 @@ export function useConflictHandlers({
         pending: result,
         applyResolutions: ringEditBootstrap.applyResolutionsFor(proposal),
         pausedTool: true,
+        // 穴・飛び地の追加は輪郭を描く。削除は何も描かない。
+        drawnShape,
         anchorTime: proposal.anchorTime,
         ...(fid !== undefined ? { preference: { featureId: fid } } : {}),
       });
@@ -406,6 +423,7 @@ export function useConflictHandlers({
         pending: result,
         applyResolutions: drillBootstrap.applyResolutionsFor(proposal),
         pausedTool: true,
+        drawnShape: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.newFeature.id },
       });
