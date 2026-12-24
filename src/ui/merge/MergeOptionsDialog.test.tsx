@@ -50,6 +50,7 @@ import {
 } from './MergeToolController';
 import type { ScreenToWorld, FeatureAtPoint, ResolveLeafShape } from '../shell/tool-ports';
 import { MergeOptionsDialog } from './MergeOptionsDialog';
+import type { MergeLaterNotice } from './merge-later-anchors-notice';
 import { MERGE_OPTIONS_STRINGS } from './strings';
 import type { PropertyDecision } from '../../domain/merge/index';
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
@@ -157,10 +158,10 @@ interface Harness {
 }
 
 /**
- * Mount with a SPY startProcess that captures the proposal and reports Committed. `laterAnchorsNotice` は
+ * Mount with a SPY startProcess that captures the proposal and reports Committed. `laterNotice` は
  * 結合で消える地物の後の年の錨の一覧を返すホストの口（B218）。
  */
-function mountMerge(laterAnchorsNotice?: (targetIds: readonly FeatureId[]) => readonly string[]): Harness {
+function mountMerge(laterNotice?: (targetIds: readonly FeatureId[]) => MergeLaterNotice): Harness {
   const store = createSessionStore<DomainRoot>({
     initialDomain: projectWithEligibleParent(),
     initial: { mode: EDIT_MODE.Edit, activeTool: null },
@@ -214,7 +215,7 @@ function mountMerge(laterAnchorsNotice?: (targetIds: readonly FeatureId[]) => re
         screenToWorld={screenToWorld}
         featureAtPoint={featureAtPoint}
         resolveLeafShape={resolveLeafShape}
-        laterAnchorsNotice={laterAnchorsNotice}
+        laterNotice={laterNotice}
       />
     </>,
   );
@@ -665,6 +666,30 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
     expect(within(screen.getByTestId('merge-options-later-anchors')).queryAllByRole('radio')).toEqual([]);
   });
 
+  it('結果地物が引き継ぐ変化の行を別の欄に出し、結合した年で終わることを言う 1 文は 1 回だけ出す', () => {
+    const dialog = (laterAnchorLines: readonly string[]) => (
+      <MergeOptionsDialog
+        parentCandidates={CANDIDATES}
+        propertyCandidates={CANDIDATES}
+        buildNewProperties={buildNew}
+        inheritedLines={['1900年: 「B」の形の変化を引き継ぎます。', '1946年: 結果地物が終わります。']}
+        laterAnchorLines={laterAnchorLines}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    );
+    const { rerender } = render(dialog([]));
+    expect(screen.getByTestId('merge-options-inherited')).toHaveTextContent('結果地物が引き継ぐ変化');
+    expect(screen.getAllByTestId('merge-inherited-line').map((p) => p.textContent)).toEqual([
+      '1900年: 「B」の形の変化を引き継ぎます。',
+      '1946年: 結果地物が終わります。',
+    ]);
+    expect(within(screen.getByTestId('merge-options-inherited')).getAllByTestId('merge-later-anchors-ending')).toHaveLength(1);
+    rerender(dialog(['「A」には、1880年からの錨があります。']));
+    expect(screen.getAllByTestId('merge-later-anchors-ending')).toHaveLength(1);
+    expect(within(screen.getByTestId('merge-options-later-anchors')).getAllByTestId('merge-later-anchors-ending')).toHaveLength(1);
+  });
+
   it('後の年の錨が無ければ、欄ごと出さない', () => {
     render(
       <MergeOptionsDialog
@@ -682,15 +707,17 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
 
 describe('MergeToolController — 結合で消える地物の後の年の錨の一覧（B218）', () => {
   it('選んだ対象をホストへ渡し、返る一覧を出す', () => {
-    const notice = vi.fn((targetIds: readonly FeatureId[]) =>
-      targetIds.length === 2 ? ['「leaf-a」には、1500年からの錨があります。'] : [],
-    );
+    const notice = vi.fn((targetIds: readonly FeatureId[]): MergeLaterNotice => ({
+      inheritedLines: targetIds.length === 2 ? ['1600年: 結果地物が終わります。'] : [],
+      laterAnchorLines: targetIds.length === 2 ? ['「leaf-a」には、1500年からの錨があります。'] : [],
+    }));
     const { store, unmount } = mountMerge(notice);
     openDialog(store);
     expect(notice).toHaveBeenLastCalledWith([asFeatureId('leaf-a'), asFeatureId('leaf-b')]);
     expect(screen.getAllByTestId('merge-later-anchors-line').map((p) => p.textContent)).toEqual([
       '「leaf-a」には、1500年からの錨があります。',
     ]);
+    expect(screen.getAllByTestId('merge-inherited-line').map((p) => p.textContent)).toEqual(['1600年: 結果地物が終わります。']);
     unmount();
   });
 });

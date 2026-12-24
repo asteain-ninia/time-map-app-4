@@ -10,25 +10,30 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 /**
- * **地物 `featureId` が `at` から途切れずに居続ける区間の終わり**（null は終わり無し。`at` に居なければ null）。
- * 自分の歴史に書かれた記録も、上位領域の歴史の錨の中に書かれた記録も数える（`featurePresence`）。`at` に効いている錨の
- * 書かれた終わりだけを見ると、次の 2 つの形で取りこぼす。
+ * **地物 `featureId` が `at` から途切れずに居続ける区間**（合体した年からの続き。終わりの null は終わり無し。`at` に居なければ
+ * undefined）。自分の歴史に書かれた記録も、上位領域の歴史の錨の中に書かれた記録も数える（`featurePresence`）。明示の終わりでも、
+ * 中身の無い歴史の錨（形を無くした年）でも、そこで止まる（B504）。`at` に効いている錨の書かれた終わりだけを見ると、次の 2 つの
+ * 形で取りこぼす。
  * - 地物が `at` より後に錨を持つ（形を変えた年など）。「この年に終わったことにする」は終わりを最後の錨に
  *   しか書かないので、`at` の錨の書かれた終わりは null のまま。
  * - 地物が上位領域の歴史の錨の中に書かれていて、上位領域の次の錨に載らないことで終わる。
  * 一度終わって後の年にまた現れる地物は、`at` を含む区間の終わりで止め、後の年の記録には付いて行かない。
+ *
+ * 結合の主体の居なくなる区間（`later-anchors.ts`）・結果地物が主体の形を引き継ぐ範囲（`result-series.ts`）・結果地物の終わり
+ * （{@link mergeResultEndAt}）は、全部この 1 本から取る。別々に数えると、戻る主体と結果地物が同じ土地に重なる。
  */
-function presenceEndAt(
+export function mergeRunAt(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
   at: TimePoint,
   calendar: Calendar,
-): TimePoint | null {
-  return featurePresence(histories, featureId, calendar).find((iv) => insideAny(at, [iv], calendar))?.end ?? null;
+): TimeInterval | undefined {
+  const within = featurePresence(histories, featureId, calendar).find((iv) => insideAny(at, [iv], calendar));
+  return within === undefined ? undefined : { start: at, end: within.end };
 }
 
 /**
- * 合体の結果地物の終わり: 結合の主体 `targetIds` の {@link presenceEndAt} のうち **最も遅い** もの（どれか 1 つでも終わりが
+ * 合体の結果地物の終わり: 結合の主体 `targetIds` の {@link mergeRunAt} の終わりのうち **最も遅い** もの（どれか 1 つでも終わりが
  * 無ければ null。B77。所有者の答え 2026-12-10「対象のうち最も遅い終わりを写す」）。
  */
 export function mergeResultEndAt(
@@ -39,7 +44,7 @@ export function mergeResultEndAt(
 ): TimePoint | null {
   let latest: TimePoint | null = null;
   for (const id of targetIds) {
-    const end = presenceEndAt(histories, id, at, calendar);
+    const end = mergeRunAt(histories, id, at, calendar)?.end ?? null;
     if (end === null) return null;
     if (latest === null || compare(end, latest, calendar) > 0) latest = end;
   }
@@ -59,4 +64,20 @@ export function mergeResultWindow(
 ): readonly TimeInterval[] {
   const existing = mergeIntervals(targetIds.flatMap((id) => countedAsChildIntervals(index, id)), calendar);
   return intersectIntervals(existing, [{ start: at, end: mergeResultEndAt(histories, targetIds, at, calendar) }], calendar);
+}
+
+/** 主体のうち、合体した年からの続きが終わった後に、また元の地物として現れるものと、その最初の年。 */
+export function mergeTargetReturns(
+  histories: readonly FeatureHistory[],
+  targetIds: readonly FeatureId[],
+  at: TimePoint,
+  calendar: Calendar,
+): readonly { readonly featureId: FeatureId; readonly at: TimePoint }[] {
+  return targetIds.flatMap((featureId) => {
+    const run = mergeRunAt(histories, featureId, at, calendar);
+    if (run === undefined || run.end === null) return [];
+    const end = run.end;
+    const back = featurePresence(histories, featureId, calendar).find((iv) => compare(iv.start, end, calendar) >= 0);
+    return back === undefined ? [] : [{ featureId, at: back.start }];
+  });
 }

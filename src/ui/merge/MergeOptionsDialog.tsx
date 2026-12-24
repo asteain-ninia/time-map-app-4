@@ -107,8 +107,10 @@ export interface MergeOptionsDialogProps {
    * null でなければ、予告の文と直轄領の名前の欄を出す。
    */
   readonly directDomainPreview?: (gainingParentId: FeatureId) => DirectDomainPreview | null;
+  /** 結果地物が引き継ぐ変化の行（`mergeLaterNotice`）。空なら欄ごと出さない。 */
+  readonly inheritedLines?: readonly string[];
   /**
-   * 結合で消える地物の後の年の錨の一覧の行（B218。`mergeLaterAnchorLines`）。空なら欄ごと出さない。
+   * 結合で消える地物の後の年の錨の一覧の行（B218。`mergeLaterNotice`）。空なら欄ごと出さない。
    */
   readonly laterAnchorLines?: readonly string[];
   /** 重なりの解決をやめて戻ったとき、前に確定した選択を入れ直す（B491）。無ければ既定のまま。 */
@@ -172,7 +174,14 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const [inheritSourceId, setInheritSourceId] = useState<FeatureId | null>(initial.inheritSourceId);
   const [newPropertyName, setNewPropertyName] = useState<string>(initial.newPropertyName);
 
+  const inheritedLines = props.inheritedLines ?? [];
   const laterAnchorLines = props.laterAnchorLines ?? [];
+  // 消える地物が結合した年で終わることを言う 1 文。下の 2 つの欄のうち、後に出るほうに 1 回だけ出す。
+  const laterEnding = (
+    <p className="merge-options-dialog__hint" data-testid="merge-later-anchors-ending">
+      {MERGE_OPTIONS_STRINGS.laterAnchorsEnding}
+    </p>
+  );
 
   // Esc cancels and Tab / Shift+Tab cycle inside the dialog (背面へ抜けない) — the
   // shared trap (教訓 5.13 / 5.14), same as the other 5 modals.
@@ -446,6 +455,19 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
           )}
         </fieldset>
 
+        {/* --- 結果地物が引き継ぐ変化。無ければ出さない。 ---------- */}
+        {inheritedLines.length > 0 && (
+          <fieldset className="merge-options-dialog__section" data-testid="merge-options-inherited">
+            <legend>{MERGE_OPTIONS_STRINGS.inheritedHeading}</legend>
+            {inheritedLines.map((line) => (
+              <p key={line} className="merge-options-dialog__hint" data-testid="merge-inherited-line">
+                {line}
+              </p>
+            ))}
+            {laterAnchorLines.length === 0 && laterEnding}
+          </fieldset>
+        )}
+
         {/* --- 結合で消える地物の後の年の錨（B218）。後の年の錨が無ければ出さない。 ---------- */}
         {laterAnchorLines.length > 0 && (
           <fieldset
@@ -458,9 +480,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
                 {line}
               </p>
             ))}
-            <p className="merge-options-dialog__hint" data-testid="merge-later-anchors-ending">
-              {MERGE_OPTIONS_STRINGS.laterAnchorsEnding}
-            </p>
+            {laterEnding}
           </fieldset>
         )}
 

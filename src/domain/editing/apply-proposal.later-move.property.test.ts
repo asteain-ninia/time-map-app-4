@@ -425,11 +425,9 @@ function assertSharingKept(
  * 座標にある辺**の途中（両端を除く）に乗っていない（`until` の手前）。隣の辺の両端が分けた年と同じ座標に
  * 戻った錨にも切り口が入っていることを見る（審査の指摘 2。端が動いて戻ると、戻った錨に切り口が入らず
  * T 字が残っていた）。端が動いた辺は除く（片は終わりの無い錨で後の移動に付いていかないので、延長上を
- * 動いた辺に片の角が乗るのは入力の形どおり。結んだ国は後の年の角の動きに付いて行き、隣の後の年の錨も
- * 動いた先で新しい id へ付け替わる（先読み審査 範囲2）ので、付け替え先の新しい id でも、付け替え元の
- * 確定の年の座標から動いていれば端が動いた辺として除く。その辺の途中に新しい持ち主の点が乗るのは、
- * 結ぶ前の主体・隣の辺が既にその点の上を通っていた入力の形どおり）。新しい持ち主の点自体が後の年の
- * 動きに付いて行った先で隣の辺に乗る場合も除く（結ぶ前から、その角自身がその辺の上に移っていた）。
+ * 動いた辺に片の角が乗るのは入力の形どおり。その辺の途中に新しい持ち主の点が乗るのも、結ぶ前の主体・隣の
+ * 辺が既にその点の上を通っていた入力の形どおり）。結んだ国はその年の主体の形を合わせた形なので、後の年に動いた角が
+ * 隣の辺に乗る場合と、主体の辺どうしが既に交わっていた点（`drawnCrossingsAt`）に角ができる場合も除く。
  */
 /**
  * 頂点が確定の年の座標にあるか（元の頂点は元の座標。切り口の点は確定の年の座標のまま。付け替え先の
@@ -443,6 +441,31 @@ function atBase(id: VertexId, at: WorldCoordinate, remap: ReadonlyMap<VertexId, 
   return origins.some((o) => vertexCoordKey(at) === vertexCoordKey(c(...o!)));
 }
 
+/**
+ * 確定の前の記録で、主体（`targets`）の輪の辺どうしが `year` 年に交わっている点。生成した移動は大きく、主体の面が自分や
+ * もう片方の主体と交わる年ができる。結果地物はその年の主体の形の和なので、その点に角を持つ。
+ */
+function targetCrossingsAt(before: DomainProject, targets: ReadonlySet<FeatureId>, year: number): WorldCoordinate[] {
+  const w = at(before, year);
+  const store = createVertexStore(w.vertices);
+  const edges = w.features
+    .filter((f) => targets.has(f.id))
+    .flatMap((f) => containersOf(f))
+    .flatMap(({ ids }) => ids.map((id, i) => [getVertex(store, id)!.coordinate, getVertex(store, ids[(i + 1) % ids.length]!)!.coordinate] as const));
+  const out: WorldCoordinate[] = [];
+  edges.forEach(([a, b], i) => {
+    for (const [p, q] of edges.slice(i + 1)) {
+      const det = (b.lon - a.lon) * (q.lat - p.lat) - (b.lat - a.lat) * (q.lon - p.lon);
+      if (det === 0) continue;
+      const s = ((p.lon - a.lon) * (q.lat - p.lat) - (p.lat - a.lat) * (q.lon - p.lon)) / det;
+      const u = ((p.lon - a.lon) * (b.lat - a.lat) - (p.lat - a.lat) * (b.lon - a.lon)) / det;
+      const inside = (x: number): boolean => x > 1e-9 && x < 1 - 1e-9;
+      if (inside(s) && inside(u)) out.push(c(a.lon + (b.lon - a.lon) * s, a.lat + (b.lat - a.lat) * s));
+    }
+  });
+  return out;
+}
+
 function assertNoTJunctions(
   after: DomainProject,
   ownerIds: ReadonlySet<FeatureId>,
@@ -450,17 +473,21 @@ function assertNoTJunctions(
   times: readonly number[],
   until: number | null,
   remap: ReadonlyMap<VertexId, VertexId>,
+  drawnCrossingsAt: (year: number) => readonly WorldCoordinate[] = () => [],
 ): void {
   for (const time of times) {
     if (until !== null && time >= until) continue;
     const w = at(after, time);
     const store = createVertexStore(w.vertices);
+    // 確定の前の記録で、主体の辺どうしが既に交わっていた点（入力の形どおり）。
+    const crossings = drawnCrossingsAt(time);
+    const isCrossing = (p: WorldCoordinate): boolean => crossings.some((x) => Math.hypot(x.lon - p.lon, x.lat - p.lat) < 1e-6);
     const ownerPoints: WorldCoordinate[] = [];
     for (const f of w.features) {
       if (!ownerIds.has(f.id)) continue;
       for (const id of referencedVertexIds(f)) {
         const coordinate = getVertex(store, id)!.coordinate;
-        if (atBase(id, coordinate, remap)) ownerPoints.push(coordinate);
+        if (atBase(id, coordinate, remap) && !isCrossing(coordinate)) ownerPoints.push(coordinate);
       }
     }
     for (const f of w.features) {
@@ -603,7 +630,9 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const owners = new Set<FeatureId>([built.proposal.resultFeatureId]);
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
         assertSharingKept(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null);
-        assertNoTJunctions(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null, built.proposal.vertexRemap);
+        assertNoTJunctions(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null, built.proposal.vertexRemap, (year) =>
+          targetCrossingsAt(root, new Set([asFeatureId('A'), asFeatureId('B')]), year),
+        );
       }),
       { numRuns: 400 },
     );
@@ -631,7 +660,9 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const owners = new Set<FeatureId>([built.proposal.resultFeatureId]);
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
         assertSharingKept(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null);
-        assertNoTJunctions(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null, built.proposal.vertexRemap);
+        assertNoTJunctions(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null, built.proposal.vertexRemap, (year) =>
+          targetCrossingsAt(root, new Set([asFeatureId('A'), asFeatureId('B')]), year),
+        );
       }),
       { numRuns: 400 },
     );

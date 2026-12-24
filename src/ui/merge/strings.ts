@@ -75,6 +75,18 @@ export const MERGE_OPTIONS_STRINGS = {
   propertyNewNameLabel: '新規地物の名称',
 
   /**
+   * 結果地物が引き継ぐ変化の欄（末端地物どうしの結合）。結果地物の形が変わる年・終わる年と、終わった後にまた現れる
+   * 地物の行。同じ時点の変化は 1 行にまとめる。
+   */
+  inheritedHeading: '結果地物が引き継ぐ変化',
+  inheritedAt: (time: string, changes: readonly string[]): string => `${time}: ${changes.join('')}`,
+  inheritedShapeChange: (name: string): string => `「${name}」の形の変化を引き継ぎます。`,
+  inheritedPartEnds: (name: string): string => `「${name}」が終わり、結果地物から「${name}」の部分が外れます。`,
+  inheritedResultEnds: '結果地物が終わります。',
+  inheritedTargetReturns: (name: string, time: string): string =>
+    `「${name}」は${time}の記録で再び現れます（結果地物には入りません）。`,
+
+  /**
    * 結合で消える地物の後の年の錨の欄（B218）。消える地物自身に後の年の錨があるときだけ
    * 出す。見出しと、地物ごとの 1 行（年は古い順に {@link MERGE_OPTIONS_TEXT.yearSeparator} でつなぐ）。
    */

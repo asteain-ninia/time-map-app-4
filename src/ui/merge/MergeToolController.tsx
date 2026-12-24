@@ -62,6 +62,7 @@ import { TOOL_ID } from '../shell/tools';
 import { useToolKeydown } from '../shell/useToolKeydown';
 
 import { MergeOptionsDialog } from './MergeOptionsDialog';
+import { NO_MERGE_LATER_NOTICE, type MergeLaterNotice } from './merge-later-anchors-notice';
 import { MERGE_STRINGS } from './strings';
 import {
   MERGE_FLOW,
@@ -114,9 +115,10 @@ export interface MergeToolControllerProps<S> {
     | ((targetIds: readonly FeatureId[], gainingParentId: FeatureId) => DirectDomainPreview | null)
     | undefined;
   /**
-   * 結合で消える地物の後の年の錨の一覧の行（B218）。後の年の錨が無ければ空。数え方は確定と同じ（ホストが渡す）。
+   * 結合した年より新しい年についての行（結果地物が引き継ぐ変化と、結合で消える地物の後の年の錨。B218）。数え方は確定と
+   * 同じ（ホストが渡す）。
    */
-  readonly laterAnchorsNotice?: ((targetIds: readonly FeatureId[]) => readonly string[]) | undefined;
+  readonly laterNotice?: ((targetIds: readonly FeatureId[]) => MergeLaterNotice) | undefined;
   /** U13 process-start adapter (host-bound; createLiveMergeBinding). */
   readonly startProcess: StartMergeProcess<S>;
   /** Injected id minting (NFR 5.8; shared minter so ids never collide). */
@@ -496,11 +498,11 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     [hostDirectDomainPreview, merge.targetIds],
   );
   // 一覧は対象が決まった後（ダイアログを開いている間）だけ数える。
-  const hostLaterAnchorsNotice = props.laterAnchorsNotice;
+  const hostLaterNotice = props.laterNotice;
   const choosing = merge.flow === MERGE_FLOW.Choosing;
-  const laterAnchorLines = useMemo<readonly string[]>(
-    () => (choosing && hostLaterAnchorsNotice !== undefined ? hostLaterAnchorsNotice(merge.targetIds) : []),
-    [choosing, hostLaterAnchorsNotice, merge.targetIds],
+  const { inheritedLines, laterAnchorLines } = useMemo<MergeLaterNotice>(
+    () => (choosing && hostLaterNotice !== undefined ? hostLaterNotice(merge.targetIds) : NO_MERGE_LATER_NOTICE),
+    [choosing, hostLaterNotice, merge.targetIds],
   );
 
   if (merge.flow === MERGE_FLOW.Idle) return null;
@@ -537,6 +539,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
             : {})}
           {...(emptiedNotice === undefined ? {} : { emptiedNotice })}
           {...(directDomainPreview === undefined ? {} : { directDomainPreview })}
+          inheritedLines={inheritedLines}
           laterAnchorLines={laterAnchorLines}
           carried={merge.carriedChoice}
           onConfirm={merge.confirmWith}

@@ -75,3 +75,11 @@ export function mergeRejectMessage(kind: MergeRejectKind): string {
 export function msgMergeParentCycle(year: string, name: string): string {
   return `結合の結果地物を「${name}」の下に置くと、${year}に「${name}」が結果地物の下位領域の下に入るため置けません。別の上位領域を選んでください。`;
 }
+
+/**
+ * 合体した年より新しい年 `year` に、続いている主体 `names`（合体した年の名前）を合わせた形を作れない
+ * （`later-shape-refusal.ts`。経度をちょうど一周する形・1 辺で経度 180 度以上を渡る形など、保存できない形になる）。
+ */
+export function msgMergeLaterShape(year: string, names: readonly string[]): string {
+  return `${year}の${names.map((name) => `「${name}」`).join('と')}を合わせた形を作れないため、結合できません。`;
+}

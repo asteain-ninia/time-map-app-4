@@ -5,8 +5,8 @@
 // なった（開き直すとデータ整合性チェックが上位領域と下位領域の食い違いを言う）。郡どうしなら、後の年に結果地物と
 // 重なった。
 //
-// **規則**: 消える地物は、結合した年で終わる。結合した年から、途切れずに続く記録の終わりまで居なくなる（「この年に
-// 終わったことにする」の `endRunAt` と同じ範囲）。時間的飛び地を挟んで後に戻る錨は残し、その年から記録どおりに戻る。
+// **規則**: 消える地物は、結合した年で終わる。結合した年から、途切れずに居続ける区間（`result-period.ts` の `mergeRunAt`）の
+// 終わりまで居なくなる。時間的飛び地を挟んで後に戻る錨は残し、その年から記録どおりに戻る。
 // 結合のダイアログは、居なくなる区間にある後の年の錨を一覧で見せる。
 //
 // **消える地物を上位領域に指す記録**（所有者の答え 2026-12-11。B262・B77 の州 P）: 消える地物を上位領域に指す記録は、
@@ -32,11 +32,11 @@
 // ダイアログの一覧・予告と確定は、同じ {@link planMergeLater} を確定の前の記録に当てて数える（教訓 5.26 / 5.29）。
 // 純粋。
 
-import { effectiveEnd, resolveAt } from '../anchor-series';
+import { resolveAt } from '../anchor-series';
 import {
-  continuousRunOf,
   directChildrenWithin,
   featurePresence,
+  insideAny,
   recordChangeFlags,
   subtractIntervals,
   type TimeInterval,
@@ -48,6 +48,8 @@ import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
+
+import { mergeRunAt } from './result-period';
 
 /** 結合で消える地物 1 件の行く末。 */
 export interface MergeTargetFate {
@@ -74,13 +76,15 @@ export function planMergeTargetFates(
     if (resolved.kind !== 'present') return [];
     const index = entries.indexOf(resolved.entry);
     if (!resolved.entry.anchor.snapshot.features.some((f) => f.id === featureId)) return [];
-    const { last } = continuousRunOf(entries, index, calendar);
+    const gone = mergeRunAt(histories, featureId, at, calendar);
+    if (gone === undefined) return [];
     const changes = recordChangeFlags(entries, featureId, histories, calendar);
     const laterAnchorStarts: TimePoint[] = [];
-    for (let i = index + 1; i <= last; i += 1) {
-      if (changes[i] === true) laterAnchorStarts.push(entries[i]!.start);
+    for (let i = index + 1; i < entries.length; i += 1) {
+      const { start } = entries[i]!;
+      if (changes[i] === true && insideAny(start, [gone], calendar)) laterAnchorStarts.push(start);
     }
-    return [{ featureId, laterAnchorStarts, gone: { start: at, end: effectiveEnd(entries, last, calendar) } }];
+    return [{ featureId, laterAnchorStarts, gone }];
   });
 }
 

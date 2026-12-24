@@ -213,8 +213,6 @@ function idPorts(): ShapeToolIdPorts {
 
 interface MergeOptions {
   readonly decision?: ParentDecision;
-  /** 競合解決のダイアログが出ることを確かめ、この地物を優先し結果地物を調整して解く（出なければ投げる）。 */
-  readonly resolveFor?: string;
 }
 
 /** `year` 年に `targetIds` を合体し、結果地物（`RES1`）を作って確定する（確定しなければ投げる）。 */
@@ -235,14 +233,7 @@ function merge(root: DomainProject, year: number, targetIds: readonly string[], 
   if (proposal.status !== MERGE_STATUS.Proposal) throw new Error(`提案が断られた: ${JSON.stringify(proposal)}`);
   const edit = toMergeEditProposal(proposal.proposal, t);
   const binding = createLiveMergeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
-  let res = binding.startProcess(edit);
-  if (options.resolveFor !== undefined) {
-    if (res.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合解決のダイアログが出ない: ${res.status}`);
-    const priority = fid(options.resolveFor);
-    res = binding.applyResolutionsFor(edit)(
-      res.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: priority, adjustFeatureId: proposal.proposal.resultFeatureId })),
-    );
-  }
+  const res = binding.startProcess(edit);
   if (res.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${res.status}`);
   const undo = res.command.undo(res.state).state;
   const redo = res.command.redo(undo).state;
@@ -312,7 +303,7 @@ describe('末端地物どうしの合体: 結果地物は、結合の主体の�
     expectSettled(done, [1300, 1400, 1800]);
   });
 
-  it('A が 1350 年に一度終わり、結果地物が終わる前の 1400 年に戻る形: A は 1400 年から 1800 年まで戻り、結果地物は B の終わりの 1500 年で終わる（重なる所は競合解決のダイアログで決める）', () => {
+  it('A が 1350 年に一度終わり、結果地物が終わる前の 1400 年に戻る形: 結果地物は 1350 年に A の部分が外れて 1500 年に B と終わり、A は 1400 年から 1800 年まで戻る（重ならず、競合解決のダイアログは出ない）', () => {
     const a = leafTile('A', 0, 0, 10, 10, undefined, [seamAt(0), seamAt(10)]);
     let root = project([
       hist('A', [
@@ -322,8 +313,10 @@ describe('末端地物どうしの合体: 結果地物は、結合の主体の�
       leafHist('B', 10, [[0, 1500]]),
     ]);
     root = endHere(root, 'A', 1800);
-    const done = merge(root, 1300, ['A', 'B'], { resolveFor: 'A' });
+    const done = merge(root, 1300, ['A', 'B']);
     expect(spans(done.state, RESULT)).toEqual(['1300-1500']);
+    const result = done.state.histories.find((h) => h.featureId === fid(done.resultId))!;
+    expect(result.series.entries.map((e) => e.start.year)).toEqual([1300, 1350]);
     expect(spans(done.state, 'A')).toEqual(['0-1300', '1400-1800']);
     expectSettled(done, [1300, 1350, 1400, 1500, 1800]);
   });

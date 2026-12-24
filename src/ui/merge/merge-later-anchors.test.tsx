@@ -32,7 +32,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
-import { mergeLaterAnchorLines } from './merge-later-anchors-notice';
+import { mergeLaterNotice } from './merge-later-anchors-notice';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -320,10 +320,10 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
 
   it('結合のダイアログの一覧の行: 消える地物ごとに、後の年の錨の年を言う', () => {
     const root = nWithLaterAnchors();
-    expect(mergeLaterAnchorLines(root.histories, featuresAt(root, 3200), [fid('N'), fid('R')], Y(3200), calendar)).toEqual([
+    expect(mergeLaterNotice(root.histories, featuresAt(root, 3200), [fid('N'), fid('R')], Y(3200), calendar).laterAnchorLines).toEqual([
       '「agg-N」には、3500年からの錨があります。',
     ]);
-    expect(mergeLaterAnchorLines(root.histories, featuresAt(root, 3600), [fid('N'), fid('R')], Y(3600), calendar)).toEqual([]);
+    expect(mergeLaterNotice(root.histories, featuresAt(root, 3600), [fid('N'), fid('R')], Y(3600), calendar).laterAnchorLines).toEqual([]);
   });
 
   it('結合した年より後に国 N へ加わる州 Z は、その年から結果地物の下に入る（B262。N の錨は子の並びだけが違うので後の年の錨に数えない）', () => {
@@ -511,7 +511,7 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
     ]);
     expect(inconsistenciesOf(root)).toEqual([]);
     expect(listedLaterAnchors(root, 2000, ['L', 'M'])).toEqual({});
-    expect(mergeLaterAnchorLines(root.histories, featuresAt(root, 2000), [fid('L'), fid('M')], Y(2000), calendar)).toEqual([]);
+    expect(mergeLaterNotice(root.histories, featuresAt(root, 2000), [fid('L'), fid('M')], Y(2000), calendar).laterAnchorLines).toEqual([]);
     const next = mergeAt(root, 2000, ['L', 'M']);
     expect(inconsistenciesOf(next)).toEqual([]);
     expect(presentAt(next, 2000, ['L', 'M', 'RES1'])).toEqual(['RES1']);
@@ -652,7 +652,7 @@ describe('時間的飛び地の後に戻る結合の主体: 戻る年から、�
     expect(childIdsAt(next, 'U', 3500)).toEqual(['N']);
   });
 
-  it('郡どうし: 郡 L が 3500 年に戻り、結果地物と重なる所は競合解決のダイアログで決める', () => {
+  it('郡どうし: 郡 L が 3300 年に一度終わって 3500 年に戻る形: 3300 年に結果地物から L の部分が外れ、戻った L と重ならずに確定する', () => {
     const l = leafTile('L', 0, 0, 10, 10);
     const m = leafTile('M', 10, 0, 10, 10, undefined, [l]);
     const root = project([
@@ -672,16 +672,13 @@ describe('時間的飛び地の後に戻る結合の主体: 戻る年から、�
     if (merge.status !== MERGE_STATUS.Proposal) throw new Error('提案が断られた');
     const proposal = toMergeEditProposal(merge.proposal, Y(3200));
     const binding = createLiveMergeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
-    const first = binding.startProcess(proposal);
-    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合で止まらなかった: ${first.status}`);
-    expect(first.conflicts.map((c) => (c.slices ?? []).map((t) => t.year))).toEqual([[3500]]);
-    const result = binding.applyResolutionsFor(proposal)(
-      first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: fid('L'), adjustFeatureId: merge.proposal.resultFeatureId })),
-    );
+    const result = binding.startProcess(proposal);
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     expect(inconsistenciesOf(result.state)).toEqual([]);
     expect(presentAt(result.state, 3499, ['L'])).toEqual([]);
     expect(presentAt(result.state, 3500, ['L'])).toEqual(['L']);
+    const merged = result.state.histories.find((h) => h.featureId === merge.proposal.resultFeatureId)!;
+    expect(merged.series.entries.map((e) => e.start.year)).toEqual([3200, 3300]);
   });
 });
 
