@@ -32,6 +32,8 @@ export const CONTEXT_MENU_ITEM_MESSAGES = {
   disabledEndHereAtRunStart: '存続期間の開始より後の時点で終わらせられます。',
   disabledMergeNeedsMoreTargets:
     '結合には2つ以上の対象が必要です。結合する相手を追加してください。',
+  disabledMergeTargetNotMarked:
+    'この地物は対象に入っていません。「対象に加える」で加えると結合できます。',
   disabledEmphasisFromOtherAxis:
     'この地物は種別または深さの強調で既に目立たせているため、個別の強調/解除では見た目が変わりません。表示 ▾ の「強調をすべて解除」で解除してください。',
   disabledAnchorAlreadyAtThisYear:

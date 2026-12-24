@@ -18,14 +18,16 @@
 // 封鎖にしない: 確定 (`useSettingsDialog(store, canEdit)` の confirm) と、ベースマップ
 // 差し替えの押下ハンドラの**両方**で同じ `canEdit` をもう一度確かめる。
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { DEFAULT_PALETTE_THEME } from '../../domain/coloring/palette';
 import { GRID_SPACINGS_DEG, coerceGridSpacing } from '../../domain/basemap/grid';
 import { useModalKeydown, nextTabForArrow } from '../a11y/index';
 import { PROPERTY_STRINGS } from '../property/messages';
+import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import type { PreparedProjectSettingsChange } from './settings-command';
-import type { ProjectSettingKey } from '../state/settings';
+import type { SettingsDraftStatusStore } from './settings-draft-status';
+import type { ProjectSettingKey, ProjectSettings } from '../state/settings';
 import {
   AUTO_SAVE_INTERVAL_MINUTES_RANGE,
   BACKUP_GENERATIONS_RANGE,
@@ -107,13 +109,32 @@ export interface SettingsDialogProps {
    * `readAppPrefs` / `writeAppPrefs` / `listBackups`。無ければ節は読み取り不能の案内を出す。
    */
   readonly backupPort?: BackupSettingsPort | undefined;
+  /** 変えたのに［保存］していない値があることを、終了の確認へ知らせる口（B447）。 */
+  readonly draftStatus?: Pick<SettingsDraftStatusStore, 'set'> | undefined;
+  /**
+   * このプロジェクト設定を保存すると、道具の描きかけを捨てることになるか（B492）。いま見ている年が
+   * 新しいタイムラインの範囲の外へ出て、かつ道具が「捨てますか」と聞く価値のある描きかけを持っている
+   * ときに真。真なら、保存する前にダイアログの中で聞く。渡さなければ聞かない。
+   */
+  readonly drawingLostBySaving?: ((next: ProjectSettings) => boolean) | undefined;
 }
 
 export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
-  const { store, onClose, canEdit, onRequestBasemapReplace, backupPort } = props;
+  const { store, onClose, canEdit, onRequestBasemapReplace, backupPort, draftStatus } = props;
   const dialog = useSettingsDialog(store, canEdit);
   const backup = useBackupSettings(backupPort);
   const [tab, setTab] = useState<SettingsTab>(SETTINGS_TAB.Project);
+
+  // B447: 値が変わるたびに同一性を作り直す（確認のあとに変わったら答えを使い回せない）。
+  const hasDraft = dialog.hasDraft || backup.dirty;
+  const draft = useMemo(
+    () => (hasDraft ? {} : null),
+    [hasDraft, dialog.projectDraft, dialog.appDraft, backup.intervalDraft, backup.generationsDraft],
+  );
+  useLayoutEffect(() => {
+    draftStatus?.set(draft);
+  }, [draftStatus, draft]);
+  useLayoutEffect(() => () => { draftStatus?.set(null); }, [draftStatus]);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   // Cancel = discard the draft (教訓 5.2) then close.
@@ -137,17 +158,28 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
     readonly revision: typeof revision;
   } | null>(null);
   const [propertyConsentNotice, setPropertyConsentNotice] = useState<string | null>(null);
+  // 道具の描きかけを捨ててよいかを聞いている最中か（B492）。右の欄の確認より先に聞く（道具の確認が先、
+  // という既にある順に合わせる）。
+  const [drawingConsent, setDrawingConsent] = useState(false);
+  const keepDrawingRef = useRef<HTMLButtonElement>(null);
+  const consentOpen = propertyConsent !== null || drawingConsent;
   useEffect(() => {
-    if (propertyConsent !== null) keepSettingsRef.current?.focus();
+    if (drawingConsent) keepDrawingRef.current?.focus();
+    else if (propertyConsent !== null) keepSettingsRef.current?.focus();
     else if (restoreSaveFocus.current) {
       restoreSaveFocus.current = false;
       saveRef.current?.focus();
     }
-  }, [propertyConsent]);
+  }, [propertyConsent, drawingConsent]);
 
 
-  const saveAndClose = async (approval?: NonNullable<typeof propertyConsent>): Promise<void> => {
+  const saveAndClose = async (
+    approval?: NonNullable<typeof propertyConsent>,
+    discardDrawing = false,
+  ): Promise<void> => {
     if (approval === undefined && propertyConsent !== null) return;
+    if (!discardDrawing && drawingConsent) return;
+    if (discardDrawing) setDrawingConsent(false);
     setPropertyConsentNotice(null);
     if (approval !== undefined) {
       setPropertyConsent(null);
@@ -163,6 +195,14 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
     if (backup.dirty && backup.validate().length > 0) {
       setTab(SETTINGS_TAB.Backup);
       void backup.apply();
+      return;
+    }
+    // **描きかけを捨てることになる保存は、確定する前に聞く**（B492）。確定した後では範囲も年も決まって
+    // いて、聞いても答えが 1 つしか無い。［設定に戻る］なら何も確定せず、描きかけも設定の入力も残る。
+    // 右の欄の確認まで進んだ後（`approval`）は、ここはもう答え済み。
+    if (canEdit && approval === undefined && !discardDrawing &&
+        props.drawingLostBySaving?.(dialog.projectDraft) === true) {
+      setDrawingConsent(true);
       return;
     }
     const result = dialog.confirm(approval?.prepared);
@@ -219,9 +259,10 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   const keepEditingSettings = () => {
     restoreSaveFocus.current = true;
     setPropertyConsent(null);
+    setDrawingConsent(false);
   };
   const onKeyDown = useModalKeydown(
-    dialogRef, propertyConsent === null ? cancelAndClose : keepEditingSettings, propertyConsent !== null,
+    dialogRef, consentOpen ? keepEditingSettings : cancelAndClose, consentOpen,
   );
 
   // Arrow-key traversal between the scope tabs (WAI-ARIA tablist pattern). Focus
@@ -267,7 +308,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
         </header>
 
         {/* Tabs make the project/app scope boundary explicit (受け入れ基準 3). */}
-        <div className="settings-tabs" role="tablist" aria-label={SETTINGS_STRINGS.title} hidden={propertyConsent !== null}>
+        <div className="settings-tabs" role="tablist" aria-label={SETTINGS_STRINGS.title} hidden={consentOpen}>
           <button
             type="button"
             role="tab"
@@ -321,7 +362,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
             tab's aria-controls IDREF always points at an existing panel (review #3: a
             three-way render left the non-active tab's aria-controls dangling). Mirrors
             the Sidebar tablist. */}
-        <div className="settings-dialog__body" hidden={propertyConsent !== null}>
+        <div className="settings-dialog__body" hidden={consentOpen}>
           <ProjectTab
             dialog={dialog}
             canEdit={canEdit}
@@ -343,6 +384,19 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
 
         {propertyConsentNotice !== null && (
           <p role="alert" data-testid="settings-property-consent-notice">{propertyConsentNotice}</p>
+        )}
+        {drawingConsent && (
+          <div role="group" aria-label={DRAFT_DISCARD_STRINGS.title} data-testid="settings-drawing-consent">
+            <p role="alert">{SETTINGS_STRINGS.drawingConsentBody}</p>
+            <button type="button" ref={keepDrawingRef} data-testid="settings-drawing-keep"
+              onClick={keepEditingSettings}>
+              {SETTINGS_STRINGS.drawingConsentKeep}
+            </button>
+            <button type="button" data-testid="settings-drawing-discard"
+              onClick={() => void saveAndClose(undefined, true)}>
+              {SETTINGS_STRINGS.drawingConsentDiscard}
+            </button>
+          </div>
         )}
         {propertyConsent !== null && (
           <div role="group" aria-label={PROPERTY_STRINGS.draftDiscardTitle} data-testid="settings-property-consent">
@@ -371,7 +425,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
             className="settings-dialog__save"
             data-testid="settings-save"
             ref={saveRef}
-            disabled={backup.writing || propertyConsent !== null}
+            disabled={backup.writing || consentOpen}
             onClick={() => void saveAndClose()}
           >
             {SETTINGS_STRINGS.save}

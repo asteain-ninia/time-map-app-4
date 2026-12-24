@@ -17,7 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import { readAddDrawingSelectionBaseline, readProjectDrawing, useProjectDrawing } from './shell/project-drawing';
+import { readAddDrawingSelectionBaseline, readProjectDrawing, usePausedChange, useProjectDrawing } from './shell/project-drawing';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
 import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingDiscardedWhileWaiting, drawingReplacedWhileWaiting, planDrawingApproval, selectionDisplacesDrawing, type HeldDrawingTarget } from './shell/draft-selection';
 
@@ -112,6 +112,8 @@ import {
   ReparentToolController,
   type ReparentChoice,
 } from './reparent/index';
+import { affiliationRecordPresentation } from './reparent/record-preview';
+import type { ReparentPreviewTrial } from './reparent/useReparentTool';
 import './reparent/reparent.css';
 import {
   SurveyToolController,
@@ -221,6 +223,7 @@ import {
 } from './property/index';
 import { PropertyDraftStatusStore } from './property/draft-status';
 import { LedgerDraftStatusStore } from './discovery/ledger-draft-status';
+import { SettingsDraftStatusStore } from './settings/settings-draft-status';
 import {
   MapContextMenu,
   type ContextMenuOpener,
@@ -1320,6 +1323,10 @@ export function App(): JSX.Element {
   const ledgerDraftStatusRef = useRef<LedgerDraftStatusStore | null>(null);
   ledgerDraftStatusRef.current ??= new LedgerDraftStatusStore();
   const ledgerDraftStatus = ledgerDraftStatusRef.current;
+  // 設定の画面で変えて［保存］していない値も、終了の確認に入れる（B447）。
+  const settingsDraftStatusRef = useRef<SettingsDraftStatusStore | null>(null);
+  settingsDraftStatusRef.current ??= new SettingsDraftStatusStore();
+  const settingsDraftStatus = settingsDraftStatusRef.current;
 
   /**
    * **一覧の行の右クリック**（設計書 §I.3 の「台帳の行」。増分 5 からの送り）。
@@ -2051,6 +2058,7 @@ export function App(): JSX.Element {
             pending: result,
             applyResolutions: apply,
             pausedTool: false,
+            drawnShape: false,
             // fr100: stash the paused proposal's anchor time (= currentTime at this
             // synchronous pause) so the eventual modal commit recolors at the SAME
             // time the proposal anchored at, not whatever the clock shows later.
@@ -2229,6 +2237,11 @@ export function App(): JSX.Element {
     [store, statusMessageStore],
   );
 
+  const reparentRecordPreviewOf = useCallback(
+    (before: DomainRoot, trial: ReparentPreviewTrial<DomainRoot>) => affiliationRecordPresentation(before,trial,calendar),
+    [calendar],
+  );
+  const reparentAnchorTime=useCallback(()=>store.getState().currentTime,[store]);
   const {
     parentAbsenceNoticeOf,
     mergeParentAbsenceNoticeOf,
@@ -2239,6 +2252,7 @@ export function App(): JSX.Element {
     reparentAbsenceCrossingNoticeOf,
     reparentCycleNoticeOf,
     reusedDirectDomainNameOf,
+    reusedDirectDomainNamesOf,
     recordedNameOf,
   } = useToolPreviewNotices(store, calendar);
 
@@ -2658,13 +2672,16 @@ export function App(): JSX.Element {
   // (ConflictsPending) the controller's onConflicts hands us the pending result +
   // the proposal-bound applyResolutions adapter + a shapes lookup; we hold them in
   // state and mount {@link ConflictResolutionModal}. On commit we record ONE undo
-  // unit and re-arm the paused tool; on cancel we discard the tool draft (教訓 5.2).
+  // unit and re-arm the paused tool; on cancel the add tool steps back to drawing with its
+  // points kept (B491), and the other tools are re-armed (their draft is discarded, 教訓 5.2).
   const [conflictState, setConflictState] = useState<ConflictPending | null>(null);
   // 範囲6・止める3: 重なり画面で止まっている確定（適用中を含む）は、文書が保存済みでも
   // 終了・入れ替えの確認で数える。道具側の asksOnToolSwitch 等へ足すと、適用直後の
   // 選択移動・構え直しで捨てる確認や「捨てました」が再発するので、終了・入れ替えだけが
-  // 読む描きかけの口へ中央で登録する。同一性は pending そのもので、再競合でも変わらない。
-  useProjectDrawing(store, () => conflictState?.pending ?? null);
+  // 読む口へ中央で登録する。同一性は pending そのもので、再競合でも変わらない。
+  // 描いた形の無い変更は「描きかけ」と言わない（B456）。
+  useProjectDrawing(store, () => conflictState?.drawnShape === true ? conflictState.pending : null);
+  usePausedChange(store, () => conflictState?.drawnShape === false ? conflictState.pending : null);
 
   const {
     popoverOpenChange,
@@ -3308,7 +3325,7 @@ export function App(): JSX.Element {
               describeAbsent={describeAbsentTarget}
               resolveStore={reparentBootstrap.resolveStore}
               resolveReservedIds={reparentBootstrap.resolveReservedIds}
-              anchorTime={() => store.getState().currentTime}
+              anchorTime={reparentAnchorTime}
               screenToWorld={screenToWorld}
               featureAtPoint={reparentBootstrap.featureAtPoint}
               resolveShapes={reparentBootstrap.resolveShapes}
@@ -3323,9 +3340,11 @@ export function App(): JSX.Element {
               openOptionsRequest={reparentOpenRequest}
               parentAbsenceNotice={parentAbsenceNoticeOf}
               carryNotice={reparentCarryNoticeOf}
+              recordPreview={reparentRecordPreviewOf}
               absenceCrossingNotice={reparentAbsenceCrossingNoticeOf}
               cycleNotice={reparentCycleNoticeOf}
               reusedDirectDomainName={reusedDirectDomainNameOf}
+              reusedDirectDomainNames={reusedDirectDomainNamesOf}
               recordedNameOf={recordedNameOf}
             />
             {/* U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) controller,
@@ -3575,6 +3594,7 @@ export function App(): JSX.Element {
               store={store}
               propertyDraftStatus={propertyDraftStatus}
               ledgerDraftStatus={ledgerDraftStatus}
+              settingsDraftStatus={settingsDraftStatus}
               addDraftStore={addDraftStore}
               onLoadActivity={onLoadActivity}
               registry={registry}
@@ -3613,6 +3633,7 @@ export function App(): JSX.Element {
               onPrepareProjectSettingsChange={prepareProjectSettingsChange}
               basemapStaging={basemapStaging}
               onDraftLost={onToolDraftLost}
+              settingsDraftStatus={settingsDraftStatus}
               onModalOpenChange={setHelpModalOpen}
             />
             {/* 第6工程 NOTE: the six TOOL controllers (add / knife / merge / reparent /

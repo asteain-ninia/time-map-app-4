@@ -1,0 +1,81 @@
+// B485: actual affiliation trial + board, no guessed record counts.
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { aggregate, fid, history, leafTile } from '../../domain/deletion/fixtures';
+import type { DomainProject } from '../../domain/persistence/serialize';
+import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { getCalendar } from '../../domain/time/calendar';
+import { timePointYear } from '../../domain/time/time-point';
+import { createLiveAffiliationBinding } from '../consistency-binding';
+import { buildEmptyProject } from '../file-ops/save-context';
+import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
+import { affiliationRecordPresentation } from './record-preview';
+import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
+import { useReparentTool } from './useReparentTool';
+import { REPARENT_STRINGS } from './strings';
+
+const calendar=getCalendar('gregorian');
+const a=leafTile('a',0,0,10,10,'agg'), b=leafTile('b',20,0,10,10,'agg'), lone=leafTile('lone',40,0,10,10);
+const other=leafTile('other',60,0,10,10);
+const old:DomainProject={...buildEmptyProject(),histories:[
+  history('agg',[{year:1000,features:[aggregate('agg',['a','b'])],vertices:[]}]),
+  history('a',[{year:1000,features:[a.feature],vertices:a.vertices}]),
+  history('b',[{year:1000,features:[b.feature],vertices:b.vertices}]),
+  history('lone',[{year:1000,features:[lone.feature],vertices:lone.vertices}]),
+  history('other',[{year:1000,features:[other.feature],vertices:other.vertices}]),
+]};
+const future=leafTile('future',-40,0,10,10,'gone');
+const absent={...old,histories:[...old.histories,
+  history('gone',[{year:1000,features:[aggregate('gone',['future'])],vertices:[]}]),
+  history('future',[{year:1300,features:[future.feature],vertices:future.vertices}]),
+]};
+const cases=[
+  {label:'既存の集約',world:old,year:1200,target:fid('lone'),placement:fid('agg'),name:'agg-agg'},
+  {label:'面の置き場',world:old,year:1200,target:fid('a'),placement:fid('lone'),name:'leaf-lone'},
+  {label:'元の上位領域そのもの',world:old,year:1200,target:fid('a'),placement:fid('agg'),name:'agg-agg'},
+  {label:'その年に存在しない集約',world:absent,year:1200,target:fid('lone'),placement:fid('gone'),name:'agg-gone'},
+];
+const recordLines=(): string[]=>Array.from(screen.getByTestId('reparent-preview').querySelectorAll('li'),li=>li.textContent??'')
+  .filter(line=>/記録を.*新しく作ります|の記録を直します/.test(line));
+
+describe('B485: 確定の試しから作る名前入力前の置き場の予告',()=>{
+  it.each(cases)('$label',async({world,year,target,placement,name})=>{
+    const at=timePointYear(year), live=createLiveAffiliationBinding({getRoot:()=>world});
+    const {result}=renderHook(()=>useReparentTool<DomainProject>({
+      resolveFeatures:()=>featuresAt(world,at),
+      resolveRecordedFeatures:()=>recordedFeaturesAt(world,at),
+      resolveStore:()=>verticesAt(world,at),
+      resolveReservedIds:()=>collectRawIds(world),anchorTime:()=>at,startProcess:live.startProcess,
+      readPreviewRoot:()=>world,onCommitted:()=>{throw new Error('まだ確定しない');},
+    }));
+    act(()=>result.current.start());
+    act(()=>result.current.pick(target));
+    render(<ReparentOptionsDialog
+      features={featuresAt(world,at)} recordedFeatures={recordedFeaturesAt(world,at)}
+      plan={result.current.plan} initialChoice={REPARENT_CHOICE.Create} initialParentId={null}
+      eligibility={()=>null} message={null} committing={false}
+      recordPreview={(decision,options)=>{
+        const trial=result.current.previewTrialWith(decision,options);
+        return trial===null?null:affiliationRecordPresentation(world,trial,calendar);
+      }}
+      onConfirm={()=>{throw new Error('まだ確定しない');}} onCancel={()=>{}}
+    />);
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
+    fireEvent.click(screen.getByTestId(`reparent-create-terminal-pick-item-${placement}`));
+    await waitFor(()=>expect(recordLines().join('\n')).toContain(`「${name}」`));
+    const before=recordLines().filter(line=>line.includes(`${year}年`)).join('\n');
+    expect(before.split(`「${name}」`).length-1).toBe(1);
+    expect(before).toContain('新しく作る上位領域');
+    expect(screen.getByTestId('reparent-preview')).not.toHaveTextContent('__B466_PREVIEW_');
+    expect(screen.getByTestId('reparent-options-confirm')).toBeDisabled();
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'),{target:{value:'南部州'}});
+    await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+    expect(recordLines().join('\n')).toContain('「南部州」');
+    expect(recordLines().join('\n')).toContain(`「${name}」`);
+    expect(recordLines().join('\n')).not.toContain('新しく作る上位領域');
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-top'));
+    await waitFor(()=>expect(screen.getByTestId('reparent-preview')).not.toHaveTextContent(REPARENT_STRINGS.previewRecordsChecking));
+    // 元の上位領域自身なら最上位への移動で変わるので、単に置き場を選んだ場合だけ消える。
+    if(target!==fid('a')||placement!==fid('agg')) expect(recordLines().join('\n')).not.toContain(`「${name}」`);
+  });
+});

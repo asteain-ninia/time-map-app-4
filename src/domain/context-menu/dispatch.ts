@@ -229,10 +229,8 @@ export function dispatchMenuItem(
       };
     }
     case MENU_ITEM_KIND.Merge: {
-      // 結合(U30) — distinct from所属変更 (教訓 5.27). Seeds one target; U30
-      // collects more. (Composer offers it DISABLED so this branch is reached
-      // only if a future state enables it — the item.enabled guard above already
-      // blocks the disabled case.)
+      // 結合(U30) — distinct from所属変更 (教訓 5.27). 押した地物を含む 2 件以上の印がある
+      // ときだけ有効で届き、道具はその印を対象にする（B479）。
       if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
       return { kind: FLOW_KIND.Merge, seedFeatureId: ft.featureId };
     }

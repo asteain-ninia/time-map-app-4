@@ -111,6 +111,21 @@ export function parentSelection(parentId: FeatureId): ParentSelection {
   return { kind: PARENT_SELECTION_KIND.Parent, parentId };
 }
 
+/**
+ * 選ばれている上位領域を、名前の欄の値の形で読む: 選んだ面の id、`null` は「最上位」、`undefined` は未選択。
+ * {@link parentSelection} / {@link PARENT_TOP_LEVEL} / {@link PARENT_UNSET} の逆向き。
+ */
+export function chosenParentOf(selection: ParentSelection): FeatureId | null | undefined {
+  switch (selection.kind) {
+    case PARENT_SELECTION_KIND.Unset:
+      return undefined;
+    case PARENT_SELECTION_KIND.TopLevel:
+      return null;
+    case PARENT_SELECTION_KIND.Parent:
+      return selection.parentId;
+  }
+}
+
 // --- A placed vertex (with optional shared-vertex candidate; FR-30〜33) ------
 
 /**

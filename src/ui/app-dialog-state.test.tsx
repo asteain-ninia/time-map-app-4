@@ -6,10 +6,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { withAutoColorEnabled } from '../domain/attributes';
+import { MSG_INTERNAL_ERROR } from '../domain/consistency/index';
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { planEnding } from '../domain/affiliation/interval-edit';
 import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/deletion/fixtures';
-import { FEATURE_KIND, createLeafFeature, createLineFeature } from '../domain/feature';
+import { FEATURE_KIND, createLeafFeature, createLineFeature, referencedVertexIds } from '../domain/feature';
 import { effectiveParentId } from '../domain/hierarchy/effective-parent';
 import { asAnchorId, asVertexId } from '../domain/ids';
 import { checkConsistency, NEVER_EXISTS_DETAIL, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
@@ -23,6 +24,7 @@ import { buildEmptyProject } from './file-ops/save-context';
 import { REPAIR_STRINGS, UNSAVED_STRINGS } from './file-ops/strings';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
+import { RING_BREAK_PHRASE_TEXT } from './strings';
 import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { KNIFE_TOOL_TEXT } from './knife/strings';
 import { RING_EDIT_STRINGS } from './ring-edit/strings';
@@ -475,6 +477,190 @@ describe('B464・B465: 地図の角選択・履歴・共有解除の配線', () 
       await app.moveTo(year);
       expect([...app.store.getState().selection.vertexIds]).toEqual([year<1150?asVertexId('a1'):mark?.to]);
     }
+  });
+});
+
+describe('B478: 共有解除後の吸着の抑えを履歴と一緒に戻す', () => {
+  async function setup(singleSharedCorner = false, autoColor = true) {
+    const a = leafTile('a', -20, -12, 20, 24);
+    // 一つの角だけを共有する場合、その解除で隣接関係が消えて自動配色が走る。
+    const b = leafTile('b', 0, singleSharedCorner ? 12 : -12, 20, 24, undefined, [a]);
+    const c = leafTile('c', 40, 30, 20, 24);
+    const app = await mount({ ...buildEmptyProject(), histories: [a, b, c].map((tile) =>
+      history(String(tile.feature.id), [{ year: 1000,
+        features: [{ ...tile.feature, color: withAutoColorEnabled(tile.feature.color, autoColor) }],
+        vertices: tile.vertices }])) });
+    await startEditing(app, 1150, 'a');
+    await app.click('tool-edit.vertex');
+    const time = app.store.getState().currentTime;
+    const old = b.vertices.find((v) => v.coordinate.lon === 0 && v.coordinate.lat === 12)!.id;
+    const root = () => app.store.getState().domain;
+    const ids = (name: string) => referencedVertexIds(featureByIdAt(root(), time, fid(name))!);
+    const beforeUnshare = root();
+    expect(ids('a')).toContain(old);
+    await app.rightClick('map-input-layer', 0, 12);
+    const unshare = screen.getByTestId('context-menu').querySelector('[data-item-kind="unshare"]');
+    expect(unshare).not.toBeNull();
+    act(() => fireEvent.click(unshare!));
+    await app.flush();
+    const detached = root();
+    expect(ids('a')).not.toContain(old);
+    const checkDragged = async (
+      from: readonly [number, number],
+      to: readonly [number, number],
+    ) => {
+      const before = root();
+      await app.drag(from, to);
+      const after = root();
+      expect(after).not.toBe(before);
+      expect(ids('a')).not.toContain(old);
+      expect(leafShapeAt(after, time, fid('a'))![0]![0]).toContainEqual({ lon: to[0], lat: to[1] });
+      expect(ids('b')).toContain(old);
+      expect(checkConsistency(after, CAL).ok).toBe(true);
+    };
+    const undo = async () => { await app.key('z', { ctrlKey: true }); };
+    const redo = async () => {
+      await app.click('menu-edit');
+      const item = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditRedo]));
+      expect(item).toBeDefined();
+      act(() => fireEvent.click(item!));
+      await app.flush();
+    };
+    return { app, beforeUnshare, detached, root, old, ids, checkDragged, undo, redo };
+  }
+
+  it('短い引きの取り消し後、同じ角を短く引いても元の相手へ吸着し直さない', async () => {
+    const h = await setup();
+    await h.checkDragged([0, 12], [-4, 10]);
+    await h.undo();
+    expect(h.root()).toBe(h.detached);
+    expect(h.ids('a')).not.toContain(h.old);
+    await h.checkDragged([0, 12], [-4, 10]);
+  });
+
+  it('取り消し・やり直しを複数回繰り返した根でも新しい番号の角への抑えが残る', async () => {
+    const h = await setup();
+    await h.checkDragged([0, 12], [-4, 10]);
+    const moved = h.root();
+    for (let i = 0; i < 3; i += 1) {
+      await h.undo();
+      expect(h.root()).toBe(h.detached);
+      await h.redo();
+      expect(h.root()).toBe(moved);
+    }
+    // 動かした頂点は違う番号。やり直し後のその番号の角を引いても抑えが効く。
+    await h.checkDragged([-4, 10], [-2, 11]);
+  });
+
+  it('共有解除そのものを取り消すと元の共有が戻り、やり直した根でだけ抑えが戻る', async () => {
+    const h = await setup();
+    await h.undo();
+    expect(h.root()).toBe(h.beforeUnshare);
+    expect(h.ids('a')).toContain(h.old);
+    await h.redo();
+    expect(h.root()).toBe(h.detached);
+    expect(h.ids('a')).not.toContain(h.old);
+    await h.checkDragged([0, 12], [-4, 10]);
+  });
+
+  it.each([true, false])('B478: 一つの共有角の解除とUndo/Redo後も短く引ける（自動配色 %s）', async (auto) => {
+    const h = await setup(true, auto);
+    const colors = (root: DomainProject) => ['a','b','c'].map(id =>
+      featureByIdAt(root, timePointYear(1150), fid(id))!.color);
+    const beforeColors = colors(h.beforeUnshare);
+    const detachedColors = colors(h.detached);
+    // 色の変わらない材料ではこの不具合を踏めない。自動配色だけ切った対照も置く。
+    if (auto) expect(detachedColors).not.toEqual(beforeColors);
+    else expect(detachedColors).toEqual(beforeColors);
+    await h.undo();
+    expect(h.root()).toBe(h.beforeUnshare);
+    expect(colors(h.root())).toEqual(beforeColors);
+    expect(h.ids('a')).toContain(h.old);
+    await h.redo();
+    expect(colors(h.root())).toEqual(detachedColors);
+    expect(h.ids('a')).not.toContain(h.old);
+    // 先に画面からの症状を固定する。根の同一性だけで済ませない。
+    const redoRoot = h.root();
+    await h.checkDragged([0, 12], [-4, 10]);
+    expect(redoRoot).toBe(h.detached);
+  });
+
+  it('半径の外へ引いた確定の取り消しでは抑えを戻し、やり直し後は普通に吸着できる', async () => {
+    const h = await setup();
+    await h.checkDragged([0, 12], [-10, 6]);
+    const outside = h.root();
+    await h.undo();
+    expect(h.root()).toBe(h.detached);
+    await h.checkDragged([0, 12], [-4, 10]);
+    // 別の分岐で、半径外への確定をやり直すと、解けた状態に戻る。
+    await h.undo();
+    await h.checkDragged([0, 12], [-10, 6]);
+    const newOutside = h.root();
+    expect(newOutside).not.toBe(outside);
+    await h.undo();
+    await h.redo();
+    expect(h.root()).toBe(newOutside);
+    await h.app.drag([-10, 6], [-4, 10]);
+    expect(h.ids('a')).toContain(h.old);
+    expect(checkConsistency(h.root(), CAL).ok).toBe(true);
+  });
+
+  it('別の地物を選んでも無関係な頂点には抑えが及ばず、元の相手側を引く抑えは残る', async () => {
+    const h = await setup();
+    const state = h.app.store.getState();
+    const tracker = state.getUnshareSuppression();
+    const unrelated = h.ids('c')[0]!;
+    act(() => state.setActiveFeature(fid('c')));
+    await h.app.flush();
+    expect(tracker.targets(h.app.store.getState(), unrelated, { lon: 40, lat: 30 }, 7.3,
+      (p) => ({ x: p.lon, y: p.lat }), () => ({ lon: 0, lat: 12 }))).toEqual([]);
+    const detachedId = h.ids('a').find((id) =>
+      verticesAt(h.root(), state.currentTime).byId.get(id)?.coordinate.lon === 0 &&
+      verticesAt(h.root(), state.currentTime).byId.get(id)?.coordinate.lat === 12)!;
+    expect(detachedId).not.toBe(h.old);
+    act(() => state.setActiveFeature(fid('b')));
+    await h.app.flush();
+    const before = h.root();
+    await h.app.drag([0, 12], [4, 10]);
+    expect(h.root()).not.toBe(before);
+    expect(h.ids('a')).toContain(detachedId);
+    expect(h.ids('b')).not.toContain(detachedId);
+    expect(leafShapeAt(h.root(), state.currentTime, fid('b'))![0]![0]).toContainEqual({ lon: 4, lat: 10 });
+    expect(checkConsistency(h.root(), CAL).ok).toBe(true);
+  });
+
+  it('年を行き来して同じ根へ戻っても前の年の抑えを復活させない', async () => {
+    const h = await setup();
+    await h.app.moveTo(1200);
+    await h.app.moveTo(1150);
+    expect(h.root()).toBe(h.detached);
+    await h.app.drag([0, 12], [-4, 10]);
+    expect(h.ids('a')).toContain(h.old);
+  });
+});
+
+describe('B483: 相手の同じ輪の角へ共有角を引く', () => {
+  it('地図の道具から、相手の輪の別の角に向けて引いても内部エラーにしない', async () => {
+    const a = leafTile('a', -20, -12, 20, 24);
+    const b = leafTile('b', 0, -12, 4, 24, undefined, [a]);
+    const app = await mount({ ...buildEmptyProject(), histories: [a, b].map((tile) =>
+      history(String(tile.feature.id), [{ year: 1000, features: [tile.feature], vertices: tile.vertices }])) });
+    await startEditing(app, 1150, 'a');
+    await app.click('tool-edit.vertex');
+    const before = app.store.getState().domain;
+    const time = app.store.getState().currentTime;
+    const target = b.vertices.find(v => v.coordinate.lon === 4 && v.coordinate.lat === 12)!.id;
+    expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
+    await app.drag([0, 12], [4, 12]);
+    const after = app.store.getState().domain;
+    // 候補の段で吸着を外す通常の経路は旧版でもこの形を断っていた。
+    // 引かずに終わる空振りでなく、隣の輪に長さ0の辺が生じるための断りである。
+    expect(after).toBe(before);
+    expect(app.text('statusbar-result')).toContain(RING_BREAK_PHRASE_TEXT.zeroLengthEdge);
+    expect(app.text('statusbar-result')).toContain('leaf-b');
+    expect(app.text('statusbar-result')).not.toContain(MSG_INTERNAL_ERROR);
+    expect(referencedVertexIds(featureByIdAt(after, time, fid('a'))!)).not.toContain(target);
+    expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
   });
 });
 
@@ -4185,6 +4371,8 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     await app.tap('reparent-input-layer', 64, 4);
     await app.click('reparent-confirm');
     expect(app.has('reparent-options-dialog')).toBe(true);
+    // B466: 試しの計算が終わったボタンを人が押す。計算中の押下は確定しない。
+    await waitFor(() => expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
     await app.click('reparent-options-confirm');
     await waitFor(() => expect(app.has('reparent-options-dialog')).toBe(false));
     const changed = app.store.getState().domain;
