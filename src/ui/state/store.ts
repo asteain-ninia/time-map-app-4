@@ -199,7 +199,7 @@ export type DraftContinuation = (discardedDraft?: string, approvedDiscard?: () =
  * 操作の前に、道具の打ちかけを聞く関門。真を返すと `proceed` を預かる（［破棄する］で呼び、［続ける］
  * では呼ばない）。聞くまでもなければ偽。
  */
-type DraftGateReason = 'select' | 'action' | 'lock';
+type DraftGateReason = 'select' | 'tool' | 'action' | 'lock';
 export type DraftGate = (proceed: DraftContinuation, retainTool: boolean, reason?: DraftGateReason, approvalOnly?: boolean) => boolean;
 
 export interface SessionStoreState<S> {
