@@ -3,6 +3,7 @@
 // 面積の検算が入る。純粋（id の採番は渡された口に任せる）。
 
 import { countLongEdgesInMultiPolygon } from '../geo/long-edge';
+import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
 import type { WorldCoordinate } from '../coordinate';
 import type { LeafFeature } from '../feature';
 import type { GeoMultiPolygon } from '../geometry/types';
@@ -97,6 +98,33 @@ function buildExistingSeed(cited: ReadonlyMap<VertexId, Vertex>, reusable: Verte
   return seedFromGroups(byKey, reusable);
 }
 
+/** 2 つの形が、輪の並びも点の座標も全く同じか。 */
+function sameRings(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
+  return (
+    a.length === b.length &&
+    a.every((polygon, p) => {
+      const others = b[p]!;
+      return (
+        polygon.length === others.length &&
+        polygon.every((ring, r) => {
+          const other = others[r]!;
+          return ring.length === other.length && ring.every((c, i) => c.lat === other[i]!.lat && c.lon === other[i]!.lon);
+        })
+      );
+    })
+  );
+}
+
+/**
+ * 組み立てた形を読み直した土地 `recorded` が、和の出力 `united` と同じ土地か。集合演算での比べ（{@link sameLandAcrossSeam}）は
+ * 和そのものより重いので、同じ経度の枠へ揃えた形が点まで全く同じなら（普通はこうなる）、そこで済ませる（B537）。
+ */
+function readsBackAs(recorded: GeoMultiPolygon, united: GeoMultiPolygon): boolean {
+  if (sameRings(recorded, united)) return true;
+  const ref = referenceLonForMultiPolygon(recorded);
+  return sameRings(alignMultiPolygon(recorded, ref), alignMultiPolygon(united, ref)) || sameLandAcrossSeam(recorded, united);
+}
+
 /** 末端地物 `leaves`（同じ年の記録。頂点の体は `store`）を 1 つの形に合わせる。 */
 export function uniteLeafShapes(
   leaves: readonly LeafFeature[],
@@ -131,7 +159,7 @@ export function uniteLeafShapes(
   if (
     recordedArea === undefined ||
     !shapeKeepsArea(built.shape, pool.vertices, netLonLatArea(unioned.area)) ||
-    !sameLandAcrossSeam(recordedArea, unioned.area)
+    !readsBackAs(recordedArea, unioned.area)
   ) {
     return { kind: 'union-rejected' };
   }
