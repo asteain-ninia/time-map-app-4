@@ -264,6 +264,8 @@ const CLOSERS = [
 const ALL_CLOSERS = ALL.flatMap(([name, c]) => CLOSERS.map(([label, close]) => [name, label, c, close] as const));
 
 async function commit(app: AppBench, c: ToolCase): Promise<void> {
+  // 所属変更は、記録の予告の試しが終わるまで確定を押せない（B466）。
+  await waitFor(() => expect(screen.getByTestId(c.commit)).not.toBeDisabled());
   await app.click(c.commit);
   await app.flush();
 }

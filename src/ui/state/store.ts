@@ -1464,6 +1464,7 @@ export function createSessionStore<S>(
       // FR-113 (教訓 5.5/5.6): prune the display filter's per-feature ids against the
       // just-committed live feature set — a deleted 個別非表示 / 強調 target must not dangle.
       reconcileFilterToLive();
+      unshareSuppression.checkpoint(get(), nextDomain);
     },
 
     applyUndoRedoResult(nextDomain, result, preference) {
@@ -1599,6 +1600,7 @@ export function createSessionStore<S>(
       // drops a feature (or replays a recorded id) reconciles the filter's per-feature
       // ids against the live母集合 so a stale 個別非表示 / 強調 id can never re-attach.
       reconcileFilterToLive();
+      unshareSuppression.restoreForRoot(get(), nextDomain);
     },
 
     markBaseMapBytesDirty(matchesSaved = false) {
@@ -1794,6 +1796,7 @@ export function createSessionStore<S>(
       // Re-validate against the display owners at the CLAMPED time + current control,
       // in the SAME set() (root unchanged on this branch, so pre-set is safe).
       const healed = revalidateDisplay(next, clamped, get().displayControl, get().filter);
+      if (clamped !== currentTime) unshareSuppression.reset();
       committingTimeMove = true;
       try {
         set({
@@ -2407,6 +2410,7 @@ export function createSessionStore<S>(
       // Clean baseline: a LOAD / NEW installs a fresh base-map bytes baseline — clear the
       // byte-replace dirty flag (F2 点4; markProjectSaved does the same for a save).
       baseMapBytesDirtySinceSave = false;
+      unshareSuppression.reset();
       set({
         // -- new domain + discarded session state (教訓 5.2 全経路で破棄, 受け入れ基準 4 同時初期化).
         // selection/tool/mode/focus from the OLD project cannot survive: a stale id
