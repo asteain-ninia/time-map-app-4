@@ -150,6 +150,7 @@ export const REPARENT_STRINGS = {
    *   - 移す地物の歴史の錨に記録が増える（下位領域も自分の歴史の錨を持つ。開くときに揃える。B58）、
    *   - 元の上位領域にも記録が増える（子が減った姿）、
    *   - 新しい上位領域を作る枝では **作った上位領域**にも 1 本目の記録が生まれる、
+   *   - 作った上位領域を既存の地物の下に置くなら、その置き場にも記録が増える（B485）、
    * で、枝と相手によって増える場所が違う。文を分けて、起きることだけを言う。
    */
   //
@@ -160,10 +161,23 @@ export const REPARENT_STRINGS = {
     withOrigin
       ? `${year}の記録が、移す地物・元の上位領域・行き先の上位領域に増えます。`
       : `${year}の記録が、移す地物・行き先の上位領域に増えます。`,
-  previewAnchorsCreate: (year: string, withOrigin: boolean): string =>
-    withOrigin
-      ? `${year}の記録が、移す地物・元の上位領域に増え、新しく作る上位領域には 1 本目の記録が生まれます。`
-      : `${year}の記録が移す地物に増え、新しく作る上位領域には 1 本目の記録が生まれます。`,
+  /**
+   * 新しく作る枝の記録の行。既存の地物を置き場に選んだときは、その置き場の下位領域の一覧に
+   * 新しく作る上位領域が入るので、置き場のその年の記録も増える（B485）。置き場は名前で言う
+   * （形を持つ面を選んだときは、まだ上位領域ではないため）。
+   */
+  previewAnchorsCreate: (year: string, withOrigin: boolean, placementName?: string | null): string => {
+    const placement =
+      placementName === undefined || placementName === null ? null : `置き場の「${placementName}」`;
+    if (placement === null) {
+      return withOrigin
+        ? `${year}の記録が、移す地物・元の上位領域に増え、新しく作る上位領域には 1 本目の記録が生まれます。`
+        : `${year}の記録が移す地物に増え、新しく作る上位領域には 1 本目の記録が生まれます。`;
+    }
+    return withOrigin
+      ? `${year}の記録が、移す地物・元の上位領域・${placement}に増え、新しく作る上位領域には 1 本目の記録が生まれます。`
+      : `${year}の記録が移す地物と${placement}に増え、新しく作る上位領域には 1 本目の記録が生まれます。`;
+  },
   previewAnchorsNone: (year: string, withOrigin: boolean): string =>
     withOrigin
       ? `${year}の記録が、移す地物・元の上位領域に増えます。`
