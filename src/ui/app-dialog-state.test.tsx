@@ -1572,7 +1572,7 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
   });
 });
 
-describe('B266: 使われない錨が残れば「記録ごと無くなった」と言わない', () => {
+describe('B266: 一緒に終わる国がほかの年に存在するかで、終わる年を言うか、記録も落とすと言うかを分ける', () => {
   it.each(['retained-prefix', 'whole-removal', 'later-return'] as const)('%s', async (mode) => {
     const f = leafTile('f', 0, 0, 8, 8);
     const child = leafTile('f', 0, 0, 8, 8, 'd');
@@ -1614,11 +1614,11 @@ describe('B266: 使われない錨が残れば「記録ごと無くなった」�
     expect(featureByIdAt(before, timePointYear(2000), fid('d'))).toBeDefined();
     await app.click('end-here');
     const group = app.text('end-here-impact-cascaded');
-    if (mode === 'whole-removal') {
+    if (mode !== 'later-return') {
       expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascadedWhole('国 D'));
     } else {
       expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascaded('国 D', '2000年'));
-      expect(group).not.toContain('記録ごと無くなります');
+      expect(group).not.toContain('どの年にも存在しなくな');
     }
     if (mode === 'later-return') {
       expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('国 D', '3000年'));
@@ -1630,11 +1630,11 @@ describe('B266: 使われない錨が残れば「記録ごと無くなった」�
     const after = app.store.getState().domain;
     const status = app.text('statusbar-result');
     expect(status).toContain(PROPERTY_STRINGS.endHereDone('州 F', '1500年'));
-    if (mode === 'whole-removal') {
+    if (mode !== 'later-return') {
       expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedWhole('国 D'));
     } else {
       expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascaded('国 D', '2000年'));
-      expect(status).not.toContain('記録ごと無くなりました');
+      expect(status).not.toContain('どの年にも存在しなくな');
     }
     if (mode === 'later-return') {
       expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedReturns('国 D', '3000年'));
@@ -1644,7 +1644,7 @@ describe('B266: 使われない錨が残れば「記録ごと無くなった」�
     }
     const own = after.histories.find(h => h.featureId === fid('d'));
     expect(own?.series.entries.map(entry => entry.start.year)).toEqual(
-      mode === 'whole-removal' ? undefined : mode === 'retained-prefix' ? [1000] : [1000, 2600, 3000],
+      mode === 'later-return' ? [1000, 2600, 3000] : undefined,
     );
     if (own !== undefined) {
       expect(own.series.entries[0]?.anchor.snapshot.features).toEqual([d([])]);
@@ -1668,9 +1668,7 @@ describe('B266: 使われない錨が残れば「記録ごと無くなった」�
     await command('file', COMMAND_ID.FileSave);
     await waitFor(() => expect(app.has('overwrite-confirm') || app.has('pre-save-confirm') || saved.length === 1).toBe(true));
     if (app.has('overwrite-confirm')) await app.click('overwrite-confirm');
-    await waitFor(() => expect(app.has('pre-save-confirm') || saved.length === 1).toBe(true));
-    expect(app.has('pre-save-confirm')).toBe(mode === 'retained-prefix');
-    if (app.has('pre-save-confirm')) await app.click('pre-save-confirm');
+    expect(app.has('pre-save-confirm')).toBe(false);
     await waitFor(() => expect(saved).toEqual([serialize(after)]));
   });
 });
@@ -4198,9 +4196,11 @@ describe('B374 audit nested effective existence', () => {
       const intent = buildEndHereIntent(fid('p'),entry.anchor.id,entry.start);
       const preview=previewAnchorIntervalForRoot(before,intent);
       const built=createAnchorIntervalCommandForRoot(before,intent);
-      expect.soft(preview).toMatchObject({ok:false,reason:{code:'endHereNoSurvivingPeriod'}});
-      expect.soft(built).toMatchObject({ok:false,reason:{code:'endHereNoSurvivingPeriod'}});
-      expect(app.store.getState().domain).toBe(before);
+      if (!preview.ok || !built.ok) throw new Error('組み立てが断った');
+      for (const after of [preview.finalState, built.command.execute(before).state]) {
+        expect(after.histories.map((h) => h.featureId)).not.toContain(fid('q'));
+        expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+      }
       return;
     }
     let item: HTMLButtonElement;
@@ -4221,16 +4221,13 @@ describe('B374 audit nested effective existence', () => {
       item=screen.getByTestId<HTMLButtonElement>('end-here');
     }
     expect(item).toBeDefined();
-    const disabled = item.disabled || item.getAttribute('aria-disabled') === 'true';
-    expect(disabled).toBe(kind === 'xae');
+    expect(item.disabled || item.getAttribute('aria-disabled') === 'true').toBe(false);
     act(()=>{fireEvent.click(item);});
     await app.flush();
-    if (disabled) {
-      expect(app.has('end-here-impact')).toBe(false);
-      expect(app.store.getState().domain).toBe(before);
-      return;
-    }
     expect(app.has('end-here-impact')).toBe(true);
+    if (kind==='xae') {
+      expect(app.text('end-here-impact-cascaded')).toContain(PROPERTY_STRINGS.endHereImpactCascadedWhole('国 Q'));
+    }
     if (kind==='later-q') {
       const text=app.text('end-here-impact-cascaded');
       expect.soft(text).toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('国 Q','1300年'));
@@ -4239,6 +4236,7 @@ describe('B374 audit nested effective existence', () => {
     await app.click('end-here-impact-confirm');
     const after=app.store.getState().domain;
     expect(after).not.toBe(before);
+    expect(after.histories.some((h) => h.featureId === fid('q'))).toBe(kind !== 'xae');
     expect([exists(after,'q',1050),exists(after,'q',1100),exists(after,'q',1200),exists(after,'q',1300)]).toEqual([kind==='safe-early',false,false,kind==='later-q']);
     if (kind==='later-q') {
       expect.soft(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedReturns('国 Q','1300年'));

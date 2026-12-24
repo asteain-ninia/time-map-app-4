@@ -127,7 +127,7 @@ export function useEndHere({
       const nameAnyYear = (id: FeatureId, when: TimePoint): string =>
         featureDisplayNameIn(s.domain.histories, id, when, calendar) ?? idToString(id);
       const laterNames = (plan?.laterAffiliations ?? []).map((a) => nameAnyYear(a.parentId, a.from));
-      // 一緒に終わった集約地物（終わる年・記録ごと無くなるか・再び現れる年）は、押す前のダイアログと同じ材料から
+      // 一緒に終わった集約地物（終わる年・どの年にも存在しなくなるか・再び現れる年）は、押す前のダイアログと同じ材料から
       // 言う（バグ狩り hunt6 の F4 の審査）。
       const cascadedText = cascadedDoneStatus(cascadedImpactsOf(s.domain, plan?.cascaded ?? [], calendar), calendar);
       try {

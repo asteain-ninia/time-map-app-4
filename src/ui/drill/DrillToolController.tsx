@@ -43,6 +43,7 @@ import type { EditProposal, ProcessResult } from '../../domain/consistency/index
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import type { DrillEditProposal } from '../../domain/drill/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
+import { timePointKey } from '../../domain/anchor-id';
 
 import { buildDrillPrimitives, type DrillStyle } from '../../render/drill-batch';
 import type { DrawPrimitive } from '../../render/map-renderer';
@@ -503,7 +504,9 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // 載っているときだけ」戻す。
   const addDraft = props.addDraft;
   const drillEntering = drill.flow === DRILL_FLOW.EnteringProperties;
-  const enteringYear = anchorTime().year;
+  const enteringTime = anchorTime();
+  // 効果の依存は値で比べる（同じ時点を別のオブジェクトで受けても、入力待ちを押し込み直さない）。
+  const enteringTimeKey = timePointKey(enteringTime);
   const drillSave = drill.save;
   const drillCancel = drill.cancel;
   const drillCarriedFields = drill.carriedFields;
@@ -534,7 +537,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       tool: ADD_TOOL_KIND.Face,
       parentCandidates: NO_PARENT_CANDIDATES,
       defaultParentId: null,
-      currentYear: enteringYear,
+      currentTime: enteringTime,
       showParent: false,
       ...initialFieldsOf(drillCarriedFields),
       onChooseParent: NOOP_CHOOSE_PARENT,
@@ -552,7 +555,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   }, [
     addDraft,
     drillEntering,
-    enteringYear,
+    enteringTimeKey,
     drillCarriedFields,
     runDrillSave,
     drillCancel,

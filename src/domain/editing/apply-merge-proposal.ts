@@ -31,10 +31,12 @@ import { planMergeLater, type MergeTargetFate } from '../merge/later-anchors';
 import { mergeResultEndAt } from '../merge/result-period';
 import {
   childrenToResyncAfterCut,
+  emptiedIdsOf,
   parentsWithin,
   planMergeEmptiedParents,
   recordWindowAt,
 } from '../affiliation/emptied-parents';
+import { dropVacatedAggregates } from '../affiliation/vacated-aggregates';
 import {
   cutDirectDomainsOf,
   cutDirectDomainWithin,
@@ -71,7 +73,6 @@ import {
 } from './vertex-remap-snap';
 import {
   cutEmptiedParents,
-  dropVacatedAggregates,
   materializeDestinationDirectDomain,
   syncChildIdsPartly,
 } from './parent-settle';
@@ -672,7 +673,7 @@ export function applyMergeProposal(
   histories = syncDirectDomainLooks(histories, [snapshot.resultFeatureId], root.histories, calendar);
 
   // 結合で後の年の下位領域も失い、以前から下位領域の居なかった錨だけが残る上位領域を片付ける（B381）。
-  histories = dropVacatedAggregates(root.histories, histories, emptiedParents, calendar);
+  histories = dropVacatedAggregates(root.histories, histories, emptiedIdsOf(emptiedParents), calendar);
   // 空になってどの年からも消えた上位領域・結んで消えた地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
   histories = scrubReferencesToVanished(root.histories, histories);
   // 作り直した角の番号の付け替えを、書き置きにも残す。残さないと、後の年に動かした角の書き置きが元の番号を指した

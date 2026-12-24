@@ -30,10 +30,10 @@ export interface DeleteForecast {
 /** `targetId` を全部の年から削除すると起きることを、今の根 `root` から数える。根は変えない。 */
 export function forecastDeleteForRoot(root: DomainRoot, targetId: FeatureId): DeleteForecast {
   const { state } = deletionStateFromHistories(root.histories, calendar);
-  const ownYears = (root.histories.find((h) => h.featureId === targetId)?.series.entries ?? []).map(
-    (e) => e.start.year,
+  const ownStarts = (root.histories.find((h) => h.featureId === targetId)?.series.entries ?? []).map(
+    (e) => e.start,
   );
-  const impact = describeDeletionImpact(state, targetId, ownYears);
+  const impact = describeDeletionImpact(state, targetId, ownStarts);
   const built = tryCreateDeleteFeatureCommandForRoot(root, targetId);
   if (built.kind === 'refused') return { impact, cascade: null };
   // 対象がどこにも居なければ命令は無く、記録は変わらない。

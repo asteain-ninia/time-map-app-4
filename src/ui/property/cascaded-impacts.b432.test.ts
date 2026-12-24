@@ -51,7 +51,7 @@ describe('cascadedImpactsOf（一緒に終わった知らせの名前）', () =>
   it('その年に居て名前が無ければ、ほかの年の名前ではなく id で呼ぶ', () => {
     const impacts = cascadedImpactsOf(
       root,
-      [{ featureId: fid('D'), at: Y(1000), whole: false, returnsAt: null, returnsAsLeaf: false }],
+      [{ featureId: fid('D'), at: Y(1000), whole: false, existsNowhere: false, returnsAt: null, returnsAsLeaf: false }],
       CAL,
     );
     expect(impacts.map((i) => i.name)).toEqual(['D']);
@@ -60,7 +60,7 @@ describe('cascadedImpactsOf（一緒に終わった知らせの名前）', () =>
   it('その年に居なくて名前が引けなければ、空の名前ではなく id で呼ぶ', () => {
     const impacts = cascadedImpactsOf(
       root,
-      [{ featureId: fid('E'), at: Y(1000), whole: true, returnsAt: null, returnsAsLeaf: false }],
+      [{ featureId: fid('E'), at: Y(1000), whole: true, existsNowhere: true, returnsAt: null, returnsAsLeaf: false }],
       CAL,
     );
     expect(impacts.map((i) => i.name)).toEqual(['E']);
@@ -69,7 +69,7 @@ describe('cascadedImpactsOf（一緒に終わった知らせの名前）', () =>
   it('その年に居なくても記録に名前があれば、その名前で呼ぶ（今の年の名前ではない）', () => {
     const impacts = cascadedImpactsOf(
       root,
-      [{ featureId: fid('F'), at: Y(1000), whole: true, returnsAt: null, returnsAsLeaf: false }],
+      [{ featureId: fid('F'), at: Y(1000), whole: true, existsNowhere: true, returnsAt: null, returnsAsLeaf: false }],
       CAL,
     );
     expect(impacts.map((i) => i.name)).toEqual(['leaf-F']);

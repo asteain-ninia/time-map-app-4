@@ -1,5 +1,4 @@
 import { deferredIntentStillCurrent } from './deferred-intent';
-import { endHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 // UI layer (U20 / shell): the LIVE sidebar content wiring (HB-3 root fix).
 //
 // HB-3 ROOT CAUSE (合成ルートの結線漏れ, 教訓 5.7「ロジックがあっても UI から呼ば
@@ -61,7 +60,7 @@ import type { LedgerCommandStore } from '../discovery/ledger-commands';
 import type { LedgerFilterFocusStore } from '../discovery/ledger-focus';
 import { resolveDisplayFor } from '../map/display-resolution-cache';
 import { vertexOwnersUnderFilter } from '../map/filtered-display';
-import type { SessionStore } from '../state/store';
+import type { MoveTime, SessionStore } from '../state/store';
 import {
   PropertyPanel,
   PROPERTY_STRINGS,
@@ -128,13 +127,6 @@ function anchorLookupOf(getRoot: () => DomainProject, calendar: Calendar): Ancho
     },
     // 見出しと「続く」の行が引く、存在する区間の索引（記録 1 式ごとに 1 回作る）。
     existenceIndex: () => liveExistenceIndex(getRoot(), calendar),
-    endHereRefusal(featureId, at) {
-      const root = getRoot();
-      const series = root.histories.find((h) => h.featureId === featureId)?.series;
-      return series === undefined ? null : endHereSurvivalRefusal(
-        series, featureId, at, calendar, () => liveExistenceIndex(root, calendar), root.histories,
-      );
-    },
   };
 }
 
@@ -178,6 +170,8 @@ export interface SidebarContentDeps<S> {
   readonly resolveDeleteImpact?: (featureId: FeatureId) => DeleteImpactView;
   /** 素性欄の中の板が出ていると名乗る口（司令塔の決定 (13)）。 */
   readonly onPropertyModalChange?: (open: boolean) => void;
+  /** 年を移る口（B541）。右の欄と地物一覧が使う。 */
+  readonly onMoveTime?: MoveTime;
   /** 時刻レールの右クリック「この錨の開始年を変える」の要求の口（項目 6）。 */
   readonly anchorStartEdit?: AnchorStartEditStore;
   /** 素性欄の打ちかけの口。記録を変える操作が板を出させるために、ホストが持って渡す（B156）。 */
@@ -267,6 +261,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     onEndHere,
     resolveDeleteImpact,
     onPropertyModalChange,
+    onMoveTime,
     anchorStartEdit,
     draftStatus: hostDraftStatus,
     onFocusFeatureCamera,
@@ -365,6 +360,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       {...(onEndHere ? { onEndHere } : {})}
       {...(resolveDeleteImpact ? { resolveDeleteImpact } : {})}
       {...(onPropertyModalChange ? { onPropertyModalChange } : {})}
+      {...(onMoveTime ? { onMoveTime } : {})}
       {...(anchorStartEdit ? { anchorStartEdit } : {})}
       {...(statusMessages ? { statusMessages } : {})}
       nameFieldFocus={nameFieldFocus}
@@ -413,6 +409,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
           return stopped;
         }}
         {...(onFocusFeatureCamera ? { onFocusFeatureCamera } : {})}
+        {...(onMoveTime ? { onMoveTime } : {})}
         {...(quickEdit !== undefined ? { onQuickEdit: quickEdit } : {})}
         {...(onRefusal ? { onRefusal } : {})}
         {...(onResult ? { onResult } : {})}
@@ -535,6 +532,7 @@ function PropertyPanelHost<S>(props: {
   readonly resolveDeleteImpact?: (featureId: FeatureId) => DeleteImpactView;
   /** 素性欄の中の板が出ていると名乗る口（司令塔の決定 (13)）。 */
   readonly onPropertyModalChange?: (open: boolean) => void;
+  readonly onMoveTime?: MoveTime;
   readonly anchorStartEdit?: AnchorStartEditStore;
   readonly nameFieldFocus?: NameFieldFocusStore;
   readonly draftStatus?: PropertyDraftStatusStore;
@@ -698,6 +696,7 @@ function PropertyPanelHost<S>(props: {
         ? { onModalChange: props.onPropertyModalChange }
         : {})}
       {...(props.nameFieldFocus ? { nameFieldFocus: props.nameFieldFocus } : {})}
+      {...(props.onMoveTime ? { onMoveTime: props.onMoveTime } : {})}
       {...(props.anchorStartEdit ? { anchorStartEdit: props.anchorStartEdit } : {})}
       {...(props.draftStatus ? { draftStatus: props.draftStatus } : {})}
       {...(props.onAdvanceBundle ? { onAdvanceBundle: props.onAdvanceBundle } : {})}

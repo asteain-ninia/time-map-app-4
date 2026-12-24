@@ -148,17 +148,19 @@ function* validatePipeline<S, Snapshot>(
 }
 
 /**
- * 確定の最後の関門: 確定する形（`finalState`）に {@link ConsistencyPorts.checkBeforeCommit} を掛け、
+ * 確定の最後の関門: 後始末（{@link ConsistencyPorts.settleBeforeCommit}）を済ませた形に
+ * {@link ConsistencyPorts.checkBeforeCommit} を掛け、
  * 違反があれば断る（記録しない）。通れば 1 つの取り消し単位にして返す。確定はかならずこれを通る。
  */
 function* commitOrReject<S, Snapshot>(
   current: S,
-  finalState: S,
+  resolvedState: S,
   trialState: S,
   touched: readonly FeatureId[],
   ports: ConsistencyPorts<S, Snapshot>,
 ): ProcessSteps<ProcessResult<S>> {
   yield { stage: 'final-check' };
+  const finalState = ports.settleBeforeCommit?.(current, resolvedState) ?? resolvedState;
   const violations = ports.checkBeforeCommit?.(finalState, trialState) ?? [];
   if (violations.length > 0) {
     return reject(REJECTION_KIND.ConstraintViolation, MSG_CONSTRAINT_VIOLATION, violations);

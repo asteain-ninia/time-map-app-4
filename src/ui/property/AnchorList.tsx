@@ -484,7 +484,7 @@ export function anchorDeleteImpactView(
           ...anchorDeleteOutcomeLines(start, outcome),
         ],
       },
-      // 下位領域を全て失う集約地物が一緒に終わる・記録ごと無くなるときは、押す前に言う（B78）。
+      // 下位領域を全て失う集約地物が一緒に終わる・どの年にも存在しなくなるときは、押す前に言う（B78）。
       {
         testId: 'cascaded',
         heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded,
