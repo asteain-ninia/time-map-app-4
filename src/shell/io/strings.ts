@@ -9,6 +9,10 @@ export const SHELL_IO_STRINGS = {
   entryTooLarge: (name: string, mb: number): string =>
     `エントリ ${name} が大きすぎます（上限 ${mb} MB）。`,
   totalTooLarge: (mb: number): string => `展開後の合計サイズが大きすぎます（上限 ${mb} MB）。`,
+  /** 圧縮の入れ物として開けない（別の種類のファイル・途中で切れたファイル）。 */
+  notReadableContainer: 'ファイルが壊れているか、このアプリの保存ファイルではありません。',
+  /** 入れ物は開けたが、地図の内容の記録が読めない。 */
+  unreadableContents: 'ファイルが壊れていて、地図の内容を読み取れません。',
   missingEntry: (entry: string): string => `必須エントリ ${entry} が見つかりません。`,
 
   // --- 読み込み（load.ts） ---

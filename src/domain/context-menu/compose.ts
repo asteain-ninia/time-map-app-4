@@ -132,10 +132,11 @@ export interface ComposeInput {
    * いま印を付けてある地物（`markedFeatures`, 増分 7 / 設計書 §D.5）。任意 ―― 渡さない
    * 呼び出し側では印の項目そのものを出さない（既定は空集合）。
    *
-   * これが決めるのは 3 つ。①「対象に加える」と「対象から外す」のどちらを出すか
+   * これが決めるのは 4 つ。①「対象に加える」と「対象から外す」のどちらを出すか
    * （強調のペアと同じ形で、**ラベルが必ず起きることを言う**）。②「選んだものの所属を
    * まとめて変える」を出すか（1 件以上のときだけ。0 件で出すと押しても何も起きない）。
-   * ③「まとめて種別を付ける」を出すか（同上）。
+   * ③「まとめて種別を付ける」を出すか（同上）。④「結合」を押せるか（押した地物を含む
+   * 2 件以上のときだけ。B479）。
    */
   readonly markedFeatureIds?: ReadonlySet<FeatureId> | undefined;
 }
@@ -315,16 +316,26 @@ function sharedVerticesIn(
 
 // --- Item-set builders (出し分け規約, FR-96) ---------------------------------
 
+/**
+ * 結合 (U30, FR-52)。結合の道具は 2 件以上の印をそのまま対象にするので、押した地物を含む
+ * 2 件以上の印があるときだけ押せる（B479）。押した地物が印に入っていないときに押せるように
+ * すると、押した地物を含まない結合が始まってしまう。
+ */
+function mergeItemFor(featureId: FeatureId, marked: ReadonlySet<FeatureId>): ContextMenuItem {
+  if (marked.size < 2) return disabledItem(MENU_ITEM_KIND.Merge, DISABLE_REASON.MergeNeedsMoreTargets);
+  return marked.has(featureId)
+    ? enabledItem(MENU_ITEM_KIND.Merge)
+    : disabledItem(MENU_ITEM_KIND.Merge, DISABLE_REASON.MergeTargetNotMarked);
+}
+
 /** 面情報項目 for a LEAF target: 分割(末端限定)・所属変更・結合 (§4.4). */
-function leafFeatureItems(): ContextMenuItem[] {
+function leafFeatureItems(featureId: FeatureId, marked: ReadonlySet<FeatureId>): ContextMenuItem[] {
   return [
     // 分割: leaf-only (FR-44, 教訓 5.25). Reached only on the leaf branch.
     enabledItem(MENU_ITEM_KIND.Split),
     // 所属変更 (U28) — distinct concept/flow from結合 (教訓 5.27).
     enabledItem(MENU_ITEM_KIND.ChangeAffiliation),
-    // 結合 (U30) — seeded with one target; needs ≥2 (FR-52). Shown DISABLED with
-    // a reason so the user knows追加対象が要る (spec §4.4 受け入れ基準で固定).
-    disabledItem(MENU_ITEM_KIND.Merge, DISABLE_REASON.MergeNeedsMoreTargets),
+    mergeItemFor(featureId, marked),
   ];
 }
 
@@ -410,6 +421,7 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
   }
 
   const items: ContextMenuItem[] = [];
+  const marked = input.markedFeatureIds ?? EMPTY_MARKED;
 
   // 編集項目: 教訓 5.13 — 表示専用モード (canEdit=false) では一括無効化 (0 件). Only the
   // display-only 個別非表示 below survives view-only.
@@ -433,7 +445,7 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
         // affiliation/merge出し分けは U28/U30 契約に委ねるため、ここでは leaf に限
         // って面情報項目を出す (受け入れ基準 2).
         if (target.featureKind === FEATURE_KIND.Leaf) {
-          items.push(...filterByTool(leafFeatureItems(), input.toolKind));
+          items.push(...filterByTool(leafFeatureItems(target.featureId, marked), input.toolKind));
         }
         // 共有解除: a Feature target ALWAYS names a resolvable owner (the active feature),
         // so unshare is owner-qualified — offered whenever a shared頂点 is in the selection.
@@ -459,7 +471,7 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
           // 定まっているここでは、プロパティ編集と同じ相手（単一の所有地物）に錨を足せる。
           items.push(createAnchorHereItem(input.hasAnchorAtCurrentTime));
           if (target.ownerFeatureKind === FEATURE_KIND.Leaf) {
-            items.push(...filterByTool(leafFeatureItems(), input.toolKind));
+            items.push(...filterByTool(leafFeatureItems(target.ownerFeatureId, marked), input.toolKind));
           }
           if (target.sharedVertexIds.size > 0) {
             items.push(enabledItem(MENU_ITEM_KIND.Unshare));
@@ -485,7 +497,6 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
   // 対象の印（増分 7 / 設計書 §D.5・§I.3）。**読むだけでは出さない** ―― 印は「まとめて
   // 直す相手」を集める操作なので、直せない局面で集めても行き先が無い（表示制御の
   // 個別非表示・強調とはここが違う）。
-  const marked = input.markedFeatureIds ?? EMPTY_MARKED;
   if (input.canEdit && displayTargetId !== null) {
     items.push(
       enabledItem(
