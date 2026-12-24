@@ -1,0 +1,308 @@
+// B374 の性質: 存続期間の編集（「この年に終わったことにする」・開始年を動かす・終わりを打つ／外す・歴史の錨の削除）を、
+// 重なりの解決まで含めた確定の手続きでどう重ねても、確定のたびに次が成り立つ。
+//   1. この確定でどの年にも存在しなくなった集約地物の記録は残らない。残るのは、直轄領の記録に指されているものと、その上位領域だけ。
+//      前からどの年にも存在しない集約地物の記録は、それ自身を編集しないかぎり落とさない。
+//   2. 編集に関わらない地物は、存在する区間も、どの年の記録も変わらない。
+//   3. 保存前の整合の検査が、新しい不整合を言わない（1 で残した記録のほかは）。
+//   4. 確認の文の材料（`cascaded`）の「記録も落ちる」「どの年にも存在しなくなる」が、確定した記録と一致する。
+
+import fc from 'fast-check';
+import { describe, it } from 'vitest';
+
+import { PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
+import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
+import { createLeafFeature, FEATURE_KIND, isDirectDomainLeaf } from '../domain/feature';
+import { existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
+import { asRingId, asVertexId, type FeatureId } from '../domain/ids';
+import { checkConsistency, neverExistingRecords } from '../domain/persistence/consistency';
+import { CAL } from '../domain/persistence/fixtures';
+import type { DomainProject } from '../domain/persistence/index';
+import { checkBeforeSave } from '../domain/persistence/pre-save';
+import type { FeatureHistory } from '../domain/persistence/serialize';
+import { timePointYear } from '../domain/time/time-point';
+import { expect } from '../test-support/fast-expect';
+
+import { createLiveIntervalBinding } from './consistency-interval-binding';
+import { buildEmptyProject } from './file-ops/save-context';
+import {
+  buildChangeStartIntent,
+  buildDeleteAnchorIntent,
+  buildEndHereIntent,
+  buildSetEndIntent,
+  type AnchorIntervalEditIntent,
+} from './property/index';
+
+const EPOCHS = [1000, 1100, 1200, 1300, 1400] as const;
+const LEAVES = ['a', 'b', 'c', 'e'] as const;
+const COUNTRIES = ['P', 'Q'] as const;
+const UNION = 'U';
+/** 下位領域の居ない集約地物 `Z`（前からどの年にも存在しない）と、関わりの無い末端地物 `w`。 */
+const OUTSIDERS = ['Z', 'w'] as const;
+
+/** 末端地物 1 件の、区切り 1 つぶんの姿。`parent` は 0 = 最上位、1・2 = 国。`away` は隣の場所へ移る。 */
+interface Stay {
+  readonly present: boolean;
+  readonly parent: number;
+  readonly away: boolean;
+}
+interface Plan {
+  readonly stays: readonly (readonly Stay[])[];
+  /** 国が連合の下に居るか（国ごと・区切りごと）。 */
+  readonly inUnion: readonly (readonly boolean[])[];
+  /** 下位領域の居ない区切りにも、国の空の記録を書く。 */
+  readonly shells: readonly (readonly boolean[])[];
+  /** 直前の区切りと同じ姿なら歴史の錨を作らない。 */
+  readonly merge: boolean;
+  /** 国の記録の無い区切りに、その国を指す直轄領の記録を書く（国の番号。0 なら書かない）。 */
+  readonly hidden: number;
+}
+const perEpoch = <T,>(arb: fc.Arbitrary<T>) => fc.array(arb, { minLength: EPOCHS.length, maxLength: EPOCHS.length });
+const planArb: fc.Arbitrary<Plan> = fc.record({
+  stays: fc.array(
+    perEpoch(
+      fc.record({
+        present: fc.boolean(),
+        parent: fc.nat({ max: 2 }),
+        away: fc.nat({ max: 3 }).map((n) => n === 0),
+      }),
+    ),
+    { minLength: LEAVES.length, maxLength: LEAVES.length },
+  ),
+  inUnion: fc.array(perEpoch(fc.boolean()), { minLength: 2, maxLength: 2 }),
+  shells: fc.array(perEpoch(fc.boolean()), { minLength: 2, maxLength: 2 }),
+  merge: fc.boolean(),
+  hidden: fc.nat({ max: 2 }),
+});
+
+type Entry = Parameters<typeof history>[1][number];
+/** 区切りごとの姿（居なければ null）を、終わりの年を打った歴史の錨の列にする。 */
+function runs(owner: string, states: readonly (Omit<Entry, 'year' | 'end'> | null)[], merge: boolean): FeatureHistory[] {
+  const out: Entry[] = [];
+  let last = '';
+  states.forEach((state, i) => {
+    const year = EPOCHS[i]!;
+    const key = JSON.stringify([state?.features, state?.vertices]);
+    const previous = out.at(-1);
+    if (state === null) {
+      if (previous !== undefined && states[i - 1] !== null) out[out.length - 1] = { ...previous, end: year };
+    } else if (!merge || key !== last) {
+      out.push({ year, ...state });
+    }
+    last = key;
+  });
+  return out.length === 0 ? [] : [history(owner, out)];
+}
+
+function worldOf(plan: Plan): DomainProject {
+  const slots = EPOCHS.map((_, e) => {
+    const taken = new Set<number>();
+    return LEAVES.map((_leaf, i) => {
+      const stay = plan.stays[i]![e]!;
+      if (!stay.present) return null;
+      const cell = stay.away ? (i + 1) % LEAVES.length : i;
+      if (taken.has(cell)) return null;
+      taken.add(cell);
+      return { cell, parent: stay.parent };
+    });
+  });
+  const childrenOf = (country: number, e: number): string[] =>
+    LEAVES.filter((_leaf, i) => slots[e]![i]?.parent === country + 1);
+  const unionOf = (country: number, e: number): boolean =>
+    plan.inUnion[country]![e]! && childrenOf(country, e).length > 0;
+  const histories: FeatureHistory[] = LEAVES.flatMap((leaf, i) =>
+    runs(leaf, slots.map((slot) => {
+      const at = slot[i] ?? null;
+      if (at === null) return null;
+      const tile = leafTile(leaf, at.cell * 20, 0, 8, 8, at.parent === 0 ? undefined : COUNTRIES[at.parent - 1]);
+      return { features: [tile.feature], vertices: tile.vertices };
+    }), plan.merge));
+  const recorded = (country: number, e: number): boolean =>
+    childrenOf(country, e).length > 0 || plan.shells[country]![e]!;
+  COUNTRIES.forEach((name, k) => {
+    histories.push(...runs(name, EPOCHS.map((_, e) =>
+      recorded(k, e)
+        ? { features: [aggregate(name, childrenOf(k, e), unionOf(k, e) ? UNION : undefined)], vertices: [] }
+        : null), plan.merge));
+  });
+  histories.push(...runs(UNION, EPOCHS.map((_, e) => {
+    const members = COUNTRIES.filter((_name, k) => unionOf(k, e));
+    return members.length === 0 ? null : { features: [aggregate(UNION, members)], vertices: [] };
+  }), plan.merge));
+  if (plan.hidden > 0) {
+    const k = plan.hidden - 1;
+    const d = leafTile('d', 120, 0, 8, 8);
+    if (d.feature.kind !== FEATURE_KIND.Leaf) throw new Error('末端地物でない');
+    const { id, attributes, color, shape } = d.feature;
+    const domain = createLeafFeature(id, attributes, color, shape, { parentId: fid(COUNTRIES[k]!), directDomain: true });
+    histories.push(...runs('d', EPOCHS.map((_, e) =>
+      recorded(k, e) ? null : { features: [domain], vertices: d.vertices }), plan.merge));
+  }
+  const w = leafTile('w', 160, 0, 8, 8);
+  histories.push(history('w', [{ year: 1000, features: [w.feature], vertices: w.vertices }]));
+  histories.push(history('Z', [{ year: 1000, features: [aggregate('Z', [])], vertices: [] }]));
+  return { ...buildEmptyProject(), histories };
+}
+
+const OPS = ['endHere', 'changeStart', 'setEnd', 'clearEnd', 'deleteAnchor'] as const;
+interface Edit {
+  readonly op: (typeof OPS)[number];
+  readonly target: number;
+  readonly anchor: number;
+  readonly year: number;
+  readonly keepFirst: boolean;
+}
+const editArb: fc.Arbitrary<Edit> = fc.record({
+  op: fc.constantFrom(...OPS),
+  target: fc.nat(),
+  anchor: fc.nat(),
+  year: fc.integer({ min: 18, max: 30 }).map((n) => n * 50),
+  keepFirst: fc.boolean(),
+});
+
+function intentOf(root: DomainProject, edit: Edit): AnchorIntervalEditIntent | null {
+  const editable = root.histories.filter((h) => !OUTSIDERS.some((id) => h.featureId === fid(id)));
+  const target = editable[edit.target % Math.max(editable.length, 1)];
+  const entry = target?.series.entries[edit.anchor % target.series.entries.length];
+  if (target === undefined || entry === undefined) return null;
+  const at = timePointYear(edit.year);
+  switch (edit.op) {
+    case 'endHere': return buildEndHereIntent(target.featureId, entry.anchor.id, entry.start);
+    case 'changeStart': return buildChangeStartIntent(target.featureId, entry.anchor.id, at);
+    case 'setEnd': return buildSetEndIntent(target.featureId, entry.anchor.id, at);
+    case 'clearEnd': return buildSetEndIntent(target.featureId, entry.anchor.id, null);
+    case 'deleteAnchor': return buildDeleteAnchorIntent(target.featureId, entry.anchor.id);
+  }
+}
+
+/** 記録のどこかの年で、上位領域・下位領域としてつながる地物を全部たどる。 */
+function related(ids: Iterable<FeatureId>, ...roots: readonly DomainProject[]): ReadonlySet<FeatureId> {
+  const links = new Map<FeatureId, Set<FeatureId>>();
+  const link = (a: FeatureId, b: FeatureId): void => {
+    links.set(a, (links.get(a) ?? new Set()).add(b));
+    links.set(b, (links.get(b) ?? new Set()).add(a));
+  };
+  for (const root of roots) {
+    for (const h of root.histories) {
+      for (const e of h.series.entries) {
+        for (const f of e.anchor.snapshot.features) if (f.parentId !== undefined) link(f.id, f.parentId);
+      }
+    }
+  }
+  const out = new Set(ids);
+  for (const id of out) for (const next of links.get(id) ?? []) out.add(next);
+  return out;
+}
+
+const emptyAggregates = (root: DomainProject): ReadonlySet<FeatureId> => {
+  const kinds = new Map(root.histories.map((h) => [
+    h.featureId, h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.kind === FEATURE_KIND.Aggregate)),
+  ]));
+  return new Set(neverExistingRecords(root.histories, CAL).map((r) => r.featureId).filter((id) => kinds.get(id) === true));
+};
+/** 直轄領の記録が指す上位領域と、それを下位領域の一覧に持つ、その上の集約地物。 */
+function pointedByDomains(root: DomainProject): ReadonlySet<FeatureId> {
+  const features = root.histories.flatMap((h) => h.series.entries.flatMap((e) => [...e.anchor.snapshot.features]));
+  const out = new Set(features.flatMap((f) => (isDirectDomainLeaf(f) && f.parentId !== undefined ? [f.parentId] : [])));
+  for (const id of out) {
+    for (const f of features) if (f.kind === FEATURE_KIND.Aggregate && f.childIds.includes(id)) out.add(f.id);
+  }
+  return out;
+}
+/** 直轄領 d の上位領域（国の番号 `hidden`）が、下位領域の居ない歴史の錨を持つか。 */
+const hasShell = (root: DomainProject, hidden: number): boolean =>
+  hidden > 0 && root.histories.some((h) => h.featureId === fid(COUNTRIES[hidden - 1]!) &&
+    h.series.entries.some((e) => e.anchor.snapshot.features.some((f) =>
+      f.kind === FEATURE_KIND.Aggregate && f.childIds.length === 0)));
+const problemKeys = (root: DomainProject): ReadonlySet<string> =>
+  new Set(checkBeforeSave(root, CAL).map((p) => `${p.kind}:${String('featureId' in p ? p.featureId : '')}`));
+const issueKeys = (root: DomainProject): ReadonlySet<string> =>
+  new Set(checkConsistency(root, CAL).inconsistencies.map((i) => `${i.kind}:${String(i.detail)}:${i.featureIds.join(',')}`));
+
+describe('B374: 存続期間の編集を重ねても、どの年にも存在しない集約地物の記録を新しく作らない（性質）', () => {
+  it('確定のたびに、空の記録・関わらない地物・保存前の検査・確認の材料が合っている', { timeout: 120_000 }, () => {
+    const counts = { committed: 0, resolved: 0, dropped: 0, droppedByResolution: 0, kept: 0 };
+    /** 集約地物の記録が落ちた確定の回数（操作ごと）。 */
+    const byOp = new Map<string, number>();
+    fc.assert(
+      fc.property(planArb, fc.array(editArb, { minLength: 1, maxLength: 6 }), (plan, edits) => {
+        let root = worldOf(plan);
+        let n = 0;
+        for (const edit of edits) {
+          const intent = intentOf(root, edit);
+          if (intent === null) continue;
+          const before = root;
+          const binding = createLiveIntervalBinding({
+            getRoot: () => before,
+            nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
+            nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
+          });
+          const begun = binding.start(intent);
+          if (!begun.ok) continue;
+          let result: ProcessResult<DomainProject> = begun.result;
+          const touched = new Set([intent.featureId]);
+          const resolved = result.status === PROCESS_STATUS.ConflictsPending;
+          for (let round = 0; result.status === PROCESS_STATUS.ConflictsPending && round < 4; round += 1) {
+            result = binding.applyResolutionsFor(begun.proposal)(result.conflicts.map((c) => {
+              const [kept, cut] = edit.keepFirst ? [c.a, c.b] : [c.b, c.a];
+              touched.add(kept.featureId).add(cut.featureId);
+              return { conflictId: c.id, priorityFeatureId: kept.featureId, adjustFeatureId: cut.featureId };
+            }));
+          }
+          if (result.status !== PROCESS_STATUS.Committed) continue;
+          const after = result.state;
+          counts.committed += 1;
+          if (resolved) counts.resolved += 1;
+
+          const was = emptyAggregates(before);
+          const pointed = pointedByDomains(after);
+          const kept = [...emptyAggregates(after)].filter((id) => !was.has(id));
+          expect(kept.filter((id) => !pointed.has(id))).toEqual([]);
+          counts.kept += kept.length;
+          for (const id of was) {
+            if (id === intent.featureId) continue;
+            expect(after.histories.some((h) => h.featureId === id)).toBe(true);
+          }
+
+          const beforeIndex = existenceIndexOf(before.histories, CAL);
+          const afterIndex = existenceIndexOf(after.histories, CAL);
+          const family = related(touched, before, after);
+          for (const h of before.histories) {
+            if (family.has(h.featureId)) continue;
+            expect(after.histories.find((x) => x.featureId === h.featureId)).toEqual(h);
+            expect(existenceIntervals(afterIndex, h.featureId)).toEqual(existenceIntervals(beforeIndex, h.featureId));
+          }
+
+          // 残した記録は、今までどおり指摘される。d は上位領域の記録の無い年にだけ書いた直轄領なので、数えない。
+          const excused = [...kept, fid('d')];
+          const known = problemKeys(before);
+          expect([...problemKeys(after)].filter((k) => !known.has(k) && !excused.some((id) => k.endsWith(`:${id}`)))).toEqual([]);
+          const issues = issueKeys(before);
+          expect([...issueKeys(after)].filter((k) => !issues.has(k) && !excused.some((id) => k.endsWith(`:${id}`)))).toEqual([]);
+
+          const left = new Set(after.histories.map((h) => h.featureId));
+          if (!resolved) {
+            for (const c of begun.cascaded) {
+              expect(c.whole).toBe(!left.has(c.featureId));
+              expect(c.existsNowhere).toBe(existenceIntervals(afterIndex, c.featureId).length === 0);
+            }
+          }
+          const dropped = before.histories.filter((h) =>
+            !left.has(h.featureId) && [...COUNTRIES, UNION].some((id) => h.featureId === fid(id))).length;
+          // 空の記録の残る上位領域を片付けたことで、存在しなかった直轄領が現れない。空の記録の無い上位領域は、最後の下位領域と
+          // 一緒に記録が切れ、指していた直轄領がふつうの面になる（B381 の残りに書いた形）ので数えない。
+          if (hasShell(before, plan.hidden) && !touched.has(fid(COUNTRIES[plan.hidden - 1]!)) && !touched.has(fid('d')) && existenceIntervals(beforeIndex, fid('d')).length === 0) {
+            expect(existenceIntervals(afterIndex, fid('d'))).toEqual([]);
+          }
+          counts.dropped += dropped;
+          if (resolved) counts.droppedByResolution += dropped;
+          if (dropped > 0) byOp.set(edit.op, (byOp.get(edit.op) ?? 0) + 1);
+          root = after;
+        }
+      }),
+      { numRuns: 4000, seed: 374 },
+    );
+    // 空回りしていないこと。
+    for (const [name, count] of Object.entries(counts)) expect(count, name).toBeGreaterThan(0);
+    for (const op of OPS) expect(byOp.get(op) ?? 0, op).toBeGreaterThan(0);
+  });
+});
