@@ -26,9 +26,9 @@ import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coo
 import {
   alignMultiPolygon,
   anchorLonToRef,
-  LONGITUDE_PERIOD,
   referenceLonForMultiPolygon,
   unwrapRing,
+  wholeTurnsOver,
 } from '../geo/index';
 import { countLongEdgesInMultiPolygon, longEdgeStartIndexes, restoreDroppedPointsAcross } from '../geo/long-edge';
 import {
@@ -50,6 +50,7 @@ import {
   segmentsIntersect,
   SEGMENT_RELATION,
   type GeoMultiPolygon,
+  type GeoPolygon,
   type GeoRing,
 } from '../geometry/index';
 import { multiPolygonAreaKm2 } from '../geo/geodesy';
@@ -58,6 +59,7 @@ import type { GeoParams } from '../geo/geo-params';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import type { RingId, VertexId } from '../ids';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
+import { strictlyOutsideRing } from '../ring-edit/auto-mode';
 import { hasUnsavableLongEdge } from '../ring-edit/commands';
 import { getVertex, type VertexStore } from '../vertex';
 import { multiPolygonBBox, type BBox } from '../spatial/bbox';
@@ -399,6 +401,11 @@ function segmentMeetsFace(a: WorldCoordinate, b: WorldCoordinate, mp: GeoMultiPo
  * 短い向きに読むほかに切り方が無いので通す。面の幅が 180 度未満なら、穴・穴あけの範囲と同じ決まりで、面と同じ周へ
  * 寄せて長い辺が残らなければ通す（{@link hasUnsavableLongEdge}。左右の端に分けて、面の中にも点を打った線）。
  *
+ * 離れた片を持つ面は、狭い片どうしでも全体の幅が 180 度以上になる。長い辺の両端が同じ狭い片にあれば
+ * （{@link narrowPieceHolding}）、その辺は短い向きにしか読めないので、ほかの片だけを見る。ほかの片は、描いたとおりの
+ * 辺が触れるときと、描いたとおりの閉じた範囲に頂点が入るときに断る。片方の端でも片の外にある辺は、描いたとおりの
+ * 向きと見分けられないので、この緩めをしない。短い向きに読むと世界を一周して閉じない閉じた線でも、しない。
+ *
  * `targetMp` は連続の経度に揃えた面。線は画面の経度のまま渡し、面の全部の周の写しと比べる。
  */
 function longWayCutsFace(line: KnifeLine, targetMp: GeoMultiPolygon): boolean {
@@ -406,21 +413,37 @@ function longWayCutsFace(line: KnifeLine, targetMp: GeoMultiPolygon): boolean {
   const closed = line.kind === KNIFE_LINE_KIND.Closed;
   const box = multiPolygonBBox(targetMp);
   if (box === undefined || !hasUnsavableLongEdge(points, targetMp.flat(2), closed)) return false;
+  /** `drawn`（描いたとおりの辺か範囲）を、面の経度の範囲にかかる周ごとに `meets` で見る。 */
+  const meetsOnSomeTurn = (drawn: GeoRing, meets: (placed: GeoRing) => boolean): boolean => {
+    const lons = drawn.map((p) => p.lon);
+    return wholeTurnsOver(Math.min(...lons), Math.max(...lons), box.minX, box.maxX).some((dx) =>
+      meets(drawn.map((p) => quantizeCoordinate(createCoordinate(p.lon + dx, p.lat)))),
+    );
+  };
+  const closesTheShortWay = !closed || longEdgeStartIndexes(unwrapRing(points), true).length === 0;
   return longEdgeStartIndexes(points, closed).some((i) => {
-    const a = points[i]!;
-    const b = points[(i + 1) % points.length]!;
-    const firstTurn = Math.ceil((box.minX - Math.max(a.lon, b.lon)) / LONGITUDE_PERIOD);
-    const lastTurn = Math.floor((box.maxX - Math.min(a.lon, b.lon)) / LONGITUDE_PERIOD);
-    for (let turn = firstTurn; turn <= lastTurn; turn += 1) {
-      const [from, to] = [a, b].map((p) =>
-        quantizeCoordinate(createCoordinate(p.lon + turn * LONGITUDE_PERIOD, p.lat)),
-      ) as [WorldCoordinate, WorldCoordinate];
-      // 辺が縁に触れるか、1 本も触れずに丸ごと面の中にあるか。
-      if (segmentMeetsFace(from, to, targetMp)) return true;
-      if (locatePointInMultiPolygon(from, targetMp) === POINT_LOCATION.Inside) return true;
-    }
-    return false;
+    const edge = [points[i]!, points[(i + 1) % points.length]!];
+    const holder = closesTheShortWay ? narrowPieceHolding(edge, targetMp) : undefined;
+    const pieces = holder === undefined ? targetMp : targetMp.filter((piece) => piece !== holder);
+    // 辺が縁に触れるか、1 本も触れずに丸ごと面の中にあるか。
+    const touches = meetsOnSomeTurn(
+      edge,
+      ([from, to]) =>
+        segmentMeetsFace(from!, to!, pieces) || locatePointInMultiPolygon(from!, pieces) === POINT_LOCATION.Inside,
+    );
+    if (touches || holder === undefined || !closed) return touches;
+    return meetsOnSomeTurn(points, (loop) =>
+      pieces.some(([outer]) => outer?.some((p) => locatePointInMultiPolygon(p, [[loop]]) === POINT_LOCATION.Inside)),
+    );
   });
+}
+
+/** 長い辺の両端が中か縁にあり、辺を短い向きに読める幅（{@link hasUnsavableLongEdge}）の片。無ければ undefined。 */
+function narrowPieceHolding(edge: readonly WorldCoordinate[], targetMp: GeoMultiPolygon): GeoPolygon | undefined {
+  return targetMp.find(
+    ([outer]) =>
+      outer !== undefined && edge.every((p) => !strictlyOutsideRing(p, outer)) && !hasUnsavableLongEdge(edge, outer, false),
+  );
 }
 
 /** A non-zero direction for the polyline as a whole (chord, else bbox diagonal). */

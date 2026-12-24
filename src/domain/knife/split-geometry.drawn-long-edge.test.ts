@@ -69,4 +69,41 @@ describe('分断線の辺が世界を半周以上する分割', () => {
     const result = open(wideLeaf(), [[290, 30], [290, 0], [380, 0], [475, 0]]);
     expect(result.status).toBe(SPLIT_CHECK_STATUS.Splittable);
   });
+
+  describe('離れた島を持つ、日付変更線をまたぐ狭い国', () => {
+    const MAINLAND: readonly Point[] = [[170, -20], [-170, -20], [-170, 20], [170, 20]];
+    const box = (west: number, east: number, south: number, north: number): readonly Point[] =>
+      [[west, south], [east, south], [east, north], [west, north]];
+    const NORTH_ISLAND = box(-10, -2, 40, 50);
+    const country = (...pieces: readonly (readonly Point[])[]): Target => ({
+      vertices: store(...pieces.flatMap((p, i) => p.map(([lon, lat], j): [string, number, number] => [`${i}-${j}`, lon, lat]))),
+      feature: leaf('F', pieces.map((p, i) => territory(`T${i}`, p.map((_, j) => `${i}-${j}`)))),
+    });
+
+    describe.each<[string, Target]>([
+      ['本土が先', country(MAINLAND, NORTH_ISLAND)],
+      ['島が先', country(box(2, 10, 40, 50), MAINLAND)],
+    ])('%s', (_order, target) => {
+      it.each<[string, (line: readonly Point[]) => SplitCheckResult, readonly Point[]]>([
+        ['本土の中に閉じた線', (l) => closed(target, l), [[176, -5], [184, -5], [184, 5], [176, 5]]],
+        ['本土の縁をまたぐ閉じた線', (l) => closed(target, l), [[176, -5], [184, -5], [184, 30], [176, 30]]],
+        ['中に 2 点打って横に貫く線', (l) => open(target, l), [[165, 0], [175, 3], [185, 3], [195, 0]]],
+      ])('左右の端に分けて打っても続けて打ったときと同じに切れる: %s', (_name, check, line) => {
+        const split = check(splitAtMapEdges(line));
+        expect(split.status).toBe(SPLIT_CHECK_STATUS.Splittable);
+        expect(split).toEqual(check(line));
+      });
+    });
+
+    const LINE = splitAtMapEdges([[176, -5], [184, -5], [184, 5], [176, 5]]);
+    it.each<[string, () => SplitCheckResult]>([
+      ['描いたとおりの辺が島を通る', () => closed(country(MAINLAND, box(-10, -2, -8, 0)), LINE)],
+      ['世界を一周して閉じる線', () => closed(country(MAINLAND, NORTH_ISLAND), [[176, -5], [184, -5], [260, -8], [360, -8], [460, -8], [535, 5]])],
+      ['描いたとおりの範囲が島を丸ごと囲む', () => closed(country(MAINLAND, box(-10, -2, -3, 3)), LINE)],
+      ['本土の中から、180 度以上離れた別の片の中へ引いた線', () => open(country(box(0, 20, -20, 20), box(195, 205, -20, 20)), [[10, 30], [10, 0], [200, 0], [200, 30]])],
+      ['本土の中から、面の外の遠くへ引いた線', () => open(country(box(0, 20, -20, 20), box(100, 110, 40, 50), box(200, 210, 40, 50)), [[10, 30], [10, 0], [200, 0]])],
+    ])('描いていない側を切らずに断る: %s', (_name, check) => {
+      expect(check()).toMatchObject(LONG_EDGE);
+    });
+  });
 });
