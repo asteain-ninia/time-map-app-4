@@ -447,8 +447,16 @@ for (const button of ['close', 'dismiss'] as const) {
     ({ app, page } = await launchApp({ keepFirstRunGuide: true }));
     const target = page.getByTestId(`first-run-guide-${button}`);
     await expect(target).toBeVisible();
-    expectOnlyFirstPress(await doubleClick(target));
-    await expect(target).toHaveCount(0);
+    try {
+      expectOnlyFirstPress(await doubleClick(target));
+      await expect(target).toHaveCount(0);
+    } finally {
+      // 「今後表示しない」はアプリ側の設定に残る。戻さないと、同じワーカーの後の検査でガイドが出なくなる。
+      await page.evaluate(() => {
+        const api = (window as unknown as { timeMapApi: { writeAppPrefs: (p: unknown) => Promise<unknown> } }).timeMapApi;
+        return api.writeAppPrefs({ showFirstRunGuide: true });
+      });
+    }
   });
 }
 
