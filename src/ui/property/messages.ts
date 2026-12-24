@@ -457,7 +457,6 @@ export const PROPERTY_STRINGS = {
    * 消す）では **止めない** ―― 起きることを言うだけで、実行できる。
    */
   impactHeadingCaution: '気をつけること',
-  impactYear: (year: number): string => `${String(year)}年`,
   impactAnchors: (count: number, years: string): string =>
     `この地物の歴史の記録（錨）${String(count)} 件（${years}）`,
   impactNoOwnAnchors:

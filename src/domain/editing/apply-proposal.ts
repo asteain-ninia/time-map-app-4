@@ -834,7 +834,7 @@ export function reportVertexCarryForward(
   );
   if (carries.length === 0) return NO_VERTEX_CARRY_FORWARD;
   let anchorCount = 0;
-  let firstYear: number | null = null;
+  let firstStart: TimePoint | null = null;
   for (const history of root.histories) {
     for (const entry of vertexCarryForwardTargets(
       history.series.entries,
@@ -843,21 +843,21 @@ export function reportVertexCarryForward(
       calendar,
     )) {
       anchorCount += 1;
-      if (firstYear === null || entry.start.year < firstYear) firstYear = entry.start.year;
+      if (firstStart === null || compareTime(entry.start, firstStart, calendar) < 0) firstStart = entry.start;
     }
   }
-  return { anchorCount, firstYear };
+  return { anchorCount, firstStart };
 }
 
 /** {@link reportVertexCarryForward} の結果。 */
 export interface VertexCarryForwardReport {
   /** 書き換わる錨の数（全履歴の合計）。0 なら「この年より後ろには触らない」。 */
   readonly anchorCount: number;
-  /** 書き換わる錨のうち、いちばん早い開始年。無ければ null。 */
-  readonly firstYear: number | null;
+  /** 書き換わる錨の始まりのうち、いちばん古い時点。無ければ null。 */
+  readonly firstStart: TimePoint | null;
 }
 
-const NO_VERTEX_CARRY_FORWARD: VertexCarryForwardReport = { anchorCount: 0, firstYear: null };
+const NO_VERTEX_CARRY_FORWARD: VertexCarryForwardReport = { anchorCount: 0, firstStart: null };
 
 /**
  * 共有頂点移動の継続 (FR-59 / 教訓5.20): refresh the moved vertex bodies into EVERY history

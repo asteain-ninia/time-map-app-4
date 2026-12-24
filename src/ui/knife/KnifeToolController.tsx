@@ -52,6 +52,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
+import { timePointKey } from '../../domain/anchor-id';
 import { featureDisplayName } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import {
@@ -718,7 +719,9 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   useEffect(() => {
     if (!enteringProperties) setMapLockedHint(false);
   }, [enteringProperties]);
-  const enteringYear = anchorTime().year;
+  const enteringTime = anchorTime();
+  // 効果の依存は値で比べる（同じ時点を別のオブジェクトで受けても、入力待ちを押し込み直さない）。
+  const enteringTimeKey = timePointKey(enteringTime);
   const knifeSave = knife.save;
   const knifeCancel = knife.cancel;
   /**
@@ -776,7 +779,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       tool: ADD_TOOL_KIND.Face,
       parentCandidates: NO_PARENT_CANDIDATES,
       defaultParentId: null,
-      currentYear: enteringYear,
+      currentTime: enteringTime,
       showParent: false,
       onChooseParent: NOOP_CHOOSE_PARENT,
       // **戻り値は丸ごと渡す**（種別ラベルを黙って落とさない ―― 過去に同じ取りこぼしが
@@ -794,7 +797,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   }, [
     addDraft,
     enteringProperties,
-    enteringYear,
+    enteringTimeKey,
     runKnifeSave,
     knifeCancel,
     saveBusy,

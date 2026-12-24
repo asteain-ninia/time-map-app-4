@@ -151,7 +151,7 @@ describe('塊1b: 移動で新しい番号へ付け替える確定', () => {
       movedVertexRenames: new Map([[SHARED, RENAMED]]),
     };
     const proposal = createEditProposal(asFeatureId('f-a'), timePointYear(0), snapshot);
-    expect(reportVertexCarryForward(project, proposal, calendar)).toEqual({ anchorCount: 1, firstYear: 1500 });
+    expect(reportVertexCarryForward(project, proposal, calendar)).toEqual({ anchorCount: 1, firstStart: timePointYear(1500) });
   });
 
   it('表記だけ変わる移動（経度 180 → -180）も新しい番号になる', () => {

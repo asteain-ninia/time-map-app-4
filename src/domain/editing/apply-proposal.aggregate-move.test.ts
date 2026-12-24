@@ -201,7 +201,7 @@ describe('集約地物を動かす確定', () => {
     expect(coordinateIn(after, '州B', 1500, 's')).toEqual(coord(2, 1));
     expect(reportVertexCarryForward(before, proposal, calendar)).toEqual({
       anchorCount: 2,
-      firstYear: 1500,
+      firstStart: timePointYear(1500),
     });
   });
 

@@ -66,6 +66,7 @@ import {
   type DiscardReason,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
+import { formatTimePoint } from '../timeline/time-display';
 import { useAddDrawingSelectionBaseline, useProjectDrawing } from '../shell/project-drawing';
 import { selectionDisplacesDrawing, shouldAnnounceUnconfirmedDrawingExit } from '../shell/draft-selection';
 import { useDraftGate } from '../shell/useDraftGate';
@@ -1058,10 +1059,10 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     return optionBar.registerOptionSlot(
       'add-year',
       <span className="option-bar__muted" data-testid="add-record-year">
-        {ADD_STRINGS.recordYear(currentTime.year)}
+        {ADD_STRINGS.recordYear(formatTimePoint(currentTime))}
       </span>,
     );
-  }, [optionBar, optionBarEpoch, activeKind, currentTime.year]);
+  }, [optionBar, optionBarEpoch, activeKind, currentTime]);
 
   // ［1 つ戻す］は設定欄へ置く（設計書 §C.4 の確定欄は［確定］［やめる］の 2 つで
   // 176px に収まる形なので、3 つ目を押し込むと文字が切れる）。打鍵 Ctrl+Z と同じ動作。
@@ -1164,7 +1165,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       tool: sessionTool,
       parentCandidates: parentCandidates ?? [],
       defaultParentId,
-      currentYear: currentTime.year,
+      currentTime,
       onChooseParent: (featureId: FeatureId | null) =>
         chooseParent(featureId === null ? PARENT_TOP_LEVEL : parentSelection(featureId)),
       onSave: runSave,

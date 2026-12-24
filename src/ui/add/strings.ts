@@ -96,7 +96,7 @@ export const ADD_STRINGS = {
   draftDiscarded: DRAFT_DISCARD_STRINGS.discarded,
 
   /** 設定欄に出す「何年の姿として記録されるか」（G-8 / W-2）。 */
-  recordYear: (year: number): string => `記録する年: ${String(year)}年`,
+  recordYear: (year: string): string => `記録する年: ${year}`,
 
   /**
    * FR-29 の拒否（現状は `return current` の無反応 ＝ 現状分析 C1）。
@@ -152,7 +152,7 @@ export const ADD_STRINGS = {
   gridSnapLabel: 'グリッド',
 
   /** G-8: 年代は「いま見ている年」を継ぐ。何年に記録されるかを押す前に見せる。 */
-  eraFromCurrent: (year: number): string => `年代: ${String(year)}年（いま見ている年を継ぎます）`,
+  eraFromCurrent: (year: string): string => `年代: ${year}（いま見ている年を継ぎます）`,
 } as const;
 
 /**

@@ -19,6 +19,7 @@ import type { DeletionCascade, DeletionImpact, RemainingSide } from '../../domai
 import { DELETE_VERDICT, REMAINING_SIDE, deleteCautionMessage } from '../../domain/deletion/index';
 import type { FeatureId } from '../../domain/ids';
 import type { ImpactGroup } from '../shell/ImpactConfirmDialog';
+import { formatTimePoint } from '../timeline/time-display';
 
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
 
@@ -103,11 +104,11 @@ export function buildDeleteImpactView(input: {
   const { impact, cascade, targetName, nameOf } = input;
 
   const anchorLine =
-    impact.ownAnchorYears.length === 0
+    impact.ownAnchorStarts.length === 0
       ? PROPERTY_STRINGS.impactNoOwnAnchors
       : PROPERTY_STRINGS.impactAnchors(
-          impact.ownAnchorYears.length,
-          impact.ownAnchorYears.map((y) => PROPERTY_STRINGS.impactYear(y)).join(' / '),
+          impact.ownAnchorStarts.length,
+          impact.ownAnchorStarts.map(formatTimePoint).join(' / '),
         );
 
   // 頂点は別の群で言う（司令塔の決定 (5)）。この地物だけが使っていた頂点は表からも消える

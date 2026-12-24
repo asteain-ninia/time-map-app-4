@@ -15,6 +15,7 @@ import {
   type DeletionImpact,
 } from '../../domain/deletion/index';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
+import { timePointYear } from '../../domain/time/time-point';
 
 import { buildDeleteImpactView, summarizeNames } from './delete-impact';
 
@@ -32,7 +33,7 @@ function nameOf(id: FeatureId): string | null {
 function impactOf(over: Partial<DeletionImpact>): DeletionImpact {
   return {
     targetId: asFeatureId('agg'),
-    ownAnchorYears: [0, 1200],
+    ownAnchorStarts: [timePointYear(0), timePointYear(1200)],
     vertexCount: 0,
     soleVertexCount: 0,
     ownsShape: false,
@@ -123,7 +124,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
 
   it('錨の年を並べる（どの年の記録が消えるのかが読める）', () => {
     const view = viewOf({
-      impact: impactOf({ ownAnchorYears: [0, 1200] }),
+      impact: impactOf({ ownAnchorStarts: [timePointYear(0), timePointYear(1200)] }),
       targetName: 'デーレ共和国',
       nameOf,
     });
@@ -134,7 +135,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
 
   it('自分の歴史を持たない地物では、親が持っていることを言う', () => {
     const view = viewOf({
-      impact: impactOf({ ownAnchorYears: [] }),
+      impact: impactOf({ ownAnchorStarts: [] }),
       targetName: '南ケナ州',
       nameOf,
     });

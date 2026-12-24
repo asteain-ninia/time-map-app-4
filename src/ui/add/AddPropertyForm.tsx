@@ -33,6 +33,8 @@ import {
 } from '../../domain/add/index';
 import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
+import type { TimePoint } from '../../domain/time/time-point';
+import { formatTimePoint } from '../timeline/time-display';
 
 import type { AddDraftPrompt, AddDraftStore } from './add-draft-store';
 import { ADD_STRINGS } from './strings';
@@ -63,10 +65,10 @@ export interface AddPropertyFormProps {
    */
   readonly defaultParentId: FeatureId | null;
   /**
-   * 年代の既定に使う「いま見ている年」（G-8）。開始年・終了年ともこの年から始める。
+   * 年代の既定に使う「いま見ている時点」（G-8）。文は月日まで言い、飾りの開始年にはその年を入れる。
    * 固定の 0 年を入れない ―― 入れると必ず後始末が要る。
    */
-  readonly currentYear: number;
+  readonly currentTime: TimePoint;
   /** Choose a parent (null = 親なし / 最上位, FR-39). */
   readonly onChooseParent: (featureId: FeatureId | null) => void;
   /** SAVE — the property-form完了 trigger (教訓 5.7). */
@@ -100,7 +102,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     showParent,
     parentCandidates,
     defaultParentId,
-    currentYear,
+    currentTime,
     onChooseParent,
     onSave,
     onCancel,
@@ -142,7 +144,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     // 年代は「いま見ている年」を継ぐ（G-8）。終了年は「継続中」（飾りの 2 欄で、実際の存続は錨が
     // 決める）。以前は開始と終了に同じ年を入れていたので、右の欄の「詳しい属性」だけが
     // 「500年 → 500年」と言って「続く」と食い違った（バグ狩り 2026-11-08-5 の 1-3）。
-    const attributes: BasicAttributes = createBasicAttributes(name, currentYear, DECORATIVE_OPEN_END_YEAR);
+    const attributes: BasicAttributes = createBasicAttributes(name, currentTime.year, DECORATIVE_OPEN_END_YEAR);
     const trimmedKind = kindLabel.trim();
     const color = defaultColorFor(
       props.applyAutoColorDefault === false ? true : (props.autoColorDefault?.() ?? true),
@@ -239,7 +241,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
       {/* G-8: 年代は「いま見ている年」を継ぐ。何年に記録されるのかを押す前に見せる
           （黙って 0 年に入れない）。飾りの 2 欄なので読み取り専用で出す（増分 2 の A7）。 */}
       <p className="add-property-form__era" data-testid="add-era">
-        {ADD_STRINGS.eraFromCurrent(currentYear)}
+        {ADD_STRINGS.eraFromCurrent(formatTimePoint(currentTime))}
       </p>
 
       <div className="add-property-form__actions">
@@ -355,7 +357,7 @@ export function addPromptToFormProps(prompt: AddDraftPrompt): AddPropertyFormPro
     applyAutoColorDefault: autoColorDefaultAppliesFor(prompt.tool),
     parentCandidates: prompt.parentCandidates,
     defaultParentId: prompt.defaultParentId,
-    currentYear: prompt.currentYear,
+    currentTime: prompt.currentTime,
     onChooseParent: prompt.onChooseParent,
     onSave: prompt.onSave,
     onCancel: prompt.onCancel,

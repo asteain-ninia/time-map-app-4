@@ -43,6 +43,7 @@ import type { EditProposal, ProcessResult } from '../../domain/consistency/index
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import type { DrillEditProposal } from '../../domain/drill/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
+import { timePointKey } from '../../domain/anchor-id';
 
 import { buildDrillPrimitives, type DrillStyle } from '../../render/drill-batch';
 import type { DrawPrimitive } from '../../render/map-renderer';
@@ -493,7 +494,9 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // 載っているときだけ」戻す。
   const addDraft = props.addDraft;
   const drillEntering = drill.flow === DRILL_FLOW.EnteringProperties;
-  const enteringYear = anchorTime().year;
+  const enteringTime = anchorTime();
+  // 効果の依存は値で比べる（同じ時点を別のオブジェクトで受けても、入力待ちを押し込み直さない）。
+  const enteringTimeKey = timePointKey(enteringTime);
   const drillSave = drill.save;
   const drillCancel = drill.cancel;
   // 読み込みの間は素性の欄に留まる（確定の手続きで断ると、やめるしかない断りの画面へ移り、囲んだ頂点と
@@ -522,7 +525,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       tool: ADD_TOOL_KIND.Face,
       parentCandidates: NO_PARENT_CANDIDATES,
       defaultParentId: null,
-      currentYear: enteringYear,
+      currentTime: enteringTime,
       showParent: false,
       onChooseParent: NOOP_CHOOSE_PARENT,
       // **戻り値は丸ごと渡す**（種別ラベルを黙って落とさない ―― 過去に同じ取りこぼしが
@@ -536,7 +539,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     return () => {
       if (addDraft.get() === mine) addDraft.set(null);
     };
-  }, [addDraft, drillEntering, enteringYear, runDrillSave, drillCancel, onPropertiesDirtyChange]);
+  }, [addDraft, drillEntering, enteringTimeKey, runDrillSave, drillCancel, onPropertiesDirtyChange]);
 
   // **モーダルは別に報せる**（増分 5 の手直し A4）。新地物の素性入力は、Escape / Tab しか
   // 自分では受けない本物のモーダルである。

@@ -1101,7 +1101,7 @@ export function App(): JSX.Element {
   const announceAggregateMovedRef = useRef<
     | ((
         plan: AggregateMovePlan,
-        carried: { readonly fromYear: number; readonly toYear: number; readonly anchorCount: number } | null,
+        carried: { readonly from: TimePoint; readonly to: TimePoint; readonly anchorCount: number } | null,
       ) => void)
     | null
   >(null);
@@ -1117,7 +1117,7 @@ export function App(): JSX.Element {
   // （増分 3 の手直し 2 回目 / A1）。引き継ぎ自体は 1 回目で入れたが、**画面へ出す配線が
   // 無かった**ので、利用者から見ると「この年しか直っていない」と思い込むままだった。
   const announceCarryForwardRef = useRef<
-    ((fromYear: number, toYear: number, anchorCount: number) => void) | null
+    ((from: TimePoint, to: TimePoint, anchorCount: number) => void) | null
   >(null);
 
   // The shared vertex-id minter, held behind a ref so the imperatively-created
@@ -1571,11 +1571,11 @@ export function App(): JSX.Element {
   // 断りの理由を状態行の「直前の結果」へ（A5 / A6）。成功と同じ 1 つの枠に出す
   // （設計書 §H.5: 失敗も同じ場所。無反応にしない）。
   announceCarryForwardRef.current = (
-    fromYear: number,
-    toYear: number,
+    from: TimePoint,
+    to: TimePoint,
     anchorCount: number,
   ): void => {
-    announceResult(APP_STRINGS.vertexCarriedForward(fromYear, toYear, anchorCount));
+    announceResult(APP_STRINGS.vertexCarriedForward(formatTimePoint(from), formatTimePoint(to), anchorCount));
   };
 
   zoomCommandNoticeRef.current = (
@@ -1695,10 +1695,10 @@ export function App(): JSX.Element {
       fid === undefined ? undefined : aggregateMoveAt(before, proposal.anchorTime, fid);
     const report = reportVertexCarryForward(before, proposal, getCalendar(before.settings.calendarId));
     const carried =
-      report.anchorCount > 0 && report.firstYear !== null
+      report.anchorCount > 0 && report.firstStart !== null
         ? {
-            fromYear: proposal.anchorTime.year,
-            toYear: report.firstYear,
+            from: proposal.anchorTime,
+            to: report.firstStart,
             anchorCount: report.anchorCount,
           }
         : null;

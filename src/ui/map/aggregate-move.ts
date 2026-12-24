@@ -21,6 +21,7 @@ import { vertexCoordKey } from '../../domain/vertex-weld';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { changedAnchorEntries } from '../ring-hierarchy-gate';
 import { APP_STRINGS } from '../shell/strings';
+import { formatTimePoint } from '../timeline/time-display';
 
 /** 引いている間の計画と、下書きを描くのに要る頂点だけの表（全部の頂点を毎コマ写さない）。 */
 export interface LiveAggregateMove {
@@ -234,7 +235,7 @@ function ringOnlyGainsMidEdge(
  */
 export function editCommitNote(
   aggregate: AggregateMoveResult | null,
-  carried: { readonly fromYear: number; readonly toYear: number; readonly anchorCount: number } | null,
+  carried: { readonly from: TimePoint; readonly to: TimePoint; readonly anchorCount: number } | null,
 ): string {
   const parts: string[] = [];
   if (aggregate !== null) {
@@ -242,7 +243,13 @@ export function editCommitNote(
     if (aggregate.trimmedLeafCount > 0) parts.push(APP_STRINGS.moveAggregateTrimmed(aggregate.trimmedLeafCount));
   }
   if (carried !== null) {
-    parts.push(APP_STRINGS.vertexCarriedForwardSentence(carried.fromYear, carried.toYear, carried.anchorCount));
+    parts.push(
+      APP_STRINGS.vertexCarriedForwardSentence(
+        formatTimePoint(carried.from),
+        formatTimePoint(carried.to),
+        carried.anchorCount,
+      ),
+    );
   }
   return parts.join('');
 }
