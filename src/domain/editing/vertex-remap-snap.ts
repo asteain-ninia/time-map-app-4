@@ -11,11 +11,12 @@ import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId, VertexId } from '../ids';
-import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
+import { FEATURE_KIND, visibleFeatureName, referencedVertexIds, type Feature } from '../feature';
 import { createVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { VertexRemap } from '../shared-vertex';
 import { samePointAcrossSeam } from '../geo/seam';
 import type { FeatureSnapshot } from './edit-flow';
+import { ShareLandingCollapseError } from './share-landing-refusal';
 import {
   renameVertexAtSamePoint,
   vertexIdLists,
@@ -333,7 +334,9 @@ export function resolveShareLanding(
   let draggedExisted = false;
   const assertKeepsContainers = (feature: Feature): void => {
     if (collapsesOnRepoint(feature, dragged, target)) {
-      throw new Error(`share pair collapses a ring: ${dragged} -> ${target} in ${feature.id}`);
+      throw new ShareLandingCollapseError(
+        feature.id, visibleFeatureName(feature), feature.kind === FEATURE_KIND.Line ? 'line' : 'ring', dragged, target,
+      );
     }
   };
   if (snapshot.feature !== undefined) assertKeepsContainers(snapshot.feature);
