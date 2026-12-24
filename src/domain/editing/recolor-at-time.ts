@@ -1,9 +1,10 @@
 // 見ている年からの色だけの書き換え（自動の配色。FR-100 / FR-101）。1 件を書く `rewriteFeatureColorAtTime` と、多数を
 // 全部の系列を 1 度だけ見て書く `rewriteFeatureColorsAtTime`。確定のファイルのうち、読み込むのは土台（`anchor-write.ts`）だけ。純粋。
 //
-// 書くのは見ている年の歴史の錨だけ。より新しい年の歴史の錨は、利用者がその年に決めた色を持つので変えない。例外は、
+// 書くのは見ている年の歴史の錨だけ（`docs/技術方針.md` §6.9）。例外は、
 // 呼び手が `intoLaterAnchors` に挙げた地物（同じ確定が後の年の歴史の錨まで作った地物）で、後の年の歴史の錨のうち、
-// 見ている年の書き込む前の色と同じ色のものにも同じ色を書く。
+// 見ている年の書き込む前の色と同じ色のものにも同じ色を書く。その地物が後の年に直轄領を持つなら、直轄領の色も、ほかの
+// 確定と同じ 1 本（`promotion/direct-domain-follow.ts` の `syncDirectDomainLooks`）で上位領域の色に揃える。
 
 import { createAnchorSnapshot, type Anchor } from '../anchor';
 import { applyPastEdit, withEntrySnapshot, type AnchorSeries } from '../anchor-series';
@@ -14,6 +15,7 @@ import type { FeatureId } from '../ids';
 import { pruneVertexStore, withColor } from '../feature';
 import { colorInfoEqual, type ColorInfo } from '../attributes';
 import type { FeatureHistory } from '../persistence/serialize';
+import { syncDirectDomainLooks } from '../promotion/direct-domain-follow';
 import { recordInSeriesAt, snapshotAtTimeContains } from './containing-history';
 import { anchorFor, snapshotOrEmpty } from './anchor-write';
 
@@ -70,6 +72,8 @@ export function rewriteFeatureColorsAtTime(
   if (writes.length === 0) return histories;
   const locate = createHistoryLocator(histories, anchorTime, calendar);
   let next: FeatureHistory[] | null = null;
+  // 後の年の歴史の錨の色が変わった地物（その年の直轄領を揃える）。
+  const recoloredLater: FeatureId[] = [];
   for (const { featureId, color } of writes) {
     const index = locate(featureId);
     if (index === undefined) continue;
@@ -80,13 +84,13 @@ export function rewriteFeatureColorsAtTime(
     const from = intoLaterAnchors.has(featureId)
       ? recordInSeriesAt(history.series, featureId, anchorTime, calendar)?.feature.color
       : undefined;
-    const series = recolorSeriesAt(history, featureId, color, anchorTime, calendar);
-    next[index] = {
-      featureId: history.featureId,
-      series: recolorLaterAnchors(series, featureId, from, color, anchorTime, calendar),
-    };
+    const atTime = recolorSeriesAt(history, featureId, color, anchorTime, calendar);
+    const series = recolorLaterAnchors(atTime, featureId, from, color, anchorTime, calendar);
+    if (series !== atTime) recoloredLater.push(featureId);
+    next[index] = { featureId: history.featureId, series };
   }
-  return next ?? histories;
+  if (next === null) return histories;
+  return recoloredLater.length === 0 ? next : syncDirectDomainLooks(next, recoloredLater, histories, calendar);
 }
 
 const NO_FEATURES: ReadonlySet<FeatureId> = new Set();

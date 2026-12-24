@@ -19,6 +19,7 @@ import {
   hist,
   problems,
   project,
+  reparent,
   timeOf,
   tryMerge,
   type Drawn,
@@ -89,6 +90,23 @@ describe('合体（結合）でできた地物の色は、合体が作った後�
     expect(fillAt(after, 'D', 300)).toBe(ORANGE);
   });
 
+  it('結果地物が後の年に集約地物と直轄領に作り替わるなら、その直轄領も合体した年に決まった色になる', () => {
+    // S は A の北の隣。300 年に S を A の下へ移すと、A は 300 年から集約地物（州 S と直轄領）になる。
+    const start = project([
+      hist('A', [[0, tint(box('A', 0), ORANGE)]]),
+      hist('B', [[0, tint(box('B', 10), BLUE)]]),
+      hist('C', [[0, tint(box('C', 20), ORANGE)]]),
+      hist('S', [[0, tint(box('S', 0, 10, 10), RED)]]),
+    ]);
+    const root = reparent(start, 300, ['S'], 'A');
+    expect(problems(root)).toEqual([]);
+    const { after } = mergeWithRecolor(root, 100, ['A', 'B'], 'A');
+    expect(fillAt(after, 'RES1', 100)).not.toBe(ORANGE);
+    expect(fillAt(after, 'RES1', 300)).toBe(fillAt(after, 'RES1', 100));
+    expect(fillAt(after, resultDirectDomainId(after, 300), 300)).toBe(fillAt(after, 'RES1', 100));
+    expect(problems(after)).toEqual([]);
+  });
+
   it('利用者が色を決めた結果地物は、どの年も塗り直さない', () => {
     const { after } = mergeWithRecolor(leafWorld((drawn) => painted(drawn, MANUAL)), 100, ['A', 'B'], 'A');
     expect(fills(after, 'RES1')).toEqual(['100:#123456', '300:#123456']);
@@ -119,7 +137,7 @@ const countryWorld = (ad300: Drawn): DomainProject =>
     hist('Bs', [[0, tint(under(box('Bs', 10, 10, 10), 'B'), ORANGE)]]),
     hist('Bd', [[0, tint(direct(box('Bd', 10), 'B'), BLUE)]]),
   ]);
-/** 合体した年の、結果地物の直轄領の番号。 */
+/** `year` 年の、結果地物の直轄領の番号。 */
 function resultDirectDomainId(root: DomainProject, year: number): string {
   const found = effectiveStateAt(root, timeOf(year), calendar).features.filter((f) => isDirectDomainLeaf(f) && f.parentId === fid('RES1'));
   expect(found).toHaveLength(1);
