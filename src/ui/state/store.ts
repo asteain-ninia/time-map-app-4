@@ -490,6 +490,12 @@ export interface SessionStoreActions<S> {
   runAfterDraftSettled(proceed: DraftContinuation, retainTool?: boolean, reason?: DraftGateReason, approvalOnly?: boolean): void;
   /** {@link runAfterDraftSettled} の関門を足す（`shell/useDraftGate`）。戻り値は取り外す関数。 */
   addDraftGate(gate: DraftGate): () => void;
+  /**
+   * 道具の「描きかけを捨てますか」の確認が開いているか（書くのは `shell/useDraftTimeGate`）。右サイドバーの
+   * 入力を捨てる前の確認は、これが閉じるまで出さない。道具の答えで選択が元へ戻れば、聞くまでもなくなる。
+   */
+  readonly draftConfirmOpen: boolean;
+  setDraftConfirmOpen(open: boolean): void;
   /** 読み込みの始まりと終わりを知らせる（持ち主は `FileOpsController`）。 */
   setDocumentLoadActive(active: boolean): void;
   /**
@@ -656,6 +662,12 @@ export interface SessionStoreActions<S> {
    * deriveTimelineState asserts it.
    */
   setProjectTimelineRangeYears(minYear: number, maxYear: number): void;
+  /**
+   * 時間軸の範囲をこの 2 つの年にしたら、いまの年が範囲の外へ出て補正されるか（B492）。設定を確定する
+   * **前に**聞くための読み口で、何も書かない。補正そのもの（`deriveTimelineState`）と同じ計算を通す。
+   * 範囲として成り立たない値（最小 ≧ 最大、数でない）は偽 ―― 確定の検証が先に断る。
+   */
+  timeRangeMovesCurrentTime(minYear: number, maxYear: number): boolean;
   /**
    * 利用者がアプリ全体設定を 1 つ変える（設定の板・ガイドの「今後表示しない」）。**プロジェクトは
    * 未保存にならない**（1-3。置き場はアプリ側の設定ファイルで、書くのは `app-settings-sync`）。
@@ -1351,6 +1363,7 @@ export function createSessionStore<S>(
     mode: init.mode ?? EDIT_MODE.View,
     activeTool: init.activeTool ?? null,
     toolbarOffTool: null,
+    draftConfirmOpen: false,
     // 起動直後は上書きなし（＝プロジェクト設定に従う）。
     gridVisibleOverride: null,
     // 増分 8E（G-12）: 起動直後は FR-13 の既定どおり強調して描く。
@@ -1464,6 +1477,7 @@ export function createSessionStore<S>(
       // FR-113 (教訓 5.5/5.6): prune the display filter's per-feature ids against the
       // just-committed live feature set — a deleted 個別非表示 / 強調 target must not dangle.
       reconcileFilterToLive();
+      unshareSuppression.checkpoint(get(), nextDomain);
     },
 
     applyUndoRedoResult(nextDomain, result, preference) {
@@ -1599,6 +1613,7 @@ export function createSessionStore<S>(
       // drops a feature (or replays a recorded id) reconciles the filter's per-feature
       // ids against the live母集合 so a stale 個別非表示 / 強調 id can never re-attach.
       reconcileFilterToLive();
+      unshareSuppression.restoreForRoot(get(), nextDomain);
     },
 
     markBaseMapBytesDirty(matchesSaved = false) {
@@ -1794,6 +1809,7 @@ export function createSessionStore<S>(
       // Re-validate against the display owners at the CLAMPED time + current control,
       // in the SAME set() (root unchanged on this branch, so pre-set is safe).
       const healed = revalidateDisplay(next, clamped, get().displayControl, get().filter);
+      if (clamped !== currentTime) unshareSuppression.reset();
       committingTimeMove = true;
       try {
         set({
@@ -1826,6 +1842,10 @@ export function createSessionStore<S>(
       return () => {
         draftGates.delete(gate);
       };
+    },
+
+    setDraftConfirmOpen(open) {
+      if (get().draftConfirmOpen !== open) set({ draftConfirmOpen: open });
     },
 
     setDocumentLoadActive(active) {
@@ -2285,6 +2305,13 @@ export function createSessionStore<S>(
       });
     },
 
+    timeRangeMovesCurrentTime(minYear, maxYear) {
+      if (!Number.isFinite(minYear) || !Number.isFinite(maxYear) || minYear >= maxYear) return false;
+      const now = get().currentTime;
+      const clamped = clampToRange(now, timePointYear(minYear), timePointYear(maxYear), calendar);
+      return timePointKey(clamped) !== timePointKey(now);
+    },
+
     setProjectTimelineRangeYears(minYear, maxYear) {
       if (get().refuseEditDuringLoad()) return;
       // finding bughunt2: the settings-dialog confirm writes changed project keys
@@ -2400,6 +2427,7 @@ export function createSessionStore<S>(
       // Clean baseline: a LOAD / NEW installs a fresh base-map bytes baseline — clear the
       // byte-replace dirty flag (F2 点4; markProjectSaved does the same for a save).
       baseMapBytesDirtySinceSave = false;
+      unshareSuppression.reset();
       set({
         // -- new domain + discarded session state (教訓 5.2 全経路で破棄, 受け入れ基準 4 同時初期化).
         // selection/tool/mode/focus from the OLD project cannot survive: a stale id

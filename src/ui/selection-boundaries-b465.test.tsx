@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
-import { vertexNameAliases, type SnapMark } from '../domain/snap-mark';
+import type { SnapMark } from '../domain/snap-mark';
 import { compare as compareTime } from '../domain/time/normalized';
 import * as liveLookup from './live-lookup';
 import * as boundaryTable from './selection-boundary-table';
@@ -30,7 +30,7 @@ import { createLiveExistenceResolver } from './live-existence';
 import { runUnshare } from './live-unshare';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
-import { buildChangeStartIntent, buildDeleteAnchorIntent } from './property/index';
+import { buildDeleteAnchorIntent } from './property/index';
 import { buildVertexDeletePlan } from './vertex-delete';
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
 import { EDIT_MODE } from './state/session';
@@ -386,7 +386,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     }
   });
 
-  it('B465-Q24 反証: 前の錨を後ろへ移して消した角が復活しても、別の角の元番号を奪わない', () => {
+  it('B465-Q24 反証: 消した角が 3000 年の記録で復活しても、別の角の元番号を奪わない', () => {
     let root=add(add(empty(),'A',[[0,0],[4,0],[4,4],[0,4]]),
       'B',[[4,0],[8,-4],[8,0]],['A1','B1','B2']);
     const unshared=runUnshare({ownerFeatureId:f('A'),vertexIds:new Set([v('A1')])},{
@@ -414,11 +414,12 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     const deleted=createVertexDeleteBinding({getRoot:()=>root}).startProcess(createEditProposal(f('A'),y(2000),plan.snapshot));
     if(deleted.status!==PROCESS_STATUS.Committed)throw new Error(deleted.status);
     root=deleted.state;
-    const anchor=root.histories.find(h=>h.featureId===f('A'))!.series.entries.find(e=>e.start.year===1000)!.anchor.id;
-    const shifted=createLiveIntervalBinding({getRoot:()=>root}).start(buildChangeStartIntent(f('A'),anchor,y(3000)));
-    if(!shifted.ok)throw new Error(JSON.stringify(shifted.reason));
-    if(shifted.result.status!==PROCESS_STATUS.Committed)throw new Error(shifted.result.status);
-    root=reload(shifted.result.state);
+    // 角のある 1000 年の記録を、角を消した 2000 年より新しい 3000 年に置いた材料。開始年の変更ではほかの錨をまたげない
+    // （FR-58）ので、直に組む。
+    root=reload({...root,histories:root.histories.map(h=>h.featureId!==f('A')?h:{...h,series:{entries:[
+      ...h.series.entries.filter(e=>e.start.year!==1000),
+      ...h.series.entries.filter(e=>e.start.year===1000).map(e=>({...e,start:y(3000)})),
+    ]}})});
     expect(checkConsistency(root,cal).ok).toBe(true);
     expect(referencedVertexIds(featureByIdAt(root,y(2500),f('A'))!)).toEqual(['A0','A1','A3']);
     expect(referencedVertexIds(featureByIdAt(root,y(3500),f('A'))!)).toEqual(['A0',moved,'A1','A3']);
@@ -622,7 +623,12 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
         }
         let wanted=current!==id&&newIds.has(current)?current:undefined;
         if(wanted===undefined){
-          const aliases=vertexNameAliases(marks,id);
+          // 呼び名だけの変更（trackedBefore: null）でつながる番号の全部。
+          const aliases=new Set([id]);
+          for(let size=0;size!==aliases.size;){
+            size=aliases.size;
+            for(const m of marks)if(m.trackedBefore===null&&(aliases.has(m.from)||aliases.has(m.to)))aliases.add(m.from).add(m.to);
+          }
           const possible=[...newIds].filter(candidate=>candidate!==id&&!oldIds.has(candidate)&&aliases.has(candidate));
           wanted=possible.length===1?possible[0]:undefined;
         }

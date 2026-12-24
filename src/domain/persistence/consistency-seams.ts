@@ -24,7 +24,7 @@
 import type { AnchorEntry } from '../anchor-series';
 import { resolveAt } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
-import { FEATURE_KIND, type Feature } from '../feature';
+import { FEATURE_KIND, visibleFeatureName, type Feature } from '../feature';
 import { anchorLonToRef, normalizeCoordinate } from '../geo/seam';
 import type { FeatureId, VertexId } from '../ids';
 import { idToString, stringTupleKey } from '../ids';
@@ -174,7 +174,7 @@ class FindingSink {
       finding: {
         detail,
         featureIds: [a.feature.id, b.feature.id],
-        featureNames: [a.feature.attributes.name, b.feature.attributes.name],
+        featureNames: [visibleFeatureName(a.feature) ?? '', visibleFeatureName(b.feature) ?? ''],
         atTime: this.times[slice]!,
       },
     });
@@ -259,7 +259,9 @@ type OnTJunction = (item: Item, key: string, other: Item) => void;
 /** `near` を渡すと、その範囲に掛かる頂点と辺だけを調べる。 */
 function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: SeamArea): void {
   const areas = items.filter((i) => i.group === 'area');
-  const grid = new Map<number, Edge[]>();
+  // 升目 → 面情報ごとの辺。歴史の錨の多い面情報は、同じ升目に自分の辺を錨の数だけ持つ。自分の辺とは比べないので、
+  // 面情報ごとに分けておき、まとめて飛ばす（1 本ずつ飛ばすと、錨の数の 2 乗の手間になる）。
+  const grid = new Map<number, Map<FeatureId, Edge[]>>();
   for (const item of areas) {
     for (const list of vertexLists(item.feature)) {
       const n = list.length;
@@ -286,9 +288,11 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: Sea
         for (let cx = x0; cx <= x1 && cx < x0 + CELLS_AROUND; cx += 1) {
           for (let cy = y0; cy <= y1; cy += 1) {
             const cell = cellOf(cx, cy);
-            const bucket = grid.get(cell);
-            if (bucket === undefined) grid.set(cell, [edge]);
-            else bucket.push(edge);
+            let bucket = grid.get(cell);
+            if (bucket === undefined) grid.set(cell, (bucket = new Map()));
+            const own = bucket.get(item.feature.id);
+            if (own === undefined) bucket.set(item.feature.id, [edge]);
+            else own.push(edge);
           }
         }
       }
@@ -305,12 +309,11 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: Sea
       const bucket = grid.get(cellOf(Math.floor(p.lon / CELL_DEG), Math.floor(p.lat / CELL_DEG)));
       if (bucket === undefined) continue;
       let key: string | undefined;
-      for (const edge of bucket) {
+      for (const [owner, edges] of bucket) if (owner !== item.feature.id) for (const edge of edges) {
         if (p.lat < edge.latMin || p.lat > edge.latMax) continue;
         const lon = anchorLonToRef(p.lon, edge.a.lon);
         if (lon < edge.lonMin || lon > edge.lonMax) continue;
         const other = edge.item;
-        if (other.feature.id === item.feature.id) continue;
         // 同じ id を引いている（共有頂点）・同じ位置に頂点がある（1 の担当）なら T 字ではない。
         // 範囲を絞るときは、相手の引く頂点の表を作らずに済むよう、辺の端にあるか（＝相手がその位置に頂点を持つ）と辺に
         // 乗るかを先に見る（どちらを先に見ても答えは同じ）。

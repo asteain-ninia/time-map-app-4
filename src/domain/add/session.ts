@@ -21,6 +21,7 @@
 // with a falsy short-circuit. Callers test `vertices.length` / the parent kind.
 
 import type { WorldCoordinate } from '../coordinate';
+import { placedShortWay } from '../geo/long-edge';
 import type { FeatureId, VertexId } from '../ids';
 
 // --- Add-tool kind (型・定数・ファクトリ経由; 教訓 5.19) ----------------------
@@ -109,6 +110,21 @@ export const PARENT_TOP_LEVEL: ParentSelection = { kind: PARENT_SELECTION_KIND.T
 /** Build a "chosen parent" selection (factory, never a bare literal — 教訓 5.19). */
 export function parentSelection(parentId: FeatureId): ParentSelection {
   return { kind: PARENT_SELECTION_KIND.Parent, parentId };
+}
+
+/**
+ * 選ばれている上位領域を、名前の欄の値の形で読む: 選んだ面の id、`null` は「最上位」、`undefined` は未選択。
+ * {@link parentSelection} / {@link PARENT_TOP_LEVEL} / {@link PARENT_UNSET} の逆向き。
+ */
+export function chosenParentOf(selection: ParentSelection): FeatureId | null | undefined {
+  switch (selection.kind) {
+    case PARENT_SELECTION_KIND.Unset:
+      return undefined;
+    case PARENT_SELECTION_KIND.TopLevel:
+      return null;
+    case PARENT_SELECTION_KIND.Parent:
+      return selection.parentId;
+  }
 }
 
 // --- A placed vertex (with optional shared-vertex candidate; FR-30〜33) ------
@@ -298,6 +314,9 @@ export function resetSession(): null {
  * click order. `sharedCandidateId` (optional) records a snap onto an existing
  * vertex (FR-30〜33). Placing also clears any stale preview at that position is
  * unnecessary — the preview is updated independently by {@link updatePreview}.
+ *
+ * 線・面の点は、直前の点から短いほうでつながる周へ置く（{@link placedShortWay}）。吸着先の体
+ * （`sharedVertexCoordinate`）は保存されている座標のまま運ぶ。
  */
 export function placeVertex(
   session: AddSession,
@@ -308,8 +327,9 @@ export function placeVertex(
   sharedVertexCoordinate?: WorldCoordinate | null,
   boundaryTerminalId?: FeatureId | null,
 ): AddSession {
+  const previous = session.tool === ADD_TOOL_KIND.Point ? undefined : session.vertices.at(-1)?.coordinate;
   const v = placedVertex(
-    coordinate,
+    placedShortWay(previous, coordinate),
     sharedCandidateId,
     sharedVertexId,
     insideTerminalId,

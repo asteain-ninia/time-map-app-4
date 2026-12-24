@@ -7,7 +7,8 @@
 import type { MutableRefObject } from 'react';
 
 import type { AddHostPorts } from '../../add/host-ports';
-import { createLiveShapeEditBinding } from '../../consistency-binding';
+import { createLiveShapeEditBinding, type LiveConsistencyBinding } from '../../consistency-binding';
+import type { StartEditProcess } from '../../EditProcessHost';
 import { UI_COMMAND_LABEL } from '../../shell/command-result';
 import { EDIT_TOOL, featureVertexIds, type EditTool } from '../../../domain/editing';
 import { featureByIdAt, leafAtPoint, verticesAt } from '../../live-lookup';
@@ -63,7 +64,6 @@ import {
   screenToWorld as unprojectScreenToWorld,
   type ScreenPoint,
 } from '../../../render';
-import type { ApplyResolutions } from '../../conflict/index';
 import {
   PROCESS_STATUS,
   type ConflictsPendingResult,
@@ -176,15 +176,17 @@ export interface MountHitTestOptions {
    * 穴・飛び地の形を壊す編集はここで断られる。App.tsx が入れる。
    */
   readonly announceEditRejectionRef?: MutableRefObject<((rejected: RejectedResult) => void) | null>;
+  /** 確定の計算を始める口。長い計算は区切って進み、結果はあとから届く（B490）。 */
+  readonly startEditProcess: StartEditProcess;
   /**
    * 確定の手続き（U13）がドラッグの編集を **重なりで止めた** ときに、重なり解決の板を開く口
-   * （B98 / FR-29 / FR-62）。止まった結果と、その提案に結んだ適用の口（板の［適用］が呼ぶ）と、
-   * 提案そのものを渡す。App.tsx が入れる。無ければ止まった編集は記録されずに終わる。
+   * （B98 / FR-29 / FR-62）。止まった結果と、検出に使った束ね（板の［適用］の口を作る）と、
+   * 提案を渡す。App.tsx が入れる。無ければ止まった編集は記録されずに終わる。
    */
   readonly openEditConflictRef?: MutableRefObject<
     | ((
         pending: ConflictsPendingResult<MountDomainRoot>,
-        applyResolutions: ApplyResolutions<MountDomainRoot>,
+        binding: LiveConsistencyBinding<FeatureSnapshot>,
         proposal: EditProposal<FeatureSnapshot>,
       ) => void)
     | null
@@ -514,8 +516,9 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     // `edgeClickPoint` も同じ理由で押した年を読む ―― 年を覚えて渡すより、年を止める形にしてある。
     anchorTime: () => store.getState().currentTime,
     currentState: () => store.getState().domain,
-    // 束ねの `.ports` は検出が空なので渡さない。`startProcess` が提案に結び直す（B98 / 教訓 5.101）。
-    runProcessFor: (tool) => (proposal) => editBindings[tool].startProcess(proposal),
+    // 束ねの `.ports` は検出が空なので渡さない。束ねが提案に結び直して走らせる（B98 / 教訓 5.101）。
+    startProcessFor: (tool) => (proposal, onFinished) =>
+      options.startEditProcess(editBindings[tool], proposal, onFinished),
     // Assemble the complete after-state snapshot from the live session (moved vertex
     // bodies against the committed feature record / vertex store, 単一真実源). The snap
     // that survived to release is promoted to a share pair inside buildEditSnapshot via
@@ -582,11 +585,11 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
         options.announceEditRejectionRef?.current?.(outcome.result);
         return;
       }
-      // B98: 重なりで止まった。板を出した検出と同じ束ねの適用の口を、提案に結んで渡す。
+      // B98: 重なりで止まった。板を出した検出と同じ束ねを、提案と一緒に渡す。
       if (outcome.result.status === PROCESS_STATUS.ConflictsPending) {
         options.openEditConflictRef?.current?.(
           outcome.result,
-          editBindings[tool].applyResolutionsFor(outcome.proposal),
+          editBindings[tool],
           outcome.proposal,
         );
         return;

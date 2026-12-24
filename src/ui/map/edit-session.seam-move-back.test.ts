@@ -33,7 +33,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { EMPTY_SELECTION, featureBodyHit } from '../../domain/selection';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
-import { createVertexReuseCheck } from '../../domain/vertex-reuse';
+import { createMergeVertexReuseCheck, createVertexReuseCheck } from '../../domain/vertex-reuse';
 import type { ScreenPoint } from '../../render';
 import { createLiveKnifeBinding, createLiveShapeEditBinding } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
@@ -211,7 +211,7 @@ function mergeNorth(root: DomainProject): DomainProject {
       nextVertexId: () => asVertexId(`m-v-${String((n += 1))}`),
       nextRingId: () => asRingId(`m-r-${String((n += 1))}`),
     },
-    reusable: createVertexReuseCheck(root.histories, t, CAL),
+    reusable: createMergeVertexReuseCheck(root.histories, t, CAL),
   });
   if (r.status !== MERGE_STATUS.Proposal) throw new Error(`結合できない: ${r.status}`);
   return applyMergeProposal(root, toMergeEditProposal(r.proposal, t), CAL);

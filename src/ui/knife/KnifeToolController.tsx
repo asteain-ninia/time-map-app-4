@@ -55,6 +55,7 @@ import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import { timePointKey } from '../../domain/anchor-id';
 import { featureDisplayName } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
+import { placedShortWay } from '../../domain/geo/long-edge';
 import {
   KNIFE_LINE_KIND,
   KNIFE_PHASE,
@@ -90,7 +91,8 @@ import { useDraftSwitchGuard, type DraftSwitchGuard } from '../shell/useDraftSwi
 import type { DraftLostHandler } from '../shell/useDraftTimeGate';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
 
-import type { AddDraftPrompt, AddDraftStore } from '../add/add-draft-store';
+import { initialFieldsOf, type AddDraftPrompt, type AddDraftStore } from '../add/add-draft-store';
+import { ADD_STRINGS } from '../add/strings';
 import { ADD_TOOL_KIND, type ParentCandidate } from '../../domain/add/index';
 
 import { InheritorModal } from './InheritorModal';
@@ -154,7 +156,7 @@ export interface KnifeToolControllerProps<S> {
   readonly onCommitted?: ((result: ProcessResult<S>, snapshot: SplitEditProposal) => void) | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<SplitEditProposal>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<SplitEditProposal>, resume: () => void) => void)
     | undefined;
   /**
    * Report whether a knife session is in progress (bughunt3). The host raises the
@@ -434,6 +436,9 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // **分断線 2 点が確認なしに消えていた**（増分 5 の手直し 2 回目）。
   const cutPoints =
     knife.state.phase === KNIFE_PHASE.DrawingCut ? knife.state.line.points.length : 0;
+  // 切った後の素性を持っている局面（入れている途中と、その保存が断られた後）。
+  const cutHoldsProperties =
+    knife.flow === KNIFE_FLOW.EnteringProperties || knife.flow === KNIFE_FLOW.Rejected;
   const knifeGuard: DraftSwitchGuard = useDraftSwitchGuard({
     store,
     toolId: TOOL_ID.EditKnife,
@@ -442,7 +447,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     asksOnToolSwitch:
       cutPoints >= 2 ||
       knife.flow === KNIFE_FLOW.ChoosingInheritor ||
-      knife.flow === KNIFE_FLOW.EnteringProperties,
+      cutHoldsProperties,
     drawingIdentity: knife.state.phase === KNIFE_PHASE.DrawingCut ? knife.state.line.points : knife.state,
     heldTargetId: knife.targetId,
     // 年を動かすときも同じ条件で聞く（継承先を選ぶ・素性を入れる局面の
@@ -466,7 +471,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     // 年の移動の［捨てる］は下書きだけ。対象を掴んだまま（居ない年なら下の見張りが手放す）。
     onDiscardForTimeMove: knife.discardForTimeMove,
     describeDraft: () => {
-      if (knife.flow === KNIFE_FLOW.EnteringProperties) {
+      if (cutHoldsProperties) {
         return propertiesDirtyRef.current
           ? DRAFT_DISCARD_STRINGS.discardedCutAndTyped
           : DRAFT_DISCARD_STRINGS.discardedCut;
@@ -529,12 +534,10 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
 
   // --- Keyboard: Escape→cancel, Ctrl+Z→undo (FR-78). Active while a session runs, EXCEPT
   // while the U35 conflict modal owns the screen (ConflictPaused): there the MODAL owns Esc
-  // (its own `useModalKeydown` → onConflictCancel → the host's `reArmActiveTool`). Leaving
-  // this listener live let an Escape that missed the dialog's React handler run
-  // `knife.cancel()` → `setActiveTool(null)` while the modal stayed open; the later
-  // `reArmActiveTool` then read `activeTool === null` and toggled null→null, so the tool did
-  // NOT come back after the conflict was resolved (W3-AB レビュー LOW). Same規約 as merge,
-  // which already skips Esc while its FR-52 dialog is open.
+  // (its own `useModalKeydown` → onConflictCancel → the tool steps back to the cut line, B491).
+  // Leaving this listener live let an Escape that missed the dialog's React handler run
+  // `knife.cancel()` → `setActiveTool(null)` while the modal stayed open, so the tool did NOT
+  // come back after the conflict was resolved (W3-AB レビュー LOW). Same規約 as merge.
   useToolKeydown({
     active: knife.flow !== KNIFE_FLOW.Idle && knife.flow !== KNIFE_FLOW.ConflictPaused,
     confirmOpen: () => knifeGuard.pending !== null,
@@ -608,6 +611,12 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         return;
       }
       if (inEditable) return; // ここから下は文字の欄の中では動かさない。
+      // 断られた後の Escape は、重なりの解決をやめたときと同じく分断線の引き直しへ戻る（B491）。
+      if (knife.flow === KNIFE_FLOW.Rejected) {
+        e.preventDefault();
+        knife.resumeFromRejected();
+        return;
+      }
       if (
         knife.state.phase === KNIFE_PHASE.DrawingCut &&
         knife.state.line.points.length > 0
@@ -649,6 +658,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       knife.cancel,
       knife.discardCutLine,
       knife.releaseTarget,
+      knife.resumeFromRejected,
       knife.undoCutPoint,
       unpromoteOwnTarget,
       knifeGuard,
@@ -724,6 +734,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   const enteringTimeKey = timePointKey(enteringTime);
   const knifeSave = knife.save;
   const knifeCancel = knife.cancel;
+  const knifeCarriedFields = knife.carriedFields;
   /**
    * **分割の本当の確定（＝右パネルの［保存］）に進行表示を掛ける**（実装計画 8B の中身 3 /
    * 増分 7 の §3 の 1 の宿題）。分割は 4 段の手順で、時間がかかるのは最後の［保存］
@@ -753,8 +764,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     propertiesDirtyRef.current = dirty;
   }, []);
   useEffect(() => {
-    if (!enteringProperties) propertiesDirtyRef.current = false;
-  }, [enteringProperties]);
+    if (!cutHoldsProperties) propertiesDirtyRef.current = false;
+  }, [cutHoldsProperties]);
   // **名前を入れる段の前置き**（増分 8B の手直し）: 延ばした先でも切れていればそのこと
   // （B69 の残り）、新しい片が 2 つ以上なら「この名前と種別は n 片すべてに付きます」
   // （設計適合 2-1）。**次の一手の先頭**に置く ―― 素性欄に段を足すと、窓が低いとき
@@ -781,6 +792,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       defaultParentId: null,
       currentTime: enteringTime,
       showParent: false,
+      ...initialFieldsOf(knifeCarriedFields),
       onChooseParent: NOOP_CHOOSE_PARENT,
       // **戻り値は丸ごと渡す**（種別ラベルを黙って落とさない ―― 過去に同じ取りこぼしが
       // あった）。`NewFeatureProperties` は `knife.save` が受ける形と同じ 3 つ組である。
@@ -798,6 +810,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     addDraft,
     enteringProperties,
     enteringTimeKey,
+    knifeCarriedFields,
     runKnifeSave,
     knifeCancel,
     saveBusy,
@@ -851,9 +864,11 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         const first = s.line.points[0];
         // Euclidean degree distance: the固定円 is a screen-space radius mapped to
         // world degrees via the equirectangular transform (same zoom for lon/lat).
+        // 円は周ごとの写しにも描かれるので、押した所と、点を置く所（直前の点から短いほう）の両方で測る。
+        const placed = placedShortWay(s.line.points.at(-1), world);
         const within =
           first !== undefined &&
-          Math.hypot(first.lon - world.lon, first.lat - world.lat) <= circleWorldRadius;
+          [world, placed].some((p) => Math.hypot(first.lon - p.lon, first.lat - p.lat) <= circleWorldRadius);
         const insideCircle =
           within && shouldCloseOnCircleClick(s.line.points.length, true);
         if (first !== undefined && insideCircle) {
@@ -934,8 +949,19 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
           // 取りやめる手が Escape だけになる ―― その Escape も右パネルの名前欄に焦点が
           // あるあいだは焦点の守り（`isEditableTarget`）に阻まれて道具へ届かない。
           // **保存は右パネルの［保存］が持つ**ので、帯には［やめる］だけを出す。
+          // 断られた局面では、その左に［戻って直す］を出す。押すと Esc と同じく、点と名前を残して引き直しへ戻る。
           rejected || enteringProperties
           ? [
+              ...(rejected
+                ? [
+                    {
+                      id: 'back',
+                      testId: 'knife-rejected-back',
+                      label: ADD_STRINGS.backToDrawing,
+                      onClick: () => knife.resumeFromRejected(),
+                    },
+                  ]
+                : []),
               {
                 id: 'cancel',
                 testId: 'knife-cancel',
@@ -959,6 +985,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       cutTooShort,
       saveBusy,
       knife.cancel,
+      knife.resumeFromRejected,
     ],
   );
   const knifeExtras = useMemo(
@@ -1251,7 +1278,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
       {/* **断りの板は地図から消した**（増分 5 の手直し B3 / GPT #11 / バグ狩り #4）。
           旧版はここに `pointer-events: auto` の板を出しており、**断りが出ているあいだ
           地図のクリックが奪われて**いた（設計書 §B.5 の K-2 と正面から衝突する）。
-          断り文は帯の「次の一手」が、［やめる］は帯の確定欄が出す。ここに残るのは
+          断り文は帯の「次の一手」が、［戻って直す］［やめる］は帯の確定欄が出す。ここに残るのは
           観測のミラーだけである（testid は役割のまま＝T-1）。 */}
       {knife.flow === KNIFE_FLOW.Rejected && knife.message !== null && (
         <span data-testid="knife-rejected" hidden>

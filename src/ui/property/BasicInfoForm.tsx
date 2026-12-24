@@ -94,10 +94,8 @@ export interface BasicInfoFormProps {
    * 地物の名前欄に残るので、これが無いと **送った直後に取り消せない**。
    */
   readonly pristine?: boolean;
-  /** 名前欄を手直しした後は、元の値に戻っても文字の履歴に譲る（B393）。 */
-  readonly nameTextHistory?: boolean;
-  readonly kindLabelTextHistory?: boolean;
-  readonly referenceNameTextHistory?: boolean;
+  /** 値を変えると、名前・種別・参照名に打った文字の Ctrl+Z の履歴を捨てる（`shell/text-history.ts`）。 */
+  readonly textHistoryKey?: number;
   /**
    * 名前欄・種別欄で Escape を押したとき（2026-09-06）。焦点を一覧へ返す口。
    * 旧版は Escape で何も起きず、**焦点を外す手が鍵盤に無かった**。
@@ -217,7 +215,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
     [props.paletteThemes, feature.color.paletteTheme],
   );
   return (
-    <section className="basic-info" data-testid="basic-info">
+    <section className="basic-info" data-testid="basic-info" data-text-history-key={props.textHistoryKey}>
       <h3>{PROPERTY_STRINGS.basicInfoTitle}</h3>
 
       {!editable && (
@@ -235,7 +233,6 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
           disabled={!editable}
           {...(props.nameInputRef !== undefined ? { ref: props.nameInputRef } : {})}
           data-pristine={props.pristine === true ? 'true' : 'false'}
-          data-text-history={props.nameTextHistory === true ? 'native' : undefined}
           onChange={(e) => onChange({ name: e.target.value })}
           {...imeHandlers}
           onKeyDown={onFieldKeyDown}
@@ -256,7 +253,6 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
           value={draft.kindLabel}
           disabled={!editable}
           data-pristine={props.pristine === true ? 'true' : 'false'}
-          data-text-history={props.kindLabelTextHistory === true ? 'native' : undefined}
           onChange={(e) => onChange({ kindLabel: e.target.value })}
           {...imeHandlers}
           onKeyDown={onFieldKeyDown}
@@ -277,7 +273,6 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
           value={draft.referenceName}
           disabled={!editable}
           data-pristine={props.pristine === true ? 'true' : 'false'}
-          data-text-history={props.referenceNameTextHistory === true ? 'native' : undefined}
           onChange={(e) => onChange({ referenceName: e.target.value })}
           {...imeHandlers}
           onKeyDown={onFieldKeyDown}

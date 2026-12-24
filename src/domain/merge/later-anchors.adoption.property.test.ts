@@ -12,7 +12,8 @@
 //      （実効では最上位・一覧の写しだけ）範囲では実効の姿は変わらない。消えた地物がその年に
 //      居た記録まで外れたら、それは違反として数える。
 //   2. 合体の前に消える地物を指していて、その年が消える地物の居なくなる区間の中なら、結果地物を指す
-//      （合体した年より後にできた直轄領は、消える地物と一緒に無くなる）。
+//      直轄領は、番号が替わることがあるので、結果地物の直轄領がちょうど 1 つ居ることを見る（末端地物どうしの合体では、
+//      消える地物の直轄領が残っていないことだけを見る。土地は結果地物の形に入る）。
 //   3. それ以外の年は、合体の前に書かれた上位領域のまま（指す先がどの年にも居なくなったときは外れる）。
 //   4. 合体の後の記録に、上位領域と下位領域の食い違い・下位領域の無い集約地物・下位領域を持つ末端地物・居ない上位領域を
 //      指す直轄領が無い。
@@ -47,7 +48,7 @@ import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-t
 import { timePointYear } from '../time/time-point';
 import type { Vertex } from '../vertex';
 
-import { MERGE_LATER_ANCHORS, propertyInherit, type MergeLaterAnchors } from './decision';
+import { propertyInherit } from './decision';
 import { MergeParentCycleError } from './parent-cycle-refusal';
 import { planMergeTargetFates } from './later-anchors';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal, type MergeProposal } from './proposal';
@@ -219,7 +220,6 @@ function applyPreOp(root: DomainProject, r: () => number, ids: Minter): DomainPr
 interface MergePlan {
   readonly year: number;
   readonly proposal: MergeProposal;
-  readonly laterAnchors: MergeLaterAnchors;
 }
 
 /** 合体を選ぶ（集約地物どうし・混在・隣り合う末端地物どうし。提案が断られたら null）。合体する年は前の年に寄せる。 */
@@ -256,7 +256,6 @@ function planMerge(root: DomainProject, r: () => number, ids: Minter): MergePlan
             const to = pick(r, aggregates);
             return to === undefined ? parentNone : parentExisting(to.id);
           })();
-  const laterAnchors = r() < 0.6 ? MERGE_LATER_ANCHORS.EndAtMerge : MERGE_LATER_ANCHORS.Reappear;
   const built = buildMergeProposal({
     features,
     vertices: store,
@@ -264,9 +263,8 @@ function planMerge(root: DomainProject, r: () => number, ids: Minter): MergePlan
     parentDecision,
     propertyDecision: propertyInherit(first.id),
     ids,
-    laterAnchors,
   });
-  return built.status === MERGE_STATUS.Proposal ? { year, proposal: built.proposal, laterAnchors } : null;
+  return built.status === MERGE_STATUS.Proposal ? { year, proposal: built.proposal } : null;
 }
 
 // --- 年ごとの姿 --------------------------------------------------------------
@@ -376,7 +374,7 @@ function violationsOf(seed: number): readonly string[] | null {
   const targets = new Set(plan.proposal.targetIds.map(String));
   const resultId = String(plan.proposal.resultFeatureId);
   const goneOf = new Map<string, TimeInterval>(
-    planMergeTargetFates(before.histories, plan.proposal.deletedIds, y(at), plan.laterAnchors, CAL).map((f) => [String(f.featureId), f.gone]),
+    planMergeTargetFates(before.histories, plan.proposal.deletedIds, y(at), CAL).map((f) => [String(f.featureId), f.gone]),
   );
   const inGone = (parent: string | null, year: number): boolean => {
     const gone = parent === null ? undefined : goneOf.get(parent);
@@ -405,8 +403,12 @@ function violationsOf(seed: number): readonly string[] | null {
         continue;
       }
       if (deleted.has(parent ?? '') && inGone(parent, year)) {
-        if (isDirectDomainLeaf(was) && parentOf(atMerge.get(id)) !== parent) {
-          if (now !== undefined && parentOf(now) === parent) out.push(`${String(year)} 年に、消える地物 ${String(parent)} の後の年の直轄領 ${id} が残った`);
+        if (isDirectDomainLeaf(was)) {
+          if (now !== undefined && parentOf(now) === parent) out.push(`${String(year)} 年に、消える地物 ${String(parent)} の直轄領 ${id} が残った`);
+          const heirs = [...post.values()].filter((f) => isDirectDomainLeaf(f) && parentOf(f) === resultId).length;
+          if (atMerge.get(parent ?? '')?.kind === FEATURE_KIND.Aggregate && heirs !== 1) {
+            out.push(`${String(year)} 年に、結果地物の直轄領が ${String(heirs)} 件（${id} の土地が入るはず）`);
+          }
         } else if (now === undefined) {
           // 下位領域が居ない間だけ自動で消える集約地物は、居なくてよい。
           if (was.kind !== FEATURE_KIND.Aggregate) out.push(`${String(year)} 年の ${id} が居なくなった（結果地物の下のはず）`);

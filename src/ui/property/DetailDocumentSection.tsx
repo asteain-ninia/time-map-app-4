@@ -35,6 +35,8 @@ export interface DetailDocumentSectionProps {
   readonly draft: string;
   /** 下書きの書き換えを親へ返す。 */
   readonly onDraftChange: (next: string) => void;
+  /** 値を変えると、打った文字の Ctrl+Z の履歴を捨てる（`shell/text-history.ts`）。 */
+  readonly textHistoryKey?: number;
 }
 
 export function DetailDocumentSection(props: DetailDocumentSectionProps): JSX.Element {
@@ -55,13 +57,14 @@ export function DetailDocumentSection(props: DetailDocumentSectionProps): JSX.El
         <>
           <textarea
             data-testid="detail-doc-textarea"
+            data-text-history-key={props.textHistoryKey}
             aria-label={PROPERTY_STRINGS.detailDocTextareaLabel}
             value={draft}
             rows={8}
             onChange={(e) => onDraftChange(e.target.value)}
           />
           <p className="detail-document__hint" data-testid="detail-doc-save-hint">
-            {PROPERTY_STRINGS.detailDocSaveHint}
+            {PROPERTY_STRINGS.savedTogetherHint}
           </p>
         </>
       ) : baseline.length > 0 ? (

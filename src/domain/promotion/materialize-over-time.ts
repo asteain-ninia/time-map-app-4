@@ -203,7 +203,7 @@ function descendantIdsEver(project: HistoriesHolder, targetId: FeatureId): Reado
  * 直接の子だけでなく孫以下の錨も見る（子が集約地物で孫の形だけが後の年で変わる形。候補が増えても、子の形の鍵
  * （`childShapeKey`）が同じ年では直轄領を割らないので、錨は増えない。GPT の審査 2026-11-08 の 1）。
  */
-function childBoundaryCandidates(
+export function childBoundaryCandidates(
   project: HistoriesHolder,
   targetId: FeatureId,
   calendar: Calendar,
@@ -411,6 +411,14 @@ function recordInEffectAt(
     found = r.record;
   }
   return found;
+}
+
+/** 予告の名前を、作り替えのときと同じ区間の型で読む。形の計算は繰り返さない。 */
+export function directDomainTemplateAt(
+  history: FeatureHistory | undefined, ddId: FeatureId, targetId: FeatureId,
+  time: TimePoint, calendar: Calendar,
+): LeafFeature | undefined {
+  return recordInEffectAt(directDomainRecordsOf(history,ddId,targetId,calendar),time,calendar);
 }
 
 /**

@@ -430,6 +430,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   const historyRef = useRef<TimePoint[]>([]);
   const suppressPushRef = useRef(false);
   const lastTimeRef = useRef<TimePoint | null>(null);
+  const historyLoadNonceRef = useRef(projectLoadNonce);
   const playingRef = useRef(playback.isPlaying);
   playingRef.current = playback.isPlaying;
 
@@ -441,6 +442,13 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   useEffect(() => {
     const previous = lastTimeRef.current;
     lastTimeRef.current = t.currentTime;
+    if (historyLoadNonceRef.current !== projectLoadNonce) {
+      // 別の書類になった。前の書類でいた年も、読み込みが年を始まりへ戻した動きも、戻り先にしない（B534）。
+      historyLoadNonceRef.current = projectLoadNonce;
+      historyRef.current = [];
+      suppressPushRef.current = false;
+      return;
+    }
     if (previous === null) return;
     if (suppressPushRef.current) {
       // **時刻が実際に変わったときだけ**印を降ろす（2026-09-07 の手直し）。
@@ -454,7 +462,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     // Alt+← が「1 年ずつ戻る」ボタンに化けていた（実測: 60 回押して 3 つの年しか出ない）。
     if (playingRef.current) return;
     pushHistory(previous);
-  }, [t.currentTime, pushHistory]);
+  }, [t.currentTime, projectLoadNonce, pushHistory]);
 
   /**
    * **再生を始めた年は 1 回だけ積む**（2026-09-07 の最終手直し）。
@@ -479,6 +487,13 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       refuse(RAIL_STRINGS.noBackHistory);
       return;
     }
+    const message = t.outOfRangeMessage(previous);
+    if (message !== null) {
+      // 範囲を狭めたので、もう行けない年。残すと Alt+← がここで止まり続けるので、履歴から外す。
+      historyRef.current.pop();
+      refuse(message);
+      return;
+    }
     // 履歴を減らすのも、レールの見える範囲を動かすのも移動の続き ―― 下書きの板で［続ける］と
     // 答えられたら、どちらも起きていない（B112）。
     moveAnnounced(previous, () => {
@@ -486,7 +501,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       suppressPushRef.current = true;
       rail.revealTime(previous);
     });
-  }, [rail, refuse, moveAnnounced]);
+  }, [t, rail, refuse, moveAnnounced]);
 
   // --- 鍵盤のコマンド（`commands.ts` と `menu.ts` の両方に足してある＝結合点 #10） ---
   //
@@ -932,6 +947,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         onNextAnchor={() => jumpAnchor(1)}
         focusYearSignal={focusYearSignal}
         closeKey={popoverCloseKey}
+        projectLoadNonce={projectLoadNonce}
         {...(onPopoverOpenChange ? { onPopoverOpenChange } : {})}
       />
     </div>

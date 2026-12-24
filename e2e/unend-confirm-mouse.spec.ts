@@ -98,11 +98,13 @@ for (const route of ['clear', 'extend'] as const) {
       const end = 'anchor-interval-end-anchor-a-0';
       const request = async (): Promise<void> => {
         if (route === 'clear') {
-          await clickClearOfStickyBars(page.getByTestId(`${end}-clear`));
+          // 取りやめた後は「継続中」の入力が残っている（B29）。
+          const clear = page.getByTestId(`${end}-clear`);
+          if (await clear.isEnabled()) await clickClearOfStickyBars(clear);
         } else {
           await page.getByTestId(`${end}-year`).fill('1700');
-          await clickClearOfStickyBars(page.getByTestId(`${end}-confirm`));
         }
+        await page.getByTestId('save-button').click();
       };
       const dialog = page.getByTestId('anchor-unend-impact');
       const undo = page.getByTestId('app-can-undo');
@@ -146,6 +148,7 @@ for (const choice of ['original', 'later'] as const) {
     try {
       await openIntervalOfA(page, laterParentWorld());
       await clickClearOfStickyBars(page.getByTestId('anchor-interval-end-anchor-a-0-clear'));
+      await page.getByTestId('save-button').click();
       const original = page.getByTestId('anchor-unend-impact-choice-original');
       const later = page.getByTestId('anchor-unend-impact-choice-later');
       await expect(original).toBeChecked();

@@ -8,6 +8,7 @@
 // return the SAME Japanese reason (教訓 5.26). A future localisation unit (FR-7.2)
 // forks this single module — there is no i18n abstraction layer.
 
+import { FLATTENING_MAX, FLATTENING_MIN } from '../../domain/persistence/settings-constraints';
 import {
   AUTO_SAVE_INTERVAL_MINUTES_RANGE,
   BACKUP_GENERATIONS_RANGE,
@@ -15,10 +16,17 @@ import {
 
 /** Dialog chrome: title, tab labels, action buttons. */
 export const SETTINGS_STRINGS = {
-  propertyConsentBody: '設定を保存すると、右の欄に入力中の内容が失われます。',
+  propertyConsentBody: '設定を保存すると、右サイドバーに入力中の内容が失われます。',
   propertyConsentKeep: '設定に戻る',
-  finishPropertyConfirmationBeforePaletteSave: '先に右の欄の確認に答えるか、配色の変更を取りやめてから設定を保存してください。',
   propertyConsentDiscard: '入力中の内容を捨てて設定を保存',
+  /**
+   * 設定を保存すると、いま見ている年がタイムラインの範囲の外へ出て、道具の描きかけを捨てることになるとき
+   * （B492。所有者の裁定 2026-12-23: 保存する前に聞く）。
+   */
+  drawingConsentBody:
+    '描きかけがあります。設定を保存すると、いま見ている年がタイムラインの範囲の外に出るので、描きかけを捨てることになります。捨てますか？',
+  drawingConsentKeep: '設定に戻る',
+  drawingConsentDiscard: '描きかけを捨てて設定を保存',
   finishBackupConfirmationBeforeSave: '先にバックアップの確認に答えてから、もう一度設定を保存してください。',
 
   /** Dialog title. */
@@ -157,7 +165,7 @@ export const APP_FIELD_STRINGS = {
 export const SETTINGS_REJECTION_TEXT = {
   timelineOrder: 'タイムラインの最小年は最大年より小さくしてください。',
   equatorNonPositive: '赤道長は 0 より大きい値を入力してください。',
-  flatteningRange: '扁平率は 0 以上 1 未満の値を入力してください。',
+  flatteningRange: `扁平率は ${String(FLATTENING_MIN)} 以上 ${String(FLATTENING_MAX)} 以下の値を入力してください。`,
   gridVisibleType: 'グリッド表示は ON / OFF のいずれかで指定してください。',
   gridOpacityRange: 'グリッド不透明度は 0 から 1 の範囲で入力してください。',
   occupancyRange: '面情報ラベル表示閾値は 0 から 1 の範囲で入力してください。',

@@ -22,12 +22,17 @@ export {
   type OverlapPair,
   type PredicateCounter,
   type DetectOptions,
+  type OverlapRecall,
+  createOverlapRecall,
   detectTerminalOverlaps,
+  detectTerminalOverlapSteps,
   detectTerminalOverlapsNaive,
+  seamContinuousShape,
 } from './overlap';
 
 export {
   extractTerminalShapes,
+  extractTerminalShapesSince,
   createTerminalShapeCache,
   type TerminalShapeCache,
 } from './terminals';

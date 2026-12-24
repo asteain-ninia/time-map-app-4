@@ -7,6 +7,8 @@
 // these constants by key; no component hardcodes a literal string inline
 // (教訓 5.19: 分岐識別子・表示文言は定数を経由する).
 
+import { FEATURE_NAME_TEXT } from '../strings';
+
 /** 文の終わりの句点（状態行で文を続けるときに、連結する 1 か所で揃える）。 */
 export const SENTENCE_END = '。';
 
@@ -188,6 +190,11 @@ export const APP_STRINGS = {
    */
   vertexDeleteRefusedJunction: (year: string): string =>
     `選んだ頂点は、${year}にほかの面情報の角にもなっているので、削除できません。この面情報からだけ消すと、境が共有頂点でつながらなくなります。`,
+  /** B483 / FR-32: 共有する2頂点を同じ輪・線が引いているときの断り。 */
+  vertexShareRefusedSameRing: (name: string | null): string =>
+    `${FEATURE_NAME_TEXT.quoted(name ?? '')}の同じ輪の2つの角が同じ頂点になるため、吸着できません。別の位置へ動かしてください。`,
+  vertexShareRefusedSameLine: (name: string | null): string =>
+    `${FEATURE_NAME_TEXT.quoted(name ?? '')}の同じ線の2つの頂点が同じ頂点になるため、吸着できません。別の位置へ動かしてください。`,
   /**
    * Escape で道具を降りても、一覧の印は残る（司令塔の決定 (6)。印は一覧のもの）。残って
    * いることと外し方を言う（設計適合 指摘 1）。
@@ -754,5 +761,10 @@ export const PROCESS_PROGRESS_STRINGS = {
   finalCheck: '確定する形の整合性を確認しています…',
   command: '記録の準備をしています…',
   staleSave: '保存中に状態が変わったため、保存しませんでした。もう一度保存してください。',
-  staleResolve: '適用中に状態が変わったため、記録しませんでした。操作をやり直してください。',
+  staleEdit: '計算の間に状態が変わったため、記録しませんでした。操作をやり直してください。',
+  /** 面と頂点の移動・頂点の削除の計算を Esc か［キャンセル］でやめたとき。 */
+  cancelledEdit: '計算を取りやめました。何も記録していません。',
+  /** 面と頂点の移動・頂点の削除の計算の間に、ほかの操作が来たとき。 */
+  busyEdit: '変更を計算している間は操作できません。終わるのを待つか、Esc で取りやめてください。',
+  staleResolve: '途中で状態が変わったため、記録しませんでした。［キャンセル］で閉じて、操作をやり直してください。',
 } as const;

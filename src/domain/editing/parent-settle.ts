@@ -9,7 +9,8 @@ import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { idToString, type FeatureId } from '../ids';
-import { FEATURE_KIND, featureDisplayName, type LeafFeature } from '../feature';
+import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, type LeafFeature } from '../feature';
+import { existenceDiff, existenceIndexOf } from '../hierarchy/existence';
 import {
   childrenToResyncAfterCut,
   planVanishEmptiedParents,
@@ -60,6 +61,77 @@ export function cutEmptiedParents(
         : out.map((h, i) => (i === index ? { featureId: cutId, series } : h));
   }
   return out;
+}
+
+/**
+ * 計画どおり居ない区間を切った後に、**下位領域の無い自分の記録だけが残って、どの年にも存在しなくなった上位領域** を
+ * 系列ごと落とす（B381・B496。所属変更と合体（結合）の確定が通る 1 本）。
+ *
+ * - 見るのは計画に載り、居なくなる区間のある上位領域だけで、前はどこかの年に存在していたものに限る。前からどの年にも
+ *   存在しない記録は触らない。確定の年に空になるか、後の年にだけ空になるか（`emptiedAtStart`）は問わない。
+ * - 下位領域の一覧にまだ載っているのが、もう記録の無い地物と、この片付けで一緒に消える上位領域だけなら、空と数える。
+ *   消えた地物の一覧からの掃除（`scrubReferencesToVanished`）は後に走るので、数えないと、国が消えた連合が空のまま残る。
+ * - 重複した持ち主・別の系列に載る記録は修復の仕事なので触らない。直轄領の記録がなお指す国も残す。国の記録を
+ *   消して参照と印を外すと、存在しなかった直轄領がふつうの面として現れるため。
+ *
+ * 純粋。
+ */
+export function dropVacatedAggregates(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  plans: readonly EmptiedParentPlan[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const emptied = new Set(plans.filter((plan) => plan.lost.length > 0).map((plan) => plan.featureId));
+  if (emptied.size === 0) return after;
+  /** 自分の空の記録だけの系列の、下位領域の一覧に残っている id。 */
+  const listed = new Map<FeatureId, Set<FeatureId>>();
+  for (const { featureId, series } of after) {
+    if (!emptied.has(featureId) || series.entries.length === 0) continue;
+    const children = new Set<FeatureId>();
+    const own = series.entries.every(({ anchor }) => {
+      const [self] = anchor.snapshot.features;
+      if (anchor.snapshot.features.length !== 1 || anchor.snapshot.vertices.byId.size > 0) return false;
+      if (self?.id !== featureId || self.kind !== FEATURE_KIND.Aggregate) return false;
+      for (const id of self.childIds) children.add(id);
+      return true;
+    });
+    if (own) listed.set(featureId, children);
+  }
+  if (listed.size === 0) return after;
+  for (const histories of [before, after]) {
+    const seen = new Set<FeatureId>();
+    for (const history of histories) {
+      if (seen.has(history.featureId)) listed.delete(history.featureId);
+      seen.add(history.featureId);
+      for (const entry of history.series.entries) {
+        for (const feature of entry.anchor.snapshot.features) {
+          if (feature.id !== history.featureId) listed.delete(feature.id);
+          if (histories === after && isDirectDomainLeaf(feature) && feature.parentId !== undefined) {
+            listed.delete(feature.parentId);
+          }
+        }
+      }
+      if (listed.size === 0) return after;
+    }
+  }
+  const removed = new Set(
+    existenceDiff(existenceIndexOf(before, calendar), existenceIndexOf(after, calendar), listed.keys())
+      .filter((change) => change.whole)
+      .map((change) => change.featureId),
+  );
+  const remaining = new Set(after.map((history) => history.featureId).filter((id) => !removed.has(id)));
+  // 残る地物を一覧に持つ上位領域は落とさない。落とさないと決めた上位領域を持つ、その上も同じ。
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const id of removed) {
+      if (![...listed.get(id)!].some((child) => remaining.has(child))) continue;
+      removed.delete(id);
+      remaining.add(id);
+      changed = true;
+    }
+  }
+  return removed.size === 0 ? after : after.filter((history) => !removed.has(history.featureId));
 }
 
 /** {@link materializeDestinationDirectDomain} の渡し方。 */

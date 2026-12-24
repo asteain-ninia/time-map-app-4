@@ -45,6 +45,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import { getCalendar, type Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 
+import { colorsBornFeaturesIntoLaterAnchors } from '../consistency-command';
 import { featuresAt } from '../live-lookup';
 
 /** The concrete live root the recolor is wired against (== consistency-context's DomainRoot). */
@@ -66,6 +67,8 @@ export function paletteFromRoot(root: DomainRoot): Palette {
  * Adapt the DomainRoot to the recolor adapter's {@link FeatureColorPort}, resolving
  * every read/write at `time` (the commit anchor time) with `calendar`.
  *
+ * `intoLaterAnchors` の地物は、`time` より後の歴史の錨にも同じ色を書く（`recolor-at-time.ts` の先頭の注記）。
+ *
  * `withColor` writes the colour into the feature's history FROM `time` via the
  * narrow {@link rewriteFeatureColorAtTime} (a past-edit: it updates the anchor
  * starting at `time` or inserts one there, leaving earlier anchors untouched — an
@@ -77,7 +80,11 @@ export function paletteFromRoot(root: DomainRoot): Palette {
  * `time` the root is returned unchanged — colorOf reports `null` for exactly those,
  * so the planner never targets one, keeping plan and state in agreement.
  */
-export function domainRootColorPort(time: TimePoint, calendar: Calendar): FeatureColorPort<DomainRoot> {
+export function domainRootColorPort(
+  time: TimePoint,
+  calendar: Calendar,
+  intoLaterAnchors?: ReadonlySet<FeatureId>,
+): FeatureColorPort<DomainRoot> {
   // その年に居る地物を id で引く表を、根ごとに 1 度だけ作る（`featureByIdAt` と同じく、同じ id が
   // 2 つあれば先のもの）。塗り直しの計画は対象の全部について色を読むので、毎回並びを頭から
   // 探すと件数の 2 乗になる（4 回目のバグ狩りの 1-2。5,000 件で 1 回に約 20ms）。
@@ -101,7 +108,7 @@ export function domainRootColorPort(time: TimePoint, calendar: Calendar): Featur
       // Guard the lossless no-op identity contract: an absent feature returns the
       // SAME root (colorOf reports null for it, so it is never planned anyway).
       if (!byIdOf(root).has(id)) return root;
-      const histories = rewriteFeatureColorAtTime(root.histories, id, color, time, calendar);
+      const histories = rewriteFeatureColorAtTime(root.histories, id, color, time, calendar, intoLaterAnchors);
       return { ...root, histories };
     },
     // 塗り直しの数千件をまとめて書く（4 回目のバグ狩りの 1-2）。1 件ずつの withColor は、書くたびに
@@ -115,7 +122,7 @@ export function domainRootColorPort(time: TimePoint, calendar: Calendar): Featur
         .filter((w) => present.has(w.id))
         .map((w) => ({ featureId: w.id, color: w.color }));
       if (live.length === 0) return root;
-      const histories = rewriteFeatureColorsAtTime(root.histories, live, time, calendar);
+      const histories = rewriteFeatureColorsAtTime(root.histories, live, time, calendar, intoLaterAnchors);
       return { ...root, histories };
     },
   };
@@ -173,18 +180,21 @@ function hasAutoColorTargetAt(root: DomainRoot, time: TimePoint): boolean {
  * The short-circuit here keys on the POST root having any auto target: an OFF→ON /
  * palette-change commit makes `postRoot` carry a target, so it is not skipped; only
  * an all-manual project (every DERLE feature autoColorEnabled=false) is skipped.
+ *
+ * @param outlines  隣り合いを見る形への読み替え（省略すれば記録のまま）。色はどちらでも記録の側へ書く。
  */
 export function maybeComposeAutoRecolor(
   command: Command<DomainRoot>,
   baseline: DomainRoot,
   time: TimePoint,
+  outlines: (features: readonly Feature[]) => readonly Feature[] = (features) => features,
 ): Command<DomainRoot> {
   const postRoot = command.execute(baseline).state;
   if (!hasAutoColorTargetAt(postRoot, time)) return command;
 
   const calendar = getCalendar(baseline.settings.calendarId);
-  const previousFeatures = featuresAt(baseline, time);
-  const currentFeatures = featuresAt(postRoot, time);
+  const previousFeatures = outlines(featuresAt(baseline, time));
+  const currentFeatures = outlines(featuresAt(postRoot, time));
   const current = buildAdjacencyFromLeaves(currentFeatures);
   const transition: AdjacencyTransition = {
     // 他の入力が等しいときだけ、前の隣り合いを差分で確かめる（B177）。
@@ -200,6 +210,27 @@ export function maybeComposeAutoRecolor(
     baseline,
     transition,
     palettes,
-    domainRootColorPort(time, calendar),
+    domainRootColorPort(time, calendar, featuresColoredIntoLaterAnchors(command, baseline, postRoot)),
   );
+}
+
+/**
+ * 塗り直しの色を、確定した年より後の歴史の錨にも付ける地物。合体（結合）の確定でできた地物（確定の前に自分の歴史が
+ * 無い地物。結果地物、新しい番号の直轄領、末端地物の置き場にできる直轄領）だけ。その歴史の錨は全部この確定が作った
+ * もので、確定した年の色を写している。
+ *
+ * 前から歴史のある地物には付けない。合体に加わっていない隣の地物の後の年の歴史の錨は、利用者がその年に決めた色を持つ。
+ * 番号が続く直轄領（まとめる直轄領が 1 つ）の後の年の歴史の錨は合体が作り直すが、前からある歴史の錨と見分けられないので
+ * 同じ扱いになる。分割・追加・所属変更でできた地物の後の年の歴史の錨にも付けない（動きを変える範囲を合体に限っている）。
+ */
+function featuresColoredIntoLaterAnchors(
+  command: Command<DomainRoot>,
+  baseline: DomainRoot,
+  postRoot: DomainRoot,
+): ReadonlySet<FeatureId> | undefined {
+  if (!colorsBornFeaturesIntoLaterAnchors(command)) return undefined;
+  const known = new Set<FeatureId>(baseline.histories.map((h) => h.featureId));
+  const born = new Set<FeatureId>();
+  for (const { featureId } of postRoot.histories) if (!known.has(featureId)) born.add(featureId);
+  return born;
 }

@@ -139,12 +139,9 @@ export function readTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}): ReadTmapRe
         return true;
       },
     });
-  } catch (error) {
-    return {
-      ok: false,
-      reason: 'corrupt',
-      message: error instanceof Error ? error.message : String(error),
-    };
+  } catch {
+    // 部品の英語の例外文は画面へ出さない（B495）。
+    return { ok: false, reason: 'corrupt', message: SHELL_IO_STRINGS.notReadableContainer };
   }
   if (oversizedEntry !== undefined) return entryTooLarge(oversizedEntry);
   if (declaredTotalExceeded) return totalTooLarge;
@@ -194,12 +191,9 @@ export function readTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}): ReadTmapRe
   let manifest: unknown;
   try {
     manifest = JSON.parse(strFromU8(manifestBytes));
-  } catch (error) {
-    return {
-      ok: false,
-      reason: 'corrupt',
-      message: error instanceof Error ? error.message : String(error),
-    };
+  } catch {
+    // 部品の英語の例外文は画面へ出さない（B495）。
+    return { ok: false, reason: 'corrupt', message: SHELL_IO_STRINGS.unreadableContents };
   }
 
   return { ok: true, contents: { manifest, baseMapImage } };

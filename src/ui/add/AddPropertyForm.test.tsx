@@ -12,7 +12,7 @@
 
 /// <reference types="@testing-library/jest-dom" />
 
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -21,6 +21,11 @@ import { DECORATIVE_OPEN_END_YEAR } from '../../domain/attributes';
 
 import { ADD_TOOL_KIND } from '../../domain/add/index';
 import { timePointYear } from '../../domain/time/time-point';
+
+import { buildDefaultKeymap } from '../shell/default-keymap';
+import { COMMAND_ID, CommandRegistry } from '../shell/commands';
+import { useShortcuts } from '../shell/useShortcuts';
+import { EDIT_MODE } from '../state/session';
 
 import { AddDraftForm, AddPropertyForm, addPromptToFormProps } from './AddPropertyForm';
 import { AddDraftStore } from './add-draft-store';
@@ -49,30 +54,41 @@ describe('AddPropertyForm（出たらすぐ名前を打ち始められる）', (
     expect(name).toHaveValue('バアカ・アルラーク国');
   });
 
-  it('相手の欄を打って消した後は、未入力の欄も文字履歴ありと名乗る（B393）', async () => {
-    // どちらもまだ打っていない間は名乗りが無く、Ctrl+Z はメニューの「元に戻す」と
-    // 同じく大域へ通る（所有者の答え 2026-12-23「イ」）。片方を打って消すと、その
-    // 欄の文字履歴が残るので、もう片方の未入力の欄でも大域へ通してはいけない。
+  it('相手の欄を打って消した後は、未入力の欄の Ctrl+Z も地図の取り消しへ通さない（B393）', async () => {
+    // どちらもまだ打っていない間は、Ctrl+Z はメニューの「元に戻す」と同じく地図の操作を取り消す
+    // （所有者の答え 2026-12-23「イ」）。片方に打った文字の履歴が残ったら、もう片方からも通さない。
     const user = userEvent.setup();
-    render(
-      <AddPropertyForm
-        showParent={false}
-        parentCandidates={[]}
-        defaultParentId={null}
-        currentTime={timePointYear(1200)}
-        onChooseParent={vi.fn()}
-        onSave={vi.fn()}
-        onCancel={vi.fn()}
-      />,
-    );
+    const mapUndo = vi.fn();
+    const registry = new CommandRegistry();
+    registry.register(COMMAND_ID.EditUndo, { run: mapUndo });
+    const keymap = buildDefaultKeymap();
+    function Host(): JSX.Element {
+      useShortcuts({ keymap, registry, mode: EDIT_MODE.Edit });
+      return (
+        <AddPropertyForm
+          showParent={false}
+          parentCandidates={[]}
+          defaultParentId={null}
+          currentTime={timePointYear(1200)}
+          onChooseParent={vi.fn()}
+          onSave={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      );
+    }
+    render(<Host />);
     const name = screen.getByTestId('add-name');
     const kind = screen.getByTestId('add-kind-label');
-    expect(name).not.toHaveAttribute('data-text-history');
-    expect(kind).not.toHaveAttribute('data-text-history');
+    fireEvent.keyDown(kind, { key: 'z', ctrlKey: true });
+    expect(mapUndo).toHaveBeenCalledTimes(1);
+
     await user.type(kind, '国');
+    fireEvent.keyDown(name, { key: 'z', ctrlKey: true });
     await user.clear(kind);
-    expect(kind).toHaveAttribute('data-text-history', 'native');
-    expect(name).toHaveAttribute('data-text-history', 'blocked');
+    fireEvent.keyDown(name, { key: 'z', ctrlKey: true });
+    expect(mapUndo).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(kind, { key: 'z', ctrlKey: true });
+    expect(kind).toHaveValue('国');
   });
 });
 
@@ -217,72 +233,6 @@ describe('AddDraftForm（名前の入力の間も右の欄を外さない。B415
     expect(field).toBeVisible();
     expect(screen.getByTestId('right-panel-name')).toBe(field);
     expect(field).toHaveValue('打ちかけの名前');
-  });
-
-  // 名前の入力の間に右の欄で「捨てる前に聞く」確認が立つと、隠れた器の中で
-  // 開いてボタンに届かなかった。確認が開いている間だけ見え方を入れ替え、
-  // 名前の入力側も外さず隠すだけにして、打ちかけを両方とも残す。
-  it('右の欄を見せると名前の入力が隠れるだけで、戻せば打ちかけが両方残っている', async () => {
-    const user = userEvent.setup();
-    const store = new AddDraftStore();
-    function RightPanel(): JSX.Element {
-      const [value, setValue] = useState('元の名前');
-      return (
-        <input
-          data-testid="right-panel-name"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-        />
-      );
-    }
-    const view = (revealChildren: boolean): JSX.Element => (
-      <AddDraftForm store={store} revealChildren={revealChildren}>
-        <RightPanel />
-      </AddDraftForm>
-    );
-    const { rerender } = render(view(false));
-    const field = screen.getByTestId('right-panel-name');
-    await user.clear(field);
-    await user.type(field, '右の欄の打ちかけ');
-
-    act(() => {
-      store.set({
-        tool: 'face',
-        showParent: false,
-        parentCandidates: [],
-        defaultParentId: null,
-        currentTime: timePointYear(1200),
-        onChooseParent: vi.fn(),
-        onSave: vi.fn(),
-        onCancel: vi.fn(),
-      });
-    });
-    const addName = screen.getByTestId('add-name');
-    const addKind = screen.getByTestId('add-kind-label');
-    await user.type(addName, '新しい名前');
-    await user.type(addKind, '新しい種別');
-    expect(addName).toBeVisible();
-    expect(field).not.toBeVisible();
-
-    rerender(view(true));
-    expect(field).toBeVisible();
-    expect(screen.getByTestId('right-panel-name')).toBe(field);
-    expect(field).toHaveValue('右の欄の打ちかけ');
-    expect(addName).not.toBeVisible();
-    expect(screen.getByTestId('add-name')).toBe(addName);
-    expect(addName).toHaveValue('新しい名前');
-    expect(addKind).not.toBeVisible();
-    expect(addKind).toHaveValue('新しい種別');
-
-    rerender(view(false));
-    expect(addName).toBeVisible();
-    expect(screen.getByTestId('add-name')).toBe(addName);
-    expect(addName).toHaveValue('新しい名前');
-    expect(addKind).toBeVisible();
-    expect(addKind).toHaveValue('新しい種別');
-    expect(field).not.toBeVisible();
-    expect(screen.getByTestId('right-panel-name')).toBe(field);
-    expect(field).toHaveValue('右の欄の打ちかけ');
   });
 });
 

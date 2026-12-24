@@ -108,6 +108,12 @@ export interface Conflict {
    * UI uses it for the preview; U13 keeps all pieces intact.
    */
   readonly overlap: GeoMultiPolygon;
+  /**
+   * 重なりが、どの年でも、全部の所が座標の目盛りより細い片だけ（`spatial/overlap.ts` の `OverlapPair.belowGrid`）。
+   * 太い重なりと同じに聞き、削る。重なりの解決で上限まで削っても残るのがこの行だけなら、確定を断らない
+   * （`orchestrator.ts`）。
+   */
+  readonly belowGrid?: true;
 }
 
 // --- Resolution (FR-63: 優先地物 + 差分ブーリアン調整) -----------------------
@@ -313,6 +319,12 @@ export interface ConsistencyPorts<S, Snapshot> {
     conflict: Conflict,
     resolution: Resolution,
   ) => S | undefined;
+  /** 同じ削りを、年ごとに区切りながら走らせる口。純粋、無指定なら同期の削りを使う。 */
+  readonly applyResolutionSteps?: (
+    state: S,
+    conflict: Conflict,
+    resolution: Resolution,
+  ) => Generator<void, S | undefined, void>;
 
   /**
    * U12 — wrap the net change (current → finalState) as ONE indivisible command

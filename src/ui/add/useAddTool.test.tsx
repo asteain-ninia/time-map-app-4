@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { ADD_TOOL_KIND, parentSelection, PARENT_TOP_LEVEL } from '../../domain/add/index';
+import { ADD_TOOL_KIND, parentSelection, PARENT_TOP_LEVEL, PARENT_UNSET } from '../../domain/add/index';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import {
   PROCESS_STATUS,
@@ -22,6 +22,7 @@ import { timePointYearMonthDay } from '../../domain/time/time-point';
 
 import { ADD_PHASE, useAddTool, type StartAddProcess, type UseAddToolOptions } from './useAddTool';
 import type { AddProposal } from '../../domain/add/index';
+import type { ProgressRequest } from '../shell/process-progress';
 
 const C = (lon: number, lat: number) => ({ lon, lat });
 const attrs = createBasicAttributes('Newland', 1500, 1600);
@@ -186,6 +187,83 @@ describe('useAddTool flow (FR-76, 教訓 5.7 完了トリガー)', () => {
     expect(result.current.phase).toBe(ADD_PHASE.Rejected);
     expect(result.current.message).toBe('時間が不正です。');
     expect(onCommitted).not.toHaveBeenCalled();
+  });
+
+  describe('B491: 止まった・断られた保存から、点を打つ局面へ戻る', () => {
+    const drawFaceAndSave = (result: { current: ReturnType<typeof useAddTool<S>> }, byUser: boolean): void => {
+      act(() => result.current.start(ADD_TOOL_KIND.Face));
+      act(() => result.current.placeAt(C(0, 0)));
+      act(() => result.current.placeAt(C(10, 0)));
+      act(() => result.current.placeAt(C(10, 10)));
+      act(() => result.current.completeShape());
+      act(() => result.current.chooseParent(parentSelection(asFeatureId('P')), byUser));
+      act(() => result.current.save(props));
+    };
+
+    it.each([
+      ['重なりで止まった', () => pending, ADD_PHASE.ConflictPaused],
+      ['断られた', () => rejected, ADD_PHASE.Rejected],
+    ] as const)('%s局面から戻ると、頂点はそのままで、渡した名前を持ち越す', (_label, outcome, paused) => {
+      const { result } = renderHook(() => useAddTool(makeOptions(vi.fn(outcome))));
+      drawFaceAndSave(result, true);
+      expect(result.current.phase).toBe(paused);
+      act(() => result.current.resumeDrawing());
+      expect(result.current.phase).toBe(ADD_PHASE.Drawing);
+      expect(result.current.session?.vertices).toHaveLength(3);
+      expect(result.current.draft).toBeNull();
+      expect(result.current.carriedFields).toEqual({
+        name: props.attributes.name,
+        kindLabel: '',
+        parent: parentSelection(asFeatureId('P')),
+      });
+      // 断られた理由は直す手がかりなので残し、重なりで止まった側は文を持たない。
+      expect(result.current.message).toBe(paused === ADD_PHASE.Rejected ? '時間が不正です。' : null);
+    });
+
+    it('既定で入っただけの上位領域は持ち越さず、描きかけからも外す（形を直すと既定は変わりうる）', () => {
+      const { result } = renderHook(() => useAddTool(makeOptions(vi.fn(() => rejected))));
+      drawFaceAndSave(result, false);
+      act(() => result.current.resumeDrawing());
+      expect(result.current.carriedFields?.parent).toEqual(PARENT_UNSET);
+      expect(result.current.session?.parent).toEqual(PARENT_UNSET);
+    });
+
+    it('利用者が選んだ上位領域も、描きかけからは外して持ち越しの側だけに残す', () => {
+      const { result } = renderHook(() => useAddTool(makeOptions(vi.fn(() => rejected))));
+      drawFaceAndSave(result, true);
+      act(() => result.current.resumeDrawing());
+      expect(result.current.session?.parent).toEqual(PARENT_UNSET);
+    });
+
+    it('戻った後にやめる・描き直す・点を全部戻すと、持ち越しは消える', () => {
+      const { result } = renderHook(() => useAddTool(makeOptions(vi.fn(() => rejected))));
+      drawFaceAndSave(result, true);
+      act(() => result.current.resumeDrawing());
+      act(() => result.current.cancel());
+      expect(result.current.carriedFields).toBeNull();
+
+      drawFaceAndSave(result, true);
+      act(() => result.current.resumeDrawing());
+      act(() => result.current.start(ADD_TOOL_KIND.Face));
+      expect(result.current.carriedFields).toBeNull();
+
+      drawFaceAndSave(result, true);
+      act(() => result.current.resumeDrawing());
+      for (let i = 0; i < 3; i += 1) act(() => result.current.undo());
+      expect(result.current.session?.vertices).toHaveLength(0);
+      expect(result.current.carriedFields).toBeNull();
+    });
+
+    it('点を打っている局面・名前を入れる局面では何もしない', () => {
+      const { result } = renderHook(() => useAddTool(makeOptions(vi.fn(() => committed))));
+      act(() => result.current.start(ADD_TOOL_KIND.Point));
+      act(() => result.current.placeAt(C(0, 0)));
+      act(() => result.current.resumeDrawing());
+      expect(result.current.phase).toBe(ADD_PHASE.Drawing);
+      act(() => result.current.completeShape());
+      act(() => result.current.resumeDrawing());
+      expect(result.current.phase).toBe(ADD_PHASE.PropertyForm);
+    });
   });
 });
 
@@ -622,6 +700,32 @@ describe('B4 progressive save lifetime', () => {
     expect(result.current.draft).toBe(draft);
     expect(result.current.saving).toBe(false);
     expect(result.current.progress).toBeNull();
+  });
+
+  it.each([
+    ['取りやめ', (tool: ReturnType<typeof useAddTool<S>>) => tool.cancel()],
+    ['描き直し', (tool: ReturnType<typeof useAddTool<S>>) => tool.start(ADD_TOOL_KIND.Point)],
+  ])('%sで前の保存の計算をその場でやめ、次の図形をすぐ保存できる', (_label, leave) => {
+    const commit = vi.fn();
+    const requests: ProgressRequest<S>[] = [];
+    const { result } = renderHook(() => useAddTool({
+      ...makeOptions(() => committed, commit),
+      startProcessWithProgress: (_proposal, request) => {
+        requests.push(request);
+        request.onProgress({ stage: 'detect' });
+      },
+    }));
+    point(result, 10);
+    act(() => result.current.save(props));
+    act(() => leave(result.current));
+    expect(result.current.saving).toBe(false);
+    point(result, 40);
+    act(() => result.current.save(props));
+    expect(requests).toHaveLength(2);
+    act(() => requests[0]!.onFinished(committed));
+    expect(commit).not.toHaveBeenCalled();
+    act(() => requests[1]!.onFinished(committed));
+    expect(commit).toHaveBeenCalledTimes(1);
   });
 
   it('discarding an old session and drawing a new one invalidates the old callback', () => {

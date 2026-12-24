@@ -1,7 +1,7 @@
 // 錨が「中身の変わる記録」か、アプリが帳簿のために割っただけの錨か（`recordChangeFlags`。B218・B246）。
 //
 // 結合のダイアログの後の年の錨の一覧と確定（`merge/later-anchors.ts`）、「この年に終わったことにする」の予告が
-// 同じ見分け方を使う。取り違えると、「後の年の錨の年から再び現れる」で、誰も書いていない年に地物が戻る。
+// 同じ見分け方を使う。取り違えると、一覧と予告が誰も書いていない年を言う。
 //
 //   npx vitest run src/domain/affiliation/record-change-flags.test.ts
 
@@ -48,6 +48,20 @@ describe('recordChangeFlags: 中身の変わる記録だけを真にする', () 
       [3500, null, renamed(x.feature, '後の X'), x.vertices],
     ]);
     expect(recordChangeFlags(es, fid('X'), [parentHistory('U', 0, null)], calendar)).toEqual([true, false, true]);
+  });
+
+  it('形のほかの中身だけを見る読み方: 形だけが違う錨は偽、形と名前が違う錨・所属が違う錨は真', () => {
+    const wide = leafTile('X', 0, 0, 20, 10, 'U');
+    const wider = leafTile('X', 0, 0, 30, 10, 'U');
+    const es = entries('X', [
+      [0, null, x.feature, x.vertices],
+      [3300, null, wide.feature, wide.vertices],
+      [3500, null, renamed(wider.feature, '後の X'), wider.vertices],
+      [3700, null, withChosenParentId(renamed(wider.feature, '後の X'), undefined), wider.vertices],
+    ]);
+    const units = [parentHistory('U', 0, null)];
+    expect(recordChangeFlags(es, fid('X'), units, calendar)).toEqual([true, true, true, true]);
+    expect(recordChangeFlags(es, fid('X'), units, calendar, true)).toEqual([true, false, true, true]);
   });
 
   it('集約地物の子の並びだけが違う錨は偽（子の並びは下位領域の所属の写し）', () => {

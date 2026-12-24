@@ -119,7 +119,10 @@ export function useContextMenuActions({
             recordCommand(command, preference, store.getState().currentTime),
           onDetached: (pairs) => {
             const state = store.getState();
-            state.getUnshareSuppression().remember(state, pairs);
+            const tracker = state.getUnshareSuppression();
+            tracker.remember(state, pairs);
+            // onDetached は履歴への記録の後なので、新しい根の控えもここで更新する。
+            tracker.checkpoint(state, state.domain);
           },
           onIdStateAdvanced: (next) => {
             unshareIdStateRef.current = next;

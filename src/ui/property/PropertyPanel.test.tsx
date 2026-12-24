@@ -4,7 +4,7 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { PropertyDraftStatusStore } from './draft-status';
 import { useStore } from 'zustand';
@@ -64,6 +64,7 @@ import type {
   EditDispatch,
   FeatureLookup,
   PropertyEditIntent,
+  PropertySaveStep,
 } from './contracts';
 import { ANCHOR_INTERVAL_OP } from './contracts';
 import { existenceIndexOfSeries } from './fixtures-existence-lookup';
@@ -75,7 +76,20 @@ import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixt
 import type { DomainProject } from '../../domain/persistence/index';
 import { featuresAt } from '../live-lookup';
 import { resolveGoverningSeries } from '../time/governing-series';
-import { PropertyPanel } from './PropertyPanel';
+import { PropertyDraftConfirm } from './PropertyDraftConfirm';
+import { PropertyPanel as BarePropertyPanel, type PropertyPanelProps } from './PropertyPanel';
+
+/** 捨てる前の確認は素性欄の外（`PropertyDraftConfirm`）が出すので、検査では並べて出す。 */
+function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
+  const [fallback] = useState(() => new PropertyDraftStatusStore());
+  const draftStatus = props.draftStatus ?? fallback;
+  return (
+    <>
+      <BarePropertyPanel {...props} draftStatus={draftStatus} />
+      <PropertyDraftConfirm draftStatus={draftStatus} />
+    </>
+  );
+}
 import { intervalRejectionMessage } from './interval-edit';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, formatAreaKm2 } from './messages';
 import { STYLE_STRINGS } from './style-section';
@@ -367,7 +381,7 @@ describe('PropertyPanel — decision message persistence (教訓 5.12)', () => {
     expect(screen.getByTestId('save-message')).toBeInTheDocument();
 
     // 捨てると別の地物の姿へ切り替わる。文言はそれでも消えない。
-    fireEvent.click(screen.getByTestId('draft-discard-drop'));
+    fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('武田領');
     expect(screen.getByTestId('save-message')).toBeInTheDocument();
   });
@@ -540,12 +554,9 @@ describe('PropertyPanel — detail open (FR-99後段)', () => {
   });
 });
 
-// HB3-12: the存続期間編集 control wires the anchor list's per-anchor 開始/終了/削除
-// buttons to the host's AnchorIntervalEditDispatch (the SAME single-dispatch discipline
-// the attribute save uses, 教訓 5.6). These prove the UI ASSEMBLES + DISPATCHES the
-// correct typed intent (the command-base then runs the U09 op — covered by
-// consistency-binding.test.tsx). The editor is gated on editable mode + a wired dispatch
-// (no dead control, 教訓 5.7 / 5.13).
+// 存続期間の欄は右サイドバーの下書きへ入り、［保存］で名前などと一緒に送る（B29）。歴史の錨の削除だけは、確認の
+// 後に 1 回で送る。ここでは送る中身と入力の扱いを見る。当てた結果は consistency-binding の検査が見る。
+// 欄は、編集できるときに、口が配線されている場合だけ出る（教訓 5.7 / 5.13）。
 /**
  * 存続期間エディタを見るための描画。
  *
@@ -576,86 +587,215 @@ function renderPanelWithInterval(
   return view;
 }
 
-describe('PropertyPanel — 存続期間編集 wiring (HB3-12 / FR-70, 教訓 5.7)', () => {
-  it('反映 on 開始 dispatches a changeStart intent for that anchor', () => {
-    const intents: AnchorIntervalEditIntent[] = [];
-    const store = makeStore({ active: true });
-    renderPanelWithInterval(store, { dispatchAnchorInterval: (i) => intents.push(i) });
+/** 口が受け取ったもの。`saves` は［保存］、`immediate` は 1 回で確定する操作（削除）。 */
+interface IntervalSpy {
+  readonly dispatch: AnchorIntervalEditDispatch;
+  readonly immediate: AnchorIntervalEditIntent[];
+  readonly saves: (readonly PropertySaveStep[])[];
+}
 
-    // seriesFor() anchor a1 starts 1560年1月1日; edit the year to 1500 and 反映.
-    fireEvent.change(screen.getByTestId('anchor-interval-start-a1-year'), {
-      target: { value: '1500' },
-    });
-    fireEvent.click(screen.getByTestId('anchor-interval-start-a1-confirm'));
+function intervalSpy(extra: Partial<AnchorIntervalEditDispatch> = {}): IntervalSpy {
+  const immediate: AnchorIntervalEditIntent[] = [];
+  const saves: (readonly PropertySaveStep[])[] = [];
+  return {
+    immediate,
+    saves,
+    dispatch: {
+      dispatchAnchorInterval: (intent) => immediate.push(intent),
+      dispatchPropertySave: (steps, onCommitted) => {
+        saves.push(steps);
+        onCommitted();
+      },
+      ...extra,
+    },
+  };
+}
 
-    expect(intents).toHaveLength(1);
-    const intent = intents[0]!;
-    expect(intent.op).toBe(ANCHOR_INTERVAL_OP.ChangeStart);
-    expect(intent.featureId).toBe(fA);
-    expect(intent.anchorId).toBe('a1');
-    if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) {
-      expect(intent.newStart.year).toBe(1500);
-    }
+const typeInto = (testId: string, value: string): void => {
+  fireEvent.change(screen.getByTestId(testId), { target: { value } });
+};
+const typeName = (value: string): void => {
+  fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value } });
+};
+const pressSave = (): void => {
+  fireEvent.click(screen.getByTestId('save-button'));
+};
+
+describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / HB3-12 / FR-70）', () => {
+  it('開始の年を打っただけでは何も送らず、［保存］で送る', () => {
+    const describeIntervalChange = vi.fn(() => ({
+      before: { start: timePointYear(1560), end: null },
+      after: { start: timePointYear(1500), end: timePointYear(1520) },
+    }));
+    const spy = intervalSpy({ describeIntervalChange });
+    renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
+    typeInto('anchor-interval-start-a1-year', '1500');
+    expect(spy.saves).toHaveLength(0);
+    // 保存の列が、存続期間がどう変わるかを押す前に言う（打った年でなく、空打ちの結果）。
+    expect(screen.getByTestId('save-effect-interval')).toHaveTextContent(
+      PROPERTY_STRINGS.saveIntervalEffect('1560年 → 継続中', '1500年 → 1520年'),
+    );
+    // 空打ちは存続期間の欄が変わったときだけ走る。名前の打鍵では走らない。
+    const runs = describeIntervalChange.mock.calls.length;
+    const shownName = (screen.getByLabelText(PROPERTY_STRINGS.nameLabel) as HTMLInputElement).value;
+    typeName(`${shownName}改`);
+    typeName(shownName);
+    expect(describeIntervalChange).toHaveBeenCalledTimes(runs);
+    pressSave();
+    expect(spy.saves).toEqual([
+      [
+        {
+          op: ANCHOR_INTERVAL_OP.ChangeStart,
+          featureId: fA,
+          anchorId: 'a1',
+          newStart: timePointYearMonthDay(1500, 1, 1),
+        },
+      ],
+    ]);
   });
 
-  it('FR-70: editing the 開始 day dispatches a yearMonthDay start (月日粒度が届く)', () => {
-    const intents: AnchorIntervalEditIntent[] = [];
-    const store = makeStore({ active: true });
-    renderPanelWithInterval(store, { dispatchAnchorInterval: (i) => intents.push(i) });
-
-    // a1 seeds as 1560年1月1日 (month/day already 指定); change the day to 15.
-    fireEvent.change(screen.getByTestId('anchor-interval-start-a1-day'), {
-      target: { value: '15' },
-    });
-    fireEvent.click(screen.getByTestId('anchor-interval-start-a1-confirm'));
-
-    expect(intents).toHaveLength(1);
-    const intent = intents[0]!;
-    if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) {
-      expect(intent.newStart.granularity).toBe('yearMonthDay');
-      expect(intent.newStart).toEqual(timePointYearMonthDay(1560, 1, 15));
-    }
-  });
-
-  it('FR-70: turning 月 未指定 dispatches a year-granularity start (後方互換)', () => {
-    const intents: AnchorIntervalEditIntent[] = [];
-    const store = makeStore({ active: true });
-    renderPanelWithInterval(store, { dispatchAnchorInterval: (i) => intents.push(i) });
-
-    // a1 seeds yearMonthDay(1560,1,1); 月を未指定に戻す (日も未指定になる) → 年粒度.
+  it('FR-70: 日を直すと年月日の開始が、月を未指定にすると年だけの開始が届く', () => {
+    const spy = intervalSpy();
+    renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
+    typeInto('anchor-interval-start-a1-day', '15');
+    pressSave();
     fireEvent.click(screen.getByTestId('anchor-interval-start-a1-month-toggle'));
-    fireEvent.click(screen.getByTestId('anchor-interval-start-a1-confirm'));
-
-    expect(intents).toHaveLength(1);
-    const intent = intents[0]!;
-    if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) {
-      expect(intent.newStart.granularity).toBe('year');
-      expect(intent.newStart).toEqual(timePointYear(1560));
-    }
+    pressSave();
+    expect(spy.saves.flat()).toEqual([
+      expect.objectContaining({ newStart: timePointYearMonthDay(1560, 1, 15) }),
+      expect.objectContaining({ newStart: timePointYear(1560) }),
+    ]);
   });
 
-  it('反映 on 終了 dispatches a setEnd intent; 継続中にする clears it (null)', () => {
-    const intents: AnchorIntervalEditIntent[] = [];
-    const store = makeStore({ active: true });
-    renderPanelWithInterval(store, { dispatchAnchorInterval: (i) => intents.push(i) });
-
-    fireEvent.change(screen.getByTestId('anchor-interval-end-a1-year'), {
-      target: { value: '1570' },
-    });
-    fireEvent.click(screen.getByTestId('anchor-interval-end-a1-confirm'));
+  it('終了の年と［継続中にする］も［保存］で送る', () => {
+    const spy = intervalSpy();
+    renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
+    typeInto('anchor-interval-end-a1-year', '1570');
+    pressSave();
     fireEvent.click(screen.getByTestId('anchor-interval-end-a1-clear'));
+    expect(spy.saves).toHaveLength(1);
+    pressSave();
+    expect(spy.saves.flat()).toEqual([
+      expect.objectContaining({ op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: timePointYearMonthDay(1570, 1, 1) }),
+      expect.objectContaining({ op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: null }),
+    ]);
+  });
 
-    expect(intents).toHaveLength(2);
-    const setEndIntent = intents[0]!;
-    expect(setEndIntent.op).toBe(ANCHOR_INTERVAL_OP.SetEnd);
-    if (setEndIntent.op === ANCHOR_INTERVAL_OP.SetEnd) {
-      expect(setEndIntent.newEnd?.year).toBe(1570);
-    }
-    const clearIntent = intents[1]!;
-    expect(clearIntent.op).toBe(ANCHOR_INTERVAL_OP.SetEnd);
-    if (clearIntent.op === ANCHOR_INTERVAL_OP.SetEnd) {
-      expect(clearIntent.newEnd).toBeNull();
-    }
+  it('名前と存続期間を両方変えると、1 回の［保存］でまとめて送る（名前だけの口は通らない）', () => {
+    const spy = intervalSpy();
+    const store = makeStore({ active: true });
+    const dispatchEdit = vi.fn();
+    render(
+      <PropertyPanel
+        store={store}
+        featureLookup={featureLookup}
+        anchorLookup={anchorLookup}
+        editDispatch={{ dispatchEdit }}
+        anchorIntervalDispatch={spy.dispatch}
+        calendar={cal}
+        ownerLookup={ownerLookup}
+      />,
+    );
+    act(() => store.getState().setCurrentTime(timePointYear(1560), TIME_CHANGE_SOURCE.NumericJump));
+    typeName('羽柴領');
+    typeInto('anchor-interval-end-a1-year', '1570');
+    pressSave();
+    expect(dispatchEdit).not.toHaveBeenCalled();
+    expect(spy.saves).toHaveLength(1);
+    expect(spy.saves[0]).toHaveLength(2);
+    expect(spy.saves[0]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ attributes: expect.objectContaining({ name: '羽柴領' }) }),
+        expect.objectContaining({ op: ANCHOR_INTERVAL_OP.SetEnd }),
+      ]),
+    );
+  });
+
+  it('F2: 継続中の歴史の錨で名前だけを保存しても、終わりは送らない', () => {
+    const spy = intervalSpy();
+    const names: PropertyEditIntent[] = [];
+    const store = makeStore({ active: true });
+    render(
+      <PropertyPanel
+        store={store}
+        featureLookup={featureLookup}
+        anchorLookup={anchorLookup}
+        editDispatch={{ dispatchEdit: (i) => names.push(i) }}
+        anchorIntervalDispatch={spy.dispatch}
+        calendar={cal}
+        ownerLookup={ownerLookup}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('anchor-row-a2'));
+    // ［終了を指定］を押して何も打たないのも、まだ継続中のまま。
+    fireEvent.click(screen.getByTestId('anchor-interval-end-a2-specify'));
+    typeName('羽柴領');
+    pressSave();
+    expect(names).toHaveLength(1);
+    expect(spy.saves).toHaveLength(0);
+  });
+
+  it.each([
+    ['読めない年', 'anchor-interval-start-a1-year', '', '年を入力してください。'],
+    ['暦に無い月', 'anchor-interval-start-a1-month', '13', '月は1〜12の範囲で入力してください。'],
+    ['終了が開始より前（開始も変えた）', 'anchor-interval-end-a1-year', '1400', PROPERTY_TEXT.intervalEndNotAfterStart],
+    ['終了が開始より前', 'anchor-interval-end-a1-year', '1500', PROPERTY_TEXT.intervalEndNotAfterStart],
+  ])('%s は欄の下に出し、名前と一緒に［保存］しても全体を断って入力を残す', (_name, field, value, said) => {
+    const spy = intervalSpy();
+    renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
+    typeName('羽柴領');
+    typeInto(field, value);
+    expect(screen.getByTestId(`${field.replace(/-(year|month)$/, '')}-error`)).toHaveTextContent(said);
+    pressSave();
+    expect(spy.saves).toHaveLength(0);
+    expect(screen.getByTestId('save-message')).toHaveTextContent(said);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('羽柴領');
+    expect((screen.getByTestId(field) as HTMLInputElement).value).toBe(value);
+  });
+
+  it('［保存］が断られたら、理由を保存の列に出し、名前も存続期間も入力を残す（教訓 5.26）', () => {
+    const spy = intervalSpy({
+      dispatchPropertySave: () => {
+        throw new Error('存続期間を変更できません: テスト拒否');
+      },
+    });
+    renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
+    typeInto('anchor-interval-start-a1-year', '1500');
+    pressSave();
+    expect(screen.getByTestId('save-message')).toHaveTextContent('テスト拒否');
+    expect((screen.getByTestId('anchor-interval-start-a1-year') as HTMLInputElement).value).toBe('1500');
+  });
+
+  it('打った後に別の地物を選ぶと、捨てる前に聞く。［元の場所へ戻る］で選んでいた歴史の錨と入力が残る', () => {
+    const store = makeStore({ active: true });
+    renderPanelWithInterval(store, intervalSpy().dispatch, 'a2');
+    fireEvent.click(screen.getByTestId('anchor-interval-end-a2-specify'));
+    typeInto('anchor-interval-end-a2-year', '1600');
+    act(() => store.getState().setActiveFeature(fB));
+    expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('draft-discard-confirm-cancel'));
+    expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
+    expect((screen.getByTestId('anchor-interval-end-a2-year') as HTMLInputElement).value).toBe('1600');
+  });
+
+  it('打った後に年を動かすと、名前と同じく聞く。捨てると確定済みの値へ戻る', () => {
+    const store = makeStore({ active: true });
+    renderPanelWithInterval(store, intervalSpy().dispatch);
+    typeInto('anchor-interval-end-a1-year', '1570');
+    act(() => store.getState().setCurrentTime(timePointYear(1565), TIME_CHANGE_SOURCE.NumericJump));
+    expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
+    expect((screen.getByTestId('anchor-interval-end-a1-year') as HTMLInputElement).value).toBe('1573');
+  });
+
+  it('元の値へ打ち直せば未確定ではなくなり、別の地物を選んでも聞かない', () => {
+    const store = makeStore({ active: true });
+    renderPanelWithInterval(store, intervalSpy().dispatch);
+    typeInto('anchor-interval-start-a1-year', '1500');
+    typeInto('anchor-interval-start-a1-year', '01560');
+    expect(screen.queryByTestId('save-effect-interval')).not.toBeInTheDocument();
+    act(() => store.getState().setActiveFeature(fB));
+    expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
   });
 
   it('B78: 押した瞬間に一緒に無くなる集約地物を尋ね、板がそれを言う', () => {
@@ -663,13 +803,12 @@ describe('PropertyPanel — 存続期間編集 wiring (HB3-12 / FR-70, 教訓 5.
     const store = makeStore({ active: true });
     renderPanelWithInterval(
       store,
-      {
-        dispatchAnchorInterval: () => {},
+      intervalSpy({
         describeAnchorDelete: (intent) => {
           asked.push(intent);
           return { cascaded: [{ name: '連邦 G', yearLabel: '1200年', whole: true }], outcome: null };
         },
-      },
+      }).dispatch,
       'a2',
     );
     expect(asked).toHaveLength(0);
@@ -679,30 +818,29 @@ describe('PropertyPanel — 存続期間編集 wiring (HB3-12 / FR-70, 教訓 5.
   });
 
   it('B255 の残り: 予告が「消しても記録が変わらない」と断ったら、板を開かずにその文をこの欄で言い、確定へ進めない', () => {
-    const intents: AnchorIntervalEditIntent[] = [];
+    const spy = intervalSpy({
+      describeAnchorDelete: () => ({
+        cascaded: [],
+        outcome: null,
+        refusal: intervalRejectionMessage({ code: 'deleteChangesNothing' }),
+      }),
+    });
     const store = makeStore({ active: true });
     renderPanelWithInterval(
       store,
-      {
-        dispatchAnchorInterval: (i) => intents.push(i),
-        describeAnchorDelete: () => ({
-          cascaded: [],
-          outcome: null,
-          refusal: intervalRejectionMessage({ code: 'deleteChangesNothing' }),
-        }),
-      },
+      spy.dispatch,
       'a2',
     );
     fireEvent.click(screen.getByTestId('anchor-interval-delete-a2'));
     expect(screen.queryByTestId('anchor-delete-impact')).not.toBeInTheDocument();
     expect(screen.getByTestId('anchor-interval-message-a2')).toHaveTextContent(PROPERTY_TEXT.intervalDeleteChangesNothing);
-    expect(intents).toHaveLength(0);
+    expect(spy.immediate).toHaveLength(0);
   });
 
   it('この錨を削除 dispatches a delete intent (series has >1 anchor so the button is enabled)', () => {
-    const intents: AnchorIntervalEditIntent[] = [];
+    const { dispatch, immediate: intents } = intervalSpy();
     const store = makeStore({ active: true });
-    renderPanelWithInterval(store, { dispatchAnchorInterval: (i) => intents.push(i) }, 'a2');
+    renderPanelWithInterval(store, dispatch, 'a2');
 
     const del = screen.getByTestId('anchor-interval-delete-a2');
     expect(del).toBeEnabled(); // 2-anchor series: not the sole anchor.
@@ -719,17 +857,16 @@ describe('PropertyPanel — 存続期間編集 wiring (HB3-12 / FR-70, 教訓 5.
     expect(intents[0]!.anchorId).toBe('a2');
   });
 
-  it('surfaces the dispatch rejection message inline (honest failure, 教訓 5.26)', () => {
-    const store = makeStore({ active: true });
-    renderPanelWithInterval(store, {
+  it('削除が断られたら、その理由を歴史の錨の欄に出す（教訓 5.26）', () => {
+    const spy = intervalSpy({
       dispatchAnchorInterval: () => {
-        throw new Error('存続期間を変更できません: テスト拒否');
+        throw new Error('歴史の錨を削除できません: テスト拒否');
       },
     });
-    fireEvent.click(screen.getByTestId('anchor-interval-start-a1-confirm'));
-    expect(screen.getByTestId('anchor-interval-message-a1')).toHaveTextContent(
-      'テスト拒否',
-    );
+    renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
+    fireEvent.click(screen.getByTestId('anchor-interval-delete-a1'));
+    fireEvent.click(screen.getByTestId('anchor-delete-impact-confirm'));
+    expect(screen.getByTestId('anchor-interval-message-a1')).toHaveTextContent('テスト拒否');
   });
 
   it('does NOT render the存続期間 editor without a wired dispatch (no dead control, 教訓 5.7)', () => {
@@ -738,9 +875,7 @@ describe('PropertyPanel — 存続期間編集 wiring (HB3-12 / FR-70, 教訓 5.
   });
 
   it('does NOT render the存続期間 editor in view mode (whole-form gate, 教訓 5.13)', () => {
-    renderPanelWithInterval(makeStore({ active: true, mode: 'view' }), {
-      dispatchAnchorInterval: () => {},
-    });
+    renderPanelWithInterval(makeStore({ active: true, mode: 'view' }), intervalSpy().dispatch);
     expect(screen.queryByTestId('anchor-interval-a1')).not.toBeInTheDocument();
   });
 });
@@ -1084,16 +1219,9 @@ describe('PropertyPanel — 飾りの開始年／終了年は読み取り専用�
   });
 });
 
-// F1 (FR-70 Codex 敵対レビュー, HIGH — 存続期間データ安全): after a 存続期間 edit the panel
-// must RE-DERIVE the shown series. Production memoizes the anchorLookup with a STABLE
-// identity (SidebarContent.anchorLookupOf(getRoot) is built ONCE in buildSidebarContent,
-// whose useMemo deps EXCLUDE the domain) and the host (PropertyPanelHost) re-renders the
-// panel on every committed-domain swap. Keying the panel's `series` memo only to
-// [anchorLookup, targetFeatureId] therefore FROZE it at the pre-edit series: a「継続中に
-// する」that stored end=null still displayed the old bounded end, and re-「反映」re-closed
-// it (data corruption). This harness mirrors production: a STABLE live-store anchorLookup
-// + a host subscribed to the domain, driving a REAL setEnd through the store swap. It can
-// NOT be caught by the AnchorList-only harness (which feeds the series via React state).
+// F1: 本番の `anchorLookup` は同じ参照のまま中身だけが替わる。系列の覚えを記録の差し替えで作り直さないと、
+// ［継続中にする］を保存した後も古い終了年を出し続け、次の保存がその年で閉じ直した。ここは本番と同じく、
+// 参照の変わらない `anchorLookup` と、記録を購読する親を組んで、本物の `setEnd` を通す。
 describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH — production wiring)', () => {
   const fF = asFeatureId('F');
   const vF = asVertexId('F-v1');
@@ -1156,8 +1284,10 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
     );
     const anchorIntervalDispatch = useMemo<AnchorIntervalEditDispatch>(
       () => ({
-        dispatchAnchorInterval: (intent) => {
-          if (intent.op !== ANCHOR_INTERVAL_OP.SetEnd) return;
+        dispatchAnchorInterval: () => {},
+        dispatchPropertySave: (steps, onCommitted) => {
+          const intent = steps[0];
+          if (intent === undefined || !('op' in intent) || intent.op !== ANCHOR_INTERVAL_OP.SetEnd) return;
           const root = store.getState().domain;
           const history = root.histories.find((h) => h.featureId === intent.featureId);
           if (history === undefined) return;
@@ -1173,6 +1303,7 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
             },
             createCommandResult({ survived: [intent.featureId] }),
           );
+          onCommitted();
         },
       }),
       [store],
@@ -1191,51 +1322,35 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
     );
   }
 
-  it('継続中にしたあと、錨の行と「続く」行の両方が作り直される（古い終了年で凍らない）', () => {
+  it('継続中にして保存したあと、錨の行・「続く」の行・欄が作り直される（古い終了年で凍らない）', () => {
     const store = makeLiveStore();
     render(<LiveHost store={store} />);
-
-    // The a1 row initially shows its bounded end (…2000年).
-    const rowBefore = screen.getByTestId('anchor-row-a1');
-    expect(rowBefore).toHaveTextContent('2000');
-    // 本物の存続期間の行（増分 2 で初期表示へ出したもの。裁定 §N-5）も終わりを言っている。
+    expect(screen.getByTestId('anchor-row-a1')).toHaveTextContent('2000');
     expect(screen.getByTestId('existence-value')).toHaveTextContent('2000');
 
-    // 継続中にする through the wired dispatch → the domain now stores end=null.
-    act(() => {
-      fireEvent.click(screen.getByTestId('anchor-interval-end-a1-clear'));
-    });
+    fireEvent.click(screen.getByTestId('anchor-interval-end-a1-clear'));
+    // 保存するまでは、一覧も「続く」の行も保存済みの姿のまま。
+    expect(screen.getByTestId('anchor-row-a1')).toHaveTextContent('2000');
+    expect(screen.getByTestId('existence-value')).toHaveTextContent('2000');
+    pressSave();
 
-    // The store IS updated…
     expect(store.getState().domain.histories[0]!.series.entries[0]!.end).toBeNull();
-    // …and the panel's series memo RE-DERIVED. 錨の行は終了年を言わなくなり、
-    // 「続く」行が継続中になる。**同じ系列から導く 2 つの表示が食い違わない**ことを見る。
+    // **同じ系列から導く 2 つの表示が食い違わない**ことを見る。
     expect(screen.getByTestId('anchor-row-a1')).not.toHaveTextContent('2000');
-    expect(screen.getByTestId('existence-value')).toHaveTextContent(
-      PROPERTY_STRINGS.existenceOpenEnd,
-    );
+    expect(screen.getByTestId('existence-value')).toHaveTextContent(PROPERTY_STRINGS.existenceOpenEnd);
+    expect(screen.getByTestId('anchor-interval-end-a1-open')).toBeInTheDocument();
+    // もう変わったところは無い（もう一度［保存］しても、終わりを付け直さない。F1+F2）。
+    expect(screen.queryByTestId('save-effect-interval')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
   });
 
-  it('re-「反映」on the end after 継続中にする does NOT re-close the interval (round-trip safe, F1+F2)', () => {
+  it('終わりの年を直して保存すると、欄は直した後の値を映す', () => {
     const store = makeLiveStore();
     render(<LiveHost store={store} />);
-
-    // Make the anchor 継続中.
-    act(() => {
-      fireEvent.click(screen.getByTestId('anchor-interval-end-a1-clear'));
-    });
-    expect(store.getState().domain.histories[0]!.series.entries[0]!.end).toBeNull();
-
-    // The re-seeded end editor now models 継続中 directly (F2): 反映 is disabled, and
-    // clicking it dispatches NO concrete setEnd — the open interval stays open. Before the
-    // fixes the panel showed the frozen bounded end (F1), so 反映 re-dispatched setEnd and
-    // silently re-closed the interval (存続期間データ破損).
-    const confirm = screen.getByTestId('anchor-interval-end-a1-confirm');
-    expect(confirm).toBeDisabled();
-    act(() => {
-      fireEvent.click(confirm);
-    });
-    expect(store.getState().domain.histories[0]!.series.entries[0]!.end).toBeNull();
+    typeInto('anchor-interval-end-a1-year', '01700');
+    pressSave();
+    expect((screen.getByTestId('anchor-interval-end-a1-year') as HTMLInputElement).value).toBe('1700');
+    expect(screen.getByTestId('anchor-row-a1')).toHaveTextContent('1700');
   });
 });
 
@@ -1399,7 +1514,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.Slider);
     });
 
-    fireEvent.click(screen.getByTestId('draft-discard-keep'));
+    fireEvent.click(screen.getByTestId('draft-discard-confirm-cancel'));
     expect(store.getState().currentTime).toEqual(timePointYear(1200));
     expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('打ちかけ');
@@ -1415,7 +1530,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.Slider);
     });
 
-    fireEvent.click(screen.getByTestId('draft-discard-drop'));
+    fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
     expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('織田領');
   });
@@ -1452,12 +1567,12 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     rerender(panel(false));
 
     expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
-    expect(screen.getByTestId('draft-discard-keep')).toBeDisabled();
-    expect(screen.getByTestId('draft-discard-keep-reason')).toHaveTextContent(
+    expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeDisabled();
+    expect(screen.getByTestId('draft-discard-confirm-cancel-blocked')).toHaveTextContent(
       PROPERTY_STRINGS.draftDiscardKeepUnavailable,
     );
     // 捨てる手は残る。
-    expect(screen.getByTestId('draft-discard-drop')).toBeEnabled();
+    expect(screen.getByTestId('draft-discard-confirm-confirm')).toBeEnabled();
   });
 
   it('別の時点で打っていて、その時点に地物が居ないときも、［元の場所へ戻る］を押せなくして理由を言う（B156）', () => {
@@ -1485,11 +1600,44 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     });
 
     expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
-    expect(screen.getByTestId('draft-discard-keep')).toBeDisabled();
-    expect(screen.getByTestId('draft-discard-keep-reason')).toHaveTextContent(
+    expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeDisabled();
+    expect(screen.getByTestId('draft-discard-confirm-cancel-blocked')).toHaveTextContent(
       PROPERTY_STRINGS.draftDiscardKeepUnavailable,
     );
-    expect(screen.getByTestId('draft-discard-drop')).toBeEnabled();
+    expect(screen.getByTestId('draft-discard-confirm-confirm')).toBeEnabled();
+  });
+
+  it('プロジェクトを開き直した後は、同じ id の地物が居ても［元の場所へ戻る］を押せなくする（B32）', () => {
+    // 読み込みは選択を消し、読み込み回数を進める。新しいプロジェクトに同じ id の
+    // 地物が居ても、それは打っていた地物ではないので、戻って続きを打たせない。
+    const store = storeAt(timePointYear(1200));
+    render(
+      <PropertyPanel
+        store={store}
+        featureLookup={{ featureAt: () => featureA(), featureAtTime: () => featureA() }}
+        anchorLookup={anchorLookup}
+        editDispatch={{ dispatchEdit: () => {} }}
+        calendar={cal}
+        ownerLookup={ownerLookup}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
+      target: { value: '打ちかけ' },
+    });
+    // 読み込み回数と選択解除が別の描画に分かれても、出所の回数は打ちかけ時点のまま。
+    act(() => {
+      store.setState({ projectLoadNonce: store.getState().projectLoadNonce + 1 });
+    });
+    act(() => {
+      store.getState().setActiveFeature(null);
+    });
+
+    expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+    expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeDisabled();
+    expect(screen.getByTestId('draft-discard-confirm-cancel-blocked')).toHaveTextContent(
+      PROPERTY_STRINGS.draftDiscardKeepProjectLoaded,
+    );
+    expect(screen.getByTestId('draft-discard-confirm-confirm')).toBeEnabled();
   });
 
   describe('記録を変える操作は、打ちかけがあれば先に板で聞く（B156）', () => {
@@ -1510,206 +1658,86 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       return { store, draftStatus };
     }
 
-    it('B431: 同年内でも選択解除を頼んだ月へ一度で戻る', () => {
-      const { store, draftStatus } = mountWithStatus();
-      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '打ちかけ' } });
-      const june = timePointYearMonth(1200, 6);
-      const september = timePointYearMonth(1200, 9);
-      act(() => store.getState().setCurrentTime(june, TIME_CHANGE_SOURCE.Slider));
-      const proceed = vi.fn(() => true);
-      act(() => {
-        expect(draftStatus.askBeforeDeselect(fA, { proceed, onBlocked: vi.fn() })).toBe(true);
-      });
-      act(() => store.getState().setCurrentTime(september, TIME_CHANGE_SOURCE.Slider));
-      expect(store.getState().currentTime).toEqual(september);
-      fireEvent.click(screen.getByTestId('draft-discard-keep'));
-      expect(store.getState().currentTime).toEqual(june);
-      expect(store.getState().activeFeature).toBe(fA);
-      expect(proceed).not.toHaveBeenCalled();
-      expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
-      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('打ちかけ');
-    });
-
     it('B422: 取りやめや古くなった選択解除では、素性と現在時点を変えない', () => {
       const { store, draftStatus } = mountWithStatus();
       const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
       fireEvent.change(input, { target: { value: '打ちかけ' } });
       const before = store.getState();
       const proceed = vi.fn(() => false);
-      const onBlocked = vi.fn();
       const ask = () => act(() => {
-        expect(draftStatus.askBeforeDeselect(fA, { proceed, onBlocked })).toBe(true);
+        expect(draftStatus.askBeforeDeselect(fA, { proceed })).toBe(true);
       });
       ask();
-      fireEvent.click(screen.getByTestId('draft-discard-keep'));
+      // 選択も年もまだ動いていないので、［元の場所へ戻る］は押せて、閉じるだけ。
+      expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeEnabled();
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-cancel'));
       expect(proceed).not.toHaveBeenCalled();
       expect(store.getState()).toBe(before);
       expect(input).toHaveValue('打ちかけ');
 
       ask();
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
       expect(proceed).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
       expect(store.getState()).toBe(before);
       expect(input).toHaveValue('打ちかけ');
     });
 
-    it.each([false, true])('B431: 時刻を動かしても、答えるときに元の選択解除を確かめる (戻った: %s)', (returns) => {
-      const { store, draftStatus } = mountWithStatus();
-      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
-      fireEvent.change(input, { target: { value: '打ちかけ' } });
-      const onBlocked = vi.fn();
-      const proceed = vi.fn(() => {
-        if (store.getState().currentTime.year === 1200) return true;
-        onBlocked();
-        return false;
-      });
-      act(() => {
-        expect(draftStatus.askBeforeDeselect(fA, { proceed, onBlocked })).toBe(true);
-      });
-      act(() => store.setState({ currentTime: timePointYear(1201) }));
-      if (returns) act(() => store.setState({ currentTime: timePointYear(1200) }));
-      expect(onBlocked).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
-      expect(proceed).toHaveBeenCalledTimes(1);
-      expect(onBlocked).toHaveBeenCalledTimes(returns ? 0 : 1);
-      if (!returns) expect(input).toHaveValue('打ちかけ');
-    });
-
-    it('B422: 既に素性確認があれば知らせて、先の確認だけを残す', () => {
-      const { draftStatus } = mountWithStatus();
-      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '打ちかけ' } });
-      const original = vi.fn();
-      const proceed = vi.fn(() => true);
-      const onBlocked = vi.fn();
-      act(() => {
-        expect(draftStatus.askBeforeChange(fA, original)).toBe(true);
-      });
-      act(() => {
-        expect(draftStatus.askBeforeDeselect(fA, { proceed, onBlocked })).toBe(true);
-      });
-      expect(onBlocked).toHaveBeenCalledTimes(1);
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
-      expect(original).toHaveBeenCalledTimes(1);
-      expect(proceed).not.toHaveBeenCalled();
-    });
-
-    it.each(['deselect', 'delete', 'ordinary'] as const)('B429: 先の確認の断りだけを読む (%s)', (operation) => {
-      const { store, draftStatus } = mountWithStatus();
-      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
-      fireEvent.change(input, { target: { value: '打ちかけ' } });
-      const before = store.getState();
-      const original = vi.fn(() => true);
-      const onBlocked = vi.fn();
-      expect(draftStatus.readChangeBlocker(fA)).toBeUndefined();
-      act(() => {
-        if (operation === 'deselect') {
-          expect(draftStatus.askBeforeDeselect(fA, { proceed: original, onBlocked })).toBe(true);
-        } else {
-          expect(draftStatus.askBeforeChange(fA, original, operation === 'delete' ? onBlocked : undefined)).toBe(true);
-        }
-      });
-      const blocker = draftStatus.readChangeBlocker(fA);
-      expect(blocker).toBe(operation === 'ordinary' ? undefined : onBlocked);
-      expect(draftStatus.readChangeBlocker(fB)).toBeUndefined();
-      expect(onBlocked).not.toHaveBeenCalled();
-      expect(original).not.toHaveBeenCalled();
-      expect(store.getState()).toBe(before);
-      expect(input).toHaveValue('打ちかけ');
-
-      blocker?.();
-      expect(onBlocked).toHaveBeenCalledTimes(operation === 'ordinary' ? 0 : 1);
-      expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
-      expect(original).toHaveBeenCalledTimes(1);
-      expect(draftStatus.readChangeBlocker(fA)).toBeUndefined();
-    });
-
-    it('B423: 削除の確認が先に開いている間は、開いている確認が断る理由になる', () => {
+    // 確認は画面全体を覆うので、開いている間に利用者の次の操作は来ない。先に出ていた別の確認の
+    // 続きが届いた形だけを見る: 開いている確認を書き替えず、届いた手も進めない。
+    it.each(['change', 'deselect'] as const)('確認が開いている間に届いた手は進めず、先の確認もそのまま (%s)', (late) => {
       const { draftStatus } = mountWithStatus();
       const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
       fireEvent.change(input, { target: { value: '打ちかけ' } });
-      const deletion = vi.fn(() => true);
-      const onApprovalBlocked = vi.fn();
-      const onBlockedByOpenConfirm = vi.fn();
+      const first = vi.fn();
+      const second = vi.fn(() => true);
       act(() => {
-        expect(draftStatus.askBeforeChange(
-          fA, deletion, onApprovalBlocked, undefined, onBlockedByOpenConfirm,
-        )).toBe(true);
+        expect(draftStatus.askBeforeChange(fA, first)).toBe(true);
       });
-      // 行の選択など、理由の手を持たない操作は先の確認の知らせで断られる。
-      const blocker = draftStatus.readChangeBlocker(fA);
-      expect(blocker).toBe(onBlockedByOpenConfirm);
-      blocker?.();
-      expect(onBlockedByOpenConfirm).toHaveBeenCalledTimes(1);
-      expect(onApprovalBlocked).not.toHaveBeenCalled();
-      // 錨を作る等の通常の操作も同じ理由で断られ、先の削除は残る。
-      const ordinary = vi.fn();
       act(() => {
-        expect(draftStatus.askBeforeChange(fA, ordinary)).toBe(true);
+        if (late === 'change') expect(draftStatus.askBeforeChange(fA, second)).toBe(true);
+        else expect(draftStatus.askBeforeDeselect(fA, { proceed: second })).toBe(true);
       });
-      expect(onBlockedByOpenConfirm).toHaveBeenCalledTimes(2);
-      expect(ordinary).not.toHaveBeenCalled();
-      expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
-      // もう一度の削除は、自分の知らせで断られる。
-      const againBlocked = vi.fn();
-      const againOpen = vi.fn();
-      act(() => {
-        expect(draftStatus.askBeforeChange(
-          fA, vi.fn(), againBlocked, undefined, againOpen,
-        )).toBe(true);
-      });
-      expect(againOpen).toHaveBeenCalledTimes(1);
-      expect(againBlocked).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
-      expect(deletion).toHaveBeenCalledTimes(1);
-      expect(ordinary).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ['ordinary-first', false],
-      ['delete-first', false],
-      ['ordinary-first', true],
-      ['delete-first', true],
-    ] as const)('B430: 二つの操作を預けた確認は答えるときに先に照合する (%s, %s)', (order, canDiscard) => {
-      const { draftStatus } = mountWithStatus();
-      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
-      fireEvent.change(input, { target: { value: '打ちかけ' } });
-      const calls: string[] = [];
-      let allowDiscard = true;
-      const ordinary = vi.fn(() => { calls.push('ordinary'); return false; });
-      const deletion = vi.fn(() => { calls.push('delete'); return true; });
-      const validate = vi.fn(() => { calls.push('validate'); return allowDiscard; });
-      const askOrdinary = () => expect(draftStatus.askBeforeChange(fA, ordinary)).toBe(true);
-      const askDelete = () => expect(draftStatus.askBeforeChange(fA, deletion, undefined, validate)).toBe(true);
-      if (order === 'ordinary-first') {
-        act(askOrdinary);
-        act(askDelete);
-      } else {
-        act(askDelete);
-        act(askOrdinary);
-      }
-      expect(draftStatus.readChangeBlocker(fA)).toBeUndefined();
-      expect(validate).not.toHaveBeenCalled();
       expect(screen.getAllByTestId('draft-discard-confirm')).toHaveLength(1);
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(second).not.toHaveBeenCalled();
+    });
 
-      allowDiscard = canDiscard;
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
-      expect(calls).toEqual(canDiscard
-        ? order === 'ordinary-first' ? ['validate', 'ordinary', 'delete'] : ['validate', 'delete', 'ordinary']
-        : ['validate']);
+    it.each([false, true])('答えの時点の照合に落ちたら、入力を残して続きも走らせない (通る: %s)', (passes) => {
+      const { draftStatus } = mountWithStatus();
+      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
+      fireEvent.change(input, { target: { value: '打ちかけ' } });
+      const proceed = vi.fn();
+      const validate = vi.fn(() => passes);
+      act(() => {
+        expect(draftStatus.askBeforeChange(fA, proceed, { validateBeforeDiscard: validate })).toBe(true);
+      });
+      expect(validate).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
       expect(validate).toHaveBeenCalledOnce();
+      expect(proceed).toHaveBeenCalledTimes(passes ? 1 : 0);
       expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
-      if (!canDiscard) {
+      if (passes) expect(input).not.toHaveValue('打ちかけ');
+      else {
         expect(input).toHaveValue('打ちかけ');
         expect(draftStatus.get()).toBe(fA);
-        act(() => { askOrdinary(); });
-        fireEvent.click(screen.getByTestId('draft-discard-drop'));
-        expect(calls).toEqual(['validate', 'ordinary']);
-        expect(deletion).not.toHaveBeenCalled();
-      } else {
-        expect(input).not.toHaveValue('打ちかけ');
       }
+    });
+
+    it.each([false, true])('B423: 続ける手が断られたら入力を残す (通る: %s)', (passes) => {
+      const { draftStatus } = mountWithStatus();
+      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
+      fireEvent.change(input, { target: { value: '打ちかけ' } });
+      const proceed = vi.fn(() => passes);
+      act(() => {
+        expect(draftStatus.askBeforeChange(fA, proceed, { keepDraftIfRefused: true })).toBe(true);
+      });
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
+      expect(proceed).toHaveBeenCalledOnce();
+      expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
+      if (passes) expect(input).not.toHaveValue('打ちかけ');
+      else expect(input).toHaveValue('打ちかけ');
     });
 
     it('打ちかけが無ければ止めない', () => {
@@ -1733,31 +1761,12 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       expect(proceed).not.toHaveBeenCalled();
       expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
 
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
       expect(proceed).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
     });
 
-    it('板がすでに出ているあいだに預けた操作も消えず、［捨てる］のあとに続く', () => {
-      const { draftStatus } = mountWithStatus();
-      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-        target: { value: '打ちかけ' },
-      });
-      const first = vi.fn();
-      const second = vi.fn();
-      act(() => {
-        draftStatus.askBeforeChange(fA, first);
-      });
-      act(() => {
-        expect(draftStatus.askBeforeChange(fA, second)).toBe(true);
-      });
-      expect(second).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
-      expect(first).toHaveBeenCalledTimes(1);
-      expect(second).toHaveBeenCalledTimes(1);
-    });
-
-    it('確認中に選び直した先への操作も、答えるまで止める', () => {
+    it('確認が出ている間も、打ちかけの持ち主は元の地物のまま（終了の確認が数える）', () => {
       const { store, draftStatus } = mountWithStatus();
       fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
         target: { value: '打ちかけ' },
@@ -1766,42 +1775,9 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
         store.getState().setActiveFeature(fB);
       });
       expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
-      // 打ちかけの持ち主は元の地物のまま。呼び出し側はこの持ち主で聞いてくる。
       expect(draftStatus.get()).toBe(fA);
-
-      // 選択解除の頼みは、先に開いている確認の理由で断られる。
-      const deselectProceed = vi.fn(() => true);
-      const deselectBlocked = vi.fn();
-      act(() => {
-        expect(draftStatus.askBeforeDeselect(fA, {
-          proceed: deselectProceed,
-          onBlocked: deselectBlocked,
-        })).toBe(true);
-      });
-      expect(deselectBlocked).toHaveBeenCalledTimes(1);
-      expect(deselectProceed).not.toHaveBeenCalled();
-
-      // 削除のように同居できない操作は、確認が開いていることを知らせて断られる。
-      const deletion = vi.fn(() => true);
-      const deleteBlocked = vi.fn();
-      act(() => {
-        expect(draftStatus.askBeforeChange(fA, deletion, deleteBlocked)).toBe(true);
-      });
-      expect(deleteBlocked).toHaveBeenCalledTimes(1);
-      expect(deletion).not.toHaveBeenCalled();
-
-      // 終了・記録作成のような通常の操作は預けられ、［捨てる］のあとに続く。
-      const ordinary = vi.fn();
-      act(() => {
-        expect(draftStatus.askBeforeChange(fA, ordinary)).toBe(true);
-      });
-      expect(ordinary).not.toHaveBeenCalled();
-      expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
-
-      fireEvent.click(screen.getByTestId('draft-discard-drop'));
-      expect(ordinary).toHaveBeenCalledTimes(1);
-      expect(deletion).not.toHaveBeenCalled();
-      expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
+      expect(draftStatus.get()).toBeNull();
       expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('武田領');
     });
 
@@ -1814,7 +1790,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       act(() => {
         draftStatus.askBeforeChange(fA, proceed);
       });
-      fireEvent.click(screen.getByTestId('draft-discard-keep'));
+      fireEvent.click(screen.getByTestId('draft-discard-confirm-cancel'));
       expect(proceed).not.toHaveBeenCalled();
       expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('打ちかけ');
     });
@@ -1892,7 +1868,7 @@ describe('下位領域の右の欄は、下位領域の歴史の錨を出す（�
         anchorLookup={anchorLookup}
         editDispatch={{ dispatchEdit: () => {} }}
         {...(options.withIntervalEditor === true
-          ? { anchorIntervalDispatch: { dispatchAnchorInterval: () => {} } }
+          ? { anchorIntervalDispatch: intervalSpy().dispatch }
           : {})}
         calendar={cal}
         ownerLookup={ownerLookupFromMap(new Map([[vChild, fChild]]))}
@@ -2062,7 +2038,7 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
 //       移動先の確定値がたまたま打ちかけと同じだと、確認なしで意図が消えた。
 //   (c) 確認が出ているあいだ、背後の編集（存続期間・削除・保存）が止まっていなかった。
 describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
-  function renderWithDraft(extra?: { onDraftConfirmChange?: (open: boolean) => void }) {
+  function renderWithDraft() {
     const store = makeStore({ active: true });
     render(
       <PropertyPanel
@@ -2070,13 +2046,10 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
         featureLookup={featureLookup}
         anchorLookup={anchorLookup}
         editDispatch={{ dispatchEdit: () => {} }}
-        anchorIntervalDispatch={{ dispatchAnchorInterval: () => {} }}
+        anchorIntervalDispatch={intervalSpy().dispatch}
         calendar={cal}
         ownerLookup={ownerLookup}
         onDeleteFeature={() => {}}
-        {...(extra?.onDraftConfirmChange
-          ? { onDraftConfirmChange: extra.onDraftConfirmChange }
-          : {})}
       />,
     );
     fireEvent.click(screen.getByTestId('anchor-row-a1'));
@@ -2152,16 +2125,19 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
     expect(within(screen.getByTestId('delete-feature')).getByRole('button')).toBeDisabled();
   });
 
-  it('(c) 確認の開閉をホストへ伝える（鍵盤の大域ショートカットを止めるため）', () => {
-    const seen: boolean[] = [];
-    const store = renderWithDraft({ onDraftConfirmChange: (open) => seen.push(open) });
-    expect(seen.at(-1)).toBe(false);
+  it('(c) 確認は素性欄の外に、画面全体を覆う確認として出て、焦点を中に持つ', () => {
+    const store = renderWithDraft();
     act(() => {
       store.getState().setCurrentTime(timePointYear(1590), TIME_CHANGE_SOURCE.NumericJump);
     });
-    expect(seen.at(-1)).toBe(true);
-    fireEvent.click(screen.getByTestId('draft-discard-drop'));
-    expect(seen.at(-1)).toBe(false);
+    const dialog = screen.getByTestId('draft-discard-confirm');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(screen.getByTestId('draft-discard-confirm-backdrop')).toBeInTheDocument();
+    expect(dialog).toHaveFocus();
+    // 素性欄が隠れても（名前の入力の間など）確認は隠れない。
+    expect(screen.getByTestId('property-panel')).not.toContainElement(dialog);
+    fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
+    expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
   });
 
   it('鍵を「読むだけ」にすると、打ちかけは黙って捨てられる（K-5）', () => {

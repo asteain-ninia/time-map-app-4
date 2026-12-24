@@ -22,6 +22,12 @@ import {
   VERTEX_CANDIDATE_MAX_HEIGHT,
   VERTEX_CANDIDATE_WIDTH,
 } from '../map/VertexCandidateList';
+import {
+  SIDEBAR_LIST_MIN_HEIGHT,
+  SIDEBAR_PROPERTIES_MIN_HEIGHT,
+  SIDEBAR_PROPERTIES_MIN_RATIO,
+  SIDEBAR_SPLITTER_HEIGHT,
+} from './Sidebar';
 import { ALL_TOOLS, TOOL_GROUPS } from './tools';
 
 // 改行は `readSourceText` が LF に揃える。この作業ツリーは CRLF と LF が混ざり、しかも
@@ -372,7 +378,7 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
    * 錨レーン 28 ＋ 目盛り 22 ＋ 操作列 32 ＋ 枠線 1×2）。
    *
    * **道具のレールの縦の余裕が 89.2px 増えた**ので、ボタンは 36px（設計書 §C.3 の
-   * 既定）へ戻した（B56）。中身は 490px で、1366×768 のレール 556px に収まる。
+   * 既定）へ戻した（B56）。中身は 486px で、1366×768 のレール 556px に収まる。
    */
   const TIMELINE_H = 112;
 
@@ -400,9 +406,8 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
   });
 
   it('窓が低くて縦スクロール条（約 15px）が出る間は、レールを広げて名前が入る幅を残す', () => {
-    // 条を出す裁定（2026-11-08）。条が出るのは道具 12 個が要る 490px が入らない窓
-    // （時刻レール 112px で 702px 未満、レーンが縮む 700px 未満では 104px で 694px 未満＝棒が出るのは 701px 以下と 693px 以下）。条が出ない窓は上の検査が守る。
-    const block = mediaBlock('max-height: 701px');
+    // 条を出す裁定（2026-11-08）。B476: 低い窓でも 690px なら収まり、689px 以下では送れる。
+    const block = mediaBlock('max-height: 689px');
     // 幅の変数は **.app-shell に** 置く（grid 列とオーバーレイの橋が読む）。別の規則へ移すと効かない。
     const railW = px(decl(ruleBody('.app-shell', block), '--shell-toolbar-w'), '低い窓の --shell-toolbar-w');
     const railSide = px(decl(ruleBody('.toolbar'), 'padding')?.split(' ')[1], '.toolbar の padding（横）');
@@ -419,14 +424,14 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
       '.toolbar button の min-height',
     );
     const content =
-      12 +
-      8 * (groupSizes.length - 1) +
-      2 * groupSizes.reduce((a, n) => a + (n - 1), 0) +
+      2 * px(decl(ruleBody('.toolbar'), 'padding')?.split(' ')[0], '道具の上下余白') +
+      px(decl(ruleBody('.toolbar__tools'), 'gap'), '群の間') * (groupSizes.length - 1) +
+      px(decl(ruleBody('.toolbar__group'), 'gap'), '群の中') * groupSizes.reduce((a, n) => a + (n - 1), 0) +
       buttonH * groupSizes.reduce((a, b) => a + b, 0);
-    const barStarts = 32 + 40 + 28 + 104 + content; // 694: レーンが縮んだ窓の下限側
-    const barStartsTall = 32 + 40 + 28 + TIMELINE_H + content; // 702
-    expect(threshold).toBeGreaterThanOrEqual(barStarts - 1);
-    expect(threshold).toBeLessThanOrEqual(barStartsTall);
+    const fitShort = 32 + 40 + 28 + 104 + content; // 690: レーンが縮んだ窓の下限側
+    const fitTall = 32 + 40 + 28 + TIMELINE_H + content; // 698
+    expect(fitTall).toBeLessThanOrEqual(700);
+    expect(threshold).toBe(fitShort - 1);
     const SCROLLBAR = 15;
     const textWidth = railW - 1 - railSide * 2 - btnSide * 2 - 2 - SCROLLBAR;
     expect(textWidth).toBeGreaterThanOrEqual(76); // 75.3px を切り上げた値
@@ -456,12 +461,10 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
     // 道具を足したらこの検査が自動で広がる（＝足した瞬間に予算が赤くなる）。
     expect(buttonCount).toBe(ALL_TOOLS.length + 1);
 
-    const padTop = px(
-      decl(toolbar, 'padding')?.split(' ')[0],
-      '.toolbar の padding（縦）',
-    );
+    const padding = decl(toolbar, 'padding')?.split(' ') ?? [];
     const content =
-      padTop * 2 +
+      px(padding[0], '.toolbar の padding（上）') +
+      px(padding[2] ?? padding[0], '.toolbar の padding（下）') +
       px(decl(tools, 'gap'), '.toolbar__tools の gap') * (groupSizes.length - 1) +
       px(decl(group, 'gap'), '.toolbar__group の gap') *
         groupSizes.reduce((a, n) => a + (n - 1), 0) +
@@ -473,8 +476,8 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
       px(decl(shell, '--shell-status-h'), '--shell-status-h') +
       TIMELINE_H;
 
-    // 既定の窓（1280×800）と、いちばん縦の狭い実用窓（1366×768）の 2 つで見る。
-    for (const height of [800, 768]) {
+    // 既定の窓（1280×800）・縦の狭い窓（1366×768）・実用の下限（1024×700）で見る。
+    for (const height of [800, 768, 700]) {
       const rail = height - fixedRows;
       expect(
         content,
@@ -483,8 +486,28 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
     }
   });
 
+  it('B476: 690〜700px は全道具が収まり、689px では送れる', () => {
+    const toolbar = ruleBody('.toolbar');
+    const pad = px(decl(toolbar, 'padding')?.split(' ')[0], '道具の上下余白');
+    const content = 2 * pad
+      + px(decl(ruleBody('.toolbar__tools'), 'gap'), '群の間') * (groupSizes.length - 1)
+      + px(decl(ruleBody('.toolbar__group'), 'gap'), '群の中') * groupSizes.reduce((n, size) => n + size - 1, 0)
+      + px(decl(ruleBody('.toolbar button'), 'min-height'), 'ボタンの高さ') * groupSizes.reduce((n, size) => n + size, 0);
+    const shell = ruleBody('.app-shell');
+    const fixed = ['--shell-appbar-h', '--shell-optionbar-h', '--shell-status-h']
+      .reduce((n, name) => n + px(decl(shell, name), name), 0);
+    const lane = px(decl(ruleBody('.app-shell', mediaBlock('max-height: 699px')), '--rail-lane-h'), '低い窓の錨レーン');
+    const standardLane = px(decl(shell, '--rail-lane-h'), '標準の錨レーン');
+    const available = (height: number): number =>
+      height - fixed - TIMELINE_H + (height <= 699 ? standardLane - lane : 0);
+    for (let height = 690; height <= 700; height += 1) {
+      expect(content, `${String(height)}px: 道具 ${String(content)}px / 枠 ${String(available(height))}px`).toBeLessThanOrEqual(available(height));
+    }
+    expect(content).toBeGreaterThan(available(689));
+  });
+
   it('最小の窓（800×600）は収まらないので「送れる」ようにしてある', () => {
-    // 12 個の中身 490px は、レーンが縮んだ 800×600 のレール 396px に入らない。
+    // 12 個の中身 486px は、レーンが縮んだ 800×600 のレール 396px に入らない。
     // **隠すのではなく送れるようにする**のがここでの決めごと（`overflow-y: auto`）。
     expect(decl(ruleBody('.app-shell__toolbar'), 'overflow-y')).toBe('auto');
     expect(decl(ruleBody('.app-shell__toolbar'), 'overflow-x')).toBe('hidden');
@@ -724,5 +747,29 @@ describe('右パネルの幅は全部の窓で 280px（B140 で広げたもの�
     expect(decl(ruleBody('.app-shell'), '--shell-sidebar-w')).toBe('280px');
     expect(shellCss).not.toMatch(/--shell-sidebar-w:\s*340px/);
     expect(shellCss).not.toMatch(/@media \(min-width: 1500px\)/);
+  });
+});
+
+describe('右サイドバーの 2 区画と仕切りの寸法（B501）', () => {
+  it('仕切りの枠線は高さの内側にあり、CSS と仕切りの可動域の計算が同じ寸法を使う', () => {
+    const splitter = ruleBody('.sidebar__splitter');
+    expect(decl(splitter, 'box-sizing')).toBe('border-box');
+    expect(decl(splitter, 'height')).toBe(`${String(SIDEBAR_SPLITTER_HEIGHT)}px`);
+    expect(decl(splitter, 'flex')).toBe(`0 0 ${String(SIDEBAR_SPLITTER_HEIGHT)}px`);
+    expect(ruleBody(".sidebar__panel[data-testid='sidebar-panel-list']")).toContain(
+      `min-height: ${String(SIDEBAR_LIST_MIN_HEIGHT)}px;`,
+    );
+    expect(ruleBody(".sidebar__panel[data-testid='sidebar-panel-properties']")).toContain(
+      `min-height: min(${String(SIDEBAR_PROPERTIES_MIN_HEIGHT)}px, ${String(Math.round(SIDEBAR_PROPERTIES_MIN_RATIO * 100))}%);`,
+    );
+  });
+});
+
+describe('動かせる窓の幅（B505）', () => {
+  it('見出しの長さは幅に効かず、長い名前は幅の中で折り返す', () => {
+    const header = ruleBody('.draggable-panel__header');
+    expect(decl(header, 'width')).toBe('0');
+    expect(decl(header, 'min-width')).toBe('100%');
+    expect(decl(ruleBody('.draggable-panel'), 'overflow-wrap')).toBe('anywhere');
   });
 });

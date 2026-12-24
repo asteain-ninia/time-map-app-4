@@ -8,6 +8,7 @@ import type { Calendar } from '../domain/time/calendar';
 import type { TimePoint } from '../domain/time/time-point';
 import type { FeatureId } from '../domain/ids';
 import type { Feature } from '../domain/feature';
+import { directDomainToReuse } from '../domain/promotion/materialize-over-time';
 import { featuresAt, liveExistenceIndex, recordedFeaturesAt } from './live-lookup';
 import {
   featuresWithDestination,
@@ -16,10 +17,9 @@ import {
 } from '../domain/affiliation/index';
 import type { CarryAcrossAbsence, CarryDestination } from '../domain/affiliation/parent-carry';
 import { mergeParentAbsenceNotice, parentAbsenceNotice } from './shell/parent-absence-notice';
-import type { MergeLaterAnchors } from '../domain/merge/decision';
 import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
-import { mergeLaterAnchorLines } from './merge/merge-later-anchors-notice';
+import { mergeLaterNotice, type MergeLaterNotice } from './merge/merge-later-anchors-notice';
 import {
   reparentAbsenceCrossingLines,
   reparentCarryNotice,
@@ -29,7 +29,7 @@ import { featureDisplayNameIn, latestRecordedNames } from '../domain/editing/con
 import { idToString } from '../domain/ids';
 
 export interface ToolPreviewNotices {
-  readonly parentAbsenceNoticeOf: (parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null;
+  readonly parentAbsenceNoticeOf: (parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => string | null;
   readonly mergeParentAbsenceNoticeOf: (parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null;
   readonly mergeDirectDomainPreviewOf: (
     targetIds: readonly FeatureId[],
@@ -38,9 +38,8 @@ export interface ToolPreviewNotices {
   readonly mergeEmptiedNoticeOf: (
     targetIds: readonly FeatureId[],
     gainingParentId: FeatureId | undefined,
-    laterAnchors: MergeLaterAnchors,
   ) => readonly string[];
-  readonly mergeLaterAnchorsNoticeOf: (targetIds: readonly FeatureId[]) => readonly string[];
+  readonly mergeLaterNoticeOf: (targetIds: readonly FeatureId[]) => MergeLaterNotice;
   readonly reparentCarryNoticeOf: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
@@ -57,6 +56,7 @@ export interface ToolPreviewNotices {
     targetIds: readonly FeatureId[],
     features: readonly Feature[],
   ) => string | null;
+  readonly reusedDirectDomainNamesOf: (ownerId: FeatureId, targetIds: readonly FeatureId[]) => ReadonlySet<string>;
   readonly reusedDirectDomainNameOf: (ownerId: FeatureId, targetIds: readonly FeatureId[]) => string | undefined;
   /** その年に居ない地物の名前を記録から引く（B432。所属変更の板の予告が空の名前へ落ちないため）。 */
   readonly recordedNameOf: (featureId: FeatureId) => string | undefined;
@@ -100,7 +100,7 @@ export function useToolPreviewNotices(
    * （`parentAbsenceNotice`）、結ぶの板は、結果地物が居る区間（`mergeParentAbsenceNotice`）で数える。
    */
   const absenceNoticeWith = useCallback(
-    (notice: typeof parentAbsenceNotice, parentId: FeatureId, targetIds: readonly FeatureId[]): string | null => {
+    (notice: typeof parentAbsenceNotice, parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence): string | null => {
       const s = store.getState();
       const name = absenceParentName(
         s.domain.histories,
@@ -117,13 +117,14 @@ export function useToolPreviewNotices(
         targetIds,
         calendar,
         liveExistenceIndex(s.domain, calendar),
+        ...(carryAcrossAbsence === undefined ? [] : [carryAcrossAbsence] as const),
       );
     },
     [store, calendar, latestOf],
   );
   const parentAbsenceNoticeOf = useCallback(
-    (parentId: FeatureId, targetIds: readonly FeatureId[]): string | null =>
-      absenceNoticeWith(parentAbsenceNotice, parentId, targetIds),
+    (parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence): string | null =>
+      absenceNoticeWith(parentAbsenceNotice, parentId, targetIds, carryAcrossAbsence),
     [absenceNoticeWith],
   );
   const mergeParentAbsenceNoticeOf = useCallback(
@@ -158,11 +159,7 @@ export function useToolPreviewNotices(
   );
 
   const mergeEmptiedNoticeOf = useCallback(
-    (
-      targetIds: readonly FeatureId[],
-      gainingParentId: FeatureId | undefined,
-      laterAnchors: MergeLaterAnchors,
-    ): readonly string[] => {
+    (targetIds: readonly FeatureId[], gainingParentId: FeatureId | undefined): readonly string[] => {
       const s = store.getState();
       return mergeEmptiedNotice(
         s.domain.histories,
@@ -173,7 +170,6 @@ export function useToolPreviewNotices(
         ),
         targetIds,
         gainingParentId,
-        laterAnchors,
         s.currentTime,
         calendar,
       );
@@ -182,13 +178,13 @@ export function useToolPreviewNotices(
   );
 
   /**
-   * 結合で消える地物の後の年の錨の一覧の行（B218。結合のダイアログが使う）。数え方は確定と同じ `planMergeTargetFates`
-   * を、確定と同じく確定の前の記録に当てる。
+   * 結合した年より新しい年についての行（結果地物が引き継ぐ変化と、結合で消える地物の後の年の錨。B218。結合のダイアログが
+   * 使う）。確定と同じ計画を、確定と同じく確定の前の記録に当てる。
    */
-  const mergeLaterAnchorsNoticeOf = useCallback(
-    (targetIds: readonly FeatureId[]): readonly string[] => {
+  const mergeLaterNoticeOf = useCallback(
+    (targetIds: readonly FeatureId[]): MergeLaterNotice => {
       const s = store.getState();
-      return mergeLaterAnchorLines(
+      return mergeLaterNotice(
         s.domain.histories,
         featuresAt(s.domain, s.currentTime),
         targetIds,
@@ -268,6 +264,21 @@ export function useToolPreviewNotices(
     },
     [store, calendar],
   );
+  /** 使い回す直轄領に記録済みの名前。通常の新しい名前とは異なり、錨がまとまることがある。 */
+  const reusedDirectDomainNamesOf = useCallback(
+    (ownerId: FeatureId, targetIds: readonly FeatureId[]): ReadonlySet<string> => {
+      const reused = directDomainToReuse(store.getState().domain.histories, ownerId, new Set(targetIds));
+      const names = new Set<string>();
+      if (reused !== undefined) {
+        // directDomainToReuse は全錨が同じ持ち主の直轄領である系列だけを返す。
+        for (const entry of reused.series.entries) {
+          const own = entry.anchor.snapshot.features.find(f => f.id === reused.featureId);
+          if (own !== undefined) names.add(own.attributes.name);
+        }
+      }
+      return names;
+    }, [store],
+  );
   /** その年に居ない地物の名前を、記録から引く決まりの 1 本で引く（B432・仮決定 74）。 */
   const recordedNameOf = useCallback(
     (featureId: FeatureId): string | undefined => {
@@ -281,11 +292,12 @@ export function useToolPreviewNotices(
     mergeParentAbsenceNoticeOf,
     mergeDirectDomainPreviewOf,
     mergeEmptiedNoticeOf,
-    mergeLaterAnchorsNoticeOf,
+    mergeLaterNoticeOf,
     reparentCarryNoticeOf,
     reparentAbsenceCrossingNoticeOf,
     reparentCycleNoticeOf,
     reusedDirectDomainNameOf,
+    reusedDirectDomainNamesOf,
     recordedNameOf,
   };
 }

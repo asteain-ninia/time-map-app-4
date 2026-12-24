@@ -41,7 +41,6 @@ import {
   validateMergePreconditions,
   type MergeCandidate,
   type MergeParentCandidate,
-  type MergeLaterAnchors,
   type ParentDecision,
   type PropertyDecision,
   type MergeProposal,
@@ -56,6 +55,7 @@ import type {
   ResolveVertexStore,
   ResolveAnchorTime,
 } from '../shell/tool-ports';
+import { useCarriedWithTargets } from '../shell/useCarriedWithTargets';
 
 // --- Layer-crossing ports (the contracts; 教訓 5.33 / 5.34) ------------------
 
@@ -82,8 +82,8 @@ export interface UseMergeToolOptions<S> {
   readonly liveRevision?: unknown;
   readonly ids: ShapeToolIdPorts;
   /**
-   * 元の頂点を結んだ国が使い回してよいかの判定を、確定の時点で作って返す（後ろの錨に出てくる
-   * id は使い回さない。`createVertexReuseCheck`）。省略時は常に使い回す。
+   * 元の頂点を結んだ国が使い回してよいかの判定を、確定の時点で作って返す（`createMergeVertexReuseCheck`）。
+   * 省略時は常に使い回す。
    */
   readonly reusableVertex?: () => VertexReuseCheck;
   readonly startProcess: StartMergeProcess<S>;
@@ -91,10 +91,15 @@ export interface UseMergeToolOptions<S> {
   readonly refuseCommit?: () => boolean;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection to the result. */
   readonly onCommitted?: (result: ProcessResult<S>, snapshot: MergeProposal) => void;
-  /** Host conflict handler (FR-62): open the conflict-resolution flow. */
+  /**
+   * Host conflict handler (FR-62): open the conflict-resolution flow. `resume` は、重なりの解決を
+   * やめたときに宿主が呼ぶ口（B491）。結合のダイアログの［やめる］（{@link UseMergeToolActions.cancelChoose}）
+   * と同じ所、つまり対象を選んだままダイアログを開く前へ戻る。
+   */
   readonly onConflicts?: (
     result: ProcessResult<S>,
     proposal: EditProposal<MergeProposal>,
+    resume: () => void,
   ) => void;
   /**
    * Run the host's EXPLICIT-CANCEL contract (Escape / キャンセルボタン) — the composition
@@ -130,6 +135,16 @@ export const MERGE_FLOW = {
 
 export type MergeFlow = (typeof MERGE_FLOW)[keyof typeof MERGE_FLOW];
 
+/**
+ * 重なりで止まった結合に渡された、ダイアログの選択（B491）。重なりの解決をやめて対象を選ぶ所へ戻った後、もう一度
+ * ダイアログを開いたら入れ直す。
+ */
+export interface MergeCarriedChoice {
+  readonly parentDecision: ParentDecision;
+  readonly propertyDecision: PropertyDecision;
+  readonly directDomainNameOverride?: string | undefined;
+}
+
 export interface UseMergeToolState {
   readonly flow: MergeFlow;
   /** The chosen target ids, in click order (the toggle keeps it stable). */
@@ -156,6 +171,8 @@ export interface UseMergeToolState {
    * (propertyInheritCandidates). Empty unless Choosing. The first is the seeded default.
    */
   readonly propertyCandidates: readonly MergeCandidate[];
+  /** 持ち越しているダイアログの選択（B491）。止まったときの対象が 1 つも残っていなければ null。 */
+  readonly carriedChoice: MergeCarriedChoice | null;
 }
 
 export interface UseMergeToolActions {
@@ -190,7 +207,6 @@ export interface UseMergeToolActions {
   readonly confirmWith: (
     parentDecision: ParentDecision,
     propertyDecision: PropertyDecision,
-    laterAnchors?: MergeLaterAnchors,
     options?: { readonly directDomainNameOverride?: string },
   ) => void;
   /**
@@ -225,6 +241,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   const [flow, setFlow] = useState<MergeFlow>(MERGE_FLOW.Idle);
   const [targetIds, setTargetIds] = useState<readonly FeatureId[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const [carriedChoice, setCarriedChoice] = useCarriedWithTargets<MergeCarriedChoice>(targetIds);
 
   const reset = useCallback((next: MergeFlow): void => {
     setFlow(next);
@@ -363,7 +380,6 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
     (
       parentDecision: ParentDecision,
       propertyDecision: PropertyDecision,
-      laterAnchors?: MergeLaterAnchors,
       options?: { readonly directDomainNameOverride?: string },
     ): void => {
       // 読み込みの間は局面を変えない（確定の手続きで断ると断りの画面へ移り、選んだ対象を捨てることになる）。
@@ -390,7 +406,6 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
         propertyDecision,
         ids,
         ...(reusableVertex === undefined ? {} : { reusable: reusableVertex() }),
-        ...(laterAnchors === undefined ? {} : { laterAnchors }),
         ...(options?.directDomainNameOverride === undefined
           ? {}
           : { directDomainNameOverride: options.directDomainNameOverride }),
@@ -411,7 +426,14 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
           return;
         case PROCESS_STATUS.ConflictsPending:
           setFlow(MERGE_FLOW.ConflictPaused);
-          onConflicts?.(processResult, editProposal);
+          onConflicts?.(processResult, editProposal, () => {
+            setFlow(MERGE_FLOW.Selecting);
+            setCarriedChoice({
+              parentDecision,
+              propertyDecision,
+              directDomainNameOverride: options?.directDomainNameOverride,
+            });
+          });
           return;
         case PROCESS_STATUS.Rejected:
           setMessage(processResult.message);
@@ -432,6 +454,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
       onConflicts,
       reset,
       refuseCommit,
+      setCarriedChoice,
     ],
   );
 
@@ -448,6 +471,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
     canConfirm,
     parentCandidates,
     propertyCandidates,
+    carriedChoice,
     start,
     resetForSwitch,
     toggleTarget,

@@ -21,7 +21,16 @@ import {
   createBasicAttributes,
   createColorInfo,
 } from '../../domain/attributes';
-import { normalizeKindLabel, normalizeReferenceName, type Feature } from '../../domain/feature';
+import {
+  normalizeKindLabel,
+  normalizeReferenceName,
+  withAttributes,
+  withColor,
+  withDetailDocument,
+  withKindLabel,
+  withReferenceName,
+  type Feature,
+} from '../../domain/feature';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import type { PropertyEditIntent, PropertyEditValues } from './contracts';
@@ -36,10 +45,7 @@ import type { PropertyEditIntent, PropertyEditValues } from './contracts';
  */
 export function propertyValuesEqual(a: PropertyEditValues, b: PropertyEditValues): boolean {
   return (
-    a.name === b.name &&
-    a.kindLabel === b.kindLabel &&
-    a.referenceName === b.referenceName &&
-    a.detailDocument === b.detailDocument &&
+    sameTextValues(a, b) &&
     a.autoColorEnabled === b.autoColorEnabled &&
     a.fillColor === b.fillColor &&
     a.fillOpacity === b.fillOpacity &&
@@ -48,6 +54,43 @@ export function propertyValuesEqual(a: PropertyEditValues, b: PropertyEditValues
     a.borderColor === b.borderColor &&
     a.paletteTheme === b.paletteTheme
   );
+}
+
+/** 文字を入力する項目（名前・種別ラベル・参照名・作業メモ）が全部同じか。 */
+export function sameTextValues(a: PropertyEditValues, b: PropertyEditValues): boolean {
+  return (
+    a.name === b.name &&
+    a.kindLabel === b.kindLabel &&
+    a.referenceName === b.referenceName &&
+    a.detailDocument === b.detailDocument
+  );
+}
+
+/**
+ * 打ちかけの値を、新しい確定値の上へ移す。元にした値（`from`）から変えた項目だけを残し、変えていない項目は
+ * 新しい確定値（`to`）に合わせる。変えていない項目まで残すと、保存したときに自動配色などの変更を古い値で
+ * 上書きする。
+ */
+export function rebasePropertyValues(
+  draft: PropertyEditValues,
+  from: PropertyEditValues,
+  to: PropertyEditValues,
+): PropertyEditValues {
+  const pick = <K extends keyof PropertyEditValues>(key: K): PropertyEditValues[K] =>
+    draft[key] === from[key] ? to[key] : draft[key];
+  return {
+    name: pick('name'),
+    kindLabel: pick('kindLabel'),
+    referenceName: pick('referenceName'),
+    detailDocument: pick('detailDocument'),
+    autoColorEnabled: pick('autoColorEnabled'),
+    fillColor: pick('fillColor'),
+    fillOpacity: pick('fillOpacity'),
+    selectedColor: pick('selectedColor'),
+    selectedOpacity: pick('selectedOpacity'),
+    borderColor: pick('borderColor'),
+    paletteTheme: pick('paletteTheme'),
+  };
 }
 
 /**
@@ -108,6 +151,38 @@ export function isNoOpEdit(feature: Feature, next: PropertyEditValues): boolean 
   return (
     basicAttributesEqual(feature.attributes, nextAttrs) &&
     colorInfoEqual(feature.color, nextColor)
+  );
+}
+
+/** 欄の値を当てた地物（形は変えない）。保存の確定が使う。 */
+export function featureWithEditValues(feature: Feature, v: PropertyEditValues): Feature {
+  return withReferenceName(
+    withDetailDocument(
+      withKindLabel(
+        withColor(
+          // 飾りの開始年／終了年は保存の対象ではない（A7 / GPT#8）。地物が持って
+          // いる値をそのまま持ち越す（画面では読み取り専用に出している）。
+          withAttributes(
+            feature,
+            createBasicAttributes(v.name, feature.attributes.startYear, feature.attributes.endYear),
+          ),
+          createColorInfo(
+            v.autoColorEnabled,
+            v.fillColor,
+            v.selectedColor,
+            v.borderColor,
+            v.paletteTheme,
+            v.fillOpacity,
+            v.selectedOpacity,
+          ),
+        ),
+        // 空文字・空白だけ = 付いていない（withKindLabel が absent へ正規化する）。
+        v.kindLabel,
+      ),
+      v.detailDocument,
+    ),
+    // 空文字 = 付いていない（withReferenceName が absent へ正規化する）。
+    v.referenceName,
   );
 }
 

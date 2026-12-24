@@ -17,7 +17,7 @@
 //   - 判定に使う系列は `governingSeriesOf` で引く（その地物の自分の系列と、その年の錨の規模。
 //     記録の置き場は下位領域も自分の系列だけ＝技術方針 §6.15。設計書 §C.6 / §N-15）。
 //
-// 下書き（名前・種別ラベル・参照名・見た目・作業メモ）は **このパネルが 1 つだけ持つ**。保存列は
+// 下書き（名前・種別ラベル・参照名・見た目・作業メモ・存続期間）は **このパネルが 1 つだけ持つ**。保存列は
 // 素性欄の下端に固定してあり（設計書 §C.6 / C7）、1 回の押下で全部が確定する
 // （N-46: 「押さないと保存されない」場所が 2 つあった状態を 1 つに揃えた）。
 //
@@ -30,22 +30,29 @@
 //   | 経路                                        | 下書き           | 確認 |
 //   | ------------------------------------------- | ---------------- | ---- |
 //   | 編集対象が変わる（別の地物・別の錨・別の年）| 捨てる前に聞く   | 出す |
+//   | 同じ年の中で、効いている錨が替わる月日へ移る（一覧で錨を選んでいても） | 捨てる前に聞く | 出す（B538） |
 //   | 対象が解決できなくなった（選択解除・不在年）| 捨てる前に聞く   | 出す |
 //   | 自分の保存が成功した直後                    | 黙って追従       | 出さない（失われるものが無い、教訓 5.53） |
-//   | 取り消し／やり直し                          | 黙って捨てる     | 出さない（ドメインの巻き戻しのほうが強い） |
+//   | 確認で［元の場所へ戻る］を選んだ            | 入力した項目だけ残す | 出さない（ほかの項目は今の確定値に合わせる。戻った所の歴史の錨が替わっていれば、存続期間の入力は残らないと、確認の文で先に言う） |
+//   | 編集対象は同じまま確定値が変わる（取り消し／やり直し・ほかの歴史の錨の削除など） | 入力した項目だけ残す | 出さない（ほかの項目は今の確定値に合わせる） |
+//   | 取り消し／やり直しで編集対象の歴史の錨が替わる（錨を作った保存の取り消しなど） | 捨てる前に聞く | 出す（戻ると、変えた項目が残る。存続期間の入力は残らないと、確認の文で先に言う） |
+//   | ［保存］が断られた・確認や重なりの解決をやめた | そのまま残す  | 出さない |
+//   | 入力のある存続期間の歴史の錨を消す          | 捨てる前に聞く   | 出す（影響の確認の後、確定の前。B29） |
+//   | 歴史の錨を消すと、見ている年に地物が存在しなくなる | 捨てる前に聞く | 出す（同上。後では戻れない） |
+//   | 名前などだけの入力があるまま、ほかの形で歴史の錨を消す | 捨てる前に聞く | 出す（確定の後。戻ると入力が残る） |
 //   | 鍵を「読むだけ」にする                      | 捨てる前に聞く   | 入口で出す（B414） |
 //   | プロジェクトを開く／新規                    | 捨てる前に聞く   | 出す（下の注記） |
-//   | 形を確定して名前の入力へ進む                | 隠して残す       | 出さない（B415。確認が立てば右の欄を見せる） |
+//   | 設定の保存で年が範囲へ寄る・姿が変わる      | 捨てる前に聞く   | 設定の画面の中で、保存する前に出す（B400・B492） |
+//   | 形を確定して名前の入力へ進む                | 隠して残す       | 出さない（B415。確認は右の欄の外に出るので、立っても隠したまま） |
 //
-// **注記（プロジェクトの読み込み）**: 読み込みは選択を消すので、この画面からは
-// 「編集対象が変わった」と見分けが付かない。素性欄へ「いま読み込んだ」を伝える合図が
-// まだ無いためで、結果として確認が出る（捨てはする＝K-5 は守られる）。ただし
-// ［元の場所へ戻る］は新しいプロジェクトに居ない地物を選び直すので、
-// 「選択された地物が見つかりません」になる。合図を通すのは増分 6（現状.md に申し送り）。
+// **注記（プロジェクトの読み込み）**: 読み込みは選択を消すので、確認は
+// 「編集対象が変わった」経路で出る（捨てはする＝K-5 は守られる）。打ちかけた
+// 時点の読み込み回数（`projectLoadNonce`）を出所に覚え、開き直した後は
+// ［元の場所へ戻る］を押せなくして理由を言う（B32。新しいプロジェクトに同じ
+// id の地物が居ても、それは打っていた地物ではない）。
 //
-// 確認が出ているあいだは **背後の編集経路をすべて止める**: 保存ボタン・存続期間の操作・
-// 地物の削除はこのパネルの中で、Ctrl+K / Delete などの鍵盤は `onDraftConfirmChange` で
-// ホストの `shortcutsSuspended` に載せて止める（教訓 5.14）。
+// 確認は画面全体を覆う（器はほかの確認と同じ `ImpactConfirmDialog`。出すのは
+// `PropertyDraftConfirm`）。答えるまで、地図・一覧・時間軸・設定・鍵盤のどれも背後へ届かない。
 //
 // The panel holds NO map-draw state in React (技術方針 2.3); it reads the store.
 
@@ -66,11 +73,12 @@ import type { Calendar } from '../../domain/time/calendar';
 import { compare as compareNormalizedTime } from '../../domain/time/normalized';
 import { carriedAttributesOf, carryForwardTargets, nextDivergingEntry } from '../../domain/editing/carry-forward';
 
-import { sameDeferredIntentTime } from '../shell/deferred-intent';
 import { canEdit } from '../shell/permissions';
+import type { StatusMessageStore } from '../shell/status-message';
 import type { MoveTime, SessionStore } from '../state/store';
 import { TIME_CHANGE_SOURCE } from '../state/store';
 import { clampToRange, formatTimePoint, formatYear } from '../timeline/time-display';
+import { useRowTimeMove } from '../timeline/useRowTimeMove';
 
 import { DELETE_TARGET_KIND } from '../../domain/deletion';
 
@@ -97,10 +105,25 @@ import type {
   EditDispatch,
   FeatureLookup,
   GoverningAnchorSeries,
+  ImmediateIntervalIntent,
+  PropertyEditIntent,
   PropertyEditValues,
 } from './contracts';
 import { DETAIL_DOCUMENT_PLAN, planDetailDocumentEdit } from './detail-document';
-import { buildEditIntent, isNoOpEdit, propertyValuesEqual, valuesFromFeature } from './edit-intent';
+import { buildEditIntent, isNoOpEdit, sameTextValues, valuesFromFeature } from './edit-intent';
+import {
+  changedIntervalFields,
+  intervalDraftOf,
+  intervalDraftsEqual,
+  NO_INTERVAL_CHANGE,
+  propertyDraftsEqual,
+  propertySaveSteps,
+  readIntervalDraft,
+  rebasePropertyDraft,
+  type IntervalDraft,
+  type IntervalReading,
+  type PropertyDraft,
+} from './interval-draft';
 import {
   decideEditPlan,
   saveEffectOf,
@@ -109,7 +132,7 @@ import {
   type EditPlan,
 } from './edit-plan';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, detailDocumentTooLongMessage, featureKindJaLabel } from './messages';
-import type { DeselectApproval, DraftChangeBlocker, DraftChangeGuard, PropertyDraftStatusStore, SettingsDraftProbe } from './draft-status';
+import type { DeselectApproval, DraftChangeGuard, PropertyDraftStatusStore, SettingsDraftProbe } from './draft-status';
 import type { NameFieldFocusStore } from './name-focus';
 import {
   DISPLAY_KIND,
@@ -125,7 +148,7 @@ export interface PropertyPanelProps<S> {
   /**
    * HB3-12: the存続期間編集 dispatch (U09 changeStart / setEnd / deleteAnchor). When
    * wired AND the form is editable the anchor section shows a per-anchor存続期間 editor
-   * (move 開始/終了, 継続中, この錨を削除); when omitted the section stays the read-only
+   * (開始・終了・継続中 are saved with ［保存］; この錨を削除 asks first); when omitted the section stays the read-only
    * view (honest-stub discipline — no dead control, 教訓 5.7).
    */
   readonly anchorIntervalDispatch?: AnchorIntervalEditDispatch;
@@ -193,14 +216,6 @@ export interface PropertyPanelProps<S> {
    */
   readonly resolveLengthKm?: (featureId: FeatureId) => number | undefined;
   /**
-   * 打ちかけを捨てるかどうかの確認（N-04）が開いた／閉じたことをホストへ伝える
-   * （増分 2 の手直し A4 (c)）。ホストはこれを `shortcutsSuspended` に OR して、
-   * 確認が出ているあいだ Ctrl+K・Delete・Ctrl+Z などの大域ショートカットを止める。
-   * 右クリックメニューの `onOpenChange` と同じ形（教訓 5.14: 重なる UI は入力を
-   * 受ける層も同時に設計する）。未配線でも確認そのものは動く（honest stub）。
-   */
-  readonly onDraftConfirmChange?: (open: boolean) => void;
-  /**
    * 素性欄の中で「本物の板」が出ている間、そう名乗る口（司令塔の決定 (13)）。
    * いまは錨の削除の確認が使う。名乗らないと背後で Ctrl+Z / Delete が走る。
    */
@@ -228,6 +243,8 @@ export interface PropertyPanelProps<S> {
    * ときだけ呼ぶ。**作業のまとまりが無ければホストが何もしない**（ここは可否を知らない）。
    */
   readonly onAdvanceBundle?: () => void;
+  /** 状態行。歴史の錨の行から年を動かせなかった理由を出す。 */
+  readonly statusMessages?: StatusMessageStore;
 }
 
 /**
@@ -242,17 +259,22 @@ function shownName(feature: Feature): string {
 
 /** 打ちかけの下書きが捨てられそうになったときに握っておく文脈（N-04）。 */
 interface DraftOrigin {
-  readonly deselectApproval?: (DeselectApproval & { readonly requestedAt: TimePoint }) | undefined;
+  /** 選択を外す前に聞いた確認。選択も年もまだ動いていないので、［元の場所へ戻る］は閉じるだけ。 */
+  readonly deselectApproval?: DeselectApproval | undefined;
   readonly featureId: FeatureId;
-  readonly anchorId: AnchorId | null;
+  /** 利用者が一覧で選んでいた歴史の錨（戻るときに選び直す。選んでいなければ null）。 */
+  readonly selectedAnchorId: AnchorId | null;
   readonly time: TimePoint;
   readonly featureName: string;
+  /** 地物の存在しない年で、存続期間だけを打っていたか（B268 の歴史の錨の欄）。 */
+  readonly absent: boolean;
+  /** 打ちかけた時点のプロジェクトの読み込み回数。開き直すと戻り先は別のプロジェクトになる（B32）。 */
+  readonly projectLoadNonce: number;
   /** 記録を変える操作の途中で止めたとき、［入力中の内容を捨てる］のあとに続ける手（B156）。 */
-  readonly then?: (() => boolean | void) | undefined;
-  readonly onApprovalBlocked?: (() => void) | undefined;
-  /** この確認が開いている間に来た操作を断るときの知らせ（B423）。 */
-  readonly onBlockedByOpenConfirm?: (() => void) | undefined;
-  /** 返事の時点で確認する。別の確認が開いているかの判定には使わない。 */
+  readonly then?: ((discard: () => void) => boolean | void) | undefined;
+  /** 真なら、続ける手が通ったときだけ入力を捨てる（断られたら入力を残す。B423）。 */
+  readonly keepDraftIfRefused?: boolean | undefined;
+  /** 返事の時点で確認する。偽なら入力を残し、続ける手も走らせない。 */
   readonly validateBeforeDiscard?: (() => boolean) | undefined;
 }
 
@@ -265,22 +287,37 @@ function propertyEditorAnchorId(
   return resolved.kind === 'present' ? resolved.entry.anchor.id : null;
 }
 
-function propertyEditorKey(featureId: FeatureId | null, anchorId: AnchorId | null, year: number): string {
+/**
+ * 編集対象の鍵: 地物 × 欄に出している錨 × その時点の姿を決めている錨 × 年。
+ *
+ * - 年を入れるのは、錨が 1 本しか無い地物でも、年が違えば保存の行き先が変わるから（N-04）。
+ * - 一覧で選んだ錨は時点が動いても替わらないので、効いている錨も入れる。入れないと、同じ年の中の月日の移動で
+ *   名前などの元の値が替わっても同じ編集対象に見え、入力を黙って差し替える（B538）。
+ * - `feature` はその時点の姿。集約地物は、自分の錨が続いていても下位領域が居なくなると存在しないので、
+ *   錨だけでは見分けられない。
+ */
+function propertyEditorKey(
+  featureId: FeatureId | null, feature: Feature | null, series: AnchorSeries | null,
+  selected: AnchorId | null, time: TimePoint, calendar: Calendar,
+): string {
+  const shown = propertyEditorAnchorId(series, selected, time, calendar);
+  const inEffect = feature === null ? null : propertyEditorAnchorId(series, null, time, calendar);
   // id は任意の文字列を許すので、区切りでつなぐと別の編集対象が同じ鍵になりうる（B308）。
   // id が無い場合（null）と空文字の id も区別する。
   return stringTupleKey([
     featureId === null ? null : String(featureId),
-    anchorId === null ? null : String(anchorId),
-    year,
+    shown === null ? null : String(shown),
+    inEffect === null ? null : String(inEffect),
+    time.year,
   ]);
 }
 
 /** 下書きの種（作り直しの判定に使う）。 */
 interface DraftSeed {
-  /** 種を作ったときの編集対象（地物 × 錨 × 年）。 */
+  /** 種を作ったときの編集対象（{@link propertyEditorKey}）。 */
   readonly key: string;
   /** 種になった値（＝そのときの確定済みの姿）。 */
-  readonly baseline: PropertyEditValues;
+  readonly baseline: PropertyDraft;
   /** 打ちかけを「元の場所へ戻す」ために覚えておく文脈。 */
   readonly origin: DraftOrigin | null;
 }
@@ -298,6 +335,14 @@ const EMPTY_VALUES: PropertyEditValues = {
   borderColor: '',
   paletteTheme: '',
 };
+
+/** 確定済みの姿から作る下書きの初めの値。 */
+function confirmedDraft(feature: Feature | null, series: AnchorSeries | null, anchorId: AnchorId | null): PropertyDraft {
+  return {
+    values: feature === null ? EMPTY_VALUES : valuesFromFeature(feature),
+    interval: intervalDraftOf(series?.entries.find((entry) => entry.anchor.id === anchorId)),
+  };
+}
 
 export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const {
@@ -345,6 +390,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const currentTime = useStore(store, (s) => s.currentTime);
   const timelineMin = useStore(store, (s) => s.timelineMin);
   const timelineMax = useStore(store, (s) => s.timelineMax);
+  const projectLoadNonce = useStore(store, (s) => s.projectLoadNonce);
   // The committed domain root (F1). Subscribed here so the panel re-renders on a
   // committed-domain swap AND so the memos below can key on it — an edit swaps the
   // root but leaves the selection + the current time unchanged, and the production
@@ -499,15 +545,24 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 教訓 5.6 / 5.15: anchor selection syncs the session current time to the
   // anchor START via the SAME setCurrentTime action every time path uses.
   // 印は移動の続きとして渡す ―― 下書きの板で年が止まったら、印も動かない（B112）。
+  //
+  // 時間軸の範囲の外の行では、年を動かさずに理由を言う（B533）。存続期間を編集できるときだけは印を
+  // 移す ―― 存続期間の欄は印の付いた歴史の錨にしか出ないので、移さないと、範囲の外の歴史の錨の
+  // 開始・終了を直す手と削除する手が無くなる。
   const onMoveTime = props.onMoveTime;
+  const moveToAnchorRow = useRowTimeMove(store, calendar, props.statusMessages, onMoveTime);
+  const intervalEditableRef = useRef(false);
   const handleSelectAnchor = useCallback(
     (entry: AnchorEntry, andThen?: () => void) => {
-      (onMoveTime ?? store.getState().setCurrentTime)(entry.start, TIME_CHANGE_SOURCE.AnchorSync, () => {
+      const mark = (): void => {
         setSelectedAnchorId(entry.anchor.id);
         andThen?.();
+      };
+      moveToAnchorRow(entry.start, mark, () => {
+        if (intervalEditableRef.current) mark();
       });
     },
-    [store, onMoveTime],
+    [moveToAnchorRow],
   );
 
   // 時刻レールの右クリック「この錨の開始年を変える」（項目 6）。錨表の行を選んだのと
@@ -551,50 +606,62 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     });
   }, [currentTime, governing, feature, calendar, existence]);
 
-  // --- 下書き（名前・種別ラベル・参照名・見た目・作業メモ、設計書 §C.6） ------
-  const baseline = useMemo<PropertyEditValues>(
-    () => (feature === null ? EMPTY_VALUES : valuesFromFeature(feature)),
-    [feature],
+  // --- 下書き（名前・種別ラベル・参照名・見た目・作業メモ・存続期間、設計書 §C.6） ------
+  const baseline = useMemo<PropertyDraft>(
+    () => confirmedDraft(feature, displaySeries, effectiveAnchorId),
+    [feature, displaySeries, effectiveAnchorId],
   );
   /** いま打っている場所（打ちかけを「元へ戻す」ために覚えておく、N-04）。 */
   const origin = useMemo<DraftOrigin | null>(() => {
-    if (targetFeatureId === null || feature === null) return null;
+    if (targetFeatureId === null || (feature === null && baseline.interval === null)) return null;
     return {
       featureId: targetFeatureId,
-      anchorId: effectiveAnchorId,
+      selectedAnchorId,
       time: currentTime,
-      featureName: shownName(feature),
+      featureName: feature === null ? (absentName ?? PROPERTY_STRINGS.unnamedFeature) : shownName(feature),
+      absent: feature === null,
+      projectLoadNonce,
     };
-  }, [targetFeatureId, feature, effectiveAnchorId, currentTime]);
-  // 編集対象の同一性: 地物 × 錨 × **年**。年を鍵に入れるのは、錨が 1 本しか無い地物でも
-  // 「1200 年で打って 1500 年へ移った」ら保存の行き先が変わるからである（N-04）。
-  const editTargetKey = propertyEditorKey(targetFeatureId, effectiveAnchorId, currentTime.year);
+  }, [targetFeatureId, feature, baseline.interval, absentName, selectedAnchorId, currentTime, projectLoadNonce]);
+  const editTargetKey = useMemo(
+    () => propertyEditorKey(targetFeatureId, feature, displaySeries, selectedAnchorId, currentTime, calendar),
+    [targetFeatureId, feature, displaySeries, selectedAnchorId, currentTime, calendar],
+  );
 
   // 初回の種も **打っている場所を覚える**。null のままにしていたときは、選んでから
   // 一度も対象が変わっていない状態で打ちかけを捨てていた（N-04 が効かない）。
   const [seed, setSeed] = useState<DraftSeed>({ key: editTargetKey, baseline, origin });
-  const [draft, setDraft] = useState<PropertyEditValues>(baseline);
-  // 値を元に戻しても文字の履歴は残る（B393）。値の汚れや確認の条件とは別に持つ。
-  const [fieldHistory, setFieldHistory] = useState<{
-    seed: DraftSeed;
-    time: TimePoint;
-    fields: ReadonlySet<'name' | 'kindLabel' | 'referenceName'>;
-  } | null>(null);
-  // 増分 8E の再手直し（G-15 / 再検証 3-1）: 「この下書きで 1 度、自動配色を OFF にしたか」。
-  // **下書きと同じ場所** に持ち、下書きを作り直すところ（`setDraft(baseline)` の 4 か所）で一緒に
-  // 消す。「見た目」の欄の部品に持たせると、選択を外す・居ない年へ動いたときに部品だけが外れて
-  // 覚えが消え、確認の［残す］で生き残った下書きの打った色が、次の ON → OFF で上書きされた。
+  const [draft, setDraft] = useState<PropertyDraft>(baseline);
+  // 欄に打った文字の Ctrl+Z の履歴が、どの下書き・どの時点のものか。変わったら `key` を進めて履歴を捨てる
+  // （`shell/text-history.ts`）。値を元に戻しただけでは捨てない（B393）ので、値の汚れとは別に持つ。
+  const [textHistory, setTextHistory] = useState<{ seed: DraftSeed; time: TimePoint; key: number }>(
+    () => ({ seed, time: currentTime, key: 0 }),
+  );
+  const forgetTextHistory = useCallback(
+    () => setTextHistory((previous) => ({ ...previous, key: previous.key + 1 })),
+    [],
+  );
+  // 「この下書きで 1 度、自動配色を OFF にしたか」（G-15）。**下書きと同じ場所** に持ち、下書きを捨てる
+  // ところで一緒に消す。入力を残して新しい確定値の上へ移すとき（`carryDraftOver`）は、覚えも残す。
+  // 「見た目」の欄の部品に持たせると、選択を外す・存在しない年へ動いたときに部品だけが外れて覚えが消え、
+  // 確認の［元の場所へ戻る］で残った下書きの色が、次の ON → OFF で上書きされる。
   const [autoColorWentManual, setAutoColorWentManual] = useState(false);
   const markAutoColorWentManual = useCallback(() => setAutoColorWentManual(true), []);
   // 教訓 5.12: the save-failure / validation message is dedicated state. It is
-  // cleared by ONLY three契機 — a same-operation re-save attempt, an explicit
-  // dismiss, or a妥当値での再保存成功.
+  // cleared by ONLY four契機 — a same-operation re-save attempt, an explicit
+  // dismiss, a妥当値での再保存成功, or 別の書類の読み込み・新規作成（B534）.
   const [message, setMessage] = useState<string | null>(null);
+  useEffect(() => setMessage(null), [projectLoadNonce]);
   // N-04: 打ちかけを捨てる前の確認。null なら確認は出ていない。
   const [pendingDiscard, setPendingDiscard] = useState<DraftOrigin | null>(null);
+  // ［元の場所へ戻る］と答えた戻り先。戻った最初の描画で、入力をいまの確定値の上へ移す。
+  const [resuming, setResuming] = useState<DraftOrigin | null>(null);
+  // 道具の「描きかけを捨てますか」が先（所有者の決まり）。開いている間は、上の確認を画面に出さずに待つ。
+  const draftConfirmOpen = useStore(store, (s) => s.draftConfirmOpen);
+  const [waitingForTool, setWaitingForTool] = useState(false);
   /**
-   * **自分が保存した直後の値**（教訓 5.53 の例外はこれ 1 つだけ）。保存が成功すると
-   * 錨が 1 本増えて編集対象（地物×錨×年）が変わるので、素の「種と違う」判定では
+   * **自分が保存した直後の値**（教訓 5.53 の例外はこれと、捨てると答えた値だけ）。保存が成功すると
+   * 錨が 1 本増えて編集対象が変わるので、素の「種と違う」判定では
    * 自分で保存した直後に「入力中の内容が失われます」と聞かれる。
    *
    * 旧: 「いまの確定済みの姿とも違う」を条件に足していた。しかしそれだと
@@ -602,12 +669,46 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    * 「0 年へ B を保存する」という意図が消えていた（GPT#2）。例外の相手を
    * 「自分が保存した値」だけに絞ると、この穴が閉じる。
    */
-  const [savedValues, setSavedValues] = useState<PropertyEditValues | null>(null);
+  const savedRef = useRef<{ readonly seed: DraftSeed; readonly draft: PropertyDraft } | null>(null);
+  // 種を作り直せば印は自然に外れる。state にしないのは、重なりの解決の［適用］（打鍵や押下の外）で確定したとき、
+  // 記録の差し替えの描画が印の描画より先に走り、保存した内容について「捨てますか」と聞くため。
+  const justSaved =
+    savedRef.current !== null &&
+    savedRef.current.seed === seed &&
+    propertyDraftsEqual(draft, savedRef.current.draft, calendar);
 
   // 「打ちかけの内容がある」＝ **種にした姿と違う**こと（ただし自分の保存の直後を除く）。
-  const dirty =
-    !propertyValuesEqual(draft, seed.baseline) &&
-    !(savedValues !== null && propertyValuesEqual(draft, savedValues));
+  const dirty = !justSaved && !propertyDraftsEqual(draft, seed.baseline, calendar);
+  /** 存続期間に打ちかけがある歴史の錨。 */
+  const dirtyIntervalAnchorId =
+    justSaved || intervalDraftsEqual(draft.interval, seed.baseline.interval, calendar)
+      ? null
+      : (draft.interval?.anchorId ?? null);
+  /** ［元の場所へ戻る］を選んでも残せない存続期間の欄。戻った所の歴史の錨が、入力した歴史の錨と違うときの、変えた欄の全部。 */
+  const lostOnReturn = useMemo(() => {
+    if (pendingDiscard === null) return [];
+    const series = anchorLookup.anchorSeriesOf(pendingDiscard.featureId);
+    const anchorId = propertyEditorAnchorId(series, pendingDiscard.selectedAnchorId, pendingDiscard.time, calendar);
+    return anchorId === draft.interval?.anchorId
+      ? []
+      : changedIntervalFields(draft.interval, seed.baseline.interval, calendar);
+  }, [pendingDiscard, anchorLookup, domain, calendar, draft.interval, seed.baseline]);
+  /** 下書きを、いまの編集対象の確定済みの姿から作り直す。 */
+  const startOver = (): void => {
+    setSeed({ key: editTargetKey, baseline, origin });
+    setDraft(baseline);
+    setAutoColorWentManual(false); // 増分 8E の再手直し: 覚えも下書きと一緒に作り直す
+  };
+  /** 入力した項目だけを残して、下書きをいまの編集対象の確定済みの姿の上へ移す。 */
+  const carryDraftOver = (): void => {
+    const next: DraftSeed = { key: editTargetKey, baseline, origin };
+    setSeed(next);
+    setDraft(rebasePropertyDraft(draft, seed.baseline, baseline, calendar));
+    // 文字の欄の確定値が変わったら、履歴は前の確定値の頃の文字なので捨てる。残すと、取り消した名前が Ctrl+Z で戻る。
+    if (sameTextValues(seed.baseline.values, baseline.values)) {
+      setTextHistory((previous) => (previous.seed === seed ? { ...previous, seed: next } : previous));
+    }
+  };
 
   // **打ちかけの相手を外へ知らせる**（増分 4 の手直し B11）。一覧のその場編集は
   // 素性欄とまったく同じ保存の 1 本を通るので、素性欄が同じ地物を打ちかけていると
@@ -620,34 +721,30 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   );
   // 選択を外して出した確認では対象が空になるが、打ちかけは元の地物のものとして
   // 残っている。対象の空をそのまま渡すと「打ちかけ無し」と読まれ、確認の間に
-  // 終了・新規・開くをしても聞かずに入力が消えた。
+  // 窓を閉じると（確認が覆っていても届く）、聞かずに入力が消える。
   const draftOwnerId = pendingDiscard?.featureId ?? targetFeatureId;
   useLayoutEffect(() => {
-    draftStatus?.set(dirty ? draftOwnerId : null, replacementDraft);
-  }, [draftStatus, dirty, draftOwnerId, replacementDraft]);
+    draftStatus?.set(dirty ? draftOwnerId : null, replacementDraft, dirtyIntervalAnchorId);
+  }, [draftStatus, dirty, draftOwnerId, replacementDraft, dirtyIntervalAnchorId]);
   useLayoutEffect(() => () => { draftStatus?.set(null); }, [draftStatus]);
 
-  // 同じ編集先の確定値だけが動くとき、下の黙って追従する枝が打ちかけを作り直す。
-  // 設定の確定前にも、実際の種と錨の選び方で同じ問いを読めるようにする。
+  // 設定を保存すると入力が失われるかを、設定の確定前に、実際の種と錨の選び方で読めるようにする。
+  // 捨てる前の確認が開いている間は、確認が設定の上に出て先に答えるので、読む相手は居ない。
   const settingsDraftProbe = useMemo<SettingsDraftProbe | null>(() => {
-    const owner = pendingDiscard?.featureId ?? targetFeatureId;
-    if (!dirty || !canEdit(mode) || owner === null) return null;
-    const pinned = owner === targetFeatureId ? selectedAnchorId : null;
+    if (!dirty || pendingDiscard !== null || !canEdit(mode) || targetFeatureId === null) return null;
     return {
-      featureId: owner,
+      featureId: targetFeatureId,
       revision: replacementDraft,
-      pendingReturn: pendingDiscard?.deselectApproval?.requestedAt ?? pendingDiscard?.time ?? null,
-      wouldReset: (feature, series, time) => (
-        seed.key === propertyEditorKey(
-          owner, propertyEditorAnchorId(series, pinned, time, calendar), time.year,
-        ) ||
-        // 確認が開いている間は、錨の無い年に新しい錨ができて編集対象の錨だけが
-        // 差し替わる形も数える。数えないと配色の保存が通り、記録が変わったことで
-        // 確認の照合が古くなり、［入力中の内容を捨てる］が1回断られて2回押す形になる。
-        // 確認が開いていない形は今までどおり（保存後に確認が出て打ちかけを守る）。
-        (pendingDiscard !== null && seed.origin?.featureId === owner &&
-          seed.origin.time.year === time.year)
-      ) && !propertyValuesEqual(seed.baseline, feature === null ? EMPTY_VALUES : valuesFromFeature(feature)),
+      wouldLose: (feature, series, time) => {
+        const anchorId = propertyEditorAnchorId(series, selectedAnchorId, time, calendar);
+        return seed.key !== propertyEditorKey(targetFeatureId, feature, series, selectedAnchorId, time, calendar) ||
+          !propertyDraftsEqual(seed.baseline, confirmedDraft(feature, series, anchorId), calendar);
+      },
+      // 種の値へ戻すだけでよい。編集対象か確定値が動いた次の描画で、下の枝が今の姿へ作り直す。
+      discard: () => {
+        setDraft(seed.baseline);
+        setAutoColorWentManual(false);
+      },
     };
   }, [dirty, mode, targetFeatureId, pendingDiscard, seed, selectedAnchorId, calendar, replacementDraft]);
   useLayoutEffect(() => {
@@ -668,39 +765,61 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     if (!canEdit(mode)) {
       discardedForLock = true;
       setPendingDiscard(null);
-      setSeed({ key: editTargetKey, baseline, origin });
-      setDraft(baseline);
-      setAutoColorWentManual(false); // 増分 8E の再手直し: 覚えも下書きと一緒に作り直す
-      setSavedValues(null);
+      startOver();
     }
   }
 
-  if (!discardedForLock && pendingDiscard === null && seed.key !== editTargetKey) {
+  const waitsForTool = pendingDiscard !== null && draftConfirmOpen;
+  if (waitsForTool !== waitingForTool) {
+    setWaitingForTool(waitsForTool);
+    // 道具の答えで選択と年が入力していた所へ戻っていれば、もう聞かない。［元の場所へ戻る］と同じく入力を残す。
+    // 残せない入力があるなら、黙って落とさずに聞く。
+    // 記録を変える操作・選択を外す操作の途中で止めた確認は、場所が動いていなくても聞く。
+    if (!discardedForLock && !draftConfirmOpen && pendingDiscard !== null &&
+        pendingDiscard.then === undefined && pendingDiscard.deselectApproval === undefined &&
+        pendingDiscard.projectLoadNonce === projectLoadNonce && lostOnReturn.length === 0 &&
+        pendingDiscard.featureId === targetFeatureId &&
+        compareNormalizedTime(pendingDiscard.time, currentTime, calendar) === 0) {
+      setPendingDiscard(null);
+      setResuming(pendingDiscard);
+      setAnchorKey(pendingDiscard.featureId);
+      setSelectedAnchorId(pendingDiscard.selectedAnchorId);
+    }
+  }
+
+  let askingBeforeDiscard = pendingDiscard !== null;
+  if (resuming !== null) {
+    // 待つ間に記録が変わっていると、戻り先の錨や姿が入力を始めたときと違う。入力した項目だけを残して
+    // 編集対象を今のものへ付け替える。付け替えないと、同じ確認がまた出るか、下の枝が入力を消す。
+    // 戻れなかったとき（年の移動が止められたなど）は、次の描画で今までどおり聞く。
+    setResuming(null);
+    if (!discardedForLock && (feature !== null || resuming.absent) && resuming.featureId === targetFeatureId &&
+        resuming.projectLoadNonce === projectLoadNonce &&
+        compareNormalizedTime(resuming.time, currentTime, calendar) === 0 &&
+        (seed.key !== editTargetKey || !propertyDraftsEqual(seed.baseline, baseline, calendar))) {
+      carryDraftOver();
+    }
+  } else if (!discardedForLock && pendingDiscard === null && seed.key !== editTargetKey) {
     // 編集対象そのものが変わった（別の地物・別の錨・別の年・地物が解決できなくなった）。
     if (dirty && seed.origin !== null) {
       // **打ちかけがあるなら捨てない**。確認を出して利用者に決めてもらう（N-04）。
       // 本設計は時刻を動かす頻度が上がるので、黙って消すと被害が比例して増える。
       // 確認そのものは素性欄の枝の外に描く（地物が解決できないときにも出す、反証 F3）。
       setPendingDiscard(seed.origin);
+      askingBeforeDiscard = true;
     } else {
-      setSeed({ key: editTargetKey, baseline, origin });
-      setDraft(baseline);
-      setAutoColorWentManual(false); // 増分 8E の再手直し: 覚えも下書きと一緒に作り直す
-      setSavedValues(null);
+      startOver();
     }
   } else if (
     !discardedForLock &&
     pendingDiscard === null &&
-    !propertyValuesEqual(seed.baseline, baseline)
+    !propertyDraftsEqual(seed.baseline, baseline, calendar)
   ) {
-    // 同じ編集対象のまま、確定済みの姿だけが変わった（取り消し・やり直し・外部読み込み・
-    // 鍵を「読むだけ」にしたあとの読み直し）。**こちらは黙って追従する**のが正しい向きで
-    // ある（A9 / BH1-01。ドメインの巻き戻しは打ちかけより強い）。追従しないと、取り消した
-    // はずの名前が保存で復活した。捨てる契機の表は module 冒頭にある（K-5）。
-    setSeed({ key: editTargetKey, baseline, origin });
-    setDraft(baseline);
-    setAutoColorWentManual(false); // 増分 8E の再手直し: 覚えも下書きと一緒に作り直す
-    setSavedValues(null);
+    // 同じ編集対象のまま、確定済みの姿だけが変わった（取り消し・やり直し・ほかの歴史の錨の削除など）。入力した
+    // 項目だけを残し、触っていない項目は今の確定値に合わせる。合わせないと、取り消したはずの名前が保存で復活する。
+    // 残した入力が新しい記録と合わなければ、欄の下の断りと保存の断りがそのまま言う。
+    if (dirty) carryDraftOver();
+    else startOver();
   }
 
   // --- 引き継ぎの予告（A1 / 反証 F1。設計書 §D.3 の「危険と打ち消し方」） ------
@@ -721,7 +840,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         editTime,
         feature.id,
         before,
-        draft,
+        draft.values,
         calendar,
       ),
       diverging: nextDivergingEntry(
@@ -729,11 +848,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         editTime,
         feature.id,
         before,
-        draft,
+        draft.values,
         calendar,
       ),
     };
-  }, [feature, governing, editPlan.editTime, draft, calendar]);
+  }, [feature, governing, editPlan.editTime, draft.values, calendar]);
 
   const saveEffect = useMemo(
     () =>
@@ -747,7 +866,32 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   // 教訓 5.24 の裏面（A6 / GPT#6）: 「1500年に錨を作って保存」と書いてあるボタンが、
   // 値が同じだと黙って何もしない状態だった。**押せないことと、その代わりの一手を出す。**
-  const noOpDraft = feature !== null && isNoOpEdit(feature, draft);
+  const valuesChanged = feature !== null && !isNoOpEdit(feature, draft.values);
+  const intervalReading = useMemo<IntervalReading>(
+    () =>
+      targetFeatureId === null
+        ? NO_INTERVAL_CHANGE
+        : readIntervalDraft(
+            targetFeatureId,
+            draft.interval,
+            displaySeries?.entries.find((entry) => entry.anchor.id === effectiveAnchorId) ?? null,
+            displaySeries?.entries ?? [],
+            calendar,
+          ),
+    [targetFeatureId, draft.interval, displaySeries, effectiveAnchorId, calendar],
+  );
+  // 打った年でなく保存の結果を言う（続く期間の途中の終わりを継続中にしても、効く期間は変わらないなど）。
+  const intervalEffect = useMemo(() => {
+    const change = intervalReading.intents.length === 0
+      ? null
+      : (anchorIntervalDispatch?.describeIntervalChange?.(intervalReading.intents) ?? null);
+    return change === null
+      ? null
+      : PROPERTY_STRINGS.saveIntervalEffect(existenceLabelOf([change.before]) ?? '', existenceLabelOf([change.after]) ?? '');
+  }, [intervalReading.intents, anchorIntervalDispatch]);
+  // 存続期間だけの保存は見ている年に何も書かないので、月日つきの時点や地物の存在しない年でもできる。
+  const intervalOnly = intervalReading.changed && !valuesChanged;
+  const savable = editPlan.savable || intervalOnly;
 
   // A4 (c): 確認が開いているあいだ、ホストは大域ショートカットを止める。開閉が変わった
   // ときだけ伝える（描画のたびに呼ぶと親が無駄に再描画する）。
@@ -769,42 +913,24 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     [onModalChange],
   );
 
-  const { onDraftConfirmChange } = props;
-  const draftConfirmOpen = pendingDiscard !== null;
-  const draftConfirmOpenRef = useRef(draftConfirmOpen);
-  draftConfirmOpenRef.current = draftConfirmOpen;
-  useEffect(() => {
-    onDraftConfirmChange?.(draftConfirmOpen);
-  }, [onDraftConfirmChange, draftConfirmOpen]);
-  useEffect(
-    () => () => {
-      // 素性欄が外れるときは必ず解除する（教訓 5.2: 一時状態は全経路で捨てる）。
-      onDraftConfirmChange?.(false);
-    },
-    [onDraftConfirmChange],
-  );
-
   // 下書きが採用している地物・錨・確定値と、実際に打った時点にだけ従う。
-  // 聞いている途中なら手元の覚えは残し、移動が確定したら同じ年内でも捨てる。
-  const fieldHistoryHere = fieldHistory !== null && fieldHistory.seed === seed &&
-    fieldHistory.time.granularity === currentTime.granularity &&
-    compareNormalizedTime(fieldHistory.time, currentTime, calendar) === 0;
-  if (fieldHistory !== null && !fieldHistoryHere && pendingDiscard === null) setFieldHistory(null);
+  // 捨ててよいかを聞いている途中なら履歴は残し、移動が確定したら同じ年内でも捨てる。
+  // 未確定の変更があって同じ下書きが続く間は、時点だけが動いても捨てない（打った文字が残っているため）。
+  const textHistoryHere = textHistory.seed === seed &&
+    textHistory.time.granularity === currentTime.granularity &&
+    compareNormalizedTime(textHistory.time, currentTime, calendar) === 0;
+  if (!textHistoryHere && !askingBeforeDiscard) {
+    if (dirty && textHistory.seed === seed) setTextHistory((previous) => ({ ...previous, time: currentTime }));
+    else setTextHistory({ seed, time: currentTime, key: textHistory.key + 1 });
+  }
 
   const patchDraft = useCallback((next: Partial<PropertyEditValues>) => {
-    const edited = (['name', 'kindLabel', 'referenceName'] as const)
-      .filter((field) => next[field] !== undefined);
-    if (edited.length > 0) {
-      setFieldHistory((previous) => {
-        const sameTarget = previous !== null && previous.seed === seed &&
-          previous.time.granularity === currentTime.granularity &&
-          compareNormalizedTime(previous.time, currentTime, calendar) === 0;
-        if (sameTarget && edited.every((field) => previous.fields.has(field))) return previous;
-        return { seed, time: currentTime, fields: new Set([...(sameTarget ? previous.fields : []), ...edited]) };
-      });
-    }
-    setDraft((prev) => ({ ...prev, ...next }));
-  }, [seed, currentTime, calendar]);
+    setDraft((prev) => ({ ...prev, values: { ...prev.values, ...next } }));
+  }, []);
+
+  const changeInterval = useCallback((interval: IntervalDraft) => {
+    setDraft((prev) => ({ ...prev, interval }));
+  }, []);
 
   const patchDetailDocument = useCallback(
     (next: string) => {
@@ -826,89 +952,48 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     }
     const then = pendingDiscard?.then;
     setPendingDiscard(null);
+    // 続ける手が重なりの解決で止まったら、確定したときに、保存した直後と同じく黙って作り直す。
+    const discardLater = (): void => {
+      savedRef.current = { seed, draft };
+    };
     // B423: 古くなった削除を断ったら、素性の入力もそのままにする。
-    if (pendingDiscard?.onApprovalBlocked !== undefined && then?.() !== true) return;
+    if (pendingDiscard?.keepDraftIfRefused === true && then?.(discardLater) !== true) return;
     setSeed({ key: editTargetKey, baseline, origin });
     setDraft(baseline);
-    setAutoColorWentManual(false); // 増分 8E の再手直し: 覚えも下書きと一緒に作り直す
-    setSavedValues(null);
+    setAutoColorWentManual(false);
     // 判断用のメッセージは残す（教訓 5.12: 3 つの契機に「対象の変更」は入らない）。
     // 記録を変える操作の途中で止めていたなら、捨てたあとに続ける（B156）。
-    if (pendingDiscard?.onApprovalBlocked === undefined) then?.();
-  }, [editTargetKey, baseline, origin, pendingDiscard]);
+    if (pendingDiscard?.keepDraftIfRefused !== true) then?.(discardLater);
+  }, [editTargetKey, baseline, origin, pendingDiscard, seed, draft]);
 
   // 記録を変える操作（時刻レール・地図の右クリックの「終わったことにする」など）を、打ちかけがあれば
-  // この板で止める（B156）。手は毎描画で最新を指すので、預けるのは 1 回でよい。
+  // この確認で止める（B156）。手は毎描画で最新を指すので、預けるのは 1 回でよい。
+  //
+  // 確認は画面全体を覆うので、開いている間に利用者の次の操作は来ない。それでも開いている間に
+  // 手が届いたら（先に出ていた別の確認の続きなど）、開いている確認を書き替えず、届いた手も進めない。
+  // 続きの側は、裏で書類・記録が替わったことを自分で見て先に断る（`deferred-intent.ts`）。
   const askBeforeChangeRef = useRef<DraftChangeGuard>(() => false);
-  const readChangeBlockerRef = useRef<DraftChangeBlocker>(() => undefined);
-  // B423: 先に開いている確認に断られる操作へ、「状況が変わった」ではなく
-  // 確認が開いていることを理由として告げる。知らせの手は、来た操作・先の確認の順で引く。
-  const changeBlocker = (
-    incoming?: () => void,
-    incomingOpenConfirm?: () => void,
-  ): (() => void) | undefined => {
-    if (pendingDiscard === null) return undefined;
-    const cannotCohabit = pendingDiscard.deselectApproval !== undefined ||
-      pendingDiscard.onApprovalBlocked !== undefined || incoming !== undefined;
-    if (!cannotCohabit) return undefined;
-    return incomingOpenConfirm ?? pendingDiscard.onBlockedByOpenConfirm ??
-      pendingDiscard.deselectApproval?.onBlockedByOpenConfirm ??
-      pendingDiscard.deselectApproval?.onBlocked ?? incoming ??
-      pendingDiscard.onApprovalBlocked;
-  };
-  // 比べる相手は打ちかけの持ち主（draftOwnerId）に揃える。確認が出ている間に
-  // 選び直すと、いま選んでいる地物と持ち主が食い違う。呼び出し側は持ち主で
-  // 聞いてくるので、いま選んでいる地物と比べると、選び直した先への削除・
-  // 終了・記録作成が確認に答える前に確定してしまう。
-  readChangeBlockerRef.current = (featureId) =>
-    dirty && featureId === draftOwnerId && seed.origin !== null ? changeBlocker() : undefined;
-  askBeforeChangeRef.current = (featureId, proceed, onApprovalBlocked, validateBeforeDiscard, onBlockedByOpenConfirm) => {
+  askBeforeChangeRef.current = (featureId, proceed, options) => {
     if (!dirty || featureId !== draftOwnerId || seed.origin === null) return false;
-    const blocked = changeBlocker(onApprovalBlocked, onBlockedByOpenConfirm);
-    if (blocked !== undefined) {
-      blocked();
-      return true;
-    }
-    // 別の板がすでに出ているときは、その板への答えに操作を続けて預ける（黙って消さない）。
     if (pendingDiscard === null) {
-      setPendingDiscard({ ...seed.origin, then: proceed, onApprovalBlocked, validateBeforeDiscard, onBlockedByOpenConfirm });
-    } else {
-      const earlier = pendingDiscard.then;
-      if (earlier === proceed) return true; // 一覧の選択は最後の要求だけを再開する。
-      // 同じ返事を待つ手を重ねても、先にすべてを照合してから続ける。
-      const validateEarlier = pendingDiscard.validateBeforeDiscard;
       setPendingDiscard({
-        ...pendingDiscard,
-        validateBeforeDiscard: validateEarlier === undefined ? validateBeforeDiscard :
-          validateBeforeDiscard === undefined ? validateEarlier : () => validateEarlier() && validateBeforeDiscard(),
-        then: () => {
-          earlier?.();
-          proceed();
-        },
+        ...seed.origin,
+        then: proceed,
+        keepDraftIfRefused: options?.keepDraftIfRefused,
+        validateBeforeDiscard: options?.validateBeforeDiscard,
       });
     }
     return true;
   };
   useEffect(() => {
     if (draftStatus === undefined) return;
-    return draftStatus.setGuard(
-      (...args) => askBeforeChangeRef.current(...args),
-      (featureId) => readChangeBlockerRef.current(featureId),
-      () => draftConfirmOpenRef.current,
-    );
+    return draftStatus.setGuard((...args) => askBeforeChangeRef.current(...args));
   }, [draftStatus]);
 
   const askBeforeDeselectRef = useRef<(featureId: FeatureId, approval: DeselectApproval) => boolean>(() => false);
   askBeforeDeselectRef.current = (featureId, approval) => {
     if (!dirty || featureId !== draftOwnerId || seed.origin === null) return false;
-    if (pendingDiscard !== null) {
-      (approval.onBlockedByOpenConfirm ?? approval.onBlocked)();
-      return true;
-    }
-    setPendingDiscard({
-      ...seed.origin,
-      deselectApproval: { ...approval, requestedAt: store.getState().currentTime },
-    });
+    if (pendingDiscard === null) setPendingDiscard({ ...seed.origin, deselectApproval: approval });
     return true;
   };
   useEffect(() => draftStatus?.setDeselectGuard((featureId, approval) =>
@@ -920,10 +1005,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    * （バグ狩り 1-5）。押せなくして理由を言う。捨てる手は残す。
    */
   // 戻り先の時点を引ける口があれば、別の時点でも判定する（B156）。無ければ同じ時点だけ。
-  const deselectRequestedAt = pendingDiscard?.deselectApproval?.requestedAt;
-  const returnTime = deselectRequestedAt ?? pendingDiscard?.time;
+  const returnTime = pendingDiscard?.time;
   const keepUnavailable =
-    pendingDiscard === null || returnTime === undefined
+    pendingDiscard === null || returnTime === undefined || pendingDiscard.absent
       ? false
       : featureLookup.featureAtTime !== undefined
         ? featureLookup.featureAtTime(pendingDiscard.featureId, returnTime) === null
@@ -932,69 +1016,121 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           compareNormalizedTime(returnTime, currentTime, calendar) === 0;
   const originOutsideTimeline = returnTime !== undefined &&
     clampToRange(returnTime, timelineMin, timelineMax, calendar) !== returnTime;
-  // 戻るボタンのためだけに比較する。選択解除の承認は元のコールバックが確かめる。
-  const keepInPlace = deselectRequestedAt !== undefined &&
-    sameDeferredIntentTime(deselectRequestedAt, currentTime, calendar);
-  const keepUnavailableReason = keepInPlace ? null : keepUnavailable
-    ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
-    : originOutsideTimeline ? PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline : null;
+  const keepInPlace = pendingDiscard?.deselectApproval !== undefined;
+  // 打ちかけの間にプロジェクトを開き直したら、戻り先はもう無い（B32）。新しい
+  // プロジェクトに同じ id の地物が居ても、それは打っていた地物ではない。
+  const projectLoadedSinceDraft =
+    pendingDiscard !== null && pendingDiscard.projectLoadNonce !== projectLoadNonce;
+  const keepUnavailableReason = projectLoadedSinceDraft
+    ? PROPERTY_STRINGS.draftDiscardKeepProjectLoaded
+    : keepInPlace ? null : keepUnavailable
+      ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
+      : originOutsideTimeline ? PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline : null;
 
   /** 打ちかけを続けるために、打っていた場所へ戻る。 */
   const returnToDraftOrigin = useCallback(() => {
     const origin = pendingDiscard;
     setPendingDiscard(null);
-    if (origin === null || returnTime === undefined) return;
-    if (origin.deselectApproval !== undefined &&
-        sameDeferredIntentTime(origin.deselectApproval.requestedAt, store.getState().currentTime, calendar)) return;
+    if (origin === null || origin.projectLoadNonce !== projectLoadNonce) return;
+    setResuming(origin);
+    if (returnTime === undefined || origin.deselectApproval !== undefined) return;
     (onMoveTime ?? store.getState().setCurrentTime)(returnTime, TIME_CHANGE_SOURCE.AnchorSync, () => {
       if (origin.featureId !== targetFeatureId) store.getState().setActiveFeature(origin.featureId);
+      // 選んでいた歴史の錨も戻す。戻さないと、存続期間の入力の相手が別の錨になって捨てるしかなくなる。
+      setAnchorKey(origin.featureId);
+      setSelectedAnchorId(origin.selectedAnchorId);
     });
-  }, [pendingDiscard, store, targetFeatureId, calendar, returnTime, onMoveTime]);
+  }, [pendingDiscard, store, targetFeatureId, returnTime, projectLoadNonce, onMoveTime]);
+
+  // 確認は、地物が解決できないときにも出す（選択が外れた・その年に地物が居なくなった経路でも
+  // 打ちかけは失われうる）。答えの手は毎描画で最新を指す。
+  const draftConfirmAnswers = useRef({ keep: returnToDraftOrigin, drop: discardDraft });
+  draftConfirmAnswers.current = { keep: returnToDraftOrigin, drop: discardDraft };
+  const draftConfirmMessage = pendingDiscard === null || draftConfirmOpen ? null : [
+    PROPERTY_STRINGS.draftDiscardBody(
+      PROPERTY_STRINGS.draftOrigin(pendingDiscard.featureName, formatTimePoint(pendingDiscard.time)),
+    ),
+    ...(keepUnavailableReason === null && lostOnReturn.length > 0
+      ? [PROPERTY_STRINGS.draftDiscardIntervalLost(lostOnReturn)]
+      : []),
+  ].join('');
+  useLayoutEffect(() => {
+    draftStatus?.setDiscardConfirm(draftConfirmMessage === null ? null : {
+      message: draftConfirmMessage,
+      keepBlockedReason: keepUnavailableReason,
+      keep: () => draftConfirmAnswers.current.keep(),
+      drop: () => draftConfirmAnswers.current.drop(),
+    });
+  }, [draftStatus, draftConfirmMessage, keepUnavailableReason]);
+  useLayoutEffect(() => () => { draftStatus?.setDiscardConfirm(null); }, [draftStatus]);
 
   // --- 保存 ------------------------------------------------------------------
-  const handleSave = useCallback((): boolean => {
-    if (feature === null) {
-      setMessage(`${PROPERTY_STRINGS.saveFailedPrefix}${PROPERTY_TEXT.saveFailedTargetUnresolved}`);
-      return false;
+  /** 右サイドバーの入力を全部、1 回の取り消し単位で確定する。`andThen` は確定したときだけ走る。 */
+  const handleSave = useCallback((andThen?: () => void): void => {
+    if (intervalReading.refusal !== null) {
+      setMessage(intervalReading.refusal);
+      return;
     }
-    if (editPlan.editTime === null) {
-      setMessage(
-        `${PROPERTY_STRINGS.saveFailedPrefix}${editPlan.reason ?? PROPERTY_TEXT.saveFailedNotThisYear}`,
-      );
-      return false;
+    let attributes: PropertyEditIntent | null = null;
+    if (!intervalOnly) {
+      if (feature === null) {
+        setMessage(`${PROPERTY_STRINGS.saveFailedPrefix}${PROPERTY_TEXT.saveFailedTargetUnresolved}`);
+        return;
+      }
+      if (editPlan.editTime === null) {
+        setMessage(
+          `${PROPERTY_STRINGS.saveFailedPrefix}${editPlan.reason ?? PROPERTY_TEXT.saveFailedNotThisYear}`,
+        );
+        return;
+      }
+      // FR-98 の WRITE ガード（長すぎる作業メモ）。ドメインの RangeError は最後の防波堤で
+      // あって UX ではない。判定は単一真実源 planDetailDocumentEdit を通す（教訓 5.29）。
+      const docPlan = planDetailDocumentEdit(feature, draft.values.detailDocument);
+      if (docPlan.kind === DETAIL_DOCUMENT_PLAN.TooLong) {
+        setMessage(detailDocumentTooLongMessage(docPlan.length));
+        return;
+      }
+      // 教訓 5.24: no-op guard. 値が同じ保存は dispatch しない（幽霊の取り消しを作らない）。
+      // **Ctrl+K（この年に錨を作る）はこの関門に飲まれない別のコマンド**である（設計書 §D.3）。
+      if (!valuesChanged) {
+        setMessage(null);
+        // **値が同じでも「次へ」は進める**（設計書 §E.1 の V4）。220 件を送っている途中で
+        // 「この 1 件は直さなくてよい」と判断したとき、Enter で次へ行けないと詰まる。
+        andThen?.();
+        return;
+      }
+      attributes = buildEditIntent(feature, editPlan.editTime, draft.values);
     }
-    // 旧: 基本情報の開始年/終了年に対する WRITE 側の年境界ガード (bughunt 第12波 #2)。
-    // **入力欄そのものを無くしたので不要になった**（A7 / GPT#8）。飾りの年は読み取り
-    // 専用になり、保存には地物が持っている値がそのまま載る（読み込み時の schema が
-    // 既に範囲を保証している）。
-    // FR-98 の WRITE ガード（長すぎる作業メモ）。ドメインの RangeError は最後の防波堤で
-    // あって UX ではない。判定は単一真実源 planDetailDocumentEdit を通す（教訓 5.29）。
-    const docPlan = planDetailDocumentEdit(feature, draft.detailDocument);
-    if (docPlan.kind === DETAIL_DOCUMENT_PLAN.TooLong) {
-      setMessage(detailDocumentTooLongMessage(docPlan.length));
-      return false;
-    }
-    // 教訓 5.24: no-op guard. 値が同じ保存は dispatch しない（幽霊の取り消しを作らない）。
-    // **Ctrl+K（この年に錨を作る）はこの関門に飲まれない別のコマンド**である（設計書 §D.3）。
-    if (isNoOpEdit(feature, draft)) {
+    const committed = (): void => {
       setMessage(null);
-      // **値が同じでも「次へ」は進める**（設計書 §E.1 の V4）。220 件を送っている途中で
-      // 「この 1 件は直さなくてよい」と判断したとき、Enter で次へ行けないと詰まる。
-      return true;
-    }
-    try {
-      editDispatch.dispatchEdit(buildEditIntent(feature, editPlan.editTime, draft));
-      setMessage(null);
-      // 教訓 5.53: 保存が成功すると編集対象（地物×錨×年）が変わる。**いま保存した値**
+      // 教訓 5.53: 保存が成功すると編集対象が変わる。**いま保存した値**
       // だけを例外として覚えておき、次に対象が変わったときに黙って追従させる。
-      setSavedValues(draft);
-      setFieldHistory(null);
-      return true;
+      savedRef.current = { seed, draft };
+      forgetTextHistory();
+      andThen?.();
+    };
+    try {
+      if (intervalReading.intents.length > 0 && anchorIntervalDispatch !== undefined) {
+        setMessage(null);
+        anchorIntervalDispatch.dispatchPropertySave(
+          propertySaveSteps(intervalReading.intents, attributes, editPlan.kind === EDIT_PLAN_KIND.Overwrite),
+          committed,
+        );
+      } else if (attributes !== null) {
+        editDispatch.dispatchEdit(attributes);
+        committed();
+      }
     } catch (err) {
-      setMessage(`${PROPERTY_STRINGS.saveFailedPrefix}${String(err)}`);
-      return false;
+      setMessage(
+        intervalReading.changed
+          ? err instanceof Error ? err.message : String(err)
+          : `${PROPERTY_STRINGS.saveFailedPrefix}${String(err)}`,
+      );
     }
-  }, [feature, editPlan, draft, editDispatch]);
+  }, [
+    feature, editPlan, draft, seed, valuesChanged, intervalOnly, intervalReading,
+    editDispatch, anchorIntervalDispatch, forgetTextHistory,
+  ]);
 
   /**
    * 名前欄・種別欄の Enter =「**保存して次へ**」（設計書 §I.2 / §C.5）。
@@ -1008,15 +1144,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       // していたので、Enter を押しても何も起きず、なぜ保存できないのか（その年に錨が
       // 無い・読むだけ・値が同じ）が画面のどこにも出なかった。理由は保存ボタンの
       // 可否を決めている `decideEditPlan` が既に持っている（同じ 1 本、教訓 5.30）。
-      if (!editPlan.savable) {
+      if (!savable) {
         setMessage(editPlan.reason ?? PROPERTY_STRINGS.saveUnavailable);
         return;
       }
-      const saved = handleSave();
-      if (!saved || !advance) return;
-      onAdvanceBundle?.();
+      handleSave(advance ? onAdvanceBundle : undefined);
     },
-    [handleSave, editPlan.savable, editPlan.reason, pendingDiscard, onAdvanceBundle],
+    [handleSave, savable, editPlan.reason, pendingDiscard, onAdvanceBundle],
   );
 
   /** 年ちょうどでないときに、その年へ丸める（設計書 §D.3 の表の 4 行目）。 */
@@ -1026,9 +1160,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     (onMoveTime ?? store.getState().setCurrentTime)(rounded, TIME_CHANGE_SOURCE.NumericJump);
   }, [editPlan.roundedTime, store, onMoveTime]);
 
-  // HB3-12: dispatch a存続期間編集 intent through the host's command bridge.
-  const handleEditInterval = useCallback(
-    (intent: AnchorIntervalEditIntent): string | null => {
+  /** 影響の確認の後の、歴史の錨の削除。断られたら理由の文を返す。 */
+  const handleDeleteAnchor = useCallback(
+    (intent: ImmediateIntervalIntent): string | null => {
       if (anchorIntervalDispatch === undefined) return null;
       try {
         anchorIntervalDispatch.dispatchAnchorInterval(intent);
@@ -1045,15 +1179,16 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const editable = decision.editable && editingAllowed;
 
   // 存続期間の編集は **自分の系列** があるときだけ。
-  // 確認が出ているあいだは **背後の編集をすべて止める**（A4 (c) / GPT#2。教訓 5.14:
-  // 重なる UI は入力を受ける層も同時に設計する）。存続期間の操作・地物の削除・保存の
-  // 3 つはこの枝で、Ctrl+K と Delete などの鍵盤は下の `onDraftConfirmChange` で
-  // ホストの shortcutsSuspended に載せる。
+  // 確認が出ている間、この欄は「前の対象の入力」と「今の対象」を持ったままになる。確認は画面を
+  // 覆って焦点も取るが、焦点を置くのは開いたときの 1 回で、その後に名前欄へ焦点を入れる要求
+  // （束の送り・追加の確定）が届けば鍵盤はこの欄へ戻る。前の入力を今の対象へ書かないよう、
+  // 保存・存続期間の操作・削除はこの欄の中でも止める。
   const intervalEditable =
     anchorIntervalDispatch !== undefined &&
     editable &&
     ownSeries !== null &&
     pendingDiscard === null;
+  intervalEditableRef.current = intervalEditable;
 
   /**
    * 本物の存続期間（U-23: 正本は錨の並び）を 1 行にする（増分 2 の手直し B3）。
@@ -1205,8 +1340,18 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         calendar={calendar}
         selectedAnchorId={effectiveAnchorId}
         onSelectAnchor={handleSelectAnchor}
-        {...(intervalEditable
-          ? { featureId: targetFeatureId, onEditInterval: handleEditInterval }
+        {...(intervalEditable && draft.interval !== null
+          ? {
+              intervalEditing: {
+                featureId: targetFeatureId,
+                draft: draft.interval,
+                reading: intervalReading,
+                onDraftChange: changeInterval,
+                onDeleteAnchor: handleDeleteAnchor,
+                // 開始・終了の確定値が変わったら、この欄の履歴だけを捨てる。残すと、元に戻した年が Ctrl+Z で戻る。
+                textHistoryKey: `${textHistory.key} ${JSON.stringify(seed.baseline.interval)}`,
+              },
+            }
           : {})}
         {...(anchorIntervalDispatch?.describeAnchorDelete
           ? {
@@ -1227,45 +1372,110 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       />
     ) : null;
 
-  return (
-    <div className="property-panel" data-testid="property-panel" ref={rootRef}>
-      {/* N-04 の確認は **素性欄の枝の外**に描く。選択が外れた／その年に地物が居なく
-          なった経路でも打ちかけは失われうるのに、旧版は feature !== null の枝の中に
-          あったので確認そのものが出なかった（反証 F3）。 */}
-      {pendingDiscard !== null && (
-        <div
-          className="property-panel__draft-confirm"
-          role="alertdialog"
-          aria-label={PROPERTY_STRINGS.draftDiscardTitle}
-          data-testid="draft-discard-confirm"
-        >
-          <p>
-            {PROPERTY_STRINGS.draftDiscardBody(
-              PROPERTY_STRINGS.draftOrigin(
-                pendingDiscard.featureName,
-                formatTimePoint(pendingDiscard.time),
-              ),
-            )}
-          </p>
-          {keepUnavailableReason !== null && (
-            <p data-testid="draft-discard-keep-reason">{keepUnavailableReason}</p>
-          )}
-          <div className="property-panel__draft-confirm-buttons">
-            <button
-              type="button"
-              data-testid="draft-discard-keep"
-              disabled={keepUnavailableReason !== null}
-              title={keepUnavailableReason ?? undefined}
-              onClick={returnToDraftOrigin}
-            >
-              {PROPERTY_STRINGS.draftDiscardKeep}
-            </button>
-            <button type="button" data-testid="draft-discard-drop" onClick={discardDraft}>
-              {PROPERTY_STRINGS.draftDiscardDrop}
-            </button>
-          </div>
+  // 保存列。**素性欄の下端に固定**する（設計書 §C.6 / C7）。現物は保存ボタンの
+  // offsetTop が 755.8px で初期表示（高さ 362px）の外にあり、誰も見なかった
+  // （BH1-03）。押す前に行き先が読める文言はここに出る。存在しない年でも、歴史の錨の存続期間は直せるので出す。
+  const saveBar = (
+    <div className="property-panel__save-bar" data-testid="property-save-bar">
+      {message !== null && (
+        <div className="basic-info__message" role="alert" data-testid="save-message">
+          <span>{message}</span>
+          <button
+            type="button"
+            aria-label={PROPERTY_STRINGS.dismissMessage}
+            onClick={() => setMessage(null)}
+          >
+            ×
+          </button>
         </div>
       )}
+      {feature !== null && editPlan.reason !== null && !intervalOnly && (
+        <p
+          className="property-panel__save-reason"
+          data-testid="save-disabled-reason"
+          title={editPlan.reason}
+        >
+          {editPlan.reason}
+        </p>
+      )}
+      {/* 押すまでは一覧も時間軸も元のままなので、存続期間がどう変わるかをここで言う（B29）。 */}
+      {intervalEffect !== null && (
+        <p className="property-panel__save-effect" data-testid="save-effect-interval">
+          {intervalEffect}
+        </p>
+      )}
+
+      {/* **押す前に効く範囲を見せる**（A1 / 設計書 §D.3 の「危険と打ち消し方」）。
+          保存は後ろの錨が持つ「直す前の値の写し」も、次にその属性が本当に変わる
+          錨まで新値へ引き継ぐ。だから「いつまでこの姿が続くのか」を常に出す。 */}
+      {saveEffect.effectRange !== null && !intervalOnly && (
+        <p className="property-panel__save-effect" data-testid="save-effect-range">
+          {saveEffect.effectRange}
+        </p>
+      )}
+      {/* A6 / GPT#6: 値が変わっていないのに「錨を作って保存」と書いてあるボタンが
+          押せて、押しても黙って何も起きなかった。押せなくしたうえで、代わりの
+          一手（この年に錨だけ作る）を文字で出す。 */}
+      {editable && editPlan.savable && !valuesChanged && !intervalReading.changed && (
+        <p
+          className="property-panel__save-reason"
+          data-testid="save-no-change-note"
+          title={
+            editPlan.kind === EDIT_PLAN_KIND.NewAnchor
+              ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatTimePoint(currentTime))
+              : EDIT_PLAN_STRINGS.noChangeNote
+          }
+        >
+          {editPlan.kind === EDIT_PLAN_KIND.NewAnchor
+            ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatTimePoint(currentTime))
+            : EDIT_PLAN_STRINGS.noChangeNote}
+        </p>
+      )}
+      {/* 「この年に錨を作る」（Ctrl+K）。**現在時刻に錨が無いときだけ**出す
+          （設計書 §D.3）。値を変えない保存は何もしないので、「この年から同じ姿が
+          続く」を記録するにはこの入口が要る。 */}
+      {editable &&
+        feature !== null &&
+        onCreateAnchorHere !== undefined &&
+        editPlan.kind === EDIT_PLAN_KIND.NewAnchor && (
+          <button
+            type="button"
+            className="property-panel__create-anchor"
+            data-testid="create-anchor-here"
+            onClick={() => onCreateAnchorHere(feature.id)}
+          >
+            {EDIT_PLAN_STRINGS.createAnchorHereLabel(formatTimePoint(currentTime))}
+          </button>
+        )}
+      {editable && (
+        <div className="property-panel__save-row">
+          <button
+            type="button"
+            className="basic-info__save"
+            data-testid="save-button"
+            disabled={!savable || pendingDiscard !== null || (!valuesChanged && !intervalReading.changed)}
+            onClick={() => handleSave()}
+          >
+            {intervalOnly ? EDIT_PLAN_STRINGS.saveLabelPlain : saveEffect.saveLabel}
+          </button>
+          {editPlan.kind === EDIT_PLAN_KIND.NotYearAligned &&
+            editPlan.roundedTime !== null && (
+              <button
+                type="button"
+                className="property-panel__round-year"
+                data-testid="round-to-year-button"
+                onClick={handleRoundToYear}
+              >
+                {EDIT_PLAN_STRINGS.roundToYearLabel(formatYear(currentTime.year))}
+              </button>
+            )}
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="property-panel" data-testid="property-panel" ref={rootRef}>
       {feature === null && absentName !== null && absentState !== null ? (
         // **選択は保ったまま、居ない理由を名前で言う**（司令塔の決定 (12)）。終わらせた年
         // （以後）に「選択された地物が見つかりません。」と出すと、押した操作が失敗した
@@ -1297,6 +1507,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
             </p>
             {anchorSection}
           </div>
+          {intervalEditable && saveBar}
         </>
       ) : feature === null ? (
         <GuidanceMessage decision={decision} />
@@ -1354,14 +1565,12 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
             <BasicInfoForm
               feature={feature}
               editable={editable}
-              values={draft}
+              values={draft.values}
               onChange={patchDraft}
               nameInputRef={nameInputRef}
               onSubmit={handleSubmitField}
               pristine={!dirty}
-              nameTextHistory={fieldHistoryHere && fieldHistory.fields.has('name')}
-              kindLabelTextHistory={fieldHistoryHere && fieldHistory.fields.has('kindLabel')}
-              referenceNameTextHistory={fieldHistoryHere && fieldHistory.fields.has('referenceName')}
+              textHistoryKey={textHistory.key}
               onEscape={focusLedger}
               autoColorWentManual={autoColorWentManual}
               onAutoColorWentManual={markAutoColorWentManual}
@@ -1377,13 +1586,14 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
             {anchorSection}
 
             <DetailDocumentSection
-              // 下書きの作り直しは編集対象（地物×錨×年）が変わったときだけ。パネルが
+              // 下書きの作り直しは編集対象（`propertyEditorKey`）が変わったときだけ。パネルが
               // 下書きを持つので、ここは key で閲覧/編集の一時状態だけ捨てる（教訓 5.2）。
               key={`${String(targetFeatureId ?? 'none')}-${String(effectiveAnchorId ?? '')}`}
               feature={feature}
               editable={editable}
-              draft={draft.detailDocument}
+              draft={draft.values.detailDocument}
               onDraftChange={patchDetailDocument}
+              textHistoryKey={textHistory.key}
             />
 
             {/* **削除の入口 B**（設計書 §A.3 / 増分 7 の中身 5）。「全部の年から消す」は
@@ -1400,7 +1610,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                   onConfirm={onDeleteFeature}
                   refuseOpen={() => store.getState().refuseEditDuringLoad()}
                   editable={editable && pendingDiscard === null}
-                  featureName={feature.attributes.name}
+                  featureName={shownName(feature)}
                   {...(props.resolveDeleteImpact === undefined
                     ? {}
                     : { resolveImpact: () => resolveDeleteImpactRef(feature.id) })}
@@ -1410,102 +1620,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
             )}
           </div>
 
-          {/* 保存列。**素性欄の下端に固定**する（設計書 §C.6 / C7）。現物は保存ボタンの
-              offsetTop が 755.8px で初期表示（高さ 362px）の外にあり、誰も見なかった
-              （BH1-03）。押す前に行き先が読める文言はここに出る。 */}
-          <div className="property-panel__save-bar" data-testid="property-save-bar">
-            {message !== null && (
-              <div className="basic-info__message" role="alert" data-testid="save-message">
-                <span>{message}</span>
-                <button
-                  type="button"
-                  aria-label={PROPERTY_STRINGS.dismissMessage}
-                  onClick={() => setMessage(null)}
-                >
-                  ×
-                </button>
-              </div>
-            )}
-
-            {editPlan.reason !== null && (
-              <p
-                className="property-panel__save-reason"
-                data-testid="save-disabled-reason"
-                title={editPlan.reason}
-              >
-                {editPlan.reason}
-              </p>
-            )}
-
-            {/* **押す前に効く範囲を見せる**（A1 / 設計書 §D.3 の「危険と打ち消し方」）。
-                保存は後ろの錨が持つ「直す前の値の写し」も、次にその属性が本当に変わる
-                錨まで新値へ引き継ぐ。だから「いつまでこの姿が続くのか」を常に出す。 */}
-            {saveEffect.effectRange !== null && (
-              <p className="property-panel__save-effect" data-testid="save-effect-range">
-                {saveEffect.effectRange}
-              </p>
-            )}
-
-            {/* A6 / GPT#6: 値が変わっていないのに「錨を作って保存」と書いてあるボタンが
-                押せて、押しても黙って何も起きなかった。押せなくしたうえで、代わりの
-                一手（この年に錨だけ作る）を文字で出す。 */}
-            {editable && editPlan.savable && noOpDraft && (
-              <p
-                className="property-panel__save-reason"
-                data-testid="save-no-change-note"
-                title={
-                  editPlan.kind === EDIT_PLAN_KIND.NewAnchor
-                    ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatTimePoint(currentTime))
-                    : EDIT_PLAN_STRINGS.noChangeNote
-                }
-              >
-                {editPlan.kind === EDIT_PLAN_KIND.NewAnchor
-                  ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatTimePoint(currentTime))
-                  : EDIT_PLAN_STRINGS.noChangeNote}
-              </p>
-            )}
-
-            {/* 「この年に錨を作る」（Ctrl+K）。**現在時刻に錨が無いときだけ**出す
-                （設計書 §D.3）。値を変えない保存は何もしないので、「この年から同じ姿が
-                続く」を記録するにはこの入口が要る。 */}
-            {editable &&
-              onCreateAnchorHere !== undefined &&
-              editPlan.kind === EDIT_PLAN_KIND.NewAnchor && (
-                <button
-                  type="button"
-                  className="property-panel__create-anchor"
-                  data-testid="create-anchor-here"
-                  onClick={() => onCreateAnchorHere(feature.id)}
-                >
-                  {EDIT_PLAN_STRINGS.createAnchorHereLabel(formatTimePoint(currentTime))}
-                </button>
-              )}
-
-            {editable && (
-              <div className="property-panel__save-row">
-                <button
-                  type="button"
-                  className="basic-info__save"
-                  data-testid="save-button"
-                  disabled={!editPlan.savable || pendingDiscard !== null || noOpDraft}
-                  onClick={handleSave}
-                >
-                  {saveEffect.saveLabel}
-                </button>
-                {editPlan.kind === EDIT_PLAN_KIND.NotYearAligned &&
-                  editPlan.roundedTime !== null && (
-                    <button
-                      type="button"
-                      className="property-panel__round-year"
-                      data-testid="round-to-year-button"
-                      onClick={handleRoundToYear}
-                    >
-                      {EDIT_PLAN_STRINGS.roundToYearLabel(formatYear(currentTime.year))}
-                    </button>
-                  )}
-              </div>
-            )}
-          </div>
+          {saveBar}
         </>
       )}
     </div>

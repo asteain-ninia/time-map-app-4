@@ -114,6 +114,8 @@ export interface AppBench {
   readonly click: (testId: string) => Promise<void>;
   /** 地図の上の道具の入力層を、地理座標で押す。 */
   readonly tap: (layerTestId: string, lon: number, lat: number) => Promise<void>;
+  /** 地図の上の道具の入力層で、ポインタを地理座標へ動かす（押さない）。描き直しが済むまで待つ。 */
+  readonly hover: (layerTestId: string, lon: number, lat: number) => Promise<void>;
   /** 地図の上を、地理座標で引く（頂点・動かすの道具）。 */
   readonly drag: (from: readonly [number, number], to: readonly [number, number]) => Promise<void>;
   /** 地図の上の入力層を、地理座標で右クリックする。 */
@@ -125,11 +127,17 @@ export interface AppBench {
   readonly text: (testId: string) => string;
 }
 
+/** 検査ごとに描画フレームの待ち方を選べる。既定の検査台の待ち方は変えない。 */
+export interface AppBenchTiming {
+  readonly waitForHover?: () => Promise<void>;
+}
+
 /** App を描いて、書類を 1 つ開くまでを行う。`latestStore` は検査が控えた店を返す。 */
 export async function mountApp(
   latestStore: () => StoreApi<SessionStore<DomainProject>>,
   project: DomainProject,
   prepareApi?: (bench: AppBenchApi) => void,
+  timing?: AppBenchTiming,
 ): Promise<AppBench> {
   stubAppCanvas();
   const api = installBenchApi();
@@ -169,6 +177,19 @@ export async function mountApp(
       fireEvent.pointerUp(layer, { button: 0, pointerId: 1, ...at });
     });
     await flush();
+  };
+  const hover = async (layerTestId: string, lon: number, lat: number): Promise<void> => {
+    act(() => {
+      fireEvent.pointerMove(screen.getByTestId(layerTestId), { pointerId: 1, ...clientOf(lon, lat) });
+    });
+    // ポインタの移動も地図の描き直しも、次の描画フレームまでまとめられる。
+    if (timing?.waitForHover !== undefined) {
+      await timing.waitForHover();
+    } else {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 60));
+      });
+    }
   };
   const drag = async (
     from: readonly [number, number],
@@ -222,6 +243,7 @@ export async function mountApp(
     key,
     click,
     tap,
+    hover,
     drag,
     rightClick,
     moveTo,

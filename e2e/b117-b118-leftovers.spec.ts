@@ -520,6 +520,8 @@ test.describe('B118 — 下書きと選択', () => {
       await page.getByTestId('settings-tab-project').click();
       await page.getByLabel(PROJECT_FIELD_STRINGS.timelineMaxYear).fill('1400');
       await page.getByTestId('settings-save').click();
+      // 描きかけを捨てることになるので、保存の前に聞かれる（B492）。
+      await page.getByTestId('settings-drawing-discard').click();
       await expect(page.getByTestId('timeline-current')).toHaveText('1400年');
 
       const status = page.getByTestId('statusbar-result');

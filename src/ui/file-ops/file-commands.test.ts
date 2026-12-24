@@ -46,7 +46,7 @@ import {
   type FileCommandPorts,
   type SaveOutcome,
 } from './file-commands';
-import { REPAIR_STRINGS } from './strings';
+import { REPAIR_STRINGS, UNSAVED_STRINGS } from './strings';
 import { UNSAVED_CHOICE } from './unsaved-guard';
 import type { LoadTransport } from './load-flow';
 
@@ -339,7 +339,7 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
   });
 
   // B35 の残り: 終了の確認も下書き（描きかけ・右の欄・一覧の打ちかけ）を数える。
-  const snapshotWith = (over: Partial<{ drawing: object | null; propertyDraft: object | null; ledgerDraft: object | null }> = {}) => () => ({
+  const snapshotWith = (over: Partial<{ drawing: object | null; propertyDraft: object | null; ledgerDraft: object | null; settingsDraft: object | null; pausedChange: object | null; calculatingEdit: object | null }> = {}) => () => ({
     drawing: null,
     drawingFields: null,
     propertyDraft: null,
@@ -375,6 +375,64 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
     expect(promptUnsaved).toHaveBeenCalledWith(
       expect.objectContaining({ dirty: false, ledger: true, purpose: 'quit' }),
     );
+  });
+
+  it('quit guard: 設定の画面の保存していない値を数える。書類の入れ替えでは数えない（B447・B215）', async () => {
+    const promptUnsaved = vi.fn(() => Promise.resolve(UNSAVED_CHOICE.Cancel));
+    const ports = makePorts({
+      guard: { isDirty: () => false, promptUnsaved, save: () => Promise.resolve(true), settleSaves: () => Promise.resolve() },
+      readReplacement: snapshotWith({ settingsDraft: {} }),
+    });
+    expect(await quitGuard(ports)).toBe(false);
+    expect(promptUnsaved).toHaveBeenCalledWith(
+      expect.objectContaining({ dirty: false, settings: true, purpose: 'quit' }),
+    );
+    promptUnsaved.mockClear();
+    const initialise = vi.fn();
+    await newProjectCommand(ports, initialise);
+    expect(promptUnsaved).not.toHaveBeenCalled();
+    expect(initialise).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['重なりの画面で止まっている変更（B456）', 'pausedChange'],
+    ['確定の計算が終わっていない変更（B490）', 'calculatingEdit'],
+  ] as const)('%sは、終了でも書類の入れ替えでも数える', async (_name, kind) => {
+    const promptUnsaved = vi.fn(() => Promise.resolve(UNSAVED_CHOICE.Cancel));
+    const ports = makePorts({
+      guard: { isDirty: () => false, promptUnsaved, save: () => Promise.resolve(true), settleSaves: () => Promise.resolve() },
+      readReplacement: snapshotWith({ [kind]: {} }),
+    });
+    expect(await quitGuard(ports)).toBe(false);
+    const initialise = vi.fn();
+    await newProjectCommand(ports, initialise);
+    expect(initialise).not.toHaveBeenCalled();
+    expect(promptUnsaved).toHaveBeenCalledTimes(2);
+    expect(promptUnsaved).toHaveBeenLastCalledWith(
+      expect.objectContaining({ dirty: false, drawing: false, [kind]: true, purpose: 'replacement' }),
+    );
+  });
+
+  it.each([
+    ['消えただけなら、答えどおり進む', { calculatingEdit: null }, true],
+    ['別の計算に替わったら、答えを使わず中止して言う', { calculatingEdit: {} }, false],
+    ['重なりで止まったら、答えを使わず中止して言う', { calculatingEdit: null, pausedChange: {} }, false],
+  ] as const)('確認に答えている間に計算中の変更が%s', async (_name, after, expected) => {
+    let drafts: Parameters<typeof snapshotWith>[0] = { calculatingEdit: {} };
+    const notify = vi.fn();
+    const ok = await quitGuard(makePorts({
+      guard: {
+        isDirty: () => false,
+        promptUnsaved: () => { drafts = after; return Promise.resolve(UNSAVED_CHOICE.Discard); },
+        save: () => Promise.resolve(true),
+        settleSaves: () => Promise.resolve(),
+      },
+      readReplacement: () => snapshotWith(drafts)(),
+      notify,
+    }));
+    expect(ok).toBe(expected);
+    if (expected) expect(notify).not.toHaveBeenCalled();
+    else expect(notify).toHaveBeenCalledWith(UNSAVED_STRINGS.staleQuit);
   });
 
   it('quit guard: 未保存あり＋右の欄あり → 確認に両方入り、保存成功で閉じる', async () => {

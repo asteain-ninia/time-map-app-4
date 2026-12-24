@@ -51,6 +51,7 @@ import { createTerminalShapeCache, type TerminalShapeCache } from '../domain/spa
 import {
   EDIT_OPERATION,
   editRejectionMessage,
+  resolutionRejectionMessage,
   isRingHierarchyRejection,
   ringHierarchyViolationsIntroduced,
   editedShapeViolationsIntroduced,
@@ -58,7 +59,7 @@ import {
   tagRejectionOperation,
 } from './ring-hierarchy-gate';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
-import { labelledMakeCommand } from './consistency-command';
+import { COLORS_BORN_FEATURES_INTO_LATER_ANCHORS, labelledMakeCommand } from './consistency-command';
 import { type SpatialDetectorFor, detectAllOverlaps, introducedOverlapsDetector } from './consistency-overlap-detector';
 import { applyResolutionAt, type StopOf } from './consistency-resolution';
 import { isVertexDivergence, vertexDivergencesIntroduced } from './vertex-divergence-gate';
@@ -253,11 +254,13 @@ export function bindPortsToProposal<Snapshot>(
   stopOf?: StopOf,
 ): ConsistencyPorts<DomainRoot, Snapshot> {
   const detectSpatial = detector(access, proposal, spatialCache);
+  const applyResolution = applyResolutionAt(access, proposal.anchorTime, stopOf);
   return {
     ...base,
     detectSpatial,
     ...(detectSpatial.steps === undefined ? {} : { detectSpatialSteps: detectSpatial.steps }),
-    applyResolution: applyResolutionAt(access, proposal.anchorTime, stopOf),
+    applyResolution,
+    applyResolutionSteps: applyResolution.steps,
   };
 }
 
@@ -325,6 +328,83 @@ export function createAccumulatingApply<Snapshot>(
   };
 }
 
+/**
+ * 確定の手続きを、区切りごとに画面へ譲りながら進める（{@link runProcessSteps}）。途中で根が入れ替わるか読み込みが
+ * 始まったら、結果を渡さずに止まる。想定外の例外は {@link runGuarded} と同じく内部の断りにする。
+ */
+function runStepped(
+  access: DomainRootAccess,
+  steps: (root: DomainRoot) => ProcessSteps<ProcessResult<DomainRoot>>,
+  request: ProgressRequest<DomainRoot>,
+  format: (result: ProcessResult<DomainRoot>) => ProcessResult<DomainRoot>,
+): void {
+  const refusal = processGate?.() ?? null;
+  if (refusal !== null) {
+    request.onFinished({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: refusal });
+    return;
+  }
+  const root = access.getRoot();
+  const isCurrent = (): boolean =>
+    request.isCurrent() && access.getRoot() === root && (processGate?.() ?? null) === null;
+  let sequence: ProcessSteps<ProcessResult<DomainRoot>>;
+  try {
+    sequence = steps(root);
+  } catch (error) {
+    request.onFinished(isCurrent() ? format(rejectionOfThrow(error)) : undefined);
+    return;
+  }
+  runProcessSteps(sequence, {
+    isCurrent,
+    onProgress: request.onProgress,
+    onFinished: (result) => request.onFinished(result === undefined ? undefined : format(result)),
+    onError: (error) => request.onFinished(format(rejectionOfThrow(error))),
+  });
+}
+
+/**
+ * {@link createAccumulatingApply} を区切って進める形。どの操作の重なりの解決も、［適用］はこの 1 本で進む。
+ * 途中で止まった回の方針は覚えない。`format` は断りの文の仕上げ（束ねごとの違い）。
+ *
+ * 作った時点の根を基準に持ち、［適用］で根が違えば結果を渡さない。どの操作も、重なりで止まった結果を受けた実行の中で
+ * ここを呼ぶので、基準は重なりを調べた根になる。別の根へ同じ提案を当てると、無い頂点を引く記録ができても手続きは
+ * 気付かない。
+ */
+export function createAccumulatingApplyWithProgress<Snapshot>(
+  access: DomainRootAccess,
+  ports: ConsistencyPorts<DomainRoot, Snapshot>,
+  proposal: EditProposal<Snapshot>,
+  spatialCache: TerminalShapeCache | undefined,
+  detector: SpatialDetectorFor | undefined,
+  stopOf: StopOf | undefined,
+  format: (result: ProcessResult<DomainRoot>) => ProcessResult<DomainRoot>,
+): (resolutions: readonly Resolution[], request: ProgressRequest<DomainRoot>) => void {
+  const accumulated = new Map<string, Resolution>();
+  const examined = access.getRoot();
+  return (resolutions, request) => {
+    if (access.getRoot() !== examined) {
+      request.onFinished(undefined);
+      return;
+    }
+    const proposed = new Map(accumulated);
+    for (const r of resolutions) proposed.set(r.conflictId, r);
+    runStepped(access, (root) => applyResolutionSteps(
+      root, proposal, [...proposed.values()],
+      bindPortsToProposal(access, ports, proposal, spatialCache, detector, stopOf),
+    ), {
+      ...request,
+      onFinished: (result) => {
+        if (result !== undefined) {
+          accumulated.clear();
+          for (const r of proposed.values()) accumulated.set(r.conflictId, r);
+        }
+        request.onFinished(result);
+      },
+    }, (result) => format(result.status === PROCESS_STATUS.Rejected
+      ? { ...result, message: editRejectionMessage(result) }
+      : result));
+  };
+}
+
 /** 道具ごとの束ねが {@link assembleLiveBinding} に渡す切り替え。 */
 interface LiveBindingOptions<Snapshot> {
   /**
@@ -337,7 +417,10 @@ interface LiveBindingOptions<Snapshot> {
    * 返す `ports` は束ねの口のまま。
    */
   readonly portsFor?: (proposal: EditProposal<Snapshot>) => ConsistencyPorts<DomainRoot, Snapshot>;
-  /** 確定と解決の両方の断りを「この形を確定しませんでした…」にする（追加・分割・穴あけ・結合。{@link withCreateRefusalMessage}）。 */
+  /**
+   * 確定の断りを「この形を確定しませんでした…」にする（追加・分割・穴あけ・結合。{@link withCreateRefusalMessage}）。
+   * 解決の画面の断りは、どの道具でも {@link resolutionRejectionMessage} の文。
+   */
   readonly createRefusal?: boolean;
 }
 
@@ -380,65 +463,16 @@ function assembleLiveBinding<Snapshot>(
     options.createRefusal === true
       ? (result: ProcessResult<DomainRoot>) => withCreateRefusalMessage(withDivergenceRefusalMessage(result))
       : withDivergenceRefusalMessage;
-  const runProgress = (
-    root: DomainRoot,
-    steps: () => ProcessSteps<ProcessResult<DomainRoot>>,
-    request: ProgressRequest<DomainRoot>,
-    format: (result: ProcessResult<DomainRoot>) => ProcessResult<DomainRoot>,
-  ): void => {
-    const refusal = processGate?.() ?? null;
-    if (refusal !== null) {
-      request.onFinished({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: refusal });
-      return;
-    }
-    const isCurrent = (): boolean =>
-      request.isCurrent() && access.getRoot() === root && (processGate?.() ?? null) === null;
-    let sequence: ProcessSteps<ProcessResult<DomainRoot>>;
-    try {
-      sequence = steps();
-    } catch (error) {
-      request.onFinished(isCurrent() ? format(rejectionOfThrow(error)) : undefined);
-      return;
-    }
-    runProcessSteps(sequence, {
-      isCurrent,
-      onProgress: request.onProgress,
-      onFinished: (result) => request.onFinished(result === undefined ? undefined : format(result)),
-      onError: (error) => request.onFinished(format(rejectionOfThrow(error))),
-    });
-  };
   return {
     ports,
-    startProcessWithProgress: (proposal, request) => {
-      const root = access.getRoot();
-      runProgress(root, () => startProcessSteps(
+    startProcessWithProgress: (proposal, request) =>
+      runStepped(access, (root) => startProcessSteps(
         root, proposal, bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
-      ), request, finish);
-    },
-    applyResolutionsWithProgressFor: (proposal) => {
-      // Remember only completed rounds, not a speculative round discarded on stale input.
-      const accumulated = new Map<string, Resolution>();
-      return (resolutions, request) => {
-        const root = access.getRoot();
-        const proposed = new Map(accumulated);
-        for (const r of resolutions) proposed.set(r.conflictId, r);
-        runProgress(root, () => applyResolutionSteps(
-          root, proposal, [...proposed.values()],
-          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
-        ), {
-          ...request,
-          onFinished: (result) => {
-            if (result !== undefined) {
-              accumulated.clear();
-              for (const r of proposed.values()) accumulated.set(r.conflictId, r);
-            }
-            request.onFinished(result);
-          },
-        }, (result) => finish(result.status === PROCESS_STATUS.Rejected
-          ? { ...result, message: editRejectionMessage(result) }
-          : result));
-      };
-    },
+      ), request, finish),
+    applyResolutionsWithProgressFor: (proposal) =>
+      createAccumulatingApplyWithProgress(
+        access, portsFor(proposal), proposal, spatialCache, detector, undefined, forResolutionScreen,
+      ),
     startProcess: (proposal) =>
       finish(
         runGuarded(
@@ -449,7 +483,7 @@ function assembleLiveBinding<Snapshot>(
       ),
     applyResolutionsFor: (proposal) => {
       const apply = createAccumulatingApply(access, portsFor(proposal), proposal, spatialCache, detector);
-      return (resolutions) => finish(apply(resolutions));
+      return (resolutions) => forResolutionScreen(apply(resolutions));
     },
   };
 }
@@ -494,6 +528,15 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
   // 足した面の重なりを、その面が効く後の年まで見る（B129）。形を変える編集と同じ検出。
   return assembleLiveBinding(access, ports, { createRefusal: true });
 };
+
+/**
+ * 道具の束ねが重なりの解決の画面へ返す結果（進み具合つきの適用と、そうでない適用の両方が通す）。断りは、どの道具でも
+ * 同じ結び（残す地物の選び方を変えるか、キャンセルして形を直す）の文にする（{@link resolutionRejectionMessage}。B468）。
+ * 確定の側の言い換え（追加・分割の「この形を確定しませんでした…」）は通さない。
+ */
+function forResolutionScreen(result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> {
+  return result.status === PROCESS_STATUS.Rejected ? { ...result, message: resolutionRejectionMessage(result) } : result;
+}
 
 /**
  * 共有頂点の座標の食い違いの関門（B426）で断られたとき、`message` を、どの地物のどの年で
@@ -702,7 +745,7 @@ export const createLiveMergeBinding: CreateLiveMergeBinding = (access) => {
     checkConstraints,
     detectSpatial: () => [],
     applyResolution: () => undefined,
-    makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Merge),
+    makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Merge, COLORS_BORN_FEATURES_INTO_LATER_ANCHORS),
   };
   // B85 第1項: 結合にも分割・穴あけと同じ関門を掛ける。和そのものは不変条件検査で
   // 守られているが、重なり解決の削り・隣への頂点付け替えで壊れた面が確定へ届く道は

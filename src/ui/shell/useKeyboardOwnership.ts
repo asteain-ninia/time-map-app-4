@@ -79,7 +79,6 @@ export interface KeyboardHolders {
   readonly helpModalOpen: boolean;
   readonly fileModalOpen: boolean;
   readonly openToolModals: ReadonlySet<string>;
-  readonly draftConfirmOpen: boolean;
   readonly contextMenuOpen: boolean;
   readonly addDrawing: boolean;
   readonly knifeDrawing: boolean;
@@ -93,7 +92,6 @@ export interface KeyboardHolders {
   readonly ringHasUndoPoint: boolean;
   readonly drillHasUndoPoint: boolean;
   readonly toolHoldsDraftRef: MutableRefObject<boolean>;
-  readonly setDraftConfirmOpen: Dispatch<SetStateAction<boolean>>;
   readonly toolModalChange: (id: string) => (open: boolean) => void;
   readonly setAddDrawing: Dispatch<SetStateAction<boolean>>;
   readonly onKnifeDrawingChange: (drawing: boolean, target?: FeatureId) => void;
@@ -184,10 +182,6 @@ export function useKeyboardHolders(
   // second right-click only closes the menu (outside-pointerdown) without opening a
   // new one — modal-consistent input ownership (段階7).
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
-  // A4 (c): 素性欄の「打ちかけを捨てますか」（N-04）が出ているあいだも鍵盤は確認のもの
-  // である。Ctrl+K で背後に錨が増えたり、Delete で対象そのものが消えたりしないようにする
-  // （教訓 5.14: 重なる UI は入力を受ける層も同時に設計する）。
-  const [draftConfirmOpen, setDraftConfirmOpen] = useState(false);
   /**
    * **いま開いている「◯◯ ▾」の名前**（増分 5c / 設計書 §D.1 の `popover`）。
    *
@@ -262,7 +256,6 @@ export function useKeyboardHolders(
     helpModalOpen,
     fileModalOpen,
     openToolModals,
-    draftConfirmOpen,
     contextMenuOpen,
     addDrawing,
     knifeDrawing,
@@ -276,7 +269,6 @@ export function useKeyboardHolders(
     ringHasUndoPoint,
     drillHasUndoPoint,
     toolHoldsDraftRef,
-    setDraftConfirmOpen,
     toolModalChange,
     setAddDrawing,
     onKnifeDrawingChange,
@@ -301,7 +293,6 @@ export interface KeyboardOwnershipDeps extends Pick<
   | 'helpModalOpen'
   | 'fileModalOpen'
   | 'openToolModals'
-  | 'draftConfirmOpen'
   | 'contextMenuOpen'
   | 'addDrawing'
   | 'knifeDrawing'
@@ -336,9 +327,9 @@ export interface KeyboardOwnership {
   readonly alwaysAllowedShortcuts: ReadonlySet<CommandId> | undefined;
   /** 打ちかけの無い欄でも大域へ通さないコマンド（B405。`useShortcuts` の同名の口へ渡す）。 */
   readonly editablePassthroughBlocked: ReadonlySet<CommandId> | undefined;
-  readonly onSuspendedShortcut: (id: CommandId, stroke: ToolKeyStroke) => boolean;
+  readonly onSuspendedShortcut: (id: CommandId, stroke: ToolKeyStroke) => void;
   /** つまみに焦点があって止めた打鍵の理由を出す（B404 の残り）。 */
-  readonly onSliderShortcut: (id: CommandId) => boolean;
+  readonly onSliderShortcut: (id: CommandId) => void;
   readonly setMenuBarOpen: Dispatch<SetStateAction<boolean>>;
   readonly setRailMenuOpen: Dispatch<SetStateAction<boolean>>;
   readonly boardHoldsInput: boolean;
@@ -350,7 +341,6 @@ export function useKeyboardOwnership({
   helpModalOpen,
   fileModalOpen,
   openToolModals,
-  draftConfirmOpen,
   contextMenuOpen,
   jumpOpen,
   addDrawing,
@@ -387,8 +377,7 @@ export function useKeyboardOwnership({
     fileModalOpen ||
     // 道具が出した本物のモーダル（結合の選択板・継承先の板・新地物の素性入力・
     // 追加の「捨てますか」）。増分 5 の手直し A4。
-    openToolModals.size > 0 ||
-    draftConfirmOpen;
+    openToolModals.size > 0;
   const modalOwnsKeyboard = blockingDialogOpen || contextMenuOpen || menuBarOpen || railMenuOpen ||
     // 増分 4: 「どこへでも移動」（Ctrl+P）が開いている間は、打鍵はその入力欄のもの。
     // 開いたまま Ctrl+Z が背後へ抜けると、打っている最中に世界が巻き戻る（教訓 5.14）。
@@ -497,13 +486,13 @@ export function useKeyboardOwnership({
    * 「使えません」と言う嘘になる）。道具が受けない `U` や Delete は、以前は黙って止まっていた（B141）。
    */
   const onSuspendedShortcut = useCallback(
-    (id: CommandId, stroke: ToolKeyStroke): boolean => {
+    (id: CommandId, stroke: ToolKeyStroke): void => {
       // **止めている理由が違えば、次の一手も違う**（増分 5 の手直し A4）。確認は
       // 「答える」、板は「閉じる（Esc）」、道具は「確定するかやめる」である。同じ文を使い回すと、
       // 板を開いている利用者に「答えるべき確認」を探させることになる。
       // 道具が受ける打鍵かは、作業中の道具とその打鍵の組み合わせで決める（B141 の手直し）。
       const refusal = shortcutRefusalOf(focusOwnerRef.current, id, stroke, draftingToolsRef.current);
-      if (refusal === null) return false;
+      if (refusal === null) return;
       const label = MENU_ITEM_LABELS[id];
       // 止めた打鍵は何も変えていないので、直前の結果のボタン（「測量の線を消しました［戻す］」の
       // ［戻す］）は残す（統合 8A〜8D の継ぎ目の検証 1-1）。
@@ -514,7 +503,6 @@ export function useKeyboardOwnership({
             ? APP_STRINGS.shortcutBusyTool(label)
             : APP_STRINGS.shortcutBusy(label),
       );
-      return true;
     },
     [statusMessageStore],
   );
@@ -526,11 +514,10 @@ export function useKeyboardOwnership({
    * 板・ダイアログ・道具が止めている間は呼ばれない（そちらの理由が優先される）。
    */
   const onSliderShortcut = useCallback(
-    (id: CommandId): boolean => {
+    (id: CommandId): void => {
       statusMessageStore.refusalKeepingAction(
         APP_STRINGS.shortcutBusySlider(MENU_ITEM_LABELS[id]),
       );
-      return true;
     },
     [statusMessageStore],
   );

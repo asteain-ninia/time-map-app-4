@@ -25,8 +25,10 @@
 
 import { createAnchor, createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import {
+  continuousRunOf,
   createAnchorEntry,
   effectiveEnd,
+  hasGapAfter,
   normalizeSeries,
   resolveAt,
   withEntrySnapshot,
@@ -209,7 +211,7 @@ export function directChildrenWithin(
 /**
  * `childIds` の各地物（自分の系列を持つ）について、`intervals` の中だけ所属を `parentId` から `toParentId`
  * （undefined なら最上位）へ付け替える（区間の境目で錨を割り、区間の外の所属はそのまま残す）。別の親を指す錨には
- * 触らない。結合で再び現れる地物の下へ下位領域を戻す確定（`applyMergeProposal`）が通る 1 本。
+ * 触らない。結合で消える地物の下位領域を結果地物の下へ移す確定（`applyMergeProposal`）が通る 1 本。
  * 存続期間の編集は、上位領域が居ない年のために所属を外す書き込みをしない（B191 段階 4。
  * 直轄領を上位領域の集約記録が無い年へ延ばした区間だけが例外で、{@link coreEdit} が通る）。
  */
@@ -467,37 +469,7 @@ export function syncAggregateChildIds(
 }
 
 // --- 記録の続き（途切れ）と、区間を指定して居なくする --------------------------------
-//
-// **途切れの定義**（増分 7 の手直し 3 回目。相談役との合議の締め A）: 錨 i と i+1 の間に途切れがある
-// ⇔ 錨 i が明示の終わり E を持ち、かつ i+1 の始まりが E より後。終わりの無い錨のあとに別の錨が
-// 続くのは「途切れずに続いている」。帳簿のために割られた錨（B76 の終わりの引き継ぎ・子の並びを
-// 揃える直しで割られたもの）はこの定義で「続いている」側に入り、利用者がわざと作った「復活」は
-// 途切れの後にしか作れない。
-
-/** 錨 i と i+1 の間に途切れがあるか（締め A）。 */
-export function hasGapAfter(
-  entries: readonly AnchorEntry[],
-  i: number,
-  calendar: Calendar,
-): boolean {
-  const entry = entries[i];
-  const next = entries[i + 1];
-  if (entry === undefined || next === undefined) return false;
-  return entry.end !== null && compare(next.start, entry.end, calendar) > 0;
-}
-
-/** 錨 i を含む、途切れずに続いている記録の範囲 [first, last]（錨の番号）。 */
-export function continuousRunOf(
-  entries: readonly AnchorEntry[],
-  i: number,
-  calendar: Calendar,
-): { readonly first: number; readonly last: number } {
-  let first = i;
-  while (first > 0 && !hasGapAfter(entries, first - 1, calendar)) first -= 1;
-  let last = i;
-  while (last + 1 < entries.length && !hasGapAfter(entries, last, calendar)) last += 1;
-  return { first, last };
-}
+// （途切れの定義と、続きの範囲を求める 2 本は `anchor-series.ts` の `hasGapAfter`・`continuousRunOf`）
 
 /**
  * 系列の `cuts` の区間で、その地物を居なくする（錨を区間の境目で割り、区間の中の部分は落とす）。
@@ -1551,7 +1523,7 @@ function coreEdit(
       [
         ...ownListReplacedIntervals(own.series, run.series, featureId, calendar),
         ...reloadedAsAggregate,
-        // 開始年をずらすと開いた錨が以前の終わりを越えることもある（B388）。
+        // 開始年を前へ動かした錨が、別の年に書かれた一覧のまま新しい年を覆うこともある（B388）。
         // 下位領域が実際に居る期間だけ揃え、居ない期間は B74 の変換に任せる。
         ...gainedWithChildren,
       ],
@@ -1989,8 +1961,14 @@ export interface EndingPlan {
  * いない頂点の体が錨のあいだで書き方だけ違う形になる。それを中身の違いと読むと、帳簿のために割っただけの錨を
  * 利用者の記録に数える。
  * 所属は `parentId` を渡す（{@link recordChangeFlags} が、上位領域が居ないので外れただけの所属を前の所属に読み替える）。
+ * `besidesShape` が真なら、形（面の輪・線と点の頂点）を入れない。
  */
-function recordContentKey(entry: AnchorEntry, featureId: FeatureId, parentId: FeatureId | undefined): string {
+function recordContentKey(
+  entry: AnchorEntry,
+  featureId: FeatureId,
+  parentId: FeatureId | undefined,
+  besidesShape: boolean,
+): string {
   const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
   if (self === undefined) return '';
   const coordOf = (value: unknown): string => {
@@ -2000,6 +1978,7 @@ function recordContentKey(entry: AnchorEntry, featureId: FeatureId, parentId: Fe
   // 所属は地物の欄から外して先頭に置く（読み替えた所属と、欄の並びの違いで食い違わないように）。
   return JSON.stringify([parentId ?? null, self], (key, value: unknown) => {
     if (key === 'childIds' || key === 'parentId') return undefined;
+    if (besidesShape && (key === 'shape' || key === 'vertexIds' || key === 'vertexId')) return undefined;
     if (key === 'vertexIds' && Array.isArray(value)) return value.map(coordOf);
     if (key === 'vertexId') return coordOf(value);
     return value;
@@ -2011,8 +1990,8 @@ function recordContentKey(entry: AnchorEntry, featureId: FeatureId, parentId: Fe
  * （B218・B246）。偽の錨は、アプリがほかの操作の帳簿のために割っただけの錨（中身が前の錨と同じ）で、利用者が
  * その年に書いた記録ではない。真になるのは、最初の錨、時間的飛び地の後の錨、前の錨と中身が違う錨。
  * **地物が載っていない錨は偽**（B287）。形を無くした年の、中身の無い錨（頂点の削除・最後の外周の削除の確定が
- * 残す）で、その年から地物が居ないことを言うだけの記録。数えると、結合の「後の年の錨の年から再び現れる」で何も
- * 現れない年を言い、終わらせる予告がその錨を「一緒に終わる記録」と数える。その後に地物がまた載る錨は、
+ * 残す）で、その年から地物が居ないことを言うだけの記録。数えると、結合のダイアログの一覧が地物の
+ * 居ない年を言い、終わらせる予告がその錨を「一緒に終わる記録」と数える。その後に地物がまた載る錨は、
  * 前の中身（空）と違うので真。
  *
  * 中身は {@link recordContentKey}（子の並びを除き、頂点は座標で比べる）。所属は、印（`topLevelByUser`）の無い
@@ -2022,12 +2001,17 @@ function recordContentKey(entry: AnchorEntry, featureId: FeatureId, parentId: Fe
  *
  * 「この年に終わったことにする」の押す前の予告（{@link planEnding} の `trimmedLaterRecords`）と、結合のダイアログの
  * 後の年の錨の一覧・確定（`merge/later-anchors.ts`）が同じ 1 本で見分ける（教訓 §5.44）。純粋。
+ *
+ * `besidesShape` が真なら、**形のほかの中身**（名前・種別・色・作業メモ・所属など）が変わる記録だけを真にする。形だけが
+ * 前の錨と違う錨は偽。合体（結合）の結果地物は主体の形の変化だけを引き継ぐので、ダイアログが、形と一緒に無くなる中身の
+ * ある年を見分けるのに使う。
  */
 export function recordChangeFlags(
   entries: readonly AnchorEntry[],
   featureId: FeatureId,
   histories: readonly FeatureHistory[],
   calendar: Calendar,
+  besidesShape = false,
 ): readonly boolean[] {
   const presenceCache = new Map<FeatureId, readonly TimeInterval[]>();
   const presenceOfParent = (id: FeatureId): readonly TimeInterval[] => {
@@ -2055,7 +2039,7 @@ export function recordChangeFlags(
     ) {
       parentId = previousParent;
     }
-    const key = recordContentKey(entry, featureId, parentId);
+    const key = recordContentKey(entry, featureId, parentId, besidesShape);
     const changed = self !== undefined && (i === 0 || afterGap || key !== previousKey);
     previousParent = parentId;
     previousKey = key;

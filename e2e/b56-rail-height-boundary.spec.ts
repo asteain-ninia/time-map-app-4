@@ -1,6 +1,6 @@
 // B56: 道具ボタンは設計書 §C.3 の既定 36px。1366×768 ではレールに縦の
-// 条が出ず、窓の高さ 701px 以下で条が出る分だけレールの幅を 88px から
-// 104px へ広げる（shell.css の @media (max-height: 701px)）。予算の
+// 条が出ず、窓の高さ 689px 以下で条が出る分だけレールの幅を 88px から
+// 104px へ広げる（shell.css の @media (max-height: 689px)）。予算の
 // 計算は shell-layout.test.ts が CSS を読んで固定するので、ここでは
 // 実窓を境界の両側へ動かして幅の切り替わりと条の有無だけを見る。
 
@@ -21,12 +21,13 @@ async function setContentSize(
     },
     { width, height },
   );
-  // 窓管理側の丸めで innerHeight が 1px ずれることがあるので、正確な高さ
-  // でなく「その高さ以下に収まった」ことだけを待つ。境界の正確さは
+  // 窓管理側の丸めで innerHeight が 2px ずれることがあるので、正確な高さ
+  // でなく「指定高さの ±2px に収まった」ことだけを待つ。境界の正確さは
   // shell-layout.test.ts が CSS の数値で固定する。
   await expect
     .poll(() => page.evaluate(() => window.innerHeight))
-    .toBeLessThanOrEqual(height + 1);
+    .toBeLessThanOrEqual(height + 2);
+  await expect.poll(() => page.evaluate(() => window.innerHeight)).toBeGreaterThanOrEqual(height - 2);
 }
 
 async function railMetrics(page: Page): Promise<{
@@ -45,7 +46,7 @@ async function railMetrics(page: Page): Promise<{
   });
 }
 
-test('B56: 窓の高さ 701px を境にレールの幅が切り替わり、1366×768 では条が出ない', async () => {
+test('B56/B476: 690〜702px では道具が収まり、689px 以下は送れる', async () => {
   const { app, page } = await launchApp();
   try {
     await setContentSize(app, page, 1366, 768);
@@ -54,11 +55,16 @@ test('B56: 窓の高さ 701px を境にレールの幅が切り替わり、1366�
     expect(tall.buttonHeight).toBe(36);
     expect(tall.scrollable).toBe(false);
 
-    // 境界のすぐ上（702px）はまだ 88px、境界以下（700px）で 104px へ広がる。
-    await setContentSize(app, page, 1280, 702);
-    await expect.poll(async () => (await railMetrics(page)).railWidth).toBe(88);
-    await setContentSize(app, page, 1280, 700);
-    await expect.poll(async () => (await railMetrics(page)).railWidth).toBe(104);
+    // 正確な境界では実際の innerHeight から期待値を決める（窓管理側の 2px の丸め）。
+    for (const height of [702, 701, 700, 699, 695, 694, 693, 691, 690, 689, 688, 600]) {
+      await setContentSize(app, page, 1280, height);
+      await expect.poll(async () => {
+        const actual = await page.evaluate(() => window.innerHeight);
+        const metrics = await railMetrics(page);
+        return { correctWidth: metrics.railWidth === (actual <= 689 ? 104 : 88),
+          correctScroll: metrics.scrollable === (actual <= 689), buttonHeight: metrics.buttonHeight };
+      }).toEqual({ correctWidth: true, correctScroll: true, buttonHeight: 36 });
+    }
     // 広がった分でボタンの名前が切れない（横にはみ出さない）。
     const clipped = await page.evaluate(() =>
       [...document.querySelectorAll('.toolbar button')].filter(

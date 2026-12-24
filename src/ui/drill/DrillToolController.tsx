@@ -68,7 +68,8 @@ import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { useLiveRevision } from '../shell/useLiveRevision';
 
-import type { AddDraftPrompt, AddDraftStore } from '../add/add-draft-store';
+import { initialFieldsOf, type AddDraftPrompt, type AddDraftStore } from '../add/add-draft-store';
+import { ADD_STRINGS } from '../add/strings';
 import { ADD_TOOL_KIND, type ParentCandidate } from '../../domain/add/index';
 
 import { DRILL_STRINGS } from './strings';
@@ -125,7 +126,7 @@ export interface DrillToolControllerProps<S> {
     | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<DrillEditProposal>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<DrillEditProposal>, resume: () => void) => void)
     | undefined;
   /**
    * Report whether a drill session is in progress (教訓 c1e5534). The host raises the
@@ -260,12 +261,15 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // 変わったときだけ知らせてくる（`AddDraftPrompt.onDirtyChange`）。Escape と、年の移動で
   // 捨てたものを言うときに読む。
   const propertiesDirtyRef = useRef(false);
+  // くり抜く形を確定した後の素性を持っている局面（入れている途中と、その保存が断られた後）。
+  const drillHoldsProperties =
+    drill.flow === DRILL_FLOW.EnteringProperties || drill.flow === DRILL_FLOW.Rejected;
   const drillGuard: DraftSwitchGuard = useDraftSwitchGuard({
     store,
     toolId: TOOL_ID.EditDrill,
     // 面をくり抜く形は **3 点で確定できる**（`useDrillTool` の `canConfirm` と同じ一線）。
     // 素性を入れている局面も、くり抜く形と打った内容を失うので聞く（B406）。
-    asksOnToolSwitch: drillDraftPoints >= 3 || drill.flow === DRILL_FLOW.EnteringProperties,
+    asksOnToolSwitch: drillDraftPoints >= 3 || drillHoldsProperties,
     drawingIdentity: drill.region,
     heldTargetId: drill.targetId,
     // 年を動かすときも同じ条件で聞く（素性を入れている局面の形も打った年の
@@ -288,7 +292,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     // 年の移動の［捨てる］は下書きだけ。対象を掴んだまま（居ない年なら下の見張りが手放す）。
     onDiscardForTimeMove: drill.discardForTimeMove,
     describeDraft: () => {
-      if (drill.flow === DRILL_FLOW.EnteringProperties) {
+      if (drillHoldsProperties) {
         return propertiesDirtyRef.current
           ? DRAFT_DISCARD_STRINGS.discardedRegionAndTyped
           : DRAFT_DISCARD_STRINGS.discardedRegion;
@@ -346,9 +350,8 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
 
   // --- Keyboard: Escape→cancel, Ctrl+Z→undo vertex (FR-78). Active while a session runs,
   // EXCEPT while the U35 conflict modal owns the screen (ConflictPaused): there the MODAL
-  // owns Esc, and a tool-side cancel would release `activeTool` under the open modal so the
-  // host's later `reArmActiveTool` had nothing to restore (W3-AB レビュー LOW; mirrors knife
-  // and merge's FR-52 dialog exclusion).
+  // owns Esc, and a tool-side cancel would release `activeTool` under the open modal, leaving
+  // nothing to step back to (W3-AB レビュー LOW; mirrors knife and merge).
   const onDrawingChange = props.onDrawingChange;
   useToolKeydown({
     active: drill.flow !== DRILL_FLOW.Idle && drill.flow !== DRILL_FLOW.ConflictPaused,
@@ -404,6 +407,12 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
         return;
       }
       if (inEditable) return; // ここから下は文字の欄の中では動かさない。
+      // 断られた後の Escape は、重なりの解決をやめたときと同じく形の描き直しへ戻る（B491）。
+      if (drill.flow === DRILL_FLOW.Rejected) {
+        e.preventDefault();
+        drill.resumeFromRejected();
+        return;
+      }
       if (drill.region.length > 0) {
         e.preventDefault();
         // **確定できる点数（3 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
@@ -439,6 +448,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       drill.cancel,
       drill.discardRegion,
       drill.releaseTarget,
+      drill.resumeFromRejected,
       drill.undoLastVertex,
       unpromoteOwnTarget,
       drillGuard,
@@ -499,6 +509,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   const enteringTimeKey = timePointKey(enteringTime);
   const drillSave = drill.save;
   const drillCancel = drill.cancel;
+  const drillCarriedFields = drill.carriedFields;
   // 読み込みの間は素性の欄に留まる（確定の手続きで断ると、やめるしかない断りの画面へ移り、囲んだ頂点と
   // 名前を捨てることになる。追加の道具の `runSave` と同じ）。
   const runDrillSave = useCallback(
@@ -513,10 +524,11 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     propertiesDirtyRef.current = dirty;
   }, []);
   useEffect(() => {
-    if (drillEntering) return;
-    propertiesDirtyRef.current = false;
-    setMapLockedHint(false);
+    if (!drillEntering) setMapLockedHint(false);
   }, [drillEntering]);
+  useEffect(() => {
+    if (!drillHoldsProperties) propertiesDirtyRef.current = false;
+  }, [drillHoldsProperties]);
   useEffect(() => {
     if (addDraft === undefined || !drillEntering) return;
     const mine: AddDraftPrompt = {
@@ -527,6 +539,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       defaultParentId: null,
       currentTime: enteringTime,
       showParent: false,
+      ...initialFieldsOf(drillCarriedFields),
       onChooseParent: NOOP_CHOOSE_PARENT,
       // **戻り値は丸ごと渡す**（種別ラベルを黙って落とさない ―― 過去に同じ取りこぼしが
       // あった）。`NewFeatureProperties` は `drill.save` が受ける形と同じ 3 つ組である。
@@ -539,7 +552,15 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     return () => {
       if (addDraft.get() === mine) addDraft.set(null);
     };
-  }, [addDraft, drillEntering, enteringTimeKey, runDrillSave, drillCancel, onPropertiesDirtyChange]);
+  }, [
+    addDraft,
+    drillEntering,
+    enteringTimeKey,
+    drillCarriedFields,
+    runDrillSave,
+    drillCancel,
+    onPropertiesDirtyChange,
+  ]);
 
   // **モーダルは別に報せる**（増分 5 の手直し A4）。新地物の素性入力は、Escape / Tab しか
   // 自分では受けない本物のモーダルである。
@@ -568,11 +589,23 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // 押した側で結果が変わる余地が生まれる。逆に［やめる］は残す: 空にすると名前を打って
   // いる途中で取りやめる手が Escape だけになり、その Escape も右パネルの名前欄に焦点が
   // あるあいだは焦点の守り（`isEditableTarget`）に阻まれて道具へ届かない。
+  //
+  // 断られた局面では［やめる］の左に［戻って直す］を出す。押すと Esc と同じく、点と名前を残して描き直しへ戻る。
   const drillRejected = drill.flow === DRILL_FLOW.Rejected;
   const drillCommit = useMemo(
     () =>
       drillRejected || drillEntering
         ? [
+            ...(drillRejected
+              ? [
+                  {
+                    id: 'back',
+                    testId: 'drill-rejected-back',
+                    label: ADD_STRINGS.backToDrawing,
+                    onClick: () => drill.resumeFromRejected(),
+                  },
+                ]
+              : []),
             {
               id: 'cancel',
               testId: 'drill-cancel',
@@ -598,7 +631,14 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     // **同一性を安定させる**（増分 5 の手直し B3 の注記 7）。依存に道具の戻り値を
     // 丸ごと入れると **毎レンダー新しい配列と新しい関数**になり、帯への押し込みが
     // 毎回走る（`setCommit` は `onClick` を同一性で見るので常に「違う」になる）。
-    [drillRejected, drillEntering, drill.canConfirm, drill.confirmRegion, drill.cancel],
+    [
+      drillRejected,
+      drillEntering,
+      drill.canConfirm,
+      drill.confirmRegion,
+      drill.cancel,
+      drill.resumeFromRejected,
+    ],
   );
   // **素性入力に入ったら［1 つ戻す］も引っ込める**（司令塔の決定 (5)）。押せてしまうと
   // **確定済みのくり抜く形から頂点が 1 つ黙って減り、戻したはずの頂点を含まない形が
@@ -783,7 +823,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       {/* **断りの板は地図から消した**（増分 5 の手直し B3 / GPT #11 / バグ狩り #13）。
           旧版はここに［やめる］ボタンを出していたが、親の `.drill-tool` が
           `pointer-events: none` なので **出ているのに押せないボタン**だった。断り文は
-          帯の「次の一手」が、［やめる］は帯の確定欄が出す。ここに残るのは観測のミラー
+          帯の「次の一手」が、［戻って直す］［やめる］は帯の確定欄が出す。ここに残るのは観測のミラー
           だけである（testid は役割のまま＝T-1）。 */}
       {drill.flow === DRILL_FLOW.Rejected && drill.message !== null && (
         <span data-testid="drill-rejected" hidden>

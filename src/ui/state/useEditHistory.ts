@@ -27,7 +27,6 @@ import { featureByIdAt } from '../live-lookup';
 import { resolveGoverningSeries } from '../time/governing-series';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import type { PropertyDraftStatusStore } from '../property/draft-status';
-import { propertyValuesEqual, valuesFromFeature } from '../property/edit-intent';
 import { maybeComposeAutoRecolor } from '../coloring/recolor-binding';
 import { RESULT_STRINGS, commandLabelJa } from '../shell/command-result';
 import { type ProcessResult, PROCESS_STATUS } from '../../domain/consistency/index';
@@ -180,9 +179,10 @@ export function useEditHistory({
       result: ProcessResult<DomainRoot>,
       preference: NextTargetPreference | undefined,
       anchorTime: TimePoint,
+      recolored = false,
     ): void => {
       if (result.status !== PROCESS_STATUS.Committed) return;
-      recordCommand(result.command, preference, anchorTime);
+      recordCommand(result.command, preference, anchorTime, anchorTime, recolored ? result.command : undefined);
     },
     [recordCommand],
   );
@@ -211,38 +211,29 @@ export function useEditHistory({
       const time = clampToRange(
         before.currentTime, timePointYear(next.timelineMinYear), timePointYear(next.timelineMaxYear), calendar,
       );
-      const pendingReturn = draft?.pendingReturn ?? null;
-      const projected = draft === null || prepared === command ||
-        (pendingReturn === null && time !== before.currentTime)
-        ? null : prepared.execute(before.domain).state;
-      const changesDraftAt = (at: TimePoint): boolean => {
-        if (draft === null || projected === null) return false;
-        const oldFeature = featureByIdAt(before.domain, at, draft.featureId);
-        const newFeature = featureByIdAt(projected, at, draft.featureId);
-        if (oldFeature === undefined || newFeature === undefined ||
-            propertyValuesEqual(valuesFromFeature(oldFeature), valuesFromFeature(newFeature))) return false;
-        return draft.wouldReset(
-          newFeature,
-          resolveGoverningSeries(projected, draft.featureId, at, calendar)?.series ??
+      // 保存すると右サイドバーの入力が失われるか（年が範囲へ寄る・自動配色で姿が変わるか錨ができる）。
+      // 自動配色が動かなければ、設定の変更は地物に触らない。
+      const losesDraft = (): boolean => {
+        if (draft === null) return false;
+        const projected = prepared === command ? before.domain : prepared.execute(before.domain).state;
+        return draft.wouldLose(
+          featureByIdAt(projected, time, draft.featureId) ?? null,
+          resolveGoverningSeries(projected, draft.featureId, time, calendar)?.series ??
             projected.histories.find((entry) => entry.featureId === draft.featureId)?.series ?? null,
-          at,
+          time,
         );
       };
-      // 今は範囲外でも、後で範囲を広げれば同じ下書きへ戻る。その時点の配色も先に変えない。
-      const blockedByPropertyConsent = pendingReturn !== null &&
-        (changesDraftAt(time) || changesDraftAt(pendingReturn));
-      const needsPropertyConsent = pendingReturn === null && changesDraftAt(time);
+      const needsPropertyConsent = losesDraft();
       let used = false;
       return {
         needsPropertyConsent,
-        blockedByPropertyConsent,
         commit: () => {
           const live = store.getState();
-          if (used || blockedByPropertyConsent || historyRef.current !== history || history.state !== before.domain ||
+          if (used || historyRef.current !== history || history.state !== before.domain ||
               basemapStaging.readSaveRevision() !== stageRevision ||
               live.projectSettings !== before.projectSettings || live.appSettings !== before.appSettings ||
               propertyDraftStatus.readSettingsDraftProbe() !== draft ||
-              !deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged: () => {} })) return false;
+              !deferredIntentStillCurrent(before, live, () => {}, calendar)) return false;
           used = true;
           // 先に参照へ画像を結ぶが、置いた画像を取り出すのは記録に成功してから。
           if (staged !== null && nextBaseMap !== undefined) {
@@ -256,6 +247,7 @@ export function useEditHistory({
           keepRangeClampNotice(() => {
             accepted = recordCommand(command, undefined, before.currentTime, before.currentTime, prepared);
           });
+          if (accepted && needsPropertyConsent) draft?.discard();
           if (accepted && staged !== null && basemapStaging.readSaveRevision() === stageRevision) basemapStaging.take();
           return accepted;
         },

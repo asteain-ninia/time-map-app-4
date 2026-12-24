@@ -1,10 +1,10 @@
 // 後の年に境の角を動かしてあると、それより前の年の結合を新しく断っていた形（先読み審査 範囲2・止める指摘）。
 //
 // 1000 年から横に並ぶ面 3 枚 T00・T10・T20（隣どうしの角は共有頂点）。2500 年に T00 と T10 が共有する
-// 角 (10,10) を (10,12) へ動かして確定した後、2000 年に T10 と T20 を結合する（後の年の扱いは既定の
-// 「結合した年で終わらせる」）。直す前は、結合の結果の地物が後の年の角の動きを引き継がず、2500 年に
-// T00 と共有している頂点の位置が食い違うとして確定を断っていた。結果の地物は T10 の後継なので、
-// 2500 年の角は (10,12) で、T00 と同じ頂点を共有し続けるのが正しい。
+// 角 (10,10) を (10,12) へ動かして確定した後、2000 年に T10 と T20 を結合する。直す前は、結合の結果の
+// 地物が後の年の角の動きを引き継がず、2500 年に T00 と共有している頂点の位置が食い違うとして確定を断って
+// いた。結果の地物は主体の後の年の形の変化を引き継ぐ（`domain/merge/result-series.ts`）ので、2500 年に歴史の
+// 錨を持ち、その角は (10,12) で、T00 と同じ頂点を共有し続ける。
 //
 //   npx vitest run src/ui/merge/merge-later-vertex-move.test.tsx
 
@@ -29,7 +29,7 @@ import { checkConsistency, type DomainProject, type FeatureHistory } from '../..
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
-import { createVertexReuseCheck } from '../../domain/vertex-reuse';
+import { createMergeVertexReuseCheck } from '../../domain/vertex-reuse';
 import { createLiveMergeBinding } from '../consistency-binding';
 
 const calendar = getCalendar('gregorian');
@@ -104,7 +104,7 @@ function idPorts(): ShapeToolIdPorts {
 
 describe('後の年に動かした境の角と、それより前の年の結合', () => {
   // 結果の地物が元の角の id を使い回す形（直す前は 2500 年に同じ id の体が食い違い、確定を断っていた）と、
-  // 画面と同じく後の年の錨に出てくる頂点を使い回さず新しい id に作り直す形（直す前は確定は通るが、
+  // 画面と同じ判定で、後の年の錨が同じ id を別の座標で持つ角を新しい id に作り直す形（直す前は確定は通るが、
   // 結果の地物の角が付いて行かず T00 との共有が 2500 年で切れていた）の両方。
   for (const reuse of [true, false]) {
   it(`2500 年に角を (10,12) へ動かした後で 2000 年に T10・T20 を結合しても確定し、結果の地物の 2500 年の角は (10,12) で T00 と共有する（使い回し: ${reuse ? 'する' : 'しない'}）`, () => {
@@ -143,8 +143,9 @@ describe('後の年に動かした境の角と、それより前の年の結合'
       ...(reuse
         ? {}
         : {
-            // 画面と同じく、後の年の錨に出てくる頂点は結果の地物に使い回させない。
-            reusable: createVertexReuseCheck(root.histories, Y(2000), calendar),
+            // 画面と同じ判定。後の年の錨に出てくる角も、体がどの錨でも同じ座標なら使い回し、2500 年の錨が別の座標で
+            // 持つ (10,10) の角だけを作り直す。
+            reusable: createMergeVertexReuseCheck(root.histories, Y(2000), calendar),
           }),
     });
     if (merge.status !== MERGE_STATUS.Proposal) throw new Error(`提案が断られた: ${JSON.stringify(merge)}`);

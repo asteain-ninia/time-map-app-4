@@ -8,6 +8,12 @@ export const FILE_DROP_STRINGS = {
   blockedByDialog: 'ダイアログが開いているため、落としたファイルを開きませんでした。',
 } as const;
 
+/** 窓を閉じる操作を受けられなかった理由（B473）。 */
+export const CLOSE_REFUSED_STRINGS = {
+  blockedByDialog: 'ダイアログが開いているため、終了しませんでした。',
+  blockedByFileOperation: 'ファイルの処理が終わっていないため、終了しませんでした。',
+} as const;
+
 /** The unsaved-changes warning dialog (FR-107, 3 択). */
 export const UNSAVED_STRINGS = {
   title: '未保存の変更があります',
@@ -16,21 +22,27 @@ export const UNSAVED_STRINGS = {
   saveCommittedOnly: '保存するのは確定済みの変更だけです。',
   /**
    * 文書の入れ替え前の 1 枚の確認の題と本文。失うもの（未保存の変更・道具の
-   * 描きかけ・右の欄の入力・一覧の入力）の組み合わせで文を作る。組み合わせ
-   * ごとに文を書き分けると、一覧の入力が増えた時点で 16 通りになるため、
-   * 部品から組む（所有者の決まり 2026-12-20 で一覧の入力が加わった）。
+   * 描きかけ・右の欄の入力・一覧の入力・設定の入力・重なりの解決を待つ変更・計算中の変更）の組み合わせで文を作る。
+   * 組み合わせごとに文を書き分けると種類が増えるたびに倍になるため、部品から
+   * 組む（所有者の決まり 2026-12-20 で一覧の入力、B447 で設定の入力が加わった）。
    */
   replacementTitle: (lost: {
     readonly dirty: boolean;
     readonly drawing: boolean;
     readonly property: boolean;
     readonly ledger: boolean;
+    readonly settings?: boolean;
+    readonly pausedChange?: boolean;
+    readonly calculatingEdit?: boolean;
   }): string => {
     const items = [
       ...(lost.dirty ? ['未保存の変更'] : []),
       ...(lost.drawing ? ['描きかけ'] : []),
       ...(lost.property ? ['右の欄の入力'] : []),
       ...(lost.ledger ? ['一覧の入力'] : []),
+      ...(lost.settings ? ['設定の入力'] : []),
+      ...(lost.pausedChange ? ['解決していない重なり'] : []),
+      ...(lost.calculatingEdit ? ['計算中の変更'] : []),
     ];
     const joined = items.length <= 2 ? items.join('と') : items.join('・');
     return `${joined}があります`;
@@ -40,11 +52,17 @@ export const UNSAVED_STRINGS = {
     readonly drawing: boolean;
     readonly property: boolean;
     readonly ledger: boolean;
+    readonly settings?: boolean;
+    readonly pausedChange?: boolean;
+    readonly calculatingEdit?: boolean;
   }, quit = false): string => {
     const drafts = [
-      ...(lost.drawing ? [lost.property || lost.ledger ? '道具の描きかけ' : '描きかけ'] : []),
+      ...(lost.drawing ? [lost.property || lost.ledger || lost.settings || lost.pausedChange || lost.calculatingEdit ? '道具の描きかけ' : '描きかけ'] : []),
       ...(lost.property ? ['右の欄の確定していない入力'] : []),
       ...(lost.ledger ? ['一覧で入力中の内容'] : []),
+      ...(lost.settings ? ['設定の画面で保存していない内容'] : []),
+      ...(lost.pausedChange ? ['重なりの解決を待っている変更'] : []),
+      ...(lost.calculatingEdit ? ['計算が終わっていない変更'] : []),
     ];
     const prefix = lost.dirty ? '保存するのは確定済みの変更だけです。' : '';
     return quit
@@ -108,6 +126,8 @@ export const OVERWRITE_STRINGS = {
    */
   failedWith: (reason: string): string =>
     `保存できませんでした: ${reason} 書き込み先が使えるか確かめてください。`,
+  /** 保存の途中で例外になり、理由の文が取れなかったときの理由の代わり。 */
+  failedUnknownReason: '理由が分かりませんでした',
   /**
    * 状態行に出す結果（確認の間に保存先が変わったので中止した = A2）。**確認した先と
    * 別のファイルへ書くくらいなら、何もしないほうがよい。**
@@ -346,6 +366,8 @@ export const BASEMAP_ASPECT_STRINGS = {
   correct: '2:1 に補正する',
   keep: 'このまま使う',
   cancel: 'やめる',
+  /** 答える前に窓を閉じようとしたとき、この画面の中に出す理由（B473）。 */
+  closeRefused: '終了しませんでした。上のどれかを選んでから、もう一度終了してください。',
   /** 状態行（何が起きたか）。 */
   // 選んだ画像は、設定を開いているあいだだけ地図に出る（B180）。設定の［保存］で差し替わり（取り消しで
   // 戻る）、［キャンセル］で元の画像に戻る（バグ狩り 2026-11-08-4 の 1-4）。

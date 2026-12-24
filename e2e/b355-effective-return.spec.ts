@@ -43,7 +43,7 @@ test('B355(5): 下位領域のない錨ではなく、地物が地図に戻る�
     await page.getByTestId('anchor-section-summary').click();
     await page.getByTestId('anchor-interval-summary-anchor-d-1').click();
     await page.getByTestId('anchor-interval-start-anchor-d-1-year').fill('2500');
-    await page.getByTestId('anchor-interval-start-anchor-d-1-confirm').click();
+    await page.getByTestId('save-button').click();
     await jumpToYear(page, 1500);
     await page.getByTestId('sidebar-tab-list').click();
     await expect(page.getByTestId('feature-list-item-n')).toHaveCount(0);

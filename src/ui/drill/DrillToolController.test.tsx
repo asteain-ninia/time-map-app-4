@@ -38,15 +38,17 @@ import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, createVertexStore, type VertexStore } from '../../domain/vertex';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 import type { DrillEditProposal } from '../../domain/drill/index';
 
 import { AddDraftForm } from '../add/AddPropertyForm';
 import { AddDraftStore } from '../add/add-draft-store';
+import { ADD_STRINGS } from '../add/strings';
 import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
-import { createSessionStore, type SessionStore } from '../state/store';
+import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';
+import { DRILL_FLOW } from './useDrillTool';
 import { TOOL_ID } from '../shell/tools';
 import { EDIT_TOOL_STRINGS } from '../shell/strings';
 
@@ -506,6 +508,70 @@ describe('DrillToolController — 断りと対象欄はオプションバーが�
     expect(screen.queryByTestId('drill-confirm')).not.toBeInTheDocument();
     expect(screen.getByTestId('drill-cancel')).toBeInTheDocument();
     expect(h.optionBar.get().nextStep).toContain('受け付けられません');
+    h.unmount();
+  });
+
+  it('断られた後も描きかけとして数える: 道具を替える前に聞き、Esc で形の描き直しへ戻ると点も名前も残る', () => {
+    const h = mountDrill(rejectedResult);
+    activateDrill(h.store);
+    selectAndDrawRegion();
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '穴の面' } });
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    expect(screen.getByTestId('drill-rejected')).toBeInTheDocument();
+
+    act(() => h.store.getState().setActiveTool(TOOL_ID.EditSelect));
+    expect(screen.getByTestId('drill-draft-discard-confirm')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('drill-draft-discard-no'));
+    expect(h.store.getState().activeTool).toBe(TOOL_ID.EditDrill);
+
+    act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    expect(screen.queryByTestId('drill-draft-discard-confirm')).toBeNull();
+    expect(screen.getByTestId('drill-tool')).toHaveAttribute('data-flow', DRILL_FLOW.DrawingRegion);
+    expect(screen.getByTestId('drill-vertex-count')).toHaveTextContent('3');
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    expect(screen.getByTestId('add-name')).toHaveValue('穴の面');
+    h.unmount();
+  });
+
+  it('B508: 断られた画面の［戻って直す］は、Esc と同じく点も名前も残して形の描き直しへ戻る', () => {
+    const h = mountDrill(rejectedResult);
+    activateDrill(h.store);
+    selectAndDrawRegion();
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    // 名前を入れている間は、まだ断られていないので出さない。
+    expect(screen.queryByTestId('drill-rejected-back')).toBeNull();
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '穴の面' } });
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+
+    const back = screen.getByTestId('drill-rejected-back');
+    expect(back).toHaveTextContent(ADD_STRINGS.backToDrawing);
+    fireEvent.click(back);
+    expect(screen.queryByTestId('drill-rejected-back')).toBeNull();
+    expect(screen.queryByTestId('drill-draft-discard-confirm')).toBeNull();
+    expect(screen.getByTestId('drill-tool')).toHaveAttribute('data-flow', DRILL_FLOW.DrawingRegion);
+    expect(screen.getByTestId('drill-vertex-count')).toHaveTextContent('3');
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    expect(screen.getByTestId('add-name')).toHaveValue('穴の面');
+    h.unmount();
+  });
+
+  it('断られた後に年を動かすと聞き、［捨てる］なら対象を掴んだまま空の形へ戻る', () => {
+    const h = mountDrill(rejectedResult);
+    activateDrill(h.store);
+    selectAndDrawRegion();
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '捨てる穴' } });
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    act(() => h.store.getState().setCurrentTime(timePointYearMonthDay(1200, 1, 1), TIME_CHANGE_SOURCE.NumericJump));
+    fireEvent.click(screen.getByTestId('drill-draft-discard-yes'));
+    expect(h.store.getState().currentTime).toEqual(timePointYearMonthDay(1200, 1, 1));
+    expect(screen.getByTestId('drill-tool')).toHaveAttribute('data-flow', DRILL_FLOW.DrawingRegion);
+    expect(screen.getByTestId('drill-vertex-count')).toHaveTextContent('0');
+    // 捨てた名前は、描き直した形の欄へ出てこない。
+    for (const [x, y] of [[2, 2], [10, 2], [6, 10]] as const) clickInput(x, y);
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    expect(screen.getByTestId('add-name')).toHaveValue('');
     h.unmount();
   });
 

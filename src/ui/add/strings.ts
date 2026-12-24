@@ -25,6 +25,8 @@ export const ADD_STRINGS = {
   completeFace: '閉じて確定',
   completePoint: '点を確定',
   cancel: 'やめる',
+  /** 保存が断られた画面から、点を打つ局面へ戻るボタン（B491）。分割・穴あけも同じ文を使う（B508）。 */
+  backToDrawing: '戻って直す',
   undoVertex: '1 つ戻す',
   // property form
   formTitle: '新しい地物',

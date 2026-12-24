@@ -55,24 +55,41 @@ import type {
 export interface ConflictPending {
   readonly pending: ConflictsPendingResult<DomainRoot>;
   readonly applyResolutions: ApplyResolutions<DomainRoot>;
-  readonly applyResolutionsWithProgress?: ApplyResolutionsWithProgress<DomainRoot>;
+  /** 同じ提案を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  readonly applyResolutionsWithProgress: ApplyResolutionsWithProgress<DomainRoot>;
   /** 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。 */
-  readonly captureCurrent?: () => () => boolean;
+  readonly captureCurrent: () => () => boolean;
   /**
    * 確定の途中で止まっているのが、いま構えている道具か。道具なら、ダイアログが閉じたら構え直して止まった局面を捨てる。
    * 右の欄の存続期間の編集・頂点の削除・ドラッグなら構え直さない ―― そのとき道具が持っている描きかけは
    * この確定と関係が無く、構え直すと黙って消えるか、持ち替えていないのに「捨てますか」と聞くことになる。
    */
   readonly pausedTool: boolean;
+  /**
+   * 止まっている確定が、道具で描いた形（図形・分断線・輪郭）から作られたか。終了と文書の
+   * 入れ替えの確認が、これで「描きかけ」と「重なりの解決を待っている変更」を言い分ける（B456）。
+   */
+  readonly drawnShape: boolean;
   /** 一覧の印を対象にした確定（所属変更・合体）。確定したら、直接の確定と同じく印を捨てる。 */
   readonly spendsMarks?: true;
   /** 解決して確定したときに、解決の文の前に添える文（確定した根から作る）。 */
   readonly resolvedNote?: (after: DomainRoot) => string;
+  /** 確定した命令がもう自動配色を含むか（右サイドバーの［保存］。記録するときに合わせ直さない）。 */
+  readonly recolored?: boolean;
+  /** 解決して確定したときだけ呼ぶ（右サイドバーの［保存］が、入力を確定済みとして扱い始める。B29）。 */
+  readonly onCommitted?: () => void;
   /**
    * 追加の保存の進み具合の間に頼まれて、行わなかった操作（B489）。ダイアログが閉じたら、適用でも
    * キャンセルでも、結果の文の後ろへ続けて言う。
    */
   readonly unperformedRequest?: SaveNavigationKind;
+  /**
+   * キャンセルしたときに、止まっていた道具を確定を押す前へ戻す口（B491。所有者の裁定 2026-12-23）。追加・分割・
+   * 穴あけは点を打つ局面へ、輪郭・結合・所属変更は対象を持ったままへ戻る。構え直すと描いたもの・選んだものが
+   * 全部消えるので、構え直すのは適用したときだけ。`cancelledText` は、戻ったときに状態行に出す文（何が残って
+   * いて次に何ができるか）。
+   */
+  readonly resumeTool?: { readonly run: () => void; readonly cancelledText: string };
   /**
    * fr100: the PAUSED proposal's anchor time, stashed so the eventual modal commit
    * recolors at the SAME time the edit anchors at (コマンドの anchorTime — the view
@@ -114,8 +131,7 @@ export interface ConflictPending {
 
 /**
  * 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。
- * 追加の道具と、面・頂点の移動（ドラッグ）の入口で共通に使う（B468:
- * 移動の入口にこの口が無いと、断られた選び方を覚える案内が出ない）。
+ * 重なりの解決の画面を開く入口の全部で使う（B468: この口が無いと、断られた選び方を覚える案内が出ない）。
  */
 export function captureCurrentFor(
   store: ReturnType<typeof createSessionStore<DomainRoot>>,
@@ -135,6 +151,7 @@ export function captureCurrentFor(
 export interface EditConflictArgs {
   readonly pending: ConflictsPendingResult<DomainRoot>;
   readonly applyResolutions: ApplyResolutions<DomainRoot>;
+  readonly applyResolutionsWithProgress: ApplyResolutionsWithProgress<DomainRoot>;
   /** 断られた選び方を覚えるための照合の口。移動の入口でも必ず渡す（B468）。 */
   readonly captureCurrent: () => () => boolean;
   readonly anchorTime: TimePoint;
@@ -145,12 +162,14 @@ export interface EditConflictArgs {
 }
 
 export function editConflictPending(args: EditConflictArgs): ConflictPending {
-  const { pending, applyResolutions, captureCurrent, anchorTime, featureId, vertexRenames, movedVertexRenames, resolvedNote } = args;
+  const { pending, applyResolutions, applyResolutionsWithProgress, captureCurrent, anchorTime, featureId, vertexRenames, movedVertexRenames, resolvedNote } = args;
   return {
     pending,
     applyResolutions,
+    applyResolutionsWithProgress,
     captureCurrent,
     pausedTool: false,
+    drawnShape: false,
     anchorTime,
     // 確定したら共有解除の吸着の抑えも付け替える（直接の確定と同じ）。
     ...(movedVertexRenames !== undefined ? { movedVertexRenames } : {}),
@@ -205,19 +224,35 @@ export interface ConflictHandlers {
     result: ProcessResult<DomainRoot>,
     proposal: EditProposal<AddSnapshot>,
     unperformed?: SaveNavigationKind,
+    resumeDrawing?: () => void,
   ) => void;
-  readonly onKnifeConflicts: (result: ProcessResult<DomainRoot>, proposal: EditProposal<SplitEditProposal>) => void;
-  readonly onMergeConflicts: (result: ProcessResult<DomainRoot>, proposal: EditProposal<MergeProposal>) => void;
+  readonly onKnifeConflicts: (
+    result: ProcessResult<DomainRoot>,
+    proposal: EditProposal<SplitEditProposal>,
+    resume: () => void,
+  ) => void;
+  readonly onMergeConflicts: (
+    result: ProcessResult<DomainRoot>,
+    proposal: EditProposal<MergeProposal>,
+    resume: () => void,
+  ) => void;
   readonly onReparentConflicts: (
     result: ProcessResult<DomainRoot>,
     proposal: EditProposal<AffiliationSnapshot>,
     source: ReparentTargetSource,
+    resume: () => void,
   ) => void;
   readonly onRingEditConflicts: (
     result: ProcessResult<DomainRoot>,
     proposal: EditProposal<RingFeatureSnapshot>,
+    drawnShape: boolean,
+    resume?: () => void,
   ) => void;
-  readonly onDrillConflicts: (result: ProcessResult<DomainRoot>, proposal: EditProposal<DrillEditProposal>) => void;
+  readonly onDrillConflicts: (
+    result: ProcessResult<DomainRoot>,
+    proposal: EditProposal<DrillEditProposal>,
+    resume: () => void,
+  ) => void;
   readonly shapesFor: (conflict: Conflict, trialState: DomainRoot) => ConflictShapes;
   readonly onConflictCommitted: (result: ProcessResult<DomainRoot>) => void;
   readonly onConflictCancel: () => void;
@@ -297,7 +332,12 @@ export function useConflictHandlers({
   );
 
   const onAddConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<AddSnapshot>, unperformed?: SaveNavigationKind) => {
+    (
+      result: ProcessResult<DomainRoot>,
+      proposal: EditProposal<AddSnapshot>,
+      unperformed?: SaveNavigationKind,
+      resumeDrawing?: () => void,
+    ) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // 基準は画面を開いた時点ではなく、適用を押した時点で捕捉する。
       // 開いている間の無害な変化で古い扱いになると、再試行が永久に失敗する。
@@ -308,6 +348,7 @@ export function useConflictHandlers({
         applyResolutionsWithProgress: hostBootstrap.applyResolutionsWithProgressFor(proposal),
         captureCurrent,
         pausedTool: true,
+        drawnShape: true,
         // fr100: the paused PROPOSAL's own anchor time — the modal commit recolors at
         // the time the edit anchors at, not whatever the view shows later.
         anchorTime: proposal.anchorTime,
@@ -316,13 +357,16 @@ export function useConflictHandlers({
         // 板を通った確定も、追加の確定と同じ入口（子の並びを揃える）を通す。
         addedFeatureId: proposal.featureId,
         ...(unperformed !== undefined ? { unperformedRequest: unperformed } : {}),
+        ...(resumeDrawing !== undefined
+          ? { resumeTool: { run: resumeDrawing, cancelledText: RESOLVED_STRINGS.cancelledBackToDrawing } }
+          : {}),
       });
     },
     [hostBootstrap, store],
   );
 
   const onKnifeConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<SplitEditProposal>) => {
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<SplitEditProposal>, resume: () => void) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the inheritor (SplitEditProposal.touchedFeatureIds[0]) on commit, the
       // SAME preference a direct knife commit uses (教訓 5.11 / split selection).
@@ -331,29 +375,37 @@ export function useConflictHandlers({
       setConflictState({
         pending: result,
         applyResolutions: knifeBootstrap.applyResolutionsFor(proposal),
+        applyResolutionsWithProgress: knifeBootstrap.applyResolutionsWithProgressFor(proposal),
+        captureCurrent: captureCurrentFor(store),
         pausedTool: true,
+        drawnShape: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: inheritorId },
+        resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToDrawing },
       });
     },
-    [knifeBootstrap],
+    [knifeBootstrap, store],
   );
 
   const onMergeConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<MergeProposal>) => {
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<MergeProposal>, resume: () => void) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the result feature on commit, the SAME preference a direct merge
       // commit uses (教訓 5.11 / merge selection retention).
       setConflictState({
         pending: result,
         applyResolutions: mergeBootstrap.applyResolutionsFor(proposal),
+        applyResolutionsWithProgress: mergeBootstrap.applyResolutionsWithProgressFor(proposal),
+        captureCurrent: captureCurrentFor(store),
         pausedTool: true,
+        drawnShape: false,
         spendsMarks: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.resultFeatureId },
+        resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToTool },
       });
     },
-    [mergeBootstrap],
+    [mergeBootstrap, store],
   );
 
   const onReparentConflicts = useCallback(
@@ -361,6 +413,7 @@ export function useConflictHandlers({
       result: ProcessResult<DomainRoot>,
       proposal: EditProposal<AffiliationSnapshot>,
       source: ReparentTargetSource,
+      resume: () => void,
     ) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the reparented target on commit, the SAME preference a direct reparent
@@ -369,18 +422,27 @@ export function useConflictHandlers({
       setConflictState({
         pending: result,
         applyResolutions: reparentBootstrap.applyResolutionsFor(proposal),
+        applyResolutionsWithProgress: reparentBootstrap.applyResolutionsWithProgressFor(proposal),
+        captureCurrent: captureCurrentFor(store),
         pausedTool: true,
+        drawnShape: false,
         // 印を対象にした確定だけが印を消費する（B385。右の欄の 1 件では残す）。
         ...(source === REPARENT_TARGET_SOURCE.Marked ? { spendsMarks: true as const } : {}),
         anchorTime: proposal.anchorTime,
         ...(targetId !== undefined ? { preference: { featureId: targetId } } : {}),
+        resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToTool },
       });
     },
-    [reparentBootstrap],
+    [reparentBootstrap, store],
   );
 
   const onRingEditConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<RingFeatureSnapshot>) => {
+    (
+      result: ProcessResult<DomainRoot>,
+      proposal: EditProposal<RingFeatureSnapshot>,
+      drawnShape: boolean,
+      resume?: () => void,
+    ) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the edited leaf on commit, the SAME preference a direct ring-edit commit
       // uses (教訓 5.11). A FeatureDeleted delete carries no surviving feature, so no
@@ -389,28 +451,40 @@ export function useConflictHandlers({
       setConflictState({
         pending: result,
         applyResolutions: ringEditBootstrap.applyResolutionsFor(proposal),
+        applyResolutionsWithProgress: ringEditBootstrap.applyResolutionsWithProgressFor(proposal),
+        captureCurrent: captureCurrentFor(store),
         pausedTool: true,
+        // 穴・飛び地の追加は輪郭を描く。削除は何も描かない。
+        drawnShape,
         anchorTime: proposal.anchorTime,
         ...(fid !== undefined ? { preference: { featureId: fid } } : {}),
+        // やめたら、確定を押す前の局面へ戻す（追加の道具と同じ考え。B491）。打った点は残る。
+        ...(resume !== undefined
+          ? { resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToTool } }
+          : {}),
       });
     },
-    [ringEditBootstrap],
+    [ringEditBootstrap, store],
   );
 
   const onDrillConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<DrillEditProposal>) => {
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<DrillEditProposal>, resume: () => void) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the NEW feature on commit, the SAME preference a direct drill commit
       // uses (教訓 5.11 / drill selection — the新地物 is the主役 of FR-45).
       setConflictState({
         pending: result,
         applyResolutions: drillBootstrap.applyResolutionsFor(proposal),
+        applyResolutionsWithProgress: drillBootstrap.applyResolutionsWithProgressFor(proposal),
+        captureCurrent: captureCurrentFor(store),
         pausedTool: true,
+        drawnShape: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.newFeature.id },
+        resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToDrawing },
       });
     },
-    [drillBootstrap],
+    [drillBootstrap, store],
   );
 
   const onConflictCommitted = useCallback(
@@ -433,13 +507,14 @@ export function useConflictHandlers({
       if (addedId !== undefined) {
         addNote = recordAddCommit(result, addedId, conflictState?.preference, conflictAt);
       } else {
-        recordCommit(result, conflictState?.preference, conflictAt);
+        recordCommit(result, conflictState?.preference, conflictAt, conflictState?.recolored);
       }
       // 元に戻す枠は、利用者が最後に答えた「重なりの解消」を言う（設計書 §E.1 の V13）。
       // 履歴の先頭が変わったときだけ。断られたときの先頭は別の操作である。
       const topAfter = historyRef.current.undoStack.at(-1);
       if (topAfter !== undefined && topAfter !== topBefore) {
         undoFrameLabelsRef.current.rename(topAfter, RESOLVED_STRINGS.undoLabel);
+        conflictState?.onCommitted?.();
       }
       // Survive vertex-delete (bughunt5 HOLE-1): the deleted vertex ids linger in the
       // selection because reresolve cannot prune them (makeCommand reports deletion at
@@ -480,10 +555,14 @@ export function useConflictHandlers({
   const onConflictCancel = useCallback(() => {
     // 増分 8E: やめたことを状態行に言う（止まっていた頂点を追加の道具が「捨てました」と
     // 言わなくなったので、その代わり。`AddToolController` の draftSizeRef の注記）。
-    statusMessageStoreRef.current?.notice(RESOLVED_STRINGS.cancelled);
+    // 止まっていた道具が 1 つ前の段へ戻れるなら、構え直さずに戻す（B491）。構え直すと描いたものが
+    // 全部消える。戻った後は普通の描きかけなので、何が残っているかを文で言う。
+    const resume = conflictState?.resumeTool;
+    statusMessageStoreRef.current?.notice(resume?.cancelledText ?? RESOLVED_STRINGS.cancelled);
     announceUnperformedRequest(conflictState);
     setConflictState(null);
-    if (conflictState?.pausedTool === true) reArmActiveTool();
+    if (resume !== undefined) resume.run();
+    else if (conflictState?.pausedTool === true) reArmActiveTool();
   }, [reArmActiveTool, announceUnperformedRequest, conflictState]);
   return {
     onAddConflicts,

@@ -35,6 +35,7 @@ import {
   ADD_TOOL_KIND,
   draftLookupCoordinates,
   minVerticesFor,
+  chosenParentOf,
   PARENT_TOP_LEVEL,
   parentSelectableFor,
   parentSelection,
@@ -72,7 +73,7 @@ import { selectionDisplacesDrawing, shouldAnnounceUnconfirmedDrawingExit } from 
 import { useDraftGate } from '../shell/useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from '../shell/useDraftTimeGate';
 
-import { AddDraftStore } from './add-draft-store';
+import { AddDraftStore, initialFieldsOf } from './add-draft-store';
 import { SnapOptions } from './SnapOptions';
 import { ADD_STRINGS, type SaveNavigationKind } from './strings';
 import { addToolKindFor } from './tool-kind';
@@ -172,7 +173,13 @@ export interface AddToolControllerProps<S> {
    * 進み具合の間に頼まれて行わなかった操作（B489）。重なりの画面が閉じたら宿主が言う。
    */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: AddProposal, unperformed?: SaveNavigationKind) => void)
+    | ((
+        result: ProcessResult<S>,
+        proposal: AddProposal,
+        unperformed?: SaveNavigationKind,
+        /** 重なりの解決をやめたときに呼ぶ。点を打つ局面へ戻る（B491）。 */
+        resumeDrawing?: () => void,
+      ) => void)
     | undefined;
   /**
    * Report whether an add session is in progress (bughunt3). The host raises the
@@ -345,10 +352,15 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   );
   // 保存が重なりで止まっても同じ（B489）。板が預かっていた操作は行わない。言うのは重なりの画面が
   // 閉じた後なので（その前に言うと、解消・取りやめの文に上書きされる）、宿主へ一緒に渡す。
+  // 重なりの解決をやめたら、道具を構え直す（描いた点を全部捨てる）代わりに、点を打つ局面へ戻る口も
+  // 一緒に渡す（B491）。フックより先に作る受け口なので、戻る関数は控えから読む。
+  const resumeDrawingRef = useRef<() => void>(() => undefined);
   const hostOnConflicts = props.onConflicts;
   const onConflicts = useCallback<NonNullable<typeof hostOnConflicts>>(
     (result, proposal) => {
-      hostOnConflicts?.(result, proposal, heldRequestKind(pendingRef.current) ?? undefined);
+      hostOnConflicts?.(result, proposal, heldRequestKind(pendingRef.current) ?? undefined, () =>
+        resumeDrawingRef.current(),
+      );
     },
     [hostOnConflicts],
   );
@@ -381,6 +393,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     ...(props.vertexBodyOf ? { vertexBodyOf: props.vertexBodyOf } : {}),
   });
 
+  resumeDrawingRef.current = add.resumeDrawing;
+
   // --- 教訓 5.2 全経路で破棄: the active add-tool kind is derived from the toolbar
   // tool + the mode. When it CHANGES (tool switch / mode switch / clear), funnel
   // through start / resetForSwitch so no transient state leaks across the
@@ -395,8 +409,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const draftSizeRef = useRef(0);
   // **重なりで止まっている間（ConflictPaused）は 0 と数える**（増分 8E / V13 ⑦）。この頂点は
   // もう「描きかけ」ではない ―― 保存を押して確定の手続きに渡したものである。重なり解決で
-  // 適用されれば記録に入り、やめれば板の側が「やめた」ことを言う。どちらの場合も宿主が道具を
-  // 構え直す（App の `reArmActiveTool`）ので、ここで数えていると **適用した直後に
+  // 適用されれば記録に入り、やめれば板の側が「やめた」ことを言って点を打つ局面へ戻す（B491。戻った後は
+  // また描きかけとして数える）。適用したときは宿主が道具を構え直す（`useConflictHandlers` の
+  // `reArmActiveTool`）ので、ここで数えていると **適用した直後に
   // 「描きかけの頂点 4 個を捨てました」と嘘をつき**、状態行の「重なりを解消しました」を
   // 上書きしていた（実機の E2E で確認）。
   draftSizeRef.current =
@@ -409,17 +424,19 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 道具を持ち替える前の道具（「このままにする」で戻す先）。`activeKind` は面／線／点の
   // 3 値しか持たないので、戻すには `ToolId` そのものが要る。
   const prevToolRef = useRef<ToolId | null>(activeTool);
+  // 形を確定した後か（素性を入れている局面と、その保存が断られた局面）。捨てると、描いた形と打った内容を失う。
+  const shapeConfirmed = add.phase === ADD_PHASE.PropertyForm || add.phase === ADD_PHASE.Rejected;
   // 素性欄の打ちかけ（年の移動・読み込みで捨てたものを言うときに読む）。局面を離れたら忘れる。
   const propertiesDirtyRef = useRef(false);
   const onPropertiesDirtyChange = useCallback((dirty: boolean) => {
     propertiesDirtyRef.current = dirty;
   }, []);
   useEffect(() => {
-    if (add.phase !== ADD_PHASE.PropertyForm) propertiesDirtyRef.current = false;
-  }, [add.phase]);
+    if (!shapeConfirmed) propertiesDirtyRef.current = false;
+  }, [shapeConfirmed]);
   /** いま捨てると失うものの文。確定したあとの形は頂点の数で言わない。 */
   const describeDraft = (): string => {
-    if (add.phase === ADD_PHASE.PropertyForm) {
+    if (shapeConfirmed) {
       return propertiesDirtyRef.current
         ? DRAFT_DISCARD_STRINGS.discardedShapeAndTyped
         : DRAFT_DISCARD_STRINGS.discardedShape;
@@ -429,8 +446,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 道具の持ち替えの effect は局面の変化では張り替わらないので、捨てる瞬間の文は写しで読む。
   const describeDraftRef = useRef(describeDraft);
   describeDraftRef.current = describeDraft;
-  const phaseRef = useRef(add.phase);
-  phaseRef.current = add.phase;
+  const shapeConfirmedRef = useRef(shapeConfirmed);
+  shapeConfirmedRef.current = shapeConfirmed;
   const projectLoadNonce = useStore(store, (s) => s.projectLoadNonce);
   const loadNonceRef = useRef(projectLoadNonce);
   useEffect(() => {
@@ -465,7 +482,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // 入れ替わるのは利用者の操作ではなくアプリ自身の再武装で、確認を出すと再武装が
     // 確認待ちで止まる（実データの探索で踏んだ）。局面が競合側へ移っているので、
     // 下の述語はその間だけ偽になる。
-    if (prev !== null && asksOnToolSwitch) {
+    if (prev !== null && asksBeforeLosing) {
       // **板が出ている間は基準（`prevKindRef` / `prevToolRef`）を進めない**（年・選択の
       // 見張りと同じ理由。3 回目の手直し）。進めてしまうと、戻した動き自体が新しい変化に
       // 見えて板が閉じない。
@@ -509,7 +526,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // 「描きかけのまま一覧で別の地物を選んだ」と読ませない（読むと、押していないのに視点がその地物へ飛ぶ）。
     if (activeKind === null) prevActiveRef.current = activeFeature;
     const lost = draftSizeRef.current;
-    if (phaseRef.current === ADD_PHASE.PropertyForm) {
+    if (shapeConfirmedRef.current) {
       // 素性を入れている局面は聞かずに捨てる向きのまま、頂点の数ではなく
       // 描いた形と打った内容で言う（B406）。アプリ自身の構え直しでは言わない。
       const what = describeDraftRef.current();
@@ -561,17 +578,18 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 打ちかけありと読むと、**適用した直後に「描きかけを捨てますか」の板が出て**、地図も道具も
   // 押せなくなっていた（実機の E2E で確認）。止まっている頂点の行き先を決めるのは重なり解決の
   // 板であって、この見張りではない。
+  // 保存が断られた局面は数える。点と打った内容はまだ道具が持っていて、［戻って直す］で続けられる。
   const hasDraftNow =
     add.phase !== ADD_PHASE.ConflictPaused &&
-    ((add.session?.vertices.length ?? 0) > 0 || add.phase === ADD_PHASE.PropertyForm);
-  /** 道具を持ち替える前に聞く描きかけか（確定できる点数、または素性を入れている局面。B406）。 */
-  const asksOnToolSwitch =
-    (add.phase === ADD_PHASE.Drawing && hasDraftNow && canCompleteNow) ||
-    add.phase === ADD_PHASE.PropertyForm;
-  useProjectDrawing(store, () => {
-    if (add.phase !== ADD_PHASE.PropertyForm) return asksOnToolSwitch ? add.session?.vertices ?? null : null;
-    return add.draft ?? add.session?.vertices ?? null;
-  });
+    ((add.session?.vertices.length ?? 0) > 0 || shapeConfirmed);
+  /**
+   * 捨てる前に聞く描きかけか。確定できる点数まで来ていれば、点を打つ局面・素性を入れる局面（B406）・断られた
+   * 局面のどれでも聞く。道具の持ち替え・鍵・年・選択・窓を閉じる・書類の入れ替えは、全部これを読む。
+   */
+  const asksBeforeLosing = hasDraftNow && (canCompleteNow || shapeConfirmed);
+  useProjectDrawing(store, () =>
+    asksBeforeLosing ? add.draft ?? add.session?.vertices ?? null : null,
+  );
   // B424 の残り: 終了側が「選択が基準へ戻るだけか」を判定できるよう、基準を生で公開する。
   useAddDrawingSelectionBaseline(store, () => prevActiveRef.current);
 
@@ -584,7 +602,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 何も戻さない（Escape のように、そもそも何も変わっていない経路）。
   useDraftGate(store, (proceed, _retainTool, reason, approvalOnly) => {
     if (reason === DISCARD_REASON.Lock && pendingRef.current !== null) return activeKind !== null;
-    if (activeKind === null || !asksOnToolSwitch) return false;
+    if (activeKind === null || !asksBeforeLosing) return false;
     setPendingDiscard({ reason: reason ?? DISCARD_REASON.Tool, proceed, approvalOnly });
     return true;
   });
@@ -593,7 +611,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     store,
     isBoardOpen: () => pendingRef.current !== null,
     hasDraft: hasDraftNow,
-    asks: hasDraftNow && canCompleteNow,
+    asks: asksBeforeLosing,
     // 「このままにする」は何もしない（年はまだ動いていない）。下書きは打った年のものなので、
     // 年だけ進めて残すと「別の年の頂点で作った形」を保存することになる（GPT #8）。
     onAsk: (moveTime) => {
@@ -638,7 +656,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       return;
     }
     const displaced = selectionDisplacesDrawing(prev, activeFeature);
-    if (displaced && hasDraftNow && canCompleteNow) {
+    if (displaced && asksBeforeLosing) {
       // 「このままにする」＝選択を戻す（視点も動かさない）。
       setPendingDiscard({
         reason: DISCARD_REASON.Select,
@@ -660,7 +678,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   }, [
     activeFeature,
     hasDraftNow,
-    canCompleteNow,
+    asksBeforeLosing,
     pendingDiscard,
     cancelAction,
     onDraftDiscarded,
@@ -693,7 +711,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 誰も受けない**（押しても何も起きない）状態ができていた ―― §D.4 の「連打すれば必ず
   // 素の状態に戻る」が、いちばん抜けにくい局面で破れていた（バグ狩り #3）。
   useToolKeydown({
-    active: add.phase === ADD_PHASE.Drawing || add.phase === ADD_PHASE.PropertyForm,
+    active: add.phase === ADD_PHASE.Drawing || add.phase === ADD_PHASE.PropertyForm ||
+      add.phase === ADD_PHASE.Rejected,
     confirmOpen: () => pendingRef.current !== null,
     escapeInEditable: true,
     onEscape: (e, { inEditable, target }) => {
@@ -729,6 +748,11 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       // 名前を打つ局面だけは道具の欄が右の欄にあるので、欄の中でも受ける（A2）。
       if (inEditable && add.phase !== ADD_PHASE.PropertyForm) return;
       e.preventDefault();
+      // 断られた画面の Escape は［戻って直す］と同じ。重なりの解決をやめたときと揃える（B491）。
+      if (add.phase === ADD_PHASE.Rejected) {
+        add.resumeDrawing();
+        return;
+      }
       // **素性に打ちかけがあれば欄の外でも 1 度聞く**（B401、設計書 §D.4.1）。空の種別欄や
       // 地図に焦点を移しても、先に打った名前は残っている。
       if (escapeAsksBeforeDiscard(
@@ -777,7 +801,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         add.undo();
       }
     },
-    deps: [add.phase, add.cancel, add.undo, add.completeShape, add.canComplete, onDraftDiscarded, onDraftLost, store],
+    deps: [add.phase, add.cancel, add.undo, add.completeShape, add.canComplete, add.resumeDrawing, onDraftDiscarded, onDraftLost, store],
   });
 
   // --- bughunt3 (H2): report the in-progress add to the host so it suspends the
@@ -1146,11 +1170,26 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     return facesContaining(draftLookupCoordinates(draft)).find((id) => known.has(id)) ?? null;
   }, [parentCandidates, facesContaining, draft, sessionTool]);
 
+  // **点を打つ局面へ戻る前に利用者が選んでいた上位領域**（B491）。もう一度確定して欄が開いたら、
+  // 既定より先にこれを入れ直す。`undefined` は持ち越しが無い（選んでいなかった・もう候補に居ない）で、
+  // そのときは上の既定に任せる。`null` は「最上位」を選んでいた。
+  const carriedFields = add.carriedFields;
+  const carriedParentId = useMemo<FeatureId | null | undefined>(() => {
+    const carried = carriedFields === null ? undefined : chosenParentOf(carriedFields.parent);
+    if (carried === undefined || carried === null) return carried;
+    return (parentCandidates ?? []).some((c) => c.featureId === carried) ? carried : undefined;
+  }, [carriedFields, parentCandidates]);
+  const formParentId = carriedParentId !== undefined ? carriedParentId : defaultParentId;
+
   useEffect(() => {
     if (phase !== ADD_PHASE.PropertyForm) return;
+    if (carriedParentId !== undefined) {
+      chooseParent(carriedParentId === null ? PARENT_TOP_LEVEL : parentSelection(carriedParentId), true);
+      return;
+    }
     if (defaultParentId === null) return;
     chooseParent(parentSelection(defaultParentId));
-  }, [phase, defaultParentId, chooseParent]);
+  }, [phase, defaultParentId, carriedParentId, chooseParent]);
 
   useEffect(() => {
     if (addDraft === undefined) return;
@@ -1164,10 +1203,11 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     addDraft.set({
       tool: sessionTool,
       parentCandidates: parentCandidates ?? [],
-      defaultParentId,
+      defaultParentId: formParentId,
       currentTime,
+      ...initialFieldsOf(carriedFields),
       onChooseParent: (featureId: FeatureId | null) =>
-        chooseParent(featureId === null ? PARENT_TOP_LEVEL : parentSelection(featureId)),
+        chooseParent(featureId === null ? PARENT_TOP_LEVEL : parentSelection(featureId), true),
       onSave: runSave,
       onCancel: cancel,
       onDirtyChange: onPropertiesDirtyChange,
@@ -1204,6 +1244,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       armed={armed}
       inputActive={mode !== EDIT_MODE.View}
       pendingDiscard={pendingDiscard}
+      shapeConfirmed={shapeConfirmed}
       onKeepDraft={() => {
         pendingDiscard?.keep?.();
         setPendingDiscard(null);
@@ -1221,7 +1262,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
             consumed = true;
             add.cancel();
             if (activeKind !== null) add.start(activeKind);
-            if (add.phase === ADD_PHASE.PropertyForm && what !== '') {
+            if (shapeConfirmed && what !== '') {
               onDraftLost?.(what, DRAFT_LOSS_CAUSE.SelectionMoved, store.getState().currentTime);
             } else if (lost > 0) onDraftDiscarded?.(lost);
             prevKindRef.current = activeKind;
@@ -1232,7 +1273,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         }
         add.cancel();
         const timeMoved = reason === DISCARD_REASON.Time;
-        if (add.phase === ADD_PHASE.PropertyForm && !timeMoved && what !== '') {
+        if (shapeConfirmed && !timeMoved && what !== '') {
           // 素性を入れている局面は頂点の数で言えない。失うものの文で言う（B406）。
           onDraftLost?.(
             what,
@@ -1291,6 +1332,8 @@ interface AddToolChromeProps {
   readonly armed: boolean;
   /** 捨ててよいかを聞いている最中の理由（聞いていなければ null。D1）。 */
   readonly pendingDiscard: PendingDiscard | null;
+  /** 形を確定した後か。確認の文で頂点の数を言わない。 */
+  readonly shapeConfirmed: boolean;
   /**
    * **鍵が開いているか**（増分 5 の手直し A3）。捨てる前の確認が出ているあいだ、下書きは
    * まだ生きているので入力層も出したままでよいが、**鍵を閉じた**ときだけは外す ――
@@ -1386,7 +1429,7 @@ function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
         <DraftDiscardConfirm
           idPrefix="add-draft-discard"
           reason={pendingDiscard.reason}
-          vertexCount={add.phase === ADD_PHASE.PropertyForm ? 0 : (add.session?.vertices.length ?? 0)}
+          vertexCount={props.shapeConfirmed ? 0 : (add.session?.vertices.length ?? 0)}
           onKeep={props.onKeepDraft}
           onDiscard={props.onDiscardDraft}
         />
@@ -1401,6 +1444,10 @@ function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
       {add.phase === ADD_PHASE.Rejected && add.message !== null && (
         <div data-testid="add-rejected">
           <p role="alert">{add.message}</p>
+          {/* 断られても描いた点と打った内容は失わない（B491）。点を打つ局面へ戻って直せる。 */}
+          <button type="button" data-testid="add-rejected-back" onClick={() => add.resumeDrawing()}>
+            {ADD_STRINGS.backToDrawing}
+          </button>
           <button type="button" data-testid="add-rejected-dismiss" onClick={() => add.cancel()}>
             {ADD_STRINGS.cancel}
           </button>

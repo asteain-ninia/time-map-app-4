@@ -58,7 +58,7 @@ test('B415: 名前の入力中に立った捨てる確認が見える位置に�
     await deselectFromMenu(page);
     const confirm = page.getByTestId('draft-discard-confirm');
     await expect(confirm).toBeVisible();
-    const keep = page.getByTestId('draft-discard-keep');
+    const keep = page.getByTestId('draft-discard-confirm-cancel');
     await expect(keep).toBeVisible();
     const keepBox = (await keep.boundingBox())!;
     const viewport = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
@@ -66,10 +66,9 @@ test('B415: 名前の入力中に立った捨てる確認が見える位置に�
     expect(keepBox.y).toBeGreaterThanOrEqual(0);
     expect(keepBox.x + keepBox.width).toBeLessThanOrEqual(viewport.width);
     expect(keepBox.y + keepBox.height).toBeLessThanOrEqual(viewport.height);
-    // 確認の間は右の欄が見え、名前の入力は隠れるだけ（打ちかけは残る）。
-    await expect(propertyName).toBeVisible();
+    // 確認は画面全体を覆って出る。右の欄は隠れたまま、名前の入力も打ちかけもそのまま。
+    await expect(propertyName).toBeHidden();
     await expect(propertyName).toHaveValue('右の欄の打ちかけ');
-    await expect(addName).toBeHidden();
     await expect(addName).toHaveValue('新しい名前');
 
     // ［元の場所へ戻る］で名前の入力へ打ちかけごと戻る。選択も動かない。
@@ -83,7 +82,7 @@ test('B415: 名前の入力中に立った捨てる確認が見える位置に�
     // もう一度選択解除して捨てると、選択だけが外れて名前の入力は残る。
     await deselectFromMenu(page);
     await expect(confirm).toBeVisible();
-    await page.getByTestId('draft-discard-drop').click();
+    await page.getByTestId('draft-discard-confirm-confirm').click();
     await expect(confirm).toHaveCount(0);
     await expect(page.getByTestId('app-active-feature')).toHaveText('');
     await expect(addName).toBeVisible();

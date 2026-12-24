@@ -11,7 +11,7 @@ import { FEATURE_KIND, withAttributes, withLeafShape } from '../../domain/featur
 import { asAnchorId } from '../../domain/ids';
 import { b191Root, B191_CHILD, B191_NEIGHBOUR, B191_PARENT } from '../../domain/hierarchy/fixtures-b191';
 import { existingSliceAt } from '../../domain/hierarchy/existence';
-import { MERGE_LATER_ANCHORS, parentNone, propertyInherit } from '../../domain/merge/decision';
+import { parentNone, propertyInherit } from '../../domain/merge/decision';
 import { makeIdPorts, rectLeaf } from '../../domain/merge/fixtures';
 import { planMergeLater } from '../../domain/merge/later-anchors';
 import { buildMergeProposal, MERGE_STATUS, mergeEndingTargets, toMergeEditProposal } from '../../domain/merge/proposal';
@@ -20,7 +20,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import { CAL } from '../../domain/persistence/fixtures';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
-import { createVertexReuseCheck } from '../../domain/vertex-reuse';
+import { createMergeVertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { mergeEmptiedNotice } from './merge-emptied-notice';
 import { REPARENT_STRINGS } from '../reparent/strings';
@@ -39,7 +39,7 @@ function rootWithParent(returns: boolean): DomainProject {
         : h) };
 }
 
-function planAndApply(root: DomainProject, laterAnchors: (typeof MERGE_LATER_ANCHORS)[keyof typeof MERGE_LATER_ANCHORS]) {
+function planAndApply(root: DomainProject) {
   expect(checkConsistency(root, CAL).inconsistencies).toEqual([]);
   const slice = existingSliceAt(root.histories, at, CAL);
   const features = slice.features;
@@ -47,9 +47,10 @@ function planAndApply(root: DomainProject, laterAnchors: (typeof MERGE_LATER_ANC
   expect(features.find((f) => f.id === B191_CHILD)?.parentId).toBe(B191_PARENT);
   const emptied = aggregatesEmptiedByMove(features, targets, undefined);
   expect(emptied).toEqual([]);
-  const later = planMergeLater(root.histories, targets, mergeEndingTargets(features, targets), undefined, at, laterAnchors, CAL);
-  const plan = planMergeEmptiedParents(root.histories, emptied, targets, undefined, at, CAL, later.leaving);
-  const notice = mergeEmptiedNotice(root.histories, features, targets, undefined, laterAnchors, at, CAL);
+  const ending = mergeEndingTargets(features, targets);
+  const later = planMergeLater(root.histories, targets, ending, undefined, at, CAL);
+  const plan = planMergeEmptiedParents(root.histories, emptied, targets, ending, undefined, at, CAL, later.leaving);
+  const notice = mergeEmptiedNotice(root.histories, features, targets, undefined, at, CAL);
   const proposal = buildMergeProposal({
     features,
     vertices: createVertexStore(slice.entries.flatMap((e) => [...e.vertices.byId.values()])),
@@ -57,8 +58,7 @@ function planAndApply(root: DomainProject, laterAnchors: (typeof MERGE_LATER_ANC
     parentDecision: parentNone,
     propertyDecision: propertyInherit(B191_CHILD),
     ids: makeIdPorts('b191'),
-    reusable: createVertexReuseCheck(root.histories, at, CAL),
-    laterAnchors,
+    reusable: createMergeVertexReuseCheck(root.histories, at, CAL),
   });
   expect(proposal.status).toBe(MERGE_STATUS.Proposal);
   if (proposal.status !== MERGE_STATUS.Proposal) throw new Error('merge not proposed');
@@ -76,7 +76,7 @@ function planAndApply(root: DomainProject, laterAnchors: (typeof MERGE_LATER_ANC
 
 describe('B191 — merging children while their recorded parent is absent', () => {
   it('reports removal only from the year the parent would return', () => {
-    const { plan, notice, next } = planAndApply(rootWithParent(true), MERGE_LATER_ANCHORS.EndAtMerge);
+    const { plan, notice, next } = planAndApply(rootWithParent(true));
     expect(plan).toEqual([{ featureId: B191_PARENT, emptiedAtStart: false,
       lost: [{ start: timePointYear(1600), end: null }], returns: [] }]);
     expect(notice).toEqual([REPARENT_STRINGS.previewEmptiedLater('上位の国', '1600年')]);
@@ -84,15 +84,21 @@ describe('B191 — merging children while their recorded parent is absent', () =
   });
 
   it('does not report removal of a parent that was already permanently absent', () => {
-    const { plan, notice, next } = planAndApply(rootWithParent(false), MERGE_LATER_ANCHORS.EndAtMerge);
+    const { plan, notice, next } = planAndApply(rootWithParent(false));
     expect(plan).toEqual([]);
     expect(notice).toEqual([]);
     expect(idsAt(next, 1600)).not.toContain(B191_PARENT);
   });
 
-  it('reports the lost portion after the old gap and return when the child reappears', () => {
+  it('reports the lost portion after the old gap and return when the child returns after its own gap', () => {
     const base = b191Root();
     const root = { ...base, histories: base.histories.map((h) => {
+      // P is absent while C is absent, too.
+      if (h.featureId === B191_PARENT) {
+        const [first, second] = [h.series.entries[0]!, h.series.entries[1]!];
+        return { ...h, series: { entries: [first, { ...second, end: timePointYear(1700) },
+          { anchor: { ...second.anchor, id: asAnchorId('b191-parent-back') }, start: timePointYear(1750), end: null }] } };
+      }
       if (h.featureId !== B191_CHILD) return h;
       const original = h.series.entries[0]!.anchor.snapshot;
       const before = original.features[0]!;
@@ -100,19 +106,20 @@ describe('B191 — merging children while their recorded parent is absent', () =
       // Later C occupies a distinct area, so its return does not require a spatial conflict decision.
       const moved = rectLeaf('c-back', 40, 10, 50, 20);
       const renamed = withLeafShape(withAttributes(before, withName(before.attributes, '戻った C')), moved.feature.shape);
-      return { ...h, series: { entries: [...h.series.entries,
+      // C ends in 1700 and returns in 1750; the merge removes it from 1550 to 1700.
+      return { ...h, series: { entries: [{ ...h.series.entries[0]!, end: timePointYear(1700) },
         createAnchorEntry(createAnchor(asAnchorId('b191-child-back'), createAnchorSnapshot([renamed], createVertexStore(moved.vertices))),
-          timePointYear(1700), null)] } };
+          timePointYear(1750), null)] } };
     }) };
-    const { plan, notice, next } = planAndApply(root, MERGE_LATER_ANCHORS.Reappear);
+    const { plan, notice, next } = planAndApply(root);
     expect(plan).toEqual([{ featureId: B191_PARENT, emptiedAtStart: false,
-      lost: [{ start: timePointYear(1600), end: timePointYear(1700) }], returns: [timePointYear(1700)] }]);
+      lost: [{ start: timePointYear(1600), end: timePointYear(1700) }], returns: [timePointYear(1750)] }]);
     expect(notice).toEqual([
       REPARENT_STRINGS.previewEmptiedLater('上位の国', '1600年'),
-      REPARENT_STRINGS.previewEmptiedReturns('上位の国', '1700年'),
+      REPARENT_STRINGS.previewEmptiedReturns('上位の国', '1750年'),
     ]);
     expect(idsAt(next, 1600)).not.toContain(B191_PARENT);
-    expect(idsAt(next, 1700)).toContain(B191_PARENT);
-    expect(idsAt(next, 1700)).toContain(B191_CHILD);
+    expect(idsAt(next, 1750)).toContain(B191_PARENT);
+    expect(idsAt(next, 1750)).toContain(B191_CHILD);
   });
 });

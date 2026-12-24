@@ -1,5 +1,5 @@
 // 読み込みの重なりを、選んだ期間に限って既存の競合解決で削る。試し当ては全部成功するまで返さない。
-import { CONFLICT_KIND, type Conflict, type Resolution } from '../../domain/consistency/index';
+import { CONFLICT_KIND, orderByPriority, type Conflict } from '../../domain/consistency/index';
 import { asRingId, asVertexId, type FeatureId, type VertexId } from '../../domain/ids';
 import { createIdGeneratorState, nextRawId } from '../../domain/id-generator';
 import { collectRawIds, effectiveStateAt } from '../../domain/promotion/materialize-over-time';
@@ -87,18 +87,6 @@ export function initialRepairPriority(conflict: Conflict, root: DomainProject): 
 function active(request: SubtractRequest, time: TimePoint, calendar: Calendar): boolean {
   const range = request.inconsistency.timeRange;
   return range !== undefined && compare(range.start, time, calendar) <= 0 && (range.end === null || compare(time, range.end, calendar) < 0);
-}
-
-/** 残す側が先になる順。ある時点で優先が輪を作るときは順を勝手に決めない。 */
-function ordered(conflicts: readonly { conflict: Conflict; resolution: Resolution }[]) {
-  const pending = [...conflicts];
-  const out: typeof pending = [];
-  while (pending.length > 0) {
-    const index = pending.findIndex(({ resolution }) => !pending.some(other => other.resolution.adjustFeatureId === resolution.priorityFeatureId));
-    if (index < 0) return undefined;
-    out.push(pending.splice(index, 1)[0]!);
-  }
-  return out;
 }
 
 /**
@@ -199,9 +187,10 @@ export function subtractRepairPeriods(root: DomainProject, requests: readonly Su
   if (all.some(v => v === undefined)) return rejected(SUBTRACT_REJECTION.InvalidRequest);
   const valid = all.filter(v => v !== undefined);
   const times = sortUniqueTimes([...distinctAnchorTimes(root.histories, calendar), ...requests.flatMap(({ inconsistency }) => inconsistency.timeRange === undefined ? [] : [inconsistency.timeRange.start, ...(inconsistency.timeRange.end === null ? [] : [inconsistency.timeRange.end])])], calendar);
-  const steps = times.map(time => ordered(valid.filter((_, i) => active(requests[i]!, time, calendar))));
-  if (steps.some(step => step === undefined)) return rejected(SUBTRACT_REJECTION.PriorityCycle);
-  const stepList = steps.map(step => step ?? []);
+  // 残す側が先になる順（編集の確定と同じ 1 本）。ある時点で優先が輪を作るときは順を勝手に決めずに断る。
+  const steps = times.map(time => orderByPriority(valid.filter((_, i) => active(requests[i]!, time, calendar)), row => row.resolution));
+  if (steps.some(step => step.cyclic)) return rejected(SUBTRACT_REJECTION.PriorityCycle);
+  const stepList = steps.map(step => step.order);
   const taken = collectRawIds(root);
   let ids = createIdGeneratorState();
   const mint = (prefix: string) => {
@@ -273,15 +262,17 @@ export function subtractRepairPeriods(root: DomainProject, requests: readonly Su
       const conflict = valid[i]!.conflict;
       const scoped = { ...conflict, time: { kind: 'point' as const, at: time } };
       const { aShape, bShape } = conflictShapesFor(scoped, work);
-      if (detectTerminalOverlaps([{ id: conflict.a.featureId, shape: aShape }, { id: conflict.b.featureId, shape: bShape }]).length !== 0) return rejected(SUBTRACT_REJECTION.OverlapRemains);
+      // 座標の目盛りより細い重なりは、削っても丸めで残る。読み込みの検査が挙げない重なりなので、残っていても断らない。
+      const counted = (a: ConflictShapes['aShape'], b: ConflictShapes['bShape']): boolean =>
+        detectTerminalOverlaps([{ id: conflict.a.featureId, shape: a }, { id: conflict.b.featureId, shape: b }]).some(pair => pair.belowGrid !== true);
+      if (counted(aShape, bShape)) return rejected(SUBTRACT_REJECTION.OverlapRemains);
       // 共通部分を計算できない形では、重なりが残っていても上の確かめは「重なり無し」と答える。
       // 元の記録で重なっていた年に削る側の形が元のままなら、削れていないので断る。
       const before = conflictShapesFor(scoped, root);
       const adjustId = requests[i]!.choice.adjust;
       const beforeAdjust = adjustId === conflict.a.featureId ? before.aShape : before.bShape;
       const afterAdjust = adjustId === conflict.a.featureId ? aShape : bShape;
-      if (JSON.stringify(beforeAdjust) === JSON.stringify(afterAdjust) &&
-          detectTerminalOverlaps([{ id: conflict.a.featureId, shape: before.aShape }, { id: conflict.b.featureId, shape: before.bShape }]).length !== 0) {
+      if (JSON.stringify(beforeAdjust) === JSON.stringify(afterAdjust) && counted(before.aShape, before.bShape)) {
         return rejected(SUBTRACT_REJECTION.OverlapRemains);
       }
     }

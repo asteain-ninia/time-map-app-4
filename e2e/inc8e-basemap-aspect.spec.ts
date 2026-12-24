@@ -16,6 +16,8 @@ import { unzipSync } from 'fflate';
 
 import { openSettingsAndReplace, samplePng, stubImagePicker, writePng } from './basemap-image-helpers';
 import { loadProject, launchApp } from './helpers';
+import { BASEMAP_ASPECT_STRINGS } from '../src/ui/file-ops/strings';
+import { FRESH_LAUNCH } from './shared-launch';
 
 /** 保存したファイルの中の、背景地図の参照（`baseMap`）を JSON の中から探す。 */
 function baseMapOf(entries: Record<string, Uint8Array>): unknown {
@@ -127,6 +129,26 @@ test.describe('増分 8E — G-10: 背景地図の縦横比', () => {
       );
       // 未保存の印は立っていない（何も変えていない）。
       await expect(identity).toHaveText(before ?? '');
+    } finally {
+      await app.close();
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  });
+
+  test('答える前に窓を閉じようとすると、閉じない理由がこの画面の中に出て、画面はそのまま残る（B473）', { annotation: FRESH_LAUNCH }, async () => {
+    const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-basemap-aspect-'));
+    const { app, page } = await launchApp();
+    try {
+      await stubImagePicker(app, await writePng(page, workDir, 300, 200));
+      await openSettingsAndReplace(page);
+      await expect(page.getByTestId('basemap-aspect-dialog')).toBeVisible();
+      await app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows()[0]?.close();
+      });
+      await expect(page.getByTestId('basemap-aspect-close-refused')).toHaveText(BASEMAP_ASPECT_STRINGS.closeRefused);
+      await expect(page.getByTestId('basemap-aspect-dialog')).toBeVisible();
+      await page.getByTestId('basemap-aspect-cancel').click();
+      await expect(page.getByTestId('basemap-aspect-dialog')).toHaveCount(0);
     } finally {
       await app.close();
       rmSync(workDir, { recursive: true, force: true });

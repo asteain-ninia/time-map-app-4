@@ -33,8 +33,8 @@ export type DomainRoot = DomainProject;
 
 /** 検査済みの設定から用意した一度限りの記録。返事より先に何も書かない。 */
 export interface PreparedProjectSettingsChange {
+  /** 保存すると右サイドバーの入力が失われる（配色が変わる・年が範囲へ寄る）ので、先に聞く。 */
   readonly needsPropertyConsent: boolean;
-  readonly blockedByPropertyConsent?: boolean;
   readonly commit: () => boolean;
 }
 

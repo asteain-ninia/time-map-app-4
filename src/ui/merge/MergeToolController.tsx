@@ -44,7 +44,7 @@ import type { EditProposal, ProcessResult } from '../../domain/consistency/index
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import type { Feature } from '../../domain/feature';
 import { stringTupleKey, type FeatureId, type ShapeToolIdPorts } from '../../domain/ids';
-import type { MergeLaterAnchors, MergeProposal } from '../../domain/merge/index';
+import type { MergeProposal } from '../../domain/merge/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { buildMergeHighlight } from '../../render/reaffiliation-batch';
@@ -62,6 +62,7 @@ import { TOOL_ID } from '../shell/tools';
 import { useToolKeydown } from '../shell/useToolKeydown';
 
 import { MergeOptionsDialog } from './MergeOptionsDialog';
+import { NO_MERGE_LATER_NOTICE, type MergeLaterNotice } from './merge-later-anchors-notice';
 import { MERGE_STRINGS } from './strings';
 import {
   MERGE_FLOW,
@@ -103,11 +104,7 @@ export interface MergeToolControllerProps<S> {
    * `gainingParentId` は結果の地物を下位領域に得る既にある地物。年の計算は確定と同じ（ホストが渡す）。
    */
   readonly emptiedNotice?:
-    | ((
-        targetIds: readonly FeatureId[],
-        gainingParentId: FeatureId | undefined,
-        laterAnchors: MergeLaterAnchors,
-      ) => readonly string[])
+    | ((targetIds: readonly FeatureId[], gainingParentId: FeatureId | undefined) => readonly string[])
     | undefined;
   /**
    * 結果地物を下位領域に得る既にある地物 `gainingParentId` が形を持つ末端地物なら、確定がそれを集約地物と直轄領に
@@ -118,9 +115,10 @@ export interface MergeToolControllerProps<S> {
     | ((targetIds: readonly FeatureId[], gainingParentId: FeatureId) => DirectDomainPreview | null)
     | undefined;
   /**
-   * 結合で消える地物の後の年の錨の一覧の行（B218）。後の年の錨が無ければ空。数え方は確定と同じ（ホストが渡す）。
+   * 結合した年より新しい年についての行（結果地物が引き継ぐ変化と、結合で消える地物の後の年の錨。B218）と、その年に合わせた
+   * 形を作れないときの断り。数え方は確定と同じ（ホストが渡す）。
    */
-  readonly laterAnchorsNotice?: ((targetIds: readonly FeatureId[]) => readonly string[]) | undefined;
+  readonly laterNotice?: ((targetIds: readonly FeatureId[]) => MergeLaterNotice) | undefined;
   /** U13 process-start adapter (host-bound; createLiveMergeBinding). */
   readonly startProcess: StartMergeProcess<S>;
   /** Injected id minting (NFR 5.8; shared minter so ids never collide). */
@@ -163,7 +161,7 @@ export interface MergeToolControllerProps<S> {
   readonly onCommitted?: ((result: ProcessResult<S>, snapshot: MergeProposal) => void) | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?:
-    | ((result: ProcessResult<S>, proposal: EditProposal<MergeProposal>) => void)
+    | ((result: ProcessResult<S>, proposal: EditProposal<MergeProposal>, resume: () => void) => void)
     | undefined;
   /**
    * Report whether a merge session is in progress (bughunt-review). The host raises
@@ -311,11 +309,14 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // Escape / Tab しか自分では受けない本物のモーダルである。
   useReportModal('effect', props.onModalChange, merge.flow === MERGE_FLOW.Choosing);
 
-  // --- Keyboard: Escape→cancel (FR-78). Active while a session runs, EXCEPT while the
-  // FR-52 options dialog is open (Choosing): there the modal owns Esc (Esc→cancelChoose
-  // keeps the targets and returns to selecting, not abandoning the whole session).
+  // --- Keyboard: Escape→cancel (FR-78). Active while a session runs, EXCEPT while a modal
+  // owns Esc: the FR-52 options dialog (Choosing) and the conflict dialog (ConflictPaused).
+  // Both step back to selecting with the targets kept, not abandoning the whole session.
   useToolKeydown({
-    active: merge.flow !== MERGE_FLOW.Idle && merge.flow !== MERGE_FLOW.Choosing,
+    active:
+      merge.flow !== MERGE_FLOW.Idle &&
+      merge.flow !== MERGE_FLOW.Choosing &&
+      merge.flow !== MERGE_FLOW.ConflictPaused,
     confirmOpen: null,
     escapeInEditable: false,
     onEscape: (e) => {
@@ -485,8 +486,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     () =>
       hostEmptiedNotice === undefined
         ? undefined
-        : (gainingParentId: FeatureId | undefined, laterAnchors: MergeLaterAnchors) =>
-            hostEmptiedNotice(merge.targetIds, gainingParentId, laterAnchors),
+        : (gainingParentId: FeatureId | undefined) => hostEmptiedNotice(merge.targetIds, gainingParentId),
     [hostEmptiedNotice, merge.targetIds],
   );
   const hostDirectDomainPreview = props.directDomainPreview;
@@ -498,11 +498,11 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     [hostDirectDomainPreview, merge.targetIds],
   );
   // 一覧は対象が決まった後（ダイアログを開いている間）だけ数える。
-  const hostLaterAnchorsNotice = props.laterAnchorsNotice;
+  const hostLaterNotice = props.laterNotice;
   const choosing = merge.flow === MERGE_FLOW.Choosing;
-  const laterAnchorLines = useMemo<readonly string[]>(
-    () => (choosing && hostLaterAnchorsNotice !== undefined ? hostLaterAnchorsNotice(merge.targetIds) : []),
-    [choosing, hostLaterAnchorsNotice, merge.targetIds],
+  const { refusal, inheritedLines, laterAnchorLines } = useMemo<MergeLaterNotice>(
+    () => (choosing && hostLaterNotice !== undefined ? hostLaterNotice(merge.targetIds) : NO_MERGE_LATER_NOTICE),
+    [choosing, hostLaterNotice, merge.targetIds],
   );
 
   if (merge.flow === MERGE_FLOW.Idle) return null;
@@ -539,7 +539,10 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
             : {})}
           {...(emptiedNotice === undefined ? {} : { emptiedNotice })}
           {...(directDomainPreview === undefined ? {} : { directDomainPreview })}
+          refusal={refusal}
+          inheritedLines={inheritedLines}
           laterAnchorLines={laterAnchorLines}
+          carried={merge.carriedChoice}
           onConfirm={merge.confirmWith}
           onCancel={merge.cancelChoose}
         />

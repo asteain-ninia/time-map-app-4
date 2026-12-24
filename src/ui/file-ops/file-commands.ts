@@ -26,7 +26,7 @@ import type { BackupListing } from '../../shell/ipc/contract';
 
 import { UNSAVED_STRINGS } from './strings';
 import { classifyLoad, LOAD_STEP, type LoadStep, type LoadTransport } from './load-flow';
-import { GUARD_PURPOSE, runUnsavedGuard, type GuardPurpose, type UnsavedGuardPorts } from './unsaved-guard';
+import { GUARD_PURPOSE, hasAnyDraft, runUnsavedGuard, type GuardPurpose, type UnsavedGuardPorts } from './unsaved-guard';
 import {
   applyChosenRepairs,
   buildRepairRows,
@@ -91,6 +91,12 @@ interface ReplacementSnapshot {
   readonly drawingFields: object | null;
   readonly propertyDraft: object | null;
   readonly ledgerDraft: object | null;
+  /** 設定の画面で変えて［保存］していない値（B447）。 */
+  readonly settingsDraft?: object | null;
+  /** 重なりの画面で止まっている、描いた形の無い変更（B456）。 */
+  readonly pausedChange?: object | null;
+  /** 確定の計算が終わっていない移動・頂点の削除（B490）。 */
+  readonly calculatingEdit?: object | null;
   readonly nonce: number;
   readonly matchesCurrentContents: () => boolean;
 }
@@ -327,6 +333,13 @@ async function authorizeReplacement(
   const drawing = before?.drawing != null;
   const property = before?.propertyDraft != null;
   const ledger = before?.ledgerDraft != null;
+  // 設定の画面の値は終了のときだけ数える（B447）。書類の入れ替えでは、アプリ全体設定と
+  // 「保存とバックアップ」の値は残り、プロジェクト設定の値は捨てたと知らせる（B215）。
+  const settings = purpose === GUARD_PURPOSE.Quit && before?.settingsDraft != null;
+  const pausedChange = before?.pausedChange != null;
+  const calculatingEdit = before?.calculatingEdit != null;
+  const drafts = { drawing, property, ledger, settings, pausedChange, calculatingEdit };
+  const hasDraft = hasAnyDraft(drafts);
   let staleNotified = false;
   const isCurrent = (): boolean => {
     const current = ports.readReplacement?.();
@@ -334,6 +347,12 @@ async function authorizeReplacement(
       current?.nonce === before?.nonce &&
       current?.drawing === before?.drawing &&
       current?.drawingFields === before?.drawingFields &&
+      current?.pausedChange === before?.pausedChange &&
+      // 計算は、読み込みが始まると取りやめになる（EditProcessHost）。確認で捨てると答えた
+      // 計算が消えただけなら「変わった」と数えない。記録まで済んだ・重なりで止まった場合は、
+      // 書類の中身と pausedChange の照合が中止する。
+      (current?.calculatingEdit === before?.calculatingEdit ||
+        (before?.calculatingEdit != null && current?.calculatingEdit === null)) &&
       current?.propertyDraft === before?.propertyDraft &&
       // 一覧の打ちかけは、OS の窓で焦点を失うと消える（FeatureLedger の
       // onBlurAwayEdit）。確認で答えた打ちかけが消えただけなら「変わった」と
@@ -341,7 +360,8 @@ async function authorizeReplacement(
       // （Claude 2026-12-23 18:06 止める指摘）。
       (current?.ledgerDraft === before?.ledgerDraft ||
         (before?.ledgerDraft != null && current?.ledgerDraft === null)) &&
-      (before === undefined || (!drawing && !property && !ledger) || before.matchesCurrentContents())
+      (purpose !== GUARD_PURPOSE.Quit || current?.settingsDraft === before?.settingsDraft) &&
+      (before === undefined || !hasDraft || before.matchesCurrentContents())
     ) return true;
     if (!staleNotified) {
       staleNotified = true;
@@ -351,7 +371,7 @@ async function authorizeReplacement(
     }
     return false;
   };
-  if (!(await runUnsavedGuard(ports.guard, { drawing, property, ledger, purpose, isCurrent }))) return null;
+  if (!(await runUnsavedGuard(ports.guard, { ...drafts, purpose, isCurrent }))) return null;
   return isCurrent() ? isCurrent : null;
 }
 
@@ -398,7 +418,7 @@ export async function openBackupCommand(
     // 一覧の打ちかけも先に聞く。世代の一覧の板が焦点を取ると、入力欄の
     // 焦点外れで打ちかけが消えるため（所有者の決まり 2026-12-20）。
     const snapshot = ports.readReplacement?.();
-    const early = snapshot?.drawing != null || snapshot?.ledgerDraft != null;
+    const early = snapshot?.drawing != null || snapshot?.pausedChange != null || snapshot?.calculatingEdit != null || snapshot?.ledgerDraft != null;
     const beforeList = early ? await authorizeReplacement(ports) : undefined;
     if (beforeList === null) return;
     let listing: BackupListing;

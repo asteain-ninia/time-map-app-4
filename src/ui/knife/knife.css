@@ -83,8 +83,6 @@
 .knife-dialog {
   position: relative;
   z-index: 1;
-  min-width: 320px;
-  max-width: 90vw;
   padding: var(--dialog-pad);
   background: var(--c-surface);
   border-radius: var(--radius-dialog);
@@ -142,11 +140,6 @@
   border-color: #ffc107;
   background: #fff8e1;
   font-weight: 600;
-}
-.knife-dialog__footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
 }
 .knife-dialog__confirm {
   background: var(--c-accent);

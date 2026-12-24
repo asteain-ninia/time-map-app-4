@@ -23,7 +23,6 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import type { SessionStore } from '../state/store';
 import { EDIT_MODE, type EditMode, type ToolId } from '../state/session';
-import { deferredIntentStillCurrent } from './deferred-intent';
 import { canEdit } from './permissions';
 import { isSelectTool } from './tools';
 
@@ -48,11 +47,7 @@ export interface ShellBinding {
 }
 
 interface LockGuard {
-  /** 開いている右欄の確認などで断るとき、その理由を知らせる。 */
-  readonly refusesClose: () => boolean;
   readonly onChanged: () => void;
-  /** 道具の返事を待つ間に、承認する下書きが別のものに替わっていないか。 */
-  readonly isCurrent?: () => boolean;
   /** 道具の承認後も下書きを保ち、右の欄だけに聞く。承認時に両方を捨てる。 */
   readonly askBeforeClose?: (proceed: () => boolean, validate: () => boolean) => void;
 }
@@ -64,14 +59,13 @@ export function setShellLocked<S>(store: StoreApi<SessionStore<S>>, locked: bool
     if (before.mode === EDIT_MODE.View) before.setMode(EDIT_MODE.Edit);
     return;
   }
-  if (before.mode === EDIT_MODE.View || guard?.refusesClose()) return;
+  if (before.mode === EDIT_MODE.View) return;
   // 取りやめになる場合は、右の欄に「読むだけ」の状態を一度も渡さない。
   before.runAfterDraftSettled((_description, discardApproved) => {
-    // 道具の返事を待つ間に別の板が開いた場合も、確認を上書きせず、道具もまだ捨てない。
-    if (guard?.refusesClose()) return;
+    // 鍵は図面の編集ではないので、記録や年が変わっても閉じる。確認を待つ間に読み込みが
+    // 終わって書類が替わったときだけ断る（確認に出した入力はもう前の書類のもの）。
     const validate = (): boolean => {
-      if (deferredIntentStillCurrent(before, store.getState(), { kind: 'lock' }) &&
-        (guard?.isCurrent?.() ?? true)) return true;
+      if (before.projectLoadNonce === store.getState().projectLoadNonce) return true;
       guard?.onChanged();
       return false;
     };

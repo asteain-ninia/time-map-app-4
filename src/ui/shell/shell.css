@@ -37,6 +37,7 @@
   --radius-dialog: 8px;
   --shadow-dialog: 0 8px 32px rgba(0, 0, 0, 0.35);
   --dialog-pad: 16px;
+  --dialog-w: 440px;
   /* 選択肢の下の段下げ（升目 16px ＋ 文字との隙間 4px）。文字の頭に揃える。 */
   --choice-indent: 20px;
   --c-backdrop: rgba(0, 0, 0, 0.45);
@@ -244,6 +245,40 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   opacity: 1;
 }
 
+/* 地物の名前や長い文を出す板の幅は、中身でなくここで決める（B474・B475・B503）。`min-width` と `max-width` だけで
+ * 決めると、いちばん長い名前の幅まで板が広がる。区切りの無い長い名前も幅の中で折り返す。 */
+:where(
+    .knife-dialog,
+    .merge-options-dialog,
+    .reparent-options-dialog,
+    .draft-discard-dialog,
+    .impact-confirm-dialog
+  ) {
+  width: var(--dialog-w);
+  max-width: 92vw;
+  overflow-wrap: anywhere;
+}
+
+/* 選択肢の多い作業の板は、窓に入らない高さになったら中を巻き取り、確定の列は下端に残す（800x600 で、開いた直後に
+ * 確定のボタンが見えなくならないように）。vh だけだと縦の余白を考えないので、窓の高さから 32px 引いた値と
+ * 小さいほうを採る。 */
+:where(.knife-dialog, .merge-options-dialog, .reparent-options-dialog) {
+  max-height: min(86vh, calc(100vh - 32px));
+  overflow-y: auto;
+}
+:where(.knife-dialog__footer, .merge-options-dialog__footer, .reparent-options-dialog__footer) {
+  position: sticky;
+  bottom: calc(-1 * var(--dialog-pad));
+  z-index: 2;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0 calc(-1 * var(--dialog-pad)) calc(-1 * var(--dialog-pad));
+  padding: 8px var(--dialog-pad) var(--dialog-pad);
+  background: var(--c-surface);
+  border-top: 1px solid var(--c-border);
+}
+
 /* 板の確定の列: 文字を折り返さずに、入り切らなければボタンごと次の行へ送る（N-28）。 */
 :where(
     .conflict-guide__actions,
@@ -256,7 +291,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
     .settings-dialog__footer,
     .knife-dialog__footer,
     .merge-options-dialog__footer,
-    .reparent-dialog__footer,
     .reparent-options-dialog__footer,
     .draft-discard-dialog__footer,
     .impact-confirm-dialog__footer,
@@ -276,7 +310,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
     .settings-dialog__footer,
     .knife-dialog__footer,
     .merge-options-dialog__footer,
-    .reparent-dialog__footer,
     .reparent-options-dialog__footer,
     .draft-discard-dialog__footer,
     .impact-confirm-dialog__footer,
@@ -465,7 +498,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   overflow-y: auto;
   /* 800×600 では縦に送れる形になり、標準のスクロール条（約 15px）が出る。所有者の裁定
    * （2026-11-08）は「条は出たほうがよい」。条が食う幅は、窓が低いときだけレールの幅を
-   * 広げて賄う（下の `@media (max-height: 701px)`）。 */
+   * 広げて賄う（下の `@media (max-height: 689px)`）。 */
 }
 
 .app-shell__map {
@@ -726,36 +759,36 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  * 縮んで 104px）になったので:
  *
  *     1280×800 → 800 − 32 − 40 − 112 − 28 = 588px
+ *     1024×700 → 700 − 32 − 40 − 112 − 28 = 488px
  *     1366×768 → 768 − 32 − 40 − 112 − 28 = 556px
  *      800×600 → 600 − 32 − 40 − 104 − 28 = 396px
  *
- * 中身の高さは **490px**:
+ * 中身の高さは **486px**（B476）:
  *
- *     上下の余白 6×2 = 12
+ *     上下の余白 4×2 = 8
  *     群と群のすき間 8×4 = 32（群は 選ぶ／描く／形を変える／関係を変える／調べる の 5 つ）
  *     群の中のすき間 2×7 = 14
  *     ボタン 36×12 = 432（道具 11 個 ＋ 測る。設計書 §C.3 の既定。B56 で 32px から戻した）
- *     ------------------------------------------------ 合計 490
+ *     ------------------------------------------------ 合計 486
  *
- * したがって 1280×800（98px 余る）でも 1366×768（66px 余る）でも **縦スクロールバーは
+ * したがって 1280×800（102px 余る）でも 1366×768（70px 余る）でも **縦スクロールバーは
  * 出ない**。ここが崩れる直し方は 3 つあって、どれも `shell-layout.test.ts` の
  * 「レールの縦の予算」の検査が赤くする: ①ボタンの `min-height` を上げる ②
  * `box-sizing: border-box` を外す（padding と枠線が高さの外へ出て 1 個 46px になる ――
  * **手直し D2 の前はこれで、12 個で 590px あってどの窓でもあふれていた**）③群やボタンを
  * 増やす。
  *
- * **800×600 だけは収まらない**（396px に 490px は入らない）。**そこは「隠す」のではなく
+ * **800×600 のような低い窓では収まらない**（396px に 486px は入らない）。**そこは「隠す」のではなく
  * 「送れる」ようにする** ―― `.app-shell__toolbar` の `overflow-y: auto` を残し、
  * 最小の窓では縦に送って全部の道具へ手が届く形にした（設計書 §B.3 は 800×600 を
- * could とし、実用下限を 1024×700 と明記している）。棒が出るのは窓の高さ 701px 以下
- * （700〜701px は時刻レール 112px で 490px が入らず、699px 以下はレーンが縮んで
- * 694px から入る）なので、名前の幅を賄うレールの幅広げも 701px 以下に合わせる。 */
+ * could とし、実用下限を 1024×700 と明記している）。棒が出るのは窓の高さ 689px 以下。700px で 488px、
+ * 690px で 486px あり、どちらでも道具が収まる。名前の幅を賄うレールの幅広げも 689px 以下に合わせる。 */
 .toolbar {
   display: flex;
   flex-direction: column;
   gap: 8px;
   /* 左右は 2px（4px だと名前が 5px 切れた。B140 の手直し）。 */
-  padding: 6px 2px;
+  padding: 4px 2px;
   min-width: 0;
 }
 
@@ -830,7 +863,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  *
  * 排他タブをやめたので、区画は **両方いつも見えている**。上が地物一覧、下が選んだ地物で、
  * 既定は 60:40（1600×1000 で 470/312、1280×800 で 350/232 ＝ 設計書の数字）。
- * 仕切り（`.sidebar__splitter`）を掴むと上段の高さが px で固定される。
+ * 仕切り（`.sidebar__splitter`）を動かすと上段の高さを px で覚え、窓に入らない間だけ下限まで縮む。
  *
  * **スクロールは区画ごとに 1 つ**（`.sidebar__panel-body`）。外側の
  * `.app-shell__sidebar` にも `overflow-y: auto` があるが、こちらの区画が
@@ -968,9 +1001,11 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   overflow-y: hidden;
 }
 
-/* 仕切り 6px（設計書 §B.1 の「≡ 仕切り 6px」）。掴んで上下に動かす。 */
+/* 仕切り 6px（設計書 §B.1 の「≡ 仕切り 6px」）。掴んで上下に動かす。枠線は 6px の内側に入れる。外へ足すと、
+ * 2 区画の下限と合わせて 800×600 の右サイドバーの高さを超え、全体に送り棒が出る（B501）。 */
 .sidebar__splitter {
   flex: 0 0 6px;
+  box-sizing: border-box;
   height: 6px;
   background: var(--c-panel);
   border-top: 1px solid var(--c-border);
@@ -2882,12 +2917,13 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   }
 }
 
-/* 窓が低くて道具の欄が縦に送れる形になる間（道具 12 個が要る 490px が入らない窓。時刻レール 112px のとき高さ 702px 未満、窓が 700px 未満でレーンが縮む 104px のとき 694px 未満なので、棒が出るのは 701px 以下と 693px 以下。余裕を見て 701px 以下）は、
+/* 窓が低くて道具の欄が縦に送れる形になる間（道具 12 個が要る 486px が入らない高さ 689px 以下。
+ * 700px 以上の標準レーンでも 486px が入る）は、
  * 標準のスクロール条（約 15px）が名前の幅を食う。所有者の裁定（2026-11-08）で条は出す
  * ことにしたので、いちばん長い名前「◎ 穴・飛び地」（75.3px）が条の分を引いても入るよう、
  * 欄の幅だけ 88px から 104px に広げる（文字に使える幅 104−1−4−4−2−15＝78px）。
  * 文字の大きさは変えない。1280×800 以上では条が出ないので 88px のまま。 */
-@media (max-height: 701px) {
+@media (max-height: 689px) {
   .app-shell {
     --shell-toolbar-w: 104px;
   }
@@ -2940,6 +2976,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   display: flex;
   flex-direction: column;
   max-height: 100vh;
+  /* 区切りの無い長い名前も、幅の中で折り返す（B505）。幅の上限は中身の側が `max-width` で決める。 */
+  overflow-wrap: anywhere;
 }
 
 .draggable-panel__header {
@@ -2952,6 +2990,14 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   background: var(--c-panel);
   user-select: none;
   font-weight: 600;
+  /* 幅を決めるのは中身だけ。長い見出しは中身の幅で折り返す（B505）。 */
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+}
+
+.draggable-panel__close {
+  flex: 0 0 auto;
 }
 
 .draggable-panel__body {
@@ -3514,24 +3560,35 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   display: none;
 }
 
-/* 逆向きの器。右の欄で「捨てる前に聞く」確認が開いている間だけ、名前の入力
-   （新規の姿）を外さずに隠しておく。打ちかけた名前・種別は部品の中に残る。
-   こちらも display を書くと hidden が負けるので、隠す規則だけを明記する。 */
-.add-draft-form-keep {
-  min-width: 0;
-}
-
-.add-draft-form-keep[hidden] {
-  display: none;
-}
-
+/* **見出し・欄・［保存］の列を重ねずに縦へ並べ、欄だけを巻き取る**（B472。素性欄と同じ作り、
+   教訓 5.61）。区画より高くしない。窓が低いと、［保存］が区画の下へ切れて、その位置を押すと下の
+   時刻レールに当たっていた。区画に余りがあれば、［保存］は欄のすぐ下に並ぶ。 */
 .add-property-form {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  box-sizing: border-box;
+  max-height: 100%;
   min-width: 0;
   padding: 12px;
   font-size: 12px;
+}
+
+/* 下限は操作部品 1 つぶん（`.property-panel__body` と同じ）。0 にすると欄が 1 つも出なくなる。 */
+.add-property-form__body {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 28px;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.add-property-form__title,
+.add-property-form__actions,
+.add-property-form__busy {
+  flex: 0 0 auto;
 }
 
 .add-property-form__title {
@@ -3591,8 +3648,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  * ボタンの座標で `elementFromPoint` が `knife-input-layer` を返した）。板の外を押せば
  * その道具が対象を掴み、選択理由の板が二重に出た。
  *
- * 作りは継承先選択（`knife.css` の `.knife-modal-root`）・最上位化の確認
- * （`reparent.css` の `.reparent-modal-root`）と **同じ作法**である ―― `position: fixed`
+ * 作りは継承先選択（`knife.css` の `.knife-modal-root`）・所属変更
+ * （`reparent.css` の `.reparent-options-root`）と **同じ作法**である ―― `position: fixed`
  * の最前面の層に置き、**背面を覆う板で入力を遮る**。道具の足場は
  * `pointer-events: none` なので、根で入力を戻さないとボタンが押せない（教訓 5.14）。 */
 .draft-discard-modal-root {
@@ -3614,8 +3671,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 .draft-discard-dialog {
   position: relative;
   z-index: 1;
-  min-width: 320px;
-  max-width: 90vw;
   padding: var(--dialog-pad);
   background: var(--c-surface);
   border-radius: var(--radius-dialog);
@@ -3809,8 +3864,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 .impact-confirm-dialog {
   position: relative;
   z-index: 1;
-  width: 420px;
-  max-width: 92vw;
   max-height: 80vh;
   overflow-y: auto;
   padding: var(--dialog-pad);
@@ -3821,6 +3874,12 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 .impact-confirm-dialog__title {
   margin: 0 0 10px;
   font-size: var(--font-size-title);
+}
+.impact-confirm-dialog__message {
+  margin: 0 0 8px;
+  color: var(--c-text);
+  font-size: 12px;
+  line-height: 1.5;
 }
 .impact-confirm-dialog__group {
   margin: 0 0 8px;
@@ -3864,6 +3923,31 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: var(--c-text-muted);
   font-size: var(--font-size-small);
   text-align: right;
+}
+
+/* 面と頂点の移動・頂点の削除の計算の進み（EditProcessHost）。出てすぐ消えるとちらつくので、少し待ってから現す。
+ * 現れるまでは押せないが、Esc と入力の止めは表示の前から効く。 */
+.edit-process {
+  position: fixed;
+  z-index: 1000;
+  left: 50%;
+  bottom: 96px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 92vw;
+  padding: 8px 12px;
+  transform: translateX(-50%);
+  background: var(--c-surface);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-dialog);
+  animation: edit-process-appear 120ms ease-out 400ms both;
+}
+@keyframes edit-process-appear {
+  from {
+    visibility: hidden;
+    opacity: 0;
+  }
 }
 
 /* 対象の印（`markedFeatures`。増分 7 / 設計書 §D.5・§C.5）。行の升目と、件数の帯。 */

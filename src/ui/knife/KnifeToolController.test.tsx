@@ -48,12 +48,14 @@ import {
 import { createVertex, createVertexStore, type VertexStore } from '../../domain/vertex';
 import { timePointYearMonthDay } from '../../domain/time/time-point';
 
-import { createSessionStore, type SessionStore } from '../state/store';
+import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';
 import { AddDraftForm } from '../add/AddPropertyForm';
 import { AddDraftStore } from '../add/add-draft-store';
+import { ADD_STRINGS } from '../add/strings';
 import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
 import { EDIT_MODE } from '../state/session';
+import { KNIFE_FLOW } from './useKnifeTool';
 import { TOOL_ID } from '../shell/tools';
 
 import {
@@ -673,6 +675,85 @@ describe('KnifeToolController — 断りと対象欄はオプションバーが�
     h.unmount();
   });
 
+  it('断られた後も描きかけとして数える: 道具を替える前に聞き、Esc で線の引き直しへ戻ると点も名前も残る', () => {
+    const h = mountKnife(rejectedResult);
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(5, -5);
+    clickInput(5, 15);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新しい片' } });
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    expect(screen.getByTestId('knife-rejected')).toBeInTheDocument();
+
+    act(() => h.store.getState().setActiveTool(TOOL_ID.EditSelect));
+    expect(screen.getByTestId('knife-draft-discard-confirm')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('knife-draft-discard-no'));
+    expect(h.store.getState().activeTool).toBe(TOOL_ID.EditKnife);
+    expect(screen.getByTestId('knife-rejected')).toBeInTheDocument();
+
+    act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    expect(screen.queryByTestId('knife-rejected')).toBeNull();
+    expect(screen.queryByTestId('knife-draft-discard-confirm')).toBeNull();
+    expect(screen.getByTestId('knife-tool')).toHaveAttribute('data-flow', KNIFE_FLOW.DrawingCut);
+    expect(screen.getByTestId('knife-point-count')).toHaveTextContent('2');
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    expect(screen.getByTestId('add-name')).toHaveValue('新しい片');
+    h.unmount();
+  });
+
+  it('B508: 断られた画面の［戻って直す］は、Esc と同じく点も名前も残して線の引き直しへ戻る', () => {
+    const h = mountKnife(rejectedResult);
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(5, -5);
+    clickInput(5, 15);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    // 名前を入れている間は、まだ断られていないので出さない。
+    expect(screen.queryByTestId('knife-rejected-back')).toBeNull();
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新しい片' } });
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+
+    const back = screen.getByTestId('knife-rejected-back');
+    expect(back).toHaveTextContent(ADD_STRINGS.backToDrawing);
+    fireEvent.click(back);
+    expect(screen.queryByTestId('knife-rejected-back')).toBeNull();
+    expect(screen.queryByTestId('knife-draft-discard-confirm')).toBeNull();
+    expect(screen.getByTestId('knife-tool')).toHaveAttribute('data-flow', KNIFE_FLOW.DrawingCut);
+    expect(screen.getByTestId('knife-point-count')).toHaveTextContent('2');
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    expect(screen.getByTestId('add-name')).toHaveValue('新しい片');
+    h.unmount();
+  });
+
+  it('断られた後に年を動かすと聞き、［捨てる］なら対象を掴んだまま空の線へ戻る', () => {
+    const h = mountKnife(rejectedResult);
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(5, -5);
+    clickInput(5, 15);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '捨てる片' } });
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    act(() => h.store.getState().setCurrentTime(timePointYearMonthDay(1200, 1, 1), TIME_CHANGE_SOURCE.NumericJump));
+    fireEvent.click(screen.getByTestId('knife-draft-discard-yes'));
+    expect(h.store.getState().currentTime).toEqual(timePointYearMonthDay(1200, 1, 1));
+    expect(screen.getByTestId('knife-tool')).toHaveAttribute('data-flow', KNIFE_FLOW.DrawingCut);
+    expect(screen.getByTestId('knife-point-count')).toHaveTextContent('0');
+    // 捨てた名前は、引き直した線の欄へ出てこない。
+    clickInput(5, -5);
+    clickInput(5, 15);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    expect(screen.getByTestId('add-name')).toHaveValue('');
+    h.unmount();
+  });
+
   it('対象欄は道具が自分で押し込む ―― 掴む前は空、掴んだら名前と「手順 n/4」が出る', () => {
     const h = mountKnife();
     activateKnife(h.store);
@@ -1205,6 +1286,30 @@ describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store ca
     // Click CLOSE_GAP degrees from the first point → inside the (radius 28) circle.
     clickInput(FIRST.lon, FIRST.lat + CLOSE_GAP);
     // Closed: the line did NOT gain a vertex (count stays 3).
+    expect(screen.getByTestId('knife-cut-count').textContent).toBe('3');
+    h.unmount();
+  });
+
+  it('［0度中心］で日付変更線の反対の端に出ている円を押しても閉じる', () => {
+    const h = mountZoomWired(20);
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(179, 0); // 円の写しは -181 度にもある
+    clickInput(-175, 0);
+    clickInput(-175, 5);
+    clickInput(-180, 0); // 最初の点から 1 度（半径 1.4 度の中）
+    expect(screen.getByTestId('knife-cut-count').textContent).toBe('3');
+    h.unmount();
+  });
+
+  it('最後の点が 180 度を超えて離れていても、最初の点の円を押せば閉じる', () => {
+    const h = mountZoomWired(20);
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(-5, 5);
+    clickInput(100, 5);
+    clickInput(200, 5);
+    clickInput(-5, 6);
     expect(screen.getByTestId('knife-cut-count').textContent).toBe('3');
     h.unmount();
   });

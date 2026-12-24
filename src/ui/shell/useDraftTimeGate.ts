@@ -23,11 +23,15 @@
 //
 // --- 聞かない 1 つの例外 ---------------------------------------------------------
 //
-// 設定で表示年の範囲を狭めると、いまの年が範囲の外へ出て補正される。範囲は確定済みなので止め
+// 表示年の範囲が狭まると、いまの年が範囲の外へ出て補正される。範囲は確定済みなので止め
 // られず、聞いても答えが 1 つしかない。下書きをその年へ持ち越すと別の年の記録になるので、聞かずに
 // 捨てて言う（`TIME_CHANGE_SOURCE.RangeClamp`。呼ぶのはストアの書き込みの出口）。
+//
+// 設定のダイアログの［保存］は、確定する前なら 2 択になるので、聞く価値のある下書きがあれば
+// ダイアログの中で先に聞く（B492。`settings/SettingsDialog.tsx` の `drawingLostBySaving`）。ここへ
+// 聞かずに届くのは、聞くまでもない下書きと、設定の変更を元に戻す・やり直すで範囲が狭まる道である。
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { timePointKey } from '../../domain/anchor-id';
@@ -55,7 +59,10 @@ export type DraftLostHandler = (what: string, cause: DraftLossCause, time: TimeP
 
 export interface DraftTimeGateOptions<S> {
   readonly store: StoreApi<SessionStore<S>>;
-  /** 「捨てますか」の板が開いている。答えるまで年は動かさない（どの理由の板でも）。 */
+  /**
+   * 「捨てますか」の板が開いている。答えるまで年は動かさない（どの理由の板でも）。描画のたびにも読み、
+   * 開いている間は右サイドバーの確認を待たせる（ストアの `draftConfirmOpen`）。
+   */
   readonly isBoardOpen: () => boolean;
   /** 打った年に結びついている下書きがあるか。無ければ関門は何もしない。 */
   readonly hasDraft: boolean;
@@ -82,6 +89,12 @@ export function useDraftTimeGate<S>(options: DraftTimeGateOptions<S>): void {
   // 関門はマウントのあいだ 1 回だけ張る。読む値はレンダーごとに ref で最新へ。
   const latest = useRef(options);
   latest.current = options;
+  const boardOpen = options.isBoardOpen();
+  useLayoutEffect(() => {
+    if (!boardOpen) return undefined;
+    store.getState().setDraftConfirmOpen(true);
+    return () => store.getState().setDraftConfirmOpen(false);
+  }, [boardOpen, store]);
   // 「捨てる」と答えられたあとの移動を、自分の関門で止めないための印。
   const passingRef = useRef(false);
   // 止めている移動（行き先と続き）。板が開いているあいだに次の移動を頼まれたら差し替える ――

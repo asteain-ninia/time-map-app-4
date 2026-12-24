@@ -67,7 +67,7 @@ test('終わりを外して後の年の面まで伸ばすと板で止まり、�
     await expect(page.getByTestId('app-active-feature')).toHaveText(aId);
     await clickClearOfStickyBars(endField(panel, 'specify'));
     await endField(panel, 'year').fill('1200');
-    await clickClearOfStickyBars(endField(panel, 'confirm'));
+    await page.getByTestId('save-button').click();
 
     // 1500 年に、同じ所へ別の面を足す（伸ばす面はもう存在しないので重ならない）。
     await jumpToYear(page, 1500);
@@ -81,6 +81,7 @@ test('終わりを外して後の年の面まで伸ばすと板で止まり、�
     await expect(page.getByTestId('app-active-feature')).toHaveText(aId);
     const undo = await page.getByTestId('app-can-undo').textContent();
     await clickClearOfStickyBars(endField(panel, 'clear'));
+    await page.getByTestId('save-button').click();
 
     const dialog = page.getByTestId('conflict-dialog');
     await expect(dialog).toBeVisible();
@@ -97,9 +98,10 @@ test('終わりを外して後の年の面まで伸ばすと板で止まり、�
     await expect(dialog).toHaveCount(0);
     await expect(page.getByTestId('app-can-undo')).toHaveText(undo ?? '');
 
+    // 「継続中」の入力は残っているので、もう一度［保存］を押すだけでよい（B29）。
     // 後の面を残す: 伸ばした面は 1500 年から削られる。
-    await openIntervalOfFirst(page, panel);
-    await clickClearOfStickyBars(endField(panel, 'clear'));
+    await expect(endField(panel, 'open')).toBeVisible();
+    await page.getByTestId('save-button').click();
     await expect(dialog).toBeVisible();
     await page
       .getByTestId('conflict-rows')

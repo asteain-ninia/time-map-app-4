@@ -22,6 +22,27 @@ import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
+/**
+ * 名前の欄に打った名前・種別（B491）。確定が重なりで止まり、点を打つ局面へ戻るときに道具が持ち越す。名前の欄は
+ * 局面が変わると外れるので、保存に渡された値から覚え、もう一度確定して欄が開いたら入れ直す。
+ */
+export interface TypedFields {
+  readonly name: string;
+  readonly kindLabel: string;
+}
+
+/** 保存に渡された値から、持ち越す名前・種別を取る。 */
+export function typedFieldsOf(properties: NewFeatureProperties): TypedFields {
+  return { name: properties.attributes.name, kindLabel: properties.kindLabel ?? '' };
+}
+
+/** 持ち越した名前・種別を、欄の最初の中身にする（持ち越していなければ何も入れない）。 */
+export function initialFieldsOf(
+  carried: TypedFields | null,
+): Pick<AddDraftPrompt, 'initialName' | 'initialKindLabel'> {
+  return carried === null ? {} : { initialName: carried.name, initialKindLabel: carried.kindLabel };
+}
+
 /** 道具が「形を確定したので素性を入れてほしい」と言っている状態。 */
 export interface AddDraftPrompt {
   /** どの道具の確定か（面のときだけ親領域を聞く＝FR-77）。 */
@@ -55,6 +76,12 @@ export interface AddDraftPrompt {
    * 押し込む側が明示できるようにしてある。
    */
   readonly showParent?: boolean;
+  /**
+   * 名前・種別の欄の最初の中身（B491）。保存が重なりで止まった・断られた後に点を打つ局面へ戻り、
+   * もう一度確定して欄を開いたとき、前に打った内容を入れ直す。省略時は空。
+   */
+  readonly initialName?: string;
+  readonly initialKindLabel?: string;
   /** 親領域を選ぶ（null ＝ 親なし／最上位、FR-39）。 */
   readonly onChooseParent: (featureId: FeatureId | null) => void;
   /** 保存（＝素性欄の保存ボタン。`data-testid="add-save"` の付け替え先）。 */
@@ -122,6 +149,8 @@ function samePrompt(a: AddDraftPrompt | null, b: AddDraftPrompt | null): boolean
     a.tool === b.tool &&
     timePointKey(a.currentTime) === timePointKey(b.currentTime) &&
     a.defaultParentId === b.defaultParentId &&
+    (a.initialName ?? '') === (b.initialName ?? '') &&
+    (a.initialKindLabel ?? '') === (b.initialKindLabel ?? '') &&
     a.parentCandidates === b.parentCandidates &&
     a.onChooseParent === b.onChooseParent &&
     a.onSave === b.onSave &&

@@ -22,6 +22,7 @@ import {
   serialize,
   type DomainProject,
 } from '../../domain/persistence/index';
+import { FLATTENING_MAX, FLATTENING_MIN } from '../../domain/persistence/settings-constraints';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex } from '../../domain/vertex';
@@ -155,7 +156,7 @@ describe('測地の値の置き場は ui.project の 1 か所だけ（B326）', 
     fc.assert(
       fc.property(
         fc.double({ min: Number.MIN_VALUE, max: 1e9, noNaN: true }),
-        fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true }),
+        fc.double({ min: FLATTENING_MIN, max: FLATTENING_MAX, noNaN: true }),
         (equatorLengthKm, flattening) => {
           const raw = rawManifestOf(buildEmptyProject());
           raw.ui!.project['equatorLengthKm'] = equatorLengthKm;
