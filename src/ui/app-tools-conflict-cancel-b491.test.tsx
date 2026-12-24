@@ -42,7 +42,10 @@ function shrinkingWorld(): DomainProject {
   ] };
 }
 
-/** b は 1200 年で終わり、c は 1300 年から b の場所まで広がる。a と b の合体は重なり、a と d の合体は重ならない。 */
+/**
+ * c は 1300 年から b の場所まで広がり、b と重なっている（開くときの修復で「重なりを残す」）。a と b の合体は、できた
+ * 国が 1300 年から c と重なる。a と d の合体は重ならない。
+ */
 function mergeWorld(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10);
   const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
@@ -52,7 +55,7 @@ function mergeWorld(): DomainProject {
   const far = leafTile('far', 60, 40, 10, 10);
   return { ...buildEmptyProject(), histories: [
     history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
-    history('b', [{ year: 1000, end: 1200, features: [b.feature], vertices: b.vertices }]),
+    history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
     history('c', [
       { year: 1000, features: [c.feature], vertices: c.vertices },
       { year: 1300, features: [wide.feature], vertices: wide.vertices },
