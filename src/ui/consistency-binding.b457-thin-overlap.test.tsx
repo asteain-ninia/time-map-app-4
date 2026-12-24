@@ -9,10 +9,11 @@ import { describe, expect, it } from 'vitest';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
+import { detectTerminalOverlaps } from '../domain/spatial/overlap';
 
 import { createLiveAddBinding, createLiveEditBinding } from './consistency-binding';
 import { Y, calendar, hist, leafOf, project, verts } from './fixtures-vanish-shape';
-import { featuresAt } from './live-lookup';
+import { featuresAt, leafShapeAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 
 type Corner = readonly [string, number, number];
@@ -79,6 +80,8 @@ describe('B457 の残り: 目盛りより細い重なりが残る解決も確定
     ]);
     if (done.status !== PROCESS_STATUS.Committed) throw new Error(done.status);
     root = done.state;
+    const left = detectTerminalOverlaps([OLD, ADDED].map((id) => ({ id, shape: leafShapeAt(root, Y(1000), id)! })));
+    expect(left.map((pair) => pair.belowGrid)).toEqual([true]);
 
     // 残した面 B の名前だけを変えて保存する。
     const kept = featuresAt(root, Y(1000)).find((f) => f.id === ADDED)!;

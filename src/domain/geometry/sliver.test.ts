@@ -15,6 +15,15 @@ const strip = (width: number, angle: number, land?: number): readonly Point[] =>
 };
 
 describe('isSliverPolygon: 多角形の全部の所が決まった幅より細いか', () => {
+  it('頂点が 2 万個ある細長い帯も、すぐに判定する', () => {
+    const west = Array.from({ length: 10_000 }, (_, k): [number, number] => [Math.sin(k / 9) * 40, k * 50]);
+    const band = [...west, ...west.map(([x, y]): [number, number] => [x + 0.4, y]).reverse()];
+    const started = performance.now();
+    expect(isSliverPolygon([band], 0.5)).toBe(true);
+    // 台形ごとに全部の辺を見る形では 10 秒を超える。
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   const angles = [0, 1, 40, 45, 89, 90, 135];
 
   it.each(angles)('%d 度の向きの帯は、帯の幅で見分ける', (angle) => {
