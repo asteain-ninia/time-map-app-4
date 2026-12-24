@@ -4,7 +4,6 @@
 import { pruneSelectionRenames } from '../domain/selection/selection-renames';
 import {
   PROCESS_STATUS,
-  REJECTION_KIND,
   type ConsistencyPorts,
   type EditProposal,
   type ProcessResult,
@@ -18,20 +17,18 @@ import type { AnchorId, DomainId, FeatureId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import {
-  anchorStartReplacement as anchorStartReplacementInSeries,
   changeStart,
   setEnd,
   deleteAnchor,
   effectiveEnd,
   type AnchorSeries,
-  type AnchorEntry,
   type SeriesResult,
   normalizeSeries,
   resolveAt,
   withEntrySnapshot,
 } from '../domain/anchor-series';
 import type { AnchorIntervalEditIntent, IntervalRejectReason } from './property/index';
-import { ANCHOR_INTERVAL_OP, PROPERTY_STRINGS, RESTORE_PARENT_CHOICE } from './property/index';
+import { ANCHOR_INTERVAL_OP, RESTORE_PARENT_CHOICE } from './property/index';
 import { extendedIntervalOf, laterDifferentParentOf } from './property/unend-confirm';
 import {
   editFeatureInterval,
@@ -206,17 +203,6 @@ export function previewAnchorIntervalForRoot(
   return editIntervalState(root, intent);
 }
 
-/** 移動元のほかに、移動先ちょうどにある自分の錨（B411。畳む規則は記録の側の `changeStart` から導く）。 */
-export function anchorStartReplacement(
-  root: DomainRoot,
-  intent: Extract<AnchorIntervalEditIntent, { op: typeof ANCHOR_INTERVAL_OP.ChangeStart }>,
-): { readonly source: AnchorEntry; readonly destination: AnchorEntry } | null {
-  const series = root.histories.find((h) => h.featureId === intent.featureId)?.series;
-  return series === undefined
-    ? null
-    : anchorStartReplacementInSeries(series, intent.anchorId, intent.newStart, calendar);
-}
-
 /** 存続期間の編集を当てた根（記録はしない）。組み立てと確定の手続きが同じ 1 本を通る。 */
 function editIntervalState(
   root: DomainRoot,
@@ -241,14 +227,6 @@ function editIntervalState(
         series, intent.featureId, intent.at, calendar, () => liveExistenceIndex(root, calendar), root.histories, intent.anchorId,
       );
       if (refusal === 'endHereNoSurvivingPeriod') return { ok: false, reason: { code: refusal } };
-    }
-  }
-  // 置き換えの確認の答えは、確認した置き換え先にだけ効く（別の記録・別の錨へ付け替えない）。
-  // 中身の違う置き換えで記録が変わることは記録の側が自分で見る（B411 の残り）ので、ここでは渡さない。
-  if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart && intent.approvedReplacement !== undefined) {
-    const replacement = anchorStartReplacement(root, intent);
-    if (replacement === null || replacement.destination.anchor.id !== intent.approvedReplacement) {
-      return { ok: false, reason: { code: 'anchorNotFound', id: intent.approvedReplacement } };
     }
   }
   const edited = editFeatureInterval(
@@ -621,11 +599,10 @@ function intervalRejectionText(rejected: RejectedResult, intent: AnchorIntervalE
   if (change !== null) {
     const { featureName, partName, otherName } = divergence;
     const newStart = formatTimePoint(change.newStart);
+    const oldStart = formatTimePoint(change.oldStart);
     return change.shape === 'previous'
-      ? CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence(featureName, partName, otherName, year, newStart)
-      : CONSISTENCY_BINDING_TEXT.startMoveOwnShapeDivergence(
-          featureName, partName, otherName, year, newStart, formatTimePoint(change.oldStart),
-        );
+      ? CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence(featureName, partName, otherName, year, newStart, oldStart)
+      : CONSISTENCY_BINDING_TEXT.startMoveOwnShapeDivergence(featureName, partName, otherName, year, newStart, oldStart);
   }
   return divergence.partName === null
     ? CONSISTENCY_BINDING_TEXT.intervalVertexDivergence(divergence.featureName, divergence.otherName, year)
@@ -742,18 +719,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         stopFor(proposal),
       );
       const { intent, base } = proposal.snapshot;
-      return (resolutions): ProcessResult<DomainRoot> => {
-        // 置き換えの承認は、確認した記録にだけ効く。重なりの板からも、別の根に組み直して進めない。
-        if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart && intent.approvedReplacement !== undefined &&
-            access.getRoot() !== base) {
-          return {
-            status: PROCESS_STATUS.Rejected,
-            kind: REJECTION_KIND.ConstraintViolation,
-            message: PROPERTY_STRINGS.draftDiscardChangedContext,
-          };
-        }
-        return withIntervalText(apply(resolutions), intent, base);
-      };
+      return (resolutions): ProcessResult<DomainRoot> => withIntervalText(apply(resolutions), intent, base);
     },
   };
 }

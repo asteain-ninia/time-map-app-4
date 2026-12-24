@@ -40,15 +40,12 @@ import { createVertex, createVertexStore, getVertex, type Vertex } from '../doma
 import { createLiveShapeEditBinding } from './consistency-binding';
 import {
   createAnchorIntervalCommandForRoot,
-  anchorStartReplacement,
   createLiveIntervalBinding,
   previewAnchorIntervalForRoot,
 } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import {
-  ANCHOR_INTERVAL_OP,
-  PROPERTY_STRINGS,
   buildChangeStartIntent,
   buildDeleteAnchorIntent,
   buildEndHereIntent,
@@ -300,40 +297,6 @@ describe('存続期間の編集は、後の年の重なりで板を出す（B131
       expect(yearsOf(result.conflicts[0]!.slices)).toEqual(form.years);
     });
   }
-
-  it('B411: 重なりを解く前に置き換え先が同じ ID のまま変わったら拒み、元の根なら審査を続ける', () => {
-    const makeRoot = (width: number): DomainRoot => project([
-      history('A', [
-        { year: 1100, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, width, 0, 10)) },
-        { year: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) },
-      ]),
-      history('B', [{ year: 1100, end: 1400, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
-    ]);
-    const root = makeRoot(4);
-    expect(loadIssues(root)).toEqual([]);
-    let live = root;
-    const binding = createLiveIntervalBinding({ getRoot: () => live });
-    const begun = binding.start({
-      op: ANCHOR_INTERVAL_OP.ChangeStart,
-      featureId: asFeatureId('A'),
-      anchorId: anchorOf('A', 1500),
-      newStart: timePointYear(1100),
-      approvedReplacement: anchorOf('A', 1100),
-    });
-    if (!begun.ok || begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error('板が出ない');
-    expect(binding.applyResolutionsFor(begun.proposal)([])).toMatchObject({
-      status: PROCESS_STATUS.ConflictsPending, conflicts: begun.result.conflicts,
-    });
-
-    const changed = makeRoot(3);
-    expect(loadIssues(changed)).toEqual([]);
-    const apply = binding.applyResolutionsFor(begun.proposal);
-    live = changed;
-    expect(apply([])).toMatchObject({
-      status: PROCESS_STATUS.Rejected, message: PROPERTY_STRINGS.draftDiscardChangedContext,
-    });
-    expect(live).toBe(changed);
-  });
 
   /** 板で優先を選んで確定し、保存して開き直しても検査が何も言わず、取り消し 1 回で戻ることを見る。 */
   const resolveAndCheck = (
@@ -673,11 +636,7 @@ describe('開始年の移動が共有頂点の食い違いで断られるとき�
     return result.state;
   };
   const moveStart = (from: DomainRoot, newStart: number) => {
-    const intent = {
-      op: ANCHOR_INTERVAL_OP.ChangeStart, featureId: asFeatureId('L'), anchorId: anchorOf('L', 1500), newStart: timePointYear(newStart),
-    } as const;
-    const replaced = anchorStartReplacement(from, intent);
-    return started(from, replaced === null ? intent : { ...intent, approvedReplacement: replaced.destination.anchor.id }).result;
+    return started(from, buildChangeStartIntent(asFeatureId('L'), anchorOf('L', 1500), timePointYear(newStart))).result;
   };
   const lonOfP = (from: DomainRoot, owner: string, year: number): number | undefined => {
     const r = resolveAt(from.histories.find((h) => h.featureId === asFeatureId(owner))!.series, timePointYear(year), calendar);
@@ -694,7 +653,7 @@ describe('開始年の移動が共有頂点の食い違いで断られるとき�
     const refused = moveStart(root, 1600);
     expect(refused).toMatchObject({
       status: PROCESS_STATUS.Rejected,
-      message: CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence('Lの名', null, 'Mの名', '1500年', '1600年'),
+      message: CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence('Lの名', null, 'Mの名', '1500年', '1600年', '1500年'),
     });
     const moved = finished(moveStart(dragP(root, 1500, 10), 1600));
     const after = dragP(moved, 1600, 12);
@@ -708,9 +667,47 @@ describe('開始年の移動が共有頂点の食い違いで断られるとき�
       status: PROCESS_STATUS.Rejected,
       message: CONSISTENCY_BINDING_TEXT.startMoveOwnShapeDivergence('Lの名', null, 'Mの名', '1300年', '1300年', '1500年'),
     });
-    const after = finished(moveStart(dragP(root, 1300, 12), 1300));
+    const after = dragP(finished(moveStart(dragP(root, 1500, 10), 1300)), 1300, 12);
+    expect(loadIssues(reopened(after))).toEqual([]);
     for (const owner of ['L', 'M']) expect([1000, 1299, 1300, 1999].map((y) => lonOfP(after, owner, y))).toEqual([10, 10, 12, 12]);
     expect(after.histories[0]!.series.entries.map((e) => e.start.year)).toEqual([1000, 1300]);
+  });
+
+  // 食い違う年が、動かす歴史の錨のいまの開始と違う形。食い違う年に頂点を動かすと、その年に新しい歴史の錨ができて、
+  // もう一度の移動がまたぐ移動になる（FR-58）。案内はいまの開始でそろえることを言う。
+  it('M が 1550 年から居るとき、1600 年へ動かすと 1550 年の食い違いを言い、1500 年でそろえれば動かせる', () => {
+    const later = project([
+      root.histories[0]!,
+      history('M', [{ year: 1550, end: 2000, features: [leaf('M', M_IDS)], vertices: bodies('m', [[12, 0], [20, 0], [20, 10], [10, 10]], M_IDS) }]),
+    ]);
+    expect(loadIssues(later)).toEqual([]);
+    expect(moveStart(later, 1600)).toMatchObject({
+      status: PROCESS_STATUS.Rejected,
+      message: CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence('Lの名', null, 'Mの名', '1550年', '1600年', '1500年'),
+    });
+    const after = dragP(finished(moveStart(dragP(later, 1500, 10), 1600)), 1600, 12);
+    expect(loadIssues(reopened(after))).toEqual([]);
+    expect([1000, 1599, 1600].map((y) => lonOfP(after, 'L', y))).toEqual([10, 10, 12]);
+    expect([1550, 1599, 1600].map((y) => lonOfP(after, 'M', y))).toEqual([10, 10, 12]);
+  });
+
+  it('M が 1400 年から居るとき、1300 年へ動かすと 1400 年の食い違いを言い、1500 年でそろえれば動かせる', () => {
+    const later = project([
+      root.histories[0]!,
+      history('M', [
+        { year: 1400, end: 1500, features: [leaf('M', M_IDS)], vertices: bodies('m', box(10, 20, 0, 10), M_IDS) },
+        { year: 1500, end: 2000, features: [leaf('M', M_IDS)], vertices: bodies('m', [[12, 0], [20, 0], [20, 10], [10, 10]], M_IDS) },
+      ]),
+    ]);
+    expect(loadIssues(later)).toEqual([]);
+    expect(moveStart(later, 1300)).toMatchObject({
+      status: PROCESS_STATUS.Rejected,
+      message: CONSISTENCY_BINDING_TEXT.startMoveOwnShapeDivergence('Lの名', null, 'Mの名', '1400年', '1300年', '1500年'),
+    });
+    const after = dragP(finished(moveStart(dragP(later, 1500, 10), 1300)), 1300, 12);
+    expect(loadIssues(reopened(after))).toEqual([]);
+    expect([1000, 1299, 1300, 1999].map((y) => lonOfP(after, 'L', y))).toEqual([10, 10, 12, 12]);
+    expect([1400, 1500, 1999].map((y) => lonOfP(after, 'M', y))).toEqual([12, 12, 12]);
   });
 
   it('居なかった年へ広げて食い違うときは、「○年にも存在するようにすると」の文のまま', () => {

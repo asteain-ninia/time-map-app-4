@@ -146,6 +146,10 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
         return PROPERTY_TEXT.intervalEndNotAfterStart;
       case 'endBeyondNextEnd':
         return PROPERTY_TEXT.intervalEndBeyondNextEnd;
+      case 'startCrossesAnchor':
+        return reason.side === 'older'
+          ? PROPERTY_TEXT.intervalStartCrossesOlder(formatTimePoint(reason.anchorStart))
+          : PROPERTY_TEXT.intervalStartCrossesNewer(formatTimePoint(reason.anchorStart));
       case 'startNotBeforeEnd':
         return PROPERTY_TEXT.intervalStartNotBeforeEnd(formatTimePoint(reason.runEnd));
       case 'leafPeriodShapeUnresolved':

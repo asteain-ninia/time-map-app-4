@@ -1,5 +1,6 @@
-// 開始年を動かした後の記録が、書かれた終わりの書き方（終わりを打つ順・歴史の錨を作る順）によらず同じになること
-// （B517・B518。要件定義書 §4.7 原則 3）と、続いている記録の全体の終わり・時間的飛び地を変えないこと。
+// 開始年の移動は、同じ地物のほかの歴史の錨をまたげず、同じ年にも置けないこと。またがない移動では、書かれた終わりの
+// 書き方（終わりを打つ順・歴史の錨を作る順）によらず結果が同じになり（B517・B518。要件定義書 §4.7 原則 3）、続いている
+// 記録の全体の終わり・時間的飛び地が変わらないこと。
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -20,7 +21,7 @@ import {
 import { anchorOf } from './deletion/fixtures';
 import { getCalendar } from './time/calendar';
 import { compare } from './time/normalized';
-import { timePointYear, timePointYearMonth, timePointYearMonthDay } from './time/time-point';
+import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from './time/time-point';
 
 const cal = getCalendar('gregorian');
 const y = timePointYear;
@@ -45,6 +46,11 @@ const moved = (s: AnchorSeries, name: string, to: number): Span[] | string => {
   const r = move(s, name, to);
   return r.ok ? read(r.series) : r.reason.code;
 };
+/** `year` 年に始まる、1 つ古い（older）・1 つ新しい（newer）歴史の錨にぶつかるという断り。 */
+const crosses = (side: 'older' | 'newer', year: number): SeriesResult => ({
+  ok: false,
+  reason: { code: 'startCrossesAnchor', side, anchorStart: y(year) },
+});
 
 describe('changeStart — 続いている記録は途切れず、全体の終わりも変わらない（B517・B518）', () => {
   // 見た目が同じ記録の 2 つの書き方。左は終わりを打ってから歴史の錨を作った形、右は作ってから打った形。
@@ -73,19 +79,42 @@ describe('changeStart — 続いている記録は途切れず、全体の終わ
     [['前', 1000, 1500], ['中', 1500, 1700], ['後', 1700, 2000]],
     [['前', 1000, null], ['中', 1500, null], ['後', 1700, 2000]],
   );
-  it.each(three)('B518: 別の歴史の錨を越えて動かしても、2000 年の終わりが残る（%s）', (_, s) => {
-    expect(moved(s, '後', 1200)).toEqual([['前', 1000, 1200], ['後', 1200, 1500], ['中', 1500, 2000]]);
-    expect(moved(s, '中', 1800)).toEqual([['前', 1000, 1700], ['後', 1700, 1800], ['中', 1800, 2000]]);
-    expect(moved(s, '前', 1600)).toEqual([['中', 1500, 1600], ['前', 1600, 1700], ['後', 1700, 2000]]);
-    expect(moved(s, '後', 800)).toEqual([['後', 800, 1000], ['前', 1000, 1500], ['中', 1500, 2000]]);
-    // 全体の終わり以降へは、どの歴史の錨も動かせない。
-    for (const name of ['前', '中', '後']) expect(moved(s, name, 2000)).toBe('startNotBeforeEnd');
+  it.each(three)('B518: ほかの歴史の錨の間で動かしても、2000 年の終わりが残る（%s）', (_, s) => {
+    expect(moved(s, '中', 1200)).toEqual([['前', 1000, 1200], ['中', 1200, 1700], ['後', 1700, 2000]]);
+    expect(moved(s, '中', 1600)).toEqual([['前', 1000, 1600], ['中', 1600, 1700], ['後', 1700, 2000]]);
+    expect(moved(s, '後', 1900)).toEqual([['前', 1000, 1500], ['中', 1500, 1900], ['後', 1900, 2000]]);
+    expect(moved(s, '前', 800)).toEqual([['前', 800, 1500], ['中', 1500, 1700], ['後', 1700, 2000]]);
+    expect(moved(s, '後', 2000)).toBe('startNotBeforeEnd');
   });
 
-  it.each(three)('動かした先ちょうどの歴史の錨は置き換わり、終わりは残る（%s）', (_, s) => {
-    expect(moved(s, '後', 1500)).toEqual([['前', 1000, 1500], ['後', 1500, 2000]]);
-    expect(moved(s, '中', 1700)).toEqual([['前', 1000, 1700], ['中', 1700, 2000]]);
-    expect(moved(s, '後', 1000)).toEqual([['後', 1000, 1500], ['中', 1500, 2000]]);
+  it.each(three)('ほかの歴史の錨をまたぐ移動は、ぶつかる歴史の錨の年を言って断る（%s）', (_, s) => {
+    expect(move(s, '後', 1200)).toEqual(crosses('older', 1500));
+    expect(move(s, '後', 800)).toEqual(crosses('older', 1500));
+    expect(move(s, '中', 900)).toEqual(crosses('older', 1000));
+    expect(move(s, '中', 1800)).toEqual(crosses('newer', 1700));
+    expect(move(s, '前', 1600)).toEqual(crosses('newer', 1500));
+    expect(move(s, '前', 2000)).toEqual(crosses('newer', 1500));
+  });
+
+  it.each(three)('ほかの歴史の錨と同じ年への移動も断る（%s）', (_, s) => {
+    expect(move(s, '後', 1500)).toEqual(crosses('older', 1500));
+    expect(move(s, '中', 1700)).toEqual(crosses('newer', 1700));
+    expect(move(s, '中', 1000)).toEqual(crosses('older', 1000));
+  });
+
+  it('またぐかどうかは、月・日まで含めて比べる', () => {
+    const june = timePointYearMonth(1500, 6);
+    const s = normalizeSeries(
+      [entry(['前', 1000, null]), createAnchorEntry(anchorOf('後', [], []), june)],
+      cal,
+    );
+    const to = (at: TimePoint): SeriesResult => changeStart(s, s.entries[0]!.anchor.id, at, cal);
+    expect(to(y(1500)).ok).toBe(true);
+    expect(to(timePointYearMonthDay(1500, 5, 31)).ok).toBe(true);
+    const refused = { ok: false, reason: { code: 'startCrossesAnchor', side: 'newer', anchorStart: june } };
+    // 1500 年 6 月と 1500 年 6 月 1 日は同じ時点。
+    expect(to(timePointYearMonthDay(1500, 6, 1))).toEqual(refused);
+    expect(to(timePointYearMonth(1500, 7))).toEqual(refused);
   });
 
   const apart = both(
@@ -94,17 +123,23 @@ describe('changeStart — 続いている記録は途切れず、全体の終わ
   );
   it.each(apart)('時間的飛び地は、動かした歴史の錨が自分で覆う年のほかは埋まらない（%s）', (_, s) => {
     expect(moved(s, '丙', 1800)).toEqual([['甲', 1000, 1200], ['乙', 1500, 1800], ['丙', 1800, 2000]]);
-    // 先頭の錨をより新しい年へ動かした跡は、続いていた前の錨が無いので存在しない年になる。
+    // 続いている期間の最初の錨をより新しい年へ動かした跡は、続いていた歴史の錨が無いので存在しない年になる。
     expect(moved(s, '乙', 1600)).toEqual([['甲', 1000, 1200], ['乙', 1600, 1700], ['丙', 1700, 2000]]);
     // 時間的飛び地の中へ。
-    expect(moved(s, '丙', 1300)).toEqual([['甲', 1000, 1200], ['丙', 1300, 1500], ['乙', 1500, 2000]]);
-    // 時間的飛び地を越えて、前の続きの中へ。先頭でない錨は前の続きの終わりで終わる。
-    expect(moved(s, '丙', 1100)).toEqual([['甲', 1000, 1100], ['丙', 1100, 1200], ['乙', 1500, 2000]]);
-    // 先頭の錨は、自分が覆っていた年の終わりまで続く。
+    expect(moved(s, '乙', 1300)).toEqual([['甲', 1000, 1200], ['乙', 1300, 1700], ['丙', 1700, 2000]]);
+    // 1 つ古い歴史の錨の終わりと同じ年・それより古い年へ動かすと、つながる。
+    expect(moved(s, '乙', 1200)).toEqual([['甲', 1000, 1200], ['乙', 1200, 1700], ['丙', 1700, 2000]]);
     expect(moved(s, '乙', 1100)).toEqual([['甲', 1000, 1100], ['乙', 1100, 1700], ['丙', 1700, 2000]]);
-    // より新しい側の続きへは、越えて動かせない。
+    // 自分の終わり以降の、存在しない期間へは動かせない。
+    expect(moved(s, '甲', 1200)).toBe('startNotBeforeEnd');
     expect(moved(s, '甲', 1300)).toBe('startNotBeforeEnd');
-    expect(moved(s, '甲', 1600)).toBe('startNotBeforeEnd');
+  });
+
+  it.each(apart)('時間的飛び地を越えた所の歴史の錨も、またげない（%s）', (_, s) => {
+    expect(move(s, '甲', 1500)).toEqual(crosses('newer', 1500));
+    expect(move(s, '甲', 1600)).toEqual(crosses('newer', 1500));
+    expect(move(s, '乙', 1000)).toEqual(crosses('older', 1000));
+    expect(move(s, '丙', 1300)).toEqual(crosses('older', 1500));
   });
 });
 
@@ -115,13 +150,7 @@ describe('changeStart — 終わりの書かれていなかった歴史の錨に
     expect(written(move(two, '後', 1300))).toEqual([['前', 1000, null], ['後', 1300, 2000]]);
     const three = seriesOf(['前', 1000, null], ['中', 1500, null], ['後', 1700, 2000]);
     expect(written(move(three, '中', 1200))).toEqual([['前', 1000, null], ['中', 1200, null], ['後', 1700, 2000]]);
-    expect(written(move(three, '前', 1600))).toEqual([['中', 1500, null], ['前', 1600, null], ['後', 1700, 2000]]);
-  });
-
-  it('続きの最後になった歴史の錨には、続き全体の終わりを書く', () => {
-    const three = seriesOf(['前', 1000, null], ['中', 1500, null], ['後', 1700, 2000]);
-    expect(written(move(three, '後', 1200))).toEqual([['前', 1000, null], ['後', 1200, null], ['中', 1500, 2000]]);
-    expect(written(move(three, '中', 1800))).toEqual([['前', 1000, null], ['後', 1700, 1800], ['中', 1800, 2000]]);
+    expect(written(move(three, '中', 1600))).toEqual([['前', 1000, null], ['中', 1600, null], ['後', 1700, 2000]]);
   });
 
   it('もともと終わりが書かれていた歴史の錨は、動かした先の年が終わりに書かれる', () => {
@@ -129,10 +158,10 @@ describe('changeStart — 終わりの書かれていなかった歴史の錨に
     expect(written(move(two, '後', 1600))).toEqual([['前', 1000, 1600], ['後', 1600, 2000]]);
   });
 
-  it('全体の終わり以降への移動を断る理由は、動かす歴史の錨自身でなく、続き全体の終わりを持つ', () => {
+  it('終わり以降への移動を断る理由は、月日まで書かれた終わりを持つ', () => {
     const end = timePointYearMonthDay(1700, 3, 5);
     const s = normalizeSeries([entry(['前', 1000, 1500]), createAnchorEntry(anchorOf('後', [], []), y(1500), end)], cal);
-    expect(move(s, '前', 1800)).toEqual({ ok: false, reason: { code: 'startNotBeforeEnd', runEnd: end } });
+    expect(move(s, '後', 1800)).toEqual({ ok: false, reason: { code: 'startNotBeforeEnd', runEnd: end } });
   });
 });
 
@@ -177,6 +206,14 @@ const runs = (s: AnchorSeries): [number, number | null][] => {
   }
   return out;
 };
+/** 動かす先。`near` なら両隣の歴史の錨の間（またがない年）、そうでなければどこでも。どちらも 5 年きざみ。 */
+const targetYearArb = fc.record({ near: fc.boolean(), at: fc.integer({ min: 0, max: 130 }) });
+const targetYear = (s: AnchorSeries, index: number, { near, at }: { near: boolean; at: number }): number => {
+  if (!near) return (at - 5) * 5;
+  const low = (s.entries[index - 1]?.start.year ?? -30) + 5;
+  const high = (s.entries[index + 1]?.start.year ?? 640) - 5;
+  return low + (at % ((high - low) / 5 + 1)) * 5;
+};
 const inRun = (run: readonly [number, number | null], t: number): boolean => t >= run[0] && (run[1] === null || t < run[1]);
 
 describe('changeStart — 乱数（B517・B518）', () => {
@@ -185,11 +222,13 @@ describe('changeStart — 乱数（B517・B518）', () => {
   it('書かれた終わりの書き方が違っても、結果（断りも）が同じ', () => {
     let committed = 0;
     fc.assert(
-      fc.property(twoWritingsArb, fc.nat(), fc.integer({ min: -5, max: 125 }), ({ a, b }, pick, to5) => {
+      fc.property(twoWritingsArb, fc.nat(), targetYearArb, ({ a, b }, pick, target) => {
         expect(read(a)).toEqual(read(b));
-        const name = String(a.entries[pick % a.entries.length]!.anchor.id);
-        const result = moved(a, name, to5 * 5);
-        expect(moved(b, name, to5 * 5)).toEqual(result);
+        const index = pick % a.entries.length;
+        const name = String(a.entries[index]!.anchor.id);
+        const to = targetYear(a, index, target);
+        const result = moved(a, name, to);
+        expect(moved(b, name, to)).toEqual(result);
         if (typeof result !== 'string') committed += 1;
       }),
       runsPerProperty,
@@ -233,67 +272,87 @@ describe('changeStart — 乱数（B517・B518）', () => {
     );
   });
 
-  it('続いている記録の終わり・時間的飛び地・ほかの歴史の錨の中身と開始年は変わらない', () => {
+  it('ほかの歴史の錨をまたぐ・同じ年へ動かす移動は必ず断られ、またがない移動は自分の終わり以降のほかは通る', () => {
+    const seen = { older: 0, newer: 0, end: 0, moved: 0 };
     fc.assert(
-      fc.property(twoWritingsArb, fc.nat(), fc.integer({ min: -5, max: 125 }), ({ a }, pick, to5) => {
-        const to = to5 * 5;
+      fc.property(twoWritingsArb, fc.nat(), targetYearArb, ({ a }, pick, target) => {
         const index = pick % a.entries.length;
-        const target = a.entries[index]!;
-        const name = String(target.anchor.id);
+        const to = targetYear(a, index, target);
+        const before = JSON.stringify(a);
+        const r = move(a, String(a.entries[index]!.anchor.id), to);
+        expect(JSON.stringify(a)).toBe(before);
+        const older = a.entries[index - 1]?.start.year;
+        const newer = a.entries[index + 1]?.start.year;
+        const end = a.entries[index]!.end?.year;
+        if (older !== undefined && to <= older) {
+          expect(r).toEqual(crosses('older', older));
+          seen.older += 1;
+        } else if (newer !== undefined && to >= newer) {
+          expect(r).toEqual(crosses('newer', newer));
+          seen.newer += 1;
+        } else if (end !== undefined && to >= end) {
+          expect(r).toEqual({ ok: false, reason: { code: 'startNotBeforeEnd', runEnd: y(end) } });
+          seen.end += 1;
+        } else {
+          expect(r.ok).toBe(true);
+          seen.moved += 1;
+        }
+      }),
+      runsPerProperty,
+    );
+    for (const count of Object.values(seen)) expect(count).toBeGreaterThan(100);
+  });
+
+  it('またがない移動では、歴史の錨の順・数・ほかの歴史の錨の中身と開始年と、続いている記録の終わりは変わらない', () => {
+    fc.assert(
+      fc.property(twoWritingsArb, fc.nat(), targetYearArb, ({ a }, pick, target) => {
+        const index = pick % a.entries.length;
+        const moving = a.entries[index]!;
+        const name = String(moving.anchor.id);
+        const to = targetYear(a, index, target);
         const r = move(a, name, to);
         if (!r.ok) return;
         expect(isValidSeries(r.series, cal)).toBe(true);
-        for (const e of r.series.entries) {
-          const was = a.entries.find((x) => x.anchor.id === e.anchor.id)!;
-          expect(e.anchor).toBe(was.anchor);
-          expect(e.start.year).toBe(e.anchor.id === target.anchor.id ? to : was.start.year);
-        }
-        // 終わりの書かれていなかった錨に終わりが書かれるのは、続きの最後になったときだけ。
+        expect(r.series.entries.map((e) => e.start.year)).toEqual(a.entries.map((e, i) => (i === index ? to : e.start.year)));
         r.series.entries.forEach((e, i) => {
-          const wasOpen = a.entries.find((x) => x.anchor.id === e.anchor.id)!.end === null;
-          if (wasOpen && e.end !== null) expect(e.end.year).not.toBe(r.series.entries[i + 1]?.start.year);
+          expect(e.anchor).toBe(a.entries[i]!.anchor);
+          // 終わりの書かれていなかった歴史の錨に、終わりを書き込まない（原則 1）。
+          if (a.entries[i]!.end === null) expect(e.end).toBeNull();
         });
-        // 消えるのは、動かした先ちょうどの 1 本だけ。
-        expect(a.entries.length - r.series.entries.length)
-          .toBe(a.entries.some((e, i) => i !== index && e.start.year === to) ? 1 : 0);
         const before = runs(a);
-        const own = before.find((run) => inRun(run, target.start.year))!;
-        const isHead = own[0] === target.start.year;
+        const ownRun = before.findIndex((run) => inRun(run, moving.start.year));
+        const isHead = before[ownRun]![0] === moving.start.year;
         for (let t = -30; t <= 640; t += 5) {
           const was = presentAt(a, t);
           const now = presentAt(r.series, t);
           // 新しく存在する年は、動かした先から元の開始年までの間で、動かした歴史の錨が覆う年だけ。
           if (was === null && now !== null) {
-            expect([now, t >= to && t < target.start.year]).toEqual([name, true]);
+            expect([now, t >= to && t < moving.start.year]).toEqual([name, true]);
           }
-          // 存在しなくなるのは、先頭の歴史の錨が覆っていた年だけ。
+          // 存在しなくなるのは、続いている期間の最初の歴史の錨が覆っていた年だけ。
           if (was !== null && now === null) expect([was, isHead]).toEqual([name, true]);
         }
-        // 続いている記録の終わりはどれも同じ。例外は、ほかの続きの終わりちょうどへ動かして 1 つにつながる形と、
-        // 先頭の歴史の錨がほかの続きへ入る・越える形（仕様の問い）。
-        const joins = before.some((run) => run[1] === to);
-        const headCrosses = isHead && before.some((run) => run[0] < own[0] && (run[0] > to || inRun(run, to)));
-        if (!joins && !headCrosses) expect(runs(r.series).map((run) => run[1])).toEqual(before.map((run) => run[1]));
+        // 続いている記録の終わりはどれも同じ。1 つ古い期間の終わり以前へ動かしたときだけ、その期間と 1 つにつながる。
+        const joined = before.findIndex((run, i) => isHead && i === ownRun - 1 && run[1] !== null && run[1] >= to);
+        expect(runs(r.series).map((run) => run[1])).toEqual(before.filter((_, i) => i !== joined).map((run) => run[1]));
       }),
       runsPerProperty,
     );
   });
 
-  it('動かして元の開始年へ戻すと、元の記録に戻る（置き換え・ほかの続きに接する移動を除く）', () => {
+  it('動かして元の開始年へ戻すと、元の記録に戻る（1 つ古い期間とつながる移動を除く）', () => {
     let checked = 0;
     fc.assert(
-      fc.property(twoWritingsArb, fc.nat(), fc.integer({ min: -5, max: 125 }), ({ a }, pick, to5) => {
-        const to = to5 * 5;
-        const target = a.entries[pick % a.entries.length]!;
-        const name = String(target.anchor.id);
-        if (a.entries.some((e) => e.start.year === to)) return;
-        const own = runs(a).find((run) => inRun(run, target.start.year))!;
+      fc.property(twoWritingsArb, fc.nat(), targetYearArb, ({ a }, pick, target) => {
+        const index = pick % a.entries.length;
+        const moving = a.entries[index]!;
+        const name = String(moving.anchor.id);
+        const to = targetYear(a, index, target);
+        const own = runs(a).find((run) => inRun(run, moving.start.year))!;
         if (runs(a).some((run) => run[0] !== own[0] && (inRun(run, to) || run[1] === to))) return;
-        // 1 つ前の続きより古い年へ越えると、間の続きにぶつかって終わる（仕様の問い）。
-        if (runs(a).some((run) => run[0] < own[0] && run[0] > to)) return;
         const there = move(a, name, to);
         if (!there.ok) return;
-        expect(moved(there.series, name, target.start.year)).toEqual(read(a));
+        expect(moved(there.series, name, moving.start.year)).toEqual(read(a));
         checked += 1;
       }),
       runsPerProperty,
@@ -304,7 +363,7 @@ describe('changeStart — 乱数（B517・B518）', () => {
   it('入力の並びを書き換えない・同じ入力から同じ結果', () => {
     const s = seriesOf(['前', 1000, 1500], ['中', 1500, 1700], ['後', 1700, 2000]);
     const before = JSON.stringify(read(s));
-    expect(move(s, '後', 1200)).toEqual(move(s, '後', 1200));
+    expect(move(s, '後', 1800)).toEqual(move(s, '後', 1800));
     expect(JSON.stringify(read(s))).toBe(before);
     expect(compare(s.entries[2]!.end!, y(2000), cal)).toBe(0);
   });

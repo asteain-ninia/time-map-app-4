@@ -59,6 +59,8 @@ describe('intervalRejectionMessage (FR-70)', () => {
     { code: 'anchorNotFound', id: asAnchorId('x') },
     { code: 'endNotAfterStart' },
     { code: 'endBeyondNextEnd' },
+    { code: 'startCrossesAnchor', side: 'older', anchorStart: timePointYear(1000) },
+    { code: 'startCrossesAnchor', side: 'newer', anchorStart: timePointYear(1500) },
     { code: 'startNotBeforeEnd', runEnd: timePointYear(2000) },
     { code: 'invalidTime', error: 'month-out-of-range' },
     { code: 'aggregateWithoutChildren', from: timePointYear(-50) },
@@ -82,7 +84,13 @@ describe('intervalRejectionMessage (FR-70)', () => {
 
     const start = intervalRejectionMessage({ code: 'startNotBeforeEnd', runEnd: timePointYearMonthDay(1700, 3, 5) });
     expect(start).not.toContain('終了年');
-    expect(start).toContain('開始は1700年3月5日より前にしてください');
+    expect(start).toContain('開始は1700年3月5日より古くしてください');
+
+    const crosses = intervalRejectionMessage({
+      code: 'startCrossesAnchor', side: 'newer', anchorStart: timePointYearMonthDay(1500, 6, 1),
+    });
+    expect(crosses).not.toContain('開始年');
+    expect(crosses).toContain('開始は1500年6月1日より古くしてください');
 
     const beyond = intervalRejectionMessage({ code: 'endBeyondNextEnd' });
     expect(beyond).toContain('終了は次の錨の開始より前');

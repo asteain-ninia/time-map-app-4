@@ -159,22 +159,12 @@ export const PROPERTY_STRINGS = {
   intervalDeleteSoleReason:
     '最後の錨は消せません。これを消すと、この地物はどの年にも存在しなくなります。全部の年から消すときは、右の欄の「取り返しのつかないこと」を開いた中の「この地物を全部の年から消す」を使ってください。',
   /** Title for the per-anchor存続期間 editor disclosure. */
-  anchorReplaceTitle: '移動先の歴史の錨を置き換えますか',
-  anchorReplaceMoving: '移動する記録',
-  anchorReplaceReplaced: '置き換わる記録',
-  anchorReplaceOthers: '一緒に終わる地物',
-  anchorReplaceOutcome: '置き換えた後',
-  anchorReplaceGone: 'この地物はどの年にも存在しなくなります',
-  anchorReplaceLine: (name: string, start: string, end: string, parent: string): string =>
-    `「${name}」: ${start} → ${end}（上位領域: ${parent}）`,
-  anchorReplaceTopLevel: 'なし',
-  anchorReplaceConfirm: '置き換える',
-  anchorReplaceCancel: 'やめる',
   // 終わりを外す・延ばす前の確認（復活裁定 3・4）。戻らないもの・戻る直轄領・後の記録の
   // 所属との違いがあるときだけ出す。範囲は `anchorDeleteRange`（「○年から△年まで」）。
   unendTitleClear: '終わりを外して継続中にしますか',
   unendTitleExtend: '終わりを延ばしますか',
   unendConfirmExtend: '終わりを延ばす',
+  unendCancel: 'やめる',
   unendHeadingParent: '戻らない上位領域',
   unendHeadingChildren: '戻らない下位領域',
   unendHeadingDirectDomain: '戻る直轄領',
@@ -747,7 +737,16 @@ export const PROPERTY_TEXT = {
     '延ばした期間には下位領域が無いので、直前の年の下位領域を合わせた形を写した末端地物にしますが、その期間にはこの上位領域の元の下位領域が、ほかの上位領域の下や最上位の地物としてまだ存在し、写した形と重なります。延ばした期間もこの上位領域の下位領域とするなら、その地物を所属変更でこの上位領域の下へ戻してください。',
   intervalEndNotAfterStart: '終了は開始より後にしてください。',
   intervalEndBeyondNextEnd: '終了は次の錨の開始より前にしてください。',
+  /**
+   * 開始を、同じ地物の 1 つ古い歴史の錨（`year` に始まる）と同じ年か、それより古い年へ動かそうとした（FR-58）。
+   * `year` は年、あれば月日も。
+   */
+  intervalStartCrossesOlder: (year: string): string =>
+    `この地物には、1 つ古い歴史の錨が${year}にあります。開始は${year}より新しくしてください。`,
+  /** 同じく、1 つ新しい歴史の錨（`year` に始まる）と同じ年か、それより新しい年へ動かそうとした。 */
+  intervalStartCrossesNewer: (year: string): string =>
+    `この地物には、1 つ新しい歴史の錨が${year}にあります。開始は${year}より古くしてください。`,
   /** `end` は、動かそうとした歴史の錨から途切れずに続く期間が終わる時点の表記（年、あれば月日も）。 */
   intervalStartNotBeforeEnd: (end: string): string =>
-    `この錨から途切れずに続く期間は${end}に終わります。開始は${end}より前にしてください。`,
+    `この錨から途切れずに続く期間は${end}に終わります。開始は${end}より古くしてください。`,
 } as const;
