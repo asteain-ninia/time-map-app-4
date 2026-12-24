@@ -9,6 +9,7 @@ import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { asFeatureId, type FeatureId } from '../ids';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../geometry/types';
 import {
+  createOverlapRecall,
   detectTerminalOverlaps,
   detectTerminalOverlapsNaive,
   type OverlapPair,
@@ -247,6 +248,18 @@ describe('重なるかどうかを計算で決められなかった組（onUndec
     expect(undecidedOf(pieces, around)).toBeGreaterThan(0);
     expect(undecidedOf([pieces[0]!], around)).toBe(0);
     expect(undecidedOf(square(0, 0, 10), square(10, 0, 10))).toBe(0);
+  });
+
+  it('前の積を使い回すときも知らせる', () => {
+    const recall = createOverlapRecall();
+    let count = 0;
+    const detect = () => detectTerminalOverlaps(
+      [term('a', pieces), term('b', around)], { recall, onUndecided: () => { count += 1; } });
+    detect();
+    const first = count;
+    detect();
+    expect(first).toBeGreaterThan(0);
+    expect(count).toBe(first * 2);
   });
 });
 
@@ -842,6 +855,38 @@ describe('onlyInvolving: 指定した面を含む組だけを調べる', () => {
       detectTerminalOverlaps(terminals, { ...NO_SEAM, onlyInvolving: new Set(), counter }),
     ).toEqual([]);
     expect(counter.count).toBe(0);
+  });
+});
+
+describe('前に調べた組の積の覚え（後の年の切れ目を続けて調べるとき）', () => {
+  // 継ぎ目をまたいで、写し（±360 度）とだけ重なる組も入れる。
+  const world = (dx: number): TerminalShape[] => [
+    term('a', rect(0, 0, 2, 2)),
+    term('b', rect(1 + dx, 0, 3, 2)),
+    term('c', rect(178, 0, 181, 2)),
+    term('d', rect(-180, 1, -177, 3)),
+    term('e', rect(2, 0, 4, 2)),
+  ];
+
+  it('別のオブジェクトでも座標が同じなら集合演算を呼び直さず、同じ答えを同じ順で返す', () => {
+    const recall = createOverlapRecall();
+    const counter = { count: 0 };
+    const first = detectTerminalOverlaps(world(0), { recall, counter });
+    expect(pairKeys(first)).toEqual(new Set(['a|b', 'b|e', 'c|d']));
+    const calls = counter.count;
+    expect(calls).toBeGreaterThan(0);
+    expect(detectTerminalOverlaps(world(0), { recall, counter })).toEqual(first);
+    expect(counter.count).toBe(calls);
+  });
+
+  it('1 つの面が動けば、その面を含む組だけを計算し直し、覚えの無い検出と同じ答えになる', () => {
+    const recall = createOverlapRecall();
+    detectTerminalOverlaps(world(0), { recall });
+    const counter = { count: 0 };
+    const moved = detectTerminalOverlaps(world(0.25), { recall, counter });
+    expect(moved).toEqual(detectTerminalOverlaps(world(0.25)));
+    expect(moved).not.toEqual(detectTerminalOverlaps(world(0)));
+    expect(counter.count).toBe(2); // a|b と b|e
   });
 });
 
