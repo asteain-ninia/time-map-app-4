@@ -77,6 +77,21 @@ export const RESOLVED_STRINGS = {
    */
   cancelledBackToDrawing:
     '重なりの解決をやめました。記録はしていません。描いた点は残っています。点を足すか、最後の点を戻して形を直せます。',
+  /**
+   * 解決した結果が元の記録と同じだったとき（B519。開始年の変更の断りと同じ言い方）。記録も取り消しの 1 回も増えない。
+   * 道具は［キャンセル］と同じ所へ戻るので、残っているものの言い分けも同じ。
+   */
+  unchanged: '重なりを解決すると、各時点の記録は元と変わりません。編集は記録しませんでした。',
+  unchangedBackToTool:
+    '重なりを解決すると、各時点の記録は元と変わりません。編集は記録しませんでした。道具は確定を押す前の状態に戻っています。',
+  unchangedBackToDrawing:
+    '重なりを解決すると、各時点の記録は元と変わりません。編集は記録しませんでした。描いた点は残っています。点を足すか、最後の点を戻して形を直せます。',
+} as const;
+
+/** 記録せずに画面を閉じて、止まっていた道具を確定を押す前へ戻したときの文の組（描いた点が残るか、道具の対象が残るか）。 */
+export const RESUMED_TEXT = {
+  drawing: { cancelled: RESOLVED_STRINGS.cancelledBackToDrawing, unchanged: RESOLVED_STRINGS.unchangedBackToDrawing },
+  tool: { cancelled: RESOLVED_STRINGS.cancelledBackToTool, unchanged: RESOLVED_STRINGS.unchangedBackToTool },
 } as const;
 
 /** Resolution-policy control labels (FR-63: choose the priority feature). */
