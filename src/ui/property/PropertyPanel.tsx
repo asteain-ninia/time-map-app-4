@@ -706,7 +706,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     // 編集対象を今のものへ付け替える。付け替えないと、同じ確認がまた出るか、下の枝が入力を消す。
     // 戻れなかったとき（年の移動が止められたなど）は、次の描画で今までどおり聞く。
     setResuming(null);
-    if (!discardedForLock && feature !== null && resuming.featureId === targetFeatureId &&
+    if (!discardedForLock && feature !== null && resuming.featureId === targetFeatureId && resuming.projectLoadNonce === projectLoadNonce &&
         compareNormalizedTime(resuming.time, currentTime, calendar) === 0 &&
         (seed.key !== editTargetKey || !propertyValuesEqual(seed.baseline, baseline))) {
       const next: DraftSeed = { key: editTargetKey, baseline, origin };
