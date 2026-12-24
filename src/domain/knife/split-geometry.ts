@@ -26,10 +26,11 @@ import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coo
 import {
   alignMultiPolygon,
   anchorLonToRef,
+  LONGITUDE_PERIOD,
   referenceLonForMultiPolygon,
   unwrapRing,
 } from '../geo/index';
-import { countLongEdgesInMultiPolygon, restoreDroppedPointsAcross } from '../geo/long-edge';
+import { countLongEdgesInMultiPolygon, longEdgeStartIndexes, restoreDroppedPointsAcross } from '../geo/long-edge';
 import {
   checkMultiPolygonInvariants,
   cutWithBoundary,
@@ -57,6 +58,7 @@ import type { GeoParams } from '../geo/geo-params';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import type { RingId, VertexId } from '../ids';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
+import { hasUnsavableLongEdge } from '../ring-edit/commands';
 import { getVertex, type VertexStore } from '../vertex';
 import { multiPolygonBBox, type BBox } from '../spatial/bbox';
 import {
@@ -112,6 +114,8 @@ export const SPLIT_REJECT = {
    * ない外周が「1 本の長い辺」に化けることがある。追加の道具では同じ形を断っているので、
    * ここで素通りさせると「追加では作れない形がナイフでは作れる」という食い違いになる
    * (増分 3 の手直し A5 / 教訓 5.29 単一真実源)。
+   *
+   * 引いた分断線の辺が 180 度以上を渡り、その途中で面を通るときも断る (B542。{@link longWayCutsFace})。
    */
   LongEdge: 'long-edge',
 } as const;
@@ -385,6 +389,38 @@ function segmentMeetsFace(a: WorldCoordinate, b: WorldCoordinate, mp: GeoMultiPo
     }
   }
   return false;
+}
+
+/**
+ * 引いた分断線に、経度 180 度以上を渡り、**描いたとおりの経路で面に触れる**辺があるか (B542)。
+ *
+ * 分断線は短い向きへつなぎ直して使う（{@link unwrapAnchoredRing}）。長い辺が描いたとおりに面を通るなら、つなぎ直すと
+ * 描いていない側を切る。描いたとおりでは面に触れない辺（［0度中心］で、日付変更線をまたぐ面の外の両側を打った線）は、
+ * 短い向きに読むほかに切り方が無いので通す。面の幅が 180 度未満なら、穴・穴あけの範囲と同じ決まりで、面と同じ周へ
+ * 寄せて長い辺が残らなければ通す（{@link hasUnsavableLongEdge}。左右の端に分けて、面の中にも点を打った線）。
+ *
+ * `targetMp` は連続の経度に揃えた面。線は画面の経度のまま渡し、面の全部の周の写しと比べる。
+ */
+function longWayCutsFace(line: KnifeLine, targetMp: GeoMultiPolygon): boolean {
+  const { points } = line;
+  const closed = line.kind === KNIFE_LINE_KIND.Closed;
+  const box = multiPolygonBBox(targetMp);
+  if (box === undefined || !hasUnsavableLongEdge(points, targetMp.flat(2), closed)) return false;
+  return longEdgeStartIndexes(points, closed).some((i) => {
+    const a = points[i]!;
+    const b = points[(i + 1) % points.length]!;
+    const firstTurn = Math.ceil((box.minX - Math.max(a.lon, b.lon)) / LONGITUDE_PERIOD);
+    const lastTurn = Math.floor((box.maxX - Math.min(a.lon, b.lon)) / LONGITUDE_PERIOD);
+    for (let turn = firstTurn; turn <= lastTurn; turn += 1) {
+      const [from, to] = [a, b].map((p) =>
+        quantizeCoordinate(createCoordinate(p.lon + turn * LONGITUDE_PERIOD, p.lat)),
+      ) as [WorldCoordinate, WorldCoordinate];
+      // 辺が縁に触れるか、1 本も触れずに丸ごと面の中にあるか。
+      if (segmentMeetsFace(from, to, targetMp)) return true;
+      if (locatePointInMultiPolygon(from, targetMp) === POINT_LOCATION.Inside) return true;
+    }
+    return false;
+  });
 }
 
 /** A non-zero direction for the polyline as a whole (chord, else bbox diagonal). */
@@ -1020,6 +1056,9 @@ export function checkSplittable(
   // mismatch; for single-branch (non-seam) inputs it is the identity.
   const refLon = referenceLonForMultiPolygon(resolvedMp);
   const targetMp = alignMultiPolygon(resolvedMp, refLon);
+  if (longWayCutsFace(line, targetMp)) {
+    return rejection(SPLIT_REJECT.LongEdge);
+  }
 
   // Seam-unwrap the cut line into a single continuous run before geometry (R3),
   // then SNAP every cut vertex onto the same integer grid U06 quantizes to

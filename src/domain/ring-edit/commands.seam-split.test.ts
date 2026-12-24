@@ -57,6 +57,23 @@ describe('日付変更線をまたぐ輪を、地図の左右の端に分けて�
     expect(result).toMatchObject({ status: RING_COMMAND_STATUS.Rejected, reason: RING_REJECT.HierarchyInvalid });
   });
 
+  // 最初の点が面や穴の縁の真上だと飛び地になる。面の中へ描いた輪は、続けて打っても分けて打っても同じ理由で断る。
+  it.each<[string, boolean, readonly Point[]]>([
+    ['面の縁から面の中へ', false, [[170, 0], [186, -7], [186, 7]]],
+    ['穴の縁から穴の中へ', true, [[174, 0], [182, -3], [182, 3]]],
+  ])('%s描いた飛び地: 分けて打っても「階層が不正」で断る', (_name, withHole, points) => {
+    const { feature, vertices } = seamLeaf(withHole);
+    for (const drawn of [points, splitAtMapEdges(points)]) {
+      const result = addEnclave(feature, at(drawn), idPorts(), vertices);
+      expect(result).toMatchObject({ status: RING_COMMAND_STATUS.Rejected, reason: RING_REJECT.HierarchyInvalid });
+    }
+  });
+
+  it('面の縁に触れるだけの最上位の飛び地は、広い輪とも読めるので断る', () => {
+    const { feature, vertices } = seamLeaf();
+    expectLongEdge(addEnclave(feature, at(splitAtMapEdges([[170, 10], [190, 10], [180, 40]])), idPorts(), vertices));
+  });
+
   it('最上位の飛び地は、広い輪とも読めるので断る', () => {
     const vertices = store(['a', 100, 0], ['b', 120, 0], ['c', 120, 20], ['d', 100, 20]);
     const feature = leaf('F', [territory('T', ['a', 'b', 'c', 'd'])]);

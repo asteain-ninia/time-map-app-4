@@ -47,6 +47,7 @@ import {
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { isOnQuantizeGrid } from '../geometry/quantize';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
+import { hasUnsavableLongEdge, territoryHoldingDrawing } from '../ring-edit/commands';
 import { computeEdgeCuts, everyOuterRingHasMinVertices, type EdgeCutPoint } from '../knife/split-geometry';
 import { type VertexStore } from '../vertex';
 
@@ -89,6 +90,8 @@ export const DRILL_REJECT = {
    * ない外周が「1 本の長い辺」に化けることがある。追加の道具では同じ形を断っているので、
    * ここで素通りさせると「追加では作れない形が穴あけでは作れる」という食い違いになる
    * (増分 3 の手直し A5 / 教訓 5.29 単一真実源)。
+   *
+   * 打った範囲の辺が 180 度以上を渡るときも、同じ理由で断る (B542)。
    */
   LongEdge: 'long-edge',
 } as const;
@@ -205,6 +208,13 @@ export function checkDrillable(
   const rawTargetMp = resolveLeafShape(leaf.shape, store);
   if (rawTargetMp === undefined) {
     return rejection(DRILL_REJECT.Unresolvable);
+  }
+
+  // 打った範囲の辺を、短い向きへつなぎ直す**前**に見る (B542)。下の `unwrapRingAnchored` は 180 度以上を渡る辺を
+  // 反対回りに読むので、つなぎ直した後では長い辺が消え、描いた側と反対側の土地に穴をあけてしまう。決まりは
+  // 輪郭の道具の穴と同じ 1 本。
+  if (hasUnsavableLongEdge(region, territoryHoldingDrawing(leaf.shape, store, region))) {
+    return rejection(DRILL_REJECT.LongEdge);
   }
 
   // R3 seam alignment (audit root cause A): the target is resolved from RAW stored
