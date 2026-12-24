@@ -639,8 +639,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     [],
   );
   // 「この下書きで 1 度、自動配色を OFF にしたか」（G-15）。**下書きと同じ場所** に持ち、下書きを捨てる
-  // ところで一緒に消す。入力を残して新しい確定値の上へ移すとき（`carryDraftOver`）は、覚えも残す。「見た目」の欄の部品に持たせると、選択を外す・居ない年へ動いたときに部品だけが外れて
-  // 覚えが消え、確認の［残す］で生き残った下書きの打った色が、次の ON → OFF で上書きされた。
+  // ところで一緒に消す。入力を残して新しい確定値の上へ移すとき（`carryDraftOver`）は、覚えも残す。
+  // 「見た目」の欄の部品に持たせると、選択を外す・存在しない年へ動いたときに部品だけが外れて覚えが消え、
+  // 確認の［元の場所へ戻る］で残った下書きの色が、次の ON → OFF で上書きされる。
   const [autoColorWentManual, setAutoColorWentManual] = useState(false);
   const markAutoColorWentManual = useCallback(() => setAutoColorWentManual(true), []);
   // 教訓 5.12: the save-failure / validation message is dedicated state. It is
@@ -790,6 +791,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     // 戻れなかったとき（年の移動が止められたなど）は、次の描画で今までどおり聞く。
     setResuming(null);
     if (!discardedForLock && (feature !== null || resuming.absent) && resuming.featureId === targetFeatureId &&
+        resuming.projectLoadNonce === projectLoadNonce &&
         compareNormalizedTime(resuming.time, currentTime, calendar) === 0 &&
         (seed.key !== editTargetKey || !propertyDraftsEqual(seed.baseline, baseline, calendar))) {
       carryDraftOver();
@@ -1343,7 +1345,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 reading: intervalReading,
                 onDraftChange: changeInterval,
                 onDeleteAnchor: handleDeleteAnchor,
-                textHistoryKey: textHistory.key,
+                // 開始・終了の確定値が変わったら、この欄の履歴だけを捨てる。残すと、元に戻した年が Ctrl+Z で戻る。
+                textHistoryKey: `${textHistory.key} ${JSON.stringify(seed.baseline.interval)}`,
               },
             }
           : {})}

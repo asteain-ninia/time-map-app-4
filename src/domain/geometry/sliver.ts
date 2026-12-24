@@ -15,18 +15,24 @@ type PlanarRing = readonly (readonly [number, number])[];
  */
 export function isSliverPolygon(polygon: readonly PlanarRing[], maxWidth: number): boolean {
   const levels = [...new Set(polygon.flatMap((ring) => ring.map(([, y]) => y)))].sort((a, b) => a - b);
+  // 台形ごとに全部の辺を見ると、頂点 1 万個で数秒かかる。辺を南の端の順に並べ、いまの台形にかかる辺だけを持ち越す。
+  const edges = polygon
+    .flatMap((ring) => ring.map((a, i) => [a, ring[(i + 1) % ring.length]!] as const))
+    .filter(([a, b]) => a[1] !== b[1])
+    .sort(([a, b], [c, d]) => Math.min(a[1], b[1]) - Math.min(c[1], d[1]));
+  let next = 0;
+  let crossing: typeof edges = [];
   for (let k = 0; k + 1 < levels.length; k += 1) {
     const south = levels[k]!;
     const north = levels[k + 1]!;
-    const sides: { readonly south: number; readonly north: number }[] = [];
-    for (const ring of polygon) {
-      ring.forEach(([ax, ay], i) => {
-        const [bx, by] = ring[(i + 1) % ring.length]!;
-        if (Math.min(ay, by) > south || Math.max(ay, by) < north || ay === by) return;
-        const xAt = (y: number): number => ax + ((bx - ax) * (y - ay)) / (by - ay);
-        sides.push({ south: xAt(south), north: xAt(north) });
-      });
+    crossing = crossing.filter(([a, b]) => Math.max(a[1], b[1]) >= north);
+    for (; next < edges.length && Math.min(edges[next]![0][1], edges[next]![1][1]) <= south; next += 1) {
+      crossing.push(edges[next]!);
     }
+    const sides = crossing.map(([[ax, ay], [bx, by]]) => {
+      const xAt = (y: number): number => ax + ((bx - ax) * (y - ay)) / (by - ay);
+      return { south: xAt(south), north: xAt(north) };
+    });
     sides.sort((p, q) => p.south + p.north - (q.south + q.north));
     const height = north - south;
     for (let i = 0; i + 1 < sides.length; i += 2) {

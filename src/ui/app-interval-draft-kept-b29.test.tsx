@@ -202,6 +202,26 @@ describe('編集対象は同じまま確定値だけが変わったら、入力�
     pressHistoryKey('z', name);
     expect(nameValue()).toBe('A');
   });
+
+  it('開始の保存を元に戻したら、開始の欄の履歴だけを捨て、元に戻した年は復活しない。名前の欄の履歴は残る', async () => {
+    const app = await editing([{ year: 1000, end: 1200, name: 'A' }], 1100);
+    type(`${start(0)}-year`, '900');
+    await app.click('save-button');
+    const field = screen.getByTestId<HTMLInputElement>(`${start(0)}-year`);
+    const name = screen.getByLabelText<HTMLInputElement>(PROPERTY_STRINGS.nameLabel);
+    act(() => field.focus());
+    typeInto(field, '9001');
+    act(() => name.focus());
+    typeInto(name, 'Ax');
+    await press(app, 'z');
+    expect(spansOf(app)).toEqual(['1000〜1200']);
+    act(() => field.focus());
+    pressHistoryKey('z', field);
+    expect(field.value).toBe('9001');
+    act(() => name.focus());
+    pressHistoryKey('z', name);
+    expect(nameValue()).toBe('A');
+  });
 });
 
 describe('編集している歴史の錨の途中に新しい歴史の錨ができたとき', () => {

@@ -106,7 +106,7 @@ function renderEditor(selected: AnchorId): () => readonly IntervalBoundaryIntent
           reading,
           onDraftChange: setDraft,
           onDeleteAnchor: () => null,
-          textHistoryKey: 0,
+          textHistoryKey: '0',
         }}
       />
     );
