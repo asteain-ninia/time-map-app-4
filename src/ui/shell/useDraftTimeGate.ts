@@ -31,7 +31,7 @@
 // ダイアログの中で先に聞く（B492。`settings/SettingsDialog.tsx` の `drawingLostBySaving`）。ここへ
 // 聞かずに届くのは、聞くまでもない下書きと、設定の変更を元に戻す・やり直すで範囲が狭まる道である。
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { timePointKey } from '../../domain/anchor-id';
@@ -59,7 +59,10 @@ export type DraftLostHandler = (what: string, cause: DraftLossCause, time: TimeP
 
 export interface DraftTimeGateOptions<S> {
   readonly store: StoreApi<SessionStore<S>>;
-  /** 「捨てますか」の板が開いている。答えるまで年は動かさない（どの理由の板でも）。 */
+  /**
+   * 「捨てますか」の板が開いている。答えるまで年は動かさない（どの理由の板でも）。描画のたびにも読み、
+   * 開いている間は右サイドバーの確認を待たせる（ストアの `draftConfirmOpen`）。
+   */
   readonly isBoardOpen: () => boolean;
   /** 打った年に結びついている下書きがあるか。無ければ関門は何もしない。 */
   readonly hasDraft: boolean;
@@ -86,6 +89,12 @@ export function useDraftTimeGate<S>(options: DraftTimeGateOptions<S>): void {
   // 関門はマウントのあいだ 1 回だけ張る。読む値はレンダーごとに ref で最新へ。
   const latest = useRef(options);
   latest.current = options;
+  const boardOpen = options.isBoardOpen();
+  useLayoutEffect(() => {
+    if (!boardOpen) return undefined;
+    store.getState().setDraftConfirmOpen(true);
+    return () => store.getState().setDraftConfirmOpen(false);
+  }, [boardOpen, store]);
   // 「捨てる」と答えられたあとの移動を、自分の関門で止めないための印。
   const passingRef = useRef(false);
   // 止めている移動（行き先と続き）。板が開いているあいだに次の移動を頼まれたら差し替える ――

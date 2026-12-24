@@ -434,6 +434,9 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // **分断線 2 点が確認なしに消えていた**（増分 5 の手直し 2 回目）。
   const cutPoints =
     knife.state.phase === KNIFE_PHASE.DrawingCut ? knife.state.line.points.length : 0;
+  // 切った後の素性を持っている局面（入れている途中と、その保存が断られた後）。
+  const cutHoldsProperties =
+    knife.flow === KNIFE_FLOW.EnteringProperties || knife.flow === KNIFE_FLOW.Rejected;
   const knifeGuard: DraftSwitchGuard = useDraftSwitchGuard({
     store,
     toolId: TOOL_ID.EditKnife,
@@ -442,7 +445,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     asksOnToolSwitch:
       cutPoints >= 2 ||
       knife.flow === KNIFE_FLOW.ChoosingInheritor ||
-      knife.flow === KNIFE_FLOW.EnteringProperties,
+      cutHoldsProperties,
     drawingIdentity: knife.state.phase === KNIFE_PHASE.DrawingCut ? knife.state.line.points : knife.state,
     heldTargetId: knife.targetId,
     // 年を動かすときも同じ条件で聞く（継承先を選ぶ・素性を入れる局面の
@@ -466,7 +469,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     // 年の移動の［捨てる］は下書きだけ。対象を掴んだまま（居ない年なら下の見張りが手放す）。
     onDiscardForTimeMove: knife.discardForTimeMove,
     describeDraft: () => {
-      if (knife.flow === KNIFE_FLOW.EnteringProperties) {
+      if (cutHoldsProperties) {
         return propertiesDirtyRef.current
           ? DRAFT_DISCARD_STRINGS.discardedCutAndTyped
           : DRAFT_DISCARD_STRINGS.discardedCut;
@@ -606,6 +609,12 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         return;
       }
       if (inEditable) return; // ここから下は文字の欄の中では動かさない。
+      // 断られた後の Escape は、重なりの解決をやめたときと同じく分断線の引き直しへ戻る（B491）。
+      if (knife.flow === KNIFE_FLOW.Rejected) {
+        e.preventDefault();
+        knife.resumeFromRejected();
+        return;
+      }
       if (
         knife.state.phase === KNIFE_PHASE.DrawingCut &&
         knife.state.line.points.length > 0
@@ -647,6 +656,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       knife.cancel,
       knife.discardCutLine,
       knife.releaseTarget,
+      knife.resumeFromRejected,
       knife.undoCutPoint,
       unpromoteOwnTarget,
       knifeGuard,
@@ -750,8 +760,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     propertiesDirtyRef.current = dirty;
   }, []);
   useEffect(() => {
-    if (!enteringProperties) propertiesDirtyRef.current = false;
-  }, [enteringProperties]);
+    if (!cutHoldsProperties) propertiesDirtyRef.current = false;
+  }, [cutHoldsProperties]);
   // **名前を入れる段の前置き**（増分 8B の手直し）: 延ばした先でも切れていればそのこと
   // （B69 の残り）、新しい片が 2 つ以上なら「この名前と種別は n 片すべてに付きます」
   // （設計適合 2-1）。**次の一手の先頭**に置く ―― 素性欄に段を足すと、窓が低いとき

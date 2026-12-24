@@ -7,7 +7,7 @@
 import type { MutableRefObject } from 'react';
 
 import type { AddHostPorts } from '../../add/host-ports';
-import { createLiveShapeEditBinding } from '../../consistency-binding';
+import { createLiveShapeEditBinding, type LiveConsistencyBinding } from '../../consistency-binding';
 import { UI_COMMAND_LABEL } from '../../shell/command-result';
 import { EDIT_TOOL, featureVertexIds, type EditTool } from '../../../domain/editing';
 import { featureByIdAt, leafAtPoint, verticesAt } from '../../live-lookup';
@@ -63,7 +63,6 @@ import {
   screenToWorld as unprojectScreenToWorld,
   type ScreenPoint,
 } from '../../../render';
-import type { ApplyResolutions } from '../../conflict/index';
 import {
   PROCESS_STATUS,
   type ConflictsPendingResult,
@@ -178,13 +177,13 @@ export interface MountHitTestOptions {
   readonly announceEditRejectionRef?: MutableRefObject<((rejected: RejectedResult) => void) | null>;
   /**
    * 確定の手続き（U13）がドラッグの編集を **重なりで止めた** ときに、重なり解決の板を開く口
-   * （B98 / FR-29 / FR-62）。止まった結果と、その提案に結んだ適用の口（板の［適用］が呼ぶ）と、
-   * 提案そのものを渡す。App.tsx が入れる。無ければ止まった編集は記録されずに終わる。
+   * （B98 / FR-29 / FR-62）。止まった結果と、検出に使った束ね（板の［適用］の口を作る）と、
+   * 提案を渡す。App.tsx が入れる。無ければ止まった編集は記録されずに終わる。
    */
   readonly openEditConflictRef?: MutableRefObject<
     | ((
         pending: ConflictsPendingResult<MountDomainRoot>,
-        applyResolutions: ApplyResolutions<MountDomainRoot>,
+        binding: LiveConsistencyBinding<FeatureSnapshot>,
         proposal: EditProposal<FeatureSnapshot>,
       ) => void)
     | null
@@ -582,11 +581,11 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
         options.announceEditRejectionRef?.current?.(outcome.result);
         return;
       }
-      // B98: 重なりで止まった。板を出した検出と同じ束ねの適用の口を、提案に結んで渡す。
+      // B98: 重なりで止まった。板を出した検出と同じ束ねを、提案と一緒に渡す。
       if (outcome.result.status === PROCESS_STATUS.ConflictsPending) {
         options.openEditConflictRef?.current?.(
           outcome.result,
-          editBindings[tool].applyResolutionsFor(outcome.proposal),
+          editBindings[tool],
           outcome.proposal,
         );
         return;

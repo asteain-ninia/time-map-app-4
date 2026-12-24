@@ -42,13 +42,9 @@ import {
   type EditProposal,
   type ProcessResult,
   type RejectedResult,
-  type Resolution,
 } from '../domain/consistency/index';
 import type { NextTargetPreference } from '../domain/selection/index';
 import { EDIT_OPERATION, tagRejectionOperation } from './ring-hierarchy-gate';
-
-/** The proposal-bound U35 apply-resolutions adapter (matches ApplyResolutions<S>). */
-type ApplyResolutionsFn<S> = (resolutions: readonly Resolution[]) => ProcessResult<S>;
 
 /**
  * The live domain context a plan is built against (read fresh — never a stale
@@ -337,8 +333,6 @@ export interface EditDeletePorts<S> {
   readonly getTime: () => TimePoint;
   /** Run the confirm through the SAME U13 pipeline add/knife/move/ring-edit use. */
   readonly startProcess: (proposal: EditProposal<FeatureSnapshot>) => ProcessResult<S>;
-  /** Build the U35 apply-resolutions adapter for ONE paused proposal. */
-  readonly applyResolutionsFor: (proposal: EditProposal<FeatureSnapshot>) => ApplyResolutionsFn<S>;
   /** Record a Committed result as ONE undo unit with the re-resolution preference. */
   readonly recordCommit: (result: ProcessResult<S>, preference?: NextTargetPreference) => void;
   /**
@@ -353,7 +347,7 @@ export interface EditDeletePorts<S> {
    */
   readonly openConflict: (
     result: ProcessResult<S>,
-    apply: ApplyResolutionsFn<S>,
+    proposal: EditProposal<FeatureSnapshot>,
     preference?: NextTargetPreference,
     clearVertexOwner?: FeatureId,
   ) => void;
@@ -409,7 +403,7 @@ export function runEditDelete<S>(
       // (the deleted feature id drops from selection via reresolve Step-1).
       ports.openConflict(
         result,
-        ports.applyResolutionsFor(proposal),
+        proposal,
         plan.kind === 'survive' ? { featureId: plan.featureId } : undefined,
         plan.kind === 'survive' ? plan.featureId : undefined,
       );
