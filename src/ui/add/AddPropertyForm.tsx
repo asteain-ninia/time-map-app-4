@@ -176,74 +176,77 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     >
       <h2 className="add-property-form__title">{ADD_STRINGS.formTitle}</h2>
 
-      {/* **欄が「まだ何も打っていない」と自分で名乗る**（`data-pristine`。増分 5 の手直し
-          A2）。焦点がこの欄にあるあいだ、Escape は道具が受けて「やめる」になるが、
-          **打ちかけがあるときだけ 1 度確認を出す** ―― 打った文字を黙って失わないためで、
-          その判定はこの属性 1 本を読む（素性欄の名前欄と同じ作法＝教訓 5.13）。
-          名乗りが無いと欄が空でも「打ちかけあり」に倒れ、空欄で Escape を押しても
-          板が出る（実装したときに見つかった取りこぼし）。 */}
-      <label className="add-property-form__field">
-        {ADD_STRINGS.fieldName}
-        <input
-          type="text"
-          data-testid="add-name"
-          readOnly={busy}
-          value={name}
-          data-pristine={name.length === 0 ? 'true' : 'false'}
-          data-text-history={nameEdited ? 'native' : dirty || kindEdited ? 'blocked' : undefined}
-          onChange={(e) => {
-            setNameEdited(true);
-            setName(e.target.value);
-          }}
-          autoFocus
-        />
-      </label>
-
-      {/* R5: 種別ラベル。実データは全 775 件が値を持っているのに、追加では付けられなかった。 */}
-      <label className="add-property-form__field">
-        {ADD_STRINGS.fieldKindLabel}
-        <input
-          type="text"
-          data-testid="add-kind-label"
-          readOnly={busy}
-          value={kindLabel}
-          data-pristine={kindLabel.length === 0 ? 'true' : 'false'}
-          data-text-history={kindEdited ? 'native' : dirty || nameEdited ? 'blocked' : undefined}
-          onChange={(e) => {
-            setKindEdited(true);
-            setKindLabel(e.target.value);
-          }}
-          placeholder={ADD_STRINGS.fieldKindLabelHint}
-        />
-      </label>
-
-      {showParent && (
+      {/* 欄だけを巻き取る。［保存］はこの外に置き、窓が低くても区画の中に残す（B472）。 */}
+      <div className="add-property-form__body" data-testid="add-form-body">
+        {/* **欄が「まだ何も打っていない」と自分で名乗る**（`data-pristine`。増分 5 の手直し
+            A2）。焦点がこの欄にあるあいだ、Escape は道具が受けて「やめる」になるが、
+            **打ちかけがあるときだけ 1 度確認を出す** ―― 打った文字を黙って失わないためで、
+            その判定はこの属性 1 本を読む（素性欄の名前欄と同じ作法＝教訓 5.13）。
+            名乗りが無いと欄が空でも「打ちかけあり」に倒れ、空欄で Escape を押しても
+            板が出る（実装したときに見つかった取りこぼし）。 */}
         <label className="add-property-form__field">
-          {ADD_STRINGS.fieldParent}
-          <select
-            data-testid="add-parent"
-            disabled={busy}
-            value={parentValue}
+          {ADD_STRINGS.fieldName}
+          <input
+            type="text"
+            data-testid="add-name"
+            readOnly={busy}
+            value={name}
+            data-pristine={name.length === 0 ? 'true' : 'false'}
+            data-text-history={nameEdited ? 'native' : dirty || kindEdited ? 'blocked' : undefined}
             onChange={(e) => {
-              setParentValue(e.target.value);
-              onChooseParent(e.target.value === '' ? null : (e.target.value as FeatureId));
+              setNameEdited(true);
+              setName(e.target.value);
             }}
-          >
-            <option value="">{ADD_STRINGS.parentNone}</option>
-            {parentCandidates.map((c) => (
-              <option key={c.featureId} value={c.featureId}>
-                {c.absent === true ? ADD_STRINGS.parentAbsentNote(c.displayName) : c.displayName}
-              </option>
-            ))}
-          </select>
+            autoFocus
+          />
         </label>
-      )}
 
-      {/* G-8: 年代は「いま見ている年」を継ぐ。何年に記録されるのかを押す前に見せる
-          （黙って 0 年に入れない）。飾りの 2 欄なので読み取り専用で出す（増分 2 の A7）。 */}
-      <p className="add-property-form__era" data-testid="add-era">
-        {ADD_STRINGS.eraFromCurrent(currentYear)}
-      </p>
+        {/* R5: 種別ラベル。実データは全 775 件が値を持っているのに、追加では付けられなかった。 */}
+        <label className="add-property-form__field">
+          {ADD_STRINGS.fieldKindLabel}
+          <input
+            type="text"
+            data-testid="add-kind-label"
+            readOnly={busy}
+            value={kindLabel}
+            data-pristine={kindLabel.length === 0 ? 'true' : 'false'}
+            data-text-history={kindEdited ? 'native' : dirty || nameEdited ? 'blocked' : undefined}
+            onChange={(e) => {
+              setKindEdited(true);
+              setKindLabel(e.target.value);
+            }}
+            placeholder={ADD_STRINGS.fieldKindLabelHint}
+          />
+        </label>
+
+        {showParent && (
+          <label className="add-property-form__field">
+            {ADD_STRINGS.fieldParent}
+            <select
+              data-testid="add-parent"
+              disabled={busy}
+              value={parentValue}
+              onChange={(e) => {
+                setParentValue(e.target.value);
+                onChooseParent(e.target.value === '' ? null : (e.target.value as FeatureId));
+              }}
+            >
+              <option value="">{ADD_STRINGS.parentNone}</option>
+              {parentCandidates.map((c) => (
+                <option key={c.featureId} value={c.featureId}>
+                  {c.absent === true ? ADD_STRINGS.parentAbsentNote(c.displayName) : c.displayName}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {/* G-8: 年代は「いま見ている年」を継ぐ。何年に記録されるのかを押す前に見せる
+            （黙って 0 年に入れない）。飾りの 2 欄なので読み取り専用で出す（増分 2 の A7）。 */}
+        <p className="add-property-form__era" data-testid="add-era">
+          {ADD_STRINGS.eraFromCurrent(currentYear)}
+        </p>
+      </div>
 
       <div className="add-property-form__actions">
         {/* SAVE — property-form完了 trigger (教訓 5.7). Enter also submits. */}
@@ -295,46 +298,32 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
  * `children` が作り直されて打ちかけが消えるためである。高さは器が受け継ぐ
  * （素性欄は器の高さいっぱいに広がる作り。`shell.css` の `.add-draft-keep`）。
  *
- * **右の欄の中で「捨てる前に聞く」確認が立ったら、見え方を入れ替える**
- * （`revealChildren`）。隠したままにすると確認も隠れた器の中で開き、ボタンに
- * 届かない。確認が開いている間だけ右の欄を見せ、新規の姿のほうを器に入れて
- * 隠す。こちらも外さないので、打ちかけた名前・種別は残り、確認に答えて
- * 閉じればそのまま戻る。両方を同時に見せないのは、高さ 100% の素性欄と
- * 名前の入力が縦に積み上がって確認が画面の外へ押し出されうるためである。
- * 焦点は戻らない（確認が開く契機では名前欄から焦点が離れていることが多く、
- * 閉じて名前の入力が戻っても焦点は戻らない）。
+ * 隠れている間に右の欄の「捨てる前に聞く」確認が立っても、確認は右の欄の外で画面全体を
+ * 覆って出る（`PropertyDraftConfirm`）ので、隠したままでよい。
  */
 export function AddDraftForm(props: {
   readonly store: AddDraftStore;
   readonly children?: ReactNode;
   /** 設定の「新規面の自動配色を既定で有効にする」を読む口（4 回目の 1-5）。 */
   readonly autoColorDefault?: () => boolean;
-  /**
-   * 入力待ちの間でも `children`（右の欄）を見せ、新規の姿を隠す。右の欄の
-   * 「捨てる前に聞く」確認が開いている間だけ真にする（上の注記）。
-   */
-  readonly revealChildren?: boolean;
 }): JSX.Element {
   const prompt = useSyncExternalStore(
     (onChange) => props.store.subscribe(onChange),
     () => props.store.get(),
     () => props.store.get(),
   );
-  const revealChildren = prompt !== null && props.revealChildren === true;
   return (
     <>
       {prompt !== null && (
-        <div className="add-draft-form-keep" hidden={revealChildren}>
-          <AddPropertyForm
-            {...addPromptToFormProps(prompt)}
-            onFieldsChange={props.store.fieldsChanged}
-            {...(props.autoColorDefault !== undefined
-              ? { autoColorDefault: props.autoColorDefault }
-              : {})}
-          />
-        </div>
+        <AddPropertyForm
+          {...addPromptToFormProps(prompt)}
+          onFieldsChange={props.store.fieldsChanged}
+          {...(props.autoColorDefault !== undefined
+            ? { autoColorDefault: props.autoColorDefault }
+            : {})}
+        />
       )}
-      <div className="add-draft-keep" hidden={prompt !== null && !revealChildren}>
+      <div className="add-draft-keep" hidden={prompt !== null}>
         {props.children ?? null}
       </div>
     </>

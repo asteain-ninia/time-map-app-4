@@ -79,7 +79,6 @@ export interface KeyboardHolders {
   readonly helpModalOpen: boolean;
   readonly fileModalOpen: boolean;
   readonly openToolModals: ReadonlySet<string>;
-  readonly draftConfirmOpen: boolean;
   readonly contextMenuOpen: boolean;
   readonly addDrawing: boolean;
   readonly knifeDrawing: boolean;
@@ -93,7 +92,6 @@ export interface KeyboardHolders {
   readonly ringHasUndoPoint: boolean;
   readonly drillHasUndoPoint: boolean;
   readonly toolHoldsDraftRef: MutableRefObject<boolean>;
-  readonly setDraftConfirmOpen: Dispatch<SetStateAction<boolean>>;
   readonly toolModalChange: (id: string) => (open: boolean) => void;
   readonly setAddDrawing: Dispatch<SetStateAction<boolean>>;
   readonly onKnifeDrawingChange: (drawing: boolean, target?: FeatureId) => void;
@@ -184,10 +182,6 @@ export function useKeyboardHolders(
   // second right-click only closes the menu (outside-pointerdown) without opening a
   // new one — modal-consistent input ownership (段階7).
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
-  // A4 (c): 素性欄の「打ちかけを捨てますか」（N-04）が出ているあいだも鍵盤は確認のもの
-  // である。Ctrl+K で背後に錨が増えたり、Delete で対象そのものが消えたりしないようにする
-  // （教訓 5.14: 重なる UI は入力を受ける層も同時に設計する）。
-  const [draftConfirmOpen, setDraftConfirmOpen] = useState(false);
   /**
    * **いま開いている「◯◯ ▾」の名前**（増分 5c / 設計書 §D.1 の `popover`）。
    *
@@ -262,7 +256,6 @@ export function useKeyboardHolders(
     helpModalOpen,
     fileModalOpen,
     openToolModals,
-    draftConfirmOpen,
     contextMenuOpen,
     addDrawing,
     knifeDrawing,
@@ -276,7 +269,6 @@ export function useKeyboardHolders(
     ringHasUndoPoint,
     drillHasUndoPoint,
     toolHoldsDraftRef,
-    setDraftConfirmOpen,
     toolModalChange,
     setAddDrawing,
     onKnifeDrawingChange,
@@ -301,7 +293,6 @@ export interface KeyboardOwnershipDeps extends Pick<
   | 'helpModalOpen'
   | 'fileModalOpen'
   | 'openToolModals'
-  | 'draftConfirmOpen'
   | 'contextMenuOpen'
   | 'addDrawing'
   | 'knifeDrawing'
@@ -350,7 +341,6 @@ export function useKeyboardOwnership({
   helpModalOpen,
   fileModalOpen,
   openToolModals,
-  draftConfirmOpen,
   contextMenuOpen,
   jumpOpen,
   addDrawing,
@@ -387,8 +377,7 @@ export function useKeyboardOwnership({
     fileModalOpen ||
     // 道具が出した本物のモーダル（結合の選択板・継承先の板・新地物の素性入力・
     // 追加の「捨てますか」）。増分 5 の手直し A4。
-    openToolModals.size > 0 ||
-    draftConfirmOpen;
+    openToolModals.size > 0;
   const modalOwnsKeyboard = blockingDialogOpen || contextMenuOpen || menuBarOpen || railMenuOpen ||
     // 増分 4: 「どこへでも移動」（Ctrl+P）が開いている間は、打鍵はその入力欄のもの。
     // 開いたまま Ctrl+Z が背後へ抜けると、打っている最中に世界が巻き戻る（教訓 5.14）。

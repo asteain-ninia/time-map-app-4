@@ -33,6 +33,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 import { featuresAt } from '../live-lookup';
 import { resolveDisplayFor } from '../map/display-resolution-cache';
 import { hiddenReasonUnderFilter } from '../map/filtered-display';
+import { DepthNumberInput } from '../shell/DepthNumberInput';
 import type { OptionBarStore } from '../shell/option-bar';
 import { OptionPopover } from '../shell/OptionPopover';
 import type { SessionStore } from '../state/store';
@@ -361,19 +362,14 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
               />
               <span>{FILTER_STRINGS.emphasizeDepthLabel}</span>
             </label>
-            <input
-              type="number"
+            <DepthNumberInput
               className="display-filter__depth-value"
-              data-testid="display-filter-emphasize-depth"
-              aria-label={FILTER_STRINGS.emphasizeDepthLabel}
-              min={0}
-              step={1}
+              testId="display-filter-emphasize-depth"
+              ariaLabel={FILTER_STRINGS.emphasizeDepthLabel}
               disabled={!depthEmphasisActive}
               value={filter.emphasizedDepth ?? 0}
-              onChange={(e) => {
-                const result = validateDepthThreshold(
-                  Math.max(0, Math.round(Number(e.target.value))),
-                );
+              onCommit={(depth) => {
+                const result = validateDepthThreshold(depth);
                 if (result.ok) store.getState().setFilterEmphasizedDepth(result.value);
               }}
             />
@@ -428,19 +424,14 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
               />
               <span>{FILTER_STRINGS.depthLabel}</span>
             </label>
-            <input
-              type="number"
+            <DepthNumberInput
               className="display-filter__depth-value"
-              data-testid="display-filter-depth"
-              aria-label={FILTER_STRINGS.depthLabel}
-              min={0}
-              step={1}
+              testId="display-filter-depth"
+              ariaLabel={FILTER_STRINGS.depthLabel}
               disabled={!depthActive}
               value={filter.depthThreshold ?? 0}
-              onChange={(e) => {
-                const result = validateDepthThreshold(
-                  Math.max(0, Math.round(Number(e.target.value))),
-                );
+              onCommit={(depth) => {
+                const result = validateDepthThreshold(depth);
                 if (result.ok) store.getState().setFilterDepthThreshold(result.value);
               }}
             />

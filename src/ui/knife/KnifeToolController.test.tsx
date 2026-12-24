@@ -1209,6 +1209,30 @@ describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store ca
     h.unmount();
   });
 
+  it('［0度中心］で日付変更線の反対の端に出ている円を押しても閉じる', () => {
+    const h = mountZoomWired(20);
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(179, 0); // 円の写しは -181 度にもある
+    clickInput(-175, 0);
+    clickInput(-175, 5);
+    clickInput(-180, 0); // 最初の点から 1 度（半径 1.4 度の中）
+    expect(screen.getByTestId('knife-cut-count').textContent).toBe('3');
+    h.unmount();
+  });
+
+  it('最後の点が 180 度を超えて離れていても、最初の点の円を押せば閉じる', () => {
+    const h = mountZoomWired(20);
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(-5, 5);
+    clickInput(100, 5);
+    clickInput(200, 5);
+    clickInput(-5, 6);
+    expect(screen.getByTestId('knife-cut-count').textContent).toBe('3');
+    h.unmount();
+  });
+
   it('at high zoom the SAME click is OUTSIDE the circle → 頂点追加 (not a close)', () => {
     const h = mountZoomWired(20);
     activateKnife(h.store);

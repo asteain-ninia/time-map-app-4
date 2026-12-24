@@ -6,9 +6,12 @@ import { serialize } from '../src/domain/persistence/index';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
-import { committedVertices, enterEditMode, jumpToYear, launchApp, loadProject, projectStats, railMarkPositions, worldToClient } from './helpers';
+import {
+  committedVertices, enterEditMode, expectCoveredByDraftConfirm, jumpToYear, launchApp, loadProject, projectStats,
+  railMarkPositions, worldToClient,
+} from './helpers';
 
-for (const mode of ['grows', 'short', 'approved', 'no-draft', 'future'] as const) {
+for (const mode of ['short', 'approved', 'no-draft', 'future'] as const) {
   test(`B430: ここで終わらせる前の分断線 (${mode})`, async () => {
     const face = leafTile('b', -20, -20, 40, 40);
     const path = test.info().outputPath('end-here-growing-draft.gimoza');
@@ -78,40 +81,22 @@ for (const mode of ['grows', 'short', 'approved', 'no-draft', 'future'] as const
       }
       if (mode !== 'no-draft') await expect(property).toBeVisible();
       await expect(tool).toHaveCount(0);
-      if (mode === 'grows') {
-        await clickMap(14, 10);
-        await expect(count).toHaveText('2');
-        await expect(cut).toBeEnabled();
+      if (mode !== 'no-draft') {
+        // 確認は画面を覆うので、答えるまで分断線を描き足せない。
+        await expectCoveredByDraftConfirm(page, 'knife-input-layer');
+        expect(await projectStats(page)).toEqual(project);
+        await page.getByTestId('draft-discard-confirm-confirm').click();
       }
-      if (mode !== 'no-draft') await page.getByTestId('draft-discard-drop').click();
       await expect(property).toHaveCount(0);
       const undo = page.getByTestId('app-can-undo');
-      if (mode === 'grows') {
-        await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.draftDiscardChangedContext);
-        await expect(undo).toHaveText('0');
+      await expect(undo).toHaveText('1');
+      if (mode === 'future') {
+        await expect(page.getByTestId('timeline-current')).toHaveText('1150年');
+        await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.endHereDone('後の名', '1200年'));
         await expect(count).toHaveText('2');
-        await expect(name).toHaveValue('未確定の名前');
-        expect(await projectStats(page)).toEqual(project);
         expect(await committedVertices(page, 'b')).toEqual(vertices);
-
-        await page.getByTestId('end-here').click();
-        await expect(tool).toBeVisible();
-        await expect(property).toHaveCount(0);
-        await page.getByTestId('knife-draft-discard-no').click();
-        await expect(tool).toHaveCount(0);
-        await expect(count).toHaveText('2');
-        await expect(name).toHaveValue('未確定の名前');
-        await expect(undo).toHaveText('0');
       } else {
-        await expect(undo).toHaveText('1');
-        if (mode === 'future') {
-          await expect(page.getByTestId('timeline-current')).toHaveText('1150年');
-          await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.endHereDone('後の名', '1200年'));
-          await expect(count).toHaveText('2');
-          expect(await committedVertices(page, 'b')).toEqual(vertices);
-        } else {
-          await expect.poll(() => committedVertices(page, 'b')).toEqual(new Map());
-        }
+        await expect.poll(() => committedVertices(page, 'b')).toEqual(new Map());
       }
     } finally {
       await app.close();
