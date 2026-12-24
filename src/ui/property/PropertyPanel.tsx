@@ -33,9 +33,9 @@
 //   | 同じ年の中で、効いている錨が替わる月日へ移る（一覧で錨を選んでいても） | 捨てる前に聞く | 出す（B538） |
 //   | 対象が解決できなくなった（選択解除・不在年）| 捨てる前に聞く   | 出す |
 //   | 自分の保存が成功した直後                    | 黙って追従       | 出さない（失われるものが無い、教訓 5.53） |
-//   | 確認で［元の場所へ戻る］を選んだ            | 入力した項目だけ残す | 出さない（ほかの項目は今の確定値に合わせる。残せない存続期間の入力は、確認の文で先に言う） |
+//   | 確認で［元の場所へ戻る］を選んだ            | 入力した項目だけ残す | 出さない（ほかの項目は今の確定値に合わせる。戻った所の歴史の錨が替わっていれば、存続期間の入力は残らないと、確認の文で先に言う） |
 //   | 編集対象は同じまま確定値が変わる（取り消し／やり直し・ほかの歴史の錨の削除など） | 入力した項目だけ残す | 出さない（ほかの項目は今の確定値に合わせる） |
-//   | 取り消し／やり直しで編集対象の歴史の錨が替わる（錨を作った保存の取り消しなど） | 捨てる前に聞く | 出す（戻ると、変えた項目が残る。無くなった錨の存続期間の入力は残らないと、確認の文で言う） |
+//   | 取り消し／やり直しで編集対象の歴史の錨が替わる（錨を作った保存の取り消しなど） | 捨てる前に聞く | 出す（戻ると、変えた項目が残る。存続期間の入力は残らないと、確認の文で先に言う） |
 //   | ［保存］が断られた・確認や重なりの解決をやめた | そのまま残す  | 出さない |
 //   | 入力のある存続期間の歴史の錨を消す          | 捨てる前に聞く   | 出す（影響の確認の後、確定の前。B29） |
 //   | 歴史の錨を消すと、見ている年に地物が存在しなくなる | 捨てる前に聞く | 出す（同上。後では戻れない） |
@@ -110,17 +110,16 @@ import type {
   PropertyEditValues,
 } from './contracts';
 import { DETAIL_DOCUMENT_PLAN, planDetailDocumentEdit } from './detail-document';
-import { buildEditIntent, isNoOpEdit, propertyValuesEqual, valuesFromFeature } from './edit-intent';
+import { buildEditIntent, isNoOpEdit, sameTextValues, valuesFromFeature } from './edit-intent';
 import {
+  changedIntervalFields,
   intervalDraftOf,
   intervalDraftsEqual,
   NO_INTERVAL_CHANGE,
   propertyDraftsEqual,
   propertySaveSteps,
   readIntervalDraft,
-  rebaseIntervalDraft,
   rebasePropertyDraft,
-  type ConfirmedDraft,
   type IntervalDraft,
   type IntervalReading,
   type PropertyDraft,
@@ -316,7 +315,7 @@ interface DraftSeed {
   /** 種を作ったときの編集対象（{@link propertyEditorKey}）。 */
   readonly key: string;
   /** 種になった値（＝そのときの確定済みの姿）。 */
-  readonly baseline: ConfirmedDraft;
+  readonly baseline: PropertyDraft;
   /** 打ちかけを「元の場所へ戻す」ために覚えておく文脈。 */
   readonly origin: DraftOrigin | null;
 }
@@ -336,9 +335,8 @@ const EMPTY_VALUES: PropertyEditValues = {
 };
 
 /** 確定済みの姿から作る下書きの初めの値。 */
-function confirmedDraft(feature: Feature | null, series: AnchorSeries | null, anchorId: AnchorId | null): ConfirmedDraft {
+function confirmedDraft(feature: Feature | null, series: AnchorSeries | null, anchorId: AnchorId | null): PropertyDraft {
   return {
-    series,
     values: feature === null ? EMPTY_VALUES : valuesFromFeature(feature),
     interval: intervalDraftOf(series?.entries.find((entry) => entry.anchor.id === anchorId)),
   };
@@ -606,7 +604,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   }, [currentTime, governing, feature, calendar, existence]);
 
   // --- 下書き（名前・種別ラベル・参照名・見た目・作業メモ・存続期間、設計書 §C.6） ------
-  const baseline = useMemo<ConfirmedDraft>(
+  const baseline = useMemo<PropertyDraft>(
     () => confirmedDraft(feature, displaySeries, effectiveAnchorId),
     [feature, displaySeries, effectiveAnchorId],
   );
@@ -640,9 +638,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     () => setTextHistory((previous) => ({ ...previous, key: previous.key + 1 })),
     [],
   );
-  // 増分 8E の再手直し（G-15 / 再検証 3-1）: 「この下書きで 1 度、自動配色を OFF にしたか」。
-  // **下書きと同じ場所** に持ち、下書きを作り直すところ（`setDraft(baseline)` の 4 か所）で一緒に
-  // 消す。「見た目」の欄の部品に持たせると、選択を外す・居ない年へ動いたときに部品だけが外れて
+  // 「この下書きで 1 度、自動配色を OFF にしたか」（G-15）。**下書きと同じ場所** に持ち、下書きを捨てる
+  // ところで一緒に消す。入力を残して新しい確定値の上へ移すとき（`carryDraftOver`）は、覚えも残す。「見た目」の欄の部品に持たせると、選択を外す・居ない年へ動いたときに部品だけが外れて
   // 覚えが消え、確認の［残す］で生き残った下書きの打った色が、次の ON → OFF で上書きされた。
   const [autoColorWentManual, setAutoColorWentManual] = useState(false);
   const markAutoColorWentManual = useCallback(() => setAutoColorWentManual(true), []);
@@ -683,28 +680,15 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     justSaved || intervalDraftsEqual(draft.interval, seed.baseline.interval, calendar)
       ? null
       : (draft.interval?.anchorId ?? null);
-  /**
-   * ［元の場所へ戻る］を選んだときに印を付ける歴史の錨と、残せない存続期間の欄。確認の文と、実際に戻ったときの
-   * 付け替えが食い違わないよう、同じ `rebaseIntervalDraft` に戻り先の今の確定値で聞く。
-   *
-   * 変えた終了を新しい歴史の錨へ持ち越すなら、行を選んでいても、印はその歴史の錨へ移す。元の歴史の錨は
-   * 新しい歴史の錨の所で終わるので、そこに残すと、入力した終了が効かない。
-   */
-  const returnPlan = useMemo(() => {
-    if (pendingDiscard === null) return null;
-    const { featureId, time, selectedAnchorId: selected } = pendingDiscard;
-    const series = anchorLookup.anchorSeriesOf(featureId);
-    const planFor = (selection: AnchorId | null) => {
-      const to = confirmedDraft(null, series, propertyEditorAnchorId(series, selection, time, calendar));
-      return { selectedAnchorId: selection, ...rebaseIntervalDraft(draft.interval, seed.baseline, to, calendar) };
-    };
-    const inEffect = planFor(null);
-    return inEffect.endMoved ? inEffect : planFor(selected);
+  /** ［元の場所へ戻る］を選んでも残せない存続期間の欄。戻った所の歴史の錨が、入力した歴史の錨と違うときの、変えた欄の全部。 */
+  const lostOnReturn = useMemo(() => {
+    if (pendingDiscard === null) return [];
+    const series = anchorLookup.anchorSeriesOf(pendingDiscard.featureId);
+    const anchorId = propertyEditorAnchorId(series, pendingDiscard.selectedAnchorId, pendingDiscard.time, calendar);
+    return anchorId === draft.interval?.anchorId
+      ? []
+      : changedIntervalFields(draft.interval, seed.baseline.interval, calendar);
   }, [pendingDiscard, anchorLookup, domain, calendar, draft.interval, seed.baseline]);
-  const lostOnReturn = [
-    ...(returnPlan?.lostStart === true ? [PROPERTY_STRINGS.intervalStartTitle] : []),
-    ...(returnPlan?.lostEnd === true ? [PROPERTY_STRINGS.intervalEndTitle] : []),
-  ];
   /** 下書きを、いまの編集対象の確定済みの姿から作り直す。 */
   const startOver = (): void => {
     setSeed({ key: editTargetKey, baseline, origin });
@@ -712,11 +696,12 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     setAutoColorWentManual(false); // 増分 8E の再手直し: 覚えも下書きと一緒に作り直す
   };
   /** 入力した項目だけを残して、下書きをいまの編集対象の確定済みの姿の上へ移す。 */
-  const carryDraftOver = (keepsTextHistory: boolean): void => {
+  const carryDraftOver = (): void => {
     const next: DraftSeed = { key: editTargetKey, baseline, origin };
     setSeed(next);
     setDraft(rebasePropertyDraft(draft, seed.baseline, baseline, calendar));
-    if (keepsTextHistory) {
+    // 文字の欄の確定値が変わったら、履歴は前の確定値の頃の文字なので捨てる。残すと、取り消した名前が Ctrl+Z で戻る。
+    if (sameTextValues(seed.baseline.values, baseline.values)) {
       setTextHistory((previous) => (previous.seed === seed ? { ...previous, seed: next } : previous));
     }
   };
@@ -794,7 +779,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       setPendingDiscard(null);
       setResuming(pendingDiscard);
       setAnchorKey(pendingDiscard.featureId);
-      setSelectedAnchorId(returnPlan?.selectedAnchorId ?? null);
+      setSelectedAnchorId(pendingDiscard.selectedAnchorId);
     }
   }
 
@@ -807,7 +792,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     if (!discardedForLock && (feature !== null || resuming.absent) && resuming.featureId === targetFeatureId &&
         compareNormalizedTime(resuming.time, currentTime, calendar) === 0 &&
         (seed.key !== editTargetKey || !propertyDraftsEqual(seed.baseline, baseline, calendar))) {
-      carryDraftOver(true);
+      carryDraftOver();
     }
   } else if (!discardedForLock && pendingDiscard === null && seed.key !== editTargetKey) {
     // 編集対象そのものが変わった（別の地物・別の錨・別の年・地物が解決できなくなった）。
@@ -828,8 +813,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     // 同じ編集対象のまま、確定済みの姿だけが変わった（取り消し・やり直し・ほかの歴史の錨の削除など）。入力した
     // 項目だけを残し、触っていない項目は今の確定値に合わせる。合わせないと、取り消したはずの名前が保存で復活する。
     // 残した入力が新しい記録と合わなければ、欄の下の断りと保存の断りがそのまま言う。
-    // 名前などの確定値が変わったら、欄の文字の履歴は前の確定値のものなので捨てる。
-    if (dirty) carryDraftOver(propertyValuesEqual(seed.baseline.values, baseline.values));
+    if (dirty) carryDraftOver();
     else startOver();
   }
 
@@ -1049,9 +1033,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       if (origin.featureId !== targetFeatureId) store.getState().setActiveFeature(origin.featureId);
       // 選んでいた歴史の錨も戻す。戻さないと、存続期間の入力の相手が別の錨になって捨てるしかなくなる。
       setAnchorKey(origin.featureId);
-      setSelectedAnchorId(returnPlan?.selectedAnchorId ?? null);
+      setSelectedAnchorId(origin.selectedAnchorId);
     });
-  }, [pendingDiscard, returnPlan, store, targetFeatureId, returnTime, projectLoadNonce]);
+  }, [pendingDiscard, store, targetFeatureId, returnTime, projectLoadNonce]);
 
   // 確認は、地物が解決できないときにも出す（選択が外れた・その年に地物が居なくなった経路でも
   // 打ちかけは失われうる）。答えの手は毎描画で最新を指す。
