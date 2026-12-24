@@ -166,12 +166,12 @@ describe('検出を止めているあいだに、同じ形の覚えをほかの�
 describe('確定済みの重なりとの比べ', () => {
   beforeEach(() => clearLiveLookupCache());
 
-  it('結果で重なっている組だけを比べ、境を接するだけの隣の数では仕事が増えない', () => {
-    // hot の右の角を動かして near に重ねる。下の辺に接する隣 n 個は、動かした後も接するだけ。
-    const count = (neighbours: number): number => {
+  it('結果で重なっている組だけを比べ、重なっていない面の数では仕事が増えない', () => {
+    // hot の右の角を動かして near に重ねる。穴の中の面 n 個は、外接矩形だけが交わり、動かした後も重ならない。
+    const count = (inside: number): number => {
       const base = world(0, 0, false);
-      const touching = Array.from({ length: neighbours }, (_, i) => leafTile(`t${String(i)}`, i, -5, 1, 5));
-      const root: DomainRoot = { ...base, histories: [...base.histories, ...touching.map(({ feature, vertices }) => ({
+      const apart = Array.from({ length: inside }, (_, i) => leafTile(`t${String(i)}`, 1.25 + i * 0.1, 1.25, 0.05, 0.5));
+      const root: DomainRoot = { ...base, histories: [...base.histories, ...apart.map(({ feature, vertices }) => ({
         featureId: feature.id, series: { entries: [createAnchorEntry(anchorOf(`a-${String(feature.id)}`, [feature], vertices), T, null)] },
       }))] };
       const { feature } = hotTile();
@@ -184,7 +184,7 @@ describe('確定済みの重なりとの比べ', () => {
       expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
       return work.intersections;
     };
-    // 隣 1 個につき、結果の形で 1 回だけ。確定済みの形では調べない。
+    // 穴の中の面 1 個につき、結果の形で 1 回だけ。確定済みの形では調べない。
     expect(count(5) - count(0)).toBe(5);
   });
 });
