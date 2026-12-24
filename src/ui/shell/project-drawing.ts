@@ -3,9 +3,12 @@ import { useEffect, useRef } from 'react';
 
 import type { FeatureId } from '../../domain/ids';
 
-const readers = new WeakMap<object, Set<() => object | null>>();
+type Readers = WeakMap<object, Set<() => object | null>>;
 
-export function useProjectDrawing(store: object, read: () => object | null): void {
+const drawingReaders: Readers = new WeakMap();
+const pausedChangeReaders: Readers = new WeakMap();
+
+function useReader(readers: Readers, store: object, read: () => object | null): void {
   const latest = useRef(read);
   latest.current = read;
   useEffect(() => {
@@ -14,15 +17,36 @@ export function useProjectDrawing(store: object, read: () => object | null): voi
     const current = (): object | null => latest.current();
     members.add(current);
     return () => { members.delete(current); };
-  }, [store]);
+  }, [readers, store]);
+}
+
+function readFirst(readers: Readers, store: object): object | null {
+  for (const read of readers.get(store) ?? []) {
+    const held = read();
+    if (held !== null) return held;
+  }
+  return null;
+}
+
+export function useProjectDrawing(store: object, read: () => object | null): void {
+  useReader(drawingReaders, store, read);
 }
 
 export function readProjectDrawing(store: object): object | null {
-  for (const read of readers.get(store) ?? []) {
-    const drawing = read();
-    if (drawing !== null) return drawing;
-  }
-  return null;
+  return readFirst(drawingReaders, store);
+}
+
+/**
+ * 重なりの画面で止まっている、描いた形を持たない変更（存続期間・頂点の削除・移動・結合・
+ * 所属変更など）。終了と文書の入れ替えの確認だけが読む。描きかけと言うと、何も描いていない
+ * 利用者に嘘をつくので分ける（B456）。
+ */
+export function usePausedChange(store: object, read: () => object | null): void {
+  useReader(pausedChangeReaders, store, read);
+}
+
+export function readPausedChange(store: object): object | null {
+  return readFirst(pausedChangeReaders, store);
 }
 
 const baselineReaders = new WeakMap<object, Set<() => FeatureId | null>>();
