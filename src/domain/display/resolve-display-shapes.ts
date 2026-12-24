@@ -208,20 +208,22 @@ interface GeometryCacheEntry {
  * re-walk of every aggregate's subtree even though not one input changed, negating
  * much of the union-skip benefit. We therefore record the `forest` and `store` the
  * entries were resolved against: when the next run hands back the IDENTICAL pair, the
- * entire input space of every entry is provably unchanged (forest/store are derived
- * purely from immutable feature/vertex value objects), so every carried-over entry is
- * valid with ZERO per-entry snapshot work. Only when `forest` / `store` actually
- * differ do we fall back to the per-source subtree-snapshot validation.
+ * input space of each entry already validated for that pair is unchanged (forest/store
+ * are derived purely from immutable feature/vertex value objects). Retained entries
+ * that were not checked for this pair must still go through snapshot validation.
+ * Remember them by entry identity, without retaining older forests or stores.
  *
  * 形を作り直すときも、下位領域を合わせる途中の結果のうち変わらない組は `unions` から使い回す
  * （{@link AreaUnionMemo}）。森に居なくなった地物の分は、描くたびに落とす。
  */
 export interface DisplayShapeCache {
   entries: Map<FeatureId, GeometryCacheEntry>;
-  /** The `forest` the current `entries` were resolved against (whole-cache fast path). */
+  /** The forest of the last run (fast path for validated entries only). */
   forest: Forest | undefined;
-  /** The `store` the current `entries` were resolved against (whole-cache fast path). */
+  /** The vertex store of the last run. */
   store: VertexStore | undefined;
+  /** Entries actually resolved or validated for the recorded forest/store pair. */
+  validated: WeakSet<GeometryCacheEntry>;
   /** 下位領域を合わせる途中の結果。地物ごとに直近の 1 回分。 */
   readonly unions: AreaUnionMemo;
 }
@@ -235,7 +237,7 @@ export const GEOMETRY_CACHE_CAPACITY = 4096;
 
 /** Create an empty {@link DisplayShapeCache}. */
 export function createDisplayShapeCache(): DisplayShapeCache {
-  return { entries: new Map(), forest: undefined, store: undefined, unions: new Map() };
+  return { entries: new Map(), forest: undefined, store: undefined, validated: new WeakSet(), unions: new Map() };
 }
 
 /** The vertex objects a leaf references through its shape rings (by id). */
@@ -329,36 +331,37 @@ export function resolveDisplayShapes(
 ): ResolvedDisplayShapes {
   const shapes: ResolvedDisplayShape[] = [];
   const failures: ResolvedDisplayFailure[] = [];
-  // A fresh entry map per run: a drawable that vanished this run drops out (no stale
-  // geometry retained), survivors keep their reused-or-fresh entry. Note the cache is
+  // A fresh entry map for sources drawn this run. Unused entries may be retained
+  // below, but not implicitly validated for new inputs. Note the cache is
   // keyed by geometrySourceId, so two decisions rolling up to the SAME target resolve
   // its geometry once and the second reuses the just-built entry.
   const nextEntries = cache !== undefined ? new Map<FeatureId, GeometryCacheEntry>() : undefined;
   // WHOLE-CACHE FAST PATH (bughunt3): when the prior run resolved against the IDENTICAL
-  // forest + store, every input feeding every entry is provably unchanged, so a carried
-  // -over entry is valid WITHOUT rebuilding its subtree snapshot (no per-entry
-  // descendantIds walk). Only when forest / store differ do we validate per source.
-  const inputsUnchanged =
-    cache !== undefined && cache.forest === forest && cache.store === store;
+  // forest + store, a previously validated entry can skip the subtree snapshot.
+  // A retained but unvalidated entry must still be checked.
+  const validated = cache === undefined ? undefined
+    : cache.forest === forest && cache.store === store
+      ? cache.validated
+      : new WeakSet<GeometryCacheEntry>();
 
   for (const [, decision] of decisions) {
     if (decision.verdict === DISPLAY_VERDICT.Omitted) continue;
 
     const geometrySourceId = geometrySourceFor(decision);
 
-    if (cache !== undefined && nextEntries !== undefined) {
+    if (cache !== undefined && nextEntries !== undefined && validated !== undefined) {
       // Reuse an entry already built THIS run (a shared roll-up target), else a
       // still-valid entry carried over from a prior run; otherwise resolve fresh.
       let entry = nextEntries.get(geometrySourceId);
       if (entry === undefined) {
         const prior = cache.entries.get(geometrySourceId);
-        if (inputsUnchanged && prior !== undefined) {
-          // forest + store are reference-identical to when `prior` was resolved, so its
+        if (prior !== undefined && validated.has(prior)) {
+          // forest + store are reference-identical to when `prior` was last validated, so its
           // whole subtree (feature objects) and referenced vertices are unchanged — reuse
           // it directly, skipping the snapshot DFS the validity check would otherwise run.
           entry = prior;
         } else {
-          // forest or store changed (a structural / geometry edit, or a fresh cache):
+          // An entry is absent or has not been checked for this forest/store pair:
           // build the subtree snapshot and validate the prior entry against it by
           // reference identity, re-resolving only on a genuine miss.
           const snapshot = snapshotInputs(forest, store, geometrySourceId);
@@ -368,6 +371,7 @@ export function resolveDisplayShapes(
             entry = resolveGeometryEntry(forest, store, geometrySourceId, snapshot, cache.unions);
           }
         }
+        validated.add(entry);
         nextEntries.set(geometrySourceId, entry);
       }
       if (entry.shape === undefined) {
@@ -410,16 +414,15 @@ export function resolveDisplayShapes(
     });
   }
 
-  if (cache !== undefined && nextEntries !== undefined) {
+  if (cache !== undefined && nextEntries !== undefined && validated !== undefined) {
     // RETAIN entries this run did not need, up to {@link GEOMETRY_CACHE_CAPACITY}
     // (実データ由来の実測): dropping them made the EXPENSIVE aggregate unions
     // (デーレ共和国 = 63 子の和で約 2.4 秒) evaporate the moment the user raised the
     // 階層深度 slider — at depth ≥ 1 an expanded aggregate is Omitted, so its entry
     // vanished, and coming back (or moving the timeline afterwards) paid the whole
-    // union again. Retention is SAFE because validity never rested on "was it used
-    // last run": a carried-over entry is either covered by the whole-cache fast path
-    // (identical forest+store) or re-validated per source against a fresh subtree
-    // snapshot. Capacity keeps the map bounded on a long session.
+    // union again. Retention does not mark an unused entry as validated. It must
+    // already have been checked for this exact pair, or be re-validated from its
+    // subtree snapshot on first use. Capacity keeps the map bounded.
     if (nextEntries.size < GEOMETRY_CACHE_CAPACITY) {
       for (const [sourceId, entry] of cache.entries) {
         if (nextEntries.size >= GEOMETRY_CACHE_CAPACITY) break;
@@ -428,10 +431,10 @@ export function resolveDisplayShapes(
     }
     cache.entries = nextEntries;
     for (const id of cache.unions.keys()) if (!forest.byId.has(id)) cache.unions.delete(id);
-    // Record the forest + store these entries were resolved against so the NEXT run can
-    // take the whole-cache fast path when it hands back the identical pair (bughunt3).
+    // Record the pair and only the entries actually checked against it.
     cache.forest = forest;
     cache.store = store;
+    cache.validated = validated;
   }
   return { shapes, failures };
 }
