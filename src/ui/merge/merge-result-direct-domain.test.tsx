@@ -11,6 +11,8 @@ import { aggregate, fid } from '../../domain/deletion/fixtures';
 import { isDirectDomainLeaf, withParentId, type Feature, type LeafFeature } from '../../domain/feature';
 import { manifestToProject, parseManifest, projectsEqual, serialize, type DomainProject } from '../../domain/persistence/index';
 import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
+import { timePointYearMonthDay } from '../../domain/time/time-point';
+import { formatTimePoint } from '../timeline/time-display';
 import {
   area,
   box,
@@ -29,6 +31,8 @@ import {
   vertexAt,
   type Corner,
   type Drawn,
+  type Record1,
+  type When,
 } from './fixtures-merge-result-series';
 import { mergeLaterNotice } from './merge-later-anchors-notice';
 
@@ -299,6 +303,128 @@ describe('形', () => {
       inheritedLines: [],
       laterAnchorLines: [],
     });
+  });
+});
+
+describe('結合のダイアログの予告（確定と同じ計画から言う。B559）', () => {
+  const linesOf = (root: DomainProject, targets: readonly string[] = ['A', 'B'], when: When = 100) => {
+    const at = timeOf(when);
+    return mergeLaterNotice(root.histories, effectiveStateAt(root, at, calendar).features, targets.map(fid), at, calendar);
+  };
+  const wideAd = area('AD', [[['p0_0', 0, 0], ['p10_0', 10, 0], ['p10_10', 10, 10], ['p0_10', 0, 10], ['u', -4, 5]]]);
+  const partOf = (name: string): string => `「${name}」が終わり、結果地物から「${name}」の部分が外れます。`;
+  const back = (name: string, time: string): string => `「${name}」は${time}の記録で再び現れます（結果地物には入りません）。`;
+  /** 国 A（直轄領の形が 300 年に変わる）と国 B（400 年に終わり、600 年に再び現れる）。 */
+  const example = (withDirectDomain: boolean, times: readonly [When, When, When] = [300, 400, 600]): DomainProject => {
+    const b = country('B', withDirectDomain ? ['BD', 'BS'] : ['BS']);
+    const twice = (id: string, drawn: Drawn) => hist(id, [[-1000, drawn, times[1]], [times[2], drawn]]);
+    return project([
+      hist('A', [[-1000, country('A', ['AD', 'AS'])]]),
+      hist('AD', [[-1000, direct(ad, 'A')], [times[0], direct(wideAd, 'A')]]),
+      hist('AS', [[-1000, as]]),
+      twice('B', b),
+      ...(withDirectDomain ? [twice('BD', direct(bd, 'B'))] : []),
+      twice('BS', bs),
+    ]);
+  };
+
+  it.each([
+    ['国 B が直轄領を持つ（直轄領を作り直す）', true],
+    ['国 B が直轄領を持たない（直轄領がそのまま移る）', false],
+  ])('直轄領の形が変わる年・主体が終わる年・再び現れる年: %s', (_, withDirectDomain) => {
+    const root = example(withDirectDomain);
+    expect(problems(root)).toEqual([]);
+    expect(linesOf(root)).toEqual({
+      inheritedLines: ['300年: 「A」の直轄領の形の変化を引き継ぎます。', `400年: ${partOf('B')}`, back('B', '600年')],
+      laterAnchorLines: [],
+    });
+    const next = merge(root, 100, ['A', 'B']);
+    expect(problems(next)).toEqual([]);
+    expect(later(next, idsAt(next, 100)[0]!, 101).map((l) => l.split('→')[0])).toEqual(withDirectDomain ? ['300', '400'] : ['300']);
+    expect(childIdsAt(next, 'B', 600)).toEqual(withDirectDomain ? ['BD', 'BS'] : ['BS']);
+  });
+
+  it('月日・紀元前の時点も、記録のとおりに言う', () => {
+    const times = [timePointYearMonthDay(-50, 3, 1), timePointYearMonthDay(-20, 11, 9), timePointYearMonthDay(5, 2, 28)] as const;
+    expect(linesOf(example(true, times), ['A', 'B'], -500).inheritedLines).toEqual([
+      `${formatTimePoint(times[0])}: 「A」の直轄領の形の変化を引き継ぎます。`,
+      `${formatTimePoint(times[1])}: ${partOf('B')}`,
+      back('B', formatTimePoint(times[2])),
+    ]);
+    expect(formatTimePoint(times[0])).toBe('紀元前50年3月1日');
+  });
+
+  it('同じ年の変化は 1 行にまとめ、主体が全部終わる年は、結果地物が終わると言う', () => {
+    const until = (id: string, drawn: Drawn, end: number) => hist(id, [[0, drawn, end]]);
+    const root = project([
+      until('A', country('A', ['AD', 'AS']), 700),
+      hist('AD', [[0, direct(ad, 'A')], [400, direct(wideAd, 'A'), 700]]),
+      until('AS', as, 700),
+      until('B', country('B', ['BS']), 400),
+      until('BS', bs, 400),
+    ]);
+    expect(linesOf(root).inheritedLines).toEqual([
+      `400年: 「A」の直轄領の形の変化を引き継ぎます。${partOf('B')}`,
+      '700年: 結果地物が終わります。',
+    ]);
+    expect(recordAt(merge(root, 100, ['A', 'B']), 'RES1', 700)).toBeUndefined();
+  });
+
+  it('主体が終わる年に、その州がほかの主体の下へ移るなら、外れるとは言わない', () => {
+    const root = project([
+      hist('A', [[0, country('A', ['AS'])], [400, country('A', ['AS', 'BS'])]]),
+      hist('AS', [[0, as]]),
+      hist('B', [[0, country('B', ['BS']), 400]]),
+      hist('BS', [[0, bs], [400, under(bs, 'A')]]),
+    ]);
+    expect(problems(root)).toEqual([]);
+    expect(linesOf(root).inheritedLines).toEqual([]);
+    expect(childIdsAt(merge(root, 100, ['A', 'B']), 'RES1', 400)).toEqual(['AS', 'BS']);
+  });
+
+  it('州が全部終わって主体が存在しなくなる年も、主体の終わりとして言う（主体の記録は続いている）', () => {
+    const root = project([
+      ...base.filter((h) => h.featureId !== fid('BS') && h.featureId !== fid('B')),
+      hist('AD', [[0, direct(ad, 'A')]]),
+      hist('B', [[0, country('B', ['BS'])]]),
+      hist('BS', [[0, bs, 400]]),
+    ]);
+    expect(linesOf(root).inheritedLines).toEqual([`400年: ${partOf('B')}`]);
+  });
+
+  it('主体が 1 枚の面（末端地物）に戻る年は、その形を直轄領が引き継ぐと言う', () => {
+    const free = box('AS', 0, 10, 30);
+    const root = project([
+      hist('A', [[0, country('A', ['AD', 'AS'])], [300, { ...wideAd, feature: { ...wideAd.feature, id: fid('A') } }]]),
+      hist('AD', [[0, direct(ad, 'A'), 300]]),
+      hist('AS', [[0, under(free, 'A')], [300, free]]),
+      ...base.slice(2),
+      hist('BD', [[0, direct(bd, 'B')]]),
+    ]);
+    expect(problems(root)).toEqual([]);
+    expect(linesOf(root).inheritedLines).toEqual(['300年: 「A」の形を、結果地物の直轄領が引き継ぎます。']);
+  });
+
+  it('直轄領の形と同じ年に、主体の名前も変わるなら、形の変化のほかは引き継がないと言う', () => {
+    const root = project([
+      ...base.filter((h) => h.featureId !== fid('A')),
+      hist('A', [[0, country('A', ['AD', 'AS'])], [200, country('A', ['AD', 'AS'], 'A 改')], [300, country('A', ['AD', 'AS'], 'A 新')]]),
+      hist('AD', [[0, direct(ad, 'A')], [300, direct(wideAd, 'A')]]),
+    ]);
+    expect(linesOf(root)).toEqual({
+      inheritedLines: ['300年: 「A」の直轄領の形の変化を引き継ぎます。'],
+      laterAnchorLines: ['「A」には、200年からの錨があります。', '「A」の300年からの錨は、形の変化のほかは引き継ぎません。'],
+    });
+  });
+
+  it('混在の合体（結合）で下位領域として続く末端地物も、終わる年と再び現れる年を言う', () => {
+    const root = (ending: readonly Record1[]): DomainProject =>
+      project([...base.slice(0, 4), hist('AD', [[0, direct(ad, 'A')]]), hist('BD', [[0, direct(bd, 'B')]]), hist('N', ending)]);
+    expect(linesOf(root([[0, n, 300], [500, n]]), ['A', 'N']).inheritedLines).toEqual([`300年: ${partOf('N')}`, back('N', '500年')]);
+    // 形を無くした年をはさむと、確定した記録では結果地物の下に戻る（B558）ので、再び現れる行は言わない。
+    const emptied = root([[0, n], [300, null], [500, n]]);
+    expect(linesOf(emptied, ['A', 'N']).inheritedLines).toEqual([`300年: ${partOf('N')}`]);
+    expect(recordAt(merge(emptied, 100, ['A', 'N']), 'N', 500)?.feature.parentId).toBe(fid('RES1'));
   });
 });
 

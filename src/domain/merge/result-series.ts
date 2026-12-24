@@ -118,7 +118,7 @@ export function shapeKey(shape: Shape, store: VertexStore): string {
 }
 
 /** 土地の輪郭の鍵（{@link shapeKey} から頂点の番号を除いたもの。経度 180 と -180 は同じ点と読む）。 */
-function outlineKey(shape: Shape, store: VertexStore): string {
+export function outlineKey(shape: Shape, store: VertexStore): string {
   return ringsKey(shape, (id) => {
     const vertex = getVertex(store, id);
     return vertex === undefined ? String(id) : pieceCoordKey(vertex.coordinate);
@@ -229,9 +229,16 @@ export interface TargetLand {
   readonly key: string;
 }
 
-/** 主体の土地の輪郭の鍵（番号だけが替わったかを見る）。 */
-const landOutline = ({ leaves, childOnly }: TargetLand): string =>
-  [...leaves, ...childOnly].map((l) => outlineKey(l.feature.shape, l.store)).sort().join('/');
+const landOutlines = new WeakMap<TargetLand, string>();
+/** 主体の土地の輪郭の鍵（番号だけが替わったかを見る）。次の時点でも比べるので、土地ごとに覚える。 */
+const landOutline = (land: TargetLand): string => {
+  let key = landOutlines.get(land);
+  if (key === undefined) {
+    key = [...land.leaves, ...land.childOnly].map((l) => outlineKey(l.feature.shape, l.store)).sort().join('/');
+    landOutlines.set(land, key);
+  }
+  return key;
+};
 
 /** `featureId` を上位領域に指す直轄領の記録を、どれかの年に持つ歴史（記録の並び）。 */
 export function directDomainHistoriesOf(

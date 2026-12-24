@@ -75,12 +75,16 @@ export const MERGE_OPTIONS_STRINGS = {
   propertyNewNameLabel: '新規地物の名称',
 
   /**
-   * 結果地物が引き継ぐ変化の欄（末端地物どうしの結合）。結果地物の形が変わる年・終わる年と、終わった後にまた現れる
-   * 地物の行。同じ時点の変化は 1 行にまとめる。
+   * 結果地物が引き継ぐ変化の欄。結果地物（集約地物なら、その直轄領）の形が変わる年・主体が終わる年・結果地物が終わる年と、
+   * 終わった後にまた現れる地物の行。同じ時点の変化は 1 行にまとめる。
    */
   inheritedHeading: '結果地物が引き継ぐ変化',
   inheritedAt: (time: string, changes: readonly string[]): string => `${time}: ${changes.join('')}`,
   inheritedShapeChange: (name: string): string => `「${name}」の形の変化を引き継ぎます。`,
+  /** 集約地物を含む結合で、主体の直轄領の形が変わる年。 */
+  inheritedDirectDomainChange: (name: string): string => `「${name}」の直轄領の形の変化を引き継ぎます。`,
+  /** 集約地物を含む結合で、1 枚の面になっている主体の土地を、結果地物の直轄領に合わせる年。 */
+  inheritedLeafIntoDirectDomain: (name: string): string => `「${name}」の形を、結果地物の直轄領が引き継ぎます。`,
   inheritedPartEnds: (name: string): string => `「${name}」が終わり、結果地物から「${name}」の部分が外れます。`,
   inheritedResultEnds: '結果地物が終わります。',
   inheritedTargetReturns: (name: string, time: string): string =>
