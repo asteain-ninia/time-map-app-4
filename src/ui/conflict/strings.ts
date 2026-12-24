@@ -110,6 +110,9 @@ export const PREVIEW_STRINGS = {
   legendNeutral: '残す側を選ぶ前の面',
 } as const;
 
+/** {@link ACTION_STRINGS.retryNext} が名前で言う行の数の上限。 */
+const RETRY_ROWS_SHOWN = 3;
+
 /** Action buttons (FR-63 / 受け入れ基準 5・7). */
 export const ACTION_STRINGS = {
   /** Apply (confirm) button. Disabled until every conflict has a policy. */
@@ -129,10 +132,21 @@ export const ACTION_STRINGS = {
    */
   retry: '選択し直す',
   retryUntried: 'まだ試していない選び方を表示',
-  retryCount: (tried: number, total: number): string =>
-    tried === total
-      ? `この${String(total)}通りはすべて確定できませんでした。キャンセルして形を直してください。`
-      : `${String(total)}通りのうち${String(tried)}通りを試して確定できませんでした。まだ試していない選び方を表示できます（確定できるかは未確認です）。`,
+  /**
+   * 断られた後、まだ試していない選び方が残っているとき（B468）。［まだ試していない選び方を表示］で
+   * 置く選び方が、利用者が自分で選んだ残し方からどの行を変えるかを言う。行は「地物／地物」で呼び、多ければ 3 行
+   * までにする。
+   */
+  retryNext: (changedRows: readonly string[]): string => {
+    const shown = changedRows.slice(0, RETRY_ROWS_SHOWN).map((row) => `「${row}」`).join('');
+    const rest = changedRows.length - RETRY_ROWS_SHOWN;
+    return `残す地物の選び方を変えると、確定できる場合があります。まだ試していない選び方を表示できます（確定できるかは未確認です）。自分で選んだ残し方から変わる行: ${shown}${rest > 0 ? `ほか${String(rest)}行` : ''}`;
+  },
+  /** 全部の選び方が断られたとき。 */
+  retryNone: (total: number): string =>
+    `この${String(total)}通りはすべて確定できませんでした。キャンセルして形を直してください。`,
+  /** 行を「地物／地物」で呼ぶ（{@link ACTION_STRINGS.retryNext} ほか）。 */
+  retryRowName: (a: string, b: string): string => `${a}／${b}`,
 } as const;
 
 /**
@@ -162,6 +176,14 @@ export const GUIDE_STRINGS = {
   reshow: '使い方を表示',
 } as const;
 
+/**
+ * 削った形が作れなかった断りの、何が起きたかだけの文。次にどうするかを別の文（{@link ACTION_STRINGS.retryNext}・
+ * {@link ACTION_STRINGS.retryNone}）で言う場面ではこれだけを出す。{@link REJECTION_TEXT.untrimmable} の「削る側を
+ * 残す側に選ぶか」は、その選び方がもう断られた後では合わない（B468）。
+ */
+const untrimmableFact = (kept: string, trimmed: string): string =>
+  `${kept}を残す選び方では、${trimmed}を削った形を安全に作れませんでした。`;
+
 /** 適用が断られたときの、理由を言い分ける文（言い分けない理由は確定の手続きの文のまま出す）。 */
 export const REJECTION_TEXT = {
   /**
@@ -171,8 +193,9 @@ export const REJECTION_TEXT = {
    */
   untrimmable: (kept: string, trimmed: string, rowCount = 1): string =>
     rowCount <= 1
-      ? `${kept}を残す選び方では、${trimmed}を削った形を安全に作れませんでした。${trimmed}を残す側に選ぶか、キャンセルして形を直してください。`
-      : `${kept}を残す選び方では、${trimmed}を削った形を安全に作れませんでした。ほかの行の選択も影響する場合があります。選び直すか、キャンセルして形を直してください。`,
+      ? `${untrimmableFact(kept, trimmed)}${trimmed}を残す側に選ぶか、キャンセルして形を直してください。`
+      : `${untrimmableFact(kept, trimmed)}ほかの行の選択も影響する場合があります。選び直すか、キャンセルして形を直してください。`,
+  untrimmableFact,
 } as const;
 
 /** 画面に出す言葉（教訓 5.19: 文言は定数を経由する）。 */
@@ -203,4 +226,6 @@ export const CONFLICT_ROW_TEXT = {
   timeSpanSeparator: '、',
   /** 2 件の名前のあいだ（前の空白も値に含む。後ろの空白は部品の側の {' '}）。 */
   participantSeparator: ' ／',
+  /** ［まだ試していない選び方を表示］が、利用者が自分で選んだ残し方から残す地物を変えた行の印（B468）。 */
+  changedFromOwnChoice: '自分で選んだ残し方から変更',
 } as const;
