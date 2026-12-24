@@ -29,6 +29,7 @@ import type { TimeInterval } from '../../domain/affiliation/interval-edit';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorSnapshot } from '../../domain/anchor';
 import type { AnchorId, FeatureId } from '../../domain/ids';
+import { visibleFeatureName } from '../../domain/feature';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -569,7 +570,7 @@ function parentNameIn(
   fallback?: (featureId: FeatureId) => string | null,
 ): string {
   const parent = featureInSnapshot(snapshot, parentId);
-  if (parent !== null) return parent.attributes.name;
+  if (parent !== null) return visibleFeatureName(parent) ?? PROPERTY_STRINGS.unnamedFeature;
   const fromRoot = fallback?.(parentId);
   return fromRoot === undefined || fromRoot === null || fromRoot === ''
     ? PROPERTY_STRINGS.unknownParentName

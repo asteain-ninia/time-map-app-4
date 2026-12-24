@@ -21,7 +21,7 @@ import { parentAbsenceNotice } from '../shell/parent-absence-notice';
 //   4. **予告文**が件数と行き先を言う（V6・V7・V8）。
 //   5. **用語集の 7 操作名**が説明文に出る（N-31 / 設計書 §H.1）。
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PARENT_DECISION, type ParentDecision } from '../../domain/affiliation/index';
@@ -39,6 +39,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 
 import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
+import { PREVIEW_DIRECT_DOMAIN_NAME, type ReparentCommitOptions } from './preview-decision';
 import { REPARENT_STRINGS } from './strings';
 
 /** 集約地物 1 件（子 2 件）＋独立した面 1 件。親候補の木が 2 段になる。 */
@@ -60,7 +61,6 @@ function mount(
       initialChoice={REPARENT_CHOICE.Existing}
       initialParentId={null}
       eligibility={() => null}
-      yearLabel="1200年"
       message={null}
       committing={false}
       onConfirm={onConfirm}
@@ -111,6 +111,78 @@ describe('ReparentOptionsDialog — 台帳と同じツリーから親を選ぶ�
     expect(screen.getByTestId('reparent-parent-existing-pick-expand-agg')).toBeInTheDocument();
   });
 
+  it('B474: 省略される長い親候補名も全文を確認できる', () => {
+    const name = 'VeryLongUnbrokenParentName'.repeat(20);
+    mount({
+      features: world().map((feature) =>
+        feature.id === asFeatureId('agg')
+          ? { ...feature, attributes: { ...feature.attributes, name } }
+          : feature,
+      ),
+    });
+    const row = screen.getByTestId('reparent-parent-existing-pick-item-agg');
+    expect(row).toHaveTextContent(name);
+    expect(row.querySelector('.parent-tree__name')).toHaveAttribute('title', name);
+  });
+
+  it('B474: 同名を見分ける長い親名と種別も全文を確認できる', () => {
+    const parentName = 'LongParentName'.repeat(30);
+    const kindLabel = 'LongKind'.repeat(30);
+    mount({
+      features: world().map((feature) => {
+        if (feature.id === asFeatureId('agg')) {
+          return { ...feature, attributes: { ...feature.attributes, name: parentName } };
+        }
+        if (feature.id === asFeatureId('a') || feature.id === asFeatureId('lone')) {
+          return { ...feature, attributes: { ...feature.attributes, name: '同名' }, kindLabel };
+        }
+        return feature;
+      }),
+    });
+    fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-expand-agg'));
+    const row = screen.getByTestId('reparent-parent-existing-pick-item-a');
+    const qualifier = row.querySelector('.parent-tree__qualifier');
+    expect(qualifier).toHaveTextContent(parentName);
+    expect(qualifier).toHaveAttribute('title', qualifier?.textContent);
+    expect(row.querySelector('.parent-tree__kind')).toHaveAttribute('title', kindLabel);
+  });
+
+  it('B474: 選べない同名候補は名前・識別・種別の上でも断る理由を読める', () => {
+    const name = '長い同名の候補'.repeat(20);
+    const parentName = '長い上位領域'.repeat(20);
+    const kindLabel = '長い種別'.repeat(20);
+    const reason = '循環します';
+    mount({
+      features: world().map((feature) => {
+        if (feature.id === asFeatureId('agg')) {
+          return { ...feature, attributes: { ...feature.attributes, name: parentName } };
+        }
+        if (feature.id === asFeatureId('a') || feature.id === asFeatureId('lone')) {
+          return { ...feature, attributes: { ...feature.attributes, name }, kindLabel };
+        }
+        return feature;
+      }),
+      eligibility: (id) => (id === asFeatureId('a') ? reason : null),
+    });
+    fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-expand-agg'));
+    const row = screen.getByTestId('reparent-parent-existing-pick-item-a');
+    expect(row).toBeDisabled();
+    const qualifier = row.querySelector('.parent-tree__qualifier');
+    expect(qualifier).toHaveTextContent(parentName);
+    // 子の title があると祖先の title が隠れる。理由と省略前の全情報を同じ札に載せる。
+    expect(row).toHaveAttribute('title', [reason, name, qualifier?.textContent, kindLabel].join('\n'));
+    for (const part of ['name', 'qualifier', 'kind']) {
+      const span = row.querySelector('.parent-tree__' + part);
+      expect(span).toBeInTheDocument();
+      expect(span).not.toHaveAttribute('title');
+    }
+    const selectable = screen.getByTestId('reparent-parent-existing-pick-item-lone');
+    expect(selectable).not.toBeDisabled();
+    expect(selectable.querySelector('.parent-tree__name')).toHaveAttribute('title', name);
+    expect(selectable.querySelector('.parent-tree__kind')).toHaveAttribute('title', kindLabel);
+    expect(selectable).not.toHaveAttribute('title');
+  });
+
   it('絞り込みの欄がある（773 件から名前で探せる）', () => {
     mount();
     const filter = screen.getByTestId('reparent-parent-existing-pick-filter');
@@ -123,7 +195,7 @@ describe('ReparentOptionsDialog — 台帳と同じツリーから親を選ぶ�
     mount({ eligibility: (id: FeatureId) => (id === asFeatureId('agg') ? '循環します' : null) });
     const agg = screen.getByTestId('reparent-parent-existing-pick-item-agg');
     expect(agg).toBeDisabled();
-    expect(agg).toHaveAttribute('title', '循環します');
+    expect(agg).toHaveAttribute('title', expect.stringContaining('循環します\nagg-agg'));
     expect(screen.getByTestId('reparent-parent-existing-pick-item-lone')).not.toBeDisabled();
   });
 
@@ -293,9 +365,9 @@ describe('ReparentOptionsDialog — 予告文と洗い直し（中身 2b / V6・
     expect(preview).toContain('agg-union');
   });
 
-  it('どの年に記録が増えるかを言う（V6 の確認の文）', () => {
+  it('差分を試していない検査台では、どの年の記録が増えるかを推測しない（B466）', () => {
     mount({ initialParentId: asFeatureId('agg') });
-    expect(screen.getByTestId('reparent-preview').textContent).toContain('1200年の記録');
+    expect(screen.getByTestId('reparent-preview').textContent).not.toContain('1200年の記録');
     expect(screen.getByTestId('reparent-preview').textContent).toContain('Ctrl+Z');
   });
 
@@ -433,7 +505,6 @@ describe('ReparentOptionsDialog — 親が後の年に居なくなる予告（B1
         features: slice.features,
         plan: { movedIds, dropped: [] },
         initialParentId: p,
-        yearLabel: "1300年",
         parentAbsenceNotice: (id, ids) => parentAbsenceNotice(root.histories, id, '上位の国', at, ids, cal),
       });
       const text = screen.getByTestId('reparent-preview').textContent;
@@ -492,10 +563,11 @@ describe('ReparentOptionsDialog — 後の記録への引き継ぎの予告（B1
     none.unmount();
     notice.mockClear();
     mount({ initialChoice: REPARENT_CHOICE.Create, carryNotice: notice });
-    // 名前が空のあいだは決定が無いので呼ばない。名前を入れると「新しく作る」を渡す。
-    expect(notice).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部州' } });
+    // 名前が空でも構造上の行き先は決まる。名前を入れるときは引き継ぎを数え直さない。
     expect(notice).toHaveBeenCalledWith({ kind: 'created' }, [asFeatureId('lone')], expect.any(Array), 'stop');
+    notice.mockClear();
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部州' } });
+    expect(notice).not.toHaveBeenCalled();
     // 新しく作る上位領域を既にある上位領域の下に置くなら、その置き場も渡す（後の年の輪を見るのに使う）。
     notice.mockClear();
     fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
@@ -599,8 +671,8 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
     fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-gone'));
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
     expect(preview).toContain(REPARENT_STRINGS.previewAbsentDestination('agg-gone'));
-    // 置き場の記録が増えることも言う（B485）。
-    expect(preview).toContain('置き場の「agg-gone」');
+    // 置き場の記録が増えることは、確定の試しの差分で言う（B485。検査は
+    // b485-record-preview.test.tsx）。
   });
 
   it('候補として選べない存在しない集約地物は、理由の行を出して確定させない', () => {
@@ -620,87 +692,8 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
   });
 });
 
-// B485: 「新しい上位領域を作る」で既存の上位領域を置き場に選ぶと、置き場の下位領域の一覧に
-// 新しく作る上位領域が入るので、置き場のその年の記録も増える。予告の記録の行がそれを言わないと、
-// 確定後に置き場へ増えた記録が予告に無かったことになる。
-describe('ReparentOptionsDialog — 新しく作る上位領域の置き場の記録（B485）', () => {
-  it('置き場を選ぶと、置き場の記録も増えることを予告が言う', () => {
-    mount({ initialChoice: REPARENT_CHOICE.Create });
-    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), {
-      target: { value: '南部州' },
-    });
-    fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
-    fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-agg'));
-    expect(screen.getByTestId('reparent-preview').textContent).toContain(
-      '1200年の記録が移す地物と置き場の「agg-agg」に増え、新しく作る上位領域には 1 本目の記録が生まれます。',
-    );
-  });
-
-  it('元の上位領域があるときも、置き場を並べて言う', () => {
-    mount({
-      initialChoice: REPARENT_CHOICE.Create,
-      plan: { movedIds: [asFeatureId('a')], dropped: [] },
-    });
-    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), {
-      target: { value: '南部州' },
-    });
-    fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
-    fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-lone'));
-    expect(screen.getByTestId('reparent-preview').textContent).toContain(
-      '1200年の記録が、移す地物・元の上位領域・置き場の「leaf-lone」に増え、新しく作る上位領域には 1 本目の記録が生まれます。',
-    );
-  });
-
-  it('置き場が元の上位領域そのものなら、同じ地物を2回並べない', () => {
-    mount({
-      initialChoice: REPARENT_CHOICE.Create,
-      plan: { movedIds: [asFeatureId('a')], dropped: [] },
-    });
-    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), {
-      target: { value: '南部州' },
-    });
-    fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
-    fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-agg'));
-    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
-    expect(preview).toContain(
-      '1200年の記録が移す地物と置き場の「agg-agg」に増え、新しく作る上位領域には 1 本目の記録が生まれます。',
-    );
-    expect(preview).not.toContain('元の上位領域');
-  });
-
-  it('置き場を選んだあと最上位に戻すと、予告から置き場が消える', () => {
-    mount({ initialChoice: REPARENT_CHOICE.Create });
-    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), {
-      target: { value: '南部州' },
-    });
-    fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
-    fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-agg'));
-    expect(screen.getByTestId('reparent-preview').textContent).toContain('置き場の「agg-agg」');
-    fireEvent.click(screen.getByTestId('reparent-create-terminal-top'));
-    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
-    expect(preview).not.toContain('置き場の「');
-    expect(preview).toContain(
-      '1200年の記録が移す地物に増え、新しく作る上位領域には 1 本目の記録が生まれます。',
-    );
-  });
-
-  it('名前を打つ前でも置き場を言う。最上位に置くときは置き場を言わない', () => {
-    const h = mount({ initialChoice: REPARENT_CHOICE.Create });
-    fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
-    fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-agg'));
-    expect(screen.getByTestId('reparent-preview').textContent).toContain('置き場の「agg-agg」');
-    h.unmount();
-    mount({ initialChoice: REPARENT_CHOICE.Create });
-    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), {
-      target: { value: '南部州' },
-    });
-    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
-    expect(preview).toContain(
-      '1200年の記録が移す地物に増え、新しく作る上位領域には 1 本目の記録が生まれます。',
-    );
-    expect(preview).not.toContain('置き場の「');
-  });
-});
+// B485（置き場の記録が増えることを予告が言う）は、固定文ではなく確定の試しの
+// 差分で言う形になったため、検査は b485-record-preview.test.tsx にある。
 
 // B191: 上位領域がその年に存在しないとき、その下位領域は最上位と読む。確定はその年に居ない上位領域に記録を
 // 足さないので、予告も「元の上位領域」を言わない。
@@ -708,26 +701,20 @@ describe('ReparentOptionsDialog — その年に存在しない上位領域（B1
   const featuresIn = (year: number) =>
     effectiveStateAt(b191Root(), timePointYear(year), getCalendar('gregorian')).features;
   const previewAt = (year: number): string => {
-    const yearLabel = `${String(year)}年`;
     mount({
       features: featuresIn(year),
       plan: { movedIds: [B191_CHILD], dropped: [] },
       initialChoice: REPARENT_CHOICE.None,
-      yearLabel,
     });
     return screen.getByTestId('reparent-preview').textContent ?? '';
   };
 
-  it('上位領域が存在しない年は「元の上位領域」を言わない', () => {
-    const preview = previewAt(B191_ABSENT_YEAR);
-    expect(preview).toContain(REPARENT_STRINGS.previewAnchorsNone(`${String(B191_ABSENT_YEAR)}年`, false));
-    expect(preview).not.toContain(REPARENT_STRINGS.previewAnchorsNone(`${String(B191_ABSENT_YEAR)}年`, true));
+  it('上位領域が存在しない年は根を試さず「元の上位領域」の錨が増えると言わない', () => {
+    expect(previewAt(B191_ABSENT_YEAR)).not.toContain('記録が、');
   });
 
-  it('上位領域が戻った年は「元の上位領域」を言う', () => {
-    expect(previewAt(B191_RETURNED_YEAR)).toContain(
-      REPARENT_STRINGS.previewAnchorsNone(`${String(B191_RETURNED_YEAR)}年`, true),
-    );
+  it('上位領域が戻った年でも、根を試さず錨が増えると言わない', () => {
+    expect(previewAt(B191_RETURNED_YEAR)).not.toContain('記録が、');
   });
 });
 
@@ -795,5 +782,90 @@ describe('ReparentOptionsDialog — 居ない期間の後の所属の選択（B3
     expect(screen.queryByTestId('reparent-absence-crossing')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(h.onConfirm.mock.calls[0]?.[1]).toEqual({});
+  });
+});
+
+describe('B466: 試しの確定が新しい決定に追い付くまで', () => {
+  it('選択を変えたら古い差分を表示せず、次の差分を読むまで確定を止める', async () => {
+    const preview = vi.fn((decision: ParentDecision) => [decision.kind === 'none' ? '新しい差分' : '前の差分']);
+    const h=mount({initialParentId:asFeatureId('agg'),recordPreview:preview});
+    const confirm=screen.getByTestId('reparent-options-confirm');
+    expect(confirm).toBeDisabled();
+    await waitFor(()=>expect(confirm).not.toBeDisabled());
+    expect(screen.getByTestId('reparent-preview')).toHaveTextContent('前の差分');
+    fireEvent.click(screen.getByTestId('reparent-parent-none'));
+    expect(screen.getByTestId('reparent-preview')).not.toHaveTextContent('前の差分');
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(h.onConfirm).not.toHaveBeenCalled();
+    await waitFor(()=>expect(confirm).not.toBeDisabled());
+    expect(screen.getByTestId('reparent-preview')).toHaveTextContent('新しい差分');
+    fireEvent.click(confirm);
+    expect(h.onConfirm).toHaveBeenCalledTimes(1);
+  });
+  it('Q25: 名前と種別の打鍵ごとには増減の試しをやり直さない',async()=>{
+    const preview=vi.fn(()=>['記録の差分']);
+    const h=mount({initialChoice:REPARENT_CHOICE.Create,recordPreview:preview});
+    const name=screen.getByTestId('reparent-parent-create-name');
+    const kind=screen.getByTestId('reparent-parent-create-kind');
+    fireEvent.change(name,{target:{value:'新'}});
+    await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+    const calls=preview.mock.calls.length;
+    for(const value of ['新領','新領域','新領域国']){
+      fireEvent.change(name,{target:{value}});
+      await act(async()=>{await new Promise(resolve=>setTimeout(resolve,280));});
+      expect(preview).toHaveBeenCalledTimes(calls);
+    }
+    fireEvent.change(kind,{target:{value:'連邦'}});
+    await act(async()=>{await new Promise(resolve=>setTimeout(resolve,280));});
+    expect(preview).toHaveBeenCalledTimes(calls);
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    expect(h.onConfirm.mock.calls[0]?.[0]).toMatchObject({kind:'create',spec:{name:'新領域国',kindLabel:'連邦'}});
+  });
+
+  it('B466: 名前の区分が変わったときだけ試し直し、通常の打鍵では増やさない',async()=>{
+    const preview=vi.fn<(decision:ParentDecision,options:ReparentCommitOptions)=>readonly string[]>(()=>['記録の差分']);
+    const absence=vi.fn(()=>null);
+    const h=mount({initialParentId:asFeatureId('a'),recordPreview:preview,parentAbsenceNotice:absence,
+      reusedDirectDomainNames:()=>new Set(['旧領'])});
+    const confirm=screen.getByTestId('reparent-options-confirm');
+    await waitFor(()=>expect(confirm).not.toBeDisabled());
+    const field=screen.getByTestId('reparent-direct-domain-name');
+    expect(preview.mock.calls[0]?.[1].directDomainNameOverride).toBeUndefined();
+    for(const [value,count,override] of [
+      ['領',2,PREVIEW_DIRECT_DOMAIN_NAME],
+      ['直轄領',2,PREVIEW_DIRECT_DOMAIN_NAME],
+      ['国の土地',2,PREVIEW_DIRECT_DOMAIN_NAME],
+      ['',3,undefined],
+      ['旧領',4,'旧領'],
+      ['最終',5,PREVIEW_DIRECT_DOMAIN_NAME],
+      ['最終名',5,PREVIEW_DIRECT_DOMAIN_NAME],
+    ] as const){
+      fireEvent.change(field,{target:{value}});
+      await act(async()=>{await new Promise(resolve=>setTimeout(resolve,220));});
+      expect(preview).toHaveBeenCalledTimes(count);
+      expect(preview.mock.calls[count-1]?.[1].directDomainNameOverride).toBe(override);
+      expect(absence).toHaveBeenCalledTimes(1);
+    }
+    fireEvent.click(confirm);
+    expect(h.onConfirm.mock.calls[0]?.[1]).toMatchObject({directDomainNameOverride:'最終名'});
+    expect(h.onConfirm.mock.calls[0]?.[1].directDomainPreviewKey).toBe(preview.mock.calls[4]?.[1].directDomainPreviewKey);
+  });
+  it('Q25: 試しが投げても確かめられなかったことを示して確定の経路を保つ',async()=>{
+    const h=mount({initialParentId:asFeatureId('agg'),recordPreview:()=>{throw new Error('preview');}});
+    const confirm=screen.getByTestId('reparent-options-confirm');
+    await waitFor(()=>expect(confirm).not.toBeDisabled());
+    expect(screen.getByTestId('reparent-preview')).toHaveTextContent(REPARENT_STRINGS.previewRecordsUnavailable);
+    fireEvent.click(confirm);
+    expect(h.onConfirm).toHaveBeenCalledTimes(1);
+  });
+  it('試しが拒否されたときは増減しないと断定せず、既存の拒否の入口を保つ', async () => {
+    const h=mount({initialParentId:asFeatureId('agg'),recordPreview:()=>null});
+    const confirm=screen.getByTestId('reparent-options-confirm');
+    await waitFor(()=>expect(confirm).not.toBeDisabled());
+    expect(screen.getByTestId('reparent-preview')).toHaveTextContent(REPARENT_STRINGS.previewRecordsUnavailable);
+    expect(screen.getByTestId('reparent-preview')).not.toHaveTextContent(REPARENT_STRINGS.previewRecordsUnchanged);
+    fireEvent.click(confirm);
+    expect(h.onConfirm).toHaveBeenCalledTimes(1);
   });
 });

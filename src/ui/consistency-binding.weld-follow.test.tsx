@@ -1363,3 +1363,47 @@ describe('B322 の残り: 削りで溶接した角の後追いで面積 0 にな
     expect(preSave(after)).toEqual([]);
   });
 });
+
+describe('削ってできた穴の角が、優先した面と一緒に後の年に外周の外へ動く（B482）', () => {
+  const E = face('E', [['e0', 4, 4], ['e1', 8, 4], ['e2', 6, 7]]);
+  const N = face('N', [['n0', 0, 0], ['n1', 12, 0], ['n2', 12, 12], ['n3', 0, 12]]);
+  /** E の角 e2 を 3500 年に動かしてから、2000 年に E を囲む N を描き、E を残して N を削る。 */
+  const surround = (lon: number, lat: number): { readonly root: DomainRoot; readonly after: DomainRoot } => {
+    const root = move(project([history('E', 1000, E)]), E, 3500, [v('e0', 4, 4), v('e1', 8, 4), v('e2', lon, lat)]);
+    return { root, after: committed(addAndTrim(root, N).result).state };
+  };
+  const ringsAt = (root: DomainRoot, year: number): number => {
+    const n = featuresAt(root, timePointYear(year)).find((f) => f.id === N.feature.id);
+    return n?.kind === 'leaf' ? n.shape.rings.length : 0;
+  };
+  const areaOfN = (root: DomainRoot, year: number): number => {
+    const n = featuresAt(root, timePointYear(year)).find((f) => f.id === N.feature.id);
+    if (n?.kind !== 'leaf') return 0;
+    return netLonLatArea(resolveLeafShape(n.shape, verticesAt(root, timePointYear(year)))!);
+  };
+
+  // E の 3500 年の三角形のうち N（0〜12 の四角形）に入るのは、辺 e0-e1 と N の外周のあいだだけ。
+  it.each([
+    ['下の辺の外', 6, -3, 144 - ((4 + 12 / 7) / 2) * 4],
+    ['角の斜め外', -2, -2, 144 - ((4 + 4 / 3) / 2) * 4],
+  ])('%s: 3500 年は E のその年の形で削り直し、穴は外周につながる切り欠きになる', (_name, lon, lat, area) => {
+    const { root, after } = surround(lon, lat);
+    expect(ringsAt(after, 2000)).toBe(2);
+    expect(ringsAt(after, 3500)).toBe(1);
+    expect(areaOfN(after, 3500)).toBeCloseTo(area, 5);
+    expect(overlapsAt(after, 3500)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+    expect(ringShapeViolationsIntroduced(root, after)).toEqual([]);
+    expect(preSave(after)).toEqual([]);
+  });
+
+  it.each([
+    ['中で動く', 6, 8],
+    ['外周の角にちょうど着く', 0, 0],
+  ])('対照: %s。領土リングは壊れないので、穴の角は E と一緒に動いたまま（所有者の裁定 2026-11-08）', (_name, lon, lat) => {
+    const { after } = surround(lon, lat);
+    expect(ringsAt(after, 3500)).toBe(2);
+    expect(citedAt(after, 'N', 3500)).toEqual(expect.arrayContaining(citedAt(after, 'E', 3500) as string[]));
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+});

@@ -19,6 +19,14 @@ export const SETTINGS_STRINGS = {
   propertyConsentKeep: '設定に戻る',
   finishPropertyConfirmationBeforePaletteSave: '先に右の欄の確認に答えるか、配色の変更を取りやめてから設定を保存してください。',
   propertyConsentDiscard: '入力中の内容を捨てて設定を保存',
+  /**
+   * 設定を保存すると、いま見ている年がタイムラインの範囲の外へ出て、道具の描きかけを捨てることになるとき
+   * （B492。所有者の裁定 2026-12-23: 保存する前に聞く）。
+   */
+  drawingConsentBody:
+    '描きかけがあります。設定を保存すると、いま見ている年がタイムラインの範囲の外に出るので、描きかけを捨てることになります。捨てますか？',
+  drawingConsentKeep: '設定に戻る',
+  drawingConsentDiscard: '描きかけを捨てて設定を保存',
   finishBackupConfirmationBeforeSave: '先にバックアップの確認に答えてから、もう一度設定を保存してください。',
 
   /** Dialog title. */
