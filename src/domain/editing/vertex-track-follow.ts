@@ -38,7 +38,6 @@ import {
   type SnapMark,
   type TrackedName,
 } from '../snap-mark';
-import type { VertexRemap } from '../shared-vertex';
 import {
   anchorFor,
   snapshotOrEmpty,
@@ -75,131 +74,42 @@ export function followReusedVertices(
 }
 
 /**
- * 結合の結果の地物が引く頂点を、**結合の前の頂点の後の年の動き**に追わせる（先読み審査 範囲2・止める指摘）。
- * 結果の地物は結合の主体の後継なので、主体や隣と共有していた角が後の年に動く記録があれば、結果の地物も
- * その年から動いた先の座標で持つ。先に結合して後で角を動かす順なら、角の移動が結果の地物にも配られて
- * そうなる。追わないと、結果の地物が元の id を使い回した形では後の年に同じ id の体が食い違い（確定の
- * 関門が断る）、新しい id に作り直した形では隣との共有が後の年で切れる。
- *
- * `cited` は結果の地物が T に引く頂点（id → T の座標）。付け替え（`remap`）の先の id は、付け替え元の
- * id の動きを追う。同じ座標の元の頂点が複数 1 つの id へ畳まれたときは、**畳まれた元全部の動きが
- * 一致するときだけ**追う（動かない元は「その場に居続ける」動きと読む）。片方だけが動く・別々に動く
- * 記録で一方に付いて行くと、もう片方を引く隣の錨（動く年をまたいで効く錨は付け替え先の id を元の
- * 座標で持つ）と後の年に同じ id の体が食い違い、確定の関門が断る。追わなければ、動いた元の隣は
- * 旧 id のまま残り、食い違いはできない（共有は動く年で切れるが、畳む前の 2 つの角が別々に動く以上、
- * 1 つの id ではどちらとも共有し続けられない）。
- * 使い回した id（付け替えに無い id）は {@link followReusedVertices} と同じくその id 自身の動きを追う。
- * 動きの列は **確定の前の** `others` から採る。返り値の `tracks` は結果の地物が引く id を鍵にした列で、
- * 隣の後の年の錨を付け替えるときに、その年の結果の地物の座標を引くのに使う。純粋。
- *
- * 追うのは、変化点の年に元の頂点を引いている持ち主全員の座標が変化点の座標と一致するときだけ
- * （B290）。主体だけが後の年に再び現れて角を動かし、隣は動かしていない記録では、入力の時点で
- * その年は食い違っている。結果の地物が主体の動きに付いて行き、主体も付け替えると、隣の錨が
- * 付け替え先の id を元の座標で持ち続け、食い違いが新しい id へ移るだけになる。一致しない
- * 変化点からは追跡列を打ち切り、動いた側は旧 id のまま、結果の地物と隣は元の座標で共有し続ける。
+ * 1 つの番号へまとめる頂点の組 `groups`（新しい番号 → まとめる元の番号と、T の時点の座標）のうち、**元の全部が T より
+ * 後ろで動き、その動きが揃っている**もの（結合の書き置き。`apply-merge-proposal.ts` の `mergeRenames`）。揃っていない組の
+ * 書き置きを新しい番号へ揃えると、どちらか一方の動きだけを追ってしまう。元の番号のまま座標が変わる動きは、どの元でも
+ * 新しい番号の動きとして比べる。動きの列は **確定の前の** 記録から採る。純粋。
  */
-export function followMergedVertices(
-  series: AnchorSeries,
-  featureId: FeatureId,
-  cited: ReadonlyMap<VertexId, WorldCoordinate>,
-  remap: VertexRemap,
-  others: readonly FeatureHistory[],
+export function vertexGroupsMovingTogether(
+  histories: readonly FeatureHistory[],
   marks: readonly SnapMark[],
+  groups: ReadonlyMap<VertexId, { readonly origins: readonly VertexId[]; readonly coordinate: WorldCoordinate }>,
   anchorTime: TimePoint,
   calendar: Calendar,
-): { readonly series: AnchorSeries; readonly tracks: ReadonlyMap<VertexId, VertexTrack> } {
-  if (cited.size === 0) return { series, tracks: new Map() };
-  const originsOf = new Map<VertexId, VertexId[]>();
-  for (const [from, to] of remap) {
-    if (from === to) continue;
-    const list = originsOf.get(to);
-    if (list === undefined) originsOf.set(to, [from]);
-    else list.push(from);
-  }
-  const candidates = new Map<VertexId, WorldCoordinate>();
-  for (const [id, coordinate] of cited) {
-    for (const origin of originsOf.get(id) ?? [id]) candidates.set(origin, coordinate);
-  }
-  const originTracks = vertexTracksAfter(others, marks, candidates, anchorTime, calendar);
-  // 元の頂点ごとに、その頂点を引く錨が効く区間と体の座標を集める（持ち主の一致の判定）。
-  const holderSpans = new Map<
-    VertexId,
-    { start: TimePoint; end: TimePoint | null; coordinate: WorldCoordinate }[]
-  >();
-  for (const history of others) {
-    history.series.entries.forEach((entry, i) => {
-      const citedHere = new Set<VertexId>();
-      for (const feature of entry.anchor.snapshot.features) {
-        for (const id of referencedVertexIds(feature)) {
-          if (candidates.has(id)) citedHere.add(id);
-        }
-      }
-      for (const id of citedHere) {
-        const held = getVertex(entry.anchor.snapshot.vertices, id);
-        if (held === undefined) continue;
-        const spans = holderSpans.get(id) ?? [];
-        spans.push({
-          start: entry.start,
-          end: effectiveEnd(history.series.entries, i, calendar),
-          coordinate: held.coordinate,
-        });
-        holderSpans.set(id, spans);
-      }
-    });
-  }
-  // 変化点の年に元の頂点を引いている持ち主全員が、変化点の座標で持っているか。
-  const holdersAgree = (origin: VertexId, move: VertexMove): boolean =>
-    (holderSpans.get(origin) ?? []).every(
-      (span) =>
-        compareTime(span.start, move.start, calendar) > 0 ||
-        (span.end !== null && compareTime(move.start, span.end, calendar) >= 0) ||
-        quantizedEqual(span.coordinate, move.coordinate),
-    );
-  const tracks = new Map<VertexId, VertexTrack>();
-  for (const id of cited.keys()) {
-    const origins = originsOf.get(id) ?? [id];
-    const origin = origins[0]!;
-    const track = originTracks.get(origin);
-    // 畳まれた元全部の動きが一致するときだけ追う（上の説明）。動きの無い元は居続けるものと読むので、
-    // 1 つでも動きが無ければ、ほかに動きがあっても追わない。
-    const agrees = origins.every((other) => {
-      const otherTrack = originTracks.get(other);
-      if (track === undefined || otherTrack === undefined) return track === otherTrack;
-      return (
-        otherTrack.moves.length === track.moves.length &&
-        otherTrack.moves.every((move, i) => {
-          const mine = track.moves[i]!;
-          // 元の id のまま動く変化点は、どちらの元でも結果の地物が引く id の動きとして比べる。
-          const otherId = move.id === other ? id : move.id;
-          const myId = mine.id === origin ? id : mine.id;
+): ReadonlySet<VertexId> {
+  const targets = new Map<VertexId, WorldCoordinate>();
+  for (const { origins, coordinate } of groups.values()) for (const origin of origins) targets.set(origin, coordinate);
+  const tracks = vertexTracksAfter(histories, marks, targets, anchorTime, calendar);
+  const together = new Set<VertexId>();
+  for (const [to, { origins }] of groups) {
+    const movesOf = (origin: VertexId): readonly VertexMove[] =>
+      (tracks.get(origin)?.moves ?? []).map((move) => (move.id === origin ? { ...move, id: to } : move));
+    const [first, ...rest] = origins.map(movesOf);
+    if (first === undefined || first.length === 0) continue;
+    const same = rest.every(
+      (moves) =>
+        moves.length === first.length &&
+        moves.every((move, i) => {
+          const other = first[i]!;
           return (
-            compareTime(move.start, mine.start, calendar) === 0 &&
-            otherId === myId &&
-            quantizedEqual(move.coordinate, mine.coordinate)
+            compareTime(move.start, other.start, calendar) === 0 &&
+            move.id === other.id &&
+            quantizedEqual(move.coordinate, other.coordinate)
           );
-        })
-      );
-    });
-    if (!agrees || track === undefined) continue;
-    // 持ち主全員が一致しない変化点からは打ち切る（上の説明）。別の頂点へ吸着し直される
-    // 変化点とその先は、持ち主の見方が変わるのでこの条件の対象外にする。
-    const moves: VertexMove[] = [];
-    for (const move of track.moves) {
-      if (move.id === origin && !holdersAgree(origin, move)) break;
-      moves.push(move.id === origin ? { ...move, id } : move);
-      if (move.id !== origin) {
-        moves.push(
-          ...track.moves
-            .slice(moves.length)
-            .map((later) => (later.id === origin ? { ...later, id } : later)),
-        );
-        break;
-      }
-    }
-    if (moves.length === 0) continue;
-    tracks.set(id, { base: track.base, moves });
+        }),
+    );
+    if (same) together.add(to);
   }
-  return { series: followVertexTracksIn(series, featureId, tracks, anchorTime, calendar), tracks };
+  return together;
 }
 
 /** 新しい地物の錨の頂点表から、{@link followReusedVertices} の `candidates`（id → 座標）を作る。 */
@@ -514,7 +424,7 @@ function citationLists(feature: Feature): readonly EdgeBearingList[] {
 }
 
 /** その頂点が `at` の年に持つべき id と座標（`at` 以前の最後の変化点。無ければ T の id と座標）。 */
-export function trackStateAt(origin: VertexId, track: VertexTrack, at: TimePoint, calendar: Calendar): VertexState {
+function trackStateAt(origin: VertexId, track: VertexTrack, at: TimePoint, calendar: Calendar): VertexState {
   let out: VertexState = { id: origin, coordinate: track.base };
   for (const move of track.moves) {
     if (compareTime(move.start, at, calendar) > 0) break;

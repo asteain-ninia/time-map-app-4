@@ -20,7 +20,7 @@ import { FEATURE_KIND, isDirectDomainLeaf } from '../../domain/feature';
 import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asRingId, asVertexId, type FeatureId } from '../../domain/ids';
-import { MERGE_LATER_ANCHORS, propertyInherit, type MergeLaterAnchors } from '../../domain/merge/decision';
+import { propertyInherit } from '../../domain/merge/decision';
 import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
 import { PARSE_OUTCOME, parseManifest } from '../../domain/persistence/boundary';
 import { checkConsistency, neverExistingRecords } from '../../domain/persistence/consistency';
@@ -74,7 +74,7 @@ function endHere(root: DomainRoot, featureId: FeatureId, year: number): DomainRo
   return started.result.state;
 }
 
-function merge(root: DomainRoot, laterAnchors: MergeLaterAnchors): { readonly state: DomainRoot; readonly resultId: FeatureId } {
+function merge(root: DomainRoot): { readonly state: DomainRoot; readonly resultId: FeatureId } {
   let n = 0;
   const built = buildMergeProposal({
     features: featuresAt(root, Y(MERGE_YEAR)),
@@ -82,7 +82,6 @@ function merge(root: DomainRoot, laterAnchors: MergeLaterAnchors): { readonly st
     targetIds: [fid('R'), fid('T')],
     parentDecision: parentNone,
     propertyDecision: propertyInherit(fid('R')),
-    laterAnchors,
     ids: {
       nextFeatureId: () => fid(`m-f${String((n += 1))}`),
       nextVertexId: () => asVertexId(`m-v${String((n += 1))}`),
@@ -95,8 +94,8 @@ function merge(root: DomainRoot, laterAnchors: MergeLaterAnchors): { readonly st
   return { state: result.state, resultId: built.proposal.resultFeatureId };
 }
 
-const notice = (root: DomainRoot, laterAnchors: MergeLaterAnchors): readonly string[] =>
-  mergeEmptiedNotice(root.histories, featuresAt(root, Y(MERGE_YEAR)), [fid('R'), fid('T')], undefined, laterAnchors, Y(MERGE_YEAR), CAL);
+const notice = (root: DomainRoot): readonly string[] =>
+  mergeEmptiedNotice(root.histories, featuresAt(root, Y(MERGE_YEAR)), [fid('R'), fid('T')], undefined, Y(MERGE_YEAR), CAL);
 
 const existsIn = (root: DomainRoot, id: FeatureId) => existenceIntervals(existenceIndexOf(root.histories, CAL), id);
 const owns = (root: DomainRoot, id: FeatureId): boolean => root.histories.some((h) => h.featureId === id);
@@ -148,7 +147,7 @@ describe('混在の合体（結合）で続く結ぶ対象が、後の年に、�
       const { root, xId } = world(fate);
       expect(existsIn(root, xId)).toEqual([{ start: Y(2500), end: null }]);
 
-      const { state, resultId } = merge(root, MERGE_LATER_ANCHORS.EndAtMerge);
+      const { state, resultId } = merge(root);
       expectClean(state);
       expect(owns(state, xId)).toBe(false);
       expect(existsIn(state, fid('T'))).toEqual([{ start: Y(0), end: Y(2500) }]);
@@ -163,7 +162,7 @@ describe('混在の合体（結合）で続く結ぶ対象が、後の年に、�
     'ダイアログの予告は、確定と同じ年と地物を言う（直轄領を%s）',
     (fate) => {
       const { root } = world(fate);
-      expect(notice(root, MERGE_LATER_ANCHORS.EndAtMerge)).toEqual([
+      expect(notice(root)).toEqual([
         REPARENT_STRINGS.previewEmptiedLater(['leaf-T', 'X'].join(REPARENT_TEXT.nameSeparator), '2500年'),
       ]);
     },
@@ -197,7 +196,7 @@ describe('混在の合体（結合）で続く結ぶ対象が、後の年に、�
     root = reparent(root, 3000, fid('T'), parentExisting(fid('N')));
     expectClean(root);
 
-    const { state } = merge(root, MERGE_LATER_ANCHORS.EndAtMerge);
+    const { state } = merge(root);
     expectClean(state);
     expect(existsIn(state, fid('T'))).toEqual([{ start: Y(0), end: Y(2000) }]);
     for (const year of [2000, 2500, 3000]) {
@@ -209,19 +208,10 @@ describe('混在の合体（結合）で続く結ぶ対象が、後の年に、�
 
   it('対照: 直轄領が残る年は、続く結ぶ対象もその上位領域も残る', () => {
     const { root, xId } = world('残す');
-    expect(notice(root, MERGE_LATER_ANCHORS.EndAtMerge)).toEqual([]);
-    const { state } = merge(root, MERGE_LATER_ANCHORS.EndAtMerge);
+    expect(notice(root)).toEqual([]);
+    const { state } = merge(root);
     expectClean(state);
     expect(existsIn(state, xId)).toEqual([{ start: Y(2500), end: null }]);
     expect(existsIn(state, fid('T'))).toEqual([{ start: Y(0), end: null }]);
-  });
-
-  it('対照: 消える結ぶ対象が後の年の錨の年から再び現れるなら、続く結ぶ対象もその上位領域も残る', () => {
-    const { root, xId } = world('終わったことにする');
-    expect(notice(root, MERGE_LATER_ANCHORS.Reappear)).toEqual([]);
-    const { state } = merge(root, MERGE_LATER_ANCHORS.Reappear);
-    expectClean(state);
-    expect(existsIn(state, xId)).toEqual([{ start: Y(2500), end: null }]);
-    expect(existsIn(state, fid('R'))).toEqual([{ start: Y(0), end: Y(MERGE_YEAR) }, { start: Y(2000), end: null }]);
   });
 });
