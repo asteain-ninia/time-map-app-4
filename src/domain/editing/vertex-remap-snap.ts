@@ -18,7 +18,7 @@ import { samePointAcrossSeam } from '../geo/seam';
 import type { FeatureSnapshot } from './edit-flow';
 import {
   renameVertexAtSamePoint,
-  vertexIdLists,
+  collapsesOnRepoint,
 } from './shape-neutral-vertex';
 import { repointThroughRemap } from './vertex-repoint';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
@@ -293,11 +293,6 @@ export function applyWeldSnap(
   return finishSnap({ ...after, snapMarks }, renamed.histories, snap, tracks, anchorTime, calendar, true);
 }
 
-/** 地物の同じ輪・線が `from` と `to` を両方引いているか（付け替えると同じ頂点が 2 度並ぶ。FR-32）。 */
-function collapsesOnRepoint(feature: Feature, from: VertexId, to: VertexId): boolean {
-  return vertexIdLists(feature).some(({ ids }) => ids.includes(from) && ids.includes(to));
-}
-
 /** 吸着で共有に変わる確定の、付け替えの組と行き先の体。 */
 interface ShareLanding {
   readonly pair: { readonly dragged: VertexId; readonly target: VertexId };
@@ -361,8 +356,8 @@ export function resolveShareLanding(
 
 /**
  * 吸着の付け替えを **T より後ろの錨** へ引き継ぐ（B100。歩き方は分割と同じ
- * {@link carryIntoLaterAnchors}）。座標はすでに `applyVertexCarryForward` が配ってあるので、
- * ここでは id だけを付け替える。残すと、見かけは重なったまま後の年で共有が切れている。
+ * {@link carryIntoLaterAnchors}）。通常の移動を伴う吸着では `applyVertexCarryForward` が座標と番号を一体にして
+ * 配る（B459）。ここは同じ点での付け替えや溶接で残った旧番号を扱う。残すと、見かけは重なったまま後の年で共有が切れている。
  *
  * 歩き方は座標の引き継ぎ（`vertex-carry-forward.ts`）と揃える: 掴んだ頂点を持たない錨は「動いた」では
  * ないので触らず先へ進む。ここで打ち切ると、後の錨で引き直した面だけ同じ座標の別 id になり、見えないまま
