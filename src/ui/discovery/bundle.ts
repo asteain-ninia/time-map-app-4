@@ -440,7 +440,7 @@ export function bundleIndexOf(bundle: Bundle): Map<FeatureId, number> {
 
 /**
  * 次の未処理の位置（`from` の**次**から探し、末尾まで無ければ先頭から `from` まで
- * 回り込む）。全部済んでいれば null。
+ * 回り込む）。選べる未処理が無ければ null（全部済んだとは限らない。{@link unfinishedAbsentCount}）。
  *
  * 回り込むのは、220 件を上から片付けている途中で 1 件だけ飛ばしたときに、末尾まで
  * 行ってから「もう無い」と言われるより、飛ばした 1 件へ戻るほうが作業が終わるからである。
@@ -482,7 +482,19 @@ export function unavailableMemberCount(
   return n;
 }
 
-/** 先頭の未処理（束を作った瞬間に選ぶもの）。全部済んでいれば null。 */
+/**
+ * 済んでいないのに送りで選べない（いまの年に居ない）メンバーの件数。0 でなければ、送りの
+ * 行き先が無くても「全部済んだ」とは言えない（B494）。
+ */
+export function unfinishedAbsentCount(
+  bundle: Bundle,
+  done: ReadonlySet<FeatureId>,
+  available: MemberAvailability,
+): number {
+  return bundle.members.filter((m) => !done.has(m.featureId) && !available(m.featureId)).length;
+}
+
+/** 先頭の未処理（束を作った瞬間に選ぶもの）。選べる未処理が無ければ null。 */
 export function firstUnfinishedIndex(
   bundle: Bundle,
   done: ReadonlySet<FeatureId>,

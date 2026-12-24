@@ -797,6 +797,7 @@ export function useAnchorIntervalDispatch({
             pending: result,
             applyResolutions: intervalBinding.applyResolutionsFor(proposal),
             pausedTool: false,
+            drawnShape: false,
             anchorTime: recolorAt,
             preference: { featureId: intent.featureId },
             resolvedNote: (after) => cascadeStatus(after) ?? '',
