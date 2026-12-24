@@ -143,6 +143,11 @@ const save = (app: AppBench): Promise<void> => app.click('save-button');
 
 const COMMITS: readonly (readonly [string, Case])[] = [
   ['［保存］: 存続期間だけ', { world: twoAnchors, input: (app) => typeEnd(app, 'anchor-b-1', '1250'), run: save }],
+  ['［保存］: 開始年だけ', {
+    world: twoAnchors,
+    input: async () => { type(screen.getByTestId('anchor-interval-start-anchor-b-1-year'), '1120'); },
+    run: save,
+  }],
   ['［保存］: 名前と一緒', {
     world: twoAnchors,
     input: async (app) => {
