@@ -29,6 +29,7 @@
 
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
+import { useBoardTextHistory } from './board-text-history';
 import { useDismissable } from './use-dismissable';
 
 /** 画面の端からの余白（増分 3 の `SnapOptions` と同じ値）。 */
@@ -106,6 +107,9 @@ export function OptionPopover(props: OptionPopoverProps): JSX.Element {
     onOpenChange,
     onEscape: () => anchorRef.current?.focus(),
   });
+
+  // 板の中の欄の Ctrl+Z・Ctrl+Y が、板の外の欄の文字を戻さないようにする（B499）。
+  useBoardTextHistory(panelRef, open);
 
   // 開いた直後に、アンカーの矩形と実寸から置き場所を決める（作法 1）。
   useLayoutEffect(() => {
