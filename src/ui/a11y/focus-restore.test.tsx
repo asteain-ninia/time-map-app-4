@@ -134,3 +134,69 @@ describe('開発ビルドの StrictMode と、跳ぶ欄から開いた板（GPT 
     expect(document.activeElement).toBe(origin);
   });
 });
+
+describe('戻る部品が残っていないときの、次の Tab の起点（B477）', () => {
+  /** 開いたボタンが、板を閉じるのと同時に消える（`gone`）か押せなくなる（`disabled`）画面。 */
+  function Screen(props: { readonly after: 'gone' | 'disabled'; readonly panel: boolean }): JSX.Element {
+    const [open, setOpen] = useState(false);
+    const [closed, setClosed] = useState(false);
+    const button =
+      closed && props.after === 'gone' ? null : (
+        <button type="button" data-testid="opener" disabled={closed} onClick={() => setOpen(true)}>
+          開く
+        </button>
+      );
+    return (
+      <div>
+        <div className="map-area" data-testid="map" />
+        {props.panel ? <div data-testid="panel">{button}</div> : button}
+        <button type="button" data-testid="from-map" onMouseUp={() => setOpen(true)} />
+        {open ? (
+          <Dialog
+            onClose={() => {
+              setOpen(false);
+              setClosed(true);
+            }}
+          />
+        ) : null}
+      </div>
+    );
+  }
+
+  /** 板を閉じ、その間に焦点が入った要素を順に返す。ブラウザは最後に外した所を次の Tab の起点にする。 */
+  async function closeAndTrace(): Promise<(string | null)[]> {
+    screen.getByTestId('dialog').focus();
+    const visited: (string | null)[] = [];
+    const onFocusIn = (e: FocusEvent): void => {
+      visited.push((e.target as HTMLElement).getAttribute('data-testid'));
+    };
+    document.addEventListener('focusin', onFocusIn);
+    fireEvent.keyDown(screen.getByTestId('dialog'), { key: 'Escape' });
+    await flush();
+    document.removeEventListener('focusin', onFocusIn);
+    expect(document.body).toHaveFocus();
+    return visited;
+  }
+
+  it.each(['gone', 'disabled'] as const)('開いたボタンが使えない（%s）: 残っている囲みへ置き、焦点は残さない', async (after) => {
+    render(<Screen after={after} panel />);
+    screen.getByTestId('opener').focus();
+    fireEvent.click(screen.getByTestId('opener'));
+    expect(await closeAndTrace()).toEqual(['panel']);
+    expect(screen.getByTestId('panel')).not.toHaveAttribute('tabindex');
+  });
+
+  it('囲みが画面全体しか残っていなければ、地図へ置く', async () => {
+    render(<Screen after="gone" panel={false} />);
+    screen.getByTestId('opener').focus();
+    fireEvent.click(screen.getByTestId('opener'));
+    expect(await closeAndTrace()).toEqual(['map']);
+  });
+
+  it('焦点がどこにも無い所（地図の操作）から開いた板は、地図へ置く', async () => {
+    render(<Screen after="gone" panel />);
+    fireEvent.mouseUp(screen.getByTestId('from-map'));
+    expect(await closeAndTrace()).toEqual(['map']);
+    expect(screen.getByTestId('map')).not.toHaveAttribute('tabindex');
+  });
+});
