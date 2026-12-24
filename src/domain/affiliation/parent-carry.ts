@@ -56,7 +56,7 @@
 // 純粋（I/O・時計・乱数なし）。時刻の比べは `compare` 1 本（教訓 5.16）。
 
 import { createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
+import { effectiveEnd, hasGapAfter, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import { FEATURE_KIND, isTopLevelByUser, withChosenParentId } from '../feature';
 import {
   aggregateRecordIntervals,
@@ -72,7 +72,6 @@ import type { TimePoint } from '../time/time-point';
 
 import { affiliationTimeline, gainingDuringOf } from './affiliation-timeline';
 import {
-  hasGapAfter,
   insideAny,
   intersectIntervals,
   mergeIntervals,

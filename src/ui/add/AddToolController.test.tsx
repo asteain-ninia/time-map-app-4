@@ -470,6 +470,61 @@ describe('U23 integration: U13 rejection surfaces a Japanese message (FR-115)', 
     // Nothing committed: the domain reference is unchanged.
     expect(h.store.getState().domain).toEqual({ tag: 'initial' });
   });
+
+  it('B491: 断られても［戻って直す］で点を打つ局面へ戻れる。点も理由の文も残り、確定し直すと打った名前・種別が入っている', () => {
+    let result: ProcessResult<S> = {
+      status: PROCESS_STATUS.Rejected,
+      kind: REJECTION_KIND.TimeViolation,
+      message: '時間が不正です。',
+    };
+    const lost = vi.fn();
+    const h = mountApp(() => result, { onDraftDiscarded: lost, onDraftLost: lost });
+    selectTool('tool-add.area');
+    clickMap(0, 0);
+    clickMap(10, 0);
+    clickMap(10, 10);
+    act(() => fireEvent.click(screen.getByTestId('add-complete')));
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '断られた面' } });
+    fireEvent.change(screen.getByTestId('add-kind-label'), { target: { value: '州' } });
+    act(() => fireEvent.click(screen.getByTestId('add-save')));
+    expect(currentPhase()).toBe(ADD_PHASE.Rejected);
+
+    act(() => fireEvent.click(screen.getByTestId('add-rejected-back')));
+    expect(currentPhase()).toBe(ADD_PHASE.Drawing);
+    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
+    // 断られた理由は、直す手がかりとして残る。捨てたとは言わない。
+    expect(screen.getByTestId('add-message')).toHaveTextContent('時間が不正です。');
+    expect(lost).not.toHaveBeenCalled();
+
+    // 点を足して確定し直すと、前に打った内容が入っていて、今度は保存できる。
+    clickMap(0, 10);
+    act(() => fireEvent.click(screen.getByTestId('add-complete')));
+    expect(screen.getByTestId('add-name')).toHaveValue('断られた面');
+    expect(screen.getByTestId('add-kind-label')).toHaveValue('州');
+    result = committed;
+    act(() => fireEvent.click(screen.getByTestId('add-save')));
+    expect(h.committedInfo).toHaveLength(1);
+    expect(h.proposals.at(-1)?.snapshot.feature.attributes.name).toBe('断られた面');
+  });
+
+  it('B491: 断られた画面の［やめる］は今までどおり全部捨てる。次に描く図形へ前の名前は入らない', () => {
+    const rejected: ProcessResult<S> = {
+      status: PROCESS_STATUS.Rejected,
+      kind: REJECTION_KIND.TimeViolation,
+      message: '時間が不正です。',
+    };
+    mountApp(() => rejected);
+    selectTool('tool-add.point');
+    clickMap(1, 1);
+    act(() => fireEvent.click(screen.getByTestId('add-complete')));
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '断られた点' } });
+    act(() => fireEvent.click(screen.getByTestId('add-save')));
+    act(() => fireEvent.click(screen.getByTestId('add-rejected-dismiss')));
+    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
+    clickMap(2, 2);
+    act(() => fireEvent.click(screen.getByTestId('add-complete')));
+    expect(screen.getByTestId('add-name')).toHaveValue('');
+  });
 });
 
 // bughunt3 H2 — Ctrl+Z must NOT double-fire during add drawing. Mounts the REAL

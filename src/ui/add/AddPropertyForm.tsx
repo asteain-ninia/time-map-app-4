@@ -82,6 +82,9 @@ export interface AddPropertyFormProps {
   /** 打ちかけの有無が変わったら呼ぶ（`AddDraftPrompt.onDirtyChange`）。 */
   readonly onDirtyChange?: (dirty: boolean) => void;
   readonly onFieldsChange?: () => void;
+  /** 名前・種別の欄の最初の中身（`AddDraftPrompt.initialName`。省略時は空）。開いた後は変えても追わない。 */
+  readonly initialName?: string;
+  readonly initialKindLabel?: string;
   /**
    * 設定の「新規面の自動配色を既定で有効にする」を、保存の瞬間に読む口（4 回目の 1-5）。省略時は
    * 「有効」（従来）。値を持たず口にするのは、板が開いている間に設定が変わっても保存の時点の値を
@@ -107,8 +110,8 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
   } = props;
   const busyLabel = props.busyLabel ?? null;
   const busy = props.busy === true || busyLabel !== null;
-  const [name, setName] = useState('');
-  const [kindLabel, setKindLabel] = useState('');
+  const [name, setName] = useState(props.initialName ?? '');
+  const [kindLabel, setKindLabel] = useState(props.initialKindLabel ?? '');
   // 空に戻した欄の文字履歴も残る。他の欄の入力も地物の取り消しから守る（B393）。
   const [nameEdited, setNameEdited] = useState(false);
   const [kindEdited, setKindEdited] = useState(false);
@@ -362,5 +365,7 @@ export function addPromptToFormProps(prompt: AddDraftPrompt): AddPropertyFormPro
     busyLabel: prompt.busyLabel ?? null,
     busy: prompt.busy ?? false,
     ...(prompt.onDirtyChange !== undefined ? { onDirtyChange: prompt.onDirtyChange } : {}),
+    ...(prompt.initialName !== undefined ? { initialName: prompt.initialName } : {}),
+    ...(prompt.initialKindLabel !== undefined ? { initialKindLabel: prompt.initialKindLabel } : {}),
   };
 }

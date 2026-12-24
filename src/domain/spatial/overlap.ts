@@ -83,6 +83,11 @@ export interface DetectOptions {
    * 変わらないので調べなくてよい（実データの全組は 1 回 1 秒かかる）。空の集合なら何も調べない。
    */
   readonly onlyInvolving?: ReadonlySet<FeatureId>;
+  /**
+   * 交わりの計算が断られて、重なるかどうかを決められなかった組ごとに呼ぶ。結果には「重なり無し」と同じく載らない
+   * ので、「重なっていない」と言い切る必要のある呼び手（B481 の削りの省略）は、これで見分ける。
+   */
+  readonly onUndecided?: () => void;
 }
 
 const DEFAULT_SEAM_TURNS: readonly number[] = [-1, 0, 1];
@@ -314,7 +319,7 @@ export function detectTerminalOverlaps(
       }
 
       if (counter !== undefined) counter.count += 1;
-      const piece = overlapArea(a.shape, b.shape);
+      const piece = overlapArea(a.shape, b.shape, options.onUndecided);
       if (piece === undefined) continue; // boundary contact / disjoint: not overlap.
 
       // Accumulate this placement's piece into the pair's running overlap. Each
@@ -342,9 +347,16 @@ export function detectTerminalOverlaps(
  * caller asked only "do they overlap?", and a defense-layer rejection is not a
  * positive overlap.
  */
-function overlapArea(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | undefined {
+function overlapArea(
+  a: GeoMultiPolygon,
+  b: GeoMultiPolygon,
+  onUndecided?: () => void,
+): GeoMultiPolygon | undefined {
   const res = intersection(a, b);
-  if (!isOk(res)) return undefined;
+  if (!isOk(res)) {
+    onUndecided?.();
+    return undefined;
+  }
   if (isMultiPolygonEmpty(res.result)) return undefined;
   return res.result;
 }

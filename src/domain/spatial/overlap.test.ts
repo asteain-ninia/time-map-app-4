@@ -228,6 +228,28 @@ describe('criterion 2: positive-area overlap vs boundary contact (FR-26)', () =>
 
 // --- criterion 3: O(n²) avoided / narrowing is lossless ---------------------
 
+describe('重なるかどうかを計算で決められなかった組（onUndecided）', () => {
+  const ring = (...points: readonly (readonly [number, number])[]): GeoRing => points.map(([lon, lat]) => createCoordinate(lon, lat));
+  // 2 つの片が 1 点で触れ合う面と、その片の 1 つを中に含む面。交わりの計算が幅の無い片を出して断る。
+  const crossing = 7.1428571;
+  const pieces: GeoMultiPolygon = [
+    [ring([5, 0], [6, -2], [crossing, 0])],
+    [ring([crossing, 0], [10, 0], [10, 5])],
+  ];
+  const around: GeoMultiPolygon = [[ring([6, -2], [10, 5], [10, 10], [0, 10], [5, 0])]];
+  const undecidedOf = (a: GeoMultiPolygon, b: GeoMultiPolygon): number => {
+    let count = 0;
+    detectTerminalOverlaps([term('a', a), term('b', b)], { onUndecided: () => { count += 1; } });
+    return count;
+  };
+
+  it('決められなかったことを知らせる。決められた組では呼ばない', () => {
+    expect(undecidedOf(pieces, around)).toBeGreaterThan(0);
+    expect(undecidedOf([pieces[0]!], around)).toBe(0);
+    expect(undecidedOf(square(0, 0, 10), square(10, 0, 10))).toBe(0);
+  });
+});
+
 describe('criterion 3: candidate narrowing avoids O(n^2) and loses nothing', () => {
   it('predicate calls stay well below N(N-1)/2 for spread-out non-overlapping terminals', () => {
     const n = 40;

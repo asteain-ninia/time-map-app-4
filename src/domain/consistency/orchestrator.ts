@@ -310,9 +310,14 @@ export function* applyResolutionSteps<S, Snapshot>(
   const appliedResolutions: Resolution[] = [];
 
   for (let round = 0; round < maxRounds; round += 1) {
-    for (let i = 0; i < conflicts.length; i += 1) {
-      yield { stage: 'trim', round: round + 1, current: i + 1, total: conflicts.length };
-      const conflict = conflicts[i]!;
+    // 順を直すのは、後の年に形の変わる行があるときだけ。どの行も 1 つの年の形だけなら、先に当てた行で削られた所は
+    // その相手の土地なので、どの順でも空かない（順を変えると、溶接で共有になる角が変わるだけ）。
+    const trimOrder = conflicts.some((c) => (c.slices?.length ?? 1) > 1)
+      ? orderByPriority(conflicts, (c) => byConflict.get(c.id)).order
+      : conflicts;
+    for (let i = 0; i < trimOrder.length; i += 1) {
+      yield { stage: 'trim', round: round + 1, current: i + 1, total: trimOrder.length };
+      const conflict = trimOrder[i]!;
       const resolution = byConflict.get(conflict.id);
       if (resolution === undefined) {
         // Unreachable: we verified every conflict is resolved above. Treat a
@@ -374,6 +379,32 @@ export function* applyResolutionSteps<S, Snapshot>(
 }
 
 // --- helpers ----------------------------------------------------------------
+
+/**
+ * 重なりの解決を当てる順（B481）。残す側の面が、別の行でまだ削られるなら、その行を先に当てる。先に当てないと、
+ * 「B を残して A を削る」「C を残して B を削る」の 2 行で A が削られる前の B の形で削られ、C が B より早く
+ * 居なくなる・小さくなる年に、A と B のどちらの土地でもない所が残る。それ以外の行は渡された順のまま。
+ * 優先が輪になる（どの行の残す側も別の行で削られる）ときは、残りの先頭から当てて順を進め、`cyclic` を真にする。
+ * 断るかどうかは呼ぶ側が決める（編集の確定は断らず、読み込みの修復は断る）。純粋。
+ */
+export function orderByPriority<T>(
+  rows: readonly T[],
+  resolutionOf: (row: T) => Resolution | undefined,
+): { readonly order: readonly T[]; readonly cyclic: boolean } {
+  const pending = [...rows];
+  const order: T[] = [];
+  let cyclic = false;
+  while (pending.length > 0) {
+    const trimmed = new Set(pending.map((row) => resolutionOf(row)?.adjustFeatureId));
+    const index = pending.findIndex((row) => {
+      const priority = resolutionOf(row)?.priorityFeatureId;
+      return priority === undefined || !trimmed.has(priority);
+    });
+    if (index < 0) cyclic = true;
+    order.push(...pending.splice(Math.max(index, 0), 1));
+  }
+  return { order, cyclic };
+}
 
 function indexResolutions(
   resolutions: readonly Resolution[],
