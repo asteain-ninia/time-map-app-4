@@ -70,12 +70,11 @@ import {
   launchApp,
   leaveViewMode,
   returnToViewMode,
-  armAddAreaTool,
-  squareCorners,
-  placeVertices,
   listedFeatureCount,
 } from '../helpers';
 import { SCENE_MARGIN, assertClickable, placeSquareScene, fitHalf } from './scene-layout';
+
+import { commitExplorationFace, type ExplorationFaceOptions } from './explore-add-flow';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
@@ -260,60 +259,15 @@ async function checkAnchorOrdering(page: Page, where: string): Promise<void> {
   }
 }
 
-// Commit one square face. Optionally choose a parent (by the LAST option in the
-// add-parent select → deepest nesting) and a name. Returns the outcome.
+// 両方の探索で同じ新しい面の作り方を通す。確認と保存結果を読んでから次へ進む。
 async function commitFace(
   page: Page,
   cx: number,
   cy: number,
   half: number,
-  opts?: { readonly chooseLastParent?: boolean; readonly name?: string },
+  opts?: ExplorationFaceOptions,
 ): Promise<'committed' | 'rejected' | 'conflict'> {
-  await armAddAreaTool(page);
-  await placeVertices(page, squareCorners(cx, cy, half));
-  const vcText = ((await page.getByTestId('add-vertex-count').textContent()) ?? '').trim();
-  if (vcText !== '4') record('add-vertex-drop', `expected 4 vertices, got ${vcText}`);
-  const complete = page.getByTestId('add-complete');
-  if (!(await complete.isEnabled().catch(() => false))) {
-    record('add-complete-disabled', `complete disabled (vertices=${vcText}) at (${Math.round(cx)},${Math.round(cy)}); aborting this add`);
-    await page.getByTestId('add-cancel').click().catch(() => undefined);
-    return 'rejected';
-  }
-  await complete.click();
-  if ((await page.getByTestId('add-rejected').count()) > 0) {
-    const m = ((await page.getByTestId('add-rejected').textContent()) ?? '').trim();
-    record('add-rejected', `add rejected before save: ${m}`);
-    await page.getByTestId('add-rejected-dismiss').click().catch(() => undefined);
-    return 'rejected';
-  }
-  if (opts?.chooseLastParent) {
-    const parent = page.getByTestId('add-parent');
-    if ((await parent.count()) > 0) {
-      const optionVals = await parent.locator('option').evaluateAll((els) =>
-        (els as HTMLOptionElement[]).map((o) => o.value).filter((v) => v !== ''),
-      );
-      const last = optionVals[optionVals.length - 1];
-      if (last !== undefined) {
-        await parent.selectOption(last).catch(() => undefined);
-      } else {
-        record('add-parent-no-option', 'add-parent had no selectable (non-root) option');
-      }
-    } else {
-      record('add-parent-missing', 'add-parent select not present for a face add');
-    }
-  }
-  if (opts?.name !== undefined) {
-    await page.getByTestId('add-name').fill(opts.name).catch(() => undefined);
-  }
-  await page.getByTestId('add-save').click();
-  await page.waitForTimeout(180);
-  if ((await page.getByTestId('conflict-modal-root').count()) > 0) return 'conflict';
-  try {
-    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/, { timeout: 6000 });
-  } catch {
-    record('add-no-selection', 'active-feature empty after add commit (no conflict modal)');
-  }
-  return 'committed';
+  return commitExplorationFace(page, record, cx, cy, half, opts);
 }
 
 async function armEditTool(page: Page, tool: string): Promise<boolean> {
