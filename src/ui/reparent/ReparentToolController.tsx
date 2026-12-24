@@ -158,6 +158,7 @@ export interface ReparentToolControllerProps<S> {
         result: ProcessResult<S>,
         proposal: EditProposal<AffiliationSnapshot>,
         source: ReparentTargetSource,
+        resume: () => void,
       ) => void)
     | undefined;
   /**
@@ -528,8 +529,8 @@ export function ReparentToolController<S>(
   // --- Keyboard: Escape (FR-78 / 設計書 §D.4). Active while a session runs.
   //
   // **ConflictPaused では降りる**（増分 5 の手直し B1 で分ける・結ぶ・穴あけへ揃えた）。
-  // そこでは競合解決の板が Escape の持ち主で、道具側が対象を離すと、板が閉じたあとの
-  // ホストの再武装が拾うものを失う。
+  // そこでは競合解決の板が Escape の持ち主で、道具側が対象を離すと、板を閉じたあとに
+  // 戻る先（選んだままの対象）が無くなる（B491）。
   useToolKeydown({
     active: reparent.flow !== REPARENT_FLOW.Idle &&
       reparent.flow !== REPARENT_FLOW.ConflictPaused,
@@ -703,6 +704,11 @@ export function ReparentToolController<S>(
   // 確定欄は 176px ＝ U-8 の下限（幅 60px）で 2 つが限度なので、［確定］［やめる］だけを
   // 置き、残りは設定欄へ差し込む（増分 3 の `add-undo` と同じ形）。**testid は 1 つも
   // 変えていない**（T-1: 役割で維持する。置き場が移っただけ）。
+  // 重なりの解決をやめて戻った後は、前に選んでいた枝で開く（B491）。地図で行き先を選び直していたら既存から選ぶ枝。
+  const resumedChoice =
+    reparent.newParentId === null && reparent.carriedChoice !== null
+      ? reparent.carriedChoice.decision.kind
+      : REPARENT_CHOICE.Existing;
   const reparentCommit = useMemo(
     () => [
       {
@@ -714,7 +720,7 @@ export function ReparentToolController<S>(
         // 親にしたい人はここへ辿り着けなかった** ―― いまは押すと 3 択の板が開き、親は
         // 台帳と同じツリーから選べる。
         disabled: reparent.targetIds.length === 0,
-        onClick: () => setOptionsChoice(REPARENT_CHOICE.Existing),
+        onClick: () => setOptionsChoice(resumedChoice),
       },
       {
         id: 'cancel',
@@ -726,7 +732,7 @@ export function ReparentToolController<S>(
     // **同一性を安定させる**（増分 5 の手直し B3 の注記 7）。依存に道具の戻り値を
     // 丸ごと入れると **毎レンダー新しい配列と新しい関数**になり、帯への押し込みが
     // 毎回走る（`setCommit` は `onClick` を同一性で見るので常に「違う」になる）。
-    [reparent.targetIds.length, reparent.cancel],
+    [reparent.targetIds.length, reparent.cancel, resumedChoice],
   );
   const reparentExtras = useMemo(
     () => (
@@ -851,6 +857,7 @@ export function ReparentToolController<S>(
           plan={reparent.plan}
           initialChoice={optionsChoice}
           initialParentId={reparent.newParentId}
+          carried={reparent.carriedChoice}
           eligibility={eligibility}
           message={reparent.message}
           committing={deferred.busy}

@@ -2672,8 +2672,8 @@ export function App(): JSX.Element {
   // (ConflictsPending) the controller's onConflicts hands us the pending result +
   // the proposal-bound applyResolutions adapter + a shapes lookup; we hold them in
   // state and mount {@link ConflictResolutionModal}. On commit we record ONE undo
-  // unit and re-arm the paused tool; on cancel the add tool steps back to drawing with its
-  // points kept (B491), and the other tools are re-armed (their draft is discarded, 教訓 5.2).
+  // unit and re-arm the paused tool; on cancel the paused tool steps back to where it was
+  // before 確定, with its points / targets kept (B491).
   const [conflictState, setConflictState] = useState<ConflictPending | null>(null);
   // 範囲6・止める3: 重なり画面で止まっている確定（適用中を含む）は、文書が保存済みでも
   // 終了・入れ替えの確認で数える。道具側の asksOnToolSwitch 等へ足すと、適用直後の

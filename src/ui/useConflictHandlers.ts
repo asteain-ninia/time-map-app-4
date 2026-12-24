@@ -79,9 +79,10 @@ export interface ConflictPending {
    */
   readonly unperformedRequest?: SaveNavigationKind;
   /**
-   * キャンセルしたときに、止まっていた道具を 1 つ前の段へ戻す口（B491。追加の道具は点を打つ局面へ
-   * 戻る）。あれば道具を構え直さない ―― 構え直すと描いたものが全部消える。適用したときは今までどおり
-   * 構え直す。`cancelledText` は、そのとき状態行に出す文（何が残っていて次に何ができるか）。
+   * キャンセルしたときに、止まっていた道具を確定を押す前へ戻す口（B491。所有者の裁定 2026-12-23）。追加・分割・
+   * 穴あけは点を打つ局面へ、輪郭・結合・所属変更は対象を持ったままへ戻る。構え直すと描いたもの・選んだものが
+   * 全部消えるので、構え直すのは適用したときだけ。`cancelledText` は、戻ったときに状態行に出す文（何が残って
+   * いて次に何ができるか）。
    */
   readonly resumeTool?: { readonly run: () => void; readonly cancelledText: string };
   /**
@@ -219,12 +220,21 @@ export interface ConflictHandlers {
     unperformed?: SaveNavigationKind,
     resumeDrawing?: () => void,
   ) => void;
-  readonly onKnifeConflicts: (result: ProcessResult<DomainRoot>, proposal: EditProposal<SplitEditProposal>) => void;
-  readonly onMergeConflicts: (result: ProcessResult<DomainRoot>, proposal: EditProposal<MergeProposal>) => void;
+  readonly onKnifeConflicts: (
+    result: ProcessResult<DomainRoot>,
+    proposal: EditProposal<SplitEditProposal>,
+    resume: () => void,
+  ) => void;
+  readonly onMergeConflicts: (
+    result: ProcessResult<DomainRoot>,
+    proposal: EditProposal<MergeProposal>,
+    resume: () => void,
+  ) => void;
   readonly onReparentConflicts: (
     result: ProcessResult<DomainRoot>,
     proposal: EditProposal<AffiliationSnapshot>,
     source: ReparentTargetSource,
+    resume: () => void,
   ) => void;
   readonly onRingEditConflicts: (
     result: ProcessResult<DomainRoot>,
@@ -232,7 +242,11 @@ export interface ConflictHandlers {
     drawnShape: boolean,
     resume?: () => void,
   ) => void;
-  readonly onDrillConflicts: (result: ProcessResult<DomainRoot>, proposal: EditProposal<DrillEditProposal>) => void;
+  readonly onDrillConflicts: (
+    result: ProcessResult<DomainRoot>,
+    proposal: EditProposal<DrillEditProposal>,
+    resume: () => void,
+  ) => void;
   readonly shapesFor: (conflict: Conflict, trialState: DomainRoot) => ConflictShapes;
   readonly onConflictCommitted: (result: ProcessResult<DomainRoot>) => void;
   readonly onConflictCancel: () => void;
@@ -346,7 +360,7 @@ export function useConflictHandlers({
   );
 
   const onKnifeConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<SplitEditProposal>) => {
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<SplitEditProposal>, resume: () => void) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the inheritor (SplitEditProposal.touchedFeatureIds[0]) on commit, the
       // SAME preference a direct knife commit uses (教訓 5.11 / split selection).
@@ -359,13 +373,14 @@ export function useConflictHandlers({
         drawnShape: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: inheritorId },
+        resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToDrawing },
       });
     },
     [knifeBootstrap],
   );
 
   const onMergeConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<MergeProposal>) => {
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<MergeProposal>, resume: () => void) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the result feature on commit, the SAME preference a direct merge
       // commit uses (教訓 5.11 / merge selection retention).
@@ -377,6 +392,7 @@ export function useConflictHandlers({
         spendsMarks: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.resultFeatureId },
+        resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToTool },
       });
     },
     [mergeBootstrap],
@@ -387,6 +403,7 @@ export function useConflictHandlers({
       result: ProcessResult<DomainRoot>,
       proposal: EditProposal<AffiliationSnapshot>,
       source: ReparentTargetSource,
+      resume: () => void,
     ) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the reparented target on commit, the SAME preference a direct reparent
@@ -401,6 +418,7 @@ export function useConflictHandlers({
         ...(source === REPARENT_TARGET_SOURCE.Marked ? { spendsMarks: true as const } : {}),
         anchorTime: proposal.anchorTime,
         ...(targetId !== undefined ? { preference: { featureId: targetId } } : {}),
+        resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToTool },
       });
     },
     [reparentBootstrap],
@@ -436,7 +454,7 @@ export function useConflictHandlers({
   );
 
   const onDrillConflicts = useCallback(
-    (result: ProcessResult<DomainRoot>, proposal: EditProposal<DrillEditProposal>) => {
+    (result: ProcessResult<DomainRoot>, proposal: EditProposal<DrillEditProposal>, resume: () => void) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the NEW feature on commit, the SAME preference a direct drill commit
       // uses (教訓 5.11 / drill selection — the新地物 is the主役 of FR-45).
@@ -447,6 +465,7 @@ export function useConflictHandlers({
         drawnShape: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.newFeature.id },
+        resumeTool: { run: resume, cancelledText: RESOLVED_STRINGS.cancelledBackToDrawing },
       });
     },
     [drillBootstrap],

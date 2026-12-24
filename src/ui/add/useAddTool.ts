@@ -64,6 +64,7 @@ import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId, VertexId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
+import { typedFieldsOf, type TypedFields } from './add-draft-store';
 import { ADD_STRINGS, ADD_TEXT, shapeRejectionMessage } from './strings';
 import { withReportHint } from '../strings';
 
@@ -254,9 +255,7 @@ export interface UseAddToolState {
  * 保存が重なりで止まった・断られた後に、点を打つ局面へ戻るとき持ち越す入力（B491）。名前の欄は
  * 局面が変わると外れるので、保存に渡された値をここで覚える。描きかけを捨てたら一緒に捨てる。
  */
-export interface AddCarriedFields {
-  readonly name: string;
-  readonly kindLabel: string;
+export interface AddCarriedFields extends TypedFields {
   /** 保存のときに選ばれていた上位領域（選んでいなければ未選択のまま）。 */
   readonly parent: ParentSelection;
 }
@@ -659,8 +658,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       });
       // 止まった・断られたときに点を打つ局面へ戻れるよう、渡された入力を覚える（B491）。
       const typed: AddCarriedFields = {
-        name: properties.attributes.name,
-        kindLabel: properties.kindLabel ?? '',
+        ...typedFieldsOf(properties),
         parent: parentChosenByUserRef.current ? current.parent : PARENT_UNSET,
       };
       const accept = (result: ProcessResult<S>): void => {

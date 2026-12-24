@@ -202,6 +202,10 @@ export const RAW_PARENT_ID_READ_FILES = {
   'src/ui/property/anchor-diff.ts': '錨と錨の差分。記録どうしの比較なので生の値が正しい',
   'src/ui/property/useEndHere.ts':
     '「終わったことにする」の断りの親の名前はその年で引き直す（featureByIdAt。居なければ記録の持ち主へ落ちる）。後の記録の所属（laterAffiliations）は、その記録の年で名前を引く',
+  'src/ui/merge/MergeOptionsDialog.tsx':
+    '地物の記録ではなく、ダイアログで選んだまとめ方（MergeCarriedChoice）の値。その年の候補に居なければ既定へ戻す',
+  'src/ui/reparent/useReparentTool.ts':
+    '地物の記録ではなく、確定へ渡した行き先の選択（ParentDecision）の値。重なりの画面をやめたとき、選んでいた行き先へ戻す',
   'src/ui/reparent/ParentTreePicker.tsx': '親選びの木の材料へ記録の所属を写す。木は森（buildForest）で組む',
   'src/ui/reparent/record-preview.ts': '試した提案で新設する段のIDをたどり、差分の直轄領の記録が指す上位領域の記録名を parentLookAt で読む。実効の親子や存在の断面は判定しない',
   'src/ui/property/unend-confirm.ts':

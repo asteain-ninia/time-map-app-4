@@ -30,6 +30,9 @@ export const MAP_FOCUS_ONLY_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId
  * 「持つ／終える」の切り替えは、押しっぱなしだと回数の偶奇で最後の状態が毎回変わる。
  */
 export const NO_REPEAT_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
+  // Escape は 1 回の打鍵で 1 段だけ戻る（B491）。ダイアログを閉じた Escape の繰り返しが届いて、選択を外し、
+  // 道具まで降ろすと、戻ったばかりの対象が消える。道具の側の段は `useToolKeydown.ts` が同じ規則で止める。
+  COMMAND_ID.EditDeselect,
   COMMAND_ID.ToolsSurvey,
   // 道具の単一キーも押しっぱなしで繰り返さない（B65）。構えるだけなので繰り返しても
   // 状態は変わらないが、描きかけを捨てる確認の板が出たあとに繰り返しが届く形を作らない。

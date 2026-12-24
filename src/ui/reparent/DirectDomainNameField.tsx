@@ -35,9 +35,17 @@ export function directDomainPreviewLine(preview: DirectDomainPreview, typed: str
  * 欄の値（2 つの板が共有する）。入れた名前は、入れたときの直轄領の持ち主（行き先の末端）に結び付けて持つ。
  * 行き先を別の地物に選び直すと欄は空（その地物の既定の名前）に戻り、前の地物のために入れた名前を確定へ渡さない
  * （お手紙 2026-12-10 の指摘 4。進め役の仮決定）。欄が出ていない（`preview` が null）ときの値も空。
+ * `carried` は、重なりの解決をやめて戻ってきたときの、前に入れた名前とその持ち主（B491。欄を開いたときだけ読む）。
  */
-export function useDirectDomainName(preview: DirectDomainPreview | null): readonly [string, (value: string) => void] {
-  const [typed, setTyped] = useState<{ readonly ownerId: FeatureId; readonly value: string } | null>(null);
+export function useDirectDomainName(
+  preview: DirectDomainPreview | null,
+  carried?: { readonly ownerId: FeatureId | undefined; readonly value: string | undefined },
+): readonly [string, (value: string) => void] {
+  const [typed, setTyped] = useState<{ readonly ownerId: FeatureId; readonly value: string } | null>(
+    carried?.ownerId === undefined || carried.value === undefined
+      ? null
+      : { ownerId: carried.ownerId, value: carried.value },
+  );
   const ownerId = preview?.ownerId;
   const value = ownerId !== undefined && typed?.ownerId === ownerId ? typed.value : '';
   const setValue = useCallback(

@@ -42,7 +42,9 @@ import {
   type AffiliationRejected,
   type MovedTargetPlan,
   type ParentDecision,
+  PARENT_DECISION,
 } from '../../domain/affiliation/index';
+import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import {
   toAffiliationEditProposal,
   type AffiliationSnapshot,
@@ -57,6 +59,7 @@ import type {
   ResolveAnchorTime,
   ResolveVertexStore,
 } from '../shell/tool-ports';
+import { useCarriedWithTargets } from '../shell/useCarriedWithTargets';
 
 // --- Layer-crossing ports (the contracts; 教訓 5.33 / 5.34) ------------------
 
@@ -105,11 +108,15 @@ export interface UseReparentToolOptions<S> {
     snapshot: AffiliationSnapshot,
     source: ReparentTargetSource,
   ) => void;
-  /** Host conflict handler (FR-62): open the conflict-resolution flow. */
+  /**
+   * Host conflict handler (FR-62): open the conflict-resolution flow. `resume` は、重なりの解決を
+   * やめたときに宿主が呼ぶ口（B491）。対象と行き先を選んだまま、確定を押す前へ戻る。
+   */
   readonly onConflicts?: (
     result: ProcessResult<S>,
     proposal: EditProposal<AffiliationSnapshot>,
     source: ReparentTargetSource,
+    resume: () => void,
   ) => void;
   /**
    * Run the host's EXPLICIT-CANCEL contract (Escape / キャンセルボタン) — the composition
@@ -161,6 +168,16 @@ export type ReparentTargetSource =
 
 export type ReparentFlow = (typeof REPARENT_FLOW)[keyof typeof REPARENT_FLOW];
 
+/**
+ * 重なりで止まった所属変更に渡された、ダイアログの選択（B491）。重なりの解決をやめて確定を押す前へ戻った後、もう一度
+ * ダイアログを開いたら入れ直す。
+ */
+export interface ReparentCarriedChoice {
+  readonly decision: ParentDecision;
+  readonly directDomainNameOverride?: string | undefined;
+  readonly carryAcrossAbsence?: CarryAcrossAbsence | undefined;
+}
+
 export interface UseReparentToolState {
   readonly flow: ReparentFlow;
   /**
@@ -195,6 +212,8 @@ export interface UseReparentToolState {
    * existing-parent の canConfirm とは独立 (教訓 5.26).
    */
   readonly canConfirmNone: boolean;
+  /** 持ち越しているダイアログの選択（B491）。止まったときの対象が 1 つも残っていなければ null。 */
+  readonly carriedChoice: ReparentCarriedChoice | null;
 }
 
 export interface UseReparentToolActions<S> {
@@ -292,6 +311,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   );
   const [pickedParentId, setPickedParentId] = useState<FeatureId | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [carriedChoice, setCarriedChoice] = useCarriedWithTargets<ReparentCarriedChoice>(targetIds);
   const targetId = targetIds[0] ?? null;
   // 選んだ行き先がいまの年に存在しなければ、まだ選んでいないのと同じに扱う（存在する年へ戻れば戻る）。下位領域が
   // 居ないだけの集約地物は、その年の記録にあるので行き先にできる。
@@ -528,7 +548,15 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         case PROCESS_STATUS.ConflictsPending:
           consumedTargets.current = targets;
           setFlow(REPARENT_FLOW.ConflictPaused);
-          onConflicts?.(processResult, editProposal, source);
+          onConflicts?.(processResult, editProposal, source, () => {
+            // 確定を押す前へ戻るので、同じ対象をもう一度確定できるようにする。
+            consumedTargets.current = null;
+            setFlow(REPARENT_FLOW.PickParent);
+            // 選んでいた行き先は、地図で選んだのと同じ所へ戻す（上の帯・地図の強調・ダイアログの初期値が付いてくる）。
+            // 新しく作る・最上位へのときは空にし、地図で行き先を選び直したら既存から選ぶ枝が開くようにする。
+            setPickedParentId(decision.kind === PARENT_DECISION.Existing ? decision.parentId : null);
+            setCarriedChoice({ decision, ...commitOptions });
+          });
           // 競合の板が次の一手を持つので、3 択の板は畳んでよい。
           return true;
         case PROCESS_STATUS.Rejected:
@@ -546,6 +574,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       onConflicts,
       reset,
       refuseCommit,
+      setCarriedChoice,
     ],
   );
 
@@ -624,6 +653,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     message,
     canConfirm,
     canConfirmNone,
+    carriedChoice,
     start,
     setTargets,
     resetForSwitch,

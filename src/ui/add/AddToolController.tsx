@@ -72,7 +72,7 @@ import { selectionDisplacesDrawing, shouldAnnounceUnconfirmedDrawingExit } from 
 import { useDraftGate } from '../shell/useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from '../shell/useDraftTimeGate';
 
-import { AddDraftStore } from './add-draft-store';
+import { AddDraftStore, initialFieldsOf } from './add-draft-store';
 import { SnapOptions } from './SnapOptions';
 import { ADD_STRINGS, type SaveNavigationKind } from './strings';
 import { addToolKindFor } from './tool-kind';
@@ -1195,9 +1195,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       parentCandidates: parentCandidates ?? [],
       defaultParentId: formParentId,
       currentYear: currentTime.year,
-      ...(carriedFields !== null
-        ? { initialName: carriedFields.name, initialKindLabel: carriedFields.kindLabel }
-        : {}),
+      ...initialFieldsOf(carriedFields),
       onChooseParent: (featureId: FeatureId | null) =>
         chooseParent(featureId === null ? PARENT_TOP_LEVEL : parentSelection(featureId), true),
       onSave: runSave,
