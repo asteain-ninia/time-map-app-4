@@ -38,11 +38,11 @@
 //   | 設定の保存で年が範囲へ寄る・姿が変わる      | 捨てる前に聞く   | 設定の画面の中で、保存する前に出す（B400・B492） |
 //   | 形を確定して名前の入力へ進む                | 隠して残す       | 出さない（B415。確認は右の欄の外に出るので、立っても隠したまま） |
 //
-// **注記（プロジェクトの読み込み）**: 読み込みは選択を消すので、この画面からは
-// 「編集対象が変わった」と見分けが付かない。素性欄へ「いま読み込んだ」を伝える合図が
-// まだ無いためで、結果として確認が出る（捨てはする＝K-5 は守られる）。ただし
-// ［元の場所へ戻る］は新しいプロジェクトに居ない地物を選び直すので、
-// 「選択された地物が見つかりません」になる。合図を通すのは増分 6（現状.md に申し送り）。
+// **注記（プロジェクトの読み込み）**: 読み込みは選択を消すので、確認は
+// 「編集対象が変わった」経路で出る（捨てはする＝K-5 は守られる）。打ちかけた
+// 時点の読み込み回数（`projectLoadNonce`）を出所に覚え、開き直した後は
+// ［元の場所へ戻る］を押せなくして理由を言う（B32。新しいプロジェクトに同じ
+// id の地物が居ても、それは打っていた地物ではない）。
 //
 // 確認は画面全体を覆う（器はほかの確認と同じ `ImpactConfirmDialog`。出すのは
 // `PropertyDraftConfirm`）。答えるまで、地図・一覧・時間軸・設定・鍵盤のどれも背後へ届かない。
@@ -241,6 +241,8 @@ interface DraftOrigin {
   readonly anchorId: AnchorId | null;
   readonly time: TimePoint;
   readonly featureName: string;
+  /** 打ちかけた時点のプロジェクトの読み込み回数。開き直すと戻り先は別のプロジェクトになる（B32）。 */
+  readonly projectLoadNonce: number;
   /** 記録を変える操作の途中で止めたとき、［入力中の内容を捨てる］のあとに続ける手（B156）。 */
   readonly then?: (() => boolean | void) | undefined;
   /** 真なら、続ける手が通ったときだけ入力を捨てる（断られたら入力を残す。B423）。 */
@@ -338,6 +340,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const currentTime = useStore(store, (s) => s.currentTime);
   const timelineMin = useStore(store, (s) => s.timelineMin);
   const timelineMax = useStore(store, (s) => s.timelineMax);
+  const projectLoadNonce = useStore(store, (s) => s.projectLoadNonce);
   // The committed domain root (F1). Subscribed here so the panel re-renders on a
   // committed-domain swap AND so the memos below can key on it — an edit swaps the
   // root but leaves the selection + the current time unchanged, and the production
@@ -565,8 +568,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       anchorId: effectiveAnchorId,
       time: currentTime,
       featureName: shownName(feature),
+      projectLoadNonce,
     };
-  }, [targetFeatureId, feature, effectiveAnchorId, currentTime]);
+  }, [targetFeatureId, feature, effectiveAnchorId, currentTime, projectLoadNonce]);
   // 編集対象の同一性: 地物 × 錨 × **年**。年を鍵に入れるのは、錨が 1 本しか無い地物でも
   // 「1200 年で打って 1500 年へ移った」ら保存の行き先が変わるからである（N-04）。
   const editTargetKey = propertyEditorKey(targetFeatureId, effectiveAnchorId, currentTime.year);
@@ -591,7 +595,6 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // cleared by ONLY four契機 — a same-operation re-save attempt, an explicit
   // dismiss, a妥当値での再保存成功, or 別の書類の読み込み・新規作成（B534）.
   const [message, setMessage] = useState<string | null>(null);
-  const projectLoadNonce = useStore(store, (s) => s.projectLoadNonce);
   useEffect(() => setMessage(null), [projectLoadNonce]);
   // N-04: 打ちかけを捨てる前の確認。null なら確認は出ていない。
   const [pendingDiscard, setPendingDiscard] = useState<DraftOrigin | null>(null);
@@ -889,19 +892,26 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const originOutsideTimeline = returnTime !== undefined &&
     clampToRange(returnTime, timelineMin, timelineMax, calendar) !== returnTime;
   const keepInPlace = pendingDiscard?.deselectApproval !== undefined;
-  const keepUnavailableReason = keepInPlace ? null : keepUnavailable
-    ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
-    : originOutsideTimeline ? PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline : null;
+  // 打ちかけの間にプロジェクトを開き直したら、戻り先はもう無い（B32）。新しい
+  // プロジェクトに同じ id の地物が居ても、それは打っていた地物ではない。
+  const projectLoadedSinceDraft =
+    pendingDiscard !== null && pendingDiscard.projectLoadNonce !== projectLoadNonce;
+  const keepUnavailableReason = projectLoadedSinceDraft
+    ? PROPERTY_STRINGS.draftDiscardKeepProjectLoaded
+    : keepInPlace ? null : keepUnavailable
+      ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
+      : originOutsideTimeline ? PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline : null;
 
   /** 打ちかけを続けるために、打っていた場所へ戻る。 */
   const returnToDraftOrigin = useCallback(() => {
     const origin = pendingDiscard;
     setPendingDiscard(null);
     if (origin === null || returnTime === undefined || origin.deselectApproval !== undefined) return;
+    if (origin.projectLoadNonce !== projectLoadNonce) return;
     store.getState().setCurrentTime(returnTime, TIME_CHANGE_SOURCE.AnchorSync, () => {
       if (origin.featureId !== targetFeatureId) store.getState().setActiveFeature(origin.featureId);
     });
-  }, [pendingDiscard, store, targetFeatureId, returnTime]);
+  }, [pendingDiscard, store, targetFeatureId, returnTime, projectLoadNonce]);
 
   // 確認は、地物が解決できないときにも出す（選択が外れた・その年に地物が居なくなった経路でも
   // 打ちかけは失われうる）。答えの手は毎描画で最新を指す。
