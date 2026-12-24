@@ -11,6 +11,7 @@
 // Mounted in the 上部バー beside the 経度シフト so the two view controls 併存する
 // (FR-43「グローバル深度スライダーと併存する」).
 
+import { DepthNumberInput } from '../shell/DepthNumberInput';
 import { DISPLAY_CONTROL_STRINGS } from '../shell/index';
 import { Tooltip } from '../shell/Tooltip';
 
@@ -163,17 +164,12 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
             live — disabled (not hidden) otherwise, so the group's width is constant. */}
         <label className="global-depth__focus-depth">
           <span>{DISPLAY_CONTROL_STRINGS.focusDepthLabel}</span>
-          <input
-            type="number"
-            data-testid="depth-focus-depth"
-            aria-label={DISPLAY_CONTROL_STRINGS.focusDepthLabel}
-            min={0}
-            step={1}
+          <DepthNumberInput
+            testId="depth-focus-depth"
+            ariaLabel={DISPLAY_CONTROL_STRINGS.focusDepthLabel}
             disabled={!focusActive}
             value={focusDepth}
-            onChange={(e) =>
-              onFocusDepth(Math.max(0, Math.round(Number(e.target.value))))
-            }
+            onCommit={onFocusDepth}
           />
         </label>
 

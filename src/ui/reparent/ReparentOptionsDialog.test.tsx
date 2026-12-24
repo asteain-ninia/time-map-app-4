@@ -597,9 +597,10 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
     fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
     expect(screen.getByTestId('reparent-create-terminal-pick-absent-gone')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-gone'));
-    expect(screen.getByTestId('reparent-preview').textContent).toContain(
-      REPARENT_STRINGS.previewAbsentDestination('agg-gone'),
-    );
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).toContain(REPARENT_STRINGS.previewAbsentDestination('agg-gone'));
+    // 置き場の記録が増えることは、確定の試しの差分で言う（B485。検査は
+    // b485-record-preview.test.tsx）。
   });
 
   it('候補として選べない存在しない集約地物は、理由の行を出して確定させない', () => {
@@ -618,6 +619,9 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
     expect(h.onConfirm).not.toHaveBeenCalled();
   });
 });
+
+// B485（置き場の記録が増えることを予告が言う）は、固定文ではなく確定の試しの
+// 差分で言う形になったため、検査は b485-record-preview.test.tsx にある。
 
 // B191: 上位領域がその年に存在しないとき、その下位領域は最上位と読む。確定はその年に居ない上位領域に記録を
 // 足さないので、予告も「元の上位領域」を言わない。

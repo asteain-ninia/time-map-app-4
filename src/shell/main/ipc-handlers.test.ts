@@ -410,6 +410,18 @@ describe('handlers take shared args and return shared return types (受け入れ
     expect(deps.currentPath.get()).toBe('/d/c.gimoza');
   });
 
+  it('保存先の窓自体が失敗したら、例外で返さず write-failed で返す（画面側が知らせを出せる形）', async () => {
+    const { deps, disk } = makeDeps();
+    deps.dialog.showSaveDialog = vi.fn(async () => {
+      throw new Error('dialog unavailable');
+    });
+    const res = await handleSaveAs(deps, makeSaveReq());
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toBe('write-failed');
+    expect(disk.size).toBe(0);
+  });
+
   it('Save returns cancelled when the dialog is dismissed', async () => {
     const { deps } = makeDeps({
       dialog: {

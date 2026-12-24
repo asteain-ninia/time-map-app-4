@@ -99,10 +99,11 @@ import { BackupListDialog } from './BackupListDialog';
 import { FILE_DROP_STRINGS, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import type { RepairChoices, TriedRepair } from './repair-flow';
 import { buildRepairNamer, type RepairNamer } from './repair-names';
-import { readProjectDrawing } from '../shell/project-drawing';
+import { readPausedChange, readProjectDrawing } from '../shell/project-drawing';
 import type { AddDraftStore } from '../add/add-draft-store';
 import type { PropertyDraftStatusStore } from '../property/draft-status';
 import type { LedgerDraftStatusStore } from '../discovery/ledger-draft-status';
+import type { SettingsDraftStatusStore } from '../settings/settings-draft-status';
 import type { ReplacementPrompt, UnsavedChoice } from './unsaved-guard';
 
 /** Supply the camera clamp range to U17 (the renderer host). */
@@ -162,6 +163,8 @@ export interface FileOpsControllerProps {
   readonly ledgerDraftStatus?: Pick<
     LedgerDraftStatusStore, 'readReplacementDraft' | 'hold' | 'discardForReplacement'
   >;
+  /** 設定の画面で変えて［保存］していない値（B447）。終了の確認が数える。 */
+  readonly settingsDraftStatus?: Pick<SettingsDraftStatusStore, 'readDraft'>;
   /** The U20 command registry the ファイル menu / shortcuts dispatch through. */
   readonly registry: CommandRegistry;
   /** U15 typed IPC. Defaults to `window.timeMapApi` (the only file-I/O path). */
@@ -355,7 +358,7 @@ function sameWrittenSnapshot(a: WrittenSnapshot, b: WrittenSnapshot): boolean {
 
 export function FileOpsController(props: FileOpsControllerProps): JSX.Element | null {
   const { store, registry, calendar, supplyZoomRange, registerWindowClose, registerDropTarget,
-    addDraftStore, propertyDraftStatus, ledgerDraftStatus } = props;
+    addDraftStore, propertyDraftStatus, ledgerDraftStatus, settingsDraftStatus } = props;
   const api = useMemo(() => liveApi(props.api), [props.api]);
 
   // The file-operation SAVE CONTEXT (spec §D): one value swapped wholesale on new
@@ -1176,16 +1179,19 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         const snapshot = currentSnapshot(state, loadedAssetsRef.current);
         return {
           drawing: readProjectDrawing(store),
+          pausedChange: readPausedChange(store),
           drawingFields: addDraftStore?.readReplacementFields() ?? null,
           propertyDraft: propertyDraftStatus?.readReplacementDraft() ?? null,
           ledgerDraft: ledgerDraftStatus?.readReplacementDraft() ?? null,
+          // 選んで［保存］を待つ背景地図の画像も、設定の画面の保存していない値である。
+          settingsDraft: settingsDraftStatus?.readDraft() ?? staging.peek(),
           nonce: state.projectLoadNonce,
           matchesCurrentContents: () =>
             sameWrittenSnapshot(snapshot, currentSnapshot(store.getState(), loadedAssetsRef.current)),
         };
       },
     }),
-    [host, addDraftStore, propertyDraftStatus, ledgerDraftStatus, store],
+    [host, addDraftStore, propertyDraftStatus, ledgerDraftStatus, settingsDraftStatus, staging, store],
   );
 
   // --- 上書き保存の前に行き先を見せる（設計書 §H.6 / 実装計画 増分 1 の中身 3）------

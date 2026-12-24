@@ -43,7 +43,7 @@ import {
 } from '../shell/index';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { DRAFT_LOSS_CAUSE, type DraftLostHandler } from '../shell/useDraftTimeGate';
-import { SettingsDialog } from '../settings/index';
+import { SettingsDialog, type SettingsDialogProps } from '../settings/index';
 import type { BackupSettingsPort, SettingsStorePort } from '../settings/index';
 import {
   DIAGNOSTICS_STRINGS,
@@ -135,6 +135,8 @@ export interface HelpToolsControllerProps {
    * プロジェクト設定の打ちかけを捨てたときに呼ぶ（B215）。
    */
   readonly onDraftLost?: DraftLostHandler;
+  /** 設定の画面で変えて［保存］していない値を、終了の確認へ知らせる口（B447）。ここは渡すだけ。 */
+  readonly settingsDraftStatus?: SettingsDialogProps['draftStatus'];
 }
 
 /**
@@ -246,6 +248,7 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
           canEdit={editable}
           onClose={close}
           backupPort={backupPort}
+          draftStatus={props.settingsDraftStatus}
           {...(props.onRequestBasemapReplace !== undefined
             ? { onRequestBasemapReplace: props.onRequestBasemapReplace }
             : {})}

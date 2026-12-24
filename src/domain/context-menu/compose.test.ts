@@ -52,6 +52,8 @@ interface BuildOpts {
   readonly emphasizedByAxis?: ReadonlySet<FeatureId>;
   /** FR-57: いま見ている年に錨があるか (「この年に錨を作る」の有効/無効だけを決める任意の入力)。 */
   readonly hasAnchorAtCurrentTime?: boolean;
+  /** 対象の印（増分 7）。 */
+  readonly marked?: ReadonlySet<FeatureId>;
 }
 
 function build(opts: BuildOpts): ComposeInput {
@@ -75,6 +77,7 @@ function build(opts: BuildOpts): ComposeInput {
     ),
     // 未指定のときは ComposeInput でも未指定のまま渡す (既定 = 有効で出す, の分岐を潰さない)。
     hasAnchorAtCurrentTime: opts.hasAnchorAtCurrentTime,
+    markedFeatureIds: opts.marked,
   };
 }
 
@@ -273,6 +276,25 @@ describe('composeContextMenu — 受け入れ基準 5: 項目の種別識別子�
     expect(merge?.enabled).toBe(false);
     if (merge && !merge.enabled) {
       expect(typeof merge.disableReason).toBe('string');
+    }
+  });
+
+  // B479: 結合の道具は 2 件以上の印を対象にする。押した地物がその中にあるときだけ押せる。
+  it.each([
+    ['印なし', [], DISABLE_REASON.MergeNeedsMoreTargets],
+    ['印が 1 件', ['a'], DISABLE_REASON.MergeNeedsMoreTargets],
+    ['押した地物を含む 2 件', ['a', 'b'], null],
+    ['押した地物を含まない 2 件', ['b', 'c'], DISABLE_REASON.MergeTargetNotMarked],
+  ] as const)('結合: %s', (_name, marked, reason) => {
+    const kinds = new Map([[fid('a'), FEATURE_KIND.Leaf]]);
+    const opts = { kinds, marked: new Set(marked.map(fid)) };
+    const byBody = composeContextMenu(build({ ...opts, activeFeature: fid('a') }));
+    const byVertex = composeContextMenu(build({
+      ...opts, vertexIds: new Set([vid('v1')]), owners: new Map([[vid('v1'), fid('a')]]),
+    }));
+    for (const result of [byBody, byVertex]) {
+      const merge = asMenu(result).items.find((i) => i.kind === MENU_ITEM_KIND.Merge);
+      expect(merge).toMatchObject(reason === null ? { enabled: true } : { enabled: false, disableReason: reason });
     }
   });
 });
