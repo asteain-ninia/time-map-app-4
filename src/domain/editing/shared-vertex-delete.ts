@@ -38,7 +38,7 @@ function roleInFeature(feature: Feature, v: VertexId, store: VertexStore): RingR
   if (feature.kind !== FEATURE_KIND.Leaf) return 'absent';
   let role: RingRole = 'absent';
   for (const ring of feature.shape.rings) {
-    const r = roleInRing(ring.vertexIds, v, store);
+    const r = roleInRing(ring, v, store);
     if (r === 'corner') return 'corner';
     if (r === 'mid') role = 'mid';
   }
@@ -300,7 +300,7 @@ function isJunction(features: readonly Feature[], v: VertexId, store: VertexStor
   for (const f of features) {
     if (f.kind !== FEATURE_KIND.Leaf) continue;
     for (const ring of f.shape.rings) {
-      const role = roleInRing(ring.vertexIds, v, store);
+      const role = roleInRing(ring, v, store);
       if (role === 'mid') mid = true;
       else if (role === 'corner') corner = true;
     }

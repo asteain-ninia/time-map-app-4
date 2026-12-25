@@ -141,6 +141,15 @@ export function deterministicMint(
   };
 }
 
+/** {@link deterministicMint} を、初めて採番するときに作る（記録の全部の id を集めるので、何も書かない編集では作らない）。 */
+export function lazyMint(project: HistoriesHolder, alsoAvoid?: ReadonlySet<string>): (prefix: string) => string {
+  let minted: ((prefix: string) => string) | undefined;
+  return (prefix) => {
+    minted ??= deterministicMint(project, alsoAvoid);
+    return minted(prefix);
+  };
+}
+
 /**
  * その年の記録の断面の全部の地物と頂点（`hierarchy/existence.ts` の `recordedSliceAt`。同じ id の地物は先に見えた
  * ほう）。呼び手は全部、確定の途中の記録を読む書く側（直轄領の作り替え・後始末・延ばした期間の形）なので、存在の

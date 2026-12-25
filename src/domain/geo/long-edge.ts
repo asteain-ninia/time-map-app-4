@@ -80,6 +80,25 @@ export function longEdgeStartIndexes(
 }
 
 /**
+ * 半周以上の辺 a → b（連続の経度）を、短いほうでつなぐ並びで書けるように割る点。a から b への順に返す。数はいちばん
+ * 少なくする（1 周未満の辺なら 1 点、1 周の辺なら 2 点）。位置は辺の等分点で、西の端から数えて目盛りへ丸めるので、
+ * 辺の向き・輪の始点・周によらず同じになる。
+ */
+export function longEdgeSplitPoints(a: WorldCoordinate, b: WorldCoordinate): WorldCoordinate[] {
+  const [west, east] = a.lon < b.lon ? [a, b] : [b, a];
+  // 1 を足すのは、1 周に 1 目盛り足りない辺の等分点が、丸めでちょうど 180 度の辺を作らないようにするため。
+  const parts = Math.floor((2 * (toCell(east.lon) - toCell(west.lon) + 1)) / TURN_CELLS) + 1;
+  const out = Array.from({ length: parts - 1 }, (_, k) => {
+    const share = (from: number, to: number): number => from + Math.round(((to - from) * (k + 1)) / parts);
+    return createCoordinate(
+      share(toCell(west.lon), toCell(east.lon)) / QUANTIZE_SCALE,
+      share(toCell(west.lat), toCell(east.lat)) / QUANTIZE_SCALE,
+    );
+  });
+  return west === a ? out : out.reverse();
+}
+
+/**
  * 打った点を、直前の点から短いほうでつながる周回へ置く。
  * 経度の差が 180 度を超えていれば 360 度の倍数だけずらし、180 度以下なら `point` をそのまま返す。
  * ちょうど 180 度は短いほうが決まらないので動かさず、{@link longEdgeStartIndexes} が拒否する。

@@ -37,7 +37,7 @@ import {
   vertexCarryForwardTargets,
   type MovedVertexCarry,
 } from './vertex-carry-forward';
-import type { FeatureId, RingId, VertexId } from '../ids';
+import { asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
 import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
 import { colorInfoEqual } from '../attributes';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
@@ -64,6 +64,7 @@ import {
   computeEditedFeatures,
   citationsDropped,
 } from './anchor-write';
+import { lazyMint } from '../promotion/materialize-over-time';
 import { applyEdgeInsertToHistories } from './shared-edge-insert';
 import { followCitedVerticesAt, type VertexTrack } from './vertex-track-follow';
 import { withNeighbourVerticesOnSnappedEdges } from './apply-add-proposal';
@@ -394,6 +395,7 @@ function writeEditProposal(
   // 入れる**（再検証 重 2-1。押した地物の後ろの錨にも、隣の後ろの錨にも。錨の切れ目が
   // 隣どうしで違うと、入れないままでは後ろの年に T 字が残る）。
   if (snapshot.edgeInsert !== undefined) {
+    const mint = lazyMint(root, new Set(snapshot.vertices.map((v) => String(v.id))));
     histories = applyEdgeInsertToHistories(
       histories,
       snapshot.edgeInsert,
@@ -401,7 +403,11 @@ function writeEditProposal(
       movedVertices,
       anchorTime,
       calendar,
-      { extendAlongMovedEdges: true, marks: root.snapMarks },
+      {
+        extendAlongMovedEdges: true,
+        marks: root.snapMarks,
+        nextVertexId: () => asVertexId(mint('v')),
+      },
     );
   }
   // 境の途中で一直線に並ぶ頂点は、現在と後の年にその頂点を引く隣の面情報からも消す（問 22）。
