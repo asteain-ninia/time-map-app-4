@@ -462,12 +462,21 @@ function trackIdsUntil(origin: VertexId, track: VertexTrack, at: TimePoint, cale
   return ids;
 }
 
-/** その頂点が、id `id` でこの点に居たことがあるか（T の時点か、どれかの変化点）。 */
-function trackHeldAt(origin: VertexId, track: VertexTrack, id: VertexId, at: WorldCoordinate): boolean {
-  return (
-    (id === origin && samePointAcrossSeam(track.base, at)) ||
-    track.moves.some((move) => move.id === id && samePointAcrossSeam(move.coordinate, at))
-  );
+/** その頂点が、T から `at` の年までに、id `id` で点 `point` に居たことがあるか（`at` より新しい変化点は見ない）。 */
+function trackHeldPoint(
+  origin: VertexId,
+  track: VertexTrack,
+  id: VertexId,
+  point: WorldCoordinate,
+  at: TimePoint,
+  calendar: Calendar,
+): boolean {
+  if (id === origin && samePointAcrossSeam(track.base, point)) return true;
+  for (const move of track.moves) {
+    if (compareTime(move.start, at, calendar) > 0) break;
+    if (move.id === id && samePointAcrossSeam(move.coordinate, point)) return true;
+  }
+  return false;
 }
 
 /**
@@ -538,7 +547,7 @@ function alignSnapshotToTracks(
     const want = trackStateAt(origin, track, at, calendar);
     const stale = trackIdsUntil(origin, track, at, calendar).find((id) => {
       const body = id === want.id ? undefined : getVertex(snap.vertices, id);
-      return body !== undefined && trackHeldAt(origin, track, id, body.coordinate);
+      return body !== undefined && trackHeldPoint(origin, track, id, body.coordinate, at, calendar);
     });
     if (stale !== undefined && isCited(stale)) {
       // 同じ並びがその年の id も引いている（ここまでの付け替えで引くようになったものも含む）なら、付け替えると
