@@ -29,6 +29,7 @@ import {
   type TimeCheckResult,
 } from '../domain/consistency/index';
 import type { FeatureId, VertexId } from '../domain/ids';
+import type { VertexRemap } from '../domain/shared-vertex';
 import { dissolvedStayAt } from '../domain/affiliation/dissolved-direct-domain';
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import type { AddSnapshot } from '../domain/add/index';
@@ -665,8 +666,8 @@ export const createVertexDeleteBinding = (
 
 
 /**
- * 分割・穴あけ・結合の提案ごとの口（B364・B85）。違うのは片の id の集め方だけなので、そこだけを
- * 呼び手から受けて 1 本にする。関門は 2 つ:
+ * 分割・穴あけ・結合の提案ごとの口（B364・B85）。違うのは片の id の集め方と、長い辺の関門を結ぶかどうかなので、
+ * そこだけを呼び手から受けて 1 本にする。関門は 3 つ:
  * (1) 分けた片（分割の継承先と新しい片／穴をあけた元の地物と新しくできた地物）だけを
  *     見る形の関門。新しい片が使い回した頂点は後の年に隣と一緒に動く（B154）ので、
  *     確定する形の新しい自己交差・長さ 0 の辺を断る。もとから自分の辺に頂点が触れて
@@ -676,16 +677,29 @@ export const createVertexDeleteBinding = (
  *     ずれて穴がはみ出すことがあるので、片に限らず、変わった錨だけを比べ、新しく
  *     できた違反だけを断る。穴あけは範囲の頂点が格子の上にある分だけ丸めのずれは
  *     小さいが、共有辺へ頂点を入れる・後の錨へ配る経路は分割と同じなので、同じ関門を掛ける。
+ * (3) 長い辺の関門（B658。`remapOf` を渡す分割・穴あけだけ）。新しくできた地物が使い回した元の頂点は、より新しい年に
+ *     吸着先と一緒に動く（B154）。吸着先がその年に遠くにあると、分けた年には正しい輪の辺が経度の差 180 度以上になり、
+ *     世界を一周する輪として読まれる。地物の追加と同じ関門で、重なりの検出より前に断る（技術方針 §6.8）。隣の面情報の
+ *     輪は、形を変えずに切り口が入り、角の番号が付け替わるので、番号の対応を関門へ渡す（{@link carveLongEdgeHints}）。
+ *     結合には結ばない: 結果地物のより新しい年の形は、その年の主体の記録の形を合わせたもので、頂点の後追いでは
+ *     作らない。合わせた形の長い辺は、形を組む所が断る（`domain/merge/leaf-union.ts`）。
  */
 function carvePortsFor<Snapshot>(
   access: DomainRootAccess,
   ports: ConsistencyPorts<DomainRoot, Snapshot>,
   pieceIdsOf: (proposal: EditProposal<Snapshot>) => Iterable<FeatureId>,
+  remapOf?: (proposal: EditProposal<Snapshot>) => VertexRemap,
 ): (proposal: EditProposal<Snapshot>) => ConsistencyPorts<DomainRoot, Snapshot> {
   return (proposal) => {
     const pieces = new Set<FeatureId>(pieceIdsOf(proposal));
     return {
       ...ports,
+      ...(remapOf === undefined
+        ? {}
+        : {
+            checkConstraints: (resultState: DomainRoot) =>
+              longEdgeViolationsIntroduced(access.getRoot(), resultState, carveLongEdgeHints(remapOf(proposal))),
+          }),
       checkBeforeCommit: (finalState) => {
         const before = access.getRoot();
         const brokenShapes = ringShapeViolationsIntroduced(before, finalState).filter((v) => pieces.has(v.featureId));
@@ -694,6 +708,19 @@ function carvePortsFor<Snapshot>(
       },
     };
   };
+}
+
+/**
+ * 分割・穴あけの提案から、長い辺の関門が読む手がかりを取る: 付け替えた頂点の番号（後の番号 → 前の番号）。
+ *
+ * 関門は、形の変わった輪（切り口が入った隣の面情報の輪）を、編集の前の同じ輪と頂点の番号で突き合わせて測る。番号の
+ * 対応が無いと、同じ輪で番号が付け替わった角は前に無かった頂点として読まれ、その角がもとからちょうど 180 度の辺の端に
+ * あると、変えていないその辺を新しくできた長い辺と数える。
+ */
+function carveLongEdgeHints(remap: VertexRemap): LongEdgeHints {
+  const previousIdOf = new Map<VertexId, VertexId>();
+  for (const [from, to] of remap) if (from !== to) previousIdOf.set(to, from);
+  return { previousIdOf };
 }
 
 /**
@@ -710,10 +737,12 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Split),
   };
-  const portsFor = carvePortsFor(access, ports, (proposal) => [
-    proposal.snapshot.inheritorFeatureId,
-    ...proposal.snapshot.newFeatures.map((f) => f.id),
-  ]);
+  const portsFor = carvePortsFor(
+    access,
+    ports,
+    (proposal) => [proposal.snapshot.inheritorFeatureId, ...proposal.snapshot.newFeatures.map((f) => f.id)],
+    (proposal) => proposal.snapshot.vertexRemap,
+  );
   return assembleLiveBinding(access, ports, { portsFor, createRefusal: true, stopsWhereEditedStays: true });
 };
 
@@ -741,10 +770,12 @@ export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Drill),
   };
-  const portsFor = carvePortsFor(access, ports, (proposal) => [
-    proposal.snapshot.originalFeatureId,
-    proposal.snapshot.newFeature.id,
-  ]);
+  const portsFor = carvePortsFor(
+    access,
+    ports,
+    (proposal) => [proposal.snapshot.originalFeatureId, proposal.snapshot.newFeature.id],
+    (proposal) => proposal.snapshot.vertexRemap,
+  );
   return assembleLiveBinding(access, ports, { portsFor, createRefusal: true, stopsWhereEditedStays: true });
 };
 
