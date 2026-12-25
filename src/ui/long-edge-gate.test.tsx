@@ -157,6 +157,29 @@ describe('頂点や面を動かして、掴んでいない隣の辺が 180 度�
     expect(rig.root).toBe(before);
   });
 
+  it('吸着した先の頂点がより新しい年に遠くにあり、その年の辺が 185 度になるなら確定しない', () => {
+    // A の a1 を B の b0 に吸着する。B は 500 年から西へ離れた所にあり、吸着した頂点は 500 年から b0 と一緒にそこへ動く。
+    const a = [['a0', 0, 0], ['a1', 20, 0], ['a2', 20, 20], ['a3', 0, 20]] as const;
+    const b0 = [['b0', 25, 0], ['b1', 60, 0], ['b2', 60, 20]] as const;
+    const b5 = [['b0', -165, 0], ['b1', -100, 0], ['b2', -100, 20]] as const;
+    const rig = createEditRig(
+      [
+        hist('A', [{ year: 0, features: [leafOf('A', a.map((x) => x[0]))], vertices: verts(a) }]),
+        hist('B', [
+          { year: 0, features: [leafOf('B', b0.map((x) => x[0]))], vertices: verts(b0) },
+          { year: 500, features: [leafOf('B', b5.map((x) => x[0]))], vertices: verts(b5) },
+        ]),
+      ],
+      { zoom: 6 },
+    );
+    const before = rig.root;
+    rig.use(Y(100), TOOL_ID.EditVertex, 'A');
+    const outcome = rig.drag([20, 0], [24.8, 0.1]);
+    expect(outcome).toContain(LONG);
+    expect(outcome).toContain('「Aの名」の500年の形');
+    expect(rig.root).toBe(before);
+  });
+
   it('辺からの頂点の追加: 追加した頂点から隣の頂点までが 185 度になるなら確定しない', () => {
     const v = [['a0', 0, 0], ['a1', 100, 0], ['a2', 100, 40], ['a3', 0, 40]] as const;
     const rig = createEditRig([hist('A', [{ year: 0, features: [leafOf('A', v.map((x) => x[0]))], vertices: verts(v) }])]);
