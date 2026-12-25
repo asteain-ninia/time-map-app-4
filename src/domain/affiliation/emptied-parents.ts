@@ -15,9 +15,11 @@
 //   - 形を無くす確定の予告（{@link emptiedPlansAfterVanish}。`ui/vertex-delete.ts`）は、確定そのものを当てた記録との
 //     存在の差を取る。
 //   - どちらも {@link emptiedPlansOfChanges} で計画の形にして、同じ文にする。
-// - **合体（結合）・重なりの解決・全部の年からの削除** は、まだ上位領域の記録を、居ない区間だけ切る
+// - **全部の年からの削除** も、上位領域の記録を切らない（`deletion/bundle.ts`）。消す前の影響の一覧は、確定と同じ
+//   結果の記録との存在の差から数える（`deletion/cascade.ts`）。
+// - **合体（結合）・重なりの解決** は、まだ上位領域の記録を、居ない区間だけ切る
 //   （`editing/parent-settle.ts` の `cutEmptiedParents`）。居ない区間は {@link planEmptiedParentsOf} が、確定の前の記録の
-//   下位領域の出入りから決める（問 2 の段 Q2-9c・Q2-10 で、切らない形に替える）。
+//   下位領域の出入りから決める（問 2 の段 Q2-9c で、切らない形に替える）。
 //   1. 確定の年に効いていた記録が続く間は、下位領域が居ない年。
 //   2. その後の記録では、編集の前には下位領域が居て、この確定で居なくなった年（編集の前から下位領域の居ない年には
 //      触らない）。
@@ -28,7 +30,6 @@
 //     B243）。ダイアログの予告（`ui/merge/merge-emptied-notice.ts`）と確定（`applyMergeProposal`）が同じ 1 本を通る。
 //   - 重なりの解決で削る面が全域を失う年（`ui/consistency-resolution.ts` の `cutAdjustExistence`）:
 //     {@link planIntervalEmptiedParents}。
-//   - 削除の掃除で一部の年の記録からだけ外れた集約地物（`deletion/bundle.ts`）: {@link planVanishEmptiedParents}。
 //
 // 戻った上位領域の姿（名前・色・種別ラベル・所属）は、**編集の前にその年に効いていた記録** のもの。集約地物は形を
 // 持たない（形は下位領域の和）ので、戻すときに形や直轄領は作らない。直轄領を持つ集約地物は、直轄領が下位領域に
@@ -341,39 +342,6 @@ export function planMergeEmptiedParents(
     gainingId === undefined
       ? { leaving, untouched, roots }
       : { leaving, untouched, roots, gaining: { featureId: gainingId, during: [{ start: at, end: null }] } },
-    at,
-    calendar,
-  );
-}
-
-/**
- * **形を無くして `at` の年から居なくなる地物** `featureId`（頂点の削除で形が成り立たなくなる・穴・飛び地の道具で
- * 最後の外周を削除する。バグ狩り 6 回目の H2）で、下位領域を全て失って自動で消える上位領域の計画（FR-35）。
- * 削除の確定（`applyEditProposal` の削除の写し）は `at` に効いていた記録だけを書き換えるので、地物はその記録の間だけ
- * 上位領域の下に居なくなり、後の記録で再び現れれば、そこからは元の上位領域の下に戻る（B176）。行き先は無い。
- * 消える上位領域は `at` の年に存在する地物から下から順に数える（所属変更・結ぶと同じ数え方）。
- * 確定の年に消えない上位領域（兄弟が居る）も、居なくなる区間の後の年に下位領域が居なくなる間だけ居なくなる（規則 2。
- * {@link planIntervalEmptiedParents} と同じ起点の取り方）。その計画は `emptiedAtStart` が false。
- * 押す前の板の予告（`ui/vertex-delete.ts`）と確定が、この 1 本を確定の前の記録 `histories` に当てる。
- */
-export function planVanishEmptiedParents(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  at: TimePoint,
-  calendar: Calendar,
-): readonly EmptiedParentPlan[] {
-  const window = recordWindowAt(histories, featureId, at, calendar);
-  if (window === undefined) return [];
-  const { features } = existingSliceAt(histories, at, calendar);
-  const emptied = aggregatesEmptiedUpward(features, [featureId], undefined);
-  // 確定の年には兄弟が居て消えない上位領域も、居なくなる区間の後の年に下位領域が 1 件も居なくなるなら、その間だけ
-  // 居なくなる（規則 2。審査の指摘: 兄弟が先に居なくなっていると、確定の年の断面だけでは見えない）。見る起点は、
-  // 結ぶと同じく、居なくなる区間でこの地物が指していた上位領域（{@link parentsWithin}）。
-  const roots = parentsWithin(histories, featureId, [window], calendar);
-  return planEmptiedParentsOf(
-    histories,
-    emptied,
-    { leaving: new Map([[featureId, [window]]]), roots },
     at,
     calendar,
   );

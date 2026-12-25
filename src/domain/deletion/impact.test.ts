@@ -8,23 +8,32 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { asFeatureId } from '../ids';
-import { timePointYear } from '../time/time-point';
+import { asFeatureId, type FeatureId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import { getCalendar } from '../time/calendar';
+import { timePointYear, type TimePoint } from '../time/time-point';
 
+import { deleteFeatureFromHistories } from './bundle';
 import { DELETE_VERDICT } from './eligibility';
-import { aggregate, anchorOf, fid, leafTile, stateOf } from './fixtures';
+import { aggregate, fid, leafTile, ownSeriesOfSlices } from './fixtures';
 import { describeDeletionImpact, directChildCountAt } from './impact';
+
+const calendar = getCalendar('gregorian');
+
+/** 確定と同じ削除の後の記録を渡して数える。 */
+function impactOf(histories: readonly FeatureHistory[], id: FeatureId, starts: readonly TimePoint[] = []) {
+  const after = deleteFeatureFromHistories(histories, id, calendar)?.histories ?? null;
+  return describeDeletionImpact(histories, after, id, calendar, starts);
+}
 
 describe('describeDeletionImpact — 削除の影響を数える（設計書 §A.3）', () => {
   it('集約地物を消すと、下位領域が「最上位へ移るもの」として全部挙がる', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const b = leafTile('b', 10, 0, 10, 10, 'agg');
     const agg = aggregate('agg', ['a', 'b']);
-    const state = stateOf(
-      anchorOf('an-0', [agg, a.feature, b.feature], [...a.vertices, ...b.vertices]),
-    );
+    const histories = ownSeriesOfSlices(calendar, { features: [agg, a.feature, b.feature], vertices: [...a.vertices, ...b.vertices] });
 
-    const impact = describeDeletionImpact(state, fid('agg'), [timePointYear(0)]);
+    const impact = impactOf(histories, fid('agg'), [timePointYear(0)]);
 
     expect([...impact.promotedChildIds].sort()).toEqual([fid('a'), fid('b')].sort());
     // 集約地物は自分の形を持たない（FR-35）ので、消える頂点は 0 個である。
@@ -36,9 +45,9 @@ describe('describeDeletionImpact — 削除の影響を数える（設計書 §A
 
   it('末端を消すと、その地物が持っている頂点の数が出る', () => {
     const a = leafTile('a', 0, 0, 10, 10);
-    const state = stateOf(anchorOf('an-0', [a.feature], a.vertices));
+    const histories = ownSeriesOfSlices(calendar, { features: [a.feature], vertices: a.vertices });
 
-    const impact = describeDeletionImpact(state, fid('a'), [timePointYear(0)]);
+    const impact = impactOf(histories, fid('a'), [timePointYear(0)]);
 
     expect(impact.ownsShape).toBe(true);
     expect(impact.vertexCount).toBe(4);
@@ -50,12 +59,13 @@ describe('describeDeletionImpact — 削除の影響を数える（設計書 §A
     const b = leafTile('b', 10, 0, 10, 10, 'agg');
     const aggOnlyA = aggregate('agg', ['a']);
     const aggBoth = aggregate('agg', ['a', 'b']);
-    const state = stateOf(
-      anchorOf('an-0', [aggOnlyA, a.feature], a.vertices),
-      anchorOf('an-1', [aggBoth, a.feature, b.feature], [...a.vertices, ...b.vertices]),
+    const histories = ownSeriesOfSlices(
+      calendar,
+      { features: [aggOnlyA, a.feature], vertices: a.vertices },
+      { features: [aggBoth, a.feature, b.feature], vertices: [...a.vertices, ...b.vertices] },
     );
 
-    const impact = describeDeletionImpact(state, fid('agg'), [timePointYear(0), timePointYear(1200)]);
+    const impact = impactOf(histories, fid('agg'), [timePointYear(0), timePointYear(1200)]);
 
     expect([...impact.promotedChildIds].sort()).toEqual([fid('a'), fid('b')].sort());
     expect(impact.ownAnchorStarts).toEqual([timePointYear(0), timePointYear(1200)]);
@@ -63,9 +73,9 @@ describe('describeDeletionImpact — 削除の影響を数える（設計書 §A
 
   it('居ない地物は「見つからない」判定になる（no-op ガードが判定として出る）', () => {
     const a = leafTile('a', 0, 0, 10, 10);
-    const state = stateOf(anchorOf('an-0', [a.feature], a.vertices));
+    const histories = ownSeriesOfSlices(calendar, { features: [a.feature], vertices: a.vertices });
 
-    const impact = describeDeletionImpact(state, asFeatureId('nope'));
+    const impact = impactOf(histories, asFeatureId('nope'));
 
     expect(impact.verdict.kind).toBe(DELETE_VERDICT.Rejected);
     expect(impact.ownAnchorStarts).toEqual([]);

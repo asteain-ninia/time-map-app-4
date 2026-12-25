@@ -14,16 +14,16 @@
 // 組み立てる。
 //
 // 対象のほかに居なくなる集約地物（連鎖）は、ここでは数えない。確定の結果の記録から `cascade.ts` の
-// `deletionCascadeBetween` が数える（B293。歴史の錨ごとの掃除の結果だけを読むと、確定の後始末で一緒に居なくなる
-// 上位領域を言い落とす）。
+// `deletionCascadeBetween` が、削除の前後の存在の差として数える（B293）。
 
 import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 
 import { judgeDeletion, referencesInAnchor, type DeleteVerdict } from './eligibility';
-import type { DeletionState } from './state';
 
 /**
  * 削除の影響（§A.3 のダイアログに出す材料）。**件数と ID だけ**を持ち、文は持たない。
@@ -56,16 +56,19 @@ export interface DeletionImpact {
 }
 
 /**
- * `targetId` を全部の年から消したときに何が起きるかを数える（純粋）。
+ * `targetId` を全部の年から消したときに何が起きるかを数える（純粋）。`before` は削除の前の記録、`after` は削除の後の
+ * 記録（`deleteFeatureFromHistories` の結果。組めなかったときは `null`）。
  *
  * - 錨: 対象自身の系列の始まり（`ownAnchorStarts` は呼び出し側が渡す）。
  * - 頂点: 全錨を通して対象が参照している相異なる頂点の数。
  * - 昇格する下位領域: どこかの年で対象を親としている地物の和。
- * - 判定: {@link judgeDeletion} をそのまま持つ（同じサービスを確定前にも使う＝教訓 5.26）。
+ * - 判定: {@link judgeDeletion} をそのまま持つ（確定が書くのと同じ記録で判定する＝教訓 5.26）。
  */
 export function describeDeletionImpact(
-  state: DeletionState,
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[] | null,
   targetId: FeatureId,
+  calendar: Calendar,
   ownAnchorStarts: readonly TimePoint[] = [],
 ): DeletionImpact {
   const promoted = new Set<FeatureId>();
@@ -73,7 +76,7 @@ export function describeDeletionImpact(
   const otherVertexIds = new Set<VertexId>();
   let ownsShape = false;
 
-  for (const anchor of state.anchors) {
+  for (const { anchor } of before.flatMap((h) => h.series.entries)) {
     const features = anchor.snapshot.features;
     const target = features.find((f) => f.id === targetId);
     if (target !== undefined) {
@@ -97,8 +100,7 @@ export function describeDeletionImpact(
     soleVertexCount: [...vertexIds].filter((v) => !otherVertexIds.has(v)).length,
     ownsShape,
     promotedChildIds: [...promoted],
-    // 掃除は判定が実行（command.ts）と同じ 1 か所で 1 回だけ行う（束があれば束で判定する。教訓 5.26）。
-    verdict: judgeDeletion(state, targetId),
+    verdict: judgeDeletion(before, after, targetId, calendar),
   };
 }
 

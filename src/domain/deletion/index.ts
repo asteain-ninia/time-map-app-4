@@ -1,21 +1,12 @@
 // U31 deletion — public barrel.
 //
 // 面情報の削除を、参照整合性を壊さない単一操作として組み立てる pure domain logic:
+//   - 全部の年からの削除（対象の記録を落とす・全部の年の参照を外す・どの年にも存在しなくなった集約地物を
+//     記録ごと落とす, FR-41 / bundle.ts),
 //   - 削除可否の事前判定 (全錨横断・双方向参照列挙・再編許容, FR-41 / eligibility.ts),
-//   - 参照掃除 (残存全要素・全時間軸・双方向) + 空集約の連鎖剪定 (不動点, sweep.ts),
-//   - 集約地物の自動消滅判定 (下位領域 0 個 = 結果状態, 教訓 5.6, auto-disappear.ts),
-//   - 不可分の削除コマンド (FR-73 / FR-94, command.ts),
+//   - 消す前の影響の数え上げ (impact.ts・cascade.ts),
 //   - 日本語拒否文言 (FR-115, messages.ts).
 // All framework-free (技術方針 2.13); single-run under Vitest (NFR 5.8).
-
-export { type DeletionState, createDeletionState } from './state';
-
-export { shouldAutoDisappear, emptyAggregateIds } from './auto-disappear';
-
-export {
-  type AnchorSweepResult,
-  sweepAndPruneAnchor,
-} from './sweep';
 
 export {
   DELETE_REJECT,
@@ -44,17 +35,9 @@ export {
 } from './cascade';
 
 export {
-  DELETE_FEATURE_COMMAND_KIND,
-  DELETE_FEATURE_COMMAND_LABEL,
-  createDeleteFeatureCommand,
-  isNoOpDeletion,
-} from './command';
-
-export {
-  type HistoryAnchorOrigin,
-  type BundledDeletionState,
+  type StartSlice,
   type HistoryDeletionOutcome,
-  deletionStateFromHistories,
+  existingSlicesAtStarts,
   deleteFeatureFromHistories,
 } from './bundle';
 
