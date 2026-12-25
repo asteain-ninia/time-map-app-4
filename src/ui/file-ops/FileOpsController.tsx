@@ -1578,6 +1578,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     // 断ったら理由を出す（B473）。黙ると、窓を閉じる操作が効かなかったようにしか見えない。縦横比を
     // 聞く画面は自分の中に出し、ほかは状態行に出す。
     const cleanup = registerWindowClose(async () => {
+      // 保存の前の確認を待つ保存は排他の鍵を取らない。先に見ないと、保存の終わりを待って、書けた直後に終了する（B609）。
+      if (preSaveWaitingRef.current) {
+        statusMessagesRef.current?.failure(CLOSE_REFUSED_STRINGS.blockedByDialog);
+        return false;
+      }
       const verdict = await runExclusive(() => quitGuard(ports));
       if (verdict !== undefined) return verdict;
       if (aspectPrompt.refuseClose()) return false;

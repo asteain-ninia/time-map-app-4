@@ -68,7 +68,7 @@ import { BasemapStaging } from './basemap-staging';
 import { PRESET_BASEMAP_ID } from '../../domain/basemap/index';
 import { buildEmptyProject, type SaveStatus } from './save-context';
 import { REPAIR_OUTCOME } from './repair-flow';
-import { FILE_DROP_STRINGS, INCONSISTENCY_LABEL_TEXT, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
+import { CLOSE_REFUSED_STRINGS, FILE_DROP_STRINGS, INCONSISTENCY_LABEL_TEXT, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import { StatusMessageStore } from '../shell/status-message';
 import { createCommandResult } from '../../domain/command/result';
 import { BUNDLE_KIND } from '../discovery/index';
@@ -2726,6 +2726,49 @@ describe('B608: 保存の前の確認でキャンセルした保存は、上書�
     await act(async () => { fireEvent.click(screen.getByTestId('pre-save-confirm')); });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
     expect(statuses.at(-1)?.autoSaveArmed).toBe(true);
+  });
+});
+
+// B609: 保存の前の確認を待つ保存は排他の鍵を取らないので、窓を閉じる要求が断られずに保存の終わりを待ち、
+// ［このまま保存する］で書けた直後にアプリが終了していた。
+describe('B609: 保存の前の確認が開いている間は、窓を閉じる要求を断る', () => {
+  it.each([
+    ['名前を付けて保存', COMMAND_ID.FileSaveAs, 'saveAs'],
+    ['上書きを確認済みの保存', COMMAND_ID.FileSave, 'save'],
+  ] as const)('%s: 理由を出して断り、その後に保存しても終了しない', async (_name, command, method) => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const statusMessages = new StatusMessageStore();
+    const api = makeApi();
+    let requestClose!: () => Promise<boolean>;
+    const registerWindowClose: WindowCloseHook = (g) => { requestClose = g; return () => {}; };
+    render(
+      <FileOpsController store={store} registry={registry} api={api} calendar={CAL}
+        statusMessages={statusMessages} registerWindowClose={registerWindowClose} />,
+    );
+    // 行き先を決めておく（以後の上書き保存は上書きの確認を出さない）。
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
+    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
+    await act(async () => { store.getState().applyCommandResult(askingDomain(), createCommandResult({})); });
+    await act(async () => { registry.dispatch(command); });
+    await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
+    statusMessages.clear();
+    const before = vi.mocked(api[method]).mock.calls.length;
+
+    const verdicts: boolean[] = [];
+    await act(async () => { void requestClose().then((v) => verdicts.push(v)); });
+    expect(statusMessages.get()?.text).toBe(CLOSE_REFUSED_STRINGS.blockedByDialog);
+    expect(verdicts).toEqual([false]);
+    expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument();
+
+    await act(async () => { fireEvent.click(screen.getByTestId('pre-save-confirm')); });
+    await waitFor(() => expect(api[method]).toHaveBeenCalledTimes(before + 1));
+    await act(async () => { await new Promise((res) => setTimeout(res, 20)); });
+    expect(verdicts).toEqual([false]);
+
+    // 確認を閉じた後の要求は、いつもどおり通る。
+    await act(async () => { void requestClose().then((v) => verdicts.push(v)); });
+    expect(verdicts).toEqual([false, true]);
   });
 });
 
