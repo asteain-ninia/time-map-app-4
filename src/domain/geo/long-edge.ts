@@ -98,6 +98,43 @@ export function placedShortWay(previous: WorldCoordinate | undefined, point: Wor
   return isOnQuantizeGrid(point) ? quantizeCoordinate(placed) : placed;
 }
 
+/**
+ * 連続した経度の輪が、最後の頂点から先頭の頂点へ閉じるときに世界を一周するか（閉じる辺の経度の差が 180 度を
+ * 超える）。FR-07 の「世界を一周する形」である。作成中の形は、点を置くたびに短いほうでつないだ連続の列なので
+ * （{@link placedShortWay}）、180 度を超えうるのは閉じる辺だけになる。ちょうど 180 度の辺はどちら回りか決まらない
+ * ので、一周とは答えない（{@link longEdgeStartIndexes} が長い辺として拒否する）。差は座標の格子上の整数で測る。
+ */
+export function closingEdgeCirclesWorld(continuous: readonly WorldCoordinate[]): boolean {
+  const first = continuous[0];
+  const last = continuous[continuous.length - 1];
+  if (continuous.length < 3 || first === undefined || last === undefined) return false;
+  return Math.abs(toCell(first.lon) - toCell(last.lon)) > MAX_EDGE_LON_SPAN_CELLS;
+}
+
+/**
+ * 保存されている輪が、極を囲んで世界を一周するか。隣り合う頂点を短いほうでつなぐと（保存形式の読み方。技術方針
+ * §6.8）、輪を一周して戻ったときに経度が 360 度の倍数だけずれる輪である。追加ツールが拒否する形
+ * （{@link closingEdgeCirclesWorld}）を、保存の座標で見分ける。
+ *
+ * ちょうど 180 度の辺はどちら回りか決まらない。どちらかの回り方でずれが 0 になるなら、一周とは答えない
+ * （幅がちょうど 180 度の四角は、上下の辺を同じ向きに数えると 360 度ずれて見える）。差は座標の格子上の整数で測る。
+ */
+export function ringCirclesWorld(stored: readonly WorldCoordinate[]): boolean {
+  const n = stored.length;
+  if (n < 3) return false;
+  let total = 0;
+  let halfTurns = 0;
+  for (let i = 0; i < n; i += 1) {
+    const cells = shortWayCells(toCell(stored[(i + 1) % n]!.lon) - toCell(stored[i]!.lon));
+    if (Math.abs(cells) === MAX_EDGE_LON_SPAN_CELLS) halfTurns += 1;
+    else total += cells;
+  }
+  for (let east = 0; east <= halfTurns; east += 1) {
+    if (total + MAX_EDGE_LON_SPAN_CELLS * (2 * east - halfTurns) === 0) return false;
+  }
+  return true;
+}
+
 /** 列に長すぎる辺が 1 本でもあるかを返す。本数が不要な呼び出し側のための薄いラッパー。 */
 export function hasLongEdge(coordinates: readonly WorldCoordinate[], closed: boolean): boolean {
   return longEdgeStartIndexes(coordinates, closed).length > 0;

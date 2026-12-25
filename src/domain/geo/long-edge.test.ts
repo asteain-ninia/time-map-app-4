@@ -6,10 +6,12 @@ import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import type { GeoMultiPolygon } from '../geometry/types';
 
 import {
+  closingEdgeCirclesWorld,
   countLongEdgesInMultiPolygon,
   longEdgeStartIndexes,
   restoreDroppedPoints,
   restoreDroppedPointsAcross,
+  ringCirclesWorld,
   subdivideLongEdges,
 } from './long-edge';
 
@@ -144,5 +146,40 @@ describe('subdivideLongEdges', () => {
     expect(countLongEdgesInMultiPolygon(out)).toBe(0);
     expect(out[0]![0]!.filter((q) => q.lat === 0).map((q) => q.lon)).toEqual([0, 80, 160, 240]);
     expect(out[0]![0]!.filter((q) => q.lat === 10).map((q) => q.lon)).toEqual([240, 160, 80, 0]);
+  });
+});
+
+// B660: 世界を一周する形（FR-07）。作成中の形は閉じる辺で、保存されている輪は短いほうでつないだ経度のずれで見分ける。
+describe('closingEdgeCirclesWorld / ringCirclesWorld（B660）', () => {
+  const at = (points: readonly (readonly [number, number])[]) => points.map(([lon, lat]) => createCoordinate(lon, lat));
+
+  it('作成中の形: 閉じる辺が 180 度を超えるときだけ、世界を一周すると答える', () => {
+    expect(closingEdgeCirclesWorld(at([[-150, -70], [-90, -65], [-30, -72], [30, -68], [90, -75], [150, -66]]))).toBe(true);
+    expect(closingEdgeCirclesWorld(at([[0, 0], [90, 5], [180.0000001, 10]]))).toBe(true);
+    expect(closingEdgeCirclesWorld(at([[0, 0], [90, 5], [180, 10]]))).toBe(false);
+    expect(closingEdgeCirclesWorld(at([[170, -70], [190, -70], [190, -80], [170, -80]]))).toBe(false);
+    expect(closingEdgeCirclesWorld(at([[0, 0], [200, 0]]))).toBe(false);
+  });
+
+  it.each([
+    ['南極を囲む輪', [[-150, -70], [-90, -65], [-30, -72], [30, -68], [90, -75], [150, -66]]],
+    ['西回りの輪', [[150, -70], [90, -70], [30, -70], [-30, -70], [-90, -70], [-150, -70]]],
+    ['北極を囲む 3 点の輪', [[-120, 70], [0, 72], [120, 70]]],
+    ['下端の行に途中の点が無い輪', [[-180, -70], [-90, -70], [0, -70], [90, -70], [179.99999, -70], [179.99999, -90], [-180, -90]]],
+  ] as const)('保存されている輪: %s は世界を一周する', (_name, points) => {
+    expect(ringCirclesWorld(at(points))).toBe(true);
+  });
+
+  it.each([
+    ['日付変更線をまたぐ四角', [[170, -70], [-170, -70], [-170, -80], [170, -80]]],
+    ['地図の下端まで下ろした面', [[-180, -70], [-90, -70], [0, -70], [90, -70], [179.99999, -70], [179.99999, -90], [90, -90], [0, -90], [-90, -90], [-180, -90]]],
+    ['両端が経度 -180 と +180 の面', [[-180, -70], [-90, -70], [0, -70], [90, -70], [180, -70], [180, -90], [90, -90], [0, -90], [-90, -90], [-180, -90]]],
+    ['同じ面の、+180 を -180 に畳んだ記録', [[-180, -70], [-90, -70], [0, -70], [90, -70], [-180, -70], [-180, -90], [90, -90], [0, -90], [-90, -90], [-180, -90]]],
+    ['ちょうど 180 度の辺を 1 本持つ三角', [[-90, 0], [0, 10], [90, 0]]],
+    ['ちょうど 180 度の辺を 2 本持つ四角', [[0, 0], [180, 0], [180, 10], [0, 10]]],
+    ['ちょうど 180 度の辺を 2 本持つ四角（畳んだ記録）', [[0, 0], [-180, 0], [-180, 10], [0, 10]]],
+    ['頂点が 2 つの列', [[0, 0], [200, 0]]],
+  ] as const)('保存されている輪: %s は世界を一周しない', (_name, points) => {
+    expect(ringCirclesWorld(at(points))).toBe(false);
   });
 });

@@ -142,6 +142,13 @@ export const ADD_STRINGS = {
   longEdgeRefused:
     'この辺は世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。途中に頂点を配置してください。',
 
+  /**
+   * 世界を一周する形（FR-07。B660）。閉じる辺には頂点を配置できないので、最初の点の側へ戻る頂点を配置するよう案内する。
+   * 極を囲む形は、戻る道が地図の上端か下端になる。
+   */
+  worldCirclingRefused:
+    '最後の点から最初の点へ閉じる辺が経度 180 度を超え、世界を一周する形になるため、確定できません。最初の点の側へ戻る頂点を配置してください。極を含む面は、地図の上端か下端（緯度 90 度）に沿って戻ってください。',
+
   /** 吸着したことの予告（設計書 §E.1 の V2「◯◯の頂点に合わせます」）。 */
   snapPreview: (name: string): string => `「${name}」の頂点に合わせます`,
   snapPreviewUnnamed: '既存の頂点に合わせます',
@@ -179,6 +186,8 @@ export function shapeRejectionMessage(rejection: ShapeRejection): string {
       return '線情報の隣り合う頂点が同じ位置にあります。最後に配置した点を取り消すなどして修正してください。';
     case SHAPE_REJECT.LongEdge:
       return ADD_STRINGS.longEdgeRefused;
+    case SHAPE_REJECT.WorldCircling:
+      return ADD_STRINGS.worldCirclingRefused;
   }
 }
 

@@ -11,7 +11,7 @@
 // `ShapeDraft` need not re-check the minimums (不正状態を表現不能, 技術方針 2.1).
 
 import type { WorldCoordinate } from '../coordinate';
-import { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
+import { closingEdgeCirclesWorld, longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
 import { samePointAcrossSeam } from '../geo/seam';
 import { ringHasNoArea, ringSelfIntersects } from '../geometry/predicates';
 import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
@@ -98,6 +98,13 @@ export const SHAPE_REJECT = {
    * 打てば（1 辺あたり 180 度未満になれば）同じ形が表現できる。
    */
   LongEdge: 'long-edge',
+  /**
+   * 最後の点から最初の点へ閉じる辺が 180 度を超える、世界を一周する形（FR-07。B660）。極を囲む輪がこの形になる。
+   * 平らな輪として測ると、緯度のそろった輪は「面積が無い」、緯度の上下する輪は「自己交差」と出るので、
+   * それらより先に見分ける。閉じる辺には頂点を配置できないので、{@link SHAPE_REJECT.LongEdge} とは別の案内
+   * （最初の点の側へ戻る頂点を配置する。極を含む面は地図の端に沿って戻る）を出す。
+   */
+  WorldCircling: 'world-circling',
   RepeatedSharedLineVertex: 'repeated-shared-line-vertex',
 } as const;
 
@@ -200,6 +207,14 @@ export function confirmShape(session: AddSession): ConfirmResult {
 
   if (session.tool === ADD_TOOL_KIND.Face) {
     const ring = toGeoRing(session.vertices);
+    // 世界を一周する形は、その理由で断る（FR-07。B660）。一直線と自己交差の判定は、この輪を最後の点から最初の点へ
+    // 地図を横切って戻る平らな輪として測るので、先に見ると的外れな案内になる。
+    if (closingEdgeCirclesWorld(ring)) {
+      return {
+        status: CONFIRM_STATUS.Rejected,
+        rejection: { kind: SHAPE_REJECT.WorldCircling },
+      };
+    }
     // **一直線を先に見分ける**（D7）。一直線に並んだ点は自己交差ではないので、
     // 順番を逆にすると「交差しない形にしてください」という的外れな案内になる
     // （自己交差の判定は一直線も「交差」と答えるため）。
