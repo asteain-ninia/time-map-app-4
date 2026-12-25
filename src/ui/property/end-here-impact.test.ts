@@ -228,6 +228,44 @@ describe('buildEndHereImpactView — 集約地物を終わらせる前の影響�
     expect(view.groups.find((g) => g.testId === 'ends')?.lines[0]).toContain('削除ではありません');
   });
 
+  it('より新しい年に下位領域になる地物は、年ごとに名前を言う。最上位になる下位領域が無くても出す（B191）', () => {
+    const view = buildEndHereImpactView({
+      targetName: 'B',
+      yearLabel: '1200年',
+      promotedCount: 0,
+      promotedNames: [],
+      laterChildren: [
+        { name: 'A', yearLabel: '1500年' },
+        { name: 'C', yearLabel: '1500年' },
+        { name: 'D', yearLabel: '1700年' },
+      ],
+      reappearsLabel: '1900年',
+      returningLaterChildCount: 2,
+    });
+    expect(view.groups.find((g) => g.testId === 'promoted')?.lines).toEqual([]);
+    const later = view.groups.find((g) => g.testId === 'later-children');
+    expect(later?.heading).toBe('下位領域にならないもの');
+    expect(later?.lines).toEqual([
+      '1500年からこの地物の下位領域になる 2 件（A・C）は、下位領域にならず、最上位の地物として存在します',
+      '1700年からこの地物の下位領域になる 1 件（D）は、下位領域にならず、最上位の地物として存在します',
+      'この地物は1900年の記録から再び存在します',
+      'そのうち 2 件は、1900年からこの地物の下位領域になります',
+    ]);
+  });
+
+  it('再び存在する行は、最上位になる下位領域の行があればそちらにだけ出す（B191）', () => {
+    const view = buildEndHereImpactView({
+      targetName: 'B',
+      yearLabel: '1200年',
+      promotedCount: 1,
+      promotedNames: ['P'],
+      laterChildren: [{ name: 'A', yearLabel: '1500年' }],
+      reappearsLabel: '1900年',
+    });
+    expect(view.groups.find((g) => g.testId === 'promoted')?.lines).toContain('この地物は1900年の記録から再び存在します');
+    expect(view.groups.find((g) => g.testId === 'later-children')?.lines).toHaveLength(1);
+  });
+
   it('後ろの続いていた記録が一緒に終わる・集約地物が一緒に終わるときは、その行を出す（手直し 3 回目 / 締め D）', () => {
     const view = buildEndHereImpactView({
       targetName: '合成州 02',

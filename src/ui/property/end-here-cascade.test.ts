@@ -695,3 +695,164 @@ describe('B288 終わらせる前のダイアログの「この年から最上�
     expect(parentAt(done.state, 'A', 1500)).toBeNull();
   });
 });
+
+// --- B191 の確認 -----------------------------------------------------------------------------
+//
+// 終わらせると、より新しい年にこの地物の下位領域になる地物が、下位領域にならず最上位の地物として存在する。押す前に
+// その名前と年を言う（所有者の裁定。`planEnding` の `laterChildren`）。
+
+describe('B191 終わらせる地物の下位領域により新しい年になる地物を、押す前に言う', () => {
+  /** 押す前の材料の、より新しい年に下位領域になる地物（id@年）。 */
+  const laterOf = (done: { readonly plan: ReturnType<typeof planEnding> }): string[] =>
+    (done.plan?.laterChildren ?? []).map((c) => `${String(c.featureId)}@${String(c.from.year)}`).sort();
+
+  /** 材料と、確定の前後の所属が合うこと: 確定で `id` の下から最上位になる年のある地物を、過不足なく言う。 */
+  function expectNamed(before: DomainProject, done: ReturnType<typeof endHere>, id: string, years: readonly number[]): void {
+    const actual = new Set<string>();
+    for (const year of years) {
+      for (const child of byId(before, year).keys()) {
+        if (parentAt(before, child, year) === id && parentAt(done.state, child, year) === null) actual.add(child);
+      }
+    }
+    const named = new Set([...(done.plan?.promoted ?? []), ...(done.plan?.laterChildren ?? []).map((c) => c.featureId)].map(String));
+    expect([...named].sort()).toEqual([...actual].sort());
+    for (const c of done.plan?.laterChildren ?? []) {
+      expect(parentAt(before, String(c.featureId), c.from.year)).toBe(id);
+      expect(parentAt(done.state, String(c.featureId), c.from.year)).toBeNull();
+    }
+  }
+
+  it('B がまだ末端地物の 1200 年に終わらせる: 1500 年から B の下に入る A を言う。一緒に無くなる直轄領は言わない', () => {
+    const { s, db } = bWithDirectDomain();
+    const done = endHere(s, 'B', 1200);
+    expectSound(s, done, [1199, 1200, 1500]);
+    expect(parentAt(done.state, db, 1500)).toBeUndefined();
+    expect(laterOf(done)).toEqual(['A@1500']);
+    expectNamed(s, done, 'B', [1200, 1500, 2000]);
+  });
+
+  it('2 つ以上: A と C は 1500 年、D は 1700 年から', () => {
+    let s = reparent(flat(), 1500, ['A', 'C'], parentExisting(fid('B')));
+    s = reparent(s, 1700, ['D'], parentExisting(fid('B')));
+    expect(incons(s)).toEqual([]);
+    const done = endHere(s, 'B', 1200);
+    expectSound(s, done, [1200, 1500, 1700]);
+    expect(laterOf(done)).toEqual(['A@1500', 'C@1500', 'D@1700']);
+    expectNamed(s, done, 'B', [1200, 1500, 1700]);
+  });
+
+  it('A が入る先が B の下位領域: C は B の下位領域で、A は 1500 年から C の下。B を終わらせても A は C の下に入るので、言わない', () => {
+    let s = reparent(flat(), 1000, ['C', 'D'], parentExisting(fid('B')));
+    s = reparent(s, 1500, ['A'], parentExisting(fid('C')));
+    expect(incons(s)).toEqual([]);
+    const done = endHere(s, 'B', 1200);
+    expectSound(s, done, [1200, 1500]);
+    expect(parentAt(done.state, 'A', 1500)).toBe('C');
+    expect(done.plan?.promoted.map(String).sort()).toEqual(['C', 'D']);
+    expect(laterOf(done)).toEqual([]);
+    expectNamed(s, done, 'B', [1200, 1500]);
+  });
+
+  it('A の所属が途中で変わる: 1000 年から Q の下、1500 年から P の下、2000 年から D の下', () => {
+    let s = reparent(flat(), 1000, ['B'], parentCreate({ name: 'P' }, parentNone));
+    const p = idOf(s, 1000, isNewAggregate);
+    s = reparent(s, 1000, ['A', 'C'], parentCreate({ name: 'Q' }, parentNone));
+    const q = idOf(s, 1000, (f) => f.kind === 'aggregate' && f.childIds.includes(fid('A')));
+    s = reparent(s, 1500, ['A'], parentExisting(fid(p)));
+    s = reparent(s, 2000, ['A'], parentExisting(fid('D')));
+    expect(incons(s)).toEqual([]);
+    const done = endHere(s, p, 1200);
+    expectSound(s, done, [1200, 1500, 2000]);
+    expect(parentAt(done.state, 'A', 1499)).toBe(q);
+    expect(parentAt(done.state, 'A', 1500)).toBeNull();
+    expect(parentAt(done.state, 'A', 2000)).toBe('D');
+    expect(done.plan?.promoted.map(String)).toEqual(['B']);
+    expect(laterOf(done)).toEqual(['A@1500']);
+    expectNamed(s, done, p, [1200, 1500, 2000]);
+  });
+
+  it('P が既に集約地物の年で、途中で名前だけが変わる下位領域は、加わる地物に数えない', () => {
+    const a = leafTile('A', 0, 0, 10, 10, 'P');
+    const cTop = leafTile('C', 10, 0, 10, 10, undefined, [a]);
+    const cIn = leafTile('C', 10, 0, 10, 10, 'P', [a]);
+    const s = project([
+      own('P', [[0, [aggregate('P', ['A'])], []], [1500, [aggregate('P', ['A', 'C'])], []]]),
+      own('A', [
+        [0, [a.feature], a.vertices],
+        [1400, [{ ...a.feature, attributes: { ...a.feature.attributes, name: '後の A' } }], a.vertices],
+      ]),
+      own('C', [[0, [cTop.feature], cTop.vertices], [1500, [cIn.feature], cIn.vertices]]),
+    ]);
+    expect(incons(s)).toEqual([]);
+    const done = endHere(s, 'P', 1200);
+    expectSound(s, done, [1200, 1400, 1500]);
+    expect(done.plan?.promoted.map(String)).toEqual(['A']);
+    expect(laterOf(done)).toEqual(['C@1500']);
+    expectNamed(s, done, 'P', [1200, 1400, 1500]);
+    // 一緒に終わる P の 1500 年の記録（C が加わっただけ）も 1 件と数える（B261）。
+    expect(done.plan?.trimmedLaterRecords).toBe(1);
+  });
+
+  it.each([[1500], [1600]])('終わらせる年が A の入る年以後（%i 年）なら、その年から最上位になる下位領域としてだけ言う', (year) => {
+    const { s } = bWithDirectDomain();
+    const done = endHere(s, 'B', year);
+    expect(done.plan?.promoted.map(String)).toEqual(['A']);
+    expect(laterOf(done)).toEqual([]);
+    expectNamed(s, done, 'B', [year, 2000]);
+  });
+
+  it('A が 1500 年に B の下位領域として始まる形: 終わらせる年が A の開始より古くても言う', () => {
+    const a = leafTile('A', 10, 0, 10, 10, 'P');
+    const c = leafTile('C', 0, 0, 10, 10, 'P', [a]);
+    const s = project([
+      own('P', [[0, [aggregate('P', ['C'])], []], [1500, [aggregate('P', ['A', 'C'])], []]]),
+      own('A', [[1500, [a.feature], a.vertices]]),
+      own('C', [[0, [c.feature], c.vertices]]),
+    ]);
+    const done = endHere(s, 'P', 1200);
+    expectSound(s, done, [1200, 1500]);
+    expect(parentAt(done.state, 'A', 1499)).toBeUndefined();
+    expect(laterOf(done)).toEqual(['A@1500']);
+    expectNamed(s, done, 'P', [1200, 1500]);
+  });
+
+  it('一度離れてより新しい年に戻る下位領域: 戻る年も言う', () => {
+    let s = reparent(flat(), 1000, ['A', 'B'], parentCreate({ name: 'P' }, parentNone));
+    const p = idOf(s, 1000, isNewAggregate);
+    s = reparent(s, 1500, ['A'], parentExisting(fid('C')));
+    s = reparent(s, 1800, ['A'], parentExisting(fid(p)));
+    expect(incons(s)).toEqual([]);
+    const done = endHere(s, p, 1200);
+    expectSound(s, done, [1200, 1500, 1800]);
+    expect(done.plan?.promoted.map(String).sort()).toEqual(['A', 'B']);
+    expect(laterOf(done)).toEqual(['A@1800']);
+  });
+
+  it('途切れの後に P が再び存在する形: 途切れより前に加わる C は言い、P が戻る年に P の下位領域になる件数も分かる。戻った後に加わる D は言わない', () => {
+    const a = leafTile('A', 0, 0, 10, 10, 'P');
+    const cTop = leafTile('C', 10, 0, 10, 10, undefined, [a]);
+    const cIn = leafTile('C', 10, 0, 10, 10, 'P', [a]);
+    const dTop = leafTile('D', 20, 0, 10, 10, undefined, [cIn]);
+    const dIn = leafTile('D', 20, 0, 10, 10, 'P', [cIn]);
+    const entry = (start: number, end: number | null, children: readonly string[]) =>
+      createAnchorEntry(anchorOf(`anc-P-${String(start)}`, [aggregate('P', children)], []), Y(start), end === null ? null : Y(end));
+    const s = project([
+      {
+        featureId: fid('P'),
+        series: { entries: [entry(0, null, ['A']), entry(1500, 1600, ['A', 'C']), entry(1700, null, ['A', 'C']), entry(1800, null, ['A', 'C', 'D'])] },
+      },
+      own('A', [[0, [a.feature], a.vertices]]),
+      own('C', [[0, [cTop.feature], cTop.vertices], [1500, [cIn.feature], cIn.vertices]]),
+      own('D', [[0, [dTop.feature], dTop.vertices], [1800, [dIn.feature], dIn.vertices]]),
+    ]);
+    expect(incons(s)).toEqual([]);
+    const done = endHere(s, 'P', 1200);
+    expectSound(s, done, [1200, 1500, 1700, 1800]);
+    expect(done.plan?.reappearsAt?.year).toBe(1700);
+    expect(laterOf(done)).toEqual(['C@1500']);
+    expect(done.plan?.returningLaterChildCount).toBe(1);
+    expect(parentAt(done.state, 'C', 1700)).toBe('P');
+    expect(parentAt(done.state, 'D', 1800)).toBe('P');
+    expectNamed(s, done, 'P', [1200, 1500, 1700, 1800]);
+  });
+});
