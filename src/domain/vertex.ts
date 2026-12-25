@@ -27,6 +27,14 @@ export function verticesEqual(a: Vertex, b: Vertex): boolean {
   return a.id === b.id && coordinatesEqual(a.coordinate, b.coordinate);
 }
 
+/**
+ * 引いた頂点の体が同じか（どちらも無いのも同じ）。**値で比べる**: 編集を続けている記録では動いていない頂点は同じ物だが、
+ * 開き直した記録では歴史の錨ごとに別の物になる。同じ物なら値を見ない。
+ */
+export function sameVertexBody(a: Vertex | undefined, b: Vertex | undefined): boolean {
+  return a === b || (a !== undefined && b !== undefined && verticesEqual(a, b));
+}
+
 // --- withXxx (every attribute covered: id, coordinate) ----------------------
 
 export function withVertexId(vertex: Vertex, id: VertexId): Vertex {
