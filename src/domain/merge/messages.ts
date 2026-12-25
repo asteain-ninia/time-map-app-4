@@ -5,6 +5,7 @@
 // 通知文言の両立)。文言は定数モジュールへ集約し (技術方針 5.5 FR-115)、将来の
 // ローカライズの単一源とする。
 
+import { INTERNAL_ERROR_MESSAGE } from '../internal-error-messages';
 import { MERGE_REJECT, type MergeRejectKind } from './precondition';
 
 /**
@@ -48,8 +49,7 @@ export const MSG_MERGE_INHERIT_SOURCE =
   '指定したプロパティ引き継ぎ元が結合対象に含まれていません。';
 
 /** 想定外の内部不整合 (開発者向け)。 */
-export const MSG_MERGE_INTERNAL =
-  '内部処理で想定外の問題が発生しました。お手数ですが開発者へ報告してください。';
+export const MSG_MERGE_INTERNAL = INTERNAL_ERROR_MESSAGE;
 
 /** 事前条件の機械可読な拒否種別を日本語メッセージへ写像する (FR-115)。 */
 export function mergeRejectMessage(kind: MergeRejectKind): string {
