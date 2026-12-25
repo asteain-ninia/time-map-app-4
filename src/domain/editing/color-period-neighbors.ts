@@ -16,7 +16,7 @@ import { existenceIndexOf, existenceIntervals, firstOwnerHistories, type Existen
 import type { FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
-import { compare, duration } from '../time/normalized';
+import { compare, duration, durationNormalized, normalize, type Normalized } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { colorWriteSpans } from './recolor-at-time';
 
@@ -37,12 +37,48 @@ export interface PeriodContact {
   readonly intervals: readonly TimeInterval[];
 }
 
-/** 色を書く記録 1 つ: 形と、見る区間と、見つけた隣。 */
+/**
+ * 見つけた隣 1 件。2 つの記録の効く区間の重なりを、日数に直した値（`from`・`to`）と元の時点（`start`・`end`）で持つ。
+ * 階層や直轄領の決まりで重なりの一部だけ隣り合うときは、その区間を `layered` に持つ。
+ */
+interface Found {
+  readonly feature: LeafFeature;
+  readonly planned: boolean;
+  readonly from: Normalized;
+  readonly to: Normalized | null;
+  readonly start: TimePoint;
+  readonly end: TimePoint | null;
+  readonly layered: readonly TimeInterval[] | undefined;
+}
+
+/** 色を書く記録 1 つ: 形と、見る区間（`from`・`to` は日数に直した始まりと終わり）と、見つけた隣。 */
 interface WrittenRecord {
   readonly id: FeatureId;
   readonly feature: LeafFeature;
   readonly interval: TimeInterval;
-  readonly contacts: PeriodContact[];
+  readonly from: Normalized;
+  readonly to: Normalized | null;
+  readonly found: Found[];
+}
+
+/** 歴史の錨 1 つが効く区間（日数に直した始まりと終わり）。長さの無い歴史の錨は null。 */
+type EntrySpan = { readonly interval: TimeInterval; readonly from: Normalized; readonly to: Normalized | null } | null;
+
+/** 系列ごとの、歴史の錨が効く区間の覚え（確定で入れ替わらなかった系列は作り直さない）。 */
+const spansByHistory = new WeakMap<FeatureHistory, { readonly calendar: Calendar; readonly spans: readonly EntrySpan[] }>();
+
+function entrySpans(history: FeatureHistory, calendar: Calendar): readonly EntrySpan[] {
+  const known = spansByHistory.get(history);
+  if (known !== undefined && known.calendar === calendar) return known.spans;
+  const entries = history.series.entries;
+  const spans = entries.map((entry, i): EntrySpan => {
+    const end = effectiveEnd(entries, i, calendar);
+    const from = normalize(entry.start, calendar);
+    const to = end === null ? null : normalize(end, calendar);
+    return to !== null && from >= to ? null : { interval: { start: entry.start, end }, from, to };
+  });
+  spansByHistory.set(history, { calendar, spans });
+  return spans;
 }
 
 /**
@@ -57,21 +93,28 @@ export function colorPeriodNeighbors(
   options: ColorPeriodOptions = {},
 ): ReadonlyMap<FeatureId, readonly PeriodNeighbor[]> {
   const out = new Map<FeatureId, readonly PeriodNeighbor[]>();
-  for (const [id, contacts] of colorPeriodContacts(histories, ids, anchorTime, calendar, options)) {
-    out.set(id, contacts.map(({ feature, planned, intervals }) => {
+  for (const [id, found] of findPeriodNeighbors(histories, ids, anchorTime, calendar, options)) {
+    const neighbors: PeriodNeighbor[] = [];
+    for (const { feature, planned, from, to, layered } of found) {
       let days = 0;
       let forever = false;
-      for (const iv of intervals) {
-        if (iv.end === null) forever = true;
-        else days += duration(iv.start, iv.end, calendar);
+      if (layered === undefined) {
+        if (to === null) forever = true;
+        else days = durationNormalized(from, to);
+      } else {
+        for (const iv of layered) {
+          if (iv.end === null) forever = true;
+          else days += duration(iv.start, iv.end, calendar);
+        }
       }
-      return { neighbor: feature.id, fill: feature.color.fillColor, planned, forever, days };
-    }));
+      neighbors.push({ neighbor: feature.id, fill: feature.color.fillColor, planned, forever, days });
+    }
+    out.set(id, neighbors);
   }
   return out;
 }
 
-/** {@link colorPeriodNeighbors} と同じ隣を、隣り合う区間のまま返す。 */
+/** {@link colorPeriodNeighbors} と同じ隣を、隣り合う区間のまま返す（年ごとのグラフと突き合わせる検査が使う）。 */
 export function colorPeriodContacts(
   histories: readonly FeatureHistory[],
   ids: Iterable<FeatureId>,
@@ -79,15 +122,29 @@ export function colorPeriodContacts(
   calendar: Calendar,
   options: ColorPeriodOptions = {},
 ): ReadonlyMap<FeatureId, readonly PeriodContact[]> {
-  const out = new Map<FeatureId, PeriodContact[]>();
+  const out = new Map<FeatureId, readonly PeriodContact[]>();
+  for (const [id, found] of findPeriodNeighbors(histories, ids, anchorTime, calendar, options)) {
+    out.set(id, found.map(({ feature, planned, start, end, layered }) => ({ feature, planned, intervals: layered ?? [{ start, end }] })));
+  }
+  return out;
+}
+
+function findPeriodNeighbors(
+  histories: readonly FeatureHistory[],
+  ids: Iterable<FeatureId>,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+  options: ColorPeriodOptions,
+): ReadonlyMap<FeatureId, readonly Found[]> {
+  const out = new Map<FeatureId, Found[]>();
   // この塗り直しが色を書く記録（歴史の錨ごとの地物）。
   const written = new Map<AnchorEntry, Set<FeatureId>>();
   const citing = new Map<VertexId, WrittenRecord[]>();
   // 見る区間の終わりのうち最も新しいもの（終わりの無い区間があれば null）。これより新しい歴史の錨は見ない。
-  let latest: TimePoint | null | undefined;
+  let latest: Normalized | null | undefined;
   for (const [id, spans] of colorWriteSpans(histories, ids, anchorTime, calendar, options.intoLaterAnchors)) {
-    const contacts: PeriodContact[] = [];
-    out.set(id, contacts);
+    const found: Found[] = [];
+    out.set(id, found);
     const until = options.until?.get(id);
     for (const span of spans) {
       const writtenIds = written.get(span.entry);
@@ -96,12 +153,11 @@ export function colorPeriodContacts(
       if (span.feature.kind !== FEATURE_KIND.Leaf) continue;
       const interval = until === undefined ? span.interval : clipEnd(span.interval, until, calendar);
       if (interval === undefined) continue;
-      if (latest !== null) {
-        latest = interval.end === null || latest === undefined || compare(latest, interval.end, calendar) < 0
-          ? interval.end
-          : latest;
-      }
-      const record: WrittenRecord = { id, feature: span.feature, interval, contacts };
+      const to = interval.end === null ? null : normalize(interval.end, calendar);
+      if (latest !== null) latest = to === null || latest === undefined || latest < to ? to : latest;
+      const record: WrittenRecord = {
+        id, feature: span.feature, interval, from: normalize(interval.start, calendar), to, found,
+      };
       const cited = new Set<VertexId>();
       for (const ring of span.feature.shape.rings) for (const vertexId of ring.vertexIds) cited.add(vertexId);
       for (const vertexId of cited) {
@@ -113,33 +169,62 @@ export function colorPeriodContacts(
   }
   if (citing.size === 0 || latest === undefined) return out;
 
+  const since = normalize(anchorTime, calendar);
   let index: ExistenceIndex | undefined;
   const existence = (id: FeatureId): readonly TimeInterval[] =>
     existenceIntervals((index ??= existenceIndexOf(histories, calendar)), id);
+  // その形と頂点を共有する「色を書く記録」。
+  const sharingOf = (shape: LeafFeature['shape']): Set<WrittenRecord> | null => {
+    let sharing: Set<WrittenRecord> | null = null;
+    const rings = shape.rings;
+    for (let r = 0; r < rings.length; r += 1) {
+      const vertexIds = rings[r]!.vertexIds;
+      for (let v = 0; v < vertexIds.length; v += 1) {
+        const records = citing.get(vertexIds[v]!);
+        if (records === undefined) continue;
+        for (const record of records) (sharing ??= new Set()).add(record);
+      }
+    }
+    return sharing;
+  };
 
   for (const history of firstOwnerHistories(histories)) {
     const entries = history.series.entries;
+    const spans = entrySpans(history, calendar);
+    // 同じ形を持ち続ける歴史の錨（名前だけ変えた歴史の錨など）は、頂点を 1 度だけ見る。
+    let lastShape: LeafFeature['shape'] | undefined;
+    let lastSharing: Set<WrittenRecord> | null = null;
     for (let i = 0; i < entries.length; i += 1) {
+      const span = spans[i];
+      if (span === null || span === undefined) continue;
+      if ((span.to !== null && span.to <= since) || (latest !== null && span.from >= latest)) continue;
       const entry = entries[i]!;
-      if (latest !== null && compare(entry.start, latest, calendar) >= 0) continue;
-      const end = effectiveEnd(entries, i, calendar);
-      if (end !== null && (compare(end, anchorTime, calendar) <= 0 || compare(entry.start, end, calendar) >= 0)) continue;
-      const effective: TimeInterval = { start: entry.start, end };
-      for (const feature of entry.anchor.snapshot.features) {
+      const features = entry.anchor.snapshot.features;
+      for (let k = 0; k < features.length; k += 1) {
+        const feature = features[k]!;
         if (feature.kind !== FEATURE_KIND.Leaf) continue;
-        let sharing: Set<WrittenRecord> | undefined;
-        for (const ring of feature.shape.rings) {
-          for (const vertexId of ring.vertexIds) {
-            const records = citing.get(vertexId);
-            if (records === undefined) continue;
-            for (const record of records) if (record.id !== feature.id) (sharing ??= new Set()).add(record);
-          }
+        if (feature.shape !== lastShape) {
+          lastShape = feature.shape;
+          lastSharing = sharingOf(feature.shape);
         }
-        if (sharing === undefined) continue;
-        for (const record of sharing) {
-          const together = sameLayerIntervals(record.feature, feature, [record.interval], [effective], existence, calendar);
-          if (together.length === 0) continue;
-          record.contacts.push({ feature, planned: written.get(entry)?.has(feature.id) === true, intervals: together });
+        if (lastSharing === null) continue;
+        const planned = written.get(entry)?.has(feature.id) === true;
+        for (const record of lastSharing) {
+          if (record.id === feature.id) continue;
+          // 2 つの区間の重なり。
+          const startsLater = record.from >= span.from;
+          const endsEarlier = span.to === null || (record.to !== null && record.to <= span.to);
+          const from = startsLater ? record.from : span.from;
+          const to = endsEarlier ? record.to : span.to;
+          if (to !== null && from >= to) continue;
+          const start = startsLater ? record.interval.start : span.interval.start;
+          const end = endsEarlier ? record.interval.end : span.interval.end;
+          let layered: readonly TimeInterval[] | undefined;
+          if (!plainSameLayer(record.feature, feature)) {
+            layered = sameLayerIntervals(record.feature, feature, { start, end }, existence, calendar);
+            if (layered.length === 0) continue;
+          }
+          record.found.push({ feature, planned, from, to, start, end, layered });
         }
       }
     }
@@ -154,21 +239,24 @@ function clipEnd(interval: TimeInterval, until: TimePoint, calendar: Calendar): 
   return { start: interval.start, end: until };
 }
 
+/** 直轄領でなく、所属の指す先も同じ 2 つの記録か（効く区間の重なりの全部で、どちらも存在して同じ階層に居る）。 */
+function plainSameLayer(a: LeafFeature, b: LeafFeature): boolean {
+  return a.parentId === b.parentId && a.directDomain !== true && b.directDomain !== true;
+}
+
 /**
- * 記録 `a`（区間 `during`）と記録 `b`（区間 `effective`）が、どちらも存在して同じ階層に居る区間。年の断面の決まりと同じ:
+ * 記録 `a` と記録 `b` の効く区間の重なり `overlap` のうち、どちらも存在して同じ階層に居る区間。年の断面の決まりと同じ:
  * 直轄領は存在する区間だけ（`hierarchy/existence.ts` の決まり 3）。所属の指す上位領域が同じなら同じ階層。違うなら、どちらも
  * 最上位と読まれる間（所属が無いか、指す上位領域が存在しない間。B191）だけ同じ階層。
  */
 function sameLayerIntervals(
   a: LeafFeature,
   b: LeafFeature,
-  during: readonly TimeInterval[],
-  effective: readonly TimeInterval[],
+  overlap: TimeInterval,
   existence: (id: FeatureId) => readonly TimeInterval[],
   calendar: Calendar,
 ): readonly TimeInterval[] {
-  let out = intersectIntervals(during, effective, calendar);
-  if (out.length === 0) return out;
+  let out: readonly TimeInterval[] = [overlap];
   if (isDirectDomainLeaf(a)) out = intersectIntervals(out, existence(a.id), calendar);
   if (isDirectDomainLeaf(b)) out = intersectIntervals(out, existence(b.id), calendar);
   if (a.parentId === b.parentId) return out;
