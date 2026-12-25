@@ -73,10 +73,15 @@ describe('recordChangeFlags: 中身の変わる記録だけを真にする', () 
       [3450, null, aggregate('N', ['P']), []],
       [3500, null, aggregate('N', ['P', 'Z']), []],
     ]);
-    const p = leafTile('P', 0, 0, 10, 10, 'N');
+    const child = (id: string, start: number, end: number | null): FeatureHistory => {
+      const leaf = leafTile(id, 0, 0, 10, 10, 'N');
+      return { featureId: fid(id), series: { entries: entries(id, [[start, end, leaf.feature, leaf.vertices]]) } };
+    };
     const world = [
       { featureId: fid('N'), series: { entries: es } },
-      { featureId: fid('P'), series: { entries: entries('P', [[0, null, p.feature, p.vertices]]) } },
+      child('P', 0, null),
+      child('Q', 0, 3400),
+      child('Z', 3500, null),
     ];
     expect(recordChangeFlags(es, fid('N'), world, calendar)).toEqual([true, false, false, true, false, true]);
   });
