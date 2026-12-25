@@ -135,7 +135,7 @@ describe('錨編集: 名前・色など', () => {
 
   it('錨が 1 つだけなら、どの行も写せない', () => {
     const one = rootOf(history('x', [{ year: 1000, corners: small }]));
-    const table = anchorEditTable(one.histories[0]!.series, asFeatureId('x'), asAnchorId('x@1000'))!;
+    const table = anchorEditTable(one.histories[0]!.series, asFeatureId('x'), asAnchorId('x@1000'), { histories: one.histories, calendar })!;
     expect(new Set(table.rows.flatMap((r) => Object.values(r.cells)))).toEqual(new Set([ANCHOR_EDIT_CELL.NoAnchor]));
   });
 
@@ -245,7 +245,7 @@ describe('錨編集: 形', () => {
       history('k', [{ year: 1000, corners: small, parentId: asFeatureId('p'), end: 1300 }]),
     );
     const series = root.histories[0]!.series;
-    const rows = (id: string) => anchorEditTable(series, asFeatureId('p'), asAnchorId(id))!.rows;
+    const rows = (id: string) => anchorEditTable(series, asFeatureId('p'), asAnchorId(id), { histories: root.histories, calendar })!.rows;
     expect(rows('p@1000').some((r) => r.item === 'shape')).toBe(false);
     expect(rows('p@1300').find((r) => r.item === 'shape')!.cells.older).toBe(ANCHOR_EDIT_CELL.NotHeld);
     expect(featureOf(series.entries[0]!).kind).toBe(FEATURE_KIND.Aggregate);
