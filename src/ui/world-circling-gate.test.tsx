@@ -18,7 +18,7 @@ import type { DomainRoot } from './consistency-context';
 import { VanishApp, Y, aggOf, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
 import * as liveLookup from './live-lookup';
 import { featuresAt } from './live-lookup';
-import { editRejectionMessage, longEdgeViolationsIntroduced } from './ring-hierarchy-gate';
+import { editRejectionMessage, longEdgeViolationsIntroduced, RING_BREAK, RING_HIERARCHY_GATE_KIND } from './ring-hierarchy-gate';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { worldCirclingViolationsIntroduced } from './world-circling-gate';
 
@@ -191,6 +191,29 @@ describe('一周の輪を持つ面が関わる直轄領', () => {
       one(plain('B', inside, { parent: 'N' }), inside),
     ]));
     expect(app.changeStart('B', 1000, 1200)).toContain(LAND);
+  });
+});
+
+describe('移動を断る文の、次にできること', () => {
+  const message = (breaks: string): string =>
+    editRejectionMessage({
+      status: PROCESS_STATUS.Rejected, reason: 'validation', message: '',
+      detail: [{ kind: RING_HIERARCHY_GATE_KIND, breaks, featureName: 'A', atLabel: '1000年' }],
+    } as Parameters<typeof editRejectionMessage>[0]);
+
+  it('壊れ方に合うことだけを言い、「交わらない位置まで」とは言わない', () => {
+    expect(message(RING_BREAK.NotCircling))
+      .toBe('世界を一周する輪郭が、世界を一周しなくなるため、変更を確定しませんでした（「A」の1000年の形）。世界を一周する形のまま移動してください。');
+    // 動かしても計算できるようにはならないので、移動先は言わない。
+    expect(message(RING_BREAK.CirclingDirectDomain))
+      .toBe('世界を一周する輪郭を持つ面情報が関わり、直轄領を計算できないため、変更を確定しませんでした（「A」の1000年の形）。');
+  });
+
+  it('頂点を動かして重なったときは、重ならない位置まで移動するように言う', () => {
+    const under = boxOf('b', 10, 30, 20, 50);
+    const wide: Points = [['a0', 0, 40], ['a1', 120, 40], ['a2', -120, 40]];
+    expect(edit(project([one(cap, CAP), one(plain('B', under), under)]), cap, verts(wide)))
+      .toBe('世界を一周する輪郭を持つ面情報と重なるため、変更を確定しませんでした（「Aの名」の1000年の形）。重ならない位置まで移動してください。');
   });
 });
 
