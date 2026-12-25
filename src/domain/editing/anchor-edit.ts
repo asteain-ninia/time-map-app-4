@@ -63,6 +63,7 @@ export const FIELD_ROLE: Readonly<Record<Exclude<KeysOfUnion<Feature>, 'attribut
   color: ANCHOR_EDIT_ITEM.Color,
   kindLabel: ANCHOR_EDIT_ITEM.KindLabel,
   parentId: ANCHOR_EDIT_ITEM.Parent,
+  // 上位領域と一緒に写る。見比べは上位領域だけなので、この印だけが違う錨どうしは「同じ」になる（画面の表示も同じ）。
   topLevelByUser: ANCHOR_EDIT_ITEM.Parent,
   detailDocument: ANCHOR_EDIT_ITEM.DetailDocument,
   referenceName: ANCHOR_EDIT_ITEM.ReferenceName,
