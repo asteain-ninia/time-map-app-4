@@ -713,6 +713,30 @@ describe('DrillToolController — rejection surfaces the domain message (教訓 
     expect(screen.getByTestId('drill-message').textContent).toContain('内側');
     h.unmount();
   });
+
+  it.each(['［戻って編集］', 'Esc'])('B616: 形の検証で断られても、%s で点と名前を残して形の描き直しへ戻り、直して保存できる', (how) => {
+    const h = mountDrill();
+    activateDrill(h.store);
+    for (const [x, y] of [[5, 5], [2, 2], [10, 2], [25, 25]] as const) clickInput(x, y);
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新領' } });
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    if (how === 'Esc') fireEvent.keyDown(document.body, { key: 'Escape' });
+    else fireEvent.click(screen.getByTestId('drill-rejected-back'));
+
+    expect(screen.queryByTestId('drill-draft-discard-confirm')).toBeNull();
+    expect(screen.getByTestId('drill-tool')).toHaveAttribute('data-flow', DRILL_FLOW.DrawingRegion);
+    expect(screen.getByTestId('drill-vertex-count')).toHaveTextContent('3');
+    // 断った理由は、直す手がかりなので残す。
+    expect(h.optionBar.get().nextStep).toContain('内側');
+    fireEvent.click(screen.getByTestId('drill-undo'));
+    clickInput(6, 10);
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    expect(screen.getByTestId('add-name')).toHaveValue('新領');
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
+    h.unmount();
+  });
 });
 
 describe('DrillToolController — 集合演算が消した頂点を挿し直し、横長の面にも穴をあけられる (N-51・B273)', () => {
