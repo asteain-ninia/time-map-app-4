@@ -18,6 +18,8 @@ import type { Calendar } from '../../domain/time/calendar';
 import { stringTupleKey } from '../../domain/ids';
 import {
   autoRepairOnLoad,
+  detectUnsharedSeamInconsistencies,
+  INCONSISTENCY,
   type ConsistencyReport,
   type DomainProject,
   type Inconsistency,
@@ -198,6 +200,8 @@ export interface FileCommandPorts {
    * あとで件数を知らせる（B58）。修復の知らせ（捨てた・残した）があれば、その後ろへ続ける。省略可。
    */
   readonly reportOwnSeriesMoved?: (count: number) => void;
+  /** 修復の対象ではない境界を、開けた記録で1回だけ知らせる（B324）。 */
+  readonly reportUnsharedSeams?: (count: number) => void;
 }
 
 /** 反映のときに添える事情（増分 8D の手直し）。 */
@@ -262,6 +266,16 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
     if (moved > 0) ports.reportOwnSeriesMoved?.(moved);
   };
   const report = ports.checkConsistency(project, ports.calendar);
+  const reportSeams = (notices: readonly Inconsistency[] | undefined): void => {
+    const count = notices?.filter(row => row.kind === INCONSISTENCY.UnsharedSeam).length ?? 0;
+    if (count > 0) ports.reportUnsharedSeams?.(count);
+  };
+  const reportRepairedSeams = (final: DomainProject): void => {
+    // 選んだ修復で境が消える・増えることもある。実際に開いた記録を数える。
+    if (ports.reportUnsharedSeams !== undefined) {
+      reportSeams(detectUnsharedSeamInconsistencies(final.histories, ports.calendar));
+    }
+  };
   const step = classifyLoad(transport, report);
 
   if (step.kind === LOAD_STEP.ReflectDirect) {
@@ -273,6 +287,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
       ports.reflectProject(project, transport.ok ? transport.path : '');
     }
     reportOwnSeries();
+    reportSeams(report.notices);
     return;
   }
   if (step.kind !== LOAD_STEP.Repair) return; // unreachable for an Ok parse
@@ -290,6 +305,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
     ports.reflectProject(applied.project, transport.ok ? transport.path : '', { repaired: true });
     reportOutcome(ports, applied.discardedRecords, applied.kept);
     reportOwnSeries();
+    reportRepairedSeams(applied.project);
     return;
   }
   if (applied.outcome === REPAIR_OUTCOME.Unresolved) {
@@ -322,6 +338,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
       ports.reflectProject(retried.project, transport.ok ? transport.path : '', { repaired: true });
       reportOutcome(ports, applied.discardedRecords + retried.discardedRecords, retried.kept);
       reportOwnSeries();
+      reportRepairedSeams(retried.project);
       return;
     }
     // BUG #5: the SECOND attempt is ALSO Unresolved (or Incomplete, which cannot

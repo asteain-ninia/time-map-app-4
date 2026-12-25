@@ -138,6 +138,8 @@ export interface HelpToolsControllerProps {
   readonly onDraftLost?: DraftLostHandler;
   /** 設定の画面で変えて［保存］していない値を、終了の確認へ知らせる口（B447）。ここは渡すだけ。 */
   readonly settingsDraftStatus?: SettingsDialogProps['draftStatus'];
+  /** 設定の上に重なる確認が出ているかを、鍵盤の持ち主へ名乗る口。ここは渡すだけ。 */
+  readonly onSettingsConfirmModalChange?: SettingsDialogProps['onConfirmModalChange'];
 }
 
 /**
@@ -163,6 +165,8 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
   // B215: 読み込み・新規で描き直す。設定の板へ渡す口は描くときの店の写しなので、描き直さないと
   // 替わったあとのプロジェクトの値と世代の印が板へ届かない（「読むだけ」のまま替わるとモードも動かない）。
   useStore(store, (s) => s.projectLoadNonce);
+  // B603: アプリ全体設定が変わったときも描き直す（書き込めなかった値を店が戻したことを、開いている設定へ届ける）。
+  useStore(store, (s) => s.appSettings);
 
   // HB-8 / HB-9 — register all five handlers on the shared registry and tear them
   // down on unmount (the ViewToggleViewMode pattern). Each handler只 opens a view;
@@ -250,6 +254,7 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
           onClose={close}
           backupPort={backupPort}
           draftStatus={props.settingsDraftStatus}
+          onConfirmModalChange={props.onSettingsConfirmModalChange}
           // 保存でいまの年が範囲の外へ出て、道具が聞く価値のある描きかけを持っているなら、保存の前に聞く
           // （B492）。描きかけの有無は、終了の確認が数えるのと同じ口（追加・分ける・輪郭・穴あけの 4 つ）。
           drawingLostBySaving={(next) =>

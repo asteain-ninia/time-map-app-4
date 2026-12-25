@@ -223,6 +223,9 @@ export const REPAIR_STRINGS = {
    */
   movedToOwnSeries: (count: number): string =>
     `下位領域 ${String(count)} 件の記録を、それぞれの歴史の錨へ移動しました。`,
+  /** B324: 確認板では聞かず、開いた後に件数だけ知らせる。 */
+  unsharedSeams: (count: number): string =>
+    `${INCONSISTENCY_LABEL_TEXT.unsharedSeam} ${String(count)} 件をそのまま残しました。`,
   /** Field labels for one inconsistency row. */
   fieldTime: '作中時刻',
   fieldRange: '時間範囲',
@@ -239,7 +242,7 @@ export const LOAD_REJECTION_STRINGS = {
     openBackup:
       'バックアップが残っていれば、［ファイル］メニューの［バックアップから開く］から以前の内容を開けます。',
     pickThenOpenBackup:
-      'バックアップが残っていれば、［ファイル］メニューの［バックアップから開く］で［別のファイルを選択…］を押し、このファイルを選択すると、以前の内容を開けます。',
+      'バックアップが残っていれば、［ファイル］メニューの［バックアップから開く］で［別のファイルを選択…］を押し、このファイルを選択すると、一覧から以前の内容を選択して開けます。',
   },
   /** 開こうとしたのが世代（バックアップ）だったとき。名前は元の保存ファイルのもの。 */
   backup: {
@@ -247,7 +250,7 @@ export const LOAD_REJECTION_STRINGS = {
     openBackup:
       'ほかのバックアップが残っていれば、［ファイル］メニューの［バックアップから開く］から選択して開けます。',
     pickThenOpenBackup:
-      'ほかのバックアップが残っていれば、［ファイル］メニューの［バックアップから開く］で［別のファイルを選択…］を押し、元のファイルを選択すると開けます。',
+      'ほかのバックアップが残っていれば、［ファイル］メニューの［バックアップから開く］で［別のファイルを選択…］を押し、元のファイルを選択すると、一覧から選択して開けます。',
   },
 } as const;
 
