@@ -110,10 +110,10 @@ export {
   type ConsistencyReport,
   checkConsistency,
   checkRepairConsistency,
-  checkOpenConsistency,
   detectRecordsOutsideOwnSeries,
   detectUnsharedSeamInconsistencies,
   detectUnsharedSeamInconsistencySteps,
+  detectBrokenTerritoryRings,
 } from './consistency';
 
 // --- auto-repair framework (FR-106) -----------------------------------------
