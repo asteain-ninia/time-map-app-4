@@ -12,7 +12,9 @@
 // **開き直しても続けられる仕掛け**（旧版はここが「セッション限りの印」で、日をまたいだ
 // 220 件の作業が続けられなかった）: 式に当てはまるかを **通史で** 見る。
 //   - メンバー ＝「**過去または現在のどこかの錨で**、その式に名前が当てはまった地物」
-//   - 基準の名前・種別 ＝ 当てはまった **いちばん古い錨** での名前・種別
+//   - 基準の名前 ＝ 当てはまった **いちばん古い錨** での名前
+//   - 基準の種別 ＝ **作った年** の種別（式は名前だけを見る。種別まで古い錨から取ると、種別が後の錨で
+//     付いた地物が、何も編集していないのに作った直後から済になる。B627）
 //   - 済 ＝ いまの名前・種別が基準と違う
 // こうすると、改名して式に当てはまらなくなった地物も束から落ちず、開き直して同じ式を
 // 選び直せば同じ 220 件が同じ並びで出て、直したものが済として出る。
@@ -179,14 +181,11 @@ export interface BundleSource {
     readonly kindLabel: string;
   }[];
   /**
-   * その地物が過去から現在までに名乗った名前と種別を、**古い順**に返す。
-   * 式の束はこれを使って「当てはまったいちばん古い姿」を基準にする。
+   * その地物の記録に付いている名前を、**古い順**に返す（地物が存在しない期間は含めない）。
+   * 式の束はこれを使って「当てはまったいちばん古い名前」を基準にする。
    * 空でよい ―― そのときは現在値を使う。
    */
-  readonly historyOf: (featureId: FeatureId) => readonly {
-    readonly name: string;
-    readonly kindLabel: string;
-  }[];
+  readonly namesOf: (featureId: FeatureId) => readonly string[];
   /** 現在時刻に錨の開始があるか（`ChangedThisYear`）。 */
   readonly changedThisYear: (featureId: FeatureId) => boolean;
   /** 家族（親・自分・子孫）の集合（`Family`）。選んでいなければ空。 */
@@ -235,25 +234,11 @@ export function buildBundle(
     }
     const matches = (name: string): boolean => re.test(name.normalize('NFKC'));
     for (const f of source.features) {
-      // **通史で当てはめる**。当てはまったいちばん古い姿を基準にするので、改名して
+      // **通史で当てはめる**。当てはまったいちばん古い名前を基準にするので、改名して
       // 式から外れた地物も束に残り、済として出る（開き直しても続けられる）。
-      const past = source.historyOf(f.id);
-      const oldest = past.find((snap) => matches(snap.name));
-      if (oldest !== undefined) {
-        members.push({
-          featureId: f.id,
-          baselineName: oldest.name,
-          baselineKindLabel: oldest.kindLabel,
-        });
-        continue;
-      }
-      if (matches(f.name)) {
-        members.push({
-          featureId: f.id,
-          baselineName: f.name,
-          baselineKindLabel: f.kindLabel,
-        });
-      }
+      const baselineName = [...source.namesOf(f.id), f.name].find(matches);
+      if (baselineName === undefined) continue;
+      members.push({ featureId: f.id, baselineName, baselineKindLabel: f.kindLabel });
     }
   } else {
     const inSet = predicateFor(spec.kind, source);

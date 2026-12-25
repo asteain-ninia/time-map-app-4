@@ -50,6 +50,8 @@ import { canEdit } from '../shell/permissions';
 import { compare as compareTimePoints } from '../../domain/time/normalized';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import { TOOL_ID } from '../shell/tools';
+import { rejectionOfThrow } from '../rejection-of-throw';
+import { EditRefusedError } from './edit-refusal';
 import { PROPERTY_TEXT } from './messages';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureDisplayName } from '../../domain/feature';
@@ -354,14 +356,14 @@ export function usePropertyEditDispatch({
           (f) => f.id === intent.featureId,
         );
         if (feature === undefined) {
-          throw new Error(PROPERTY_TEXT.editTargetMissingAtTime);
+          throw new EditRefusedError(PROPERTY_TEXT.editTargetMissingAtTime);
         }
         const nextFeature = featureWithEditValues(feature, intent.attributes);
         // Attribute / style edit: geometry is unchanged, so no vertex body moves.
         const snapshot: FeatureSnapshot = { feature: nextFeature, vertices: [] };
         const proposal = createEditProposal(intent.featureId, intent.editTime, snapshot);
         const binding = propertyEditBindings.byLabel.get(propertyEditLabel(feature, nextFeature));
-        if (binding === undefined) throw new Error(PROPERTY_TEXT.attributeEditFailed);
+        if (binding === undefined) throw new EditRefusedError(PROPERTY_TEXT.attributeEditFailed);
         const before = store.getState().domain;
         const result = binding.startProcess(proposal);
         if (result.status === PROCESS_STATUS.Committed) {
@@ -382,11 +384,11 @@ export function usePropertyEditDispatch({
           return;
         }
         if (result.status === PROCESS_STATUS.Rejected) {
-          throw new Error(result.message);
+          throw new EditRefusedError(result.message);
         }
         // detectSpatial=[] for the edit binding, so a pure attribute edit never reaches
         // ConflictsPending; surface honestly if it somehow does (never a silent success).
-        throw new Error(PROPERTY_TEXT.attributeEditFailed);
+        throw new EditRefusedError(PROPERTY_TEXT.attributeEditFailed);
       },
     }),
     [store, propertyEditBindings, recordCommand, statusMessageStore, calendar],
@@ -561,12 +563,12 @@ function rootBeforeStep(
   return k === 0 ? { ok: true, root } : rootAfterSteps(root, steps.slice(0, k));
 }
 
-/** `run` を走らせる。想定外の例外は、断りと同じ受け口へ理由を渡し、`undefined` を返す。 */
+/** `run` を走らせる。例外は断りの文に変えて受け口へ渡し、`undefined` を返す。 */
 function refusingOnThrow<T>(onRefused: IntervalCommitHandlers['onRefused'], run: () => T): T | undefined {
   try {
     return run();
   } catch (err) {
-    onRefused(err instanceof Error ? err.message : String(err));
+    onRefused(rejectionOfThrow(err).message);
     return undefined;
   }
 }
