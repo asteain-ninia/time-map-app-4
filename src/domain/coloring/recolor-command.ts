@@ -36,7 +36,7 @@ import { applyAutoColors } from './style-permission';
 import { asFeatureId, type DomainId, type FeatureId } from '../ids';
 
 import { type AdjacencyGraph, neighborsOf } from './adjacency';
-import { canonicalColor, computeColorPlan } from './auto-color';
+import { canonicalColor, computeColorPlan, type PeriodNeighbor } from './auto-color';
 import { samePalette, type Palette } from './palette';
 
 export const RECOLOR_COMMAND_KIND = defineCommandKind('recolor');
@@ -62,7 +62,19 @@ export interface FeatureColorPort<S> {
    */
   withColors?(state: S, writes: readonly FeatureColorWrite[]): S;
   autoColorEnabledById(state: S): ReadonlyMap<FeatureId, boolean>;
+  /**
+   * `ids` の面について、{@link withColor} で書く色が効く期間に隣り合う面（任意。FR-101）。`range` が `'arrival'` なら、
+   * この確定で新しく居るようになった期間だけを見る。持たない口では、色を書く年の隣だけを避ける。
+   */
+  periodNeighbors?(
+    state: S,
+    ids: ReadonlySet<FeatureId>,
+    range: PeriodRange,
+  ): ReadonlyMap<FeatureId, readonly PeriodNeighbor[]>;
 }
+
+/** {@link FeatureColorPort.periodNeighbors} が見る期間。`'whole'` は色が効く期間の全部。 */
+export type PeriodRange = 'whole' | 'arrival';
 
 /** {@link FeatureColorPort.withColors} に渡す 1 件の色の書き込み。 */
 export interface FeatureColorWrite {
@@ -140,9 +152,10 @@ function createColorChangeCommand<S>(
 }
 
 /**
- * `arrived` のうち、どの隣とも塗りの色が違う面。塗り直しの対象から外し、手動の色と同じく隣が避ける色として扱う。
- * 記録のある色を書き換えると、その年に歴史の錨が増えるので、ぶつからない限り触らない。`arrived` どうしが
- * ぶつかるときは、先の 1 面だけを残す。
+ * `arrived` のうち、新しく居るようになった期間のどの隣とも塗りの色が違う面。塗り直しの対象から外し、手動の色と同じく
+ * 隣が避ける色として扱う。記録のある色を書き換えると、その年に歴史の錨が増えるので、ぶつからない限り触らない。
+ * 見る隣は、色を書く年の隣と、新しく居るようになった期間の途中から隣り合う面。`arrived` どうしがぶつかるときは、
+ * 先の 1 面だけを残す。
  */
 function arrivedWithoutClash<S>(
   port: FeatureColorPort<S>,
@@ -152,17 +165,22 @@ function arrivedWithoutClash<S>(
   arrived: ReadonlySet<FeatureId>,
 ): ReadonlySet<FeatureId> {
   const kept = new Set<FeatureId>();
-  if (arrived.size === 0) return kept;
+  const movable = new Set<FeatureId>();
+  for (const id of graph.nodes) if (arrived.has(id) && targets.has(id)) movable.add(id);
+  if (movable.size === 0) return kept;
   const fillOf = (id: FeatureId): string | null => {
     const info = port.colorOf(state, id);
     return info === null ? null : canonicalColor(info.fillColor);
   };
+  const later = port.periodNeighbors?.(state, movable, 'arrival');
   for (const id of graph.nodes) {
-    if (!arrived.has(id) || !targets.has(id)) continue;
+    if (!movable.has(id)) continue;
     const fill = fillOf(id);
-    const clashes = [...neighborsOf(graph, id)].some(
-      (n) => (!arrived.has(n) || !targets.has(n) || kept.has(n)) && fillOf(n) === fill,
-    );
+    // まだ残すと決まっていない `arrived` の隣は数えない（その隣の番で、こちらとぶつかるかを見る）。
+    const counts = (n: FeatureId): boolean => !movable.has(n) || kept.has(n);
+    const clashes =
+      neighborsOf(graph, id).some((n) => counts(n) && fillOf(n) === fill) ||
+      (later?.get(id) ?? []).some((n) => (!n.planned || counts(n.neighbor)) && canonicalColor(n.fill) === fill);
     if (!clashes) kept.add(id);
   }
   return kept;
@@ -209,7 +227,11 @@ function planColorChanges<S>(
       if (info !== null) keepFillById.set(id, info.fillColor);
     }
   }
-  const plan = computeColorPlan(current, palette, targets, pinnedFillByNode, keepFillById);
+  const periodNeighbors = port.periodNeighbors?.bind(port);
+  const plan = computeColorPlan(
+    current, palette, targets, pinnedFillByNode, keepFillById,
+    periodNeighbors === undefined ? undefined : (undecided) => periodNeighbors(stateAfterStructure, undecided, 'whole'),
+  );
   const changes: ColorChange[] = [];
   for (const [id, featurePlan] of plan) {
     const before = port.colorOf(stateAfterStructure, id);
@@ -331,7 +353,7 @@ function recolorInputChanged<S>(
  * @param port        the feature-color boundary adapter (教訓 5.33).
  * @param label       optional composite label (defaults to the structural label).
  * @param arrived     この確定でその年に居るようになった、前から記録のある面（存続期間の編集）。新しい面と違い、
- *                    ぶつからなければ色を保つ。もともと居た面とぶつかれば、こちらの色が変わる。
+ *                    新しく居るようになった期間の隣とぶつからなければ色を保つ。ぶつかれば、こちらの色が変わる。
  */
 export function composeWithRecolor<S>(
   structural: Command<S>,

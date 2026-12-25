@@ -1155,9 +1155,16 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
 
 // B634: 存続期間を延ばす・動かすと新しく隣り合う 2 つの面は、色が分かれる。
 describe('存続期間の編集で新しく隣り合う面の自動配色（B634）', () => {
-  const [BLUE, ORANGE, RED] = ['#4e79a7', '#f28e2b', '#e15759'];
+  const [BLUE, ORANGE, GREEN, RED] = ['#4e79a7', '#f28e2b', '#59a14f', '#e15759'];
   const west = leafTile('t0', 0, 0, 10, 10);
-  const tiles = { t0: west, t1: leafTile('t1', 10, 0, 10, 10, undefined, [west]), far: leafTile('far', 60, 0, 10, 10) };
+  const far = leafTile('far', 60, 0, 10, 10);
+  const tiles = {
+    t0: west,
+    t1: leafTile('t1', 10, 0, 10, 10, undefined, [west]),
+    tw: leafTile('tw', -10, 0, 10, 10, undefined, [west]),
+    far,
+    fe: leafTile('fe', 70, 0, 10, 10, undefined, [far]),
+  };
   type Span = readonly [start: number, end: number | null, fill: string, manual?: boolean];
   const spans = (id: keyof typeof tiles, ...list: readonly Span[]): FeatureHistory =>
     history(id, list.map(([year, end, fill, manual]) => ({
@@ -1239,6 +1246,55 @@ describe('存続期間の編集で新しく隣り合う面の自動配色（B634
     const { command, state } = recorded(root, [end('t0', 1000, 1500), begin('t0', 1000, 1300)]);
     expect([starts(state, 't0'), fill(state, 't0', 1400), fill(state, 't1', 1400)]).toEqual([[1300], ORANGE, BLUE]);
     expect(command.undo(state).state).toBe(root);
+  });
+
+  it('延ばした期間の途中から始まる隣と同じ色なら、延ばした地物の色が元の終わりの年から変わる。隣と、関係のない地物は変わらない', () => {
+    // far と fe は 1500 年から同じ色で並ぶが、この編集とは関係がない。
+    const root = project([
+      spans('t0', [1000, 1200, BLUE]), spans('t1', [1300, null, BLUE]),
+      spans('far', [900, null, BLUE]), spans('fe', [1500, null, BLUE]),
+    ]);
+    const { command, state } = recorded(root, [end('t0', 1000, 1400)]);
+    expect([starts(state, 't0'), ...[1100, 1250, 1350].map((year) => fill(state, 't0', year))])
+      .toEqual([[1000, 1200], BLUE, ORANGE, ORANGE]);
+    expect([starts(state, 't1'), fill(state, 't1', 1350)]).toEqual([[1300], BLUE]);
+    expect([starts(state, 'far'), fill(state, 'far', 1600), starts(state, 'fe'), fill(state, 'fe', 1600)])
+      .toEqual([[900], BLUE, [1500], BLUE]);
+    expect(loadIssues(reopened(state))).toEqual([]);
+    expect(command.undo(state).state).toBe(root);
+    expect(command.redo(root).state).toBe(state);
+  });
+
+  it('開始を早めた期間の途中に居る隣と同じ色なら、動かした歴史の錨の色が変わる。隣の色は変わらない', () => {
+    const root = project([spans('t0', [1000, null, BLUE]), spans('t1', [930, 960, BLUE])]);
+    const { command, state } = recorded(root, [begin('t0', 1000, 900)]);
+    expect([starts(state, 't0'), fill(state, 't0', 940), fill(state, 't0', 1100)]).toEqual([[900], ORANGE, ORANGE]);
+    expect([starts(state, 't1'), fill(state, 't1', 940)]).toEqual([[930], BLUE]);
+    expect(command.undo(state).state).toBe(root);
+    // もとから居た期間（1000 年より新しい年）にだけ同じ色の隣が居ても、早めただけでは色は変わらない。
+    const later = project([spans('t0', [1000, null, BLUE]), spans('t1', [1100, null, BLUE])]);
+    const kept = recorded(later, [begin('t0', 1000, 900)]).state;
+    expect([starts(kept, 't0'), fill(kept, 't0', 950), fill(kept, 't0', 1150)]).toEqual([[900], BLUE, BLUE]);
+  });
+
+  it.each([['自動配色', false], ['手動の色', true]] as const)(
+    '延ばした期間の色は、元の終わりの年の隣と、途中から始まる隣（%s）のどちらとも違う色になる',
+    (_name, manual) => {
+      const root = project([
+        spans('t0', [1000, 1200, BLUE]), spans('tw', [1200, null, BLUE]), spans('t1', [1300, null, ORANGE, manual]),
+      ]);
+      const { state } = recorded(root, [end('t0', 1000, 1500)]);
+      expect([1100, 1250, 1350].map((year) => fill(state, 't0', year))).toEqual([BLUE, GREEN, GREEN]);
+      expect([fill(state, 'tw', 1350), fill(state, 't1', 1350), starts(state, 'tw'), starts(state, 't1')])
+        .toEqual([BLUE, ORANGE, [1200], [1300]]);
+    },
+  );
+
+  it('延ばした地物が手動の色なら、延ばした期間の途中から始まる自動配色の隣と同じ色でも、どちらも変わらない', () => {
+    const root = project([spans('t0', [1000, 1200, BLUE, true]), spans('t1', [1300, null, BLUE])]);
+    const { state } = recorded(root, [end('t0', 1000, 1400)]);
+    expect([starts(state, 't0'), fill(state, 't0', 1350), starts(state, 't1'), fill(state, 't1', 1350)])
+      .toEqual([[1000], BLUE, [1300], BLUE]);
   });
 
   it('終わりを延ばすのと一緒に名前を変えると、延ばした期間も新しい名前になり、色も分かれる', () => {

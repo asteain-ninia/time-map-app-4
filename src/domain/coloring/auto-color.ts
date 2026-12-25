@@ -14,6 +14,10 @@
 //      adjacent target and by no adjacent manual feature (`pinnedFillByNode`).
 //      The comparison is on the color, not the index: a palette may repeat a
 //      color, and a manual fill is not an index at all.
+//      色が効く期間（色を書く年の歴史の錨から、その地物の次の歴史の錨まで）のほかの年に隣り合う面
+//      （`periodNeighborsOf`）の色も避ける。避けるのに使うのは、色を書く年の隣を避けるのに要る段までの色だけで、
+//      期間の隣のために派生色の段は増やさない（色の数が際限なく増えない）。その中に空きが無ければ、色を書く年の隣と
+//      違う色のうち、同じ色で並ぶ期間が最も短い色（終わりの無い期間の件数、年数の順に比べ、同じなら番号の小さい色）。
 //   3. The selected color is DERIVED from the fill via the single selection rule
 //      (color-math.deriveSelectedColor — 通常色より明るく鮮やか, FR-101 / 教訓 5.30).
 //
@@ -45,6 +49,36 @@ const KEEP_SEARCH_STEPS = 32;
 /** An empty pin map (the default: no manual fixed-colour neighbours to avoid). */
 const NO_PINS: ReadonlyMap<FeatureId, string> = new Map();
 
+/** {@link computeColorPlan} が期間の隣を引く口の既定（期間の隣を見ない）。 */
+const NO_PERIOD_NEIGHBORS: ReadonlyMap<FeatureId, readonly PeriodNeighbor[]> = new Map();
+
+/**
+ * 色が効く期間（色を書く年の歴史の錨から、その地物の次の歴史の錨まで）に、ある面と隣り合う面の記録 1 つ。
+ * 色を書く年の隣（グラフの隣）と違い、避けきれないときは同じ色を許す。
+ */
+export interface PeriodNeighbor {
+  /** 隣の面。 */
+  readonly neighbor: FeatureId;
+  /** 隣の記録の塗りの色。 */
+  readonly fill: string;
+  /** この塗り直しが隣の色も書く記録か。真なら、`fill` ではなく、隣に決まった色と比べる（まだ決まっていなければ比べない。隣の側が避ける）。 */
+  readonly planned: boolean;
+  /** 終わりの無い区間で隣り合うか。 */
+  readonly forever: boolean;
+  /** 終わりのある区間で隣り合う長さの合計（日数）。 */
+  readonly days: number;
+}
+
+/** 同じ色で並ぶ期間の長さ。終わりの無い期間の件数を先に比べ、次に日数を比べる。 */
+interface ClashCost {
+  forever: number;
+  days: number;
+}
+
+function costLess(a: ClashCost, b: ClashCost): boolean {
+  return a.forever !== b.forever ? a.forever < b.forever : a.days < b.days;
+}
+
 /** The resolved colors for one auto-colored feature. */
 export interface FeatureColorPlan {
   /** Logical palette index assigned by greedy coloring (>=0). */
@@ -74,6 +108,8 @@ export type ColorPlan = ReadonlyMap<FeatureId, FeatureColorPlan>;
  *                  面・手で塗った隣の色とぶつからない限り **そのまま保つ**（保てる面を先に決め、
  *                  残りを下の貪欲法で埋める）。ぶつかる面だけが変わる。渡さなければ（既定）従来どおり
  *                  全部を最小の番号から詰め直す（パレットが変わったとき・新しい面・自動配色を入れた面）。
+ * @param periodNeighborsOf 色を保たずに決め直す面（`undecided`）について、色が効く期間に隣り合う面を返す口。色を保つ面を
+ *                  決めた後に、決め直す面があるときだけ 1 度呼ぶ。渡さなければ色を書く年の隣だけを見る。
  * @returns a map from each target id to its {colorIndex, fillColor, selectedColor}.
  */
 export function computeColorPlan(
@@ -82,6 +118,7 @@ export function computeColorPlan(
   autoColorTargets: ReadonlySet<FeatureId>,
   pinnedFillByNode: ReadonlyMap<FeatureId, string> = NO_PINS,
   keepFillById: ReadonlyMap<FeatureId, string> = NO_PINS,
+  periodNeighborsOf?: (undecided: ReadonlySet<FeatureId>) => ReadonlyMap<FeatureId, readonly PeriodNeighbor[]>,
 ): ColorPlan {
   const plan = new Map<FeatureId, FeatureColorPlan>();
   // 色の比べは全部、表記をそろえた形でする。そろえる処理（parseHex）は色の文字列ごとに
@@ -153,12 +190,17 @@ export function computeColorPlan(
       chosenCanonical.set(id, keepCanonical);
     }
   }
+  // 決め直す面の、色が効く期間の隣（決め直す面があるときだけ引く）。
+  const undecided = new Set<FeatureId>();
+  for (const id of graph.nodes) if (autoColorTargets.has(id) && !plan.has(id)) undecided.add(id);
+  const periodNeighbors =
+    periodNeighborsOf !== undefined && undecided.size > 0 ? periodNeighborsOf(undecided) : NO_PERIOD_NEIGHBORS;
+  const baseCount = Math.max(1, baseColorCount(palette));
   // Process in the graph's stable node order (教訓 5.19 決定性): each auto target
   // takes the LOWEST palette index whose RESOLVED fill is used by no already-
   // coloured auto neighbour and equals no adjacent manual (pinned) neighbour's fill.
   for (const id of graph.nodes) {
-    if (!autoColorTargets.has(id)) continue;
-    if (plan.has(id)) continue; // 1 回目で保つと決めた面。
+    if (!undecided.has(id)) continue; // 対象でない面と、1 回目で保つと決めた面。
     const forbidden = new Set<string>();
     for (const neighbor of neighborsOf(graph, id)) {
       const assigned = chosenCanonical.get(neighbor);
@@ -175,14 +217,54 @@ export function computeColorPlan(
     // must cover |forbidden| + 1 derivation steps, not |forbidden| + baseCount
     // indices — otherwise a duplicate-colour palette runs out of search range
     // while a free derived colour exists and adjacent features share a fill.
-    const cap = (forbidden.size + 1) * Math.max(1, baseColorCount(palette));
+    const cap = (forbidden.size + 1) * baseCount;
     let index = 0;
     while (index < cap && forbidden.has(atIndex(index).canonical)) index += 1;
+    // 期間の隣の色ごとの、同じ色で並ぶ長さ。色を書く年の隣と違う色のうち、これが最も短い色へ替える。
+    const costs = clashCosts(periodNeighbors.get(id), chosenCanonical, canonical);
+    let cost = costs?.get(atIndex(index).canonical);
+    if (costs !== undefined && cost !== undefined) {
+      // 探すのは、色を書く年の隣を避けるのに要った段の終わりまで（期間の隣のために派生色の段を増やさない）。
+      const end = (Math.floor(index / baseCount) + 1) * baseCount;
+      for (let i = index + 1; i < end && cost !== undefined; i += 1) {
+        const candidate = atIndex(i).canonical;
+        if (forbidden.has(candidate)) continue;
+        const other = costs.get(candidate);
+        if (other !== undefined && !costLess(other, cost)) continue;
+        index = i;
+        cost = other;
+      }
+    }
     const { fill: fillColor, canonical: fillCanonical } = atIndex(index);
     plan.set(id, { colorIndex: index, fillColor, selectedColor: selectedOf(fillColor) });
     chosenCanonical.set(id, fillCanonical);
   }
   return plan;
+}
+
+/**
+ * 期間の隣 `neighbors` の色ごとの、同じ色で並ぶ長さ（比べる色が 1 つも無ければ undefined）。この塗り直しが色を書く記録
+ * （`planned`）は、隣に決まった色で数え、まだ決まっていない隣は数えない（後で決まる隣の側が、こちらの色を避ける）。
+ */
+function clashCosts(
+  neighbors: readonly PeriodNeighbor[] | undefined,
+  chosenCanonical: ReadonlyMap<FeatureId, string>,
+  canonical: (color: string) => string,
+): ReadonlyMap<string, ClashCost> | undefined {
+  if (neighbors === undefined || neighbors.length === 0) return undefined;
+  const costs = new Map<string, ClashCost>();
+  for (const n of neighbors) {
+    const color = n.planned ? chosenCanonical.get(n.neighbor) : canonical(n.fill);
+    if (color === undefined) continue;
+    let cost = costs.get(color);
+    if (cost === undefined) {
+      cost = { forever: 0, days: 0 };
+      costs.set(color, cost);
+    }
+    if (n.forever) cost.forever += 1;
+    cost.days += n.days;
+  }
+  return costs.size === 0 ? undefined : costs;
 }
 
 /**

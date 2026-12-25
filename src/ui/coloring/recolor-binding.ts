@@ -30,23 +30,26 @@ import {
   type FeatureColorWrite,
   type Palette,
   type PaletteTransition,
+  type PeriodRange,
   DEFAULT_PALETTE,
   composeWithRecolor,
   createPalette,
 } from '../../domain/coloring';
 import { adjacencyBeforeFromDelta, buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
+import { colorPeriodNeighbors } from '../../domain/editing/color-period-neighbors';
 import {
   rewriteFeatureColorAtTime,
   rewriteFeatureColorsAtTime,
 } from '../../domain/editing/recolor-at-time';
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
+import { existenceIntervals } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import { getCalendar, type Calendar } from '../../domain/time/calendar';
+import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 
-import { colorsBornFeaturesIntoLaterAnchors } from '../consistency-command';
-import { featuresAt } from '../live-lookup';
+import { featuresAt, liveExistenceIndex } from '../live-lookup';
 
 /** The concrete live root the recolor is wired against (== consistency-context's DomainRoot). */
 export type DomainRoot = DomainProject;
@@ -68,6 +71,7 @@ export function paletteFromRoot(root: DomainRoot): Palette {
  * every read/write at `time` (the commit anchor time) with `calendar`.
  *
  * `intoLaterAnchors` の地物は、`time` より後の歴史の錨にも同じ色を書く（`recolor-at-time.ts` の先頭の注記）。
+ * `arrivedUntil` は、この確定で `time` に居るようになった地物が、確定の前から居た最初の年（新しく居るようになった期間の終わり）。
  *
  * `withColor` writes the colour into the feature's history FROM `time` via the
  * narrow {@link rewriteFeatureColorAtTime} (a past-edit: it updates the anchor
@@ -84,6 +88,7 @@ export function domainRootColorPort(
   time: TimePoint,
   calendar: Calendar,
   intoLaterAnchors?: ReadonlySet<FeatureId>,
+  arrivedUntil?: ReadonlyMap<FeatureId, TimePoint>,
 ): FeatureColorPort<DomainRoot> {
   // その年に居る地物を id で引く表を、根ごとに 1 度だけ作る（`featureByIdAt` と同じく、同じ id が
   // 2 つあれば先のもの）。塗り直しの計画は対象の全部について色を読むので、毎回並びを頭から
@@ -124,6 +129,12 @@ export function domainRootColorPort(
       if (live.length === 0) return root;
       const histories = rewriteFeatureColorsAtTime(root.histories, live, time, calendar, intoLaterAnchors);
       return { ...root, histories };
+    },
+    periodNeighbors(root: DomainRoot, ids: ReadonlySet<FeatureId>, range: PeriodRange) {
+      return colorPeriodNeighbors(
+        root.histories, ids, time, calendar,
+        range === 'arrival' ? { until: arrivedUntil } : { intoLaterAnchors },
+      );
     },
   };
 }
@@ -205,47 +216,61 @@ export function maybeComposeAutoRecolor(
     previous: paletteFromRoot(baseline),
     current: paletteFromRoot(postRoot),
   };
+  const known = new Set<FeatureId>(baseline.histories.map((h) => h.featureId));
+  const arrived = arrivedFeatures(known, previousFeatures, currentFeatures);
   return composeWithRecolor(
     command,
     baseline,
     transition,
     palettes,
-    domainRootColorPort(time, calendar, featuresColoredIntoLaterAnchors(command, baseline, postRoot)),
+    domainRootColorPort(time, calendar, bornFeatures(known, postRoot), arrivedUntil(baseline, arrived, time, calendar)),
     undefined,
-    arrivedFeatures(baseline, previousFeatures, currentFeatures),
+    arrived,
   );
 }
 
-/** この確定で `time` に居るようになった地物のうち、確定の前から（ほかの年に）記録のあるもの。 */
+/** この確定で `time` に居るようになった地物のうち、確定の前から（ほかの年に）記録のあるもの。`known` は確定の前に歴史のある地物。 */
 function arrivedFeatures(
-  baseline: DomainRoot,
+  known: ReadonlySet<FeatureId>,
   previous: readonly Feature[],
   current: readonly Feature[],
 ): ReadonlySet<FeatureId> {
   const present = new Set<FeatureId>(previous.map((f) => f.id));
-  const arrived = new Set<FeatureId>(current.filter((f) => !present.has(f.id)).map((f) => f.id));
-  if (arrived.size === 0) return arrived;
-  const known = new Set<FeatureId>(baseline.histories.map((h) => h.featureId));
-  return new Set([...arrived].filter((id) => known.has(id)));
+  const arrived = new Set<FeatureId>();
+  for (const f of current) if (!present.has(f.id) && known.has(f.id)) arrived.add(f.id);
+  return arrived;
 }
 
 /**
- * 塗り直しの色を、確定した年より後の歴史の錨にも付ける地物。合体（結合）の確定でできた地物（確定の前に自分の歴史が
- * 無い地物。結果地物、新しい番号の直轄領、末端地物の置き場にできる直轄領）だけ。その歴史の錨は全部この確定が作った
- * もので、確定した年の色を写している。
- *
- * 前から歴史のある地物には付けない。合体に加わっていない隣の地物の後の年の歴史の錨は、利用者がその年に決めた色を持つ。
- * 番号が続く直轄領（まとめる直轄領が 1 つ）の後の年の歴史の錨は合体が作り直すが、前からある歴史の錨と見分けられないので
- * 同じ扱いになる。分割・追加・所属変更でできた地物の後の年の歴史の錨にも付けない（動きを変える範囲を合体に限っている）。
+ * `arrived` の地物が新しく居るようになった期間の終わり: 確定の前の記録で、`time` より新しい年に最初に存在し始める年。
+ * そういう年の無い地物（終わりを延ばした地物）は入らない（色が効く期間の全部が新しく居る期間）。開始年をより古い年へ
+ * 変更した地物は、元の開始年が入る。
  */
-function featuresColoredIntoLaterAnchors(
-  command: Command<DomainRoot>,
+function arrivedUntil(
   baseline: DomainRoot,
-  postRoot: DomainRoot,
-): ReadonlySet<FeatureId> | undefined {
-  if (!colorsBornFeaturesIntoLaterAnchors(command)) return undefined;
-  const known = new Set<FeatureId>(baseline.histories.map((h) => h.featureId));
-  const born = new Set<FeatureId>();
-  for (const { featureId } of postRoot.histories) if (!known.has(featureId)) born.add(featureId);
+  arrived: ReadonlySet<FeatureId>,
+  time: TimePoint,
+  calendar: Calendar,
+): ReadonlyMap<FeatureId, TimePoint> {
+  const until = new Map<FeatureId, TimePoint>();
+  for (const id of arrived) {
+    const next = existenceIntervals(liveExistenceIndex(baseline, calendar), id)
+      .find((interval) => compare(interval.start, time, calendar) > 0);
+    if (next !== undefined) until.set(id, next.start);
+  }
+  return until;
+}
+
+/**
+ * この確定で作成された地物（確定の前に自分の歴史が無い地物）。塗り直しの色を、確定した年より後の歴史の錨にも付ける
+ * （分割・追加・穴あけ・所属変更・合体（結合）でできた地物）。その歴史の錨は全部この確定が作ったもので、確定した年の色を
+ * 写している。
+ *
+ * 前から歴史のある地物には付けない。その後の年の歴史の錨は、利用者がその年に決めた色を持つ。合体（結合）で番号が続く直轄領
+ * （まとめる直轄領が 1 つ）の後の年の歴史の錨は合体が作り直すが、前からある歴史の錨と見分けられないので同じ扱いになる。
+ */
+function bornFeatures(known: ReadonlySet<FeatureId>, postRoot: DomainRoot): ReadonlySet<FeatureId> | undefined {
+  let born: Set<FeatureId> | undefined;
+  for (const { featureId } of postRoot.histories) if (!known.has(featureId)) (born ??= new Set()).add(featureId);
   return born;
 }
