@@ -11,6 +11,7 @@ import { directDomainTemplateAt } from '../../domain/promotion/materialize-over-
 import type { ParentDecision } from '../../domain/affiliation/decision';
 import { PREVIEW_AGGREGATE_NAME, PREVIEW_DIRECT_DOMAIN_NAME, type ReparentCommitOptions, type RecordPreviewPresentation } from './preview-decision';
 import { maybeComposeAutoRecolor } from '../coloring/recolor-binding';
+import { reparentOutcome } from './outcome-preview';
 import type { ReparentPreviewTrial } from './useReparentTool';
 import { actualLook, classify, collectDeltas, formatChanges, type DisplayLook, type DisplayLookOf } from './record-deltas';
 
@@ -49,7 +50,7 @@ export function affiliationRecordPresentation(
       ? {name:featureDisplayName(template),named:true}:{name:followingName,named:false};
     roles.set(roleKey(d.owner,d.at),{defaultLook,givenDefault:defaultDirectDomainName(parentAtStart),followingName});
   }
-  return (decision:ParentDecision,options:ReparentCommitOptions)=>{
+  const records=(decision:ParentDecision,options:ReparentCommitOptions)=>{
     const names=new Map<FeatureId,string>();
     let current=decision;
     for(const id of createdChain){
@@ -76,4 +77,5 @@ export function affiliationRecordPresentation(
       .filter(c=>c.kind!=='changed' || !added.has(roleKey(c.owner,c.at)));
     return formatChanges([...structuralChanges,...colorChanges],calendar);
   };
+  return {records,outcome:reparentOutcome(before,trial,calendar)};
 }

@@ -6,7 +6,7 @@
 // target emphasis (knife-batch.ts) but in a TOOL-SPECIFIC colour so the user can SEE
 // which feature(s) the merge / reparent tool currently holds.
 //
-// WHY THIS FILE EXISTS (HB3-15(c) + HB3-16 tension): HB3-16 routes merge / reparent
+// WHY THIS FILE EXISTS (HB3-15(c) + HB3-16 tension): HB3-16 routes merge
 // target picking through `leafAtPoint`, so an INDIVIDUAL leaf inside an aggregate can
 // be chosen even though only the aggregate is DRAWN. Without a highlight the user would
 // have no on-map feedback that an undrawn leaf was picked (描画されていないものが選ばれる,
