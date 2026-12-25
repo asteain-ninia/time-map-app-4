@@ -86,8 +86,8 @@ describe('N-34 — 診断情報のエラーログ欄が実際のログを出す�
   });
 });
 
-describe('N-35 — ショートカット一覧の「拡大」4 行の重複を畳む', () => {
-  it('同じ表示になる打鍵は 1 行にまとまる（拡大は 2 行）', () => {
+describe('ショートカット一覧は、1 つの操作を 1 行にまとめる（N-35・B593）', () => {
+  it('同じ表示になる打鍵は 1 つにまとまる（拡大は 2 つのキー）', () => {
     const registry = new CommandRegistry();
     render(<HelpToolsController store={makeStore()} registry={registry} platform="other" />);
     act(() => {
@@ -101,9 +101,9 @@ describe('N-35 — ショートカット一覧の「拡大」4 行の重複を�
 
     // dispatch 側には 4 通り登録されている（US 配列と JIS 配列の両方で Ctrl++ を受けるため
     // `=` と `+` × Shift の有無）が、表示では `=` も `+` も「+」になるので 2 通りしかない。
-    expect(rows).toHaveLength(2);
-    const shown = rows.map((row) => row.querySelector('td:last-child')?.textContent ?? '');
-    expect(new Set(shown).size).toBe(2);
+    expect(rows.map((row) => row.querySelector('td:last-child')?.textContent)).toEqual([
+      'Ctrl++ または Ctrl+Shift++',
+    ]);
   });
 
   it('別の打鍵に見える別名は残る（やり直しの Ctrl+Y と Ctrl+Shift+Z）', () => {
@@ -118,12 +118,26 @@ describe('N-35 — ショートカット一覧の「拡大」4 行の重複を�
     const rows = screen
       .getAllByTestId('shortcuts-panel-row')
       .filter((row) => (row.textContent ?? '').startsWith(redoLabel));
-    expect(rows.length).toBeGreaterThanOrEqual(2);
-    const shown = rows.map((row) => row.querySelector('td:last-child')?.textContent ?? '');
-    expect(new Set(shown).size).toBe(shown.length);
+    expect(rows.map((row) => row.querySelector('td:last-child')?.textContent)).toEqual([
+      'Ctrl+Y または Ctrl+Shift+Z',
+    ]);
   });
 
-  it('どの行の打鍵も、同じコマンドの中で重複しない', () => {
+  it('キーの無い［移動］のツールは、ツールバーと同じく［頂点］の次に「なし」と出る', () => {
+    const registry = new CommandRegistry();
+    render(<HelpToolsController store={makeStore()} registry={registry} platform="other" />);
+    act(() => {
+      registry.dispatch(COMMAND_ID.HelpShortcuts);
+    });
+
+    const rows = screen.getAllByTestId('shortcuts-panel-row').map((row) => row.textContent ?? '');
+    const move = rows.findIndex((text) => text.startsWith('移動'));
+    expect(rows[move]).toContain('なし');
+    expect(rows[move - 1]).toBe('頂点N');
+    expect(rows.filter((text) => text.includes('なし'))).toHaveLength(1);
+  });
+
+  it('どの行の操作も重複しない', () => {
     const registry = new CommandRegistry();
     render(<HelpToolsController store={makeStore()} registry={registry} platform="other" />);
     act(() => {
@@ -132,7 +146,7 @@ describe('N-35 — ショートカット一覧の「拡大」4 行の重複を�
 
     const seen = new Set<string>();
     for (const row of screen.getAllByTestId('shortcuts-panel-row')) {
-      const key = row.textContent ?? '';
+      const key = row.querySelector('td')?.textContent ?? '';
       expect(seen.has(key)).toBe(false);
       seen.add(key);
     }

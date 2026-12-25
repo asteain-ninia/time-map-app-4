@@ -44,7 +44,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare, isWithin } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertexStore, forEachHeldVertex, hasVertex, type Vertex, type VertexStore } from '../vertex';
+import { createVertexStore, forEachHeldVertex, hasVertex, sameVertexBody, type Vertex, type VertexStore } from '../vertex';
 
 // --- 断面の形 -------------------------------------------------------------------
 
@@ -146,7 +146,7 @@ export function sliceVertexStore(slice: Slice, only?: Iterable<Feature>): Vertex
 
 /**
  * 断面 `to` の地物のうち、引く頂点の体が断面 `from` と違うかもしれないもの（違わないものを入れることはあるが、違う
- * ものを漏らさない）。2 つの断面の同じ系列の順が違って決められなければ undefined（呼び手は全部を違うと読む）。
+ * ものを漏らさない。体は値で比べる）。2 つの断面の同じ系列の順が違って決められなければ undefined（呼び手は全部を違うと読む）。
  *
  * 頂点の体は、その id を持つ錨のうち系列の順で最後のものから引く（{@link sliceVertexStore}）。両方の断面で系列の順が
  * 同じなら、どの系列の錨でも体が同じ（または、どちらの断面でも載っていない）id は、最後に持つ錨も体も同じになる。残りの
@@ -159,7 +159,7 @@ export function featuresWithOtherVertices(from: Slice, to: Slice): ReadonlySet<F
 
   const other = new Map<VertexId, true>();
   const collect = (store: VertexStore, against: VertexStore | undefined): void => {
-    for (const v of store.byId.values()) if (against?.byId.get(v.id) !== v) other.set(v.id, true);
+    for (const v of store.byId.values()) if (!sameVertexBody(against?.byId.get(v.id), v)) other.set(v.id, true);
   };
   let last = -1;
   const seen = new Set<FeatureId>();

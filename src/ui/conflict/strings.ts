@@ -30,15 +30,15 @@ export const CONFLICT_STRINGS = {
   /** The single conflict-kind label in scope (FR-26: terminal overlap only). */
   kindTerminalOverlap: '末端地物の重なり',
   /** Resolution state: not yet chosen. */
-  stateUnresolved: '未指定',
+  stateUnresolved: '未選択',
   /** Resolution state: a priority feature was chosen. */
-  stateResolved: '指定済み',
-  /** Remaining-unresolved counter prefix (受け入れ基準 2: 未指定件数が一目で分かる). */
-  remainingPrefix: '未指定',
+  stateResolved: '選択済み',
+  /** Remaining-unresolved counter prefix (受け入れ基準 2: 未選択の件数が一目で分かる). */
+  remainingPrefix: '未選択',
   /** Remaining-unresolved counter suffix. */
   remainingSuffix: '件',
   /** All conflicts resolved message. */
-  allResolved: 'すべての重なりに方針を指定しました。適用できます。',
+  allResolved: 'すべての重なりで残す地物を選びました。適用できます。',
   /**
    * 冒頭の文の **言い換え**（増分 8E / 設計書 §E.1 の V13・§H.1）。冒頭の文そのものは
    * 変えない（文言の総点検は 8E の後半でまとめて行う）。「末端地物」が初見では読めない
@@ -138,7 +138,7 @@ export const ACTION_STRINGS = {
    */
   cancel: 'キャンセル',
   /** Title shown on the disabled apply button explaining why. */
-  applyDisabledHint: 'すべての重なりに方針を指定すると適用できます。',
+  applyDisabledHint: 'すべての重なりで残す地物を選ぶと適用できます。',
   /**
    * Retry button shown in the rejection banner (FR-115 行き止まり解消): re-enters
    * the resolving phase so the user can pick different policies and apply again,

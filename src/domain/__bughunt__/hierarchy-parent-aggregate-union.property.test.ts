@@ -67,11 +67,11 @@ import {
   resolveLeafShape,
 } from '../hierarchy/resolve-shape';
 import {
-  areasEqualWithinTolerance,
   checkAggregateShapes,
   HIERARCHY_VIOLATION,
   validateHierarchy,
 } from '../hierarchy/validate';
+import { areasEqualWithinTolerance } from '../hierarchy/fixtures-area-equality';
 import {
   createVertex,
   createVertexStore,

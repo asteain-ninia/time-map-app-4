@@ -23,7 +23,7 @@ import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { createIdGeneratorState } from '../id-generator';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
-import { areasEqualWithinTolerance } from '../hierarchy/validate';
+import { areasEqualWithinTolerance } from '../hierarchy/fixtures-area-equality';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { resolveAt } from '../anchor-series';

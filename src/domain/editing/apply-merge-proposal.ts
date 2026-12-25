@@ -6,7 +6,7 @@
 
 import { pruneSelectionRenames } from '../selection/selection-renames';
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
-import { releaseDissolvedAt } from '../affiliation/dissolved-direct-domain';
+import { dissolvedStayAt, releaseDissolvedAt } from '../affiliation/dissolved-direct-domain';
 import {
   createAnchorEntry,
   effectiveEnd,
@@ -307,18 +307,9 @@ export function applyMergeProposal(
   calendar: Calendar,
 ): DomainProject {
   const { snapshot, anchorTime } = proposal;
-  // 結ぶ対象が直轄領なら、存在しなかった年の記録は結果地物の下に現れないように先に切る。
-  // 結合の後も続く結ぶ対象が解散の年の直轄領なら、その年の記録をふつうの地物にしてから書く（所属変更と同じ）。
-  const ending = new Set<FeatureId>(snapshot.deletedIds);
-  const root = withHistories(current, releaseDissolvedAt(
-    cutDormantRecordsOfMoved(current.histories, snapshot.targetIds, anchorTime, calendar),
-    snapshot.targetIds.filter((id) => !ending.has(id)), anchorTime, calendar,
-  ));
   const afterById = new Map<FeatureId, Feature>();
   for (const f of snapshot.nextFeatures) afterById.set(f.id, f);
   const mergeVertices = [...snapshot.nextVertices.byId.values()];
-
-  let histories: readonly FeatureHistory[] = root.histories;
 
   // 0. **結合で消える地物の後の年の錨**（B218。`merge/later-anchors.ts`）。結合で消える地物（`deletedIds`）は、
   // 結合した年から途切れずに続く記録の終わりまで（`fates` の `gone`）居なくなる。
@@ -339,6 +330,20 @@ export function applyMergeProposal(
     topCreatedId = gainingId;
     gainingId = afterById.get(gainingId)?.parentId;
   }
+  // 結ぶ対象が直轄領なら、存在しなかった年の記録は結果地物の下に現れないように先に切る。
+  // 結合の後も続く結ぶ対象が解散の年の直轄領なら、その年の記録をふつうの地物にしてから書く（所属変更と同じ）。
+  // 結果地物の置き場 `gainingId` が解散の年の直轄領のときも同じ。解かずに下位領域を持たせると、終わった上位領域を指す
+  // 集約地物の記録になる。置き場がまた直轄領の記録で存在する年 `gainingReturnsAt` からは上位領域になれないので、
+  // 結果地物（新しく作る上位領域があれば、そのいちばん上）は、その年から最上位で続ける（手順 3 の後）。
+  const ending = new Set<FeatureId>(snapshot.deletedIds);
+  const gainingReturnsAt =
+    gainingId === undefined ? null : (dissolvedStayAt(current.histories, gainingId, anchorTime, calendar)?.stopsAt ?? null);
+  const root = withHistories(current, releaseDissolvedAt(
+    cutDormantRecordsOfMoved(current.histories, snapshot.targetIds, anchorTime, calendar),
+    [...snapshot.targetIds.filter((id) => !ending.has(id)), ...(gainingId === undefined ? [] : [gainingId])], anchorTime, calendar,
+  ));
+
+  let histories: readonly FeatureHistory[] = root.histories;
   // 0b. **結合の後も続く結ぶ対象（混在の結合の末端）の後の年の錨も、上位領域を結果地物に変える**（所属変更の引き継ぎと
   // 同じ規則。`affiliation/parent-carry.ts`）。後の年の錨の所属が移る前のままなら結果地物へ書き換え、所属が本当に変わって
   // いる錨・時間的飛び地の後の錨で止める。引き継ぎは記録の始まりの年で相手を引き当てるので、区間を切る前に書く（所属変更の
@@ -444,6 +449,11 @@ export function applyMergeProposal(
         laterRemaps = plan.remaps;
       }
     }
+  }
+  if (gainingId !== undefined && gainingReturnsAt !== null) {
+    histories = repointParentWithin(
+      histories, [topCreatedId], gainingId, undefined, [{ start: gainingReturnsAt, end: null }], calendar,
+    );
   }
 
   // 4. 共有頂点継続 (FR-95): 末端のみ結合は union 境界を NEW な
@@ -557,6 +567,7 @@ export function applyMergeProposal(
       featureId,
       (series) => ({ ok: true, series: cutSeries(series, featureId, gaps, calendar) }),
       calendar,
+      { avoidIds: collectRawIds(root) },
     );
     if (!cut.ok) {
       throw new Error(`U44: could not cut the childless years after the merge: ${idToString(featureId)}`);

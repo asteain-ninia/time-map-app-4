@@ -154,7 +154,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
     const ref = view.groups.find((g) => g.testId === 'referenced');
     expect(ref?.lines[0]).toContain('3 件');
     expect(ref?.lines[0]).toContain('アアウェン州・南ケナ州 ほか 1 件');
-    expect(ref?.lines[0]).toContain('すべての年で最上位になります');
+    expect(ref?.lines[0]).toContain('は、この地物の下位領域である年だけ、最上位になります');
   });
 
   it('下位領域が居なければ、その群は行を持たない（器が空の見出しを出さない）', () => {

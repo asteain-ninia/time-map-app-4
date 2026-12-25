@@ -26,7 +26,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
-import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint, type ResolveRecordedFeatures, type ResolveAnchorTime, type ResolveFeatures, type ResolveVertexStore } from '../shell/tool-ports';
+import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint, type ResolveRecordedFeatures, type ResolveAnchorTime, type ResolveFeatures, type ResolveShapes, type ResolveVertexStore } from '../shell/tool-ports';
 import {
   useReportDrawing,
 } from '../shell/useToolReports';
@@ -35,7 +35,6 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { Feature } from '../../domain/feature';
-import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { stringTupleKey, type FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { AffiliationSnapshot } from '../../domain/editing/apply-affiliation-proposal';
@@ -79,12 +78,6 @@ import {
 } from './useReparentTool';
 
 // --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
-
-/**
- * 選んだ地物の、確定の年の形（ホストの `featureShapesAt`）。集約地物は自分の形を持たないので、その下の末端地物それぞれの
- * 形を返す。居ない・面でない地物は空。対象と行き先を地図に塗る（HB3-15(c)）のに使う。
- */
-export type ResolveShapes = (featureId: FeatureId) => readonly GeoMultiPolygon[];
 
 /**
  * The render sink the reparent target-highlight primitives are pushed into (U17). Mirrors

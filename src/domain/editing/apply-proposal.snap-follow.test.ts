@@ -902,7 +902,7 @@ describe('B213: 吸着し直しは書き置きで読む（後から足しても�
   });
 });
 
-describe('後追いは、地物が自分で動かした角を、付け替え前の番号の残りと読まない（B642）', () => {
+describe('後追いは、地物が自分で動かした角を、付け替え前の番号の残りと読まない（B649）', () => {
   // X は 1200 年から角 p を (0,0) に引き、1800 年に自分で p を (9,9) へ動かした記録を持つ。p は 1600 年に、Y が引く q へ
   // 番号が替わっている。
   const x = (lon: number, lat: number): Piece => face('X', [['p', lon, lat], ['x1', 20, 0], ['x2', 20, 20]]);
@@ -911,11 +911,11 @@ describe('後追いは、地物が自分で動かした角を、付け替え前�
       createAnchor(asAnchorId(`a-${String(piece.feature.id)}-${String(year)}`), { features: [piece.feature], vertices: createVertexStore(piece.vertices) }),
       timePointYear(year),
     );
-  const others: readonly FeatureHistory[] = [
+  const othersOnce: readonly FeatureHistory[] = [
     { featureId: asFeatureId('Y'), series: { entries: [entry(1600, face('Y', [['q', 0, 0], ['y1', -20, 0], ['y2', -20, -20]]))] } },
   ];
-  const marks = [{ at: timePointYear(1600), from: asVertexId('p'), to: asVertexId('q') }];
-  const follow = (later: Piece) =>
+  const marksOnce = [{ at: timePointYear(1600), from: asVertexId('p'), to: asVertexId('q') }];
+  const follow = (later: Piece, others = othersOnce, marks = marksOnce) =>
     followReusedVertices(
       { entries: [entry(1200, x(0, 0)), entry(1800, later)] },
       asFeatureId('X'),
@@ -932,6 +932,16 @@ describe('後追いは、地物が自分で動かした角を、付け替え前�
 
   it('1800 年に自分で動かした p は、番号も座標もそのまま', () => {
     expect(follow(x(9, 9))).toEqual([[1200, 'p', 0, 0], [1600, 'q', 0, 0], [1800, 'p', 9, 9]]);
+  });
+
+  it('より新しい 2000 年に p が (9,9) へ来ることは、1800 年の角を読む根拠にしない', () => {
+    const y = (year: number, id: string, lon: number, lat: number) =>
+      entry(year, face('Y', [[id, lon, lat], ['y1', -20, 0], ['y2', -20, -20]]));
+    const others: readonly FeatureHistory[] = [
+      { featureId: asFeatureId('Y'), series: { entries: [y(1600, 'q', 0, 0), y(2000, 'p', 9, 9)] } },
+    ];
+    const marks = [...marksOnce, { at: timePointYear(2000), from: asVertexId('q'), to: asVertexId('p') }];
+    expect(follow(x(9, 9), others, marks).filter(([year]) => year === 1800)).toEqual([[1800, 'p', 9, 9]]);
   });
 
   it('対照: 1800 年も同じ点にある p は、付け替え先の q になる', () => {

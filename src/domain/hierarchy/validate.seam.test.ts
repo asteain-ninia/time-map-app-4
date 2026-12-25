@@ -23,9 +23,9 @@ import { wrapLonDeg } from '../geo/index';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { buildForest } from './forest';
 import {
-  areasEqualWithinTolerance,
   checkAggregateShapes,
 } from './validate';
+import { areasEqualWithinTolerance } from './fixtures-area-equality';
 import type { GeoMultiPolygon } from '../geometry/types';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');

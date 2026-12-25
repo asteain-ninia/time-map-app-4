@@ -24,6 +24,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import type { ConsistencyReport, DomainProject } from '../../domain/persistence/index';
 import type { FeatureId } from '../../domain/ids';
 import { serialize } from '../../domain/persistence/index';
+import { withRetiredFeatureIds } from '../../domain/persistence/retired-ids';
 import {
   checkBeforeSave,
   isBlockingPreSaveProblem,
@@ -45,6 +46,7 @@ import type { ZoomRange } from '../../render/camera';
 
 import type { SessionStore } from '../state/store';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
+import { runBackgroundSteps } from '../shell/process-progress';
 import { fileNameOf } from '../shell/status-format';
 import type { StatusMessageStore } from '../shell/status-message';
 import { registerE2eHarnessAction } from '../e2e/harness';
@@ -427,6 +429,15 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // とき（開く・ドラッグ＆ドロップ・世代から開く＝reflectProject、新規＝initialiseNewProject）だけ進む。
   // 保存は頼まれた時点のこの番号を控え、書く前に違えばやめる（bridge の performSave）。
   const documentGenRef = useRef(0);
+
+  // この部品が画面に載っているか。開いた後の計算（B324）は、部品が外れたら続けない。
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // 状態行の「直前の結果」枠（設計書 §H.5）。保存の成否をここへ書く。これまで成功は
   // どこにも出ず、失敗だけが OS の警告ボックスに出ていた（C6 / N-21）。
@@ -1034,7 +1045,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // 増分 8D の手直し: 世代から開いて **修復した** 中身は、元のファイルにも世代にも無い。
         // clean にすると、閉じたときに何も聞かれずに修復が失われるので、未保存で始める。
         const notOnDisk = pendingRestoredRef.current !== null && info?.repaired === true;
-        store.getState().reflectLoadedProject(records, {
+        // 作業リストの番号のうち、もう無い地物の番号は、後から作る地物に付けない（B640）。
+        const members = ledgerBundle?.members.map((m) => m.featureId) ?? [];
+        store.getState().reflectLoadedProject(withRetiredFeatureIds(records, members), {
           // アプリ全体設定は渡さない（読み込みで変えない。1-3）。
           projectSettings: projectSettingsOfRoot(project),
           ledgerBundle,
@@ -1155,9 +1168,26 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       reportOwnSeriesMoved: (count: number) => {
         statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.movedToOwnSeries(count));
       },
-      // B324: 記録を変えない知らせ。反映後の状態行で他の知らせに続ける。
+      // B324: 記録を変えない知らせ。反映後の状態行で他の知らせに続ける。数え終わるのは開いた後なので、その間に
+      // 出た別の結果（保存した・編集を確定した など）があれば、その文もボタンも消さずに後ろへ続ける。
       reportUnsharedSeams: (count: number) => {
-        statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.unsharedSeams(count));
+        statusMessagesRef.current?.noticeAfterKeepingAction(REPAIR_STRINGS.unsharedSeams(count));
+      },
+      // B324: 開いた記録を数える計算は、画面に出した後で、区切りごとに画面へ譲りながら進める。反映の直後に
+      // 呼ばれるので、文書の番号はいま開いた文書のもの。番号が進んだら（別のファイルを開いた・新規作成した）
+      // 次の区切りで止め、結果を渡さない。編集・元に戻す・保存では番号が進まないので、開いた時点の記録を最後まで
+      // 数える。計算が投げた例外は握りつぶさず、想定外のエラーの受け口（`discovery/global-handlers.ts`）へ流す。
+      runAfterReflect: (steps, onFinished) => {
+        const opened = documentGenRef.current;
+        runBackgroundSteps(steps, {
+          isCurrent: () => mountedRef.current && documentGenRef.current === opened,
+          onFinished: (result) => {
+            if (result !== undefined) onFinished(result);
+          },
+          onError: (error) => {
+            throw error;
+          },
+        });
       },
       reportBrokenTerritoryRings: (count: number) => {
         statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.brokenTerritoryRings(count));
