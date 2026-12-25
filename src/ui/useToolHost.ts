@@ -18,6 +18,7 @@ import type { TimePoint } from '../domain/time/time-point';
 import type { NextTargetPreference } from '../domain/selection';
 import { PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
 import { addParentNotSettledNote } from './add-settle-note';
+import { openMovedDestinationsInLedger } from './discovery/open-moved-destinations';
 import { APP_STRINGS } from './shell/strings';
 import type { SplitEditProposal } from '../domain/knife/index';
 import type { MergeProposal } from '../domain/merge/index';
@@ -342,6 +343,8 @@ export function useToolHost({
         targetId !== undefined ? { featureId: targetId } : undefined,
         store.getState().currentTime,
       );
+      // 移した先の上位領域の行を、地物一覧で開く（B589。重なりの解決を通った確定も同じ処理を呼ぶ）。
+      openMovedDestinationsInLedger(store, snapshot.targetIds);
       // **確定したら印を捨てる**（Fable #5 / 設計書 §D.5「捨てる契機: 確定」）。
       // 残しておくと、道具を構え直した瞬間に同じ 3 件がまた対象になり、
       // 「もう 1 度動かすつもりは無かったのに動かせてしまう」状態になる。
