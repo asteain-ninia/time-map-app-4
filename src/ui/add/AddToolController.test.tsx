@@ -2133,6 +2133,28 @@ describe('B4 progress: mounted add property form', () => {
     expect(lost).not.toHaveBeenCalled();
   });
 
+  it('同じ粒度・年月日の別オブジェクトが保存中に入っても確定結果を受け取る', () => {
+    let resume: (() => void) | undefined;
+    const h = mountApp(undefined, {
+      startProcessWithProgress: (_proposal, request) => {
+        request.onProgress({ stage: 'detect' });
+        resume = () => request.onFinished(request.isCurrent() ? committed : undefined);
+      },
+    });
+    form();
+    fireEvent.click(screen.getByTestId('add-save'));
+    expect(screen.getByTestId('add-save-busy')).toBeInTheDocument();
+    const before = h.store.getState().currentTime;
+    act(() => h.store.getState().setCurrentTime({ ...before }, 'numericJump'));
+    expect(h.store.getState().currentTime).toEqual(before);
+    expect(h.store.getState().currentTime).not.toBe(before);
+    expect(screen.queryByTestId('add-draft-discard-confirm')).not.toBeInTheDocument();
+    act(() => resume!());
+    expect(h.committedInfo).toHaveLength(1);
+    expect(screen.queryByTestId('add-save-busy')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('add-property-form')).not.toBeInTheDocument();
+  });
+
   it('rejects an interleaved root change and keeps the actual typed fields available', () => {
     let resume: (() => void) | undefined;
     const h = mountApp(undefined, {

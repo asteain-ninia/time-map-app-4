@@ -199,6 +199,22 @@ describe('EditProcessHost', () => {
     expect(document.activeElement).toBe(screen.getByTestId('elsewhere'));
   });
 
+  it('計算中に同じ粒度・年の別オブジェクトを書き込んでも結果を捨てない', () => {
+    const t = setup(130);
+    t.store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.Slider);
+    const before = t.store.getState().currentTime;
+    t.start();
+    expect(t.finished).not.toHaveBeenCalled();
+    act(() => t.store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.Slider));
+    expect(t.store.getState().currentTime).toEqual(before);
+    expect(t.store.getState().currentTime).not.toBe(before);
+    expect(t.finished).not.toHaveBeenCalled();
+    expect(screen.getByTestId('edit-process-progress')).toBeInTheDocument();
+    t.drain();
+    expect(t.finished.mock.calls).toEqual([[RESULT]]);
+    expect(screen.queryByTestId('edit-process')).toBeNull();
+  });
+
   it('計算の間は年を動かさず、理由を言う。設定の補正で動いたら古い結果を渡さない', () => {
     const t = setup(130);
     t.store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.Slider);

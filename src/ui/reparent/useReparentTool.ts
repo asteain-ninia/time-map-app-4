@@ -29,6 +29,7 @@ import {
 import { buildForest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import { createIdGeneratorState, type IdReservation } from '../../domain/id-generator';
+import { timePointKey } from '../../domain/anchor-id';
 import {
   AFFILIATION_STATUS,
   buildAffiliationProposalForTargets,
@@ -103,7 +104,7 @@ export interface UseReparentToolOptions<S> {
   /** プロジェクトの全部の年の id → 新しく作る上位領域・直轄領の採番で避ける（B209）。 */
   readonly resolveReservedIds: ResolveReservedIds;
   readonly startProcess: StartAffiliationProcess<S>;
-  /** 根と時刻が同一のときだけ、試しの命令を押された後に使うための読み取り口。 */
+  /** 根が同じ参照で時刻が同じ粒度・年月日のときだけ、試しの命令を押された後に使うための読み取り口。 */
   readonly readPreviewRoot?: (() => S) | undefined;
   /** 確定を局面ごと断るなら真を返す（読み込みの間。理由は呼ばれた側が状態行へ出す）。 */
   readonly refuseCommit?: () => boolean;
@@ -535,7 +536,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       // ときは新しい値で作り直す。同じ入力なら以前の試した命令そのものを使える。
       const trial = previewTrial.current;
       const valid = trial !== null && readPreviewRoot !== undefined &&
-        trial.root === readPreviewRoot() && trial.time === anchorTime() &&
+        trial.root === readPreviewRoot() && timePointKey(trial.time) === timePointKey(anchorTime()) &&
         trial.structuralKey === JSON.stringify([targets,structuralKey(decision,commitOptions)]);
       if (trial !== null && !valid) {
         setMessage(REPARENT_STRINGS.previewRecordsStale);
@@ -613,7 +614,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       if (result.status === PROCESS_STATUS.ConflictsPending) return PREVIEW_NEEDS_OVERLAP_RESOLUTION;
       if (result.status !== PROCESS_STATUS.Committed) return null;
       if (readPreviewRoot !== undefined && root !== undefined) {
-        if (readPreviewRoot() !== root || anchorTime() !== time) return null;
+        if (readPreviewRoot() !== root || timePointKey(anchorTime()) !== timePointKey(time)) return null;
         previewTrial.current = { root,time,mintTime,key:JSON.stringify([targetIds,decision,commitOptions ?? {}]),
           structuralKey:JSON.stringify([targetIds,structuralKey(decision,commitOptions)]),proposal,result };
       }
