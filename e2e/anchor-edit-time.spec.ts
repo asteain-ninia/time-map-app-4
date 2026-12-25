@@ -8,7 +8,8 @@
 // ここで固定するのは実装計画 増分 2 の「完了の定義」のうち次の 6 つ。
 //   ① 見ていない年の錨が黙って書き換わらない。1200 年で直すと錨が 1 本 → 2 本になり、
 //      0 年へ戻すと元の名前が出る。
-//   ② 保存ボタンの文字が **押す前に** 行き先どおりに変わる（上書き／新設／年に丸める）。
+//   ② 保存ボタンの文字が **押す前に** 行き先どおりに変わる（上書き／新設）。月日つきの時点なら、
+//      その日の歴史の錨になる。
 //   ③ 保存ボタンが初期表示に見えている（素性欄の下端に固定）。
 //   ④ スライダーで時刻を動かしても現在時刻に月日が付かず、**保存した .gimoza の錨の
 //      開始時刻が全部「年だけ」**である。
@@ -253,7 +254,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
     }
   });
 
-  test('月日の付いた年では保存できず、［年に丸める］で押せるようになる', async () => {
+  test('月日つきの時点では、その日の歴史の錨を作成して保存できる（B257）', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
     try {
@@ -273,15 +274,13 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       await expect(page.getByTestId('timeline-current')).toHaveText('1200年6月');
 
       await showProperties(page);
-      await expect(page.getByTestId('save-button')).toBeDisabled();
-      await expect(page.getByTestId('save-disabled-reason')).toContainText('1200年6月');
-      await page.getByTestId('round-to-year-button').click();
-      await expect(page.getByTestId('timeline-current')).toHaveText('1200年');
-      await expect(page.getByTestId('save-disabled-reason')).toHaveCount(0);
-      // 丸めただけではまだ値が変わっていないので押せない（A6）。何か直せば押せる。
-      await expect(page.getByTestId('save-button')).toBeDisabled();
-      await page.getByTestId('basic-info').getByLabel('名前').fill('丸めたあとの名前');
-      await expect(page.getByTestId('save-button')).toBeEnabled();
+      const before = await anchorRowCount(page);
+      await page.getByTestId('basic-info').getByLabel('名前').fill('六月からの名前');
+      await expect(page.getByTestId('save-button')).toHaveText(/^1200年6月に錨を作成して保存/);
+      await page.getByTestId('save-button').click();
+      await expect.poll(async () => anchorRowCount(page), { timeout: 10_000 }).toBe(before + 1);
+      await expect(page.getByTestId('statusbar-result')).toContainText('1200年6月に歴史の錨を作成しました');
+      await expect(page.getByTestId('save-button')).toHaveText('1200年6月の錨を上書き保存');
     } finally {
       await app.close();
     }

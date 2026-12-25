@@ -187,8 +187,8 @@ export function featureWithEditValues(feature: Feature, v: PropertyEditValues): 
 }
 
 /**
- * Assemble the edit intent for dispatch (教訓 5.15). `editTime` は **現在時刻を年へ
- * 丸めたもの**で、呼び出し側（{@link decideEditPlan}）が決める。時計は読まない。
+ * Assemble the edit intent for dispatch (教訓 5.15). `editTime` は呼び出し側
+ * （{@link decideEditPlan}）が決める。時計は読まない。
  */
 export function buildEditIntent(
   feature: Feature,

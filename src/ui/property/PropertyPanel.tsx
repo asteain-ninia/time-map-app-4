@@ -13,7 +13,7 @@
 // 衝突）。いまは:
 //   - 保存の行き先（上書きか、新しい錨か、押せないか）を {@link decideEditPlan} が決め、
 //     **押す前に**編集時刻バッジと保存ボタンの文言で見せる。
-//   - 渡す時刻は年へ丸める（錨の開始に月日を焼き付けない、U-14）。
+//   - 渡す時刻は、年ちょうどなら年だけ、月日があればその時点のまま（`editTimeOf`）。
 //   - 判定に使う系列は `governingSeriesOf` で引く（その地物の自分の系列と、その年の錨の規模。
 //     記録の置き場は下位領域も自分の系列だけ＝技術方針 §6.15。設計書 §C.6 / §N-15）。
 //
@@ -77,7 +77,7 @@ import { canEdit } from '../shell/permissions';
 import type { StatusMessageStore } from '../shell/status-message';
 import type { MoveTime, SessionStore } from '../state/store';
 import { TIME_CHANGE_SOURCE } from '../state/store';
-import { clampToRange, formatTimePoint, formatYear } from '../timeline/time-display';
+import { clampToRange, formatTimePoint } from '../timeline/time-display';
 import { useRowTimeMove } from '../timeline/useRowTimeMove';
 
 import { DELETE_TARGET_KIND } from '../../domain/deletion';
@@ -890,7 +890,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       ? null
       : PROPERTY_STRINGS.saveIntervalEffect(existenceLabelOf([change.before]) ?? '', existenceLabelOf([change.after]) ?? '');
   }, [intervalReading.intents, anchorIntervalDispatch]);
-  // 存続期間だけの保存は見ている年に何も書かないので、月日つきの時点や地物の存在しない年でもできる。
+  // 存続期間だけの保存は見ている年に何も書かないので、地物の存在しない年でもできる。
   const intervalOnly = intervalReading.changed && !valuesChanged;
   const savable = editPlan.savable || intervalOnly;
 
@@ -1152,13 +1152,6 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     },
     [handleSave, savable, editPlan.reason, pendingDiscard, onAdvanceBundle],
   );
-
-  /** 年ちょうどでないときに、その年へ丸める（設計書 §D.3 の表の 4 行目）。 */
-  const handleRoundToYear = useCallback(() => {
-    const rounded = editPlan.roundedTime;
-    if (rounded === null) return;
-    (onMoveTime ?? store.getState().setCurrentTime)(rounded, TIME_CHANGE_SOURCE.NumericJump);
-  }, [editPlan.roundedTime, store, onMoveTime]);
 
   /** 影響の確認の後の、歴史の錨の削除。断られたら理由の文を `onRefused` へ渡す。 */
   const handleDeleteAnchor = useCallback(
@@ -1450,17 +1443,6 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           >
             {intervalOnly ? EDIT_PLAN_STRINGS.saveLabelPlain : saveEffect.saveLabel}
           </button>
-          {editPlan.kind === EDIT_PLAN_KIND.NotYearAligned &&
-            editPlan.roundedTime !== null && (
-              <button
-                type="button"
-                className="property-panel__round-year"
-                data-testid="round-to-year-button"
-                onClick={handleRoundToYear}
-              >
-                {EDIT_PLAN_STRINGS.roundToYearLabel(formatYear(currentTime.year))}
-              </button>
-            )}
         </div>
       )}
     </div>

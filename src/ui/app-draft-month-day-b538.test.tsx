@@ -132,17 +132,18 @@ describe('B538: 歴史の錨の行を選んだ後の、同じ年の中の移動'
     expect(nameInput()).toHaveValue(TYPED);
   });
 
-  it('効いている歴史の錨が替わらない移動（年に丸める）では、聞かずに入力を残す', async () => {
+  it('効いている歴史の錨が替わらない移動では、聞かずに入力を残し、保存先は移った先の時点になる', async () => {
     const app = await typedAt(renamedInJuly(), JULY_1);
-    await app.click('round-to-year-button');
-    expect(app.store.getState().currentTime).toEqual(timePointYear(1200));
+    expect(screen.getByTestId('save-button')).toHaveTextContent('1200年7月1日に錨を作成して保存');
+    await moveTo(app, timePointYear(1200));
     expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
     expect(nameInput()).toHaveValue(TYPED);
+    expect(screen.getByTestId('save-button')).toHaveTextContent('1200年に錨を作成して保存');
   });
 
-  it('年に丸めると効いている歴史の錨が替わるときは、聞く', async () => {
+  it('年の頭へ戻ると効いている歴史の錨が替わるときは、聞く', async () => {
     const app = await typedAt(renamedInJuly(), timePointYearMonthDay(1200, 7, 20));
-    await app.click('round-to-year-button');
+    await moveTo(app, timePointYear(1200));
     expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
     expect(nameInput()).toHaveValue(TYPED);
   });

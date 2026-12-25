@@ -12,7 +12,7 @@ import {
   cascadedImpactsFrom,
   cascadedImpactsOf,
   EDIT_PLAN_STRINGS,
-  isYearAligned,
+  editTimeOf,
   type EditDispatch,
   featureWithEditValues,
   intervalRejectionMessage,
@@ -40,11 +40,11 @@ import {
 } from 'react';
 import { type UiCommandLabel, UI_COMMAND_LABEL } from '../shell/command-result';
 import { createLiveEditBinding } from '../consistency-binding';
-import { type TimePoint, toYearPoint } from '../../domain/time/time-point';
+import type { TimePoint } from '../../domain/time/time-point';
 import { absentSelectionAt, type SharedIdMint } from '../tool-bootstraps';
 import type { FeatureSnapshot } from '../../domain/editing/index';
 import { createEditProposal, PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
-import { formatTimePoint, formatYear } from '../timeline/time-display';
+import { formatTimePoint } from '../timeline/time-display';
 import { type CommandRefusal, COMMAND_REFUSAL, COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { canEdit } from '../shell/permissions';
 import { compare as compareTimePoints } from '../../domain/time/normalized';
@@ -232,10 +232,7 @@ export function usePropertyEditDispatch({
       if (featureByIdAt(store.getState().domain, at, featureId) === undefined) {
         return EDIT_PLAN_STRINGS.createAnchorHereAbsent(formatTimePoint(at));
       }
-      if (!isYearAligned(at)) {
-        return EDIT_PLAN_STRINGS.reasonNotYearAligned(formatTimePoint(at), formatYear(at.year));
-      }
-      if (anchorExistsAt(featureId, toYearPoint(at))) {
+      if (anchorExistsAt(featureId, at)) {
         return EDIT_PLAN_STRINGS.createAnchorHereDisabledReason(formatTimePoint(at));
       }
       return null;
@@ -302,7 +299,7 @@ export function usePropertyEditDispatch({
           if (closeDrawingTool && live.activeTool === activeTool) live.setActiveTool(null);
           live.setActiveFeature(featureId);
           const root = store.getState().domain;
-          createAnchorHere(featureId, toYearPoint(at));
+          createAnchorHere(featureId, editTimeOf(at));
           // 時間軸の入口は年移動の添え書きが保持する。ほかの入口は確定の文に続ける。
           if (move === undefined && discardedDraft !== undefined && discardedDraft !== '' &&
               store.getState().domain !== root) statusMessageStore.noticeAfter(discardedDraft);
@@ -346,7 +343,7 @@ export function usePropertyEditDispatch({
   );
 
   /**
-   * 素性の保存（増分 2）。**編集時刻は現在時刻**で、パネルが年へ丸めて渡してくる
+   * 素性の保存（増分 2）。**編集時刻は現在時刻**で、パネルが `editTimeOf` を通して渡してくる
    * （設計書 §D.3 / 裁定 §N-2 の (A)）。保存の対象は名前・種別ラベル・参照名・見た目・
    * 作業メモ（§C.6）で、1 回の押下＝1 つの取り消し単位に収まる。
    */
@@ -409,8 +406,7 @@ export function usePropertyEditDispatch({
   // 増分 2 の中身 3 — 「この年に歴史の錨を作成」（Ctrl+K）の登録。保存ボタンとは別の
   // コマンドで、**値を変えていなくても錨を 1 本増やす**（素性欄の `isNoOpEdit` に飲まれない）。
   // 押せるのは「地物を選んでいて」かつ「現在時刻にまだ錨が無い」ときだけで、既にある年で
-  // 押しても何も増えない（幽霊の取り消しを作らない、教訓 5.24）。年ちょうどでない時刻でも
-  // 押せない — 錨の開始は年だけで記録する（U-14）。読むだけでの防ぐは permissions.ts の
+  // 押しても何も増えない（幽霊の取り消しを作らない、教訓 5.24）。読むだけでの防ぐは permissions.ts の
   // EDITING_COMMANDS が一括で行う（教訓 5.13 — ここに 2 つ目の判定を書かない）。
   useEffect(() => {
     registry.register(COMMAND_ID.EditCreateAnchorHere, {

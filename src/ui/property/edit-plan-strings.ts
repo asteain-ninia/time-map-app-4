@@ -23,7 +23,6 @@ export const EDIT_PLAN_STRINGS = {
    * 書かれていないので「終わっています」と言わない。理由は右の欄の見出しの下が言う。
    */
   noteFeatureNotExisting: 'この年には存在しません',
-  noteNotYearAligned: '月日の指定がある年には記録を作成できません',
   saveLabelOverwrite: (year: string): string => `${year}の錨を上書き保存`,
   saveLabelNewAnchor: (year: string): string => `${year}に錨を作成して保存`,
   /** 行き先を約束しないボタンの文字（押せないとき・存続期間だけを保存するとき）。 */
@@ -33,10 +32,6 @@ export const EDIT_PLAN_STRINGS = {
   reasonFeatureEnded: (year: string): string =>
     `${year}にはこの地物は存在しません（終了しています）。存在する年へ移動すると保存できます。`,
   reasonFeatureNotExisting: (year: string): string => `${year}にはこの地物は存在しないため、保存できません。`,
-  reasonNotYearAligned: (full: string, year: string): string =>
-    `現在は${full}です。錨の開始は年単位で記録するため、${year}へ丸めてから保存してください。`,
-  /** 年に丸めるボタン。 */
-  roundToYearLabel: (year: string): string => `${year}に丸める`,
   /** この年に歴史の錨を作成（Ctrl+K）。 */
   createAnchorHereLabel: (year: string): string => `${year}に錨を作成`,
   createAnchorHereDisabledReason: (year: string): string => `${year}にはすでに歴史の錨があります。`,

@@ -111,7 +111,7 @@ export {
 } from './edit-intent';
 export { sameTimePoint } from './interval-draft';
 
-// Pure logic: 保存の行き先 4 状態（設計書 §D.3 / 増分 2 の中身 2）
+// Pure logic: 保存の行き先 3 状態（設計書 §D.3 / 増分 2 の中身 2）
 export {
   EDIT_PLAN_KIND,
   EDIT_PLAN_STRINGS,
@@ -124,6 +124,7 @@ export {
   decideEditPlan,
   estimateAnchorBytes,
   formatApproximateBytes,
+  editTimeOf,
   isYearAligned,
   hasAnchorStartingAt,
 } from './edit-plan';

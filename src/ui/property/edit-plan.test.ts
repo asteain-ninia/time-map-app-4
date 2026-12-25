@@ -1,4 +1,4 @@
-// 保存の行き先 4 状態（設計書 §D.3 の表 / 実装計画 増分 2 の中身 2）を固定する。
+// 保存の行き先 3 状態（設計書 §D.3 の表 / 実装計画 増分 2 の中身 2）を固定する。
 //
 // **これは本増分でいちばん危ない変更の安全装置である。** 編集時刻を「選んでいる錨の
 // 開始時刻」から「いま見ている年」へ移すと、上書きのつもりが新しい錨を増やす事故が
@@ -115,7 +115,7 @@ describe('hasAnchorStartingAt は U02 の比較を通す（粒度の違いで取
   });
 });
 
-describe('保存の行き先 — 設計書 §D.3 の 4 状態', () => {
+describe('保存の行き先 — 設計書 §D.3 の表', () => {
   it('①その年ちょうどに錨がある ⇒ 上書き（押せる。文言に年が入る）', () => {
     const p = plan({ time: timePointYear(1200), series: seriesAt(0, 1200) });
     expect(p.kind).toBe(EDIT_PLAN_KIND.Overwrite);
@@ -174,29 +174,16 @@ describe('保存の行き先 — 設計書 §D.3 の 4 状態', () => {
     expect(p.reason).toBe(EDIT_PLAN_STRINGS.reasonFeatureNotExisting('1500年'));
   });
 
-  it('④年ちょうどでない ⇒ 押せない。理由と、丸めた先が出る', () => {
-    const p = plan({ time: timePointYearMonthDay(5080, 12, 31), series: seriesAt(0) });
-    expect(p.kind).toBe(EDIT_PLAN_KIND.NotYearAligned);
-    expect(p.savable).toBe(false);
-    expect(p.editTime).toBeNull();
-    expect(p.badgeTime).toBe('5080年12月31日');
-    expect(p.reason).toContain('5080年12月31日');
-    expect(p.roundedTime).toEqual(timePointYear(5080));
-  });
-
-  it('4 状態の文言はすべて違う（押す前に見分けられなければ意味がない）', () => {
+  it('3 状態の文言はすべて違う（押す前に見分けられなければ意味がない）', () => {
     const labels = [
       plan({ time: timePointYear(1200), series: seriesAt(1200) }).saveLabel,
       plan({ time: timePointYear(1200), series: seriesAt(0) }).saveLabel,
       plan({ time: timePointYear(1200), series: seriesAt(0), present: false }).badgeNote,
-      plan({ time: timePointYearMonthDay(5080, 12, 31), series: seriesAt(0) }).badgeNote,
     ];
     expect(new Set(labels).size).toBe(labels.length);
   });
 
-  it('「地物がいない」ほうが「年ちょうどでない」より先に効く（本当の理由を出す）', () => {
-    // 年へ丸めても保存できないので、「月日の付いた年には作れません」ではなく
-    // 「この年にはまだありません」が利用者にとっての本当の理由である。
+  it('月日つきの時点に地物がいないときは、その月日を言う', () => {
     const p = plan({
       time: timePointYearMonthDay(5080, 12, 31),
       series: seriesAt(0),
@@ -209,7 +196,7 @@ describe('保存の行き先 — 設計書 §D.3 の 4 状態', () => {
 
 describe('月日から始まる錨は、その開始にいるとき上書きできる（設計 B1 / GPT#1 / 反証 F9）', () => {
   // 存続期間エディタは月日つきの開始を実際に作れる。錨を選ぶと現在時刻はその開始へ
-  // 同期するので、ここを「年ちょうど」で弾くと **その錨だけ永久に編集できない**。
+  // 同期するので、ここを「年ちょうど」で弾くと **その錨だけ編集できない**。
   it('1200年6月1日 に始まる錨を選んでいるときは上書きできる', () => {
     const p = plan({
       time: timePointYearMonthDay(1200, 6, 1),
@@ -237,16 +224,28 @@ describe('月日から始まる錨は、その開始にいるとき上書きで�
     expect(p.saveLabel).toBe('1200年6月1日の錨を上書き保存');
   });
 
-  it('同じ月日でも、そこに錨が無ければ今までどおり新設を止める', () => {
-    const p = plan({ time: timePointYearMonthDay(1200, 6, 1), series: seriesAt(0) });
-    expect(p.kind).toBe(EDIT_PLAN_KIND.NotYearAligned);
-    expect(p.savable).toBe(false);
-    expect(p.roundedTime).toEqual(timePointYear(1200));
+  it.each([
+    [timePointYearMonthDay(1200, 6, 1), '1200年6月1日'],
+    [timePointYearMonth(1200, 6), '1200年6月'],
+    [timePointYearMonthDay(1204, 2, 29), '1204年2月29日'],
+    [timePointYearMonthDay(-44, 3, 15), '紀元前44年3月15日'],
+  ])('その日に錨が無ければ、その日に新しく作る（B257）: %j', (time, label) => {
+    const p = plan({ time, series: seriesAt(-400) });
+    expect(p.kind).toBe(EDIT_PLAN_KIND.NewAnchor);
+    expect(p.savable).toBe(true);
+    expect(p.editTime).toEqual(time);
+    expect(p.badgeTime).toBe(label);
+    expect(p.saveLabel).toBe(`${label}に錨を作成して保存`);
+  });
+
+  it('「1200年6月」と「1200年6月1日」は書き方が違うだけの同じ時点なので、上書きになる', () => {
+    expect(plan({ time: timePointYearMonth(1200, 6), series: seriesAt(0, [1200, 6, 1]) }).kind)
+      .toBe(EDIT_PLAN_KIND.Overwrite);
   });
 });
 
-describe('保存に渡す編集時刻は「年だけ」', () => {
-  // 実データの錨 689 本はすべて年だけで始まる。年ちょうどの時刻から作る錨に月日を
+describe('年ちょうどの時点から保存に渡す編集時刻は「年だけ」', () => {
+  // 年ちょうどの時刻から作る錨に月日を
   // 焼き付けない（U-14「月日を勝手に補わない」）。
   it('1月1日つきの現在時刻でも、渡す時刻は年だけになる', () => {
     const p = plan({ time: timePointYearMonthDay(1573, 1, 1), series: seriesAt(0) });

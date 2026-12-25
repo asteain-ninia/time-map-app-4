@@ -9,7 +9,7 @@ import type { VertexId, FeatureId } from '../domain/ids';
 import { runUnshare } from './live-unshare';
 import type { ToolId } from './state/session';
 import { SIDEBAR_SECTION } from './shell';
-import { type TimePoint, toYearPoint } from '../domain/time/time-point';
+import type { TimePoint } from '../domain/time/time-point';
 import { anchorStartsAt } from './property/save-result';
 import { type ContextMenuRequest, promoteHitToSelection } from './map/live-context-menu-port';
 import {
@@ -235,7 +235,7 @@ export function useContextMenuActions({
         // 錨の系列を知らないので、**対象の地物を組み立てと同じ判定で解いてから**ここで
         // ドメインを引く。既に錨がある年では出したまま灰色にして理由を見せる
         // （「押せる項目を押したら拒否される」をなくす、出す=起きる, 教訓 5.6）。
-        hasAnchorAt: (fid) => anchorExistsAt(fid, toYearPoint(s.currentTime)),
+        hasAnchorAt: (fid) => anchorExistsAt(fid, s.currentTime),
         endHereRefusal: (fid) => {
           const series = s.domain.histories.find((h) => h.featureId === fid)?.series;
           if (series === undefined) return null;

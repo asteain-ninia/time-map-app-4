@@ -1,0 +1,292 @@
+// B257: 月日つきの時点を見て編集すると、どの入口からでもその日の歴史の錨になる。App を丸ごと描いて、画面と同じ配線で見る。
+
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { StoreApi } from 'zustand/vanilla';
+
+import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
+import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
+import {
+  checkConsistency,
+  manifestToProject,
+  projectsEqual,
+  serialize,
+  type DomainProject,
+} from '../domain/persistence/index';
+import { getCalendar } from '../domain/time/calendar';
+import { compare } from '../domain/time/normalized';
+import {
+  timePointYear,
+  timePointYearMonth,
+  timePointYearMonthDay,
+  type TimePoint,
+} from '../domain/time/time-point';
+import { buildEmptyProject } from './file-ops/save-context';
+import { toPersistedUiSettings } from './file-ops/ui-settings-bridge';
+import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { PROPERTY_STRINGS } from './property/messages';
+import { DEFAULT_PROJECT_SETTINGS } from './state/settings';
+import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { formatTimePoint } from './timeline/time-display';
+
+const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
+vi.mock('./state/store', async (importActual) => {
+  const actual = await importActual<typeof import('./state/store')>();
+  return {
+    ...actual,
+    createSessionStore: (options: never) => {
+      const store: unknown = actual.createSessionStore(options);
+      captured.stores.push(store);
+      return store;
+    },
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const CAL = getCalendar('gregorian');
+const JULY_1 = timePointYearMonthDay(1200, 7, 1);
+
+/** 離れた面 a・b と、州 c・d を持つ国 p。どれも紀元前 400 年から続く。 */
+function world(): DomainProject {
+  const a = leafTile('a', 0, 0, 10, 10);
+  const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
+  const c = leafTile('c', 0, 30, 10, 10, 'p');
+  const d = leafTile('d', 10, 30, 10, 10, 'p', [c]);
+  const year = -400;
+  return {
+    ...buildEmptyProject(),
+    uiSettings: toPersistedUiSettings({ ...DEFAULT_PROJECT_SETTINGS, timelineMinYear: -500 }),
+    histories: [
+      history('a', [{ year, features: [withName(a.feature, 'エー')], vertices: a.vertices }]),
+      history('b', [{ year, features: [withName(b.feature, 'ビー')], vertices: b.vertices }]),
+      history('p', [{ year, features: [withName(aggregate('p', ['c', 'd']), 'ピー')], vertices: [] }]),
+      history('c', [{ year, features: [withName(c.feature, 'シー')], vertices: c.vertices }]),
+      history('d', [{ year, features: [withName(d.feature, 'ディー')], vertices: d.vertices }]),
+    ],
+  };
+}
+
+async function moveTo(app: AppBench, time: TimePoint): Promise<void> {
+  act(() => app.store.getState().setCurrentTime(time, TIME_CHANGE_SOURCE.NumericJump));
+  await app.flush();
+}
+
+async function editingAt(time: TimePoint, selected: string | null = 'a'): Promise<AppBench> {
+  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world());
+  await app.click('mode-view');
+  await moveTo(app, time);
+  if (selected !== null) act(() => app.store.getState().setActiveFeature(fid(selected)));
+  await app.flush();
+  return app;
+}
+
+/** その地物の歴史の錨の始まり（画面の書き方）。 */
+const startsOf = (app: AppBench, id: string): readonly string[] =>
+  app.store.getState().domain.histories.find((h) => h.featureId === fid(id))!
+    .series.entries.map((e) => formatTimePoint(e.start));
+
+function typeInto(el: HTMLElement, value: string): void {
+  act(() => {
+    fireEvent.change(el, { target: { value } });
+  });
+}
+
+async function chooseFromRow(app: AppBench, id: string, text: string): Promise<void> {
+  act(() => {
+    fireEvent.contextMenu(screen.getByTestId(`ledger-row-${id}`));
+  });
+  await app.flush();
+  const item = screen.getAllByTestId('context-menu-item').find((el) => el.textContent?.includes(text));
+  if (item === undefined) throw new Error(`「${text}」の項目が無い`);
+  act(() => {
+    fireEvent.click(item);
+  });
+  await app.flush();
+}
+
+/** 入口ごとの操作。`a` の、いま見ている時点の記録を変える。 */
+const ENTRIES: Readonly<Record<string, (app: AppBench) => Promise<void>>> = {
+  '右サイドバーの［保存］': async (app) => {
+    typeInto(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), '新しい名前');
+    await app.click('save-button');
+  },
+  'Ctrl+K': async (app) => {
+    await app.key('k', { ctrlKey: true, code: 'KeyK' });
+  },
+  '右サイドバーの［○に錨を作成］': async (app) => {
+    await app.click('create-anchor-here');
+  },
+  '一覧の右クリックの歴史の錨の作成': async (app) => {
+    await chooseFromRow(app, 'a', '歴史の錨を作成');
+  },
+  '種別ラベルを一括設定': async (app) => {
+    await app.click('ledger-mark-a');
+    await chooseFromRow(app, 'a', CONTEXT_MENU_ITEM_MESSAGES.bulkKindLabel);
+    typeInto(screen.getByTestId('bulk-kind-input'), '州');
+    await app.click('bulk-kind-confirm');
+    await waitFor(() => expect(app.has('bulk-kind-dialog')).toBe(false));
+  },
+  '一覧のその場の改名': async (app) => {
+    act(() => {
+      fireEvent.doubleClick(screen.getByTestId('feature-list-item-a'));
+    });
+    await app.flush();
+    const input = screen.getByTestId('ledger-name-input-a');
+    typeInto(input, '一覧で改名');
+    act(() => {
+      fireEvent.keyDown(input, { key: 'Enter' });
+    });
+    await app.flush();
+  },
+};
+
+/** 記録が整っていて、書いて読んでも変わらない。 */
+function expectSound(root: DomainProject): void {
+  expect(checkConsistency(root, CAL).inconsistencies).toEqual([]);
+  expect(projectsEqual(manifestToProject(serialize(root)), root)).toBe(true);
+}
+
+const POINTS: readonly (readonly [string, TimePoint])[] = [
+  ['1200年7月1日', JULY_1],
+  ['うるう日 1204年2月29日', timePointYearMonthDay(1204, 2, 29)],
+  ['紀元前44年3月15日', timePointYearMonthDay(-44, 3, 15)],
+  ['月まで 1200年7月', timePointYearMonth(1200, 7)],
+];
+
+describe('B257: 月日つきの時点の歴史の錨を作る入口', () => {
+  for (const [entry, run] of Object.entries(ENTRIES)) {
+    it.each(POINTS)(`${entry}: %s`, async (_label, at) => {
+      const app = await editingAt(at);
+      const before = app.store.getState().domain;
+      await run(app);
+      expect(startsOf(app, 'a')).toEqual(['紀元前400年', formatTimePoint(at)]);
+      const after = app.store.getState().domain;
+      expectSound(after);
+
+      act(() => app.store.getState().setActiveFeature(null));
+      await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+      expect(projectsEqual(app.store.getState().domain, before)).toBe(true);
+      await app.key('y', { ctrlKey: true, code: 'KeyY' });
+      expect(projectsEqual(app.store.getState().domain, after)).toBe(true);
+    });
+
+    it(`${entry}: 年ちょうど（1月1日と書いた時点）は、年だけの歴史の錨になる`, async () => {
+      const app = await editingAt(timePointYearMonthDay(1200, 1, 1));
+      await run(app);
+      expect(startsOf(app, 'a')).toEqual(['紀元前400年', '1200年']);
+    });
+  }
+
+  // 「1200年7月」と「1200年7月1日」は同じ時点。書き方が違っても 2 本目を作らない。
+  it.each(['右サイドバーの［保存］', '種別ラベルを一括設定', '一覧のその場の改名'])(
+    '%s: 同じ日の歴史の錨が既にあれば、それを変える',
+    async (entry) => {
+      const app = await editingAt(timePointYearMonth(1200, 7));
+      await app.key('k', { ctrlKey: true, code: 'KeyK' });
+      expect(startsOf(app, 'a')).toEqual(['紀元前400年', '1200年7月']);
+      await moveTo(app, JULY_1);
+      const before = app.store.getState().domain;
+      await ENTRIES[entry]!(app);
+      expect(app.store.getState().domain).not.toBe(before);
+      expect(startsOf(app, 'a')).toEqual(['紀元前400年', '1200年7月']);
+      expectSound(app.store.getState().domain);
+    },
+  );
+
+  it('同じ年の 1 月 1 日と 7 月 1 日に、別々の歴史の錨を並べられる', async () => {
+    const app = await editingAt(timePointYear(1200));
+    await app.key('k', { ctrlKey: true, code: 'KeyK' });
+    await moveTo(app, JULY_1);
+    await ENTRIES['右サイドバーの［保存］']!(app);
+    expect(startsOf(app, 'a')).toEqual(['紀元前400年', '1200年', '1200年7月1日']);
+    const names = app.store.getState().domain.histories.find((h) => h.featureId === fid('a'))!
+      .series.entries.map((e) => e.anchor.snapshot.features[0]!.attributes.name);
+    expect(names).toEqual(['エー', 'エー', '新しい名前']);
+    expectSound(app.store.getState().domain);
+  });
+
+  it('同じ日の歴史の錨があるときの Ctrl+K は、その日にあると言って増やさない', async () => {
+    const app = await editingAt(JULY_1);
+    await app.key('k', { ctrlKey: true, code: 'KeyK' });
+    const before = app.store.getState().domain;
+    await app.key('k', { ctrlKey: true, code: 'KeyK' });
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.text('statusbar-result')).toContain('1200年7月1日にはすでに歴史の錨があります。');
+  });
+
+  it('名前と終了年を一緒に保存しても、その日の歴史の錨になる', async () => {
+    const app = await editingAt(JULY_1);
+    typeInto(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), '新しい名前');
+    await app.click('anchor-interval-end-anchor-a-0-specify');
+    typeInto(screen.getByTestId('anchor-interval-end-anchor-a-0-year'), '1300');
+    await app.click('save-button');
+    expect(startsOf(app, 'a')).toEqual(['紀元前400年', '1200年7月1日']);
+    expectSound(app.store.getState().domain);
+  });
+});
+
+describe('B257: 月日つきの時点を受けていた入口は、その日の記録を作る', () => {
+  const changedAt = (app: AppBench, id: string): boolean =>
+    app.store.getState().domain.histories.find((h) => h.featureId === fid(id))!
+      .series.entries.some((e) => compare(e.start, JULY_1, CAL) === 0);
+
+  it('地物の追加', async () => {
+    const app = await editingAt(JULY_1, null);
+    const before = new Set(app.store.getState().domain.histories.map((h) => h.featureId));
+    await app.click('tool-add.point');
+    await app.tap('add-input-layer', 40, 20);
+    await app.click('add-complete');
+    typeInto(screen.getByTestId('add-name'), '新しい点');
+    await app.click('add-save');
+    const added = app.store.getState().domain.histories.filter((h) => !before.has(h.featureId));
+    expect(added.map((h) => h.series.entries.map((e) => formatTimePoint(e.start)))).toEqual([['1200年7月1日']]);
+    expectSound(app.store.getState().domain);
+  });
+
+  it('頂点の移動', async () => {
+    const app = await editingAt(JULY_1);
+    await app.click('tool-edit.vertex');
+    await app.drag([0, 0], [-3, -3]);
+    expect(changedAt(app, 'a')).toBe(true);
+    expectSound(app.store.getState().domain);
+  });
+
+  it('結合', async () => {
+    const app = await editingAt(JULY_1, null);
+    await app.click('tool-edit.merge');
+    await app.tap('merge-input-layer', 5, 5);
+    await app.tap('merge-input-layer', 15, 5);
+    await app.click('merge-confirm');
+    await app.click('merge-options-confirm');
+    await waitFor(() => expect(app.has('merge-options-dialog')).toBe(false));
+    const { histories } = app.store.getState().domain;
+    expect(histories.flatMap((h) => h.series.entries.map((e) => formatTimePoint(e.start)))).toContain('1200年7月1日');
+    expectSound(app.store.getState().domain);
+  });
+
+  it('所属の変更', async () => {
+    const app = await editingAt(JULY_1, null);
+    act(() => app.store.getState().setGlobalDepth(1));
+    await app.click('tool-edit.reparent');
+    await app.tap('reparent-input-layer', 5, 35);
+    await app.click('reparent-confirm');
+    await app.click('reparent-parent-none');
+    await waitFor(() => expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+    await app.click('reparent-options-confirm');
+    await waitFor(() => expect(app.has('reparent-options-dialog')).toBe(false));
+    expect(changedAt(app, 'c')).toBe(true);
+    expectSound(app.store.getState().domain);
+  });
+
+  it('この時点での終了', async () => {
+    const app = await editingAt(JULY_1);
+    await app.click('end-here');
+    const entries = app.store.getState().domain.histories.find((h) => h.featureId === fid('a'))!.series.entries;
+    expect(entries.map((e) => (e.end === null ? null : formatTimePoint(e.end)))).toEqual(['1200年7月1日']);
+    expectSound(app.store.getState().domain);
+  });
+});
