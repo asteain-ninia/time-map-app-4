@@ -30,4 +30,5 @@ export const CLOSE_GUARD_LOG = {
   senderMismatch:
     '[close-guard] 要求元と異なる webContents からの応答を無視しました（sender 不一致）',
   forceAllowed: '[close-guard] 終了確認を強制的に省略します: ',
+  prefsWaitTimedOut: '[close-guard] 終了前のアプリ設定の書き込み待機が時間切れになりました。',
 } as const;

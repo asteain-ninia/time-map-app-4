@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { RING_KIND, createHoleRing, createShape } from '../ring';
 import { featureVertexIds } from '../editing/move';
+import { getVertex } from '../vertex';
 import { RING_ADD_MODE } from './auto-mode';
 import {
   RING_COMMAND_STATUS,
@@ -305,5 +306,97 @@ describe('addHole / addEnclave — 1 辺で経度 180 度以上を渡るリン�
       vertices,
     );
     expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
+  });
+});
+
+describe('既存の頂点へ吸着した点（B671。FR-30〜32）', () => {
+  /** 外周 T0 の頂点 `id` へ吸着した点の控え。 */
+  const shareOf = (store: ReturnType<typeof squareLeaf>['vertices'], id: string) => {
+    const held = getVertex(store, vid(id));
+    if (held === undefined) throw new Error(`${id} が無い`);
+    return { vertexId: held.id, bodyCoordinate: held.coordinate };
+  };
+
+  it('吸着した点は採番せずに吸着先の頂点を引く。採番した頂点と使い回す頂点を分けて返す', () => {
+    const { feature, vertices } = squareLeaf();
+    const ids = idPorts('e');
+    const res = addRing(
+      feature,
+      RING_ADD_MODE.Enclave,
+      [coord(120, 10), coord(100, 0), coord(120, -10)],
+      vertices,
+      ids,
+      [null, shareOf(vertices, 'b'), null],
+    );
+    expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
+    if (res.status !== RING_COMMAND_STATUS.Ok) return;
+    const added = res.feature.shape.rings.at(-1)!;
+    expect(added.vertexIds).toEqual([vid('e-v0'), vid('b'), vid('e-v1')]);
+    expect(res.vertices.map((v) => v.id)).toEqual([vid('e-v0'), vid('e-v1')]);
+    expect(res.reusedVertices).toEqual([getVertex(vertices, vid('b'))]);
+  });
+
+  it('吸着していなければ、使い回す頂点は無い（同じ座標でも採番する）', () => {
+    const { feature, vertices } = squareLeaf();
+    const res = addEnclave(feature, [coord(120, 10), coord(100, 0), coord(120, -10)], idPorts('e'), vertices);
+    expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
+    if (res.status !== RING_COMMAND_STATUS.Ok) return;
+    expect(res.reusedVertices).toEqual([]);
+    expect(res.vertices).toHaveLength(3);
+  });
+
+  it('配置した後に吸着先の頂点が動いた・存在しなくなったら、共有せずに配置した座標の新しい頂点にする', () => {
+    const { feature, vertices } = squareLeaf();
+    const moved = { vertexId: vid('b'), bodyCoordinate: coord(101, 1) };
+    const gone = { vertexId: vid('zz'), bodyCoordinate: coord(120, -10) };
+    const res = addEnclave(
+      feature,
+      [coord(120, 10), coord(101, 1), coord(120, -10)],
+      idPorts('e'),
+      vertices,
+      [null, moved, gone],
+    );
+    expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
+    if (res.status !== RING_COMMAND_STATUS.Ok) return;
+    expect(res.reusedVertices).toEqual([]);
+    expect(res.vertices.map((v) => [v.id, v.coordinate.lon, v.coordinate.lat])).toEqual([
+      [vid('e-v0'), 120, 10],
+      [vid('e-v1'), 101, 1],
+      [vid('e-v2'), 120, -10],
+    ]);
+  });
+
+  it('吸着先が同じ点にあれば、表記が違っても共有し、体はいまの記録の表記のままにする（経度 180 と -180）', () => {
+    const { feature, vertices } = squareLeaf();
+    const store = addVertices(vertices, ['s', 180, 50]);
+    const res = addEnclave(
+      feature,
+      [coord(170, 60), coord(180, 50), coord(170, 40)],
+      idPorts('e'),
+      store,
+      [null, { vertexId: vid('s'), bodyCoordinate: coord(-180, 50) }, null],
+    );
+    expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
+    if (res.status !== RING_COMMAND_STATUS.Ok) return;
+    expect(res.reusedVertices).toEqual([getVertex(store, vid('s'))]);
+    expect(res.reusedVertices[0]?.coordinate.lon).toBe(180);
+  });
+
+  it('1 点目が吸着した点で、配置した座標が 1 周先でも、親の輪を引けて吸着先の頂点を引く', () => {
+    const { feature, vertices } = squareWithHoleLeaf();
+    // 穴の中に、穴の中の頂点として使える既存の頂点 p (50,50) がある（別の面の頂点）。配置した座標は 360 度先。
+    const store = addVertices(vertices, ['p', 50, 50]);
+    const res = addEnclave(
+      feature,
+      [coord(410, 50), coord(415, 45), coord(415, 55)],
+      idPorts('e'),
+      store,
+      [{ vertexId: vid('p'), bodyCoordinate: coord(50, 50) }, null, null],
+    );
+    expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
+    if (res.status !== RING_COMMAND_STATUS.Ok) return;
+    const added = res.feature.shape.rings.at(-1)!;
+    expect(added.parentRingId).toBe(rid('H0'));
+    expect(added.vertexIds[0]).toBe(vid('p'));
   });
 });

@@ -88,6 +88,7 @@ export {
   mergeAppPrefs,
   readAppPrefs,
   serialAppPrefsWriter,
+  type SerialAppPrefsWriter,
   writeAppPrefs,
   type AppPrefsFs,
   type AppPrefsEnv,

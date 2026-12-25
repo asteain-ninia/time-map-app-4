@@ -25,6 +25,7 @@ import {
   type RingAddMode,
 } from '../domain/ring-edit/index';
 
+import { DEFAULT_ADD_STYLE, snapRingPrimitive, type SnapRingStyle } from './add-batch';
 import type { DrawPrimitive } from './map-renderer';
 import type { WorldPoint } from './vtransform';
 
@@ -35,7 +36,7 @@ import type { WorldPoint } from './vtransform';
 // 別してある（FR-78 仮スタイル）。また、穴と飛び地の作成中の形を見分けられるよう、
 // モードごとに強調色を変える。クロージング線は半透明にする（仕様 §クロージング線半透明）。
 
-export interface RingEditStyle {
+export interface RingEditStyle extends SnapRingStyle {
   /** 穴モードの強調色。辺と配置済みマーカーに使う。 */
   readonly holeStroke: string;
   /** 飛び地モードの強調色。辺と配置済みマーカーに使う。 */
@@ -57,6 +58,10 @@ export const DEFAULT_RING_EDIT_STYLE: RingEditStyle = {
   previewWidthPx: 1.5,
   closingWidthPx: 1.5,
   markerRadiusPx: 5,
+  // 吸着の予告（琥珀の輪）は、地物の追加と同じ見た目にする。
+  snapRingStroke: DEFAULT_ADD_STYLE.snapRingStroke,
+  snapRingRadiusPx: DEFAULT_ADD_STYLE.snapRingRadiusPx,
+  snapRingWidthPx: DEFAULT_ADD_STYLE.snapRingWidthPx,
 };
 
 function toWorldPoint(c: WorldCoordinate): WorldPoint {
@@ -158,7 +163,7 @@ function closingPrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimi
 /**
  * 作成中の形から仮表示の描画要素一覧を奥から手前の順で生成する。
  * 順序は配置済みの辺、半透明のクロージング線、カーソル追従のプレビュー用の辺とマーカー、
- * 配置済み頂点のマーカーである。作成中の形が `null`（リング追加が進行中でない状態）のときは、
+ * 配置済み頂点のマーカー、吸着の予告（琥珀の輪。吸着先の既存の頂点があるときだけ）である。作成中の形が `null`（リング追加が進行中でない状態）のときは、
  * falsy な値で処理を飛ばさず、有効な空のフレームとして `[]` を返す（教訓 5.18）。
  * サイズはすべて画面座標で固定する（FR-17）。座標変換と日付変更線をまたぐ複製は U17 が行う
  * （FR-07）。
@@ -173,5 +178,7 @@ export function buildRingEditPrimitives(
     ...closingPrimitives(draft, style),
     ...previewPrimitives(draft, style),
     ...markerPrimitives(draft, style),
+    // 吸着の予告は最前面に描き、配置される場所を隠さないようにする（地物の追加と同じ）。
+    ...(draft.previewSnap === null ? [] : [snapRingPrimitive(draft.previewSnap.coordinate, style)]),
   ];
 }

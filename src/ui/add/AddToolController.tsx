@@ -22,6 +22,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import { useControlKeyWatch } from '../shell/useControlKeyWatch';
 import type { ScreenToWorld } from '../shell/tool-ports';
 import {
   useReportDrawing,
@@ -76,7 +77,7 @@ import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from '../sh
 
 import { AddDraftStore, initialFieldsOf } from './add-draft-store';
 import { SnapOptions } from './SnapOptions';
-import { ADD_STRINGS, type SaveNavigationKind } from './strings';
+import { ADD_STRINGS, snapPreviewText, type SaveNavigationKind } from './strings';
 import { addToolKindFor } from './tool-kind';
 import { ADD_PHASE, useAddTool, type StartAddProcess, type StartAddProcessWithProgress } from './useAddTool';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
@@ -937,25 +938,17 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     clearPreviewOnLeave();
   }, [dropPendingPreview, clearPreviewOnLeave]);
 
-  useEffect(() => {
-    if (add.phase !== ADD_PHASE.Drawing) return;
-    const onControl = (e: KeyboardEvent) => {
+  useControlKeyWatch(
+    add.phase === ADD_PHASE.Drawing,
+    (ctrlKey) => {
       const last = lastPointerRef.current;
-      if (e.key !== 'Control' || last === null || last.ctrlKey === e.ctrlKey ||
-        pendingRef.current !== null) return;
+      if (last === null || last.ctrlKey === ctrlKey || pendingRef.current !== null) return;
       // 同じフレームに先のpointermoveがあっても、キーの現在値が最後の値になる。
       // キー自体は横取りしない。配置は引き続きクリック自身のctrlKeyで判断。
-      schedulePreview({ ...last, ctrlKey: e.ctrlKey });
-    };
-    window.addEventListener('keydown', onControl, true);
-    window.addEventListener('keyup', onControl, true);
-    window.addEventListener('blur', onMapPointerLeave);
-    return () => {
-      window.removeEventListener('keydown', onControl, true);
-      window.removeEventListener('keyup', onControl, true);
-      window.removeEventListener('blur', onMapPointerLeave);
-    };
-  }, [add.phase, schedulePreview, onMapPointerLeave]);
+      schedulePreview({ ...last, ctrlKey });
+    },
+    onMapPointerLeave,
+  );
 
   // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。
   const {
@@ -1554,12 +1547,7 @@ function nextStepFor(
   featureNameOf: ((featureId: FeatureId) => string | null) | undefined,
 ): string {
   if (message !== null) return message;
-  if (previewSharedId !== null) {
-    const name = featureNameOf?.(previewSharedId) ?? null;
-    return name === null || name === ''
-      ? ADD_STRINGS.snapPreviewUnnamed
-      : ADD_STRINGS.snapPreview(name);
-  }
+  if (previewSharedId !== null) return snapPreviewText(featureNameOf?.(previewSharedId) ?? null);
   switch (kind) {
     case ADD_TOOL_KIND.Face:
       if (vertexCount === 0) return ADD_STRINGS.nextStepFaceEmpty;

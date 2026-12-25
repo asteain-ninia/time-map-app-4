@@ -23,15 +23,15 @@ import { useCallback, useMemo, useState } from 'react';
 
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { GridSpacingDeg } from '../../domain/basemap/grid';
-import { resolveSnap } from '../../domain/add/index';
+import { ADD_TOOL_KIND, resolveSnap, type AddToolKind } from '../../domain/add/index';
 import {
   PROCESS_STATUS,
   type EditProposal,
   type ProcessResult,
 } from '../../domain/consistency/index';
 import type { LeafFeature } from '../../domain/feature';
-import { FEATURE_KIND } from '../../domain/feature';
-import type { FeatureId, RingId } from '../../domain/ids';
+import { FEATURE_KIND, referencedVertexIds } from '../../domain/feature';
+import type { FeatureId, RingId, VertexId } from '../../domain/ids';
 import { RING_KIND, type Ring, type RingKind, type Shape } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
@@ -43,6 +43,7 @@ import {
   RING_DELETE_OUTCOME,
   addRing,
   classifyFirstClick,
+  clearPreview as clearDraftPreview,
   resolveRing,
   strictlyInsideRing,
   deleteHoleRing,
@@ -55,13 +56,19 @@ import {
   snapshotForLeaf,
   startDraft,
   undoVertex,
+  updatePreview,
   UNDO_RESULT,
   type RingAddDraft,
   type RingCommandResult,
   type RingDeleteOutcome,
   type RingIdPorts,
+  type RingPreviewSnap,
   type RingRejectKind,
+  type RingVertexShare,
 } from '../../domain/ring-edit/index';
+
+import { ADD_STRINGS } from '../add/strings';
+import type { AddProximityCandidate } from '../add/useAddTool';
 
 import { RING_EDIT_STRINGS, RING_REJECT_MESSAGES } from './strings';
 
@@ -136,6 +143,14 @@ export interface UseRingEditToolOptions<S> {
    * so an add-hole vertex snaps to the identical graticule an add-tool vertex would.
    */
   readonly gridSpacing: GridSpacingDeg;
+  /**
+   * FR-31: 許容の距離の中にある既存の頂点（無ければ null）。供給元も候補の決まりも［面を追加］と同じ 1 本
+   * （`ui/add/snap-ports.ts` の `resolveProximity`。吸着の ON/OFF・許容 px・面情報の頂点だけを候補にする、は供給元が持つ）。
+   * 渡さなければ吸着しない。`exclude` は候補から外す頂点（{@link snapCandidateAt}）。
+   */
+  readonly resolveProximity?:
+    | ((raw: WorldCoordinate, tool: AddToolKind, exclude?: ReadonlySet<VertexId>) => AddProximityCandidate | null)
+    | undefined;
   readonly startProcess: StartRingEditProcess<S>;
   /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
   readonly onCommitted: (result: ProcessResult<S>, snapshot: FeatureSnapshot) => void;
@@ -220,12 +235,17 @@ export interface UseRingEditToolActions {
    * placement in add (so a 飛び地 can be drawn clean OUTSIDE the face), ring
    * containment in delete (so a HOLE's interior, which the 穴透過 hit-test reports as
    * a miss, still picks that hole ring).
+   *
+   * `suppressSnap` が真なら、既存の頂点への吸着をこのクリックだけ切る（`Ctrl` を押している間。［面を追加］と同じ）。
+   * グリッドへの吸着は切らない。
    */
-  handleClick(point: WorldCoordinate, featureIdAtPoint: FeatureId | null): void;
-  /** Update the cursor-follow preview (add draft; high-frequency, render-sink direct). */
-  updatePreview(point: WorldCoordinate): void;
-  /** ポインタが地図を出た: カーソルを追う仮の頂点と辺を消す（B338）。地図へ戻れば次の {@link updatePreview} がまた出す。 */
+  handleClick(point: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap?: boolean): void;
+  /** Update the cursor-follow preview (add draft; high-frequency, render-sink direct). 吸着の予告も同じ位置で出し直す。 */
+  updatePreview(point: WorldCoordinate, suppressSnap?: boolean): void;
+  /** ポインタが地図を出た: カーソルを追う仮の頂点と辺・吸着の予告を消す（B338）。地図へ戻れば次の {@link updatePreview} がまた出す。 */
   clearPreview(): void;
+  /** 吸着の予告だけを消す（吸着の設定を変えた瞬間に呼ぶ。切ったのに予告が残らないようにする）。 */
+  clearPreviewSnap(): void;
   /** 最後の頂点を取り消す (FR-78). Cancelled at 0 vertices → discard. */
   undoLastVertex(): void;
   /** Toggle the grid-snap draft (FR-78). */
@@ -307,6 +327,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     current,
     ids,
     gridSpacing,
+    resolveProximity,
     startProcess,
     onCommitted,
     onConflicts,
@@ -347,9 +368,13 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     setConflictPaused(false);
   }, []);
 
-  /** カーソルを追う辺と仮の頂点を捨てる（置いた頂点は残す）。地図を出たとき（B338）と、競合で止めたとき。 */
+  /** カーソルを追う辺と仮の頂点・吸着の予告を捨てる（置いた頂点は残す）。地図を出たとき（B338）と、競合で止めたとき。 */
   const clearPreview = useCallback(() => {
-    setDraft((d) => (d === null || d.preview === null ? d : { ...d, preview: null }));
+    setDraft((d) => (d === null ? d : clearDraftPreview(d)));
+  }, []);
+
+  const clearPreviewSnap = useCallback(() => {
+    setDraft((d) => (d === null || d.previewSnap === null ? d : { ...d, previewSnap: null }));
   }, []);
 
   const start = useCallback(() => {
@@ -454,21 +479,44 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     [startProcess, anchorTime, current, onCommitted, onConflicts, discard, clearPreview],
   );
 
+  /**
+   * その位置で配置すると吸着する既存の頂点（無ければ null）。予告と配置が同じこの 1 本で引く（食い違わせない）。
+   *
+   * **1 点目だけは、対象の面情報自身の頂点（外周・穴・飛び地のどれも。隣と共有している頂点も）を候補から外す。**
+   * 1 点目は、面の内側か外側かで穴か飛び地かを決める点である。自分の輪の上の頂点へ吸着すると、内側でも外側でもない点に
+   * なり、角の近くから配置し始めた穴が飛び地と判定されて確定できない。2 点目からは自分の頂点へも吸着する
+   * （穴が外周の頂点を共有する形など。確定できるかは輪の階層の検査が決める）。
+   */
+  const snapCandidateAt = useCallback(
+    (leaf: LeafFeature, point: WorldCoordinate, placedCount: number, suppressSnap: boolean): AddProximityCandidate | null => {
+      if (suppressSnap || resolveProximity === undefined) return null;
+      return placedCount === 0
+        ? resolveProximity(point, ADD_TOOL_KIND.Face, new Set(referencedVertexIds(leaf)))
+        : resolveProximity(point, ADD_TOOL_KIND.Face);
+    },
+    [resolveProximity],
+  );
+
   // --- Add sub-mode: place a vertex / classify the first click (教訓 5.7) ----------
   const placeAddVertex = useCallback(
-    (leaf: LeafFeature, point: WorldCoordinate) => {
-      // FR-78 グリッドスナップ: quantize the placed coordinate through the SAME single
-      // snap-priority source the add tool uses (resolveSnap, 単一の真実源) so the
-      // grid-snap toggle actually moves the vertex to the graticule instead of being a
-      // dead toggle. ring-edit has no shared-vertex proximity resolver, so proximity is
-      // always null here — only the grid rule applies (see deviations). The hook's
-      // `gridSnap` is the state SOURCE (setGridSnap keeps the draft's copy in sync).
+    (leaf: LeafFeature, point: WorldCoordinate, placed: readonly (RingVertexShare | null)[], suppressSnap: boolean) => {
+      // 配置する座標は、［面を追加］と同じ優先順の 1 本（`resolveSnap`）で決める: 近くの既存の頂点（FR-31）→
+      // グリッド（FR-78）→ クリックした座標。既存の頂点へ吸着した点は、確定するとその頂点を共有する（FR-30。B671）。
+      // The hook's `gridSnap` is the state SOURCE (setGridSnap keeps the draft's copy in sync).
+      const proximity = snapCandidateAt(leaf, point, placed.length, suppressSnap);
+      // 同じ輪が同じ頂点を 2 回引く形は作らない（FR-32。［面を追加］と同じ断り）。
+      if (proximity !== null && placed.some((share) => share?.vertexId === proximity.vertexId)) {
+        setMessage(ADD_STRINGS.snapAlreadyUsed);
+        return;
+      }
       const coordinate = resolveSnap({
         raw: point,
         gridSnap,
         gridSpacing,
-        proximity: null,
+        proximity,
       }).coordinate;
+      const share: RingVertexShare | null =
+        proximity === null ? null : { vertexId: proximity.vertexId, bodyCoordinate: proximity.bodyCoordinate };
       // **世界の外には置けない**（増分 3 の手直し 2 回目）。追加の道具と同じ関門を
       // リング編集にも掛ける ―― 北極の上にも南極の下にも場所が無いのは道具によらない。
       // **寄せたあとの座標で見る**（B143 の手直し。追加の道具と同じ）。格子は緯度も寄せる
@@ -488,13 +536,13 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           // Classification uses the SNAPPED coordinate so the hole/enclave verdict and the
           // stored vertex agree (they must be one point, not raw-vs-snapped).
           const mode = classifyFirstClick(leaf.shape, resolveStore(), coordinate);
-          return placeFirstVertex(base, coordinate, mode);
+          return placeFirstVertex(base, coordinate, mode, share);
         }
-        return placeVertex(base, coordinate);
+        return placeVertex(base, coordinate, share);
       });
       setMessage(null);
     },
-    [gridSnap, gridSpacing, resolveStore],
+    [gridSnap, gridSpacing, snapCandidateAt, resolveStore],
   );
 
   // --- Delete sub-mode: click a ring → delete it → confirm (教訓 5.7) --------------
@@ -588,7 +636,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
   // never be picked. Splitting them makes 穴 / 飛び地 / 穴削除 / 飛び地削除 all reachable
   // with plain clicks, and matches the guide copy the tool already showed.
   const handleClick = useCallback(
-    (point: WorldCoordinate, featureIdAtPoint: FeatureId | null) => {
+    (point: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap = false) => {
       if (!armed || conflictPaused) return;
       if (subMode === RING_EDIT_SUBMODE.Add) {
         if (draft === null) {
@@ -608,7 +656,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           discard();
           return;
         }
-        placeAddVertex(leaf, point);
+        placeAddVertex(leaf, point, draft.shares, suppressSnap);
         return;
       }
       // Delete sub-mode — the same two phases.
@@ -646,12 +694,19 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
   );
 
   const updatePreviewAction = useCallback(
-    (point: WorldCoordinate) => {
-      // 止まっている間は置く点が無いので、下見を出さない。
-      if (conflictPaused) return;
-      setDraft((d) => (d === null ? d : { ...d, preview: point }));
+    (point: WorldCoordinate, suppressSnap = false) => {
+      // 止まっている間は置く点が無いので、下見を出さない。頂点を配置する局面でなければ、吸着先も引かない。
+      if (conflictPaused || draft === null) return;
+      // 吸着の予告は、クリックしたときと同じ供給元・同じ条件で引く（予告と配置を食い違わせない）。
+      const leaf = resolveTargetLeaf(draft.targetFeatureId);
+      const proximity = leaf === undefined ? null : snapCandidateAt(leaf, point, draft.vertices.length, suppressSnap);
+      const previewSnap: RingPreviewSnap | null =
+        proximity === null
+          ? null
+          : { coordinate: proximity.coordinate, featureId: proximity.featureId, vertexId: proximity.vertexId };
+      setDraft((d) => (d === null ? d : updatePreview(d, point, previewSnap)));
     },
-    [conflictPaused],
+    [conflictPaused, draft, resolveTargetLeaf, snapCandidateAt],
   );
 
   const undoLastVertex = useCallback(() => {
@@ -681,12 +736,13 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       draft.vertices,
       resolveStore(),
       ids,
+      draft.shares,
     );
     if (result.status === RING_COMMAND_STATUS.Rejected) {
       setMessage(rejectMessage(result.reason));
       return;
     }
-    runConfirm(snapshotForLeaf(result.feature, result.vertices), true);
+    runConfirm(snapshotForLeaf(result.feature, result.vertices, result.reusedVertices), true);
   }, [draft, conflictPaused, resolveTargetLeaf, resolveStore, ids, runConfirm]);
 
   // --- Derived view -------------------------------------------------------
@@ -739,6 +795,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     handleClick,
     updatePreview: updatePreviewAction,
     clearPreview,
+    clearPreviewSnap,
     undoLastVertex,
     setGridSnap: setGridSnapAction,
     confirm,

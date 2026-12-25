@@ -44,6 +44,14 @@ export interface FeatureSnapshot {
   readonly feature?: Feature;
   /** Vertex bodies created or moved by this edit (id → new body). */
   readonly vertices: readonly Vertex[];
+  /**
+   * **穴・飛び地の追加**（FR-22）で、足した輪が引く **既にある頂点**（配置のときに吸着した頂点。FR-31）。id も体も
+   * 吸着先のまま（同じ頂点を 2 つの輪が引く＝共有頂点。FR-30）。`vertices` には入れない: `vertices` の体は、その頂点を
+   * 引くほかの地物の記録にも配るので、動いていない頂点を入れると、隣の地物に同じ内容の歴史の錨が増える。
+   * 確定（`applyEditProposal`）は、この体を対象の地物の記録にだけ入れ、地物の追加と同じ後始末をする（吸着した 2 つの
+   * 頂点の間にある隣の頂点を輪へ入れる・吸着先がより新しい年に動けばその年から一緒に動く）。
+   */
+  readonly reusedVertices?: readonly Vertex[];
   /** Set when the edit deletes the feature entirely (line<2 / leaf no-territory / point). */
   readonly deletedFeatureId?: FeatureId;
   /**
@@ -104,6 +112,7 @@ function buildSnapshot(input: BuildSnapshotInput): FeatureSnapshot {
   const base: {
     feature?: Feature;
     vertices: readonly Vertex[];
+    reusedVertices?: readonly Vertex[];
     deletedFeatureId?: FeatureId;
     sharePair?: { dragged: VertexId; target: VertexId };
     edgeInsert?: EdgeInsert;
@@ -112,6 +121,7 @@ function buildSnapshot(input: BuildSnapshotInput): FeatureSnapshot {
     movedLonDeg?: number;
   } = { vertices: input.vertices };
   if (input.feature !== undefined) base.feature = input.feature;
+  if (input.reusedVertices !== undefined && input.reusedVertices.length > 0) base.reusedVertices = input.reusedVertices;
   if (input.deletedFeatureId !== undefined) base.deletedFeatureId = input.deletedFeatureId;
   if (input.sharePair !== undefined) base.sharePair = input.sharePair;
   if (input.edgeInsert !== undefined) base.edgeInsert = input.edgeInsert;
@@ -126,6 +136,8 @@ function buildSnapshot(input: BuildSnapshotInput): FeatureSnapshot {
 interface BuildSnapshotInput {
   readonly feature?: Feature | undefined;
   readonly vertices: readonly Vertex[];
+  /** 足した輪が引く既存の頂点（{@link FeatureSnapshot.reusedVertices}）。空なら付けない。 */
+  readonly reusedVertices?: readonly Vertex[] | undefined;
   readonly deletedFeatureId?: FeatureId | undefined;
   /**
    * Accepts an explicit `undefined` (the return shape of

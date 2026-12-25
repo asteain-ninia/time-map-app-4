@@ -25,9 +25,10 @@
 // 穴・飛び地の頂点の移動・辺への追加・削除はここに無い。外周の頂点と同じ編集のドラッグと削除の経路を通り、
 // 確定の前に `ui/ring-hierarchy-gate.ts` が同じ {@link validateCandidate} で止める（FR-25 / FR-87 / FR-88）。
 
+import { vertexOfPlacement } from '../add/proposal';
 import type { WorldCoordinate } from '../coordinate';
 import { hasLongEdge } from '../geo/long-edge';
-import { storedCoordinate } from '../geo/seam';
+import { samePointAcrossSeam } from '../geo/seam';
 import {
   withLeafShape,
   type LeafFeature,
@@ -48,13 +49,14 @@ import {
   validateRingHierarchy,
   type RingValidationResult,
 } from '../ring-hierarchy';
-import { createVertex, setVertex, type Vertex, type VertexStore } from '../vertex';
+import { getVertex, setVertex, type Vertex, type VertexStore } from '../vertex';
 import {
   classifyFirstClick,
   isPointInSolidFill,
   RING_ADD_MODE,
   type RingAddMode,
 } from './auto-mode';
+import type { RingVertexShare } from './draft';
 
 // ---------------------------------------------------------------------------
 // Shared injected ID minting (pure / deterministic; 教訓 5.20 / 5.37)
@@ -121,6 +123,11 @@ export type RingCommandResult =
       readonly feature: LeafFeature;
       /** Vertex bodies created or moved by this command (id → new body). */
       readonly vertices: readonly Vertex[];
+      /**
+       * 足した輪が引く、既にある頂点（配置のときに吸着した頂点。id も体も吸着先のまま）。{@link vertices} には入らない。
+       * 確定はこの体を対象の地物の記録にだけ入れ、ほかの地物の記録は書き換えない（`FeatureSnapshot.reusedVertices`）。
+       */
+      readonly reusedVertices: readonly Vertex[];
     }
   | {
       readonly status: typeof RING_COMMAND_STATUS.Rejected;
@@ -128,8 +135,8 @@ export type RingCommandResult =
       readonly validation?: RingValidationResult;
     };
 
-function ok(feature: LeafFeature, vertices: readonly Vertex[]): RingCommandResult {
-  return { status: RING_COMMAND_STATUS.Ok, feature, vertices };
+function ok(feature: LeafFeature, ring: MintedRing): RingCommandResult {
+  return { status: RING_COMMAND_STATUS.Ok, feature, vertices: ring.vertices, reusedVertices: ring.reusedVertices };
 }
 function reject(reason: RingRejectKind, validation?: RingValidationResult): RingCommandResult {
   return validation === undefined
@@ -157,11 +164,11 @@ function commitIfValid(
   feature: LeafFeature,
   shape: Shape,
   store: VertexStore,
-  newVertices: readonly Vertex[],
+  ring: MintedRing,
 ): RingCommandResult {
-  const validation = validateCandidate(shape, store);
+  const validation = validateCandidate(shape, withVertices(store, ring.vertices));
   if (!validation.valid) return reject(RING_REJECT.HierarchyInvalid, validation);
-  return ok(withLeafShape(feature, shape), newVertices);
+  return ok(withLeafShape(feature, shape), ring);
 }
 
 // ---------------------------------------------------------------------------
@@ -269,12 +276,15 @@ function parentDepthOf(shape: Shape, ring: Ring): number {
  * the injected ports (redo restores the same ids — 教訓 5.20). Adds NO feature and
  * NO anchor (FR-23 受け入れ基準 2). Rejects with a structured reason on < 3 points,
  * no enclosing territory, or a hierarchy violation.
+ *
+ * `shares` は `vertices` と同じ順で、その点が吸着した既存の頂点（{@link mintRingVertices}）。
  */
 export function addHole(
   feature: LeafFeature,
   vertices: readonly WorldCoordinate[],
   store: VertexStore,
   ids: RingIdPorts,
+  shares: readonly (RingVertexShare | null)[] = [],
 ): RingCommandResult {
   if (vertices.length < 3) return reject(RING_REJECT.TooFewVertices);
   const first = vertices[0];
@@ -284,11 +294,10 @@ export function addHole(
   if (hasLongEdge(vertices, true)) return reject(RING_REJECT.LongEdge);
   if (parent === undefined) return reject(RING_REJECT.NoEnclosingTerritory);
 
-  const built = mintRingVertices(vertices, ids);
+  const built = mintRingVertices(vertices, ids, shares, store);
   const holeRing = createHoleRing(ids.nextRingId(), built.vertexIds, parent.id);
   const shape = createShape([...feature.shape.rings, holeRing]);
-  const nextStore = withVertices(store, built.vertices);
-  return commitIfValid(feature, shape, nextStore, built.vertices);
+  return commitIfValid(feature, shape, store, built);
 }
 
 // ---------------------------------------------------------------------------
@@ -308,12 +317,15 @@ export function addHole(
  * (FR-25 飛び地非重複 / 教訓 5.26). Mints one vertex per drafted coordinate. Adds NO
  * feature and NO anchor (FR-23). Implemented and tested in its own right (教訓 2.10 —
  * neither member of the対概念 is skipped).
+ *
+ * `shares` は `vertices` と同じ順で、その点が吸着した既存の頂点（{@link mintRingVertices}）。
  */
 export function addEnclave(
   feature: LeafFeature,
   vertices: readonly WorldCoordinate[],
   ids: RingIdPorts,
   store: VertexStore,
+  shares: readonly (RingVertexShare | null)[] = [],
 ): RingCommandResult {
   if (vertices.length < 3) return reject(RING_REJECT.TooFewVertices);
   const first = vertices[0];
@@ -321,14 +333,13 @@ export function addEnclave(
   const parentHole = enclosingHoleFor(feature.shape, store, first);
   // N-51 / 技術方針 §6.8: 穴と同じ関門を飛び地にも通す (対概念を漏らさない — 教訓 2.10)。
   if (hasLongEdge(vertices, true)) return reject(RING_REJECT.LongEdge);
-  const built = mintRingVertices(vertices, ids);
+  const built = mintRingVertices(vertices, ids, shares, store);
   const enclaveRing =
     parentHole === undefined
       ? createTerritoryRing(ids.nextRingId(), built.vertexIds)
       : createTerritoryRing(ids.nextRingId(), built.vertexIds, parentHole.id);
   const shape = createShape([...feature.shape.rings, enclaveRing]);
-  const nextStore = withVertices(store, built.vertices);
-  return commitIfValid(feature, shape, nextStore, built.vertices);
+  return commitIfValid(feature, shape, store, built);
 }
 
 /**
@@ -343,12 +354,13 @@ export function addRing(
   vertices: readonly WorldCoordinate[],
   store: VertexStore,
   ids: RingIdPorts,
+  shares: readonly (RingVertexShare | null)[] = [],
 ): RingCommandResult {
   switch (mode) {
     case RING_ADD_MODE.Hole:
-      return addHole(feature, vertices, store, ids);
+      return addHole(feature, vertices, store, ids, shares);
     case RING_ADD_MODE.Enclave:
-      return addEnclave(feature, vertices, ids, store);
+      return addEnclave(feature, vertices, ids, store, shares);
   }
 }
 
@@ -452,21 +464,50 @@ function deleteRingCommand(
 // ---------------------------------------------------------------------------
 
 interface MintedRing {
+  /** 採番した頂点。 */
   readonly vertices: Vertex[];
+  /** 吸着して使い回す既存の頂点。 */
+  readonly reusedVertices: Vertex[];
+  /** 輪の頂点の並び（採番した頂点と使い回す頂点）。 */
   readonly vertexIds: VertexId[];
 }
 
-/** Mint one vertex body per drafted coordinate (ids from the injected ports). */
-function mintRingVertices(coords: readonly WorldCoordinate[], ids: RingIdPorts): MintedRing {
+/**
+ * その点が吸着した既存の頂点が、いまの頂点表（`store`）でも同じ点にあれば、その頂点といまの体を返す。配置した後に
+ * 記録が変わって吸着先の頂点が存在しなくなった・動いたときは、共有しない（その点は配置した座標の新しい頂点になる。
+ * 地物の追加が保存のときに確かめるのと同じ。`ui/add/useAddTool.ts` の `withLiveShares`）。
+ *
+ * 「動いていないか」は継ぎ目をまたいで同じ点と読み（教訓 5.107）、輪が引く体はいまの記録の表記のままにする
+ * （同じ id の体の表記を、同じ年の記録の間で割らない）。
+ */
+function liveShare(share: RingVertexShare | null | undefined, store: VertexStore): RingVertexShare | null {
+  if (share == null) return null;
+  const held = getVertex(store, share.vertexId);
+  return held !== undefined && samePointAcrossSeam(held.coordinate, share.bodyCoordinate)
+    ? { vertexId: held.id, bodyCoordinate: held.coordinate }
+    : null;
+}
+
+/**
+ * 配置した座標ごとに、輪が引く頂点を決める（決まりは地物の追加と同じ {@link vertexOfPlacement}）。既存の頂点へ吸着した点
+ * （`shares` の同じ位置が null でない）は、その頂点を採番し直さずに引く。吸着していない点は採番する。
+ */
+function mintRingVertices(
+  coords: readonly WorldCoordinate[],
+  ids: RingIdPorts,
+  shares: readonly (RingVertexShare | null)[],
+  store: VertexStore,
+): MintedRing {
   const vertices: Vertex[] = [];
+  const reusedVertices: Vertex[] = [];
   const vertexIds: VertexId[] = [];
-  for (const c of coords) {
-    const id = ids.nextVertexId();
-    // 保存の形に畳む（B113）。輪は隣り合う頂点の最短の向きでつなぐので形は変わらない。
-    vertices.push(createVertex(id, storedCoordinate(c)));
-    vertexIds.push(id);
-  }
-  return { vertices, vertexIds };
+  coords.forEach((c, i) => {
+    const share = liveShare(shares[i], store);
+    const vertex = vertexOfPlacement(c, share?.vertexId, share?.bodyCoordinate, ids.nextVertexId);
+    (share === null ? vertices : reusedVertices).push(vertex);
+    vertexIds.push(vertex.id);
+  });
+  return { vertices, reusedVertices, vertexIds };
 }
 
 /** A vertex store with the given bodies set (immutable copy). */

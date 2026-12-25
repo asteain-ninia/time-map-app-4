@@ -172,6 +172,14 @@ export const ADD_STRINGS = {
  * Map a {@link ShapeRejection} to a Japanese message (FR-115). The too-few-
  * vertices message names the required minimum so the user knows what to do.
  */
+/**
+ * 吸着の予告の文（「次の一手」欄）。`name` は吸着先の頂点を持つ地物の名前で、引けなければ名前を言わない。
+ * 地物の追加と、穴・飛び地の追加が同じ文を出す。
+ */
+export function snapPreviewText(name: string | null): string {
+  return name === null || name === '' ? ADD_STRINGS.snapPreviewUnnamed : ADD_STRINGS.snapPreview(name);
+}
+
 export function shapeRejectionMessage(rejection: ShapeRejection): string {
   switch (rejection.kind) {
     case SHAPE_REJECT.TooFewVertices: {
