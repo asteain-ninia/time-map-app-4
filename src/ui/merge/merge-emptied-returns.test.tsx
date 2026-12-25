@@ -284,6 +284,36 @@ describe('結合のダイアログの予告', () => {
     ]);
     expect(existsIn(commitMerge(before, Y(1200), ['Q', 'b'], parentNone), 'U')).toEqual(['1000-1200']);
   });
+
+  it('連合が、別の国が下に居る年に一度戻ってからまた存在しなくなるときは、戻る年と「再び失う」年を言う', () => {
+    // 連合 U の下は、1300 年まで国 Q、1300〜1400 年は国 S だけ、1400 年から国 Q だけ。
+    const c = leafTile('c', 0, 0, 10, 10, 'Q');
+    const b = leafTile('b', 10, 0, 10, 10, undefined, [c]);
+    const e = leafTile('e', 30, 0, 10, 10, 'S');
+    const before = project([
+      history('U', [
+        { year: 1000, features: [aggregate('U', ['Q'])], vertices: [] },
+        { year: 1300, features: [aggregate('U', ['S'])], vertices: [] },
+        { year: 1400, features: [aggregate('U', ['Q'])], vertices: [] },
+      ]),
+      history('Q', [
+        { year: 1000, features: [aggregate('Q', ['c'], 'U')], vertices: [] },
+        { year: 1300, features: [aggregate('Q', ['c'])], vertices: [] },
+        { year: 1400, features: [aggregate('Q', ['c'], 'U')], vertices: [] },
+      ]),
+      history('S', [{ year: 1300, end: 1400, features: [aggregate('S', ['e'], 'U')], vertices: [] }]),
+      history('c', [{ year: 1000, features: [c.feature], vertices: c.vertices }]),
+      history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
+      history('e', [{ year: 1300, end: 1400, features: [e.feature], vertices: e.vertices }]),
+    ]);
+    expect(checkConsistency(before, calendar).inconsistencies).toEqual([]);
+    expect(mergeEmptiedNotice(before.histories, featuresAt(before, Y(1200)), [fid('Q'), fid('b')], undefined, Y(1200), calendar)).toEqual([
+      '「agg-U」は下位領域をすべて失うため、この年から存在しなくなります。',
+      '存在しなくなる「agg-U」は、1300年から再び存在します。',
+      '「agg-U」は再び下位領域をすべて失うため、1400年から存在しなくなります。',
+    ]);
+    expect(existsIn(commitMerge(before, Y(1200), ['Q', 'b'], parentNone), 'U')).toEqual(['1000-1200', '1300-1400']);
+  });
 });
 
 describe('合体の後に下位領域の居る年が増えると、上位領域の存在する年も増える', () => {
