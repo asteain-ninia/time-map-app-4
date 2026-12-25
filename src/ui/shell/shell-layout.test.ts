@@ -743,6 +743,31 @@ describe('初回起動のガイド（FR-118 / 設計書 §H.3。増分 6）', ()
     expect(decl(box, 'pointer-events')).toBe('none');
     expect(decl(ruleBody('.first-run-guide__panel'), 'pointer-events')).toBe('auto');
   });
+
+  it('上端はオプションバーの下で止まり、入り切らない手順だけを巻き取る（B598）', () => {
+    // 下端で留めるだけだと、800×600 の窓では題名が窓の上へ出て、アプリバーの編集ロックも覆った。
+    // 高さの上限は、右サイドバーの列の高さ（窓からアプリバー・オプションバー・時間軸・ステータスバーを引いた残り）
+    // から上下の 12px を引いた値。実寸は `e2e/b598-first-run-guide-fits.spec.ts` が測る。
+    const box = ruleBody('.first-run-guide');
+    expect(decl(box, 'max-height')).toBe(
+      'calc(100% - var(--shell-appbar-h) - var(--shell-optionbar-h) - var(--shell-timeline-h) - var(--shell-status-h) - 24px)',
+    );
+    expect(decl(box, 'display')).toBe('flex');
+    expect(decl(box, 'flex-direction')).toBe('column');
+
+    const panel = ruleBody('.first-run-guide__panel');
+    expect(decl(panel, 'display')).toBe('flex');
+    expect(decl(panel, 'flex-direction')).toBe('column');
+    expect(decl(panel, 'min-height')).toBe('0');
+
+    // 題名と、閉じるボタンの列は縮めない。巻き取るのは手順だけ。
+    expect(decl(ruleBody('.first-run-guide__panel h3'), 'flex')).toBe('0 0 auto');
+    expect(decl(ruleBody('.first-run-guide__panel__actions'), 'flex')).toBe('0 0 auto');
+    const steps = ruleBody('.first-run-guide__panel ol');
+    expect(decl(steps, 'flex')).toBe('1 1 auto');
+    expect(decl(steps, 'min-height')).toBe('0');
+    expect(decl(steps, 'overflow-y')).toBe('auto');
+  });
 });
 
 describe('時刻レールの案内の文はレーンの 1 行に収まる（B140 / 教訓 5.49・5.50）', () => {

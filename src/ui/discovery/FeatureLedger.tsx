@@ -974,23 +974,40 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   // **閉じた親の下に居る地物を選んだら、親を開いて行を出す**（手直し B2）。
   // `expandLedgerPath` は用意されていたのに呼び出し元が 1 つも無く、Ctrl+P や束の送りで
   // 選んだ地物が **一覧に出てこなかった**（教訓 5.7 の型: 結線されていない完了トリガー）。
-  // **1 つの地物につき 1 回だけ**開く（絞り込みで出ないときに永久に開き続けない）。
-  const expandedForRef = useRef<FeatureId | null>(null);
+  // **選択した地物と一覧の見せ方の 1 組につき 1 回だけ**開く（絞り込みで出ないときに永久に開き続けない）。
+  // 見せ方は、絞り込みの語・階層で並べるか・未処理だけに絞るか。選択か見せ方が変わったときに、行が出ていなければ開く
+  // （絞り込みを消した・並びを［一覧］から［階層］へ戻した、で選択した行が閉じた上位領域の下に隠れたとき）。
+  // 行が出ていた組も、その 1 回を使ったものとして覚える（B589）。覚えないと、選択している地物の上位領域の
+  // 行を利用者が閉じたときや、取り消し・年の移動で閉じた上位領域の下へ移ったときに、ここが開き直す。
+  // 所属変更で移した先は、確定の処理が開く（`open-moved-destinations.ts`）。
+  const expandedForRef = useRef<string | null>(null);
+  const onlyUnfinishedShown = ledger.onlyUnfinished && bundle !== null;
   useEffect(() => {
     if (activeFeature === null || isHistory) {
       expandedForRef.current = null;
       return;
     }
-    if (built.rows.some((r) => r.featureId === activeFeature)) return;
-    if (expandedForRef.current === activeFeature) return;
+    const shownAs = JSON.stringify([activeFeature, ledger.query, ledger.tree, onlyUnfinishedShown]);
+    if (expandedForRef.current === shownAs) return;
     if (!currentById.has(activeFeature)) return;
-    expandedForRef.current = activeFeature;
+    expandedForRef.current = shownAs;
+    if (built.rows.some((r) => r.featureId === activeFeature)) return;
     const walk = walkToRoot(forest, activeFeature);
     const chain = walk.cyclic ? walk.cycle : walk.chain;
     const ancestors = chain.filter((id) => id !== activeFeature);
     if (ancestors.length === 0) return;
     store.getState().expandLedgerPath(ancestors);
-  }, [activeFeature, built.rows, currentById, forest, isHistory, store]);
+  }, [
+    activeFeature,
+    built.rows,
+    currentById,
+    forest,
+    isHistory,
+    store,
+    ledger.query,
+    ledger.tree,
+    onlyUnfinishedShown,
+  ]);
 
   // 行を画面に入れる（**選んでいる地物が変わったときだけ**）。束の送りで飛んだ先が
   // 窓の外だと、「次へ」を押しても何も動いていないように見えるので入れる。逆に
