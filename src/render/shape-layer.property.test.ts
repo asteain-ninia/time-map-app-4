@@ -1,7 +1,7 @@
 // 面の層（shape-layer）の検査: 絵を使い回したコマが、使い回さずに描いたコマと同じになること。
 //
-// 1 画素ずつ「何をどの順で塗ったか」を記録する小さな下地を使い、層を使う描画と使わない描画を、
-// 同じコマの列で比べる。塗りは画素の中心が形の中にあるか、線は画素の中心からの距離で決める。
+// 1 画素ずつ「何をどの順で塗ったか」を記録する小さな下地（ledger-canvas）を使い、層を使う描画と使わない描画を、
+// 同じコマの列で比べる。
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -9,143 +9,10 @@ import { describe, expect, it } from 'vitest';
 import type { Camera, Viewport } from './camera';
 import { Canvas2DMapRenderer, type CanvasSurface, type LayerSurface } from './canvas2d-renderer';
 import { FakeCanvasSurface } from './fake-canvas';
+import { LedgerSurface, rendererPair } from './ledger-canvas';
 import type { DrawPrimitive, PolygonShapePrimitive } from './map-renderer';
 import { shapeTouches } from './shape-layer';
 import type { WorldPoint } from './vtransform';
-
-type Point = readonly [number, number];
-type Matrix = readonly [number, number, number, number, number, number];
-
-/** 画素ごとに塗りの履歴を文字列で持つ下地。 */
-class LedgerSurface implements CanvasSurface {
-  private w = 0;
-  private h = 0;
-  cells: string[] = [];
-  readonly ctx = new LedgerContext(this);
-  get width(): number {
-    return this.w;
-  }
-  set width(value: number) {
-    this.w = value;
-    this.cells = new Array<string>(this.w * this.h).fill('');
-  }
-  get height(): number {
-    return this.h;
-  }
-  set height(value: number) {
-    this.h = value;
-    this.cells = new Array<string>(this.w * this.h).fill('');
-  }
-  getContext(): CanvasRenderingContext2D | null {
-    return this.ctx as Partial<CanvasRenderingContext2D> as CanvasRenderingContext2D;
-  }
-}
-
-class LedgerContext {
-  fillStyle = '';
-  strokeStyle = '';
-  lineWidth = 1;
-  /** 面を塗った回数（使い回しの効き目を回数で見る）。 */
-  fills = 0;
-  private m: Matrix = [1, 0, 0, 1, 0, 0];
-  private path: Point[][] = [];
-  private clipRect: readonly [number, number, number, number] | null = null;
-  private pending: readonly [number, number, number, number] | null = null;
-  private stack: { m: Matrix; clip: LedgerContext['clipRect'] }[] = [];
-
-  constructor(private readonly surface: LedgerSurface) {}
-
-  save(): void {
-    this.stack.push({ m: this.m, clip: this.clipRect });
-  }
-  restore(): void {
-    const top = this.stack.pop();
-    if (top === undefined) return;
-    this.m = top.m;
-    this.clipRect = top.clip;
-  }
-  setTransform(...m: unknown[]): void {
-    const [a, b, c, d, e, f] = m.map(Number);
-    this.m = [a!, b!, c!, d!, e!, f!];
-  }
-  clearRect(): void {
-    this.surface.cells.fill('');
-  }
-  beginPath(): void {
-    this.path = [];
-    this.pending = null;
-  }
-  moveTo(x: number, y: number): void {
-    this.path.push([this.at(x, y)]);
-  }
-  lineTo(x: number, y: number): void {
-    this.path[this.path.length - 1]!.push(this.at(x, y));
-  }
-  closePath(): void {}
-  rect(x: number, y: number, w: number, h: number): void {
-    const [x0, y0] = this.at(x, y);
-    const [x1, y1] = this.at(x + w, y + h);
-    this.pending = [x0, y0, x1, y1];
-  }
-  clip(): void {
-    this.clipRect = this.pending;
-  }
-  fill(): void {
-    this.fills += 1;
-    this.paint(`塗${this.fillStyle}`, (x, y) => {
-      let inside = false;
-      for (const ring of this.path) {
-        for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-          const [xi, yi] = ring[i]!;
-          const [xj, yj] = ring[j]!;
-          if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-        }
-      }
-      return inside;
-    });
-  }
-  stroke(): void {
-    const reach = (this.lineWidth / 2) * this.m[0];
-    this.paint(`線${this.strokeStyle}`, (x, y) =>
-      this.path.some((ring) =>
-        ring.some((a, i) => distance([x, y], a, ring[(i + 1) % ring.length]!) <= reach),
-      ),
-    );
-  }
-  drawImage(source: unknown, dx: number, dy: number): void {
-    if (!(source instanceof LedgerSurface)) throw new Error('層ではない絵を写した');
-    expect(Number.isInteger(dx) && Number.isInteger(dy)).toBe(true);
-    const { width, height, cells } = this.surface;
-    const before = source === this.surface ? [...cells] : source.cells;
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        if (x - dx < 0 || y - dy < 0 || x - dx >= source.width || y - dy >= source.height) continue;
-        cells[y * width + x] += before[(y - dy) * source.width + (x - dx)]!;
-      }
-    }
-  }
-
-  private at(x: number, y: number): Point {
-    return [this.m[0] * x + this.m[4], this.m[3] * y + this.m[5]];
-  }
-  private paint(mark: string, covers: (x: number, y: number) => boolean): void {
-    const { width, height, cells } = this.surface;
-    const [x0, y0, x1, y1] = this.clipRect ?? [0, 0, width, height];
-    for (let y = y0; y < y1; y += 1) {
-      for (let x = x0; x < x1; x += 1) {
-        if (covers(x + 0.5, y + 0.5)) cells[y * width + x] += `|${mark}`;
-      }
-    }
-  }
-}
-
-function distance([x, y]: Point, [ax, ay]: Point, [bx, by]: Point): number {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const len2 = dx * dx + dy * dy;
-  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2));
-  return Math.hypot(x - ax - t * dx, y - ay - t * dy);
-}
 
 const VIEWPORT: Viewport = { widthCss: 24, heightCss: 16, devicePixelRatio: 1 };
 
@@ -187,28 +54,10 @@ function pair(viewport: Viewport): {
   readonly layers: LedgerSurface[];
   readonly draw: (camera: Camera, shapes: readonly PolygonShapePrimitive[], over?: DrawPrimitive[]) => void;
 } {
-  const plain = new LedgerSurface();
-  const reused = new LedgerSurface();
-  const layers: LedgerSurface[] = [];
-  const a = new Canvas2DMapRenderer(plain, { viewport, createLayer: () => null });
-  const b = new Canvas2DMapRenderer(reused, {
-    viewport,
-    createLayer: () => {
-      const layer = new LedgerSurface();
-      layers.push(layer);
-      return layer as CanvasSurface as LayerSurface;
-    },
-  });
+  const { draw, ...surfaces } = rendererPair(viewport);
   return {
-    plain,
-    reused,
-    layers,
-    draw: (camera, shapes, over = []) => {
-      for (const r of [a, b]) {
-        r.setCamera(camera);
-        r.drawBatch({ primitives: [...visible(shapes, camera, viewport), ...over] });
-      }
-    },
+    ...surfaces,
+    draw: (camera, shapes, over = []) => draw(camera, [...visible(shapes, camera, viewport), ...over]),
   };
 }
 

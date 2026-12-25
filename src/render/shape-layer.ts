@@ -17,7 +17,7 @@ import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 
 import type { Camera, Viewport } from './camera';
 import type { PolygonShapePrimitive } from './map-renderer';
-import { worldToScreen, wrapTurnsForLonSpan } from './vtransform';
+import { worldToScreen, wrapTurnsForLonSpan, type WorldPoint } from './vtransform';
 
 /** 1 フレームで描画した面情報と、そのときのカメラおよび表示領域。 */
 export interface ShapeFrame {
@@ -161,10 +161,11 @@ function sameShapesWhereKept(last: ShapeFrame, next: ShapeFrame, kept: PixelRect
   return true;
 }
 
-/** 形状は参照で比較する。feature-layer は変わらない形状に対して毎フレーム同じ `pieces` を渡す。 */
+/** 形状は参照で比較する。feature-layer は変わらない形状に対して毎フレーム同じ `pieces` と `world` を渡す。 */
 function sameShape(a: PolygonShapePrimitive, b: PolygonShapePrimitive): boolean {
   return (
     a.pieces === b.pieces &&
+    a.world === b.world &&
     a.fill === b.fill &&
     a.stroke === b.stroke &&
     a.strokeWidthPx === b.strokeWidthPx
@@ -182,7 +183,31 @@ export function shapeTurns(
   camera: Camera,
   viewport: Viewport,
 ): number[] {
-  const b = shapeBounds(shape.pieces);
+  return turnsOver(shapeBounds(shape.pieces), shape, camera, viewport);
+}
+
+/** 面 `shape` の一部の点の並び `points` を描く周回の番号。決め方は {@link shapeTurns} と同じ。 */
+export function pointsTurns(
+  points: readonly WorldPoint[],
+  shape: PolygonShapePrimitive,
+  camera: Camera,
+  viewport: Viewport,
+): number[] {
+  let bounds = pointsBoundsCache.get(points);
+  if (bounds === undefined) {
+    bounds = measureBounds([[points]]);
+    if (bounds === undefined) return [];
+    pointsBoundsCache.set(points, bounds);
+  }
+  return turnsOver(bounds, shape, camera, viewport);
+}
+
+function turnsOver(
+  b: ShapeBounds | undefined,
+  shape: PolygonShapePrimitive,
+  camera: Camera,
+  viewport: Viewport,
+): number[] {
   if (b === undefined) return [];
   const marginDeg = camera.zoom > 0 ? strokeReachPx(shape) / camera.zoom : 0;
   return wrapTurnsForLonSpan(b.minLon - marginDeg, b.maxLon + marginDeg, camera, viewport);
@@ -232,11 +257,18 @@ interface ShapeBounds {
  * 残らない。
  */
 const boundsCache = new WeakMap<PolygonShapePrimitive['pieces'], ShapeBounds>();
+const pointsBoundsCache = new WeakMap<readonly WorldPoint[], ShapeBounds>();
 
 /** 面情報の全リングを含む外接矩形を返す。頂点が無ければ undefined を返す。 */
 function shapeBounds(pieces: PolygonShapePrimitive['pieces']): ShapeBounds | undefined {
   const cached = boundsCache.get(pieces);
   if (cached !== undefined) return cached;
+  const bounds = measureBounds(pieces);
+  if (bounds !== undefined) boundsCache.set(pieces, bounds);
+  return bounds;
+}
+
+function measureBounds(pieces: PolygonShapePrimitive['pieces']): ShapeBounds | undefined {
   let minLon = Infinity;
   let maxLon = -Infinity;
   let minLat = Infinity;
@@ -251,8 +283,5 @@ function shapeBounds(pieces: PolygonShapePrimitive['pieces']): ShapeBounds | und
       }
     }
   }
-  if (minLon === Infinity) return undefined;
-  const bounds = { minLon, maxLon, minLat, maxLat };
-  boundsCache.set(pieces, bounds);
-  return bounds;
+  return minLon === Infinity ? undefined : { minLon, maxLon, minLat, maxLat };
 }

@@ -3,6 +3,7 @@ import type { WorldCoordinate } from '../../domain/coordinate';
 import { anchorLonToRef, commonLonFrameForSpans, LONGITUDE_PERIOD } from '../../domain/geo/seam';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { ringBBox } from '../../domain/spatial/bbox';
+import { WORLD_RING_KIND, worldPieceOutline, type WorldArea } from '../../domain/world-ring/world-ring';
 import type { WorldBounds } from '../../render';
 
 /** 既に連続した線・点の範囲。線は先に開いた経路として経度を連続化する。 */
@@ -20,6 +21,22 @@ export function boundsOfAreaParts(aligned: GeoMultiPolygon): WorldBounds[] {
     if (box !== null) parts.push(box);
   }
   return parts;
+}
+
+/** 世界を一周する輪を持つ面の片ごとの範囲。一周の片は、経度は 1 周ちょうど、緯度は塗りの端（極か、一周の穴）まで。 */
+export function boundsOfWorldParts(area: WorldArea): WorldBounds[] {
+  return area.flatMap((piece) => {
+    const { bands, rings } = worldPieceOutline(piece);
+    if (piece.outer.kind !== WORLD_RING_KIND.Circling) return boundsOfAreaParts([[rings[0]!.points]]);
+    const lats = bands.flatMap(({ coast, to }) => [...coast.map((p) => p.lat), ...(typeof to === 'number' ? [to] : to.map((p) => p.lat))]);
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    for (const lat of lats) {
+      minLat = Math.min(minLat, lat);
+      maxLat = Math.max(maxLat, lat);
+    }
+    return [{ minLon: -LONGITUDE_PERIOD / 2, maxLon: LONGITUDE_PERIOD / 2, minLat, maxLat }];
+  });
 }
 
 /**

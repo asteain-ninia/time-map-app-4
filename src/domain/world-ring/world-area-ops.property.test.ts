@@ -21,7 +21,7 @@ import {
   ordinaryRing,
   worldAreaDeg2,
   worldAreaKm2,
-  worldDrawing,
+  developedArea,
   worldRingContainment,
   worldRingsOverlap,
   type WorldArea,
@@ -264,7 +264,7 @@ describe('種を固定した乱数の形', () => {
         seen[overlap ? 'overlap' : 'apart'] += 1;
       }
       const drawn = shape(random);
-      const { fill } = worldDrawing(drawn, -180, 180);
+      const fill = developedArea(drawn, -180, 180);
       for (const p of samples(random, 40)) {
         expect(locatePointInMultiPolygon(p, fill) === Inside, `seed ${String(seed)}`).toBe(inside(p, drawn));
       }

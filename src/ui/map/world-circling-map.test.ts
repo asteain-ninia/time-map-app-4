@@ -1,0 +1,186 @@
+// 世界を一周する輪を持つ面（技術方針 §6.27）を、地図でつかむ・範囲を測る・選択中の印を出す。
+//
+//   npx vitest run src/ui/map/world-circling-map.test.ts
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { computeHandles } from '../../domain/editing/handles';
+import { withLeafShape, type Feature, type LeafFeature } from '../../domain/feature';
+import { asRingId, asVertexId } from '../../domain/ids';
+import { createHoleRing, createShape, createTerritoryRing, type PoleSide } from '../../domain/ring';
+import { HIT_KIND } from '../../domain/selection';
+import { createVertexStore } from '../../domain/vertex';
+import { DEFAULT_LABEL_THRESHOLDS, DEFAULT_SCREEN_SIZES, buildFeaturePrimitives } from '../../render/feature-layer';
+import { rendererPair } from '../../render/ledger-canvas';
+import { screenToWorld, worldToScreen, type Camera, type Viewport } from '../../render';
+import type { DomainRoot } from '../consistency-context';
+import { aggOf, F, hist, leafOf, project, verts, Y } from '../fixtures-vanish-shape';
+import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
+
+import { buildContextOutlinePrimitives } from './active-feature-handles';
+import { buildCommittedFeatures } from './committed-features';
+import { allFeaturesBoundsAt, featureBoundsAt } from './feature-bounds';
+import { drawnAreaAt, liveHitTestAt, setHitIndexEnabledForTest } from './live-hit-test';
+
+type Points = readonly (readonly [string, number, number])[];
+const T = Y(1000);
+const VIEWPORT: Viewport = { widthCss: 60, heightCss: 36, devicePixelRatio: 1 };
+const idsOf = (points: Points) => points.map(([v]) => asVertexId(v));
+
+function circling(id: string, points: Points, side: PoleSide, parent?: string, hole?: { readonly points: Points; readonly side?: PoleSide }): LeafFeature {
+  const outer = asRingId(`r-${id}`);
+  return withLeafShape(leafOf(id, points.map(([v]) => v), parent === undefined ? {} : { parent }), createShape([
+    createTerritoryRing(outer, idsOf(points), undefined, side),
+    ...(hole === undefined ? [] : [createHoleRing(asRingId(`h-${id}`), idsOf(hole.points), outer, hole.side)]),
+  ]));
+}
+const box = (p: string, west: number, south: number, east: number, north: number): Points =>
+  [[`${p}0`, west, south], [`${p}1`, east, south], [`${p}2`, east, north], [`${p}3`, west, north]];
+const one = (feature: Feature, points: Points = []) => hist(String(feature.id), [{ year: 1000, features: [feature], vertices: verts(points) }]);
+
+const CAP: Points = [['a0', 0, 60], ['a1', 120, 50], ['a2', -120, 55]];
+const SOUTH: Points = [['s0', 170, -60]];
+const HOLE: Points = [['h0', 40, 75]];
+const NEAR = box('b', 170, 0, 190, 20);
+
+/** 帯に見える北の面・南の 1 点の面・日付変更線をまたぐ普通の面。北と普通の面は集約地物 N の下位領域にもできる。 */
+function world(aggregated: boolean): DomainRoot {
+  const parent = aggregated ? 'N' : undefined;
+  return project([
+    ...(aggregated ? [one(aggOf('N', ['A', 'B']))] : []),
+    one(circling('A', CAP, 'north', parent, { points: HOLE, side: 'north' }), [...CAP, ...HOLE]),
+    one(circling('S', SOUTH, 'south'), SOUTH),
+    one(leafOf('B', NEAR.map(([v]) => v), aggregated ? { parent: 'N' } : {}), NEAR),
+  ]);
+}
+
+describe('一周の輪を持つ面をクリックする', () => {
+  afterEach(() => setHitIndexEnabledForTest(true));
+
+  it.each([[true, false], [true, true], [false, true]])('塗られた画素だけが、その面に当たる（索引 %s・集約地物 %s）', (indexed, aggregated) => {
+    setHitIndexEnabledForTest(indexed);
+    const root = world(aggregated);
+    const features = buildCommittedFeatures(root, T, null, DEFAULT_DISPLAY_CONTROL);
+    const wrong: string[] = [];
+    const seen = new Set<string | null>();
+    for (const camera of [
+      ...[0, 90, 180, 500].map((centerLon): Camera => ({ centerLon, centerLat: 0.013, zoom: 0.19 })),
+      { centerLon: 33, centerLat: 74.9, zoom: 12 },
+      { centerLon: 180, centerLat: -88.8, zoom: 12 },
+    ]) {
+      const { plain, draw } = rendererPair(VIEWPORT);
+      draw(camera, buildFeaturePrimitives(features, {
+        camera, viewport: VIEWPORT, sizes: DEFAULT_SCREEN_SIZES, thresholds: DEFAULT_LABEL_THRESHOLDS, lod: false,
+      }).filter((p) => p.kind === 'shape'));
+      for (let y = 0; y < VIEWPORT.heightCss; y += 1) {
+        for (let x = 0; x < VIEWPORT.widthCss; x += 1) {
+          const at = screenToWorld({ x: x + 0.5, y: y + 0.5 }, camera, VIEWPORT);
+          const hit = drawnAreaAt({ root, time: T, displayControl: DEFAULT_DISPLAY_CONTROL, wrap: { camera, viewport: VIEWPORT } }, at);
+          seen.add(hit);
+          if (plain.cells[y * VIEWPORT.widthCss + x]!.includes('|fill:') !== (hit !== null)) wrong.push(`${String(x)},${String(y)} ${JSON.stringify(camera)}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(seen).toEqual(new Set(aggregated ? ['N', 'S', null] : ['A', 'S', 'B', null]));
+  });
+
+  it('頂点の無い所を押すと面が、頂点の上を押すと頂点が、穴の中を押すと何も選ばれない', () => {
+    const root = world(false);
+    const camera: Camera = { centerLon: 60, centerLat: 60, zoom: 10 };
+    const press = (lon: number, lat: number) => {
+      const toScreen = (p: { lon: number; lat: number }) => worldToScreen(p, camera, VIEWPORT);
+      const hit = liveHitTestAt({ root, time: T, toScreen, point: toScreen({ lon, lat }), wrap: { camera, viewport: VIEWPORT } }, { lon, lat });
+      return hit.kind === HIT_KIND.Empty ? hit.kind : `${hit.kind} ${String(hit.featureId)}`;
+    };
+    expect([press(60, 70), press(0, 60), press(60, 80), press(60, 40)])
+      .toEqual([`${HIT_KIND.FeatureBody} A`, `${HIT_KIND.Vertex} A`, HIT_KIND.Empty, HIT_KIND.Empty]);
+  });
+});
+
+describe('一周の輪を持つ面を、確定した地図の入口から描く', () => {
+  const camera: Camera = { centerLon: 0, centerLat: 0.013, zoom: 0.19 };
+
+  // 集約地物 N にまとまった下位領域 A と、下位領域を選んだときに枠だけで描く N は、別の経路で形を解く。
+  it.each([
+    [false, null, ['A', 'S']],
+    [false, 'A', ['A', 'S']],
+    [true, null, ['N', 'S']],
+    [true, 'A', ['A', 'N', 'S']],
+    [true, 'N', ['N', 'S']],
+  ] as const)('海岸線の輪郭が描画まで届き、極と経度の端に線を引かない（集約地物 %s・選択 %s）', (aggregated, selected, circlingIds) => {
+    const features = buildCommittedFeatures(world(aggregated), T, selected === null ? null : F(selected), DEFAULT_DISPLAY_CONTROL);
+    expect(features.flatMap((f) => (f.kind === 'area' && f.world !== undefined ? [f.id] : [])).sort()).toEqual(circlingIds);
+    const shapes = buildFeaturePrimitives(features, {
+      camera, viewport: VIEWPORT, sizes: DEFAULT_SCREEN_SIZES, thresholds: DEFAULT_LABEL_THRESHOLDS, lod: false,
+    }).filter((p) => p.kind === 'shape');
+    expect(shapes.filter((p) => p.world !== undefined)).toHaveLength(circlingIds.length);
+    const { plain, draw } = rendererPair(VIEWPORT);
+    draw(camera, shapes);
+    const stray: string[] = [];
+    for (let y = 0; y < VIEWPORT.heightCss; y += 1) {
+      for (let x = 0; x < VIEWPORT.widthCss; x += 1) {
+        if (!plain.cells[y * VIEWPORT.widthCss + x]!.includes('|stroke:')) continue;
+        const { lat } = screenToWorld({ x: x + 0.5, y: y + 0.5 }, camera, VIEWPORT);
+        // 線がある緯度: 穴 75、北の海岸 50〜60、普通の面 0〜20、南の海岸 -60。画素 1 つは約 5 度。
+        if (![[75, 75], [50, 60], [0, 20], [-60, -60]].some(([lo, hi]) => lat > lo! - 8 && lat < hi! + 8)) stray.push(`${String(x)},${String(y)} ${lat.toFixed(1)}`);
+      }
+    }
+    expect(stray).toEqual([]);
+  });
+
+  it('入力が同じなら、選択中の下位領域の形も毎回同じ参照を渡す（毎フレーム計算し直さない）', () => {
+    const root = world(true);
+    const worldsOf = () => buildCommittedFeatures(root, T, F('A'), DEFAULT_DISPLAY_CONTROL)
+      .flatMap((f) => (f.kind === 'area' && f.world !== undefined ? [f.world] : []));
+    const first = worldsOf();
+    // 選択を変えて戻しても、集約地物の形は計算し直さない。
+    buildCommittedFeatures(root, T, null, DEFAULT_DISPLAY_CONTROL);
+    const second = worldsOf();
+    expect(first).toHaveLength(3);
+    first.forEach((w, i) => expect(second[i]).toBe(w));
+  });
+});
+
+describe('一周の輪を持つ面の範囲', () => {
+  const whole = { minLon: -180, maxLon: 180 };
+
+  it('経度は 1 周、緯度は塗りの端（極か、一周の穴）までになる', () => {
+    expect(featureBoundsAt(world(false), T, F('A'))).toEqual({ ...whole, minLat: 50, maxLat: 75 });
+    expect(featureBoundsAt(world(false), T, F('S'))).toEqual({ ...whole, minLat: -90, maxLat: -60 });
+    const cap = project([one(circling('A', CAP, 'north'), CAP)]);
+    expect(featureBoundsAt(cap, T, F('A'))).toEqual({ ...whole, minLat: 50, maxLat: 90 });
+  });
+
+  it('集約地物と全体表示にも入る', () => {
+    expect(featureBoundsAt(world(true), T, F('N'))).toEqual({ ...whole, minLat: 0, maxLat: 75 });
+    expect(allFeaturesBoundsAt(world(false), T)).toEqual({ ...whole, minLat: -90, maxLat: 75 });
+  });
+});
+
+describe('一周の輪の頂点の印と輪郭', () => {
+  const handlesOf = (points: Points) =>
+    computeHandles(circling('A', points, 'north'), createVertexStore(verts(points)));
+
+  it('辺の印は、海岸線の上の真ん中に置く', () => {
+    expect(handlesOf([['p', 30, 60]]).edges.map((e) => e.midpoint)).toEqual([{ lon: -150, lat: 60 }]);
+    // 2 点の輪の片方の辺は半周以上ある。短いほうの真ん中（経度 0 度）には線が無い。
+    expect(handlesOf([['p', -50, 60], ['q', 50, 70]]).edges.map((e) => e.midpoint)).toEqual([{ lon: 0, lat: 65 }, { lon: -180, lat: 65 }]);
+    expect(handlesOf([['a0', 0, 60], ['a1', 120, 50], ['a2', -120, 55]]).edges.map((e) => e.midpoint))
+      .toEqual([{ lon: 60, lat: 55 }, { lon: -180, lat: 52.5 }, { lon: -60, lat: 57.5 }]);
+  });
+
+  it('輪郭は海岸線に沿って 1 周し、始点へ戻る横の線を引かない', () => {
+    const outline = (points: Points) =>
+      buildContextOutlinePrimitives(circling('A', points, 'north'), createVertexStore(verts(points)))
+        .map((p) => (p.kind === 'line' ? p.points : []));
+    expect(outline([['p', 30, 60]])).toEqual([[{ lon: 30, lat: 60 }, { lon: 390, lat: 60 }]]);
+    expect(outline(CAP)).toEqual([[{ lon: 0, lat: 60 }, { lon: 120, lat: 50 }, { lon: 240, lat: 55 }, { lon: 360, lat: 60 }]]);
+  });
+
+  it('一周しなくなった輪でも、輪郭と印を出す（ドラッグの途中）', () => {
+    const broken = box('a', 0, 0, 10, 10);
+    expect(handlesOf(broken).edges.map((e) => e.midpoint)).toEqual([{ lon: 5, lat: 0 }, { lon: 10, lat: 5 }, { lon: 5, lat: 10 }, { lon: 0, lat: 5 }]);
+    expect(buildContextOutlinePrimitives(circling('A', broken, 'north'), createVertexStore(verts(broken)))).toHaveLength(1);
+  });
+});

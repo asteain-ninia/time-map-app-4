@@ -289,7 +289,7 @@ function sameRing(a: GeoRing, b: GeoRing): boolean {
  *
  * `memo` を渡すと、前の回と入力が同じ組は足し直さない（{@link AreaUnionMemo}）。
  */
-function unionAreasPairwise(
+export function unionAreasPairwise(
   areas: readonly GeoMultiPolygon[],
   featureId: FeatureId,
   memo: AreaUnionMemo | undefined,

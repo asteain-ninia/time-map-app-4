@@ -38,11 +38,13 @@ import type {
   PolygonPrimitive,
   PolygonShapePrimitive,
   RenderBatch,
+  WorldShapeOutline,
 } from './map-renderer';
 import {
   backingSize,
   exposedRects,
   pixelRatio,
+  pointsTurns,
   reuseShift,
   shapeTouches,
   shapeTurns,
@@ -389,6 +391,10 @@ export class Canvas2DMapRenderer implements MapRenderer {
   }
 
   private drawShapeTurns(ctx: CanvasRenderingContext2D, shape: PolygonShapePrimitive): void {
+    if (shape.world !== undefined) {
+      this.drawWorldShape(ctx, shape, shape.world);
+      return;
+    }
     for (const turn of shapeTurns(shape, this.camera, this.viewport)) {
       this.drawShape(ctx, shape, turn * LONGITUDE_PERIOD);
     }
@@ -574,6 +580,60 @@ export class Canvas2DMapRenderer implements MapRenderer {
       ctx.strokeStyle = p.stroke;
       ctx.stroke();
     }
+  }
+
+  /**
+   * 世界を一周する輪郭を持つ面を描く（{@link WorldShapeOutline}）。画面に掛かる周の全部を 1 つのパスにまとめて
+   * 1 度だけ塗る。海岸線の両端は画面の外にあるので、帯をふさぐ縦の辺は画面に入らない。枠線は塗りとは別の
+   * パスで、海岸線と閉じた輪にだけ引く。
+   */
+  private drawWorldShape(
+    ctx: CanvasRenderingContext2D,
+    p: PolygonShapePrimitive,
+    { bands, rings, lines }: WorldShapeOutline,
+  ): void {
+    const turnsOf = (points: readonly WorldPoint[]): number[] =>
+      pointsTurns(points, p, this.camera, this.viewport);
+    const coastOf = (points: readonly WorldPoint[]): WorldPoint[] =>
+      turnsOf(points)
+        .sort((a, b) => a - b)
+        .flatMap((turn, i) =>
+          (i === 0 ? points : points.slice(1)).map(({ lon, lat }) => ({ lon: lon + turn * LONGITUDE_PERIOD, lat })),
+        );
+    const coasts: WorldPoint[][] = [];
+    ctx.beginPath();
+    for (const { coast, to } of bands) {
+      const near = coastOf(coast);
+      coasts.push(near);
+      let far: WorldPoint[];
+      if (typeof to === 'number') far = [near[0]!, near[near.length - 1]!].map(({ lon }) => ({ lon, lat: to }));
+      else {
+        far = coastOf(to);
+        coasts.push(far);
+      }
+      this.tracePath(ctx, [...near, ...[...far].reverse()], 0);
+      ctx.closePath();
+    }
+    for (const ring of rings) {
+      for (const turn of turnsOf(ring)) {
+        this.tracePath(ctx, ring, turn * LONGITUDE_PERIOD);
+        ctx.closePath();
+      }
+    }
+    ctx.fillStyle = p.fill;
+    ctx.fill('evenodd');
+    if (p.stroke === undefined || p.strokeWidthPx === undefined) return;
+    ctx.beginPath();
+    for (const coast of coasts) this.tracePath(ctx, coast, 0);
+    for (const { points, closed } of lines) {
+      for (const turn of turnsOf(points)) {
+        this.tracePath(ctx, points, turn * LONGITUDE_PERIOD);
+        if (closed) ctx.closePath();
+      }
+    }
+    ctx.lineWidth = p.strokeWidthPx; // 画面上の固定サイズ（FR-17）。
+    ctx.strokeStyle = p.stroke;
+    ctx.stroke();
   }
 
   private drawLabel(p: LabelPrimitive, lonOffset: number): void {
