@@ -154,7 +154,7 @@ export const ANCHOR_INTERVAL_OP = {
   Delete: 'delete',
   /**
    * 「この年で終了する」（増分 7 の手直し 3 回目）: その年から先の、**途切れずに
-   * 続いている記録をまとめて**終わらせる（`domain/affiliation/interval-edit.ts` の `endRunAt`）。
+   * 続いている記録をまとめて**終わらせる（`domain/affiliation/series-intervals.ts` の `endRunAt`）。
    * 存続期間の欄の「終わり」（`SetEnd`）は錨 1 本の終わりを打つ操作のまま。
    */
   EndHere: 'endHere',
