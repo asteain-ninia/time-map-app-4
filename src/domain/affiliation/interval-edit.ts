@@ -46,12 +46,22 @@ import {
   isTopLevelByUser,
   withAggregateChildIds,
   withParentId,
-  withoutDirectDomainMark,
+  withVanishedParentDetached,
 } from '../feature';
 import { featureRecordAtIn } from '../editing/containing-history';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
 import { samePointKey } from '../geo/seam';
-import { aggregateRecordIntervals, existingChildIntervals, existenceIndexOf, existenceIntervals, firstOwnerHistories, keepsRecordedPresence, type ExistenceIndex } from '../hierarchy/existence';
+import {
+  aggregateRecordIntervals,
+  directDomainReading,
+  dissolvedIntervalsOf,
+  existingChildIntervals,
+  existenceIndexOf,
+  existenceIntervals,
+  firstOwnerHistories,
+  keepsRecordedPresence,
+  type ExistenceIndex,
+} from '../hierarchy/existence';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -60,6 +70,7 @@ import type { TimePoint } from '../time/time-point';
 
 import { absorbRepeatedAnchorsAfterEdit } from './absorb-repeated-anchors';
 import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, type LeafPeriod } from './aggregate-leaf-period';
+import { dissolvedStayIn, endHereAt } from './dissolved-direct-domain';
 import { planIntervalEmptiedParents } from './emptied-parents';
 import { parentCycleByIntervalEdit } from './interval-parent-cycle';
 import { settleLeafParentsAfterIntervalEdit } from './leaf-parent-settle';
@@ -214,7 +225,7 @@ export function directChildrenWithin(
  * （undefined なら最上位）へ付け替える（区間の境目で錨を割り、区間の外の所属はそのまま残す）。別の親を指す錨には
  * 触らない。結合で消える地物の下位領域を結果地物の下へ移す確定（`applyMergeProposal`）が通る 1 本。
  * 存続期間の編集は、上位領域が居ない年のために所属を外す書き込みをしない（B191 段階 4。
- * 直轄領を上位領域の集約記録が無い年へ延ばした区間だけが例外で、{@link coreEdit} が通る）。
+ * 直轄領を、上位領域がまだ始まっていない年へ延ばした区間だけが例外で、{@link releaseDirectDomainWithin} が通る）。
  */
 export function repointParentWithin(
   histories: readonly FeatureHistory[],
@@ -833,11 +844,10 @@ function directDomainIntervalsIn(
 }
 
 /**
- * 地物 `featureId` の記録のうち、`intervals` の中にあるものから直轄領の印を外す
- * （区間の境目で錨を割る。所属は変えない）。存続期間の編集で直轄領を上位領域の
- * 終わった後へ延ばした区間を、ふつうの地物にする処理（所有者の答え 2026-12-23）。
+ * 直轄領 `featureId`（自分の系列を持つ）の記録のうち、`intervals` の中にあるものを、直轄領の印と所属を外したふつうの
+ * 最上位の地物にする（区間の境目で歴史の錨を割り、区間の外は書かれたまま）。変わらなければ `histories` を返す。純粋。
  */
-function stripDirectDomainMarkWithin(
+export function releaseDirectDomainWithin(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
   intervals: readonly TimeInterval[],
@@ -856,7 +866,7 @@ function stripDirectDomainMarkWithin(
     return withEntrySnapshot(
       entry,
       createAnchorSnapshot(
-        entry.anchor.snapshot.features.map((f) => (f.id === featureId ? withoutDirectDomainMark(f) : f)),
+        entry.anchor.snapshot.features.map((f) => (f.id === featureId ? withVanishedParentDetached(f) : f)),
         entry.anchor.snapshot.vertices,
       ),
     );
@@ -866,47 +876,41 @@ function stripDirectDomainMarkWithin(
 }
 
 /**
- * 地物 `featureId` が直轄領として上位領域を指しているのに、その上位領域の集約地物の記録が
- * 無い区間を、上位領域ごとに返す。直轄領はその区間では存在しないと読まれる
- * （`hierarchy/existence.ts` の決まり 3）ので、ふつうの末端地物と違って「指したまま
- * 最上位と読む」ことができない。
+ * 上位領域 `parentId` の直轄領の記録が、直轄領として・解散の年の地物として存在すると読まれる年
+ * （`hierarchy/existence.ts` の決まり 3 の (a)・(c)）。
  */
-function directDomainAbsentParentIntervals(
+function directDomainYearsOf(index: ExistenceIndex, parentId: FeatureId): readonly TimeInterval[] {
+  return mergeIntervals(
+    [...aggregateRecordIntervals(index, parentId), ...dissolvedIntervalsOf(index, parentId)],
+    index.calendar,
+  );
+}
+
+/**
+ * 直轄領 `featureId` の記録があるのに存在しない区間を、指している上位領域ごとに返す（決まり 3 の (d)。上位領域がまだ
+ * 始まっていない年など）。上位領域が 1 枚の面として居る年は入れない: その年へ直轄領だけが入る形は作り替え
+ * （`leaf-parent-settle.ts`）が扱うので、所属を外して通してはいけない。
+ */
+function directDomainAbsences(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
   calendar: Calendar,
 ): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
-  const own = histories.find((h) => h.featureId === featureId);
-  const out = new Map<FeatureId, TimeInterval[]>();
-  if (own === undefined) return out;
+  const out = new Map<FeatureId, readonly TimeInterval[]>();
   const index = existenceIndexOf(histories, calendar);
-  own.series.entries.forEach((entry, i) => {
-    const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
-    if (self === undefined || !isDirectDomainLeaf(self) || self.parentId === undefined) return;
-    const end = effectiveEnd(own.series.entries, i, calendar);
-    if (end !== null && compare(entry.start, end, calendar) >= 0) return;
-    // 上位領域が1枚の面として居る年は除く: その年へ直轄領だけが入る形は
-    // 作り替え（leaf-parent-settle）が断る決まりで、所属を外して通してはいけない。
-    const missing = subtractIntervals(
-      subtractIntervals(
-        [{ start: entry.start, end }],
-        aggregateRecordIntervals(index, self.parentId),
-        calendar,
-      ),
-      existenceIntervals(index, self.parentId),
-      calendar,
+  for (const { directDomainOf } of index.spansOf.get(featureId) ?? []) {
+    if (directDomainOf === undefined || out.has(directDomainOf)) continue;
+    const absent = subtractIntervals(
+      directDomainReading(index, featureId, directDomainOf).absent, existenceIntervals(index, directDomainOf), calendar,
     );
-    if (missing.length === 0) return;
-    const list = out.get(self.parentId);
-    if (list === undefined) out.set(self.parentId, [...missing]);
-    else list.push(...missing);
-  });
+    if (absent.length > 0) out.set(directDomainOf, absent);
+  }
   return out;
 }
 
 /**
- * 地物 `featureId` の記録がある区間（{@link featurePresence}）から、直轄領の存在しない年（上位領域の集約地物の記録が無い
- * 年）を除いた区間。集約地物は、下位領域の居ない年も記録があれば数える。
+ * 地物 `featureId` の記録がある区間（{@link featurePresence}）から、直轄領の記録はあるが存在しない年を除いた区間。
+ * 集約地物は、下位領域の居ない年も記録があれば数える。
  */
 export function livePresence(
   histories: readonly FeatureHistory[],
@@ -914,79 +918,75 @@ export function livePresence(
   calendar: Calendar,
 ): readonly TimeInterval[] {
   const recorded = featurePresence(histories, featureId, calendar);
-  const absent = [...directDomainAbsentParentIntervals(histories, featureId, calendar).values()].flat();
-  return absent.length === 0 ? recorded : subtractIntervals(recorded, mergeIntervals(absent, calendar), calendar);
+  const { absent } = directDomainReading(existenceIndexOf(histories, calendar), featureId);
+  return absent.length === 0 ? recorded : subtractIntervals(recorded, absent, calendar);
 }
 
 /**
- * 直轄領の系列を `before` から `after` へ編集するとき、上位領域の集約地物の記録が無い区間
- * `absent`（直轄領の存在しない年）の途中に打った終了年と、そこへ動かした開始年を探し、上位領域の居る年からその年までの区間を返す。
- * 居る年より前に終わらせる編集・居る年の歴史の錨を居ない年へ動かす編集・居る年の最後の歴史の錨の削除は、居た年が
- * 無くなるので断る。純粋。
+ * 直轄領の系列を `before` から `after` へ編集したとき、記録はあるが存在しない区間 `absences`（編集の後。上位領域ごと）の
+ * うち、ふつうの地物として存在させる区間。編集で新しくその状態になった年を含む区間と、終了年・開始年をその途中に
+ * 打った区間は、利用者がその年まで・その年から居させた区間なので、区間の全部を入れる。編集と関係の無い区間は、存在しない
+ * まま残す。終わりを、存在する年より前に打つ編集は断る。`absentBefore` は編集の前に存在しなかった区間の全部。純粋。
  */
-function directDomainReach(
+function releasedByOwnEdit(
   before: AnchorSeries,
   after: AnchorSeries,
-  absent: readonly TimeInterval[],
+  absences: ReadonlyMap<FeatureId, readonly TimeInterval[]>,
+  absentBefore: readonly TimeInterval[],
   calendar: Calendar,
 ): { readonly ok: true; readonly intervals: readonly TimeInterval[] } | { readonly ok: false; readonly reason: RejectReason } {
-  const recorded = presenceOf(before, calendar);
-  const presentUntil = (t: TimePoint): boolean =>
-    recorded.some((r) => compare(r.start, t, calendar) < 0 && (r.end === null || compare(t, r.end, calendar) <= 0));
+  const gaps = mergeIntervals([...absences.values()].flat(), calendar);
+  const present = mergeIntervals(subtractIntervals(presenceOf(after, calendar), gaps, calendar), calendar);
   const intervals: TimeInterval[] = [];
-  for (const gap of absent) {
-    const inside = (t: TimePoint): boolean =>
-      compare(gap.start, t, calendar) < 0 && (gap.end === null || compare(t, gap.end, calendar) < 0);
+  for (const gap of gaps) {
+    let edited = subtractIntervals([gap], absentBefore, calendar).length > 0;
     for (const { anchor, start, end } of after.entries) {
-      const was = before.entries.find((b) => b.anchor.id === anchor.id);
+      const i = before.entries.findIndex((b) => b.anchor.id === anchor.id);
+      const was = before.entries[i];
       if (was === undefined) continue;
-      if (end !== null && inside(end) && (was.end === null || compare(was.end, end, calendar) !== 0)) {
-        if (!presentUntil(gap.start)) return { ok: false, reason: { code: 'endNotAfterStart' } };
-        intervals.push({ start: gap.start, end });
+      if (compare(was.start, start, calendar) !== 0 && insideAny(start, [gap], calendar)) edited = true;
+      const endsInside = end !== null && compare(gap.start, end, calendar) < 0 &&
+        (gap.end === null || compare(end, gap.end, calendar) <= 0);
+      const endedAt = effectiveEnd(before.entries, i, calendar);
+      if (!endsInside || (endedAt !== null && compare(endedAt, end, calendar) === 0)) continue;
+      edited = true;
+      if (!present.some((iv) => iv.end !== null && compare(iv.end, gap.start, calendar) === 0)) {
+        return { ok: false, reason: { code: 'endNotAfterStart' } };
       }
-      const from = was.start;
-      if (compare(from, start, calendar) === 0) continue;
-      if (!inside(start) && compare(start, gap.start, calendar) !== 0) continue;
-      if (compare(from, gap.start, calendar) < 0) {
-        return { ok: false, reason: { code: 'startNotBeforeEnd', runEnd: gap.start } };
-      }
-      if (gap.end !== null) intervals.push({ start, end: gap.end });
     }
-  }
-  // 居る年の歴史の錨が 1 つも残らず、居ない年の記録だけが残る（歴史の錨の削除）。
-  const live = (series: AnchorSeries): boolean => subtractIntervals(presenceOf(series, calendar), absent, calendar).length > 0;
-  const deleted = before.entries.some((b) => after.entries.every((a) => a.anchor.id !== b.anchor.id));
-  if (after.entries.length > 0 && deleted && live(before) && !live(after)) {
-    return { ok: false, reason: { code: 'wouldBeEmpty' } };
+    if (edited) intervals.push(gap);
   }
   return { ok: true, intervals };
 }
 
 /**
- * 直轄領の系列を `before` から `after` へ編集したとき、直轄領の存在しない年（`absent`）にだけ効いていた歴史の錨が、
- * ほかの歴史の錨の開始を動かした・削除したために存在する年へ広がった区間。残すと、直轄領の開始を新しい年へ動かしても、
- * 見えていなかった古い形で元の年から居続ける。その歴史の錨自身を編集した分は数えない。純粋。
+ * 直轄領の系列を `before` から `after` へ編集したとき、どの年にも存在していなかった歴史の錨が、ほかの歴史の錨の開始を
+ * 動かした・削除したために新しく効くようになった区間。残すと、直轄領の開始を新しい年へ動かしても、見えていなかった
+ * 古い形で元の年から居続ける。その歴史の錨自身を編集した分は数えない。存在していたかは、歴史の錨ごとに、それが指す
+ * 上位領域の年 `yearsOf` で見る。純粋。
  */
 function surfacedDormantIntervals(
   before: AnchorSeries,
   after: AnchorSeries,
-  absent: readonly TimeInterval[],
+  featureId: FeatureId,
+  yearsOf: (parentId: FeatureId) => readonly TimeInterval[],
   calendar: Calendar,
 ): readonly TimeInterval[] {
-  const same = (a: TimePoint, b: TimePoint): boolean => compare(a, b, calendar) === 0;
   const othersEdited = (id: AnchorId): boolean =>
     before.entries.some((b) => {
       if (b.anchor.id === id) return false;
       const now = after.entries.find((a) => a.anchor.id === b.anchor.id);
-      return now === undefined || !same(now.start, b.start);
+      return now === undefined || compare(now.start, b.start, calendar) !== 0;
     });
   return before.entries.flatMap((was, i) => {
-    const wasLive = subtractIntervals([{ start: was.start, end: effectiveEnd(before.entries, i, calendar) }], absent, calendar);
-    if (wasLive.length > 0 || !othersEdited(was.anchor.id)) return [];
+    const self = was.anchor.snapshot.features.find((f) => f.id === featureId);
+    if (self?.parentId === undefined || !isDirectDomainLeaf(self) || !othersEdited(was.anchor.id)) return [];
+    const wasSpan = { start: was.start, end: effectiveEnd(before.entries, i, calendar) };
+    if (intersectIntervals([wasSpan], yearsOf(self.parentId), calendar).length > 0) return [];
     const j = after.entries.findIndex((a) => a.anchor.id === was.anchor.id);
     const now = after.entries[j];
-    if (now === undefined) return [];
-    return subtractIntervals([{ start: now.start, end: effectiveEnd(after.entries, j, calendar) }], absent, calendar);
+    if (now === undefined || compare(now.start, was.start, calendar) !== 0) return [];
+    return subtractIntervals([{ start: now.start, end: effectiveEnd(after.entries, j, calendar) }], [wasSpan], calendar);
   });
 }
 
@@ -1039,10 +1039,48 @@ export function cutDirectDomainsOf(
 }
 
 /**
- * 上位領域 `parentId` の直轄領の記録のうち、確定の前の記録 `before` で `parentId` が集約地物ではない年の分（直轄領が
- * 存在しなかった年の記録）を切る。上位領域がどの年からも消えるときと、直轄領が別の所へ移るときに、存在しなかった年へ
- * ふつうの面として現れないようにする。どの年にも存在しなかった直轄領は触らない（切ると地物ごと無くなる）。`only` を渡すと、
- * その直轄領だけを切る。純粋。
+ * 上位領域 `parentId` の集約地物の記録が `before` の終わりより後ろへ延びたとき、その終わりの年で一緒に終わっていた直轄領の
+ * 記録を、延びた先（直轄領に後の記録があれば、その手前）まで続ける。既に終わっている国の中に描いてできた直轄領は、国の
+ * 終わりの年で終わるので、国の終わりを延ばしたときに土地が欠けないようにする。利用者が直轄領を同じ年に終わらせていた形とは
+ * 記録で見分けられないので、その形も続く（所有者の裁定 2026-12-22 の復活裁定 3。押す前の確認が言う）。純粋。
+ */
+function continueDirectDomainsWithParent(
+  histories: readonly FeatureHistory[],
+  parentId: FeatureId,
+  before: AnchorSeries,
+  after: AnchorSeries,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const recorded = featurePresence([{ featureId: parentId, series: before }], parentId, calendar);
+  const longer = aggregateIntervalsOf(after, parentId, calendar);
+  const continued = aggregateIntervalsOf(before, parentId, calendar).flatMap(({ end }) =>
+    end === null
+      ? []
+      : subtractIntervals(intersectIntervals(longer, [{ start: end, end: null }], calendar), recorded, calendar)
+        .filter((iv) => compare(iv.start, end, calendar) === 0));
+  if (continued.length === 0) return histories;
+  return histories.map((h) => {
+    let changed = false;
+    const entries = h.series.entries.map((entry, i) => {
+      const { end } = entry;
+      const on = end === null ? undefined : continued.find((iv) => compare(iv.start, end, calendar) === 0);
+      if (on === undefined || end === null || !entry.anchor.snapshot.features.some(
+        (f) => f.id === h.featureId && f.parentId === parentId && isDirectDomainLeaf(f))) return entry;
+      const next = h.series.entries[i + 1]?.start ?? null;
+      if (next !== null && compare(next, end, calendar) <= 0) return entry;
+      changed = true;
+      const reachesNext = next !== null && (on.end === null || compare(next, on.end, calendar) <= 0);
+      return createAnchorEntry(entry.anchor, entry.start, reachesNext ? null : on.end);
+    });
+    return changed ? { featureId: h.featureId, series: { entries } } : h;
+  });
+}
+
+/**
+ * 上位領域 `parentId` の直轄領の記録のうち、確定の前の記録 `before` で直轄領が存在しなかった年の分（上位領域がまだ
+ * 始まっていない年など。解散の年は存在するので入らない）を切る。上位領域がどの年からも消えるときと、直轄領が別の所へ
+ * 移るときに、存在しなかった年へふつうの面として現れないようにする。どの年にも存在しなかった直轄領は触らない（切ると
+ * 地物ごと無くなる）。`only` を渡すと、その直轄領だけを切る。純粋。
  */
 export function cutDormantDirectDomainRecords(
   before: readonly FeatureHistory[],
@@ -1051,23 +1089,24 @@ export function cutDormantDirectDomainRecords(
   calendar: Calendar,
   only?: FeatureId,
 ): readonly FeatureHistory[] {
-  const own = before.find((h) => h.featureId === parentId);
-  const live = own === undefined ? [] : aggregateIntervalsOf(own.series, parentId, calendar);
+  const live = directDomainYearsOf(existenceIndexOf(before, calendar), parentId);
   let out = after;
   for (const { featureId: id } of after) {
     if (id === parentId || (only !== undefined && id !== only)) continue;
     const marked = directDomainIntervalsOf(out, id, parentId, calendar);
     const dormant = subtractIntervals(marked, live, calendar);
     // 居た年の記録が、先にほかの上位領域へ付け替わっていることがあるので、前の記録でも見る。
-    const everLive = (): boolean =>
-      [marked, directDomainIntervalsOf(before, id, parentId, calendar)].some((own) => intersectIntervals(own, live, calendar).length > 0);
-    if (dormant.length > 0 && everLive()) out = cutDirectDomainWithin(out, id, parentId, dormant, calendar);
+    const existsElsewhere = (): boolean =>
+      intersectIntervals(marked, live, calendar).length > 0 ||
+      subtractIntervals(featurePresence(out, id, calendar), dormant, calendar).length > 0 ||
+      existenceIntervals(existenceIndexOf(before, calendar), id).length > 0;
+    if (dormant.length > 0 && existsElsewhere()) out = cutDirectDomainWithin(out, id, parentId, dormant, calendar);
   }
   return out;
 }
 
 /**
- * `at` に直轄領である地物 `ids` の、その上位領域が集約地物でない年の記録（直轄領が存在しなかった年の記録）を切る。
+ * `at` に直轄領である地物 `ids` の、存在しなかった年の記録（{@link cutDormantDirectDomainRecords}）を切る。
  * 所属変更と合体（結合）で直轄領がほかの上位領域の下へ移る・消える前に通し、存在しなかった年へ面として現れないようにする。純粋。
  */
 export function cutDormantRecordsOfMoved(
@@ -1085,14 +1124,19 @@ export function cutDormantRecordsOfMoved(
   }, histories);
 }
 
-/** 上位領域 `parentId` の直轄領として居る記録を、全部の年から落とす（上位領域の記録が丸ごと無くなるとき）。純粋。 */
+/**
+ * 上位領域 `parentId` の記録が丸ごと無くなるとき、その直轄領の記録を一緒に落とす。確定の前の記録 `before` で解散の年
+ * だった分は、ふつうの地物として存在していたので残す（印は参照の掃除 `scrubReferencesToVanished` が外す）。純粋。
+ */
 function dropDirectDomainRecordsOf(
+  before: readonly FeatureHistory[],
   histories: readonly FeatureHistory[],
   parentId: FeatureId,
   calendar: Calendar,
 ): readonly FeatureHistory[] {
+  const dissolved = dissolvedIntervalsOf(existenceIndexOf(before, calendar), parentId);
   return histories.flatMap((h) => {
-    const cuts = directDomainIntervalsIn(h.series, h.featureId, parentId, calendar);
+    const cuts = subtractIntervals(directDomainIntervalsIn(h.series, h.featureId, parentId, calendar), dissolved, calendar);
     if (cuts.length === 0) return [h];
     const series = cutOwnedSeries(h.series, h.featureId, cuts, calendar);
     return series === undefined ? [] : [{ featureId: h.featureId, series }];
@@ -1279,14 +1323,12 @@ function coreEdit(
   // 年や削除で中身の無くなった年の錨だけが残る形で、押す前の板は「どの年にも存在しなくなる」と言う。空の系列として
   // 扱えば、居なくなる区間が持ち主の居た年の全部になり、歴史を落とし、上位領域の下位領域の一覧も
   // 揃える。編集した地物自身にも、連鎖で区間を切る上位領域にも、同じこの 1 本が当たる。
-  // 直轄領の、上位領域の居ない年（上位領域ごと）。
-  const absentBefore = directDomainAbsentParentIntervals(histories, featureId, calendar);
-  const dormant = mergeIntervals([...absentBefore.values()].flat(), calendar);
+  const yearsBefore = (parentId: FeatureId) => directDomainYearsOf(existenceIndexOf(histories, calendar), parentId);
   const carrying = (series: AnchorSeries): SeriesResult => {
     const result = op(series);
     if (!result.ok) return result;
     if (!seriesCarriesOwner(result.series, featureId)) return { ok: true, series: { entries: [] } };
-    const surfaced = dormant.length === 0 ? [] : surfacedDormantIntervals(series, result.series, dormant, calendar);
+    const surfaced = surfacedDormantIntervals(series, result.series, featureId, yearsBefore, calendar);
     return surfaced.length === 0 ? result : { ok: true, series: cutSeries(result.series, featureId, surfaced, calendar) };
   };
   const trial = carrying(own.series);
@@ -1315,10 +1357,11 @@ function coreEdit(
       ? base.filter((_, i) => i !== index)
       : base.map((h, i) => (i === index ? { featureId, series: run.series } : h));
 
+  base = continueDirectDomainsWithParent(base, featureId, own.series, run.series, calendar);
+
   const children = directChildrenWithin(base, featureId, lost, calendar);
-  // 直轄領の記録は、F が居なくなる区間でも切らない（問 2 の段 Q2-6。`hierarchy/existence.ts` の決まり 3）。上位領域の
-  // 集約地物の記録が無い年の直轄領は存在しないと読むので、F が戻れば直轄領も終わらせる前のまま戻り、利用者が
-  // 直轄領を先に終わらせた年もそのまま残る。
+  // 直轄領の記録は、F が居なくなる区間でも切らず、書き換えもしない（`hierarchy/existence.ts` の決まり 3）。F が終わった
+  // 後の年の直轄領は、読む側が印と所属の無いふつうの最上位の地物と読み、F が戻れば直轄領に戻る。
   const directDomains = children.filter((id) => directDomainIntervalsOf(base, id, featureId, calendar).length > 0);
   const loadedAfter = featurePresence(base, featureId, calendar);
   const unloaded = subtractIntervals(loadedBefore, loadedAfter, calendar);
@@ -1444,33 +1487,21 @@ function coreEdit(
   // 編集した地物自身の所属も、親が居ない年のために外さない（B191 段階 4）: 開始年を親より前へ
   // 動かしても指したまま最上位と読まれ、歴史の錨は増えない。親が末端地物の年へ入る形は
   // 作り替え（`leaf-parent-settle.ts`）に任せる。
-  // 例外は直轄領だけ: 直轄領は上位領域の集約地物の記録が無い年には存在しないと読まれる
-  // （`hierarchy/existence.ts` の決まり 3）ので、指したままでは最上位と読めず、終わりを
-  // 外して上位領域の終わった後へ延ばしても地図に出てこない（編集が黙って効かない）。
-  // この編集で新たに上位領域の集約記録が無い年へ入った区間だけ、所属と直轄領の印を
-  // 外して、その年はふつうの最上位の地物として存在させる（所有者の答え 2026-12-23
-  // 「ア」: 上位領域が終わった年からは印を外してふつうの地物として残す。土地は消えない。
-  // 要件定義書 §4.7 原則 7）。編集の前からその状態だった区間は触らない（存在しなかった
-  // 年を後から出現させない）。上位領域が後の年に戻る区間は指したままなので、戻れば
-  // そのまま下位領域に戻る。ただし、直轄領の終了年・開始年を、上位領域の居ない年の途中に打ったときは、直轄領をその年
-  // まで・その年から居させる編集なので、上位領域の居る年からそこまでは同じように外す（直轄領の記録は上位領域と一緒に
-  // 切らないので、直轄領の記録が短くなる編集でも、居る年は延びる）。
-  const absentAfter = directDomainAbsentParentIntervals(base, featureId, calendar);
-  if (absentAfter.size > 0) {
-    for (const [parentId, intervals] of absentAfter) {
-      const already = mergeIntervals(absentBefore.get(parentId) ?? [], calendar);
-      const reached = directDomainReach(own.series, run.series, already, calendar);
-      if (!reached.ok) return { ok: false, reason: reached.reason };
-      const absent = mergeIntervals(intervals, calendar);
-      const newlyAbsent = mergeIntervals(
-        [...subtractIntervals(absent, already, calendar), ...intersectIntervals(reached.intervals, absent, calendar)],
-        calendar,
-      );
-      if (newlyAbsent.length === 0) continue;
-      base = repointParentWithin(base, [featureId], parentId, undefined, newlyAbsent, calendar);
-      base = stripDirectDomainMarkWithin(base, featureId, newlyAbsent, calendar);
-      parents.add(parentId);
-    }
+  // 直轄領も、上位領域が終わった後の年は書き換えずに読む側がふつうの最上位の地物と読む。例外は、上位領域がまだ
+  // 始まっていない年など、直轄領が存在しないと読まれる年（決まり 3 の (d)）だけ: 指したままでは、開始年をその年へ
+  // 動かしても地図に出てこない（編集が黙って効かない）。この編集で居させた区間だけ、所属と直轄領の印を外して、ふつうの
+  // 最上位の地物として存在させる（所有者の答え 2026-12-23「ア」。要件定義書 §4.7 原則 7）。編集の前から存在しなかった、
+  // 編集と関係の無い区間は触らない（存在しなかった年を後から出現させない）。
+  const absences = directDomainAbsences(base, featureId, calendar);
+  const absentBefore = mergeIntervals([...directDomainAbsences(histories, featureId, calendar).values()].flat(), calendar);
+  const existed = (all: readonly FeatureHistory[]): boolean => livePresence(all, featureId, calendar).length > 0;
+  if (absences.size > 0) {
+    const released = releasedByOwnEdit(own.series, run.series, absences, absentBefore, calendar);
+    if (!released.ok) return { ok: false, reason: released.reason };
+    base = releaseDirectDomainWithin(base, featureId, released.intervals, calendar);
+    // 存在する年の歴史の錨が 1 つも残らず、存在しない年の記録だけが残る（歴史の錨の削除）。
+    if (existed(histories) && !existed(base)) return { ok: false, reason: { code: 'wouldBeEmpty' } };
+    if (released.intervals.length > 0) for (const parentId of absences.keys()) parents.add(parentId);
   }
 
   // F の存在が変わったので、F の親（どの年でも）と、F を子の並びに載せている集約地物の
@@ -1660,10 +1691,10 @@ export function editFeatureInterval(
   const first = coreEdit(histories, featureId, op, calendar);
   if (!first.ok) return first;
   // 編集した集約地物の記録が丸ごと無くなったら、その直轄領の記録も一緒に落とす（残すと、参照の掃除が印を外して、ふつうの
-  // 面として現れる）。
+  // 面として現れる。解散の年の分は、前からふつうの面として居たので残す）。
   let base = first.value.histories.some((h) => h.featureId === featureId)
     ? first.value.histories
-    : dropDirectDomainRecordsOf(first.value.histories, featureId, calendar);
+    : dropDirectDomainRecordsOf(histories, first.value.histories, featureId, calendar);
   const queue: FeatureId[] = [...first.value.touchedParents];
   /** 連鎖で区間を切った、ほかの集約地物（切った順）。 */
   const cascadeCuts = new Set<FeatureId>();
@@ -1942,6 +1973,8 @@ export interface EndingPlan {
    * その年の姿は変わらないので入れない。記録の所属は外さない（B191 段階 4）。
    */
   readonly promoted: readonly FeatureId[];
+  /** その年にこの地物の直轄領で、その年からふつうの最上位の地物として残るもの（`hierarchy/existence.ts` の決まり 3 の (c)）。 */
+  readonly releasedDirectDomains: readonly ReleasedDirectDomain[];
   /** 途切れの後に再び現れる年。現れないなら null。 */
   readonly reappearsAt: TimePoint | null;
   /** 最上位になる子のうち、地物が戻る時点で元の所属へ実際に戻る件数（B395）。 */
@@ -1965,6 +1998,13 @@ export interface EndingPlan {
   readonly laterChildren: readonly LaterChild[];
   /** {@link laterChildren} のうち、この地物が戻る時点（`reappearsAt`）で記録どおり下位領域になる地物の件数（`promoted` にもある地物は除く）。 */
   readonly returningLaterChildCount: number;
+}
+
+/** {@link EndingPlan.releasedDirectDomains} の 1 件。 */
+export interface ReleasedDirectDomain {
+  readonly featureId: FeatureId;
+  /** この地物が後の年に戻り、直轄領に戻る年（戻らなければ null）。 */
+  readonly returnsAt: TimePoint | null;
 }
 
 /** {@link EndingPlan.laterChildren} の 1 件。 */
@@ -2120,7 +2160,7 @@ export function planEnding(
   const result = editFeatureInterval(
     histories,
     featureId,
-    (series) => endRunAt(series, featureId, anchorId, at, calendar),
+    (series) => endHereAt(histories, series, featureId, anchorId, at, calendar),
     calendar,
   );
   if (!result.ok) return null;
@@ -2156,8 +2196,16 @@ export function planEnding(
   const returning = reappears === undefined || promoted.length + laterOnly.size === 0 ? new Set<FeatureId>() : new Set(
     childrenAt(existingChildIntervals(getFinalIndex(), featureId), reappears.start, calendar),
   );
+  const directDomains = new Set((getIndex().pointingAt.get(featureId) ?? [])
+    .filter(({ span }) => span.directDomainOf === featureId).map(({ childId }) => childId));
+  const releasedDirectDomains = [...directDomains].flatMap((id): ReleasedDirectDomain[] => {
+    if (!insideAny(at, directDomainReading(getIndex(), id, featureId).attached, calendar)) return [];
+    const stay = dissolvedStayIn(getFinalIndex(), id, at);
+    return stay === undefined ? [] : [{ featureId: id, returnsAt: stay.returnsAt }];
+  });
   return {
     promoted,
+    releasedDirectDomains,
     returningPromotedCount: promoted.filter((id) => returning.has(id)).length,
     reappearsAt: reappears === undefined ? null : reappears.start,
     trimmedLaterRecords,

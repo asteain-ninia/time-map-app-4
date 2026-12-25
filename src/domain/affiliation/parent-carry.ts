@@ -71,6 +71,7 @@ import { compare, compareNormalized, normalize, type Normalized } from '../time/
 import type { TimePoint } from '../time/time-point';
 
 import { affiliationTimeline, gainingDuringOf } from './affiliation-timeline';
+import { releaseDissolvedAt } from './dissolved-direct-domain';
 import {
   insideAny,
   intersectIntervals,
@@ -495,7 +496,8 @@ export function planParentCarry(
   for (const targetId of targetIds) {
     if (seen.has(targetId)) continue;
     seen.add(targetId);
-    const entries = ownEntriesOf(histories, targetId);
+    // 解散の年の直轄領は、確定と同じく、上位領域が戻る年の手前までをふつうの最上位の地物と読む。
+    const entries = ownEntriesOf(releaseDissolvedAt(histories, [targetId], at, calendar), targetId);
     const resolved = resolveAt({ entries }, at, calendar);
     const index = resolved.kind === 'present' ? entries.indexOf(resolved.entry) : -1;
     const current = index >= 0 ? entries[index] : undefined;

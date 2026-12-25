@@ -63,12 +63,14 @@ import { vertexCoordKey } from '../vertex-weld';
 import {
   changedHistoryIds,
   cutOwnedSeries,
+  insideAny,
   syncAggregateChildIds,
   mergeIntervals,
   splitSeriesAtTimes,
   subtractIntervals,
   type TimeInterval,
 } from '../affiliation/interval-edit';
+import { directDomainReading, existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import { buildDirectDomainShape } from './direct-domain';
 import { shareDirectDomainCrossings } from './direct-domain-crossings';
 import { deterministicMint } from './materialize-over-time';
@@ -173,17 +175,10 @@ function landPieceOf(feature: LeafFeature, store: VertexStore): LandPiece | unde
   return land === undefined ? undefined : { shape: feature.shape, store, land };
 }
 
-/** 末端地物 `id` が `t` の年に存在するか（直轄領は、上位領域がその年に集約地物のときだけ。`hierarchy/existence.ts`）。 */
-function leafExistsAt(index: HistoryIndex, id: FeatureId, t: TimePoint, calendar: Calendar): boolean {
-  const own = recordAt(index, id, t, calendar)?.feature;
-  if (own === undefined || !isDirectDomainLeaf(own) || own.parentId === undefined) return own !== undefined;
-  return recordAt(index, own.parentId, t, calendar)?.feature.kind === FEATURE_KIND.Aggregate;
-}
-
 /**
- * `t` の年に `id`（`index` の記録）とその下にある末端地物の土地。`unlessIn` を渡すと、その記録で `t` の年に記録がある
- * 末端地物は入れない（編集の前の記録を辿って、編集の後に居なくなったものだけを集める。居る末端地物は、所属だけが
- * 変わったか最上位として残るもので、土地は空いていない。直轄領は、上位領域の集約地物の記録が無い年には居ない）。
+ * `t` の年に `id`（`index` の記録）とその下にある末端地物の土地。`leafStays` を渡すと、それが真の末端地物は入れない
+ * （編集の前の記録を辿って、編集の後に居なくなったものだけを集める。居る末端地物は、所属だけが変わったか最上位として
+ * 残るもので、土地は空いていない）。
  */
 function landUnder(
   id: FeatureId,
@@ -192,18 +187,18 @@ function landUnder(
   calendar: Calendar,
   seen: Set<FeatureId>,
   out: LandPiece[],
-  unlessIn?: HistoryIndex,
+  leafStays?: (id: FeatureId) => boolean,
 ): void {
   if (seen.has(id)) return;
   seen.add(id);
   const r = recordAt(index, id, t, calendar);
   if (r === undefined) return;
   if (r.feature.kind === FEATURE_KIND.Aggregate) {
-    for (const c of r.feature.childIds) landUnder(c, t, index, calendar, seen, out, unlessIn);
+    for (const c of r.feature.childIds) landUnder(c, t, index, calendar, seen, out, leafStays);
     return;
   }
   if (r.feature.kind !== FEATURE_KIND.Leaf) return;
-  if (unlessIn !== undefined && leafExistsAt(unlessIn, id, t, calendar)) return;
+  if (leafStays?.(id) === true) return;
   const piece = landPieceOf(r.feature, r.entry.anchor.snapshot.vertices);
   if (piece !== undefined) out.push(piece);
 }
@@ -369,10 +364,11 @@ function planSpan(
   losses: readonly FrontChange[],
   before: HistoryIndex,
   after: HistoryIndex,
-  calendar: Calendar,
+  existence: ExistenceIndex,
   neighbourIds: ReadonlySet<FeatureId>,
   minted: MintedVertices,
 ): SpanPlan | undefined {
+  const { calendar } = existence;
   const t = span.start;
   const now = kidsAt(after, parentId, t, calendar);
   // 編集の前から直轄領だけを持つ集約地物だった年には触らない。
@@ -383,7 +379,9 @@ function planSpan(
   const seen = new Set<FeatureId>();
   for (const loss of losses) {
     if (!loss.intervals.some((iv) => isWithin(t, iv.start, iv.end, calendar))) continue;
-    landUnder(loss.childId, t, before, calendar, seen, freed, after);
+    // 末端地物の記録は、直轄領の記録で存在しない年のほかは、記録があれば居る（`hierarchy/existence.ts` の決まり 1・3）。
+    landUnder(loss.childId, t, before, calendar, seen, freed, (id) =>
+      recordAt(after, id, t, calendar) !== undefined && !insideAny(t, directDomainReading(existence, id).absent, calendar));
   }
   const directDomain = soleDirectDomainAt(after, now?.directDomains ?? [], t, calendar);
   if (directDomain === undefined) {
@@ -736,6 +734,7 @@ export function returnLandToParents(
   if (changed.length === 0) return after;
   const beforeIndex = indexOf(before);
   const afterIndex = indexOf(after);
+  const existence = existenceIndexOf(after, calendar);
   const losses = frontOnlyIn(beforeIndex, afterIndex, changed, calendar);
   return rewriteFrontSpans(after, afterIndex, losses, beforeIndex, calendar, avoidIds, (front) => {
     const { parentId, span } = front;
@@ -747,7 +746,7 @@ export function returnLandToParents(
     for (const ring of recorded?.shape.rings ?? []) for (const v of ring.vertexIds) outlineIds.add(v);
     const neighbourIds = leavesCitingWithin(outlineIds, span, parentId, afterIndex, calendar);
     for (const id of neighbourIds) front.cutAt(afterIndex.get(id)?.series);
-    return (piece) => planSpan(parentId, piece, front.changes, beforeIndex, afterIndex, calendar, neighbourIds, front.minted);
+    return (piece) => planSpan(parentId, piece, front.changes, beforeIndex, afterIndex, existence, neighbourIds, front.minted);
   });
 }
 

@@ -7,6 +7,7 @@ import { createAnchorEntry } from '../anchor-series';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { idToString, type FeatureId } from '../ids';
+import { releaseDissolvedAt } from '../affiliation/dissolved-direct-domain';
 import {
   FEATURE_KIND,
   featureDisplayName,
@@ -178,9 +179,12 @@ export function applyAffiliationProposal(
   calendar: Calendar,
 ): DomainProject {
   const { snapshot, anchorTime } = proposal;
-  // 移す直轄領の、元の上位領域が集約地物でない年の記録（存在しなかった年の記録）は、移した先で面として現れないように、
+  // 移す直轄領の、存在しなかった年（元の上位領域がまだ始まっていない年など）の記録は、移した先で面として現れないように、
   // 先に切る。
-  const root = withHistories(current, cutDormantRecordsOfMoved(current.histories, snapshot.targetIds, anchorTime, calendar));
+  // 解散の年の直轄領を移すなら、その年の記録をふつうの地物にしてから書く（上位領域が戻る年からは直轄領のまま）。
+  const root = withHistories(current, releaseDissolvedAt(
+    cutDormantRecordsOfMoved(current.histories, snapshot.targetIds, anchorTime, calendar), snapshot.targetIds, anchorTime, calendar,
+  ));
   const afterById = new Map<FeatureId, Feature>();
   for (const f of snapshot.nextFeatures) afterById.set(f.id, f);
 

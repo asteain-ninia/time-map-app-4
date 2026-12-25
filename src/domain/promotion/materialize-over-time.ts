@@ -791,17 +791,8 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
       for (const b of built) {
         replaced.push({ start: b.start, end: b.end });
         if (b.directDomain === undefined) continue;
-        // 直轄領の区間は、親のこの片（の小区間）が実際に効いている区間（B92）。親がそこで途切れるなら（終わり・形を
-        // 無くした記録）、直轄領には終わりを書かず、親の次の記録の手前まで続ける。親の居ない年の直轄領は存在しないと
-        // 読むので、地図には出ない。親の終わりを延ばせば直轄領も続く。
-        const following =
-          history.series.entries
-            .slice(ei + 1)
-            .find((later) => later.anchor.snapshot.features.some((f) => f.id === targetId))?.start ?? null;
-        const breaksOff =
-          entryEnd !== null && b.end !== null && compare(b.end, entryEnd, calendar) === 0 &&
-          (following === null || compare(entryEnd, following, calendar) < 0);
-        intervals.push({ start: b.start, end: breaksOff ? following : b.end, directDomain: b.directDomain, vertices: b.vertices });
+        // 直轄領の区間は、親のこの片（の小区間）が実際に効いている区間（B92）。
+        intervals.push({ start: b.start, end: b.end, directDomain: b.directDomain, vertices: b.vertices });
       }
     }
   }
@@ -847,11 +838,6 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
       existingIndex < 0 ? [] : cutSeries(histories[existingIndex]!.series, ddId, replaced, calendar).entries;
     const added: AnchorEntry[] = [];
     for (const iv of sorted) {
-      // 使い回す直轄領に残る後の記録があれば、その手前で止める。
-      const end = base
-        .map((e) => e.start)
-        .filter((s) => compare(iv.start, s, calendar) < 0)
-        .reduce((a, s) => (a === null || compare(s, a, calendar) < 0 ? s : a), iv.end);
       const store = pruneVertexStore(createVertexStore([...iv.vertices]), [iv.directDomain]);
       const anchor = withUniqueAnchorId(
         [...base, ...added],
@@ -860,7 +846,7 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
           createAnchorSnapshot([iv.directDomain], store),
         ),
       );
-      added.push(createAnchorEntry(anchor, iv.start, end));
+      added.push(createAnchorEntry(anchor, iv.start, iv.end));
     }
     if (existingIndex < 0) {
       histories.push({ featureId: ddId, series: { entries: added } });

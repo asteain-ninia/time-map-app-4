@@ -72,6 +72,7 @@ import {
   resolveShareLanding,
   applySharePair,
 } from './vertex-remap-snap';
+import { dissolvedStayAt, editDissolvedAt } from '../affiliation/dissolved-direct-domain';
 import { settleParentsAfterVanish } from './parent-settle';
 import { withVertexRenameMarks, type VertexRename } from './rename-marks';
 
@@ -108,6 +109,14 @@ import { withVertexRenameMarks, type VertexRename } from './rename-marks';
  * 追加のどちらも、全部に同じ年から効かせる（問 22）。
  */
 export function applyEditProposal(
+  root: DomainProject,
+  proposal: EditProposal<FeatureSnapshot>,
+  calendar: Calendar,
+): DomainProject {
+  return editDissolvedAt(root, proposal.featureId, proposal.anchorTime, calendar, (r) => writeEditProposal(r, proposal, calendar));
+}
+
+function writeEditProposal(
   root: DomainProject,
   proposal: EditProposal<FeatureSnapshot>,
   calendar: Calendar,
@@ -660,7 +669,8 @@ function proposalVertexCarries(
  * 添えるための材料で、**判定は {@link applyEditProposal} と同じ 1 本**（`vertexCarryForwardTargets`）
  * を通す ―― 画面が言うことと実際に書き換わる範囲が食い違いようがない（教訓 5.29）。
  *
- * 渡す `root` は **編集前**のプロジェクトである（旧座標がまだ入っている状態）。
+ * 渡す `root` は **編集前**のプロジェクトである（旧座標がまだ入っている状態）。解散の年の直轄領を動かすなら、上位領域が
+ * 戻る年から先の記録は書き換わらないので数えない（`affiliation/dissolved-direct-domain.ts`）。
  */
 export function reportVertexCarryForward(
   root: DomainProject,
@@ -668,6 +678,7 @@ export function reportVertexCarryForward(
   calendar: Calendar,
 ): VertexCarryForwardReport {
   const { snapshot, featureId, anchorTime } = proposal;
+  const until = dissolvedStayAt(root.histories, featureId, anchorTime, calendar)?.returnsAt ?? null;
   const found = findHistoryContaining(root, featureId, anchorTime, calendar);
   if (found === undefined) return NO_VERTEX_CARRY_FORWARD;
   const effectiveBefore = resolveAt(found.history.series, anchorTime, calendar);
@@ -709,6 +720,7 @@ export function reportVertexCarryForward(
       carries,
       calendar,
     )) {
+      if (until !== null && compareTime(entry.start, until, calendar) >= 0) continue;
       anchorCount += 1;
       if (firstStart === null || compareTime(entry.start, firstStart, calendar) < 0) firstStart = entry.start;
     }

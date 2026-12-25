@@ -46,7 +46,7 @@ const parentsOf = (histories: readonly FeatureHistory[], id: string): (string | 
     .map((f) => (f.parentId === undefined ? undefined : String(f.parentId)));
 
 describe('scrubReferencesToVanished', () => {
-  it('消えた上位領域の直轄領は、上位領域が集約地物だった年だけがふつうの面として残る', () => {
+  it('消えた上位領域の直轄領は、存在していた年（上位領域が集約地物だった年と、終わった後の年）だけがふつうの面として残る', () => {
     const c = leafTile('C', 0, 0, 10, 10, 'P');
     const d = leafTile('D', 10, 0, 10, 10, 'P');
     const before = [
@@ -56,7 +56,7 @@ describe('scrubReferencesToVanished', () => {
     ];
     const out = scrubReferencesToVanished(before, before.filter((h) => h.featureId !== fid('P')), calendar);
     const own = out.find((h) => h.featureId === fid('D'))!.series.entries;
-    expect(own.map((e) => [e.start.year, e.end?.year ?? null])).toEqual([[1100, 1500]]);
+    expect(own.map((e) => [e.start.year, e.end?.year ?? null])).toEqual([[1100, null]]);
     expect(own[0]!.anchor.snapshot.features.some(isDirectDomainLeaf)).toBe(false);
     expect(parentsOf(out, 'C')).toEqual([undefined]);
   });

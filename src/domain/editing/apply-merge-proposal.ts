@@ -6,6 +6,7 @@
 
 import { pruneSelectionRenames } from '../selection/selection-renames';
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
+import { releaseDissolvedAt } from '../affiliation/dissolved-direct-domain';
 import {
   createAnchorEntry,
   effectiveEnd,
@@ -199,7 +200,6 @@ function writeResultDirectDomain(
   plan: Extract<MergeDirectDomainPlan, { readonly kind: 'ok' }>,
   resultId: FeatureId,
   anchorTime: TimePoint,
-  resultEnd: TimePoint | null,
   calendar: Calendar,
 ): readonly FeatureHistory[] {
   let out = histories;
@@ -208,9 +208,7 @@ function writeResultDirectDomain(
   }
   const index = out.findIndex((h) => h.featureId === plan.id);
   const entries: AnchorEntry[] = [...(out[index]?.series.entries ?? [])];
-  for (const { start, end: pieceEnd, feature, vertices } of plan.pieces) {
-    // 結果地物と一緒に終わる直轄領には、終わりを書かない（上位領域の居ない年の直轄領は存在しないと読む）。
-    const end = pieceEnd !== null && resultEnd !== null && compareTime(pieceEnd, resultEnd, calendar) === 0 ? null : pieceEnd;
+  for (const { start, end, feature, vertices } of plan.pieces) {
     const store = pruneVertexStore(createVertexStore(vertices), [feature]);
     entries.push(createAnchorEntry(withUniqueAnchorId(entries, anchorFor([feature], store, plan.id, start)), start, end));
   }
@@ -310,7 +308,12 @@ export function applyMergeProposal(
 ): DomainProject {
   const { snapshot, anchorTime } = proposal;
   // 結ぶ対象が直轄領なら、存在しなかった年の記録は結果地物の下に現れないように先に切る。
-  const root = withHistories(current, cutDormantRecordsOfMoved(current.histories, snapshot.targetIds, anchorTime, calendar));
+  // 結合の後も続く結ぶ対象が解散の年の直轄領なら、その年の記録をふつうの地物にしてから書く（所属変更と同じ）。
+  const ending = new Set<FeatureId>(snapshot.deletedIds);
+  const root = withHistories(current, releaseDissolvedAt(
+    cutDormantRecordsOfMoved(current.histories, snapshot.targetIds, anchorTime, calendar),
+    snapshot.targetIds.filter((id) => !ending.has(id)), anchorTime, calendar,
+  ));
   const afterById = new Map<FeatureId, Feature>();
   for (const f of snapshot.nextFeatures) afterById.set(f.id, f);
   const mergeVertices = [...snapshot.nextVertices.byId.values()];
@@ -437,7 +440,7 @@ export function applyMergeProposal(
     if (createdId === snapshot.resultFeatureId && created.kind === FEATURE_KIND.Aggregate) {
       const plan = planResultDirectDomain(root, snapshot, created, anchorTime, calendar);
       if (plan !== undefined) {
-        histories = writeResultDirectDomain(histories, plan, createdId, anchorTime, resultEnd, calendar);
+        histories = writeResultDirectDomain(histories, plan, createdId, anchorTime, calendar);
         laterRemaps = plan.remaps;
       }
     }

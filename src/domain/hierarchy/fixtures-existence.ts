@@ -1,6 +1,6 @@
 // 単体の確かめ: 存在する地物の断面と記録の断面の違いは、データ整合性チェックが言う形だけ（問 2 の段 Q2-1 の
 // 受け入れ 3 を、段 Q2-3 で書き直した）。今の確定は集約地物の自動の消滅を記録へ書く（記録を切る）ので、正しい記録では
-// 2 つの断面の違いは、上位領域の居ない年の直轄領だけになる。
+// 2 つの断面の違いは、上位領域の記録が無い年の直轄領だけになる。
 //
 // 落ちてよい地物:
 // - どの年にも存在しない記録（データ整合性チェックの `neverExistingRecords`。どの年にも下位領域の無い集約地物・
@@ -8,15 +8,16 @@
 // - 集約地物のうち、その年にこの地物を指す記録が 1 つも無いもの、または指す記録が全部、落ちた集約地物のもの
 //   （下位領域の居ない年の集約地物。読み込みの検査は、その年に存在しないだけと読んで言わない。性質テストの材料が
 //   最初から持つ形で、今の確定も残す。`docs/現状.md` の B239・B258・B294）。
-// - 直轄領のうち、上位領域の記録がその年に無いもの（上位領域が終わっても直轄領の記録は切らない。その年に存在しないだけ）。
+// - 直轄領のうち、上位領域がまだ始まっていない年など、決まり 3 の (d) の年のもの。
+// 解散の年（決まり 3 の (c)）の直轄領は落ちず、印と所属を外した写しに替わる。
 //
 // 残した地物が引く頂点の体が変わってよい所: 落とした錨（載っている地物がその年に存在しない錨）も同じ id の頂点を
 // 持つとき。同じ id の体を錨ごとに違えて持つ記録では、記録の断面では落とした錨の体が後勝ちで効いていた（探針 6 の形。
 // 前後の比べで見つけた）。存在する地物の断面の体が、地図とデータ整合性チェックの見る体（頂点の体の食い違いも、
 // 存在する地物の錨どうしで見る）。
 
-import { featurePresence, type TimeInterval } from '../affiliation/interval-edit';
-import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } from '../feature';
+import { featurePresence, insideAny, type TimeInterval } from '../affiliation/interval-edit';
+import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, withVanishedParentDetached, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import {
   checkHierarchyOverTime,
@@ -27,6 +28,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 
 import {
+  directDomainReading,
   existenceIndexOf,
   existenceIntervals,
   existingSlice,
@@ -48,6 +50,14 @@ function byYear(incs: readonly { readonly atTime?: unknown; readonly detail?: st
   return out;
 }
 
+/** 記録 `recorded` のうち、存在する地物の列 `existing` に出ているもの（解散の年の直轄領は、印と所属を外した写しで出ている）。 */
+function keptRecords(recorded: readonly Feature[], existing: readonly Feature[]): Set<Feature> {
+  const as = new Set<Feature>(existing);
+  const released = new Set(existing.filter((f) => !isDirectDomainLeaf(f)).map((f) => JSON.stringify(f)));
+  return new Set(recorded.filter((f) =>
+    as.has(f) || (isDirectDomainLeaf(f) && released.has(JSON.stringify(withVanishedParentDetached(f))))));
+}
+
 /**
  * 記録 `histories` の全部の境目の年で、存在する地物の断面が記録の断面と違う所のうち、上の形で説明できないもの
  * （`年 id …` の文字列。無ければ空）。
@@ -55,6 +65,7 @@ function byYear(incs: readonly { readonly atTime?: unknown; readonly detail?: st
 export function unexplainedSliceDifferences(histories: readonly FeatureHistory[], calendar: Calendar): string[] {
   let never: Set<string> | undefined;
   let hierarchy: Map<string, Set<string>> | undefined;
+  const index = existenceIndexOf(histories, calendar);
   const out: string[] = [];
   for (const t of distinctAnchorTimes(histories, calendar)) {
     const recorded = recordedSliceAt(histories, t, calendar);
@@ -64,7 +75,7 @@ export function unexplainedSliceDifferences(histories: readonly FeatureHistory[]
     never ??= new Set(neverExistingRecords(histories, calendar).map((r) => String(r.featureId)));
     hierarchy ??= byYear(checkHierarchyOverTime(histories, calendar));
     const here = hierarchy.get(key) ?? new Set<string>();
-    const kept = new Set<Feature>(existing.features);
+    const kept = keptRecords(recorded.features, existing.features);
     const droppedAggregateIds = new Set(
       recorded.features.filter((f) => f.kind === FEATURE_KIND.Aggregate && !kept.has(f)).map((f) => f.id),
     );
@@ -74,7 +85,8 @@ export function unexplainedSliceDifferences(histories: readonly FeatureHistory[]
         const pointing = recorded.features.filter((r) => r.id !== f.id && r.parentId === f.id);
         if (pointing.every((r) => r.kind === FEATURE_KIND.Aggregate && droppedAggregateIds.has(r.id))) continue;
       }
-      if (isDirectDomainLeaf(f) && f.parentId !== undefined && !recorded.features.some((r) => r.id === f.parentId)) continue;
+      if (isDirectDomainLeaf(f) && !recorded.features.some((r) => r.id === f.parentId) &&
+        insideAny(t, directDomainReading(index, f.id).absent, calendar)) continue;
       const notes = [...here].filter((n) => n.endsWith(`:${String(f.id)}`) || (f.parentId !== undefined && n.endsWith(`:${String(f.parentId)}`)));
       out.push(`${key} ${String(f.id)} ${f.kind} [${notes.join(' ')}]`);
     }
@@ -102,7 +114,7 @@ export function featuresDroppedSomewhere(histories: readonly FeatureHistory[], c
     const recorded = recordedSliceAt(histories, t, calendar);
     const existing = existingSlice(recorded);
     if (existing === recorded) continue;
-    const kept = new Set<Feature>(existing.features);
+    const kept = keptRecords(recorded.features, existing.features);
     for (const f of recorded.features) if (!kept.has(f)) dropped.add(f.id);
   }
   return dropped;
@@ -137,15 +149,15 @@ export interface RecordLeftWithoutExistence {
 }
 
 /**
- * 記録の断面で、その年にこの地物を指す記録が 1 つも無い集約地物の記録（`aggregate-no-children`）と、上位領域の記録が
- * その年に無い直轄領の記録（`direct-domain-parent-absent`）を、境目の年ごとに返す。
+ * 記録の断面で、その年にこの地物を指す記録が 1 つも無い集約地物の記録（`aggregate-no-children`）と、上位領域が
+ * まだ始まっていない年など、存在しないと読む年の直轄領の記録（`direct-domain-parent-absent`）を、境目の年ごとに返す。
  *
- * 今の確定は、下位領域が居なくなる年の集約地物の記録を切るので 1 つ目の形を作らず、上位領域が居なくなる年の直轄領の記録は
- * 切らないので 2 つ目の形は残る。読み込みの検査は、どちらも「その年に存在しないだけ」と読んで言わない。
+ * 今の確定は、下位領域が居なくなる年の集約地物の記録を切るので 1 つ目の形を作らない。読み込みの検査は、どちらも「その年に存在しないだけ」と読んで言わない。
  * 確定の書き方を固定する単体は、これで記録を直接見る（段 Q2-7〜Q2-10 で確定が集約地物を切らなくなるときに見直す）。
  */
 export function recordsLeftWithoutExistence(histories: readonly FeatureHistory[], calendar: Calendar): RecordLeftWithoutExistence[] {
   const out: RecordLeftWithoutExistence[] = [];
+  const index = existenceIndexOf(histories, calendar);
   for (const t of distinctAnchorTimes(histories, calendar)) {
     const { features } = recordedSliceAt(histories, t, calendar);
     const present = new Set(features.map((f) => f.id));
@@ -154,7 +166,8 @@ export function recordsLeftWithoutExistence(histories: readonly FeatureHistory[]
       if (f.kind === FEATURE_KIND.Aggregate && !pointed.has(f.id)) {
         out.push({ detail: 'aggregate-no-children', featureId: String(f.id), year: t.year });
       }
-      if (isDirectDomainLeaf(f) && f.parentId !== undefined && !present.has(f.parentId)) {
+      if (isDirectDomainLeaf(f) && f.parentId !== undefined && !present.has(f.parentId) &&
+        insideAny(t, directDomainReading(index, f.id).absent, calendar)) {
         out.push({ detail: 'direct-domain-parent-absent', featureId: String(f.id), year: t.year });
       }
     }

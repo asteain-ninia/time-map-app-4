@@ -6,6 +6,7 @@
 import { FEATURE_KIND, isDirectDomainLeaf } from '../feature';
 import { effectiveEnd } from '../anchor-series';
 import {
+  directDomainReading,
   existenceDiff,
   existenceIndexOf,
   existenceIntervals,
@@ -16,7 +17,7 @@ import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 
-import { changedHistoryIds, intersectIntervals, type TimeInterval } from './interval-edit';
+import { changedHistoryIds, intersectIntervals, releaseDirectDomainWithin, type TimeInterval } from './interval-edit';
 import { scrubReferencesToVanished } from './vanished-references';
 
 /** `ids` と、記録 `index` のどこかの年にその上位領域だった地物（上へたどれる全部）。 */
@@ -40,9 +41,30 @@ export function settleVacatedAggregates(
 ): readonly FeatureHistory[] {
   if (before === after || keepsRecordedPresence(before, after, calendar)) return after;
   const candidates = withAncestors(existenceIndexOf(before, calendar), changedHistoryIds(before, after));
+  const kept = keepReleasedDirectDomains(before, after, calendar);
   return scrubReferencesToVanished(
-    before, dropVacatedAggregates(before, dropVacatedDirectDomains(before, after, calendar), candidates, calendar), calendar,
+    before, dropVacatedAggregates(before, dropVacatedDirectDomains(before, kept, calendar), candidates, calendar), calendar,
   );
+}
+
+/**
+ * 確定の前の記録 `before` では解散の年の地物として存在していた直轄領の記録が、確定の後 `after` では存在しないと読まれる
+ * ようになった区間（上位領域の最初の続きだけが無くなり、残る続きがまだ始まっていない年になった形）を、ふつうの最上位の
+ * 地物として書く。その年に存在していた土地を黙って消さないため。無ければ `after` をそのまま返す。純粋。
+ */
+function keepReleasedDirectDomains(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const was = existenceIndexOf(before, calendar);
+  const now = existenceIndexOf(after, calendar);
+  return after.reduce((state, { featureId }) => {
+    const { released } = directDomainReading(was, featureId);
+    if (released.length === 0) return state;
+    const vanished = intersectIntervals(released, directDomainReading(now, featureId).absent, calendar);
+    return vanished.length === 0 ? state : releaseDirectDomainWithin(state, featureId, vanished, calendar);
+  }, after);
 }
 
 /**

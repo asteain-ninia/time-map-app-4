@@ -91,10 +91,9 @@ describe('editFeatureInterval — 延びた年の、前から居ない上位領�
     expect(recordsOfC(after)).toEqual(['30〜:P']);
   });
 
-  it('直轄領だけ終わりを外して P の終わった後へ延ばすと、延ばした区間は印を外してふつうの地物として存在する', () => {
-    // 直轄領は上位領域の集約記録が無い年には存在しないと読まれるので、指したままでは
-    // 最上位と読めず、延ばしても地図に出てこない。所有者の答え（2026-12-23「ア」）:
-    // 上位領域が終わった年からは直轄領の印を外し、ふつうの地物として残す。土地は消えない。
+  it('直轄領だけ終わりを外して P の終わった後へ延ばすと、記録は直轄領のまま、延ばした区間にふつうの地物として存在する', () => {
+    // 所有者の答え（2026-12-23「ア」）: 上位領域が終わった年からは、直轄領もふつうの地物として残る。土地は消えない。
+    // 読む側がそう読むので、記録は書き換えない（P の終わりを外せば直轄領に戻る）。
     const d = leafTile('D', 0, 0, 10, 10, 'P');
     const ddTile = leafTile('DD', 10, 0, 10, 10, 'P', [d]);
     if (ddTile.feature.kind !== 'leaf') throw new Error('leaf');
@@ -113,9 +112,9 @@ describe('editFeatureInterval — 延びた年の、前から居ない上位領�
         const self = entry.anchor.snapshot.features.find((f) => f.id === fid('DD'))!;
         return `${entry.start.year}〜${entry.end === null ? '' : entry.end.year}:${self.parentId === undefined ? '最上位' : String(self.parentId)}:${isDirectDomainLeaf(self) ? '直轄領' : '末端'}`;
       });
-    // 前の錨の終わりは次の錨の開始（145 年）で効くので、明示の終わりは無い。
-    expect(records).toEqual(['0〜:P:直轄領', '145〜:最上位:末端']);
-    expect(existingSliceAt(result.histories, y(200), calendar).features.map((f) => String(f.id))).toContain('DD');
+    expect(records).toEqual(['0〜:P:直轄領']);
+    const at200 = existingSliceAt(result.histories, y(200), calendar).features.find((f) => f.id === fid('DD'));
+    expect(at200 !== undefined && !isDirectDomainLeaf(at200) && at200.parentId === undefined).toBe(true);
   });
 
   it('直轄領を有限の終わりまで延ばすと、不在区間だけ最上位の通常地物になり再登場区間は戻る', () => {

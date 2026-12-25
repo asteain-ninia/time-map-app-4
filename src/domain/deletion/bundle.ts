@@ -34,7 +34,7 @@ import { settleParentsAfterVanish } from '../editing/parent-settle';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
 import { stringTupleKey, type DomainId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
-import { existingFeatures, existingSlice, firstOwnerHistories, sliceVertexStore, type SliceEntry } from '../hierarchy/existence';
+import { existingFeatures, existingSlice, firstOwnerHistories, isDissolvedAt, sliceVertexStore, type SliceEntry } from '../hierarchy/existence';
 import type { Calendar } from '../time/calendar';
 import { compare, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -114,14 +114,14 @@ export function deletionStateFromHistories(
   };
   const bundleByTime = new Map<string, Bundle>();
   const bundles: DeletionBundle[] = [];
-  const sliceOf = (row: readonly (AnchorEntry | undefined)[], features: readonly Feature[]) => {
+  const sliceOf = (row: readonly (AnchorEntry | undefined)[], features: readonly Feature[], t: TimePoint) => {
     const entries: SliceEntry[] = [];
     row.forEach((entry, i) => {
       if (entry === undefined || !isFirst[i]) return;
       const snap = entry.anchor.snapshot;
       entries.push({ ownerId: histories[i]!.featureId, features: snap.features, vertices: snap.vertices });
     });
-    return existingSlice({ entries, features });
+    return existingSlice({ entries, features, isDissolved: isDissolvedAt(histories, t, calendar) });
   };
   /** その時刻に効いている全系列の錨の地物を系列の順に連結したもの（区間の途中の束）。 */
   const interiorByTime = new Map<string, readonly Feature[]>();
@@ -136,7 +136,7 @@ export function deletionStateFromHistories(
     row.forEach((entry, i) => {
       if (entry !== undefined && isFirst[i]) features.push(...entry.anchor.snapshot.features);
     });
-    const existing = existingFeatures(features);
+    const existing = existingFeatures(features, isDissolvedAt(histories, t, calendar));
     interiorByTime.set(key, existing);
     return existing;
   };
@@ -154,7 +154,7 @@ export function deletionStateFromHistories(
       if (isFirst[i]) firstFeatures.push(...entry.anchor.snapshot.features);
       return { from, to: features.length };
     });
-    const slice = sliceOf(row, firstFeatures);
+    const slice = sliceOf(row, firstFeatures, t);
     // 頂点の表は判定の形の検査だけが読むので、存在する地物の錨から読むときに組む。
     let store: VertexStore | null = null;
     const vertices = (): VertexStore => store ??= sliceVertexStore(slice);

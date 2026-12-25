@@ -33,6 +33,7 @@ import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import {
   cutOwnedSeries,
   featurePresence,
+  repointParentWithin,
   type TimeInterval,
 } from '../affiliation/interval-edit';
 import {
@@ -69,6 +70,7 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, getVertex, type Vertex } from '../vertex';
 
+import { dissolvedStayAt, releaseDissolvedAt } from '../affiliation/dissolved-direct-domain';
 import { featureRecordAtIn } from './containing-history';
 import { syncAggregateChildrenAfterAdd } from './parent-settle';
 
@@ -469,6 +471,8 @@ export function settleParentAfterAdd(
   if (child === undefined || child.kind !== FEATURE_KIND.Leaf) return root;
   let parentId = child.parentId;
   if (parentId === undefined) return root;
+  const stay = dissolvedStayAt(root.histories, parentId, at, calendar);
+  if (stay !== undefined) return settleInsideDissolved(root, childId, parentId, at, stay.returnsAt, calendar);
   let parent = featureRecordAtIn(root.histories, parentId, at, calendar);
   if (parent === undefined) return root;
 
@@ -482,7 +486,39 @@ export function settleParentAfterAdd(
     if (parent === undefined) return current;
   }
   if (parent.kind !== FEATURE_KIND.Leaf && parent.kind !== FEATURE_KIND.Aggregate) return current;
+  return carveAndMaterialize(current, childId, parentId, calendar);
+}
 
+/**
+ * 解散の年の直轄領 `ownerId` の中に描いた面の後始末。その年の `ownerId` はふつうの最上位の地物なので、ふつうの面の中に
+ * 描いたときと同じく、`ownerId` を集約地物 ＋ 直轄領に作り替える。上位領域が戻る年 `returnsAt` からは `ownerId` が
+ * 直轄領に戻るので、新しい面をその上位領域の下位領域にして、`ownerId` から引く（直轄領の中に描いたときと同じ）。
+ */
+function settleInsideDissolved(
+  root: DomainProject,
+  childId: FeatureId,
+  ownerId: FeatureId,
+  at: TimePoint,
+  returnsAt: TimePoint | null,
+  calendar: Calendar,
+): DomainProject {
+  let histories = releaseDissolvedAt(root.histories, [ownerId], at, calendar);
+  const back = returnsAt === null ? undefined : featureRecordAtIn(histories, ownerId, returnsAt, calendar)?.parentId;
+  if (returnsAt !== null && back !== undefined) {
+    histories = repointParentWithin(histories, [childId], ownerId, back, [{ start: returnsAt, end: null }], calendar);
+  }
+  const settled = carveAndMaterialize({ ...root, histories }, childId, ownerId, calendar);
+  return back === undefined ? settled : carveAndMaterialize(settled, childId, back, calendar);
+}
+
+/** {@link settleParentAfterAdd} の手順 2〜4。 */
+function carveAndMaterialize(
+  root: DomainProject,
+  childId: FeatureId,
+  parentId: FeatureId,
+  calendar: Calendar,
+): DomainProject {
+  let current = root;
   // 2. 既にある直轄領から削る。新しい面が覆い尽くす年の直轄領の記録は、ここで無くなる。手順 3 が、その記録に
   // あった改名を見失わず、その記録の id を新しい輪・頂点に振らないように、削る前の系列と id を取っておく。
   const historiesBefore = current.histories;

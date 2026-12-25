@@ -2,6 +2,7 @@
 // 結ぶのダイアログの予告（`ui/shell/parent-absence-notice.ts`）が、確定の前の記録に当てて数える（教訓 5.26）。純粋。
 
 import { insideAny, intersectIntervals, livePresence, mergeIntervals, type TimeInterval } from '../affiliation/interval-edit';
+import { dissolvedStayAt } from '../affiliation/dissolved-direct-domain';
 import { countedAsChildIntervals, type ExistenceIndex } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -11,7 +12,8 @@ import type { TimePoint } from '../time/time-point';
 
 /**
  * **地物 `featureId` が `at` から途切れずに居続ける区間**（合体した年からの続き。終わりの null は終わり無し。`at` に居なければ
- * undefined）。自分の歴史に書かれた記録も、上位領域の歴史の錨の中に書かれた記録も数え、直轄領は上位領域と一緒に終わる（`livePresence`）。明示の終わりでも、
+ * undefined）。自分の歴史に書かれた記録も、上位領域の歴史の錨の中に書かれた記録も数える。上位領域が終わった後の年の直轄領は、
+ * 上位領域が戻って直轄領に戻る年で止める（`affiliation/dissolved-direct-domain.ts`）。明示の終わりでも、
  * 中身の無い歴史の錨（形を無くした年）でも、そこで止まる（B504）。`at` に効いている錨の書かれた終わりだけを見ると、次の 2 つの
  * 形で取りこぼす。
  * - 地物が `at` より後に錨を持つ（形を変えた年など）。「この年で終了する」は終わりを最後の錨に
@@ -29,7 +31,9 @@ export function mergeRunAt(
   calendar: Calendar,
 ): TimeInterval | undefined {
   const within = livePresence(histories, featureId, calendar).find((iv) => insideAny(at, [iv], calendar));
-  return within === undefined ? undefined : { start: at, end: within.end };
+  if (within === undefined) return undefined;
+  const returnsAt = dissolvedStayAt(histories, featureId, at, calendar)?.returnsAt ?? null;
+  return { start: at, end: returnsAt !== null && insideAny(returnsAt, [within], calendar) ? returnsAt : within.end };
 }
 
 /**
@@ -77,7 +81,7 @@ export function mergeTargetReturns(
     const run = mergeRunAt(histories, featureId, at, calendar);
     if (run === undefined || run.end === null) return [];
     const end = run.end;
-    const back = livePresence(histories, featureId, calendar).find((iv) => compare(iv.start, end, calendar) >= 0);
-    return back === undefined ? [] : [{ featureId, at: back.start }];
+    const back = livePresence(histories, featureId, calendar).find((iv) => iv.end === null || compare(end, iv.end, calendar) < 0);
+    return back === undefined ? [] : [{ featureId, at: compare(back.start, end, calendar) > 0 ? back.start : end }];
   });
 }
