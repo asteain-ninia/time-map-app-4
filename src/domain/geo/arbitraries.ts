@@ -36,7 +36,7 @@ export function equatorKmArb(): fc.Arbitrary<number> {
 }
 
 /**
- * [0, 0.1] の範囲の扁平率。「扁平率が球に縮退する」性質を検証するため、f = 0 の球のケースを必ず
+ * [0, 0.1] の範囲の扁平率。「扁平率 0 なら球の計算に一致する」性質を検証するため、f = 0 の球のケースを必ず
  * 含める。
  */
 export function flatteningArb(): fc.Arbitrary<number> {

@@ -84,8 +84,8 @@ export function seamCrossingRingArb(): fc.Arbitrary<readonly WorldCoordinate[]> 
  * リングでありながら、経度を連続した値に直す処理で周回数を復元する必要がある入力となる。
  */
 export function multiWindRingArb(): fc.Arbitrary<readonly WorldCoordinate[]> {
-  // step を [30, 170] にすることで、隣接する代表経度の差を日付変更線のしきい値未満に保ちつつ、
-  // 十分な頂点数で世界を 2 周以上させる。
+  // step を [30, 170] にすることで、隣り合う頂点の連続した経度の差を 180° 未満に保つ。
+  // 頂点数と step が大きい組では世界を 2 周以上する（最小の 6 点・30° では 1 周に満たない）。
   const stepArb = fc.double({ min: 30, max: 170, noNaN: true, noDefaultInfinity: true });
   return fc
     .tuple(stepArb, fc.integer({ min: 6, max: 30 }), seamLatArb())
