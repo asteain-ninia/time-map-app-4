@@ -137,7 +137,7 @@ const ROUNDING_DEG2 = 5000 / 1e7;
 const { Inside } = POINT_LOCATION;
 
 describe('種を固定した乱数の形', () => {
-  it('和・差・積: 点の内外が論理の答えと一致し、面積の和が合い、余分な頂点ができない', () => {
+  it('和・差・積: 点の内外が論理の答えと一致し、面積の和が合い、増える頂点は交点だけ（6 点以上の海岸線）', () => {
     const planet = createGeoParams(40000, 0.003);
     const seen = { union: 0, difference: 0, intersection: 0, circling: 0, ordinary: 0, noOuter: 0 };
     for (let seed = 1; seed <= 400; seed += 1) {
@@ -220,7 +220,7 @@ describe('種を固定した乱数の形', () => {
     expect(Math.min(seen.within, seen.overlap, seen.apart)).toBeGreaterThan(10);
   }, 60_000);
 
-  it('分割: どの点もちょうど 1 つの片に入り、面積の和が合い、元の頂点が残り、片を足すと元へ戻る', () => {
+  it('分割: どの点もちょうど 1 つの片に入り、面積の和が合い、元の頂点が残り、片を足すと同じ土地と輪の種類へ戻る', () => {
     const seen = { divided: 0, notDivided: 0, poleCorner: 0, crossed: 0 };
     for (let seed = 2001; seed <= 2400; seed += 1) {
       const random = seeded(seed);

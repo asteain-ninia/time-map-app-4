@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { ringCirclesWorld } from '../geo/long-edge';
 import { vertexCoordKey } from '../vertex-weld';
 import {
   combineWorldAreas,
@@ -89,6 +90,27 @@ describe('3. 和・差・積', () => {
     expect(kinds(cut)).toEqual(['north+north']);
   });
 
+  it('交点がちょうど半目盛りにあって周の写しごとに丸めが違っても、輪につながる', () => {
+    const round = land(circlingRing(points([-150, 60], [-30, 60], [100, 60]), 'north'));
+    for (let k = 0; k < 600; k += 1) {
+      const west = Math.round((-179.9 + k * 0.0823457) * 1e7) / 1e7;
+      const odd = (2 * ((k * 37) % 5000) + 1) / 1e7;
+      const wedge = land(ordinaryRing([[west, 59], [west + odd, 61], [west + 20, 61], [west + 20, 59]].map(([lon, lat]) =>
+        createCoordinate(Math.round(lon! * 1e7) / 1e7, lat!))));
+      const rest = ok(combineWorldAreas('difference', round, wedge));
+      const common = ok(combineWorldAreas('intersection', round, wedge));
+      expect(kinds(rest)).toEqual(['north']);
+      // 差と積を別々に計算しても、切り口の点は一致する。
+      const inputs = new Set(sorted([...all(round), ...all(wedge)]));
+      const cutsOf = (area: WorldArea) => sorted(all(area)).filter((key) => !inputs.has(key));
+      expect(cutsOf(common)).toHaveLength(2);
+      expect(cutsOf(rest)).toEqual(expect.arrayContaining(cutsOf(common)));
+      const pieces = ok(divideWorldArea(round, { points: wedge[0]!.outer.points, closed: true }));
+      const [a, b] = pieces.map((piece) => new Set(sorted(all([piece])))) as [Set<string>, Set<string>];
+      expect([...a].filter((key) => b.has(key))).toHaveLength(4);
+    }
+  });
+
   it('普通の面 2 つの和が世界を一周すると、一周の輪郭と一周の穴になる', () => {
     const joined = ok(combineWorldAreas('union', land(box(-120, 10, 40, 40)), land(ordinaryRing(points(
       [40, 10], [140, 10], [-120, 10], [-120, 40], [140, 40], [40, 40],
@@ -145,10 +167,51 @@ describe('3. 和・差・積', () => {
   });
 });
 
+describe('結果の書き方が決まっていない形の、いまの答え', () => {
+  const written = (area: WorldArea): string => all(area).map((p) => `${String(p.lon)},${String(p.lat)}`).join(' ');
+
+  it('1 点の輪郭を削ると、半周以上の海岸線に点が 3 つ増える', () => {
+    const bitten = ok(combineWorldAreas('difference', land(circlingRing(points([0, 60]), 'north')), land(box(10, 50, 20, 65))));
+    expect(kinds(bitten)).toEqual(['north']);
+    expect(written(bitten)).toBe('10,60 10,65 20,65 20,60 105,60 -170,60 -85,60 0,60');
+  });
+
+  it('外周を南側の輪にしていた組は、演算を通すと、赤道に近いほうを外周にする組へ変わる', () => {
+    const area = land(circlingRing(points([0, -30]), 'north'), circlingRing(points([0, 20]), 'north'));
+    const result = ok(normalizedWorldArea(area));
+    expect(result[0]!.outer).toMatchObject({ poleSide: 'south', points: points([0, 20]) });
+    const chosen = ok(normalizedWorldArea(area, () => 'north'));
+    expect(chosen[0]!.outer).toMatchObject({ poleSide: 'north', points: points([0, -30]) });
+  });
+
+  it('経線でない辺で極へ入る普通の輪は、極の線の上の点と辺を残す', () => {
+    const slanted = land(ordinaryRing(points([0, 60], [120, 60], [100, 90], [20, 90])));
+    const result = ok(combineWorldAreas('difference', slanted, land(box(40, 50, 50, 55))));
+    expect(written(result)).toBe('100,90 20,90 0,60 120,60');
+  });
+
+  it('極の線の上の 1 点へ斜めの辺で入る形と、両方の極に角を持つ半周以上の形は、書けないと答える', () => {
+    const poleCorner = { ok: false, reason: WORLD_AREA_FAILURE.PoleCorner };
+    const slanted = land(ordinaryRing(points([0, 60], [120, 60], [100, 90], [20, 90])));
+    const upright = land(ordinaryRing(points([100, 90], [150, 90], [150, 40], [0, 40])));
+    expect(combineWorldAreas('intersection', slanted, upright)).toEqual(poleCorner);
+    const between = (west: number, east: number): WorldArea =>
+      land(ordinaryRing(points([west, -90], [east, 0], [0, 90], [west, 0])));
+    expect(combineWorldAreas('union', between(0, 90), between(90, 180))).toEqual(poleCorner);
+    expect(kinds(ok(combineWorldAreas('union', between(0, 90), between(90, 170))))).toEqual(['ordinary']);
+  });
+
+  it('半周以上の幅で極に角を持つ普通の輪は、短いほうでつなぐと一周の輪と同じ読みになる', () => {
+    const wide = points([0, 60], [120, 60], [-120, 60], [0, 90]);
+    expect(ringCirclesWorld(wide)).toBe(true);
+    expect(kinds(ok(normalizedWorldArea(land(ordinaryRing(wide)))))).toEqual(['ordinary']);
+  });
+});
+
 describe('4. 分割', () => {
   const line = (...list: Pair[]) => ({ points: points(...list), closed: false });
 
-  it('海岸から極を通って海岸へ抜ける線は、極に角を持つ普通の輪郭 2 つにし、足すと元へ戻る', () => {
+  it('海岸から極を通って海岸へ抜ける線は、極に角を持つ普通の輪郭 2 つにし、足すと同じ土地の一周の輪郭になる', () => {
     const pieces = ok(divideWorldArea(cap, line([0, 20], [0, 90], [100, 20])));
     expect(kinds(pieces)).toEqual(['ordinary', 'ordinary']);
     expect(pieces.reduce((sum, piece) => sum + worldAreaDeg2([piece]), 0)).toBeCloseTo(worldAreaDeg2(cap), 4);

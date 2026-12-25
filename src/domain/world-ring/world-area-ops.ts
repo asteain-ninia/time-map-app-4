@@ -3,8 +3,11 @@
 // 集合演算は、2 つの面を何周分も展開した普通の多角形（./world-ring）で既存の関数に計算させる。戻すときは、結果の
 // 境界の辺のうち 1 周分だけを取り、経度を 360 度で畳んだ同じ点どうしをつないで輪をたどり直す。どの輪も、展開の
 // 端や周の境目と関係なく 1 度だけ現れ、たどって経度が 360 度進む輪が一周の輪郭、進まない輪が普通の輪郭になる。
-// 極の線の上の点は全部同じ 1 点（極）として扱い、極の線に沿う辺は捨てる。切るための点が無いので、結果には、元の頂点と
-// 本当の交点（と、半周以上の辺を割る点）だけが残る。
+// 極の線の上の点は全部同じ 1 点（極）として扱い、極の線に沿う辺は捨てる。切るための点は結果に残らない。
+//
+// 元の頂点と本当の交点のほかに、次の点ができる。半周以上の海岸線の辺（1〜2 点の輪郭を削った形など）は、短いほうで
+// つなぐ並びで書けないので、間に点を足す（`subdivideLongEdges`）。経線でない辺で極へ入る普通の輪は、極の線の上の
+// 両端の点をそのまま残す。
 //
 // 分割は同じたどり方を使う。面の境界に、面の中を通る線を両向きの辺として足してたどると、線の両側が別の輪になる。
 //
@@ -358,17 +361,14 @@ function areaFromEdges(
 
 // --- 3. 和・差・積 -----------------------------------------------------------
 
-/** 1 周分を取る範囲の西の端（度）。交点の丸めが周の写しで食い違ったときは、次の値で取り直す。 */
-const WINDOW_STARTS = [-180, -137.2345677, -61.7654321] as const;
-/**
- * 集合演算へ渡す展開の経度の範囲。どの {@link WINDOW_STARTS} から取っても、1 周分の辺の両端が中に入る。始点は
- * [-180, 299) にあり、辺は東へも西へも 1 周近くまで続きうる。
- */
-const DEVELOPED = { west: -540, east: 660 } as const;
+/** 1 周分の辺を取る範囲の西の端（度）。 */
+const WINDOW_WEST = -180;
+/** 集合演算へ渡す展開の経度の範囲。始点が [-180, 180) にある辺は、東へも西へも 1 周近くまで続きうる。 */
+const DEVELOPED = { west: WINDOW_WEST - LONGITUDE_PERIOD, east: WINDOW_WEST + 2 * LONGITUDE_PERIOD } as const;
 
-/** 結果の境界から、始点が [`west`, `west` + 1 周) にある辺を、土地を左に見る向きで取り出す。 */
-function boundaryEdges(area: GeoMultiPolygon, west: number, originals: readonly WorldCoordinate[]): Edge[] {
-  const from0 = toCell(west);
+/** 結果の境界から、始点が 1 周の範囲にある辺を、土地を左に見る向きで取り出す。 */
+function boundaryEdges(area: GeoMultiPolygon, originals: readonly WorldCoordinate[]): Edge[] {
+  const from0 = toCell(WINDOW_WEST);
   const edges: Edge[] = [];
   const circles = new Map<string, Edge>();
   for (const polygon of area) {
@@ -441,18 +441,12 @@ export function combineWorldAreas(
   const originals = [...pointsOf(a), ...pointsOf(b)];
   const keep = originals.map(quantizeCoordinate);
   return attempt(() => {
-    for (const west of WINDOW_STARTS) {
-      const edges = boundaryEdges(calculated.result, west, keep);
-      if (edges.length === 0) {
-        // 境界が 1 本も無い 1 周は、全部が土地か、全部が海（展開の端に余りだけが残った空の結果）。
-        const probe = createCoordinate(west + LONGITUDE_PERIOD / 2, 0);
-        if (locatePointInMultiPolygon(probe, calculated.result) === POINT_LOCATION.Outside) return [];
-        throw new Unwritable(WORLD_AREA_FAILURE.NoOuterRing);
-      }
-      const area = areaFromEdges(edges, keep, originals, chooseOuter);
-      if (area !== undefined) return area;
-    }
-    return undefined;
+    const edges = boundaryEdges(calculated.result, keep);
+    if (edges.length > 0) return areaFromEdges(edges, keep, originals, chooseOuter);
+    // 境界が 1 本も無い 1 周は、全部が土地か、全部が海（展開の端に余りだけが残った空の結果）。
+    const probe = createCoordinate(WINDOW_WEST + LONGITUDE_PERIOD / 2, 0);
+    if (locatePointInMultiPolygon(probe, calculated.result) === POINT_LOCATION.Outside) return [];
+    throw new Unwritable(WORLD_AREA_FAILURE.NoOuterRing);
   });
 }
 
