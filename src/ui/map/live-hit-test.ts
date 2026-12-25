@@ -1040,18 +1040,19 @@ export function verticesInRectangle(
   // クリックの当たり判定と同じ `drawnLonOffsets` の列挙に使う周回フレームを作る（単一の真実源）。
   // 矩形範囲選択にはカーソル位置が無いため、調べる周回の範囲を矩形自身の経度範囲の中央に合わせ、
   // `cursorLon` に矩形の中央を渡す。
-  // 半径の引数には、矩形の半幅（度）に既定のつかみ半径（度）を足した値を渡す。
-  // `buildWrapFrame` はこの値をピクセルとして扱い、さらに zoom で割って `marginDeg` にするため、
-  // `marginDeg` は矩形の半幅とは一致しない。それでも `drawnLonOffsets` が範囲を前後に 1 周ずつ
-  // 広げるので、矩形の半幅が 360° 以下なら、矩形内に入る複製は落ちない。
+  // `buildWrapFrame` の半径は画素単位なので、矩形の半幅（度）を zoom で画素へ変換してから
+  // 既定のつかみ半径（画素）を足す。これで逆変換後の余白が矩形の半幅を覆う。
+  // 捕捉したポインターを画面外まで引くと、矩形の中央が描画領域から離れることもある。
+  // 度をそのまま渡すと、前後 1 周の安全策でも画面内にある複製を落としうる。
+  // 最後の経緯度による包含判定は従来どおりで、余白そのものを選択範囲には含めない。
   const boxCenterLon = (lonMin + lonMax) / 2;
   const boxHalfWidthDeg = (lonMax - lonMin) / 2;
   const zoom = input.wrap?.camera.zoom;
-  const grabMarginDeg =
+  const boxHalfWidthPx =
     zoom !== undefined && Number.isFinite(zoom) && zoom > 0
-      ? DEFAULT_HIT_RADIUS_PX / zoom
+      ? boxHalfWidthDeg * zoom
       : 0;
-  const wrap = buildWrapFrame(input.wrap, boxCenterLon, boxHalfWidthDeg + grabMarginDeg);
+  const wrap = buildWrapFrame(input.wrap, boxCenterLon, boxHalfWidthPx + DEFAULT_HIT_RADIUS_PX);
 
   // 矩形範囲選択で選ぶ単一の所有地物（FR-81）を決める。矩形内に頂点を持つ最初の掴める所有地物を
   // 採用し、その所有地物の矩形内頂点だけを集める。緯度が矩形内にあり、かつ経度の ±360° のいずれかの
