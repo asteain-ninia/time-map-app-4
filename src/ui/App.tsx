@@ -1825,9 +1825,8 @@ export function App(): JSX.Element {
   // NOTE: the FR-88 vertex-delete branch below overrides this whenever a vertex is
   // selected; this paragraph describes only the no-vertex feature-delete branch.
   // The handler deletes the ACTIVE feature (FR-79 / FR-85「選択中の地物を削除します」)
-  // through U31's indivisible 全錨 delete (sweep 全時間軸 + 双方向参照掃除 + 空集約の
-  // 連鎖剪定, FR-41 / FR-35) — the SAME pure {@link createDeleteFeatureCommand} the
-  // (future) プロパティ削除ボタン also routes through (single truth source, 教訓 5.30),
+  // through U31's indivisible 全錨 delete (`deleteFeatureFromHistories`, FR-41 / FR-35) —
+  // the SAME one the プロパティ削除ボタン also routes through (single truth source, 教訓 5.30),
   // wrapped by `tryCreateDeleteFeatureCommandForRoot` into the SAME whole-state-swap
   // command shape add / knife / edit commits use, then recorded as ONE undo unit via
   // `recordCommand` (教訓 5.11 / 5.24): an absent target builds no command (no幽霊
