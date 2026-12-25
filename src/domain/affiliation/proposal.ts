@@ -43,6 +43,7 @@ import {
   stageMayComeFromMidEdge,
   type DirectDomainMintPorts,
 } from '../promotion';
+import { withCrossingsOnEdges } from '../promotion/direct-domain-crossings';
 import {
   AFFILIATION_REJECT,
   isLegalNewParent,
@@ -485,7 +486,12 @@ export function buildAffiliationProposalForTargets(
   const presentInSomeYear = new Set<FeatureId>();
   for (const f of features) if (f.parentId !== undefined && !byId.has(f.parentId)) presentInSomeYear.add(f.parentId);
   const validationStore = validationVertexStore(options.vertexStore, dd.newVertices);
-  const validation = validateHierarchy(synced.inSlice, {
+  // 直轄領のために採番した頂点（上位領域の辺と下位領域の辺の交点）は、確定が下位領域の辺にも入れる。検査も入れた形で
+  // 行う。入れないと、目盛りへ丸めた交点と下位領域のまっすぐな辺がわずかに重なり、和を作れないことがある（B641）。
+  const crossings = dd.newVertices.filter((v) => options.vertexStore?.byId.has(v.id) !== true);
+  const inSlice =
+    validationStore === undefined ? synced.inSlice : withCrossingsOnEdges(synced.inSlice, crossings, validationStore);
+  const validation = validateHierarchy(inSlice, {
     presentInSomeYear,
     ...(validationStore !== undefined ? { vertexStore: validationStore } : {}),
   });

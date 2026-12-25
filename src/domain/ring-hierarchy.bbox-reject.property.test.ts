@@ -1,24 +1,10 @@
-// U07 (S3e) — the sound bbox EARLY-REJECTS added to validateGeometry must be
-// result-preserving (完全不変). The optimization has three parts:
-//   1. ring-level strict-disjoint skip in the sibling/enclave loop (前任申し送り);
-//   2. the per-edge AABB reject inside ringsProperlyCross (the blessed
-//      geometry/predicates.ts ringSelfIntersects pattern) — this attacks the
-//      MEASURED hotspot (hole-vs-parent containment over a multi-thousand-vertex
-//      coastline), which the 申し送り mis-attributed to the enclave O(k²);
-//   3. splitting the old `ringContains` so the hole-containment branch reuses the
-//      crossing verdict the caller already holds, instead of re-running the same
-//      O(hole·parent) crossing test a second time.
+// U07 (S3e) — the sound ring-level bbox EARLY-REJECT in validateGeometry's
+// sibling/enclave loop must be result-preserving (完全不変). `{ exhaustive: true }`
+// turns it off, so fast == exhaustive proves it. 輪どうしの関係そのものの答えは
+// `ring-hierarchy.area-oracle.property.test.ts` と `geometry/ring-relation.test.ts` が正解と突き合わせる。
 //
-// WHAT EACH ORACLE COVERS (Codex LOW-2 precision): `{ exhaustive: true }` disables
-// ONLY the bbox rejects (1) and (2) — both modes run the SAME post-(3) control
-// flow, so the fast==exhaustive comparison proves (1)+(2) are result-preserving but
-// is NOT an oracle for (3). Optimization (3) is an algebraic identity (in the
-// no-cross branch the old `ringContains` reduced to the vertex test, because its
-// internal second `ringsProperlyCross(hole, parent)` call repeated the exact call
-// the caller had just seen return false); that identity is pinned EMPIRICALLY by
-// the dedicated property at the bottom of this file, which replays the OLD
-// pre-split control flow verbatim (second cross call included) as a test-local
-// reference and compares hole classifications.
+// The last property in this file compares hole classification with an independent
+// all-pairs reference (every edge pair, every vertex) over rectangular parents.
 //
 // The main property pins that the fast path (rejects ON, the production default)
 // returns the SAME RingValidationResult — same `valid`, same violation kinds/ids,
@@ -356,35 +342,28 @@ describe('bbox skip collapses the sibling/enclave O(k^2) kernel calls', () => {
     expect(counter.count).toBe(0); // fully spread: every pair skipped by the bbox
 
     // The exhaustive reference runs every kernel and reaches the same verdict.
+    // 1 組は、揃えた位置と、経度 1 周ずつずらした両隣の、3 つの位置で比べる（B615）。
     const refCounter = { count: 0 };
     const ref = validateGeometry(shape, store, { exhaustive: true, overlapKernelCounter: refCounter });
-    expect(refCounter.count).toBe(allPairs);
+    expect(refCounter.count).toBe(allPairs * 3);
     expect(ref).toEqual(res);
   });
 });
 
-// --- optimization (3): the ringContains split vs the OLD control flow, verbatim ---
+// --- 穴と親の判定 == 全部の辺の組と全部の頂点を調べた答え --------------------------
 //
-// `{ exhaustive: true }` cannot exercise this (both modes share the post-split flow),
-// so we replay the PRE-SPLIT part (a) control flow as a test-local reference:
-//
-//   old:  if (cross(holeGeo, parentGeo))                 -> HoleCrossesParent
-//         else if (!oldRingContains(parentGeo, holeGeo)) -> HoleNotContained
-//   where oldRingContains(outer, inner) =
-//         every inner vertex not strictly Outside outer
-//         AND !cross(inner, outer)   // the REDUNDANT second call the split removed
-//
-// In the else branch that second `cross(inner, outer)` repeats the exact same call
-// (same symmetric edge sweep, same argument pair (holeGeo, parentGeo)) that just
-// returned false, so the reference provably classifies every hole identically —
-// the property below pins that identity empirically over generated contained /
-// crossing / outside / touching / degenerate holes.
+//   交差する辺の組がある        -> HoleCrossesParent
+//   無くて、外にある頂点がある  -> HoleNotContained
 //
 // The reference reads the RAW stored coordinates, which equals what validateGeometry
 // compares only when resolveRing + world-turn alignment are the identity; the
 // generator is therefore constrained to that regime: integer coordinates
 // (quantization = identity), no seam folding and |lon| ≤ 85 (unwrap = identity,
 // anchor gap < 180° so the alignment shift is 0).
+//
+// 親は長方形（凸）に限る。凸な親では、交差も外の頂点も無い穴の辺が親の外を通ることは無いので、
+// 「辺が親の凹みの外を通る」の条件（B614）はこの照合の答えを変えない。凹んだ親の検査は
+// `ring-hierarchy.boundary-contact.test.ts` にある。
 
 function crossExhaustiveRef(a: GeoRing, b: GeoRing): boolean {
   const an = a.length;
@@ -405,12 +384,10 @@ function crossExhaustiveRef(a: GeoRing, b: GeoRing): boolean {
   return false;
 }
 
-/** The OLD `ringContains`, verbatim: vertex probe + the (redundant) second cross. */
-function oldRingContainsRef(outer: GeoRing, inner: GeoRing): boolean {
+function noVertexOutsideRef(outer: GeoRing, inner: GeoRing): boolean {
   for (const v of inner) {
     if (pointInPolygon(v, [outer]) === POINT_LOCATION.Outside) return false;
   }
-  if (crossExhaustiveRef(inner, outer)) return false;
   return true;
 }
 
@@ -424,7 +401,7 @@ interface PartAClassification {
   readonly relatedRingId: string;
 }
 
-describe('optimization (3): hole classification equals the OLD pre-split control flow (property)', () => {
+describe('hole classification equals the all-pairs reference (property)', () => {
   const holeArb = fc.record({
     x0: fc.integer({ min: -25, max: 55 }),
     y0: fc.integer({ min: -25, max: 55 }),
@@ -433,7 +410,7 @@ describe('optimization (3): hole classification equals the OLD pre-split control
     variant: ringVariantArb,
   });
 
-  it('fast path part (a) verdicts == old ringContains control flow, hole by hole', () => {
+  it('validateGeometry verdicts == all-pairs reference, hole by hole', () => {
     fc.assert(
       fc.property(
         fc.record({
@@ -477,7 +454,7 @@ describe('optimization (3): hole classification equals the OLD pre-split control
               relatedRingId: String(v.relatedRingId),
             }));
 
-          // OLD control flow on the raw rings, in the same hole order.
+          // The reference on the raw rings, in the same hole order.
           const parentGeo: GeoRing = parentPts.map(([lon, lat]) => createCoordinate(lon, lat));
           const expected: PartAClassification[] = [];
           holePts.forEach((pts, i) => {
@@ -488,7 +465,7 @@ describe('optimization (3): hole classification equals the OLD pre-split control
                 ringId: `H${i}`,
                 relatedRingId: 'P',
               });
-            } else if (!oldRingContainsRef(parentGeo, holeGeo)) {
+            } else if (!noVertexOutsideRef(parentGeo, holeGeo)) {
               expected.push({
                 kind: RING_VIOLATION.HoleNotContained,
                 ringId: `H${i}`,

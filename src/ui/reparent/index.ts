@@ -41,6 +41,5 @@ export {
   ReparentToolController,
   NO_REPARENT_DRAW_SINK,
   type ReparentToolControllerProps,
-  type ResolveShapes,
   type ReparentDrawSink,
 } from './ReparentToolController';

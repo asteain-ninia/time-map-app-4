@@ -72,7 +72,7 @@ import {
   returnToViewMode,
   listedFeatureCount,
 } from '../helpers';
-import { SCENE_MARGIN, assertClickable, placeSquareScene, fitHalf } from './scene-layout';
+import { SCENE_MARGIN, assertClickable, placeSquareScene, fitHalf, scaleSiblingSquares } from './scene-layout';
 
 import { commitExplorationFace, type ExplorationFaceOptions } from './explore-add-flow';
 import { gridCellAtScreen, prepareExplorationGrid } from './explore-grid-flow';
@@ -506,25 +506,35 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       const bigRes = await commitFace(page, exCx, exCy, exHalf, { name: 'exclave-parent' });
       if (bigRes === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       const multiHoleOk = bigRes === 'committed';
+      // 1面目ができても親候補の末尾は親とは限らない（第71）。
+      const exParentId = multiHoleOk ? await activeFeature(page) : '';
+      if (multiHoleOk) expect(exParentId).not.toBe('');
       if (!multiHoleOk) record('exclave-parent-not-committed', `exclave-parent outcome=${bigRes}`);
       await shot(page, 'exclave-parent');
 
       // Two inner faces (holes) nested INSIDE the big parent.
-      const innerHalf = 40;
-      const innerL: readonly [number, number] = [exCx - 72, exCy];
-      const innerR: readonly [number, number] = [exCx + 72, exCy];
+      const { half: innerHalf, offset: innerOff } = scaleSiblingSquares(exHalf, 130, 40, 72);
+      expect(exHalf - innerOff - innerHalf, 'r4: 子の外辺と親の境界の余裕').toBeGreaterThan(0);
+      expect(innerOff - innerHalf, 'r4: 左右の子の間隔').toBeGreaterThan(0);
+      const innerL: readonly [number, number] = [exCx - innerOff, exCy];
+      const innerR: readonly [number, number] = [exCx + innerOff, exCy];
       let innerCommitted = 0;
+      const innerIds: string[] = [];
       let leftInnerId = '';
       if (multiHoleOk) {
         for (let i = 0; i < 2; i += 1) {
           const off = i === 0 ? innerL : innerR;
           const r = await commitFace(page, off[0], off[1], innerHalf, {
-            chooseLastParent: true,
+            parentId: exParentId,
             name: `exclave-inner-${i + 1}`,
           });
           if (r === 'committed') {
+            const id = await activeFeature(page);
+            expect(id).not.toBe(exParentId);
+            expect(innerIds).not.toContain(id);
+            innerIds.push(id);
             innerCommitted += 1;
-            if (i === 0) leftInnerId = await activeFeature(page);
+            if (i === 0) leftInnerId = id;
           }
           else if (r === 'conflict') {
             record('exclave-inner-conflict', `inner ${i + 1} paused on conflict modal`);
@@ -535,7 +545,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
           await checkCamera(page, `exclave-inner-${i + 1}`);
         }
       }
-      record('exclave-inners', `committed ${innerCommitted}/2 inner exclave faces`);
+      record('exclave-inners', `committed ${innerCommitted}/2 inner exclave faces; parent=${exParentId}, children=${innerIds.join(',')}`);
       await shot(page, 'exclave-built');
       const countAfterExBuild = await checkParity(page, 'after-exclave-build');
 

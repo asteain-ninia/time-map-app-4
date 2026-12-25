@@ -85,6 +85,27 @@ export function ringNestingRestrictedSyntax() {
   ];
 }
 
+// ---- §5.44 輪どうしの関係（収まる・重なる）の写しを作らない ----
+
+/** 輪が輪に収まるか・土地が重なるかを決める唯一の置き場。ここだけが同じ名前を定義できる。 */
+export const RING_RELATION_OWNER_FILE = 'src/domain/geometry/ring-relation.ts';
+
+/**
+ * ESLint の no-restricted-syntax に渡す条件。輪どうしの関係の写しを、使われてきた名前で止める（重なりの判定が
+ * 集合演算の結果の検査と輪の入れ子の検査の 2 か所にあり、片方だけを直して B613 と B635 に分かれた）。
+ * テストは後の段が規則を上書きするので、照合用の自前の関数を持てる。別の名前で書いた写しは拾えない。
+ */
+export function ringRelationRestrictedSyntax() {
+  const message =
+    '輪が輪に収まるか・土地が重なるかは src/domain/geometry/ring-relation.ts の関数を使い、写しを作らない（開発ガイド §5.44）';
+  const names =
+    '/^(ringsOverlap|piecesSolidOverlap|landsOverlap|ringsProperlyCross|ringContainment|ringStrictlyContains|ringLiesWithinRing)$/';
+  return [
+    { selector: `FunctionDeclaration[id.name=${names}]`, message },
+    { selector: `VariableDeclarator[id.name=${names}]`, message },
+  ];
+}
+
 // ---- §5.44 面積・長さ・距離の写しを作らない（B325） ----
 
 /** 面積・線の長さ・距離を測る唯一の置き場。ここだけが同じ名前を定義できる。 */
@@ -164,7 +185,7 @@ export function reactWheelRestrictedSyntax() {
  * 「中に無い」と読む（B109。bughunt2 でも結合と刃物で同じ形を直した）。輪どうしは
  * `ringStrictlyContains` を使う。走査は `src/test-support/test-lesson-rules.test.ts`。
  */
-export const POINT_CONTAINMENT_PREDICATES = ['pointInPolygon', 'locatePointInMultiPolygon'];
+export const POINT_CONTAINMENT_PREDICATES = ['pointInPolygon', 'pointInCells', 'locatePointInMultiPolygon'];
 /** 走査の例外の注記。直前の行に `// 1 点の判定: 理由` と書く。 */
 export const FIRST_VERTEX_PROBE_NOTE = '1 点の判定:';
 

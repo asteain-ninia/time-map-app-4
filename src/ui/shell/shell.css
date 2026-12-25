@@ -3036,16 +3036,27 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  * 地図には届かない ―― 旧版は幅 320px を右 12px に置いていたので、280px の右パネルから
  * **地図セルへ 52px はみ出し**、地図の中のズーム 3 ボタンを 5 つの窓の大きさすべてで
  * 覆っていた（実測）。地図に重なる DOM を作らなければ、K-2 の型の事故は起こり得ない。 */
+/* **高さは右サイドバーの列の中に収める**（B598）。下端で留めて上へ伸ばすだけだと、800×600 の窓では手順が
+ * 列の高さに入らず、題名が窓の上へ出て、アプリバーの編集ロックも覆った。上限は、窓からアプリバー・
+ * オプションバー・時間軸・ステータスバーを引いた残り（＝列の高さ）から上下の 12px を引いた値で、
+ * 入り切らないときは手順だけを巻き取る（題名と、閉じるボタンの列は残す）。 */
 .first-run-guide {
   position: absolute;
   right: 12px;
   bottom: calc(var(--shell-status-h) + var(--shell-timeline-h) + 12px);
   width: calc(var(--shell-sidebar-w) - 24px);
+  max-height: calc(100% - var(--shell-appbar-h) - var(--shell-optionbar-h) - var(--shell-timeline-h) - var(--shell-status-h) - 24px);
+  display: flex;
+  flex-direction: column;
   z-index: 30;
   pointer-events: none;
 }
 
 .first-run-guide__panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  box-sizing: border-box;
   pointer-events: auto;
   padding: 10px 12px;
   background: var(--c-surface);
@@ -3056,11 +3067,15 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .first-run-guide__panel h3 {
+  flex: 0 0 auto;
   margin: 0 0 6px;
   font-size: var(--font-size-heading);
 }
 
 .first-run-guide__panel ol {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   margin: 0;
   padding-left: 16px;
   display: flex;
@@ -3069,6 +3084,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .first-run-guide__panel__actions {
+  flex: 0 0 auto;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
