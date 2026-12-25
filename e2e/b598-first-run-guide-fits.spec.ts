@@ -78,6 +78,13 @@ for (const size of [
 
       // 手順は案内の中で最後まで読める（入り切らないときは、手順だけを巻き取る）。
       const steps = guide.locator('ol');
+      if (size.height === 600) {
+        // いちばん低い窓では手順が入り切らない。入り切っていると、下の巻き取りは何も確かめない。
+        expect(
+          await steps.evaluate((el) => el.scrollHeight - el.clientHeight),
+          `${label}: 手順が入り切っている`,
+        ).toBeGreaterThan(0);
+      }
       await steps.evaluate((el) => {
         el.scrollTop = el.scrollHeight;
       });

@@ -116,12 +116,28 @@ test('B592: 1366×768 で上位領域の一覧が出ていても、説明は巻�
     expect(foot.top - before.bottom).toBeLessThanOrEqual(24);
     expect(await frontAtCenter(page.getByTestId('reparent-options-confirm'))).toBe(true);
 
+    // 選ぶ部分が入り切らない形（新しい上位領域を、別の上位領域の下に作成する）にして、選ぶ部分だけが巻き取りになる
+    // ことを確かめる。入り切っていると、下の「巻き取っても動かない」は何も確かめない。
+    await page.getByTestId('reparent-parent-create').click();
+    await page.getByTestId('reparent-parent-create-name').fill('新しい国');
+    await page.getByTestId('reparent-create-terminal-under').click();
+    await expect(page.getByTestId('reparent-create-terminal-pick-item-c')).toBeVisible();
+    expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+    expect(await dialog.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    const fixedPreview = await boxOf(preview);
+    const fixedFooter = await boxOf(footer);
+    expect(wholeInside(fixedPreview, await boxOf(dialog))).toBe(true);
+    expect(fixedPreview.bottom).toBeLessThanOrEqual(fixedFooter.top + 0.5);
+    expect(await frontAtCenter(preview.locator('li').first())).toBe(true);
+
     // 選ぶ部分をいちばん下まで巻き取っても、説明と確定の列は動かない。
     await body.evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
-    expect(await boxOf(preview)).toEqual(before);
-    expect(await boxOf(footer)).toEqual(foot);
+    expect(await body.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    expect(await boxOf(preview)).toEqual(fixedPreview);
+    expect(await boxOf(footer)).toEqual(fixedFooter);
+    expect(await frontAtCenter(preview.locator('li').first())).toBe(true);
   } finally {
     await app.close();
   }
@@ -150,6 +166,8 @@ test('B592: 800×600 でも、説明の最初の行が見え、確定と上位�
     expect(await frontAtCenter(preview.locator('li').first())).toBe(true);
     expect(await frontAtCenter(page.getByTestId('reparent-options-confirm'))).toBe(true);
 
+    // この大きさでは選ぶ部分が入り切らず、選ぶ部分だけが巻き取りになっている。
+    expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
     // 選ぶ部分には、一覧の行を押せる高さが残っている。
     const bodyBox = await boxOf(body);
     expect(bodyBox.bottom - bodyBox.top).toBeGreaterThanOrEqual(84);

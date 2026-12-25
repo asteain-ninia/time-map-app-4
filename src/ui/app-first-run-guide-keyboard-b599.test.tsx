@@ -47,9 +47,10 @@ function mountWithGuide(): Promise<AppBench> {
 const nameOf = (el: Element | null): string =>
   el === null ? '(なし)' : (el.getAttribute('data-testid') ?? `${el.tagName.toLowerCase()}:${el.getAttribute('aria-label') ?? el.textContent ?? ''}`);
 
+type User = ReturnType<typeof userEvent.setup>;
+
 /** Tab を押し続け、焦点が `testId` に届くまでに通った部品の名前を返す。届かなければ、通った順を添えて落とす。 */
-async function tabUntil(testId: string, limit: number): Promise<readonly string[]> {
-  const user = userEvent.setup();
+async function tabUntil(user: User, testId: string, limit: number): Promise<readonly string[]> {
   const seen: string[] = [];
   for (let i = 0; i < limit; i += 1) {
     await user.tab();
@@ -65,7 +66,9 @@ describe('B599: 最初の案内はキーボードだけで閉じられる', () =
     const app = await mountWithGuide();
     expect(app.has('first-run-guide')).toBe(true);
 
-    const path = await tabUntil('first-run-guide-dismiss', 300);
+    // 打鍵のあいだの待ちは要らない（40 回以上押すので、待つと遅い）。
+    const user = userEvent.setup({ delay: null });
+    const path = await tabUntil(user, 'first-run-guide-dismiss', 300);
     // 同じ部品に 2 回止まっていない（途中で Tab を止める処理・焦点を戻す処理が無い）。
     expect(new Set(path).size, path.join(' → ')).toBe(path.length);
     // 案内は画面のいちばん手前の層にあり、DOM の最後に並ぶので、ほかの部品を全部通った後に届く。
@@ -75,7 +78,6 @@ describe('B599: 最初の案内はキーボードだけで閉じられる', () =
       expect(path, before).toContain(before);
     }
 
-    const user = userEvent.setup();
     await user.tab();
     expect(nameOf(document.activeElement)).toBe('first-run-guide-close');
     await user.keyboard('{Enter}');
@@ -83,5 +85,6 @@ describe('B599: 最初の案内はキーボードだけで閉じられる', () =
     expect(app.has('first-run-guide')).toBe(false);
     // 今回だけ閉じる。設定は変更しない。
     expect(app.store.getState().appSettings.showFirstRunGuide).toBe(true);
-  });
+    // App を丸ごと描いて 40 回以上打鍵するので、ほかの検査と並んで回ると既定の 5 秒を超える。
+  }, 30_000);
 });
