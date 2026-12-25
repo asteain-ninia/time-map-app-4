@@ -132,7 +132,9 @@ describe('作業リストの送り先がないときは不在地物を選ばな�
     expect(active(app)).toBe('x');
     await app.click('bundle-only-unfinished');
     expect(app.text('unified-list-count')).toBe('0 / 4件');
-    expect(rows()).toEqual([]);
+    // 作業リストに無くても、選択中の地物の行は残る（B688）。
+    expect(rows()).toEqual(['x']);
+    expect(app.has('ledger-outside-filter-x')).toBe(true);
     await expectNoSelectionChange(app, () => app.click(`bundle-${dir}`));
     expect(app.text('property-title-name')).toBe('その他');
     expect(app.has('property-absent-year')).toBe(false);
@@ -193,11 +195,14 @@ describe('作業リストの送り先がないときは不在地物を選ばな�
     await step(app, 'next', 'b', 1);
     await app.click('bundle-only-unfinished');
     await rename(app, 'b', '正式B');
-    expect(rows()).toEqual(['a', 'c', 'd']);
+    // 編集済みになっても、選択中は行が残る。次へ進むと消える（B688）。
+    expect(rows()).toEqual(['a', 'b', 'c', 'd']);
+    expect(app.has('ledger-outside-filter-b')).toBe(true);
     expect(active(app)).toBe('b');
     expect(cursor(app)).toBe(1);
     expect(app.text('unified-list-count')).toBe('3 / 4件');
     await step(app, 'next', 'c', 2);
+    expect(rows()).toEqual(['a', 'c', 'd']);
     await step(app, 'prev', 'b', 1);
     await app.click('bundle-only-unfinished');
     expect(app.has('ledger-done-b')).toBe(true);
