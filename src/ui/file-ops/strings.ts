@@ -223,6 +223,9 @@ export const REPAIR_STRINGS = {
    */
   movedToOwnSeries: (count: number): string =>
     `下位領域 ${String(count)} 件の記録を、それぞれの歴史の錨へ移動しました。`,
+  /** B324: 確認板では聞かず、開いた後に件数だけ知らせる。 */
+  unsharedSeams: (count: number): string =>
+    `${INCONSISTENCY_LABEL_TEXT.unsharedSeam} ${String(count)} 件をそのまま残しました。`,
   /** Field labels for one inconsistency row. */
   fieldTime: '作中時刻',
   fieldRange: '時間範囲',
