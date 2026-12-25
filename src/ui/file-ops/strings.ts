@@ -111,6 +111,9 @@ export const OVERWRITE_STRINGS = {
   cancel: 'キャンセル',
   /** 状態行に出す結果（成功）。 */
   saved: (fileName: string): string => `保存しました（${fileName}）`,
+  /** 状態行に出す結果（保存はできたが、バックアップの世代を作れなかった。B612）。 */
+  savedWithoutBackup: (fileName: string): string =>
+    `保存しました（${fileName}）。バックアップは作成できませんでした。保存先の空き容量を確認してください。`,
   /** 状態行に出す結果（利用者がやめた）。 */
   cancelled: '保存をキャンセルしました。ファイルは変更されていません。',
   /**

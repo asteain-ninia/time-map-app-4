@@ -952,9 +952,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // 起こしていない操作で上書きしない）。更新するのは「最終保存」枠だけ。
         // A6: 別の文書へ移ったあとの完了も、いまの文書の状態行には書かない。
         if (info.origin === 'manual' && sameDocument) {
-          statusMessagesRef.current?.success(
-            OVERWRITE_STRINGS.saved(fileNameOf(path) ?? path),
-          );
+          const name = fileNameOf(path) ?? path;
+          if (info.backupFailed) statusMessagesRef.current?.notice(OVERWRITE_STRINGS.savedWithoutBackup(name));
+          else statusMessagesRef.current?.success(OVERWRITE_STRINGS.saved(name));
         }
       },
       // The SINGLE dirty basis (spec §B): the store's projectDirty, set by BOTH
