@@ -365,7 +365,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
     expect(result.histories.map((h) => String(h.featureId))).toEqual(['A']);
   });
 
-  function resolveAt(root: DomainRoot, year: number, priority: string, adjust: string) {
+  function resolveAt(root: DomainRoot, year: number, priority: string, adjust: string, laterSlices: readonly number[] = []) {
     let n = 0;
     const access = {
       getRoot: () => root,
@@ -380,7 +380,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
         from: timePointYear(year),
         spans: [{ from: timePointYear(year), until: null }],
       },
-      slices: [timePointYear(year)],
+      slices: [year, ...laterSlices].map((y) => timePointYear(y)),
       a: { featureId: asFeatureId(priority), displayName: priority },
       b: { featureId: asFeatureId(adjust), displayName: adjust },
       overlap: [],
@@ -431,6 +431,135 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
     expect(idsAt(result, 1400)).toEqual(['A', 'P']);
     expect(idsAt(result, 1500)).toEqual(['N']);
     expect(idsAt(result, 2000)).toEqual(['N']);
+    expect(checkConsistency(result, CAL).inconsistencies).toEqual([]);
+    expect(checkBeforeSave(result, CAL)).toEqual([]);
+  });
+
+  // B661: 全部覆われて存在しなくなった面は、残した側の形が変わる次の切れ目で、覆われていない所だけで戻る。
+  const box = (p: string, west: number, south: number, east: number, north: number): Vertex[] =>
+    [vertex(`${p}0`, west, south), vertex(`${p}1`, east, south), vertex(`${p}2`, east, north), vertex(`${p}3`, west, north)];
+  const ringOf = (p: string): string[] => [0, 1, 2, 3].map((i) => `${p}${String(i)}`);
+  const lonsAt = (root: DomainRoot, id: string, year: number): number[] => {
+    const feature = featuresAt(root, timePointYear(year)).find((f) => String(f.id) === id);
+    if (feature === undefined) return [];
+    const store = verticesAt(root, timePointYear(year));
+    return [...new Set(referencedVertexIds(feature).map((v) => store.byId.get(v)?.coordinate.lon ?? Number.NaN))].sort((a, b) => a - b);
+  };
+  const startsOf = (root: DomainRoot, id: string): number[] =>
+    root.histories.find((h) => String(h.featureId) === id)?.series.entries.map((e) => e.start.year) ?? [];
+
+  it('全部覆われた面は、残した側が縮む切れ目から、覆われていない所だけで戻る（B661）', () => {
+    const root: DomainRoot = {
+      histories: [
+        history('A', [[1000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 20, 20)], [2000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 10, 20)]]),
+        history('B', [[1500, leaf('B', 'B', ringOf('b')), box('b', 5, 5, 15, 15)]]),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const result = resolveAt(root, 1500, 'A', 'B', [2000]);
+    expect(result).toBeDefined();
+    if (result === undefined) return;
+    expect(idsAt(result, 1500)).toEqual(['A']);
+    expect(idsAt(result, 1999)).toEqual(['A']);
+    expect(idsAt(result, 2000)).toEqual(['A', 'B']);
+    expect(lonsAt(result, 'B', 2000)).toEqual([10, 15]);
+    expect(startsOf(result, 'B')).toEqual([2000]);
+    expect(checkConsistency(result, CAL).inconsistencies).toEqual([]);
+    expect(checkBeforeSave(result, CAL)).toEqual([]);
+  });
+
+  it('次の切れ目でもまだ全部覆われていれば、その次の切れ目まで存在しない（B661）', () => {
+    const root: DomainRoot = {
+      histories: [
+        history('A', [
+          [1000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 20, 20)],
+          [2000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 18, 20)],
+          [2500, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 10, 20)],
+        ]),
+        history('B', [[1500, leaf('B', 'B', ringOf('b')), box('b', 5, 5, 15, 15)]]),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const result = resolveAt(root, 1500, 'A', 'B', [2000, 2500]);
+    expect(result).toBeDefined();
+    if (result === undefined) return;
+    expect(idsAt(result, 1500)).toEqual(['A']);
+    expect(idsAt(result, 2000)).toEqual(['A']);
+    expect(idsAt(result, 2499)).toEqual(['A']);
+    expect(idsAt(result, 2500)).toEqual(['A', 'B']);
+    expect(lonsAt(result, 'B', 2500)).toEqual([10, 15]);
+    expect(startsOf(result, 'B')).toEqual([2500]);
+    expect(checkConsistency(result, CAL).inconsistencies).toEqual([]);
+    expect(checkBeforeSave(result, CAL)).toEqual([]);
+  });
+
+  it('前の年から居る面は、覆われる期間だけ存在しない（B661）', () => {
+    const root: DomainRoot = {
+      histories: [
+        history('A', [[1500, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 20, 20)], [2000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 10, 20)]]),
+        history('B', [[1000, leaf('B', 'B', ringOf('b')), box('b', 5, 5, 15, 15)]]),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const result = resolveAt(root, 1500, 'A', 'B', [2000]);
+    expect(result).toBeDefined();
+    if (result === undefined) return;
+    expect(idsAt(result, 1400)).toEqual(['B']);
+    expect(lonsAt(result, 'B', 1400)).toEqual([5, 15]);
+    expect(idsAt(result, 1500)).toEqual(['A']);
+    expect(idsAt(result, 2000)).toEqual(['A', 'B']);
+    expect(lonsAt(result, 'B', 2000)).toEqual([10, 15]);
+    expect(checkConsistency(result, CAL).inconsistencies).toEqual([]);
+    expect(checkBeforeSave(result, CAL)).toEqual([]);
+  });
+
+  it('日付変更線をまたぐ面でも、残した側が縮む切れ目から戻る（B661）', () => {
+    const root: DomainRoot = {
+      histories: [
+        history('A', [[1000, leaf('A', 'A', ringOf('a')), box('a', 170, 0, -170, 20)], [2000, leaf('A', 'A', ringOf('a')), box('a', 170, 0, -178, 20)]]),
+        history('B', [[1500, leaf('B', 'B', ringOf('b')), box('b', 175, 5, -175, 15)]]),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const result = resolveAt(root, 1500, 'A', 'B', [2000]);
+    expect(result).toBeDefined();
+    if (result === undefined) return;
+    expect(idsAt(result, 1500)).toEqual(['A']);
+    expect(idsAt(result, 1999)).toEqual(['A']);
+    expect(idsAt(result, 2000)).toEqual(['A', 'B']);
+    expect(lonsAt(result, 'B', 2000)).toEqual([-178, -175]);
+    expect(checkConsistency(result, CAL).inconsistencies).toEqual([]);
+    expect(checkBeforeSave(result, CAL)).toEqual([]);
+  });
+
+  it('ただ 1 つの下位領域が覆われる期間だけ上位領域も存在せず、下位領域と一緒に戻る（B661）', () => {
+    const root: DomainRoot = {
+      histories: [
+        history('P', [[1000, aggregate('P', ['C']), []]]),
+        history('C', [[1000, leaf('C', 'C', ringOf('c'), 'P'), box('c', 0, 0, 10, 20)]]),
+        history('N', [
+          [1500, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 11, 21)],
+          [1800, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 12, 21)],
+          [2000, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 5, 21)],
+        ]),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const result = resolveAt(root, 1500, 'N', 'C', [1800, 2000]);
+    expect(result).toBeDefined();
+    if (result === undefined) return;
+    expect(idsAt(result, 1400)).toEqual(['C', 'P']);
+    expect(idsAt(result, 1500)).toEqual(['N']);
+    expect(idsAt(result, 1800)).toEqual(['N']);
+    expect(idsAt(result, 1999)).toEqual(['N']);
+    expect(idsAt(result, 2000)).toEqual(['C', 'N', 'P']);
+    expect(idsAt(result, 2600)).toEqual(['C', 'N', 'P']);
+    expect(lonsAt(result, 'C', 2000)).toEqual([5, 10]);
     expect(checkConsistency(result, CAL).inconsistencies).toEqual([]);
     expect(checkBeforeSave(result, CAL)).toEqual([]);
   });

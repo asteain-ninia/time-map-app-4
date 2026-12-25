@@ -101,7 +101,8 @@ export const POLICY_STRINGS = {
   /** Radio/label prefix for the priority (kept-whole) feature. */
   priorityPrefix: '優先',
   /** Description of what happens to the non-priority feature. */
-  adjustNote: 'もう一方は重なった部分が取り除かれます。すべて重なっている年は、その年から存在しなくなります。',
+  adjustNote:
+    'もう一方は重なった部分が取り除かれます。すべて重なっている期間は存在しなくなり、重なっていない部分ができる年から再び存在します。',
   /** 修復のとき（B91）: 形が残らない差し引きは断るので、存在しなくなる年は作らない。 */
   adjustNoteRepair: 'もう一方は重なった部分が取り除かれます。取り除くと形が残らない場合は、残す地物を選び直してください。',
 } as const;
