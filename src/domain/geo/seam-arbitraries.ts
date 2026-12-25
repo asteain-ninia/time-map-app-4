@@ -1,31 +1,30 @@
-// Domain (geo): fast-check generators for periodic-seam ring tests (U05; R7).
+// geo ドメインにおける日付変更線を扱うリングのテスト用 fast-check 生成器である（U05、R7）。
 //
-// Defined ONCE here and reused by the seam property tests so the boundary cases
-// (seam-crossing rings, multi-wind rings, representative-interval boundary
-// vertices, extreme offsets) are generated consistently and can be reused by
-// later units' property tests (技術方針 R7). Generators build coordinates
-// through the real `createCoordinate` factory (lesson 5.39: fixtures go through
-// factories, not bare literals).
+// 境界ケースを一貫して生成し、日付変更線のプロパティテストや別の部分のプロパティテストで再
+// 利用するため、ここだけで定義する（技術方針 R7）。境界ケースとは、日付変更線をまたぐリング、
+// 複数回周回するリング、代表区間の境界上の頂点、および極端なずれを含む値である。
+// 各生成器は、座標をリテラルではなく実際の `createCoordinate` ファクトリ経由で作成する
+// （教訓 5.39）。
 //
-// Kept separate from U04's `./arbitraries` (geodesy generators) to avoid name
-// collisions while keeping the seam-specific shapes (seam-crossing, multi-wind,
-// boundary-exact) co-located with the seam model they validate.
+// 名前の衝突を避けるため、U04 の測地計算用生成器 `./arbitraries` とは別のファイルに置いている。
+// これにより、日付変更線をまたぐ形状、複数回周回する形状、境界値ちょうどの形状を、
+// 検証対象の日付変更線モデルの近くに配置している。
 //
-// Imports fast-check (a devDependency); consumed exclusively by *.test.ts files,
-// never by production code.
+// devDependency である fast-check をインポートする。このファイルは *.test.ts ファイルからのみ
+// 使用し、本番コードからは使用しない。
 
 import fc from 'fast-check';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 
-/** A latitude in the valid equirectangular range [-90, 90] (never wrapped). */
+/** 正距円筒図法の有効範囲 [-90, 90] にある緯度を生成する。折り返しは行わない。 */
 export function seamLatArb(): fc.Arbitrary<number> {
   return fc.double({ min: -90, max: 90, noNaN: true, noDefaultInfinity: true });
 }
 
 /**
- * A representative longitude in [-180, +180). Weights the interval boundaries
- * so round-trip and boundary properties are exercised often, not just by luck.
+ * [-180, +180) に収まる代表経度を生成する。往復変換や境界のプロパティが偶然ではなく頻繁に
+ * 検証されるよう、区間の境界値に重みを付けている。
  */
 export function representativeLonArb(): fc.Arbitrary<number> {
   return fc.oneof(
@@ -38,10 +37,9 @@ export function representativeLonArb(): fc.Arbitrary<number> {
 }
 
 /**
- * A continuous (possibly out-of-range) longitude scalar, including extreme
- * multi-wind offsets (±1e6) and exact period boundaries (±180, ±360, ±540), so
- * normalization is tested against pathological input that must not loop, NaN or
- * Infinity (病的入力の落とし穴).
+ * 連続した経度を生成する。範囲外の値、極端な複数周回のずれ（±1e6）、および周期の境界値ちょうど
+ * （±180、±360、±540）を含む。これにより、無限ループや NaN、Infinity を起こしてはならない病的な
+ * 入力に対する正規化をテストする（病的入力の落とし穴）。
  */
 export function continuousLonArb(): fc.Arbitrary<number> {
   return fc.oneof(
@@ -53,42 +51,41 @@ export function continuousLonArb(): fc.Arbitrary<number> {
   );
 }
 
-/** A representative coordinate (longitude in [-180, 180), latitude in range). */
+/** 経度が [-180, 180) に収まり、緯度が有効範囲内にある代表座標を生成する。 */
 export function representativeCoordinateArb(): fc.Arbitrary<WorldCoordinate> {
   return fc
     .tuple(representativeLonArb(), seamLatArb())
     .map(([lon, lat]) => createCoordinate(lon, lat));
 }
 
-/** An ordinary ring of representative coordinates (2..12 vertices). */
+/** 代表座標からなる通常のリングを生成する。頂点数は 2 から 12 である。 */
 export function representativeRingArb(): fc.Arbitrary<readonly WorldCoordinate[]> {
   return fc.array(representativeCoordinateArb(), { minLength: 2, maxLength: 12 });
 }
 
 /**
- * A ring that deliberately crosses the seam: longitudes hop between the far-east
- * (near +180) and far-west (near -180) bands, forcing adjacent gaps that exceed
- * 180° before unwrapping.
+ * 意図的に日付変更線をまたぐリングを生成する。経度を +180 付近の東端帯と -180 付近の西端帯の間で
+ * 行き来させることで、経度を連続した値に直す前の隣接頂点間の差が 180° を超えるようにする。
  */
 export function seamCrossingRingArb(): fc.Arbitrary<readonly WorldCoordinate[]> {
   const eastLon = fc.double({ min: 150, max: 179.999, noNaN: true, noDefaultInfinity: true });
   const westLon = fc.double({ min: -179.999, max: -150, noNaN: true, noDefaultInfinity: true });
   const eastVertex = fc.tuple(eastLon, seamLatArb()).map(([lon, lat]) => createCoordinate(lon, lat));
   const westVertex = fc.tuple(westLon, seamLatArb()).map(([lon, lat]) => createCoordinate(lon, lat));
-  // Alternate east/west pairs to guarantee at least one seam crossing.
+  // 東側と西側の組を交互に並べ、少なくとも 1 回は日付変更線をまたぐようにする。
   return fc
     .array(fc.tuple(eastVertex, westVertex), { minLength: 1, maxLength: 6 })
     .map((pairs) => pairs.flatMap(([e, w]) => [e, w]));
 }
 
 /**
- * A multi-wind ring: a monotone walk that circles the world several times, built
- * as a continuous run then folded to representative form, so it is a legal
- * stored ring whose unwrap must rediscover the winding.
+ * 複数回周回するリングを生成する。単調増加しながら世界を何周もする連続した座標列を作成し、
+ * 範囲 [-180, 180) に収めて代表形式に変換する。これにより、保存データとして正当な
+ * リングでありながら、経度を連続した値に直す処理で周回数を復元する必要がある入力となる。
  */
 export function multiWindRingArb(): fc.Arbitrary<readonly WorldCoordinate[]> {
-  // step in [30, 170] keeps each adjacent representative gap below the seam
-  // threshold while a long enough walk circles the world 2+ times.
+  // step を [30, 170] にすることで、隣接する代表経度の差を日付変更線のしきい値未満に保ちつつ、
+  // 十分な頂点数で世界を 2 周以上させる。
   const stepArb = fc.double({ min: 30, max: 170, noNaN: true, noDefaultInfinity: true });
   return fc
     .tuple(stepArb, fc.integer({ min: 6, max: 30 }), seamLatArb())
@@ -104,8 +101,9 @@ export function multiWindRingArb(): fc.Arbitrary<readonly WorldCoordinate[]> {
 }
 
 /**
- * Union of the ring shapes that matter for seam tests: ordinary, seam-crossing,
- * and multi-wind. Reused so each property is checked against all three kinds.
+ * 日付変更線のテストで重要となる 3 種類のリング形状を合わせた生成器である。
+ * 通常のリング、日付変更線をまたぐリング、および複数回周回するリングを含む。
+ * 各プロパティをこれら 3 種類すべてに対して検証するため、再利用する。
  */
 export function anyRingArb(): fc.Arbitrary<readonly WorldCoordinate[]> {
   return fc.oneof(representativeRingArb(), seamCrossingRingArb(), multiWindRingArb());
