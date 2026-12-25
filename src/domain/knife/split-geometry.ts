@@ -809,7 +809,12 @@ const RING_SPOT_TOLERANCE = 2 / QUANTIZE_SCALE;
 export function liesMidEdge(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): boolean {
   const a2 = createCoordinate(anchorLonToRef(a.lon, p.lon), a.lat);
   const b2 = createCoordinate(anchorLonToRef(b.lon, a2.lon), b.lat);
-  const { d2, t } = pointSegmentDistance2(p, a2, b2);
+  return liesMidSegment(p, a2, b2);
+}
+
+/** {@link liesMidEdge} の、3 点とも連続の経度で渡すもの。 */
+export function liesMidSegment(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): boolean {
+  const { d2, t } = pointSegmentDistance2(p, a, b);
   return t > 0 && t < 1 && d2 <= RING_SPOT_TOLERANCE * RING_SPOT_TOLERANCE;
 }
 

@@ -99,7 +99,7 @@ import {
 import { orderedLike } from '../hierarchy/child-lists';
 import { buildDirectDomainShape } from './direct-domain';
 import { shareDirectDomainCrossings } from './direct-domain-crossings';
-import { deterministicMint } from './materialize-over-time';
+import { lazyMint } from './materialize-over-time';
 import { priorRingsOf } from './ring-identity';
 import { mergeAcrossSeam, sameLandAcrossSeam, shapeKeepsArea, subtractAcrossSeam, uniteAcrossSeam } from './subtract-across-seam';
 import {
@@ -907,7 +907,7 @@ export function returnLandToParents(
   if (changedHistoryIds(before, after).length === 0) return after;
   const beforeIndex = indexOf(before);
   const existedBefore = existenceIndexOf(before, calendar);
-  const mint = lazyMint(after, avoidIds);
+  const mint = lazyMint({ histories: after }, avoidIds);
   const crossings: Crossing[] = [];
   const done = new Set<FeatureId>();
   // 上位領域を 1 つずつ、下の段から書く。国を 1 枚の面に戻すと、その国はその年に存在するので、その上の連合は国を失わない。
@@ -979,15 +979,6 @@ function deepestOf(ids: readonly FeatureId[], index: ExistenceIndex): FeatureId 
     if (best === undefined || depth > best.depth) best = { id, depth };
   }
   return best?.id;
-}
-
-/** 採番は要るときに 1 度だけ作る（記録の全部の id を集めるので、何も書かない編集では作らない）。 */
-function lazyMint(histories: readonly FeatureHistory[], avoidIds: ReadonlySet<string> | undefined): (prefix: string) => string {
-  let minted: ((prefix: string) => string) | undefined;
-  return (prefix) => {
-    minted ??= deterministicMint({ histories }, avoidIds);
-    return minted(prefix);
-  };
 }
 
 /** 書いた形 `owner` が引く、新しく採番した交点 `ids`。 */
@@ -1235,7 +1226,7 @@ export function carveLandFromParents(
     existence,
     existence,
     existedBefore,
-    lazyMint(after, avoidIds),
+    lazyMint({ histories: after }, avoidIds),
     (front) => (piece) => planCarve(front.parentId, piece, front.changes, afterIndex, existence, front.minted),
   );
   return shareCrossings(written.histories, written.crossings, calendar);

@@ -104,6 +104,12 @@ function circlingSteps(points: readonly WorldCoordinate[]): number[] | undefined
   return Math.abs(steps.reduce((sum, step) => sum + step, 0)) === TURN_CELLS ? steps : undefined;
 }
 
+/** 輪の、頂点ごとの次の頂点までの経度の進み（目盛りの整数。東が正）。読めない一周の輪は undefined。 */
+export function edgeLonSteps(points: readonly WorldCoordinate[], circling: boolean): number[] | undefined {
+  if (circling) return circlingSteps(points);
+  return points.map((p, i) => shortStep(toCell(points[(i + 1) % points.length]!.lon) - toCell(p.lon)));
+}
+
 /**
  * 一周の輪郭の道のり。極にいちばん近い頂点から始めて、その頂点の 1 周先まで（両端を含むので、頂点の数 + 1 点）を、
  * 連続の経度で返す。始点の経度は [-180, 180) にある。辺の進み方と読めない形は {@link circlingSteps} の決まりによる。

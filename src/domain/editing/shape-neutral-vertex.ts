@@ -35,7 +35,7 @@ import { isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
 import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureId, VertexId } from '../ids';
-import { liesMidEdge } from '../knife/split-geometry';
+import { liesMidEdge, liesMidSegment } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, withRingVertexIds, type Ring } from '../ring';
 import type { Calendar } from '../time/calendar';
@@ -44,6 +44,7 @@ import type { TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore, forEachHeldVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { vertexNamesOver, type SnapMark } from '../snap-mark';
 import { breaksRingHierarchy, ringHierarchyBreakingEntries } from './edge-insert-guards';
+import { ringEdgeSteps, wayOfStep, type EdgeWay } from './edge-way';
 import { repointThroughRemap } from './vertex-repoint';
 import {
   BoxBuilder,
@@ -68,6 +69,8 @@ export interface EdgeBearingList {
   readonly ids: readonly VertexId[];
   /** 輪は閉じている（最後→最初も辺）。線は開いていて、その辺が無い。 */
   readonly closed: boolean;
+  /** 世界を一周する輪か。 */
+  readonly circling?: boolean;
 }
 
 /** 地物の、辺を持つ入れ物の全部（面情報は輪ごと、線情報は線 1 本。ほかは無い）。 */
@@ -79,6 +82,7 @@ export function vertexIdLists(feature: Feature): readonly EdgeBearingList[] {
       return (feature as LeafFeature).shape.rings.map((r) => ({
         ids: r.vertexIds,
         closed: true,
+        circling: r.circlingSide !== undefined,
       }));
     default:
       return [];
@@ -93,8 +97,8 @@ export function collapsesOnRepoint(feature: Feature, from: VertexId, to: VertexI
 /**
  * 両端が (start,end) の id の組に向きを問わず合い、まだ切り口の入っていない辺の番号 i（辺は i → i+1。輪は最後→最初
  * も辺）。開いた線には最後→最初の辺が無いので、`closed = false` なら n-1 本だけを見る（無い辺に頂点を入れない）。
- * 1 点の輪は世界を一周する円で、自分へ戻る辺を 1 本持つ。2 点の輪は 2 本の辺が同じ組に合う。一周の輪のまま頂点を
- * 入れられるのは長いほう、つまり最後→最初の辺だけなので（技術方針 §6.27）、そちらを返す。見つからなければ -1。純関数。
+ * 1 点の輪は世界を一周する円で、自分へ戻る辺を 1 本持つ。2 点の輪は 2 本の辺が同じ組に合い、先の辺（短いほう）を返す。
+ * 向きで選ぶのは {@link uncutEdgeIndexIn}。見つからなければ -1。純関数。
  */
 export function edgeIndexFor(
   ids: readonly VertexId[],
@@ -105,8 +109,7 @@ export function edgeIndexFor(
 ): number {
   const n = ids.length;
   const edgeCount = closed ? n : n - 1;
-  for (let k = 0; k < edgeCount; k += 1) {
-    const i = closed && n === 2 ? 1 - k : k;
+  for (let i = 0; i < edgeCount; i += 1) {
     const a = ids[i];
     const b = ids[(i + 1) % n];
     if (a === undefined || b === undefined) continue;
@@ -186,29 +189,45 @@ export interface SeamInsertOptions extends EdgeHolderOptions {
   readonly pick?: (edgeStart: VertexId, edgeEnd: VertexId) => readonly SeamInsertion[];
 }
 
-/** 輪・線 `list` の、頂点を入れる辺の番号（{@link edgeIndexFor}）。相手にしない輪・線と辺の無い輪・線は -1。 */
+/**
+ * 輪・線 `list` の、頂点を入れる辺の番号（{@link edgeIndexFor}）。相手にしない輪・線と辺の無い輪・線は -1。
+ *
+ * 辺の進み方（`edge.way`）が分かっていれば、同じ向きの辺だけを返す。2 点の一周の輪は同じ両端の辺を 2 本持つので、
+ * 向きで選ぶ。半周以上の辺は、同じ両端を短いほうでつなぐ辺とは別の辺なので、そちらには入れない。
+ */
 function uncutEdgeIndexIn(
-  { ids, closed }: EdgeBearingList,
+  { ids, closed, circling = false }: EdgeBearingList,
   edge: CollinearEdge,
   marks: ReadonlySet<VertexId>,
   options: EdgeHolderOptions,
+  store: VertexStore | undefined,
 ): number {
   if (options.skipListsCitingMarks === true && ids.some((id) => marks.has(id))) return -1;
-  return edgeIndexFor(ids, edge.a, edge.b, marks, closed);
+  const found = edgeIndexFor(ids, edge.a, edge.b, marks, closed);
+  const { way } = edge;
+  const pair = circling && ids.length === 2;
+  if (found < 0 || way === undefined || store === undefined || ids.length === 1 || !(pair || way.long)) return found;
+  const steps = ringEdgeSteps(ids, circling, store);
+  const matches = (i: number): boolean => {
+    const step = steps?.[i] ?? 0;
+    return step !== 0 && (step > 0) === (edge.a.has(ids[i]!) ? way.eastward : !way.eastward);
+  };
+  return (pair ? [0, 1] : [found]).find(matches) ?? -1;
 }
 
 /**
  * 地物の輪・線に、頂点を入れる先になる辺 a–b（向きは問わない。まだ印 `marks` の頂点が入っていない辺）があるか。
- * `options` で相手を絞る。純関数。
+ * `options` で相手を絞る。`store` は、辺の進み方（`edge.way`）で選ぶときに座標を引く。純関数。
  */
 export function hasUncutEdge(
   feature: Feature,
   edge: CollinearEdge,
   marks: ReadonlySet<VertexId>,
   options: EdgeHolderOptions = {},
+  store?: VertexStore,
 ): boolean {
   if (options.areasOnly === true && feature.kind !== FEATURE_KIND.Leaf) return false;
-  return vertexIdLists(feature).some((list) => uncutEdgeIndexIn(list, edge, marks, options) >= 0);
+  return vertexIdLists(feature).some((list) => uncutEdgeIndexIn(list, edge, marks, options, store) >= 0);
 }
 
 /**
@@ -217,7 +236,7 @@ export function hasUncutEdge(
  * （{@link spliceSeamsAfter}。輪・線が既に引く頂点は飛ばす）。
  *
  * - `marks` は「この辺は既に切ってある」と読む印で、入れる頂点とは別に渡す（入れる頂点より多いことがある）。
- * - `store` は辺の始まりの座標を引くためだけに使う。入れた頂点の体を頂点表へ足すのは呼び手（頂点表の扱いは、押した年の
+ * - `store` は辺の端の座標を引くためだけに使う。入れた頂点の体を頂点表へ足すのは呼び手（頂点表の扱いは、押した年の
  *   錨・後ろの錨・部品で違う）。
  * - 頂点が 1 つも入らなければ、同じ値を返す。
  *
@@ -233,7 +252,7 @@ export function insertSeamsIntoFeature(
 ): Feature {
   if (options.areasOnly === true && feature.kind !== FEATURE_KIND.Leaf) return feature;
   const spliced = (list: EdgeBearingList): VertexId[] | null => {
-    const i = uncutEdgeIndexIn(list, edge, marks, options);
+    const i = uncutEdgeIndexIn(list, edge, marks, options, store);
     if (i < 0) return null;
     const { ids } = list;
     const chosen = options.pick === undefined ? seams : options.pick(ids[i]!, ids[(i + 1) % ids.length]!);
@@ -248,7 +267,7 @@ export function insertSeamsIntoFeature(
     case FEATURE_KIND.Leaf: {
       let changed = false;
       const rings: Ring[] = (feature as LeafFeature).shape.rings.map((ring) => {
-        const ids = spliced({ ids: ring.vertexIds, closed: true });
+        const ids = spliced({ ids: ring.vertexIds, closed: true, circling: ring.circlingSide !== undefined });
         if (ids === null) return ring;
         changed = true;
         return withRingVertexIds(ring, ids);
@@ -359,10 +378,38 @@ function withoutOverlapping(
 
 // --- 入れる --------------------------------------------------------------------------------------
 
+/** 錨の中の、頂点を入れる辺: 両端の id、その輪・線の並び、2 点以下の一周の輪なら始まりから終わりへの進み方。 */
+type HeldEdge = readonly [VertexId, VertexId, readonly VertexId[], EdgeWay | undefined];
+
+/** 半周以上の辺 a → b の終わりと、その辺の経度の範囲へ移した点 p（連続の経度）。 */
+function placedAlongLongWay(
+  p: WorldCoordinate,
+  a: WorldCoordinate,
+  b: WorldCoordinate,
+  { eastward }: EdgeWay,
+): { readonly end: WorldCoordinate; readonly point: WorldCoordinate } {
+  const sign = eastward ? 1 : -1;
+  // a から進む向きへ 0 度より大きく 360 度以下。
+  const ahead = (lon: number): number => 360 - ((((sign * (a.lon - lon)) % 360) + 360) % 360);
+  return {
+    end: createCoordinate(a.lon + sign * ahead(b.lon), b.lat),
+    point: createCoordinate(a.lon + sign * ahead(p.lon), p.lat),
+  };
+}
+
+/** 点 p が、`way` の向きに進む辺 a → b の途中に乗るか。半周未満の辺と、向きの分からない辺は {@link liesMidEdge} で見る。 */
+export function liesMidWay(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate, way: EdgeWay | undefined): boolean {
+  if (way?.long !== true) return liesMidEdge(p, a, b);
+  const { end, point } = placedAlongLongWay(p, a, b, way);
+  return liesMidSegment(point, a, end);
+}
+
 /** 辺 a–b の両端の id。後の年の錨に付け替えの前の id が残る形のために、どちらの端も id の組で渡す。 */
 export interface CollinearEdge {
   readonly a: ReadonlySet<VertexId>;
   readonly b: ReadonlySet<VertexId>;
+  /** a から b への進み方。省けば、両端を短いほうでつなぐ辺。 */
+  readonly way?: EdgeWay | undefined;
 }
 
 /** 辺 a–b の両端の id を、錨の始まる年ごとに答える（{@link edgeOverTime}）。同じ組なら同じ値を返す。 */
@@ -386,7 +433,7 @@ export function edgeOverTime(
     const b = namesOfB(start);
     const known = made.find((e) => e.a === a && e.b === b);
     if (known !== undefined) return known;
-    const next = { a, b };
+    const next = { a, b, way: edge.way };
     made.push(next);
     return next;
   };
@@ -508,6 +555,8 @@ export function alignVertexNotation(
  *   利用者が足した頂点を引き継ぐときは `later` で後の錨だけを検査して書く。端が同じ錨を書き込み済みなら
  *   `laterMovedEdges` で、端を動かした後の錨に絞る。
  *
+ * - `finish` は、頂点を入れた後の写しの仕上げ（2 点の一周の輪に残った長い辺を割る。`shared-edge-insert.ts`）。
+ *
  * どれかの頂点が T の時点の辺の途中に乗らない、または T の時点で辺 a–b の両端の体がどの錨にも無い（確かめられない）
  * なら、何も書かず `applied` は偽。純関数。変化の無い履歴は同じ値を返す。
  */
@@ -519,17 +568,17 @@ export function insertCollinearVertex(
   calendar: Calendar,
   takes: (feature: Feature) => boolean = () => true,
   scope: 'all' | 'later' | 'laterMovedEdges' = 'all',
+  finish: (snapshot: AnchorSnapshot, start: TimePoint) => AnchorSnapshot = (snapshot) => snapshot,
 ): ShapeNeutralResult {
   if (vertices.length === 0) return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover: LEFTOVER.None };
   const notApplied = (why: NotApplied): ShapeNeutralResult => ({ histories, applied: false, notApplied: why, leftover: LEFTOVER.None });
   const edgeFrom: EdgeOverTime = typeof edge === 'function' ? edge : () => edge;
   const ends = edgeEndsAt(histories, edgeFrom(at), at, calendar);
   if (ends === undefined) return notApplied(NOT_APPLIED.Unverifiable);
-  if (!vertices.every((v) => liesMidEdge(v.coordinate, ends.a, ends.b))) return notApplied(NOT_APPLIED.OffEdge);
+  if (!vertices.every((v) => liesMidWay(v.coordinate, ends.a, ends.b, edgeFrom(at).way))) return notApplied(NOT_APPLIED.OffEdge);
   const insertedIds: ReadonlySet<VertexId> = new Set(vertices.map((v) => v.id));
 
   // 錨の中の、辺 a–b を引く入れ物の辺（両端の id）。`takes` の地物だけ。頂点ごと・判定ごとに引くので覚えておく。
-  type HeldEdge = readonly [VertexId, VertexId, readonly VertexId[]];
   // 同じ写しを始まりの違う錨が持つことがあるので、写しと端の組で覚える。
   const heldMemo = new WeakMap<AnchorSnapshot, Map<CollinearEdge, readonly HeldEdge[]>>();
   const heldEdges = (snap: AnchorSnapshot, start: TimePoint): readonly HeldEdge[] => {
@@ -546,9 +595,12 @@ export function insertCollinearVertex(
     if (!storeHoldsAny(snap.vertices, here.a) || !storeHoldsAny(snap.vertices, here.b)) return out;
     for (const f of snap.features) {
       if (!takes(f)) continue;
-      for (const { ids, closed } of vertexIdLists(f)) {
-        const i = edgeIndexFor(ids, here.a, here.b, insertedIds, closed);
-        if (i >= 0) out.push([ids[i]!, ids[(i + 1) % ids.length]!, ids]);
+      for (const list of vertexIdLists(f)) {
+        const { ids } = list;
+        const i = uncutEdgeIndexIn(list, here, insertedIds, {}, snap.vertices);
+        if (i < 0) continue;
+        const step = list.circling === true && ids.length <= 2 ? ringEdgeSteps(ids, true, snap.vertices)?.[i] : undefined;
+        out.push([ids[i]!, ids[(i + 1) % ids.length]!, ids, step === undefined ? undefined : wayOfStep(step)]);
       }
     }
     return out;
@@ -557,10 +609,10 @@ export function insertCollinearVertex(
   // 端の座標は問わない。後ろの錨で端が辺の線に沿って動いても、v がその年の辺の上に乗れば形は変わらないので入れる
   // （進め役の答え 2026-12-11。GPT の審査 1・再審査 1 の直し）。端が辺の線の外へ動いた・辺が縮んで v が外れた錨には
   // 入れない。同じ年に効く錨は同じ id の端を同じ座標で持つので、同じ辺を引く錨どうしは同じ答えを出す。
-  const carriesAt = ([p, q]: HeldEdge, snap: AnchorSnapshot, v: Vertex): boolean => {
+  const carriesAt = ([p, q, , way]: HeldEdge, snap: AnchorSnapshot, v: Vertex): boolean => {
     const vp = getVertex(snap.vertices, p);
     const vq = getVertex(snap.vertices, q);
-    return vp !== undefined && vq !== undefined && liesMidEdge(v.coordinate, vp.coordinate, vq.coordinate);
+    return vp !== undefined && vq !== undefined && liesMidWay(v.coordinate, vp.coordinate, vq.coordinate, way);
   };
   // その錨が、v を途中に乗せる辺 a–b を引くか。引かない錨（v が辺の上に乗らない）は、その年は v の乗る辺を引いて
   // いないので関係に数えない。入れる先にも、ほかの錨を外す種にもしない（端の id を組で渡したとき、付け替える前の
@@ -632,7 +684,7 @@ export function insertCollinearVertex(
         const rewritten = insertSeamsIntoSnapshot(snap, edgeFrom(entry.start), insertedIds, seams, takes);
         if (rewritten === snap) return entry;
         touched = true;
-        const out = withEntrySnapshot(entry, rewritten);
+        const out = withEntrySnapshot(entry, finish(rewritten, entry.start));
         // 頂点が辺の線にちょうど乗る（外積が 0）なら、その錨の形は少しも変わらないので、前の年の重なりを調べない。
         if (!accepted.every((v) => heldEdges(snap, entry.start).every((held) => exactlyOnLine(snap, held, v)))) bent.add(out);
         for (const [p, q] of heldEdges(snap, entry.start)) {
@@ -841,10 +893,15 @@ function heldBodyDiffers(store: VertexStore, v: Vertex): boolean {
  * 頂点 v が、錨の辺 (p, q) の線にちょうど乗るか（外積が 0。経度は p の側へ寄せてから測る）。乗れば、v を入れても
  * その錨の形は少しも変わらない。
  */
-function exactlyOnLine(snap: AnchorSnapshot, [p, q]: readonly [VertexId, VertexId, readonly VertexId[]], v: Vertex): boolean {
+function exactlyOnLine(snap: AnchorSnapshot, [p, q, , way]: HeldEdge, v: Vertex): boolean {
   const vp = getVertex(snap.vertices, p);
   const vq = getVertex(snap.vertices, q);
   if (vp === undefined || vq === undefined) return false;
+  if (way?.long === true) {
+    const { end, point } = placedAlongLongWay(v.coordinate, vp.coordinate, vq.coordinate, way);
+    return (end.lon - vp.coordinate.lon) * (point.lat - vp.coordinate.lat) ===
+      (end.lat - vp.coordinate.lat) * (point.lon - vp.coordinate.lon);
+  }
   // B368: 従来の重なり検査の候補を減らさない。元の計算で疑わしい点は検査へ回し、
   // その上で量子化した辺を折る点も、形が変わらないとは見なさない。
   const qLon = vp.coordinate.lon + wrapLonDeg(vq.coordinate.lon - vp.coordinate.lon);
@@ -1229,7 +1286,7 @@ function addChangedEdges(
       const next = ids[(i + 1) % ids.length]!;
       const body = getVertex(snap.vertices, id);
       for (const v of [prev, id, next]) region.add(getVertex(snap.vertices, v)?.coordinate);
-      if (body === undefined || !exactlyOnLine(snap, [prev, next, ids], body)) exact = false;
+      if (body === undefined || !exactlyOnLine(snap, [prev, next, ids, undefined], body)) exact = false;
     });
   }
   return exact;

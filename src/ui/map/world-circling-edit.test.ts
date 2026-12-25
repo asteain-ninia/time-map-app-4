@@ -4,13 +4,14 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { PROCESS_STATUS } from '../../domain/consistency';
+import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import { RELEASE_OUTCOME } from '../../domain/editing';
 import { computeHandles } from '../../domain/editing/handles';
 import { withLeafShape, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/index';
+import { projectsEqual } from '../../domain/persistence/serialize';
 import { createHoleRing, createShape, createTerritoryRing, type PoleSide, type Ring } from '../../domain/ring';
 import { EMPTY_SELECTION, edgeHit, vertexHit } from '../../domain/selection';
 import { getVertex } from '../../domain/vertex';
@@ -21,6 +22,7 @@ import { editRejectionMessage } from '../ring-hierarchy-gate';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { runEditDelete } from '../vertex-delete';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
+import { buildActiveFeatureHandlePrimitives, DEFAULT_EDIT_PREVIEW_STYLE } from './active-feature-handles';
 import { resolveDisplayFor } from './display-resolution-cache';
 import { edgeAddMidpoint } from './edge-click';
 import { createEditSessionPort } from './edit-session-adapter';
@@ -44,6 +46,10 @@ const one = (feature: LeafFeature, points: Points, year = 1000): FeatureHistory 
 class Screen {
   readonly app: VanishApp;
   private n = 0;
+  /** 離す直前に描いていた、変わる輪郭の線の点。押した面が先頭。 */
+  outlines: XY[][] = [];
+  /** 引く・足すで最後に確定した 1 回の操作。 */
+  private last: Extract<ProcessResult<DomainProject>, { status: 'committed' }>['command'] | undefined;
   constructor(root: DomainProject) {
     this.app = new VanishApp(root);
   }
@@ -84,11 +90,19 @@ class Screen {
       buildSnapshot: (session) => buildEditSnapshot(ctx, session),
       movingRings: (session) => buildMovingRings(ctx, session),
       edgeClickPoint: (session) => edgeAddMidpoint(resolveDisplayFor(this.root, at, DEFAULT_DISPLAY_CONTROL), session),
+      onPreview: (session) => {
+        if (session === null || to === undefined) return;
+        this.outlines = buildActiveFeatureHandlePrimitives(this.root, at, session.target.featureId, DEFAULT_DISPLAY_CONTROL, session)
+          .flatMap((p) => (p.kind === 'line' && p.stroke === DEFAULT_EDIT_PREVIEW_STYLE.stroke ? [p.points] : []))
+          .map((points) => points.map(({ lon, lat }): XY => [((lon + 540) % 360) - 180, lat]));
+      },
       onReleased: (outcome) => {
         if (outcome.kind === RELEASE_OUTCOME.Refused) released = `refused: ${outcome.reason}`;
         if (outcome.kind !== RELEASE_OUTCOME.Processed) return;
         released = outcome.result.status === PROCESS_STATUS.Rejected ? editRejectionMessage(outcome.result) : outcome.result.status;
-        if (outcome.result.status === COMMITTED) this.app.root = outcome.result.state;
+        if (outcome.result.status !== COMMITTED) return;
+        this.app.root = outcome.result.state;
+        this.last = outcome.result.command;
       },
     });
     const xy = ([x, y]: XY) => ({ x, y });
@@ -96,6 +110,14 @@ class Screen {
     if (to !== undefined) port.update(xy(to));
     port.release(xy(to ?? from), to !== undefined);
     return released;
+  }
+
+  /** 最後の操作を 1 回だけ元に戻し、1 回だけやり直す。戻した姿とやり直した姿が、前と後の記録と同じになること。 */
+  expectOneStep(before: DomainProject): void {
+    const after = this.root;
+    const undone = this.last!.undo(after).state;
+    expect(projectsEqual(undone, before)).toBe(true);
+    expect(projectsEqual(this.last!.redo(undone).state, after)).toBe(true);
   }
 
   /** 輪の `index` 番目の頂点を `to` まで引く。`to` の経度は画面の連続の経度。 */
@@ -211,21 +233,43 @@ describe('一周の輪郭の辺への追加', () => {
     }
   });
 
-  it('1 点の円の印を押して足した後、続けて印を押すと、残りの辺がちょうど半周になるので断る', () => {
+  it('1 点の円の印を続けて押すと、残ったちょうど半周の辺の真ん中にも点が入る', () => {
     for (const edge of [0, 1]) {
       const s = new Screen(project([one(circling('P', POINT), POINT)]));
       expect(s.addOnEdge('P', 0)).toBe(COMMITTED);
-      expect(s.addOnEdge('P', edge)).toContain(NOT_CIRCLING);
-      // 片方を東西へ動かしてからなら足せる。
-      expect(s.move('P', 1, [-140, 62])).toBe(COMMITTED);
-      expect(s.addOnEdge('P', 1)).toBe(COMMITTED);
+      const before = s.root;
+      expect(s.addOnEdge('P', edge)).toBe(COMMITTED);
+      expect(s.points('P')).toEqual([[30, 60], [120, 60], [-150, 60], [-60, 60]]);
+      s.expectOneStep(before);
       s.expectSound('P');
     }
   });
 
-  it('2 点の輪の短いほうの辺に足すと、残りの辺が半周以上になるので断る', () => {
+  it('2 点の輪の短いほうの辺に足すと、残った長い辺の真ん中にも点が入る', () => {
     const s = new Screen(project([one(circling('P', PAIR), PAIR)]));
-    expect(s.addOnEdge('P', 0, [0, 5])).toContain(NOT_CIRCLING);
+    const before = s.root;
+    expect(s.addOnEdge('P', 0, [0, 5])).toBe(COMMITTED);
+    expect(s.points('P')).toEqual([[0, 60], [60, 70], [120, 70], [-120, 65]]);
+    s.expectOneStep(before);
+    s.expectSound('P');
+  });
+
+  it('足した点が辺の端の外まで引かれても、海岸線は引いたとおりにつながる', () => {
+    // 0 → 120 度の辺の真ん中（60 度）から -50 度まで引くと、足した点から 120 度までが 170 度、残りの辺が 240 度。
+    const near = new Screen(project([one(circling('P', PAIR), PAIR)]));
+    expect(near.addOnEdge('P', 0, [-110, 5])).toBe(COMMITTED);
+    expect(near.points('P')).toEqual([[0, 60], [-50, 70], [120, 70], [-120, 65]]);
+    // -70 度まで引くと、足した点から 120 度までも 190 度になり、そこにも点が入る。
+    const far = new Screen(project([one(circling('P', PAIR), PAIR)]));
+    expect(far.addOnEdge('P', 0, [-130, 5])).toBe(COMMITTED);
+    expect(far.points('P')).toEqual([[0, 60], [-70, 70], [25, 70], [120, 70], [-120, 65]]);
+  });
+
+  it('3 点の輪に足した点を遠くへ引いて半周以上の辺ができるときも、その真ん中に点が入る', () => {
+    const s = new Screen(project([one(circling('A', CAP), CAP)]));
+    expect(s.addOnEdge('A', 0, [-140, -20])).toBe(COMMITTED);
+    expect(s.points('A')).toEqual([[0, 60], [-80, 40], [20, 50], [120, 60], [-120, 60]]);
+    s.expectSound('A');
   });
 
   it('3 点以上の輪は、輪を閉じる辺にも、日付変更線をまたぐ辺にも足せる', () => {
@@ -346,11 +390,67 @@ describe.each(['closing', 'seam'] as const)('隣の普通の面と共有する�
   });
 });
 
-it('2 点の輪の短いほうの辺を共有する隣の面から足すと、一周の面が一周しなくなるので断る', () => {
+describe('2 点の輪と隣の面', () => {
   const pair: Points = [['p0', 0, 60], ['p1', 120, 60]];
   const b: Points = [['p0', 0, 60], ['b1', 0, 40], ['b2', 120, 40], ['p1', 120, 60]];
-  const s = new Screen(project([one(circling('A', pair), pair), one(plain('B', b), b)]));
-  expect(s.addOnEdge('B', 3)).toContain(NOT_CIRCLING);
+  const idsOf = (s: Screen, id: string, year = 1000) => s.leaf(id, year).shape.rings[0]!.vertexIds;
+
+  it('短いほうの辺を共有する普通の面のどちらから足しても、長い辺の真ん中の点は一周の面だけに入る', () => {
+    for (const order of [pair, [...pair].reverse()]) {
+      for (const [from, edge] of [['B', 3], ['A', 0]] as const) {
+        const s = new Screen(project([one(circling('A', order), order), one(plain('B', b), b)]));
+        const before = s.root;
+        expect(s.addOnEdge(from, edge)).toBe(COMMITTED);
+        expect(s.points('A')).toHaveLength(4);
+        expect(s.points('A')).toContainEqual([-120, 60]);
+        expect(s.points('B')).toEqual([...b.map(([, x, y]) => [x, y]), [60, 60]]);
+        expect(idsOf(s, 'A').filter((v) => idsOf(s, 'B').includes(v))).toHaveLength(3);
+        s.expectOneStep(before);
+        s.expectSound('A');
+      }
+    }
+  });
+
+  it('長いほうの辺に足した点は、短いほうの辺を共有する普通の面には入らない', () => {
+    const s = new Screen(project([one(circling('A', pair), pair), one(plain('B', b), b)]));
+    expect(s.addOnEdge('A', 1, [0, 5])).toBe(COMMITTED);
+    expect(s.points('A')).toEqual([[0, 60], [120, 60], [-120, 65]]);
+    expect(s.points('B')).toHaveLength(4);
+    s.expectSound('A');
+  });
+
+  it('普通の面と共有する辺に足した点を遠くへ引いても、両方に同じ点が入る', () => {
+    const s = new Screen(project([one(circling('A', pair), pair), one(plain('B', b), b)]));
+    expect(s.addOnEdge('A', 0, [-125, 5])).toBe(COMMITTED);
+    expect(s.points('A')).toEqual([[0, 60], [-65, 65], [27.5, 62.5], [120, 60], [-120, 60]]);
+    expect(s.points('B').slice(3)).toEqual([[120, 60], [27.5, 62.5], [-65, 65]]);
+  });
+
+  const HALF: Points = [['p0', 0, 60], ['p1', 180, 70]];
+  it.each([['短い辺と長い辺', PAIR], ['ちょうど半周の 2 本', HALF]] as const)(
+    '同じ 2 点を共有する北と南の面は、並びが逆でも同じ点が入る（%s）', (_, points) => {
+      for (const south of [points, [...points].reverse()]) {
+        for (const from of ['N', 'S']) for (const edge of [0, 1]) for (const by of [undefined, [3, 4]] as const) {
+          const s = new Screen(project([
+            hist('N', [
+              { year: 1000, end: 1500, features: [circling('N', points)], vertices: verts(points) },
+              { year: 1500, features: [circling('N', points)], vertices: verts(points) },
+            ]),
+            one(circling('S', south, 'south'), south),
+          ]));
+          const before = s.root;
+          expect(s.addOnEdge(from, edge, by)).toBe(COMMITTED);
+          for (const year of [1000, 1500]) {
+            expect([...idsOf(s, 'N', year)].sort()).toEqual([...idsOf(s, 'S', year)].sort());
+            expect(s.points('N', year).length).toBeGreaterThanOrEqual(3);
+            s.expectSound('N', 'north', year);
+            s.expectSound('S', 'south', year);
+          }
+          s.expectOneStep(before);
+        }
+      }
+    },
+  );
 });
 
 describe('より新しい年の歴史の錨への引き継ぎ', () => {
@@ -386,6 +486,87 @@ describe('より新しい年の歴史の錨への引き継ぎ', () => {
     expect(s.remove('P', [2])).toBe('committed');
     expect(s.points('P', 1500)).toEqual(s.points('P'));
     s.expectSound('P', 'north', 1500);
+  });
+});
+
+describe('辺へ足すドラッグの途中の輪郭', () => {
+  const b: Points = [['p0', 0, 60], ['b1', 0, 40], ['b2', 120, 40], ['p1', 120, 70]];
+  /** 輪郭の線の点と、確定した輪の点が、始点と向きを除いて同じこと。 */
+  const expectSame = (line: readonly XY[], ring: readonly XY[]): void => {
+    const key = (points: readonly XY[]) => [...new Set(points.map((p) => p.map((v) => v.toFixed(6)).join()))].sort();
+    expect(key(line)).toEqual(key(ring));
+    const at = line.findIndex((p) => p.join() === ring[0]!.join());
+    const open = line.slice(0, -1);
+    const turned = [...open.slice(at), ...open.slice(0, at)];
+    expect([turned, [turned[0]!, ...turned.slice(1).reverse()]].map((l) => l.map((p) => p.map((v) => v.toFixed(6)).join())))
+      .toContainEqual(ring.map((p) => p.map((v) => v.toFixed(6)).join()));
+  };
+
+  it.each([[0, [0, 5]], [0, [-130, 5]], [1, [0, 5]], [1, [70, -5]]] as const)(
+    '離した後の形と同じ線を、隣の面にも描く（辺 %d を %s）', (edge, by) => {
+      for (const south of [PAIR, [...PAIR].reverse()]) {
+        const s = new Screen(project([one(circling('N', PAIR), PAIR), one(circling('S', south, 'south'), south)]));
+        expect(s.addOnEdge('N', edge, by)).toBe(COMMITTED);
+        expect(s.outlines).toHaveLength(2);
+        expectSame(s.outlines.find((l) => l.length === s.points('N').length + 1)!, s.points('N'));
+        for (const line of s.outlines) expect(line).toHaveLength(s.points('N').length + 1);
+      }
+      const s = new Screen(project([one(circling('N', PAIR), PAIR), one(plain('B', b), b)]));
+      expect(s.addOnEdge('N', edge, by)).toBe(COMMITTED);
+      // 長いほうの辺に足したときは、短いほうの辺を共有する普通の面は変わらないので描かない。
+      expect(s.outlines).toHaveLength(edge === 0 ? 2 : 1);
+      if (edge === 0) expectSame(s.outlines.find((l) => l.some((p) => p[1] === 40))!, s.points('B'));
+    },
+  );
+});
+
+describe('2 点の輪への追加の、より新しい年への引き継ぎ', () => {
+  const later = (points: Points, after: Points) => new Screen(project([hist('P', [
+    { year: 1000, end: 1500, features: [circling('P', points)], vertices: verts(points) },
+    { year: 1500, features: [circling('P', after)], vertices: verts(after) },
+  ])]));
+
+  it('両端が同じ年には、自動で足した点も同じ番号で入る', () => {
+    const s = later(PAIR, PAIR);
+    const before = s.root;
+    expect(s.addOnEdge('P', 0, [0, 5])).toBe(COMMITTED);
+    expect(s.points('P', 1500)).toEqual(s.points('P'));
+    expect(s.leaf('P', 1500).shape.rings[0]!.vertexIds).toEqual(s.leaf('P').shape.rings[0]!.vertexIds);
+    s.expectOneStep(before);
+    s.expectSound('P', 'north', 1500);
+  });
+
+  it('隣の面から足しても、一周の面の後の年に同じ点が入る', () => {
+    const b: Points = [['p0', 0, 60], ['b1', 0, 40], ['b2', 120, 40], ['p1', 120, 70]];
+    const s = new Screen(project([
+      hist('P', [
+        { year: 1000, end: 1500, features: [circling('P', PAIR)], vertices: verts(PAIR) },
+        { year: 1500, features: [circling('P', PAIR)], vertices: verts(PAIR) },
+      ]),
+      one(plain('B', b), b),
+    ]));
+    expect(s.addOnEdge('B', 3)).toBe(COMMITTED);
+    expect(s.points('P')).toHaveLength(4);
+    expect(s.points('P', 1500)).toEqual(s.points('P'));
+    s.expectSound('P', 'north', 1500);
+  });
+
+  it('端が動いた年にも、足した点がその辺の上に乗れば入り、乗らなければ入らない', () => {
+    const flat: Points = [['p0', 0, 60], ['p1', 120, 60]];
+    const slid: Points = [['p0', 0, 60], ['p1', 140, 60]];
+    const lifted: Points = [['p0', 0, 60], ['p1', 120, 75]];
+    for (const edge of [0, 1]) {
+      const on = later(flat, slid);
+      expect(on.addOnEdge('P', edge)).toBe(COMMITTED);
+      expect(on.points('P', 1500)).toEqual(edge === 0
+        ? [[0, 60], [60, 60], [140, 60], [-110, 60]]
+        : [[0, 60], [140, 60], [-120, 60]]);
+      on.expectSound('P', 'north', 1500);
+      const off = later(flat, lifted);
+      expect(off.addOnEdge('P', edge)).toBe(COMMITTED);
+      expect(off.points('P', 1500)).toEqual([[0, 60], [120, 75]]);
+      off.expectSound('P', 'north', 1500);
+    }
   });
 });
 
