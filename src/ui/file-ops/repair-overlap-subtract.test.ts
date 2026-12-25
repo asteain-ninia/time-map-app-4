@@ -101,3 +101,18 @@ it('残す側の差分が計算できなくても、丸めの範囲で同じ土�
     [{ inconsistency: overlap1000to1200, choice: { adjust: asFeatureId('A') } }], CAL);
   expect(result.kind).toBe('ok');
 });
+
+it('削った面情報の輪に、元の輪の id を残す（B682）', () => {
+  const root = project([
+    history('A', [{ coords: ADJUSTED, range: [1000, 1200] }]),
+    history('B', [{ coords: KEPT, range: [1000, 1200] }]),
+  ]);
+  const result = subtractRepairPeriods(root,
+    [{ inconsistency: overlap1000to1200, choice: { adjust: asFeatureId('A') } }], CAL);
+  if (result.kind === 'rejected') throw new Error(result.reason);
+  const leaf = result.project.histories.find((h) => h.featureId === asFeatureId('A'))!.series.entries[0]!.anchor.snapshot.features[0]!;
+  if (leaf.kind !== 'leaf') throw new Error('面情報でない');
+  const main = leaf.shape.rings.find((ring) => ring.id === asRingId('A-0-r'));
+  expect(main?.vertexIds).not.toHaveLength(ADJUSTED.length);
+  expect(main?.vertexIds.filter((id) => String(id).startsWith('A-0-v')).length).toBeGreaterThan(0);
+});

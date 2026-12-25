@@ -143,6 +143,16 @@ export function ledgerWindow(
   };
 }
 
+/**
+ * 描く行の添字を、上から順に返す。窓の中の行と、窓の外でも描き続ける 1 行 `pinned`（編集中の行。無ければ負）。
+ * 順をそろえるのは、並びが変わると DOM の付け替えが起き、入力欄の焦点が外れるためである（B687）。
+ */
+export function renderedRowIndexes(win: LedgerWindow, pinned: number): readonly number[] {
+  const inside = Array.from({ length: win.endIndex - win.startIndex }, (_, i) => win.startIndex + i);
+  if (pinned < 0 || (pinned >= win.startIndex && pinned < win.endIndex)) return inside;
+  return pinned < win.startIndex ? [pinned, ...inside] : [...inside, pinned];
+}
+
 /** 行を画面に入れるためのスクロール位置（行の上端が窓に入る最小の移動）。 */
 export function scrollTopForRow(
   index: number,
@@ -272,8 +282,8 @@ export interface LedgerBuildInput {
   /** 絞り込み語（名前・種別ラベルの部分一致）。空なら絞らない。 */
   readonly query: string;
   /**
-   * いま選んでいる地物（無ければ null）。絞り込み語に当たらなくても行を残す（B162。所有者の答え 2026-12-11 の
-   * 問 14）。消すと、右の欄が映している地物が一覧のどこに居るのか分からなくなる。
+   * いま選んでいる地物（無ければ null）。絞り込み語にも「未処理だけ」にも当たらなくても行を残す（B162・B688。
+   * 所有者の答え 2026-12-11 の問 14）。消すと、右の欄が映している地物が一覧のどこに居るのか分からなくなる。
    */
   readonly selected?: FeatureId | null;
   /** true = 木、false = 平（絞り込み結果を平らに見る）。 */
@@ -338,9 +348,9 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
     // 「未処理だけ」は **束の中の未処理だけ**（手直し B4）。旧版は「束に居て済のもの」を
     // 除くだけだったので、束に入っていない 555 件がそのまま残り、220 件の作業を
     // 絞り込む役に立っていなかった。
-    if (onlyUnfinished && bundleIndex !== undefined) {
-      if (!bundleIndex.has(f.id)) continue;
-      if (doneIds.has(f.id)) continue;
+    if (onlyUnfinished && bundleIndex !== undefined && (!bundleIndex.has(f.id) || doneIds.has(f.id))) {
+      if (f.id === selected) selectionOutsideFilter = true;
+      continue;
     }
     if (needle === null) {
       matched.add(f.id);

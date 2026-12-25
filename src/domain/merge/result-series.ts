@@ -161,7 +161,7 @@ function withRingIds(shape: Shape, idOf: (ring: Ring) => RingId): Shape {
  * `next` の輪のうち、結果地物の 1 つ前の形 `previous` の輪と同じ種類で頂点を共有するものに、その輪の番号を使う（1 本ずつ）。
  * 輪の番号が年ごとに替わると、画面で選んでいる角がその年をまたぐと外れる。
  */
-function keepRingIds(previous: Shape, next: Shape): Shape {
+function ringIdsFromPreviousYear(previous: Shape, next: Shape): Shape {
   const ringOf = new Map<VertexId, Ring[]>();
   for (const ring of previous.rings) {
     for (const id of ring.vertexIds) {
@@ -345,7 +345,7 @@ export interface MergedLandInput {
   readonly reusable: (t: TimePoint) => VertexReuseCheck;
   /** `times` より古い時点に決まっている形と、その和が出した付け替え。無ければ、最初の時点から作る。 */
   readonly start?: MergeSeriesLand & { readonly remap: VertexRemap; readonly lands: readonly TargetLand[] };
-  /** `start` が無いとき、最初の形が輪の番号を引き継ぐ形（{@link keepRingIds}）。 */
+  /** `start` が無いとき、最初の形が輪の番号を引き継ぐ形（{@link ringIdsFromPreviousYear}）。 */
   readonly ringsOf?: Shape;
   readonly ids: () => PieceIdPorts;
 }
@@ -423,7 +423,7 @@ export function walkMergedLand(input: MergedLandInput):
     const nextKey = shapeKey(land.shape, landStore);
     if (nextKey === key) continue;
     key = nextKey;
-    shape = shape === undefined ? land.shape : keepRingIds(shape, land.shape);
+    shape = shape === undefined ? land.shape : ringIdsFromPreviousYear(shape, land.shape);
     const changed = changedInto(outlineKey(land.shape, landStore));
     steps.push({ at: t, land: { shape, vertices: land.vertices }, changed, ended });
   }

@@ -39,6 +39,7 @@ import {
 import { createVertex, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 import { MSG_DIRECT_DOMAIN_NAME_SUFFIX } from './messages';
+import { keepRingIds, type PriorRing } from './ring-identity';
 
 // ---------------------------------------------------------------------------
 // 既定名称 (基準 5 / FR-37) — single source of truth
@@ -248,11 +249,13 @@ export function nestRingsByContainment(raws: readonly RawRing[]): Ring[] {
  * 多角形の集まり `area` の輪を、片の順・片の中の輪の順に積み（片の 0 番の輪が外周）、
  * {@link nestRingsByContainment} で入れ子に組む。輪ごとに、輪の id を `nextRingId` で振ってから、
  * 頂点の id を `vertexIdsOf` で決める（採番の順を呼び手の間で揃える）。輪が 1 つも無ければ空。
+ * 同じ地物の形を組み直すときは、組み直す前の輪を `prior` で渡す（輪の id を残す。{@link keepRingIds}）。
  */
 export function nestPolygonRings(
   area: GeoMultiPolygon,
   nextRingId: () => RingId,
   vertexIdsOf: (ring: GeoRing) => readonly VertexId[],
+  prior: readonly PriorRing[] = [],
 ): Ring[] {
   const raws: RawRing[] = [];
   for (const poly of area) {
@@ -260,7 +263,7 @@ export function nestPolygonRings(
       raws.push({ id: nextRingId(), vertexIds: vertexIdsOf(ring), coords: ring, isOuter: index === 0 });
     });
   }
-  return nestRingsByContainment(raws);
+  return nestRingsByContainment(keepRingIds(raws, prior));
 }
 
 /**
@@ -272,6 +275,8 @@ export function nestPolygonRings(
  * 結果）。**畳むのは保存する頂点だけ**で（代表区間 [-180,180)。技術方針 R3）、輪の入れ子は
  * 渡された連続の座標のまま組む（B90）。
  *
+ * 既にある直轄領を削るときは、削る前の輪を `prior` で渡す（輪の id を残す。{@link keepRingIds}）。
+ *
  * Returns `undefined` only if the input holds no usable ring (an empty difference
  * — the caller decides "no 直轄領" before calling, so this is a defensive guard).
  */
@@ -279,6 +284,7 @@ export function buildDirectDomainShape(
   difference: GeoMultiPolygon,
   ids: DirectDomainIdPorts,
   reuseVertices: readonly Vertex[] = [],
+  prior: readonly PriorRing[] = [],
 ): BuiltDirectDomainShape | undefined {
   const vertices: Vertex[] = [];
   const byCoord = new Map<string, VertexId>();
@@ -316,7 +322,7 @@ export function buildDirectDomainShape(
     return out;
   };
 
-  const rings = nestPolygonRings(difference, ids.nextRingId, mintRingVertices);
+  const rings = nestPolygonRings(difference, ids.nextRingId, mintRingVertices, prior);
   if (rings.length === 0) return undefined;
   return { shape: createShape(rings), vertices };
 }

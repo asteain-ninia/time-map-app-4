@@ -79,6 +79,7 @@ import {
   buildLedgerRows,
   foldForFilter,
   ledgerWindow,
+  renderedRowIndexes,
   revealSelectedRow,
   scrollTopForRow,
   type LedgerRow,
@@ -243,6 +244,8 @@ function eyeActionOf(reason: HiddenReason | null, kindLabel: string): EyeAction 
 /** 一覧の行 1 つぶんの見た目。**28px 固定**なので中身は 1 行に収める。 */
 function LedgerRowView(props: {
   readonly row: LedgerRow;
+  /** 窓の外でも描き続ける行（編集中）の、窓の上端からの位置（px）。窓の中の行は null。 */
+  readonly pinnedTop: number | null;
   readonly active: boolean;
   /** 対象の印が付いているか（`markedFeatures`。増分 7 / 設計書 §D.5）。 */
   readonly marked: boolean;
@@ -276,6 +279,7 @@ function LedgerRowView(props: {
 }): JSX.Element {
   const {
     row,
+    pinnedTop,
     active,
     marked,
     onToggleMark,
@@ -304,7 +308,12 @@ function LedgerRowView(props: {
       data-done={row.done ? 'true' : 'false'}
       data-hidden={row.hidden ? 'true' : 'false'}
       data-marked={marked ? 'true' : 'false'}
-      style={{ height: `${String(LEDGER_ROW_HEIGHT)}px` }}
+      style={{
+        height: `${String(LEDGER_ROW_HEIGHT)}px`,
+        ...(pinnedTop === null
+          ? {}
+          : { position: 'absolute', top: `${String(pinnedTop)}px`, left: 0, right: 0 }),
+      }}
       onContextMenu={
         props.onContextMenu === undefined
           ? undefined
@@ -814,6 +823,11 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     [built.rows, store, onResult],
   );
   const win = ledgerWindow(rowCount, scrollTop, viewportHeight);
+  /** 編集中の行の添字。編集していないか、一覧に行が無ければ負。 */
+  const editingIndex =
+    editing === null || isHistory
+      ? -1
+      : built.rows.findIndex((r) => r.featureId === editing.featureId);
 
   // 窓の高さを測る（レイアウトのある環境だけ本当の値が入る。jsdom では 0 のままなので
   // `ledgerWindow` が先頭数行を返す＝教訓 5.49）。
@@ -1003,6 +1017,14 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   // 行を利用者が閉じたときや、取り消し・年の移動で閉じた上位領域の下へ移ったときに、ここが開き直す。
   // 所属変更で移した先は、確定の処理が開く（`open-moved-destinations.ts`）。
   const expandedForRef = useRef<string | null>(null);
+  const openPathTo = useCallback(
+    (featureId: FeatureId): void => {
+      const walk = walkToRoot(forest, featureId);
+      const chain = walk.cyclic ? walk.cycle : walk.chain;
+      store.getState().expandLedgerPath(chain.filter((id) => id !== featureId));
+    },
+    [forest, store],
+  );
   const onlyUnfinishedShown = ledger.onlyUnfinished && bundle !== null;
   useEffect(() => {
     if (activeFeature === null || isHistory) {
@@ -1014,18 +1036,13 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     if (!currentById.has(activeFeature)) return;
     expandedForRef.current = shownAs;
     if (built.rows.some((r) => r.featureId === activeFeature)) return;
-    const walk = walkToRoot(forest, activeFeature);
-    const chain = walk.cyclic ? walk.cycle : walk.chain;
-    const ancestors = chain.filter((id) => id !== activeFeature);
-    if (ancestors.length === 0) return;
-    store.getState().expandLedgerPath(ancestors);
+    openPathTo(activeFeature);
   }, [
     activeFeature,
     built.rows,
     currentById,
-    forest,
+    openPathTo,
     isHistory,
-    store,
     ledger.query,
     ledger.tree,
     onlyUnfinishedShown,
@@ -1256,6 +1273,20 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     [store],
   );
 
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  /** 編集中の入力欄へ焦点を戻す。 */
+  const focusEditInput = useCallback((options?: FocusOptions): void => {
+    const current = editingRef.current;
+    if (current === null) return;
+    const testid = current.field === 'name'
+      ? `ledger-name-input-${current.featureId as unknown as string}`
+      : `ledger-kind-input-${current.featureId as unknown as string}`;
+    scrollerRef.current
+      ?.querySelector<HTMLInputElement>(`input[data-testid="${testid}"]`)
+      ?.focus(options);
+  }, []);
+
   const startEdit = useCallback(
     (featureId: FeatureId, field: 'name' | 'kindLabel'): void => {
       if (!editable) {
@@ -1265,6 +1296,17 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         return;
       }
       const s = store.getState();
+      // 既に編集中の欄なら、入力した文字を残して焦点だけ戻す。
+      if (editingRef.current?.featureId === featureId && editingRef.current.field === field) {
+        focusEditInput();
+        return;
+      }
+      // 入力欄は行の中に出るので、行が一覧に無ければ先に出す（B687）。窓の外の行は、編集中は描き続け、
+      // 入力欄が焦点を取るときにブラウザがそこまでスクロールする。
+      if (currentById.has(featureId)) {
+        if (s.ledger.mode === LEDGER_MODE.History) s.setLedgerMode(LEDGER_MODE.Current);
+        if (!built.rows.some((r) => r.featureId === featureId)) openPathTo(featureId);
+      }
       const feature = featureByIdAt(getRoot(), getTime(), featureId);
       // 名前は表示名でなく記録の名前から始める ―― 名前が無いときの id を記録させない（B630）。
       const recordedName = feature === undefined ? null : visibleFeatureName(feature);
@@ -1279,7 +1321,18 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         value: initialValue,
       });
     },
-    [editable, onRefusal, unlockAction, store, getRoot, getTime],
+    [
+      editable,
+      onRefusal,
+      unlockAction,
+      store,
+      getRoot,
+      getTime,
+      built.rows,
+      currentById,
+      openPathTo,
+      focusEditInput,
+    ],
   );
 
   // **打ちかけを文書の入れ替え前の確認へ入れる**（所有者の決まり 2026-12-20）。
@@ -1299,23 +1352,12 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
 
   // 確認の板が閉じたら、残した打ちかけの欄へ焦点を戻す（［キャンセル］で
   // 入力中の名前を残す、の続き。板が焦点を取ったまま終わらせない）。
-  const editingRef = useRef(editing);
-  editingRef.current = editing;
   useEffect(() => {
     if (draftStatus === undefined) return;
     return draftStatus.subscribeRelease(() => {
-      queueMicrotask(() => {
-        const current = editingRef.current;
-        if (current === null) return;
-        const testid = current.field === 'name'
-          ? `ledger-name-input-${current.featureId as unknown as string}`
-          : `ledger-kind-input-${current.featureId as unknown as string}`;
-        scrollerRef.current
-          ?.querySelector<HTMLInputElement>(`input[data-testid="${testid}"]`)
-          ?.focus({ preventScroll: true });
-      });
+      queueMicrotask(() => focusEditInput({ preventScroll: true }));
     });
-  }, [draftStatus]);
+  }, [draftStatus, focusEditInput]);
 
   // 文書が差し替わったら、打ちかけは理由文なしで消す（確認で自分から捨てると
   // 答えた直後に、下の文脈変化の理由文を出さない。同じ id の地物が新しい文書にも
@@ -1330,9 +1372,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   /**
    * **文脈が変わったら下書きを捨てて、捨てたことを言う**（手直し G1 / K-5）。
    *
-   * 捨てる契機は「年が動いた」「鍵が変わった」「道具が変わった」「対象が母集団から
-   * 消えた」の 4 つ。**確認の板は出さない** ―― 素性欄の N-04 は 4 欄ぶんの打ちかけを
-   * 守る仕掛けで、28px の 1 行の入力にモーダルを重ねるのは釣り合わない。失うのは
+   * 捨てる契機は「年が動いた」「鍵が変わった」「道具が変わった」「対象の行が一覧から
+   * 消えた」（窓の外へ出ただけの行は数えない。B687）の 4 つ。**確認の板は出さない** ――
+   * 素性欄の N-04 は 4 欄ぶんの打ちかけを守る仕掛けで、28px の 1 行の入力にモーダルを重ねるのは釣り合わない。失うのは
    * 打ちかけの数文字だけで、**間違った年へ保存される**という取り返しのつかない側は
    * これで完全に消える。捨てたことは断りの枠に出すので黙って消えることもない。
    */
@@ -1346,11 +1388,11 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       formatTimePoint(editing.startedAt) !== formatTimePoint(currentTime) ||
       editing.startedMode !== mode ||
       editing.startedTool !== (activeTool === null ? null : (activeTool as unknown as string)) ||
-      !currentById.has(editing.featureId);
+      editingIndex < 0;
     if (!changed) return;
     setEditing(null);
     onRefusal?.(LEDGER_STRINGS.editDiscardedContextChanged);
-  }, [editing, currentTime, mode, activeTool, currentById, onRefusal]);
+  }, [editing, currentTime, mode, activeTool, editingIndex, onRefusal]);
 
   const commitEdit = useCallback(
     (featureId: FeatureId, field: 'name' | 'kindLabel', value: string): void => {
@@ -1477,7 +1519,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         }
         case 'Enter': {
           const row = built.rows[at];
-          if (row === undefined) return;
+          // B523: Tabで移った子のボタンのEnterは、そのボタンの既定の押下に任せる。
+          if (row === undefined || target !== scrollerRef.current) return;
           e.preventDefault();
           selectRow(row.featureId);
           return;
@@ -1806,10 +1849,17 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                     </button>
                   </div>
                 ))
-              : built.rows.slice(win.startIndex, win.endIndex).map((row) => (
+              : renderedRowIndexes(win, editingIndex)
+                  .map((at) => ({ at, row: built.rows[at]! }))
+                  .map(({ at, row }) => (
                   <LedgerRowView
                     key={row.featureId as unknown as string}
                     row={row}
+                    pinnedTop={
+                      at >= win.startIndex && at < win.endIndex
+                        ? null
+                        : (at - win.startIndex) * LEDGER_ROW_HEIGHT
+                    }
                     active={activeFeature === row.featureId}
                     marked={ledger.marked.has(row.featureId)}
                     markDisabledReason={editable ? null : LEDGER_STRINGS.markReadOnly}
@@ -1825,6 +1875,10 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                       // Ctrl/⌘ ＋クリックは **印のつけ外し**（設計書 §C.5 / V8 の
                       // 「3 件を Ctrl+クリック」）。選択（0 か 1 件）は動かさない。
                       if (markToggle) {
+                        if (!editable) {
+                          onRefusal?.(LEDGER_STRINGS.markReadOnly, unlockAction());
+                          return;
+                        }
                         store.getState().toggleFeatureMark(row.featureId);
                         return;
                       }
