@@ -536,11 +536,6 @@ export function isTopLevel(feature: Feature): boolean {
   return feature.parentId === undefined;
 }
 
-/** Lesson 5.18: emptiness is decided by length, not by a falsy short-circuit. */
-export function hasNoChildren(feature: AggregateFeature): boolean {
-  return feature.childIds.length === 0;
-}
-
 // --- withXxx: shared fields (id, attributes, color, kindLabel, parentId,
 // detailDocument, referenceName) --------------------------------------------
 //

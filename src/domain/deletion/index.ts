@@ -13,9 +13,8 @@ export {
   type DeleteRejectKind,
   DELETE_VERDICT,
   type DeleteVerdict,
-  type AnchorReferences,
-  referencesInAnchor,
-  hasReferencesInAnchor,
+  childRefsInAnchor,
+  isReferencedInAnyYear,
   judgeDeletion,
   isDeletable,
 } from './eligibility';

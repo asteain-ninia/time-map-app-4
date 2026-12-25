@@ -2,11 +2,11 @@
 // 複数の記録では従来の森の順序と同じ id の後勝ちを維持する。
 import { describe, expect, it, vi } from 'vitest';
 
-import { FEATURE_KIND, type Feature } from '../feature';
+import type { Feature } from '../feature';
 import { buildForest } from '../hierarchy/forest';
 import type { FeatureId } from '../ids';
 
-import { referencesInAnchor } from './eligibility';
+import { childRefsInAnchor } from './eligibility';
 import { aggregate, fid, leafTile } from './fixtures';
 
 const work = vi.hoisted(() => ({ forests: 0 }));
@@ -23,11 +23,7 @@ vi.mock('../hierarchy/forest', async (importOriginal) => {
 
 function forestReferences(features: readonly Feature[], targetId: FeatureId) {
   const forest = buildForest(features);
-  const ordered = forest.orderedIds.map((id) => forest.byId.get(id)!);
-  return {
-    parentRefs: ordered.filter((f) => f.kind === FEATURE_KIND.Aggregate && f.childIds.includes(targetId)).map((f) => f.id),
-    childRefs: ordered.filter((f) => f.parentId === targetId).map((f) => f.id),
-  };
+  return forest.orderedIds.filter((id) => forest.byId.get(id)!.parentId === targetId);
 }
 
 describe('自分の系列の錨の参照を読む', () => {
@@ -42,13 +38,13 @@ describe('自分の系列の錨の参照を読む', () => {
       for (const targetId of ['c', 'p', 's', 'none'].map(fid)) {
         const expected = forestReferences(features, targetId);
         work.forests = 0;
-        expect(referencesInAnchor(features, targetId)).toEqual(expected);
+        expect(childRefsInAnchor(features, targetId)).toEqual(expected);
         expect(work.forests).toBe(0);
       }
     }
-    expect(referencesInAnchor([child], fid('p'))).toEqual({ parentRefs: [], childRefs: [fid('c')] });
-    expect(referencesInAnchor([parent], fid('c'))).toEqual({ parentRefs: [fid('p')], childRefs: [] });
-    expect(referencesInAnchor([both], fid('p'))).toEqual({ parentRefs: [fid('b')], childRefs: [fid('b')] });
+    expect(childRefsInAnchor([child], fid('p'))).toEqual([fid('c')]);
+    expect(childRefsInAnchor([parent], fid('c'))).toEqual([]);
+    expect(childRefsInAnchor([both], fid('p'))).toEqual([fid('b')]);
   });
 
   it('複数地物の錨では重複 id の後勝ちと最初の位置を保つ', () => {
@@ -62,7 +58,7 @@ describe('自分の系列の錨の参照を読む', () => {
       for (const targetId of ['c', 'p', 'other', 'none'].map(fid)) {
         const expected = forestReferences(features, targetId);
         work.forests = 0;
-        expect(referencesInAnchor(features, targetId)).toEqual(expected);
+        expect(childRefsInAnchor(features, targetId)).toEqual(expected);
         expect(work.forests).toBe(1);
       }
     }
