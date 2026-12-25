@@ -1,17 +1,18 @@
 // B654: 形が残る頂点の削除が、同じ地物のより新しい年の歴史の錨にも効くことを、画面の入口から確かめる
 // （右サイドバーの保存で改名し、地図で頂点を押して Delete キーで削除する）。決まりは技術方針 §6.22。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { createLeafFeature, type Feature } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
-import type { DomainProject } from '../domain/persistence';
+import { checkConsistency, serialize, type DomainProject } from '../domain/persistence';
 import { createShape, createTerritoryRing } from '../domain/ring';
+import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, getVertex, type Vertex } from '../domain/vertex';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
 import { APP_STRINGS } from './shell/strings';
@@ -201,5 +202,95 @@ describe('頂点の削除は、より新しい年の歴史の錨にも効く（B
     expect(app.text('statusbar-result')).toContain(
       APP_STRINGS.vertexDeleteCarriedForwardSentence(formatTimePoint(timePointYear(1100)), formatTimePoint(timePointYear(1300)), 1),
     );
+  });
+});
+
+describe('飛び地がなくなる頂点の削除は、より新しい年に描き直してある飛び地を残す（B670）', () => {
+  /**
+   * 四角 (0,0)〜(20,20) と、飛び地 (40,0)〜(50,10)。1200 年は名前だけが違う。1300 年に、飛び地へ頂点 (45,-8) を
+   * 追加してある。1500 年は、飛び地が 1000 年の写しのままである。
+   */
+  function islandWorld(): DomainProject {
+    const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), { lon, lat });
+    const outer = [v('o0', 0, 0), v('o1', 20, 0), v('o2', 20, 20), v('o3', 0, 20)];
+    const island = [v('e0', 40, 0), v('e1', 50, 0), v('e2', 50, 10), v('e3', 40, 10)];
+    const extra = v('x', 45, -8);
+    const leaf = (name: string, ring: readonly Vertex[]): Feature =>
+      createLeafFeature(
+        fid('a'),
+        createBasicAttributes(name, 0, 1),
+        createColorInfo(true, '#102030', '#405060', '#708090'),
+        createShape([
+          createTerritoryRing(asRingId('r-out'), outer.map((p) => p.id)),
+          createTerritoryRing(asRingId('r-e'), ring.map((p) => p.id)),
+        ]),
+      );
+    return {
+      ...buildEmptyProject(),
+      histories: [
+        history('a', [
+          { year: 1000, features: [leaf('エー', island)], vertices: [...outer, ...island] },
+          { year: 1200, features: [leaf('後の名', island)], vertices: [...outer, ...island] },
+          { year: 1300, features: [leaf('後の名', [island[0]!, extra, ...island.slice(1)])], vertices: [...outer, ...island, extra] },
+          { year: 1500, features: [leaf('後の名', island)], vertices: [...outer, ...island] },
+        ]),
+      ],
+    };
+  }
+
+  /** その年の飛び地の頂点の数（無ければ 0）。 */
+  const islandSize = (root: DomainProject, year: number): number => {
+    const f = featureByIdAt(root, timePointYear(year), fid('a'));
+    return f?.kind === 'leaf' ? (f.shape.rings[1]?.vertexIds.length ?? 0) : -1;
+  };
+  const sizes = (app: AppBench): readonly number[] =>
+    [1100, 1150, 1200, 1300, 1500].map((year) => islandSize(app.store.getState().domain, year));
+
+  it('1150 年に飛び地の 4 頂点をまとめて削除すると、写しのままの 1200 年からもなくなり、描き直した 1300 年から先は変わらない。保存して開き直しても同じで、元に戻す 1 回で戻る', async () => {
+    const savedManifests: unknown[] = [];
+    const app = await mountApp(() => harness.stores.at(-1) as never, islandWorld(), (bench) => {
+      const capture = async ({ manifest }: { readonly manifest: unknown }) => {
+        savedManifests.push(manifest);
+        return { ok: true as const, path: '/tmp/bench.gimoza' };
+      };
+      Object.assign(bench.api, { save: capture, saveAs: capture });
+    });
+    await app.moveTo(1150);
+    await app.click('mode-view');
+    expect(sizes(app)).toEqual([4, 4, 4, 5, 4]);
+
+    const deleteIsland = async (): Promise<void> => {
+      await app.click('feature-list-item-a');
+      if (app.text('app-active-tool') !== 'edit.vertex') await app.click('tool-edit.vertex');
+      act(() => app.store.getState().replaceVertexSelection(fid('a'), ['e0', 'e1', 'e2', 'e3'].map(asVertexId)));
+      await app.flush();
+      act(() => (document.activeElement as HTMLElement | null)?.blur());
+      await app.key('Delete', { code: 'Delete' });
+      await app.click('vertex-delete-impact-confirm');
+    };
+    await deleteIsland();
+    expect(sizes(app)).toEqual([4, 0, 0, 5, 4]);
+    expect(app.text('statusbar-result')).toContain(carriedNotice(1150, 1200, 1));
+
+    await undo(app);
+    expect(sizes(app)).toEqual([4, 4, 4, 5, 4]);
+    await deleteIsland();
+    const after = app.store.getState().domain;
+    expect(sizes(app)).toEqual([4, 0, 0, 5, 4]);
+    expect(checkConsistency(after, getCalendar('gregorian')).inconsistencies).toEqual([]);
+
+    // 保存して開き直す。保存の前の確認も、開くときの修復の確認も出ない。
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    await app.key('s', { ctrlKey: true, code: 'KeyS' });
+    await waitFor(() => expect(app.has('overwrite-confirm') || app.has('pre-save-confirm') || savedManifests.length === 1).toBe(true));
+    if (app.has('overwrite-confirm')) await app.click('overwrite-confirm');
+    expect(app.has('pre-save-confirm')).toBe(false);
+    await waitFor(() => expect(savedManifests).toHaveLength(1));
+    app.api.next = async () => ({ ...loadedResponse(after), manifest: savedManifests[0] as never });
+    await app.key('o', { ctrlKey: true, code: 'KeyO' });
+    await waitFor(() => expect(app.store.getState().domain).not.toBe(after));
+    expect(app.has('repair-dialog')).toBe(false);
+    expect(sizes(app)).toEqual([4, 0, 0, 5, 4]);
+    expect(JSON.stringify(serialize(app.store.getState().domain))).toBe(JSON.stringify(serialize(after)));
   });
 });
