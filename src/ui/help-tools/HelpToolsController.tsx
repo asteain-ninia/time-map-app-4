@@ -16,6 +16,7 @@
 // U20 menu/shortcut formatters) — no new domain logic.
 
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -33,9 +34,7 @@ import {
   CommandRegistry,
   COMMAND_ID,
   canEdit,
-  formatShortcut,
   detectPlatform,
-  listShortcutEntries,
   type Platform,
   ABOUT_STRINGS,
   SHORTCUTS_STRINGS,
@@ -71,6 +70,7 @@ import { formatTimePoint } from '../timeline/time-display';
 import { featuresAt } from '../live-lookup';
 import type { DomainProject } from '../../domain/persistence/index';
 import { DIAGNOSTICS_TEXT } from '../discovery/strings';
+import { shortcutRows } from './shortcut-rows';
 
 /** Which help/tools view is currently open (only one at a time). */
 // **`Search` は増分 4 で消えた。** 「地物を検索」は独立したモーダルをやめ、
@@ -376,7 +376,7 @@ function ShortcutsView(props: {
   // (HB-2 formatter). Derived from the SAME STANDARD_MENUS accelerators the menu
   // bar + keymap use (§4 単一の真実源), so this list can never diverge.
   const platform = props.platform ?? detectPlatform();
-  const entries = listShortcutEntries();
+  const rows = shortcutRows(platform);
 
   return (
     <HelpModal
@@ -385,7 +385,7 @@ function ShortcutsView(props: {
       closeLabel={SHORTCUTS_STRINGS.close}
       onClose={props.onClose}
     >
-      {entries.length === 0 ? (
+      {rows.length === 0 ? (
         <p>{SHORTCUTS_STRINGS.empty}</p>
       ) : (
         <table className="shortcuts-panel__table">
@@ -396,41 +396,23 @@ function ShortcutsView(props: {
             </tr>
           </thead>
           <tbody>
-            {(() => {
-              // HB-10: a command may list MORE THAN ONE accelerator (redo's Ctrl+Y
-              // と Ctrl+Shift+Z). The FIRST (primary) row keeps the stable
-              // per-command testid (shortcuts-panel-key-<id>); alias rows get a
-              // chord-suffixed testid so every key cell is uniquely addressable and
-              // no two share a data-testid (strict getByTestId stays unambiguous).
-              //
-              // N-35: **同じ表示になる打鍵は 1 行に畳む。** 拡大は dispatch 側の都合で
-              // 4 通り登録されている（US 配列と JIS 配列の両方で Ctrl++ を受けるため
-              // `=` と `+` × Shift の有無）が、表示では `=` も `+` も「+」になるので
-              // 「拡大 Ctrl++」と「拡大 Ctrl+Shift++」が 2 回ずつ並んでいた。畳むのは
-              // **表示側だけ**で、keymap に渡す別名は 1 つも減らさない（減らすと日本語
-              // キーボードで拡大がキーボードから実行できなくなる）。
-              const seen = new Set<string>();
-              const shownChords = new Set<string>();
-              const rows: JSX.Element[] = [];
-              for (const entry of entries) {
-                const chordLabel = formatShortcut(entry.shortcut, platform);
-                const shownKey = `${entry.commandId}:${chordLabel}`;
-                if (shownChords.has(shownKey)) continue;
-                shownChords.add(shownKey);
-                const isPrimary = !seen.has(entry.commandId);
-                seen.add(entry.commandId);
-                const keyTestid = isPrimary
-                  ? `shortcuts-panel-key-${entry.commandId}`
-                  : `shortcuts-panel-key-${entry.commandId}-${chordLabel}`;
-                rows.push(
-                  <tr key={shownKey} data-testid="shortcuts-panel-row">
-                    <td>{entry.label}</td>
-                    <td data-testid={keyTestid}>{chordLabel}</td>
-                  </tr>,
-                );
-              }
-              return rows;
-            })()}
+            {rows.map((row) => (
+              <tr key={row.id} data-testid="shortcuts-panel-row">
+                <td>{row.label}</td>
+                <td>
+                  {row.keys.length === 0 && SHORTCUTS_STRINGS.noToolKey}
+                  {/* 先頭のキーの testid は操作の id だけ、2 つ目からはキーの表示を後ろに付ける。 */}
+                  {row.keys.map((key, i) => (
+                    <Fragment key={key}>
+                      {i > 0 && SHORTCUTS_STRINGS.keySeparator}
+                      <span data-testid={`shortcuts-panel-key-${row.id}${i > 0 ? `-${key}` : ''}`}>
+                        {key}
+                      </span>
+                    </Fragment>
+                  ))}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       )}
