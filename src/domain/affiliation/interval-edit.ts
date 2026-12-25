@@ -93,7 +93,7 @@ import {
   subtractIntervals,
   type TimeInterval,
 } from './series-intervals';
-import { dropVacatedDirectDomains, settleVacatedAggregates, withAncestors } from './vacated-aggregates';
+import { dropVacatedDirectDomains, keepReleasedDirectDomains, settleVacatedAggregates, withAncestors } from './vacated-aggregates';
 import { directDomainParentsIn, syncDirectDomainLooks } from '../promotion/direct-domain-follow';
 import { carveLandFromParents, returnLandToParents } from '../promotion/return-land';
 
@@ -1431,7 +1431,11 @@ export function editFeatureInterval(
   // `promotion/return-land.ts`）。下位領域が直轄領だけになる年は、上位領域を 1 枚の面に戻す。開始年を後ろへ動かすのは
   // 「その年には州を描かなかった」と書き直すことなので、最初から後の年に描いたのと同じ記録にする（原則 3）。後ろの側
   // （終わりを早める）は今までどおり空いた所を残す。作り替え（Q2-12a）の前に行い、その最後の検査に結果を見せる。
-  const returned = returnLandToParents(histories, settled, calendar, options.avoidIds);
+  // 上位領域の終わりの年までを 1 枚の面に戻すと、その後の年の直轄領の記録は、解散の年の記録と読まれなくなる（上位領域の
+  // 最後の記録が集約地物でなくなる）。編集の前にふつうの最上位の地物として存在していた分は、そのとおりに書く（B656）。
+  const returned = keepReleasedDirectDomains(
+    histories, returnLandToParents(histories, settled, calendar, options.avoidIds), calendar,
+  );
   // **下位領域が前の側へ延びた年は、その所を上位領域の直轄領から引く**（進め役の仮決定 2026-12-11。面の中に描いたときと
   // 同じ扱い）。上位領域が 1 枚の面の年は、次の作り替え（Q2-12a）が直轄領を作る。
   const carved = carveLandFromParents(histories, returned, calendar, options.avoidIds);

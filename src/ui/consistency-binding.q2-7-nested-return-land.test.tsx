@@ -269,3 +269,61 @@ describe('連合＞国＞州で、州の開始年を後ろへ動かして国が�
     expect(complaints(back)).toEqual([]);
   });
 });
+
+describe('上位領域が終わった後の年に、ふつうの面として残る直轄領は、土地を返す段が触らない', () => {
+  /** 国 Q（横 0〜20）は直轄領 d（横 8〜20）と州 e（横 0〜8）を 1000 年から束ねる。`withLeaf` なら 900 年から 1 枚の面。 */
+  function country(withLeaf: boolean): DomainRoot {
+    const q = tile('Q', 0, 20);
+    const e = tile('e', 0, 8, 'Q', [q]);
+    const d = directDomain('d', 8, 12, 'Q', [q, e]);
+    return world(
+      history('e', [{ year: 1000, ...of(e) }]),
+      history('d', [{ year: 1000, ...of(d) }]),
+      history('Q', [...(withLeaf ? [{ year: 900, ...of(q) }] : []), { year: 1000, ...agg('Q', ['d', 'e']) }]),
+    );
+  }
+
+  it('国を 1100 年に終わらせてから州の開始年を後ろへ動かしても、直轄領だった面は 1100 年から残り、国はまた現れない（B656）', () => {
+    const ended = endHere(country(true), 'Q', 1000, 1100);
+    expect(screenAt(ended, 1150)).toEqual({ d: 'leaf^-', e: 'leaf^-' });
+    const after = startAt(ended, 'e', 1000, 1200);
+    // 1000〜1100 年の国は、州を描かなかったのと同じ 1 枚の面。
+    expect(screenAt(after, 1050)).toEqual({ Q: 'leaf^-' });
+    expect(areaAt(after, 'Q', 1050)).toBe(160);
+    // 国が終わった後の年は、直轄領だった面がそのまま残り、終わらせた国は現れない。
+    expect(screenAt(after, 1150)).toEqual({ d: 'leaf^-' });
+    expect(areaAt(after, 'd', 1150)).toBe(96);
+    expect(screenAt(after, 1250)).toEqual({ d: 'leaf^-', e: 'leaf^-' });
+    expect(complaints(after)).toEqual([]);
+  });
+
+  it('前の年に 1 枚の面の記録が無い国でも、直轄領だった面は 1100 年から残る（B656）', () => {
+    const ended = endHere(country(false), 'Q', 1000, 1100);
+    const after = startAt(ended, 'e', 1000, 1200);
+    expect(screenAt(after, 1150)).toEqual({ d: 'leaf^-' });
+    expect(screenAt(after, 1250)).toEqual({ d: 'leaf^-', e: 'leaf^-' });
+    expect(complaints(after)).toEqual([]);
+  });
+
+  it('国の記録が途切れている年に残る直轄領は、ほかの州の開始年を前へ動かして戻しても無くならない', () => {
+    // 国 Q は 1000〜1100 年に州 g と直轄領 d を束ね、1200 年からまた州 e と d を束ねる。1100〜1200 年の d は、ふつうの面として残る。
+    const g = tile('g', 0, 8, 'Q');
+    const e = tile('e', 0, 8, 'Q', [g]);
+    const d = directDomain('d', 8, 12, 'Q', [g]);
+    const c = tile('c', 40, 8, 'Q');
+    const start = world(
+      history('c', [{ year: 1400, ...of(c) }]),
+      history('e', [{ year: 1200, ...of(e) }]),
+      history('g', [{ year: 1000, end: 1100, ...of(g) }]),
+      history('Q', [{ year: 1000, end: 1100, ...agg('Q', ['g', 'd']) }, { year: 1200, ...agg('Q', ['e', 'd']) }, { year: 1400, ...agg('Q', ['e', 'd', 'c']) }]),
+      history('d', [{ year: 1000, ...of(d) }]),
+    );
+    expect(screenAt(start, 1150)).toEqual({ d: 'leaf^-' });
+    expect(complaints(start)).toEqual([]);
+    const moved = startAt(start, 'c', 1400, 1000);
+    const back = startAt(moved, 'c', 1000, 1400);
+    expect(screenAt(back, 1150)).toEqual({ d: 'leaf^-' });
+    expect(allScreens(back)).toEqual(allScreens(start));
+    expect(complaints(back)).toEqual([]);
+  });
+});

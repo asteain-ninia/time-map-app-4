@@ -50,10 +50,11 @@ export function settleVacatedAggregates(
 
 /**
  * 確定の前の記録 `before` では解散の年の地物として存在していた直轄領の記録が、確定の後 `after` では存在しないと読まれる
- * ようになった区間（上位領域の最初の続きだけが無くなり、残る続きがまだ始まっていない年になった形）を、ふつうの最上位の
- * 地物として書く。その年に存在していた土地を黙って消さないため。無ければ `after` をそのまま返す。純粋。
+ * ようになった区間（上位領域の最初の続きだけが無くなり、残る続きがまだ始まっていない年になった形・上位領域の最後の
+ * 集約地物の記録が 1 枚の面に戻った形）を、ふつうの最上位の地物として書く。その年に存在していた土地を黙って消さないため。
+ * 無ければ `after` をそのまま返す。純粋。
  */
-function keepReleasedDirectDomains(
+export function keepReleasedDirectDomains(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
   calendar: Calendar,

@@ -29,6 +29,8 @@
 //     最初から後の年に描いたのと同じ記録になる。
 //   - ほかの下位領域が残る年は、P は集約地物のまま、直轄領が返した土地の分だけ広がる。直轄領が無い年は今のまま。
 //   - 編集の前から直轄領だけを持つ集約地物だった年には触らない。
+//   - 編集の前に P が解散していた年（P の集約地物の記録が終わった後の年）には触らない。その年の X は最上位と読まれていて
+//     P の下に居なかった。P の直轄領だった面も、ふつうの最上位の地物として存在している（B656）。
 //   - 割った片がすぐ前と同じ中身になっても、ここではまとめない。存続期間の編集の最後の段
 //     （`affiliation/absorb-repeated-anchors.ts`）が、編集の全体の前後を見てまとめる。
 //
@@ -80,7 +82,13 @@ import {
   type TimeInterval,
 } from '../affiliation/series-intervals';
 import { withAncestors } from '../affiliation/vacated-aggregates';
-import { directDomainReading, existenceIndexOf, existenceIntervals, type ExistenceIndex } from '../hierarchy/existence';
+import {
+  directDomainReading,
+  dissolvedIntervalsOf,
+  existenceIndexOf,
+  existenceIntervals,
+  type ExistenceIndex,
+} from '../hierarchy/existence';
 import { buildDirectDomainShape } from './direct-domain';
 import { shareDirectDomainCrossings } from './direct-domain-crossings';
 import { deterministicMint } from './materialize-over-time';
@@ -425,6 +433,10 @@ function planSpan(
 ): SpanPlan | undefined {
   const { calendar } = existence;
   const t = span.start;
+  // 編集の前に上位領域が解散していた年（集約地物の記録が終わった後の年）には触らない。その年の下位領域は最上位と読まれて
+  // いて、上位領域の下に居なかった。直轄領だった面も、ふつうの最上位の地物として存在している（`hierarchy/existence.ts` の
+  // 決まり 3 の (c)）。触ると、その面の記録を落とし、終わらせた上位領域の記録を差し込む（B656）。
+  if (insideAny(t, dissolvedIntervalsOf(existedBefore, parentId), calendar)) return undefined;
   const now = kidsAt(after, parentId, t, existence);
   // 編集の前から直轄領だけを持つ集約地物だった年には触らない。
   if (kidsAt(before, parentId, t, existedBefore)?.others.length === 0) return undefined;
