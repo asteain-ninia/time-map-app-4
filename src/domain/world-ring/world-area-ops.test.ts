@@ -251,19 +251,40 @@ describe('一直線に並ぶ点', () => {
     expect(sorted(all(ok(normalizedWorldArea(rest))))).toEqual(sorted(all(rest)));
   });
 
+  // 南極側の土地から、細長い入り江が経度を何周も巻いて上る。入り江の岸は、45 度ごとの頂点が一直線に並ぶ。
+  const windingCoast = circlingRing(points([-42.3428861, -20.8509502], [-23.3428861, -20.8509502], [-22.3428861, -27.8509502],
+    [22.6571139, -29.6009502], [67.6571139, -31.3509502], [112.6571139, -33.1009502], [157.6571139, -34.8509502],
+    [-157.3428861, -36.6009502], [-112.3428861, -38.3509502], [-67.3428861, -40.1009502], [-22.3428861, -41.8509502],
+    [22.6571139, -43.6009502], [22.6571139, -37.6009502], [-22.3428861, -35.8509502], [-67.3428861, -34.1009502],
+    [-112.3428861, -32.3509502], [-157.3428861, -30.6009502], [157.6571139, -28.8509502], [112.6571139, -27.1009502],
+    [67.6571139, -25.3509502], [22.6571139, -23.6009502], [-22.3428861, -21.8509502], [-20.8428861, -20.8509502],
+    [57.6571139, -19.8509502], [147.6571139, -20.8509502], [-122.3428861, -18.8509502]), 'south');
+  const cap30 = land(circlingRing(points([-49.5794334, -30]), 'north'));
+
   it('ほかの海岸との交点を丸めると元の頂点が辺から 1 目盛り未満外れる形でも、輪につながる', () => {
-    // 南極側の土地から、細長い入り江が経度を何周も巻いて上る。入り江の岸は、45 度ごとの頂点が一直線に並ぶ。
-    const coast = circlingRing(points([-42.3428861, -20.8509502], [-23.3428861, -20.8509502], [-22.3428861, -27.8509502],
-      [22.6571139, -29.6009502], [67.6571139, -31.3509502], [112.6571139, -33.1009502], [157.6571139, -34.8509502],
-      [-157.3428861, -36.6009502], [-112.3428861, -38.3509502], [-67.3428861, -40.1009502], [-22.3428861, -41.8509502],
-      [22.6571139, -43.6009502], [22.6571139, -37.6009502], [-22.3428861, -35.8509502], [-67.3428861, -34.1009502],
-      [-112.3428861, -32.3509502], [-157.3428861, -30.6009502], [157.6571139, -28.8509502], [112.6571139, -27.1009502],
-      [67.6571139, -25.3509502], [22.6571139, -23.6009502], [-22.3428861, -21.8509502], [-20.8428861, -20.8509502],
-      [57.6571139, -19.8509502], [147.6571139, -20.8509502], [-122.3428861, -18.8509502]), 'south');
-    const cap30 = land(circlingRing(points([-49.5794334, -30]), 'north'));
-    const rest = ok(combineWorldAreas('difference', cap30, land(coast)));
-    const common = ok(combineWorldAreas('intersection', cap30, land(coast)));
+    const rest = ok(combineWorldAreas('difference', cap30, land(windingCoast)));
+    const common = ok(combineWorldAreas('intersection', cap30, land(windingCoast)));
     expect(worldAreaDeg2(rest) + worldAreaDeg2(common)).toBeCloseTo(360 * 120, 4);
+  });
+
+  it('1 目盛り以内の点を戻すとき、辺の途中ならちょうど 1 目盛りでも戻し、端から 1 目盛りの点は戻さない', () => {
+    // 上の差は、ちょうど乗る点だけでは輪につながらず、1 目盛り以内の元の頂点も戻してつなげる。
+    // 結果には南緯 20.8509502 度を西経 42.3428861 度から 23.3428861 度まで進む辺があり、その南へ
+    // 1 目盛り（1e-7 度）の頂点を 3 つ置く。真ん中の点は辺の途中にあるので戻り、両端から沿って
+    // 1 目盛りの点は戻らない。3 点は引かれる側の穴の頂点で、穴は引く側の土地の中にあるので、
+    // 差そのものは変えない。
+    const nearStart = points([-42.342886, -20.8509503], [-42.341886, -20.8519503], [-42.343886, -20.8519503]);
+    const nearEnd = points([-23.3428862, -20.8509503], [-23.3438862, -20.8519503], [-23.3448862, -20.8509503]);
+    const middle = points([-30, -20.8509503], [-29.999, -20.8519503], [-30.001, -20.8519503]);
+    const minuend: WorldArea = [{
+      outer: cap30[0]!.outer,
+      holes: [ordinaryRing(nearStart), ordinaryRing(nearEnd), ordinaryRing(middle)],
+    }];
+    const rest = ok(combineWorldAreas('difference', minuend, land(windingCoast)));
+    expect(kinds(rest)).toEqual(['north']);
+    expect(all(rest)).toContain(middle[0]);
+    expect(all(rest)).not.toContain(nearStart[0]);
+    expect(all(rest)).not.toContain(nearEnd[0]);
   });
 });
 
@@ -383,6 +404,18 @@ describe('2 つの一周の輪に挟まれた土地の外周', () => {
   it('決まらないときは、赤道に近いほうを外周にする', () => {
     const between = ok(combineWorldAreas('intersection', land(circlingRing(low, 'north')), land(circlingRing(high, 'south'))));
     expect(sorted(between[0]!.outer.points)).toEqual(sorted(high));
+  });
+
+  it('赤道からの距離も同じときは、南側の輪を外周にする', () => {
+    const south = points([0, -25], [120, -25], [-120, -25]);
+    const north = points([0, 25], [120, 25], [-120, 25]);
+    const between = ok(combineWorldAreas(
+      'intersection',
+      land(circlingRing(south, 'north')),
+      land(circlingRing(north, 'south')),
+    ));
+    expect(sorted(between[0]!.outer.points)).toEqual(sorted(south));
+    expect(sorted(between[0]!.holes[0]!.points)).toEqual(sorted(north));
   });
 });
 
