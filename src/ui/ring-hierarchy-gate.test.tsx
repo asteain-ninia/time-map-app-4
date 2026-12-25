@@ -6,7 +6,7 @@ import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, REJECTION_KIND } from '../domain/consistency/index';
-import { createLeafFeature, type LeafFeature } from '../domain/feature';
+import { createLeafFeature, withLeafShape, type LeafFeature } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
@@ -852,6 +852,30 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
       'n',
     );
     expect(ringShapeViolationsIntroduced(project(before), project(after, 'a-2'))).toEqual([]);
+  });
+
+  it('もとから交差のある輪が 2 つに分かれ、交差が新しい id の片に残っても止めない（B682）', () => {
+    // 重なりの解決で分かれた片は、片方だけが元の輪の id を持つ。
+    const clean = faceOf([[20, 0], [30, 0], [30, 10], [20, 10]], 'r-old', 'c');
+    const crossed = faceOf(BOWTIE, 'r-new', 'n');
+    const split = {
+      feature: withLeafShape(clean.feature, createShape([...clean.feature.shape.rings, ...crossed.feature.shape.rings])),
+      vertices: [...clean.vertices, ...crossed.vertices],
+    };
+    expect(ringShapeViolationsIntroduced(project(faceOf(BOWTIE, 'r-old')), project(split, 'a-2'))).toEqual([]);
+    // 交差の無い輪が分かれて交差が生まれたなら止める。
+    expect(ringShapeViolationsIntroduced(project(faceOf(SQUARE, 'r-old')), project(split, 'a-2'))).toHaveLength(1);
+  });
+
+  it('交差のある輪が、それより多くの頂点を持つ輪とつながって消えても止めない（B682）', () => {
+    const joined = faceOf(BOWTIE, 'r-kept', 'j');
+    const clean = faceOf([[20, 0], [30, 0], [30, 10], [20, 10]], 'r-kept', 'c');
+    const crossed = faceOf(BOWTIE, 'r-gone', 'n');
+    const before = {
+      feature: withLeafShape(clean.feature, createShape([...clean.feature.shape.rings, ...crossed.feature.shape.rings])),
+      vertices: [...clean.vertices, ...crossed.vertices],
+    };
+    expect(ringShapeViolationsIntroduced(project(before), project(joined, 'a-2'))).toEqual([]);
   });
 
   it('頂点の削除の文でも理由を言う', () => {

@@ -1,0 +1,364 @@
+// B682: 重なりの解決・分割・穴あけは、削った（分けた・穴をあけた）地物の輪に、元の輪の id を残す
+// （決まりは `domain/promotion/ring-identity.ts` の頭の注記）。頂点の削除は、より新しい年の歴史の錨の同じ id の輪に
+// 反映するので（技術方針 §6.22）、id を付け直すと、操作の順で地図が変わる。
+//
+// 画面と同じ確定の束ね（`startProcess` と、重なりの解決の［適用］）を通す。
+//
+//   npx vitest run src/ui/consistency-binding.kept-rings.test.tsx
+import { describe, expect, it } from 'vitest';
+
+import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
+import { rng } from '../domain/deletion/fixtures';
+import { drillRegion, toEditProposal as toDrillEditProposal } from '../domain/drill/index';
+import { buildSnapshot } from '../domain/editing/edit-flow';
+import { createLeafFeature, withAttributes, withLeafShape, type LeafFeature } from '../domain/feature';
+import { intersection, isMultiPolygonEmpty, isOk, type GeoMultiPolygon } from '../domain/geometry/index';
+import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
+import { createOpenKnifeLine } from '../domain/knife/knife-line';
+import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
+import { executeSplit } from '../domain/knife/split-geometry';
+import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
+import { createVertex, getVertex, type Vertex } from '../domain/vertex';
+import { createVertexReuseCheck } from '../domain/vertex-reuse';
+import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
+import {
+  createLiveAddBinding,
+  createLiveDrillBinding,
+  createLiveKnifeBinding,
+  createLiveShapeEditBinding,
+  createVertexDeleteBinding,
+} from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
+import { createLiveIntervalBinding } from './consistency-interval-binding';
+import { Y, aggOf, calendar, hist, issues, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
+import { featuresAt, verticesAt } from './live-lookup';
+import { ANCHOR_INTERVAL_OP } from './property/contracts';
+import { UI_COMMAND_LABEL } from './shell/command-result';
+import { buildVertexDeletePlan } from './vertex-delete';
+
+const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
+const ATTRIBUTES = createBasicAttributes('名', 0, 9999);
+type Corner = readonly [lon: number, lat: number];
+type Box = readonly [west: number, south: number, east: number, north: number];
+const cornersOf = ([w, s, e, n]: Box): Corner[] => [[w, s], [e, s], [e, n], [w, n]];
+
+/** 本土 (0,0)-(40,40)・その穴 (5,5)-(15,15)・飛び地 (50,0)-(60,10)。頂点の id は m・h・e と角の番号。 */
+const BODIES: Vertex[] = verts([
+  ['m0', 0, 0], ['m1', 40, 0], ['m2', 40, 40], ['m3', 0, 40],
+  ['h0', 5, 5], ['h1', 5, 15], ['h2', 15, 15], ['h3', 15, 5],
+  ['e0', 50, 0], ['e1', 60, 0], ['e2', 60, 10], ['e3', 50, 10],
+]);
+const four = (prefix: string) => [0, 1, 2, 3].map((i) => asVertexId(`${prefix}${String(i)}`));
+const A: LeafFeature = createLeafFeature(asFeatureId('A'), ATTRIBUTES, COLOR, createShape([
+  createTerritoryRing(asRingId('r-main'), four('m')),
+  createHoleRing(asRingId('r-hole'), four('h'), asRingId('r-main')),
+  createTerritoryRing(asRingId('r-exclave'), four('e')),
+]));
+const world = (): DomainRoot => project([hist('A', [{ year: 1000, features: [A], vertices: BODIES }])]);
+
+/** 画面の真似: 確定済みの根を 1 つ持ち、番号を通しで振る。重なりを聞かれたら、後から描いた・できた地物を残す。 */
+class Session {
+  root: DomainRoot;
+  private n = 0;
+  private readonly access = {
+    getRoot: () => this.root,
+    nextVertexId: () => asVertexId(`nv${String((this.n += 1))}`),
+    nextRingId: () => asRingId(`nr${String((this.n += 1))}`),
+  };
+  constructor(root: DomainRoot = world()) {
+    this.root = root;
+  }
+  private commit<P>(
+    binding: { startProcess: (p: P) => ProcessResult<DomainRoot> } & ApplyingBinding<P>,
+    proposal: P,
+  ): this {
+    let result = binding.startProcess(proposal);
+    if (result.status === PROCESS_STATUS.ConflictsPending) {
+      result = applyToEnd(binding, proposal)(result.conflicts.map(({ id, a, b }) => {
+        const [trimmed, kept] = a.featureId === A.id ? [a, b] : [b, a];
+        return { conflictId: id, priorityFeatureId: kept.featureId, adjustFeatureId: trimmed.featureId };
+      }));
+    }
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${JSON.stringify(result).slice(0, 300)}`);
+    this.root = result.state;
+    return this;
+  }
+  leafAt(year: number): LeafFeature | undefined {
+    const f = featuresAt(this.root, Y(year)).find((x) => x.id === A.id);
+    return f?.kind === 'leaf' ? f : undefined;
+  }
+  /** 面情報 `id` を `year` 年に描き、A と重なれば A を削る。 */
+  add(id: string, year: number, corners: readonly Corner[], parent?: string): this {
+    const vertices = corners.map(([lon, lat], i) => createVertex(asVertexId(`${id}${String(i)}`), { lon, lat }));
+    const feature = createLeafFeature(asFeatureId(id), ATTRIBUTES, COLOR, createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
+      parent === undefined ? {} : { parentId: asFeatureId(parent) });
+    return this.commit(createLiveAddBinding(this.access), createEditProposal(feature.id, Y(year), {
+      feature, vertices, sharedCandidateIds: new Map<never, never>(),
+    }));
+  }
+  /** 「移動」で、面情報 `id` の頂点を全部動かす。A と重なれば A を削る。 */
+  move(id: string, year: number, vertices: readonly Vertex[]): this {
+    const feature = featuresAt(this.root, Y(year)).find((x) => x.id === asFeatureId(id))!;
+    return this.commit(createLiveShapeEditBinding(this.access, UI_COMMAND_LABEL.VertexMove),
+      createEditProposal(feature.id, Y(year), buildSnapshot({ feature, vertices })));
+  }
+  /** 存続期間の欄で、`from` 年に追加した面情報 `id` の開始年を変更する。 */
+  changeStart(id: string, from: number, to: number): this {
+    const started = createLiveIntervalBinding(this.access).start({
+      featureId: asFeatureId(id), anchorId: this.root.histories.find((h) => h.featureId === asFeatureId(id))!.series.entries.find((e) => e.start.year === from)!.anchor.id, op: ANCHOR_INTERVAL_OP.ChangeStart, newStart: Y(to),
+    });
+    if (!started.ok || started.result.status !== PROCESS_STATUS.Committed) throw new Error(`開始年を変更できない: ${JSON.stringify(started).slice(0, 300)}`);
+    this.root = started.result.state;
+    return this;
+  }
+  /** 「頂点」のツールで、A の頂点をまとめて削除する。 */
+  remove(year: number, ids: readonly string[]): this {
+    const plan = buildVertexDeletePlan(
+      { getRoot: () => this.root, getTime: () => Y(year) },
+      { ownerFeatureId: A.id, vertexIds: new Set(ids.map(asVertexId)) },
+    );
+    if (plan === null || plan.kind === 'refused') throw new Error(`削除できない: ${JSON.stringify(plan)}`);
+    return this.commit(createVertexDeleteBinding(this.access), createEditProposal(plan.featureId, Y(year), plan.snapshot));
+  }
+  private shapeIds() {
+    return { nextFeatureId: () => asFeatureId(`made${String((this.n += 1))}`), nextVertexId: this.access.nextVertexId, nextRingId: this.access.nextRingId };
+  }
+  /** A を南北の線（経度 `lon`）で分け、東か西の片を A のまま続ける。 */
+  split(year: number, lon: number, keep: 'east' | 'west'): this {
+    const store = verticesAt(this.root, Y(year));
+    const target = this.leafAt(year)!;
+    const result = executeSplit(target, store, createOpenKnifeLine([{ lon, lat: -5 }, { lon, lat: 45 }]));
+    if (result === undefined) throw new Error('分けられない線');
+    const inherit = (result.pieces ?? [result.sideA, result.sideB])
+      .findIndex(({ area }) => area.flat(2).some((c) => (keep === 'east' ? c.lon > lon : c.lon < lon)));
+    return this.commit(createLiveKnifeBinding(this.access), toEditProposal(assembleSplitProposal({
+      target, store: store.byId, result, choice: createInheritanceChoiceAt(inherit),
+      nonInherited: { attributes: ATTRIBUTES, color: COLOR }, ids: this.shapeIds(),
+      reusable: createVertexReuseCheck(this.root.histories, Y(year), calendar),
+    }), Y(year)));
+  }
+  drill(year: number, region: readonly Corner[]): this {
+    const drilled = drillRegion({
+      target: this.leafAt(year)!, store: verticesAt(this.root, Y(year)), region: region.map(([lon, lat]) => ({ lon, lat })),
+      editBaseTime: Y(year), newProperties: { attributes: ATTRIBUTES, color: COLOR }, ids: this.shapeIds(),
+      reusable: createVertexReuseCheck(this.root.histories, Y(year), calendar),
+    });
+    if (drilled.status !== 'drilled') throw new Error(`穴あけできない: ${drilled.message}`);
+    return this.commit(createLiveDrillBinding(this.access), toDrillEditProposal(drilled.proposal, drilled.anchorTime));
+  }
+  /**
+   * その年の A の輪（種類と座標。輪の並び・始まりの頂点・回る向きによらない）。居なければ空。`bends` なら、まっすぐな
+   * 辺の途中の頂点を入れない。
+   */
+  rings(year: number, bends = false): string[] {
+    const store = verticesAt(this.root, Y(year));
+    return (this.leafAt(year)?.shape.rings ?? []).map((ring) => {
+      const at = ring.vertexIds.map((id) => getVertex(store, id)!.coordinate);
+      const points = at.filter((q, i) => {
+        const [p, r] = [at.at(i - 1)!, at[(i + 1) % at.length]!];
+        return !bends || (q.lon - p.lon) * (r.lat - q.lat) !== (q.lat - p.lat) * (r.lon - q.lon);
+      }).map(({ lon, lat }) => `${String(lon)},${String(lat)}`);
+      const turns = [points, [...points].reverse()].flatMap((list) => list.map((_, i) => [...list.slice(i), ...list.slice(0, i)].join(' ')));
+      return `${ring.kind} ${turns.sort()[0]!}`;
+    }).sort();
+  }
+  ringIds(year: number): string[] {
+    return (this.leafAt(year)?.shape.rings ?? []).map((r) => String(r.id)).sort();
+  }
+}
+const YEARS = [1000, 1150, 1200, 1299, 1300, 1500, 2000];
+const mapOf = (s: Session, bends = false): string[] => YEARS.map((year) => `${String(year)}: ${s.rings(year, bends).join(' / ')}`);
+const expectSound = (s: Session): void => {
+  expect(issues(s.root)).toEqual([]);
+  expect(issues(reopen(s.root))).toEqual([]);
+};
+
+const MAIN_CORNER: Box = [30, 30, 45, 45];
+const EXCLAVE_CORNER: Box = [57, 7, 65, 15];
+const EXCLAVE = 'e0 e1 e2 e3'.split(' ');
+
+describe('重なりの解決で削られた年にも、頂点の削除を反映する（B682）', () => {
+  for (const [trimmed, box] of [['本土が削られ、飛び地は変わらない', MAIN_CORNER], ['飛び地が削られる', EXCLAVE_CORNER]] as const) {
+    for (const [what, ids, count] of [
+      ['飛び地の頂点を 1 つ削除する（B654）', ['e0'], 3],
+      ['飛び地の頂点をまとめて削除して、飛び地をなくす（B670）', EXCLAVE, 2],
+      ['穴の頂点を 1 つ削除する', ['h2'], 3],
+      ['穴の頂点をまとめて削除して、穴をなくす', ['h0', 'h1', 'h2', 'h3'], 2],
+    ] as const) {
+      // より新しい年から輪ごとなくすのは、写しのまま残っている輪だけ。削られた飛び地は、ここでは確かめない。
+      if (box === EXCLAVE_CORNER && ids === EXCLAVE) continue;
+      it(`${trimmed}: ${what}。1300 年の追加と 1150 年の削除の、どちらが先でも同じ地図になる`, () => {
+        const trimFirst = new Session().add('B', 1300, cornersOf(box)).remove(1150, ids);
+        const deleteFirst = new Session().remove(1150, ids).add('B', 1300, cornersOf(box));
+        expect(trimFirst.rings(1150)).toHaveLength(count);
+        expect(trimFirst.rings(1300)).toHaveLength(count);
+        expect(mapOf(trimFirst)).toEqual(mapOf(deleteFirst));
+        expectSound(trimFirst);
+      });
+    }
+  }
+
+  it('同じ地物を続けて 2 回削っても、輪の id は残る', () => {
+    const s = new Session().add('B', 1300, cornersOf(MAIN_CORNER)).add('C', 1300, cornersOf(EXCLAVE_CORNER));
+    expect(s.ringIds(1300)).toEqual(['r-exclave', 'r-hole', 'r-main']);
+  });
+
+  it('残った角が全部、残す地物の同じ位置の頂点に置き換わっても、輪の id は残る', () => {
+    // B は飛び地の北半分を覆い、残る南の辺の両端と同じ位置に自分の角を持つ。
+    const s = new Session().add('B', 1300, [[50, 0], [50, 5], [60, 5], [60, 0], [65, 0], [65, 15], [45, 15], [45, 0]]);
+    expect(s.rings(1300)).toContain('territory 50,0 50,5 60,5 60,0');
+    expect(s.leafAt(1300)!.shape.rings.flatMap((r) => r.vertexIds).filter((id) => EXCLAVE.includes(String(id)))).toEqual([]);
+    expect(s.ringIds(1300)).toEqual(['r-exclave', 'r-hole', 'r-main']);
+  });
+
+  it('穴が外とつながって外周の一部になると、外周が元の id を持ち、穴の id は無くなる', () => {
+    const s = new Session().add('B', 1300, cornersOf([-5, 8, 10, 12]));
+    expect(s.ringIds(1300)).toEqual(['r-exclave', 'r-main']);
+  });
+});
+
+describe('分割・穴あけで続く側の地物にも、輪の id を残す（B682）', () => {
+  /** 本土を東西に分け、輪 `ring` を持つ片（穴は西、飛び地は東）を A のまま続ける。 */
+  const split = (s: Session, ring: 'h' | 'e'): Session => s.split(1300, 30, ring === 'h' ? 'west' : 'east');
+  const drill = (s: Session): Session => s.drill(1300, cornersOf([20, 20, 30, 30]));
+  for (const [name, op] of [['分割', split], ['穴あけ', drill]] as const) {
+    for (const [what, ring, ids] of [
+      ['飛び地の頂点を 1 つ', 'e', ['e0']],
+      ['飛び地をまるごと', 'e', EXCLAVE],
+      ['穴の頂点を 1 つ', 'h', ['h2']],
+      ['穴をまるごと', 'h', ['h0', 'h1', 'h2', 'h3']],
+    ] as const) {
+      it(`${name}: 1300 年に行った後、1150 年に${what}削除しても、先に削除したときと同じ地図になる`, () => {
+        const first = op(new Session(), ring);
+        expect(first.ringIds(1300)).toContain(ring === 'e' ? 'r-exclave' : 'r-hole');
+        first.remove(1150, ids);
+        const second = op(new Session().remove(1150, ids), ring);
+        expect(mapOf(first)).toEqual(mapOf(second));
+        expectSound(first);
+      });
+    }
+  }
+});
+
+describe('組み直された直轄領にも、輪の id を残す（B682）', () => {
+  // 国 N の直轄領が A（本土・穴・飛び地）で、離れた所に下位領域 X がある。
+  const country = (): Session => {
+    const under = { parentId: asFeatureId('N') };
+    const domain = createLeafFeature(A.id, A.attributes, A.color, A.shape, { ...under, directDomain: true });
+    return new Session(project([
+      hist('N', [{ year: 1000, features: [aggOf('N', ['A', 'X'])], vertices: [] }]),
+      hist('A', [{ year: 1000, features: [domain], vertices: BODIES }]),
+      hist('X', [{ year: 1000, features: [leafOf('X', ['X0', 'X1', 'X2', 'X3'], { parent: 'N' })], vertices: verts([['X0', 80, 0], ['X1', 90, 0], ['X2', 90, 10], ['X3', 80, 10]]) }]),
+    ]));
+  };
+  for (const [what, ids] of [['飛び地の頂点を 1 つ', ['e0']], ['飛び地をまるごと', EXCLAVE], ['穴をまるごと', ['h0', 'h1', 'h2', 'h3']]] as const) {
+    it(`1300 年に本土の中へ下位領域を追加した後、1150 年に${what}削除しても、先に削除したときと同じ地図になる`, () => {
+      const first = country().add('Y', 1300, cornersOf([20, 20, 30, 30]), 'N').remove(1150, ids);
+      const second = country().remove(1150, ids).add('Y', 1300, cornersOf([20, 20, 30, 30]), 'N');
+      expect(first.rings(1300)).toContain('hole 20,20 20,30 30,30 30,20');
+      expect(mapOf(first)).toEqual(mapOf(second));
+      expectSound(first);
+    });
+  }
+
+  for (const [what, ids] of [['飛び地の頂点を 1 つ', ['e0']], ['飛び地をまるごと', EXCLAVE]] as const) {
+    it(`1500 年に追加した下位領域の開始年を 1300 年へ変更して直轄領が削られた後、1150 年に${what}削除しても、先に削除したときと同じ地図になる`, () => {
+      const extend = (s: Session): Session => s.changeStart('Y', 1500, 1300);
+      const grown = (): Session => country().add('Y', 1500, cornersOf([20, 20, 30, 30]), 'N').add('Z', 1500, cornersOf([20, 2, 30, 10]), 'N');
+      const first = extend(grown()).remove(1150, ids);
+      const second = extend(grown().remove(1150, ids));
+      expect(first.rings(1300).filter((ring) => ring.startsWith('hole'))).toHaveLength(2);
+      expect(first.rings(1500).filter((ring) => ring.startsWith('hole'))).toHaveLength(3);
+      expect(mapOf(first)).toEqual(mapOf(second));
+      expectSound(first);
+    });
+  }
+});
+
+describe('輪が 2 つに分かれたとき（B682）', () => {
+  // 1000 年からの A は穴が無く、1300 年に改名した記録を持つ。帯 S を 1200 年に本土の上へ動かすと、S が離れる 1300 年まで、
+  // 本土は西の片（m0・m3）と、それより広い東の片（m1・m2）に分かれる。
+  const cut = (): Session => {
+    const plain = withLeafShape(A, createShape(A.shape.rings.filter((ring) => ring.id !== asRingId('r-hole'))));
+    const bodies = BODIES.filter((v) => !String(v.id).startsWith('h'));
+    const at = (lon: number) => verts([['S0', lon, -5], ['S1', lon + 2, -5], ['S2', lon + 2, 45], ['S3', lon, 45]]);
+    const S = createLeafFeature(asFeatureId('S'), ATTRIBUTES, COLOR, createShape([createTerritoryRing(asRingId('r-S'), four('S'))]));
+    const s = new Session(project([
+      hist('A', [
+        { year: 1000, features: [plain], vertices: bodies },
+        { year: 1300, features: [withAttributes(plain, createBasicAttributes('後の名', 0, 9999))], vertices: bodies },
+      ]),
+      hist('S', [{ year: 1000, features: [S], vertices: at(100) }, { year: 1300, features: [S], vertices: at(120) }]),
+    ]));
+    return s.move('S', 1200, at(16));
+  };
+  const EAST = ['territory 18,0 18,40 40,40 40,0'];
+
+  it('元の頂点の数が同じなら、広いほうの片が元の id を持ち、もう片方は新しい id になる', () => {
+    const s = cut();
+    expect(s.rings(1200)).toEqual(expect.arrayContaining(EAST));
+    const main = s.leafAt(1200)!.shape.rings.find((r) => r.id === asRingId('r-main'))!;
+    expect(main.vertexIds).toEqual(expect.arrayContaining([asVertexId('m1'), asVertexId('m2')]));
+    expect(s.ringIds(1200)).toHaveLength(3);
+    expect(s.ringIds(1300)).toEqual(['r-exclave', 'r-main']);
+  });
+
+  it('元からある片の角を 1 つ削除すると、id を持つ片の角なら、より新しい年にも反映する', () => {
+    const s = cut().remove(1250, ['m2']);
+    expect(s.rings(1250)).toContain('territory 18,0 18,40 40,0');
+    expect(s.rings(1300)).toContain('territory 0,0 0,40 40,0');
+  });
+});
+
+describe('入力の順番を入れ替えても同じ地図になる（B682）', () => {
+  // 削る面情報を 2 つと、削除する頂点を種から選び、3 つの操作の並べ替えの全部で、全部の年の地図を比べる。
+  // 輪が 2 つに分かれる形と、削除する頂点の両隣までの三角形に削る面情報が掛かる形は入れない（分かれた片の片方は新しい id
+  // になり、三角形に掛かる形は、削りでできた角のどれを残すかが順番で変わる）。まっすぐな辺の途中の頂点は比べない
+  // （削りは、残す地物の辺にも、削った地物の角を頂点として入れる。土地は変わらない）。輪をまるごと削除するのは、
+  // 削る面情報がその輪に掛からないときだけ（より新しい年から輪ごとなくすのは、写しのまま残っている輪だけ）。
+  const PLACES: readonly (readonly Box[])[] = [
+    [[30, 30, 45, 45], [35, 33, 45, 38], [20, 35, 30, 45], [-5, -5, 3, 3], [22, 22, 28, 28], [12, 12, 20, 20], [7, 7, 12, 25]],
+    [[57, 7, 65, 15], [53, -5, 57, 4], [45, -5, 52, 3], [56.5, 3, 65, 6], [45, -5, 65, 5], [30, 5, 45, 9], [25, -5, 45, 4]],
+  ];
+  const RINGS = { m: BODIES.slice(0, 4), h: BODIES.slice(4, 8), e: BODIES.slice(8) } as const;
+  const polygon = (corners: readonly Corner[]): GeoMultiPolygon => [[corners.map(([lon, lat]) => ({ lon, lat }))]];
+  const meets = (a: GeoMultiPolygon, b: GeoMultiPolygon): boolean => {
+    const common = intersection(a, b);
+    if (!isOk(common)) throw new Error('共通部分を計算できない');
+    return !isMultiPolygonEmpty(common.result);
+  };
+  const permutations = <T,>(list: readonly T[]): T[][] =>
+    list.length === 0 ? [[]] : list.flatMap((x, i) => permutations([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [x, ...rest]));
+
+  it('2 つの面情報の追加（A を削る）と、A の頂点の削除を、どの順に行っても同じ', () => {
+    let single = 0;
+    let whole = 0;
+    for (let seed = 1; seed <= 100; seed += 1) {
+      const next = rng(seed);
+      const pick = <T,>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!;
+      const boxes = PLACES.map((list) => pick(list));
+      const which = pick(['m', 'h', 'e'] as const);
+      const ring = RINGS[which];
+      // 本土の角は、削除しても穴が外へ出ない北東の角だけを選ぶ。
+      const i = which === 'm' ? 2 : Math.floor(next() * 4);
+      const corner = polygon([3, 0, 1].map((k) => { const { lon, lat } = ring[(i + k) % 4]!.coordinate; return [lon, lat] as const; }));
+      const hits = (land: GeoMultiPolygon): boolean => boxes.some((box) => meets(polygon(cornersOf(box)), land));
+      const one = next() < 0.6 && !hits(corner);
+      if (!one && hits(polygon(ring.map(({ coordinate: { lon, lat } }) => [lon, lat] as const)))) continue;
+      const ids = (one ? [ring[i]!] : ring).map((v) => String(v.id));
+      if (one) single += 1;
+      else whole += 1;
+      const [first, second] = [pick([1200, 1300, 1500]), pick([1200, 1300, 1500])];
+      const ops: ((s: Session) => Session)[] = [
+        (s) => s.add('B', first, cornersOf(boxes[0]!)),
+        (s) => s.add('C', second, cornersOf(boxes[1]!)),
+        (s) => s.remove(1150, ids),
+      ];
+      const maps = permutations(ops).map((order) => mapOf(order.reduce((s, op) => op(s), new Session()), true));
+      for (const map of maps) expect(map, `種 ${String(seed)}`).toEqual(maps[0]);
+    }
+    expect(single).toBeGreaterThan(8);
+    expect(whole).toBeGreaterThan(8);
+  });
+});

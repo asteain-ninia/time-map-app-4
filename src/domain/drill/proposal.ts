@@ -35,6 +35,7 @@ import { createEditProposal, type EditProposal } from '../consistency/index';
 import { wrapLonDeg } from '../geo/longitude';
 import { QUANTIZE_SCALE } from '../geometry/quantize';
 import { toSplitSharedEdgeCut, type SplitSharedEdgeCut } from '../knife/proposal';
+import { priorRingsOf } from '../promotion/ring-identity';
 import {
   buildPieceShape,
   buildRemap,
@@ -217,7 +218,9 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
   const newKeys = new Set<string>(geometry.newRegion.flat(2).map(pieceCoordKey));
   const existing = buildDrillSeed(groups, newKeys, input.reusable ?? REUSE_ALWAYS);
   const pool = createVertexPool();
-  const builtHoled = buildPieceShape(geometry.holedOriginal, ids, pool, existing);
+  const builtHoled = buildPieceShape(
+    geometry.holedOriginal, ids, pool, existing, priorRingsOf(target.shape, (id) => store.byId.get(id)?.coordinate),
+  );
   const builtNew = buildPieceShape(geometry.newRegion, ids, pool, existing);
 
   // 新しくできた地物も引く元の頂点のうち、新しい id にしたものの対応（分割と同じ材料）。元の地物だけが引く
