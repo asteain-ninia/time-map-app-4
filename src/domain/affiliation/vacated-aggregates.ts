@@ -4,8 +4,8 @@
 // 確定の直前（重なりの有無によらない）が通る（B374・B381・B496・B572・B574）。純粋。
 
 import { FEATURE_KIND, isDirectDomainLeaf } from '../feature';
-import { effectiveEnd } from '../anchor-series';
 import {
+  aggregateRecordIntervals,
   directDomainReading,
   existenceDiff,
   existenceIndexOf,
@@ -18,7 +18,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 
 import { directDomainYearsOf, releaseDirectDomainWithin } from './direct-domain-records';
-import { changedHistoryIds, intersectIntervals, subtractIntervals, type TimeInterval } from './series-intervals';
+import { changedHistoryIds, intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from './series-intervals';
 import { scrubReferencesToVanished } from './vanished-references';
 
 /** `ids` と、記録 `index` のどこかの年にその上位領域だった地物（上へたどれる全部）。 */
@@ -105,9 +105,8 @@ export function dropVacatedDirectDomains(
  *
  * - 見るのは `candidates`（この確定で下位領域を失いうる上位領域）だけで、`before` のどこかの年に存在していたものに
  *   限る。前からどの年にも存在しない記録は触らない。
- * - 下位領域の一覧にまだ載っているのが、もう記録の無い地物・この片付けで一緒に消える上位領域・載っている年には存在せず
- *   ほかの年に存在する地物だけなら、空と数える。
- *   消えた地物の一覧からの掃除（`scrubReferencesToVanished`）は後に走るので、数えないと、国が消えた連合が空のまま残る。
+ * - 上位領域としてまだ指しているのが、この片付けで一緒に消える上位領域・指している年には存在せずほかの年に存在する
+ *   地物だけなら、空と数える。
  * - 重複した持ち主・別の系列に載る記録は修復の仕事なので触らない。
  * - 直轄領の記録がなお指す国は、落とすと存在しなかった直轄領がふつうの面として現れるときだけ残す（国の記録を消すと、
  *   参照の掃除が直轄領の印と所属を外す）。国を指す記録の全部の年で、直轄領がもう解散の年のふつうの面として存在して
@@ -128,46 +127,42 @@ export function dropVacatedAggregates(
 ): readonly FeatureHistory[] {
   const emptied = new Set(candidates);
   if (emptied.size === 0) return after;
-  /** 自分の空の記録だけの系列の、下位領域の一覧に残っている id と、載っている区間。 */
-  const listed = new Map<FeatureId, Map<FeatureId, TimeInterval[]>>();
+  /** 自分の空の記録だけの系列。 */
+  const hollow = new Set<FeatureId>();
   for (const { featureId, series } of after) {
     if (!emptied.has(featureId) || series.entries.length === 0) continue;
-    const children = new Map<FeatureId, TimeInterval[]>();
-    const own = series.entries.every(({ anchor, start }, i) => {
+    const own = series.entries.every(({ anchor }) => {
       const [self] = anchor.snapshot.features;
       // 形を無くした年などの中身の無い歴史の錨は、地物の記録ではない。
       if (self === undefined) return true;
       if (anchor.snapshot.features.length !== 1 || anchor.snapshot.vertices.byId.size > 0) return false;
-      if (self.id !== featureId || self.kind !== FEATURE_KIND.Aggregate) return false;
-      const interval = { start, end: effectiveEnd(series.entries, i, calendar) };
-      for (const id of self.childIds) children.set(id, [...(children.get(id) ?? []), interval]);
-      return true;
+      return self.id === featureId && self.kind === FEATURE_KIND.Aggregate;
     });
-    if (own) listed.set(featureId, children);
+    if (own) hollow.add(featureId);
   }
-  if (listed.size === 0) return after;
+  if (hollow.size === 0) return after;
   /** 確定の後の記録で、上位領域を直轄領として指している地物。 */
   const domainsOf = new Map<FeatureId, Set<FeatureId>>();
   for (const histories of [before, after]) {
     const seen = new Set<FeatureId>();
     for (const history of histories) {
-      if (seen.has(history.featureId)) listed.delete(history.featureId);
+      if (seen.has(history.featureId)) hollow.delete(history.featureId);
       seen.add(history.featureId);
       for (const entry of history.series.entries) {
         for (const feature of entry.anchor.snapshot.features) {
-          if (feature.id !== history.featureId) listed.delete(feature.id);
+          if (feature.id !== history.featureId) hollow.delete(feature.id);
           if (histories === after && isDirectDomainLeaf(feature) && feature.parentId !== undefined) {
             domainsOf.set(feature.parentId, (domainsOf.get(feature.parentId) ?? new Set()).add(feature.id));
           }
         }
       }
-      if (listed.size === 0) return after;
+      if (hollow.size === 0) return after;
     }
   }
   const was = existenceIndexOf(before, calendar);
   const final = existenceIndexOf(after, calendar);
   const removed = new Set(
-    existenceDiff(was, final, listed.keys())
+    existenceDiff(was, final, hollow)
       .filter((change) => change.whole)
       .filter(
         ({ featureId }) =>
@@ -177,16 +172,27 @@ export function dropVacatedAggregates(
       .map((change) => change.featureId),
   );
   const remaining = new Set(after.map((history) => history.featureId).filter((id) => !removed.has(id)));
-  /** 残る地物 `child` がほかの年に存在し、一覧に載っている年にはどこにも存在しない（途中の年だけ居なくなった国の空の記録）。 */
-  const absentWhileListed = (child: FeatureId, spans: readonly TimeInterval[]): boolean => {
-    const exists = existenceIntervals(final, child);
-    return exists.length > 0 && intersectIntervals(exists, spans, calendar).length === 0;
+  /**
+   * 残る地物が、`parentId` が上位領域として記録に居る年に `parentId` を指しているか。ほかの年に存在し、指している年には
+   * どこにも存在しない地物（途中の年だけ居なくなった国の空の記録など）は数えない。
+   */
+  const keepsChild = (parentId: FeatureId): boolean => {
+    const pointing = new Map<FeatureId, TimeInterval[]>();
+    for (const { childId, span } of final.pointingAt.get(parentId) ?? []) {
+      if (remaining.has(childId)) pointing.set(childId, [...(pointing.get(childId) ?? []), span.interval]);
+    }
+    const asAggregate = aggregateRecordIntervals(final, parentId);
+    return [...pointing].some(([child, spans]) => {
+      const years = intersectIntervals(asAggregate, mergeIntervals(spans, calendar), calendar);
+      const exists = existenceIntervals(final, child);
+      return years.length > 0 && (exists.length === 0 || intersectIntervals(exists, years, calendar).length > 0);
+    });
   };
-  // 残る地物を一覧に持つ上位領域は落とさない。落とさないと決めた上位領域を持つ、その上も同じ。
+  // 残る地物を下位領域に持つ上位領域は落とさない。落とさないと決めた上位領域を持つ、その上も同じ。
   for (let changed = true; changed;) {
     changed = false;
     for (const id of removed) {
-      if (![...listed.get(id)!].some(([child, spans]) => remaining.has(child) && !absentWhileListed(child, spans))) continue;
+      if (!keepsChild(id)) continue;
       removed.delete(id);
       remaining.add(id);
       changed = true;

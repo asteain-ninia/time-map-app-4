@@ -19,7 +19,7 @@ import { getCalendar } from '../time/calendar';
 import type { Vertex } from '../vertex';
 
 import { deleteFeatureFromHistories } from './bundle';
-import { DELETE_REJECT, DELETE_VERDICT, hasReferencesInAnchor, judgeDeletion, type DeleteVerdict } from './eligibility';
+import { DELETE_REJECT, DELETE_VERDICT, isReferencedInAnyYear, judgeDeletion, type DeleteVerdict } from './eligibility';
 import { aggregate, fid, history, leafTile, randomHistories, type EntrySpec } from './fixtures';
 import { describeDeletionImpact } from './impact';
 
@@ -35,7 +35,7 @@ function naiveJudge(
   if (!anchors.some((features) => features.some((f) => f.id === targetId))) {
     return { kind: DELETE_VERDICT.Rejected, reason: DELETE_REJECT.NotFound, featureIds: [targetId] };
   }
-  if (!anchors.some((features) => hasReferencesInAnchor(features, targetId)) || after === null) {
+  if (!isReferencedInAnyYear(before, targetId, calendar) || after === null) {
     return { kind: DELETE_VERDICT.Allowed };
   }
   const violating: FeatureId[] = [];

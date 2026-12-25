@@ -67,6 +67,26 @@ export function standingInSlice(inSlice: readonly Feature[]): readonly Feature[]
   return resyncChildLists(standing, standing).inSlice;
 }
 
+/** 宣言の並びを保ち、足りない子は後ろへ足した並び。 */
+export function orderedLike(derived: readonly FeatureId[], declared: readonly FeatureId[]): FeatureId[] {
+  const want = new Set<FeatureId>(derived);
+  const out: FeatureId[] = [];
+  const seen = new Set<FeatureId>();
+  for (const id of declared) {
+    if (want.has(id) && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  for (const id of derived) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
 /**
  * 下位領域の出入りが無ければ、記録に書かれた並びを保つ。順が同じ場合は近道。
  * 同じ数でも重複による不足や入れ替わりは、同じ一覧とは扱わない。

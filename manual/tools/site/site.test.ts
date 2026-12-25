@@ -342,13 +342,30 @@ describe('組み立て', () => {
       }
     }
 
+    /**
+     * 本物の差し替え。負荷の高い Windows は、作ったばかりのフォルダの改名を一瞬断ることがある。ここで待ってやり直し、
+     * 製品のやり直しの回数に、注入していない拒否が混ざらないようにする。
+     */
+    const renameForReal: typeof actualRename = (from, to) => {
+      for (let tries = 0; ; tries += 1) {
+        try {
+          actualRename(from, to);
+          return;
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (tries === 40 || (code !== 'EPERM' && code !== 'EBUSY')) throw error;
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+        }
+      }
+    };
+
     function inject(input: BuildInput, fail: (phase: Phase, calls: number) => Error | undefined) {
       const calls = { backup: 0, install: 0, restore: 0 };
       const attempt = (from: Parameters<typeof renameSync>[0], to: Parameters<typeof renameSync>[1]): void => {
         const phase = from === input.outDir ? 'backup' : String(from).endsWith('.old') ? 'restore' : 'install';
         const error = fail(phase, ++calls[phase]);
         if (error !== undefined) throw error;
-        actualRename(from, to);
+        renameForReal(from, to);
       };
       return { calls, run: () => withFsMock(rename, attempt, () => buildSite(input)) };
     }

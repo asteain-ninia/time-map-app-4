@@ -16,7 +16,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
 import { deleteFeatureFromHistories } from './bundle';
-import { DELETE_REJECT, DELETE_VERDICT, hasReferencesInAnchor, judgeDeletion } from './eligibility';
+import { DELETE_REJECT, DELETE_VERDICT, isReferencedInAnyYear, judgeDeletion } from './eligibility';
 import {
   aggregate,
   aggregateRingWithCenter,
@@ -54,7 +54,7 @@ function idsOf(histories: readonly FeatureHistory[]): readonly FeatureId[] {
 }
 
 function referenced(histories: readonly FeatureHistory[], id: FeatureId): boolean {
-  return histories.some((h) => h.series.entries.some((e) => hasReferencesInAnchor(e.anchor.snapshot.features, id)));
+  return isReferencedInAnyYear(histories, id, calendar);
 }
 
 /** 確定と同じ削除の後の記録（対象がどこにも居なければ null）。 */

@@ -207,11 +207,10 @@ export function checkDanglingParents(
  *
  * `childIds` (an aggregate field) and `parentId` (every feature's parent link)
  * are two redundant encodings of the SAME edge. The hierarchy / shape path reads
- * children from `parentId`; the U31 deletion path (referencesInAnchor parentRefs,
- * sweepFeature childIds) reads them from `childIds`. If they drift, the two paths
- * silently operate on different child sets, yet every other structural check
- * passes. This check closes that gap by requiring the two sets to be EQUAL (as
- * sets — order is not significant) for every aggregate.
+ * children from `parentId`; `childIds` is a written copy that the commits keep in
+ * sync (`syncAggregateChildIds`). This check catches a copy that drifted, by
+ * requiring the two sets to be EQUAL (as sets — order is not significant) for
+ * every aggregate.
  *
  * Both divergence directions are reported on the aggregate id:
  *   - a declared childId that does NOT parent back to the aggregate (or is absent
