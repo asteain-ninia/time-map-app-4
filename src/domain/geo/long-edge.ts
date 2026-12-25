@@ -58,8 +58,10 @@ function isLongSpan(cells: number): boolean {
  * 179.99999999999997 となり、検査を通ってしまう（GPT の審査）。
  *
  * この関数だけで判定を定義する（教訓 5.29）。追加の確定時の検査、作図中に辺を赤くする描画、
- * 編集・分割ツール・合体・穴あけ・リング編集の確定時の検査は、すべてこの 1 本を呼ぶ。
- * 「確定は拒否されるのに赤くならない」といった食い違いが構造的に起きない。
+ * 分割ツール・合体・穴あけ・リング編集の確定時の検査は、すべてこの 1 本を呼ぶ。
+ * 「確定は拒否されるのに赤くならない」といった食い違いが構造的に起きない。頂点や面の移動・辺からの頂点の追加・
+ * 頂点の削除は、操作の前後の並びを比べる {@link introducedLongEdgeStartIndexes} を呼ぶ（長さの判定は同じ
+ * {@link isLongSpan}）。
  */
 export function longEdgeStartIndexes(
   coordinates: readonly WorldCoordinate[],

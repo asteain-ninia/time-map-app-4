@@ -360,6 +360,14 @@ describe('confirmRelease — 確定の関門（A5 / A6）', () => {
       if (outcome.kind !== RELEASE_OUTCOME.Refused) return;
       expect(outcome.reason).toBe(EDIT_REFUSAL.LongDrag);
     });
+
+    it('輪を閉じる辺が 180 度以上になる移動も断る', () => {
+      // -120 度の頂点を東へ 65 度動かすと、120 度の頂点から東回りに 185 度になる。
+      const outcome = release([-120, 0, 120], 0, 65);
+      expect(outcome.kind).toBe(RELEASE_OUTCOME.Refused);
+      if (outcome.kind !== RELEASE_OUTCOME.Refused) return;
+      expect(outcome.reason).toBe(EDIT_REFUSAL.LongDrag);
+    });
   });
 
   it('1 つの頂点を経度ちょうど 1 周と緯度 2 度動かす移動は断る（畳んだ経度は動かす前と同じ）', () => {

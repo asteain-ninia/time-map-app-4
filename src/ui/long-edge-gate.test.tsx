@@ -365,6 +365,14 @@ describe('極を囲んで世界を一周する輪の頂点を動かせる', () =
     expect(rig.drag([0, 70], [70, 72])).toBe('refused:long-drag');
     expect(rig.root).toBe(before);
   });
+
+  it('輪を閉じる辺が 180 度以上になる移動も、離したときに断る', () => {
+    // p0（-120 度）を東へ 65 度動かすと、p2（120 度）から東回りに 185 度になる。
+    const rig = polar(R3);
+    const before = rig.root;
+    expect(rig.drag([-120, 70], [-55, 72])).toBe('refused:long-drag');
+    expect(rig.root).toBe(before);
+  });
 });
 
 describe('追加で吸着した頂点が、より新しい年に吸着先と一緒に遠くへ動く形は確定しない', () => {
