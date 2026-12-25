@@ -213,6 +213,22 @@ describe('緯度の円が、ほかの海岸に 1 点だけで接する', () => {
   });
 });
 
+describe('一周する線での分割', () => {
+  it('線の点の並びの始点と向きによらず、線の両側の片に分かれる', () => {
+    const cap = land(circlingRing(points([81.3157733, 54.0156181], [131.1827126, 36.9784048]), 'south'));
+    const line = points([62.3521914, -30], [133.6406094, 30], [-174.0305647, 30], [-76.0908693, -30], [-31.6091998, -30],
+      [33.4232448, 30]);
+    for (let start = 0; start < line.length; start += 1) {
+      const turned = [...line.slice(start), ...line.slice(0, start)];
+      for (const list of [turned, [...turned].reverse()]) {
+        const pieces = ok(divideWorldArea(cap, circlingRing(list, 'north')));
+        expect(kinds(pieces)).toEqual(['south', 'south+south']);
+        expect(worldAreaDeg2(pieces)).toBeCloseTo(worldAreaDeg2(cap), 6);
+      }
+    }
+  });
+});
+
 describe('一直線に並ぶ点', () => {
   it('周の写しごとに集合演算が残す点が違っても、輪につながり、元の点が全部残る', () => {
     for (const ring of [

@@ -334,11 +334,19 @@ function southIsOuter(south: WorldRing, north: WorldRing, prior: PriorRings): bo
 function assemble(loops: readonly Loop[], prior: PriorRings): WorldArea {
   const pieces: { readonly outer: WorldRing; readonly holes: WorldRing[] }[] = [];
   // 一周の輪は互いに交わらないので、北側の広さの大きい順が南から北への順になる。土地が北にある輪と南にある輪は
-  // 交互に並ぶ。同じ線の両側に土地があるとき（分割）は、南の土地を閉じるほうが先に来る。
+  // 交互に並ぶ。同じ線の両側に土地があるとき（分割）は、南の土地を閉じるほうが先に来る。同じ線の 2 つの輪は、点の並びの
+  // 始点と向きが違うと広さの計算の誤差も違うので、先に測ったほうの広さを両方に使う。
+  const northOfLine = new Map<string, number>();
+  const northDeg2 = (ring: CirclingRing): number => {
+    const line = ring.points.map(pointKey).sort().join(' ');
+    const north = northOfLine.get(line) ?? innerDeg2({ ...ring, poleSide: POLE_SIDE.North });
+    northOfLine.set(line, north);
+    return north;
+  };
   const circles = loops
     .flatMap(({ ring, bounds }) =>
       ring.kind === WORLD_RING_KIND.Circling
-        ? [{ ring, bounds, north: innerDeg2({ ...ring, poleSide: POLE_SIDE.North }) }]
+        ? [{ ring, bounds, north: northDeg2(ring) }]
         : [])
     .sort((a, b) => b.north - a.north || Number(a.bounds) - Number(b.bounds));
   let south: CirclingRing | undefined;
