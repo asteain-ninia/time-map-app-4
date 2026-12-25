@@ -891,7 +891,9 @@ export interface RenameResult {
  * まとめて受け取る（頂点の多い面情報では組が何千もあるので、錨を組の数だけ歩かない）。決めるのは組ごと。
  *
  * - **T だけの付け替えで歴史の錨が増えない組は、書かない**（T より前から T まで続く錨が `from` を引いていない組。`own` の
- *   履歴は数えない。分割・穴あけで T の錨を必ず書く、編集した地物自身）。前の年の記録に触らずに済む。
+ *   履歴は数えない。分割・穴あけで T の錨を必ず書く、編集した地物自身）。前の年の記録に触らずに済む。`always` なら、
+ *   この組も書く（存続期間を延ばした期間の角。T に錨を立てる書き方が無いので、書かなければ角が別々の頂点のまま残る。
+ *   `extended-span-corners.ts`）。
  * - **錨ごとの条件**: その錨での `from` の体が `to` と同じ点（`samePointAcrossSeam`。180 と -180 は同じ点）。違う点に
  *   ある錨（記録された歴史でその頂点が動いている）は飛ばして先の錨も見る。
  * - **T より前へは、`from` が別の点に居た年の手前までしかさかのぼらない**。それより前の年に同じ点に居ても付け替えない。
@@ -917,6 +919,7 @@ export function renameVertexAtSamePoint(
   calendar: Calendar,
   takes: (feature: Feature) => boolean = () => true,
   own?: FeatureId,
+  always = false,
 ): RenameResult {
   let result = histories;
   const spans = new Map<VertexId, readonly RenamedSpan[]>();
@@ -933,7 +936,7 @@ export function renameVertexAtSamePoint(
         now.push(rename);
       }
     }
-    result = renameDistinctTargets(result, now, at, calendar, takes, own, spans);
+    result = renameDistinctTargets(result, now, at, calendar, takes, own, always, spans);
     rest = later;
   }
   return { histories: result, spans };
@@ -947,6 +950,7 @@ function renameDistinctTargets(
   calendar: Calendar,
   takes: (feature: Feature) => boolean,
   own: FeatureId | undefined,
+  always: boolean,
   spans: Map<VertexId, readonly RenamedSpan[]>,
 ): readonly FeatureHistory[] {
   interface Citing extends AnchorRef {
@@ -1005,7 +1009,7 @@ function renameDistinctTargets(
     const refs = citing.get(from)!;
     const atT = refs.filter((r) => effectiveAt(aligned[r.h]!.series.entries, r.e, at, calendar));
     const splits = atT.some((r) => compare(r.start, at, calendar) < 0 && aligned[r.h]!.featureId !== own);
-    if (!splits) continue;
+    if (!splits && !always) continue;
     let floor: TimePoint | undefined;
     for (const r of refs) {
       if (r.samePoint || compare(r.start, at, calendar) >= 0) continue;
