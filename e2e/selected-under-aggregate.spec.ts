@@ -166,3 +166,38 @@ test.describe('§D.6 規則 3 — 選んだ面は、必ず描く上位領域の�
     }
   });
 });
+
+/** 所属変更のツールを、変更する地物を選んでいない状態から使い始める。 */
+async function armReparentAfresh(page: Page): Promise<void> {
+  await armSelect(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('app-active-feature')).toHaveText('');
+  const reparent = page.getByTestId('tool-edit.reparent');
+  await reparent.click();
+  await expect(reparent).toHaveAttribute('aria-pressed', 'true');
+}
+
+test.describe('要件定義書 原則 11 — 所属変更のツールで地図を押すと、いま描かれている地物が選ばれる', () => {
+  test('同じ場所を押しても、深さ 0 では上位領域、深さ 1 では下位領域が対象になる', async () => {
+    const { app, page } = await launchApp();
+    try {
+      const h = await buildHierarchy(page);
+
+      await armReparentAfresh(page);
+      await page.mouse.click(h.cx, h.cy);
+      await expect(page.getByTestId('reparent-target')).toHaveText(h.parentId);
+
+      await armSelect(page);
+      await openDepthOptions(page);
+      await page.getByTestId('global-depth-slider').fill('1');
+      await expect(page.getByTestId('global-depth-readout')).toContainText('1');
+      await page.keyboard.press('Escape');
+
+      await armReparentAfresh(page);
+      await page.mouse.click(h.cx, h.cy);
+      await expect(page.getByTestId('reparent-target')).toHaveText(h.childId);
+    } finally {
+      await app.close();
+    }
+  });
+});

@@ -823,6 +823,50 @@ function drawnAreaAtPointIndexed(
   return hit;
 }
 
+/**
+ * `worldPoint` の所で、描画列のいちばん上に描かれている面情報（無ければ null）。選択の当たり判定
+ * （{@link liveHitTestAt} の面の段）と {@link drawnAreaAt} は、どちらもこの 1 本で答える。
+ */
+function topDrawnArea(
+  resolution: DisplayResolution,
+  visibleIds: ReadonlySet<FeatureId> | null,
+  activeFeature: FeatureId | null,
+  worldPoint: WorldCoordinate,
+  wrap: WrapFrame,
+): FeatureId | null {
+  // **「必ず描く」ものは面の列のいちばん上にある**（設計書 §D.6 の規則 1・3。
+  // 増分 4 の手直し B7 / 現状.md B47）。選択中の地物と親までの道筋は、表示条件で
+  // 隠れていても・FR-42 に畳まれていても描かれる ―― ところが当たり判定は
+  // `resolved.shapes` と `visibleIds` しか見ていなかったので、**描かれている州の
+  // 真上を押すと親の集約地物が選ばれ、州が選択から外れて消えた**（編集モードの
+  // 選択は増分 4 で表に出たので、これは日常的に起きる）。描いたものは掴める、を
+  // ここで閉じる（描画 ⊇ ヒット）。
+  //
+  // 上から先に見る列は、描画と同じく選んだ地物そのもの（今の深さで描かれているものか、塗って
+  // 足したもの）だけ。今の深さで描かれている上位領域は描画列の元の場所で当たる（表示条件で
+  // 隠れていても描いているので、`path.ids` を表示条件の門の例外として渡す）。
+  //
+  // **枠線だけで描く上位領域（と深さで開いている選んだ集約地物）は当たらない**（B128）。
+  // それを塗って上に重ねていたので、横の地物を押すと上位領域が選ばれていた。何を足すか・
+  // 塗るか枠線だけか・どの順に積むかは、描画と同じ `selectionPathFor`（決め方は
+  // `missingAlwaysDrawnDecisions` の 1 本）だけを読む（教訓 5.29・5.44）。
+  const path = selectionPathFor(resolution, activeFeature, visibleIds);
+  const raisedShapes = path.hitOnTop;
+  // 描画列の最後（＝いちばん上）から見る。
+  for (let i = raisedShapes.length - 1; i >= 0; i -= 1) {
+    const shape = raisedShapes[i]!;
+    if (areaContainsPoint(shape, worldPoint, wrap)) return shape.featureId;
+  }
+  return drawnAreaAtPointIndexed(
+    resolution.resolved.shapes,
+    getHitIndex(resolution),
+    worldPoint,
+    wrap,
+    visibleIds,
+    path.ids,
+  );
+}
+
 /** The inputs the display-control-aware area lookup needs (the live root + time + control). */
 export interface DrawnAreaAtPointInput {
   readonly root: DomainProject;
@@ -836,8 +880,8 @@ export interface DrawnAreaAtPointInput {
   readonly displayControl?: DisplayControlInput | undefined;
   /**
    * The FR-113 display filter the frame drew with. A hidden area is CLICK-THROUGH here
-   * too, so the knife's 対象面探索 never resolves to a feature the map does not draw
-   * (単一真実源 — draw == hit == split target). Omitted / inert ⇒ every drawn area is a
+   * too, so the 所属変更 pick never resolves to a feature the map does not draw
+   * (単一真実源 — draw == hit == tool target). Omitted / inert ⇒ every drawn area is a
    * candidate (unchanged).
    */
   readonly filter?: FilterState | undefined;
@@ -847,6 +891,11 @@ export interface DrawnAreaAtPointInput {
    * omitted, falls back to a fixed ±1 turn probe (the previous behaviour).
    */
   readonly wrap?: { readonly camera: Camera; readonly viewport: Viewport } | undefined;
+  /**
+   * 選択中の地物。深さで畳まれていても表示条件で隠れていても描かれるので（設計書 §D.6 の規則 1）、
+   * 渡すと、描かれているとおりに当たる。
+   */
+  readonly activeFeature?: FeatureId | null | undefined;
 }
 
 /**
@@ -859,18 +908,18 @@ export interface DrawnAreaAtPointInput {
  * `live-lookup.leafAtPoint` tests every committed leaf body regardless of what is
  * drawn. With the default N=0 the map shows top-level AGGREGATES rolled up and OMITS
  * the child leaves, so a click on an aggregate body resolves to a HIDDEN child leaf
- * (描画されていないものが選ばれる, 二重真実源). THIS lookup — the same `drawnAreas` +
- * `drawnAreaAtPoint` `liveHitTestAt` uses — answers「カーソル下でユーザーが実際に
- * 見ている地物は何か」: at N=0 that is the AGGREGATE, honouring the store's
- * display-control, the FR-113 filter and the renderer's ±360° wrap turns. It backs the
- * main click hit-test / selection (描画==ヒット).
+ * (描画されていないものが選ばれる, 二重真実源). THIS lookup — the same {@link topDrawnArea}
+ * `liveHitTestAt` uses — answers「カーソル下でユーザーが実際に見ている面情報は何か」: at N=0
+ * that is the AGGREGATE, honouring the store's display-control, the FR-113 filter, the
+ * selection path drawn on top and the renderer's ±360° wrap turns. Points / lines are not
+ * considered: a click on one answers with the area drawn beneath it.
  *
- * NOT the tool-target lookup (HB3-16 / W3-A): 結合 / 所属変更 / リング編集 / 穴あけ /
- * ナイフ are LEAF operations whose target must stay reachable while the map is
- * aggregated, so they pick through the raw `leafAtPoint` + an FR-113 visibility gate and
- * draw their OWN target emphasis (resolved from the SAME `leafShapeAt`), which is what
- * makes an aggregated-but-picked leaf visible. Using THIS function for a tool target
- * would return a shapeless aggregate (FR-35) — unsplittable and un-emphasizable.
+ * 所属変更の道具の対象と行き先はこれで選ぶ（要件定義書の原則 11。集約地物も対象にできる）。
+ * NOT the target lookup of 結合 / リング編集 / 穴あけ / ナイフ (HB3-16 / W3-A): those are LEAF
+ * operations whose target must stay reachable while the map is aggregated, so they pick
+ * through the raw `leafAtPoint` + an FR-113 visibility gate and draw their OWN target
+ * emphasis (resolved from the SAME `leafShapeAt`), which is what makes an
+ * aggregated-but-picked leaf visible.
  */
 export function drawnAreaAt(
   input: DrawnAreaAtPointInput,
@@ -878,32 +927,19 @@ export function drawnAreaAt(
 ): FeatureId | null {
   const control = input.displayControl ?? DEFAULT_DISPLAY_CONTROL;
   // The SAME shared resolution committed-features draws and liveHitTestAt hits, computed
-  // once per (root, time, control) generation (教訓 5.29, bughunt2 perf). The knife click
+  // once per (root, time, control) generation (教訓 5.29, bughunt2 perf). The tool click
   // then reuses the frame's already-resolved area set instead of rebuilding the whole
   // hierarchy/display pipeline a second/third time per interaction.
   const resolution = resolveDisplayFor(input.root, input.time, control);
-  // The knife has no own grab radius; an area body click resolves by world containment, so
+  // The pick has no own grab radius; an area body click resolves by world containment, so
   // the cursor window margin is just the default grab radius (over-includes ≤1 turn, never
   // under-includes a containing replica — see drawnLonOffsets TAIL-LATENCY CLAMP).
   const wrap = buildWrapFrame(input.wrap, worldPoint.lon, DEFAULT_HIT_RADIUS_PX);
-  // FR-113: exclude filter-hidden areas from the split-target search (draw == hit target).
+  // FR-113: exclude filter-hidden areas from the search (draw == hit target).
   const filtered = resolveFilteredDisplay(resolution, input.filter ?? DEFAULT_FILTER_STATE);
   const visibleIds = filtered === null ? null : filtered.visibleIds;
-  // Narrow the O(全エリア) point-in-polygon scan through the SAME broad-phase area index the
-  // main hit-test uses (S3c). The candidate set is a superset run in array order, so the
-  // result equals the full scan exactly (単一真実源 — same areaContainsPoint).
-  return drawnAreaAtPointIndexed(
-    resolution.resolved.shapes,
-    getHitIndex(resolution),
-    worldPoint,
-    wrap,
-    visibleIds,
-    NOTHING_ALSO_DRAWN,
-  );
+  return topDrawnArea(resolution, visibleIds, input.activeFeature ?? null, worldPoint, wrap);
 }
-
-/** 選択を渡さない入口（分ける道具の対象探し）が使う、空の「隠れていても描いている道筋」。 */
-const NOTHING_ALSO_DRAWN: ReadonlySet<FeatureId> = new Set();
 
 /** The inputs the rubber-band rectangle vertex lookup needs (live root + time + control). */
 export interface VerticesInRectangleInput {
@@ -1097,8 +1133,7 @@ export function liveHitTestAt(
   // 単一 COMPUTATION). `grabbable` / `owners` are exactly what this function built inline
   // before — same values, now memoised — so behaviour is unchanged (see vertexOwners).
   const resolution = resolveDisplayFor(root, time, control);
-  const { features, areaFeaturesById, vertices, resolved } = resolution;
-  const areas = resolved.shapes;
+  const { features, areaFeaturesById, vertices } = resolution;
   // FR-113 visible母集合 for THIS (resolution, filter) — the SAME single verdict the
   // renderer culled with (committed-features), so「描画されている == 掴める」holds and a
   // hidden feature is never picked (教訓 5.29 単一解決, 部分結線禁止). `null` = inert / no
@@ -1357,30 +1392,8 @@ export function liveHitTestAt(
   //    (reverse draw order — see step 2). For an aggregate this is the AGGREGATE's
   //    集約形状 → the aggregate is selected, never a hidden child leaf.
   //
-  // **「必ず描く」ものは面の列のいちばん上にある**（設計書 §D.6 の規則 1・3。
-  // 増分 4 の手直し B7 / 現状.md B47）。選択中の地物と親までの道筋は、表示条件で
-  // 隠れていても・FR-42 に畳まれていても描かれる ―― ところが当たり判定は
-  // `resolved.shapes` と `visibleIds` しか見ていなかったので、**描かれている州の
-  // 真上を押すと親の集約地物が選ばれ、州が選択から外れて消えた**（編集モードの
-  // 選択は増分 4 で表に出たので、これは日常的に起きる）。描いたものは掴める、を
-  // ここで閉じる（描画 ⊇ ヒット）。
-  //
-  // 上から先に見る列は、描画と同じく選んだ地物そのもの（今の深さで描かれているものか、塗って
-  // 足したもの）だけ。今の深さで描かれている上位領域は描画列の元の場所で当たる（表示条件で
-  // 隠れていても描いているので、`path.ids` を表示条件の門の例外として渡す）。
-  //
-  // **枠線だけで描く上位領域（と深さで開いている選んだ集約地物）は当たらない**（B128）。
-  // それを塗って上に重ねていたので、横の地物を押すと上位領域が選ばれていた。何を足すか・
-  // 塗るか枠線だけか・どの順に積むかは、描画と同じ `selectionPathFor`（決め方は
-  // `missingAlwaysDrawnDecisions` の 1 本）だけを読む（教訓 5.29・5.44）。
-  const path = selectionPathFor(resolution, activeFeature ?? null, visibleIds);
-  const raisedShapes = path.hitOnTop;
-  // 描画列の最後（＝いちばん上）から見る。
-  for (let i = raisedShapes.length - 1; i >= 0; i -= 1) {
-    const shape = raisedShapes[i]!;
-    if (areaContainsPoint(shape, worldPoint, wrap)) return featureBodyHit(shape.featureId);
-  }
-  const area = drawnAreaAtPointIndexed(areas, hitIndex, worldPoint, wrap, visibleIds, path.ids);
+  // 列の見方は {@link topDrawnArea}（所属変更の道具の対象探しと同じ 1 本）。
+  const area = topDrawnArea(resolution, visibleIds, activeFeature ?? null, worldPoint, wrap);
   if (area !== null) return featureBodyHit(area);
 
   return EMPTY_HIT;

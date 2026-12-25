@@ -127,7 +127,7 @@ export interface ReparentToolControllerProps<S> {
   readonly resolveReservedIds: ResolveReservedIds;
   /** Pointer client-coords → world (U17). */
   readonly screenToWorld: ScreenToWorld;
-  /** Feature id under a world point (host LEAF hit-test, HB3-16). */
+  /** 押した所にいま描かれている面情報（要件定義書の原則 11。ホストの `drawnAreaAt`）。 */
   readonly featureAtPoint: FeatureAtPoint;
   /** 対象・行き先の地図の強調に使う形（HB3-15(c)）。 */
   readonly resolveShapes?: ResolveShapes | undefined;
@@ -590,12 +590,9 @@ export function ReparentToolController<S>(
   });
 
   // --- HB3-15(c): feed the target + new-parent highlight to the render sink on every
-  // selection change. Each id's shapes are resolved through the SAME live-lookup the
-  // commit uses (`leafShapeAt`), so what highlights == what is committed (単一真実源).
-  // Because HB3-16 lets a leaf INSIDE an aggregate be picked (it is not drawn standalone),
-  // this is the user's only on-map feedback that an undrawn leaf was chosen as the target /
-  // destination — without it the prior 「描画されていないものが選ばれる」regression would
-  // return. The target and new parent draw in DISTINCT tool-specific colours so the two
+  // selection change. 形は選んだ地物の id から作る（ホストの `featureShapesAt`。集約地物なら、その下の
+  // 末端地物の全部）ので、選んだ後に深さや表示条件が変わって描かれなくなった地物でも、何を選んでいるかが
+  // 地図で分かる。The target and new parent draw in DISTINCT tool-specific colours so the two
   // roles read apart. An idle / empty selection builds `[]` so the highlight vanishes on
   // every reset path (教訓 5.2 / 5.18). targetIds/newParentId + liveRevision are the reactive
   // drivers; anchorTime/domain are read at call time inside resolveShapes (教訓 5.6).

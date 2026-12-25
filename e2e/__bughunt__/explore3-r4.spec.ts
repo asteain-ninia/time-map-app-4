@@ -76,6 +76,7 @@ import { SCENE_MARGIN, assertClickable, placeSquareScene, fitHalf } from './scen
 
 import { commitExplorationFace, type ExplorationFaceOptions } from './explore-add-flow';
 import { gridCellAtScreen, prepareExplorationGrid } from './explore-grid-flow';
+import { setExplorationDepth } from './explore-depth';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
@@ -513,6 +514,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       const innerL: readonly [number, number] = [exCx - 72, exCy];
       const innerR: readonly [number, number] = [exCx + 72, exCy];
       let innerCommitted = 0;
+      let leftInnerId = '';
       if (multiHoleOk) {
         for (let i = 0; i < 2; i += 1) {
           const off = i === 0 ? innerL : innerR;
@@ -520,7 +522,10 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
             chooseLastParent: true,
             name: `exclave-inner-${i + 1}`,
           });
-          if (r === 'committed') innerCommitted += 1;
+          if (r === 'committed') {
+            innerCommitted += 1;
+            if (i === 0) leftInnerId = await activeFeature(page);
+          }
           else if (r === 'conflict') {
             record('exclave-inner-conflict', `inner ${i + 1} paused on conflict modal`);
             await page.getByTestId('conflict-cancel').click().catch(() => undefined);
@@ -538,7 +543,8 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       //     click a DIFFERENT ancestor (the deep-nest cluster centre) as new parent,
       //     and commit through the reparent-confirm BUTTON. This moves a飛び地 hole
       //     OUT of its container — a structure mutation r3-3 never did with an exclave.
-      if (innerCommitted > 0 && (await armEditTool(page, 'reparent'))) {
+      if (leftInnerId !== '' && reachedDepth > 0 && (await armEditTool(page, 'reparent'))) {
+        await setExplorationDepth(page, 1);
         await shot(page, 'reparent-armed');
         await page.mouse.click(innerL[0], innerL[1]); // target = left hole
         await page.waitForTimeout(90);
@@ -548,11 +554,15 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
         } else if (/NaN|Infinity|undefined|null/.test(tgtMarker)) {
           record('reparent-target-malformed', `reparent-target="${tgtMarker}"`);
         }
-        // New parent = the deep-nest cluster centre (a different subtree entirely).
+        expect(tgtMarker).toBe(leftInnerId);
+        // New parent = the deepest face in the other subtree, drawn at its own depth.
+        await setExplorationDepth(page, reachedDepth - 1);
         await page.mouse.click(nest.cx, nest.cy);
         await page.waitForTimeout(120);
         const parMarker = ((await page.getByTestId('reparent-parent').textContent().catch(() => '')) ?? '').trim();
         if (/NaN|Infinity/.test(parMarker)) record('reparent-parent-malformed', `reparent-parent="${parMarker}"`);
+        expect(parMarker).toBe(previousNestId);
+        await setExplorationDepth(page, 0);
         const confirm = page.getByTestId('reparent-confirm');
         const confirmVisible = await confirm.isVisible().catch(() => false);
         const confirmEnabled = confirmVisible && (await confirm.isEnabled().catch(() => false));

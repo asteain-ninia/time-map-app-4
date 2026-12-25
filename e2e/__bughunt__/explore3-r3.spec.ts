@@ -19,10 +19,7 @@
 //      (new parent), and commit through the reparent-confirm BUTTON (r3-2 only
 //      clicked twice and relied on auto-commit; the confirm-button path was
 //      untouched). Gates: reparent-target / reparent-parent markers populate &
-//      stay finite; feature count follows the FR-36/37 invariant (a COMMITTED
-//      reparent over an add-built nest materialises one 直轄領 per promoted
-//      shaped-leaf ancestor = +(depth-1); an uncommitted / rejected confirm is
-//      count-stable) with 地物一覧==診断 (single truth source); selection valid;
+//      stay finite; feature count remains stable for the already-normalised add-built nest with 地物一覧==診断 (single truth source); selection valid;
 //      no console.error/NaN; no stranded modal.
 //
 //   B. MULTI-HOLE EXCLAVE: one big parent face with TWO nested inner faces (two
@@ -61,8 +58,7 @@
 //   - 錨列の昇順・非重複 (anchor rows time-sorted, non-overlapping, NaN-free)
 //   - knife split: +1 per cut; merge: -1; undo∘op back; op∘逆op restore (metamorphic)
 //   - playback: timeline-current monotone non-decreasing & finite while playing
-//   - reparent: count follows FR-36/37 (committed ⇒ +1 直轄領 per promoted
-//     shaped-leaf ancestor; rejected / uncommitted ⇒ count-stable)
+//   - reparent: count stable for this already-normalised nest
 //   - save→load reachability + dirty flag (no native dialog fired)
 
 import { mkdirSync } from 'node:fs';
@@ -82,6 +78,7 @@ import { placeSquareScene, fitHalf } from './scene-layout';
 
 import { commitExplorationFace, type ExplorationFaceOptions } from './explore-add-flow';
 import { gridCellAtScreen, prepareExplorationGrid } from './explore-grid-flow';
+import { setExplorationDepth } from './explore-depth';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
@@ -408,6 +405,8 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       let half = nestHalf;
       let level = 0;
       let previousNestId = "";
+      const nestIds: string[] = [];
+      const nestHalves: number[] = [];
       for (; level < DEPTH; level += 1) {
         const res = await commitFace(page, nest.cx, nest.cy, half, {
           parentId: level === 0 ? "" : previousNestId,
@@ -423,6 +422,8 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
           break;
         }
         previousNestId = await activeFeature(page);
+        nestIds.push(previousNestId);
+        nestHalves.push(half);
         await checkCamera(page, `nest-L${level}`);
         const list = await checkParity(page, `nest-L${level}`);
         // 厳密な入れ子なら最初の面の後、各段で子と分け残しの直轄領が1件ずつ増える。
@@ -441,10 +442,11 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       // --- REPARENT through the CONFIRM BUTTON (r3-2 only auto-committed via two
       //     clicks; here we drive the explicit reparent-confirm导线 + assert the
       //     hidden reparent-target / reparent-parent markers populate & are finite).
-      if (await armEditTool(page, 'reparent')) {
+      if (reachedDepth >= 3 && (await armEditTool(page, 'reparent'))) {
+        await setExplorationDepth(page, reachedDepth - 1);
         await shot(page, 'reparent-armed');
         // First click: target = the deepest face (centre). Second click: a shallower
-        // ancestor ring offset → the new parent.
+        // different ancestor at its drawn depth → the new parent.
         await page.mouse.click(nest.cx, nest.cy);
         await page.waitForTimeout(90);
         const tgtMarker = ((await page.getByTestId('reparent-target').textContent().catch(() => '')) ?? '').trim();
@@ -453,10 +455,19 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
         } else if (/NaN|Infinity|undefined|null/.test(tgtMarker)) {
           record('reparent-target-malformed', `reparent-target="${tgtMarker}"`);
         }
-        await page.mouse.click(nest.cx + Math.round(half * 1.8), nest.cy);
+        // Pick a different ancestor, not the current parent or its direct domain.
+        // B221 uses the actually drawn layer; stay outside the selected leaf, which
+        // is still drawn on top even at a shallower depth.
+        expect(tgtMarker).toBe(previousNestId);
+        const destinationDepth = reachedDepth - 3;
+        await setExplorationDepth(page, destinationDepth);
+        const ancestorOffset = Math.round((nestHalves[reachedDepth - 1]! + nestHalves[destinationDepth]!) / 2);
+        await page.mouse.click(nest.cx + ancestorOffset, nest.cy);
         await page.waitForTimeout(120);
         const parMarker = ((await page.getByTestId('reparent-parent').textContent().catch(() => '')) ?? '').trim();
         if (/NaN|Infinity/.test(parMarker)) record('reparent-parent-malformed', `reparent-parent="${parMarker}"`);
+        expect(parMarker).toBe(nestIds[destinationDepth]);
+        await setExplorationDepth(page, 0);
 
         const confirm = page.getByTestId('reparent-confirm');
         const confirmVisible = await confirm.isVisible().catch(() => false);
@@ -490,35 +501,17 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
         await checkCamera(page, 'after-reparent');
         await shot(page, 'reparented');
         const countAfterReparent = await checkParity(page, 'after-reparent');
-        // FR-36/FR-37 invariant — a COMMITTED reparent here is NOT count-stable.
-        // The nest was built by ADD-with-parent, which leaves every ancestor as a
-        // SHAPED LEAF that has children (the tolerated 末端→集約 transition state;
-        // see resolve-shape.ts and the 'leaf-with-children' consistency finding).
-        // The affiliation commit normalises the WHOLE result state (単一真実源):
-        // each such leaf is promoted to an aggregate (FR-36) and its 元形状−子の和
-        // is materialised as ONE new 直轄領 leaf (FR-37) — without that, converting
-        // the parent to a shapeless aggregate would silently drop its own footprint
-        // (the raveienDisapper data-loss class FR-37 root-cured). A strictly nested
-        // depth-D chain has D-1 such ancestors, so a committed reparent yields
-        // exactly +(D-1) features (6→11 at D=6: verified deterministically at the
-        // domain layer, triage 2026-07-19 — one 直轄領 per promoted ancestor, undo
-        // exact, checkConsistency clean, count-stable ever after). An uncommitted
-        // (confirm disabled), conflicted, or rejected reparent must stay stable.
+        // The strict nest already materialised its direct domains during Add
+        // (countBeforeNest + 2*level+1). Do not count those same domains again.
         const committed = confirmEnabled && !reparentConflict && rejectionMsg === '';
-        const expectedAfterReparent = committed
-          ? countAfterNest + Math.max(0, reachedDepth - 1)
-          : countAfterNest;
         record(
           'reparent-count',
-          `count ${countAfterNest} -> ${countAfterReparent} (committed=${committed}, expected=${expectedAfterReparent})`,
+          `count ${countAfterNest} -> ${countAfterReparent} (confirmEnabled=${confirmEnabled}, noRejection=${committed}, expected=${countAfterNest})`,
         );
-        if (countAfterReparent !== expectedAfterReparent) {
+        if (countAfterReparent !== countAfterNest) {
           record(
             'reparent-count-invariant',
-            `reparent moved feature count ${countAfterNest} -> ${countAfterReparent}; expected ${expectedAfterReparent} ` +
-              (committed
-                ? `(committed: +${Math.max(0, reachedDepth - 1)} FR-37 直轄領, one per promoted shaped-leaf ancestor)`
-                : '(not committed: count-stable)'),
+            `already-normalised nest reparent changed feature count ${countAfterNest} -> ${countAfterReparent}`,
           );
         }
       }
