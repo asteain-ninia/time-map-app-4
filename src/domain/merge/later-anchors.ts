@@ -37,8 +37,8 @@
 import { resolveAt } from '../anchor-series';
 import {
   directChildrenWithin,
-  featurePresence,
   insideAny,
+  livePresence,
   recordChangeFlags,
   subtractIntervals,
   type TimeInterval,
@@ -171,7 +171,7 @@ export function planMergeLater(
   for (const fate of fates) {
     returning.set(
       fate.featureId,
-      subtractIntervals(featurePresence(histories, fate.featureId, calendar), [fate.gone], calendar),
+      subtractIntervals(livePresence(histories, fate.featureId, calendar), [fate.gone], calendar),
     );
   }
   const carryPlans =
@@ -185,6 +185,9 @@ export function planMergeLater(
             : { kind: CARRY_DESTINATION.Created, underId: gainingId },
           at,
           calendar,
+          undefined,
+          // 置き場が上位領域が終わった後の年の直轄領でも、結果地物はその直轄領が戻る年から最上位で続く。
+          { acrossDestinationReturn: true },
         );
   const adoptions: MergeAdoption[] = fates.map((fate) => ({
     fromId: fate.featureId,

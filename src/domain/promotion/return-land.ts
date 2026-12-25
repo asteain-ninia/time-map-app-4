@@ -63,12 +63,14 @@ import { vertexCoordKey } from '../vertex-weld';
 import {
   changedHistoryIds,
   cutOwnedSeries,
+  insideAny,
   syncAggregateChildIds,
   mergeIntervals,
   splitSeriesAtTimes,
   subtractIntervals,
   type TimeInterval,
 } from '../affiliation/interval-edit';
+import { directDomainReading, existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import { buildDirectDomainShape } from './direct-domain';
 import { shareDirectDomainCrossings } from './direct-domain-crossings';
 import { deterministicMint } from './materialize-over-time';
@@ -174,9 +176,9 @@ function landPieceOf(feature: LeafFeature, store: VertexStore): LandPiece | unde
 }
 
 /**
- * `t` の年に `id`（`index` の記録）とその下にある末端地物の土地。`unlessIn` を渡すと、その記録で `t` の年に記録がある
- * 末端地物は入れない（編集の前の記録を辿って、編集の後に記録が無くなったものだけを集める。記録が残る末端地物は、所属
- * だけが変わったか最上位として残るもので、土地は空いていない）。
+ * `t` の年に `id`（`index` の記録）とその下にある末端地物の土地。`leafStays` を渡すと、それが真の末端地物は入れない
+ * （編集の前の記録を辿って、編集の後に居なくなったものだけを集める。居る末端地物は、所属だけが変わったか最上位として
+ * 残るもので、土地は空いていない）。
  */
 function landUnder(
   id: FeatureId,
@@ -185,18 +187,18 @@ function landUnder(
   calendar: Calendar,
   seen: Set<FeatureId>,
   out: LandPiece[],
-  unlessIn?: HistoryIndex,
+  leafStays?: (id: FeatureId) => boolean,
 ): void {
   if (seen.has(id)) return;
   seen.add(id);
   const r = recordAt(index, id, t, calendar);
   if (r === undefined) return;
   if (r.feature.kind === FEATURE_KIND.Aggregate) {
-    for (const c of r.feature.childIds) landUnder(c, t, index, calendar, seen, out, unlessIn);
+    for (const c of r.feature.childIds) landUnder(c, t, index, calendar, seen, out, leafStays);
     return;
   }
   if (r.feature.kind !== FEATURE_KIND.Leaf) return;
-  if (unlessIn !== undefined && recordAt(unlessIn, id, t, calendar) !== undefined) return;
+  if (leafStays?.(id) === true) return;
   const piece = landPieceOf(r.feature, r.entry.anchor.snapshot.vertices);
   if (piece !== undefined) out.push(piece);
 }
@@ -339,14 +341,20 @@ function soleDirectDomainAt(
   return piece === undefined ? undefined : { id, ...piece };
 }
 
-/** `t` の年に `parentId` を上位領域として指す記録が 1 つでもあるか（直轄領も含む）。 */
-function childrenPointingAt(index: HistoryIndex, parentId: FeatureId, t: TimePoint, calendar: Calendar): boolean {
+/** `t` の年に `parentId` を上位領域として指す記録を、直轄領とそれ以外に分ける（上位領域の記録が無い年に使う）。 */
+function pointingAt(
+  index: HistoryIndex,
+  parentId: FeatureId,
+  t: TimePoint,
+  calendar: Calendar,
+): { readonly directDomains: readonly FeatureId[]; readonly others: readonly FeatureId[] } {
+  const directDomains: FeatureId[] = [];
+  const others: FeatureId[] = [];
   for (const id of index.keys()) {
-    if (id === parentId) continue;
-    const r = recordAt(index, id, t, calendar);
-    if (r !== undefined && r.feature.parentId === parentId) return true;
+    const r = id === parentId ? undefined : recordAt(index, id, t, calendar);
+    if (r?.feature.parentId === parentId) (isDirectDomainLeaf(r.feature) ? directDomains : others).push(id);
   }
-  return false;
+  return { directDomains, others };
 }
 
 /** 上位領域 `parentId` の 1 つの片で書く記録を決める（書かないなら undefined）。 */
@@ -356,10 +364,11 @@ function planSpan(
   losses: readonly FrontChange[],
   before: HistoryIndex,
   after: HistoryIndex,
-  calendar: Calendar,
+  existence: ExistenceIndex,
   neighbourIds: ReadonlySet<FeatureId>,
   minted: MintedVertices,
 ): SpanPlan | undefined {
+  const { calendar } = existence;
   const t = span.start;
   const now = kidsAt(after, parentId, t, calendar);
   // 編集の前から直轄領だけを持つ集約地物だった年には触らない。
@@ -370,7 +379,9 @@ function planSpan(
   const seen = new Set<FeatureId>();
   for (const loss of losses) {
     if (!loss.intervals.some((iv) => isWithin(t, iv.start, iv.end, calendar))) continue;
-    landUnder(loss.childId, t, before, calendar, seen, freed, after);
+    // 末端地物の記録は、直轄領の記録で存在しない年のほかは、記録があれば居る（`hierarchy/existence.ts` の決まり 1・3）。
+    landUnder(loss.childId, t, before, calendar, seen, freed, (id) =>
+      recordAt(after, id, t, calendar) !== undefined && !insideAny(t, directDomainReading(existence, id).absent, calendar));
   }
   const directDomain = soleDirectDomainAt(after, now?.directDomains ?? [], t, calendar);
   if (directDomain === undefined) {
@@ -382,10 +393,14 @@ function planSpan(
     // 今のまま触らない。その年に上位領域を指す下位領域が残る年も触らない
     // （作り替え Q2-12a の側の仕事）。
     if ((now?.directDomains.length ?? 0) !== 0 || others.length !== 0) return undefined;
-    if (now === undefined && childrenPointingAt(after, parentId, t, calendar)) return undefined;
+    // 上位領域の記録が無い年に、上位領域を指す直轄領の記録だけが残るなら、その記録は落とす（残すと、後で上位領域を
+    // その年へ延ばしたときに、直轄領だけを持つ集約地物になって州の所が空く）。
+    const pointing = now === undefined ? pointingAt(after, parentId, t, calendar) : undefined;
+    if (pointing !== undefined && (pointing.others.length > 0 || pointing.directDomains.length > 1)) return undefined;
+    const unused = pointing?.directDomains[0];
     const lossStart = lossStartOf(losses, t, calendar);
     const recorded = lossStart === undefined ? undefined : latestLeafBefore(after, parentId, lossStart, calendar);
-    if (recorded === undefined) return undefined;
+    if (recorded === undefined) return unused === undefined ? undefined : { kind: 'drop', span, directDomainId: unused };
     const year: YearRecords = {
       directDomain: citedVertices([]),
       neighbours: citedVertices(recordedShapesAt(neighbourIds, parentId, t, after, calendar)),
@@ -399,6 +414,7 @@ function planSpan(
     return {
       kind: 'leaf',
       span,
+      ...(unused === undefined ? {} : { directDomainId: unused }),
       shape: base.shape,
       vertices: verticesOfShape(base),
       insertFeature: createLeafFeature(
@@ -718,6 +734,7 @@ export function returnLandToParents(
   if (changed.length === 0) return after;
   const beforeIndex = indexOf(before);
   const afterIndex = indexOf(after);
+  const existence = existenceIndexOf(after, calendar);
   const losses = frontOnlyIn(beforeIndex, afterIndex, changed, calendar);
   return rewriteFrontSpans(after, afterIndex, losses, beforeIndex, calendar, avoidIds, (front) => {
     const { parentId, span } = front;
@@ -729,7 +746,7 @@ export function returnLandToParents(
     for (const ring of recorded?.shape.rings ?? []) for (const v of ring.vertexIds) outlineIds.add(v);
     const neighbourIds = leavesCitingWithin(outlineIds, span, parentId, afterIndex, calendar);
     for (const id of neighbourIds) front.cutAt(afterIndex.get(id)?.series);
-    return (piece) => planSpan(parentId, piece, front.changes, beforeIndex, afterIndex, calendar, neighbourIds, front.minted);
+    return (piece) => planSpan(parentId, piece, front.changes, beforeIndex, afterIndex, existence, neighbourIds, front.minted);
   });
 }
 
@@ -741,7 +758,7 @@ interface FrontSpan {
   readonly changes: readonly FrontChange[];
   /** 区間の中の、その下位領域とその下の地物。 */
   readonly moved: ReadonlySet<FeatureId>;
-  /** 区間の中で上位領域が束ねる下位領域（直轄領も）。 */
+  /** 区間の中で上位領域が束ねる下位領域と、上位領域の直轄領（上位領域の記録が無い年のものも）。 */
   readonly kids: ReadonlySet<FeatureId>;
   /** 区間を割る年を足す（系列の錨の始まりと効く終わり）。 */
   readonly cutAt: (series: AnchorSeries | undefined) => void;
@@ -803,6 +820,10 @@ function rewriteFrontSpans(
         const self = entry.anchor.snapshot.features.find((f) => f.id === parentId);
         if (self?.kind === FEATURE_KIND.Aggregate) for (const c of self.childIds) kids.add(c);
       });
+      // 上位領域の記録が無い年の直轄領は、上位領域の一覧に載らない。
+      for (const [id, { series }] of afterIndex) {
+        if (series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.id === id && f.parentId === parentId && isDirectDomainLeaf(f)))) kids.add(id);
+      }
       for (const c of kids) cutAt(afterIndex.get(c)?.series);
       const planPiece = planner({ parentId, span, changes, moved, kids, cutAt, minted: mintedHere });
       for (const piece of piecesOf(span, times, calendar)) {
@@ -838,7 +859,11 @@ function planCarve(
   minted: MintedVertices,
 ): SpanPlan | undefined {
   const t = span.start;
-  const directDomain = soleDirectDomainAt(after, kidsAt(after, parentId, t, calendar)?.directDomains ?? [], t, calendar);
+  // 上位領域の記録が無い年も、直轄領の記録から引く（上位領域が戻ったときに、延びてきた下位領域と重ならない）。
+  const kids = recordAt(after, parentId, t, calendar) === undefined
+    ? pointingAt(after, parentId, t, calendar)
+    : kidsAt(after, parentId, t, calendar);
+  const directDomain = soleDirectDomainAt(after, kids?.directDomains ?? [], t, calendar);
   if (directDomain === undefined) return undefined;
   const { id: directDomainId, land: ddLand } = directDomain;
 

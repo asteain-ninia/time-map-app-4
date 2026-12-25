@@ -22,6 +22,7 @@ import {
 import { aggregatesEmptiedByMove } from './emptied-parents';
 
 const calendar = getCalendar('gregorian');
+const NOT_DISSOLVED = (): boolean => false;
 const leaf = (id: string, parent?: string): Feature => leafTile(id, 0, 0, 10, 10, parent).feature;
 const ids = (features: readonly Feature[]): string[] => features.map((f) => String(f.id));
 
@@ -34,7 +35,7 @@ function nested(): { recorded: readonly Feature[]; existing: readonly Feature[];
     aggregate('Q', []),
     aggregate('A', [], 'B'),
   ];
-  return { recorded, existing: existingFeatures(recorded), absent: absentAggregates(recorded) };
+  return { recorded, existing: existingFeatures(recorded, NOT_DISSOLVED), absent: absentAggregates(recorded) };
 }
 
 describe('行き先の候補の母集団（destinationCandidateFeatures）', () => {
@@ -99,14 +100,14 @@ describe('確定と予告が読む地物（featuresWithDestination）', () => {
       aggregate('X', [], 'B'),
       aggregate('Y', [], 'A'),
     ];
-    const features = featuresWithDestination(existingFeatures(recorded), recorded, fid('A'));
+    const features = featuresWithDestination(existingFeatures(recorded, NOT_DISSOLVED), recorded, fid('A'));
     expect(ids(features)).toEqual(['P', 'L', 'B', 'A']);
     for (const f of features) expect(recorded).toContain(f);
   });
 
   it('所属が輪になった存在しない集約地物でも止まる', () => {
     const recorded = [aggregate('A', ['B'], 'B'), aggregate('B', ['A'], 'A'), leaf('x')];
-    expect(ids(featuresWithDestination(existingFeatures(recorded), recorded, fid('A')))).toEqual(['A', 'B', 'x']);
+    expect(ids(featuresWithDestination(existingFeatures(recorded, NOT_DISSOLVED), recorded, fid('A')))).toEqual(['A', 'B', 'x']);
   });
 });
 
@@ -114,7 +115,7 @@ describe('候補として選べるかの答えは、母集団の森でも、確�
   it('対象の下に居る存在しない集約地物は、どちらの森でも輪になると断る', () => {
     // 国 T（州 T1）の下に B、その下に A（B・A は存在しない）。T を結合の対象にして、結果地物を A の下には置けない。
     const recorded = [aggregate('T', ['T1', 'B']), leaf('T1', 'T'), aggregate('B', ['A'], 'T'), aggregate('A', [], 'B')];
-    const existing = existingFeatures(recorded);
+    const existing = existingFeatures(recorded, NOT_DISSOLVED);
     const absent = absentAggregates(recorded);
     const cycle = { ok: false, reason: AFFILIATION_REJECT.Cycle };
     expect(mergeParentVerdict(buildForest(destinationCandidateFeatures(existing, absent)), [fid('T')], fid('A'))).toEqual(cycle);
@@ -133,7 +134,7 @@ describe('候補として選べるかの答えは、母集団の森でも、確�
       const histories = randomHistories(seed);
       for (const year of [1000, 1100, 1200, 1300]) {
         const recorded = recordedSliceAt(histories, timePointYear(year), calendar).features;
-        const existing = existingFeatures(recorded);
+        const existing = existingFeatures(recorded, NOT_DISSOLVED);
         const absent = absentAggregates(recorded);
         if (absent.length === 0) continue;
         const pool = destinationCandidateFeatures(existing, absent);

@@ -48,14 +48,14 @@ describe('歴史の錨の削除で最後の下位領域を失った上位領域'
   });
 
   it.each([
-    ['Q の記録より古い年', { year: 900, end: 1000 }],
-    ['Q の記録より新しい年', { year: 1200 }],
-  ])('%s の直轄領の記録に指されていれば、空の記録を残し、直轄領を現れさせない', (_name, domain) => {
+    ['Q の記録より古い年の直轄領の記録に指されていれば、空の記録を残し、直轄領を現れさせない', { year: 900, end: 1000 }, []],
+    ['Q の終わった年からの直轄領の記録に指されていれば、空の記録を残し、直轄領は最上位の地物のまま変わらない', { year: 1200 }, [[1200, null]]],
+  ])('%s', (_name, domain, exists) => {
     const before = world(domain);
-    expect(spans(before, 'd')).toEqual([]);
+    expect(spans(before, 'd')).toEqual(exists);
     const edited = withoutAnchor(before, 'e', 1);
     expect(recordOf(edited.histories, 'Q')?.series.entries.map((x) => [x.start.year, x.end?.year])).toEqual([[1000, 1100]]);
-    expect(spans(edited.histories, 'd')).toEqual([]);
+    expect(spans(edited.histories, 'd')).toEqual(exists);
     expect(recordOf(edited.histories, 'd')).toEqual(recordOf(before, 'd'));
     expect(edited.cascaded.map((c) => [String(c.featureId), c.whole, c.existsNowhere])).toEqual([['Q', false, true]]);
   });

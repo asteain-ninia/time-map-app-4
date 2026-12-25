@@ -6,6 +6,7 @@
 
 import { pruneSelectionRenames } from '../selection/selection-renames';
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
+import { dissolvedStayAt, releaseDissolvedAt } from '../affiliation/dissolved-direct-domain';
 import {
   createAnchorEntry,
   effectiveEnd,
@@ -39,6 +40,8 @@ import {
 import { dropVacatedAggregates } from '../affiliation/vacated-aggregates';
 import {
   cutDirectDomainsOf,
+  cutDormantDirectDomainRecords,
+  cutDormantRecordsOfMoved,
   cutDirectDomainWithin,
   cutSeries,
   editFeatureInterval,
@@ -299,7 +302,7 @@ function joinRepeatedResultEntries(
  * state — earlier slots are untouched (FR-55). Pure: returns a NEW project.
  */
 export function applyMergeProposal(
-  root: DomainProject,
+  current: DomainProject,
   proposal: EditProposal<MergeProposal>,
   calendar: Calendar,
 ): DomainProject {
@@ -307,8 +310,6 @@ export function applyMergeProposal(
   const afterById = new Map<FeatureId, Feature>();
   for (const f of snapshot.nextFeatures) afterById.set(f.id, f);
   const mergeVertices = [...snapshot.nextVertices.byId.values()];
-
-  let histories: readonly FeatureHistory[] = root.histories;
 
   // 0. **結合で消える地物の後の年の錨**（B218。`merge/later-anchors.ts`）。結合で消える地物（`deletedIds`）は、
   // 結合した年から途切れずに続く記録の終わりまで（`fates` の `gone`）居なくなる。
@@ -329,6 +330,20 @@ export function applyMergeProposal(
     topCreatedId = gainingId;
     gainingId = afterById.get(gainingId)?.parentId;
   }
+  // 結ぶ対象が直轄領なら、存在しなかった年の記録は結果地物の下に現れないように先に切る。
+  // 結合の後も続く結ぶ対象が解散の年の直轄領なら、その年の記録をふつうの地物にしてから書く（所属変更と同じ）。
+  // 結果地物の置き場 `gainingId` が解散の年の直轄領のときも同じ。解かずに下位領域を持たせると、終わった上位領域を指す
+  // 集約地物の記録になる。置き場がまた直轄領の記録で存在する年 `gainingReturnsAt` からは上位領域になれないので、
+  // 結果地物（新しく作る上位領域があれば、そのいちばん上）は、その年から最上位で続ける（手順 3 の後）。
+  const ending = new Set<FeatureId>(snapshot.deletedIds);
+  const gainingReturnsAt =
+    gainingId === undefined ? null : (dissolvedStayAt(current.histories, gainingId, anchorTime, calendar)?.stopsAt ?? null);
+  const root = withHistories(current, releaseDissolvedAt(
+    cutDormantRecordsOfMoved(current.histories, snapshot.targetIds, anchorTime, calendar),
+    [...snapshot.targetIds.filter((id) => !ending.has(id)), ...(gainingId === undefined ? [] : [gainingId])], anchorTime, calendar,
+  ));
+
+  let histories: readonly FeatureHistory[] = root.histories;
   // 0b. **結合の後も続く結ぶ対象（混在の結合の末端）の後の年の錨も、上位領域を結果地物に変える**（所属変更の引き継ぎと
   // 同じ規則。`affiliation/parent-carry.ts`）。後の年の錨の所属が移る前のままなら結果地物へ書き換え、所属が本当に変わって
   // いる錨・時間的飛び地の後の錨で止める。引き継ぎは記録の始まりの年で相手を引き当てるので、区間を切る前に書く（所属変更の
@@ -382,13 +397,12 @@ export function applyMergeProposal(
     );
   }
 
-  // 2c. **結合で消える地物の直轄領は、その地物が居なくなる区間では一緒に無くす**（B345。「この年で終了する」と
-  // 同じ決まり・同じ 1 本 `cutDirectDomainsOf`。`affiliation/interval-edit.ts` の `coreEdit`）。消える地物が結合した年より
+  // 2c. **結合で消える地物の直轄領は、その地物が居なくなる区間では一緒に無くす**（B345）。消える地物が結合した年より
   // 後の年に集約地物になって直轄領を持つと、その直轄領は結合した年の下位領域ではないので結果地物へ移さず（手順 0c）、
   // ここで切る。切らないと、上位領域の居ない直轄領として残る（読み込みの検査が言い、結果地物とも重なる）。結合した年に
   // 消える地物の直轄領だったものは、手順 0c の付け替えで居なくなる区間の間は結果地物を指すので切られない。
   // 居なくなる区間の外（時間的飛び地を挟んで戻る年）の直轄領は残る。
-  histories = cutDirectDomainsOfMergeEndingTargets(histories, later.fates, calendar);
+  histories = cutDirectDomainsOfMergeEndingTargets(root.histories, histories, later.fates, calendar);
 
   // 3. Created features (result feature + any new上位領域): a fresh history each, starting
   // at the anchor time (replacing defensively if the id exists).
@@ -435,6 +449,11 @@ export function applyMergeProposal(
         laterRemaps = plan.remaps;
       }
     }
+  }
+  if (gainingId !== undefined && gainingReturnsAt !== null) {
+    histories = repointParentWithin(
+      histories, [topCreatedId], gainingId, undefined, [{ start: gainingReturnsAt, end: null }], calendar,
+    );
   }
 
   // 4. 共有頂点継続 (FR-95): 末端のみ結合は union 境界を NEW な
@@ -548,6 +567,7 @@ export function applyMergeProposal(
       featureId,
       (series) => ({ ok: true, series: cutSeries(series, featureId, gaps, calendar) }),
       calendar,
+      { avoidIds: collectRawIds(root) },
     );
     if (!cut.ok) {
       throw new Error(`U44: could not cut the childless years after the merge: ${idToString(featureId)}`);
@@ -675,7 +695,7 @@ export function applyMergeProposal(
   // 結合で後の年の下位領域も失い、以前から下位領域の居なかった錨だけが残る上位領域を片付ける（B381）。
   histories = dropVacatedAggregates(root.histories, histories, emptiedIdsOf(emptiedParents), calendar);
   // 空になってどの年からも消えた上位領域・結んで消えた地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
-  histories = scrubReferencesToVanished(root.histories, histories);
+  histories = scrubReferencesToVanished(root.histories, histories, calendar);
   // 作り直した角の番号の付け替えを、書き置きにも残す。残さないと、後の年に動かした角の書き置きが元の番号を指した
   // まま残り、結果地物をさらに結合する・その角へ吸着するときに、その年の動きを読めない（B461）。
   const renamed = remaps.reduce(
@@ -788,15 +808,18 @@ function cutMergeEndingTargets(
 
 /**
  * 結合で消える地物の直轄領（自分の系列を持ち、消える地物を上位領域に指す印のある末端地物）を、消える地物の居なくなる
- * 区間（行き先 `fates` の `gone`）だけ無くす（手順 2c。B345）。探し方・区間の絞り・歴史を落とすかは、存続期間の編集と同じ
- * `cutDirectDomainsOf`。純粋。
+ * 区間（行き先 `fates` の `gone`）と、消える地物が集約地物でない年（直轄領の存在しない年）だけ無くす（手順 2c。B345）。純粋。
  */
 function cutDirectDomainsOfMergeEndingTargets(
+  before: readonly FeatureHistory[],
   histories: readonly FeatureHistory[],
   fates: readonly MergeTargetFate[],
   calendar: Calendar,
 ): readonly FeatureHistory[] {
   let out = histories;
-  for (const { featureId, gone } of fates) out = cutDirectDomainsOf(out, featureId, [gone], calendar).histories;
+  for (const { featureId, gone } of fates) {
+    out = cutDormantDirectDomainRecords(before, out, featureId, calendar);
+    out = cutDirectDomainsOf(out, featureId, [gone], calendar);
+  }
   return out;
 }

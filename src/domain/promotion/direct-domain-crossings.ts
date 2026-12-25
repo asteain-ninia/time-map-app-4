@@ -27,7 +27,8 @@
 // なり、交点は 1 人目の角のまま 2 人目の辺の途中に乗る（1 人目の北の角へ吸着して、同じくはみ出す 2 人目を描く形）。
 // そこで、削りで直轄領が引かなくなった頂点（`released`）のうち、新しい面の兄弟（同じ上位領域の下位領域）がまだ
 // 引いていて、新しい面の辺の途中に乗るものを、新しい面にも入れる。直轄領を 1 から組み直す道（`materializeDirectDomainOverTime`）は、前の直轄領と
-// 比べないので、この形を見ない。
+// 比べないので、この形を見ない。代わりに、採番した交点を直轄領自身にも入れる（上位領域の境が年によって違うと、下位領域が
+// 引き続けるある年の交点が、別の年の直轄領の辺の途中に乗る。B641）。
 //
 // 入れるのは、組み立てで新しく採番した頂点と、上の引かなくなった頂点だけ（B198 の (ウ) と同じ。前からある上位領域の角まで入れると、その角を
 // 動かしたとき下位領域の境まで付いてくる）。採番した頂点は 1 つの座標しか持たない（前の区間の交点を同じ座標でだけ
@@ -49,7 +50,10 @@ import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**
- * 2 人目の削りで直轄領が引かなくなった頂点（体は削る前の直轄領の錨から）と、それを入れる先の新しい面。
+ * ほかの面情報がまだ引いている頂点と、それを入れる先の面。2 つの使い方がある。
+ * - 2 人目の削りで直轄領が引かなくなった頂点（体は削る前の直轄領の錨から）を、新しい面に入れる。
+ * - 直轄領を組み立てたとき、ある年の交点を下位領域が別の年にも引き続けるなら、その年の直轄領に入れる（B641）。
+ *
  * {@link shareDirectDomainCrossings} は、ほかの面情報がまだ引いていて、`into` の辺の途中に乗るものを `into` に入れる。
  */
 export interface ReleasedVertices {
@@ -85,6 +89,31 @@ export function shareDirectDomainCrossings<P extends Pick<DomainProject, 'histor
     histories = shareAt({ ...project, histories }, directDomainId, minted, released, t, calendar);
   }
   return histories === project.histories ? project : { ...project, histories };
+}
+
+/**
+ * ある年の地物 `features` の、辺の途中に `crossings` が乗る面情報の輪に、その頂点を入れたもの。所属変更の編集案が、
+ * 確定の後の土地（{@link shareDirectDomainCrossings} が交点を入れた形）で階層を検査するのに使う（B641）。記録に書く
+ * のは確定の側で、ここでは歴史の錨やほかの年を見ない。`store` は `crossings` の体も持つこと。純粋。
+ */
+export function withCrossingsOnEdges(
+  features: readonly Feature[],
+  crossings: readonly Vertex[],
+  store: VertexStore,
+): readonly Feature[] {
+  if (crossings.length === 0) return features;
+  return features.map((f) => {
+    if (f.kind !== FEATURE_KIND.Leaf || !f.shape.rings.some((r) => ringCarriesCrossing(r, store, crossings))) return f;
+    const rings = f.shape.rings.map((ring) => {
+      let next = ring;
+      for (const v of crossings) {
+        const i = midEdgeIndexOnRing(v.coordinate, next, store);
+        if (i >= 0) next = { ...next, vertexIds: [...next.vertexIds.slice(0, i + 1), v.id, ...next.vertexIds.slice(i + 1)] };
+      }
+      return next;
+    });
+    return { ...f, shape: { ...f.shape, rings } };
+  });
 }
 
 /**
@@ -189,8 +218,8 @@ function crossingKey(vertexId: VertexId, owner: FeatureId): string {
 /**
  * その年に、交点がほかの面情報の辺の途中に乗っている所を 1 つ。無ければ undefined。見る交点は 2 種類。
  * - 直轄領が引く、新しく採番した頂点（`minted`）。入れる先は直轄領のほかの全部の面情報。
- * - 削りで直轄領が引かなくなった頂点（`released`）のうち、新しい面の兄弟（同じ上位領域の下位領域。子孫の末端も
- *   含む）がまだ引いているもの。入れる先は新しい面だけ。上位領域の外の面情報だけが引く頂点（外の隣と共有していた
+ * - 直轄領が引いていない頂点（`released`。{@link ReleasedVertices}）のうち、入れる先の面の兄弟（同じ上位領域の下位領域。子孫の末端も
+ *   含む）がまだ引いているもの。入れる先は `released.into` の面だけ。上位領域の外の面情報だけが引く頂点（外の隣と共有していた
  *   上位領域の角など）は入れない（入れると、その面情報が頂点を動かしたとき、新しい面が上位領域の外で付いて動く。
  *   B198 の (ウ)）。別の年に別の座標を持つものは、その年と重なる歴史の錨には部品が入れない。
  */

@@ -18,6 +18,7 @@ import type { GeoMultiPolygon } from '../geometry/types';
 import { directChildIds, type Forest } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { isMultiPolygonEmpty } from '../geometry/types';
+import { sameRecordedShape } from '../shape-record';
 import type { TerminalShape } from './overlap';
 
 /** 全件の検査でも組を指定する検査でも、同じ規則で末端地物かどうかを判定する。 */
@@ -53,10 +54,12 @@ export function extractTerminalShape(forest: Forest, store: VertexStore, id: Fea
  * 作り直す。仕様が想定する 5,000 個の末端地物の規模では、1 回の編集が触れるのは 1〜2 個の
  * 地物だけでも、毎回最初から実行すると 5,000 件のリング→頂点解決が走る。
  * {@link TerminalShapeCache}（{@link createTerminalShapeCache} を参照）を渡すと差分実行になる。
- * 変更のない末端地物は前回の解決済み形状を再利用し、O(R×V) の解決を省ける。
- * 地物と頂点は構造共有を伴う不変の値オブジェクトであり、編集は変更対象だけに新しいオブジェクトを
- * 作る。そのため、地物オブジェクトと参照先の全頂点オブジェクトがキャッシュ時点と同一参照であれば
- * 変更されていないことが保証され、キャッシュを使っても結果は正しい。
+ * 変更のない末端地物は前回の解決済み形状を再利用し、O(R×V) の解決を省ける。記録された形状と、
+ * 参照先のすべての頂点の **値** がキャッシュ時点と等しい末端地物を、変更なしとみなす。
+ *
+ * 同じ形には同じオブジェクトを返す。後の年を順に調べる確定の検査は、返る形が前の年と同じ物かで、調べ直して削る歴上点を
+ * 決める（`ui/consistency-overlap-detector.ts` の `overlapsAtSlice`）。記録が同じ物かだけで比べると、開き直した
+ * 記録（歴史の錨ごとに別の物になる）で、編集を続けたときと削る歴上点が変わる。
  */
 export function extractTerminalShapes(
   forest: Forest,
@@ -102,13 +105,13 @@ function extract(
   for (const [id, feature] of forest.byId) {
     if (!mayBeTerminal(forest, id)) continue; // 集約地物は対象外とする。
 
-    // キャッシュの高速経路。変更のない末端地物（地物オブジェクトと、参照するすべての頂点 ID の頂点
-    // オブジェクトが同一）は前回の解決済み形状を再利用し、リングから頂点への解決と和集合の計算を
-    // 省く。
+    // キャッシュの高速経路。変更のない末端地物（記録された形状と、参照する頂点の座標が等しい）は前回の
+    // 解決済み形状を再利用し、リングから頂点への解決と和集合の計算を省く。
     if (cache !== undefined && nextEntries !== undefined) {
       const prior = cache.entries.get(id);
       if (prior !== undefined && (untouched?.(id, feature) === true || cacheEntryStillValid(prior, feature, store))) {
-        nextEntries.set(id, prior);
+        // 記録が別の物なら、次の年に記録を引き比べるだけで済むよう、覚えの記録を今の物に替える。
+        nextEntries.set(id, prior.feature === feature ? prior : { ...prior, feature });
         if (prior.shape !== undefined) out.push({ id, shape: prior.shape });
         continue;
       }
@@ -116,11 +119,10 @@ function extract(
 
     const shape = resolveTerminalGeometry(forest, store, id);
     if (cache !== undefined && nextEntries !== undefined) {
-      // 次回の実行で参照同一性によって未変更の末端地物を判定できるよう、今回の解決結果を
-      // 入力とともに記録する。解決不能または空で形状を持たない末端地物でも `shape` を `undefined`
-      // として記録し、再実行時に再解決せず省けるようにする。
-      const refs = referencedVertexSnapshot(feature, store);
-      nextEntries.set(id, { feature, vertexRefs: refs, shape });
+      // 次回の実行で変更のない末端地物を判定できるよう、今回の解決結果を入力とともに記録する。
+      // 解決不能または空で形状を持たない末端地物でも `shape` を `undefined` として記録し、
+      // 再実行時に再解決せず省けるようにする。
+      nextEntries.set(id, { feature, vertices: referencedVertexSnapshot(feature, store), shape });
       if (shape !== undefined) out.push({ id, shape });
       continue;
     }
@@ -138,24 +140,23 @@ function extract(
 // --- 差分キャッシュ (bughunt3) ----------------------------------------------
 
 /**
- * 1 つの末端地物に対する解決結果のキャッシュ。解決時の地物オブジェクトそのものと、
- * その形状が参照した頂点オブジェクトそのものを保持する。
- * 不変性と構造共有により、両方の参照同一性が成り立てば解決結果がまだ有効であることを保証できる。
+ * 1 つの末端地物に対する解決結果のキャッシュ。解決時の地物と、その形状が参照した頂点を保持する。
+ * どちらも不変なので、記録された形状と頂点の値が等しいかぎり、解決結果は有効である。
  * 点情報、線情報、解決不能、または空のため排他判定の形状を持たない場合は `shape` を `undefined`
  * にし、再実行時に再解決せず省けるようにする。
  */
 interface CacheEntry {
   readonly feature: Feature;
-  readonly vertexRefs: ReadonlyMap<VertexId, Vertex>;
+  readonly vertices: VertexStore;
   readonly shape: GeoMultiPolygon | undefined;
 }
 
 /**
  * {@link extractTerminalShapes} 用の差分キャッシュ。整合性チェックのバインディングなどで 1 つの
  * インスタンスを編集確定をまたいで保持し、呼び出しごとに渡す。
- * 地物オブジェクトまたは参照先の頂点オブジェクトが変わった末端地物だけが再解決され、
- * 残りは前回の形状を再利用する。ライフサイクルは `extractTerminalShapes` が管理し、
- * その場で中身を更新するため、無関係なフォレスト間で共有してはならない。
+ * 記録された形状または参照先の頂点の値が変わった末端地物だけが再解決され、残りは前回の形状を再利用する。
+ * ライフサイクルは `extractTerminalShapes` が管理し、その場で中身を更新するため、無関係なフォレスト間で
+ * 共有してはならない。
  */
 export interface TerminalShapeCache {
   entries: Map<FeatureId, CacheEntry>;
@@ -170,38 +171,28 @@ export function createTerminalShapeCache(): TerminalShapeCache {
  * 点情報・線情報・子のない集約地物は、末端として扱われても形状を通じて頂点を参照しないため、
  * 空のマップとなり、有効性の判定は地物オブジェクトの同一性だけで決まる。
  */
-function referencedVertexSnapshot(feature: Feature, store: VertexStore): ReadonlyMap<VertexId, Vertex> {
-  const refs = new Map<VertexId, Vertex>();
-  if (feature.kind !== FEATURE_KIND.Leaf) return refs;
+function referencedVertexSnapshot(feature: Feature, store: VertexStore): VertexStore {
+  const byId = new Map<VertexId, Vertex>();
+  if (feature.kind !== FEATURE_KIND.Leaf) return { byId };
   for (const ring of (feature as LeafFeature).shape.rings) {
     for (const vid of ring.vertexIds) {
       const vertex = getVertex(store, vid);
       // 欠落している頂点はマップに入れずに不在として記録する。
       // 後の有効性確認も同じストアを調べるため、参照先の頂点が新しく現れるという実際の入力
       // 変化がない限り、解決不能な末端地物は解決不能のまま維持される。
-      if (vertex !== undefined) refs.set(vid, vertex);
+      if (vertex !== undefined) byId.set(vid, vertex);
     }
   }
-  return refs;
+  return { byId };
 }
 
 /**
  * 現在の入力に対してキャッシュエントリがまだ有効か判定する。
- * 地物が同一オブジェクトであり、かつ形状が参照するすべての頂点 ID が同一の頂点オブジェクトへ
- * 解決される（追加も削除もない）場合に限り有効とする。参照が 1 つでも変わっていれば編集がこの末端
- * 地物の形状に触れたことになるため、再解決が必要である。
+ * 記録された形状（リング、その ID と頂点 ID）と、参照するすべての頂点の座標が解決時と等しく、頂点の
+ * 追加も削除もない場合に限り有効とする。同じオブジェクトなら、値を比べずに有効とする。
  */
 function cacheEntryStillValid(entry: CacheEntry, feature: Feature, store: VertexStore): boolean {
-  if (entry.feature !== feature) return false;
-  if (feature.kind !== FEATURE_KIND.Leaf) return true; // 確認する形状頂点がない。
-  // 形状の各頂点 ID を現在のストアで引き直す。ID の集合は同一の地物オブジェクトによって
-  // 固定されているため、各 ID に対応する頂点オブジェクトがキャッシュと一致するかだけを
-  // 確認すればよい。移動した頂点は新しいオブジェクトになり、削除された頂点は `undefined`
-  // になるため、どちらもこの検査に落ちて再解決される。
-  for (const ring of (feature as LeafFeature).shape.rings) {
-    for (const vid of ring.vertexIds) {
-      if (getVertex(store, vid) !== entry.vertexRefs.get(vid)) return false;
-    }
-  }
-  return true;
+  const was = entry.feature;
+  if (feature.kind !== FEATURE_KIND.Leaf || was.kind !== FEATURE_KIND.Leaf) return was === feature;
+  return sameRecordedShape(was, entry.vertices, feature, store);
 }
