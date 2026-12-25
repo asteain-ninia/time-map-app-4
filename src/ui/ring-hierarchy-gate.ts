@@ -91,6 +91,8 @@ export const RING_BREAK = {
   LineZeroLengthEdge: 'line-zero-length-edge',
   /** 経度の差が 180 度以上の辺ができる（技術方針 §6.8。保存や表示で反対回りの辺になる）。 */
   LongEdge: 'long-edge',
+  /** 1 本の輪が同じ頂点を 2 回参照する（FR-32。B665）。 */
+  VertexRevisit: 'vertex-revisit',
 } as const;
 export type RingBreak = (typeof RING_BREAK)[keyof typeof RING_BREAK];
 
@@ -138,6 +140,7 @@ const BREAK_PHRASE: Readonly<Record<RingBreak, string>> = {
   [RING_BREAK.NoArea]: RING_BREAK_PHRASE_TEXT.noArea,
   [RING_BREAK.LineZeroLengthEdge]: RING_BREAK_PHRASE_TEXT.lineZeroLengthEdge,
   [RING_BREAK.LongEdge]: RING_BREAK_PHRASE_TEXT.longEdge,
+  [RING_BREAK.VertexRevisit]: RING_BREAK_PHRASE_TEXT.vertexRevisit,
 };
 
 /** 画面に出す文（何が起きたか → なぜか → 次に何をするか。設計書 §H.5）。 */
@@ -319,6 +322,38 @@ function introducedRingFlaw(
     gone.crossings += flaws.crossings;
   }
   return grownFlaw(reborn, gone);
+}
+
+/** 面 `leaf` の輪のうち、1 本の輪が 2 回以上参照している頂点を `into` へ入れる。 */
+function collectRevisitedVertexIds(leaf: LeafFeature, into: Set<VertexId>): void {
+  for (const ring of leaf.shape.rings) {
+    const seen = new Set<VertexId>();
+    for (const id of ring.vertexIds) {
+      if (seen.has(id)) into.add(id);
+      else seen.add(id);
+    }
+  }
+}
+
+/**
+ * この確定で、1 本の輪が同じ頂点を 2 回参照する形（FR-32）が新しくできたか（B665）。
+ *
+ * 東の端と西の端が同じ位置で重なる面を上位領域にして下位領域を追加すると、直轄領の組み立て
+ * （`domain/promotion/direct-domain.ts` の `buildDirectDomainShape`）が、同じ座標にある両端の頂点を同じ頂点にまとめる。
+ * 分割・穴あけ・結合は、形を組む所で断る（`domain/vertex-weld.ts` の `ringRevisitsCoordinate`）。
+ *
+ * 編集の前のその年に、どれかの面の輪が 2 回参照していた頂点は数えない（もとからの記録を理由に、関係のない確定を
+ * 断らない。記録が別の歴史の錨へ移っても、頂点の番号は変わらない）。ふつうの輪は 2 回参照する頂点を持たないので、
+ * ふつうの確定では編集の前の地物を引かない。
+ */
+function vertexRevisitIntroduced(leaf: LeafFeature, before: DomainProject, at: TimePoint): boolean {
+  const revisited = new Set<VertexId>();
+  collectRevisitedVertexIds(leaf, revisited);
+  if (revisited.size === 0) return false;
+  const already = new Set<VertexId>();
+  for (const feature of featuresAt(before, at)) if (isLeaf(feature)) collectRevisitedVertexIds(feature, already);
+  for (const id of revisited) if (!already.has(id)) return true;
+  return false;
 }
 
 /**
@@ -503,6 +538,7 @@ function shapeViolationsIntroduced(
           breaks = introducedRingFlaw(feature, vertices, trial);
         }
       }
+      if (breaks === undefined && vertexRevisitIntroduced(feature, before, at)) breaks = RING_BREAK.VertexRevisit;
       if (breaks === undefined) continue;
       out.push(gateViolation(feature, at, [], breaks, after.histories, calendar));
     }
