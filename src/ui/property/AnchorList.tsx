@@ -438,6 +438,19 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
         />
       </ul>
 
+      {/* 名前や形も写すので、「存続期間を編集」の欄の外に置く（中に置くと、欄を閉じている間は見えない）。写し元の無い
+          最後の 1 本では出さない。 */}
+      {intervalEditing?.onEditItems !== undefined && selectedEntry !== null && !soleAnchor && (
+        <button
+          type="button"
+          className="anchor-list__edit-items"
+          data-testid={`anchor-edit-open-${selectedEntry.anchor.id}`}
+          onClick={() => intervalEditing.onEditItems?.(intervalEditing.featureId, selectedEntry.anchor.id)}
+        >
+          {ANCHOR_EDIT_STRINGS.openButton}
+        </button>
+      )}
+
       {intervalEditing !== undefined && selectedEntry !== null && intervalEditing.draft.anchorId === selectedEntry.anchor.id && (
         // 選ばれている錨 1 本ぶんだけ。欄の値は右サイドバーの下書きが持つので、保存で年が変わっても作り直さない
         // （開いた欄と焦点が残る）。
@@ -685,18 +698,6 @@ function AnchorIntervalEditor(props: {
         />
       </div>
 
-      {editing.onEditItems !== undefined && (
-        <button
-          type="button"
-          className="anchor-interval__edit-items"
-          data-testid={`anchor-edit-open-${anchorId}`}
-          disabled={soleAnchor}
-          title={soleAnchor ? ANCHOR_EDIT_STRINGS.refusedSoleAnchor : undefined}
-          onClick={() => editing.onEditItems?.(featureId, anchorId)}
-        >
-          {ANCHOR_EDIT_STRINGS.openButton}
-        </button>
-      )}
       <button
         type="button"
         className="anchor-interval__delete"

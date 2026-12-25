@@ -87,6 +87,14 @@ async function openRail(app: AppBench, index: number): Promise<HTMLButtonElement
 }
 
 describe('ほかの錨から項目を写す', () => {
+  it('右サイドバーのボタンは、「存続期間を編集」を閉じたままでも、歴史の錨の一覧を開けば見える', async () => {
+    const app = await start(world());
+    (screen.getByTestId('anchor-section') as HTMLDetailsElement).open = true;
+    expect((screen.getByTestId('anchor-interval-anchor-a-1') as HTMLDetailsElement).open).toBe(false);
+    expect(screen.getByTestId(OPEN)).toBeVisible();
+    expect(app.has('anchor-edit')).toBe(false);
+  });
+
   it('右サイドバーから形だけを 1 つ古い錨から写すと、名前は残り、ほかの錨は変わらない。元に戻す 1 回で戻る', async () => {
     const app = await start(world());
     expect(all(app)).toEqual(['甲 20', '乙 10', '丙 10']);
@@ -174,16 +182,16 @@ describe('ほかの錨から項目を写す', () => {
     expect(app.has('draft-discard-confirm')).toBe(false);
   });
 
-  it('歴史の錨が 1 つしか無い地物では、ボタンもメニューも理由つきで押せない', async () => {
+  it('歴史の錨が 1 つしか無い地物では、ボタンは出ず、メニューは理由つきで押せない', async () => {
     const only = leafTile('a', 0, 0, 20, 20);
     const app = await start({
       ...buildEmptyProject(),
       histories: [history('a', [{ year: 1000, features: [withName(only.feature, '甲')], vertices: only.vertices }])],
     });
-    const button = screen.getByTestId('anchor-edit-open-anchor-a-0');
-    expect(button).toBeDisabled();
-    expect(button).toHaveAttribute('title', ANCHOR_EDIT_STRINGS.refusedSoleAnchor);
-    expect((await openRail(app, 0)).disabled).toBe(true);
+    expect(app.has('anchor-edit-open-anchor-a-0')).toBe(false);
+    const row = await openRail(app, 0);
+    expect(row.disabled).toBe(true);
+    expect(row.title).toBe(ANCHOR_EDIT_STRINGS.refusedSoleAnchor);
   });
 
   it('編集メニューから、表示中の年に効いている錨を開く。閲覧のみでは押せない', async () => {
