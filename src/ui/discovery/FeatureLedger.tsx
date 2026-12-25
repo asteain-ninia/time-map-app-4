@@ -1104,10 +1104,13 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       onRefusal?.(BUNDLE_STRINGS.emptyExpression);
       return;
     }
+    // 既定の式を書き換えて作成したら、既定の名前と id は付けない。表示名は式そのものにする（B652）。
+    // 付けたままだと、表示名と保存ファイルが、中身を集めた式と別の既定を指す。
+    const ownExpression = kind === BUNDLE_KIND.Expression && expressionDraft !== preset?.expression;
     const built2 = buildBundle(
       {
-        presetId: preset?.id ?? null,
-        label: preset?.label ?? BUNDLE_STRINGS.label,
+        presetId: ownExpression ? null : (preset?.id ?? null),
+        label: ownExpression ? expressionDraft : (preset?.label ?? BUNDLE_STRINGS.label),
         kind,
         expression: kind === BUNDLE_KIND.Expression ? expressionDraft : '',
         // 作った日時（保存ファイルへ書く。判定には使わない＝手直し D）。
