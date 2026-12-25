@@ -1,12 +1,16 @@
-// OS のファイルダイアログの束ね（Electron を import しない。実物の束縛は合成ルート。開発ガイド §5.41）。
+// メインプロセスのファイルダイアログをまとめたモジュール。Electron を import しない。
+// 実物の接続は合成ルートで行う（開発ガイド §5.41）。
 //
-// **親の窓を必ず渡す**（`docs/現状.md` の B120）。渡さないとダイアログは窓と無関係に開き、開いたまま地図を
-// 触れる形になる（読み込みの間の編集が反映で消える経路の 1 つ）。親を渡せば OS のモーダルになる。
+// 親ウィンドウは必ず渡す（`docs/現状.md` の B120）。渡さないとダイアログがウィンドウと無関係に
+// 開き、開いたまま地図を操作できる状態になる。読み込み中の編集内容が反映時に消える原因の 1
+// つである。親ウィンドウを渡せば OS のモーダルダイアログになる。
 //
-// E2E は本物のダイアログを出さない: 行き先を環境変数で決める脱出口を先に見る（合成ルートが `E2E_TEST=1` の
-// ときだけ渡す。本番では両方とも null）。
+// E2E では実際のダイアログを表示せず、環境変数で指定したパスを先に返す。
+// この値は合成ルートが `E2E_TEST=1` のときだけ渡し、本番では両方とも null である。
 
-/** {@link createNativeDialogs} が返す 3 つの口（`ipc-handlers` の `dialog` と同じ形）。 */
+/**
+ * {@link createNativeDialogs} が返す 3 つのメソッド。`ipc-handlers` の `dialog` と同じ型である。
+ */
 export interface NativeDialogs {
   showSaveDialog: (defaultPath?: string) => Promise<string | undefined>;
   showOpenDialog: () => Promise<string | undefined>;
@@ -28,7 +32,10 @@ export interface SaveDialogRequest {
   readonly defaultPath?: string;
 }
 
-/** Electron の `dialog` のうち使う口。`owner` が `undefined` なのは窓が 1 つも無いときだけ。 */
+/**
+ * Electron の `dialog` のうち利用するメソッド。`owner` が `undefined` になるのはウィンドウが 1 つも
+ * 無いときだけである。
+ */
 export interface NativeDialogPort<W> {
   showOpenDialog(
     owner: W | undefined,
@@ -42,14 +49,14 @@ export interface NativeDialogPort<W> {
 
 export interface NativeDialogOptions<W> {
   readonly port: NativeDialogPort<W>;
-  /** いま親にする窓（ダイアログを開く瞬間に読む）。 */
+  /** ダイアログを開く時点で親として扱うウィンドウを返す関数。 */
   readonly owner: () => W | undefined;
   readonly e2eSaveAsPath: string | null;
   readonly e2eOpenPath: string | null;
 }
 
 const PROJECT_FILTERS: FileFilter[] = [{ name: 'gimoza', extensions: ['gimoza'] }];
-// FR-04: 地図画像の差し替え（描画側の関門が受ける形式だけ）。
+// FR-04: 地図画像の差し替え用フィルタ。レンダラー側の検査で許可する形式だけを含める。
 const IMAGE_FILTERS: FileFilter[] = [{ name: 'image', extensions: ['png', 'jpg', 'jpeg'] }];
 
 export function createNativeDialogs<W>(options: NativeDialogOptions<W>): NativeDialogs {
@@ -61,7 +68,7 @@ export function createNativeDialogs<W>(options: NativeDialogOptions<W>): NativeD
   return {
     showSaveDialog: async (defaultPath) => {
       if (e2eSaveAsPath !== null) return e2eSaveAsPath;
-      // 増分 8D: 世代から戻したあとは、元の保存ファイルを既定の名前にする（V14 の規則 ②）。
+      // 増分 8D: 世代から復元したあとは、元の保存ファイルを既定のファイル名にする（V14 の規則 ②）。
       const result = await port.showSaveDialog(owner(), {
         filters: PROJECT_FILTERS,
         ...(defaultPath === undefined ? {} : { defaultPath }),

@@ -1,27 +1,27 @@
-// U15 — AUTO-SAVE scheduler (FR-108 / 受け入れ基準3).
+// U15: 自動保存のスケジューラー（FR-108 / 受け入れ基準 3）。
 //
-// A settings-driven interval timer that triggers a save callback. The interval
-// is ALWAYS supplied by the caller (from settings) — only the既定値 5 分 lives
-// here as a constant (注意点: 設定値のハードコード禁止). The auto-save callback
-// is expected to route through the SAME atomic save path as a manual save
-// (受け入れ基準3); that wiring is the IPC handler's job, this module owns timing.
+// 設定値に基づく一定間隔で保存コールバックを呼び出すタイマーである。
+// 間隔は常に呼び出し側が設定値から渡す。このモジュールに定数として置くのは既定値の 5 分だけである
+// （注意点: 設定値のハードコード禁止）。自動保存のコールバックは手動保存と同じ原子的な保存経路を
+// 通る前提とする（受け入れ基準 3）。その接続は IPC ハンドラーが担い、このモジュールは実行
+// タイミングだけを管理する。
 //
-// The timer port is INJECTED so the scheduler is unit-testable with a fake clock
-// (受け入れ基準7) — no real `setInterval`, no Electron. `realTimerPort` binds to
-// the host timer for production.
+// 実際の `setInterval` や Electron に依存せず偽のクロックで単体テストできるよう、
+// タイマーポートを注入する（受け入れ基準 7）。本番環境では `realTimerPort` がホストのタイマーを
+// 使う。
 
-/** Default auto-save interval (FR-108: デフォルト 5 分). The ONLY hardcoded value. */
+/** 自動保存の既定間隔（FR-108: デフォルト 5 分）。ハードコードする唯一の値である。 */
 export const DEFAULT_AUTO_SAVE_INTERVAL_MS = 5 * 60 * 1000;
 
-/** Port over an interval timer so tests can drive it with a fake clock. */
+/** テスト時に偽のクロックで制御するためのインターバルタイマー用ポート。 */
 export interface TimerPort {
-  /** Start a repeating timer; returns an opaque handle. */
+  /** 繰り返しタイマーを開始し、内部構造を隠したハンドルを返す。 */
   setInterval: (callback: () => void, ms: number) => unknown;
-  /** Stop a timer started by {@link setInterval}. */
+  /** {@link setInterval} で開始したタイマーを停止する。 */
   clearInterval: (handle: unknown) => void;
 }
 
-/** Production timer port over the host `setInterval` / `clearInterval`. */
+/** ホスト環境の `setInterval` と `clearInterval` を使う本番環境用のタイマーポート。 */
 export const realTimerPort: TimerPort = {
   setInterval: (callback, ms) => setInterval(callback, ms),
   clearInterval: (handle) => {
@@ -29,21 +29,21 @@ export const realTimerPort: TimerPort = {
   },
 };
 
-/** A running auto-save scheduler. */
+/** 自動保存スケジューラーの操作インターフェース。 */
 export interface AutoSaveScheduler {
-  /** (Re)configure the interval from settings and (re)start the timer. */
+  /** 設定値で間隔を設定または再設定し、タイマーを開始または再開始する。 */
   reconfigure: (intervalMs: number) => void;
-  /** Stop auto-saving (no further triggers until reconfigured). */
+  /** 自動保存を停止する。再設定されるまでコールバックは呼ばれない。 */
   stop: () => void;
-  /** Whether a timer is currently armed. */
+  /** タイマーが現在動作しているかどうかを返す。 */
   isRunning: () => boolean;
 }
 
 /**
- * Create an auto-save scheduler that invokes `onTick` every `intervalMs`. The
- * interval is validated (must be a positive finite number); a non-positive value
- * stops the timer rather than spinning. Reconfiguring replaces any prior timer
- * so the interval always reflects the latest settings value (FR-108 即時反映).
+ * `intervalMs` ごとに `onTick` を呼び出す自動保存スケジューラーを作成する。
+ * 間隔は正の有限数値であることを検証し、0 以下の値が渡された場合は高頻度で回り続けないよう
+ * タイマーを停止する。再設定時は以前のタイマーを置き換え、常に最新の設定値が間隔に
+ * 反映されるようにする（FR-108 即時反映）。
  */
 export function createAutoSaveScheduler(
   onTick: () => void,

@@ -1,142 +1,159 @@
-// U15 — the typed IPC CONTRACT: the SINGLE SOURCE OF TRUTH for every channel
-// name, argument type and return type that crosses the Electron process
-// boundary (開発ガイド §5.33). Renderer (caller), preload (exposer) and main
-// (receiver) all import THIS module so the three参照 the same definitions and
-// never rely on a string coinciding by accident.
+// U15 で定義する型付き IPC 契約である。Electron のプロセス境界をまたぐすべてのチャネル名、引数型、
+// 戻り値型の単一の真実源である（開発ガイド §5.33）。レンダラー（呼び出し側）、
+// プリロード（公開側）、メインプロセス（受信側）のすべてがこのモジュールを参照し、
+// 文字列の偶発的な一致に依存しないようにする。
 //
-// Layer: shell. Pure type/const module — it imports domain persistence TYPES
-// only (the parsed manifest shape it transports), never Electron and never a
-// fs/IO module, so both the renderer-side and the main-side can import it
-// without dragging Node into the renderer.
+// 層は shell である。純粋な型と定数のモジュールであり、参照するのはドメイン層の永続化の型（転送する
+// 解析済み manifest の形状）だけである。Electron や `fs`/IO モジュールを一切インポートしないため、
+// レンダラーに Node を持ち込まずにレンダラー側とメインプロセス側の両方から参照できる。
 //
-// 教訓5.33適用: changing a channel name here is a SINGLE change unit — the
-// const map below is the only place a channel string is written; preload and
-// main read it. The両側 tests (src/shell/main/ipc-handlers.test.ts +
-// src/shell/preload/preload.test.ts) fail if a name drifts on one side only
-// (受け入れ基準4).
+// 教訓 5.33 を適用している。チャネル名の変更は 1 か所の修正で完結する。
+// チャネル文字列を記述するのは以下の定数マップだけであり、プリロードとメインプロセスはこれを
+// 読み取る。片側だけで名前がずれた場合、`src/shell/main/ipc-handlers.test.ts` と
+// `src/shell/preload/preload.test.ts` の両テストが失敗する（受け入れ基準 4）。
 
 import type { ParseResult } from '../../domain/persistence/boundary';
 import type { Manifest } from '../../domain/persistence/schema';
 
-// --- channel names (the ONE place the strings live) -------------------------
+// --- チャネル名（文字列を書くのはここだけ） ---------------------------------
 //
-// Namespaced under `tmap:` so they cannot collide with Electron's own internal
-// channels. The renderer never sees these strings — preload wraps them.
+// Electron 本体の内部チャネルと衝突しないよう、`tmap:` プレフィックスを付ける。
+// プリロードがこれらをラップするため、レンダラーからこれらの文字列は直接見えない。
 export const IPC_CHANNEL = {
-  /** Save to the current path (Ctrl+S相当). Main may open a dialog if no path. */
+  /**
+   * 現在のパスへ保存する（Ctrl+S 相当）。パスが未設定の場合、メインプロセスがダイアログを
+   * 開くことがある。
+   */
   Save: 'tmap:save',
-  /** Save As — main opens a save dialog to pick a fresh path (FR-105). */
+  /**
+   * 名前を付けて保存する。メインプロセスが保存ダイアログを開き、新しいパスを選択させる（FR-105）。
+   */
   SaveAs: 'tmap:save-as',
-  /** Load — main opens an open dialog, reads + Zod-validates the file (FR-105). */
+  /**
+   * ファイルを読み込む。メインプロセスが開くダイアログを表示し、ファイルを読み込んで Zod で検証する
+   * （FR-105）。
+   */
   Load: 'tmap:load',
-  /** Drag & drop load — renderer hands a dropped absolute path to main (FR-105). */
+  /**
+   * ドラッグ＆ドロップで読み込む。レンダラーがドロップされた絶対パスをメインプロセスへ渡す
+   * （FR-105）。
+   */
   LoadDropped: 'tmap:load-dropped',
   /**
-   * FR-04 ベースマップ差し替え: main opens an IMAGE open-dialog (PNG / JPEG), reads
-   * the chosen file and returns its raw bytes. The renderer validates + adopts them
-   * (image-only replacement, 投影/範囲は維持). Cancel / read-failure resolves `null`
-   * so the flow is an honest no-op. Main opens the dialog (spec §やること: ダイアログ
-   * 起動はメイン側) — the renderer never touches `fs` (FR-02 サンドボックス).
+   * FR-04 ベースマップ差し替え。メインプロセスが画像選択ダイアログ（PNG / JPEG）を開き、
+   * 選択されたファイルを読み込んで生のバイト列を返す。レンダラーはバイト列を検証して適用する
+   * （画像のみを差し替え、投影と範囲は維持する）。利用者がキャンセルした場合や読み込みに失敗した
+   * 場合は `null` を返し、何もしない。ダイアログの起動はメインプロセス側が担い（spec §やること:
+   * ダイアログ起動はメイン側）、レンダラーは `fs` に触れない（FR-02 サンドボックス）。
    */
   OpenImage: 'tmap:open-image',
-  /** Push the auto-save interval / generation cap from settings into main. */
+  /** 自動保存の間隔と世代数の上限を設定からメインプロセスへ渡す。 */
   ConfigureAutoSave: 'tmap:configure-auto-save',
   /**
-   * One-way MAIN→RENDERER event: the auto-save scheduler fired. The renderer
-   * responds by performing a `save` (it owns the live manifest/asset bytes), so
-   * the auto-save routes through the SAME atomic save path as a manual save
-   * (FR-108 / 受け入れ基準3). Unlike the others this is a `send`/`on` event, not
-   * an `invoke` round-trip — but the channel name still lives ONLY here so the
-   * sender (main) and the preload subscriber never rely on a coincidental string.
+   * メインプロセスからレンダラーへの一方向イベントで、自動保存のスケジューラが発火したことを
+   * 通知する。レンダラーはこれを受けて `save` を実行する（最新の manifest とアセットのバイト列は
+   * レンダラーが所有しているため）。これにより、自動保存も手動保存と同じアトミックな保存経路を通る
+   * （FR-108 / 受け入れ基準 3）。他のチャネルとは異なり、`invoke` の往復ではなく `send`/`on`
+   * イベントだが、送信側（メインプロセス）とプリロードの購読側が偶然の文字列一致に依存しないよう、
+   * チャネル名はここだけで定義する。
    */
   AutoSaveTick: 'tmap:auto-save-tick',
   /**
-   * Renderer→main diagnostic-log append (FR-117 / FR-02). The renderer's
-   * {@link DiagnosticLogger} sink invokes this to persist ONE log entry to a local
-   * JSONL file under the app's userData. Best-effort: main appends and resolves
-   * even on write failure; the renderer sink swallows any rejection so an
-   * error-logging path can never itself crash (the LogSink contract in log.ts). NEVER an external send —
-   * main writes to the local disk only (FR-02 オフライン・ローカルのみ).
+   * レンダラーからメインプロセスへの診断ログ追記（FR-117 / FR-02）。
+   * レンダラーの {@link DiagnosticLogger} シンクがこれを呼び出し、アプリの userData 配下のローカル
+   * JSONL ファイルへ 1 件のログを永続化する。ベストエフォートで動作する。
+   * メインプロセスは書き込み失敗時もエラーを投げずに完了させ、レンダラーのシンクも拒否を無視して
+   * ログ出力処理自体がクラッシュしないようにする（log.ts の LogSink 契約）。
+   * 外部への送信は一切行わず、メインプロセスはローカルディスクにのみ書き込む（FR-02 オフライン・
+   * ローカルのみ）。
    */
   AppendLog: 'tmap:append-log',
   /**
-   * FR-107 close ブリッジ — one-way MAIN→RENDERER event: ウィンドウの close 要求
-   * (× / Alt+F4 / タスクバー / OS シャットダウン) が来たので、レンダラは未保存確認
-   * ガード (quitGuard) を走らせ、その判定を {@link IPC_CHANNEL.CloseResponse} に
-   * **同じ requestId 付きで** 返す。main は preventDefault して応答を待ち、許可の時
-   * だけ one-shot で再 close する（close-guard.ts）。`AutoSaveTick` と同じ
-   * `send`/`on` の一方向イベントなので `ipcMain.handle` の受信側は持たない。
+   * FR-107 close ブリッジ。メインプロセスからレンダラーへの一方向イベントである。
+   * ウィンドウの close 要求（× / Alt+F4 / タスクバー / OS シャットダウン）が届いたことを通知する。
+   * レンダラーは未保存確認ガード（quitGuard）を実行し、その判定結果を同じ `requestId` を付けて
+   * {@link IPC_CHANNEL.CloseResponse} で返す。メインプロセスは preventDefault して応答を待ち、
+   * 許可されたときだけ 1 回限りで再 close する（close-guard.ts）。
+   * `AutoSaveTick` と同じ `send`/`on` の一方向イベントであるため、`ipcMain.handle` による受信側は
+   * 持たない。
    */
   CloseRequest: 'tmap:close-request',
   /**
-   * FR-107 close ブリッジ — RENDERER→MAIN: 1 件の close 要求に対する **受領 ACK**
-   * ({@link CloseAckPayload})。preload は CloseRequest を受けた時点で（判定より前に・
-   * 同期的に）これを送る。ACK が届く = 生きた購読者が実在する、の証。main は短い ACK
-   * タイムアウトで「購読者不在」を検出し、その時だけ確認を省略して閉じる（close-guard.ts の
-   * ADR: 片方向 rendererLoaded ラッチによる fail-OPEN / fail-CLOSED の両方を根治する要）。
+   * FR-107 close ブリッジ。レンダラーからメインプロセスへ送る、1 件の close 要求に対する受領 ACK
+   * （{@link CloseAckPayload}）である。プリロードは CloseRequest を受け取った時点で、
+   * 判定より前に同期的にこれを送信する。ACK が届くことが、生存している購読者が存在することの
+   * 証拠になる。メインプロセスは短い ACK タイムアウトで購読者不在を検出し、その場合はネイティブの
+   * 確認ダイアログで利用者に尋ねる。自動では閉じない（close-guard.ts の ADR: 片方向の
+   * rendererLoaded ラッチによる fail-OPEN と fail-CLOSED の両方の問題を解消する仕組み）。
    */
   CloseAck: 'tmap:close-ack',
   /**
-   * FR-107 close ブリッジ — RENDERER→MAIN: 1 件の close 要求に対する判定
-   * ({@link CloseVerdict})。invoke の戻り値は ack のみで、判定そのものは payload。
+   * FR-107 close ブリッジ。レンダラーからメインプロセスへ送る、1 件の close 要求に対する判定結果
+   * （{@link CloseVerdict}）である。`invoke` の戻り値は受領確認のみで、判定そのものはペイロードに
+   * 含まれる。
    */
   CloseResponse: 'tmap:close-response',
   /**
-   * UC1 round-2 保存「宛先」の遅延昇格 — RENDERER→MAIN invoke: 読み込みが実際に
-   * ドメインへ反映された **commit point**（reflectProject 成功 = 確定後）で、レンダラは
-   * その読み込みの {@link LoadResponse.commitToken} を返し「この読み込み先を現在の保存先
-   * へ昇格してよい」と告げる。main は読み取り成功だけでは currentPath を昇格せず、保留
-   * トークンと一致した時だけ昇格する（FR-107 の ACK 分離と同じ commit-point 思想）。
-   * これにより「A を開く→不整合 B を開く→修復中止→Ctrl+S」で、開くのを拒否した B.gimoza を
-   * A の内容で丸ごと上書き破壊する経路を断つ（読み取り成功=即昇格を廃止）。
+   * UC1 round-2 の保存先パス遅延昇格。レンダラーからメインプロセスへの `invoke` である。
+   * 読み込みが実際にドメインへ反映された確定時点（reflectProject 成功後）で、
+   * レンダラーはその読み込みの {@link LoadResponse.commitToken} を返し、この読み込み先を現在の保存
+   * 先へ昇格してよいことを通知する。メインプロセスはファイル読み取り成功だけでは `currentPath` を
+   * 更新せず、保留中のトークンと一致したときだけ昇格する（FR-107 の ACK 分離と同じ考え方）。
+   * これにより、「A を開く → 不整合な B を開く → 修復中止 → Ctrl+S」の操作で、
+   * 開くのを拒否した B.gimoza を A の内容で上書き破壊する経路を防ぐ（読み取り成功時の即時昇格を
+   * 廃止した）。
    */
   CommitLoadedPath: 'tmap:commit-loaded-path',
   /**
-   * **アプリ側の設定を読む**（増分 6 の手直し。司令塔の決定 (2)、2026-09-07）。
+   * アプリ側の設定を読む（増分 6 の手直し。司令塔の決定 (2)、2026-09-07）。
    *
-   * 初回起動のガイドの「今後表示しない」は **プロジェクトファイルにしか載っていなかった**
-   * ので、押しても次の起動でまた出た（保存していないプロジェクトなら行き先が無い）。
-   * この 2 本は userData の小さな JSON 1 枚を読み書きするだけの口で、
-   * **プロジェクトの中身とは無関係**（FR-02 のとおり書き先はローカルの userData だけ）。
+   * 初回起動ガイドの「今後表示しない」がプロジェクトファイルにしか保存されていなかったため、
+   * チェックを入れても次の起動時に再表示されていた（未保存のプロジェクトには保存先が無いため）。
+   * この 2 本のチャネルは userData 内の小さな JSON ファイル 1 つを読み書きするだけの機能であり、
+   * プロジェクトの内容とは無関係である（FR-02 のとおり保存先はローカルの userData のみ）。
    */
   ReadAppPrefs: 'tmap:read-app-prefs',
-  /** アプリ側の設定を書く（部分更新。書いたあとの全体を返す）。 */
+  /** アプリ側の設定を書き込む（部分更新）。書き込み後の設定全体を返す。 */
   WriteAppPrefs: 'tmap:write-app-prefs',
   /**
-   * **いまの保存先の世代を一覧する**（増分 8D。設計書 §E.1 の V14）。
+   * 現在の保存先のバックアップ世代を一覧取得する（増分 8D。設計書 §E.1 の V14）。
    *
-   * 世代（`<名前>.bak.<時刻>-<連番>`）は保存のたびに作られていたのに、描画プロセスから
-   * 一覧する口も戻す口も無かった。主プロセスが保存先の隣を読み、新しい順に返す。
-   * 返す 1 件ごとに **その場限りの id** を振り、`OpenBackup` はその id しか受け取らない。
+   * 世代（`<名前>.bak.<時刻>-<連番>`）は保存のたびに作られていたが、レンダラーから一覧取得や復元を
+   * 行う手段が無かった。メインプロセスが保存先の同じディレクトリを読み取り、新しい順に返す。
+   * 返す各項目には一時的な `id` を割り当て、`OpenBackup` はその `id` のみを受け付ける。
    */
   ListBackups: 'tmap:list-backups',
   /**
-   * **一覧で選んだ世代を開く**（増分 8D）。引数は `ListBackups` が **直前に返した id だけ**。
-   * 任意のパスは受け取らない（主プロセスが id → パスの表を持ち、表に無い id は断る）。
-   * 開いたファイルは **保存先にならない**（次の保存は必ず「名前を付けて保存」）。
+   * 一覧で選択した世代を開く（増分 8D）。引数は `ListBackups` が直前に返した `id` だけを
+   * 受け付ける。任意のパスは受け取らない。メインプロセスが `id` とパスの対応表を保持し、
+   * 表に無い `id` は拒否する。開いたファイルは現在の保存先にならないため、次の保存は必ず「名前を
+   * 付けて保存」になる。
    */
   OpenBackup: 'tmap:open-backup',
   /**
-   * 一覧の 1 行の **地物数を数える**（増分 8D の手直し）。一覧そのものは中身を読まずに
-   * すぐ返し、地物数は板を出したあとで 1 行ずつ埋める（100 世代で 4〜6 秒、板が出なかった）。
-   * 引数は `ListBackups` が返した id だけ。
+   * 一覧の 1 行について地物数を数える（増分 8D の手直し）。
+   * 一覧そのものは中身を読まずにすぐ返し、地物数は一覧画面を表示したあとで 1 行ずつ埋める（100
+   * 世代で 4〜6 秒かかり、一覧画面が表示されなかったため）。
+   * 引数は `ListBackups` が返した `id` だけを受け付ける。
    */
   CountBackupFeatures: 'tmap:count-backup-features',
   /**
-   * 「バックアップから開く」の 1 回が **終わった**ことを主プロセスへ伝える（増分 8D の手直し）。
-   * 一覧に出している世代は、その間だけ保存の間引きから外している（確認の「保存」が、選んだ
-   * 世代を消さないように）。やめた・開き終えた、のどちらでも呼ぶ。
+   * 「バックアップから開く」の 1 回分の操作が終了したことをメインプロセスへ通知する（増分 8D の
+   * 手直し）。一覧に表示している世代は、その間だけ保存時の削除対象から外している（確認ダイアログの
+   * 「保存」が、選択した世代を消さないようにするため）。キャンセルした場合と開き終えた場合の両方で
+   * 呼び出す。
    */
   EndBackupChoice: 'tmap:end-backup-choice',
   /**
-   * いまの保存先の世代の **数だけ** を返す（増分 8D の手直し。設定の「いまの世代の数」）。
-   * ファイルを 1 つも開かない。id も振らない。
+   * 現在の保存先の世代数だけを返す（増分 8D の手直し。設定画面の「いまの世代の数」用）。
+   * ファイルは 1 つも開かず、`id` も割り当てない。
    */
   CountBackups: 'tmap:count-backups',
   /**
-   * **新規にした**ことを主プロセスへ伝える（増分 8D の手直し）。主プロセスは保存先・世代から
-   * 戻した元のファイル・一覧の基準の候補を捨てる。これが無いと、新規のあとの「名前を付けて
-   * 保存」の既定に前のファイルの名前が出て、一覧と世代の数も前のファイルのものになっていた。
+   * 新規プロジェクトにしたことをメインプロセスへ通知する（増分 8D の手直し）。
+   * メインプロセスは保存先、世代から復元した元のファイル、一覧の基準候補を破棄する。
+   * これが無いと、新規作成後の「名前を付けて保存」の既定値に前のファイル名が残り、
+   * 一覧や世代数も前のファイルのものを表示してしまう。
    */
   ForgetSaveTarget: 'tmap:forget-save-target',
 } as const;
@@ -144,45 +161,45 @@ export const IPC_CHANNEL = {
 export type IpcChannel = (typeof IPC_CHANNEL)[keyof typeof IPC_CHANNEL];
 
 /**
- * 一方向 MAIN→RENDERER イベントのチャネル（`webContents.send` / `ipcRenderer.on`)。
- * `invoke` の往復ではないので **受信側 `ipcMain.handle` を持たない** — 受信側の
- * 「契約の全チャネルにハンドラがあるか」テストはこの一覧を除外して比較する
- * (教訓 5.33: 除外リストをテストに直書きせず、契約 1 箇所で宣言する)。
+ * メインプロセスからレンダラーへの一方向イベント用チャネル（`webContents.send` /
+ * `ipcRenderer.on`）。`invoke` の往復ではないため、受信側の `ipcMain.handle` を持たない。
+ * 受信側の「契約の全チャネルにハンドラがあるか」のテストは、この一覧を除外して比較する（教訓 5.33:
+ * 除外リストをテストに直書きせず、契約の 1 か所で宣言する）。
  */
 export const MAIN_TO_RENDERER_CHANNELS: readonly IpcChannel[] = [
   IPC_CHANNEL.AutoSaveTick,
   IPC_CHANNEL.CloseRequest,
 ];
 
-// --- payload shapes ---------------------------------------------------------
+// --- 送受信する値の型 -------------------------------------------------------
 
 /**
- * A save request carries the already-serialized manifest (a plain, JSON-safe
- * value produced by U14 `serialize`) plus the base-map image to embed in the
- * `.gimoza` ZIP. There are no attached images: FR-98 の改定（2026-11-03）で地物の
- * 資料の本文は本アプリの外が正本になり、本アプリは複製も保持もしない. The
- * renderer never touches `fs`; it ships bytes through this typed channel and
- * main performs the atomic write.
+ * 保存要求には、U14 の `serialize` が直列化した、そのまま JSON にできる manifest と、
+ * `.gimoza` ZIP に埋め込むベースマップ画像が含まれる。添付画像は含まれない。
+ * FR-98 の改定（2026-11-03）により、地物の資料本文は本アプリの外が正本となり、
+ * 本アプリは複製も保持もしない。レンダラーは `fs` に触れず、この型付きチャネル経由でバイト列を
+ * 送り、メインプロセスがアトミック書き込みを行う。
  */
 export interface SaveRequest {
-  /** The validated/serialized manifest value (FR-103 / FR-104). */
+  /** 検証・シリアライズ済みの manifest 値（FR-103 / FR-104）。 */
   readonly manifest: Manifest;
-  /** Base-map image bytes (the ZIP base-map asset). */
+  /** ベースマップ画像のバイト列（ZIP 内のベースマップ素材）。 */
   readonly baseMapImage: Uint8Array;
 }
 
-/** Outcome of a save (atomic write). Discriminated so failure is explicit. */
+/** 保存（アトミック書き込み）の結果。失敗を明示できるよう判別共用体にしている。 */
 export type SaveResponse =
-  // `backupFailed`: 保存はできたが、バックアップの世代を作れなかった（B612）。作れたら付かない。
+  // `backupFailed` は保存には成功したがバックアップ世代を作成できなかった場合に付く（B612）。
+  // 作成に成功した場合は付かない。
   | { readonly ok: true; readonly path: string; readonly backupFailed?: true }
-  // User dismissed the save/Save-As dialog: not an error, not a success.
+  // 利用者が保存ダイアログを閉じた場合。エラーでも成功でもない。
   | { readonly ok: false; readonly reason: 'cancelled' }
   | { readonly ok: false; readonly reason: 'write-failed'; readonly message: string };
 
 /**
- * Outcome of a load. Success carries the parsed (Zod-validated, FR-104/116)
- * manifest plus the extracted base-map image. Failure carries a reason and a
- * 日本語 message (拒否理由は通知と戻り値の両方で, 教訓5.26).
+ * 読み込みの結果。成功時は解析済み（Zod 検証済み、FR-104/116）の manifest と展開したベースマップ
+ * 画像を含む。失敗時は理由と日本語メッセージを含む（拒否理由は通知と戻り値の両方で返す。
+ * 教訓 5.26）。
  */
 export type LoadResponse =
   | {
@@ -191,20 +208,20 @@ export type LoadResponse =
       readonly manifest: Manifest;
       readonly baseMapImage: Uint8Array;
       /**
-       * UC1 round-2 保存宛先の遅延昇格: an opaque token main mints per successful read.
-       * Main STAGES `{ token, path }` instead of promoting the save target on read; the
-       * renderer echoes this token back via {@link TimeMapApi.commitLoadedPath} at the
-       * commit point (reflectProject 成功) so main promotes `currentPath` to `path` ONLY
-       * for a load that actually reached the domain. Optional so every non-production
-       * `LoadResponse` construction (tests / fixtures) stays valid; when absent the
-       * renderer simply skips the commit (a safe degrade — save keeps the prior target).
+       * UC1 round-2 の保存先パス遅延昇格用トークン。メインプロセスが読み取り成功ごとに不透明な
+       * トークンを発行する。メインプロセスは読み取り時に保存先を昇格せず、`{ token, path }` を
+       * 保留する。レンダラーは確定時点（reflectProject 成功）で {@link TimeMapApi.commitLoadedPath}
+       * を通じてこのトークンを返し、実際にドメインへ反映された読み込みに対してのみメインプロセスが
+       * `currentPath` を `path` へ昇格させる。テストやフィクスチャでの `LoadResponse` 構築を
+       * 壊さないよう省略可能にしてある。省略時はレンダラーが確定処理をスキップし、
+       * 安全側として以前の保存先を維持する。
        */
       readonly commitToken?: string;
       /**
-       * **世代から開いたときだけ**付く（増分 8D）。何の、いつの世代かを画面に出すための
-       * 情報で、このとき `path` は世代そのもののパスである ―― 描画プロセスはこれを
-       * **保存先にしてはいけない**（アプリバーは「〈元の名前〉（…の世代から復旧・保存先は
-       * 未確定）」と出し、次の保存は「名前を付けて保存」へ落ちる）。
+       * 世代から開いたときだけ付く（増分 8D）。どのファイルのいつの世代かを画面に表示するための
+       * 情報であり、このとき `path` は世代そのもののパスである。
+       * レンダラーはこれを保存先にしてはならない。アプリバーには「〈元の名前〉（…の世代から復旧・
+       * 保存先は未確定）」と表示し、次の保存は「名前を付けて保存」にする。
        */
       readonly restoredFrom?: RestoredFrom;
     }
@@ -213,39 +230,47 @@ export type LoadResponse =
       readonly ok: false;
       readonly reason: 'read-failed' | 'corrupt' | 'invalid';
       readonly message: string;
-      // For the `invalid` case, the structured parse result (FR-104).
+      // `invalid` の場合に含まれる、構造化された解析結果（FR-104）。
       readonly parse?: ParseResult;
-      /** 開けなかったファイル（B596）。一覧から消えた世代など、読むファイルが決まらない断りには付かない。 */
+      /**
+       * 開けなかったファイル（B596）。一覧から消えた世代など、読むファイルが特定できない拒否には
+       * 付かない。
+       */
       readonly file?: FailedFile;
     };
 
-/** 開けなかったファイルの素性（{@link LoadResponse} の `file`）。断りの文がファイル名と次の操作を言うために使う。 */
+/**
+ * 開けなかったファイルの詳細情報（{@link LoadResponse} の `file`）。
+ * エラー文にファイル名と次の操作を示すために使う。
+ */
 export interface FailedFile {
-  /** ファイル名（パスではない）。世代を開こうとしたときは、元の保存ファイルの名前。 */
+  /** ファイル名（パスではない）。世代を開こうとした場合は、元の保存ファイルの名前。 */
   readonly name: string;
-  /** 開こうとしたのが世代（バックアップ）か。 */
+  /** 開こうとしたのが世代（バックアップ）かどうか。 */
   readonly isBackup: boolean;
-  /** 「バックアップから開く」の一覧が、選び直さなくてもこのファイルの世代を出すか。 */
+  /** 選び直さなくても、「バックアップから開く」の一覧にこのファイルの世代が表示されるかどうか。 */
   readonly backupsListed: boolean;
 }
 
 /**
- * 世代の一覧の 1 行（増分 8D。設計書 §E.1 の V14 の型）。
+ * 世代一覧の 1 行（増分 8D。設計書 §E.1 の V14 の型）。
  *
- * **パスは載せない**。描画プロセスが持つのは開くための `id` だけで、`id` は主プロセスが
- * 一覧を作るたびに振り直す（前の一覧の id は次の一覧を作った時点で使えなくなる）。
+ * パスは含めない。レンダラーが持つのは開くための `id` だけである。
+ * メインプロセスは一覧を作成するたびに `id` を振り直すため、前の一覧の `id` は次の一覧を作成した
+ * 時点で使用できなくなる。
  */
 export interface BackupEntry {
-  /** `OpenBackup` に渡す、その場限りの印。 */
+  /** `OpenBackup` に渡す一時的な識別子。 */
   readonly id: string;
-  /** 保存した時刻（epoch ms。実時間）。 */
+  /** 保存した時刻（epoch ms、実時間）。 */
   readonly savedAtMs: number;
   /** ファイルの大きさ（バイト）。 */
   readonly byteSize: number;
   /**
-   * 地物の数。中身が読めなかった世代は null（画面は「—」）。**まだ数えていない**世代では
-   * 鍵ごと無い（画面は「…」。`CountBackupFeatures` で後から埋める）。前に数えた世代は、
-   * パス・大きさ・更新時刻が同じなら覚えた数がはじめから入っている。
+   * 地物の数。中身が読めなかった世代は `null`（画面には「—」を表示する）。
+   * まだ数えていない世代はプロパティ自体が存在しない（画面には「…」を表示し、
+   * `CountBackupFeatures` で後から埋める）。過去に数えた世代でパス・大きさ・更新時刻が同じ場合は、
+   * キャッシュされた数が最初から入る。
    */
   readonly featureCount?: number | null;
   /** 元の保存ファイルの名前（拡張子込み。例 `derle-world.gimoza`）。 */
@@ -253,20 +278,21 @@ export interface BackupEntry {
 }
 
 /**
- * `ListBackups` の頼み方（増分 8D の手直し）。**パスは載せない** ―― 選ぶのは主プロセスの
- * ダイアログで、描画プロセスはどのファイルかを知らない。
+ * `ListBackups` のリクエスト引数（増分 8D の手直し）。パスは含めない。
+ * ファイルを選ぶのはメインプロセスのダイアログであり、レンダラーはどのファイルかを知らない。
  */
 export interface BackupListRequest {
   /**
-   * 主プロセスの「開く」ダイアログで **元のファイルを選ばせ**、その隣の世代を一覧する。
-   * 元のファイルが壊れて開けないときの入口（保存先は変えない）。
+   * メインプロセスの「開く」ダイアログで利用者に元のファイルを選ばせ、同じディレクトリにある世代を
+   * 一覧する。元のファイルが壊れて開けないときの入口である（保存先は変更しない）。
    */
   readonly pickSource?: boolean;
 }
 
 /**
- * `ListBackups` の答え（増分 8D の手直し）。「世代が 0 個」と「どのファイルの世代を見ればよい
- * か分からない」を分ける ―― 後者で「戻せる世代はまだありません」と言うのは事実に反する。
+ * `ListBackups` の戻り値（増分 8D の手直し）。「世代が 0 個」と「どのファイルの世代を見ればよいか
+ * 分からない」を区別する。後者の場合に「戻せる世代はまだありません」と表示するのは事実に
+ * 反するためである。
  */
 export type BackupListing =
   | { readonly basis: 'none' }
@@ -278,12 +304,15 @@ export type BackupListing =
       readonly entries: readonly BackupEntry[];
     };
 
-/** `CountBackups` の答え（増分 8D の手直し）。 */
+/** `CountBackups` の戻り値（増分 8D の手直し）。 */
 export type BackupCount =
   | { readonly basis: 'none' }
   | { readonly basis: 'file'; readonly sourceName: string; readonly count: number };
 
-/** 世代から開いたときの「何の、いつの世代か」（{@link LoadResponse} の `restoredFrom`）。 */
+/**
+ * 世代から開いたときの「どのファイルのいつの世代か」の情報（{@link LoadResponse} の
+ * `restoredFrom`）。
+ */
 export interface RestoredFrom {
   /** 元の保存ファイルの名前（拡張子込み）。 */
   readonly sourceName: string;
@@ -291,159 +320,171 @@ export interface RestoredFrom {
   readonly savedAtMs: number;
 }
 
-/** Auto-save configuration pushed from the settings unit (FR-108). */
+/** 設定側から渡す自動保存の設定（FR-108）。 */
 export interface AutoSaveConfig {
-  /** Interval in milliseconds (settings-derived; NOT hardcoded here). */
+  /** 自動保存の間隔（ミリ秒）。設定値に由来し、ここには固定値を持たない。 */
   readonly intervalMs: number;
-  /** Generation cap for timestamped backups (settings-derived). */
+  /** タイムスタンプ付きバックアップの世代数上限（設定値に由来）。 */
   readonly maxGenerations: number;
 }
 
 export type ConfigureAutoSaveResponse = { readonly ok: true };
 
 /**
- * A single diagnostic log entry transported to main for LOCAL file persistence
- * (FR-117). It structurally mirrors the renderer's `LogEntry`
- * (src/ui/discovery/log.ts): the contract lives in the SHELL layer and must not
- * import the ui type (import/no-restricted-paths), so the shape is restated here
- * as a plain JSON-safe record — a `LogEntry` is assignable to it (the ui-side
- * test pins that assignability at compile time, 教訓 5.33). `level` is
- * transported as a string (the ui owns the level semantics). Main does NOT trust
- * the inbound value: it re-normalizes it (known fields only, string coercion +
- * length caps — diagnostic-log.ts) before writing ONE JSONL line; it carries only
- * non-sensitive summaries, never project content (FR-02 / FR-117).
+ * ローカルファイル永続化のためメインプロセスへ転送する、診断ログ 1 件分のデータ（FR-117）。
+ * 構造的にはレンダラーの `LogEntry`（`src/ui/discovery/log.ts`）と一致する。
+ * この契約は shell 層にあるため ui 層の型をインポートできず（`import/no-restricted-paths`）、
+ * JSON 安全なプレーンオブジェクトとしてここに再定義している。
+ * `LogEntry` はこの型へ代入可能であり、ui 側のテストがコンパイル時にその代入可能性を検証している
+ * （教訓 5.33）。`level` は文字列として転送する（レベルの意味付けは ui 側が担う）。
+ * メインプロセスは受け取った値を信用せず、既知フィールドの抽出・文字列変換・長さ制限を行って再正規
+ * 化してから 1 行の JSONL として書き込む（diagnostic-log.ts）。
+ * 含めるのは機密性のない要約のみで、プロジェクトの内容は含めない（FR-02 / FR-117）。
  */
 export interface DiagnosticLogRecord {
-  /** Severity ('info' | 'warning' | 'error' on the ui side). */
+  /** 重要度（ui 側では `'info' | 'warning' | 'error'`）。 */
   readonly level: string;
   readonly message: string;
-  /** System real time of recording (ms epoch). */
+  /** 記録時のシステム実時間（epoch ms）。 */
   readonly recordedAtMs: number;
   readonly context: DiagnosticLogRecordContext;
   /**
-   * Set by MAIN ONLY (diagnostic-log.ts) when the entry had to be cut to fit the
-   * per-line / per-file byte caps. Never supplied by the renderer — main's
-   * normalizer strips it from inbound records — so its presence in a persisted
-   * file reliably means "main truncated this entry".
+   * 1 行あたりまたは 1 ファイルあたりのバイト上限に収めるためエントリを切り詰めたときに、
+   * メインプロセスのみが設定する（diagnostic-log.ts）。レンダラーから渡されることはなく、
+   * メインプロセスの正規化処理で受信データから除去される。
+   * そのため、保存されたファイルにこのプロパティがあれば、メインプロセスが切り詰めたことを確実に
+   * 示せる。
    */
   readonly truncated?: true;
 }
 
-/** The non-sensitive context captured with a {@link DiagnosticLogRecord}. */
+/** {@link DiagnosticLogRecord} とともに記録される、機密性のないコンテキスト情報。 */
 export interface DiagnosticLogRecordContext {
-  /** The作中時刻 (現在時刻) at the moment of the operation, as a display string. */
+  /** 操作時点の作中時刻（現在時刻）の表示用文字列。 */
   readonly contextTime?: string;
-  /** A short operation-context summary (e.g. the action name). */
+  /** 操作内容の短い要約（アクション名など）。 */
   readonly summary?: string;
-  /** The underlying cause/stack as a string, if any (診断用). */
+  /** 原因やスタックトレースの文字列（診断用、ある場合のみ）。 */
   readonly cause?: string;
 }
 
 /**
- * FR-107 close ブリッジ: 1 件の close 要求に対するレンダラの判定。`requestId` は
- * main が発行した要求 ID をそのまま返す（失効した応答 — タイムアウト後に遅れて
- * 届いたもの等 — を main 側で確実に捨てるため）。`allow: true` の時だけ閉じる。
+ * FR-107 close ブリッジ。1 件の close 要求に対するレンダラーの判定結果。
+ * `requestId` はメインプロセスが発行した要求 ID をそのまま返す（タイムアウト後に遅れて届いた失効
+ * 済みの応答などを、メインプロセス側で確実に破棄するため）。
+ * `allow: true` のときだけウィンドウを閉じる。
  */
 export interface CloseVerdict {
   readonly requestId: string;
-  /** true = 閉じてよい（未保存確認を通過）。false = 閉じない。 */
+  /** `true` なら閉じてよい（未保存確認を通過）。`false` なら閉じない。 */
   readonly allow: boolean;
 }
 
 /**
- * FR-107 close ブリッジ: close 要求に対する **受領 ACK**。判定（allow）は持たない —
- * 「生きた購読者が居る」ことだけを、判定が出るより前に main へ即報せる（close-guard.ts の
- * 購読者不在検出）。`requestId` は main が発行した要求 ID をそのまま返す。
+ * FR-107 close ブリッジ。close 要求に対する受領 ACK。判定（`allow`）は持たず、
+ * 生存している購読者が存在することだけを、判定が出る前にメインプロセスへ即座に伝える
+ * （close-guard.ts の購読者不在検出）。`requestId` はメインプロセスが発行した要求 ID をそのまま
+ * 返す。
  */
 export interface CloseAckPayload {
   readonly requestId: string;
 }
 
 /**
- * {@link IPC_CHANNEL.CloseResponse} / {@link IPC_CHANNEL.CloseAck} の ack（判定・受領
- * そのものは payload 側で、invoke の戻り値は「main が受け取った」ことだけを表す）。
+ * {@link IPC_CHANNEL.CloseResponse} と {@link IPC_CHANNEL.CloseAck} の受領確認。
+ * 判定や受領そのものはペイロード側にあり、`invoke` の戻り値はメインプロセスが受け取ったことだけを
+ * 表す。
  */
 export type CloseResponseAck = { readonly ok: true };
 
 /**
- * Unsubscribe handle returned by a one-way event subscription. Calling it
- * detaches the listener so the renderer can clean up (e.g. on unmount).
+ * 一方向イベント購読の解除用ハンドル。呼び出すとリスナが解除され、レンダラー側で
+ * クリーンアップできる（アンマウント時など）。
  */
 export type Unsubscribe = () => void;
 
 /**
- * The full typed surface exposed to the renderer through `contextBridge`. This
- * interface is the contract the preload exposure test pins (受け入れ基準4): the
- * preload object must structurally satisfy `TimeMapApi`, and main must register
- * a handler for every channel. Save-As takes no path argument: main owns the
- * dialog (spec §やること: ダイアログ起動はメイン側).
+ * `contextBridge` を通じてレンダラーへ公開する型付き API 全体。
+ * このインターフェースはプリロード公開テストが検証する契約である（受け入れ基準 4）。
+ * プリロードのオブジェクトは構造的に `TimeMapApi` を満たす必要があり、メインプロセスはすべての
+ * チャネルにハンドラを登録しなければならない。「名前を付けて保存」はパス引数を取らず、
+ * ダイアログはメインプロセスが管理する（spec §やること: ダイアログ起動はメイン側）。
  */
 /**
- * **アプリ側の設定**（プロジェクトではなく、この PC のこのアプリに属する覚え書き）。
- * userData の `app-prefs.json` 1 枚に入る。増やすときはここに項目を足す。
+ * アプリ側の設定。プロジェクトではなく、この PC のこのアプリに属する設定値であり、
+ * userData の `app-prefs.json` 1 ファイルに保存する。項目を増やすときはここに追記する。
  */
 export interface AppPrefs {
   /** 初回起動のガイドを出すか（「今後表示しない」で false になる）。 */
   readonly showFirstRunGuide: boolean;
   /**
-   * 自動保存の間隔（分）。増分 8D（設計書 G-5 / FR-108、V12 の④）。**アプリ全体の設定**
-   * なので保存ファイルではなくここに置く（どのプロジェクトを開いても同じ間隔）。
+   * 自動保存の間隔（分）。増分 8D（設計書 G-5 / FR-108、V12 の④）。
+   * アプリ全体の設定であるため、保存ファイルではなくここに置く（どのプロジェクトを開いても同じ
+   * 間隔になる）。
    */
   readonly autoSaveIntervalMinutes: number;
   /** 保存ファイルごとに残す世代の数（増分 8D。FR-108）。 */
   readonly backupGenerations: number;
-  // --- 設定の「アプリ全体設定」のタブ（バグ狩り 2026-11-08-3 の 1-3）---------------------
-  // 以前はプロジェクトのファイル（`manifest.json` の `ui.app`）に入っていたので、新規・別の
-  // ファイル・起動し直しで黙って既定へ戻り、変えただけでプロジェクトに未保存の印が付いた。
-  // 画面の説明（「どのプロジェクトでも共通」）と要件（FR-110「アプリ全体に適用される設定」）
-  // のとおり、ここへ置く。範囲の規則は保存ファイルの読み込みと同じ `settings-constraints`。
-  /** 共有頂点スナップ距離（px。FR-110。0 で吸着しない）。 */
+  // --- 設定の「アプリ全体設定」のタブ（バグ狩り 2026-11-08-3 の 1-3） ---------
+  //
+  // 以前はプロジェクトファイル（`manifest.json` の `ui.app`）に入っていたため、
+  // 新規作成・別ファイルの読み込み・再起動で通知なしに既定値へ戻り、変更しただけでプロジェクトに未
+  // 保存マークが付いていた。画面の説明（「どのプロジェクトでも共通」）と要件（FR-110「アプリ全体に
+  // 適用される設定」）に従い、ここへ移動した。範囲の規則は保存ファイルの読み込みと同じ
+  // `settings-constraints` を使う。
+  /** 共有頂点の吸着距離（px、FR-110。0 で吸着しない）。 */
   readonly snapDistancePx: number;
   /** 描画更新頻度（FPS。FR-110。1〜60）。 */
   readonly renderFps: number;
   /** 全頂点マーカー表示上限（FR-110。0 以上の整数）。 */
   readonly vertexMarkerCap: number;
-  /** アンドゥ履歴の上限（FR-74。1 以上の整数）。 */
+  /** 元に戻す操作の履歴上限（FR-74。1 以上の整数）。 */
   readonly undoStackSize: number;
   /** 重なり解決画面の使い方を出すか（FR-118）。 */
   readonly showConflictGuide: boolean;
 }
 
-/** 自動保存の間隔（分）の範囲（両端を含む）。主プロセスの読み込みと設定画面が同じ値を引く。 */
+/**
+ * 自動保存の間隔（分）の範囲（両端を含む）。メインプロセスの読み込み処理と設定画面がこの同じ値を
+ * 参照する。
+ */
 export const AUTO_SAVE_INTERVAL_MINUTES_RANGE = { min: 1, max: 120 } as const;
 /**
- * 残す世代の数の範囲（両端を含む）。**下限は 2**（増分 8D の手直し）: 世代は保存の **あと** に
- * 本体を写すので、いちばん新しい世代はいつも「いまのファイルの写し」で、本当に前の状態は
- * 世代数 − 1 個しか無い。1 にすると、アプリの保存で壊れたときに戻す先が 1 つも無い。
+ * 残す世代数の範囲（両端を含む）。下限は 2 である（増分 8D の手直し）。
+ * 世代は保存後に本体をコピーするため、最新の世代は常に現在のファイルのコピーになり、
+ * それより前の状態は世代数 − 1 個しか残らない。下限を 1 にすると、保存時にファイルが壊れた場合に
+ * 復元先が 1 つも無くなる。
  */
 export const BACKUP_GENERATIONS_RANGE = { min: 2, max: 100 } as const;
 
 /**
- * アプリ側の設定を書いた結果（増分 8D の手直し）。**書けたかどうかを返す** ―― 以前は書けなくても
- * 「いまの値」を返していたので、画面は「適用しました」と出し、再起動すると既定へ戻って
- * 次の保存で世代がまとめて消えた。書けなかったときは主プロセスも値を効かせない。
+ * アプリ側の設定を書き込んだ結果（増分 8D の手直し）。書き込みの成否を返す。
+ * 以前は失敗しても現在の値を返していたため、画面には「適用しました」と表示され、
+ * 再起動すると既定値に戻って次の保存で世代がまとめて消えていた。
+ * 書き込みに失敗した場合、メインプロセスも新しい値を適用しない。
  */
 export type AppPrefsWriteResult =
   | { readonly ok: true; readonly prefs: AppPrefs }
   | {
       readonly ok: false;
-      /** いまディスクにある（＝効いている）値。 */
+      /** 現在ディスクに保存され、有効になっている値。 */
       readonly prefs: AppPrefs;
       /** 画面に出す理由（日本語）。 */
       readonly message: string;
     };
 
 /**
- * 読めなかったとき・まだ無いときの既定（＝ガイドは出る・5 分ごと・10 世代）。
- * 5 分と 10 世代は FR-108 の既定値で、`io/autosave.ts` と `io/backup.ts` の既定と同じ
- * （app-prefs.test.ts が突き合わせる）。
+ * 設定ファイルが読めなかったときやまだ存在しないときの既定値（ガイドを表示・5 分ごと・10 世代）。
+ * 5 分と 10 世代は FR-108 の既定値であり、`io/autosave.ts` および `io/backup.ts` の既定値と一致する
+ * （app-prefs.test.ts が照合する）。
  */
 export const DEFAULT_APP_PREFS: AppPrefs = {
   showFirstRunGuide: true,
   autoSaveIntervalMinutes: 5,
   backupGenerations: 10,
-  // FR-110 の既定（吸着 50px・60 FPS）、頂点の印の上限 2000、FR-74 の 100 操作
-  // （`domain/command/history` の `DEFAULT_HISTORY_LIMIT` と同じ。ui の settings.test が突き合わせる）。
+  // FR-110 の既定値（吸着 50px・60 FPS）、頂点マーカーの表示上限 2000、FR-74 の 100 操作
+  // （`domain/command/history` の `DEFAULT_HISTORY_LIMIT` と一致。
+  // ui の settings.test が照合する）。
   snapDistancePx: 50,
   renderFps: 60,
   vertexMarkerCap: 2000,
@@ -457,82 +498,89 @@ export interface TimeMapApi {
   readonly load: () => Promise<LoadResponse>;
   readonly loadDropped: (droppedPath: string) => Promise<LoadResponse>;
   /**
-   * FR-04: open a native IMAGE dialog (PNG / JPEG), read the chosen file and return
-   * its raw bytes for a base-map replacement. Resolves `null` when the user cancels
-   * OR the read fails — the renderer flow then does nothing (honest no-op). Main owns
-   * the dialog + the `fs` read; the renderer only receives bytes (FR-02).
+   * FR-04。ネイティブの画像選択ダイアログ（PNG / JPEG）を開き、選択されたファイルを読み込んでベース
+   * マップ差し替え用の生のバイト列を返す。利用者がキャンセルした場合または読み込みに失敗した場合は
+   * `null` を返し、レンダラー側では何もしない。ダイアログと `fs` 読み込みはメインプロセスが担い、
+   * レンダラーはバイト列だけを受け取る（FR-02）。
    */
   readonly openImage: () => Promise<Uint8Array | null>;
   readonly configureAutoSave: (config: AutoSaveConfig) => Promise<ConfigureAutoSaveResponse>;
   /**
-   * Subscribe to the one-way auto-save tick (main→renderer). The renderer wires
-   * this to perform a `save`, closing the FR-108 auto-save loop end-to-end
-   * (受け入れ基準3). Returns an {@link Unsubscribe} that detaches the listener.
-   * Under contextIsolation+sandbox the renderer cannot touch `ipcRenderer.on`
-   * directly, so this typed wrapper is the ONLY way it can hear the tick.
+   * メインプロセスからレンダラーへの一方向の自動保存通知を購読する。
+   * レンダラーはこれを `save` の実行に接続し、FR-108 の自動保存ループを完結させる
+   * （受け入れ基準 3）。リスナを解除する {@link Unsubscribe} を返す。
+   * contextIsolation と sandbox が有効な環境ではレンダラーが `ipcRenderer.on` に直接
+   * 触れられないため、この型付きラッパーが通知を受け取る唯一の手段である。
    */
   readonly onAutoSaveTick: (listener: () => void) => Unsubscribe;
   /**
-   * FR-107 終了確認ガードの起動経路。main が close を preventDefault した上でこの
-   * イベントを送るので、レンダラは `runGuard()`（= 未保存確認 3 択ガード）を走らせ、
-   * その結果を preload が {@link IPC_CHANNEL.CloseResponse} で main へ返す。
-   * `runGuard` が reject / throw した場合も preload は **false（閉じない）** を返す
-   * — 例外で「閉じる」方向へ倒さない（fail-closed）。返り値の {@link Unsubscribe}
-   * でリスナを外せる（アンマウント時の多重購読防止）。
+   * FR-107 終了確認ガードの起動経路。メインプロセスが close を preventDefault したうえでこの
+   * イベントを送るため、レンダラーは `runGuard()`（未保存確認の 3 択ガード）を実行し、
+   * その結果をプリロードが {@link IPC_CHANNEL.CloseResponse} でメインプロセスへ返す。
+   * `runGuard` が reject または throw した場合も、プリロードは `false`（閉じない）を返す。
+   * 例外によって閉じる方向へ倒さない（fail-closed）。戻り値の {@link Unsubscribe} でリスナを
+   * 解除し、アンマウント時の多重購読を防ぐ。
    */
   readonly onCloseRequest: (runGuard: () => Promise<boolean>) => Unsubscribe;
   /**
-   * Append ONE diagnostic log entry to the local JSONL file (FR-117 / FR-02).
-   * Wired as the {@link DiagnosticLogger} sink in the renderer. Best-effort: the
-   * returned promise resolves even when the write failed (main swallows the
-   * error), and the renderer sink additionally swallows any rejection so the
-   * logging path can never crash. NEVER leaves the machine (local userData only).
+   * ローカルの JSONL ファイルへ診断ログを 1 件追記する（FR-117 / FR-02）。
+   * レンダラーでは {@link DiagnosticLogger} のシンクとして接続する。
+   * ベストエフォートで動作し、書き込みに失敗しても返される Promise は resolve する（メイン
+   * プロセスがエラーを無視する）。さらにレンダラー側のシンクでも拒否を無視するため、
+   * ログ出力処理がクラッシュすることはない。外部へは一切送信せず、ローカルの userData のみに
+   * 書き込む。
    */
   readonly appendLog: (record: DiagnosticLogRecord) => Promise<void>;
   /**
-   * UC1 round-2 保存宛先の遅延昇格: commit a loaded file as the current save target.
-   * Called from the renderer's load commit point (reflectProject 成功 = ドメイン確定,
-   * the SAME point that promotes the loaded asset bytes) with the read's
-   * {@link LoadResponse.commitToken}. Main promotes `currentPath` to the staged path
-   * ONLY when the token matches its pending entry (and comes from the same window that
-   * initiated the load, 所見3), so a load aborted at the FR-106 repair dialog — or one
-   * that never reached the domain — never moves the save destination. Best-effort:
-   * fire-and-forget; a plain Save that follows is a separate action and IPC send-order
-   * guarantees main sees this commit first.
+   * UC1 round-2 の保存宛先の遅延昇格として、読み込んだファイルを現在の保存先に確定する。
+   * レンダラーの読み込み確定地点である reflectProject 成功（ドメイン確定）から、
+   * 読み込み時に得た {@link LoadResponse.commitToken} を渡して呼び出す。
+   * 読み込んだアセットのバイト列を有効化するのも同じ地点である。
+   * メインプロセスは、トークンが保留中のエントリと一致し、かつ読み込みを開始したのと同じ
+   * ウィンドウから送られた場合（所見3）に限り、`currentPath` を一時保持したパスへ昇格する。
+   * これにより、FR-106 の修復ダイアログで中止された読み込みや、ドメインに到達しなかった読み込みでは
+   * 保存先が移動しない。ベストエフォートで完了を待たずに呼び出す設計である。
+   * 直後の通常保存は別の操作であり、IPC の送信順序によってメインプロセスはこの確定を先に受け取る。
    *
-   * 戻り値は **保存先を移したか**（B206）。照合に合わない（印が違う・別の窓から・未信頼の送り手）と
-   * 主プロセスは保存先を動かさず false を返す。描画側は false を失敗と同じに扱い、保存先を取り下げる
-   * （主プロセスが前のファイルを指したまま、描画側だけが新しいファイルを保存先と思い込まないため）。
+   * 戻り値は保存先を移したかどうかを表す真偽値である（B206）。
+   * トークンの不一致、別のウィンドウからの送信、信頼できない送信元などにより照合に失敗した場合、
+   * メインプロセスは保存先を変更せず false を返す。レンダラーは false を失敗と同様に扱い、
+   * 保存先を取り下げる。メインプロセスが前のファイルを指したまま、レンダラーだけが新しいファイルを
+   * 保存先と誤認するのを防ぐためである。
    */
   readonly commitLoadedPath: (token: string) => Promise<boolean>;
   /**
-   * アプリ側の設定を読む（決定 (2)）。読めなければ {@link DEFAULT_APP_PREFS} を返す
-   * ―― 「読めなかった」を例外にしない（初回は当然まだファイルが無い）。
+   * アプリ側の設定を読む（決定 (2)）。読めない場合は例外にせず {@link DEFAULT_APP_PREFS} を返す。
+   * 初回はまだファイルが存在しないためである。
    */
   readonly readAppPrefs: () => Promise<AppPrefs>;
   /**
-   * アプリ側の設定を部分更新する。例外にはしないが、**書けたかどうかを返す**（増分 8D の
-   * 手直し）。書けなかったら値は効かせない。
+   * アプリ側の設定を部分更新する。例外にはしないが、書き込みに成功したかどうかを返す（増分 8D の
+   * 手直し）。書き込めなかった場合、値は反映しない。
    */
   readonly writeAppPrefs: (patch: Partial<AppPrefs>) => Promise<AppPrefsWriteResult>;
   /**
-   * 世代を新しい順に返す（増分 8D）。どのファイルの世代かは主プロセスが決める（いまの保存先 →
-   * 世代から戻した元のファイル → 開こうとして開けなかったファイル）。決められなければ
-   * `basis: 'none'`。`pickSource` なら主プロセスのダイアログで元のファイルを選ばせる。
-   * **前に受け取った id はこの呼び出しで無効になる**。
+   * 世代を新しい順に返す（増分 8D）。どのファイルの世代を対象にするかは、メインプロセスが「現在の
+   * 保存先」「世代から戻した元のファイル」「開こうとして開けなかったファイル」の順で決める。
+   * 対象を決められない場合は `basis: 'none'` を返す。`pickSource` が真のときは、
+   * メインプロセスのダイアログで利用者に元のファイルを選ばせる。
+   * 前に受け取った id はこの呼び出しで無効になる。
    */
   readonly listBackups: (request?: BackupListRequest) => Promise<BackupListing>;
   /**
-   * {@link listBackups} が直前に返した id の世代を開く（増分 8D）。**それ以外の id は
-   * 断られる**（`ok: false` / `read-failed`）。開けた結果は保存先にならない。
+   * {@link listBackups} が直前に返した id の世代を開く（増分 8D）。
+   * それ以外の id は拒否され、`ok: false` / `read-failed` を返す。開いた結果は保存先にしない。
    */
   readonly openBackup: (id: string) => Promise<LoadResponse>;
-  /** 一覧の 1 行の地物数（増分 8D の手直し）。読めなければ null。 */
+  /** 一覧の 1 行に含まれる地物数を返す（増分 8D の手直し）。読めない場合は null を返す。 */
   readonly countBackupFeatures: (id: string) => Promise<number | null>;
-  /** 「バックアップから開く」の 1 回が終わった（一覧の世代を間引きから外すのをやめる）。 */
+  /**
+   * 「バックアップから開く」の 1 回の操作が終わったことを通知する。
+   * 一覧に表示していた世代を間引きの対象外にするのをやめる。
+   */
   readonly endBackupChoice: () => Promise<void>;
-  /** いまの保存先の世代の数だけ（中身を読まない。設定の「いまの世代の数」）。 */
+  /** 現在の保存先の世代数だけを返す。ファイルの中身は読まず、設定の「いまの世代の数」に使う。 */
   readonly countBackups: () => Promise<BackupCount>;
-  /** 新規にした（主プロセスは保存先と、世代の一覧の基準を捨てる）。 */
+  /** 新規状態にしたことを伝える。メインプロセスは保存先と、世代の一覧の基準を破棄する。 */
   readonly forgetSaveTarget: () => Promise<void>;
 }

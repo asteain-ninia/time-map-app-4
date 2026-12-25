@@ -1,56 +1,62 @@
-// E2E / スモークのウィンドウを「出さない」判断（Electron を import しない純粋関数。
-// 開発ガイド §5.41 — 実物の束縛は合成ルート src/shell/main/index.ts が行う）。
+// E2E テストとスモークテストでウィンドウを「出さない」判断を行う純粋関数。
+// Electron は import しない。開発ガイド §5.41 に従い、実物の束縛は合成ルート
+// src/shell/main/index.ts が行う。
 //
-// なぜ要るのか（実測の困りごと）: E2E は 1 テスト = Electron 1 起動 × ワーカー 6 本で、
-// 2 分間に何十個も Electron が立ち上がる。ウィンドウを `show()` すると **そのたびに OS の
-// フォーカスを奪い**、テストを回している間は PC で他の作業ができない（前面ウィンドウの
-// プロセス名を 200ms 間隔で記録して実測: `npm run e2e` の 1 周で前面が electron に **32 回**
-// 移り、記録した時間の **4 割**は electron が前面だった。直した後は 0 回）。
-// 描画はもともとオフスクリーン（webPreferences.offscreen）で、Playwright は CDP 越しに
-// レンダラを触るので、E2E / スモークでウィンドウを出す理由はひとつも無い ―― 出さなければ
-// フォーカスも奪われない。
+// 理由: E2E テストは 1 テストごとに Electron を 1 つ起動し、ワーカー 6 本で実行するため、
+// 2 分間に数十個の Electron が立ち上がる。ウィンドウを `show()` するとそのたびに OS のフォーカスを
+// 奪い、テストの実行中は PC で他の作業ができなくなる。前面ウィンドウのプロセス名を 200ms 間隔で
+// 記録した実測では、`npm run e2e` の 1 周で前面が electron に 32 回移り、記録した時間の 4 割は
+// electron が前面だった。修正後は 0 回になった。描画はもともとオフスクリーン
+// （webPreferences.offscreen）であり、Playwright は CDP 経由でレンダラーを操作するため、
+// E2E テストやスモークテストでウィンドウを表示する必要はない。
+// 表示しなければフォーカスも奪われない。
 //
-// 旗は 3 つ（E2E_TEST / SMOKE_TEST / E2E_OFFSCREEN）あるが、「オフスクリーンで描くか」と
-// 「ウィンドウを出すか」は **同じひとつの条件**で決まる。条件が 2 箇所に割れて片方だけ
-// 直される事故を避けるため、ここ 1 箇所に置いて両方から読む。
+// フラグは E2E_TEST / SMOKE_TEST / E2E_OFFSCREEN の 3 つがある。
+// 「オフスクリーンで描くか」と「ウィンドウを出すか」は同じ 1 つの条件で決まる。
+// 条件が 2 箇所に分かれて片方だけ修正される事故を避けるため、ここ 1 箇所に定義して両方から
+// 参照する。
 //
-// 本番（旗なし）の挙動は不変: `ready-to-show` で `show()` する従来どおりの経路を通る。
+// 本番（フラグなし）の挙動は変わらない。従来どおり `ready-to-show` で `show()` を呼ぶ経路を通る。
 //
-// Layer: shell/main。Electron 非依存 = 単体テストで固定できる（headless-window.test.ts）。
+// 層は shell/main である。Electron に依存しないため、headless-window.test.ts の単体テストで挙動を
+// 検証できる。
 
-/** 起動モードを決める 3 つの旗（環境変数の読み取りは合成ルート側の仕事）。 */
+/** 起動モードを決める 3 つのフラグ。環境変数の読み取りは合成ルート側が行う。 */
 export interface HeadlessFlags {
-  /** `E2E_TEST=1`: Playwright for Electron が実物を駆動する（投入口も開く）。 */
+  /** `E2E_TEST=1`: Playwright for Electron が実物を駆動する。投入口も開く。 */
   readonly e2eTest: boolean;
   /** `SMOKE_TEST=1`: 起動経路だけを機械的に検査して自動終了する。 */
   readonly smokeTest: boolean;
-  /** `E2E_OFFSCREEN=1`: 露出は本番のまま、描画だけオフスクリーンにする（F1）。 */
+  /** `E2E_OFFSCREEN=1`: ウィンドウの表示は本番のままにし、描画だけオフスクリーンにする（F1）。 */
   readonly e2eOffscreen: boolean;
 }
 
 /**
- * 画面のいらない起動か（＝オフスクリーン描画にするか）。3 つの旗のどれかが立っていれば真。
- * `webPreferences.offscreen` の有無と、下の {@link windowRevealAction} の両方がこれを読む。
+ * 画面が不要な起動かどうか、つまりオフスクリーン描画にするかどうかを返す。
+ * 3 つのフラグのいずれかが立っていれば真になる。`webPreferences.offscreen` の有無と、
+ * 下の {@link windowRevealAction} の両方がこれを利用する。
  */
 export function isHeadlessRun(flags: HeadlessFlags): boolean {
   return flags.e2eTest || flags.smokeTest || flags.e2eOffscreen;
 }
 
 /**
- * ウィンドウをどうするか。
- * - `'show'` … `ready-to-show` で `show()`（本番の唯一の経路）。
- * - `'keep-hidden'` … 何もしない。`show: false` のまま = 画面に出ない = フォーカスを奪わない。
+ * ウィンドウの表示方法。
+ *
+ * - `'show'`: `ready-to-show` で `show()` を呼ぶ。本番の唯一の経路である。
+ * - `'keep-hidden'`: 何もしない。`show: false` のまま画面に出さず、フォーカスを奪わない。
  */
 export type WindowRevealAction = 'show' | 'keep-hidden';
 
-/** 画面のいらない起動ではウィンドウを出さない。本番だけ出す。 */
+/** 画面が不要な起動ではウィンドウを表示しない。本番のみ表示する。 */
 export function windowRevealAction(flags: HeadlessFlags): WindowRevealAction {
   return isHeadlessRun(flags) ? 'keep-hidden' : 'show';
 }
 
 /**
- * 親のプロセスが消えたら自分で終わるか（`./parent-watch`。`docs/現状.md` の B122）。Playwright が駆動する
- * `E2E_TEST` のときだけ。スモークは自分で終わり、`E2E_OFFSCREEN` は本番の露出を確かめる起動なので生やさない。
+ * 親プロセスが終了したら自身も終了するかどうかを返す。`./parent-watch` で使う判定である
+ * （`docs/現状.md` の B122）。Playwright が駆動する `E2E_TEST` のときだけ真にする。
+ * スモークテストは自身で終了し、`E2E_OFFSCREEN` は本番の表示を確かめる起動なので、監視は設けない。
  */
 export function shouldWatchParentProcess(flags: HeadlessFlags): boolean {
   return flags.e2eTest;
