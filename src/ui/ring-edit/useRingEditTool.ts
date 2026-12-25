@@ -103,6 +103,9 @@ export const RING_EDIT_SUBMODE = {
 
 export type RingEditSubMode = (typeof RING_EDIT_SUBMODE)[keyof typeof RING_EDIT_SUBMODE];
 
+/** 穴・飛び地を確定できる頂点の数。 */
+const MIN_RING_VERTICES = 3;
+
 /** The transient flow the chrome reads (mirrors the draft + sub-mode + verdicts). */
 export const RING_EDIT_FLOW = {
   Idle: 'idle',
@@ -708,12 +711,18 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         ? RING_EDIT_STRINGS.guideDeleteRing
         : RING_EDIT_STRINGS.guideSelectDeleteTarget;
     }
-    return draft !== null ? RING_EDIT_STRINGS.guideDrawRing : RING_EDIT_STRINGS.guideSelectTarget;
+    if (draft === null) return RING_EDIT_STRINGS.guideSelectTarget;
+    const placed = draft.vertices.length;
+    if (placed === 0) return RING_EDIT_STRINGS.guideDrawRing;
+    if (placed < MIN_RING_VERTICES) {
+      return RING_EDIT_STRINGS.guideDrawRingMore(MIN_RING_VERTICES - placed);
+    }
+    return RING_EDIT_STRINGS.guideDrawRingReady;
   }, [subMode, draft, deleteTargetId]);
 
   // 止まっている間は確定できない。これが偽なので、宿主が道具を構え直しても見張り
   // （`useDraftSwitchGuard`）は「捨てますか」を出さない（教訓 5.95）。
-  const canConfirm = !conflictPaused && draft !== null && draft.vertices.length >= 3;
+  const canConfirm = !conflictPaused && draft !== null && draft.vertices.length >= MIN_RING_VERTICES;
 
   return {
     flow,
