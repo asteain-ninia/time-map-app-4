@@ -37,7 +37,7 @@ import { useEffect } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import { featureDisplayName, type Feature } from '../../domain/feature';
+import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 // 種別の日本語は素性欄（詳細パネル）と同じ 1 本を使う（教訓 5.29: 写像表を増やさない）。
@@ -175,13 +175,12 @@ export function ToolOptionBar<S>(props: ToolOptionBarProps<S>): null {
   // 所属・結ぶのときは **引きもしない** ―― 押し込まないので引くだけ無駄である
   // （押し込まないという規律そのものは下の effect にある。同じ条件がここに出るのは
   // 重複ではなく、「押し込まない ⇒ 引かない」という順接の帰結）。
-  const targetName =
-    !holdsBar || toolPushesOwnTarget || activeFeature === null
-      ? null
-      : describeTargetOf(
-          resolveFeature(domain, currentTime, activeFeature),
-          describeAbsent?.(domain, currentTime, activeFeature) ?? null,
-        );
+  const showsTarget = holdsBar && !toolPushesOwnTarget && activeFeature !== null;
+  const feature = showsTarget ? resolveFeature(domain, currentTime, activeFeature) : undefined;
+  const targetName = showsTarget
+    ? describeTargetOf(feature, describeAbsent?.(domain, currentTime, activeFeature) ?? null)
+    : null;
+  const idleNextStep = feature === undefined ? null : dragGuideOf(activeTool, feature);
 
   // --- 帯を持つ / 手放す ------------------------------------------------------
   //
@@ -213,9 +212,25 @@ export function ToolOptionBar<S>(props: ToolOptionBarProps<S>): null {
     if (toolPushesOwnTarget) return;
     // 段階表示（「手順 1/3」）を持つのは複数段の道具だけなので、ここでは常に null。
     optionBar.setTarget(null, targetName);
-  }, [optionBar, optionBarEpoch, holdsBar, toolName, toolPushesOwnTarget, targetName]);
+    optionBar.setIdleNextStep(idleNextStep);
+  }, [optionBar, optionBarEpoch, holdsBar, toolName, toolPushesOwnTarget, targetName, idleNextStep]);
 
   return null;
+}
+
+/** 地物を選んだ後に、［頂点］［移動］で次にする操作の案内（B594）。ほかのツールは null（器の既定の文）。 */
+function dragGuideOf(tool: ToolId | null, feature: Feature): string | null {
+  if (tool === TOOL_ID.EditMove) return EDIT_TOOL_STRINGS.nextStepMove;
+  if (tool !== TOOL_ID.EditVertex) return null;
+  switch (feature.kind) {
+    case FEATURE_KIND.Aggregate:
+      return EDIT_TOOL_STRINGS.nextStepVertexAggregate;
+    case FEATURE_KIND.Point:
+      return EDIT_TOOL_STRINGS.nextStepVertexPoint;
+    case FEATURE_KIND.Line:
+    case FEATURE_KIND.Leaf:
+      return EDIT_TOOL_STRINGS.nextStepVertex;
+  }
 }
 
 /** 引けなかった地物（その年には居ない等）は名前を出さない ―― 内部 id は見せない（U-1）。 */

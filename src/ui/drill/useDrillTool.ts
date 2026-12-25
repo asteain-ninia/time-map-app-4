@@ -93,6 +93,9 @@ export interface UseDrillToolOptions<S> {
 
 // --- Flow phase the chrome reads (mirrors the transient state + U13 outcomes) ----
 
+/** くり抜く領域を確定できる最少の頂点の数。 */
+const MIN_REGION_VERTICES = 3;
+
 export const DRILL_FLOW = {
   Idle: 'idle',
   /** Armed; awaiting a target末端 click (no draft yet). */
@@ -345,7 +348,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   // 妥当性検証 runs at `save` through drillRegion (教訓 5.26 確定前に同じサービスで検証),
   // so a too-small / invalid region surfaces its typed message there, not here.
   const confirmRegion = useCallback(() => {
-    if (targetId === null || region.length < 3) return;
+    if (targetId === null || region.length < MIN_REGION_VERTICES) return;
     setEntering(true);
     setPreview(null);
     setMessage(null);
@@ -448,10 +451,15 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
 
   const guide = useMemo(() => {
     if (entering) return DRILL_STRINGS.guideEnterProperties;
-    return targetId !== null ? DRILL_STRINGS.guideDrawRegion : DRILL_STRINGS.guideSelectTarget;
-  }, [entering, targetId]);
+    if (targetId === null) return DRILL_STRINGS.guideSelectTarget;
+    if (region.length === 0) return DRILL_STRINGS.guideDrawRegion;
+    if (region.length < MIN_REGION_VERTICES) {
+      return DRILL_STRINGS.guideDrawRegionMore(MIN_REGION_VERTICES - region.length);
+    }
+    return DRILL_STRINGS.guideDrawRegionReady;
+  }, [entering, targetId, region.length]);
 
-  const canConfirm = targetId !== null && region.length >= 3;
+  const canConfirm = targetId !== null && region.length >= MIN_REGION_VERTICES;
 
   return {
     flow,

@@ -1143,6 +1143,46 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     await expect(listed(deps)).resolves.toHaveLength(2);
   });
 
+  describe('B596: 開けなかった応答が、ファイル名と、一覧に出る世代がそのファイルのものかを言う', () => {
+    const BROKEN = '/d/broken.gimoza';
+    const GARBAGE = new Uint8Array([1, 2, 3]);
+
+    it('何も開いていなければ、一覧はこのファイルの世代を出す', async () => {
+      const { deps, disk } = makeDiskDeps();
+      disk.set(BROKEN, GARBAGE);
+      expect(await handleLoadDropped(deps, BROKEN, SENDER)).toMatchObject({
+        ok: false,
+        reason: 'corrupt',
+        file: { name: 'broken.gimoza', isBackup: false, backupsListed: true },
+      });
+      const listing = await handleListBackups(deps);
+      expect(listing.basis === 'file' && listing.sourceName).toBe('broken.gimoza');
+    });
+
+    it('別のファイルを開いていれば、一覧はそのファイルのもの。読み取りの失敗にも名前が付く', async () => {
+      const { deps, disk } = makeDiskDeps();
+      await saveTimes(deps, 1);
+      disk.set(BROKEN, GARBAGE);
+      const file = { name: 'broken.gimoza', isBackup: false, backupsListed: false };
+      expect(await handleLoadDropped(deps, BROKEN, SENDER)).toMatchObject({ reason: 'corrupt', file });
+      const listing = await handleListBackups(deps);
+      expect(listing.basis === 'file' && listing.sourceName).toBe('w.gimoza');
+      disk.delete(BROKEN);
+      expect(await handleLoadDropped(deps, BROKEN, SENDER)).toMatchObject({ reason: 'read-failed', file });
+    });
+
+    it('世代そのものが壊れていたら、元のファイルの名前と、世代であることを言う', async () => {
+      const { deps, disk } = makeDiskDeps();
+      await saveTimes(deps, 2);
+      const [newest] = await listed(deps);
+      const path = deps.backupListing.get().get(newest!.id)!.path;
+      disk.set(path, GARBAGE);
+      const expected = { reason: 'corrupt', file: { name: 'w.gimoza', isBackup: true, backupsListed: true } };
+      expect(await handleOpenBackup(deps, newest!.id, SENDER)).toMatchObject(expected);
+      expect(await handleLoadDropped(deps, path, SENDER)).toMatchObject(expected);
+    });
+  });
+
   it('別のファイルを普通に開いて確定したら、元のファイルの覚え書きと前の一覧の id は捨てる', async () => {
     const { deps } = makeDiskDeps();
     await saveTimes(deps, 2);

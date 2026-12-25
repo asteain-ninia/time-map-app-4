@@ -5,7 +5,7 @@
 // phase and the wording is testable (教訓5.26 同一文言を UI とテストで共有).
 
 import { KNIFE_PHASE, type KnifeState } from './session';
-import { MIN_POINTS_TO_CLOSE } from './knife-line';
+import { KNIFE_LINE_KIND, MIN_POINTS_TO_CLOSE, MIN_POINTS_TO_CUT } from './knife-line';
 
 /**
  * 断りの文に入れる、分割の操作の名前（「〜ので、分割を確定しませんでした。」）。画面のコマンドの名前
@@ -16,6 +16,10 @@ export const MSG_SPLIT_OPERATION_NAME = '分割';
 export const KNIFE_GUIDE = {
   SelectTarget: '分割する末端地物を選択してください。',
   DrawCutEmpty: '対象面を分割する分断線を描いてください。',
+  /** 確定できる点数（2 点）から。角括弧の中は確定のボタンの名前（`ui/knife/strings.ts` の `confirmCut`）。 */
+  DrawCutReady: '点を追加するか、［分断線を確定］を押してください。',
+  /** 線を閉じた後（点はもう追加できない）。 */
+  DrawCutClosed: '［分断線を確定］を押してください。',
   DrawCutClosable: `${MIN_POINTS_TO_CLOSE} 点以上配置してから最初の点の円をクリックすると、線が閉じます。`,
   ChooseInheritor: '引き継ぎ先を選択し、確定してください。小さい方を囲んで表示しています。',
   EnterProperties: '新規地物のプロパティを入力してください。',
@@ -43,8 +47,9 @@ export const SPLIT_REJECT_TEXT = {
 
 /**
  * The guide line for the current phase (FR-92). While drawing, the message
- * upgrades to the閉じる案内 once enough points are placed (≥3) so the固定円ヒント is
- * surfaced only when閉線 is actually possible (受け入れ基準3).
+ * names the confirm button once the line can be confirmed (≥2, B594), and adds the
+ * 閉じる案内 once enough points are placed (≥3) so the固定円ヒント is surfaced only
+ * when閉線 is actually possible (受け入れ基準3).
  */
 export function knifeGuideText(state: KnifeState): string {
   switch (state.phase) {
@@ -53,9 +58,11 @@ export function knifeGuideText(state: KnifeState): string {
     case KNIFE_PHASE.SelectingTarget:
       return KNIFE_GUIDE.SelectTarget;
     case KNIFE_PHASE.DrawingCut:
+      if (state.line.kind === KNIFE_LINE_KIND.Closed) return KNIFE_GUIDE.DrawCutClosed;
+      if (state.line.points.length < MIN_POINTS_TO_CUT) return KNIFE_GUIDE.DrawCutEmpty;
       return state.line.points.length >= MIN_POINTS_TO_CLOSE
-        ? `${KNIFE_GUIDE.DrawCutEmpty}${KNIFE_GUIDE.DrawCutClosable}`
-        : KNIFE_GUIDE.DrawCutEmpty;
+        ? `${KNIFE_GUIDE.DrawCutReady}${KNIFE_GUIDE.DrawCutClosable}`
+        : KNIFE_GUIDE.DrawCutReady;
     case KNIFE_PHASE.ChoosingInheritor:
       return KNIFE_GUIDE.ChooseInheritor;
     case KNIFE_PHASE.EnteringProperties:
