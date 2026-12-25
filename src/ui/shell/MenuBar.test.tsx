@@ -11,6 +11,7 @@ import { EDIT_MODE } from '../state/session';
 import { COMMAND_ID, CommandRegistry } from './commands';
 import { MENU_KEY } from './menu';
 import { MenuBar } from './MenuBar';
+import { TOOLTIPS } from './strings';
 
 function setup(
   mode: typeof EDIT_MODE.View | typeof EDIT_MODE.Edit = EDIT_MODE.Edit,
@@ -86,6 +87,35 @@ describe('MenuBar close契機 (UX一貫性)', () => {
     fireEvent.pointerDown(screen.getByTestId('menubar'));
 
     expect(screen.getByTestId(`menu-items-${MENU_KEY.File}`)).toBeInTheDocument();
+  });
+});
+
+// B588: 灰色の理由はツールバーの吹き出しと同じ 1 本から出す。
+describe('閲覧のみで押せない項目の吹き出し', () => {
+  const tipOf = (id: string): string =>
+    screen
+      .getByTestId('menubar')
+      .querySelector(`[data-command="${id}"]`)
+      ?.closest('.tooltip')
+      ?.querySelector('[role="tooltip"]')?.textContent ?? '';
+
+  it('編集ロックを解除すれば使える項目だけが、閲覧のみを理由に言う', () => {
+    const registry = new CommandRegistry();
+    registry.register(COMMAND_ID.ToolsAddFace, { run: vi.fn() });
+    registry.register(COMMAND_ID.ToolsSelect, { run: vi.fn() });
+    registry.register(COMMAND_ID.ToolsSurvey, { run: vi.fn() });
+    // 解除しても押せない項目（対象が無いなど）。
+    registry.register(COMMAND_ID.ToolsKnife, { run: vi.fn(), canRun: () => false });
+    const { rerender } = render(<MenuBar registry={registry} mode={EDIT_MODE.View} platform="other" />);
+    fireEvent.click(screen.getByTestId(`menu-${MENU_KEY.Tools}`));
+    expect(tipOf(COMMAND_ID.ToolsAddFace)).toMatch(/閲覧のみ.*使えません.*編集ロックを解除/);
+    for (const id of [COMMAND_ID.ToolsSelect, COMMAND_ID.ToolsKnife]) {
+      expect(tipOf(id), id).toBe(TOOLTIPS[id]);
+    }
+    expect(tipOf(COMMAND_ID.ToolsSurvey)).not.toContain('使えません');
+
+    rerender(<MenuBar registry={registry} mode={EDIT_MODE.Edit} platform="other" />);
+    expect(tipOf(COMMAND_ID.ToolsAddFace)).toBe(TOOLTIPS[COMMAND_ID.ToolsAddFace]);
   });
 });
 

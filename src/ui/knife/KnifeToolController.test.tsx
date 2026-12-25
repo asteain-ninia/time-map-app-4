@@ -1514,6 +1514,25 @@ describe('増分 8B — 分断線を引いている間（N-10）', () => {
     h.unmount();
   });
 
+  // B594: 確定のボタンを言うのは、それを押せる間だけ。Enter はこの段では効かないので言わない。
+  it('［分断線を確定］を案内するのは、押せるようになった 2 点目から', () => {
+    const h = mountKnife();
+    activateKnife(h.store);
+    clickInput(5, 5);
+    const says = (): boolean => nextStepText().includes(`［${KNIFE_STRINGS.confirmCut}］`);
+    for (const [x, y] of [[5, -5], [5, 15], [6, 16]] as const) {
+      expect(says()).toBe(!(screen.getByTestId('knife-confirm-cut') as HTMLButtonElement).disabled);
+      clickInput(x, y);
+    }
+    expect(says()).toBe(true);
+    expect(nextStepText()).toContain('線が閉じます');
+    expect(nextStepText()).not.toContain('Enter');
+    fireEvent.click(screen.getByTestId('knife-undo'));
+    fireEvent.click(screen.getByTestId('knife-undo'));
+    expect(says()).toBe(false);
+    h.unmount();
+  });
+
   it('分断線を閉じると次の一手が「閉じました」に変わる', () => {
     const h = mountKnife();
     activateKnife(h.store);

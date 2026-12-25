@@ -24,6 +24,7 @@ import { join } from 'node:path';
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
+import { REPARENT_STRINGS } from '../src/ui/reparent/strings';
 
 import { openSettingsAndReplace, stubImagePicker, writePng } from './basemap-image-helpers';
 import {
@@ -1471,7 +1472,7 @@ test.describe('増分 5 の手直し B3 — 案内・断り・対象欄はオプ
       // 地図側は観測のミラーだけ（読めるが、描かれていない）。
       await expect(page.getByTestId('reparent-guide')).toBeHidden();
       // 本文は帯の「次の一手」に出ている。
-      await expect(page.getByTestId('option-bar-next-step')).toContainText('所属を変更する地物');
+      await expect(page.getByTestId('option-bar-next-step')).toHaveText(REPARENT_STRINGS.guidePickTarget);
 
       // 対象を掴むと、対象欄に「手順 2/3」と名前が出る（バグ狩り #9 / 設計書 §C.4）。
       await page.mouse.click(cx, cy);
