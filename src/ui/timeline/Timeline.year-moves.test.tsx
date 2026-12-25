@@ -1,4 +1,4 @@
-// 時間軸の、ひと続きの移動の後の Alt+←（B604・B618・B619）と、年送りのボタンの押し方（B621）。
+// 時間軸の、ひと続きの移動の後の Alt+←（B604・B618・B619）と、年送りのボタンの押し方（B620・B621）。
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -256,7 +256,26 @@ describe('B619 — 表示中の時点と同じ歴史の錨の行を押しても�
   });
 });
 
-describe('B621 — 年送りのボタンを左ボタン以外で押す', () => {
+describe('B620・B621 — 年送りのボタンの押し方', () => {
+  it('キーボードの Enter・Space（detail が 0 の click だけが来る）で 1 年動く。押し続けた分も続けて動く', () => {
+    const bench = setup();
+    fireEvent.click(forward(), { detail: 0 });
+    expect(bench.now()).toBe('1001年');
+    // Enter を押し続けると、click が続けて来る。離せば止まり、繰り返しの時計は残らない。
+    fireEvent.click(forward(), { detail: 0 });
+    fireEvent.click(forward(), { detail: 0 });
+    act(() => { vi.advanceTimersByTime(3000); });
+    expect(bench.now()).toBe('1003年');
+  });
+
+  it('マウスで 1 回押したときは 1 年だけ動く（押下の後の click で重ねて動かない）', () => {
+    const bench = setup();
+    fireEvent.pointerDown(forward(), { button: 0 });
+    fireEvent.pointerUp(forward(), { button: 0 });
+    fireEvent.click(forward(), { detail: 1 });
+    expect(bench.now()).toBe('1001年');
+  });
+
   it.each([['中', 1], ['右', 2]] as const)('%sボタンでは動かない', (_name, button) => {
     const bench = setup();
     fireEvent.pointerDown(forward(), { button });

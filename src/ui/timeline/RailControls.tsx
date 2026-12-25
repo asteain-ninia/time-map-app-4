@@ -628,7 +628,7 @@ function ZoomButtons(props: {
   );
 }
 
-/** 押しっぱなしで送り続けるボタン（現行の `useLongPress` をそのまま使う）。 */
+/** 押しっぱなしで送り続けるボタン。キーボードでも押せる。 */
 function StepButton(props: {
   readonly ariaLabel: string;
   readonly onStep: () => void;
@@ -647,6 +647,11 @@ function StepButton(props: {
       aria-label={props.ariaLabel}
       title={props.ariaLabel}
       {...press}
+      onClick={(e) => {
+        // Enter・Space では pointerdown が来ず、detail が 0 の click だけが来る（押し続けると続けて来る）。
+        // マウスとタッチの click は detail が 1 以上で、押したときにもう動いている。
+        if (e.detail === 0) props.onStep();
+      }}
     >
       {props.icon !== undefined && <span aria-hidden="true">{props.icon}</span>}
       {props.label !== undefined && (
