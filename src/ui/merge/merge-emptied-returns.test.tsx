@@ -101,7 +101,7 @@ function editInterval(root: DomainProject, intent: AnchorIntervalEditIntent): Do
 
 /** 地物 `id` の、終わりの書いてある最後の歴史の錨の終わりを消す。 */
 function clearEnd(root: DomainProject, id: string): DomainProject {
-  const entry = root.histories.find((h) => h.featureId === fid(id))?.series.entries.findLast((e) => e.end !== null);
+  const entry = root.histories.find((h) => h.featureId === fid(id))?.series.entries.filter((e) => e.end !== null).at(-1);
   if (entry === undefined) throw new Error(`${id} に終わりが無い`);
   return editInterval(root, buildSetEndIntent(fid(id), entry.anchor.id, null));
 }
@@ -279,15 +279,15 @@ describe('合体の後に下位領域の居る年が増えると、上位領域�
     await waitFor(() => expect(app.has('repair-dialog') || app.store.getState().domain !== merged).toBe(true));
     expect(app.has('repair-dialog')).toBe(false);
 
-    await app.moveTo(1100);
+    await app.moveTo(1300);
     if (app.has('mode-view')) await app.click('mode-view');
     act(() => app.store.getState().setActiveFeature(fid('a')));
     await app.flush();
-    const ends = [...document.querySelectorAll('[data-testid^="anchor-interval-end-"][data-testid$="-clear"]')];
-    act(() => { fireEvent.click(ends.at(-1)!); });
+    const clearButton = document.querySelector('[data-testid^="anchor-interval-end-"][data-testid$="-clear"]');
+    act(() => { fireEvent.click(clearButton!); });
     await app.flush();
     await app.click('save-button');
-    if (app.has('anchor-unend-impact-confirm')) await app.click('anchor-unend-impact-confirm');
+    expect(app.has('anchor-unend-impact')).toBe(false);
     const next = app.store.getState().domain;
     expect(existsIn(next, resultId)).toEqual(['1200-']);
     expect(standing(next, 1600)).toEqual([`${resultId}^-`, `a^${resultId}`].sort());

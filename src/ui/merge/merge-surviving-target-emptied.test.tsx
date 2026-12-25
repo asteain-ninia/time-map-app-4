@@ -16,7 +16,7 @@ import { buildAffiliationProposalForTargets } from '../../domain/affiliation/pro
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, fid, history, leafTile } from '../../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
-import { FEATURE_KIND, isDirectDomainLeaf } from '../../domain/feature';
+import { isDirectDomainLeaf } from '../../domain/feature';
 import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asRingId, asVertexId, type FeatureId } from '../../domain/ids';
@@ -168,7 +168,7 @@ describe('混在の合体（結合）で続く結ぶ対象が、後の年に、�
     },
   );
 
-  it('続く結ぶ対象が居なくなった年は、元の上位領域の後の年の歴史の錨の下位領域の一覧からも外れる', () => {
+  it('続く結ぶ対象は、元の上位領域の後の年の歴史の錨が下位領域の一覧に載せていても、下位領域の居ない年には存在しない', () => {
     // T は国 N の下位領域（N にはほかに s が居る）。2000 年に R を T の下へ移して直轄領を最上位へ出し、2500 年に T を
     // 国 M へ、3000 年に N へ戻す。N の 3000 年の歴史の錨は T を下位領域の一覧に載せている。
     const t = leafTile('T', 0, 0, 8, 8, 'N');
@@ -199,11 +199,6 @@ describe('混在の合体（結合）で続く結ぶ対象が、後の年に、�
     const { state } = merge(root);
     expectClean(state);
     expect(existsIn(state, fid('T'))).toEqual([{ start: Y(0), end: Y(2000) }]);
-    for (const year of [2000, 2500, 3000]) {
-      for (const parent of featuresAt(state, Y(year))) {
-        if (parent.kind === FEATURE_KIND.Aggregate) expect(parent.childIds).not.toContain(fid('T'));
-      }
-    }
   });
 
   it('対照: 直轄領が残る年は、続く結ぶ対象もその上位領域も残る', () => {

@@ -346,7 +346,7 @@ export const RECORD_PRESENCE_READ_FILES = {
   'src/domain/affiliation/direct-domain-records.ts':
     '存在しなかった年の直轄領の記録を切るとき、切った後に自分の記録が 1 つでも残るかを見る（書く側。残らなければ切らない）',
   'src/domain/affiliation/interval-edit.ts':
-    '存続期間の編集が、編集した地物自身の記録を切る・延ばす区間を数える（書く側）。合体が、結果地物の終わりに自動の消滅を書かないように、主体の記録の続く区間を数える（`livePresence`）',
+    '存続期間の編集が、編集した地物自身の記録を切る・延ばす区間を数える（書く側）。合体が、合体した年から途切れずに続く主体の記録の区間を数える（`livePresence`。消える主体の記録を切る区間）',
   'src/domain/affiliation/own-series.ts': '記録の置き場を揃える（どの系列にどの年の記録があるか）',
   'src/domain/editing/apply-carve-proposal.ts':
     '分割・穴あけで新しくできた地物の終わりを、元の地物が自分の歴史で居なくなる年に合わせる（B77追記裁定。ほかの歴史の古い写しで不在が埋まらないよう自分の歴史だけを数える）',

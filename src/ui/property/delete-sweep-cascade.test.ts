@@ -276,14 +276,10 @@ describe('Q2-4: 下位領域の無い国の記録が残る連合', () => {
     ]);
   }
 
-  /**
-   * U は 1600 年から存在しない。`cut` なら（合体。問 2 の段 Q2-9c まで）U の記録を 1600 年で切り、そうでなければ
-   * （所属変更・形を無くす確定）記録は続く。
-   */
-  function expectGoneFrom1600(before: DomainProject, after: DomainProject, cut: boolean): void {
+  /** U は 1600 年から存在しない。U の記録は切らずに続く（所属変更・合体・形を無くす確定のどれでも）。 */
+  function expectGoneFrom1600(before: DomainProject, after: DomainProject): void {
     const entries = after.histories.find((h) => h.featureId === fid('U'))?.series.entries;
-    expect(entries?.at(-1)?.end).toEqual(cut ? Y(1600) : null);
-    if (cut) expect(entries?.every((e) => e.start.year < 1600)).toBe(true);
+    expect(entries?.at(-1)?.end).toBeNull();
     expect(existenceIntervals(existenceIndexOf(after.histories, calendar), fid('U'))).toEqual([{ start: Y(1000), end: Y(1600) }]);
     expect(seriesOf(after, 'C')).toBe(seriesOf(before, 'C'));
     expect(featureByIdAt(after, Y(1499), fid('U'))).toBeDefined();
@@ -294,7 +290,7 @@ describe('Q2-4: 下位領域の無い国の記録が残る連合', () => {
   it('1600 年に X を最上位へ移すと、予告どおり U がその年から消える', () => {
     const root = union();
     expect(aggregatesAbsentAfterMove(featuresAt(root, Y(1600)), [fid('X')], undefined)).toEqual([fid('U')]);
-    expectGoneFrom1600(root, reparent(root, 1600, ['X'], parentNone), false);
+    expectGoneFrom1600(root, reparent(root, 1600, ['X'], parentNone));
   });
 
   it('1800 年に州 s が戻るなら、所属変更の予告と確定で U が戻る年も同じ', () => {
@@ -308,12 +304,12 @@ describe('Q2-4: 下位領域の無い国の記録が残る連合', () => {
 
   it('1600 年に X と Y を結合して最上位に置くと、U がその年から消える', () => {
     const root = union();
-    expectGoneFrom1600(root, merge(root, 1600, ['X', 'Y']), true);
+    expectGoneFrom1600(root, merge(root, 1600, ['X', 'Y']));
   });
 
   it('1600 年に X の形を無くすと、U がその年から消える', () => {
     const root = union();
-    expectGoneFrom1600(root, vanish(root, 'X', 1600), false);
+    expectGoneFrom1600(root, vanish(root, 'X', 1600));
   });
 
   it('X を全部の年から削除すると、U は州 s の終わる 1500 年から存在しない', () => {

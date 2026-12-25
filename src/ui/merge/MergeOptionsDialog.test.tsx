@@ -340,8 +340,10 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
     const proposal = h.lastProposal();
     expect(proposal).not.toBeNull();
     expect(resultFeature(proposal!).parentId).toBe(asFeatureId('parentHollow'));
-    // 置き場は下位領域を得るので、提案は「自動で消える」と数えない。
-    expect(proposal!.snapshot.emptiedIds).toEqual([]);
+    // 置き場は、結果地物を下位領域の一覧に持つ。
+    expect(proposal!.snapshot.nextFeatures.find((f) => f.id === asFeatureId('parentHollow'))).toMatchObject({
+      childIds: [resultFeature(proposal!).id],
+    });
     h.unmount();
   });
 

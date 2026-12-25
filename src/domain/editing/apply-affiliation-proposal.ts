@@ -20,8 +20,7 @@ import { createEditProposal, type EditProposal } from '../consistency/types';
 import { absorbRepeatedAnchorsAfterEdit } from '../affiliation/absorb-repeated-anchors';
 import type { AffiliationProposal } from '../affiliation/proposal';
 import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
-import { cutDormantRecordsOfMoved, cutOwnedSeries } from '../affiliation/direct-domain-records';
-import { mergeIntervals, subtractIntervals } from '../affiliation/series-intervals';
+import { cutDormantRecordsOfMoved } from '../affiliation/direct-domain-records';
 import { syncAggregateChildIds as syncAggregateChildIdsInHistories } from '../affiliation/interval-edit';
 import { AffiliationParentCycleError } from '../affiliation/parent-cycle-refusal';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
@@ -41,8 +40,8 @@ import { collectRawIds } from '../promotion/materialize-over-time';
 import { featureDisplayNameIn, featureRecordAtIn } from './containing-history';
 import { releaseMovedDirectDomains } from '../promotion/direct-domain-follow';
 import { anchorFor, withHistories, rewriteFeatureSnapshotAtTime } from './anchor-write';
-import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
-import { materializeDestinationDirectDomain } from './parent-settle';
+import { existenceIndexOf } from '../hierarchy/existence';
+import { cutAbsentYearsUnderLeaf, materializeDestinationDirectDomain } from './parent-settle';
 
 // --- affiliation slice (U28 所属変更 → reparent + auto-prune over histories) --
 
@@ -109,34 +108,6 @@ export function toAffiliationEditProposal(
     throw new Error('U44: affiliation proposal has no target');
   }
   return createEditProposal(first, anchorTime, toAffiliationSnapshot(proposal));
-}
-
-/**
- * 新しく作った上位領域 `freshIds` の記録のうち、置き場 `underId` の記録が末端地物で、その上位領域が存在しない年の分を
- * 切る（末端地物を、存在しない集約地物の記録が指して残らないように）。切るものが無ければ `histories` を返す。
- */
-function cutAbsentYearsUnderLeaf(
-  histories: readonly FeatureHistory[],
-  freshIds: readonly FeatureId[],
-  underId: FeatureId,
-  calendar: Calendar,
-): readonly FeatureHistory[] {
-  const index = existenceIndexOf(histories, calendar);
-  const leafYears = mergeIntervals(
-    (index.spansOf.get(underId) ?? []).flatMap((s) => (s.kind === FEATURE_KIND.Leaf ? [s.interval] : [])),
-    calendar,
-  );
-  if (leafYears.length === 0) return histories;
-  let out = histories;
-  for (const id of freshIds) {
-    const cuts = subtractIntervals(leafYears, existenceIntervals(index, id), calendar);
-    const at = out.findIndex((h) => h.featureId === id);
-    const own = at >= 0 ? out[at] : undefined;
-    if (cuts.length === 0 || own === undefined) continue;
-    const series = cutOwnedSeries(own.series, id, cuts, calendar);
-    out = series === undefined ? out.filter((_, i) => i !== at) : out.map((h, i) => (i === at ? { featureId: id, series } : h));
-  }
-  return out;
 }
 
 /** 引き継ぎの計画に、輪になる年（{@link ParentCarryPlan.cycleAt}）があれば、年と名前を持たせて投げる。 */
@@ -402,7 +373,7 @@ export function applyAffiliationProposal(
     }
   }
   if (createdUnder !== undefined && laterLeafParents.has(createdUnder)) {
-    histories = cutAbsentYearsUnderLeaf(histories, freshAggregates, createdUnder, calendar);
+    histories = cutAbsentYearsUnderLeaf(root.histories, histories, freshAggregates, createdUnder, calendar);
   }
   for (const parentId of laterLeafParents) {
     histories = materializeDestinationDirectDomain(root, histories, parentId, movedIds, anchorTime, calendar, {

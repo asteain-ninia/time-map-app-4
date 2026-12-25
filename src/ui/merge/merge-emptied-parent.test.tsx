@@ -415,9 +415,11 @@ function provinceReturnsUnderP(dYear = 3300): DomainProject {
 }
 
 /** `root` の `year` 年の、集約地物 `id` の子の並び（並びの順は問わないので並べ替える）。 */
+/** その年に存在する下位領域。上位領域の記録の一覧には、その年に存在しない地物も載る。 */
 function childIdsAt(root: DomainProject, id: string, year: number): string[] {
-  const f = byIdAt(root, year).get(id);
-  return f?.kind === 'aggregate' ? f.childIds.map(String).sort() : [];
+  const at = byIdAt(root, year);
+  const f = at.get(id);
+  return f?.kind === 'aggregate' ? f.childIds.map(String).filter((child) => at.has(child)).sort() : [];
 }
 
 describe('結ぶ: 居ない区間を切った上位領域の上位領域は、その区間の分だけ子の並びを揃える', () => {
@@ -582,7 +584,6 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
   for (const [label, decision] of cases) {
     it(`${label}: 予告が言う地物と、確定でその年から居なくなる上位領域が同じ`, () => {
       const root = union();
-      const { proposal } = proposeAt(root, 3200, decision, targets);
       const lines = mergeEmptiedNotice(
         root.histories,
         featuresAt(root, 3200),
@@ -591,12 +592,11 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
         Y(3200),
         calendar,
       );
-      const names = proposal.emptiedIds.map((id) => `agg-${String(id)}`);
-      expect(lines).toEqual(names.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(names.join('・'), 'この年')]);
       const next = mergeAt3200(root, decision, targets);
       expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
       const gone = ['X', 'A', 'F', 'B'].filter((id) => !byIdAt(next, 3200).has(id));
-      expect(gone).toEqual(proposal.emptiedIds.map(String));
+      const names = gone.map((id) => `agg-${id}`);
+      expect(lines).toEqual(names.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(names.join('・'), 'この年')]);
     });
   }
 
@@ -666,20 +666,16 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
     ]);
   });
 
-  it('もともと下位領域を持たない集約地物は、所属変更の板と同じく別の文で言い、確定でも一緒に消える', () => {
-    // 集約地物 H は下位領域を 1 件も持たない（読み込みの検査が「下位領域の無い集約地物」と言う、壊れた記録）。
-    // 結ぶの提案は所属変更と同じ数え方なので、H もその年から消す。
+  it('もともと下位領域を持たない集約地物の記録には触らず、予告でも言わない', () => {
+    // 集約地物 H は下位領域を 1 件も持たない（前からどの年にも存在しない記録）。
     const root = union([], [own('H', [[0, aggregate('H', []), []]])]);
-    const { proposal } = proposeAt(root, 3200, parentExisting(fid('B')), targets);
-    expect(proposal.emptiedIds.map(String)).toEqual(['H', 'X', 'A', 'F']);
     expect(mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, fid('B'), Y(3200), calendar)).toEqual([
       REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F', 'この年'),
-      REPARENT_STRINGS.previewAlreadyEmptyRemoved('agg-H', 'この年'),
     ]);
     const next = mergeAt3200(root);
     expect(presentAt(next, 3200, ['H', 'X', 'A', 'F'])).toEqual([]);
-    expect(featuresAt(next, 3200).some((f) => f.id === fid('H'))).toBe(false);
-    expect(featuresAt(next, 3199).some((f) => f.id === fid('H'))).toBe(true);
+    const recordOf = (r: DomainProject): FeatureHistory | undefined => r.histories.find((h) => h.featureId === fid('H'));
+    expect(recordOf(next)).toBe(recordOf(root));
   });
 });
 

@@ -9,6 +9,7 @@ import { withName, type ColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, fid } from '../../domain/deletion/fixtures';
 import { isDirectDomainLeaf, withParentId, type Feature, type LeafFeature } from '../../domain/feature';
+import { existingSliceAt } from '../../domain/hierarchy/existence';
 import { manifestToProject, parseManifest, projectsEqual, serialize, type DomainProject } from '../../domain/persistence/index';
 import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { timePointYearMonthDay } from '../../domain/time/time-point';
@@ -60,6 +61,9 @@ const idsAt = (root: DomainProject, year: number, parent = 'RES1'): readonly str
 /** 直轄領 `id` の、合体した年からの歴史。 */
 const later = (root: DomainProject, id: string, from: number): readonly string[] =>
   outlines(root, id).filter((line) => Number(line.split('→')[0]) >= from);
+/** その年に存在する地物。 */
+const existingIdsAt = (root: DomainProject, year: number): readonly string[] =>
+  existingSliceAt(root.histories, timeOf(year), calendar).features.map((f) => String(f.id)).sort();
 const childIdsAt = (root: DomainProject, id: string, year: number): readonly string[] => {
   const feature = recordAt(root, id, year)?.feature;
   return feature?.kind === 'aggregate' ? feature.childIds.map(String).sort() : [];
@@ -367,7 +371,8 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
       `400年: 「A」の直轄領の形の変化を引き継ぎます。${partOf('B')}`,
       '700年: 結合後の地物が終了します。',
     ]);
-    expect(recordAt(merge(root, 100, ['A', 'B']), 'RES1', 700)).toBeUndefined();
+    expect(existingIdsAt(merge(root, 100, ['A', 'B']), 699)).toContain('RES1');
+    expect(existingIdsAt(merge(root, 100, ['A', 'B']), 700)).toEqual([]);
   });
 
   it('主体が終わる年に、その州がほかの主体の下へ移るなら、外れるとは言わない', () => {
@@ -438,7 +443,7 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
     ]);
     expect(problems(root)).toEqual([]);
     const next = merge(root, 100, ['A', 'B']);
-    expect([recordAt(next, 'A', 600), recordAt(next, 'C', 600)]).toEqual([undefined, undefined]);
+    expect(existingIdsAt(next, 600)).toEqual(['BS', 'RES1']);
     expect(linesOf(root).inheritedLines).toEqual([`400年: ${partOf('A')}`]);
   });
 
