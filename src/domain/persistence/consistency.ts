@@ -67,7 +67,9 @@ import { detectTerminalOverlaps, type OverlapPair, type TerminalShape } from '..
 import type { GeoMultiPolygon } from '../geometry/types';
 import { validateSeries } from '../anchor-series';
 import { validateRingHierarchy, type RingViolation } from '../ring-hierarchy';
-import type { FeatureId, VertexId } from '../ids';
+import type { FeatureId, RingId, VertexId } from '../ids';
+import { RING_KIND } from '../ring';
+import { firstRingFlaw, ringCoordinates } from '../geometry/ring-flaws';
 import { idToString, stringTupleKey } from '../ids';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { quantizedEqual } from '../geometry/index';
@@ -156,6 +158,8 @@ export const INCONSISTENCY = {
    * {@link detectUnsharedSeamInconsistencies}（`checkConsistency` の `notices`）。修復の関門には入れない（知らせるだけ）。
    */
   UnsharedSeam: 'unshared-seam',
+  /** B323: 保存済みの領土リングそのものの傷。修復ではなく知らせだけ。 */
+  BrokenTerritoryRing: 'broken-territory-ring',
 } as const;
 
 export type InconsistencyKind = (typeof INCONSISTENCY)[keyof typeof INCONSISTENCY];
@@ -180,13 +184,15 @@ export interface Inconsistency {
   readonly missingVertexIds?: readonly VertexId[];
   /** 先頭の説明だけでなく、実際の輪と違反の組を持つ（B444）。 */
   readonly ringViolations?: readonly RingViolation[];
+  /** B323: 地物内で傷がある領土リングの ID。 */
+  readonly ringId?: RingId;
 }
 
 export interface ConsistencyReport {
   /** 修復が必要な行が無いこと。知らせだけの行では開くことを妨げない。 */
   readonly ok: boolean;
   readonly inconsistencies: readonly Inconsistency[];
-  /** B324: 記録を変えない知らせ。空の場合は省略し、修復の行とは別に保つ。 */
+  /** B323・B324: 記録を変えない知らせ。空の場合は省略し、修復の行とは別に保つ。 */
   readonly notices?: readonly Inconsistency[];
 }
 
@@ -1412,7 +1418,7 @@ function runConsistency(project: DomainProject, calendar: Calendar, includeNotic
     inconsistencies.push(...checkTimeSlice(project.histories, atTime, calendar, memo, everPresent));
   }
 
-  const notices = includeNotices ? unsharedSeamRows(project.histories, times, calendar) : [];
+  const notices = includeNotices ? loadNoticeRows(project.histories, times, calendar) : [];
   return { ok: inconsistencies.length === 0, inconsistencies, ...(notices.length > 0 ? { notices } : {}) };
 }
 
@@ -1442,6 +1448,56 @@ function unsharedSeamRows(
     atTime: seam.atTime,
     detail: seam.detail,
   }));
+}
+
+// --- 領土リングそのものの傷（B323） --------------------------------------
+
+/**
+ * 保存された領土リングを、同じ地物・輪の ID ごとに一度知らせる。
+ * 同じ輪が後の年でも傷を持つなら最初の傷の錨を指す。存在の有無で記録の傷を隠さない。
+ * 頂点の体が無い輪は、従来の参照の検査に任せる。
+ */
+export function detectBrokenTerritoryRings(
+  histories: readonly FeatureHistory[], calendar: Calendar,
+): Inconsistency[] {
+  const findings = new Map<FeatureId, Map<RingId, Inconsistency>>();
+  for (const history of histories) for (const entry of history.series.entries) {
+    const { features, vertices } = entry.anchor.snapshot;
+    for (const feature of features) {
+      if (feature.kind !== FEATURE_KIND.Leaf) continue;
+      for (const ring of feature.shape.rings) {
+        if (ring.kind !== RING_KIND.Territory) continue;
+        let own = findings.get(feature.id);
+        const prior = own?.get(ring.id);
+        if (prior?.atTime !== undefined && compare(prior.atTime, entry.start, calendar) <= 0) continue;
+        const coordinates = ringCoordinates(ring.vertexIds, vertices);
+        if (coordinates === undefined) continue;
+        const detail = firstRingFlaw(coordinates);
+        if (detail === undefined) continue;
+        if (own === undefined) findings.set(feature.id, own = new Map());
+        own.set(ring.id, {
+          kind: INCONSISTENCY.BrokenTerritoryRing,
+          featureIds: [feature.id],
+          featureNames: [visibleFeatureName(feature) ?? ''],
+          atTime: entry.start,
+          ringId: ring.id,
+          detail,
+        });
+      }
+    }
+  }
+  return [...findings.values()].flatMap(own => [...own.values()]);
+}
+
+/** 修復を終えてからも、実際に開いた記録に対して同じ知らせの検出を掛ける。 */
+export function detectLoadNotices(histories: readonly FeatureHistory[], calendar: Calendar): Inconsistency[] {
+  return loadNoticeRows(histories, distinctAnchorTimes(histories, calendar), calendar);
+}
+
+function loadNoticeRows(
+  histories: readonly FeatureHistory[], times: readonly TimePoint[], calendar: Calendar,
+): Inconsistency[] {
+  return [...unsharedSeamRows(histories, times, calendar), ...detectBrokenTerritoryRings(histories, calendar)];
 }
 
 // --- 記録の置き場（B58） ------------------------------------------------------

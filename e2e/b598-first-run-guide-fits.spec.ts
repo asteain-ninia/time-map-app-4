@@ -13,8 +13,14 @@ async function resizeTo(app: ElectronApplication, page: Page, width: number, hei
     { width, height },
   );
   await expect
-    .poll(() => page.evaluate(() => `${String(window.innerWidth)}x${String(window.innerHeight)}`))
-    .toBe(`${String(width)}x${String(height)}`);
+    .poll(() =>
+      page.evaluate(
+        // 画面の倍率によっては、丸めで 1px ずれる（1366 を頼んで 1367 になる）。
+        (size) => Math.max(Math.abs(window.innerWidth - size.width), Math.abs(window.innerHeight - size.height)),
+        { width, height },
+      ),
+    )
+    .toBeLessThanOrEqual(1);
   await page.waitForTimeout(250);
 }
 
@@ -65,7 +71,7 @@ for (const size of [
       expect(box.top, `${label}: 案内の上端が列の上端より上`).toBeGreaterThanOrEqual(column.top - 0.5);
       expect(box.bottom, `${label}: 案内の下端が列の下端より下`).toBeLessThanOrEqual(column.bottom + 0.5);
       expect(box.left, `${label}: 案内の左端が列の左端より左`).toBeGreaterThanOrEqual(column.left - 0.5);
-      expect(box.right, `${label}: 案内の右端が窓の外`).toBeLessThanOrEqual(size.width + 0.5);
+      expect(box.right, `${label}: 案内の右端が窓の外`).toBeLessThanOrEqual(size.width + 1.5);
 
       // 題名は窓の中に見えている。
       const heading = guide.locator('h3');
