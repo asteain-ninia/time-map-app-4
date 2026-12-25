@@ -1,7 +1,14 @@
 import { coordinatesEqual } from './coordinate';
 import { referencedVertexIds, type LeafFeature } from './feature';
 import { sameStringList } from './ids';
+import type { Ring } from './ring';
 import { getVertex, type VertexStore } from './vertex';
+
+/** 2 つの輪の並びが、同じ頂点を同じ順に引き、一周の輪なら内側の極も同じか。輪の id と入れ子は見ない。 */
+export function sameRingOutlines(a: readonly Ring[], b: readonly Ring[]): boolean {
+  return a === b || (a.length === b.length && a.every((ring, i) =>
+    ring.circlingSide === b[i]!.circlingSide && sameStringList(ring.vertexIds, b[i]!.vertexIds)));
+}
 
 /** 輪の順序・種類・id・入れ子と、参照する頂点の順序・座標を比べる。属性や所属は見ない。 */
 export function sameRecordedShape(

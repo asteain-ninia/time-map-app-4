@@ -113,8 +113,8 @@ describe('輪がなくなる削除の材料（B670）', () => {
       {
         vanishedRingId: asRingId('r-h'),
         before: new Map([
-          [asRingId('r-n'), bodies.slice(3).map((v) => ({ id: v.id, coordinate: v.coordinate }))],
-          [asRingId('r-h'), bodies.slice(0, 3).map((v) => ({ id: v.id, coordinate: v.coordinate }))],
+          [asRingId('r-n'), { points: bodies.slice(3).map((v) => ({ id: v.id, coordinate: v.coordinate })) }],
+          [asRingId('r-h'), { points: bodies.slice(0, 3).map((v) => ({ id: v.id, coordinate: v.coordinate })) }],
         ]),
       },
     ]);
@@ -319,6 +319,12 @@ describe('T で輪がなくなる削除は、写しのままの輪だけをよ�
   it('頂点を移動してある錨で止まり、描き直した形を 1 点も変えない', () => {
     const moved = V.map((v) => (String(v.id) === 'e1' ? createVertex(v.id, { lon: 70, lat: -5 }) : v));
     const { s, after } = carried(withExclave, all, withExclave, moved);
+    expect(after).toBe(s);
+  });
+
+  it('頂点が同じでも、世界を一周する輪に変えてある錨で止まる', () => {
+    const circling = leaf([square40, createTerritoryRing(asRingId('r-e'), ids(all), undefined, 'north')]);
+    const { s, after } = carried(withExclave, all, circling);
     expect(after).toBe(s);
   });
 
