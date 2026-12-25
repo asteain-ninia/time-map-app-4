@@ -66,6 +66,7 @@ import { createTerminalShapeCache, extractTerminalShape, extractTerminalShapes, 
 import { detectTerminalOverlaps, type OverlapPair, type TerminalShape } from '../spatial/overlap';
 import type { GeoMultiPolygon } from '../geometry/types';
 import { validateSeries } from '../anchor-series';
+import { finishProcessSteps } from '../consistency/orchestrator';
 import { validateRingHierarchy, type RingViolation } from '../ring-hierarchy';
 import type { FeatureId, VertexId } from '../ids';
 import { idToString, stringTupleKey } from '../ids';
@@ -75,7 +76,7 @@ import type { DomainProject, FeatureHistory } from './serialize';
 import { guestIdsOf, isOrphanHistory } from '../affiliation/own-series';
 import { featureDisplayNameIn, latestRecordedNames } from '../editing/containing-history';
 import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
-import { detectUnsharedSeams, UNSHARED_SEAM_DETAIL } from './consistency-seams';
+import { detectUnsharedSeamSteps, UNSHARED_SEAM_DETAIL } from './consistency-seams';
 
 export { UNSHARED_SEAM_DETAIL };
 
@@ -1412,7 +1413,7 @@ function runConsistency(project: DomainProject, calendar: Calendar, includeNotic
     inconsistencies.push(...checkTimeSlice(project.histories, atTime, calendar, memo, everPresent));
   }
 
-  const notices = includeNotices ? unsharedSeamRows(project.histories, times, calendar) : [];
+  const notices = includeNotices ? finishProcessSteps(unsharedSeamRowSteps(project.histories, times, calendar)) : [];
   return { ok: inconsistencies.length === 0, inconsistencies, ...(notices.length > 0 ? { notices } : {}) };
 }
 
@@ -1422,20 +1423,34 @@ function runConsistency(project: DomainProject, calendar: Calendar, includeNotic
  * 共有頂点でつながっていない境（座標が同じで id が違う頂点・T 字の継ぎ目）を、地物の組と形ごとに 1 件ずつ
  * 返す。時刻の切り方は読み込みの検査と同じ（`distinctAnchorTimes`）。検出の本体は `consistency-seams.ts`。
  *
- * `checkConsistency` に知らせだけの行として入れる。修復を済ませて開くとき、最終的な記録でもこの検出だけを
- * 掛け直せる。保存前の関門には入れない（B324 の所有者裁定）。純粋。
+ * `checkConsistency` に知らせだけの行として入れる。保存前の関門には入れない（B324 の所有者裁定）。純粋。
+ *
+ * 開くときは、この同期の口を使わない。記録の多いファイルでは時間がかかるので、開いた記録を画面に出した後で
+ * {@link detectUnsharedSeamInconsistencySteps} を区切りながら回す（`ui/file-ops/file-commands.ts`）。
  */
 export function detectUnsharedSeamInconsistencies(
   histories: readonly FeatureHistory[],
   calendar: Calendar,
 ): Inconsistency[] {
-  return unsharedSeamRows(histories, distinctAnchorTimes(histories, calendar), calendar);
+  return finishProcessSteps(detectUnsharedSeamInconsistencySteps(histories, calendar));
 }
 
-function unsharedSeamRows(
+/**
+ * {@link detectUnsharedSeamInconsistencies} を区切りながら進める形（答えは同じ）。最初の区切りまでに時刻の切り方
+ * （`distinctAnchorTimes`）を作る。渡した記録を最後まで数え、途中で編集されても数え直さない。
+ */
+export function* detectUnsharedSeamInconsistencySteps(
+  histories: readonly FeatureHistory[],
+  calendar: Calendar,
+): Generator<void, Inconsistency[], void> {
+  return yield* unsharedSeamRowSteps(histories, distinctAnchorTimes(histories, calendar), calendar);
+}
+
+function* unsharedSeamRowSteps(
   histories: readonly FeatureHistory[], times: readonly TimePoint[], calendar: Calendar,
-): Inconsistency[] {
-  return detectUnsharedSeams(histories, times, calendar).map((seam) => ({
+): Generator<void, Inconsistency[], void> {
+  const seams = yield* detectUnsharedSeamSteps(histories, times, calendar);
+  return seams.map((seam) => ({
     kind: INCONSISTENCY.UnsharedSeam,
     featureIds: seam.featureIds,
     featureNames: seam.featureNames,
