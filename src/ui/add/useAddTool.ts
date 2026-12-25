@@ -415,70 +415,46 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     [session, saveRun],
   );
 
+  // 同じカーソル位置・設定なら、予告と配置は同じ吸着・関門を通る。
+  // 共有頂点の体は保存された周回で判定する（snap-trace-border / 教訓 5.45）。
+  const resolvePlacement = useCallback(
+    (current: AddSession, raw: WorldCoordinate, suppressSnap: boolean) => {
+      const proximity = suppressSnap || !toolCanShare(current.tool)
+        ? null : (resolveProximity?.(raw, current.tool) ?? null);
+      const resolved = resolveSnap({ raw, gridSnap: current.gridSnap, gridSpacing, proximity });
+      if (blocksSharedVertexReuse(current, proximity?.vertexId ?? null)) {
+        return { resolved, proximity, inside: null, refusal: ADD_STRINGS.snapAlreadyUsed };
+      }
+      if (!isWorldLatitude(resolved.coordinate.lat)) {
+        return { resolved, proximity, inside: null, refusal: ADD_STRINGS.outsideWorldRefused };
+      }
+      const inside = current.tool === ADD_TOOL_KIND.Face
+        ? (terminalAt?.(proximity?.bodyCoordinate ?? resolved.coordinate) ?? null)
+        : null;
+      // 境界は断らない。入れ子の可否は全ての配置済み頂点と同じ末端かで決める。
+      const refusal = inside !== null && inside.onBoundary !== true &&
+        !isNestingInside(current, inside.featureId)
+        ? hoverName(inside, false)
+        : null;
+      return { resolved, proximity, inside, refusal };
+    },
+    [gridSpacing, resolveProximity, terminalAt],
+  );
+
   const placeAt = useCallback(
     (raw: WorldCoordinate, suppressSnap = false) => {
       const current = sessionRef.current;
       if (current === null) return;
-      // Resolve the single snap priority: shared-vertex proximity > grid > raw
-      // (spec §注意点). Proximity is delegated to U10/U24.
-      // `Ctrl` を押している間は既存の頂点への吸着を切る（設計書 §I.2 / C6）。密な実データで
-      // 「その 1 点だけは吸着させたくない」ときに、設定を開かずに済ませるための逃げ道である。
-      const proximity =
-        suppressSnap || !toolCanShare(current.tool)
-          ? null
-          : (resolveProximity?.(raw, current.tool) ?? null);
-      const resolved = resolveSnap({
-        raw,
-        gridSnap: current.gridSnap,
-        gridSpacing,
-        proximity,
-      });
-      // FR-29 terminal exclusion: a FACE vertex may not land inside a terminal
-      // (line/point have no exclusion — 教訓 5.25). The host answers the
-      // terminal-internal question; we gate by tool kind.
-      //
-      // **断ったら理由を出す（増分 3）**。現状は `return current` の無反応で、押しても
-      // 何も起きず理由も出なかった（現状分析 C1 の最後の項）。可否は
-      // `isInsideTerminal` 1 本が決め、名前はその結果を言葉にするためだけに引く。
-      if (blocksSharedVertexReuse(current, proximity?.vertexId ?? null)) {
-        setMessage(ADD_STRINGS.snapAlreadyUsed);
+      const { resolved, proximity, inside, refusal } = resolvePlacement(current, raw, suppressSnap);
+      if (refusal !== null) {
+        setMessage(refusal);
         setMessageSticky(false);
         return;
       }
-      // **世界の外には置けない**（増分 3 の手直し A6。バグ狩り #3）。北極の上にも南極の
-      // 下にも場所は無い。状態行が同じ場所で座標を「—」と出しているのに、クリックだけが
-      // 通っていた（緯度 118 度の四角形が実際に作れた）。切り詰めずに断る ―― 切り詰めると
-      // 押した場所と違う所に点が置かれる（黙って別の形になる）。
-      if (!isWorldLatitude(resolved.coordinate.lat)) {
-        setMessage(ADD_STRINGS.outsideWorldRefused);
-        setMessageSticky(false);
-        return;
-      }
-      // **吸着したら、吸着先の保存されている座標で引く**。`resolved.coordinate` は押した位置と
-      // 同じ周回へ寄せた値（地図を 1 周送って描いていると頂点の経度 + 360）で、判定はそれを正準の
-      // 周回へ畳み戻してから厳密な `pointInPolygon` に掛ける。足して引いた値は保存された経度と末尾の
-      // 桁で食い違い、頂点が自分の面の線の上に載らなくなる（凹んだ角で「内側です」と断られる。
-      // 教訓 5.45。`snap-trace-border.test.tsx`）。
-      const inside =
-        current.tool === ADD_TOOL_KIND.Face
-          ? (terminalAt?.(proximity?.bodyCoordinate ?? resolved.coordinate) ?? null)
-          : null;
-      // 境界（線）の上は断らない ―― 隣どうしが角を共有するのは正しい使い方である
-      // （FR-29 が塞ぐのは「内側」だけ）。入れ子の見分けには「その面の側」として数える。
       const onBoundary = inside?.onBoundary === true;
-      if (inside !== null && !onBoundary && !isNestingInside(current, inside.featureId)) {
-        // `where`（上位領域と種別を添えた呼び方）が引ければそれを、無ければ名前だけを出す。
-        const where =
-          inside.where ?? (inside.name === null || inside.name === '' ? null : ADD_TEXT.quotedName(inside.name));
-        setMessage(
-          where === null || where === ''
-            ? ADD_STRINGS.insideTerminalRefusedUnnamed
-            : ADD_STRINGS.insideTerminalRefused(where),
-        );
-        setMessageSticky(false);
-        return; // placement blocked; keep state unchanged.
-      }
       setMessage(null);
+      // 形が変わったので、以前の確定を断った文は次の場所の予告を遮らない。
+      setMessageSticky(false);
       setSession((s) =>
         s === null
           ? s
@@ -493,48 +469,26 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
             ),
       );
     },
-    [gridSpacing, resolveProximity, terminalAt],
+    [resolvePlacement],
   );
 
   const preview = useCallback(
     (raw: WorldCoordinate, suppressSnap = false) => {
-      // 下見は作図中だけのもの。形を確定した後（素性の入力・競合の待ち・断り）は置く点が無い。
       if (phaseRef.current !== ADD_PHASE.Drawing) return;
-      // 予告（増分 3 / 設計書 §E.1 の V2）: **確定したらどこへ置かれるか**をカーソル移動の
-      // たびに解く。共有相手が居るときだけ琥珀の輪が出る（`render/add-batch`）。
-      // 供給元は R-tree 索引つきの当たり判定なので、1 移動あたりの費用は候補数に比例する。
       const current = sessionRef.current;
-      const previewTool = current?.tool;
-      const proximity =
-        suppressSnap || previewTool === undefined || !toolCanShare(previewTool)
-          ? null
-          : (resolveProximity?.(raw, previewTool) ?? null);
-      const previewSnap: PreviewSnap | null =
-        proximity === null
-          ? null
-          : { coordinate: proximity.coordinate, sharedCandidateId: proximity.featureId };
-      // **いま押したらどうなるかを先に言う**（増分 3 の手直し B3）。カーソルが面の内側に
-      // 乗っている間は、それが「入れ子を作ることになる」のか「断られる」のかを次の一手へ
-      // 出す ―― 押してから断られるより、押す前に分かるほうが手数が少ない。
-      // ただし使用済みの共有頂点だけは、吸着先があっても押すと断る。
-      // 置くときと同じ判定・文で、普通の吸着予告より優先して理由を出す。
-      const hovering =
-        proximity === null && current !== null && current.tool === ADD_TOOL_KIND.Face
-          ? (terminalAt?.(raw) ?? null)
-          : null;
-      const hoverNotice =
-        current !== null && blocksSharedVertexReuse(current, proximity?.vertexId ?? null)
-          ? ADD_STRINGS.snapAlreadyUsed
-          : hovering === null || hovering.onBoundary === true
-            ? null
-            : hoverName(hovering, isNestingInside(current!, hovering.featureId));
-      // **押した場所についての案内**は、カーソルが動けば古いので捨てる（残すと
-      // 「次の一手」欄を占領し続け、吸着の予告が出なくなる）。**確定を断った理由**は
-      // 次の判断に使う文なので残す（K-7 / 教訓 5.12）。
+      if (current === null) return;
+      const { proximity, inside, refusal } = resolvePlacement(current, raw, suppressSnap);
+      const previewSnap: PreviewSnap | null = proximity === null
+        ? null : { coordinate: proximity.coordinate, sharedCandidateId: proximity.featureId };
+      // 拒否は通常の吸着予告に優先。許可された共有頂点では従来どおり吸着予告、
+      // それ以外の許可された内側では入れ子の予告を使う。
+      const hoverNotice = refusal ?? (proximity === null && inside !== null &&
+        inside.onBoundary !== true ? hoverName(inside, true) : null);
       setMessage((currentMessage) => (messageSticky ? currentMessage : hoverNotice));
+      // 琥珀の輪と生のカーソル位置は別の表示（従来の表示契約）。
       setSession((s) => (s === null ? s : updatePreview(s, raw, previewSnap)));
     },
-    [resolveProximity, terminalAt, messageSticky],
+    [resolvePlacement, messageSticky],
   );
 
   const clearPreviewSnap = useCallback(() => {
@@ -809,7 +763,7 @@ function hoverName(hit: AddTerminalHit, nesting: boolean): string {
       ? ADD_STRINGS.insideTerminalNestingUnnamed
       : ADD_STRINGS.insideTerminalNesting(hit.name);
   }
-  return where === null
+  return where === null || where === ''
     ? ADD_STRINGS.insideTerminalRefusedUnnamed
     : ADD_STRINGS.insideTerminalRefused(where);
 }

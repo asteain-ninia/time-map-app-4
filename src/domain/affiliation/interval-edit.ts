@@ -1943,7 +1943,7 @@ export interface EndingPlan {
   readonly returningPromotedCount: number;
   /**
    * 一緒に終わる、その年より後の自分の記録のうち **中身の変わる記録**（前の記録と名前・種別・
-   * 親・形などが違う錨）の件数（4 回目 #5）。帳簿のために割られただけの錨は数えない。
+   * 親・形・下位領域などが違う錨）の件数（4 回目 #5）。帳簿のために割られただけの錨は数えない。
    */
   readonly trimmedLaterRecords: number;
   /** 後ろ側の子を全部失うので、その年から終わる集約地物（1-1）。 */
@@ -1953,17 +1953,63 @@ export interface EndingPlan {
    * 領域を 1 件失う）。`from` はその所属が始まっていた年。
    */
   readonly laterAffiliations: readonly { readonly parentId: FeatureId; readonly from: TimePoint }[];
+  /**
+   * その年より後に、この地物の下位領域になる（一度離れて戻るのも含む）はずが、この地物が居ないので最上位と読まれる
+   * 地物（B191）。`from` は下位領域になるはずだった年。年の古い順。一緒に無くなる直轄領は入らない。
+   */
+  readonly laterChildren: readonly LaterChild[];
+  /** {@link laterChildren} のうち、この地物が戻る時点（`reappearsAt`）で記録どおり下位領域になる地物の件数（`promoted` にもある地物は除く）。 */
+  readonly returningLaterChildCount: number;
+}
+
+/** {@link EndingPlan.laterChildren} の 1 件。 */
+export interface LaterChild {
+  readonly featureId: FeatureId;
+  readonly from: TimePoint;
 }
 
 /**
- * 錨 `entry` の中の地物 `featureId` の **中身**（比べるための文字列。居なければ空）。子の並び（`childIds`）は
- * 下位領域の所属の写し（U08）なので入れない。頂点は id でなく座標で比べる（id を付け替えただけの錨を同じと読む）。
+ * `at` より後に `parentId` の下位領域になる地物のうち、確定の後は `parentId` が居ないので最上位と読まれるもの
+ * （{@link EndingPlan.laterChildren}）。`children` は確定の前の下位領域の区間、`before`・`getAfter` は確定の前と後の索引。
+ */
+function laterChildrenLeftTopLevel(
+  children: ReturnType<typeof existingChildIntervals>,
+  parentId: FeatureId,
+  at: TimePoint,
+  before: ExistenceIndex,
+  getAfter: () => ExistenceIndex,
+  calendar: Calendar,
+): readonly LaterChild[] {
+  const byChild = new Map<FeatureId, TimeInterval[]>();
+  for (const { childId, interval } of children) {
+    const intervals = byChild.get(childId);
+    if (intervals === undefined) byChild.set(childId, [interval]);
+    else intervals.push(interval);
+  }
+  const out: LaterChild[] = [];
+  for (const [featureId, intervals] of byChild) {
+    // 同じ所属のまま歴史の錨だけが替わる年を、下位領域になる年と読まない（区間をつなぐ）。
+    const under = intersectIntervals(mergeIntervals(intervals, calendar), existenceIntervals(before, parentId), calendar);
+    for (const { start } of under) {
+      if (compare(start, at, calendar) <= 0) continue;
+      const after = getAfter();
+      if (insideAny(start, existenceIntervals(after, parentId), calendar)) continue;
+      // 一緒に無くなる直轄領は、確定の後に居ない。
+      if (insideAny(start, existenceIntervals(after, featureId), calendar)) out.push({ featureId, from: start });
+    }
+  }
+  return out.sort((a, b) => compare(a.from, b.from, calendar));
+}
+
+/**
+ * 錨 `entry` の中の地物 `featureId` の **中身**（比べるための文字列。居なければ空）。子の並び（`childIds`）は、並べた順に
+ * よらず、どの下位領域が載っているかだけを比べる（B261）。頂点は id でなく座標で比べる（id を付け替えただけの錨を同じと読む）。
  * 座標は「同じ点か」で比べる（`samePointKey`。開発ガイド §5.107）: 同じ点の体は表記が 2 通り（経度 180 と -180）・
  * 末尾の桁が 2 通り（目盛りの外と目盛りの上）あり、分割・結合が後ろの錨へ名前だけを替えて引き継ぐと、動かして
  * いない頂点の体が錨のあいだで書き方だけ違う形になる。それを中身の違いと読むと、帳簿のために割っただけの錨を
  * 利用者の記録に数える。
  * 所属は `parentId` を渡す（{@link recordChangeFlags} が、上位領域が居ないので外れただけの所属を前の所属に読み替える）。
- * `besidesShape` が真なら、形（面の輪・線と点の頂点）を入れない。
+ * `besidesShape` が真なら、形（面の輪・線と点の頂点）と下位領域を入れない（理由は {@link recordChangeFlags}）。
  */
 function recordContentKey(
   entry: AnchorEntry,
@@ -1979,8 +2025,9 @@ function recordContentKey(
   };
   // 所属は地物の欄から外して先頭に置く（読み替えた所属と、欄の並びの違いで食い違わないように）。
   return JSON.stringify([parentId ?? null, self], (key, value: unknown) => {
-    if (key === 'childIds' || key === 'parentId') return undefined;
-    if (besidesShape && (key === 'shape' || key === 'vertexIds' || key === 'vertexId')) return undefined;
+    if (key === 'parentId') return undefined;
+    if (besidesShape && (key === 'childIds' || key === 'shape' || key === 'vertexIds' || key === 'vertexId')) return undefined;
+    if (key === 'childIds' && Array.isArray(value)) return [...new Set(value.map(String))].sort();
     if (key === 'vertexIds' && Array.isArray(value)) return value.map(coordOf);
     if (key === 'vertexId') return coordOf(value);
     return value;
@@ -1990,13 +2037,14 @@ function recordContentKey(
 /**
  * 地物 `featureId` の記録の並び `entries`（自分の系列）の各錨が、**中身の変わる記録**か
  * （B218・B246）。偽の錨は、アプリがほかの操作の帳簿のために割っただけの錨（中身が前の錨と同じ）で、利用者が
- * その年に書いた記録ではない。真になるのは、最初の錨、時間的飛び地の後の錨、前の錨と中身が違う錨。
+ * その年に書いた記録ではない。真になるのは、最初の錨、時間的飛び地の後の錨、前の錨と中身が違う錨。下位領域が加わった・
+ * 抜けた（終わったものも）ことだけが違う錨も真（B261。所有者の裁定）。
  * **地物が載っていない錨は偽**（B287）。形を無くした年の、中身の無い錨（頂点の削除・最後の外周の削除の確定が
  * 残す）で、その年から地物が居ないことを言うだけの記録。数えると、結合のダイアログの一覧が地物の
  * 居ない年を言い、終わらせる予告がその錨を「一緒に終わる記録」と数える。その後に地物がまた載る錨は、
  * 前の中身（空）と違うので真。
  *
- * 中身は {@link recordContentKey}（子の並びを除き、頂点は座標で比べる）。所属は、印（`topLevelByUser`）の無い
+ * 中身は {@link recordContentKey}（下位領域は並べた順によらず、頂点は座標で比べる）。所属は、印（`topLevelByUser`）の無い
  * 最上位で、前の錨の上位領域がその年に居ない（`histories` で数える）なら、前の所属のままと読む（B191 段階 4
  * 以前の旧記録で、「この年で終了する」・親の居ない年に所属を外す確定が割った錨。所属変更の
  * 引き継ぎ `parent-carry.ts` が続きとみなす記録と同じ）。
@@ -2005,8 +2053,9 @@ function recordContentKey(
  * 後の年の錨の一覧・確定（`merge/later-anchors.ts`）が同じ 1 本で見分ける（教訓 §5.44）。純粋。
  *
  * `besidesShape` が真なら、**形のほかの中身**（名前・種別・色・作業メモ・所属など）が変わる記録だけを真にする。形だけが
- * 前の錨と違う錨は偽。合体（結合）の結果地物は主体の形の変化だけを引き継ぐので、ダイアログが、形と一緒に無くなる中身の
- * ある年を見分けるのに使う。
+ * 前の錨と違う錨は偽。合体（結合）の結果地物は主体の形の変化を引き継ぐので、ダイアログが、形の変化だけが引き継がれ、ほかの
+ * 中身が無くなる年を見分けるのに使う。下位領域の出入りだけが違う錨も偽: 消える地物の下位領域は結果地物の下へ移り、出入りも
+ * 引き継がれる（B262）ので、真にすると「引き継がれるのは形の変化だけ」が事実と違う。
  */
 export function recordChangeFlags(
   entries: readonly AnchorEntry[],
@@ -2094,9 +2143,12 @@ export function planEnding(
       laterParents.set(parentId, e.start);
     }
   });
-  const childrenThen = new Set(childrenAt(existingChildIntervals(getIndex(), featureId), at, calendar));
+  const childrenBefore = existingChildIntervals(getIndex(), featureId);
+  const childrenThen = new Set(childrenAt(childrenBefore, at, calendar));
   const promoted = result.promoted.filter((id) => childrenThen.has(id));
-  const returning = reappears === undefined || promoted.length === 0 ? new Set<FeatureId>() : new Set(
+  const laterChildren = laterChildrenLeftTopLevel(childrenBefore, featureId, at, getIndex(), getFinalIndex, calendar);
+  const laterOnly = new Set(laterChildren.map((c) => c.featureId).filter((id) => !promoted.includes(id)));
+  const returning = reappears === undefined || promoted.length + laterOnly.size === 0 ? new Set<FeatureId>() : new Set(
     childrenAt(existingChildIntervals(getFinalIndex(), featureId), reappears.start, calendar),
   );
   return {
@@ -2106,5 +2158,7 @@ export function planEnding(
     trimmedLaterRecords,
     cascaded: result.cascaded,
     laterAffiliations: [...laterParents].map(([parentId, from]) => ({ parentId, from })),
+    laterChildren,
+    returningLaterChildCount: [...laterOnly].filter((id) => returning.has(id)).length,
   };
 }
