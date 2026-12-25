@@ -20,10 +20,17 @@ export interface LongPressHandlers {
 /**
  * Returns pointer handlers that invoke `action` once immediately on press, then
  * repeatedly while held. All timers are torn down on release / leave / unmount.
+ * `onHoldChange` は、押したとき（最初の `action` より前）に真、終わったときに偽で 1 回ずつ呼ぶ。
  */
-export function useLongPress(action: () => void): LongPressHandlers {
+export function useLongPress(
+  action: () => void,
+  onHoldChange: (held: boolean) => void,
+): LongPressHandlers {
   const actionRef = useRef(action);
   actionRef.current = action;
+  const onHoldChangeRef = useRef(onHoldChange);
+  onHoldChangeRef.current = onHoldChange;
+  const heldRef = useRef(false);
 
   const delayRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -37,12 +44,18 @@ export function useLongPress(action: () => void): LongPressHandlers {
       clearInterval(intervalRef.current);
       intervalRef.current = null;
     }
+    // ボタンの上を通り過ぎただけでも pointerleave は来る。
+    if (!heldRef.current) return;
+    heldRef.current = false;
+    onHoldChangeRef.current(false);
   }, []);
 
   const start = useCallback(() => {
+    stop();
+    heldRef.current = true;
+    onHoldChangeRef.current(true);
     // Immediate single step (covers plain click without a hold).
     actionRef.current();
-    stop();
     delayRef.current = setTimeout(() => {
       intervalRef.current = setInterval(() => {
         actionRef.current();
