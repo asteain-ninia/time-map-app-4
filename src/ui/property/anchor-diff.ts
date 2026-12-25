@@ -30,6 +30,8 @@ import {
 import { samePointAcrossSeam } from '../../domain/geo/seam';
 import type { FeatureId } from '../../domain/ids';
 
+import { formatThisTime } from '../timeline/time-display';
+
 import { ANCHOR_DIFF_STRINGS } from './messages';
 
 /** 変わったものの種類。分岐識別子は定数を経由する（教訓 5.19）。 */
@@ -286,7 +288,7 @@ export function diffSentence(
   parentNames: ParentNameResolvers = NO_PARENT_NAMES,
 ): string {
   const changes = changesBetween(previous, current, featureId, parentNames);
-  if (changes.length === 0) return ANCHOR_DIFF_STRINGS.noChange;
+  if (changes.length === 0) return ANCHOR_DIFF_STRINGS.noChange(formatThisTime(current.start));
   return changes.map(changeSentence).join(ANCHOR_DIFF_STRINGS.separator);
 }
 

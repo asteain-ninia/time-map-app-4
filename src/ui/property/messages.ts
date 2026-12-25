@@ -400,8 +400,8 @@ export const PROPERTY_STRINGS = {
    * 集約地物の歴史の錨が、同じ地物が末端地物として居た年などへ広がり、そこに下位領域が居ない（B74 の直し残し 6-d）。
    * `from` は下位領域の無い集約地物になる最初の年。
    */
-  intervalAggregateWithoutChildren: (from: string): string =>
-    `${from}からの年にはこの地物の下位領域が存在しないため、集約地物の歴史の錨をその年まで広げられません。下位領域がない年は、末端地物の歴史の錨で表現してください。`,
+  intervalAggregateWithoutChildren: (from: string, thatTime: string): string =>
+    `${from}からの年にはこの地物の下位領域が存在しないため、集約地物の歴史の錨を${thatTime}まで広げられません。下位領域がない年は、末端地物の歴史の錨で表現してください。`,
   /**
    * 同じく、存続期間を直せない理由: 編集で所属の変わった年に、この地物の上位領域になる地物がこの地物の下（下位領域、
    * またはその下）に居ることになる（B346。`domain/affiliation/interval-parent-cycle.ts`）。`year` はそうなる最初の年、
@@ -687,7 +687,7 @@ export const ANCHOR_DIFF_STRINGS = {
    * 同じ広さになった**（B1）ので、ここに残るのは本当に「値を変えずに作った錨」だけである
    * （Ctrl+K で「この年から同じ姿が続く」を記録したときの行）。
    */
-  noChange: 'この年から同じ状態が継続することを記録しました',
+  noChange: (thisTime: string): string => `${thisTime}から同じ状態が継続することを記録しました`,
   appeared: (name: string): string => `記録の開始: ${name}`,
   disappeared: (name: string): string => `${name} がこの記録から外れました`,
   name: (before: string, after: string): string => `名前の変更: ${before} → ${after}`,
@@ -725,7 +725,7 @@ export const PROPERTY_TEXT = {
   detailNo: 'いいえ',
   /** 保存できなかったとき（`PropertyPanel.tsx`。`saveFailedPrefix` のうしろ）。 */
   saveFailedTargetUnresolved: '編集対象を特定できません。',
-  saveFailedNotThisYear: 'この年には保存できません。',
+  saveFailedNotThisTime: (thisTime: string): string => `${thisTime}には保存できません。`,
   /** 影響の一覧を出す口が無いとき（`PropertyPanel.tsx`。開発の取り違えでしか起きない）。 */
   deleteImpactPortMissing: '影響の一覧を作成できません（内部の接続エラー）。',
   /** 素性の保存を当てられなかったとき（`property/usePropertyEditing.ts` の `dispatchEdit`）。 */
@@ -742,7 +742,8 @@ export const PROPERTY_TEXT = {
    * 消しても記録が変わらない歴史の錨を消そうとした（B255 の残り）。下位領域の一覧だけが 1 つ前と違う集約地物の
    * 歴史の錨で、消しても同じ年に同じ記録がまたできる。1 手として積まない。
    */
-  intervalDeleteChangesNothing: 'この年の歴史の錨には下位領域の出入りが記録されているため、削除できません。',
+  intervalDeleteChangesNothing: (thisTime: string): string =>
+    `${thisTime}の歴史の錨には下位領域の出入りが記録されているため、削除できません。`,
   /**
    * 延ばした期間のうち下位領域の居ない区間を末端地物にしようとしたが、隣の年の下位領域を合わせた形が作れない
    * （B74。`domain/affiliation/aggregate-leaf-period.ts`）。

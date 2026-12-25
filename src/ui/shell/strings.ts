@@ -548,7 +548,7 @@ export const SIDEBAR_CONTENT_STRINGS = {
   quickEditNoTarget: (at: string): string =>
     `${at}にはその地物が存在しないため編集できません。存在する年へ移動してください。`,
   /** 一覧のその場編集が、その年には保存できないとき。 */
-  quickEditNotSavable: 'この年には保存できません。',
+  quickEditNotSavable: (thisTime: string): string => `${thisTime}には保存できません。`,
 } as const;
 
 /**
@@ -585,8 +585,9 @@ export const DISPLAY_CONTROL_STRINGS = {
   /** Title/hint for the disabled 深掘り button (why it is disabled). */
   focusNoTargetHint: '地物を選択すると、その上位領域と下位領域だけを別の深さで表示できます',
   /** 選んだ地物が、いま見ている年に存在しないとき（名前の代わりに言う。1-9）。 */
-  focusAbsentLabel: '選択中の地物はこの年に存在しません',
-  focusAbsentHint: '選択中の地物はこの年に存在しないため、上位領域と下位領域のみの表示はできません。地物が存在する年へ移動してください',
+  focusAbsentLabel: (thisTime: string): string => `選択中の地物は${thisTime}に存在しません`,
+  focusAbsentHint: (thisTime: string): string =>
+    `選択中の地物は${thisTime}に存在しないため、上位領域と下位領域のみの表示はできません。地物が存在する年へ移動してください`,
   /** 深さの ＋ / − ボタンの読み上げ名（画面には記号しか出ない）。 */
   globalDepthDownLabel: '深さを下げる',
   globalDepthUpLabel: '深さを上げる',

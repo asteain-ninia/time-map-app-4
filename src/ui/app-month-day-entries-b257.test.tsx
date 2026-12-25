@@ -27,10 +27,11 @@ import { readRailObservation } from './e2e/rail-observation';
 import { buildEmptyProject } from './file-ops/save-context';
 import { toPersistedUiSettings } from './file-ops/ui-settings-bridge';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
-import { PROPERTY_STRINGS } from './property/messages';
+import { PROPERTY_STRINGS, PROPERTY_TEXT } from './property/messages';
+import { SIDEBAR_CONTENT_STRINGS } from './shell/strings';
 import { DEFAULT_PROJECT_SETTINGS } from './state/settings';
 import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
-import { formatTimePoint } from './timeline/time-display';
+import { formatThisTime, formatTimePoint } from './timeline/time-display';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('./state/store', async (importActual) => {
@@ -522,6 +523,56 @@ describe('確定した時点を指す文は、年の途中なら月日まで言�
     await app.key('Delete', { code: 'Delete' });
     expect(app.text('vertex-delete-impact')).toContain(
       `「キュー」は下位領域をすべて失うため、${words}から存在しなくなります。`,
+    );
+  });
+
+  it.each([
+    ['年ちょうど', timePointYear(1200), 'この年', '1200年'],
+    ['1月1日と書いた時点', timePointYearMonthDay(1200, 1, 1), 'この年', '1200年1月1日'],
+    ['月日つき', JULY_1, '1200年7月1日', '1200年7月1日'],
+  ])('値を変えていないときの保存の案内: %s', async (_label, at, words, label) => {
+    const app = await editingAt(at);
+    const note = `値が変更されていません。${words}に歴史の錨だけを作成する場合は、［${label}に錨を作成］を押してください。`;
+    expect(app.text('save-no-change-note')).toBe(note);
+    expect(screen.getByTestId('save-no-change-note').title).toBe(note);
+  });
+
+  it.each(CASES)('保存できない時点を言う予備の文: %s', (_label, at, words) => {
+    expect(PROPERTY_TEXT.saveFailedNotThisTime(formatThisTime(at))).toBe(`${words}には保存できません。`);
+    expect(SIDEBAR_CONTENT_STRINGS.quickEditNotSavable(formatThisTime(at))).toBe(`${words}には保存できません。`);
+  });
+
+  it.each(CASES)('値を変えずに作った歴史の錨の行: %s', async (_label, at, words) => {
+    const app = await editingAt(at);
+    await app.key('k', { ctrlKey: true, code: 'KeyK' });
+    expect(bodyText()).toContain(`${words}から同じ状態が継続することを記録しました`);
+  });
+
+  it.each(CASES)('下位領域の出入りだけを記録した歴史の錨を削除できない理由: %s', async (_label, at, words) => {
+    const app = await editingAt(at, null);
+    await openReparent(app, [5, 35]);
+    await app.click('reparent-parent-none');
+    await waitFor(() => expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+    await app.click('reparent-options-confirm');
+    await waitFor(() => expect(app.has('reparent-options-dialog')).toBe(false));
+    await app.click('tool-edit.select');
+    act(() => app.store.getState().setActiveFeature(fid('p')));
+    await app.flush();
+    const id = app.store.getState().domain.histories.find((h) => h.featureId === fid('p'))!
+      .series.entries.find((e) => compare(e.start, at, CAL) === 0)!.anchor.id;
+    await app.click(`anchor-row-${id}`);
+    await app.click(`anchor-interval-delete-${id}`);
+    expect(bodyText()).toContain(
+      `${words}の歴史の錨には下位領域の出入りが記録されているため、削除できません。`,
+    );
+  });
+
+  it.each(CASES)('存在しない地物を選んでいるときの「上位・下位領域のみ表示」: %s', async (_label, at, words) => {
+    const app = await editingAt(at);
+    await app.click('end-here');
+    expect(app.text('depth-focus-apply')).toBe(`選択中の地物は${words}に存在しません`);
+    expect(screen.getByTestId('depth-focus-apply').title).toBe(
+      `選択中の地物は${words}に存在しないため、上位領域と下位領域のみの表示はできません。地物が存在する年へ移動してください`,
     );
   });
 });

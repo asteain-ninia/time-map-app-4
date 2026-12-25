@@ -1092,7 +1092,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       }
       if (editPlan.editTime === null) {
         setMessage(
-          `${PROPERTY_STRINGS.saveFailedPrefix}${editPlan.reason ?? PROPERTY_TEXT.saveFailedNotThisYear}`,
+          `${PROPERTY_STRINGS.saveFailedPrefix}${editPlan.reason ?? PROPERTY_TEXT.saveFailedNotThisTime(formatThisTime(currentTime))}`,
         );
         return;
       }
@@ -1418,12 +1418,12 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           data-testid="save-no-change-note"
           title={
             editPlan.kind === EDIT_PLAN_KIND.NewAnchor
-              ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatTimePoint(currentTime))
+              ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatTimePoint(currentTime), formatThisTime(currentTime))
               : EDIT_PLAN_STRINGS.noChangeNote
           }
         >
           {editPlan.kind === EDIT_PLAN_KIND.NewAnchor
-            ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatTimePoint(currentTime))
+            ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatTimePoint(currentTime), formatThisTime(currentTime))
             : EDIT_PLAN_STRINGS.noChangeNote}
         </p>
       )}

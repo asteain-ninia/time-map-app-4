@@ -99,7 +99,7 @@ export function GlobalDepthPanel(props: {
       maxDepth={maxDepth}
       onGlobalDepth={onGlobalDepth}
       activeFeatureLabel={focusTarget.label}
-      activeFeatureAbsent={focusTarget.absent}
+      activeFeatureAbsentAt={focusTarget.absent ? currentTime : null}
       focusActive={displayControl.focus.originId !== null}
       focusDepth={displayControl.focus.depth}
       focusEmphasize={displayControl.focus.emphasize}

@@ -329,7 +329,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       snapshotSize: governing?.effectiveSize ?? null,
     });
     if (plan.editTime === null) {
-      return plan.reason ?? SIDEBAR_CONTENT_STRINGS.quickEditNotSavable;
+      return plan.reason ?? SIDEBAR_CONTENT_STRINGS.quickEditNotSavable(formatThisTime(time));
     }
     const values = { ...valuesFromFeature(feature), ...patch };
     // 教訓 5.24: 値が同じなら dispatch しない（幽霊の取り消しを作らない）。

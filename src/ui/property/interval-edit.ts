@@ -17,7 +17,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import { featureByIdAt, liveExistenceIndex } from '../live-lookup';
-import { formatTimePoint } from '../timeline/time-display';
+import { formatThatTime, formatThisTime, formatTimePoint } from '../timeline/time-display';
 import { ymdErrorMessage } from '../timeline/ymd-draft';
 
 import {
@@ -134,7 +134,7 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
   if (reason.code === 'noChange') return PROPERTY_TEXT.intervalNoChange;
   if (reason.code === 'startLeavesRecordsUnchanged') return PROPERTY_TEXT.intervalStartLeavesRecordsUnchanged;
   // 消しても記録が変わらない歴史の錨（B255 の残り）。理由がそのまま文なので「変更できません」を付けない。
-  if (reason.code === 'deleteChangesNothing') return PROPERTY_TEXT.intervalDeleteChangesNothing;
+  if (reason.code === 'deleteChangesNothing') return PROPERTY_TEXT.intervalDeleteChangesNothing(formatThisTime(reason.at));
   // 動かしても記録が変わらない（問 2 の段 Q2-12a）。消す側と同じく「変更できません」を付けない。
   if (reason.code === 'startChangesNothing') return PROPERTY_STRINGS.intervalStartChangesNothing(formatTimePoint(reason.at));
   // 片方ずつなら変えられるので「変更できません」を付けない。
@@ -165,7 +165,7 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
       case 'leafPeriodFormerChildrenPresent':
         return PROPERTY_TEXT.intervalLeafPeriodFormerChildrenPresent;
       case 'aggregateWithoutChildren':
-        return PROPERTY_STRINGS.intervalAggregateWithoutChildren(formatTimePoint(reason.from));
+        return PROPERTY_STRINGS.intervalAggregateWithoutChildren(formatTimePoint(reason.from), formatThatTime(reason.from));
       case 'parentBelowSelf':
         return PROPERTY_STRINGS.intervalParentBelowSelf(formatTimePoint(reason.at), reason.parentName);
       case 'parentLeafWithChildren':
