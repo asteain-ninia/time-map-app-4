@@ -34,7 +34,7 @@ import { deriveSelectedColor, parseHex, rgbToHex } from './color-math';
 import { baseColorCount, colorAtIndex, type Palette } from './palette';
 
 /** 色の表記ゆれ（大文字・3桁）を吸収した比較用の形。読めない文字列はそのまま。 */
-function canonicalColor(color: string): string {
+export function canonicalColor(color: string): string {
   const rgb = parseHex(color);
   return rgb === null ? color : rgbToHex(rgb.r, rgb.g, rgb.b);
 }

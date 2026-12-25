@@ -211,7 +211,22 @@ export function maybeComposeAutoRecolor(
     transition,
     palettes,
     domainRootColorPort(time, calendar, featuresColoredIntoLaterAnchors(command, baseline, postRoot)),
+    undefined,
+    arrivedFeatures(baseline, previousFeatures, currentFeatures),
   );
+}
+
+/** この確定で `time` に居るようになった地物のうち、確定の前から（ほかの年に）記録のあるもの。 */
+function arrivedFeatures(
+  baseline: DomainRoot,
+  previous: readonly Feature[],
+  current: readonly Feature[],
+): ReadonlySet<FeatureId> {
+  const present = new Set<FeatureId>(previous.map((f) => f.id));
+  const arrived = new Set<FeatureId>(current.filter((f) => !present.has(f.id)).map((f) => f.id));
+  if (arrived.size === 0) return arrived;
+  const known = new Set<FeatureId>(baseline.histories.map((h) => h.featureId));
+  return new Set([...arrived].filter((id) => known.has(id)));
 }
 
 /**
