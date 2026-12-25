@@ -95,6 +95,13 @@ describe('素性欄は「見出し／本文／保存列」の 3 段で、重な�
   });
 });
 
+describe('B597: 赤い文字は誤りのときだけ', () => {
+  it('値を変えていないだけの知らせは、説明の色で出す', () => {
+    expect(decl(ruleBody('.property-panel__save-note'), 'color')).toBe('var(--c-text-muted)');
+    expect(decl(ruleBody('.property-panel__save-reason'), 'color')).toContain('--c-danger');
+  });
+});
+
 describe('見出しと編集時刻バッジ（設計書 §C.6）', () => {
   it('バッジの高さは固定（行き先が変わっても寸法が動かない）', () => {
     // 中身で高さが動くと下のフォームが上下に跳ねる（K-3 と同じ型の事故）。

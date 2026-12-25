@@ -2009,6 +2009,11 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
     expect(screen.getByTestId('save-no-change-note')).toHaveTextContent('1000年に錨を作成');
   });
 
+  it('値を変えていないだけの知らせは、誤りの赤い段落（save-reason）にしない（B597）', () => {
+    renderCarry(1000);
+    expect(screen.getByTestId('save-no-change-note')).toHaveClass('property-panel__save-note', { exact: true });
+  });
+
   it('上書きになる年では、代わりの一手に「錨を作る」を出さない（起きないことを言わない）', () => {
     renderCarry(2000);
     expect(screen.getByTestId('save-button')).toBeDisabled();

@@ -1414,7 +1414,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           一手（この年に錨だけ作る）を文字で出す。 */}
       {editable && editPlan.savable && !valuesChanged && !intervalReading.changed && (
         <p
-          className="property-panel__save-reason"
+          className="property-panel__save-note"
           data-testid="save-no-change-note"
           title={
             editPlan.kind === EDIT_PLAN_KIND.NewAnchor

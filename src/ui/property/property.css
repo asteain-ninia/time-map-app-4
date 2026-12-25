@@ -193,12 +193,13 @@
   cursor: pointer;
 }
 
-/* 押せない理由は **脇に常時** 出す（設計書 §D.3 / §H.5）。 */
-.property-panel__save-reason {
+/* 押せない理由は **脇に常時** 出す（設計書 §D.3 / §H.5）。まだ何も変えていないだけの
+ * `save-note` は誤りではないので、赤にせず説明の色で出す（B597）。 */
+.property-panel__save-reason,
+.property-panel__save-note {
   margin: 0;
   font-size: var(--font-size-small);
   line-height: 1.5;
-  color: var(--c-danger, #c0392b);
   /* **1 行に収める**（2026-09-05、増分 4 の手直し）。この段落は保存列の中に居る。
    * 2 行になると保存列が 100px 近くになり、上端の見出し（2 行で 76px）と合わせて器の
    * 高さをほとんど食い、そのぶん本文の取り分が縮む（3 段の flex、教訓 5.61）。全文は
@@ -206,6 +207,14 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.property-panel__save-reason {
+  color: var(--c-danger, #c0392b);
+}
+
+.property-panel__save-note {
+  color: var(--c-text-muted);
 }
 
 .property-panel__guidance {
