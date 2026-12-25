@@ -49,6 +49,7 @@ import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { absentAggregates } from '../../domain/hierarchy/existence';
 import { buildForest, directChildIds, walkToRoot } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
+import type { TimePoint } from '../../domain/time/time-point';
 import { defaultDirectDomainName } from '../../domain/promotion/direct-domain';
 
 import {
@@ -106,6 +107,8 @@ export interface ReparentOptionsDialogProps {
   ) => void;
   /** 板を閉じる（選んだ地物は保つ）。 */
   readonly onCancel: () => void;
+  /** いま選んでいる行き先の呼び名（選んでいなければ `parentUnset`）。オプションバーの対象欄が出す。 */
+  readonly onDestinationChange?: (label: string) => void;
   /** 「板が出ている」と名乗る口（司令塔の決定 (13)）。 */
   readonly onModalChange?: (open: boolean) => void;
   /**
@@ -126,6 +129,7 @@ export interface ReparentOptionsDialogProps {
     targetIds: readonly FeatureId[],
     features: readonly Feature[],
     carryAcrossAbsence?: CarryAcrossAbsence,
+    removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
   ) => readonly string[];
   /**
    * 引き継ぎが形だけ無い期間を越える所の知らせ（B389）。空でないときだけ
@@ -235,6 +239,17 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     },
     [candidateFeatures, absentIds, recordedNameOf],
   );
+
+  const onDestinationChange = props.onDestinationChange;
+  const destinationLabel =
+    choice === REPARENT_CHOICE.None
+      ? REPARENT_STRINGS.parentDetached
+      : choice === REPARENT_CHOICE.Create
+        ? newName.trim() || REPARENT_TEXT.newAggregateWithoutName
+        : (nameOf(existingParentId) ?? REPARENT_STRINGS.parentUnset);
+  useEffect(() => {
+    onDestinationChange?.(destinationLabel);
+  }, [onDestinationChange, destinationLabel]);
 
   /** いま選んでいる決定（3 択 → `ParentDecision`）。不足があれば null。 */
   const decision = useMemo<ParentDecision | null>(() => {
@@ -367,15 +382,6 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   }, [cycleNotice, carryDestinationKey, movedIds, decisionFeatures]);
   /** 選んでいる行き先へ移せない理由（あれば［所属を変更］を押せない）。 */
   const refusalLine = ineligibleLine ?? cycleLine;
-  const carryLines = useMemo<readonly string[]>(() => {
-    if (carryNotice === undefined || carryDestinationKey === null || cycleLine !== null) return [];
-    return carryNotice(
-      JSON.parse(carryDestinationKey) as CarryDestination,
-      movedIds,
-      decisionFeatures,
-      carryAcrossAbsence,
-    );
-  }, [carryNotice, carryDestinationKey, cycleLine, movedIds, decisionFeatures, carryAcrossAbsence]);
   const absenceCrossingNotice = props.absenceCrossingNotice;
   const absenceCrossingLines = useMemo<readonly string[]>(() => {
     if (absenceCrossingNotice === undefined || carryDestinationKey === null || cycleLine !== null)
@@ -450,6 +456,17 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   /** 試した確定で実際に起きること（B469）。試しが済むまでと、試せないときは null で、記録の前の見込みを言う。 */
   const presented=previewPending ? null : previewResult?.presentation ?? null;
   const outcome=previewRequest!==null && presented!==null && 'outcome' in presented ? presented.outcome : null;
+  const removedRecords=outcome?.removedRecords;
+  const carryLines = useMemo<readonly string[]>(() => {
+    if (carryNotice === undefined || carryDestinationKey === null || cycleLine !== null) return [];
+    return carryNotice(
+      JSON.parse(carryDestinationKey) as CarryDestination,
+      movedIds,
+      decisionFeatures,
+      carryAcrossAbsence,
+      ...(removedRecords === undefined ? [] : [removedRecords] as const),
+    );
+  }, [carryNotice, carryDestinationKey, cycleLine, movedIds, decisionFeatures, carryAcrossAbsence, removedRecords]);
 
   // 木と後の年の不在の説明も、名前だけを直した描画では数え直さない。
   const previewForest=useMemo(()=>buildForest(features),[features]);
@@ -757,7 +774,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
             />
             {REPARENT_STRINGS.parentNone}
           </label>
-          {choice === REPARENT_CHOICE.None && (
+          {choice === REPARENT_CHOICE.None && movedIds.length > 0 && (
             <p className="reparent-options-dialog__warning" data-testid="reparent-detach-confirm">
               {REPARENT_STRINGS.detachConfirmBody}
             </p>

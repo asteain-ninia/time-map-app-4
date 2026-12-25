@@ -45,6 +45,7 @@ export interface ToolPreviewNotices {
     targetIds: readonly FeatureId[],
     features: readonly Feature[],
     carryAcrossAbsence?: CarryAcrossAbsence,
+    removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
   ) => readonly string[];
   readonly reparentAbsenceCrossingNoticeOf: (
     destination: CarryDestination,
@@ -205,6 +206,7 @@ export function useToolPreviewNotices(
       targetIds: readonly FeatureId[],
       features: readonly Feature[],
       carryAcrossAbsence?: CarryAcrossAbsence,
+      removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
     ): readonly string[] => {
       const s = store.getState();
       return reparentCarryNotice(
@@ -215,6 +217,7 @@ export function useToolPreviewNotices(
         s.currentTime,
         calendar,
         carryAcrossAbsence,
+        removedRecords,
       );
     },
     [store, calendar],

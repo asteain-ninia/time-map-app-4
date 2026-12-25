@@ -325,7 +325,7 @@ describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B2
   it('確定を試して残りの領域が生じないと分かれば、直轄領ができるとは言わない（B469）', async () => {
     mount({
       initialParentId: asFeatureId('lone'),
-      recordPreview: () => ({ records: () => [], outcome: { directDomainOwners: new Set<FeatureId>(), lines: [] } }),
+      recordPreview: () => ({ records: () => [], outcome: { directDomainOwners: new Set<FeatureId>(), removedRecords: new Map(), lines: [] } }),
     });
     await waitFor(() =>
       expect(screen.getByTestId('reparent-preview').textContent).toContain(

@@ -62,6 +62,7 @@ function yearLabels(times: readonly TimePoint[], calendar: Calendar): string[] {
  * `features` は確定の提案に渡すのと同じ、`at` の年の地物（`affiliation/candidates.ts` の `featuresWithDestination`。
  * ダイアログの「自動で消えます」の行と同じもの）。記録の断面の全部を渡すと、選んでいない存在しない集約地物まで
  * 「自動で消える」と数える。
+ * `removedRecords` は、確定を試して無くなると分かった記録（{@link ReparentOutcome}）。その年は、引き継ぐ年として言わない。
  */
 export function reparentCarryNotice(
   histories: readonly FeatureHistory[],
@@ -71,6 +72,7 @@ export function reparentCarryNotice(
   at: TimePoint,
   calendar: Calendar,
   carryAcrossAbsence?: CarryAcrossAbsence,
+  removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
 ): readonly string[] {
   if (targetIds.length === 0) return [];
   const plans = planParentCarry(histories, targetIds, destination, at, calendar, undefined, {
@@ -96,7 +98,11 @@ export function reparentCarryNotice(
   // （まとめて言うと、同じ年に「適用する」と「維持する」が並ぶ。B469）。
   const ranges = new Map<string, { carried: string[]; stops: string[]; names: string[] }>();
   for (const p of plans) {
-    const carried = yearLabels(carriedOf(p), calendar);
+    const removed = removedRecords?.get(p.targetId) ?? [];
+    const carried = yearLabels(
+      carriedOf(p).filter((year) => !removed.some((r) => compare(r, year, calendar) === 0)),
+      calendar,
+    );
     const stops = p.stopsAt === null ? [] : [formatTimePoint(p.stopsAt)];
     const key = JSON.stringify([carried, stops]);
     const range = ranges.get(key) ?? { carried, stops, names: [] };

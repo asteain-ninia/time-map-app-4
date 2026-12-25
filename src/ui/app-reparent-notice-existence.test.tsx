@@ -228,6 +228,58 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
     expect(featuresAt(after, timePointYear(1200)).map((f) => f.parentId)).toEqual([undefined, undefined]);
   });
 
+  it.each([
+    { label: '全部の年が消える', third: '乙', years: null },
+    { label: '1700 年だけ残る', third: '新乙', years: '1700年' },
+  ])('確定でまとめられて消える記録の年は、変更後の所属を適用する年として言わない: $label', async ({ third, years }) => {
+    const app = await open([
+      history('y', [
+        { year: 1000, end: 1500, features: [withName(Y.feature, '乙')], vertices: Y.vertices },
+        { year: 1500, end: 1700, features: [withName(Y.feature, '乙')], vertices: Y.vertices },
+        { year: 1700, features: [withName(Y.feature, third)], vertices: Y.vertices },
+      ]),
+      leafRecords(C, '丙', [[1000, NONE, 'p']]),
+      aggregateRecords('p', '国', [[1000, NONE, ['c']]]),
+    ], ['y']);
+    await under(app);
+    const lines = await preview();
+    expect(lines).toContain('「乙」から1500年の記録を削除します。');
+    expect(lines.filter((line) => line.includes('変更後の所属を適用します'))).toEqual(
+      years === null ? [] : [`移動する地物の、より新しい記録（${years}）でも、同様に変更後の所属を適用します。`],
+    );
+    const after = await confirm(app);
+    const starts = after.histories.find((h) => h.featureId === fid('y'))?.series.entries.map((e) => e.start.year);
+    expect(starts).toEqual(years === null ? [1000, 1200] : [1000, 1200, 1700]);
+    expect(featuresAt(after, timePointYear(1800)).find((f) => f.id === fid('y'))?.parentId).toBe(fid('p'));
+  });
+
+  it('移す地物が 1 件も無ければ、所属しなくなるとは言わない', async () => {
+    const app = await open([
+      history('x', [{ year: 1000, features: [{ ...withName(X.feature, '甲'), topLevelByUser: true }], vertices: X.vertices }]),
+    ], ['x']);
+    await app.click('reparent-parent-none');
+    expect(app.text('reparent-preview')).toContain('「甲」はすでに最上位の地物です。');
+    expect(app.has('reparent-detach-confirm')).toBe(false);
+  });
+
+  it('オプションバーの対象欄は、ダイアログで選んでいる行き先を言う', async () => {
+    const app = await open([
+      leafRecords(X, '甲', [[1000, NONE]]),
+      leafRecords(C, '丙', [[1000, NONE, 'p']]),
+      aggregateRecords('p', '国', [[1000, NONE, ['c']]]),
+    ], ['x']);
+    const target = (): string => app.text('option-bar-target');
+    expect(target()).toContain('甲（末端地物） → 上位領域: ?');
+    await under(app);
+    expect(target()).toContain('甲（末端地物） → 上位領域: 国');
+    await app.click('reparent-parent-create');
+    expect(target()).toContain('甲（末端地物） → 上位領域: 新しい上位領域');
+    await create(app);
+    expect(target()).toContain('甲（末端地物） → 上位領域: 新国');
+    await app.click('reparent-parent-none');
+    expect(target()).toContain('甲（末端地物） → 上位領域: 最上位（所属なし）');
+  });
+
   it('移す地物の所属が置き場の終わりより前に戻るなら、置き場が終わるとは言わない', async () => {
     const app = await open([
       leafRecords(X, '甲', [[1000, 1500], [1500, NONE, 'r']]),

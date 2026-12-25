@@ -37,6 +37,7 @@ import type { EditProposal, ProcessResult } from '../../domain/consistency/index
 import type { Feature } from '../../domain/feature';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { stringTupleKey, type FeatureId } from '../../domain/ids';
+import type { TimePoint } from '../../domain/time/time-point';
 import type { AffiliationSnapshot } from '../../domain/editing/apply-affiliation-proposal';
 
 import { absentAggregates } from '../../domain/hierarchy/existence';
@@ -219,6 +220,7 @@ export interface ReparentToolControllerProps<S> {
         targetIds: readonly FeatureId[],
         features: readonly Feature[],
         carryAcrossAbsence?: CarryAcrossAbsence,
+        removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
       ) => readonly string[])
     | undefined;
   /** B466: 確定の試しを通った前後の根の記録を比較する口。 */
@@ -387,6 +389,8 @@ export function ReparentToolController<S>(
   // 役割ごと残してある（T-1: 役割で維持する）。
   const [optionsChoice, setOptionsChoice] = useState<ReparentChoice | null>(null);
   const optionsOpen = optionsChoice !== null;
+  /** ダイアログでいま選んでいる行き先の呼び名（オプションバーの対象欄に出す）。 */
+  const [optionsDestination, setOptionsDestination] = useState<string>(REPARENT_STRINGS.parentUnset);
 
   // 対象が消えたら板も畳む（教訓 5.2: 一時的な UI は全経路で捨てる）。対象を離す
   // Escape・［選択を解除］・道具を降りる・確定 ―― どれも対象が空になる。
@@ -672,7 +676,7 @@ export function ReparentToolController<S>(
     const target =
       names.length === 1 ? head : REPARENT_STRINGS.targetWithRest(head, names.length - 1);
     if (optionsOpen) {
-      return REPARENT_STRINGS.targetWithParent(target, REPARENT_STRINGS.parentDetached);
+      return REPARENT_STRINGS.targetWithParent(target, optionsDestination);
     }
     const parent =
       reparent.newParentId === null
@@ -684,6 +688,7 @@ export function ReparentToolController<S>(
     reparent.targetIds,
     reparent.newParentId,
     optionsOpen,
+    optionsDestination,
     resolveFeatures,
     reparentAbsentText,
     liveRevision,
@@ -863,6 +868,7 @@ export function ReparentToolController<S>(
           committing={deferred.busy}
           onConfirm={confirmFromDialog}
           onCancel={() => setOptionsChoice(null)}
+          onDestinationChange={setOptionsDestination}
         />
       )}
 

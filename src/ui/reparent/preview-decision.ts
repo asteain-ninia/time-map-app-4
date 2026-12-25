@@ -1,6 +1,7 @@
 import { PARENT_DECISION, type ParentDecision } from '../../domain/affiliation/decision';
 import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import type { FeatureId } from '../../domain/ids';
+import type { TimePoint } from '../../domain/time/time-point';
 
 // B466: 名前・種別は構造試行の鍵から外す。確定へこの仮名を渡さない。
 // 直轄領の仮名は、この確定で上書きが効く区間を結果の中で識別するためだけに使う。
@@ -29,6 +30,8 @@ export function structuralKey(decision: ParentDecision, options: ReparentCommitO
 export interface ReparentOutcome {
   /** 確定の年に直轄領を持つ上位領域。残りの領域が生じるかを、起きる前に言い切るのに使う。 */
   readonly directDomainOwners: ReadonlySet<FeatureId>;
+  /** 移す地物の、確定で前の記録にまとめられるなどして無くなる記録の始まり。引き継ぐ年として言わない。 */
+  readonly removedRecords: ReadonlyMap<FeatureId, readonly TimePoint[]>;
   /** 存在・種類の変化の文。 */
   readonly lines: readonly string[];
 }

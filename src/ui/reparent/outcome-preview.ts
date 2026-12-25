@@ -16,7 +16,7 @@ import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { idToString, type FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
-import { compare, isWithin } from '../../domain/time/normalized';
+import { compare, isWithin, normalize } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import { featuresAt } from '../live-lookup';
 import { formatTimePoint } from '../timeline/time-display';
@@ -98,10 +98,19 @@ export function reparentOutcome(
     }
   }
 
-  // 確定の年より新しい記録で、末端地物から集約地物に変わるもの。
+  // 移す地物の無くなる記録と、確定の年より新しい記録で末端地物から集約地物に変わるもの。
   const afterById = new Map(after.histories.map((h) => [h.featureId, h]));
+  const targets = new Set(snapshot.targetIds);
+  const removedRecords = new Map<FeatureId, readonly TimePoint[]>();
   for (const history of before.histories) {
     const next = afterById.get(history.featureId);
+    if (targets.has(history.featureId) && next !== history) {
+      const kept = new Set(next?.series.entries.map((e) => normalize(e.start, calendar)));
+      removedRecords.set(
+        history.featureId,
+        history.series.entries.flatMap((e) => (kept.has(normalize(e.start, calendar)) ? [] : [e.start])),
+      );
+    }
     if (next === undefined || next === history) continue;
     const years = history.series.entries.flatMap((entry) => {
       if (compare(entry.start, at, calendar) <= 0) return [];
@@ -117,5 +126,5 @@ export function reparentOutcome(
       lines.push(REPARENT_STRINGS.previewLaterAggregate(nameOf(history.featureId), years));
     }
   }
-  return { directDomainOwners, lines };
+  return { directDomainOwners, removedRecords, lines };
 }
