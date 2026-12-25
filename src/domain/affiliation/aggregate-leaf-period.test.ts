@@ -253,7 +253,7 @@ describe('B74-1 の 1・2: 開始年を前へ動かした期間は、下位領�
     expect(early?.kind).toBe(FEATURE_KIND.Leaf);
     expect(later?.kind).toBe(FEATURE_KIND.Aggregate);
     const fieldsOf = (f: Feature | undefined) =>
-      f === undefined ? undefined : Object.fromEntries(Object.entries(f).filter(([k]) => k !== 'kind' && k !== 'shape' && k !== 'childIds'));
+      f === undefined ? undefined : Object.fromEntries(Object.entries(f).filter(([k]) => k !== 'kind' && k !== 'shape'));
     expect(fieldsOf(early)).toEqual(fieldsOf(later));
     expect(fieldsOf(early)).toMatchObject({ kindLabel: '帝国', detailDocument: '作業メモ', referenceName: 'Roma' });
     // 形は 0 年の和と同じ（面積・飛び地の数・穴の数）。

@@ -22,6 +22,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { SURVEY_STRINGS } from '../src/ui/survey/strings';
 
 import { RING_BREAK_PHRASE_TEXT } from '../src/ui/strings';
+import { COMMAND_ID } from '../src/ui/shell/commands';
+import { APP_STRINGS, MENU_ITEM_LABELS } from '../src/ui/shell/strings';
 
 import {
   armVertexTool,
@@ -536,13 +538,28 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
       await openVertexCandidatesOnTinySquare(page);
       const featureId = await activeFeatureId(page);
       const before = await committedVertices(page, featureId);
+      const result = page.getByTestId('statusbar-result');
+      // 一覧の DOM が出てから名乗り（useDismissable）と大域の鍵盤の登録（useShortcuts）が走る。
+      // 所有者の印だけでも鍵盤のリスナーが替わる前の描画を拾いうる。開いた直後に止めるべき打鍵を
+      // 送らず、やり直す物の無い Ctrl+Y が「板が持っている」と断る文で登録の終わりを観測する。
+      // やり直せる記録が無いことを先に確かめ、観測中も実行できる編集は送らない。
+      await expect(page.getByTestId('app-can-redo')).toHaveText('0');
+      await expect(page.getByTestId('app-focus-owner')).toHaveText('popover');
+      await expect.poll(async () => {
+        await page.keyboard.press('Control+y');
+        return await result.textContent();
+      }).toContain(APP_STRINGS.shortcutBusyPopover(MENU_ITEM_LABELS[COMMAND_ID.EditRedo]));
+      await expect(page.getByTestId('vertex-candidates')).toBeVisible();
+      expect(changedVertexIds(before, await committedVertices(page, featureId))).toEqual([]);
+
       await page.keyboard.press('Delete');
-      await expect(page.getByTestId('statusbar-result')).toContainText('「削除」は現在使用できません');
-      await expect(page.getByTestId('statusbar-result')).toContainText('閉じてから');
+      await expect(result).toContainText('「削除」は現在使用できません');
+      await expect(result).toContainText('閉じてから');
       expect(changedVertexIds(before, await committedVertices(page, featureId))).toEqual([]);
       await page.keyboard.press('Control+z');
-      await expect(page.getByTestId('statusbar-result')).toContainText('「元に戻す」は現在使用できません');
+      await expect(result).toContainText('「元に戻す」は現在使用できません');
       await expect(page.getByTestId('vertex-candidates')).toBeVisible();
+      expect(changedVertexIds(before, await committedVertices(page, featureId))).toEqual([]);
     } finally {
       await app.close();
     }

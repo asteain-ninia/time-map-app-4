@@ -18,7 +18,8 @@ import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
 import { idToString, type AnchorId, type FeatureId, type VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
-import { compare } from '../time/normalized';
+import { compare, isWithin } from '../time/normalized';
+import type { TimeInterval } from './series-intervals';
 import { getVertex, type VertexStore } from '../vertex';
 
 /** 値の中のオブジェクトの欄を名前の順に並べ直した写し（`JSON.stringify` の結果が欄の並びに依らなくなる）。 */
@@ -113,6 +114,7 @@ export function absorbRepeatedAnchors(
   ownerId: FeatureId,
   calendar: Calendar,
   before: AnchorSeries | undefined,
+  onlyWithin?: TimeInterval,
 ): AnchorSeries {
   if (series.entries.length < 2) return series;
   const was = anchorsBefore(before, ownerId, calendar);
@@ -123,7 +125,9 @@ export function absorbRepeatedAnchors(
     const prev = out[out.length - 1];
     const own = was.get(entry.anchor.id);
     const untouchedRepeat = own !== undefined && own.repeated && own.key === key;
-    if (prev !== undefined && key !== undefined && key === prevKey && follows(prev, entry, calendar) && !untouchedRepeat) {
+    // B700: 錨編集では、選んだ錨の期間の外にある錨を前の錨に吸収しない。
+    const mayAbsorb = onlyWithin === undefined || isWithin(entry.start, onlyWithin.start, onlyWithin.end, calendar);
+    if (mayAbsorb && prev !== undefined && key !== undefined && key === prevKey && follows(prev, entry, calendar) && !untouchedRepeat) {
       out[out.length - 1] = { anchor: prev.anchor, start: prev.start, end: entry.end };
       return;
     }
@@ -138,12 +142,13 @@ export function absorbRepeatedAnchorsAfterEdit(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
   calendar: Calendar,
+  onlyWithin?: TimeInterval,
 ): readonly FeatureHistory[] {
   const seriesBefore = new Map(before.map((h) => [h.featureId, h.series]));
   return after.map((h) => {
     const was = seriesBefore.get(h.featureId);
     if (was === h.series) return h;
-    const series = absorbRepeatedAnchors(h.series, h.featureId, calendar, was);
+    const series = absorbRepeatedAnchors(h.series, h.featureId, calendar, was, onlyWithin);
     return series === h.series ? h : { featureId: h.featureId, series };
   });
 }

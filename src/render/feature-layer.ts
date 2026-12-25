@@ -33,6 +33,12 @@
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 import { isDrawableLineVertexCount } from '../domain/feature';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../domain/geometry/types';
+import {
+  circlingLabelPoint,
+  WORLD_RING_KIND,
+  worldPieceOutline,
+  type WorldArea,
+} from '../domain/world-ring/world-ring';
 
 import type { Camera, Viewport } from './camera';
 import { labelWidthBoundPx } from './label-extent';
@@ -42,6 +48,7 @@ import type {
   LinePrimitive,
   PointPrimitive,
   PolygonShapePrimitive,
+  WorldShapeOutline,
 } from './map-renderer';
 import type { WorldPoint } from './vtransform';
 import { MAX_WRAP_REPLICAS, screenToWorld, worldToScreen } from './vtransform';
@@ -153,6 +160,11 @@ export interface EvaluatedArea {
   readonly kind: 'area';
   readonly id: string;
   readonly shape: GeoMultiPolygon;
+  /**
+   * 世界を一周する輪を持つ面だけにある、本当の土地。塗り・輪郭線・名前の位置はこちらで決め、`shape`（1 周分だけ
+   * 展開した輪。片の並びは同じ）は範囲と画面占有率に使う。
+   */
+  readonly world?: WorldArea;
   readonly style: FeatureStyle;
   readonly label: string;
   readonly selected: boolean;
@@ -812,6 +824,59 @@ function drawablePieces(shape: GeoMultiPolygon, toleranceDeg: number): WorldPoin
   return pieces;
 }
 
+/** 世界を一周する輪を持つ面の、描く形と名前の位置（片の順）。 */
+interface WorldParts {
+  readonly outline: WorldShapeOutline;
+  readonly labelAt: readonly WorldPoint[];
+}
+
+/** {@link worldParts} のキャッシュ。変わらない面には毎フレーム同じ参照を返す（{@link drawablePieces} と同じ理由）。 */
+const worldPartsCache = new WeakMap<WorldArea, Map<number, WorldParts>>();
+
+/**
+ * 世界を一周する輪を持つ面を、許容誤差 `toleranceDeg` で簡略化して描く形に直す。塗りと枠線は同じ点を使う。
+ * 海岸線は両端を残すので、周の境目は続いたままになる。極の線で切れた枠線は両端が大事なので、簡略化しない。
+ */
+function worldParts(area: WorldArea, toleranceDeg: number): WorldParts {
+  let byTol = worldPartsCache.get(area);
+  if (byTol === undefined) {
+    byTol = new Map();
+    worldPartsCache.set(area, byTol);
+  }
+  const cached = byTol.get(toleranceDeg);
+  if (cached !== undefined) return cached;
+  const simple = (ring: GeoRing): WorldPoint[] => simplifiedRingWorldPoints(ring, toleranceDeg);
+  const outlines = area.map(worldPieceOutline);
+  const rings = outlines.flatMap((piece) =>
+    piece.rings.map(({ points, lines }) => {
+      const closed = lines.length === 1 && lines[0]!.closed;
+      const drawn = closed ? simple(points) : ringToWorldPoints(points);
+      return { drawn, lines: closed ? [{ points: drawn, closed }] : lines };
+    }),
+  );
+  const parts: WorldParts = {
+    outline: {
+      bands: outlines.flatMap(({ bands }) =>
+        bands.map(({ coast, to }) => ({ coast: simple(coast), to: typeof to === 'number' ? to : simple(to) })),
+      ),
+      rings: rings.map(({ drawn }) => drawn),
+      lines: rings.flatMap(({ lines }) => lines),
+    },
+    labelAt: area.map((piece, i) =>
+      piece.outer.kind === WORLD_RING_KIND.Circling
+        ? circlingLabelPoint(piece)
+        : ringCentroid(simple(outlines[i]!.rings[0]!.points)),
+    ),
+  };
+  byTol.set(toleranceDeg, parts);
+  return parts;
+}
+
+/** 世界を一周する輪を持つ面を、簡略化せずに描く形に直す。道具の対象の強調が、面の塗りと同じ直し方で使う。 */
+export function worldShapeOutline(area: WorldArea): WorldShapeOutline {
+  return worldParts(area, 0).outline;
+}
+
 /**
  * 1 つの面情報の描画要素を作成する（FR-20 / FR-21 / FR-86）。
  * すべての領土・穴・飛び地を含む形状全体を、単一の塗り色と線色を持つ 1 つの `PolygonShapePrimitive`
@@ -826,13 +891,16 @@ function drawablePieces(shape: GeoMultiPolygon, toleranceDeg: number): WorldPoin
 function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitive[] {
   const useLod = opts.lod ?? true;
   const tol = useLod ? lodToleranceDeg(lodLevelForZoom(opts.camera.zoom)) : 0;
-  const pieces = drawablePieces(f.shape, tol);
+  // 一周する輪を持つ面の `pieces` は範囲だけに使う。簡略化で縮むと、画面の端の周を描き落とす。
+  const pieces = drawablePieces(f.shape, f.world === undefined ? tol : 0);
   if (pieces.length === 0) return [];
+  const world = f.world === undefined ? undefined : worldParts(f.world, tol);
 
   const color = activeColor(f.style, f.selected);
   const shapePrim: PolygonShapePrimitive = {
     kind: 'shape',
     pieces,
+    ...(world === undefined ? {} : { world: world.outline }),
     fill: color,
     stroke: f.style.stroke,
     strokeWidthPx: opts.sizes.strokeWidthPx,
@@ -843,13 +911,13 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
     // 各片の先頭要素（インデックス 0）の領土リングごとに処理する。
     // 飛び地は独立した片であるため、外周と各飛び地に個別にラベルが付く（FR-86 リング単位、
     // 受け入れ基準 4）。
-    for (const piece of pieces) {
+    for (const [i, piece] of pieces.entries()) {
       const territory = piece[0];
       if (territory === undefined || territory.length < 3) continue;
       if (areaRingLabelVisible(territory, opts.camera, opts.viewport, opts.thresholds)) {
         out.push({
           kind: 'label',
-          at: ringCentroid(territory),
+          at: world?.labelAt[i] ?? ringCentroid(territory),
           text: f.label,
           fontPx: opts.sizes.labelFontPx,
           fill: LABEL_FILL,

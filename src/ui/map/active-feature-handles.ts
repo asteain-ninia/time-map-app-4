@@ -56,7 +56,7 @@ import {
   FEATURE_HIGHLIGHT,
   classifyFeatureHighlights,
 } from '../../domain/selection';
-import { RING_KIND } from '../../domain/ring';
+import { RING_KIND, type Ring } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
 import {
   createVertex,
@@ -65,6 +65,7 @@ import {
   setVertices,
   type VertexStore,
 } from '../../domain/vertex';
+import { circlingCoast, circlingRing, isReadableRing } from '../../domain/world-ring/world-ring';
 
 import type { DisplayControlInput } from '../../render/display-pipeline';
 import { worldToScreen, wrapTurnsForLonSpan, type Camera, type Viewport } from '../../render';
@@ -298,6 +299,11 @@ function outlinePolylines(
       for (const ring of feature.shape.rings) {
         if (ring.kind !== RING_KIND.Territory && ring.kind !== RING_KIND.Hole) continue;
         const points = resolveRing(ring.vertexIds, store);
+        const around = circlingOutline(ring, points);
+        if (around !== undefined) {
+          out.push(around);
+          continue;
+        }
         if (points.length < 2) continue;
         const unwrapped = unwrapRingClosedPoints(points);
         out.push([...unwrapped, unwrapped[0]!]);
@@ -309,6 +315,19 @@ function outlinePolylines(
       break;
   }
   return out;
+}
+
+/**
+ * 世界を一周する輪の輪郭。描いた海岸線と同じ 1 周分で、始点の 360 度先で終わる（始点へ戻る線は引かない）。
+ * 普通の輪と、ドラッグの途中で一周しなくなった輪は undefined。
+ */
+function circlingOutline(
+  ring: Ring,
+  points: readonly { lon: number; lat: number }[],
+): { lon: number; lat: number }[] | undefined {
+  if (ring.circlingSide === undefined) return undefined;
+  const circling = circlingRing(points.map((p) => createCoordinate(p.lon, p.lat)), ring.circlingSide);
+  return isReadableRing(circling) ? circlingCoast(circling, { first: 0, last: 0 }) : undefined;
 }
 
 /**

@@ -187,16 +187,19 @@ describe('まだ計算できない所は断る', () => {
       expect(built.status === 'rejected' && built.message).toBe(MSG_AFFILIATION_WORLD_CIRCLING);
     }
   });
-
-  it('頂点の削除は、一周の輪だけ断り、同じ地物の普通の穴は今までどおり', () => {
-    const withLake = face('A', CIRCLE_60, 'north', { points: box(0, 70, 10, 80) });
-    expect(deleteLeafVertex(withLake.feature, asRingId('A-outer'), asVertexId('A-o0'))).toBeUndefined();
-    const cut = deleteLeafVertex(withLake.feature, asRingId('A-hole'), asVertexId('A-h0'));
-    expect((cut?.kind === 'feature' ? cut.feature as LeafFeature : undefined)?.shape.rings.map((r) => r.vertexIds.length)).toEqual([3, 3]);
-  });
 });
 
 describe('輪を作り直しても、極の側を保つ', () => {
+  it('頂点の削除は、一周の輪からも、同じ地物の普通の穴からもできる', () => {
+    const withLake = face('A', CIRCLE_60, 'north', { points: box(0, 70, 10, 80) });
+    const countsAfter = (ring: string, vertex: string) => {
+      const cut = deleteLeafVertex(withLake.feature, asRingId(ring), asVertexId(vertex));
+      return (cut?.kind === 'feature' ? cut.feature as LeafFeature : undefined)?.shape.rings.map((r) => [r.vertexIds.length, r.circlingSide]);
+    };
+    expect(countsAfter('A-outer', 'A-o0')).toEqual([[2, 'north'], [4, undefined]]);
+    expect(countsAfter('A-hole', 'A-h0')).toEqual([[3, 'north'], [3, undefined]]);
+  });
+
   it('結果地物の輪の番号の付け替え', () => {
     const ringed = face('A', [[0, 10]], 'north', { points: [[0, 50]], side: 'north' });
     const walked = walkMergedLand({

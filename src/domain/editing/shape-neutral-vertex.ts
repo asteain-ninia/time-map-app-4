@@ -93,7 +93,8 @@ export function collapsesOnRepoint(feature: Feature, from: VertexId, to: VertexI
 /**
  * 両端が (start,end) の id の組に向きを問わず合い、まだ切り口の入っていない辺の番号 i（辺は i → i+1。輪は最後→最初
  * も辺）。開いた線には最後→最初の辺が無いので、`closed = false` なら n-1 本だけを見る（無い辺に頂点を入れない）。
- * 長さ 2 未満の並びには辺が無い。見つからなければ -1。純関数。
+ * 1 点の輪は世界を一周する円で、自分へ戻る辺を 1 本持つ。2 点の輪は 2 本の辺が同じ組に合う。一周の輪のまま頂点を
+ * 入れられるのは長いほう、つまり最後→最初の辺だけなので（技術方針 §6.27）、そちらを返す。見つからなければ -1。純関数。
  */
 export function edgeIndexFor(
   ids: readonly VertexId[],
@@ -103,9 +104,9 @@ export function edgeIndexFor(
   closed: boolean,
 ): number {
   const n = ids.length;
-  if (n < 2) return -1;
   const edgeCount = closed ? n : n - 1;
-  for (let i = 0; i < edgeCount; i += 1) {
+  for (let k = 0; k < edgeCount; k += 1) {
+    const i = closed && n === 2 ? 1 - k : k;
     const a = ids[i];
     const b = ids[(i + 1) % n];
     if (a === undefined || b === undefined) continue;

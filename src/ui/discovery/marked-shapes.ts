@@ -22,12 +22,12 @@ import { buildForest, descendantIds } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import type { TimePoint } from '../../domain/time/time-point';
-import type { GeoMultiPolygon } from '../../domain/geometry/index';
-import { featuresAt, leafShapeAt, verticesAt } from '../live-lookup';
+import type { TargetShape } from '../../render/reaffiliation-batch';
+import { featuresAt, leafTargetShapeAt, verticesAt } from '../live-lookup';
 
 /** 地図へ押し込むための、印の形の一式。 */
 export interface MarkedDrawInputs {
-  readonly markedShapes: readonly (GeoMultiPolygon | undefined)[];
+  readonly markedShapes: readonly (TargetShape | undefined)[];
   readonly markedPoints: readonly ({ readonly lon: number; readonly lat: number } | undefined)[];
   readonly markedLines: readonly (
     | readonly { readonly lon: number; readonly lat: number }[]
@@ -54,7 +54,7 @@ export function markedDrawInputs(
   const forest = buildForest(features);
   const store = verticesAt(root, time);
 
-  const shapes: (GeoMultiPolygon | undefined)[] = [];
+  const shapes: (TargetShape | undefined)[] = [];
   const points: ({ readonly lon: number; readonly lat: number } | undefined)[] = [];
   const lines: (readonly { readonly lon: number; readonly lat: number }[] | undefined)[] = [];
 
@@ -66,7 +66,7 @@ export function markedDrawInputs(
       case FEATURE_KIND.Aggregate:
         for (const bodyId of [id, ...descendantIds(forest, id)]) {
           // 自分の形を持つのは末端の地物だけ。集約地物・点・線はここで飛ばす。
-          if (byId.get(bodyId)?.kind === FEATURE_KIND.Leaf) shapes.push(leafShapeAt(root, time, bodyId));
+          if (byId.get(bodyId)?.kind === FEATURE_KIND.Leaf) shapes.push(leafTargetShapeAt(root, time, bodyId));
         }
         break;
       case FEATURE_KIND.Point: {
@@ -90,6 +90,6 @@ export function markedDrawInputs(
 }
 
 /** 地物 1 件の、その年の面の形（集約地物なら、その下の末端地物それぞれの形。点・線・居ない地物は空）。 */
-export function featureShapesAt(root: DomainProject, time: TimePoint, featureId: FeatureId): readonly GeoMultiPolygon[] {
-  return markedDrawInputs(root, time, [featureId]).markedShapes.filter((s): s is GeoMultiPolygon => s !== undefined);
+export function featureShapesAt(root: DomainProject, time: TimePoint, featureId: FeatureId): readonly TargetShape[] {
+  return markedDrawInputs(root, time, [featureId]).markedShapes.filter((s): s is TargetShape => s !== undefined);
 }

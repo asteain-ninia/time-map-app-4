@@ -19,7 +19,7 @@ import {
   type Command,
 } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
-import { sameStringList, type AnchorId, type DomainId, type FeatureId } from '../domain/ids';
+import type { AnchorId, DomainId, FeatureId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { createAnchorSnapshot } from '../domain/anchor';
 import {
@@ -64,6 +64,7 @@ import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
 import { existenceDiff, existenceIntervals } from '../domain/hierarchy/existence';
 import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
+import { sameRingOutlines } from '../domain/shape-record';
 import { createTerminalShapeCache } from '../domain/spatial/index';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import {
@@ -768,7 +769,7 @@ function resolvedOutlines(trial: DomainRoot, final: DomainRoot, featureId: Featu
   const sameRings = (a: Feature | undefined, b: Feature | undefined): boolean => {
     const [x, y] = [ringsOf(a), ringsOf(b)];
     if (x === undefined || y === undefined) return a?.kind === b?.kind;
-    return x === y || (x.length === y.length && x.every((r, i) => sameStringList(r.vertexIds, y[i]!.vertexIds)));
+    return sameRingOutlines(x, y);
   };
   return (at) => {
     const was = new Map(featuresAt(trial, at).map((f) => [f.id, f]));

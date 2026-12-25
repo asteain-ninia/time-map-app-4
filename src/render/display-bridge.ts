@@ -71,6 +71,7 @@ export function toEvaluatedArea(
     // U34 が解決した形状をバイト単位でそのまま渡す（教訓 5.1 飛び地全片保持、教訓 5.29 単一由来）。
     // 再結合、一部の飛び地片の欠落、参照元の選び直しを行わない。
     shape: resolved.shape,
+    ...(resolved.world === undefined ? {} : { world: resolved.world }),
     style: presentation.style,
     label: presentation.label,
     selected: presentation.selected,

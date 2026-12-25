@@ -361,8 +361,7 @@ export function applyAffiliationProposal(
 
   // 移す地物と新しく作った上位領域の所属は、行き先がその年に存在しなくても外さない（3600 年で終わる親の下へ無期限の
   // 地物を 3500 年に移すと、3600 年からは読む側で最上位と読み、親が戻る年からまたその下位領域と読む。B191。所有者の
-  // 答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。戻る年の記録の子の並びは、
-  // 上の揃え（全部の年を実際の所属から作り直す）で載る。
+  // 答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。
   // 下位領域を失ってどの年にも存在しなくなった上位領域（その上も）は、記録ごと落とす（存続期間の編集・形を無くす
   // 確定と同じ 1 本）。見るのは、移す地物が指していた上位領域と、どこかの年にその上位領域である地物だけ。落とした
   // 上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
@@ -375,7 +374,10 @@ export function applyAffiliationProposal(
   const settled = scrubReferencesToVanished(root.histories, histories, calendar);
   // **書き換えた上位領域・直轄領・移した地物の、すぐ前と中身が同じになった歴史の錨を消す**（B370。存続期間の編集と同じ 1 本）。
   // 前の年に同じ所属変更を重ねると、後の年の記録が、この確定の書いた記録と同じ中身になる。
-  const absorbed = absorbRepeatedAnchorsAfterEdit(root.histories, settled, calendar);
+  const absorbed = absorbRepeatedAnchorsAfterEdit(
+    root.histories, settled, calendar,
+    snapshot.onlyUntil === undefined ? undefined : { start: anchorTime, end: snapshot.onlyUntil.until },
+  );
   if (snapshot.onlyUntil === undefined) return withHistories(root, absorbed);
   // 錨編集で写した錨は、すぐ前と中身が同じになっても消さない（B580 の決定）。移した地物の記録だけ、消す前のまま残す。
   const own = new Map(settled.filter((h) => movedIds.has(h.featureId)).map((h) => [h.featureId, h] as const));

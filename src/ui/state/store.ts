@@ -1495,30 +1495,33 @@ export function createSessionStore<S>(
       const previousSelection = get().selection;
       const owner = previousSelection.vertexOwner;
       const candidates = preference?.undoVertexRenameCandidates;
-      // B464: 戻した根で同じ番号が残るならそれを保つ。無ければその持ち主が
-      // 引いている元番号が一つだけのとき選び直す。戻した根の読取口のある画面では
-      // domain と正しい選択を同じ set で知らせる（選択の一時的な消失を防ぐ）。
+      const forwardRenames = preference?.vertexRenames;
+      const hasRenames = candidates !== undefined || (forwardRenames?.size ?? 0) > 0;
+      // B464・B529: 戻した／やり直した根で、表示中の年にその持ち主が引く番号が
+      // 残るなら保つ。無いときだけ、持ち主が引いている対応先が一つに決まれば
+      // 選び直す。別の年や地物だけが変わったとき、選択を付け替えてはいけない。
+      // 候補の根を読める画面では domain と選択を同じ set で知らせる。
       const resolveSelection = (resolver?: ExistenceResolver): SelectionState => {
-        if (owner === null || candidates === undefined || resolver === undefined) {
+        if (owner === null || !hasRenames || resolver === undefined) {
           return reresolveAfterStructureChange(previousSelection, result, preference);
         }
         const at = get().currentTime;
         const renames = new Map<VertexId, VertexId>();
         for (const id of previousSelection.vertexIds) {
-          if (!candidates.has(id) || resolver.vertexExistsAt(owner, id, at)) continue;
-          const valid = candidates.get(id)!.filter(
-            (from) => resolver.vertexExistsAt(owner, from, at),
-          );
+          const forward = forwardRenames?.get(id);
+          const possible = candidates?.get(id) ?? (forward === undefined ? undefined : [forward]);
+          if (possible === undefined || resolver.vertexExistsAt(owner, id, at)) continue;
+          const valid = possible.filter((target) => resolver.vertexExistsAt(owner, target, at));
           if (valid.length === 1) renames.set(id, valid[0]!);
         }
         const resolved = reresolveAfterStructureChange(previousSelection, result, {
           ...preference,
           vertexRenames: renames,
         });
-        // 元番号が決まらなかった角も確定済みの根で外す（年の移動は行わない）。
+        // 対応先が決まらなかった角も確定済みの根で外す（年の移動は行わない）。
         return revalidateForTimeMove(resolved, at, existenceAtTime(resolver));
       };
-      const candidateExistence = owner !== null && candidates !== undefined
+      const candidateExistence = owner !== null && hasRenames
         ? options.existenceForDomain?.(nextDomain) : undefined;
       const next = resolveSelection(candidateExistence);
       const nextDisplayControl = focusControlAfterStructureChange(
@@ -1592,7 +1595,7 @@ export function createSessionStore<S>(
       // 抽象的な店の検査など、候補の根を読む口を持たない場合だけ、確定後に読む。
       // それ以外は、上の set() が入れた選択から見直す（年が動いて番号が替わった頂点を外さない。B686）。
       const committed = get().selection;
-      const resolved = candidateExistence === undefined && owner !== null && candidates !== undefined
+      const resolved = candidateExistence === undefined && owner !== null && hasRenames
         ? resolveSelection(existence) : committed;
       const revalidated = revalidateAfterEdit(
         resolved,

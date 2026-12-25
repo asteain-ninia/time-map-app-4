@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry } from '../anchor-series';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
-import { withChosenParentId } from '../feature';
+import { isTopLevelByUser, withChosenParentId, type Feature } from '../feature';
 import { existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
-import { getCalendar } from '../time/calendar';
+import { getCalendar, type Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { insideAny } from './series-intervals';
@@ -17,6 +17,7 @@ import {
   firstTimeUnder,
   planParentCarry,
   recordStarts,
+  upcomingParentAbsence,
 } from './parent-carry';
 
 const calendar = getCalendar('gregorian');
@@ -308,5 +309,486 @@ describe('B389: 形だけ無い期間を越えるかどうかを選ぶ（復活�
     // 前側は確定の側が書き換えるのでここでは元のまま。後ろ側も元のまま（最上位）。
     expect(parentAt(0)).toBeUndefined();
     expect(parentAt(1)).toBeUndefined();
+  });
+});
+
+describe('変異検査で残った境目（parent-carry）', () => {
+  const leafHistory = (
+    id: string,
+    records: readonly { start: number; end?: number | null; parent?: string }[],
+  ): FeatureHistory => ({
+    featureId: fid(id),
+    series: {
+      entries: records.map(({ start, end, parent }, i) => {
+        const tile = leafTile(id, 0, 0, 10, 10, parent);
+        return createAnchorEntry(
+          anchorOf(`${id}-${String(i)}`, [tile.feature], tile.vertices),
+          timePointYear(start),
+          end === undefined || end === null ? null : timePointYear(end),
+        );
+      }),
+    },
+  });
+
+  it('重なる記録が何枚も終わる順でも、親の移り変わりを取り違えない', () => {
+    // G の記録がほかの地物の錨に重なって載り、先に効く記録が終わるたびに次の記録の親が出る。
+    const overlapping = (
+      spans: readonly { start: number; end: number; parent: string }[],
+      unrelatedStarts: readonly number[],
+    ): readonly FeatureHistory[] => [
+      ...spans.map((span, i): FeatureHistory => ({
+        featureId: fid(`X${String(i)}`),
+        series: {
+          entries: [
+            createAnchorEntry(
+              anchorOf(`x${String(i)}`, [aggregate(`X${String(i)}`), aggregate('G', span.parent)], []),
+              timePointYear(span.start),
+              timePointYear(span.end),
+            ),
+          ],
+        },
+      })),
+      history('D', [{ start: timePointYear(0), end: null, parent: 'G' }]),
+      history('A', [{ start: timePointYear(0), end: null }]),
+      ...unrelatedStarts.map((start, i) => history(`u${String(i)}`, [{ start: timePointYear(start), end: null }])),
+    ];
+    // 35 年からは X の下のまま（A の下には戻らない）。
+    const first = overlapping(
+      [
+        { start: 5, end: 35, parent: 'X' },
+        { start: 0, end: 30, parent: 'A' },
+        { start: 0, end: 50, parent: 'X' },
+        { start: 0, end: 40, parent: 'A' },
+        { start: 0, end: 20, parent: 'A' },
+      ],
+      [36],
+    );
+    expect(firstTimeUnder(first, fid('D'), fid('A'), timePointYear(6), null, calendar)).toBeNull();
+    // 35 年から A の下に入り、36 年の記録の始まりで答える。
+    const second = overlapping(
+      [
+        { start: 5, end: 35, parent: 'X' },
+        { start: 5, end: 55, parent: 'A' },
+        { start: 0, end: 10, parent: 'A' },
+        { start: 0, end: 10, parent: 'X' },
+        { start: 0, end: 40, parent: 'X' },
+      ],
+      [36, 41],
+    );
+    expect(firstTimeUnder(second, fid('D'), fid('A'), timePointYear(11), null, calendar)).toEqual(
+      timePointYear(36),
+    );
+  });
+
+  it('下に居る区間に記録の始まりが無ければ、その区間の終わりの年では答えない', () => {
+    const histories: FeatureHistory[] = [
+      {
+        featureId: fid('X0'),
+        series: {
+          entries: [
+            createAnchorEntry(
+              anchorOf('x0', [aggregate('X0'), aggregate('G', 'X')], []),
+              timePointYear(0),
+              timePointYear(10),
+            ),
+          ],
+        },
+      },
+      {
+        featureId: fid('X1'),
+        series: {
+          entries: [
+            createAnchorEntry(
+              anchorOf('x1', [aggregate('X1'), aggregate('G', 'A')], []),
+              timePointYear(0),
+              timePointYear(20),
+            ),
+          ],
+        },
+      },
+      history('G', [{ start: timePointYear(20), end: null, parent: 'X' }]),
+      history('D', [{ start: timePointYear(0), end: null, parent: 'G' }]),
+      history('A', [{ start: timePointYear(0), end: null }]),
+    ];
+    // G が A の下に居るのは 10〜20 年で、その間に始まる記録は無い。20 年はもう X の下である。
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar)).toBeNull();
+  });
+
+  it('区切りの年ちょうどに始まる記録では答えない', () => {
+    const histories: FeatureHistory[] = [
+      {
+        featureId: fid('X0'),
+        series: {
+          entries: [
+            createAnchorEntry(
+              anchorOf('x0', [aggregate('X0'), aggregate('G', 'X')], []),
+              timePointYear(0),
+              timePointYear(10),
+            ),
+          ],
+        },
+      },
+      history('G', [{ start: timePointYear(0), end: timePointYear(30), parent: 'A' }]),
+      history('D', [{ start: timePointYear(0), end: null, parent: 'G' }]),
+      history('A', [{ start: timePointYear(0), end: null }]),
+      history('unrelated', [{ start: timePointYear(20), end: null }]),
+    ];
+    expect(
+      firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), timePointYear(20), calendar),
+    ).toBeNull();
+    expect(
+      firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), timePointYear(21), calendar),
+    ).toEqual(timePointYear(20));
+  });
+
+  it('索引と違う暦で聞かれても、索引の暦で親をたどる', () => {
+    const histories = [
+      history('A', [{ start: timePointYear(0), end: null }]),
+      history('G', [
+        { start: timePointYear(0), end: timePointYear(10), parent: 'X' },
+        { start: timePointYear(10), end: timePointYear(11), parent: 'A' },
+        { start: timePointYear(11), end: null, parent: 'X' },
+      ]),
+      history('D', [{ start: timePointYear(0), end: null, parent: 'G' }]),
+    ];
+    const index = existenceIndexOf(histories, calendar);
+    // 1 年が長い暦。同じ年でも日数への直し方が違う。
+    const longYear: Calendar = {
+      id: 'gregorian',
+      commonMonthDays: [40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40],
+      isLeapYear: () => false,
+      leapMonthIndex: 2,
+    };
+    expect(
+      firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, longYear, [timePointYear(10)], index),
+    ).toEqual(timePointYear(10));
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, longYear, undefined, index)).toEqual(
+      timePointYear(10),
+    );
+  });
+
+  it('選んだ錨の期間だけ書き換える指定では、その年の記録の手前で止まる', () => {
+    const histories = [
+      leafHistory('A', [
+        { start: 1000, parent: 'O' },
+        { start: 1100, parent: 'O' },
+        { start: 1200, parent: 'O' },
+      ]),
+      leafHistory('O', [{ start: 1000 }]),
+    ];
+    const plan = planParentCarry(
+      histories,
+      [fid('A')],
+      { kind: CARRY_DESTINATION.Existing, parentId: fid('U') },
+      timePointYear(1000),
+      calendar,
+      undefined,
+      { onlyUntil: { until: timePointYear(1100) } },
+    )[0]!;
+    expect(plan.carried).toEqual([]);
+    expect(plan.stopsAt).toEqual(timePointYear(1100));
+  });
+
+  it('元の上位領域が居ない年の最上位の記録は続きとして引き継ぎ、対象の載っていない記録では止まる', () => {
+    const histories = [
+      leafHistory('A', [
+        { start: 1000, parent: 'O' },
+        { start: 1100, parent: 'O' },
+        { start: 1200 },
+        { start: 1300 },
+      ]),
+      leafHistory('O', [{ start: 1000, end: 1150 }]),
+    ];
+    const plan = planParentCarry(
+      histories,
+      [fid('A')],
+      { kind: CARRY_DESTINATION.Existing, parentId: fid('U') },
+      timePointYear(1000),
+      calendar,
+    )[0]!;
+    expect(plan.carried).toEqual([timePointYear(1100), timePointYear(1200), timePointYear(1300)]);
+    expect(plan.stopsAt).toBeNull();
+
+    // 1200 年の記録に対象が載っていない形では、その記録で止まる。
+    const absent: FeatureHistory[] = [
+      {
+        featureId: fid('A'),
+        series: {
+          entries: [
+            ...leafHistory('A', [
+              { start: 1000, parent: 'O' },
+              { start: 1100, parent: 'O' },
+            ]).series.entries,
+            createAnchorEntry(anchorOf('a-1200', [], []), timePointYear(1200), null),
+          ],
+        },
+      },
+      leafHistory('O', [{ start: 1000, end: 1150 }]),
+    ];
+    const stopped = planParentCarry(
+      absent,
+      [fid('A')],
+      { kind: CARRY_DESTINATION.Existing, parentId: fid('U') },
+      timePointYear(1000),
+      calendar,
+    )[0]!;
+    expect(stopped.carried).toEqual([timePointYear(1100)]);
+    expect(stopped.stopsAt).toEqual(timePointYear(1200));
+  });
+
+  it('自分の記録に対象が載っていない地物は、ほかの記録で存在していても空の計画になる', () => {
+    const tile = leafTile('A', 0, 0, 10, 10, 'O');
+    const histories: FeatureHistory[] = [
+      {
+        featureId: fid('A'),
+        series: {
+          entries: [createAnchorEntry(anchorOf('a-1000', [], []), timePointYear(1000), null)],
+        },
+      },
+      {
+        featureId: fid('X'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('x-1000', [aggregate('X'), tile.feature], tile.vertices), timePointYear(1000), null),
+          ],
+        },
+      },
+    ];
+    const plan = planParentCarry(
+      histories,
+      [fid('A')],
+      { kind: CARRY_DESTINATION.Existing, parentId: fid('U') },
+      timePointYear(1000),
+      calendar,
+    )[0]!;
+    expect(plan.carried).toEqual([]);
+    expect(plan.stopsAt).toBeNull();
+    expect(plan.oldParentId).toBeUndefined();
+  });
+
+  it('行き先が解散の年の直轄領なら、直轄領に戻る年の手前で止まる', () => {
+    const ddTile = leafTile('D', 20, 0, 10, 10, 'B');
+    const dd: Feature = { ...ddTile.feature, directDomain: true };
+    const histories: FeatureHistory[] = [
+      {
+        featureId: fid('B'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('b-1500', [aggregate('B')], []), timePointYear(1500), timePointYear(1700)),
+            createAnchorEntry(anchorOf('b-1900', [aggregate('B')], []), timePointYear(1900), null),
+          ],
+        },
+      },
+      {
+        featureId: fid('D'),
+        series: {
+          entries: [createAnchorEntry(anchorOf('d-1000', [dd], ddTile.vertices), timePointYear(1000), null)],
+        },
+      },
+      leafHistory('A', [
+        { start: 1800, parent: 'O' },
+        { start: 1850, parent: 'O' },
+        { start: 1900, parent: 'O' },
+        { start: 1950, parent: 'O' },
+      ]),
+      leafHistory('O', [{ start: 1800 }]),
+    ];
+    const destination = { kind: CARRY_DESTINATION.Existing, parentId: fid('D') } as const;
+    const plan = planParentCarry(histories, [fid('A')], destination, timePointYear(1800), calendar)[0]!;
+    expect(plan.carried).toEqual([timePointYear(1850)]);
+    expect(plan.stopsAt).toEqual(timePointYear(1900));
+    expect(plan.splitAt).toEqual(timePointYear(1900));
+
+    // 合体の後も続く結ぶ対象は、戻る年を越えて引き継ぐ。
+    const across = planParentCarry(histories, [fid('A')], destination, timePointYear(1800), calendar, undefined, {
+      acrossDestinationReturn: true,
+    })[0]!;
+    expect(across.carried).toEqual([timePointYear(1850), timePointYear(1900), timePointYear(1950)]);
+    expect(across.stopsAt).toBeNull();
+    expect(across.splitAt).toBeNull();
+
+    // 戻る年ちょうどに所属が変わる記録で止まる形では、錨を割らない。
+    const changed: FeatureHistory[] = [
+      ...histories.slice(0, 2),
+      leafHistory('A', [
+        { start: 1800, parent: 'O' },
+        { start: 1850, parent: 'O' },
+        { start: 1900, parent: 'X' },
+      ]),
+      leafHistory('O', [{ start: 1800 }]),
+    ];
+    const stopped = planParentCarry(changed, [fid('A')], destination, timePointYear(1800), calendar)[0]!;
+    expect(stopped.carried).toEqual([timePointYear(1850)]);
+    expect(stopped.stopsAt).toEqual(timePointYear(1900));
+    expect(stopped.splitAt).toBeNull();
+  });
+
+  it('形だけ無い期間の越え方は、確定の年より前の期間や止まる年ちょうどでは数えない', () => {
+    const child = leafTile('C', 0, 0, 10, 10, 'A');
+    const aggregateA = (records: readonly { start: number; parent?: string }[]): FeatureHistory => ({
+      featureId: fid('A'),
+      series: {
+        entries: records.map(({ start, parent }, i) =>
+          createAnchorEntry(anchorOf(`a-${String(i)}`, [aggregate('A', parent)], []), timePointYear(start), null),
+        ),
+      },
+    });
+    const childHistory: FeatureHistory = {
+      featureId: fid('C'),
+      series: {
+        entries: [
+          createAnchorEntry(anchorOf('c-1500', [child.feature], child.vertices), timePointYear(1500), timePointYear(1800)),
+          createAnchorEntry(anchorOf('c-1900', [child.feature], child.vertices), timePointYear(1900), timePointYear(2100)),
+          createAnchorEntry(anchorOf('c-2300', [child.feature], child.vertices), timePointYear(2300), null),
+        ],
+      },
+    };
+    const destination = { kind: CARRY_DESTINATION.Existing, parentId: fid('U') } as const;
+    // 1800〜1900 年の不在は確定（2000 年）より前なので数えない。
+    const plan = planParentCarry(
+      [aggregateA([{ start: 1500 }]), childHistory],
+      [fid('A')],
+      destination,
+      timePointYear(2000),
+      calendar,
+    )[0]!;
+    expect(plan.absenceCrossings).toEqual([
+      { absentFrom: timePointYear(2100), reappearsAt: timePointYear(2300) },
+    ]);
+
+    // 再び現れる年ちょうどに所属が変わる記録で止まる形では、越える所として数えない。
+    const stopped = planParentCarry(
+      [aggregateA([{ start: 1500 }, { start: 2300, parent: 'X' }]), childHistory],
+      [fid('A')],
+      destination,
+      timePointYear(1500),
+      calendar,
+    )[0]!;
+    expect(stopped.stopsAt).toEqual(timePointYear(2300));
+    expect(stopped.absenceCrossings).toEqual([
+      { absentFrom: timePointYear(1800), reappearsAt: timePointYear(1900) },
+    ]);
+
+    // 再び現れる年の記録まで引き継ぐ形で「止める」を選ぶと、その記録は引き継がない。
+    const childOnce: FeatureHistory = {
+      featureId: fid('C'),
+      series: {
+        entries: [
+          createAnchorEntry(anchorOf('c-1500', [child.feature], child.vertices), timePointYear(1500), timePointYear(2100)),
+          createAnchorEntry(anchorOf('c-2300', [child.feature], child.vertices), timePointYear(2300), null),
+        ],
+      },
+    };
+    const carryStop = planParentCarry(
+      [aggregateA([{ start: 1500 }, { start: 2300 }]), childOnce],
+      [fid('A')],
+      destination,
+      timePointYear(1500),
+      calendar,
+      undefined,
+      { carryAcrossAbsence: CARRY_ACROSS_ABSENCE.Stop },
+    )[0]!;
+    expect(carryStop.carried).toEqual([]);
+    expect(carryStop.stopsAt).toEqual(timePointYear(2300));
+    expect(carryStop.splitAt).toEqual(timePointYear(2300));
+  });
+
+  it('形だけ無い期間が無ければ、「止める」を選んでも止まらない', () => {
+    const histories = [
+      leafHistory('A', [
+        { start: 1000, parent: 'O' },
+        { start: 1100, parent: 'O' },
+      ]),
+      leafHistory('O', [{ start: 1000 }]),
+    ];
+    const plan = planParentCarry(
+      histories,
+      [fid('A')],
+      { kind: CARRY_DESTINATION.Existing, parentId: fid('U') },
+      timePointYear(1000),
+      calendar,
+      undefined,
+      { carryAcrossAbsence: CARRY_ACROSS_ABSENCE.Stop },
+    )[0]!;
+    expect(plan.carried).toEqual([timePointYear(1100)]);
+    expect(plan.stopsAt).toBeNull();
+    expect(plan.splitAt).toBeNull();
+  });
+
+  it('引き継ぎ先が既に選んだ所属なら記録を書き換えず、最上位なら印を立てる', () => {
+    const basePlan = {
+      targetId: fid('A'),
+      oldParentId: undefined,
+      carried: [timePointYear(1100)],
+      stopsAt: null,
+      cycleAt: null,
+      window: [],
+      absenceCrossings: [],
+      splitAt: null,
+    } as const;
+    const underU = [leafHistory('A', [{ start: 1000, parent: 'U' }, { start: 1100, parent: 'U' }])];
+    expect(applyParentCarry(underU, [basePlan], () => fid('U'), calendar)).toBe(underU);
+
+    const top = [leafHistory('A', [{ start: 1000 }, { start: 1100 }])];
+    const applied = applyParentCarry(top, [basePlan], () => undefined, calendar);
+    const feature = applied[0]!.series.entries[1]!.anchor.snapshot.features.find((f) => f.id === fid('A'))!;
+    expect(isTopLevelByUser(feature)).toBe(true);
+  });
+
+  it('押す前の予告でも「止める」選択が効き、止まった後の親の不在は言わない', () => {
+    const childC = leafTile('C', 0, 0, 10, 10, 'A');
+    const childQ = leafTile('Q', 20, 0, 10, 10, 'P');
+    const histories: FeatureHistory[] = [
+      {
+        featureId: fid('A'),
+        series: {
+          entries: [createAnchorEntry(anchorOf('a-1500', [aggregate('A')], []), timePointYear(1500), null)],
+        },
+      },
+      {
+        featureId: fid('C'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('c-1500', [childC.feature], childC.vertices), timePointYear(1500), timePointYear(2100)),
+            createAnchorEntry(anchorOf('c-2300', [childC.feature], childC.vertices), timePointYear(2300), null),
+          ],
+        },
+      },
+      {
+        featureId: fid('P'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('p-1500', [aggregate('P')], []), timePointYear(1500), timePointYear(2350)),
+            createAnchorEntry(anchorOf('p-2400', [aggregate('P')], []), timePointYear(2400), null),
+          ],
+        },
+      },
+      {
+        featureId: fid('Q'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('q-1500', [childQ.feature], childQ.vertices), timePointYear(1500), timePointYear(2350)),
+            createAnchorEntry(anchorOf('q-2400', [childQ.feature], childQ.vertices), timePointYear(2400), null),
+          ],
+        },
+      },
+    ];
+    // 越える選択では、親 P が 2350〜2400 年に居ないことを言う。
+    expect(upcomingParentAbsence(histories, fid('P'), timePointYear(1500), [fid('A')], calendar)).toEqual({
+      from: timePointYear(2350),
+      reappearsAt: timePointYear(2400),
+    });
+    // 止める選択では引き継ぎが 2300 年で止まるので、その後の不在は言わない。
+    expect(
+      upcomingParentAbsence(
+        histories,
+        fid('P'),
+        timePointYear(1500),
+        [fid('A')],
+        calendar,
+        undefined,
+        CARRY_ACROSS_ABSENCE.Stop,
+      ),
+    ).toBeNull();
   });
 });

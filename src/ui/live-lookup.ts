@@ -38,6 +38,10 @@ import type { WorldCoordinate } from '../domain/coordinate';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import { multiPolygonBBox, type BBox } from '../domain/spatial/bbox';
 import { SpatialIndex, type IndexEntry } from '../domain/spatial/rtree';
+import { shapeCirclesWorld } from '../domain/ring';
+import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
+import { isReadableRing, oneTurnRings } from '../domain/world-ring/world-ring';
+import type { TargetShape } from '../render/reaffiliation-batch';
 
 /** The active calendar (gregorian — matches the rest of the composite). */
 const calendar: Calendar = getCalendar('gregorian');
@@ -565,4 +569,18 @@ export function leafShapeAt(
   const feature = featureByIdAt(root, time, featureId);
   if (feature === undefined || feature.kind !== FEATURE_KIND.Leaf) return undefined;
   return resolveAlignedLeafShape(feature.shape, verticesAt(root, time));
+}
+
+/**
+ * 印を付けた地物と、結合・所属変更で選んだ地物を強調するための、末端地物の形。平らな多角形で書けない、世界を一周する
+ * 輪郭を持つ面も返す（{@link leafShapeAt} は返さない）。輪郭が読めなければ undefined。
+ */
+export function leafTargetShapeAt(root: DomainProject, time: TimePoint, featureId: FeatureId): TargetShape | undefined {
+  const feature = featureByIdAt(root, time, featureId);
+  if (feature === undefined || feature.kind !== FEATURE_KIND.Leaf) return undefined;
+  if (!shapeCirclesWorld(feature.shape)) return leafShapeAt(root, time, featureId);
+  const world = resolveWorldArea(feature.shape, verticesAt(root, time));
+  return world?.every(({ outer, holes }) => [outer, ...holes].every(isReadableRing)) === true
+    ? { world, range: oneTurnRings(world) }
+    : undefined;
 }

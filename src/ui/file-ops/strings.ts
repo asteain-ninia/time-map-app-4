@@ -240,7 +240,7 @@ export const REPAIR_STRINGS = {
   worldCirclingRingShape: (featureName: string, atLabel: string): string =>
     `${FEATURE_NAME_TEXT.quoted(featureName)}の${atLabel}の形`,
   /**
-   * B660: 極を囲んで世界を一周する領土リングを、開いた後に知らせる。壊れた領土リングの件数とは分け、どの地物のどの年の
+   * B660: 普通の輪と記録されたまま世界を一周する領土リングを、開いた後に知らせる。壊れた領土リングの件数とは分け、どの地物のどの年の
    * 形かを言う（`shapes` は {@link REPAIR_STRINGS.worldCirclingRingShape} の並び）。状態行に収まるよう、名前は 3 件まで
    * 並べ、残りは件数にまとめる。
    */

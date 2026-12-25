@@ -101,6 +101,7 @@ import { wrapTurnsForLonSpan, type Camera, type Viewport } from '../../render';
 import { LONGITUDE_PERIOD } from '../../domain/geo/seam';
 import { SpatialIndex, type IndexEntry } from '../../domain/spatial/rtree';
 import { multiPolygonBBox, type BBox } from '../../domain/spatial/bbox';
+import { locateInWorldArea } from '../../domain/world-ring/world-ring';
 
 /** 世界座標をサーフェス基準の画面座標（px）へ射影する関数である（U17 の順変換）。 */
 export type ProjectToScreen = (world: WorldCoordinate) => ScreenPoint;
@@ -456,6 +457,8 @@ function areaContainsPoint(
   worldPoint: WorldCoordinate,
   wrap: WrapFrame,
 ): boolean {
+  // 世界を一周する輪を持つ面。経度の周は判定が自分で畳む。
+  if (area.world !== undefined) return locateInWorldArea(worldPoint, area.world) === POINT_LOCATION.Inside;
   const span = multiPolygonLonSpan(area.shape);
   const offsets = span === undefined ? [0] : drawnLonOffsets(span.min, span.max, wrap);
   return offsets.some((off) => {

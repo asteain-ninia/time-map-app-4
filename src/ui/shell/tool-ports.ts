@@ -8,6 +8,7 @@ import type { Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
+import type { TargetShape } from '../../render/reaffiliation-batch';
 
 /**
  * Convert a pointer event's client position to a world coordinate (U17 transform;
@@ -39,7 +40,7 @@ export type ResolveLeafShape = (featureId: FeatureId) => GeoMultiPolygon | undef
  * 選んだ地物の、確定の年の形（ホストの `featureShapesAt`）。集約地物は自分の形を持たないので、その下の末端地物それぞれの
  * 形を返す。居ない・面でない地物は空。結ぶの対象と、所属変更の対象・行き先を地図に塗る（HB3-15(c)）のに使う。
  */
-export type ResolveShapes = (featureId: FeatureId) => readonly GeoMultiPolygon[];
+export type ResolveShapes = (featureId: FeatureId) => readonly TargetShape[];
 
 /**
  * The `onCommitted` fallback when the host did not bind a commit handler:

@@ -122,7 +122,7 @@ export interface MergeProposal {
   readonly deletedIds: readonly FeatureId[];
   /**
    * 参照/親子が変更され存続する地物の ID 集合 (継続する下位領域等, 教訓 5.23)。下位領域を全て失った上位領域も、所属変更と
-   * 同じく消さずに、一覧だけを変えてここに入れる (その年に存在しないことは読む側が決める。`hierarchy/existence.ts`)。
+   * 同じく消さずに、ここに入れる (その年に存在しないことは読む側が決める。`hierarchy/existence.ts`)。
    */
   readonly survivedTouchedIds: readonly FeatureId[];
   /** 旧→新頂点対応写像 (FR-95) — 結合の確定が隣の引用の付け替えに使う。末端のみ結合で非空。 */

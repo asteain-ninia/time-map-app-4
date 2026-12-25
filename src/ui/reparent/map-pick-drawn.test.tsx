@@ -248,7 +248,7 @@ describe('描かれていないものは選ばれず、描かれているもの�
     const h = mount();
     h.click([135, 5]);
     expect(h.picked()).toEqual(['V', '']);
-    const lons = featureShapesAt(h.store.getState().domain, timePointYear(1500), fid('V')).map((shape) => shape[0]![0]![0]!.lon);
+    const lons = featureShapesAt(h.store.getState().domain, timePointYear(1500), fid('V')).map((shape) => ('world' in shape ? shape.range : shape)[0]![0]![0]!.lon);
     expect(lons).toEqual([110, 130]);
   });
 

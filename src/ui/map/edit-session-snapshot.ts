@@ -381,7 +381,7 @@ export function buildMovingRings(
     aggregate === undefined ? movingVertexIds(session) : new Set(aggregate.plan.movingVertexIds);
 
   const out: MovingRing[] = [];
-  const push = (ids: readonly VertexId[], closed: boolean): void => {
+  const push = (ids: readonly VertexId[], closed: boolean, circling = false): void => {
     const coordinates: WorldCoordinate[] = [];
     const movingIndexes: number[] = [];
     for (const id of ids) {
@@ -399,18 +399,19 @@ export function buildMovingRings(
       createCoordinate(anchorLonToRef(coordinates[i]!.lon, u.lon), coordinates[i]!.lat),
     );
     // 動く頂点が 1 つも無いリングは、このドラッグでは形状が変わらない（教訓 5.18: 長さで決める）。
-    if (coordinates.length < 2 || movingIndexes.length === 0) return;
+    // 1 点の輪は世界を一周する円で、どこへ動かしても円のままなので、移動量で断らないように渡す。
+    if (coordinates.length < (circling ? 1 : 2) || movingIndexes.length === 0) return;
     // 集約地物では、全頂点が動くリングも辺の長さは変わらない。
     if (aggregate !== undefined && movingIndexes.length === coordinates.length) return;
-    out.push({ coordinates: continuous, vertexIds: ids, closed, movingIndexes });
+    out.push({ coordinates: continuous, vertexIds: ids, closed, circling, movingIndexes });
   };
 
   if (aggregate !== undefined) {
     for (const leaf of aggregate.plan.leaves) {
-      for (const ring of leaf.shape.rings) push(ring.vertexIds, true);
+      for (const ring of leaf.shape.rings) push(ring.vertexIds, true, ring.circlingSide !== undefined);
     }
   } else if (feature.kind === FEATURE_KIND.Leaf) {
-    for (const ring of feature.shape.rings) push(ring.vertexIds, true);
+    for (const ring of feature.shape.rings) push(ring.vertexIds, true, ring.circlingSide !== undefined);
   } else if (feature.kind === FEATURE_KIND.Line) {
     push(feature.vertexIds, false);
   }
