@@ -503,6 +503,15 @@ export const EDIT_TOOL_STRINGS = {
   ring: '◎ 穴・飛び地',
   drill: '⊙ 穴あけ',
 
+  /** ［移動］で地物を選んだ後の案内（B594）。 */
+  nextStepMove: '地物をドラッグして移動します',
+  /** ［頂点］で面情報・線情報を選んだ後の案内。 */
+  nextStepVertex: '頂点をドラッグすると移動し、辺の中点をドラッグすると頂点を追加します',
+  /** ［頂点］で点情報を選んだ後の案内（辺が無い）。 */
+  nextStepVertexPoint: '点をドラッグして移動します',
+  /** ［頂点］で集約地物を選んだ後の案内（自身の頂点を持たない）。 */
+  nextStepVertexAggregate: '集約地物には頂点がありません。末端地物を選択してください',
+
   /**
    * 対象欄（240px）。設計書 §C.4 の例「アアウェン州（面・州）」の書式 ―― 名前のうしろに
    * 丸括弧で種類を添える。種類の日本語は素性欄と同じ `featureKindJaLabel` から取る
@@ -738,6 +747,12 @@ export const SHELL_TEXT = {
   toolGroupRelate: '関係の変更',
   /** 道具ボタンの吹き出しに打鍵を併記する形（設計書 §I.2）。 */
   toolKeyHint: (tip: string, keyLabel: string): string => `${tip}（${keyLabel}）`,
+  /**
+   * 「閲覧のみ」で灰色になっているツール・メニュー項目の吹き出し（B588）。1 行目に使えない理由と使う方法、
+   * 2 行目に元の説明を出す。ツールバーとメニューが同じこの 1 本を引く。
+   */
+  viewOnlyHint: (tip: string): string =>
+    `現在は「閲覧のみ」のため使えません。編集ロックを解除すると使えます。\n${tip}`,
   /** ファイル名の代わりに出す文字（`status-format.ts`）。 */
   unsavedNewProject: '（新規・未保存）',
   destinationUndetermined: '保存先: 未確定',

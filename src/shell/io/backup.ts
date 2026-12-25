@@ -343,7 +343,10 @@ export interface BackupFsOps {
 /** Outcome of a backup run. */
 export type BackupResult =
   | { readonly ok: true; readonly createdName: string; readonly deletedNames: readonly string[] }
-  | { readonly ok: false; readonly message: string };
+  /** `created` は、世代は作れて、古い世代の削除だけに失敗したか（B612）。 */
+  | { readonly ok: false; readonly created: boolean; readonly message: string };
+
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
  * Create one timestamped backup of the canonical saved file and prune old
@@ -351,6 +354,8 @@ export type BackupResult =
  * already atomically-placed正規 file (so it is never a half-written copy,
  * 受け入れ基準3 / 教訓5.22), and pruning happens AFTER the new copy succeeds so
  * a delete-first crash cannot leave fewer-than-expected generations.
+ * 写しに失敗したら、書きかけの世代（今回付けた名前だけ）を片付ける。残すと次の保存が 1 世代と数え、読める
+ * 古い世代を代わりに消す（B612）。
  *
  * `dir` is the directory holding the saved file; `baseName` its filename.
  * `joinPath` builds a full path from dir + name (injected so this stays
@@ -365,6 +370,7 @@ export async function runBackup(
   maxGenerations: number,
   keep: ReadonlySet<string> = NO_NAMES,
 ): Promise<BackupResult> {
+  let created = false;
   try {
     const before = await fs.listDir(dir);
     const seq = nextSequence(baseName, before, timestampMs);
@@ -377,12 +383,19 @@ export async function runBackup(
       .filter((name) => name !== newName);
     // 1) Create the new backup FIRST (from the finalized canonical file).
     //    Awaited so the copy completes before any prune begins.
-    await fs.copyFile(joinPath(dir, baseName), joinPath(dir, newName));
+    const newPath = joinPath(dir, newName);
+    try {
+      await fs.copyFile(joinPath(dir, baseName), newPath);
+    } catch (error) {
+      const leftover = await fs.remove(newPath).then(() => null, reasonOf);
+      return { ok: false, created, message: [reasonOf(error), ...(leftover === null ? [] : [leftover])].join(' / ') };
+    }
+    created = true;
     // 2) Only AFTER the new one exists, prune the oldest excess (教訓5.22:
     //    a delete-first crash must never leave fewer-than-expected generations).
     for (const name of toDelete) await fs.remove(joinPath(dir, name));
     return { ok: true, createdName: newName, deletedNames: toDelete };
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    return { ok: false, created, message: reasonOf(error) };
   }
 }

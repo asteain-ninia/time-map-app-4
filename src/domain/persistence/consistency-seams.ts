@@ -198,29 +198,44 @@ class FindingSink {
 // --- 1. 座標が同じで id が違う頂点 ------------------------------------------------
 
 function detectSameCoordinate(items: readonly Item[], sink: FindingSink): void {
-  // 面情報・線情報ごとに、座標の鍵 → その位置に頂点を持つ地物ごとの、そこで引く頂点 id。
-  // 区切りでつないだ鍵にしない（B308 と同型。ここは入れ子の表で分ける）。
-  const byGroup = new Map<Item['group'], Map<string, Map<Item, Set<VertexId>>>>();
+  // 大半の座標は1件だけか、隣や別年も同じ頂点 id を引いている。同じ id しかない
+  // 座標について地物ごとの Map/Set を作っても行は出ない。違う id がある所だけ
+  // 従来と同じ並びで地物・id の表へ展開する。
+  interface Reference { readonly item: Item; readonly id: VertexId }
+  interface CoordinateRefs {
+    readonly first: Reference;
+    more?: Reference[];
+    hasDifferentId: boolean;
+  }
+  const byGroup = new Map<Item['group'], Map<string, CoordinateRefs>>();
   for (const item of items) {
     let byKey = byGroup.get(item.group);
     if (byKey === undefined) byGroup.set(item.group, (byKey = new Map()));
     for (const [id, key] of item.cited().keyOf) {
-      let here = byKey.get(key);
-      if (here === undefined) byKey.set(key, (here = new Map()));
-      let ids = here.get(item);
-      if (ids === undefined) here.set(item, (ids = new Set()));
-      ids.add(id);
+      const here = byKey.get(key);
+      if (here === undefined) {
+        byKey.set(key, { first: { item, id }, hasDifferentId: false });
+      } else {
+        (here.more ??= []).push({ item, id });
+        if (id !== here.first.id) here.hasDifferentId = true;
+      }
     }
   }
   for (const byKey of byGroup.values()) for (const here of byKey.values()) {
-    if (here.size < 2) continue;
-    const list = [...here];
+    if (!here.hasDifferentId) continue;
+    const owners = new Map<Item, Set<VertexId>>();
+    for (const { item, id } of [here.first, ...(here.more ?? [])]) {
+      let ids = owners.get(item);
+      if (ids === undefined) owners.set(item, (ids = new Set()));
+      ids.add(id);
+    }
+    if (owners.size < 2) continue;
+    const list = [...owners];
     for (let i = 0; i < list.length; i += 1) {
       for (let j = i + 1; j < list.length; j += 1) {
         const [x, xIds] = list[i]!;
         const [y, yIds] = list[j]!;
         if (x.feature.id === y.feature.id) continue;
-        // その位置で同じ id を 1 つでも引いていれば、そこは共有頂点でつながっている。
         if ([...xIds].some((id) => yIds.has(id))) continue;
         const slice = firstCommonSlice(x.slices, y.slices);
         if (slice >= 0) sink.add(UNSHARED_SEAM_DETAIL.SameCoordinate, x, y, slice);
@@ -236,8 +251,12 @@ const CELL_DEG = 0.5;
 const CELLS_AROUND = Math.round(360 / CELL_DEG);
 /** 升目に入れるとき辺の外接の箱を広げる幅（`liesMidEdge` の幅 2 目盛りより広く取る）。 */
 const CELL_MARGIN_DEG = 1e-6;
+/** 長い辺や緯度が世界を外れた古い記録でも、升目を辺の外接矩形の大きさだけ作らない。 */
+const MAX_EDGE_CELLS = 4096;
 
 interface Edge {
+  /** 升目の辺を元の順で読めるようにする番号（広い辺を別に置くときに使う）。 */
+  readonly order: number;
   /** この辺を引く錨の面情報（どれも同じ地物）。`near` を渡したときだけ 2 つ以上になる。 */
   readonly items: Item[];
   readonly a: WorldCoordinate;
@@ -267,6 +286,8 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: Sea
   // 升目 → 面情報ごとの辺。歴史の錨の多い面情報は、同じ升目に自分の辺を錨の数だけ持つ。自分の辺とは比べないので、
   // 面情報ごとに分けておき、まとめて飛ばす（1 本ずつ飛ばすと、錨の数の 2 乗の手間になる）。
   const grid = new Map<number, Map<FeatureId, Edge[]>>();
+  const wide: { owner: FeatureId; edge: Edge; x0: number; x1: number; y0: number; y1: number }[] = [];
+  let order = 0;
   const sameEdges = new Map<FeatureId, Map<string, Edge>>();
   for (const item of areas) {
     for (const list of vertexLists(item.feature)) {
@@ -291,6 +312,7 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: Sea
         // 辺は短い側を通る（`liesMidEdge` と同じ）。経度は a の周へ寄せた b で範囲を取る。
         const bLon = anchorLonToRef(b.lon, a.lon);
         const edge: Edge = {
+          order: order++,
           items: [item],
           a,
           b,
@@ -304,6 +326,13 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: Sea
         const x1 = Math.floor(edge.lonMax / CELL_DEG);
         const y0 = Math.floor(edge.latMin / CELL_DEG);
         const y1 = Math.floor(edge.latMax / CELL_DEG);
+        const cappedX1 = Math.min(x1, x0 + CELLS_AROUND - 1);
+        if ((cappedX1 - x0 + 1) * (y1 - y0 + 1) > MAX_EDGE_CELLS) {
+          // 元の升目の範囲を覚えるだけにする。頂点の升目を問い合わせたときに
+          // 候補へ含めるので、範囲がどんなに広くても境の見逃しは無い。
+          wide.push({ owner: item.feature.id, edge, x0, x1: cappedX1, y0, y1 });
+          continue;
+        }
         for (let cx = x0; cx <= x1 && cx < x0 + CELLS_AROUND; cx += 1) {
           for (let cy = y0; cy <= y1; cy += 1) {
             const cell = cellOf(cx, cy);
@@ -317,6 +346,32 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: Sea
       }
     }
   }
+  // 広い辺と通常の升目の辺を、元と同じ地物・辺の順に戻す。広い辺が無い普通の
+  // 材料では Map を作り直さない。地物の組・最初の年が同じときの名前も変えない。
+  const wideBuckets = wide.length === 0 ? undefined : new Map<number, ReadonlyMap<FeatureId, Edge[]> | undefined>();
+  const bucketAt = (cx: number, cy: number): ReadonlyMap<FeatureId, Edge[]> | undefined => {
+    const cell = cellOf(cx, cy);
+    const ordinary = grid.get(cell);
+    if (wideBuckets === undefined) return ordinary;
+    if (wideBuckets.has(cell)) return wideBuckets.get(cell);
+    let combined: Map<FeatureId, Edge[]> | undefined;
+    for (const w of wide) {
+      if (cy < w.y0 || cy > w.y1 ||
+          Math.ceil((w.x0 - cx) / CELLS_AROUND) > Math.floor((w.x1 - cx) / CELLS_AROUND)) continue;
+      combined ??= new Map([...(ordinary ?? [])].map(([owner, edges]) => [owner, [...edges]]));
+      const edges = combined.get(w.owner);
+      if (edges === undefined) combined.set(w.owner, [w.edge]);
+      else edges.push(w.edge);
+    }
+    if (combined === undefined) {
+      wideBuckets.set(cell, ordinary);
+      return ordinary;
+    }
+    for (const edges of combined.values()) edges.sort((a, b) => a.order - b.order);
+    const sorted = new Map([...combined].sort((a, b) => a[1][0]!.order - b[1][0]!.order));
+    wideBuckets.set(cell, sorted);
+    return sorted;
+  };
   for (const item of areas) {
     for (const id of near === undefined ? item.cited().ids : new Set(vertexLists(item.feature).flatMap((list) => list.filter((x) => {
       const v = item.store.byId.get(x);
@@ -325,26 +380,40 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: Sea
       const v = item.store.byId.get(id);
       if (v === undefined) continue;
       const p = normalizeCoordinate(v.coordinate);
-      const bucket = grid.get(cellOf(Math.floor(p.lon / CELL_DEG), Math.floor(p.lat / CELL_DEG)));
+      const bucket = bucketAt(Math.floor(p.lon / CELL_DEG), Math.floor(p.lat / CELL_DEG));
       if (bucket === undefined) continue;
       let key: string | undefined;
-      for (const [owner, edges] of bucket) if (owner !== item.feature.id) for (const edge of edges) {
-        if (p.lat < edge.latMin || p.lat > edge.latMax) continue;
-        const lon = anchorLonToRef(p.lon, edge.a.lon);
-        if (lon < edge.lonMin || lon > edge.lonMax) continue;
-        // 同じ id を引いている（共有頂点）・同じ位置に頂点がある（1 の担当）なら T 字ではない。
-        // 範囲を絞るときは、相手の引く頂点の表を作らずに済むよう、辺の端にあるか（＝相手がその位置に頂点を持つ）と辺に
-        // 乗るかを先に見る（どちらを先に見ても答えは同じ）。
-        if (near !== undefined) {
-          const at = v.coordinate;
-          if ((edge.a.lon === at.lon && edge.a.lat === at.lat) || (edge.b.lon === at.lon && edge.b.lat === at.lat)) continue;
-          if (!liesMidEdge(p, edge.a, edge.b)) continue;
-        }
-        key ??= vertexCoordKey(p);
-        for (const other of edge.items) {
-          if (other.cited().ids.has(id) || other.cited().keys.has(key)) continue;
-          if (near === undefined && !liesMidEdge(p, edge.a, edge.b)) continue;
-          found(item, key, other);
+      for (const [owner, edges] of bucket) {
+        if (owner === item.feature.id) continue;
+        // 全域の検査では錨ごとの辺が連続している。相手がこの点を引くかの判定は
+        // 辺によらないので、同じ錨の辺を一度ずつ判定する必要はない。
+        let previousOther: Item | undefined;
+        let eligible = false;
+        for (const edge of edges) {
+          if (near === undefined) {
+            const other = edge.items[0]!;
+            if (other !== previousOther) {
+              previousOther = other;
+              const cited = other.cited();
+              eligible = !cited.ids.has(id) && !cited.keys.has(key ??= vertexCoordKey(p));
+            }
+            if (!eligible) continue;
+          }
+          if (p.lat < edge.latMin || p.lat > edge.latMax) continue;
+          const lon = anchorLonToRef(p.lon, edge.a.lon);
+          if (lon < edge.lonMin || lon > edge.lonMax) continue;
+          if (near !== undefined) {
+            const at = v.coordinate;
+            if ((edge.a.lon === at.lon && edge.a.lat === at.lat) || (edge.b.lon === at.lon && edge.b.lat === at.lat)) continue;
+            if (!liesMidEdge(p, edge.a, edge.b)) continue;
+          } else if (!liesMidEdge(p, edge.a, edge.b)) {
+            continue;
+          }
+          key ??= vertexCoordKey(p);
+          for (const other of edge.items) {
+            if (near !== undefined && (other.cited().ids.has(id) || other.cited().keys.has(key))) continue;
+            found(item, key, other);
+          }
         }
       }
     }

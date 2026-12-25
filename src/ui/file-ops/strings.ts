@@ -111,6 +111,9 @@ export const OVERWRITE_STRINGS = {
   cancel: 'キャンセル',
   /** 状態行に出す結果（成功）。 */
   saved: (fileName: string): string => `保存しました（${fileName}）`,
+  /** 状態行に出す結果（保存はできたが、バックアップの世代を作れなかった。B612）。 */
+  savedWithoutBackup: (fileName: string): string =>
+    `保存しました（${fileName}）。バックアップは作成できませんでした。保存先の空き容量と書き込みの権限を確認してください。`,
   /** 状態行に出す結果（利用者がやめた）。 */
   cancelled: '保存をキャンセルしました。ファイルは変更されていません。',
   /**
@@ -223,9 +226,37 @@ export const REPAIR_STRINGS = {
    */
   movedToOwnSeries: (count: number): string =>
     `下位領域 ${String(count)} 件の記録を、それぞれの歴史の錨へ移動しました。`,
+  /** B324: 確認板では聞かず、開いた後に件数だけ知らせる。 */
+  unsharedSeams: (count: number): string =>
+    `${INCONSISTENCY_LABEL_TEXT.unsharedSeam} ${String(count)} 件をそのまま残しました。`,
+  brokenTerritoryRings: (count: number): string =>
+    `${INCONSISTENCY_LABEL_TEXT.brokenTerritoryRing} ${String(count)} 件をそのまま残しました。`,
   /** Field labels for one inconsistency row. */
   fieldTime: '作中時刻',
   fieldRange: '時間範囲',
+} as const;
+
+/**
+ * ファイルを開けなかったときの断り（B596。組み立ては `load-flow.ts` の `loadRejectionNotice`）。
+ * バックアップは残っていないこともあるので、開けると言い切らない。別のファイルを開いている間の
+ * 一覧はそのファイルのものなので、ファイルの選び直し（{@link BACKUP_LIST_STRINGS} の `pickOther`）まで言う。
+ */
+export const LOAD_REJECTION_STRINGS = {
+  file: {
+    notOpened: (name: string): string => `「${name}」を開けませんでした。`,
+    openBackup:
+      'バックアップが残っていれば、［ファイル］メニューの［バックアップから開く］から以前の内容を開けます。',
+    pickThenOpenBackup:
+      'バックアップが残っていれば、［ファイル］メニューの［バックアップから開く］で［別のファイルを選択…］を押し、このファイルを選択すると、一覧から以前の内容を選択して開けます。',
+  },
+  /** 開こうとしたのが世代（バックアップ）だったとき。名前は元の保存ファイルのもの。 */
+  backup: {
+    notOpened: (name: string): string => `「${name}」のバックアップを開けませんでした。`,
+    openBackup:
+      'ほかのバックアップが残っていれば、［ファイル］メニューの［バックアップから開く］から選択して開けます。',
+    pickThenOpenBackup:
+      'ほかのバックアップが残っていれば、［ファイル］メニューの［バックアップから開く］で［別のファイルを選択…］を押し、元のファイルを選択すると、一覧から選択して開けます。',
+  },
 } as const;
 
 /**
@@ -338,6 +369,7 @@ export const INCONSISTENCY_LABEL_TEXT = {
   forbiddenSharedVertex: '共有できない地物どうしの頂点の共有',
   recordOutsideOwnSeries: '上位領域の歴史の錨の中にある下位領域の記録',
   unsharedSeam: '共有頂点でつながっていない境界',
+  brokenTerritoryRing: '壊れた領土リング',
 } as const;
 
 /** 修復方法の文の言い換え（`repair-flow.ts` の `REPAIR_OPTION_TEXT_OVERRIDES`）。 */
@@ -377,6 +409,9 @@ export const BASEMAP_ASPECT_STRINGS = {
     `ベースマップの画像を選択しました（縦横比 ${ratio} のまま、地図に合わせて引き伸ばして描画します）。設定の［保存］で反映され、［キャンセル］で元の画像に戻ります。`,
   applied: 'ベースマップの画像を選択しました。設定の［保存］で反映され、［キャンセル］で元の画像に戻ります。',
   cancelled: 'ベースマップの差し替えを中止しました。地図は変更されていません。',
+  /** 画像を選んでいる間に設定の画面が閉じた（B611）。 */
+  settingsClosed:
+    '設定の画面が閉じたため、選択した画像は使用しませんでした。差し替えるには、設定の画面でもう一度画像を選択してください。',
   correctFailed: '画像を 2:1 に補正できなかったため、差し替えを中止しました。地図は変更されていません。',
 } as const;
 

@@ -89,7 +89,7 @@ function portsFor(
   choice: BasemapAspectChoice,
   overrides: Partial<BasemapReplacePorts> = {},
 ): { ports: BasemapReplacePorts; applied: ReturnType<typeof vi.fn> } {
-  const applied = vi.fn();
+  const applied = vi.fn(() => true);
   const ports: BasemapReplacePorts = {
     pickImageBytes: async () => new Uint8Array([1, 2, 3]),
     getBaseMap: () => ({ source: PRESET_BASEMAP_ID, meta: FULL_WORLD_META }),

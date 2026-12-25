@@ -182,6 +182,10 @@ function mountKnife(
     /** 対象の地物を解決する口（書類が替わって面が消える形に使う）。 */
     readonly resolveFeature?: (fid: typeof TARGET_ID) => Feature | undefined;
     readonly onTargetGone?: () => void;
+    readonly onCommitted?: () => void;
+    readonly onConflicts?: () => void;
+    /** 開発ビルドと同じ `StrictMode` で包む。 */
+    readonly strict?: boolean;
   } = {},
 ): Harness {
   const { feature, store: vstore } = fixture;
@@ -249,8 +253,11 @@ function mountKnife(
           : {})}
         {...(onDrawingChange ? { onDrawingChange } : {})}
         {...(extra.onTargetGone ? { onTargetGone: extra.onTargetGone } : {})}
+        {...(extra.onCommitted ? { onCommitted: extra.onCommitted } : {})}
+        {...(extra.onConflicts ? { onConflicts: extra.onConflicts } : {})}
       />
     </>,
+    { reactStrictMode: extra.strict === true },
   );
 
   return { store, startProcess, drawSink, optionBar, addDraft, unmount: utils.unmount };
@@ -374,6 +381,23 @@ describe('KnifeToolController — inheritor modal + save → U13 (受け入れ�
     // SAVE the form → the injected U13 adapter is called (受け入れ基準 5 / 教訓 5.7).
     fireEvent.submit(screen.getByTestId('add-property-form'));
     expect(h.startProcess).toHaveBeenCalledTimes(1);
+    h.unmount();
+  });
+
+  it.each([
+    ['確定', committed, 1, 0],
+    ['重なりで止まる', conflictsPending, 0, 1],
+  ])('StrictMode でも、1 回の［保存］で計算と結果の受け渡しは 1 回だけ（%s）', async (_name, result, commits, conflicts) => {
+    const onCommitted = vi.fn();
+    const onConflicts = vi.fn();
+    const h = mountKnife(result, undefined, undefined, { onCommitted, onConflicts, strict: true });
+    splitToModal(h);
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    await act(async () => {});
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
+    expect(onCommitted).toHaveBeenCalledTimes(commits);
+    expect(onConflicts).toHaveBeenCalledTimes(conflicts);
     h.unmount();
   });
 
@@ -1487,6 +1511,25 @@ describe('増分 8B — 分断線を引いている間（N-10）', () => {
     clickInput(5, 15); // 2 点 → 押せる
     expect(screen.getByTestId('knife-confirm-cut')).toBeEnabled();
     expect(nextStepText()).not.toContain(KNIFE_STRINGS.cutNeedsPoints(1));
+    h.unmount();
+  });
+
+  // B594: 確定のボタンを言うのは、それを押せる間だけ。Enter はこの段では効かないので言わない。
+  it('［分断線を確定］を案内するのは、押せるようになった 2 点目から', () => {
+    const h = mountKnife();
+    activateKnife(h.store);
+    clickInput(5, 5);
+    const says = (): boolean => nextStepText().includes(`［${KNIFE_STRINGS.confirmCut}］`);
+    for (const [x, y] of [[5, -5], [5, 15], [6, 16]] as const) {
+      expect(says()).toBe(!(screen.getByTestId('knife-confirm-cut') as HTMLButtonElement).disabled);
+      clickInput(x, y);
+    }
+    expect(says()).toBe(true);
+    expect(nextStepText()).toContain('線が閉じます');
+    expect(nextStepText()).not.toContain('Enter');
+    fireEvent.click(screen.getByTestId('knife-undo'));
+    fireEvent.click(screen.getByTestId('knife-undo'));
+    expect(says()).toBe(false);
     h.unmount();
   });
 

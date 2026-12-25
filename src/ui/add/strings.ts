@@ -69,8 +69,12 @@ export const ADD_STRINGS = {
   /** 面がまだ閉じられない（頂点 1〜2 個）ときの案内。`n` は足りない数。 */
   nextStepFaceMore: (n: number): string => `あと ${String(n)} 点で閉じられます`,
   nextStepLine: 'Enter キーで確定します',
+  /** 線がまだ確定できない（頂点 1 個）ときの案内。`n` は足りない数。 */
+  nextStepLineMore: (n: number): string => `あと ${String(n)} 点で確定できます`,
   nextStepLineEmpty: '地図をクリックして頂点を配置します',
-  nextStepPoint: '地図をクリックして点を配置します',
+  nextStepPointEmpty: '地図をクリックして点を配置します',
+  /** 点を置いた後の案内。 */
+  nextStepPoint: '［点を確定］を押すか、Enter キーで確定します',
   /** 道具名（オプションバーの 112px の区画）。 */
   toolNameFace: '▱ 面を描く',
   toolNameLine: '╱ 線を描く',

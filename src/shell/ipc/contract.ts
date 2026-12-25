@@ -173,7 +173,8 @@ export interface SaveRequest {
 
 /** Outcome of a save (atomic write). Discriminated so failure is explicit. */
 export type SaveResponse =
-  | { readonly ok: true; readonly path: string }
+  // `backupFailed`: 保存はできたが、バックアップの世代を作れなかった（B612）。作れたら付かない。
+  | { readonly ok: true; readonly path: string; readonly backupFailed?: true }
   // User dismissed the save/Save-As dialog: not an error, not a success.
   | { readonly ok: false; readonly reason: 'cancelled' }
   | { readonly ok: false; readonly reason: 'write-failed'; readonly message: string };
@@ -214,7 +215,19 @@ export type LoadResponse =
       readonly message: string;
       // For the `invalid` case, the structured parse result (FR-104).
       readonly parse?: ParseResult;
+      /** 開けなかったファイル（B596）。一覧から消えた世代など、読むファイルが決まらない断りには付かない。 */
+      readonly file?: FailedFile;
     };
+
+/** 開けなかったファイルの素性（{@link LoadResponse} の `file`）。断りの文がファイル名と次の操作を言うために使う。 */
+export interface FailedFile {
+  /** ファイル名（パスではない）。世代を開こうとしたときは、元の保存ファイルの名前。 */
+  readonly name: string;
+  /** 開こうとしたのが世代（バックアップ）か。 */
+  readonly isBackup: boolean;
+  /** 「バックアップから開く」の一覧が、選び直さなくてもこのファイルの世代を出すか。 */
+  readonly backupsListed: boolean;
+}
 
 /**
  * 世代の一覧の 1 行（増分 8D。設計書 §E.1 の V14 の型）。

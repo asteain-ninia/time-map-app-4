@@ -94,10 +94,12 @@ export interface FileOpsHost {
    * このセッションではその先への上書き確認を出さない。**保存前の needsSaveAs で
    * 判定してはいけない**: 既に保存先があるプロジェクトからの「名前を付けて保存」は
    * needsSaveAs が false なので載らず、直後の Ctrl+S でまた聞かれていた（A7）。
+   *
+   * `backupFailed` は、保存はできたが、バックアップの世代を作れなかったか（B612）。
    */
   readonly onSaved: (
     path: string,
-    info: { readonly origin: SaveOrigin; readonly viaSaveAsDialog: boolean },
+    info: { readonly origin: SaveOrigin; readonly viaSaveAsDialog: boolean; readonly backupFailed: boolean },
   ) => void;
   /** Is the project currently dirty? Single basis (spec §B / 教訓 5.24). */
   readonly isDirty: () => boolean;
@@ -132,6 +134,9 @@ export interface FileOpsHost {
   readonly reportRepairKept?: (count: number, discarded: number) => void;
   /** 開くときに下位領域の記録を下位領域ごとの歴史の錨へ移した件数を、反映のあとで知らせる（B58）。省略可。 */
   readonly reportOwnSeriesMoved?: (count: number) => void;
+  /** B324: 開いた記録の共有頂点でつながっていない境界の件数。 */
+  readonly reportUnsharedSeams?: (count: number) => void;
+  readonly reportBrokenTerritoryRings?: (count: number) => void;
   /**
    * 未保存警告の「保存して続行」から呼ばれる保存（A3）。**上書き確認を通す**ので
    * `save` とは別の口にしてある: これまでこの枝だけが確認を素通りして、読み込み元の
@@ -240,7 +245,7 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     const req = host.buildSaveRequest();
     const res: SaveResponse = useSaveAs ? await host.api.saveAs(req) : await host.api.save(req);
     if (res.ok) {
-      host.onSaved(res.path, { origin, viaSaveAsDialog: useSaveAs });
+      host.onSaved(res.path, { origin, viaSaveAsDialog: useSaveAs, backupFailed: res.backupFailed === true });
       return { kind: SAVE_OUTCOME.Saved, path: res.path };
     }
     // cancelled is NOT a failure to notify about (受け入れ基準 2: 保存キャンセル時は
@@ -335,6 +340,8 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
       : { reportRepairDiscards: host.reportRepairDiscards }),
     ...(host.reportRepairKept === undefined ? {} : { reportRepairKept: host.reportRepairKept }),
     ...(host.reportOwnSeriesMoved === undefined ? {} : { reportOwnSeriesMoved: host.reportOwnSeriesMoved }),
+    ...(host.reportUnsharedSeams === undefined ? {} : { reportUnsharedSeams: host.reportUnsharedSeams }),
+    ...(host.reportBrokenTerritoryRings === undefined ? {} : { reportBrokenTerritoryRings: host.reportBrokenTerritoryRings }),
   };
 }
 

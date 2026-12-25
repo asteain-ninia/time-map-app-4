@@ -40,7 +40,7 @@ import {
   UNSHARED_SEAM_DETAIL,
   REPAIR_OPTION,
   applyRepairWithReport,
-  checkConsistency,
+  checkRepairConsistency,
   repairOptionsFor,
   overlapDropTarget,
   repairOptionsInContext,
@@ -325,6 +325,7 @@ export const INCONSISTENCY_LABELS = {
   'forbidden-shared-vertex': INCONSISTENCY_LABEL_TEXT.forbiddenSharedVertex,
   'record-outside-own-series': INCONSISTENCY_LABEL_TEXT.recordOutsideOwnSeries,
   'unshared-seam': INCONSISTENCY_LABEL_TEXT.unsharedSeam,
+  'broken-territory-ring': INCONSISTENCY_LABEL_TEXT.brokenTerritoryRing,
 } as const satisfies Record<Inconsistency['kind'], string>;
 
 // --- user choices (per-inconsistency repair option) -------------------------
@@ -386,7 +387,7 @@ export type RepairApplyResult =
        * 記録と食い違っていた孤立した歴史の記録）。0 なら何も捨てていない。
        */
       readonly discardedRecords: number;
-      /** 「そのまま残す」を選んで、残したまま読み込む不整合（前の回の分も含む）。無ければ省略可。 */
+      /** 「そのまま残す」を選び、修復の後も残っている不整合（前の回の分も含む）。無ければ省略可。 */
       readonly kept?: readonly Inconsistency[];
     }
   | { readonly outcome: typeof REPAIR_OUTCOME.Incomplete }
@@ -470,6 +471,10 @@ function isDuplicateFeature(inc: Inconsistency): boolean {
   return inc.kind === INCONSISTENCY.TreeTopology && inc.detail === HIERARCHY_VIOLATION.DuplicateId;
 }
 
+function isNeverExisting(inc: Inconsistency): boolean {
+  return inc.detail === NEVER_EXISTS_DETAIL.Aggregate || inc.detail === NEVER_EXISTS_DETAIL.DirectDomain;
+}
+
 /** 地物の組と、暦を補完した同じ時点で照合する。 */
 function issueAtKey(inc: Inconsistency, calendar: Calendar): string {
   const at = inc.atTime === undefined ? null : normalize(inc.atTime, calendar);
@@ -495,8 +500,9 @@ function duplicateKeys(inconsistencies: readonly Inconsistency[], calendar: Cale
  * 階層の検査を用意する。置き場の検査も、同じ歴史に対して行ったものなら使い回す。
  * 置き場より前の修復（孤立した歴史の取り込み・重複した歴史の除外など）で解けた年ごとの行も同じで、
  * 年ごとの行に入る直前に最大1回だけ全体を検査し直して、解けた行（頂点欠けなど重複・重なり以外も含む）には当てない。
+ * どの年にも存在しない記録の行は年を持たず、年ごとの行より前に並ぶので、その組に入る直前にも最大1回検査し直す（B610）。
  *
- * **全体の整合検査は最後に 1 回だけ回す**（置き場の行で揃えたときと、年ごとの行に入る直前に歴史が変わっていたときに、上の検査し直しが最大で各1回加わる）（増分 7 の手直し 2 回目 /
+ * **全体の整合検査は最後に 1 回だけ回す**（置き場の行で揃えたときと、どの年にも存在しない記録の行・年ごとの行に入る直前に歴史が変わっていたときに、上の検査し直しが最大で各1回加わる）（増分 7 の手直し 2 回目 /
  * バグ狩り 2-2）。1 行ごとに全体の整合検査を前後 2 回ずつ回すと、実データの 76 行で 99.5 秒かかり、画面が
  * 止まる。受け入れの判断は最後の検査だけで決まる。Returns:
  *   - Applied   when all chosen AND the final re-check is clean,
@@ -510,8 +516,8 @@ function duplicateKeys(inconsistencies: readonly Inconsistency[], calendar: Cale
  * **「そのまま残す」を選んだ行は、残ったままでよい**（2026-10-04、B39 の再検証 3-1）。
  * 子を持つ末端の行で `KeepLeafWithChildren` を選ぶと、その地物の同じ種類の不整合は最後の
  * 検査に残っていても受け入れる（ほかの行が全部解ければ `Applied`）。前の回で残すと決めた
- * 行は `previouslyKept` で渡す（やり直しの板で聞き直さない）。残した行は `kept` で返し、
- * 呼び手が読み込みのあとに件数を知らせる。
+ * 行は `previouslyKept` で渡す（やり直しの板で聞き直さない）。残した行のうち、最後の検査にも
+ * 残っているものを `kept` で返し、呼び手が読み込みのあとに件数を知らせる。
  */
 export function applyChosenRepairs(
   project: DomainProject,
@@ -531,8 +537,14 @@ export function applyChosenRepairs(
   /** 先の修復で解けた行を見分けるための検査し直し（まだなら null。仮決定 21）。 */
   let recheck: ConsistencyReport | null = null;
   let recheckHistories: DomainProject['histories'] | undefined;
-  /** 年ごとの行に入る直前の検査し直しは最大1回（年ごとの行どうしで解けた行は従来どおり）。 */
+  /** どの年にも存在しない記録の行と、年ごとの行に入る直前の検査し直しは、それぞれ最大1回（同じ組の行どうしで解けた行には当てる）。 */
+  let neverExistsRecheckDone = false;
   let timeRowRecheckDone = false;
+  const recheckIfChanged = (): void => {
+    if (current.histories === project.histories || recheckHistories === current.histories) return;
+    recheck = checkRepairConsistency(current, calendar);
+    recheckHistories = current.histories;
+  };
   let overlapCheck: {
     histories: DomainProject['histories'];
     keysByDay: Map<Normalized, Set<string>>;
@@ -602,10 +614,14 @@ export function applyChosenRepairs(
     // 置き場の行で検査済みの歴史なら追加しない（B58。仮決定21の一般化）。
     if (row.inconsistency.atTime !== undefined && !isDuplicateFeature(row.inconsistency) && !overlapDrop && !timeRowRecheckDone) {
       timeRowRecheckDone = true;
-      if (current.histories !== project.histories && recheckHistories !== current.histories) {
-        recheck = checkConsistency(current, calendar);
-        recheckHistories = current.histories;
-      }
+      recheckIfChanged();
+    }
+    // どの年にも存在しない記録の行（年を持たない）に入る直前にも1回: 時間の矛盾の修復などで存在するようになった
+    // 直轄領を除外しない（B610）。この組の直し方は「そのまま残す」と直轄領の除外だけで、ほかの記録を存在させる
+    // ことは無いので、行ごとには検査し直さない。
+    if (isNeverExisting(row.inconsistency) && !neverExistsRecheckDone) {
+      neverExistsRecheckDone = true;
+      recheckIfChanged();
     }
     if (isDuplicateFeature(row.inconsistency)) {
       if (current.histories !== project.histories) {
@@ -632,7 +648,7 @@ export function applyChosenRepairs(
     current = applied.project;
     discardedRecords += applied.discardedRecords;
     if (changed && optionId === REPAIR_OPTION.MoveRecordsToOwnSeries) {
-      recheck = checkConsistency(current, calendar);
+      recheck = checkRepairConsistency(current, calendar);
       recheckHistories = current.histories;
       const selectedTimes = sampleTimes();
       const missing = selectedTimes.size === 0 ? [] : (() => {
@@ -648,7 +664,7 @@ export function applyChosenRepairs(
     }
   }
   if (requests.length > 0) {
-    const before = groupOverlapPeriods(checkConsistency(current, calendar).inconsistencies, current, calendar).map(row => row.inconsistency);
+    const before = groupOverlapPeriods(checkRepairConsistency(current, calendar).inconsistencies, current, calendar).map(row => row.inconsistency);
     const beforeTimes = distinctAnchorTimes(current.histories, calendar);
     const existedBefore = (prior: Inconsistency, inc: Inconsistency): boolean => {
       if (isSpatialOverlap(inc)) return overlapAtWithin(prior, inc, calendar);
@@ -660,14 +676,16 @@ export function applyChosenRepairs(
     };
     const repaired = subtractRepairPeriods(current, requests, calendar);
     // 差し引きが新しい不整合を生まないこと。失敗時はこの回の変更を一切渡さない。
-    const after = repaired.kind === 'ok' ? checkConsistency(repaired.project, calendar) : undefined;
+    const after = repaired.kind === 'ok' ? checkRepairConsistency(repaired.project, calendar) : undefined;
     if (repaired.kind === 'rejected' || after === undefined || after.inconsistencies.some(inc => !before.some(prior => existedBefore(prior, inc)))) {
-      return { outcome: REPAIR_OUTCOME.Unresolved, project, remaining: checkConsistency(project, calendar), discardedRecords: 0, kept: previouslyKept, subtractionRejected: repaired.kind === 'rejected' ? repaired.reason : 'new-inconsistency' };
+      return { outcome: REPAIR_OUTCOME.Unresolved, project, remaining: checkRepairConsistency(project, calendar), discardedRecords: 0, kept: previouslyKept, subtractionRejected: repaired.kind === 'rejected' ? repaired.reason : 'new-inconsistency' };
     }
     current = repaired.project;
   }
-  const checked: ConsistencyReport = checkConsistency(current, calendar);
-  const stillOpen = checked.inconsistencies.filter((inc) => !kept.some((k) => isSpatialOverlap(inc) ? overlapAtWithin(k, inc, calendar) : sameIssueAnyYear(k, inc)));
+  const checked: ConsistencyReport = checkRepairConsistency(current, calendar);
+  const coveredBy = (k: Inconsistency, inc: Inconsistency): boolean =>
+    isSpatialOverlap(inc) ? overlapAtWithin(k, inc, calendar) : sameIssueAnyYear(k, inc);
+  const stillOpen = checked.inconsistencies.filter((inc) => !kept.some((k) => coveredBy(k, inc)));
   const lastRemaining: ConsistencyReport =
     stillOpen.length === checked.inconsistencies.length
       ? checked
@@ -677,7 +695,11 @@ export function applyChosenRepairs(
   // (教訓 5.18: emptiness decided by the report's flag/length, not a short-circuit) —
   // 「そのまま残す」を選んだ行の分は除いて数える。
   if (lastRemaining.ok && lastRemaining.inconsistencies.length === 0) {
-    return { outcome: REPAIR_OUTCOME.Applied, project: current, discardedRecords, kept };
+    // ほかの行の修復で解けたものは、残した記録に数えない（B610）。共有頂点でつながっていない境は、この検査が
+    // 報告しない知らせだけの行なので、照合せずに残す。
+    const stillKept = kept.filter((k) =>
+      k.kind === INCONSISTENCY.UnsharedSeam || checked.inconsistencies.some((inc) => coveredBy(k, inc)));
+    return { outcome: REPAIR_OUTCOME.Applied, project: current, discardedRecords, kept: stillKept };
   }
   return {
     outcome: REPAIR_OUTCOME.Unresolved,

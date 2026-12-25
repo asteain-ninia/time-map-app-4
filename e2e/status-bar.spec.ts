@@ -110,15 +110,18 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
       await expect(page.getByTestId('save-message')).toHaveCount(0);
       const expected = `元に戻せます: 南ケナ州の${COMMAND_LABEL_TEXT.editName}（Ctrl+Z）`;
       await expect(undo).toHaveText(expected);
-      // 枠は 160px のまま。入りきらない文は枠を押し広げず、全文は指し示すと読める。
+      // 空きがあれば枠を伸ばして全文を出す。狭い窓では省略し、全文は指し示すと読める（B597）。
       await expect(undo).toHaveAttribute('title', expected);
-      const frame = await page.locator('.statusbar__frame--undo').boundingBox();
-      expect(frame!.width).toBeCloseTo(160, 0);
-      const clipped = await undo.locator('span').evaluate((e) => ({
-        overflow: getComputedStyle(e).textOverflow,
-        cut: e.scrollWidth > e.clientWidth,
-      }));
-      expect(clipped).toEqual({ overflow: 'ellipsis', cut: true });
+      const clipped = (): Promise<{ overflow: string; cut: boolean }> =>
+        undo.locator('span').evaluate((e) => ({
+          overflow: getComputedStyle(e).textOverflow,
+          cut: e.scrollWidth > e.clientWidth,
+        }));
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await expect.poll(clipped).toEqual({ overflow: 'ellipsis', cut: false });
+      await page.setViewportSize({ width: 800, height: 600 });
+      await expect.poll(clipped).toEqual({ overflow: 'ellipsis', cut: true });
+      await page.setViewportSize({ width: 1366, height: 768 });
 
       // 取り消すと、枠は **次に戻る操作** を言う（直前の結果の枠は戻した操作を言う）。
       await page.getByTestId('map-input-layer').click({ position: { x: 5, y: 5 } });

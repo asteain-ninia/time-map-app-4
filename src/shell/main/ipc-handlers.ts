@@ -41,6 +41,7 @@ import {
   type CloseResponseAck,
   type ConfigureAutoSaveResponse,
   type DiagnosticLogRecord,
+  type FailedFile,
   type IpcChannel,
   type LoadResponse,
   type SaveRequest,
@@ -429,10 +430,18 @@ async function runSave(
     // （以後の一覧は新しい保存先の世代、名前を付けて保存の既定も付けない）。
     deps.restoredSource.set(undefined);
   }
-  // Strip the internal `backup` field before returning over IPC (contract shape).
-  return result.ok
-    ? { ok: true, path: result.path }
-    : { ok: false, reason: 'write-failed', message: result.message };
+  if (!result.ok) return { ok: false, reason: 'write-failed', message: result.message };
+  // バックアップの失敗は保存の失敗にしない（本体は書けている）。理由は診断ログに残し、世代を作れなかった
+  // ときだけ画面へ伝える（B612）。ログの書き込みは待たない（保存の返事を遅らせない。失敗も飲み込む）。
+  const { backup } = result;
+  if (backup.ok) return { ok: true, path: result.path };
+  void handleAppendLog(deps, {
+    level: 'warning',
+    message: backup.created ? SHELL_MAIN_STRINGS.logBackupNotPruned : SHELL_MAIN_STRINGS.logBackupNotCreated,
+    recordedAtMs: deps.saveEnv.now(),
+    context: { cause: backup.message },
+  });
+  return backup.created ? { ok: true, path: result.path } : { ok: true, path: result.path, backupFailed: true };
 }
 
 /** Load: open a dialog, read bytes, route through the Zod boundary (FR-105). */
@@ -461,11 +470,17 @@ async function readAndParse(
   // **直接** 開いたときも、一覧から開いたときと同じ扱いにする（保存先にしない・既定の名前は
   // 元のファイル）。普通に昇格させると、次の Ctrl+S が世代そのものを上書きしていた。
   const asBackup = restore ?? backupFromFileName(deps, path);
+  const sourcePath = asBackup?.sourcePath ?? path;
   if (restore === undefined) {
     // 開こうとしたファイルを、一覧の基準の候補として覚える（壊れて開けなかったときに、
     // 「バックアップから開く」がそのファイルの世代を出せるように）。確定すれば消える。
-    deps.sourceCandidate.set(asBackup?.sourcePath ?? path);
+    deps.sourceCandidate.set(sourcePath);
   }
+  const failedFile = (): FailedFile => ({
+    name: deps.saveEnv.splitPath(sourcePath).name,
+    isBackup: asBackup !== undefined,
+    backupsListed: backupBasisOf(deps) === sourcePath,
+  });
   let bytes: Uint8Array;
   try {
     // Size cap BEFORE the read (Codex MED「巨大ファイルで main 停止」— the
@@ -474,14 +489,14 @@ async function readAndParse(
     // the actual byte length (TOCTOU belt) and bounds each entry's EXPANSION.
     const sizeBytes = await deps.readFile.statSize(path);
     if (sizeBytes > MAX_TMAP_BYTES) {
-      return { ok: false, reason: 'read-failed', message: FILE_TOO_LARGE_MSG };
+      return { ok: false, reason: 'read-failed', message: FILE_TOO_LARGE_MSG, file: failedFile() };
     }
     bytes = await deps.readFile.readFile(path);
   } catch {
-    return { ok: false, reason: 'read-failed', message: READ_FAILED_MSG };
+    return { ok: false, reason: 'read-failed', message: READ_FAILED_MSG, file: failedFile() };
   }
   const response = loadTmapBytes(path, bytes);
-  if (!response.ok) return response;
+  if (!response.ok) return response.reason === 'cancelled' ? response : { ...response, file: failedFile() };
   // UC1 round-2 commit-point (HIGH): DO NOT promote the current save target here. A
   // successful read only means the file PARSED — the renderer may still abort at the
   // FR-106 repair dialog (or the load may throw at reflect), in which case the domain,
