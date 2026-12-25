@@ -18,10 +18,11 @@
 //       3. 外すと、その錨の効く年のどこかで新しい T 字（ほかの面情報の頂点が、頂点の無い辺の途中に乗る形）ができる錨。
 //          その年から隣がその点を角に持つ・その点に別の頂点を持つ、など。境は共有頂点でつながったままにする。
 //   - 外し方は T と同じ 1 本（`edit-ops.ts` の `deleteVertex`）で、T で外した輪と同じ輪からだけ外す。
-//   - **T で穴・飛び地がなくなったら、頂点ごとではなく、同じ輪（輪の id）を丸ごと外す**（B670。所有者の決定
-//     2026-12-26）。より新しい年に頂点を追加・移動して描き直してある形も、残りの頂点で別の形を作らずになくす。だから
-//     1 は見ない。輪の無い錨は飛ばし、2 に当たる錨（その輪しか残っていない・T に無かった飛び地が中にある）で止まって、
-//     輪を元のまま残す。
+//   - **T で穴・飛び地がなくなったら、頂点ごとではなく、同じ輪（輪の id）を丸ごと外すか、1 点も変えずに残す**（B670。
+//     所有者の決定 2026-12-26）。頂点の番号と座標が T の直前の輪と全部同じ（写しのまま）なら外す。違う（利用者がその年に
+//     頂点を追加・削除・移動して描き直した形）なら、その形のまま残して止まる。頂点ごとに外すと、残りの頂点で、利用者が
+//     描いていない形ができる。一緒に消える中の飛び地も同じに比べる。輪の無い錨は飛ばし、2 に当たる錨（その輪しか残って
+//     いない・T に無かった飛び地が中にある）でも、輪を元のまま残して止まる。
 //
 // 形の変わった錨に新しい重なり・自己交差・穴のはみ出しができるかは、ここでは見ない。確定の手続きが、参照の変わった錨を
 // 編集の前と比べて見る（頂点の移動を引き継いだ錨と同じ扱い: 重なりは重なりの解決で止まり、輪の傷は確定しない）。
@@ -35,6 +36,7 @@ import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
 import { samePointAcrossSeam } from '../geo/seam';
 import type { FeatureId, RingId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
+import type { Ring } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -56,14 +58,36 @@ export interface DeletedVertexCarry {
   readonly ringId?: RingId;
 }
 
-/** 引き継ぎの材料 1 件: T の削除でなくなった穴・飛び地。より新しい年の錨からも、同じ輪を丸ごと外す（B670）。 */
+/** 輪 1 つの形: 頂点の番号と座標（体が引けない頂点は undefined）の並び。 */
+type RingOutline = readonly { readonly id: VertexId; readonly coordinate: WorldCoordinate | undefined }[];
+
+/** 引き継ぎの材料 1 件: T の削除でなくなった穴・飛び地。より新しい年の錨からも、写しのままなら丸ごと外す（B670）。 */
 export interface VanishedRingCarry {
   readonly vanishedRingId: RingId;
-  /** T の削除で消えた輪の全部（穴の中の飛び地も）。より新しい年の錨で、これ以外の輪も消えるなら反映しない。 */
-  readonly removedRingIds: ReadonlySet<RingId>;
+  /**
+   * T の削除で消えた輪の全部（穴の中の飛び地も）の、T の直前の形。より新しい年の錨で、これ以外の輪か、これと違う形の輪が
+   * 消えるなら反映しない。
+   */
+  readonly before: ReadonlyMap<RingId, RingOutline>;
 }
 
 export type DeletedCarry = DeletedVertexCarry | VanishedRingCarry;
+
+const outlineOf = (ring: Ring, store: VertexStore): RingOutline =>
+  ring.vertexIds.map((id) => ({ id, coordinate: getVertex(store, id)?.coordinate }));
+
+/** 2 つの輪の形が、頂点の番号も座標も同じか。体の引けない頂点があれば、比べられないので違うとする。 */
+const sameOutline = (a: RingOutline, b: RingOutline): boolean =>
+  a.length === b.length &&
+  a.every((p, i) => {
+    const q = b[i]!;
+    return (
+      p.id === q.id &&
+      p.coordinate !== undefined &&
+      q.coordinate !== undefined &&
+      samePointAcrossSeam(p.coordinate, q.coordinate)
+    );
+  });
 
 /**
  * T の直前の地物 `featureBefore` から頂点 `vertexIds`（削除した順）を削除したときの、引き継ぎの材料。
@@ -81,10 +105,13 @@ export function deletedVertexCarries(
   const removedRingIds = new Set(chain.steps.flatMap((step) => step.removedRingIds));
   const vanished: VanishedRingCarry[] = [];
   if (featureBefore.kind === FEATURE_KIND.Leaf) {
+    const before = new Map(
+      featureBefore.shape.rings.filter((r) => removedRingIds.has(r.id)).map((r) => [r.id, outlineOf(r, beforeStore)]),
+    );
     for (const ring of featureBefore.shape.rings) {
       if (!removedRingIds.has(ring.id)) continue;
       if (ring.parentRingId !== undefined && removedRingIds.has(ring.parentRingId)) continue;
-      vanished.push({ vanishedRingId: ring.id, removedRingIds });
+      vanished.push({ vanishedRingId: ring.id, before });
     }
   }
   const vertices = chain.steps.flatMap((step): DeletedVertexCarry[] => {
@@ -125,8 +152,14 @@ function removeFromEntry(
       const result = deleteWholeRing(current, carry.vanishedRingId);
       // その輪がこの錨に無い。この錨は変えずに、次の錨へ進む。
       if (result === undefined) continue;
-      if (result.kind !== 'feature' || result.selection.removedRingIds.some((id) => !carry.removedRingIds.has(id))) {
-        // その輪しか残っていない・T には無かった輪も一緒に消える。輪を元のまま残し、この記録から先には反映しない。
+      const isCopy = (id: RingId): boolean => {
+        const ring = current.kind === FEATURE_KIND.Leaf ? current.shape.rings.find((r) => r.id === id) : undefined;
+        const before = carry.before.get(id);
+        return ring !== undefined && before !== undefined && sameOutline(outlineOf(ring, snapshot.vertices), before);
+      };
+      if (result.kind !== 'feature' || !result.selection.removedRingIds.every(isCopy)) {
+        // その輪しか残っていない・T には無かった輪も消える・利用者がこの年に描き直した輪が消える。輪を元のまま残し、
+        // この記録から先には反映しない。
         carrying.delete(carry);
         continue;
       }

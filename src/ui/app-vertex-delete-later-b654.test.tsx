@@ -205,8 +205,11 @@ describe('頂点の削除は、より新しい年の歴史の錨にも効く（B
   });
 });
 
-describe('飛び地がなくなる頂点の削除は、より新しい年からも飛び地ごとなくす（B670）', () => {
-  /** 四角 (0,0)〜(20,20) と、飛び地 (40,0)〜(50,10)。1300 年に、飛び地へ頂点 (45,-8) を追加してある。 */
+describe('飛び地がなくなる頂点の削除は、より新しい年に描き直してある飛び地を残す（B670）', () => {
+  /**
+   * 四角 (0,0)〜(20,20) と、飛び地 (40,0)〜(50,10)。1200 年は名前だけが違う。1300 年に、飛び地へ頂点 (45,-8) を
+   * 追加してある。1500 年は、飛び地が 1000 年の写しのままである。
+   */
   function islandWorld(): DomainProject {
     const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), { lon, lat });
     const outer = [v('o0', 0, 0), v('o1', 20, 0), v('o2', 20, 20), v('o3', 0, 20)];
@@ -227,20 +230,23 @@ describe('飛び地がなくなる頂点の削除は、より新しい年から�
       histories: [
         history('a', [
           { year: 1000, features: [leaf('エー', island)], vertices: [...outer, ...island] },
+          { year: 1200, features: [leaf('後の名', island)], vertices: [...outer, ...island] },
           { year: 1300, features: [leaf('後の名', [island[0]!, extra, ...island.slice(1)])], vertices: [...outer, ...island, extra] },
+          { year: 1500, features: [leaf('後の名', island)], vertices: [...outer, ...island] },
         ]),
       ],
     };
   }
 
-  const ringCount = (root: DomainProject, year: number): number => {
+  /** その年の飛び地の頂点の数（無ければ 0）。 */
+  const islandSize = (root: DomainProject, year: number): number => {
     const f = featureByIdAt(root, timePointYear(year), fid('a'));
-    return f?.kind === 'leaf' ? f.shape.rings.length : -1;
+    return f?.kind === 'leaf' ? (f.shape.rings[1]?.vertexIds.length ?? 0) : -1;
   };
-  const counts = (app: AppBench): readonly number[] =>
-    [1100, 1150, 1300].map((year) => ringCount(app.store.getState().domain, year));
+  const sizes = (app: AppBench): readonly number[] =>
+    [1100, 1150, 1200, 1300, 1500].map((year) => islandSize(app.store.getState().domain, year));
 
-  it('1150 年に飛び地の 4 頂点をまとめて削除すると 1300 年からもなくなる。保存して開き直しても同じで、元に戻す 1 回で戻る', async () => {
+  it('1150 年に飛び地の 4 頂点をまとめて削除すると、写しのままの 1200 年からもなくなり、描き直した 1300 年から先は変わらない。保存して開き直しても同じで、元に戻す 1 回で戻る', async () => {
     const savedManifests: unknown[] = [];
     const app = await mountApp(() => harness.stores.at(-1) as never, islandWorld(), (bench) => {
       const capture = async ({ manifest }: { readonly manifest: unknown }) => {
@@ -251,7 +257,7 @@ describe('飛び地がなくなる頂点の削除は、より新しい年から�
     });
     await app.moveTo(1150);
     await app.click('mode-view');
-    expect(counts(app)).toEqual([2, 2, 2]);
+    expect(sizes(app)).toEqual([4, 4, 4, 5, 4]);
 
     const deleteIsland = async (): Promise<void> => {
       await app.click('feature-list-item-a');
@@ -263,14 +269,14 @@ describe('飛び地がなくなる頂点の削除は、より新しい年から�
       await app.click('vertex-delete-impact-confirm');
     };
     await deleteIsland();
-    expect(counts(app)).toEqual([2, 1, 1]);
-    expect(app.text('statusbar-result')).toContain(carriedNotice(1150, 1300, 1));
+    expect(sizes(app)).toEqual([4, 0, 0, 5, 4]);
+    expect(app.text('statusbar-result')).toContain(carriedNotice(1150, 1200, 1));
 
     await undo(app);
-    expect(counts(app)).toEqual([2, 2, 2]);
+    expect(sizes(app)).toEqual([4, 4, 4, 5, 4]);
     await deleteIsland();
     const after = app.store.getState().domain;
-    expect(counts(app)).toEqual([2, 1, 1]);
+    expect(sizes(app)).toEqual([4, 0, 0, 5, 4]);
     expect(checkConsistency(after, getCalendar('gregorian')).inconsistencies).toEqual([]);
 
     // 保存して開き直す。保存の前の確認も、開くときの修復の確認も出ない。
@@ -284,7 +290,7 @@ describe('飛び地がなくなる頂点の削除は、より新しい年から�
     await app.key('o', { ctrlKey: true, code: 'KeyO' });
     await waitFor(() => expect(app.store.getState().domain).not.toBe(after));
     expect(app.has('repair-dialog')).toBe(false);
-    expect(counts(app)).toEqual([2, 1, 1]);
+    expect(sizes(app)).toEqual([4, 0, 0, 5, 4]);
     expect(JSON.stringify(serialize(app.store.getState().domain))).toBe(JSON.stringify(serialize(after)));
   });
 });

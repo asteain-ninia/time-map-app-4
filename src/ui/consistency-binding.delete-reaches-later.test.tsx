@@ -534,7 +534,7 @@ describe('形が無くなる削除（その年から地物が存在しなくな�
   });
 });
 
-describe('穴・飛び地がなくなる頂点の削除は、より新しい年に描き直してある形も穴・飛び地ごとなくす（B670）', () => {
+describe('穴・飛び地がなくなる頂点の削除は、より新しい年に描き直してある穴・飛び地を描き直した形のまま残す（B670）', () => {
   const V = verts([
     ['o0', 0, 0], ['o1', 40, 0], ['o2', 40, 40], ['o3', 0, 40],
     ['e0', 50, 0], ['e1', 60, 0], ['e2', 60, 10], ['e3', 50, 10],
@@ -555,25 +555,25 @@ describe('穴・飛び地がなくなる頂点の削除は、より新しい年�
     ])]));
   const OUTER = '0,0 40,0 40,40 0,40';
 
-  it('飛び地の頂点をまとめて削除すると、1300 年に頂点を足してある飛び地もなくなり、三角形が残らない', () => {
+  it('飛び地の頂点をまとめて削除しても、1300 年に頂点を足してある飛び地は 1 点も変わらない（三角形にならない）', () => {
     const a = app();
     expect(a.deleteVertices('A', 1150, ['e0', 'e1', 'e2', 'e3']).status).toBe('committed');
     expect(shapes(a.root, 'A', [1100, 1150, 1300])).toEqual([
       `1100年 Aの名 ${OUTER} / 50,0 60,0 60,10 50,10 / 25,25 25,35 35,35`,
       `1150年 Aの名 ${OUTER} / 25,25 25,35 35,35`,
-      `1300年 後の名 ${OUTER} / 25,25 25,35 35,35 30,25`,
+      `1300年 後の名 ${OUTER} / 50,0 55,-8 60,0 60,10 50,10 / 25,25 25,35 35,35 30,25`,
     ]);
     expect(starts(a.root, 'A')).toEqual(['1000', '1150', '1300']);
     expect(issues(a.root)).toEqual([]);
     expect(issues(reopen(a.root))).toEqual([]);
   });
 
-  it('3 点の穴の頂点を 1 つ削除すると、1300 年に頂点を足してある穴もなくなる', () => {
+  it('3 点の穴の頂点を 1 つ削除して穴がなくなっても、1300 年に頂点を足してある穴は 1 点も変わらない', () => {
     const a = app();
     expect(a.deleteVertices('A', 1150, ['t1']).status).toBe('committed');
     expect(shapes(a.root, 'A', [1150, 1300])).toEqual([
       `1150年 Aの名 ${OUTER} / 50,0 60,0 60,10 50,10`,
-      `1300年 後の名 ${OUTER} / 50,0 55,-8 60,0 60,10 50,10`,
+      `1300年 後の名 ${OUTER} / 50,0 55,-8 60,0 60,10 50,10 / 25,25 25,35 35,35 30,25`,
     ]);
     expect(issues(reopen(a.root))).toEqual([]);
   });
@@ -592,13 +592,14 @@ describe('穴・飛び地がなくなる頂点の削除は、より新しい年�
     expect(shapeAt(last.root, 'A', 1300)).toBe(`後の名 ${OUTER} / 25,25 25,35 35,35`);
   });
 
-  it('1300 年から穴をちょうど埋めている別の面情報があるなら、黙って削らずに重なりの解決で止まる', () => {
-    const inside = leafOf('B', ['t0', 't1', 't2', 'y']);
-    const root = app().root;
-    const a = new VanishApp({
-      ...root,
-      histories: [...root.histories, hist('B', [{ year: 1300, features: [inside], vertices: [...V.slice(8), extra[1]!] }])],
-    });
+  it('1300 年の穴が写しのままで、1300 年から穴をちょうど埋めている別の面情報があるなら、重なりの解決で止まる', () => {
+    const a = new VanishApp(project([
+      hist('A', [
+        { year: 1000, features: [before], vertices: V },
+        { year: 1300, features: [renamed(before, '後の名')], vertices: V },
+      ]),
+      hist('B', [{ year: 1300, features: [leafOf('B', ['t0', 't1', 't2'])], vertices: V.slice(8) }]),
+    ]));
     expect(a.deleteVertices('A', 1150, ['t1']).status).toContain(PROCESS_STATUS.ConflictsPending);
   });
 });
