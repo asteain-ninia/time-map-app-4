@@ -53,13 +53,13 @@ import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import { extendedIntervalOf, laterDifferentParentOf } from './property/unend-confirm';
 import {
   editFeatureInterval,
-  endRunAt,
   endHereSurvivalRefusal,
   splitSeriesAt,
   type CascadedEnd,
   type RestoredChild,
   type TimeInterval,
 } from '../domain/affiliation/interval-edit';
+import { endHereAt } from '../domain/affiliation/dissolved-direct-domain';
 import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
 import { existenceDiff, existenceIntervals } from '../domain/hierarchy/existence';
 import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
@@ -148,6 +148,7 @@ function intervalIntentChangesNothing(root: DomainRoot, intent: AnchorIntervalEd
  * unknown id yields U09's `anchorNotFound`.
  */
 function runIntervalOp(
+  root: DomainRoot,
   series: AnchorSeries,
   intent: AnchorIntervalEditIntent,
   anchorId: AnchorId,
@@ -159,7 +160,7 @@ function runIntervalOp(
       return setEnd(series, anchorId, intent.newEnd, calendar);
     case ANCHOR_INTERVAL_OP.EndHere:
       // その年から先の、途切れずに続いている記録をまとめて終わらせる（手直し 3 回目）。
-      return endRunAt(series, intent.featureId, anchorId, intent.at, calendar);
+      return endHereAt(root.histories, series, intent.featureId, anchorId, intent.at, calendar);
     case ANCHOR_INTERVAL_OP.Delete:
     default:
       // 以前の三項の連鎖と同じく、知らない操作は錨を消す側へ落とす（型の上では起きない）。
@@ -254,7 +255,7 @@ function editIntervalState(
     (series) =>
       intent.op === ANCHOR_INTERVAL_OP.SetEnd
         ? runSetEndWithRestoreChoice(root, series, intent)
-        : runIntervalOp(series, intent, intent.anchorId),
+        : runIntervalOp(root, series, intent, intent.anchorId),
     calendar,
     // 延ばした期間を末端地物にするときの頂点・輪の採番で、吸着の書き置きが指す頂点 id も避ける（記録には無い id。
     // 同じ id を別の頂点に振ると、書き置きがその頂点を指してしまう。B213。B74 の審査）。

@@ -1433,25 +1433,37 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
     expect(result.status === PROCESS_STATUS.Rejected ? result.message : result.status).toBe(PROCESS_STATUS.Committed);
   });
 
-  function witness(ending: boolean, visibility: 'absent' | 'present' | 'returns' = 'absent'): DomainRoot {
-    const d = createLeafFeature(
+  /**
+   * 直轄領 D は 2500 年まで、共有頂点 q を C の動かした後と違う座標で持つ。2000 年からは、`present` では集約地物 B の
+   * 直轄領のまま、`dissolved` では B が終わった後の最上位の地物、`absent`・`returns` ではまだ始まっていない国 Z を指す
+   * 記録（`returns` の Z は 2350 年から始まる）。
+   */
+  function witness(ending: boolean, visibility: 'absent' | 'present' | 'returns' | 'dissolved' = 'absent'): DomainRoot {
+    const dUnder = (parent: string): Feature => createLeafFeature(
       asFeatureId('D'), createBasicAttributes('Dの名', 0, 9999), COLOR,
       createShape([createTerritoryRing(asRingId('r-D'), ['d0', q, 'd2', 'd3'].map(asVertexId))]),
-      { parentId: asFeatureId('B'), directDomain: true },
+      { parentId: asFeatureId(parent), directDomain: true },
     );
+    const dVertices = bodies('d', box(0, 10, 10, 20), ['d0', q, 'd2', 'd3']);
+    const toZ = visibility === 'absent' || visibility === 'returns';
+    const z = visibility === 'returns' ? { year: 2350, end: 2500 } : { year: 2700 };
     const da = [q, 'a1', 'a2', 'a3'];
     const ca = ['c0', 'c1', q, 'c3'];
     const a1 = box(10, 20, 10, 20);
     const a2: readonly Corner[] = [[11, 11], ...a1.slice(1)];
     const c2: readonly Corner[] = [[0, 0], [10, 0], [11, 11], [0, 10]];
-    const intervals = [
-      { year: 1500, end: visibility === 'present' ? 2500 : 2000 },
-      ...(visibility === 'returns' ? [{ year: 2350, end: 2500 }] : []),
-    ];
+    const b = { year: 1500, end: visibility === 'present' ? 2500 : 2000 };
     return reopened(project([
-      history('B', intervals.map((span) => ({ ...span, features: [aggregate('B', ['D', 'F'])], vertices: [] }))),
-      history('D', [{ year: 1500, end: 2500, features: [d], vertices: bodies('d', box(0, 10, 10, 20), ['d0', q, 'd2', 'd3']) }]),
-      history('F', intervals.map((span) => ({ ...span, features: [leaf('F', ids4('f'), 'B')], vertices: bodies('f', box(-10, 0, 20, 30)) }))),
+      history('B', [{ ...b, features: [aggregate('B', ['D', 'F'])], vertices: [] }]),
+      history('D', [
+        { year: 1500, end: toZ ? 2000 : 2500, features: [dUnder('B')], vertices: dVertices },
+        ...(toZ ? [{ year: 2000, end: 2500, features: [dUnder('Z')], vertices: dVertices }] : []),
+      ]),
+      history('F', [{ ...b, features: [leaf('F', ids4('f'), 'B')], vertices: bodies('f', box(-10, 0, 20, 30)) }]),
+      ...(toZ ? [
+        history('Z', [{ ...z, features: [aggregate('Z', visibility === 'returns' ? ['D', 'G'] : ['G'])], vertices: [] }]),
+        history('G', [{ ...z, features: [leaf('G', ids4('g'), 'Z')], vertices: bodies('g', box(-10, 0, 40, 50)) }]),
+      ] : []),
       ...(ending ? [history('A', [
         { year: 0, features: [leaf('A', da)], vertices: bodies('a', a1, da) },
         { year: 2200, features: [leaf('A', da)], vertices: bodies('a', a2, da) },
@@ -1480,6 +1492,7 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
   it.each([
     { visibility: 'absent', refusalYear: null },
     { visibility: 'present', refusalYear: 2300 },
+    { visibility: 'dissolved', refusalYear: 2300 },
     { visibility: 'returns', refusalYear: 2350 },
   ] as const)('直轄領との食い違いは存在する年だけ断る ($visibility)', ({ visibility, refusalYear }) => {
     const root = witness(false, visibility);

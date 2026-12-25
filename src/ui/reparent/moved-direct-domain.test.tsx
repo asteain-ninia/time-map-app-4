@@ -161,11 +161,10 @@ describe('所属変更で元の上位領域から離れた直轄領は、ふつ�
     expect(aDomainAt(s, A_DD, 500)).toBe('A 直轄領/直轄領/A');
   });
 
-  it('A が終わった後の年へ直轄領だけを延ばし、その年に E の下へ移す: 印を外し、E が終わった後の年も地図に残る', () => {
-    // A は 1000 年に終わり、直轄領もその年から存在しない。直轄領の終わりを A の終わりより新しい年にすると、A の居ない
-    // 区間では直轄領の印を外す（所有者の答え 2026-12-23「ア」）。その終わりは、続けて外せる。
+  it('A が終わった後の年に、最上位の地物として残った直轄領を E の下へ移す: 印を外し、E が終わった後の年も地図に残る', () => {
+    // A は 1000 年に終わり、直轄領はその年から最上位の地物になる。その終わりは、付けて、続けて外せる。
     const ended = editLastAnchor(S0, fid('A'), { op: ANCHOR_INTERVAL_OP.EndHere, at: 1000 });
-    expect(aDomainAt(ended, A_DD, 1200)).toBe('居ない');
+    expect(aDomainAt(ended, A_DD, 1200)).toBe('A 直轄領/末端/最上位');
     const until = editLastAnchor(ended, A_DD, { op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: 1500 });
     expect(aDomainAt(until, A_DD, 1200)).toBe('A 直轄領/末端/最上位');
     expect(aDomainAt(until, A_DD, 1500)).toBe('居ない');

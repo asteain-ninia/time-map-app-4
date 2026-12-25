@@ -79,7 +79,9 @@ it.each(['mixed-year', 'mixed-day', 'ordinary-day'] as const)('B266 actual End H
   expect.soft(status).toContain(PROPERTY_STRINGS.endHereDoneCascaded('地物 D', aggregateEnd));
   expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedReturns('地物 D', formatTimePoint(at(2500))));
   expect(dAt(after, 1499)?.kind).toBe(mixed ? 'leaf' : 'aggregate');
-  for (const year of [1500, 1999, 2000, 2499]) expect(dAt(after, year)).toBeUndefined();
+  // F の直轄領だった D は、F が終わった年から、下位領域を持つ 2000 年の前まで、最上位の地物として残る。
+  for (const year of [1500, 1999]) expect([dAt(after, year)?.kind, dAt(after, year)?.parentId]).toEqual([mixed ? 'leaf' : undefined, undefined]);
+  for (const year of [2000, 2499]) expect(dAt(after, year)).toBeUndefined();
   expect(dAt(after, 2500)?.kind).toBe('aggregate');
   expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
   await app.key('z', { ctrlKey: true, code: 'KeyZ' });

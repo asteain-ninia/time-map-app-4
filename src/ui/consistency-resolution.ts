@@ -5,7 +5,6 @@ import { effectiveEnd, resolveAt, withEntrySnapshot } from '../domain/anchor-ser
 import { finishProcessSteps, type Conflict, type Resolution } from '../domain/consistency/index';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
-import { featureRecordAtIn } from '../domain/editing/containing-history';
 import { findHistoryContaining, reshapeInOwnHistory } from '../domain/editing/anchor-write';
 import { LaterBodies } from '../domain/editing/later-bodies';
 import { followCitedVerticesAt } from '../domain/editing/vertex-track-follow';
@@ -17,14 +16,13 @@ import { childrenToResyncAfterCut, planIntervalEmptiedParents } from '../domain/
 import { cutEmptiedParents, syncChildIdsPartly } from '../domain/editing/parent-settle';
 import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
 import { scrubReferencesToVanished } from '../domain/affiliation/vanished-references';
-import { featureByIdAt, featuresAt, liveExistenceIndex, verticesAt } from './live-lookup';
+import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { detectTerminalOverlaps } from '../domain/spatial/index';
 import { alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, samePointAcrossSeam } from '../domain/geo/seam';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { gridInteriorParameter } from '../domain/geo/grid-edge';
 import { toCell } from '../domain/geometry/quantize';
 import { locatePointInMultiPolygon, POINT_LOCATION, quantizeCoordinate } from '../domain/geometry/index';
-import { existenceIntervals } from '../domain/hierarchy/existence';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
 import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
@@ -32,7 +30,6 @@ import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
 import { sameLandAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
-  isDirectDomainLeaf,
   pruneVertexStore,
   referencedVertexBodies,
   referencedVertexIds,
@@ -184,6 +181,14 @@ function sourceForGapRetrim(
 }
 
 /**
+ * 記録の形だけを `from` の形に替える。読んだ地物でなく記録に当てるので、解散の年の直轄領（印と所属を外して読む）を
+ * 削っても、記録は直轄領のまま残り、上位領域が戻れば直轄領に戻る。
+ */
+function withShapeOf(from: LeafFeature): (own: Feature) => Feature {
+  return (own) => (own.kind === 'leaf' ? withLeafShape(own, from.shape) : own);
+}
+
+/**
  * 削る面 `adjust` の `time` の形を、この解決に入る前の形 `raw` へ戻した根（その年を削り直す材料）。同じ頂点が
  * `work` のその年に別の座標で居るなら、戻すと同じ年に座標が 2 つになるので undefined。
  */
@@ -201,7 +206,7 @@ function withShapeBeforeTrim(
     return live !== undefined && !samePointAcrossSeam(live.coordinate, v.coordinate);
   })) return undefined;
   const histories = reshapeInOwnHistory(
-    work.histories, adjust.id, time, () => withLeafShape(adjust, raw.shape), bodies, calendar,
+    work.histories, adjust.id, time, withShapeOf(raw), bodies, calendar,
   );
   return histories === undefined ? undefined : { ...work, histories };
 }
@@ -391,7 +396,7 @@ export function applyResolutionAt(
     // 削る面の自分の歴史の、その年の錨だけを書き換える（分割・穴あけの続く側と同じ 1 本。錨が既にその年に始まって
     // いればその錨を、無ければその年に錨を挿す。前の年の形は変えない。FR-55）。その年に自分の歴史の錨へ載っていない
     // （記録がほかの地物の歴史の錨の中にある揃っていない記録）なら、削らずに断る（B58-5）。
-    const histories = reshapeInOwnHistory(state.histories, adjustId, time, () => trimmed, built.vertices, calendar);
+    const histories = reshapeInOwnHistory(state.histories, adjustId, time, withShapeOf(trimmed), built.vertices, calendar);
     if (histories === undefined) return undefined;
     // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
     const written: DomainRoot = { ...state, histories };
@@ -433,7 +438,7 @@ export function applyResolutionAt(
     const adjustId = resolution.adjustFeatureId;
     const times = conflict.slices ?? [anchorTime];
     const stopAt: StopOf = (historyId, time) =>
-      pastParentAbsence(state, historyId, earlierStop(spanUntil(conflict.time, time), stopOf?.(historyId, time) ?? null));
+      earlierStop(spanUntil(conflict.time, time), stopOf?.(historyId, time) ?? null);
     let work: DomainRoot = splitAtStops(state, adjustId, times, stopAt);
     const cutCorners = new Map<VertexId, MidEdgeCutCorner>();
     for (const { time, inside } of withAnchorsInside(work, adjustId, times, stopAt)) {
@@ -1309,20 +1314,6 @@ function spanUntil(conflictTime: Conflict['time'], time: TimePoint): TimePoint |
     (sp) => compareTime(sp.from, time, calendar) <= 0 && (sp.until === null || compareTime(time, sp.until, calendar) < 0),
   );
   return span?.until ?? null;
-}
-
-/**
- * 削りを止める年 `stop` が、削る直轄領の上位領域が居なくなる年なら、直轄領が再び存在する年（無ければ null）まで延ばす。
- * 上位領域の居ない年にも直轄領の記録は続くので、そこで止めると、上位領域の終わりを延ばしたときに削る前の形が戻り、
- * 解いた重なりをもう一度聞く。
- */
-function pastParentAbsence(state: DomainRoot, adjustId: FeatureId, stop: TimePoint | null): TimePoint | null {
-  if (stop === null) return null;
-  const record = featureRecordAtIn(state.histories, adjustId, stop, calendar);
-  if (record === undefined || !isDirectDomainLeaf(record)) return stop;
-  const present = existenceIntervals(liveExistenceIndex(state), adjustId);
-  if (!present.some((iv) => iv.end !== null && compareTime(iv.end, stop, calendar) === 0)) return stop;
-  return present.find((iv) => compareTime(iv.start, stop, calendar) >= 0)?.start ?? null;
 }
 
 function earlierStop(a: TimePoint | null, b: TimePoint | null): TimePoint | null {
