@@ -248,7 +248,7 @@ export const REPAIR_STRINGS = {
     const shown = shapes.slice(0, WORLD_CIRCLING_RINGS_SHOWN);
     const rest = shapes.length - shown.length;
     const listed = rest > 0 ? [...shown, `ほか ${String(rest)} 件`] : shown;
-    return `${INCONSISTENCY_LABEL_TEXT.worldCirclingRing} ${String(shapes.length)} 件をそのまま残しました（${listed.join('、')}）。塗りと面積を正しく表示できないため、地図の上端か下端（緯度 90 度）まで下ろした形に描き直してください。`;
+    return `${INCONSISTENCY_LABEL_TEXT.worldCirclingRing} ${String(shapes.length)} 件をそのまま残しました（${listed.join('、')}）。塗りと面積を正しく表示できないため、面のツールで描き直してください。極を含む面は、地図の端まで下ろさずに、世界を一周する輪郭のまま描けます。`;
   },
   /** Field labels for one inconsistency row. */
   fieldTime: '作中時刻',
