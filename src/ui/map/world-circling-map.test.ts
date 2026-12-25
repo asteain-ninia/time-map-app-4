@@ -98,6 +98,50 @@ describe('一周の輪を持つ面をクリックする', () => {
   });
 });
 
+describe('一周の輪を持つ面を、確定した地図の入口から描く', () => {
+  const camera: Camera = { centerLon: 0, centerLat: 0.013, zoom: 0.19 };
+
+  // 集約地物 N にまとまった下位領域 A と、下位領域を選んだときに枠だけで描く N は、別の経路で形を解く。
+  it.each([
+    [false, null, ['A', 'S']],
+    [false, 'A', ['A', 'S']],
+    [true, null, ['N', 'S']],
+    [true, 'A', ['A', 'N', 'S']],
+    [true, 'N', ['N', 'S']],
+  ] as const)('海岸線の輪郭が描画まで届き、極と経度の端に線を引かない（集約地物 %s・選択 %s）', (aggregated, selected, circlingIds) => {
+    const features = buildCommittedFeatures(world(aggregated), T, selected === null ? null : F(selected), DEFAULT_DISPLAY_CONTROL);
+    expect(features.flatMap((f) => (f.kind === 'area' && f.world !== undefined ? [f.id] : [])).sort()).toEqual(circlingIds);
+    const shapes = buildFeaturePrimitives(features, {
+      camera, viewport: VIEWPORT, sizes: DEFAULT_SCREEN_SIZES, thresholds: DEFAULT_LABEL_THRESHOLDS, lod: false,
+    }).filter((p) => p.kind === 'shape');
+    expect(shapes.filter((p) => p.world !== undefined)).toHaveLength(circlingIds.length);
+    const { plain, draw } = rendererPair(VIEWPORT);
+    draw(camera, shapes);
+    const stray: string[] = [];
+    for (let y = 0; y < VIEWPORT.heightCss; y += 1) {
+      for (let x = 0; x < VIEWPORT.widthCss; x += 1) {
+        if (!plain.cells[y * VIEWPORT.widthCss + x]!.includes('|stroke:')) continue;
+        const { lat } = screenToWorld({ x: x + 0.5, y: y + 0.5 }, camera, VIEWPORT);
+        // 線がある緯度: 穴 75、北の海岸 50〜60、普通の面 0〜20、南の海岸 -60。画素 1 つは約 5 度。
+        if (![[75, 75], [50, 60], [0, 20], [-60, -60]].some(([lo, hi]) => lat > lo! - 8 && lat < hi! + 8)) stray.push(`${String(x)},${String(y)} ${lat.toFixed(1)}`);
+      }
+    }
+    expect(stray).toEqual([]);
+  });
+
+  it('入力が同じなら、選択中の下位領域の形も毎回同じ参照を渡す（毎フレーム計算し直さない）', () => {
+    const root = world(true);
+    const worldsOf = () => buildCommittedFeatures(root, T, F('A'), DEFAULT_DISPLAY_CONTROL)
+      .flatMap((f) => (f.kind === 'area' && f.world !== undefined ? [f.world] : []));
+    const first = worldsOf();
+    // 選択を変えて戻しても、集約地物の形は計算し直さない。
+    buildCommittedFeatures(root, T, null, DEFAULT_DISPLAY_CONTROL);
+    const second = worldsOf();
+    expect(first).toHaveLength(3);
+    first.forEach((w, i) => expect(second[i]).toBe(w));
+  });
+});
+
 describe('一周の輪を持つ面の範囲', () => {
   const whole = { minLon: -180, maxLon: 180 };
 
