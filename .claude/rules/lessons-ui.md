@@ -113,9 +113,9 @@ paths:
 - 確かめ方: `src/ui/shell/option-bar.ts` の `slotOrder`／`nextSlotOrder`、`src/ui/shell/option-bar.test.ts`（外す → 入れ直す、の順で書いた検査）。
 
 ### 5.61 下端に固定した部品は、器が低いと上の中身を覆う（`position: sticky` の裏面）
-- 正しい道: 「見出し／本文／保存列」を重ねず縦 flex に並べる。入れ物は `height: 100%` の縦 flex、見出しと保存列は `flex: 0 0 auto`、本文だけ `flex: 1 1 auto; overflow-y: auto`。本文に操作部品 1 つぶんの `min-height`（`.property-panel__body` は 28px）を持たせ、外側の器は `overflow-y: auto` のまま残す（3 段の合計が器を超える窓の受け皿）。
+- 正しい道: 「見出し／本文／保存列」を重ねず縦 flex に並べる。入れ物は `height: 100%` の縦 flex、見出しと保存列は `flex: 0 0 auto`、本文だけ `flex: 1 1 auto; overflow-y: auto`。本文に操作部品 1 つぶんの `min-height`（`.property-panel__body` は 28px）を持たせる。3 段の合計が器を超える窓では、本文のスクロールをやめて、見出しと本文、それでも足りなければ 3 段の全体を送る（`usePanelScroll.ts` の `data-scroll`）。スクロールする所はどの場合も 1 つにする（本文と外側の器の両方を残すと、スクロールバーが 2 本並び、入力中の欄が隠れる。B585）。外側の器は `overflow-y: auto` のまま、全体を送る形の受け皿にする。
 - 誤った道の兆候: `position: sticky` で重ねたまま器の下限を決めて凌ぐ（固定部品の高さが中身で変わる限り必ず破綻した。錨の無い年は保存列が 103px に広がり、1280×800 で帯 20px、1366×768 で帯 3px、26px の名前欄がどのスクロール位置でも押せなかった。0 年は帯 58px で検査をすり抜けた）。「行が見える」下限を「押せる」下限と取り違える。器に `padding-bottom` を追加する（sticky は余白の内側に貼り付き、帯が 25px → 5px へ狭まった）。`scroll-padding-bottom` を追加する（`scrollIntoView({ block: 'center' })` の真ん中が上の見出しの中へずれる）。可変の行を 1 行に固定して済ませる（保存列で守れなかった）。重ねるのをやめただけで本文の下限が無い（覆われないのに本文 0px、器 178px＝見出し 55＋保存列 103＋すき間 24）。`force: true` で押して済ませる。
-- 確かめ方: `src/ui/property/property-layout.test.ts`（3 段の flex、重ねない、`::after` の遊びが無い）、`e2e/inc4-ledger.spec.ts`「錨の無い年で保存列が育っても、名前欄は本文の中に出て押せる」（1280×800 / 1366×768 / 800×600）。固定部品がいちばん高くなる状態・いちばん低い器で `elementFromPoint` が自分を返すかと、本文の取り分を測る。低い本文の中の部品を押すときは `e2e/helpers.ts` の `clickClearOfStickyBars`（前面に出るまで動かして押す。名前は重ねていた頃の名残）と `openPropertySection`（出なければ実測値を添えて失敗させる）。
+- 確かめ方: `src/ui/property/property-layout.test.ts`（3 段の flex、重ねない、`::after` の遊びが無い）、`e2e/inc4-ledger.spec.ts`「錨の無い年で保存列が育っても、名前欄は本文の中に出て押せる」（1280×800 / 1366×768 / 800×600）、`e2e/b585-property-scroll.spec.ts`（入力中の欄が見えることと、スクロールする所の数）。固定部品がいちばん高くなる状態・いちばん低い器で `elementFromPoint` が自分を返すかと、本文の取り分を測る。低い本文の中の部品を押すときは `e2e/helpers.ts` の `clickClearOfStickyBars`（前面に出るまで動かして押す。名前は重ねていた頃の名残）と `openPropertySection`（出なければ実測値を添えて失敗させる）。
 
 ### 5.67 共通の既定を反転したら、その既定の **副作用**に寄りかかっていた側を全部探す
 - 正しい道: 既定を変えるときは、その関数の JSDoc とコメントを全文検索し、「〜も一緒にやる」「〜を兼ねる」「subsumes」「ついでに」のような言葉で依存している側を探す。依存していた側に自身で書かせ、副作用へ戻さない。書かせる中身は「自分が触ったものだけ戻す」にする（道具の取りやめは `unpromoteOwnTarget` で自分が昇格させた対象だけを元の選択へ戻す）。
