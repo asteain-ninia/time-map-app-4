@@ -529,4 +529,26 @@ describe('B659 半周を超える移動でも、集合は引いた向きに測�
     expect(r.retracted).toBe(true);
     expect(r.delta.dLon).toBeCloseTo(20, 6);
   });
+
+  it('東へ 300 度引くとき、190 度先の壁の手前で止まる（止まる位置が半周を超えていても、引いた向きのまま）', () => {
+    // 壁は経度 190〜194 度。壁の写しは、画面と同じに 1 周手前（-170〜-166 度）にも渡す。
+    const far = squareAt('FAR', 190, 0);
+    const copy = squareAt('FAR', -170, 0);
+    const r = constrainSetSlide({
+      start: coord(0, 0),
+      target: coord(300, 0),
+      edges: [],
+      candidates: [],
+      primaryFrom: coord(0, 0),
+      companions: [companion(coord(0, 2), [...far.edges, ...copy.edges], [far.candidate, copy.candidate])],
+    });
+    expect(r.retracted).toBe(true);
+    expect(r.position.lon).toBeCloseTo(190, 6);
+    // 返す移動量は、確定が出し直すのと同じ短いほうの差（東へ 190 度は、西へ 170 度と同じ点）。
+    expect(r.delta.dLon).toBeCloseTo(-170, 6);
+    for (const wall of [far, copy]) {
+      expect(isPointStrictlyInside({ lon: 0 + r.delta.dLon, lat: 2 }, wall.polygon)).toBe(false);
+      expect(isPointStrictlyInside({ lon: 360 + r.delta.dLon, lat: 2 }, wall.polygon)).toBe(false);
+    }
+  });
 });
