@@ -12,6 +12,7 @@ import { createAnchorEntry, type AnchorSeries } from '../../domain/anchor-series
 import { asAnchorId } from '../../domain/ids';
 import { getCalendar } from '../../domain/time/calendar';
 import {
+  isYearAligned,
   timePointYear,
   timePointYearMonth,
   timePointYearMonthDay,
@@ -26,7 +27,6 @@ import {
   estimateAnchorFileBytes,
   formatApproximateBytes,
   hasAnchorStartingAt,
-  isYearAligned,
   saveEffectOf,
 } from './edit-plan';
 
@@ -142,7 +142,7 @@ describe('保存の行き先 — 設計書 §D.3 の表', () => {
     expect(p.editTime).toBeNull();
     expect(p.reason).not.toBeNull();
     expect(p.reason).toContain('1200年');
-    expect(p.badgeNote).toBe(EDIT_PLAN_STRINGS.noteFeatureAbsent);
+    expect(p.badgeNote).toBe(EDIT_PLAN_STRINGS.noteFeatureAbsent('この年'));
   });
 
   it('③-b もう終わっている年は「まだ」ではなく「もう」と言う（手直し 2 回目 / 決定 (12)）', () => {
@@ -155,7 +155,7 @@ describe('保存の行き先 — 設計書 §D.3 の表', () => {
       snapshotSize: null,
     });
     expect(p.kind).toBe(EDIT_PLAN_KIND.FeatureAbsent);
-    expect(p.badgeNote).toBe(EDIT_PLAN_STRINGS.noteFeatureEnded);
+    expect(p.badgeNote).toBe(EDIT_PLAN_STRINGS.noteFeatureEnded('この年'));
     expect(p.reason).toBe(EDIT_PLAN_STRINGS.reasonFeatureEnded('1500年'));
   });
 
@@ -170,7 +170,7 @@ describe('保存の行き先 — 設計書 §D.3 の表', () => {
     });
     expect(p.kind).toBe(EDIT_PLAN_KIND.FeatureAbsent);
     expect(p.savable).toBe(false);
-    expect(p.badgeNote).toBe(EDIT_PLAN_STRINGS.noteFeatureNotExisting);
+    expect(p.badgeNote).toBe(EDIT_PLAN_STRINGS.noteFeatureNotExisting('この年'));
     expect(p.reason).toBe(EDIT_PLAN_STRINGS.reasonFeatureNotExisting('1500年'));
   });
 

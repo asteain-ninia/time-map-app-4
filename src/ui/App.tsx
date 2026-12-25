@@ -2105,6 +2105,7 @@ export function App(): JSX.Element {
         const s = store.getState();
         setPendingVertexDelete({
           selection,
+          at: s.currentTime,
           wholeFeature: plan.kind === 'delete-feature',
           shapeKept: plan.kind === 'survive' && plan.shapeKept,
           reappearsAt:

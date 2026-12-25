@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
+import { MENU_ITEM_KIND } from '../domain/context-menu/items';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import {
   checkConsistency,
@@ -13,6 +14,7 @@ import {
   serialize,
   type DomainProject,
 } from '../domain/persistence/index';
+import { asVertexId } from '../domain/ids';
 import { getCalendar } from '../domain/time/calendar';
 import { compare } from '../domain/time/normalized';
 import {
@@ -21,6 +23,7 @@ import {
   timePointYearMonthDay,
   type TimePoint,
 } from '../domain/time/time-point';
+import { readRailObservation } from './e2e/rail-observation';
 import { buildEmptyProject } from './file-ops/save-context';
 import { toPersistedUiSettings } from './file-ops/ui-settings-bridge';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
@@ -95,11 +98,15 @@ function typeInto(el: HTMLElement, value: string): void {
   });
 }
 
-async function chooseFromRow(app: AppBench, id: string, text: string): Promise<void> {
+async function openRowMenu(app: AppBench, id: string): Promise<void> {
   act(() => {
     fireEvent.contextMenu(screen.getByTestId(`ledger-row-${id}`));
   });
   await app.flush();
+}
+
+async function chooseFromRow(app: AppBench, id: string, text: string): Promise<void> {
+  await openRowMenu(app, id);
   const item = screen.getAllByTestId('context-menu-item').find((el) => el.textContent?.includes(text));
   if (item === undefined) throw new Error(`「${text}」の項目が無い`);
   act(() => {
@@ -288,5 +295,107 @@ describe('B257: 月日つきの時点を受けていた入口は、その日の�
     const entries = app.store.getState().domain.histories.find((h) => h.featureId === fid('a'))!.series.entries;
     expect(entries.map((e) => (e.end === null ? null : formatTimePoint(e.end)))).toEqual(['1200年7月1日']);
     expectSound(app.store.getState().domain);
+  });
+});
+
+/** 1200 年 1 月 1 日と 7 月 1 日の両方に `a` の歴史の錨がある画面を、`time` で見る。 */
+async function withBothAnchors(time: TimePoint): Promise<AppBench> {
+  const app = await editingAt(timePointYear(1200));
+  await app.key('k', { ctrlKey: true, code: 'KeyK' });
+  await moveTo(app, JULY_1);
+  await app.key('k', { ctrlKey: true, code: 'KeyK' });
+  await moveTo(app, time);
+  return app;
+}
+
+const menuItem = (kind: string): HTMLElement =>
+  screen.getAllByTestId('context-menu-item').find((el) => el.dataset.itemKind === kind)!;
+
+describe('B257: 同じ年に歴史の錨が並んでも、どちらのことか分かる', () => {
+  it.each([
+    ['年ちょうど', timePointYear(1200), 'この年に歴史の錨を作成しました'],
+    ['月日つき', JULY_1, '1200年7月1日に歴史の錨を作成しました'],
+  ])('［保存］で歴史の錨が増えた知らせ: %s', async (_label, at, text) => {
+    const app = await editingAt(at);
+    await ENTRIES['右サイドバーの［保存］']!(app);
+    expect(app.text('statusbar-result')).toContain(text);
+  });
+
+  it.each([
+    ['年ちょうど', timePointYear(1100), 'この年に歴史の錨を作成', 'この年で終了する'],
+    ['月日つき', timePointYearMonthDay(1200, 8, 1), '1200年8月1日に歴史の錨を作成', '1200年8月1日で終了する'],
+  ])('右クリックの項目の名前: %s', async (_label, at, create, end) => {
+    const app = await withBothAnchors(at);
+    await openRowMenu(app, 'a');
+    expect(menuItem(MENU_ITEM_KIND.CreateAnchorHere)).toHaveTextContent(create);
+    expect(menuItem(MENU_ITEM_KIND.EndHere)).toHaveTextContent(end);
+  });
+
+  it.each([
+    ['年ちょうど', timePointYear(1200), 'すでにこの年には歴史の錨があります。'],
+    ['月日つき', JULY_1, 'すでに1200年7月1日には歴史の錨があります。'],
+  ])('右クリックで作成できない理由: %s', async (_label, at, reason) => {
+    const app = await withBothAnchors(at);
+    await openRowMenu(app, 'a');
+    expect(menuItem(MENU_ITEM_KIND.CreateAnchorHere)).toBeDisabled();
+    expect(menuItem(MENU_ITEM_KIND.CreateAnchorHere).title).toContain(reason);
+  });
+
+  it('歴史の錨の一覧・保存ボタン・時間軸の読み取りが、月日まで言う', async () => {
+    const app = await withBothAnchors(JULY_1);
+    const times = [...document.querySelectorAll('.anchor-list__time')].map((el) => el.textContent);
+    expect(times).toEqual(expect.arrayContaining(['1200年', '1200年7月1日']));
+    expect(app.text('save-button')).toBe('1200年7月1日の錨を上書き保存');
+    expect(app.text('timeline-current')).toBe('1200年7月1日');
+  });
+
+  it('時間軸で 2 本が重なる所を押すと、月日で見分けられる一覧が出て、押した方の日へ移る', async () => {
+    const app = await withBothAnchors(timePointYear(1500));
+    const lane = screen.getByTestId('anchor-lane');
+    // 重なった列は 1 本ずつの印の位置に載らないので、1200 年の位置を表示範囲から求める。
+    const { minYear, maxYear, pixelLength } = readRailObservation()!.getRailView();
+    const x = ((1200.5 - minYear) / (maxYear - minYear)) * pixelLength;
+    act(() => {
+      fireEvent.pointerDown(lane, { button: 0, clientX: x });
+    });
+    const rows = [...screen.getByTestId('anchor-bundle').querySelectorAll('li button')];
+    expect(rows.map((el) => el.textContent)).toEqual(['1200年', '1200年7月1日']);
+    act(() => {
+      fireEvent.click(rows[1]!);
+    });
+    await app.flush();
+    expect(app.text('timeline-current')).toBe('1200年7月1日');
+    expect(app.text('statusbar-result')).toContain('1200年7月1日へ移動しました。');
+  });
+
+  it.each([
+    ['年ちょうど', timePointYear(1200), 'この年からは、1 つ前の記録の状態が継続します'],
+    ['月日つき', JULY_1, '1200年7月1日からは、1 つ前の記録の状態が継続します'],
+  ])('歴史の錨を削除する前の確認: %s', async (_label, at, line) => {
+    const app = await withBothAnchors(at);
+    const id = app.store.getState().domain.histories.find((h) => h.featureId === fid('a'))!
+      .series.entries.find((e) => compare(e.start, at, CAL) === 0)!.anchor.id;
+    await app.click(`anchor-row-${id}`);
+    await app.click(`anchor-interval-delete-${id}`);
+    expect(document.body.textContent).toContain(line);
+  });
+
+  it('地物が存在しない時点の時間軸の知らせは、月日を言う', async () => {
+    const app = await editingAt(JULY_1);
+    await app.click('end-here');
+    expect(app.text('rail-edit-time-note')).toBe('1200年7月1日には存在しません（終了しています）');
+    await moveTo(app, timePointYear(1300));
+    expect(app.text('rail-edit-time-note')).toBe('この年には存在しません（終了しています）');
+  });
+
+  it.each([
+    ['年ちょうど', timePointYear(1200), 'この年からこの地物は存在しなくなります'],
+    ['月日つき', JULY_1, '1200年7月1日からこの地物は存在しなくなります'],
+  ])('頂点の削除で地物が存在しなくなる前の確認: %s', async (_label, at, line) => {
+    const app = await editingAt(at);
+    await app.click('tool-edit.vertex');
+    act(() => app.store.getState().replaceVertexSelection(fid('a'), [asVertexId('v-a-0'), asVertexId('v-a-3')]));
+    await app.key('Delete', { code: 'Delete' });
+    expect(app.text('vertex-delete-impact')).toContain(line);
   });
 });

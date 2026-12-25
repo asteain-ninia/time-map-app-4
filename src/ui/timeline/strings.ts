@@ -10,6 +10,8 @@ export const TIME_DISPLAY_TEXT = {
   ceYear: (magnitude: number): string => `${magnitude}年`,
   yearMonth: (year: string, month: number): string => `${year}${month}月`,
   yearMonthDay: (year: string, month: number, day: number): string => `${year}${month}月${day}日`,
+  /** 年ちょうどの時点を、文の中で指す言い方。 */
+  thisYear: 'この年',
   /** 月日が無い理由の注記（読み取りの欄の `title`）。 */
   granularityYearNote: '月日は未指定です（指定された年のみ表示しています）',
   granularityYearMonthNote: '日は未指定です（指定された年月のみ表示しています）',

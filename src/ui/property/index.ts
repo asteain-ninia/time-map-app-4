@@ -125,7 +125,6 @@ export {
   estimateAnchorBytes,
   formatApproximateBytes,
   editTimeOf,
-  isYearAligned,
   hasAnchorStartingAt,
 } from './edit-plan';
 

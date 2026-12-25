@@ -9,6 +9,7 @@ import { compare as compareTimePoints } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import { commandLabelJa, RESULT_STRINGS } from '../shell/command-result';
 import { SENTENCE_END } from '../shell/strings';
+import { formatThisTime } from '../timeline/time-display';
 
 /**
  * その地物の歴史の錨（自分の系列。記録の置き場は自分の系列だけ＝技術方針 §6.15）に、その時刻ちょうどに
@@ -52,6 +53,6 @@ export function propertySaveResultText(input: PropertySaveResultInput): string {
 export function anchorCreatedText(input: Omit<PropertySaveResultInput, 'label'>): string | null {
   return !anchorStartsAt(input.before, input.featureId, input.at, input.calendar) &&
     anchorStartsAt(input.after, input.featureId, input.at, input.calendar)
-    ? RESULT_STRINGS.anchorCreatedHere
+    ? RESULT_STRINGS.anchorCreatedHere(formatThisTime(input.at))
     : null;
 }

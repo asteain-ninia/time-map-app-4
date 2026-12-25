@@ -398,7 +398,7 @@ describe('歴史の錨を削除する前の確認は、存在しなくなる理�
     const outcome = anchorDeleteOutcomeAcross(root.histories, preview.finalState.histories, P, entry.start, calendar);
     expect(outcome).toEqual({ kind: 'absent', reappearsAt: null });
     expect(anchorDeleteImpactView(entry.start, [], outcome).groups[0]!.lines.slice(1)).toEqual([
-      PROPERTY_STRINGS.anchorDeleteLineGap(null),
+      PROPERTY_STRINGS.anchorDeleteLineGap('この年', null),
     ]);
   });
 });

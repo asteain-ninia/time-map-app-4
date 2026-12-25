@@ -28,7 +28,7 @@ import { planEnding } from '../../domain/affiliation/interval-edit';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureByIdAt } from '../live-lookup';
 import type { HostAnchorIntervalDispatch } from './usePropertyEditing';
-import { formatTimePoint } from '../timeline/time-display';
+import { formatTimePoint, monthDayLabel } from '../timeline/time-display';
 import { PROPERTY_TEXT } from './messages';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
@@ -399,9 +399,12 @@ export function useEndHere({
       if (featureId === null) return null;
       const refusal = endAtAnchorRefusal(s.domain, featureId, entry, calendar);
       if (refusal === null) return null;
-      if (refusal === 'absent') return RAIL_STRINGS.menuReasonEndAtAbsent;
+      const monthDay = monthDayLabel(entry.start);
+      if (refusal === 'absent') {
+        return monthDay === null ? RAIL_STRINGS.menuReasonEndAtAbsent : RAIL_STRINGS.menuReasonEndAtAbsentOn(monthDay);
+      }
       if (refusal === 'no-surviving-period') return CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod;
-      return RAIL_STRINGS.menuReasonEndAtRunStart;
+      return monthDay === null ? RAIL_STRINGS.menuReasonEndAtRunStart : RAIL_STRINGS.menuReasonEndAtRunStartOn(monthDay);
     },
     [store, calendar],
   );

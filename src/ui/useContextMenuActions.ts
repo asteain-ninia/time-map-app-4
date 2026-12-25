@@ -11,6 +11,7 @@ import type { ToolId } from './state/session';
 import { SIDEBAR_SECTION } from './shell';
 import type { TimePoint } from '../domain/time/time-point';
 import { anchorStartsAt } from './property/save-result';
+import { monthDayLabel } from './timeline/time-display';
 import { type ContextMenuRequest, promoteHitToSelection } from './map/live-context-menu-port';
 import {
   type ContextMenuModel,
@@ -248,6 +249,7 @@ export function useContextMenuActions({
         // 対象の印（増分 7 / 設計書 §D.5・§I.3）。**右クリックした瞬間の集合**を模型が
         // 運ぶので、「選んだ n 件をまとめて…」は出したときと同じ相手に発火する。
         markedFeatureIds: s.ledger.marked,
+        monthDay: monthDayLabel(s.currentTime) ?? undefined,
       });
     },
     [store, anchorExistsAt, calendar],

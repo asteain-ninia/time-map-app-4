@@ -18,6 +18,7 @@ import {
   type Normalized,
 } from '../../domain/time/normalized';
 import {
+  isYearAligned,
   timePointYear,
   timePointYearMonthDay,
   type CompleteTimePoint,
@@ -86,6 +87,19 @@ export function formatTimePoint(point: TimePoint): string {
     case 'yearMonthDay':
       return TIME_DISPLAY_TEXT.yearMonthDay(formatYear(point.year), point.month, point.day);
   }
+}
+
+/** 年の途中の時点の言い方（「1200年7月1日」）。年ちょうどなら null。 */
+export function monthDayLabel(at: TimePoint): string | null {
+  return isYearAligned(at) ? null : formatTimePoint(at);
+}
+
+/**
+ * 文の中で時点を指す言い方。年ちょうどなら「この年」、年の途中なら「1200年7月1日」。同じ年に歴史の錨が
+ * 並ぶと「この年」ではどれのことか分からない。
+ */
+export function formatThisTime(at: TimePoint): string {
+  return monthDayLabel(at) ?? TIME_DISPLAY_TEXT.thisYear;
 }
 
 /**

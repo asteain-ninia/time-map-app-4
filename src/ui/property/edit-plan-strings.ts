@@ -16,13 +16,14 @@ export const EDIT_PLAN_STRINGS = {
    */
   noteNewAnchorWithCost: (bytes: string): string =>
     `歴史の錨を新しく作成します（保存ファイルが${bytes}増えます）`,
-  noteFeatureAbsent: 'この年にはまだ存在しません',
-  noteFeatureEnded: 'この年には存在しません（終了しています）',
+  /** 次の 3 つの `at` は「この年」。月日つきの時点ならその月日（`formatThisTime`）。 */
+  noteFeatureAbsent: (at: string): string => `${at}にはまだ存在しません`,
+  noteFeatureEnded: (at: string): string => `${at}には存在しません（終了しています）`,
   /**
    * 歴史の錨はあるのに、その年に存在しない（下位領域が 1 つも存在しない集約地物など。問 2 の段 Q2-2）。終了年が
    * 書かれていないので「終わっています」と言わない。理由は右の欄の見出しの下が言う。
    */
-  noteFeatureNotExisting: 'この年には存在しません',
+  noteFeatureNotExisting: (at: string): string => `${at}には存在しません`,
   saveLabelOverwrite: (year: string): string => `${year}の錨を上書き保存`,
   saveLabelNewAnchor: (year: string): string => `${year}に錨を作成して保存`,
   /** 行き先を約束しないボタンの文字（押せないとき・存続期間だけを保存するとき）。 */

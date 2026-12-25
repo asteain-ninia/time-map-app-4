@@ -102,3 +102,12 @@ export function completeEquals(a: CompleteTimePoint, b: CompleteTimePoint): bool
 export function toYearPoint(point: TimePoint): TimePoint {
   return point.granularity === 'year' ? point : timePointYear(point.year);
 }
+
+/**
+ * 「年ちょうど」か。**粒度ではなく値で見る**。月日を既定へ補完した結果が 1 月 1 日なら、
+ * その時刻は年の始まりを指している。
+ */
+export function isYearAligned(point: TimePoint): boolean {
+  const c = complete(point);
+  return c.month === 1 && c.day === 1;
+}

@@ -85,7 +85,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
         .toBe(2);
       await expect(page.getByTestId('statusbar-result')).toContainText('名前の変更');
       // 錨が増えたので、文の後ろに続ける（B172）。
-      await expect(page.getByTestId('statusbar-result')).toContainText(RESULT_STRINGS.anchorCreatedHere);
+      await expect(page.getByTestId('statusbar-result')).toContainText(RESULT_STRINGS.anchorCreatedHere('この年'));
 
       // **0 年へ戻すと元の名前が出る**（＝0 年の錨は書き換わっていない）。
       await jumpToYear(page, 0);
@@ -120,7 +120,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       await page.getByTestId('save-button').click();
       await expect(page.getByTestId('statusbar-result')).toContainText('名前の変更');
       // 上書きで錨は増えないので、続けない（B172）。
-      await expect(page.getByTestId('statusbar-result')).not.toContainText(RESULT_STRINGS.anchorCreatedHere);
+      await expect(page.getByTestId('statusbar-result')).not.toContainText(RESULT_STRINGS.anchorCreatedHere('この年'));
       expect(await anchorRowCount(page)).toBe(2);
       await expect(nameInput).toHaveValue('二回目');
     } finally {

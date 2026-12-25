@@ -13,6 +13,8 @@ export const CONTEXT_MENU_ITEM_MESSAGES = {
   deleteVertex: '頂点を削除',
   editProperties: 'プロパティ編集',
   createAnchorHere: 'この年に歴史の錨を作成',
+  /** 年の途中の時点（「1200年7月1日」）を見ているとき。同じ年のほかの歴史の錨と取り違えない言い方にする。 */
+  createAnchorOn: (at: string): string => `${at}に歴史の錨を作成`,
   unshare: '共有解除',
   split: '分割',
   // 用語集 §H.1 の第一表記は「所属を変える」（「所属変更」は説明文の中の名詞としてだけ使う）。
@@ -27,6 +29,7 @@ export const CONTEXT_MENU_ITEM_MESSAGES = {
   reparentMarked: '選択した地物の所属を一括変更',
   bulkKindLabel: '種別ラベルを一括設定',
   endHere: 'この年で終了する',
+  endOn: (at: string): string => `${at}で終了する`,
 
   disabledEndHereNoSurvivingPeriod: 'この時点で終了すると、存在する期間が残りません。',
   disabledEndHereAtRunStart: '終了できるのは、存続期間の開始より後の時点のみです。',
@@ -38,4 +41,6 @@ export const CONTEXT_MENU_ITEM_MESSAGES = {
     'この地物は種別または深さの強調によって既に強調されているため、個別の強調・解除では表示が変わりません。［表示 ▾］の［強調をすべて解除］で解除してください。',
   disabledAnchorAlreadyAtThisYear:
     'すでにこの年には歴史の錨があります。表示中の年の状態はこの錨に記録されているため、新しく作成する必要はありません。',
+  disabledAnchorAlreadyOn: (at: string): string =>
+    `すでに${at}には歴史の錨があります。表示中の状態はこの錨に記録されているため、新しく作成する必要はありません。`,
 } as const;

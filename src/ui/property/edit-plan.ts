@@ -17,9 +17,9 @@
 import type { AnchorSeries } from '../../domain/anchor-series';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
-import { complete, timePointYear, type TimePoint } from '../../domain/time/time-point';
+import { isYearAligned, timePointYear, type TimePoint } from '../../domain/time/time-point';
 
-import { formatTimePoint } from '../timeline/time-display';
+import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 
 import { APPROX_BYTES_STRINGS, EDIT_PLAN_STRINGS } from './edit-plan-strings';
 import type { AbsenceKind } from './existence-status';
@@ -140,15 +140,6 @@ export interface EditPlan {
 }
 
 /**
- * 「年ちょうど」か。**粒度ではなく値で見る**。月日を既定へ補完した結果が 1 月 1 日なら、
- * その時刻は年の始まりを指している。
- */
-export function isYearAligned(point: TimePoint): boolean {
-  const c = complete(point);
-  return c.month === 1 && c.day === 1;
-}
-
-/**
  * いま見ている時点の編集を記録する時刻。年ちょうどなら年だけで書き、月日があればその時点のまま渡す。
  * 記録を作る入口（右の欄の保存・一覧のその場編集・Ctrl+K・種別の一括設定）は全部これを通す。
  */
@@ -231,6 +222,7 @@ export function decideEditPlan(input: EditPlanInput): EditPlan {
 
   // (1) その時刻に地物がいない。
   if (!featurePresent) {
+    const thisTime = formatThisTime(currentTime);
     return {
       kind: EDIT_PLAN_KIND.FeatureAbsent,
       savable: false,
@@ -238,10 +230,10 @@ export function decideEditPlan(input: EditPlanInput): EditPlan {
       badgeTime: timeLabel,
       badgeNote:
         absence === 'ended'
-          ? EDIT_PLAN_STRINGS.noteFeatureEnded
+          ? EDIT_PLAN_STRINGS.noteFeatureEnded(thisTime)
           : absence === 'unrecorded'
-            ? EDIT_PLAN_STRINGS.noteFeatureNotExisting
-            : EDIT_PLAN_STRINGS.noteFeatureAbsent,
+            ? EDIT_PLAN_STRINGS.noteFeatureNotExisting(thisTime)
+            : EDIT_PLAN_STRINGS.noteFeatureAbsent(thisTime),
       saveLabel: EDIT_PLAN_STRINGS.saveLabelPlain,
       reason:
         absence === 'ended'
