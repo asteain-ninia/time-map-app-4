@@ -1124,8 +1124,8 @@ function coreEdit(
     parents.add(featureId);
   }
 
-  // **錨の覆う区間は変わらず、F だけが集約地物として再び載る区間では、一覧を実際の所属に揃える**（B355。上の `unloaded` の
-  // 対）。形を無くした年の記録（F の載っていない中身の無い錨）が縮む・消えると、集約地物の歴史の錨がその年を覆い直すが、
+  // **錨の覆う区間は変わらず、F だけが集約地物として再び載る区間では、一覧を実際の所属に揃える**（B355）。
+  // 形を無くした年の記録（F の載っていない中身の無い錨）が縮む・消えると、集約地物の歴史の錨がその年を覆い直すが、
   // 錨としては前から覆われていた年なので `gained` に入らない。その間に別の所へ移った・居なくなった下位領域が、下で外れる。
   // 下位領域が 1 件も居ない区間へ集約地物の歴史の錨が広がる形は {@link editFeatureInterval} が断る。
   const reloaded = subtractIntervals(subtractIntervals(loadedAfter, loadedBefore, calendar), gained, calendar);
