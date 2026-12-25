@@ -152,7 +152,6 @@ export function buildForestFromSpecs(specs: readonly RootSpec[]): ModelState {
   let n = 0;
   specs.forEach((spec, rootIdx) => {
     const baseY = rootIdx * 1000; // disjoint spatial bands.
-    const childIds: FeatureId[] = [];
     n += 1;
     const aggId = asFeatureId(`f-agg-${n}`);
     for (let c = 0; c < spec.childCount; c += 1) {
@@ -174,7 +173,6 @@ export function buildForestFromSpecs(specs: readonly RootSpec[]): ModelState {
         verts.map((v) => v.id),
       );
       const fid = asFeatureId(`f-${suffix}`);
-      childIds.push(fid);
       s.features.push(
         createLeafFeature(
           fid,
@@ -560,7 +558,6 @@ export function buildHetForest(specs: readonly HetRootSpec[]): ModelState {
   let n = 0;
   specs.forEach((spec, rootIdx) => {
     const baseY = rootIdx * 1000;
-    const childIds: FeatureId[] = [];
     n += 1;
     const aggId = asFeatureId(`h-agg-${n}`);
     let envStart = Number.POSITIVE_INFINITY;
@@ -582,7 +579,6 @@ export function buildHetForest(specs: readonly HetRootSpec[]): ModelState {
         verts.map((v) => v.id),
       );
       const fid = asFeatureId(`hf-${suffix}`);
-      childIds.push(fid);
       envStart = Math.min(envStart, p.start);
       envEnd = Math.max(envEnd, p.end);
       s.features.push(
@@ -846,12 +842,9 @@ export function buildDeepForest(specs: readonly DeepRootSpec[]): ModelState {
     const baseY = rootIdx * 1000;
     n += 1;
     const grandId = asFeatureId(`d-grand-${n}`);
-    const subIds: FeatureId[] = [];
     for (let sa = 0; sa < spec.subAggCount; sa += 1) {
       n += 1;
       const subId = asFeatureId(`d-sub-${n}`);
-      subIds.push(subId);
-      const leafIds: FeatureId[] = [];
       // each sub-aggregate occupies its own x-band so sub-aggregate footprints
       // are disjoint (gapless within, disjoint between) — keeps 派生集約=子の和
       // unambiguous at the grandparent.
@@ -873,7 +866,6 @@ export function buildDeepForest(specs: readonly DeepRootSpec[]): ModelState {
           verts.map((v) => v.id),
         );
         const fid = asFeatureId(`df-${suffix}`);
-        leafIds.push(fid);
         s.features.push(
           createLeafFeature(
             fid,
@@ -1063,9 +1055,8 @@ export function buildMixedForest(specs: readonly MixedRootSpec[]): ModelState {
     n += 1;
     const rootId = asFeatureId(`m-root-${n}`);
     if (!spec.deep) {
-      const childIds: FeatureId[] = [];
       for (let c = 0; c < spec.leafCount; c += 1) {
-        childIds.push(pushLeaf(rootId, baseY, 0, c, spec.start, spec.end));
+        pushLeaf(rootId, baseY, 0, c, spec.start, spec.end);
       }
       s.features.push(
         createAggregateFeature(
@@ -1077,14 +1068,11 @@ export function buildMixedForest(specs: readonly MixedRootSpec[]): ModelState {
       return;
     }
     // deep: grand(rootId) -> sub-aggregates -> leaves.
-    const subIds: FeatureId[] = [];
     for (let sa = 0; sa < spec.subCount; sa += 1) {
       n += 1;
       const subId = asFeatureId(`m-sub-${n}`);
-      subIds.push(subId);
-      const leafIds: FeatureId[] = [];
       for (let c = 0; c < spec.leafCount; c += 1) {
-        leafIds.push(pushLeaf(subId, baseY, sa * 1000, c, spec.start, spec.end));
+        pushLeaf(subId, baseY, sa * 1000, c, spec.start, spec.end);
       }
       s.features.push(
         createAggregateFeature(

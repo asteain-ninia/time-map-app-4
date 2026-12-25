@@ -49,13 +49,11 @@ function wideWorld(center: number, random: () => number, later: boolean, aggrega
     }
   }
   const histories: FeatureHistory[] = [];
-  const children: string[] = [];
   for (let i = 0; i < 3; i += 1) {
     for (let j = 0; j < 2; j += 1) {
       const name = `F${String(i)}${String(j)}`;
       const ids = [`g${String(i)}${String(j)}`, `g${String(i + 1)}${String(j)}`, `g${String(i + 1)}${String(j + 1)}`, `g${String(i)}${String(j + 1)}`];
       const inAggregate = aggregate && i < 2;
-      if (inAggregate) children.push(name);
       const leaf = leafOf(name, ids, inAggregate ? { parent: 'P' } : {});
       histories.push(
         hist(name, [

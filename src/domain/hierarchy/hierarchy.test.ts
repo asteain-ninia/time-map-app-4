@@ -573,8 +573,6 @@ describe('purity and non-relevance (regression)', () => {
     const ROOTS = 100;
     const PER = 50;
     for (let r = 0; r < ROOTS; r += 1) {
-      const childIds: string[] = [];
-      for (let c = 0; c < PER; c += 1) childIds.push(`f-${r}-${c}`);
       features.push(agg(`root-${r}`));
       for (let c = 0; c < PER; c += 1) {
         features.push(agg(`f-${r}-${c}`, `root-${r}`));

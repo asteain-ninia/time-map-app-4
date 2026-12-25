@@ -1124,12 +1124,10 @@ describe('seed=21002 — aggregate-only merge flattens grandchildren (派生集�
           for (let i = 0; i < numAgg; i += 1) {
             const aggId = asFeatureId(`bh2-A-${nextCounter()}`);
             aggIds.push(aggId);
-            const childIds: ReturnType<typeof asFeatureId>[] = [];
             for (let c = 0; c < 2; c += 1) {
               const lb = box(i * 200 + c * 60, i * 200 + c * 60 + 40, 0, 40);
               lb.ids.forEach((id, k) => verts.push(createVertex(id, lb.coords[k]!)));
               const childId = asFeatureId(`bh2-c-${nextCounter()}`);
-              childIds.push(childId);
               allChildIds.push(childId);
               features.push(
                 createLeafFeature(

@@ -171,13 +171,12 @@ function buildValidForest(childCounts: readonly number[]): ModelState {
   const s = emptyState();
   childCounts.forEach((count, rootIdx) => {
     const baseY = rootIdx * 1000; // disjoint bands.
-    const childIds: FeatureId[] = [];
     const aggId = `f-pending-${rootIdx}`; // we set real parent below via aggregate creation
     // Build the aggregate id deterministically by making leaves parented to it.
     const realAggSuffix = freshId(s, 'agg');
     const realAggId = `f-${realAggSuffix}`;
     for (let c = 0; c < count; c += 1) {
-      childIds.push(makeLeaf(s, c * 10, baseY, 10, 10, realAggId));
+      makeLeaf(s, c * 10, baseY, 10, 10, realAggId);
     }
     // Create the aggregate feature with the predetermined id.
     const attrs = createBasicAttributes(realAggSuffix, 0, 1);

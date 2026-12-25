@@ -118,11 +118,9 @@ export function aggregateRingWithCenter(): {
   centerId: FeatureId;
 } {
   const tiles: { feature: Feature; vertices: Vertex[] }[] = [];
-  const childIds: string[] = [];
   for (let row = 0; row < 3; row += 1) {
     for (let col = 0; col < 3; col += 1) {
       const id = row === 1 && col === 1 ? 'center' : `t-${col}-${row}`;
-      childIds.push(id);
       tiles.push(leafTile(id, col * 10, row * 10, 10, 10, 'agg'));
     }
   }

@@ -145,11 +145,9 @@ function randomWorld(seed: number): FeatureHistory[] {
 describe('削除の判定は、形を 1 つずつ足して調べる素直な組み方と同じ答えを返す', () => {
   it('真ん中の升を消すと空いた所ができる升目（升ごとに錨 3 枚）', () => {
     const histories: FeatureHistory[] = [];
-    const childIds: string[] = [];
     for (let row = 0; row < 3; row += 1) {
       for (let col = 0; col < 3; col += 1) {
         const id = `t${String(col)}${String(row)}`;
-        childIds.push(id);
         histories.push(
           history(
             id,

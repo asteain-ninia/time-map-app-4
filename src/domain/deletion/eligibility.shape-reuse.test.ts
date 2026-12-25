@@ -34,11 +34,9 @@ const calendar = getCalendar('gregorian');
  */
 function world(years: readonly number[], widths?: readonly number[]): FeatureHistory[] {
   const histories: FeatureHistory[] = [];
-  const gridIds: string[] = [];
   for (let row = 0; row < 3; row += 1) {
     for (let col = 0; col < 3; col += 1) {
       const id = `t${String(col)}${String(row)}`;
-      gridIds.push(id);
       const own = id === 't00' ? years : [0];
       histories.push(
         history(

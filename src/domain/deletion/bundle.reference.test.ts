@@ -53,10 +53,8 @@ function actual(histories: readonly FeatureHistory[]): unknown {
 /** 集約地物の子が自分の系列を持ち、始まりの年が系列ごとにずれる形（探針の小さい版）。 */
 function nestedStaggered(): FeatureHistory[] {
   const out: FeatureHistory[] = [];
-  const childIds: string[] = [];
   for (let i = 0; i < 6; i += 1) {
     const id = `c${String(i)}`;
-    childIds.push(id);
     out.push(
       history(
         id,
