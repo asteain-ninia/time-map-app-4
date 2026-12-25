@@ -223,19 +223,19 @@ export function applyAnchorEdit(
 ): DomainProject {
   const { featureId, snapshot } = proposal;
   const before = seriesOf(root, featureId);
-  const table = before === undefined ? undefined : anchorEditTable(before, featureId, snapshot.anchorId);
+  const table = before === undefined ? undefined : anchorEditTable(before, featureId, snapshot.anchorId, { histories: root.histories, calendar });
   if (before === undefined || table === undefined) return root;
   const choices = effectiveAnchorEditChoices(table, snapshot.choices);
   if (Object.keys(choices).length === 0) return root;
   const index = before.entries.indexOf(table.target.entry);
   const at = table.target.entry.start;
-  const newer = before.entries[index + 1];
+  const until = effectiveEnd(before.entries, index, calendar);
 
   let next = editDissolvedAt(root, featureId, at, calendar, (r) =>
     writeOwnItems(r, featureId, at, table, choices, calendar));
   const parentSource = chosenSource(table, choices, ANCHOR_EDIT_ITEM.Parent);
   if (parentSource !== undefined) {
-    next = writeParent(next, featureId, at, newer?.start ?? null, parentSource.feature.parentId, snapshot.mintTime, calendar);
+    next = writeParent(next, featureId, at, until, parentSource.feature.parentId, snapshot.mintTime, calendar);
   }
   return withOtherAnchorsKept(next, featureId, before, index, calendar);
 }
@@ -251,10 +251,10 @@ function withOtherAnchorsKept(
   const after = seriesOf(root, featureId);
   if (after === undefined) return root;
   const target = before.entries[index]!;
-  const newer = before.entries[index + 1];
+  const until = effectiveEnd(before.entries, index, calendar);
   const rest = before.entries.filter((e) => e !== target);
   const within = after.entries.filter((e) =>
-    compare(e.start, target.start, calendar) >= 0 && (newer === undefined || compare(e.start, newer.start, calendar) < 0));
+    compare(e.start, target.start, calendar) >= 0 && (until === null || compare(e.start, until, calendar) < 0));
   const kept = within.map((e, i) => createAnchorEntry(
     i === 0 ? createAnchor(target.anchor.id, e.anchor.snapshot) : withUniqueAnchorId(rest, e.anchor),
     e.start,

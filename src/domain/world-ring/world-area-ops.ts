@@ -14,7 +14,7 @@
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { gridInteriorParameter } from '../geo/grid-edge';
-import { longEdgeStartIndexes } from '../geo/long-edge';
+import { longEdgeSplitPoints, longEdgeStartIndexes } from '../geo/long-edge';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { LONGITUDE_PERIOD, samePointKey, storedCoordinate } from '../geo/seam';
 import { BOOLEAN_OP, difference, intersection, isOk, union, type BooleanOp } from '../geometry/boolean-ops';
@@ -202,24 +202,15 @@ function storedFrom(originals: readonly WorldCoordinate[]): Stored {
   return (point) => byKey.get(pointKey(point)) ?? storedCoordinate(point);
 }
 
-/**
- * 半周以上の辺を割る点を足す。短いほうでつなぐ並びで書ける、いちばん少ない数にする（1 周未満の辺なら 1 点、1 周の
- * 辺なら 2 点）。位置は辺の等分点で、西の端から数えて目盛りへ丸めるので、辺の向き・輪の始点・周によらず同じになる。
- */
+/** 半周以上の辺を割る点を足す（数と位置は {@link longEdgeSplitPoints}）。 */
 function fillLongEdges(points: GeoRing, closed: boolean): GeoRing {
   const long = new Set(longEdgeStartIndexes(points, closed));
   if (long.size === 0) return points;
-  return insertBoundaryVertices(points, (a, b, i) => {
-    if (!long.has(i)) return [];
-    const [west, east] = a.lon < b.lon ? [cellOf(a), cellOf(b)] : [cellOf(b), cellOf(a)];
-    // 1 を足すのは、1 周に 1 目盛り足りない辺の等分点が、丸めでちょうど 180 度の辺を作らないようにするため。
-    const parts = Math.floor((2 * (east.lon - west.lon + 1)) / TURN) + 1;
-    return Array.from({ length: parts - 1 }, (_, k) => {
-      const share = (from: number, to: number): number => from + Math.round(((to - from) * (k + 1)) / parts);
-      const coordinate = degreesOf({ lon: share(west.lon, east.lon), lat: share(west.lat, east.lat) });
-      return { coordinate, parameter: Math.abs(coordinate.lon - a.lon) };
-    });
-  });
+  return insertBoundaryVertices(points, (a, b, i) =>
+    long.has(i)
+      ? longEdgeSplitPoints(a, b).map((coordinate) => ({ coordinate, parameter: Math.abs(coordinate.lon - a.lon) }))
+      : [],
+  );
 }
 
 /** 列を連続の経度に直したもの。`turns` は 1 回りで経度が進む周の数（東が正）で、0 なら普通の輪郭。 */

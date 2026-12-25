@@ -41,16 +41,21 @@ describe('一周の輪郭の道のり', () => {
 
   it('一周しない形・どちら回りか決まらない形・極に頂点を持つ形は読まない', () => {
     expect(circlingCourse(circlingRing(points([0, 0], [10, 0], [10, 10]), 'north'))).toBeUndefined();
-    expect(circlingCourse(circlingRing(points([0, 10], [180, 20]), 'north'))).toBeUndefined();
     expect(circlingCourse(circlingRing(points([0, 10], [0, 20]), 'north'))).toBeUndefined();
     expect(circlingCourse(circlingRing(points([0, 10], [180, 20], [-90, 10]), 'north'))).toBeUndefined();
     expect(circlingCourse(circlingRing(points([0, 60], [120, 90], [-120, 60]), 'north'))).toBeUndefined();
     expect(circlingCourse(circlingRing([], 'north'))).toBeUndefined();
   });
 
-  it('緯度のそろった 2 点は、経度の差がちょうど 180 度でも同じ円になる', () => {
+  it('ちょうど 180 度離れた 2 点は、緯度が違っても東回りに 1 周する', () => {
     expect(circlingCourse(circlingRing(points([0, 60], [180, 60]), 'north'))).toEqual(
       points([0, 60], [180, 60], [360, 60]),
+    );
+    expect(circlingCourse(circlingRing(points([0, 10], [180, 20]), 'north'))).toEqual(
+      points([-180, 20], [0, 10], [180, 20]),
+    );
+    expect(circlingCourse(circlingRing(points([-180, 20], [0, 10]), 'south'))).toEqual(
+      points([0, 10], [180, 20], [360, 10]),
     );
   });
 });

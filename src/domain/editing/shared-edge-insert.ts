@@ -4,26 +4,30 @@
 // 直轄領の交点（`insertVertexIntoAreaEdge`。`ui/consistency-resolution.ts`・`promotion/direct-domain-crossings.ts`）が通る。
 // 確定の土台（`anchor-write.ts`）と形を変えない頂点の部品（`shape-neutral-vertex.ts`）を使い、確定の本体は読み込まない。純粋。
 
-import type { Anchor, AnchorSnapshot } from '../anchor';
-import { applyPastEdit, resolveAt } from '../anchor-series';
+import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
+import { applyPastEdit, resolveAt, withEntrySnapshot } from '../anchor-series';
 import type { Calendar } from '../time/calendar';
+import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import type { VertexId } from '../ids';
 import { FEATURE_KIND, type Feature } from '../feature';
-import { createVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
-import { liesMidEdge } from '../knife/split-geometry';
+import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { WorldCoordinate } from '../coordinate';
-import { samePointAcrossSeam } from '../geo/seam';
+import { samePointAcrossSeam, samePointKey } from '../geo/seam';
 import { snapshotBreaksRingHierarchy, vertexMovesFrom } from './edge-insert-guards';
+import { addedIndexIn, splitLongEdgesAroundAdded, wayAroundAdded, type EdgeWay } from './edge-way';
 import {
   NOT_APPLIED,
   alignVertexNotation,
   edgeEndsAt,
+  edgeIndexFor,
   edgeOverTime,
   hasUncutEdge,
   insertCollinearVertex,
   insertSeamsIntoSnapshot,
+  liesMidWay,
   storeHoldsAny,
+  vertexIdLists,
   type CollinearEdge,
   type EdgeHolderOptions,
   type EdgeOverTime,
@@ -48,6 +52,8 @@ import type { SnapMark } from '../snap-mark';
  * - 頂点の体は、その写しに同じ id の体が無いときだけ足す（共有先の体は正しい座標を持つ）。同じ点の別の表記
  *   （経度 180 と -180）で記録にある体は、配る前に表記を全部揃える（`alignVertexNotation`。B357）。どこにも
  *   入らなければ、表記も揃えない。
+ * - 世界を一周する輪がその辺を持つときは、辺を進む向きで選び（{@link CollinearEdge} の `way`）、足した後に残った半周
+ *   以上の辺を割る（{@link splitLongEdgesAroundAdded}。技術方針 §6.27）。割る点の番号は、同じ場所なら同じにする。
  * - `takes` が偽を返す地物には入れない（省けば全部の地物。重なりのダイアログの削りと直轄領の交点が部品に断られた
  *   ときは面情報だけに入れる。{@link insertVertexIntoAreaEdge}）。
  *
@@ -60,11 +66,13 @@ export function applyEdgeInsertToHistories(
   movedVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
-  { takes = () => true, extendAlongMovedEdges = false, marks }: {
+  { takes = () => true, extendAlongMovedEdges = false, marks, nextVertexId }: {
     readonly takes?: (feature: Feature) => boolean;
     readonly extendAlongMovedEdges?: boolean;
     /** 書き置き。辺の両端は、錨ごとに、その錨の始まる年の呼び名で探す（{@link edgeOverTime}）。 */
     readonly marks?: readonly SnapMark[] | undefined;
+    /** 半周以上の辺を割る点の番号の採番。省けば割らない。 */
+    readonly nextVertexId?: (() => VertexId) | undefined;
   } = {},
 ): FeatureHistory[] {
   const added = movedVertices.find((v) => v.id === insert.vertexId);
@@ -75,22 +83,57 @@ export function applyEdgeInsertToHistories(
   // 吸着で共有に変わった頂点は、後ろの錨でも **共有先の id** で入れる。共有先が後の年に動くときは、
   // 確定の最後の `followVertexTracksAcross` がその年から先の体を動いた座標に揃える（所有者の裁定
   // 2026-11-08: その年から先も一緒に動く。以前はその年から先を自分の id で持ち、またぐ錨を割っていた）。
-  const aligned = alignVertexNotation(histories, [body]);
+  const insertedIds: ReadonlySet<VertexId> = new Set([insertedId, insert.vertexId]);
+  const around = circlingEdgeAt(histories, insert, insertedIds, anchorTime, calendar);
+  const splitIds = new Map<string, VertexId>();
+  const splitIdAt = (point: WorldCoordinate): VertexId => {
+    const key = samePointKey(point);
+    const id = splitIds.get(key) ?? nextVertexId!();
+    splitIds.set(key, id);
+    return id;
+  };
   const seams: readonly SeamInsertion[] = [{ vertex: body, coordinate: body.coordinate }];
   // 辺の両端は、後の年で新しい番号へ付け替わっていることがある（頂点を動かした確定・結合）。
   // その年の番号で探さないと、後の年の辺へ足した頂点が入らず、操作の順で記録が変わる。T に効く錨は、押した辺を引くなら
   // 押した辺と同じ番号で引くので、T の番号だけで探す。
-  const edgeFrom = edgeNamedAt(insert.startVertexId, insert.endVertexId, marks, anchorTime, calendar);
+  const edgeFrom = edgeNamedAt(insert.startVertexId, insert.endVertexId, marks, anchorTime, calendar, around?.way);
   const edge = edgeFrom(anchorTime);
+  // 頂点を入れた写しの、一周の輪に残った半周以上の辺を割る（同じ辺を持つ普通の輪も、同じ点で割る）。
+  const finish = (snap: AnchorSnapshot, start: TimePoint): AnchorSnapshot => {
+    if (around === undefined || nextVertexId === undefined) return snap;
+    const vertices: Vertex[] = [];
+    const features = snap.features.map((feature) => {
+      const split = splitLongEdgesAroundAdded(feature, snap.vertices, edgeFrom(start), insertedId, true, splitIdAt);
+      vertices.push(...split.vertices);
+      return split.feature;
+    });
+    if (vertices.length === 0) return snap;
+    return createAnchorSnapshot(features, createVertexStore([...snap.vertices.byId.values(), ...vertices]));
+  };
+  // 押した地物の輪には、もう頂点が入っている。確定がこの年に立てた歴史の錨だけを仕上げる。
+  let pressedFinished = false;
+  const aligned = alignVertexNotation(histories, [body]).map((history) => {
+    if (around === undefined) return history;
+    let changed = false;
+    const entries = history.series.entries.map((entry) => {
+      if (compare(entry.start, anchorTime, calendar) !== 0) return entry;
+      const finished = finish(entry.anchor.snapshot, entry.start);
+      if (finished === entry.anchor.snapshot) return entry;
+      changed = true;
+      return withEntrySnapshot(entry, finished);
+    });
+    pressedFinished ||= changed;
+    return changed ? { featureId: history.featureId, series: { entries } } : history;
+  });
   // 既に入っている印はどちらの id でも「切ってある」と読む（二重に入れない・辺はまだ続いている）。
-  const seamIds: ReadonlySet<VertexId> = new Set([insertedId, insert.vertexId]);
+  const seamIds = insertedIds;
   // 辺の両端の、T の時点の座標（確定後の T の写しから引く。どの写しでも同じ id の体は同じ座標）。どの写しにも
   // 両端がそろわなければ提案の頂点から引く（どちらにも無ければ undefined）。
   const endsAtT =
     edgeEndsAt(aligned, edge, anchorTime, calendar) ??
     edgeEndsIn(movedVertices, insert.startVertexId, insert.endVertexId);
   const carriesCollinear = extendAlongMovedEdges && endsAtT !== undefined &&
-    liesMidEdge(body.coordinate, endsAtT.a, endsAtT.b);
+    liesMidWay(body.coordinate, endsAtT.a, endsAtT.b, edge.way);
   // 辺の外へ引いた頂点は同じ辺を引く隣へ写す。後で動く吸着先も、端が同じ錨へ入れてから吸着先の動きを反映する。
   const copyIntoUnmovedEdges = !carriesCollinear || (shared && vertexMovesFrom(aligned, body, anchorTime, calendar));
   // 判定は **輪（線）ごと**（再検証 重 2-2）。押した地物も対象に含める ―― 押した地物が
@@ -98,8 +141,14 @@ export function applyEdgeInsertToHistories(
   // 押した輪は既に a・新・b と並んでいて a–b の辺を持たないので、二重には入らない。
   // 印の 2 つの id は足した頂点 1 つの別名なので、どちらかを既に引く輪・線には入れない（同じ頂点を 2 度引かせない）。
   const holders: EdgeHolderOptions = { skipListsCitingMarks: true };
-  const withAddedVertex = (snap: AnchorSnapshot, here: CollinearEdge, guardRingHierarchy: boolean): AnchorSnapshot => {
-    const next = insertSeamsIntoSnapshot(snap, here, seamIds, seams, takes, holders);
+  const withAddedVertex = (
+    snap: AnchorSnapshot,
+    here: CollinearEdge,
+    start: TimePoint,
+    guardRingHierarchy: boolean,
+  ): AnchorSnapshot => {
+    const inserted = insertSeamsIntoSnapshot(snap, here, seamIds, seams, takes, holders);
+    const next = inserted === snap ? snap : finish(inserted, start);
     // B383: 入れると領土リングを新しく壊す写しには入れない（その年は T 字が残る）。
     // ただし操作年に効く写しは外さない。外すと境が揃わず重なりが生まれ、穴の
     // はみ出しを断る関門より先に競合解決の板が出てしまう。
@@ -112,13 +161,13 @@ export function applyEdgeInsertToHistories(
     const resolution = resolveAt(series, anchorTime, calendar);
     if (
       resolution.kind === 'present' &&
-      resolution.entry.anchor.snapshot.features.some((f) => takes(f) && hasUncutEdge(f, edge, seamIds, holders))
+      resolution.entry.anchor.snapshot.features.some((f) => takes(f) && hasUncutEdge(f, edge, seamIds, holders, resolution.entry.anchor.snapshot.vertices))
     ) {
       series = applyPastEdit(
         series,
         anchorTime,
         (effective): Anchor => {
-          const next = withAddedVertex(snapshotOrEmpty(effective), edge, false);
+          const next = withAddedVertex(snapshotOrEmpty(effective), edge, anchorTime, false);
           return anchorFor(next.features, next.vertices, history.featureId, anchorTime);
         },
         calendar,
@@ -131,7 +180,7 @@ export function applyEdgeInsertToHistories(
         // 頂点表に a・b の両方が無い錨には a–b の辺が無い（写しの頂点表は引く id を全部持つ。§5.31）。
         if (!storeHoldsAny(snap.vertices, here.a) || !storeHoldsAny(snap.vertices, here.b)) return null;
         if (!edgeEndsUnmoved(snap.vertices, here, endsAtT)) return null;
-        const next = withAddedVertex(snap, here, true);
+        const next = withAddedVertex(snap, here, entry.start, true);
         return next === snap ? null : next;
       });
     }
@@ -139,7 +188,7 @@ export function applyEdgeInsertToHistories(
   });
   if (!carriesCollinear) {
     // どこにも入らなければ、表記の揃えだけを残さない。
-    return inserted.some((history, i) => history !== aligned[i]) ? inserted : [...histories];
+    return pressedFinished || inserted.some((history, i) => history !== aligned[i]) ? inserted : [...histories];
   }
   const carried = insertCollinearVertex(
     inserted,
@@ -149,9 +198,10 @@ export function applyEdgeInsertToHistories(
     calendar,
     takes,
     copyIntoUnmovedEdges ? 'laterMovedEdges' : 'later',
+    finish,
   ).histories;
   // どこにも入らなければ、表記の揃えだけを残さない。
-  return carried.some((history, i) => history !== aligned[i]) ? [...carried] : [...histories];
+  return pressedFinished || carried.some((history, i) => history !== aligned[i]) ? [...carried] : [...histories];
 }
 
 /**
@@ -225,6 +275,40 @@ export function tryInsertAreaVerticesTogether(
   return inserted.applied && inserted.notApplied === NOT_APPLIED.None ? inserted.histories : undefined;
 }
 
+/**
+ * T の年に、頂点を足した辺を世界を一周する輪が持つなら、その辺の進み方（`start` から `end` へ）。持たなければ
+ * undefined。進み方は、頂点がもう入っている押した地物の輪から、頂点を抜いて読む。
+ */
+function circlingEdgeAt(
+  histories: readonly FeatureHistory[],
+  { startVertexId, endVertexId }: { readonly startVertexId: VertexId; readonly endVertexId: VertexId },
+  insertedIds: ReadonlySet<VertexId>,
+  at: TimePoint,
+  calendar: Calendar,
+): { readonly way: EdgeWay | undefined } | undefined {
+  const edge: CollinearEdge = { a: new Set([startVertexId]), b: new Set([endVertexId]) };
+  let way: EdgeWay | undefined;
+  let held = false;
+  for (const { series } of histories) {
+    const resolution = resolveAt(series, at, calendar);
+    if (resolution.kind !== 'present') continue;
+    const { features, vertices } = resolution.entry.anchor.snapshot;
+    if (!storeHoldsAny(vertices, edge.a) || !storeHoldsAny(vertices, edge.b)) continue;
+    for (const feature of features) {
+      for (const { ids, circling = false } of vertexIdLists(feature)) {
+        const inserted = [...insertedIds].find((id) => ids.includes(id));
+        const i = inserted === undefined ? -1 : addedIndexIn(ids, edge, inserted);
+        if (circling) held ||= i >= 0 || edgeIndexFor(ids, edge.a, edge.b, insertedIds, true) >= 0;
+        if (i < 0 || way !== undefined) continue;
+        const found = wayAroundAdded(ids, i, circling, vertices);
+        const forward = ids[(i + ids.length - 1) % ids.length] === startVertexId;
+        way = found === undefined || forward ? found : { ...found, eastward: !found.eastward };
+      }
+    }
+  }
+  return held ? { way } : undefined;
+}
+
 /** T の時点で両端を `start`・`end` と呼ぶ辺（{@link edgeOverTime}）。 */
 function edgeNamedAt(
   start: VertexId,
@@ -232,8 +316,9 @@ function edgeNamedAt(
   marks: readonly SnapMark[] | undefined,
   at: TimePoint,
   calendar: Calendar,
+  way?: EdgeWay,
 ): EdgeOverTime {
-  return edgeOverTime(marks, { a: new Set([start]), b: new Set([end]) }, at, calendar);
+  return edgeOverTime(marks, { a: new Set([start]), b: new Set([end]), way }, at, calendar);
 }
 
 /** 提案の頂点 `vertices` の中の、辺の両端 a・b の座標（どちらかが無ければ undefined）。 */

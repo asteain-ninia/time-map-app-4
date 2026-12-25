@@ -396,7 +396,10 @@ export function applyAffiliationProposal(
   const settled = scrubReferencesToVanished(root.histories, histories, calendar);
   // **書き換えた上位領域・直轄領・移した地物の、すぐ前と中身が同じになった歴史の錨を消す**（B370。存続期間の編集と同じ 1 本）。
   // 前の年に同じ所属変更を重ねると、後の年の記録が、この確定の書いた記録と同じ中身になる。
-  const absorbed = absorbRepeatedAnchorsAfterEdit(root.histories, settled, calendar);
+  const absorbed = absorbRepeatedAnchorsAfterEdit(
+    root.histories, settled, calendar,
+    snapshot.onlyUntil === undefined ? undefined : { start: anchorTime, end: snapshot.onlyUntil.until },
+  );
   if (snapshot.onlyUntil === undefined) return withHistories(root, absorbed);
   // 錨編集で写した錨は、すぐ前と中身が同じになっても消さない（B580 の決定）。移した地物の記録だけ、消す前のまま残す。
   const own = new Map(settled.filter((h) => movedIds.has(h.featureId)).map((h) => [h.featureId, h] as const));

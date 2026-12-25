@@ -40,17 +40,18 @@ import {
   movingVertexIds,
   type DragSession,
 } from '../../domain/editing/drag-session';
-import { addVertexToLeafRing, addVertexToLine } from '../../domain/editing/edit-ops';
+import { ringEdgeWay, splitLongEdgesAroundAdded } from '../../domain/editing/edge-way';
+import { addVertexToLine } from '../../domain/editing/edit-ops';
 import { moveDraggedVertexSet, moveFeatureVertices, moveVertexSet } from '../../domain/editing/move';
+import { insertSeamsIntoFeature, type CollinearEdge } from '../../domain/editing/shape-neutral-vertex';
 import {
   FEATURE_KIND,
   type Feature,
-  type LeafFeature,
 } from '../../domain/feature';
 import { createCoordinate } from '../../domain/coordinate';
 import { unwrapLonSequence } from '../../domain/geo/longitude';
-import { unwrapRingClosed } from '../../domain/geo/seam';
-import { stringTupleKey, type FeatureId, type VertexId } from '../../domain/ids';
+import { samePointKey, unwrapRingClosed } from '../../domain/geo/seam';
+import { asVertexId, stringTupleKey, type FeatureId, type VertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import {
   FEATURE_HIGHLIGHT,
@@ -171,13 +172,21 @@ export function previewVertexStore(
  * HB3-4 で解消するはずだった「確定後ジャンプ」そのものが起きており、ハンドルが描画されるという
  * 注釈も誤りだった。
  *
- * 構造への挿入は、離したときのスナップショット作成と同じ `addVertexToLine` と `addVertexToLeafRing`
- * に委譲する（教訓 5.30、単一の構造挿入規則）。これによりプレビューの接続構造が確定後の構造と完全に
+ * 構造への挿入は、線は離したときのスナップショット作成と同じ `addVertexToLine`、面は確定が隣のリングへ
+ * 入れるときと同じ `insertSeamsIntoFeature` に委譲する（教訓 5.30、単一の構造挿入規則）。これによりプレビューの接続構造が確定後の構造と完全に
  * 一致し、ここで規則を書き直す必要がない。両端がもはや隣接していない古い辺や、
- * 該当リングを持たない末端地物、辺を持たない点情報では結果が `undefined` になるため、
+ * 該当リングを持たない末端地物、辺を持たない点情報では差し込む辺が無いため、
  * 中途半端な挿入をせず（片落とし禁止、教訓 5.18）レコードを変更せずにそのまま返す。
+ *
+ * 末端地物の辺は、押した辺の進み方（`pressed`）も合わせて選ぶ。世界を一周する 2 点の輪は、同じ両端の
+ * 辺を 2 本持つためである。
  */
-export function previewFeature(feature: Feature, session: DragSession): Feature {
+function previewFeature(
+  feature: Feature,
+  session: DragSession,
+  vertices: VertexStore,
+  pressed: PressedEdge | undefined,
+): Feature {
   if (session.target.tool !== EDIT_TOOL.EdgeAdd) return feature;
   const { startVertexId, endVertexId, newVertexId } = session.target;
   if (feature.kind === FEATURE_KIND.Line) {
@@ -187,20 +196,53 @@ export function previewFeature(feature: Feature, session: DragSession): Feature 
       addVertexToLine(feature, endVertexId, startVertexId, newVertexId);
     return result !== undefined && result.kind === 'feature' ? result.feature : feature;
   }
-  if (feature.kind !== FEATURE_KIND.Leaf) return feature;
+  if (pressed === undefined) return feature;
   // B71: 確定時は、両端を結ぶ辺を持つすべてのリングに同じ頂点が入る。
   // 押した地物の別のリングも、共有辺を持つ隣のリングも対象である。
   // プレビューでも同様に、両端が連続するすべてのリングに差し込む。
-  let current: LeafFeature = feature;
-  for (const ring of feature.shape.rings) {
-    const result =
-      addVertexToLeafRing(current, ring.id, startVertexId, endVertexId, newVertexId) ??
-      addVertexToLeafRing(current, ring.id, endVertexId, startVertexId, newVertexId);
-    if (result !== undefined && result.kind === 'feature' && result.feature.kind === FEATURE_KIND.Leaf) {
-      current = result.feature;
-    }
-  }
-  return current;
+  const added = createVertex(newVertexId, session.preview);
+  const seams = [{ vertex: added, coordinate: added.coordinate }];
+  return insertSeamsIntoFeature(feature, pressed.edge, new Set([newVertexId]), seams, vertices, { areasOnly: true });
+}
+
+/** EdgeAdd で押した辺と、それを世界を一周する輪が持つか。 */
+interface PressedEdge {
+  readonly edge: CollinearEdge;
+  readonly circling: boolean;
+}
+
+function pressedEdgeOf(feature: Feature, session: DragSession, vertices: VertexStore): PressedEdge | undefined {
+  if (session.target.tool !== EDIT_TOOL.EdgeAdd || feature.kind !== FEATURE_KIND.Leaf) return undefined;
+  const { startVertexId, endVertexId, ringId } = session.target;
+  const ring = feature.shape.rings.find((r) => r.id === ringId);
+  const way = ring === undefined ? undefined : ringEdgeWay(ring, startVertexId, endVertexId, vertices);
+  return {
+    edge: { a: new Set([startVertexId]), b: new Set([endVertexId]), way },
+    circling: ring?.circlingSide !== undefined,
+  };
+}
+
+/**
+ * 辺に頂点を足すドラッグの途中の形に、確定で入る「残った半周以上の辺を割る点」を入れる（技術方針 §6.27）。
+ * 番号は、この描画の中だけで使う。
+ */
+function withPreviewSplits(
+  feature: Feature,
+  vertices: VertexStore,
+  session: DragSession,
+  pressed: PressedEdge | undefined,
+): { readonly feature: Feature; readonly vertices: VertexStore } {
+  if (pressed === undefined || session.draggedVertexId === undefined) return { feature, vertices };
+  const added = session.draggedVertexId;
+  const split = splitLongEdgesAroundAdded(feature, vertices, pressed.edge, added, pressed.circling, (point) =>
+    asVertexId(stringTupleKey([String(added), samePointKey(point)])));
+  return split.vertices.length === 0
+    ? { feature, vertices }
+    : { feature: split.feature, vertices: setVertices(vertices, split.vertices) };
+}
+
+function committedFeature(resolution: DisplayResolution, id: FeatureId): Feature | undefined {
+  return resolution.areaFeaturesById.get(id) ?? resolution.features.find((f) => f.id === id);
 }
 
 // B71: 共有辺を持つ隣接要素の特定は、解決済み結果の同一性を鍵にしてキャッシュする。
@@ -216,6 +258,7 @@ const edgeAddNeighbourCache = new WeakMap<DisplayResolution, Map<string, readonl
 function edgeAddNeighbourFeatures(
   resolution: DisplayResolution,
   session: DragSession,
+  pressed: PressedEdge | undefined,
 ): readonly Feature[] {
   if (session.target.tool !== EDIT_TOOL.EdgeAdd) return [];
   const { featureId, startVertexId, endVertexId, newVertexId } = session.target;
@@ -231,7 +274,7 @@ function edgeAddNeighbourFeatures(
   const out: Feature[] = [];
   for (const f of resolution.features) {
     if (f.id === featureId) continue;
-    const previewed = previewFeature(f, session);
+    const previewed = previewFeature(f, session, resolution.vertices, pressed);
     if (previewed !== f) out.push(previewed);
   }
   byKey.set(key, out);
@@ -660,16 +703,18 @@ export function buildActiveFeatureHandlePrimitives(
     activeFeature !== null &&
     session.target.featureId === activeFeature
   ) {
-    for (const neighbour of edgeAddNeighbourFeatures(resolution, session)) {
+    const active = committedFeature(resolution, activeFeature);
+    const pressed = active === undefined ? undefined : pressedEdgeOf(active, session, resolution.vertices);
+    for (const neighbour of edgeAddNeighbourFeatures(resolution, session, pressed)) {
       if (neighbour.id === contextOwner) continue;
       if (!isFeatureVisibleUnderFilter(resolution, filter, neighbour.id)) continue;
-      out.push(
-        ...buildEditPreviewPrimitives(
-          neighbour,
-          previewVertexStore(neighbour, resolution.vertices, session),
-          previewStyle,
-        ),
+      const preview = withPreviewSplits(
+        neighbour,
+        previewVertexStore(neighbour, resolution.vertices, session),
+        session,
+        pressed,
       );
+      out.push(...buildEditPreviewPrimitives(preview.feature, preview.vertices, previewStyle));
     }
   }
   for (const part of parts) out.push(...part.handles);
@@ -705,9 +750,7 @@ export function buildFeatureMovePreviewPrimitives(
   if (aggregate !== undefined) {
     return aggregateMovePreviewPrimitives(aggregate, session, previewStyle, fixedMarkerCap);
   }
-  const committed =
-    resolution.areaFeaturesById.get(activeFeature) ??
-    resolution.features.find((f) => f.id === activeFeature);
+  const committed = committedFeature(resolution, activeFeature);
   if (committed === undefined) return [];
   return buildEditPreviewPrimitives(
     committed,
@@ -900,12 +943,11 @@ function featureHandleParts(
   // 選択状態の修復が未実行でも、描画==ヒットの不変条件により非表示の地物にハンドルは出ない。
   // フィルタが無効な場合は常に表示扱いとなり、挙動も計算コストも変わらない。
   if (!isFeatureVisibleUnderFilter(resolution, filter, featureId)) return NO_PARTS;
-  const { features, areaFeaturesById, vertices } = resolution;
+  const { vertices } = resolution;
   // `time` 時点で有効な地物の中から対象を取得する。点情報と線情報は `features` にある。
   // 末端地物と集約地物は描画経路が既に構築した `areaFeaturesById` にも登録されているため、
   // 再度の O(n) 走査を避けてそれを再利用する。
-  const committed =
-    areaFeaturesById.get(featureId) ?? features.find((f) => f.id === featureId);
+  const committed = committedFeature(resolution, featureId);
   if (committed === undefined) return NO_PARTS;
 
   // HB3-4: この地物をドラッグ中の場合は、移動後の形状をプレビューする。
@@ -914,11 +956,18 @@ function featureHandleParts(
   // これにより、操作対象と形状の両方が移動に追従する。
   const { session } = options;
   const live = session != null && session.target.featureId === featureId ? session : null;
-  const previewStore =
-    live === null ? vertices : previewVertexStore(committed, vertices, live);
   // FR-87: EdgeAdd のドラッグでは、確保された新規 ID が ID リストに挿入されるため地物データ自体も
   // 変化する。これを反映しないと、ハンドルにも輪郭にも新しい頂点が表示されない。
-  const feature = live === null ? committed : previewFeature(committed, live);
+  const pressed = live === null ? undefined : pressedEdgeOf(committed, live, vertices);
+  const { feature, vertices: previewStore } =
+    live === null
+      ? { feature: committed, vertices }
+      : withPreviewSplits(
+          previewFeature(committed, live, vertices, pressed),
+          previewVertexStore(committed, vertices, live),
+          live,
+          pressed,
+        );
 
   // `computeHandles` は集約地物（自身に形状を持たない、FR-35）に対して `EMPTY_HANDLES` を返し、
   // 末端地物・点情報・線情報に対しては実際のハンドルを返す。

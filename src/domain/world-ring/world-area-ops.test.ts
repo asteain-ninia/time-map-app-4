@@ -425,7 +425,7 @@ describe('読めない輪と線', () => {
   it('向きや種類の決まらない輪と線は、例外でなく理由を返す', () => {
     const refused = { ok: false, reason: WORLD_AREA_FAILURE.Unreadable };
     const unreadable = [
-      circlingRing(points([0, 10], [180, 20]), 'north'),
+      circlingRing(points([0, 10], [0, 20]), 'north'),
       circlingRing(points([0, 10], [180, 20], [-90, 10]), 'north'),
       circlingRing(points([0, 10], [10, 10], [10, 20]), 'north'),
       ordinaryRing(points([0, 10], [180, 20], [90, 30])),
@@ -522,5 +522,42 @@ describe('4. 分割', () => {
     const pieces = ok(divideWorldArea(holed, line([0, 20], [0, 90], [100, 20])));
     expect(kinds(pieces)).toEqual(['ordinary', 'ordinary']);
     expect(pieces.reduce((sum, piece) => sum + worldAreaDeg2([piece]), 0)).toBeCloseTo(worldAreaDeg2(holed), 4);
+  });
+});
+
+describe('ちょうど 180 度離れた 2 点の輪', () => {
+  // 東回りでも西回りでも同じ 2 本の線分なので、2 点の並びと、経度 180 度の表記によらず同じ結果になる。
+  const writings: readonly (readonly Pair[])[] = [
+    [[0, 50], [180, 70]], [[180, 70], [0, 50]], [[0, 50], [-180, 70]], [[-180, 70], [0, 50]],
+  ];
+  const probes: readonly Pair[] = [[90, 59.9], [90, 60.1], [-90, 59.9], [-90, 60.1], [0, 51], [180, 69], [180, 71], [45, 55]];
+  const summary = (area: WorldArea): unknown => ({
+    kinds: kinds(area),
+    points: sorted(all(area)),
+    area: worldAreaDeg2(area).toFixed(6),
+    at: probes.map(([lon, lat]) => locateInWorldArea(createCoordinate(lon, lat), area)),
+  });
+
+  it.each(['north', 'south'] as const)('和・差・積・分割・内外・面積が、並びと表記によらず同じになる（%s が土地）', (side) => {
+    const others = [box(30, 40, 80, 75), box(170, 60, -170, 80), circlingRing(points([20, 60]), side)];
+    const lines = [{ points: points([90, 40], [90, 80], [170, 80], [-90, 80], [-90, 40], [170, 40]), closed: true }, circlingRing(points([0, 60]), 'north')];
+    const results = writings.map((writing) => {
+      const area = land(circlingRing(points(...writing), side));
+      return [
+        summary(area),
+        ...others.flatMap((other) => (['union', 'difference', 'intersection'] as const).flatMap((op) => [
+          summary(ok(combineWorldAreas(op, area, land(other)))),
+          ...(op === 'difference' ? [summary(ok(combineWorldAreas(op, land(other), area)))] : []),
+        ])),
+        ...lines.map((line) => summary(ok(divideWorldArea(area, line)))),
+      ];
+    });
+    for (const result of results.slice(1)) expect(result).toEqual(results[0]);
+    expect(results[0]![0]).toMatchObject({
+      area: (360 * (side === 'north' ? 30 : 150)).toFixed(6),
+      at: side === 'north'
+        ? ['outside', 'inside', 'outside', 'inside', 'inside', 'outside', 'inside', 'boundary']
+        : ['inside', 'outside', 'inside', 'outside', 'outside', 'inside', 'outside', 'boundary'],
+    });
   });
 });
