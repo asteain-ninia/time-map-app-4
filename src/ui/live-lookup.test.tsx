@@ -281,13 +281,11 @@ describe('live-lookup', () => {
     expect(at(-90, 0.4)).toBeNull();
   });
 
-  // HB3-16 / HB3-15(b): leafAtPoint resolves an INDIVIDUAL child leaf even when those
+  // HB3-16: leafAtPoint resolves an INDIVIDUAL child leaf even when those
   // leaves are children of an AGGREGATE parent (so only the aggregate is "displayed" at
-  // N=0). This is the root the merge featureAtPoint port uses (App.tsx),
+  // N=0). This is what the knife / ring-edit / drill featureAtPoint ports use,
   // so a leaf inside an aggregate is pickable (HB3-16) AND two siblings of the SAME parent
-  // resolve to DISTINCT ids — the fix for HB3-15(b)「後から選択が消える」(routing through
-  // the drawn AGGREGATE id returned the parent for BOTH siblings, so the 2nd pick toggled
-  // the 1st back off). leafAtPoint ignores display-control by design (it tests leaf bodies
+  // resolve to DISTINCT ids. leafAtPoint ignores display-control by design (it tests leaf bodies
   // directly), so the verdict is independent of whether an aggregate parent exists.
   it('leafAtPoint picks the individual child leaf inside an aggregate; siblings → distinct ids', () => {
     // Two edge-adjacent child leaves [0,2]² and [2,4]×[0,2] under one aggregate parent.

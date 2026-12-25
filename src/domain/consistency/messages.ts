@@ -19,7 +19,7 @@ export const MSG_CONSTRAINT_VIOLATION =
 
 /** Message shown when conflicts remain after the convergence limit is reached. */
 export const MSG_CONVERGENCE_FAILED =
-  '空間的な重なりを規定回数内に解消できませんでした。解決方針を見直してください。';
+  '空間的な重なりを規定回数内に解消できませんでした。残す地物を選び直してください。';
 
 /** Message shown for an unexpected internal inconsistency (developer-facing). */
 export const MSG_INTERNAL_ERROR =

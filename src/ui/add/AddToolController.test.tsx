@@ -1040,6 +1040,19 @@ describe('確定したあとは、カーソルを追う仮の頂点と辺を地�
     expect(placedMarkers(lastBatch(h))).toBe(3);
   });
 
+  it('面: 一覧の行の選択など、先にほかの部品が使った Enter では確定しない（B593）', () => {
+    mountApp();
+    selectTool('tool-add.area');
+    for (const [x, y] of [[0, 0], [5, 0], [5, 5]] as const) clickMap(x, y);
+    const used = document.body.appendChild(document.createElement('div'));
+    used.addEventListener('keydown', (e) => e.preventDefault());
+    fireEvent.keyDown(used, { key: 'Enter' });
+    used.remove();
+    expect(screen.queryByTestId('add-property-form')).not.toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(screen.getByTestId('add-property-form')).toBeInTheDocument();
+  });
+
   it('面: ポインタが地図の中にあるまま Enter で確定しても、カーソルの位置の仮の頂点が残らない', () => {
     installFrameStub();
     const h = mountApp();

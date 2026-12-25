@@ -115,9 +115,15 @@ export const KNIFE_STRINGS = {
    */
   sharedNameNote: (newPieces: number): string =>
     `この名前と種別は ${String(newPieces)} 片すべてに適用されます。`,
+  /**
+   * 名前を入れる欄の先頭に出す、どの面に付ける名前か（B593）。番号は地図の札と同じ。1 つなら
+   * {@link KNIFE_STRINGS.pieceLabel} の「2（北）」、2 つ以上なら番号だけを並べる。
+   */
+  namedPiecesNote: (labels: readonly string[]): string =>
+    `地図の番号 ${labels.join('・')}の面に付ける名前と種別です。`,
   /** 分断線を閉じたとき（N-10「閉じても画面が何も変わらない」）。 */
   nextStepClosed:
-    '分断線を閉じました。［分断線を確定］で囲みの内側と外側に分割します。',
+    '線を閉じました。［分断線を確定］か Enter キーで内側と外側に分割します。',
   /**
    * 分断線の点が足りず確定を押せないときの理由（N-10。確定ボタンを無効にした脇＝「次の一手」の
    * **先頭**に出す。帯の欄は 1 行で末尾が切れるので、理由を案内文より前に置く）。

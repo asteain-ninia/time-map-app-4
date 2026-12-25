@@ -252,7 +252,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
   // hit-test reuses the renderer's box-corrected screen↔world (HB-7) AND
   // live-lookup's featuresAt / verticesAt AND the SAME display-control-resolved drawn
   // area set the renderer fills (drawnAreaAt) — 二重真実源を作らない, 教訓 5.29. (The
-  // TOOL target ports — knife / merge / ring-edit / drill — deliberately use
+  // LEAF tools' target ports — knife / ring-edit / drill — deliberately use
   // the raw-leaf `leafAtPoint` instead: a leaf inside an aggregate must stay directly
   // targetable at N=0, and each tool draws its own target emphasis, HB3-16 / W3-A.)
   //

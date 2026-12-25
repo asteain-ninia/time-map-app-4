@@ -49,9 +49,10 @@ it('通知だけを含むファイルを開くと両方を1回知らせ、記録
   const p=project(true,false), app=await mount(p);
   await waitFor(()=>expect(app.store.getState().domain.histories).toEqual(p.histories));
   expect(app.has('repair-dialog')).toBe(false);
+  // 境の件数は、開いた記録を画面に出した後で数えるので、遅れて後ろに続く。
+  await waitFor(()=>expect(app.text('statusbar-result')).toContain(seamLabel+' 1 件'));
   const text=app.text('statusbar-result');
   expect(text).toContain(brokenLabel+' 1 件');
-  expect(text).toContain(seamLabel+' 1 件');
   expect(text.split(brokenLabel)).toHaveLength(2);
   await app.open(project(false,false));
   await waitFor(()=>expect(app.store.getState().domain.histories).toEqual(project(false,false).histories));
@@ -65,8 +66,8 @@ it('修復の確認には混ぜず、別の欠けを修復してから最終の�
   expect(app.text('statusbar-result')).not.toContain(brokenLabel);
   await app.click('repair-apply');
   await waitFor(()=>expect(app.has('repair-dialog')).toBe(false));
+  await waitFor(()=>expect(app.text('statusbar-result')).toContain(seamLabel+' 1 件'));
   expect(app.text('statusbar-result')).toContain(brokenLabel+' 1 件');
-  expect(app.text('statusbar-result')).toContain(seamLabel+' 1 件');
 });
 
 it('修復をやめた場合は元の記録を保ち、壊れた輪の知らせは出さない', async () => {

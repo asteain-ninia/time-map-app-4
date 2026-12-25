@@ -19,7 +19,7 @@ it('後の年の歴史の錨に同じ座標で出てくる主体の角を使い�
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
   };
-  const bootstrap = createMergeBootstrap(() => root, () => timePointYear(2000), createSharedIdMint(() => root), () => true);
+  const bootstrap = createMergeBootstrap(() => root, () => timePointYear(2000), createSharedIdMint(() => root), () => ({}));
 
   const reusable = bootstrap.reusableVertex();
   expect(a.vertices.map((v) => reusable(v, true))).toEqual([true, true, true, true]);
