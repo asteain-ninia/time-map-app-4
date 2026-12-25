@@ -376,6 +376,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
           <div className="settings-dialog__body" hidden={consentOpen}>
             <ProjectTab
               dialog={dialog}
+              committedPaletteTheme={store.projectSettings.defaultPaletteTheme}
               canEdit={canEdit}
               onRequestBasemapReplace={onRequestBasemapReplace}
               hidden={tab !== SETTINGS_TAB.Project}
@@ -472,6 +473,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
 
 function ProjectTab(props: {
   readonly dialog: ReturnType<typeof useSettingsDialog>;
+  readonly committedPaletteTheme: string;
   /** K-6: false =「読むだけ」。このタブの部品はすべて無効になる（教訓 5.13）。 */
   readonly canEdit: boolean;
   readonly onRequestBasemapReplace?: (() => void) | undefined;
@@ -481,6 +483,9 @@ function ProjectTab(props: {
   const { dialog, canEdit, onRequestBasemapReplace, hidden } = props;
   const d = dialog.projectDraft;
   const set = dialog.setProjectField;
+  // ファイルの値が組み込みテーマ以外でも、その値を正しく表示する。
+  // 下書きで default を選んでも、保存するまでは元のテーマへ選び直せる。
+  const paletteThemes = [...new Set([...PALETTE_THEME_OPTIONS, props.committedPaletteTheme, d.defaultPaletteTheme])];
 
   const setNum = (key: ProjectSettingKey, raw: string): void => {
     set(key as never, numberFromInput(raw) as never);
@@ -709,7 +714,7 @@ function ProjectTab(props: {
           disabled={readOnly}
           onChange={(e) => set('defaultPaletteTheme', e.target.value)}
         >
-          {PALETTE_THEME_OPTIONS.map((t) => (
+          {paletteThemes.map((t) => (
             <option key={t} value={t}>
               {t}
             </option>

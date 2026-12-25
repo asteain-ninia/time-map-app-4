@@ -120,6 +120,9 @@ for (const edit of EDITS) {
  * 同じ関数が渡る（地図の描画が頼む合図とは、これで見分ける）。最後の区切りだけは、次の区切りを頼まない。
  * React は描く予約を `MessagePort.postMessage` で送るので、最後の区切りの中で送られた分だけを預かる。区切りの中で
  * 描き終えていれば、預かっても画面は変わらない。
+ *
+ * 同じ頼み方で区切って進む処理は、編集のほかにもある（ファイルを開いた後の知らせの計算）。計算を始める操作の直前に呼び、次にマウスの
+ * ボタンを離した後の区切りだけを数える。
  */
 async function holdPaintAfterFinish(page: Page): Promise<{
   readonly finished: () => Promise<void>;
@@ -131,13 +134,15 @@ async function holdPaintAfterFinish(page: Page): Promise<{
     let lastFrame: unknown; // 最後に描画の合図へ渡された関数
     let starting = false; // 区切りを始める関数の中
     let continued = false; // いまの区切りが、次の区切りを頼んだ
+    let committed = false; // 計算を始める操作が届いた
+    window.addEventListener('pointerup', () => { committed = true; }, { capture: true, once: true });
     let held: (() => void)[] | null = null;
     const start = (run: () => void): void => {
       starting = true;
       try { run(); } finally { starting = false; }
     };
     const slice = (run: () => void): void => {
-      if (document.body.dataset['calcFinished'] === 'true') { run(); return; }
+      if (!committed || document.body.dataset['calcFinished'] === 'true') { run(); return; }
       continued = false;
       held = [];
       try { run(); } finally {
@@ -193,8 +198,8 @@ for (const [edit, corner] of [[EDITS[0]!, [-100, -10]], [EDITS[1]!, [-100, 0]], 
       await drag(page, corner, [corner[0] - 8, corner[1]]);
       await expect(undo).toHaveText('1', { timeout: 30_000 });
 
-      const paint = await holdPaintAfterFinish(page);
-      await edit.run(page);
+      let paint!: Awaited<ReturnType<typeof holdPaintAfterFinish>>;
+      await edit.run(page, async () => { paint = await holdPaintAfterFinish(page); });
       await paint.finished();
       await page.keyboard.press('Control+z');
       await paint.release();
@@ -250,8 +255,8 @@ test('B490: 計算が重なりで止まった直後に窓を閉じようとす�
   try {
     expect(await loadProject(page, path)).toBe('loaded');
     await jumpToYear(page, edit.year);
-    const paint = await holdPaintAfterFinish(page);
-    await edit.run(page);
+    let paint!: Awaited<ReturnType<typeof holdPaintAfterFinish>>;
+    await edit.run(page, async () => { paint = await holdPaintAfterFinish(page); });
     await paint.finished();
     let closed = false;
     page.on('close', () => { closed = true; });

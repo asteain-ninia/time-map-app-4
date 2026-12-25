@@ -164,7 +164,7 @@ export function liveExistenceIndex(root: DomainProject, forCalendar: Calendar = 
 // ===========================================================================
 //
 // WHY (実測: 実データ full で leafAtPoint ≈21ms/呼び出し、99,314 頂点): the knife /
-// merge / drill / ring-edit `featureAtPoint` ports all call `leafAtPoint`
+// drill / ring-edit `featureAtPoint` ports all call `leafAtPoint`
 // on every target-selection click AND (tool hover追従) on pointer-move. Un-indexed it
 // is O(全頂点) per call: it `resolveLeafShape`s EVERY leaf (allocating all 99,314 ring
 // coordinates) and ray-casts point-in-polygon over EVERY resolved ring, three times
@@ -539,10 +539,9 @@ function foldToCanonicalTurn(point: WorldCoordinate): WorldCoordinate {
 }
 
 /**
- * The resolved multipolygon shape of the leaf `featureId` at `time`, for the knife /
- * merge target emphasis (their `resolveLeafShape` ports — each tool resolves ITS OWN
- * target through this one function), or undefined
- * when it is absent / not a leaf.
+ * The resolved multipolygon shape of the leaf `featureId` at `time`, for the knife
+ * target emphasis (its `resolveLeafShape` port) and, through `featureShapesAt`, the merge /
+ * reparent ones, or undefined when it is absent / not a leaf.
  *
  * SEAM CONTINUITY (bughunt #12 Fix B — 単一真実源, 技術方針 R3): `resolveLeafShape`
  * returns RAW stored representatives, so a leaf straddling the antimeridian comes back

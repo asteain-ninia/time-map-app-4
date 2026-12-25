@@ -303,7 +303,7 @@ test.describe('増分 7 — 削除の 2 経路（中身 5・6）', () => {
       await expect(impact).toBeVisible();
       await expect(page.getByTestId('delete-impact-gone')).toContainText('錨');
       await expect(page.getByTestId('delete-impact-referenced')).toContainText(
-        'すべての年で最上位になります',
+        'この地物の下位領域である年だけ、最上位になります',
       );
       await expect(page.getByTestId('delete-impact-note')).toContainText('Ctrl+Z');
 

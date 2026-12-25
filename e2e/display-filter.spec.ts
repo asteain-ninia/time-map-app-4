@@ -459,8 +459,8 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       await page.mouse.click(cx, cy - 200); // 空き地を押す → 選択が外れる
       await expect(page.getByTestId('app-active-feature')).toHaveText('');
 
-      // Arm 結合(merge). Clicking the HIDDEN left face adds NO target (F1: leafAtPoint result
-      // rejected by the FR-113 gate); the VISIBLE right face does — count 0 → 0 → 1.
+      // Arm 結合(merge). Clicking the HIDDEN left face adds NO target (F1: 描かれていない面は
+      // 選ばれない); the VISIBLE right face does — count 0 → 0 → 1.
       const mergeTool = page.getByTestId('tool-edit.merge');
       await expect(mergeTool).toBeEnabled();
       await mergeTool.click();
