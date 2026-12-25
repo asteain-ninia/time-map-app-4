@@ -292,9 +292,8 @@ export function applyAffiliationProposal(
   // 新しく作る id は、プロジェクトのどの年にも無いこと。提案は確定の年の切り口から組むので、全部の年の id を
   // 渡されずに採番すると、別の年にだけ居る地物と同じ id になりうる。そのまま書くとその地物の系列を置き換えて
   // 記録が消えるので、確定させない（B209。U13 の守りが内部エラーの断りに変える）。
-  // 直轄領を作る採番（手順 3c と、その後の「後の年に末端へ戻る行き先」）も、編集の前の全部の id を避ける。どちらも
-  // 自動で消える上位領域を消した後の記録から作るので、渡した記録だけを避けると、同じ確定で消えた地物の id を
-  // 新しい直轄領に振りうる。
+  // 直轄領を作る採番（手順 3c と、その後の「後の年に末端へ戻る行き先」）も、編集の前の全部の id を避ける。この確定で
+  // 記録ごと無くなる地物（どの年にも存在しなくなった上位領域）の id を、新しい直轄領に振らないようにする。
   let idsBefore: ReadonlySet<string> | undefined;
   const idsBeforeEdit = (): ReadonlySet<string> => (idsBefore ??= collectRawIds(root));
   for (const createdId of snapshot.createdIds) {

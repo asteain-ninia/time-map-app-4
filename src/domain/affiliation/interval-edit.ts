@@ -1579,7 +1579,7 @@ export function aggregatesGoneBetween(
  * 所属変更の「下位領域を全て失うので自動で消える」と同じ規則）。終わらせた集約地物の親も同じ規則で
  * 見る（連鎖）。空になったかは編集の前（`before`）に子が居た区間で決める（4 回目 #1・#4）。
  * `fresh` の集約地物（この確定で新しく作ったもの）は編集の前を見ない（{@link tailEmptyCuts}）。
- * 所属変更の確定（B160）と合体の確定（B244）が通る。純粋。
+ * 合体の確定（B244）が通る（所属変更と存続期間の編集は、記録を終わらせない。問 2 の段 Q2-9c で合体も替える）。純粋。
  */
 export function endEmptiedTails(
   histories: readonly FeatureHistory[],

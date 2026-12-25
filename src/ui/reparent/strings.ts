@@ -221,7 +221,7 @@ export const REPARENT_STRINGS = {
     `${FEATURE_NAME_TEXT.quoted(name)}は、より新しい記録（${yearList(years)}）で、形を持たない集約地物に変更されます。`,
   /** 取り消しの一言（どの枝でも最後に出す）。 */
   previewUndo: '元に戻す場合は Ctrl+Z を 1 回押してください。',
-  /** 子を全部失って自動で消える集約地物（解体の主経路。反証 2-4）。 */
+  /** 下位領域を全て失って、その年から存在しなくなる集約地物（解体の主経路。反証 2-4）。記録は切らない。 */
   previewAutoRemoved: (names: string, thisTime: string): string =>
     `「${names}」は下位領域をすべて失うため、${thisTime}から存在しなくなります。`,
   /**
