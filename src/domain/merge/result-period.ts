@@ -1,7 +1,13 @@
 // 合体（結合）の結果地物が居る期間。確定（`editing/apply-merge-proposal.ts` の `applyMergeProposal`）が結果地物の終わりを書くのと、
 // 結ぶのダイアログの予告（`ui/shell/parent-absence-notice.ts`）が、確定の前の記録に当てて数える（教訓 5.26）。純粋。
 
-import { insideAny, intersectIntervals, livePresence, mergeIntervals, type TimeInterval } from '../affiliation/interval-edit';
+import { livePresence } from '../affiliation/interval-edit';
+import {
+  insideAny,
+  intersectIntervals,
+  mergeIntervals,
+  type TimeInterval,
+} from '../affiliation/series-intervals';
 import { dissolvedStayAt } from '../affiliation/dissolved-direct-domain';
 import { countedAsChildIntervals, type ExistenceIndex } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';

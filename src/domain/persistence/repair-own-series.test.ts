@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes } from '../attributes';
-import { featurePresence } from '../affiliation/interval-edit';
+import { featurePresence } from '../affiliation/series-intervals';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
 import { resolveAt } from '../anchor-series';
 import { withAttributes, type Feature } from '../feature';

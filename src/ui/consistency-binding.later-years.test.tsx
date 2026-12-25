@@ -490,3 +490,36 @@ describe('重なりの期間（記録は切れ目ごとに正しく、板の文�
     ]);
   });
 });
+
+describe('全部覆われて存在しなくなった面は、残した側が縮む年に戻る（B661）', () => {
+  // K は 1000 年に経度 0〜40、1300 年から 0〜30。Y（幅 10）を 1000 年に K の中（経度 25〜35）へ動かす。
+  const wide = (east: number): readonly Vertex[] => [body('k0', 0, 0), body('k1', east, 0), body('k2', east, 40), body('k3', 0, 40)];
+  const world = (): DomainRoot =>
+    project([
+      history('K', [
+        { year: 1000, features: [leaf('K')], vertices: wide(40) },
+        { year: 1300, features: [leaf('K')], vertices: wide(30) },
+      ]),
+      history('Y', [{ year: 1000, features: [leaf('Y')], vertices: square('y', 100, 10, 10) }]),
+    ]);
+
+  it('検出は残した側の形が変わる年を切れ目に挙げ、解決はその年から覆われていない所を戻す', () => {
+    const root = world();
+    const proposal = moveFace(root, 'Y', -75);
+    const first = paused(bindingOf(root).startProcess(proposal));
+    expect(first.conflicts.map((c) => c.slices?.map((t) => t.year))).toEqual([[1000, 1300]]);
+    const result = resolveKeeping(root, proposal, asFeatureId('K'), asFeatureId('Y'));
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) return;
+    const idsAt = (year: number): string[] =>
+      featuresAt(result.state, timePointYear(year)).map((f) => String(f.id)).sort();
+    expect(idsAt(1000)).toEqual(['K']);
+    expect(idsAt(1299)).toEqual(['K']);
+    expect(idsAt(1300)).toEqual(['K', 'Y']);
+    const y = featuresAt(result.state, timePointYear(1300)).find((f) => f.id === asFeatureId('Y'))!;
+    const store = verticesAt(result.state, timePointYear(1300));
+    const lons = [...new Set(referencedVertexIds(y).map((id) => store.byId.get(id)?.coordinate.lon))].sort();
+    expect(lons).toEqual([30, 35]);
+    expect(checkConsistency(result.state, calendar).inconsistencies).toEqual([]);
+  });
+});

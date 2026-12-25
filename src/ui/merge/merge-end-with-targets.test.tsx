@@ -23,7 +23,7 @@ import {
   parentNone,
   type ParentDecision,
 } from '../../domain/affiliation/decision';
-import { featurePresence } from '../../domain/affiliation/interval-edit';
+import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import { createBasicAttributes } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
@@ -137,7 +137,7 @@ const yearOf = (t: unknown): number => (t as { year: number }).year;
 
 /** 地物 `id` の居る区間（`開始-終わり`。終わりが無ければ `開始-`）。全部の歴史を見る。 */
 function spans(root: DomainProject, id: string): string[] {
-  return featurePresence(root.histories, fid(id), calendar).map(
+  return existenceIntervals(existenceIndexOf(root.histories, calendar), fid(id)).map(
     (iv) => `${String(yearOf(iv.start))}-${iv.end === null ? '' : String(yearOf(iv.end))}`,
   );
 }
@@ -515,6 +515,28 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     expect(childrenOf(done.state, 'G', 1300)).toEqual([RESULT]);
     expect(spans(done.state, 'G')).toEqual(['0-1800']);
     expectSettled(done, [1300, 1500, 1800]);
+  });
+
+  it('後の年に戻る国 N が、一緒に合体した国 R だけを下位領域に持つ年: N はその年から戻らず、下位領域の居ない年に 1 枚の面として現れもしない', () => {
+    // N は 1500 年に州 C を持って戻り、C は 1700 年に終わる。1800 年に R が N の下へ入る。
+    const rAt = (year: number, parentId?: string): Rec => [year, null, [aggregate('R', ['S'], parentId)], []];
+    const root = project([
+      hist('N', [
+        [0, 1200, [aggregate('N', ['P'])], []],
+        [1500, null, [aggregate('N', ['C'])], []],
+        [1700, null, [aggregate('N', [])], []],
+        [1800, null, [aggregate('N', ['R'])], []],
+      ]),
+      hist('R', [rAt(0), rAt(1800, 'N')]),
+      leafHist('P', 0, [[0, 1200]], 'N'),
+      leafHist('S', 10, [[0, null]], 'R'),
+      leafHist('C', 40, [[1500, 1700]], 'N'),
+    ]);
+    expect(incons(root)).toEqual([]);
+    const done = merge(root, 1100, ['N', 'R']);
+    expect(spans(done.state, 'N')).toEqual(['0-1100', '1500-1700']);
+    expect(parentAt(done.state, 'S', 2000)).toBe(RESULT);
+    expectSettled(done, [1099, 1100, 1500, 1700, 1750, 1800]);
   });
 
   it('国 N・R を連合 U の下で合体し、結果地物を U の下に置く: 結果地物が終わる年から U の一覧から外れる（U のほかの下位領域 V は続く）', () => {

@@ -30,12 +30,9 @@
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, type AnchorEntry } from '../anchor-series';
-import {
-  cutOwnedSeries,
-  featurePresence,
-  repointParentWithin,
-  type TimeInterval,
-} from '../affiliation/interval-edit';
+import { cutOwnedSeries } from '../affiliation/direct-domain-records';
+import { repointParentWithin } from '../affiliation/interval-edit';
+import { featurePresence, type TimeInterval } from '../affiliation/series-intervals';
 import {
   FEATURE_KIND,
   commonOptionalOf,

@@ -261,7 +261,8 @@ export interface ConflictHandlers {
     resume: () => void,
   ) => void;
   readonly shapesFor: (conflict: Conflict, trialState: DomainRoot) => ConflictShapes;
-  readonly onConflictCommitted: (result: ProcessResult<DomainRoot>) => void;
+  /** `answered` は、確定までに残す地物を選んだ全部の組（2 回目からの質問で答えた組も入る）。 */
+  readonly onConflictCommitted: (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => void;
   readonly onConflictCancel: () => void;
 }
 
@@ -505,7 +506,7 @@ export function useConflictHandlers({
   }, [reArmActiveTool, announceUnperformedRequest, conflictState]);
 
   const onConflictCommitted = useCallback(
-    (result: ProcessResult<DomainRoot>) => {
+    (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => {
       // 削った結果が元の記録と同じなら、元に戻すの 1 回として積まない（B519）。どの操作の［適用］もここを通る。
       if (result.status === PROCESS_STATUS.Committed && sameRecords(store.getState().domain, result.state, false)) {
         closeWithoutRecording('unchanged');
@@ -557,8 +558,10 @@ export function useConflictHandlers({
       // `recordCommit` が出した「◯◯を行いました」（止まっていた操作の名前）を、こちらの
       // 文で上書きする ―― 利用者が最後に答えたのは重なりの解決だからである。年は止まって
       // いた編集の錨の年（重なりを見つけた年）を言う。状態行は時間では消えない（K-7）。
+      // 数えるのは答えた全部の組。止まったときの一覧（`pending.conflicts`）から作ると、2 回目からの質問で
+      // 答えた組が抜ける（B662）。
       if (result.status === PROCESS_STATUS.Committed && conflictState !== null) {
-        const resolvedText = conflictResolvedMessage(conflictState.pending.conflicts);
+        const resolvedText = conflictResolvedMessage(answered);
         const resolved =
           resolvedText === null ? null : `${conflictState.resolvedNote?.(result.state) ?? ''}${resolvedText}`;
         // 上位領域を整えられなかった追加（B39）は、解消の文の後ろに文を区切って足す。解消の文が無くても言う

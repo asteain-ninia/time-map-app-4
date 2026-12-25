@@ -17,7 +17,11 @@
 // （終了年が書かれていないのに「終わっています」と言わないため）。素性欄と時刻レールの見出しが同じ 1 本から決める
 // （教訓 5.29）。純粋。
 
-import { mergeIntervals, subtractIntervals, type TimeInterval } from '../../domain/affiliation/interval-edit';
+import {
+  mergeIntervals,
+  subtractIntervals,
+  type TimeInterval,
+} from '../../domain/affiliation/series-intervals';
 import type { AnchorSeries } from '../../domain/anchor-series';
 import type { Feature } from '../../domain/feature';
 import {

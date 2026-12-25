@@ -31,12 +31,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import {
-  insideAny,
-  intersectIntervals,
-  mergeIntervals,
-  type TimeInterval,
-} from './interval-edit';
+import { insideAny, intersectIntervals, mergeIntervals, type TimeInterval } from './series-intervals';
 
 /** 年表の 1 区間。半開区間 [start, end) の間、値は変わらない。 */
 export interface AffiliationSegment {

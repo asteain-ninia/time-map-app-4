@@ -36,10 +36,34 @@ export interface ReparentOutcome {
   readonly lines: readonly string[];
 }
 
+/**
+ * 試しの確定が重なりの解決で止まったことの印（B663）。断られる試し（null）と分ける。記録の差分は残す地物を
+ * 選ぶまで決まらないので、確認の画面は差分の代わりに、次に重なりの解決へ進むことを表示する。
+ */
+export const PREVIEW_NEEDS_OVERLAP_RESOLUTION = { needsOverlapResolution: true } as const;
+export type PreviewNeedsOverlapResolution = typeof PREVIEW_NEEDS_OVERLAP_RESOLUTION;
+
+export function needsOverlapResolution(value: object): value is PreviewNeedsOverlapResolution {
+  return 'needsOverlapResolution' in value;
+}
+
 /** 計算済みの差分の表示。名前入力だけでは本番の試行・色の計算を繰り返さない。 */
 export type RecordPreviewPresentation =
   | readonly string[]
+  | PreviewNeedsOverlapResolution
   | {
       readonly records: (decision: ParentDecision, options: ReparentCommitOptions) => readonly string[] | null;
       readonly outcome: ReparentOutcome;
     };
+
+/**
+ * 試しの確定の結果を、確認の画面の表示にする。確定まで進んだ試しだけを `present` に渡し、重なりの解決で止まった
+ * 試しは印のまま、断られた試しは null のまま返す。
+ */
+export function presentPreviewTrial<Trial extends object>(
+  trial: Trial | PreviewNeedsOverlapResolution | null,
+  present: (trial: Trial) => RecordPreviewPresentation | null,
+): RecordPreviewPresentation | null {
+  if (trial === null) return null;
+  return needsOverlapResolution(trial) ? trial : present(trial);
+}

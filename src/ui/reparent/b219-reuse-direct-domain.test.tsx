@@ -39,6 +39,7 @@ import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
 import { ReparentOptionsDialog, REPARENT_CHOICE } from './ReparentOptionsDialog';
 import { useReparentTool } from './useReparentTool';
+import { presentPreviewTrial } from './preview-decision';
 import { affiliationRecordPresentation } from './record-preview';
 import { affiliationRecordPreview } from './fixtures-record-preview';
 
@@ -275,8 +276,8 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
         committing={false}
         reusedDirectDomainName={nameOf}
         recordPreview={(decision,options)=>{
-          const trial = result.current.previewTrialWith(decision,options);
-          return trial===null ? null : affiliationRecordPresentation(opened,trial,calendar);
+          return presentPreviewTrial(result.current.previewTrialWith(decision,options),
+            (trial) => affiliationRecordPresentation(opened,trial,calendar));
         }}
         onConfirm={(decision, options) => { result.current.confirmWith(decision, options); }}
         onCancel={() => {}}

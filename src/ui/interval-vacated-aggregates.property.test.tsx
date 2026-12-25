@@ -4,7 +4,10 @@
 //      前からどの年にも存在しない集約地物の記録は、それ自身を編集しないかぎり落とさない。
 //   2. 編集に関わらない地物は、存在する区間も、どの年の記録も変わらない。
 //   3. 保存前の整合の検査が、新しい不整合を言わない（1 で残した記録のほかは）。
-//   4. 確認の文の材料（`cascaded`）の「記録も落ちる」「どの年にも存在しなくなる」が、確定した記録と一致する。
+//   4. 確認の文の材料（`cascaded`）の地物・終わる年・再び現れる年・「記録も落ちる」・「どの年にも存在しなくなる」が、確定の
+//      前後の存在の差と一致する。
+// 続けて、最後の記録に終了年を書いて消す・最初の記録の開始年を動かして戻すと、どの地物の存在する区間も元に戻り、編集した
+// 地物のほかの系列は、下位領域の一覧の写しのほかは編集の前と同じになる（問 2 の段 Q2-7）。
 // 最初の計算は、毎回の区切りで画面へ譲って進めても、譲らずに進めたときと同じ結果になる（B490）。
 
 import fc from 'fast-check';
@@ -13,7 +16,7 @@ import { describe, it, vi } from 'vitest';
 import { PROCESS_STATUS, type ProcessResult, type ProcessSteps } from '../domain/consistency/index';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { createLeafFeature, FEATURE_KIND, isDirectDomainLeaf } from '../domain/feature';
-import { existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
+import { existenceDiff, existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
 import { asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { checkConsistency, neverExistingRecords } from '../domain/persistence/consistency';
 import { CAL } from '../domain/persistence/fixtures';
@@ -258,9 +261,35 @@ const shown = (result: ProcessResult<DomainProject> | undefined): unknown =>
     : result?.status === PROCESS_STATUS.ConflictsPending ? { status: result.status, conflicts: result.conflicts }
     : { status: result?.status, message: result?.message };
 
+/** 問わずに確定できた編集の後の記録（断られた・重なりを聞かれたなら null）。 */
+function commit(root: DomainProject, intent: AnchorIntervalEditIntent, mint: () => number): DomainProject | null {
+  const begun = createLiveIntervalBinding({
+    getRoot: () => root,
+    nextVertexId: () => asVertexId(`new-v-${String(mint())}`),
+    nextRingId: () => asRingId(`new-r-${String(mint())}`),
+  }).start(intent);
+  return begun.ok && begun.result.status === PROCESS_STATUS.Committed ? begun.result.state : null;
+}
+
+/** 系列を、集約地物の下位領域の一覧を除いて書き出す。一覧だけが変わる年にできた歴史の錨は、前の歴史の錨へまとめる。 */
+function recordsBesidesLists(h: FeatureHistory): readonly string[] {
+  const out: { start: number; end: number | null; text: string }[] = [];
+  h.series.entries.forEach((e, i, all) => {
+    const text = JSON.stringify([
+      e.anchor.snapshot.features.map((f) => (f.kind === FEATURE_KIND.Aggregate ? { ...f, childIds: [] } : f)),
+      [...e.anchor.snapshot.vertices.byId.values()],
+    ]);
+    const end = e.end?.year ?? all[i + 1]?.start.year ?? null;
+    const last = out.at(-1);
+    if (last !== undefined && last.end === e.start.year && last.text === text) last.end = end;
+    else out.push({ start: e.start.year, end, text });
+  });
+  return out.map((r) => `${String(r.start)}-${String(r.end)} ${r.text}`);
+}
+
 describe('B374: 存続期間の編集を重ねても、どの年にも存在しない集約地物の記録を新しく作らない（性質）', () => {
   it('確定のたびに、空の記録・関わらない地物・保存前の検査・確認の材料が合っている', { timeout: 120_000 }, () => {
-    const counts = { committed: 0, resolved: 0, dropped: 0, droppedByResolution: 0, kept: 0, neighbours: 0, yields: 0, slicedConflicts: 0 };
+    const counts = { committed: 0, resolved: 0, dropped: 0, droppedByResolution: 0, kept: 0, neighbours: 0, yields: 0, slicedConflicts: 0, told: 0 };
     /** 集約地物の記録が落ちた確定の回数（操作ごと）。 */
     const byOp = new Map<string, number>();
     fc.assert(
@@ -349,6 +378,15 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
               expect(c.whole).toBe(!left.has(c.featureId));
               expect(c.existsNowhere).toBe(existenceIntervals(afterIndex, c.featureId).length === 0);
             }
+            const told = begun.cascaded.map((c) => `${String(c.featureId)}:${String(c.at.year)}-${String(c.returnsAt?.year)}`);
+            // 再び現れる年が同じ続きは、最初の年だけを言う。
+            const aggregates = [...COUNTRIES, UNION].map(fid).filter((id) => id !== intent.featureId);
+            const lost = existenceDiff(beforeIndex, afterIndex, aggregates).flatMap((change) =>
+              change.lost
+                .filter((l, i, all) => all.findIndex((x) => x.returnsAt?.year === l.returnsAt?.year) === i)
+                .map((l) => `${String(change.featureId)}:${String(l.interval.start.year)}-${String(l.returnsAt?.year)}`));
+            expect(told.sort()).toEqual(lost.sort());
+            counts.told += told.length;
           }
           const dropped = before.histories.filter((h) =>
             !left.has(h.featureId) && [...COUNTRIES, UNION].some((id) => h.featureId === fid(id))).length;
@@ -368,5 +406,56 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
     // 空回りしていないこと。
     for (const [name, count] of Object.entries(counts)) expect(count, name).toBeGreaterThan(0);
     for (const op of OPS) expect(byOp.get(op) ?? 0, op).toBeGreaterThan(0);
+  });
+});
+
+describe('存続期間の編集の往復は、編集した地物のほかの記録を変えない（問 2 の段 Q2-7。性質）', () => {
+  it.each(['終了年を書いて消す', '開始年を動かして戻す'] as const)('%s', { timeout: 120_000 }, (trip) => {
+    const counts = { done: 0, vanished: 0, dropped: 0 };
+    fc.assert(
+      fc.property(planArb, fc.array(editArb, { maxLength: 3 }), editArb, (plan, edits, last) => {
+        let n = 0;
+        const mint = (): number => (n += 1);
+        let before = worldOf(plan);
+        for (const edit of edits) {
+          const intent = intentOf(before, edit);
+          if (intent !== null) before = commit(before, intent, mint) ?? before;
+        }
+        const editable = before.histories.filter((h) => !OUTSIDERS.some((id) => h.featureId === fid(id)));
+        const own = editable[last.target % Math.max(editable.length, 1)];
+        const entry = trip === '終了年を書いて消す' ? own?.series.entries.at(-1) : own?.series.entries[0];
+        if (own === undefined || entry === undefined) return;
+        const at = timePointYear(last.year);
+        const [there, back] = trip === '終了年を書いて消す'
+          ? [buildSetEndIntent(own.featureId, entry.anchor.id, at), buildSetEndIntent(own.featureId, entry.anchor.id, null)]
+          : [buildChangeStartIntent(own.featureId, entry.anchor.id, at), buildChangeStartIntent(own.featureId, entry.anchor.id, entry.start)];
+        if (trip === '終了年を書いて消す' ? entry.end !== null || at.year <= entry.start.year : at.year <= entry.start.year) return;
+        const indexOf = (root: DomainProject) => existenceIndexOf(root.histories, CAL);
+        // 自分の下位領域が居ない年まで記録の続く国は、終了年・開始年の編集でその年が 1 枚の面になる（B74）ので数えない。
+        const stay = existenceIntervals(indexOf(before), own.featureId);
+        if (trip === '終了年を書いて消す' ? stay.at(-1)?.end !== null : stay[0]?.start.year !== entry.start.year) return;
+        const middle = commit(before, there, mint);
+        if (middle === null) return;
+        if (existenceDiff(indexOf(before), indexOf(middle), before.histories.map((h) => h.featureId)).some((c) => c.featureId !== own.featureId)) counts.vanished += 1;
+        // どの年にも存在しなくなった集約地物は記録ごと落ちる（B374）ので、戻らない。
+        if (before.histories.some((h) => !middle.histories.some((x) => x.featureId === h.featureId))) {
+          counts.dropped += 1;
+          return;
+        }
+        const after = commit(middle, back, mint);
+        if (after === null) return;
+        for (const h of before.histories) {
+          expect(existenceIntervals(indexOf(after), h.featureId)).toEqual(existenceIntervals(indexOf(before), h.featureId));
+          if (h.featureId === own.featureId) continue;
+          const found = after.histories.find((x) => x.featureId === h.featureId);
+          expect(found === undefined ? undefined : recordsBesidesLists(found)).toEqual(recordsBesidesLists(h));
+        }
+        counts.done += 1;
+      }),
+      { numRuns: 3000, seed: 27 },
+    );
+    expect(counts.done).toBeGreaterThan(200);
+    expect(counts.vanished).toBeGreaterThan(30);
+    if (trip === '開始年を動かして戻す') expect(counts.dropped).toBeGreaterThan(0);
   });
 });

@@ -21,7 +21,8 @@ import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
-import { editFeatureInterval, endRunAt } from './interval-edit';
+import { editFeatureInterval } from './interval-edit';
+import { endRunAt } from './series-intervals';
 import { buildGuestShapeHistories, guestShapePlanArb } from './own-series.arbitraries';
 import { liftRecordsToOwnSeries } from './own-series';
 

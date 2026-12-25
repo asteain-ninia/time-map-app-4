@@ -11,7 +11,7 @@ import { followCitedVerticesAt, pairsPartingLater } from '../domain/editing/vert
 import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
 import { insertVertexIntoAreaEdge, tryInsertAreaVerticesTogether } from '../domain/editing/shared-edge-insert';
 import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
-import { cutSeries, splitSeriesAt, type TimeInterval } from '../domain/affiliation/interval-edit';
+import { cutSeries, splitSeriesAt, type TimeInterval } from '../domain/affiliation/series-intervals';
 import { childrenToResyncAfterCut, planIntervalEmptiedParents } from '../domain/affiliation/emptied-parents';
 import { cutEmptiedParents, syncChildIdsPartly } from '../domain/editing/parent-settle';
 import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
@@ -272,6 +272,8 @@ export function applyResolutionAt(
     sliding?: Set<VertexId>,
     /** 削りを止める年（重なりの期間の終わりと存続期間の編集の区間の終わりの早いほう）。無ければ null。 */
     stop: TimePoint | null = null,
+    /** 重なりの検出が挙げた次の切れ目（どちらかの面の形が次に変わる年）。無ければ null。 */
+    nextSlice: TimePoint | null = null,
   ): DomainRoot | undefined => {
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
     const adjustId = resolution.adjustFeatureId;
@@ -286,7 +288,7 @@ export function applyResolutionAt(
     for (const f of features) byId.set(f.id, f);
     const adjust = byId.get(adjustId);
     const priority = byId.get(resolution.priorityFeatureId);
-    // 削る側がその年に居なければ削るものが無い（前の切れ目で全域を失って切られた形。
+    // 削る側がその年に居なければ削るものが無い（切れ目の年に削る面の記録が無い形。
     // 先読み審査の範囲3・軽い指摘1）。優先した側が居ない形は検出と食い違うので従来どおり断る。
     if (adjust === undefined) return state;
     if (priority === undefined) return optional ? state : undefined;
@@ -333,7 +335,10 @@ export function applyResolutionAt(
     );
     if (subtracted.kind === 'empty') {
       // 全域を失う年だけを切る。止める年（重なりの期間の終わり等）か、次の錨の始まりか、その錨の
-      // 効く終わりのうち最も早い年まで居なくし、それより新しい記録はそのまま残す（戻る形も保つ）。
+      // 効く終わりか、次の切れ目（優先した面の形が次に変わる年）のうち最も早い年まで居なくし、
+      // それより新しい記録はそのまま残す（戻る形も保つ）。次の切れ目で切り終えた面は、切る前の形で
+      // その年に戻り、同じ解決がその年の優先した面で削り直す（まだ全部覆われていれば、また次まで切る）。
+      // 次の切れ目を入れないと、優先した面が後の年に縮んでも、削る面は記録の終わりまで戻らない（B661）。
       // 切った結果どの年にも居なくなれば、持ち主の居ない歴史を残さない形で歴史ごと落とす。
       // 上位領域の下位領域の一覧は、削る面の出入りだけを実際の所属に揃える。空になった
       // 上位領域は、存続期間の編集・削除と同じ後始末で切る（下）。
@@ -346,7 +351,7 @@ export function applyResolutionAt(
         return compareTime(entry.start, time, calendar) <= 0 && (end === null || compareTime(time, end, calendar) < 0);
       });
       if (index < 0) return undefined;
-      const bounds = [stop, entries[index + 1]?.start ?? null, effectiveEnd(entries, index, calendar)]
+      const bounds = [stop, entries[index + 1]?.start ?? null, effectiveEnd(entries, index, calendar), nextSlice]
         .filter((bound): bound is TimePoint => bound !== null && compareTime(time, bound, calendar) < 0)
         .sort((a, b) => compareTime(a, b, calendar));
       return cutAdjustExistence(state, found.index, adjustId, [{ start: time, end: bounds[0] ?? null }], time);
@@ -445,16 +450,24 @@ export function applyResolutionAt(
       earlierStop(spanUntil(conflict.time, time), stopOf?.(historyId, time) ?? null);
     let work: DomainRoot = splitAtStops(state, adjustId, times, stopAt);
     const cutCorners = new Map<VertexId, MidEdgeCutCorner>();
-    for (const { time, inside } of withAnchorsInside(work, adjustId, times, stopAt)) {
+    const trimTimes = withAnchorsInside(work, adjustId, times, stopAt);
+    // 削る年ごとの、次の切れ目（期間の途中の錨の年は数えない）。年の数だけあるので、後ろから 1 度で数える。
+    const nextSlices: (TimePoint | null)[] = [];
+    for (let i = trimTimes.length - 1, upcoming: TimePoint | null = null; i >= 0; i -= 1) {
+      nextSlices[i] = upcoming;
+      if (!trimTimes[i]!.inside) upcoming = trimTimes[i]!.time;
+    }
+    for (const [i, { time, inside }] of trimTimes.entries()) {
       yield;
+      const nextSlice = nextSlices[i] ?? null;
       // 重なりの検出が切れ目として挙げた後の年だけ、失った共通の角による隙間を調べる。
       const unbroken = times.length > 1 ? sourceForBrokenRings(state, work, adjustId, time) : undefined;
       let source = unbroken ?? (inside ? work : sourceForGapRetrim(state, work, resolution, time, cutCorners) ?? work);
-      let next = trimAt(source, time, resolution, inside, withheld, sliding, stopAt(adjustId, time));
+      let next = trimAt(source, time, resolution, inside, withheld, sliding, stopAt(adjustId, time), nextSlice);
       // 壊れた輪を戻した形は、もう優先した面と重ならなくても採る。削り直せなければ、壊れた形へは戻さずに断る。
       if (unbroken === undefined && source !== work && (next === undefined || next === source)) {
         source = work;
-        next = trimAt(work, time, resolution, inside, withheld, sliding, stopAt(adjustId, time));
+        next = trimAt(work, time, resolution, inside, withheld, sliding, stopAt(adjustId, time), nextSlice);
       }
       if (next === undefined) return undefined;
       // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。

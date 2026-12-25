@@ -15,7 +15,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
-import { featurePresence } from '../../domain/affiliation/interval-edit';
 import { parentExisting, type ParentDecision } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
@@ -29,6 +28,7 @@ import { MSG_SPLIT_OPERATION_NAME } from '../../domain/knife/messages';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
+import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../../domain/ids';
 import { createClosedKnifeLine, createOpenKnifeLine } from '../../domain/knife/knife-line';
@@ -498,7 +498,7 @@ describe('穴あけで生まれた地物は、上位領域の下位領域の一�
 
 /** 地物 `id` の居る区間（`開始-終わり`。終わりが無ければ `開始-`）。全部の歴史を見る。 */
 function spans(root: DomainProject, id: string): string[] {
-  return featurePresence(root.histories, fid(id), calendar).map(
+  return existenceIntervals(existenceIndexOf(root.histories, calendar), fid(id)).map(
     (iv) =>
       `${String((iv.start as { year: number }).year)}-${iv.end === null ? '' : String((iv.end as { year: number }).year)}`,
   );
@@ -636,11 +636,10 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       expectSettled(done, [2000, 3000]);
     });
 
-    // 次の 2 本: ただ 1 つの州が終わったことで国も一緒に終わっている。新しくできた地物は終わらないが、国の記録は
-    // 州が終わった年で切れたままなので、その年から新しくできた地物は最上位と読む（所属は P のまま。B191）。先に
-    // 分割・穴あけしてから州を終わらせると国は消えない（新しくできた地物が下位領域として残る）ので、操作の順で
-    // 結果が違う。自動の消滅を記録せずに読み取る形（所有者の答え 2026-12-11 の問 2）にすれば揃う。
-    it(`${label}: 国のただ 1 つの州（どちらも自分の歴史を持つ）を 1500 年に終わらせて国も一緒に終わった後、1300 年に${label}すると、新しくできた地物は続くが、国は 1500 年に消えたまま`, () => {
+    // 次の 2 本: ただ 1 つの州が 1500 年に終わり、国もその年から存在しない。新しくできた地物は終わらない。国が
+    // 下位領域を失って存在しないだけなら、新しくできた地物が下位領域になるので国も続く（州を終わらせるのと分割・穴あけの
+    // どちらを先にしても同じ結果。所有者の答え 2026-12-11 の問 2）。国の終了年も書いてあれば、国はその年に終わったまま。
+    it(`${label}: 国のただ 1 つの州（どちらも自分の歴史を持つ）を 1500 年に終わらせて国も存在しなくなった後、1300 年に${label}すると、新しくできた地物が続くので、国も 1500 年から先へ続く`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       let s = project([
         hist('P', [[0, null, [aggregate('P', ['A'])], []]]),
@@ -652,12 +651,13 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       const done = operate(s, 'A', 1300);
       expect(childrenOf(done.state, 'P', 1300)).toEqual(['A', created(done)]);
       expect(spans(done.state, created(done))).toEqual(['1300-']);
-      expect(spans(done.state, 'P')).toEqual(['0-1500']);
+      expect(spans(done.state, 'P')).toEqual(['0-']);
+      expect(childrenOf(done.state, 'P', 1500)).toEqual([created(done)]);
       expect(featureAt(done.state, created(done), 1500)?.parentId).toBe(fid('P'));
       expectSettled(done, [1300, 1500, 2000]);
     });
 
-    it(`${label}: ただ 1 つの州が国と一緒に 1500 年に終わる（どちらの歴史の錨にも終わりが書いてある）とき、新しくできた地物は続くが、国は 1500 年に消えたまま`, () => {
+    it(`${label}: ただ 1 つの州が国と一緒に 1500 年に終わる（どちらの歴史の錨にも終わりが書いてある）とき、新しくできた地物は続くが、国は書いてある終了年に終わったまま`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       const root = project([
         hist('P', [[0, 1500, [aggregate('P', ['A'])], []]]),
@@ -694,7 +694,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
         hist('A', [[0, null, [a.feature], a.vertices]]),
       ]);
       s = endHere(s, 'A', 1500);
-      s = setEnd(s, 'P', 1499, 1600);
+      s = setEnd(s, 'P', 1500, 1600);
       expect(spans(s, 'P')).toEqual(['0-1600']);
       expect(featureAt(s, 'P', 1550)?.kind).toBe(FEATURE_KIND.Leaf);
       expect(incons(s)).toEqual([]);

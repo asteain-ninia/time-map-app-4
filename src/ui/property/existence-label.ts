@@ -8,7 +8,7 @@
 // 区間は `domain/hierarchy/existence.ts` の `existenceIntervals`（地図・一覧と同じ読み取り）を呼び手が引いて渡す。
 // 歴史の錨の並びから区間を数えない（下位領域が 1 つも存在しない年の集約地物を「続く」と言ってしまう）。
 
-import type { TimeInterval } from '../../domain/affiliation/interval-edit';
+import type { TimeInterval } from '../../domain/affiliation/series-intervals';
 
 import { formatTimePoint } from '../timeline/time-display';
 

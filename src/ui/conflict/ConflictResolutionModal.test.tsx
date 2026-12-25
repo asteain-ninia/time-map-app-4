@@ -86,7 +86,7 @@ function renderModal(
     captureCurrent?: () => () => boolean;
     showGuide?: boolean;
     onCancel?: () => void;
-    onCommitted?: (r: ProcessResult<unknown>) => void;
+    onCommitted?: (r: ProcessResult<unknown>, answered: readonly Conflict[]) => void;
     onSuppressGuide?: () => void;
     repair?: boolean;
   } = {},
@@ -369,6 +369,39 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
     // so only the genuinely-new c2 still needs a policy.
     expect(screen.getByTestId(`policy-c1-${String(FA)}`)).toBeChecked();
     expect(screen.getByTestId('conflict-row-c2')).toHaveAttribute('data-state', 'unresolved');
+  });
+
+  it('B662: 2 回目の質問まで答えて確定したら、答えた全部の組を最初に出た順で渡す', async () => {
+    const user = userEvent.setup();
+    const c1 = conflict('c1', FA, FB);
+    const c2 = conflict('c2', FC, FD);
+    const c3 = conflict('c3', FA, FD);
+    // 1 回目（c1）→ 2 回目は c1 が残り c2 が増える → 3 回目は c3 だけ → 確定。
+    const rounds: ProcessResult<unknown>[] = [
+      { status: PROCESS_STATUS.ConflictsPending, conflicts: [c1, c2], unresolvedConflictIds: ['c2'], trialState: {} },
+      { status: PROCESS_STATUS.ConflictsPending, conflicts: [c3], unresolvedConflictIds: ['c3'], trialState: {} },
+      { status: PROCESS_STATUS.Committed, state: {}, command: {} as never },
+    ];
+    const onCommitted = vi.fn();
+    renderModal([c1], { applyResolutionsWithProgress: immediately(() => rounds.shift()!), onCommitted });
+    await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
+    await user.click(screen.getByTestId('conflict-apply'));
+    await user.click(screen.getByTestId(`policy-c2-${String(FC)}`));
+    await user.click(screen.getByTestId('conflict-apply'));
+    await user.click(screen.getByTestId(`policy-c3-${String(FD)}`));
+    await user.click(screen.getByTestId('conflict-apply'));
+    expect(onCommitted).toHaveBeenCalledTimes(1);
+    expect(onCommitted.mock.calls[0]?.[1]).toEqual([c1, c2, c3]);
+  });
+
+  it('B662: 1 回で確定したら、その回の組だけを渡す', async () => {
+    const user = userEvent.setup();
+    const c1 = conflict('c1', FA, FB);
+    const onCommitted = vi.fn();
+    renderModal([c1], { onCommitted });
+    await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
+    await user.click(screen.getByTestId('conflict-apply'));
+    expect(onCommitted.mock.calls[0]?.[1]).toEqual([c1]);
   });
 });
 

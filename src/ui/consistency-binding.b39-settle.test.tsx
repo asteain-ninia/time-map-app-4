@@ -55,7 +55,8 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 
-import { editFeatureInterval, endRunAt } from '../domain/affiliation/interval-edit';
+import { editFeatureInterval } from '../domain/affiliation/interval-edit';
+import { endRunAt } from '../domain/affiliation/series-intervals';
 import { createLiveAddBinding, createLiveEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';

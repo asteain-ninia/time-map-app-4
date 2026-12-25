@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { measureSynchronous, averageSynchronousCost } from '../../test-support/synchronous-timing';
 
 import { resolveAt, type AnchorSeries } from '../anchor-series';
-import { aggregatesGoneBetween, editFeatureInterval, endRunAt, type TimeInterval } from '../affiliation/interval-edit';
+import { aggregatesGoneBetween, editFeatureInterval } from '../affiliation/interval-edit';
+import { endRunAt, type TimeInterval } from '../affiliation/series-intervals';
 import { settleVacatedAggregates } from '../affiliation/vacated-aggregates';
 import { createColorInfo, createBasicAttributes } from '../attributes';
 import { aggregate, anchorOf, fid, leafTile, randomHistories } from '../deletion/fixtures';
@@ -255,13 +256,13 @@ function endOnly(histories: readonly FeatureHistory[], id: string, year: number)
 }
 
 describe('上位領域を終わらせた記録の見え方', () => {
-  it('B259: 国 N だけを 1500 年で終わらせた記録では、連合 U は 1500 年から存在しない。N の終わりの無い記録では U は続く', () => {
+  it('B259: 国 N だけを 1500 年で終わらせた記録では、連合 U は 1500 年から存在しない（確定で書いた記録も、N の終了年だけを書いた記録も）。終わらせる前は U は続く', () => {
     const base = chain();
-    const cut = endHereAt(base, 'N', 1500);
-    const uncut = endOnly(base, 'N', 1500);
-    for (const year of [1000, 1400, 1500, 1600]) expect(existingIdsAt(uncut, year), String(year)).toEqual(recordedIdsAt(cut, year));
-    expect(intervalsOf(uncut, 'U')).toBe('1000-1500');
-    expect(intervalsOf(uncut, 'U')).toBe(text(existenceIntervals(existenceIndexOf(cut, calendar), fid('U'))));
+    const edited = endHereAt(base, 'N', 1500);
+    const written = endOnly(base, 'N', 1500);
+    for (const year of [1000, 1400, 1500, 1600]) expect(existingIdsAt(written, year), String(year)).toEqual(existingIdsAt(edited, year));
+    expect(intervalsOf(written, 'U')).toBe('1000-1500');
+    expect(intervalsOf(written, 'U')).toBe(text(existenceIntervals(existenceIndexOf(edited, calendar), fid('U'))));
     expect(intervalsOf(base, 'U')).toBe('1000-');
   });
 
