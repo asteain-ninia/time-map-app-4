@@ -1,0 +1,216 @@
+// 世界を一周する輪郭の、手で答えの分かる形での内外・面積・収まり・重なり・塗りの形。
+import { describe, expect, it } from 'vitest';
+
+import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { createGeoParams, deriveBody } from '../geo/geo-params';
+import { locatePointInMultiPolygon, POINT_LOCATION } from '../geometry/predicates';
+import { RING_CONTAINMENT } from '../geometry/ring-relation';
+import {
+  circlingCourse,
+  circlingRing,
+  locateInWorldArea,
+  ordinaryRing,
+  worldAreaDeg2,
+  worldAreaKm2,
+  worldDrawing,
+  worldRingContainment,
+  worldRingsOverlap,
+  type WorldArea,
+  type WorldRing,
+} from './world-ring';
+
+type Pair = readonly [number, number];
+const at = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
+const points = (...list: Pair[]): WorldCoordinate[] => list.map(([lon, lat]) => at(lon, lat));
+const land = (outer: WorldRing, ...holes: WorldRing[]): WorldArea => [{ outer, holes }];
+const { Inside, Outside, Boundary } = POINT_LOCATION;
+
+/** 途中で経度が戻る入り江のある海岸線（北が土地）。経度 30〜60 度で、緯度 50〜55 度の海が東へ入り込む。 */
+const BAY = points([-150, 40], [-50, 45], [60, 40], [60, 50], [20, 50], [20, 55], [70, 55], [150, 40]);
+
+describe('一周の輪郭の道のり', () => {
+  it('1 点は緯度の円、2 点は短いほうで進んだ向きのまま戻る。極にいちばん近い点から始まる', () => {
+    expect(circlingCourse(circlingRing(points([30, 60]), 'north'))).toEqual(points([30, 60], [390, 60]));
+    expect(circlingCourse(circlingRing(points([170, 60], [-100, 70]), 'north'))).toEqual(
+      points([-100, 70], [170, 60], [260, 70]),
+    );
+    expect(circlingCourse(circlingRing(points([170, 60], [-100, 70]), 'south'))![0]).toEqual(at(170, 60));
+  });
+
+  it('一周しない形・どちら回りか決まらない形・極に頂点を持つ形は読まない', () => {
+    expect(circlingCourse(circlingRing(points([0, 0], [10, 0], [10, 10]), 'north'))).toBeUndefined();
+    expect(circlingCourse(circlingRing(points([0, 10], [180, 20]), 'north'))).toBeUndefined();
+    expect(circlingCourse(circlingRing(points([0, 10], [0, 20]), 'north'))).toBeUndefined();
+    expect(circlingCourse(circlingRing(points([0, 10], [180, 20], [-90, 10]), 'north'))).toBeUndefined();
+    expect(circlingCourse(circlingRing(points([0, 60], [120, 90], [-120, 60]), 'north'))).toBeUndefined();
+    expect(circlingCourse(circlingRing([], 'north'))).toBeUndefined();
+  });
+
+  it('緯度のそろった 2 点は、経度の差がちょうど 180 度でも同じ円になる', () => {
+    expect(circlingCourse(circlingRing(points([0, 60], [180, 60]), 'north'))).toEqual(
+      points([0, 60], [180, 60], [360, 60]),
+    );
+  });
+});
+
+describe('1. 点の内外', () => {
+  it('緯度の円は、どの経度でも極の側が土地', () => {
+    const north = land(circlingRing(points([30, 60]), 'north'));
+    const south = land(circlingRing(points([30, 60]), 'south'));
+    for (const lon of [-180, -179.9999999, 0, 30, 179.9999999, 180, 390]) {
+      expect(locateInWorldArea(at(lon, 60.0000001), north)).toBe(Inside);
+      expect(locateInWorldArea(at(lon, 59.9999999), north)).toBe(Outside);
+      expect(locateInWorldArea(at(lon, 60), north)).toBe(Boundary);
+      expect(locateInWorldArea(at(lon, 59.9999999), south)).toBe(Inside);
+    }
+    expect(locateInWorldArea(at(0, 90), north)).toBe(Inside);
+    expect(locateInWorldArea(at(0, -90), north)).toBe(Outside);
+    expect(locateInWorldArea(at(0, -90), south)).toBe(Inside);
+  });
+
+  it('経度が戻る入り江の中は海、その北と南は土地', () => {
+    const area = land(circlingRing(BAY, 'north'));
+    expect(locateInWorldArea(at(40, 47), area)).toBe(Inside);
+    expect(locateInWorldArea(at(40, 52), area)).toBe(Outside);
+    expect(locateInWorldArea(at(40, 56), area)).toBe(Inside);
+    expect(locateInWorldArea(at(65, 52), area)).toBe(Outside);
+  });
+
+  it('一周の穴・普通の穴・極の角', () => {
+    const ringLand = land(circlingRing(points([0, 10]), 'north'), circlingRing(points([50, 40]), 'north'),
+      ordinaryRing(points([170, 20], [-170, 20], [-170, 30], [170, 30])));
+    expect(locateInWorldArea(at(180, 15), ringLand)).toBe(Inside);
+    expect(locateInWorldArea(at(180, 25), ringLand)).toBe(Outside);
+    expect(locateInWorldArea(at(0, 41), ringLand)).toBe(Outside);
+    expect(locateInWorldArea(at(0, 90), ringLand)).toBe(Outside);
+    // 3 つの国が北極点で接する形の 1 つ。極の角へは、両隣の経線に沿って入る。
+    const sector = land(ordinaryRing(points([0, 60], [120, 60], [0, 90])));
+    expect(locateInWorldArea(at(1, 89.9), sector)).toBe(Inside);
+    expect(locateInWorldArea(at(119, 89.9), sector)).toBe(Inside);
+    expect(locateInWorldArea(at(-1, 89.9), sector)).toBe(Outside);
+    expect(locateInWorldArea(at(121, 89.9), sector)).toBe(Outside);
+    expect(locateInWorldArea(at(77, 90), sector)).toBe(Boundary);
+  });
+});
+
+describe('2. 面積', () => {
+  const sphere = createGeoParams(40000, 0);
+  const a = deriveBody(sphere).equatorialRadiusKm;
+  const capKm2 = (lat: number): number => 2 * Math.PI * a * a * (1 - Math.sin((lat * Math.PI) / 180));
+
+  it('緯度の円は、平面では端までの長方形、惑星の上では球冠になる', () => {
+    const cap = land(circlingRing(points([30, -70]), 'south'));
+    expect(worldAreaDeg2(cap)).toBeCloseTo(360 * 20, 9);
+    expect(worldAreaKm2(cap, sphere) / capKm2(70)).toBeCloseTo(1, 12);
+    expect(worldAreaKm2(cap, sphere)).toBeGreaterThan(15_300_000);
+    const rest = land(circlingRing(points([30, -70]), 'north'));
+    expect((worldAreaKm2(cap, sphere) + worldAreaKm2(rest, sphere)) / (4 * Math.PI * a * a)).toBeCloseTo(1, 12);
+  });
+
+  it('入り江・一周の穴・極の角', () => {
+    // 段だけの海岸線: 経度 0〜90 度は緯度 50 度、残りは 60 度。
+    const step = land(circlingRing(points([0, 60], [0, 50], [90, 50], [90, 60], [-150, 60]), 'north'));
+    expect(worldAreaDeg2(step)).toBeCloseTo(360 * 30 + 90 * 10, 9);
+    expect(worldAreaKm2(step, sphere) / (capKm2(60) + (capKm2(50) - capKm2(60)) / 4)).toBeCloseTo(1, 12);
+    const between = land(circlingRing(points([0, 10]), 'north'), circlingRing(points([50, 40]), 'north'));
+    expect(worldAreaDeg2(between)).toBeCloseTo(360 * 30, 9);
+    expect(worldAreaKm2(between, sphere) / (capKm2(10) - capKm2(40))).toBeCloseTo(1, 12);
+    const sector = land(ordinaryRing(points([0, 60], [120, 60], [0, 90])));
+    expect(worldAreaDeg2(sector)).toBeCloseTo(120 * 30, 9);
+    expect(worldAreaKm2(sector, sphere) / (capKm2(60) / 3)).toBeCloseTo(1, 12);
+    const wide = land(ordinaryRing(points([0, 60], [120, 60], [-120, 60], [0, 90])));
+    expect(worldAreaDeg2(wide)).toBeCloseTo(240 * 30, 9);
+    expect(worldAreaKm2(wide, sphere) / ((capKm2(60) * 2) / 3)).toBeCloseTo(1, 12);
+  });
+
+  it('扁平な惑星でも、2 つに分けた和が全体に合う', () => {
+    const flat = createGeoParams(40075, 1 / 298.257);
+    const total = worldAreaKm2(land(circlingRing(BAY, 'north')), flat) + worldAreaKm2(land(circlingRing(BAY, 'south')), flat);
+    const other = worldAreaKm2(land(circlingRing(points([0, 0]), 'north')), flat) * 2;
+    expect(total / other).toBeCloseTo(1, 10);
+  });
+});
+
+describe('5. 収まりと重なり', () => {
+  const north = (lat: number, lon = 0): WorldRing => circlingRing(points([lon, lat]), 'north');
+  const south = (lat: number, lon = 0): WorldRing => circlingRing(points([lon, lat]), 'south');
+  const box = (west: number, southLat: number, east: number, northLat: number): WorldRing =>
+    ordinaryRing(points([west, southLat], [east, southLat], [east, northLat], [west, northLat]));
+  const { Within, Crosses, Outside: Apart } = RING_CONTAINMENT;
+
+  it('一周どうし', () => {
+    expect(worldRingContainment(north(10), north(40, 77))).toBe(Within);
+    expect(worldRingContainment(north(40), north(10, 77))).toBe(Apart);
+    expect(worldRingContainment(north(10), south(40))).toBe(Apart);
+    expect(worldRingContainment(north(10), north(10, 77))).toBe(Within);
+    expect(worldRingContainment(circlingRing(BAY, 'north'), north(48))).toBe(Crosses);
+    expect(worldRingContainment(circlingRing(BAY, 'north'), south(48))).toBe(Crosses);
+    expect(worldRingContainment(circlingRing(BAY, 'north'), north(56))).toBe(Within);
+    expect(worldRingsOverlap(north(40), south(40, 5))).toBe(false);
+    expect(worldRingsOverlap(north(40), south(40.0000001, 5))).toBe(true);
+    expect(worldRingsOverlap(north(40), north(80))).toBe(true);
+  });
+
+  it('一周と普通。普通の輪は東西の端をまたいでもよい', () => {
+    expect(worldRingContainment(north(10), box(170, 20, -170, 30))).toBe(Within);
+    expect(worldRingContainment(north(10), box(170, 10, -170, 30))).toBe(Within);
+    expect(worldRingContainment(north(10), box(170, 5, -170, 30))).toBe(Crosses);
+    expect(worldRingContainment(north(10), box(170, 0, -170, 5))).toBe(Apart);
+    expect(worldRingContainment(box(170, 5, -170, 30), north(10))).toBe(Crosses);
+    expect(worldRingContainment(box(170, 20, -170, 30), north(10))).toBe(Apart);
+    // 入り江にちょうどはまる島は、重ならず、収まりもしない。
+    const island = ordinaryRing(points([60, 50], [60, 55], [20, 55], [20, 50]));
+    expect(worldRingContainment(circlingRing(BAY, 'north'), island)).toBe(Apart);
+    expect(worldRingsOverlap(circlingRing(BAY, 'north'), island)).toBe(false);
+    expect(worldRingsOverlap(island, circlingRing(BAY, 'south'))).toBe(true);
+    expect(worldRingContainment(box(150, 0, -150, 40), box(-175, 10, -160, 20))).toBe(Within);
+  });
+
+  it('3 つの国が北極点で接する形は、互いに重ならない', () => {
+    const sector = (west: number, east: number): WorldRing => ordinaryRing(points([west, 60], [east, 60], [0, 90]));
+    const three = [sector(0, 120), sector(120, -120), sector(-120, 0)];
+    three.forEach((ring, i) => {
+      expect(worldRingContainment(north(60), ring)).toBe(Within);
+      expect(worldRingsOverlap(ring, three[(i + 1) % 3]!)).toBe(false);
+    });
+  });
+});
+
+describe('6. 塗りの形と輪郭線', () => {
+  const area: WorldArea = land(circlingRing(BAY, 'north'), circlingRing(points([0, 70]), 'north'),
+    ordinaryRing(points([170, 60], [-170, 60], [-170, 65], [170, 65])));
+
+  it('塗りは画面の範囲のどこでも内外の答えと合い、上の端まで届く', () => {
+    const cap = land(circlingRing(BAY, 'north'));
+    for (const shown of [area, cap]) {
+      const { fill } = worldDrawing(shown, -300, 420);
+      for (let lon = -299.5; lon < 420; lon += 7) {
+        for (let lat = -88.5; lat < 90; lat += 4) {
+          expect(locatePointInMultiPolygon(at(lon, lat), fill)).toBe(locateInWorldArea(at(lon, lat), shown));
+        }
+      }
+    }
+  });
+
+  it('輪郭線は海岸線だけで、極の線にも、範囲の中の縦の継ぎ目にも線を引かない', () => {
+    const { coast } = worldDrawing(area, -180, 180);
+    const stored = new Set([...BAY, at(0, 70), ...points([170, 60], [-170, 60], [-170, 65], [170, 65])]
+      .map((p) => `${String(((p.lon % 360) + 360) % 360)},${String(p.lat)}`));
+    for (const { points: line } of coast) {
+      for (const p of line) expect(stored.has(`${String(((p.lon % 360) + 360) % 360)},${String(p.lat)}`)).toBe(true);
+    }
+    // 2 本の一周の線は開いた線で、範囲の両端を越えて続く。普通の穴は閉じた線で、範囲に掛かる周の分だけある。
+    const open = coast.filter(({ closed }) => !closed);
+    expect(open).toHaveLength(2);
+    for (const { points: line } of open) {
+      expect(line[0]!.lon).toBeLessThan(-180);
+      expect(line[line.length - 1]!.lon).toBeGreaterThan(180);
+    }
+    expect(coast.filter(({ closed }) => closed)).toHaveLength(2);
+  });
+
+  it('極の角を持つ普通の輪郭は、極の線に沿う辺を描かない', () => {
+    const { coast } = worldDrawing(land(ordinaryRing(points([0, 60], [120, 60], [0, 90]))), -180, 180);
+    expect(coast).toEqual([{ points: points([0, 90], [0, 60], [120, 60], [120, 90]), closed: false }]);
+  });
+});

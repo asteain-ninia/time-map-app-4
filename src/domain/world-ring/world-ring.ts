@@ -1,0 +1,405 @@
+// 世界を一周する輪郭（極を含む土地）の、面の計算の土台。内外・面積・収まり・重なり・塗りの形を求める。
+//
+// 輪郭は 2 種類ある。「普通」は 3 点以上で閉じる輪、「一周」は経度を 360 度進んで元の点へ戻る輪で、どちらの極の
+// 側が内側かを持つ。極にも地図の左右の端にも、点や辺を持たない。
+//
+// 計算のやり方: 一周の輪郭を経度 180 度では切らない。極にいちばん近い頂点から始めて連続の経度へ展開し、その頂点の
+// 経線と極の線（緯度 ±90 度）でふさいで、普通の多角形にする。その頂点より極の側は全部内側なので、ふさぐ経線は
+// 海岸線と交わらない（途中で経度が戻る入り江があっても、展開した輪は自分と交わらない）。実在の辺を切らないので、
+// 切り口を目盛りへ丸めた点ができず、元へ戻すときに元の頂点と辺がそのまま残る。
+// 経度は 360 度で元へ戻るので、相手と比べるときは、続けて何周分も展開した形を使う。
+//
+// 種類と極の側は、輪ごとに記録された値を使い、頂点の並びからは推測しない。極に触れる普通の輪郭の読み方は
+// ./pole-corner。
+//
+// 純粋（I/O・時計・乱数なし）。集合演算と分割は ./world-area-ops。
+
+import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { ringAreaKm2 } from '../geo/geodesy';
+import type { GeoParams } from '../geo/geo-params';
+import { subdivideLongEdges } from '../geo/long-edge';
+import { planarRingSignedAreaX2 } from '../geo/planar-area';
+import { anchorLonToRef, LONGITUDE_PERIOD, ringLonExtentCenter, wholeTurnsOver } from '../geo/seam';
+import { difference, isOk } from '../geometry/boolean-ops';
+import { pointInCells, POINT_LOCATION, type PointLocation } from '../geometry/predicates';
+import { quantizeCoordinate, QUANTIZE_SCALE, toCell } from '../geometry/quantize';
+import { landsOverlap, RING_CONTAINMENT, ringContainment, toCellRing, type CellRing, type RingContainment } from '../geometry/ring-relation';
+import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../geometry/types';
+import { developedCorners, isPole, POLE_LAT, shiftTurns } from './pole-corner';
+
+export const POLE_SIDE = { North: 'north', South: 'south' } as const;
+export type PoleSide = (typeof POLE_SIDE)[keyof typeof POLE_SIDE];
+
+export const WORLD_RING_KIND = { Ordinary: 'ordinary', Circling: 'circling' } as const;
+
+export interface OrdinaryRing {
+  readonly kind: typeof WORLD_RING_KIND.Ordinary;
+  readonly points: readonly WorldCoordinate[];
+}
+
+/** 世界を一周する輪郭。1 点なら、その緯度の円。 */
+export interface CirclingRing {
+  readonly kind: typeof WORLD_RING_KIND.Circling;
+  readonly points: readonly WorldCoordinate[];
+  /** 輪の内側（外周なら土地、穴なら穴）が広がる極の側。 */
+  readonly poleSide: PoleSide;
+}
+
+export type WorldRing = OrdinaryRing | CirclingRing;
+
+/** 外周 1 つと、その穴。穴の中の飛び地は別の 1 片にする（{@link GeoMultiPolygon} と同じ決まり）。 */
+export interface WorldPiece {
+  readonly outer: WorldRing;
+  readonly holes: readonly WorldRing[];
+}
+
+export type WorldArea = readonly WorldPiece[];
+
+export const ordinaryRing = (points: readonly WorldCoordinate[]): OrdinaryRing => ({
+  kind: WORLD_RING_KIND.Ordinary,
+  points,
+});
+
+export const circlingRing = (points: readonly WorldCoordinate[], poleSide: PoleSide): CirclingRing => ({
+  kind: WORLD_RING_KIND.Circling,
+  points,
+  poleSide,
+});
+
+/** 読めない輪郭を渡されたときの例外。呼ぶ側は {@link isReadableRing} で先に確かめられる。 */
+export class UnreadableRingError extends Error {}
+
+const TURN_CELLS = LONGITUDE_PERIOD * QUANTIZE_SCALE;
+const HALF_TURN_CELLS = TURN_CELLS / 2;
+
+const poleLat = (side: PoleSide): number => (side === POLE_SIDE.North ? POLE_LAT : -POLE_LAT);
+
+/** 目盛りの整数の経度の差を、短いほうの差にする（ちょうど半周は正のまま）。 */
+function shortStep(cells: number): number {
+  const wrapped = ((cells % TURN_CELLS) + TURN_CELLS) % TURN_CELLS;
+  return wrapped > HALF_TURN_CELLS ? wrapped - TURN_CELLS : wrapped;
+}
+
+/**
+ * 一周の輪郭の道のり。極にいちばん近い頂点から始めて、その頂点の 1 周先まで（両端を含むので、頂点の数 + 1 点）を、
+ * 連続の経度で返す。始点の経度は [-180, 180) にある。
+ *
+ * 隣り合う頂点は短いほうでつなぐ。3 点以上は、それで 360 度進む輪だけが一周になる。1 点は緯度の円、2 点は、短いほうで
+ * 進んだ向きのまま元の点へ戻る。次の形は、どちら回りか決まらないか一周しないので undefined を返す: 緯度のそろわない
+ * 2 点の経度の差が 0 度か 180 度の形、3 点以上でちょうど 180 度の辺を持つ形、進みが 360 度でない形、極に頂点を持つ形。
+ */
+export function circlingCourse(ring: CirclingRing, side: PoleSide = ring.poleSide): WorldCoordinate[] | undefined {
+  const points = ring.points.map(quantizeCoordinate);
+  const n = points.length;
+  if (n === 0 || points.some(isPole)) return undefined;
+  const steps = points.map((p, i) => shortStep(toCell(points[(i + 1) % n]!.lon) - toCell(p.lon)));
+  if (n === 1) steps[0] = TURN_CELLS;
+  if (n === 2) {
+    const first = steps[0]!;
+    if ((first === 0 || first === HALF_TURN_CELLS) && points[0]!.lat !== points[1]!.lat) return undefined;
+    if (first === 0) return undefined;
+    steps[1] = Math.sign(first) * TURN_CELLS - first;
+  } else if (n > 2 && steps.includes(HALF_TURN_CELLS)) return undefined;
+  if (Math.abs(steps.reduce((sum, step) => sum + step, 0)) !== TURN_CELLS) return undefined;
+
+  let start = 0;
+  const poleward = side === POLE_SIDE.North ? 1 : -1;
+  points.forEach((p, i) => {
+    if (p.lat * poleward > points[start]!.lat * poleward) start = i;
+  });
+  let lon = shortStep(toCell(points[start]!.lon));
+  if (lon === HALF_TURN_CELLS) lon = -HALF_TURN_CELLS;
+  const out: WorldCoordinate[] = [];
+  for (let k = 0; k <= n; k += 1) {
+    const i = (start + k) % n;
+    out.push(createCoordinate(lon / QUANTIZE_SCALE, points[i]!.lat));
+    lon += steps[i]!;
+  }
+  return out;
+}
+
+/** 展開する周の範囲（両端を含む）。0 が {@link circlingCourse} の 1 周。 */
+export interface TurnRange {
+  readonly first: number;
+  readonly last: number;
+}
+
+/** 1 周ちょうどの展開。面積と、相手の中を通る側の輪に使う。 */
+const ONE_TURN: TurnRange = { first: 0, last: 0 };
+/** 経度 [-180, 540] を、端から半周以上の余裕を残して覆う展開。相手を受ける側の輪に使う。 */
+export const WIDE_TURNS: TurnRange = { first: -2, last: 1 };
+
+/** 一周の輪郭の海岸線を、`range` の周だけ続けて並べる。西から東への向きに揃える。 */
+export function circlingCoast(ring: CirclingRing, range: TurnRange, side: PoleSide = ring.poleSide): WorldCoordinate[] {
+  const course = circlingCourse(ring, side);
+  if (course === undefined) throw new UnreadableRingError('unreadable circling ring');
+  const eastward = course[course.length - 1]!.lon > course[0]!.lon
+    ? course
+    : shiftTurns([...course].reverse(), 1);
+  const out: WorldCoordinate[] = [];
+  for (let turn = range.first; turn <= range.last; turn += 1) {
+    out.push(...shiftTurns(turn === range.last ? eastward : eastward.slice(0, -1), turn));
+  }
+  return out;
+}
+
+/** 一周の輪郭を、`side` の極の線までふさいだ普通の輪にする。 */
+function closedToPole(ring: CirclingRing, range: TurnRange, side: PoleSide = ring.poleSide): GeoRing {
+  const coast = circlingCoast(ring, range, side);
+  const lat = poleLat(side);
+  return [...coast, createCoordinate(coast[coast.length - 1]!.lon, lat), createCoordinate(coast[0]!.lon, lat)];
+}
+
+/** 輪郭を読めるか。読めない輪郭を、このモジュールのほかの関数へ渡すと {@link UnreadableRingError} を投げる。 */
+export function isReadableRing(ring: WorldRing): boolean {
+  return (ring.kind === WORLD_RING_KIND.Circling ? circlingCourse(ring) : developedCorners(ring.points)) !== undefined;
+}
+
+function developedOrdinary(ring: OrdinaryRing): GeoRing {
+  const developed = developedCorners(ring.points);
+  if (developed === undefined) throw new UnreadableRingError('unreadable ordinary ring');
+  return developed;
+}
+
+function lonRange(points: readonly WorldCoordinate[]): { readonly west: number; readonly east: number } {
+  let west = Infinity;
+  let east = -Infinity;
+  for (const { lon } of points) {
+    west = Math.min(west, lon);
+    east = Math.max(east, lon);
+  }
+  return { west, east };
+}
+
+/** 輪を 1 つの連続の輪に直す（一周の輪郭は 1 周ちょうど）。 */
+export function developedRing(ring: WorldRing): GeoRing {
+  return ring.kind === WORLD_RING_KIND.Circling ? closedToPole(ring, ONE_TURN) : developedOrdinary(ring);
+}
+
+/**
+ * 1 片を、経度 `west`〜`east` を覆う普通の多角形の集まりにする。普通の片は、範囲に掛かる周の全部の写しを並べる。
+ * 一周の片は続けて展開した 1 本の輪にし、穴を集合演算で引く（一周の穴は外周と極の線を共有するので、穴の輪として
+ * 並べると、外周の境に重なる穴になる）。範囲の外の形は正しくない。
+ */
+export function developedPiece(piece: WorldPiece, west: number, east: number): GeoMultiPolygon {
+  if (piece.outer.kind === WORLD_RING_KIND.Ordinary) {
+    const outer = developedOrdinary(piece.outer);
+    const center = ringLonExtentCenter(outer);
+    const polygon: GeoPolygon = [
+      outer,
+      ...piece.holes.map((hole) => {
+        const ring = developedRing(hole);
+        const at = ringLonExtentCenter(ring);
+        return shiftTurns(ring, Math.round((anchorLonToRef(at, center) - at) / LONGITUDE_PERIOD));
+      }),
+    ];
+    const range = lonRange(outer);
+    return wholeTurnsOver(range.west, range.east, west, east).map((delta) =>
+      polygon.map((ring) => shiftTurns(ring, delta / LONGITUDE_PERIOD)),
+    );
+  }
+  // 展開は [-180, 180) から始まる。両側に 1 周ずつ余らせ、入り江が端の外へはみ出す所を範囲の外に置く。
+  const range: TurnRange = {
+    first: Math.floor((west - 180) / LONGITUDE_PERIOD) - 1,
+    last: Math.ceil((east + 180) / LONGITUDE_PERIOD),
+  };
+  const land: GeoMultiPolygon = [[closedToPole(piece.outer, range)]];
+  if (piece.holes.length === 0) return land;
+  const { west: from, east: to } = lonRange(land[0]![0]!);
+  const holes = piece.holes.flatMap((hole): GeoMultiPolygon =>
+    hole.kind === WORLD_RING_KIND.Circling
+      ? [[closedToPole(hole, { first: range.first - 1, last: range.last + 1 })]]
+      : developedPiece({ outer: hole, holes: [] }, from, to),
+  );
+  const rest = difference(land, holes);
+  if (!isOk(rest)) throw new UnreadableRingError('holes cannot be subtracted');
+  return rest.result;
+}
+
+export function developedArea(area: WorldArea, west: number, east: number): GeoMultiPolygon {
+  return area.flatMap((piece) => developedPiece(piece, west, east));
+}
+
+// --- 1. 内外 ----------------------------------------------------------------
+
+/** 点（経度・緯度の目盛りの整数か、その半分）が輪の内側にあるか。 */
+function locateCellInRing(point: WorldCoordinate, ring: WorldRing): PointLocation {
+  const side = Math.abs(point.lat) !== POLE_LAT * QUANTIZE_SCALE
+    ? undefined
+    : point.lat > 0 ? POLE_SIDE.North : POLE_SIDE.South;
+  if (ring.kind === WORLD_RING_KIND.Circling) {
+    if (side !== undefined) return side === ring.poleSide ? POINT_LOCATION.Inside : POINT_LOCATION.Outside;
+    const lon = ((((point.lon + HALF_TURN_CELLS) % TURN_CELLS) + TURN_CELLS) % TURN_CELLS) - HALF_TURN_CELLS;
+    return pointInCells({ lon, lat: point.lat }, [wideCellsOf(ring).cells]);
+  }
+  if (side !== undefined) {
+    return ring.points.some((p) => toCell(p.lat) === point.lat) ? POINT_LOCATION.Boundary : POINT_LOCATION.Outside;
+  }
+  const cells = toCellRing(developedOrdinary(ring));
+  if (cells.box === undefined) return POINT_LOCATION.Outside;
+  let found: PointLocation = POINT_LOCATION.Outside;
+  const first = Math.ceil((cells.box.west - point.lon) / TURN_CELLS);
+  const last = Math.floor((cells.box.east - point.lon) / TURN_CELLS);
+  for (let turn = first; turn <= last; turn += 1) {
+    const at = pointInCells({ lon: point.lon + turn * TURN_CELLS, lat: point.lat }, [cells.cells]);
+    if (at === POINT_LOCATION.Inside) return at;
+    if (at === POINT_LOCATION.Boundary) found = at;
+  }
+  return found;
+}
+
+/** 点（目盛りの整数か、その半分）が土地の中にあるか。 */
+export function locateCell(point: WorldCoordinate, area: WorldArea): PointLocation {
+  let found: PointLocation = POINT_LOCATION.Outside;
+  for (const piece of area) {
+    let at = locateCellInRing(point, piece.outer);
+    for (const hole of at === POINT_LOCATION.Inside ? piece.holes : []) {
+      const inHole = locateCellInRing(point, hole);
+      if (inHole === POINT_LOCATION.Inside) at = POINT_LOCATION.Outside;
+      if (inHole === POINT_LOCATION.Boundary) at = POINT_LOCATION.Boundary;
+      if (at !== POINT_LOCATION.Inside) break;
+    }
+    if (at === POINT_LOCATION.Inside) return at;
+    if (at === POINT_LOCATION.Boundary) found = at;
+  }
+  return found;
+}
+
+/** 点が土地の中にあるか。経度はどの周の値でもよい。 */
+export function locateInWorldArea(point: WorldCoordinate, area: WorldArea): PointLocation {
+  return locateCell({ lon: toCell(point.lon), lat: toCell(point.lat) }, area);
+}
+
+// --- 2. 面積 ----------------------------------------------------------------
+
+function sumRings(area: WorldArea, measure: (ring: GeoRing) => number): number {
+  let total = 0;
+  for (const { outer, holes } of area) {
+    total += measure(developedRing(outer));
+    for (const hole of holes) total -= measure(developedRing(hole));
+  }
+  return total;
+}
+
+/** 地図の平面の上の面積（度の 2 乗）。一周の輪は、地図の上下の端までを内側に数える。 */
+export function worldAreaDeg2(area: WorldArea): number {
+  return sumRings(area, (ring) => Math.abs(planarRingSignedAreaX2(ring)) / 2);
+}
+
+/** 惑星の上の面積（km²）。極の線の長い辺は、測る関数が短いほうへ読み替えないように割ってから渡す。 */
+export function worldAreaKm2(area: WorldArea, geoParams: GeoParams): number {
+  return sumRings(area, (ring) => ringAreaKm2(subdivideLongEdges([[ring]])[0]![0]!, geoParams));
+}
+
+// --- 5. 収まりと重なり ------------------------------------------------------
+
+/** {@link WIDE_TURNS} で展開した一周の輪。1 つの外周を多くの輪と比べるので、輪ごとに 1 度だけ作る。 */
+const wideCells = new WeakMap<CirclingRing, CellRing>();
+function wideCellsOf(ring: CirclingRing): CellRing {
+  let cells = wideCells.get(ring);
+  if (cells === undefined) {
+    cells = toCellRing(closedToPole(ring, WIDE_TURNS));
+    wideCells.set(ring, cells);
+  }
+  return cells;
+}
+
+/** `inner` の輪が `outer` の輪の中に収まるか。経度の周はどう違っていてもよい。 */
+export function worldRingContainment(outer: WorldRing, inner: WorldRing): RingContainment {
+  if (outer.kind === WORLD_RING_KIND.Circling) {
+    const wide = wideCellsOf(outer);
+    if (inner.kind === WORLD_RING_KIND.Circling) {
+      // 同じ極の側へふさいで海岸線どうしを比べる。1 周の形をふさぐ経線は、`inner` のほうが広いと `outer` の海岸線を
+      // 横切るので、両方の向きで収まらないときだけ交わると答える。内側が反対の極へ広がる輪は、交わらなくても収まらない。
+      const side = outer.poleSide;
+      if (ringContainment(wide, toCellRing(closedToPole(inner, ONE_TURN, side))) === RING_CONTAINMENT.Within) {
+        return inner.poleSide === side ? RING_CONTAINMENT.Within : RING_CONTAINMENT.Outside;
+      }
+      const reverse = ringContainment(
+        toCellRing(closedToPole(inner, WIDE_TURNS, side)),
+        toCellRing(closedToPole(outer, ONE_TURN)),
+      );
+      return reverse === RING_CONTAINMENT.Within ? RING_CONTAINMENT.Outside : RING_CONTAINMENT.Crosses;
+    }
+    const ring = developedOrdinary(inner);
+    const center = ringLonExtentCenter(ring);
+    const turns = Math.round((anchorLonToRef(center, 0) - center) / LONGITUDE_PERIOD);
+    return ringContainment(wide, toCellRing(shiftTurns(ring, turns)));
+  }
+  if (inner.kind === WORLD_RING_KIND.Circling) {
+    // 普通の輪は一周の輪を収められない。海岸線が交わるかだけを、逆向きに比べて答える。
+    return worldRingContainment(inner, outer) === RING_CONTAINMENT.Crosses
+      ? RING_CONTAINMENT.Crosses
+      : RING_CONTAINMENT.Outside;
+  }
+  const outerRing = developedOrdinary(outer);
+  const innerRing = developedOrdinary(inner);
+  const cells = toCellRing(outerRing);
+  const a = lonRange(outerRing);
+  const b = lonRange(innerRing);
+  let found: RingContainment = RING_CONTAINMENT.Outside;
+  for (const delta of wholeTurnsOver(b.west, b.east, a.west, a.east)) {
+    const relation = ringContainment(cells, toCellRing(shiftTurns(innerRing, delta / LONGITUDE_PERIOD)));
+    if (relation === RING_CONTAINMENT.Within) return relation;
+    if (relation === RING_CONTAINMENT.Crosses) found = relation;
+  }
+  return found;
+}
+
+/** 2 つの輪の内側どうしが重なるか（穴は見ない）。辺や角で接するだけなら重ならない。 */
+export function worldRingsOverlap(a: WorldRing, b: WorldRing): boolean {
+  if (a.kind !== WORLD_RING_KIND.Circling && b.kind === WORLD_RING_KIND.Circling) return worldRingsOverlap(b, a);
+  const ringB = toCellRing(developedRing(b));
+  const [west, east] = [ringB.box!.west / QUANTIZE_SCALE, ringB.box!.east / QUANTIZE_SCALE];
+  return developedPiece({ outer: a, holes: [] }, west, east).some((copy) => landsOverlap(copy.map(toCellRing), [ringB]));
+}
+
+// --- 6. 塗りの形 ------------------------------------------------------------
+
+export interface CoastLine {
+  readonly points: readonly WorldCoordinate[];
+  readonly closed: boolean;
+}
+
+export interface WorldDrawing {
+  /** 塗る多角形。一周の土地は極の線までふさいである。 */
+  readonly fill: GeoMultiPolygon;
+  /** 輪郭線。海岸線だけで、極の線とふさいだ経線を含まない。 */
+  readonly coast: readonly CoastLine[];
+}
+
+/** 普通の輪の、極の線に沿う辺を除いた輪郭線。 */
+function ordinaryCoast(ring: GeoRing): CoastLine[] {
+  const n = ring.length;
+  const alongPole = (i: number): boolean => isPole(ring[i]!) && ring[i]!.lat === ring[(i + 1) % n]!.lat;
+  const first = ring.findIndex((_, i) => alongPole(i));
+  if (first < 0) return [{ points: ring, closed: true }];
+  const lines: WorldCoordinate[][] = [[]];
+  for (let k = 1; k <= n; k += 1) {
+    const i = (first + k) % n;
+    lines[lines.length - 1]!.push(ring[i]!);
+    if (alongPole(i)) lines.push([]);
+  }
+  return lines.filter((points) => points.length > 1).map((points) => ({ points, closed: false }));
+}
+
+/** 画面の経度の範囲 `west`〜`east` に描く形。範囲を 1 本の形で覆うので、周の境目に継ぎ目の線が出ない。 */
+export function worldDrawing(area: WorldArea, west: number, east: number): WorldDrawing {
+  const coast = area.flatMap(({ outer, holes }) =>
+    [outer, ...holes].flatMap((ring): CoastLine[] => {
+      if (ring.kind === WORLD_RING_KIND.Circling) {
+        const range: TurnRange = {
+          first: Math.floor((west - 180) / LONGITUDE_PERIOD) - 1,
+          last: Math.ceil((east + 180) / LONGITUDE_PERIOD),
+        };
+        return [{ points: circlingCoast(ring, range), closed: false }];
+      }
+      const developed = developedOrdinary(ring);
+      const own = lonRange(developed);
+      return wholeTurnsOver(own.west, own.east, west, east).flatMap((delta) =>
+        ordinaryCoast(shiftTurns(developed, delta / LONGITUDE_PERIOD)),
+      );
+    }),
+  );
+  return { fill: developedArea(area, west, east), coast };
+}
