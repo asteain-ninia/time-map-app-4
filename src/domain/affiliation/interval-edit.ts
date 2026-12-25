@@ -1279,7 +1279,9 @@ function coreEdit(
   // 年や削除で中身の無くなった年の錨だけが残る形で、押す前の板は「どの年にも存在しなくなる」と言う。空の系列として
   // 扱えば、居なくなる区間が持ち主の居た年の全部になり、歴史を落とし、上位領域の下位領域の一覧も
   // 揃える。編集した地物自身にも、連鎖で区間を切る上位領域にも、同じこの 1 本が当たる。
-  const dormant = mergeIntervals([...directDomainAbsentParentIntervals(histories, featureId, calendar).values()].flat(), calendar);
+  // 直轄領の、上位領域の居ない年（上位領域ごと）。
+  const absentBefore = directDomainAbsentParentIntervals(histories, featureId, calendar);
+  const dormant = mergeIntervals([...absentBefore.values()].flat(), calendar);
   const carrying = (series: AnchorSeries): SeriesResult => {
     const result = op(series);
     if (!result.ok) return result;
@@ -1455,7 +1457,6 @@ function coreEdit(
   // 切らないので、直轄領の記録が短くなる編集でも、居る年は延びる）。
   const absentAfter = directDomainAbsentParentIntervals(base, featureId, calendar);
   if (absentAfter.size > 0) {
-    const absentBefore = directDomainAbsentParentIntervals(histories, featureId, calendar);
     for (const [parentId, intervals] of absentAfter) {
       const already = mergeIntervals(absentBefore.get(parentId) ?? [], calendar);
       const reached = directDomainReach(own.series, run.series, already, calendar);
