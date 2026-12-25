@@ -26,6 +26,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
+import { ADD_STRINGS } from './strings';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { type AddProposal } from '../../domain/add/index';
@@ -724,6 +725,35 @@ describe('U23 integration: 道具の帯（設計書 §C.4 / 増分 3）', () => 
     clickMap(0, 0);
     clickMap(5, 0);
     expect(screen.getByTestId('option-bar-target')).toHaveTextContent('頂点 2 個（未確定）');
+  });
+
+  // B594: 点を置いた後は確定の方法を言う。案内した 2 つの方法が、どちらも本当に効くことまで見る。
+  it.each(['ボタン', 'Enter'] as const)('点は、置く前は配置を、置いた後は確定を案内し、%s で確定できる', (how) => {
+    mountApp();
+    selectTool('tool-add.point');
+    const guide = (): string => screen.getByTestId('option-bar-next-step').textContent ?? '';
+    expect(guide()).toContain('クリック');
+    clickMap(5, 5);
+    expect(guide()).toContain(`［${ADD_STRINGS.completePoint}］`);
+    expect(guide()).toContain('Enter キー');
+    act(() => {
+      if (how === 'Enter') fireEvent.keyDown(window, { key: 'Enter' });
+      else fireEvent.click(screen.getByTestId('add-complete'));
+    });
+    expect(guide()).toBe(ADD_STRINGS.nextStepPropertyForm);
+  });
+
+  it('線は、1 点では Enter キーを案内せず足りない数を言い、2 点で Enter キーを案内する', () => {
+    mountApp();
+    selectTool('tool-add.line');
+    const guide = (): string => screen.getByTestId('option-bar-next-step').textContent ?? '';
+    clickMap(0, 0);
+    expect(screen.getByTestId('add-complete')).toBeDisabled();
+    expect(guide()).not.toContain('Enter');
+    expect(guide()).toContain('あと 1 点');
+    clickMap(5, 0);
+    expect(screen.getByTestId('add-complete')).toBeEnabled();
+    expect(guide()).toContain('Enter キー');
   });
 
   it('設定欄に「吸着 ▾」が差し込まれ、辺・交点は押せない形で理由が出る（§N-6 裁定待ち）', () => {

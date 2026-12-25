@@ -178,6 +178,40 @@ test.describe('K-3 の機械検査 — 地図セルの矩形は選択・道具�
   });
 });
 
+test.describe('B594 — 所属の案内は 1366px の幅で切れない', () => {
+  test('地物の選択・上位領域の選択・確定の 3 つの段で、案内の文が全部見える', async () => {
+    const { app, page } = await launchApp();
+    try {
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await armAddAreaTool(page);
+      const area = await addInputLayerBox(page);
+      const y = area.y + area.height / 2;
+      const left = area.x + area.width * 0.3;
+      const right = area.x + area.width * 0.65;
+      await drawFace(page, squareCorners(left, y, DEFAULT_FACE_HALF), { name: '東の国' });
+      await armAddAreaTool(page);
+      await drawFace(page, squareCorners(right, y, DEFAULT_FACE_HALF), { name: '西の国' });
+      await enterEditMode(page);
+      await page.getByTestId('tool-edit.reparent').click();
+
+      const guide = page.getByTestId('option-bar-next-step').locator('.option-bar__next-text');
+      const expectWhole = async (text: string) => {
+        await expect(guide).toHaveText(text);
+        const width = await guide.evaluate((el) => ({ text: el.scrollWidth, box: el.clientWidth }));
+        expect(width.box).toBeGreaterThan(0);
+        expect(width.text, text).toBeLessThanOrEqual(width.box);
+      };
+      await expectWhole(REPARENT_STRINGS.guidePickTarget);
+      await page.mouse.click(left, y);
+      await expectWhole(REPARENT_STRINGS.guidePickParent);
+      await page.mouse.click(right, y);
+      await expectWhole(REPARENT_STRINGS.guideConfirm);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
 test.describe('T-3 / 結合点 #1 — 行を足しても地図セルの入れ子は崩れていない', () => {
   test('data-zoom / data-pan-x / data-pan-y が map-canvas-mount の兄弟 map-input-layer に付いている', async () => {
     const { app, page } = await launchApp();

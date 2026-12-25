@@ -17,18 +17,19 @@
 
 /// <reference types="@testing-library/jest-dom" />
 
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { ToolOptionBar, describeOptionBarTarget } from './ToolOptionBar';
+import { OptionBar } from './OptionBar';
 import { OptionBarStore } from './option-bar';
 import { EDIT_TOOL_STRINGS, OPTION_BAR_STRINGS } from './strings';
 import { TOOL_ID } from './tools';
 import { createSessionStore } from '../state/store';
 import { EDIT_MODE, type ActiveFeature, type EditMode, type ToolId } from '../state/session';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { createAggregateFeature, createLeafFeature, type Feature } from '../../domain/feature';
-import { asFeatureId, type FeatureId } from '../../domain/ids';
+import { createAggregateFeature, createLeafFeature, createPointFeature, type Feature } from '../../domain/feature';
+import { asFeatureId, asVertexId, type FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -53,9 +54,18 @@ const NORTH: Feature = createAggregateFeature(
   [],
 );
 
+/** 点情報 1 件（辺を持たない）。 */
+const TOWN: Feature = createPointFeature(
+  asFeatureId('f-town'),
+  createBasicAttributes('港町', 1000, 1100),
+  color,
+  asVertexId('v-town'),
+);
+
 const FEATURES: ReadonlyMap<FeatureId, Feature> = new Map<FeatureId, Feature>([
   [AAWEN.id, AAWEN],
   [NORTH.id, NORTH],
+  [TOWN.id, TOWN],
 ]);
 
 /** 「その年に効いている地物を引く」口の代役（本番は `live-lookup` の `featureByIdAt`）。 */
@@ -244,6 +254,75 @@ describe('ToolOptionBar — 道具を構えていなくても帯を持つ（穴 
       store.getState().setActiveFeature(null);
     });
     expect(optionBar.get().target.name).toBeNull();
+  });
+});
+
+// B594: 地物を選んだ後は「次に何をドラッグするか」を言う。選ぶ前と同じ文のままにしない。
+describe('［頂点］［移動］の次の操作の案内', () => {
+  function mountWithBar(initial: InitialSession) {
+    const store = makeStore({ mode: EDIT_MODE.Edit, ...initial });
+    const optionBar = new OptionBarStore();
+    render(
+      <>
+        <OptionBar store={optionBar} />
+        <ToolOptionBar<Record<string, never>>
+          store={store}
+          optionBar={optionBar}
+          resolveFeature={resolveFeature}
+        />
+      </>,
+    );
+    return { store, optionBar };
+  }
+  const guide = (): string => screen.getByTestId('option-bar-next-step').textContent ?? '';
+
+  it('［頂点］は、選ぶ前は選択を、選んだ後は頂点と辺のドラッグを案内し、選択を外すと戻る', () => {
+    const { store } = mountWithBar({ activeTool: TOOL_ID.EditVertex });
+    expect(guide()).toBe(OPTION_BAR_STRINGS.defaultNextStep);
+    act(() => store.getState().setActiveFeature(AAWEN.id));
+    expect(guide()).toMatch(/頂点をドラッグ.*辺.*ドラッグ/);
+    act(() => store.getState().setActiveFeature(null));
+    expect(guide()).toBe(OPTION_BAR_STRINGS.defaultNextStep);
+  });
+
+  it('［頂点］は、点では辺を言わず、頂点の無い集約地物では末端地物を選ぶことを言う', () => {
+    const { store } = mountWithBar({ activeTool: TOOL_ID.EditVertex, activeFeature: TOWN.id });
+    expect(guide()).toMatch(/ドラッグ/);
+    expect(guide()).not.toContain('辺');
+    act(() => store.getState().setActiveFeature(NORTH.id));
+    expect(guide()).not.toContain('ドラッグ');
+    expect(guide()).toMatch(/末端地物を選択/);
+  });
+
+  it('［移動］は、末端地物でも集約地物でも地物のドラッグを案内する', () => {
+    const { store } = mountWithBar({ activeTool: TOOL_ID.EditMove, activeFeature: AAWEN.id });
+    expect(guide()).toMatch(/地物をドラッグ/);
+    act(() => store.getState().setActiveFeature(NORTH.id));
+    expect(guide()).toMatch(/地物をドラッグ/);
+  });
+
+  it('［選択］・閲覧のみ・その年に存在しない地物では、ドラッグを案内しない', () => {
+    const { store } = mountWithBar({ activeTool: TOOL_ID.EditSelect, activeFeature: AAWEN.id });
+    expect(guide()).not.toContain('ドラッグ');
+    act(() => store.getState().setActiveTool(TOOL_ID.EditMove));
+    act(() => store.getState().setActiveFeature(asFeatureId('f-not-here')));
+    expect(guide()).not.toContain('ドラッグ');
+    act(() => store.getState().setActiveFeature(AAWEN.id));
+    expect(guide()).toContain('ドラッグ');
+    act(() => store.getState().setMode(EDIT_MODE.View));
+    expect(guide()).not.toContain('ドラッグ');
+  });
+
+  it('断りや頂点の印の知らせが引っ込んだ後は、選ぶ前の文でなくドラッグの案内へ戻る', () => {
+    const { optionBar } = mountWithBar({ activeTool: TOOL_ID.EditVertex, activeFeature: AAWEN.id });
+    act(() => optionBar.setNextStep('断り'));
+    expect(guide()).toBe('断り');
+    act(() => optionBar.setNextStep(null));
+    expect(guide()).toContain('頂点をドラッグ');
+    const writer = {};
+    act(() => optionBar.setNextStep('頂点の印を表示していません', [], writer));
+    act(() => optionBar.clearChromeIfMine(writer));
+    expect(guide()).toContain('頂点をドラッグ');
   });
 });
 

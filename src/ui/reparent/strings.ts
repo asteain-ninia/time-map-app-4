@@ -19,10 +19,14 @@ function recordNameList(names: readonly string[]): string {
 }
 
 export const REPARENT_STRINGS = {
+  // 案内の 3 つの文は 13 字まで。設定欄のボタンが多く、案内に残る幅は 1366px の窓で約 177px、
+  // 最も狭いとき 160px（`shell/OptionBar.tsx` の `NEXT_STEP_RESERVE`）で、文字は 12px（B594）。
   /** Guide before a target is chosen (the first click). */
-  guidePickTarget: '所属を変更する地物をクリックして選択してください。',
+  guidePickTarget: '所属変更する地物をクリック',
   /** Guide once a target is chosen (pick the new上位領域). */
-  guidePickParent: '新しい上位領域とする地物をクリックして選択してください。',
+  guidePickParent: '新しい上位領域をクリック',
+  /** 新しい上位領域も選んだ後の案内。角括弧の中は `confirm` と同じ名前。 */
+  guideConfirm: '［所属変更を確定］を押す',
   /** Confirm button label. */
   confirm: '所属変更を確定',
   /** Confirm-detach (最上位化 / make-top-level, parentNone) button label (FR-46 独立). */
