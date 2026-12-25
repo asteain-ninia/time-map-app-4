@@ -41,7 +41,7 @@ function setup(at: TimePoint = timePointYear(1000)) {
     return now();
   };
   const jump = (year: number): void => {
-    const field = screen.getByLabelText('直接ジャンプ 年');
+    const field = screen.getByLabelText(RAIL_STRINGS.jumpFieldYearLabel(RAIL_STRINGS.jumpFieldTitle));
     fireEvent.change(field, { target: { value: String(year) } });
     fireEvent.keyDown(field, { key: 'Enter' });
   };
