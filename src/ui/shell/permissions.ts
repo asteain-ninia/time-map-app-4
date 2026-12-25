@@ -61,6 +61,7 @@ const EDITING_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
   // 「この年に歴史の錨を作成」は保存形式を書き換えるので、読むだけでは押せない
   // （増分 1 の関門を、増分 2 で増えた編集経路にも必ず通す）。
   COMMAND_ID.EditCreateAnchorHere,
+  COMMAND_ID.EditAnchorItems,
   // 道具を構えるのは編集経路そのもの（構えた先で地物が増えたり形が変わったりする）。
   // 読むだけでは押せない（K-6。増分 1 で塞いだ 10 経路と同じ関門を、鍵盤の経路にも
   // 必ず通す）。「選択」も道具のレールのボタンと同じく読むだけでは構えられない。

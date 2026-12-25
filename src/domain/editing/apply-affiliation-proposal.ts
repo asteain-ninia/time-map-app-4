@@ -73,6 +73,11 @@ export interface AffiliationSnapshot {
   readonly directDomainNameOverride?: string;
   /** 形だけ無い期間を越える引き継ぎの選択（B389）。無ければ従来どおり越える。 */
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
+  /**
+   * 錨編集で上位領域を写すときだけ渡す。引き継ぎを、移す地物の次の歴史の錨の手前で止める
+   * （`PlanParentCarryOptions.onlyUntil`）。
+   */
+  readonly onlyUntil?: { readonly until: TimePoint | null };
 }
 
 /** Pack an {@link AffiliationProposal} into the U13 snapshot value. Pure. */
@@ -227,6 +232,7 @@ export function applyAffiliationProposal(
     ...(snapshot.carryAcrossAbsence === undefined
       ? {}
       : { carryAcrossAbsence: snapshot.carryAcrossAbsence }),
+    ...(snapshot.onlyUntil === undefined ? {} : { onlyUntil: snapshot.onlyUntil }),
   });
   // 移す地物の確定の年の記録が効いている間に行き先がその下へ入るなら、互いを上位領域にする記録になるので確定しない。
   // 行き先の作り替え（手順 3c）の断りより先に見る。
@@ -390,5 +396,9 @@ export function applyAffiliationProposal(
   const settled = scrubReferencesToVanished(root.histories, histories, calendar);
   // **書き換えた上位領域・直轄領・移した地物の、すぐ前と中身が同じになった歴史の錨を消す**（B370。存続期間の編集と同じ 1 本）。
   // 前の年に同じ所属変更を重ねると、後の年の記録が、この確定の書いた記録と同じ中身になる。
-  return withHistories(root, absorbRepeatedAnchorsAfterEdit(root.histories, settled, calendar));
+  const absorbed = absorbRepeatedAnchorsAfterEdit(root.histories, settled, calendar);
+  if (snapshot.onlyUntil === undefined) return withHistories(root, absorbed);
+  // 錨編集で写した錨は、すぐ前と中身が同じになっても消さない（B580 の決定）。移した地物の記録だけ、消す前のまま残す。
+  const own = new Map(settled.filter((h) => movedIds.has(h.featureId)).map((h) => [h.featureId, h] as const));
+  return withHistories(root, absorbed.map((h) => own.get(h.featureId) ?? h));
 }

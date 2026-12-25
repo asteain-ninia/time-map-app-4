@@ -355,7 +355,7 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
         onView(zoomLaneStep(view, px, calendar));
         return;
       }
-      const rows = entries.slice(hit.firstIndex, hit.firstIndex + BUNDLE_MAX_ROWS);
+      const rows = entries.slice(hit.firstIndex, hit.firstIndex + Math.min(hit.count, BUNDLE_MAX_ROWS));
       const near = entries[hit.firstIndex];
       setBundle({
         clientX: e.clientX,

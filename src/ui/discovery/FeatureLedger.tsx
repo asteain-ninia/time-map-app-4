@@ -40,7 +40,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 import { getCalendar } from '../../domain/time/calendar';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import type { StatusMessageStore } from '../shell/status-message';
-import { DEFERRED_INTENT_CHANGED } from '../shell/strings';
+import { DEFERRED_INTENT_CHANGED, SIDEBAR_CONTENT_STRINGS } from '../shell/strings';
 
 import { useImeComposition } from '../ime-composition';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
@@ -51,7 +51,7 @@ import type { OptionBarAction } from '../shell/option-bar';
 import { canEdit } from '../shell/permissions';
 import { EDIT_MODE } from '../state/session';
 import { type MoveTime, type SessionStore } from '../state/store';
-import { formatTimePoint } from '../timeline/time-display';
+import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 import { useRowTimeMove } from '../timeline/useRowTimeMove';
 
 import {
@@ -1295,6 +1295,14 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         onRefusal?.(LEDGER_STRINGS.editRefusedViewOnly, unlockAction());
         return;
       }
+      // 選択は存在しない年にも残る。入力欄を開いてから破棄するのでなく、その年の
+      // 地物の有無を確かめ、一覧の保存時と同じ理由で先に断る（B687）。
+      const time = getTime();
+      const feature = featureByIdAt(getRoot(), time, featureId);
+      if (feature === undefined) {
+        onRefusal?.(SIDEBAR_CONTENT_STRINGS.quickEditNoTarget(formatThisTime(time)));
+        return;
+      }
       const s = store.getState();
       // 既に編集中の欄なら、入力した文字を残して焦点だけ戻す。
       if (editingRef.current?.featureId === featureId && editingRef.current.field === field) {
@@ -1307,10 +1315,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         if (s.ledger.mode === LEDGER_MODE.History) s.setLedgerMode(LEDGER_MODE.Current);
         if (!built.rows.some((r) => r.featureId === featureId)) openPathTo(featureId);
       }
-      const feature = featureByIdAt(getRoot(), getTime(), featureId);
       // 名前は表示名でなく記録の名前から始める ―― 名前が無いときの id を記録させない（B630）。
-      const recordedName = feature === undefined ? null : visibleFeatureName(feature);
-      const initialValue = (field === 'name' ? recordedName : feature?.kindLabel) ?? '';
+      const recordedName = visibleFeatureName(feature);
+      const initialValue = (field === 'name' ? recordedName : feature.kindLabel) ?? '';
       setEditing({
         featureId,
         field,
@@ -1519,7 +1526,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         }
         case 'Enter': {
           const row = built.rows[at];
-          if (row === undefined) return;
+          // B523: Tabで移った子のボタンのEnterは、そのボタンの既定の押下に任せる。
+          if (row === undefined || target !== scrollerRef.current) return;
           e.preventDefault();
           selectRow(row.featureId);
           return;
@@ -1874,6 +1882,10 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                       // Ctrl/⌘ ＋クリックは **印のつけ外し**（設計書 §C.5 / V8 の
                       // 「3 件を Ctrl+クリック」）。選択（0 か 1 件）は動かさない。
                       if (markToggle) {
+                        if (!editable) {
+                          onRefusal?.(LEDGER_STRINGS.markReadOnly, unlockAction());
+                          return;
+                        }
                         store.getState().toggleFeatureMark(row.featureId);
                         return;
                       }

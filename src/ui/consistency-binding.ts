@@ -39,6 +39,7 @@ import type { MergeProposal } from '../domain/merge/index';
 import type { FeatureSnapshot } from '../domain/editing/index';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
+import { applyAnchorEdit, type AnchorEditSnapshot } from '../domain/editing/apply-anchor-edit';
 import { applyDrillProposal, applySplitProposal } from '../domain/editing/apply-carve-proposal';
 import { applyMergeProposal } from '../domain/editing/apply-merge-proposal';
 import {
@@ -680,6 +681,24 @@ export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, l
   assembleLiveBinding(access, editPorts(access, label), {
     portsFor: editPortsFor(access, label), stopsWhereEditedStays: true, ...(createRefusal ? { createRefusal } : {}),
   });
+
+/**
+ * 錨編集の束ね（歴史の錨の項目を隣の錨から写す）。形を変える編集と同じ関門・同じ検出で、書き込みだけが
+ * `applyAnchorEdit`（選んだ錨の期間だけを書き換える）。上位領域を写すと直轄領ができることがあるので、所属変更の関門も通す。
+ */
+export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsistencyBinding<AnchorEditSnapshot> => {
+  const shape = editPorts(access, UI_COMMAND_LABEL.AnchorEdit);
+  const ports: ConsistencyPorts<DomainRoot, AnchorEditSnapshot> = {
+    ...shape,
+    applyProposal: (current, proposal) => applyAnchorEdit(current, proposal, calendar),
+    checkTime: checkTimeOverExisting,
+    checkBeforeCommit: (finalState) => [
+      ...editedShapeViolationsIntroduced(access.getRoot(), finalState),
+      ...vertexRevisitViolationsIntroduced(access.getRoot(), finalState),
+    ],
+  };
+  return assembleLiveBinding(access, ports, { stopsWhereEditedStays: true });
+};
 
 /**
  * 頂点の削除の束ね。App の `vertexDeleteBinding` と単体テストが **同じこの 1 本** を使う（検証の指摘 A1:

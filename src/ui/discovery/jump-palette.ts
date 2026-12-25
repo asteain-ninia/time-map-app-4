@@ -70,7 +70,7 @@ export type JumpCandidate =
       readonly label: string;
     };
 
-/** 候補の上限（規則 5）。 */
+/** 地物候補の上限（規則 5。コマンドは B525 で対象外）。 */
 export const JUMP_MAX_CANDIDATES = 12;
 
 export interface JumpInput {
@@ -130,7 +130,8 @@ export function jumpCandidates(input: JumpInput): JumpResult {
         commandId: c.id,
         label: c.label,
       }));
-    return cap(hits, raw, input.moreLabel);
+    // B525: コマンドには地物一覧での続きが無い。全件をこの欄で送る。
+    return { candidates: hits, truncated: 0 };
   }
 
   const folded = foldForFilter(raw);
@@ -199,7 +200,7 @@ export function jumpCandidates(input: JumpInput): JumpResult {
 }
 
 /**
- * 規則 5: 12 件で打ち切り、あふれたぶんは **最終行の候補**にする（手直し C3）。
+ * 地物検索の規則 5: 12 件で打ち切り、あふれたぶんは **最終行の候補**にする（手直し C3）。
  *
  * 「ほかに n 件」を候補の 1 つにしておけば、↓ で選んで Enter を押すのも、そのまま
  * Enter を押すのも同じ経路になる（押せない案内文を置かない ＝ C9 の②）。

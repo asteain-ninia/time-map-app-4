@@ -97,6 +97,7 @@ export const STANDARD_MENUS: readonly MenuDef[] = [
       // 増分 2 の中身 3: 「この年に歴史の錨を作成」。現在時刻に錨が無いときだけ
       // 押せる（canRun が決める）。値を変えずに錨だけを 1 本増やす専用の経路。
       item(COMMAND_ID.EditCreateAnchorHere, { key: 'k', ctrlOrMeta: true }),
+      item(COMMAND_ID.EditAnchorItems),
       // HB5-4: 選択解除. Escape clears the active-feature + vertex selection through
       // the SAME global dispatcher the other 編集 shortcuts use — which STANDS DOWN
       // while a modal / tool-draft owns the keyboard (shortcutsSuspended), so a tool
