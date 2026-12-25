@@ -8,8 +8,11 @@ import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createEditProposal, PROCESS_STATUS, type Conflict, type ResolutionRow } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
+import { rng } from '../domain/deletion/fixtures';
 import { buildSnapshot } from '../domain/editing/index';
 import { createAggregateFeature, createLeafFeature, referencedVertexIds } from '../domain/feature';
+import { difference, isOk, type GeoMultiPolygon } from '../domain/geometry/index';
+import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../domain/persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
@@ -22,7 +25,7 @@ import { applyToEnd } from '../test-support/apply-to-end';
 import { createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { applyResolutionAt } from './consistency-resolution';
-import { featuresAt } from './live-lookup';
+import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
@@ -253,5 +256,97 @@ describe('合わせて覆って存在を切った後の、直轄領との境（B
       expect(cornersAt(result, 'D', 1500)).toEqual(['D-0', 'c', 'g', 'D-3', 'D-4', 'D-5']);
       expectSound(result);
     }
+  });
+});
+
+describe('残す側が合わせて全部覆い続ける形を、種から作る（B679〜B681）', () => {
+  // 横に並ぶ K0〜K3 が 0〜30 度・0〜10 度を隙間なく覆い、その間の境は、より新しい年の記録でも動く。1500 年に国ピー
+  // （X とその北の直轄領 D）を南へ 40 度動かすと、X はどの年も K0〜K3 に合わせて覆われ、D の南の辺は K0〜K3 の北の辺に
+  // 接する。
+  const YEARS = [1000, 1500, 1600, 1700, 1800] as const;
+  const caseOf = (seed: number) => {
+    const next = rng(seed);
+    const int = (n: number): number => Math.floor(next() * n);
+    const count = 2 + int(3);
+    const ids = Array.from({ length: count }, (_, i) => `K${String(i)}`);
+    /** 境 i（左から 1 番目以降）の南と北の端の経度。両端の境は動かさない。 */
+    const borders = Array.from({ length: count + 1 }, (_, i): [number, number] => [(30 * i) / count, (30 * i) / count]);
+    const records = new Map(ids.map((id) => [id, [] as [number, Corner[]][]]));
+    for (const year of YEARS) {
+      if (year === 1500 || (year !== 1000 && next() < 0.4)) continue;
+      const moved = borders.map((border, i): boolean => {
+        if (i === 0 || i === count || next() < 0.4) return false;
+        borders[i] = [border[0] + (int(5) - 2) * 0.5, border[1] + (int(5) - 2) * 0.5];
+        return true;
+      });
+      ids.forEach((id, i) => {
+        if (year !== 1000 && !moved[i] && !moved[i + 1]) return;
+        const [west, east] = [borders[i]!, borders[i + 1]!];
+        records.get(id)!.push([year, [
+          [west[0], 0, `s${String(i)}`], [east[0], 0, `s${String(i + 1)}`],
+          [east[1], 10, `n${String(i + 1)}`], [west[1], 10, `n${String(i)}`],
+        ]]);
+      });
+    }
+    const [west, east, south] = [0.75 + int(8) * 0.5, 29.25 - int(8) * 0.5, 1 + int(5)];
+    const X: Corner[] = [[west, 40 + south], [east, 40 + south], [east, 50, 'g'], [west, 50, 'c']];
+    const D: Corner[] = [[0, 50], [west, 50, 'c'], [east, 50, 'g'], [30, 50], [30, 60], [0, 60]];
+    const root = rootOf(
+      country('P', ['X', 'D']),
+      ...ids.map((id) => faces(id, records.get(id)!)),
+      faces('X', [[1000, X]], 'P'),
+      faces('D', next() < 0.5 ? [[1000, D]] : [[1000, D], [1500, D]], 'P', true),
+    );
+    const shift = (id: string, [lon, lat, name]: Corner, i: number) => [name ?? `${id}-${String(i)}`, lon, lat - 40] as const;
+    const edited = moveVertices(root, 'P', 1500, [...X.map((c, i) => shift('X', c, i)), ...D.map((c, i) => shift('D', c, i))], [...ids, 'D', 'X']);
+    const pairs = edited.conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort().join('/'));
+    const shuffled = pairs.map((pair) => [next(), pair] as const).sort(([a], [b]) => a - b).map(([, pair]) => pair);
+    return { ...edited, ids, orders: [pairs, [...pairs].reverse(), shuffled] };
+  };
+  const areaAt = (root: DomainRoot, id: string, year: number): GeoMultiPolygon => {
+    const time = timePointYear(year);
+    const feature = featuresAt(root, time).find((f) => String(f.id) === id);
+    return feature?.kind === 'leaf' ? resolveLeafShape(feature.shape, verticesAt(root, time)) ?? [] : [];
+  };
+
+  /** `a` のうち `b` の外にある土地。 */
+  const outside = (a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon => {
+    const cut = difference(a, b);
+    if (!isOk(cut)) throw new Error('差を計算できない');
+    return cut.result;
+  };
+
+  it('組の並ぶ順番によらず同じ記録になり、残した地物の土地は変わらず、存在を切った土地は残した地物が覆う', () => {
+    let changing = 0;
+    let released = 0;
+    for (let seed = 1; seed <= 60; seed += 1) {
+      const { conflicts, trialState, orders, ids, commit, applyInOrder } = caseOf(seed);
+      if (conflicts.some((c) => (c.slices?.length ?? 0) > 1)) changing += 1;
+      const results = orders.map((order) => applyInOrder(order));
+      for (const result of results) expect(result, `種 ${String(seed)}`).toEqual(results[0]);
+      const rowByRow = looseEdges(applyInOrder(orders[0]!, false));
+      const committed = commit();
+      expectSound(committed);
+      for (const root of [results[0]!, committed]) {
+        // 利用者が動かした D の辺に、残した地物の角が初めから乗っている組は残る。1 組ずつ削るときより増やさない。
+        expect(rowByRow, `種 ${String(seed)}`).toEqual(expect.arrayContaining(looseEdges(root)));
+        expect(startsOf(root, 'X'), `種 ${String(seed)}`).toEqual([1000]);
+        for (const year of YEARS.slice(1)) {
+          expect(cornersAt(root, 'X', year)).toEqual([]);
+          let left = areaAt(trialState, 'X', year);
+          for (const id of ids) {
+            for (const [a, b] of [[root, trialState], [trialState, root]] as const) {
+              expect(outside(areaAt(a, id, year), areaAt(b, id, year)), `種 ${String(seed)} ${String(year)} 年 ${id}`).toEqual([]);
+            }
+            left = outside(left, areaAt(root, id, year));
+          }
+          expect(left, `種 ${String(seed)} ${String(year)} 年に X の土地が覆われない`).toEqual([]);
+        }
+      }
+      if (cornersAt(committed, 'D', 1500).length < 6) released += 1;
+    }
+    // 区間の途中で残す側の形が変わる形と、X だけが引いていた角を直轄領から外す形の、どちらも試していること。
+    expect(changing).toBeGreaterThan(20);
+    expect(released).toBeGreaterThan(5);
   });
 });
