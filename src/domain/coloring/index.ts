@@ -48,6 +48,7 @@ export { buildAdjacencyFromLeaves } from './adjacency-from-features';
 export {
   type FeatureColorPlan,
   type ColorPlan,
+  type PeriodNeighbor,
   computeColorPlan,
   computeColorPlanFor,
 } from './auto-color';
@@ -63,6 +64,7 @@ export {
 export {
   type FeatureColorPort,
   type FeatureColorWrite,
+  type PeriodRange,
   type AdjacencyTransition,
   type PaletteTransition,
   RECOLOR_COMMAND_KIND,

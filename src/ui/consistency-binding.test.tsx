@@ -18,7 +18,7 @@ import {
 } from './consistency-binding';
 import {
   createAnchorIntervalCommandForRoot,
-  anchorIntervalRecolorTime,
+  intervalEffectTime,
   anchorIntervalUndoLabelTime,
 } from './consistency-interval-binding';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
@@ -44,6 +44,7 @@ import {
   buildChangeStartIntent,
   buildSetEndIntent,
   buildDeleteAnchorIntent,
+  type AnchorIntervalEditIntent,
 } from './property/index';
 import type { SplitEditProposal } from '../domain/knife/index';
 import type { DrillEditProposal } from '../domain/drill/index';
@@ -64,7 +65,7 @@ import { moveVertexSet, planAggregateMove } from '../domain/editing/move';
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry } from '../domain/anchor-series';
 import { createAggregateFeature } from '../domain/feature';
-import { asAnchorId } from '../domain/ids';
+import { asAnchorId, type AnchorId, type FeatureId } from '../domain/ids';
 import { createVertexStore, withVertexCoordinate } from '../domain/vertex';
 import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { editRejectionMessage, ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
@@ -1644,11 +1645,11 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
     const before = withEntries([target]);
     const extension = buildSetEndIntent(featureId, anchorId, newEnd);
     expect(anchorIntervalUndoLabelTime(before, extension)).toBe(end);
-    expect(anchorIntervalRecolorTime(before, extension, timePointYear(9999))).toBe(newEnd);
+    expect(intervalEffectTime(before, extension)).toBe(end);
 
     const earlier = timePointYearMonthDay(1500, 6, 14);
     expect(anchorIntervalUndoLabelTime(before, buildSetEndIntent(featureId, anchorId, earlier))).toBeUndefined();
-    expect(anchorIntervalUndoLabelTime(before, buildSetEndIntent(featureId, anchorId, null))).toBeUndefined();
+    expect(anchorIntervalUndoLabelTime(before, buildSetEndIntent(featureId, anchorId, null))).toBe(target.start);
     const later = { ...target, anchor: { ...target.anchor, id: asAnchorId('b392-later') }, start: timePointYear(1600), end: null };
     expect(anchorIntervalUndoLabelTime(withEntries([target, later]), extension)).toBe(end);
   });
@@ -1718,61 +1719,23 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
     ).toEqual(timePointYear(1500));
   });
 
-  // fr100 — the auto-recolor ANCHOR TIME of an interval commit (コマンドの anchorTime;
-  // NOT store.currentTime). Owned beside the command builder so the two share one
-  // source; the App threads this into the ONE recordCommand recolor funnel.
-  describe('anchorIntervalRecolorTime (fr100 — 存続期間コミットの再配色時刻)', () => {
-    const FALLBACK = timePointYear(9999);
-
-    it('ChangeStart → the NEW start (the boundary that moved)', () => {
-      const { root, featureId, anchorId } = seededAt1000();
-      const t = anchorIntervalRecolorTime(
-        root,
-        buildChangeStartIntent(featureId, anchorId, timePointYear(1500)),
-        FALLBACK,
-      );
-      expect(t).toEqual(timePointYear(1500));
-    });
-
-    it('SetEnd(newEnd) → the new end (the feature stops being effective there)', () => {
-      const { root, featureId, anchorId } = seededAt1000();
-      const t = anchorIntervalRecolorTime(
-        root,
-        buildSetEndIntent(featureId, anchorId, timePointYear(1800)),
-        FALLBACK,
-      );
-      expect(t).toEqual(timePointYear(1800));
-    });
-
-    it('SetEnd(null=継続中) → the target anchor OWN start (resolved from the pre-edit root)', () => {
-      const { root, featureId, anchorId } = seededAt1000();
-      const t = anchorIntervalRecolorTime(
-        root,
-        buildSetEndIntent(featureId, anchorId, null),
-        FALLBACK,
-      );
-      expect(t).toEqual(timePointYear(1000));
-    });
-
-    it('Delete → the deleted anchor OWN start', () => {
-      const { root, featureId, anchorId } = seededAt1000();
-      const t = anchorIntervalRecolorTime(
-        root,
-        buildDeleteAnchorIntent(featureId, anchorId),
-        FALLBACK,
-      );
-      expect(t).toEqual(timePointYear(1000));
-    });
-
-    it('an unresolvable anchor falls back to the caller time (honest best-effort)', () => {
-      const { root, anchorId } = seededAt1000();
-      const t = anchorIntervalRecolorTime(
-        root,
-        buildDeleteAnchorIntent(asFeatureId('ghost'), anchorId),
-        FALLBACK,
-      );
-      expect(t).toEqual(FALLBACK);
-    });
+  // 確定の手続きが切れ目を見始める年と、自動配色を合わせる年（FR-100）。隣り合いが変わる期間の始まりで、
+  // 動かした先の境（地物がもう居ない年など）ではない（B634）。
+  it.each<readonly [string, number | null, (id: FeatureId, anchor: AnchorId) => AnchorIntervalEditIntent, number]>([
+    ['開始を早める → 新しい開始', null, (f, a) => buildChangeStartIntent(f, a, timePointYear(500)), 500],
+    ['開始を遅らせる → 元の開始', null, (f, a) => buildChangeStartIntent(f, a, timePointYear(1500)), 1000],
+    ['終わりを後ろへ延ばす → 元の終わり', 1600, (f, a) => buildSetEndIntent(f, a, timePointYear(1800)), 1600],
+    ['終わりを外す → 元の終わり', 1600, (f, a) => buildSetEndIntent(f, a, null), 1600],
+    ['終わりを早める → 新しい終わり', 1600, (f, a) => buildSetEndIntent(f, a, timePointYear(1400)), 1400],
+    ['継続中の地物を終わらせる → 新しい終わり', null, (f, a) => buildSetEndIntent(f, a, timePointYear(1800)), 1800],
+    ['歴史の錨を消す → その開始', null, (f, a) => buildDeleteAnchorIntent(f, a), 1000],
+  ])('intervalEffectTime: %s', (_name, end, intentOf, expected) => {
+    const { root, featureId, anchorId } = seededAt1000();
+    const bounded = end === null ? null
+      : createAnchorIntervalCommandForRoot(root, buildSetEndIntent(featureId, anchorId, timePointYear(end)));
+    if (bounded?.ok === false) throw new Error('終わりを置けなかった');
+    const before = bounded === null ? root : bounded.command.execute(root).state;
+    expect(intervalEffectTime(before, intentOf(featureId, anchorId))).toEqual(timePointYear(expected));
   });
 });
 

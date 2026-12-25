@@ -132,6 +132,24 @@ describe('合体（結合）でできた地物の色は、合体が作った後�
     expect(problems(after)).toEqual([]);
   });
 
+  it('結果地物が、形の変化を引き継いだ年から別の地物と隣り合うなら、その地物の色も避ける', () => {
+    // E は、A が 300 年に動かす角 q0_13 だけを共有する。合体した年の隣ではないが、300 年から結果地物と隣り合う。
+    const e = area('E', [[['q0_13', 0, 13], ['e-5_13', -5, 13], ['e-5_20', -5, 20]]]);
+    const withE = (fill: string): DomainProject =>
+      project([...leafWorld().histories, hist('E', [[0, tint(e, fill)]])]);
+    // E が離れた色なら、結果地物は緑になる。
+    const plain = mergeWithRecolor(withE(RED), 100, ['A', 'B'], 'A').after;
+    expect([fillAt(plain, 'RES1', 100), fillAt(plain, 'RES1', 300)]).toEqual([GREEN, GREEN]);
+    // E が緑なら、結果地物は緑を避け、どの年も E と違う色になる。E の色は変わらない。
+    const root = withE(GREEN);
+    expect(problems(root)).toEqual([]);
+    const { after } = mergeWithRecolor(root, 100, ['A', 'B'], 'A');
+    expect(fillAt(after, 'RES1', 100)).not.toBe(GREEN);
+    expect(fillAt(after, 'RES1', 300)).toBe(fillAt(after, 'RES1', 100));
+    expect(fills(after, 'E').every((line) => line.endsWith(GREEN))).toBe(true);
+    expect(problems(after)).toEqual([]);
+  });
+
   it('利用者が色を決めた結果地物は、どの年も塗り直さない', () => {
     const { after } = mergeWithRecolor(leafWorld((drawn) => painted(drawn, MANUAL)), 100, ['A', 'B'], 'A');
     expect(fills(after, 'RES1')).toEqual(['100:#123456', '300:#123456']);
