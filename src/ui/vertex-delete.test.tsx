@@ -653,7 +653,7 @@ describe('runEditDelete — より新しい年の記録にも効いた削除の�
     const { ports } = makePorts(project, {
       startProcess: (_proposal, onFinished) =>
         onFinished({ status: PROCESS_STATUS.ConflictsPending, conflicts: [], unresolvedConflictIds: ['x'], trialState: project }),
-      openConflict: (_result, _proposal, _preference, _clearVertexOwner, c) => passed.push(c),
+      openConflict: (_result, _proposal, _preference, _clearVertexOwner, carriedIn) => passed.push(carriedIn?.(project)),
     });
     runEditDelete(select(feature, 'lv-1'), ports);
     expect(passed).toEqual([{ from: T, to: LATER, anchorCount: 1 }]);

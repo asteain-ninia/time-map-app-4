@@ -93,6 +93,7 @@ export function useRailView<S>(
       min: w.min as Normalized,
       max: w.max as Normalized,
       pixelLength,
+      includesTimelineEnd: w.max === fullMax,
     };
   }, [window_, fullMin, fullMax, pixelLength]);
 

@@ -195,6 +195,8 @@ export interface PropertyPanelProps<S> {
    * そこで 1 回だけ行われる、教訓 5.13 / 5.30）。未配線ならボタンを出さない。
    */
   readonly onCreateAnchorHere?: (featureId: FeatureId) => void;
+  /** 選んでいる歴史の錨に、ほかの錨の項目を写す確認の画面を開く口。未配線ならボタンを出さない。 */
+  readonly onEditAnchorItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
   /**
    * Palette themes for the U33「スタイル」section dropdown (from settings, FR-109).
    * Forwarded to the basic-info form's StyleSection. When omitted the form falls
@@ -1367,6 +1369,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 reading: intervalReading,
                 onDraftChange: changeInterval,
                 onDeleteAnchor: handleDeleteAnchor,
+                ...(props.onEditAnchorItems ? { onEditItems: props.onEditAnchorItems } : {}),
                 // 開始・終了の確定値が変わったら、この欄の履歴だけを捨てる。残すと、元に戻した年が Ctrl+Z で戻る。
                 textHistoryKey: `${textHistory.key} ${JSON.stringify(seed.baseline.interval)}`,
               },

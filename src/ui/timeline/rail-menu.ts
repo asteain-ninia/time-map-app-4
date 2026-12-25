@@ -4,6 +4,7 @@
 // **中身の操作はどれも既存の経路を呼ぶだけ**で、新しい操作は作らない（依頼書の条件）:
 //   - 移動 … レールの `jumpTo`（クリックと同じ 1 本）
 //   - 開始年を変える … 素性欄の錨表の「存続期間」の欄を開いて開始の欄へ焦点を置く
+//   - ほかの錨から項目を写す … 素性欄の錨表のボタンと同じ確認の画面（`property/useAnchorEdit.ts`）
 //   - 消す … 素性欄の錨表と同じ影響の板 → 同じ `buildDeleteAnchorIntent`
 //   - この年に歴史の錨を作成 … 錨の作成を要求し、確認が済んでからその年へ移動
 //   - 左端にする … レールの横スクロール（Shift＋ホイールと同じ `scrollByPixels`）
@@ -26,6 +27,7 @@ import { RAIL_STRINGS } from './rail-strings';
 export const RAIL_MENU_ITEM = {
   JumpToAnchor: 'jumpToAnchor',
   ChangeAnchorStart: 'changeAnchorStart',
+  EditAnchorItems: 'editAnchorItems',
   EndAtAnchor: 'endAtAnchor',
   DeleteAnchor: 'deleteAnchor',
   JumpHere: 'jumpHere',
@@ -75,11 +77,16 @@ function item(id: RailMenuItemId, label: string, reason: string | null): RailMen
 
 export function composeRailMenu(input: RailMenuInput): readonly RailMenuItem[] {
   if (input.kind === 'anchor') {
-    // 直す 3 項目の可否は同じ順で見る: 読むだけ → 項目ごとの理由（最後の 1 本・終わらせられない）。
+    // 直す 4 項目の可否は同じ順で見る: 読むだけ → 項目ごとの理由（最後の 1 本・終わらせられない）。
     const editReason = !input.editable ? RAIL_STRINGS.menuReasonViewOnly : null;
     return [
       item(RAIL_MENU_ITEM.JumpToAnchor, RAIL_STRINGS.menuJumpToAnchor, null),
       item(RAIL_MENU_ITEM.ChangeAnchorStart, RAIL_STRINGS.menuChangeAnchorStart, editReason),
+      item(
+        RAIL_MENU_ITEM.EditAnchorItems,
+        RAIL_STRINGS.menuEditAnchorItems,
+        editReason ?? (input.soleAnchor ? RAIL_STRINGS.menuReasonNoOtherAnchor : null),
+      ),
       // 削除より上に置く（地図の右クリックと同じ順。「消す」と言われる操作の実体はたいてい終わり）。
       item(
         RAIL_MENU_ITEM.EndAtAnchor,
