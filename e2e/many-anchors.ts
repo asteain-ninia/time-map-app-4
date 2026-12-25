@@ -84,35 +84,39 @@ export const EDITS: readonly {
   readonly name: string;
   readonly year: number;
   readonly other: () => Parameters<typeof writeProject>[0];
-  readonly run: (page: Page) => Promise<void>;
+  /** `beforeCommit` は、確定の計算を始める操作（引いて離す・確認のボタンを押す）の直前に呼ぶ。 */
+  readonly run: (page: Page, beforeCommit?: () => Promise<void>) => Promise<void>;
 }[] = [
   {
     name: '面の移動', year: 1000, other: () => leafTile('a', -100, -10, 40, 20),
-    run: async (page) => {
+    run: async (page, beforeCommit) => {
       await selectA(page, [-90, 0], 'tool-edit.move');
+      await beforeCommit?.();
       await drag(page, [-90, 0], [-60, 0]);
     },
   },
   {
     name: '頂点の移動', year: 1000, other: () => leafTile('a', -100, 0, 40, 30),
-    run: async (page) => {
+    run: async (page, beforeCommit) => {
       await selectA(page, [-90, 10], 'tool-edit.vertex');
+      await beforeCommit?.();
       await drag(page, [-60, 30], [-25, 30]);
     },
   },
   {
     name: '頂点の削除', year: 1000, other: notched,
-    run: async (page) => {
+    run: async (page, beforeCommit) => {
       await selectA(page, [-90, 0], 'tool-edit.vertex');
       const p = await clientOf(page, -60, 0);
       await page.mouse.click(p.x, p.y);
       await page.keyboard.press('Delete');
+      await beforeCommit?.();
       await page.getByTestId('vertex-delete-impact-confirm').click();
     },
   },
   {
     name: '存続期間の編集', year: 950, other: () => ({ ...leafTile('a', -100, -10, 70, 20), end: 990 }),
-    run: async (page) => {
+    run: async (page, beforeCommit) => {
       await selectA(page, [-90, 0], 'tool-edit.select');
       await page.getByTestId('sidebar-tab-properties').click();
       await openPropertySection(page, 'anchor-section');
@@ -120,6 +124,7 @@ export const EDITS: readonly {
       if (!(await clear.isVisible())) await page.getByTestId('sidebar-panel-properties').locator('details.anchor-interval > summary').first().click();
       // 取りやめた後は「継続中」の入力が残っているので、もう一度［保存］を押すだけでよい（B29）。
       if (await clear.isEnabled()) await clear.click();
+      await beforeCommit?.();
       await page.getByTestId('save-button').click();
     },
   },

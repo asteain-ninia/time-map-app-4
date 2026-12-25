@@ -48,7 +48,7 @@ function source(
       name: f.name,
       kindLabel: f.kindLabel ?? '',
     })),
-    historyOf: () => [],
+    namesOf: () => [],
     changedThisYear: () => false,
     family: new Set(),
     marked: new Set(),
@@ -156,13 +156,10 @@ describe('束 — 並びと「済」', () => {
           { id: 'b', name: 'ヴィオニア大陸付近の領域02' },
         ],
         {
-          historyOf: (featureId) =>
+          namesOf: (featureId) =>
             featureId === id('a')
-              ? [
-                  { name: 'ヴィオニア大陸付近の領域01', kindLabel: '' },
-                  { name: 'アアウェン州', kindLabel: '' },
-                ]
-              : [{ name: 'ヴィオニア大陸付近の領域02', kindLabel: '' }],
+              ? ['ヴィオニア大陸付近の領域01', 'アアウェン州']
+              : ['ヴィオニア大陸付近の領域02'],
         },
       ),
     );
@@ -170,7 +167,7 @@ describe('束 — 並びと「済」', () => {
     if (!built.ok) return;
     // **2 件とも束に居る**（改名したほうも落ちない）。
     expect(built.bundle.members.map((m) => m.featureId)).toEqual([id('a'), id('b')]);
-    // 基準は「当てはまったいちばん古い姿」。
+    // 名前の基準は「当てはまったいちばん古い名前」。
     expect(built.bundle.members[0]?.baselineName).toBe('ヴィオニア大陸付近の領域01');
 
     const done = doneIdsOf(built.bundle, (featureId) =>

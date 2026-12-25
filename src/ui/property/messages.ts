@@ -487,7 +487,7 @@ export const PROPERTY_STRINGS = {
   impactVerticesAggregate:
     'なし（集約地物は独自の形を持ちません）',
   impactPromoted: (count: number, names: string): string =>
-    `下位領域 ${String(count)} 件（${names}）が、すべての年で最上位になります`,
+    `下位領域 ${String(count)} 件（${names}）は、この地物の下位領域である年だけ、最上位になります`,
   impactAutoRemoved: (count: number, names: string): string =>
     `${String(count)} 件（${names}）が、下位領域がすべてなくなるため同時に削除されます`,
   impactAutoRemovedNone: 'なし（下位領域がすべてなくなった集約地物は、存在しなくなります）',

@@ -247,7 +247,7 @@ export function visibleVertexOwners(
  *   - a feature NOT in the drawn母集合 — an FR-42 aggregation-OMITTED leaf — is judged on
  *     its OWN kind + derived depth via the SAME `resolveFeatureDisplay`, so 種別オフ /
  *     個別非表示 / 深度フィルタ hide it while an aggregated-but-not-FR-113-hidden leaf STAYS
- *     visible-for-tools (raw-leaf semantics preserved: merge/ring/drill must still
+ *     visible-for-tools (raw-leaf semantics preserved: knife/ring/drill must still
  *     target a child inside an aggregate at N=0 — HB3-16 — as long as it is not FR-113 hidden).
  *
  * Inert filter ⇒ always visible (zero overhead). A feature absent from the current

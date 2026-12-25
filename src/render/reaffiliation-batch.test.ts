@@ -43,11 +43,7 @@ describe('buildMergeHighlight — 結合ターゲット強調 (HB3-15(c))', () =
     expect(buildMergeHighlight({ targetShapes: [] })).toEqual([]);
   });
 
-  it('an all-absent selection still draws nothing (a target whose leaf is gone)', () => {
-    expect(buildMergeHighlight({ targetShapes: [undefined, undefined] })).toEqual([]);
-  });
-
-  it('draws ONE emphasis shape per present target, in the merge tool colour', () => {
+  it('draws ONE emphasis shape per target shape, in the merge tool colour', () => {
     const prims = buildMergeHighlight({ targetShapes: [square(0), square(2)] });
     const s = shapes(prims);
     expect(s).toHaveLength(2);
@@ -58,11 +54,6 @@ describe('buildMergeHighlight — 結合ターゲット強調 (HB3-15(c))', () =
       // The merge colour is translucent so the base map reads through.
       expect(prim.fill).toMatch(/rgba\(.+0\.\d+\)/);
     }
-  });
-
-  it('skips absent shapes but keeps the present ones (mixed selection)', () => {
-    const prims = buildMergeHighlight({ targetShapes: [square(0), undefined, square(4)] });
-    expect(shapes(prims)).toHaveLength(2);
   });
 
   it('the highlighted geometry is the SAME shape passed in (単一真実源)', () => {

@@ -1,96 +1,87 @@
-// World-seam (±360°) longitude handling — the single source of truth for this
-// unit (U04). Tech policy R3 / FR-07 / FR-14: an infinite horizontal scroll and
-// longitude shifts must never split a measurement that crosses the antimeridian.
+// 日付変更線をまたぐ ±360° の経度処理は、U04 ではここだけで定義する。
+// 技術方針 R3・FR-07・FR-14 により、横方向の無限スクロールや経度の移動によって、
+// 日付変更線をまたぐ計測が分断されないようにする。
 //
-// U03's WorldCoordinate deliberately keeps longitude as a *continuous* scalar
-// and does NOT normalize on construction (see coordinate.ts). U03 ships no
-// periodic-seam normalization helper (verified by source inspection: only a
-// comment in coordinate.ts references 360, no function). Per spec §3 / §4.4 we
-// therefore implement the normalization here, fix it with tests, and make it the
-// single source consumed by every distance / length / area function below.
+// U03 の WorldCoordinate は、意図的に経度を連続した値として保持し、生成時には正規化しない。
+// 詳細は coordinate.ts を参照する。また、U03 には日付変更線の周期的な正規化を行う補助関数がない。
+// ソースコードを確認したところ、coordinate.ts には 360 に触れる注釈があるだけで関数はなかった。
+// このため、仕様 §3・§4.4 に従い、ここで正規化を実装してテストで固定し、以下の距離・長さ・面積の各
+// 関数から共通して使う。
 //
-// Two operations are provided and kept distinct:
-//   - wrapLonDeg: fold an arbitrary scalar longitude into the base range
-//     [-180, 180). Used to make inputs consistent regardless of how many turns
-//     they carry (e.g. +540 -> +180-fold).
-//   - shortestLonDeltaDeg: the signed minimal longitude difference in (-180,
-//     180]. Used for 2-point / segment distance so an east-edge <-> west-edge
-//     pair takes the short way round, never the naive 359° detour.
+// ここでは 2 つの処理を区別して提供する。
+// - wrapLonDeg: 任意の経度を基準の範囲 [-180, 180) に収める。
+//   何周分を含んでいても入力をそろえるために使う。例えば +540 は +180 と同じ位置へ折り返される。
+// - shortestLonDeltaDeg: (-180, 180] の範囲で符号付きの最小の経度差を返す。
+//   2 点間や線分の距離計算で使い、東端と西端の組み合わせでも単純な 359° の遠回りをせず、
+//   近い方を通るようにする。
 //
-// Pure: no side effects, no globals, no Math.random / clock.
+// いずれも純粋関数であり、副作用やグローバル状態への依存はなく、Math.random や時刻も参照しない。
 
 const FULL_TURN = 360;
 const HALF_TURN = 180;
 
 /**
- * Fold an arbitrary (continuous) longitude scalar into the base range
- * [-180, 180). The boundary convention is fixed once here: exactly +180 folds to
- * -180, and -180 stays -180, so the half-open range [-180, 180) is consistent
- * across every consumer.
+ * 任意の連続した経度を基準の範囲 [-180, 180) に収める。境界の扱いはここだけで決める。
+ * ちょうど +180 は -180 になり、-180 は -180 のままとなる。
+ * これにより、すべての呼び出し側で半開区間 [-180, 180) の扱いが一致する。
  */
 export function wrapLonDeg(lon: number): number {
-  // ((lon + 180) mod 360) - 180, with a positive modulo so negatives fold
-  // correctly. Math's % keeps the sign of the dividend, hence the extra fold.
+  // 負の値も正しく範囲 [-180, 180) に収めるため、正の剰余で ((lon + 180) mod 360) - 180 を
+  // 計算する。JavaScript の % 演算子は被除数の符号を保つため、もう一度 360 を足して剰余を取る。
   const shifted = ((lon + HALF_TURN) % FULL_TURN + FULL_TURN) % FULL_TURN;
   return shifted - HALF_TURN;
 }
 
 /**
- * Signed minimal longitude difference `b - a`, normalized to (-180, 180].
+ * (-180, 180] に正規化した符号付きの最小の経度差 `b - a` を返す。
  *
- * This is the short-way-round difference: two points either side of the seam
- * (e.g. +179 and -179) yield ±2°, never ∓358°. The result range is half-open at
- * the negative end so a perfect 180° separation is reported as +180 (a single,
- * stable choice rather than an undefined ±180 flip).
+ * これは近い方の回り方で求めた差である。日付変更線の両側にある 2 点、例えば +179 と -179 なら ∓358°
+ * ではなく ±2° になる。負の端を含まない半開区間にしているため、ちょうど 180° 離れている場合は ±180
+ * のどちらになるか揺れず、常に +180 を返す。
  */
 export function shortestLonDeltaDeg(lonA: number, lonB: number): number {
   const raw = lonB - lonA;
-  // Fold into (-180, 180]: take wrapLonDeg's [-180, 180) then map the -180 case
-  // to +180 so the seam difference has one canonical sign.
+  // wrapLonDeg で [-180, 180) に収めたあと、-180 を +180 に読み替えて (-180, 180] に収める。
+  // これにより日付変更線上の差の符号を一意にする。
   const folded = wrapLonDeg(raw);
   return folded === -HALF_TURN ? HALF_TURN : folded;
 }
 
 /**
- * Unwrap a sequence of longitudes into a *continuous* run: each longitude is
- * placed so that its step from the previous one is the shortest signed delta.
- * This lets a ring or path that crosses the seam be treated as one continuous
- * polygon / line for shoelace area and length, rather than springing back when
- * it passes ±180.
+ * 経度の列を連続した値に直す。各要素は、直前の要素との差が最小の符号付き経度差になる位置へ
+ * 配置する。これにより、日付変更線をまたぐリングやパスが ±180° を越えても折り返さず、
+ * 靴紐の公式による面積計算や長さ計算で 1 つの連続した面情報や線情報として扱える。
  *
- * This is the single source of truth for ±360° turn-counting unwrap in the
- * domain (技術方針 R3 / 単一真実源). Ring-level unwrap (`seam.unwrapRing`)
- * delegates here rather than re-deriving the rule, so any fix lives in one place.
+ * ドメイン内で ±360° の周回数を数えて経度を連続した値に直す処理は、ここだけで定義する。
+ * 技術方針 R3 に従い、リング単位の変換 `seam.unwrapRing` も規則を重複して実装せずここへ
+ * 委譲することで、修正箇所を 1 か所に保つ。
  *
- * The first element is kept as given (the absolute base is irrelevant to the
- * shape's area / length, which depend only on differences). Lesson 5.18: an
- * empty input is a true value, returned as an empty array — never short-circuit
- * defaulted.
+ * 先頭要素は渡された値をそのまま残す。形状の面積や長さは差だけに依存するため、
+ * 基準となる絶対値は影響しない。教訓 5.18 に従い、空の入力は有効な値として扱い、
+ * 代わりの値に置き換えず空配列をそのまま返す。
  *
- * Float discipline (技術方針 R2): **each element is the input longitude plus a
- * whole number of turns, computed as `lon + turns * 360`** — so an element that
- * needs no turn is the input value itself, bit for bit. The turn count comes from
- * the running position `previousUnwrapped + shortestLonDeltaDeg(prev, lon)`.
- * Placing the element AT that running position instead (summing the deltas) drifts
- * the last digits: on a 34-vertex ring with 6-decimal longitudes that never nears
- * the seam, 32 values moved by ~1e-13 (15.253416 → 15.253415999999838). Callers
- * that run the exact `pointInPolygon` on the unwrapped ring then stopped seeing a
- * stored vertex as lying on its own ring (FR-29 refused snapping to a neighbour's
- * concave corner as "inside"; 教訓 5.45: never feed computed points to an exact
- * predicate). `src/domain/geo/seam.stored-lon.test.ts` pins this.
+ * 浮動小数点の扱いとして、技術方針 R2 に従い、各要素は入力の経度に整数周分を足す
+ * `lon + turns * 360` で計算する。周回の補正が不要な要素は、入力値とビット単位で完全に一致する。
+ * 周回数は累積位置 `previousUnwrapped + shortestLonDeltaDeg(prev, lon)` から求める。
+ * 差分を足し上げた累積位置に要素をそのまま置くと、末尾の桁がずれる。
+ * 実際に、日付変更線に近づかない小数第 6 位の経度を持つ 34 頂点のリングでは、
+ * 32 個の値が約 1e-13 ずれた（15.253416 → 15.253415999999838）。
+ * その結果、連続した値に直したリングに対して厳密な `pointInPolygon` を実行する呼び出し側が、
+ * 保存されている頂点を自身のリング上にあると判定できなくなった。
+ * FR-29 では隣接する面情報の凹角へのスナップが「内側にある」として拒否された。
+ * 教訓 5.45 のとおり、厳密な判定関数に計算で求めた点を渡してはならない。
+ * この性質は `src/domain/geo/seam.stored-lon.test.ts` のテストで固定している。
  *
- * The one exception is a near-antipodal pair: a raw difference of e.g.
- * -179.99999999999997 has a canonical shortest delta of exactly +180 (the seam's
- * -180→+180 sign convention), yet `lon + 1 * 360` re-adds the float residue
- * (-179.99999999999997 + 360 = 180.00000000000003), spilling the adjacent gap past
- * 180 and breaking the continuity invariant. Only when the exact value would spill
- * past 180 is the element placed at the running position, clamped so the realised
- * gap honours the |step| ≤ 180 bound: the addition `prevUnwrapped + step` itself
- * rounds (for the ring [ε, -180, 0] the third vertex lands at
- * 179.99999999999997 + 180, which rounds *up* to 360, a gap of 180.00000000000003),
- * so {@link clampGapToStep} nudges it back toward `prevUnwrapped` by the few ULPs
- * needed. The next element is again computed from its own input longitude, so
- * this fallback does not carry drift forward.
+ * 唯一の例外は、ほぼ反対側にある 2 点の組み合わせである。
+ * 例えば生の差が -179.99999999999997 の場合、日付変更線で -180 を +180 とする符号規則により、
+ * 最小の符号付き経度差はちょうど +180 になる。しかし `lon + 1 * 360` を計算すると浮動小数点の誤差が
+ * 残り、-179.99999999999997 + 360 = 180.00000000000003 となって隣接する差が 180 を超え、
+ * 連続性の条件が崩れる。`lon + turns * 360` に置くと直前の要素との差が 180 を超える場合に限り、
+ * 累積位置を採用し、実際の差が |step| ≤ 180 を満たすように制限する。`prevUnwrapped + step` の加算自体も
+ * 丸められるためである。例えばリング [ε, -180, 0] では、3 つ目の頂点が 179.99999999999997 + 180
+ * から 360 に切り上げられ、差が 180.00000000000003 になる。
+ * そこで {@link clampGapToStep} で必要な数 ULP だけ `prevUnwrapped` 側へ戻す。
+ * 次の要素は再び自身の入力経度から計算するため、この代わりの処理による誤差は以降へ伝播しない。
  */
 export function unwrapLonSequence(lons: readonly number[]): number[] {
   const out: number[] = [];
@@ -103,14 +94,14 @@ export function unwrapLonSequence(lons: readonly number[]): number[] {
       prevUnwrapped = lon;
       continue;
     }
-    // The continuous step equals the canonical shortest signed delta, whose
-    // magnitude is clamped to ≤ 180 by shortestLonDeltaDeg.
+    // 連続した値に直すときの移動量は、shortestLonDeltaDeg が絶対値 180 以下に収めて返す最小の符号
+    // 付き経度差とする。
     const step = shortestLonDeltaDeg(prevRaw, lon);
     const running = prevUnwrapped + step;
-    // The input longitude plus whole turns (the input itself when no turn is needed).
+    // 入力の経度に整数周分を加えた値。周回の補正が不要な場合は入力値そのものになる。
     const exact = lon + Math.round((running - lon) / FULL_TURN) * FULL_TURN;
-    // Near-antipodal fallback: correct the float-rounding spill so the realised
-    // adjacent gap never exceeds |step| (and therefore never exceeds 180).
+    // ほぼ反対側にある 2 点向けの代わりの処理。丸め誤差のはみ出しを補正し、実際の隣接差が |step|
+    // および 180 を超えないようにする。
     const unwrapped =
       Math.abs(exact - prevUnwrapped) <= HALF_TURN
         ? exact
@@ -123,97 +114,87 @@ export function unwrapLonSequence(lons: readonly number[]): number[] {
 }
 
 /**
- * Unwrap a CLOSED ring of longitudes into the continuous run with the SMALLEST
- * longitude span (max − min), making the implicit closing edge (last → first) as
- * continuous as the input topology allows — the start-vertex independence
- * {@link unwrapLonSequence} cannot give on its own (audit root cause B).
+ * 閉じたリングの経度列を、経度の幅（max − min）が最小になる連続した値に直す。
+ * これにより、暗黙に閉じる辺（末尾から先頭）も含めて入力の接続関係が許す範囲で連続させる。
+ * {@link unwrapLonSequence} 単体では得られない開始頂点への非依存性を実現する（監査の根本原因 B）。
  *
- * WHY a separate closed variant (技術方針 R3 / 単一真実源): {@link unwrapLonSequence}
- * anchors the run at the FIRST element and never sees the closing edge. For a SIMPLE
- * (net-winding-zero) ring whose first vertex is not at the seam crossing, the open
- * unwrap can push the crossing into the closing edge and inflate the run's span by a
- * full turn, so a consumer that closes the ring (shoelace area, polygon clipping,
- * bbox) reads a false ~360° horizontal extent and mis-builds the shape. This variant
- * does NOT re-implement the ±360° step rule (that stays in `shortestLonDeltaDeg`): it
- * picks the ROTATION of the cyclic vertex list whose forward unwrap minimizes the
- * span — the rotation that does NOT absorb the crossing into its closing edge — then
- * un-rotates the values back to the original vertex order.
+ * 閉じたリング専用の関数を用意する理由（技術方針 R3、単一真実源）: {@link unwrapLonSequence} は先頭
+ * 要素を基準にし、閉じる辺を参照しない。周回数が合計 0 の単純なリングで開始頂点が日付変更線の交差
+ * 位置にない場合、開いた列向けの変換では交差が閉じる辺へ押し出され、幅が 1 周分膨らむことがある。
+ * その結果、靴紐の公式による面積計算、面情報の切り抜き、外接矩形の算出のようにリングを閉じて扱う
+ * 呼び出し側が、誤った約 360° の横幅を読んで形状を壊す。
+ * この関数は ±360° の移動規則を再実装せず、`shortestLonDeltaDeg` に任せる。
+ * 循環する頂点列の開始位置を回転させながら、順方向に連続化したときの幅が最小になる位置（交差が
+ * 閉じる辺に入らない位置）を選び、その値を元の頂点順へ戻す。
  *
- * SCOPE / HONEST LIMIT (Codex root-cause review #1): for a SIMPLE ring (the sum of
- * cyclic shortest-deltas is ~0) every rotation lifts to the SAME planar polygon up to
- * a whole-turn translation, so the minimal-span rotation is genuinely continuous as a
- * cycle. For a ring with NONZERO net winding (it truly circles a pole; the cyclic
- * shortest-deltas sum to a nonzero multiple of 360°) NO unwrap can make every edge
- * ≤ 180° — that winding is intrinsic and must show up on SOME edge. This variant then
- * just relocates the unavoidable winding to the minimal-span placement; it does not
- * (and cannot) erase it. Such pole-encircling rings are out of the editor's domain
- * (a face is a bounded simple polygon), so minimal-span is the correct, stable choice
- * for every input the geometry pipeline actually produces.
+ * 範囲と限界（Codex 根本原因レビュー #1）: 単純なリングでは各辺の最小の符号付き経度差の合計がほぼ 0
+ * になるため、どの開始位置を選んでも整数周の平行移動を除いて同じ平面ポリゴンになる。
+ * したがって幅最小の開始位置は、閉路全体として連続になる。
+ * 一方、極を実際に取り囲むリングのように周回数の合計が 0 でない場合、各辺の最小の符号付き経度差の
+ * 合計は 360° の非零の倍数になる。このときはどの変換をしてもすべての辺を 180° 以下にできない。
+ * 周回は形状に固有のものであり、いずれかの辺に必ず現れる。
+ * この関数はその避けられない周回を幅最小の位置へ移すだけであり、消すことはできない。
+ * 極を取り囲むリングはエディタの対象外（面情報は有界な単純ポリゴン）であるため、
+ * ジオメトリ処理が実際に生成するすべての入力に対して、幅最小の選択は正しく安定した結果になる。
  *
- * VALID DOMAIN (契約, Codex adversarial review): every longitude the domain can
- * legitimately hand this function is bounded by the persisted-coordinate contract —
- * `coordinateSchema` / `createCoordinate` both reject |scalar| >
- * MAX_COORDINATE_MAGNITUDE ≈ 9.0072e8° (domain/coordinate.ts), so contract-interior
- * input is always far below {@link CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD}. Within that
- * contract, the O(n) prefix-sum span measurement below and the old per-rotation
- * measurement differ only by the OLD implementation's own accumulation rounding
- * (a few ULPs at ≤ 9e8 — orders of magnitude under SPAN_EPSILON), and the prefix-sum
- * measurement is the numerically BETTER-conditioned of the two (a sum of small
- * bounded deltas vs accumulation at large absolute value). If a near-tie were ever
- * decided differently, competing minimal-span rotations of a simple ring are
- * whole-turn equivalent, and the caller (`seam.unwrapRingClosed`) re-anchors the run
- * by whole turns anyway — the final geometry is unaffected. Contract-EXTERIOR input
- * (|lon| beyond the threshold, or non-finite) instead falls back to the exhaustive
- * search so the output stays exactly the pre-optimisation behaviour (正確性優先;
- * see {@link CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD}).
+ * 有効な入力範囲（契約、Codex 敵対的レビュー）: ドメインから正規に渡される経度は、
+ * 永続化座標の契約で上限が決まっている。`coordinateSchema` と `createCoordinate`
+ * （domain/coordinate.ts）はともに |scalar| > MAX_COORDINATE_MAGNITUDE（約 9.0072e8°）を
+ * 拒否するため、契約内の入力は常に {@link CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD} を大きく下回る。
+ * この範囲では、下記の O(n) の累積和による幅の計測と従来の回転ごとの計測の差は、
+ * 従来実装自身の累積丸め誤差（9e8 以下で数 ULP であり、SPAN_EPSILON より何桁も小さい）に限られる。
+ * しかも、小さな有界の差分を足す累積和の方が、大きな絶対値で累積する従来の方法より数値的に
+ * 安定している。仮にほぼ同率の比較で別の開始位置が選ばれたとしても、単純なリングの幅最小の
+ * 候補どうしは整数周の違いで等価であり、呼び出し側の `seam.unwrapRingClosed` が整数周で基準位置を
+ * 合わせ直すため、最終的な形状には影響しない。契約外の入力（|lon| がしきい値を超える値、
+ * または非有限値）では、正確性を優先して全探索の代わりの処理へ切り替える。
+ * これにより最適化前と完全に同じ出力を保つ。詳細は {@link CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD} を
+ * 参照する。
  *
- * Degenerate rings (< 3 elements have no closing edge distinct from the open run)
- * delegate straight to {@link unwrapLonSequence}. Pure; input never mutated.
+ * 要素数が 3 未満のつぶれたリングには開いた列と区別できる閉じる辺がないため、
+ * そのまま {@link unwrapLonSequence} へ委譲する。純粋関数であり、入力配列は変更しない。
  */
 export function unwrapClosedLonSequence(lons: readonly number[]): number[] {
   const n = lons.length;
   if (n < 3) return unwrapLonSequence(lons);
 
-  // DEFENSIVE FALLBACK (Codex HIGH finding): at extreme magnitudes (e.g. 1e18, where
-  // one double ULP is 128°) the old search — which measured spans AFTER unwrapping at
-  // the large absolute value, clampGapToStep included — can select a different
-  // rotation than the exact small prefix sums below, changing the output. Such input
-  // is far outside the persistence contract (±MAX_COORDINATE_MAGNITUDE ≈ 9.0072e8),
-  // so rather than perturb contract-interior performance we route it to the verbatim
-  // pre-optimisation O(n²) search. `!(|v| <= T)` also catches NaN / ±Infinity, so
-  // every pathological ring reproduces the old code's output exactly.
+  // 防御的な代わりの処理（Codex HIGH 指摘）。1e18 のように極端に大きな値（倍精度浮動小数点の 1 ULP
+  // が 128° になる）では、大きな絶対値のまま連続化と clampGapToStep を適用した後に幅を測っていた
+  // 従来の探索と、下記の小さな累積和とで異なる開始位置が選ばれ、出力が変わることがある。
+  // このような入力は永続化契約（±MAX_COORDINATE_MAGNITUDE 約 9.0072e8）を大きく外れている。
+  // 契約内の入力の性能に影響させないため、こうした入力だけを最適化前の O(n²) 全探索へそのまま流す。
+  // `!(|v| <= T)` は NaN や ±Infinity も捕捉するため、異常値を含むリングもすべて従来コードと完全に
+  // 同じ出力になる。
   for (const lon of lons) {
     if (!(Math.abs(lon) <= CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD)) {
       return closedUnwrapExhaustiveSearch(lons);
     }
   }
 
-  // Find the rotation whose continuous run has the smallest span (max − min). For a
-  // simple ring the minimal-span rotation is the one whose closing edge is NOT a seam
-  // jump (a crossing absorbed into an interior edge stays bounded by the shortest-delta
-  // rule; absorbed into the closing edge it inflates the span by a full turn). Ties
-  // (already-continuous rings) keep the earliest rotation, so rotation 0 — i.e. plain
-  // unwrapLonSequence order — wins when nothing crosses.
+  // 連続した値に直したときの幅（max − min）が最小になる開始位置を探す。
+  // 単純なリングでは、幅最小の開始位置は閉じる辺で日付変更線をまたがない回転である。
+  // 内側の辺に交差がある場合は最小の符号付き経度差の規則で抑えられるが、閉じる辺に交差が入ると幅が
+  // 1 周分膨らむ。すでに連続しているリングなどで同率になった場合は最初の位置を保つため、
+  // 交差がなければ開始位置 0（通常の unwrapLonSequence の順序）が選ばれる。
   //
-  // PERF (O(n²) → O(n), derle 99k-vertex world): the previous implementation ran a
-  // full `unwrapLonSequence` (+ min/max scan) for EVERY one of the n rotations, so a
-  // single ring cost O(n²) — and this runs per ring in the display-resolution unwrap
-  // (`geo/seam.unwrapRingClosed` via `alignMultiPolygon`), which dominated the cold
-  // display-resolution time (a 9,661-vertex ring alone is ~93M ops). We instead
-  // observe that the continuous run for rotation `s` is the prefix sum of the CYCLIC
-  // shortest-delta step sequence started at `s`: with `P` the running prefix sum over
-  // the doubled step sequence, run value at position k is `P[s+k] − P[s]`, so
-  //   span(s) = max_{m∈[s, s+n-1]} P[m] − min_{m∈[s, s+n-1]} P[m]
-  // (the −P[s] cancels). All n windows' max and min come from ONE monotonic-deque
-  // sliding-window pass — O(n) total. Only the CHOSEN rotation is then materialised
-  // via the SAME `unwrapLonSequence` the old loop used, so the returned run is
-  // byte-for-byte what the previous implementation produced (the span search is the
-  // only thing that changed). Within the contract-bounded domain (see header + the
-  // fallback above) the span computed from raw step prefix sums differs from the old
-  // per-rotation `unwrapLonSequence` span by at most accumulated-rounding ULPs
-  // (≪ SPAN_EPSILON = 1e-6, itself ≪ a seam crossing's ~360° span gap), so the same
-  // rotation is selected; a would-be near-tie is anyway whole-turn-equivalent for the
-  // simple rings this handles and re-anchored identically by the caller.
+  // 性能改善（O(n²) → O(n)、derle の 99,000 頂点ワールド）。
+  // 従来の実装は n 通りすべての開始位置に対して `unwrapLonSequence` と最小・最大値の走査を毎回
+  // 実行していたため、1 リングあたり O(n²) かかっていた。
+  // この処理は表示時の座標解決（`alignMultiPolygon` 経由の `geo/seam.unwrapRingClosed`）で
+  // リングごとに呼ばれるため、初期表示の所要時間の大半を占めていた。
+  // 9,661 頂点のリング 1 つだけでも約 9,300 万回の操作になる。
+  // ここでは、開始位置 `s` から始まる連続した列が、循環する最小差分列の累積和であることを利用する。
+  // 2 周分の差分列に対する累積和を `P` とすると、位置 k の値は `P[s+k] − P[s]` となる。
+  // `−P[s]` は差を取ると消えるため、span(s) = max_{m∈[s, s+n-1]} P[m] − min_{m∈[s, s+n-1]} P[m] と
+  // 書ける。全 n 個の区間の最大値と最小値は、単調デックを用いたスライド最小・最大値の 1 回の走査
+  // （合計 O(n)）で求まる。その後、選んだ開始位置だけに対して従来と同じ `unwrapLonSequence` を
+  // 実行して結果を生成する。変更したのは幅の探索部分だけであるため、戻り値は従来の実装とバイト
+  // 単位で一致する。契約で制限された入力範囲（関数の冒頭の注釈と上の代わりの処理を参照）では、
+  // 生の差分累積和から求めた幅と従来の回転ごとの `unwrapLonSequence` による幅との差は、
+  // 高々累積の丸め誤差の数 ULP にすぎない。これは SPAN_EPSILON = 1e-6 よりはるかに小さく、
+  // SPAN_EPSILON も日付変更線をまたぐ際の約 360° の幅の差よりはるかに小さいため、
+  // 同じ開始位置が選ばれる。仮にほぼ同率になる場合でも、対象とする単純なリングでは整数周の違いで
+  // 等価であり、呼び出し側で同じように基準位置が合わせ直される。
   const steps = 2 * n - 1;
   const prefix = new Array<number>(steps);
   prefix[0] = 0;
@@ -234,11 +215,10 @@ export function unwrapClosedLonSequence(lons: readonly number[]): number[] {
     }
   }
 
-  // Materialise the winning rotation and un-rotate: place each unwrapped value back at
-  // its original index. For a simple ring the run is continuous as a cycle, so rotating
-  // the array of values back to original order keeps every edge (the original closing
-  // edge included) within the shortest-delta bound; for a winding ring the (intrinsic)
-  // winding edge is simply carried to its minimal-span position.
+  // 選ばれた開始位置で連続化した値を作り、元の頂点インデックスへ戻す。
+  // 単純なリングでは閉路として連続しているため、配列を元の順序へ戻しても元の閉じる辺を含むすべての
+  // 辺が最小の符号付き経度差の範囲に収まる。極を取り囲むなど周回が残るリングでは、
+  // その固有の周回を持つ辺が幅最小の位置へ移される。
   const rotated = new Array<number>(n);
   for (let k = 0; k < n; k += 1) rotated[k] = lons[(bestStart + k) % n]!;
   const bestRun = unwrapLonSequence(rotated);
@@ -250,29 +230,28 @@ export function unwrapClosedLonSequence(lons: readonly number[]): number[] {
 }
 
 /**
- * Longitude magnitude (degrees) above which {@link unwrapClosedLonSequence} abandons
- * the O(n) prefix-sum rotation search and falls back to the exhaustive O(n²) search
- * (the verbatim pre-optimisation algorithm), so contract-EXTERIOR input reproduces
- * the old output exactly (Codex adversarial review, HIGH finding: at e.g. 1e18 the
- * two span measurements can select different rotations).
+ * {@link unwrapClosedLonSequence} が O(n) の累積和による回転探索をやめ、最適化前の O(n²) 全探索へ
+ * 切り替える経度の絶対値のしきい値（度）。Codex 敵対的レビューの HIGH 指摘により、
+ * 1e18 などの契約外の入力で両方の幅計測が異なる開始位置を選ぶ可能性があるため、
+ * 従来と完全に同じ出力を再現する目的で設けている。
  *
- * 2^31 ≈ 2.147e9° — more than DOUBLE the persisted-coordinate contract bound
- * (`MAX_COORDINATE_MAGNITUDE` ≈ 9.0072e8°, enforced by both `createCoordinate` and
- * `coordinateSchema`), so no ring the domain can actually store or load ever takes
- * the fallback: contract-interior performance is unchanged, and the quadratic path
- * exists purely as a correctness belt for pathological direct callers.
+ * 2^31（約 2.147e9°）は、`createCoordinate` と `coordinateSchema` がともに検証する永続化座標の契約
+ * 上限（`MAX_COORDINATE_MAGNITUDE` 約 9.0072e8°）の 2 倍を超える。
+ * そのため、ドメインが実際に保存・読み込みできるリングはこの代わりの処理を通らない。
+ * 契約内の入力の性能は変わらず、O(n²) の経路は異常値を直接渡す呼び出し側に対する正しさの
+ * 保険としてのみ存在する。
  */
 export const CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD = 2 ** 31;
 
 /**
- * The ORIGINAL (pre-optimisation) closed unwrap: run {@link unwrapLonSequence} for
- * every rotation of the cyclic list, keep the smallest-span run (ties keep the
- * earliest rotation, per SPAN_EPSILON), and un-rotate it back to input order. O(n²).
- * Kept verbatim as the extreme-longitude fallback of {@link unwrapClosedLonSequence}
- * — at magnitudes beyond {@link CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD} its
- * large-absolute-value span measurement IS the contracted behaviour, so the fallback
- * must reproduce it byte-for-byte (it is also the brute-force reference the unit
- * tests compare the fast path against). Pure; input never mutated.
+ * 最適化前の閉じたリング向けの変換処理。循環する頂点列のすべての開始位置に対して
+ * {@link unwrapLonSequence} を実行し、SPAN_EPSILON に基づいて幅が最小になる結果（同率の場合は最初の
+ * 位置）を保持して元の順序へ戻す。計算量は O(n²)。{@link unwrapClosedLonSequence} において
+ * {@link CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD} を超える極端な経度が渡されたときの代わりの
+ * 処理として、そのまま残している。そのような範囲では大きな絶対値での幅計測が契約上の
+ * 振る舞いとなるため、バイト単位で同じ結果を再現する必要がある。
+ * 単体テストで高速な経路と比較するための総当たりの基準実装も兼ねる。
+ * 純粋関数であり、入力配列は変更しない。
  */
 function closedUnwrapExhaustiveSearch(lons: readonly number[]): number[] {
   const n = lons.length;
@@ -305,12 +284,13 @@ function closedUnwrapExhaustiveSearch(lons: readonly number[]): number[] {
 }
 
 /**
- * The per-window maximum (`wantMax`) or minimum of every length-`window` contiguous
- * window of `arr`, returned in window-start order (length `arr.length − window + 1`).
- * A monotonic index deque keeps the running extreme in amortised O(1) per element, so
- * the whole scan is O(arr.length) — the linear core that turns the closed-unwrap
- * rotation search from O(n²) into O(n). A head pointer (not `Array.shift`) drops
- * out-of-window indices so no per-pop reindex sneaks the cost back to O(n²). Pure.
+ * `arr` の長さ `window` のすべての連続区間について、`wantMax` が真なら最大値、
+ * 偽なら最小値を計算する。戻り値は区間の開始位置の順で、長さは `arr.length − window + 1` である。
+ * 単調なインデックスの両端キューで現在の極値を 1 要素あたり償却 O(1) で保持するため、
+ * 全体の走査は O(arr.length) になる。これにより、閉じたリングの経度を連続した値に直すときの回転
+ * 位置の探索が O(n²) から O(n) になる。区間から外れたインデックスは `Array.shift` ではなく先頭
+ * ポインタを進めて除く。削除ごとに配列の要素をずらす処理が入り、計算量が O(n²) に戻るのを
+ * 防ぐためである。純粋関数である。
  */
 function slidingWindowExtrema(
   arr: readonly number[],
@@ -318,7 +298,7 @@ function slidingWindowExtrema(
   wantMax: boolean,
 ): number[] {
   const out: number[] = [];
-  const dq: number[] = []; // indices into `arr`, values monotonic (front = extreme)
+  const dq: number[] = []; // `arr` のインデックスを対応する値が単調に並ぶように保持する両端キューであり、先頭が極値を指す。
   let head = 0;
   for (let i = 0; i < arr.length; i += 1) {
     const v = arr[i]!;
@@ -334,18 +314,19 @@ function slidingWindowExtrema(
   return out;
 }
 
-/** Span improvements below this (in degrees) are ignored, so a rotation is only
- * replaced when it is meaningfully tighter; this keeps the earliest (rotation-0)
- * placement for already-continuous rings and avoids reshuffling on sub-degree float
- * jitter. It does NOT make results input-jitter-invariant (a perturbed input can
- * still cross the threshold) — for identical IEEE inputs the choice is deterministic.
- * 1e-6 is far below any seam crossing's full-turn (360°) span difference. */
+/**
+ * この値未満の経度幅の改善は無視し、明確に狭くなる場合だけ回転位置を置き換える。単位は度である。
+ * これにより、すでに連続しているリングでは最初の配置である回転 0 を維持し、
+ * 1 度未満の浮動小数点の誤差による並び替えを防ぐ。ただし、入力の微小な誤差に対して結果が
+ * 不変になるわけではない。わずかに変わった入力がこのしきい値を超える可能性はある。
+ * 同じ IEEE の入力であれば、選択結果は決定論的になる。1e-6 は、日付変更線をまたぐときの 1 周
+ * 分である 360° の幅の差より十分に小さい。
+ */
 const SPAN_EPSILON = 1e-6;
 
 /**
- * The double immediately adjacent to `x` in the direction of `toward`
- * (the IEEE-754 "next representable value"). Used to nudge an accumulated
- * longitude back by the minimum possible amount.
+ * `x` から `toward` の方向に隣接する倍精度浮動小数点数、すなわち IEEE-754 における次に表現可能な
+ * 値を返す。累積した経度を可能な最小量だけ戻すために使う。
  */
 function nextToward(x: number, toward: number): number {
   if (x === toward || Number.isNaN(x) || Number.isNaN(toward)) {
@@ -355,13 +336,13 @@ function nextToward(x: number, toward: number): number {
   view.setFloat64(0, x);
   let bits = view.getBigUint64(0);
   if (x === 0) {
-    // ±0: step to the smallest subnormal on the `toward` side.
+    // ±0 の場合は、`toward` 側で最小の非正規化数へ進める。
     bits = toward > 0 ? 1n : (1n << 63n) | 1n;
   } else if (x > 0 === toward > x) {
-    // Moving away from zero (toward has larger magnitude on the same side).
+    // `toward` が同じ符号で絶対値が大きい側にあるため、0 から離れる向きに移動する。
     bits += 1n;
   } else {
-    // Moving toward zero.
+    // 0 に近づく向きに移動する。
     bits -= 1n;
   }
   view.setBigUint64(0, bits);
@@ -369,14 +350,14 @@ function nextToward(x: number, toward: number): number {
 }
 
 /**
- * Given an accumulated value `unwrapped = prev + step` whose *intended* gap from
- * `prev` is `maxGap` (= |step|, ≤ 180), return the closest double to `unwrapped`
- * whose realised gap `|result - prev|` does not exceed `maxGap`. Float rounding of
- * the addition can make the realised gap exceed `maxGap` by a handful of ULPs;
- * we nudge `result` one ULP at a time toward `prev` until the bound holds. The
- * loop is bounded (a sum of two doubles is at most ~1 ULP off, so 1-2 steps
- * suffice; the cap is a safety belt, never a silent give-up — if it were ever
- * hit the value is already the closest representable one under the bound).
+ * 累積値 `unwrapped = prev + step` と `prev` の意図した差を `maxGap` とする。
+ * `maxGap` は `|step|` に等しく、180 以下である。実際の差 `|result - prev|` が `maxGap` を超えない
+ * 範囲で、`unwrapped` に最も近い倍精度浮動小数点数を返す。
+ * 加算時の丸め誤差によって、実際の差が `maxGap` を数 ULP 超えることがある。
+ * そのため、条件を満たすまで `result` を `prev` の向きに 1 ULP ずつずらす。
+ * 2 つの倍精度浮動小数点数の和の誤差は大きくても 1 ULP 程度であるため、通常は 1〜2 回で収束する。
+ * ループの上限は安全策であり、条件未達のまま処理を打ち切るためのものではない。
+ * 仮に上限に達しても、その値は上限を満たす最も近い表現可能な値になっている。
  */
 function clampGapToStep(prev: number, unwrapped: number, maxGap: number): number {
   let result = unwrapped;
