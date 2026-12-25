@@ -103,6 +103,15 @@ async function tryToClose(app: AppBench): Promise<void> {
   await app.key('Escape');
 }
 
+/** ブラウザは、押せなくなった部品から焦点を外す。jsdom は外さないので、押す前に外しておく。 */
+function dropFocus(): void {
+  act(() => {
+    screen.getByTestId('settings-dialog').focus();
+    screen.getByTestId('settings-dialog').blur();
+  });
+  expect(document.activeElement).toBe(document.body);
+}
+
 describe('B602: 世代の数を減らす確認の間は、設定のほかの操作を受け付けない', () => {
   it('［適用］でも［保存］でも、ほかと同じ確認の画面が出て、設定の部品はどれも操作できない', async () => {
     const { app, writes } = await mount();
@@ -146,12 +155,15 @@ describe('B602: 書き込みを待つ間は、設定の操作を受け付けな�
     const { app, writes, answer } = await mount();
     await openSettings(app, 'settings-tab-backup');
     type(generations(), '3');
+    dropFocus();
     await app.click('settings-save');
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: BACKUP_SETTINGS_STRINGS.shrinkConfirmYes }));
     });
     await app.flush();
     expect(screen.queryByRole('alertdialog')).toBeNull();
+    // 確認が消えても操作は止まったまま。焦点が後ろの画面へ出ると、Tab で後ろの部品へ進めてしまう。
+    expect(screen.getByTestId('settings-dialog')).toContainElement(document.activeElement as HTMLElement);
     expect(writes).toEqual([expect.objectContaining({ backupGenerations: 3 })]);
     expect(operable()).toEqual([]);
     await tryToClose(app);
@@ -164,14 +176,6 @@ describe('B602: 書き込みを待つ間は、設定の操作を受け付けな�
     const { app, answer } = await mount();
     await openSettings(app, 'settings-tab-backup');
     type(interval(), '8');
-    // ブラウザは、押せなくなった部品から焦点を外す。jsdom は外さないので、押す前に外しておく。
-    const dropFocus = (): void => {
-      act(() => {
-        screen.getByTestId('settings-dialog').focus();
-        screen.getByTestId('settings-dialog').blur();
-      });
-      expect(document.activeElement).toBe(document.body);
-    };
     dropFocus();
     await app.click('settings-save');
     // 待つ間の Tab は設定の画面から出ない（後ろの画面の部品へ進まない）。
