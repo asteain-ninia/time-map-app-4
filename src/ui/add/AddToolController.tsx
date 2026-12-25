@@ -845,6 +845,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     ctrlKey: boolean;
   } | null>(null);
   const moveFrameRef = useRef<number | null>(null);
+  // 未処理の移動とは別に、地図上にいる最後のカーソルを覚える。
+  // Ctrlだけが変わってもこの位置の予告を解き直す。
+  const lastPointerRef = useRef<typeof pendingMoveRef.current>(null);
 
   const onMapPointerDown = useCallback(
     (e: { clientX: number; clientY: number; button?: number; ctrlKey?: boolean }) => {
@@ -860,6 +863,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         moveFrameRef.current = null;
       }
       pendingMoveRef.current = null;
+      lastPointerRef.current = { clientX: e.clientX, clientY: e.clientY, ctrlKey: e.ctrlKey === true };
       // **待機からの 1 点目で作図を始める**（D3）。`start` は写しも同じ入力の中で
       // 更新するので、続けて `placeAt` を呼んでよい。
       if (armed && activeKind !== null) add.start(activeKind);
@@ -875,47 +879,80 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 許容 50px のときは 1 移動あたり 0.57ms（既定 12px では 0.08ms）を実測しており、
   // 高頻度のマウスでは取りこぼしのない範囲で無駄が積み上がる。**最後の 1 件だけ**を
   // 次の描画フレームで処理すれば、見え方は変わらないまま呼び出し回数が画面の更新回数に揃う。
-  const previewAt = add.preview;
-  useEffect(() => {
-    // 道具を降りる・部品が外れる全経路で予約を捨てる（教訓 5.2）。
-    return () => {
-      if (moveFrameRef.current !== null) cancelAnimationFrame(moveFrameRef.current);
-      moveFrameRef.current = null;
-      pendingMoveRef.current = null;
-    };
+  const previewAtRef = useRef(add.preview);
+  previewAtRef.current = add.preview;
+  const screenToWorldRef = useRef(screenToWorld);
+  screenToWorldRef.current = screenToWorld;
+
+  const dropPendingPreview = useCallback(() => {
+    if (moveFrameRef.current !== null) cancelAnimationFrame(moveFrameRef.current);
+    moveFrameRef.current = null;
+    pendingMoveRef.current = null;
+    lastPointerRef.current = null;
   }, []);
+  useEffect(() => dropPendingPreview, [dropPendingPreview]);
+  useEffect(() => {
+    if (add.phase !== ADD_PHASE.Drawing) dropPendingPreview();
+  }, [add.phase, dropPendingPreview]);
+
+  const schedulePreview = useCallback((last: NonNullable<typeof pendingMoveRef.current>) => {
+    lastPointerRef.current = last;
+    pendingMoveRef.current = last;
+    if (moveFrameRef.current !== null) return;
+    moveFrameRef.current = requestAnimationFrame(() => {
+      moveFrameRef.current = null;
+      const pending = pendingMoveRef.current;
+      pendingMoveRef.current = null;
+      if (pending === null) return;
+      previewAtRef.current(screenToWorldRef.current(pending.clientX, pending.clientY), pending.ctrlKey);
+    });
+  }, []);
+  // 点を戻したあと、前の点列の吸着予告・断りがそのまま残らないようにする。
+  // 通常の配置後は従来どおり次の移動を待つ。地図外では再計算しない。
+  const countForPreview = add.session?.vertices.length ?? 0;
+  const previousCountForPreview = useRef(countForPreview);
+  useEffect(() => {
+    const decreased = countForPreview < previousCountForPreview.current;
+    previousCountForPreview.current = countForPreview;
+    const last = lastPointerRef.current;
+    if (decreased && add.phase === ADD_PHASE.Drawing &&
+      last !== null && pendingRef.current === null) schedulePreview(last);
+  }, [countForPreview, add.phase, schedulePreview]);
+
   const onMapPointerMove = useCallback(
     (e: { clientX: number; clientY: number; ctrlKey?: boolean }) => {
       if (add.phase !== ADD_PHASE.Drawing) return;
-      pendingMoveRef.current = {
-        clientX: e.clientX,
-        clientY: e.clientY,
-        ctrlKey: e.ctrlKey === true,
-      };
-      if (moveFrameRef.current !== null) return; // すでに次のフレームを予約済み。
-      moveFrameRef.current = requestAnimationFrame(() => {
-        moveFrameRef.current = null;
-        const last = pendingMoveRef.current;
-        pendingMoveRef.current = null;
-        if (last === null) return;
-        previewAt(screenToWorld(last.clientX, last.clientY), last.ctrlKey);
-      });
+      schedulePreview({ clientX: e.clientX, clientY: e.clientY, ctrlKey: e.ctrlKey === true });
     },
-    [add.phase, previewAt, screenToWorld],
+    [add.phase, schedulePreview],
   );
 
-  // **ポインタが地図を出たら、カーソルを追う仮の頂点と辺を消す**（B338。所有者の答え 2026-12-11 の問 23）。
-  // 予約されているカーソル移動を先に捨てる ―― 残すと、出た後の描画フレームで下見が戻る。地図へ戻れば
-  // 次の移動がまた出す。
+  // ポインタが地図を出たら予約も最後の位置も捨てる（B338）。Ctrlで下見を戻さない。
   const clearPreviewOnLeave = add.clearPreview;
   const onMapPointerLeave = useCallback(() => {
-    if (moveFrameRef.current !== null) {
-      cancelAnimationFrame(moveFrameRef.current);
-      moveFrameRef.current = null;
-    }
-    pendingMoveRef.current = null;
+    dropPendingPreview();
     clearPreviewOnLeave();
-  }, [clearPreviewOnLeave]);
+  }, [dropPendingPreview, clearPreviewOnLeave]);
+
+  useEffect(() => {
+    if (add.phase !== ADD_PHASE.Drawing) return;
+    const onControl = (e: KeyboardEvent) => {
+      const last = lastPointerRef.current;
+      if (e.key !== 'Control' || last === null || last.ctrlKey === e.ctrlKey ||
+        pendingRef.current !== null) return;
+      // 同じフレームに先のpointermoveがあっても、キーの現在値が最後の値になる。
+      // キー自体は横取りしない。配置は引き続きクリック自身のctrlKeyで判断。
+      schedulePreview({ ...last, ctrlKey: e.ctrlKey });
+    };
+    window.addEventListener('keydown', onControl, true);
+    window.addEventListener('keyup', onControl, true);
+    window.addEventListener('blur', onMapPointerLeave);
+    return () => {
+      window.removeEventListener('keydown', onControl, true);
+      window.removeEventListener('keyup', onControl, true);
+      window.removeEventListener('blur', onMapPointerLeave);
+    };
+  }, [add.phase, schedulePreview, onMapPointerLeave]);
 
   // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。
   const {
@@ -967,10 +1004,18 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       // 切ったのに琥珀の輪が残ると「切ったのに効いている」と読める ―― そのときカーソルは
       // ポップオーバーの上なので、次の移動まで自然には消えない。
       clearPreviewSnap();
+      // キーボードで設定を変え、カーソルが地図に残っているなら次の移動を待たない。
+      const last = lastPointerRef.current;
+      if (last !== null && pendingRef.current === null) schedulePreview(last);
     },
-    [store, clearPreviewSnap],
+    [store, clearPreviewSnap, schedulePreview],
   );
-  const toggleGridSnap = add.toggleGridSnap;
+  const changeGridSnap = add.toggleGridSnap;
+  const toggleGridSnap = useCallback((on: boolean) => {
+    changeGridSnap(on);
+    const last = lastPointerRef.current;
+    if (last !== null && pendingRef.current === null) schedulePreview(last);
+  }, [changeGridSnap, schedulePreview]);
   const gridSnap = add.session?.gridSnap;
 
   // 設定欄（吸着 ▾）。差し込みは登録ごとの印で所有権を見るので、道具が入れ替わっても
