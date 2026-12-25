@@ -429,10 +429,18 @@ async function runSave(
     // （以後の一覧は新しい保存先の世代、名前を付けて保存の既定も付けない）。
     deps.restoredSource.set(undefined);
   }
-  // Strip the internal `backup` field before returning over IPC (contract shape).
-  return result.ok
-    ? { ok: true, path: result.path }
-    : { ok: false, reason: 'write-failed', message: result.message };
+  if (!result.ok) return { ok: false, reason: 'write-failed', message: result.message };
+  // バックアップの失敗は保存の失敗にしない（本体は書けている）。理由は診断ログに残し、世代を作れなかった
+  // ときだけ画面へ伝える（B612）。ログの書き込みは待たない（保存の返事を遅らせない。失敗も飲み込む）。
+  const { backup } = result;
+  if (backup.ok) return { ok: true, path: result.path };
+  void handleAppendLog(deps, {
+    level: 'warning',
+    message: backup.created ? SHELL_MAIN_STRINGS.logBackupNotPruned : SHELL_MAIN_STRINGS.logBackupNotCreated,
+    recordedAtMs: deps.saveEnv.now(),
+    context: { cause: backup.message },
+  });
+  return backup.created ? { ok: true, path: result.path } : { ok: true, path: result.path, backupFailed: true };
 }
 
 /** Load: open a dialog, read bytes, route through the Zod boundary (FR-105). */

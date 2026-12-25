@@ -173,7 +173,8 @@ export interface SaveRequest {
 
 /** Outcome of a save (atomic write). Discriminated so failure is explicit. */
 export type SaveResponse =
-  | { readonly ok: true; readonly path: string }
+  // `backupFailed`: 保存はできたが、バックアップの世代を作れなかった（B612）。作れたら付かない。
+  | { readonly ok: true; readonly path: string; readonly backupFailed?: true }
   // User dismissed the save/Save-As dialog: not an error, not a success.
   | { readonly ok: false; readonly reason: 'cancelled' }
   | { readonly ok: false; readonly reason: 'write-failed'; readonly message: string };

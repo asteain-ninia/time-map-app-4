@@ -47,6 +47,7 @@ import {
   type IssuedBackup,
   type PendingLoadEntry,
 } from './ipc-handlers';
+import { SHELL_MAIN_STRINGS } from './strings';
 import type { SaveEnv } from '../io/save';
 
 const baseMap = new Uint8Array([1, 2, 3]);
@@ -187,6 +188,50 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
   };
   return { deps, disk, saveCalls };
 }
+
+describe('B612: 保存はできてバックアップが作れなかったとき', () => {
+  /** 保存先は書けるが、世代の写し（または古い世代の削除）だけが失敗する環境。 */
+  function failing(fail: Partial<IpcDeps['saveEnv']['backupFs']>, overrides: Partial<IpcDeps> = {}) {
+    const made = makeDeps(overrides);
+    const { saveEnv } = made.deps;
+    return { ...made, deps: { ...made.deps, saveEnv: { ...saveEnv, backupFs: { ...saveEnv.backupFs, ...fail } } } };
+  }
+  const copyFile = async (): Promise<void> => { throw new Error('ENOSPC'); };
+
+  it('保存は成功として返し、作れなかったことを応答と診断ログに残す', async () => {
+    const { deps, disk } = failing({ copyFile });
+    expect(await handleSave(deps, makeSaveReq())).toEqual({ ok: true, path: '/d/new.gimoza', backupFailed: true });
+    expect(disk.has('/d/new.gimoza')).toBe(true);
+    expect(deps.appendDiagnosticLog).toHaveBeenCalledTimes(1);
+    expect(deps.appendDiagnosticLog).toHaveBeenCalledWith(expect.objectContaining({
+      level: 'warning',
+      message: SHELL_MAIN_STRINGS.logBackupNotCreated,
+      context: { cause: 'ENOSPC' },
+    }));
+  });
+
+  it('古い世代を削除できなかっただけなら、診断ログにだけ残す', async () => {
+    const { deps } = failing({ remove: async () => { throw new Error('EBUSY'); } }, { maxGenerations: 1 });
+    expect(await handleSave(deps, makeSaveReq())).toEqual({ ok: true, path: '/d/new.gimoza' });
+    expect(await handleSave(deps, makeSaveReq())).toEqual({ ok: true, path: '/d/new.gimoza' });
+    expect(deps.appendDiagnosticLog).toHaveBeenCalledTimes(1);
+    expect(deps.appendDiagnosticLog).toHaveBeenCalledWith(expect.objectContaining({
+      message: SHELL_MAIN_STRINGS.logBackupNotPruned,
+      context: { cause: 'EBUSY' },
+    }));
+  });
+
+  it('診断ログに書けなくても、保存の結果は変わらない', async () => {
+    const { deps } = failing({ copyFile }, { appendDiagnosticLog: vi.fn(async () => { throw new Error('log'); }) });
+    expect(await handleSave(deps, makeSaveReq())).toEqual({ ok: true, path: '/d/new.gimoza', backupFailed: true });
+  });
+
+  it('バックアップが作れたら、診断ログに書かない', async () => {
+    const { deps } = makeDeps();
+    expect(await handleSave(deps, makeSaveReq())).toEqual({ ok: true, path: '/d/new.gimoza' });
+    expect(deps.appendDiagnosticLog).not.toHaveBeenCalled();
+  });
+});
 
 describe('IPC channel names come from the shared contract (受け入れ基準4)', () => {
   it('registers exactly one handler per invoke channel (no drift)', () => {
