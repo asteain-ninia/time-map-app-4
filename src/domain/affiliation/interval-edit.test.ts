@@ -39,7 +39,6 @@ import {
   editFeatureInterval,
   emptyAggregateIntervals,
   planEnding,
-  tailEmptyCuts,
   syncAggregateChildIds,
   visibleRestoredChildren,
 } from './interval-edit';
@@ -539,12 +538,10 @@ describe('手直し 3 回目 — 途切れずに続く記録をまとめて終�
     expect(checkConsistency({ histories: result.histories } as unknown as DomainProject, calendar).inconsistencies).toEqual([]);
   });
 
-  it('締め C: 最初から子が居ない集約地物・途中だけ空の集約地物は終わらせない', () => {
+  it('下位領域の居ない区間: 途中だけ居ない集約地物はその区間、一度も持たない集約地物は空（締め C）', () => {
     const lonely: readonly FeatureHistory[] = aligned([
       { featureId: fid('L'), series: { entries: [entryOf('L', 1000, [aggregate('L', [])], [])] } },
     ]);
-    // 編集の前から子が居ない（関係の無い編集）なら触らない。
-    expect(tailEmptyCuts(lonely, fid('L'), calendar, lonely)).toEqual([]);
     expect(emptyAggregateIntervals(lonely, fid('L'), calendar)).toEqual([]);
     // 途中だけ空: a は [1200,1300)、b は 1400 から F の子。1300〜1400 年だけ子が居ない。
     const a = leafTile('a', 0, 0, 10, 10, 'F');
@@ -554,7 +551,6 @@ describe('手直し 3 回目 — 途切れずに続く記録をまとめて終�
       { featureId: fid('a'), series: { entries: [entryOf('a', 1200, [a.feature], a.vertices, 1300)] } },
       { featureId: fid('b'), series: { entries: [entryOf('b', 1400, [b.feature], b.vertices)] } },
     ]);
-    expect(tailEmptyCuts(middle, fid('F'), calendar, middle)).toEqual([]);
     expect(emptyAggregateIntervals(middle, fid('F'), calendar).map((iv) => [iv.start.year, iv.end?.year ?? null])).toEqual([
       [1300, 1400],
     ]);

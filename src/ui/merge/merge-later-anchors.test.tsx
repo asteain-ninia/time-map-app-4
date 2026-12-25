@@ -27,6 +27,7 @@ import {
   toMergeEditProposal,
 } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
+import { existenceIndexOf, existenceIntervals, existingSliceAt } from '../../domain/hierarchy/existence';
 import { checkConsistency, projectsEqual, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -64,13 +65,8 @@ function renamed(feature: Feature, name: string): Feature {
   return { ...feature, attributes: { ...feature.attributes, name } };
 }
 
-function featuresAt(root: DomainProject, year: number): Feature[] {
-  const out: Feature[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
-  }
-  return out;
+function featuresAt(root: DomainProject, year: number): readonly Feature[] {
+  return existingSliceAt(root.histories, Y(year), calendar).features;
 }
 
 function verticesAt(root: DomainProject, year: number): Vertex[] {
@@ -105,9 +101,11 @@ function rawParentAt(root: DomainProject, year: number, id: string): string | un
   return p === undefined ? undefined : String(p);
 }
 
+/** その年に存在する下位領域。上位領域の記録の一覧には、その年に存在しない地物も載る。 */
 function childIdsAt(root: DomainProject, id: string, year: number): string[] {
-  const f = byIdAt(root, year).get(id);
-  return f?.kind === 'aggregate' ? f.childIds.map(String).sort() : [];
+  const at = byIdAt(root, year);
+  const f = at.get(id);
+  return f?.kind === 'aggregate' ? f.childIds.map(String).filter((child) => at.has(child)).sort() : [];
 }
 
 function inconsistenciesOf(root: DomainProject): unknown[] {
@@ -559,7 +557,7 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
     expect(presentAt(next, 3000, ['L', 'M', 'RES1'])).toEqual(['RES1']);
   });
 
-  it('B264: 戻った国が新しく空になる区間の錨だけを切る', () => {
+  it('B264: 戻った国は、新しく空になる区間だけ存在しない', () => {
     // 3500 年に戻る R は、3600 年に S が終わると X だけになる。3700 年に Z が加わる。
     // 3200 年に R と X を結合して X が終わると、R の 3600〜3700 年だけが新しく空になる。
     const sh = leafTile('S', 0, 0, 10, 10, 'R');
@@ -585,9 +583,9 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
 
     const done = commitMerge(root, 3200, ['R', 'X']);
     const next = done.state;
-    const rSeries = next.histories.find((h) => h.featureId === fid('R'))!.series;
-    // 実効の断面では空の錨が残っても R は見えない。保存する生記録の区間を直接見る。
-    expect(rSeries.entries.map((entry) => [entry.start.year, entry.end?.year ?? null])).toEqual([
+    // 3600〜3700 年は、ただ 1 つの下位領域 X が合体で終わっているので、R も存在しない。
+    const spans = existenceIntervals(existenceIndexOf(next.histories, calendar), fid('R'));
+    expect(spans.map((iv) => [iv.start.year, iv.end?.year ?? null])).toEqual([
       [0, 3200],
       [3500, 3600],
       [3700, null],
@@ -818,9 +816,9 @@ describe('結合: 前から食い違いのある記録の一覧は、合体し�
     expect(inconsistenciesOf(next)).not.toEqual([]);
   });
 
-  it('B359: 切った上位領域の上位領域の一覧の食い違いは、合体した年より前の年では直さない', () => {
+  it('B359: 下位領域を全部失った上位領域の、さらに上の一覧の食い違いは、合体した年より前の年では直さない', () => {
     // 連合 W の一覧に国 U が載っていない食い違い。3200 年に U のただ 1 つの下位領域 N を R と合体すると
-    // U は下位領域を全部失って切られ、W の一覧は U の出入りだけを全部の年で揃える相手になる。
+    // U は下位領域を全部失って存在しなくなる。W の一覧は、合体した年より前では書かれたまま。
     const v = leafTile('V', 0, 40, 10, 10, 'W');
     const root = project([
       hist('W', [[1000, null, [aggregate('W', ['V'])], []]]),

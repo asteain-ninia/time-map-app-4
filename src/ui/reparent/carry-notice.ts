@@ -135,8 +135,8 @@ export function reparentCycleNotice(
 
 /**
  * 下位領域を全て失う集約地物が、後の年に存在しなくなる・再び現れることを言う文（年と種類ごとに 1 文。古い順）。
- * `plans` は、所属変更と形を無くす確定では確定の前後の存在の差から作った計画（`planEmptiedParents`・
- * `emptiedPlansAfterVanish`）、合体（結合）では確定と同じ計画（`planMergeEmptiedParents`）。`features` は確定の年の地物
+ * `plans` は、確定の前後の存在の差から作った計画（所属変更の `planEmptiedParents`・合体（結合）の
+ * `planMergeEmptiedParents`・形を無くす確定の `emptiedPlansAfterVanish`）。`features` は確定の年の地物
  * （名前を引く）、`at` は確定の年。
  *
  * 確定の年に存在しなくなること自体は呼び手が別の文で言う（所属変更・結ぶの板、形を無くす確認の同じ文）ので、
@@ -155,13 +155,17 @@ export function emptiedParentLines(
   const events: { readonly featureId: FeatureId; readonly at: TimePoint; readonly kind: Kind }[] = [];
   for (const p of plans) {
     let disappeared = false;
+    let previous = at;
     for (const iv of p.lost) {
       if (p.emptiedAtStart && compare(iv.start, at, calendar) === 0) {
         disappeared = true;
         continue;
       }
-      events.push({ featureId: p.featureId, at: iv.start, kind: disappeared ? 'again' : 'later' });
+      // 前に消えてから一度も戻っていない（あいだの年は確定の前から存在しない）なら、消えたままなので言わない。
+      const back = p.returns.some((r) => compare(previous, r, calendar) < 0 && compare(r, iv.start, calendar) <= 0);
+      if (!disappeared || back) events.push({ featureId: p.featureId, at: iv.start, kind: disappeared ? 'again' : 'later' });
       disappeared = true;
+      previous = iv.start;
     }
     for (const back of p.returns) events.push({ featureId: p.featureId, at: back, kind: 'returns' });
   }

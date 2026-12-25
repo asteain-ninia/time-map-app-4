@@ -20,8 +20,7 @@ import { createEditProposal, type EditProposal } from '../consistency/types';
 import { absorbRepeatedAnchorsAfterEdit } from '../affiliation/absorb-repeated-anchors';
 import type { AffiliationProposal } from '../affiliation/proposal';
 import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
-import { cutDormantRecordsOfMoved, cutOwnedSeries } from '../affiliation/direct-domain-records';
-import { mergeIntervals, subtractIntervals } from '../affiliation/series-intervals';
+import { cutDormantRecordsOfMoved } from '../affiliation/direct-domain-records';
 import { syncAggregateChildIds as syncAggregateChildIdsInHistories } from '../affiliation/interval-edit';
 import { AffiliationParentCycleError } from '../affiliation/parent-cycle-refusal';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
@@ -41,7 +40,7 @@ import { collectRawIds } from '../promotion/materialize-over-time';
 import { featureDisplayNameIn, featureRecordAtIn } from './containing-history';
 import { releaseMovedDirectDomains } from '../promotion/direct-domain-follow';
 import { anchorFor, withHistories, rewriteFeatureSnapshotAtTime } from './anchor-write';
-import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
+import { existenceIndexOf } from '../hierarchy/existence';
 import { materializeDestinationDirectDomain } from './parent-settle';
 
 // --- affiliation slice (U28 所属変更 → reparent + auto-prune over histories) --
@@ -109,34 +108,6 @@ export function toAffiliationEditProposal(
     throw new Error('U44: affiliation proposal has no target');
   }
   return createEditProposal(first, anchorTime, toAffiliationSnapshot(proposal));
-}
-
-/**
- * 新しく作った上位領域 `freshIds` の記録のうち、置き場 `underId` の記録が末端地物で、その上位領域が存在しない年の分を
- * 切る（末端地物を、存在しない集約地物の記録が指して残らないように）。切るものが無ければ `histories` を返す。
- */
-function cutAbsentYearsUnderLeaf(
-  histories: readonly FeatureHistory[],
-  freshIds: readonly FeatureId[],
-  underId: FeatureId,
-  calendar: Calendar,
-): readonly FeatureHistory[] {
-  const index = existenceIndexOf(histories, calendar);
-  const leafYears = mergeIntervals(
-    (index.spansOf.get(underId) ?? []).flatMap((s) => (s.kind === FEATURE_KIND.Leaf ? [s.interval] : [])),
-    calendar,
-  );
-  if (leafYears.length === 0) return histories;
-  let out = histories;
-  for (const id of freshIds) {
-    const cuts = subtractIntervals(leafYears, existenceIntervals(index, id), calendar);
-    const at = out.findIndex((h) => h.featureId === id);
-    const own = at >= 0 ? out[at] : undefined;
-    if (cuts.length === 0 || own === undefined) continue;
-    const series = cutOwnedSeries(own.series, id, cuts, calendar);
-    out = series === undefined ? out.filter((_, i) => i !== at) : out.map((h, i) => (i === at ? { featureId: id, series } : h));
-  }
-  return out;
 }
 
 /** 引き継ぎの計画に、輪になる年（{@link ParentCarryPlan.cycleAt}）があれば、年と名前を持たせて投げる。 */
@@ -332,6 +303,8 @@ export function applyAffiliationProposal(
   // 作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を持つ末端を黙って
   // 確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた
   // 文の断りに変える（`affiliation/direct-domain-refusal.ts`）。
+  // 移す国・新しく作った上位領域が、下位領域を失って存在しない年の行き先は、末端のまま残す（作り替えの 1 本が、その年の
+  // 記録を先に切る。技術方針 §6.19）。
   const movedIds = new Set<FeatureId>(snapshot.targetIds);
   // 元の上位領域から離れた直轄領（直轄領そのものを選んで移した）は、ふつうの末端地物にする
   // （B-2 の仮決定 30。印を持ったまま行き先の下に入ると、行き先の名前・色に揃えられて元の名前が黙って変わった）。
@@ -364,13 +337,9 @@ export function applyAffiliationProposal(
     const parentId = afterById.get(id)?.parentId;
     if (parentId !== undefined) touchedParents.add(parentId);
   }
-  const freshAggregates: FeatureId[] = [];
   for (const id of snapshot.createdIds) {
     const created = afterById.get(id);
-    if (created?.kind === FEATURE_KIND.Aggregate) {
-      touchedParents.add(id);
-      freshAggregates.push(id);
-    }
+    if (created?.kind === FEATURE_KIND.Aggregate) touchedParents.add(id);
     // 新しく作った上位領域の置き場（既存の上位領域）も、後の記録の子の並びを揃える（B160 の審査）。
     if (created?.parentId !== undefined && !createdSet.has(created.parentId)) touchedParents.add(created.parentId);
   }
@@ -385,11 +354,7 @@ export function applyAffiliationProposal(
   // 下に居るなら、その記録も同じ 1 本で集約地物 ＋ 直轄領に作り替える（作り替えないと「子を持つ末端」が残る）。
   // 直轄領は、行き先が前から持っているものがあれば使い回す（所有者の裁定 2026-11-03「直轄領を 1 つに保つ」）。
   // 末端へ戻る記録が無ければ何もしない。形が解けなければ、手順 3c と同じ断りで確定させない。
-  // - 子の並びを揃えた **後** に行う。新しく作った上位領域の記録は終わらせないので、置き場が末端へ戻る年に、下位領域が
-  //   先に居なくなって存在しない新しい上位領域の記録が、置き場を指して残る。作り替えは記録で下位領域を数えるので、
-  //   その年の置き場を集約地物 ＋ 直轄領にしてしまう。置き場が末端地物の記録の年のうち、新しく作った上位領域が存在
-  //   しない年は、先にその記録を切る（存続期間の編集が 1 枚の面に戻した年の、存在しない国の記録を切るのと同じ。
-  //   技術方針 §6.23）。置き場は末端のまま残る。
+  // - 子の並びを揃えた **後** に行う。
   // - 見る行き先は、移した地物の行き先と、新しく作った上位領域の置き場（どちらも既にある上位領域）。
   // - 触るのは確定の年から後に始まる記録だけ（前の年に「子を持つ末端」の記録が残っていても、今回は直さない）。
   // - 使い回す直轄領は **編集の前から** その行き先の直轄領だったもの。いま移した地物が別の上位領域の直轄領
@@ -400,9 +365,6 @@ export function applyAffiliationProposal(
     if (parentId !== undefined && !createdSet.has(parentId) && !promotedLeafIds.has(parentId)) {
       laterLeafParents.add(parentId);
     }
-  }
-  if (createdUnder !== undefined && laterLeafParents.has(createdUnder)) {
-    histories = cutAbsentYearsUnderLeaf(histories, freshAggregates, createdUnder, calendar);
   }
   for (const parentId of laterLeafParents) {
     histories = materializeDestinationDirectDomain(root, histories, parentId, movedIds, anchorTime, calendar, {

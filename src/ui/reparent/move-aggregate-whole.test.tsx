@@ -19,6 +19,7 @@ import { createBasicAttributes, createColorInfo, withName } from '../../domain/a
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createAggregateFeature, createLeafFeature, isDirectDomainLeaf, isTopLevelByUser, withAggregateChildIds, withAttributes, type Feature } from '../../domain/feature';
+import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import { buildForest } from '../../domain/hierarchy/forest';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
@@ -480,10 +481,10 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
     expect(issues(before)).toEqual([]);
     const { state } = mergeWithA(before, 'E', 1000);
     expect(issues(state)).toEqual([]);
-    expect(anchorsOf(state, 'E')).toEqual([0]);
+    expect(existenceIntervals(existenceIndexOf(state.histories, calendar), fid('E'))).toEqual([{ start: Y(0), end: Y(1000) }]);
   });
 
-  it('1500〜1600 年に空になった国を片付けても、連合 V が途切れる 1900〜2100 年の所属を残す', () => {
+  it('1500〜1600 年に国が空になっても、連合 V が途切れる 1900〜2100 年の所属を残す', () => {
     let root = move(START, ['W'], parentCreate({ name: 'V' }, parentNone), 0);
     const v = idNamed(root, 'V', 0);
     root = rename(root, v, 2100, '新V');
@@ -519,7 +520,7 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
     expect(recordedParent(before, 2000)).toBe(fid(v));
 
     const after = reopen(mergeWithA(before, r, 1000).state);
-    expect(recordedFeaturesAt(after, Y(1500)).find((f) => f.id === fid(r))).toBeUndefined();
+    expect(rows(after, 1500, 'R')).toEqual([]);
     expect(rows(after, 1600, 'R')).toEqual(['R＊→V']);
     const duringGap = buildForest(featuresAt(after, Y(2000)));
     expect(duringGap.byId.has(fid(v))).toBe(false);

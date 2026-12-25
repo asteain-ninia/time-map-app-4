@@ -1,4 +1,5 @@
-// 合体（結合）の結果地物が居る期間。確定（`editing/apply-merge-proposal.ts` の `applyMergeProposal`）が結果地物の終わりを書くのと、
+// 合体（結合）の結果地物が居る期間。確定（`editing/apply-merge-proposal.ts` の `applyMergeProposal`）が、末端地物どうしの合体で
+// 結果地物の終わりを書くのと（集約地物の結果地物には終わりを書かない。下位領域の居ない年に存在しないことは読む側が決める）、
 // 結ぶのダイアログの予告（`ui/shell/parent-absence-notice.ts`）が、確定の前の記録に当てて数える（教訓 5.26）。純粋。
 
 import { livePresence } from '../affiliation/interval-edit';

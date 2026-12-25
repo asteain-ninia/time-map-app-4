@@ -357,7 +357,7 @@ export function applyResolutionAt(
       const run = ownRunAt(state, adjustId, time, stop);
       if (run === undefined) return undefined;
       const until = nextSlice !== null && compareTime(time, nextSlice, calendar) < 0 ? earlierStop(run.until, nextSlice) : run.until;
-      return cutAdjustExistence(state, run.index, adjustId, [{ start: time, end: until }], time);
+      return cutAdjustExistence(state, run.index, adjustId, [{ start: time, end: until }]);
     }
     if (subtracted.kind !== 'ok') return undefined;
     // HB3-10 — WELD the trimmed boundary onto the vertices that are already there,
@@ -476,7 +476,7 @@ export function applyResolutionAt(
       if (together !== undefined && !together.partial.has(timeKeyOf(time))) {
         const covered = yield* coveredThroughRun(source, together, resolution, time, stop, withheld);
         if (covered !== NOT_JUDGED && covered !== false) {
-          const cut = cutAdjustExistence(source, covered.index, adjustId, [{ start: time, end: covered.until }], time);
+          const cut = cutAdjustExistence(source, covered.index, adjustId, [{ start: time, end: covered.until }]);
           if (cut !== undefined) {
             work = settleCoveredBorders(source, cut, together, adjustId, covered.years);
             continue;
@@ -1042,7 +1042,6 @@ function cutAdjustExistence(
   index: number,
   adjustId: FeatureId,
   lost: readonly TimeInterval[],
-  at: TimePoint,
 ): DomainRoot | undefined {
   const found = state.histories[index];
   if (found === undefined || found.featureId !== adjustId) return undefined;
@@ -1060,7 +1059,7 @@ function cutAdjustExistence(
   let histories: readonly FeatureHistory[] = state.histories.map((h, i) =>
     i === index ? { featureId: adjustId, series } : h);
   histories = withoutOwnerlessHistory(histories, adjustId);
-  histories = cutEmptiedParents(histories, plans, at, calendar);
+  histories = cutEmptiedParents(histories, plans, calendar);
   const only = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>(
     [...parents].map((parentId) => [parentId, new Map([[adjustId, null]])]),
   );
@@ -1191,7 +1190,7 @@ function dropNewlyZeroAreaRings(
         histories: after.histories.map((h, i) =>
           i === index ? { featureId: adjustId, series: { entries: rewritten } } : h),
       };
-  return lost.length === 0 ? state : cutAdjustExistence(state, index, adjustId, lost, time);
+  return lost.length === 0 ? state : cutAdjustExistence(state, index, adjustId, lost);
 }
 
 /**
