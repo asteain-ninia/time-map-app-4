@@ -718,6 +718,8 @@ describe('KnifeToolController — 断りと対象欄はオプションバーが�
     fireEvent.submit(screen.getByTestId('add-property-form'));
 
     const back = screen.getByTestId('knife-rejected-back');
+    // 断られた段では点を戻せない（穴あけの B617 と同じ形にしない）。
+    expect(screen.queryByTestId('knife-undo')).toBeNull();
     expect(back).toHaveTextContent(ADD_STRINGS.backToDrawing);
     fireEvent.click(back);
     expect(screen.queryByTestId('knife-rejected-back')).toBeNull();
@@ -1938,7 +1940,7 @@ describe('増分 8B の手直し — 名前が何片に付くか（設計適合 
     };
     expect(note(0)).toContain('番号 2（');
     expect(note(1)).toContain('番号 1（');
-    expect(note(1, uLeaf())).toContain('番号 1・3 の');
+    expect(note(1, uLeaf())).toContain('番号 1・3の面');
   });
 
   it('2 片なら注記は出さない（名前は 1 片にしか付かない）', () => {

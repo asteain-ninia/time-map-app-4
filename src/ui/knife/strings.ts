@@ -120,7 +120,7 @@ export const KNIFE_STRINGS = {
    * {@link KNIFE_STRINGS.pieceLabel} の「2（北）」、2 つ以上なら番号だけを並べる。
    */
   namedPiecesNote: (labels: readonly string[]): string =>
-    `地図の番号 ${labels.join('・')} の面に付ける名前と種別です。`,
+    `地図の番号 ${labels.join('・')}の面に付ける名前と種別です。`,
   /** 分断線を閉じたとき（N-10「閉じても画面が何も変わらない」）。 */
   nextStepClosed:
     '線を閉じました。［分断線を確定］か Enter キーで内側と外側に分割します。',
