@@ -375,6 +375,23 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     expect(issues(result.histories)).toEqual([]);
   });
 
+  it('時間的飛び地の後の、一度も下位領域の居ない記録に終了年を書いても、断らず、末端地物の区間も作らない', () => {
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'P');
+    const base = [
+      own('P', [
+        [1000, [aggregateOf('P', ['a'])], [], 1500],
+        [2000, [aggregateOf('P', [])], []],
+      ]),
+      own('a', [[1000, [a.feature], a.vertices, 1500]]),
+    ];
+    const result = moveEnd(base, 'P', 2000, 2500);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(result.leafPeriods).toEqual([]);
+    expect(featureAt(result.histories, 'P', 2400)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(featureAt(result.histories, 'P', 2500)).toBeUndefined();
+  });
+
   /**
    * B428: P（0〜500 年）の下位領域 a と、P を指す集約地物 c（下位領域 d）。
    * a・d は 500 年に終わるので、500 年から c は下位領域の居ない空の記録になる。

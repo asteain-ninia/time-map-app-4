@@ -1311,8 +1311,8 @@ function endEditsOf(was: AnchorSeries, now: AnchorSeries, featureId: FeatureId, 
  * 終了年の編集 `edits` の後にその歴史の錨が覆う年のうち、編集の前（`before`）にその地物が最後に存在した年より後の年
  * （B74。所有者の答え 2026-12-11: 下位領域が全部終わった後も続けたいときは、終了年に年を書き入れる）。
  *
- * - 「最後に存在した年」は、編集した歴史の錨から途切れずに続く記録の終わりまでで見る。時間的飛び地の後にまた存在する
- *   地物でも、飛び地の手前の終わりを延ばした分を数える。その終わりまでに一度も存在しなければ、延ばした分だけを数える。
+ * - 「最後に存在した年」は、編集した歴史の錨を含む、途切れずに続く記録の中で見る。時間的飛び地の後にまた存在する
+ *   地物でも、飛び地の手前の終わりを延ばした分を数える。その記録の中で一度も存在しなければ、延ばした分だけを数える。
  * - 最後に存在した年から編集した歴史の錨までのあいだの歴史の錨（下位領域が出入りした年にできたものなど）も、記録が
  *   続いている限り入れる。
  * - 途中の年だけ下位領域の居ない区間（その後にまた存在する）は入らない。
@@ -1330,7 +1330,7 @@ function yearsPastLastExistence(
   return edits.flatMap(({ start, previousEnd, end }): TimeInterval[] => {
     const run = covered.find((iv) => insideAny(start, [iv], calendar));
     if (run === undefined) return [];
-    const last = existed.filter((iv) => endsBefore(iv.start, run.end, calendar)).at(-1);
+    const last = intersectIntervals(existed, [run], calendar).at(-1);
     const from = last === undefined ? previousEnd : last.end;
     if (from === null) return [];
     const begin = compare(run.start, from, calendar) > 0 ? run.start : from;
