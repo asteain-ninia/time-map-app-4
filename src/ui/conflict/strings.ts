@@ -57,7 +57,7 @@ export const RESOLVED_STRINGS = {
   undoLabel: '重なりの解消',
   /** 「アルラーク国とバアカの重なりを解消しました（1200年）」。 */
   one: (a: string, b: string, at: string): string => `${a}と${b}の重なりを解消しました（${at}）`,
-  /** 2 件以上を一度に解消したとき。名前は最初の 1 件だけ出し、残りは件数で言う。 */
+  /** 2 件以上を解消したとき（2 回目からの質問で答えた組も数える）。名前は最初の 1 件だけ出し、残りは件数で言う。 */
   many: (a: string, b: string, rest: number, at: string): string =>
     `${a}と${b}ほか ${String(rest)} 件の重なりを解消しました（${at}）`,
   /**
@@ -100,8 +100,12 @@ export const POLICY_STRINGS = {
   prompt: '残す地物を選択',
   /** Radio/label prefix for the priority (kept-whole) feature. */
   priorityPrefix: '優先',
-  /** Description of what happens to the non-priority feature. */
-  adjustNote: 'もう一方は重なった部分が取り除かれます。すべて重なっている年は、その年から存在しなくなります。',
+  /**
+   * Description of what happens to the non-priority feature. 存在しなくなる期間の終わり（再び存在する年）は言わない。
+   * 形を変える確定では、残した地物の形が変わる年に戻るが、その年だけを調べる確定（右サイドバーの保存）では、
+   * 取り除かれた地物の次の歴史の錨まで戻らない。
+   */
+  adjustNote: 'もう一方は重なった部分が取り除かれます。すべて重なっている期間は、存在しなくなります。',
   /** 修復のとき（B91）: 形が残らない差し引きは断るので、存在しなくなる年は作らない。 */
   adjustNoteRepair: 'もう一方は重なった部分が取り除かれます。取り除くと形が残らない場合は、残す地物を選び直してください。',
 } as const;
