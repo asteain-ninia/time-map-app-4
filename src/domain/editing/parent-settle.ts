@@ -20,7 +20,7 @@ import {
   directDomainToReuse,
   tryMaterializeDirectDomainOverTime,
 } from '../promotion/materialize-over-time';
-import { aggregateRecordIntervals, existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
+import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import { featureRecordAtIn } from './containing-history';
 import { withHistories } from './anchor-write';
 
@@ -49,42 +49,51 @@ export function cutEmptiedParents(
 }
 
 /**
- * 集約地物 `ids` の記録のうち、上位領域 `underId` を指し、`underId` の記録が末端地物で、この確定でその集約地物が存在しなくなった年（新しく
- * 作ったものは、存在しない年）の分を切る。残すと、末端地物を存在しない集約地物の記録が指し、
- * {@link materializeDestinationDirectDomain} が下位領域に数えて、その年の末端地物を集約地物 ＋ 直轄領に作り替えてしまう。
- * 所属変更と合体（結合）の確定が、作り替えの前に通す。`before` は確定の前の記録（前から存在しない年の記録には
- * 触らない）。切るものが無ければ `histories` を返す。純粋。
+ * 1 枚の面（末端地物）の記録を持つ `underId` を指す集約地物の記録のうち、その集約地物が存在しない年の分を切る。残すと、
+ * 直轄領の作り替え（`tryMaterializeDirectDomainOverTime`）が記録で下位領域を数えるので、存在しない集約地物のために、その年の
+ * 1 枚の面を集約地物 ＋ 直轄領に作り替えてしまう。
+ *
+ * 切るのは、`underId` がその年に 1 枚の面のまま残る分だけ。直轄領でない下位領域がほかに存在する年は、`underId` はどのみち
+ * 集約地物になるので、記録を残す（後で下位領域が戻れば、そこに存在する）。確定の前の記録 `before` でも存在せず、`underId` を
+ * 指していた年の分も残す（この確定が触っていない記録）。前から存在しない年でも、この確定で `underId` の下へ移した分は切る。
+ * 切るものが無ければ `histories` を返す。純粋。
  */
-export function cutAbsentYearsUnderLeaf(
+function cutAbsentYearsUnderLeaf(
   before: readonly FeatureHistory[],
   histories: readonly FeatureHistory[],
-  ids: Iterable<FeatureId>,
   underId: FeatureId,
   calendar: Calendar,
 ): readonly FeatureHistory[] {
   const index = existenceIndexOf(histories, calendar);
-  const leafYears = mergeIntervals(
-    (index.spansOf.get(underId) ?? []).flatMap((s) => (s.kind === FEATURE_KIND.Leaf ? [s.interval] : [])),
-    calendar,
-  );
-  if (leafYears.length === 0) return histories;
   const was = existenceIndexOf(before, calendar);
+  const pointing = new Map<FeatureId, TimeInterval[]>();
+  const occupied: TimeInterval[] = [];
+  for (const { childId, span } of index.pointingAt.get(underId) ?? []) {
+    if (span.kind === FEATURE_KIND.Aggregate) pointing.set(childId, [...(pointing.get(childId) ?? []), span.interval]);
+    else if (span.directDomainOf === undefined) occupied.push(span.interval);
+  }
+  if (pointing.size === 0) return histories;
+  for (const [id, spans] of pointing) {
+    occupied.push(...intersectIntervals(mergeIntervals(spans, calendar), existenceIntervals(index, id), calendar));
+  }
+  const leafYears = (index.spansOf.get(underId) ?? []).flatMap((s) => (s.kind === FEATURE_KIND.Leaf ? [s.interval] : []));
+  const staysLeaf = subtractIntervals(mergeIntervals(leafYears, calendar), mergeIntervals(occupied, calendar), calendar);
+  if (staysLeaf.length === 0) return histories;
+
   let out = histories;
-  for (const id of new Set(ids)) {
-    const absentBefore = subtractIntervals(aggregateRecordIntervals(was, id), existenceIntervals(was, id), calendar);
-    const absent = subtractIntervals(aggregateRecordIntervals(index, id), existenceIntervals(index, id), calendar);
-    // 切るのは `underId` を指す年だけ。ほかの上位領域の下に居る年の記録まで切ると、その一覧に載ったまま記録が無くなる。
-    const pointing = mergeIntervals(
-      (index.spansOf.get(id) ?? []).flatMap((s) => (s.parentId === underId ? [s.interval] : [])),
-      calendar,
+  for (const [id, spans] of pointing) {
+    const pointedBefore = (was.spansOf.get(id) ?? []).flatMap((s) =>
+      s.kind === FEATURE_KIND.Aggregate && s.parentId === underId ? [s.interval] : [],
     );
-    const underLeaf = intersectIntervals(leafYears, pointing, calendar);
-    const cuts = subtractIntervals(intersectIntervals(underLeaf, absent, calendar), absentBefore, calendar);
-    const at = out.findIndex((h) => h.featureId === id);
-    const own = at >= 0 ? out[at] : undefined;
-    if (cuts.length === 0 || own === undefined) continue;
-    const series = cutOwnedSeries(own.series, id, cuts, calendar);
-    out = series === undefined ? out.filter((_, i) => i !== at) : out.map((h, i) => (i === at ? { featureId: id, series } : h));
+    const untouched = subtractIntervals(mergeIntervals(pointedBefore, calendar), existenceIntervals(was, id), calendar);
+    const absent = subtractIntervals(mergeIntervals(spans, calendar), existenceIntervals(index, id), calendar);
+    const cuts = subtractIntervals(intersectIntervals(staysLeaf, absent, calendar), untouched, calendar);
+    if (cuts.length === 0) continue;
+    out = out.flatMap((h) => {
+      if (h.featureId !== id) return [h];
+      const series = cutOwnedSeries(h.series, id, cuts, calendar);
+      return series === undefined ? [] : [{ featureId: id, series }];
+    });
   }
   return out;
 }
@@ -135,10 +144,11 @@ export function revertsToLeafFrom(
  *   保つ」。`directDomainToReuse` を編集の前の記録 `root.histories` に当てる）。`moving` は、いま移す地物。それが別の
  *   上位領域の直轄領だった（印を持つ）とき、使い回す相手に選ぶと、移す地物の形を行き先の残りの形で書き換えてしまう。
  *   結合では結合の主体を渡す（結合で消える直轄領を使い回さない）。
+ * - その年に存在しない集約地物のためには作り替えない。先に、その年の記録を切る（{@link cutAbsentYearsUnderLeaf}）。
  * - 作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を持つ末端を黙って
  *   確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた文の断りに変える
  *   （`affiliation/direct-domain-refusal.ts`）。
- * 作り替えた記録を返す（作り替える錨が無ければ `histories` のまま）。純粋。
+ * 作り替えた記録を返す（切る記録も作り替える錨も無ければ `histories` のまま）。純粋。
  */
 export function materializeDestinationDirectDomain(
   root: DomainProject,
@@ -151,7 +161,8 @@ export function materializeDestinationDirectDomain(
 ): readonly FeatureHistory[] {
   if (!options.promoted && !revertsToLeafFrom(histories, destinationId, anchorTime, calendar)) return histories;
   const reused = directDomainToReuse(root.histories, destinationId, moving)?.featureId;
-  const result = tryMaterializeDirectDomainOverTime(withHistories(root, histories), destinationId, calendar, {
+  const current = cutAbsentYearsUnderLeaf(root.histories, histories, destinationId, calendar);
+  const result = tryMaterializeDirectDomainOverTime(withHistories(root, current), destinationId, calendar, {
     ...(options.promoted ? {} : { notBefore: anchorTime }),
     avoidIds: options.avoidIds,
     historiesBefore: root.histories,
@@ -175,7 +186,7 @@ export function materializeDestinationDirectDomain(
       options.newFeatureStays === true,
     );
   }
-  if (!options.promoted) return result.kind === 'materialized' ? result.project.histories : histories;
+  if (!options.promoted) return result.kind === 'materialized' ? result.project.histories : current;
   if (
     result.kind !== 'materialized' ||
     featureRecordAtIn(result.project.histories, destinationId, anchorTime, calendar)?.kind !== FEATURE_KIND.Aggregate
