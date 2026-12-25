@@ -2,7 +2,7 @@
 // 同じ規模の実時間の測定は existence.test.ts に別の明示実行用として残す。
 import { describe, expect, it, vi } from 'vitest';
 
-import * as intervalEdit from '../affiliation/interval-edit';
+import * as seriesIntervals from '../affiliation/series-intervals';
 import * as anchorSeries from '../anchor-series';
 import { FEATURE_KIND, type Feature } from '../feature';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -70,7 +70,7 @@ describe('B373: 5,000 系列・50,001 錨の仕事量', () => {
     // 暦比較・区間の連結は実際の関数を呼んだ回数を数える。戻り値は差し替えない。
     const ends = vi.spyOn(anchorSeries, 'effectiveEnd');
     const comparisons = vi.spyOn(normalized, 'compare');
-    const merges = vi.spyOn(intervalEdit, 'mergeIntervals');
+    const merges = vi.spyOn(seriesIntervals, 'mergeIntervals');
     const clear = () => { ends.mockClear(); comparisons.mockClear(); merges.mockClear(); };
     const work = () => ({ ends: ends.mock.calls.length, comparisons: comparisons.mock.calls.length, merges: merges.mock.calls.length });
 

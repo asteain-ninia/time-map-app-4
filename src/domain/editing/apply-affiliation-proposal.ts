@@ -24,8 +24,8 @@ import {
   planEmptiedParents,
 } from '../affiliation/emptied-parents';
 import { dropVacatedAggregates } from '../affiliation/vacated-aggregates';
+import { cutDormantRecordsOfMoved } from '../affiliation/direct-domain-records';
 import {
-  cutDormantRecordsOfMoved,
   endEmptiedTails,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
 } from '../affiliation/interval-edit';

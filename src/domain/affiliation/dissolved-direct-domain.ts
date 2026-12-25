@@ -21,7 +21,15 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import { cutOwnedSeries, cutSeries, endRunAt, endRunInterval, insideAny, intersectIntervals, releaseDirectDomainWithin, splitSeriesAt } from './interval-edit';
+import { cutOwnedSeries, releaseDirectDomainWithin } from './direct-domain-records';
+import {
+  cutSeries,
+  endRunAt,
+  endRunInterval,
+  insideAny,
+  intersectIntervals,
+  splitSeriesAt,
+} from './series-intervals';
 
 /** `at` に解散の年の地物として居る直轄領を直すときの、直した中身が止まる年。 */
 export interface DissolvedStay {

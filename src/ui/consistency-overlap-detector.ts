@@ -17,7 +17,7 @@ import { featuresEqual, type FeatureHistory } from '../domain/persistence/serial
 import { sameOutline } from '../domain/editing/rewrite-breaks';
 import type { Anchor } from '../domain/anchor';
 import { effectiveEnd, resolveAt } from '../domain/anchor-series';
-import { type TimeInterval } from '../domain/affiliation/interval-edit';
+import type { TimeInterval } from '../domain/affiliation/series-intervals';
 import { featuresAt, sliceAt, verticesAt } from './live-lookup';
 import { featuresWithOtherVertices, sliceVertexStore, type Slice } from '../domain/hierarchy/existence';
 import { buildForest } from '../domain/hierarchy/forest';

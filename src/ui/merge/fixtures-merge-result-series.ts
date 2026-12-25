@@ -3,7 +3,8 @@
 // 合体は画面と同じ束ね（関門と重なりの検出）を通す。
 
 import { parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
-import { editFeatureInterval, endRunAt } from '../../domain/affiliation/interval-edit';
+import { editFeatureInterval } from '../../domain/affiliation/interval-edit';
+import { endRunAt } from '../../domain/affiliation/series-intervals';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createAnchorEntry, effectiveEnd, resolveAt, type AnchorEntry } from '../../domain/anchor-series';
 import { createBasicAttributes } from '../../domain/attributes';

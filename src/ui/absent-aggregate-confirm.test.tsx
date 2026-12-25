@@ -315,10 +315,7 @@ function drawAndEditMaterial() {
   }
   expect(issues(reopen(app.root)), '画面の編集だけで作った材料を開き直す').toEqual([]);
   expect(preSave(app.root)).toEqual([]);
-  // B355(1): 最後の外周と後の歴史の錨を削除すると、下位領域を全て失う国 R・Q も
-  // その間だけ切れる（記録にも残らない）。不在材料は読み込んだ記録でしか生まれない。
-  expect(recordedFeaturesAt(app.root, viewedYear).map((f) => f.id)).not.toContain(r);
-  expect(recordedFeaturesAt(app.root, viewedYear).map((f) => f.id)).not.toContain(q);
+  // 最後の外周と後の歴史の錨を削除すると、下位領域を全て失う国 R・Q はその間だけ存在しない。
   expect(featuresAt(app.root, viewedYear).map((f) => f.id)).not.toContain(r);
   expect(featuresAt(app.root, viewedYear).map((f) => f.id)).not.toContain(q);
   // 別の下位領域が入る 2500 年からは戻る。
@@ -327,11 +324,12 @@ function drawAndEditMaterial() {
   return { root: app.root, p, q, r, pStartsBefore };
 }
 
-it('面の追加から画面と同じ確定処理で作った材料では、国が切れても連合に余計な歴史の錨を作らない', () => {
+it('面の追加から画面と同じ確定処理で作った材料では、国が存在しない年ができても連合に余計な歴史の錨を作らない', () => {
   const { root, p, pStartsBefore } = drawAndEditMaterial();
-  // 国 R・Q が切れる年と戻る年で、連合 P の下位領域の一覧が変わる錨が入る。
+  // 最後の外周の削除（1500 年）は国 R・Q の記録を 2000 年まで切るので、連合 P の下位領域の一覧が変わる錨が 2 つ入る。
+  // 2000 年の歴史の錨の削除は国の記録を切らない（2500 年まで、記録はあるが存在しない）ので、P の錨は増えない。
   expect(pStartsBefore).toEqual(['1000']);
-  expect(starts(root, String(p)), '連合 P の歴史の錨').toEqual(['1000', '1500', '2500']);
+  expect(starts(root, String(p)), '連合 P の歴史の錨').toEqual(['1000', '1500', '2000']);
 });
 
 it('B362: その年に存在しない集約地物の下へ面を追加すると、その年から存在する', () => {

@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, type AnchorEntry } from '../domain/anchor-series';
-import { splitSeriesAt } from '../domain/affiliation/interval-edit';
+import { splitSeriesAt } from '../domain/affiliation/series-intervals';
 import { parentExisting } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';

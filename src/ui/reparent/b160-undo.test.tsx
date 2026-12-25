@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, resolveAt, type AnchorSeries } from '../../domain/anchor-series';
 import { parentExisting, parentNone } from '../../domain/affiliation/decision';
-import { editFeatureInterval, endRunAt } from '../../domain/affiliation/interval-edit';
+import { editFeatureInterval } from '../../domain/affiliation/interval-edit';
+import { endRunAt } from '../../domain/affiliation/series-intervals';
 import { isTopLevelByUser } from '../../domain/feature';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { PROCESS_STATUS } from '../../domain/consistency/types';

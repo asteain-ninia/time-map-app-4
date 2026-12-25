@@ -40,7 +40,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { VertexStore } from '../vertex';
 
-import { featurePresence, subtractIntervals, type TimeInterval } from './interval-edit';
+import { featurePresence, subtractIntervals, type TimeInterval } from './series-intervals';
 import { materializeOwnSeries } from './materialize';
 
 /**

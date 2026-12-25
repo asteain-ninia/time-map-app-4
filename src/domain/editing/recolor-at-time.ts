@@ -8,7 +8,7 @@
 
 import { createAnchorSnapshot, type Anchor } from '../anchor';
 import { applyPastEdit, effectiveEnd, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import type { TimeInterval } from '../affiliation/interval-edit';
+import type { TimeInterval } from '../affiliation/series-intervals';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';

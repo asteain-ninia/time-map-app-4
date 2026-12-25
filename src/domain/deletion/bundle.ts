@@ -22,13 +22,9 @@
 
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
 import { createSeriesResolver, effectiveEnd, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import {
-  cutDormantDirectDomainRecords,
-  cutSeries,
-  mergeIntervals,
-  syncAggregateChildIds,
-  type TimeInterval,
-} from '../affiliation/interval-edit';
+import { cutDormantDirectDomainRecords } from '../affiliation/direct-domain-records';
+import { syncAggregateChildIds } from '../affiliation/interval-edit';
+import { cutSeries, mergeIntervals, type TimeInterval } from '../affiliation/series-intervals';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { settleParentsAfterVanish } from '../editing/parent-settle';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';

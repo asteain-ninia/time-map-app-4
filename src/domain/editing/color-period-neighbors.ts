@@ -9,7 +9,7 @@
 // 頂点を引いている記録だけで、全部の系列を 1 度だけ見る。純粋。
 
 import { effectiveEnd, type AnchorEntry } from '../anchor-series';
-import { intersectIntervals, subtractIntervals, type TimeInterval } from '../affiliation/interval-edit';
+import { intersectIntervals, subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
 import type { PeriodNeighbor } from '../coloring/auto-color';
 import { FEATURE_KIND, isDirectDomainLeaf, type LeafFeature } from '../feature';
 import { existenceIndexOf, existenceIntervals, firstOwnerHistories, type ExistenceIndex } from '../hierarchy/existence';

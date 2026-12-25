@@ -27,7 +27,7 @@ import {
   type AnchorEntry,
 } from '../anchor-series';
 import { timePointKey } from '../anchor-id';
-import { cutSeries, splitSeriesAtTimes, type TimeInterval } from '../affiliation/interval-edit';
+import { cutSeries, splitSeriesAtTimes, type TimeInterval } from '../affiliation/series-intervals';
 import { withName } from '../attributes';
 import { carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
 import {

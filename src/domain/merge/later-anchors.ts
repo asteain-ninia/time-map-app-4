@@ -35,14 +35,8 @@
 // 純粋。
 
 import { resolveAt } from '../anchor-series';
-import {
-  directChildrenWithin,
-  insideAny,
-  livePresence,
-  recordChangeFlags,
-  subtractIntervals,
-  type TimeInterval,
-} from '../affiliation/interval-edit';
+import { directChildrenWithin, livePresence, recordChangeFlags } from '../affiliation/interval-edit';
+import { insideAny, subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
 import { CARRY_DESTINATION, planParentCarry, type ParentCarryPlan } from '../affiliation/parent-carry';
 import { recordInSeriesAt } from '../editing/containing-history';
 import { isDirectDomainLeaf } from '../feature';
