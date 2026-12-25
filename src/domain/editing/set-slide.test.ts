@@ -447,12 +447,14 @@ describe('P8 ±360 シームでも主頂点と随伴が引き裂かれない', (
     expect(r.position.lon).toBeCloseTo(-179.9, 9);
   });
 
-  it('シーム越えで随伴が壁に当たれば、最短デルタのまま縮む (地球一周しない)', () => {
+  it('シーム越えで随伴が壁に当たれば、引いた向きのまま縮む (地球一周しない)', () => {
     // 随伴 (179.95, 5)。壁を (180.05..184.05) に置くと東へ 0.2 で内部へ入る。
+    // 目標は押した点と同じ連続の経度で渡す（画面の点から来る値。継ぎ目を東へ越えると 180.1 で、-179.9 には畳まれない）。
+    // 畳んだ目標 -179.9 は、西へ 359.8 度引いたのと同じ入力になる（B659）。
     const seamWall = squareAt('SEAM', 180.05, 3);
     const r = constrainSetSlide({
       start: coord(179.9, 0),
-      target: coord(-179.9, 0), // 生 Δlon = -359.8, 最短 +0.2
+      target: coord(180.1, 0),
       edges: [],
       candidates: [],
       primaryFrom: coord(179.9, 0),
@@ -461,5 +463,69 @@ describe('P8 ±360 シームでも主頂点と随伴が引き裂かれない', (
     expect(r.delta.dLon).toBeGreaterThan(0);
     expect(r.delta.dLon).toBeLessThanOrEqual(0.2 + 1e-9);
     expect(Math.abs(r.delta.dLon)).toBeLessThan(180); // 地球一周ぶん飛んでいない
+  });
+});
+
+// ---------------------------------------------------------------------------
+// B659 — 半周を超える移動
+// ---------------------------------------------------------------------------
+
+describe('B659 半周を超える移動でも、集合は引いた向きに測る', () => {
+  // 主の頂点 (0,0) と一緒に動く頂点 (0,2)。押した点と目標は同じ連続の経度（画面の点から来る値）。
+  // 記録の座標が押した点と違う周にある主の頂点（［180度中心］の西経の頂点）も同じ。
+  it('記録が西経 170 度の主の頂点を、東経 190 度の表示で押して東へ 200 度引くとき、西の壁では止まらない', () => {
+    const west = squareAt('WEST', -194, 0);
+    const r = constrainSetSlide({
+      start: coord(190, 0),
+      target: coord(390, 0),
+      edges: [],
+      candidates: [],
+      primaryFrom: coord(-170, 0),
+      companions: [companion(coord(-170, 2), west.edges, [west.candidate])],
+    });
+    expect(r.retracted).toBe(false);
+    expect(r.position.lon).toBe(390);
+  });
+
+  const drag = (targetLon: number, wall: ReturnType<typeof squareAt>) =>
+    constrainSetSlide({
+      start: coord(0, 0),
+      target: coord(targetLon, 0),
+      edges: [],
+      candidates: [],
+      primaryFrom: coord(0, 0),
+      companions: [companion(coord(0, 2), wall.edges, [wall.candidate])],
+    });
+
+  it('東へ 200 度引くとき、西の壁では止まらない（反対向きに測らない）', () => {
+    const r = drag(200, squareAt('WEST', -24, 0));
+    expect(r.retracted).toBe(false);
+    expect(r.position.lon).toBe(200);
+  });
+
+  it('西へ 200 度引くとき、東の壁では止まらない', () => {
+    const r = drag(-200, squareAt('EAST', 20, 0));
+    expect(r.retracted).toBe(false);
+    expect(r.position.lon).toBe(-200);
+  });
+
+  it('東へ 200 度引くとき、東の壁の手前で止まる', () => {
+    const r = drag(200, squareAt('EAST', 20, 0));
+    expect(r.retracted).toBe(true);
+    expect(r.delta.dLon).toBeCloseTo(20, 6);
+    expect(r.position.lon).toBeCloseTo(20, 6);
+  });
+
+  it('西へ 200 度引くとき、西の壁の手前で止まる', () => {
+    const r = drag(-200, squareAt('WEST', -24, 0));
+    expect(r.retracted).toBe(true);
+    expect(r.delta.dLon).toBeCloseTo(-20, 6);
+    expect(r.position.lon).toBeCloseTo(-20, 6);
+  });
+
+  it('ちょうど半周（180 度）でも、引いた向きの壁で止まる', () => {
+    const r = drag(180, squareAt('EAST', 20, 0));
+    expect(r.retracted).toBe(true);
+    expect(r.delta.dLon).toBeCloseTo(20, 6);
   });
 });
