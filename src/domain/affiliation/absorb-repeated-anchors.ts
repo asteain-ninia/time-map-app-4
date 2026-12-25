@@ -57,6 +57,7 @@ function recordKey(feature: Feature, store: VertexStore): string {
       });
       return {
         kind: r.kind,
+        circlingSide: r.circlingSide ?? null,
         parent: r.parentRingId === undefined ? null : (ringIndex.get(r.parentRingId) ?? null),
         points: [...points.slice(start), ...points.slice(0, start)],
       };

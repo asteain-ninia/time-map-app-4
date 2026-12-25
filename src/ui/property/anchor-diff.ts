@@ -90,7 +90,7 @@ export function featureInSnapshot(
 
 /**
  * 形の骨組み（頂点の座標を除いた構造）が変わったか。**地物の種類・リングの種別・
- * リング ID・親リング・リングの境界（頂点の並び）**を見る（B1 / GPT#3）。
+ * リング ID・親リング・一周の側・リングの境界（頂点の並び）**を見る（B1 / GPT#3）。
  * 旧版は「参照している頂点 id の平らな並び」しか見ていなかったので、
  * 「同じ頂点で外周を 2 本に分けた」「穴を親リングごと付け替えた」を取りこぼした。
  */
@@ -107,6 +107,7 @@ function shapeStructureChanged(before: Feature, after: Feature): boolean {
       if (br.kind !== ar.kind) return true;
       if (br.id !== ar.id) return true;
       if (br.parentRingId !== ar.parentRingId) return true;
+      if (br.circlingSide !== ar.circlingSide) return true;
       if (br.vertexIds.length !== ar.vertexIds.length) return true;
       for (let j = 0; j < br.vertexIds.length; j += 1) {
         if (br.vertexIds[j] !== ar.vertexIds[j]) return true;

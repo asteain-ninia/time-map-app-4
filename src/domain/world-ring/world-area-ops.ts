@@ -23,6 +23,7 @@ import { quantizeCoordinate, QUANTIZE_SCALE, toCell } from '../geometry/quantize
 import { RING_CONTAINMENT } from '../geometry/ring-relation';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import { parentsByContainment } from '../promotion/direct-domain';
+import { POLE_SIDE } from '../ring';
 import { alongMeridian, cornersAreReadable, isPole, mergedPoleCorners } from './pole-corner';
 import {
   circlingCourse,
@@ -31,7 +32,6 @@ import {
   developedRing,
   locateCell,
   ordinaryRing,
-  POLE_SIDE,
   UnreadableRingError,
   WORLD_RING_KIND,
   worldRingContainment,

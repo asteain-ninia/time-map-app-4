@@ -15,7 +15,7 @@ export function sameRecordedShape(
   const br = b.shape.rings;
   if (ar !== br && (ar.length !== br.length || !ar.every((r, i) => {
     const s = br[i]!;
-    return r.kind === s.kind && r.id === s.id && r.parentRingId === s.parentRingId &&
+    return r.kind === s.kind && r.id === s.id && r.parentRingId === s.parentRingId && r.circlingSide === s.circlingSide &&
       sameStringList(r.vertexIds, s.vertexIds);
   }))) return false;
   return referencedVertexIds(a).every((id) => {
