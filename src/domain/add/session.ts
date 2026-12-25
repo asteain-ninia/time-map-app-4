@@ -23,6 +23,7 @@
 import type { WorldCoordinate } from '../coordinate';
 import { placedShortWay } from '../geo/long-edge';
 import type { FeatureId, VertexId } from '../ids';
+import type { PoleSide } from '../ring';
 
 // --- Add-tool kind (型・定数・ファクトリ経由; 教訓 5.19) ----------------------
 
@@ -263,6 +264,13 @@ export interface AddSession {
    * 吸着していないカーソル移動では `sharedCandidateId` が null になる。
    */
   readonly previewSnap: PreviewSnap | null;
+  /**
+   * 利用者が［一周の輪郭にする］で一周と決めたか。1〜2 点の輪だけが読む（3 点以上は置いた点の並びで決まる。
+   * `circling-draft.ts` の `readCircling`）。
+   */
+  readonly circledByUser: boolean;
+  /** 利用者が［反対側にする］で選んだ土地の側。null なら近い極の側。一周の輪だけが読む。 */
+  readonly circlingSide: PoleSide | null;
 }
 
 /**
@@ -290,6 +298,8 @@ export function startSession(tool: AddToolKind, gridSnap = false): AddSession {
     gridSnap,
     parent: PARENT_UNSET,
     previewSnap: null,
+    circledByUser: false,
+    circlingSide: null,
   };
 }
 
@@ -404,7 +414,9 @@ export function undoVertex(session: AddSession): UndoResult {
     return { kind: UNDO_RESULT.Cancelled };
   }
   const vertices = session.vertices.slice(0, -1);
-  return { kind: UNDO_RESULT.Removed, session: { ...session, vertices } };
+  // 点を全部戻したら次に描くのは別の図形なので、一周の印と選んだ側も戻す。
+  const circling = vertices.length === 0 ? { circledByUser: false, circlingSide: null } : {};
+  return { kind: UNDO_RESULT.Removed, session: { ...session, vertices, ...circling } };
 }
 
 // --- Grid-snap toggle (FR-78) -----------------------------------------------
@@ -455,10 +467,10 @@ export function revalidateParent(
 
 /**
  * Whether the current session has enough vertices to confirm its shape (FR-76):
- * point ≥1, line ≥2, face ≥3. Used to gate the complete / close trigger AND to
+ * point ≥1, line ≥2, face ≥3 (一周と決めた面は ≥1). Used to gate the complete / close trigger AND to
  * decide whether the render layer should draw the face closing line (which only
  * makes sense once a ring is closable). Decided by length (教訓 5.18).
  */
 export function canConfirm(session: AddSession): boolean {
-  return session.vertices.length >= minVerticesFor(session.tool);
+  return session.vertices.length >= (session.circledByUser ? 1 : minVerticesFor(session.tool));
 }

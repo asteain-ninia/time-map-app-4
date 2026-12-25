@@ -34,12 +34,14 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import {
   ADD_TOOL_KIND,
+  canCircleWorld,
   draftLookupCoordinates,
   minVerticesFor,
   chosenParentOf,
   PARENT_TOP_LEVEL,
   parentSelectableFor,
   parentSelection,
+  readCircling,
   type AddProposal,
   type AddIdPorts,
   type AddToolKind,
@@ -853,6 +855,13 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // Ctrlだけが変わってもこの位置の予告を解き直す。
   const lastPointerRef = useRef<typeof pendingMoveRef.current>(null);
 
+  /** 吸着の許容範囲（px）を、その場所の度に直したもの。一周した輪の最初の点へ戻ったかを、これで決める。 */
+  const reachDegAt = useCallback(
+    (x: number, y: number): number =>
+      Math.abs(screenToWorld(x + snapSettings.tolerancePx, y).lon - screenToWorld(x, y).lon),
+    [screenToWorld, snapSettings.tolerancePx],
+  );
+
   const onMapPointerDown = useCallback(
     (e: { clientX: number; clientY: number; button?: number; ctrlKey?: boolean }) => {
       if (add.phase !== ADD_PHASE.Drawing && !armed) return;
@@ -873,9 +882,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       if (armed && activeKind !== null) add.start(activeKind);
       // `Ctrl` を押している間は吸着を切る（設計書 §I.2 / C6）。押した瞬間の状態を
       // 打鍵の購読ではなくイベント自身から読むので、焦点がどこにあっても食い違わない。
-      add.placeAt(screenToWorld(e.clientX, e.clientY), e.ctrlKey === true);
+      add.placeAt(screenToWorld(e.clientX, e.clientY), e.ctrlKey === true, reachDegAt(e.clientX, e.clientY));
     },
-    [add.phase, add.placeAt, add.start, armed, activeKind, screenToWorld],
+    [add.phase, add.placeAt, add.start, armed, activeKind, screenToWorld, reachDegAt],
   );
 
   // **カーソル移動は 1 フレームに 1 回へまとめる**（増分 3 の手直し D9 / GPT #11 / B34）。
@@ -887,6 +896,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   previewAtRef.current = add.preview;
   const screenToWorldRef = useRef(screenToWorld);
   screenToWorldRef.current = screenToWorld;
+  const reachDegAtRef = useRef(reachDegAt);
+  reachDegAtRef.current = reachDegAt;
 
   const dropPendingPreview = useCallback(() => {
     if (moveFrameRef.current !== null) cancelAnimationFrame(moveFrameRef.current);
@@ -908,7 +919,11 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       const pending = pendingMoveRef.current;
       pendingMoveRef.current = null;
       if (pending === null) return;
-      previewAtRef.current(screenToWorldRef.current(pending.clientX, pending.clientY), pending.ctrlKey);
+      previewAtRef.current(
+        screenToWorldRef.current(pending.clientX, pending.clientY),
+        pending.ctrlKey,
+        reachDegAtRef.current(pending.clientX, pending.clientY),
+      );
     });
   }, []);
   // 点を戻したあと、前の点列の吸着予告・断りがそのまま残らないようにする。
@@ -1054,6 +1069,12 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const drawing = add.phase === ADD_PHASE.Drawing;
   const inPropertyForm = add.phase === ADD_PHASE.PropertyForm;
   const draftVertexCount = add.draft?.vertices.length ?? 0;
+  const session = add.session;
+  // 一周の輪郭なら、土地になる側。一周と決められる局面なら、そのボタンを出す。
+  const circlingSide = useMemo(
+    () => (session === null ? null : (readCircling(session)?.ring.poleSide ?? null)),
+    [session],
+  );
   useEffect(() => {
     if (optionBar === undefined || activeKind === null) return;
     optionBar.setToolName(toolNameFor(activeKind));
@@ -1062,14 +1083,19 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // 出ていたので、**画面が実際の局面と食い違っていた**（もう打てないし、確定は済んでいる）。
     optionBar.setTarget(
       null,
-      inPropertyForm
-        ? ADD_STRINGS.targetVerticesConfirmed(draftVertexCount)
-        : ADD_STRINGS.targetVertices(vertexCount),
+      circlingSide !== null
+        ? ADD_STRINGS.targetCircling(
+            inPropertyForm ? draftVertexCount : vertexCount,
+            ADD_STRINGS.circlingState(circlingSide),
+          )
+        : inPropertyForm
+          ? ADD_STRINGS.targetVerticesConfirmed(draftVertexCount)
+          : ADD_STRINGS.targetVertices(vertexCount),
     );
     optionBar.setNextStep(
       inPropertyForm
         ? (message ?? ADD_STRINGS.nextStepPropertyForm)
-        : nextStepFor(activeKind, vertexCount, message, previewSharedId, featureNameOf),
+        : nextStepFor(activeKind, vertexCount, circlingSide !== null, message, previewSharedId, featureNameOf),
     );
     // **描いている最中だけ確定・やめるを出す**（地図の上に浮いていた頃は
     // `phase === Drawing` の中に置いてあった関門。帯へ移すときに落とさない）。
@@ -1114,6 +1140,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     canComplete,
     completeShape,
     cancel,
+    circlingSide,
   ]);
 
   // 設定欄に「記録する年」を出す（増分 3 の手直し C3 / W-2）。**何年の姿として記録されるかは
@@ -1146,6 +1173,25 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       </button>,
     );
   }, [optionBar, optionBarEpoch, activeKind, drawing, vertexCount, undo]);
+
+  // ［一周の輪郭にする］（点が 1〜2 個のとき）と［反対側にする］（一周の輪郭のとき）。確定欄は［閉じて確定］
+  // ［キャンセル］で埋まっているので、［1 つ戻す］の隣に置く。
+  const canCircle = session !== null && canCircleWorld(session);
+  const circleWorldAction = add.circleWorld;
+  const flipSide = add.flipCirclingSide;
+  useEffect(() => {
+    if (optionBar === undefined || activeKind === null || !drawing) return;
+    if (circlingSide === null && !canCircle) return;
+    const button = circlingSide === null
+      ? { testId: 'add-circle-world', label: ADD_STRINGS.circleWorld, onClick: circleWorldAction }
+      : { testId: 'add-flip-circling-side', label: ADD_STRINGS.flipCirclingSide, onClick: flipSide };
+    return optionBar.registerOptionSlot(
+      'add-circling',
+      <button type="button" className="option-bar__commit-button" data-testid={button.testId} onClick={button.onClick}>
+        {button.label}
+      </button>,
+    );
+  }, [optionBar, optionBarEpoch, activeKind, drawing, circlingSide, canCircle, circleWorldAction, flipSide]);
 
   // --- 形の確定後の素性入力を右パネルへ渡す（N-15 / 設計書 §C.2 の 27）-----------
   //
@@ -1204,6 +1250,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const defaultParentId = useMemo<FeatureId | null>(() => {
     if (sessionTool === undefined || !parentSelectableFor(sessionTool)) return null;
     if (facesContaining === undefined || draft === null) return null;
+    // 一周の輪郭は、点が全部ある面の中にあっても、土地はその外へ広がりうる（1 点の円など）。既定を決めない。
+    if (draft.kind === ADD_TOOL_KIND.Face && draft.circlingSide !== undefined) return null;
     const known = new Set<FeatureId>((parentCandidates ?? []).map((c) => c.featureId));
     // `facesContaining` は内側から外側の順。候補一覧に居る（＝その年に選べる）
     // いちばん内側のものを採る。
@@ -1542,6 +1590,7 @@ function completeLabelFor(kind: AddToolKind): string {
 function nextStepFor(
   kind: AddToolKind,
   vertexCount: number,
+  circling: boolean,
   message: string | null,
   previewSharedId: FeatureId | null,
   featureNameOf: ((featureId: FeatureId) => string | null) | undefined,
@@ -1550,6 +1599,7 @@ function nextStepFor(
   if (previewSharedId !== null) return snapPreviewText(featureNameOf?.(previewSharedId) ?? null);
   switch (kind) {
     case ADD_TOOL_KIND.Face:
+      if (circling) return ADD_STRINGS.nextStepCircling;
       if (vertexCount === 0) return ADD_STRINGS.nextStepFaceEmpty;
       // 3 点そろうまでは閉じられないので、Enter を案内しない（押しても断られる）。
       if (vertexCount < MIN_FACE_VERTICES) {

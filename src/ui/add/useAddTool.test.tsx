@@ -20,6 +20,7 @@ import {
 } from '../../domain/ids';
 import { timePointYearMonthDay } from '../../domain/time/time-point';
 
+import { ADD_STRINGS } from './strings';
 import { ADD_PHASE, useAddTool, type StartAddProcess, type UseAddToolOptions } from './useAddTool';
 import type { AddProposal } from '../../domain/add/index';
 import type { ProgressRequest } from '../shell/process-progress';
@@ -773,25 +774,60 @@ describe('B4 progressive save lifetime', () => {
   });
 });
 
-// B660 / FR-07: 世界を一周する形は、その理由と、極を含む面の描き方を表示して断る。
-describe('世界を一周する形の断り（B660）', () => {
-  it.each([
-    ['緯度がそろった輪', [C(-150, -70), C(-90, -70), C(-30, -70), C(30, -70), C(90, -70), C(150, -70)]],
-    ['緯度が上下する輪', [C(-150, -70), C(-90, -65), C(-30, -72), C(30, -68), C(90, -75), C(150, -66)]],
-    ['両端が北の弓なりの輪', [C(-150, -60), C(-90, -70), C(-30, -75), C(30, -75), C(90, -70), C(150, -60)]],
-  ])('%s: 一周する形だと表示し、作成中の形のまま留まる', (_name, points) => {
-    const sp = vi.fn(() => committed);
-    const { result } = renderHook(() => useAddTool(makeOptions(sp)));
-    act(() => result.current.start(ADD_TOOL_KIND.Face));
-    for (const point of points) act(() => result.current.placeAt(point));
-    act(() => result.current.completeShape());
+// B660 / FR-07: 世界を一周する輪郭。
+describe('世界を一周する輪郭（B660）', () => {
+  const COAST = [C(-150, 62), C(-90, 55), C(-30, 66), C(30, 50), C(90, 64), C(150, 58)];
+  const drawing = (points: readonly ReturnType<typeof C>[]) => {
+    const rendered = renderHook(() => useAddTool(makeOptions(() => committed)));
+    act(() => rendered.result.current.start(ADD_TOOL_KIND.Face));
+    for (const point of points) act(() => rendered.result.current.placeAt(point));
+    return rendered.result;
+  };
 
-    expect(result.current.message).toBe(
-      '最後の点から最初の点へ閉じる辺が経度 180 度を超え、世界を一周する形になるため、確定できません。最初の点の側へ戻る頂点を配置してください。極を含む面は、地図の上端か下端（緯度 90 度）に沿って戻ってください。',
-    );
+  it.each([
+    ['緯度がそろった輪', [C(-150, -70), C(-90, -70), C(-30, -70), C(30, -70), C(90, -70), C(150, -70)], 'south'],
+    ['緯度が上下する輪', COAST, 'north'],
+  ])('%s: 一周の輪郭として素性の入力へ進む', (_name, points, circlingSide) => {
+    const result = drawing(points);
+    act(() => result.current.completeShape());
+    expect(result.current.message).toBeNull();
+    expect(result.current.draft).toMatchObject({ circlingSide });
+  });
+
+  it('1 点を一周と決め、反対側にして確定できる', () => {
+    const result = drawing([C(20, -60)]);
+    expect(result.current.canComplete).toBe(false);
+    act(() => result.current.circleWorld());
+    expect(result.current.canComplete).toBe(true);
+    act(() => result.current.flipCirclingSide());
+    act(() => result.current.completeShape());
+    expect(result.current.draft).toMatchObject({ circlingSide: 'north', vertices: [{ coordinate: C(20, -60) }] });
+  });
+
+  it('経度が同じ 2 点は、一周と決めずに理由を出す。点を動かすまで消さない', () => {
+    const result = drawing([C(20, 40), C(20, 60)]);
+    act(() => result.current.circleWorld());
+    expect(result.current.message).toBe(ADD_STRINGS.sameLongitudeRefused);
+    expect(result.current.canComplete).toBe(false);
+    act(() => result.current.preview(C(30, 30)));
+    expect(result.current.message).toBe(ADD_STRINGS.sameLongitudeRefused);
+  });
+
+  it('極に頂点がある一周の輪郭は、理由を出して作図に留まる', () => {
+    const result = drawing([C(-150, 70), C(-30, 90), C(90, 75)]);
+    act(() => result.current.completeShape());
+    expect(result.current.message).toBe(ADD_STRINGS.polePointRefused);
     expect(result.current.phase).toBe(ADD_PHASE.Drawing);
-    expect(result.current.session?.vertices).toHaveLength(points.length);
-    expect(sp).not.toHaveBeenCalled();
+  });
+
+  it('一周した輪の最初の点へ戻って押しても、点は増えない。吸着を切って押せば増える', () => {
+    const result = drawing(COAST);
+    act(() => result.current.preview(C(-149, 61), false, 2));
+    expect(result.current.session?.preview).toEqual(C(210, 62));
+    act(() => result.current.placeAt(C(-149, 61), false, 2));
+    expect(result.current.session?.vertices).toHaveLength(COAST.length);
+    act(() => result.current.placeAt(C(-149, 61), true, 2));
+    expect(result.current.session?.vertices).toHaveLength(COAST.length + 1);
   });
 
   it('地図の下端まで下ろして、下端の行を途中の点で戻る面は、素性の入力へ進む', () => {

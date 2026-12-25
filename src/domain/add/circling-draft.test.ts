@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+
+import { createBasicAttributes, createColorInfo } from '../attributes';
+import { resolveWorldArea } from '../world-ring/recorded-shape';
+import { isReadableRing, locateInWorldArea } from '../world-ring/world-ring';
+import { asFeatureId, asRingId, asVertexId } from '../ids';
+import { POLE_SIDE } from '../ring';
+import { timePointYearMonthDay } from '../time/time-point';
+import { createVertexStore } from '../vertex';
+
+import { circleWorld, CIRCLING_PROBLEM, flipCirclingSide, firstPointWithin, readCircling } from './circling-draft';
+import { assembleAddProposal } from './proposal';
+import { ADD_TOOL_KIND, canConfirm, PARENT_UNSET, placeVertex, startSession, undoVertex, UNDO_RESULT, type AddSession } from './session';
+import { CONFIRM_STATUS, confirmShape, SHAPE_REJECT } from './shape-draft';
+
+type Pair = readonly [number, number];
+const C = (lon: number, lat: number) => ({ lon, lat });
+const face = (points: readonly Pair[]): AddSession =>
+  points.reduce((s, [lon, lat]) => placeVertex(s, C(lon, lat)), startSession(ADD_TOOL_KIND.Face));
+const coast: readonly Pair[] = [[-150, 62], [-90, 55], [-30, 66], [30, 50], [90, 64], [150, 58]];
+
+const confirmed = (session: AddSession) => {
+  const r = confirmShape(session);
+  if (r.status !== CONFIRM_STATUS.Ok || r.draft.kind !== ADD_TOOL_KIND.Face) throw new Error(JSON.stringify(r));
+  return r.draft;
+};
+const rejectedKind = (session: AddSession) => {
+  const r = confirmShape(session);
+  return r.status === CONFIRM_STATUS.Rejected ? r.rejection.kind : 'ok';
+};
+
+describe('面の作図から一周の輪郭を決める', () => {
+  it('3 点以上は、短いほうでつないで世界を一周すれば一周の輪郭になる', () => {
+    expect(readCircling(face(coast))?.ring.poleSide).toBe(POLE_SIDE.North);
+    expect(readCircling(face(coast.map(([lon, lat]) => [lon, -lat])))?.ring.poleSide).toBe(POLE_SIDE.South);
+    expect(readCircling(face([[0, 0], [10, 0], [10, 10]]))).toBeNull();
+  });
+
+  it('1〜2 点は、一周と決めたときだけ一周の輪郭になる', () => {
+    for (const points of [[[20, -60]], [[-90, 40], [60, 65]]] as const) {
+      const session = face(points);
+      expect(readCircling(session)).toBeNull();
+      expect(canConfirm(session)).toBe(false);
+      expect(rejectedKind(session)).toBe(SHAPE_REJECT.TooFewVertices);
+      const circled = circleWorld(session);
+      expect(canConfirm(circled)).toBe(true);
+      expect(confirmed(circled)).toMatchObject({ vertices: session.vertices });
+    }
+    expect(confirmed(circleWorld(face([[20, -60]]))).circlingSide).toBe(POLE_SIDE.South);
+  });
+
+  it('一周と決めた後に 3 点目を置くと、形から決め直す', () => {
+    const session = circleWorld(face([[0, 0], [10, 0]]));
+    const draft = confirmed(placeVertex(session, C(10, 10)));
+    expect(draft.circlingSide).toBeUndefined();
+  });
+
+  it('点を全部取り消すと、一周の印と選んだ側が消える', () => {
+    const undone = undoVertex(flipCirclingSide(circleWorld(face([[20, -60]]))));
+    if (undone.kind !== UNDO_RESULT.Removed) throw new Error('unreachable');
+    expect(undone.session).toEqual(startSession(ADD_TOOL_KIND.Face));
+  });
+
+  it('側は、地図の上で狭いほうの極にする。同じ広さなら北極側', () => {
+    // 点の数は南半球のほうが多いが、海岸線の道のりは北に長い。
+    const session = face([[-179, 60], [-60, 60], [60, 60], [170, -10], [172, -11], [174, -10]]);
+    expect(readCircling(session)?.ring.poleSide).toBe(POLE_SIDE.North);
+    expect(readCircling(circleWorld(face([[0, 0]])))?.ring.poleSide).toBe(POLE_SIDE.North);
+  });
+
+  it('選んだ側は、点を足しても変わらない。もう一度押すと戻る', () => {
+    const flipped = flipCirclingSide(face(coast));
+    expect(confirmed(flipped).circlingSide).toBe(POLE_SIDE.South);
+    expect(confirmed(placeVertex(flipped, C(170, 60))).circlingSide).toBe(POLE_SIDE.South);
+    expect(confirmed(flipCirclingSide(flipped)).circlingSide).toBe(POLE_SIDE.North);
+  });
+
+  it('一周しない形では、反対側にする操作は何もしない', () => {
+    const session = face([[0, 0], [10, 0], [10, 10]]);
+    expect(flipCirclingSide(session)).toBe(session);
+  });
+
+  it('最初の点に重ねた最後の点は記録しない', () => {
+    expect(confirmed(face([...coast, [-150, 62]])).vertices).toHaveLength(coast.length);
+  });
+
+  it('ちょうど半周の辺には、置いた向きのまま点を 1 つ足す', () => {
+    const draft = confirmed(face([[-170, 60], [10, 70], [100, 60]]));
+    expect(draft.vertices.map((v) => v.coordinate)).toEqual([C(-170, 60), C(-80, 65), C(10, 70), C(100, 60)]);
+  });
+
+  it('丸めでちょうど半周になる辺にも点を足す（丸める前は半周に足りない）', () => {
+    const draft = confirmed(face([[-170, 60], [9.99999999, 70], [100, 60]]));
+    expect(draft.vertices).toHaveLength(4);
+  });
+
+  it.each([
+    ['極に頂点がある', face([[-150, 70], [-30, 90], [90, 75]]), CIRCLING_PROBLEM.PolePoint],
+    ['極に置いた 1 点', circleWorld(face([[0, 90]])), CIRCLING_PROBLEM.PolePoint],
+    ['2 点の経度が同じ', circleWorld(face([[20, 40], [20, 60]])), CIRCLING_PROBLEM.SameLongitude],
+    ['世界を 2 周する', face([0, 90, 180, 270, 360, 450, 540, 630].map((lon) => [lon, 40 + lon / 30])), CIRCLING_PROBLEM.SelfIntersecting],
+    ['途中で自分と交わる', face([[-150, 60], [-90, 60], [-30, 70], [-60, 70], [-60, 50], [30, 60], [90, 60], [150, 60]]), CIRCLING_PROBLEM.SelfIntersecting],
+  ])('%s 形は、理由を分けて断る', (_name, session, kind) => {
+    expect(rejectedKind(session)).toBe(kind);
+  });
+});
+
+describe('最初の点に戻るクリック', () => {
+  it('一周していて届く範囲なら最初の点の座標を返す。形の周に合わせる', () => {
+    expect(firstPointWithin(face(coast), C(-149, 61), 2)).toEqual(C(210, 62));
+    expect(firstPointWithin(face(coast), C(-140, 61), 2)).toBeNull();
+  });
+
+  it('一周していない形と、一周と決めた 1〜2 点では返さない', () => {
+    expect(firstPointWithin(face([[0, 0], [10, 0], [10, 10]]), C(0, 0), 2)).toBeNull();
+    expect(firstPointWithin(circleWorld(face([[0, 0]])), C(0, 0), 2)).toBeNull();
+  });
+});
+
+describe('一周の輪郭の追加の提案', () => {
+  it.each([
+    ['海岸線', face(coast), C(0, 90), C(0, -90)],
+    ['1 点の円', circleWorld(face([[20, -60]])), C(0, -90), C(0, 90)],
+    ['2 点の輪', circleWorld(face([[-90, 40], [60, 65]])), C(0, 90), C(0, -90)],
+    ['ちょうど 180 度離れた 2 点の輪', circleWorld(face([[-90, 40], [90, 65]])), C(0, 90), C(0, -90)],
+    ['吸着先が別の周に記録されている点を含む輪',
+      placeVertex(face(coast.slice(0, 5).map(([lon, lat]) => [lon + 360, lat])), C(510, 58), asFeatureId('g'), asVertexId('g1'), null, C(150, 58)),
+      C(0, 90), C(0, -90)],
+    ['反対側にした海岸線', flipCirclingSide(face(coast)), C(0, -90), C(0, 90)],
+    ['半周の辺を割った輪', face([[-170, 60], [10, 70], [100, 60]]), C(0, 90), C(0, -90)],
+    ['地図を 1 周送って描いた海岸線', face(coast.map(([lon, lat]) => [lon + 720, lat])), C(0, 90), C(0, -90)],
+  ])('%s は、保存する座標から同じ土地を読み直せる', (_name, session, inside, outside) => {
+    let n = 0;
+    const proposal = assembleAddProposal({
+      draft: confirmed(session),
+      properties: { attributes: createBasicAttributes('国 A', 1, 2), color: createColorInfo(true, '#fff', '#0ff', '#000') },
+      parent: PARENT_UNSET,
+      currentTime: timePointYearMonthDay(1500, 1, 1),
+      ids: { nextFeatureId: () => asFeatureId('f'), nextVertexId: () => asVertexId(`v${++n}`) },
+      nextRingId: () => asRingId('r'),
+    });
+    const { feature, vertices } = proposal.snapshot;
+    if (!('shape' in feature) || feature.shape === undefined) throw new Error('shape');
+    const area = resolveWorldArea(feature.shape, createVertexStore(vertices));
+    expect(area).toHaveLength(1);
+    expect(isReadableRing(area![0]!.outer)).toBe(true);
+    expect(locateInWorldArea(inside, area!)).toBe('inside');
+    expect(locateInWorldArea(outside, area!)).toBe('outside');
+  });
+});
