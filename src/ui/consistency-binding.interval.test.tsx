@@ -58,7 +58,7 @@ import {
   type PropertyEditValues,
 } from './property/index';
 import { valuesFromFeature } from './property/edit-intent';
-import { featureByIdAt } from './live-lookup';
+import { featureByIdAt, featuresAt } from './live-lookup';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
 import { applyToEnd } from '../test-support/apply-to-end';
 
@@ -229,7 +229,7 @@ const OVERLAP_FORMS = [
 ] as const;
 
 describe('B309: 後の年に戻る国を連合の一覧へ戻す', () => {
-  it('全期間削除で空いた間だけ国を一覧から外し、後の所属変更を保つ', async () => {
+  it('全期間削除で空いた間だけ国が連合の下位領域に数えられず、後の所属変更を保つ', async () => {
     const { createDeleteFeatureCommandForRoot } = await import('./delete-feature-command');
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 20, 0, 10, 10, 'P');
@@ -257,8 +257,11 @@ describe('B309: 後の年に戻る国を連合の一覧へ戻す', () => {
     const deletion = createDeleteFeatureCommandForRoot(before, asFeatureId('F'));
     if (deletion === null) throw new Error('削除できない');
     const after = deletion.execute(before).state;
+    // 記録（U の一覧と Q の記録）は切らない。Q の存在しない年は、存在する地物の並びで見る。
     const liveAt = (id: string, year: number) =>
-      effectiveStateAt(after, timePointYear(year), calendar).features.find((feature) => feature.id === asFeatureId(id));
+      featuresAt(after, timePointYear(year)).find((feature) => feature.id === asFeatureId(id));
+    const liveChildrenOfU = (year: number) =>
+      featuresAt(after, timePointYear(year)).filter((feature) => feature.parentId === asFeatureId('U')).map((feature) => String(feature.id)).sort();
     const rawChildrenAt = (year: number) => {
       const raw = after.histories.find((h) => h.featureId === asFeatureId('U'))!;
       const r = resolveAt(raw.series, timePointYear(year), calendar);
@@ -266,7 +269,10 @@ describe('B309: 後の年に戻る国を連合の一覧へ戻す', () => {
     };
     expect(liveAt('Q', 1999)).toBeUndefined();
     expect(liveAt('Q', 2000)?.parentId).toBe(asFeatureId('U'));
-    expect(rawChildrenAt(1999)).toMatchObject({ childIds: ['P'] });
+    expect(liveChildrenOfU(1999)).toEqual(['P']);
+    expect(liveChildrenOfU(2000)).toEqual(['P', 'Q']);
+    expect(liveChildrenOfU(2600)).toEqual(['Q']);
+    expect(rawChildrenAt(1999)).toMatchObject({ childIds: ['P', 'Q'] });
     expect(rawChildrenAt(2000)).toMatchObject({ childIds: ['P', 'Q'] });
     expect(rawChildrenAt(2600)).toMatchObject({ childIds: ['Q'] });
     expect(loadIssues(reopened(after))).toEqual([]);

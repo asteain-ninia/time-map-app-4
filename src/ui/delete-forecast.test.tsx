@@ -4,9 +4,9 @@
 // `createDeleteFeatureCommandForRoot`）で固定する。一部の年だけ消える上位領域の文が、実際に残る年と合うこと
 // （B484）も同じ道で固定する。
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { randomHistories } from '../domain/deletion/fixtures';
+import { deleteFeatureFromHistories } from '../domain/deletion/index';
 import type { FeatureId } from '../domain/ids';
 
 import type { DomainRoot } from './consistency-context';
@@ -15,6 +15,11 @@ import { createDeleteFeatureCommandForRoot, tryCreateDeleteFeatureCommandForRoot
 import { F, Y, aggOf, hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { featureExistsAt } from './live-lookup';
 import { PROPERTY_STRINGS, buildDeleteImpactView } from './property/index';
+
+vi.mock('../domain/deletion/index', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../domain/deletion/index')>();
+  return { ...actual, deleteFeatureFromHistories: vi.fn(actual.deleteFeatureFromHistories) };
+});
 
 const nameOf = (id: FeatureId): string => `${String(id)}の名`;
 
@@ -135,12 +140,18 @@ describe('全部の年の削除の確認は、確定と同じ数え方で言う�
     expect(forecast.cascade).toEqual({ autoRemovedIds: [], partlyRemoved: [] });
   });
 
-  it('命令の構築が断る壊れた記録（B295 の種 2181）では、投げずに、一緒に消えるものの群を出さない', () => {
-    const root = project(randomHistories(2181));
-    expect(tryCreateDeleteFeatureCommandForRoot(root, F('f0')).kind).toBe('refused');
-    const forecast = forecastDeleteForRoot(root, F('f0'));
+  it('命令の構築が断るとき（B295）は、投げずに、一緒に消えるものの群を出さない', () => {
+    // 断る記録は見つかっていないので、記録の組み立てを投げさせる。
+    const root = parentOfParent();
+    vi.mocked(deleteFeatureFromHistories).mockImplementation(() => {
+      throw new Error('組み立ての中の不具合');
+    });
+    const refused = tryCreateDeleteFeatureCommandForRoot(root, F('A')).kind;
+    const forecast = forecastDeleteForRoot(root, F('A'));
+    vi.mocked(deleteFeatureFromHistories).mockRestore();
+    expect(refused).toBe('refused');
     expect(forecast.cascade).toBeNull();
-    const view = buildDeleteImpactView({ ...forecast, targetName: 'f0', nameOf });
+    const view = buildDeleteImpactView({ ...forecast, targetName: 'Aの名', nameOf });
     expect(view.groups.find((g) => g.testId === 'auto')?.lines).toEqual([]);
     // 実行は止めない（確定すると、今までどおり状態行に断りが出る）。
     expect(view.blockedReason).toBeNull();

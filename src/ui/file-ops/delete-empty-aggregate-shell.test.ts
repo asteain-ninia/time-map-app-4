@@ -1,8 +1,8 @@
-// 地物を消したあと、集約地物が錨の途中から子の居ない殻として残らない（B73 を閉じた根拠）。
+// 地物を消したあと、集約地物が子の居ない殻として残らない（B73）。
 //
-// 殻が残るのは「子が出入りする年で割られていない錨」だけで、今のアプリの操作ではこの形を作らない
-// （存続期間の編集・所属の変更は子の並びを揃えて錨を割る）。古いファイルのこの形は開くときに
-// 「子の並びの食い違い」の修復を聞かれ、修復で割られるので、開いたあとの削除では殻が残らない。
+// 殻の害は 2 つ: 子の居ない集約地物が地図と一覧に出ること、開き直したときに修復を聞かれること。
+// 子の居ない年の集約地物の記録は残ってよい（その年は存在しないと読む）。どの年にも存在しなくなった集約地物は、
+// 記録ごと消える。
 //
 //   npx vitest run src/ui/file-ops/delete-empty-aggregate-shell.test.ts
 import { describe, expect, it } from 'vitest';
@@ -16,8 +16,9 @@ import {
   applyAffiliationProposal,
   toAffiliationEditProposal,
 } from '../../domain/editing/apply-affiliation-proposal';
-import type { Feature } from '../../domain/feature';
+import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { recordsLeftWithoutExistence } from '../../domain/hierarchy/fixtures-existence';
+import { distinctAnchorTimes } from '../../domain/persistence/consistency';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import {
   PARSE_OUTCOME,
@@ -32,6 +33,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
 import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
+import { featuresAt } from '../live-lookup';
 import {
   buildChangeStartIntent,
   buildDeleteAnchorIntent,
@@ -125,9 +127,26 @@ function step(p: DomainProject, rnd: () => number): { next: DomainProject; label
 }
 
 /**
- * 子の居ない殻（その年にこの集約地物を指す記録が 1 つも無い、集約地物の記録）。読み込みの検査は、問 2 の段 Q2-3 から
- * この形を「その年に存在しないだけ」と読んで言わないので、記録を直接見る。
+ * 害のある殻。境目の年ごとの、子の居ないまま画面に出る集約地物と、保存して開き直したときに検査が指摘するもの
+ * （どの年にも存在しない集約地物の記録など）。
  */
+function harmfulShells(p: DomainProject): string[] {
+  const out: string[] = [];
+  for (const t of distinctAnchorTimes(p.histories, CAL)) {
+    const features = featuresAt(p, t);
+    for (const f of features) {
+      if (f.kind === FEATURE_KIND.Aggregate && !features.some((c) => c.parentId === f.id)) out.push(`画面 ${String(f.id)}@${String(t.year)}`);
+    }
+  }
+  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(p))) as unknown);
+  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
+  for (const i of checkConsistency(manifestToProject(parsed.manifest), CAL).inconsistencies) {
+    out.push(`検査 ${String(i.detail)} ${i.featureIds.join(',')}`);
+  }
+  return out;
+}
+
+/** 子の居ない年の集約地物の記録（その年にこの集約地物を指す記録が 1 つも無い）。その年は存在しないと読む。 */
 function noChildRows(p: DomainProject): Set<string> {
   const out = new Set<string>();
   for (const r of recordsLeftWithoutExistence(p.histories, CAL)) {
@@ -152,11 +171,21 @@ function oldFile(): DomainProject {
 }
 
 describe('削除で子の居ない殻を残さない（B73）', () => {
-  it('対照: 古いファイルの形をそのまま消すと、1400 年から殻が残る（この検査が殻を見分けられる）', () => {
+  it('対照: 子の居ない集約地物だけの記録は、開き直すと検査が指摘する（この検査が殻を見分けられる）', () => {
+    const p = own();
+    const alone: DomainProject = { ...p, histories: p.histories.filter((h) => h.featureId === fid('F')) };
+    expect(harmfulShells(p)).toEqual([]);
+    expect(harmfulShells(alone).some((s) => s.startsWith('検査 '))).toBe(true);
+  });
+
+  it('子が途中で終わる集約地物は、残る子を消すと、1400 年からの記録が残っても画面に出ず、検査も何も言わない', () => {
     const p = oldFile();
     expect(noChildRows(p).size).toBe(0);
     const done = deleteFeatureFromHistories(p.histories, fid('b'), CAL)!;
-    expect([...noChildRows({ ...p, histories: done.histories })]).toEqual(['F@1400']);
+    const deleted: DomainProject = { ...p, histories: done.histories };
+    expect([...noChildRows(deleted)]).toEqual(['F@1400']);
+    expect(featuresAt(deleted, y(1300)).map((f) => String(f.id))).toEqual(['F', 'a']);
+    expect(featuresAt(deleted, y(1400))).toEqual([]);
   });
 
   it('古いファイルの形も、開くときの既定の修復を通すと、消したあと殻が残らず開き直して検査が何も言わない', () => {
@@ -173,8 +202,10 @@ describe('削除で子の居ない殻を残さない（B73）', () => {
     expect(checkConsistency(manifestToProject(parsed.manifest), CAL).inconsistencies).toEqual([]);
   });
 
-  it('存続期間の編集と所属の変更を重ねたあとで消しても、殻が増えない', () => {
+  it('存続期間の編集と所属の変更を重ねたあとで消しても、殻が残らない', () => {
     let edits = 0;
+    let emptyYears = 0;
+    let wholeGone = 0;
     const shells: string[] = [];
     for (let seed = 1; seed <= 300; seed += 1) {
       const rnd = mulberry(seed);
@@ -189,15 +220,19 @@ describe('削除で子の居ない殻を残さない（B73）', () => {
           edits += 1;
         }
       }
-      const before = noChildRows(p);
+      const before = harmfulShells(p);
       for (const t of ['a', 'b', 'c']) {
         const done = deleteFeatureFromHistories(p.histories, fid(t), CAL);
         if (done === null) continue;
-        const after = noChildRows({ ...p, histories: done.histories });
-        if ([...after].some((k) => !before.has(k))) shells.push(`seed ${String(seed)}: ${log.join(' / ')} -> ${t}`);
+        const deleted: DomainProject = { ...p, histories: done.histories };
+        if (noChildRows(deleted).size > 0) emptyYears += 1;
+        if (done.deleted.has(fid('F'))) wholeGone += 1;
+        if (harmfulShells(deleted).some((k) => !before.includes(k))) shells.push(`seed ${String(seed)}: ${log.join(' / ')} -> ${t}`);
       }
     }
     expect(edits).toBeGreaterThan(100); // 編集が空回りしていない
+    expect(emptyYears).toBeGreaterThan(0); // 子の居ない年ができる形を通っている
+    expect(wholeGone).toBeGreaterThan(0); // 集約地物が記録ごと消える形を通っている
     expect(shells).toEqual([]);
   });
 });

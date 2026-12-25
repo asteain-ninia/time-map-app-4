@@ -1,24 +1,23 @@
-// 「すべての年から削除」で束に載せる系列を絞っても、全系列を載せたときと結果が同じであること（B177）。
+// 全部の年からの削除の結果を、手を抜かない素直な組み方と比べる（B177）。
 //
-// 5,000 件 × 錨 10 本では、錨の始まりの年ごとに全系列の地物と頂点を束ねるのが、確定のいちばん
-// 重い所だった。掃除が結果を変えうる系列（`seriesInvolvedInDeletion`）だけを束に載せる。
-// 比べる相手は、同じ関数に「全部の系列が関わる」と渡した結果で、錨・地物・頂点の並びまで
-// 同じ文字列になることを見る。
+// 削除は、速さのために 2 つを省く。触る所の無い歴史の錨と系列は作り直さずに使い回し、記録ごと落とすかを調べる
+// 集約地物は、対象の上位領域とその上だけにする。素直な組み方は、全部の歴史の錨を作り直し、全部の地物を調べる。
+// 系列・歴史の錨・地物・頂点の並びまで、同じ文字列になることを見る。
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { scrubReferencesToVanished } from '../affiliation/vanished-references';
+import { cutDormantDirectDomainRecords } from '../affiliation/direct-domain-records';
+import { dropVacatedAggregates } from '../affiliation/vacated-aggregates';
+import { scrubReferences, scrubReferencesToVanished } from '../affiliation/vanished-references';
+import { createAnchorSnapshot } from '../anchor';
+import { withEntrySnapshot } from '../anchor-series';
+import { pruneVertexStore } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
 
-import {
-  deleteFeatureFromHistories,
-  seriesInvolvedInDeletion,
-  settlePartlyVanished,
-  sweepTargetFromHistories,
-} from './bundle';
+import { deleteFeatureFromHistories } from './bundle';
 import { aggregate, fid, history, leafTile, randomHistories } from './fixtures';
 
 const calendar = getCalendar('gregorian');
@@ -30,33 +29,7 @@ function dump(histories: readonly FeatureHistory[] | null): string {
   );
 }
 
-/** 系列を組んだ結果の写し。投げたら、その文。 */
-function outcome(build: () => readonly FeatureHistory[] | null): string {
-  try {
-    return dump(build());
-  } catch (e) {
-    return `投げた: ${(e as Error).message}`;
-  }
-}
-
-/** 全系列を束に載せた結果（絞る前の動き）。 */
-function sweepOnAll(histories: readonly FeatureHistory[], target: FeatureId): string {
-  return dump(sweepTargetFromHistories(histories, histories.map(() => true), target, calendar));
-}
-
-/** 絞った結果。 */
-function sweepNarrowed(histories: readonly FeatureHistory[], target: FeatureId): string {
-  return dump(sweepTargetFromHistories(histories, seriesInvolvedInDeletion(histories, target), target, calendar));
-}
-
-/** 対象の地物を錨に持つ系列だけを束に載せた結果（絞りすぎの見本）。 */
-function sweepTargetSeriesOnly(histories: readonly FeatureHistory[], target: FeatureId): string {
-  const involved = histories.map((h) =>
-    h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.id === target)),
-  );
-  return dump(sweepTargetFromHistories(histories, involved, target, calendar));
-}
-
+/** 記録のどこかに出てくる地物の id（所属の指す先も）と、どこにも居ない id。 */
 function allIds(histories: readonly FeatureHistory[]): FeatureId[] {
   const ids = new Set<FeatureId>();
   for (const h of histories) {
@@ -72,22 +45,37 @@ function allIds(histories: readonly FeatureHistory[]): FeatureId[] {
   return [...ids];
 }
 
+/** 素直な組み方。`candidates` は、記録ごと落とすかを調べる地物（省くと全部）。 */
+function naive(
+  histories: readonly FeatureHistory[],
+  target: FeatureId,
+  candidates: readonly FeatureId[] = allIds(histories),
+): readonly FeatureHistory[] | null {
+  if (!histories.some((h) => h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.id === target)))) return null;
+  const live = cutDormantDirectDomainRecords(histories, histories, target, calendar);
+  const swept = live
+    .map((h): FeatureHistory => ({
+      featureId: h.featureId,
+      series: {
+        entries: h.series.entries.map((e) => {
+          const { features, vertices } = e.anchor.snapshot;
+          const kept = scrubReferences(features.filter((f) => f.id !== target), new Set([target]));
+          return withEntrySnapshot(e, createAnchorSnapshot(kept, pruneVertexStore(vertices, kept)));
+        }),
+      },
+    }))
+    .filter((h) => h.series.entries.some((e) => e.anchor.snapshot.features.length > 0));
+  const dropped = dropVacatedAggregates(live, swept, candidates, calendar, { releaseDirectDomains: true });
+  return scrubReferencesToVanished(live, dropped, calendar);
+}
+
+function actual(histories: readonly FeatureHistory[], target: FeatureId): readonly FeatureHistory[] | null {
+  return deleteFeatureFromHistories(histories, target, calendar)?.histories ?? null;
+}
+
 function expectSameForEveryTarget(histories: readonly FeatureHistory[]): void {
   for (const target of allIds(histories)) {
-    expect(sweepNarrowed(histories, target), `対象 ${String(target)}`).toBe(
-      sweepOnAll(histories, target),
-    );
-    // 入口（一部の年から外れた集約地物の後始末と、どの年からも消えた地物への参照の掃除を含む）も、
-    // 全系列を載せた掃除に同じ後始末と掃除を当てた系列を返す。後始末は形を無くす確定と同じ 1 本で、壊れた系列（始まりの重なる錨・循環・同じ id の写し）では計画と
-    // 記録が食い違って投げることがある（U44）。読み込みの検査を通らない形なので、両方が同じに投げることまでを比べる。
-    const swept = sweepTargetFromHistories(histories, histories.map(() => true), target, calendar);
-    expect(outcome(() => deleteFeatureFromHistories(histories, target, calendar)?.histories ?? null)).toBe(
-      outcome(() =>
-        swept === null
-          ? null
-          : scrubReferencesToVanished(histories, settlePartlyVanished(histories, swept, target, calendar), calendar),
-      ),
-    );
+    expect(dump(actual(histories, target)), `対象 ${String(target)}`).toBe(dump(naive(histories, target)));
   }
 }
 
@@ -201,21 +189,14 @@ const SCENES: Record<string, () => FeatureHistory[]> = {
   },
 };
 
-describe('束に載せる系列を絞っても、全系列を載せたときと同じ結果になる（B177）', () => {
+describe('全部の年からの削除は、全部を作り直して全部を調べる素直な組み方と同じ結果になる（B177）', () => {
   for (const [name, build] of Object.entries(SCENES)) {
     it(name, () => {
       expectSameForEveryTarget(build());
     });
   }
 
-  it('もとから子の居ない集約地物は剪定せず、削除で子をすべて失う集約地物は剪定する', () => {
-    const emptyAggregate = SCENES['対象と関係の無い、もとから子の居ない集約地物']!();
-    expect(sweepTargetSeriesOnly(emptyAggregate, fid('T'))).toBe(sweepOnAll(emptyAggregate, fid('T')));
-    const chain = SCENES['連鎖: ただ 1 件の子を消すと集約地物が消え、その上の集約地物も消える（2 段）']!();
-    expect(sweepTargetSeriesOnly(chain, fid('a'))).not.toBe(sweepOnAll(chain, fid('a')));
-  });
-
-  it('でたらめに組んだ系列（階層・居候・同じ id の写し・壊れた系列を含む）でも同じ', () => {
+  it('でたらめに組んだ系列（階層・ほかの系列に載る地物・同じ id の写し・壊れた系列を含む）でも同じ', () => {
     fc.assert(
       fc.property(fc.integer({ min: 1, max: 2 ** 31 - 1 }), (seed) => {
         expectSameForEveryTarget(randomHistories(seed));
@@ -223,17 +204,19 @@ describe('束に載せる系列を絞っても、全系列を載せたときと�
       { numRuns: 300 },
     );
   });
+
+  it('比べ方の確かめ: 調べる集約地物を対象の上位領域だけにすると、その上の集約地物の記録が残る', () => {
+    const chain = SCENES['連鎖: ただ 1 件の子を消すと集約地物が消え、その上の集約地物も消える（2 段）']!();
+    expect(dump(naive(chain, fid('a'), [fid('F')]))).not.toBe(dump(naive(chain, fid('a'))));
+  });
 });
 
-describe('関わらない系列は束に載せず、そのまま返す（B177）', () => {
-  it('最上位の面 200 件から 1 件を消すと、関わるのは対象の系列だけで、残りは同じ系列をそのまま返す', () => {
+describe('削除の答えを値で固定する', () => {
+  // 上の比べは、2 つの組み方が同じことしか見ない（両方が同じように壊れても通る）。ここは答えを値で持つ。
+  it('最上位の面 200 件から 1 件を消すと、残りは同じ系列をそのまま返す', () => {
     const histories: FeatureHistory[] = [];
     for (let i = 0; i < 200; i += 1) histories.push(plainLeaf(`L${String(i)}`, i * 20, [1000, 1100, 1200]));
     const target = fid('L7');
-
-    const involved = seriesInvolvedInDeletion(histories, target);
-    expect(involved.filter(Boolean)).toHaveLength(1);
-    expect(involved[7]).toBe(true);
 
     const out = deleteFeatureFromHistories(histories, target, calendar)!;
     expect(out.histories).toHaveLength(199);
@@ -244,9 +227,7 @@ describe('関わらない系列は束に載せず、そのまま返す（B177）
     expect([...out.deleted]).toEqual([target]);
   });
 
-  it('入口の答えを値で固定する: ただ 1 件の子を消すと集約地物も消え、関係の無い面は残る', () => {
-    // 上の比べる検査は、絞った結果と全部を載せた結果が同じことしか見ない（両方が同じように
-    // 壊れても通る）。ここは系列・消えた地物・残った地物を値で持つ。
+  it('ただ 1 件の子を消すと集約地物も消え、関係の無い面は残る', () => {
     const histories = [
       history('F', [{ year: 1000, features: [aggregate('F', ['T'])], vertices: [] }]),
       plainLeaf('T', 0, [1000], 'F'),
@@ -259,15 +240,26 @@ describe('関わらない系列は束に載せず、そのまま返す（B177）
     expect([...out.survived]).toEqual([fid('S')]);
   });
 
-  it('集約地物と、親を持つ地物の系列は関わる（親として指されるだけの面は関わらない）', () => {
-    const histories = [
-      plainLeaf('T', 0, [1000]),
-      history('F', [{ year: 1000, features: [aggregate('F', ['c'])], vertices: [] }]),
-      plainLeaf('c', 20, [1000], 'F'),
-      plainLeaf('親の面', 40, [1000]),
-      plainLeaf('面の子', 60, [1000], '親の面'),
-      plainLeaf('Z', 80, [1000]),
-    ];
-    expect(seriesInvolvedInDeletion(histories, fid('T'))).toEqual([true, true, true, false, true, false]);
+  it('2 段の連鎖: ただ 1 件の子を消すと、集約地物もその上の集約地物も記録ごと消える', () => {
+    const chain = SCENES['連鎖: ただ 1 件の子を消すと集約地物が消え、その上の集約地物も消える（2 段）']!();
+    const out = deleteFeatureFromHistories(chain, fid('a'), calendar)!;
+    expect([...out.deleted].sort()).toEqual([fid('F'), fid('G'), fid('a')]);
+    expect([...out.survived].sort()).toEqual([fid('W'), fid('X'), fid('Y')]);
+  });
+
+  it('一部の年だけ下位領域を失う集約地物の記録は、歴史の錨の年も終わりも変えない', () => {
+    const scene = SCENES['子が途中で終わり、集約地物が一部の年からだけ消える']!();
+    const out = deleteFeatureFromHistories(scene, fid('b'), calendar)!;
+    const f = out.histories.find((h) => h.featureId === fid('F'))!;
+    expect(f.series.entries.map(({ start, end }) => [start.year, end])).toEqual([[1200, null], [1400, null]]);
+    expect(
+      f.series.entries.map((e) => e.anchor.snapshot.features.map((x) => (x.kind === 'aggregate' ? x.childIds : null))),
+    ).toEqual([[[fid('a')]], [[]]]);
+  });
+
+  it('もとから子の居ない集約地物の記録には触らない', () => {
+    const scene = SCENES['対象と関係の無い、もとから子の居ない集約地物']!();
+    const out = deleteFeatureFromHistories(scene, fid('T'), calendar)!;
+    expect(out.histories.find((h) => h.featureId === fid('E'))).toBe(scene.find((h) => h.featureId === fid('E')));
   });
 });

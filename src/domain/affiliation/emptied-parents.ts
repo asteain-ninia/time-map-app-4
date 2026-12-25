@@ -45,7 +45,6 @@ import {
   aggregateRecordIntervals,
   existenceDiff,
   existingChildIntervals,
-  existingSliceAt,
   existenceIndexOf,
   existenceIntervals,
   type ExistenceChange,
