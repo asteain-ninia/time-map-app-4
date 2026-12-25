@@ -1,14 +1,17 @@
-// 面情報の層: 地図を動かすあいだ、描いてある面をずらして使い回す（NFR 5.1）。
+// 面情報のレイヤー。地図を動かすあいだ、描画済みの面情報をずらして再利用する（NFR 5.1）。
 //
-// 地図を動かしても変わるのはカメラだけだが、面を毎コマ描き直すと、実データの全体表示では
-// 線と塗りの計算だけで 1 コマの予算（16.6ms）を超える。そこで面だけを別の下地（層）に描いておき、
-// 次のコマでは画素の数だけずらして、新しく見えた帯だけを描き足す。
+// 地図を動かしても変わるのはカメラだけである。しかし面情報を毎フレーム描き直すと、
+// 実データの全体表示では線と塗りの計算だけで 1 フレームの予算（16.6ms）を超える。
+// そのため面情報だけを別の描画先（レイヤー）に描いておき、次のフレームでは整数画素だけずらして、
+// 新しく表示された帯だけを描き足す。
 //
-// 何が変わったら捨てるかは {@link reuseShift} の 1 か所で決める。面の形・色・線の幅・重ね順、
-// 倍率、地図の大きさ、画素の整数倍でない移動のどれかが変われば捨てる。捨てたコマは層を使わずに
-// 直接描くので、編集中や拡大縮小のコマは層が無いときと同じ手順で描かれる。
+// 描画結果を破棄する条件は {@link reuseShift} の 1 か所で決める。
+// 面情報の形状・色・線の幅・重ね順、拡大率、地図の大きさのいずれかが変わったとき、
+// または移動量が画素の整数倍でないときに破棄する。破棄したフレームはレイヤーを使わずに直接
+// 描画する。これにより、編集中や拡大縮小のフレームはレイヤーが無い場合と同じ手順で描画される。
 //
-// ここは純粋な判定だけを持つ。下地を持って描くのは canvas2d-renderer。
+// このファイルは純粋な判定処理だけを持つ。描画先を保持して実際に描画するのは canvas2d-renderer
+// である。
 
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 
@@ -16,14 +19,14 @@ import type { Camera, Viewport } from './camera';
 import type { PolygonShapePrimitive } from './map-renderer';
 import { worldToScreen, wrapTurnsForLonSpan } from './vtransform';
 
-/** 1 コマで描いた面と、そのときの見え方。 */
+/** 1 フレームで描画した面情報と、そのときのカメラおよび表示領域。 */
 export interface ShapeFrame {
   readonly shapes: readonly PolygonShapePrimitive[];
   readonly camera: Camera;
   readonly viewport: Viewport;
 }
 
-/** 画素（物理ピクセル）で数えた矩形。 */
+/** 物理ピクセル単位の矩形。 */
 export interface PixelRect {
   readonly x: number;
   readonly y: number;
@@ -31,19 +34,21 @@ export interface PixelRect {
   readonly height: number;
 }
 
-/** 画素（物理ピクセル）で数えた移動量。右と下が正。 */
+/** 物理ピクセル単位の移動量。右方向と下方向が正である。 */
 export interface PixelShift {
   readonly dx: number;
   readonly dy: number;
 }
 
-/** 整数の画素とみなす誤差。これより端数が大きい移動は、ずらすと絵がぼけるので使い回さない。 */
+/**
+ * 整数ピクセルとみなす許容誤差。これより端数が大きい移動は、ずらすと描画がぼけるため再利用しない。
+ */
 const WHOLE_PIXEL_TOLERANCE = 1 / 256;
 
-/** Canvas の既定の角の伸び（miterLimit）。線は幅の半分のこの倍数まで頂点からはみ出す。 */
+/** Canvas の既定の miterLimit。線は線幅の半分のこの倍数まで頂点からはみ出す。 */
 const MITER_LIMIT = 10;
 
-/** 下地の大きさ（物理ピクセル）。 */
+/** レイヤー描画先の大きさ。物理ピクセル単位。 */
 export function backingSize(viewport: Viewport): { width: number; height: number } {
   const dpr = pixelRatio(viewport);
   return {
@@ -57,10 +62,11 @@ export function pixelRatio(viewport: Viewport): number {
 }
 
 /**
- * `last` に描いた面を `next` のコマでも使えるなら、ずらす画素数を返す。使えなければ null。
+ * `last` で描画した面情報を `next` のフレームでも再利用できるなら、ずらす画素数を返す。
+ * 再利用できなければ null を返す。
  *
- * `origin` は面を最後に全部描いたときのカメラ。端数はここから数える。直前のコマから数えると、
- * 許した誤差がコマごとに積もる。
+ * `origin` は面情報全体を最後に描画したときのカメラである。端数は `origin` を基準に計算する。
+ * 直前のフレームから計算すると、許容した誤差がフレームごとに累積するためである。
  */
 export function reuseShift(last: ShapeFrame, origin: Camera, next: ShapeFrame): PixelShift | null {
   if (
@@ -80,21 +86,23 @@ export function reuseShift(last: ShapeFrame, origin: Camera, next: ShapeFrame): 
   return sameShapesWhereKept(last, next, keptRect(shift, width, height)) ? shift : null;
 }
 
-/** `from` から `to` への移動で、絵が動く画素数。整数でなければ null。 */
+/**
+ * `from` から `to` へのカメラ移動で描画内容が動く画素数を返す。整数ピクセルでなければ null を返す。
+ */
 function wholeShift(from: Camera, to: Camera, viewport: Viewport): PixelShift | null {
   const scale = to.zoom * pixelRatio(viewport);
   const x = (from.centerLon - to.centerLon) * scale;
   const y = (to.centerLat - from.centerLat) * scale;
   const dx = Math.round(x);
   const dy = Math.round(y);
-  // `!(… <= …)` にして、NaN（未計測の倍率など）も使い回さない側へ倒す。
+  // `!(… <= …)` の形にし、未計測の倍率などの NaN も再利用しない側に判定する。
   if (!(Math.abs(x - dx) <= WHOLE_PIXEL_TOLERANCE && Math.abs(y - dy) <= WHOLE_PIXEL_TOLERANCE)) {
     return null;
   }
   return { dx, dy };
 }
 
-/** ずらした後も前の絵が残る矩形。 */
+/** ずらした後も前のフレームの描画内容が残る矩形。 */
 function keptRect({ dx, dy }: PixelShift, width: number, height: number): PixelRect {
   return {
     x: Math.max(0, dx),
@@ -104,7 +112,7 @@ function keptRect({ dx, dy }: PixelShift, width: number, height: number): PixelR
   };
 }
 
-/** ずらした後に描き足す帯（縦の帯と、それに重ならない横の帯）。 */
+/** ずらした後に描き足す帯の矩形一覧。縦の帯と、それに重ならない横の帯を返す。 */
 export function exposedRects(
   { dx, dy }: PixelShift,
   { width, height }: { readonly width: number; readonly height: number },
@@ -125,10 +133,11 @@ export function exposedRects(
 }
 
 /**
- * 残る矩形の中で、前のコマと次のコマの面が同じ順・同じ形・同じ色か。
+ * 残る矩形の中で、前のフレームと次のフレームの面情報が同じ順序・同じ形状・同じ色かを判定する。
  *
- * 画面の外の面は描く列に入らないので、地図を動かすと列の顔ぶれは変わる。片方にしか無い面は、
- * 残る矩形にかからないことを確かめて読み飛ばす。かかるなら、消えたか増えたかした面である。
+ * 画面外の面情報は描画対象の一覧に入らないため、地図を動かすと一覧の要素は変わる。
+ * 片方にしか無い面情報は、残る矩形に重ならないことを確認して読み飛ばす。
+ * 重なる場合は、消えたか増えた面情報である。
  */
 function sameShapesWhereKept(last: ShapeFrame, next: ShapeFrame, kept: PixelRect): boolean {
   const a = last.shapes;
@@ -152,7 +161,7 @@ function sameShapesWhereKept(last: ShapeFrame, next: ShapeFrame, kept: PixelRect
   return true;
 }
 
-/** 形は参照で比べる。feature-layer が、変わらない形には毎コマ同じ `pieces` を渡す。 */
+/** 形状は参照で比較する。feature-layer は変わらない形状に対して毎フレーム同じ `pieces` を渡す。 */
 function sameShape(a: PolygonShapePrimitive, b: PolygonShapePrimitive): boolean {
   return (
     a.pieces === b.pieces &&
@@ -163,9 +172,10 @@ function sameShape(a: PolygonShapePrimitive, b: PolygonShapePrimitive): boolean 
 }
 
 /**
- * 面を描く周（±360° の複製）の番号。線の太さが画面にかかるだけの周も入れる。
+ * 面情報を描画する周回の番号（±360° の複製）を返す。線の太さだけが画面にかかる周回も含める。
  *
- * 層を使うコマと使わないコマの両方がここから引く。片方だけが端の周を省くと、画面の縁の絵が変わる。
+ * レイヤーを使うフレームと使わないフレームの両方がこの関数を使う。
+ * 片方だけが端の周回を省くと、画面の縁の描画結果が変わってしまうためである。
  */
 export function shapeTurns(
   shape: PolygonShapePrimitive,
@@ -178,12 +188,12 @@ export function shapeTurns(
   return wrapTurnsForLonSpan(b.minLon - marginDeg, b.maxLon + marginDeg, camera, viewport);
 }
 
-/** 線が頂点からはみ出しうる幅（CSS ピクセル）。 */
+/** 線が頂点からはみ出し得る幅。CSS ピクセル単位。 */
 function strokeReachPx(shape: PolygonShapePrimitive): number {
   return ((shape.strokeWidthPx ?? 0) / 2) * MITER_LIMIT + 1;
 }
 
-/** 面（どれかの周）が、線の太さも含めて `rect` にかかるか。 */
+/** 面のいずれかの周回が、線の太さを含めて `rect` にかかるかを判定する。 */
 export function shapeTouches(
   shape: PolygonShapePrimitive,
   camera: Camera,
@@ -217,10 +227,13 @@ interface ShapeBounds {
   readonly maxLat: number;
 }
 
-/** 形ごとの外接矩形。形は作り替えずに差し替わるので、参照を鍵にすれば古くならない。 */
+/**
+ * 形状ごとの外接矩形のキャッシュ。形状は破壊的に変更せず差し替えるため、参照をキーにすれば古い値が
+ * 残らない。
+ */
 const boundsCache = new WeakMap<PolygonShapePrimitive['pieces'], ShapeBounds>();
 
-/** 面の全部の輪の外接矩形。頂点が無ければ undefined。 */
+/** 面情報の全リングを含む外接矩形を返す。頂点が無ければ undefined を返す。 */
 function shapeBounds(pieces: PolygonShapePrimitive['pieces']): ShapeBounds | undefined {
   const cached = boundsCache.get(pieces);
   if (cached !== undefined) return cached;
