@@ -102,7 +102,8 @@ export function ringRelationRestrictedSyntax() {
     '/^(ringsOverlap|piecesSolidOverlap|landsOverlap|ringsProperlyCross|ringContainment|ringStrictlyContains|ringLiesWithinRing)$/';
   return [
     { selector: `FunctionDeclaration[id.name=${names}]`, message },
-    { selector: `VariableDeclarator[id.name=${names}]`, message },
+    // 判定の結果を同じ名前の変数で受けるのは写しではないので、関数の定義だけを止める。
+    { selector: `VariableDeclarator[id.name=${names}][init.type=/Function/]`, message },
   ];
 }
 
