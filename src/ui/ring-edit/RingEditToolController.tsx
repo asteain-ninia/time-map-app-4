@@ -40,7 +40,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { AddToolKind } from '../../domain/add/index';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { WorldCoordinate } from '../../domain/coordinate';
-import type { FeatureId } from '../../domain/ids';
+import type { FeatureId, VertexId } from '../../domain/ids';
 import type { FeatureSnapshot } from '../../domain/editing/index';
 import type { RingIdPorts } from '../../domain/ring-edit/index';
 import { coerceGridSpacing } from '../../domain/basemap/grid';
@@ -124,7 +124,7 @@ export interface RingEditToolControllerProps<S> {
    * 渡さなければ吸着しない。
    */
   readonly resolveProximity?:
-    | ((raw: WorldCoordinate, tool: AddToolKind) => AddProximityCandidate | null)
+    | ((raw: WorldCoordinate, tool: AddToolKind, exclude?: ReadonlySet<VertexId>) => AddProximityCandidate | null)
     | undefined;
   /** 地物の表示名（吸着の予告「「◯◯」の頂点に合わせます」に使う）。 */
   readonly featureNameOf?: ((featureId: FeatureId) => string | null) | undefined;

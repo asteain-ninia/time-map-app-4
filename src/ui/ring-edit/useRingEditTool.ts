@@ -30,8 +30,8 @@ import {
   type ProcessResult,
 } from '../../domain/consistency/index';
 import type { LeafFeature } from '../../domain/feature';
-import { FEATURE_KIND } from '../../domain/feature';
-import type { FeatureId, RingId } from '../../domain/ids';
+import { FEATURE_KIND, referencedVertexIds } from '../../domain/feature';
+import type { FeatureId, RingId, VertexId } from '../../domain/ids';
 import { RING_KIND, type Ring, type RingKind, type Shape } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
@@ -146,10 +146,10 @@ export interface UseRingEditToolOptions<S> {
   /**
    * FR-31: 許容の距離の中にある既存の頂点（無ければ null）。供給元も候補の決まりも［面を追加］と同じ 1 本
    * （`ui/add/snap-ports.ts` の `resolveProximity`。吸着の ON/OFF・許容 px・面情報の頂点だけを候補にする、は供給元が持つ）。
-   * 渡さなければ吸着しない。
+   * 渡さなければ吸着しない。`exclude` は候補から外す頂点（{@link snapCandidateAt}）。
    */
   readonly resolveProximity?:
-    | ((raw: WorldCoordinate, tool: AddToolKind) => AddProximityCandidate | null)
+    | ((raw: WorldCoordinate, tool: AddToolKind, exclude?: ReadonlySet<VertexId>) => AddProximityCandidate | null)
     | undefined;
   readonly startProcess: StartRingEditProcess<S>;
   /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
@@ -479,13 +479,31 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     [startProcess, anchorTime, current, onCommitted, onConflicts, discard, clearPreview],
   );
 
+  /**
+   * その位置で配置すると吸着する既存の頂点（無ければ null）。予告と配置が同じこの 1 本で引く（食い違わせない）。
+   *
+   * **1 点目だけは、対象の面情報自身の頂点（外周・穴・飛び地のどれも。隣と共有している頂点も）を候補から外す。**
+   * 1 点目は、面の内側か外側かで穴か飛び地かを決める点である。自分の輪の上の頂点へ吸着すると、内側でも外側でもない点に
+   * なり、角の近くから配置し始めた穴が飛び地と判定されて確定できない。2 点目からは自分の頂点へも吸着する
+   * （穴が外周の頂点を共有する形など。確定できるかは輪の階層の検査が決める）。
+   */
+  const snapCandidateAt = useCallback(
+    (leaf: LeafFeature, point: WorldCoordinate, placedCount: number, suppressSnap: boolean): AddProximityCandidate | null => {
+      if (suppressSnap || resolveProximity === undefined) return null;
+      return placedCount === 0
+        ? resolveProximity(point, ADD_TOOL_KIND.Face, new Set(referencedVertexIds(leaf)))
+        : resolveProximity(point, ADD_TOOL_KIND.Face);
+    },
+    [resolveProximity],
+  );
+
   // --- Add sub-mode: place a vertex / classify the first click (教訓 5.7) ----------
   const placeAddVertex = useCallback(
     (leaf: LeafFeature, point: WorldCoordinate, placed: readonly (RingVertexShare | null)[], suppressSnap: boolean) => {
       // 配置する座標は、［面を追加］と同じ優先順の 1 本（`resolveSnap`）で決める: 近くの既存の頂点（FR-31）→
       // グリッド（FR-78）→ クリックした座標。既存の頂点へ吸着した点は、確定するとその頂点を共有する（FR-30。B671）。
       // The hook's `gridSnap` is the state SOURCE (setGridSnap keeps the draft's copy in sync).
-      const proximity = suppressSnap ? null : (resolveProximity?.(point, ADD_TOOL_KIND.Face) ?? null);
+      const proximity = snapCandidateAt(leaf, point, placed.length, suppressSnap);
       // 同じ輪が同じ頂点を 2 回引く形は作らない（FR-32。［面を追加］と同じ断り）。
       if (proximity !== null && placed.some((share) => share?.vertexId === proximity.vertexId)) {
         setMessage(ADD_STRINGS.snapAlreadyUsed);
@@ -524,7 +542,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       });
       setMessage(null);
     },
-    [gridSnap, gridSpacing, resolveProximity, resolveStore],
+    [gridSnap, gridSpacing, snapCandidateAt, resolveStore],
   );
 
   // --- Delete sub-mode: click a ring → delete it → confirm (教訓 5.7) --------------
@@ -680,14 +698,15 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       // 止まっている間は置く点が無いので、下見を出さない。頂点を配置する局面でなければ、吸着先も引かない。
       if (conflictPaused || draft === null) return;
       // 吸着の予告は、クリックしたときと同じ供給元・同じ条件で引く（予告と配置を食い違わせない）。
-      const proximity = suppressSnap ? null : (resolveProximity?.(point, ADD_TOOL_KIND.Face) ?? null);
+      const leaf = resolveTargetLeaf(draft.targetFeatureId);
+      const proximity = leaf === undefined ? null : snapCandidateAt(leaf, point, draft.vertices.length, suppressSnap);
       const previewSnap: RingPreviewSnap | null =
         proximity === null
           ? null
           : { coordinate: proximity.coordinate, featureId: proximity.featureId, vertexId: proximity.vertexId };
       setDraft((d) => (d === null ? d : updatePreview(d, point, previewSnap)));
     },
-    [conflictPaused, draft, resolveProximity],
+    [conflictPaused, draft, resolveTargetLeaf, snapCandidateAt],
   );
 
   const undoLastVertex = useCallback(() => {

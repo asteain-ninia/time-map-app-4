@@ -446,4 +446,95 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     // 配置した頂点は残る（修正して確定し直せる）。
     expect(app.text('ring-edit-vertex-count')).toBe('4');
   });
+
+  describe('1 点目は、対象の面情報自身の頂点へ吸着しない', () => {
+    it('自分の外周の頂点の近くから配置し始めた穴は、クリックした位置から始まり、確定できる', async () => {
+      const app = await open(project(['a', [{ year: 1000, tile: leafTile('a', 0, 0, 60, 60) }]]), 1150);
+      await drawRing(app, [30, 30], []);
+      // 1 点目の位置では、吸着の予告を表示しない。
+      await app.hover('ring-edit-input-layer', 3, 3);
+      expect(app.text('option-bar-next-step')).not.toBe(ADD_STRINGS.snapPreview('leaf-a'));
+      await app.tap('ring-edit-input-layer', 3, 3);
+      await app.tap('ring-edit-input-layer', 20, 5);
+      await app.tap('ring-edit-input-layer', 5, 20);
+      await app.click('ring-edit-confirm');
+      expect(app.text('ring-edit-message')).toBe('');
+      const rings = ringsOf(domainOf(app), 'a', 1150);
+      expect(rings).toHaveLength(2);
+      expect(rings[1]![0]).toBe('hole');
+      expect(rings[1]![2]).toEqual(['3,3', '20,5', '5,20']);
+      expectClean(domainOf(app));
+    });
+
+    it('2 点目からは、自分の外周の頂点へ吸着する（穴が外周の頂点を共有する）', async () => {
+      const app = await open(project(['a', [{ year: 1000, tile: leafTile('a', 0, 0, 60, 60) }]]), 1150);
+      await drawRing(app, [30, 30], [[20, 20]]);
+      await app.hover('ring-edit-input-layer', 1, 1);
+      expect(app.text('option-bar-next-step')).toBe(ADD_STRINGS.snapPreview('leaf-a'));
+      await app.tap('ring-edit-input-layer', 1, 1);
+      await app.tap('ring-edit-input-layer', 20, 10);
+      await app.click('ring-edit-confirm');
+      expect(app.text('ring-edit-message')).toBe('');
+      const rings = ringsOf(domainOf(app), 'a', 1150);
+      expect(rings[1]![2]).toEqual(['20,20', '0,0', '20,10']);
+      expect(rings[1]![1][1]).toBe('v-a-0');
+    });
+
+    it('隣の面情報の頂点へは、1 点目も吸着する。隣と共有している自分の頂点へは吸着しない', async () => {
+      // a（0〜40 度）と、a の東の辺を共有する b（40〜60 度。(40,0)・(40,40) は a の頂点）、離れた c（70〜80 度）。
+      const a = leafTile('a', 0, 0, 40, 40);
+      const world = (): DomainProject =>
+        project(
+          ['a', [{ year: 1000, tile: a }]],
+          ['b', [{ year: 1000, tile: leafTile('b', 40, 0, 20, 40, undefined, [a]) }]],
+          ['c', [{ year: 1000, tile: leafTile('c', 70, 0, 10, 10) }]],
+        );
+      // 1 点目が隣 c の頂点 (70,10) の近く: 吸着する。
+      const first = await open(world(), 1150);
+      await drawRing(first, [5, 5], []);
+      await first.hover('ring-edit-input-layer', 69, 12);
+      expect(first.text('option-bar-next-step')).toBe(ADD_STRINGS.snapPreview('leaf-c'));
+      await first.tap('ring-edit-input-layer', 69, 12);
+      await first.tap('ring-edit-input-layer', 80, 20);
+      await first.tap('ring-edit-input-layer', 66, 20);
+      await first.click('ring-edit-confirm');
+      expect(first.text('ring-edit-message')).toBe('');
+      expect(ringsOf(domainOf(first), 'a', 1150)[1]![1][0]).toBe('v-c-3');
+      cleanup();
+      // 1 点目が、a と b が共有する頂点 (40,40) の近く: a 自身の頂点なので吸着しない。
+      const second = await open(world(), 1150);
+      await drawRing(second, [5, 5], []);
+      await second.hover('ring-edit-input-layer', 41, 42);
+      expect(second.text('option-bar-next-step')).not.toBe(ADD_STRINGS.snapPreview('leaf-a'));
+      expect(second.text('option-bar-next-step')).not.toBe(ADD_STRINGS.snapPreview('leaf-b'));
+      await second.tap('ring-edit-input-layer', 41, 42);
+      await second.tap('ring-edit-input-layer', 50, 55);
+      await second.tap('ring-edit-input-layer', 30, 55);
+      await second.click('ring-edit-confirm');
+      expect(second.text('ring-edit-message')).toBe('');
+      expect(ringsOf(domainOf(second), 'a', 1150)[1]![2]).toEqual(['41,42', '50,55', '30,55']);
+    });
+  });
+
+  it('同じ面情報の別の輪の辺の両端へ吸着した飛び地には、その辺の途中の頂点も同じ頂点として入る', async () => {
+    // 穴の南の辺 (15,15)–(45,15) の途中に頂点 (30,15) がある面。穴は吸着を切って配置する。
+    const app = await open(project(['a', [{ year: 1000, tile: leafTile('a', 0, 0, 60, 60) }]]), 1150);
+    act(() => {
+      app.store.getState().setSnapSettings({ vertex: false });
+    });
+    await drawRing(app, [5, 5], [[15, 15], [30, 15], [45, 15], [45, 45], [15, 45]]);
+    await app.click('ring-edit-confirm');
+    const hole = ringsOf(domainOf(app), 'a', 1150)[1]!;
+    act(() => {
+      app.store.getState().setSnapSettings({ vertex: true });
+    });
+    await drawRing(app, [5, 5], [[30, 30], [16, 16], [44, 16]]);
+    await app.click('ring-edit-confirm');
+    expect(app.text('ring-edit-message')).toBe('');
+    const rings = ringsOf(domainOf(app), 'a', 1150);
+    expect(rings[2]![2]).toEqual(['30,30', '15,15', '30,15', '45,15']);
+    expect(rings[2]![1].slice(1)).toEqual(hole[1].slice(0, 3));
+    expect(rings[1]).toEqual(hole);
+    expectClean(domainOf(app));
+  });
 });

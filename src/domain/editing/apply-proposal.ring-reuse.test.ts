@@ -10,7 +10,7 @@ import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { fid, history, leafTile } from '../deletion/fixtures';
 import { FEATURE_KIND, type LeafFeature } from '../feature';
 import { asRingId, asVertexId, type RingId, type VertexId } from '../ids';
-import { createShape, createTerritoryRing } from '../ring';
+import { createHoleRing, createShape, createTerritoryRing } from '../ring';
 import { checkConsistency } from '../persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { RING_ADD_MODE } from '../ring-edit/auto-mode';
@@ -196,6 +196,29 @@ describe('B671: 足した輪が既存の頂点を引く確定', () => {
     const after = addEnclaveAt(base(), 'a', 1150, [[50, 5], [40, 0, 'v-a-1'], [50, -5]]);
     expect(ringsAt(after, 'a', 1150)[0]).toContain('v-a-1: 40,0');
     expect(ringsAt(after, 'a', 1150)[1]).toEqual(['n0: 50,5', 'v-a-1: 40,0', 'n1: 50,-5']);
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+  });
+
+  it('同じ面情報の別の輪の辺の両端へ吸着した飛び地には、その辺の途中の頂点も同じ頂点として入る（もとの輪は変わらない）', () => {
+    // 外周 (0,0)-(60,60) の中に、南の辺の途中に頂点 h1 (30,15) を持つ穴がある面。
+    const outer = leafTile('a', 0, 0, 60, 60);
+    const rim = [
+      createVertex(asVertexId('h0'), createCoordinate(15, 15)),
+      createVertex(asVertexId('h1'), createCoordinate(30, 15)),
+      createVertex(asVertexId('h2'), createCoordinate(45, 15)),
+      createVertex(asVertexId('h3'), createCoordinate(45, 45)),
+      createVertex(asVertexId('h4'), createCoordinate(15, 45)),
+    ];
+    const outerRing = (outer.feature as LeafFeature).shape.rings[0]!;
+    const holed: LeafFeature = {
+      ...(outer.feature as LeafFeature),
+      shape: createShape([outerRing, createHoleRing(asRingId('r-hole'), rim.map((v) => v.id), outerRing.id)]),
+    };
+    const before = project([history('a', [{ year: 1000, features: [holed], vertices: [...outer.vertices, ...rim] }])]);
+    const after = addEnclaveAt(before, 'a', 1150, [[30, 30], [15, 15, 'h0'], [45, 15, 'h2']]);
+    const rings = ringsAt(after, 'a', 1150);
+    expect(rings[2]).toEqual(['n0: 30,30', 'h0: 15,15', 'h1: 30,15', 'h2: 45,15']);
+    expect(rings.slice(0, 2)).toEqual(ringsAt(before, 'a', 1000));
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
   });
 });

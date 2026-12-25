@@ -136,14 +136,16 @@ export function applyEditProposal(
 /**
  * 足した輪が既存の頂点を引く提案（`FeatureSnapshot.reusedVertices`）の、確定する地物と、対象の地物の記録にだけ入れる体。
  *
- * 足した輪は、編集の前の地物に無い輪。吸着した 2 つの頂点の間の辺に乗る隣の面情報の頂点を、足した輪にだけ入れる
+ * 足した輪は、編集の前の地物に無い輪。吸着した 2 つの頂点の間の辺に乗る面情報の頂点を、足した輪にだけ入れる
  * （地物の追加と同じ 1 本。{@link withNeighbourVerticesOnSnappedEdges}）。入れた頂点も既存の頂点なので、体は吸着先と同じに扱う。
+ * `histories` は編集の前の全部の記録。隣の面情報の輪に加えて、同じ面情報のもとからの輪（穴の辺の両端へ吸着した飛び地から
+ * 見た穴など）の、辺の途中の頂点も入れる。
  * 当てはまらない提案では、提案の地物をそのまま、体は無しで返す。
  */
 function reusedRingVertices(
   snapshot: FeatureSnapshot,
   featureBefore: Feature | null,
-  others: readonly FeatureHistory[],
+  histories: readonly FeatureHistory[],
   anchorTime: TimePoint,
   calendar: Calendar,
 ): { readonly feature: Feature | undefined; readonly bodies: readonly Vertex[] } {
@@ -160,7 +162,7 @@ function reusedRingVertices(
   const drawn = withNeighbourVerticesOnSnappedEdges(
     feature,
     [...snapshot.vertices, ...reusedVertices].filter((v) => addedVertexIds.has(v.id)),
-    others,
+    histories,
     anchorTime,
     calendar,
     new Set(added.map((ring) => ring.id)),
@@ -246,13 +248,7 @@ function writeEditProposal(
   );
 
   // 足した輪が引く既存の頂点（穴・飛び地の追加で吸着した頂点）。体は、この地物の記録にだけ入れる。
-  const reused = reusedRingVertices(
-    snapshot,
-    featureBefore,
-    root.histories.filter((_, i) => i !== index),
-    anchorTime,
-    calendar,
-  );
+  const reused = reusedRingVertices(snapshot, featureBefore, root.histories, anchorTime, calendar);
 
   const updatedSeries = applyPastEdit(
     history.series,
