@@ -10,7 +10,10 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { detectRecordsOutsideOwnSeries, type DomainProject } from '../domain/persistence/index';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, lineFeature, pointFeature } from '../domain/persistence/fixtures';
+import { planEnding } from '../domain/affiliation/interval-edit';
+import { createCoordinate } from '../domain/coordinate';
+import { createVertex, type Vertex } from '../domain/vertex';
 import { timePointYear } from '../domain/time/time-point';
 
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
@@ -231,5 +234,148 @@ describe('B191: より新しい年に下位領域になる地物の名前を、�
     expect(featureByIdAt(after, timePointYear(1500), fid('b'))).toBeUndefined();
     expect(featureByIdAt(after, timePointYear(1500), fid('a'))).toBeDefined();
     expect(statusText()).toContain(PROPERTY_STRINGS.endHereDoneTrimmed(1));
+  });
+});
+
+// B672: 後の年の自分自身の記録だけが消える（親も子もいない）場合を、
+// ファイルを開くところから実際の素性欄のボタン・確認・取り消しまで通す。
+type LeafKind = 'face' | 'line' | 'point';
+function futureRecordsFile(kind: LeafKind, scenario: 'trim' | 'none' | 'gap' | 'trim-gap'): DomainProject {
+  const point = pointFeature('a', 'エー', 0, 10);
+  const source = kind === 'face' ? leafTile('a', 0, 0, 10, 10) :
+    kind === 'line' ? lineFeature('a', 'エー') : { feature: point.feature, vertices: [point.vertex] };
+  const movedVertices: Vertex[] = source.vertices.map((v, i) =>
+    i === source.vertices.length - 1
+      ? createVertex(v.id, createCoordinate(v.coordinate.lon, v.coordinate.lat + 4))
+      : v,
+  );
+  const rec = (year: number, end: number | null, name: string, vertices: readonly Vertex[]) => ({
+    anchor: anchorOf(`anchor-a-${String(year)}`, [withName(source.feature, name)], vertices),
+    start: timePointYear(year),
+    end: end === null ? null : timePointYear(end),
+  });
+  const trims = scenario === 'trim' || scenario === 'trim-gap';
+  const gap = scenario === 'gap' || scenario === 'trim-gap';
+  return {
+    histories: [{
+      featureId: fid('a'),
+      series: { entries: [
+        rec(1000, trims ? 1200 : gap ? 1500 : null, 'エー', source.vertices),
+        ...(trims ? [
+          rec(1200, 1400, 'エー二', source.vertices),
+          rec(1400, gap ? 1500 : null, 'エー二', movedVertices),
+        ] : []),
+        ...(gap ? [rec(1800, null, '再来', movedVertices)] : []),
+      ] },
+    }],
+    settings: DEFAULT_SETTINGS,
+    baseMap: DEFAULT_BASEMAP,
+  };
+}
+
+async function openFutureRecords(kind: LeafKind, scenario: Parameters<typeof futureRecordsFile>[1]): Promise<AppBench> {
+  const app = await mountApp(
+    () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+    futureRecordsFile(kind, scenario),
+  );
+  expect(app.has('repair-dialog')).toBe(false);
+  await app.moveTo(1100);
+  await app.click('mode-view');
+  act(() => app.store.getState().setActiveFeature(fid('a')));
+  await app.flush();
+  expect(app.has('end-here')).toBe(true);
+  return app;
+}
+
+function recordYears(app: AppBench): number[] {
+  return app.store.getState().domain.histories.find((h) => h.featureId === fid('a'))!.series.entries.map((e) => e.start.year);
+}
+
+describe('B672: 自分の後の年の記録を終了する前に確認する', () => {
+  it.each<LeafKind>(['face', 'line', 'point'])('%s: 改名と形の変更を残したまま確認し、取消と承認・Undo/Redoを選べる', async (kind) => {
+    const app = await openFutureRecords(kind, 'trim');
+    const before = app.store.getState().domain;
+    expect(recordYears(app)).toEqual([1000, 1200, 1400]);
+    expect(planEnding(before.histories, fid('a'), timePointYear(1100), CAL)).toMatchObject({
+      trimmedLaterRecords: 2, promoted: [], releasedDirectDomains: [], cascaded: [], laterAffiliations: [], laterChildren: [],
+    });
+    await app.click('end-here');
+    expect(recordYears(app)).toEqual([1000, 1200, 1400]);
+    expect(app.has('end-here-impact')).toBe(true);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.text('end-here-impact-ends')).toContain('1100年から途切れずに続く、より新しい年の記録（内容が変わる記録 2 件）も同時に終了します');
+    for (const group of ['promoted', 'cascaded', 'later-children']) {
+      expect(app.has(`end-here-impact-${group}`)).toBe(false);
+    }
+    await app.click('end-here-impact-cancel');
+    expect(app.has('end-here-impact')).toBe(false);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().selection.activeFeature).toBe(fid('a'));
+    expect(recordYears(app)).toEqual([1000, 1200, 1400]);
+    await app.click('end-here');
+    await app.click('end-here-impact-confirm');
+    expect(app.has('end-here-impact')).toBe(false);
+    const after = app.store.getState().domain;
+    expect(recordYears(app)).toEqual([1000]);
+    expect(featureByIdAt(after, timePointYear(1099), fid('a'))?.attributes.name).toBe('エー');
+    for (const year of [1100, 1200, 1400]) expect(featureByIdAt(after, timePointYear(year), fid('a'))).toBeUndefined();
+    expect(app.store.getState().selection.activeFeature).toBe(fid('a'));
+    expect(statusText()).toContain(PROPERTY_STRINGS.endHereDoneTrimmed(2));
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.store.getState().domain.histories).toEqual(before.histories);
+    expect(recordYears(app)).toEqual([1000, 1200, 1400]);
+    await app.key('y', { ctrlKey: true, code: 'KeyY' });
+    expect(app.store.getState().domain.histories).toEqual(after.histories);
+    expect(recordYears(app)).toEqual([1000]);
+  });
+
+  it('後年記録の確認を先に出し、どちらの取消でも入力を残す（B385）', async () => {
+    const app = await openFutureRecords('face', 'trim');
+    await draftName(app);
+    const before = app.store.getState().domain;
+    await app.click('end-here');
+    expect(app.has('end-here-impact')).toBe(true);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    await app.click('end-here-impact-cancel');
+    expect(app.store.getState().domain).toBe(before);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    await app.click('end-here');
+    await app.click('end-here-impact-confirm');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.store.getState().domain).toBe(before);
+    await app.click('draft-discard-confirm-cancel');
+    expect(app.store.getState().domain).toBe(before);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    expect(recordYears(app)).toEqual([1000, 1200, 1400]);
+  });
+
+  it.each(['none', 'gap'] as const)('後に消える記録がないときは確認を増やさない（%s）', async (scenario) => {
+    const app = await openFutureRecords('face', scenario);
+    const before = app.store.getState().domain;
+    expect(planEnding(before.histories, fid('a'), timePointYear(1100), CAL)?.trimmedLaterRecords).toBe(0);
+    await app.click('end-here');
+    expect(app.has('end-here-impact')).toBe(false);
+    const after = app.store.getState().domain;
+    expect(featureByIdAt(after, timePointYear(1100), fid('a'))).toBeUndefined();
+    expect(recordYears(app)).toEqual(scenario === 'gap' ? [1000, 1800] : [1000]);
+    if (scenario === 'gap') expect(featureByIdAt(after, timePointYear(1800), fid('a'))?.attributes.name).toBe('再来');
+  });
+
+  it('後に途切れて再び現れる記録は件数に含めず、確認にも再来を示す', async () => {
+    const app = await openFutureRecords('face', 'trim-gap');
+    const before = app.store.getState().domain;
+    expect(planEnding(before.histories, fid('a'), timePointYear(1100), CAL)).toMatchObject({
+      trimmedLaterRecords: 2, reappearsAt: timePointYear(1800),
+    });
+    await app.click('end-here');
+    expect(app.has('end-here-impact')).toBe(true);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.text('end-here-impact-ends')).toContain('内容が変わる記録 2 件');
+    expect(app.text('end-here-impact-ends')).toContain('この地物は1800年の記録から再び存在します');
+    expect(app.has('end-here-impact-later-children')).toBe(false);
+    await app.click('end-here-impact-confirm');
+    expect(recordYears(app)).toEqual([1000, 1800]);
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(1800), fid('a'))?.attributes.name).toBe('再来');
   });
 });

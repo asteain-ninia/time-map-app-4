@@ -3758,20 +3758,41 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await startEditing(app, 1150, 'g');
     await draftName(app);
     const before = app.store.getState().domain;
-    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-a')); });
-    await app.flush();
-    const item = screen.getAllByTestId('context-menu-item').find(
-      (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
-    );
-    act(() => { fireEvent.click(item!); });
-    await app.flush();
+    const request = async (): Promise<void> => {
+      act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-a')); });
+      await app.flush();
+      const item = screen.getAllByTestId('context-menu-item').find(
+        (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
+      );
+      expect(item).toBeDefined();
+      act(() => { fireEvent.click(item!); });
+      await app.flush();
+    };
+    const stillKept = (): void => {
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.store.getState().activeFeature).toBe(fid('g'));
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    };
+
+    // B672: 1200 年の改名も終わる。この確認は右の欄の確認より先（B385）。
+    await request();
+    expect(app.has('end-here-impact')).toBe(true);
+    expect(app.text('end-here-impact-ends')).toContain(PROPERTY_STRINGS.endHereImpactTrimmed('1150年', 1));
+    expect(confirmations(app)).toEqual([]);
+    stillKept();
+    await app.click('end-here-impact-cancel');
+    expect(app.has('end-here-impact')).toBe(false);
+    expect(confirmations(app)).toEqual([]);
+    stillKept();
+
+    await request();
+    await app.click('end-here-impact-confirm');
+    expect(app.has('end-here-impact')).toBe(false);
     expect(confirmations(app)).toEqual(['draft-discard-confirm']);
-    expect(app.store.getState().domain).toBe(before);
+    stillKept();
     await app.click('draft-discard-confirm-cancel');
     expect(confirmations(app)).toEqual([]);
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.store.getState().activeFeature).toBe(fid('g'));
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    stillKept();
   });
 
   it('B385: 束を作る・束を送る選択も右の欄の確認を通る', async () => {

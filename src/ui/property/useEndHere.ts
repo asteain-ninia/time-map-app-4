@@ -163,7 +163,7 @@ export function useEndHere({
   );
 
   /**
-   * **集約地物を終わらせる前の影響の板**（司令塔の決定 (2)）。素性欄のボタンと右クリックの
+   * **地物を終わらせる前の影響の板**（司令塔の決定 (2)）。素性欄のボタンと右クリックの
    * 項目は、どちらもこの `endFeatureHere` に合流するので、板もここ 1 か所で出す。
    */
   // --- 項目 6: 時刻レールの右クリック（設計書 §I.3）---------------------------
@@ -219,14 +219,14 @@ export function useEndHere({
         atFeature !== undefined
           ? featureDisplayName(atFeature)
           : (featureDisplayNameIn(s.domain.histories, featureId, at, calendar) ?? idToString(featureId));
-      // **子が居るときだけ板を出す**（決定 (2) / 実装係 2 の判断）。
+      // **子への影響や後の年の記録が終わるときは板を出す**（決定 (2) / B672）。
       // 数え上げは確定（`createAnchorIntervalCommandForRoot`）と同じ `editFeatureInterval`
       // を空打ちする `planEnding`（直接の子だけ）を通し
       // （教訓 5.26 / 5.29: 予告と確定で別の数え方を作らない）、そのうち **この年にこの地物の
       // 下位領域である**子だけを「この年から最上位になります」と言う（`planEnding` の `promoted`。
       // B288）―― それより前に離れた子・後の年に加わる子は、この年の画面上の姿が変わらない。
       // 後の年に加わる子は、加わる年と一緒に別の行で言う（`laterChildren`。B191）。
-      // どちらも 1 件も居なければ、起きることは「この地物が終わる」だけで、
+      // 子や他の地物への影響が無く、後の年の内容が変わる記録も残っていなければ、起きることは「この地物が終わる」だけで、
       // それはボタンの文がそのまま言っている（Ctrl+Z 1 回で戻る）ので、板は出さない。
       //
       // **下位領域を全て失う集約地物が一緒に終わるときも板を出す**（手直し 3 回目 / 締め D）。
@@ -248,7 +248,9 @@ export function useEndHere({
       });
       const laterChildren = plan?.laterChildren ?? [];
       const releasedDirectDomains = plan?.releasedDirectDomains ?? [];
-      if ([promoted, releasedDirectDomains, cascaded, laterAffiliations, laterChildren].every((group) => group.length === 0)) {
+      // B672: 自分の後の年の記録だけが終わる場合も、押す前の板で件数を伝える。
+      const trimmedCount = plan?.trimmedLaterRecords ?? 0;
+      if (trimmedCount === 0 && [promoted, releasedDirectDomains, cascaded, laterAffiliations, laterChildren].every((group) => group.length === 0)) {
         return { name, view: null };
       }
       const nameThen = (id: FeatureId, when: TimePoint): string => {
@@ -268,7 +270,7 @@ export function useEndHere({
             ? {}
             : { reappearsAt: plan.reappearsAt }),
           returningPromotedCount: plan?.returningPromotedCount ?? 0,
-          trimmedCount: plan?.trimmedLaterRecords ?? 0,
+          trimmedCount,
           cascaded,
           laterAffiliations,
           // 終わらせる年にはまだ居ないこともあるので、下位領域になるはずだった年の名前で言う。
