@@ -326,6 +326,7 @@ export const INCONSISTENCY_LABELS = {
   'record-outside-own-series': INCONSISTENCY_LABEL_TEXT.recordOutsideOwnSeries,
   'unshared-seam': INCONSISTENCY_LABEL_TEXT.unsharedSeam,
   'broken-territory-ring': INCONSISTENCY_LABEL_TEXT.brokenTerritoryRing,
+  'world-circling-ring': INCONSISTENCY_LABEL_TEXT.worldCirclingRing,
 } as const satisfies Record<Inconsistency['kind'], string>;
 
 // --- user choices (per-inconsistency repair option) -------------------------

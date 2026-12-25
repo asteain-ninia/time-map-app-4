@@ -256,11 +256,19 @@ describe('confirmShape（N-51 の関門）', () => {
     }
   });
 
-  it('面: 閉じる辺だけが 180 度以上でも断る（打った辺はどれも短い）', () => {
+  it('面: 閉じる辺だけが 180 度を超える形は、世界を一周する形として断る（打った辺はどれも短い）', () => {
     // 0 → 90 → 179 はどれも 180 度未満だが、179 → 0 へ閉じる辺が 179 度…では通るので
     // 閉じる辺だけが引っかかる形を作る: 0 → 90 → 181（90 → 181 は 91 度）で、
-    // 閉じる辺 181 → 0 が 181 度になる。
+    // 閉じる辺 181 → 0 が 181 度になる。短いほうでつなぐと世界を一周する（FR-07。B660）。
     const r = confirmShape(withVertices(ADD_TOOL_KIND.Face, [[0, 0], [90, 5], [181, 10]]));
+    expect(r.status).toBe(CONFIRM_STATUS.Rejected);
+    if (r.status === CONFIRM_STATUS.Rejected) {
+      expect(r.rejection.kind).toBe(SHAPE_REJECT.WorldCircling);
+    }
+  });
+
+  it('面: 閉じる辺がちょうど 180 度の形は、長い辺として断る（どちら回りか決まらない）', () => {
+    const r = confirmShape(withVertices(ADD_TOOL_KIND.Face, [[0, 0], [90, 20], [180, 10]]));
     expect(r.status).toBe(CONFIRM_STATUS.Rejected);
     if (r.status === CONFIRM_STATUS.Rejected) {
       expect(r.rejection.kind).toBe(SHAPE_REJECT.LongEdge);
@@ -297,4 +305,41 @@ it('B420: 同じ共有頂点で線を閉じても、続けて同じ共有頂点�
   // 始点へ戻って閉じる線（隣り合わない同じ点）は今までどおり通る。
   const closedUnsnapped = withVertices(ADD_TOOL_KIND.Line, [[0, 0], [10, 0], [0, 0]]);
   expect(confirmShape(closedUnsnapped).status).toBe(CONFIRM_STATUS.Ok);
+});
+
+// B660 / FR-07: 最後の点から最初の点へ閉じる辺が 180 度を超える、世界を一周する形は、その理由で断る。
+// 一周する形を平らな輪として測った結果（面積が無い・自己交差）を先に言わない。
+describe('confirmShape — 世界を一周する形（B660）', () => {
+  it.each([
+    ['緯度がそろった輪', [[-150, -70], [-90, -70], [-30, -70], [30, -70], [90, -70], [150, -70]]],
+    ['緯度が上下する輪', [[-150, -70], [-90, -65], [-30, -72], [30, -68], [90, -75], [150, -66]]],
+    ['両端が北の弓なりの輪', [[-150, -60], [-90, -70], [-30, -75], [30, -75], [90, -70], [150, -60]]],
+    ['北極を囲む輪', [[-150, 70], [-90, 65], [-30, 72], [30, 68], [90, 75], [150, 66]]],
+    ['一周して最初の点の上をもう一度押した輪', [[-150, -70], [-90, -65], [-30, -72], [30, -68], [90, -75], [150, -66], [210, -70]]],
+    ['地図の下端へ下ろしたが、下端の行に途中の点が無い輪', [[-180, -70], [-90, -70], [0, -70], [90, -70], [179.9, -70], [179.9, -90], [-180, -90]]],
+  ] as const)('%s は、世界を一周する形として断る', (_name, points) => {
+    const r = confirmShape(withVertices(ADD_TOOL_KIND.Face, points));
+    expect(r.status).toBe(CONFIRM_STATUS.Rejected);
+    if (r.status === CONFIRM_STATUS.Rejected) expect(r.rejection.kind).toBe(SHAPE_REJECT.WorldCircling);
+  });
+
+  it('地図の下端まで下ろし、下端の行を途中の点で戻る面は確定できる', () => {
+    const r = confirmShape(withVertices(ADD_TOOL_KIND.Face, [
+      [-180, -70], [-90, -70], [0, -70], [90, -70], [179.9, -70], [179.9, -90], [90, -90], [0, -90], [-90, -90], [-180, -90],
+    ]));
+    expect(r.status).toBe(CONFIRM_STATUS.Ok);
+  });
+
+  it('閉じる辺がちょうど 180 度の形は、今までどおり長い辺として断る', () => {
+    const r = confirmShape(withVertices(ADD_TOOL_KIND.Face, [[-90, 0], [0, 10], [90, 0]]));
+    expect(r.status).toBe(CONFIRM_STATUS.Rejected);
+    if (r.status === CONFIRM_STATUS.Rejected) expect(r.rejection.kind).toBe(SHAPE_REJECT.LongEdge);
+  });
+
+  it('一周しない形の一直線・自己交差は、今までどおりその理由で断る', () => {
+    const flat = confirmShape(withVertices(ADD_TOOL_KIND.Face, [[0, 0], [10, 0], [20, 0]]));
+    expect(flat.status === CONFIRM_STATUS.Rejected && flat.rejection.kind).toBe(SHAPE_REJECT.NoArea);
+    const bow = confirmShape(withVertices(ADD_TOOL_KIND.Face, [[0, 0], [20, 20], [20, 0], [0, 20]]));
+    expect(bow.status === CONFIRM_STATUS.Rejected && bow.rejection.kind).toBe(SHAPE_REJECT.SelfIntersecting);
+  });
 });

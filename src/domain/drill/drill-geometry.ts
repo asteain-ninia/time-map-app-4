@@ -31,6 +31,7 @@
 import { type WorldCoordinate } from '../coordinate';
 import { alignMultiPolygon, referenceLonForMultiPolygon, unwrapRingAnchored } from '../geo/index';
 import { countLongEdgesInMultiPolygon, hasLongEdge, restoreDroppedPoints, restoreDroppedPointsAcross } from '../geo/long-edge';
+import { ringRevisitsCoordinate } from '../vertex-weld';
 import {
   difference,
   intersection,
@@ -96,6 +97,13 @@ export const DRILL_REJECT = {
    * 当たるのはちょうど 180 度の辺と、世界を一周する範囲の閉じる辺である。
    */
   DrawnLongEdge: 'drawn-long-edge',
+  /**
+   * 穴あけ後の形（穴のあいた元の地物・新しい地物）の輪が、経度を畳むと同じ座標を 2 回持つ（B665）。そのまま頂点を組み立てると、1 つの輪が同じ頂点を
+   * 2 回参照する（FR-32 に反する）。東の端と西の端が同じ位置で重なる面（追加ツールで両端を経度 -180 度と +180 度に
+   * 配置した面など）で、結果の輪が両端を持ったままのときに当たる。結合と同じ 1 本で確かめる
+   * （`vertex-weld.ts` の `ringRevisitsCoordinate`。技術方針 §6.8）。
+   */
+  RingRevisitsCoordinate: 'ring-revisits-coordinate',
 } as const;
 
 export type DrillRejectKind = (typeof DRILL_REJECT)[keyof typeof DRILL_REJECT];
@@ -314,6 +322,12 @@ export function checkDrillable(
     countLongEdgesInMultiPolygon(newRegion) > 0
   ) {
     return rejection(DRILL_REJECT.LongEdge);
+  }
+
+  // 東の端と西の端が同じ位置で重なる面に穴をあけると、穴のあいた元の地物の外周が両端を持ったままになり、同じ頂点を
+  // 2 回参照する（B665）。
+  if (ringRevisitsCoordinate(holedOriginal) || ringRevisitsCoordinate(newRegion)) {
+    return rejection(DRILL_REJECT.RingRevisitsCoordinate);
   }
 
   // 範囲が元の外周・穴に接してできた、元の辺の途中の頂点。2 枚の面に実際にできた頂点から採る（教訓 §5.94。

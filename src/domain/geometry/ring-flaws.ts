@@ -1,10 +1,11 @@
 // 輪そのものの傷の判定。確定と読み込みで同じ座標・同じ述語を使う。
 import type { WorldCoordinate } from '../coordinate';
-import { unwrapRingClosed } from '../geo/seam';
+import { LONGITUDE_PERIOD, unwrapRingClosed } from '../geo/seam';
 import type { VertexId } from '../ids';
 import { getVertex, type VertexStore } from '../vertex';
-import { quantizeRing } from './quantize';
+import { QUANTIZE_SCALE, quantizeRing } from './quantize';
 import { ringHasNoArea, ringSelfCrossingCount, ringSelfIntersects, ringZeroLengthEdgeCount } from './predicates';
+import { landsOverlap, shiftCellRing, toCellRing } from './ring-relation';
 
 export const RING_FLAW_DETAIL = {
   ZeroLengthEdge: 'zero-length-edge',
@@ -46,6 +47,9 @@ export function ringCoordinates(
  *
  * 一直線かどうか（B409）は、目盛りの上で一直線の点が倍精度の値ではわずかに外れるため、自己交差の
  * 数え方では拾えない。座標の整え方と判定は `ringHasNoArea` の 1 本に任せる（面の追加と同じ決まり）。
+ *
+ * 幅が 360 度を超える輪は、世界を 1 周ずらした自分の写しとも比べ、土地が重なれば自己交差に 1 つ数える
+ * （{@link ringOverlapsOwnWorldTurn}。B664）。
  */
 export function ringFlaws(coordinates: readonly WorldCoordinate[]): RingFlaws {
   return inspectRingFlaws(coordinates, false);
@@ -68,7 +72,32 @@ function inspectRingFlaws(coordinates: readonly WorldCoordinate[], stopAtFirst: 
   const crossings = stopAtFirst
     ? (ringSelfIntersects(measured) ? 1 : 0)
     : ringSelfCrossingCount(measured);
+  if (zeroLength === 0 && collinear === 0 && crossings === 0 && ringOverlapsOwnWorldTurn(measured)) {
+    return { zeroLength, collinear, crossings: 1 };
+  }
   return { zeroLength, collinear, crossings };
+}
+
+/**
+ * 連続の経度に直した輪が、世界を 1 周以上ずらした自分の写しと土地を重ねるか（B664）。
+ *
+ * 経度は 360 度で元へ戻るので、幅が 360 度を超える輪は、東の端が自分の西の端の土地へ入ることがある。平らな輪としては
+ * どの辺も交わらないので、辺どうしの交差の数え方では拾えない。幅が 360 度以下の輪は写しに届かないので、比べない。
+ * 写しと辺や角で接するだけの形（両端が経度 -180 と +180 ちょうどの面）と、緯度をずらして 1 周以上する形は重ならない。
+ *
+ * 土地の重なりの決まりは `ring-relation.ts` の 1 本に任せる。その前提どおり、辺が交わらず面積のある輪を渡すこと
+ * （確定の関門と読み込みの知らせは {@link ringFlaws} が、面の追加は一直線と自己交差の判定の後で呼ぶ）。
+ */
+export function ringOverlapsOwnWorldTurn(continuous: readonly WorldCoordinate[]): boolean {
+  if (continuous.length < 3) return false;
+  const ring = toCellRing(continuous);
+  if (ring.box === undefined) return false;
+  const turn = LONGITUDE_PERIOD * QUANTIZE_SCALE;
+  const width = ring.box.east - ring.box.west;
+  for (let shift = turn; shift < width; shift += turn) {
+    if (landsOverlap([ring], [shiftCellRing(ring, shift)])) return true;
+  }
+  return false;
 }
 
 /**

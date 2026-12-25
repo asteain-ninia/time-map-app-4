@@ -70,6 +70,7 @@ import { finishProcessSteps } from '../consistency/orchestrator';
 import { validateRingHierarchy, type RingViolation } from '../ring-hierarchy';
 import type { FeatureId, RingId, VertexId } from '../ids';
 import { RING_KIND } from '../ring';
+import { ringCirclesWorld } from '../geo/long-edge';
 import { firstRingFlaw, ringCoordinates } from '../geometry/ring-flaws';
 import { idToString, stringTupleKey } from '../ids';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
@@ -161,6 +162,12 @@ export const INCONSISTENCY = {
   UnsharedSeam: 'unshared-seam',
   /** B323: 保存済みの領土リングそのものの傷。修復ではなく知らせだけ。 */
   BrokenTerritoryRing: 'broken-territory-ring',
+  /**
+   * B660: 極を囲んで世界を一周する領土リング（隣り合う頂点を短いほうでつなぐと、一周して戻ったときに経度が 360 度
+   * ずれる輪）。アプリはこの形を作成しない（FR-07）。手で書いたファイルや変換したファイルにだけあり、塗り・当たり判定・
+   * 面積が正しく出ない。壊れた領土リングとは分けて、地物の名前と年つきで知らせる。修復ではなく知らせだけ。
+   */
+  WorldCirclingRing: 'world-circling-ring',
 } as const;
 
 export type InconsistencyKind = (typeof INCONSISTENCY)[keyof typeof INCONSISTENCY];
@@ -1423,7 +1430,7 @@ function runConsistency(project: DomainProject, calendar: Calendar, includeNotic
   }
 
   const notices = includeNotices
-    ? [...finishProcessSteps(unsharedSeamRowSteps(project.histories, times, calendar)), ...detectBrokenTerritoryRings(project.histories, calendar)]
+    ? [...finishProcessSteps(unsharedSeamRowSteps(project.histories, times, calendar)), ...detectTerritoryRingNotices(project.histories, calendar)]
     : [];
   return { ok: inconsistencies.length === 0, inconsistencies, ...(notices.length > 0 ? { notices } : {}) };
 }
@@ -1473,11 +1480,14 @@ function* unsharedSeamRowSteps(
 // --- 領土リングそのものの傷（B323） --------------------------------------
 
 /**
- * 保存された領土リングを、同じ地物・輪の ID ごとに一度知らせる。
- * 同じ輪が後の年でも傷を持つなら最初の傷の錨を指す。存在の有無で記録の傷を隠さない。
+ * 保存された領土リングの知らせ（壊れた領土リングと、世界を一周する領土リング）を、同じ地物・輪の ID ごとに一度返す。
+ * 同じ輪が後の年でも知らせる形なら最初の錨を指す。存在の有無で記録の傷を隠さない。
  * 頂点の体が無い輪は、従来の参照の検査に任せる。
+ *
+ * 世界を一周する輪（B660）は、輪の傷の数え方がこの輪を平らな輪として測って出す傷（面積が無い・自己交差）では
+ * 言わず、別の種類（{@link INCONSISTENCY.WorldCirclingRing}）で返す。
  */
-export function detectBrokenTerritoryRings(
+export function detectTerritoryRingNotices(
   histories: readonly FeatureHistory[], calendar: Calendar,
 ): Inconsistency[] {
   const findings = new Map<FeatureId, Map<RingId, Inconsistency>>();
@@ -1492,21 +1502,36 @@ export function detectBrokenTerritoryRings(
         if (prior?.atTime !== undefined && compare(prior.atTime, entry.start, calendar) <= 0) continue;
         const coordinates = ringCoordinates(ring.vertexIds, vertices);
         if (coordinates === undefined) continue;
-        const detail = firstRingFlaw(coordinates);
-        if (detail === undefined) continue;
+        const circling = ringCirclesWorld(coordinates);
+        const detail = circling ? undefined : firstRingFlaw(coordinates);
+        if (!circling && detail === undefined) continue;
         if (own === undefined) findings.set(feature.id, own = new Map());
         own.set(ring.id, {
-          kind: INCONSISTENCY.BrokenTerritoryRing,
+          kind: circling ? INCONSISTENCY.WorldCirclingRing : INCONSISTENCY.BrokenTerritoryRing,
           featureIds: [feature.id],
           featureNames: [visibleFeatureName(feature) ?? ''],
           atTime: entry.start,
           ringId: ring.id,
-          detail,
+          ...(detail === undefined ? {} : { detail }),
         });
       }
     }
   }
   return [...findings.values()].flatMap(own => [...own.values()]);
+}
+
+/** B323: 傷のある領土リング（{@link detectTerritoryRingNotices} のうち、世界を一周する輪を除いたもの）。 */
+export function detectBrokenTerritoryRings(
+  histories: readonly FeatureHistory[], calendar: Calendar,
+): Inconsistency[] {
+  return detectTerritoryRingNotices(histories, calendar).filter((row) => row.kind === INCONSISTENCY.BrokenTerritoryRing);
+}
+
+/** B660: 極を囲んで世界を一周する領土リング（{@link detectTerritoryRingNotices} のうち、その種類だけ）。 */
+export function detectWorldCirclingRings(
+  histories: readonly FeatureHistory[], calendar: Calendar,
+): Inconsistency[] {
+  return detectTerritoryRingNotices(histories, calendar).filter((row) => row.kind === INCONSISTENCY.WorldCirclingRing);
 }
 
 // --- 記録の置き場（B58） ------------------------------------------------------
