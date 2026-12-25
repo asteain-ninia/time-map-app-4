@@ -34,7 +34,7 @@ import type { AddSnapshot } from '../domain/add/index';
 import type { SplitEditProposal } from '../domain/knife/index';
 import type { DrillEditProposal } from '../domain/drill/index';
 import type { MergeProposal } from '../domain/merge/index';
-import { vertexRenamesOfSnapshot, type FeatureSnapshot } from '../domain/editing/index';
+import type { FeatureSnapshot } from '../domain/editing/index';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { applyDrillProposal, applySplitProposal } from '../domain/editing/apply-carve-proposal';
@@ -466,7 +466,10 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
         calendar,
       ),
     checkTime: checkTimeOver,
-    checkConstraints,
+    // 吸着した頂点は、より新しい年に吸着先と一緒に動く。吸着先がその年に遠くにあると、描いた年には正しい輪の辺が
+    // 経度の差 180 度以上になり、世界を一周する輪として読まれる。編集と同じ関門で、重なりの検出より前に断る
+    // （技術方針 §6.8。重なりの検出はその輪を実際には無い重なりと読む）。
+    checkConstraints: (resultState) => longEdgeViolationsIntroduced(access.getRoot(), resultState),
     detectSpatial: (resultState) => {
       // detectSpatial needs the proposal time; the orchestrator only passes the
       // result state, so we re-derive the time from the latest add (the only
@@ -579,12 +582,16 @@ function editPorts(
 }
 
 /**
- * 編集の提案から、長い辺の関門が読む手がかりを取る: 動いた頂点の番号の付け替えと吸着で番号が変わった頂点
- * （後の番号 → 前の番号）と、利用者が動かした経度の量。
+ * 編集の提案から、長い辺の関門が読む手がかりを取る: 動いた頂点の番号の付け替え（後の番号 → 前の番号）と、
+ * 利用者が動かした経度の量。
+ *
+ * 吸着で吸着先の番号になった頂点は、対応に入れない。吸着した頂点は、より新しい年には吸着先と一緒に動き、利用者が
+ * 動かした量と関係のない所へ移る。前の位置から動いた量で置くと、半周近く移ったときに向きを読み違え、保存できる形を
+ * 断る。対応が無い頂点は、関門が 1 つ前の頂点から短いほうでつながる所に置くので、輪が世界を一周する形だけを断る。
  */
 function longEdgeHintsOf(snapshot: FeatureSnapshot): LongEdgeHints {
   const previousIdOf = new Map<VertexId, VertexId>();
-  for (const [from, to] of vertexRenamesOfSnapshot(snapshot) ?? []) previousIdOf.set(to, from);
+  for (const [from, to] of snapshot.movedVertexRenames ?? []) previousIdOf.set(to, from);
   return {
     previousIdOf,
     ...(snapshot.movedLonDeg === undefined ? {} : { movedLonDeg: snapshot.movedLonDeg }),

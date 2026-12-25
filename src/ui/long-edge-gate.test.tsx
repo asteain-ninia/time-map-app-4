@@ -2,9 +2,13 @@
 // 保存形式は隣り合う頂点を短いほうで結ぶので、180 度以上の辺は保存や表示で反対回りの辺になる。
 
 import { describe, expect, it } from 'vitest';
+import { createLiveAddBinding } from './consistency-binding';
 import { createEditRig, lineOf, shapesAt, type EditRig } from './fixtures-edit-rig';
-import { Y, hist, issues, leafOf, verts } from './fixtures-vanish-shape';
+import { F, Y, hist, issues, leafOf, project, verts } from './fixtures-vanish-shape';
 import { TOOL_ID } from './shell/tools';
+import type { AddSnapshot } from '../domain/add/index';
+import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
+import { asRingId, asVertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 
 const LONG = '経度の差が 180 度以上の辺ができる';
@@ -180,6 +184,27 @@ describe('頂点や面を動かして、掴んでいない隣の辺が 180 度�
     expect(rig.root).toBe(before);
   });
 
+  it('吸着した先の頂点がより新しい年に遠くにあっても、その年の辺が 180 度未満なら確定する', () => {
+    // 500 年の A は a0(0)・b0(-165)・a2(10) の三角形で、辺は 165 度と 175 度。
+    const a = [['a0', 0, 0], ['a1', 20, 0], ['a2', 10, 20]] as const;
+    const b0 = [['b0', 25, 0], ['b1', 30, -30], ['b2', 40, -30]] as const;
+    const b5 = [['b0', -165, 0], ['b1', -170, -30], ['b2', -160, -30]] as const;
+    const rig = createEditRig(
+      [
+        hist('A', [{ year: 0, features: [leafOf('A', a.map((x) => x[0]))], vertices: verts(a) }]),
+        hist('B', [
+          { year: 0, features: [leafOf('B', b0.map((x) => x[0]))], vertices: verts(b0) },
+          { year: 500, features: [leafOf('B', b5.map((x) => x[0]))], vertices: verts(b5) },
+        ]),
+      ],
+      { zoom: 6 },
+    );
+    rig.use(Y(100), TOOL_ID.EditVertex, 'A');
+    expect(rig.drag([20, 0], [24.8, 0.1])).toBe('committed');
+    expect(ringText(rig, 500, 'A')).toBe('a0(0,0) b0(-165,0) a2(10,20)');
+    expect(issues(rig.root)).toEqual([]);
+  });
+
   it('辺からの頂点の追加: 追加した頂点から隣の頂点までが 185 度になるなら確定しない', () => {
     const v = [['a0', 0, 0], ['a1', 100, 0], ['a2', 100, 40], ['a3', 0, 40]] as const;
     const rig = createEditRig([hist('A', [{ year: 0, features: [leafOf('A', v.map((x) => x[0]))], vertices: verts(v) }])]);
@@ -234,5 +259,46 @@ describe('頂点や面を動かして、掴んでいない隣の辺が 180 度�
     expect(rig.drag([175, 0], [183, -6])).toBe('committed');
     expect(ringText(rig, 100, 'B')).toContain('(-177,-6)');
     expect(issues(rig.root)).toEqual([]);
+  });
+});
+
+describe('追加で吸着した頂点が、より新しい年に吸着先と一緒に遠くへ動く形は確定しない', () => {
+  /** B は 0 年は東経 25 度から東、500 年からは西経 165 度の辺り。`a2` は追加する三角形 A の 3 つ目の頂点の経度。 */
+  const addTriangle = (a2: number) => {
+    const b0 = [['b0', 25, 0], ['b1', 30, -30], ['b2', 40, -30]] as const;
+    const b5 = [['b0', -165, 0], ['b1', -170, -30], ['b2', -160, -30]] as const;
+    const root = project([
+      hist('B', [
+        { year: 0, features: [leafOf('B', b0.map((x) => x[0]))], vertices: verts(b0) },
+        { year: 500, features: [leafOf('B', b5.map((x) => x[0]))], vertices: verts(b5) },
+      ]),
+    ]);
+    let n = 0;
+    const binding = createLiveAddBinding({
+      getRoot: () => root,
+      nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
+      nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
+    });
+    // A の 2 つ目の頂点は、B の b0 に吸着して共有する。
+    const a = [['a0', 0, 0], ['b0', 25, 0], ['a2', a2, 20]] as const;
+    const snapshot: AddSnapshot = {
+      feature: leafOf('A', a.map((x) => x[0])),
+      vertices: verts(a),
+      sharedCandidateIds: new Map([[asVertexId('b0'), F('B')]]),
+    };
+    return binding.startProcess(createEditProposal(F('A'), Y(100), snapshot));
+  };
+
+  it('500 年の辺 b0-a2 が 185 度になる三角形は確定せず、その年を表示する', () => {
+    const result = addTriangle(20);
+    expect(result.status).toBe(PROCESS_STATUS.Rejected);
+    if (result.status !== PROCESS_STATUS.Rejected) return;
+    expect(result.message).toContain(LONG);
+    expect(result.message).toContain('この形を確定しませんでした');
+    expect(result.message).toContain('「Aの名」の500年の形');
+  });
+
+  it('500 年の辺が 175 度までの三角形は確定する', () => {
+    expect(addTriangle(10).status).toBe(PROCESS_STATUS.Committed);
   });
 });

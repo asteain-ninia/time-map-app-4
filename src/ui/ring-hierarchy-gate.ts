@@ -40,9 +40,10 @@ import type { RejectedResult } from '../domain/consistency/index';
 import type { WorldCoordinate } from '../domain/coordinate';
 import { sameRecordedShape } from '../domain/shape-record';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
+import { vertexIdLists } from '../domain/editing/shape-neutral-vertex';
 import { FEATURE_KIND, type Feature, type LeafFeature, type LineFeature } from '../domain/feature';
-import { introducedLongEdgeStartIndexes, type IntroducedLongEdgeHints } from '../domain/geo/long-edge';
-import { samePointAcrossSeam, unwrapRingClosed } from '../domain/geo/seam';
+import { hasLongEdge, introducedLongEdgeStartIndexes, type IntroducedLongEdgeHints } from '../domain/geo/long-edge';
+import { samePointAcrossSeam, unwrapRing, unwrapRingClosed } from '../domain/geo/seam';
 import {
   quantizeRing,
   ringHasNoArea,
@@ -569,11 +570,42 @@ function shapeViolationsIntroduced(
   return out;
 }
 
-/** 面情報の輪（閉じる）と線情報の列（閉じない）の、頂点の並び。輪は id で、線は 1 本だけなので固定の鍵で引く。 */
+/**
+ * 面情報の輪（閉じる）と線情報の列（閉じない）の、頂点の並び（`vertexIdLists`）に、前後で同じ並びを引く鍵を付ける。
+ * 輪は id で、線は 1 本だけなので固定の鍵で引く。
+ */
 function vertexRunsOf(feature: Feature): { readonly key: string; readonly ids: readonly VertexId[]; readonly closed: boolean }[] {
-  if (isLeaf(feature)) return feature.shape.rings.map((ring) => ({ key: String(ring.id), ids: ring.vertexIds, closed: true }));
-  if (feature.kind === FEATURE_KIND.Line) return [{ key: '', ids: feature.vertexIds, closed: false }];
-  return [];
+  return vertexIdLists(feature).map((list, i) => ({
+    key: isLeaf(feature) ? String(feature.shape.rings[i]!.id) : '',
+    ids: list.ids,
+    closed: list.closed,
+  }));
+}
+
+/**
+ * この確定で生まれた系列 `history`（追加した地物）の、より新しい年の歴史の錨 `entry` に、保存できない輪・線があるか。
+ *
+ * 作った年の形は、形を組み立てる所で連続の経度の列を検査してある。より新しい年の歴史の錨は、吸着した頂点が
+ * 吸着先と一緒に動いた形で、利用者が画面で見た並びが無い。そこで、保存されている座標を読み込みと同じに短いほうで
+ * つないだ列を `longEdgeStartIndexes` に掛ける: 輪が世界を一周して閉じない形（片側の辺だけが 180 度以上になった形）
+ * と、ちょうど 180 度の辺が当たる。1 つ古い歴史の錨の同じ輪にもあるものは数えない。
+ */
+function bornRunUnstorable(history: FeatureHistory, entry: AnchorEntry, feature: Feature): boolean {
+  const index = history.series.entries.indexOf(entry);
+  if (index <= 0) return false;
+  const older = history.series.entries[index - 1]!.anchor.snapshot;
+  const oldFeature = older.features.find((f) => f.id === feature.id);
+  const oldRuns = new Map(oldFeature === undefined ? [] : vertexRunsOf(oldFeature).map((r) => [r.key, r.ids]));
+  const unstorable = (ids: readonly VertexId[], store: VertexStore, closed: boolean): boolean => {
+    const coordinates = ringCoordinates(ids, store);
+    if (coordinates === undefined) return false;
+    return hasLongEdge(closed ? unwrapRingClosed(coordinates) : unwrapRing(coordinates), closed);
+  };
+  return vertexRunsOf(feature).some(({ key, ids, closed }) => {
+    if (!unstorable(ids, entry.anchor.snapshot.vertices, closed)) return false;
+    const oldIds = oldRuns.get(key);
+    return oldIds === undefined || !unstorable(oldIds, older.vertices, closed);
+  });
 }
 
 /** {@link longEdgeViolationsIntroduced} が、番号の変わった頂点と半周以上の移動を読むための手がかり。 */
@@ -590,7 +622,8 @@ export type LongEdgeHints = IntroducedLongEdgeHints<VertexId>;
  * 見る範囲はほかの関門と同じ「参照が変わった系列の、参照が変わった錨」（{@link changedAnchorEntries}）。確定の
  * 結果そのものを比べるので、掴んでいない隣の地物の辺（共有頂点の移動、境の途中の一直線上の頂点の削除）も、
  * より新しい年の歴史の錨へ引き継いだ形も、同じ 1 本で見る。どの錨へ引き継ぐかの決まりを、ここで持たない。
- * 編集の前に無かった地物・輪（この確定で作った形）は比べる相手が無いので見ない。作る操作は、形を組む所で断る。
+ * 編集の前に無かった輪（この確定で作った形）は比べる相手が無いので見ない。作る操作は、形を組む所で断る。この確定で
+ * 生まれた系列（追加した地物）は、より新しい年の歴史の錨の形だけを別の測り方で見る（{@link bornRunUnstorable}）。
  */
 export function longEdgeViolationsIntroduced(
   before: DomainProject,
@@ -600,9 +633,16 @@ export function longEdgeViolationsIntroduced(
   if (before === after) return [];
   const calendar = getCalendar(after.settings.calendarId);
   const out: RingHierarchyGateViolation[] = [];
-  for (const { priorHistory, entry } of changedAnchorEntries(before, after)) {
-    if (priorHistory === undefined) continue;
+  for (const { history, priorHistory, entry } of changedAnchorEntries(before, after)) {
     const at = entry.start;
+    if (priorHistory === undefined) {
+      for (const feature of entry.anchor.snapshot.features) {
+        if (bornRunUnstorable(history, entry, feature)) {
+          out.push(gateViolation(feature, at, [], RING_BREAK.LongEdge, after.histories, calendar));
+        }
+      }
+      continue;
+    }
     const resolution = resolveAt(priorHistory.series, at, calendar);
     if (resolution.kind !== 'present') continue;
     const prior = resolution.entry.anchor.snapshot;
