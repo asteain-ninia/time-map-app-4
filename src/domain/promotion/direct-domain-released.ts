@@ -24,13 +24,14 @@ import { wayOfShortRingEdge } from '../editing/edge-way';
 import { shortRingFinish } from '../editing/shared-edge-insert';
 import { breaksCollinearRewrite, dropCollinearVertex, insertCollinearVertex, type CollinearEdge } from '../editing/shape-neutral-vertex';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } from '../feature';
-import type { FeatureId, VertexId } from '../ids';
+import { asVertexId, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { intervalsOverlap } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { getVertex, type VertexStore } from '../vertex';
 
+import { lazyMint } from './materialize-over-time';
 import { midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**
@@ -69,6 +70,7 @@ export function dropReleasedDirectDomainVertices(
   }
 
   let histories = after.histories;
+  const mint = lazyMint(after);
   for (const id of [...targets.keys()].sort()) {
     const owners = targets.get(id)!;
     const priority = locate(histories, priorityId, time, calendar);
@@ -104,7 +106,7 @@ export function dropReleasedDirectDomainVertices(
       calendar,
       (f) => f.kind === FEATURE_KIND.Leaf,
       'all',
-      edge.way === undefined ? undefined : shortRingFinish(histories, () => held, id, time, calendar),
+      edge.way === undefined ? undefined : shortRingFinish(histories, () => held, id, time, calendar, () => asVertexId(mint('v'))),
     ).histories;
     // 入れても優先した面の辺の途中に残る年があるなら、落とせた錨だけでも落とすほうを採る。
     const joined =

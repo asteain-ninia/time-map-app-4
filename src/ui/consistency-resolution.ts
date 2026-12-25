@@ -30,6 +30,7 @@ import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
 import { keepRingIds, priorRingsOf, type PriorRing } from '../domain/promotion/ring-identity';
 import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
+import { lazyMint } from '../domain/promotion/materialize-over-time';
 import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
 import {
   buildLandShape,
@@ -1533,6 +1534,7 @@ function insertCornersIntoEdgesOf(
   } = {},
 ): DomainRoot {
   let work = root;
+  const mint = lazyMint(root);
   const tried = new Set<VertexId>();
   for (;;) {
     const target = featureByIdAt(work, time, targetId);
@@ -1582,7 +1584,7 @@ function insertCornersIntoEdgesOf(
     }
     const vertex = found.vertices[0]!;
     tried.add(vertex.id);
-    const histories = insertVertexIntoAreaEdge(work.histories, edge, vertex, time, calendar, work.snapMarks);
+    const histories = insertVertexIntoAreaEdge(work.histories, edge, vertex, time, calendar, work.snapMarks, () => asVertexId(mint('v')));
     const proposed = { ...work, histories };
     if (breaksTrimmedRings(work, proposed) || breaks?.(work, proposed, edge) === true) continue;
     work = proposed;

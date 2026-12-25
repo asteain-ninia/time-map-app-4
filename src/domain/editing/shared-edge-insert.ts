@@ -9,7 +9,7 @@ import { applyPastEdit, resolveAt, withEntrySnapshot } from '../anchor-series';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { asVertexId, type VertexId } from '../ids';
+import type { VertexId } from '../ids';
 import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { WorldCoordinate } from '../coordinate';
@@ -34,7 +34,6 @@ import {
   type SeamInsertion,
 } from './shape-neutral-vertex';
 import type { FeatureHistory } from '../persistence/serialize';
-import { lazyMint } from '../promotion/materialize-over-time';
 import { anchorFor, snapshotOrEmpty, carryIntoLaterAnchors } from './anchor-write';
 import type { SnapMark } from '../snap-mark';
 
@@ -247,16 +246,16 @@ function unmovingVerticesAt(
   return out;
 }
 
-/** 1〜2 点で世界を一周する輪の辺へ頂点 `added` を入れた後の仕上げ（{@link longEdgeSplitter}）。割る点の番号はここで採る。 */
+/** 1〜2 点で世界を一周する輪の辺へ頂点 `added` を入れた後の仕上げ（{@link longEdgeSplitter}）。`mint` は割る点の番号の採番。 */
 export function shortRingFinish(
   histories: readonly FeatureHistory[],
   edgeFrom: EdgeOverTime,
   added: VertexId,
   at: TimePoint,
   calendar: Calendar,
+  mint: () => VertexId,
 ): (snap: AnchorSnapshot, start: TimePoint) => AnchorSnapshot {
-  const mint = lazyMint({ histories });
-  return longEdgeSplitter(edgeFrom, added, () => asVertexId(mint('v')), unmovingVerticesAt(histories, at, calendar));
+  return longEdgeSplitter(edgeFrom, added, mint, unmovingVerticesAt(histories, at, calendar));
 }
 
 /**
@@ -281,7 +280,7 @@ export function shortRingFinish(
  * ので、その年より後に別の点を持つ頂点（`vertexMovesFrom`）は今までどおり入れない（T 字のまま残す）。同じ点の
  * 別の表記だけなら、配る処理が表記を揃えるので入れる（B357）。
  *
- * 1〜2 点で世界を一周する輪の辺は、進み方 `edge.way` を渡す。入れた後に残った半周以上の辺は割る。
+ * 1〜2 点で世界を一周する輪の辺は、進み方 `edge.way` を渡す。入れた後に残った半周以上の辺は割る。`mint` は割る点の番号の採番。
  *
  * 純関数。変化の無い履歴は同じ値を返す。
  */
@@ -292,6 +291,7 @@ export function insertVertexIntoAreaEdge(
   anchorTime: TimePoint,
   calendar: Calendar,
   marks?: readonly SnapMark[],
+  mint?: () => VertexId,
 ): FeatureHistory[] {
   const isArea = (f: Feature): boolean => f.kind === FEATURE_KIND.Leaf;
   const edgeFrom = edgeNamedAt(edge.startVertexId, edge.endVertexId, marks, anchorTime, calendar, edge.way);
@@ -303,13 +303,12 @@ export function insertVertexIntoAreaEdge(
     calendar,
     isArea,
     'all',
-    edge.way === undefined ? undefined : shortRingFinish(histories, edgeFrom, vertex.id, anchorTime, calendar),
+    edge.way === undefined || mint === undefined ? undefined : shortRingFinish(histories, edgeFrom, vertex.id, anchorTime, calendar, mint),
   );
   if (inserted.notApplied !== NOT_APPLIED.EarlierOverlap && inserted.notApplied !== NOT_APPLIED.EarlierTJunction) {
     return [...inserted.histories];
   }
   if (vertexMovesFrom(histories, vertex, anchorTime, calendar)) return [...histories];
-  const mint = lazyMint({ histories });
   return applyEdgeInsertToHistories(
     histories,
     { startVertexId: edge.startVertexId, endVertexId: edge.endVertexId, vertexId: vertex.id },
@@ -317,7 +316,7 @@ export function insertVertexIntoAreaEdge(
     [vertex],
     anchorTime,
     calendar,
-    { takes: isArea, marks, way: edge.way, ...(edge.way === undefined ? {} : { nextVertexId: () => asVertexId(mint('v')) }) },
+    { takes: isArea, marks, way: edge.way, nextVertexId: edge.way === undefined ? undefined : mint },
   );
 }
 

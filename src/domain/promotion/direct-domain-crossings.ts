@@ -39,7 +39,7 @@ import { insertVertexIntoAreaEdge } from '../editing/shared-edge-insert';
 import { breaksRingHierarchy } from '../editing/edge-insert-guards';
 import { FEATURE_KIND, type Feature } from '../feature';
 import { buildForest, descendantIds } from '../hierarchy/forest';
-import { idToString, type FeatureId, type VertexId } from '../ids';
+import { asVertexId, idToString, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import type { Ring } from '../ring';
 import type { Calendar } from '../time/calendar';
@@ -48,6 +48,7 @@ import type { TimePoint } from '../time/time-point';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
 
 import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
+import { lazyMint } from './materialize-over-time';
 import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**
@@ -200,6 +201,7 @@ function shareAt(
     const found = findCrossing(slice.features, sliceVertexStore(slice), directDomainId, minted, released, tried);
     if (found === undefined) return histories;
     tried.add(crossingKey(found.vertex.id, found.owner));
+    const mint = lazyMint({ ...project, histories });
     const next = insertVertexIntoAreaEdge(
       histories,
       { startVertexId: found.start, endVertexId: found.end, way: found.way },
@@ -207,6 +209,7 @@ function shareAt(
       t,
       calendar,
       project.snapMarks,
+      () => asVertexId(mint('v')),
     );
     if (next.every((h, i) => h === histories[i])) continue;
     if (breaksRingHierarchy(histories, next, calendar)) continue;

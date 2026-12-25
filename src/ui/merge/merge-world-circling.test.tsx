@@ -177,6 +177,19 @@ describe('世界を一周する輪郭の結合', () => {
     expect(issues(root)).toEqual([]);
   });
 
+  it('上位領域と普通の面を結合すると、普通の面は下位領域として続き、直轄領の一周する土地は変わらない', () => {
+    const child = face('C', box(10, 70, 20, 80), undefined, { parent: 'P' });
+    const domain = face('D', circle(60, N), box(10, 70, 20, 80), { parent: 'P', directDomain: true });
+    const b = face('B', box(0, 40, 120, 60));
+    const root = merge(project([
+      hist('P', [{ year: 1000, features: [aggOf('P', ['C', 'D'])], vertices: [] }]),
+      oneYear(child), oneYear(domain), oneYear(b),
+    ]), ['P', 'B']);
+    expect(featureByIdAt(root, Y(1000), F('B'))?.parentId).toBe(F('RES'));
+    for (const f of [child, domain, b]) expect(sameWorldLand(landAt(root, String(f.feature.id))!, landOf(f))).toBe(true);
+    expect(issues(root)).toEqual([]);
+  });
+
   it('上位領域どうしを結合すると、直轄領が一周する土地と普通の土地の和になる', () => {
     const child = face('C', box(10, 70, 20, 80), undefined, { parent: 'P' });
     const domain = face('D', circle(60, N), box(10, 70, 20, 80), { parent: 'P', directDomain: true });
