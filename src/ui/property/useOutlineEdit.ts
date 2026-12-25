@@ -14,13 +14,15 @@ import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import { getVertex, type VertexStore } from '../../domain/vertex';
 import { convertedToCircling, flippedCircling } from '../../domain/world-ring/circling-shape';
+import { poleSideName } from '../add/strings';
 import { createLiveShapeEditBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { formatTimePoint } from '../timeline/time-display';
 import type { SharedIdMint } from '../tool-bootstraps';
-import { OUTLINE_EDIT, OUTLINE_STRINGS as S, type OutlineEdit } from './outline-strings';
+import { OUTLINE_STRINGS as S } from './outline-strings';
+import { OUTLINE_BUTTON, OUTLINE_EDIT, type OutlineEdit } from './outline-text';
 import { confirmSidebarEdit, runAfterDrafts, type SidebarEditDeps } from './sidebar-edit';
 
 export interface OutlineEditDeps extends SidebarEditDeps {
@@ -51,7 +53,7 @@ function notInNewerText(root: DomainRoot, edit: OutlineEdit, leaf: LeafFeature, 
   });
   return without.length === 0
     ? ''
-    : S.sentenceEnd + S.notInNewer(formatTimePoint(without[0]!.start), without.length, S[edit]);
+    : S.sentenceEnd + S.notInNewer(formatTimePoint(without[0]!.start), without.length, OUTLINE_BUTTON[edit]);
 }
 
 /** 地物 `featureId` の、表示している年の輪郭を変える。 */
@@ -85,7 +87,7 @@ export function useOutlineEdit(options: OutlineEditDeps): (featureId: FeatureId,
       if (shape === null) return;
       const year = formatTimePoint(at);
       const side = sideOf(shape);
-      const done = (edit === OUTLINE_EDIT.Flip && side !== undefined ? S.flipped(year, side) : S.converted(year)) +
+      const done = (edit === OUTLINE_EDIT.Flip && side !== undefined ? S.flipped(year, poleSideName(side)) : S.converted(year)) +
         notInNewerText(domain, edit, leaf, at, calendar);
       runAfterDrafts(deps, before, featureId, (discard) => confirmSidebarEdit(deps, {
         binding: bindings[edit],

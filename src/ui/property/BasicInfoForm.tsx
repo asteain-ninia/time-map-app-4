@@ -30,7 +30,8 @@ import type { PaletteThemeId } from '../../domain/coloring';
 import { useImeComposition } from '../ime-composition';
 import type { PropertyEditValues } from './contracts';
 import { PROPERTY_STRINGS, formatAreaKm2, formatLengthKm } from './messages';
-import { OUTLINE_EDIT, OUTLINE_STRINGS, type OutlineEdit } from './outline-strings';
+import { OUTLINE_STRINGS } from './outline-strings';
+import { OUTLINE_BUTTON, OUTLINE_EDIT, outlineText, type OutlineEdit } from './outline-text';
 import { StyleSection } from './StyleSection';
 import { styleOnAutoColorToggle } from './auto-color-off';
 import { type StyleValues } from './style-section';
@@ -165,14 +166,6 @@ function styleValuesFromDraft(draft: PropertyEditValues): StyleValues {
   };
 }
 
-/** 「輪郭」の行の値。 */
-function outlineText(outline: OutlineState): string {
-  if (outline.kind === OUTLINE_KIND.MapFrame) return OUTLINE_STRINGS.mapFrame;
-  if (outline.holes > 0) return OUTLINE_STRINGS.circlingWithHoles(outline.holes);
-  const [side, other] = outline.sides;
-  return side === undefined || other !== undefined ? OUTLINE_STRINGS.circlingBothSides : OUTLINE_STRINGS.circling(side);
-}
-
 /** 「輪郭」の行と、いまの輪郭で押せるボタン 1 つ。 */
 function OutlineRow(props: {
   readonly outline: OutlineState;
@@ -196,7 +189,7 @@ function OutlineRow(props: {
             title={props.editable ? undefined : PROPERTY_STRINGS.viewOnlyNotice}
             onClick={() => onEdit(edit)}
           >
-            {OUTLINE_STRINGS[edit]}
+            {OUTLINE_BUTTON[edit]}
           </button>
         </div>
       )}

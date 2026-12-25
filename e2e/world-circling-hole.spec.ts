@@ -13,6 +13,7 @@ import { serialize } from '../src/domain/persistence';
 import { createShape, createTerritoryRing, POLE_SIDE, type PoleSide } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
 import { buildTmap } from '../src/shell/io/tmap';
+import { ADD_STRINGS } from '../src/ui/add/strings';
 import { OUTLINE_STRINGS } from '../src/ui/property/outline-strings';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { committedVertices, enterEditMode, jumpToYear, launchApp, loadProject, returnToViewMode, worldToClient } from './helpers';
@@ -104,7 +105,7 @@ test('地図の端まで下ろした面を［一周の輪郭に変換］する�
     await enterEditMode(page);
     await page.getByTestId('outline-convert').click();
     await expect.poll(async () => (await committedVertices(page, 'A')).size).toBe(3);
-    await expect(page.getByTestId('outline-value')).toHaveText(OUTLINE_STRINGS.circling(POLE_SIDE.South));
+    await expect(page.getByTestId('outline-value')).toHaveText(ADD_STRINGS.circlingState(POLE_SIDE.South));
 
     await page.getByTestId('statusbar').click();
     await page.keyboard.press('Control+z');
@@ -117,7 +118,7 @@ test('地図の端まで下ろした面を［一周の輪郭に変換］する�
 
     await enterEditMode(page);
     await page.getByTestId('outline-flip').click();
-    await expect(page.getByTestId('outline-value')).toHaveText(OUTLINE_STRINGS.circling(POLE_SIDE.North));
+    await expect(page.getByTestId('outline-value')).toHaveText(ADD_STRINGS.circlingState(POLE_SIDE.North));
     await expectLand(page, [[20, 60]], [[20, -80]]);
   });
 });

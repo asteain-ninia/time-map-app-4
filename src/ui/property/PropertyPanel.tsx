@@ -138,7 +138,7 @@ import { saveFailureText } from './edit-refusal';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, detailDocumentTooLongMessage, featureKindJaLabel } from './messages';
 import type { DeselectApproval, DraftChangeGuard, PropertyDraftStatusStore, SettingsDraftProbe } from './draft-status';
 import type { NameFieldFocusStore } from './name-focus';
-import type { OutlineEdit } from './outline-strings';
+import type { OutlineEdit } from './outline-text';
 import { usePanelScroll } from './usePanelScroll';
 import {
   DISPLAY_KIND,

@@ -11,6 +11,7 @@ import { checkConsistency, serialize, type DomainProject } from '../domain/persi
 import { createShape, createTerritoryRing, POLE_SIDE, type Ring } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
+import { ADD_STRINGS } from './add/strings';
 import { mountApp, type AppBench } from './fixtures-app-bench';
 import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { featureByIdAt } from './live-lookup';
@@ -102,7 +103,7 @@ describe('［一周の輪郭に変換］', () => {
     ]);
     expect([...entriesOf(after, 'A')[0]!.anchor.snapshot.vertices.byId.keys()].sort()).toEqual(['e', 'm', 'n']);
     expect(entriesOf(after, 'B')).toBe(neighbour);
-    expect(app.text('outline-value')).toBe(OUTLINE_STRINGS.circling(POLE_SIDE.South));
+    expect(app.text('outline-value')).toBe(ADD_STRINGS.circlingState(POLE_SIDE.South));
     expect(app.has('outline-convert')).toBe(false);
     expectClean(after);
 
@@ -153,14 +154,14 @@ describe('［一周の輪郭に変換］', () => {
 describe('［反対側にする］', () => {
   it('土地の側を入れ替え、元に戻せる', async () => {
     const app = await open(cap());
-    expect(app.text('outline-value')).toBe(OUTLINE_STRINGS.circling(POLE_SIDE.North));
+    expect(app.text('outline-value')).toBe(ADD_STRINGS.circlingState(POLE_SIDE.North));
     const before = saved(domainOf(app));
     await app.click('outline-flip');
     expect(ringsAt(domainOf(app), 1000)).toEqual([
       expect.objectContaining({ vertexIds: ['a0', 'a1', 'a2'], circlingSide: POLE_SIDE.South }),
     ]);
-    expect(app.text('outline-value')).toBe(OUTLINE_STRINGS.circling(POLE_SIDE.South));
-    expect(app.text('statusbar-result')).toContain(OUTLINE_STRINGS.flipped('1000年', POLE_SIDE.South));
+    expect(app.text('outline-value')).toBe(ADD_STRINGS.circlingState(POLE_SIDE.South));
+    expect(app.text('statusbar-result')).toContain(OUTLINE_STRINGS.flipped('1000年', '南極側'));
     expectClean(domainOf(app));
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });
     expect(saved(domainOf(app))).toBe(before);

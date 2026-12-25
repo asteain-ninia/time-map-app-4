@@ -27,7 +27,7 @@ import { useCallback, useMemo } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import type { AnchorSeries } from '../../domain/anchor-series';
+import { resolveAt, type AnchorSeries } from '../../domain/anchor-series';
 import {
   FEATURE_KIND,
   featureDisplayName,
@@ -63,7 +63,7 @@ import type { LedgerCommandStore } from '../discovery/ledger-commands';
 import type { LedgerFilterFocusStore } from '../discovery/ledger-focus';
 import { resolveDisplayFor } from '../map/display-resolution-cache';
 import { vertexOwnersUnderFilter } from '../map/filtered-display';
-import type { OutlineEdit } from '../property/outline-strings';
+import type { OutlineEdit } from '../property/outline-text';
 import type { MoveTime, SessionStore } from '../state/store';
 import {
   PropertyPanel,
@@ -557,7 +557,7 @@ function PropertyPanelHost<S>(props: {
   readonly onAdvanceBundle?: () => void;
   readonly statusMessages?: StatusMessageStore;
 }): JSX.Element {
-  const { store, getRoot, getTime } = props;
+  const { store, getRoot, getTime, calendar } = props;
   // Subscribe to the pieces that must re-derive the shown area: the FR-109 geodesic
   // settings and the committed domain (a shape edit swaps the domain reference).
   const equatorLengthKm = useStore(store, (s) => s.projectSettings.equatorLengthKm);
@@ -701,14 +701,18 @@ function PropertyPanelHost<S>(props: {
   const resolveOutline = useCallback(
     (featureId: FeatureId): OutlineState | undefined => {
       const [root, time] = [getRoot(), getTime()];
-      const feature = featureByIdAt(root, time, featureId);
+      // 自分の歴史の錨だけを引く。ほとんどの面はここで終わるので、その年の全部の地物は集めない。
+      const series = root.histories.find((h) => h.featureId === featureId)?.series;
+      const governing = series && resolveAt(series, time, calendar);
+      if (governing?.kind !== 'present') return undefined;
+      const { features, vertices } = governing.entry.anchor.snapshot;
+      const feature = features.find((f) => f.id === featureId);
       if (feature?.kind !== FEATURE_KIND.Leaf) return undefined;
-      const store = verticesAt(root, time);
-      const outline = outlineStateOf(feature.shape, (id) => getVertex(store, id)?.coordinate);
-      if (outline === null || featuresAt(root, time).some((f) => f.parentId === featureId)) return undefined;
+      const outline = outlineStateOf(feature.shape, (id) => getVertex(vertices, id)?.coordinate);
+      if (outline === null || directChildIds(buildForest(featuresAt(root, time)), featureId).length > 0) return undefined;
       return outline;
     },
-    [getRoot, getTime, domain, currentTime],
+    [getRoot, getTime, calendar, domain, currentTime],
   );
 
   return (
