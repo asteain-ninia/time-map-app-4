@@ -14,7 +14,7 @@
 
 import type { Calendar } from '../../domain/time/calendar';
 import {
-  checkConsistency,
+  checkRepairConsistency,
   manifestToProject,
   type ConsistencyReport,
   type DomainProject,
@@ -136,7 +136,10 @@ export interface FileOpsHost {
   readonly reportOwnSeriesMoved?: (count: number) => void;
   /** B324: 開いた記録の共有頂点でつながっていない境界の件数。 */
   readonly reportUnsharedSeams?: (count: number) => void;
+  /** B323: 開いた記録の、傷のある領土リングの件数。 */
   readonly reportBrokenTerritoryRings?: (count: number) => void;
+  /** B324: 反映した記録の時間のかかる計算を、画面に出した後で進める口（`FileCommandPorts.runAfterReflect`）。 */
+  readonly runAfterReflect?: FileCommandPorts['runAfterReflect'];
   /**
    * 未保存警告の「保存して続行」から呼ばれる保存（A3）。**上書き確認を通す**ので
    * `save` とは別の口にしてある: これまでこの枝だけが確認を素通りして、読み込み元の
@@ -329,8 +332,9 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
       void host.api.endBackupChoice().catch(() => undefined);
     },
     toProject,
+    // 知らせ（B323・B324）は、開いた記録を反映した後で数える（file-commands.ts の completeLoad）。
     checkConsistency: (project: DomainProject, calendar: Calendar): ConsistencyReport =>
-      checkConsistency(project, calendar),
+      checkRepairConsistency(project, calendar),
     calendar: host.calendar,
     promptRepair: host.promptRepair,
     reflectProject: host.reflectProject,
@@ -342,6 +346,7 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     ...(host.reportOwnSeriesMoved === undefined ? {} : { reportOwnSeriesMoved: host.reportOwnSeriesMoved }),
     ...(host.reportUnsharedSeams === undefined ? {} : { reportUnsharedSeams: host.reportUnsharedSeams }),
     ...(host.reportBrokenTerritoryRings === undefined ? {} : { reportBrokenTerritoryRings: host.reportBrokenTerritoryRings }),
+    ...(host.runAfterReflect === undefined ? {} : { runAfterReflect: host.runAfterReflect }),
   };
 }
 
