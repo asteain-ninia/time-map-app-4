@@ -41,6 +41,7 @@ function mount(options: { readonly marked?: readonly string[]; readonly centerLo
   const mint = createSharedIdMint(() => store.getState().domain);
   const optionBar = new OptionBarStore();
   let highlight: readonly DrawPrimitive[] = [];
+  const hits: (string | null)[] = [];
   const drawSink = { drawHighlight: (primitives: readonly DrawPrimitive[]) => { highlight = primitives; } };
   const marked = options.marked?.map(fid);
   const view = {
@@ -72,7 +73,11 @@ function mount(options: { readonly marked?: readonly string[]; readonly centerLo
           resolveStore={b.resolveStore}
           anchorTime={() => store.getState().currentTime}
           screenToWorld={(lon, lat) => ({ lon, lat })}
-          featureAtPoint={b.featureAtPoint}
+          featureAtPoint={(point) => {
+            const id = b.featureAtPoint(point);
+            hits.push(id === null ? null : String(id));
+            return id;
+          }}
           resolveShapes={b.resolveShapes}
           drawSink={drawSink}
           optionBar={optionBar}
@@ -93,6 +98,8 @@ function mount(options: { readonly marked?: readonly string[]; readonly centerLo
     moveTo,
     text,
     highlight: () => highlight,
+    /** 押すたびに、押した所で選ばれた地物の id。何も選ばれなければ null。 */
+    hits,
     depth: (n: number): void => act(() => s().setGlobalDepth(n)),
     select: (id: string | null): void => act(() => s().setActiveFeature(id === null ? null : fid(id))),
     hide: (id: string): void => act(() => s().setFeatureHidden(fid(id), true)),
@@ -174,6 +181,20 @@ describe('深さ 0: 国の土地を押すと、国が選ばれる', () => {
     h.expectPicked();
     expect(h.text('option-bar-target')).toBe(bar);
     expect(h.text('option-bar-next-step')).toBe(MERGE_STRINGS.guideSelect);
+  });
+
+  it('国を 2 つ選んでから片方の別の所を押すと、その国だけが外れ、対象欄の件数と強調が減る', () => {
+    const h = mount();
+    h.click(AT.Z);
+    const one = h.text('option-bar-target');
+    h.click(AT.P);
+    h.expectPicked('U', 'A');
+    expect(h.text('option-bar-target')).not.toBe(one);
+    h.click(AT.Q);
+    expect(h.hits).toEqual(['U', 'A', 'A']);
+    h.expectPicked('U');
+    expect(h.text('option-bar-target')).toBe(one);
+    expect(screen.getByTestId('merge-confirm')).toBeDisabled();
   });
 });
 
@@ -279,6 +300,7 @@ describe('描かれていないものは選ばれず、描かれているもの�
     h.select('P');
     h.click(AT.P);
     h.click(AT.Z);
+    expect(h.hits).toEqual(['P', 'U']);
     h.expectPicked('P', 'U');
   });
 
@@ -297,6 +319,7 @@ describe('描かれていないものは選ばれず、描かれているもの�
     for (const lon of [178, 182]) {
       const h = mount({ centerLon: 180 + turn });
       h.click([lon + turn, 5]);
+      expect(h.hits).toEqual(['T']);
       h.expectPicked('T');
       cleanup();
     }
