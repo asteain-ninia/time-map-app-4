@@ -216,6 +216,15 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     [query, features, commands, timelineMin, timelineMax],
   );
 
+  // B525: コマンド検索は件数で切らないので、鍵盤で選んだ行が表示範囲の外なら
+  // そこまで送る。入力欄の焦点を動かさず、地物検索の既存の動きも変えない。
+  const activeCommandRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (open && result.candidates[active]?.kind === JUMP_CANDIDATE_KIND.Command) {
+      activeCommandRef.current?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [open, result, active]);
+
   const run = useCallback(
     (candidate: JumpCandidate | undefined): void => {
       if (candidate === undefined) return;
@@ -313,6 +322,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
             <li key={candidateKey(c)}>
               <button
                 type="button"
+                ref={c.kind === JUMP_CANDIDATE_KIND.Command && i === active ? activeCommandRef : undefined}
                 className="jump-palette__item"
                 data-testid={`jump-palette-item-${candidateKey(c)}`}
                 data-kind={c.kind}
