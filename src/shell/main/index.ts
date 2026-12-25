@@ -17,6 +17,7 @@ import {
   readAppPrefs,
   serialAppPrefsWriter,
   type AppPrefsEnv,
+  type SerialAppPrefsWriter,
   pruneDiagnosticLogs,
 } from '../io';
 import type { DiagnosticLogEnv, SaveEnv } from '../io';
@@ -29,7 +30,7 @@ import {
 import { isHeadlessRun, shouldWatchParentProcess, windowRevealAction, type HeadlessFlags } from './headless-window';
 import { isProcessAlive, startParentWatch } from './parent-watch';
 import { isAllowedNavigation, isTrustedDevServerUrl } from './renderer-entry';
-import { CLOSE_DECISION, createCloseGuardHub } from './close-guard';
+import { CLOSE_DECISION, CLOSE_GUARD_LOG, createCloseGuardHub } from './close-guard';
 import {
   registerIpcHandlers,
   restoreAutoSaveConfig,
@@ -500,6 +501,9 @@ const backupFeatureMemo = new Map<string, number | null>();
  * 設定前は `undefined` であり、ファイル出力を行わない。
  */
 let diagnosticLogEnv: DiagnosticLogEnv | undefined;
+// IPCの設定書き込みの唯一の列。ウィンドウが消えた後も、実際のアプリ終了まで主が保持する。
+let appPrefsWriter: SerialAppPrefsWriter | undefined;
+let prefsQuitPhase: 'idle' | 'waiting' | 'released' = 'idle';
 
 function buildSaveEnv(): SaveEnv {
   return {
@@ -576,6 +580,7 @@ function wireIpc(): void {
   // 書き込みは 1 件ずつ順番に行う。読み込み・マージ・書き込みを同時に実行すると、
   // 先の更新が消えるためである（1-3）。
   const writeAppPrefsInOrder = serialAppPrefsWriter(appPrefsEnv);
+  appPrefsWriter = writeAppPrefsInOrder;
   const logEnv = diagnosticLogEnv;
   void pruneDiagnosticLogs(logEnv);
 
@@ -763,7 +768,7 @@ if (shouldBootApp) {
     createWindow();
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      if (prefsQuitPhase === 'idle' && BrowserWindow.getAllWindows().length === 0) {
         createWindow();
       }
     });
@@ -798,6 +803,28 @@ app.on('before-quit', () => {
     return;
   }
   closeGuardHub.noteQuitRequested();
+});
+
+// before-quit ではまだ未保存確認が残っている。その順序は変えず、全窓の close が
+// 許可された後の will-quit で、主が受け取った設定書き込みだけを待つ。
+// E2E の終了許可や到達不能のレンダラーでも、受領済みの列は同じ扱いにする。
+app.on('will-quit', (event) => {
+  if (prefsQuitPhase === 'released') return;
+  if (prefsQuitPhase === 'waiting') {
+    event.preventDefault();
+    return;
+  }
+  const writer = appPrefsWriter;
+  if (writer === undefined || !writer.hasPending()) return;
+  event.preventDefault();
+  prefsQuitPhase = 'waiting';
+  const resumeQuit = (drained: boolean): void => {
+    if (!drained) logCloseGuard(CLOSE_GUARD_LOG.prefsWaitTimedOut);
+    // 完了または上限に達した後は再発行を一度だけ許し、終了待機をやり直さない。
+    prefsQuitPhase = 'released';
+    app.quit();
+  };
+  void writer.waitForIdle().then(resumeQuit, () => resumeQuit(false));
 });
 
 app.on('window-all-closed', () => {

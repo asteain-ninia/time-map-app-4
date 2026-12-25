@@ -204,7 +204,7 @@ import {
   type MapCameraInput,
 } from './map/index';
 import { FirstRunGuide } from './shell/FirstRunGuide';
-import { startAppSettingsSync, type AppSettingsPrefsPort } from './settings/app-settings-sync';
+import { startAppSettingsSync, type AppSettingsPrefsPort, type AppSettingsSync } from './settings/app-settings-sync';
 import { DepthOptions } from './map/DepthOptions';
 import { MapViewControls } from './map/MapViewControls';
 import { VertexCandidateList } from './map/VertexCandidateList';
@@ -478,6 +478,7 @@ export function App(): JSX.Element {
   // Window-close interception (FR-107 終了確認ガード): the controller registers the
   // quit guard; the host stores it so the shell-side close event can await it.
   const quitGuardRef = useRef<(() => Promise<boolean>) | null>(null);
+  const appSettingsSyncRef = useRef<AppSettingsSync | null>(null);
   const registerWindowClose: WindowCloseHook = useCallback((runGuard) => {
     quitGuardRef.current = runGuard;
     return () => {
@@ -509,6 +510,7 @@ export function App(): JSX.Element {
           quitGuardRef.current ??
           ((): Promise<boolean> =>
             Promise.resolve(closeVerdictWithoutGuard(store.getState().projectDirty))),
+        () => appSettingsSyncRef.current?.flushPendingWrites(),
       ),
     [store],
   );
@@ -764,9 +766,14 @@ export function App(): JSX.Element {
   useEffect(() => {
     const api = (globalThis as { timeMapApi?: AppSettingsPrefsPort }).timeMapApi;
     if (api === undefined) return undefined;
-    return startAppSettingsSync(store, api, (message) => {
+    const sync = startAppSettingsSync(store, api, (message) => {
       statusMessageStoreRef.current?.failure(message);
     });
+    appSettingsSyncRef.current = sync;
+    return () => {
+      appSettingsSyncRef.current = null;
+      sync();
+    };
   }, [store]);
   // 引いている最中にファイルを開いた・新規にした（描画のあとで言う）。
   const dragCancelledByLoadRef = useRef(false);

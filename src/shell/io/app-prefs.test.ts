@@ -304,3 +304,46 @@ describe('アプリ全体設定（1-3）', () => {
     });
   });
 });
+
+describe('終了時の直列書き込みの列', () => {
+  it('待機を始めた後で新しい書き込みを受けても先の書き込みを追い越さず、両方を待つ', async () => {
+    const fs = memoryFs();
+    const gates: (() => void)[] = [];
+    const rename = fs.atomic.rename;
+    const env: AppPrefsEnv = {
+      fs: {
+        ...fs,
+        atomic: {
+          ...fs.atomic,
+          rename: async (from, to) => {
+            await new Promise<void>(resolve => gates.push(resolve));
+            await rename(from, to);
+          },
+        },
+      },
+      userDataDir: DIR,
+    };
+    const write = serialAppPrefsWriter(env);
+    expect(write.hasPending()).toBe(false);
+    const first = write({ snapDistancePx: 33 });
+    expect(write.hasPending()).toBe(true);
+    // fsの各段階はすべてPromiseなので、renameまではマイクロタスクだけを進める。
+    for (let i = 0; i < 30; i += 1) await Promise.resolve();
+    expect(gates).toHaveLength(1);
+    let idle: boolean | undefined;
+    const drained = write.waitForIdle().then(v => { idle = v; });
+    const second = write({ showFirstRunGuide: false });
+    gates.shift()!();
+    expect((await first).ok).toBe(true);
+    for (let i = 0; i < 30; i += 1) await Promise.resolve();
+    expect(gates).toHaveLength(1);
+    expect(idle).toBeUndefined();
+    expect((await readAppPrefs(env)).showFirstRunGuide).toBe(true);
+    gates.shift()!();
+    expect((await second).ok).toBe(true);
+    await drained;
+    expect(idle).toBe(true);
+    expect(write.hasPending()).toBe(false);
+    expect(await readAppPrefs(env)).toMatchObject({ snapDistancePx: 33, showFirstRunGuide: false });
+  });
+});

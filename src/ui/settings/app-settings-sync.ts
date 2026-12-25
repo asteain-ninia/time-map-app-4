@@ -55,6 +55,12 @@ export function appPrefsPatchOf(settings: AppSettings): Pick<AppPrefs, AppSettin
   };
 }
 
+/** 購読の停止口と、終了許可時に未送信の設定を主の直列の列へ送る口。 */
+export interface AppSettingsSync {
+  (): void;
+  readonly flushPendingWrites: () => void;
+}
+
 /**
  * 読み書きを始める。返す関数で止める（止めたあとは書かない）。
  *
@@ -64,7 +70,7 @@ export function startAppSettingsSync<S>(
   store: StoreApi<SessionStore<S>>,
   port: AppSettingsPrefsPort,
   onWriteFailed: (message: string) => void,
-): () => void {
+): AppSettingsSync {
   let alive = true;
   const initial = store.getState().appSettings;
   // 読み終わる前に利用者が変えた鍵（読み終えたら、この鍵だけ店の値を残し、残りは読んだ値にする）。
@@ -77,6 +83,8 @@ export function startAppSettingsSync<S>(
   const pending = new Set<AppSettingKey>();
   // 書き込みは 1 本ずつ順に（主プロセスも順に並べるが、こちらでも追い越させない）。
   let tail: Promise<void> = Promise.resolve();
+  // 終了で未送信分を先に主へ送ったとき、古い予約は後発の変更を先取りしない。
+  let writeGeneration = 0;
 
   /**
    * 書けなかった値は効かせない: 書こうとした鍵を、店をディスクにある値へ戻す。ただし応答を待つ間に
@@ -99,28 +107,56 @@ export function startAppSettingsSync<S>(
     });
   };
 
-  const write = (): void => {
-    tail = tail.then(async () => {
-      if (!alive || pending.size === 0) return;
-      const keys = [...pending];
-      pending.clear();
-      const all = appPrefsPatchOf(store.getState().appSettings);
-      const patch: Partial<AppPrefs> = Object.fromEntries(keys.map((k) => [k, all[k]]));
-      let result: AppPrefsWriteResult;
-      try {
-        result = await port.writeAppPrefs(patch);
-      } catch (error) {
-        if (!alive) return;
-        restore(keys, patch);
-        onWriteFailed(BACKUP_SETTINGS_STRINGS.writeFailed(error instanceof Error ? error.message : ''));
-        return;
-      }
-      if (!alive) return;
-      onDisk = appSettingsFromPrefs(result.prefs);
-      if (result.ok) return;
+  const takePending = (): { readonly keys: readonly AppSettingKey[]; readonly patch: Partial<AppPrefs> } | null => {
+    if (!alive || pending.size === 0) return null;
+    const keys = [...pending];
+    pending.clear();
+    const all = appPrefsPatchOf(store.getState().appSettings);
+    return { keys, patch: Object.fromEntries(keys.map((k) => [k, all[k]])) };
+  };
+  type Batch = NonNullable<ReturnType<typeof takePending>>;
+  type WriteOutcome = { readonly result: AppPrefsWriteResult } | { readonly error: unknown };
+
+  // 呼んだ時点で IPC を送る。応答を待つ前に例外を受け止め、未処理の棄却にしない。
+  const send = async (patch: Partial<AppPrefs>): Promise<WriteOutcome> => {
+    try {
+      return { result: await port.writeAppPrefs(patch) };
+    } catch (error) {
+      return { error };
+    }
+  };
+  const settle = async ({ keys, patch }: Batch, response: Promise<WriteOutcome>): Promise<void> => {
+    const outcome = await response;
+    if (!alive) return;
+    if ('error' in outcome) {
       restore(keys, patch);
-      onWriteFailed(result.message);
+      onWriteFailed(BACKUP_SETTINGS_STRINGS.writeFailed(outcome.error instanceof Error ? outcome.error.message : ''));
+      return;
+    }
+    const { result } = outcome;
+    onDisk = appSettingsFromPrefs(result.prefs);
+    if (result.ok) return;
+    restore(keys, patch);
+    onWriteFailed(result.message);
+  };
+  const write = (): void => {
+    const generation = writeGeneration;
+    tail = tail.then(async () => {
+      if (generation !== writeGeneration) return;
+      const batch = takePending();
+      if (batch !== null) await settle(batch, send(batch.patch));
     });
+  };
+
+  // 未保存確認が許可した直後に、前の応答待ちでまだ送っていない鍵を主へ送る。
+  // 主は受け取った順に書くので、先の書き込みを追い越さない。応答の反映もこちらの列で
+  // 順序を保つ。確認後にさらに待って、新しい編集中の変更を見落とす時間は作らない。
+  const flushPendingWrites = (): void => {
+    const batch = takePending();
+    if (batch === null) return;
+    writeGeneration += 1;
+    const response = send(batch.patch);
+    tail = tail.then(() => settle(batch, response));
   };
 
   const unsubscribe = store.subscribe((state, prev) => {
@@ -157,8 +193,9 @@ export function startAppSettingsSync<S>(
       if (alive) finishRead(initial);
     });
 
-  return () => {
+  const stop = (): void => {
     alive = false;
     unsubscribe();
   };
+  return Object.assign(stop, { flushPendingWrites });
 }
