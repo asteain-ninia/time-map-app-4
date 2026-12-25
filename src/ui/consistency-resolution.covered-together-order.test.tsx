@@ -219,6 +219,30 @@ describe('区間の途中の年に、今の組の相手だけが先に削られ�
   });
 });
 
+describe('より古い年の削りで丸めた角が、残す側どうしの境に入っているとき（B680）', () => {
+  // 1500 年にワイを動かすと、K2 だけが重なってワイの一部を削る。1800 年からは K1 も現れ、K2 と合わせてワイを覆う。
+  // 1500 年の削りの角は K2 の 1800 年の記録にも入り、目盛りへ丸めた分だけ K1 との境が曲がる。
+  const root = rootOf(
+    faces('K1', [[1800, [[7, 0.5], [11, -0.5, 'm'], [14, 6.5, 'n'], [5, 6]]]]),
+    faces('K2', [
+      [1000, [[12, 0.5, 'm'], [18.5, -0.5, 'e'], [17, 6, 'f'], [13, 6.5, 'n']]],
+      [1800, [[11, -0.5, 'm'], [19.5, 0, 'e'], [17, 6, 'f'], [14, 6.5, 'n']]],
+    ]),
+    faces('Y', [[1000, [[8.5, 42], [16, 42], [16, 44], [8.5, 44]]]]),
+  );
+
+  it('引く順番で細い残りが出ても、組の並ぶ順番によらず、1800 年から存在を切る', () => {
+    const { applyInOrder } = moveVertices(root, 'Y', 1500, [['Y-0', 8.5, 2], ['Y-1', 16, 2], ['Y-2', 16, 4], ['Y-3', 8.5, 4]], ['K2', 'K1', 'Y']);
+    for (const order of [['K1/Y', 'K2/Y'], ['K2/Y', 'K1/Y']]) {
+      const result = applyInOrder(order);
+      expect(cornersAt(result, 'Y', 1500)).not.toEqual([]);
+      expect(cornersAt(result, 'Y', 1800)).toEqual([]);
+      expect(cornersAt(result, 'K1', 1800), order.join()).toEqual(['K1-0', 'm', 'n', 'K1-3']);
+      expect(cornersAt(result, 'K2', 1800), order.join()).toEqual(['m', 'e', 'f', 'n']);
+    }
+  });
+});
+
 describe('合わせて覆って存在を切った後の、直轄領との境（B681）', () => {
   // 国ピーの下位領域は X と、X の北の直轄領 D。1500 年に国キュー（下位領域は K1 と K2）を北へ 10 度動かすと、K1 と K2 が
   // 合わせて X を覆い、北の辺が D の南の辺と重なる。X だけが引いていた D の角 c は K1 の辺、g は K2 の辺の途中に乗る。
@@ -331,6 +355,7 @@ describe('残す側が合わせて全部覆い続ける形を、種から作る�
         // 利用者が動かした D の辺に、残した地物の角が初めから乗っている組は残る。1 組ずつ削るときより増やさない。
         expect(rowByRow, `種 ${String(seed)}`).toEqual(expect.arrayContaining(looseEdges(root)));
         expect(startsOf(root, 'X'), `種 ${String(seed)}`).toEqual([1000]);
+        for (const id of ids) expect(startsOf(root, id), `種 ${String(seed)} ${id}`).toEqual(startsOf(trialState, id));
         for (const year of YEARS.slice(1)) {
           expect(cornersAt(root, 'X', year)).toEqual([]);
           let left = areaAt(trialState, 'X', year);

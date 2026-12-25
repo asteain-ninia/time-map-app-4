@@ -478,7 +478,7 @@ export function applyResolutionAt(
         if (covered !== NOT_JUDGED && covered !== false) {
           const cut = cutAdjustExistence(source, covered.index, adjustId, [{ start: time, end: covered.until }], time);
           if (cut !== undefined) {
-            work = settleCoveredBorders(work, cut, together, adjustId, covered.years);
+            work = settleCoveredBorders(source, cut, together, adjustId, covered.years);
             continue;
           }
         }
@@ -702,7 +702,8 @@ const NOT_JUDGED = undefined;
  * 先に当てた行でその年だけ削られて重ならなくなっていても、残りの相手だけで覆っていることがある（B680）。
  *
  * 判定は、確定の削りと同じ引き算（{@link subtractKept}。日付変更線・目盛りへの丸め・細い残りの扱いが同じ）を、行を
- * 当てる順番によらない決まった順に、記録へ書かずに続けて行う。判定だけが「全部覆われる」と言って土地が消えないよう、
+ * 当てる順番によらない決まった順に、記録へ書かずに続けて行う。古い年の削りで座標を丸めた角が残す側の境に入っていると、
+ * 引く順番によって、目盛りの幅ほどの細い残りが出ることがある。どれか 1 つの始め方で全部覆われれば、覆われると答える。判定だけが「全部覆われる」と言って土地が消えないよう、
  * 確定の削りが断る・後始末が要る形（引き算が計算できない、読み直すと面積が変わる、面積 0 の輪ができる、相手がその年に
  * 1 枚の面でない）は、覆われないと答えて 1 行ずつの削りへ任せる。その年に重なりが続いていない行（{@link holdsAt}）と、
  * その年に居ない相手・重なっていない相手は飛ばす。
@@ -727,22 +728,29 @@ function coveredTogetherAt(
     const keptArea = kept?.kind === 'leaf' ? resolveLeafShape(kept.shape, vertices) : undefined;
     if (kept === undefined || keptArea === undefined || !meets(area, kept.id, keptArea)) return NOT_JUDGED;
   }
-  let rest: TrialFace = { feature: adjust, store: vertices, area };
+  const others: { readonly feature: LeafFeature; readonly area: GeoMultiPolygon }[] = [];
   for (const { conflict, resolution } of together.rows) {
     if (resolution.conflictId !== current?.conflictId && !holdsAt(conflict.time, time)) continue;
     const kept = featureByIdAt(state, time, resolution.priorityFeatureId);
     if (kept === undefined) continue;
     const keptArea = kept.kind === 'leaf' ? resolveLeafShape(kept.shape, vertices) : undefined;
     if (kept.kind !== 'leaf' || keptArea === undefined) return false;
-    if (!meets(rest.area, kept.id, keptArea)) continue;
-    const { subtracted } = subtractKept(rest.feature, rest.area, rest.store, kept, keptArea, vertices, withheld);
-    if (subtracted.kind === 'empty') return true;
-    if (subtracted.kind !== 'ok') return false;
-    const left = trialFace(adjust, subtracted);
-    if (left === undefined) return false;
-    rest = left;
+    if (meets(area, kept.id, keptArea)) others.push({ feature: kept, area: keptArea });
   }
-  return false;
+  const coveredFrom = (start: number): boolean => {
+    let rest: TrialFace = { feature: adjust, store: vertices, area };
+    for (let i = 0; i < others.length; i += 1) {
+      const kept = others[(start + i) % others.length]!;
+      if (!meets(rest.area, kept.feature.id, kept.area)) continue;
+      const { subtracted } = subtractKept(rest.feature, rest.area, rest.store, kept.feature, kept.area, vertices, withheld);
+      if (subtracted.kind === 'empty') return true;
+      const left = subtracted.kind === 'ok' ? trialFace(adjust, subtracted) : undefined;
+      if (left === undefined) return false;
+      rest = left;
+    }
+    return false;
+  };
+  return others.some((_, start) => coveredFrom(start));
 }
 
 /** 合わせて全部覆われ続ける区間（{@link coveredThroughRun}）。 */
