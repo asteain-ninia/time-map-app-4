@@ -69,10 +69,13 @@ export class BasemapStaging {
     return this.generation;
   }
 
-  /** 選んだ画像を置く（前に置いたものは捨てる）。`ticket` が古い（捨てた・選び直した）なら登録しない。 */
-  stage(next: StagedBaseMap, ticket: number): void {
-    if (ticket !== this.generation) return;
+  /**
+   * 選んだ画像を置く（前に置いたものは捨てる）。`ticket` が古い（捨てた・選び直した）なら登録せず、false を返す。
+   */
+  stage(next: StagedBaseMap, ticket: number): boolean {
+    if (ticket !== this.generation) return false;
     this.setStaged(next);
+    return true;
   }
 
   /** 置いたものがあるか。 */

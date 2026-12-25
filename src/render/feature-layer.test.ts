@@ -298,6 +298,19 @@ describe('B595: 面・線・点の名前は、同じ文字の色と縁取りで�
     expect(kept(at(55))).toBe(0);
     expect(kept(at(-50).map((f) => ({ ...f, label: '' })))).toBe(0);
   });
+
+  it('面は、本体が画面の左右どちらの外でも、中央に置く名前が画面に届く間は残す', () => {
+    // 画面は経度 -40〜40（1 度 10px）で、余裕の 64px を足して -46.4〜46.4。名前の幅は上限の 240px なので、左右へ 12 度ずつ。
+    const at = (lon: number, label: string): EvaluatedFeature[] =>
+      [{ ...area, shape: [[squareRing(lon, 0, 1)]], label }];
+    const name = 'あ'.repeat(30);
+    const kept = (f: EvaluatedFeature[]): number => selectVisibleFeatures(f, CAM, VP, DEFAULT_SCREEN_SIZES).length;
+    for (const side of [-1, 1]) {
+      expect(kept(at(side * 52, name))).toBe(1);
+      expect(kept(at(side * 65, name))).toBe(0);
+      expect(kept(at(side * 52, ''))).toBe(0);
+    }
+  });
 });
 
 // --- 受け入れ基準 4: per-type label visibility + constant size (FR-86/FR-17) --

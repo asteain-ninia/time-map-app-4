@@ -901,28 +901,29 @@ export function selectVisibleFeatures(
   if (!clip) return features;
   const view = clipViewRect(camera, viewport, sizes);
   return features.filter(
-    (f) =>
-      featureIntersectsViewport(f, view) ||
-      (f.kind !== 'area' && nameReachesViewport(f, view, sizes, camera.zoom)),
+    (f) => featureIntersectsViewport(f, view) || nameReachesViewport(f, view, sizes, camera.zoom),
   );
 }
 
 /**
- * 点・線の本体は画面の左の外でも、右へ書く名前が画面に届くか。面の名前は面の中央に置くので、
- * 本体の判定で足りる。
+ * 本体は画面の外でも、名前が画面に届くか。点と線の名前は右へ、面の名前は面の中（輪の重心）を中心に左右へ伸びる。
  */
 function nameReachesViewport(
-  f: EvaluatedPoint | EvaluatedLine,
+  f: EvaluatedFeature,
   view: WorldRect,
   sizes: ScreenSizes,
   zoom: number,
 ): boolean {
   if (f.label === '' || !Number.isFinite(zoom) || zoom <= 0) return false;
-  const body = f.kind === 'point' ? pointRect(f.at) : pointsRect(f.points);
+  const body = f.kind === 'point' ? pointRect(f.at) : f.kind === 'line' ? pointsRect(f.points) : shapeRect(f.shape);
   if (body === undefined) return false;
-  const offset = f.kind === 'point' ? pointLabelOffsetPx(sizes) : 0;
-  const reachPx = offset + labelWidthBoundPx(f.label, sizes.labelFontPx);
-  return worldRectIntersectsViewWrapped({ ...body, maxLon: body.maxLon + reachPx / zoom }, view);
+  const width = labelWidthBoundPx(f.label, sizes.labelFontPx);
+  const left = f.kind === 'area' ? width / 2 : 0;
+  const right = f.kind === 'area' ? width / 2 : width + (f.kind === 'point' ? pointLabelOffsetPx(sizes) : 0);
+  return worldRectIntersectsViewWrapped(
+    { ...body, minLon: body.minLon - left / zoom, maxLon: body.maxLon + right / zoom },
+    view,
+  );
 }
 
 /**

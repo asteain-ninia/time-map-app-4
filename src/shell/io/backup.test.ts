@@ -170,6 +170,39 @@ describe('runBackup (受け入れ基準3 / 教訓5.22 create-then-prune)', () =>
     expect(dir.ops.some((o) => o.startsWith(`copy /d/${BASE} ->`))).toBe(true);
   });
 
+  it('写しに失敗したら、書きかけの世代だけを片付け、ほかの世代は消さない（B612）', async () => {
+    const olds = [backupName(BASE, 1000, 0), backupName(BASE, 1001, 0)];
+    const dir: FakeDir = { files: new Set([BASE, ...olds]), ops: [] };
+    const fs: BackupFsOps = {
+      ...makeBackupFs(dir),
+      copyFile: async (_source, destPath) => {
+        dir.files.add(basename(destPath)); // 途中まで書けたファイルが残る
+        throw new Error('ENOSPC');
+      },
+    };
+    expect(await runBackup(fs, join, '/d', BASE, 2000, 2)).toEqual({ ok: false, created: false, message: 'ENOSPC' });
+    expect([...dir.files]).toEqual([BASE, ...olds]);
+    expect(dir.ops).toEqual([`remove /d/${backupName(BASE, 2000, 0)}`]);
+  });
+
+  it('書きかけも片付けられなければ、両方の理由を返す（B612）', async () => {
+    const dir: FakeDir = { files: new Set([BASE]), ops: [] };
+    const fs: BackupFsOps = {
+      ...makeBackupFs(dir),
+      copyFile: async () => { throw new Error('ENOSPC'); },
+      remove: async () => { throw new Error('EBUSY'); },
+    };
+    expect(await runBackup(fs, join, '/d', BASE, 2000, 2)).toEqual({ ok: false, created: false, message: 'ENOSPC / EBUSY' });
+  });
+
+  it('古い世代の削除だけに失敗したら、作れた世代は残し、作れたと返す（B612）', async () => {
+    const olds = [backupName(BASE, 1000, 0), backupName(BASE, 1001, 0)];
+    const dir: FakeDir = { files: new Set([BASE, ...olds]), ops: [] };
+    const fs: BackupFsOps = { ...makeBackupFs(dir), remove: async () => { throw new Error('EBUSY'); } };
+    expect(await runBackup(fs, join, '/d', BASE, 2000, 2)).toEqual({ ok: false, created: true, message: 'EBUSY' });
+    expect(dir.files.has(backupName(BASE, 2000, 0))).toBe(true);
+  });
+
   it('initial save with 0 prior backups is valid (教訓5.18)', async () => {
     const dir: FakeDir = { files: new Set([BASE]), ops: [] };
     const result = await runBackup(makeBackupFs(dir), join, '/d', BASE, 1, 10);
