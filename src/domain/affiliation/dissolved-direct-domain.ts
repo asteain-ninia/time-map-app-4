@@ -6,13 +6,14 @@
 // その年から先は直轄領のままにして、直した中身も持ち込まない（所有者の原則 2026-12-24「触っていない歴史の錨に影響を
 // 与えない」）。隣の面情報と共有する境も、その年から直轄領と一緒に元へ戻る。
 //
+// 直した後の記録は印の無いふつうの地物なので、止まる年は、その年の記録の印からは引かない。同じ地物をもう一度直すときも、
+// 1 回目と同じ年で止める（`dissolvedStayIn`）。
+//
 // 直轄領を選ばない確定（隣の頂点を動かす・重なりの解決で削る・上位領域の編集）は、ここを通らず、記録を直轄領のまま残す。
 // 純粋。
 
 import { createAnchorEntry, effectiveEnd, normalizeSeries, withUniqueAnchorId, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
-import { recordInSeriesAt } from '../editing/containing-history';
-import { isDirectDomainLeaf } from '../feature';
-import { directDomainReading, existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
+import { directDomainReading, dissolvedIntervalsOf, existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { appendSnapMarks, type SnapMark } from '../snap-mark';
@@ -25,32 +26,46 @@ import { cutOwnedSeries, cutSeries, endRunAt, endRunInterval, insideAny, interse
 /** `at` に解散の年の地物として居る直轄領を直すときの、直した中身が止まる年。 */
 export interface DissolvedStay {
   /**
-   * `at` から途切れずに続く解散の区間より後で、直轄領の記録がまた存在する最初の年（上位領域が戻る・別の上位領域の直轄領に
-   * なる・途切れた後に解散の年の地物として戻る）。無ければ null。どの上位領域の直轄領かは問わないので、「上位領域の直轄領に
-   * 戻る年」とは別のもの（`interval-edit.ts` の `planEnding`）。
+   * `at` より後で、直轄領の記録がまた存在する最初の年（上位領域が戻る・別の上位領域の直轄領になる・途切れた後に解散の年の
+   * 地物として戻る）。無ければ null。どの上位領域の直轄領かは問わないので、「上位領域の直轄領に戻る年」とは別のもの
+   * （`interval-edit.ts` の `planEnding`）。
    */
   readonly stopsAt: TimePoint | null;
 }
 
-/** 地物 `id` が `at` に解散の年の直轄領なら {@link DissolvedStay}、そうでなければ undefined。 */
+/** 地物 `id` が `at` に解散の年の直轄領か、それを直した後の地物なら {@link DissolvedStay}、そうでなければ undefined。 */
 export function dissolvedStayAt(
   histories: readonly FeatureHistory[],
   id: FeatureId,
   at: TimePoint,
   calendar: Calendar,
 ): DissolvedStay | undefined {
-  const own = histories.find((h) => h.featureId === id);
-  const record = own === undefined ? undefined : recordInSeriesAt(own.series, id, at, calendar)?.feature;
-  if (record === undefined || !isDirectDomainLeaf(record)) return undefined;
   return dissolvedStayIn(existenceIndexOf(histories, calendar), id, at);
 }
 
-/** {@link dissolvedStayAt} を、記録の索引から引く（画面の予告が使う）。 */
+/**
+ * {@link dissolvedStayAt} を、記録の索引から引く（確定も画面の予告も、この 1 本で答える）。答えるのは次の 2 つ。
+ * - `at` の記録が、解散の年の直轄領（印のある記録）。
+ * - `at` の記録が、解散の年の直轄領を直した後のふつうの地物で、後の年にまた直轄領の記録で存在する。直した後の記録には印が
+ *   無いので、「この地物の直轄領の記録が指す上位領域のどれかが、`at` に解散している」ことで見分ける。印の無い記録の後の年に
+ *   直轄領の記録があるだけの地物（解散と関わりが無い）には答えない。そういう地物の編集は、ほかの地物と同じく後の年へ続く。
+ */
 export function dissolvedStayIn(index: ExistenceIndex, id: FeatureId, at: TimePoint): DissolvedStay | undefined {
+  const { calendar } = index;
   const { attached, released } = directDomainReading(index, id);
-  if (!insideAny(at, released, index.calendar)) return undefined;
-  const starts = [...attached, ...released].map((iv) => iv.start).filter((start) => compare(start, at, index.calendar) > 0);
-  return { stopsAt: starts.reduce<TimePoint | null>((a, b) => (a !== null && compare(a, b, index.calendar) <= 0 ? a : b), null) };
+  const starts = [...attached, ...released].map((iv) => iv.start).filter((start) => compare(start, at, calendar) > 0);
+  const stopsAt = starts.reduce<TimePoint | null>((a, b) => (a !== null && compare(a, b, calendar) <= 0 ? a : b), null);
+  if (insideAny(at, released, calendar)) return { stopsAt };
+  return stopsAt !== null && editedWhileDissolved(index, id, at) ? { stopsAt } : undefined;
+}
+
+/** `at` の記録が印の無い記録で、地物 `id` の直轄領の記録が指す上位領域のどれかが `at` に解散しているか。 */
+function editedWhileDissolved(index: ExistenceIndex, id: FeatureId, at: TimePoint): boolean {
+  const { calendar } = index;
+  const spans = index.spansOf.get(id) ?? [];
+  if (!spans.some((s) => s.directDomainOf === undefined && insideAny(at, [s.interval], calendar))) return false;
+  const owners = new Set(spans.flatMap((s) => (s.directDomainOf === undefined ? [] : [s.directDomainOf])));
+  return [...owners].some((ownerId) => insideAny(at, dissolvedIntervalsOf(index, ownerId), calendar));
 }
 
 /**
