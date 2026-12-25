@@ -49,7 +49,10 @@ import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**
- * 2 人目の削りで直轄領が引かなくなった頂点（体は削る前の直轄領の錨から）と、それを入れる先の新しい面。
+ * ほかの面情報がまだ引いている頂点と、それを入れる先の面。2 つの使い方がある。
+ * - 2 人目の削りで直轄領が引かなくなった頂点（体は削る前の直轄領の錨から）を、新しい面に入れる。
+ * - 直轄領を組み立てたとき、ある年の交点を下位領域が別の年にも引き続けるなら、その年の直轄領に入れる（B641）。
+ *
  * {@link shareDirectDomainCrossings} は、ほかの面情報がまだ引いていて、`into` の辺の途中に乗るものを `into` に入れる。
  */
 export interface ReleasedVertices {
@@ -85,6 +88,31 @@ export function shareDirectDomainCrossings<P extends Pick<DomainProject, 'histor
     histories = shareAt({ ...project, histories }, directDomainId, minted, released, t, calendar);
   }
   return histories === project.histories ? project : { ...project, histories };
+}
+
+/**
+ * ある年の地物 `features` の、辺の途中に `crossings` が乗る面情報の輪に、その頂点を入れたもの。所属変更の編集案が、
+ * 確定の後の土地（{@link shareDirectDomainCrossings} が交点を入れた形）で階層を検査するのに使う（B641）。記録に書く
+ * のは確定の側で、ここでは歴史の錨やほかの年を見ない。`store` は `crossings` の体も持つこと。純粋。
+ */
+export function withCrossingsOnEdges(
+  features: readonly Feature[],
+  crossings: readonly Vertex[],
+  store: VertexStore,
+): readonly Feature[] {
+  if (crossings.length === 0) return features;
+  return features.map((f) => {
+    if (f.kind !== FEATURE_KIND.Leaf || !f.shape.rings.some((r) => ringCarriesCrossing(r, store, crossings))) return f;
+    const rings = f.shape.rings.map((ring) => {
+      let next = ring;
+      for (const v of crossings) {
+        const i = midEdgeIndexOnRing(v.coordinate, next, store);
+        if (i >= 0) next = { ...next, vertexIds: [...next.vertexIds.slice(0, i + 1), v.id, ...next.vertexIds.slice(i + 1)] };
+      }
+      return next;
+    });
+    return { ...f, shape: { ...f.shape, rings } };
+  });
 }
 
 /**

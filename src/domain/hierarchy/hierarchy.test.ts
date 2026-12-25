@@ -32,7 +32,6 @@ import { resolveFeatureArea, resolveLeafShape } from './resolve-shape';
 import {
   aggregateChildVerdict,
   AGGREGATE_CHILD_VERDICT,
-  areasEqualWithinTolerance,
   checkAggregateShapes,
   checkChildParentAgreement,
   checkCycles,
@@ -42,6 +41,7 @@ import {
   HIERARCHY_VIOLATION,
   validateHierarchy,
 } from './validate';
+import { areasEqualWithinTolerance } from './fixtures-area-equality';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
 const attrs = (name: string) => createBasicAttributes(name, 0, 1);
