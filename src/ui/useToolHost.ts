@@ -34,6 +34,7 @@ import {
   createDrillBootstrap,
   type DrillBootstrap,
   type KnifeBootstrap,
+  type DrawnView,
   type MergeBootstrap,
   type ReparentBootstrap,
   type RingEditBootstrap,
@@ -68,7 +69,7 @@ export interface ToolHostDeps {
   readonly recordCommit: RecordCommit;
   readonly calendar: Calendar;
   readonly announceResult: (text: string) => void;
-  /** いま描いているカメラと画面の大きさ（地図がまだ載っていなければ null）。所属変更のクリックが、描かれている地物を引くのに使う。 */
+  /** いま描いているカメラと画面の大きさ（地図がまだ載っていなければ null）。結合と所属変更のクリックが、描かれている地物を引くのに使う。 */
   readonly readCamera: () => { readonly camera: Camera; readonly viewport: Viewport } | null;
 }
 
@@ -104,13 +105,9 @@ export function useToolHost({
   announceResult,
   readCamera,
 }: ToolHostDeps): ToolHost {
-  // FR-113 (Codex F1): the tool-target 取得 gate. merge / ring-edit / drill pick
-  // an INDIVIDUAL leaf via `leafAtPoint` (raw-leaf semantics — a child inside an aggregate
-  // must stay pickable at N=0, HB3-16), so they do NOT go through 所属変更's drawnAreaAt
-  // filter. This gate layers the SAME single FR-113 verdict (isFeatureVisibleUnderFilter)
-  // on the raw leaf, so a 個別非表示 / 種別オフ / 深度フィルタ leaf is NOT tool-targetable
-  // while an aggregated-but-visible leaf still is (不変条件: 非表示地物はツール取得からも消える,
-  // 教訓 5.29). Reads the live root / time / displayControl / filter (never a stale capture).
+  // 表示条件（種別・深さ・個別の非表示。FR-113）で隠れていない地物か。深さ 0 で上位領域にまとめて描いている末端地物は、
+  // 隠れていないと答える。選んだ地物へ地図を寄せる側（`useFocusCamera`）が、隠れていることを言い分けるのに読む。
+  // Reads the live root / time / displayControl / filter (never a stale capture).
   const isToolTargetVisible = useCallback(
     (featureId: FeatureId): boolean => {
       const s = store.getState();
@@ -132,6 +129,12 @@ export function useToolHost({
     [store],
   );
 
+  /** 結合と所属変更の対象探しが読む、いまの地図の描き方（要件定義書の原則 11）。 */
+  const getDrawnView = useCallback((): DrawnView => {
+    const { displayControl, filter, selection } = store.getState();
+    return { displayControl, filter, activeFeature: selection.activeFeature, wrap: readCamera() ?? undefined };
+  }, [store, readCamera]);
+
   // U26 INTEGRATION (教訓 5.7 / 5.2): the knife-tool controller is mounted in the
   // SAME shell overlay, bound to the SAME store, so selecting 編集モード→ナイフ starts
   // a session, map-input clicks drive対象面選択 / 分断線入力 / 閉線確定, the继承先 modal +
@@ -150,7 +153,7 @@ export function useToolHost({
         () => store.getState().domain,
         () => store.getState().currentTime,
         sharedMint,
-        // W3-A: 対象取得は生リーフ (`leafAtPoint`) + FR-113 可視ゲート — merge /
+        // W3-A: 対象取得は生リーフ (`leafAtPoint`) + FR-113 可視ゲート —
         // ring-edit / drill と同じ単一の取得規約 (HB3-16). 対象面強調も同じ live-lookup
         // (`leafShapeAt`) 由来なので、取得と強調が食い違わない。
         isToolTargetDrawn,
@@ -170,9 +173,9 @@ export function useToolHost({
         () => store.getState().domain,
         () => store.getState().currentTime,
         sharedMint,
-        isToolTargetVisible,
+        getDrawnView,
       ),
-    [store, sharedMint, isToolTargetVisible],
+    [store, sharedMint, getDrawnView],
   );
 
   // U28 INTEGRATION (教訓 5.7 / 5.2): the reparent-tool bootstrap mirrors the merge one —
@@ -188,12 +191,9 @@ export function useToolHost({
         () => store.getState().domain,
         () => store.getState().currentTime,
         sharedMint,
-        () => {
-          const { displayControl, filter, selection } = store.getState();
-          return { displayControl, filter, activeFeature: selection.activeFeature, wrap: readCamera() ?? undefined };
-        },
+        getDrawnView,
       ),
-    [store, sharedMint, readCamera],
+    [store, sharedMint, getDrawnView],
   );
 
   // U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) bootstrap mirrors the

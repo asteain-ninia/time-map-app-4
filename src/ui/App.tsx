@@ -3239,7 +3239,7 @@ export function App(): JSX.Element {
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
               featureAtPoint={mergeBootstrap.featureAtPoint}
-              resolveLeafShape={mergeBootstrap.resolveLeafShape}
+              resolveShapes={mergeBootstrap.resolveShapes}
               drawSink={mergeDrawSink}
               mapCameraInput={mapCameraInput}
               optionBar={optionBarStore}
