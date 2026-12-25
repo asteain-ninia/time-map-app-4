@@ -183,12 +183,15 @@ export const RAIL_STRINGS = {
   // --- 右クリック（設計書 §I.3 の「時刻レールの錨の印」「時刻レールの空白」） ---
   menuJumpToAnchor: 'この錨へ移動',
   menuChangeAnchorStart: 'この錨の開始年を変更',
+  /** 右サイドバーのボタン（`ANCHOR_EDIT_STRINGS.openButton`）と同じ文。 */
+  menuEditAnchorItems: 'ほかの錨から項目を写す',
   menuDeleteAnchor: 'この錨を削除',
   menuJumpHere: 'この年へ移動',
   menuCreateAnchorHere: 'この年に歴史の錨を作成',
   menuMakeLeftEdge: 'ここを表示範囲の左端にする',
   menuFitAll: '全体表示',
   menuReasonSoleAnchor: '最後の 1 つの歴史の錨は削除できません（地物の記録がすべて失われるため）。',
+  menuReasonNoOtherAnchor: 'ほかに歴史の錨がないため、写せる項目がありません。',
   menuReasonViewOnly: '閲覧のみのときは編集できません。編集ロックを解除してください。',
   /** その錨の年に地物が現れたばかりで、そこで終わらせると何も残らない（既存の経路が断る形）。 */
   menuReasonEndAtRunStart:

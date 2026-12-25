@@ -243,6 +243,7 @@ export const MENU_ITEM_LABELS = {
   'edit.delete': '削除',
   'edit.deselect': '選択解除',
   'edit.createAnchorHere': 'この年に歴史の錨を作成',
+  'edit.anchorItems': '歴史の錨にほかの錨の項目を写す',
   // 増分 5 の手直し E1: モードの 3 ボタンが鍵 1 個になったので、**同じ働きの 3 つの
   // 名前を 1 つにする**（鍵のボタン・メニュー・右クリック）。右クリックの
   // `map/MapContextMenu.tsx` は元からこの写像表を引いているので、置き場は 1 本のまま。
@@ -682,6 +683,8 @@ export const TOOLTIPS: Readonly<Record<string, string>> = {
     '距離を測ります（地図上で 2 点をクリックします）。もう一度押すと測量を終了します。閲覧のみの状態でも使えます',
   'edit.createAnchorHere':
     '表示中の年に、選択中の地物の歴史の錨を作成します（この年から形や名前を変更できます）',
+  'edit.anchorItems':
+    '選択中の地物の歴史の錨に、1 つ古い錨か 1 つ新しい錨の名前・形などを項目ごとに写します',
   'help.about': 'アプリの情報を表示します',
   'help.shortcuts': 'キーボードショートカットの一覧を表示します',
   'help.diagnostics': 'エラーログとアプリ概要の診断情報を表示します',

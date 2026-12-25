@@ -40,6 +40,7 @@ import { YearMonthDayInput } from '../timeline/YearMonthDayInput';
 
 import { diffSentence, featureInSnapshot, type AnchorRow } from './anchor-diff';
 import type { AnchorDeleteDescription, AnchorIntervalEditIntent, ImmediateIntervalIntent } from './contracts';
+import { ANCHOR_EDIT_STRINGS } from './anchor-edit-strings';
 import { cascadedImpactLines, type CascadedImpact } from './end-here-impact';
 import type { AnchorDeleteOutcome } from './existence-status';
 import type { IntervalDraft, IntervalReading } from './interval-draft';
@@ -109,6 +110,8 @@ export interface IntervalEditing {
   readonly onDeleteAnchor: (intent: ImmediateIntervalIntent, onRefused: (message: string) => void) => void;
   /** 開始・終了の欄に入力した文字の履歴の印。変わったら履歴を捨てる（名前などの欄の印とは別の値）。 */
   readonly textHistoryKey: string;
+  /** この錨にほかの錨の項目を写す確認の画面を開く。未配線ならボタンを出さない。 */
+  readonly onEditItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
 }
 
 export interface AnchorListProps {
@@ -682,6 +685,18 @@ function AnchorIntervalEditor(props: {
         />
       </div>
 
+      {editing.onEditItems !== undefined && (
+        <button
+          type="button"
+          className="anchor-interval__edit-items"
+          data-testid={`anchor-edit-open-${anchorId}`}
+          disabled={soleAnchor}
+          title={soleAnchor ? ANCHOR_EDIT_STRINGS.refusedSoleAnchor : undefined}
+          onClick={() => editing.onEditItems?.(featureId, anchorId)}
+        >
+          {ANCHOR_EDIT_STRINGS.openButton}
+        </button>
+      )}
       <button
         type="button"
         className="anchor-interval__delete"

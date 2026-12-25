@@ -9,8 +9,8 @@
 
 import type { AnchorEntry, AnchorSeries } from '../anchor-series';
 import { colorInfoEqual, type BasicAttributes } from '../attributes';
-import { coordinatesEqual } from '../coordinate';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
+import { samePointAcrossSeam } from '../geo/seam';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import { sameRecordedShape } from '../shape-record';
 import { getVertex, type VertexStore } from '../vertex';
@@ -126,7 +126,7 @@ function samePoints(
 ): boolean {
   return a.length === b.length && a.every((id, i) => {
     const [p, q] = [getVertex(aStore, id)?.coordinate, getVertex(bStore, b[i]!)?.coordinate];
-    return id === b[i] && p !== undefined && q !== undefined && coordinatesEqual(p, q);
+    return id === b[i] && p !== undefined && q !== undefined && samePointAcrossSeam(p, q);
   });
 }
 

@@ -583,8 +583,72 @@
   color: var(--c-text-muted);
 }
 
+.anchor-interval__edit-items,
 .anchor-interval__delete {
+  display: block;
   margin-top: 6px;
+}
+
+/* --- ほかの錨から項目を写す確認の画面 ------------------------------------- */
+.impact-confirm-dialog.anchor-edit {
+  max-width: min(860px, 94vw);
+}
+
+.anchor-edit__table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.anchor-edit__table th,
+.anchor-edit__table td {
+  padding: 6px 8px;
+  border: 1px solid var(--c-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.anchor-edit__table th {
+  color: var(--c-text-muted);
+  background: var(--c-panel);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.anchor-edit__cell--blocked {
+  color: var(--c-text-muted);
+}
+
+.anchor-edit__value {
+  display: block;
+  max-width: 220px;
+  overflow-wrap: anywhere;
+}
+
+.anchor-edit__choice {
+  display: block;
+  margin-top: 4px;
+}
+
+.anchor-edit__figure {
+  display: block;
+  width: 120px;
+  height: 80px;
+  margin-bottom: 4px;
+}
+
+.anchor-edit__figure path {
+  fill: var(--c-accent-weak);
+  stroke: var(--c-accent);
+  stroke-width: 1px;
+}
+
+.anchor-edit__swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  border: 1px solid var(--c-border-strong);
+  vertical-align: -2px;
 }
 
 .anchor-interval__message {
