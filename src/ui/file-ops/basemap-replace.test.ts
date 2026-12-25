@@ -42,7 +42,10 @@ function makePorts(overrides: Partial<BasemapReplacePorts> = {}): {
   const ports: BasemapReplacePorts = {
     pickImageBytes: async () => pngHeaderBytes(),
     getBaseMap: () => PRESET_BASEMAP,
-    applyReplacement: (next) => applied.push({ ...next }),
+    applyReplacement: (next) => {
+      applied.push({ ...next });
+      return true;
+    },
     notify: (m) => notices.push(m),
     ...overrides,
   };
@@ -109,7 +112,7 @@ describe('runBasemapReplace — no-op / rejection paths', () => {
   });
 
   it('honours an injected checkBytes verdict (guard is the single source)', async () => {
-    const applyReplacement = vi.fn();
+    const applyReplacement = vi.fn(() => true);
     const outcome = await runBasemapReplace({
       pickImageBytes: async () => pngHeaderBytes(),
       getBaseMap: () => PRESET_BASEMAP,
@@ -127,7 +130,7 @@ describe('runBasemapReplace — F4 async decode validation (header-valid but und
     // A truncated PNG passes the sync header guard (signature + IHDR dims) yet fails a
     // real createImageBitmap decode. It must be rejected BEFORE the project asset is
     // mutated, so no downstream save persists a broken base map (task F4 / Codex 規律).
-    const applyReplacement = vi.fn();
+    const applyReplacement = vi.fn(() => true);
     const notices: string[] = [];
     const outcome = await runBasemapReplace({
       pickImageBytes: async () => pngHeaderBytes(),
@@ -151,7 +154,7 @@ describe('runBasemapReplace — F4 async decode validation (header-valid but und
     const outcome = await runBasemapReplace({
       pickImageBytes: async () => pngHeaderBytes(),
       getBaseMap: () => PRESET_BASEMAP,
-      applyReplacement: () => probeOrder.push('apply'),
+      applyReplacement: () => probeOrder.push('apply') > 0,
       decodeProbe: async (_bytes, mimeType) => {
         probeOrder.push(`probe:${mimeType}`);
         return true;
@@ -167,7 +170,7 @@ describe('runBasemapReplace — F4 async decode validation (header-valid but und
     // Exercise the built-in default probe (no injected decodeProbe): a decoder that
     // throws on these bytes must yield a rejection, proving the default actually runs a
     // decode rather than trusting the header.
-    const applyReplacement = vi.fn();
+    const applyReplacement = vi.fn(() => true);
     const createImageBitmap = vi.fn(async () => { throw new Error('decode failed'); });
     vi.stubGlobal('createImageBitmap', createImageBitmap);
     try {
@@ -188,7 +191,7 @@ describe('runBasemapReplace — F4 async decode validation (header-valid but und
     // In an environment without createImageBitmap (node/jsdom unit env) the default
     // probe cannot run the decode and so must NOT reject — the real renderer, which has
     // the decoder, is where the gate bites. This keeps the seam usable in node tests.
-    const applyReplacement = vi.fn();
+    const applyReplacement = vi.fn(() => true);
     const outcome = await runBasemapReplace({
       pickImageBytes: async () => pngHeaderBytes(),
       getBaseMap: () => PRESET_BASEMAP,
