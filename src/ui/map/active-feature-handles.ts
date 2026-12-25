@@ -1,38 +1,37 @@
-// UI layer (map): the ACTIVE-FEATURE edit-handles + live-drag PREVIEW render input
-// (HB3-9 / HB3-4 / FR-87 / FR-88).
+// UI 層（地図）で、アクティブ地物の編集ハンドルとドラッグ中のプレビュー描画入力を生成するモジュール
+// （HB3-9 / HB3-4 / FR-87 / FR-88）。
 //
-// WHY THIS FILE EXISTS (the missing render接続 — HB3-9 then HB3-4):
-// `domain/editing/handles.computeHandles` resolves a selected feature's vertex /
-// edge-midpoint handles in WORLD coordinates, but NOTHING in the render pipeline ever
-// called it — the only consumer was its unit test (診断 HB3-9 / 教訓 5.7). This module
-// is the ONE place that, given the live `(root, time, displayControl, activeFeature)`,
-// resolves the active feature + its vertex store effective at the current time (the
-// SAME single resolution the draw + hit-test share, 教訓 5.29) and runs `computeHandles`
-// over it, then bridges the result into screen-fixed `HandlePrimitive`s via the render
-// layer's `buildEditHandlePrimitives` (FR-17 applied at the render boundary).
+// このファイルが存在する理由（描画への接続欠落の解消、HB3-9 と HB3-4）:
+// `domain/editing/handles.computeHandles` は選択地物の頂点ハンドルおよび辺の中点ハンドルを世界
+// 座標で求めるが、描画パイプラインからは一切呼ばれておらず、呼び出し側は単体テストのみだった（診断
+// HB3-9 / 教訓 5.7）。このモジュールは `(root, time, displayControl, activeFeature)` を受け取り、
+// 現在の歴上点で有効なアクティブ地物と頂点ストアを解決する。
+// この解決処理は描画および当たり判定と共有している（教訓 5.29）。
+// 続いて `computeHandles` を実行し、描画層の `buildEditHandlePrimitives` を介して画面座標で固定
+// サイズの `HandlePrimitive` に変換する（FR-17 を描画境界で適用する）。
 //
-// HB3-4 (ドラッグ中プレビュー欠落 = 確定後ジャンプ): a live drag NEVER mutates committed
-// state during the gesture (教訓 5.22) — the moved geometry only exists in the transient
-// {@link DragSession}. Before this, the handle layer (and the committed feature shape)
-// kept drawing at the PRESS position for the whole drag, then the feature suddenly
-// JUMPED to its new place on release. The fix: when a live session for the active
-// feature is supplied, this module applies the session's preview to a TRANSIENT vertex
-// store (via the SAME domain `move` helpers the release snapshot uses — single move-math
-// source, 教訓 5.30) and draws (a) the handles AND (b) a preview OUTLINE of the moved
-// geometry at the preview position, so the vertex / feature follows the cursor every
-// frame and release does not jump.
+// HB3-4（ドラッグ中プレビュー欠落 = 確定後ジャンプ）: ドラッグ中は確定済みの状態を変更しない
+// （教訓 5.22）。移動中の形状は一時的な {@link DragSession} の中にのみ存在する。
+// 以前はドラッグ全体を通してハンドル層と確定済み形状が押下位置に描画されたままで、
+// 離した瞬間に新しい位置へ急に飛んでいた。これに対し、アクティブ地物に対する有効なセッションが
+// 渡された場合は、離したときのスナップショット作成と同じドメイン層の `move` ヘルパー（移動計算の
+// 単一の真実源、教訓 5.30）を用いて一時的な頂点ストアにプレビューを適用する。
+// そしてプレビュー位置にハンドルと移動後の輪郭のプレビューを描画する。
+// これにより頂点や地物が毎フレームカーソルに追従し、離したときに位置が飛ばなくなる。
 //
-// SINGLE TRUTH SOURCE (教訓 5.29): the feature object + vertex store come from
-// `resolveDisplayFor` — the EXACT same resolution `committed-features` draws and the
-// live hit-test grabs against — so a handle is positioned at the SAME world coordinate
-// the renderer fills the feature's vertex at, and "drawn here ⇒ grab here" cannot drift.
+// 単一の真実源（教訓 5.29）: 地物オブジェクトと頂点ストアは `resolveDisplayFor` から取得する。
+// これは `committed-features` の描画や当たり判定が使うものと完全に同じ解決結果である。
+// そのためハンドルはレンダラーが頂点を描画する位置と同じ世界座標に配置され、
+// 描画位置と掴める位置がずれない。
 //
-// PER-FRAME (HB3-9 / 教訓 5.5): the composition root calls this on every composite while
-// in 編集 mode with an active feature; the camera-independent handle world coords are
-// memoised by resolveDisplayFor identity, and the screen-fixed projection happens in the
-// renderer each frame, so the handles stay constant-size under zoom (FR-17).
+// 毎フレームの処理（HB3-9 / 教訓 5.5）: 編集モードでアクティブ地物がある間、
+// 合成ルートは描画合成のたびにこのモジュールを呼び出す。
+// カメラに依存しない解決結果は `resolveDisplayFor` が参照同一性を鍵にしてキャッシュし、
+// ハンドルの世界座標はその結果から描画合成のたびに `computeHandles` で求める。
+// 画面固定サイズの投影は毎フレームレンダラー側で行うため、拡大縮小してもハンドルの大きさは一定に
+// 保たれる（FR-17）。
 //
-// PURITY: builds a fresh array; inputs are never mutated.
+// 純粋関数として新しい配列を構築し、入力は変更しない。
 
 import { computeHandles, EMPTY_HANDLES, type EditHandles } from '../../domain/editing/handles';
 import {
@@ -88,22 +87,21 @@ import { resolveDisplayFor, type DisplayResolution } from './display-resolution-
 import { isFeatureVisibleUnderFilter } from './filtered-display';
 import { sharedVertexIdsFor } from './shared-vertex-derivation';
 
-/** The screen-fixed visual style of the live-drag PREVIEW outline (HB3-4 / FR-78). */
+/** ドラッグ中プレビュー輪郭の画面固定の見た目（HB3-4 / FR-78）。 */
 export interface EditPreviewStyle {
-  /** Preview outline stroke color (a bright dashed-look accent over the base shape). */
+  /** プレビュー輪郭の線の色。元の形状の上で目立つ、明るいアクセント色とする。 */
   readonly stroke: string;
-  /** Preview outline stroke width in CSS px (screen-fixed, FR-17). */
+  /** プレビュー輪郭の線幅（CSS px、画面固定、FR-17）。 */
   readonly widthPx: number;
-  /** Preview point-marker radius in CSS px (for a point feature, FR-17). */
+  /** プレビューの点マーカーの半径（点情報用、CSS px、FR-17）。 */
   readonly pointRadiusPx: number;
-  /** Preview point-marker fill color. */
+  /** プレビューの点マーカーの塗り色。 */
   readonly pointFill: string;
 }
 
 /**
- * The default preview outline style (HB3-4): a bright accent stroke that reads over the
- * committed feature's fill, so the user sees the geometry follow the cursor during a
- * drag distinct from the static committed shape underneath.
+ * 既定のプレビュー輪郭スタイル（HB3-4）。確定済み地物の塗りの上で判別しやすい明るいアクセント色の
+ * 線にし、ドラッグ中にカーソルに追従する形状と下にある静止した確定済み形状を区別できるようにする。
  */
 export const DEFAULT_EDIT_PREVIEW_STYLE: EditPreviewStyle = {
   stroke: '#ff8a00',
@@ -113,13 +111,12 @@ export const DEFAULT_EDIT_PREVIEW_STYLE: EditPreviewStyle = {
 };
 
 /**
- * Apply the live {@link DragSession}'s preview to a TRANSIENT copy of `store`, returning
- * the previewed vertex store (the input is never mutated — 教訓 5.17 / 5.22). The move
- * MATH is the domain `move` helpers (the SAME single source the release snapshot uses,
- * 教訓 5.30): a vertex-move shifts the single dragged vertex to its final `preview`; a
- * feature-move shifts every vertex of the feature by the drag delta (FR-88). Returns the
- * store unchanged for a tool / feature that resolves nothing (片落とし禁止 — never a half
- * preview, 教訓 5.18).
+ * {@link DragSession} のプレビューを一時的な `store` のコピーに適用し、プレビュー用の頂点ストアを
+ * 返す。入力は変更しない（教訓 5.17 / 5.22）。移動計算には、離したときのスナップショット作成と同じ
+ * ドメイン層の `move` ヘルパーを使う（教訓 5.30）。頂点移動ではドラッグ中の頂点を `preview` の
+ * 位置へ移し、地物移動では地物の全頂点をドラッグの移動量だけ移す（FR-88）。
+ * 結果を解決できないツールや地物に対しては、中途半端なプレビューを作らず（片落とし禁止、
+ * 教訓 5.18）、`store` を変更せずにそのまま返す。
  */
 export function previewVertexStore(
   feature: Feature,
@@ -127,10 +124,9 @@ export function previewVertexStore(
   session: DragSession,
 ): VertexStore {
   if (session.target.tool === EDIT_TOOL.VertexMove) {
-    // FR-80: the primary AND its companions preview together, by the SAME vector the
-    // release snapshot will commit (`moveDraggedVertexSet` is the one implementation —
-    // 教訓 5.29/5.30), so a multi-vertex drag shows the whole selection following the
-    // cursor instead of one vertex tearing away from the rest.
+    // FR-80: 主頂点と連動する頂点を同じ移動量でまとめてプレビューする。
+    // 確定時に使う `moveDraggedVertexSet` と同じ実装を共有することで（教訓 5.29/5.30）、
+    // 複数頂点のドラッグ時に 1 頂点だけが離れず、選択全体がカーソルに追従するようにする。
     const moved = moveDraggedVertexSet(
       session.target.vertexId,
       session.companionVertexIds,
@@ -138,12 +134,11 @@ export function previewVertexStore(
       session.preview,
     );
     if (moved === undefined) return store;
-    // ONE store copy for the WHOLE set (`setVertices`), not one per moved vertex: this
-    // runs on EVERY pointermove frame against `verticesAt(root, time)` — the entire
-    // project's vertices at that time (99,314 for derle) — so folding the per-vertex
-    // `setVertex` here cost O(選択頂点数 × 全頂点数) map-entry copies per frame and blew
-    // the 16.6ms budget for any sizeable FR-80 selection (FR-110's marker cap is applied
-    // AFTER this, so it does not protect it).
+    // 移動した頂点ごとにストアをコピーするのではなく、`setVertices` で全体を 1 回で更新する。
+    // この処理は `pointermove` のたびに、`verticesAt(root, time)` が返すその歴上点の全頂点（derle
+    // では 99,314 頂点）に対して実行される。頂点ごとに `setVertex` を繰り返すと 1 フレームあたり O
+    // (選択頂点数 × 全頂点数) のマップ要素コピーが発生し、ある程度の規模の FR-80 選択で 16.6ms の
+    // 予算を超える。FR-110 のマーカー数上限はこの後で適用されるため、ここの負荷は防げない。
     return setVertices(store, moved);
   }
   if (session.target.tool === EDIT_TOOL.FeatureMove) {
@@ -153,49 +148,48 @@ export function previewVertexStore(
       moveFeatureVertices(feature, store, { dLon: delta.dLon, dLat: delta.dLat }),
     );
   }
-  // EdgeAdd (FR-87): the new vertex is materialised on the edge at confirm time, but the
-  // in-flight drag previews it at `session.preview` so a NEW vertex handle follows the
-  // cursor between the edge's two endpoints (受け入れ基準1 / HB3-4). We insert the reserved
-  // id (session.target.newVertexId) at the preview position into the TRANSIENT store; the
-  // committed geometry is untouched (教訓 5.22). The vertex BODY alone is not enough — the
-  // id must ALSO be spliced into the feature's id list, which is {@link previewFeature}'s
-  // job (see the bug note there).
+  // EdgeAdd（FR-87）: 新しい頂点は確定時に辺の上へ実体化されるが、ドラッグ中も辺の両端の間で新しい
+  // 頂点ハンドルがカーソルに追従するよう、`session.preview` の位置でプレビューする（受け入れ基準 1
+  // / HB3-4）。予約済みの ID（`session.target.newVertexId`）をプレビュー位置で一時的なストアに
+  // 挿入し、確定済みの形状には触れない（教訓 5.22）。頂点本体だけでは不十分であり、
+  // 地物の ID リストにもその ID を差し込む必要がある。差し込みは {@link previewFeature} が担う（同
+  // 関数の不具合注記を参照）。
   return setVertex(store, createVertex(session.target.newVertexId, session.preview));
 }
 
 /**
- * The FEATURE RECORD to draw during a live drag: unchanged for a move, and — for an
- * EdgeAdd (FR-87) — the record with the reserved `newVertexId` SPLICED between the pressed
- * edge's endpoints. The input is never mutated (a fresh record, 教訓 5.17).
+ * ドラッグ中に描画する地物レコードを返す。移動操作ではそのまま返し、EdgeAdd（FR-87）では予約済みの
+ * `newVertexId` を押下した辺の両端の間に差し込んだ新しいレコードを返す。
+ * 入力は変更しない（教訓 5.17）。
  *
- * WHY (敵対レビュー MEDIUM, 実バグ): {@link previewVertexStore} put the in-flight EdgeAdd
- * vertex into the transient VertexStore only, but both `computeHandles` and
- * {@link buildEditPreviewPrimitives} walk the FEATURE RECORD's id list — which did not
- * contain it. So during an edge-handle drag the new vertex had NO handle (and therefore no
- * FR-82 ドラッグ中リング) and the preview outline still traced the OLD edge: nothing
- * followed the cursor, exactly the「確定後ジャンプ」HB3-4 set out to remove, and the
- * comment claiming the handle was drawn was false.
+ * 理由（敵対レビュー MEDIUM、実バグ）: {@link previewVertexStore} はドラッグ中の EdgeAdd 頂点を一時
+ * 的な VertexStore だけに追加していたが、`computeHandles` と {@link buildEditPreviewPrimitives}
+ * はどちらも地物レコードの ID リストを走査する。ID リストに新頂点が含まれていなかったため、
+ * 辺ハンドルのドラッグ中に新頂点のハンドルも FR-82 のドラッグ中リングも表示されず、
+ * プレビュー輪郭も古い辺をなぞったままになっていた。結果としてカーソルに何も追従せず、
+ * HB3-4 で解消するはずだった「確定後ジャンプ」そのものが起きており、ハンドルが描画されるという
+ * 注釈も誤りだった。
  *
- * The structural insert delegates to the domain's SINGLE source for it — `addVertexToLine`
- * / `addVertexToLeafRing`, the very ops the release snapshot uses to rewrite the id list —
- * so the previewed topology is exactly the topology confirm will produce (教訓 5.30 単一の
- * 構造挿入規則, never re-derived here). A stale edge (endpoints no longer adjacent), a leaf
- * without the named ring, or a point (no edge at all) resolves to `undefined` → the record
- * is returned UNCHANGED rather than half-inserted (片落とし禁止, 教訓 5.18).
+ * 構造への挿入は、離したときのスナップショット作成と同じ `addVertexToLine` と `addVertexToLeafRing`
+ * に委譲する（教訓 5.30、単一の構造挿入規則）。これによりプレビューの接続構造が確定後の構造と完全に
+ * 一致し、ここで規則を書き直す必要がない。両端がもはや隣接していない古い辺や、
+ * 該当リングを持たない末端地物、辺を持たない点情報では結果が `undefined` になるため、
+ * 中途半端な挿入をせず（片落とし禁止、教訓 5.18）レコードを変更せずにそのまま返す。
  */
 export function previewFeature(feature: Feature, session: DragSession): Feature {
   if (session.target.tool !== EDIT_TOOL.EdgeAdd) return feature;
   const { startVertexId, endVertexId, newVertexId } = session.target;
   if (feature.kind === FEATURE_KIND.Line) {
-    // 隣の線では辺の向きが逆のことがある（確定の配りは向きを問わない）。
+    // 隣の線では辺の向きが逆になることがある。確定処理は辺の向きを問わない。
     const result =
       addVertexToLine(feature, startVertexId, endVertexId, newVertexId) ??
       addVertexToLine(feature, endVertexId, startVertexId, newVertexId);
     return result !== undefined && result.kind === 'feature' ? result.feature : feature;
   }
   if (feature.kind !== FEATURE_KIND.Leaf) return feature;
-  // B71: 確定では両端の辺を引いている全部の輪に同じ頂点が入る（押した地物の別の輪も、
-  // 共有辺の隣の輪も）。下書きも同じく、両端を続けて引く輪全部へ差し込む。
+  // B71: 確定時は、両端を結ぶ辺を持つすべてのリングに同じ頂点が入る。
+  // 押した地物の別のリングも、共有辺を持つ隣のリングも対象である。
+  // プレビューでも同様に、両端が連続するすべてのリングに差し込む。
   let current: LeafFeature = feature;
   for (const ring of feature.shape.rings) {
     const result =
@@ -208,13 +202,15 @@ export function previewFeature(feature: Feature, session: DragSession): Feature 
   return current;
 }
 
-// B71: 共有辺を引く隣の特定は、解決済み束の同一性でメモ化する（ドラッグ中は束が
-// 変わらないので、毎フレーム全地物の輪を走査しない。sharedVertexIdsFor と同じ形）。
+// B71: 共有辺を持つ隣接要素の特定は、解決済み結果の同一性を鍵にしてキャッシュする。
+// ドラッグ中は解決結果が変わらないため、毎フレーム全地物のリングを走査しない。
+// `sharedVertexIdsFor` と同じ構成である。
 const edgeAddNeighbourCache = new WeakMap<DisplayResolution, Map<string, readonly Feature[]>>();
 
 /**
- * 辺に頂点を足すドラッグで、押した地物以外に下書きが曲がる地物（両端の辺を引く輪・線を
- * 持つもの）の、下書きの点を差し込んだ記録。ハンドルは出さず輪郭だけ描くための材料。
+ * 辺に頂点を追加するドラッグで、押した地物以外に形状が変わる地物（両端の辺を持つリングや
+ * 線）について、作成中の頂点を差し込んだレコードを返す。
+ * ハンドルは出さず、輪郭だけを描画するために使う。
  */
 function edgeAddNeighbourFeatures(
   resolution: DisplayResolution,
@@ -242,10 +238,10 @@ function edgeAddNeighbourFeatures(
 }
 
 /**
- * Build the live-drag PREVIEW outline primitives for `feature` against the previewed
- * `store` (HB3-4): a polyline per drawn ring (territory / hole) for a leaf, a polyline
- * for a line, a point marker for a point. These follow the cursor every frame so the
- * geometry visibly tracks the drag and release does not jump. Pure: a fresh array.
+ * プレビュー用の `store` に対して、`feature` のドラッグ中プレビュー輪郭の描画要素を構築する
+ * （HB3-4）。末端地物では描画対象の各リング（領土・穴）ごとに折れ線、線情報では折れ線、
+ * 点情報では点マーカーを生成する。これらは毎フレームカーソルに追従するため、
+ * ドラッグ中の形状移動が見え、離したときに位置が飛ばない。純粋関数として新しい配列を返す。
  */
 export function buildEditPreviewPrimitives(
   feature: Feature,
@@ -272,20 +268,20 @@ export function buildEditPreviewPrimitives(
 }
 
 /**
- * The OUTLINE polylines of a feature in world coordinates: one per drawn ring for a leaf
- * (territory / hole, each CLOSED by repeating its first point), one for a line, none for a
- * point (a point has no outline) or an aggregate (no own shape, FR-35).
+ * 地物の輪郭の折れ線を世界座標で返す。末端地物では描画対象の各リング（領土・穴）ごとに始点を末尾に
+ * 繰り返して閉じた折れ線を 1 本ずつ返し、線情報では 1 本の折れ線を返す。
+ * 点情報には輪郭がなく、集約地物は独自の形状を持たない（FR-35）ため空配列を返す。
  *
- * SINGLE SOURCE (技術方針 R3 / 教訓 5.29): both the live-drag preview outline (HB3-4) and
- * the FR-82 頂点選択コンテキスト地物 outline trace the SAME polylines — they differ only in
- * STYLE (solid accent vs. dashed). Keeping one tracer is what makes the seam handling
- * below impossible to get right in one place and wrong in the other.
+ * 単一の真実源（技術方針 R3 / 教訓 5.29）: ドラッグ中プレビューの輪郭（HB3-4）と、
+ * FR-82 の頂点選択コンテキスト地物の輪郭は、どちらも同じ折れ線を使う。
+ * 両者の違いは線の見た目（実線のアクセントか点線か）だけである。
+ * 共通の関数にまとめることで、日付変更線の処理が片方だけ誤るのを防ぐ。
  *
- * Seam parity with the COMMITTED draw (FR-07 / HB-14): a line goes through U04's
- * `unwrapLonSequence` (the exact helper committed-features.ts uses) and a ring through
- * U05's `unwrapRingClosed` (the helper the area path's unwrapShape → alignMultiPolygon
- * funnels through), so a ±180-straddling feature traces the SHORT way round exactly like
- * its confirmed geometry, never a ~358° world-crossing span. Latitude is never wrapped.
+ * 確定済み描画との日付変更線処理の一致（FR-07 / HB-14）: 線は U04 の `unwrapLonSequence`
+ * （`committed-features.ts` が使うものと同じ関数）を通し、リングは U05 の `unwrapRingClosed`（面
+ * 描画経路の `unwrapShape` → `alignMultiPolygon` が通る関数）を通す。
+ * これにより ±180° をまたぐ地物も、約 358° の長い線にはならず、確定済み形状と同じ短い側を通る。
+ * 緯度は範囲変換しない。
  */
 function outlinePolylines(
   feature: Feature,
@@ -309,31 +305,31 @@ function outlinePolylines(
       break;
     }
     default:
-      // Point (no outline) / Aggregate (no own shape, FR-35) — nothing to trace.
+      // 点情報（輪郭なし）および集約地物（独自形状なし、FR-35）では輪郭を生成しない。
       break;
   }
   return out;
 }
 
 /**
- * The screen-fixed style of the FR-82 頂点選択コンテキスト地物 outline (点線アウトライン).
- * All measurements are CSS px (FR-17): the dash rhythm is identical at every zoom.
+ * FR-82 頂点選択コンテキスト地物の輪郭（点線アウトライン）の画面固定スタイル。
+ * 寸法はすべて CSS px であり（FR-17）、どの拡大率でも点線の間隔は一定になる。
  */
 export interface ContextOutlineStyle {
-  /** Outline stroke color. */
+  /** 輪郭の線の色。 */
   readonly stroke: string;
-  /** Outline stroke width in CSS px (screen-fixed, FR-17). */
+  /** 輪郭の線幅（CSS px、画面固定、FR-17）。 */
   readonly widthPx: number;
-  /** Dash pattern `[dash, gap, …]` in CSS px — what makes it a 点線 (FR-82). */
+  /** 点線のパターン `[線の長さ, 空白の長さ, …]`（CSS px、FR-82）。 */
   readonly dashPx: readonly number[];
 }
 
 /**
- * The default FR-82 context outline: a CYAN dashed stroke. The hue is the same family the
- * selection uses at vertex scale (`DEFAULT_EDIT_HANDLE_STYLE.selectedRing.stroke`), so
- *「これは選択に関係する地物」reads consistently; the DASH is what separates it from the
- * ACTIVE feature's solid highlight (FR-82 lists the two as distinct states) and from the
- * ORANGE solid live-drag preview outline.
+ * 既定の FR-82 コンテキスト輪郭スタイル。シアン色の点線である。
+ * 色相は頂点選択で使っているものと同系色（`DEFAULT_EDIT_HANDLE_STYLE.selectedRing.stroke`）にし、
+ * 「これは選択に関係する地物」であることを一貫して表す。
+ * 点線にすることで、アクティブ地物の実線ハイライト（FR-82 で別状態として定義）や、
+ * オレンジ色の実線のドラッグ中プレビュー輪郭と区別する。
  */
 export const DEFAULT_CONTEXT_OUTLINE_STYLE: ContextOutlineStyle = {
   stroke: '#00e5ff',
@@ -342,15 +338,14 @@ export const DEFAULT_CONTEXT_OUTLINE_STYLE: ContextOutlineStyle = {
 };
 
 /**
- * Build the FR-82「頂点選択コンテキスト地物は点線アウトライン」primitives for ONE feature:
- * a DASHED polyline per drawn ring (territory / hole) of a leaf, or along a line's
- * vertices. A point feature yields NOTHING — it has no outline to dash, and its selected
- * vertex already carries the FR-80/82 ring, so inventing a marker here would put a second,
- * different encoding of the same state on screen.
+ * FR-82「頂点選択コンテキスト地物は点線アウトライン」の描画要素を 1 地物ぶん構築する。
+ * 末端地物では描画対象の各リング（領土・穴）ごとに点線の折れ線を、線情報では頂点列に沿った点線の
+ * 折れ線を返す。点情報には点線にする輪郭がなく、選択された頂点にはすでに FR-80/82 のリングが
+ * 表示されているため、別の表現を増やさないよう何も返さない。
  *
- * Geometry comes from {@link outlinePolylines} — the SAME tracer the live-drag preview
- * uses — so the dashed outline sits exactly on the drawn shape (including across the ±180
- * seam) and can never drift from it. Pure: a fresh array; inputs are never mutated.
+ * 形状はドラッグ中プレビューと同じ {@link outlinePolylines} から取得するため、
+ * ±180° の日付変更線をまたぐ箇所を含め、点線輪郭は常に描画形状と一致し、ずれない。
+ * 純粋関数として新しい配列を返し、入力は変更しない。
  */
 export function buildContextOutlinePrimitives(
   feature: Feature,
@@ -377,11 +372,9 @@ function resolveRing(
 }
 
 /**
- * Longitude-unwrap an OPEN sequence of preview points into a continuous run,
- * delegating to U04's single ±360° turn-counting source (`unwrapLonSequence`) — the
- * SAME helper the committed line path uses (unwrapLonSequence in
- * computeCommittedFeatures, committed-features.ts). Latitude is
- * copied verbatim (never wrapped). Pure: a fresh array.
+ * プレビュー用の開いた点列の経度を連続した値に直す。U04 の ±360° の周回数計算の単一の真実源である
+ * `unwrapLonSequence`（`committed-features.ts` の `computeCommittedFeatures` が使うものと同じ
+ * 関数）に委譲する。緯度は範囲変換せずそのままコピーする。純粋関数として新しい配列を返す。
  */
 function unwrapLonPoints(
   points: readonly { lon: number; lat: number }[],
@@ -391,10 +384,10 @@ function unwrapLonPoints(
 }
 
 /**
- * Longitude-unwrap a CLOSED ring of preview points so it is continuous across the
- * implicit closing edge as well, delegating to U05's `unwrapRingClosed` — the SAME
- * helper the committed area path funnels through (resolve-display-shapes.unwrapShape
- * → alignMultiPolygon → unwrapRingClosed). Latitude is copied verbatim. Pure.
+ * プレビュー用の閉じたリングの経度を、暗黙のクロージング線を含めて連続した値に直す。
+ * 確定済みの面描画経路（`resolve-display-shapes.unwrapShape` → `alignMultiPolygon` →
+ * `unwrapRingClosed`）と同じ U05 の `unwrapRingClosed` に委譲する。緯度はそのままコピーする。
+ * 純粋関数である。
  */
 function unwrapRingClosedPoints(
   points: readonly { lon: number; lat: number }[],
@@ -404,15 +397,15 @@ function unwrapRingClosedPoints(
 }
 
 /**
- * A screen-fixed (FR-17) polyline primitive over already-unwrapped world points.
+ * 経度を連続した値に直し済みの世界座標の点列から、画面固定の折れ線の描画要素を作る（FR-17）。
  *
- * OWNERSHIP: `points` is ADOPTED, not copied. Both call sites feed it a FRESH array built
- * by {@link outlinePolylines} this very frame (the unwrap helpers allocate new point
- * objects), so the extra `points.map(…)` copy this used to make was pure churn: for an
- * n-vertex feature it allocated a second n-object array on EVERY frame the selection
- * outline was drawn (敵対レビュー LOW — GC 圧のみ, no behaviour change). `LinePrimitive.points`
- * is `readonly` and the renderer only reads it, so adoption is safe — but a future caller
- * must NOT pass an array it keeps mutating.
+ * 所有権: `points` はコピーせずそのまま保持する。呼び出し元の 2 か所はいずれも、
+ * 同じフレーム内で {@link outlinePolylines} が新たに生成した配列を渡している（経度変換のヘルパーが
+ * 新しい点オブジェクトを割り当てる）。そのため以前の `points.map(…)` によるコピーは不要な
+ * 負荷であり、n 頂点の地物では選択輪郭を描画するたびに毎フレーム n 個の要素を持つ配列を余分に
+ * 確保していた（敵対レビュー LOW、GC 負荷のみで動作に変化なし）。
+ * `LinePrimitive.points` は `readonly` でレンダラーは読むだけなので保持しても安全だが、
+ * 将来の呼び出し側も後から変更する配列を渡してはならない。
  */
 function linePrimitive(
   points: readonly { lon: number; lat: number }[],
@@ -423,33 +416,32 @@ function linePrimitive(
 }
 
 /**
- * The FR-80 / FR-82 selection input for the handle layer: which vertices of the active
- * feature are SELECTED, and (for a multi-vertex simultaneous move, FR-80) which are being
- * dragged. Both optional — omitting them draws the plain handles exactly as before.
+ * ハンドル層に渡す FR-80 / FR-82 の選択情報。アクティブ地物のうち選択中の頂点と、
+ * 複数頂点の同時移動（FR-80）でドラッグ中の頂点を指定する。
+ * どちらも省略可能で、省略時は従来どおり通常のハンドルを描画する。
  *
- * The caller supplies the U22 selection truth (`selection.vertexIds`, and the same set
- * again while `transient.phase === VertexDrag`); the single-vertex live-drag case is
- * derived HERE from the {@link DragSession} this module already owns, so the ring can
- * never disagree with the preview position it is drawn at (単一真実源).
+ * 呼び出し側は U22 の選択状態（`selection.vertexIds` と、`transient.phase === VertexDrag` の間は
+ * 同じ集合）を渡す。単一頂点のドラッグ中の状態はこのモジュールが保持する {@link DragSession} から
+ * 導出するため、リングの表示対象とプレビュー位置が食い違わない（単一の真実源）。
  */
 export interface HandleSelectionInput {
-  /** Vertices in the U22 selection set (FR-80). */
+  /** U22 の選択集合に含まれる頂点（FR-80）。 */
   readonly selectedVertexIds?: ReadonlySet<VertexId>;
-  /** Vertices moved by an in-flight multi-vertex drag (FR-80 同時移動 / FR-82). */
+  /** 進行中の複数頂点ドラッグで移動している頂点（FR-80 同時移動 / FR-82）。 */
   readonly draggingVertexIds?: ReadonlySet<VertexId>;
   /**
-   * FR-81 一owner: the feature the selection set belongs to (`selection.vertexOwner`).
+   * FR-81 単一所有者: 選択集合が属する地物（`selection.vertexOwner`）。
    *
-   * WHY IT IS REQUIRED FOR CORRECTNESS (敵対レビュー LOW, 実バグ): a vertex id is a key in
-   * the GLOBAL VertexStore and FR-30 共有頂点 means several features cite the SAME id. The
-   * store does not always drop the vertex selection when the active feature changes
-   * (setActiveFeature keeps it when the new active feature IS the owner; other paths can
-   * leave owner ≠ active), so selecting 地物 B's shared vertex and then activating the
-   * neighbouring 地物 A used to paint a cyan ring on A's copy of that vertex — a selection
-   * A does not have. The ring is applied ONLY to the owner's handles.
+   * 正しさのために必要な理由（敵対レビュー LOW、実バグ）: 頂点 ID は全体の VertexStore の
+   * キーであり、FR-30 の共有頂点では複数の地物が同じ ID を参照する。
+   * アクティブ地物が変わってもストアが常に頂点選択を破棄するとは限らない（`setActiveFeature` は
+   * 新しいアクティブ地物が所有者の場合に保持し、他の経路では所有者とアクティブ地物が一致しない
+   * 状態が残りうる）。そのため地物 B の共有頂点を選択してから隣接する地物 A をアクティブにすると、
+   * 選択していないはずの A の側にもシアンのリングが描かれていた。
+   * リングは所有者のハンドルだけに適用する。
    *
-   * Omitted / `null` = "no owner named" → the sets apply as given (the pure-render callers
-   * and unit tests that pass ids for the one feature they drew stay unchanged).
+   * 省略または `null` は所有者の指定なしを意味し、渡された集合をそのまま適用する（単一地物だけを
+   * 描画する純粋な描画呼び出しや単体テストの挙動は変わらない）。
    */
   readonly ownerFeatureId?: FeatureId | null;
 }
@@ -458,20 +450,19 @@ const NO_HANDLE_SELECTION: HandleSelectionInput = {};
 const NO_HIGHLIGHT: HandleHighlightInput = {};
 
 /**
- * Resolve the FR-82 highlight input for ONE feature's handles: the caller's selection set
- * (only when it belongs to THIS feature — FR-81 一owner, see
- * {@link HandleSelectionInput.ownerFeatureId}), plus the vertex the LIVE session is
- * dragging right now.
+ * 1 地物のハンドルに適用する FR-82 のハイライト入力を求める。
+ * 呼び出し側の選択集合（この地物に属する場合のみ。FR-81 単一所有者、
+ * {@link HandleSelectionInput.ownerFeatureId} を参照）と、現在のセッションがドラッグしている頂点を
+ * 合わせる。
  *
- * The session-derived part matters because the single-vertex edit drags (`VertexMove`,
- * and the `EdgeAdd` vertex being born under the cursor) do NOT go through the U22
- * selection set — the moved vertex only exists in the transient {@link DragSession}
- * (教訓 5.22). We read it from the session's OWN `draggedVertexId` — the single source
- * `beginDrag` already fixes for exactly this "which vertex is this gesture moving?"
- * question (snap / 共有化候補 use the same field) — rather than re-deriving it per tool
- * (二重実装禁止, 教訓 5.29). A `FeatureMove` drags no individual vertex (the whole shape
- * moves and already shows a preview outline), so it leaves the field undefined and
- * contributes nothing. Returns a fresh set only when there is something to add.
+ * 単一頂点の編集ドラッグ（`VertexMove` と、カーソル下で生成中の `EdgeAdd` 頂点）は U22 の選択集合を
+ * 経由せず、移動中の頂点は一時的な {@link DragSession} の中にのみ存在する（教訓 5.22）。
+ * そのためセッションの `draggedVertexId` から読み取る。これは `beginDrag` が「この操作はどの頂点を
+ * 動かすか」を定める単一の真実源であり、吸着や共有化候補でも同じフィールドを使っているため、
+ * ツールごとに計算し直さない（二重実装禁止、教訓 5.29）。
+ * `FeatureMove` は個別の頂点を動かさない（形状全体が移動し、プレビュー輪郭がすでに
+ * 表示される）ため、このフィールドは `undefined` となり何も追加しない。
+ * 追加する頂点がある場合のみ新しい集合を返す。
  */
 function highlightFor(
   selection: HandleSelectionInput,
@@ -491,74 +482,69 @@ function highlightFor(
       }
     : NO_HIGHLIGHT;
   if (live === null || live.draggedVertexId === undefined) return base;
-  // FR-80: the ring goes on EVERY vertex this gesture is moving — the grabbed one plus
-  // its companions — from `movingVertexIds`, the SAME union the slide/snap obstacle
-  // filter and (via moveDraggedVertexSet) the preview positions are derived from. So an
-  // orange ring appears on a vertex if and only if that vertex is actually in motion and
-  // is actually drawn at its preview position (単一真実源, 教訓 5.29).
+  // FR-80: この操作で動かしている頂点すべてにリングを付ける。
+  // 対象は、つかんだ頂点と連動して動く頂点であり、`movingVertexIds` から取得する。
+  // この和集合は、エッジ滑りや吸着の障害物フィルタ、および `moveDraggedVertexSet` を通じた
+  // プレビュー位置の計算元と同じである。そのため、実際に移動中でプレビュー位置に描画されている
+  // 頂点にだけオレンジ色のリングが表示される（単一真実源、教訓 5.29）。
   const dragging = new Set<VertexId>(base.draggingVertexIds ?? []);
   for (const id of movingVertexIds(live)) dragging.add(id);
   return { ...base, draggingVertexIds: dragging };
 }
 
-// FR-30 shared-vertex derivation (共有頂点の視覚区別) is the SAME single-source set the
-// FR-96 右クリック「共有解除」出し分け and the FR-33 共有解除本体 use, extracted to
-// `shared-vertex-derivation.sharedVertexIdsFor` so the visual marker can never drift from
-// the menu offering or the unshare target (教訓 5.29 二重実装禁止). See that module.
+// FR-30 の共有頂点の導出（共有頂点の視覚区別）は、FR-96 の右クリックメニューにおける「共有解除」の
+// 表示制御および FR-33 の共有解除処理と共通の単一の真実源である。
+// 見た目の印、メニューの表示条件、共有解除の対象がずれないよう、
+// `shared-vertex-derivation.sharedVertexIdsFor` に切り出している（教訓 5.29、二重実装禁止）。
+// 詳細はそのモジュールを参照すること。
 
 /**
- * Build the edit-handle (+ live-drag preview) draw primitives for the ACTIVE feature at
- * the current time (HB3-9 / HB3-4 / FR-87 / FR-88). Returns an EMPTY array when there is
- * no active feature, or the active feature does not exist at `time` (it ceased to exist /
- * was deleted) — in both cases nothing is editable, so no handle is drawn (受け入れ基準:
- * 非存在は描画指示に現れない, 教訓 5.18 absence-not-crash).
+ * 現在の歴上点におけるアクティブ地物の編集ハンドルとドラッグ中プレビューの描画要素を生成する（HB3-9
+ * / HB3-4 / FR-87 / FR-88）。アクティブ地物が無い場合、または `time` 時点でアクティブ地物が
+ * 存在しない場合（消滅または削除済み）は、いずれも編集不可のため空配列を返す（受け入れ基準: 非
+ * 存在は描画指示に現れない、教訓 5.18）。
  *
- * When `session` is a LIVE drag of the active feature (HB3-4), the handles AND a preview
- * outline are computed against the previewed vertex positions, so the vertex / feature
- * follows the cursor every frame and release does not jump. The move math is the SAME
- * domain `move` helpers the release snapshot uses (単一の move 規則, 教訓 5.30). When
- * `session` is absent / for a different feature, the committed positions are drawn (the
- * static handle layer, HB3-9).
+ * `session` がアクティブ地物をドラッグ中のセッションである場合（HB3-4）、プレビュー用の頂点位置を
+ * 使ってハンドルとプレビュー輪郭を計算する。これにより、頂点や地物が毎フレームカーソルに追従し、
+ * 確定時に位置が飛ばない。移動計算には確定時のスナップショットと同じドメイン層の `move` ヘルパーを
+ * 使う（単一の move 規則、教訓 5.30）。`session` が無い場合や別の地物を対象としている場合は、
+ * 確定済みの位置を描画する（静的なハンドル層、HB3-9）。
  *
- * The feature + its vertex store come from the SAME `resolveDisplayFor` bundle the
- * renderer / hit-test share, so the handles sit exactly on the drawn vertices (教訓
- * 5.29). The world→screen constant-size projection (FR-17) is the renderer's job.
+ * 地物と頂点ストアは、レンダラーや当たり判定と共通の `resolveDisplayFor` から取得するため、
+ * ハンドルは描画された頂点と正確に一致する（教訓 5.29）。
+ * 世界座標から画面座標への固定サイズ投影（FR-17）はレンダラー側で行う。
  *
- * FR-110 表示上限 (vertexMarkerCap): the per-vertex edit handles are a PERFORMANCE
- * cost that scales with vertex count, so when a feature owns MORE than `cap`
- * vertices (or `cap === 0`) the handle path — vertex handles, edge handles AND
- * the live-drag preview outline — is suppressed WHOLESALE (a threshold, not a leading-N
- * slice), EXCEPT the SELECTED / DRAGGING vertices, which the cap contract explicitly
- * exempts (別経路 — see `domain/selection/visual.ts`) and which are bounded by the
- * selection size. This is the LIVE consumer of the setting (the domain classifier
- * `domain/selection/visual.ts` decides only the feature half — B2).
- * `cap === undefined` leaves handles unlimited; the caller supplies
- * `appSettings.vertexMarkerCap` (single source = U16). The default cap (2000) leaves
- * normal features unchanged and only guards pathologically large geometry. Feature-level
- * selection / move (feature-move) is a SEPARATE path and is unaffected by this gate.
+ * FR-110 表示上限（`vertexMarkerCap`）: 頂点ごとの編集ハンドルは頂点数に応じて処理負荷が増える。
+ * そのため、地物の頂点数が `cap` より大きい場合、または `cap === 0` の場合は、
+ * 頂点ハンドル・辺ハンドル・ドラッグ中プレビュー輪郭をまとめて抑制する。
+ * 先頭から N 件だけを切り出すのではなく、しきい値で全体を抑制する方式である。
+ * 例外として、選択中またはドラッグ中の頂点は件数が選択サイズで抑えられるため、
+ * 上限の規約により別経路で対象外となる（`domain/selection/visual.ts` を参照）。
+ * 本関数は、この設定を実際に適用する箇所である。ドメイン層の分類関数 `domain/selection/visual.ts`
+ * は地物側のみを判定する（B2）。`cap === undefined` の場合は無制限とする。
+ * 呼び出し側は `appSettings.vertexMarkerCap` を渡す（単一の真実源は U16）。
+ * 既定値の上限（2000）では通常の地物は影響を受けず、極端に大きい形状だけが抑制対象になる。
+ * 地物単位の選択や移動（feature-move）は別経路であり、この上限検査の影響を受けない。
  *
- * FR-80 / FR-82 選択頂点ハイライト: `selection` names the SELECTED (and multi-drag) vertices
- * so the corresponding handles are drawn with an outer highlight RING. Before this the
- * builder took no selection input at all, so selecting a vertex changed NOTHING on screen
- * (実機検証: 選択前後の接写が画素一致) — the classification existed in
- * `domain/selection/visual` but had no render consumer (教訓 5.7 ロジックはあるが UI から
- * 呼ばれない, the same shape of defect as HB3-9). The ring is a SEPARATE channel from the
- * fill so the FR-30 共有頂点 amber survives underneath (共有∧選択 が両方読める). The
- * single-vertex live-drag ring is derived from `session` here, so it always matches the
- * previewed handle position. `selection.ownerFeatureId` (FR-81) keeps the ring on the
- * OWNER's handles only, so a shared vertex selected on a neighbour never rings here.
+ * FR-80 / FR-82 選択頂点ハイライト: `selection` で選択中および複数ドラッグ中の頂点を指定すると、
+ * 対応するハンドルに外側のハイライトリングを描画する。以前はこのビルダーが選択情報を受け
+ * 取っておらず、頂点を選択しても画面に変化がなかった（実機検証: 選択前後の接写が画素一致）。
+ * `domain/selection/visual` に分類処理はあったが、描画側から呼ばれていなかった（教訓 5.7、
+ * HB3-9 と同型の不具合）。リングは塗りとは別の描画要素として重ねるため、FR-30 の共有頂点のアンバー
+ * 色が下に残る（共有と選択の両方を判別できる）。単一頂点のドラッグ中リングはここで `session` から
+ * 導出するため、常にプレビュー中のハンドル位置と一致する。
+ * `selection.ownerFeatureId`（FR-81）により、所有者のハンドルにだけリングを付けるため、
+ * 隣接する地物で共有頂点が選択されていても、こちら側にはリングを付けない。
  *
- * FR-82 頂点選択コンテキスト地物: when the selection's owner is NOT the active feature (the
- * U22 vertex branch does not promote it — and with no active feature at all this used to
- * draw nothing whatsoever), the owner is drawn with (a) a DASHED OUTLINE around its shape —
- * the「点線アウトライン」FR-82 names — and (b) its VERTEX handles, ringed on the selected
- * ones. Its edge handles are NOT drawn: FR-87 makes an edge midpoint grabbable only for the
- * active feature, so drawing one would break 描画==ヒット. The ACTIVE feature never gets the
- * dashed outline even when it also owns the vertex selection (合成規則: 選択スタイル優先 —
- * the two FR-82 feature states never stack on one feature).
+ * FR-82 頂点選択コンテキスト地物: 頂点選択の所有者がアクティブ地物ではない場合（U22 の頂点分岐では
+ * アクティブ地物へ昇格させず、アクティブ地物が無い場合は以前は一切何も描画されなかった）、
+ * 所有地物には次の 2 つを描画する。1 つ目は形状を囲む「点線アウトライン」、
+ * 2 つ目は頂点ハンドルである。選択された頂点にはリングを付ける。辺ハンドルは描画しない。
+ * FR-87 では辺の中点をつかめるのはアクティブ地物だけと決まっているため、描画すると「描画
+ * ==ヒット」に反する。アクティブ地物は頂点選択の所有者であっても点線アウトラインを描画しない（合成
+ * 規則: 選択スタイル優先。FR-82 の 2 つの状態は 1 つの地物に重ねない）。
  *
- * Pure over `(root, time, activeFeature, displayControl, session, style, previewStyle,
- * cap, filter, selection, contextOutlineStyle)`.
+ * `(root, time, activeFeature, displayControl, session, style, previewStyle, cap, filter, selection, contextOutlineStyle)` に対する純粋関数である。
  */
 export function buildActiveFeatureHandlePrimitives(
   root: DomainProject,
@@ -574,28 +560,27 @@ export function buildActiveFeatureHandlePrimitives(
   contextOutlineStyle: ContextOutlineStyle = DEFAULT_CONTEXT_OUTLINE_STYLE,
   view?: HandleView,
 ): DrawPrimitive[] {
-  // FR-82 頂点選択コンテキスト地物 — the SECOND feature this layer may have to draw.
+  // FR-82 頂点選択コンテキスト地物: このレイヤーで描画する可能性がある 2 つ目の地物。
   //
-  // WHY (敵対レビュー HIGH, 実バグ): U22's HIT_KIND.Vertex branch deliberately does NOT
-  // promote the vertex's owner to activeFeature (FR-82 names「頂点選択コンテキスト地物」as a
-  // state of its own, distinct from アクティブ地物), and the live hit-test hands back a
-  // Vertex hit for EVERY drawn feature's vertices — not just the active one. So the very
-  // first click of a session, straight onto a vertex, produced `activeFeature === null,
-  // vertexOwner = A` … and this builder returned [] on the spot: the user's selection was
-  // real, the store said so, and the screen showed absolutely nothing.
+  // 理由（敵対レビュー HIGH、実バグ）: U22 の `HIT_KIND.Vertex` 分岐は、頂点の所有者を意図的に
+  // `activeFeature` へ昇格させない（FR-82 では「頂点選択コンテキスト地物」をアクティブ地物とは別の
+  // 状態として定義している）。また、実行時の当たり判定はアクティブ地物に限らず、
+  // 描画されているすべての地物の頂点に対してヒットを返す。
+  // そのため、セッションの最初のクリックでいきなり頂点を選ぶと
+  // `activeFeature === null, vertexOwner = A` の状態になり、本ビルダーは即座に空配列を返していた。
+  // 結果として、ストアには選択が記録されているのに、画面上には何も表示されない不具合になっていた。
   //
-  // We therefore also draw the OWNER of the vertex selection when it is not the active
-  // feature — its VERTEX handles only. Edge handles are deliberately excluded: FR-87 makes
-  // an edge midpoint grabbable ONLY for the active feature, so drawing one here would put
-  // a handle on screen that cannot be grabbed (描画==ヒット を壊す). Vertex handles have no
-  // such asymmetry — every drawn feature's vertices are grabbable — so they stay honest.
+  // そのため、頂点選択の所有者がアクティブ地物でない場合にも、その所有者の頂点ハンドルだけを
+  // 描画する。辺ハンドルは意図的に除外する。FR-87 では辺の中点をつかめるのはアクティブ
+  // 地物だけなので、ここに辺ハンドルを描画するとつかめないハンドルが表示され、
+  // 「描画==ヒット」が崩れる。頂点ハンドルにはそのような非対称性がなく、描画されているすべての
+  // 地物の頂点がつかめるため、この扱いで整合が保たれる。
   //
-  // WHICH feature that is, is NOT decided here: we ask `classifyFeatureHighlights`
-  // (`domain/selection/visual.ts`, the ONE FR-82 feature classifier) and read the
-  // feature it marks `Context`. Before this the builder re-derived「オーナーが active で
-  // ないなら文脈地物」locally while the classifier held the same rule in the domain with no
-  // consumer at all (教訓 5.7 / 二重実装禁止). Now the dashed outline, the context owner's
-  // handles and the classification are one decision.
+  // どの地物が対象かはここ独自では決めず、FR-82 の単一の分類関数 `classifyFeatureHighlights`
+  // （`domain/selection/visual.ts`）に問い合わせ、`Context` とマークされた地物を取得する。
+  // 以前は、分類関数がドメイン層にあるにもかかわらず一度も呼ばれておらず、このビルダーが
+  // 「オーナーが active でないなら文脈地物」を独自に再計算していた（教訓 5.7、二重実装禁止）。
+  // 現在は点線アウトライン、頂点選択コンテキスト地物のハンドル、分類結果が 1 つの判定でそろう。
   const contextOwner = contextFeatureOf(activeFeature, selection);
   if (activeFeature === null && contextOwner === null) return [];
 
@@ -617,8 +602,9 @@ export function buildActiveFeatureHandlePrimitives(
   if (contextOwner !== null) {
     parts.push(
       featureHandleParts(resolution, filter, contextOwner, {
-        // A live edit drag is owned by the ACTIVE feature's path; the context owner draws
-        // its committed positions only (no preview outline, no drag ring from a session).
+        // ドラッグ中の編集操作はアクティブ地物の経路で処理する。
+        // 頂点選択コンテキスト地物は確定済みの位置だけを描画し、プレビュー輪郭やセッション由来の
+        // ドラッグ中リングは出さない。
         session: null,
         style,
         previewStyle,
@@ -626,27 +612,29 @@ export function buildActiveFeatureHandlePrimitives(
         selection,
         includeEdges: false,
         view,
-        // FR-82 本体: …and its shape is traced with the DASHED outline that names it as the
-        // 頂点選択コンテキスト地物 (the active feature never gets one — see contextFeatureOf).
+        // FR-82 本体: 頂点選択コンテキスト地物であることを示すため、形状を点線
+        // アウトラインでなぞる。アクティブ地物には付かない。`contextFeatureOf` を参照すること。
         contextOutline: contextOutlineStyle,
       }),
     );
   }
 
-  // 描画順は FRAME 単位で決める (教訓 5.14) — 敵対レビュー MEDIUM（実バグ）.
+  // 描画順はフレーム単位で決める（教訓 5.14、敵対レビュー MEDIUM の実バグ）。
   //
-  // Every shape-tracing LINE (the FR-82 dashed context outline, the HB3-4 live-drag preview
-  // outline) goes down FIRST, for ALL features, and only then every HANDLE. Laying each
-  // feature's own outline under its own handles is NOT enough: the primitives were pushed
-  // feature-by-feature, so the context owner B's dashed outline landed on top of the ACTIVE
-  // feature A's whole handle set. That is not a rare frame — 「A がアクティブ・B の頂点を
-  // 選択」 is exactly the FR-30 共有頂点 situation where A and B touch, so B's outline runs
-  // along the shared boundary A's handles sit on and a 2px dashed stroke crosses the grab
-  // targets. Grab targets must stay the topmost thing in this layer (描画==ヒットの可読性).
+  // すべての地物について、形状をなぞる線（FR-82 の点線アウトライン、HB3-4 のドラッグ中プレビュー
+  // 輪郭）を先に描画し、その後にすべてのハンドルを描画する。
+  // 地物ごとに自分の輪郭をハンドルの下に置くだけでは不十分だった。
+  // 地物単位で描画要素を追加していたため、コンテキスト所有地物 B の点線アウトラインがアクティブ地物
+  // A のハンドル群の上に重なっていた。「A がアクティブで B の頂点を選択している」状態は、
+  // FR-30 の共有頂点で A と B が接しているまさにその場面である。
+  // そのため B の輪郭が A のハンドルが乗る共有境界上を走り、幅 2px の点線が操作対象のハンドルを横
+  // 切っていた。つかめるハンドルは常にこのレイヤーの最前面に保つ必要がある（描画==ヒットの
+  // 可読性）。
   const out: DrawPrimitive[] = [];
   for (const part of parts) out.push(...part.under);
-  // B71: 共有辺の隣の輪郭も下書きで一緒に曲げる（輪郭だけ。ハンドルは出さないので
-  // 描画==ヒットは保つ。フィルタで隠れた隣は描かない）。
+  // B71: 共有辺で隣接する地物の輪郭も、プレビューとして一緒に曲げて描画する。
+  // 輪郭のみを描きハンドルは出さないため、描画==ヒットを保つ。
+  // フィルタで非表示になっている隣接要素は描画しない。
   if (
     session != null &&
     session.target.tool === EDIT_TOOL.EdgeAdd &&
@@ -670,13 +658,14 @@ export function buildActiveFeatureHandlePrimitives(
 }
 
 /**
- * 「動かす」の道具で地物を引いている間の下書きだけを描く（裁定 2026-11-01）。「動かす」は頂点の印を
- * 描かないので {@link buildActiveFeatureHandlePrimitives} を通らない。線で輪郭をなぞるだけなので、
- * 頂点の印の数を抑える上限（FR-110）は掛けない（理屈は {@link featureHandleParts} の注記と同じ）。
- * 引いていない・別の地物・隠れているときは空を返す。
+ * 「動かす」ツールで地物をドラッグしている間のプレビューだけを描画する（裁定 2026-11-01）。
+ * 「動かす」ツールでは頂点ハンドルを描画しないため、{@link buildActiveFeatureHandlePrimitives} は
+ * 通らない。線で輪郭をなぞるだけなので、頂点ハンドルの表示上限（FR-110）は適用しない。
+ * その理由は {@link featureHandleParts} の注記と同じである。
+ * ドラッグしていない場合、対象が別の地物の場合、または非表示の場合は空配列を返す。
  *
- * 集約地物を引いている間は、下位の末端地物の全部の輪郭と、動かない頂点の印を描く
- * （{@link aggregateMovePreviewPrimitives}）。
+ * 集約地物をドラッグしている間は、配下の末端地物すべての輪郭と、移動しない頂点の印を描画する。
+ * 詳細は {@link aggregateMovePreviewPrimitives} を参照すること。
  */
 export function buildFeatureMovePreviewPrimitives(
   root: DomainProject,
@@ -708,13 +697,16 @@ export function buildFeatureMovePreviewPrimitives(
   );
 }
 
-/** 集約地物を引いている間に、動かない頂点へ打つ印（下書きの輪郭と見分ける色）。 */
+/**
+ * 集約地物のドラッグ中に、移動しない頂点へ表示する印。プレビューの輪郭と見分けるための色である。
+ */
 export const AGGREGATE_MOVE_FIXED_MARK = { radiusPx: 4, fill: '#d32f2f' } as const;
 
 /**
- * 集約地物を引いている間の下書き。動く頂点は動いた先に、動かない頂点は元の場所に置いた輪郭を描くので、
- * 形の変わり方がそのまま見える。動かない頂点には印を打つ。印が上限を超えるときは印を省く（FR-110 と同じ
- * 理由で、輪郭は省かない）。頂点の表は計画が持つ小さな表で、全部の頂点を毎コマ写さない。
+ * 集約地物のドラッグ中のプレビューを生成する。移動する頂点は移動先に、移動しない頂点は元の位置に
+ * 置いた輪郭を描画するため、形状の変化がそのまま分かる。移動しない頂点には印を表示する。
+ * 印の数が上限を超える場合は印を省略するが、FR-110 と同じ理由で輪郭は省略しない。
+ * 頂点ストアは計画が保持する小さいものを使い、毎フレームすべての頂点をコピーしない。
  */
 function aggregateMovePreviewPrimitives(
   { plan, vertices }: LiveAggregateMove,
@@ -741,14 +733,15 @@ function aggregateMovePreviewPrimitives(
 }
 
 /**
- * The feature that must be drawn as the FR-82 頂点選択コンテキスト地物, or null.
+ * FR-82 の頂点選択コンテキスト地物として描画すべき地物の ID を返す。
+ * 該当するものがなければ null を返す。
  *
- * Delegates the decision to the domain classifier (`classifyFeatureHighlights`)
- * and picks the id it marks {@link FEATURE_HIGHLIGHT.Context}: an owner
- * with a NON-EMPTY selection that is NOT the active feature (an active feature reads as
- * Active only — 合成規則: 選択スタイル優先, never a dashed overlay on top of it). Keeping
- * the rule in the domain means the drawn outline and the classification cannot disagree
- * (教訓 5.29). Returns null when nothing classifies as Context.
+ * 判定はドメイン層の分類関数 `classifyFeatureHighlights` に委譲し、
+ * {@link FEATURE_HIGHLIGHT.Context} と分類された ID を選ぶ。
+ * 対象は、空でない頂点選択を持ち、かつアクティブ地物ではない所有者である。
+ * アクティブ地物は Active としてのみ扱い、その上に点線アウトラインを重ねない（合成規則: 選択
+ * スタイル優先）。規則をドメイン層に置くことで、描画するアウトラインと分類結果の食い違いを防ぐ
+ * （教訓 5.29）。
  */
 function contextFeatureOf(
   activeFeature: FeatureId | null,
@@ -767,31 +760,37 @@ function contextFeatureOf(
 
 const EMPTY_VERTEX_IDS: ReadonlySet<VertexId> = new Set<VertexId>();
 
-/** Per-feature options for {@link featureHandleParts}. */
+/** {@link featureHandleParts} における地物ごとのオプション。 */
 interface FeatureHandleOptions {
   readonly session: DragSession | null | undefined;
   readonly style: EditHandleStyle | undefined;
   readonly previewStyle: EditPreviewStyle | undefined;
   readonly cap: number | undefined;
   readonly selection: HandleSelectionInput;
-  /** FR-87 edge (add-vertex) handles — active feature only (see the call sites). */
+  /**
+   * FR-87 の辺ハンドル（頂点追加用）。アクティブ地物にのみ表示する。
+   * 詳細は呼び出し側を参照すること。
+   */
   readonly includeEdges: boolean;
   /**
-   * FR-82 点線アウトライン: the style to trace this feature's shape with when it is the
-   * 頂点選択コンテキスト地物. Undefined ⇒ no outline (the active feature's path), i.e. the
-   * primitives are exactly what they were before (教訓 5.18: absence is a named default).
+   * FR-82 点線アウトライン: 頂点選択コンテキスト地物の形状をなぞる際の描画スタイル。
+   * undefined の場合はアウトラインを描画しない。アクティブ地物の経路では未指定とし、
+   * 描画要素は従来と変わらない（教訓 5.18、未指定は名前付きの既定値として扱う）。
    */
   readonly contextOutline?: ContextOutlineStyle;
-  /** FR-110 視野内カウント: the live camera view, when supplied (see {@link HandleView}). */
+  /**
+   * FR-110 視野内カウント: 現在のカメラと表示領域。渡された場合に使用する。
+   * 詳細は {@link HandleView} を参照すること。
+   */
   readonly view: HandleView | undefined;
 }
 
 /**
- * The live camera view the FR-110 handle path filters against (視野内の頂点だけを描き、
- * cap も視野内の個数に掛ける). Supplied per composite by the composition root — the
- * SAME camera/viewport the frame composes with, so the filtered set and the drawn
- * frame can never disagree. Absent (legacy callers / tests) ⇒ no filtering and the
- * cap applies to the feature's TOTAL vertex count, exactly as before.
+ * FR-110 のハンドル処理でフィルタリングに使う現在のカメラと表示領域。
+ * 表示領域内の頂点だけを描画し、上限値 `cap` も表示領域内の個数に適用する。
+ * コンポジションルートから合成のたびに渡される。フレーム合成と同じカメラと表示領域を使うため、
+ * フィルタ後の集合と描画フレームは食い違わない。未指定の場合（既存の呼び出し側やテスト）はフィルタ
+ * リングを行わず、従来通り地物の総頂点数に上限を適用する。
  */
 export interface HandleView {
   readonly camera: Camera;
@@ -799,20 +798,20 @@ export interface HandleView {
 }
 
 /**
- * Margin (CSS px) around the viewport within which a handle still counts as visible,
- * so a handle whose disc/ring straddles the screen edge pops in before its center
- * enters (radius + ring + stroke comfortably covered).
+ * 表示領域の周囲に設ける余白（単位: CSS px）。この範囲内のハンドルは表示対象とみなす。
+ * 中心が画面に入る前から、円盤やリングが画面端に掛かるハンドルを描画するためである。
+ * 半径、リング、線幅を十分に覆う値にしている。
  */
 const HANDLE_VIEW_MARGIN_PX = 32;
 
 /**
- * Filter an {@link EditHandles} set to the handles visible in `view` (FR-110 視野内
- * カウント). A handle is kept when its world anchor projects into the viewport
- * (±margin) on ANY world-wrap replica turn (FR-07 無限横スクロール — the same
- * wrapTurnsForLonSpan the renderer's clip uses, so filter and draw agree at the seam).
- * RINGED (selected / dragging) vertices are kept REGARDLESS of visibility: their
- * always-styled contract (domain/selection/visual.ts) predates this filter and their
- * count is bounded by the selection size.
+ * {@link EditHandles} の集合を、`view` の表示領域内に見えるハンドルだけに絞り込む（FR-110 視野内
+ * カウント）。世界座標上の基準点を投影したとき、いずれかの周回の複製で余白込みの表示領域内に入れば
+ * 残す。FR-07 の無限横スクロールに対応するため、レンダラーのクリッピングと同じ
+ * `wrapTurnsForLonSpan` を使い、日付変更線付近でフィルタ結果と描画結果を一致させる。
+ * 選択中やドラッグ中でリングが付く頂点は、表示領域外でも常に残す。
+ * 常に装飾する規約（`domain/selection/visual.ts`）がこのフィルタより先に決まっており、
+ * 件数も選択サイズで抑えられるためである。
  */
 function filterHandlesToView(
   handles: EditHandles,
@@ -820,7 +819,7 @@ function filterHandlesToView(
   highlight: HandleHighlightInput,
 ): EditHandles {
   const { camera, viewport } = view;
-  // Candidate wrap turns for ANY longitude on screen (computed once, not per vertex).
+  // 画面に映り得るすべての経度に対する周回数の候補を、頂点ごとではなく 1 回だけ計算する。
   const turns = wrapTurnsForLonSpan(-180, 180, camera, viewport);
   const maxX = viewport.widthCss + HANDLE_VIEW_MARGIN_PX;
   const maxY = viewport.heightCss + HANDLE_VIEW_MARGIN_PX;
@@ -851,26 +850,26 @@ function filterHandlesToView(
 }
 
 /**
- * ONE feature's contribution, split by DEPTH so the caller can interleave several features
- * correctly: `under` is the shape-tracing lines (FR-82 dashed context outline, HB3-4 live
- * preview outline) and `handles` is the grab targets. The caller emits every `under` before
- * any `handles` (see the 描画順 note in {@link buildActiveFeatureHandlePrimitives}) — the
- * split exists precisely because a per-feature ordering cannot express that.
+ * 1 つの地物分の描画要素を、描画順の階層ごとに分割したもの。
+ * `under` は形状をなぞる線（FR-82 の点線アウトライン、HB3-4 のドラッグ中プレビュー輪郭）、
+ * `handles` はつかめるハンドルである。呼び出し側はすべての `under` を出力してからすべての `handles`
+ * を出力する。地物単位の順序ではこれを表現できないため、この分割を設けている。
+ * 詳細は {@link buildActiveFeatureHandlePrimitives} の描画順の注記を参照すること。
  */
 interface FeatureHandleParts {
-  /** Shape-tracing lines — always drawn BENEATH every feature's handles. */
+  /** 形状をなぞる線。すべての地物のハンドルより下層に描画する。 */
   readonly under: readonly DrawPrimitive[];
-  /** Grab targets (vertex / edge handles) — always on top. */
+  /** つかめる対象（頂点ハンドルおよび辺ハンドル）。常に最上層に描画する。 */
   readonly handles: readonly DrawPrimitive[];
 }
 
 const NO_PARTS: FeatureHandleParts = { under: [], handles: [] };
 
 /**
- * Build the handle (+ live-drag preview / FR-82 outline) primitives for ONE feature of the
- * resolved display bundle, split into {@link FeatureHandleParts}. Both halves are empty when
- * the feature is filter-hidden, not effective at the resolved time, or has nothing to draw
- * (教訓 5.18 absence-not-crash).
+ * 解決済みの表示データに含まれる 1 つの地物について、ハンドル、ドラッグ中プレビュー、
+ * および FR-82 アウトラインの描画要素を生成し、{@link FeatureHandleParts} に分けて返す。
+ * フィルタで非表示の場合、解決した歴上点で存在しない場合、または描画するものが無い場合は、
+ * `under` と `handles` の両方を空にする（教訓 5.18、非存在でクラッシュさせない）。
  */
 function featureHandleParts(
   resolution: DisplayResolution,
@@ -878,88 +877,89 @@ function featureHandleParts(
   featureId: FeatureId,
   options: FeatureHandleOptions,
 ): FeatureHandleParts {
-  // FR-113 (Codex F2, defense in depth): a feature the display filter HIDES draws no
-  // handles — even if the selection-heal has not yet run, 描画==ヒットで hidden 地物には
-  // ハンドルが出ない (不変条件). Inert filter ⇒ always visible ⇒ unchanged (zero overhead).
+  // FR-113（Codex F2、多層防御）: 表示フィルタで非表示にした地物にはハンドルを描画しない。
+  // 選択状態の修復が未実行でも、描画==ヒットの不変条件により非表示の地物にハンドルは出ない。
+  // フィルタが無効な場合は常に表示扱いとなり、挙動も計算コストも変わらない。
   if (!isFeatureVisibleUnderFilter(resolution, filter, featureId)) return NO_PARTS;
   const { features, areaFeaturesById, vertices } = resolution;
-  // The feature among those effective at `time`. Points / lines are in `features`;
-  // leaves / aggregates are additionally indexed in `areaFeaturesById` (the by-id lookup
-  // the draw path already built — reuse it, no second O(n) scan).
+  // `time` 時点で有効な地物の中から対象を取得する。点情報と線情報は `features` にある。
+  // 末端地物と集約地物は描画経路が既に構築した `areaFeaturesById` にも登録されているため、
+  // 再度の O(n) 走査を避けてそれを再利用する。
   const committed =
     areaFeaturesById.get(featureId) ?? features.find((f) => f.id === featureId);
   if (committed === undefined) return NO_PARTS;
 
-  // HB3-4: a live drag of THIS feature previews its moved geometry. The session is only
-  // applied when it targets this feature, so a stale session for another feature can never
-  // bleed in (教訓 5.6). The preview store + record feed BOTH the handles (so grab targets
-  // follow) and the outline (so the shape follows).
+  // HB3-4: この地物をドラッグ中の場合は、移動後の形状をプレビューする。
+  // セッションの対象がこの地物である場合のみ適用し、別の地物の古いセッションが混入するのを防ぐ
+  // （教訓 5.6）。プレビュー用の頂点ストアと地物データは、ハンドルと輪郭の両方に渡す。
+  // これにより、操作対象と形状の両方が移動に追従する。
   const { session } = options;
   const live = session != null && session.target.featureId === featureId ? session : null;
   const previewStore =
     live === null ? vertices : previewVertexStore(committed, vertices, live);
-  // FR-87: an EdgeAdd drag also changes the RECORD (the reserved new id is spliced into
-  // the id list) — without it neither the handle nor the outline can show the new vertex.
+  // FR-87: EdgeAdd のドラッグでは、確保された新規 ID が ID リストに挿入されるため地物データ自体も
+  // 変化する。これを反映しないと、ハンドルにも輪郭にも新しい頂点が表示されない。
   const feature = live === null ? committed : previewFeature(committed, live);
 
-  // `computeHandles` returns EMPTY_HANDLES for an aggregate (no own shape, FR-35); a
-  // leaf / point / line yields its real handles. Either way we bridge through the SAME
-  // render builder so an aggregate feature simply draws no handles.
+  // `computeHandles` は集約地物（自身に形状を持たない、FR-35）に対して `EMPTY_HANDLES` を返し、
+  // 末端地物・点情報・線情報に対しては実際のハンドルを返す。
+  // いずれの場合も同じ描画ビルダーへ渡すため、集約地物は単にハンドルを描画しないだけになる。
   const all = computeHandles(feature, previewStore);
   const highlight = highlightFor(options.selection, live, featureId);
   const unfiltered: EditHandles = options.includeEdges
     ? all
     : { vertices: all.vertices, edges: [] };
-  // FR-110 視野内カウント: when the composition root supplies the live view, only the
-  // handles visible in the viewport (±margin) are built AND counted against the cap —
-  // so a huge feature (デカい国ほど重要) becomes editable simply by zooming in: the
-  // visible vertex count drops under the cap even though the feature owns tens of
-  // thousands. Off-screen vertices still pay one project-and-test each (数十 ns/頂点,
-  // arithmetic only), but the O(visible) primitive build + draw is what the cap guards.
-  // Without a view (legacy callers / tests) nothing changes: cap on the total count.
+  // FR-110 視野内カウント: コンポジションルートから現在のカメラと表示領域が渡された場合、
+  // 余白込みの表示領域内にあるハンドルだけを構築し、上限値 `cap` に対してもその個数だけを数える。
+  // これにより、数万頂点を持つ巨大な地物でも、拡大して表示領域内の頂点数を上限未満にすれば
+  // 編集できるようになる。画面外の頂点にも 1 回ずつの投影と判定（1 頂点あたり数十 ns の算術
+  // 計算のみ）は発生するが、上限で抑える対象は表示数 O(visible) に比例する描画要素の構築と描画
+  // 処理である。カメラと表示領域が未指定の場合（既存の呼び出し側やテスト）は従来通り、
+  // 総頂点数に上限を適用する。
   const handles: EditHandles =
     options.view === undefined
       ? unfiltered
       : filterHandlesToView(unfiltered, options.view, highlight);
 
-  // FR-110 表示上限 (vertexMarkerCap) — the perf gate. When the feature owns MORE vertices
-  // than `cap` (count = one vertex handle per vertex), the FR-79 style「全頂点ぶんのハンドル」
-  // are suppressed WHOLESALE together with the edge handles and the live-drag preview
-  // outline (a threshold, never a leading-N slice). `cap === 0` therefore suppresses them
-  // all; `cap === undefined` leaves it unlimited.
+  // FR-110 の表示上限（vertexMarkerCap）は性能上の検査である。
+  // 地物の頂点数が `cap` より多いときは、FR-79 形式の「全頂点ぶんのハンドル」を、
+  // 辺ハンドルとドラッグ中のプレビューの輪郭ごと一括で非表示にする。
+  // 頂点数は頂点ハンドル 1 つにつき 1 と数える。これはしきい値による切り替えであり、
+  // 先頭 N 件の切り出しではない。そのため `cap === 0` ならすべて非表示になり、
+  // `cap === undefined` なら無制限になる。
   //
-  // EXEMPTION (敵対レビュー MEDIUM, 実バグ): the SELECTED / DRAGGING vertices survive. The
-  // cap's contract is that it gates ONLY
-  // the FR-79 全頂点マーカー and that「選択済み頂点とドラッグ中頂点は別経路なので cap に
-  // 関係なく常にスタイルされる」. Dropping them here contradicted that and made a huge
-  // feature's edit invisible: you could still grab and drag a vertex (the hit-test is not
-  // capped) with zero feedback. The survivors are bounded by the selection size, so the
-  // perf guard the cap exists for is intact.
-  // FR-82 点線アウトライン — an `under` primitive: the caller draws every feature's `under`
-  // beneath every feature's handles (教訓 5.14 描画順, now decided per FRAME — see
-  // {@link buildActiveFeatureHandlePrimitives}).
+  // 例外（敵対レビュー MEDIUM、実バグ）として、選択中とドラッグ中の頂点は残す。
+  // 上限の仕様は、FR-79 の全頂点マーカーのみを制御することと、「選択済み頂点とドラッグ中頂点は別
+  // 経路なので cap に関係なく常にスタイルされる」ことである。
+  // ここでそれらを落とすと仕様と矛盾し、巨大な地物の編集が見えなくなる。
+  // 当たり判定には上限が掛からないため頂点を掴んでドラッグできるのに、画面上の反応が一切
+  // 出なくなるためである。残す頂点の数は選択数に収まるため、性能保護という上限の目的は保たれる。
   //
-  // FR-113 dim は編集アフォーダンスに掛けない (敵対レビュー MEDIUM への裁定): a filter-dimmed
-  // feature draws its BODY at `verdict.opacity` (committed-features.ts bakes it into the
-  // colour), but this outline — like every handle, ring and 共有頂点 fill in this layer —
-  // stays at full strength. FR-113's grab-ability母集合 is `verdict.visible`, NOT opacity
-  // (filtered-display.isFeatureVisibleUnderFilter), so a dimmed feature's vertices are
-  // fully grabbable; fading the ONE mark that says WHICH feature you are grabbing to 0.25
-  // would restore the「どの地物を掴んでいるのか分からない」invisibility that 86948d7 and the
-  // FR-110 cap exemption below exist to end. Locked by a test.
+  // FR-82 の点線アウトラインは `under` の描画要素である。
+  // 呼び出し側は、すべての地物の `under` をすべての地物のハンドルの下に描画する。
+  // これは教訓 5.14 の描画順に従い、現在はフレームごとに決まる。
+  // 詳細は {@link buildActiveFeatureHandlePrimitives} を参照。
   //
-  // It is also NOT subject to the FR-110 cap below: the cap guards work that scales with
-  // VERTEX COUNT (one handle primitive per vertex), whereas this is ONE polyline per ring —
-  // the same order of path work the committed shape already pays for the very same feature
-  // every frame.
+  // FR-113 の薄表示は、編集用の表示要素には適用しない（敵対レビュー MEDIUM への裁定）。
+  // フィルタで薄表示になった地物の本体は、`verdict.opacity` で描画される。
+  // これは `committed-features.ts` が色に焼き込む。しかし、この輪郭は、この層のハンドル、リング、
+  // 共有頂点の塗りと同様に元の濃さで描画する。FR-113 で掴める対象は不透明度ではなく
+  // `verdict.visible`（`filtered-display.isFeatureVisibleUnderFilter`）で決まるため、
+  // 薄表示の地物の頂点も通常どおり掴める。どの地物を掴んでいるかを示す唯一の印を 0.25 まで
+  // 薄くすると、`86948d7` と後述の FR-110 の上限例外で解消した「どの地物を掴んでいるのか
+  // 分からない」状態が再発する。この挙動はテストで固定されている。
+  //
+  // また、この輪郭は後述の FR-110 の上限の対象外である。上限が防ぐのは頂点数に比例する処理であり、
+  // 具体的には頂点ごとのハンドル描画要素の生成である。一方、この輪郭はリングごとに折れ線 1
+  // 本であり、確定済みの形状が同じ地物に対して毎フレーム行っている描画処理と同じ規模である。
   const under: DrawPrimitive[] =
     options.contextOutline === undefined
       ? []
       : buildContextOutlinePrimitives(feature, previewStore, options.contextOutline);
 
-  // FR-110 の cap は「表示上限」— view があるときは視野内に入る頂点ハンドル数に掛ける
-  // (ズームインすれば視野内個数が cap を下回り、巨大地物も編集できる)。view が無い
-  // 従来経路では全頂点数に掛かる (挙動不変)。
+  // FR-110 の `cap` は「表示上限」である。`view` があるときは、視野内に入る頂点ハンドルの数に
+  // 適用する。ズームインして視野内の数が `cap` を超えなくなれば、巨大な地物も編集できる。
+  // `view` が無い従来の経路では全頂点数に適用し、挙動は変わらない。
   if (options.cap !== undefined && handles.vertices.length > options.cap) {
     const ringed = unfiltered.vertices.filter((v) =>
       isRingedVertex(v.vertexId, highlight),
@@ -981,19 +981,21 @@ function featureHandleParts(
     (handles.vertices.length > 0 || handles.edges.length > 0);
   if (!hasHandles && live === null) return { under, handles: [] };
 
-  // The live-drag preview outline is a shape tracer too, so it joins `under` — the grab
-  // targets stay on top of EVERY outline in the frame, not just this feature's.
+  // ドラッグ中のプレビューの輪郭も形状をなぞる線であるため、`under` に加える。
+  // これにより、掴める対象は、この地物だけでなくフレーム内のすべての輪郭より手前に表示される。
   if (live !== null) {
     under.push(...buildEditPreviewPrimitives(feature, previewStore, options.previewStyle));
   }
   const out: DrawPrimitive[] = [];
   if (hasHandles) {
-    // FR-30: pass the SHARED vertex id set so a vertex cited by ≥2 shape references
-    // (this feature + a neighbour, or two rings of this leaf) draws in the distinct
-    // sharedVertexFill. Derived from the SAME resolved bundle (memoized by identity),
-    // so the visual matches the linked-move behaviour exactly (単一真実源).
-    // FR-80/82: …and the selection / live-drag highlight as an ORTHOGONAL ring channel,
-    // so a vertex that is shared AND selected reads as both.
+    // FR-30: 共有頂点の ID 集合を渡し、2 つ以上の形状参照から参照される頂点が専用の
+    // `sharedVertexFill` で描画されるようにする。対象となるのは、この地物と隣接する地物、
+    // またはこの末端地物の 2 つのリングで共有される頂点である。
+    // この集合は同じ解決結果から導き出し、参照の同一性でキャッシュしているため、
+    // 見た目と連動移動の挙動が完全に一致する（単一真実源）。
+    //
+    // FR-80/82: 選択およびドラッグ中の強調表示は、独立したリングとして重ねる。
+    // そのため、共有頂点かつ選択中の頂点は両方の状態として判別できる。
     out.push(
       ...buildEditHandlePrimitives(
         handles,
@@ -1007,15 +1009,15 @@ function featureHandleParts(
 }
 
 /**
- * 増分 8A（V9 / 設計書 §H.5「次の一手をボタンにする」）: **いま選んでいる地物の頂点の印が
- * 上限のせいで出ていないか**。出ていなければ「視野内で数えた頂点の数」と上限を返し、
- * 出ている（または上限が掛からない・地物が無い・隠れている）なら null。
+ * 増分 8A（V9 / 設計書 §H.5「次の一手をボタンにする」）: 現在選択している地物の頂点の印が、
+ * 上限によって非表示になっていないかを判定する。非表示になっていれば、視野内で数えた頂点数と上限を
+ * 返す。表示されている場合や、上限が掛からない場合、地物が無い場合、隠れている場合は null を返す。
  *
- * 数え方は {@link featureHandleParts} の上限の判定と **同じ入力・同じ順**である ――
- * 表示の絞り込みで隠れていれば数えない → `computeHandles` → 視野内へ絞る（選択中の頂点は
- * 視野の外でも残す）→ 上限と比べる。「理由を出しているのに印が出ている／印が無いのに理由が
- * 出ない」の食い違いは `active-feature-handles.cap-status.test.ts` が描画の結果と突き合わせて
- * 見る（教訓 5.29）。ドラッグ中のプレビューは見ない（上限の判定はドラッグで変わらない）。
+ * 数え方は {@link featureHandleParts} の上限判定と同じ入力、同じ順序である。
+ * 表示の絞り込みで隠れていれば数えず、`computeHandles` を呼んで視野内に絞り込み、上限と比較する。
+ * 選択中の頂点は視野外でも残す。「理由を出しているのに印が出ている」や「印が無いのに理由が
+ * 出ない」といった食い違いは、`active-feature-handles.cap-status.test.ts` が描画結果と突き合わせて
+ * 検証する（教訓 5.29）。上限の判定はドラッグで変わらないため、ドラッグ中のプレビューは参照しない。
  */
 export function activeFeatureHandleCapStatus(
   root: DomainProject,

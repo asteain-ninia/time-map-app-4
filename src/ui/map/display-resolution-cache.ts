@@ -1,41 +1,37 @@
-// UI layer (map): the SHARED display-resolution memo — one computation feeds both
-// the draw path and the live hit-test path (教訓 5.29 単一真実源, bughunt2 perf).
+// UI 層（map）: 描画処理とリアルタイムの当たり判定で共有する表示解決キャッシュ（教訓 5.29 の単一
+// 真実源、bughunt2 の性能改善）。
 //
-// WHY THIS FILE EXISTS:
-// `committed-features.buildCommittedFeatures` (the renderer's per-frame draw input)
-// and `live-hit-test.liveHitTestAt` / `drawnAreaAt` (every pointerdown + every knife
-// click) BOTH resolve the IDENTICAL display-area set from scratch:
+// このファイルが存在する理由: `committed-features.buildCommittedFeatures`（レンダラーの
+// フレームごとの描画入力）と、`live-hit-test.liveHitTestAt` / `drawnAreaAt`（ポインター
+// 押下ごとおよび分割ツールのクリックごと）は、どちらも同じ表示領域集合を最初から解決している。
 //
-//   featuresAt(root, time) + verticesAt(root, time)
-//     → filter area features → buildForest(areaFeatures)
-//     → resolveDisplayControl(forest, store, displayControl)
+// `featuresAt(root, time) + verticesAt(root, time)` → 面情報の絞り込み →
+// `buildForest(areaFeatures)` → `resolveDisplayControl(forest, store, displayControl)`
 //
-// That is the entire U34 hierarchy/display pipeline. With no shared cache, a frame
-// that just drew (committed-features) and then receives a pointerdown (live-hit-test)
-// re-runs the WHOLE resolution a SECOND time, and a knife click runs it a THIRD time
-// independently — even though every input is byte-identical. On a large hierarchy
-// this adds avoidable latency to the press→select path (which also flushes a redraw
-// synchronously first).
+// これは U34 の階層・表示パイプライン全体にあたる。共有キャッシュが無いと、
+// 描画（`committed-features`）直後のポインター押下（`live-hit-test`）で同じ解決処理を 2 回目として
+// 最初から実行し、分割ツールのクリックでは 3 回目を独立に実行してしまう。
+// 入力がバイト単位で同一であっても同様である。階層が大きいと、押下から選択までの経路（同期的な再
+// 描画を先に実行する）に不要な遅延が生じる。
 //
-// 「描画と同じ単一真実源」(教訓 5.29) should be a single COMPUTATION, not two/three
-// recomputations per interaction. This module memoizes the resolved bundle keyed by
-// the IDENTITY of its three immutable inputs — `(root, time, displayControl)` — all
-// of which are swapped wholesale in the U16 store (never mutated in place), so an
-// identity match is a value match. The committed-features draw and the hit-test then
-// share the SAME resolved arrays for a frame, so the pipeline runs ONCE per
-// (domain, time, displayControl) generation instead of once per consumer.
+// 「描画と同じ単一真実源」（教訓 5.29）は 1 回の計算にまとめ、操作ごとに 2 回や 3 回と再
+// 計算しない。このモジュールは、3 つの不変な入力 `(root, time, displayControl)` の参照の同一性を
+// キーとして、解決済みの結果をキャッシュする。これらの入力は U16 ストアで丸ごと差し替えられ、
+// その場で書き換えられないため、参照の一致は値の一致と等しい。
+// これにより描画と当たり判定が同じ解決済み配列を共有し、パイプラインは利用者や呼び出し
+// 側ごとではなく `(domain, time, displayControl)` の世代ごとに 1 回だけ実行される。
 //
-// CORRECTNESS = NO BEHAVIOUR CHANGE: the bundle is exactly what each call computed
-// before (same `featuresAt` / `verticesAt` / `buildForest` / `resolveDisplayControl`
-// outputs, in the same order). The presentation mapping (style / label / selected,
-// which also depends on `selectedId`) stays in committed-features — only the shared,
-// selection-independent resolution is cached. A cache MISS recomputes identically,
-// so a caller that passes a fresh `displayControl` object (e.g. the live-hit-test
-// DEFAULT fallback constant, or a unit test) recomputes the control-dependent result.
+// 正しさと振る舞いの不変性: 返される結果は従来の各呼び出しが計算していたものと完全に同じである
+// （`featuresAt` / `verticesAt` / `buildForest` / `resolveDisplayControl` の出力と順序が同じ）。
+// 見た目への変換（`selectedId` にも依存するスタイル・ラベル・選択状態）は `committed-features` に
+// 残し、選択に依存しない共通の解決部分だけをキャッシュする。
+// キャッシュが外れた場合は同じ計算を再実行するため、新しい `displayControl` オブジェクトを渡す
+// 呼び出し側（例: `live-hit-test` のデフォルトの代わりの値や単体テスト）でも制御に応じた結果を再
+// 計算する。
 //
-// PURITY: the cached bundle is built from pure helpers; inputs are never mutated.
-// The module holds a tiny bounded memo (process-local), which is a pure-function
-// memo (same key ⇒ same value), not a second truth source.
+// 純粋性: キャッシュする結果は純粋な補助関数で組み立て、入力を書き換えない。
+// モジュールはプロセス内で小さな上限付きキャッシュを保持するが、これは純粋関数のキャッシュ（同じ
+// キーなら同じ値）であり、第 2 の真実源ではない。
 
 import {
   FEATURE_KIND,
@@ -61,68 +57,75 @@ import {
 import { featuresAt, verticesAt } from '../live-lookup';
 
 /**
- * The resolved per-frame bundle shared by the draw path and the hit-test path. Every
- * field is exactly what the two callers each derived independently before this memo —
- * computed ONCE here and reused.
+ * 描画処理と当たり判定で共有する、フレームごとの解決済み結果。
+ * 各フィールドはキャッシュ導入前に両呼び出し側が個別に導出していたものと同じであり、
+ * ここで 1 回だけ計算して再利用する。
  */
 export interface DisplayResolution {
-  /** Every feature effective at `time` (U09), the SAME `featuresAt` both paths used. */
+  /**
+   * `time` 時点で有効なすべての地物（U09）。両方の経路が使っていたのと同じ `featuresAt` の
+   * 結果である。
+   */
   readonly features: readonly Feature[];
   /**
-   * The AREA features (leaf + aggregate) filtered out of `features` — the EXACT list
-   * `buildForest` was built from. Exposed so the draw path's presentation mapping
-   * (committed-features `buildAreas`) reuses this filter instead of re-running the same
-   * O(n) scan over `features` a second time per generation (bughunt3).
+   * `features` から抽出した面情報（末端地物と集約地物）。
+   * `buildForest` の入力として使われたリストそのものである。
+   * 描画経路の表示変換（`committed-features` の `buildAreas`）が世代ごとに同じ O(n) の
+   * 走査をもう一度行わずに済むよう公開している（bughunt3）。
    */
   readonly areaFeatures: readonly Feature[];
   /**
-   * `areaFeatures` indexed by `FeatureId`, for the draw path's by-id presentation lookup
-   * (committed-features `buildAreas` resolves each resolved shape's `featureId` back to its
-   * source feature for style / label). This map is SELECTION-INDEPENDENT — it depends only
-   * on the immutable ordered feature slice — so building it ONCE here and reusing it lets a
-   * selection toggle (which misses the selection-keyed output memo and re-runs the draw
-   * presentation) skip re-allocating an O(n) Map over all area features every toggle
-   * (bughunt3). Built once per feature array, shared read-only with the draw path.
+   * `areaFeatures` を `FeatureId` で索引付けしたマップ。描画経路の ID 引きによる表示変換で使う
+   * （`committed-features` の `buildAreas` が各解決済み形状の `featureId` から元の地物のスタイルと
+   * ラベルを引く）。このマップは選択状態に依存せず、不変な順序付き地物配列だけで決まる。
+   * ここで 1 回だけ作って再利用すれば、選択の切り替え時（選択状態をキーに含む出力キャッシュが外れて
+   * 表示変換が再実行されるとき）に、全面情報分の O(n) マップを毎回作り直さずに済む（bughunt3）。
+   * 地物配列ごとに 1 回だけ構築し、描画経路と読み取り専用で共有する。
    */
   readonly areaFeaturesById: ReadonlyMap<FeatureId, Feature>;
-  /** The vertex store effective at `time` (U09), the SAME `verticesAt` both paths used. */
+  /**
+   * `time` 時点で有効な頂点ストア（U09）。両方の経路が使っていたのと同じ `verticesAt` の
+   * 結果である。
+   */
   readonly vertices: VertexStore;
-  /** The forest over the AREA features (leaf + aggregate) — what `buildForest` builds. */
+  /** 面情報（末端地物と集約地物）から構築したフォレスト。`buildForest` の結果である。 */
   readonly forest: Forest;
-  /** The U34/U08-resolved display shapes (verdict + geometry) for `displayControl`. */
+  /** `displayControl` に対して U34/U08 で解決した表示形状（判定とジオメトリ）。 */
   readonly resolved: ResolvedDisplayShapes;
   /**
-   * The set of feature ids that expose their OWN grabbable vertices THIS frame —
-   * area features drawn with their own real shape (verdict Real) plus every point /
-   * line (always drawn directly). An aggregate-displayed area (verdict Aggregate)
-   * draws derived geometry with no grabbable own vertices, and an omitted leaf is not
-   * drawn at all, so neither is included (Codex #2: 非表示頂点は拾わない).
+   * このフレームで自身の掴める頂点を公開する地物 ID の集合。
+   * 自身の実形状で描画される面情報（判定が Real）と、すべての点情報・線情報（常に直接描画される）が
+   * 含まれる。集約表示される面情報（判定が Aggregate）は派生したジオメトリを描くため自身の掴める
+   * 頂点を持たず、省略された末端地物はそもそも描画されないため、どちらもこの集合に含まれない（Codex
+   * #2: 非表示頂点は拾わない）。
    *
-   * SELECTION-INDEPENDENT: depends only on `(root, time, displayControl)`. Built ONCE
-   * per resolution generation so the live hit-test does not rebuild it on every
-   * pointer event (bughunt3 — see {@link owners}).
+   * 選択状態に依存せず、`(root, time, displayControl)` だけで決まる。
+   * 解決世代ごとに 1 回だけ構築し、リアルタイムの当たり判定がポインターイベントごとに作り
+   * 直さないようにする（bughunt3、{@link owners} を参照）。
    */
   readonly grabbable: ReadonlySet<FeatureId>;
   /**
-   * Every grabbable vertex's OWNING feature (`point.vertexId` / `line.vertexIds` /
-   * leaf ring `vertexIds`), restricted to features in {@link grabbable} — the first
-   * owner of a shared vertex wins. This is the EXACT map the live hit-test's
-   * vertex-proximity step iterates. 表示の絞り込みは知らないので、絞り込みが効いているときは
-   * `filtered-display.ts` の `visibleVertexOwners` で持ち主を選び直す（現状.md B42）。
+   * 掴めるすべての頂点の所有地物マップ（`point.vertexId` / `line.vertexIds` / 末端地物リングの
+   * `vertexIds`）。対象は {@link grabbable} に含まれる地物に限定され、共有頂点では最初に見つかった
+   * 所有地物が優先される。リアルタイムの当たり判定の頂点近接判定が走査するのは、
+   * このマップそのものである。表示の絞り込みは考慮しないため、絞り込みが有効なときは
+   * `filtered-display.ts` の `visibleVertexOwners` で所有地物を選び直す（現状.md B42）。
    *
-   * WHY IT LIVES HERE (bughunt3 — O(n·v) Map rebuild per pointer event): the map is a
-   * pure function of `(features, grabbable, vertices)`, all of which are themselves
-   * pure functions of `(root, time, displayControl)`. Built inside `liveHitTestAt` it
-   * was rebuilt from scratch on EVERY pointer event (a map with 5000 leaves × 100
-   * vertices = 500,000 Map insertions per event, before the proximity test even
-   * began). Computing it ONCE per resolution generation — the SAME memo the renderer
-   * and hit-test already share — makes a pointer-move over an unchanged domain a cache
-   * HIT with zero re-insertions (教訓 5.29 単一真実源 = 単一 COMPUTATION).
+   * ここに置く理由（bughunt3、ポインターイベントごとの O(n·v) マップ再構築）: このマップは
+   * `(features, grabbable, vertices)` の純粋関数であり、これら 3 つも
+   * `(root, time, displayControl)` の純粋関数である。`liveHitTestAt` 内で構築していたときは、
+   * ポインターイベントごとに最初から作り直していた（末端地物 5000 件 × 100 頂点なら、
+   * 近接判定の前に 500,000 回のマップ挿入が発生していた）。
+   * 描画と当たり判定がすでに共有している同じキャッシュで世代ごとに 1 回だけ計算すれば、
+   * 変更のない状態でのポインター移動はキャッシュヒットとなり、再挿入は 0 回になる（教訓 5.29 の単一
+   * 真実源、単一の計算）。
    */
   readonly owners: ReadonlyMap<VertexId, FeatureId>;
 }
 
-/** One memo entry: the three identity keys plus the resolved bundle they produced. */
+/**
+ * キャッシュの 1 エントリ。参照比較に使う 3 つのキーと、それらから生成した解決済み結果を保持する。
+ */
 interface CacheEntry {
   readonly root: DomainProject;
   readonly time: TimePoint;
@@ -130,32 +133,29 @@ interface CacheEntry {
   readonly value: DisplayResolution;
 }
 
-// A tiny bounded LRU. Size 2 is enough to absorb the only realistic alternation —
-// the live store's CURRENT (root, time, displayControl) generation served to both the
-// renderer and the hit-test, occasionally interleaved with a transient/default control
-// (the hit-test fallback, a unit test) — without ever growing unbounded. A larger
-// cache is unnecessary: stale generations are never queried again (the store swaps the
-// references forward), so they would only retain memory.
+// 上限付きの小さな LRU キャッシュ。サイズ 2 あれば、現実的な交互アクセスを上限なく膨らませずに
+// 吸収できる。具体的には、ストアの現在の `(root, time, displayControl)` 世代をレンダラーと当たり
+// 判定で共有しつつ、ときおり一時的なデフォルト制御（当たり判定の代わりの値や単体テスト）が挟まる
+// 場合である。ストアは参照を前方へ差し替えるだけで古い世代は再参照されないため、
+// これより大きいキャッシュはメモリを保持するだけで不要である。
 const CACHE_CAPACITY = 2;
 const cache: CacheEntry[] = [];
 
-// The INCREMENTAL geometry-resolution cache (bughunt3), held across pipeline runs and
-// passed into `resolveDisplayControl` below. The (root, time, control)-keyed memo above
-// only short-circuits when ALL THREE references match; a slider tick swaps `control` to
-// a NEW object and MISSES it, so `computeDisplayResolution` re-runs the U34/U08 pipeline.
-// Without this geometry cache that re-run would re-derive EVERY drawable aggregate's
-// 集約形状 — a full bottom-up boolean union from the leaves — even though `forest` /
-// `vertices` are byte-identical. This cache lets each such re-run reuse the prior run's
-// resolved geometry by reference identity of the subtree (feature + vertex objects),
-// skipping the union entirely; only nodes whose geometry actually changed re-resolve.
-// It is a pure-function memo (same inputs ⇒ same value), so it never changes the result.
+// 増分ジオメトリ解決キャッシュ（bughunt3）。パイプライン実行間で保持し、下の
+// `resolveDisplayControl` に渡す。上の `(root, time, control)` キーのキャッシュは 3 つの
+// 参照すべてが一致したときだけ省略できるため、スライダー操作で `control` が新しいオブジェクトに差し
+// 替わると外れて、`computeDisplayResolution` が U34/U08 パイプラインを再実行する。
+// このジオメトリキャッシュが無ければ、`forest` と `vertices` がバイト単位で同一であっても、
+// 描画可能なすべての集約地物の集約形状（末端地物からのボトムアップな和集合）を再計算してしまう。
+// このキャッシュがあれば、サブツリー（地物と頂点オブジェクト）の参照の同一性で前回の解決済み
+// ジオメトリを再利用して和集合を省略でき、実際にジオメトリが変わったノードだけが再解決される。
+// 純粋関数のキャッシュ（同じ入力なら同じ値）であるため、結果が変わることはない。
 const geometryCache: DisplayShapeCache = createDisplayShapeCache();
 
-// B490: featuresAt returns a read-only ordered slice, shared for the same
-// (root, time). The area filter, its index and the forest depend on that slice
-// alone, not on the display control or vertex store. Re-use them by array
-// identity, never by a subset of IDs or by feature order-insensitive comparison.
-// A new slice builds a new forest; weak keys do not keep older slices alive.
+// B490: `featuresAt` は同じ `(root, time)` に対して共有される読み取り専用の順序付き配列を返す。
+// 面情報の絞り込み結果・その索引・フォレストは、この配列だけで決まり、表示制御や頂点ストアには
+// 依存しない。ID の部分集合や順序を無視した比較ではなく、配列の参照の同一性で再利用する。
+// 新しい配列であれば新しいフォレストを構築する。WeakMap のキーなので、古い配列は保持されない。
 type AreaStructure = Pick<DisplayResolution, 'areaFeatures' | 'areaFeaturesById' | 'forest'>;
 let areaStructures = new WeakMap<readonly Feature[], AreaStructure>();
 
@@ -171,7 +171,10 @@ function areaStructureFor(features: readonly Feature[]): AreaStructure {
   return value;
 }
 
-/** Identity match across all three immutable keys (a value match, since none mutate). */
+/**
+ * 不変な 3 つのキーすべての参照が一致するかを判定する。どれも書き換えられないため、
+ * 参照の一致は値の一致と等しい。
+ */
 function matches(
   entry: CacheEntry,
   root: DomainProject,
@@ -182,17 +185,17 @@ function matches(
 }
 
 /**
- * The resolved display bundle for `(root, time, control)`, computed ONCE and shared
- * between the renderer (`committed-features`) and the live hit-test
- * (`live-hit-test`). On an identity HIT the cached bundle is returned verbatim; on a
- * MISS the full pipeline runs (identical to the previous inline computation) and the
- * result is memoized (LRU, capacity {@link CACHE_CAPACITY}).
+ * `(root, time, control)` に対する表示解決結果を 1 回だけ計算し、レンダラー
+ * （`committed-features`）とリアルタイムの当たり判定（`live-hit-test`）で共有する。
+ * 参照が一致してキャッシュヒットした場合はキャッシュ内の結果をそのまま返す。
+ * 外れた場合はパイプライン全体を実行し（以前のインライン計算と同一）、結果を LRU キャッシュ（上限
+ * {@link CACHE_CAPACITY}）に保存する。
  *
- * The three keys are matched by IDENTITY. They are all swapped wholesale by the U16
- * store (`domain` / `currentTime` / `displayControl`), never mutated in place, so an
- * identity match is a value match. A caller that constructs a fresh `control` object
- * each call (e.g. the hit-test DEFAULT fallback or a test) always misses this outer
- * memo and recomputes the control-dependent result — never a stale or wrong result.
+ * 3 つのキーは参照の同一性で比較する。どれも U16 ストア（`domain` / `currentTime` /
+ * `displayControl`）によって丸ごと差し替えられ、その場で書き換えられないため、
+ * 参照の一致は値の一致と等しい。呼び出し側が毎回新しい `control` オブジェクトを作る場合（例: 当たり
+ * 判定のデフォルトの代わりの値やテスト）は、この外側のキャッシュは必ず外れて制御に応じた結果を再
+ * 計算するため、古い結果や誤った結果が返ることはない。
  */
 export function resolveDisplayFor(
   root: DomainProject,
@@ -202,8 +205,7 @@ export function resolveDisplayFor(
   for (let i = 0; i < cache.length; i += 1) {
     const entry = cache[i]!;
     if (matches(entry, root, time, control)) {
-      // Promote to most-recently-used (move to the end) so the live generation, hit
-      // most often, is the last to be evicted.
+      // 最もよく参照される現在の世代が最後に追い出されるよう、末尾へ移動して最新利用扱いにする。
       if (i !== cache.length - 1) {
         cache.splice(i, 1);
         cache.push(entry);
@@ -219,10 +221,10 @@ export function resolveDisplayFor(
 }
 
 /**
- * Run the full pipeline for `(root, time, control)` — the EXACT computation
- * `committed-features` and `live-hit-test` each ran inline before the memo. Exposed
- * for tests that want the un-cached result; production code goes through
- * {@link resolveDisplayFor}.
+ * `(root, time, control)` に対してパイプライン全体を実行する。
+ * キャッシュ導入前に `committed-features` と `live-hit-test` がそれぞれインラインで実行していた
+ * 計算そのものである。キャッシュを通さない結果が必要なテスト向けに公開しており、
+ * 本番コードは {@link resolveDisplayFor} を経由する。
  */
 export function computeDisplayResolution(
   root: DomainProject,
@@ -232,9 +234,9 @@ export function computeDisplayResolution(
   const features = featuresAt(root, time);
   const vertices = verticesAt(root, time);
   const { areaFeatures, areaFeaturesById, forest } = areaStructureFor(features);
-  // With the same forest and vertex store, geometry entries already validated
-  // for that pair can also skip their subtree/vertex snapshot walk. A newly
-  // displayed or previously unvalidated entry still goes through validation.
+  // 同じフォレストと頂点ストアの組み合わせなら、すでに検証済みのジオメトリエントリはサブツリーと
+  // 頂点スナップショットの走査も省略できる。新しく表示されたエントリや未検証のエントリは、
+  // 引き続き検証を通す。
   const resolved = resolveDisplayControl(forest, vertices, control, geometryCache);
   const grabbable = buildGrabbable(features, resolved);
   const owners = vertexOwners(features, grabbable, vertices);
@@ -251,12 +253,12 @@ export function computeDisplayResolution(
 }
 
 /**
- * Which features expose their OWN grabbable vertices this frame: area features drawn
- * with their own real shape (verdict Real) plus every point / line (always drawn
- * directly). An aggregate-displayed area (verdict Aggregate) draws derived geometry
- * with no grabbable own vertices, and an omitted leaf is not drawn at all — so neither
- * contributes a vertex (Codex #2: 非表示頂点は拾わない). This is the EXACT set the live
- * hit-test built inline before bughunt3 moved it here (no behaviour change).
+ * このフレームで自身の掴める頂点を公開する地物の集合を作る。
+ * 自身の実形状で描画される面情報（判定が Real）と、すべての点情報・線情報（常に直接描画される）を
+ * 含める。集約表示される面情報（判定が Aggregate）は派生ジオメトリを描画して自身の掴める頂点を
+ * 持たず、省略された末端地物はそもそも描画されないため、どちらも頂点を提供しない（Codex #2: 非表示
+ * 頂点は拾わない）。bughunt3 でここへ移す前にリアルタイムの当たり判定がインラインで作っていた
+ * 集合そのものであり、振る舞いは変わらない。
  */
 function buildGrabbable(
   features: readonly Feature[],
@@ -275,20 +277,20 @@ function buildGrabbable(
 }
 
 /**
- * Is this line actually DRAWN this frame — i.e. would the renderer paint it? Mirrors
- * committed-features (all-or-nothing + ≥2 resolved vertices) so what-is-hit ==
- * what-is-drawn: an undrawn line contributes NO grabbable vertex.
+ * このフレームで線が実際に描画されるか（レンダラーが塗るか）を判定する。
+ * `committed-features` の条件（全頂点解決かつ解決済み頂点が 2 以上）と一致させ、
+ * 当たり判定の対象と描画される対象をそろえる。描画されない線は掴める頂点を提供しない。
  *
- * SINGLE SOURCE (教訓 5.30): both the vertex-owner build (here) and the live hit-test's
- * line-BODY probe (`live-hit-test.ts`, which imports this) decide「描かれる線か」through
- * this ONE predicate, so the draw/hit decision cannot drift.
+ * 単一の真実源（教訓 5.30）: 頂点所有マップの構築（ここ）と、リアルタイムの当たり判定の線本体判定
+ * （これをインポートする `live-hit-test.ts`）のどちらも、この 1 つの述語で「描かれる線か」を
+ * 決める。これにより描画と当たり判定の条件が食い違わない。
  *
- *   1. ALL-OR-NOTHING (bughunt 描画とヒットの不一致): committed-features drops the WHOLE
- *      line primitive when ANY vertexId is unresolved (resolvable=false). A line
- *      `[v1, missing, v2]` is NOT drawn, so none of its vertices/segments are hittable.
- *   2. MINIMUM VERTICES (bughunt 1頂点 line は描画されないのに掴める): a line needs ≥2
- *      resolved vertices to be a real polyline (FR-19). The「2頂点未満は描かない」rule is
- *      the SINGLE domain predicate `isDrawableLineVertexCount`.
+ * 1. 全頂点の解決が必須（bughunt 描画とヒットの不一致）: `committed-features` は `vertexId` が 1
+ *    つでも未解決（resolvable=false）なら線全体の描画要素を破棄する。
+ *    線 `[v1, missing, v2]` は描画されないため、その頂点や線分はどれも当たり判定の対象にならない。
+ * 2. 最小頂点数（bughunt 1頂点 line は描画されないのに掴める）: 線が有効な折れ線になるには解決済み
+ *    頂点が 2 以上必要である（FR-19）。「2頂点未満は描かない」という規則は、
+ *    ドメイン層の単一の述語 `isDrawableLineVertexCount` にある。
  */
 export function lineFullyResolved(
   vertexIds: readonly VertexId[],
@@ -303,19 +305,19 @@ export function lineFullyResolved(
 }
 
 /**
- * Collect every committed vertex's OWNING feature (`point.vertexId` / `line.vertexIds`
- * / leaf ring `vertexIds`), but ONLY for features whose ids are in `grabbable`. The
- * first owner encountered wins for a shared vertex — a shared vertex still selects A
- * real owner feature, which is all the U22 contract needs. Aggregates carry no own
- * vertices (their area is derived), so they contribute none even when present.
+ * 確定済みのすべての頂点の所有地物（`point.vertexId` / `line.vertexIds` / 末端地物リングの
+ * `vertexIds`）を収集する。ただし対象は ID が `grabbable` に含まれる地物だけである。
+ * 共有頂点では最初に見つかった所有地物が優先される。共有頂点でもいずれか 1 つの実在する所有地物を
+ * 選べればよく、U22 の仕様にはそれで足りる。集約地物は自身の頂点を持たない（形状は
+ * 派生される）ため、仮に存在しても収集しない。
  *
- * A LINE is additionally all-or-nothing (`lineFullyResolved`): a partially-corrupt
- * line whose render primitive is dropped contributes NO grabbable vertices — its
- * surviving endpoints must not stay selectable while invisible (bughunt 単一真実源:
- * committed-features と同じ全頂点解決チェック).
+ * 線情報はさらに全頂点解決が必須である（`lineFullyResolved`）。
+ * 一部が壊れて描画要素が破棄された線情報は掴める頂点を提供しない。
+ * 見えない線の残存端点が選択可能なまま残ってはならない（bughunt 単一真実源: `committed-features` と
+ * 同じ全頂点解決チェック）。
  *
- * EXPORTED for the live hit-test's per-frame default-control fallback and for tests;
- * production frames read the already-built `owners` off {@link DisplayResolution}.
+ * リアルタイムの当たり判定のフレームごとのデフォルト制御の代わりの処理やテストのために
+ * 公開している。本番フレームでは {@link DisplayResolution} の構築済み `owners` を読む。
  */
 export function vertexOwners(
   features: readonly Feature[],
@@ -333,8 +335,8 @@ export function vertexOwners(
         claim(f.vertexId, f.id);
         break;
       case FEATURE_KIND.Line:
-        // Mirror the renderer's all-or-nothing draw: a line with ANY unresolved
-        // vertex is not drawn, so none of its vertices are grabbable.
+        // レンダラーの全頂点解決の条件に合わせる。未解決の頂点が 1 つでもある線は描画されないため、
+        // どの頂点も掴めない。
         if (lineFullyResolved(f.vertexIds, vertices)) {
           for (const vid of f.vertexIds) claim(vid, f.id);
         }
@@ -345,7 +347,7 @@ export function vertexOwners(
         }
         break;
       default:
-        // Aggregate: no own vertices.
+        // 集約地物は自身の頂点を持たない。
         break;
     }
   }
@@ -353,17 +355,17 @@ export function vertexOwners(
 }
 
 /**
- * Drop every memoized bundle. The memo keys on input IDENTITY, so a stale entry can
- * never be served while the store holds new references — this exists ONLY for test
- * isolation (a test that asserts the un-cached recomputation count must start clean).
+ * キャッシュした結果をすべて破棄する。キーは入力の参照の同一性なので、ストアが新しい参照を
+ * 保持している限り古いエントリが返されることはない。この関数はテストの分離のためだけに存在する
+ * （キャッシュ無しの再計算回数を検証するテストがクリーンな状態から始められるようにするため）。
  */
 export function clearDisplayResolutionCache(): void {
   cache.length = 0;
   areaStructures = new WeakMap();
-  // Also drop the incremental geometry entries so a test asserting un-cached
-  // recomputation / union counts starts from a clean slate. Reset the recorded
-  // forest / store too, so the whole-cache fast path cannot match a stale generation
-  // and so the prior generation's objects are not retained (bughunt3).
+  // 増分ジオメトリキャッシュのエントリも破棄し、キャッシュ無しの再計算回数や和集合の回数を検証する
+  // テストがクリーンな状態から始められるようにする。記録済みのフォレストとストアもリセットし、
+  // キャッシュ全体を使う高速経路が古い世代に一致せず、前の世代のオブジェクトも
+  // 保持されないようにする（bughunt3）。
   geometryCache.entries = new Map();
   geometryCache.forest = undefined;
   geometryCache.store = undefined;
