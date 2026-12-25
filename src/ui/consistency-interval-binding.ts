@@ -49,6 +49,7 @@ import {
   valuesFromFeature,
 } from './property/index';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
+import { shareCornersInExtendedSpans } from '../domain/editing/extended-span-corners';
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import { extendedIntervalOf, laterDifferentParentOf } from './property/unend-confirm';
 import {
@@ -282,11 +283,15 @@ function editIntervalState(
       reason: deleted === undefined ? { code: 'noChange' } : { code: 'deleteChangesNothing', at: deleted.start },
     };
   }
+  // 延びた期間の角を、隣の面情報と同じ頂点にする（B673）。空打ちも確定もこの 1 本を通る。
+  const shared = shareCornersInExtendedSpans(root.histories, edited.histories, root.snapMarks, calendar);
+  const written: DomainRoot =
+    shared.snapMarks === root.snapMarks || shared.snapMarks === undefined
+      ? { ...root, histories: shared.histories }
+      : { ...root, histories: shared.histories, snapMarks: shared.snapMarks };
   return {
     ok: true,
-    finalState: intent.op===ANCHOR_INTERVAL_OP.Delete
-      ? pruneSelectionRenames({ ...root, histories: edited.histories })
-      : { ...root, histories: edited.histories },
+    finalState: intent.op === ANCHOR_INTERVAL_OP.Delete ? pruneSelectionRenames(written) : written,
     touched: [intent.featureId, ...edited.promoted, ...edited.restored.map((r) => r.featureId), ...edited.landRewritten],
     promoted: edited.promoted,
     cascaded: edited.cascaded,
