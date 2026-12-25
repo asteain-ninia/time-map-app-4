@@ -19,7 +19,7 @@ import { expect } from '@playwright/test';
 import { timePointYear } from '../../src/domain/time/time-point';
 import { ADD_STRINGS } from '../../src/ui/add/strings';
 import { verticesAt } from '../../src/ui/live-lookup';
-import { CZECH, OPS_SAMPLE_ID, OPS_YEAR, featureVertexIds, openOpsBase, saveAsForCheck, vertexIdNear } from './ops';
+import { CZECH, OPS_SAMPLE_ID, OPS_YEAR, featureVertexIds, openOpsBase, renamedVertexId, saveAsForCheck, vertexIdNear } from './ops';
 import { pickTool } from './edit-steps';
 import { recordScenario } from './recorder';
 import { expectSampleFileClean, featuresAtYear, readSavedSample, yearDigest } from './sample';
@@ -126,25 +126,28 @@ recordScenario('ops-snap', {
     expect(added, '描いた面').toBeDefined();
     const addedVertices = featureVertexIds(saved, OPS_YEAR, added!.id);
     expect(addedVertices, '描いた面の頂点の数').toHaveLength(BORDER.length + SOUTH.length);
-    const czechVertices = new Set(featureVertexIds(saved, OPS_YEAR, CZECH));
-    // 境の 4 つはチェコの頂点そのもの（同じ id）を使っている。南の 2 点は新しい頂点。
-    const borderIds = BORDER.map((at) => vertexIdNear(pristine, OPS_YEAR, at));
+    const czechBefore = featureVertexIds(pristine, OPS_YEAR, CZECH);
+    const czechAfter = featureVertexIds(saved, OPS_YEAR, CZECH);
+    const czechVertices = new Set(czechAfter);
+    // 引いた境の頂点は新しい番号になり、チェコの並びの同じ所に入る。ほかの頂点の並びは始まりと同じ。
+    const moveId = vertexIdNear(pristine, OPS_YEAR, MOVE);
+    const movedId = renamedVertexId(czechBefore, czechAfter, moveId);
+    expect(czechAfter, 'チェコの頂点の並び').toEqual(czechBefore.map((id) => (id === moveId ? movedId : id)));
+    // 境の 4 つは、描いた面とチェコが同じ頂点（同じ番号）を使っている。南の 2 点は新しい頂点。
+    const borderIds = BORDER.map((at) => vertexIdNear(pristine, OPS_YEAR, at)).map((id) => (id === moveId ? movedId : id));
     for (const [i, id] of borderIds.entries()) {
       expect(czechVertices.has(id), `境の ${i + 1} つ目はチェコの頂点`).toBe(true);
       expect(addedVertices, `境の ${i + 1} つ目を共有している`).toContain(id);
     }
     expect(addedVertices.filter((id) => czechVertices.has(id)), '共有した頂点は境の 4 つだけ').toHaveLength(BORDER.length);
-    // チェコの頂点の並びは始まりと同じ（頂点は増えも減りもしない）。
-    expect(featureVertexIds(saved, OPS_YEAR, CZECH), 'チェコの頂点の並び').toEqual(featureVertexIds(pristine, OPS_YEAR, CZECH));
     // 引いた頂点は 1950 年に北へ動いた（30 画素 ÷ 50 画素/度 ＝ 0.6 度ほど）。ほかの 3 つは動いていない。
     const before = verticesAt(pristine, timePointYear(OPS_YEAR)).byId;
     const now = verticesAt(saved, timePointYear(OPS_YEAR)).byId;
     const coordOf = (m: typeof now, id: string) => [...m.values()].find((v) => String(v.id) === id)?.coordinate;
-    const moveId = vertexIdNear(pristine, OPS_YEAR, MOVE);
-    const moved = coordOf(now, moveId);
+    const moved = coordOf(now, movedId);
     expect(moved?.lat ?? 0, '引いた頂点の緯度').toBeGreaterThan(MOVE.lat + 0.3);
     expect(Math.abs((moved?.lon ?? 0) - MOVE.lon), '引いた頂点の経度').toBeLessThan(0.2);
-    for (const id of borderIds.filter((x) => x !== moveId)) {
+    for (const id of borderIds.filter((x) => x !== movedId)) {
       expect(coordOf(now, id), `動かしていない境の頂点 ${id}`).toEqual(coordOf(before, id));
     }
     // 1949 年の姿は始まりと同じ（頂点の座標も含めて比べる）。

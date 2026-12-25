@@ -13,7 +13,7 @@
 
 import { expect } from '@playwright/test';
 
-import { CZECH, OPS_SAMPLE_ID, OPS_YEAR, featureVertexIds, openOpsBase, saveAsForCheck, vertexIdNear } from './ops';
+import { CZECH, OPS_SAMPLE_ID, OPS_YEAR, featureVertexIds, openOpsBase, renamedVertexId, saveAsForCheck, vertexIdNear } from './ops';
 import { recordScenario } from './recorder';
 import { expectSampleFileClean, readSavedSample, yearDigest } from './sample';
 import { unlockEditing, yearText } from './steps';
@@ -100,7 +100,7 @@ recordScenario('ops-vertex', {
     expect(before, '足した頂点は新しい頂点').not.toContain(addedId);
     // 引いた頂点は西へ動いた（50 画素 ÷ 50 画素/度 ＝ 1 度ほど）。
     const now = verticesAt(saved, timePointYear(OPS_YEAR)).byId;
-    const moved = [...now.values()].find((v) => String(v.id) === moveId);
+    const moved = [...now.values()].find((v) => String(v.id) === renamedVertexId(before, after, moveId));
     expect(moved?.coordinate.lon ?? 0, '引いた頂点の経度').toBeLessThan(MOVE.lon - 0.5);
     expect(Math.abs((moved?.coordinate.lat ?? 0) - MOVE.lat), '引いた頂点の緯度').toBeLessThan(0.2);
     // 前の年の姿は変わっていない（直したのは見ている 1950 年から。頂点の座標も含めて比べる）。

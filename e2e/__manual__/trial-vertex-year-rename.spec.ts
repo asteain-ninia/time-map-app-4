@@ -61,10 +61,14 @@ recordScenario('trial-vertex-year-rename', {
     await expect(page.getByTestId('timeline-current')).toHaveText('1500年');
     const report = await leafReport(page, { names: [NEW_NAME] });
     expect(report.entries.map((e) => e.id)).toEqual([SYNTHETIC_MOVE_IDS.westLand]);
-    const moved = (await committedVertices(page, SYNTHETIC_MOVE_IDS.westLand)).get(WEST_CORNER_ID);
-    expect(moved, '引いた頂点が 1500 年の形にある').toBeDefined();
+    // 頂点を動かすと新しい番号になる（技術方針 §6.13）。元の番号は形から消え、合成データに無い番号が 1 つ入る。
+    const vertices = await committedVertices(page, SYNTHETIC_MOVE_IDS.westLand);
+    expect([...vertices.keys()], '引いた頂点の元の番号').not.toContain(WEST_CORNER_ID);
+    const added = [...vertices].filter(([id]) => !id.startsWith('mv-'));
+    expect(added, '引いた頂点が 1500 年の形にある').toHaveLength(1);
+    const moved = added[0]![1];
     // 左へ 60px・下へ 45px 引いた（寄った後の縮尺はおよそ 6px/度）。元の位置から 3 度以上離れている。
-    expect(moved!.lon).toBeLessThan(WEST_CORNER.lon - 3);
-    expect(moved!.lat).toBeLessThan(WEST_CORNER.lat - 3);
+    expect(moved.lon).toBeLessThan(WEST_CORNER.lon - 3);
+    expect(moved.lat).toBeLessThan(WEST_CORNER.lat - 3);
   },
 });

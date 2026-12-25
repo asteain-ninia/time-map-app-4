@@ -440,24 +440,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       // **断ったら理由を出す（増分 3）**。現状は `return current` の無反応で、押しても
       // 何も起きず理由も出なかった（現状分析 C1 の最後の項）。可否は
       // `isInsideTerminal` 1 本が決め、名前はその結果を言葉にするためだけに引く。
-      // 同じ頂点へ 2 回続けて吸着させない（増分 3 のレビューで見つけた粗）。実データの
-      // 密度と 12px の許容では、隣を狙ったつもりで同じ頂点に付くことが起こりうる。
-      // 通すと **長さ 0 の辺**を持つ環ができ、自己交差の判定は素通りする。
-      const already =
-        proximity !== null &&
-        current.vertices.some((v) => v.sharedVertexId === proximity.vertexId);
-      // **線の道具では、始点へ戻る閉じた線だけを妨げない**（増分 3 の手直し D6。
-      // 2 回目の手直しで**始点だけ**に絞った）。同じ頂点を 2 回使うのを止めているのは
-      // 「長さ 0 の辺を持つ環」を作らないためで、線が自分の**始点**へ戻って輪になるのは
-      // それとは別の、正しい形である。途中の頂点への出戻りまで通すと、直前に打った点を
-      // もう一度押しただけで長さ 0 の辺ができる。
-      const reusesStart =
-        proximity !== null &&
-        current.tool === ADD_TOOL_KIND.Line &&
-        current.vertices.length >= 2 &&
-        current.vertices[0]?.sharedVertexId === proximity.vertexId;
-      const blocksReuse = already && !reusesStart;
-      if (blocksReuse) {
+      if (blocksSharedVertexReuse(current, proximity?.vertexId ?? null)) {
         setMessage(ADD_STRINGS.snapAlreadyUsed);
         setMessageSticky(false);
         return;
@@ -520,7 +503,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       // 予告（増分 3 / 設計書 §E.1 の V2）: **確定したらどこへ置かれるか**をカーソル移動の
       // たびに解く。共有相手が居るときだけ琥珀の輪が出る（`render/add-batch`）。
       // 供給元は R-tree 索引つきの当たり判定なので、1 移動あたりの費用は候補数に比例する。
-      const previewTool = sessionRef.current?.tool;
+      const current = sessionRef.current;
+      const previewTool = current?.tool;
       const proximity =
         suppressSnap || previewTool === undefined || !toolCanShare(previewTool)
           ? null
@@ -532,16 +516,18 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       // **いま押したらどうなるかを先に言う**（増分 3 の手直し B3）。カーソルが面の内側に
       // 乗っている間は、それが「入れ子を作ることになる」のか「断られる」のかを次の一手へ
       // 出す ―― 押してから断られるより、押す前に分かるほうが手数が少ない。
-      // 吸着の予告（琥珀の輪）より弱いので、吸着しているときは出さない。
-      const current = sessionRef.current;
+      // ただし使用済みの共有頂点だけは、吸着先があっても押すと断る。
+      // 置くときと同じ判定・文で、普通の吸着予告より優先して理由を出す。
       const hovering =
         proximity === null && current !== null && current.tool === ADD_TOOL_KIND.Face
           ? (terminalAt?.(raw) ?? null)
           : null;
       const hoverNotice =
-        hovering === null || hovering.onBoundary === true
-          ? null
-          : hoverName(hovering, isNestingInside(current!, hovering.featureId));
+        current !== null && blocksSharedVertexReuse(current, proximity?.vertexId ?? null)
+          ? ADD_STRINGS.snapAlreadyUsed
+          : hovering === null || hovering.onBoundary === true
+            ? null
+            : hoverName(hovering, isNestingInside(current!, hovering.featureId));
       // **押した場所についての案内**は、カーソルが動けば古いので捨てる（残すと
       // 「次の一手」欄を占領し続け、吸着の予告が出なくなる）。**確定を断った理由**は
       // 次の判断に使う文なので残す（K-7 / 教訓 5.12）。
@@ -789,6 +775,22 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
  */
 function toolCanShare(tool: AddToolKind): boolean {
   return tool !== ADD_TOOL_KIND.Point;
+}
+
+/**
+ * 面・線の作図で同じ共有頂点を再び使うことを断る判定。押す前の予告と
+ * 置くときの両方から使う。吸着していない点の形の妥当性は別の検査が見る。
+ *
+ * 線だけは2点以上を置いた後に始点へ戻って閉じられる。途中の頂点への
+ * 出戻りや、始点を1点だけ置いてもう一度押す操作は許さない（増分3 D6）。
+ */
+function blocksSharedVertexReuse(session: AddSession, vertexId: VertexId | null): boolean {
+  if (vertexId === null || !session.vertices.some((v) => v.sharedVertexId === vertexId)) {
+    return false;
+  }
+  return !(session.tool === ADD_TOOL_KIND.Line &&
+    session.vertices.length >= 2 &&
+    session.vertices[0]?.sharedVertexId === vertexId);
 }
 
 function rejectionToMessage(rejection: ShapeRejection): string {
