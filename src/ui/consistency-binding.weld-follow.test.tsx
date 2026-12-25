@@ -531,22 +531,30 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(redone.snapMarks).toEqual([MARK]);
   });
 
-  it('後の年に e を動かす: 先に削ってから動かしても、先に動かしてから削っても同じ記録で、A・B・C・D が一緒に動き隙間ができない', () => {
-    const forward = move(trimA(base()), D, 3000, [v('e', 11, 11)]);
-    const moved = move(base(), D, 3000, [v('e', 11, 11)]);
-    const reverse = trimA(moved);
-    expect(recordOf(reverse)).toEqual(recordOf(forward));
-    for (const owner of ['A', 'B', 'C', 'D']) expect(citedAt(reverse, owner, 3000)).toContain('e@11,11');
-    expect(citedAt(reverse, 'C', 2000)).toContain('e@10,10');
-    for (const year of [2000, 3000]) expect(overlapsAt(reverse, year)).toEqual([]);
+  it('削った後で、後の年に e を動かす: A・B・C・D が一緒に動き隙間ができない', () => {
+    const after = move(trimA(base()), D, 3000, [v('e', 11, 11)]);
+    for (const owner of ['A', 'B', 'C', 'D']) expect(citedAt(after, owner, 3000)).toContain('e@11,11');
+    expect(citedAt(after, 'C', 2000)).toContain('e@10,10');
+    for (const year of [2000, 3000]) expect(overlapsAt(after, year)).toEqual([]);
     const owners = ['A', 'B', 'C', 'D'];
-    expect(totalArea(reverse, owners, 3000)).toBeCloseTo(totalArea(reverse, owners, 2000), 6);
-    expect(issuesAfterReload(reverse)).toEqual([]);
+    expect(totalArea(after, owners, 3000)).toBeCloseTo(totalArea(after, owners, 2000), 6);
+    expect(issuesAfterReload(after)).toEqual([]);
   });
 
-  it('付け替えた C が e と一緒に後の年に動いて、別の面情報 F に重なる: ダイアログが C と F の組をもう一度出す（黙って重なった記録を作らない）', () => {
+  it('先に e だけを 3000 年に動かしてあると、A を削っても A と C は d のまま。3000 年の C は変わらず、A の角も動かない（B642）', () => {
+    const moved = move(base(), D, 3000, [v('e', 11, 11)]);
+    const after = trimA(moved);
+    expect(recordOf(after).find((h) => h.feature === 'C')).toEqual(recordOf(moved).find((h) => h.feature === 'C'));
+    for (const year of [2000, 3000]) {
+      expect(citedAt(after, 'A', year)).toContain('d@10,10');
+      expect(overlapsAt(after, year)).toEqual([]);
+    }
+    expect(after.snapMarks).toEqual(moved.snapMarks);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('e だけが動いた 3000 年の隙間に別の面情報 F が居る: C は d のまま動かないので、触っていない C と F の重なりを聞かない（B642）', () => {
     // 先に D が 3000 年に e を (11,11) へ動かしてあり、C と D の間に三角の隙間がある。F は 3000 年からその隙間に居る。
-    // A を削って C も e に付け替えると、C は 3000 年に e と一緒に (11,11) へ動き、F に重なる。
     const F = face('F', [['f0', 12, 10.2], ['f1', 16, 10.2], ['f2', 12, 10.8]]);
     const moved = move(project([history('A', 0, A), history('C', 0, C), history('D', 0, D), history('F', 3000, F)]), D, 3000, [v('e', 11, 11)]);
     expect(overlapsAt(moved, 3000)).toEqual([]);
@@ -557,9 +565,10 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     const again = applyToEnd(binding, proposal)(
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: B.feature.id, adjustFeatureId: asFeatureId('A') })),
     );
-    expect(again.status).toBe(PROCESS_STATUS.ConflictsPending);
-    if (again.status !== PROCESS_STATUS.ConflictsPending) throw new Error(again.status);
-    expect(again.conflicts.map((c) => c.id)).toEqual(['C__F']);
+    const after = committed(again).state;
+    expect(citedAt(after, 'C', 3000)).toEqual(citedAt(moved, 'C', 3000));
+    expect(overlapsAt(after, 3000)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
   });
 
   it('d を共有する面情報が 2 つ: どちらも e に付け替える', () => {
@@ -874,11 +883,11 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(totalArea(moved, owners, 3000)).toBeCloseTo(totalArea(after, owners, ADD_YEAR), 6);
   });
 
-  it('付け替えた面情報が e と一緒に後の年に動くと穴が外周の外へ出る: その組は付け替えず、確定した記録は読み込みの検査を通る（GPT の審査の指摘 6）', () => {
+  it('付け替えた面情報が e と一緒に後の年に動くと穴が外周の外へ出る: 付け替えず、削った A も穴と d を共有したまま、確定した記録は読み込みの検査を通る（GPT の審査の指摘 6）', () => {
     // C は 0〜40 の四角に 10〜30 の穴。穴の角 d は、穴の中の A（0〜2500 年）と共有する。P は 2500〜2800 年に穴の中に
     // 居て、同じ座標に別の頂点 e を持つ。面 E は 0 年から穴の中で e を角に持つ細い三角で、3000 年に e ごと C の外周の
     // 外へ移る（E はどの年もほかの面と重ならない）。
-    // P の開始を 2000 年へ前へ動かすと A と重なり、P を優先にして A を削ると d が e に揃う。C の穴も e に付け替えると、
+    // P の開始を 2000 年へ前へ動かすと A と重なり、P を優先にして A を削る。A の角 d と C の穴を e に付け替えると、
     // 3000 年に穴が外周を横切る（存続期間の編集の確定は、確定する形の輪の検査を通らない）。
     const cFeature = createLeafFeature(
       asFeatureId('C'),
@@ -921,7 +930,7 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
         begun.result.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('P'), adjustFeatureId: asFeatureId('A') })),
       ),
     ).state;
-    expect(ids(after, 'A', 2000)).toContain('e');
+    expect(ids(after, 'A', 2000)).toContain('d');
     expect(ids(after, 'C', 2000)).toContain('d');
     expect(ids(after, 'C', 3000)).toContain('d');
     expect(after.snapMarks).toBeUndefined();
@@ -955,6 +964,27 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(issuesAfterReload(after)).toEqual([]);
   });
 
+  it('削る面の別の輪が前から e を引いていて、e が 3000 年に動く: C は d のままで、3000 年の形が変わらない（B642）', () => {
+    // 上と同じ配置で、飛び地の輪の角 e が 3000 年に (1,1) へ動く。A はほかの輪で e を引いているので溶接の候補に残る。
+    const aFeature = createLeafFeature(
+      asFeatureId('A'),
+      createBasicAttributes('A', 0, 9999),
+      COLOR,
+      createShape([
+        createTerritoryRing(asRingId('r-A'), ['a0', 'a1', 'd', 'a3'].map((id) => asVertexId(id))),
+        createTerritoryRing(asRingId('r-A2'), ['e', 'n1', 'n2'].map((id) => asVertexId(id))),
+      ]),
+    );
+    const aVertices = [v('a0', -10, -10), v('a1', 0, -10), v('d', 0, 0), v('a3', -10, 0), v('e', 0, 0), v('n1', 8, 2), v('n2', 2, 8)];
+    const C2 = face('C', [['a1', 0, -10], ['c1', 10, -10], ['c2', 10, 0], ['d', 0, 0]]);
+    const B2 = face('B', [['e', 0, 0], ['b1', -8, -8], ['b2', -8, 0]]);
+    const aPiece = { feature: aFeature, vertices: aVertices };
+    const root = move(project([history('A', 0, aPiece), history('C', 0, C2)]), aPiece, 3000, [v('e', 1, 1)]);
+    const after = committed(addAndTrimOthers(root, B2, 2000)).state;
+    for (const year of [0, 2000, 3000]) expect(citedAt(after, 'C', year)).toEqual(citedAt(root, 'C', year));
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
   it('対照: 前から e だった角の続きは組にしない。d の輪が丸ごと消え、残った輪の e の角の隣がたまたま d の辺の上にあっても、C は d のまま', () => {
     // A は西の輪（原点の角 e）と東の輪（原点の角 d）を持ち、2 つの輪は原点から南へ同じ辺を別々の頂点で持つ（読み込みの
     // 検査は何も言わない）。C は東の輪の北で d と x1 を共有する。B は e に吸着して東の輪を丸ごと覆う。B を優先して A を
@@ -980,6 +1010,77 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(ids(after, 'C', 2000)).not.toContain('e');
     expect(after.snapMarks).toBeUndefined();
     expect(issuesAfterReload(after)).toEqual([]);
+  });
+});
+
+describe('相手の角が後の年に動く記録があるとき、同じ位置の角は付け替えない（B642）', () => {
+  // A（右）と B（左）は経度 10 の辺で接し、両端の角は同じ位置の別々の頂点。B は 3000 年に右の辺を経度 6 へ下げる。
+  // Z は 2000 年に、A と B の両方に重なる四角として足す。
+  const A = face('A', [['a0', 10, 0], ['a1', 20, 0], ['a2', 20, 10], ['a3', 10, 10]]);
+  const Bw = face('B', [['b0', 0, 0], ['b1', 10, 0], ['b2', 10, 10], ['b3', 0, 10]]);
+  const shrink = (root: DomainRoot): DomainRoot => move(root, Bw, 3000, [v('b1', 6, 0), v('b2', 6, 10)]);
+  const world = (): DomainRoot => shrink(project([history('A', 0, A), history('B', 0, Bw)]));
+  /** その年の面の、曲がり角だけの座標（辺の途中に入った頂点を除く。並びは最初の角の選び方によらない）。 */
+  const outline = (root: DomainRoot, owner: string, year: number): readonly string[] => {
+    const points = citedAt(root, owner, year).map((s) => s.split('@')[1]!.split(',').map(Number) as [number, number]);
+    return points
+      .filter(([x, y], i) => {
+        const [px, py] = points[(i + points.length - 1) % points.length]!;
+        const [nx, ny] = points[(i + 1) % points.length]!;
+        return Math.abs((x - px) * (ny - py) - (y - py) * (nx - px)) > 1e-6;
+      })
+      .map((c) => c.join(','))
+      .sort();
+  };
+  const YEARS = [0, 1000, 2000, 2999, 3000, 4000];
+  const expectSameLand = (before: DomainRoot, after: DomainRoot, owners: readonly string[]): void => {
+    for (const owner of owners) for (const year of YEARS) expect([owner, year, outline(after, owner, year)]).toEqual([owner, year, outline(before, owner, year)]);
+  };
+
+  it('残した A と B はどの年も形が変わらず、Z は A の角を引いたまま 3000 年も変わらない。取り消し・やり直しで書き置きごと戻る', () => {
+    const before = world();
+    const result = committed(addAndTrim(before, Z).result);
+    const after = result.state;
+    expectSameLand(before, after, ['A', 'B']);
+    expect(citedAt(after, 'Z', 2000)).toContain('a3@10,10');
+    expect(outline(after, 'Z', 3000)).toEqual(outline(after, 'Z', 2000));
+    expect(startsOf(after, 'A')).not.toContain(3000);
+    expect(after.snapMarks).toEqual(before.snapMarks);
+    for (const year of YEARS) expect(overlapsAt(after, year)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+    expect(result.command.undo(after).state).toBe(before);
+    expect(result.command.redo(before).state).toBe(after);
+  });
+
+  it('A が 3000 年に自分の歴史の錨を持つ: その記録の頂点の番号も座標も、角 a3 では変わらない', () => {
+    const before = move(world(), A, 3000, [v('a1', 21, 0)]);
+    const after = committed(addAndTrim(before, Z).result).state;
+    expectSameLand(before, after, ['A', 'B']);
+    expect(citedAt(after, 'A', 3000)).toContain('a3@10,10');
+    expect(startsOf(after, 'A').filter((year) => year >= 3000)).toEqual([3000]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('A と B が角だけで接し、B が 3000 年に別の場所へ移る', () => {
+    const B2 = face('B', [['b0', 0, 10], ['b1', 10, 10], ['b2', 10, 20], ['b3', 0, 20]]);
+    const before = move(project([history('A', 0, A), history('B', 0, B2)]), B2, 3000, [v('b0', 0, 14), v('b1', 10, 14), v('b2', 10, 24), v('b3', 0, 24)]);
+    const after = committed(addAndTrim(before, Z).result).state;
+    expectSameLand(before, after, ['A', 'B']);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('対照: 同じ 3000 年に A の角も B の角と同じ所へ動いているなら、付け替えて 2000 年は 1 つの共有頂点にする', () => {
+    const before = move(world(), A, 3000, [v('a0', 6, 0), v('a3', 6, 10)]);
+    const after = committed(addAndTrim(before, Z).result).state;
+    expectSameLand(before, after, ['A', 'B']);
+    expect(citedAt(after, 'A', 2000)).toContain('b2@10,10');
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('対照: B の角が後の年に動かないなら、これまでどおり A の角も B の角に付け替える', () => {
+    const after = committed(addAndTrim(project([history('A', 0, A), history('B', 0, Bw)]), Z).result).state;
+    expect(citedAt(after, 'A', 2000)).toContain('b2@10,10');
+    expect(citedAt(after, 'Z', 2000)).toContain('b2@10,10');
   });
 });
 

@@ -450,6 +450,34 @@ function trackStateAt(origin: VertexId, track: VertexTrack, at: TimePoint, calen
 }
 
 /**
+ * T に同じ点にある 2 つの頂点の組 `pairs`（`from` を `to` へ付け替えたい組）のうち、`to` が T より後ろで、`from` を残して
+ * 別の点へ動くもの（B642）。付け替えると、`from` を引く記録のその年の形が `to` に付いて変わる。`from` が先に（同じ年も）
+ * 別の点へ動いていれば、付け替えはその年の歴史の錨で止まるので、それより後の `to` の動きは数えない。番号だけが変わる
+ * 吸着し直しも、点が同じなら数えない。純粋。`later` は {@link vertexTracksAfter} へ渡す。
+ */
+export function pairsPartingLater<P extends { readonly from: VertexId; readonly to: Vertex }>(
+  histories: readonly FeatureHistory[],
+  marks: readonly SnapMark[],
+  pairs: readonly P[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+  later?: LaterBodies,
+): readonly P[] {
+  const tracksOf = (targets: readonly (readonly [VertexId, WorldCoordinate])[]) =>
+    vertexTracksAfter(histories, marks, new Map(targets), anchorTime, calendar, later);
+  const toTracks = tracksOf(pairs.map(({ to }) => [to.id, to.coordinate]));
+  const moving = pairs.filter(({ to }) => toTracks.has(to.id));
+  if (moving.length === 0) return [];
+  const fromTracks = tracksOf(moving.map(({ from, to }) => [from, to.coordinate]));
+  return moving.filter(({ from, to }) => {
+    const away = toTracks.get(to.id)!.moves.find((move) => !samePointAcrossSeam(move.coordinate, to.coordinate));
+    if (away === undefined) return false;
+    const fromAway = fromTracks.get(from)?.moves.find((move) => !samePointAcrossSeam(move.coordinate, to.coordinate));
+    return fromAway === undefined || compareTime(away.start, fromAway.start, calendar) < 0;
+  });
+}
+
+/**
  * その頂点が T から `at` の年までに持った id の列（T の id → 付け替え先の順。重複なし）。`at` より後に初めて
  * 現れる id は入れない（その id を別の吸着で先に引いている錨を、古い id へ巻き戻さないため。GPT の審査 4）。
  */
