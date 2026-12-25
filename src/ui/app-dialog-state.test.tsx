@@ -17,7 +17,7 @@ import { checkConsistency, NEVER_EXISTS_DETAIL, REPAIR_OPTION, serialize, type D
 import { createVertex } from '../domain/vertex';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { getCalendar } from '../domain/time/calendar';
-import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
+import { timePointYear, timePointYearMonth, timePointYearMonthDay } from '../domain/time/time-point';
 import { createAnchorIntervalCommandForRoot, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { LEDGER_STRINGS } from './discovery/strings';
 import { buildEmptyProject } from './file-ops/save-context';
@@ -1023,6 +1023,102 @@ describe('B170: Ctrl+G で開いた年の欄から Esc で抜ける', () => {
     await app.key('Enter');
     expect(app.store.getState().currentTime.year).toBe(1249);
     expect(app.store.getState().domain).toBe(before.domain);
+  });
+});
+
+describe('B583: 年の欄から年を移した後の打鍵', () => {
+  const yearField = (): HTMLInputElement =>
+    screen.getByLabelText(RAIL_STRINGS.jumpFieldYearLabel(RAIL_STRINGS.jumpFieldTitle), { exact: true });
+  /** 年の欄を押し、`text` を打って Enter。 */
+  const enterYear = async (app: AppBench, text: string): Promise<void> => {
+    act(() => yearField().focus());
+    act(() => {
+      fireEvent.change(yearField(), { target: { value: text } });
+    });
+    await app.key('Enter');
+  };
+  /** 欄に焦点が無く、V（選択）と「.」（1 年後）が効く。 */
+  const expectShortcutsWork = async (app: AppBench): Promise<void> => {
+    const { year } = app.store.getState().currentTime;
+    expect(yearField()).not.toHaveFocus();
+    expect(yearField()).toHaveValue(String(year));
+    await app.click('tool-edit.vertex');
+    act(() => (document.activeElement as HTMLElement).blur());
+    await app.key('v', { code: 'KeyV' });
+    expect(app.store.getState().activeTool).toBe(TOOL_ID.EditSelect);
+    await app.key('.', { code: 'Period' });
+    expect(app.store.getState().currentTime.year).toBe(year + 1);
+  };
+
+  it('Enter で移ったら欄から離れ、ショートカットが効く。見ている年を打ったときも同じ', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.key('g', { ctrlKey: true, code: 'KeyG' });
+    expect(yearField()).toHaveFocus();
+    await enterYear(app, '1200');
+    expect(app.store.getState().currentTime.year).toBe(1200);
+    await expectShortcutsWork(app);
+    await enterYear(app, '1201');
+    expect(yearField()).not.toHaveFocus();
+  });
+
+  it.each(['', '12x', '20000'])('移れなかったとき（%j）は、打った文字と一緒に欄に残る', async (text) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await enterYear(app, text);
+    expect(app.store.getState().currentTime.year).toBe(1150);
+    expect(yearField()).toHaveFocus();
+    expect(yearField()).toHaveValue(text);
+  });
+
+  it('描いている途中の面の確認で止まったら欄に残り、［破棄する］で移ったら離れる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-add.area');
+    for (const [lon, lat] of [[30, 15], [35, 15], [35, 25]] as const) await app.tap('add-input-layer', lon, lat);
+    await enterYear(app, '1200');
+    await app.click('add-draft-discard-no');
+    expect(app.store.getState().currentTime.year).toBe(1150);
+    expect(yearField()).toHaveFocus();
+    expect(yearField()).toHaveValue('1200');
+    await app.key('Enter');
+    await app.click('add-draft-discard-yes');
+    expect(app.store.getState().currentTime.year).toBe(1200);
+    await expectShortcutsWork(app);
+  });
+
+  // 右サイドバーの確認は、年が移ってから出る（［元の場所に戻る］は元の年へ移り直す）。
+  it.each([
+    ['draft-discard-confirm-confirm', 1200],
+    ['draft-discard-confirm-cancel', 1150],
+  ] as const)('右サイドバーの入力の確認に答えた後（%s）も、年の欄に焦点が戻らない', async (answer, year) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'a');
+    await draftName(app);
+    await enterYear(app, '1200');
+    await app.click(answer);
+    expect(app.store.getState().currentTime.year).toBe(year);
+    expect(yearField()).not.toHaveFocus();
+    expect(yearField()).toHaveValue(String(year));
+  });
+
+  it('月日を指定して［ジャンプ］を押したときも、ショートカットが効く', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('rail-ymd-button');
+    act(() => {
+      fireEvent.click(screen.getByLabelText(RAIL_STRINGS.jumpFieldMonthUnsetLabel(RAIL_STRINGS.jumpFieldTitle)));
+    });
+    act(() => {
+      fireEvent.change(
+        screen.getByLabelText(RAIL_STRINGS.jumpFieldMonthLabel(RAIL_STRINGS.jumpFieldTitle), { exact: true }),
+        { target: { value: '6' } },
+      );
+    });
+    act(() => screen.getByTestId('rail-jump').focus());
+    await app.click('rail-jump');
+    expect(app.store.getState().currentTime).toEqual(timePointYearMonth(1150, 6));
+    await expectShortcutsWork(app);
   });
 });
 

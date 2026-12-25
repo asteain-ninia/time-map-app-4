@@ -386,7 +386,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   );
 
   const jumpYear = useCallback(
-    (point: TimePoint): string | null => {
+    (point: TimePoint, onMoved: () => void): string | null => {
       // 断りの文は `useTimeline` の 1 本（`RAIL_STRINGS.outOfRange`）から来る ――
       // ここで組み立て直すと写しが 2 枚になる（教訓 5.44）。
       const message = t.outOfRangeMessage(point);
@@ -394,7 +394,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         refuse(message);
         return message;
       }
-      moveAnnounced(point);
+      moveAnnounced(point, onMoved);
       return null;
     },
     [t, refuse, moveAnnounced],
