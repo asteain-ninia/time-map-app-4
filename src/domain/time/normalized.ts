@@ -67,7 +67,7 @@ function gregorianLeapsToYearStart(year: number): number {
  *
  * グレゴリオ暦では O(1) で計算する。各年は `commonLen` 日にうるう年ごとに 1 日だけ加えた日数であり
  * （{@link daysInYear} を参照）、範囲内のうるう年の個数が閉じた式で求まるためである。
- * 独自のうるう年規則を持つ将来の独自歴では、代わりの処理として年ごとのループで正確に合計する。
+ * 独自のうるう年規則を持つ将来の独自暦では、代わりの処理として年ごとのループで正確に合計する。
  */
 function daysToYearStart(calendar: Calendar, year: number): number {
   if (year === 0) return 0;
@@ -75,7 +75,7 @@ function daysToYearStart(calendar: Calendar, year: number): number {
     const commonLen = calendar.commonMonthDays.reduce((sum, d) => sum + d, 0);
     return commonLen * year + gregorianLeapsToYearStart(year);
   }
-  // 代わりの処理: 独自歴向けに各年の日数を順に合計する（O(|year|)）。
+  // 代わりの処理: 独自暦向けに各年の日数を順に合計する（O(|year|)）。
   let days = 0;
   if (year > 0) {
     for (let y = 0; y < year; y++) {
