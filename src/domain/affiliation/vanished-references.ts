@@ -29,7 +29,7 @@ export function featureIdsInAnyAnchor(histories: readonly FeatureHistory[]): Rea
 /**
  * 消えた地物 `removed` への参照を、1 つの地物から両方向とも外す（教訓 5.21）。消えた地物を指す親を外し（直轄領なら
  * 直轄領の印も外す。B349。{@link withVanishedParentDetached}）、集約地物の下位領域の一覧からも消えた地物を外す。
- * 変わらなければ同じ参照を返す。全部の年からの削除の掃除（`deletion/sweep.ts`）と {@link scrubReferences} が通る
+ * 変わらなければ同じ参照を返す。全部の年からの削除（`deletion/bundle.ts`）と {@link scrubReferences} が通る
  * 1 本（教訓 §5.44）。純粋。
  */
 export function scrubFeatureReferences(feature: Feature, removed: ReadonlySet<FeatureId>): Feature {
@@ -81,8 +81,8 @@ function candidatesOfVanish(
  *
  * 地物がどの年からも消えうる確定が最後に通す: 所属変更・結合（空になった上位領域を切る処理）、重なりの解決
  * （全域を失った面と空になった上位領域を切る処理。修復の差し引きも同じ道）、存続期間の編集の
- * 連鎖、形を無くした地物の後始末、全部の年からの削除（`deletion/bundle.ts`。削除の掃除が上位領域の存在しない年まで
- * 参照を外すのは削除の対象だけで、連鎖で消える集約地物はその集約地物が居る時刻の中でしか外れないため）。消えた地物が無い・外す参照が無ければ `after` をそのまま返す（同じ参照）。比べるのは入れ替わった
+ * 連鎖、形を無くした地物の後始末、全部の年からの削除（`deletion/bundle.ts`。削除の対象と一緒に、記録ごと消える
+ * 上位領域への参照）。消えた地物が無い・外す参照が無ければ `after` をそのまま返す（同じ参照）。比べるのは入れ替わった
  * 系列だけなので、何も消えない確定では全部の記録を歩かない。純粋。
  */
 export function scrubReferencesToVanished(

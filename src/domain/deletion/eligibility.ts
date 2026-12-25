@@ -1,35 +1,32 @@
-// U31 deletion — delete-eligibility judgment, ACROSS ALL ANCHORS (FR-41).
+// U31 deletion — 削除の判定（全部の年を通して見る。FR-41）。
 //
 // FR-41: 面情報の削除は、全時刻を通じてその地物への上位/下位領域参照を持つ他地物が
 // 存在しないか、再編が許容される場合にのみ可能とする。
 //
-// 教訓 5.21 適用: 可否判定は全錨 (全時間軸) を横断し、上位/下位の双方向参照を各錨ごとに
-// 列挙する。単一時点・片方向だけの判定をしない (「ある時刻にだけ参照が残る」入力を弾く)。
+// 教訓 5.21 適用: 判定は全部の歴史の錨（全時間軸）を横断し、上位・下位の両方向の参照を錨ごとに
+// 列挙する。単一時点・片方向だけの判定をしない（「ある時刻にだけ参照が残る」入力を見落とさない）。
 //
-// 教訓 5.26「編集制約はコマンド確定前にも同じサービスで検証する」適用: 「再編許容」は、
-// 参照掃除＋連鎖剪定を適用した結果を U08 の不変条件検証 (`validateHierarchy`) に通して
-// 判定する。UI のボタン無効化だけでなく、コマンド確定前の最終ゲートでもこの同じ関数を
-// 呼ぶ (ショートカット/メニュー/直接呼び出し/undo・redo 経路からの不正削除を塞ぐ)。
+// 教訓 5.26「編集制約はコマンド確定前にも同じサービスで検証する」適用: 「再編許容」は、確定が書くのと同じ
+// 削除の後の記録（`bundle.ts` の `deleteFeatureFromHistories`）を、時刻ごとの「その時刻に存在する地物」に
+// 束ねて、U08 の不変条件の検査（`validateHierarchy`）に通して判定する。判定のための掃除の写しは持たない。
 //
-// 結果は構造化して返す (削除可能 / 拒否 + 拒否理由種別 + 関与地物 ID)。拒否理由は日本語
-// 通知文言 (messages.ts) とテスト可能な機械可読フィールド (this kind) の双方で扱える
-// (教訓 5.26 / FR-115)。
+// 結果は構造化して返す（削除可能 / 拒否 + 拒否理由の種別 + 関わる地物の ID）。拒否理由は日本語の文
+// （messages.ts）と、機械可読な値（this kind）の両方で扱える（教訓 5.26 / FR-115）。
 
+import { scrubReferences } from '../affiliation/vanished-references';
 import type { Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import { buildForest } from '../hierarchy/forest';
 import { createAggregateShapeMemo, validateHierarchy } from '../hierarchy/validate';
+import type { FeatureHistory } from '../persistence/serialize';
+import type { Calendar } from '../time/calendar';
 
-import { sweepDeletionState } from './sweep-state';
-import type { DeletionState } from './state';
+import { existingSlicesAtStarts } from './bundle';
 
 export const DELETE_REJECT = {
   /** The target feature is present in no anchor — nothing to delete (教訓 5.24). */
   NotFound: 'not-found',
-  /**
-   * Sweeping + chain-pruning the target cannot restore the domain invariants in
-   * some anchor (再編不能): the post-deletion state still violates U08's checks.
-   */
+  /** 再編不能: 削除の後の、どこかの時刻に存在する地物が、U08 の不変条件に触れる。 */
   ReorganizationImpossible: 'reorganization-impossible',
 } as const;
 
@@ -112,84 +109,62 @@ export function hasReferencesInAnchor(
 }
 
 /**
- * Judge whether deleting `targetId` is permitted, ACROSS ALL ANCHORS (FR-41).
+ * `targetId` の削除が許されるかを、全部の年を通して判定する（FR-41）。`before` は削除の前の記録、`after` は削除の後の
+ * 記録（`deleteFeatureFromHistories` の結果。確定が書くもの）。
  *
- * Rules:
- *   1. The target must exist in at least one anchor, else `NotFound` (教訓 5.24
- *      no-op guard surfaced as a verdict).
- *   2. If NO other feature references the target in ANY anchor → Allowed
- *      unconditionally (FR-41 first clause).
- *   3. Otherwise simulate the sweep + chain prune in EVERY anchor and validate the
- *      result with U08 (`validateHierarchy`, vertex store供給). If every anchor's
- *      post-deletion state passes → Allowed (再編許容). If any anchor still
- *      violates an invariant → Rejected(ReorganizationImpossible) with the
- *      violating ids (教訓 5.26: same service used pre-commit).
+ * 1. 対象が、削除の前のどの歴史の錨にも載っていなければ `NotFound`（教訓 5.24）。
+ * 2. どの歴史の錨でも、ほかの地物が対象を参照していなければ、無条件に許す（FR-41 の前段）。
+ * 3. 参照があれば、削除の後の記録を、歴史の錨の始まりの時刻ごとに「その時刻に存在する地物」に束ね
+ *    （`existingSlicesAtStarts`）、時刻ごとに U08 の検査（`validateHierarchy`。頂点の表つき）に掛ける。全部の時刻が
+ *    通れば許し（再編許容）、どこかで不変条件に触れれば `ReorganizationImpossible` と、触れた地物の ID を返す。
  *
- * The judgment never looks at a single time slice alone (受け入れ基準 1): "ある時刻
- * にだけ参照が残る" forces step-3 simulation over that anchor too.
+ * 検査に掛けるのは存在する地物だけである。下位領域を全て失った集約地物は、記録が残っていてもその年に存在しない
+ * （問 2。`hierarchy/existence.ts`）ので、「下位領域の無い集約地物」の違反にならない。存在しない地物への参照
+ * （下位領域の一覧の載りと所属）は、検査の前に外す。
  *
- * 掃除（{@link sweepDeletionState}）は、手順 3 に来たときだけ 1 回行う（実データで 1 回 19〜27ms）。
+ * `after` が `null`（削除の後の記録を組めなかった）のときは、手順 3 を調べられないので、許すと答える。
  */
 export function judgeDeletion(
-  state: DeletionState,
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[] | null,
   targetId: FeatureId,
+  calendar: Calendar,
 ): DeleteVerdict {
-  // 1. existence across全錨.
-  const existsSomewhere = state.anchors.some((a) =>
-    a.snapshot.features.some((f) => f.id === targetId),
-  );
+  // 削除の前にどこかの年の記録に載っている地物（対象を除く）。断面に居ない上位領域を指す記録は、その上位領域が
+  // ここに入っていれば壊れた所属と言わない（その年は読む側で最上位と読む。B191）。対象そのものを指す記録は
+  // 削除が外すはずなので、外れていなければ言う。
+  const presentInSomeYear = new Set<FeatureId>();
+  let existsSomewhere = false;
+  let referencedSomewhere = false;
+  for (const h of before) {
+    for (const e of h.series.entries) {
+      const features = e.anchor.snapshot.features;
+      for (const f of features) {
+        if (f.id === targetId) existsSomewhere = true;
+        else presentInSomeYear.add(f.id);
+      }
+      if (!referencedSomewhere && hasReferencesInAnchor(features, targetId)) referencedSomewhere = true;
+    }
+  }
   if (!existsSomewhere) {
     return { kind: DELETE_VERDICT.Rejected, reason: DELETE_REJECT.NotFound, featureIds: [targetId] };
   }
-
-  // 2. unconditional when no anchor references the target (either direction).
-  const referencedSomewhere = state.anchors.some((a) =>
-    hasReferencesInAnchor(a.snapshot.features, targetId),
-  );
-  if (!referencedSomewhere) {
+  if (!referencedSomewhere || after === null) {
     return { kind: DELETE_VERDICT.Allowed };
   }
 
-  // 3.再編許容: simulate sweep + prune per anchor and validate with U08.
-  const targets = new Set<FeatureId>([targetId]);
   const violating: FeatureId[] = [];
-  // 掃除は実行と同じ 1 か所（sweep-state.ts）で行う。束（その時刻の全系列）に載る錨は
-  // **束ごとに 1 回**、掃除後のその時刻の世界を検査する（所有者の裁定 2026-09-07: 錨 1 枚
-  // だけ見ると、子が自分の系列を持つ集約地物が「子が居ない」違反に見える）。束に載らない
-  // 錨は従来どおり錨 1 枚で検査する。
-  const { perAnchor, bundleSurvivors, keptAggregateIds } = sweepDeletionState(state, targets);
-  const collect = (validation: ReturnType<typeof validateHierarchy>): void => {
-    if (validation.ok) return;
-    for (const v of validation.violations) {
-      // 区間の途中で子が居るので剪定しなかった集約地物の、始まりの時刻の「子が居ない」形は
-      // 削除の前からあるもので、削除が作った違反ではない（増分 7 の手直し 2 回目）。
-      const head = v.featureIds[0];
-      if (head !== undefined && keptAggregateIds.has(head)) continue;
-      for (const id of v.featureIds) violating.push(id);
-    }
-  };
   // 形の検査は、時刻をまたいで下位領域の形が同じ集約地物の判定を使い回す（調べる範囲は同じ）。
   // 束は時刻ごとに 1 つあり、ほとんどの集約地物は隣の時刻と形が変わらない。
   const aggregateShapeMemo = createAggregateShapeMemo();
-  // 断面に居ない上位領域を指す記録は、その上位領域が削除の前にどこかの年に居たなら壊れた所属と言わない（その年は
-  // 読む側で最上位と読む。B191）。削除で全部の年から消える地物を指す記録は、削除の確定の最後の掃除が外す
-  // （`deletion/bundle.ts`）。削除の対象そのものを指す記録は掃除が外すはずなので、外れていなければ言う。
-  const presentInSomeYear = new Set<FeatureId>();
-  for (const a of state.anchors) for (const f of a.snapshot.features) presentInSomeYear.add(f.id);
-  presentInSomeYear.delete(targetId);
-  state.anchors.forEach((anchor, index) => {
-    if (state.bundling?.slots[index] !== undefined) return;
-    const swept = perAnchor[index];
-    if (swept === undefined) return;
-    collect(
-      validateHierarchy(swept.features, { vertexStore: anchor.snapshot.vertices, aggregateShapeMemo, presentInSomeYear }),
-    );
-  });
-  bundleSurvivors.forEach((survivors, k) => {
-    const bundle = state.bundling?.bundles[k];
-    if (survivors === undefined || bundle === undefined) return;
-    collect(validateHierarchy(survivors, { vertexStore: bundle.vertices(), aggregateShapeMemo, presentInSomeYear }));
-  });
+  for (const slice of existingSlicesAtStarts(after, calendar)) {
+    const features = slice.absentIds.size === 0 ? slice.features : scrubReferences(slice.features, slice.absentIds);
+    const validation = validateHierarchy(features, { vertexStore: slice.vertices(), aggregateShapeMemo, presentInSomeYear });
+    if (validation.ok) continue;
+    for (const v of validation.violations) {
+      for (const id of v.featureIds) violating.push(id);
+    }
+  }
   if (violating.length > 0) {
     return {
       kind: DELETE_VERDICT.Rejected,

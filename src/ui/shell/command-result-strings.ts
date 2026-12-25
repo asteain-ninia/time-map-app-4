@@ -37,8 +37,7 @@ export const COMMAND_LABEL_TEXT = {
   featureMove: '地物の移動',
   vertexAdd: '頂点の追加',
   vertexDelete: '頂点の削除',
-  // --- ドメイン側の 2 か所（`deleteFeature` / `recolor`） ---
-  domainDeleteFeature: '地物の削除',
+  // --- ドメイン側の 1 か所（`recolor`） ---
   domainRecolor: '自動配色',
   /** 表に無い label のときに出す、粗いが日本語の言い方。 */
   fallback: '編集',

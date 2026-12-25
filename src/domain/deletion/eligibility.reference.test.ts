@@ -1,66 +1,65 @@
 // 削除の判定（`judgeDeletion`）と、消す前に見せる影響の一覧の判定を、素直な組み方と比べる。
 //
-// 素直な組み方: 掃除のあとの世界（束ごと、束に載らない錨は錨ごと）を 1 つずつ、階層の検査と、
-// 集約地物の形の素直な検査（`hierarchy/naive-shape-check.ts`。下位領域の面を 1 つずつ足して和を作り、
+// 素直な組み方: 削除の後の記録を、歴史の錨の始まりの時刻ごとに `resolveAt` で引いて存在する地物に絞り、1 つずつ、
+// 階層の検査と、集約地物の形の素直な検査（`hierarchy/naive-shape-check.ts`。下位領域の面を 1 つずつ足して和を作り、
 // 前の世界の結果を使い回さない）に掛ける。
 // 本体が和の作り方を変え、時刻をまたいで形の判定を使い回しても、判定（可否・理由・地物 id の並び）が
-// 同じ文字列になることを見る。影響の一覧のほかの項目（頂点の数、最上位へ移る下位領域、消える
-// 集約地物）は形の検査を通らない。
+// 同じ文字列になることを見る。影響の一覧のほかの項目（頂点の数、最上位へ移る下位領域）は形の検査を通らない。
 
 import { describe, expect, it } from 'vitest';
 
-import type { Feature } from '../feature';
+import { scrubReferences } from '../affiliation/vanished-references';
+import { existingSlice, firstOwnerHistories, recordedSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { buildForest } from '../hierarchy/forest';
 import { naiveCheckAggregateShapes } from '../hierarchy/naive-shape-check';
 import { validateHierarchy, type HierarchyViolation } from '../hierarchy/validate';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
-import type { Vertex, VertexStore } from '../vertex';
+import type { Vertex } from '../vertex';
 
-import { deletionStateFromHistories } from './bundle';
+import { deleteFeatureFromHistories } from './bundle';
 import { DELETE_REJECT, DELETE_VERDICT, hasReferencesInAnchor, judgeDeletion, type DeleteVerdict } from './eligibility';
 import { aggregate, fid, history, leafTile, randomHistories, type EntrySpec } from './fixtures';
 import { describeDeletionImpact } from './impact';
-import type { DeletionState } from './state';
-import { sweepDeletionState } from './sweep-state';
 
 const calendar = getCalendar('gregorian');
 
-/** 素直な組み方の判定。 */
-function naiveJudge(state: DeletionState, targetId: FeatureId): DeleteVerdict {
-  if (!state.anchors.some((a) => a.snapshot.features.some((f) => f.id === targetId))) {
+/** 素直な組み方の判定。`after` は削除の後の記録。 */
+function naiveJudge(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[] | null,
+  targetId: FeatureId,
+): DeleteVerdict {
+  const anchors = before.flatMap((h) => h.series.entries.map((e) => e.anchor.snapshot.features));
+  if (!anchors.some((features) => features.some((f) => f.id === targetId))) {
     return { kind: DELETE_VERDICT.Rejected, reason: DELETE_REJECT.NotFound, featureIds: [targetId] };
   }
-  if (!state.anchors.some((a) => hasReferencesInAnchor(a.snapshot.features, targetId))) {
+  if (!anchors.some((features) => hasReferencesInAnchor(features, targetId)) || after === null) {
     return { kind: DELETE_VERDICT.Allowed };
   }
-  const { perAnchor, bundleSurvivors, keptAggregateIds } = sweepDeletionState(state, new Set([targetId]));
   const violating: FeatureId[] = [];
   // 断面に居ない上位領域は、削除の前にどこかの錨に居れば（削除の対象を除く）壊れた所属と言わない（B191）。
-  const presentInSomeYear = new Set<FeatureId>(
-    state.anchors.flatMap((a) => a.snapshot.features.map((f) => f.id)).filter((id) => id !== targetId),
-  );
-  const collect = (features: readonly Feature[], store: VertexStore): void => {
-    const violations: HierarchyViolation[] = [
-      ...validateHierarchy(features, { presentInSomeYear }).violations,
-      ...naiveCheckAggregateShapes(buildForest(features), store),
-    ];
-    for (const v of violations) {
-      const head = v.featureIds[0];
-      if (head !== undefined && keptAggregateIds.has(head)) continue;
-      for (const id of v.featureIds) violating.push(id);
+  const presentInSomeYear = new Set<FeatureId>(anchors.flatMap((features) => features.map((f) => f.id)).filter((id) => id !== targetId));
+  const first = firstOwnerHistories(after);
+  const seen = new Set<string>();
+  for (const h of first) {
+    for (const { start } of h.series.entries) {
+      const key = JSON.stringify(start);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const recorded = recordedSliceAt(first, start, calendar);
+      const slice = existingSlice(recorded);
+      const existing = new Set<FeatureId>(slice.features.map((f) => f.id));
+      const absent = new Set<FeatureId>(recorded.features.map((f) => f.id).filter((id) => !existing.has(id)));
+      const features = scrubReferences(slice.features, absent);
+      const violations: HierarchyViolation[] = [
+        ...validateHierarchy(features, { presentInSomeYear }).violations,
+        ...naiveCheckAggregateShapes(buildForest(features), sliceVertexStore(slice)),
+      ];
+      for (const v of violations) for (const id of v.featureIds) violating.push(id);
     }
-  };
-  state.anchors.forEach((anchor, index) => {
-    if (state.bundling?.slots[index] !== undefined) return;
-    const swept = perAnchor[index];
-    if (swept !== undefined) collect(swept.features, anchor.snapshot.vertices);
-  });
-  bundleSurvivors.forEach((survivors, k) => {
-    const bundle = state.bundling?.bundles[k];
-    if (survivors !== undefined && bundle !== undefined) collect(survivors, bundle.vertices());
-  });
+  }
   return violating.length > 0
     ? { kind: DELETE_VERDICT.Rejected, reason: DELETE_REJECT.ReorganizationImpossible, featureIds: [targetId, ...violating] }
     : { kind: DELETE_VERDICT.Allowed };
@@ -77,11 +76,11 @@ function targetsOf(histories: readonly FeatureHistory[]): FeatureId[] {
 
 /** 全部の地物を対象に、本体と素直な組み方の判定を比べる。判定の種類ごとの回数を返す。 */
 function expectSameVerdicts(histories: readonly FeatureHistory[], counts: Map<string, number>): void {
-  const { state } = deletionStateFromHistories(histories, calendar);
   for (const target of targetsOf(histories)) {
-    const expected = JSON.stringify(naiveJudge(state, target));
-    expect(JSON.stringify(judgeDeletion(state, target))).toBe(expected);
-    expect(JSON.stringify(describeDeletionImpact(state, target).verdict)).toBe(expected);
+    const after = deleteFeatureFromHistories(histories, target, calendar)?.histories ?? null;
+    const expected = JSON.stringify(naiveJudge(histories, after, target));
+    expect(JSON.stringify(judgeDeletion(histories, after, target, calendar))).toBe(expected);
+    expect(JSON.stringify(describeDeletionImpact(histories, after, target, calendar).verdict)).toBe(expected);
     const verdict = JSON.parse(expected) as { kind: string; reason?: string };
     const key = verdict.reason ?? verdict.kind;
     counts.set(key, (counts.get(key) ?? 0) + 1);

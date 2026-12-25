@@ -16,9 +16,9 @@ import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
-import { deletionStateFromHistories } from '../deletion/bundle';
+import { deleteFeatureFromHistories } from '../deletion/bundle';
+import { judgeDeletion, type DeleteVerdict } from '../deletion/eligibility';
 import { shareCorners } from '../deletion/fixtures';
-import { judgeDeletion } from '../deletion/eligibility';
 
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 
@@ -120,6 +120,13 @@ function movedUnderEndingParent(extraAnchor = true): DomainProject {
   return applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, timePointYear(3500)), calendar);
 }
 
+/** `id` の全部の年からの削除の判定（確定と同じ削除の後の記録で見る）。 */
+function verdictOf(root: DomainProject, id: string): DeleteVerdict {
+  const out = deleteFeatureFromHistories(root.histories, asFeatureId(id), calendar);
+  if (out === null) throw new Error(`${id} がどの年にも居ない`);
+  return judgeDeletion(root.histories, out.histories, asFeatureId(id), calendar);
+}
+
 describe('B191: 終わる上位領域の下へ移した後の、上位領域の居ない年の編集', () => {
   it('前提: 移した後の根は読み込みの検査を通る', () => {
     const next = movedUnderEndingParent();
@@ -143,8 +150,7 @@ describe('B191: 終わる上位領域の下へ移した後の、上位領域の�
 
   it('2: C を全部の年から消せる（削除が断られない）', () => {
     const next = movedUnderEndingParent();
-    const { state } = deletionStateFromHistories(next.histories, calendar);
-    const verdict = judgeDeletion(state, asFeatureId('C'));
+    const verdict = verdictOf(next, 'C');
     expect(verdict.kind === 'allowed' ? 'allowed' : JSON.stringify(verdict)).toBe('allowed');
   });
 
@@ -161,14 +167,12 @@ describe('B191: 終わる上位領域の下へ移した後の、上位領域の�
 
   it('2c: B の 3650 年の錨が無ければ、C の削除に注意が出ない（P の居ない年に始まる錨が要る）', () => {
     const next = movedUnderEndingParent(false);
-    const { state } = deletionStateFromHistories(next.histories, calendar);
-    const verdict = judgeDeletion(state, asFeatureId('C'));
+    const verdict = verdictOf(next, 'C');
     expect(verdict.kind === 'allowed' ? 'allowed' : JSON.stringify(verdict)).toBe('allowed');
   });
 
   it('2d: 参照の無い B の削除（手順 2 で無条件に許す）', () => {
     const next = movedUnderEndingParent();
-    const { state } = deletionStateFromHistories(next.histories, calendar);
-    expect(judgeDeletion(state, asFeatureId('B')).kind).toBe('allowed');
+    expect(verdictOf(next, 'B').kind).toBe('allowed');
   });
 });

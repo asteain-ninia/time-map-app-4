@@ -721,17 +721,9 @@ export {
   buildSnapshot,
 } from './editing/index';
 
-// U31: 面情報の削除と参照掃除・連鎖剪定 (FR-41 / FR-85). 削除可否の全錨横断判定、双方向
-// 参照掃除＋空集約の連鎖剪定 (不動点)、集約地物の自動消滅 (下位領域 0 個 = 結果状態,
-// 教訓 5.6)、不可分の削除コマンド (FR-73 / FR-94)、削除対象解決 (アクティブ→頂点文脈,
-// 教訓 5.4)、日本語拒否文言 (FR-115)。全て pure domain (技術方針 2.13)。
+// U31: 面情報の削除と参照の掃除 (FR-41 / FR-85). 削除可否の全錨横断判定、消す前の影響の数え上げ、
+// 削除対象解決 (アクティブ→頂点文脈, 教訓 5.4)、日本語拒否文言 (FR-115)。全て pure domain (技術方針 2.13)。
 export {
-  type DeletionState,
-  createDeletionState,
-  shouldAutoDisappear,
-  emptyAggregateIds,
-  type AnchorSweepResult,
-  sweepAndPruneAnchor,
   DELETE_REJECT,
   type DeleteRejectKind,
   DELETE_VERDICT,
@@ -749,10 +741,6 @@ export {
   type PartlyRemovedAggregate,
   type DeletionCascade,
   deletionCascadeBetween,
-  DELETE_FEATURE_COMMAND_KIND,
-  DELETE_FEATURE_COMMAND_LABEL,
-  createDeleteFeatureCommand,
-  isNoOpDeletion,
   MSG_DELETE_CONFIRM_TITLE,
   MSG_DELETE_CONFIRM_BODY,
   deleteRejectMessage,

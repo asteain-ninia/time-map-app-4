@@ -17,8 +17,6 @@ import type { Calendar } from '../time/calendar';
 import { timePointYear, timePointYearMonth } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
-import { createDeletionState, type DeletionState } from './state';
-
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
 
 export function fid(raw: string): FeatureId {
@@ -98,11 +96,6 @@ export function anchorOf(
   return createAnchor(asAnchorId(anchorId), createAnchorSnapshot(features, store));
 }
 
-/** A deletion state from a list of anchors. */
-export function stateOf(...anchors: readonly Anchor[]): DeletionState {
-  return createDeletionState(anchors);
-}
-
 /**
  * A simple 2-strip forest: aggregate `agg` over two adjacent gapless leaves
  * `a` (left) and `b` (right), so the aggregate's shape = union of children with no
@@ -178,6 +171,22 @@ export function eachInOwnSeries(histories: readonly FeatureHistory[], calendar: 
     }
   }
   return [...materializeOwnSeries(histories, guests, calendar).histories];
+}
+
+/**
+ * 時刻ごとの地物の並び `slices`（i 番目は 1000 + 100 i 年から。最後は終わりなし）を、地物ごとの自分の系列に分けた記録。
+ * 削除と判定の単体が、「その年の世界」を 1 枚ずつ書いて材料にする。
+ */
+export function ownSeriesOfSlices(
+  calendar: Calendar,
+  ...slices: readonly { readonly features: readonly Feature[]; readonly vertices: readonly Vertex[] }[]
+): FeatureHistory[] {
+  const owner = slices[0]?.features[0];
+  if (owner === undefined) return [];
+  return eachInOwnSeries(
+    [history(String(owner.id), slices.map((s, i) => ({ year: 1000 + i * 100, features: s.features, vertices: s.vertices })))],
+    calendar,
+  );
 }
 
 /** 種から決まる乱数（mulberry32）。 */

@@ -214,7 +214,17 @@ describe('knife proposal — mutation gaps', () => {
   it('a partner ring sharing only one endpoint of the cut edge yields no spec', () => {
     const start = asVertexId('v-start');
     const end = asVertexId('v-end');
-    const proposal = {
+    const { feature, store, result } = splitResult();
+    const assembled = assembleSplitProposal({
+      target: feature,
+      store: store.byId,
+      result,
+      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      nonInherited: { attributes: ATTRS, color: COLOR },
+      ids: freshIdPorts(),
+    });
+    const proposal: SplitEditProposal = {
+      ...assembled,
       sharedEdgeCuts: [
         {
           featureId: tid,
@@ -225,7 +235,7 @@ describe('knife proposal — mutation gaps', () => {
           cutCoordinate: c(5, 5),
         },
       ],
-    } as unknown as SplitEditProposal;
+    };
     const containers = new Map([
       ['ring:leaf-1:r0', [start, end, asVertexId('v-a')]],
       // Shares each endpoint separately but never the start-end edge itself.

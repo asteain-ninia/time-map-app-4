@@ -17,7 +17,6 @@
 // 載っていなければ「編集しました」と出るだけで、内部の識別子が画面に漏れることはない。
 
 import { RECOLOR_COMMAND_LABEL } from '../../domain/coloring/recolor-command';
-import { DELETE_FEATURE_COMMAND_LABEL } from '../../domain/deletion/command';
 
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './command-result-strings';
 
@@ -141,8 +140,7 @@ const COMMAND_LABEL_JA: Readonly<Record<string, string>> = {
   [UI_COMMAND_LABEL.FeatureMove]: COMMAND_LABEL_TEXT.featureMove,
   [UI_COMMAND_LABEL.VertexAdd]: COMMAND_LABEL_TEXT.vertexAdd,
   [UI_COMMAND_LABEL.VertexDelete]: COMMAND_LABEL_TEXT.vertexDelete,
-  // --- ドメイン側の 2 か所（定数経由で鍵を取る。直書きすると値がずれて漏れる） ---
-  [DELETE_FEATURE_COMMAND_LABEL]: COMMAND_LABEL_TEXT.domainDeleteFeature,
+  // --- ドメイン側の 1 か所（定数経由で鍵を取る。直書きすると値がずれて漏れる） ---
   [RECOLOR_COMMAND_LABEL]: COMMAND_LABEL_TEXT.domainRecolor,
 };
 

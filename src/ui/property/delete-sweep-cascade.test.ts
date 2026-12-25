@@ -1,10 +1,9 @@
 // 全部の年から削除の後始末と、区間を切った後に歴史を落とす判定（バグ狩り hunt7a の F8。B270）。
 //
-// F8: 国 Q（州 E・F）で E を隣の B と合体（結合）し、F を全部の年から削除すると、Q は下位領域を失う年から消えるが、
-//     削除の掃除はその年の歴史の錨から Q を外すだけで、中身の無い錨を Q の歴史に残していた。続けて E の歴史の錨を
-//     削除して Q の残りを切ると、区間を切った後に歴史を落とす判定が「錨が 0 本」で見ていたので、中身の無い錨だけの
-//     歴史が残り、保存の前の確認が「持ち主の居ない歴史」として保存を止めていた。
-//     - 削除の掃除は、形を無くす・所属変更・合体（結合）で下位領域を全て失う上位領域と同じく、前の錨に終わりを打つ。
+// F8: 国 Q（州 E・F）で E を隣の B と合体（結合）し、F を全部の年から削除してから、E の歴史の錨を削除すると、Q の
+//     歴史が中身の無い錨だけで残り、保存の前の確認が「持ち主の居ない歴史」として保存を止めていた。
+//     - 全部の年からの削除は、下位領域を全て失う年の Q の記録を切らない（形を無くす・所属変更と同じ。その年に存在
+//       しないことは読む側が決める）。中身の無い錨も作らない。
 //     - 区間を切った後に歴史を落とす所（存続期間の編集の連鎖・直轄領の切り・所属変更と合体の上位領域の切り・合体で
 //       消える地物の切り）は、持ち主の載る錨が残るかで判定する（`editing/ownerless-history.ts`）。
 //
@@ -317,20 +316,22 @@ describe('Q2-4: 下位領域の無い国の記録が残る連合', () => {
     expectGoneFrom1600(root, vanish(root, 'X', 1600), false);
   });
 
-  it('X を全部の年から削除すると、U は州 s が存在した 1500 年より前だけ残る', () => {
+  it('X を全部の年から削除すると、U は州 s の終わる 1500 年から存在しない', () => {
     const root = union();
     const after = del(root, 'X');
     expect(seriesOf(after, 'C')).toBe(seriesOf(root, 'C'));
-    // 1500 年は州の終わり。削除が剪定する連合の錨は 1600 年の 1 本だけ。
-    expect(seriesOf(after, 'U')).toBe('1000-1600{U}');
+    // U の記録は切らない。1500 年（州の終わり）から存在しないことは、読む側が決める。
+    expect(seriesOf(after, 'U')).toBe('1000{U} 1600{U}');
+    expect(existenceIntervals(existenceIndexOf(after.histories, calendar), fid('U'))).toEqual([{ start: Y(1000), end: Y(1500) }]);
+    expect(featuresAt(after, Y(1600)).map((f) => String(f.id))).toEqual(['Y']);
     expect(featureByIdAt(after, Y(1499), fid('U'))).toBeDefined();
     expect(featureByIdAt(after, Y(1500), fid('U'))).toBeUndefined();
     expect(seriesOf(after, 'X')).toBeUndefined();
   });
 });
 
-describe('一部の年の記録だけが消えた国と、その上の連合の一覧', () => {
-  it('州 p を全部の年から削除して国 M が 1750 年からだけ残るとき、連合 W の一覧にも M がその年から載る', () => {
+describe('一部の年だけ存在しなくなった国と、その上の連合', () => {
+  it('州 p を全部の年から削除して国 M が 1750 年からだけ存在するとき、連合 W の下位領域に数える M もその年から', () => {
     const n = leafTile('n', 0, 0, 10, 10, 'N');
     const p = leafTile('p', 20, 0, 10, 10, 'M');
     const q = leafTile('q', 40, 0, 10, 10);
@@ -345,10 +346,13 @@ describe('一部の年の記録だけが消えた国と、その上の連合の�
     ]);
     expectSaves(root);
     const after = del(root, 'p');
-    expect(seriesOf(after, 'M')).toBe('1750{M}');
-    const lists = after.histories.find((h) => h.featureId === fid('W'))?.series.entries
-      .map((e) => [e.start.year, e.anchor.snapshot.features.flatMap((f) => (f.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String) : []))]);
-    expect(lists).toEqual([[1000, ['N']], [1750, ['N', 'M']]]);
+    expect(seriesOf(after, 'M')).toBe('1000{M} 1750{M}');
+    expect(existenceIntervals(existenceIndexOf(after.histories, calendar), fid('M'))).toEqual([{ start: Y(1750), end: null }]);
+    // W の記録（一覧）は変えない。M を下位領域に数えるのは、M の存在する年だけ。
+    expect(seriesOf(after, 'W')).toBe('1000{W}');
+    expect(childrenAt(after, 'W', 1749)).toEqual(['N']);
+    expect(childrenAt(after, 'W', 1750)).toEqual(['M', 'N']);
+    expect(featureByIdAt(after, Y(1749), fid('M'))).toBeUndefined();
     expectSaves(after);
   });
 });
@@ -373,16 +377,16 @@ describe('F8 全部の年から削除の後に歴史の錨を削除しても、�
     expectSaves(after);
   });
 
-  it('全部の年から削除で下位領域を全て失う年から消える上位領域は、前の歴史の錨に終わりを打つ（形を無くす確定は記録を切らない）', () => {
+  it('全部の年から削除で下位領域を全て失う上位領域の記録は、形を無くす確定と同じく切れず、その年から存在しない', () => {
     const { root: merged, q } = qMergedAt2000();
     const existsIn = (root: DomainProject) => existenceIntervals(existenceIndexOf(root.histories, calendar), fid(q));
     // 対照: F を 2000 年に形を無くすと、Q の記録は切れずに続き（2000 年から下位領域の一覧が空になる）、2000 年から存在しない。
     const vanished = vanish(merged, 'F', 2000);
     expect(seriesOf(vanished, q)).toBe(`1000{${q}} 2000{${q}}`);
     expect(existsIn(vanished)).toEqual([{ start: Y(1000), end: Y(2000) }]);
-    // 全部の年から削除は、2000 年で記録を切る（2000 年に中身の無い歴史の錨を残さない）。存在する年は同じ。
+    // 全部の年から削除も同じ（2000 年に中身の無い歴史の錨を残さない）。
     const deleted = del(merged, 'F');
-    expect(seriesOf(deleted, q)).toBe(`1000-2000{${q}}`);
+    expect(seriesOf(deleted, q)).toBe(`1000{${q}} 2000{${q}}`);
     expect(existsIn(deleted)).toEqual([{ start: Y(1000), end: Y(2000) }]);
   });
 
@@ -406,8 +410,7 @@ describe('F8 全部の年から削除の後に歴史の錨を削除しても、�
     expectSaves(after);
   });
 
-  // 次の 2 本は、上の削除の直し（前の錨に終わりを打つ）の前に削除の掃除が残していた形（Q の 2000 年の中身の無い歴史の錨）を
-  // 手で組む。読み込みの検査は何も言わない形で、今の画面の操作では作れないが、区間を切った後に歴史を落とす判定が
+  // 次の 2 本は、上位領域 Q の歴史に 2000 年の中身の無い歴史の錨が残った形を手で組む。読み込みの検査は何も言わない形で、今の画面の操作では作れないが、区間を切った後に歴史を落とす判定が
   // 持ち主の載る錨で見ていることを確かめる。
   /** 国 Q（州 E だけ。1000〜2000 年）。Q の歴史は 1000 年の錨と、2000 年の中身の無い錨。 */
   function qWithEmptyAnchor(): DomainProject {
@@ -470,9 +473,8 @@ function nested(opts: {
 }
 
 /**
- * その年に存在する集約地物 `id` の、存在する下位領域（並べ替え済み）。その年に存在しなければ undefined。削除は下位領域の
- * 居なくなった上位領域の記録を切り、形を無くす確定は切らない（一覧に載ったまま、その年に存在しないと読む）ので、
- * 記録の一覧でなく存在する下位領域で比べる。
+ * その年に存在する集約地物 `id` の、存在する下位領域（並べ替え済み）。その年に存在しなければ undefined。存在しない
+ * 地物も記録の一覧には載ったままなので、存在する下位領域で比べる。
  */
 function childrenAt(root: DomainProject, id: string, year: number): string[] | undefined {
   const features = featuresAt(root, Y(year));

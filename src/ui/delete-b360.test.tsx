@@ -1,4 +1,4 @@
-// B360: 休眠した集約地物の記録は残すが、上位領域の一覧と食い違わせない。
+// B360: 全部の年から削除の後、下位領域の居ない年の集約地物の記録は残すが、上位領域の一覧と食い違わせない。
 import { describe, expect, it } from 'vitest';
 
 import { aggregate, history, leafTile, fid } from '../domain/deletion/fixtures';
@@ -51,26 +51,41 @@ function children(root: DomainProject, id: string, year: number) {
   return f?.kind === FEATURE_KIND.Aggregate ? f.childIds : undefined;
 }
 
+/** その年に存在する集約地物 `id` の、存在する下位領域（並べ替え済み）。その年に存在しなければ undefined。 */
+function existingChildren(root: DomainProject, id: string, year: number) {
+  const features = featuresAt(root, timePointYear(year));
+  if (features.find((f) => f.id === id)?.kind !== FEATURE_KIND.Aggregate) return undefined;
+  return features.filter((f) => f.parentId === id).map((f) => f.id).sort();
+}
+
 function ids(root: DomainProject, year: number) {
   return featuresAt(root, timePointYear(year)).map((f) => f.id).sort();
 }
 
 describe('B360 全部の年から削除の後の集約地物の所属', () => {
   for (const extraLevel of [false, true]) {
-    it(extraLevel ? '上位領域がさらに一段あっても一覧を揃える' : '5地物・9錨の休眠した上位領域を一覧に戻す', () => {
+    it(extraLevel ? '上位領域がさらに一段あっても一覧を揃える' : '5 地物・9 錨。下位領域の居ない年の上位領域の記録は、上位領域の一覧と食い違わない', () => {
       const before = reopen(world(extraLevel));
       expect(before.histories.flatMap((h) => h.series.entries)).toHaveLength(extraLevel ? 10 : 9);
       expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
       expect(checkBeforeSave(before, CAL)).toEqual([]);
       const cmd = createDeleteFeatureCommandForRoot(before, fid('c'))!;
       const after = cmd.execute(before).state;
-      expect(children(after, 'P', 1200)).toEqual([]);
       const upper = extraLevel ? 'R' : 'P';
       expect(children(after, 'U', 1200)).toEqual(['b', upper]);
       if (extraLevel) expect(children(after, 'R', 1200)).toEqual(['P']);
       expect(children(after, 'P', 1400)).toEqual(['S']);
-      expect(children(after, 'P', 1000)).toEqual([]);
-      expect(children(after, 'P', 1399)).toEqual([]);
+      // 1400 年より古い年の S と P は、記録（一覧も）が残るが存在しない。U の下位領域に数えるのは b だけ。
+      for (const year of [1000, 1200, 1399]) {
+        expect(children(after, 'S', year)).toEqual([]);
+        expect(children(after, 'P', year)).toEqual(['S']);
+        expect(existingChildren(after, 'P', year)).toBeUndefined();
+      }
+      expect(existingChildren(after, 'U', 1000)).toBeUndefined();
+      expect(existingChildren(after, 'U', 1200)).toEqual(['b']);
+      expect(existingChildren(after, 'U', 1399)).toEqual(['b']);
+      expect(existingChildren(after, 'U', 1400)).toEqual([upper]);
+      expect(existingChildren(after, 'P', 1400)).toEqual(['S']);
       expect(after.histories.find((h) => h.featureId === 'U')?.series.entries.map(({ start, end }) => ({ start, end })))
         .toEqual(before.histories.find((h) => h.featureId === 'U')?.series.entries.map(({ start, end }) => ({ start, end })));
       expect(ids(after, 1000)).toEqual([]);

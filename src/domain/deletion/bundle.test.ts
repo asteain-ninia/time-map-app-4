@@ -7,7 +7,7 @@
 //   3. 関係の無い地物を消しても、子が自分の系列を持つ集約地物は消えない。
 //   4. 消える親を指していた「自分の系列を持つ子」の parentId も同じ操作で外れる
 //      （教訓 5.21。以前は子の錨に親が居ないので掃除されず、保存前検査で止まった）。
-//   5. 子を本当に全部失った集約地物は、これまでどおり連鎖して消える（FR-35）。
+//   5. 子を本当に全部失った集約地物は、連鎖して消える（FR-35）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -19,6 +19,7 @@ import {
   toAffiliationEditProposal,
 } from '../editing/apply-affiliation-proposal';
 import { createLeafFeature, FEATURE_KIND, type Feature } from '../feature';
+import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import { createIdGeneratorState } from '../id-generator';
 import type { FeatureId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
@@ -29,10 +30,10 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
-import { deleteFeatureFromHistories, deletionStateFromHistories, settlePartlyVanished } from './bundle';
+import { deleteFeatureFromHistories, existingSlicesAtStarts } from './bundle';
 import { deletionCascadeBetween, REMAINING_SIDE, type DeletionCascade } from './cascade';
+import { DELETE_VERDICT, type DeleteVerdict } from './eligibility';
 import { describeDeletionImpact } from './impact';
-import { judgeDeletion, DELETE_VERDICT } from './eligibility';
 import { aggregate, anchorOf, eachInOwnSeries, fid, history, leafTile } from './fixtures';
 
 const calendar = getCalendar('gregorian');
@@ -121,6 +122,20 @@ function deleteOrThrow(root: DomainProject, id: FeatureId): DomainProject {
   return { ...root, histories: out.histories };
 }
 
+/** 確定と同じ 1 本で削除した結果で数えた、削除の判定（画面の予告と同じ呼び方）。 */
+function verdictOfDeleting(histories: readonly FeatureHistory[], id: FeatureId): DeleteVerdict {
+  const out = deleteFeatureFromHistories(histories, id, calendar);
+  if (out === null) throw new Error('no-op deletion');
+  return describeDeletionImpact(histories, out.histories, id, calendar).verdict;
+}
+
+/** `id` が存在する年の区間（「開始-終了」。終わりなしは終了が空）。 */
+function existsIn(histories: readonly FeatureHistory[], id: string): string[] {
+  return existenceIntervals(existenceIndexOf(histories, calendar), fid(id)).map(
+    (iv) => `${String(iv.start.year)}-${iv.end === null ? '' : String(iv.end.year)}`,
+  );
+}
+
 /** 確定と同じ 1 本で削除した結果から数えた、対象のほかに居なくなる集約地物。 */
 function cascadeOfDeleting(histories: readonly FeatureHistory[], id: FeatureId): DeletionCascade {
   const out = deleteFeatureFromHistories(histories, id, calendar);
@@ -142,9 +157,7 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
       history('X', [{ year: 1000, features: [x.feature], vertices: x.vertices }]),
       history('Y', [{ year: 1000, features: [y.feature], vertices: y.vertices }]),
     ];
-    const { state } = deletionStateFromHistories(histories, calendar);
-    const impact = describeDeletionImpact(state, fid('X'));
-    expect(impact.verdict.kind).toBe(DELETE_VERDICT.Allowed);
+    expect(verdictOfDeleting(histories, fid('X')).kind).toBe(DELETE_VERDICT.Allowed);
     expect(cascadeOfDeleting(histories, fid('X'))).toEqual({ autoRemovedIds: [], partlyRemoved: [] });
   });
 
@@ -170,8 +183,7 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
       history('q', [{ year: 1200, features: [q.feature], vertices: q.vertices }]),
       history('X', [{ year: 1000, features: [x.feature], vertices: x.vertices }]),
     ];
-    const { state } = deletionStateFromHistories(histories, calendar);
-    expect(judgeDeletion(state, fid('X')).kind).toBe(DELETE_VERDICT.Allowed);
+    expect(verdictOfDeleting(histories, fid('X')).kind).toBe(DELETE_VERDICT.Allowed);
   });
 
   it('消える連合を指す直轄領は、存在しなかった年の記録からも所属と直轄領の印が外れる', () => {
@@ -186,10 +198,8 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
       history('U', [{ year: 1500, features: [aggregate('U', ['X'])], vertices: [] }]),
       history('X', [{ year: 1500, features: [x.feature], vertices: x.vertices }]),
     ];
-    const { state } = deletionStateFromHistories(histories, calendar);
-    const first = state.bundling?.bundles[0];
-    expect(first?.features).toEqual([]);
-    expect(first?.vertices().byId.size).toBe(0);
+    // 前提: U の居ない 1000 年には、直轄領 D は存在しない。
+    expect(existsIn(histories, 'D')).toEqual([]);
     const after = deleteFeatureFromHistories(histories, fid('X'), calendar);
     expect(after?.histories.map((h) => h.featureId)).toEqual([d.id]);
     const released = after?.histories[0]?.series.entries[0]?.anchor.snapshot.features[0];
@@ -269,14 +279,13 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
 
   it('影響の一覧と判定も束で数える（行き先の集約地物を「自動で消える」と言わない）', () => {
     const moved = moveAB(nestedRoot(), parentExisting(fid('Q')));
-    const { state } = deletionStateFromHistories(moved.histories, calendar);
     expect(cascadeOfDeleting(moved.histories, fid('P')).autoRemovedIds).not.toContain(fid('Q'));
     // 束で見れば Q は子を持つので、「再編できない」の警告にもならない。
-    expect(judgeDeletion(state, fid('P')).kind).toBe(DELETE_VERDICT.Allowed);
+    expect(verdictOfDeleting(moved.histories, fid('P')).kind).toBe(DELETE_VERDICT.Allowed);
   });
 });
 
-describe('集約地物の剪定は、その錨の区間のどの時点でも子が居ないときだけ（増分 7 の手直し 2 回目）', () => {
+describe('集約地物の記録を落とすのは、どの年にも子が居ないときだけ', () => {
   /**
    * 連邦 F の錨は 1100 年から（開始年を前へ直した形）。子 a・b は 1200 年から F の子
    * （自分の系列）。関係の無い Z と W を置く。F の錨の始まりの時刻（1100 年）には子が居ない。
@@ -328,9 +337,8 @@ describe('集約地物の剪定は、その錨の区間のどの時点でも子�
     expect(parentAt(after.histories, fid('a'), 1200)).toBe(fid('F'));
     expect(parentAt(after.histories, fid('b'), 1300)).toBe(fid('F'));
     // 影響の一覧も「自動で消える」と言わず、判定も通す（削除の前からある形を削除のせいにしない）。
-    const { state } = deletionStateFromHistories(root.histories, calendar);
     expect(cascadeOfDeleting(root.histories, fid('Z')).autoRemovedIds).not.toContain(fid('F'));
-    expect(judgeDeletion(state, fid('Z')).kind).toBe(DELETE_VERDICT.Allowed);
+    expect(verdictOfDeleting(root.histories, fid('Z')).kind).toBe(DELETE_VERDICT.Allowed);
   });
 
   it('区間の途中から子が居る連邦の、途中から入った子を消すと、もう子の居ない連邦は消える', () => {
@@ -364,11 +372,13 @@ describe('削除の影響: 一部の年からだけ消える集約地物を「�
     expect(cascade.partlyRemoved).toEqual([{ featureId: fid('F'), remains: REMAINING_SIDE.Older }]);
     const out = deleteFeatureFromHistories(histories, fid('b'), calendar)!;
     expect(parentAt(out.histories, fid('a'), 1300)).toBe(fid('F'));
-    expect(parentAt(out.histories, fid('F'), 1500)).toBeNull();
+    // F の記録は切らない。1400 年から存在しないことは、読む側が決める。
+    expect(existsIn(out.histories, 'F')).toEqual(['1200-1400']);
+    expect(effectiveAt(out.histories, timePointYear(1500)).features.map((f) => f.id)).toEqual([fid('F')]);
   });
 });
 
-it('B177: 一部の年から消えた集約地物だけを上位領域の一覧から外す', () => {
+it('一部の年から居なくなる集約地物は、上位領域の一覧に載ったまま、その年は存在する下位領域に数えない', () => {
   const a = leafTile('a', 0, 0, 10, 10, 'F');
   const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
   const c = leafTile('c', 20, 0, 10, 10, 'U', [b]);
@@ -393,7 +403,11 @@ it('B177: 一部の年から消えた集約地物だけを上位領域の一覧�
     return found?.kind === FEATURE_KIND.Aggregate ? found.childIds : undefined;
   };
   expect(idsAt(1300)).toEqual([fid('F'), fid('c')]);
-  expect(idsAt(1500)).toEqual([fid('c')]);
+  expect(idsAt(1500)).toEqual([fid('F'), fid('c')]);
+  expect(existsIn(after.histories, 'F')).toEqual(['1000-1400']);
+  const existingAt1400 = existingSlicesAtStarts(after.histories, calendar)[1];
+  expect(existingAt1400?.features.map((f) => f.id)).toEqual([fid('U'), fid('c')]);
+  expect([...(existingAt1400?.absentIds ?? [])]).toEqual([fid('F')]);
   expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
 });
 
@@ -420,15 +434,14 @@ describe('B308: 持ち主と錨の id に区切りの文字が入っても別の
       },
       { featureId: fid('T'), series: { entries: [entry('anchor-T', [target.feature], target.vertices)] } },
     ];
-    // 掃除で何も消えていない（前後が同じ）なら、後始末も何も変えない。
-    const out = settlePartlyVanished(histories, histories, fid('T'), calendar);
+    const out = deleteOrThrow({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP }, fid('T')).histories;
     const u = out
       .flatMap((h) => h.series.entries)
       .flatMap((e) => e.anchor.snapshot.features)
       .find((f) => f.id === fid('U'));
     expect(u?.kind).toBe(FEATURE_KIND.Aggregate);
     expect(u?.kind === FEATURE_KIND.Aggregate ? u.childIds : []).toEqual([fid('P')]);
-    expect(out).toEqual(histories);
+    expect(out).toEqual(histories.filter((h) => h.featureId !== fid('T')));
   });
 });
 
@@ -472,7 +485,7 @@ describe('B294: 年によって別の上位領域の唯一の下位領域であ�
   });
 });
 
-describe('B361: 同じ持ち主の系列が 2 本あるとき、削除の束は先の系列だけを判定の世界にする', () => {
+describe('B361: 同じ持ち主の系列が 2 本あるとき、削除の判定は先の系列だけを読む', () => {
   it('2 本目にだけ居る下位領域は、集約地物を存在させる材料にならない', () => {
     const cFirst = leafTile('c', 0, 0, 10, 10);
     const cSecond = leafTile('c', 20, 0, 10, 10, 'P');
@@ -483,12 +496,10 @@ describe('B361: 同じ持ち主の系列が 2 本あるとき、削除の束は�
       history('c', [{ year: 1000, features: [cSecond.feature], vertices: cSecond.vertices }]),
       history('Z', [{ year: 1000, features: [z.feature], vertices: z.vertices }]),
     ];
-    const { state } = deletionStateFromHistories(histories, calendar);
-    const bundle = state.bundling!.bundles[0]!;
+    const [slice] = existingSlicesAtStarts(histories, calendar);
     // 判定の世界は先の系列だけ（P は数えられる下位領域が居ないので存在しない）。
-    expect(bundle.features.map((f) => f.id)).toEqual([fid('c'), fid('Z')]);
-    // 書き戻しの記録は全系列のまま（2 本目の掃除が届く）。
-    expect(bundle.recorded?.map((f) => f.id)).toEqual([fid('P'), fid('c'), fid('c'), fid('Z')]);
+    expect(slice?.features.map((f) => f.id)).toEqual([fid('c'), fid('Z')]);
+    expect([...(slice?.absentIds ?? [])]).toEqual([fid('P')]);
   });
 
   it('重複した id そのものを消すと 2 本とも消え、2 本目の参照も掃除される', () => {

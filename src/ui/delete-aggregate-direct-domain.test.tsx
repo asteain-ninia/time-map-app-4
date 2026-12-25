@@ -5,7 +5,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { resolveAt } from '../domain/anchor-series';
-import { describeDeletionImpact, deletionStateFromHistories } from '../domain/deletion/index';
 import { FEATURE_KIND, type Feature } from '../domain/feature';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
 import { forecastDeleteForRoot } from './delete-forecast';
@@ -78,9 +77,8 @@ describe('集約地物を全部の年から削除すると、その直轄領は�
   });
 
   it('削除の前の影響の一覧は、直轄領も最上位へ移る下位領域に数える', () => {
-    const { state } = deletionStateFromHistories(ROOT.histories, calendar);
-    const impact = describeDeletionImpact(state, F('C'));
+    const { impact, cascade } = forecastDeleteForRoot(ROOT, F('C'));
     expect([...impact.promotedChildIds].map(String).sort()).toEqual(['D', 'E']);
-    expect(forecastDeleteForRoot(ROOT, F('C')).cascade).toEqual({ autoRemovedIds: [], partlyRemoved: [] });
+    expect(cascade).toEqual({ autoRemovedIds: [], partlyRemoved: [] });
   });
 });
