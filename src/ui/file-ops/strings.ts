@@ -111,6 +111,9 @@ export const OVERWRITE_STRINGS = {
   cancel: 'キャンセル',
   /** 状態行に出す結果（成功）。 */
   saved: (fileName: string): string => `保存しました（${fileName}）`,
+  /** 状態行に出す結果（保存はできたが、バックアップの世代を作れなかった。B612）。 */
+  savedWithoutBackup: (fileName: string): string =>
+    `保存しました（${fileName}）。バックアップは作成できませんでした。保存先の空き容量と書き込みの権限を確認してください。`,
   /** 状態行に出す結果（利用者がやめた）。 */
   cancelled: '保存をキャンセルしました。ファイルは変更されていません。',
   /**
@@ -226,6 +229,8 @@ export const REPAIR_STRINGS = {
   /** B324: 確認板では聞かず、開いた後に件数だけ知らせる。 */
   unsharedSeams: (count: number): string =>
     `${INCONSISTENCY_LABEL_TEXT.unsharedSeam} ${String(count)} 件をそのまま残しました。`,
+  brokenTerritoryRings: (count: number): string =>
+    `${INCONSISTENCY_LABEL_TEXT.brokenTerritoryRing} ${String(count)} 件をそのまま残しました。`,
   /** Field labels for one inconsistency row. */
   fieldTime: '作中時刻',
   fieldRange: '時間範囲',
@@ -364,6 +369,7 @@ export const INCONSISTENCY_LABEL_TEXT = {
   forbiddenSharedVertex: '共有できない地物どうしの頂点の共有',
   recordOutsideOwnSeries: '上位領域の歴史の錨の中にある下位領域の記録',
   unsharedSeam: '共有頂点でつながっていない境界',
+  brokenTerritoryRing: '壊れた領土リング',
 } as const;
 
 /** 修復方法の文の言い換え（`repair-flow.ts` の `REPAIR_OPTION_TEXT_OVERRIDES`）。 */
@@ -403,6 +409,9 @@ export const BASEMAP_ASPECT_STRINGS = {
     `ベースマップの画像を選択しました（縦横比 ${ratio} のまま、地図に合わせて引き伸ばして描画します）。設定の［保存］で反映され、［キャンセル］で元の画像に戻ります。`,
   applied: 'ベースマップの画像を選択しました。設定の［保存］で反映され、［キャンセル］で元の画像に戻ります。',
   cancelled: 'ベースマップの差し替えを中止しました。地図は変更されていません。',
+  /** 画像を選んでいる間に設定の画面が閉じた（B611）。 */
+  settingsClosed:
+    '設定の画面が閉じたため、選択した画像は使用しませんでした。差し替えるには、設定の画面でもう一度画像を選択してください。',
   correctFailed: '画像を 2:1 に補正できなかったため、差し替えを中止しました。地図は変更されていません。',
 } as const;
 
