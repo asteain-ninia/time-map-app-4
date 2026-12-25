@@ -4,6 +4,7 @@
 
 import { featuresWithDestination } from '../../domain/affiliation/candidates';
 import type { ParentDecision } from '../../domain/affiliation/decision';
+import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import { gainingParentId } from '../../domain/affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
@@ -17,12 +18,16 @@ import { createLiveAffiliationBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
-/** `at` の年に `targetIds` を `decision` の行き先へ移す確定を始める。提案が断られたら、その理由を投げる。 */
+/**
+ * `at` の年に `targetIds` を `decision` の行き先へ移す確定を始める。提案が断られたら、その理由を投げる。
+ * `carryAcrossAbsence` は、確認の画面の「存在しない期間を越えて引き継ぐか」の選択（渡さなければ越える）。
+ */
 export function startMove(
   root: DomainProject,
   at: TimePoint,
   targetIds: readonly FeatureId[],
   decision: ParentDecision,
+  carryAcrossAbsence?: CarryAcrossAbsence,
 ): ProcessResult<DomainRoot> {
   const features = featuresWithDestination(featuresAt(root, at), recordedFeaturesAt(root, at), gainingParentId(decision));
   const built = buildAffiliationProposalForTargets(features, targetIds, decision, {
@@ -30,6 +35,7 @@ export function startMove(
     now: () => 1,
     reservedIds: collectRawIds(root),
     vertexStore: verticesAt(root, at),
+    ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }),
   });
   if (built.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${JSON.stringify(built)}`);
   let minted = 0;
@@ -46,8 +52,9 @@ export function commitMove(
   at: TimePoint,
   targetIds: readonly FeatureId[],
   decision: ParentDecision,
+  carryAcrossAbsence?: CarryAcrossAbsence,
 ): DomainProject {
-  const result = startMove(root, at, targetIds, decision);
+  const result = startMove(root, at, targetIds, decision, carryAcrossAbsence);
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${JSON.stringify(result.status)}`);
   return result.state;
 }

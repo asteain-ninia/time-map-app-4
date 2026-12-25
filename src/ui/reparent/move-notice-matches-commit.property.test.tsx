@@ -2,6 +2,7 @@
 // 削除）を、でたらめな記録（連合 ＞ 国 ＞ 州。国の空の記録・存在しない年の直轄領の記録を含む）に、画面と同じ束ねで当てる。
 // 確定のたびに次が成り立つ。
 //   1. 押す前の予告が数える「存在しなくなる集約地物」と区間が、確定の前後の存在の差と同じ（その年の分も、後の年の分も）。
+//      新しく作成した上位領域が最後に存在する年も、予告の年と同じ。
 //   2. 操作の年より前の年は、どの地物の姿も変わらない。
 //   3. データ整合性チェックと保存の前の確認が、確定の前に無かったことを言わない（土地の重なりも増えない）。
 //   4. 移す地物・元の上位領域・行き先のほかの集約地物の記録は変わらない。どの年にも存在しなくなったものだけが無くなる。
@@ -18,7 +19,12 @@ import { describe, it } from 'vitest';
 import { destinationCandidateFeatures, featuresWithDestination } from '../../domain/affiliation/candidates';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { emptiedPlansAfterVanish, planEmptiedParents } from '../../domain/affiliation/emptied-parents';
-import { carryDestinationOfDecision, planParentCarry } from '../../domain/affiliation/parent-carry';
+import {
+  CARRY_DESTINATION,
+  carryDestinationOfDecision,
+  createdAggregateEndsAt,
+  planParentCarry,
+} from '../../domain/affiliation/parent-carry';
 import { aggregatesAbsentAfterMove, gainingParentId } from '../../domain/affiliation/preview';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
 import { applyEditProposal } from '../../domain/editing/apply-proposal';
@@ -190,7 +196,7 @@ const complaints = (root: DomainProject): string[] => [
 
 describe('所属変更と形を無くす確定: 予告は確定と同じで、触っていない年と地物を変えない（問 2 の段 Q2-8）', () => {
   it('でたらめな記録に 1〜3 手を重ねても成り立つ', () => {
-    const seen = { moved: 0, vanished: 0, emptied: 0, undone: 0 };
+    const seen = { moved: 0, vanished: 0, emptied: 0, undone: 0, created: 0 };
     fc.assert(
       fc.property(planArb, fc.array(opArb, { minLength: 1, maxLength: 3 }), (worldPlan, ops) => {
         let root = worldOf(worldPlan);
@@ -215,6 +221,19 @@ describe('所属変更と形を無くす確定: 予告は確定と同じで、�
             const carry = planParentCarry(root.histories, [target.id], destination, at, CAL);
             const said = planEmptiedParents(root.histories, carry, destination, at, CAL);
             expect(new Map(said.map((p) => [String(p.featureId), intervalsText(p.lost)])), `${label}: 後の年の予告`).toEqual(lost);
+            // 新しく作成した上位領域が最後に存在する年は、予告の「下位領域がなくなる○年」と同じ（記録は終わらせない）。
+            if (destination.kind === CARRY_DESTINATION.Created) {
+              const known = new Set(root.histories.map((h) => h.featureId));
+              const made = next.histories.filter(
+                (h) =>
+                  !known.has(h.featureId) &&
+                  h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.id === h.featureId && f.kind === FEATURE_KIND.Aggregate)),
+              );
+              expect(made.length, `${label}: 新しく作成した上位領域の数`).toBe(1);
+              const exists = existenceIntervals(existenceIndexOf(next.histories, CAL), made[0]!.featureId);
+              expect(exists.at(-1)?.end ?? null, `${label}: 新しく作成した上位領域が存在しなくなる年`).toEqual(createdAggregateEndsAt(carry, CAL));
+              seen.created += 1;
+            }
             const gaining = gainingParentId(decision);
             const features = featuresWithDestination(featuresAt(root, at), recordedFeaturesAt(root, at), gaining);
             const after = new Set(featuresAt(next, at).map((f) => f.id));
@@ -295,5 +314,6 @@ describe('所属変更と形を無くす確定: 予告は確定と同じで、�
     expect(seen.vanished).toBeGreaterThan(40);
     expect(seen.emptied).toBeGreaterThan(40);
     expect(seen.undone).toBeGreaterThan(100);
+    expect(seen.created).toBeGreaterThan(80);
   });
 });

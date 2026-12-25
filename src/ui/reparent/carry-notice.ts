@@ -136,7 +136,7 @@ export function reparentCycleNotice(
 /**
  * 下位領域を全て失う集約地物が、後の年に存在しなくなる・再び現れることを言う文（年と種類ごとに 1 文。古い順）。
  * `plans` は、所属変更と形を無くす確定では確定の前後の存在の差から作った計画（`planEmptiedParents`・
- * `emptiedPlansOfChanges`）、合体（結合）では確定と同じ計画（`planMergeEmptiedParents`）。`features` は確定の年の地物
+ * `emptiedPlansAfterVanish`）、合体（結合）では確定と同じ計画（`planMergeEmptiedParents`）。`features` は確定の年の地物
  * （名前を引く）、`at` は確定の年。
  *
  * 確定の年に存在しなくなること自体は呼び手が別の文で言う（所属変更・結ぶの板、形を無くす確認の同じ文）ので、

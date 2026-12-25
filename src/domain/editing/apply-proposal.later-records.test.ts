@@ -1539,7 +1539,8 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
     // 押す前の予告: その年から存在しなくなる集約地物は確定の後と同じで、どれも 3400 年に戻る。
     const emptied = aggregatesAbsentAfterMove(featuresAt(root, 3200), [fid('X1')], fid('B'));
     expect(emptied.map(String).sort()).toEqual(goneAt(root, next, 3200));
-    expect(emptied.map(String).sort()).toEqual(['A', 'F', 'X']);
+    // 並びは下から順（確認の画面が、この順で名前を並べる）。
+    expect(emptied.map(String)).toEqual(['X', 'A', 'F']);
     const plans = planEmptiedParents(
       root.histories,
       planParentCarry(root.histories, [fid('X1')], toExisting('B'), y(3200), calendar),

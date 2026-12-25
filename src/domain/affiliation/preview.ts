@@ -42,8 +42,11 @@ export function gainingParentId(decision: ParentDecision): FeatureId | undefined
 /**
  * その年の地物 `features` のうち、`movedIds` を `gainingId`（下位領域を得る既にある地物。{@link gainingParentId}。
  * 最上位へ移すなら undefined）の下へ移すと、**その年から存在しなくなる集約地物**（下位領域を全て失う上位領域と、それで
- * 下位領域が居なくなるその上。`features` の並びの順）。その年の存在の前後の差で、読む側と同じ決まり
- * （`hierarchy/existence.ts` の `existingFeatures`）で数える。確定は記録を切らないので、確定の後に画面が読む存在と同じ。
+ * 下位領域が居なくなるその上）。その年の存在の前後の差で、読む側と同じ決まり（`hierarchy/existence.ts` の
+ * `existingFeatures`）で数える。確定は記録を切らないので、確定の後に画面が読む存在と同じ。
+ *
+ * 並びは下から順（下位領域を失った上位領域が先、それで下位領域が居なくなるその上が後。同じ段は `features` の並びの順）。
+ * 確認の画面が、この順で名前を並べる。
  *
  * `features` は確定の提案に渡すのと同じ地物（その年に存在する地物に、行き先がその年に存在しない集約地物ならそれと上の
  * 存在しない集約地物を足したもの）。新しく作る上位領域は `gainingId` の下に入り、移す地物が居る間は存在するので、
@@ -57,13 +60,28 @@ export function aggregatesAbsentAfterMove(
 ): readonly FeatureId[] {
   const moved = new Set<FeatureId>(movedIds);
   const standing = (list: readonly Feature[]): ReadonlySet<FeatureId> =>
-    new Set(existingFeatures(list, () => false).flatMap((f) => (f.kind === FEATURE_KIND.Aggregate ? [f.id] : [])));
+    new Set(existingFeatures(list, () => false).map((f) => f.id));
   const before = standing(features);
-  if (before.size === 0) return [];
   const after = standing(features.map((f) => (moved.has(f.id) ? withChosenParentId(f, gainingId) : f)));
-  return features.flatMap((f) =>
-    f.kind === FEATURE_KIND.Aggregate && before.has(f.id) && !after.has(f.id) ? [f.id] : [],
-  );
+  const gone = features.filter((f) => f.kind === FEATURE_KIND.Aggregate && before.has(f.id) && !after.has(f.id));
+  if (gone.length <= 1) return gone.map((f) => f.id);
+  // 下から順に並べる: 編集の前に存在した下位領域が、移す地物か、もう並べた上位領域だけになったものから並べる。
+  const out: FeatureId[] = [];
+  const settled = new Set<FeatureId>(moved);
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const f of gone) {
+      if (settled.has(f.id)) continue;
+      const waiting = features.some((c) => c.parentId === f.id && c.id !== f.id && before.has(c.id) && !settled.has(c.id));
+      if (waiting) continue;
+      settled.add(f.id);
+      out.push(f.id);
+      changed = true;
+    }
+  }
+  // 所属が輪になった壊れた記録で並べ残したものは、`features` の並びの順で後ろに置く。
+  for (const f of gone) if (!settled.has(f.id)) out.push(f.id);
+  return out;
 }
 
 /** 直轄領が 1 件増える見込みと、その既定名称（G-4 / FR-37 must）。 */

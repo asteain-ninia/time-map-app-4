@@ -669,7 +669,7 @@ export function applyParentCarry(
 }
 
 /** 新しい所属が効く区間の和（どれかの地物に効いている区間）。 */
-export function carriedWindows(
+function carriedWindows(
   plans: readonly ParentCarryPlan[],
   calendar: Calendar,
 ): readonly TimeInterval[] {

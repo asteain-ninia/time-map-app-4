@@ -13,6 +13,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { parentExisting, parentNone } from '../../domain/affiliation/decision';
+import { CARRY_ACROSS_ABSENCE, CARRY_DESTINATION, planParentCarry } from '../../domain/affiliation/parent-carry';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, fid, history, leafTile } from '../../domain/deletion/fixtures';
 import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
@@ -161,6 +162,23 @@ describe('全土を統一した後に、1 つの省を元の国に残す', () =>
     for (const year of [1000, 1100, 1200, 1300]) expect(standing(root, year)).toEqual(standing(before, year));
     for (const id of ['U', 'P', 'Q', 'a', 'b', 'c']) expect(recordsOf(root, id)).toEqual(recordsOf(before, id));
     expectClean(root);
+  });
+
+  it('存在しない期間のある国を、その期間より古い年に移すと、再び存在する年からの所属を選べる', () => {
+    // 1200 年に省を全部移し、1300 年に省 a を元の国へ戻す。国 P は 1200〜1300 年だけ存在しない（記録は続く）。
+    const root = commitMove(unified(), Y(1300), [fid('a')], parentExisting(fid('P')));
+    expect(existsIn(root, 'P')).toEqual(['1000-1200', '1300-']);
+    // 1100 年に P を最上位へ移す。引き継ぎは、存在しない期間を越えるか止めるかを確認の画面で選ぶ（記録を切っていた版では、
+    // 記録が 1200 年で途切れていたので、常に 1200 年で止まった）。
+    const carry = planParentCarry(root.histories, [fid('P')], { kind: CARRY_DESTINATION.Top }, Y(1100), calendar);
+    expect(carry.map((c) => c.absenceCrossings)).toEqual([[{ absentFrom: Y(1200), reappearsAt: Y(1300) }]]);
+    const stopped = commitMove(root, Y(1100), [fid('P')], parentNone, CARRY_ACROSS_ABSENCE.Stop);
+    expect(standing(stopped, 1150)).toEqual(['P^-', 'Q^-', 'a^P', 'b^P', 'c^Q']);
+    expect(standing(stopped, 1350)).toEqual(['P^U', 'Q^-', 'U^-', 'a^P', 'b^Q', 'c^Q']);
+    const carried = commitMove(root, Y(1100), [fid('P')], parentNone, CARRY_ACROSS_ABSENCE.Carry);
+    expect(standing(carried, 1350)).toEqual(['P^-', 'Q^-', 'a^P', 'b^Q', 'c^Q']);
+    expectClean(stopped);
+    expectClean(carried);
   });
 
   it('省を全部最上位へ移して国がどの年にも存在しなくなると、国と連合の記録は無くなる', () => {

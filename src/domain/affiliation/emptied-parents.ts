@@ -159,10 +159,10 @@ export interface EmptiedParentPlan {
 /**
  * 確定の前後の存在の差 `changes`（`hierarchy/existence.ts` の `existenceDiff`）を、存在しなくなる区間を持つ地物ごとの
  * 計画の形にする。`at`（確定の年）から存在しなくなるものは `emptiedAtStart`。再び現れる年は、その区間の後・次の区間の
- * 前に存在し始める年だけ（存在しないまま次の区間に入るなら、戻ったことにならない）。予告の文
- * （`ui/reparent/carry-notice.ts` の `emptiedParentLines`）へ渡す。
+ * 前に存在し始める年だけ（存在しないまま次の区間に入るなら、戻ったことにならない）。{@link planEmptiedParents} と
+ * {@link emptiedPlansAfterVanish} が、予告の文（`ui/reparent/carry-notice.ts` の `emptiedParentLines`）へ渡す形にする。
  */
-export function emptiedPlansOfChanges(
+function emptiedPlansOfChanges(
   changes: readonly ExistenceChange[],
   at: TimePoint,
   calendar: Calendar,
@@ -571,28 +571,12 @@ function planEmptiedParentsOf(
 }
 
 /**
- * 計画 `plans` どおりに居ない区間を切った上位領域と、**切った区間に** その上位領域だったもの。確定は、これらの
- * 子の並びを年ごとの実際の所属に揃える（消えない上位領域の後の記録の子の並びから、居ない年の分を外す）。
- * 切った区間と重ならない年にだけ上位領域だった地物（国が昔属していた連合）は、子の並びが変わらないので
- * 入れない。
- * `historiesBefore` は確定の前の記録。所属変更と結ぶの確定が同じ 1 本を使う。
- */
-export function parentsToResyncAfterCut(
-  historiesBefore: readonly FeatureHistory[],
-  plans: readonly EmptiedParentPlan[],
-  calendar: Calendar,
-): ReadonlySet<FeatureId> {
-  return new Set<FeatureId>([
-    ...plans.map((p) => p.featureId),
-    ...childrenToResyncAfterCut(historiesBefore, plans, calendar).keys(),
-  ]);
-}
-
-/**
  * 計画 `plans` どおりに居ない区間を切った地物ごとに、**切った区間に** その上位領域だったものと、その下で居なく
- * なった切った地物（上位領域 → 切った下位領域）。{@link parentsToResyncAfterCut} の上位領域の側はこれから取る。
- * 結ぶの確定は、この組の子の出入りだけを揃える（`syncAggregateChildIds` の `onlyChildren`）。上位領域自身が
- * 切られるときも組を作る（その上位領域が先に戻る年の記録から、まだ居ない下位領域を外す）。
+ * なった切った地物（上位領域 → 切った下位領域）。確定は、この組の子の出入りだけを揃える（`syncAggregateChildIds` の
+ * `onlyChildren`。消えない上位領域の後の記録の子の並びから、居ない年の分を外す）。切った区間と重ならない年にだけ
+ * 上位領域だった地物（国が昔属していた連合）は、子の並びが変わらないので入れない。上位領域自身が切られるときも組を
+ * 作る（その上位領域が先に戻る年の記録から、まだ居ない下位領域を外す）。`historiesBefore` は確定の前の記録。合体
+ * （結合）・重なりの解決・削除の掃除が同じ 1 本を使う。
  */
 export function childrenToResyncAfterCut(
   historiesBefore: readonly FeatureHistory[],
