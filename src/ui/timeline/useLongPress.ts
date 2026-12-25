@@ -1,20 +1,21 @@
 // UI layer (U21 / timeline): press-and-hold repeat hook for step buttons.
 //
 // FR-68: 長押しで連続ステップ. The repeat timer is started on pointer-down and
-// MUST be cleared on pointer-up, pointer-leave, and unmount (教訓 5.2 / 5.8: 押
+// MUST be cleared on pointer-up, pointer-leave, pointer-cancel, and unmount (教訓 5.2 / 5.8: 押
 // 下で立てた状態は全パスで解除, 残留させない). A single immediate invocation
 // fires on press so a plain click (押下→解放, no hold) still steps once.
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, type PointerEvent } from 'react';
 
 /** Delay before auto-repeat begins, then the repeat interval (ms). */
 export const LONG_PRESS_DELAY_MS = 350;
 export const LONG_PRESS_INTERVAL_MS = 120;
 
 export interface LongPressHandlers {
-  readonly onPointerDown: () => void;
+  readonly onPointerDown: (e: PointerEvent) => void;
   readonly onPointerUp: () => void;
   readonly onPointerLeave: () => void;
+  readonly onPointerCancel: () => void;
 }
 
 /**
@@ -50,7 +51,9 @@ export function useLongPress(
     onHoldChangeRef.current(false);
   }, []);
 
-  const start = useCallback(() => {
+  const start = useCallback((e: PointerEvent) => {
+    // 右クリックと中ボタンでは動かさない。
+    if (e.button !== 0) return;
     stop();
     heldRef.current = true;
     onHoldChangeRef.current(true);
@@ -66,5 +69,5 @@ export function useLongPress(
   // Discard residual timers on unmount (教訓 5.2).
   useEffect(() => stop, [stop]);
 
-  return { onPointerDown: start, onPointerUp: stop, onPointerLeave: stop };
+  return { onPointerDown: start, onPointerUp: stop, onPointerLeave: stop, onPointerCancel: stop };
 }

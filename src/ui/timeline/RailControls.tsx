@@ -646,9 +646,7 @@ function StepButton(props: {
       className={props.className ?? 'rail__button'}
       aria-label={props.ariaLabel}
       title={props.ariaLabel}
-      onPointerDown={press.onPointerDown}
-      onPointerUp={press.onPointerUp}
-      onPointerLeave={press.onPointerLeave}
+      {...press}
     >
       {props.icon !== undefined && <span aria-hidden="true">{props.icon}</span>}
       {props.label !== undefined && (

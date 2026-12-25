@@ -1,4 +1,4 @@
-// 時間軸の、ひと続きの移動の後の Alt+←（B604・B618・B619）。
+// 時間軸の、ひと続きの移動の後の Alt+←（B604・B618・B619）と、年送りのボタンの押し方（B621）。
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -253,5 +253,23 @@ describe('B619 — 表示中の時点と同じ歴史の錨の行を押しても�
     bench.pressRow(timePointYear(2000));
     bench.jump(3000);
     expect([bench.back(), bench.back()]).toEqual(['2000年', '1000年']);
+  });
+});
+
+describe('B621 — 年送りのボタンを左ボタン以外で押す', () => {
+  it.each([['中', 1], ['右', 2]] as const)('%sボタンでは動かない', (_name, button) => {
+    const bench = setup();
+    fireEvent.pointerDown(forward(), { button });
+    holdRepeats(3);
+    fireEvent.pointerUp(forward(), { button });
+    expect(bench.now()).toBe('1000年');
+  });
+
+  it('押している間に pointercancel が来たら、送りが止まる', () => {
+    const bench = setup();
+    fireEvent.pointerDown(forward());
+    fireEvent.pointerCancel(forward());
+    holdRepeats(3);
+    expect(bench.now()).toBe('1001年');
   });
 });
