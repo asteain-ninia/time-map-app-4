@@ -453,9 +453,13 @@ function innerEdgeRunsOutside(outer: GeoRing, inner: GeoRing): boolean {
  * FR-26 境界接触は重なりに含めない). Used for sibling / enclave non-overlap.
  *
  * Two rings overlap iff their boundaries cross, OR one lies inside the other
- * (a vertex of one strictly inside the other with no crossing), OR their
+ * (a vertex of one strictly inside the other with no crossing), OR an edge of one
+ * runs through the other's interior between two points on its boundary, OR their
  * boundaries coincide along a positive-length run with interiors on the same
- * side (identical / duplicate rings). We detect all three.
+ * side (identical / duplicate rings). We detect all four.
+ *
+ * 2 つの輪の内側が重なるなら、片方の縁のどこかがもう片方の内側を通るか、2 つの輪が同じ形である。
+ * 縁が内側を通る箇所は、内側の頂点か、交差か、相手の縁の上の 2 点を結ぶ辺の区間のどれかに現れる。
  */
 function ringsOverlap(a: GeoRing, b: GeoRing, applyBboxReject = true): boolean {
   if (ringsProperlyCross(a, b, applyBboxReject)) return true;
@@ -469,6 +473,10 @@ function ringsOverlap(a: GeoRing, b: GeoRing, applyBboxReject = true): boolean {
   for (const v of a) {
     if (pointInPolygon(v, bPoly) === POINT_LOCATION.Inside) return true;
   }
+  // 頂点が全部、相手の縁の上か外にあっても、縁の上の 2 点を結ぶ辺が相手の内側を横切ることがある
+  // （四角の 3 辺の途中に頂点を置いた三角形。B613）。辺を共有して接するだけの辺は数えない。
+  if (ringEdgeRunsOnSide(b, a, POINT_LOCATION.Inside, EDGE_STRETCH_TOLERANCE)) return true;
+  if (ringEdgeRunsOnSide(a, b, POINT_LOCATION.Inside, EDGE_STRETCH_TOLERANCE)) return true;
   // Two coincident rings (an identical duplicate territory / hole) have every
   // edge pair Collinear (never Proper) and every vertex on the other's Boundary
   // (never Inside), so the crossing + strictly-Inside probes above structurally

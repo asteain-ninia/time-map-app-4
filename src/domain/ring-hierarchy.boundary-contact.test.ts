@@ -145,3 +145,97 @@ describe('子の輪の辺が、親の縁の上の頂点どうしを結んで親�
     ).toEqual([]);
   });
 });
+
+describe('頂点が全部、相手の縁の上にある輪が、相手の内側に重なる（B613）', () => {
+  const SQUARE: readonly Point[] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+
+  it('四角い領土の辺の上に頂点を置いた飛び地は、領土に重なっている', () => {
+    // E2 の頂点は T1 の辺の上、T1 の頂点は E2 の外、同じ直線に乗る辺も無い。E2 は丸ごと T1 の中にある。
+    const kinds = kindsOf([
+      { id: 't1', points: SQUARE },
+      { id: 'e2', points: [[5, 0], [10, 5], [0, 5]] },
+    ]);
+    expect(kinds).toEqual([RING_VIOLATION.EnclavesOverlap]);
+  });
+
+  it('輪の並びの順が逆でも重なりと読む', () => {
+    const kinds = kindsOf([
+      { id: 'e2', points: [[5, 0], [10, 5], [0, 5]] },
+      { id: 't1', points: SQUARE },
+    ]);
+    expect(kinds).toEqual([RING_VIOLATION.EnclavesOverlap]);
+  });
+
+  it('同じ親の穴どうしでも、縁の上の頂点だけで内側に重なる穴を重なりと読む', () => {
+    const kinds = kindsOf([
+      { id: 't', points: BIG_SQUARE },
+      { id: 'h1', points: SQUARE, parent: 't', hole: true },
+      { id: 'h2', points: [[5, 0], [10, 5], [5, 10], [0, 5]], parent: 't', hole: true },
+    ]);
+    expect(kinds).toEqual([RING_VIOLATION.SiblingsOverlap]);
+  });
+
+  it('凹んだ領土の辺の上に頂点を置いた飛び地も、領土に重なっている', () => {
+    // 頂点は L 字の下・右・左の辺の上。L 字の頂点はどれも三角形の外。
+    const kinds = kindsOf([
+      { id: 't1', points: L_SHAPE },
+      { id: 'e2', points: [[2, 0], [10, 2], [0, 3]] },
+    ]);
+    expect(kinds).toEqual([RING_VIOLATION.EnclavesOverlap]);
+  });
+
+  it.each(SKEWS.map((skew, i) => [i, skew] as const))(
+    '頂点を共有して接するだけの飛び地は、今までどおり重なりと読まない（座標の写し方 %i）',
+    (_i, skew) => {
+      const pair = (a: readonly Point[], b: readonly Point[]) =>
+        kindsOf([
+          { id: 'a', points: skewed(a, skew) },
+          { id: 'b', points: skewed(b, skew) },
+        ]);
+      // 辺を 1 本共有して反対側にある。
+      expect(pair(SQUARE, [[10, 0], [20, 0], [20, 10], [10, 10]])).toEqual([]);
+      // 斜めの辺を 1 本共有して反対側にある。
+      expect(pair([[0, 0], [10, 0], [0, 10]], [[10, 0], [10, 10], [0, 10]])).toEqual([]);
+      // 角 1 つで接する。
+      expect(pair(SQUARE, [[10, 10], [20, 10], [20, 20], [10, 20]])).toEqual([]);
+      // L 字の凹みを埋める四角（凹みの 2 辺を共有する）。
+      expect(pair(L_SHAPE, [[4, 4], [10, 4], [10, 10], [4, 10]])).toEqual([]);
+      // L 字の凹みの中の三角形（凹みの 2 辺の端と凹んだ角を頂点にする）。
+      expect(pair(L_SHAPE, [[4, 4], [10, 4], [4, 10]])).toEqual([]);
+      // 頂点を 2 つ共有するが、あいだの辺は相手の外を通る（L 字の凹みをまたぐ弦と、その外側）。
+      expect(pair(L_SHAPE, [[10, 4], [12, 12], [4, 10]])).toEqual([]);
+    },
+  );
+
+  it('相手の辺の途中に頂点が乗って接するだけの飛び地は、重なりと読まない', () => {
+    // 整数の座標だけで見る（端数の斜めの座標での限界は、上の B614 の注記と同じ）。
+    // 相手の辺の一部だけを共有する。
+    expect(
+      kindsOf([
+        { id: 'a', points: SQUARE },
+        { id: 'b', points: [[10, 2], [15, 5], [10, 8]] },
+      ]),
+    ).toEqual([]);
+    // 相手の辺の途中に、頂点 1 つで触れる。
+    expect(
+      kindsOf([
+        { id: 'a', points: SQUARE },
+        { id: 'b', points: [[10, 5], [15, 2], [15, 8]] },
+      ]),
+    ).toEqual([]);
+    // 辺の途中で相手の角に触れる。
+    expect(
+      kindsOf([
+        { id: 'a', points: SQUARE },
+        { id: 'b', points: [[5, 15], [15, 5], [15, 15]] },
+      ]),
+    ).toEqual([]);
+    // 互いの辺の途中に頂点が乗る（ずれて並ぶ 2 つの四角）。
+    expect(
+      kindsOf([
+        { id: 'a', points: SQUARE },
+        { id: 'b', points: [[10, 5], [20, 5], [20, 15], [10, 15]] },
+      ]),
+    ).toEqual([]);
+  });
+});
