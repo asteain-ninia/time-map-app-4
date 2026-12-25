@@ -219,6 +219,30 @@ describe('liveHitTestAt', () => {
     expect(hit.kind).toBe(HIT_KIND.Vertex);
   });
 
+  it.each([true, false])('excludeVertexIds の頂点は候補から外し、その後ろの頂点を拾う（索引 %s）', (indexed) => {
+    // a の角 (4,4) と、そのすぐ隣の b の角 (4.3,4.3)。カーソルは a の角の真上。
+    const a = squareLeaf('f-a', 'va', 0, 0);
+    const b = squareLeaf('f-b', 'vb', 4.3, 4.3);
+    const root = commit(commit(emptyProject(), a, 1000), b, 1000);
+    const corner = { lon: 4, lat: 4 };
+    const input = { root, time, toScreen, point: toScreen(corner) };
+    setHitIndexEnabledForTest(indexed);
+    try {
+      const plain = liveHitTestAt(input, corner);
+      expect(plain.kind === HIT_KIND.Vertex ? plain.featureId : null).toBe(a.feature.id);
+      const excluded = liveHitTestAt({ ...input, excludeVertexIds: new Set(a.vertices.map((v) => v.id)) }, corner);
+      expect(excluded.kind === HIT_KIND.Vertex ? excluded.vertexId : null).toBe(asVertexId('vb-0'));
+      // 残る候補が無ければ、頂点には当たらない（本体の判定へ進む）。
+      const none = liveHitTestAt(
+        { ...input, excludeVertexIds: new Set([...a.vertices, ...b.vertices].map((v) => v.id)) },
+        corner,
+      );
+      expect(none.kind).not.toBe(HIT_KIND.Vertex);
+    } finally {
+      setHitIndexEnabledForTest(true);
+    }
+  });
+
   it('selects a stand-alone POINT feature as a body when clicked near it', () => {
     const p = pointFeature('f-p', 'vp', 3, 3);
     const root = commit(emptyProject(), p, 1000);

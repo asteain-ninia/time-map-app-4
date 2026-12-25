@@ -56,6 +56,7 @@ import {
   EDIT_OPERATION,
   editRejectionMessage,
   resolutionRejectionMessage,
+  bornRingLongEdgeViolations,
   isRingHierarchyRejection,
   ringHierarchyViolationsIntroduced,
   editedShapeViolationsIntroduced,
@@ -126,6 +127,12 @@ export type CreateLiveEditBinding = (
 export type CreateLiveShapeEditBinding = (
   access: DomainRootAccess,
   label: UiCommandLabel,
+  /**
+   * 新しい形を作成する確定か（穴・飛び地の追加）。真なら、確定の断りを追加・分割と同じ「この形を確定しませんでした
+   * （「○○」の△年の形）…」にする。吸着した頂点は、より新しい年に吸着先と同じ位置になるので、表示中の年には正しい輪が
+   * より新しい年で壊れることがあり、どの年の形かを言わないと修正できない（B671）。
+   */
+  createRefusal?: boolean,
 ) => LiveConsistencyBinding<FeatureSnapshot>;
 
 export type CreateLiveMergeBinding = (
@@ -577,6 +584,8 @@ function editPorts(
   access: DomainRootAccess,
   label: string | undefined,
   longEdgeHints?: LongEdgeHints,
+  /** 足した輪が既存の頂点を参照する確定（穴・飛び地の追加で吸着した頂点。B671）の、対象の地物。 */
+  ringAddedTo?: FeatureId,
 ): ConsistencyPorts<DomainRoot, FeatureSnapshot> {
   return {
     applyProposal: (current, proposal) => applyEditProposal(current, proposal, calendar),
@@ -591,6 +600,12 @@ function editPorts(
       // 編集の前と比べて見る。
       const long = longEdgeViolationsIntroduced(access.getRoot(), resultState, longEdgeHints);
       if (long.length > 0) return long;
+      // 足した輪が参照する既存の頂点は、より新しい年に吸着先と同じ位置になる。吸着先がその年に遠くにあると、足した輪の
+      // 辺が 180 度以上になる。上の検査は編集の前に無かった輪を見ないので、追加した地物と同じ測り方で、足した輪を見る。
+      if (ringAddedTo !== undefined) {
+        const born = bornRingLongEdgeViolations(access.getRoot(), resultState, ringAddedTo);
+        if (born.length > 0) return born;
+      }
       const broken = ringHierarchyViolationsIntroduced(access.getRoot(), resultState);
       if (broken.length === 0) return [];
       // 同じ面の輪そのものが交わっているなら、そちらを先に言う（穴がはみ出すのはその結果なので、
@@ -644,7 +659,12 @@ function longEdgeHintsOf(snapshot: FeatureSnapshot): LongEdgeHints {
 const editPortsFor =
   (access: DomainRootAccess, label: string | undefined) =>
   (proposal: EditProposal<FeatureSnapshot>): ConsistencyPorts<DomainRoot, FeatureSnapshot> =>
-    editPorts(access, label, longEdgeHintsOf(proposal.snapshot));
+    editPorts(
+      access,
+      label,
+      longEdgeHintsOf(proposal.snapshot),
+      (proposal.snapshot.reusedVertices ?? []).length > 0 ? proposal.featureId : undefined,
+    );
 
 export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
   assembleLiveBinding(access, editPorts(access, label), {
@@ -656,9 +676,9 @@ export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
  * 編集の束ねと同じ手順で、検出だけ {@link introducedOverlapsDetector}（形の変わった面の、増えた
  * 重なりだけ）。板を出す確定と板の適用が同じ検出を見る（FR-29 / FR-62）。
  */
-export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, label) =>
+export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, label, createRefusal = false) =>
   assembleLiveBinding(access, editPorts(access, label), {
-    portsFor: editPortsFor(access, label), stopsWhereEditedStays: true,
+    portsFor: editPortsFor(access, label), stopsWhereEditedStays: true, ...(createRefusal ? { createRefusal } : {}),
   });
 
 /**

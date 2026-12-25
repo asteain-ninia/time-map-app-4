@@ -591,8 +591,15 @@ function vertexRunsOf(feature: Feature): { readonly key: string; readonly ids: r
  * 元の頂点が吸着先と一緒に動いた形で、利用者が画面で見た並びが無い。そこで、保存されている座標を読み込みと同じに短いほうで
  * つないだ列を `longEdgeStartIndexes` に掛ける: 輪が世界を一周して閉じない形（片側の辺だけが 180 度以上になった形）
  * と、ちょうど 180 度の辺が当たる。1 つ古い歴史の錨の同じ輪にもあるものは数えない。
+ *
+ * `onlyKeys` を渡すと、その鍵の輪だけを測る（もとからある系列に、この確定で足した輪。{@link bornRingLongEdgeViolations}）。
  */
-function bornRunUnstorable(history: FeatureHistory, entry: AnchorEntry, feature: Feature): boolean {
+function bornRunUnstorable(
+  history: FeatureHistory,
+  entry: AnchorEntry,
+  feature: Feature,
+  onlyKeys?: ReadonlySet<string>,
+): boolean {
   const index = history.series.entries.indexOf(entry);
   if (index <= 0) return false;
   const older = history.series.entries[index - 1]!.anchor.snapshot;
@@ -604,10 +611,43 @@ function bornRunUnstorable(history: FeatureHistory, entry: AnchorEntry, feature:
     return hasLongEdge(closed ? unwrapRingClosed(coordinates) : unwrapRing(coordinates), closed);
   };
   return vertexRunsOf(feature).some(({ key, ids, closed }) => {
+    if (onlyKeys !== undefined && !onlyKeys.has(key)) return false;
     if (!unstorable(ids, entry.anchor.snapshot.vertices, closed)) return false;
     const oldIds = oldRuns.get(key);
     return oldIds === undefined || !unstorable(oldIds, older.vertices, closed);
   });
+}
+
+/**
+ * 地物 `featureId` に **この確定で足した輪**（編集の前の同じ年の記録に無い輪）が、より新しい年の歴史の錨で保存できない形に
+ * なるなら、その年の違反を返す（B671。穴・飛び地の追加で、配置した点が既存の頂点へ吸着した確定）。
+ *
+ * 足した輪が参照する既存の頂点は、より新しい年に吸着先と同じ位置になる（追加した地物と同じ決まり）。吸着先がその年に
+ * 遠くにあると、表示中の年には正しい輪の辺が経度の差 180 度以上になる。{@link longEdgeViolationsIntroduced} は、編集の前に
+ * 無かった輪を比べる相手が無いので見ない。追加した地物と同じ測り方（{@link bornRunUnstorable}）を、足した輪にだけ当てる。
+ */
+export function bornRingLongEdgeViolations(
+  before: DomainProject,
+  after: DomainProject,
+  featureId: FeatureId,
+): RingHierarchyGateViolation[] {
+  if (before === after) return [];
+  const calendar = getCalendar(after.settings.calendarId);
+  const out: RingHierarchyGateViolation[] = [];
+  for (const { history, priorHistory, entry } of changedAnchorEntries(before, after)) {
+    // この確定で生まれた系列は {@link longEdgeViolationsIntroduced} が同じ測り方で見る。
+    if (priorHistory === undefined) continue;
+    const feature = entry.anchor.snapshot.features.find((f) => f.id === featureId);
+    if (feature === undefined) continue;
+    const resolution = resolveAt(priorHistory.series, entry.start, calendar);
+    const old = resolution.kind === 'present' ? resolution.entry.anchor.snapshot.features.find((f) => f.id === featureId) : undefined;
+    const oldKeys = new Set(old === undefined ? [] : vertexRunsOf(old).map((run) => run.key));
+    const born = new Set(vertexRunsOf(feature).map((run) => run.key).filter((key) => !oldKeys.has(key)));
+    if (born.size > 0 && bornRunUnstorable(history, entry, feature, born)) {
+      out.push(gateViolation(feature, entry.start, [], RING_BREAK.LongEdge, after.histories, calendar));
+    }
+  }
+  return out;
 }
 
 /** {@link longEdgeViolationsIntroduced} が、番号の変わった頂点と半周以上の移動を読むための手がかり。 */

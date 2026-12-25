@@ -3,14 +3,13 @@
 
 import { useMemo } from 'react';
 import { useStore } from 'zustand';
-import type { DomainProject } from '../../domain/persistence/index';
 import { AddToolController, type AddToolControllerProps } from './AddToolController';
 import {
   isFaceFeature,
   parentCandidates as buildParentCandidates,
   type ParentCandidate,
 } from '../../domain/add/index';
-import { createAddSnapPorts } from './snap-ports';
+import { useAddSnapPorts } from './useAddSnapPorts';
 import type { Camera as RenderCameraInput, Viewport } from '../../render';
 import { absentAggregates } from '../../domain/hierarchy/existence';
 import { featuresAt, recordedFeaturesAt } from '../live-lookup';
@@ -57,31 +56,8 @@ export function AddToolControllerWithParents(
 
   // C1 の配線（増分 3）: 吸着と FR-29 の関門の供給元。**ここが「実装コードに 1 つも
   // 無い」と現状分析が書いた口である。** 中身は既にある当たり判定 2 本を呼ぶだけで、
-  // 新しい判定は書かない（`ui/add/snap-ports.ts`）。
-  //
-  // 世界はポートの中で **呼ばれるたびに読み直す**（`store.getState()`）。React の
-  // 依存で作り直す形にすると、下書き中に時刻や表示条件が変わったときに古い写しへ
-  // 吸着し続ける（教訓 5.3 / 5.5）。ポート自身は store 参照だけに依存するので同一性が
-  // 安定し、`useAddTool` の useCallback が毎レンダー作り直されることもない。
-  const { store } = props;
-  const readCamera = props.readCamera;
-  const snapPorts = useMemo(
-    () =>
-      createAddSnapPorts({
-        readContext: () => {
-          const s = store.getState();
-          return {
-            root: s.domain as DomainProject,
-            time: s.currentTime,
-            displayControl: s.displayControl,
-            filter: s.filter,
-            snap: s.snapSettings,
-          };
-        },
-        readCamera,
-      }),
-    [store, readCamera],
-  );
+  // 新しい判定は書かない（`ui/add/snap-ports.ts`。作り方は `useAddSnapPorts`）。
+  const snapPorts = useAddSnapPorts(props.store, props.readCamera);
 
   return (
     <AddToolController<DomainRoot>

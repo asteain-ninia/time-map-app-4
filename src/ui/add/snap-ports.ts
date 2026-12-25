@@ -76,9 +76,13 @@ export interface AddSnapPorts {
   /**
    * FR-31: 許容内にある既存の頂点（無ければ null）。吸着が切ってあるときも null。
    * 候補は `tool` で描いている地物と **同じ種類の地物の頂点だけ**（線なら線情報、面なら面情報。
-   * 点の道具は吸着しない）。
+   * 点の道具は吸着しない）。`exclude` の頂点は候補から外す（穴・飛び地ツールの 1 点目が、対象の面情報自身の頂点を外す）。
    */
-  readonly resolveProximity: (raw: WorldCoordinate, tool: AddToolKind) => AddProximityCandidate | null;
+  readonly resolveProximity: (
+    raw: WorldCoordinate,
+    tool: AddToolKind,
+    exclude?: ReadonlySet<VertexId>,
+  ) => AddProximityCandidate | null;
   /** 既存の頂点の、いまの年の座標（いまの年に無ければ null）。 */
   readonly vertexBodyOf: (vertexId: VertexId) => WorldCoordinate | null;
   /**
@@ -139,7 +143,11 @@ function snapOwnerKindFor(tool: AddToolKind): FeatureKind | null {
 export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
   const { readContext, readCamera } = deps;
 
-  const resolveProximity = (raw: WorldCoordinate, tool: AddToolKind): AddProximityCandidate | null => {
+  const resolveProximity = (
+    raw: WorldCoordinate,
+    tool: AddToolKind,
+    exclude?: ReadonlySet<VertexId>,
+  ): AddProximityCandidate | null => {
     const ctx = readContext();
     // 吸着の ON/OFF と「頂点」のチェックはここ 1 か所で見る（呼び出し側で二重に見ない）。
     if (!ctx.snap.enabled || !ctx.snap.vertex) return null;
@@ -168,6 +176,7 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
         // 手前の別の種類の頂点に隠れて、後ろの同じ種類の頂点へ吸着できなくなるので、
         // 当たり判定が選ぶ前に外す。
         vertexOwnerKind: ownerKind,
+        ...(exclude === undefined ? {} : { excludeVertexIds: exclude }),
       },
       raw,
     );

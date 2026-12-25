@@ -47,6 +47,9 @@ async function drawRings(preset: string, lonOnMap: (lon: number) => number): Pro
   });
   await app.moveTo(1200);
   await app.click('mode-view');
+  // 既存の頂点への吸着は切る。検査台の縮尺では吸着の許容の距離が約 5.4 度あり、この面の角や穴の角の近くに配置する
+  // 点が、その頂点へ吸着する（吸着した輪は `app-ring-snap-b671.test.tsx` が見る）。
+  act(() => app.store.getState().setSnapSettings({ vertex: false }));
   act(() => {
     fireEvent.click(screen.getByRole('button', { name: preset }));
   });
