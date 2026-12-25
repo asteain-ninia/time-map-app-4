@@ -143,8 +143,12 @@ export interface UseConflictResolutionOptions<S> {
   readonly captureCurrent?: (() => () => boolean) | undefined;
   /** Called when the user cancels (host abandons the paused edit). */
   readonly onCancel?: (() => void) | undefined;
-  /** Called when U13 commits (host closes modal + records the single undo unit). */
-  readonly onCommitted?: ((result: ProcessResult<S>) => void) | undefined;
+  /**
+   * Called when U13 commits (host closes modal + records the single undo unit).
+   * `answered` は、確定までに利用者が残す地物を選んで［適用］した全部の組（最初に出た順）。2 回目からの質問で
+   * 答えた組も入る。開いたときの一覧（`pending.conflicts`）は 1 回目の組しか持たない（B662）。
+   */
+  readonly onCommitted?: ((result: ProcessResult<S>, answered: readonly Conflict[]) => void) | undefined;
 }
 
 /**
@@ -222,6 +226,8 @@ export function useConflictResolution<S>(
      */
     suggestionPlaced: boolean;
   } | null>(null);
+  // 残す地物を選んで［適用］した組（id ごとに最初に出た行。同じ止まった確定の間だけ持つ）。
+  const answered = useRef<{ readonly pending: ConflictsPendingResult<S>; readonly rows: Map<string, Conflict> } | null>(null);
   // 選択欄に置いた案。案が変えた行の印は、その行がまだ案のとおりに選ばれている間だけ出す（下の `suggestedChanges`）。
   const [placedSuggestion, setPlacedSuggestion] = useState<RetrySuggestion | null>(null);
   const { busy, progress, run } = useProcessRun<S>();
@@ -252,6 +258,7 @@ export function useConflictResolution<S>(
     setDrafts(EMPTY_DRAFTS);
     setRetrySuggestion(null);
     retryHistory.current = null;
+    answered.current = null;
     setRejectionMessage(null);
     phaseRef.current = MODAL_PHASE.Resolving;
     setPhase(MODAL_PHASE.Resolving);
@@ -301,6 +308,9 @@ export function useConflictResolution<S>(
       conflictsRef.current !== conflicts || run.current !== null) return;
     if (!allConflictsResolved(conflicts, drafts) || conflicts.length === 0) return;
     const resolutions = toResolutions(conflicts, drafts);
+    if (answered.current?.pending !== pending) answered.current = { pending, rows: new Map() };
+    const answeredRows = answered.current.rows;
+    for (const conflict of conflicts) if (!answeredRows.has(conflict.id)) answeredRows.set(conflict.id, conflict);
     const capturedCurrent = captureCurrent?.();
     if (retryHistory.current === null) {
       retryHistory.current = {
@@ -328,7 +338,8 @@ export function useConflictResolution<S>(
           setCommitted(result);
           phaseRef.current = MODAL_PHASE.Committed;
           setPhase(MODAL_PHASE.Committed);
-          onCommitted?.(result);
+          answered.current = null;
+          onCommitted?.(result, [...answeredRows.values()]);
           break;
         case PROCESS_STATUS.ConflictsPending:
           // 以前の行が蓄積される局面は、初期の行だけの組合せとして扱えない。

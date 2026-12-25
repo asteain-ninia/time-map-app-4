@@ -57,7 +57,7 @@ export const RESOLVED_STRINGS = {
   undoLabel: '重なりの解消',
   /** 「アルラーク国とバアカの重なりを解消しました（1200年）」。 */
   one: (a: string, b: string, at: string): string => `${a}と${b}の重なりを解消しました（${at}）`,
-  /** 2 件以上を一度に解消したとき。名前は最初の 1 件だけ出し、残りは件数で言う。 */
+  /** 2 件以上を解消したとき（2 回目からの質問で答えた組も数える）。名前は最初の 1 件だけ出し、残りは件数で言う。 */
   many: (a: string, b: string, rest: number, at: string): string =>
     `${a}と${b}ほか ${String(rest)} 件の重なりを解消しました（${at}）`,
   /**

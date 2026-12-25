@@ -1,11 +1,21 @@
 // B468: 面・頂点の移動（ドラッグ）が重なりで止まった場面でも、
 // 断られた選び方を覚える案内が出るよう、照合の口を必ず渡す。
 
+import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PROCESS_STATUS, type Conflict } from '../domain/consistency/index';
 import { asFeatureId } from '../domain/ids';
 import { timePointYear } from '../domain/time/time-point';
-import { captureCurrentFor, editConflictPending } from './useConflictHandlers';
+import { RESOLVED_STRINGS } from './conflict/strings';
+import { formatTimePoint } from './timeline/time-display';
+import {
+  captureCurrentFor,
+  editConflictPending,
+  useConflictHandlers,
+  type ConflictHandlersDeps,
+  type ConflictPending,
+} from './useConflictHandlers';
 
 describe('移動の入口の重なり解決', () => {
   it('照合の口と、確定後に選び直す地物を板へ渡す', () => {
@@ -43,5 +53,58 @@ describe('移動の入口の重なり解決', () => {
     expect(isCurrent()).toBe(true);
     live.domain = { v: 3 };
     expect(isCurrent()).toBe(false);
+  });
+});
+
+describe('重なりを解決した後の状態行の文（B662）', () => {
+  const conflict = (id: string, a: string, b: string, year: number): Conflict => ({
+    id,
+    kind: 'terminal-overlap',
+    time: { kind: 'point', at: timePointYear(year) },
+    a: { featureId: asFeatureId(`${id}-a`), displayName: a },
+    b: { featureId: asFeatureId(`${id}-b`), displayName: b },
+    overlap: [],
+  });
+
+  function committedWith(first: readonly Conflict[], answered: readonly Conflict[]): string | undefined {
+    const before = { histories: [] };
+    const after = { histories: [{}] };
+    const live = { domain: before, currentTime: timePointYear(1150), activeTool: null, selection: null };
+    const success = vi.fn<(text: string) => void>();
+    const conflictState = {
+      pending: { status: PROCESS_STATUS.ConflictsPending, conflicts: first, unresolvedConflictIds: [], trialState: before },
+      pausedTool: false,
+      drawnShape: false,
+    } as unknown as ConflictPending;
+    const deps = {
+      store: { getState: () => live },
+      setConflictState: vi.fn(),
+      conflictState,
+      historyRef: { current: { undoStack: [] } },
+      recordAddCommit: vi.fn(),
+      recordCommit: vi.fn(() => ''),
+      undoFrameLabelsRef: { current: { rename: vi.fn() } },
+      statusMessageStoreRef: { current: { success, notice: vi.fn(), noticeAfter: vi.fn() } },
+    } as unknown as ConflictHandlersDeps;
+    const { result } = renderHook(() => useConflictHandlers(deps));
+    act(() => {
+      result.current.onConflictCommitted({ status: PROCESS_STATUS.Committed, state: after, command: {} } as never, answered);
+    });
+    return success.mock.calls.at(-1)?.[0];
+  }
+
+  it('2 回目の質問で答えた組も数える。名前と年は最初に答えた組', () => {
+    const c1 = conflict('c1', 'ピー 直轄領', 'ワイ', 1150);
+    const c2 = conflict('c2', 'ワイ', 'ゼット', 1400);
+    expect(committedWith([c1], [c1, c2])).toBe(
+      RESOLVED_STRINGS.many('ピー 直轄領', 'ワイ', 1, formatTimePoint(timePointYear(1150))),
+    );
+  });
+
+  it('1 回で確定したら、その回の組だけを言う', () => {
+    const c1 = conflict('c1', 'ピー 直轄領', 'ワイ', 1150);
+    expect(committedWith([c1], [c1])).toBe(
+      RESOLVED_STRINGS.one('ピー 直轄領', 'ワイ', formatTimePoint(timePointYear(1150))),
+    );
   });
 });

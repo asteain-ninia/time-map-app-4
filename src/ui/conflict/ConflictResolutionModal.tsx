@@ -77,8 +77,8 @@ export interface ConflictResolutionModalProps<S> {
   readonly onSuppressGuide?: (() => void) | undefined;
   /** Called on cancel (host abandons the paused edit, no domain change). */
   readonly onCancel?: (() => void) | undefined;
-  /** Called on commit (host closes the modal + records the single undo unit). */
-  readonly onCommitted?: ((result: ProcessResult<S>) => void) | undefined;
+  /** Called on commit (host closes the modal + records the single undo unit). `answered` は答えた全部の組。 */
+  readonly onCommitted?: ((result: ProcessResult<S>, answered: readonly Conflict[]) => void) | undefined;
   /**
    * 重なりの 2 件それぞれの、地図で塗られている色（増分 8E / V13 ③の色見本）。名前が空の
    * 面どうしは呼び名が同じになりうるので、地図と同じ色で見分けられるようにする。
