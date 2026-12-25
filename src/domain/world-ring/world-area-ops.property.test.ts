@@ -411,7 +411,10 @@ describe('升目にそろえた乱数の形', () => {
       const first = gridShape(random);
       const second = gridShape(random);
       const both = combineWorldAreas('union', first.area, second.area);
-      if (!both.ok) continue;
+      if (!both.ok) {
+        expect(both.reason, `seed ${String(seed)}`).toBe(WORLD_AREA_FAILURE.NoOuterRing);
+        continue;
+      }
       const cells = first.cells.map((row, r) => row.map((filled, c) => filled || second.cells[r]![c]!));
       // 升目の辺を伝う線。極に着いたら、別の経線を下りる。
       const walls = new Set<string>();

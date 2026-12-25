@@ -139,7 +139,7 @@ export const WIDE_TURNS: TurnRange = { first: -2, last: 1 };
 /** 一周の輪郭の海岸線を、`range` の周だけ続けて並べる。西から東への向きに揃える。 */
 export function circlingCoast(ring: CirclingRing, range: TurnRange, side: PoleSide = ring.poleSide): WorldCoordinate[] {
   const course = circlingCourse(ring, side);
-  if (course === undefined) throw new UnreadableRingError('一周の輪郭として読めません');
+  if (course === undefined) throw new UnreadableRingError('unreadable circling ring');
   const eastward = course[course.length - 1]!.lon > course[0]!.lon
     ? course
     : shiftTurns([...course].reverse(), 1);
@@ -235,7 +235,7 @@ export function developedPiece(piece: WorldPiece, west: number, east: number): G
       : developedPiece({ outer: hole, holes: [] }, from, to),
   );
   const rest = difference(land, holes);
-  if (!isOk(rest)) throw new UnreadableRingError('穴を引けません');
+  if (!isOk(rest)) throw new UnreadableRingError('holes cannot be subtracted');
   return rest.result;
 }
 

@@ -82,6 +82,13 @@ describe('3. 和・差・積', () => {
     expect(kinds(common)).toEqual(['ordinary']);
   });
 
+  it('西へ半周以上続く境界の辺も、端まで正しくたどる', () => {
+    const between = land(circlingRing(points([0, -30]), 'north'), circlingRing(points([0, 60]), 'north'));
+    const cut = ok(combineWorldAreas('difference', between, land(box(-60, 30, -30, 70))));
+    expect(worldAreaDeg2(cut)).toBeCloseTo(360 * 90 - 30 * 30, 9);
+    expect(kinds(cut)).toEqual(['north+north']);
+  });
+
   it('普通の面 2 つの和が世界を一周すると、一周の輪郭と一周の穴になる', () => {
     const joined = ok(combineWorldAreas('union', land(box(-120, 10, 40, 40)), land(ordinaryRing(points(
       [40, 10], [140, 10], [-120, 10], [-120, 40], [140, 40], [40, 40],

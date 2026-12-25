@@ -360,8 +360,11 @@ function areaFromEdges(
 
 /** 1 周分を取る範囲の西の端（度）。交点の丸めが周の写しで食い違ったときは、次の値で取り直す。 */
 const WINDOW_STARTS = [-180, -137.2345677, -61.7654321] as const;
-/** 集合演算へ渡す展開の経度の範囲。どの {@link WINDOW_STARTS} から取っても、1 周分の辺の両端が中に入る。 */
-const DEVELOPED = { west: -360, east: 660 } as const;
+/**
+ * 集合演算へ渡す展開の経度の範囲。どの {@link WINDOW_STARTS} から取っても、1 周分の辺の両端が中に入る。始点は
+ * [-180, 299) にあり、辺は東へも西へも 1 周近くまで続きうる。
+ */
+const DEVELOPED = { west: -540, east: 660 } as const;
 
 /** 結果の境界から、始点が [`west`, `west` + 1 周) にある辺を、土地を左に見る向きで取り出す。 */
 function boundaryEdges(area: GeoMultiPolygon, west: number, originals: readonly WorldCoordinate[]): Edge[] {
