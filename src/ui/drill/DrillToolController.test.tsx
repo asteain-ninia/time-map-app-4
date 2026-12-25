@@ -606,6 +606,20 @@ describe('DrillToolController — 断りと対象欄はオプションバーが�
     h.unmount();
   });
 
+  it('B617: 断られた段では［1 つ戻す］を出さず、断った理由と点を残す。描き直しへ戻れば押せる', () => {
+    const h = mountDrill(rejectedResult);
+    activateDrill(h.store);
+    selectAndDrawRegion();
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    expect(screen.queryByTestId('drill-undo')).not.toBeInTheDocument();
+    expect(h.optionBar.get().nextStep).toContain('受け付けられません');
+    fireEvent.click(screen.getByTestId('drill-rejected-back'));
+    fireEvent.click(screen.getByTestId('drill-undo'));
+    expect(screen.getByTestId('drill-vertex-count')).toHaveTextContent('2');
+    h.unmount();
+  });
+
   it('断られた後に年を動かすと聞き、［破棄する］なら対象を掴んだまま空の形へ戻る', () => {
     const h = mountDrill(rejectedResult);
     activateDrill(h.store);

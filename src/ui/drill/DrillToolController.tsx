@@ -651,10 +651,11 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // **確定済みのくり抜く形から頂点が 1 つ黙って減り、戻したはずの頂点を含まない形が
   // 保存される**（`undoLastVertex` は局面を見ずに配列を削るだけである）。分ける道具は
   // 最初から「分断線を引いている間だけ」出しており、追加の道具も同じ理由で素性入力中は
-  // ［1 つ戻す］を出さない ―― ここだけ常時出ていた。
+  // ［1 つ戻す］を出さない ―― ここだけ常時出ていた。確定が断られた段でも同じで、押すと断った理由が
+  // 消える（B617）。
   const drillExtras = useMemo(
     () =>
-      drillEntering ? null : (
+      drillEntering || drillRejected ? null : (
         <button
           type="button"
           data-testid="drill-undo"
@@ -664,7 +665,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
           {DRILL_STRINGS.undoVertex}
         </button>
       ),
-    [drillEntering, drill.region, drill.undoLastVertex],
+    [drillEntering, drillRejected, drill.region, drill.undoLastVertex],
   );
   // **帯へ押し込む条件は「店の真実（いま構えている道具）」と AND する**（手直し 3 回目）。
   // 道具の `flow` は自分の state なので、`activeTool` が外れてから畳まれるまで **1 コミット
