@@ -2,6 +2,8 @@ import { anchorLonToRef } from '../geo/seam';
 import type { WorldCoordinate } from '../coordinate';
 import type { VertexId } from '../ids';
 import { shouldLiftSuppression } from '../shared-vertex';
+import type { Calendar } from '../time/calendar';
+import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import type { WorldToScreen } from './snap';
 
@@ -11,21 +13,18 @@ interface Epoch {
   readonly undoRedoNonce: number;
 }
 
-function sameSession(a: Epoch, b: Epoch): boolean {
-  return a.currentTime === b.currentTime && a.projectLoadNonce === b.projectLoadNonce;
-}
-
-function sameEpoch(a: Epoch, b: Epoch): boolean {
-  return sameSession(a, b) && a.undoRedoNonce === b.undoRedoNonce;
-}
-
 type PairSnapshot = ReadonlyMap<VertexId, ReadonlySet<VertexId>>;
 function isRoot(root: unknown): root is object {
   return typeof root === 'object' && root !== null;
 }
 
 /** 一つの編集セッションだけが持つメモ。文書に書かず、変更を描画へ通知しない。 */
-export function createUnshareSuppression() {
+export function createUnshareSuppression(calendar: Calendar) {
+  // 時点は値で比べる。表示中の時点の歴史の錨の行を押すと、同じ時点の別のオブジェクトが入る（B619）。
+  const sameSession = (a: Epoch, b: Epoch): boolean =>
+    compare(a.currentTime, b.currentTime, calendar) === 0 && a.projectLoadNonce === b.projectLoadNonce;
+  const sameEpoch = (a: Epoch, b: Epoch): boolean =>
+    sameSession(a, b) && a.undoRedoNonce === b.undoRedoNonce;
   let previous: Epoch | undefined;
   // 吸着し合わない頂点の組（向きなし）。解除した側と元の相手の組に加え、同じ相手から
   // 別々に解除した頂点どうしの組も持つ（同じ位置にあるので、放っておくと互いに

@@ -1,12 +1,27 @@
 // A cooperative runner over the same pure U13 steps used by synchronous callers.
 // A quick confirmation finishes in the same turn without ever publishing progress.
 // After the threshold, yield a paint + macrotask at safe step boundaries only.
-import type { ProcessProgress, ProcessResult, ProcessSteps } from '../../domain/consistency';
+import type { ProcessProgress, ProcessResult } from '../../domain/consistency';
 import { defaultCommitScheduler, type CommitScheduler } from './useDeferredCommit';
 import { PROCESS_PROGRESS_STRINGS } from './strings';
 
 export const PROGRESS_DELAY_MS = 120;
 const FRAME_BUDGET_MS = 16;
+
+/**
+ * 進行を画面に出さない計算の、1 区切りの長さ。区切りごとの時間の目安は 10ms で、GC の停止などで 1 歩が長くなる分の
+ * 余裕を残してある。これより短くしても、10ms を超える区切りの回数は減らず、終わるまでのコマ数だけが増える
+ * （`docs/現状.md` の B324 の残り）。
+ */
+export const BACKGROUND_SLICE_MS = 6;
+
+/** 譲る間隔。省くと確定の計算の値（最初は {@link PROGRESS_DELAY_MS} 譲らずに走り、その後は 1 コマごと）。 */
+export interface StepPace {
+  /** 始めてから最初に譲るまでの時間。 */
+  readonly firstMs: number;
+  /** その後の 1 区切りの長さ。 */
+  readonly sliceMs: number;
+}
 
 export interface ProgressRequest<S> {
   /** Must cover the caller's lifetime, input and current project/time. */
@@ -16,18 +31,25 @@ export interface ProgressRequest<S> {
   readonly onFinished: (result: ProcessResult<S> | undefined) => void;
 }
 
-export interface StepRunnerOptions<T> {
+export interface StepRunnerOptions<T, P = ProcessProgress> {
   readonly isCurrent: () => boolean;
-  readonly onProgress: (stage: ProcessProgress) => void;
+  readonly onProgress: (stage: P) => void;
   readonly onFinished: (result: T | undefined) => void;
   readonly onError: (error: unknown) => void;
   readonly now?: () => number;
   readonly schedule?: CommitScheduler;
+  readonly pace?: StepPace;
 }
 
-export function runProcessSteps<T>(steps: ProcessSteps<T>, options: StepRunnerOptions<T>): void {
+/** 確定の計算の列（`ProcessSteps<T>`）のほか、区切りで段を言わない列（`Generator<void, T, void>`）も同じ回し方で進める。 */
+export function runProcessSteps<T, P extends ProcessProgress | void = ProcessProgress>(
+  steps: Generator<P, T, void>,
+  options: StepRunnerOptions<T, P>,
+): void {
   const now = options.now ?? (() => performance.now());
   const schedule = options.schedule ?? defaultCommitScheduler;
+  const firstMs = options.pace?.firstMs ?? PROGRESS_DELAY_MS;
+  const sliceMs = options.pace?.sliceMs ?? FRAME_BUDGET_MS;
   const started = now();
   let lastPaint = started;
   let visible = false;
@@ -49,7 +71,7 @@ export function runProcessSteps<T>(steps: ProcessSteps<T>, options: StepRunnerOp
   const advance = (): void => {
     if (finished) return;
     while (options.isCurrent()) {
-      let next: IteratorResult<ProcessProgress, T>;
+      let next: IteratorResult<P, T>;
       try {
         next = steps.next();
       } catch (error) {
@@ -61,11 +83,12 @@ export function runProcessSteps<T>(steps: ProcessSteps<T>, options: StepRunnerOp
         return;
       }
       const t = now();
-      if ((!visible && t - started >= PROGRESS_DELAY_MS) ||
-          (visible && (t - lastPaint >= FRAME_BUDGET_MS ||
-            (next.value.stage === 'command' && lastStage !== 'command')))) {
+      const stage = typeof next.value === 'object' ? next.value.stage : undefined;
+      if ((!visible && t - started >= firstMs) ||
+          (visible && (t - lastPaint >= sliceMs ||
+            (stage === 'command' && lastStage !== 'command')))) {
         visible = true;
-        lastStage = next.value.stage;
+        lastStage = stage;
         options.onProgress(next.value);
         try {
           schedule(() => {
@@ -82,6 +105,26 @@ export function runProcessSteps<T>(steps: ProcessSteps<T>, options: StepRunnerOp
     finish(undefined);
   };
   advance();
+}
+
+/**
+ * 進行を画面に出さない計算を、区切りごとに画面へ譲りながら最後まで進める（ファイルを開いた後の知らせの計算）。
+ * 確定の計算と違い、最初の 1 歩も画面を 1 枚描かせてから始め、どの区切りも {@link BACKGROUND_SLICE_MS} で譲るので、
+ * 走っている間も操作は止まらない。`isCurrent` が偽になったら次の区切りで止まり、`onFinished` には `undefined` を渡す。
+ * 計算が投げた例外は `onError` に渡す（`isCurrent` が偽なら渡さない）。
+ */
+export function runBackgroundSteps<T>(
+  steps: Generator<void, T, void>,
+  options: Omit<StepRunnerOptions<T, void>, 'onProgress' | 'pace'>,
+): void {
+  const schedule = options.schedule ?? defaultCommitScheduler;
+  schedule(() => {
+    runProcessSteps(steps, {
+      ...options,
+      onProgress: () => undefined,
+      pace: { firstMs: BACKGROUND_SLICE_MS, sliceMs: BACKGROUND_SLICE_MS },
+    });
+  });
 }
 
 // Numbers describe the CURRENT real slice/round, never a fabricated overall percent.

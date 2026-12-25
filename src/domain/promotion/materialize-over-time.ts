@@ -39,10 +39,10 @@ import {
   type Feature,
   type LeafFeature,
 } from '../feature';
+import type { GeoMultiPolygon } from '../geometry/index';
 import { firstOwnerHistories, recordedSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
-import { areasEqualWithinTolerance } from '../hierarchy/validate';
 import { createIdGeneratorState, nextRawId } from '../id-generator';
 import {
   asAnchorId,
@@ -69,6 +69,7 @@ import {
   promoteFeature,
   type DirectDomainMintPorts,
 } from './promote';
+import { landWithinRoundingOf } from './subtract-across-seam';
 
 /**
  * 作り替えが読むプロジェクトの部分（記録と、採番で避ける番号を持つもの）。存続期間の編集は記録だけを持つので、
@@ -336,6 +337,13 @@ interface LeafPromotion {
   readonly historyIndex: number;
   readonly entryIndex: number;
   readonly promoted: Feature;
+}
+
+/** 作り替える前の、ある年の土地（元の形 ∪ 子の和）と、その年で断るときの答え。 */
+interface LandBefore<P extends HistoriesHolder> {
+  readonly at: TimePoint;
+  readonly land: GeoMultiPolygon;
+  readonly failed: (stage: 'resolve' | 'area-mismatch') => MaterializeOverTimeResult<P>;
 }
 
 /** 直轄領の 1 区間: 作った直轄領とその頂点、[start, end)。 */
@@ -676,6 +684,8 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
   const replaced: TimeInterval[] = [];
   /** 直轄領の要る・要らないが片の途中で変わった年（親の錨をここで割ってやり直す）。 */
   const extraForced: TimePoint[] = [];
+  /** 作り替えた区間ごとの、作り替える前の `targetId` の土地。最後に、作り替えた後の土地と比べる。 */
+  const landsBefore: LandBefore<P>[] = [];
 
   for (let hi = 0; hi < project.histories.length; hi += 1) {
     const history = project.histories[hi]!;
@@ -768,16 +778,7 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
 
         const promotedHere = promoteFeature(leaf, promotedChildIds);
 
-        // 作り替えた後の面積 = 直轄領 ∪ 子 = 元の形 ∪ 子の和。前と同じであることを確かめる（面積の守りは
-        // ここだけ。読み込みの検査は集約地物を前の末端の形と比べない）。
-        const afterFeatures: Feature[] = features.map((f) => (f.id === targetId ? promotedHere : f));
-        if (directDomain !== undefined) afterFeatures.push(directDomain);
-        const afterStore =
-          directDomain !== undefined ? createVertexStore([...store.byId.values(), ...newVertices]) : store;
-        const areaAfter = resolveFeatureArea(buildForest(afterFeatures), afterStore, targetId);
-        if (areaAfter.status !== 'ok') return failed('resolve', leaf);
-        // 面積が減る → 何も書き換えない。
-        if (!areasEqualWithinTolerance(areaBefore.area, areaAfter.area)) return failed('area-mismatch', leaf);
+        landsBefore.push({ at: atTime, land: areaBefore.area, failed: (stage) => failed(stage, leaf) });
 
         // 片の中で直轄領の要る・要らないや子の顔ぶれが変わったら、集約地物の子の並びが 1 本の錨では表せない。
         // その年で親の錨も割ってやり直す。
@@ -869,8 +870,25 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
   const minted = new Set(mintedEarlier.map((v) => v.id));
   // 直轄領の名前・色を上位領域のその年の名前・色に揃える（B303。作り方によらず同じ決まり）。
   const synced = syncDirectDomainLooks(histories, [targetId], project.histories, calendar);
-  return {
-    kind: 'materialized',
-    project: shareDirectDomainCrossings({ ...project, histories: synced }, ddId, minted, calendar),
-  };
+  // 下位領域の歴史の錨はほかの年にも続くので、ある年の交点が別の年の直轄領の辺の途中にも来る。そこにも入れる（入れない
+  // と、その年の境が共有頂点でつながらず、丸めの分だけ重なる。B641）。
+  const settled = shareDirectDomainCrossings({ ...project, histories: synced }, ddId, minted, calendar, {
+    vertices: mintedEarlier,
+    into: ddId,
+  });
+
+  // 作り替えた後の土地 = 直轄領 ∪ 子 = 元の形 ∪ 子の和。前と同じであることを確かめる（土地の守りはここだけ。
+  // 読み込みの検査は集約地物を前の末端の形と比べない）。比べるのは、下位領域の辺に交点を入れた後の、返す記録の
+  // 土地。入れる前は、目盛りへ丸めた交点と下位領域のまっすぐな辺が目盛りより細く重なり、和の輪郭が自分と交わって
+  // 集合演算に断られる形がある。交点は丸めてあるので、丸めでできる細片は違いと数えない（B641）。どちらの向きにも、
+  // はみ出しが細片だけのとき同じ土地とする。
+  for (const before of landsBefore) {
+    const { features, store } = effectiveStateAt(settled, before.at, calendar);
+    const after = resolveFeatureArea(buildForest(features), store, targetId);
+    if (after.status !== 'ok') return before.failed('resolve');
+    if (!landWithinRoundingOf(before.land, after.area) || !landWithinRoundingOf(after.area, before.land)) {
+      return before.failed('area-mismatch');
+    }
+  }
+  return { kind: 'materialized', project: settled };
 }

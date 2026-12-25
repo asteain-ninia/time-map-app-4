@@ -676,174 +676,178 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
             {REPARENT_STRINGS.optionsTitleWithCount(plan.movedIds.length)}
           </h2>
         </header>
-        <p className="reparent-options-dialog__hint">{REPARENT_STRINGS.optionsHint}</p>
+        {/* 選ぶ部分だけを巻き取る。何が起きるかの説明・断り・確定の列はこの外に置き、巻き取っても動かない
+            （B592。寸法は `reparent.css`）。 */}
+        <div className="reparent-options-dialog__body" data-testid="reparent-options-body">
+          <p className="reparent-options-dialog__hint">{REPARENT_STRINGS.optionsHint}</p>
 
-        <fieldset className="reparent-options-dialog__section" data-testid="reparent-options-parent">
-          <legend>{REPARENT_STRINGS.parentHeading}</legend>
+          <fieldset className="reparent-options-dialog__section" data-testid="reparent-options-parent">
+            <legend>{REPARENT_STRINGS.parentHeading}</legend>
 
-          <label className="reparent-options-dialog__choice">
-            <input
-              type="radio"
-              name="reparent-parent"
-              data-testid="reparent-parent-existing"
-              checked={choice === REPARENT_CHOICE.Existing}
-              onChange={() => setChoice(REPARENT_CHOICE.Existing)}
-            />
-            {REPARENT_STRINGS.parentExisting}
-          </label>
-          {choice === REPARENT_CHOICE.Existing && (
-            <ParentTreePicker
-              features={candidateFeatures}
-              absentIds={absentIds}
-              thisTime={thisTime}
-              eligibility={eligibility}
-              value={existingParentId}
-              onChange={setExistingParentId}
-              testIdPrefix="reparent-parent-existing-pick"
-              label={REPARENT_STRINGS.parentExistingPickLabel}
-            />
-          )}
-
-          <label className="reparent-options-dialog__choice">
-            <input
-              type="radio"
-              name="reparent-parent"
-              data-testid="reparent-parent-create"
-              checked={choice === REPARENT_CHOICE.Create}
-              onChange={() => setChoice(REPARENT_CHOICE.Create)}
-            />
-            {REPARENT_STRINGS.parentCreate}
-          </label>
-          {choice === REPARENT_CHOICE.Create && (
-            <div className="reparent-options-dialog__branch">
+            <label className="reparent-options-dialog__choice">
               <input
-                type="text"
-                className="reparent-options-dialog__text"
-                data-testid="reparent-parent-create-name"
-                aria-label={REPARENT_STRINGS.parentCreateNameLabel}
-                placeholder={REPARENT_STRINGS.parentCreateNameLabel}
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
+                type="radio"
+                name="reparent-parent"
+                data-testid="reparent-parent-existing"
+                checked={choice === REPARENT_CHOICE.Existing}
+                onChange={() => setChoice(REPARENT_CHOICE.Existing)}
               />
+              {REPARENT_STRINGS.parentExisting}
+            </label>
+            {choice === REPARENT_CHOICE.Existing && (
+              <ParentTreePicker
+                features={candidateFeatures}
+                absentIds={absentIds}
+                thisTime={thisTime}
+                eligibility={eligibility}
+                value={existingParentId}
+                onChange={setExistingParentId}
+                testIdPrefix="reparent-parent-existing-pick"
+                label={REPARENT_STRINGS.parentExistingPickLabel}
+              />
+            )}
+
+            <label className="reparent-options-dialog__choice">
               <input
-                type="text"
-                className="reparent-options-dialog__text"
-                data-testid="reparent-parent-create-kind"
-                aria-label={REPARENT_STRINGS.parentCreateKindLabel}
-                placeholder={REPARENT_STRINGS.parentCreateKindLabel}
-                value={newKindLabel}
-                onChange={(e) => setNewKindLabel(e.target.value)}
+                type="radio"
+                name="reparent-parent"
+                data-testid="reparent-parent-create"
+                checked={choice === REPARENT_CHOICE.Create}
+                onChange={() => setChoice(REPARENT_CHOICE.Create)}
               />
-              <fieldset className="reparent-options-dialog__terminal">
-                <legend>{REPARENT_STRINGS.parentCreateTerminalHeading}</legend>
-                <label className="reparent-options-dialog__choice">
-                  <input
-                    type="radio"
-                    name="reparent-create-terminal"
-                    data-testid="reparent-create-terminal-top"
-                    checked={terminalTop}
-                    onChange={() => setTerminalTop(true)}
-                  />
-                  {REPARENT_STRINGS.parentCreateTerminalTop}
-                </label>
-                <label className="reparent-options-dialog__choice">
-                  <input
-                    type="radio"
-                    name="reparent-create-terminal"
-                    data-testid="reparent-create-terminal-under"
-                    checked={!terminalTop}
-                    onChange={() => setTerminalTop(false)}
-                  />
-                  {REPARENT_STRINGS.parentCreateTerminalUnder}
-                </label>
-                {!terminalTop && (
-                  <ParentTreePicker
-                    features={candidateFeatures}
-                    absentIds={absentIds}
-                    thisTime={thisTime}
-                    eligibility={eligibility}
-                    value={terminalParentId}
-                    onChange={setTerminalParentId}
-                    testIdPrefix="reparent-create-terminal-pick"
-                    label={REPARENT_STRINGS.parentExistingPickLabel}
-                  />
-                )}
-              </fieldset>
-            </div>
-          )}
+              {REPARENT_STRINGS.parentCreate}
+            </label>
+            {choice === REPARENT_CHOICE.Create && (
+              <div className="reparent-options-dialog__branch">
+                <input
+                  type="text"
+                  className="reparent-options-dialog__text"
+                  data-testid="reparent-parent-create-name"
+                  aria-label={REPARENT_STRINGS.parentCreateNameLabel}
+                  placeholder={REPARENT_STRINGS.parentCreateNameLabel}
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                />
+                <input
+                  type="text"
+                  className="reparent-options-dialog__text"
+                  data-testid="reparent-parent-create-kind"
+                  aria-label={REPARENT_STRINGS.parentCreateKindLabel}
+                  placeholder={REPARENT_STRINGS.parentCreateKindLabel}
+                  value={newKindLabel}
+                  onChange={(e) => setNewKindLabel(e.target.value)}
+                />
+                <fieldset className="reparent-options-dialog__terminal">
+                  <legend>{REPARENT_STRINGS.parentCreateTerminalHeading}</legend>
+                  <label className="reparent-options-dialog__choice">
+                    <input
+                      type="radio"
+                      name="reparent-create-terminal"
+                      data-testid="reparent-create-terminal-top"
+                      checked={terminalTop}
+                      onChange={() => setTerminalTop(true)}
+                    />
+                    {REPARENT_STRINGS.parentCreateTerminalTop}
+                  </label>
+                  <label className="reparent-options-dialog__choice">
+                    <input
+                      type="radio"
+                      name="reparent-create-terminal"
+                      data-testid="reparent-create-terminal-under"
+                      checked={!terminalTop}
+                      onChange={() => setTerminalTop(false)}
+                    />
+                    {REPARENT_STRINGS.parentCreateTerminalUnder}
+                  </label>
+                  {!terminalTop && (
+                    <ParentTreePicker
+                      features={candidateFeatures}
+                      absentIds={absentIds}
+                      thisTime={thisTime}
+                      eligibility={eligibility}
+                      value={terminalParentId}
+                      onChange={setTerminalParentId}
+                      testIdPrefix="reparent-create-terminal-pick"
+                      label={REPARENT_STRINGS.parentExistingPickLabel}
+                    />
+                  )}
+                </fieldset>
+              </div>
+            )}
 
-          <label className="reparent-options-dialog__choice">
-            <input
-              type="radio"
-              name="reparent-parent"
-              data-testid="reparent-parent-none"
-              checked={choice === REPARENT_CHOICE.None}
-              onChange={() => setChoice(REPARENT_CHOICE.None)}
-            />
-            {REPARENT_STRINGS.parentNone}
-          </label>
-          {choice === REPARENT_CHOICE.None && movedIds.length > 0 && (
-            <p className="reparent-options-dialog__warning" data-testid="reparent-detach-confirm">
-              {REPARENT_STRINGS.detachConfirmBody}
-            </p>
-          )}
-
-          {/* 用語集の 7 つ目（解体）の行き先。3 択には入らない操作なので、行き先だけ書く。 */}
-          <p className="reparent-options-dialog__note" data-testid="reparent-dismantle-note">
-            {REPARENT_STRINGS.parentDismantleNote}
-          </p>
-        </fieldset>
-
-        {/* 分け残し（直轄領）の名前 — 確定前に上書きできる（G-4 / FR-37 must）。 */}
-        {directDomain !== null && (
-          <DirectDomainNameField
-            thisTime={thisTime}
-            preview={directDomain}
-            notice={REPARENT_STRINGS.affiliationRemainderNotice}
-            value={directDomainName}
-            onChange={setDirectDomainName}
-            classNames={{
-              section: 'reparent-options-dialog__section',
-              note: 'reparent-options-dialog__note',
-              text: 'reparent-options-dialog__text',
-            }}
-            testIds={{ section: 'reparent-direct-domain', input: 'reparent-direct-domain-name' }}
-          />
-        )}
-
-        {absenceCrossingLines.length > 0 && (
-          <fieldset
-            className="reparent-options-dialog__section"
-            data-testid="reparent-absence-crossing"
-          >
-            <legend>{REPARENT_STRINGS.absenceCrossingHeading}</legend>
-            {absenceCrossingLines.map((line, i) => (
-              <p key={`${String(i)}-${line}`} className="reparent-options-dialog__note">
-                {line}
+            <label className="reparent-options-dialog__choice">
+              <input
+                type="radio"
+                name="reparent-parent"
+                data-testid="reparent-parent-none"
+                checked={choice === REPARENT_CHOICE.None}
+                onChange={() => setChoice(REPARENT_CHOICE.None)}
+              />
+              {REPARENT_STRINGS.parentNone}
+            </label>
+            {choice === REPARENT_CHOICE.None && movedIds.length > 0 && (
+              <p className="reparent-options-dialog__warning" data-testid="reparent-detach-confirm">
+                {REPARENT_STRINGS.detachConfirmBody}
               </p>
-            ))}
-            <label className="reparent-options-dialog__choice">
-              <input
-                type="radio"
-                name="reparent-absence-crossing"
-                data-testid="reparent-absence-stop"
-                checked={carryAcrossAbsence === CARRY_ACROSS_ABSENCE.Stop}
-                onChange={() => setCarryAcrossAbsence(CARRY_ACROSS_ABSENCE.Stop)}
-              />
-              {REPARENT_STRINGS.absenceCrossingStop}
-            </label>
-            <label className="reparent-options-dialog__choice">
-              <input
-                type="radio"
-                name="reparent-absence-crossing"
-                data-testid="reparent-absence-carry"
-                checked={carryAcrossAbsence === CARRY_ACROSS_ABSENCE.Carry}
-                onChange={() => setCarryAcrossAbsence(CARRY_ACROSS_ABSENCE.Carry)}
-              />
-              {REPARENT_STRINGS.absenceCrossingCarry}
-            </label>
+            )}
+
+            {/* 用語集の 7 つ目（解体）の行き先。3 択には入らない操作なので、行き先だけ書く。 */}
+            <p className="reparent-options-dialog__note" data-testid="reparent-dismantle-note">
+              {REPARENT_STRINGS.parentDismantleNote}
+            </p>
           </fieldset>
-        )}
+
+          {/* 分け残し（直轄領）の名前 — 確定前に上書きできる（G-4 / FR-37 must）。 */}
+          {directDomain !== null && (
+            <DirectDomainNameField
+              thisTime={thisTime}
+              preview={directDomain}
+              notice={REPARENT_STRINGS.affiliationRemainderNotice}
+              value={directDomainName}
+              onChange={setDirectDomainName}
+              classNames={{
+                section: 'reparent-options-dialog__section',
+                note: 'reparent-options-dialog__note',
+                text: 'reparent-options-dialog__text',
+              }}
+              testIds={{ section: 'reparent-direct-domain', input: 'reparent-direct-domain-name' }}
+            />
+          )}
+
+          {absenceCrossingLines.length > 0 && (
+            <fieldset
+              className="reparent-options-dialog__section"
+              data-testid="reparent-absence-crossing"
+            >
+              <legend>{REPARENT_STRINGS.absenceCrossingHeading}</legend>
+              {absenceCrossingLines.map((line, i) => (
+                <p key={`${String(i)}-${line}`} className="reparent-options-dialog__note">
+                  {line}
+                </p>
+              ))}
+              <label className="reparent-options-dialog__choice">
+                <input
+                  type="radio"
+                  name="reparent-absence-crossing"
+                  data-testid="reparent-absence-stop"
+                  checked={carryAcrossAbsence === CARRY_ACROSS_ABSENCE.Stop}
+                  onChange={() => setCarryAcrossAbsence(CARRY_ACROSS_ABSENCE.Stop)}
+                />
+                {REPARENT_STRINGS.absenceCrossingStop}
+              </label>
+              <label className="reparent-options-dialog__choice">
+                <input
+                  type="radio"
+                  name="reparent-absence-crossing"
+                  data-testid="reparent-absence-carry"
+                  checked={carryAcrossAbsence === CARRY_ACROSS_ABSENCE.Carry}
+                  onChange={() => setCarryAcrossAbsence(CARRY_ACROSS_ABSENCE.Carry)}
+                />
+                {REPARENT_STRINGS.absenceCrossingCarry}
+              </label>
+            </fieldset>
+          )}
+        </div>
 
         <ul className="reparent-options-dialog__preview" data-testid="reparent-preview">
           {previewLines.map((line, i) => (

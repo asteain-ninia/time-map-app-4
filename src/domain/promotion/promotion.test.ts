@@ -32,7 +32,8 @@ import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from
 import { createIdGeneratorState } from '../id-generator';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { resolveLeafShape, resolveFeatureArea } from '../hierarchy/resolve-shape';
-import { areasEqualWithinTolerance, validateHierarchy } from '../hierarchy/validate';
+import { areasEqualWithinTolerance } from '../hierarchy/fixtures-area-equality';
+import { validateHierarchy } from '../hierarchy/validate';
 
 import { promoteFeature } from './promote';
 import { defaultDirectDomainName, directDomainName } from './direct-domain';

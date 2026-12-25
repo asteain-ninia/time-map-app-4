@@ -29,6 +29,7 @@ import {
   type TimeCheckResult,
 } from '../domain/consistency/index';
 import type { FeatureId } from '../domain/ids';
+import { dissolvedStayAt } from '../domain/affiliation/dissolved-direct-domain';
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitEditProposal } from '../domain/knife/index';
@@ -44,6 +45,8 @@ import {
   type AffiliationSnapshot,
 } from '../domain/editing/apply-affiliation-proposal';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
+import { compare as compareTime } from '../domain/time/normalized';
+import type { TimePoint } from '../domain/time/time-point';
 import { validate as validateTimePoint } from '../domain/time/validate';
 import { featureExistsAt } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
@@ -382,6 +385,24 @@ interface LiveBindingOptions<Snapshot> {
    * 解決の画面の断りは、どの道具でも {@link resolutionRejectionMessage} の文。
    */
   readonly createRefusal?: boolean;
+  /**
+   * 確定が、直した地物（提案の `featureId`）の止まる年から先の記録を確定の前のまま残す束ね（編集・形を変える編集・分割・穴あけ。
+   * 上位領域が終わった後の年の直轄領を直す確定。`domain/affiliation/dissolved-direct-domain.ts` の `editDissolvedAt`）。
+   * 重なりの解決の削りも、同じ年で止める。止めないと、直した地物は止まる年から元の形に戻るのに、削った隣の面だけが削れたまま
+   * 残り、間の土地が空く。追加・結合・所属変更は渡さない（描いた面と結果地物は止まる年より先へ続くので、削りも続ける。
+   * 所属変更は形を変えない）。
+   */
+  readonly stopsWhereEditedStays?: true;
+}
+
+/**
+ * 直した地物が上位領域が終わった後の年の直轄領（直した後も含む）なら、削りをその止まる年で止める口。そうでなければ undefined。
+ * 止まる年は、確定と同じ 1 本（`dissolvedStayAt`）を、確定の前の根に当てて引く。
+ */
+function stopWhereEditedStays(root: DomainRoot, featureId: FeatureId, anchorTime: TimePoint): StopOf | undefined {
+  const stopsAt = dissolvedStayAt(root.histories, featureId, anchorTime, calendar)?.stopsAt ?? null;
+  if (stopsAt === null) return undefined;
+  return (_historyId, time) => (compareTime(time, stopsAt, calendar) < 0 ? stopsAt : null);
 }
 
 /**
@@ -423,22 +444,26 @@ function assembleLiveBinding<Snapshot>(
     options.createRefusal === true
       ? (result: ProcessResult<DomainRoot>) => withCreateRefusalMessage(withDivergenceRefusalMessage(result))
       : withDivergenceRefusalMessage;
+  const stopOf = (proposal: EditProposal<Snapshot>): StopOf | undefined =>
+    options.stopsWhereEditedStays === true
+      ? stopWhereEditedStays(access.getRoot(), proposal.featureId, proposal.anchorTime)
+      : undefined;
   return {
     ports,
     startProcessWithProgress: (proposal, request) =>
       runStepped(access, (root) => startProcessSteps(
-        root, proposal, bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+        root, proposal, bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopOf(proposal)),
       ), request, finish),
     applyResolutionsWithProgressFor: (proposal) =>
       createAccumulatingApplyWithProgress(
-        access, portsFor(proposal), proposal, spatialCache, detector, undefined, forResolutionScreen,
+        access, portsFor(proposal), proposal, spatialCache, detector, stopOf(proposal), forResolutionScreen,
       ),
     startProcess: (proposal) =>
       finish(
         runGuarded(
           access.getRoot(),
           proposal,
-          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopOf(proposal)),
         ),
       ),
   };
@@ -570,7 +595,7 @@ function editPorts(
 }
 
 export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
-  assembleLiveBinding(access, editPorts(access, label), { detection: 'all' });
+  assembleLiveBinding(access, editPorts(access, label), { detection: 'all', stopsWhereEditedStays: true });
 
 /**
  * 形を変える編集の束ね（B97 の輪郭の道具、B98 の頂点のドラッグ・面の移動・辺からの頂点の追加）。
@@ -578,7 +603,7 @@ export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
  * 重なりだけ）。板を出す確定と板の適用が同じ検出を見る（FR-29 / FR-62）。
  */
 export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, label) =>
-  assembleLiveBinding(access, editPorts(access, label));
+  assembleLiveBinding(access, editPorts(access, label), { stopsWhereEditedStays: true });
 
 /**
  * 頂点の削除の束ね。App の `vertexDeleteBinding` と単体テストが **同じこの 1 本** を使う（検証の指摘 A1:
@@ -643,7 +668,7 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
     proposal.snapshot.inheritorFeatureId,
     ...proposal.snapshot.newFeatures.map((f) => f.id),
   ]);
-  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true });
+  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true, stopsWhereEditedStays: true });
 };
 
 /**
@@ -674,7 +699,7 @@ export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
     proposal.snapshot.originalFeatureId,
     proposal.snapshot.newFeature.id,
   ]);
-  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true });
+  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true, stopsWhereEditedStays: true });
 };
 
 /**

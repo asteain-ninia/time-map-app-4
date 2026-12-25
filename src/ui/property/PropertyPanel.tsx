@@ -132,6 +132,7 @@ import {
   EDIT_PLAN_STRINGS,
   type EditPlan,
 } from './edit-plan';
+import { saveFailureText } from './edit-refusal';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, detailDocumentTooLongMessage, featureKindJaLabel } from './messages';
 import type { DeselectApproval, DraftChangeGuard, PropertyDraftStatusStore, SettingsDraftProbe } from './draft-status';
 import type { NameFieldFocusStore } from './name-focus';
@@ -1146,7 +1147,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       editDispatch.dispatchEdit(attributes);
       committed();
     } catch (err) {
-      setMessage(`${PROPERTY_STRINGS.saveFailedPrefix}${String(err)}`);
+      setMessage(saveFailureText(err));
     }
   }, [
     feature, editPlan, draft, seed, valuesChanged, intervalOnly, intervalReading,

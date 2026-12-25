@@ -16,7 +16,7 @@
 // 入口では、押しっぱなしの Escape と Enter の繰り返しのほかは `preventDefault` しない。
 // 止めるのは段が実際に動いたときだけで、何も無い Escape は大域の階段へ譲る。
 
-import { useEffect, type DependencyList } from 'react';
+import { useEffect, useRef, type DependencyList } from 'react';
 
 import { toolKeyIgnored } from './DraftDiscardConfirm';
 import {
@@ -47,7 +47,7 @@ export interface UseToolKeydownOptions {
   /** Escape の段。止めるかどうかは段が決める。 */
   readonly onEscape: (e: KeyboardEvent, ctx: ToolKeyContext) => void;
   /**
-   * Escape 以外の打鍵（追加の Enter、頂点を1つ戻す等）。
+   * Escape 以外の打鍵（追加・分割・穴あけの Enter、頂点を1つ戻す等）。
    * 文字の欄の中の打鍵はここへ来ない。局面の条件は呼び手で見る。
    */
   readonly onOtherKey?: ((e: KeyboardEvent) => void) | undefined;
@@ -62,6 +62,22 @@ export interface UseToolKeydownOptions {
 export function useToolKeydown(options: UseToolKeydownOptions): void {
   const { active, confirmOpen, escapeInEditable, onEscape, onOtherKey, deps } =
     options;
+  /** マウスで押して、焦点が残っているボタン。Tab を押したら忘れる。 */
+  const clickedButton = useRef<Element | null>(null);
+  useEffect(() => {
+    const onPointerDown = (e: Event): void => {
+      clickedButton.current = e.target instanceof Element ? e.target.closest('button') : null;
+    };
+    const onTab = (e: KeyboardEvent): void => {
+      if (e.key === 'Tab') clickedButton.current = null;
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onTab, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onTab, true);
+    };
+  }, []);
   useEffect(() => {
     if (!active) return undefined;
     const onKey = (e: KeyboardEvent): void => {
@@ -86,6 +102,14 @@ export function useToolKeydown(options: UseToolKeydownOptions): void {
       if (e.key === 'Enter' && e.repeat) {
         e.preventDefault();
         return;
+      }
+      // 一覧の行の選択など、先に別の部品が使った Enter では確定しない。
+      if (e.key === 'Enter' && e.defaultPrevented) return;
+      // Tab でオプションバーのボタン（［1 つ戻す］［キャンセル］など）へ移って押した Enter は、そのボタンを押す。
+      // マウスで押した後に焦点が残っているだけなら、作図の Enter（確定）として扱う。
+      if (e.key === 'Enter' && e.target instanceof Element) {
+        const button = e.target.closest('.option-bar button');
+        if (button !== null && button !== clickedButton.current) return;
       }
       onOtherKey?.(e);
     };

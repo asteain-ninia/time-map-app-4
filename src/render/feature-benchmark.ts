@@ -1,17 +1,15 @@
-// U19 performance harness (NFR 5.1 / 5.2 / 5.8, 受け入れ基準 5).
+// U19 の性能計測用ハーネスである（NFR 5.1 / 5.2 / 5.8、受け入れ基準 5）。
 //
-// A SYNTHETIC-data benchmark for the feature draw path: generate ~5,000 features
-// (the NFR 5.2 scale) and measure how long it takes to (a) build the primitive
-// batch and (b) drive the Canvas2D renderer over it, under四 combinations of
-// clip ON/OFF × LOD ON/OFF. The point is NOT to assert a wall-clock 60FPS in CI
-// (machine-dependent) but to PROVIDE a repeatable measurement and to PROVE the
-// optimizations change the cost (受け入れ基準 5: クリッピング/LOD の有無で描画コストが
-// 変わることを計測で示す). The renderer is driven against the recording
-// `FakeCanvasSurface` so the harness runs headless in plain Node (no jsdom / GPU).
+// 合成データを使って地物の描画経路を計測する。NFR 5.2 の規模である約 5,000 件の地物を生成し、
+// クリッピングの ON/OFF と LOD の ON/OFF を組み合わせた 4 パターンで、描画バッチの生成時間と
+// Canvas2D 描画処理の実行時間を測る。目的は CI 上で実測 60FPS を保証することではない（実行環境に
+// 依存するため）。再現可能な計測手段を提供し、最適化によってコストが変わることを示すことにある
+// （受け入れ基準 5: クリッピング/LOD の有無で描画コストが変わることを計測で示す）。
+// jsdom や GPU のない素の Node 環境で動かせるよう、描画先は呼び出しを記録する `FakeCanvasSurface`
+// にする。
 //
-// Pure-ish: `generateSyntheticFeatures` is deterministic given a seed (no clock,
-// no Math.random) so a measurement is reproducible (NFR 5.8). `measureFrame` is
-// the only place that reads the clock.
+// `generateSyntheticFeatures` は時計や `Math.random` を使わず、シード値が同じなら結果も
+// 同じになるため、計測を再現できる（NFR 5.8）。時計を読むのは `measureFrame` だけである。
 
 import { Canvas2DMapRenderer } from './canvas2d-renderer';
 import type { Camera, Viewport } from './camera';
@@ -26,11 +24,13 @@ import {
   buildFeaturePrimitives,
 } from './feature-layer';
 
-/** A tiny deterministic LCG so synthetic data is reproducible (no Math.random). */
+/**
+ * 合成データを再現可能にするための小さな決定的線形合同法（LCG）である。`Math.random` は使わない。
+ */
 function makeRng(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
-    // Numerical Recipes LCG.
+    // Numerical Recipes の LCG パラメーター。
     s = (Math.imul(1664525, s) + 1013904223) >>> 0;
     return s / 0xffffffff;
   };
@@ -42,7 +42,7 @@ const DEMO_STYLE: FeatureStyle = {
   selectedColor: '#00e5ff',
 };
 
-/** A small square area piece centered at (lon, lat) with a hole, as one feature. */
+/** (lon, lat) を中心とする、穴のある小さな正方形の面情報 1 件を返す。 */
 function squareAreaWithHole(id: string, lon: number, lat: number, r: number): EvaluatedArea {
   const outer = [
     { lon: lon - r, lat: lat - r },
@@ -68,10 +68,9 @@ function squareAreaWithHole(id: string, lon: number, lat: number, r: number): Ev
 }
 
 /**
- * Generate `count` synthetic features (mix of points / lines / areas) spread over
- * the whole world, deterministically from `seed`. The NFR 5.2 default scale is
- * 5,000; the geometry is intentionally varied (areas carry holes) so the harness
- * exercises the hole/enclave path too (受け入れ基準 5).
+ * `seed` から決定的に、世界全体へ分布する `count` 件の合成地物（点情報・線情報・面情報の混在）を
+ * 生成する。NFR 5.2 の既定の規模は 5,000 件である。穴や飛び地の経路も計測に含めるため、
+ * 面情報には穴を持たせるなど形状を意図的に分散させる（受け入れ基準 5）。
  */
 export function generateSyntheticFeatures(count = 5000, seed = 1): EvaluatedFeature[] {
   const rng = makeRng(seed);
@@ -110,22 +109,22 @@ export function generateSyntheticFeatures(count = 5000, seed = 1): EvaluatedFeat
   return out;
 }
 
-/** A measurement of one frame: how many primitives and how long it took (ms). */
+/** 1 フレーム分の計測結果である。描画要素数と所要時間（ms）を持つ。 */
 export interface FrameMeasurement {
-  /** Number of draw primitives the build emitted (the cost proxy, 受け入れ基準 5). */
+  /** 構築処理が出力した描画要素の数である。コストの代理指標として使う（受け入れ基準 5）。 */
   readonly primitiveCount: number;
-  /** Wall-clock ms for build + draw over `iterations` frames, averaged. */
+  /** `iterations` フレーム分の構築と描画にかかった実時間の平均である。単位は ms とする。 */
   readonly avgMs: number;
-  /** Whether view clipping was ON. */
+  /** 表示領域によるクリッピングが有効かどうかである。 */
   readonly clip: boolean;
-  /** Whether LOD was ON. */
+  /** LOD が有効かどうかである。 */
   readonly lod: boolean;
 }
 
 /**
- * Measure the cost of building + drawing one frame for the given features under
- * the given options, averaged over `iterations`. Uses the recording fake surface
- * so it runs headless. Returns the primitive count (deterministic) and avg ms.
+ * 指定された地物と設定で 1 フレーム分の構築と描画のコストを計測し、`iterations` 回で平均する。
+ * 記録用の偽の描画先を使うため、画面なし環境で実行できる。
+ * 決定的な描画要素数と平均所要時間（ms）を返す。
  */
 export function measureFrame(
   features: readonly EvaluatedFeature[],
@@ -145,7 +144,7 @@ export function measureFrame(
     lod: flags.lod,
   };
 
-  // Build once for the deterministic primitive count.
+  // 決定的な描画要素数を得るため、先に 1 回構築する。
   const primitives = buildFeaturePrimitives(features, opts);
 
   const start = performance.now();
@@ -163,7 +162,7 @@ export function measureFrame(
   };
 }
 
-/** The four clip×LOD combinations, for the harness comparison (受け入れ基準 5). */
+/** 比較計測用の、クリッピングと LOD の 4 通りの組み合わせである（受け入れ基準 5）。 */
 export interface BenchmarkReport {
   readonly featureCount: number;
   readonly clipOnLodOn: FrameMeasurement;
@@ -173,10 +172,10 @@ export interface BenchmarkReport {
 }
 
 /**
- * Run the full clip×LOD matrix on `features` at the given camera/viewport. The
- * caller (a test or a CLI) inspects the report to confirm clipping reduces the
- * primitive count when the camera shows only part of the world, and LOD reduces
- * per-frame cost when zoomed out (受け入れ基準 5).
+ * 指定したカメラと表示領域で、`features` に対してクリッピングと LOD の全 4 通りを実行する。
+ * 呼び出し側（テストまたは CLI）は結果を確認し、地図の一部だけを表示したときにクリッピングで描画
+ * 要素数が減ることと、縮小表示したときに LOD で 1 フレーム当たりのコストが減ることを確かめる
+ * （受け入れ基準 5）。
  */
 export function runBenchmark(
   features: readonly EvaluatedFeature[],

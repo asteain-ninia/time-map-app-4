@@ -914,8 +914,8 @@ export interface DrawnAreaAtPointInput {
  * selection path drawn on top and the renderer's ±360° wrap turns. Points / lines are not
  * considered: a click on one answers with the area drawn beneath it.
  *
- * 所属変更の道具の対象と行き先はこれで選ぶ（要件定義書の原則 11。集約地物も対象にできる）。
- * NOT the target lookup of 結合 / リング編集 / 穴あけ / ナイフ (HB3-16 / W3-A): those are LEAF
+ * 結合の道具の対象と、所属変更の道具の対象・行き先はこれで選ぶ（要件定義書の原則 11。集約地物も対象にできる）。
+ * NOT the target lookup of リング編集 / 穴あけ / ナイフ (HB3-16 / W3-A): those are LEAF
  * operations whose target must stay reachable while the map is aggregated, so they pick
  * through the raw `leafAtPoint` + an FR-113 visibility gate and draw their OWN target
  * emphasis (resolved from the SAME `leafShapeAt`), which is what makes an

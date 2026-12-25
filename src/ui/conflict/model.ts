@@ -186,7 +186,7 @@ export interface ConflictRowVM {
   readonly featureNames: readonly [string, string];
   /** Conflict-kind label (terminal overlap, FR-26). */
   readonly kindLabel: string;
-  /** Resolution state (未指定 / 指定済み). */
+  /** Resolution state (未選択 / 選択済み). */
   readonly state: RowState;
   /** The chosen priority feature id, or undefined when unresolved. */
   readonly priorityFeatureId: FeatureId | undefined;

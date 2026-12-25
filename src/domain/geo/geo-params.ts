@@ -1,17 +1,13 @@
-// Geodesic parameters injected from project settings (FR-109, 技術方針 §2.9).
+// プロジェクト設定から注入する測地パラメータ（FR-109、技術方針 §2.9）。
 //
-// Every public geo function takes its scale from this object — the module holds
-// NO hidden constants for the planet's size or shape (AC-5). Bundling the two
-// values into one parameter object (like the calendar settings object) prevents
-// argument-order mix-ups at the call site (spec §2.1, 教訓 5.33/5.34).
+// すべての公開 geo 関数はこのオブジェクトからスケールを受け取り、モジュール内に惑星の大きさや形状の
+// 隠し定数を持たない（AC-5）。暦設定オブジェクトと同様に 2 つの値を 1 つのパラメータ
+// オブジェクトにまとめることで、呼び出し側での引数順の取り違えを防ぐ（仕様 §2.1、教訓 5.33/5.34）。
 
 export interface GeoParams {
-  /** Length of the equator (latitude 0) once around the map, in km. */
+  /** 緯度 0 の赤道を地図上で 1 周した長さ（km）。 */
   readonly equatorKm: number;
-  /**
-   * Flattening f (dimensionless): the planet is the ellipsoid of revolution whose
-   * polar radius is (1 − f) times the equatorial radius. f = 0 is a true sphere.
-   */
+  /** 扁平率 f（無次元）。惑星は極半径が赤道半径の (1 − f) 倍の回転楕円体とする。f = 0 は球。 */
   readonly flattening: number;
 }
 
@@ -19,26 +15,24 @@ export function createGeoParams(equatorKm: number, flattening: number): GeoParam
   return { equatorKm, flattening };
 }
 
-// --- Derived body (single helper — every measure shares it) -----------------
+// --- 導出された回転楕円体（全計測で共有する単一ヘルパー） -------------------
 //
-// 教訓 5.30 / "single source of truth": the radii of the body are derived in
-// exactly one place so distance / length / area cannot drift apart. Do not
-// recompute them ad hoc in the consumers.
+// 教訓 5.30 に基づき、距離・長さ・面積の計算結果がずれないよう、天体の半径はここだけで算出する。
+// 利用側で独自に再計算しないこと。
 
 const TWO_PI = 2 * Math.PI;
 
-/** The ellipsoid of revolution the measures run on (a sphere when f = 0). */
+/** 各計測が対象とする回転楕円体。f = 0 のときは球になる。 */
 export interface GeoBody {
-  /** Equatorial radius a = equatorKm / (2π), km. */
+  /** 赤道半径 a = equatorKm / (2π)（km）。 */
   readonly equatorialRadiusKm: number;
-  /** Polar radius b = a · (1 − f), km. */
+  /** 極半径 b = a · (1 − f)（km）。 */
   readonly polarRadiusKm: number;
-  /** First eccentricity squared e² = f · (2 − f). 0 for a sphere. */
+  /** 第一離心率の 2 乗 e² = f · (2 − f)。球の場合は 0。 */
   readonly eccentricitySquared: number;
   /**
-   * Polar-to-equatorial ratio δ = b / a = 1 − f. Kept separately because
-   * e² = 1 − δ² rounds to exactly 1 once δ ≲ 1e-8, which would erase the
-   * polar radius from every formula that reads it back out of e² (B337).
+   * 赤道半径に対する極半径の比 δ = b / a = 1 − f。δ ≲ 1e-8 になると e² = 1 − δ² が丸められて厳密に
+   * 1 になり、e² から極半径を逆算するすべての式で極半径の情報が失われるため、別に保持する（B337）。
    */
   readonly polarRatio: number;
 }

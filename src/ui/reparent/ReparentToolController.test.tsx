@@ -57,9 +57,8 @@ import {
 import {
   ReparentToolController,
   type ReparentDrawSink,
-  type ResolveShapes,
 } from './ReparentToolController';
-import type { ScreenToWorld, FeatureAtPoint } from '../shell/tool-ports';
+import type { ScreenToWorld, FeatureAtPoint, ResolveShapes } from '../shell/tool-ports';
 import { REPARENT_STRINGS } from './strings';
 import { REPARENT_CHOICE, type ReparentChoice } from './ReparentOptionsDialog';
 import { REPARENT_TARGET_SOURCE, type ReparentTargetSource } from './useReparentTool';

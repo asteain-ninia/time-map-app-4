@@ -3,9 +3,9 @@
 // This unit is the single source of truth for *judging* and *reorganizing* the
 // ring hierarchy of ONE leaf feature's shape. It is a pure-logic layer on top of
 // the U06 model (Ring / Shape / VertexStore) and the U06 geometric predicates;
-// it adds NO new geometry primitive of its own — containment / crossing /
-// disjointness are delegated to `pointInPolygon` / `segmentsIntersect` (单一真实源,
-// spec §依存). It does not touch rendering, UI, persistence, spatial index, or
+// it adds NO new geometry primitive of its own — containment / crossing / overlap
+// are delegated to `geometry/ring-relation.ts` (单一真实源, spec §依存), the same
+// functions the boolean-op result check uses. It does not touch rendering, UI, persistence, spatial index, or
 // undo/redo history; upper units call these pure functions.
 //
 // Three responsibilities (spec §目的):
@@ -27,22 +27,22 @@
 // computed from the parent links here (spec §データモデル / 教訓5.29趣旨).
 //
 // Coordinates are resolved through the SAME quantization grid U06 uses before any
-// geometric predicate (R2 防御層): we quantize ring coordinates so boundary
-// contact (touching but not overlapping) is not misjudged as overlap, matching
-// the boundary conventions frozen in U06 predicates.
+// geometric predicate (R2 防御層) and compared as grid INTEGERS, so boundary
+// contact (touching but not overlapping) is not misjudged as overlap.
 
 import { assertNever } from './assert-never';
 import type { WorldCoordinate } from './coordinate';
-import { anchorLonToRef, ringLonExtentCenter, unwrapRing } from './geo/index';
+import { anchorLonToRef, LONGITUDE_PERIOD, ringLonExtentCenter, unwrapRing } from './geo/index';
 import {
-  pointInPolygon,
-  POINT_LOCATION,
-  quantizeCoordinate,
-  ringsBoundaryCoincidentSameSide,
-  segmentsIntersect,
-  SEGMENT_RELATION,
-  type GeoPolygon,
-  type GeoRing,
+  cellBoxesTouch,
+  landsOverlap,
+  QUANTIZE_SCALE,
+  RING_CONTAINMENT,
+  ringContainment,
+  shiftCellBox,
+  shiftCellRing,
+  toCellRing,
+  type CellRing,
 } from './geometry/index';
 import type { RingId } from './ids';
 import {
@@ -56,7 +56,6 @@ import {
   type Shape,
   type TerritoryRing,
 } from './ring';
-import { bboxesIntersect, ringBBox } from './spatial/bbox';
 import { getVertex, type VertexStore } from './vertex';
 
 // ---------------------------------------------------------------------------
@@ -268,14 +267,13 @@ function hasCycle(byId: ReadonlyMap<RingId, Ring>, ringId: RingId): boolean {
 // ---------------------------------------------------------------------------
 
 /**
- * Resolve a ring's vertex IDs to a quantized world-coordinate ring for geometric
- * tests. Returns undefined when any vertex ID is missing from the store (the
- * caller treats an unresolved ring as not-geometrically-checkable rather than
+ * Resolve a ring's vertex IDs to a ring of grid integers for geometric tests.
+ * Returns undefined when any vertex ID is missing from the store (the caller treats an unresolved ring as not-geometrically-checkable rather than
  * silently dropping vertices — noUncheckedIndexedAccess discipline).
  *
  * Pipeline (order is load-bearing):
- *   1. Seam unwrap (U05 `unwrapRing`): the U06 predicates operate on a single
- *      *continuous* coordinate system and explicitly delegate the ±180° seam fold
+ *   1. Seam unwrap (U05 `unwrapRing`): the U06 geometry operates on a single
+ *      *continuous* coordinate system and explicitly delegates the ±180° seam fold
  *      to the caller (predicates.ts「seam unwrap (U05) is applied upstream」;
  *      tech policy R3 spec §技術方針 R3). A ring whose vertices straddle the
  *      east/west seam (e.g. lon +179 then −179) is stored as two representative
@@ -294,7 +292,7 @@ function hasCycle(byId: ReadonlyMap<RingId, Ring>, ringId: RingId): boolean {
  * into a shared seam frame with {@link alignRingTo} BEFORE comparing — never
  * compare two independently-resolved rings directly (that was the latent R3 bug).
  */
-function resolveRing(store: VertexStore, ring: Ring): GeoRing | undefined {
+function resolveRing(store: VertexStore, ring: Ring): CellRing | undefined {
   const representative: WorldCoordinate[] = [];
   for (const vid of ring.vertexIds) {
     const vertex = getVertex(store, vid);
@@ -304,7 +302,7 @@ function resolveRing(store: VertexStore, ring: Ring): GeoRing | undefined {
   // Seam unwrap first (continuous longitude run), then quantize each vertex onto
   // U06's grid. Unwrap must precede quantization so the ±360° turn-counting sees
   // the original adjacency, not grid-snapped values.
-  return unwrapRing(representative).map((c) => quantizeCoordinate(c));
+  return toCellRing(unwrapRing(representative));
 }
 
 /**
@@ -319,8 +317,10 @@ function resolveRing(store: VertexStore, ring: Ring): GeoRing | undefined {
  * ring's extent center onto the reference's branch and shift the whole ring by that
  * one whole-turn offset, which brings a parent and hole resolved a turn apart
  * together regardless of how many turns their independent per-ring unwrap introduced.
- * (This replaced an inline ±2-turn `worldWrapReplicas` scan; the mean+anchor form is
- * equivalent for every representative pair and drops the arbitrary ±2 clamp.)
+ *
+ * 揃えた位置は 1 つだけである。親の中に収まる子は、親の経度の範囲の中にあるので、この 1 つの位置で
+ * 比べれば足りる。並ぶ 2 つの輪（飛び地どうし・同じ親の穴どうし）の重なりは、幅が 180 度を超える輪では
+ * 1 周ずれた位置にもありうるので、呼ぶ側が両隣の周でも比べる（{@link PAIR_TURNS}）。
  *
  * Note: at an EXACT antipodal tie (the two anchors 180° apart) `anchorLonToRef`
  * resolves to the +180 branch (the seam's −180→+180 sign convention); the previous
@@ -328,15 +328,28 @@ function resolveRing(store: VertexStore, ring: Ring): GeoRing | undefined {
  * same geometric point one world turn apart, so the aligned comparison is unaffected;
  * only the (arbitrary) representative differs.
  */
-function alignRingTo(reference: GeoRing, ring: GeoRing): GeoRing {
-  if (ring.length === 0 || reference.length === 0) return ring;
+function alignRingTo(reference: CellRing, ring: CellRing): CellRing {
+  if (ring.cells.length === 0 || reference.cells.length === 0) return ring;
   // 輪の経度の範囲の中央で揃える（`geo/seam.ts` の整列と同じ規則）。頂点の平均は密な側へ偏るので、
   // 幅の広い外周の中の正しい穴を「外周の外」と言ってしまう（B106 の調査）。
-  const refAnchor = ringLonExtentCenter(reference);
-  const anchor = ringLonExtentCenter(ring);
-  const shift = anchorLonToRef(anchor, refAnchor) - anchor;
-  if (shift === 0) return ring;
-  return ring.map((c) => ({ lon: c.lon + shift, lat: c.lat }));
+  const refAnchor = ringLonExtentCenter(reference.cells) / QUANTIZE_SCALE;
+  const anchor = ringLonExtentCenter(ring.cells) / QUANTIZE_SCALE;
+  const turns = Math.round((anchorLonToRef(anchor, refAnchor) - anchor) / LONGITUDE_PERIOD);
+  return shiftCellRing(ring, turns * TURN_CELLS);
+}
+
+/** 経度 1 周の目盛りの数。 */
+const TURN_CELLS = LONGITUDE_PERIOD * QUANTIZE_SCALE;
+
+/** 輪を 1 度だけ解決する（{@link resolveRing} の答えを輪の id で覚える）。 */
+type RingResolver = (ring: Ring) => CellRing | undefined;
+
+function createRingResolver(store: VertexStore): RingResolver {
+  const resolved = new Map<Ring, CellRing | undefined>();
+  return (ring) => {
+    if (!resolved.has(ring)) resolved.set(ring, resolveRing(store, ring));
+    return resolved.get(ring);
+  };
 }
 
 /**
@@ -346,142 +359,36 @@ function alignRingTo(reference: GeoRing, ring: GeoRing): GeoRing {
  * mirroring {@link resolveRing}'s not-geometrically-checkable contract.
  */
 function resolveAlignedPair(
-  store: VertexStore,
+  resolve: RingResolver,
   reference: Ring,
   other: Ring,
-): readonly [GeoRing, GeoRing] | undefined {
-  const refGeo = resolveRing(store, reference);
-  const otherGeo = resolveRing(store, other);
-  if (refGeo === undefined || otherGeo === undefined) return undefined;
-  return [refGeo, alignRingTo(refGeo, otherGeo)];
-}
-
-/** True iff any edge of ring A properly crosses any edge of ring B. Both rings
- * are implicitly closed; only a Proper crossing counts (endpoint touch / collinear
- * contact is boundary contact, not an exit — FR-25 / FR-26 境界接触は重なりに含めない).
- *
- * The two rings MUST already share a world turn (align via {@link alignRingTo} at
- * the resolve site); this predicate does no ±360° folding of its own.
- *
- * A cheap per-edge AABB reject runs before the (robust, hence costly) `orient2d`-
- * based {@link segmentsIntersect}: two edges whose axis-aligned bounding boxes are
- * STRICTLY disjoint cannot share any point, so they cannot properly cross and the
- * exact predicate is skipped. This is the SAME sound, index-free constant-factor
- * reject the U06 predicate `ringSelfIntersects` already applies (单一真实源 —
- * identical reasoning), and it is what makes hole-vs-parent (small ring against a
- * multi-thousand-vertex coastline) tractable. It changes NOTHING in the result
- * (完全不変): the comparison is strict, so an edge pair that could cross is never
- * skipped. `applyBboxReject === false` forces the exhaustive scan (the equivalence
- * reference the property test compares the fast path against). */
-function ringsProperlyCross(a: GeoRing, b: GeoRing, applyBboxReject = true): boolean {
-  const an = a.length;
-  const bn = b.length;
-  for (let i = 0; i < an; i += 1) {
-    const a1 = a[i];
-    const a2 = a[(i + 1) % an];
-    if (a1 === undefined || a2 === undefined) continue;
-    // AABB of edge a, computed once for the whole inner sweep.
-    const aMinLon = a1.lon < a2.lon ? a1.lon : a2.lon;
-    const aMaxLon = a1.lon > a2.lon ? a1.lon : a2.lon;
-    const aMinLat = a1.lat < a2.lat ? a1.lat : a2.lat;
-    const aMaxLat = a1.lat > a2.lat ? a1.lat : a2.lat;
-    for (let j = 0; j < bn; j += 1) {
-      const b1 = b[j];
-      const b2 = b[(j + 1) % bn];
-      if (b1 === undefined || b2 === undefined) continue;
-      // Strictly-disjoint edge boxes cannot properly cross → skip the exact test.
-      if (
-        applyBboxReject &&
-        ((b1.lon < b2.lon ? b1.lon : b2.lon) > aMaxLon ||
-          (b1.lon > b2.lon ? b1.lon : b2.lon) < aMinLon ||
-          (b1.lat < b2.lat ? b1.lat : b2.lat) > aMaxLat ||
-          (b1.lat > b2.lat ? b1.lat : b2.lat) < aMinLat)
-      ) {
-        continue;
-      }
-      if (segmentsIntersect(a1, a2, b1, b2).relation === SEGMENT_RELATION.Proper) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-/**
- * True iff no vertex of `inner` lies strictly OUTSIDE `outer` (boundary contact is
- * allowed — a hole may share boundary with its parent without leaving it).
- *
- * This is the vertex half of the old `ringContains`. Full containment also requires
- * that no inner edge PROPERLY CROSSES the outer boundary; the sole caller (hole
- * containment, part (a)) has already established non-crossing via an explicit
- * `ringsProperlyCross` before it consults this, so re-running that O(n·m) crossing
- * test inside a `ringContains` here would be pure redundant work over a
- * multi-thousand-vertex parent (the measured hotspot). We therefore split the two
- * halves and let the caller reuse the crossing verdict it already holds — the
- * result is IDENTICAL (完全不変): in the caller's no-cross branch, `ringContains`
- * reduced to exactly this vertex test.
- */
-function noInnerVertexOutside(outer: GeoRing, inner: GeoRing): boolean {
-  const outerPoly: GeoPolygon = [outer];
-  for (const v of inner) {
-    if (pointInPolygon(v, outerPoly) === POINT_LOCATION.Outside) return false;
-  }
-  return true;
-}
-
-/**
- * True iff two rings are spatially separate (neither contains the other and their
- * boundaries do not properly cross). Boundary touching is NOT overlap (FR-25 /
- * FR-26 境界接触は重なりに含めない). Used for sibling / enclave non-overlap.
- *
- * Two rings overlap iff their boundaries cross, OR one lies inside the other
- * (a vertex of one strictly inside the other with no crossing), OR their
- * boundaries coincide along a positive-length run with interiors on the same
- * side (identical / duplicate rings). We detect all three.
- */
-function ringsOverlap(a: GeoRing, b: GeoRing, applyBboxReject = true): boolean {
-  if (ringsProperlyCross(a, b, applyBboxReject)) return true;
-  // No proper crossing: overlap only if one is nested inside the other. Probe a
-  // strictly-interior witness vertex (a boundary-only vertex is mere contact).
-  const aPoly: GeoPolygon = [a];
-  const bPoly: GeoPolygon = [b];
-  for (const v of b) {
-    if (pointInPolygon(v, aPoly) === POINT_LOCATION.Inside) return true;
-  }
-  for (const v of a) {
-    if (pointInPolygon(v, bPoly) === POINT_LOCATION.Inside) return true;
-  }
-  // Two coincident rings (an identical duplicate territory / hole) have every
-  // edge pair Collinear (never Proper) and every vertex on the other's Boundary
-  // (never Inside), so the crossing + strictly-Inside probes above structurally
-  // miss them. Detect that boundary-coincident-same-side case explicitly (单一真
-  // 实源: reuse the same predicate U06's multi-polygon invariants use). A legal
-  // edge-adjacent touch traverses the shared edge in OPPOSITE winding sense, so
-  // its interiors land on OPPOSITE sides and it is NOT flagged.
-  return ringsBoundaryCoincidentSameSide(a, b);
+): readonly [CellRing, CellRing] | undefined {
+  const refCells = resolve(reference);
+  const otherCells = resolve(other);
+  if (refCells === undefined || otherCells === undefined) return undefined;
+  return [refCells, alignRingTo(refCells, otherCells)];
 }
 
 /**
  * Test / benchmark observability for {@link validateGeometry}. Production never
  * sets these — the geometry checks run identically with or without them; they only
- * let a test prove the bbox early-rejects are SOUND (mirrors overlap.ts exposing an
+ * let a test prove the bbox early-reject is SOUND (mirrors overlap.ts exposing an
  * exhaustive naive reference + a predicate counter for its narrowing tests).
  */
 export interface RingGeometryOptions {
   /**
-   * When `true`, DISABLE every sound bbox early-reject (the ring-level
-   * strict-disjoint skip in the sibling/enclave loop AND the per-edge AABB reject
-   * inside {@link ringsProperlyCross}), forcing the exhaustive O(n·m) predicate on
-   * every pair. This is the equivalence REFERENCE the property test compares the
-   * fast (default) path against, to pin that the rejects change NOTHING — the same
-   * violation set AND the same order (完全不変).
+   * When `true`, DISABLE the sound ring-level bbox skip in the sibling/enclave loop,
+   * forcing the full predicate on every pair. This is the equivalence REFERENCE the
+   * property test compares the fast (default) path against, to pin that the skip
+   * changes NOTHING — the same violation set AND the same order (完全不変).
    */
   readonly exhaustive?: boolean;
   /**
-   * Optional counter incremented once per FULL {@link ringsOverlap} kernel actually
+   * Optional counter incremented once per FULL {@link landsOverlap} kernel actually
    * run for a sibling/enclave pair AFTER the ring-level bbox skip. Lets a test /
    * bench prove the skip collapses the O(k²) kernel calls to the near-neighbour
-   * pairs without touching the result.
+   * pairs without touching the result. 1 組は経度 1 周ずつずらした 3 つの位置で比べるので
+   * （{@link PAIR_TURNS}）、絞り込みを外すと 1 組につき最大 3 回数える。
    */
   readonly overlapKernelCounter?: { count: number };
 }
@@ -499,10 +406,9 @@ export interface RingGeometryOptions {
  * single-call function: real-time validation calls this each interaction
  * (教訓5.26 same fn, same return for pre-commit rejection).
  *
- * The geometric predicates use sound, index-free bbox early-rejects (see
- * {@link ringsProperlyCross} and the sibling/enclave skip below) so a leaf with a
- * multi-thousand-vertex coastline and dozens of holes/enclaves stays tractable at
- * load time; those rejects are result-preserving (完全不変) and can be disabled via
+ * The sibling/enclave loop skips pairs whose bounding boxes are apart, so a leaf with a
+ * multi-thousand-vertex coastline and dozens of holes/enclaves stays tractable at load
+ * time; the skip is result-preserving (完全不変) and can be disabled via
  * {@link RingGeometryOptions.exhaustive} for the equivalence property test.
  */
 export function validateGeometry(
@@ -513,6 +419,7 @@ export function validateGeometry(
   const byId = indexById(shape);
   const violations: RingViolation[] = [];
   const applyBboxReject = options?.exhaustive !== true;
+  const resolve = createRingResolver(store);
 
   // (a) child containment + non-crossing of parent, for EVERY ring that has a parent.
   //
@@ -535,9 +442,9 @@ export function validateGeometry(
     // Resolve the pair in a SHARED world turn: the parent is the reference and the
     // child is aligned to it, so a child whose vertex list merely starts on the
     // opposite seam side from the parent is not judged ~360° away (R3 fix).
-    const pair = resolveAlignedPair(store, parent, ring);
+    const pair = resolveAlignedPair(resolve, parent, ring);
     if (pair === undefined) continue;
-    const [parentGeo, childGeo] = pair;
+    const [parentCells, childCells] = pair;
     const kinds =
       ring.kind === RING_KIND.Hole
         ? ([RING_VIOLATION.HoleCrossesParent, RING_VIOLATION.HoleNotContained] as const)
@@ -545,22 +452,16 @@ export function validateGeometry(
             RING_VIOLATION.NestedTerritoryCrossesParent,
             RING_VIOLATION.NestedTerritoryNotContained,
           ] as const);
-    // Compute the crossing verdict ONCE and reuse it: when the child does not cross,
-    // containment reduces to "no child vertex strictly outside the parent" — the old
-    // `ringContains` re-ran this same O(child·parent) crossing test a second time
-    // (over the huge parent coastline), which was pure waste (完全不変 to drop it).
-    if (ringsProperlyCross(childGeo, parentGeo, applyBboxReject)) {
-      violations.push(violation(kinds[0], ring.id, parent.id));
-    } else if (!noInnerVertexOutside(parentGeo, childGeo)) {
-      violations.push(violation(kinds[1], ring.id, parent.id));
-    }
+    const containment = ringContainment(parentCells, childCells);
+    if (containment === RING_CONTAINMENT.Within) continue;
+    violations.push(violation(containment === RING_CONTAINMENT.Crosses ? kinds[0] : kinds[1], ring.id, parent.id));
   }
 
   // (b) sibling non-overlap: group rings by parent (including top-level group)
   //     and check each unordered pair within a group.
   const groups = groupBySharedParent(shape);
   for (const group of groups) {
-    checkGroupPairsNonOverlap(group, store, violations, applyBboxReject, options?.overlapKernelCounter);
+    checkGroupPairsNonOverlap(group, resolve, violations, applyBboxReject, options?.overlapKernelCounter);
   }
 
   return result(violations);
@@ -597,15 +498,18 @@ function groupBySharedParent(shape: Shape): readonly (readonly Ring[])[] {
  * principle): the pair is resolved into ONE shared world turn, so the two ALIGNED
  * rings' bounding boxes are directly comparable. If those bboxes are strictly
  * disjoint, no edge can cross, no vertex can sit inside the other, and no boundary
- * run can coincide — so {@link ringsOverlap} is provably `false` and the O(n·m)
- * kernel is skipped. This cannot change the violation set OR its order (完全不変):
- * only pairs the kernel would report as non-overlapping are skipped. `bboxesIntersect`
+ * run can coincide — so {@link landsOverlap} is provably `false` and the kernel
+ * is skipped. This cannot change the violation set OR its order (完全不変):
+ * only pairs the kernel would report as non-overlapping are skipped. `cellBoxesTouch`
  * is INCLUSIVE, so a mere bbox touch still runs the full check (which correctly
  * reports boundary contact as non-overlap, FR-26). `applyBboxReject === false` (the
- * exhaustive reference) forces the kernel on every pair. */
+ * exhaustive reference) forces the kernel on every pair.
+ *
+ * 揃えた位置のほかに、経度 1 周ずつずらした位置でも比べる（{@link PAIR_TURNS}。B615）。違反は 1 組に
+ * 1 件で、どの位置で重なっても同じ 1 件にする。 */
 function checkGroupPairsNonOverlap(
   group: readonly Ring[],
-  store: VertexStore,
+  resolve: RingResolver,
   out: RingViolation[],
   applyBboxReject: boolean,
   overlapKernelCounter?: { count: number },
@@ -620,24 +524,34 @@ function checkGroupPairsNonOverlap(
       // Align the pair into a shared world turn (ri is the reference, rj aligned
       // to it) so two seam-crossing siblings/enclaves ordered to start on opposite
       // seam sides are compared in one continuous frame, not ~360° apart (R3 fix).
-      const pair = resolveAlignedPair(store, ri, rj);
+      const pair = resolveAlignedPair(resolve, ri, rj);
       if (pair === undefined) continue;
-      const [gi, gj] = pair;
-      // Strict-disjoint bbox skip on the ALIGNED rings, before the O(n·m) kernel.
-      if (applyBboxReject) {
-        const bi = ringBBox(gi);
-        const bj = ringBBox(gj);
-        if (bi !== undefined && bj !== undefined && !bboxesIntersect(bi, bj)) continue;
+      const [ci, cj] = pair;
+      for (const turns of PAIR_TURNS) {
+        const shift = turns * TURN_CELLS;
+        // Strict-disjoint bbox skip on the ALIGNED rings, before the kernel.
+        if (applyBboxReject && ci.box !== undefined && cj.box !== undefined && !cellBoxesTouch(ci.box, shiftCellBox(cj.box, shift))) {
+          continue;
+        }
+        if (overlapKernelCounter !== undefined) overlapKernelCounter.count += 1;
+        if (!landsOverlap([ci], [shiftCellRing(cj, shift)])) continue;
+        const kind = topLevelI
+          ? RING_VIOLATION.EnclavesOverlap
+          : RING_VIOLATION.SiblingsOverlap;
+        out.push(violation(kind, ri.id, rj.id));
+        break;
       }
-      if (overlapKernelCounter !== undefined) overlapKernelCounter.count += 1;
-      if (!ringsOverlap(gi, gj, applyBboxReject)) continue;
-      const kind = topLevelI
-        ? RING_VIOLATION.EnclavesOverlap
-        : RING_VIOLATION.SiblingsOverlap;
-      out.push(violation(kind, ri.id, rj.id));
     }
   }
 }
+
+/**
+ * 揃えた 2 つの輪を比べる位置（2 つ目の輪を経度何周ずらすか）。揃えは経度の範囲の中央どうしを半周以内に
+ * 置くだけなので、幅が 180 度を超える輪では、重なっている部分が 1 周ずれた位置にあることがある
+ * （幅 250 度の輪の西の端と、そこから西へ伸びる幅 140 度の輪。B615）。輪の幅は 1 周以下で、中央の差は
+ * 半周以内なので、両隣の 1 周ずつで足りる（`geo/seam.ts` の `replicateAcrossSeam` と同じ）。
+ */
+const PAIR_TURNS: readonly number[] = [0, -1, 1];
 
 /**
  * Validate both the structural alternation (FR-24) and the geometry (FR-25) in a

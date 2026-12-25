@@ -324,3 +324,18 @@ export function assertClickable(
     }
   }
 }
+
+
+/** Scale two symmetric inner squares with the containing square; the original
+ * design is preserved at its reference size. Even after integer rounding the
+ * children must be strictly inside the parent and disjoint from each other. */
+export function scaleSiblingSquares(
+  parentHalf: number, referenceHalf: number, childHalf: number, childOffset: number,
+): { half: number; offset: number } {
+  const half = Math.round(childHalf * parentHalf / referenceHalf);
+  const offset = Math.round(childOffset * parentHalf / referenceHalf);
+  if (half <= 0 || offset <= half || offset + half >= parentHalf) {
+    throw new Error(`scene-layout: sibling squares do not fit: parent=${parentHalf}, half=${half}, offset=${offset}`);
+  }
+  return { half, offset };
+}
