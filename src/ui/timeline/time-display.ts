@@ -102,6 +102,11 @@ export function formatThisTime(at: TimePoint): string {
   return monthDayLabel(at) ?? TIME_DISPLAY_TEXT.thisYear;
 }
 
+/** すぐ前で言った時点をもう一度指す言い方。年ちょうどなら「その年」、年の途中なら「1200年7月1日」。 */
+export function formatThatTime(at: TimePoint): string {
+  return monthDayLabel(at) ?? TIME_DISPLAY_TEXT.thatYear;
+}
+
 /**
  * A tooltip note explaining WHY a readout shows no month/day (HB3-3): the value's
  * granularity is year- or month-level, so month/day are genuinely unspecified

@@ -73,27 +73,45 @@ describe('panCameraTo', () => {
     expect(next.centerLon).toBeCloseTo(195, 9);
   });
 
-  it('the grabbed world point stays under the pointer (the pan invariant)', () => {
+  it('押した世界の点はポインタの下に居続ける（ずれは縦横とも画素の半分まで）', () => {
     fc.assert(
       fc.property(
         fc.double({ min: 0, max: 800, noNaN: true }),
         fc.double({ min: 0, max: 600, noNaN: true }),
         fc.double({ min: -300, max: 300, noNaN: true }),
         fc.double({ min: -300, max: 300, noNaN: true }),
-        (ox, oy, dx, dy) => {
+        fc.constantFrom(1, 1.25, 1.5, 2),
+        (ox, oy, dx, dy, devicePixelRatio) => {
           const origin = { x: ox, y: oy };
           const current = { x: ox + dx, y: oy + dy };
-          const ref = refAt(origin);
+          const viewport = { ...VIEWPORT, devicePixelRatio };
+          const ref = { ...refAt(origin), viewport };
           const next = panCameraTo(ref, current);
           // The world point grabbed at the origin (under the OLD camera) must now
           // sit under `current` (under the NEW camera).
           const grabbed = screenToWorld(origin, BASE, VIEWPORT);
-          const nowAtCurrent = screenToWorld(current, next, VIEWPORT);
-          expect(nowAtCurrent.lon).toBeCloseTo(grabbed.lon, 6);
-          expect(nowAtCurrent.lat).toBeCloseTo(grabbed.lat, 6);
+          const nowAtCurrent = screenToWorld(current, next, viewport);
+          const halfPixelDeg = 0.5 / devicePixelRatio / BASE.zoom + 1e-9;
+          expect(Math.abs(nowAtCurrent.lon - grabbed.lon)).toBeLessThanOrEqual(halfPixelDeg);
+          expect(Math.abs(nowAtCurrent.lat - grabbed.lat)).toBeLessThanOrEqual(halfPixelDeg);
         },
       ),
     );
+  });
+
+  it('絵は画素の整数倍だけ動く（表示倍率 125% で CSS ピクセルの整数だけ動かしたときも）', () => {
+    const viewport = { ...VIEWPORT, devicePixelRatio: 1.25 };
+    const ref = { ...refAt({ x: 400, y: 300 }), viewport };
+    for (let d = -30; d <= 30; d += 1) {
+      const next = panCameraTo(ref, { x: 400 + d, y: 300 - d });
+      const scale = BASE.zoom * viewport.devicePixelRatio;
+      for (const moved of [
+        (BASE.centerLon - next.centerLon) * scale,
+        (BASE.centerLat - next.centerLat) * scale,
+      ]) {
+        expect(Math.abs(moved - Math.round(moved))).toBeLessThan(1e-6);
+      }
+    }
   });
 
   it('is computed against the PRESS reference (no accumulation across moves)', () => {

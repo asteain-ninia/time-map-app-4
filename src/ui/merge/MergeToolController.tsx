@@ -531,6 +531,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
           chosen ParentDecision / PropertyDecision via confirmWith (教訓 5.7 完了トリガー). */}
       {merge.flow === MERGE_FLOW.Choosing && (
         <MergeOptionsDialog
+          at={anchorTime()}
           parentCandidates={merge.parentCandidates}
           propertyCandidates={merge.propertyCandidates}
           buildNewProperties={merge.buildNewProperties}

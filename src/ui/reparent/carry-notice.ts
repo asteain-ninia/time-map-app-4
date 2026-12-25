@@ -29,7 +29,7 @@ import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
-import { formatTimePoint } from '../timeline/time-display';
+import { formatThatTime, formatTimePoint } from '../timeline/time-display';
 
 import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
 
@@ -245,6 +245,7 @@ export function reparentAbsenceCrossingLines(
           name,
           formatTimePoint(crossing.absentFrom),
           formatTimePoint(crossing.reappearsAt),
+          formatThatTime(crossing.reappearsAt),
         ),
       );
     }

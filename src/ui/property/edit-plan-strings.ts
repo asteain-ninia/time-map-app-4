@@ -62,8 +62,8 @@ export const EDIT_PLAN_STRINGS = {
   effectRangeUntil: (year: string): string => `この状態は${year}まで続きます。`,
   /** 値が変わっていないのに保存を押させない（A6 / GPT#6）。 */
   noChangeNote: '値が変更されていません。',
-  noChangeNoteWithCreateAnchor: (year: string): string =>
-    `値が変更されていません。この年に歴史の錨だけを作成する場合は、［${year}に錨を作成］を押してください。`,
+  noChangeNoteWithCreateAnchor: (year: string, thisTime: string): string =>
+    `値が変更されていません。${thisTime}に歴史の錨だけを作成する場合は、［${year}に錨を作成］を押してください。`,
 } as const;
 
 /** 概算バイト数の言い方（`edit-plan.ts` の `formatApproximateBytes`）。数の整形は呼ぶ側。 */

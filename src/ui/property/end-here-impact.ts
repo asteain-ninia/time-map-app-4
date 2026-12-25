@@ -22,7 +22,7 @@ import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { DomainRoot } from '../consistency-context';
 import type { ImpactGroup } from '../shell/ImpactConfirmDialog';
-import { formatTimePoint } from '../timeline/time-display';
+import { formatThatTime, formatThisTime, formatTimePoint } from '../timeline/time-display';
 
 import { summarizeNames } from './delete-impact';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
@@ -233,14 +233,14 @@ export interface EndHereImpactView {
 export function buildEndHereImpactView(input: {
   /** 終わらせる地物の名前。 */
   readonly targetName: string;
-  /** 終わる年の表示（「1500年」）。 */
-  readonly yearLabel: string;
+  /** 終わる時点。 */
+  readonly at: TimePoint;
   /** その年から最上位になる下位領域の件数（名前が引けないものも数える）。 */
   readonly promotedCount: number;
   /** その名前（引けたものだけ）。 */
   readonly promotedNames: readonly string[];
-  /** 途切れの後に再び現れるならその年の表示（「1700年」）。ずっと終わるなら省く。 */
-  readonly reappearsLabel?: string;
+  /** 途切れの後に再び現れるならその時点。ずっと終わるなら省く。 */
+  readonly reappearsAt?: TimePoint;
   readonly returningPromotedCount?: number;
   /** 一緒に終わる、その年より後の途切れずに続いていた記録の件数（手直し 3 回目）。 */
   readonly trimmedCount?: number;
@@ -256,7 +256,9 @@ export function buildEndHereImpactView(input: {
   /** そのうち、この地物が再び現れる年に下位領域になる件数。 */
   readonly returningLaterChildCount?: number;
 }): EndHereImpactView {
-  const { targetName, yearLabel, promotedCount, promotedNames, reappearsLabel } = input;
+  const { targetName, at, promotedCount, promotedNames, reappearsAt } = input;
+  const yearLabel = formatTimePoint(at);
+  const reappearsLabel = reappearsAt === undefined ? undefined : formatTimePoint(reappearsAt);
   const returningPromotedCount = input.returningPromotedCount ?? 0;
   const trimmed = input.trimmedCount ?? 0;
   const cascaded = input.cascaded ?? [];
@@ -287,13 +289,13 @@ export function buildEndHereImpactView(input: {
           promotedCount === 0
             ? []
             : [
-                PROPERTY_STRINGS.endHereImpactPromoted(promotedCount, summarizeNames(promotedNames)),
-                ...(reappearsLabel === undefined
+                PROPERTY_STRINGS.endHereImpactPromoted(promotedCount, summarizeNames(promotedNames), formatThisTime(at)),
+                ...(reappearsAt === undefined
                   ? []
                   : [
-                      PROPERTY_STRINGS.endHereImpactReappears(reappearsLabel),
+                      PROPERTY_STRINGS.endHereImpactReappears(formatTimePoint(reappearsAt)),
                       ...(returningPromotedCount === 0 ? [] : [
-                        PROPERTY_STRINGS.endHereImpactChildrenReturn(returningPromotedCount),
+                        PROPERTY_STRINGS.endHereImpactChildrenReturn(returningPromotedCount, formatThatTime(reappearsAt)),
                       ]),
                     ]),
               ],

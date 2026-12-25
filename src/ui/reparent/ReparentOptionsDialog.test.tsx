@@ -56,6 +56,7 @@ function mount(
   const onConfirm = vi.fn();
   const utils = render(
     <ReparentOptionsDialog
+      at={timePointYear(1200)}
       features={world()}
       plan={{ movedIds: [asFeatureId('lone')], dropped: [] }}
       initialChoice={REPARENT_CHOICE.Existing}
@@ -322,14 +323,18 @@ describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B2
     expect(preview).not.toContain('新しい末端');
   });
 
-  it('確定を試して残りの領域が生じないと分かれば、直轄領ができるとは言わない（B469）', async () => {
+  it.each([
+    ['年ちょうど', timePointYear(1200), 'この年'],
+    ['月日つき', timePointYearMonthDay(1200, 7, 1), '1200年7月1日'],
+  ])('確定を試して残りの領域が生じないと分かれば、直轄領ができるとは言わない（B469）: %s', async (_label, at, thisTime) => {
     mount({
+      at,
       initialParentId: asFeatureId('lone'),
       recordPreview: () => ({ records: () => [], outcome: { directDomainOwners: new Set<FeatureId>(), removedRecords: new Map(), lines: [] } }),
     });
     await waitFor(() =>
       expect(screen.getByTestId('reparent-preview').textContent).toContain(
-        '「leaf-lone」は形を持たない集約地物に変更されます。この年には、残りの領域は生じません。',
+        `「leaf-lone」は形を持たない集約地物に変更されます。${thisTime}には、残りの領域は生じません。`,
       ),
     );
     expect(screen.getByTestId('reparent-preview').textContent).not.toContain('直轄領になり');
@@ -521,8 +526,7 @@ describe('ReparentOptionsDialog — 親が後の年に居なくなる予告（B1
         parentAbsenceNotice: (id, ids) => parentAbsenceNotice(root.histories, id, '上位の国', at, ids, cal),
       });
       const text = screen.getByTestId('reparent-preview').textContent;
-      expect(text).toContain('その年も所属先にこの上位領域を指定している地物は最上位になります');
-      expect(text).toContain('1500年6月17日');
+      expect(text).toContain('1500年6月17日も所属先にこの上位領域を指定している地物は最上位になります');
       expect(text).toContain('1600年6月18日に上位領域が再び存在するため');
       const cancel = screen.getByTestId('reparent-options-cancel');
       fireEvent.click(cancel);
@@ -552,7 +556,7 @@ describe('ReparentOptionsDialog — 親が後の年に居なくなる予告（B1
       expect(endingParents).toEqual([undefined, mode === 'other-parent' ? q : undefined]);
       expect(parentsAt(back)).toEqual([p, mode === 'other-parent' ? q : mode === 'chosen-top-level' ? undefined : p]);
       expect(checkConsistency(actual, cal).inconsistencies).toEqual([]);
-      expect(text).toContain('その年も所属先にこの上位領域を指定している地物はその下位領域になります');
+      expect(text).toContain('1600年6月18日も所属先にこの上位領域を指定している地物はその下位領域になります');
     },
   );
 
@@ -612,9 +616,9 @@ describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B2
       initialParentId: asFeatureId('lone'),
     });
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
-    expect(preview).toContain(REPARENT_STRINGS.previewAutoRemoved('agg-agg'));
-    expect(preview).toContain(REPARENT_STRINGS.previewAlreadyEmptyRemoved('agg-hollow'));
-    expect(REPARENT_STRINGS.previewAlreadyEmptyRemoved('空の国')).toBe(
+    expect(preview).toContain(REPARENT_STRINGS.previewAutoRemoved('agg-agg', 'この年'));
+    expect(preview).toContain(REPARENT_STRINGS.previewAlreadyEmptyRemoved('agg-hollow', 'この年'));
+    expect(REPARENT_STRINGS.previewAlreadyEmptyRemoved('空の国', 'この年')).toBe(
       '「空の国」は下位領域を持たないため、この年から存在しなくなります。',
     );
   });
@@ -649,7 +653,7 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
     const row = screen.getByTestId('reparent-parent-existing-pick-item-gone');
     expect(row).not.toBeDisabled();
     expect(screen.getByTestId('reparent-parent-existing-pick-absent-gone').textContent).toBe(
-      REPARENT_STRINGS.absentDestinationNote,
+      REPARENT_STRINGS.absentDestinationNote('この年'),
     );
     expect(screen.queryByTestId('reparent-parent-existing-pick-absent-agg')).not.toBeInTheDocument();
     expect(screen.queryByTestId('reparent-parent-existing-pick-absent-lone')).not.toBeInTheDocument();
@@ -660,7 +664,7 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
     fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-item-gone'));
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
     expect(preview).toContain(REPARENT_STRINGS.previewInto(1, 'agg-gone'));
-    expect(preview).toContain(REPARENT_STRINGS.previewAbsentDestination('agg-gone'));
+    expect(preview).toContain(REPARENT_STRINGS.previewAbsentDestination('agg-gone', 'この年'));
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(h.onConfirm.mock.calls[0]?.[0]).toEqual({ kind: PARENT_DECISION.Existing, parentId: asFeatureId('gone') });
   });
@@ -673,7 +677,7 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
     fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-item-agg'));
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
     expect(preview).not.toContain('存在しなくなります');
-    expect(preview).not.toContain(REPARENT_STRINGS.previewAbsentDestination('agg-agg'));
+    expect(preview).not.toContain(REPARENT_STRINGS.previewAbsentDestination('agg-agg', 'この年'));
   });
 
   it('新しく作る上位領域の置き場の木にも出て、選ぶと予告が言う', () => {
@@ -683,7 +687,7 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
     expect(screen.getByTestId('reparent-create-terminal-pick-absent-gone')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-gone'));
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
-    expect(preview).toContain(REPARENT_STRINGS.previewAbsentDestination('agg-gone'));
+    expect(preview).toContain(REPARENT_STRINGS.previewAbsentDestination('agg-gone', 'この年'));
     // 置き場の記録が増えることは、確定の試しの差分で言う（B485。検査は
     // b485-record-preview.test.tsx）。
   });

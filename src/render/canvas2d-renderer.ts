@@ -37,6 +37,17 @@ import type {
   PolygonShapePrimitive,
   RenderBatch,
 } from './map-renderer';
+import {
+  backingSize,
+  exposedRects,
+  pixelRatio,
+  reuseShift,
+  shapeTouches,
+  shapeTurns,
+  type PixelRect,
+  type PixelShift,
+  type ShapeFrame,
+} from './shape-layer';
 import type { ScreenPoint, WorldPoint } from './vtransform';
 import {
   fitWorldZoom,
@@ -59,6 +70,32 @@ export interface CanvasSurface {
   /** Backing-buffer height in PHYSICAL pixels. */
   height: number;
   getContext(contextId: '2d'): CanvasRenderingContext2D | null;
+}
+
+/** 面を描いておく下地。{@link CanvasSurface} のうち、ほかの下地へ写せるもの。 */
+export type LayerSurface = CanvasSurface & CanvasImageSource;
+
+/**
+ * 面の層の下地を作る。作れない環境では null。`onLost` は、描いた中身が失われたときに呼ぶ
+ * （GPU の作り直しで、ブラウザがキャンバスを白紙に戻す）。
+ */
+export type CreateLayer = (onLost: () => void) => LayerSurface | null;
+
+/** 地図のキャンバスと同じ文書に下地を作る。DOM のキャンバスでなければ作れない。 */
+function createDomLayer(surface: CanvasSurface, onLost: () => void): LayerSurface | null {
+  if (typeof HTMLCanvasElement === 'undefined' || !(surface instanceof HTMLCanvasElement)) {
+    return null;
+  }
+  const layer = surface.ownerDocument.createElement('canvas');
+  layer.addEventListener('contextlost', onLost);
+  layer.addEventListener('contextrestored', onLost);
+  return layer;
+}
+
+/** 面の層。描いてある下地と、次にずらして写す先の 2 枚を交互に使う。 */
+interface ShapeLayer {
+  front: { readonly surface: LayerSurface; readonly ctx: CanvasRenderingContext2D };
+  back: { readonly surface: LayerSurface; readonly ctx: CanvasRenderingContext2D };
 }
 
 const DEFAULT_VIEWPORT: Viewport = {
@@ -93,14 +130,31 @@ export class Canvas2DMapRenderer implements MapRenderer {
   private camera: Camera;
   private viewport: Viewport;
   private zoomRange: ZoomRange;
+  private readonly createLayer: CreateLayer;
+  /** 面の層。作れない環境では null。まだ作っていなければ undefined。 */
+  private layer: ShapeLayer | null | undefined;
+  /**
+   * 直前のコマの面。`origin` は、層に描いてあるならそれを全部描いたときのカメラ、
+   * 直接描いたならそのコマのカメラ。
+   */
+  private lastShapes: { frame: ShapeFrame; origin: Camera; inLayer: boolean } | null = null;
 
-  constructor(surface: CanvasSurface, initial?: { camera?: Camera; viewport?: Viewport }) {
+  constructor(
+    surface: CanvasSurface,
+    initial?: {
+      camera?: Camera;
+      viewport?: Viewport;
+      /** 面の層の下地を作る口（検査で差し替える）。 */
+      createLayer?: CreateLayer;
+    },
+  ) {
     const ctx = surface.getContext('2d');
     if (ctx === null) {
       throw new Error('Canvas2DMapRenderer: 2D context unavailable');
     }
     this.surface = surface;
     this.ctx = ctx;
+    this.createLayer = initial?.createLayer ?? ((onLost) => createDomLayer(surface, onLost));
     this.viewport = initial?.viewport ?? DEFAULT_VIEWPORT;
     // Initial camera defaults to FR-11 fit-all for the given viewport.
     this.camera = initial?.camera ?? initialCamera(this.viewport);
@@ -160,9 +214,9 @@ export class Canvas2DMapRenderer implements MapRenderer {
 
   /** Size the backing buffer to physical px (CSS × dpr); store stays CSS-based. */
   private applyBackingBufferSize(): void {
-    const dpr = this.viewport.devicePixelRatio > 0 ? this.viewport.devicePixelRatio : 1;
-    this.surface.width = Math.max(0, Math.round(this.viewport.widthCss * dpr));
-    this.surface.height = Math.max(0, Math.round(this.viewport.heightCss * dpr));
+    const { width, height } = backingSize(this.viewport);
+    this.surface.width = width;
+    this.surface.height = height;
   }
 
   // -- transform (shared by draw + hit-test, 教訓 5.29) ----------------------
@@ -208,7 +262,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
 
   drawBatch(batch: RenderBatch): void {
     const { ctx } = this;
-    const dpr = this.viewport.devicePixelRatio > 0 ? this.viewport.devicePixelRatio : 1;
+    const dpr = pixelRatio(this.viewport);
 
     // Reset transform, scale by dpr ONCE so all subsequent coords are CSS px.
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -231,8 +285,21 @@ export class Canvas2DMapRenderer implements MapRenderer {
     // feature was painted far off-screen and VANISHED, even though the period-aware
     // view-clip (which checks every replica) kept it. Per-primitive turns make the
     // renderer paint exactly the replicas the clip keeps, so kept ⇒ drawn at any zoom.
-    for (const primitive of batch.primitives) {
-      if (primitiveWraps(primitive)) {
+    const shapes = shapeRun(batch.primitives);
+    const layered = this.prepareShapeLayer(shapes.items);
+    for (let i = 0; i < batch.primitives.length; i += 1) {
+      const primitive = batch.primitives[i]!;
+      if (layered !== null && i === shapes.start) {
+        // 面は層から写す。画素が 1 対 1 で重なるので、拡大も縮小もしない。
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(layered, 0, 0);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        i += shapes.items.length - 1;
+        continue;
+      }
+      if (primitive.kind === 'shape') {
+        this.drawShapeTurns(ctx, primitive);
+      } else if (primitiveWraps(primitive)) {
         const span = primitiveLonSpan(primitive);
         const turns =
           span === undefined
@@ -247,16 +314,100 @@ export class Canvas2DMapRenderer implements MapRenderer {
     }
   }
 
-  private drawPrimitive(primitive: DrawPrimitive, lonOffset: number): void {
+  /**
+   * 面の並びを、直前のコマの絵を使い回して層に用意する。使い回せないコマは null（直接描く）。
+   *
+   * 使い回せると分かった最初のコマで層に全部描き、次からはずらして帯だけを描き足す。面が変わり
+   * 続けるコマ（拡大縮小など）では層へ描く手間をかけない。
+   */
+  private prepareShapeLayer(shapes: readonly PolygonShapePrimitive[]): LayerSurface | null {
+    const frame: ShapeFrame = { shapes, camera: this.camera, viewport: this.viewport };
+    const last = this.lastShapes;
+    const shift =
+      shapes.length === 0 || last === null ? null : reuseShift(last.frame, last.origin, frame);
+    const layer = shift === null ? null : this.shapeLayer();
+    if (last === null || shift === null || layer === null) {
+      this.lastShapes = { frame, origin: frame.camera, inLayer: false };
+      return null;
+    }
+    if (last.inLayer) {
+      this.shiftLayer(layer, frame, shift);
+      this.lastShapes = { frame, origin: last.origin, inLayer: true };
+    } else {
+      const size = backingSize(frame.viewport);
+      for (const { surface } of [layer.front, layer.back]) {
+        if (surface.width !== size.width) surface.width = size.width;
+        if (surface.height !== size.height) surface.height = size.height;
+      }
+      layer.front.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      layer.front.ctx.clearRect(0, 0, size.width, size.height);
+      this.drawShapesInto(layer.front.ctx, frame, { x: 0, y: 0, ...size });
+      this.lastShapes = { frame, origin: frame.camera, inLayer: true };
+    }
+    return layer.front.surface;
+  }
+
+  private shapeLayer(): ShapeLayer | null {
+    if (this.layer === undefined) {
+      const make = (): ShapeLayer['front'] | null => {
+        const surface = this.createLayer(() => {
+          this.lastShapes = null;
+        });
+        const ctx = surface?.getContext('2d') ?? null;
+        return surface === null || ctx === null ? null : { surface, ctx };
+      };
+      const front = make();
+      const back = front === null ? null : make();
+      this.layer = front === null || back === null ? null : { front, back };
+    }
+    return this.layer;
+  }
+
+  /** 層の絵を画素の数だけずらし、新しく見えた帯に面を描き足す。 */
+  private shiftLayer(layer: ShapeLayer, frame: ShapeFrame, shift: PixelShift): void {
+    if (shift.dx === 0 && shift.dy === 0) return;
+    const size = backingSize(frame.viewport);
+    const { front, back } = layer;
+    back.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    back.ctx.clearRect(0, 0, size.width, size.height);
+    back.ctx.drawImage(front.surface, shift.dx, shift.dy);
+    for (const rect of exposedRects(shift, size)) this.drawShapesInto(back.ctx, frame, rect);
+    layer.front = back;
+    layer.back = front;
+  }
+
+  /** `rect`（物理ピクセル）の中だけに、そこへかかる面を重ね順どおりに描く。 */
+  private drawShapesInto(
+    ctx: CanvasRenderingContext2D,
+    frame: ShapeFrame,
+    rect: PixelRect,
+  ): void {
+    const dpr = pixelRatio(frame.viewport);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.beginPath();
+    ctx.rect(rect.x, rect.y, rect.width, rect.height);
+    ctx.clip();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (const shape of frame.shapes) {
+      if (shapeTouches(shape, frame.camera, frame.viewport, rect)) this.drawShapeTurns(ctx, shape);
+    }
+    ctx.restore();
+  }
+
+  private drawShapeTurns(ctx: CanvasRenderingContext2D, shape: PolygonShapePrimitive): void {
+    for (const turn of shapeTurns(shape, this.camera, this.viewport)) {
+      this.drawShape(ctx, shape, turn * LONGITUDE_PERIOD);
+    }
+  }
+
+  private drawPrimitive(primitive: Exclude<DrawPrimitive, PolygonShapePrimitive>, lonOffset: number): void {
     switch (primitive.kind) {
       case 'basemap':
         this.drawBaseMap(primitive, lonOffset);
         return;
       case 'polygon':
         this.drawPolygon(primitive, lonOffset);
-        return;
-      case 'shape':
-        this.drawShape(primitive, lonOffset);
         return;
       case 'line':
         this.drawLine(primitive, lonOffset);
@@ -354,7 +505,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
     if (p.points.length < 2) return;
     const ctx = this.ctx;
     ctx.beginPath();
-    this.tracePath(p.points, lonOffset);
+    this.tracePath(ctx, p.points, lonOffset);
     ctx.lineWidth = p.widthPx; // screen-fixed (FR-17).
     ctx.strokeStyle = p.stroke;
     // FR-82 点線アウトライン: an OPTIONAL dash, applied for THIS stroke only and restored
@@ -371,7 +522,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
     if (p.points.length < 2) return;
     const ctx = this.ctx;
     ctx.beginPath();
-    this.tracePath(p.points, lonOffset);
+    this.tracePath(ctx, p.points, lonOffset);
     ctx.lineWidth = p.widthPx; // screen-fixed (FR-17).
     ctx.strokeStyle = p.stroke;
     ctx.stroke();
@@ -381,7 +532,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
     if (p.ring.length < 3) return;
     const ctx = this.ctx;
     ctx.beginPath();
-    this.tracePath(p.ring, lonOffset);
+    this.tracePath(ctx, p.ring, lonOffset);
     ctx.closePath();
     ctx.fillStyle = p.fill;
     ctx.fill();
@@ -402,14 +553,17 @@ export class Canvas2DMapRenderer implements MapRenderer {
    * (the hole边界 is a real边界), but never filled separately — there is no second
    * fill style anywhere, which is what keeps飛び地 same-colored as本土 (FR-101).
    */
-  private drawShape(p: PolygonShapePrimitive, lonOffset: number): void {
-    const ctx = this.ctx;
+  private drawShape(
+    ctx: CanvasRenderingContext2D,
+    p: PolygonShapePrimitive,
+    lonOffset: number,
+  ): void {
     let any = false;
     ctx.beginPath();
     for (const piece of p.pieces) {
       for (const ring of piece) {
         if (ring.length < 3) continue;
-        this.tracePath(ring, lonOffset);
+        this.tracePath(ctx, ring, lonOffset);
         ctx.closePath();
         any = true;
       }
@@ -471,8 +625,11 @@ export class Canvas2DMapRenderer implements MapRenderer {
     ctx.drawImage(p.image, nw.x, nw.y, w, h);
   }
 
-  private tracePath(points: readonly WorldPoint[], lonOffset: number): void {
-    const ctx = this.ctx;
+  private tracePath(
+    ctx: CanvasRenderingContext2D,
+    points: readonly WorldPoint[],
+    lonOffset: number,
+  ): void {
     let started = false;
     for (const pt of points) {
       const { x, y } = this.project(pt, lonOffset);
@@ -484,6 +641,22 @@ export class Canvas2DMapRenderer implements MapRenderer {
       }
     }
   }
+}
+
+/** 描く列の中で最初に続いて並ぶ面（確定した地物の面。重ね順を変えずに 1 枚の層にできる）。 */
+function shapeRun(primitives: readonly DrawPrimitive[]): {
+  readonly start: number;
+  readonly items: readonly PolygonShapePrimitive[];
+} {
+  const start = primitives.findIndex((p) => p.kind === 'shape');
+  const items: PolygonShapePrimitive[] = [];
+  if (start < 0) return { start, items };
+  for (let i = start; i < primitives.length; i += 1) {
+    const p = primitives[i]!;
+    if (p.kind !== 'shape') break;
+    items.push(p);
+  }
+  return { start, items };
 }
 
 /**
@@ -506,12 +679,12 @@ function primitiveWraps(primitive: DrawPrimitive): boolean {
  * exact ±360° turns at which the primitive must be drawn so every on-screen replica is
  * painted regardless of how many turns its continuous longitude is wound (HB-14).
  *
- * A label / point is a single anchor (min === max). A line is its vertex span; a
- * polygon / shape is the span over every ring of every piece; a base map is its
- * declared lon edges. An empty point list / empty shape yields undefined ⇒ the caller
+ * A label / point is a single anchor (min === max). A line / polygon is its vertex
+ * span; a base map is its declared lon edges. A shape's turns come from
+ * `shapeTurns` (shape-layer). An empty point list yields undefined ⇒ the caller
  * falls back to the identity turn (教訓 5.18: absence, not a crash).
  */
-function primitiveLonSpan(p: DrawPrimitive): { min: number; max: number } | undefined {
+function primitiveLonSpan(p: Exclude<DrawPrimitive, PolygonShapePrimitive>): { min: number; max: number } | undefined {
   switch (p.kind) {
     case 'point':
     case 'handle':
@@ -522,15 +695,6 @@ function primitiveLonSpan(p: DrawPrimitive): { min: number; max: number } | unde
       return lonSpanOfPoints(p.points);
     case 'polygon':
       return lonSpanOfPoints(p.ring);
-    case 'shape': {
-      let span: { min: number; max: number } | undefined;
-      for (const piece of p.pieces) {
-        for (const ring of piece) {
-          span = mergeSpan(span, lonSpanOfPoints(ring));
-        }
-      }
-      return span;
-    }
     case 'basemap':
       return { min: Math.min(p.lonWest, p.lonEast), max: Math.max(p.lonWest, p.lonEast) };
     default:
@@ -573,16 +737,6 @@ function computeLonSpanOfPoints(
     if (pt.lon > max) max = pt.lon;
   }
   return min === Infinity ? undefined : { min, max };
-}
-
-/** Union of two optional longitude spans (either may be undefined). */
-function mergeSpan(
-  a: { min: number; max: number } | undefined,
-  b: { min: number; max: number } | undefined,
-): { min: number; max: number } | undefined {
-  if (a === undefined) return b;
-  if (b === undefined) return a;
-  return { min: Math.min(a.min, b.min), max: Math.max(a.max, b.max) };
 }
 
 /** Compile-time exhaustiveness guard for the primitive union. */

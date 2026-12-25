@@ -27,7 +27,7 @@ import { createAggregateFeature, createLeafFeature, withParentId, type Feature, 
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, type Vertex } from '../../domain/vertex';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import {
   PROCESS_STATUS,
@@ -314,10 +314,10 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
     expect(Array.from(parentPick.options).map((o) => [o.value, o.textContent])).toEqual([
       ['parentTop', '親トップ'],
       ['leaf-c', 'leaf-c'],
-      ['parentHollow', MERGE_OPTIONS_STRINGS.parentExistingAbsentOption('空の国')],
+      ['parentHollow', MERGE_OPTIONS_STRINGS.parentExistingAbsentOption('空の国', 'この年')],
     ]);
-    expect(MERGE_OPTIONS_STRINGS.parentExistingAbsentOption('空の国')).toBe(
-      `空の国（${REPARENT_STRINGS.absentDestinationNote}）`,
+    expect(MERGE_OPTIONS_STRINGS.parentExistingAbsentOption('空の国', 'この年')).toBe(
+      `空の国（${REPARENT_STRINGS.absentDestinationNote('この年')}）`,
     );
     // 既定で選ばれているのは存在する地物。存在しない集約地物を選ぶまで、予告は出ない。
     expect(parentPick.value).toBe('parentTop');
@@ -332,7 +332,7 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
     fireEvent.click(screen.getByTestId('merge-parent-existing'));
     fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'parentHollow' } });
     expect(screen.getByTestId('merge-parent-absent-notice').textContent).toBe(
-      REPARENT_STRINGS.previewAbsentDestination('空の国'),
+      REPARENT_STRINGS.previewAbsentDestination('空の国', 'この年'),
     );
     fireEvent.click(screen.getByTestId('merge-options-confirm'));
 
@@ -430,6 +430,7 @@ describe('MergeOptionsDialog — 共有モーダル a11y (useModalKeydown, revie
     });
     return render(
       <MergeOptionsDialog
+        at={timePointYear(1200)}
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
         buildNewProperties={buildNewProperties}
@@ -498,6 +499,7 @@ describe('MergeOptionsDialog — 親が後の年に居なくなる予告（B146�
     const notice = vi.fn((id: FeatureId) => (id === asFeatureId('leaf-a') ? '上位領域「leaf-a」は1600年で終了して存在しなくなるため、その年も所属先にこの上位領域を指定している地物は最上位になります' : null));
     render(
       <MergeOptionsDialog
+        at={timePointYear(1200)}
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
         buildNewProperties={() => ({ kind: 'new', properties: { attributes: createBasicAttributes('x', 0, 100), color } })}
@@ -524,9 +526,10 @@ describe('MergeOptionsDialog — 置き場が集約地物と直轄領に変わ�
   const REUSED_DD: DirectDomainPreview = { ownerId: asFeatureId('leaf-c'), ownerName: 'leaf-c', defaultName: '王領', reused: true };
   const previewOf = vi.fn((id: FeatureId) => (id === asFeatureId('leaf-a') ? NEW_DD : id === asFeatureId('leaf-c') ? REUSED_DD : null));
 
-  function renderWith(onConfirm = vi.fn()) {
+  function renderWith(onConfirm = vi.fn(), at = timePointYear(1200)) {
     render(
       <MergeOptionsDialog
+        at={at}
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
         buildNewProperties={() => ({ kind: 'new', properties: { attributes: createBasicAttributes('x', 0, 100), color } })}
@@ -586,16 +589,32 @@ describe('MergeOptionsDialog — 置き場が集約地物と直轄領に変わ�
     expect(onConfirm).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), {});
   });
 
+  it.each([
+    ['年ちょうど', timePointYear(1200), 'この年'],
+    ['月日つき', timePointYearMonthDay(1200, 7, 1), '1200年7月1日'],
+  ])('使い回す直轄領の改名がいつからかを言う: %s', (_label, at, thisTime) => {
+    renderWith(vi.fn(), at);
+    fireEvent.click(screen.getByTestId('merge-parent-existing'));
+    fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'leaf-c' } });
+    expect(screen.getByTestId('merge-direct-domain').textContent).toContain(
+      `名前を変更すると、${thisTime}からの改名として記録されます。`,
+    );
+    fireEvent.change(screen.getByTestId('merge-direct-domain-name'), { target: { value: '新王領' } });
+    expect(screen.getByTestId('merge-direct-domain-notice').textContent).toContain(
+      `直轄領の名前は、${thisTime}から「新王領」に変更されます。`,
+    );
+  });
+
   it('ほかの年の直轄領を使い回すときは、所属変更の板と同じく、その名前を既定にし、名前を変えると改名の文になる', () => {
     renderWith();
     fireEvent.click(screen.getByTestId('merge-parent-existing'));
     fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'leaf-c' } });
-    expect(screen.getByTestId('merge-direct-domain').textContent).toContain(REPARENT_STRINGS.directDomainReuseNotice('leaf-c', '王領'));
+    expect(screen.getByTestId('merge-direct-domain').textContent).toContain(REPARENT_STRINGS.directDomainReuseNotice('leaf-c', '王領', 'この年'));
     expect(screen.getByTestId('merge-direct-domain-name').getAttribute('placeholder')).toBe('王領');
     expect(screen.getByTestId('merge-direct-domain-notice').textContent).toBe(REPARENT_STRINGS.previewDirectDomainReuse('leaf-c', '王領'));
     fireEvent.change(screen.getByTestId('merge-direct-domain-name'), { target: { value: '新王領' } });
     expect(screen.getByTestId('merge-direct-domain-notice').textContent).toBe(
-      REPARENT_STRINGS.previewDirectDomainReuseRename('leaf-c', '王領', '新王領'),
+      REPARENT_STRINGS.previewDirectDomainReuseRename('leaf-c', '王領', '新王領', 'この年'),
     );
   });
 });
@@ -612,6 +631,7 @@ describe('MergeOptionsDialog — 自動で消える上位領域の予告', () =>
     );
     render(
       <MergeOptionsDialog
+        at={timePointYear(1200)}
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
         buildNewProperties={() => ({ kind: 'new', properties: { attributes: createBasicAttributes('x', 0, 100), color } })}
@@ -648,6 +668,7 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
   it('後の年の錨の一覧の行と、消える地物が結合した年で終わることを言う 1 文を出す。扱いは選ばせない', () => {
     render(
       <MergeOptionsDialog
+        at={timePointYear(1200)}
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
         buildNewProperties={buildNew}
@@ -669,6 +690,7 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
   it('結果地物が引き継ぐ変化の行を別の欄に出し、結合した年で終わることを言う 1 文は 1 回だけ出す', () => {
     const dialog = (laterAnchorLines: readonly string[]) => (
       <MergeOptionsDialog
+        at={timePointYear(1200)}
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
         buildNewProperties={buildNew}
@@ -693,6 +715,7 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
   it('断りがあるときは、上位領域を選んでも、確定した後のことを言う文と直轄領の名前の欄を出さない', () => {
     const dialog = (refusal: string | undefined) => (
       <MergeOptionsDialog
+        at={timePointYear(1200)}
         parentCandidates={[{ featureId: asFeatureId('p'), displayName: '国 P', absent: true }]}
         propertyCandidates={CANDIDATES}
         buildNewProperties={buildNew}
@@ -716,6 +739,7 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
   it('後の年の錨が無ければ、欄ごと出さない', () => {
     render(
       <MergeOptionsDialog
+        at={timePointYear(1200)}
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
         buildNewProperties={buildNew}

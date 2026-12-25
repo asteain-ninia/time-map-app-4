@@ -39,7 +39,7 @@ export const ADD_STRINGS = {
   fieldParent: '上位領域',
   parentNone: '最上位（上位領域を持たない）',
   /** その年に存在しない集約地物の候補への添え書き（所属変更と同じ言い方）。 */
-  parentAbsentNote: (name: string): string => `${name}（この年は存在しません）`,
+  parentAbsentNote: (name: string, thisTime: string): string => `${name}（${thisTime}は存在しません）`,
   save: '保存',
   /** 保存が走っている間の［保存］の文（B39 の直し。分割の「分割しています…」と同じ器）。 */
   saving: '保存しています…',

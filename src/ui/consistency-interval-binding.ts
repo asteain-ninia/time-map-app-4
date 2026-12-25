@@ -272,9 +272,13 @@ function editIntervalState(
     if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) {
       return { ok: false, reason: { code: 'startLeavesRecordsUnchanged' } };
     }
+    const deleted = intent.op !== ANCHOR_INTERVAL_OP.Delete
+      ? undefined
+      : root.histories.find((h) => h.featureId === intent.featureId)
+          ?.series.entries.find((e) => e.anchor.id === intent.anchorId);
     return {
       ok: false,
-      reason: { code: intent.op === ANCHOR_INTERVAL_OP.Delete ? 'deleteChangesNothing' : 'noChange' },
+      reason: deleted === undefined ? { code: 'noChange' } : { code: 'deleteChangesNothing', at: deleted.start },
     };
   }
   return {

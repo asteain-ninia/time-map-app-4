@@ -100,7 +100,7 @@ recordScenario(SAMPLE_ID, {
     const board = page.getByTestId('end-here-impact');
     await expect(board).toContainText(PROPERTY_STRINGS.endHereImpactTitle(CZECHOSLOVAKIA_NAME, yearText(AFTER)));
     await expect(page.getByTestId('end-here-impact-promoted')).toContainText(
-      PROPERTY_STRINGS.endHereImpactPromoted(2, `${CZECH_NAME}・${SLOVAKIA_NAME}`),
+      PROPERTY_STRINGS.endHereImpactPromoted(2, `${CZECH_NAME}・${SLOVAKIA_NAME}`, 'この年'),
     );
     await ctx.pause(3500);
     await ctx.click(page.getByTestId('end-here-impact-confirm'), { label: '確認の板で答える' });

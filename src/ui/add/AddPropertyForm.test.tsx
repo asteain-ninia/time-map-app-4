@@ -20,7 +20,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DECORATIVE_OPEN_END_YEAR } from '../../domain/attributes';
 
 import { ADD_TOOL_KIND } from '../../domain/add/index';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 
 import { buildDefaultKeymap } from '../shell/default-keymap';
 import { COMMAND_ID, CommandRegistry } from '../shell/commands';
@@ -237,7 +237,10 @@ describe('AddDraftForm（名前の入力の間も右の欄を外さない。B415
 });
 
 describe('AddPropertyForm（B362: その年に存在しない集約地物の候補）', () => {
-  it('候補に「この年は存在しません」の添え書きを付けて選べる', async () => {
+  it.each([
+    ['年ちょうど', timePointYear(1200), 'この年'],
+    ['月日つき', timePointYearMonthDay(1200, 7, 1), '1200年7月1日'],
+  ])('候補に「この年は存在しません」の添え書きを付けて選べる: %s', async (_label, at, thisTime) => {
     const onChooseParent = vi.fn();
     render(
       <AddPropertyForm
@@ -247,7 +250,7 @@ describe('AddPropertyForm（B362: その年に存在しない集約地物の候�
           { featureId: 'gone' as never, displayName: '消えた国', absent: true },
         ]}
         defaultParentId={null}
-        currentTime={timePointYear(1200)}
+        currentTime={at}
         onChooseParent={onChooseParent}
         onSave={vi.fn()}
         onCancel={vi.fn()}
@@ -257,7 +260,7 @@ describe('AddPropertyForm（B362: その年に存在しない集約地物の候�
     expect([...select.options].map((o) => o.textContent)).toEqual([
       '最上位（上位領域を持たない）',
       'エー',
-      '消えた国（この年は存在しません）',
+      `消えた国（${thisTime}は存在しません）`,
     ]);
     await userEvent.setup().selectOptions(select, 'gone');
     expect(onChooseParent).toHaveBeenCalledWith('gone');

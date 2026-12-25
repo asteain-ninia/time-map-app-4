@@ -42,6 +42,8 @@ export interface ParentTreePickerProps {
   readonly features: readonly Feature[];
   /** `features` のうち、その年に存在しない集約地物。行に「この年は存在しない」の添え書きを付ける。 */
   readonly absentIds: ReadonlySet<FeatureId>;
+  /** 添え書きの中で、見ている時点を指す言い方（`formatThisTime`）。 */
+  readonly thisTime: string;
   /**
    * 候補として選べるか。**null なら選べる／文字列なら断りの理由**（画面に出す）。
    * 判定そのものはドメインの `isLegalNewParent` を呼び出し側が回す（教訓 5.26: 候補の
@@ -206,7 +208,7 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
                           className="parent-tree__absent"
                           data-testid={`${testIdPrefix}-absent-${row.featureId}`}
                         >
-                          {REPARENT_STRINGS.absentDestinationNote}
+                          {REPARENT_STRINGS.absentDestinationNote(props.thisTime)}
                         </span>
                       )}
                     </button>

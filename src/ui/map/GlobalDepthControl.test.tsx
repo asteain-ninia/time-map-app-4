@@ -12,6 +12,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { timePointYear } from '../../domain/time/time-point';
 import { DISPLAY_CONTROL_STRINGS } from '../shell/strings';
 
 import { GlobalDepthControl, type GlobalDepthControlProps } from './GlobalDepthControl';
@@ -96,7 +97,7 @@ describe('GlobalDepthControl — 個別フォーカス (FR-43, 常設・disabled
   });
 
   it('選んだ地物がその年に存在しないときは、名前の代わりに存在しないと言う（1-9）', () => {
-    renderControl({ activeFeatureLabel: null, activeFeatureAbsent: true });
+    renderControl({ activeFeatureLabel: null, activeFeatureAbsentAt: timePointYear(1200) });
     const apply = screen.getByTestId('depth-focus-apply');
     expect(apply).toBeDisabled();
     expect(apply).toHaveTextContent('選択中の地物はこの年に存在しません');

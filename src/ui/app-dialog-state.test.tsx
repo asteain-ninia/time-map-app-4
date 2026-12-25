@@ -1554,7 +1554,7 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
     await open();
     const text = app.text('end-here-impact-promoted');
     expect(text).toContain('1600年の記録から再び存在します');
-    if (returns) expect(text).toContain(PROPERTY_STRINGS.endHereImpactChildrenReturn(1));
+    if (returns) expect(text).toContain(PROPERTY_STRINGS.endHereImpactChildrenReturn(1, 'その年'));
     else expect(text).not.toContain('元の所属に戻ります');
     await app.click('end-here-impact-cancel');
     expect(app.store.getState().domain).toBe(before);

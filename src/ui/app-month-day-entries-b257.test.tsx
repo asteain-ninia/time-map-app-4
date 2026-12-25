@@ -27,10 +27,11 @@ import { readRailObservation } from './e2e/rail-observation';
 import { buildEmptyProject } from './file-ops/save-context';
 import { toPersistedUiSettings } from './file-ops/ui-settings-bridge';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
-import { PROPERTY_STRINGS } from './property/messages';
+import { PROPERTY_STRINGS, PROPERTY_TEXT } from './property/messages';
+import { SIDEBAR_CONTENT_STRINGS } from './shell/strings';
 import { DEFAULT_PROJECT_SETTINGS } from './state/settings';
 import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
-import { formatTimePoint } from './timeline/time-display';
+import { formatThisTime, formatTimePoint } from './timeline/time-display';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('./state/store', async (importActual) => {
@@ -53,12 +54,13 @@ afterEach(() => {
 const CAL = getCalendar('gregorian');
 const JULY_1 = timePointYearMonthDay(1200, 7, 1);
 
-/** 離れた面 a・b と、州 c・d を持つ国 p。どれも紀元前 400 年から続く。 */
+/** 離れた面 a・b と、州 c・d を持つ国 p、州 e だけを持つ国 q。どれも紀元前 400 年から続く。 */
 function world(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10);
   const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
   const c = leafTile('c', 0, 30, 10, 10, 'p');
   const d = leafTile('d', 10, 30, 10, 10, 'p', [c]);
+  const e = leafTile('e', 0, 50, 10, 10, 'q');
   const year = -400;
   return {
     ...buildEmptyProject(),
@@ -69,6 +71,8 @@ function world(): DomainProject {
       history('p', [{ year, features: [withName(aggregate('p', ['c', 'd']), 'ピー')], vertices: [] }]),
       history('c', [{ year, features: [withName(c.feature, 'シー')], vertices: c.vertices }]),
       history('d', [{ year, features: [withName(d.feature, 'ディー')], vertices: d.vertices }]),
+      history('q', [{ year, features: [withName(aggregate('q', ['e']), 'キュー')], vertices: [] }]),
+      history('e', [{ year, features: [withName(e.feature, 'イー')], vertices: e.vertices }]),
     ],
   };
 }
@@ -78,8 +82,12 @@ async function moveTo(app: AppBench, time: TimePoint): Promise<void> {
   await app.flush();
 }
 
-async function editingAt(time: TimePoint, selected: string | null = 'a'): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world());
+async function editingAt(
+  time: TimePoint,
+  selected: string | null = 'a',
+  project: DomainProject = world(),
+): Promise<AppBench> {
+  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
   await app.click('mode-view');
   await moveTo(app, time);
   if (selected !== null) act(() => app.store.getState().setActiveFeature(fid(selected)));
@@ -397,5 +405,174 @@ describe('B257: 同じ年に歴史の錨が並んでも、どちらのことか�
     act(() => app.store.getState().replaceVertexSelection(fid('a'), [asVertexId('v-a-0'), asVertexId('v-a-3')]));
     await app.key('Delete', { code: 'Delete' });
     expect(app.text('vertex-delete-impact')).toContain(line);
+  });
+});
+
+describe('確定した時点を指す文は、年の途中なら月日まで言う', () => {
+  // 1 月 1 日と書いた時点は、年ちょうどと同じ言い方にする。
+  const CASES: readonly (readonly [string, TimePoint, string])[] = [
+    ['年ちょうど', timePointYear(1200), 'この年'],
+    ['1月1日と書いた時点', timePointYearMonthDay(1200, 1, 1), 'この年'],
+    ['月日つき', JULY_1, '1200年7月1日'],
+  ];
+  const bodyText = (): string => document.body.textContent ?? '';
+
+  /** 地図で `point` の地物を選び、所属変更のダイアログを開く。 */
+  async function openReparent(app: AppBench, point: readonly [number, number]): Promise<void> {
+    act(() => app.store.getState().setGlobalDepth(1));
+    await app.click('tool-edit.reparent');
+    await app.tap('reparent-input-layer', point[0], point[1]);
+    await app.click('reparent-confirm');
+  }
+  /** 1300 年に初めて下位領域ができる集約地物 r（アール）を足す。それより古い年には、記録はあっても存在しない。 */
+  function withAbsentAggregate(): DomainProject {
+    const f = leafTile('f', 30, 50, 10, 10, 'r');
+    const base = world();
+    return {
+      ...base,
+      histories: [
+        ...base.histories,
+        history('r', [
+          { year: -400, features: [withName(aggregate('r', []), 'アール')], vertices: [] },
+          { year: 1300, features: [withName(aggregate('r', ['f']), 'アール')], vertices: [] },
+        ]),
+        history('f', [{ year: 1300, features: [withName(f.feature, 'エフ')], vertices: f.vertices }]),
+      ],
+    };
+  }
+  async function openMerge(app: AppBench, points: readonly (readonly [number, number])[]): Promise<void> {
+    act(() => app.store.getState().setGlobalDepth(1));
+    await app.click('tool-edit.merge');
+    for (const [x, y] of points) await app.tap('merge-input-layer', x, y);
+    await app.click('merge-confirm');
+  }
+
+  it.each(CASES)('終了のボタンの説明: %s', async (_label, at, words) => {
+    await editingAt(at);
+    expect(screen.getByTestId('end-here').title).toBe(
+      `${words}からこの地物が存在しない状態にします（削除ではありません。Ctrl+Z 1 回で元に戻せます）。`,
+    );
+  });
+
+  it.each(CASES)('集約地物を終了する前の確認: %s', async (_label, at, words) => {
+    const app = await editingAt(at, 'p');
+    await app.click('end-here');
+    expect(bodyText()).toContain(`下位領域 2 件（シー・ディー）は、${words}から最上位になります`);
+  });
+
+  it.each(CASES)('所属変更で上位領域が存在しなくなる予告: %s', async (_label, at, words) => {
+    const app = await editingAt(at, null);
+    await openReparent(app, [5, 55]);
+    await app.click('reparent-parent-none');
+    expect(app.text('reparent-preview')).toContain(
+      `「キュー」は下位領域をすべて失うため、${words}から存在しなくなります。`,
+    );
+  });
+
+  it.each(CASES)('所属変更で、存在しない集約地物を行き先に選ぶ: %s', async (_label, at, words) => {
+    const app = await editingAt(at, null, withAbsentAggregate());
+    await openReparent(app, [5, 5]);
+    await app.click('reparent-parent-existing');
+    expect(app.text('reparent-parent-existing-pick-absent-r')).toBe(`この地物は、${words}には存在しません`);
+    await app.click('reparent-parent-existing-pick-item-r');
+    const line = `「アール」は下位領域を持たないため、${words}は存在しません。確定すると、${words}から存在するようになります。`;
+    expect(app.text('reparent-preview')).toContain(line);
+    // 確定を試した後の予告も同じ文を出す。
+    await waitFor(() => expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+    expect(app.text('reparent-preview')).toContain(line);
+  });
+
+  it.each(CASES)('結合で上位領域が存在しなくなる予告: %s', async (_label, at, words) => {
+    const app = await editingAt(at, null);
+    await openMerge(app, [[5, 35], [15, 35]]);
+    expect(app.text('merge-options-dialog')).toContain(
+      `「ピー」は下位領域をすべて失うため、${words}から存在しなくなります。`,
+    );
+  });
+
+  it.each(CASES)('結合で、存在しない集約地物を置き場に選ぶ: %s', async (_label, at, words) => {
+    const app = await editingAt(at, null, withAbsentAggregate());
+    await openMerge(app, [[5, 5], [15, 5]]);
+    await app.click('merge-parent-existing');
+    const pick = screen.getByTestId('merge-parent-existing-pick');
+    expect(pick).toHaveTextContent(`アール（この地物は、${words}には存在しません）`);
+    typeInto(pick, 'r');
+    expect(app.text('merge-parent-absent-notice')).toBe(
+      `「アール」は下位領域を持たないため、${words}は存在しません。確定すると、${words}から存在するようになります。`,
+    );
+  });
+
+  it.each([
+    ['年ちょうど', timePointYear(1200), '結合した年'],
+    ['1月1日と書いた時点', timePointYearMonthDay(1200, 1, 1), '結合した年'],
+    ['月日つき', JULY_1, '1200年7月1日'],
+  ])('結合で終了する地物の、後の年の歴史の錨の説明: %s', async (_label, at, words) => {
+    const app = await editingAt(timePointYear(1500));
+    await ENTRIES['右サイドバーの［保存］']!(app);
+    await moveTo(app, at);
+    await openMerge(app, [[5, 5], [15, 5]]);
+    expect(app.text('merge-later-anchors-ending')).toBe(
+      `一覧の地物は、${words}で終了します（下位領域の後の年の錨では、上位領域を結合後の地物に変更します）。`,
+    );
+  });
+
+  it.each(CASES)('頂点の削除で上位領域が存在しなくなる前の確認: %s', async (_label, at, words) => {
+    const app = await editingAt(at, 'e');
+    await app.click('tool-edit.vertex');
+    act(() => app.store.getState().replaceVertexSelection(fid('e'), [asVertexId('v-e-0'), asVertexId('v-e-3')]));
+    await app.key('Delete', { code: 'Delete' });
+    expect(app.text('vertex-delete-impact')).toContain(
+      `「キュー」は下位領域をすべて失うため、${words}から存在しなくなります。`,
+    );
+  });
+
+  it.each([
+    ['年ちょうど', timePointYear(1200), 'この年', '1200年'],
+    ['1月1日と書いた時点', timePointYearMonthDay(1200, 1, 1), 'この年', '1200年1月1日'],
+    ['月日つき', JULY_1, '1200年7月1日', '1200年7月1日'],
+  ])('値を変えていないときの保存の案内: %s', async (_label, at, words, label) => {
+    const app = await editingAt(at);
+    const note = `値が変更されていません。${words}に歴史の錨だけを作成する場合は、［${label}に錨を作成］を押してください。`;
+    expect(app.text('save-no-change-note')).toBe(note);
+    expect(screen.getByTestId('save-no-change-note').title).toBe(note);
+  });
+
+  it.each(CASES)('保存できない時点を言う予備の文: %s', (_label, at, words) => {
+    expect(PROPERTY_TEXT.saveFailedNotThisTime(formatThisTime(at))).toBe(`${words}には保存できません。`);
+    expect(SIDEBAR_CONTENT_STRINGS.quickEditNotSavable(formatThisTime(at))).toBe(`${words}には保存できません。`);
+  });
+
+  it.each(CASES)('値を変えずに作った歴史の錨の行: %s', async (_label, at, words) => {
+    const app = await editingAt(at);
+    await app.key('k', { ctrlKey: true, code: 'KeyK' });
+    expect(bodyText()).toContain(`${words}から同じ状態が継続することを記録しました`);
+  });
+
+  it.each(CASES)('下位領域の出入りだけを記録した歴史の錨を削除できない理由: %s', async (_label, at, words) => {
+    const app = await editingAt(at, null);
+    await openReparent(app, [5, 35]);
+    await app.click('reparent-parent-none');
+    await waitFor(() => expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+    await app.click('reparent-options-confirm');
+    await waitFor(() => expect(app.has('reparent-options-dialog')).toBe(false));
+    await app.click('tool-edit.select');
+    act(() => app.store.getState().setActiveFeature(fid('p')));
+    await app.flush();
+    const id = app.store.getState().domain.histories.find((h) => h.featureId === fid('p'))!
+      .series.entries.find((e) => compare(e.start, at, CAL) === 0)!.anchor.id;
+    await app.click(`anchor-row-${id}`);
+    await app.click(`anchor-interval-delete-${id}`);
+    expect(bodyText()).toContain(
+      `${words}の歴史の錨には下位領域の出入りが記録されているため、削除できません。`,
+    );
+  });
+
+  it.each(CASES)('存在しない地物を選んでいるときの「上位・下位領域のみ表示」: %s', async (_label, at, words) => {
+    const app = await editingAt(at);
+    await app.click('end-here');
+    expect(app.text('depth-focus-apply')).toBe(`選択中の地物は${words}に存在しません`);
+    expect(screen.getByTestId('depth-focus-apply').title).toBe(
+      `選択中の地物は${words}に存在しないため、上位領域と下位領域のみの表示はできません。地物が存在する年へ移動してください`,
+    );
   });
 });

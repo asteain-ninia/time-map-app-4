@@ -453,11 +453,11 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     const row = screen.getByTestId('reparent-parent-existing-pick-item-hollow');
     expect(row).not.toBeDisabled();
     expect(screen.getByTestId('reparent-parent-existing-pick-absent-hollow').textContent).toBe(
-      REPARENT_STRINGS.absentDestinationNote,
+      REPARENT_STRINGS.absentDestinationNote('この年'),
     );
     fireEvent.click(row);
     expect(screen.getByTestId('reparent-preview').textContent).toContain(
-      REPARENT_STRINGS.previewAbsentDestination('空の国'),
+      REPARENT_STRINGS.previewAbsentDestination('空の国', 'この年'),
     );
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
 
