@@ -24,15 +24,9 @@
 // 種別ラベル (kindLabel, FR-40) is never consulted — proven by a regression test.
 
 import { FEATURE_KIND, type Feature } from '../feature';
-import {
-  alignMultiPolygon,
-  commonLonFrame,
-  placeInLonFrame,
-  referenceLonForPair,
-  replicateAcrossSeam,
-} from '../geo/index';
-import { difference, isOk, union } from '../geometry/boolean-ops';
-import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../geometry/types';
+import { commonLonFrame, placeInLonFrame } from '../geo/index';
+import { isOk, union } from '../geometry/boolean-ops';
+import type { GeoMultiPolygon } from '../geometry/types';
 import type { FeatureId } from '../ids';
 import type { VertexStore } from '../vertex';
 import type { PresentFeatureIds } from './effective-parent';
@@ -645,29 +639,6 @@ function unionAll(areas: readonly GeoMultiPolygon[]): GeoMultiPolygon | undefine
   if (only === undefined) return [];
   if (areas.length === 1) return unionInFrame([], only);
   return mergePairwise(areas, unionInFrame);
-}
-
-
-/**
- * Two areas are equal within tolerance iff BOTH directional differences vanish:
- * (a \ b) is empty (no overflow) AND (b \ a) is empty (no gap). Emptiness is
- * decided through U06's difference + its quantization tolerance, so float
- * micro-slivers do not register as a violation (R2, 技術方針 注意点). A union /
- * difference rejection is treated as "not equal" (the defense layer refused the
- * shape, which is itself a failure to confirm equality).
- */
-export function areasEqualWithinTolerance(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
-  return directionalDiffEmpty(a, b) && directionalDiffEmpty(b, a);
-}
-
-/** True iff (a \ b) reduces to the empty multi-polygon under U06 tolerance. */
-function directionalDiffEmpty(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
-  // 同じ周へ揃え、`b` は ±360 の写しで引く（B108）。整列は基準 ±180 の窓の片側にしか置かないので、
-  // 幅いっぱいの面と継ぎ目にかかる子の和では、片側の半分が 1 周ずれて「等しくない」に見える。
-  const ref = referenceLonForPair(a, b);
-  const subject = alignMultiPolygon(a, ref);
-  const diff = difference(subject, replicateAcrossSeam(alignMultiPolygon(b, ref), subject));
-  return isOk(diff) && isMultiPolygonEmpty(diff.result);
 }
 
 // --- 0-child aggregate verdict (FR-35, defined here, processed elsewhere) ----

@@ -410,7 +410,6 @@ export {
   checkAggregateShapes,
   checkAggregateChildCounts,
   aggregateChildVerdict,
-  areasEqualWithinTolerance,
   validateHierarchy,
 } from './hierarchy/index';
 
