@@ -14,6 +14,7 @@ import type { WorldCoordinate } from '../coordinate';
 import { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
 import { samePointAcrossSeam } from '../geo/seam';
 import { ringHasNoArea, ringSelfIntersects } from '../geometry/predicates';
+import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
 import type { GeoRing } from '../geometry/types';
 
 import {
@@ -208,7 +209,8 @@ export function confirmShape(session: AddSession): ConfirmResult {
         rejection: { kind: SHAPE_REJECT.NoArea },
       };
     }
-    if (ringSelfIntersects(ring)) {
+    // 幅が 360 度を超えて、世界を 1 周ずらした自分と土地が重なる形も、自分と交わる形である（B664）。
+    if (ringSelfIntersects(ring) || ringOverlapsOwnWorldTurn(ring)) {
       return {
         status: CONFIRM_STATUS.Rejected,
         rejection: { kind: SHAPE_REJECT.SelfIntersecting },
