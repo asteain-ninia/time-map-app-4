@@ -19,7 +19,7 @@ import { ringAreaKm2 } from '../geo/geodesy';
 import type { GeoParams } from '../geo/geo-params';
 import { subdivideLongEdges } from '../geo/long-edge';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
-import { anchorLonToRef, LONGITUDE_PERIOD, ringLonExtentCenter, wholeTurnsOver } from '../geo/seam';
+import { anchorLonToRef, foldedCoordinate, LONGITUDE_PERIOD, ringLonExtentCenter, wholeTurnsOver } from '../geo/seam';
 import { difference, isOk } from '../geometry/boolean-ops';
 import { pointInCells, POINT_LOCATION, type PointLocation } from '../geometry/predicates';
 import { quantizeCoordinate, QUANTIZE_SCALE, toCell } from '../geometry/quantize';
@@ -84,15 +84,13 @@ function shortStep(cells: number): number {
 }
 
 /**
- * 一周の輪郭の道のり。極にいちばん近い頂点から始めて、その頂点の 1 周先まで（両端を含むので、頂点の数 + 1 点）を、
- * 連続の経度で返す。始点の経度は [-180, 180) にある。
+ * 一周の輪郭の、頂点ごとの次の頂点までの経度の進み（目盛りの整数）。
  *
  * 隣り合う頂点は短いほうでつなぐ。3 点以上は、それで 360 度進む輪だけが一周になる。1 点は緯度の円、2 点は、短いほうで
  * 進んだ向きのまま元の点へ戻る。次の形は、どちら回りか決まらないか一周しないので undefined を返す: 緯度のそろわない
  * 2 点の経度の差が 0 度か 180 度の形、3 点以上でちょうど 180 度の辺を持つ形、進みが 360 度でない形、極に頂点を持つ形。
  */
-export function circlingCourse(ring: CirclingRing, side: PoleSide = ring.poleSide): WorldCoordinate[] | undefined {
-  const points = ring.points.map(quantizeCoordinate);
+function circlingSteps(points: readonly WorldCoordinate[]): number[] | undefined {
   const n = points.length;
   if (n === 0 || points.some(isPole)) return undefined;
   const steps = points.map((p, i) => shortStep(toCell(points[(i + 1) % n]!.lon) - toCell(p.lon)));
@@ -103,8 +101,18 @@ export function circlingCourse(ring: CirclingRing, side: PoleSide = ring.poleSid
     if (first === 0) return undefined;
     steps[1] = Math.sign(first) * TURN_CELLS - first;
   } else if (n > 2 && steps.includes(HALF_TURN_CELLS)) return undefined;
-  if (Math.abs(steps.reduce((sum, step) => sum + step, 0)) !== TURN_CELLS) return undefined;
+  return Math.abs(steps.reduce((sum, step) => sum + step, 0)) === TURN_CELLS ? steps : undefined;
+}
 
+/**
+ * 一周の輪郭の道のり。極にいちばん近い頂点から始めて、その頂点の 1 周先まで（両端を含むので、頂点の数 + 1 点）を、
+ * 連続の経度で返す。始点の経度は [-180, 180) にある。辺の進み方と読めない形は {@link circlingSteps} の決まりによる。
+ */
+export function circlingCourse(ring: CirclingRing, side: PoleSide = ring.poleSide): WorldCoordinate[] | undefined {
+  const points = ring.points.map(quantizeCoordinate);
+  const steps = circlingSteps(points);
+  if (steps === undefined) return undefined;
+  const n = points.length;
   let start = 0;
   const poleward = side === POLE_SIDE.North ? 1 : -1;
   points.forEach((p, i) => {
@@ -119,6 +127,19 @@ export function circlingCourse(ring: CirclingRing, side: PoleSide = ring.poleSid
     lon += steps[i]!;
   }
   return out;
+}
+
+/** 一周の輪郭の、頂点ごとの次の頂点までの辺の中点。経度は [-180, 180) にある。読めない輪は undefined。 */
+export function circlingEdgeMidpoints(ring: CirclingRing): WorldCoordinate[] | undefined {
+  const points = ring.points.map(quantizeCoordinate);
+  const steps = circlingSteps(points);
+  return steps?.map((step, i) => {
+    const from = points[i]!;
+    return foldedCoordinate(createCoordinate(
+      (toCell(from.lon) + step / 2) / QUANTIZE_SCALE,
+      (from.lat + points[(i + 1) % points.length]!.lat) / 2,
+    ));
+  });
 }
 
 /** 展開する周の範囲（両端を含む）。0 が {@link circlingCourse} の 1 周。 */

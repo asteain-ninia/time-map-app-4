@@ -33,6 +33,7 @@ import {
   type PointFeature,
 } from '../feature';
 import { RING_KIND, type Ring } from '../ring';
+import { circlingEdgeMidpoints, circlingRing } from '../world-ring/world-ring';
 
 export const HANDLE_KIND = {
   /** A vertex handle: move / delete target (FR-87). */
@@ -145,6 +146,18 @@ function lineHandles(feature: LineFeature, store: VertexStore): EditHandles {
   return { vertices, edges };
 }
 
+/**
+ * 世界を一周する輪の辺の中点（頂点の順）。1 点の輪の辺と 2 点の輪の片方の辺は半周以上あるので、短いほうの真ん中に
+ * 置くと海岸線から外れる。普通の輪と、ドラッグの途中などで一周しない輪は undefined。
+ */
+function circlingMidpoints(ring: Ring, store: VertexStore): readonly WorldCoordinate[] | undefined {
+  if (ring.circlingSide === undefined) return undefined;
+  const points = ring.vertexIds.map((id) => getVertex(store, id)?.coordinate);
+  return points.every((p) => p !== undefined)
+    ? circlingEdgeMidpoints(circlingRing(points, ring.circlingSide))
+    : undefined;
+}
+
 function ringHandles(
   featureId: FeatureId,
   ring: Ring,
@@ -153,6 +166,7 @@ function ringHandles(
 ): void {
   const ids = ring.vertexIds;
   const n = ids.length;
+  const around = circlingMidpoints(ring, store);
   for (let i = 0; i < n; i += 1) {
     const id = ids[i];
     if (id === undefined) continue;
@@ -165,7 +179,7 @@ function ringHandles(
     const next = getVertex(store, nextId);
     if (next === undefined) continue;
     out.edges.push(
-      edgeHandle(featureId, id, nextId, midpoint(v.coordinate, next.coordinate), ring.id),
+      edgeHandle(featureId, id, nextId, around?.[i] ?? midpoint(v.coordinate, next.coordinate), ring.id),
     );
   }
 }
