@@ -9,6 +9,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   armAddAreaTool,
   committedVertices,
+  enterEditMode,
   launchApp,
   loadProject,
   returnToViewMode,
@@ -100,6 +101,8 @@ test('海岸線をたどって最初の点に戻ると一周の輪郭になる�
     expect((await committedVertices(page, id)).size).toBe(COAST.length);
     await expectLandAt(page, id, NORTH, SOUTH);
 
+    // 元に戻すは編集モードでだけ効く。
+    await enterEditMode(page);
     await page.getByTestId('statusbar').click();
     await page.keyboard.press('Control+z');
     await expect.poll(async () => (await committedVertices(page, id)).size).toBe(0);
