@@ -153,13 +153,27 @@ export class StatusMessageStore {
    * 掛かるボタンではない）。
    */
   noticeAfter(text: string): void {
+    this.appendNotice(text, undefined);
+  }
+
+  /**
+   * {@link noticeAfter} と同じく後ろへ続けるが、いま出ている結果のボタンも残す。**遅れて届く知らせ** に使う
+   * （ファイルを開いた後で数え終わる、共有頂点でつながっていない境界の件数。B324）。届いたときに出ているのは、
+   * 開いた後の別の操作の結果かもしれない。その結果のボタン（「測量の線を消しました［戻す］」の［戻す］）は、
+   * 知らせが届いても意味を失わないので外さない。
+   */
+  noticeAfterKeepingAction(text: string): void {
+    this.appendNotice(text, this.message?.action);
+  }
+
+  private appendNotice(text: string, action: StatusAction | undefined): void {
     const current = this.message;
     if (current === null) {
       this.notice(text);
       return;
     }
     const head = current.text.endsWith(SENTENCE_END) ? current.text : `${current.text}${SENTENCE_END}`;
-    this.set(`${head}${text}`, current.tone);
+    this.set(`${head}${text}`, current.tone, action);
   }
 
   /**

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ProcessSteps } from '../../domain/consistency';
-import { processProgressText, runProcessSteps } from './process-progress';
+import { BACKGROUND_SLICE_MS, processProgressText, runBackgroundSteps, runProcessSteps } from './process-progress';
 
 describe('cooperative progress runner', () => {
   function fixture() {
@@ -93,6 +93,90 @@ describe('cooperative progress runner', () => {
     runProcessSteps(steps(), f.opts);
     f.queued.shift()!();
     expect(f.error).toHaveBeenCalledTimes(1); expect(f.error).toHaveBeenCalledWith(error);
+    expect(f.finished).not.toHaveBeenCalled();
+  });
+});
+
+describe('進行を画面に出さない計算（B324）', () => {
+  function fixture() {
+    let time = 0;
+    let current = true;
+    const queued: (() => void)[] = [];
+    const finished = vi.fn();
+    const error = vi.fn();
+    const ran: number[] = [];
+    /** 1 歩が `stepMs` かかる計算。歩いた番号を `ran` に残す。 */
+    function* steps(count: number, stepMs: number): Generator<void, string, void> {
+      for (let i = 0; i < count; i += 1) {
+        ran.push(i);
+        time += stepMs;
+        yield;
+      }
+      return 'done';
+    }
+    const opts = {
+      now: () => time, schedule: (run: () => void) => { queued.push(run); },
+      isCurrent: () => current, onFinished: finished, onError: error,
+    };
+    return { queued, finished, error, ran, steps, opts, invalidate: () => { current = false; } };
+  }
+
+  it('呼んだ実行の中では 1 歩も進めず、1 枚描かせてから始める', () => {
+    const f = fixture();
+    runBackgroundSteps(f.steps(3, 1), f.opts);
+    expect(f.ran).toEqual([]);
+    expect(f.queued).toHaveLength(1);
+    f.queued.shift()!();
+    expect(f.finished).toHaveBeenCalledTimes(1); expect(f.finished).toHaveBeenCalledWith('done');
+  });
+
+  it('どの区切りも決めた長さで画面へ譲り、最後に結果を 1 度だけ渡す', () => {
+    const f = fixture();
+    // 1 歩 2ms。6ms の区切りには 3 歩ずつ入る。
+    runBackgroundSteps(f.steps(10, 2), f.opts);
+    const perSlice: number[] = [];
+    while (f.queued.length > 0) {
+      const before = f.ran.length;
+      f.queued.shift()!();
+      perSlice.push(f.ran.length - before);
+      expect(f.queued.length).toBeLessThanOrEqual(1);
+    }
+    expect(BACKGROUND_SLICE_MS).toBe(6);
+    expect(perSlice).toEqual([3, 3, 3, 1]);
+    expect(f.finished).toHaveBeenCalledTimes(1); expect(f.finished).toHaveBeenCalledWith('done');
+    expect(f.error).not.toHaveBeenCalled();
+  });
+
+  it('始める前に古くなったら 1 歩も進めず、途中で古くなったら次の区切りで止まる。結果は渡さない', () => {
+    const early = fixture();
+    runBackgroundSteps(early.steps(10, 2), early.opts);
+    early.invalidate();
+    early.queued.shift()!();
+    expect(early.ran).toEqual([]);
+    expect(early.queued).toEqual([]);
+    expect(early.finished).toHaveBeenCalledTimes(1); expect(early.finished).toHaveBeenCalledWith(undefined);
+
+    const midway = fixture();
+    runBackgroundSteps(midway.steps(10, 2), midway.opts);
+    midway.queued.shift()!();
+    expect(midway.ran).toEqual([0, 1, 2]);
+    midway.invalidate();
+    midway.queued.shift()!();
+    expect(midway.ran).toEqual([0, 1, 2]);
+    expect(midway.queued).toEqual([]);
+    expect(midway.finished).toHaveBeenCalledTimes(1); expect(midway.finished).toHaveBeenCalledWith(undefined);
+  });
+
+  it('計算が投げた例外は受け口へ渡し、結果は渡さない', () => {
+    const f = fixture();
+    const fault = new Error('fault');
+    function* failing(): Generator<void, string, void> {
+      yield;
+      throw fault;
+    }
+    runBackgroundSteps(failing(), f.opts);
+    f.queued.shift()!();
+    expect(f.error).toHaveBeenCalledTimes(1); expect(f.error).toHaveBeenCalledWith(fault);
     expect(f.finished).not.toHaveBeenCalled();
   });
 });
