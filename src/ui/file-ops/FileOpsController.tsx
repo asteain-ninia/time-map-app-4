@@ -1037,12 +1037,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // store stays on the previous project.
         // 作業のまとまりはファイルの中身なので、セッション状態を捨てたあとに戻す
         // （増分 4 の手直し D / 決定 (1)）。節が無い（古いファイル・新規）なら束は無い。
-        const savedBundle = project.bundles?.[0];
+        // 記録には節を残さない。残すと、束を終了しても次の保存が読み込んだときの節を書く。
+        const { bundles, ...records } = project;
+        const savedBundle = bundles?.[0];
         const ledgerBundle = savedBundle === undefined ? null : fromSavedBundle(savedBundle);
         // 増分 8D の手直し: 世代から開いて **修復した** 中身は、元のファイルにも世代にも無い。
         // clean にすると、閉じたときに何も聞かれずに修復が失われるので、未保存で始める。
         const notOnDisk = pendingRestoredRef.current !== null && info?.repaired === true;
-        store.getState().reflectLoadedProject(project, {
+        store.getState().reflectLoadedProject(records, {
           // アプリ全体設定は渡さない（読み込みで変えない。1-3）。
           projectSettings: projectSettingsOfRoot(project),
           ledgerBundle,

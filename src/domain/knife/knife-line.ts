@@ -56,6 +56,9 @@ export function isKnifeLineEmpty(line: KnifeLine): boolean {
  */
 export const MIN_POINTS_TO_CLOSE = 3;
 
+/** 開いた分断線を確定できる最少の点数。 */
+export const MIN_POINTS_TO_CUT = 2;
+
 /**
  * Decide whether a click that lands inside the fixed circle should CLOSE the
  * cut line. FR-92: 3 点以上入力した状態で円内をクリックすると閉じる。This is the pure

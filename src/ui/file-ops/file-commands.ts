@@ -27,7 +27,14 @@ import {
 import type { BackupListing } from '../../shell/ipc/contract';
 
 import { UNSAVED_STRINGS } from './strings';
-import { classifyLoad, LOAD_STEP, type LoadStep, type LoadTransport } from './load-flow';
+import {
+  classifyLoad,
+  LOAD_STEP,
+  LOAD_TRANSPORT_REASON,
+  loadRejectionNotice,
+  type LoadStep,
+  type LoadTransport,
+} from './load-flow';
 import { GUARD_PURPOSE, hasAnyDraft, runUnsavedGuard, type GuardPurpose, type UnsavedGuardPorts } from './unsaved-guard';
 import {
   applyChosenRepairs,
@@ -246,7 +253,9 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
   const pre = classifyLoad(transport, undefined);
   if (pre.kind === LOAD_STEP.Cancelled) return;
   if (pre.kind === LOAD_STEP.Reject) {
-    ports.notify(pre.message);
+    const file =
+      transport.ok || transport.reason === LOAD_TRANSPORT_REASON.Cancelled ? undefined : transport.file;
+    ports.notify(loadRejectionNotice(pre.reason, pre.message, file));
     return;
   }
 

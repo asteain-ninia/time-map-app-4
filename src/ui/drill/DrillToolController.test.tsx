@@ -280,6 +280,27 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
     h.unmount();
   });
 
+  // B594: 面を描くときと同じく、足りない数 → 確定の方法、と段ごとに変わる。Enter はこの段では効かない。
+  it('くり抜く領域の案内は、足りない点の数を言い、3 点目から［穴あけを確定］を言う', () => {
+    const h = mountDrill();
+    activateDrill(h.store);
+    clickInput(5, 5);
+    const guide = (): string => h.optionBar.get().nextStep ?? '';
+    const confirm = `［${DRILL_STRINGS.confirmRegion}］`;
+    expect(guide()).toContain('クリックして配置');
+    clickInput(2, 2);
+    expect(guide()).toContain('あと 2 点');
+    clickInput(10, 2);
+    expect(guide()).toContain('あと 1 点');
+    expect(guide()).not.toContain(confirm);
+    clickInput(6, 10);
+    expect(guide()).toContain(confirm);
+    expect(guide()).not.toContain('Enter');
+    fireEvent.click(screen.getByTestId('drill-undo'));
+    expect(guide()).toContain('あと 1 点');
+    h.unmount();
+  });
+
   it('undo removes the last placed region vertex (FR-78)', () => {
     const h = mountDrill();
     activateDrill(h.store);

@@ -3537,6 +3537,7 @@ export function App(): JSX.Element {
               onDraftLost={onToolDraftLost}
               settingsDraftStatus={settingsDraftStatus}
               onModalOpenChange={setHelpModalOpen}
+              onSettingsConfirmModalChange={toolModalChange('settings-confirm')}
             />
             {/* 確認（右サイドバーの入力を捨てる前の確認など）は設定より後に置く。重なりの順が同じ値なので、
                 後に置いたほうが上に出る。設定を開いている間に確認が立ったら、先に答えてもらう。 */}

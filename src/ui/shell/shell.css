@@ -3461,7 +3461,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: var(--c-chrome-text);
   padding: 2px 6px;
   font-size: 12px;
-  white-space: nowrap;
+  /* 折り返さず、文の中の改行だけで行を分ける（閲覧のみの理由と説明の 2 行）。 */
+  white-space: pre;
   border-radius: 3px;
   z-index: 100;
   pointer-events: none;

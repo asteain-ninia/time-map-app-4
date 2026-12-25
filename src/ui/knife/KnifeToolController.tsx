@@ -59,6 +59,7 @@ import { placedShortWay } from '../../domain/geo/long-edge';
 import {
   KNIFE_LINE_KIND,
   KNIFE_PHASE,
+  MIN_POINTS_TO_CUT,
   pieceAreasKm2,
   smallestPieceIndex,
   shouldCloseOnCircleClick,
@@ -925,7 +926,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   const cutClosed =
     knife.state.phase === KNIFE_PHASE.DrawingCut &&
     knife.state.line.kind === KNIFE_LINE_KIND.Closed;
-  const cutTooShort = drawingCut && !cutClosed && cutPointCount < 2;
+  const cutTooShort = drawingCut && !cutClosed && cutPointCount < MIN_POINTS_TO_CUT;
   const knifeCommit = useMemo(
     () =>
       drawingCut
