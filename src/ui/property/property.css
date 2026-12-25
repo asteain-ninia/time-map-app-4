@@ -591,10 +591,11 @@
 
 /* --- ほかの錨から項目を写す確認の画面 ------------------------------------- */
 .impact-confirm-dialog.anchor-edit {
-  max-width: min(860px, 94vw);
+  --dialog-w: 760px;
 }
 
 .anchor-edit__table {
+  width: 100%;
   border-collapse: collapse;
   font-size: 12px;
 }

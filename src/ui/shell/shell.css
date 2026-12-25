@@ -262,11 +262,11 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 /* 選択肢の多い作業の板は、窓に入らない高さになったら中を巻き取り、確定の列は下端に残す（800x600 で、開いた直後に
  * 確定のボタンが見えなくならないように）。vh だけだと縦の余白を考えないので、窓の高さから 32px 引いた値と
  * 小さいほうを採る。 */
-:where(.knife-dialog, .merge-options-dialog, .reparent-options-dialog) {
+:where(.knife-dialog, .merge-options-dialog, .reparent-options-dialog, .anchor-edit) {
   max-height: min(86vh, calc(100vh - 32px));
   overflow-y: auto;
 }
-:where(.knife-dialog__footer, .merge-options-dialog__footer, .reparent-options-dialog__footer) {
+:where(.knife-dialog__footer, .merge-options-dialog__footer, .reparent-options-dialog__footer, .anchor-edit__footer) {
   position: sticky;
   bottom: calc(-1 * var(--dialog-pad));
   z-index: 2;

@@ -171,7 +171,8 @@ export function AnchorEditDialog({ table, context, onConfirm, onCancel, onModalC
         {blockedReason !== null && (
           <p className="impact-confirm-dialog__note" data-testid="anchor-edit-blocked">{blockedReason}</p>
         )}
-        <div className="impact-confirm-dialog__footer">
+        <p className="impact-confirm-dialog__note">{PROPERTY_STRINGS.impactUndoNote}</p>
+        <div className="impact-confirm-dialog__footer anchor-edit__footer">
           <button type="button" data-testid="anchor-edit-cancel" onClick={onCancel}>
             {PROPERTY_STRINGS.impactCancel}
           </button>
@@ -186,7 +187,6 @@ export function AnchorEditDialog({ table, context, onConfirm, onCancel, onModalC
             {S.confirm}
           </button>
         </div>
-        <p className="impact-confirm-dialog__note">{PROPERTY_STRINGS.impactUndoNote}</p>
       </div>
     </div>
   );
