@@ -125,6 +125,21 @@ describe('頂点の削除は、より新しい年の歴史の錨にも効く（B
     expect(app.text('statusbar-result')).toContain(carriedNotice(1100, 1300, 1));
   });
 
+  it('1500 年にドラッグして移動した角は、1100 年にその角を削除しても、1500 年から移動した位置に残る', async () => {
+    const app = await start();
+    await renameAt(app, 1300, '後の名');
+    await app.moveTo(1500);
+    await app.click('tool-edit.vertex');
+    await app.drag([20, 20], [24, 24]);
+    expect(shapeAt(app, 1500)).toBe('後の名 0,0 20,0 24,24 0,20');
+
+    await deleteVertexAt(app, 1100, 20, 20);
+    expect(shapeAt(app, 1100)).toBe('エー 0,0 20,0 0,20');
+    expect(shapeAt(app, 1300)).toBe('後の名 0,0 20,0 0,20');
+    expect(shapeAt(app, 1500)).toBe('後の名 0,0 20,0 24,24 0,20');
+    expect(app.text('statusbar-result')).toContain(carriedNotice(1100, 1300, 1));
+  });
+
   it('より新しい年の歴史の錨が無ければ、今までどおりの結果の文だけを表示する', async () => {
     const app = await start();
     await deleteVertexAt(app, 1100, 20, 20);

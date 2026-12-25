@@ -27,12 +27,14 @@ import { detectUnsharedSeamInconsistencies } from '../domain/persistence/consist
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, getVertex, type Vertex } from '../domain/vertex';
-import { createLiveEditBinding, createLiveShapeEditBinding } from './consistency-binding';
+import { createLiveEditBinding, createLiveShapeEditBinding, createVertexDeleteBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { Y, VanishApp, aggOf, calendar, hist, issues, leafOf, project, reopen, starts, verts } from './fixtures-vanish-shape';
 import { featuresAt, verticesAt } from './live-lookup';
+import { EDIT_OPERATION, editRejectionMessage, tagRejectionOperation } from './ring-hierarchy-gate';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { APP_STRINGS } from './shell/strings';
+import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { formatTimePoint } from './timeline/time-display';
 import { buildVertexDeletePlan } from './vertex-delete';
 
@@ -384,6 +386,25 @@ describe('隣の地物との関係は、確定した年とより新しい年で�
     expect(issues(app.root)).toEqual([]);
   });
 
+  it('直轄領そのものの角を削除しても、直轄領のより新しい年の歴史の錨から消える。州の記録は 1 本も変わらない', () => {
+    const P = leafOf('H', ['h0', 'q', 'd', 'p', 'h3'], { parent: 'N' });
+    const DD = leafOf('D', ['q', 'd1', 'd2', 'p', 'd'], { parent: 'N', directDomain: true });
+    const base = project([
+      hist('N', [{ year: 1000, features: [aggOf('N', ['H', 'D'])], vertices: [] }]),
+      hist('H', [{ year: 1000, features: [P], vertices: V }, { year: 1300, features: [renamed(P, '後の州')], vertices: V }]),
+      hist('D', [{ year: 1000, features: [DD], vertices: V }, { year: 1300, features: [DD], vertices: V }]),
+    ]);
+    const app = new VanishApp(base);
+    expect(app.deleteVertices('D', 1100, ['d1']).status).toBe('committed');
+    for (const year of [1100, 1300]) {
+      expect(citedAt(app.root, 'D', year), `直轄領 ${String(year)}`).toEqual(['q', 'd2', 'p', 'd']);
+    }
+    expect(app.root.histories[0]).toBe(base.histories[0]);
+    expect(app.root.histories[1]).toBe(base.histories[1]);
+    expect(issues(app.root)).toEqual([]);
+    expect(issues(reopen(app.root))).toEqual([]);
+  });
+
   it('より新しい年にだけ居る隣と重なるようになる削除は、頂点の移動と同じに、重なりの解決で止まる', () => {
     // d は甲の側へ入り込んだ角。甲から d を削除すると、甲は乙の出っ張り（q・d・p の三角）を覆う。乙は 1300 年から居る。
     const W = verts([
@@ -473,6 +494,23 @@ describe('より新しい年の形だけが壊れる削除', () => {
     const app = new VanishApp(base);
     expect(app.deleteVertices('A', 1100, ['v']).status).toContain(PROCESS_STATUS.Rejected);
     expect(app.root).toBe(base);
+
+    // 画面が状態行に出す文は、どの地物のどの年の形かを言う（頂点の削除の言い方。画面と同じ組み立てを通す）。
+    const plan = buildVertexDeletePlan(
+      { getRoot: () => base, getTime: () => timePointYear(1100) },
+      { ownerFeatureId: asFeatureId('A'), vertexIds: new Set([asVertexId('v')]) },
+    );
+    if (plan?.kind !== 'survive') throw new Error('計画が無い');
+    const result = createVertexDeleteBinding({ getRoot: () => base }).startProcess(
+      createEditProposal(plan.featureId, timePointYear(1100), plan.snapshot),
+    );
+    if (result.status !== PROCESS_STATUS.Rejected) throw new Error('断られない');
+    expect(editRejectionMessage(tagRejectionOperation(result, EDIT_OPERATION.DeleteVertex, 1))).toBe(
+      RING_HIERARCHY_GATE_STRINGS.refusedDeleteOne(
+        RING_BREAK_PHRASE_TEXT.selfCross,
+        RING_HIERARCHY_GATE_STRINGS.where('Aの名', formatTimePoint(timePointYear(1300))),
+      ),
+    );
   });
 });
 

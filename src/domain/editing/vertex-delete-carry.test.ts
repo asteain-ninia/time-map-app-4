@@ -200,6 +200,46 @@ describe('carryVertexDeleteIntoLaterAnchors（より新しい年の歴史の錨�
     expect(snapshot.features[1]).toBe(sibling);
   });
 
+  it('同じ頂点を外周と穴の両方が引く面情報は、見ている年と同じに、両方の輪から外す', () => {
+    const V = verts([
+      ['a0', 0, 0], ['s', 20, 0], ['a2', 40, 0], ['a3', 40, 40], ['a4', 0, 40],
+      ['h1', 30, 10], ['h2', 20, 20], ['h3', 10, 10],
+    ]);
+    const touching = leaf([outer(['a0', 's', 'a2', 'a3', 'a4']), hole('r-h', ['s', 'h1', 'h2', 'h3'])]);
+    const s = series([
+      { year: 1000, features: [touching], vertices: V },
+      { year: 1300, features: [touching], vertices: V },
+    ]);
+    // 画面の計画は、地物が頂点を引く順（外周、穴）に 2 回削除する。
+    const carries = carriesOf(touching, ['s', 's'], V);
+    expect(carries.map((c) => String(c.ringId))).toEqual(['r-out', 'r-h']);
+    expect(listsOf(applyVertexDeleteCarry(s, carries))).toEqual([
+      '1000: a0 s a2 a3 a4 / s h1 h2 h3',
+      '1300: a0 a2 a3 a4 / h1 h2 h3',
+    ]);
+  });
+
+  it('飛び地（穴の中の領土リング）の頂点も外す', () => {
+    const V = verts([
+      ['a0', 0, 0], ['a1', 40, 0], ['a2', 40, 40], ['a3', 0, 40],
+      ['h0', 5, 5], ['h1', 5, 35], ['h2', 35, 35], ['h3', 35, 5],
+      ['e0', 10, 10], ['e1', 30, 10], ['e2', 30, 30], ['e3', 10, 30],
+    ]);
+    const withEnclave = leaf([
+      outer(['a0', 'a1', 'a2', 'a3']),
+      hole('r-h', ['h0', 'h1', 'h2', 'h3']),
+      createTerritoryRing(asRingId('r-e'), ids(['e0', 'e1', 'e2', 'e3']), asRingId('r-h')),
+    ]);
+    const s = series([
+      { year: 1000, features: [withEnclave], vertices: V },
+      { year: 1300, features: [withEnclave], vertices: V },
+    ]);
+    expect(listsOf(applyVertexDeleteCarry(s, carriesOf(withEnclave, ['e2'], V)))).toEqual([
+      '1000: a0 a1 a2 a3 / h0 h1 h2 h3 / e0 e1 e2 e3',
+      '1300: a0 a1 a2 a3 / h0 h1 h2 h3 / e0 e1 e3',
+    ]);
+  });
+
   it('線情報の端の頂点も外す', () => {
     const LINE = verts([['l0', 0, 0], ['l1', 10, 0], ['l2', 20, 5]]);
     const l = line(['l0', 'l1', 'l2']);

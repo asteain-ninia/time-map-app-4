@@ -368,10 +368,16 @@ function inspect(before: DomainRoot, after: DomainRoot, old: RawEntry[], op: Op,
         const inherited = atYear(updated, e.owner, e.start);
         const oldNext = old.find(x => x.owner === e.owner && x.start > e.start)?.start ?? Infinity;
         const newNext = inherited ? updated.find(x => x.owner === e.owner && x.start > inherited.start)?.start ?? Infinity : -Infinity;
-        // 消えた錨は所属変更の年から先なので、所属は新しい値に変わっている。比べるのは所属の外の中身
-        // （名前・座標・輪・色）。所属変更の前から、すぐ前の錨と同じ中身だった錨もここを通る
-        // （同じ頂点を 1040 年・1030 年の順に削除してから 1035 年に所属変更する形）。
-        if (e.start >= op.year && inherited && same(withoutMembership(e.physical), withoutMembership(inherited.physical)) &&
+        // 所属変更の前から、すぐ前の錨と所属も含めて同じ中身だった錨（同じ頂点を 1040 年・1030 年の順に削除してから
+        // 1035 年に所属変更する形）は、所属変更の年から先なので新しい所属の写しになり、所属変更の年の錨と同じ中身に
+        // なって消える。この錨だけは、所属の外の中身（名前・座標・輪・色）で比べる。利用者が別の所属を書いた錨は、
+        // すぐ前の錨と所属が違うので、今までどおり所属も含めて比べる（消えたら structural-lost）。
+        const prior = old.filter(x => x.owner === e.owner && x.start < e.start).at(-1);
+        const repeated = prior !== undefined && same(e.physical, prior.physical);
+        const sameContent = inherited !== undefined && (repeated
+          ? same(withoutMembership(e.physical), withoutMembership(inherited.physical))
+          : same(e.physical, inherited.physical));
+        if (e.start >= op.year && inherited && sameContent &&
             Math.min(inherited.end ?? Infinity, newNext) >= Math.min(e.end ?? Infinity, oldNext)) {
           addChange(e, 'redundant-anchor');
         } else addChange(e, 'structural-lost');
@@ -668,4 +674,28 @@ it('照合器は護る錨の改名・角の移動・余分な錨を見逃さな�
     ], getCalendar('gregorian')),
   }) };
   expect(inspect(before, extra, old, op, 100)).toContainEqual({ kind: 'rename', owner: 'C', start: 1150, category: 'new-anchor' });
+});
+
+it('照合器は、所属変更で消えた、別の所属を書いた錨を見逃さない（故障を合成）', () => {
+  // A の 1200 年の錨は、1000 年の錨と形も名前も同じで、利用者が最上位にした印だけが違う。
+  const base = sharedRoot();
+  const before: DomainRoot = { ...base, histories: base.histories.map(h => {
+    if (h.featureId !== 'A') return h;
+    const first = h.series.entries[0]!;
+    const snapshot = first.anchor.snapshot;
+    const independent = createAnchorSnapshot(
+      snapshot.features.map(f => ({ ...f, topLevelByUser: true })), snapshot.vertices);
+    return { ...h, series: { entries: [first, createAnchorEntry(createAnchor(asAnchorId('A@1200'), independent), y(1200))] } };
+  }) };
+  const op: Op = { kind: 'group', target: 0, year: 1100 };
+  const committed = prepare(before, op, 100)!;
+  const after = committed.command.execute(before).state;
+  const old = rawEntries(before);
+  expect(inspect(before, after, old, op, 100).filter(d => !allowed.has(d.category))).toEqual([]);
+  expect(rawEntries(after).filter(e => e.owner === 'A').map(e => e.start)).toEqual([1000, 1100, 1200]);
+  // 1200 年の錨だけを消す。所属の外の中身は 1100 年の錨と同じだが、所属は利用者が書いた違いである。
+  const lost: DomainRoot = { ...after, histories: after.histories.map(h => h.featureId !== 'A' ? h : {
+    ...h, series: { entries: h.series.entries.filter(e => e.start.year !== 1200) },
+  }) };
+  expect(inspect(before, lost, old, op, 100)).toContainEqual({ kind: 'group', owner: 'A', start: 1200, category: 'structural-lost' });
 });
