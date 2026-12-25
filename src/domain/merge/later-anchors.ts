@@ -37,8 +37,8 @@
 import { resolveAt } from '../anchor-series';
 import {
   directChildrenWithin,
-  featurePresence,
   insideAny,
+  livePresence,
   recordChangeFlags,
   subtractIntervals,
   type TimeInterval,
@@ -171,7 +171,7 @@ export function planMergeLater(
   for (const fate of fates) {
     returning.set(
       fate.featureId,
-      subtractIntervals(featurePresence(histories, fate.featureId, calendar), [fate.gone], calendar),
+      subtractIntervals(livePresence(histories, fate.featureId, calendar), [fate.gone], calendar),
     );
   }
   const carryPlans =

@@ -22,7 +22,13 @@
 
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
 import { createSeriesResolver, effectiveEnd, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import { cutSeries, mergeIntervals, syncAggregateChildIds, type TimeInterval } from '../affiliation/interval-edit';
+import {
+  cutDormantDirectDomainRecords,
+  cutSeries,
+  mergeIntervals,
+  syncAggregateChildIds,
+  type TimeInterval,
+} from '../affiliation/interval-edit';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { settleParentsAfterVanish } from '../editing/parent-settle';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
@@ -605,17 +611,14 @@ export function deleteFeatureFromHistories(
   targetId: FeatureId,
   calendar: Calendar,
 ): HistoryDeletionOutcome | null {
-  const swept = sweepTargetFromHistories(
-    histories,
-    seriesInvolvedInDeletion(histories, targetId),
-    targetId,
-    calendar,
-  );
+  // 対象の直轄領はふつうの面として残る（B349）。対象が集約地物でない年の直轄領は存在しなかったので、記録も残さない。
+  const live = cutDormantDirectDomainRecords(histories, histories, targetId, calendar);
+  const swept = sweepTargetFromHistories(live, seriesInvolvedInDeletion(live, targetId), targetId, calendar);
   if (swept === null) return null;
   // 掃除が上位領域の存在しない年まで参照を外すのは削除の対象だけで、連鎖で消える集約地物は、その集約地物が居る
   // 時刻の束の中でしか外れない。その集約地物が存在しない年の記録がそれを指して残ると、どの年にも存在しない上位
   // 領域を指す壊れた所属になる（B191）ので、最後に確定の側と同じ 1 本で外す。
-  const out = scrubReferencesToVanished(histories, settlePartlyVanished(histories, swept, targetId, calendar));
+  const out = scrubReferencesToVanished(live, settlePartlyVanished(live, swept, targetId, calendar), calendar);
 
   // 母集合は削除の前の系列の持ち主。
   const baselineIds = new Set<FeatureId>(histories.map((h) => h.featureId));

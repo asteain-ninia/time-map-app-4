@@ -5,6 +5,7 @@ import { effectiveEnd, resolveAt, withEntrySnapshot } from '../domain/anchor-ser
 import { finishProcessSteps, type Conflict, type Resolution } from '../domain/consistency/index';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
+import { featureRecordAtIn } from '../domain/editing/containing-history';
 import { findHistoryContaining, reshapeInOwnHistory } from '../domain/editing/anchor-write';
 import { LaterBodies } from '../domain/editing/later-bodies';
 import { followCitedVerticesAt } from '../domain/editing/vertex-track-follow';
@@ -16,13 +17,14 @@ import { childrenToResyncAfterCut, planIntervalEmptiedParents } from '../domain/
 import { cutEmptiedParents, syncChildIdsPartly } from '../domain/editing/parent-settle';
 import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
 import { scrubReferencesToVanished } from '../domain/affiliation/vanished-references';
-import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
+import { featureByIdAt, featuresAt, liveExistenceIndex, verticesAt } from './live-lookup';
 import { detectTerminalOverlaps } from '../domain/spatial/index';
 import { alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, samePointAcrossSeam } from '../domain/geo/seam';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { gridInteriorParameter } from '../domain/geo/grid-edge';
 import { toCell } from '../domain/geometry/quantize';
 import { locatePointInMultiPolygon, POINT_LOCATION, quantizeCoordinate } from '../domain/geometry/index';
+import { existenceIntervals } from '../domain/hierarchy/existence';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
 import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
@@ -30,6 +32,7 @@ import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
 import { sameLandAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
+  isDirectDomainLeaf,
   pruneVertexStore,
   referencedVertexBodies,
   referencedVertexIds,
@@ -430,7 +433,7 @@ export function applyResolutionAt(
     const adjustId = resolution.adjustFeatureId;
     const times = conflict.slices ?? [anchorTime];
     const stopAt: StopOf = (historyId, time) =>
-      earlierStop(spanUntil(conflict.time, time), stopOf?.(historyId, time) ?? null);
+      pastParentAbsence(state, historyId, earlierStop(spanUntil(conflict.time, time), stopOf?.(historyId, time) ?? null));
     let work: DomainRoot = splitAtStops(state, adjustId, times, stopAt);
     const cutCorners = new Map<VertexId, MidEdgeCutCorner>();
     for (const { time, inside } of withAnchorsInside(work, adjustId, times, stopAt)) {
@@ -672,7 +675,7 @@ function cutAdjustExistence(
   // 空になった上位領域がどの年からも消えたら、それを指す前の年の記録の所属を外す。
   // 外さないと壊れた参照（dangling-parent）が残り、保存が止まる（B191）。
   // 差分が空の年と、面積 0 のリングを落として無くなった年の両方がここを通る。
-  histories = scrubReferencesToVanished(state.histories, histories);
+  histories = scrubReferencesToVanished(state.histories, histories, calendar);
   return { ...state, histories };
 }
 
@@ -1306,6 +1309,20 @@ function spanUntil(conflictTime: Conflict['time'], time: TimePoint): TimePoint |
     (sp) => compareTime(sp.from, time, calendar) <= 0 && (sp.until === null || compareTime(time, sp.until, calendar) < 0),
   );
   return span?.until ?? null;
+}
+
+/**
+ * 削りを止める年 `stop` が、削る直轄領の上位領域が居なくなる年なら、直轄領が再び存在する年（無ければ null）まで延ばす。
+ * 上位領域の居ない年にも直轄領の記録は続くので、そこで止めると、上位領域の終わりを延ばしたときに削る前の形が戻り、
+ * 解いた重なりをもう一度聞く。
+ */
+function pastParentAbsence(state: DomainRoot, adjustId: FeatureId, stop: TimePoint | null): TimePoint | null {
+  if (stop === null) return null;
+  const record = featureRecordAtIn(state.histories, adjustId, stop, calendar);
+  if (record === undefined || !isDirectDomainLeaf(record)) return stop;
+  const present = existenceIntervals(liveExistenceIndex(state), adjustId);
+  if (!present.some((iv) => iv.end !== null && compareTime(iv.end, stop, calendar) === 0)) return stop;
+  return present.find((iv) => compareTime(iv.start, stop, calendar) >= 0)?.start ?? null;
 }
 
 function earlierStop(a: TimePoint | null, b: TimePoint | null): TimePoint | null {

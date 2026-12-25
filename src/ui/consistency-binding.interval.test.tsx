@@ -1393,10 +1393,10 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
     expect(intervalRejectionMessage(begun.reason)).toContain('2500年');
   });
 
-  it('存在しない直轄領を終わったことにして、印の無い面として古い座標が現れるなら、現れる年を言って断る（B410 の残り）', () => {
+  it('直轄領を、上位領域が居るより古い年に終わったことにする編集は断る（印の無い面として古い座標が現れない。B410 の残り）', () => {
     // 直轄領 T5 の 0〜500 年の記録は頂点 g2_1 を動く前の座標で持つが、上位領域 B2 は 1750 年からしか集約地物でないので
-    // 存在しない。隣の T6 は 250 年から g2_1 を動かした座標で持つ。T5 を 375 年で終わったことにすると、B2 の記録が消えて
-    // T5 は印の無い面（0〜375 年）になり、250 年に T6 と食い違う。
+    // 存在しない。隣の T6 は 250 年から g2_1 を動かした座標で持つ。T5 が居るのは 1750 年からなので、375 年で終わらせることは
+    // できない。
     const t5 = ['g1_1', 'g2_1', 'g2_2', 'g1_2'];
     const t6 = ['g2_1', 'g3_1', 'g3_2', 'g2_2'];
     const moved: Corner = [20.3, 10.3];
@@ -1413,13 +1413,8 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
     ]);
     expect(loadIssues(root)).toEqual([]);
     const intent = buildEndHereIntent(asFeatureId('T5'), anchorOf('T5', 0), timePointYear(375));
-    expect(
-      checkConsistency(builtOnly(root, intent), calendar).inconsistencies
-        .filter((i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence)
-        .map((i) => i.atTime?.year),
-    ).toEqual([250]);
-    const { result } = started(root, intent);
-    expect(result.status === PROCESS_STATUS.Rejected ? result.message : result.status).toContain('250年');
+    const begun = bindingOf(root).start(intent);
+    expect(begun.ok ? 'ok' : begun.reason.code).toBe('endNotAfterStart');
   });
 
   it('直轄領が無くても、その年に存在しない集約地物の錨に残った頂点とは比べない（開くときの検査と同じ範囲。壊れた材料）', () => {

@@ -364,24 +364,29 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
     expect(material?.choices).toBeUndefined();
   });
 
-  it('直轄領も戻る: 先に直轄領だけ終わらせていた場合も戻ることを言う', () => {
+  it('直轄領も戻る: 上位領域と一緒に終わっていた直轄領を言い、先に終わらせていた直轄領は戻らないので言わない', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'p');
     const d = leafTile('d', 20, 0, 10, 10, 'p');
     const directDomain = { ...withName(d.feature, 'ピー直轄領'), directDomain: true as const };
-    const root: DomainProject = {
-      ...buildEmptyProject(),
-      histories: [
-        history('p', [
-          { year: 1000, end: 1500, features: [withName(aggregate('p', ['a', 'd']), 'ピー')], vertices: [] },
-        ]),
-        history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }]),
-        history('d', [{ year: 1000, end: 1500, features: [directDomain], vertices: d.vertices }]),
-      ],
+    const linesWith = (directDomainEnd: number | undefined): readonly string[] => {
+      const root: DomainProject = {
+        ...buildEmptyProject(),
+        histories: [
+          history('p', [
+            { year: 1000, end: 1500, features: [withName(aggregate('p', ['a', 'd']), 'ピー')], vertices: [] },
+          ]),
+          history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }]),
+          history('d', [
+            { year: 1000, ...(directDomainEnd === undefined ? {} : { end: directDomainEnd }), features: [directDomain], vertices: d.vertices },
+          ]),
+        ],
+      };
+      return materialOf(root, 'p')?.groups.flatMap((g) => g.lines) ?? [];
     };
-    const material = materialOf(root, 'p');
-    const lines = material?.groups.flatMap((g) => g.lines) ?? [];
-    expect(lines.some((line) => line.includes('直轄領「ピー直轄領」も1500年以降'))).toBe(true);
-    expect(lines.some((line) => line.includes('先に直轄領だけを終了していた場合も元に戻ります'))).toBe(true);
+    expect(linesWith(undefined).filter((line) => line.includes('直轄領「ピー直轄領」'))).toEqual([
+      '直轄領「ピー直轄領」も1500年以降、再び存在します',
+    ]);
+    expect(linesWith(1500).some((line) => line.includes('ピー直轄領'))).toBe(false);
   });
 
   it('割る処理: later を選ぶと元の終わりで割れて、後ろ側だけ後の所属になる（空打ちと確定が同じ）', () => {

@@ -249,7 +249,7 @@ function endOnly(histories: readonly FeatureHistory[], id: string, year: number)
   });
 }
 
-describe('切らない記録を読むと、今の「切った後」と同じ見え方（探針 2・3）', () => {
+describe('上位領域を終わらせた記録の見え方', () => {
   it('B259: 国 N だけを 1500 年で終わらせた記録では、連合 U は 1500 年から存在しない。N の終わりの無い記録では U は続く', () => {
     const base = chain();
     const cut = endHereAt(base, 'N', 1500);
@@ -260,12 +260,13 @@ describe('切らない記録を読むと、今の「切った後」と同じ見�
     expect(intervalsOf(base, 'U')).toBe('1000-');
   });
 
-  it('B313: 直轄領 D を先に 2500 年で終わらせ、B だけを 2000 年で終わらせた記録では、D は 1500〜2000 年。B の終わりを外せば D は 2500 年まで', () => {
+  it('B313: 直轄領 D を先に 2500 年で終わらせ、B を 2000 年で終わらせると、D は 1500〜2000 年。D の記録は変わらず、B の終わりを外せば D は 2500 年まで', () => {
     const ddEnded = endHereAt(withDirectDomain(), 'D', 2500);
-    const cut = endHereAt(ddEnded, 'B', 2000);
-    const uncut = endOnly(ddEnded, 'B', 2000);
-    for (const year of [1500, 1900, 2000, 2200, 2600]) expect(existingIdsAt(uncut, year), String(year)).toEqual(recordedIdsAt(cut, year));
-    expect(intervalsOf(uncut, 'D')).toBe('1500-2000');
+    const ended = endHereAt(ddEnded, 'B', 2000);
+    const seriesOf = (hs: readonly FeatureHistory[]) => hs.find((h) => h.featureId === fid('D'))!.series;
+    expect(seriesOf(ended)).toBe(seriesOf(ddEnded));
+    expect([1500, 1900, 2000, 2200, 2600].map((year) => existingIdsAt(ended, year))).toEqual([['A', 'B', 'D'], ['A', 'B', 'D'], ['A'], ['A'], ['A']]);
+    expect(intervalsOf(ended, 'D')).toBe('1500-2000');
     expect(intervalsOf(ddEnded, 'D')).toBe('1500-2500');
   });
 });

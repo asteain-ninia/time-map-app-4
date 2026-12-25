@@ -95,13 +95,13 @@ function rename(root: DomainRoot, id: FeatureId, year: number, name: string): Do
 function editLastAnchor(
   root: DomainRoot,
   id: FeatureId,
-  edit: { readonly op: typeof ANCHOR_INTERVAL_OP.EndHere; readonly at: number } | { readonly op: typeof ANCHOR_INTERVAL_OP.SetEnd },
+  edit: { readonly op: typeof ANCHOR_INTERVAL_OP.EndHere; readonly at: number } | { readonly op: typeof ANCHOR_INTERVAL_OP.SetEnd; readonly newEnd: number | null },
 ): DomainRoot {
   const anchorId = root.histories.find((h) => h.featureId === id)!.series.entries.at(-1)!.anchor.id;
   const intent: AnchorIntervalEditIntent =
     edit.op === ANCHOR_INTERVAL_OP.EndHere
       ? { op: edit.op, featureId: id, anchorId, at: Y(edit.at) }
-      : { op: edit.op, featureId: id, anchorId, newEnd: null };
+      : { op: edit.op, featureId: id, anchorId, newEnd: edit.newEnd === null ? null : Y(edit.newEnd) };
   const started = createLiveIntervalBinding({ getRoot: () => root }).start(intent);
   if (!started.ok) throw new Error(`断られた: ${JSON.stringify(started.reason)}`);
   return committed(started.result);
@@ -162,11 +162,14 @@ describe('所属変更で元の上位領域から離れた直轄領は、ふつ�
   });
 
   it('A が終わった後の年へ直轄領だけを延ばし、その年に E の下へ移す: 印を外し、E が終わった後の年も地図に残る', () => {
-    // A と直轄領は 1000 年に終わる。直轄領の終わりだけを延ばすと、延ばした区間では
-    // 直轄領の印を外す（所有者の答え 2026-12-23「ア」）。
-    const extended = editLastAnchor(editLastAnchor(S0, fid('A'), { op: ANCHOR_INTERVAL_OP.EndHere, at: 1000 }), A_DD, {
-      op: ANCHOR_INTERVAL_OP.SetEnd,
-    });
+    // A は 1000 年に終わり、直轄領もその年から存在しない。直轄領の終わりを A の終わりより新しい年にすると、A の居ない
+    // 区間では直轄領の印を外す（所有者の答え 2026-12-23「ア」）。その終わりは、続けて外せる。
+    const ended = editLastAnchor(S0, fid('A'), { op: ANCHOR_INTERVAL_OP.EndHere, at: 1000 });
+    expect(aDomainAt(ended, A_DD, 1200)).toBe('居ない');
+    const until = editLastAnchor(ended, A_DD, { op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: 1500 });
+    expect(aDomainAt(until, A_DD, 1200)).toBe('A 直轄領/末端/最上位');
+    expect(aDomainAt(until, A_DD, 1500)).toBe('居ない');
+    const extended = editLastAnchor(until, A_DD, { op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: null });
     expect(aDomainAt(extended, A_DD, 1200)).toBe('A 直轄領/末端/最上位');
     const moved = move(editLastAnchor(extended, fid('E'), { op: ANCHOR_INTERVAL_OP.EndHere, at: 2000 }), [String(A_DD)], parentExisting(fid('E')), 1200);
     expect(aDomainAt(moved, A_DD, 1500)).toBe('A 直轄領/末端/E');

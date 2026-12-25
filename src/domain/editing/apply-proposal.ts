@@ -239,6 +239,7 @@ export function applyEditProposal(
       scrubReferencesToVanished(
         root.histories,
         settleParentsAfterVanish(root.histories, histories, featureId, featureBefore?.parentId, anchorTime, calendar),
+        calendar,
       ),
     ));
   }
@@ -359,7 +360,7 @@ export function applyEditProposal(
       calendar,
     );
     // 下位領域を全て失ってどの年からも消えた上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
-    histories = scrubReferencesToVanished(root.histories, histories);
+    histories = scrubReferencesToVanished(root.histories, histories, calendar);
   }
   // 上位領域の名前・色を変えたなら、その直轄領の名前・色を付いて行かせる（B303。所有者の答え 2026-12-11。利用者が名前を
   // 付けた・色を直した直轄領の記録は守る）。直轄領を保存したなら、その上位領域にも揃え直す（印を外した記録が、上位領域の

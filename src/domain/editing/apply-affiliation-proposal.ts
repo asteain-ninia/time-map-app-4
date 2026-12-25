@@ -24,6 +24,7 @@ import {
 } from '../affiliation/emptied-parents';
 import { dropVacatedAggregates } from '../affiliation/vacated-aggregates';
 import {
+  cutDormantRecordsOfMoved,
   endEmptiedTails,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
 } from '../affiliation/interval-edit';
@@ -172,11 +173,14 @@ function refuseParentCycle(
  * into a refusal naming the year and the feature).
  */
 export function applyAffiliationProposal(
-  root: DomainProject,
+  current: DomainProject,
   proposal: EditProposal<AffiliationSnapshot>,
   calendar: Calendar,
 ): DomainProject {
   const { snapshot, anchorTime } = proposal;
+  // 移す直轄領の、元の上位領域が集約地物でない年の記録（存在しなかった年の記録）は、移した先で面として現れないように、
+  // 先に切る。
+  const root = withHistories(current, cutDormantRecordsOfMoved(current.histories, snapshot.targetIds, anchorTime, calendar));
   const afterById = new Map<FeatureId, Feature>();
   for (const f of snapshot.nextFeatures) afterById.set(f.id, f);
 
@@ -402,7 +406,7 @@ export function applyAffiliationProposal(
   // 上の揃え（全部の年を実際の所属から作り直す）で載る。
   // 空になってどの年からも消えた上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
   histories = dropVacatedAggregates(root.histories, histories, emptiedIdsOf(emptiedParents), calendar);
-  const settled = scrubReferencesToVanished(root.histories, histories);
+  const settled = scrubReferencesToVanished(root.histories, histories, calendar);
   // **書き換えた上位領域・直轄領・移した地物の、すぐ前と中身が同じになった歴史の錨を消す**（B370。存続期間の編集と同じ 1 本）。
   // 前の年に同じ所属変更を重ねると、後の年の記録が、この確定の書いた記録と同じ中身になる。
   return withHistories(root, absorbRepeatedAnchorsAfterEdit(root.histories, settled, calendar));

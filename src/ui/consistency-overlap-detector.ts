@@ -563,12 +563,10 @@ function quietSliceTest(
         if (feature.parentId !== undefined && previous.involved.has(feature.parentId)) return false;
         // 子が来る・去ると親が末端かどうかが変わり、親の形の重なりが消える・現れる（子は遠くてもよい）。
         if (a?.parentId !== b?.parentId) return false;
+        // 集約地物の記録が始まる・終わると、記録の変わらない直轄領も存在し始める・存在しなくなる。
+        if ((a?.kind === 'aggregate') !== (b?.kind === 'aggregate')) return false;
         // 面でないものは面積を持たない。
-        if (a?.kind !== 'leaf' && b?.kind !== 'leaf') {
-          if (a !== undefined && b !== undefined) continue;
-          if (feature.kind !== 'aggregate') continue;
-          return false;
-        }
+        if (a?.kind !== 'leaf' && b?.kind !== 'leaf') continue;
         if (box === undefined) continue;
         const aBox = a?.kind === 'leaf' ? leafBox(a, beforeStore) : undefined;
         const bBox = b?.kind === 'leaf' ? leafBox(b, nowStore) : undefined;

@@ -186,7 +186,7 @@ export const PROPERTY_STRINGS = {
   unendChildNotReturning: (name: string, range: string, where: string): string =>
     `下位領域「${name}」は${range}、${where}にあるため、この地物の配下には戻りません`,
   unendDirectDomainReturns: (name: string, range: string): string =>
-    `直轄領「${name}」も${range}、再び存在します。先に直轄領だけを終了していた場合も元に戻ります`,
+    `直轄領「${name}」も${range}、再び存在します`,
   unendLaterAffiliation: (year: string, where: string): string =>
     `${year}以降の記録では、この地物の所属は${where}です。延長した期間の所属を選択してください`,
   unendChoiceHeading: '延長した期間の所属',

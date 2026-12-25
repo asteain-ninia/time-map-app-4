@@ -61,7 +61,7 @@ import {
   type TimeInterval,
 } from '../domain/affiliation/interval-edit';
 import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
-import { existenceIntervals } from '../domain/hierarchy/existence';
+import { existenceDiff, existenceIntervals } from '../domain/hierarchy/existence';
 import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { createTerminalShapeCache } from '../domain/spatial/index';
@@ -952,23 +952,27 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
   /**
    * 削りを、その編集で新しく効くようになった区間だけに効かせる（B131 の審査 1）。削りは「その年にちょうど始まる
    * 錨があればその錨を書き換える」ので、開始を前へ動かした錨を削ると、区間の終わりで止めなければ編集の前から
-   * あった後の年の形まで削れる。区間は編集の前後の根で系列ごとに求める（板の何回目の適用でも同じ）。削る年は、
-   * ほかの編集と同じく重なりを見つけた切れ目の年で、重なりの終わる年が先に来ればそこで止める（B153。
-   * `applyResolutionAt`）。区間が終わらない（伸ばした先が最後まで続く）なら、重なりの終わりだけで止める。
+   * あった後の年の形まで削れる。区間は編集の前後の根で系列ごとに、効く歴史の錨の差と存在の差から求める（板の何回目の
+   * 適用でも同じ）。削る年は、ほかの編集と同じく重なりを見つけた切れ目の年で、重なりの終わる年が先に来れば
+   * そこで止める（B153。`applyResolutionAt`）。区間が終わらない（伸ばした先が最後まで続く）なら、重なりの終わりだけで止める。
    */
   const stopFor = (proposal: EditProposal<IntervalSnapshot>): StopOf => {
-    const moved = proposal.snapshot.edited.moved.map(({ before, after }) => ({
-      before: new Map(before.histories.map((h) => [h.featureId, h])),
-      after: new Map(after.histories.map((h) => [h.featureId, h])),
-    }));
+    const sideOf = (root: DomainRoot) => ({
+      histories: new Map(root.histories.map((h) => [h.featureId, h])),
+      existence: () => liveExistenceIndex(root, calendar),
+    });
+    const moved = proposal.snapshot.edited.moved.map(({ before, after }) => ({ before: sideOf(before), after: sideOf(after) }));
     const memo = new Map<FeatureId, readonly TimeInterval[]>();
     const spansOf = (historyId: FeatureId): readonly TimeInterval[] => {
       const known = memo.get(historyId);
       if (known !== undefined) return known;
       const spans = moved.flatMap(({ before, after }) => {
-        const now = after.get(historyId);
-        const was = before.get(historyId);
-        return now === undefined || now === was ? [] : newlyEffectiveSpans(was, now);
+        const now = after.histories.get(historyId);
+        const was = before.histories.get(historyId);
+        if (now === undefined) return [];
+        // 直轄領は、自分の記録が同じままでも、上位領域が戻る年に存在し始める。
+        const gained = existenceDiff(before.existence(), after.existence(), [historyId]).flatMap((c) => c.gained);
+        return now === was ? gained : [...newlyEffectiveSpans(was, now), ...gained];
       });
       memo.set(historyId, spans);
       return spans;
