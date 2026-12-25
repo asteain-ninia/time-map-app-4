@@ -7,6 +7,7 @@
 // Strings are gathered in one module (技術方針 5.5 FR-115: 文言は定数モジュール
 // へ集約) so a future localization pass (FR-7.2) has a single source.
 
+import { INTERNAL_ERROR_MESSAGE } from '../internal-error-messages';
 import type { TimeRejectionReason } from './types';
 
 /** Message shown when temporal-consistency validation (U09) fails. */
@@ -22,8 +23,7 @@ export const MSG_CONVERGENCE_FAILED =
   '空間的な重なりを規定回数内に解消できませんでした。残す地物を選び直してください。';
 
 /** Message shown for an unexpected internal inconsistency (developer-facing). */
-export const MSG_INTERNAL_ERROR =
-  '内部処理で想定外の問題が発生しました。お手数ですが開発者へ報告してください。';
+export const MSG_INTERNAL_ERROR = INTERNAL_ERROR_MESSAGE;
 
 /**
  * Resolve a time-rejection reason to its Japanese message (FR-115). All U09

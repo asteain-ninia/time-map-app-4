@@ -54,8 +54,8 @@ export interface SelectionStoreSeam {
   restoreSelection(selection: SelectionState): void;
 }
 
-/** 描画領域の画面座標を世界座標へ変換する（レンダラーの逆変換）。 */
-export type ScreenToWorld = (point: ScreenPoint) => WorldCoordinate;
+/** 地図の描画領域内の点を世界座標へ変換する。道具の clientX/clientY を受ける ScreenToWorld とは別の口。 */
+export type SurfacePointToWorld = (point: ScreenPoint) => WorldCoordinate;
 
 /**
  * 実際のストア上で U22 のリデューサーを駆動する {@link SelectionPort} を作成する。
@@ -76,7 +76,7 @@ export type ScreenToWorld = (point: ScreenPoint) => WorldCoordinate;
  */
 export function createLiveSelectionPort(
   seam: SelectionStoreSeam,
-  screenToWorld: ScreenToWorld,
+  screenToWorld: SurfacePointToWorld,
   rectangle?: RectangleResolver,
 ): SelectionPort {
   // 直近の押下時の情報を保持する。未操作または適用済みのときは null である。
