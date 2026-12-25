@@ -614,7 +614,7 @@ function planSpan(
     // 返す土地から残る州を引いた結果、その角が現れることがある。採番より先にその体を使う。
     ...occupied.flatMap(verticesOfShape).filter((v) => !citedElsewhere(year.neighbours, v)),
   ];
-  const built = minted.build(land, reuse, toLeaf ? base : directDomain);
+  const built = minted.build(land, reuse, toLeaf ? undefined : directDomain);
   if (built === undefined || area === undefined || !shapeKeepsArea(built.shape, built.vertices, area)) return undefined;
   const shared = shareNeighbourVertices(
     { shape: built.shape, store: createVertexStore(built.vertices) },
@@ -684,7 +684,7 @@ function addCitedIds(index: HistoryIndex, id: FeatureId, span: TimeInterval, cal
 interface MintedVertices {
   readonly ids: ReadonlySet<VertexId>;
   readonly at: (place: WorldCoordinate) => Vertex;
-  /** `prior` は、同じ地物の組み直す前の形（輪の id を残す。`ring-identity.ts`）。 */
+  /** `prior` は、同じ地物の組み直す前の形（輪の id を残す。`ring-identity.ts`）。上位領域が 1 枚の面に戻るときは渡さない。 */
   readonly build: (
     land: GeoMultiPolygon,
     reuse: readonly Vertex[],
