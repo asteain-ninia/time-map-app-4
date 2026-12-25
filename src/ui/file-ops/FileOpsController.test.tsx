@@ -68,8 +68,8 @@ import { BasemapStaging } from './basemap-staging';
 import { PRESET_BASEMAP_ID } from '../../domain/basemap/index';
 import { buildEmptyProject, type SaveStatus } from './save-context';
 import { REPAIR_OUTCOME } from './repair-flow';
-import { CLOSE_REFUSED_STRINGS, FILE_DROP_STRINGS, INCONSISTENCY_LABEL_TEXT, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
-import { StatusMessageStore } from '../shell/status-message';
+import { BASEMAP_ASPECT_STRINGS, CLOSE_REFUSED_STRINGS, FILE_DROP_STRINGS, INCONSISTENCY_LABEL_TEXT, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
+import { STATUS_TONE, StatusMessageStore } from '../shell/status-message';
 import { createCommandResult } from '../../domain/command/result';
 import { BUNDLE_KIND } from '../discovery/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
@@ -2120,6 +2120,54 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     // Finish the replace so the mutex releases (clean teardown).
     await act(async () => { resolveImage(validPng()); await runPromise; });
     expect(store.getState().domain.baseMap.source).toBe(PRESET_BASEMAP_ID);
+  });
+
+  describe('B611: 選んだ画像を捨てたのに、選択できたと知らせない', () => {
+    function mountPicking(): {
+      staging: BasemapStaging;
+      statusMessages: StatusMessageStore;
+      openImage: ReturnType<typeof vi.fn>;
+      run: () => Promise<void>;
+      resolveImage: (b: Uint8Array | null) => void;
+    } {
+      let resolveImage!: (b: Uint8Array | null) => void;
+      const openImage = vi.fn(() => new Promise<Uint8Array | null>((res) => { resolveImage = res; }));
+      const staging = new BasemapStaging();
+      const statusMessages = new StatusMessageStore();
+      let run!: () => Promise<void>;
+      const registerBasemapReplace: BasemapReplaceHook = (r) => { run = r; return () => {}; };
+      render(
+        <FileOpsController store={makeStore()} registry={new CommandRegistry()} api={makeApi({ openImage })} calendar={CAL}
+          registerBasemapReplace={registerBasemapReplace} basemapStaging={staging} statusMessages={statusMessages} />,
+      );
+      return { staging, statusMessages, openImage, run: () => run(), resolveImage: (b) => resolveImage(b) };
+    }
+
+    it('続けて 2 回押しても、1 回目で選んだ画像が置かれる', async () => {
+      const { staging, statusMessages, openImage, run, resolveImage } = mountPicking();
+      const png = validPng();
+      await act(async () => {
+        const first = run();
+        const second = run();
+        resolveImage(png);
+        await Promise.all([first, second]);
+      });
+      expect(openImage).toHaveBeenCalledTimes(1);
+      expect(staging.peek()?.bytes).toBe(png);
+      expect(statusMessages.get()?.text).toBe(BASEMAP_ASPECT_STRINGS.applied);
+    });
+
+    it('選んでいる間に設定が閉じて捨てられたら、使わなかったことを知らせる', async () => {
+      const { staging, statusMessages, run, resolveImage } = mountPicking();
+      await act(async () => {
+        const picking = run();
+        staging.discard();
+        resolveImage(validPng());
+        await picking;
+      });
+      expect(staging.has()).toBe(false);
+      expect(statusMessages.get()).toMatchObject({ text: BASEMAP_ASPECT_STRINGS.settingsClosed, tone: STATUS_TONE.Neutral });
+    });
   });
 
   it('cancel (openImage → null) leaves the project unchanged (no dirty, no display push)', async () => {

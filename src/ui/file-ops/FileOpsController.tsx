@@ -1617,21 +1617,21 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   const registerBasemapReplace = props.registerBasemapReplace;
   useEffect(() => {
     if (api === null || registerBasemapReplace === undefined) return undefined;
-    const run = (): Promise<void> => {
-      // 選び始めの印。処理が終わる前に設定が閉じられたら（discard）、終わっても登録されない。
-      const ticket = staging.begin();
-      return runExclusive(() =>
-        runBasemapReplace({
+    const run = (): Promise<void> =>
+      runExclusive(() => {
+        // 選び始めの印。処理が終わる前に設定が閉じられたら（discard）、終わっても登録されない。排他の鍵を
+        // 取ってから付ける（続けて 2 回押したとき、捨てられる 2 回目が 1 回目の印を無効にしない。B611）。
+        const ticket = staging.begin();
+        return runBasemapReplace({
           // main opens the image dialog + reads the file; renderer gets bytes | null.
           pickImageBytes: () => api.openImage(),
           getBaseMap: () => store.getState().domain.baseMap,
-          applyReplacement: ({ source, meta, bytes }) => {
+          applyReplacement: ({ source, meta, bytes }) =>
             // バグ狩り 2026-11-08-4 の 1-4: 選んだ画像は **ここでは何も書き換えず、置くだけ**にする。
             // 設定の板の［保存］が、設定の変更と同じ 1 つの命令に入れて確定する（取り消しで戻る）。
             // ［キャンセル］は置いたものを捨てる。確定のあとの保存用・表示用のバイトは、下の購読が
             // 根の背景地図の参照から引いて合わせる（取り消し・やり直しでも同じ）。
-            staging.stage({ source, meta, bytes }, ticket);
-          },
+            staging.stage({ source, meta, bytes }, ticket),
           // FR-115: a rejected image surfaces its日本語 reason on the existing alert sink.
           notify: (message: string) => {
             if (typeof globalThis.alert === 'function') globalThis.alert(message);
@@ -1640,15 +1640,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           confirmAspect: aspectPrompt.ask,
           correctImage: padImageToTarget,
           correctFailedNotice: BASEMAP_ASPECT_STRINGS.correctFailed,
-        }),
-      ).then((outcome) => {
+        });
+      }).then((outcome) => {
         // 増分 8E: 差し替えの結末を状態行へ（何が起きたか。補正したか・そのまま使ったか）。
         const result = outcome === undefined ? null : basemapReplaceResultText(outcome);
         if (result === null) return;
         if (result.tone === 'success') statusMessagesRef.current?.success(result.text);
         else statusMessagesRef.current?.notice(result.text);
       });
-    };
     const cleanup = registerBasemapReplace(run);
     return typeof cleanup === 'function' ? cleanup : undefined;
   }, [api, store, registerBasemapReplace, runExclusive, aspectPrompt]);
