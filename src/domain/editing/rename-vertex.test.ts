@@ -250,6 +250,21 @@ describe('B368 S6 — T だけの付け替えで歴史の錨が増えない組�
     const both = rename([...one(0), hist('C', [[0, null, C()]])], 2000, E, 'A');
     expect(rings(both.histories, 'A')).toEqual(['0: a0 a1 e a3']);
   });
+
+  it('always を渡すと、T に始まる錨・T に効かない錨だけが頂点を引く組も書く（存続期間を延ばした期間の角。B673）', () => {
+    const always = (hs: readonly FeatureHistory[]) =>
+      renameVertexAtSamePoint(hs, [{ from: D, to: E }], Y(2000), CAL, () => true, undefined, true);
+    // T に始まる錨と、T より前に終わる錨。
+    const hs = [hist('A', [[2000, null, A()]]), hist('C', [[0, 1500, C()]])];
+    const r = always(hs);
+    expect(spanText(r.spans.get(D) ?? [])).toEqual(['0-1500:e', '2000-:e']);
+    expect(rings(r.histories, 'A')).toEqual(['2000: a0 a1 e a3']);
+    expect(rings(r.histories, 'C')).toEqual(['0: a1 c1 c2 e']);
+    expect(issues(r.histories)).toEqual([]);
+    // 付け替えられない錨が T に効くなら、always でも何も書かない（同じ輪が d と e を両方引く）。
+    const ring = [hist('A', [[0, null, [v('a0', 0, 0), v('d', 10, 10), E, v('a3', 0, 10)]]])];
+    expect(always(ring).histories).toBe(ring);
+  });
 });
 
 describe('B368 S6 — takes が偽の地物', () => {

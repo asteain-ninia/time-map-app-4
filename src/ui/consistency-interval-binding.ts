@@ -49,6 +49,7 @@ import {
   valuesFromFeature,
 } from './property/index';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
+import { shareCornersInExtendedSpans } from '../domain/editing/extended-span-corners';
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import { extendedIntervalOf, laterDifferentParentOf } from './property/unend-confirm';
 import {
@@ -230,6 +231,12 @@ function editIntervalState(
   | {
       readonly ok: true;
       readonly finalState: DomainRoot;
+      /**
+       * 存続期間だけを動かした根（延びた期間の角を隣と揃える前）。効く期間が変わった区間を数える側が使う
+       * （`newlyEffectiveSpans`）。角を揃えると、頂点の id を付け替えた隣の歴史の錨が別のオブジェクトになり、効く期間の
+       * 変わっていない隣の歴史の錨まで、新しく効くようになった区間に数えられる。
+       */
+      readonly movedState: DomainRoot;
       /** 書き換えた地物の一覧（確定のコマンドが言う）。編集した地物・所属を外した／戻した下位領域・土地の変わった上位領域と直轄領。 */
       readonly touched: readonly FeatureId[];
       readonly promoted: readonly FeatureId[];
@@ -282,11 +289,19 @@ function editIntervalState(
       reason: deleted === undefined ? { code: 'noChange' } : { code: 'deleteChangesNothing', at: deleted.start },
     };
   }
+  // 延びた期間の角を、隣の面情報と同じ頂点にする（B673）。空打ちも確定もこの 1 本を通る。
+  const movedState: DomainRoot = { ...root, histories: edited.histories };
+  const shared = shareCornersInExtendedSpans(root.histories, edited.histories, root.snapMarks, calendar);
+  const written: DomainRoot =
+    shared.histories === edited.histories
+      ? movedState
+      : shared.snapMarks === root.snapMarks || shared.snapMarks === undefined
+        ? { ...root, histories: shared.histories }
+        : { ...root, histories: shared.histories, snapMarks: shared.snapMarks };
   return {
     ok: true,
-    finalState: intent.op===ANCHOR_INTERVAL_OP.Delete
-      ? pruneSelectionRenames({ ...root, histories: edited.histories })
-      : { ...root, histories: edited.histories },
+    finalState: intent.op === ANCHOR_INTERVAL_OP.Delete ? pruneSelectionRenames(written) : written,
+    movedState,
     touched: [intent.featureId, ...edited.promoted, ...edited.restored.map((r) => r.featureId), ...edited.landRewritten],
     promoted: edited.promoted,
     cascaded: edited.cascaded,
@@ -542,7 +557,10 @@ interface EditedSteps {
   readonly cascaded: readonly CascadedEnd[];
   readonly restored: readonly RestoredChild[];
   readonly leafPeriods: readonly LeafPeriod[];
-  /** 存続期間の操作ごとの前後の根（新しく効くようになった区間を求める。名前などと自動配色で変わった所は入れない）。 */
+  /**
+   * 存続期間の操作ごとの前後の根（新しく効くようになった区間を求める。名前などと自動配色で変わった所は入れない。
+   * 後は、延びた期間の角を隣と揃える前の根）。
+   */
   readonly moved: readonly MovedInterval[];
   /** 編集が効き始める最初の年。 */
   readonly effectAt: TimePoint;
@@ -646,7 +664,7 @@ export function editRecordSteps(
       const edited = editIntervalState(before, step);
       if (!edited.ok) return edited;
       state = edited.finalState;
-      moved.push({ before, after: state });
+      moved.push({ before, after: edited.movedState });
       changed = edited.touched;
       cascaded.push(...edited.cascaded);
       restored.push(...edited.restored);

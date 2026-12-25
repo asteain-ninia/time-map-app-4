@@ -149,8 +149,11 @@ export function everyFeature(): boolean {
   return true;
 }
 
-/** 面情報か（重なりの競合解決の付け替えは面情報だけを付け替える。{@link applyWeldSnap}）。 */
-function isAreaFeature(feature: Feature): boolean {
+/**
+ * 面情報か。同じ座標の頂点への付け替えは面情報だけを付け替える（重なりの競合解決の {@link applyWeldSnap} と、
+ * 存続期間を延ばした期間の角 `extended-span-corners.ts`）。
+ */
+export function isAreaFeature(feature: Feature): boolean {
   return feature.kind === FEATURE_KIND.Leaf;
 }
 

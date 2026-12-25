@@ -279,6 +279,9 @@ export function buildEndHereImpactView(input: {
         lines: [
           PROPERTY_STRINGS.endHereImpactLineEnds(yearLabel),
           ...(trimmed > 0 ? [PROPERTY_STRINGS.endHereImpactTrimmed(yearLabel, trimmed)] : []),
+          // B672: 子の群がどちらも無い板でも、途切れの後の記録が残ることを伝える。
+          ...(reappearsLabel !== undefined && trimmed > 0 && promotedCount === 0 && laterChildrenByYear.size === 0
+            ? [PROPERTY_STRINGS.endHereImpactReappears(reappearsLabel)] : []),
           ...laterAffiliations.map((a) =>
             PROPERTY_STRINGS.endHereImpactLaterAffiliation(a.name, a.yearLabel),
           ),
