@@ -100,8 +100,8 @@ paths:
 ### 5.45 厳密比較で書かれた幾何述語に、新しい種類の点を流さない
 - 正しい道: 「外積がちょうど 0 なら境界上」の厳密な述語は、同一の格子・頂点列から来た点だけに使う。辺の中点・補間した点・別経路で丸めた座標を問い合わせるときは、述語に許容値の引数を追加し、その呼び出しだけ正の値を渡す（量子化の粒度より 1 桁小さい値が目安）。
 - 誤った道の兆候: 「同じ関数だから同じように使える」と、計算で作った点をそのまま渡している。境界上の点が在／不在をでたらめに返す。既定の判定を緩めて直そうとしている（前提を満たす呼び出し側の厳密さまで失う）。
-- 辺を接点で割った区間の中点も、計算で作った点である。相手の輪と斜めの辺を共有して接するだけの輪は、共有する辺の中点が丸めで辺から外れ、厳密な述語は内側か外側を座標しだいで返す（端数の座標の三角形 2000 組で、収まっていると答えたのは 569 組）。輪の入れ子の検査は、相手の縁から保存の格子の 10 分の 1 以内の中点を縁の上と読む（`geometry/predicates.ts` の `ringEdgeRunsOnSide` の `tolerance`。`ring-hierarchy.ts` の `EDGE_STRETCH_TOLERANCE`）。検査の座標が整数や水平・垂直の辺だけだと、中点が厳密に辺に乗って通ってしまう。
-- 確かめ方: 述語の呼び出し元を列挙し、渡す点が「データに実在する頂点」か「計算で作った点」かを分類して、後者の経路を実データで突き合わせる。接するだけの形の検査には、端数のある斜めの座標を混ぜる（`src/domain/ring-hierarchy.boundary-contact.test.ts` の座標の写し方、`src/domain/geometry/predicates.test.ts` の `ringEdgeRunsOnSide`）。許容値つきの形は `../derle-map-visualizer/gimoza.js` の `onSegment(p, a, b, eps)`／`locateInRing(idx, p, eps)`。アプリ本体の `src/domain/geometry/predicates.ts` は `orient2d` の符号で厳密に判定し、固定の許容値を意図して持たない（`predicates.test.ts`）。
+- 辺を接点で割った区間の中点も、計算で作った点である。相手の輪と斜めの辺を共有して接するだけの輪は、共有する辺の中点が丸めで辺から外れ、厳密な述語は内側か外側を座標しだいで返す（端数の座標の三角形 2000 組で、収まっていると答えたのは 569 組）。輪の入れ子の検査は、相手の縁から保存の格子の 10 分の 1 以内の中点を縁の上と読む（`geometry/predicates.ts` の `ringEdgeRunsOnSide` の `tolerance`。`ring-hierarchy.ts` の `EDGE_STRETCH_TOLERANCE`）。同じ走査を幅 0 で呼ぶ `ringLiesWithinRing`・`ringStrictlyContains`（集合演算の結果の検査・分割・直轄領が使う）は、この形を座標しだいで「収まっていない」と読む。検査の座標が整数や水平・垂直の辺だけだと、中点が厳密に辺に乗って通ってしまう。
+- 確かめ方: 述語の呼び出し元を列挙し、渡す点が「データに実在する頂点」か「計算で作った点」かを分類して、後者の経路を実データで突き合わせる。接するだけの形の検査には、端数のある斜めの座標を混ぜる（`src/domain/ring-hierarchy.boundary-contact.test.ts` の座標の写し方、`src/domain/geometry/predicates.test.ts` の `ringEdgeRunsOnSide`）。許容値つきの形は `../derle-map-visualizer/gimoza.js` の `onSegment(p, a, b, eps)`／`locateInRing(idx, p, eps)`。アプリ本体の `src/domain/geometry/predicates.ts` は、既定では `orient2d` の符号で厳密に判定し、固定の許容値を意図して持たない（`predicates.test.ts`）。許容値は、計算で作った点を問い合わせる呼び出しだけが引数で渡す（`ringEdgeRunsOnSide`）。
 - 検査: 未整備。手で確かめる。
 
 ### 5.55 「その時点の全体の写し」を並べる形では、過去を直しても未来の写しが古いまま残る
