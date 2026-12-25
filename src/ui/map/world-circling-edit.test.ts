@@ -328,3 +328,50 @@ describe('より新しい年の歴史の錨への引き継ぎ', () => {
     s.expectSound('P', 'north', 1500);
   });
 });
+
+describe('近くの面との関係', () => {
+  const LOW: Points = [['b0', 20, 30], ['b1', 60, 30], ['b2', 60, 50], ['b3', 20, 50]];
+  const apart = () => new Screen(project([one(circling('A', CAP), CAP), one(plain('B', LOW), LOW)]));
+  const ids = (s: Screen, id: string) => s.leaf(id).shape.rings[0]!.vertexIds;
+
+  it('普通の面の頂点を一周の面の頂点へ引くと吸着し、共有頂点になる', () => {
+    const s = apart();
+    expect(s.move('B', 3, [0.2, 59.8])).toBe(COMMITTED);
+    expect(ids(s, 'A').filter((v) => ids(s, 'B').includes(v))).toHaveLength(1);
+    s.expectSound('A');
+  });
+
+  it('一周の面の頂点を普通の面の頂点へ引くと吸着し、共有頂点になる', () => {
+    const s = apart();
+    expect(s.move('A', 0, [20.2, 50.2])).toBe(COMMITTED);
+    expect(ids(s, 'A').filter((v) => ids(s, 'B').includes(v))).toHaveLength(1);
+    s.expectSound('A');
+  });
+
+  it('普通の面の頂点は、一周の面の海岸線で止まり、中へ入らない', () => {
+    // 経度 0 と 360 は、一周の面を普通の輪にふさぐ経線の所。
+    for (const west of [-10, 20, 100, 170]) {
+      const box: Points = [['b0', west, 30], ['b1', west + 20, 30], ['b2', west + 20, 50], ['b3', west, 50]]
+        .map(([v, lon, lat]) => [v as string, (lon as number) > 180 ? (lon as number) - 360 : (lon as number), lat as number] as const);
+      const s = new Screen(project([one(circling('A', CAP), CAP), one(plain('B', box), box)]));
+      expect(s.move('B', 3, [west + 10, 75])).toBe(COMMITTED);
+      expect(s.points('B')[3]![1]).toBe(60);
+      s.expectSound('A');
+    }
+  });
+
+  it('一周の外周の中の穴の頂点は、どの経度でも動かせて、外へ出す移動は確定しない', () => {
+    for (const lon of [20, -170, 170]) {
+      const at = (d: number) => ((lon + d + 540) % 360) - 180;
+      const hole: Points = [['h0', at(0), 70], ['h1', at(20), 70], ['h2', at(20), 80], ['h3', at(0), 80]];
+      const ring = createHoleRing(asRingId('h'), hole.map(([v]) => asVertexId(v)), asRingId('r-A'));
+      const root = project([one(circling('A', CAP, 'north', [ring]), [...CAP, ...hole])]);
+      const s = new Screen(root);
+      expect(s.move('A', 2, [at(20) + 5, 85], 1000, 1)).toBe(COMMITTED);
+      expect(s.points('A', 1000, 1)[2]).toEqual([at(25), 85]);
+      s.expectSound('A');
+      const out = new Screen(root);
+      expect(out.move('A', 0, [at(0), 40], 1000, 1)).not.toBe(COMMITTED);
+    }
+  });
+});
