@@ -16,7 +16,8 @@ import {
   type TimeInterval,
 } from '../../domain/affiliation/series-intervals';
 import { FEATURE_KIND, isTopLevelByUser, type Feature } from '../../domain/feature';
-import { directDomainReading, existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
+import { directDomainReading, existenceIndexOf, existenceIntervals, recordedChildrenWithin } from '../../domain/hierarchy/existence';
+import { orderedLike } from '../../domain/hierarchy/child-lists';
 import type { FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
@@ -114,6 +115,7 @@ export function buildUnendConfirmation(args: {
   const extended = extendedIntervalOf(entries, index, intent.newEnd, calendar);
   if (extended === null) return null;
   const self = selfOf(entry, intent.featureId);
+  const beforeIndex = existenceIndexOf(histories, calendar);
   const previewIndex = existenceIndexOf(previewHistories, calendar);
   const where = (parentId: FeatureId | undefined, at: TimePoint): string =>
     PROPERTY_STRINGS.unendWhere(parentId === undefined ? null : nameAt(parentId, at));
@@ -142,12 +144,14 @@ export function buildUnendConfirmation(args: {
     }
   }
 
-  // b. 戻らない下位領域: 子の一覧に居る子が、延ばした期間にこの地物を指していない。
+  // b. 戻らない下位領域: 終わらせる前の年にこの地物を指していた子が、延ばした期間には指していない。
   // 空打ちの結果で見る（帳簿で最上位になっていた子は戻るので数えない。印つき最上位・
   // 別の所属は戻らない）。
   const childLines: string[] = [];
   if (self?.kind === FEATURE_KIND.Aggregate) {
-    for (const childId of self.childIds) {
+    const children = recordedChildrenWithin(beforeIndex, intent.featureId, [{ start: entry.start, end: extended.start }]);
+    // 行の順だけは、書かれた一覧の順に合わせる。
+    for (const childId of orderedLike(children, self.childIds)) {
       const own = previewHistories.find((h) => h.featureId === childId);
       const sources = own !== undefined ? [own] : previewHistories;
       const segments: { interval: TimeInterval; parentId: FeatureId | undefined; marked: boolean }[] = [];
@@ -200,7 +204,6 @@ export function buildUnendConfirmation(args: {
   }
 
   // c. 直轄領も戻る: 延ばした期間のうち、空打ちの前は直轄領でなく、後はこの地物の直轄領である区間。
-  const beforeIndex = existenceIndexOf(histories, calendar);
   const directDomainLines: string[] = [];
   for (const ddId of previewIndex.spansOf.keys()) {
     const { attached } = directDomainReading(previewIndex, ddId, intent.featureId);

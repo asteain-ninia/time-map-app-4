@@ -87,12 +87,16 @@ import {
 } from '../affiliation/series-intervals';
 import { withAncestors } from '../affiliation/vacated-aggregates';
 import {
+  aggregateRecordIntervals,
   directDomainReading,
   dissolvedIntervalsOf,
   existenceIndexOf,
   existenceIntervals,
+  recordedChildrenAt,
+  recordedChildrenWithin,
   type ExistenceIndex,
 } from '../hierarchy/existence';
+import { orderedLike } from '../hierarchy/child-lists';
 import { buildDirectDomainShape } from './direct-domain';
 import { shareDirectDomainCrossings } from './direct-domain-crossings';
 import { deterministicMint } from './materialize-over-time';
@@ -237,7 +241,7 @@ function landPieceOf(feature: LeafFeature, store: VertexStore): LandPiece | unde
 }
 
 /**
- * `t` の年に `id`（`index` の記録）とその下にある末端地物の土地。`leafStays` を渡すと、それが真の末端地物は入れない
+ * `t` の年に `id`（`index` の記録。`existence` はその存在の索引）とその下にある末端地物の土地。`leafStays` を渡すと、それが真の末端地物は入れない
  * （編集の前の記録を辿って、編集の後に居なくなったものだけを集める。居る末端地物は、所属だけが変わったか最上位として
  * 残るもので、土地は空いていない）。
  */
@@ -245,17 +249,18 @@ function landUnder(
   id: FeatureId,
   t: TimePoint,
   index: HistoryIndex,
-  calendar: Calendar,
+  existence: ExistenceIndex,
   seen: Set<FeatureId>,
   out: LandPiece[],
   leafStays?: (id: FeatureId) => boolean,
 ): void {
   if (seen.has(id)) return;
   seen.add(id);
-  const r = recordAt(index, id, t, calendar);
+  const r = recordAt(index, id, t, existence.calendar);
   if (r === undefined) return;
   if (r.feature.kind === FEATURE_KIND.Aggregate) {
-    for (const c of r.feature.childIds) landUnder(c, t, index, calendar, seen, out, leafStays);
+    // 同じ座標に別の頂点が 2 つあるときは、先にたどった側の id が直轄領の境に残る。たどる順だけは、書かれた一覧の順に合わせる。
+    for (const c of orderedLike(recordedChildrenAt(existence, id, t), r.feature.childIds)) landUnder(c, t, index, existence, seen, out, leafStays);
     return;
   }
   if (r.feature.kind !== FEATURE_KIND.Leaf) return;
@@ -325,27 +330,23 @@ function boundariesWithin(series: AnchorSeries | undefined, span: TimeInterval, 
   });
 }
 
-/** `roots` とその下の地物（編集の前の記録で、区間 `span` のどこかで束ねていたもの）。所属の輪でも止まる。 */
-function descendantsWithin(
-  roots: readonly FeatureId[],
-  span: TimeInterval,
-  index: HistoryIndex,
-  calendar: Calendar,
-): ReadonlySet<FeatureId> {
+/** `roots` とその下の地物（`existence` の記録で、区間 `span` のどこかで束ねていたもの）。所属の輪でも止まる。 */
+function descendantsWithin(roots: readonly FeatureId[], span: TimeInterval, existence: ExistenceIndex): ReadonlySet<FeatureId> {
   const out = new Set<FeatureId>();
   const stack = [...roots];
   while (stack.length > 0) {
     const id = stack.pop()!;
     if (out.has(id)) continue;
     out.add(id);
-    const entries = index.get(id)?.series.entries ?? [];
-    entries.forEach((entry, i) => {
-      if (!intervalsOverlap(entry.start, effectiveEnd(entries, i, calendar), span.start, span.end, calendar)) return;
-      const self = entry.anchor.snapshot.features.find((f) => f.id === id);
-      if (self?.kind === FEATURE_KIND.Aggregate) stack.push(...self.childIds);
-    });
+    for (const c of childrenBundledWithin(id, span, existence)) stack.push(c);
   }
   return out;
+}
+
+/** 区間 `span` のうち `parentId` が集約地物の記録を持つ年のどこかで、`parentId` を上位領域に指している地物。 */
+function childrenBundledWithin(parentId: FeatureId, span: TimeInterval, existence: ExistenceIndex): readonly FeatureId[] {
+  const asAggregate = intersectIntervals(aggregateRecordIntervals(existence, parentId), [span], existence.calendar);
+  return asAggregate.length === 0 ? [] : recordedChildrenWithin(existence, parentId, asAggregate);
 }
 
 /** 区間を `times` で割った片（古い順）。 */
@@ -362,9 +363,8 @@ function piecesOf(span: TimeInterval, times: readonly TimePoint[], calendar: Cal
 }
 
 /**
- * `t` の年に上位領域 `parentId` が束ねる下位領域を、直轄領とそれ以外に分ける。その年に記録が無い・ほかの上位領域を指す
- * 下位領域と、その年に存在しない集約地物（{@link countsAsChildAt}）は入れない。上位領域がその年に集約地物でなければ
- * undefined。`existence` は、記録 `index` の存在の索引。
+ * `t` の年に上位領域 `parentId` が束ねる下位領域を、直轄領とそれ以外に分ける（{@link pointingAt}）。上位領域がその年に
+ * 集約地物でなければ undefined。`existence` は、記録 `index` の存在の索引。
  */
 function kidsAt(
   index: HistoryIndex,
@@ -372,17 +372,8 @@ function kidsAt(
   t: TimePoint,
   existence: ExistenceIndex,
 ): { readonly directDomains: readonly FeatureId[]; readonly others: readonly FeatureId[] } | undefined {
-  const { calendar } = existence;
-  const parent = recordAt(index, parentId, t, calendar);
-  if (parent?.feature.kind !== FEATURE_KIND.Aggregate) return undefined;
-  const directDomains: FeatureId[] = [];
-  const others: FeatureId[] = [];
-  for (const c of parent.feature.childIds) {
-    const r = recordAt(index, c, t, calendar);
-    if (r === undefined || r.feature.parentId !== parentId || !countsAsChildAt(existence, r.feature, t)) continue;
-    (isDirectDomainLeaf(r.feature) ? directDomains : others).push(c);
-  }
-  return { directDomains, others };
+  if (recordAt(index, parentId, t, existence.calendar)?.feature.kind !== FEATURE_KIND.Aggregate) return undefined;
+  return pointingAt(index, parentId, t, existence);
 }
 
 /**
@@ -444,7 +435,7 @@ function soleDirectDomainAt(
 }
 
 /**
- * `t` の年に `parentId` を上位領域として指す記録を、直轄領とそれ以外に分ける（上位領域の記録が無い年に使う）。その年に
+ * `t` の年に `parentId` を上位領域として指す記録を、直轄領とそれ以外に分ける（上位領域の記録が無い年も答える）。その年に
  * 存在しない集約地物（{@link countsAsChildAt}）は入れない。`existence` は、記録 `index` の存在の索引。
  */
 function pointingAt(
@@ -455,7 +446,7 @@ function pointingAt(
 ): { readonly directDomains: readonly FeatureId[]; readonly others: readonly FeatureId[] } {
   const directDomains: FeatureId[] = [];
   const others: FeatureId[] = [];
-  for (const id of index.keys()) {
+  for (const id of recordedChildrenAt(existence, parentId, t)) {
     const r = id === parentId ? undefined : recordAt(index, id, t, existence.calendar);
     if (r?.feature.parentId !== parentId || !countsAsChildAt(existence, r.feature, t)) continue;
     (isDirectDomainLeaf(r.feature) ? directDomains : others).push(id);
@@ -491,7 +482,7 @@ function planSpan(
   for (const loss of losses) {
     if (!loss.intervals.some((iv) => isWithin(t, iv.start, iv.end, calendar))) continue;
     // 末端地物の記録は、直轄領の記録で存在しない年のほかは、記録があれば居る（`hierarchy/existence.ts` の決まり 1・3）。
-    landUnder(loss.childId, t, before, calendar, seen, freed, (id) =>
+    landUnder(loss.childId, t, before, existedBefore, seen, freed, (id) =>
       recordAt(after, id, t, calendar) !== undefined && !insideAny(t, directDomainReading(existence, id).absent, calendar));
   }
   const directDomain = soleDirectDomainAt(after, now?.directDomains ?? [], t, calendar);
@@ -565,7 +556,7 @@ function planSpan(
   const occupied: LandPiece[] = [];
   if (!isMultiPolygonEmpty(freedLand) && others.length > 0) {
     const seenOthers = new Set<FeatureId>();
-    for (const o of others) landUnder(o, t, after, calendar, seenOthers, occupied);
+    for (const o of others) landUnder(o, t, after, existence, seenOthers, occupied);
     for (const piece of occupied) {
       const rest = subtractAcrossSeam(freedLand, piece.land, []);
       if (rest.kind === 'rejected') return undefined;
@@ -934,7 +925,7 @@ export function returnLandToParents(
     const parentId = deepestOf([...losses.keys()].filter((id) => !done.has(id)), existedBefore);
     if (parentId === undefined) break;
     done.add(parentId);
-    const written = rewriteFrontSpans(current, afterIndex, new Map([[parentId, losses.get(parentId)!]]), beforeIndex, existence, existedBefore, mint, (front) => {
+    const written = rewriteFrontSpans(current, afterIndex, new Map([[parentId, losses.get(parentId)!]]), beforeIndex, existedBefore, existence, existedBefore, mint, (front) => {
       const { span } = front;
       // 上位領域を指す集約地物の記録の境と、その集約地物が編集の前後に存在する年の境でも割る（1 枚の面に戻すかを、片の
       // 始まりの年で決めるので。{@link untouchedAggregatePointsAt}）。
@@ -1041,7 +1032,8 @@ interface FrontSpan {
  * 後の記録。空いた土地・延びた土地は年ごとに変わる）、上位領域が束ねる下位領域（編集の後の記録。直轄領が途中で形を
  * 変えた年から別の記録にする。集約地物の下位領域は、存在する年の境でも割る）の順に足す。同じ時刻は先に足したものが片の
  * 境になる（`sortUniqueTimes`）。`planner` は区間ごとに 1 度呼ばれ、ほかに要る境を `cutAt` で足してから、片の記録を決める
- * 関数を返す。`movedRecords` は、動いた下位領域の下を辿る記録（居なくなった側は編集の前、延びた側は編集の後）。
+ * 関数を返す。`movedRecords` は、動いた下位領域の下を辿る記録（居なくなった側は編集の前、延びた側は編集の後）、
+ * `movedExistence` はその存在の索引。
  * `existence` は、記録 `after` の存在の索引、`existedBefore` は、編集の前の記録の存在の索引。
  */
 function rewriteFrontSpans(
@@ -1049,6 +1041,7 @@ function rewriteFrontSpans(
   afterIndex: HistoryIndex,
   fronts: ReadonlyMap<FeatureId, readonly FrontChange[]>,
   movedRecords: HistoryIndex,
+  movedExistence: ExistenceIndex,
   existence: ExistenceIndex,
   existedBefore: ExistenceIndex,
   mint: (prefix: string) => string,
@@ -1080,20 +1073,14 @@ function rewriteFrontSpans(
       const moved = descendantsWithin(
         changes.map((c) => c.childId),
         span,
-        movedRecords,
-        calendar,
+        movedExistence,
       );
       for (const id of moved) {
         if (movedRecords !== afterIndex) cutAt(movedRecords.get(id)?.series);
         cutAt(afterIndex.get(id)?.series);
       }
-      const kids = new Set<FeatureId>();
-      parent.series.entries.forEach((entry, i) => {
-        if (!intervalsOverlap(entry.start, effectiveEnd(parent.series.entries, i, calendar), span.start, span.end, calendar)) return;
-        const self = entry.anchor.snapshot.features.find((f) => f.id === parentId);
-        if (self?.kind === FEATURE_KIND.Aggregate) for (const c of self.childIds) kids.add(c);
-      });
-      // 上位領域の記録が無い年の直轄領は、上位領域の一覧に載らない。
+      const kids = new Set<FeatureId>(childrenBundledWithin(parentId, span, existence));
+      // 上位領域の記録が無い年の直轄領は、上位領域が束ねる下位領域に入らない。
       for (const [id, { series }] of afterIndex) {
         if (series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.id === id && f.parentId === parentId && isDirectDomainLeaf(f)))) kids.add(id);
       }
@@ -1143,7 +1130,7 @@ function planCarve(
   const pieces: LandPiece[] = [];
   const seen = new Set<FeatureId>();
   for (const gain of gains) {
-    if (gain.intervals.some((iv) => isWithin(t, iv.start, iv.end, calendar))) landUnder(gain.childId, t, after, calendar, seen, pieces);
+    if (gain.intervals.some((iv) => isWithin(t, iv.start, iv.end, calendar))) landUnder(gain.childId, t, after, existence, seen, pieces);
   }
   if (pieces.length === 0) return undefined;
   const clip = uniteAcrossSeam(
@@ -1245,6 +1232,7 @@ export function carveLandFromParents(
     afterIndex,
     gains,
     afterIndex,
+    existence,
     existence,
     existedBefore,
     lazyMint(after, avoidIds),
