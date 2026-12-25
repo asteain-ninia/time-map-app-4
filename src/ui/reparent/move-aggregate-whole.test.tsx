@@ -496,9 +496,21 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
     root = move(root, ['A'], parentExisting(fid(r)), 1500);
     root = move(root, ['E'], parentExisting(fid(r)), 1600);
     root = move(root, ['Z'], parentNone, 1200);
+    // 所属変更は、下位領域の居なくなった R の記録を切らない（1200〜1500 年は、下位領域の無い記録が続く）。合体は続く記録を
+    // 1 つの続きと読むので、利用者が R を 1100 年で終わらせた形にして、1500 年からを時間的飛び地の後の記録にする。
+    const gapped = editFeatureInterval(
+      root.histories,
+      fid(r),
+      (series) => setEnd(series, series.entries[0]!.anchor.id, Y(1100), calendar),
+      calendar,
+    );
+    if (!gapped.ok) throw new Error(JSON.stringify(gapped.reason));
+    root = { ...root, histories: gapped.histories };
     root = move(root, ['W'], parentNone, 1700);
     const before = reopen(move(root, ['X'], parentExisting(fid('A')), 0));
+    expect(issues(before)).toEqual([]);
     expect(rows(before, 1300, 'R')).toEqual([]);
+    expect(recordedFeaturesAt(before, Y(1300)).some((f) => f.id === fid(r))).toBe(false);
     expect(rows(before, 1500, 'A')).toEqual(['A＊→R']);
     expect(rows(before, 1600, 'E')).toEqual(['E→R']);
     expect(featuresAt(before, Y(2000)).some((f) => f.id === fid(v))).toBe(false);

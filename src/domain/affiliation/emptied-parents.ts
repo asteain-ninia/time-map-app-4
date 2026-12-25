@@ -1,64 +1,54 @@
-// 所属変更で **下位領域を全て失って自動で消える上位領域** が、どの年に居なくなり、どの年に戻るか（B229）。
+// **下位領域を全て失った上位領域** が、どの年に居なくなり、どの年に戻るか（B229）。
 //
-// **何が壊れていたか。** 自動で消える上位領域は、確定の年に効いていた記録からだけ消していた（次の記録の
-// 手前まで）。だから、消えた州 X が後の年の記録（別の国が下位領域に入る年）で再び現れると、
-//   - 国 A に後の記録が無ければ、A はその先ずっと居ないので、X は居ない A を指したままになった。
-//   - 国 A に後の記録がたまたまあれば、A はその年から戻り、X は A の下のままだった。
-// 上位領域の側に後の記録があるかどうか（上位領域の錨に写っただけの記録でも）で結果が変わり、利用者からは
-// 理由が見えない。
+// **規則**（所有者の答え 2026-11-22「下位領域が戻る年に、消えた上位領域も戻す」と、2026-12-11「自動の消滅は記録せず、
+// 表示のたびに読み取る」）:
 //
-// **規則**（所有者の答え 2026-11-22「下位領域が戻る年に、消えた上位領域も戻す」）:
+// > 下位領域を全て失った上位領域は、**下位領域が居ない間だけ** 存在しない。下位領域が戻る年に、記録どおりに存在する。
 //
-// > 自動で消える上位領域は、確定の年から先、**下位領域が居ない間だけ** 居ない。下位領域が戻る年に、
-// > 編集の前の記録どおりに戻る。
+// 確定の種類ごとの扱い:
 //
-// 戻った上位領域の姿（名前・色・種別ラベル・所属）は、**編集の前にその年に効いていた記録** のもの。消える前の
-// 記録がそのまま続いていた年なら消える前の姿、上位領域の後の記録の年ならその記録の姿になる（素性の欄の
-// 引き継ぎ `editing/carry-forward.ts` と同じく、後の記録は書き換えない）。戻った上位領域は自分の上位領域を
-// 指すので、その上位領域も同じ規則で戻る（連合 ＞ 国 ＞ 州のつながりが残る）。集約地物は形を持たない
-// （形は下位領域の和）ので、戻すときに形や直轄領は作らない。直轄領を持つ集約地物は、直轄領が下位領域に
-// 残るので自動で消える対象にならない。
-//
-// 居ない区間の決め方（{@link planEmptiedParents}）:
+// - **所属変更・形を無くす確定・存続期間の編集** は、上位領域の記録を切らない。その年に存在しないことは読む側が決める
+//   （`hierarchy/existence.ts`）。押す前の予告は、確定の前後の **存在の差**（`existenceDiff`）から数える。
+//   - 所属変更の予告（{@link planEmptiedParents}）は、確定と同じ引き継ぎの計画どおりに、移す地物の記録の所属だけを
+//     行き先へ差し替えた記録を作り、確定の前の記録との存在の差を取る。幾何は回さない。確定の後の記録との存在の差と
+//     同じになる（`ui/reparent/move-notice-matches-commit.property.test.tsx`）。
+//   - 形を無くす確定の予告（{@link emptiedPlansAfterVanish}。`ui/vertex-delete.ts`）は、確定そのものを当てた記録との
+//     存在の差を取る。
+//   - どちらも {@link emptiedPlansOfChanges} で計画の形にして、同じ文にする。
+// - **合体（結合）・重なりの解決・全部の年からの削除** は、まだ上位領域の記録を、居ない区間だけ切る
+//   （`editing/parent-settle.ts` の `cutEmptiedParents`）。居ない区間は {@link planEmptiedParentsOf} が、確定の前の記録の
+//   下位領域の出入りから決める（問 2 の段 Q2-9c・Q2-10 で、切らない形に替える）。
 //   1. 確定の年に効いていた記録が続く間は、下位領域が居ない年。
-//   2. その後の記録では、編集の前には下位領域が居て、この確定で居なくなった年（編集の前から下位領域の
-//      居ない年には触らない）。
-// 下位領域が居るかは、編集の前の記録の所属から数える。移す地物は、新しい所属が効く区間
-// （`parent-carry.ts` の `window`）では元の上位領域の下に居らず、行き先（新しく作る上位領域なら、その置き場）の
-// 下に居る。一緒に消える上位領域は、それ自身が居ない区間では下位領域に数えない（下から順に決まる）。
+//   2. その後の記録では、編集の前には下位領域が居て、この確定で居なくなった年（編集の前から下位領域の居ない年には
+//      触らない）。
+//   - 一緒に消える上位領域は、それ自身が居ない区間では下位領域に数えない（下から順に決まる）。
+//   - 消える上位領域の、そのまた上位領域（確定の年には消えないもの。ほかの下位領域が居る連合）も、規則 2 で見る。
+//   - 合体: 結合で消える地物は、結合で居なくなる区間（`merge/later-anchors.ts` の `planMergeTargetFates`。B218）だけ
+//     元の上位領域の下に居なくなり、結果の地物は確定の年からずっと行き先の下に居る（{@link planMergeEmptiedParents}。
+//     B243）。ダイアログの予告（`ui/merge/merge-emptied-notice.ts`）と確定（`applyMergeProposal`）が同じ 1 本を通る。
+//   - 重なりの解決で削る面が全域を失う年（`ui/consistency-resolution.ts` の `cutAdjustExistence`）:
+//     {@link planIntervalEmptiedParents}。
+//   - 削除の掃除で一部の年の記録からだけ外れた集約地物（`deletion/bundle.ts`）: {@link planVanishEmptiedParents}。
 //
-// **消える上位領域の、そのまた上位領域**（確定の年には消えないもの。ほかの下位領域が居る連合）も、同じ規則 2 で
-// 見る。ほかの下位領域が先に終わっていて、消えた国が戻るまでの間に下位領域が 1 件も居なくなる年は、その年だけ
-// 居なくする（後ろ側だけなら `endEmptiedTails` が終わらせるが、国が戻る年より前の途中の空は切らないので、
-// 下位領域の無い集約地物が残る）。
-//
-// 押す前の板の予告（`ui/reparent/carry-notice.ts`）と確定（`applyAffiliationProposal`）は、同じ
-// {@link planEmptiedParents} を確定の前の記録に当てて数える（教訓 5.26 / 5.29）。
-//
-// **結ぶ** も同じ規則にする（{@link planMergeEmptiedParents}）。結合で消える地物は、結合で居なくなる区間
-// （`merge/later-anchors.ts` の `planMergeTargetFates`。B218）だけ元の上位領域の下に居なくなり、結果の地物は
-// 確定の年からずっと行き先の下に居る（無期限の新しい系列）。消える地物の元の上位領域も規則 2 で見る（B243。
-// 後の年に下位領域が 1 件も居なくなる年だけ居なくなる）。結ぶの板の予告（`ui/merge/merge-emptied-notice.ts`）と
-// 確定（`applyMergeProposal`）が同じ 1 本を通る。
-//
-// **重なりの解決で削る面が全域を失う年**（`ui/consistency-resolution.ts` の `cutAdjustExistence`）も同じ規則にする
-// （{@link planIntervalEmptiedParents}）。
-//
-// **存続期間の編集**（「この年で終了する」など。`editFeatureInterval`）は、この計画を使わない。下位領域を全て失った
-// 上位領域の記録を切らず、その年に存在しないことは読む側が決める（`hierarchy/existence.ts` の決まり 1）。
+// 戻った上位領域の姿（名前・色・種別ラベル・所属）は、**編集の前にその年に効いていた記録** のもの。集約地物は形を
+// 持たない（形は下位領域の和）ので、戻すときに形や直轄領は作らない。直轄領を持つ集約地物は、直轄領が下位領域に
+// 残るので対象にならない。
 //
 // 純粋（I/O・時計・乱数なし）。時刻の比べは `compare` 1 本（教訓 5.16）。
 
-import { effectiveEnd, resolveAt } from '../anchor-series';
+import { createAnchorSnapshot } from '../anchor';
+import { effectiveEnd, resolveAt, withEntrySnapshot } from '../anchor-series';
 import { featureRecordAtIn, findHistoryContainingIn } from '../editing/containing-history';
-import { FEATURE_KIND, type Feature } from '../feature';
+import { FEATURE_KIND, withChosenParentId, type Feature } from '../feature';
 import {
   aggregateRecordIntervals,
+  existenceDiff,
   existingChildIntervals,
   existingSliceAt,
   existenceIndexOf,
   existenceIntervals,
   type ExistenceChange,
+  type ExistenceIndex,
 } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -66,8 +56,17 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import { intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from './series-intervals';
-import { carriedWindows, existingDestinationOf, type CarryDestination, type ParentCarryPlan } from './parent-carry';
+import {
+  boundariesOf,
+  insideAny,
+  intersectIntervals,
+  mergeIntervals,
+  splitSeriesAtTimes,
+  subtractIntervals,
+  type TimeInterval,
+} from './series-intervals';
+import { existingDestinationOf, type CarryDestination, type ParentCarryPlan } from './parent-carry';
+import { withAncestors } from './vacated-aggregates';
 
 /** その年の地物 `features` の、上位領域ごとの下位領域（`parentId` から数える）。 */
 function childrenByParent(features: readonly Feature[]): ReadonlyMap<FeatureId, readonly FeatureId[]> {
@@ -82,10 +81,10 @@ function childrenByParent(features: readonly Feature[]): ReadonlyMap<FeatureId, 
 }
 
 /**
- * その年の地物 `features` のうち、**所属変更の前から下位領域を 1 件も持たない集約地物**（読み込みの検査が
- * 「下位領域の無い集約地物」と言う、壊れた記録）。所属変更の確定は、その年の階層を検査に通すために、これも
+ * その年の地物 `features` のうち、**合体（結合）の前から下位領域を 1 件も持たない集約地物**（読み込みの検査が
+ * 「下位領域の無い集約地物」と言う、壊れた記録）。合体の確定は、その年の階層を検査に通すために、これも
  * 一緒に消す（{@link aggregatesEmptiedByMove} が含める）。`gainingParentId`（この操作で下位領域を得る地物）は
- * 空でなくなるので含めない。押す前の板は、これを「下位領域を全て失う」ものとは別の文で言う。
+ * 空でなくなるので含めない。合体のダイアログは、これを「下位領域を全て失う」ものとは別の文で言う。
  */
 export function aggregatesAlreadyEmpty(
   features: readonly Feature[],
@@ -98,13 +97,14 @@ export function aggregatesAlreadyEmpty(
 }
 
 /**
- * その年の地物 `features` のうち、`targetIds` を別の上位領域へ移すと **自動で消える集約地物**: 下位領域を
+ * その年の地物 `features` のうち、結ぶ対象 `targetIds` が居なくなると **自動で消える集約地物**: 下位領域を
  * 全て失うもの（空になった集約地物の上位領域も、それで空になれば含める。下から順）と、もともと下位領域を
  * 持たないもの（{@link aggregatesAlreadyEmpty}。先頭に並ぶ）。`gainingParentId` は、この操作で下位領域を
- * 得る既にある地物（行き先。新しく作る上位領域なら、その置き場）で、空にならない。
+ * 得る既にある地物（結果の地物の上位領域。新しく作るなら、その置き場）で、空にならない。
  *
- * 所属変更の提案（`proposal.ts` の `deletedIds`）と押す前の板の予告（`ui/reparent`）が、この 1 本で数える
- * （別々に数えると、もともと空の集約地物を提案だけが消し、板は何も言わなかった。B229 の審査）。
+ * 合体（結合）の提案（`merge/proposal.ts`）とダイアログの予告（`ui/merge`）が、この 1 本で数える。所属変更は使わない
+ * （下位領域を全て失った集約地物の記録を消さず、予告は存在の差から数える。{@link planEmptiedParents}・
+ * `preview.ts` の `aggregatesAbsentAfterMove`）。
  */
 export function aggregatesEmptiedByMove(
   features: readonly Feature[],
@@ -187,6 +187,31 @@ export function emptiedPlansOfChanges(
   });
 }
 
+/**
+ * **形を無くす確定の押す前の予告**: 地物 `featureId` が `at` の年から居なくなると、下位領域を全て失って存在しなくなる
+ * 上位領域（その上も）の計画。`before` は確定の前の記録、`after` は確定（`editing/apply-proposal.ts` の
+ * `applyEditProposal`）を当てた後の記録で、その前後の存在の差（`existenceDiff`）から数える。見るのは、居なくなる区間
+ * （`at` に効いていた記録の間）にその地物が指していた上位領域と、どこかの年にその上位領域である地物（下から順）。
+ */
+export function emptiedPlansAfterVanish(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+  index: ExistenceIndex = existenceIndexOf(before, calendar),
+): readonly EmptiedParentPlan[] {
+  const window = recordWindowAt(before, featureId, at, calendar);
+  if (window === undefined) return [];
+  const left = parentsWithin(before, featureId, [window], calendar);
+  if (left.length === 0) return [];
+  return emptiedPlansOfChanges(
+    existenceDiff(index, existenceIndexOf(after, calendar), withAncestors(index, left)),
+    at,
+    calendar,
+  );
+}
+
 /** 計画のうち、居なくなる区間のある上位領域。 */
 export function emptiedIdsOf(plans: readonly EmptiedParentPlan[]): readonly FeatureId[] {
   return plans.filter((plan) => plan.lost.length > 0).map((plan) => plan.featureId);
@@ -207,44 +232,69 @@ interface EmptiedParentMoves {
 }
 
 /**
- * `at` に所属を変えると自動で消える上位領域 `emptiedIds` と、その上位領域（上へたどれる全部）のうち、
- * 居なくなる区間のあるものの計画（先頭の注記）。`emptiedIds` の分は区間が空でも返す。
- * `histories` は **確定の前の記録**、`carryPlans` は同じ記録から作った移す地物の引き継ぎの計画、
- * `destination` はその行き先。
+ * **所属変更の押す前の予告**: `at` に所属を変えると、下位領域を全て失って存在しなくなる上位領域（その上も）の計画。
+ * 確定と同じ引き継ぎの計画 `carryPlans`（確定の前の記録 `histories` から作ったもの）どおりに、移す地物の記録の所属だけを
+ * 行き先 `destination`（新しく作る上位領域なら、その置き場）へ差し替えた記録を作り、確定の前の記録との存在の差
+ * （`existenceDiff`）から数える。幾何は回さない。
+ *
+ * 見るのは、移す地物が確定の年に指していた上位領域と、どこかの年にその上位領域である地物（下から順）。引き継ぎは所属が
+ * 変わる記録で止まるので、新しい所属が効く区間に移す地物が指していた上位領域は、確定の年の上位領域だけ。
+ * 存在するようになる上位領域（その年に存在しない行き先）は、ここでは言わない（`ui/reparent/outcome-preview.ts`）。
  */
 export function planEmptiedParents(
   histories: readonly FeatureHistory[],
-  emptiedIds: Iterable<FeatureId>,
   carryPlans: readonly ParentCarryPlan[],
   destination: CarryDestination,
   at: TimePoint,
   calendar: Calendar,
+  index: ExistenceIndex = existenceIndexOf(histories, calendar),
 ): readonly EmptiedParentPlan[] {
-  const leaving = new Map<FeatureId, readonly TimeInterval[]>();
-  const roots: FeatureId[] = [];
-  for (const plan of carryPlans) {
-    leaving.set(plan.targetId, plan.window);
-    // 移す地物の元の上位領域も規則 2 で見る（B271）。確定の年にその上位領域が居ない形（下位領域だけが
-    // 指し続け、上位領域は後の年に戻る）や、兄弟が残っていて確定の年には消えないが、兄弟が終わって
-    // 途中の年だけ空になる形では、確定の年の断面から数えた `emptiedIds` に入らない。結ぶ・形を無くす・
-    // 存続期間の編集が元の上位領域を起点にするのと同じ取り方。
-    roots.push(...parentsWithin(histories, plan.targetId, plan.window, calendar));
-  }
-  // この確定で下位領域を得る既にある地物（行き先。新しく作る上位領域なら、その置き場）と、得ている区間。
-  const gainingId = existingDestinationOf(destination);
-  return planEmptiedParentsOf(
-    histories,
-    emptiedIds,
-    gainingId === undefined
-      ? { leaving, roots }
-      : {
-          leaving,
-          roots,
-          gaining: { featureId: gainingId, during: carriedWindows(carryPlans, calendar) },
-        },
+  const left = carryPlans.flatMap((plan) => (plan.oldParentId === undefined ? [] : [plan.oldParentId]));
+  if (left.length === 0) return [];
+  const moved = recordsWithMovedParents(histories, carryPlans, existingDestinationOf(destination), at, calendar);
+  if (moved === histories) return [];
+  return emptiedPlansOfChanges(
+    existenceDiff(index, existenceIndexOf(moved, calendar), withAncestors(index, left)),
     at,
     calendar,
   );
+}
+
+/**
+ * 引き継ぎの計画 `plans` が新しい所属を書く記録（確定の年から、引き継ぎが止まる年の手前まで）の所属だけを
+ * `newParentId` へ差し替えた記録（{@link planEmptiedParents} が存在の差を取る相手）。確定の年に居ない移す地物は
+ * 何も書かない。差し替える記録が無ければ `histories` を返す。
+ */
+function recordsWithMovedParents(
+  histories: readonly FeatureHistory[],
+  plans: readonly ParentCarryPlan[],
+  newParentId: FeatureId | undefined,
+  at: TimePoint,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  let out = histories;
+  for (const plan of plans) {
+    if (plan.window.length === 0) continue;
+    const index = out.findIndex((h) => h.featureId === plan.targetId);
+    const history = index >= 0 ? out[index] : undefined;
+    if (history === undefined) continue;
+    const range: TimeInterval = { start: at, end: plan.stopsAt };
+    const series = splitSeriesAtTimes(history.series, plan.targetId, boundariesOf([range]), calendar);
+    let changed = false;
+    const entries = series.entries.map((entry) => {
+      if (!insideAny(entry.start, [range], calendar)) return entry;
+      const features = entry.anchor.snapshot.features.map((f) =>
+        f.id === plan.targetId && f.parentId !== newParentId ? withChosenParentId(f, newParentId) : f,
+      );
+      if (features.every((f, k) => f === entry.anchor.snapshot.features[k])) return entry;
+      changed = true;
+      return withEntrySnapshot(entry, createAnchorSnapshot(features, entry.anchor.snapshot.vertices));
+    });
+    if (!changed) continue;
+    const updated: FeatureHistory = { featureId: plan.targetId, series: { entries } };
+    out = out.map((h, i) => (i === index ? updated : h));
+  }
+  return out;
 }
 
 /**

@@ -225,8 +225,8 @@ export const REPARENT_STRINGS = {
   previewAutoRemoved: (names: string, thisTime: string): string =>
     `「${names}」は下位領域をすべて失うため、${thisTime}から存在しなくなります。`,
   /**
-   * もともと下位領域を持たない集約地物（壊れた記録）は、所属変更の確定で一緒に消える。「下位領域を全て失う」
-   * のではないので、文を分ける（B229 の審査）。
+   * もともと下位領域を持たない集約地物（壊れた記録）は、合体（結合）の確定で一緒に消える。「下位領域を全て失う」
+   * のではないので、文を分ける（B229 の審査）。所属変更はこの記録を触らないので、この文を出さない。
    */
   previewAlreadyEmptyRemoved: (names: string, thisTime: string): string =>
     `「${names}」は下位領域を持たないため、${thisTime}から存在しなくなります。`,

@@ -1,15 +1,11 @@
-// UI layer (reparent): **所属変更の板が出す、後の記録への引き継ぎの予告**（B160）と、自動で消える集約地物が
-// 再び現れる年の予告（B229）。
+// UI layer (reparent): **所属変更の板が出す、後の記録への引き継ぎの予告**（B160）と、下位領域を全て失って存在しなくなる
+// 集約地物が、後の年に存在しなくなる・再び現れる年の予告（B229）。
 //
-// 年の計算は確定と同じ（`domain/affiliation/parent-carry.ts` の `planParentCarry` と
-// `domain/affiliation/emptied-parents.ts` の `planEmptiedParents` を、確定と同じく確定の前の記録に当てる。
-// 教訓 5.26 / 5.29）。ここは文にするだけ。純粋。
+// 年の計算は確定と同じ引き継ぎの計画（`domain/affiliation/parent-carry.ts` の `planParentCarry`）を、確定と同じく確定の
+// 前の記録に当てる。存在しなくなる集約地物は、その計画どおりに所属を差し替えた記録との存在の差から数える
+// （`domain/affiliation/emptied-parents.ts` の `planEmptiedParents`。教訓 5.26 / 5.29）。ここは文にするだけ。純粋。
 
-import {
-  aggregatesEmptiedByMove,
-  planEmptiedParents,
-  type EmptiedParentPlan,
-} from '../../domain/affiliation/emptied-parents';
+import { planEmptiedParents, type EmptiedParentPlan } from '../../domain/affiliation/emptied-parents';
 import {
   createdAggregateEndsAt,
   existingDestinationOf,
@@ -18,9 +14,7 @@ import {
   CARRY_DESTINATION,
   type CarryAcrossAbsence,
   type CarryDestination,
-  type ParentCarryPlan,
 } from '../../domain/affiliation/parent-carry';
-import { subtractIntervals } from '../../domain/affiliation/series-intervals';
 import { msgAffiliationParentCycle } from '../../domain/affiliation/messages';
 import { featureDisplayNameIn, latestRecordedNames } from '../../domain/editing/containing-history';
 import { featureDisplayName, type Feature } from '../../domain/feature';
@@ -57,11 +51,11 @@ function yearLabels(times: readonly TimePoint[], calendar: Calendar): string[] {
 /**
  * `at` に `targetIds` を `destination` へ移すときの予告の文（無ければ空）。
  * 1. 後の記録にも新しい所属を入れる年、2. 所属が別に決まっているので止まる年、
- * 3. 新しく作る上位領域が下位領域を全部失って終わる年、4. 自動で消える集約地物が後の年に消える・再び現れる年
- * （{@link emptiedParentLines}）。
- * `features` は確定の提案に渡すのと同じ、`at` の年の地物（`affiliation/candidates.ts` の `featuresWithDestination`。
- * ダイアログの「自動で消えます」の行と同じもの）。記録の断面の全部を渡すと、選んでいない存在しない集約地物まで
- * 「自動で消える」と数える。
+ * 3. 新しく作る上位領域が下位領域を全部失って存在しなくなる年、4. 下位領域を全て失う集約地物が後の年に
+ * 存在しなくなる・再び現れる年（{@link emptiedParentLines}。その年から存在しなくなることは、ダイアログが
+ * `affiliation/preview.ts` の `aggregatesAbsentAfterMove` で言う）。
+ * `features` は確定の提案に渡すのと同じ、`at` の年の地物（`affiliation/candidates.ts` の `featuresWithDestination`）。
+ * 名前を引くのに使う。
  * `removedRecords` は、確定を試して無くなると分かった記録（{@link ReparentOutcome}）。その年は、引き継ぐ年として言わない。
  */
 export function reparentCarryNotice(
@@ -78,29 +72,14 @@ export function reparentCarryNotice(
   const plans = planParentCarry(histories, targetIds, destination, at, calendar, undefined, {
     ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }),
   });
-  // 自動で消える集約地物（その年の地物から数える。板の「自動で消えます」の文と同じ 1 本）の計画。引き継ぐ年の
-  // 言い方にも要るので先に数える。
-  const gaining = existingDestinationOf(destination);
-  const emptied = aggregatesEmptiedByMove(features, targetIds, gaining);
-  const emptiedPlans = planEmptiedParents(histories, emptied, plans, destination, at, calendar);
   const lines: string[] = [];
-  const carriedOf = (p: ParentCarryPlan): readonly TimePoint[] => {
-    // 移す地物自身が後の年に自動で消える区間を持つとき、その区間は確定で記録から切られるので、引き継ぐ記録の
-    // 始まりは切った後の始まりになる（B241。3400 年の記録が 3400〜3500 年の居ない区間で切られて 3500 年から
-    // 始まる形）。記録の区間（次の記録・止まる記録の手前まで）から居ない区間を引いた残りの始まりを言う。
-    const lost = emptiedPlans.find((e) => e.featureId === p.targetId)?.lost ?? [];
-    if (lost.length === 0) return p.carried;
-    return p.carried.flatMap((start, i) =>
-      subtractIntervals([{ start, end: p.carried[i + 1] ?? p.stopsAt }], lost, calendar).map((iv) => iv.start),
-    );
-  };
   // 引き継ぐ年と止まる年が同じ地物をまとめる。地物によって違えば、どの地物の話かを名前で言う
   // （まとめて言うと、同じ年に「適用する」と「維持する」が並ぶ。B469）。
   const ranges = new Map<string, { carried: string[]; stops: string[]; names: string[] }>();
   for (const p of plans) {
     const removed = removedRecords?.get(p.targetId) ?? [];
     const carried = yearLabels(
-      carriedOf(p).filter((year) => !removed.some((r) => compare(r, year, calendar) === 0)),
+      p.carried.filter((year) => !removed.some((r) => compare(r, year, calendar) === 0)),
       calendar,
     );
     const stops = p.stopsAt === null ? [] : [formatTimePoint(p.stopsAt)];
@@ -120,7 +99,9 @@ export function reparentCarryNotice(
     const end = createdAggregateEndsAt(plans, calendar);
     if (end !== null) lines.push(REPARENT_STRINGS.previewCreatedEnds(formatTimePoint(end)));
   }
-  lines.push(...emptiedParentLines(histories, emptiedPlans, features, at, calendar));
+  lines.push(
+    ...emptiedParentLines(histories, planEmptiedParents(histories, plans, destination, at, calendar), features, at, calendar),
+  );
   return lines;
 }
 
@@ -153,12 +134,13 @@ export function reparentCycleNotice(
 }
 
 /**
- * 自動で消える集約地物が、後の年に消える・再び現れることを言う文（年と種類ごとに 1 文。古い順）。`plans` は
- * 確定と同じ計画（`planEmptiedParents`・`planMergeEmptiedParents`・`planVanishEmptiedParents`）、`features` は
- * 確定の年の地物（名前を引く）、`at` は確定の年。
+ * 下位領域を全て失う集約地物が、後の年に存在しなくなる・再び現れることを言う文（年と種類ごとに 1 文。古い順）。
+ * `plans` は、所属変更と形を無くす確定では確定の前後の存在の差から作った計画（`planEmptiedParents`・
+ * `emptiedPlansOfChanges`）、合体（結合）では確定と同じ計画（`planMergeEmptiedParents`）。`features` は確定の年の地物
+ * （名前を引く）、`at` は確定の年。
  *
- * 確定の年に消えること自体は呼び手が別の文で言う（所属変更・結ぶの板の「自動で消えます」、形を無くす確認の
- * 同じ文）ので、ここでは言わない。言うのは、確定の年には消えず後の年に消えるもの（B242。消える上位領域の
+ * 確定の年に存在しなくなること自体は呼び手が別の文で言う（所属変更・結ぶの板、形を無くす確認の同じ文）ので、
+ * ここでは言わない。言うのは、確定の年には消えず後の年に消えるもの（B242。消える上位領域の
  * そのまた上位領域が、後の年の途中だけ下位領域を全て失う形）、一度戻ってまた消えるもの、再び現れる年
  * （区間が複数あればそのたび。B339）。
  */

@@ -16,14 +16,13 @@
 // 3点未満でリード削除 U07 / 領土0で面削除 / 点は点情報削除 — all decided by deleteVertex,
 // edit-ops.ts). Pure: the caller passes the live root + time + selection.
 
-import { emptiedPlansOfChanges } from '../domain/affiliation/emptied-parents';
+import { emptiedPlansAfterVanish } from '../domain/affiliation/emptied-parents';
 import { intersectIntervals } from '../domain/affiliation/series-intervals';
-import { withAncestors } from '../domain/affiliation/vacated-aggregates';
 import { applyEditProposal, reportVertexDeleteCarry } from '../domain/editing/apply-proposal';
 import { deleteVertices } from '../domain/editing/index';
 import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/index';
 import { FEATURE_KIND, featureDisplayName, referencedVertexIds, type Feature } from '../domain/feature';
-import { existenceDiff, existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
+import { existenceIntervals } from '../domain/hierarchy/existence';
 import type { FeatureId, VertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import type { TimePoint } from '../domain/time/time-point';
@@ -148,9 +147,9 @@ export function reappearsAfterSliceDelete(
  * （兄弟が先に居なくなっている形）は、「この年で終了する」の板と同じ文で、その年と、戻る年を言う
  * （`cascadedImpactLines`）。確定の年に存在しなくなるものが一度戻ってまた存在しなくなる年と、戻る年は全部言う（B339）。
  *
- * 数え方は、確定（`applyEditProposal`）を確定の前の記録に当てた前後の、存在の差（`existenceDiff`）。確定は上位領域の
- * 記録を切らないので、確定の後に画面が読む存在と同じになる（教訓 5.26）。見るのは、その年の上位領域と、どこかの年に
- * その上位領域である地物（下から順）。存在しなくなる上位領域が無ければ空。純粋。
+ * 数え方は、確定（`applyEditProposal`）を確定の前の記録に当てた前後の、存在の差（`emptied-parents.ts` の
+ * `emptiedPlansAfterVanish`）。確定は上位領域の記録を切らないので、確定の後に画面が読む存在と同じになる（教訓 5.26）。
+ * 存在しなくなる上位領域が無ければ空。純粋。
  */
 export function sliceDeleteEmptiedNotice(
   root: DomainProject,
@@ -158,19 +157,20 @@ export function sliceDeleteEmptiedNotice(
   at: TimePoint,
   calendar: Calendar,
 ): readonly string[] {
-  const parentId = featureByIdAt(root, at, featureId)?.parentId;
-  if (parentId === undefined) return [];
   const after = applyEditProposal(
     root,
     createEditProposal(featureId, at, buildSnapshot({ vertices: [], deletedFeatureId: featureId })),
     calendar,
   );
-  const was = liveExistenceIndex(root, calendar);
-  const plans = emptiedPlansOfChanges(
-    existenceDiff(was, existenceIndexOf(after.histories, calendar), withAncestors(was, [parentId])),
+  const plans = emptiedPlansAfterVanish(
+    root.histories,
+    after.histories,
+    featureId,
     at,
     calendar,
+    liveExistenceIndex(root, calendar),
   );
+  if (plans.length === 0) return [];
   const features = featuresAt(root, at);
   const names = plans.flatMap((p) => {
     if (!p.emptiedAtStart) return [];
