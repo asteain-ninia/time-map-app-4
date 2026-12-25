@@ -33,6 +33,7 @@ import {
   type ConsistencyPorts,
   type EditProposal,
   type Resolution,
+  type ResolutionRow,
 } from './index';
 
 // --- test fixtures ----------------------------------------------------------
@@ -672,6 +673,47 @@ describe('orderByPriority: 残す側の面がまだ削られるなら、その�
 });
 
 // --- B457 の残り: 座標の目盛りより細い重なり --------------------------------
+
+describe('削りへ、同じ回に当てる全部の行を渡す（B668）', () => {
+  it('回ごとに、その回の全部の行を当てる順に並べて、どの行の削りにも同じ並びを渡す', () => {
+    const first = [conflict(conflictIdFor(FA, FB), FA, FB), conflict(conflictIdFor(FC, FB), FC, FB)];
+    const second = [conflict(conflictIdFor(FA, FC), FA, FC)];
+    const answers = [resolutionFor(first[0]!, FA, FB), resolutionFor(first[1]!, FC, FB), resolutionFor(second[0]!, FA, FC)];
+    let detectCalls = 0;
+    const seen: { readonly conflictId: string; readonly rows: readonly ResolutionRow[] | undefined }[] = [];
+    const log: SpyLog = { calls: [] };
+    const record = (state: State, cf: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]): State => {
+      seen.push({ conflictId: cf.id, rows });
+      return { applied: [...state.applied, `adjust:${resolution.adjustFeatureId}`] };
+    };
+    const detectSpatial = (): Conflict[] => {
+      detectCalls += 1;
+      return detectCalls === 1 ? first : detectCalls === 2 ? second : [];
+    };
+    for (const ports of [
+      makePorts(log, { detectSpatial, applyResolution: record }),
+      makePorts(log, {
+        detectSpatial,
+        // 区切って進む口も同じ並びを受け取る。
+        *applyResolutionSteps(state, cf, resolution, rows) {
+          yield;
+          return record(state, cf, resolution, rows);
+        },
+      }),
+    ]) {
+      detectCalls = 0;
+      seen.length = 0;
+      const result = finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), answers, ports));
+      expect(result.status).toBe(PROCESS_STATUS.Committed);
+      expect(seen.map((call) => call.conflictId)).toEqual([first[0]!.id, first[1]!.id, second[0]!.id]);
+      const round1 = [{ conflict: first[0], resolution: answers[0] }, { conflict: first[1], resolution: answers[1] }];
+      expect(seen[0]!.rows).toEqual(round1);
+      // 同じ回の行には同じ並び（同じ物）を渡す。削りは、この並びを鍵に、合わせて見た結果を覚える。
+      expect(seen[1]!.rows).toBe(seen[0]!.rows);
+      expect(seen[2]!.rows).toEqual([{ conflict: second[0], resolution: answers[2] }]);
+    }
+  });
+});
 
 describe('座標の目盛りより細い重なり（Conflict.belowGrid）', () => {
   const thin = (c: Conflict): Conflict => ({ ...c, belowGrid: true });

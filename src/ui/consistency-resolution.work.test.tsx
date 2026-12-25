@@ -45,31 +45,20 @@ import { UI_COMMAND_LABEL } from './shell/command-result';
 
 const T = timePointYear(1000);
 
-/** a の右上の角を、歴史の錨が `anchors` 本ある b の中へ動かし、`keep` を残して解決する。いちばん重い区切りの仕事と、年を比べた数の合計を返す。 */
-async function resolve(anchors: number, keep: 'a' | 'b'): Promise<{ times: number; longitudes: number; trims: number; allTimes: number }> {
-  clearLiveLookupCache();
-  const a = leafTile('a', -100, 0, 40, 30);
-  const root: DomainRoot = {
-    ...buildEmptyProject(),
-    histories: [
-      history('b', Array.from({ length: anchors }, (_, i) => {
-        // a と重ならない側の辺だけが、年ごとに少しずつ違う。
-        const tile = leafTile('b', -40, -20, 30 + (i % 50) * 0.1, 40);
-        return { year: 1000 + i, features: [tile.feature], vertices: tile.vertices };
-      })),
-      history('a', [{ year: 900, features: [a.feature], vertices: a.vertices }]),
-    ],
-  };
+interface Work { times: number; longitudes: number; trims: number; allTimes: number }
+
+/** `root` へ `proposal` を確定し、重なりは `keeps` の地物を残して解決する。いちばん重い区切りの仕事と、年を比べた数の合計を返す。 */
+async function applyCounting(
+  root: DomainRoot,
+  proposal: ReturnType<typeof createEditProposal<ReturnType<typeof buildSnapshot>>>,
+  keeps: (featureId: string) => boolean,
+): Promise<Work> {
   let n = 0;
   const binding = createLiveShapeEditBinding({
     getRoot: () => root,
     nextVertexId: () => asVertexId(`nv${String((n += 1))}`),
     nextRingId: () => asRingId(`nr${String((n += 1))}`),
   }, UI_COMMAND_LABEL.VertexMove);
-  const corner = a.vertices[2]!;
-  const proposal = createEditProposal(fid('a'), T, buildSnapshot({
-    feature: a.feature, vertices: [createVertex(corner.id, createCoordinate(-25, 30))],
-  }));
   const first = binding.startProcess(proposal);
   if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(first.status);
   const most = { times: 0, longitudes: 0, trims: 0, allTimes: 0 };
@@ -84,9 +73,10 @@ async function resolve(anchors: number, keep: 'a' | 'b'): Promise<{ times: numbe
   work.longitudes = 0;
   const result = await new Promise<ProcessResult<DomainRoot> | undefined>((onFinished) => {
     binding.applyResolutionsWithProgressFor(proposal)(
-      first.conflicts.map((c) => ({
-        conflictId: c.id, priorityFeatureId: fid(keep), adjustFeatureId: fid(keep === 'a' ? 'b' : 'a'),
-      })),
+      first.conflicts.map((c) => {
+        const [priority, adjust] = keeps(String(c.a.featureId)) ? [c.a, c.b] : [c.b, c.a];
+        return { conflictId: c.id, priorityFeatureId: priority.featureId, adjustFeatureId: adjust.featureId };
+      }),
       {
         isCurrent: () => true,
         onProgress: ({ stage }) => {
@@ -100,6 +90,59 @@ async function resolve(anchors: number, keep: 'a' | 'b'): Promise<{ times: numbe
   closeStep();
   expect(result?.status).toBe(PROCESS_STATUS.Committed);
   return most;
+}
+
+/** a の右上の角を、歴史の錨が `anchors` 本ある b の中へ動かし、`keep` を残して解決する。 */
+async function resolve(anchors: number, keep: 'a' | 'b'): Promise<Work> {
+  clearLiveLookupCache();
+  const a = leafTile('a', -100, 0, 40, 30);
+  const root: DomainRoot = {
+    ...buildEmptyProject(),
+    histories: [
+      history('b', Array.from({ length: anchors }, (_, i) => {
+        // a と重ならない側の辺だけが、年ごとに少しずつ違う。
+        const tile = leafTile('b', -40, -20, 30 + (i % 50) * 0.1, 40);
+        return { year: 1000 + i, features: [tile.feature], vertices: tile.vertices };
+      })),
+      history('a', [{ year: 900, features: [a.feature], vertices: a.vertices }]),
+    ],
+  };
+  const corner = a.vertices[2]!;
+  const proposal = createEditProposal(fid('a'), T, buildSnapshot({
+    feature: a.feature, vertices: [createVertex(corner.id, createCoordinate(-25, 30))],
+  }));
+  return applyCounting(root, proposal, (id) => id === keep);
+}
+
+/**
+ * a を、歴史の錨が `anchors` 本ある b と、その西隣の c にまたがる所へ動かし、b と c を残して解決する。a は b と c を
+ * 合わせると全部覆われる。`uncoveredAtLast` が真なら、最後の年に c が縮み、a の一部が覆われなくなる。
+ */
+async function resolveCoveredByTwo(anchors: number, uncoveredAtLast: boolean): Promise<Work> {
+  clearLiveLookupCache();
+  const a = leafTile('a', -50, 30, 20, 10);
+  const c = leafTile('c', -60, -20, 20, 40);
+  const shrunk = leafTile('c', -60, -20, 15, 40);
+  const root: DomainRoot = {
+    ...buildEmptyProject(),
+    histories: [
+      history('b', Array.from({ length: anchors }, (_, i) => {
+        // a と重ならない側の辺だけが、年ごとに少しずつ違う。
+        const tile = leafTile('b', -40, -20, 30 + (i % 50) * 0.1, 40);
+        return { year: 1000 + i, features: [tile.feature], vertices: tile.vertices };
+      })),
+      history('c', [
+        { year: 900, features: [c.feature], vertices: c.vertices },
+        ...(uncoveredAtLast ? [{ year: 1000 + anchors - 1, features: [shrunk.feature], vertices: shrunk.vertices }] : []),
+      ]),
+      history('a', [{ year: 900, features: [a.feature], vertices: a.vertices }]),
+    ],
+  };
+  const proposal = createEditProposal(fid('a'), T, buildSnapshot({
+    feature: a.feature,
+    vertices: a.vertices.map((v) => createVertex(v.id, createCoordinate(v.coordinate.lon, v.coordinate.lat - 30))),
+  }));
+  return applyCounting(root, proposal, (id) => id !== 'a');
 }
 
 describe('後の年に歴史の錨が多い面との重なりの解決', () => {
@@ -125,5 +168,19 @@ describe('後の年に歴史の錨が多い面との重なりの解決', () => {
 
   it('錨の多い面を削るときは、削る年ごとに区切る', async () => {
     expect((await resolve(100, 'a')).trims).toBeGreaterThanOrEqual(100);
+  });
+
+  // 残す 2 つを合わせて見る判定（B668）は、残した面の形が変わる年ごとに調べる。年ごとに区切り、同じ年を調べ直さない。
+  it.each([
+    ['記録の終わりまで覆われ続ける', false],
+    ['最後の年に覆われなくなる', true],
+  ] as const)('残す 2 つが合わせて全部覆う面（%s）でも、仕事が錨の数の 2 乗にならない', async (_name, uncoveredAtLast) => {
+    const few = await resolveCoveredByTwo(200, uncoveredAtLast);
+    const many = await resolveCoveredByTwo(400, uncoveredAtLast);
+    expect(few.times).toBeGreaterThan(100);
+    // 覆われ続ける形は、経度を寄せる計算（一部を削るときの打ち直し）を通らないことがある。
+    expect(many.times / few.times).toBeLessThan(2.6);
+    expect(many.longitudes).toBeLessThanOrEqual(few.longitudes * 2.6);
+    expect(many.allTimes / few.allTimes).toBeLessThan(2.6);
   });
 });
