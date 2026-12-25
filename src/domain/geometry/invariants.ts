@@ -1,21 +1,20 @@
-// U06 post-op invariant re-check (technical policy R2, back half of the defense
-// layer). After `polygon-clipping` returns, the result multi-polygon is
-// re-validated against this app's domain invariants before it is allowed back
-// into the domain. A violation is NOT thrown and NOT swallowed: the caller gets
-// a discriminated rejection result (see ./boolean-ops) carrying the reason, so
-// FR-32 / FR-25 禁止条件 are testable return values, not exceptions
-// (spec §実装方針「結果型の設計（判別共用体）」/ 教訓5.26).
+// U06 の演算後における不変条件の再検査（技術方針 R2 の防御層の後半）。
+// `polygon-clipping` から返されたマルチポリゴンをドメインへ戻す前に、このアプリのドメイン不変条件を
+// 満たすか再び検証する。違反があっても例外は投げず、無視もしない。
+// 呼び出し側には理由付きの判別共用体の拒否結果を返す（./boolean-ops を参照）。
+// これにより FR-32 および FR-25 禁止条件を例外ではなくテスト可能な戻り値として扱える（仕様 §実装
+// 方針「結果型の設計（判別共用体）」、教訓 5.26）。
 //
-// Invariants enforced (acceptance criterion 2):
-//   - every ring has >= 3 vertices,
-//   - no ring has a zero-length edge (post-quantization),
-//   - no ring is collinear on the quantization grid (it bounds no area; B409),
-//   - no ring self-intersects,
-//   - the territory→hole ring hierarchy is coherent: each polygon piece's hole
-//     rings lie inside its outer ring (the result is a flat list of outer+holes
-//     per piece; we verify holes are actually contained, not stray rings).
+// 強制する不変条件（受け入れ基準 2）:
+// - すべてのリングが 3 頂点以上を持つこと。
+// - 量子化後のリングに長さ 0 の辺が無いこと。
+// - 量子化の座標の格子上で全頂点が同一直線上に並ぶリングが無いこと（面積を持たないため。B409）。
+// - どのリングも自己交差しないこと。
+// - 領土リングと穴リングの階層が整合していること。各ポリゴン片の穴リングが外周の内側に
+//   収まっていることを検証する。結果はポリゴン片ごとに外周と穴の平坦なリストになるため、
+//   穴が浮いたリングになっていないことを確認する。
 //
-// Pure: no mutation, no side effects.
+// 純粋関数であり、引数の変更や副作用は行わない。
 
 import { ringHasZeroLengthEdge, ringIsCollinear, ringSelfIntersects } from './predicates';
 import {
@@ -28,32 +27,31 @@ import {
 import type { GeoMultiPolygon, GeoRing } from './types';
 
 export const INVARIANT_VIOLATION = {
-  /** A ring has fewer than 3 vertices (cannot bound an area). */
+  /** リングの頂点数が 3 未満で、面積を囲めない。 */
   TooFewVertices: 'too-few-vertices',
-  /** A ring has a zero-length edge after quantization. */
+  /** 量子化後のリングに長さ 0 の辺がある。 */
   ZeroLengthEdge: 'zero-length-edge',
   /**
-   * Every vertex of a ring lies on one straight line on the quantization grid,
-   * so the ring bounds no area (B409). Named apart from SelfIntersection: the
-   * float coordinates of grid-collinear points sit slightly off the line, so
-   * the float self-intersection scan passes them, and where it does catch a
-   * collinear ring "self-intersecting" misleads — the ring has no area.
-   * The boolean-op exit drops such rings before this check (./boolean-ops);
-   * this kind is what a direct caller of the check (e.g. split restoration)
-   * is told.
+   * リングの全頂点が量子化の座標の格子上で 1 本の直線上にあり、面積を囲めない（B409）。
+   * SelfIntersection とは別の種別にしている。格子上で同一直線上の点でも浮動小数点座標ではわずかに
+   * 直線から外れるため、浮動小数点での自己交差検査をすり抜けることがある。
+   * また、自己交差検査で検出されたとしても「自己交差」という分類は不正確であり、
+   * 実態は面積が無いことにある。集合演算の出口ではこの検査の前にそうしたリングを除外する
+   * （./boolean-ops）。この種別は、分割の復元などこの検査を直接呼ぶ呼び出し側に返される。
    */
   CollinearRing: 'collinear-ring',
-  /** A ring crosses itself (non-simple). */
+  /** リングが自己交差している（単純でない）。 */
   SelfIntersection: 'self-intersection',
-  /** A hole ring is not contained within its polygon's outer ring. */
+  /** 穴リングがそのポリゴンの外周の内側に収まっていない。 */
   HoleNotContained: 'hole-not-contained',
-  /** A polygon piece has no outer ring. */
+  /** ポリゴン片に外周リングが無い。 */
   MissingOuterRing: 'missing-outer-ring',
   /**
-   * Two outer rings of distinct polygon pieces overlap, OR two hole rings within
-   * the same polygon overlap. The multi-polygon type契约 (types.ts) requires
-   * disjoint polygon pieces and non-overlapping holes; an overlap means the kernel
-   * (or a hand edit) produced a self-inconsistent multi-polygon.
+   * 別々のポリゴン片の外周どうしが重なっている、または同じポリゴン内の 2 つの穴リングどうしが
+   * 重なっている。マルチポリゴン型の契約（types.ts）では、ポリゴン片どうしが互いに
+   * 重ならないことと、穴どうしが重ならないことを要求している。
+   * 重なりがある場合は、計算ライブラリまたは手作業の編集によって矛盾したマルチポリゴンが
+   * 作られたことを意味する。
    */
   OverlappingPieces: 'overlapping-pieces',
 } as const;
@@ -63,13 +61,13 @@ export type InvariantViolationKind =
 
 export interface InvariantViolation {
   readonly kind: InvariantViolationKind;
-  /** Index of the offending polygon piece within the multi-polygon. */
+  /** 違反のあるポリゴン片のマルチポリゴン内でのインデックス。 */
   readonly polygonIndex: number;
-  /** Index of the offending ring within its polygon (0 = outer), if applicable. */
+  /** 違反のあるリングのポリゴン内でのインデックス（該当する場合。0 は外周）。 */
   readonly ringIndex?: number;
   /**
-   * For a relational violation (OverlappingPieces) the index of the SECOND
-   * polygon piece / ring involved. Absent for single-ring violations.
+   * 関係に関する違反（OverlappingPieces）で関与する 2 つ目のポリゴン片とリングのインデックス。
+   * 単一リングの違反では省略される。
    */
   readonly otherPolygonIndex?: number;
   readonly otherRingIndex?: number;
@@ -78,36 +76,38 @@ export interface InvariantViolation {
 function checkRing(ring: GeoRing): InvariantViolationKind | undefined {
   if (ring.length < 3) return INVARIANT_VIOLATION.TooFewVertices;
   if (ringHasZeroLengthEdge(ring)) return INVARIANT_VIOLATION.ZeroLengthEdge;
-  // Collinear before self-intersection (B409): a collinear ring folds back on
-  // itself, so the self-intersection scan would also claim it where the float
-  // coordinates happen to be exactly on the line — but "no area" is the truth
-  // to report, and grid-collinear points are slightly off the line in float,
-  // so without this the ring passed as a valid piece/hole.
+  // 自己交差検査より先に同一直線判定を行う（B409）。同一直線上のリングは自分自身の上に
+  // 折り返すため、浮動小数点座標がちょうど直線上にある場合は自己交差検査にも引っかかるが、
+  // 報告すべき本質は面積が無いことである。また、格子上で同一直線上の点は浮動小数点ではわずかに
+  // 直線からずれるため、この判定が無いと有効なポリゴン片や穴として通過してしまう。
   if (ringIsCollinear(ring)) return INVARIANT_VIOLATION.CollinearRing;
   if (ringSelfIntersects(ring)) return INVARIANT_VIOLATION.SelfIntersection;
   return undefined;
 }
 
-/** 2 つの範囲が面積を共有するか（縁で触れるだけなら共有しない。土地も重ならない）。 */
+/**
+ * 2 つの外接矩形が面積を共有するか判定する。境界での接触だけでは共有とみなさない。
+ * 土地も重ならない。
+ */
 function boxesShareArea(a: CellBox, b: CellBox): boolean {
   return a.west < b.east && b.west < a.east && a.south < b.north && b.south < a.north;
 }
 
 /**
- * Validate the whole result multi-polygon. Returns the list of violations (empty
- * = valid). All pieces and all rings are checked — no piece is skipped (教訓5.1).
- * An empty multi-polygon is valid (教訓5.18: an empty result is a true value).
+ * 演算結果のマルチポリゴン全体を検証し、違反の一覧を返す。空配列なら有効である。
+ * すべてのポリゴン片とすべてのリングを検査し、省略しない（教訓 5.1）。
+ * 空のマルチポリゴンは有効とする（教訓 5.18。空の結果も正しい値である）。
  *
- * Each ring's structural check (`checkRing`, which includes the O(n²) self-
- * intersection scan) is computed exactly ONCE and cached, then reused by the
- * containment and overlap passes (Codex perf指摘: it was previously run two or
- * three times per ring).
+ * 各リングの構造検査（`checkRing`。O(n²) の自己交差検査を含む）は 1 回だけ計算してキャッシュし、
+ * 包含検査と重なり検査で再利用する（Codex の性能指摘に対応。
+ * 以前はリングごとに 2 回または 3 回実行していた）。
  */
 export function checkMultiPolygonInvariants(mp: GeoMultiPolygon): InvariantViolation[] {
   const violations: InvariantViolation[] = [];
-  // Per-(piece,ring) cache of the structural check result, computed once.
+  // ポリゴン片とリングごとの構造検査結果のキャッシュ。1 回だけ計算する。
   const ringStatus: (InvariantViolationKind | undefined)[][] = [];
-  // 輪どうしの関係は保存の格子の整数で比べる（./ring-relation）。比べる相手が居るときだけ直す。
+  // リングどうしの関係は保存用の座標の格子の整数値で比較する（./ring-relation）。
+  // 比較する相手があるときだけ変換する。
   const cellPolygons = mp.map((poly) => (mp.length > 1 || poly.length > 1 ? toCellPolygon(poly) : []));
 
   for (let p = 0; p < mp.length; p += 1) {
@@ -133,9 +133,9 @@ export function checkMultiPolygonInvariants(mp: GeoMultiPolygon): InvariantViola
       continue;
     }
 
-    // Containment: each hole (index >= 1) must sit inside the outer ring. Only
-    // run when the outer ring is itself well-formed (containment is meaningless
-    // for a self-intersecting outer). Reuses the cached ring statuses.
+    // 包含検査。各穴リング（インデックス 1 以上）は外周の内側に収まっていなければならない。
+    // 外周自体が正常な場合のみ実行する。自己交差する外周に対する包含判定は意味を
+    // 持たないためである。キャッシュしたリングの検査結果を再利用する。
     if (statuses[0] === undefined) {
       for (let r = 1; r < poly.length; r += 1) {
         const hole = cellPolygons[p]?.[r];
@@ -151,17 +151,17 @@ export function checkMultiPolygonInvariants(mp: GeoMultiPolygon): InvariantViola
       }
     }
 
-    // Holes within this piece must not overlap each other (disjoint-hole契约).
+    // このポリゴン片内の穴リングどうしが重ならないことを検査する（穴の非重複契約）。
     checkHolesDisjoint(cellPolygons[p] ?? [], p, statuses, violations);
   }
 
-  // Distinct polygon pieces must have disjoint interiors (disjoint-piece契约).
+  // 別々のポリゴン片の内部どうしが重ならないことを検査する（ポリゴン片の非重複契約）。
   checkPiecesDisjoint(cellPolygons, ringStatus, violations);
 
   return violations;
 }
 
-/** Flag any two holes of one polygon whose interiors overlap. bbox-prefiltered. */
+/** 1 つのポリゴン内で内部が重なり合う 2 つの穴リングを検出する。先に外接矩形で絞り込む。 */
 function checkHolesDisjoint(
   poly: CellPolygon,
   polygonIndex: number,
@@ -191,17 +191,16 @@ function checkHolesDisjoint(
 }
 
 /**
- * Flag any two distinct polygon pieces whose SOLID regions overlap. bbox-
- * prefiltered on the outer rings. {@link landsOverlap} is hole-aware, so a legal
- * ENCLAVE — a piece whose outer ring is nested inside a HOLE of another piece
- * (飛び地; see types.ts) — is not flagged.
+ * 別々のポリゴン片のうち、領土部分が重なり合う組を検出する。先に外周の外接矩形で絞り込む。
+ * {@link landsOverlap} は穴を考慮するため、別のポリゴン片の穴の内側に入れ子になった外周リングを持つ
+ * 正当な飛び地（types.ts を参照）は違反として検出されない。
  */
 function checkPiecesDisjoint(
   mp: readonly CellPolygon[],
   ringStatus: (InvariantViolationKind | undefined)[][],
   violations: InvariantViolation[],
 ): void {
-  // Precompute, once, the pieces with a well-formed outer ring + its bbox.
+  // 正常な外周リングを持つポリゴン片とその外接矩形を、あらかじめ 1 回だけ計算しておく。
   const pieces: { index: number; poly: CellPolygon; box: CellBox }[] = [];
   for (let p = 0; p < mp.length; p += 1) {
     const poly = mp[p];
@@ -227,7 +226,7 @@ function checkPiecesDisjoint(
   }
 }
 
-/** True iff the multi-polygon satisfies every invariant. */
+/** マルチポリゴンがすべての不変条件を満たすとき真を返す。 */
 export function isMultiPolygonValid(mp: GeoMultiPolygon): boolean {
   return checkMultiPolygonInvariants(mp).length === 0;
 }
