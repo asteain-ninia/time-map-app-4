@@ -133,13 +133,13 @@ describe('B447: 設定の画面で変えた値を終了の確認に数える', (
     await app.click('settings-tab-backup');
     await type(app, screen.getByTestId('settings-backup-generations'), '2');
     await app.click('settings-save');
-    expect(app.has('settings-backup-shrink-confirm')).toBe(true);
+    expect(app.has('backup-shrink')).toBe(true);
     expect(app.store.getState().appSettings.snapDistancePx).toBe(33);
     await askClose(app);
     expect(app.has('unsaved-dialog')).toBe(true);
     await app.click('unsaved-cancel');
     // 世代数をやめれば、残っている変更は無い。
-    await app.click('settings-backup-shrink-no');
+    await app.click('backup-shrink-cancel');
     expect(app.has('settings-dialog')).toBe(true);
     expect((await askClose(app))()).toBe(true);
   });

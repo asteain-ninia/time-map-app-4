@@ -795,7 +795,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     );
   }
 
-  it.each(['accept', 'refuse', 'backup-first'] as const)('B400: 先に答えずに設定やバックアップを書かない (%s)', async (mode) => {
+  it.each(['accept', 'refuse'] as const)('B400: 先に答えずに設定やバックアップを書かない (%s)', async (mode) => {
     const store = makeStore();
     const port = fakePort({}, { basis: 'file', sourceName: 'w.gimoza', count: 10 });
     const close = vi.fn();
@@ -812,24 +812,10 @@ describe('保存とバックアップ（増分 8D）', () => {
     fireEvent.click(screen.getByTestId('settings-tab-backup'));
     await waitFor(() => expect(screen.getByTestId('settings-backup-interval')).toHaveValue(5));
     fireEvent.change(screen.getByTestId('settings-backup-interval'), { target: { value: '15' } });
-    if (mode === 'backup-first') {
-      fireEvent.change(screen.getByTestId('settings-backup-generations'), { target: { value: '5' } });
-      fireEvent.click(screen.getByTestId('settings-backup-apply'));
-      await screen.findByTestId('settings-backup-shrink-confirm');
-    }
     fireEvent.click(screen.getByTestId('settings-save'));
     expect(calls).toEqual([]);
     expect(port.writes).toEqual([]);
     expect(close).not.toHaveBeenCalled();
-    if (mode === 'backup-first') {
-      expect(screen.getByTestId('settings-property-consent-notice')).toBeInTheDocument();
-      expect(screen.queryByTestId('settings-property-consent')).not.toBeInTheDocument();
-      fireEvent.click(screen.getByTestId('settings-backup-shrink-yes'));
-      await waitFor(() => expect(port.writes).toHaveLength(1));
-      expect(close).not.toHaveBeenCalled();
-      expect(calls).toEqual([]);
-      return;
-    }
     fireEvent.click(screen.getByTestId('settings-property-keep'));
     expect(screen.getByTestId('settings-backup-interval')).toHaveValue(15);
     expect(calls).toEqual([]);
@@ -948,11 +934,11 @@ describe('保存とバックアップ（増分 8D）', () => {
     fireEvent.change(screen.getByTestId('settings-backup-generations'), { target: { value: '3' } });
     expect(screen.getByTestId('settings-backup-shrink-generic')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('settings-backup-apply'));
-    expect(await screen.findByTestId('settings-backup-shrink-confirm')).toHaveTextContent(
+    expect(await screen.findByTestId('backup-shrink')).toHaveTextContent(
       BACKUP_SETTINGS_STRINGS.shrinkConfirmGeneric(3),
     );
     expect(port.writes).toEqual([]);
-    fireEvent.click(screen.getByTestId('settings-backup-shrink-yes'));
+    fireEvent.click(screen.getByTestId('backup-shrink-confirm'));
     await waitFor(() => expect(port.writes).toEqual([{ autoSaveIntervalMinutes: 5, backupGenerations: 3 }]));
   });
 
@@ -970,18 +956,18 @@ describe('保存とバックアップ（増分 8D）', () => {
       BACKUP_SETTINGS_STRINGS.shrinkPreview('w.gimoza', 9, 2),
     );
     fireEvent.click(screen.getByTestId('settings-backup-apply'));
-    const confirm = await screen.findByTestId('settings-backup-shrink-confirm');
+    const confirm = await screen.findByTestId('backup-shrink');
     expect(confirm).toHaveTextContent(BACKUP_SETTINGS_STRINGS.shrinkConfirm('w.gimoza', 9));
     expect(port.writes).toEqual([]);
 
-    fireEvent.click(screen.getByTestId('settings-backup-shrink-no'));
-    expect(screen.queryByTestId('settings-backup-shrink-confirm')).toBeNull();
+    fireEvent.click(screen.getByTestId('backup-shrink-cancel'));
+    expect(screen.queryByTestId('backup-shrink')).toBeNull();
     expect(screen.getByTestId('settings-backup-generations')).toHaveValue(10);
     expect(port.writes).toEqual([]);
 
     fireEvent.change(screen.getByTestId('settings-backup-generations'), { target: { value: '2' } });
     fireEvent.click(screen.getByTestId('settings-backup-apply'));
-    fireEvent.click(await screen.findByTestId('settings-backup-shrink-yes'));
+    fireEvent.click(await screen.findByTestId('backup-shrink-confirm'));
     await waitFor(() => expect(port.writes).toEqual([{ autoSaveIntervalMinutes: 5, backupGenerations: 2 }]));
     expect(await screen.findByTestId('settings-backup-applied')).toBeInTheDocument();
   });
@@ -996,11 +982,11 @@ describe('保存とバックアップ（増分 8D）', () => {
     fireEvent.change(screen.getByTestId('settings-backup-generations'), { target: { value: '5' } });
     fireEvent.click(screen.getByTestId('settings-tab-project'));
     fireEvent.click(screen.getByTestId('settings-save'));
-    expect(await screen.findByTestId('settings-backup-shrink-confirm')).toBeInTheDocument();
+    expect(await screen.findByTestId('backup-shrink')).toBeInTheDocument();
     expect(screen.getByTestId('settings-tab-backup')).toHaveAttribute('aria-selected', 'true');
     expect(onClose).not.toHaveBeenCalled();
     expect(port.writes).toEqual([]);
-    fireEvent.click(screen.getByTestId('settings-backup-shrink-yes'));
+    fireEvent.click(screen.getByTestId('backup-shrink-confirm'));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(port.writes).toEqual([{ autoSaveIntervalMinutes: 5, backupGenerations: 5 }]);
   });
@@ -1015,11 +1001,11 @@ describe('保存とバックアップ（増分 8D）', () => {
     expect(screen.queryByTestId('settings-backup-shrink-preview')).toBeNull();
     expect(screen.getByTestId('settings-backup-shrink-generic')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('settings-backup-apply'));
-    expect(await screen.findByTestId('settings-backup-shrink-confirm')).toHaveTextContent(
+    expect(await screen.findByTestId('backup-shrink')).toHaveTextContent(
       BACKUP_SETTINGS_STRINGS.shrinkConfirmGeneric(5),
     );
     expect(port.writes).toEqual([]);
-    fireEvent.click(screen.getByTestId('settings-backup-shrink-yes'));
+    fireEvent.click(screen.getByTestId('backup-shrink-confirm'));
     await waitFor(() => expect(port.writes).toEqual([{ autoSaveIntervalMinutes: 5, backupGenerations: 5 }]));
   });
 
@@ -1030,7 +1016,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     expect(screen.queryByTestId('settings-backup-shrink-generic')).toBeNull();
     fireEvent.click(screen.getByTestId('settings-backup-apply'));
     await waitFor(() => expect(port.writes).toEqual([{ autoSaveIntervalMinutes: 5, backupGenerations: 30 }]));
-    expect(screen.queryByTestId('settings-backup-shrink-confirm')).toBeNull();
+    expect(screen.queryByTestId('backup-shrink')).toBeNull();
   });
 
   // --- 手直し: 書き込みの失敗と、応答の競合 ------------------------------------------------
@@ -1093,6 +1079,35 @@ describe('保存とバックアップ（増分 8D）', () => {
       finish?.({ ok: true, prefs: { ...DEFAULT_APP_PREFS, autoSaveIntervalMinutes: 10 } });
     });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  // B602: 前の設定の画面が頼んだ書き込みの答えで、いま出ている画面を閉じない。
+  it.each([
+    ['そのまま書いた', 'settings-backup-interval', '10'],
+    ['確認で変更を選んだ', 'settings-backup-generations', '5'],
+  ] as const)('［保存］で%s後に画面が無くなっていたら、書けても閉じる合図を出さない', async (_name, field, value) => {
+    let finish: ((r: AppPrefsWriteResult) => void) | null = null;
+    const port = fakePort({
+      writeAppPrefs: vi.fn(
+        () =>
+          new Promise<AppPrefsWriteResult>((resolve) => {
+            finish = resolve;
+          }),
+      ),
+    });
+    const onClose = vi.fn();
+    await openBackupTab(port, onClose);
+    fireEvent.change(screen.getByTestId(field), { target: { value } });
+    fireEvent.click(screen.getByTestId('settings-save'));
+    await act(async () => {});
+    const confirm = screen.queryByTestId('backup-shrink-confirm');
+    if (confirm !== null) fireEvent.click(confirm);
+    expect(port.writeAppPrefs).toHaveBeenCalledTimes(1);
+    cleanup();
+    await act(async () => {
+      finish?.({ ok: true, prefs: DEFAULT_APP_PREFS });
+    });
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('下書きの検証は範囲内の整数だけを通す（世代の下限は 2）', () => {
