@@ -1,28 +1,28 @@
-// VTransform: pure world↔screen coordinate math for the equirectangular map
-// (U17, FR-05 / FR-07 / FR-08 / FR-11 / FR-17).
+// VTransform は、正距円筒図法の世界座標と画面座標を変換する純粋関数の集まりである（U17、
+// FR-05 / FR-07 / FR-08 / FR-11 / FR-17）。
 //
-// EVERY function here is pure (no `CanvasRenderingContext2D`, no globals, no
-// clock, no mutation — 教訓 5.17). The Canvas 2D renderer (and any future WebGL
-// renderer) consumes these results to issue draw commands; the transform itself
-// is renderer-independent so the WebGL退避路 (技術方針 R1) reuses it verbatim and
-// the math is unit/property-testable in plain Node (NFR 5.8).
+// このファイルの関数はすべて純粋関数である。`CanvasRenderingContext2D`、グローバル変数、時刻、
+// 状態の書き換えは一切使わない（教訓 5.17）。Canvas 2D 描画系と将来の WebGL 描画系は、
+// この変換結果を使って描画コマンドを発行する。変換自体は描画系に依存しないため、
+// WebGL の退避路（技術方針 R1）でそのまま再利用でき、素の Node 上で単体テストとプロパティテストを
+// 実行できる（NFR 5.8）。
 //
-// Coordinate model (spec §3 / §実装方針):
-//   - World = (lon, lat) in degrees. Longitude is a CONTINUOUS scalar (U03's
-//     WorldCoordinate); the camera centerLon is likewise continuous and is NOT
-//     folded here. Display-time longitude normalization and ±360° wrap counting
-//     go exclusively through U05 (`seam`/`longitude`); this module never
-//     re-implements seam detection or ±360° folding (教訓 §4 / §5.30 単一真実源).
-//   - Screen = (x, y) in CSS pixels, origin at the surface top-left, x→right,
-//     y→down. devicePixelRatio is NOT involved (spec §HiDPI): the transform is
-//     CSS-pixel based so FR-17's one-constant on-screen size is device-stable.
-//   - zoom = CSS pixels per degree (same scale for lon-x and lat-y, the
-//     equirectangular linearity, FR-05). Latitude increases UPWARD, so screen y
-//     decreases as lat increases (the y axis is flipped).
+// 座標モデル（spec §3 / §実装方針）は次の通りである。
+// - 世界座標は度単位の (lon, lat) である。経度は U03 の `WorldCoordinate` と同じく連続した
+//   経度であり、カメラの centerLon も連続値のまま扱う。ここでは範囲 [-180, 180) に収める
+//   処理はしない。表示時の経度の正規化と ±360° の周回回数の計算はすべて U05 の `seam` と
+//   `longitude` を通す。このモジュールでは日付変更線の検出や ±360° の折り返しを再実装しない
+//   （教訓 §4 / §5.30。1 か所で定義する方針）。
+// - 画面座標は CSS ピクセル単位の (x, y) である。原点は描画領域の左上、x は右向き、
+//   y は下向きとする。devicePixelRatio は関わらない（spec §HiDPI）。
+//   CSS ピクセル基準のため、FR-17 の一定の画面サイズは端末に依らず安定する。
+// - zoom は 1 度あたりの CSS ピクセル数である。正距円筒図法の線形性に従い、
+//   経度方向と緯度方向で同じ倍率を使う（FR-05）。緯度は上向きに増えるため、
+//   緯度が増えると画面座標の y は減る。
 //
-// This single transform pair backs drawing, hit-testing and (later) selection
-// (教訓 5.29 派生形状は単一判定): worldToScreen / screenToWorld are exact inverses
-// so "drawn here ⇒ clickable here" can never drift.
+// この 1 組の変換が、描画、当たり判定、将来の選択の根拠になる（教訓 5.29 派生形状は単一判定）。
+// worldToScreen と screenToWorld は厳密に逆関数であり、「ここに描かれているならここを
+// クリックできる」という対応がずれない。
 
 import { wrapLonDeg } from '../domain/geo/longitude';
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
@@ -31,64 +31,62 @@ import type { Camera, Viewport, ZoomRange } from './camera';
 import { clampLat, clampZoom, WORLD_LAT_SPAN_DEG, WORLD_LON_SPAN_DEG } from './camera';
 
 /**
- * The maximum number of ±360° wrap replicas any single frame will ever enumerate.
+ * 1 フレームで列挙する ±360° 周回の複製の最大数である。
  *
- * The seam-tiling loops below enumerate an inclusive integer turn range. The range
- * is normally tiny (1 replica at any usable zoom; a few dozen when fully zoomed out),
- * but two FINITE-yet-pathological inputs blow it up — and the per-frame finiteness
- * guard does NOT catch them because the numbers stay finite:
+ * 下の日付変更線をまたぐ描画用のループは、両端を含む整数の周回範囲を列挙する。
+ * 通常は小さい範囲に収まる。実用的な倍率なら 1 つ、最大まで縮小しても数十個である。
+ * しかし、次の 2 つの有限で異常な入力ではこの範囲が膨れ上がる。
+ * 値が有限のままであるため、フレームごとの有限性の検査では防げない。
  *
- *   1. A huge finite `centerLon` (e.g. 1e20). centerLon is a CONTINUOUS, unbounded,
- *      NEVER-clamped scalar (pan/zoom only ever clamp zoom — see camera.ts/clampZoom),
- *      so it can legitimately reach magnitudes above 2^53. Then leftLon/rightLon and
- *      hence minTurn/maxTurn exceed `Number.MAX_SAFE_INTEGER`, where `t += 1` is a
- *      NO-OP (1 is below the ULP at that scale) → the loop NEVER terminates and the
- *      render/hit-test frame HANGS.
- *   2. A tiny-but-positive zoom over a very wide covered span yields a huge-but-finite
- *      `maxTurn − minTurn`, so the loop allocates an ENORMOUS turns[] array every frame
- *      (both the renderer AND the hit-test call these), exhausting memory.
+ * - 巨大な有限の `centerLon`（例: 1e20）。centerLon は連続した経度であり、上限も下限も無く、
+ *   クランプされない。移動や拡大縮小でクランプされるのは倍率だけである（camera.ts の clampZoom を
+ *   参照）。そのため 2^53 を超える値になり得る。このとき leftLon と rightLon、
+ *   ひいては minTurn と maxTurn が `Number.MAX_SAFE_INTEGER` を超える。
+ *   その規模では 1 が ULP より小さく `t += 1` が何も変わらないため、ループが終わらず描画や当たり
+ *   判定のフレームが停止する。
+ * - 極端に小さい正の倍率で非常に広い範囲を覆う場合、`maxTurn − minTurn` が有限だが巨大な値になる。
+ *   描画系と当たり判定の両方がこれを毎フレーム呼ぶため、巨大な turns[] 配列が確保されてメモリが
+ *   枯渇する。
  *
- * `MAX_WRAP_REPLICAS` bounds the enumerated count so neither path can hang or
- * memory-exhaust. The legitimate ceiling is the world width in screen pixels divided
- * by one period at the minimum usable zoom — at the FR-10 minimum zoom (1 px/deg) a
- * 4K-wide viewport (~4096 px) covers ~12 turns; we keep a generous safety margin so a
- * real fully-zoomed-out frame is never clipped, while the pathological cases bail.
+ * `MAX_WRAP_REPLICAS` で列挙数に上限を設けることで、どちらの経路でも停止やメモリ枯渇を防ぐ。
+ * 通常の上限は、最小の実用倍率における世界の画面幅を 1 周分で割った値である。
+ * FR-10 の最小倍率（1 px/deg）で 4K 幅の表示領域（約 4096 px）なら約 12 周分になる。
+ * 実際に最大まで縮小したフレームを切り詰めないよう余裕を持たせつつ、異常な入力では処理を打ち切る。
  */
 export const MAX_WRAP_REPLICAS = 100_000;
 
-/** A point in CSS-pixel screen space (origin top-left, y down). */
+/** CSS ピクセル単位の画面座標上の点である。原点は左上、y は下向きとする。 */
 export interface ScreenPoint {
   readonly x: number;
   readonly y: number;
 }
 
-/** A point in world space (continuous-scalar longitude, latitude in degrees). */
+/** 世界座標上の点である。連続した経度と、度単位の緯度を持つ。 */
 export interface WorldPoint {
   readonly lon: number;
   readonly lat: number;
 }
 
 /**
- * World → screen (CSS pixels). The viewport center maps to the camera center;
- * one degree of longitude or latitude spans `zoom` CSS pixels. Longitude uses the
- * RAW continuous difference `lon - centerLon` (no ±360° fold) so panning across
- * the seam and the wrap-replica drawing (see {@link wrapTurnsForViewport}) stay
- * continuous — folding here would tear a feature that straddles ±180°.
+ * 世界座標を画面座標（CSS ピクセル）に変換する。表示領域の中心がカメラの中心に対応し、
+ * 経度・緯度の 1 度が `zoom` CSS ピクセルに相当する。経度は範囲 [-180, 180) に収めず、
+ * 連続した差 `lon - centerLon` をそのまま使う。日付変更線をまたぐ移動と周回ごとの複製描画
+ * （{@link wrapTurnsForViewport} を参照）で連続性を保つためである。
+ * ここで範囲 [-180, 180) に収めると、±180° をまたぐ地物がちぎれてしまう。
  *
- * Latitude is flipped (lat up ⇒ y down). Pure; the inverse is
- * {@link screenToWorld}.
+ * 緯度は上下が反転し、緯度が増えると y が減る。純粋関数であり、逆関数は {@link screenToWorld}
+ * である。
  *
- * UNMEASURED-CAMERA GUARD (病的入力の安全性, same discipline as {@link zoomAtCursor} /
- * {@link wrapTurnsForViewport}): before the map surface is first measured the camera
- * zoom is 0 (`initialCamera`/`fitWorldZoom` return 0 for a degenerate/unmeasured
- * viewport — the documented "not yet measured" sentinel; a 0×0 mount seeds exactly
- * such a camera, see host-ports `createAddHostPorts`). With a non-finite-or-non-
- * positive zoom the scale `(world − center) * zoom` is meaningless — and were a NaN /
- * ±Infinity center ever fed in it would propagate — so there is no well-defined screen
- * position yet. We collapse every world point to the viewport CENTRE (the camera
- * centre's screen image), which keeps the result FINITE and exactly inverts the
- * matching {@link screenToWorld} degenerate fallback. The first measured frame restores
- * a finite-positive zoom and the normal affine mapping.
+ * 未計測カメラの検査（病的入力の安全性。{@link zoomAtCursor} や {@link wrapTurnsForViewport} と同じ
+ * 方針）: 地図の描画領域が最初に計測される前は、カメラの zoom は 0 である。
+ * `initialCamera` と `fitWorldZoom` は、つぶれた表示領域や未計測の表示領域に対して「未計測」を表す
+ * 0 を返す。0×0 でマウントされた場合もまさにそのカメラが初期値になる（host-ports の
+ * `createAddHostPorts` を参照）。zoom が有限でないか 0 以下のとき、`(world − center) * zoom` という
+ * 縮尺には意味が無い。中心に NaN や ±Infinity が入っていればそれも伝播するため、
+ * この時点では画面座標を定義できない。そこで、すべての世界座標を表示領域の中心（カメラ中心に
+ * 対応する画面座標）へ集約する。これにより結果は有限に保たれ、{@link screenToWorld} の同じ代わりの
+ * 処理と厳密に逆対応する。最初に計測されたフレームから有限の正の zoom が入り、
+ * 通常のアフィン変換に戻る。
  */
 export function worldToScreen(
   world: WorldPoint,
@@ -106,25 +104,22 @@ export function worldToScreen(
 }
 
 /**
- * Screen (CSS pixels) → world. Exact algebraic inverse of {@link worldToScreen};
- * the round-trip world→screen→world (and screen→world→screen) is the identity up
- * to float rounding (受け入れ基準 1, property-tested). The returned longitude is a
- * CONTINUOUS scalar (it can fall outside [-180, 180)) — callers that need a
- * representative longitude pass it through U05's normalization, never an ad-hoc
- * fold here.
+ * 画面座標（CSS ピクセル）を世界座標に変換する。{@link worldToScreen} の厳密な代数的逆関数である。
+ * 世界座標→画面座標→世界座標、および画面座標→世界座標→画面座標の往復は、浮動小数点の丸め誤差を
+ * 除いて元の値に一致する（受け入れ基準 1。プロパティテストで検証済み）。
+ * 返される経度は連続した経度であり、[-180, 180) の外に出ることもある。
+ * 代表値の経度が必要な呼び出し側は、この関数の中で独自に折り返さず、U05 の正規化に通す。
  *
- * UNMEASURED-CAMERA GUARD (病的入力の安全性 — the bug this closes, bughunt2): before the
- * surface is measured the camera zoom is 0 (the "not yet measured" sentinel from
- * `initialCamera`/`fitWorldZoom`; a 0×0 mount seeds it, see host-ports
- * `createAddHostPorts`). Dividing the screen offset by zoom 0 makes lon/lat ±Infinity,
- * which then poisons every downstream consumer — most reachably a `pointerdown` in that
- * pre-measurement window: App's hit-tester calls `liveHitTestAt` → this `screenToWorld`,
- * and an ∞ world point breaks the vertex-proximity / area-containment judgements. The
- * guard returns the camera CENTRE (a finite world point: no screen-offset displacement
- * is computable without a scale), which exactly inverts the {@link worldToScreen}
- * degenerate fallback (viewport centre ↔ camera centre). `zoomAtCursor` already guards
- * its own division; this protects the transform pair itself so EVERY caller is safe.
- * The first measured frame restores a finite-positive zoom and the normal mapping.
+ * 未計測カメラの検査（病的入力の安全性。bughunt2 の不具合対策）: 描画領域が計測される前は、
+ * カメラの zoom は 0 である。これは `initialCamera` や `fitWorldZoom` が返す未計測を示す値で、
+ * 0×0 でマウントされた場合もこれが設定される（host-ports の `createAddHostPorts` を参照）。
+ * 画面上の位置ずれを zoom 0 で割ると経度・緯度が ±Infinity になり、後続の処理をすべて壊す。
+ * 最も起きやすいのは計測前の `pointerdown` である。App の当たり判定が `liveHitTestAt` からこの
+ * `screenToWorld` を呼び、∞ の世界座標が頂点の近接判定や面情報の包含判定を壊していた。
+ * この検査では、縮尺が無いと位置ずれを計算できないため、有限な世界座標としてカメラの中心を返す。
+ * これは {@link worldToScreen} の代わりの処理（表示領域の中心とカメラの中心の対応）と厳密に逆
+ * 対応する。`zoomAtCursor` は自前で除算を検査しているが、ここで変換ペア自体を保護することですべての
+ * 呼び出し側が安全になる。最初に計測されたフレームから有限の正の zoom が入り、通常の変換に戻る。
  */
 export function screenToWorld(
   screen: ScreenPoint,
@@ -142,15 +137,14 @@ export function screenToWorld(
 }
 
 /**
- * The fit-everything zoom for FR-11's initial view: the LARGEST zoom (CSS px per
- * degree) at which the whole world — 360° of longitude AND 180° of latitude —
- * fits inside the viewport. Whichever axis is the tighter constraint wins
- * (横長⇒緯度が制約, 縦長⇒経度が制約), so the result never overflows either axis and
- * is never needlessly small (受け入れ基準 4).
+ * FR-11 の初期表示で世界全体を収める倍率を求める。経度 360° と緯度 180° の両方が表示領域に収まる
+ * 最大の倍率（1 度あたりの CSS ピクセル数）である。制約が厳しい軸に合わせる。
+ * 横長なら緯度、縦長なら経度が制約になる。そのため、どちらの軸からもはみ出さず、
+ * 不必要に小さくなることもない（受け入れ基準 4）。
  *
- * Pure and viewport-only (independent of camera). A degenerate viewport (zero or
- * non-finite width/height) yields 0 rather than NaN/Infinity so callers can
- * detect "not yet measured" by `zoom === 0` (病的入力の安全性).
+ * 表示領域だけに依存する純粋関数で、カメラには依存しない。
+ * 幅や高さが 0 以下または有限でないつぶれた表示領域に対しては、NaN や Infinity ではなく 0 を返す。
+ * これにより、呼び出し側は `zoom === 0` で未計測を判定できる（病的入力の安全性）。
  */
 export function fitWorldZoom(viewport: Viewport): number {
   const { widthCss, heightCss } = viewport;
@@ -168,9 +162,9 @@ export function fitWorldZoom(viewport: Viewport): number {
 }
 
 /**
- * The FR-11 initial camera: center longitude 0°, center latitude 0°, zoom =
- * {@link fitWorldZoom}. Returned as a fresh U16 `Camera` value (the render layer
- * proposes it; U16 stores it — 単一真実源). Pure.
+ * FR-11 の初期カメラを返す。中心経度 0°、中心緯度 0°、zoom は {@link fitWorldZoom} の値である。
+ * 新しい U16 の `Camera` 値として返す。描画層がこの値を提案し、U16 が保存する（1 か所で定義する
+ * 方針）。純粋関数。
  */
 export function initialCamera(viewport: Viewport): Camera {
   return {
@@ -181,24 +175,23 @@ export function initialCamera(viewport: Viewport): Camera {
 }
 
 /**
- * Cursor-anchored wheel zoom (FR-08). Computes the NEW camera such that the world
- * point currently under the cursor stays under the same cursor screen position
- * after the zoom change — the "zoom toward the cursor" invariant (受け入れ基準 2,
- * property-tested for arbitrary cursor positions and zoom deltas).
+ * カーソル位置を基準としたホイールズーム（FR-08）。倍率変更後も、いまカーソル下にある世界座標が同じ
+ * 画面座標にとどまる新しいカメラを計算する。これはカーソルに向かって拡大縮小するための不変
+ * 条件である（受け入れ基準 2。任意のカーソル位置と倍率変化量についてプロパティテストで検証済み）。
  *
- * Algorithm (kept as pure algebra, spec §カーソル中心ズーム):
- *   1. Find the world point W under `cursor` at the OLD camera.
- *   2. Clamp the requested new zoom into `range`.
- *   3. Solve for the new center so that worldToScreen(W, newCamera) === cursor.
- *      With the equirectangular transform this is closed-form:
- *        newCenterLon = W.lon - (cursor.x - cx) / newZoom
- *        newCenterLat = W.lat + (cursor.y - cy) / newZoom
+ * 手順（spec §カーソル中心ズーム。純粋な代数計算だけで行う）は次の通りである。
+ * - 変更前のカメラで `cursor` の下にある世界座標 W を求める。
+ * - 指定された新しい倍率を `range` の範囲に収める。
+ * - worldToScreen(W, newCamera) === cursor となる新しい中心を求める。
+ *   正距円筒図法の変換では閉じた式で解ける。
+ *   - newCenterLon = W.lon - (cursor.x - cx) / newZoom
+ *   - newCenterLat = W.lat + (cursor.y - cy) / newZoom
  *
- * centerLon stays a CONTINUOUS scalar (no fold), so zooming while the cursor sits
- * near the world seam never snaps the center back (受け入れ基準 2 末項). The input
- * camera is not mutated; a new `Camera` is returned (教訓 5.17). When the clamp
- * pins the zoom (already at a bound) the center is recomputed against the pinned
- * zoom, which leaves the camera unchanged — the cursor invariant still holds.
+ * centerLon は連続した経度のまま扱い、範囲 [-180, 180) に収めない。
+ * そのため、日付変更線の近くで拡大縮小しても中心が戻されない（受け入れ基準 2 末項）。
+ * 入力のカメラは変更せず、新しい `Camera` を返す（教訓 5.17）。
+ * 倍率がすでに上下限に達していてクランプで固定された場合は、その固定値で中心を再計算する。
+ * 結果としてカメラは変わらず、不変条件も保たれる。
  */
 export function zoomAtCursor(
   camera: Camera,
@@ -207,18 +200,17 @@ export function zoomAtCursor(
   nextZoom: number,
   range?: ZoomRange,
 ): Camera {
-  // The cursor invariant inverts the OLD camera via `screenToWorld`, which divides
-  // by `camera.zoom` (vtransform.ts §screenToWorld). `clampZoom` only guarantees the
-  // NEW zoom is finite-positive — the OLD zoom is unchecked. Before the map surface
-  // is first measured the camera zoom is 0 (`initialCamera`/`fitWorldZoom` return 0
-  // for a degenerate/unmeasured viewport, the documented "not yet measured" sentinel),
-  // so a wheel notch in that pre-measurement window would divide by 0, make the world
-  // point under the cursor ±Infinity, and corrupt centerLon/centerLat (∞) — poisoning
-  // every subsequent transform and the wrap-turn enumeration. NO-OP against an
-  // unmeasured (non-finite-positive zoom) camera: there is no meaningful world point
-  // under the cursor yet, and the renderer already treats `zoom === 0` as "not yet
-  // measured" (病的入力の安全性, same degenerate-fallback discipline as the wrap-turn
-  // functions). The first real frame re-establishes a finite-positive zoom.
+  // カーソルの不変条件を保つには、`screenToWorld` で変更前のカメラを逆変換する必要がある。
+  // その際に `camera.zoom` で割る（vtransform.ts §screenToWorld）。
+  // `clampZoom` が保証するのは新しい倍率が有限の正の値であることだけで、変更前の倍率は
+  // 検査されない。地図の描画領域が最初に計測される前はカメラの zoom が 0 である（`initialCamera` と
+  // `fitWorldZoom` が、つぶれた表示領域や未計測の表示領域に対して未計測を示す 0 を返す）。
+  // その状態でホイール操作が起きると 0 で割ることになり、カーソル下の世界座標が ±Infinity になる。
+  // さらに centerLon と centerLat も ∞ に壊れ、以後の変換と周回数の列挙がすべて壊れる。
+  // 未計測のカメラ（zoom が有限でないか 0 以下）に対しては何もしない。
+  // この時点ではカーソル下に意味のある世界座標は無く、描画系も `zoom === 0` を未計測として
+  // 扱っているためである（病的入力の安全性。周回範囲を求める関数と同じ代わりの処理の方針）。
+  // 最初に計測されたフレームで有限の正の zoom が設定される。
   if (!Number.isFinite(camera.zoom) || camera.zoom <= 0) {
     return camera;
   }
@@ -229,20 +221,19 @@ export function zoomAtCursor(
   return {
     zoom: clampedZoom,
     centerLon: world.lon - (cursor.x - cx) / clampedZoom,
-    // Latitude is NOT periodic (unlike the continuous-scalar centerLon): the
-    // screen-offset term can push the new center past ±90° when zooming at the
-    // top/bottom edge near a pole, scrolling the world off-screen with no recovery.
-    // Bound it to the world's physical [−90, 90] (clampLat — the single latitude
-    // clamp boundary, same role as clampZoom). The cursor invariant still holds for
-    // every in-range gesture; only the pathological past-the-pole case is bounded.
+    // 連続した経度の centerLon と違い、緯度には周期性が無い。
+    // 極付近の画面上下端で拡大縮小すると、画面上の位置ずれの項によって新しい中心が ±90° を超え、
+    // 世界が画面外に出て戻れなくなる恐れがある。そこで世界の物理的な範囲 [−90, 90] に制限する
+    // （clampLat は clampZoom と同じ役割で、緯度の制限境界を 1 か所で定義する）。
+    // 範囲内の操作ではカーソルの不変条件が保たれ、極を超える異常な場合だけが制限される。
     centerLat: clampLat(world.lat + (cursor.y - cy) / clampedZoom),
   };
 }
 
 /**
- * Apply a multiplicative zoom STEP (e.g. one wheel notch = factor 1.1) anchored at
- * the cursor. Thin convenience over {@link zoomAtCursor}; the new target zoom is
- * `camera.zoom * factor` before clamping. Pure.
+ * カーソル位置を基準に、倍率を掛け算で変える 1 段階のズーム（例: ホイール 1 目盛りで factor 1.1）を
+ * 適用する。{@link zoomAtCursor} の薄い補助関数であり、クランプ前の目標倍率は
+ * `camera.zoom * factor` である。純粋関数。
  */
 export function zoomStepAtCursor(
   camera: Camera,
@@ -255,26 +246,24 @@ export function zoomStepAtCursor(
 }
 
 /**
- * The set of ±360° world-turn offsets needed so the wrap-replicated map covers
- * the whole viewport without a gap at the world seam (FR-07 端ラップ表示).
+ * 日付変更線に隙間を作らず表示領域全体を覆うために必要な、±360° の周回オフセットの一覧を返す（FR-07
+ * 端ラップ表示）。
  *
- * Returns an array of INTEGER turn counts (…, -1, 0, +1, …); the caller draws the
- * features/grid/base-map once per turn, each shifted by `turns * 360°` of
- * longitude. The period (360°) is U05's `LONGITUDE_PERIOD` — this unit holds no
- * private period constant (教訓 §4 / spec §連続スカラー経度と端ラップ 単一真実源).
+ * 返り値は整数の周回数（…, -1, 0, +1, …）の配列である。呼び出し側は各周回ごとに、
+ * 地物・経緯線・ベースマップを経度方向に `turns * 360°` だけずらして描画する。
+ * 周期（360°）は U05 の `LONGITUDE_PERIOD` を使い、ここには独自の定数を持たない（教訓 §4 / spec
+ * §連続スカラー経度と端ラップ。1 か所で定義する方針）。
  *
- * The list is computed in ONE pass from the viewport's covered longitude span
- * (no repeated ±360° stepping, so no float累積 — spec §量子化の落とし穴): we find
- * the continuous longitude at the left and right screen edges, divide each by the
- * period to get the bounding turn indices, and enumerate the inclusive integer
- * range. A viewport covering several world turns (deep zoom-out) yields several
- * offsets; one that stays within a single turn yields exactly `[0]` (lesson 5.18:
- * the single-offset, no-crossing case is returned explicitly as length 1, never
- * collapsed away). A degenerate/zero viewport yields `[0]`.
+ * 一覧は、表示領域が覆う経度範囲から 1 回の計算で求める。
+ * ±360° を繰り返し加減しないため、浮動小数点の誤差が蓄積しない（spec §量子化の落とし穴）。
+ * 画面の左端と右端の連続した経度を求め、それぞれを周期で割って境界の周回番号を得て、
+ * 両端を含む整数範囲を列挙する。大きく縮小して複数周を覆う表示領域では複数のオフセットを返す。
+ * 1 周内に収まる場合は `[0]` を明示的に返す。日付変更線をまたがない長さ 1 の配列を空に畳み込まない
+ * （教訓 5.18）。つぶれた表示領域や幅 0 の表示領域では `[0]` を返す。
  *
- * NOTE: this returns turn OFFSETS, not folded longitudes. Display-time
- * normalization of the center longitude itself (FR-12 representative interval)
- * uses U05's `wrapLonDeg`; see {@link representativeCenterLon}.
+ * この関数が返すのは周回オフセットであり、範囲 [-180, 180) に収めた経度ではない。
+ * 表示時に中心経度自体を正規化する場合（FR-12 の代表区間）は、U05 の `wrapLonDeg` を使う
+ * （{@link representativeCenterLon} を参照）。
  */
 export function wrapTurnsForViewport(camera: Camera, viewport: Viewport): number[] {
   if (
@@ -282,31 +271,31 @@ export function wrapTurnsForViewport(camera: Camera, viewport: Viewport): number
     viewport.widthCss <= 0 ||
     !Number.isFinite(camera.zoom) ||
     camera.zoom <= 0 ||
-    // centerLon is a CONTINUOUS scalar (never folded — FR-07), but it must still be
-    // FINITE: a non-finite center makes leftLon/rightLon — and hence minTurn/maxTurn —
-    // non-finite, and the `t += 1` loop below would then never advance past an
-    // infinite `maxTurn`, hanging the render/hit-test frame (病的入力の安全性).
+    // centerLon は連続した経度であり範囲 [-180, 180) に収めない（FR-07）が、有限である必要はある。
+    // 有限でないと leftLon と rightLon、ひいては minTurn と maxTurn も有限でなくなる。
+    // その結果、下の `t += 1` のループが無限大の `maxTurn` を超えられず、描画や当たり判定の
+    // フレームが停止する（病的入力の安全性）。
     !Number.isFinite(camera.centerLon)
   ) {
     return [0];
   }
-  // Continuous longitudes at the left and right screen edges.
+  // 画面の左端と右端における連続した経度。
   const leftLon = screenToWorld({ x: 0, y: 0 }, camera, viewport).lon;
   const rightLon = screenToWorld({ x: viewport.widthCss, y: 0 }, camera, viewport).lon;
 
-  // A base replica drawn at turn `t` shifts every longitude by `t * period`. For
-  // the replica's content (which natively lives in [-180, 180)) to intersect the
-  // covered span [leftLon, rightLon], we need turns spanning the covered range
-  // divided by the period. Compute the inclusive integer turn range once.
+  // 周回数 `t` の複製は、すべての経度を `t * period` だけずらして描画する。
+  // 本来の範囲が [-180, 180) にある複製が表示範囲 [leftLon, rightLon] と交わるには、
+  // 表示範囲を周期で割った区間にまたがる周回数が必要である。
+  // 両端を含む整数の周回範囲を 1 回で計算する。
   const minTurn = Math.floor((leftLon + 180) / LONGITUDE_PERIOD);
   const maxTurn = Math.floor((rightLon + 180) / LONGITUDE_PERIOD);
 
-  // Magnitude guard (病的入力の安全性): the finiteness guard above keeps the bounds
-  // finite, but a finite-yet-huge centerLon (>2^53) makes them exceed safe-integer
-  // precision — where `t += 1` is a no-op and the loop NEVER terminates — and a tiny
-  // zoom over a wide span makes (maxTurn − minTurn) finite but enormous, allocating an
-  // unbounded array each frame. Either way bail to the identity turn [0], the same
-  // safe degenerate fallback this unit already returns for a zero viewport.
+  // 大きさの検査（病的入力の安全性）。上の有限性の検査で境界は有限になるが、
+  // 有限でも巨大な centerLon（2^53 超）では境界が安全な整数の精度を超える。
+  // その場合 `t += 1` が何も変わらないためループが終わらない。
+  // また、極端に小さい倍率で広い範囲を覆う場合は (maxTurn − minTurn) が有限でも巨大になり、
+  // 毎フレーム巨大な配列が確保される。どちらの場合も、幅 0 の表示領域と同じ代わりの値として、
+  // 元の位置の周回 `[0]` を返す。
   if (
     !Number.isSafeInteger(minTurn) ||
     !Number.isSafeInteger(maxTurn) ||
@@ -319,8 +308,8 @@ export function wrapTurnsForViewport(camera: Camera, viewport: Viewport): number
   for (let t = minTurn; t <= maxTurn; t += 1) {
     turns.push(t);
   }
-  // Defensive: an empty range cannot occur for a positive-width viewport (right ≥
-  // left), but never return [] — a frame must draw at least the identity turn.
+  // 安全策。幅が正の表示領域では right ≥ left のため空にはならないが、1 フレームで少なくとも元の
+  // 位置の周回は描画する必要があるため、空配列 `[]` は返さない。
   return turns.length === 0 ? [0] : turns;
 }
 

@@ -1,55 +1,54 @@
-// U19 redraw scheduler — single-rAF throttling (FR-71 / FR-110, NFR 5.1, 受け入れ
-// 基準 5, 技術方針 2.3 / R5).
+// U19 の再描画スケジューラー。単一の rAF による間引きを行う（FR-71、FR-110、NFR 5.1、
+// 受け入れ基準 5、技術方針 2.3 / R5）。
 //
-// High-frequency events (pan/zoom/drag mousemove, time-slider drag) must NOT each
-// trigger an immediate redraw — that would exceed the configured frame rate and
-// burn cost. Instead every source calls `request()`, which sets a SINGLE dirty
-// flag and schedules ONE frame via the injected scheduler; the next frame draws
-// once and clears the flag. N requests within one frame collapse to ONE draw
-// (受け入れ基準 5: 1 フレーム 1 描画). This is the ONE place the throttling unit lives
-// (no double-application elsewhere, 教訓 5.16 の精神).
+// パン・ズーム・ドラッグ中の mousemove や時間スライダーのドラッグなど、高頻度のイベントごとに即座に
+// 再描画してはいけない。設定されたフレームレートを超え、処理負荷が大きくなるためである。
+// 代わりに各発生源が `request()` を呼び、1 つの dirty フラグを立てて、注入されたスケジューラーで 1
+// フレームだけ予約する。次のフレームで 1 回描画し、フラグを消す。
+// 1 フレーム内の N 回の要求は 1 回の描画にまとまる（受け入れ基準 5: 1 フレーム 1 描画）。
+// 間引きの処理はこの 1 か所にだけ置き、ほかの場所で二重に適用しない（教訓 5.16）。
 //
-// The scheduler (requestAnimationFrame in the browser) is INJECTED so the logic
-// is testable in plain Node with a fake scheduler (NFR 5.8). The frame-rate cap
-// (FR-110, 1..60, default 60) is honored by skipping frames whose time since the
-// last draw is below the per-frame budget; a time-CHANGE always draws on the next
-// frame (it is just another `request`, never gated away — FR-71 即時更新).
+// スケジューラー（ブラウザーでは requestAnimationFrame）は外部から注入する。
+// これにより、Node 上で偽のスケジューラーを使ってロジックをテストできる（NFR 5.8）。
+// フレームレート上限（FR-110、1〜60、既定値 60）は、前回描画からの経過時間が 1 フレームあたりの
+// 予算に満たないフレームを見送ることで守る。作中時間の変更も通常の `request()` と同じ扱いであり、
+// 制限で除外せず常に次のフレームで描画する（FR-71 即時更新）。
 
-/** Schedules a callback to run on the next animation frame; returns a handle. */
+/** 次のアニメーションフレームで実行するコールバックを予約し、ハンドルを返す。 */
 export type ScheduleFrame = (cb: (timeMs: number) => void) => number;
-/** Cancels a previously scheduled frame by handle. */
+/** ハンドルを指定して、予約済みのフレームを取り消す。 */
 export type CancelFrame = (handle: number) => void;
 
 export interface FrameSchedulerOptions {
-  /** Draw callback invoked at most once per frame when dirty. */
+  /** 再描画が必要なとき、1 フレームにつき最大 1 回呼ばれる描画コールバック。 */
   readonly draw: () => void;
-  /** The rAF-like scheduler (injected; defaults to requestAnimationFrame). */
+  /** 外部から注入する rAF 相当のスケジューラー。既定値は requestAnimationFrame である。 */
   readonly schedule?: ScheduleFrame;
-  /** The cancel function (injected; defaults to cancelAnimationFrame). */
+  /** 外部から注入する取り消し関数。既定値は cancelAnimationFrame である。 */
   readonly cancel?: CancelFrame;
-  /** Target frames per second (FR-110, clamped to [1, 60]). Default 60. */
+  /** 目標フレームレート（FR-110、範囲 [1, 60] に制限）。既定値は 60 である。 */
   readonly fps?: number;
   /**
-   * Seed for the per-frame-budget accounting (`lastDrawMs`). Defaults to
-   * `Number.NEGATIVE_INFINITY` so a freshly built scheduler always draws its first
-   * frame at once. The redraw wiring (redraw-scheduler.setFps) passes the OUTGOING
-   * scheduler's last-draw time when it rebuilds on a renderFps change, so the new
-   * (possibly lower) budget gates the first post-change frame instead of leaking one
-   * uncapped draw on the boundary (bughunt round-2).
+   * 1 フレームあたりの予算計算に使う `lastDrawMs` の初期値。
+   * 既定値は `Number.NEGATIVE_INFINITY` であり、新しく作ったスケジューラーは必ず最初の
+   * フレームをすぐ描画する。renderFps の変更で再構築するとき、再描画の接続処理
+   * （redraw-scheduler.setFps）は旧スケジューラーの最終描画時刻をこの引数に渡す。
+   * これにより、変更直後の最初のフレームにも新しい上限（より低くなった可能性がある予算）が
+   * 適用され、境界で上限なしの描画が 1 回漏れるのを防ぐ（bughunt round-2）。
    */
   readonly initialLastDrawMs?: number;
 }
 
 /**
- * 1 コマの間隔（FR-110）に満たなくても、間隔どおりに届いたと読む幅（ms）。
+ * 1 フレームの間隔（FR-110）に満たなくても、間隔どおりに到達したとみなす許容幅（ms）。
  *
- * 画面の更新の時刻は揺れる。60Hz の画面の 16.6ms の回を、上限 60 の 16.667ms に届かないとして
- * 見送ると、描くのは次の回（33ms 後）になる。揺れより広く、上限 60 で 75Hz の画面の
- * 1 回（13.3ms）を通すほどには広くない値にする。
+ * 画面の更新時刻には揺れがある。60Hz の画面における 16.6ms の回を、上限 60 の間隔 16.667ms に
+ * 届かないとして見送ると、実際の描画は次の回（33ms 後）まで遅れる。
+ * 揺れよりは広く、かつ上限 60 で 75Hz の画面の 1 回分（13.3ms）までは通過させない値にする。
  */
 export const FRAME_JITTER_MS = 2;
 
-/** Clamp the configured fps into FR-110's [1, 60] range (default 60 when invalid). */
+/** 設定された fps を FR-110 の範囲 [1, 60] に制限する。値が不正な場合は 60 を返す。 */
 export function clampFps(fps: number | undefined): number {
   if (fps === undefined || !Number.isFinite(fps)) return 60;
   if (fps < 1) return 1;
@@ -58,10 +57,9 @@ export function clampFps(fps: number | undefined): number {
 }
 
 /**
- * A redraw scheduler that collapses many `request()` calls into one draw per
- * frame and respects the FR-110 frame-rate cap. Not pure (it holds the dirty flag
- * and the last-draw time), but every effect goes through the injected scheduler so
- * tests drive frames deterministically.
+ * 複数回の `request()` 呼び出しを 1 フレーム 1 描画にまとめ、FR-110 のフレームレート上限を守る再
+ * 描画スケジューラー。dirty フラグと最終描画時刻を保持するため純粋関数ではないが、
+ * すべての副作用は注入されたスケジューラーを通るため、テストでフレームを決定論的に駆動できる。
  */
 export class FrameScheduler {
   private readonly draw: () => void;
@@ -72,7 +70,7 @@ export class FrameScheduler {
   private dirty = false;
   private handle: number | null = null;
   private lastDrawMs: number;
-  /** Number of actual draws performed (test/instrumentation, 受け入れ基準 5). */
+  /** 実際に実行された描画回数。テストおよび計測用（受け入れ基準 5）。 */
   private drawCount = 0;
 
   constructor(options: FrameSchedulerOptions) {
@@ -90,68 +88,66 @@ export class FrameScheduler {
   }
 
   /**
-   * The timestamp (ms) of the most recent draw, or `Number.NEGATIVE_INFINITY` if no
-   * draw has happened yet. The redraw wiring carries this across a renderFps rebuild
-   * so the new budget governs from the first frame (bughunt round-2).
+   * 直近の描画時刻（ms）。まだ 1 回も描画していない場合は `Number.NEGATIVE_INFINITY` を返す。
+   * renderFps の変更に伴う再構築では、新しい予算を最初のフレームから適用するため、
+   * 再描画の接続処理がこの値を引き継ぐ（bughunt round-2）。
    */
   get lastDraw(): number {
     return this.lastDrawMs;
   }
 
   /**
-   * Request a redraw. Sets the dirty flag and schedules a single frame if one is
-   * not already pending. Calling this N times before the next frame results in ONE
-   * scheduled frame (受け入れ基準 5). A time-change calls this like any other source,
-   * so FR-71 即時更新 is honored on the next frame.
+   * 再描画を要求する。dirty フラグを立て、予約済みのフレームが無ければ 1 フレームだけ予約する。
+   * 次のフレームまでに N 回呼んでも、予約されるフレームは 1 回だけである（受け入れ基準 5）。
+   * 作中時間の変更も他の発生源と同じくこのメソッドを呼ぶため、FR-71 の即時更新は次のフレームで
+   * 反映される。
    */
   request(): void {
     this.dirty = true;
-    if (this.handle !== null) return; // a frame is already pending — coalesce.
+    if (this.handle !== null) return; // 予約済みのフレームがあるためまとめる。
     this.handle = this.schedule((t) => this.onFrame(t));
   }
 
-  /** The number of actual draws performed so far (1 フレーム 1 描画 の検証用). */
+  /** これまでに実行された実際の描画回数（1 フレーム 1 描画 の検証用）。 */
   get drawsPerformed(): number {
     return this.drawCount;
   }
 
-  /** Whether a redraw is currently pending. */
+  /** 再描画が現在待機中かどうか。 */
   get isDirty(): boolean {
     return this.dirty;
   }
 
   /**
-   * Draw NOW if a frame is pending, bypassing the FR-110 per-frame cap, and cancel
-   * the scheduled frame so it does not draw a SECOND time (受け入れ基準 5: 1 フレーム
-   * 1 描画 is preserved — the pending draw is honoured exactly once, just earlier).
+   * 待機中のフレームがあれば、FR-110 のフレームレート上限を迂回して今すぐ描画する。
+   * 同時に予約済みのフレームを取り消し、二重描画を防ぐ。実行時期が早まるだけで待機中の描画は 1
+   * 回だけ行われるため、受け入れ基準 5 の「1 フレーム 1 描画」は保たれる。
+   * 待機中のフレームが無ければ何もしない。
    *
-   * WHY (bughunt round-2 — stale-frame hit-test window): the map hit-test reads LIVE
-   * store state + the live camera, but the redraw is throttled, so when the cap is
-   * holding a frame back the store has advanced while the pixels still show the OLD
-   * frame. A pointerdown in that gap resolves against the NEW set while the user aims
-   * at the OLD drawing (『見える ≠ 掴める』). The composition root drains the scheduler
-   * synchronously before processing a pointerdown so `drawn == state` at the instant
-   * of the hit-test, restoring the clip ⊇ draw ⊇ hit (= current state) invariant the
-   * hit-test is built on. This is the SAME single draw closure the frame would have
-   * run (no second paint rule, 教訓 5.16) — only the timing changes.
+   * 理由（bughunt round-2、古いフレームに対する当たり判定の発生）: 地図の当たり判定は現在のストア
+   * 状態と現在のカメラを読むが、再描画は間引かれる。そのため上限でフレームが保留されている間は、
+   * ストアが進んでいるのに画面には古いフレームが表示される。
+   * この隙間に pointerdown が起きると、利用者は古い描画を狙っているのに新しい集合に対して判定される
+   * （「見える ≠ 掴める」）。合成ルートは pointerdown を処理する前にスケジューラーを同期的に
+   * 消化し、当たり判定の時点で描画内容と状態を一致させる。
+   * これにより当たり判定の前提である `clip ⊇ draw ⊇ hit (= current state)` の不変条件を保つ。
+   * 実行するのは通常のフレームと同じ単一の描画クロージャーであり、別の描画規則は持たない
+   * （教訓 5.16）。変わるのは実行のタイミングだけである。
    *
-   * The cap accounting stays honest: `lastDrawMs` is advanced to the supplied `nowMs`
-   * (a `performance.now()`-style timestamp from the caller) so a frame scheduled
-   * immediately after a flush is still gated by the per-frame budget from THIS draw,
-   * never double-drawing within one budget window. A no-op when nothing is pending.
+   * 上限の計算も正しく維持する。呼び出し側から `performance.now()` 形式の `nowMs` を受け取り、
+   * `lastDrawMs` をその値へ進める。これにより flush 直後に予約されたフレームも今回の描画を
+   * 起点とした予算で制限され、1 予算期間内に二重描画しない。
    *
-   * ROOT FIX (bughunt round-2 — flush 時刻が rAF タイムスタンプと別基準だと描画ハング):
-   * `nowMs` MUST share the rAF time origin that `onFrame` compares against (i.e. a
-   * `performance.now()`-style value), because the cap gate does `timeMs - lastDrawMs`.
-   * If a caller passed an epoch-based `Date.now()` value here (when `performance.now`
-   * is unavailable), `lastDrawMs` would become ~1.7e12 while the next rAF `timeMs` is a
-   * small origin-relative ms — the difference is hugely negative, so every subsequent
-   * `onFrame` fails the gate and reschedules forever, and the map NEVER repaints. To
-   * make that mistake impossible at the boundary, `nowMs` is now OPTIONAL: when the
-   * caller has no rAF-compatible clock it omits it, and we draw WITHOUT touching
-   * `lastDrawMs` — the existing (rAF-basis or -Infinity) value keeps `onFrame`'s
-   * comparison valid, trading at most one un-gated post-flush frame for correctness
-   * (never a hang). A no-op when nothing is pending.
+   * 根本修正（bughunt round-2、flush 時刻が rAF タイムスタンプと別基準だと描画が停止する問題）:
+   * 上限の判定は `timeMs - lastDrawMs` で行うため、`nowMs` は `onFrame` が比較対象にする rAF の時刻
+   * 基準と同じ `performance.now()` 形式の値でなければならない。
+   * `performance.now` が使えない環境で呼び出し側がエポック基準の `Date.now()` を渡すと、
+   * `lastDrawMs` が約 1.7e12 になる。一方、次の rAF の `timeMs` は起動起点からの小さな
+   * 値であるため、差が極端に大きな負の値となり、以降のすべての `onFrame` が判定に通らず再予約を
+   * 続け、地図が二度と再描画されなくなる。この誤用を境界で防ぐため、`nowMs` は省略可能にした。
+   * 呼び出し側に rAF と互換の時計が無い場合は `nowMs` を省略する。
+   * その場合は `lastDrawMs` を更新せずに描画し、既存の rAF 基準の値または -Infinity を保つことで
+   * `onFrame` の比較を有効に保つ。最大 1 回の制限外描画を許容する代わりに、描画の停止を防ぐ。
    */
   flush(nowMs?: number): void {
     if (this.handle !== null) {
@@ -160,15 +156,15 @@ export class FrameScheduler {
     }
     if (!this.dirty) return;
     this.dirty = false;
-    // Only advance the budget clock when the caller supplied an rAF-basis timestamp.
-    // Omitting it leaves lastDrawMs on the same time origin onFrame uses, so the cap
-    // gate can never be poisoned by a foreign (epoch) value ⇒ no draw-hang.
+    // 呼び出し側が rAF 基準の時刻を渡したときだけ、予算計算用の時刻を進める。
+    // 省略時は `lastDrawMs` が `onFrame` と同じ時刻基準のまま残るため、エポック基準の値が混入して
+    // 描画が停止することを防げる。
     if (nowMs !== undefined) this.lastDrawMs = nowMs;
     this.drawCount += 1;
     this.draw();
   }
 
-  /** Cancel any pending frame and clear the dirty flag (teardown). */
+  /** 破棄処理として、予約済みのフレームを取り消し、dirty フラグを消す。 */
   dispose(): void {
     if (this.handle !== null) {
       this.cancel(this.handle);
@@ -180,16 +176,17 @@ export class FrameScheduler {
   private onFrame(timeMs: number): void {
     this.handle = null;
     if (!this.dirty) return;
-    // FR-110 cap: if we are ahead of the per-frame budget, reschedule rather than
-    // draw twice within one budget window. The dirty flag stays set.
+    // FR-110 の上限判定。1 フレームあたりの予算より早い場合は描画せず、再予約する。
+    // dirty フラグは立てたままにする。
     const lateMs = timeMs - this.lastDrawMs - this.minFrameMs;
     if (lateMs < -FRAME_JITTER_MS) {
       this.handle = this.schedule((t) => this.onFrame(t));
       return;
     }
     this.dirty = false;
-    // 揺れを超えて遅れた分は、次の間隔から差し引く。画面の更新の間隔が上限の間隔で割り切れない
-    // とき（144Hz に上限 60）も、描く回数が上限に届く。1 コマより遅れたら数え直す。
+    // 許容幅を超えて遅れた分は、次の間隔から差し引く。画面の更新間隔が上限の間隔で割り切れない場合
+    // （144Hz で上限 60 など）でも、描画回数が上限に届くようになる。
+    // 1 フレーム以上遅れた場合は時刻を数え直す。
     this.lastDrawMs =
       lateMs > FRAME_JITTER_MS && lateMs < this.minFrameMs
         ? this.lastDrawMs + this.minFrameMs

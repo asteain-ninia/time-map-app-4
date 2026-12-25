@@ -1,241 +1,229 @@
-// The `MapRenderer` interface — the layer-crossing contract that decouples the
-// callers (UI / session state) from the concrete drawing backend (U17,
-// 技術方針 2.4 / R1, 開発ガイド §5.33 両側テストで固定).
+// `MapRenderer` インターフェースは、呼び出し側（UI やセッション状態）と具体的な描画バックエンドを
+// 分離する層間の規約である（U17、技術方針 2.4 / R1、開発ガイド §5.33 の両側テストで固定）。
 //
-// PURPOSE (spec §目的 1): abstract the drawing layer so that, if the default
-// Canvas 2D backend misses a performance target by measurement, a WebGL backend
-// can be swapped in WITHOUT changing the domain / UI / state (the R1退避路). To
-// keep that promise the contract is expressed only in renderer-INDEPENDENT terms:
-//   - it exposes NO `CanvasRenderingContext2D` (or any Canvas-only type);
-//   - the draw input is a declarative BATCH (world coordinates + visual
-//     attributes), so the same batch yields the same look on any backend;
-//   - hit-testing is expressed via the shared world↔screen transform, the SAME
-//     transform used for drawing (教訓 5.29: one transform for all paths, so
-//     "drawn here ⇒ hit here" can never diverge).
+// 目的（仕様書 §目的 1）: 描画層を抽象化し、既定の Canvas 2D バックエンドが計測で性能目標に
+// 達しなかった場合に、ドメイン・UI・状態を変更せずに WebGL バックエンドへ差し替えられるようにする
+// （R1 退避路）。この前提を保つため、規約は描画方式に依存しない要素だけで表現する。
+// - `CanvasRenderingContext2D` など Canvas 専用の型を公開しない。
+// - 描画入力は世界座標と表示属性を宣言した描画バッチとし、どのバックエンドでも同じ見た目を得る。
+// - 当たり判定は描画と同じ世界座標と画面座標の相互変換で表す。
+//   全経路で同じ変換を使うため、描画位置と判定位置がずれない（教訓 5.29）。
 //
-// SCOPE (spec §やること / §やらないこと): this is the CONTRACT plus the minimal
-// batch/hit-test shapes. The business drawing (auto-color, selection feedback,
-// edge-slide, hole transparency, per-type label visibility) and the geometric
-// hit-test predicates (point-in-polygon, nearest-vertex) are LATER units that
-// build a batch / use this transform — they are deliberately out of scope here.
+// 範囲（仕様書 §やること / §やらないこと）: ここでは規約と最小限の描画バッチ・当たり判定の型だけを
+// 定義する。業務側の描画（自動配色、選択表示、エッジ滑り、穴の透過、種別ごとのラベル表示）や幾何
+// 的な当たり判定（点の内外判定、最近傍頂点の探索）は別の部分で実装し、この描画バッチの構築や変換の
+// 利用を行う。ここでは意図的に対象外とする。
 
 import type { Camera, Viewport, ZoomRange } from './camera';
 import type { ScreenPoint, WorldPoint } from './vtransform';
 
-// --- Batch: the declarative description of one frame -------------------------
+// --- 描画バッチ: 1 フレーム分の宣言的な記述 ---------------------------------
 //
-// A batch is "what to draw", in WORLD coordinates plus SCREEN-space sizes. The
-// renderer transforms positions with the current camera but keeps sizes fixed in
-// screen space (FR-17): position moves with zoom, size does not. The size fields
-// (radiusPx / widthPx / fontPx) are the SINGLE place a size is declared, so a
-// point, a line and a label cannot each invent their own zoom-dependent size
-// (教訓 §4 単一真実源, spec §一定サイズ表示).
+// 描画バッチは、何を描くかを世界座標と画面座標のサイズで表現したものである。
+// レンダラーは現在のカメラで位置を変換するが、サイズは画面座標で固定する（FR-17）。
+// 拡大・縮小しても位置は動くがサイズは変わらない。サイズの項目（`radiusPx`、`widthPx`、
+// `fontPx`）はここだけで決めるため、点情報・線情報・ラベルがそれぞれズーム依存のサイズを独自に
+// 定義できない（教訓 §4、仕様書 §一定サイズ表示）。
 
-/** A point feature drawn at a constant on-screen radius (FR-17). */
+/** 画面上の一定の半径で描画する点情報（FR-17）。 */
 export interface PointPrimitive {
   readonly kind: 'point';
-  /** World position; transformed by the camera each frame. */
+  /** 世界座標の位置。毎フレーム、カメラで画面座標に変換される。 */
   readonly at: WorldPoint;
-  /** Constant on-screen radius in CSS pixels (NOT derived from zoom). */
+  /** CSS ピクセル単位の画面上で一定の半径。ズーム率からは算出しない。 */
   readonly radiusPx: number;
-  /** Fill color (CSS color string; business coloring is a later unit's input). */
+  /** 塗り色を表す CSS の色文字列。業務上の配色は別の部分から渡す。 */
   readonly fill: string;
 }
 
-/** A polyline drawn at a constant on-screen stroke width (FR-17). */
+/** 画面上の一定の線幅で描画する折れ線（FR-17）。 */
 export interface LinePrimitive {
   readonly kind: 'line';
-  /** World-space vertices (continuous-scalar longitudes); positions transform. */
+  /** 世界座標の頂点列。経度は連続した値とし、各位置はカメラで変換される。 */
   readonly points: readonly WorldPoint[];
-  /** Constant on-screen stroke width in CSS pixels (NOT derived from zoom). */
+  /** CSS ピクセル単位の画面上で一定の線幅。ズーム率からは算出しない。 */
   readonly widthPx: number;
   readonly stroke: string;
   /**
-   * OPTIONAL dash pattern in CSS px — `[dash, gap, …]`, the Canvas `setLineDash`
-   * convention (FR-82 点線アウトライン: the 頂点選択コンテキスト地物 is outlined with a
-   * DASHED stroke so it reads as a different selection state from the solid active
-   * highlight). Screen-fixed like `widthPx`: the segment lengths are CSS px and are
-   * never multiplied by zoom (FR-17), so the dash rhythm is identical at every scale.
+   * 任意の破線パターン。CSS ピクセル単位の `[dash, gap, …]` で指定し、Canvas の `setLineDash` の
+   * 規約に従う。頂点選択コンテキストの地物を破線で縁取り、実線のアクティブハイライトとは異なる選択
+   * 状態として見せるために使う（FR-82 点線アウトライン）。
+   * `widthPx` と同じく画面座標で固定し、ズーム率を掛けない（FR-17）。
+   * そのため、どの縮尺でも破線の間隔は同じになる。
    *
-   * Undefined ⇒ a SOLID stroke, i.e. exactly the previous pixels for every existing
-   * line (教訓 5.18: the absent value is a named default, not a special case). The
-   * backend must RESTORE the solid state after the stroke so the pattern cannot leak
-   * into the next primitive of the same frame.
+   * 未指定の場合は実線になり、既存のすべての線と同じ描画結果になる。
+   * 未指定は特別な分岐ではなく既定値として扱う（教訓 5.18）。
+   * 同じフレーム内の次の描画要素に影響しないよう、バックエンドは描画後に必ず実線の状態へ戻すこと。
    */
   readonly dashPx?: readonly number[];
 }
 
 /**
- * A filled polygon ring. Its FILL scales with the map (position transform), which
- * is correct: FR-17 fixes the size of points / line widths / label fonts, NOT the
- * area of a filled region (開発ガイド §5.25: do not widen FR-17 beyond its named
- * targets). Stroke width, when present, is screen-fixed like a line.
+ * 塗りつぶしたポリゴンのリング。塗り領域は位置変換に従って地図とともに拡大・縮小する。
+ * FR-17 がサイズを固定するのは点・線幅・ラベルのフォントであり、塗り領域の面積ではないため、
+ * この挙動が正しい（開発ガイド §5.25）。枠線がある場合の線幅は、線と同様に画面座標で固定する。
  */
 export interface PolygonPrimitive {
   readonly kind: 'polygon';
-  /** Outer ring world vertices; positions transform with the camera. */
+  /** 外周リングの世界座標の頂点列。位置はカメラで変換される。 */
   readonly ring: readonly WorldPoint[];
   readonly fill: string;
-  /** Optional outline; its width is screen-fixed in CSS pixels when present. */
+  /** 任意の枠線色。指定した場合の線幅は CSS ピクセル単位で画面座標に固定する。 */
   readonly stroke?: string;
   readonly strokeWidthPx?: number;
 }
 
 /**
- * A filled polygon WITH holes and enclaves (FR-20 / FR-21). This is the primitive
- * the feature layer (U19) emits for面情報: a list of CLOSED rings where index 0 of
- * every piece is a territory (filled) ring and the rest are holes (cut out).
+ * 穴や飛び地を含む塗りつぶしポリゴン（FR-20、FR-21）。地物層（U19）が面情報に対して出力する描画
+ * 要素である。閉じたリングの配列で、各要素の先頭（添字 0）が領土リング、残りが穴リングを表す。
  *
- * The renderer fills with the EVEN-ODD rule so a hole punched inside a territory
- * is透過 (no fill) and a territory nested inside a hole (an enclave) is filled
- * again — exactly the交互 alternation FR-24 fixes, achieved by the fill rule, with
- * NO per-ring color difference and NO artificial connector line (FR-21). All
- * territory rings of one面情報 share one `fill`/`stroke` so a飛び地 is never
- * recolored (FR-101). Stroke width is screen-fixed like a line (FR-17).
+ * レンダラーは偶奇規則で塗りつぶす。これにより、領土内の穴は透過して塗りなしになり、
+ * 穴の中の領土（飛び地）は再び塗りつぶされる。FR-24 が定める階層の交互構造を塗り規則だけで実現し、
+ * リングごとの色分けや人工的な接続線を使わない（FR-21）。
+ * 1 つの面情報に属する領土リングはすべて同じ `fill` と `stroke` を共有するため、
+ * 飛び地で色が変わらない（FR-101）。枠線の幅は線と同様に画面座標で固定する（FR-17）。
  *
- * `pieces` mirrors the domain `GeoMultiPolygon` shape (piece = [outer, ...holes])
- * but is held as plain `WorldPoint` rings so the renderer stays domain-agnostic.
+ * `pieces` はドメインの `GeoMultiPolygon`（各要素が `[外周, ...穴]`）と同じ構造だが、
+ * レンダラーをドメインに依存させないため、単純な `WorldPoint` のリング列として保持する。
  */
 export interface PolygonShapePrimitive {
   readonly kind: 'shape';
-  /** Each piece: index 0 = territory outer ring, indices 1.. = hole rings. */
+  /** 各要素の配列は、添字 0 が領土の外周リング、添字 1 以降が穴リングを表す。 */
   readonly pieces: readonly (readonly (readonly WorldPoint[])[])[];
   readonly fill: string;
-  /** Optional outline; screen-fixed width in CSS px when present. */
+  /** 任意の枠線色。指定した場合の線幅は CSS ピクセル単位で画面座標に固定する。 */
   readonly stroke?: string;
   readonly strokeWidthPx?: number;
 }
 
 /**
- * A grid line (lat/lon graticule) drawn at a constant on-screen width.
+ * 画面上の一定の線幅で描画する経緯線の線分。
  *
- * `wrap` opts OUT of the renderer's ±360° turn-loop (FR-07): the grid layer already
- * enumerates meridians across the FULL continuous viewport span (so the graticule
- * is self-tiled across the seam). Re-tiling it would re-issue every line/label once
- * per world turn — O(turns²) path work at deep zoom-out AND, because grid strokes
- * are translucent (FR-109 opacity), drawing the same pixels N times COMPOUNDS the
- * alpha and darkens the grid (Codex high #2). `wrap === false` ⇒ draw exactly once
- * at offset 0; omitted/`true` ⇒ the renderer tiles it like a feature primitive.
+ * `wrap` を指定すると、レンダラーの ±360° の周回ループによる複製を無効にできる（FR-07）。
+ * 経緯線層は表示領域の連続した全範囲にわたって経線をすでに列挙しており、日付変更線をまたいで自己
+ * 展開済みである。レンダラー側でさらに複製すると、1 周ごとに全線分とラベルが重複描画され、
+ * 大きく縮小した際に O(周回数²) のパス処理が発生する。さらに経緯線は半透明（FR-109 の不
+ * 透明度）であるため、同じ画素を N 回重ねると不透明度が重なって線が濃くなる（Codex high #2）。
+ * `wrap === false` の場合はオフセット 0 で 1 回だけ描画し、未指定または `true` の場合は地物の描画
+ * 要素と同様に周回複製する。
  */
 export interface GridLinePrimitive {
   readonly kind: 'gridline';
   readonly points: readonly WorldPoint[];
   readonly widthPx: number;
   readonly stroke: string;
-  /** Opt out of the seam turn-loop when the primitive is already continuous-tiled. */
+  /** すでに連続範囲で展開済みの場合に、日付変更線をまたぐ周回複製を無効にする指定。 */
   readonly wrap?: boolean;
 }
 
 /**
- * An EDIT HANDLE marker (FR-87 / HB3-9): a vertex or edge-midpoint grab target for
- * the SELECTED feature, drawn at a CONSTANT on-screen size (FR-17 — `radiusPx` is
- * never multiplied by zoom, exactly like a {@link PointPrimitive}). It is a distinct
- * primitive KIND (not reused as a point) so the editing overlay reads as its own
- * layer and a behavioural E2E can count "handle" primitives separately from feature
- * points (観測フック __E2E__: primitive 種別カウント handle|label|preview|shape).
+ * 編集ハンドル（FR-87、HB3-9）。選択中の地物の頂点または辺の中点を操作するための目印で、
+ * {@link PointPrimitive} と同様に画面上の一定サイズで描画する（FR-17、`radiusPx` にズーム率を
+ * 掛けない）。編集用の重ね合わせを独立した層として扱い、振る舞いの E2E テストで地物の点とハンドルの
+ * 描画要素数を別々に数えられるようにするため、`point` を再利用せず専用の種別としている（観測フック
+ * `__E2E__` の種別カウント `handle|label|preview|shape`）。
  *
- * `shape` distinguishes a VERTEX handle (move / delete target) from an EDGE-midpoint
- * handle (add-a-new-vertex target, FR-87); the renderer draws the two differently
- * (filled disc vs hollow square) so the user can tell them apart, but the size is the
- * SAME screen-fixed source as every other marker (教訓 5.30 単一サイズ源).
+ * `shape` は頂点ハンドル（移動・削除の対象）と辺の中点ハンドル（新規頂点追加の対象、
+ * FR-87）を区別する。レンダラーは両者を塗りつぶした円と中空の四角で描き分けて利用者が
+ * 識別できるようにするが、サイズは他のマーカーと同じ画面固定の値を使う（教訓 5.30）。
  */
 export interface HandlePrimitive {
   readonly kind: 'handle';
-  /** World position (vertex coordinate / edge midpoint); transformed each frame. */
+  /** 世界座標の位置（頂点座標または辺の中点）。毎フレーム変換される。 */
   readonly at: WorldPoint;
-  /** Constant on-screen radius in CSS pixels (NOT derived from zoom, FR-17). */
+  /** CSS ピクセル単位の画面上で一定の半径。ズーム率からは算出しない（FR-17）。 */
   readonly radiusPx: number;
-  /** Fill color for the handle marker. */
+  /** ハンドルの塗り色。 */
   readonly fill: string;
-  /** Outline color for the handle marker (so it reads on any base color). */
+  /** ハンドルの枠線色。どの背景色の上でも識別できるようにする。 */
   readonly stroke: string;
-  /** Outline width in CSS px (screen-fixed, FR-17). */
+  /** CSS ピクセル単位の枠線幅。画面座標で固定する（FR-17）。 */
   readonly strokeWidthPx: number;
-  /** Which structural element this handle targets (FR-87). */
+  /** このハンドルが操作対象とする要素の種別（FR-87）。 */
   readonly handleKind: 'vertex' | 'edge';
   /**
-   * FR-80 / FR-82 選択ハイライト: an OPTIONAL concentric ring stroked OUTSIDE the handle
-   * marker. It is deliberately a SEPARATE channel from `fill`, because `fill` already
-   * carries the FR-30 共有頂点 distinction — replacing the fill to show "selected" would
-   * destroy the "shared" information, and a vertex can be BOTH. Composing an outer ring
-   * over an unchanged fill keeps both facts readable at once (共有∧選択). Undefined ⇒ no
-   * ring (the ordinary, unselected handle — unchanged pixels).
+   * ハンドルの外側に描く任意の同心リング（FR-80、FR-82 選択ハイライト）。
+   * `fill` はすでに共有頂点の区別を表している（FR-30）。選択状態を `fill` の置き換えで表すと共有
+   * 情報が失われるが、頂点は共有かつ選択中になりうる。そのため、リングを `fill` とは別の表現として
+   * 外側に重ね、両方の状態を同時に読めるようにしている。未指定の場合はリングを描かず、
+   * 通常の未選択ハンドルと同じ描画結果になる。
    */
   readonly ring?: HandleRing;
 }
 
 /**
- * The screen-fixed selection RING around a handle (FR-82). `radiusPx` is the ring's own
- * CSS-px radius (larger than the handle's `radiusPx`, so it never over-paints the fill);
- * it is NOT multiplied by zoom (FR-17), exactly like every other handle measurement.
+ * ハンドルの周囲に描く画面座標で固定された選択リング（FR-82）。
+ * `radiusPx` はリング自体の CSS ピクセル単位の半径であり、ハンドルの `radiusPx` より大きくして
+ * 塗りを覆わないようにする。他のハンドル寸法と同様に、ズーム率は掛けない（FR-17）。
  */
 export interface HandleRing {
-  /** Ring radius in CSS px (screen-fixed, FR-17). Strictly greater than the handle's. */
+  /**
+   * CSS ピクセル単位のリングの半径。画面座標で固定し（FR-17）、ハンドルの半径より大きい値にする。
+   */
   readonly radiusPx: number;
-  /** Ring stroke color (the category hue: selected vs. dragging). */
+  /** リングの線色。選択中かドラッグ中かの種別を表す。 */
   readonly stroke: string;
-  /** Ring stroke width in CSS px (screen-fixed, FR-17). */
+  /** CSS ピクセル単位のリングの線幅。画面座標で固定する（FR-17）。 */
   readonly widthPx: number;
 }
 
-/** A text label anchored at a world point, drawn at a constant on-screen font px (FR-17). */
+/** 世界座標に配置し、画面上で一定のフォントサイズ（px）で描画するテキストラベル（FR-17）。 */
 export interface LabelPrimitive {
   readonly kind: 'label';
   readonly at: WorldPoint;
   readonly text: string;
-  /** Constant on-screen font size in CSS pixels (NOT derived from zoom). */
+  /** CSS ピクセル単位の画面上で一定のフォントサイズ。ズーム率からは算出しない。 */
   readonly fontPx: number;
   readonly fill: string;
   /**
-   * Optional contrasting outline color drawn UNDER the fill (HB3-26): a label over a
-   * same-colored fill is invisible, so a halo (e.g. a light stroke behind dark text)
-   * keeps it legible over any background. Undefined ⇒ no halo (grid labels opt out).
+   * 文字の下に描く任意の縁取り色（HB3-26）。同色の塗りの上ではラベルが見えなくなるため、
+   * 暗い文字の背後に明るい縁取りを描くなどして、どの背景色でも読めるようにする。
+   * 未指定の場合は縁取りを描かない（経緯線ラベルでは指定しない）。
    */
   readonly halo?: string;
   /**
-   * Screen-space nudge (CSS px) applied to the PROJECTED anchor before the text is
-   * drawn (V1 判読性). Screen-fixed like `fontPx` (FR-17): it is added after the world→
-   * screen transform, so it never scales with zoom. This is what lets a graticule label
-   * sit BESIDE / BELOW its own line instead of on top of it, and lets the ±90° parallel
-   * labels be clamped back inside the canvas. Undefined ⇒ `{x:0, y:0}` — the anchor
-   * itself, i.e. the original behaviour for every feature label (教訓 5.18: the absent
-   * value is a named default, not a special case).
+   * 文字を描く前に投影後の基準点へ加える画面座標上のずらし量（CSS ピクセル単位、V1 判読性）。
+   * `fontPx` と同様に画面座標で固定する（FR-17）。世界座標から画面座標への変換後に加算するため、
+   * ズームで拡大・縮小しない。これにより、経緯線ラベルを線の上ではなく横や下に配置したり、
+   * ±90° の緯線ラベルをキャンバス内に収まるよう補正したりできる。
+   * 未指定の場合は `{x:0, y:0}` として基準点そのものに描画し、既存の地物ラベルと同じ挙動になる。
+   * 未指定は特別な分岐ではなく既定値として扱う（教訓 5.18）。
    */
   readonly offsetPx?: { readonly x: number; readonly y: number };
   /**
-   * Horizontal text anchoring. Undefined ⇒ `'left'`, the Canvas 2D default, so an
-   * existing label's pixels are unchanged. Grid meridian labels use `'center'` so the
-   * number reads as centred on its own meridian.
+   * 文字の水平方向の基準位置。未指定の場合は Canvas 2D の既定値である `'left'` となり、
+   * 既存ラベルの描画結果は変わらない。経線ラベルでは `'center'` を指定し、数値が経線の中央に
+   * 来るようにする。
    */
   readonly align?: CanvasTextAlign;
   /**
-   * Vertical text anchoring. Undefined ⇒ `'alphabetic'`, the Canvas 2D default. Declared
-   * explicitly by the renderer (rather than inherited from whatever ran before) so the
-   * placement is deterministic frame to frame.
+   * 文字の垂直方向の基準位置。未指定の場合は Canvas 2D の既定値である `'alphabetic'` となる。
+   * 直前の描画状態を引き継いでフレームごとに配置が変わるのを防ぐため、レンダラーが明示的に
+   * 設定する。
    */
   readonly baseline?: CanvasTextBaseline;
   /**
-   * Opt out of the seam turn-loop (see {@link GridLinePrimitive.wrap}). Grid labels
-   * are anchored at continuous-span longitudes already, so re-tiling would stack
-   * duplicate text and (for translucent labels) compound alpha (Codex high #2).
+   * 日付変更線をまたぐ周回複製を無効にする指定。{@link GridLinePrimitive.wrap} を参照。
+   * 経緯線ラベルはすでに連続範囲の経度に配置されているため、複製すると文字が重複し、
+   * 半透明ラベルでは不透明度が重なる（Codex high #2）。
    */
   readonly wrap?: boolean;
 }
 
 /**
- * A base-map image to draw under everything, spanning a world rectangle. The
- * renderer wrap-replicates it across the seam like every other primitive (FR-07).
- * The image SOURCE acquisition/validation belongs to a later unit (spec §やらない
- * こと); the renderer only paints a supplied image at supplied world bounds.
+ * 最背面に世界座標の矩形として描画するベースマップ画像。
+ * レンダラーは他の描画要素と同様に日付変更線をまたいで周回複製する（FR-07）。
+ * 画像の取得と検証は別の部分が担い（仕様書 §やらないこと）、レンダラーは渡された画像を指定された
+ * 世界座標の範囲に描くだけである。
  */
 export interface BaseMapPrimitive {
   readonly kind: 'basemap';
-  /** Opaque image source the backend can paint (e.g. an ImageBitmap/HTMLImage). */
+  /** バックエンドが描画できる画像ソース（`ImageBitmap` や `HTMLImage` など）。 */
   readonly image: CanvasImageSource;
-  /** World longitude of the image's left/right edges (continuous scalar). */
+  /** 画像の左端と右端の世界座標の経度（連続した経度）。 */
   readonly lonWest: number;
   readonly lonEast: number;
-  /** World latitude of the image's top/bottom edges. */
+  /** 画像の上端と下端の世界座標の緯度。 */
   readonly latNorth: number;
   readonly latSouth: number;
 }
@@ -251,80 +239,85 @@ export type DrawPrimitive =
   | BaseMapPrimitive;
 
 /**
- * One frame's worth of primitives, drawn back-to-front in the declared order.
- * The arrays are explicit (an empty `primitives` is a real, valid empty frame —
- * 教訓 5.18 — drawn as a cleared surface, never skipped by a falsy short-circuit).
+ * 1 フレーム分の描画要素。配列に並んだ順に背面から前面へ描画する。
+ * 空の `primitives` も有効な空フレームとして扱い（教訓 5.18）、falsy 判定で省略せず画面を消去した
+ * 状態で描画する。
  */
 export interface RenderBatch {
   readonly primitives: readonly DrawPrimitive[];
 }
 
-// --- Hit-test contract ------------------------------------------------------
+// --- 当たり判定の規約 -------------------------------------------------------
 //
-// This unit defines the SHAPE and the transform-backed minimum; feature-level
-// hit predicates (point-in-polygon, nearest vertex, selection priority) are a
-// later unit that consumes `worldAt` + the shared transform (spec §やらないこと).
+// ここでは結果の型と、座標変換に基づく最小限の契約だけを定義する。
+// 地物単位の判定（点の内外判定、最近傍頂点の探索、選択の優先順位）は別の部分が `worldAt` と共通の
+// 変換を使って実装する（仕様書 §やらないこと）。
 
 /**
- * The result of a screen-space hit test. `world` is the continuous-scalar world
- * point under the screen position (via the shared `screenToWorld`); later units
- * resolve which feature, if any, occupies that point. Returned even when no
- * feature is hit (the world point is always defined), so callers branch on their
- * own predicate, not on a null world (教訓 5.18).
+ * 画面座標に対する当たり判定の結果。`world` は共通の `screenToWorld` で求めた、
+ * その画面位置の下にある連続した経度を含む世界座標である。
+ * その位置にどの地物があるかは別の部分で判定する。どの地物にも当たらなかった場合も世界座標は常に
+ * 定義して返すため、呼び出し側は `world` の null 判定ではなく自身の判定処理で分岐できる
+ * （教訓 5.18）。
  */
 export interface HitTestResult {
-  /** The world point under the queried screen position. */
+  /** 指定した画面位置の下にある世界座標。 */
   readonly world: WorldPoint;
 }
 
-// --- The renderer contract --------------------------------------------------
+// --- レンダラーの規約 -------------------------------------------------------
 
 /**
- * The renderer-independent drawing contract. The DEFAULT implementation is Canvas
- * 2D (`Canvas2DMapRenderer`); a WebGL implementation can satisfy the same
- * interface and be swapped in without touching callers (R1). Callers depend on
- * THIS interface only — never on a concrete backend (受け入れ基準 5).
+ * 描画方式に依存しない描画の規約。既定の実装は Canvas 2D（`Canvas2DMapRenderer`）である。
+ * 同じインターフェースを満たす WebGL 実装へ、呼び出し側を変更せずに差し替えられる（R1）。
+ * 呼び出し側はこのインターフェースだけに依存し、具体的なバックエンドには依存しない
+ * （受け入れ基準 5）。
  */
 export interface MapRenderer {
-  // -- camera / viewport (the transform契約) --------------------------------
-  /** Set the current camera (the truth lives in U16; the renderer mirrors it). */
+  // -- カメラ / 表示領域（座標変換の規約） -------------------------------------
+  /** 現在のカメラを設定する。元の状態は U16 が保持し、レンダラーはその写しを持つ。 */
   setCamera(camera: Camera): void;
-  /** Get the camera the renderer is currently drawing with. */
+  /** レンダラーが現在描画に使っているカメラを返す。 */
   getCamera(): Camera;
-  /** Set the viewport size (CSS px + dpr). dpr scales the backing buffer only. */
+  /**
+   * 表示領域のサイズ（CSS ピクセルと dpr）を設定する。`dpr` は描画用バッファの拡大縮小にのみ使う。
+   */
   setViewport(viewport: Viewport): void;
-  /** Get the current viewport. */
+  /** 現在の表示領域を返す。 */
   getViewport(): Viewport;
-  /** Set the zoom clamp range applied to cursor-zoom (U16-supplied; FR-10 default otherwise). */
+  /**
+   * カーソル基準ズームに適用する拡大率の上下限を設定する。
+   * U16 から渡し、未指定時は FR-10 の既定値を使う。
+   */
   setZoomRange(range: ZoomRange): void;
 
-  // -- transform (shared by draw AND hit-test, 教訓 5.29) -------------------
-  /** World → screen (CSS px) with the current camera + viewport. */
+  // -- 座標変換（描画と当たり判定で共有、教訓 5.29） ---------------------------
+  /** 現在のカメラと表示領域を使い、世界座標を画面座標（CSS ピクセル）へ変換する。 */
   worldToScreen(world: WorldPoint): ScreenPoint;
-  /** Screen (CSS px) → world with the current camera + viewport. */
+  /** 現在のカメラと表示領域を使い、画面座標（CSS ピクセル）を世界座標へ変換する。 */
   screenToWorld(screen: ScreenPoint): WorldPoint;
 
-  // -- draw -----------------------------------------------------------------
-  /** Draw one frame from a declarative batch (wrap-replicated across the seam). */
+  // -- 描画 --------------------------------------------------------------------
+  /** 宣言的な描画バッチから 1 フレームを描画する。日付変更線をまたいで周回複製する。 */
   drawBatch(batch: RenderBatch): void;
 
-  // -- hit-test -------------------------------------------------------------
-  /** Resolve the world point (and transform context) under a screen position. */
+  // -- 当たり判定 --------------------------------------------------------------
+  /** 指定した画面位置の下にある世界座標と変換の文脈を返す。 */
   hitTest(screen: ScreenPoint): HitTestResult;
 
-  // -- interaction helper (cursor-anchored wheel zoom, FR-08) ---------------
+  // -- 操作補助（カーソル基準のホイールズーム、FR-08） -------------------------
   /**
-   * Compute (without applying) the NEW camera for a cursor-anchored wheel zoom by
-   * `factor`. Returns a fresh camera for the caller to push into U16 (the render
-   * layer does not own camera state — 単一真実源). Pure w.r.t. renderer state.
+   * 倍率 `factor` のカーソル基準ホイールズーム後の新しいカメラを算出して返す。
+   * レンダラー内部には適用しない。カメラ状態は描画層では保持せず、ここだけで決める方針のため、
+   * 呼び出し側は返された新しいカメラを U16 へ反映する。レンダラー状態に対する純粋関数である。
    */
   cameraForWheelZoom(cursor: ScreenPoint, factor: number): Camera;
   /**
-   * The zoom clamp ACTUALLY applied to cursor-zoom: the U16-supplied range with the
-   * floor lowered to the fit-world zoom when that is smaller than the configured
-   * minimum (so the FR-11 fit-all initial camera stays in range). Exposed so an
-   * external wheel path (U40 dispatcher, HB-1) clamps against the SAME effective
-   * range the renderer uses — no second clamp source (単一真実源, 教訓 5.29).
+   * カーソル基準ズームに実際に適用する拡大率の上下限を返す。
+   * U16 から渡された範囲に対し、世界全体が収まるズーム率が設定上の下限より小さい場合は下限をその
+   * 値まで下げる。これにより、FR-11 の全体表示の初期カメラが範囲内に収まる。
+   * 外部のホイール処理（U40 ディスパッチャ、HB-1）が別の制限値を持たず、レンダラーと同じ実効範囲で
+   * 制限できるように公開している（教訓 5.29）。
    */
   effectiveZoomRange(): ZoomRange;
 }

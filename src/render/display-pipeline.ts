@@ -1,31 +1,32 @@
-// U34 display pipeline selector — the render-boundary wiring (FR-42 / FR-43,
-// 受け入れ基準1 / 3 / 5, 教訓5.5 / 5.29 / 5.33).
+// U34 の表示パイプラインのセレクタであり、描画境界の接続を担う（FR-42 / FR-43、
+// 受け入れ基準1 / 3 / 5、教訓 5.5 / 5.29 / 5.33）。
 //
-// THE END-TO-END CONNECTION. The UI/session store (U16) holds the display-control
-// inputs (`globalDepth` N, the individual `focus` M / origin / emphasize) on a
-// SEPARATE axis from mode/selection (FR-42 非干渉). This module is the one place
-// those inputs are turned into a U19-ready draw batch, so changing the slider
-// value actually re-generates the draw instructions (教訓5.5: dependent state is
-// re-derived on every change) — it is no longer a dead control.
+// 端から端までの接続点である。UI とセッションのストア（U16）は、表示制御の入力（`globalDepth` の
+// N、および個別 `focus` の M、起点、強調）を、モードや選択とは別の軸で保持する（FR-42 非干渉）。
+// このモジュールは、それらの入力を U19 向けの描画バッチへ変換する唯一の場所である。
+// スライダーの値を変えるたびに描画指示が再生成されるため、操作が描画結果に反映される（教訓 5.5:
+// 依存する状態は変更のたびに再導出する）。
 //
-// The flow, all through SINGLE sources (no re-implementation):
-//   displayControl + forest  → buildDisplayDecisions   (U34: depth/focus → verdicts)
-//                            → resolveDisplayShapes     (U34→U08: geometry per verdict)
-//                            → toEvaluatedAreas         (render bridge → U19 input)
+// 処理の流れは次のとおりで、再実装をせずにすべて単一の処理を通る。
 //
-// CLAMPING (FR-117 / 受け入れ基準1): N and M are clamped to the forest's derivable
-// depth range here, so an out-of-range slider value never produces a broken batch.
+// - `displayControl` + `forest` → `buildDisplayDecisions`（U34: 階層深度とフォーカスから表示判定を
+//   行う）
+// - → `resolveDisplayShapes`（U34 から U08: 判定ごとの形状を解決する）
+// - → `toEvaluatedAreas`（描画境界の変換 → U19 の入力）
 //
-// STALE FOCUS (受け入れ基準3 / 教訓5.2 / 5.5): a focus origin that is absent from
-// the forest (e.g. the selected feature ceased to exist at the new time) yields an
-// empty vertical region inside `buildDisplayDecisions`, so the whole forest falls
-// back to global N only — the focus is effectively dropped, never carried stale.
+// 範囲制限（FR-117 / 受け入れ基準1）: N と M はここでツリーから導出できる階層深度の範囲に収める。
+// そのため、範囲外のスライダー値が渡っても不正な描画バッチは生成されない。
 //
-// LAYER (技術方針 2.13): lives in `render`, depends inward on `domain`. It takes a
-// plain `DisplayControlInput` (the store's display slice flattened to domain ids)
-// so it never imports the `ui` layer — the store calls THIS, not the reverse.
+// 古いフォーカス（受け入れ基準3 / 教訓 5.2 / 5.5）: フォーカスの起点がツリーに存在しない場合、
+// 例えば新しい歴上点で選択中の地物が消滅した場合、`buildDisplayDecisions` の内部で縦方向領域が
+// 空になる。そのため、ツリー全体に全体の N だけが適用される代わりの処理になり、
+// フォーカスは古い状態を引きずらずに無効化される。
 //
-// PURITY: builds and returns a fresh array; no input is mutated.
+// 層と依存の方向（技術方針 2.13）: このモジュールは `render` に置き、内向きの `domain` に依存する。
+// ストアの表示制御部分を domain の ID で表現した単純な `DisplayControlInput` を受け取るため、
+// `ui` 層には依存しない。ストアがこのモジュールを呼び出し、逆方向の依存は持たない。
+//
+// 純粋性: 新しい配列を生成して返し、入力は変更しない。
 
 import {
   buildDisplayDecisions,
@@ -48,14 +49,14 @@ import {
 import type { EvaluatedArea } from './feature-layer';
 
 /**
- * The display-control inputs this pipeline consumes (the store's `displayControl`
- * slice, expressed in domain ids). Kept as a plain structural input so `render`
- * never imports the `ui` session types (教訓5.33: an explicit typed boundary).
+ * このパイプラインが受け取る表示制御の入力である。ストアの `displayControl` の内容を domain の ID
+ * で表したものである。`render` が `ui` のセッション型を読み込まないように、
+ * 単純な構造の入力型にしている（教訓 5.33: 明示的な型付きの境界）。
  */
 export interface DisplayControlInput {
-  /** The global hierarchy-depth threshold N (FR-42). Clamped here to the forest. */
+  /** 全体の階層深度のしきい値 N（FR-42）。ここでツリーの範囲に収める。 */
   readonly globalDepth: number;
-  /** The individual focus (FR-43): origin / per-focus depth M / emphasize. */
+  /** 個別フォーカス（FR-43）の設定。起点、個別の階層深度 M、強調の有無を持つ。 */
   readonly focus: {
     readonly originId: FeatureId | null;
     readonly depth: number;
@@ -64,18 +65,17 @@ export interface DisplayControlInput {
 }
 
 /**
- * Resolve the display-control inputs into U34's `ResolvedDisplayShapes` — the
- * verdict-joined, U08-resolved geometry per drawable feature. N and M are clamped
- * to the forest's derivable depth range first (FR-117). This is the geometry layer
- * of the pipeline, exposed separately so a caller can inspect failures / sources
- * before bridging to U19. Pure.
+ * 表示制御の入力を、U34 の `ResolvedDisplayShapes` へ解決する純粋関数である。
+ * 描画対象の地物ごとに、表示判定と U08 で解決した形状を結び付けた結果を返す。
+ * 最初に N と M をツリーから導出できる階層深度の範囲に収める（FR-117）。
+ * これはパイプラインの形状解決層であり、U19 へ変換する前に呼び出し側が失敗や参照元を
+ * 調べられるよう、別に公開している。
  *
- * Pass an optional {@link DisplayShapeCache} (held across pipeline runs by the caller —
- * e.g. the shared display-resolution memo) to make the per-feature U08 boolean-union
- * geometry resolution INCREMENTAL (bughunt3): a slider tick that swaps only
- * `control` while `forest` / `store` stay reference-identical reuses every drawable's
- * resolved geometry instead of re-deriving the whole union tree from the leaves. The
- * cache is correctness-safe and yields byte-for-byte the un-cached result.
+ * 省略可能な {@link DisplayShapeCache} を渡すと、地物ごとの U08 の和集合による形状解決が差分
+ * 更新になる（bughunt3）。キャッシュは呼び出し側がパイプラインの実行をまたいで保持する（例: 共有の
+ * 表示解決キャッシュ）。`forest` と `store` の参照が同じで `control` だけが変わるスライダー
+ * 操作では、末端地物から和集合の木全体を再計算せず、各描画対象の解決済み形状を再利用する。
+ * キャッシュを使っても正しさは保たれ、キャッシュなしの結果とバイト単位で一致する。
  */
 export function resolveDisplayControl(
   forest: Forest,
@@ -83,12 +83,12 @@ export function resolveDisplayControl(
   control: DisplayControlInput,
   geometryCache?: DisplayShapeCache,
 ): ResolvedDisplayShapes {
-  // ONE O(n) memoised depth pass (教訓5.30 過少共有の戒め): the derived-depth map
-  // feeds BOTH the range clamp (its max) AND buildDisplayDecisions. Without this,
-  // maxDerivedDepth would run derivedDepths once for the range and then
-  // buildDisplayDecisions would re-walk each feature individually via derivedDepth
-  // (O(n·depth) ~ O(n²) on a chain-shaped forest). Computing it here once and
-  // passing it through keeps the whole pipeline call O(n).
+  // キャッシュ付きの階層深度計算を 1 回、O(n) で行う（教訓 5.30 過少共有の戒め）。
+  // 求めた階層深度のマップは、範囲制限の最大値の計算と `buildDisplayDecisions` の両方で使う。
+  // これをしないと、`maxDerivedDepth` が範囲計算のために `derivedDepths` を 1 回実行した後、
+  // `buildDisplayDecisions` が `derivedDepth` で各地物を個別にたどり直すことになる。
+  // 鎖状のツリーでは O(n·depth)、およそ O(n²) の計算量になる。
+  // ここで 1 回だけ計算して渡すことで、パイプライン全体の呼び出しを O(n) に抑える。
   const depths = derivedDepths(forest);
   let maxDepth = 0;
   for (const d of depths.values()) {
@@ -107,13 +107,13 @@ export function resolveDisplayControl(
 }
 
 /**
- * The full pipeline: display-control inputs → the U19 `EvaluatedArea[]` draw
- * batch. Every change to N / M / origin / emphasize (or to the forest / vertices)
- * re-runs this and re-feeds U19, so the slider drives the actual render (教訓5.5).
- * The geometry U19 draws is byte-for-byte what U34 resolved via U08 (受け入れ基準5,
- * 教訓5.29), because `toEvaluatedAreas` hands `ResolvedDisplayShape.shape` through
- * verbatim. `presentationFor` supplies style/label/selected per feature (it may
- * branch on `verdict` / `emphasized` for FR-43 強調). Pure.
+ * 表示制御の入力から U19 の `EvaluatedArea[]` 描画バッチまでを通す純粋関数である。
+ * N、M、起点、強調、あるいはツリーや頂点が変わるたびにこの関数を再実行し、結果を U19 へ渡し
+ * 直すことで、スライダー操作を実際の描画に反映させる（教訓 5.5）。
+ * `toEvaluatedAreas` が `ResolvedDisplayShape.shape` を変更せずにそのまま渡すため、
+ * U19 が描画する形状は U34 が U08 を通じて解決した形状とバイト単位で一致する（受け入れ基準5、
+ * 教訓 5.29）。`presentationFor` は地物ごとのスタイル、ラベル、選択状態を返す。
+ * FR-43 の強調のため、`verdict` や `emphasized` に応じて分岐してよい。
  */
 export function buildDisplayAreas(
   forest: Forest,

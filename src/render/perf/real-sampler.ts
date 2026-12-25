@@ -1,25 +1,31 @@
-// U42 — the REAL measurement采取 adapter (render/shell-side side-effect layer).
+// U42 の実計測採取アダプタ（描画およびシェル側の副作用を持つ層）。
 //
-// This is the side-effecting half of the harness (技術方針 2.14 / 教訓 5.41): it
-// actually reads the clock (performance.now) and memory. It implements the
-// framework-free `PerfSampler` contract from the domain so the pure集計/判定
-// (src/domain/perf/metrics) never imports anything impure — it only consumes the
-// sample arrays this returns. Tests mock `PerfSampler` directly and DO NOT need
-// this file (受け入れ基準 2: 採取アダプタをモック).
+// ハーネスのうち副作用を持つ半分である（技術方針 2.14、教訓 5.41）。
+// 実際に時計（performance.now）とメモリを読み取る。ドメイン層のフレームワーク非依存の `PerfSampler`
+// 契約を実装する。これにより、純粋な集計と判定（src/domain/perf/metrics）は副作用のあるモジュールを
+// 一切読み込まず、このモジュールが返すサンプル配列だけを受け取れる。
+// テストは `PerfSampler` を直接モックするため、このファイルは不要である（受け入れ基準 2: 採取
+// アダプタをモック）。
 //
-// Memory: reads `performance.memory.usedJSHeapSize` when present (Chromium
-// renderer), else `process.memoryUsage().heapUsed` (Node/Electron main), else 0
-// — a defensive read that never throws in a headless/unknown environment.
+// メモリ: Chromium レンダラでは `performance.memory.usedJSHeapSize` があればそれを読み、
+// なければ Node や Electron メインプロセスの `process.memoryUsage().heapUsed` を読む。
+// どちらもなければ 0 を返す。ヘッドレス環境や未知の環境で例外を出さないための防御的な
+// 読み取りである。
 
 import type { PerfSampler } from '../../domain/perf/index';
 
-/** Optional Chromium `performance.memory` shape (not in lib.dom typings). */
+/**
+ * Chromium における `performance.memory` の任意のプロパティ定義。lib.dom の型定義には含まれない。
+ */
 interface PerfWithMemory {
   readonly memory?: { readonly usedJSHeapSize?: number };
   now: () => number;
 }
 
-/** Optional Node `process.memoryUsage` shape (Electron main / Node tests). */
+/**
+ * Node における `process.memoryUsage` の任意のプロパティ定義。
+ * Electron メインプロセスや Node のテストで使う。
+ */
 interface MaybeProcess {
   readonly memoryUsage?: () => { readonly heapUsed?: number };
 }
@@ -41,11 +47,10 @@ function now(): number {
 }
 
 /**
- * The real sampler. `sampleFrameTimes` runs `action(frame)` `frames` times,
- * recording the wall-clock ms BETWEEN successive frames (the frame time), which
- * the pure `fpsFromFrameTimes` converts to a representative FPS. `measureResponse`
- * times one confirmed commit (技術方針 R5: 操作確定の応答). `readMemoryBytes`
- * reads the current heap defensively.
+ * 実計測サンプラーを作成する。`sampleFrameTimes` は `action(frame)` を `frames` 回実行し、
+ * 連続するフレーム間の実時間（ミリ秒）を記録する。純粋な `fpsFromFrameTimes` がこの値から代表的な
+ * FPS を算出する。`measureResponse` は操作の確定 1 回にかかる時間を測る（技術方針 R5: 操作確定の
+ * 応答）。`readMemoryBytes` は現在のヒープを防御的に読み取る。
  */
 export function createRealSampler(): PerfSampler {
   return {
