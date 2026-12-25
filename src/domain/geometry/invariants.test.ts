@@ -219,6 +219,34 @@ describe('invariants (R2 back-half, acceptance criterion 2)', () => {
     expect(v2.some((x) => x.kind === INVARIANT_VIOLATION.OverlappingPieces)).toBe(true);
   });
 
+  it('頂点が全部相手の縁の上か外にあって、辺が相手の内側を横切る片と穴を、重なりと読む（B635）', () => {
+    const square = rect(0, 0, 10, 10);
+    const inscribed = [c(5, 0), c(10, 5), c(0, 5)];
+    const pieces = checkMultiPolygonInvariants([[square], [inscribed]]);
+    expect(pieces.map((x) => x.kind)).toEqual([INVARIANT_VIOLATION.OverlappingPieces]);
+    const holes = checkMultiPolygonInvariants([[rect(-5, -5, 30, 30), square, inscribed]]);
+    expect(holes.map((x) => x.kind)).toEqual([INVARIANT_VIOLATION.OverlappingPieces]);
+    // 相手の穴をちょうど埋める片は、穴の縁に接するだけである。
+    expect(isMultiPolygonValid([[rect(-5, -5, 30, 30), square], [square]])).toBe(true);
+  });
+
+  it('外周と端数の斜めの辺で接する穴を、外周の中にあると読む（B636・B637）', () => {
+    const refused: number[] = [];
+    for (let k = 1; k <= 60; k += 1) {
+      // 穴の頂点 (0.3,0.021k)・(0.6,0.042k) は、外周の辺 (0,0)→(1,0.07k) の途中にちょうど乗る。
+      const [y3, y6, y10] = [(21 * k) / 1000, (42 * k) / 1000, (70 * k) / 1000];
+      const outer = [c(0, 0), c(1, y10), c(0, y10 + 1)];
+      const sharing = [c(0.3, y3), c(0.6, y6), c(0.3, y3 + 0.2)];
+      const touching = [c(0.6, y6), c(0.3, y3 + 0.2), c(0.2, y3 + 0.1)];
+      if (!isMultiPolygonValid([[outer, sharing]]) || !isMultiPolygonValid([[outer, touching]])) refused.push(k);
+    }
+    expect(refused).toEqual([]);
+    // 1 目盛りでも外へ出れば、外周の中に無い。
+    const outer = [c(0, 0), c(0.9, 0), c(0.9, 0.9), c(0.3, 0.9)];
+    const out = [c(0.1, 0.3000001), c(0.6, 0.4), c(0.6, 0.2)];
+    expect(checkMultiPolygonInvariants([[outer, out]]).map((x) => x.kind)).toEqual([INVARIANT_VIOLATION.HoleNotContained]);
+  });
+
   it('flags two overlapping holes within one polygon (disjoint-hole契约)', () => {
     const outer = rect(0, 0, 100, 100);
     const h1 = rect(10, 10, 30, 30);

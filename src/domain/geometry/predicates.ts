@@ -97,8 +97,10 @@ function crossSmall(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate, 
  * (last vertex → first vertex edge included). A ring with fewer than 3 vertices
  * has no interior, so any on-edge point is `boundary` and everything else is
  * `outside`.
+ *
+ * `bySign` は、辺のどちら側かを割り算の式でなく向きの符号で決める（{@link pointInCells}）。
  */
-function locateInRing(point: WorldCoordinate, ring: GeoRing): PointLocation {
+function locateInRing(point: WorldCoordinate, ring: GeoRing, bySign = false): PointLocation {
   const n = ring.length;
   if (n === 0) return POINT_LOCATION.Outside;
 
@@ -122,7 +124,7 @@ function locateInRing(point: WorldCoordinate, ring: GeoRing): PointLocation {
     const straddles = a.lat > point.lat !== b.lat > point.lat;
     const intersects =
       straddles &&
-      (orientationNeedsExact(a, b, point)
+      (bySign || orientationNeedsExact(a, b, point)
         ? (b.lat > a.lat ? side < 0 : side > 0)
         : point.lon < ((b.lon - a.lon) * (point.lat - a.lat)) / (b.lat - a.lat) + a.lon);
     if (intersects) inside = !inside;
@@ -141,10 +143,22 @@ function locateInRing(point: WorldCoordinate, ring: GeoRing): PointLocation {
  * outer + its direct holes; callers test each polygon piece in turn.
  */
 export function pointInPolygon(point: WorldCoordinate, polygon: GeoPolygon): PointLocation {
+  return locateInPolygon(point, polygon, false);
+}
+
+/**
+ * {@link pointInPolygon} の、目盛りの整数（とその半分）で受ける形。辺のどちら側かも向きの符号で決めるので、答えに
+ * 丸めが入らない。割り算の式は、桁の大きい目盛りの整数では辺の近くの点を反対側と読むことがある。
+ */
+export function pointInCells(point: WorldCoordinate, polygon: GeoPolygon): PointLocation {
+  return locateInPolygon(point, polygon, true);
+}
+
+function locateInPolygon(point: WorldCoordinate, polygon: GeoPolygon, bySign: boolean): PointLocation {
   const outer = polygon[0];
   if (outer === undefined) return POINT_LOCATION.Outside;
 
-  const outerLoc = locateInRing(point, outer);
+  const outerLoc = locateInRing(point, outer, bySign);
   if (outerLoc !== POINT_LOCATION.Inside) {
     // On the outer boundary => boundary; outside the outer ring => outside.
     return outerLoc;
@@ -153,7 +167,7 @@ export function pointInPolygon(point: WorldCoordinate, polygon: GeoPolygon): Poi
   for (let i = 1; i < polygon.length; i += 1) {
     const hole = polygon[i];
     if (hole === undefined) continue;
-    const holeLoc = locateInRing(point, hole);
+    const holeLoc = locateInRing(point, hole, bySign);
     if (holeLoc === POINT_LOCATION.Boundary) return POINT_LOCATION.Boundary;
     if (holeLoc === POINT_LOCATION.Inside) return POINT_LOCATION.Outside;
   }
@@ -328,6 +342,24 @@ export function segmentsIntersect(
   p3: WorldCoordinate,
   p4: WorldCoordinate,
 ): SegmentIntersection {
+  const contact = segmentRelation(p1, p2, p3, p4);
+  if (contact.relation !== SEGMENT_RELATION.Proper) return contact;
+  const point = exactCrossingPoint(p1, p2, p3, p4);
+  // 交点の厳密な符号の検算にも合わない場合は、交差としない。
+  if (point === undefined) return { relation: SEGMENT_RELATION.Disjoint };
+  return { relation: SEGMENT_RELATION.Proper, point };
+}
+
+/**
+ * {@link segmentsIntersect} の、交点を求めない形。Proper のとき `point` は無い。交点は度の座標として作るので、目盛りの
+ * 整数の線分（{@link pointInCells} と同じ座標）はこちらで比べる。
+ */
+export function segmentRelation(
+  p1: WorldCoordinate,
+  p2: WorldCoordinate,
+  p3: WorldCoordinate,
+  p4: WorldCoordinate,
+): SegmentIntersection {
   const d1 = cross(p3, p4, p1);
   const d2 = cross(p3, p4, p2);
   const d3 = cross(p1, p2, p3);
@@ -335,10 +367,7 @@ export function segmentsIntersect(
 
   // Proper crossing: each segment straddles the other's supporting line.
   if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
-    const point = exactCrossingPoint(p1, p2, p3, p4);
-    // 交点の厳密な符号の検算にも合わない場合は、交差としない。
-    if (point === undefined) return { relation: SEGMENT_RELATION.Disjoint };
-    return { relation: SEGMENT_RELATION.Proper, point };
+    return { relation: SEGMENT_RELATION.Proper };
   }
 
   // Collinear cases: all four cross products zero AND the bounding boxes overlap
@@ -607,152 +636,4 @@ export function ringZeroLengthEdgeCount(ring: GeoRing): number {
     if (quantizedEqual(a, b)) count += 1;
   }
   return count;
-}
-
-/**
- * True iff `inner` ring lies strictly inside `outer` ring — i.e. `inner` has real
- * interior inside `outer` and no part of `inner`'s boundary runs outside `outer`.
- * Both rings are implicitly closed (last → first edge included).
- *
- * This is the robust, boundary-aware containment used both for the U06 hole↔outer
- * hierarchy invariant and for U26 split re-parenting (knife/proposal). A single
- * vertex probe is fragile after quantization: a shared/seam vertex frequently
- * lands exactly ON the other ring's boundary, where `pointInPolygon` returns
- * Boundary (not Inside), so a lone `inner[0]` probe would wrongly report "not
- * contained" for a genuinely nested ring. We therefore test three conditions
- * (单一真实源 — both call sites share this one predicate):
- *
- *   1. No `inner` vertex is strictly OUTSIDE `outer`.
- *   2. No stretch of any `inner` edge runs strictly OUTSIDE `outer` (catches both
- *      a Proper crossing through a slot AND a sweep out through a notch-mouth
- *      vertex). Reuses {@link segmentsIntersect} rather than re-deriving crossing.
- *   3. `inner` has some real interior strictly inside `outer` (a degenerate ring
- *      lying entirely ON the `outer` boundary has zero real interior and is NOT
- *      contained).
- *
- * Deliberately AVOIDS any centroid probe: for a concave `inner` the centroid can
- * fall in `inner`'s own empty region, which for a ring hugging a notched `outer`
- * can be `outer`'s Outside space, wrongly rejecting a valid containment.
- */
-export function ringStrictlyContains(outer: GeoRing, inner: GeoRing): boolean {
-  if (inner.length < 3 || outer.length < 3) return false;
-  if (!ringLiesWithinRing(outer, inner)) return false;
-  // (3) The inner ring must have real interior inside the outer ring.
-  return innerHasInteriorInsideOuter(inner, [outer]);
-}
-
-/**
- * True iff no part of `inner`'s boundary runs strictly outside `outer` —
- * conditions (1) and (2) of {@link ringStrictlyContains} without (3), so a
- * ring with no interior at all (collinear, or lying along the outer boundary)
- * still counts as lying within. The boolean-op exit uses this to tell an
- * area-less hole inside its outer ring (safe to drop, B409) from a stray hole
- * outside it (a defect to report, not to drop).
- */
-export function ringLiesWithinRing(outer: GeoRing, inner: GeoRing): boolean {
-  if (outer.length < 3) return false;
-  const outerPoly: GeoPolygon = [outer];
-  // (1) No inner vertex may be strictly outside the outer ring.
-  for (const v of inner) {
-    if (pointInPolygon(v, outerPoly) === POINT_LOCATION.Outside) return false;
-  }
-  // (2) No stretch of any inner edge may run outside the outer ring. Vertex
-  // and midpoint probes alone miss an edge that crosses a concave notch
-  // between probes, so this splits edges where they meet the outer ring.
-  return !innerEdgeExitsOuter(inner, outer, outerPoly);
-}
-
-/**
- * True iff `inner` has some point strictly inside `outer` — real interior, not
- * merely boundary contact. An inner vertex strictly Inside is the direct witness;
- * when every inner vertex sits on the outer boundary, an inner-edge midpoint
- * strictly Inside witnesses interior that runs through the outer ring.
- */
-function innerHasInteriorInsideOuter(inner: GeoRing, outerPoly: GeoPolygon): boolean {
-  for (const v of inner) {
-    if (pointInPolygon(v, outerPoly) === POINT_LOCATION.Inside) return true;
-  }
-  const n = inner.length;
-  for (let i = 0; i < n; i += 1) {
-    const a = inner[i];
-    const b = inner[(i + 1) % n];
-    if (a === undefined || b === undefined) continue;
-    const mid = { lon: (a.lon + b.lon) / 2, lat: (a.lat + b.lat) / 2 };
-    if (pointInPolygon(mid, outerPoly) === POINT_LOCATION.Inside) return true;
-  }
-  return false;
-}
-
-/**
- * True iff any stretch of an `inner` edge runs strictly OUTSIDE `outer`.
- *
- * For each inner edge [i1,i2] we collect the parameter t∈[0,1] of every point
- * where the edge meets the outer ring (Proper crossing OR Endpoint touch). With
- * the edge split at those parameters (plus 0 and 1), each consecutive sub-interval
- * lies wholly Inside, wholly Outside, or wholly on the Boundary of the outer ring
- * (it cannot change side without meeting the boundary, which would be another
- * split point). We sample each sub-interval at its midpoint: any midpoint strictly
- * Outside means that stretch of the inner boundary leaves the outer ring.
- *
- * O(innerEdges × outerEdges), exact, reusing {@link segmentsIntersect} for the
- * pairs whose boxes touch (a pair with separate boxes has no meeting point, B490).
- * Both rings are implicitly closed.
- */
-function innerEdgeExitsOuter(inner: GeoRing, outer: GeoRing, outerPoly: GeoPolygon): boolean {
-  const hn = inner.length;
-  const on = outer.length;
-  for (let i = 0; i < hn; i += 1) {
-    const h1 = inner[i];
-    const h2 = inner[(i + 1) % hn];
-    if (h1 === undefined || h2 === undefined) continue;
-    const ts: number[] = [0, 1];
-    const west = Math.min(h1.lon, h2.lon);
-    const east = Math.max(h1.lon, h2.lon);
-    const south = Math.min(h1.lat, h2.lat);
-    const north = Math.max(h1.lat, h2.lat);
-    for (let j = 0; j < on; j += 1) {
-      const o1 = outer[j];
-      const o2 = outer[(j + 1) % on];
-      if (o1 === undefined || o2 === undefined) continue;
-      if ((o1.lat > north && o2.lat > north) || (o1.lat < south && o2.lat < south)) continue;
-      if ((o1.lon > east && o2.lon > east) || (o1.lon < west && o2.lon < west)) continue;
-      const rel = segmentsIntersect(h1, h2, o1, o2);
-      if (rel.point !== undefined) {
-        const t = paramOnSegment(h1, h2, rel.point);
-        if (t !== undefined) ts.push(t);
-      }
-    }
-    ts.sort((a, b) => a - b);
-    for (let k = 0; k + 1 < ts.length; k += 1) {
-      const lo = ts[k]!;
-      const hi = ts[k + 1]!;
-      if (hi - lo < 1e-12) continue; // zero-width sub-interval, nothing to sample
-      const tm = (lo + hi) / 2;
-      const mid = { lon: h1.lon + tm * (h2.lon - h1.lon), lat: h1.lat + tm * (h2.lat - h1.lat) };
-      if (pointInPolygon(mid, outerPoly) === POINT_LOCATION.Outside) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-/**
- * Parameter t∈[0,1] of point p along the segment [a,b], or undefined if the
- * segment is degenerate. p is assumed (by construction) to lie on the segment;
- * the dominant axis is used to avoid division by a near-zero component.
- */
-function paramOnSegment(
-  a: WorldCoordinate,
-  b: WorldCoordinate,
-  p: WorldCoordinate,
-): number | undefined {
-  const dLon = b.lon - a.lon;
-  const dLat = b.lat - a.lat;
-  if (Math.abs(dLon) >= Math.abs(dLat)) {
-    if (dLon === 0) return undefined;
-    return (p.lon - a.lon) / dLon;
-  }
-  if (dLat === 0) return undefined;
-  return (p.lat - a.lat) / dLat;
 }

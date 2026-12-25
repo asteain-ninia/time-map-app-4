@@ -38,9 +38,22 @@ export {
   ringSelfCrossingCount,
   ringHasZeroLengthEdge,
   ringZeroLengthEdgeCount,
-  ringStrictlyContains,
-  ringLiesWithinRing,
 } from './predicates';
+
+export {
+  type CellBox,
+  type CellPolygon,
+  type CellRing,
+  cellBoxesTouch,
+  landsOverlap,
+  RING_CONTAINMENT,
+  ringContainment,
+  ringLiesWithinRing,
+  ringStrictlyContains,
+  shiftCellBox,
+  shiftCellRing,
+  toCellRing,
+} from './ring-relation';
 
 export {
   INVARIANT_VIOLATION,
@@ -48,7 +61,6 @@ export {
   type InvariantViolation,
   checkMultiPolygonInvariants,
   isMultiPolygonValid,
-  ringsBoundaryCoincidentSameSide,
 } from './invariants';
 
 export {
