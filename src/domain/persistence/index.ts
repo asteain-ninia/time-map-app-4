@@ -112,8 +112,8 @@ export {
   checkRepairConsistency,
   detectRecordsOutsideOwnSeries,
   detectUnsharedSeamInconsistencies,
+  detectUnsharedSeamInconsistencySteps,
   detectBrokenTerritoryRings,
-  detectLoadNotices,
 } from './consistency';
 
 // --- auto-repair framework (FR-106) -----------------------------------------

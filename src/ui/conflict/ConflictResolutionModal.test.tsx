@@ -151,9 +151,9 @@ describe('全競合のリスト表示 (受け入れ基準 2, 教訓 5.1)', () =>
     expect(within(row2).getByText('800年')).toBeInTheDocument();
   });
 
-  it('未指定件数を表示し、状態を行に反映する', () => {
+  it('未選択の件数を表示し、状態を行に反映する', () => {
     renderModal([conflict('c1', FA, FB), conflict('c2', FC, FD)]);
-    expect(screen.getByTestId('conflict-remaining')).toHaveTextContent('未指定2件');
+    expect(screen.getByTestId('conflict-remaining')).toHaveTextContent('未選択2件');
     expect(screen.getByTestId('conflict-row-c1')).toHaveAttribute('data-state', 'unresolved');
   });
 });
@@ -163,11 +163,16 @@ describe('方針選択と確定抑止 (受け入れ基準 4 / 5)', () => {
     const user = userEvent.setup();
     renderModal([conflict('c1', FA, FB), conflict('c2', FC, FD)]);
     const apply = screen.getByTestId('conflict-apply');
+    const status = screen.getByTestId('conflict-apply-status');
     expect(apply).toBeDisabled();
+    // B593: 適用できない間も、できるようになった後も、「残す地物を選ぶ」と言う（「方針」と言い分けない）。
+    expect(status).toHaveTextContent('残す地物を選ぶと');
     await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
-    expect(apply).toBeDisabled(); // c2 still未指定 (部分確定の禁止)
+    expect(apply).toBeDisabled(); // c2 が未選択 (部分確定の禁止)
     await user.click(screen.getByTestId(`policy-c2-${String(FC)}`));
     expect(apply).toBeEnabled();
+    expect(status).toHaveTextContent('残す地物を選びました');
+    expect(screen.getByTestId('conflict-dialog')).not.toHaveTextContent('方針');
     expect(screen.getByTestId('conflict-row-c1')).toHaveAttribute('data-state', 'resolved');
   });
 
