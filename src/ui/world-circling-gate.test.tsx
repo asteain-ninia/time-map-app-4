@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes } from '../domain/attributes';
-import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
+import { PROCESS_STATUS, REJECTION_KIND, createEditProposal, type ProcessResult } from '../domain/consistency/index';
 import { createLeafFeature, withLeafShape, type LeafFeature } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/serialize';
@@ -197,9 +197,9 @@ describe('一周の輪を持つ面が関わる直轄領', () => {
 describe('移動を断る文の、次にできること', () => {
   const message = (breaks: string): string =>
     editRejectionMessage({
-      status: PROCESS_STATUS.Rejected, reason: 'validation', message: '',
+      status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: '',
       detail: [{ kind: RING_HIERARCHY_GATE_KIND, breaks, featureName: 'A', atLabel: '1000年' }],
-    } as Parameters<typeof editRejectionMessage>[0]);
+    });
 
   it('壊れ方に合うことだけを言い、「交わらない位置まで」とは言わない', () => {
     expect(message(RING_BREAK.NotCircling))
